@@ -17,6 +17,13 @@ $tag = "v$Version"
 
 function Step($text) { Write-Output "== $text" }
 function Check($ok, $message) { if (-not $ok) { throw $message } }
+# git は進捗を stderr に書くので、Stop のままだと成功しても止まる。終了コードで判定する
+function Git {
+    $saved = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try { & git @args 2>&1 | ForEach-Object { "$_" } } finally { $ErrorActionPreference = $saved }
+    Check ($LASTEXITCODE -eq 0) "git $($args -join ' ') に失敗しました"
+}
 
 Step '前提の確認'
 Check ((git branch --show-current) -eq 'main') 'main ブランチで実行してください'
@@ -27,7 +34,10 @@ $changelog = Get-Content (Join-Path $root 'CHANGELOG.md') -Raw -Encoding UTF8
 $section = [regex]::Match($changelog, "(?ms)^## \[$([regex]::Escape($Version))\][^\n]*\n(.*?)(?=^## \[|\z)")
 Check $section.Success "CHANGELOG.md に [$Version] の節がありません"
 Check (Test-Path (Join-Path $root "docs\APP_SPECIFICATION_v$Version.md")) "docs\APP_SPECIFICATION_v$Version.md がありません"
-Check (-not (git tag --list $tag)) "タグ $tag は既にあります（過去の版は消さない）"
+Check (-not (git ls-remote --tags origin "refs/tags/$tag")) "タグ $tag は GitHub に既にあります（過去の版は消さない）"
+# 途中で止まった回の、まだ push していないタグは HEAD を指していれば使い直す
+$localTag = git tag --list $tag
+if ($localTag) { Check ((git rev-parse "$tag^{commit}") -eq (git rev-parse HEAD)) "ローカルのタグ $tag が HEAD を指していません" }
 
 Step 'テスト'
 dotnet test MediaShelf.slnx -c Release -nologo
@@ -48,9 +58,10 @@ Check ($assets | Where-Object Name -like '*Setup.exe') 'Setup.exe ができて�
 $hashes = $assets | ForEach-Object { '{0}  {1}' -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $_.Name }
 
 Step 'タグとプッシュ'
-git tag -a $tag -m "MediaShelf $Version"
-git push origin main
-git push origin $tag
+if (-not $localTag) { Git tag -a $tag -m "MediaShelf $Version" }
+Git push origin main
+Git push origin $tag
+Git fetch origin
 Check ((git rev-parse HEAD) -eq (git rev-parse origin/main)) 'ローカルの HEAD と origin/main が一致しません'
 
 Step 'GitHub Release'
