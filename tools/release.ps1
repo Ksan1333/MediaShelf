@@ -50,7 +50,7 @@ foreach ($dir in $publish, $output) { if (Test-Path $dir) { Remove-Item -Recurse
 dotnet publish src\MediaShelf.App\MediaShelf.App.csproj -c Release -r win-x64 --self-contained false -o $publish -nologo
 Check ($LASTEXITCODE -eq 0) 'publish に失敗しました'
 dotnet tool restore
-dotnet vpk pack --packId MediaShelf --packVersion $Version --packDir $publish --mainExe MediaShelf.exe `
+dotnet vpk pack --packId MediaShelf --packVersion $Version --packDir $publish --mainExe MediaShelf.exe --runtime win-x64 `
     --packTitle MediaShelf --framework net10.0-x64-desktop --outputDir $output
 Check ($LASTEXITCODE -eq 0) 'vpk pack に失敗しました'
 $assets = Get-ChildItem $output -File

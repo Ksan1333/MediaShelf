@@ -9,8 +9,8 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 if (-not $Destination) { $Destination = Split-Path -Parent $root }
 
-$staging = Join-Path $root 'artifacts\local'
-if (Test-Path $staging) { Remove-Item -Recurse -Force $staging }
+# 中間の置き場は毎回新しく作る（前回の置き場の exe が起動中でも止まらないように）
+$staging = Join-Path $root "artifacts\local\$(Get-Date -Format yyyyMMdd-HHmmss)"
 dotnet publish (Join-Path $root 'src\MediaShelf.App\MediaShelf.App.csproj') -c Release -r win-x64 --self-contained false `
     -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none -o $staging -nologo -v q
 if ($LASTEXITCODE -ne 0) { throw 'publish failed' }
@@ -20,5 +20,6 @@ $running = Get-Process MediaShelf -ErrorAction SilentlyContinue | Where-Object {
 if ($running) { throw "MediaShelf.exe を起動中のため置き換えられません（PID $($running.Id -join ', ')）。アプリを閉じてからやりなおしてください。" }
 
 Copy-Item (Join-Path $staging 'MediaShelf.exe') $target -Force
+Remove-Item -Recurse -Force $staging
 $version = (Get-Item $target).VersionInfo.ProductVersion
 Write-Output "$target ($version)"
