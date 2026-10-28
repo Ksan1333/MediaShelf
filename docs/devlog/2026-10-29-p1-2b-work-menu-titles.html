@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2026-10-29 P1-2b 作品の右クリックメニュー・タイトルの整理・カードの文字 - MediaShelf 開発ログ</title>
+<link rel="stylesheet" href="devlog.css">
+</head>
+<body>
+<main>
+  <nav class="crumbs"><a href="index.html">開発ログ一覧</a></nav>
+  <h1>P1-2b 作品の右クリックメニュー・タイトルの整理・カードの文字</h1>
+  <p class="meta">2026-10-29</p>
+
+  <section>
+    <h2>目的</h2>
+    <p>P1-2 へのユーザーの回答と追加の要望に対応する。</p>
+    <ul>
+      <li>「ホームの枠が広い」は、サイドバーの「ホーム」の上の空きのことで合っていた。これは P1-2 で直っている。</li>
+      <li>表示用のタイトルから、日付・<code>[RJ…]</code>・<code>[ID]</code> なども除く。</li>
+      <li>作品（メディア）を右クリックしてメニューから操作できるようにする。</li>
+      <li>大・中・小アイコンのとき、カード下のファイル名の欄を小さめにする。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>画面画像</h2>
+    <p>今回は画面画像がない。</p>
+    <ul>
+      <li>ビルドしなおした <code>MediaShelf.exe</code> の起動を、Windows のアプリ制御ポリシーが止めた（「An Application Control policy has blocked this file」）。そのため <code>--render-snapshot</code> で書き出せなかった。</li>
+      <li>ポリシーを回避する起動方法は使っていない。</li>
+      <li>見た目は「未確認」として扱う。</li>
+    </ul>
+    <p>前回の画面は <a href="2026-10-28-p1-2-pattern-dictionary.html">P1-2</a> を参照。</p>
+  </section>
+
+  <section>
+    <h2>何が問題と判断したか</h2>
+    <ul>
+      <li>タイトルに、作者・日付・ID がそのまま残っていた（例「架空サークル - 20240301 - 架空の朗読 [V0001]」）。これらはすでに作者・日付の欄に出している。</li>
+      <li>作品を右クリックすると、一覧全体のメニュー（表示・グループ）しか出なかった。</li>
+      <li>カード下のタイトルが 14px・2 行分の高さを取っていて、サムネイルに比べて大きかった。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>どう直したか</h2>
+    <h3>表示用タイトル（<code>NameParser</code>）</h3>
+    <table>
+      <tr><th>名前</th><th>表示</th><th>除いたもの</th></tr>
+      <tr><td><code>作者名; 作品名</code></td><td>作品名</td><td>作者（P5）</td></tr>
+      <tr><td><code>201809 作品名</code></td><td>作品名</td><td>発行年月（P7）</td></tr>
+      <tr><td><code>20230819 - 動画タイトル [abcDEF12345]</code></td><td>動画タイトル</td><td>日付（P8）・ID（P11）</td></tr>
+      <tr><td><code>架空サークル - 20240301 - 架空の朗読 [V0001]</code></td><td>架空の朗読</td><td>作者・日付（P8）・ID（P11）</td></tr>
+      <tr><td><code>サークル__[A1234]__題名(010224)</code></td><td>題名</td><td>P9</td></tr>
+      <tr><td><code>[RJ01234567] 作品</code> / <code>RJ01234567_作品</code></td><td>作品</td><td>DLsite ID（P14）</td></tr>
+      <tr><td><code>題 (sm12345678)_1080p</code></td><td>題</td><td>ニコニコ ID（P13）・解像度（P10）</td></tr>
+      <tr><td><code>ABC-123 題 (1)</code></td><td>題 (1)</td><td>品番（P12）</td></tr>
+      <tr><td><code>RJ01234567</code></td><td>RJ01234567</td><td>全部除くと空になるので元の名前のまま</td></tr>
+    </table>
+    <ul>
+      <li>残すもの（作品を見分けるのに要るため）:
+        <ul>
+          <li>話数・巻数（<code>- 01</code>、<code>第1巻</code>）</li>
+          <li>版数（<code>v1.2</code>）</li>
+          <li>重複の印（<code> (1)</code>）</li>
+          <li>原作の接頭辞（<code>Touhou^</code>）</li>
+          <li>カメラの連番</li>
+        </ul>
+      </li>
+      <li>除いた部分も、元の名前・読み取った値で検索できる。</li>
+      <li>パターンを無効にすると、その部分は除かない。</li>
+      <li>手で直したタイトルは、再走査しても変えない。</li>
+      <li>既存のライブラリは、次の再走査でタイトルが新しい形になる。</li>
+    </ul>
+    <h3>作品の右クリックメニュー</h3>
+    <ul>
+      <li>カードと、リスト表示の行に付けた。項目の外（余白）を右クリックしたときは、従来の一覧のメニュー（表示・グループで表示）が出る。</li>
+      <li>エクスプローラーと同じく、右クリックした作品は選択状態になる。</li>
+      <li>メニューの項目:
+        <ul>
+          <li><strong>開く</strong>（ダブルクリックと同じ）</li>
+          <li>ファイルの場所を開く（エクスプローラーで、その作品を選んだ状態で開く。ファイルは開かない。EXE でも実行しない）</li>
+          <li>パスをコピー</li>
+          <li>タイトルをコピー</li>
+        </ul>
+      </li>
+      <li>元のファイルを変える操作（名前の変更・移動・削除）はまだ入れていない。仕様の整理の流れ（プレビュー → 検証 → ジャーナル → 実行）で後日入れる。</li>
+    </ul>
+    <h3>カードのファイル名の欄</h3>
+    <ul>
+      <li>タイトルを 1 行にした。全文はツールチップで見られる。</li>
+      <li>文字の大きさをカードの大きさに合わせた:
+        <ul>
+          <li>大: タイトル 13px、下の行 11px</li>
+          <li>中: タイトル 12px、下の行 11px</li>
+          <li>小: タイトル 11px、下の行 10px</li>
+        </ul>
+      </li>
+      <li>余白も詰めた。欄の高さは約 80px から約 46px になった（中アイコンの概算）。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>確認方法</h2>
+    <pre>dotnet build MediaShelf.slnx -c Debug   # 警告 0
+dotnet test  MediaShelf.slnx -c Debug   # 167 件合格</pre>
+    <p>追加したテスト:</p>
+    <ul>
+      <li>表示用タイトル 14 例（上の表と、話数・カメラ連番が残ること）</li>
+      <li>ファイルの場所を開く・パスとタイトルのコピー・選択中の作品への適用</li>
+      <li>ドライブが未接続のときはコピーせずに知らせる</li>
+      <li>explorer に渡す引数（<code>/select,"パス"</code>）と、EXE を実行しないこと</li>
+      <li>カードの大きさに合わせた文字の大きさ</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>状況</h2>
+    <div class="status">
+      <span class="badge done">実装済み</span>
+      <ul><li>表示用タイトルから作者・日付・ID を除く、作品の右クリックメニュー（開く・場所を開く・パス/タイトルのコピー）、カードの文字を小さく</li></ul>
+      <span class="badge todo">未実装</span>
+      <ul>
+        <li>メニューからの名前の変更・移動・削除（整理の流れで後日）</li>
+        <li>タグ・お気に入り・棚への追加（P1-4 以降）</li>
+        <li>複数選択</li>
+      </ul>
+      <span class="badge unverified">未確認</span>
+      <ul>
+        <li>カードとメニューの見た目。アプリ制御ポリシーで画面を書き出せなかった。メニューの表示は、もともと画面なしでは描けない</li>
+        <li>実際のエクスプローラーで、作品が選ばれた状態で開くか</li>
+      </ul>
+    </div>
+  </section>
+
+  <section>
+    <h2>ユーザーに確認してほしいこと</h2>
+    <ol class="asks">
+      <li>カードの文字の大きさとタイトル 1 行で読みやすいか。</li>
+      <li>右クリックメニューにほかに欲しい操作があるか。</li>
+      <li>再走査したあとのタイトルで、除きすぎ・除き足りない名前がないか。</li>
+    </ol>
+  </section>
+</main>
+</body>
+</html>

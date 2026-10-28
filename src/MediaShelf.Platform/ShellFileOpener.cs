@@ -1,4 +1,4 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.Diagnostics;
 using MediaShelf.Core.Model;
 using MediaShelf.Core.Platform;
@@ -34,6 +34,19 @@ public sealed class ShellFileOpener(Func<ProcessStartInfo, Process?>? start = nu
             info = new ProcessStartInfo(fullPath) { UseShellExecute = true };
         }
 
+        return Start(info);
+    }
+
+    public OpenResult Reveal(string fullPath)
+    {
+        if (!File.Exists(fullPath) && !Directory.Exists(fullPath))
+            return OpenResult.NotFound;
+        // explorer は「/select,"パス"」を 1 つの引数として解釈する（ArgumentList の引用符付けでは選べない）。パスに " は含まれない
+        return Start(new ProcessStartInfo("explorer.exe", "/select,\"" + fullPath + "\"") { UseShellExecute = false });
+    }
+
+    private OpenResult Start(ProcessStartInfo info)
+    {
         try
         {
             using var process = _start(info);

@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.IO;
 using MediaShelf.App.Diagnostics;
 using MediaShelf.App.Services;
@@ -39,29 +39,29 @@ public sealed class LibraryServiceTests : IDisposable
         Assert.NotNull(summary);
         var works = _library.ListWorks();
         var byTitle = works.ToDictionary(w => w.Title);
-        Assert.Equal(MediaKind.Video, byTitle["星見サークル; 夜明けの記録"].Kind);
+        Assert.Equal(MediaKind.Video, byTitle["夜明けの記録"].Kind);
         Assert.Equal(MediaKind.Video, byTitle["架空アニメ - 01"].Kind);
-        Assert.Equal(MediaKind.Manga, byTitle["202401 架空のまんが 第1巻"].Kind);
+        Assert.Equal(MediaKind.Manga, byTitle["架空のまんが 第1巻"].Kind);
         Assert.Equal(MediaKind.Manga, byTitle["架空の画集"].Kind);
-        Assert.Equal((MediaKind.Audio, WorkUnit.Folder), (byTitle["[RJ00000001] 架空の音声作品"].Kind, byTitle["[RJ00000001] 架空の音声作品"].Unit));
-        Assert.Equal(MediaKind.Audio, byTitle["架空サークル - 20240301 - 架空の朗読 [V0001]"].Kind);
-        Assert.Equal((MediaKind.Game, WorkUnit.Folder), (byTitle["架空のゲーム [RJ00000002] v1.0"].Kind, byTitle["架空のゲーム [RJ00000002] v1.0"].Unit));
+        Assert.Equal((MediaKind.Audio, WorkUnit.Folder), (byTitle["架空の音声作品"].Kind, byTitle["架空の音声作品"].Unit));
+        Assert.Equal(MediaKind.Audio, byTitle["架空の朗読"].Kind);
+        Assert.Equal((MediaKind.Game, WorkUnit.Folder), (byTitle["架空のゲーム v1.0"].Kind, byTitle["架空のゲーム v1.0"].Unit));
         Assert.Equal(MediaKind.Game, byTitle["架空の体験版"].Kind);
         Assert.Equal(5, works.Count(w => w.Kind == MediaKind.Photo)); // CG集の 3 枚 + カメラ 2 枚
-        Assert.Equal((MediaKind.Video, WorkUnit.Folder), (byTitle["RJ00000003 架空の動画作品"].Kind, byTitle["RJ00000003 架空の動画作品"].Unit));
-        Assert.Equal(ThumbnailMode.Image, byTitle["20240105 - 架空の旅行記 [abcDEF12345]"].ThumbnailMode);
+        Assert.Equal((MediaKind.Video, WorkUnit.Folder), (byTitle["架空の動画作品"].Kind, byTitle["架空の動画作品"].Unit));
+        Assert.Equal(ThumbnailMode.Image, byTitle["架空の旅行記"].ThumbnailMode);
         Assert.True(byTitle["壊れた"].NeedsReview);
         Assert.Equal(1, summary.Issues); // 壊れた.zip
 
         // パターン辞書の値
-        Assert.Equal("星見サークル", byTitle["星見サークル; 夜明けの記録"].FirstFact(NameFields.Author));
+        Assert.Equal("星見サークル", byTitle["夜明けの記録"].FirstFact(NameFields.Author));
         Assert.Equal(("架空作者", "架空サークル", "2024-01"),
-            (byTitle["202401 架空のまんが 第1巻"].FirstFact(NameFields.Author), byTitle["202401 架空のまんが 第1巻"].FirstFact(NameFields.Circle),
-             byTitle["202401 架空のまんが 第1巻"].FirstFact(NameFields.Date)));
-        var touhou = byTitle["Touhou^ 架空の弾幕 (sm12345678)"]; // _1080p はタイトルから除く
+            (byTitle["架空のまんが 第1巻"].FirstFact(NameFields.Author), byTitle["架空のまんが 第1巻"].FirstFact(NameFields.Circle),
+             byTitle["架空のまんが 第1巻"].FirstFact(NameFields.Date)));
+        var touhou = byTitle["Touhou^ 架空の弾幕"]; // ID と _1080p はタイトルから除く
         Assert.Contains(new NameFact(NameFields.Tag, "ジャンル:ほのぼの", "P4"), touhou.Facts);
         Assert.Equal("niconico:sm12345678", touhou.FirstFact(NameFields.ExternalId));
-        Assert.Equal("dlsite:RJ00000002", byTitle["架空のゲーム [RJ00000002] v1.0"].FirstFact(NameFields.ExternalId));
+        Assert.Equal("dlsite:RJ00000002", byTitle["架空のゲーム v1.0"].FirstFact(NameFields.ExternalId));
     }
 
     [Fact]
@@ -92,7 +92,7 @@ public sealed class LibraryServiceTests : IDisposable
         shell.SearchText = "架空作者";
         Assert.Equal(3, shell.Works.Count);
         shell.SearchText = "rj00000002";
-        Assert.Equal("架空のゲーム [RJ00000002] v1.0", Assert.Single(shell.Works).Title);
+        Assert.Equal("架空のゲーム v1.0", Assert.Single(shell.Works).Title);
 
         shell.SearchText = "20240105";
         var video = Assert.Single(shell.Works);
@@ -180,11 +180,67 @@ public sealed class LibraryServiceTests : IDisposable
         Assert.Equal(Path.Combine(_temp.Combine("E", DemoLibrary.RootName), row.Work.SourcePath), Assert.Single(opened));
     }
 
+    [Fact]
+    public void WorkMenu_RevealsAndCopies_WithoutOpening()
+    {
+        _volumes.Set("vol-e", _temp.Combine("E"));
+        _library.AddRoot(DemoLibrary.Create(_temp.Combine("E")));
+        _library.ScanRoot(_library.GetRoots().Single());
+        var opened = new List<string>();
+        var clipboard = new RecordingClipboard();
+        var shell = new ShellViewModel(_library, new RecordingOpener(opened), new NoDialogs(), clipboard: clipboard);
+        shell.Reload();
+        var row = shell.Works.Single(w => w.Title == "架空の音声作品");
+        var path = Path.Combine(_temp.Combine("E", DemoLibrary.RootName), row.Work.SourcePath);
+
+        shell.RevealCommand.Execute(row);
+        shell.CopyPathCommand.Execute(row);
+        shell.SelectedWork = row;
+        shell.CopyTitleCommand.Execute(null); // 引数なしは選択中の作品
+
+        Assert.Equal(["select:" + path], opened);
+        Assert.Equal([path, "架空の音声作品"], clipboard.Texts);
+    }
+
+    [Fact]
+    public void WorkMenu_OfflineDrive_ReportsInsteadOfCopying()
+    {
+        _volumes.Set("vol-e", _temp.Combine("E"));
+        _library.AddRoot(DemoLibrary.Create(_temp.Combine("E")));
+        _library.ScanRoot(_library.GetRoots().Single());
+        _volumes.Volumes.Clear();
+        var clipboard = new RecordingClipboard();
+        var shell = new ShellViewModel(_library, new RecordingOpener([]), new NoDialogs(), clipboard: clipboard);
+        shell.Reload();
+
+        shell.CopyPathCommand.Execute(shell.Works[0]);
+
+        Assert.Empty(clipboard.Texts);
+        Assert.Contains("接続されていません", shell.StatusText);
+    }
+
+    private sealed class RecordingClipboard : IClipboardService
+    {
+        public List<string> Texts { get; } = [];
+
+        public bool SetText(string text)
+        {
+            Texts.Add(text);
+            return true;
+        }
+    }
+
     private sealed class RecordingOpener(List<string> opened) : IFileOpener
     {
         public OpenResult Open(string fullPath)
         {
             opened.Add(fullPath);
+            return OpenResult.Opened;
+        }
+
+        public OpenResult Reveal(string fullPath)
+        {
+            opened.Add("select:" + fullPath);
             return OpenResult.Opened;
         }
     }
@@ -226,6 +282,17 @@ public sealed class ShellFileOpenerTests : IDisposable
         var info = Assert.Single(_started);
         Assert.Equal(("explorer.exe", false), (info.FileName, info.UseShellExecute));
         Assert.Equal([_temp.Combine("作品 & 名前")], info.ArgumentList);
+    }
+
+    [Fact]
+    public void Reveal_SelectsItemInExplorer_EvenForExecutables()
+    {
+        var path = _temp.WriteFile(@"作品 & 名前\Game.exe", "NOT-A-REAL-EXE");
+        Assert.Equal(OpenResult.Opened, Opener().Reveal(path));
+        var info = Assert.Single(_started);
+        Assert.Equal(("explorer.exe", false), (info.FileName, info.UseShellExecute));
+        Assert.Equal("/select,\"" + path + "\"", info.Arguments);
+        Assert.Equal(OpenResult.NotFound, Opener().Reveal(_temp.Combine("none.mp4")));
     }
 
     [Theory]

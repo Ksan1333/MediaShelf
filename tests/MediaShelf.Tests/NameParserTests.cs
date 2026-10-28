@@ -1,4 +1,4 @@
-using MediaShelf.Core.Catalog;
+﻿using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Model;
 using MediaShelf.Scanning.Naming;
 
@@ -44,8 +44,27 @@ public sealed class NameParserTests
     {
         var parsed = File(@"v\作者名; 作品名.mp4");
         HasFact(parsed, NameFields.Author, "作者名", "P5");
-        Assert.Equal("作者名; 作品名", parsed.Title);
+        Assert.Equal("作品名", parsed.Title);
     }
+
+    // 作者・日付・ID は別の欄に出すので、表示用タイトルから除く（ユーザー指定 2026-10-29）。話数・版数・重複の印は残す
+    [Theory]
+    [InlineData("201809 作品名", "作品名")]
+    [InlineData("20230819-動画タイトル", "動画タイトル")]
+    [InlineData("20230819 - 動画タイトル [abcDEF12345]", "動画タイトル")]
+    [InlineData("架空サークル - 20240301 - 架空の朗読 [V0001]", "架空の朗読")]
+    [InlineData("サークル__[A1234]__題名(010224)", "題名")]
+    [InlineData("[RJ01234567] 作品", "作品")]
+    [InlineData("RJ01234567_作品", "作品")]
+    [InlineData("作品 [RJ01234567] v1.2", "作品 v1.2")]
+    [InlineData("題 (sm12345678)_1080p", "題")]
+    [InlineData("題 [abcDEF123456] [YouTube]", "題")]
+    [InlineData("ABC-123 題 (1)", "題 (1)")]
+    [InlineData("架空アニメ - 01", "架空アニメ - 01")]
+    [InlineData("RJ01234567", "RJ01234567")] // 全部除くと空になるなら元の名前
+    [InlineData("20240101_120005_2", "20240101_120005_2")]
+    public void DisplayTitle_DropsAuthorDateAndIds(string name, string title) =>
+        Assert.Equal(title, File($@"v\{name}.mp4").Title);
 
     [Fact]
     public void P6_AuthorCircleParentFolder()

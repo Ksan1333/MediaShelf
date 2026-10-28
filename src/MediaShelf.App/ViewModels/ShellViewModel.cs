@@ -1,5 +1,6 @@
 ﻿using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Windows.Data;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -33,6 +34,7 @@ public sealed partial class ShellViewModel : ObservableObject
     private readonly ThumbnailService? _thumbnails;
     private readonly SemaphoreSlim _thumbnailGate = new(ThumbnailConcurrency);
     private readonly ViewSettingsStore? _settings;
+    private readonly IClipboardService _clipboard;
     private readonly HashSet<string> _collapsedGroups = [];
     private IReadOnlyList<WorkSummary> _allWorks = [];
     private IReadOnlyList<RootStatus> _roots = [];
@@ -44,9 +46,10 @@ public sealed partial class ShellViewModel : ObservableObject
         [MediaKind.Video, MediaKind.Manga, MediaKind.Audio, MediaKind.Game, MediaKind.Image, MediaKind.Photo, MediaKind.Mixed];
 
     public ShellViewModel(LibraryService library, IFileOpener opener, IDialogService dialogs,
-        ThumbnailService? thumbnails = null, ViewSettingsStore? settings = null)
+        ThumbnailService? thumbnails = null, ViewSettingsStore? settings = null, IClipboardService? clipboard = null)
     {
         _library = library;
+        _clipboard = clipboard ?? new WpfClipboardService();
         _opener = opener;
         _dialogs = dialogs;
         _thumbnails = thumbnails;
@@ -112,8 +115,18 @@ public sealed partial class ShellViewModel : ObservableObject
     public partial ICollectionView? ListItems { get; private set; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ViewMode))]
+    [NotifyPropertyChangedFor(nameof(ViewMode), nameof(CardTitleFontSize), nameof(CardSubtitleFontSize))]
     public partial CardSize CardSize { get; set; }
+
+    /// <summary>カード下のファイル名の欄は小さめにする（ユーザー指定 2026-10-29）。タイトルは 1 行で、全文はツールチップ。</summary>
+    public double CardTitleFontSize => CardSize switch
+    {
+        CardSize.Small => 11,
+        CardSize.Large => 13,
+        _ => 12,
+    };
+
+    public double CardSubtitleFontSize => CardSize == CardSize.Small ? 10 : 11;
 
     /// <summary>右クリックメニューのチェック用: カード表示ならカードの大きさ、リスト表示なら "Details"。</summary>
     public string ViewMode => IsGridView ? CardSize.ToString() : "Details";
@@ -430,15 +443,8 @@ public sealed partial class ShellViewModel : ObservableObject
     [RelayCommand]
     private void Open(WorkRow? row)
     {
-        row ??= SelectedWork;
-        if (row is null)
+        if (!TryResolvePath(ref row, out var path))
             return;
-        var path = LibraryService.ResolveWorkPath(row.Work, _roots);
-        if (path is null)
-        {
-            StatusText = $"「{row.Title}」のドライブが接続されていません";
-            return;
-        }
         StatusText = _opener.Open(path) switch
         {
             OpenResult.Opened => $"「{row.Title}」を開きました",
@@ -446,5 +452,47 @@ public sealed partial class ShellViewModel : ObservableObject
             OpenResult.Blocked => "実行ファイルは「既定のアプリで開く」では開きません（ゲーム起動は今後対応）",
             _ => $"「{row.Title}」を開けませんでした",
         };
+    }
+
+    /// <summary>右クリックの「ファイルの場所を開く」。エクスプローラーで作品を選んだ状態にする（ファイルは開かない）。</summary>
+    [RelayCommand]
+    private void Reveal(WorkRow? row)
+    {
+        if (!TryResolvePath(ref row, out var path))
+            return;
+        StatusText = _opener.Reveal(path) switch
+        {
+            OpenResult.Opened => $"「{row.Title}」の場所を開きました",
+            OpenResult.NotFound => $"「{row.Title}」が見つかりません。再走査してください",
+            _ => $"「{row.Title}」の場所を開けませんでした",
+        };
+    }
+
+    [RelayCommand]
+    private void CopyPath(WorkRow? row)
+    {
+        if (TryResolvePath(ref row, out var path))
+            Copy(path, "パス");
+    }
+
+    [RelayCommand]
+    private void CopyTitle(WorkRow? row)
+    {
+        row ??= SelectedWork;
+        if (row is not null)
+            Copy(row.Title, "タイトル");
+    }
+
+    private void Copy(string text, string what) =>
+        StatusText = _clipboard.SetText(text) ? $"{what}をコピーしました: {text}" : $"{what}をコピーできませんでした（クリップボードが使用中）";
+
+    /// <summary>作品（null なら選択中の作品）の今のフルパス。ドライブが未接続なら状態欄に知らせて false。</summary>
+    private bool TryResolvePath([NotNullWhen(true)] ref WorkRow? row, [NotNullWhen(true)] out string? path)
+    {
+        row ??= SelectedWork;
+        path = row is null ? null : LibraryService.ResolveWorkPath(row.Work, _roots);
+        if (row is not null && path is null)
+            StatusText = $"「{row.Title}」のドライブが接続されていません";
+        return path is not null;
     }
 }

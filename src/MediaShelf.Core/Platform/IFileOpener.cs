@@ -1,4 +1,4 @@
-namespace MediaShelf.Core.Platform;
+﻿namespace MediaShelf.Core.Platform;
 
 public enum OpenResult
 {
@@ -13,4 +13,7 @@ public enum OpenResult
 public interface IFileOpener
 {
     OpenResult Open(string fullPath);
+
+    /// <summary>エクスプローラーで親フォルダーを開き、その項目を選んだ状態にする（右クリックの「ファイルの場所を開く」）。</summary>
+    OpenResult Reveal(string fullPath);
 }

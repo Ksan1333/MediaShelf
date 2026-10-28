@@ -13,13 +13,52 @@
             </ResourceDictionary.MergedDictionaries>
             <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
 
+            <!-- 作品の右クリックメニュー。DataContext は作品（WorkRow）、PlacementTarget.Tag は ShellViewModel。
+                 元ファイルを変える操作（改名・移動・削除）は整理の流れ（プレビュー → 検証）で後日入れる -->
+            <ContextMenu x:Key="WorkMenu" x:Shared="False" Style="{StaticResource DarkContextMenu}">
+                <MenuItem Header="開く" FontWeight="Bold" CommandParameter="{Binding}"
+                          Command="{Binding PlacementTarget.Tag.OpenCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8E5;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="ファイルの場所を開く" CommandParameter="{Binding}"
+                          Command="{Binding PlacementTarget.Tag.RevealCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE838;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <Separator />
+                <MenuItem Header="パスをコピー" CommandParameter="{Binding}"
+                          Command="{Binding PlacementTarget.Tag.CopyPathCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE71B;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="タイトルをコピー" CommandParameter="{Binding}"
+                          Command="{Binding PlacementTarget.Tag.CopyTitleCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8C8;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+            </ContextMenu>
+
+            <Style x:Key="WorkListItem" TargetType="ListViewItem" BasedOn="{StaticResource DarkListItem}">
+                <Setter Property="Tag" Value="{Binding DataContext, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                <Setter Property="ContextMenu" Value="{StaticResource WorkMenu}" />
+            </Style>
+
             <!-- カード 1 枚 -->
             <DataTemplate x:Key="CardTemplate" DataType="{x:Type vm:WorkRow}">
                 <Border x:Name="Card" Margin="0,0,16,16" CornerRadius="12" Cursor="Hand"
                         Width="{Binding DataContext.CardWidth, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                        Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
+                        Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+                        Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=UserControl}}" ContextMenu="{StaticResource WorkMenu}">
                     <Border.InputBindings>
                         <MouseBinding Gesture="LeftClick" CommandParameter="{Binding}"
+                                      Command="{Binding DataContext.SelectCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                        <!-- エクスプローラーと同じく、右クリックでも選ぶ -->
+                        <MouseBinding Gesture="RightClick" CommandParameter="{Binding}"
                                       Command="{Binding DataContext.SelectCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                         <MouseBinding Gesture="LeftDoubleClick" CommandParameter="{Binding}"
                                       Command="{Binding DataContext.OpenCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
@@ -50,11 +89,13 @@
                                 <TextBlock Text="{Binding StateLabel}" FontSize="11" FontWeight="Bold" Foreground="#FF10121A" />
                             </Border>
                         </Grid>
-                        <StackPanel Margin="12,10,12,12">
+                        <!-- ファイル名の欄（小さめ・1 行。大きさはカードの大中小に合わせる） -->
+                        <StackPanel Margin="10,6,10,8">
                             <TextBlock Text="{Binding Title}" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}"
-                                       TextWrapping="Wrap" TextTrimming="CharacterEllipsis" Height="38" LineHeight="19"
-                                       LineStackingStrategy="BlockLineHeight" ToolTip="{Binding Title}" />
-                            <TextBlock Text="{Binding Subtitle}" FontSize="12" Margin="0,4,0,0" Foreground="{StaticResource MutedBrush}" />
+                                       FontSize="{Binding DataContext.CardTitleFontSize, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                       TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}" />
+                            <TextBlock Text="{Binding Subtitle}" Margin="0,1,0,0" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis"
+                                       FontSize="{Binding DataContext.CardSubtitleFontSize, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                         </StackPanel>
                     </StackPanel>
                 </Border>
@@ -313,7 +354,7 @@
                 <Border Margin="32,0,32,16" CornerRadius="12" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
                         Visibility="{Binding IsListView, Converter={StaticResource BoolToVisibility}}">
                     <ListView ItemsSource="{Binding ListItems}" SelectedItem="{Binding SelectedWork}" BorderThickness="0" Background="Transparent"
-                              Foreground="{StaticResource TextBrush}" ItemContainerStyle="{StaticResource DarkListItem}"
+                              Foreground="{StaticResource TextBrush}" ItemContainerStyle="{StaticResource WorkListItem}"
                               VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
                               VirtualizingPanel.IsVirtualizingWhenGrouping="True">
                         <ListView.GroupStyle>

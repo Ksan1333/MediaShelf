@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using MediaShelf.Core.Catalog;
@@ -14,12 +14,13 @@ public sealed record PatternInfo(string Id, string Name, string Example);
 /// </summary>
 public sealed record UserPattern(string Id, string Name, string Regex, bool Enabled = true);
 
-/// <summary>名前の読み取り結果。Title は表示用（解像度などを除いたもの）。</summary>
+/// <summary>名前の読み取り結果。Title は表示用（作者・日付・ID・解像度など、別の欄に出す部分を除いたもの）。</summary>
 public sealed record ParsedName(string Title, IReadOnlyList<NameFact> Facts);
 
 /// <summary>
 /// パターン辞書（§2.3 P1〜P22、§2.4）。作品の名前と親フォルダーの名前から、作者・日付・ID・話数などの候補を読み取る。
-/// 値は「自動検出値」で、タイトルは P10（解像度）以外は変えない。パターンは個別に無効にできる。
+/// 値は「自動検出値」。表示用タイトルからは、読み取った作者・日付（P5 P7 P8 P9）・外部 ID（P11〜P14）・解像度（P10）を除く（ユーザー指定 2026-10-29）。
+/// 話数・版数・重複の接尾辞・原作の接頭辞は作品を見分けるのに要るので残す。パターンは個別に無効にできる。
 /// P1（並び順）・P21（年齢区分）・P22（複数ツリー）は作品の値を作らない（P1 は <see cref="ParseOrderedFolder"/>、P21 は P1-3 のフォルダー設定で扱う）。
 /// </summary>
 public sealed partial class NameParser
@@ -165,13 +166,17 @@ public sealed partial class NameParser
             facts.Add(NameFields.ExternalId, "id:" + p9.Groups["id"].Value, "P9");
             if (TryDate(p9.Groups["date"].Value, "MMddyy", out var date))
                 facts.Add(NameFields.Date, date, "P9");
+            title = p9.Groups["title"].Value;
         }
 
         if (On("P3") && SourcePrefix().Match(name) is { Success: true } p3)
             facts.AddTag("原作", p3.Groups["src"].Value, "P3");
 
         if (On("P5") && AuthorSemicolon().Match(name) is { Success: true } p5)
+        {
             facts.Add(NameFields.Author, p5.Groups["author"].Value, "P5");
+            title = StripPrefix(title, name[..(p5.Index + p5.Length - 1)]);
+        }
 
         if (On("P8"))
         {
@@ -179,32 +184,46 @@ public sealed partial class NameParser
             {
                 facts.Add(NameFields.Author, p8a.Groups["author"].Value, "P8");
                 facts.Add(NameFields.Date, d1, "P8");
+                title = StripPrefix(title, p8a.Value);
             }
             else if (DateTitle().Match(name) is { Success: true } p8 && TryDate(p8.Groups["d"].Value, "yyyyMMdd", out var d2))
             {
                 facts.Add(NameFields.Date, d2, "P8");
+                title = StripPrefix(title, p8.Value);
             }
         }
 
         if (On("P7") && MonthTitle().Match(name) is { Success: true } p7 && TryDate(p7.Groups["d"].Value, "yyyyMM", out var month))
+        {
             facts.Add(NameFields.Date, month, "P7");
+            title = StripPrefix(title, p7.Value);
+        }
 
         if (On("P14"))
         {
             foreach (Match m in DlsiteId().Matches(name))
+            {
                 facts.Add(NameFields.ExternalId, "dlsite:" + m.Groups["id"].Value.ToUpperInvariant(), "P14");
+                title = StripId(title, m.Groups["id"].Value);
+            }
         }
 
         if (On("P13"))
         {
             foreach (Match m in NicoId().Matches(name))
+            {
                 facts.Add(NameFields.ExternalId, "niconico:" + m.Groups["id"].Value.ToLowerInvariant(), "P13");
+                title = StripId(title, m.Groups["id"].Value);
+            }
         }
 
         if (On("P12"))
         {
             foreach (Match m in ProductCode().Matches(name))
+            {
                 facts.Add(NameFields.ExternalId, "product:" + m.Groups["code"].Value, "P12");
+                title = StripId(title, m.Groups["code"].Value);
+            }
         }
 
         if (On("P11"))
@@ -216,6 +235,7 @@ public sealed partial class NameParser
                     continue;
                 var source = m.Groups["src"].Success ? m.Groups["src"].Value.Trim().ToLowerInvariant() : "id";
                 facts.Add(NameFields.ExternalId, source + ":" + id, "P11");
+                title = StripId(title, m.Value);
             }
         }
 
@@ -239,11 +259,13 @@ public sealed partial class NameParser
             {
                 foreach (Match m in resolutions)
                     facts.Add(NameFields.Resolution, m.Groups["res"].Value.ToLowerInvariant(), "P10");
-                title = CollapseSpaces(ResolutionWithSeparator().Replace(title, ""));
+                title = ResolutionWithSeparator().Replace(title, "");
             }
         }
 
-        return title;
+        // 全部を除くと空になる名前（「RJ01234567」だけ等）は元の名前のまま
+        title = CollapseSpaces(title);
+        return title.Length > 0 ? title : name;
     }
 
     private static void ParseEpisode(string name, FactCollector facts)
@@ -341,7 +363,15 @@ public sealed partial class NameParser
     private static string Number(string digits) =>
         int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n.ToString(CultureInfo.InvariantCulture) : digits;
 
-    private static string CollapseSpaces(string text) => MultiSpace().Replace(text, " ").Trim(' ', '_', '-');
+    private static string CollapseSpaces(string text) => MultiSpace().Replace(text, " ").Trim(' ', '_', '-', '　');
+
+    /// <summary>先頭の「作者; 」「20230819-」などを除く（ほかのパターンで先頭が変わっていれば何もしない）。</summary>
+    private static string StripPrefix(string title, string prefix) =>
+        title.StartsWith(prefix, StringComparison.Ordinal) ? title[prefix.Length..].TrimStart(' ', '_', '-', '　') : title;
+
+    /// <summary>ID を、囲みの括弧と前後の区切りごと除く（「[RJ01234567] 題」「題 (sm123)」「RJ01234567_題」）。</summary>
+    private static string StripId(string title, string id) =>
+        Regex.Replace(title, @"[\s_]*[\[(（【]?" + Regex.Escape(id) + @"[\])）】]?[\s_]*", " ");
 
     /// <summary>重複を除いて値を集める。タグは P20 が有効なら表記揺れを同じものとみなす。</summary>
     private sealed class FactCollector(bool normalizeTags)

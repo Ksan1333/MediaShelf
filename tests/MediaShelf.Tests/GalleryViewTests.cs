@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Windows.Data;
 using MediaShelf.App.Diagnostics;
 using MediaShelf.App.Services;
@@ -159,6 +159,8 @@ public sealed class GalleryViewTests : IDisposable
     private sealed class NullOpener : IFileOpener
     {
         public OpenResult Open(string fullPath) => OpenResult.Opened;
+
+        public OpenResult Reveal(string fullPath) => OpenResult.Opened;
     }
 
     private sealed class NullDialogs : IDialogService

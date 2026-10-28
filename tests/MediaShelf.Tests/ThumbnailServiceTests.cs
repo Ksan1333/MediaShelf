@@ -139,4 +139,19 @@ public sealed class CardLayoutTests
         shell.CardSize = CardSize.Large;
         Assert.Equal(3, shell.ColumnCount);
     }
+
+    [Fact]
+    public void CardText_ShrinksWithCardSize()
+    {
+        var shell = new ShellViewModel(null!, null!, null!);
+        var changed = new List<string?>();
+        shell.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        shell.CardSize = CardSize.Small;
+
+        Assert.Equal((11d, 10d), (shell.CardTitleFontSize, shell.CardSubtitleFontSize));
+        Assert.Contains(nameof(ShellViewModel.CardTitleFontSize), changed);
+        shell.CardSize = CardSize.Large;
+        Assert.True(shell.CardTitleFontSize < 14); // 以前のタイトル（14px・2 行）より小さい
+    }
 }
