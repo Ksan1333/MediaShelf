@@ -18,10 +18,10 @@ $tag = "v$Version"
 function Step($text) { Write-Output "== $text" }
 function Check($ok, $message) { if (-not $ok) { throw $message } }
 # git は進捗を stderr に書くので、Stop のままだと成功しても止まる。終了コードで判定する
-function Git {
+function Invoke-Git {
     $saved = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
-    try { & git @args 2>&1 | ForEach-Object { "$_" } } finally { $ErrorActionPreference = $saved }
+    try { & git.exe @args 2>&1 | ForEach-Object { "$_" } } finally { $ErrorActionPreference = $saved }
     Check ($LASTEXITCODE -eq 0) "git $($args -join ' ') に失敗しました"
 }
 
@@ -58,10 +58,10 @@ Check ($assets | Where-Object Name -like '*Setup.exe') 'Setup.exe ができて�
 $hashes = $assets | ForEach-Object { '{0}  {1}' -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $_.Name }
 
 Step 'タグとプッシュ'
-if (-not $localTag) { Git tag -a $tag -m "MediaShelf $Version" }
-Git push origin main
-Git push origin $tag
-Git fetch origin
+if (-not $localTag) { Invoke-Git tag -a $tag -m "MediaShelf $Version" }
+Invoke-Git push origin main
+Invoke-Git push origin $tag
+Invoke-Git fetch origin
 Check ((git rev-parse HEAD) -eq (git rev-parse origin/main)) 'ローカルの HEAD と origin/main が一致しません'
 
 Step 'GitHub Release'
