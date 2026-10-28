@@ -1,0 +1,44 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+
+namespace MediaShelf.App.Diagnostics;
+
+/// <summary>
+/// 画面に表示せずに要素をレイアウトしてビットマップ化する（§7.3）。
+/// デスクトップや他のウィンドウは一切読まない。STA スレッドから呼ぶこと。
+/// </summary>
+public static class SnapshotRenderer
+{
+    public static BitmapSource Render(FrameworkElement element, int width, int height, double scale = 1.0)
+    {
+        ArgumentNullException.ThrowIfNull(element);
+
+        var size = new Size(width, height);
+        element.Measure(size);
+        element.Arrange(new Rect(size));
+        element.UpdateLayout();
+
+        var bitmap = new RenderTargetBitmap(
+            (int)Math.Round(width * scale), (int)Math.Round(height * scale),
+            96 * scale, 96 * scale, PixelFormats.Pbgra32);
+        bitmap.Render(element);
+        bitmap.Freeze();
+        return bitmap;
+    }
+
+    public static void RenderToPng(FrameworkElement element, int width, int height, double scale, string outputPath)
+    {
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(Render(element, width, height, scale)));
+
+        var directory = Path.GetDirectoryName(outputPath);
+        if (!string.IsNullOrEmpty(directory))
+            Directory.CreateDirectory(directory);
+
+        // 既存ファイルは黙って上書きしない
+        using var stream = new FileStream(outputPath, FileMode.CreateNew, FileAccess.Write);
+        encoder.Save(stream);
+    }
+}

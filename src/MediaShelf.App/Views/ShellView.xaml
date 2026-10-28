@@ -1,0 +1,58 @@
+<UserControl x:Class="MediaShelf.App.Views.ShellView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             FontFamily="Yu Gothic UI, Segoe UI" FontSize="14"
+             Background="#FFF7F7F8" Foreground="#FF1F1F24">
+    <!-- 仮UI（P0）。画面構成は §4、細部は後日ユーザー指定 -->
+    <DockPanel>
+        <!-- ミニプレイヤー（P2で実装） -->
+        <Border DockPanel.Dock="Bottom" Height="56" Background="#FFFFFFFF" BorderBrush="#FFE2E2E6" BorderThickness="0,1,0,0">
+            <TextBlock Margin="20,0" VerticalAlignment="Center" Foreground="#FF8A8A93" Text="再生中の項目はありません" />
+        </Border>
+
+        <!-- ナビゲーション -->
+        <Border DockPanel.Dock="Left" Width="220" Background="#FFFFFFFF" BorderBrush="#FFE2E2E6" BorderThickness="0,0,1,0">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Top" Margin="20,20,20,16" FontSize="20" FontWeight="SemiBold" Text="MediaShelf" />
+                <TextBlock x:Name="VersionText" DockPanel.Dock="Bottom" Margin="20,12" FontSize="12" Foreground="#FF8A8A93" />
+                <ListBox BorderThickness="0" Background="Transparent" Padding="8,0" SelectedIndex="0">
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem">
+                            <Setter Property="Padding" Value="12,7" />
+                        </Style>
+                    </ListBox.ItemContainerStyle>
+                    <ListBoxItem Content="ホーム" />
+                    <ListBoxItem Content="すべて" />
+                    <ListBoxItem Content="動画" />
+                    <ListBoxItem Content="アニメ" />
+                    <ListBoxItem Content="マンガ" />
+                    <ListBoxItem Content="音声" />
+                    <ListBoxItem Content="ゲーム" />
+                    <ListBoxItem Content="画像" />
+                    <ListBoxItem Content="受信箱" Margin="0,12,0,0" />
+                    <ListBoxItem Content="フォルダー" />
+                    <ListBoxItem Content="棚" />
+                    <ListBoxItem Content="整理" />
+                    <ListBoxItem Content="ガイド" Margin="0,12,0,0" />
+                    <ListBoxItem Content="設定" />
+                </ListBox>
+            </DockPanel>
+        </Border>
+
+        <!-- ホーム -->
+        <Grid Margin="32,24">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <TextBlock FontSize="24" FontWeight="SemiBold" Text="ホーム" />
+            <Border Grid.Row="1" Margin="0,20,0,0" CornerRadius="8" Background="#FFFFFFFF" BorderBrush="#FFE2E2E6" BorderThickness="1">
+                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <TextBlock HorizontalAlignment="Center" FontSize="18" Text="まだ作品が登録されていません" />
+                    <TextBlock HorizontalAlignment="Center" Margin="0,8,0,0" Foreground="#FF8A8A93"
+                               Text="フォルダーの登録は P1（カタログ基盤）で実装します" />
+                </StackPanel>
+            </Border>
+        </Grid>
+    </DockPanel>
+</UserControl>

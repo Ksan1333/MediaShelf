@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>MediaShelf</AssemblyName>
+    <RootNamespace>MediaShelf.App</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\MediaShelf.Core\MediaShelf.Core.csproj" />
+    <ProjectReference Include="..\MediaShelf.Data\MediaShelf.Data.csproj" />
+    <ProjectReference Include="..\MediaShelf.Scanning\MediaShelf.Scanning.csproj" />
+    <ProjectReference Include="..\MediaShelf.Playback\MediaShelf.Playback.csproj" />
+    <ProjectReference Include="..\MediaShelf.Reading\MediaShelf.Reading.csproj" />
+    <ProjectReference Include="..\MediaShelf.Games\MediaShelf.Games.csproj" />
+    <ProjectReference Include="..\MediaShelf.Organizing\MediaShelf.Organizing.csproj" />
+    <ProjectReference Include="..\MediaShelf.Platform\MediaShelf.Platform.csproj" />
+  </ItemGroup>
+
+</Project>

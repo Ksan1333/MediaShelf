@@ -1,0 +1,19 @@
+# アプリの画面をウィンドウ表示なしで PNG に書き出す（仕様 §7.3）。
+# 例: .\tools\render-snapshot.ps1 docs\devlog\img\2026-10-28-p0-shell.png -Size 1280x800 -Scale 1.0
+param(
+    [Parameter(Mandatory)] [string] $OutputPath,
+    [string] $Size = '1280x800',
+    [string] $Scale = '1.0',
+    [string] $Configuration = 'Release'
+)
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+
+dotnet build (Join-Path $root 'src\MediaShelf.App\MediaShelf.App.csproj') -c $Configuration -nologo -v q
+if ($LASTEXITCODE -ne 0) { throw 'build failed' }
+
+$exe = Join-Path $root "src\MediaShelf.App\bin\$Configuration\net10.0-windows\MediaShelf.exe"
+$out = [IO.Path]::GetFullPath([IO.Path]::Combine((Get-Location).Path, $OutputPath))
+$p = Start-Process -FilePath $exe -ArgumentList '--render-snapshot', "`"$out`"", '--size', $Size, '--scale', $Scale -Wait -PassThru -WindowStyle Hidden
+if ($p.ExitCode -ne 0) { throw "render-snapshot failed (exit $($p.ExitCode))" }
+Write-Output $out
