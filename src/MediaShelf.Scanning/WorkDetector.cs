@@ -7,14 +7,10 @@ namespace MediaShelf.Scanning;
 /// <summary>
 /// 走査結果から作品の候補を作る。種類は名前（RJ 等）だけで決めず、中身の構成で決める（§5.2）。
 /// 規則は P1-1 の暫定版で、迷うものは NeedsReview にする。パターン辞書（P1〜P22）は P1-2 で追加する。
+/// 決定（2026-10-28 ユーザー）: 画像は常に 1 枚 = 1 項目（写真）。RJ で始まるフォルダーは音声を含めば 1 作品。
 /// </summary>
 public static partial class WorkDetector
 {
-    /// <summary>これ以上の画像を直接含むフォルダーは、CG集と判定しても要確認にする。</summary>
-    private const int LargeImageSetThreshold = 300;
-    /// <summary>サブフォルダーがこれより多いフォルダーは CG集にしない（分類用フォルダーの可能性が高い）。</summary>
-    private const int MaxImageSetSubfolders = 10;
-
     public static IReadOnlyList<WorkCandidate> Detect(ScannedDirectory root)
     {
         var output = new List<WorkCandidate>();
@@ -46,8 +42,6 @@ public static partial class WorkDetector
 
         MediaKind kind;
         string reason;
-        var needsReview = false;
-
         if (inner.Files.Any(f => f.Category == FileCategory.Executable))
         {
             kind = MediaKind.Game;
@@ -58,16 +52,6 @@ public static partial class WorkDetector
             kind = MediaKind.Audio;
             reason = audioReason;
         }
-        else if (IsImageSet(inner, out var imageCount))
-        {
-            kind = MediaKind.Image;
-            reason = "画像だけのフォルダー（CG集）";
-            if (imageCount >= LargeImageSetThreshold)
-            {
-                needsReview = true;
-                reason += $"・画像 {imageCount} 枚（1枚単位の可能性）";
-            }
-        }
         else
         {
             return null;
@@ -77,17 +61,21 @@ public static partial class WorkDetector
         CollectFiles(dir, files);
         files.Sort((a, b) => NaturalStringComparer.Instance.Compare(a.RelativePath, b.RelativePath));
         var assets = files.Select((f, i) => ToAsset(f, FolderRole(f), i)).ToList();
-        return new WorkCandidate(dir.RelativePath, WorkUnit.Folder, kind, dir.Name, reason, needsReview, assets);
+        return new WorkCandidate(dir.RelativePath, WorkUnit.Folder, kind, dir.Name, reason, false, assets);
     }
 
     private static string? AudioWorkReason(ScannedDirectory dir, string workName)
     {
+        // RJ で始まるフォルダーは、中の構成（本編/おまけ・特典動画など）に関わらず 1 作品。
+        // ただし EXE がどこかにあればゲームの可能性があるので、この規則では決めない
+        if (RjPrefixPattern().IsMatch(workName)
+            && CountRecursive(dir, FileCategory.Audio, int.MaxValue) > 0
+            && CountRecursive(dir, FileCategory.Executable, int.MaxValue) == 0)
+            return "RJ で始まるフォルダー（音声を含む）";
+
         var audio = CountRecursive(dir, FileCategory.Audio, depth: 2);
         if (audio < 2 || CountRecursive(dir, FileCategory.Video, depth: 2) > 0)
             return null;
-
-        if (RjPattern().IsMatch(workName))
-            return "RJ 番号のフォルダーで音声を含む";
 
         var direct = dir.Files.Where(f => f.Category == FileCategory.Audio).ToList();
         if (direct.Count >= 2 && direct.Count(f => TrackPattern().IsMatch(Path.GetFileNameWithoutExtension(f.Name))) * 2 >= direct.Count)
@@ -98,22 +86,6 @@ public static partial class WorkDetector
 
         return null;
     }
-
-    private static bool IsImageSet(ScannedDirectory dir, out int imageCount)
-    {
-        imageCount = dir.Files.Count(f => f.Category == FileCategory.Image);
-        if (imageCount < 2 || dir.Name.StartsWith('@') || dir.Directories.Count > MaxImageSetSubfolders)
-            return false;
-        if (dir.Files.Any(f => f.Category is FileCategory.Video or FileCategory.Audio or FileCategory.Archive or FileCategory.Pdf or FileCategory.Executable))
-            return false;
-        if (dir.Files.Count(f => f.Category == FileCategory.Image && CameraPattern().IsMatch(f.Name)) * 2 >= imageCount)
-            return false;
-        // 差分などのサブフォルダーも画像だけであること
-        return dir.Directories.All(OnlyImagesOrNoise);
-    }
-
-    private static bool OnlyImagesOrNoise(ScannedDirectory dir) =>
-        dir.Files.All(f => f.Category is FileCategory.Image || IsWrapperNoise(f)) && dir.Directories.All(OnlyImagesOrNoise);
 
     private static void AddFileWorks(ScannedDirectory dir, List<WorkCandidate> output)
     {
@@ -211,8 +183,9 @@ public static partial class WorkDetector
     [GeneratedRegex(@"^(?:\d{1,3}_|@)")]
     private static partial Regex CategoryFolderPattern();
 
-    [GeneratedRegex(@"(?<![A-Za-z0-9])RJ\d{6,8}(?!\d)")]
-    private static partial Regex RjPattern();
+    // 「RJ01234567 …」「[RJ01234567] …」（§2.4 の音声テンプレート）など、名前が RJ 番号で始まる
+    [GeneratedRegex(@"^[\[(（【]?\s*RJ\d{6,8}(?!\d)", RegexOptions.IgnoreCase)]
+    private static partial Regex RjPrefixPattern();
 
     // 01 / 01_ / 1. / tr01 / track 1 / トラック1（日付の 8 桁は含めない）
     [GeneratedRegex(@"^(?:\d{1,3}|tr(?:ack)?\s*\d{1,3}|トラック\s*\d{1,3})(?:[\s._\-)\]]|$)", RegexOptions.IgnoreCase)]
@@ -220,10 +193,6 @@ public static partial class WorkDetector
 
     [GeneratedRegex(@"^(?:mp3|wav|flac|ogg|m4a|aac|opus|wma)", RegexOptions.IgnoreCase)]
     private static partial Regex FormatFolderPattern();
-
-    // P18 カメラ連番など
-    [GeneratedRegex(@"^(?:\d{8}_\d{6}|IMG_\d+|DSC_?\d+|PXL_\d{8})", RegexOptions.IgnoreCase)]
-    private static partial Regex CameraPattern();
 
     [GeneratedRegex(@"^(?:cover|jacket|folder|表紙|ジャケット)", RegexOptions.IgnoreCase)]
     private static partial Regex CoverPattern();

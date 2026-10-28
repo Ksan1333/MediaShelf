@@ -56,14 +56,46 @@ public sealed class WorkDetectorTests
         Assert.Contains(work.Assets, a => a.Role == AssetRole.Cover);
     }
 
-    [Fact]
-    public void AudioWorkFolder_ByRjNameAndFormatSubfolder()
+    [Theory]
+    [InlineData("RJ01234567 作品")]
+    [InlineData("[RJ01234567] 作品")]
+    [InlineData("rj01234567")]
+    public void RjPrefixedFolder_WithAudio_IsOneWork_WhateverTheLayout(string name)
     {
-        var works = WorkDetector.Detect(Tree(@"[RJ01234567] 作品\mp3\はじまり.mp3", @"[RJ01234567] 作品\mp3\おわり.mp3", @"[RJ01234567] 作品\表紙.png"));
+        // 本編/おまけ・特典動画・1 ファイルだけでも 1 作品
+        var works = WorkDetector.Detect(Tree(
+            $@"voice\{name}\本編\はじまり.mp3", $@"voice\{name}\おまけ\特典.mp4", $@"voice\{name}\おまけ\深い\追加.wav", $@"voice\{name}\表紙.png"));
 
         var work = Assert.Single(works);
-        Assert.Equal(MediaKind.Audio, work.Kind);
-        Assert.Equal("[RJ01234567] 作品", work.SourcePath);
+        Assert.Equal((MediaKind.Audio, WorkUnit.Folder, $@"voice\{name}", 4), (work.Kind, work.Unit, work.SourcePath, work.Assets.Count));
+        Assert.Contains(work.Assets, a => a.Role == AssetRole.Video);
+    }
+
+    [Fact]
+    public void RjInMiddleOfName_DoesNotTriggerRjRule()
+    {
+        var works = WorkDetector.Detect(Tree(@"v\作品 RJ01234567\はじまり.mp3", @"v\作品 RJ01234567\おわり.mp3"));
+
+        Assert.Equal(2, works.Count);
+        Assert.All(works, w => Assert.Equal(WorkUnit.File, w.Unit));
+    }
+
+    [Fact]
+    public void RjFolder_WithNestedExe_IsNotAudio()
+    {
+        var works = WorkDetector.Detect(Tree(@"RJ01234567 作品\bgm\theme.ogg", @"RJ01234567 作品\bin\Game.exe"));
+
+        Assert.Equal(MediaKind.Game, Single(works, @"RJ01234567 作品\bin").Kind);
+        Assert.Equal(MediaKind.Audio, Single(works, @"RJ01234567 作品\bgm\theme.ogg").Kind);
+    }
+
+    [Fact]
+    public void AudioWorkFolder_ByFormatSubfolder()
+    {
+        var works = WorkDetector.Detect(Tree(@"作品\mp3\はじまり.mp3", @"作品\mp3\おわり.mp3", @"作品\表紙.png"));
+
+        var work = Assert.Single(works);
+        Assert.Equal((MediaKind.Audio, "作品"), (work.Kind, work.SourcePath));
     }
 
     [Fact]
@@ -132,16 +164,14 @@ public sealed class WorkDetectorTests
         Assert.Equal(MediaKind.Manga, Assert.Single(WorkDetector.Detect(Tree(@"m\本.pdf"))).Kind);
 
     [Fact]
-    public void ImageFolder_IsImageSet_ButCameraAndAtFoldersArePhotos()
+    public void ImageOnlyFolders_AreAlwaysOnePhotoPerFile()
     {
         var works = WorkDetector.Detect(Tree(
             @"pic\CG集\001.png", @"pic\CG集\002.png", @"pic\CG集\差分\003.png",
-            @"pic\旅行\20240101_120000_1.jpg", @"pic\旅行\20240101_120001_2.jpg",
-            @"pic\@gif\a.gif", @"pic\@gif\b.gif"));
+            @"pic\旅行\20240101_120000_1.jpg", @"pic\@gif\a.gif"));
 
-        var set = Single(works, @"pic\CG集");
-        Assert.Equal((MediaKind.Image, WorkUnit.Folder, 3), (set.Kind, set.Unit, set.Assets.Count));
-        Assert.Equal(4, works.Count(w => w.Kind == MediaKind.Photo));
+        Assert.Equal(5, works.Count);
+        Assert.All(works, w => Assert.Equal((MediaKind.Photo, WorkUnit.File), (w.Kind, w.Unit)));
     }
 
     [Fact]

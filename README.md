@@ -41,4 +41,4 @@ dotnet test  MediaShelf.slnx -c Release
 | `MediaShelf.App` | WPF |
 | `MediaShelf.Tests` | xUnit |
 
-設計判断は `docs/adr/`、変更履歴は `CHANGELOG.md`、開発ログは `docs/devlog/`。
+設計判断は `docs/adr/`、変更履歴は `CHANGELOG.md`、開発ログは `docs/devlog/index.html`（HTML、雛形は `TEMPLATE.html`）。
