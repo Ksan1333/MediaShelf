@@ -4,6 +4,6 @@
 
 | # | 題名 | 状態 |
 | --- | --- | --- |
-| [0001](0001-mpv-embedding.md) | 動画・音声の再生に libmpv を使い、HwndHost で埋め込む | 提案（入手元は要確認） |
+| [0001](0001-mpv-embedding.md) | 動画・音声の再生に libmpv を使い、HwndHost で埋め込む | 採用（入手元 A: 公式開発ビルドを固定） |
 | [0002](0002-pdfium-wrapper.md) | PDF の描画に PDFiumCore（PDFium）を使う | 提案 |
-| [0003](0003-installer.md) | インストーラーに Velopack を使う | 提案 |
+| [0003](0003-installer.md) | インストーラーに Velopack を使う | 採用 |
