@@ -33,8 +33,9 @@ public partial class App : Application
             return;
         }
 
-        var library = AppComposition.CreateLibrary(AppComposition.DefaultDataDirectory);
-        var shell = AppComposition.CreateShell(library);
+        var dataDirectory = AppComposition.DefaultDataDirectory;
+        var library = AppComposition.CreateLibrary(dataDirectory);
+        var shell = AppComposition.CreateShell(library, AppComposition.CreateThumbnails(dataDirectory));
         MainWindow = new MainWindow { DataContext = shell };
         MainWindow.Show();
         await shell.ReloadAsync();

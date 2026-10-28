@@ -95,6 +95,19 @@ public sealed class CatalogStoreTests : IDisposable
     }
 
     [Fact]
+    public void ThumbnailSource_IsStoredAndUpdated()
+    {
+        _store.ApplyScan(_rootId, [Video(@"a.mp4") with { ThumbnailPath = "a.mp4", ThumbnailMode = ThumbnailMode.Shell }], [], DateTime.UtcNow);
+        var first = Assert.Single(_store.ListWorks());
+        Assert.Equal(("a.mp4", ThumbnailMode.Shell), (first.ThumbnailPath, first.ThumbnailMode));
+
+        _store.ApplyScan(_rootId, [Video(@"a.mp4") with { ThumbnailPath = "a.jpg", ThumbnailMode = ThumbnailMode.Image }], [], DateTime.UtcNow);
+        var second = Assert.Single(_store.ListWorks());
+        Assert.Equal(("a.jpg", ThumbnailMode.Image), (second.ThumbnailPath, second.ThumbnailMode));
+        Assert.True(second.UpdatedAt >= first.UpdatedAt);
+    }
+
+    [Fact]
     public void Volume_IsKeyedByGuid()
     {
         var a = _store.UpsertVolume(new VolumeInfo("vol-1", 1, "TEST", @"Y:\"));
@@ -136,6 +149,6 @@ public sealed class CatalogDatabaseTests : IDisposable
     {
         var database = new CatalogDatabase(_temp.Combine("library.db"));
         database.Migrate();
-        Assert.Equal(1, database.SchemaVersion);
+        Assert.Equal(2, database.SchemaVersion);
     }
 }

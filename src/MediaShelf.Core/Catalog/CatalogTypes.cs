@@ -16,6 +16,11 @@ public sealed record WorkCandidate(
     IReadOnlyList<CandidateAsset> Assets)
 {
     public long SizeBytes => Assets.Sum(a => a.SizeBytes);
+
+    /// <summary>サムネイルの元（ルートからの相対パス）。</summary>
+    public string? ThumbnailPath { get; init; }
+
+    public ThumbnailMode ThumbnailMode { get; init; }
 }
 
 public static class ScanIssueCodes
@@ -47,6 +52,8 @@ public sealed record WorkSummary(
     string? Reason,
     Availability Availability,
     long SizeBytes,
-    DateTime UpdatedAt);
+    DateTime UpdatedAt,
+    string? ThumbnailPath = null,
+    ThumbnailMode ThumbnailMode = ThumbnailMode.None);
 
 public sealed record ScanSummary(string RootId, int Works, int Added, int Missing, int Issues);

@@ -1,12 +1,14 @@
 using System.IO;
 using System.IO.Compression;
 using System.Text;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 
 namespace MediaShelf.App.Diagnostics;
 
 /// <summary>
 /// 画面書き出し・テスト用の架空ライブラリを作る（§10: 架空のタイトルと自作の短い素材だけ）。
-/// 中身はダミーのバイト列で、EXE も実行できる内容ではない（実行もしない）。
+/// 画像はプログラムで描いた抽象的なグラデーション。動画・音声・EXE はダミーのバイト列で、実行もしない。
 /// </summary>
 public static class DemoLibrary
 {
@@ -22,53 +24,142 @@ public static class DemoLibrary
         File(root, @"10_video\星見サークル; 夜明けの記録.ja.srt", 2_000);
         File(root, @"70_youtube\27 旅行\20240105 - 架空の旅行記 [abcDEF12345].mp4", 52_000);
         File(root, @"70_youtube\27 旅行\20240105 - 架空の旅行記 [abcDEF12345].info.json", 8_000);
-        File(root, @"70_youtube\27 旅行\20240105 - 架空の旅行記 [abcDEF12345].webp", 30_000);
+        Image(root, @"70_youtube\27 旅行\20240105 - 架空の旅行記 [abcDEF12345].jpg", 640, 360, seed: 1);
         File(root, @"20_anime\架空アニメ\架空アニメ - 01.mkv", 310_000);
         File(root, @"20_anime\架空アニメ\架空アニメ - 02.mkv", 305_000);
 
-        Zip(root, @"30_manga\架空作者 (架空サークル)\202401 架空のまんが 第1巻.zip", "001.png", "002.png", "003.png");
-        Zip(root, @"30_manga\架空作者 (架空サークル)\202402 架空のまんが 第2巻.cbz", "001.jpg", "002.jpg");
+        Zip(root, @"30_manga\架空作者 (架空サークル)\202401 架空のまんが 第1巻.zip", seed: 2, "001.png", "002.png", "003.png");
+        Zip(root, @"30_manga\架空作者 (架空サークル)\202402 架空のまんが 第2巻.cbz", seed: 3, "001.png", "002.png");
         File(root, @"30_manga\架空作者 (架空サークル)\架空の画集.pdf", 15_000, "%PDF-1.4\n");
 
-        File(root, @"40_voice\[RJ00000001] 架空の音声作品\cover.jpg", 12_000);
+        Image(root, @"40_voice\[RJ00000001] 架空の音声作品\cover.jpg", 480, 480, seed: 4);
         File(root, @"40_voice\[RJ00000001] 架空の音声作品\mp3\01 はじまり.mp3", 90_000);
         File(root, @"40_voice\[RJ00000001] 架空の音声作品\mp3\02 おわり.mp3", 80_000);
         File(root, @"40_voice\単体\架空サークル - 20240301 - 架空の朗読 [V0001].mp3", 60_000);
+        File(root, @"40_voice\RJ00000003 架空の動画作品\本編.mp4", 70_000);
+        File(root, @"40_voice\RJ00000003 架空の動画作品\おまけ\特典.mp4", 20_000);
 
         File(root, @"50_game\架空のゲーム [RJ00000002] v1.0\架空のゲーム\Game.exe", 20_000, "NOT-A-REAL-EXE");
         File(root, @"50_game\架空のゲーム [RJ00000002] v1.0\架空のゲーム\readme.txt", 1_000);
-        Zip(root, @"50_game\架空の体験版.zip", "demo/game.exe", "demo/data.bin");
+        Zip(root, @"50_game\架空の体験版.zip", seed: 5, "demo/game.exe", "demo/data.bin");
 
-        File(root, @"60_picture\架空のCG集\001.png", 8_000);
-        File(root, @"60_picture\架空のCG集\002.png", 8_200);
-        File(root, @"60_picture\架空のCG集\003.png", 7_900);
-        File(root, @"60_picture\@camera\20240101_120000_1.jpg", 30_000);
-        File(root, @"60_picture\@camera\20240101_120005_2.jpg", 31_000);
+        Image(root, @"60_picture\架空のCG集\001.png", 480, 360, seed: 6);
+        Image(root, @"60_picture\架空のCG集\002.png", 480, 360, seed: 7);
+        Image(root, @"60_picture\架空のCG集\003.png", 360, 480, seed: 8);
+        Image(root, @"60_picture\@camera\20240101_120000_1.jpg", 640, 480, seed: 9);
+        Image(root, @"60_picture\@camera\20240101_120005_2.jpg", 640, 480, seed: 10);
 
         File(root, @"90_other\壊れた.zip", 10, "broken");
         return root;
     }
 
-    /// <summary>指定サイズのダミーファイルを作る（先頭の目印以外はゼロ。容量を食わないよう小さくする）。</summary>
+    /// <summary>指定サイズのダミーファイル（先頭の目印以外はゼロ。容量を食わないよう小さくする）。</summary>
     private static void File(string root, string relativePath, long size, string marker = "MEDIASHELF-DEMO")
     {
-        var path = Path.Combine(root, relativePath);
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write);
+        using var stream = Create(root, relativePath);
         var bytes = Encoding.ASCII.GetBytes(marker);
         stream.Write(bytes);
         stream.SetLength(Math.Max(size, bytes.Length));
     }
 
-    private static void Zip(string root, string relativePath, params string[] entries)
+    private static void Image(string root, string relativePath, int width, int height, int seed)
+    {
+        using var stream = Create(root, relativePath);
+        Encode(stream, relativePath, width, height, seed);
+    }
+
+    private static void Zip(string root, string relativePath, int seed, params string[] entries)
+    {
+        using var archive = new ZipArchive(Create(root, relativePath), ZipArchiveMode.Create);
+        foreach (var (entry, index) in entries.Select((e, i) => (e, i)))
+        {
+            using var output = archive.CreateEntry(entry).Open();
+            if (entry.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+            {
+                // MemoryStream を挟む（ZIP のエントリはシークできないため）
+                using var buffer = new MemoryStream();
+                Encode(buffer, entry, 360, 500, seed * 10 + index);
+                buffer.Position = 0;
+                buffer.CopyTo(output);
+            }
+            else
+            {
+                output.Write(Encoding.ASCII.GetBytes("MEDIASHELF-DEMO"));
+            }
+        }
+    }
+
+    private static FileStream Create(string root, string relativePath)
     {
         var path = Path.Combine(root, relativePath);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        using var archive = ZipFile.Open(path, ZipArchiveMode.Create);
-        foreach (var entry in entries)
+        return new FileStream(path, FileMode.CreateNew, FileAccess.Write);
+    }
+
+    private static void Encode(Stream stream, string name, int width, int height, int seed)
+    {
+        var bitmap = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgra32, null, Art(width, height, seed), width * 4);
+        BitmapEncoder encoder = name.EndsWith(".png", StringComparison.OrdinalIgnoreCase)
+            ? new PngBitmapEncoder()
+            : new JpegBitmapEncoder { QualityLevel = 90 };
+        encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        encoder.Save(stream);
+    }
+
+    /// <summary>種から決まる抽象画（斜めのグラデーション＋柔らかい円）。</summary>
+    private static byte[] Art(int width, int height, int seed)
+    {
+        var random = new Random(seed);
+        var hue = random.NextDouble() * 360;
+        var (r1, g1, b1) = Hsv(hue, 0.65, 0.95);
+        var (r2, g2, b2) = Hsv((hue + 70 + random.NextDouble() * 80) % 360, 0.75, 0.35);
+        var circles = Enumerable.Range(0, 4).Select(_ => (
+            X: random.NextDouble() * width, Y: random.NextDouble() * height,
+            R: (0.15 + random.NextDouble() * 0.3) * Math.Min(width, height),
+            Color: Hsv((hue + random.NextDouble() * 120) % 360, 0.5, 1.0))).ToArray();
+
+        var pixels = new byte[width * height * 4];
+        for (var y = 0; y < height; y++)
         {
-            using var writer = new StreamWriter(archive.CreateEntry(entry).Open());
-            writer.Write("MEDIASHELF-DEMO");
+            for (var x = 0; x < width; x++)
+            {
+                var t = (x / (double)width + y / (double)height) / 2;
+                double r = r1 + (r2 - r1) * t, g = g1 + (g2 - g1) * t, b = b1 + (b2 - b1) * t;
+                foreach (var c in circles)
+                {
+                    var d = Math.Sqrt((x - c.X) * (x - c.X) + (y - c.Y) * (y - c.Y)) / c.R;
+                    if (d < 1)
+                    {
+                        var a = (1 - d) * (1 - d) * 0.55;
+                        r += (c.Color.R - r) * a;
+                        g += (c.Color.G - g) * a;
+                        b += (c.Color.B - b) * a;
+                    }
+                }
+                var i = (y * width + x) * 4;
+                pixels[i] = (byte)Math.Clamp(b, 0, 255);
+                pixels[i + 1] = (byte)Math.Clamp(g, 0, 255);
+                pixels[i + 2] = (byte)Math.Clamp(r, 0, 255);
+                pixels[i + 3] = 255;
+            }
         }
+        return pixels;
+    }
+
+    private static (double R, double G, double B) Hsv(double h, double s, double v)
+    {
+        var c = v * s;
+        var x = c * (1 - Math.Abs(h / 60 % 2 - 1));
+        var m = v - c;
+        var (r, g, b) = (h / 60) switch
+        {
+            < 1 => (c, x, 0d),
+            < 2 => (x, c, 0d),
+            < 3 => (0d, c, x),
+            < 4 => (0d, x, c),
+            < 5 => (x, 0d, c),
+            _ => (c, 0d, x),
+        };
+        return ((r + m) * 255, (g + m) * 255, (b + m) * 255);
     }
 }

@@ -91,8 +91,9 @@ public sealed class CatalogStore(CatalogDatabase database)
 
         using var upsertWork = Command(connection, transaction, """
             INSERT INTO works (id, root_id, source_path, path_key, unit, kind, title, needs_review, detect_reason,
-                               availability, size_bytes, created_at, updated_at, last_scan_id)
-            VALUES ($id, $root, $path, $key, $unit, $kind, $title, $review, $reason, 'online', $size, $now, $now, $scan)
+                               availability, size_bytes, created_at, updated_at, last_scan_id, thumb_path, thumb_mode)
+            VALUES ($id, $root, $path, $key, $unit, $kind, $title, $review, $reason, 'online', $size, $now, $now, $scan,
+                    $thumb, $thumbMode)
             ON CONFLICT (root_id, path_key) DO UPDATE SET
                 source_path   = excluded.source_path,
                 unit          = excluded.unit,
@@ -106,8 +107,11 @@ public sealed class CatalogStore(CatalogDatabase database)
                 size_bytes    = excluded.size_bytes,
                 updated_at    = CASE WHEN works.availability <> 'online' OR works.size_bytes <> excluded.size_bytes
                                           OR works.unit <> excluded.unit
+                                          OR works.thumb_path IS NOT excluded.thumb_path
                                      THEN excluded.updated_at ELSE works.updated_at END,
-                last_scan_id  = excluded.last_scan_id
+                last_scan_id  = excluded.last_scan_id,
+                thumb_path    = excluded.thumb_path,
+                thumb_mode    = excluded.thumb_mode
             RETURNING id;
             """);
         var pWorkId = upsertWork.Parameters.Add("$id", SqliteType.Text);
@@ -122,6 +126,8 @@ public sealed class CatalogStore(CatalogDatabase database)
         var pWorkSize = upsertWork.Parameters.Add("$size", SqliteType.Integer);
         upsertWork.Parameters.AddWithValue("$now", now);
         upsertWork.Parameters.AddWithValue("$scan", scanId);
+        var pThumb = upsertWork.Parameters.Add("$thumb", SqliteType.Text);
+        var pThumbMode = upsertWork.Parameters.Add("$thumbMode", SqliteType.Text);
 
         using var upsertAsset = Command(connection, transaction, """
             INSERT INTO assets (id, root_id, relative_path, path_key, size_bytes, modified_at, availability, last_scan_id)
@@ -164,6 +170,8 @@ public sealed class CatalogStore(CatalogDatabase database)
             pReview.Value = candidate.NeedsReview ? 1 : 0;
             pReason.Value = candidate.Reason;
             pWorkSize.Value = candidate.SizeBytes;
+            pThumb.Value = (object?)candidate.ThumbnailPath ?? DBNull.Value;
+            pThumbMode.Value = EnumText.ToText(candidate.ThumbnailMode);
             var workId = (string)upsertWork.ExecuteScalar()!;
 
             pClearWork.Value = workId;
@@ -290,7 +298,7 @@ public sealed class CatalogStore(CatalogDatabase database)
         using var connection = database.Open();
         using var command = Command(connection, null, """
             SELECT w.id, w.root_id, w.source_path, w.unit, w.kind, w.title, w.age_rating, w.needs_review,
-                   w.detect_reason, w.availability, w.size_bytes, w.updated_at
+                   w.detect_reason, w.availability, w.size_bytes, w.updated_at, w.thumb_path, w.thumb_mode
             FROM works w JOIN library_roots r ON r.id = w.root_id
             WHERE r.enabled = 1;
             """);
@@ -310,7 +318,9 @@ public sealed class CatalogStore(CatalogDatabase database)
                 reader.IsDBNull(8) ? null : reader.GetString(8),
                 EnumText.Parse<Availability>(reader.GetString(9)),
                 reader.GetInt64(10),
-                ParseUtc(reader.GetString(11))));
+                ParseUtc(reader.GetString(11)),
+                reader.IsDBNull(12) ? null : reader.GetString(12),
+                EnumText.Parse<ThumbnailMode>(reader.GetString(13))));
         }
         works.Sort((a, b) => NaturalStringComparer.Instance.Compare(a.Title, b.Title));
         return works;

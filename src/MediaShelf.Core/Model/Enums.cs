@@ -48,6 +48,20 @@ public enum AssetRole
     Attachment,
 }
 
+/// <summary>サムネイルの作り方。走査時に作品ごとに決めて保存する。</summary>
+public enum ThumbnailMode
+{
+    None,
+    /// <summary>画像ファイルを縮小する（写真・表紙）。</summary>
+    Image,
+    /// <summary>ZIP 内の自然順で最初の画像。</summary>
+    ZipFirstImage,
+    /// <summary>Windows のサムネイル（動画・PDF・音声の埋め込みアート）。無ければ表示しない。</summary>
+    Shell,
+    /// <summary>ファイルのアイコン（ゲームの EXE）。実行はしない。</summary>
+    Icon,
+}
+
 /// <summary>列挙値と DB 上の文字列（小文字）の変換。</summary>
 public static class EnumText
 {

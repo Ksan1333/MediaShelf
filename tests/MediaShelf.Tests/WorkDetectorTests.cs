@@ -72,6 +72,37 @@ public sealed class WorkDetectorTests
     }
 
     [Fact]
+    public void RjPrefixedFolder_WithOnlyVideo_IsOneVideoWork()
+    {
+        var works = WorkDetector.Detect(Tree(@"[RJ01234567] 作品\本編.mp4", @"[RJ01234567] 作品\おまけ\特典.mp4"));
+
+        var work = Assert.Single(works);
+        Assert.Equal((MediaKind.Video, WorkUnit.Folder, 2), (work.Kind, work.Unit, work.Assets.Count));
+        Assert.Equal((@"[RJ01234567] 作品\本編.mp4", ThumbnailMode.Shell), (work.ThumbnailPath, work.ThumbnailMode));
+    }
+
+    [Fact]
+    public void ThumbnailSources_ArePickedPerKind()
+    {
+        var works = WorkDetector.Detect(Tree(
+            (@"v\clip.mp4", null), (@"v\clip.jpg", null), (@"v\raw.mp4", null),
+            (@"m\book.zip", new ZipSummary(2, 2, 0, 0, 0, 0)), (@"m\book.pdf", null),
+            (@"a\作品\01 a.mp3", null), (@"a\作品\02 b.mp3", null), (@"a\作品\art.png", null),
+            (@"g\作品\Game.exe", null), (@"g\trial.zip", new ZipSummary(1, 0, 1, 0, 0, 0)),
+            (@"p\photo.jpg", null)));
+
+        (string?, ThumbnailMode) Of(string path) { var w = Single(works, path); return (w.ThumbnailPath, w.ThumbnailMode); }
+        Assert.Equal((@"v\clip.jpg", ThumbnailMode.Image), Of(@"v\clip.mp4"));
+        Assert.Equal((@"v\raw.mp4", ThumbnailMode.Shell), Of(@"v\raw.mp4"));
+        Assert.Equal((@"m\book.zip", ThumbnailMode.ZipFirstImage), Of(@"m\book.zip"));
+        Assert.Equal((@"m\book.pdf", ThumbnailMode.Shell), Of(@"m\book.pdf"));
+        Assert.Equal((@"a\作品\art.png", ThumbnailMode.Image), Of(@"a\作品"));
+        Assert.Equal((@"g\作品\Game.exe", ThumbnailMode.Icon), Of(@"g\作品"));
+        Assert.Equal((null, ThumbnailMode.None), Of(@"g\trial.zip"));
+        Assert.Equal((@"p\photo.jpg", ThumbnailMode.Image), Of(@"p\photo.jpg"));
+    }
+
+    [Fact]
     public void RjInMiddleOfName_DoesNotTriggerRjRule()
     {
         var works = WorkDetector.Detect(Tree(@"v\作品 RJ01234567\はじまり.mp3", @"v\作品 RJ01234567\おわり.mp3"));
@@ -109,13 +140,12 @@ public sealed class WorkDetectorTests
     }
 
     [Fact]
-    public void RjFolderContainingVideo_IsNotAudio()
+    public void RjFolderContainingVideo_IsVideoNotAudio()
     {
-        // P14: RJ という名前だけで種類を決めない
-        var works = WorkDetector.Detect(Tree(@"RJ01234567\本編.mp4", @"RJ01234567\おまけ.mp4"));
+        // P14: 種類は名前ではなく中身で決める（RJ でも動画だけなら動画）
+        var work = Assert.Single(WorkDetector.Detect(Tree(@"RJ01234567\本編.mp4", @"RJ01234567\おまけ.mp4")));
 
-        Assert.Equal(2, works.Count);
-        Assert.All(works, w => Assert.Equal(MediaKind.Video, w.Kind));
+        Assert.Equal((MediaKind.Video, WorkUnit.Folder), (work.Kind, work.Unit));
     }
 
     [Fact]

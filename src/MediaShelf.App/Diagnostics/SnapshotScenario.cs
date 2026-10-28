@@ -8,7 +8,7 @@ namespace MediaShelf.App.Diagnostics;
 
 /// <summary>
 /// 画面書き出しの手順。一時フォルダーに DB（と --demo なら架空ライブラリ）を作り、
-/// 本物の走査・保存・一覧を通してから描画する。ユーザーのライブラリ DB には触れない。STA スレッドで呼ぶ。
+/// 本物の走査・保存・一覧・サムネイル生成を通してから描画する。ユーザーのライブラリ DB には触れない。STA スレッドで呼ぶ。
 /// </summary>
 public static class SnapshotScenario
 {
@@ -17,7 +17,8 @@ public static class SnapshotScenario
         var temp = Path.Combine(Path.GetTempPath(), "MediaShelf.Snapshot", Guid.NewGuid().ToString("N"));
         try
         {
-            var library = AppComposition.CreateLibrary(Path.Combine(temp, "data"));
+            var data = Path.Combine(temp, "data");
+            var library = AppComposition.CreateLibrary(data);
             if (options.Demo)
             {
                 var root = DemoLibrary.Create(temp);
@@ -28,8 +29,11 @@ public static class SnapshotScenario
                     library.ScanRoot(status);
             }
 
-            var shell = new ShellViewModel(library, new ShellFileOpener(_ => null), new WpfDialogService());
+            using var shellThumbnails = new WindowsShellThumbnailProvider();
+            var shell = new ShellViewModel(library, new ShellFileOpener(_ => null), new WpfDialogService(),
+                new ThumbnailService(Path.Combine(data, "thumbs"), shellThumbnails));
             shell.Reload();
+            shell.LoadAllThumbnails();
             if (options.Demo)
                 shell.StatusText = "デモ: 架空のライブラリを表示しています";
             SnapshotRenderer.RenderToPng(new ShellView { DataContext = shell }, options.Width, options.Height, options.Scale, options.OutputPath);

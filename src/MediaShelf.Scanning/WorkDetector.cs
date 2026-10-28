@@ -7,7 +7,7 @@ namespace MediaShelf.Scanning;
 /// <summary>
 /// 走査結果から作品の候補を作る。種類は名前（RJ 等）だけで決めず、中身の構成で決める（§5.2）。
 /// 規則は P1-1 の暫定版で、迷うものは NeedsReview にする。パターン辞書（P1〜P22）は P1-2 で追加する。
-/// 決定（2026-10-28 ユーザー）: 画像は常に 1 枚 = 1 項目（写真）。RJ で始まるフォルダーは音声を含めば 1 作品。
+/// 決定（2026-10-28 ユーザー）: 画像は常に 1 枚 = 1 項目（写真）。RJ で始まるフォルダー（[RJ…] を含む）は 1 作品。
 /// </summary>
 public static partial class WorkDetector
 {
@@ -15,7 +15,35 @@ public static partial class WorkDetector
     {
         var output = new List<WorkCandidate>();
         Visit(root, isRoot: true, output);
-        return output;
+        return output.Select(WithThumbnail).ToList();
+    }
+
+    /// <summary>サムネイルの元を決める。表紙があれば最優先。ゲーム ZIP・混在は作らない（種類のアイコンを表示）。</summary>
+    private static WorkCandidate WithThumbnail(WorkCandidate work)
+    {
+        // 浅い階層を優先（「おまけ\特典.mp4」より「本編.mp4」）
+        CandidateAsset? First(AssetRole role) => work.Assets
+            .Where(a => a.Role == role)
+            .OrderBy(a => a.RelativePath.Count(c => c == '\\'))
+            .ThenBy(a => a.Ordinal)
+            .FirstOrDefault();
+        WorkCandidate Use(CandidateAsset? asset, ThumbnailMode mode) =>
+            asset is null ? work : work with { ThumbnailPath = asset.RelativePath, ThumbnailMode = mode };
+
+        if (First(AssetRole.Cover) is { } cover)
+            return Use(cover, ThumbnailMode.Image);
+
+        return work.Kind switch
+        {
+            MediaKind.Photo or MediaKind.Image => Use(First(AssetRole.Image), ThumbnailMode.Image),
+            MediaKind.Manga when First(AssetRole.BookArchive) is { } zip => Use(zip, ThumbnailMode.ZipFirstImage),
+            MediaKind.Manga => Use(First(AssetRole.BookPdf), ThumbnailMode.Shell),
+            MediaKind.Video => Use(First(AssetRole.Video), ThumbnailMode.Shell),
+            MediaKind.Audio when First(AssetRole.Image) is { } image => Use(image, ThumbnailMode.Image),
+            MediaKind.Audio => Use(First(AssetRole.AudioTrack), ThumbnailMode.Shell),
+            MediaKind.Game => Use(First(AssetRole.Executable), ThumbnailMode.Icon),
+            _ => work,
+        };
     }
 
     private static void Visit(ScannedDirectory dir, bool isRoot, List<WorkCandidate> output)
@@ -47,7 +75,11 @@ public static partial class WorkDetector
             kind = MediaKind.Game;
             reason = "EXE を含むフォルダー";
         }
-        else if (AudioWorkReason(inner, dir.Name) is { } audioReason)
+        else if (RjFolderKind(inner, dir.Name) is { } rj)
+        {
+            (kind, reason) = rj;
+        }
+        else if (AudioWorkReason(inner) is { } audioReason)
         {
             kind = MediaKind.Audio;
             reason = audioReason;
@@ -64,15 +96,23 @@ public static partial class WorkDetector
         return new WorkCandidate(dir.RelativePath, WorkUnit.Folder, kind, dir.Name, reason, false, assets);
     }
 
-    private static string? AudioWorkReason(ScannedDirectory dir, string workName)
+    /// <summary>
+    /// RJ で始まるフォルダー（[RJ…] を含む）は、中の構成（本編/おまけ・特典動画・深い階層）に関わらず 1 作品。
+    /// 音声があれば音声、動画だけなら動画。EXE がどこかにあればゲームの可能性があるので、この規則では決めない。
+    /// </summary>
+    private static (MediaKind Kind, string Reason)? RjFolderKind(ScannedDirectory dir, string workName)
     {
-        // RJ で始まるフォルダーは、中の構成（本編/おまけ・特典動画など）に関わらず 1 作品。
-        // ただし EXE がどこかにあればゲームの可能性があるので、この規則では決めない
-        if (RjPrefixPattern().IsMatch(workName)
-            && CountRecursive(dir, FileCategory.Audio, int.MaxValue) > 0
-            && CountRecursive(dir, FileCategory.Executable, int.MaxValue) == 0)
-            return "RJ で始まるフォルダー（音声を含む）";
+        if (!RjPrefixPattern().IsMatch(workName) || CountRecursive(dir, FileCategory.Executable, int.MaxValue) > 0)
+            return null;
+        if (CountRecursive(dir, FileCategory.Audio, int.MaxValue) > 0)
+            return (MediaKind.Audio, "RJ で始まるフォルダー（音声を含む）");
+        if (CountRecursive(dir, FileCategory.Video, int.MaxValue) > 0)
+            return (MediaKind.Video, "RJ で始まるフォルダー（動画のみ）");
+        return null;
+    }
 
+    private static string? AudioWorkReason(ScannedDirectory dir)
+    {
         var audio = CountRecursive(dir, FileCategory.Audio, depth: 2);
         if (audio < 2 || CountRecursive(dir, FileCategory.Video, depth: 2) > 0)
             return null;

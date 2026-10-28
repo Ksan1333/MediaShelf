@@ -19,6 +19,9 @@ public static class AppComposition
         return new LibraryService(new CatalogStore(database), new WindowsVolumeCatalog(), new DirectoryWalker(new ZipInspector()));
     }
 
-    public static ShellViewModel CreateShell(LibraryService library) =>
-        new(library, new ShellFileOpener(), new WpfDialogService());
+    public static ThumbnailService CreateThumbnails(string dataDirectory) =>
+        new(Path.Combine(dataDirectory, "thumbs"), new WindowsShellThumbnailProvider());
+
+    public static ShellViewModel CreateShell(LibraryService library, ThumbnailService thumbnails) =>
+        new(library, new ShellFileOpener(), new WpfDialogService(), thumbnails);
 }

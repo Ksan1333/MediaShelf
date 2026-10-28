@@ -47,6 +47,8 @@ public sealed class LibraryServiceTests : IDisposable
         Assert.Equal((MediaKind.Game, WorkUnit.Folder), (byTitle["架空のゲーム [RJ00000002] v1.0"].Kind, byTitle["架空のゲーム [RJ00000002] v1.0"].Unit));
         Assert.Equal(MediaKind.Game, byTitle["架空の体験版"].Kind);
         Assert.Equal(5, works.Count(w => w.Kind == MediaKind.Photo)); // CG集の 3 枚 + カメラ 2 枚
+        Assert.Equal((MediaKind.Video, WorkUnit.Folder), (byTitle["RJ00000003 架空の動画作品"].Kind, byTitle["RJ00000003 架空の動画作品"].Unit));
+        Assert.Equal(ThumbnailMode.Image, byTitle["20240105 - 架空の旅行記 [abcDEF12345]"].ThumbnailMode);
         Assert.True(byTitle["壊れた"].NeedsReview);
         Assert.Equal(1, summary.Issues); // 壊れた.zip
     }

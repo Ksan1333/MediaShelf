@@ -93,5 +93,11 @@ internal static class Schema
             message TEXT
         );
         """,
+
+        // v2: サムネイルの元（走査時に決める）
+        """
+        ALTER TABLE works ADD COLUMN thumb_path TEXT;
+        ALTER TABLE works ADD COLUMN thumb_mode TEXT NOT NULL DEFAULT 'none';
+        """,
     ];
 }

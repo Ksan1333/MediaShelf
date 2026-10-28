@@ -1,0 +1,174 @@
+using System.IO;
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using MediaShelf.Core.Catalog;
+using MediaShelf.Core.Model;
+using MediaShelf.Core.Platform;
+
+namespace MediaShelf.App.Services;
+
+/// <summary>
+/// 作品のサムネイルを作り、ディスクにキャッシュする。どのスレッドからでも呼べる（UI スレッドからは呼ばない）。
+/// 結果は Freeze 済みなので UI スレッドへ渡せる。元ファイルは読むだけで変更しない。
+/// </summary>
+public sealed class ThumbnailService(string cacheDirectory, IShellThumbnailProvider shell)
+{
+    /// <summary>サムネイルの横幅（px）。カードは 2 倍密度でも粗くならない大きさにする。</summary>
+    public const int Width = 400;
+    private const int IconSize = 128;
+    /// <summary>ZIP 内の 1 画像の上限。展開爆弾対策（§5.5）。</summary>
+    private const long MaxZipEntryBytes = 64L * 1024 * 1024;
+
+    public BitmapSource? Load(WorkSummary work, string rootPath)
+    {
+        if (work.ThumbnailMode == ThumbnailMode.None || work.ThumbnailPath is null)
+            return null;
+
+        var key = CacheKey(work);
+        var extension = work.ThumbnailMode == ThumbnailMode.Icon ? ".png" : ".jpg";
+        var cached = Path.Combine(cacheDirectory, key[..2], key + extension);
+        if (File.Exists(cached) && TryDecodeFile(cached, decodeWidth: null) is { } hit)
+            return hit;
+
+        var source = Path.Combine(rootPath, work.ThumbnailPath);
+        var image = work.ThumbnailMode switch
+        {
+            ThumbnailMode.Image => TryDecodeFile(source, Width),
+            ThumbnailMode.ZipFirstImage => TryDecodeZipFirstImage(source),
+            ThumbnailMode.Shell => FromRaw(shell.GetThumbnail(source, Width, iconOnly: false)),
+            ThumbnailMode.Icon => FromRaw(shell.GetThumbnail(source, IconSize, iconOnly: true)),
+            _ => null,
+        };
+        if (image is not null)
+            TrySave(image, cached);
+        return image;
+    }
+
+    private static string CacheKey(WorkSummary work)
+    {
+        var text = $"{work.Id}|{work.ThumbnailPath}|{work.ThumbnailMode}|{work.UpdatedAt.Ticks}|{Width}";
+        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..32];
+    }
+
+    private static BitmapSource? TryDecodeFile(string path, int? decodeWidth)
+    {
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            return Decode(stream, decodeWidth);
+        }
+        catch (Exception ex) when (IsDecodeFailure(ex))
+        {
+            return null;
+        }
+    }
+
+    private static BitmapSource? TryDecodeZipFirstImage(string path)
+    {
+        try
+        {
+            using var archive = ZipFile.OpenRead(path);
+            var entry = archive.Entries
+                .Where(e => FileClassifier.Classify(e.Name) == FileCategory.Image && e.Length is > 0 and <= MaxZipEntryBytes)
+                .OrderBy(e => e.FullName, NaturalStringComparer.Instance)
+                .FirstOrDefault();
+            if (entry is null)
+                return null;
+            using var memory = new MemoryStream((int)entry.Length);
+            using (var input = entry.Open())
+                input.CopyTo(memory);
+            memory.Position = 0;
+            return Decode(memory, Width);
+        }
+        catch (Exception ex) when (IsDecodeFailure(ex))
+        {
+            return null;
+        }
+    }
+
+    /// <summary>縮小しながらデコードし、EXIF の向き（回転のみ）を反映する。</summary>
+    private static BitmapSource Decode(Stream stream, int? decodeWidth)
+    {
+        var rotation = ReadRotation(stream);
+        stream.Position = 0;
+
+        var image = new BitmapImage();
+        image.BeginInit();
+        image.StreamSource = stream;
+        image.CacheOption = BitmapCacheOption.OnLoad;
+        image.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
+        if (decodeWidth is { } width)
+        {
+            // 90°回転する写真は保存上の「高さ」が表示上の横幅になる
+            if (rotation is 90 or 270)
+                image.DecodePixelHeight = width;
+            else
+                image.DecodePixelWidth = width;
+        }
+        image.EndInit();
+
+        BitmapSource result = rotation == 0 ? image : new TransformedBitmap(image, new RotateTransform(rotation));
+        result.Freeze();
+        return result;
+    }
+
+    private static int ReadRotation(Stream stream)
+    {
+        try
+        {
+            var decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.DelayCreation | BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.None);
+            if (decoder.Frames[0].Metadata is BitmapMetadata metadata && metadata.ContainsQuery("System.Photo.Orientation"))
+            {
+                return Convert.ToInt32(metadata.GetQuery("System.Photo.Orientation")) switch
+                {
+                    3 => 180,
+                    6 => 90,
+                    8 => 270,
+                    _ => 0,
+                };
+            }
+        }
+        catch (Exception ex) when (IsDecodeFailure(ex))
+        {
+        }
+        return 0;
+    }
+
+    private static BitmapSource? FromRaw(RawImage? raw)
+    {
+        if (raw is null)
+            return null;
+        var bitmap = BitmapSource.Create(raw.Width, raw.Height, 96, 96, PixelFormats.Pbgra32, null, raw.Pixels, raw.Width * 4);
+        bitmap.Freeze();
+        return bitmap;
+    }
+
+    private static void TrySave(BitmapSource image, string path)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            BitmapEncoder encoder = path.EndsWith(".png", StringComparison.OrdinalIgnoreCase)
+                ? new PngBitmapEncoder()
+                : new JpegBitmapEncoder { QualityLevel = 85 };
+            encoder.Frames.Add(BitmapFrame.Create(image));
+            // 書きかけのファイルを読まないよう、一時ファイルに書いてから置き換える
+            var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write))
+                encoder.Save(stream);
+            File.Move(temp, path, overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            // キャッシュに保存できなくても表示はできる
+        }
+    }
+
+    private static bool IsDecodeFailure(Exception ex) =>
+        ex is IOException or UnauthorizedAccessException or NotSupportedException or InvalidDataException
+            or FileFormatException or ArgumentException or InvalidOperationException or OverflowException
+            or System.Runtime.InteropServices.COMException;
+}
