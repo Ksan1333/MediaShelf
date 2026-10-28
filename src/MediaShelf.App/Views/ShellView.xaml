@@ -3,6 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="clr-namespace:MediaShelf.App.ViewModels"
              xmlns:views="clr-namespace:MediaShelf.App.Views"
+             xmlns:svc="clr-namespace:MediaShelf.App.Services"
              FontSize="14">
     <!-- 仮UI（P1-1c）。画面構成は §4、細部は後日ユーザー指定 -->
     <UserControl.Resources>
@@ -79,6 +80,89 @@
                     </DataTrigger>
                 </DataTemplate.Triggers>
             </DataTemplate>
+
+            <!-- グループの見出し（クリックで折りたたみ） -->
+            <DataTemplate DataType="{x:Type vm:GroupHeaderRow}">
+                <Border Background="Transparent" Cursor="Hand" Margin="0,6,16,14" Padding="0,4">
+                    <Border.InputBindings>
+                        <MouseBinding Gesture="LeftClick" CommandParameter="{Binding}"
+                                      Command="{Binding DataContext.ToggleGroupCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                    </Border.InputBindings>
+                    <DockPanel>
+                        <TextBlock x:Name="Chevron" FontFamily="{StaticResource IconFont}" Text="&#xE70D;" FontSize="11" Width="20"
+                                   Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" />
+                        <Ellipse x:Name="Dot" Width="9" Height="9" Margin="0,0,9,0" VerticalAlignment="Center"
+                                 Fill="{Binding Kind, Converter={x:Static views:KindVisuals.Brush}}" />
+                        <TextBlock Text="{Binding Label}" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        <Border CornerRadius="9" Padding="8,1" Margin="10,0,0,0" Background="{StaticResource AccentSoftBrush}" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding CountText}" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource Accent2Brush}" />
+                        </Border>
+                        <Rectangle Height="1" Margin="14,0,0,0" Fill="{StaticResource BorderBrush}" VerticalAlignment="Center" />
+                    </DockPanel>
+                </Border>
+                <DataTemplate.Triggers>
+                    <DataTrigger Binding="{Binding IsCollapsed}" Value="True">
+                        <Setter TargetName="Chevron" Property="Text" Value="&#xE76C;" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding Kind}" Value="{x:Null}">
+                        <Setter TargetName="Dot" Property="Visibility" Value="Collapsed" />
+                    </DataTrigger>
+                </DataTemplate.Triggers>
+            </DataTemplate>
+
+            <!-- カード 1 行 -->
+            <DataTemplate DataType="{x:Type vm:CardRow}">
+                <ItemsControl ItemsSource="{Binding Items}" ItemTemplate="{StaticResource CardTemplate}" Focusable="False">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <StackPanel Orientation="Horizontal" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                </ItemsControl>
+            </DataTemplate>
+
+            <!-- 一覧の右クリックメニュー（エクスプローラーの「表示」「グループで表示」に相当） -->
+            <ContextMenu x:Key="GalleryMenu" Style="{StaticResource DarkContextMenu}">
+                <MenuItem Header="表示">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xF0E2;" />
+                    </MenuItem.Icon>
+                    <MenuItem Header="大アイコン" Command="{Binding SetCardSizeCommand}" CommandParameter="{x:Static svc:CardSize.Large}"
+                              IsChecked="{Binding ViewMode, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=Large}" />
+                    <MenuItem Header="中アイコン" Command="{Binding SetCardSizeCommand}" CommandParameter="{x:Static svc:CardSize.Medium}"
+                              IsChecked="{Binding ViewMode, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=Medium}" />
+                    <MenuItem Header="小アイコン" Command="{Binding SetCardSizeCommand}" CommandParameter="{x:Static svc:CardSize.Small}"
+                              IsChecked="{Binding ViewMode, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=Small}" />
+                    <Separator />
+                    <MenuItem Header="詳細（リスト）" Command="{Binding ShowListCommand}"
+                              IsChecked="{Binding ViewMode, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=Details}" />
+                </MenuItem>
+                <MenuItem Header="グループで表示">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xF168;" />
+                    </MenuItem.Icon>
+                    <MenuItem Header="なし" Command="{Binding SetGroupByCommand}" CommandParameter="{x:Static svc:GroupBy.None}"
+                              IsChecked="{Binding GroupBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:GroupBy.None}}" />
+                    <Separator />
+                    <MenuItem Header="種類" Command="{Binding SetGroupByCommand}" CommandParameter="{x:Static svc:GroupBy.Kind}"
+                              IsChecked="{Binding GroupBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:GroupBy.Kind}}" />
+                    <MenuItem Header="フォルダー" Command="{Binding SetGroupByCommand}" CommandParameter="{x:Static svc:GroupBy.Folder}"
+                              IsChecked="{Binding GroupBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:GroupBy.Folder}}" />
+                    <MenuItem Header="ルート" Command="{Binding SetGroupByCommand}" CommandParameter="{x:Static svc:GroupBy.Root}"
+                              IsChecked="{Binding GroupBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:GroupBy.Root}}" />
+                </MenuItem>
+                <Separator />
+                <MenuItem Header="再走査" Command="{Binding ScanAllCommand}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE72C;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="フォルダーを追加" Command="{Binding AddRootCommand}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE710;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+            </ContextMenu>
         </ResourceDictionary>
     </UserControl.Resources>
 
@@ -192,7 +276,7 @@
                          Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged, Delay=200}" />
             </Grid>
 
-            <Grid>
+            <Grid x:Name="Gallery" Background="Transparent" ContextMenu="{StaticResource GalleryMenu}">
                 <!-- カード表示（行単位で仮想化） -->
                 <ItemsControl x:Name="CardList" ItemsSource="{Binding Rows}"
                               Visibility="{Binding IsGridView, Converter={StaticResource BoolToVisibility}}"
@@ -206,30 +290,34 @@
                             </ScrollViewer>
                         </ControlTemplate>
                     </ItemsControl.Template>
+                    <!-- 行の見た目は型ごとのテンプレート（CardRow / GroupHeaderRow）で決まる -->
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
                             <VirtualizingStackPanel />
                         </ItemsPanelTemplate>
                     </ItemsControl.ItemsPanel>
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate DataType="{x:Type vm:CardRow}">
-                            <ItemsControl ItemsSource="{Binding Items}" ItemTemplate="{StaticResource CardTemplate}" Focusable="False">
-                                <ItemsControl.ItemsPanel>
-                                    <ItemsPanelTemplate>
-                                        <StackPanel Orientation="Horizontal" />
-                                    </ItemsPanelTemplate>
-                                </ItemsControl.ItemsPanel>
-                            </ItemsControl>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
                 </ItemsControl>
 
                 <!-- リスト表示 -->
                 <Border Margin="32,0,32,16" CornerRadius="12" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
                         Visibility="{Binding IsListView, Converter={StaticResource BoolToVisibility}}">
-                    <ListView ItemsSource="{Binding Works}" SelectedItem="{Binding SelectedWork}" BorderThickness="0" Background="Transparent"
+                    <ListView ItemsSource="{Binding ListItems}" SelectedItem="{Binding SelectedWork}" BorderThickness="0" Background="Transparent"
                               Foreground="{StaticResource TextBrush}" ItemContainerStyle="{StaticResource DarkListItem}"
-                              VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling">
+                              VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                              VirtualizingPanel.IsVirtualizingWhenGrouping="True">
+                        <ListView.GroupStyle>
+                            <GroupStyle>
+                                <GroupStyle.HeaderTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Orientation="Horizontal" Margin="12,14,0,6">
+                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}" />
+                                            <TextBlock Text="{Binding ItemCount}" Margin="10,0,0,0" FontSize="12" VerticalAlignment="Center"
+                                                       Foreground="{StaticResource Accent2Brush}" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </GroupStyle.HeaderTemplate>
+                            </GroupStyle>
+                        </ListView.GroupStyle>
                         <ListView.InputBindings>
                             <MouseBinding Gesture="LeftDoubleClick" Command="{Binding OpenCommand}" CommandParameter="{Binding SelectedWork}" />
                             <KeyBinding Key="Enter" Command="{Binding OpenCommand}" CommandParameter="{Binding SelectedWork}" />
@@ -237,11 +325,11 @@
                         <ListView.View>
                             <GridView ColumnHeaderContainerStyle="{StaticResource DarkHeader}">
                                 <GridViewColumn Header="種類" Width="70" DisplayMemberBinding="{Binding KindLabel}" />
-                                <GridViewColumn Header="タイトル" Width="420" DisplayMemberBinding="{Binding Title}" />
+                                <GridViewColumn Header="タイトル" Width="380" DisplayMemberBinding="{Binding Title}" />
                                 <GridViewColumn Header="単位" Width="80" DisplayMemberBinding="{Binding UnitLabel}" />
                                 <GridViewColumn Header="容量" Width="80" DisplayMemberBinding="{Binding SizeText}" />
                                 <GridViewColumn Header="状態" Width="80" DisplayMemberBinding="{Binding StateLabel}" />
-                                <GridViewColumn Header="判定根拠" Width="260" DisplayMemberBinding="{Binding Reason}" />
+                                <GridViewColumn Header="判定根拠" Width="250" DisplayMemberBinding="{Binding Reason}" />
                             </GridView>
                         </ListView.View>
                     </ListView>

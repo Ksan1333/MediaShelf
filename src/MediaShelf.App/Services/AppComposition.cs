@@ -22,6 +22,7 @@ public static class AppComposition
     public static ThumbnailService CreateThumbnails(string dataDirectory) =>
         new(Path.Combine(dataDirectory, "thumbs"), new WindowsShellThumbnailProvider());
 
-    public static ShellViewModel CreateShell(LibraryService library, ThumbnailService thumbnails) =>
-        new(library, new ShellFileOpener(), new WpfDialogService(), thumbnails);
+    public static ShellViewModel CreateShell(string dataDirectory, LibraryService library, ThumbnailService thumbnails) =>
+        new(library, new ShellFileOpener(), new WpfDialogService(), thumbnails,
+            new ViewSettingsStore(Path.Combine(dataDirectory, "settings.json")));
 }

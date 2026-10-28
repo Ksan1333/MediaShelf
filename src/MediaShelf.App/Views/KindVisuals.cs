@@ -36,7 +36,7 @@ public static class KindVisuals
         var color = ColorOf(kind);
         return Frozen(new LinearGradientBrush(
             Color.FromArgb(0x66, color.R, color.G, color.B),
-            Color.FromRgb(0x1D, 0x21, 0x2C),
+            Color.FromRgb(0x1F, 0x1C, 0x2A),
             new System.Windows.Point(0, 0),
             new System.Windows.Point(1, 1)));
     });

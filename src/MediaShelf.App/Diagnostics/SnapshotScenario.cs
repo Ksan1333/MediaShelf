@@ -32,6 +32,9 @@ public static class SnapshotScenario
             using var shellThumbnails = new WindowsShellThumbnailProvider();
             var shell = new ShellViewModel(library, new ShellFileOpener(_ => null), new WpfDialogService(),
                 new ThumbnailService(Path.Combine(data, "thumbs"), shellThumbnails));
+            shell.CardSize = options.CardSize;
+            shell.GroupBy = options.GroupBy;
+            shell.IsGridView = !options.List;
             shell.Reload();
             shell.LoadAllThumbnails();
             if (options.Demo)

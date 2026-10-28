@@ -118,14 +118,25 @@ public sealed class ThumbnailServiceTests : IDisposable
 public sealed class CardLayoutTests
 {
     [Theory]
-    [InlineData(1000, 4, 238)]
-    [InlineData(190, 1, 190)]
-    [InlineData(100, 1, 100)]
-    public void FillsWidth(double width, int columns, double cardWidth)
+    [InlineData(CardSize.Medium, 1000, 4, 238)]
+    [InlineData(CardSize.Medium, 190, 1, 190)]
+    [InlineData(CardSize.Medium, 100, 1, 100)]
+    [InlineData(CardSize.Small, 1000, 6, 153)]
+    [InlineData(CardSize.Large, 1000, 3, 322)]
+    public void FillsWidth(CardSize size, double width, int columns, double cardWidth)
     {
-        var shell = new ShellViewModel(null!, null!, null!);
+        var shell = new ShellViewModel(null!, null!, null!) { CardSize = size };
         shell.SetCardLayout(width);
         Assert.Equal((columns, cardWidth), (shell.ColumnCount, shell.CardWidth));
         Assert.True(columns * (cardWidth + ShellViewModel.CardGap) <= width + ShellViewModel.CardGap);
+    }
+
+    [Fact]
+    public void ChangingCardSize_RelayoutsAtLastWidth()
+    {
+        var shell = new ShellViewModel(null!, null!, null!);
+        shell.SetCardLayout(1000);
+        shell.CardSize = CardSize.Large;
+        Assert.Equal(3, shell.ColumnCount);
     }
 }

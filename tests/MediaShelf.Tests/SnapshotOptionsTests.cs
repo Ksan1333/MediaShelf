@@ -1,5 +1,6 @@
 using System.IO;
 using MediaShelf.App.Diagnostics;
+using MediaShelf.App.Services;
 
 namespace MediaShelf.Tests;
 
@@ -28,10 +29,19 @@ public sealed class SnapshotOptionsTests
         Assert.True(options!.Demo);
     }
 
+    [Fact]
+    public void ParsesViewSettings()
+    {
+        Assert.True(SnapshotOptions.TryParse(["--render-snapshot", "out.png", "--card-size", "Large", "--group-by", "folder", "--list"], out var options, out _));
+        Assert.Equal((CardSize.Large, GroupBy.Folder, true), (options!.CardSize, options.GroupBy, options.List));
+    }
+
     [Theory]
     [InlineData("--render-snapshot")]
     [InlineData("--render-snapshot", "a.png", "--size", "abc")]
     [InlineData("--render-snapshot", "a.png", "--scale", "0")]
+    [InlineData("--render-snapshot", "a.png", "--card-size", "huge")]
+    [InlineData("--render-snapshot", "a.png", "--group-by", "9")]
     public void InvalidArguments_Fail(params string[] args)
     {
         Assert.False(SnapshotOptions.TryParse(args, out _, out var error));

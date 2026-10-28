@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2026-10-28 P1-1d 右クリックの表示切替・グループ化と紫テーマ - MediaShelf 開発ログ</title>
+<link rel="stylesheet" href="devlog.css">
+</head>
+<body>
+<main>
+  <nav class="crumbs"><a href="index.html">開発ログ一覧</a></nav>
+  <h1>P1-1d 右クリックの表示切替（大・中・小）とグループ化、紫のテーマ</h1>
+  <p class="meta">2026-10-28</p>
+
+  <section>
+    <h2>目的</h2>
+    <p>ユーザーの依頼に応える。</p>
+    <ul>
+      <li>色は「ダーク＋紫」にする。</li>
+      <li>一覧を右クリックすると、エクスプローラーのようにアイコンの大・中・小を選べる。</li>
+      <li>同じメニューからグループ化できる。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>画面画像</h2>
+    <p>どれも <code>--demo</code> の架空ライブラリを、ウィンドウを表示せずに書き出したもの。</p>
+    <div class="compare">
+      <figure><img src="img/2026-10-28-p1-1c-cards.png" alt="修正前"><figcaption>修正前: 紫から水色のグラデーション。グループ化なし</figcaption></figure>
+      <figure><img src="img/2026-10-28-p1-1d-group-kind.png" alt="修正後"><figcaption>修正後: 紫だけのテーマで、種類ごとにグループ化した表示。見出しをクリックすると折りたためる</figcaption></figure>
+    </div>
+    <div class="compare">
+      <figure><img src="img/2026-10-28-p1-1d-small-folder.png" alt="小アイコン"><figcaption>小アイコンでフォルダーごとにグループ化</figcaption></figure>
+      <figure><img src="img/2026-10-28-p1-1d-large.png" alt="大アイコン"><figcaption>大アイコン</figcaption></figure>
+    </div>
+    <figure><img src="img/2026-10-28-p1-1d-list-kind.png" alt="詳細"><figcaption>詳細（リスト）表示も、同じ基準でグループ化される</figcaption></figure>
+  </section>
+
+  <section>
+    <h2>どう直したか</h2>
+    <h3>右クリックメニュー</h3>
+    <p>一覧のどこを右クリックしても同じメニューが出る。ダークのデザインにした。</p>
+    <table>
+      <tr><th>メニュー</th><th>項目</th></tr>
+      <tr><td>表示 ›</td><td>大アイコン（最小幅 280px）／中アイコン（190px）／小アイコン（140px）／詳細（リスト）。選んでいる項目にチェックが付く。</td></tr>
+      <tr><td>グループで表示 ›</td><td>なし／種類／フォルダー／ルート</td></tr>
+      <tr><td>（その下）</td><td>再走査／フォルダーを追加</td></tr>
+    </table>
+    <h3>グループ化</h3>
+    <ul>
+      <li><strong>種類</strong>: 左のナビゲーションと同じ順（動画 → マンガ → 音声 → ゲーム → 画像 → 写真 → 混在）。見出しに種類の色の点を付ける。</li>
+      <li><strong>フォルダー</strong>: 作品の親フォルダー（例: <code>デモライブラリ › 20_anime › 架空アニメ</code>）。区切りに <code>\</code> ではなく <code>›</code> を使う。日本語フォントでは <code>\</code> が <code>¥</code> に見えるため。</li>
+      <li><strong>ルート</strong>: 登録したフォルダーごと。</li>
+      <li>グループ内の並びは、これまでどおりタイトルの自然順。</li>
+      <li>見出しをクリックすると、そのグループを折りたたむ／開く。</li>
+      <li>行単位の仮想化はそのまま使える。</li>
+    </ul>
+    <h3>設定の保存</h3>
+    <ul>
+      <li>大きさ・グループ・カード／リストは <code>%LOCALAPPDATA%\MediaShelf\settings.json</code> に保存し、次回の起動時に引き継ぐ。</li>
+      <li>ファイルが壊れていても既定値で起動する。</li>
+    </ul>
+    <h3>色</h3>
+    <ul>
+      <li>強調色を紫系だけのグラデーション（#7C5CFF → #C27BFF）にした。</li>
+      <li>背景・面もわずかに紫寄りにした。</li>
+      <li>種類ごとの色（動画 = 赤など）は、見分けやすさのため残した。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>確認方法</h2>
+    <pre>dotnet build MediaShelf.slnx -c Release   # 警告 0
+dotnet test  MediaShelf.slnx -c Release   # 97 件合格
+.\tools\render-snapshot.ps1 out.png -Demo -CardSize small -GroupBy folder
+.\tools\render-snapshot.ps1 out.png -Demo -List -GroupBy kind</pre>
+    <p>追加したテスト:</p>
+    <ul>
+      <li>種類の見出しの順序・件数・中身。</li>
+      <li>見出しの折りたたみ。</li>
+      <li>フォルダーの見出し。</li>
+      <li>リスト表示のグループ化。</li>
+      <li>グループを「なし」に戻すと元の順序に戻ること。</li>
+      <li>大きさを選ぶとカード表示に戻ること。</li>
+      <li>設定の保存と復元（読み込みだけではファイルを書かない。壊れたファイルでは既定値を使う）。</li>
+      <li>大・中・小の列数。</li>
+      <li>画面書き出しの新しい引数。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>状況</h2>
+    <div class="status">
+      <span class="badge done">実装済み</span>
+      <ul><li>右クリックメニュー（表示・グループで表示）、グループ見出しと折りたたみ、設定の保存、紫のテーマ</li></ul>
+      <span class="badge todo">未実装</span>
+      <ul>
+        <li>作品を右クリックしたときの作品用メニュー（開く・フォルダーを開くなど）</li>
+        <li>並べ替え（P1-4）</li>
+        <li>折りたたみ状態の保存</li>
+      </ul>
+      <span class="badge unverified">未確認</span>
+      <ul><li>右クリックメニュー自体の見た目と操作感（メニューはポップアップで、画面を表示せずに書き出せない）、実際のウィンドウでの表示・DPI</li></ul>
+    </div>
+  </section>
+
+  <section>
+    <h2>ユーザーに確認してほしいこと</h2>
+    <ol class="asks">
+      <li>アプリを起動して右クリックし、メニューの見た目と、大・中・小の大きさが好みに合うか確かめてほしい。</li>
+      <li>グループの基準は「種類・フォルダー・ルート」の 3 つでよいか。ほかに欲しいもの（追加日・サークル名など）はあるか。</li>
+    </ol>
+  </section>
+</main>
+</body>
+</html>

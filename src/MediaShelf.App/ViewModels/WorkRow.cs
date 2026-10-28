@@ -25,6 +25,9 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
     public string Subtitle => $"{UnitLabel} · {SizeText}";
     public bool IsIconThumbnail => Work.ThumbnailMode == ThumbnailMode.Icon;
 
+    /// <summary>リスト表示のグループ見出し（グループ化していなければ空）。</summary>
+    public string GroupLabel { get; set; } = "";
+
     public string StateLabel => rootState switch
     {
         RootState.Offline => "オフライン",
@@ -78,7 +81,15 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
 }
 
 /// <summary>カード表示の 1 行（仮想化のため、行単位で並べる）。</summary>
-public sealed record CardRow(IReadOnlyList<WorkRow> Items);
+public abstract record GalleryRow;
+
+public sealed record CardRow(IReadOnlyList<WorkRow> Items) : GalleryRow;
+
+/// <summary>グループの見出し行。Kind は種類でまとめたときだけ設定する（色の点に使う）。</summary>
+public sealed record GroupHeaderRow(string Label, int Count, bool IsCollapsed, MediaKind? Kind) : GalleryRow
+{
+    public string CountText => $"{Count:N0}";
+}
 
 public static class KindLabels
 {

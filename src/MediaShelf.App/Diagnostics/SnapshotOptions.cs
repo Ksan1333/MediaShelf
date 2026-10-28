@@ -1,13 +1,21 @@
 using System.IO;
 using System.Globalization;
+using MediaShelf.App.Services;
 
 namespace MediaShelf.App.Diagnostics;
 
-/// <summary>コマンドライン: --render-snapshot &lt;out.png&gt; [--size 1280x800] [--scale 1.0] [--demo]</summary>
+/// <summary>
+/// コマンドライン: --render-snapshot &lt;out.png&gt; [--size 1280x800] [--scale 1.0] [--demo]
+/// [--card-size small|medium|large] [--group-by none|kind|folder|root] [--list]
+/// </summary>
 public sealed record SnapshotOptions(string OutputPath, int Width, int Height, double Scale, bool Demo = false)
 {
     public const int DefaultWidth = 1280;
     public const int DefaultHeight = 800;
+
+    public CardSize CardSize { get; init; } = CardSize.Medium;
+    public GroupBy GroupBy { get; init; } = GroupBy.None;
+    public bool List { get; init; }
 
     /// <summary>引数を解釈する。スナップショット指定がなければ options を null にして true を返す。</summary>
     public static bool TryParse(IReadOnlyList<string> args, out SnapshotOptions? options, out string? error)
@@ -17,17 +25,20 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
         string? output = null;
         int width = DefaultWidth, height = DefaultHeight;
         double scale = 1.0;
-        var demo = false;
+        bool demo = false, list = false;
+        var cardSize = CardSize.Medium;
+        var groupBy = GroupBy.None;
 
         for (var i = 0; i < args.Count; i++)
         {
             var name = args[i];
-            if (name == "--demo")
+            if (name is "--demo" or "--list")
             {
-                demo = true;
+                demo |= name == "--demo";
+                list |= name == "--list";
                 continue;
             }
-            if (name is not ("--render-snapshot" or "--size" or "--scale"))
+            if (name is not ("--render-snapshot" or "--size" or "--scale" or "--card-size" or "--group-by"))
                 continue;
 
             var value = i + 1 < args.Count ? args[++i] : null;
@@ -35,6 +46,8 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
             {
                 "--render-snapshot" => (output = value) is not null,
                 "--size" => TryParseSize(value, out width, out height),
+                "--card-size" => Enum.TryParse(value, ignoreCase: true, out cardSize) && Enum.IsDefined(cardSize),
+                "--group-by" => Enum.TryParse(value, ignoreCase: true, out groupBy) && Enum.IsDefined(groupBy),
                 _ => double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out scale) && scale is > 0 and <= 4,
             };
             if (!ok)
@@ -45,7 +58,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
         }
 
         if (output is not null)
-            options = new SnapshotOptions(Path.GetFullPath(output), width, height, scale, demo);
+            options = new SnapshotOptions(Path.GetFullPath(output), width, height, scale, demo) { CardSize = cardSize, GroupBy = groupBy, List = list };
         return true;
     }
 
