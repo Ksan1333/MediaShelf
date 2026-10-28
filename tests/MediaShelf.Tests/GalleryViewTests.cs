@@ -1,4 +1,4 @@
-﻿using System.IO;
+using System.IO;
 using System.Windows.Data;
 using MediaShelf.App.Diagnostics;
 using MediaShelf.App.Services;
@@ -156,8 +156,120 @@ public sealed class GalleryViewTests : IDisposable
         Assert.Equal(new ViewSettings(), new ViewSettingsStore(path).Load());
     }
 
-    private sealed class NullOpener : IFileOpener
+    private static void OpenFolder(ShellViewModel shell, string title) =>
+        shell.OpenItemCommand.Execute(shell.Items.OfType<FolderItem>().Single(f => f.Title == title));
+
+    [Fact]
+    public void FolderMode_BrowsesLikeExplorer()
     {
+        var shell = Shell();
+        var total = shell.Works.Count;
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsFolderBrowser);
+
+        // 一番上はルートの一覧
+        var root = Assert.IsType<FolderItem>(Assert.Single(shell.Items));
+        Assert.Equal((DemoLibrary.RootName, total), (root.Title, root.Count));
+
+        OpenFolder(shell, DemoLibrary.RootName);
+        Assert.Equal(total, shell.Items.OfType<FolderItem>().Sum(f => f.Count) + shell.Works.Count);
+        OpenFolder(shell, "40_voice");
+
+        // フォルダーが先、続いてこの場所の作品だけ
+        Assert.Equal(["単体"], shell.Items.OfType<FolderItem>().Select(f => f.Title));
+        Assert.IsType<FolderItem>(shell.Items[0]);
+        Assert.Equal(["架空の音声作品", "架空の動画作品"], shell.Works.Select(w => w.Title).Order());
+        Assert.Equal(["ライブラリ", DemoLibrary.RootName, "40_voice"], shell.Breadcrumbs.Select(b => b.Label));
+        Assert.Equal("1 フォルダー・2 件", shell.CountText);
+
+        shell.GoUpCommand.Execute(null);
+        Assert.Equal("", shell.CurrentLocation.Path);
+        shell.GoBackCommand.Execute(null);
+        Assert.Equal("40_voice", shell.CurrentLocation.Path);
+        shell.GoForwardCommand.Execute(null);
+        Assert.Equal("", shell.CurrentLocation.Path);
+        Assert.False(shell.CanGoForward);
+
+        shell.GoToBreadcrumbCommand.Execute(shell.Breadcrumbs[0]);
+        Assert.Equal(FolderLocation.Top, shell.CurrentLocation);
+        Assert.False(shell.CanGoUp);
+    }
+
+    [Fact]
+    public void FolderMode_OpeningAWorkStillOpensIt_AndSearchFiltersFolders()
+    {
+        var shell = Shell();
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsFolderBrowser);
+        OpenFolder(shell, DemoLibrary.RootName);
+
+        shell.SearchText = "朗読";
+
+        Assert.Equal(["40_voice"], shell.Items.OfType<FolderItem>().Select(f => f.Title));
+        Assert.Empty(shell.Works);
+    }
+
+    [Fact]
+    public void SwitchingScreens_ReusesRowsAndTheirThumbnails()
+    {
+        var shell = Shell();
+        var video = shell.Works.First(w => w.Kind == MediaKind.Video);
+
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "動画");
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "すべて");
+
+        Assert.Same(video, shell.Works.Single(w => w.Work.Id == video.Work.Id));
+    }
+
+    [Fact]
+    public void SelectingAFolder_ClearsSelectedWork()
+    {
+        var shell = Shell();
+        shell.SelectedWork = shell.Works[0];
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsFolderBrowser);
+
+        shell.SelectCommand.Execute(shell.Items[0]);
+
+        Assert.Null(shell.SelectedWork);
+        Assert.True(shell.Items[0].IsSelected);
+    }
+
+    [Fact]
+    public void EveryNavItem_SwitchesToItsOwnPage()
+    {
+        var shell = Shell();
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "画像");
+        Assert.True(shell.IsGalleryPage);
+
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "設定");
+        Assert.Equal((false, true, false, false), (shell.IsGalleryPage, shell.IsSettingsPage, shell.IsPlaceholderPage, shell.ShowEmpty));
+
+        foreach (var nav in shell.NavItems.Where(n => !n.IsGallery && !n.IsSettings))
+        {
+            shell.SelectedNav = nav;
+            Assert.True(shell.IsPlaceholderPage, nav.Label);
+            Assert.False(string.IsNullOrEmpty(nav.Description), nav.Label);
+        }
+    }
+
+    [Fact]
+    public void SettingsPage_TogglesPatterns()
+    {
+        var shell = Shell();
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "設定");
+        shell.LoadPatterns();
+        Assert.Equal(22, shell.Patterns.Count);
+        Assert.All(shell.Patterns, p => Assert.True(p.IsEnabled));
+
+        shell.Patterns.Single(p => p.Id == "P5").IsEnabled = false;
+
+        // 保存は裏で行うので、反映を待ってから読み直す
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (!_library.GetDisabledPatterns().Contains("P5") && DateTime.UtcNow < deadline)
+            Thread.Sleep(20);
+        shell.LoadPatterns();
+        Assert.False(shell.Patterns.Single(p => p.Id == "P5").IsEnabled);
+    }
+
+    private sealed class NullOpener : IFileOpener    {
         public OpenResult Open(string fullPath) => OpenResult.Opened;
 
         public OpenResult Reveal(string fullPath) => OpenResult.Opened;
@@ -166,5 +278,9 @@ public sealed class GalleryViewTests : IDisposable
     private sealed class NullDialogs : IDialogService
     {
         public string? PickFolder(string title) => null;
+
+        public string? PromptRename(string heading, string currentName, string? extension, Func<string, RenamePreview> preview) => null;
+
+        public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText) => false;
     }
 }

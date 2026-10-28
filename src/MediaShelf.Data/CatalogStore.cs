@@ -349,6 +349,134 @@ public sealed class CatalogStore(CatalogDatabase database)
         transaction.Commit();
     }
 
+    // ---- アプリでのファイル操作の反映 ----
+
+    /// <summary>
+    /// 名前の変更を反映する（作品 ID・手動の値・タグは保つ）。moves はルートからの相対パス（フォルダーなら配下も移る）。
+    /// タイトルと自動検出値は新しい名前から作り直す。手動で直したタイトル・項目は変えない。
+    /// </summary>
+    public void RelocateWork(string workId, IReadOnlyList<(string From, string To)> moves, string title, IReadOnlyList<NameFact> facts)
+    {
+        string Map(string path)
+        {
+            foreach (var (from, to) in moves)
+            {
+                if (string.Equals(path, from, StringComparison.OrdinalIgnoreCase))
+                    return to;
+                if (path.StartsWith(from + "\\", StringComparison.OrdinalIgnoreCase))
+                    return to + path[from.Length..];
+            }
+            return path;
+        }
+
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction();
+        string sourcePath;
+        string? thumbPath;
+        using (var select = Command(connection, transaction, "SELECT source_path, thumb_path FROM works WHERE id = $id;"))
+        {
+            select.Parameters.AddWithValue("$id", workId);
+            using var reader = select.ExecuteReader();
+            if (!reader.Read())
+                throw new InvalidOperationException("作品が見つかりません: " + workId);
+            sourcePath = reader.GetString(0);
+            thumbPath = reader.IsDBNull(1) ? null : reader.GetString(1);
+        }
+
+        var newSource = Map(sourcePath);
+        using (var update = Command(connection, transaction, """
+            UPDATE works SET source_path = $path, path_key = $key, thumb_path = $thumb, updated_at = $now,
+                title = CASE WHEN EXISTS (SELECT 1 FROM field_locks WHERE work_id = $id AND field = 'title') THEN title ELSE $title END
+            WHERE id = $id;
+            """))
+        {
+            update.Parameters.AddWithValue("$path", newSource);
+            update.Parameters.AddWithValue("$key", PathKey(newSource));
+            update.Parameters.AddWithValue("$thumb", thumbPath is null ? DBNull.Value : Map(thumbPath));
+            update.Parameters.AddWithValue("$now", Utc(DateTime.UtcNow));
+            update.Parameters.AddWithValue("$title", title);
+            update.Parameters.AddWithValue("$id", workId);
+            update.ExecuteNonQuery();
+        }
+
+        var assets = new List<(string Id, string Path)>();
+        using (var select = Command(connection, transaction, """
+            SELECT a.id, a.relative_path FROM assets a JOIN work_assets wa ON wa.asset_id = a.id WHERE wa.work_id = $id;
+            """))
+        {
+            select.Parameters.AddWithValue("$id", workId);
+            using var reader = select.ExecuteReader();
+            while (reader.Read())
+                assets.Add((reader.GetString(0), reader.GetString(1)));
+        }
+        using (var update = Command(connection, transaction, "UPDATE assets SET relative_path = $path, path_key = $key WHERE id = $id;"))
+        {
+            var pPath = update.Parameters.Add("$path", SqliteType.Text);
+            var pKey = update.Parameters.Add("$key", SqliteType.Text);
+            var pId = update.Parameters.Add("$id", SqliteType.Text);
+            foreach (var (id, path) in assets)
+            {
+                var mapped = Map(path);
+                if (mapped == path)
+                    continue;
+                pPath.Value = mapped;
+                pKey.Value = PathKey(mapped);
+                pId.Value = id;
+                update.ExecuteNonQuery();
+            }
+        }
+
+        using (var clear = Command(connection, transaction, """
+            DELETE FROM work_facts
+            WHERE work_id = $id AND pattern <> 'manual'
+              AND NOT EXISTS (SELECT 1 FROM field_locks l WHERE l.work_id = $id AND l.field = 'fact:' || work_facts.field);
+            """))
+        {
+            clear.Parameters.AddWithValue("$id", workId);
+            clear.ExecuteNonQuery();
+        }
+        using (var add = Command(connection, transaction, """
+            INSERT OR IGNORE INTO work_facts (work_id, field, value, pattern)
+            SELECT $id, $field, $value, $pattern
+            WHERE NOT EXISTS (SELECT 1 FROM field_locks WHERE work_id = $id AND field = 'fact:' || $field);
+            """))
+        {
+            add.Parameters.AddWithValue("$id", workId);
+            var pField = add.Parameters.Add("$field", SqliteType.Text);
+            var pValue = add.Parameters.Add("$value", SqliteType.Text);
+            var pPattern = add.Parameters.Add("$pattern", SqliteType.Text);
+            foreach (var fact in facts)
+            {
+                pField.Value = fact.Field;
+                pValue.Value = fact.Value;
+                pPattern.Value = fact.Pattern;
+                add.ExecuteNonQuery();
+            }
+        }
+        transaction.Commit();
+    }
+
+    /// <summary>作品を DB から除く（アプリでごみ箱へ移したとき）。ほかの作品が使っていないファイルの記録も消す。</summary>
+    public void RemoveWork(string workId)
+    {
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction();
+        using (var command = Command(connection, transaction, """
+            CREATE TEMP TABLE IF NOT EXISTS removed_assets (id TEXT PRIMARY KEY);
+            DELETE FROM removed_assets;
+            INSERT INTO removed_assets SELECT asset_id FROM work_assets WHERE work_id = $id;
+            DELETE FROM works WHERE id = $id;
+            DELETE FROM assets WHERE id IN (SELECT id FROM removed_assets)
+              AND NOT EXISTS (SELECT 1 FROM work_assets WHERE asset_id = assets.id);
+            DELETE FROM removed_assets;
+            """))
+        {
+            command.Parameters.AddWithValue("$id", workId);
+            command.ExecuteNonQuery();
+        }
+        transaction.Commit();
+    }
+
     // ---- パターン辞書の設定 ----
 
     /// <summary>無効にした組み込みパターンの ID と、ユーザー定義パターン。</summary>

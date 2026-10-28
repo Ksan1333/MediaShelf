@@ -1,6 +1,7 @@
 using System.IO;
 using MediaShelf.App.ViewModels;
 using MediaShelf.Data;
+using MediaShelf.Organizing;
 using MediaShelf.Platform;
 using MediaShelf.Scanning;
 
@@ -16,7 +17,8 @@ public static class AppComposition
     {
         var database = new CatalogDatabase(Path.Combine(dataDirectory, "library.db"));
         database.Migrate();
-        return new LibraryService(new CatalogStore(database), new WindowsVolumeCatalog(), new DirectoryWalker(new ZipInspector()));
+        return new LibraryService(new CatalogStore(database), new WindowsVolumeCatalog(), new DirectoryWalker(new ZipInspector()),
+            new WindowsRecycleBin(), new OperationJournal(Path.Combine(dataDirectory, "journal", "operations.jsonl")));
     }
 
     public static ThumbnailService CreateThumbnails(string dataDirectory) =>
@@ -24,5 +26,5 @@ public static class AppComposition
 
     public static ShellViewModel CreateShell(string dataDirectory, LibraryService library, ThumbnailService thumbnails) =>
         new(library, new ShellFileOpener(), new WpfDialogService(), thumbnails,
-            new ViewSettingsStore(Path.Combine(dataDirectory, "settings.json")));
+            new ViewSettingsStore(Path.Combine(dataDirectory, "settings.json")), dataDirectory: dataDirectory);
 }

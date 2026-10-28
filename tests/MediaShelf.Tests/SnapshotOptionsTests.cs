@@ -36,6 +36,13 @@ public sealed class SnapshotOptionsTests
         Assert.Equal((CardSize.Large, GroupBy.Folder, true), (options!.CardSize, options.GroupBy, options.List));
     }
 
+    [Fact]
+    public void ParsesPageAndFolder()
+    {
+        Assert.True(SnapshotOptions.TryParse(["--render-snapshot", "out.png", "--page", "フォルダー", "--folder", @"40_voice"], out var options, out _));
+        Assert.Equal(("フォルダー", "40_voice"), (options!.Page, options.Folder));
+    }
+
     [Theory]
     [InlineData("--render-snapshot")]
     [InlineData("--render-snapshot", "a.png", "--size", "abc")]

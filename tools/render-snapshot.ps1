@@ -2,6 +2,7 @@
 # 例: .\tools\render-snapshot.ps1 docs\devlog\img\2026-10-28-p0-shell.png -Size 1280x800 -Scale 1.0 [-Demo]
 # -Demo: 一時フォルダーに架空ライブラリを作って走査し、その一覧を描く（ユーザーの DB には触れない）
 # -CardSize small|medium|large / -GroupBy none|kind|folder|root / -List: 表示設定を指定して描く
+# -Page 設定 / -Page フォルダー -Folder 40_voice: サイドバーの項目（とフォルダー画面の場所）を指定して描く
 # 注意: Windows PowerShell 5.1 で日本語を正しく読むため、このファイルは UTF-8（BOM 付き）で保存する。
 param(
     [Parameter(Mandatory)] [string] $OutputPath,
@@ -11,7 +12,9 @@ param(
     [switch] $Demo,
     [ValidateSet('small', 'medium', 'large')] [string] $CardSize = 'medium',
     [ValidateSet('none', 'kind', 'folder', 'root')] [string] $GroupBy = 'none',
-    [switch] $List
+    [switch] $List,
+    [string] $Page,
+    [string] $Folder
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -25,6 +28,8 @@ $arguments = @('--render-snapshot', "`"$out`"", '--size', $Size, '--scale', $Sca
 $arguments += @('--card-size', $CardSize, '--group-by', $GroupBy)
 if ($Demo) { $arguments += '--demo' }
 if ($List) { $arguments += '--list' }
+if ($Page) { $arguments += @('--page', $Page) }
+if ($Folder) { $arguments += @('--folder', "`"$Folder`"") }
 $p = Start-Process -FilePath $exe -ArgumentList $arguments -Wait -PassThru -WindowStyle Hidden
 if ($p.ExitCode -ne 0) { throw "render-snapshot failed (exit $($p.ExitCode))" }
 Write-Output $out

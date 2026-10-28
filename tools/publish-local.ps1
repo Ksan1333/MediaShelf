@@ -1,0 +1,24 @@
+﻿# リポジトリの親フォルダー（app の 1 つ上）に、最新の MediaShelf.exe を 1 ファイルで置く（ユーザー指定 2026-10-29）。
+# 例: .\tools\publish-local.ps1
+# 起動中の MediaShelf.exe は上書きできないので、そのときは止めずに中止する（プロセスを勝手に終了しない）。
+# 注意: Windows PowerShell 5.1 で日本語を正しく読むため、このファイルは UTF-8（BOM 付き）で保存する。
+param(
+    [string] $Destination
+)
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+if (-not $Destination) { $Destination = Split-Path -Parent $root }
+
+$staging = Join-Path $root 'artifacts\local'
+if (Test-Path $staging) { Remove-Item -Recurse -Force $staging }
+dotnet publish (Join-Path $root 'src\MediaShelf.App\MediaShelf.App.csproj') -c Release -r win-x64 --self-contained false `
+    -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none -o $staging -nologo -v q
+if ($LASTEXITCODE -ne 0) { throw 'publish failed' }
+
+$target = Join-Path $Destination 'MediaShelf.exe'
+$running = Get-Process MediaShelf -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $target }
+if ($running) { throw "MediaShelf.exe を起動中のため置き換えられません（PID $($running.Id -join ', ')）。アプリを閉じてからやりなおしてください。" }
+
+Copy-Item (Join-Path $staging 'MediaShelf.exe') $target -Force
+$version = (Get-Item $target).VersionInfo.ProductVersion
+Write-Output "$target ($version)"

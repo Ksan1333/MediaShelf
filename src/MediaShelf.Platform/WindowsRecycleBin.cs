@@ -1,0 +1,96 @@
+﻿using System.Runtime.InteropServices;
+using MediaShelf.Core.Platform;
+
+namespace MediaShelf.Platform;
+
+/// <summary>
+/// Windows のごみ箱へ移す（§5.13）。SHFileOperation に FOF_ALLOWUNDO を付けて呼ぶ。
+/// ごみ箱に入らない場合に黙って完全削除されないよう、事前にドライブを確かめ、FOF_WANTNUKEWARNING も付ける
+/// （完全削除になるときは Windows の確認が出る）。
+/// </summary>
+public sealed partial class WindowsRecycleBin : IRecycleBin
+{
+    private const uint FO_DELETE = 0x0003;
+    private const ushort FOF_SILENT = 0x0004;
+    private const ushort FOF_NOCONFIRMATION = 0x0010;
+    private const ushort FOF_ALLOWUNDO = 0x0040;
+    private const ushort FOF_NOERRORUI = 0x0400;
+    private const ushort FOF_WANTNUKEWARNING = 0x4000;
+
+    public string? CheckAvailable(string fullPath)
+    {
+        var root = Path.GetPathRoot(Path.GetFullPath(fullPath));
+        if (string.IsNullOrEmpty(root) || root.StartsWith(@"\\", StringComparison.Ordinal))
+            return "ネットワーク上のフォルダーにはごみ箱がないため、削除しません";
+        DriveType type;
+        try
+        {
+            type = new DriveInfo(root).DriveType;
+        }
+        catch (ArgumentException)
+        {
+            return "ドライブを確認できないため、削除しません";
+        }
+        if (type is not (DriveType.Fixed or DriveType.Removable))
+            return "このドライブにはごみ箱がないため、削除しません";
+
+        var info = new SHQUERYRBINFO { cbSize = Marshal.SizeOf<SHQUERYRBINFO>() };
+        return SHQueryRecycleBinW(root, ref info) == 0 ? null : "このドライブではごみ箱が使えないため、削除しません";
+    }
+
+    /// <summary>シェルの操作は STA で行う（完全削除の警告ダイアログが出ることがあるため）。呼び出し元のスレッドは問わない。</summary>
+    public string? MoveToRecycleBin(IReadOnlyList<string> fullPaths)
+    {
+        string? result = null;
+        var thread = new Thread(() => result = MoveCore(fullPaths)) { IsBackground = true, Name = "MediaShelf recycle" };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+        return result;
+    }
+
+    private static string? MoveCore(IReadOnlyList<string> fullPaths)
+    {
+        if (fullPaths.Count == 0)
+            return null;
+        // pFrom は NUL 区切り・NUL 2 つで終わる
+        var from = string.Join('\0', fullPaths.Select(Path.GetFullPath)) + "\0\0";
+        var operation = new SHFILEOPSTRUCTW
+        {
+            wFunc = FO_DELETE,
+            pFrom = from,
+            fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_WANTNUKEWARNING | FOF_SILENT | FOF_NOERRORUI,
+        };
+        var result = SHFileOperationW(ref operation);
+        if (result != 0)
+            return $"ごみ箱へ移せませんでした（コード 0x{result:X}）";
+        return operation.fAnyOperationsAborted ? "ごみ箱への移動が中止されました" : null;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct SHFILEOPSTRUCTW
+    {
+        public IntPtr hwnd;
+        public uint wFunc;
+        [MarshalAs(UnmanagedType.LPWStr)] public string pFrom;
+        [MarshalAs(UnmanagedType.LPWStr)] public string? pTo;
+        public ushort fFlags;
+        [MarshalAs(UnmanagedType.Bool)] public bool fAnyOperationsAborted;
+        public IntPtr hNameMappings;
+        [MarshalAs(UnmanagedType.LPWStr)] public string? lpszProgressTitle;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SHQUERYRBINFO
+    {
+        public int cbSize;
+        public long i64Size;
+        public long i64NumItems;
+    }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern int SHFileOperationW(ref SHFILEOPSTRUCTW lpFileOp);
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern int SHQueryRecycleBinW(string pszRootPath, ref SHQUERYRBINFO pSHQueryRBInfo);
+}

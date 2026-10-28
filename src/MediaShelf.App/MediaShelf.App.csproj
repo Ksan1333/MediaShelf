@@ -6,10 +6,13 @@
     <UseWPF>true</UseWPF>
     <AssemblyName>MediaShelf</AssemblyName>
     <RootNamespace>MediaShelf.App</RootNamespace>
+    <!-- Velopack のフックを WPF の起動より先に動かすため、Main を自分で持つ -->
+    <StartupObject>MediaShelf.App.Program</StartupObject>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="CommunityToolkit.Mvvm" />
+    <PackageReference Include="Velopack" />
   </ItemGroup>
 
   <ItemGroup>

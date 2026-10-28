@@ -7,6 +7,7 @@ using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Model;
 using MediaShelf.Core.Platform;
 using MediaShelf.Data;
+using MediaShelf.Organizing;
 using MediaShelf.Platform;
 using MediaShelf.Scanning;
 
@@ -16,13 +17,15 @@ public sealed class LibraryServiceTests : IDisposable
 {
     private readonly TempDirectory _temp = new();
     private readonly FakeVolumeCatalog _volumes = new();
+    private readonly FakeRecycleBin _recycleBin = new();
     private readonly LibraryService _library;
 
     public LibraryServiceTests()
     {
         var database = new CatalogDatabase(_temp.Combine("data", "library.db"));
         database.Migrate();
-        _library = new LibraryService(new CatalogStore(database), _volumes, new DirectoryWalker(new ZipInspector()));
+        _library = new LibraryService(new CatalogStore(database), _volumes, new DirectoryWalker(new ZipInspector()),
+            _recycleBin, new OperationJournal(_temp.Combine("data", "journal", "operations.jsonl")));
     }
 
     public void Dispose() => _temp.Dispose();
@@ -219,6 +222,109 @@ public sealed class LibraryServiceTests : IDisposable
         Assert.Contains("接続されていません", shell.StatusText);
     }
 
+    private WorkSummary ScanSingleVideo()
+    {
+        _volumes.Set("vol-e", _temp.Combine("E"));
+        _temp.WriteFile(@"E\lib\v\作者A; 古い題.mp4", "video");
+        _temp.WriteFile(@"E\lib\v\作者A; 古い題.srt", "sub");
+        _library.AddRoot(_temp.Combine("E", "lib"));
+        _library.ScanRoot(_library.GetRoots().Single());
+        return Assert.Single(_library.ListWorks());
+    }
+
+    [Fact]
+    public void Rename_KeepsWorkId_AndRereadsTitleAndFacts()
+    {
+        var work = ScanSingleVideo();
+        var roots = _library.GetRoots();
+
+        var plan = _library.PlanRename(work, roots, "作者B; 新しい題 [RJ01234567]");
+        Assert.Equal(2, plan.Moves.Count);
+        Assert.Null(_library.Rename(work, plan));
+
+        var renamed = Assert.Single(_library.ListWorks());
+        Assert.Equal((work.Id, "新しい題", @"v\作者B; 新しい題 [RJ01234567].mp4"), (renamed.Id, renamed.Title, renamed.SourcePath));
+        Assert.Equal("作者B", renamed.FirstFact(NameFields.Author));
+        Assert.Equal("dlsite:RJ01234567", renamed.FirstFact(NameFields.ExternalId));
+        Assert.True(File.Exists(_temp.Combine("E", "lib", "v", "作者B; 新しい題 [RJ01234567].srt")));
+
+        // 再走査しても同じ作品のまま（新規・見つからないにならない）
+        var summary = _library.ScanRoot(_library.GetRoots().Single())!;
+        Assert.Equal((0, 0), (summary.Added, summary.Missing));
+        Assert.Equal(work.Id, Assert.Single(_library.ListWorks()).Id);
+    }
+
+    [Fact]
+    public void Delete_RecyclesFiles_AndRemovesTheWork()
+    {
+        var work = ScanSingleVideo();
+
+        var plan = _library.PlanDelete(work, _library.GetRoots());
+        Assert.Null(_library.Delete(work, plan));
+
+        Assert.Equal(2, _recycleBin.Recycled.Count);
+        Assert.Empty(_library.ListWorks());
+        Assert.Equal(0, _library.ScanRoot(_library.GetRoots().Single())!.Works);
+    }
+
+    [Fact]
+    public async Task WorkMenu_RenameAndDelete_GoThroughDialogs()
+    {
+        ScanSingleVideo();
+        var dialogs = new ScriptedDialogs { NewName = "新しい題", ConfirmResult = true };
+        var shell = new ShellViewModel(_library, new RecordingOpener([]), dialogs);
+        shell.Reload();
+
+        await shell.RenameCommand.ExecuteAsync(shell.Works[0]);
+
+        Assert.Equal("作者A; 古い題", dialogs.CurrentName);
+        Assert.Equal(".mp4", dialogs.Extension);
+        Assert.Equal("", dialogs.UnchangedPreview!.Error); // 名前を変えるまでは決定できない（エラー表示はしない）
+        Assert.Equal("新しい題", Assert.Single(shell.Works).Title);
+        Assert.Equal(shell.Works[0], shell.SelectedWork);
+
+        await shell.DeleteCommand.ExecuteAsync(null); // 引数なしは選択中の作品
+        Assert.Contains(@"v\新しい題.mp4", dialogs.ConfirmDetails!);
+        Assert.Empty(shell.Works);
+    }
+
+    [Fact]
+    public async Task WorkMenu_DeleteCancelled_KeepsFiles()
+    {
+        ScanSingleVideo();
+        var shell = new ShellViewModel(_library, new RecordingOpener([]), new ScriptedDialogs { ConfirmResult = false });
+        shell.Reload();
+
+        await shell.DeleteCommand.ExecuteAsync(shell.Works[0]);
+
+        Assert.Empty(_recycleBin.Recycled);
+        Assert.Single(shell.Works);
+    }
+
+    private sealed class ScriptedDialogs : IDialogService
+    {
+        public string? NewName { get; init; }
+        public bool ConfirmResult { get; init; }
+        public string? CurrentName { get; private set; }
+        public string? Extension { get; private set; }
+        public RenamePreview? UnchangedPreview { get; private set; }
+        public IReadOnlyList<string>? ConfirmDetails { get; private set; }
+
+        public string? PickFolder(string title) => null;
+
+        public string? PromptRename(string heading, string currentName, string? extension, Func<string, RenamePreview> preview)
+        {
+            (CurrentName, Extension, UnchangedPreview) = (currentName, extension, preview(currentName));
+            return NewName;
+        }
+
+        public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText)
+        {
+            ConfirmDetails = details;
+            return ConfirmResult;
+        }
+    }
+
     private sealed class RecordingClipboard : IClipboardService
     {
         public List<string> Texts { get; } = [];
@@ -248,6 +354,10 @@ public sealed class LibraryServiceTests : IDisposable
     private sealed class NoDialogs : IDialogService
     {
         public string? PickFolder(string title) => null;
+
+        public string? PromptRename(string heading, string currentName, string? extension, Func<string, RenamePreview> preview) => null;
+
+        public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText) => false;
     }
 }
 

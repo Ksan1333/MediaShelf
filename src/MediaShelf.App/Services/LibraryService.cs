@@ -2,6 +2,8 @@ using System.IO;
 using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Platform;
 using MediaShelf.Data;
+using MediaShelf.Organizing;
+using Microsoft.Data.Sqlite;
 using MediaShelf.Scanning;
 using MediaShelf.Scanning.Naming;
 
@@ -20,8 +22,9 @@ public sealed record RootStatus(RootRecord Root, RootState State, string? Curren
 
 public sealed record AddRootResult(RootRecord? Root, string? Error);
 
-/// <summary>ルート登録・走査・作品一覧をまとめる。UI に依存しない（非GUIテスト可能）。</summary>
-public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, DirectoryWalker walker)
+/// <summary>ルート登録・走査・作品一覧・作品のファイル操作をまとめる。UI に依存しない（非GUIテスト可能）。</summary>
+public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, DirectoryWalker walker,
+    IRecycleBin? recycleBin = null, OperationJournal? journal = null)
 {
     public AddRootResult AddRoot(string folderPath)
     {
@@ -93,6 +96,9 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
 
     public void SetPatternEnabled(string patternId, bool enabled) => store.SetBuiltinPatternEnabled(patternId, enabled);
 
+    /// <summary>無効にした組み込みパターンの ID。</summary>
+    public IReadOnlySet<string> GetDisabledPatterns() => store.GetNamingPatterns().DisabledBuiltins.ToHashSet(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>ユーザー定義パターンを登録する。正規表現が不正ならエラー文を返す。</summary>
     public string? AddUserPattern(string name, string regex)
     {
@@ -110,6 +116,66 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
         var root = roots.FirstOrDefault(r => r.Root.Id == work.RootId);
         return root is { State: RootState.Online, CurrentPath: { } path } ? Path.Combine(path, work.SourcePath) : null;
     }
+
+    // ---- 作品のファイル操作（右クリックの「名前の変更」「削除」） ----
+
+    /// <summary>名前の変更を計画する（ファイルはまだ変えない）。プレビューと検証に使う。</summary>
+    public RenamePlan PlanRename(WorkSummary work, IReadOnlyList<RootStatus> roots, string newName) =>
+        RootPathOf(work, roots) is { } rootPath
+            ? WorkFileOperations.PlanRename(rootPath, work.SourcePath, work.Unit, AssetPaths(work), newName)
+            : RenamePlan.Invalid("ドライブが接続されていません");
+
+    /// <summary>計画どおりに名前を変え、DB に反映する（作品 ID・手動の値は保つ）。失敗したら理由を返す。</summary>
+    public string? Rename(WorkSummary work, RenamePlan plan)
+    {
+        if (journal is null)
+            return "ファイル操作の記録先が設定されていません";
+        if (WorkFileOperations.ExecuteRename(plan, journal) is { } error)
+            return error;
+        var parsed = CreateNameParser().Parse(plan.ToSourcePath, work.Unit);
+        try
+        {
+            store.RelocateWork(work.Id, plan.Moves.Select(m => (m.From, m.To)).ToList(), parsed.Title, parsed.Facts);
+        }
+        catch (Exception ex) when (ex is SqliteException or InvalidOperationException)
+        {
+            return $"名前は変更しましたが、DB の更新に失敗しました（再走査で反映されます）: {ex.Message}";
+        }
+        return null;
+    }
+
+    /// <summary>ごみ箱へ移す計画。ごみ箱が使えないドライブでは理由を返す。</summary>
+    public DeletePlan PlanDelete(WorkSummary work, IReadOnlyList<RootStatus> roots)
+    {
+        if (recycleBin is null)
+            return DeletePlan.Invalid("ごみ箱が使えません");
+        return RootPathOf(work, roots) is { } rootPath
+            ? WorkFileOperations.PlanDelete(rootPath, work.SourcePath, work.Unit, AssetPaths(work), recycleBin)
+            : DeletePlan.Invalid("ドライブが接続されていません");
+    }
+
+    /// <summary>ごみ箱へ移し、作品を一覧から除く。失敗したら理由を返す。</summary>
+    public string? Delete(WorkSummary work, DeletePlan plan)
+    {
+        if (recycleBin is null || journal is null)
+            return "ごみ箱が使えません";
+        if (WorkFileOperations.ExecuteDelete(plan, recycleBin, journal) is { } error)
+            return error;
+        try
+        {
+            store.RemoveWork(work.Id);
+        }
+        catch (SqliteException ex)
+        {
+            return $"ごみ箱へ移しましたが、DB の更新に失敗しました（再走査で「見つからない」になります）: {ex.Message}";
+        }
+        return null;
+    }
+
+    private IEnumerable<string> AssetPaths(WorkSummary work) => store.GetWorkAssets(work.Id).Select(a => a.RelativePath);
+
+    private static string? RootPathOf(WorkSummary work, IReadOnlyList<RootStatus> roots) =>
+        roots.FirstOrDefault(r => r.Root.Id == work.RootId) is { State: RootState.Online, CurrentPath: { } path } ? path : null;
 
     private static bool IsSameOrUnder(string key, string parentKey) =>
         parentKey.Length == 0 || key == parentKey || key.StartsWith(parentKey + "\\", StringComparison.Ordinal);

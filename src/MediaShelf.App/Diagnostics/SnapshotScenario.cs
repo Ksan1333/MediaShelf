@@ -36,6 +36,14 @@ public static class SnapshotScenario
             shell.GroupBy = options.GroupBy;
             shell.IsGridView = !options.List;
             shell.Reload();
+            if (options.Page is { } page)
+            {
+                shell.SelectedNav = shell.NavItems.FirstOrDefault(n => n.Label == page)
+                    ?? throw new InvalidOperationException("サイドバーにない項目: " + page);
+                shell.LoadPatterns();
+                if (shell.IsFolderMode && options.Folder is { } folder && library.GetRoots().FirstOrDefault() is { } first)
+                    shell.NavigateTo(new FolderLocation(first.Root.Id, folder.Trim('\\')));
+            }
             shell.LoadAllThumbnails();
             if (options.Demo)
                 shell.StatusText = "デモ: 架空のライブラリを表示しています";

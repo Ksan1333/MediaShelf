@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2026-10-29 v0.1.0 画面の切り替え・フォルダー移動・名前の変更と削除・リリース - MediaShelf 開発ログ</title>
+<link rel="stylesheet" href="devlog.css">
+</head>
+<body>
+<main>
+  <nav class="crumbs"><a href="index.html">開発ログ一覧</a></nav>
+  <h1>v0.1.0 画面の切り替え・フォルダー移動・名前の変更と削除・リリース</h1>
+  <p class="meta">2026-10-29（最初のリリース）</p>
+
+  <section>
+    <h2>目的</h2>
+    <ul>
+      <li>カードの列数を 大 4・中 7・小 11 にする。</li>
+      <li>右クリックメニューに、名前の変更と削除を加える。</li>
+      <li>サイドバーのどの項目を選んでも、その画面に切り替わるようにする（例: 画像画面から設定を選ぶと設定が出る）。</li>
+      <li>エクスプローラーと同じ操作でフォルダーを行き来する。</li>
+      <li>exe を <code>Documents\Claude\MediaShelf</code> 直下に置き、変更ごとに GitHub へ push と Release を行う。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>画面画像（架空のデータ、ウィンドウを表示せずに書き出したもの）</h2>
+    <figure><img src="img/2026-10-29-v010-medium.png" alt="中アイコン 7 列"><figcaption>中アイコン（7 列）</figcaption></figure>
+    <figure><img src="img/2026-10-29-v010-small.png" alt="小アイコン 11 列"><figcaption>小アイコン（11 列）。状態の印（要確認）を右下に移し、種類の印と重ならないようにした</figcaption></figure>
+    <figure><img src="img/2026-10-29-v010-folder.png" alt="フォルダー画面"><figcaption>フォルダー画面。戻る・進む・上へとパンくず</figcaption></figure>
+    <figure><img src="img/2026-10-29-v010-settings.png" alt="設定画面"><figcaption>設定画面（ルート・表示・パターン辞書・データの場所）</figcaption></figure>
+    <figure><img src="img/2026-10-29-v010-placeholder.png" alt="準備中の画面"><figcaption>未実装の画面は「準備中」と予定を出す（例: 棚）</figcaption></figure>
+  </section>
+
+  <section>
+    <h2>何が問題と判断したか</h2>
+    <ul>
+      <li>一覧以外の項目（設定・ホーム・棚など）を選んでも、前の一覧が残ったままだった。画面そのものが作られていなかった。</li>
+      <li>フォルダーの階層をたどる手段がなかった。</li>
+      <li>名前の変更・削除は元ファイルを変えるので、仕様の整理の流れ（プレビュー → 検証 → ジャーナル → 実行 → DB 反映）に乗せる必要があった。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>どう直したか</h2>
+    <h3>画面の切り替え</h3>
+    <ul>
+      <li>サイドバーの項目ごとに、一覧・設定・準備中のどれを出すかを決めた。どの項目を選んでも、その画面に切り替わる。</li>
+      <li>画面を行き来しても、一覧の項目と読み込み済みのサムネイルは使い回すので、すぐに表示される。</li>
+      <li>設定画面には、ルートの追加と再走査、表示の大きさとグループ、パターン辞書の有効/無効、データの場所と版数を置いた。</li>
+    </ul>
+    <h3>フォルダー画面</h3>
+    <ul>
+      <li>ルートの一覧から始まり、ダブルクリックでフォルダーに入る。フォルダーが先、続いてその場所の作品が並ぶ。</li>
+      <li>移動の操作:
+        <ul>
+          <li>戻る・進む・上へのボタンと、パンくず</li>
+          <li>Alt+← / Alt+→ / Alt+↑ / Backspace</li>
+          <li>マウスの戻る・進むボタン</li>
+        </ul>
+      </li>
+      <li>検索すると、合う作品を含むフォルダーだけが残る。</li>
+    </ul>
+    <h3>名前の変更（F2）</h3>
+    <ul>
+      <li>入力のたびに「元 → 新」を表示し、使えない名前ならその理由を出す。</li>
+      <li>拡張子は変えず、同じ名前で始まる付属ファイル（字幕など）も合わせて変える。</li>
+      <li>同じ名前があれば上書きせず中止する。</li>
+      <li>実行の直前に再検証し、ジャーナルに書いてから実行する。途中で失敗したら元に戻す。</li>
+      <li>作品 ID・手動で直した値はそのまま残る。</li>
+    </ul>
+    <h3>削除（Delete）</h3>
+    <ul>
+      <li>ごみ箱へ移すだけで、完全削除はしない。対象と容量を確認してから実行する。</li>
+      <li>ネットワークドライブや、ごみ箱のないドライブでは削除しない。</li>
+    </ul>
+    <h3>配布</h3>
+    <ul>
+      <li><code>tools/publish-local.ps1</code>: 単一ファイルの <code>MediaShelf.exe</code> をリポジトリの親フォルダーに置く。exe が起動中なら止めずに中止する。</li>
+      <li><code>tools/release.ps1 -Version x.y.z</code> の流れ:
+        <ol>
+          <li>版数・CHANGELOG・仕様書を確かめる</li>
+          <li>テスト</li>
+          <li>Velopack のインストーラーを作る</li>
+          <li>SHA-256 を計算する</li>
+          <li>タグを付けて push する</li>
+          <li>GitHub Release を作り、公開状態を確かめる</li>
+        </ol>
+      </li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>確認方法</h2>
+    <pre>dotnet test MediaShelf.slnx -c Release
+.\tools\render-snapshot.ps1 ... -Demo -Page 設定   # ほか 4 枚
+.\tools\release.ps1 -Version 0.1.0
+.\tools\publish-local.ps1</pre>
+    <p>追加したテスト:</p>
+    <ul>
+      <li>名前の変更: 付属ファイルの扱い、上書きしないこと、計画後の変化の検出、大文字小文字だけの変更、失敗時の巻き戻し</li>
+      <li>削除: ごみ箱への移動とジャーナル、ごみ箱のないドライブでは削除しないこと</li>
+      <li>フォルダー画面: 移動と戻る・進む、検索</li>
+      <li>画面の切り替え: すべての項目、設定でのパターンの切り替え</li>
+      <li>列数</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>状況</h2>
+    <div class="status">
+      <span class="badge done">実装済み</span>
+      <ul><li>上の各項目と v0.1.0 のリリース（結果はリリースのページを参照）。</li></ul>
+      <span class="badge todo">未実装</span>
+      <ul>
+        <li>ホーム・受信箱・整理・棚・ガイドの中身</li>
+        <li>複数選択、ジャーナルからの復旧画面、自動更新</li>
+      </ul>
+      <span class="badge unverified">未確認</span>
+      <ul>
+        <li>名前の変更・削除の確認ダイアログの見た目（画面なしでは描けない）</li>
+        <li>実際のごみ箱への移動（テストでは偽の部品を使った）</li>
+        <li>マウスの戻る・進むボタンと実際のキー操作</li>
+        <li>インストーラーの外観と、インストールの動作</li>
+      </ul>
+    </div>
+  </section>
+
+  <section>
+    <h2>ユーザーに確認してほしいこと</h2>
+    <ol class="asks">
+      <li>設定画面から開いても、他の画面からでも、すぐ切り替わるか。</li>
+      <li>フォルダー画面の操作がエクスプローラーと同じ感覚で使えるか。</li>
+      <li>名前の変更・削除のダイアログの見た目と文言。</li>
+      <li>設定画面のチェックボックスは標準の見た目のまま。紫に合わせるか。</li>
+    </ol>
+  </section>
+</main>
+</body>
+</html>

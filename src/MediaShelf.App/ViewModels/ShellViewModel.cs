@@ -2,6 +2,7 @@
 using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
+using System.Reflection;
 using System.Windows.Data;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -9,16 +10,21 @@ using MediaShelf.App.Services;
 using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Model;
 using MediaShelf.Core.Platform;
+using MediaShelf.Scanning.Naming;
 
 namespace MediaShelf.App.ViewModels;
 
 /// <summary>
 /// ナビゲーションの項目。Glyph は Segoe Fluent Icons の文字。Filter が null の項目は未実装（選べない）。
-/// Section ごとに見出しを付けて表示する（空の Section は見出しなし）。
+/// Section ごとに見出しを付けて表示する（空の Section は見出しなし）。IsFolderBrowser はフォルダー画面（エクスプローラーと同じ操作で行き来する）。
 /// </summary>
-public sealed record NavItem(string Section, string Label, string Glyph, Func<WorkSummary, bool>? Filter)
+public sealed record NavItem(string Section, string Label, string Glyph, Func<WorkSummary, bool>? Filter, bool IsFolderBrowser = false,
+    string? Description = null)
 {
-    public bool IsEnabled => Filter is not null;
+    /// <summary>作品の一覧を出す画面か（それ以外は設定画面・準備中の画面）。</summary>
+    public bool IsGallery => Filter is not null;
+
+    public bool IsSettings => Label == "設定";
 }
 
 public sealed record RootRow(string Name, string StateLabel);
@@ -35,20 +41,32 @@ public sealed partial class ShellViewModel : ObservableObject
     private readonly SemaphoreSlim _thumbnailGate = new(ThumbnailConcurrency);
     private readonly ViewSettingsStore? _settings;
     private readonly IClipboardService _clipboard;
+    private readonly string? _dataDirectory;
     private readonly HashSet<string> _collapsedGroups = [];
     private IReadOnlyList<WorkSummary> _allWorks = [];
     private IReadOnlyList<RootStatus> _roots = [];
     private List<WorkRow> _filtered = [];
+    private List<FolderItem> _folders = [];
     private double _availableWidth;
+
+    /// <summary>作品 ID → 一覧の項目。画面を切り替えても作り直さず、読み込んだサムネイルも使い回す（再読み込みで作り直す）。</summary>
+    private readonly Dictionary<string, WorkRow> _rowCache = [];
+
+    // フォルダー画面の場所と、戻る・進むの履歴
+    private FolderLocation _location = FolderLocation.Top;
+    private readonly Stack<FolderLocation> _back = new();
+    private readonly Stack<FolderLocation> _forward = new();
 
     /// <summary>グループ化の順序（種類はナビゲーションと同じ順）。</summary>
     private static readonly MediaKind[] KindOrder =
         [MediaKind.Video, MediaKind.Manga, MediaKind.Audio, MediaKind.Game, MediaKind.Image, MediaKind.Photo, MediaKind.Mixed];
 
     public ShellViewModel(LibraryService library, IFileOpener opener, IDialogService dialogs,
-        ThumbnailService? thumbnails = null, ViewSettingsStore? settings = null, IClipboardService? clipboard = null)
+        ThumbnailService? thumbnails = null, ViewSettingsStore? settings = null, IClipboardService? clipboard = null,
+        string? dataDirectory = null)
     {
         _library = library;
+        _dataDirectory = dataDirectory;
         _clipboard = clipboard ?? new WpfClipboardService();
         _opener = opener;
         _dialogs = dialogs;
@@ -56,20 +74,20 @@ public sealed partial class ShellViewModel : ObservableObject
         // 画面構成は §4。セクション分けはユーザー指定（2026-10-28）
         NavItems =
         [
-            new("", "ホーム", "", null),
+            new("", "ホーム", "", null, Description: "続きから・最近追加した作品・お気に入りを並べる予定です（P2 以降）。"),
             new("ライブラリ", "すべて", "", _ => true),
             new("ライブラリ", "動画", "", w => w.Kind == MediaKind.Video),
-            new("ライブラリ", "アニメ", "", null),
+            new("ライブラリ", "アニメ", "", null, Description: "シリーズ・話数ごとにまとめて表示する予定です（P1-4 以降）。"),
             new("ライブラリ", "マンガ", "", w => w.Kind == MediaKind.Manga),
             new("ライブラリ", "音声", "", w => w.Kind == MediaKind.Audio),
             new("ライブラリ", "ゲーム", "", w => w.Kind == MediaKind.Game),
             new("ライブラリ", "画像", "", w => w.Kind is MediaKind.Image or MediaKind.Photo),
-            new("整理", "受信箱", "", null),
+            new("整理", "受信箱", "", null, Description: "新しく増えたファイルを確認して、残す・仕分ける・ごみ箱へ移すを続けて行う画面です（P3）。"),
             new("整理", "要確認", "", w => w.NeedsReview || w.Kind == MediaKind.Mixed),
-            new("整理", "フォルダー", "", null),
-            new("整理", "整理", "", null),
-            new("コレクション", "棚", "", null),
-            new("アプリ", "ガイド", "", null),
+            new("整理", "フォルダー", "", _ => true, IsFolderBrowser: true),
+            new("整理", "整理", "", null, Description: "移動・名前の変更の計画、一括命名、重複候補、操作の履歴を扱う画面です（P4）。"),
+            new("コレクション", "棚", "", null, Description: "お気に入りや、自分で作った棚（作品のまとまり）を並べる画面です（P1-4 以降）。"),
+            new("アプリ", "ガイド", "", null, Description: "使い方とフォルダー構成の考え方を説明する画面です（P5 以降）。"),
             new("アプリ", "設定", "", null),
         ];
         var nav = new ListCollectionView(NavItems.ToList());
@@ -77,14 +95,16 @@ public sealed partial class ShellViewModel : ObservableObject
         NavView = nav;
         SearchText = "";
         Works = [];
+        Items = [];
         Rows = [];
+        Breadcrumbs = [];
         var view = settings?.Load() ?? new ViewSettings();
         CardSize = view.CardSize;
         GroupBy = view.GroupBy;
         IsGridView = view.IsGridView;
         CardWidth = MinCardWidthFor(CardSize);
         ColumnCount = 5;
-        SelectedNav = NavItems.First(n => n.IsEnabled);
+        SelectedNav = NavItems.First(n => n.IsGallery);
         StatusText = "フォルダーを追加すると作品を読み込みます";
         // 読み込んだ値をそのまま書き戻さないよう、最後に設定する
         _settings = settings;
@@ -103,8 +123,45 @@ public sealed partial class ShellViewModel : ObservableObject
     [ObservableProperty]
     public partial string SearchText { get; set; }
 
+    /// <summary>表示中の作品（フォルダー画面ではフォルダーを除いた作品だけ）。</summary>
     [ObservableProperty]
     public partial IReadOnlyList<WorkRow> Works { get; private set; }
+
+    /// <summary>表示中の項目（フォルダー画面ではフォルダーが先、続いて作品）。</summary>
+    [ObservableProperty]
+    public partial IReadOnlyList<GalleryItem> Items { get; private set; }
+
+    /// <summary>フォルダー画面のアドレスバー。</summary>
+    [ObservableProperty]
+    public partial IReadOnlyList<Breadcrumb> Breadcrumbs { get; private set; }
+
+    public bool IsFolderMode => SelectedNav?.IsFolderBrowser == true;
+
+    // 選んだ項目の画面に必ず切り替える（未実装の項目は「準備中」を出す）
+    public bool IsGalleryPage => SelectedNav?.IsGallery == true;
+
+    public bool IsSettingsPage => SelectedNav?.IsSettings == true;
+
+    public bool IsPlaceholderPage => SelectedNav is { IsGallery: false, IsSettings: false };
+
+    public bool ShowEmpty => IsGalleryPage && IsEmpty;
+
+    /// <summary>設定画面: パターン辞書の各パターンの有効/無効。</summary>
+    public ObservableCollection<PatternToggle> Patterns { get; } = [];
+
+    /// <summary>設定画面: アプリのデータ（DB・設定・サムネイル・操作の記録）の場所。</summary>
+    public string DataDirectory => _dataDirectory ?? "";
+
+    public string VersionText { get; } = "v" + (typeof(ShellViewModel).Assembly
+        .GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "?").Split('+')[0];
+
+    public FolderLocation CurrentLocation => _location;
+
+    public bool CanGoBack => _back.Count > 0;
+
+    public bool CanGoForward => _forward.Count > 0;
+
+    public bool CanGoUp => _location.Parent is not null;
 
     /// <summary>カード表示用に Works を ColumnCount ずつ区切った行（グループ化中は見出し行を挟む）。</summary>
     [ObservableProperty]
@@ -115,7 +172,7 @@ public sealed partial class ShellViewModel : ObservableObject
     public partial ICollectionView? ListItems { get; private set; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ViewMode), nameof(CardTitleFontSize), nameof(CardSubtitleFontSize))]
+    [NotifyPropertyChangedFor(nameof(ViewMode), nameof(ViewModeLabel), nameof(CardTitleFontSize), nameof(CardSubtitleFontSize))]
     public partial CardSize CardSize { get; set; }
 
     /// <summary>カード下のファイル名の欄は小さめにする（ユーザー指定 2026-10-29）。タイトルは 1 行で、全文はツールチップ。</summary>
@@ -132,7 +189,24 @@ public sealed partial class ShellViewModel : ObservableObject
     public string ViewMode => IsGridView ? CardSize.ToString() : "Details";
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(GroupByLabel))]
     public partial GroupBy GroupBy { get; set; }
+
+    /// <summary>設定画面に出す今の表示（日本語）。</summary>
+    public string ViewModeLabel => !IsGridView ? "詳細（リスト）" : CardSize switch
+    {
+        CardSize.Large => "大アイコン",
+        CardSize.Small => "小アイコン",
+        _ => "中アイコン",
+    };
+
+    public string GroupByLabel => GroupBy switch
+    {
+        GroupBy.Kind => "種類",
+        GroupBy.Folder => "フォルダー",
+        GroupBy.Root => "ルート",
+        _ => "なし",
+    };
 
     /// <summary>カードの列数。表示幅に合わせて View が設定する。</summary>
     [ObservableProperty]
@@ -147,28 +221,37 @@ public sealed partial class ShellViewModel : ObservableObject
 
     public const double CardGap = 16;
 
-    /// <summary>カードの最小幅。表示幅に余りがあれば、この幅以上に広げて横いっぱいに並べる。</summary>
-    public static double MinCardWidthFor(CardSize size) => size switch
+    /// <summary>列数（ユーザー指定 2026-10-29: 大 4・中 7・小 11 列）。カードは横いっぱいに広げる。</summary>
+    public static int ColumnsFor(CardSize size) => size switch
     {
-        CardSize.Small => 140,
-        CardSize.Large => 280,
-        _ => 190,
+        CardSize.Small => 11,
+        CardSize.Large => 4,
+        _ => 7,
     };
 
-    /// <summary>表示幅から、最小幅以上で横いっぱいに並ぶ列数とカード幅を決める。</summary>
+    /// <summary>カードの最小幅。窓が狭くてこれより細くなるときだけ列を減らす。</summary>
+    public static double MinCardWidthFor(CardSize size) => size switch
+    {
+        CardSize.Small => 72,
+        CardSize.Large => 160,
+        _ => 110,
+    };
+
+    /// <summary>表示幅から列数とカード幅を決める（決まった列数。狭いときは最小幅を保てるだけに減らす）。</summary>
     public void SetCardLayout(double availableWidth)
     {
         if (availableWidth <= 0)
             return;
         _availableWidth = availableWidth;
         var minWidth = MinCardWidthFor(CardSize);
-        var columns = Math.Max(1, (int)((availableWidth + CardGap) / (minWidth + CardGap)));
+        var fit = Math.Max(1, (int)((availableWidth + CardGap) / (minWidth + CardGap)));
+        var columns = Math.Min(ColumnsFor(CardSize), fit);
         CardWidth = Math.Floor((availableWidth + CardGap) / columns - CardGap);
         ColumnCount = columns;
     }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsListView), nameof(ViewMode))]
+    [NotifyPropertyChangedFor(nameof(IsListView), nameof(ViewMode), nameof(ViewModeLabel))]
     public partial bool IsGridView { get; set; }
 
     partial void OnIsGridViewChanged(bool value) => SaveSettings();
@@ -190,55 +273,111 @@ public sealed partial class ShellViewModel : ObservableObject
 
     public bool IsListView => !IsGridView;
 
+    /// <summary>選択中の作品（フォルダーを選んでいるときは null）。</summary>
     [ObservableProperty]
     public partial WorkRow? SelectedWork { get; set; }
+
+    /// <summary>選択中の項目（作品またはフォルダー）。</summary>
+    [ObservableProperty]
+    public partial GalleryItem? SelectedItem { get; set; }
 
     [ObservableProperty]
     public partial string StatusText { get; set; }
 
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(AddRootCommand))]
+    [NotifyCanExecuteChangedFor(nameof(AddRootCommand), nameof(RenameCommand), nameof(DeleteCommand))]
     public partial bool IsScanning { get; private set; }
 
-    public bool IsEmpty => Works.Count == 0;
+    public bool IsEmpty => Items.Count == 0;
 
-    public string CountText => $"{Works.Count:N0} 件";
+    public string CountText => IsFolderMode && _folders.Count > 0
+        ? $"{_folders.Count:N0} フォルダー・{Works.Count:N0} 件"
+        : $"{Works.Count:N0} 件";
 
     public string EmptyMessage => _allWorks.Count == 0
         ? "まだ作品が登録されていません。「フォルダーを追加」から登録してください。"
         : "条件に合う作品はありません。";
 
-    partial void OnSelectedNavChanged(NavItem value) => ApplyFilter();
+    partial void OnSelectedNavChanged(NavItem value)
+    {
+        OnPropertyChanged(nameof(IsFolderMode));
+        OnPropertyChanged(nameof(IsGalleryPage));
+        OnPropertyChanged(nameof(IsSettingsPage));
+        OnPropertyChanged(nameof(IsPlaceholderPage));
+        OnPropertyChanged(nameof(ShowEmpty));
+        if (value.IsSettings)
+            _ = LoadPatternsAsync();
+        ApplyFilter();
+    }
+
+    /// <summary>設定画面を開いたときに、パターンの有効/無効を DB から読む（UI スレッドで DB を読まない）。</summary>
+    private async Task LoadPatternsAsync() => FillPatterns(await Task.Run(_library.GetDisabledPatterns));
+
+    /// <summary>同期で読む（画面書き出し用）。</summary>
+    public void LoadPatterns() => FillPatterns(_library.GetDisabledPatterns());
+
+    private void FillPatterns(IReadOnlySet<string> disabled)
+    {
+        Patterns.Clear();
+        foreach (var info in NameParser.Builtins)
+            Patterns.Add(new PatternToggle(info.Id, info.Name, info.Example, !disabled.Contains(info.Id), SetPatternEnabled));
+    }
+
+    private void SetPatternEnabled(string id, bool enabled)
+    {
+        _ = Task.Run(() => _library.SetPatternEnabled(id, enabled));
+        StatusText = $"パターン {id} を{(enabled ? "有効" : "無効")}にしました（次の再走査から反映します）";
+    }
+
+    /// <summary>設定画面の「データのフォルダーを開く」。</summary>
+    [RelayCommand]
+    private void OpenDataDirectory()
+    {
+        if (_dataDirectory is not null && Directory.Exists(_dataDirectory))
+            _opener.Open(_dataDirectory);
+    }
 
     partial void OnSearchTextChanged(string value) => ApplyFilter();
 
     partial void OnColumnCountChanged(int value) => BuildRows();
 
-    partial void OnWorksChanged(IReadOnlyList<WorkRow> value)
+    private bool IsGrouped => GroupBy != GroupBy.None && !IsFolderMode;
+
+    partial void OnItemsChanged(IReadOnlyList<GalleryItem> value)
     {
         OnPropertyChanged(nameof(IsEmpty));
+        OnPropertyChanged(nameof(ShowEmpty));
         OnPropertyChanged(nameof(EmptyMessage));
         OnPropertyChanged(nameof(CountText));
         BuildRows();
         var list = new ListCollectionView(value.ToList());
-        if (GroupBy != GroupBy.None)
+        if (IsGrouped)
             list.GroupDescriptions.Add(new PropertyGroupDescription(nameof(WorkRow.GroupLabel)));
         ListItems = list;
     }
 
-    partial void OnSelectedWorkChanged(WorkRow? oldValue, WorkRow? newValue)
+    partial void OnSelectedItemChanged(GalleryItem? oldValue, GalleryItem? newValue)
     {
         if (oldValue is not null) oldValue.IsSelected = false;
         if (newValue is not null) newValue.IsSelected = true;
+        SelectedWork = newValue as WorkRow;
+    }
+
+    partial void OnSelectedWorkChanged(WorkRow? value)
+    {
+        if (value is not null)
+            SelectedItem = value;
+        else if (SelectedItem is WorkRow)
+            SelectedItem = null;
     }
 
     private void BuildRows()
     {
         var columns = Math.Max(1, ColumnCount);
-        var rows = new List<GalleryRow>((Works.Count + columns - 1) / columns);
-        if (GroupBy == GroupBy.None)
+        var rows = new List<GalleryRow>((Items.Count + columns - 1) / columns);
+        if (!IsGrouped)
         {
-            AddCardRows(rows, Works, columns);
+            AddCardRows(rows, Items, columns);
         }
         else
         {
@@ -255,7 +394,7 @@ public sealed partial class ShellViewModel : ObservableObject
         Rows = rows;
     }
 
-    private static void AddCardRows(List<GalleryRow> rows, IReadOnlyList<WorkRow> items, int columns)
+    private static void AddCardRows(List<GalleryRow> rows, IReadOnlyList<GalleryItem> items, int columns)
     {
         for (var i = 0; i < items.Count; i += columns)
             rows.Add(new CardRow(items.Skip(i).Take(columns).ToArray()));
@@ -272,12 +411,13 @@ public sealed partial class ShellViewModel : ObservableObject
                 GroupBy.Folder => FolderLabel(row),
                 _ => "",
             };
-        Works = GroupBy switch
+        Works = IsFolderMode ? _filtered.ToList() : GroupBy switch
         {
             GroupBy.None => _filtered.ToList(),
             GroupBy.Kind => _filtered.OrderBy(r => Array.IndexOf(KindOrder, r.Kind)).ToList(),
             _ => _filtered.OrderBy(r => r.GroupLabel, NaturalStringComparer.Instance).ToList(),
         };
+        Items = IsFolderMode ? [.. _folders, .. Works] : [.. Works];
     }
 
     /// <summary>作品のある場所（ルート名＋親フォルダー）。日本語フォントでは \ が ¥ に見えるので › でつなぐ。</summary>
@@ -297,6 +437,9 @@ public sealed partial class ShellViewModel : ObservableObject
     {
         _roots = data.Roots;
         _allWorks = data.Works;
+        _rowCache.Clear();
+        if (_location.RootId is { } rootId && _roots.All(r => r.Root.Id != rootId))
+            _location = FolderLocation.Top;
         Roots.Clear();
         foreach (var root in _roots)
         {
@@ -314,17 +457,184 @@ public sealed partial class ShellViewModel : ObservableObject
     {
         if (SelectedNav?.Filter is not { } filter)
             return;
-        var rootNames = _roots.ToDictionary(r => r.Root.Id);
         var text = SearchText.Trim();
-        Action<WorkRow>? request = _thumbnails is null ? null : row => _ = LoadThumbnailAsync(row);
-        _filtered = _allWorks
+        var matched = _allWorks
             .Where(filter)
-            .Select(w => rootNames.TryGetValue(w.RootId, out var root)
-                ? new WorkRow(w, root.Root.DisplayName, root.State, request)
-                : new WorkRow(w, "?", RootState.Offline))
-            .Where(row => text.Length == 0 || row.Matches(text))
-            .ToList();
+            .Select(RowFor)
+            .Where(row => text.Length == 0 || row.Matches(text));
+        if (IsFolderMode)
+        {
+            ApplyFolder(matched);
+        }
+        else
+        {
+            _folders = [];
+            _filtered = matched.ToList();
+        }
         ApplyGrouping();
+    }
+
+    /// <summary>作品の一覧の項目（あれば使い回す）。</summary>
+    private WorkRow RowFor(WorkSummary work)
+    {
+        if (_rowCache.TryGetValue(work.Id, out var row))
+            return row;
+        Action<WorkRow>? request = _thumbnails is null ? null : r => _ = LoadThumbnailAsync(r);
+        var root = _roots.FirstOrDefault(r => r.Root.Id == work.RootId);
+        row = root is null ? new WorkRow(work, "?", RootState.Offline) : new WorkRow(work, root.Root.DisplayName, root.State, request);
+        _rowCache[work.Id] = row;
+        return row;
+    }
+
+    /// <summary>
+    /// フォルダー画面: 今の場所の直下にある作品と、作品を含むサブフォルダーを並べる（エクスプローラーと同じく、フォルダーが先）。
+    /// 一番上ではルートをフォルダーとして並べる。作品を含まないフォルダーは出さない。
+    /// </summary>
+    private void ApplyFolder(IEnumerable<WorkRow> matched)
+    {
+        var folders = new Dictionary<string, (int Count, long Size)>(StringComparer.OrdinalIgnoreCase);
+        var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var works = new List<WorkRow>();
+        foreach (var row in matched)
+        {
+            string? folder;
+            if (_location.RootId is null)
+            {
+                folder = row.Work.RootId;
+            }
+            else if (row.Work.RootId != _location.RootId)
+            {
+                continue;
+            }
+            else
+            {
+                var parent = Path.GetDirectoryName(row.Work.SourcePath) ?? "";
+                if (string.Equals(parent, _location.Path, StringComparison.OrdinalIgnoreCase))
+                {
+                    works.Add(row);
+                    continue;
+                }
+                var prefix = _location.Path.Length == 0 ? "" : _location.Path + "\\";
+                if (!parent.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                var rest = parent[prefix.Length..];
+                var slash = rest.IndexOf('\\');
+                folder = prefix + (slash < 0 ? rest : rest[..slash]);
+            }
+            folders.TryGetValue(folder, out var sum);
+            folders[folder] = (sum.Count + 1, sum.Size + row.Work.SizeBytes);
+            names.TryAdd(folder, _location.RootId is null ? row.RootName : Path.GetFileName(folder));
+        }
+
+        _folders = folders
+            .Select(f => new FolderItem(
+                _location.RootId is null ? new FolderLocation(f.Key, "") : new FolderLocation(_location.RootId, f.Key),
+                names[f.Key], f.Value.Count, f.Value.Size))
+            .OrderBy(f => f.Title, NaturalStringComparer.Instance)
+            .ToList();
+        _filtered = works;
+        UpdateBreadcrumbs();
+    }
+
+    private void UpdateBreadcrumbs()
+    {
+        var crumbs = new List<Breadcrumb> { new("ライブラリ", FolderLocation.Top) };
+        if (_location.RootId is { } rootId)
+        {
+            var root = _roots.FirstOrDefault(r => r.Root.Id == rootId);
+            crumbs.Add(new Breadcrumb(root?.Root.DisplayName ?? "?", new FolderLocation(rootId, "")));
+            var path = "";
+            foreach (var part in _location.Path.Split('\\', StringSplitOptions.RemoveEmptyEntries))
+            {
+                path = path.Length == 0 ? part : path + "\\" + part;
+                crumbs.Add(new Breadcrumb(part, new FolderLocation(rootId, path)));
+            }
+        }
+        Breadcrumbs = crumbs;
+        OnPropertyChanged(nameof(CurrentLocation));
+        OnPropertyChanged(nameof(CanGoBack));
+        OnPropertyChanged(nameof(CanGoForward));
+        OnPropertyChanged(nameof(CanGoUp));
+    }
+
+    /// <summary>フォルダー画面で場所を移る（履歴に積む）。</summary>
+    public void NavigateTo(FolderLocation location)
+    {
+        if (location == _location)
+            return;
+        _back.Push(_location);
+        _forward.Clear();
+        MoveTo(location);
+    }
+
+    private void MoveTo(FolderLocation location)
+    {
+        _location = location;
+        SelectedItem = null;
+        ApplyFilter();
+    }
+
+    /// <summary>戻る（Alt+← / マウスの戻るボタン）。</summary>
+    [RelayCommand]
+    private void GoBack()
+    {
+        if (!IsFolderMode || _back.Count == 0)
+            return;
+        _forward.Push(_location);
+        MoveTo(_back.Pop());
+    }
+
+    /// <summary>進む（Alt+→ / マウスの進むボタン）。</summary>
+    [RelayCommand]
+    private void GoForward()
+    {
+        if (!IsFolderMode || _forward.Count == 0)
+            return;
+        _back.Push(_location);
+        MoveTo(_forward.Pop());
+    }
+
+    /// <summary>上のフォルダーへ（Alt+↑ / Backspace）。</summary>
+    [RelayCommand]
+    private void GoUp()
+    {
+        if (IsFolderMode && _location.Parent is { } parent)
+            NavigateTo(parent);
+    }
+
+    /// <summary>アドレスバーの区切りを押したとき。</summary>
+    [RelayCommand]
+    private void GoToBreadcrumb(Breadcrumb? crumb)
+    {
+        if (crumb is not null)
+            NavigateTo(crumb.Location);
+    }
+
+    /// <summary>ダブルクリック・Enter: フォルダーなら中に入り、作品なら開く。</summary>
+    [RelayCommand]
+    private void OpenItem(GalleryItem? item)
+    {
+        item ??= SelectedItem;
+        if (item is FolderItem folder)
+            NavigateTo(folder.Location);
+        else if (item is WorkRow row)
+            Open(row);
+    }
+
+    /// <summary>フォルダーの右クリック「エクスプローラーで開く」。</summary>
+    [RelayCommand]
+    private void OpenFolderInExplorer(FolderItem? folder)
+    {
+        if (folder?.Location.RootId is not { } rootId)
+            return;
+        var root = _roots.FirstOrDefault(r => r.Root.Id == rootId);
+        if (root is not { State: RootState.Online, CurrentPath: { } rootPath })
+        {
+            StatusText = $"「{folder.Title}」のドライブが接続されていません";
+            return;
+        }
+        var path = Path.Combine(rootPath, folder.Location.Path);
+        StatusText = _opener.Open(path) == OpenResult.Opened ? $"「{folder.Title}」を開きました" : $"「{folder.Title}」を開けませんでした";
     }
 
     private string? RootPathOf(WorkRow row) =>
@@ -356,7 +666,7 @@ public sealed partial class ShellViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void Select(WorkRow? row) => SelectedWork = row;
+    private void Select(GalleryItem? item) => SelectedItem = item;
 
     [RelayCommand]
     private void ShowGrid() => IsGridView = true;
@@ -482,6 +792,71 @@ public sealed partial class ShellViewModel : ObservableObject
         if (row is not null)
             Copy(row.Title, "タイトル");
     }
+
+    /// <summary>
+    /// 右クリックの「名前の変更」（F2）。ファイル作品は拡張子を変えず、付属ファイルも合わせて変える。
+    /// 入力のたびに計画を作って検証・プレビューし、決定後に計画を作りなおして実行する（§5.11）。
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanEditFiles))]
+    private async Task RenameAsync(WorkRow? row)
+    {
+        row ??= SelectedWork;
+        if (row is null)
+            return;
+        var work = row.Work;
+        var roots = _roots;
+        var isFolder = work.Unit == WorkUnit.Folder;
+        var current = isFolder ? Path.GetFileName(work.SourcePath) : Path.GetFileNameWithoutExtension(work.SourcePath);
+        var name = _dialogs.PromptRename($"「{row.Title}」の名前を変更", current, isFolder ? null : Path.GetExtension(work.SourcePath),
+            input =>
+            {
+                if (input == current)
+                    return new RenamePreview("", []);
+                var preview = _library.PlanRename(work, roots, input);
+                return new RenamePreview(preview.Error,
+                    preview.Moves.Select(m => $"{Path.GetFileName(m.From)}  →  {Path.GetFileName(m.To)}").ToList());
+            });
+        if (name is null)
+            return;
+
+        var error = await Task.Run(() =>
+        {
+            var plan = _library.PlanRename(work, roots, name);
+            return plan.IsValid ? _library.Rename(work, plan) : plan.Error;
+        });
+        StatusText = error ?? $"名前を「{name}」に変更しました";
+        await ReloadAsync();
+        SelectedWork = Works.FirstOrDefault(w => w.Work.Id == work.Id);
+    }
+
+    /// <summary>右クリックの「削除」（Delete）。ごみ箱へ移す（完全削除はしない。§5.13）。対象を一覧にして確認してから実行する。</summary>
+    [RelayCommand(CanExecute = nameof(CanEditFiles))]
+    private async Task DeleteAsync(WorkRow? row)
+    {
+        row ??= SelectedWork;
+        if (row is null)
+            return;
+        var work = row.Work;
+        var roots = _roots;
+        var plan = await Task.Run(() => _library.PlanDelete(work, roots));
+        if (!plan.IsValid)
+        {
+            StatusText = $"「{row.Title}」は削除できません: {plan.Error}";
+            return;
+        }
+        var message = $"「{row.Title}」をごみ箱へ移動します（{plan.Paths.Count} 項目・{WorkRow.FormatSize(plan.TotalBytes)}）。"
+            + "元に戻すときは、ごみ箱から復元してください。";
+        if (!_dialogs.Confirm("ごみ箱へ移動", message, plan.Paths, "ごみ箱へ移動"))
+            return;
+
+        var error = await Task.Run(() => _library.Delete(work, plan));
+        StatusText = error ?? $"「{row.Title}」をごみ箱へ移動しました";
+        if (SelectedWork == row)
+            SelectedWork = null;
+        await ReloadAsync();
+    }
+
+    private bool CanEditFiles() => !IsScanning;
 
     private void Copy(string text, string what) =>
         StatusText = _clipboard.SetText(text) ? $"{what}をコピーしました: {text}" : $"{what}をコピーできませんでした（クリップボードが使用中）";
