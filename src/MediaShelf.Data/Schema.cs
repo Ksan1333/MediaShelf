@@ -99,5 +99,28 @@ internal static class Schema
         ALTER TABLE works ADD COLUMN thumb_path TEXT;
         ALTER TABLE works ADD COLUMN thumb_mode TEXT NOT NULL DEFAULT 'none';
         """,
+
+        // v3: パターン辞書（§2.4・§8）。work_facts は名前から読み取った値（pattern = 'manual' は手動）。
+        // naming_patterns は組み込みパターンの有効/無効（builtin = 1）とユーザー定義の正規表現
+        """
+        CREATE TABLE work_facts (
+            work_id TEXT NOT NULL REFERENCES works(id) ON DELETE CASCADE,
+            field   TEXT NOT NULL,
+            value   TEXT NOT NULL,
+            pattern TEXT NOT NULL,
+            PRIMARY KEY (work_id, field, value)
+        );
+        CREATE INDEX ix_work_facts_value ON work_facts(field, value);
+
+        CREATE TABLE naming_patterns (
+            id         TEXT PRIMARY KEY,
+            name       TEXT NOT NULL,
+            regex      TEXT,
+            field_map  TEXT,
+            enabled    INTEGER NOT NULL DEFAULT 1,
+            builtin    INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL
+        );
+        """,
     ];
 }

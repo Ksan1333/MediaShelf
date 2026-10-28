@@ -3,6 +3,7 @@ using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Platform;
 using MediaShelf.Data;
 using MediaShelf.Scanning;
+using MediaShelf.Scanning.Naming;
 
 namespace MediaShelf.App.Services;
 
@@ -73,7 +74,7 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
         var started = DateTime.UtcNow;
         var tree = walker.Walk(root.CurrentPath, progress, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
-        var candidates = WorkDetector.Detect(tree.Root);
+        var candidates = WorkDetector.Detect(tree.Root, CreateNameParser());
         var unreadable = tree.Issues
             .Where(i => i.Code == ScanIssueCodes.DirectoryUnreadable)
             .Select(i => i.RelativePath)
@@ -82,6 +83,26 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
     }
 
     public IReadOnlyList<WorkSummary> ListWorks() => store.ListWorks();
+
+    /// <summary>DB のパターン設定（無効にした組み込み・ユーザー定義）からパーサーを作る。</summary>
+    private NameParser CreateNameParser()
+    {
+        var (disabled, user) = store.GetNamingPatterns();
+        return new NameParser(disabled, user.Select(p => new UserPattern(p.Id, p.Name, p.Regex, p.Enabled)));
+    }
+
+    public void SetPatternEnabled(string patternId, bool enabled) => store.SetBuiltinPatternEnabled(patternId, enabled);
+
+    /// <summary>ユーザー定義パターンを登録する。正規表現が不正ならエラー文を返す。</summary>
+    public string? AddUserPattern(string name, string regex)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            return "名前を入力してください";
+        if (!NameParser.TryCompile(regex, out _, out var error))
+            return "正規表現が不正です: " + error;
+        store.AddUserPattern(name.Trim(), regex);
+        return null;
+    }
 
     /// <summary>作品を開くときのフルパス。ルートがオンラインでなければ null。</summary>
     public static string? ResolveWorkPath(WorkSummary work, IReadOnlyList<RootStatus> roots)

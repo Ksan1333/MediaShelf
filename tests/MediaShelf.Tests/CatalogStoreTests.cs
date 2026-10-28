@@ -108,6 +108,36 @@ public sealed class CatalogStoreTests : IDisposable
     }
 
     [Fact]
+    public void Facts_AreReplacedOnRescan_ButManualValuesSurvive()
+    {
+        WorkCandidate WithFacts(params NameFact[] facts) => Video(@"a.mp4") with { Facts = facts };
+        _store.ApplyScan(_rootId, [WithFacts(new(NameFields.Author, "自動", "P5"), new(NameFields.Date, "2024-01-01", "P8"))], [], DateTime.UtcNow);
+        var id = Assert.Single(_store.ListWorks()).Id;
+        Assert.Equal(["自動", "2024-01-01"], Assert.Single(_store.ListWorks()).Facts.Select(f => f.Value));
+
+        _store.SetFactsManually(id, NameFields.Author, ["手動の作者"]);
+        _store.ApplyScan(_rootId, [WithFacts(new(NameFields.Author, "別の自動", "P5"), new(NameFields.Date, "2025-02-02", "P8"))], [], DateTime.UtcNow);
+
+        var facts = Assert.Single(_store.ListWorks()).Facts;
+        Assert.Equal(["手動の作者"], facts.Where(f => f.Field == NameFields.Author).Select(f => f.Value));
+        Assert.Equal(NameFields.ManualPattern, facts.Single(f => f.Field == NameFields.Author).Pattern);
+        Assert.Equal(["2025-02-02"], facts.Where(f => f.Field == NameFields.Date).Select(f => f.Value));
+    }
+
+    [Fact]
+    public void NamingPatterns_AreStored()
+    {
+        _store.SetBuiltinPatternEnabled("P5", false);
+        _store.SetBuiltinPatternEnabled("P10", false);
+        _store.SetBuiltinPatternEnabled("P10", true);
+        _store.AddUserPattern("配信", "^(?<author>.+?)】");
+
+        var (disabled, user) = _store.GetNamingPatterns();
+        Assert.Equal(["P5"], disabled);
+        Assert.Equal(("配信", "^(?<author>.+?)】", true), (Assert.Single(user).Name, user[0].Regex, user[0].Enabled));
+    }
+
+    [Fact]
     public void Volume_IsKeyedByGuid()
     {
         var a = _store.UpsertVolume(new VolumeInfo("vol-1", 1, "TEST", @"Y:\"));
@@ -149,6 +179,6 @@ public sealed class CatalogDatabaseTests : IDisposable
     {
         var database = new CatalogDatabase(_temp.Combine("library.db"));
         database.Migrate();
-        Assert.Equal(2, database.SchemaVersion);
+        Assert.Equal(3, database.SchemaVersion);
     }
 }

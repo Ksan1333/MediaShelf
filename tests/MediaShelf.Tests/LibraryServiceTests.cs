@@ -3,6 +3,7 @@ using System.IO;
 using MediaShelf.App.Diagnostics;
 using MediaShelf.App.Services;
 using MediaShelf.App.ViewModels;
+using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Model;
 using MediaShelf.Core.Platform;
 using MediaShelf.Data;
@@ -51,6 +52,53 @@ public sealed class LibraryServiceTests : IDisposable
         Assert.Equal(ThumbnailMode.Image, byTitle["20240105 - 架空の旅行記 [abcDEF12345]"].ThumbnailMode);
         Assert.True(byTitle["壊れた"].NeedsReview);
         Assert.Equal(1, summary.Issues); // 壊れた.zip
+
+        // パターン辞書の値
+        Assert.Equal("星見サークル", byTitle["星見サークル; 夜明けの記録"].FirstFact(NameFields.Author));
+        Assert.Equal(("架空作者", "架空サークル", "2024-01"),
+            (byTitle["202401 架空のまんが 第1巻"].FirstFact(NameFields.Author), byTitle["202401 架空のまんが 第1巻"].FirstFact(NameFields.Circle),
+             byTitle["202401 架空のまんが 第1巻"].FirstFact(NameFields.Date)));
+        var touhou = byTitle["Touhou^ 架空の弾幕 (sm12345678)"]; // _1080p はタイトルから除く
+        Assert.Contains(new NameFact(NameFields.Tag, "ジャンル:ほのぼの", "P4"), touhou.Facts);
+        Assert.Equal("niconico:sm12345678", touhou.FirstFact(NameFields.ExternalId));
+        Assert.Equal("dlsite:RJ00000002", byTitle["架空のゲーム [RJ00000002] v1.0"].FirstFact(NameFields.ExternalId));
+    }
+
+    [Fact]
+    public void DisablingAPattern_AppliesOnNextScan()
+    {
+        _volumes.Set("vol-e", _temp.Combine("E"));
+        _library.AddRoot(DemoLibrary.Create(_temp.Combine("E")));
+        _library.SetPatternEnabled("P5", false);
+        Assert.NotNull(_library.AddUserPattern("壊れた", "(["));
+        Assert.Null(_library.AddUserPattern("夜明け", "(?<tag>夜明け)"));
+
+        _library.ScanRoot(_library.GetRoots().Single());
+
+        var work = _library.ListWorks().Single(w => w.Title == "星見サークル; 夜明けの記録");
+        Assert.Null(work.FirstFact(NameFields.Author));
+        Assert.Equal("タグ:夜明け", work.FirstFact(NameFields.Tag));
+    }
+
+    [Fact]
+    public void Search_MatchesAuthorAndIds()
+    {
+        _volumes.Set("vol-e", _temp.Combine("E"));
+        _library.AddRoot(DemoLibrary.Create(_temp.Combine("E")));
+        _library.ScanRoot(_library.GetRoots().Single());
+        var shell = new ShellViewModel(_library, new RecordingOpener([]), new NoDialogs());
+        shell.Reload();
+
+        shell.SearchText = "架空作者";
+        Assert.Equal(3, shell.Works.Count);
+        shell.SearchText = "rj00000002";
+        Assert.Equal("架空のゲーム [RJ00000002] v1.0", Assert.Single(shell.Works).Title);
+
+        shell.SearchText = "20240105";
+        var video = Assert.Single(shell.Works);
+        Assert.Equal(("2024-01-05", "動画ファイル ／ P8 P11 P17"), (video.DateText, video.Reason));
+        shell.SearchText = "120005";
+        Assert.Equal("2024-01-01", Assert.Single(shell.Works).DateText);
     }
 
     [Fact]

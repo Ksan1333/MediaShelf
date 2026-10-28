@@ -159,6 +159,24 @@ public sealed class CatalogStore(CatalogDatabase database)
         var pRole = link.Parameters.Add("$role", SqliteType.Text);
         var pOrdinal = link.Parameters.Add("$ordinal", SqliteType.Integer);
 
+        // 自動検出値は毎回作り直す。手動の値と、手動で編集した項目（field_locks の fact:項目）は残す
+        using var clearFacts = Command(connection, transaction, """
+            DELETE FROM work_facts
+            WHERE work_id = $work AND pattern <> 'manual'
+              AND NOT EXISTS (SELECT 1 FROM field_locks l WHERE l.work_id = $work AND l.field = 'fact:' || work_facts.field);
+            """);
+        var pClearFactsWork = clearFacts.Parameters.Add("$work", SqliteType.Text);
+
+        using var addFact = Command(connection, transaction, """
+            INSERT OR IGNORE INTO work_facts (work_id, field, value, pattern)
+            SELECT $work, $field, $value, $pattern
+            WHERE NOT EXISTS (SELECT 1 FROM field_locks WHERE work_id = $work AND field = 'fact:' || $field);
+            """);
+        var pFactWork = addFact.Parameters.Add("$work", SqliteType.Text);
+        var pFactField = addFact.Parameters.Add("$field", SqliteType.Text);
+        var pFactValue = addFact.Parameters.Add("$value", SqliteType.Text);
+        var pFactPattern = addFact.Parameters.Add("$pattern", SqliteType.Text);
+
         foreach (var candidate in candidates)
         {
             pWorkId.Value = NewId();
@@ -191,6 +209,17 @@ public sealed class CatalogStore(CatalogDatabase database)
                 pRole.Value = EnumText.ToText(asset.Role);
                 pOrdinal.Value = asset.Ordinal;
                 link.ExecuteNonQuery();
+            }
+
+            pClearFactsWork.Value = workId;
+            clearFacts.ExecuteNonQuery();
+            pFactWork.Value = workId;
+            foreach (var fact in candidate.Facts)
+            {
+                pFactField.Value = fact.Field;
+                pFactValue.Value = fact.Value;
+                pFactPattern.Value = fact.Pattern;
+                addFact.ExecuteNonQuery();
             }
         }
 
@@ -291,6 +320,92 @@ public sealed class CatalogStore(CatalogDatabase database)
         transaction.Commit();
     }
 
+    /// <summary>項目の値を手動で置き換える（空なら値なし）。以後の再走査で自動検出値に戻さない。</summary>
+    public void SetFactsManually(string workId, string field, IReadOnlyList<string> values)
+    {
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction();
+        using (var clear = Command(connection, transaction, """
+            DELETE FROM work_facts WHERE work_id = $id AND field = $field;
+            INSERT OR IGNORE INTO field_locks (work_id, field) VALUES ($id, 'fact:' || $field);
+            UPDATE works SET updated_at = $now WHERE id = $id;
+            """))
+        {
+            clear.Parameters.AddWithValue("$id", workId);
+            clear.Parameters.AddWithValue("$field", field);
+            clear.Parameters.AddWithValue("$now", Utc(DateTime.UtcNow));
+            clear.ExecuteNonQuery();
+        }
+        using var insert = Command(connection, transaction,
+            "INSERT OR IGNORE INTO work_facts (work_id, field, value, pattern) VALUES ($id, $field, $value, 'manual');");
+        insert.Parameters.AddWithValue("$id", workId);
+        insert.Parameters.AddWithValue("$field", field);
+        var pValue = insert.Parameters.Add("$value", SqliteType.Text);
+        foreach (var value in values.Select(v => v.Trim()).Where(v => v.Length > 0))
+        {
+            pValue.Value = value;
+            insert.ExecuteNonQuery();
+        }
+        transaction.Commit();
+    }
+
+    // ---- パターン辞書の設定 ----
+
+    /// <summary>無効にした組み込みパターンの ID と、ユーザー定義パターン。</summary>
+    public (IReadOnlyList<string> DisabledBuiltins, IReadOnlyList<(string Id, string Name, string Regex, bool Enabled)> UserPatterns) GetNamingPatterns()
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null,
+            "SELECT id, name, regex, enabled, builtin FROM naming_patterns ORDER BY created_at, id;");
+        using var reader = command.ExecuteReader();
+        var disabled = new List<string>();
+        var user = new List<(string, string, string, bool)>();
+        while (reader.Read())
+        {
+            var enabled = reader.GetInt64(3) != 0;
+            if (reader.GetInt64(4) != 0)
+            {
+                if (!enabled)
+                    disabled.Add(reader.GetString(0));
+            }
+            else if (!reader.IsDBNull(2))
+            {
+                user.Add((reader.GetString(0), reader.GetString(1), reader.GetString(2), enabled));
+            }
+        }
+        return (disabled, user);
+    }
+
+    /// <summary>組み込みパターン（"P5" 等）の有効/無効を切り替える。次の走査から反映する。</summary>
+    public void SetBuiltinPatternEnabled(string patternId, bool enabled)
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, """
+            INSERT INTO naming_patterns (id, name, enabled, builtin, created_at) VALUES ($id, $id, $enabled, 1, $now)
+            ON CONFLICT (id) DO UPDATE SET enabled = excluded.enabled;
+            """);
+        command.Parameters.AddWithValue("$id", patternId);
+        command.Parameters.AddWithValue("$enabled", enabled ? 1 : 0);
+        command.Parameters.AddWithValue("$now", Utc(DateTime.UtcNow));
+        command.ExecuteNonQuery();
+    }
+
+    /// <summary>ユーザー定義パターンを追加して ID を返す。正規表現の検査は呼び出し側で行う。</summary>
+    public string AddUserPattern(string name, string regex)
+    {
+        using var connection = database.Open();
+        var id = NewId();
+        using var command = Command(connection, null, """
+            INSERT INTO naming_patterns (id, name, regex, enabled, builtin, created_at) VALUES ($id, $name, $regex, 1, 0, $now);
+            """);
+        command.Parameters.AddWithValue("$id", id);
+        command.Parameters.AddWithValue("$name", name);
+        command.Parameters.AddWithValue("$regex", regex);
+        command.Parameters.AddWithValue("$now", Utc(DateTime.UtcNow));
+        command.ExecuteNonQuery();
+        return id;
+    }
+
     // ---- 読み出し ----
 
     public IReadOnlyList<WorkSummary> ListWorks()
@@ -302,10 +417,12 @@ public sealed class CatalogStore(CatalogDatabase database)
             FROM works w JOIN library_roots r ON r.id = w.root_id
             WHERE r.enabled = 1;
             """);
+        var facts = ReadAllFacts(connection);
         using var reader = command.ExecuteReader();
         var works = new List<WorkSummary>();
         while (reader.Read())
         {
+            var id = reader.GetString(0);
             works.Add(new WorkSummary(
                 reader.GetString(0),
                 reader.GetString(1),
@@ -320,10 +437,29 @@ public sealed class CatalogStore(CatalogDatabase database)
                 reader.GetInt64(10),
                 ParseUtc(reader.GetString(11)),
                 reader.IsDBNull(12) ? null : reader.GetString(12),
-                EnumText.Parse<ThumbnailMode>(reader.GetString(13))));
+                EnumText.Parse<ThumbnailMode>(reader.GetString(13)))
+            {
+                Facts = facts.TryGetValue(id, out var list) ? list : [],
+            });
         }
         works.Sort((a, b) => NaturalStringComparer.Instance.Compare(a.Title, b.Title));
         return works;
+    }
+
+    /// <summary>全作品の値を作品 ID ごとに読む（登録順）。</summary>
+    private static Dictionary<string, List<NameFact>> ReadAllFacts(SqliteConnection connection)
+    {
+        using var command = Command(connection, null, "SELECT work_id, field, value, pattern FROM work_facts ORDER BY rowid;");
+        using var reader = command.ExecuteReader();
+        var facts = new Dictionary<string, List<NameFact>>();
+        while (reader.Read())
+        {
+            var workId = reader.GetString(0);
+            if (!facts.TryGetValue(workId, out var list))
+                facts[workId] = list = [];
+            list.Add(new NameFact(reader.GetString(1), reader.GetString(2), reader.GetString(3)));
+        }
+        return facts;
     }
 
     public IReadOnlyList<(string RelativePath, AssetRole Role, int Ordinal)> GetWorkAssets(string workId)

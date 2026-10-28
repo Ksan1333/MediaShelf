@@ -137,7 +137,7 @@
                             <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE721;" Foreground="{StaticResource MutedBrush}"
                                        VerticalAlignment="Center" FontSize="14" />
                             <TextBlock x:Name="Hint" Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center"
-                                       Foreground="{StaticResource MutedBrush}" Text="タイトルで検索" Visibility="Collapsed" />
+                                       Foreground="{StaticResource MutedBrush}" Text="タイトル・作者・ID で検索" Visibility="Collapsed" />
                             <ScrollViewer x:Name="PART_ContentHost" Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Center" />
                         </Grid>
                     </Border>
@@ -164,7 +164,7 @@
             <Setter.Value>
                 <ControlTemplate TargetType="ListBoxItem">
                     <Grid>
-                        <Border x:Name="Bd" CornerRadius="8" Background="Transparent" Padding="12,8">
+                        <Border x:Name="Bd" CornerRadius="8" Background="Transparent" Padding="12,6">
                             <ContentPresenter />
                         </Border>
                         <Border x:Name="Bar" Width="3" Height="18" CornerRadius="2" HorizontalAlignment="Left"

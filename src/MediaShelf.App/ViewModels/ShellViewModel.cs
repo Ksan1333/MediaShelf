@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.IO;
 using System.Windows.Data;
@@ -11,8 +11,11 @@ using MediaShelf.Core.Platform;
 
 namespace MediaShelf.App.ViewModels;
 
-/// <summary>ナビゲーションの項目。Glyph は Segoe Fluent Icons の文字。Filter が null の項目は未実装（選べない）。</summary>
-public sealed record NavItem(string Label, string Glyph, Func<WorkSummary, bool>? Filter, bool StartsGroup = false)
+/// <summary>
+/// ナビゲーションの項目。Glyph は Segoe Fluent Icons の文字。Filter が null の項目は未実装（選べない）。
+/// Section ごとに見出しを付けて表示する（空の Section は見出しなし）。
+/// </summary>
+public sealed record NavItem(string Section, string Label, string Glyph, Func<WorkSummary, bool>? Filter)
 {
     public bool IsEnabled => Filter is not null;
 }
@@ -47,23 +50,28 @@ public sealed partial class ShellViewModel : ObservableObject
         _opener = opener;
         _dialogs = dialogs;
         _thumbnails = thumbnails;
+        // 画面構成は §4。セクション分けはユーザー指定（2026-10-28）
         NavItems =
         [
-            new("すべて", "\uE8F1", _ => true),
-            new("動画", "\uE714", w => w.Kind == MediaKind.Video),
-            new("マンガ", "\uE736", w => w.Kind == MediaKind.Manga),
-            new("音声", "\uE8D6", w => w.Kind == MediaKind.Audio),
-            new("ゲーム", "\uE7FC", w => w.Kind == MediaKind.Game),
-            new("画像", "\uEB9F", w => w.Kind is MediaKind.Image or MediaKind.Photo),
-            new("要確認", "\uE7BA", w => w.NeedsReview || w.Kind == MediaKind.Mixed),
-            new("ホーム", "\uE80F", null, StartsGroup: true),
-            new("アニメ", "\uE8B2", null),
-            new("受信箱", "\uE715", null),
-            new("棚", "\uE82D", null),
-            new("整理", "\uE8CB", null),
-            new("ガイド", "\uE897", null),
-            new("設定", "\uE713", null),
+            new("", "ホーム", "", null),
+            new("ライブラリ", "すべて", "", _ => true),
+            new("ライブラリ", "動画", "", w => w.Kind == MediaKind.Video),
+            new("ライブラリ", "アニメ", "", null),
+            new("ライブラリ", "マンガ", "", w => w.Kind == MediaKind.Manga),
+            new("ライブラリ", "音声", "", w => w.Kind == MediaKind.Audio),
+            new("ライブラリ", "ゲーム", "", w => w.Kind == MediaKind.Game),
+            new("ライブラリ", "画像", "", w => w.Kind is MediaKind.Image or MediaKind.Photo),
+            new("整理", "受信箱", "", null),
+            new("整理", "要確認", "", w => w.NeedsReview || w.Kind == MediaKind.Mixed),
+            new("整理", "フォルダー", "", null),
+            new("整理", "整理", "", null),
+            new("コレクション", "棚", "", null),
+            new("アプリ", "ガイド", "", null),
+            new("アプリ", "設定", "", null),
         ];
+        var nav = new ListCollectionView(NavItems.ToList());
+        nav.GroupDescriptions.Add(new PropertyGroupDescription(nameof(NavItem.Section)));
+        NavView = nav;
         SearchText = "";
         Works = [];
         Rows = [];
@@ -73,13 +81,16 @@ public sealed partial class ShellViewModel : ObservableObject
         IsGridView = view.IsGridView;
         CardWidth = MinCardWidthFor(CardSize);
         ColumnCount = 5;
-        SelectedNav = NavItems[0];
+        SelectedNav = NavItems.First(n => n.IsEnabled);
         StatusText = "フォルダーを追加すると作品を読み込みます";
         // 読み込んだ値をそのまま書き戻さないよう、最後に設定する
         _settings = settings;
     }
 
     public IReadOnlyList<NavItem> NavItems { get; }
+
+    /// <summary>サイドバー用（セクションごとにまとめたもの）。</summary>
+    public ICollectionView NavView { get; }
 
     public ObservableCollection<RootRow> Roots { get; } = [];
 
@@ -295,10 +306,10 @@ public sealed partial class ShellViewModel : ObservableObject
         Action<WorkRow>? request = _thumbnails is null ? null : row => _ = LoadThumbnailAsync(row);
         _filtered = _allWorks
             .Where(filter)
-            .Where(w => text.Length == 0 || w.Title.Contains(text, StringComparison.CurrentCultureIgnoreCase))
             .Select(w => rootNames.TryGetValue(w.RootId, out var root)
                 ? new WorkRow(w, root.Root.DisplayName, root.State, request)
                 : new WorkRow(w, "?", RootState.Offline))
+            .Where(row => text.Length == 0 || row.Matches(text))
             .ToList();
         ApplyGrouping();
     }

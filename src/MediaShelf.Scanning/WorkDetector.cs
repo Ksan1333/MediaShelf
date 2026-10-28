@@ -1,21 +1,29 @@
 using System.Text.RegularExpressions;
 using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Model;
+using MediaShelf.Scanning.Naming;
 
 namespace MediaShelf.Scanning;
 
 /// <summary>
 /// 走査結果から作品の候補を作る。種類は名前（RJ 等）だけで決めず、中身の構成で決める（§5.2）。
-/// 規則は P1-1 の暫定版で、迷うものは NeedsReview にする。パターン辞書（P1〜P22）は P1-2 で追加する。
+/// 迷うものは NeedsReview にする。名前の読み取り（作者・日付・ID 等）はパターン辞書（<see cref="NameParser"/>）で行う。
 /// 決定（2026-10-28 ユーザー）: 画像は常に 1 枚 = 1 項目（写真）。RJ で始まるフォルダー（[RJ…] を含む）は 1 作品。
 /// </summary>
 public static partial class WorkDetector
 {
-    public static IReadOnlyList<WorkCandidate> Detect(ScannedDirectory root)
+    public static IReadOnlyList<WorkCandidate> Detect(ScannedDirectory root, NameParser? parser = null)
     {
+        parser ??= new NameParser();
         var output = new List<WorkCandidate>();
         Visit(root, isRoot: true, output);
-        return output.Select(WithThumbnail).ToList();
+        return output.Select(WithThumbnail).Select(work => WithNames(work, parser)).ToList();
+    }
+
+    private static WorkCandidate WithNames(WorkCandidate work, NameParser parser)
+    {
+        var parsed = parser.Parse(work.SourcePath, work.Unit);
+        return work with { Title = parsed.Title, Facts = parsed.Facts };
     }
 
     /// <summary>サムネイルの元を決める。表紙があれば最優先。ゲーム ZIP・混在は作らない（種類のアイコンを表示）。</summary>

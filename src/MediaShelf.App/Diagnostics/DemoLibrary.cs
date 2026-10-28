@@ -22,6 +22,8 @@ public static class DemoLibrary
 
         File(root, @"10_video\星見サークル; 夜明けの記録.mp4", 42_000);
         File(root, @"10_video\星見サークル; 夜明けの記録.ja.srt", 2_000);
+        File(root, @"10_video\@ジャンル^ほのぼの\Touhou^ 架空の弾幕 (sm12345678)_1080p.mp4", 30_000);
+        File(root, @"10_video\ABC-123 架空の品番作品 (1).mp4", 25_000);
         File(root, @"70_youtube\27 旅行\20240105 - 架空の旅行記 [abcDEF12345].mp4", 52_000);
         File(root, @"70_youtube\27 旅行\20240105 - 架空の旅行記 [abcDEF12345].info.json", 8_000);
         Image(root, @"70_youtube\27 旅行\20240105 - 架空の旅行記 [abcDEF12345].jpg", 640, 360, seed: 1);

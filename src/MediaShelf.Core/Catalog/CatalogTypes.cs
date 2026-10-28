@@ -21,6 +21,9 @@ public sealed record WorkCandidate(
     public string? ThumbnailPath { get; init; }
 
     public ThumbnailMode ThumbnailMode { get; init; }
+
+    /// <summary>パターン辞書で名前から読み取った値（自動検出値）。</summary>
+    public IReadOnlyList<NameFact> Facts { get; init; } = [];
 }
 
 public static class ScanIssueCodes
@@ -54,6 +57,13 @@ public sealed record WorkSummary(
     long SizeBytes,
     DateTime UpdatedAt,
     string? ThumbnailPath = null,
-    ThumbnailMode ThumbnailMode = ThumbnailMode.None);
+    ThumbnailMode ThumbnailMode = ThumbnailMode.None)
+{
+    /// <summary>自動検出値と手動の値（読み取った順）。</summary>
+    public IReadOnlyList<NameFact> Facts { get; init; } = [];
+
+    /// <summary>項目の最初の値（作者など）。</summary>
+    public string? FirstFact(string field) => Facts.FirstOrDefault(f => f.Field == field)?.Value;
+}
 
 public sealed record ScanSummary(string RootId, int Works, int Added, int Missing, int Issues);

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.IO;
 using System.Windows.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using MediaShelf.App.Services;
@@ -21,8 +22,33 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
     public string UnitLabel => Work.Unit == WorkUnit.Folder ? "フォルダー" : "ファイル";
     public string RootName { get; } = rootName;
     public string SizeText => FormatSize(Work.SizeBytes);
-    public string Reason => Work.Reason ?? "";
-    public string Subtitle => $"{UnitLabel} · {SizeText}";
+    /// <summary>判定根拠と、値を読み取ったパターン（例「動画ファイル ／ P5 P8」）。</summary>
+    public string Reason
+    {
+        get
+        {
+            // P2 P8 P11 の順（ユーザー定義は後ろ）
+            var patterns = Work.Facts.Select(f => f.Pattern).Where(p => p != NameFields.ManualPattern).Distinct()
+                .OrderBy(p => p.StartsWith('P') && int.TryParse(p[1..], out var n) ? n : int.MaxValue)
+                .ThenBy(p => p, StringComparer.Ordinal)
+                .ToList();
+            return (Work.Reason ?? "") + (patterns.Count > 0 ? " ／ " + string.Join(" ", patterns) : "");
+        }
+    }
+
+    /// <summary>作者（なければサークル）。</summary>
+    public string Author => Work.FirstFact(NameFields.Author) ?? Work.FirstFact(NameFields.Circle) ?? "";
+
+    /// <summary>投稿日・発行日（なければ撮影日の日付部分）。</summary>
+    public string DateText => Work.FirstFact(NameFields.Date) ?? Work.FirstFact(NameFields.ShotAt)?.Split('T')[0] ?? "";
+
+    public string Subtitle => Author.Length > 0 ? $"{Author} · {SizeText}" : $"{UnitLabel} · {SizeText}";
+
+    /// <summary>検索（§5.3）: タイトル・ファイル名・作者/サークル・タグ・外部 ID などの値に含まれるか。</summary>
+    public bool Matches(string text) =>
+        Work.Title.Contains(text, StringComparison.CurrentCultureIgnoreCase)
+        || Path.GetFileName(Work.SourcePath).Contains(text, StringComparison.CurrentCultureIgnoreCase)
+        || Work.Facts.Any(f => f.Value.Contains(text, StringComparison.CurrentCultureIgnoreCase));
     public bool IsIconThumbnail => Work.ThumbnailMode == ThumbnailMode.Icon;
 
     /// <summary>リスト表示のグループ見出し（グループ化していなければ空）。</summary>
