@@ -1,0 +1,95 @@
+using System.IO;
+using MediaShelf.Core.Catalog;
+using MediaShelf.Core.Platform;
+using MediaShelf.Data;
+using MediaShelf.Scanning;
+
+namespace MediaShelf.App.Services;
+
+public enum RootState
+{
+    Online,
+    /// <summary>ボリュームが接続されていない。データは消さない。</summary>
+    Offline,
+    /// <summary>ボリュームはあるがフォルダーが見つからない。</summary>
+    Missing,
+}
+
+public sealed record RootStatus(RootRecord Root, RootState State, string? CurrentPath);
+
+public sealed record AddRootResult(RootRecord? Root, string? Error);
+
+/// <summary>ルート登録・走査・作品一覧をまとめる。UI に依存しない（非GUIテスト可能）。</summary>
+public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, DirectoryWalker walker)
+{
+    public AddRootResult AddRoot(string folderPath)
+    {
+        var fullPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folderPath));
+        if (!Directory.Exists(fullPath))
+            return new AddRootResult(null, "フォルダーが見つかりません");
+        if (!volumes.TryLocate(fullPath, out var volume, out var relative))
+            return new AddRootResult(null, "このドライブは登録できません（ネットワークドライブ等は未対応）");
+
+        // ルートの重複・入れ子は作品の二重登録になるので拒否する
+        var key = CatalogStore.PathKey(relative);
+        foreach (var existing in store.GetRoots().Where(r => r.VolumeId == volume.VolumeId))
+        {
+            var existingKey = CatalogStore.PathKey(existing.RelativeRoot);
+            if (IsSameOrUnder(key, existingKey) || IsSameOrUnder(existingKey, key))
+                return new AddRootResult(null, $"登録済みのルート「{existing.DisplayName}」と重なっています");
+        }
+
+        var name = relative.Length == 0 ? volume.MountPath : Path.GetFileName(fullPath);
+        return new AddRootResult(store.AddRoot(volume, relative, name), null);
+    }
+
+    /// <summary>各ルートの現在の場所を、ボリューム GUID から求める（ドライブ文字の変更に追従する）。</summary>
+    public IReadOnlyList<RootStatus> GetRoots()
+    {
+        var mounted = volumes.GetMountedVolumes().ToDictionary(v => v.VolumeId, StringComparer.OrdinalIgnoreCase);
+        var result = new List<RootStatus>();
+        foreach (var root in store.GetRoots())
+        {
+            if (!mounted.TryGetValue(root.VolumeId, out var volume))
+            {
+                result.Add(new RootStatus(root, RootState.Offline, null));
+                continue;
+            }
+            if (!string.Equals(volume.MountPath, root.LastMountPath, StringComparison.OrdinalIgnoreCase))
+                store.UpdateVolumeMount(volume);
+
+            var path = Path.Combine(volume.MountPath, root.RelativeRoot);
+            result.Add(new RootStatus(root, Directory.Exists(path) ? RootState.Online : RootState.Missing, path));
+        }
+        return result;
+    }
+
+    /// <summary>ルートを走査して DB に反映する。オフライン・見つからないルートは何もしない（作品は消さない）。</summary>
+    public ScanSummary? ScanRoot(RootStatus root, IProgress<int>? progress = null, CancellationToken cancellationToken = default)
+    {
+        if (root.State != RootState.Online || root.CurrentPath is null)
+            return null;
+
+        var started = DateTime.UtcNow;
+        var tree = walker.Walk(root.CurrentPath, progress, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        var candidates = WorkDetector.Detect(tree.Root);
+        var unreadable = tree.Issues
+            .Where(i => i.Code == ScanIssueCodes.DirectoryUnreadable)
+            .Select(i => i.RelativePath)
+            .ToList();
+        return store.ApplyScan(root.Root.Id, candidates, tree.Issues, started, unreadable);
+    }
+
+    public IReadOnlyList<WorkSummary> ListWorks() => store.ListWorks();
+
+    /// <summary>作品を開くときのフルパス。ルートがオンラインでなければ null。</summary>
+    public static string? ResolveWorkPath(WorkSummary work, IReadOnlyList<RootStatus> roots)
+    {
+        var root = roots.FirstOrDefault(r => r.Root.Id == work.RootId);
+        return root is { State: RootState.Online, CurrentPath: { } path } ? Path.Combine(path, work.SourcePath) : null;
+    }
+
+    private static bool IsSameOrUnder(string key, string parentKey) =>
+        parentKey.Length == 0 || key == parentKey || key.StartsWith(parentKey + "\\", StringComparison.Ordinal);
+}

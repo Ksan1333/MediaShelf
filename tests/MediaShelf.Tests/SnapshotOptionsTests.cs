@@ -18,7 +18,14 @@ public sealed class SnapshotOptionsTests
         Assert.True(SnapshotOptions.TryParse(["--render-snapshot", "out.png", "--size", "1024x640", "--scale", "1.25"], out var options, out _));
         Assert.NotNull(options);
         Assert.Equal(Path.GetFullPath("out.png"), options.OutputPath);
-        Assert.Equal((1024, 640, 1.25), (options.Width, options.Height, options.Scale));
+        Assert.Equal((1024, 640, 1.25, false), (options.Width, options.Height, options.Scale, options.Demo));
+    }
+
+    [Fact]
+    public void ParsesDemoFlag()
+    {
+        Assert.True(SnapshotOptions.TryParse(["--demo", "--render-snapshot", "out.png"], out var options, out _));
+        Assert.True(options!.Demo);
     }
 
     [Theory]

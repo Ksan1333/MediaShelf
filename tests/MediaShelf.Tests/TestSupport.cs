@@ -1,0 +1,57 @@
+using System.Diagnostics.CodeAnalysis;
+using System.IO;
+using MediaShelf.Core.Platform;
+
+namespace MediaShelf.Tests;
+
+/// <summary>テスト専用の一時フォルダー。終了時に削除する。</summary>
+internal sealed class TempDirectory : IDisposable
+{
+    public TempDirectory()
+    {
+        Path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "MediaShelf.Tests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path);
+    }
+
+    public string Path { get; }
+
+    public string Combine(params string[] parts) => System.IO.Path.Combine([Path, .. parts]);
+
+    public string WriteFile(string relativePath, string content = "x")
+    {
+        var full = Combine(relativePath);
+        Directory.CreateDirectory(System.IO.Path.GetDirectoryName(full)!);
+        File.WriteAllText(full, content);
+        return full;
+    }
+
+    public void Dispose()
+    {
+        if (Directory.Exists(Path))
+            Directory.Delete(Path, recursive: true);
+    }
+}
+
+/// <summary>任意のフォルダーを「ボリュームのマウント先」に見立てる偽のボリューム一覧。</summary>
+internal sealed class FakeVolumeCatalog : IVolumeCatalog
+{
+    public List<VolumeInfo> Volumes { get; } = [];
+
+    public IReadOnlyList<VolumeInfo> GetMountedVolumes() => Volumes;
+
+    public bool TryLocate(string fullPath, [NotNullWhen(true)] out VolumeInfo? volume, out string relativePath)
+    {
+        volume = Volumes
+            .Where(v => fullPath.StartsWith(v.MountPath, StringComparison.OrdinalIgnoreCase))
+            .OrderByDescending(v => v.MountPath.Length)
+            .FirstOrDefault();
+        relativePath = volume is null ? "" : fullPath[volume.MountPath.Length..].Trim('\\');
+        return volume is not null;
+    }
+
+    public void Set(string volumeId, string mountPath)
+    {
+        Volumes.RemoveAll(v => v.VolumeId == volumeId);
+        Volumes.Add(new VolumeInfo(volumeId, 1234, "TEST", mountPath.TrimEnd('\\') + "\\"));
+    }
+}

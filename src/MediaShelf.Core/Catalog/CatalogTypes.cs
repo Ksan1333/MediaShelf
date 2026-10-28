@@ -1,0 +1,52 @@
+using MediaShelf.Core.Model;
+
+namespace MediaShelf.Core.Catalog;
+
+/// <summary>走査で見つけた作品のファイル。パスはルートからの相対パス。</summary>
+public sealed record CandidateAsset(string RelativePath, long SizeBytes, DateTime ModifiedUtc, AssetRole Role, int Ordinal);
+
+/// <summary>作品判定の結果（候補）。Reason は判定根拠として表示する。</summary>
+public sealed record WorkCandidate(
+    string SourcePath,
+    WorkUnit Unit,
+    MediaKind Kind,
+    string Title,
+    string Reason,
+    bool NeedsReview,
+    IReadOnlyList<CandidateAsset> Assets)
+{
+    public long SizeBytes => Assets.Sum(a => a.SizeBytes);
+}
+
+public static class ScanIssueCodes
+{
+    public const string DirectoryUnreadable = "dir_unreadable";
+    public const string ReparsePointSkipped = "reparse_skipped";
+    public const string ArchiveUnreadable = "zip_unreadable";
+}
+
+public sealed record ScanIssue(string RelativePath, string Code, string Message);
+
+public sealed record RootRecord(
+    string Id,
+    string VolumeId,
+    string RelativeRoot,
+    string DisplayName,
+    string? LastMountPath,
+    DateTime? LastScanAt);
+
+public sealed record WorkSummary(
+    string Id,
+    string RootId,
+    string SourcePath,
+    WorkUnit Unit,
+    MediaKind Kind,
+    string Title,
+    AgeRating AgeRating,
+    bool NeedsReview,
+    string? Reason,
+    Availability Availability,
+    long SizeBytes,
+    DateTime UpdatedAt);
+
+public sealed record ScanSummary(string RootId, int Works, int Added, int Missing, int Issues);

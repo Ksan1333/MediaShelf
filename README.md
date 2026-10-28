@@ -20,7 +20,11 @@ dotnet test  MediaShelf.slnx -c Release
 # または: MediaShelf.exe --render-snapshot out\shell.png --size 1280x800 --scale 1.0
 ```
 
-既存ファイルは上書きしない（終了コード 1）。
+既存ファイルは上書きしない（終了コード 1）。`-Demo`（`--demo`）を付けると、一時フォルダーに架空ライブラリを作って走査し、その一覧を描く（ユーザーのライブラリ DB には触れない）。
+
+## データの場所
+
+`%LOCALAPPDATA%\MediaShelf\library.db`（SQLite）。元のメディアファイルは変更しない。
 
 ## 構成
 

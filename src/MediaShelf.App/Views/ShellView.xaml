@@ -1,57 +1,101 @@
 <UserControl x:Class="MediaShelf.App.Views.ShellView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:MediaShelf.App.ViewModels"
              FontFamily="Yu Gothic UI, Segoe UI" FontSize="14"
              Background="#FFF7F7F8" Foreground="#FF1F1F24">
-    <!-- 仮UI（P0）。画面構成は §4、細部は後日ユーザー指定 -->
+    <!-- 仮UI（P1-1）。画面構成は §4、細部は後日ユーザー指定 -->
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
+    </UserControl.Resources>
     <DockPanel>
-        <!-- ミニプレイヤー（P2で実装） -->
-        <Border DockPanel.Dock="Bottom" Height="56" Background="#FFFFFFFF" BorderBrush="#FFE2E2E6" BorderThickness="0,1,0,0">
-            <TextBlock Margin="20,0" VerticalAlignment="Center" Foreground="#FF8A8A93" Text="再生中の項目はありません" />
+        <!-- 状態表示（ミニプレイヤーは P2 でこの位置に置く） -->
+        <Border DockPanel.Dock="Bottom" Height="40" Background="#FFFFFFFF" BorderBrush="#FFE2E2E6" BorderThickness="0,1,0,0">
+            <TextBlock Margin="20,0" VerticalAlignment="Center" Foreground="#FF5A5A63" Text="{Binding StatusText}" TextTrimming="CharacterEllipsis" />
         </Border>
 
         <!-- ナビゲーション -->
         <Border DockPanel.Dock="Left" Width="220" Background="#FFFFFFFF" BorderBrush="#FFE2E2E6" BorderThickness="0,0,1,0">
             <DockPanel>
-                <TextBlock DockPanel.Dock="Top" Margin="20,20,20,16" FontSize="20" FontWeight="SemiBold" Text="MediaShelf" />
-                <TextBlock x:Name="VersionText" DockPanel.Dock="Bottom" Margin="20,12" FontSize="12" Foreground="#FF8A8A93" />
-                <ListBox BorderThickness="0" Background="Transparent" Padding="8,0" SelectedIndex="0">
+                <TextBlock DockPanel.Dock="Top" Margin="20,20,20,12" FontSize="20" FontWeight="SemiBold" Text="MediaShelf" />
+                <TextBlock x:Name="VersionText" DockPanel.Dock="Bottom" Margin="20,8,20,12" FontSize="12" Foreground="#FF8A8A93" />
+                <StackPanel DockPanel.Dock="Bottom" Margin="20,8,12,0">
+                    <TextBlock FontSize="12" Foreground="#FF8A8A93" Text="ルート" />
+                    <ItemsControl ItemsSource="{Binding Roots}" Margin="0,4,0,0">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type vm:RootRow}">
+                                <StackPanel Orientation="Horizontal" Margin="0,2">
+                                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" MaxWidth="130" />
+                                    <TextBlock Margin="6,0,0,0" Foreground="#FFB4462F" Text="{Binding StateLabel}" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+                <ListBox ItemsSource="{Binding NavItems}" SelectedItem="{Binding SelectedNav}"
+                         BorderThickness="0" Background="Transparent" Padding="8,0">
                     <ListBox.ItemContainerStyle>
                         <Style TargetType="ListBoxItem">
-                            <Setter Property="Padding" Value="12,7" />
+                            <Setter Property="Padding" Value="12,6" />
+                            <Setter Property="IsEnabled" Value="{Binding IsEnabled}" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding StartsGroup}" Value="True">
+                                    <Setter Property="Margin" Value="0,14,0,0" />
+                                </DataTrigger>
+                            </Style.Triggers>
                         </Style>
                     </ListBox.ItemContainerStyle>
-                    <ListBoxItem Content="ホーム" />
-                    <ListBoxItem Content="すべて" />
-                    <ListBoxItem Content="動画" />
-                    <ListBoxItem Content="アニメ" />
-                    <ListBoxItem Content="マンガ" />
-                    <ListBoxItem Content="音声" />
-                    <ListBoxItem Content="ゲーム" />
-                    <ListBoxItem Content="画像" />
-                    <ListBoxItem Content="受信箱" Margin="0,12,0,0" />
-                    <ListBoxItem Content="フォルダー" />
-                    <ListBoxItem Content="棚" />
-                    <ListBoxItem Content="整理" />
-                    <ListBoxItem Content="ガイド" Margin="0,12,0,0" />
-                    <ListBoxItem Content="設定" />
+                    <ListBox.ItemTemplate>
+                        <DataTemplate DataType="{x:Type vm:NavItem}">
+                            <TextBlock Text="{Binding Label}" />
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
                 </ListBox>
             </DockPanel>
         </Border>
 
-        <!-- ホーム -->
-        <Grid Margin="32,24">
+        <!-- 一覧 -->
+        <Grid Margin="24,20,24,16">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
-            <TextBlock FontSize="24" FontWeight="SemiBold" Text="ホーム" />
-            <Border Grid.Row="1" Margin="0,20,0,0" CornerRadius="8" Background="#FFFFFFFF" BorderBrush="#FFE2E2E6" BorderThickness="1">
-                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                    <TextBlock HorizontalAlignment="Center" FontSize="18" Text="まだ作品が登録されていません" />
-                    <TextBlock HorizontalAlignment="Center" Margin="0,8,0,0" Foreground="#FF8A8A93"
-                               Text="フォルダーの登録は P1（カタログ基盤）で実装します" />
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <Button Content="フォルダーを追加" Command="{Binding AddRootCommand}" Padding="12,4" Margin="8,0,0,0" />
+                    <Button Content="再走査" Command="{Binding ScanAllCommand}" Padding="12,4" Margin="8,0,0,0" />
+                    <Button Content="中止" Command="{Binding ScanAllCancelCommand}" Padding="12,4" Margin="8,0,0,0"
+                            Visibility="{Binding IsScanning, Converter={StaticResource BoolToVisibility}}" />
+                    <Button Content="開く" Command="{Binding OpenCommand}" CommandParameter="{Binding SelectedWork}" Padding="12,4" Margin="8,0,0,0" />
                 </StackPanel>
+                <TextBlock VerticalAlignment="Center" FontSize="22" FontWeight="SemiBold" Text="{Binding SelectedNav.Label}" />
+                <TextBox Margin="20,0,0,0" Width="260" HorizontalAlignment="Left" VerticalContentAlignment="Center" Padding="6,3"
+                         Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged, Delay=200}" ToolTip="タイトルで絞り込み" />
+            </DockPanel>
+
+            <Border Grid.Row="1" Margin="0,16,0,0" CornerRadius="6" Background="#FFFFFFFF" BorderBrush="#FFE2E2E6" BorderThickness="1">
+                <Grid>
+                    <ListView ItemsSource="{Binding Works}" SelectedItem="{Binding SelectedWork}" BorderThickness="0" Foreground="#FF1F1F24"
+                              VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                              ScrollViewer.IsDeferredScrollingEnabled="False">
+                        <ListView.InputBindings>
+                            <MouseBinding Gesture="LeftDoubleClick" Command="{Binding OpenCommand}" CommandParameter="{Binding SelectedWork}" />
+                            <KeyBinding Key="Enter" Command="{Binding OpenCommand}" CommandParameter="{Binding SelectedWork}" />
+                        </ListView.InputBindings>
+                        <ListView.View>
+                            <GridView>
+                                <GridViewColumn Header="種類" Width="70" DisplayMemberBinding="{Binding KindLabel}" />
+                                <GridViewColumn Header="タイトル" Width="420" DisplayMemberBinding="{Binding Title}" />
+                                <GridViewColumn Header="単位" Width="80" DisplayMemberBinding="{Binding UnitLabel}" />
+                                <GridViewColumn Header="容量" Width="80" DisplayMemberBinding="{Binding SizeText}" />
+                                <GridViewColumn Header="状態" Width="80" DisplayMemberBinding="{Binding StateLabel}" />
+                                <GridViewColumn Header="判定根拠" Width="260" DisplayMemberBinding="{Binding Reason}" />
+                            </GridView>
+                        </ListView.View>
+                    </ListView>
+                    <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="#FF8A8A93" FontSize="16"
+                               Text="{Binding EmptyMessage}" Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVisibility}}" />
+                </Grid>
             </Border>
         </Grid>
     </DockPanel>

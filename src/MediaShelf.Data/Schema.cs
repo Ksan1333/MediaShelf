@@ -1,0 +1,97 @@
+namespace MediaShelf.Data;
+
+/// <summary>スキーマ移行。配列の i 番目が版 i → i+1。既存の要素は変更しない（追記のみ）。</summary>
+internal static class Schema
+{
+    public static readonly IReadOnlyList<string> Migrations =
+    [
+        // v1: P1-1 縦通し（ボリューム・ルート・作品・ファイル・手動値の保護・走査記録）
+        """
+        CREATE TABLE volumes (
+            id           TEXT PRIMARY KEY,
+            volume_guid  TEXT NOT NULL UNIQUE,
+            serial       INTEGER NOT NULL,
+            label        TEXT NOT NULL,
+            last_mount   TEXT,
+            last_seen_at TEXT NOT NULL
+        );
+
+        CREATE TABLE library_roots (
+            id            TEXT PRIMARY KEY,
+            volume_id     TEXT NOT NULL REFERENCES volumes(id),
+            relative_root TEXT NOT NULL,
+            root_key      TEXT NOT NULL,
+            display_name  TEXT NOT NULL,
+            enabled       INTEGER NOT NULL DEFAULT 1,
+            created_at    TEXT NOT NULL,
+            last_scan_at  TEXT,
+            UNIQUE (volume_id, root_key)
+        );
+
+        CREATE TABLE works (
+            id            TEXT PRIMARY KEY,
+            root_id       TEXT NOT NULL REFERENCES library_roots(id),
+            source_path   TEXT NOT NULL,
+            path_key      TEXT NOT NULL,
+            unit          TEXT NOT NULL,
+            kind          TEXT NOT NULL,
+            title         TEXT NOT NULL,
+            age_rating    TEXT NOT NULL DEFAULT 'unrated',
+            needs_review  INTEGER NOT NULL DEFAULT 0,
+            detect_reason TEXT,
+            availability  TEXT NOT NULL DEFAULT 'online',
+            size_bytes    INTEGER NOT NULL DEFAULT 0,
+            created_at    TEXT NOT NULL,
+            updated_at    TEXT NOT NULL,
+            last_scan_id  TEXT,
+            UNIQUE (root_id, path_key)
+        );
+        CREATE INDEX ix_works_kind ON works(kind);
+
+        CREATE TABLE assets (
+            id            TEXT PRIMARY KEY,
+            root_id       TEXT NOT NULL REFERENCES library_roots(id),
+            relative_path TEXT NOT NULL,
+            path_key      TEXT NOT NULL,
+            size_bytes    INTEGER NOT NULL,
+            modified_at   TEXT NOT NULL,
+            availability  TEXT NOT NULL DEFAULT 'online',
+            last_scan_id  TEXT,
+            UNIQUE (root_id, path_key)
+        );
+
+        CREATE TABLE work_assets (
+            work_id  TEXT NOT NULL REFERENCES works(id) ON DELETE CASCADE,
+            asset_id TEXT NOT NULL REFERENCES assets(id),
+            role     TEXT NOT NULL,
+            ordinal  INTEGER NOT NULL,
+            PRIMARY KEY (work_id, asset_id)
+        );
+        CREATE INDEX ix_work_assets_asset ON work_assets(asset_id);
+
+        -- 手動で編集した項目。再走査で上書きしない
+        CREATE TABLE field_locks (
+            work_id TEXT NOT NULL REFERENCES works(id) ON DELETE CASCADE,
+            field   TEXT NOT NULL,
+            PRIMARY KEY (work_id, field)
+        );
+
+        CREATE TABLE scan_runs (
+            id          TEXT PRIMARY KEY,
+            root_id     TEXT NOT NULL REFERENCES library_roots(id),
+            started_at  TEXT NOT NULL,
+            finished_at TEXT,
+            state       TEXT NOT NULL,
+            works_found INTEGER,
+            issues      INTEGER
+        );
+
+        CREATE TABLE scan_issues (
+            scan_id TEXT NOT NULL REFERENCES scan_runs(id) ON DELETE CASCADE,
+            path    TEXT NOT NULL,
+            code    TEXT NOT NULL,
+            message TEXT
+        );
+        """,
+    ];
+}

@@ -1,12 +1,12 @@
 ﻿using System.Windows;
 using MediaShelf.App.Diagnostics;
-using MediaShelf.App.Views;
+using MediaShelf.App.Services;
 
 namespace MediaShelf.App;
 
 public partial class App : Application
 {
-    protected override void OnStartup(StartupEventArgs e)
+    protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
 
@@ -17,23 +17,26 @@ public partial class App : Application
             return;
         }
 
-        if (options is null)
+        if (options is not null)
         {
-            MainWindow = new MainWindow();
-            MainWindow.Show();
+            // --render-snapshot: ウィンドウを作らずに画面を PNG に書き出して終了する（§7.3）
+            try
+            {
+                SnapshotScenario.Run(options);
+                Shutdown(0);
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine(ex);
+                Shutdown(1);
+            }
             return;
         }
 
-        // --render-snapshot: ウィンドウを作らずに画面を PNG に書き出して終了する（§7.3）
-        try
-        {
-            SnapshotRenderer.RenderToPng(new ShellView(), options.Width, options.Height, options.Scale, options.OutputPath);
-            Shutdown(0);
-        }
-        catch (Exception ex)
-        {
-            Console.Error.WriteLine(ex);
-            Shutdown(1);
-        }
+        var library = AppComposition.CreateLibrary(AppComposition.DefaultDataDirectory);
+        var shell = AppComposition.CreateShell(library);
+        MainWindow = new MainWindow { DataContext = shell };
+        MainWindow.Show();
+        await shell.ReloadAsync();
     }
 }

@@ -51,6 +51,20 @@ public sealed class SnapshotRendererTests : IDisposable
     }
 
     [Fact]
+    public void DemoScenario_ScansFictionalLibraryAndWritesImage()
+    {
+        var path = Path.Combine(_tempDir, "demo.png");
+
+        StaRunner.Run(() =>
+        {
+            SnapshotScenario.Run(new SnapshotOptions(path, 1280, 800, 1.0, Demo: true));
+            return 0;
+        });
+
+        Assert.True(new FileInfo(path).Length > 1000);
+    }
+
+    [Fact]
     public void Render_AppliesScale()
     {
         var size = StaRunner.Run(() =>

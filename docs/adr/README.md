@@ -7,3 +7,4 @@
 | [0001](0001-mpv-embedding.md) | 動画・音声の再生に libmpv を使い、HwndHost で埋め込む | 採用（入手元 A: 公式開発ビルドを固定） |
 | [0002](0002-pdfium-wrapper.md) | PDF の描画に PDFiumCore（PDFium）を使う | 提案 |
 | [0003](0003-installer.md) | インストーラーに Velopack を使う | 採用 |
+| [0004](0004-sqlite-and-mvvm.md) | カタログ DB に Microsoft.Data.Sqlite、UI に CommunityToolkit.Mvvm を使う | 採用 |

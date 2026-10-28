@@ -1,10 +1,13 @@
-# アプリの画面をウィンドウ表示なしで PNG に書き出す（仕様 §7.3）。
-# 例: .\tools\render-snapshot.ps1 docs\devlog\img\2026-10-28-p0-shell.png -Size 1280x800 -Scale 1.0
+﻿# アプリの画面をウィンドウ表示なしで PNG に書き出す（仕様 §7.3）。
+# 例: .\tools\render-snapshot.ps1 docs\devlog\img\2026-10-28-p0-shell.png -Size 1280x800 -Scale 1.0 [-Demo]
+# -Demo: 一時フォルダーに架空ライブラリを作って走査し、その一覧を描く（ユーザーの DB には触れない）
+# 注意: Windows PowerShell 5.1 で日本語を正しく読むため、このファイルは UTF-8（BOM 付き）で保存する。
 param(
     [Parameter(Mandatory)] [string] $OutputPath,
     [string] $Size = '1280x800',
     [string] $Scale = '1.0',
-    [string] $Configuration = 'Release'
+    [string] $Configuration = 'Release',
+    [switch] $Demo
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -14,6 +17,8 @@ if ($LASTEXITCODE -ne 0) { throw 'build failed' }
 
 $exe = Join-Path $root "src\MediaShelf.App\bin\$Configuration\net10.0-windows\MediaShelf.exe"
 $out = [IO.Path]::GetFullPath([IO.Path]::Combine((Get-Location).Path, $OutputPath))
-$p = Start-Process -FilePath $exe -ArgumentList '--render-snapshot', "`"$out`"", '--size', $Size, '--scale', $Scale -Wait -PassThru -WindowStyle Hidden
+$arguments = @('--render-snapshot', "`"$out`"", '--size', $Size, '--scale', $Scale)
+if ($Demo) { $arguments += '--demo' }
+$p = Start-Process -FilePath $exe -ArgumentList $arguments -Wait -PassThru -WindowStyle Hidden
 if ($p.ExitCode -ne 0) { throw "render-snapshot failed (exit $($p.ExitCode))" }
 Write-Output $out

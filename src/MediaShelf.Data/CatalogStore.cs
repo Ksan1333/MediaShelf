@@ -1,0 +1,394 @@
+using System.Globalization;
+using MediaShelf.Core.Catalog;
+using MediaShelf.Core.Model;
+using MediaShelf.Core.Platform;
+using Microsoft.Data.Sqlite;
+
+namespace MediaShelf.Data;
+
+/// <summary>カタログの読み書き。呼び出しごとに接続を開くので、どのスレッドからでも使える（UI スレッドからは呼ばない）。</summary>
+public sealed class CatalogStore(CatalogDatabase database)
+{
+    public const string TitleField = "title";
+    public const string KindField = "kind";
+
+    // ---- ボリューム・ルート ----
+
+    /// <summary>ボリュームを GUID で登録・更新し、内部 ID を返す。</summary>
+    public string UpsertVolume(VolumeInfo volume)
+    {
+        using var connection = database.Open();
+        return UpsertVolume(connection, null, volume);
+    }
+
+    public RootRecord AddRoot(VolumeInfo volume, string relativeRoot, string displayName)
+    {
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction();
+        var volumeId = UpsertVolume(connection, transaction, volume);
+        var id = NewId();
+        using var command = Command(connection, transaction, """
+            INSERT INTO library_roots (id, volume_id, relative_root, root_key, display_name, created_at)
+            VALUES ($id, $volume, $relative, $key, $name, $now);
+            """);
+        command.Parameters.AddWithValue("$id", id);
+        command.Parameters.AddWithValue("$volume", volumeId);
+        command.Parameters.AddWithValue("$relative", relativeRoot);
+        command.Parameters.AddWithValue("$key", PathKey(relativeRoot));
+        command.Parameters.AddWithValue("$name", displayName);
+        command.Parameters.AddWithValue("$now", Utc(DateTime.UtcNow));
+        command.ExecuteNonQuery();
+        transaction.Commit();
+        return new RootRecord(id, volume.VolumeId, relativeRoot, displayName, volume.MountPath, null);
+    }
+
+    public IReadOnlyList<RootRecord> GetRoots()
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, """
+            SELECT r.id, v.volume_guid, r.relative_root, r.display_name, v.last_mount, r.last_scan_at
+            FROM library_roots r JOIN volumes v ON v.id = r.volume_id
+            WHERE r.enabled = 1
+            ORDER BY r.created_at;
+            """);
+        using var reader = command.ExecuteReader();
+        var roots = new List<RootRecord>();
+        while (reader.Read())
+        {
+            roots.Add(new RootRecord(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3),
+                reader.IsDBNull(4) ? null : reader.GetString(4),
+                reader.IsDBNull(5) ? null : ParseUtc(reader.GetString(5))));
+        }
+        return roots;
+    }
+
+    // ---- 走査結果の反映 ----
+
+    /// <summary>
+    /// 走査結果をルートに反映する。既存の作品は (ルート, パス) で照合して ID を保つ。
+    /// 手動で編集した項目は上書きしない。見つからなかった作品は削除せず Missing にする。
+    /// unreadablePrefixes 以下は読めなかったので Missing にしない。
+    /// </summary>
+    public ScanSummary ApplyScan(string rootId, IReadOnlyList<WorkCandidate> candidates, IReadOnlyList<ScanIssue> issues,
+        DateTime startedUtc, IReadOnlyCollection<string>? unreadablePrefixes = null)
+    {
+        var now = Utc(DateTime.UtcNow);
+        var scanId = NewId();
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction();
+
+        using (var run = Command(connection, transaction,
+            "INSERT INTO scan_runs (id, root_id, started_at, state) VALUES ($id, $root, $start, 'running');"))
+        {
+            run.Parameters.AddWithValue("$id", scanId);
+            run.Parameters.AddWithValue("$root", rootId);
+            run.Parameters.AddWithValue("$start", Utc(startedUtc));
+            run.ExecuteNonQuery();
+        }
+
+        var existingCount = Convert.ToInt32(ScalarWith(connection, transaction,
+            "SELECT COUNT(*) FROM works WHERE root_id = $root;", ("$root", rootId)));
+
+        using var upsertWork = Command(connection, transaction, """
+            INSERT INTO works (id, root_id, source_path, path_key, unit, kind, title, needs_review, detect_reason,
+                               availability, size_bytes, created_at, updated_at, last_scan_id)
+            VALUES ($id, $root, $path, $key, $unit, $kind, $title, $review, $reason, 'online', $size, $now, $now, $scan)
+            ON CONFLICT (root_id, path_key) DO UPDATE SET
+                source_path   = excluded.source_path,
+                unit          = excluded.unit,
+                kind          = CASE WHEN EXISTS (SELECT 1 FROM field_locks WHERE work_id = works.id AND field = 'kind')
+                                     THEN works.kind ELSE excluded.kind END,
+                title         = CASE WHEN EXISTS (SELECT 1 FROM field_locks WHERE work_id = works.id AND field = 'title')
+                                     THEN works.title ELSE excluded.title END,
+                needs_review  = excluded.needs_review,
+                detect_reason = excluded.detect_reason,
+                availability  = 'online',
+                size_bytes    = excluded.size_bytes,
+                updated_at    = CASE WHEN works.availability <> 'online' OR works.size_bytes <> excluded.size_bytes
+                                          OR works.unit <> excluded.unit
+                                     THEN excluded.updated_at ELSE works.updated_at END,
+                last_scan_id  = excluded.last_scan_id
+            RETURNING id;
+            """);
+        var pWorkId = upsertWork.Parameters.Add("$id", SqliteType.Text);
+        upsertWork.Parameters.AddWithValue("$root", rootId);
+        var pWorkPath = upsertWork.Parameters.Add("$path", SqliteType.Text);
+        var pWorkKey = upsertWork.Parameters.Add("$key", SqliteType.Text);
+        var pUnit = upsertWork.Parameters.Add("$unit", SqliteType.Text);
+        var pKind = upsertWork.Parameters.Add("$kind", SqliteType.Text);
+        var pTitle = upsertWork.Parameters.Add("$title", SqliteType.Text);
+        var pReview = upsertWork.Parameters.Add("$review", SqliteType.Integer);
+        var pReason = upsertWork.Parameters.Add("$reason", SqliteType.Text);
+        var pWorkSize = upsertWork.Parameters.Add("$size", SqliteType.Integer);
+        upsertWork.Parameters.AddWithValue("$now", now);
+        upsertWork.Parameters.AddWithValue("$scan", scanId);
+
+        using var upsertAsset = Command(connection, transaction, """
+            INSERT INTO assets (id, root_id, relative_path, path_key, size_bytes, modified_at, availability, last_scan_id)
+            VALUES ($id, $root, $path, $key, $size, $modified, 'online', $scan)
+            ON CONFLICT (root_id, path_key) DO UPDATE SET
+                relative_path = excluded.relative_path,
+                size_bytes    = excluded.size_bytes,
+                modified_at   = excluded.modified_at,
+                availability  = 'online',
+                last_scan_id  = excluded.last_scan_id
+            RETURNING id;
+            """);
+        var pAssetId = upsertAsset.Parameters.Add("$id", SqliteType.Text);
+        upsertAsset.Parameters.AddWithValue("$root", rootId);
+        var pAssetPath = upsertAsset.Parameters.Add("$path", SqliteType.Text);
+        var pAssetKey = upsertAsset.Parameters.Add("$key", SqliteType.Text);
+        var pAssetSize = upsertAsset.Parameters.Add("$size", SqliteType.Integer);
+        var pModified = upsertAsset.Parameters.Add("$modified", SqliteType.Text);
+        upsertAsset.Parameters.AddWithValue("$scan", scanId);
+
+        using var clearLinks = Command(connection, transaction, "DELETE FROM work_assets WHERE work_id = $work;");
+        var pClearWork = clearLinks.Parameters.Add("$work", SqliteType.Text);
+
+        using var link = Command(connection, transaction, """
+            INSERT OR IGNORE INTO work_assets (work_id, asset_id, role, ordinal) VALUES ($work, $asset, $role, $ordinal);
+            """);
+        var pLinkWork = link.Parameters.Add("$work", SqliteType.Text);
+        var pLinkAsset = link.Parameters.Add("$asset", SqliteType.Text);
+        var pRole = link.Parameters.Add("$role", SqliteType.Text);
+        var pOrdinal = link.Parameters.Add("$ordinal", SqliteType.Integer);
+
+        foreach (var candidate in candidates)
+        {
+            pWorkId.Value = NewId();
+            pWorkPath.Value = candidate.SourcePath;
+            pWorkKey.Value = PathKey(candidate.SourcePath);
+            pUnit.Value = EnumText.ToText(candidate.Unit);
+            pKind.Value = EnumText.ToText(candidate.Kind);
+            pTitle.Value = candidate.Title;
+            pReview.Value = candidate.NeedsReview ? 1 : 0;
+            pReason.Value = candidate.Reason;
+            pWorkSize.Value = candidate.SizeBytes;
+            var workId = (string)upsertWork.ExecuteScalar()!;
+
+            pClearWork.Value = workId;
+            clearLinks.ExecuteNonQuery();
+
+            foreach (var asset in candidate.Assets)
+            {
+                pAssetId.Value = NewId();
+                pAssetPath.Value = asset.RelativePath;
+                pAssetKey.Value = PathKey(asset.RelativePath);
+                pAssetSize.Value = asset.SizeBytes;
+                pModified.Value = Utc(asset.ModifiedUtc);
+                var assetId = (string)upsertAsset.ExecuteScalar()!;
+
+                pLinkWork.Value = workId;
+                pLinkAsset.Value = assetId;
+                pRole.Value = EnumText.ToText(asset.Role);
+                pOrdinal.Value = asset.Ordinal;
+                link.ExecuteNonQuery();
+            }
+        }
+
+        var missing = MarkUnseenMissing(connection, transaction, "works", rootId, scanId, now, unreadablePrefixes);
+        MarkUnseenMissing(connection, transaction, "assets", rootId, scanId, now, unreadablePrefixes);
+
+        using (var issue = Command(connection, transaction,
+            "INSERT INTO scan_issues (scan_id, path, code, message) VALUES ($scan, $path, $code, $message);"))
+        {
+            issue.Parameters.AddWithValue("$scan", scanId);
+            var pPath = issue.Parameters.Add("$path", SqliteType.Text);
+            var pCode = issue.Parameters.Add("$code", SqliteType.Text);
+            var pMessage = issue.Parameters.Add("$message", SqliteType.Text);
+            foreach (var item in issues)
+            {
+                pPath.Value = item.RelativePath;
+                pCode.Value = item.Code;
+                pMessage.Value = item.Message;
+                issue.ExecuteNonQuery();
+            }
+        }
+
+        var total = Convert.ToInt32(ScalarWith(connection, transaction,
+            "SELECT COUNT(*) FROM works WHERE root_id = $root;", ("$root", rootId)));
+
+        using (var finish = Command(connection, transaction, """
+            UPDATE scan_runs SET finished_at = $now, state = 'completed', works_found = $works, issues = $issues WHERE id = $id;
+            UPDATE library_roots SET last_scan_at = $now WHERE id = $root;
+            """))
+        {
+            finish.Parameters.AddWithValue("$now", now);
+            finish.Parameters.AddWithValue("$works", candidates.Count);
+            finish.Parameters.AddWithValue("$issues", issues.Count);
+            finish.Parameters.AddWithValue("$id", scanId);
+            finish.Parameters.AddWithValue("$root", rootId);
+            finish.ExecuteNonQuery();
+        }
+
+        transaction.Commit();
+        return new ScanSummary(rootId, candidates.Count, total - existingCount, missing, issues.Count);
+    }
+
+    private static int MarkUnseenMissing(SqliteConnection connection, SqliteTransaction transaction, string table, string rootId,
+        string scanId, string now, IReadOnlyCollection<string>? unreadablePrefixes)
+    {
+        var pathColumn = table == "works" ? "source_path" : "relative_path";
+        var unseen = new List<(string Id, string Path)>();
+        using (var select = Command(connection, transaction, $"""
+            SELECT id, {pathColumn} FROM {table}
+            WHERE root_id = $root AND availability <> 'missing' AND (last_scan_id IS NULL OR last_scan_id <> $scan);
+            """))
+        {
+            select.Parameters.AddWithValue("$root", rootId);
+            select.Parameters.AddWithValue("$scan", scanId);
+            using var reader = select.ExecuteReader();
+            while (reader.Read())
+                unseen.Add((reader.GetString(0), reader.GetString(1)));
+        }
+
+        var updateSql = table == "works"
+            ? "UPDATE works SET availability = 'missing', updated_at = $now WHERE id = $id;"
+            : "UPDATE assets SET availability = 'missing' WHERE id = $id;";
+        using var update = Command(connection, transaction, updateSql);
+        update.Parameters.AddWithValue("$now", now);
+        var pId = update.Parameters.Add("$id", SqliteType.Text);
+
+        var count = 0;
+        foreach (var (id, path) in unseen)
+        {
+            if (unreadablePrefixes is not null && unreadablePrefixes.Any(prefix => IsUnder(path, prefix)))
+                continue;
+            pId.Value = id;
+            update.ExecuteNonQuery();
+            count++;
+        }
+        return count;
+    }
+
+    // ---- 手動編集 ----
+
+    public void SetTitleManually(string workId, string title) => SetLockedField(workId, TitleField, "title", title);
+
+    public void SetKindManually(string workId, MediaKind kind) => SetLockedField(workId, KindField, "kind", EnumText.ToText(kind));
+
+    private void SetLockedField(string workId, string field, string column, string value)
+    {
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction();
+        using var command = Command(connection, transaction, $"""
+            UPDATE works SET {column} = $value, updated_at = $now WHERE id = $id;
+            INSERT OR IGNORE INTO field_locks (work_id, field) VALUES ($id, $field);
+            """);
+        command.Parameters.AddWithValue("$value", value);
+        command.Parameters.AddWithValue("$now", Utc(DateTime.UtcNow));
+        command.Parameters.AddWithValue("$id", workId);
+        command.Parameters.AddWithValue("$field", field);
+        command.ExecuteNonQuery();
+        transaction.Commit();
+    }
+
+    // ---- 読み出し ----
+
+    public IReadOnlyList<WorkSummary> ListWorks()
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, """
+            SELECT w.id, w.root_id, w.source_path, w.unit, w.kind, w.title, w.age_rating, w.needs_review,
+                   w.detect_reason, w.availability, w.size_bytes, w.updated_at
+            FROM works w JOIN library_roots r ON r.id = w.root_id
+            WHERE r.enabled = 1;
+            """);
+        using var reader = command.ExecuteReader();
+        var works = new List<WorkSummary>();
+        while (reader.Read())
+        {
+            works.Add(new WorkSummary(
+                reader.GetString(0),
+                reader.GetString(1),
+                reader.GetString(2),
+                EnumText.Parse<WorkUnit>(reader.GetString(3)),
+                EnumText.Parse<MediaKind>(reader.GetString(4)),
+                reader.GetString(5),
+                EnumText.Parse<AgeRating>(reader.GetString(6)),
+                reader.GetInt64(7) != 0,
+                reader.IsDBNull(8) ? null : reader.GetString(8),
+                EnumText.Parse<Availability>(reader.GetString(9)),
+                reader.GetInt64(10),
+                ParseUtc(reader.GetString(11))));
+        }
+        works.Sort((a, b) => NaturalStringComparer.Instance.Compare(a.Title, b.Title));
+        return works;
+    }
+
+    public IReadOnlyList<(string RelativePath, AssetRole Role, int Ordinal)> GetWorkAssets(string workId)
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, """
+            SELECT a.relative_path, wa.role, wa.ordinal
+            FROM work_assets wa JOIN assets a ON a.id = wa.asset_id
+            WHERE wa.work_id = $id ORDER BY wa.ordinal;
+            """);
+        command.Parameters.AddWithValue("$id", workId);
+        using var reader = command.ExecuteReader();
+        var assets = new List<(string, AssetRole, int)>();
+        while (reader.Read())
+            assets.Add((reader.GetString(0), EnumText.Parse<AssetRole>(reader.GetString(1)), reader.GetInt32(2)));
+        return assets;
+    }
+
+    public void UpdateVolumeMount(VolumeInfo volume)
+    {
+        using var connection = database.Open();
+        UpsertVolume(connection, null, volume);
+    }
+
+    // ---- 補助 ----
+
+    private static string UpsertVolume(SqliteConnection connection, SqliteTransaction? transaction, VolumeInfo volume)
+    {
+        using var command = Command(connection, transaction, """
+            INSERT INTO volumes (id, volume_guid, serial, label, last_mount, last_seen_at)
+            VALUES ($id, $guid, $serial, $label, $mount, $now)
+            ON CONFLICT (volume_guid) DO UPDATE SET
+                serial = excluded.serial, label = excluded.label, last_mount = excluded.last_mount, last_seen_at = excluded.last_seen_at
+            RETURNING id;
+            """);
+        command.Parameters.AddWithValue("$id", NewId());
+        command.Parameters.AddWithValue("$guid", volume.VolumeId);
+        command.Parameters.AddWithValue("$serial", (long)volume.SerialNumber);
+        command.Parameters.AddWithValue("$label", volume.Label);
+        command.Parameters.AddWithValue("$mount", volume.MountPath);
+        command.Parameters.AddWithValue("$now", Utc(DateTime.UtcNow));
+        return (string)command.ExecuteScalar()!;
+    }
+
+    /// <summary>Windows のパスは大文字小文字を区別しないので、照合用のキーを大文字で持つ。</summary>
+    public static string PathKey(string relativePath) => relativePath.Replace('/', '\\').Trim('\\').ToUpperInvariant();
+
+    private static bool IsUnder(string path, string prefix)
+    {
+        if (prefix.Length == 0) return true;
+        var key = PathKey(path);
+        var prefixKey = PathKey(prefix);
+        return key == prefixKey || key.StartsWith(prefixKey + "\\", StringComparison.Ordinal);
+    }
+
+    private static SqliteCommand Command(SqliteConnection connection, SqliteTransaction? transaction, string sql)
+    {
+        var command = connection.CreateCommand();
+        command.CommandText = sql;
+        command.Transaction = transaction;
+        return command;
+    }
+
+    private static object? ScalarWith(SqliteConnection connection, SqliteTransaction transaction, string sql, (string Name, object Value) parameter)
+    {
+        using var command = Command(connection, transaction, sql);
+        command.Parameters.AddWithValue(parameter.Name, parameter.Value);
+        return command.ExecuteScalar();
+    }
+
+    private static string NewId() => Guid.NewGuid().ToString("D");
+
+    private static string Utc(DateTime value) =>
+        value.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture);
+
+    private static DateTime ParseUtc(string text) =>
+        DateTime.Parse(text, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal);
+}
