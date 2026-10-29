@@ -50,6 +50,64 @@ public sealed partial class NamingRow(NamingProposal proposal) : ObservableObjec
         : Proposal.Note ?? "規則に合わせた案";
 }
 
+/// <summary>
+/// 設定の画面の「命名規則」の 1 行（媒体別のテンプレート）。書き換えると確かめて、使えるときだけ保存する（使えなければ理由を出し、前の規則のまま）。
+/// </summary>
+public sealed partial class NamingRuleRow : ObservableObject
+{
+    private readonly Action<NamingRuleKind, string> _apply;
+
+    public NamingRuleRow(NamingRuleInfo info, string template, Action<NamingRuleKind, string> apply)
+    {
+        Info = info;
+        _apply = apply;
+        _template = template;
+        Example = NamingTemplates.Example(info.Kind, template);
+    }
+
+    public NamingRuleInfo Info { get; }
+
+    public string Label => Info.Label;
+
+    public string Description => Info.Description;
+
+    public string DefaultText => "既定: " + (Info.DefaultTemplate.Length == 0 ? "（空 = 名前を変えない）" : Info.DefaultTemplate);
+
+    private string _template;
+
+    public string Template
+    {
+        get => _template;
+        set
+        {
+            value ??= "";
+            if (!SetProperty(ref _template, value))
+                return;
+            Error = NamingTemplates.Validate(value);
+            if (Error is null)
+            {
+                Example = NamingTemplates.Example(Info.Kind, value);
+                _apply(Info.Kind, value);
+            }
+            OnPropertyChanged(nameof(IsDefault));
+        }
+    }
+
+    public bool IsDefault => Template == Info.DefaultTemplate;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasError))]
+    public partial string? Error { get; private set; }
+
+    public bool HasError => Error is not null;
+
+    [ObservableProperty]
+    public partial string Example { get; private set; }
+
+    [RelayCommand]
+    private void Reset() => Template = Info.DefaultTemplate;
+}
+
 // P4-3: 一括命名画面（§5.16）。対象（すべて・媒体・フォルダー・選んだ作品）の名前をパターン辞書で読み、媒体別のテンプレート（§2.4）に沿った改名案を作る。
 // 「規則と違うものだけ」（チェックしてまとめて実行・個別に修正）と「1 件ずつ確認」（OK / 修正 / スキップ）の 2 つの表示。
 // 実行は名前の変更と同じ手順（計画 → 検証 → ジャーナル → 実行 → DB → バックアップへの反映）。保管フォルダーの作品は案だけを出す。
@@ -60,6 +118,23 @@ public sealed partial class ShellViewModel
 
     private static readonly (string Label, MediaKind? Kind)[] NamingKinds =
         [("すべて", null), ("動画", MediaKind.Video), ("音声", MediaKind.Audio), ("マンガ", MediaKind.Manga), ("ゲーム", MediaKind.Game)];
+
+    private NamingRules _namingRules = NamingRules.Default;
+
+    /// <summary>設定の画面の命名規則（媒体別のテンプレート）。</summary>
+    public IReadOnlyList<NamingRuleRow> NamingRuleRows { get; }
+
+    /// <summary>規則の書き方の説明（使える部分の一覧）。</summary>
+    public static string NamingTokenHelp { get; } =
+        string.Join("　", NamingTemplates.Tokens.Select(t => $"{{{t.Name}}} {t.Help}"));
+
+    private void SetNamingTemplate(NamingRuleKind kind, string template)
+    {
+        _namingRules = _namingRules.With(kind, template);
+        SaveSettings();
+        if (IsNamingPage)
+            _ = RefreshNamingAsync();
+    }
 
     private Func<WorkSummary, bool> _namingTarget = _ => true;
     private string _namingTargetLabel = "すべての作品";
@@ -188,10 +263,11 @@ public sealed partial class ShellViewModel
             SetNamingTarget(_ => true, "すべての作品");
         var target = _namingTarget;
         var kind = NamingKind;
+        var rules = _namingRules;
         var works = _allWorks.Where(w => target(w) && (kind is null || w.Kind == kind)).ToList();
         // あとから始めた読み込みが先に済んだら、古い結果では上書きしない
         var load = Interlocked.Increment(ref _namingLoad);
-        var proposals = await Task.Run(() => works.Select(NamingTemplates.Propose).ToList());
+        var proposals = await Task.Run(() => works.Select(w => NamingTemplates.Propose(w, rules)).ToList());
         if (load == Volatile.Read(ref _namingLoad))
             FillNaming(proposals);
     }
@@ -202,7 +278,7 @@ public sealed partial class ShellViewModel
         Interlocked.Increment(ref _namingLoad);
         if (!_namingTargetSet)
             SetNamingTarget(_ => true, "すべての作品");
-        FillNaming(_allWorks.Where(w => _namingTarget(w) && (NamingKind is null || w.Kind == NamingKind)).Select(NamingTemplates.Propose).ToList());
+        FillNaming(_allWorks.Where(w => _namingTarget(w) && (NamingKind is null || w.Kind == NamingKind)).Select(w => NamingTemplates.Propose(w, _namingRules)).ToList());
     }
 
     private void FillNaming(IReadOnlyList<NamingProposal> proposals)
@@ -218,7 +294,7 @@ public sealed partial class ShellViewModel
         var conforming = proposals.Count(p => p.Status == NamingStatus.Conforming);
         var excluded = proposals.Count(p => p.Status == NamingStatus.Excluded);
         NamingSummary = $"{proposals.Count:N0} 件のうち、規則どおり {conforming:N0} 件・案あり {proposed.Count:N0} 件・要相談 {review.Count:N0} 件"
-            + (excluded > 0 ? $"・対象外（写真・画像）{excluded:N0} 件" : "")
+            + (excluded > 0 ? $"・名前を変えない（写真・画像など）{excluded:N0} 件" : "")
             + (proposed.Count > NamingRowLimit || review.Count > NamingRowLimit ? $"（多いので {NamingRowLimit:N0} 件ずつ出しています。媒体やフォルダーで絞ってください）" : "");
         OnPropertyChanged(nameof(HasNamingRows));
         OnPropertyChanged(nameof(HasNoNamingRows));

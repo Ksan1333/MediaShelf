@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2026-10-29 v0.22.0 命名規則の設定 - MediaShelf 開発ログ</title>
+<link rel="stylesheet" href="devlog.css">
+</head>
+<body>
+<main>
+  <nav class="crumbs"><a href="index.html">開発ログ一覧</a></nav>
+  <h1>v0.22.0 命名規則の設定</h1>
+  <p class="meta">2026-10-29</p>
+
+  <section>
+    <h2>目的</h2>
+    <ul>
+      <li>一括命名のテンプレートを、設定画面から媒体ごとに変えられるようにする（ユーザー希望）。</li>
+      <li>v0.21.0 の確認事項への回答を反映する。マンガの巻数はそのまま、RJ の ZIP の音声は名前を変えない、単体の動画は「作者 - タイトル」にそろえてよい。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>問題の判断</h2>
+    <ul>
+      <li><strong>書き方:</strong> <code>{作者} - {タイトル}</code> のように、部分を <code>{ }</code> で書く。読み取れないときに省いてよいところは <code>&lt; &gt;</code> で囲む（例: <code>{タイトル}&lt; [{RJ番号}]&gt;</code>）。<code>&lt;</code> と <code>&gt;</code> はファイル名に使えない文字なので、名前の文字と混ざらない。</li>
+      <li><strong>空のテンプレート:</strong> その種類は名前を変えない。RJ の ZIP の音声は、既定を空にした。</li>
+      <li><strong>使えない書き方:</strong> 理由を出し、保存しない（前の規則のまま使う）。打っている途中の形で、規則が崩れないようにするため。</li>
+      <li><strong>当てはめ方は変えない:</strong> どの作品にどの規則を当てるか（YouTube の ID があれば YouTube、話数があればアニメ、など）は今までどおり。変えられるのは名前の形だけ。</li>
+      <li><strong>小さな変更:</strong> 体験版のゲームで版数もあるとき、既定の名前は「タイトル v1.0 (体験版)」（空白あり）になった。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>画面画像（架空のデータ、ウィンドウを表示せずに書き出したもの）</h2>
+    <figure><img src="img/2026-10-29-v0.22.0-naming-rules.png" alt="設定の命名規則"><figcaption>設定「命名規則（一括命名）」。媒体ごとにテンプレート・例の名前・既定値・「既定に戻す」。RJ の ZIP は空（名前を変えない）</figcaption></figure>
+  </section>
+
+  <section>
+    <h2>確認方法</h2>
+    <pre>dotnet test MediaShelf.slnx -c Release   # 470 件合格・1 件スキップ（20 万件のテスト）</pre>
+    <ul>
+      <li>RJ の ZIP の音声は、既定で「名前を変えない」。</li>
+      <li>設定したテンプレートで案を作る。<code>&lt; &gt;</code> の中が読み取れなければ省く。囲んでいない部分がなければ要相談（「日付がわかりません」など）。</li>
+      <li>空のテンプレートでは名前を変えない。</li>
+      <li>書き方の確かめ: 知らない部分、対応のない <code>{</code> と <code>&lt;</code>、<code>&lt;</code> の重ね、<code>:</code> などの文字、部分が 1 つもないもの。</li>
+      <li>設定ファイルには既定値と違うものだけを保存する。壊れた値は読むときに既定値に戻す。</li>
+      <li>設定の行で使えないものは保存せず、使えるものは保存して一括命名の案に使う。「既定に戻す」も確かめた。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>状況</h2>
+    <div class="status">
+      <span class="badge done">実装済み</span>
+      <ul>
+        <li>設定画面での媒体別テンプレートの編集（例の名前・既定に戻す・書き方の確かめ）</li>
+        <li>RJ の ZIP の音声は名前を変えない、巻数はそのまま（回答の反映）</li>
+      </ul>
+      <span class="badge todo">未実装</span>
+      <ul>
+        <li>ルートごとのテンプレート、どの作品にどの規則を当てるかの変更</li>
+        <li>F-A のフォルダーへの移動案、要相談から新しいパターンを登録する</li>
+      </ul>
+      <span class="badge unverified">未確認</span>
+      <ul>
+        <li>入力欄で実際に打ったときの操作感（画面は書き出した画像でだけ確かめた）</li>
+      </ul>
+    </div>
+  </section>
+
+  <section>
+    <h2>ユーザーに確認してほしいこと</h2>
+    <ol class="asks">
+      <li>設定の「命名規則」で、規則をお好みに直してください。直したあと、一括命名の画面の案がそのとおりか見てください。</li>
+    </ol>
+  </section>
+</main>
+</body>
+</html>

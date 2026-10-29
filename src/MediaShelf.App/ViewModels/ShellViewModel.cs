@@ -138,6 +138,8 @@ public sealed partial class ShellViewModel : ObservableObject
         ConfirmImmediateMove = view.ConfirmImmediateMove;
         BackupDeleteAfterDays = BackupDayOptions.Contains(view.BackupDeleteAfterDays) ? view.BackupDeleteAfterDays : 7;
         BackupPermanentDelete = view.BackupPermanentDelete;
+        _namingRules = NamingRules.From(view.NamingTemplates);
+        NamingRuleRows = [.. NamingTemplates.Rules.Select(r => new NamingRuleRow(r, _namingRules[r.Kind], SetNamingTemplate))];
         CardWidth = MinCardWidthFor(CardSize);
         ColumnCount = 5;
         SelectedNav = NavItems.First(n => n.IsGallery);
@@ -317,7 +319,8 @@ public sealed partial class ShellViewModel : ObservableObject
             _readerOptions.Spread, _readerOptions.RightToLeft, _readerOptions.CoverAlone, _playerVolume,
             InboxPreview: IsInboxPreview, AllowPermanentDelete: AllowPermanentDelete,
             InboxMoveImmediately: InboxMoveImmediately, ConfirmImmediateMove: ConfirmImmediateMove,
-            BackupDeleteAfterDays: BackupDeleteAfterDays, BackupPermanentDelete: BackupPermanentDelete));
+            BackupDeleteAfterDays: BackupDeleteAfterDays, BackupPermanentDelete: BackupPermanentDelete,
+            NamingTemplates: _namingRules.ToSaved() is { Count: > 0 } naming ? naming : null));
 
     // ---- 並べ替え（§5.3） ----
 

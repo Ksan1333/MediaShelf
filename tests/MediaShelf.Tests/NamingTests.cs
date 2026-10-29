@@ -42,19 +42,19 @@ public sealed class NamingTests : IDisposable
     private string Full(string relative) => Path.Combine(_rootPath, relative);
 
     [Theory]
-    [InlineData(@"70_youtube\27 旅行\20240105 - 架空の旅行記 [abcDEF12345].mp4", NamingTemplates.YouTubeRule)]
-    [InlineData(@"20_anime\架空アニメ\架空アニメ - 01.mkv", NamingTemplates.AnimeRule)]
-    [InlineData(@"30_manga\架空作者 (架空サークル)\202401 架空のまんが 第1巻.zip", NamingTemplates.MangaRule)]
-    [InlineData(@"40_voice\[RJ00000001] 架空の音声作品", NamingTemplates.VoiceFolderRule)]
-    [InlineData(@"40_voice\単体\架空サークル - 20240301 - 架空の朗読 [V0001].mp3", NamingTemplates.VoiceFileRule)]
-    [InlineData(@"50_game\架空のゲーム [RJ00000002] v1.0", NamingTemplates.GameRule)]
-    [InlineData(@"50_game\架空の体験版.zip", NamingTemplates.GameRule)] // 題の一部の「体験版」は外さず、重ねて付けない
-    public void AlreadyFollowingTheRule_IsConforming(string sourcePath, string rule)
+    [InlineData(@"70_youtube\27 旅行\20240105 - 架空の旅行記 [abcDEF12345].mp4", NamingRuleKind.YouTube)]
+    [InlineData(@"20_anime\架空アニメ\架空アニメ - 01.mkv", NamingRuleKind.Anime)]
+    [InlineData(@"30_manga\架空作者 (架空サークル)\202401 架空のまんが 第1巻.zip", NamingRuleKind.Manga)]
+    [InlineData(@"40_voice\[RJ00000001] 架空の音声作品", NamingRuleKind.VoiceFolder)]
+    [InlineData(@"40_voice\単体\架空サークル - 20240301 - 架空の朗読 [V0001].mp3", NamingRuleKind.VoiceFile)]
+    [InlineData(@"50_game\架空のゲーム [RJ00000002] v1.0", NamingRuleKind.Game)]
+    [InlineData(@"50_game\架空の体験版.zip", NamingRuleKind.Game)] // 題の一部の「体験版」は外さず、重ねて付けない
+    public void AlreadyFollowingTheRule_IsConforming(string sourcePath, NamingRuleKind rule)
     {
         var proposal = Propose(sourcePath);
 
         Assert.Equal(NamingStatus.Conforming, proposal.Status);
-        Assert.Equal(rule, proposal.Rule);
+        Assert.Equal(rule, proposal.RuleKind);
         Assert.Equal(proposal.CurrentName, proposal.ProposedName);
     }
 
@@ -79,7 +79,7 @@ public sealed class NamingTests : IDisposable
 
     [Theory]
     [InlineData(@"10_video\ABC-123 架空の品番作品 (1).mp4", "作者がわかりません")]
-    [InlineData(@"30_manga\架空作者 (架空サークル)\架空の画集.pdf", "発行の年月がわかりません")]
+    [InlineData(@"30_manga\架空作者 (架空サークル)\架空の画集.pdf", "年月がわかりません")]
     public void MissingParts_NeedReview_WithoutAGuessedName(string sourcePath, string note)
     {
         var proposal = Propose(sourcePath);
@@ -90,12 +90,112 @@ public sealed class NamingTests : IDisposable
     }
 
     [Fact]
-    public void RjZipAudio_NeedsReview_UntilTheRuleIsDecided()
+    public void RjZipAudio_KeepsItsName_ByDefault()
     {
+        // 2026-10-29 ユーザー決定: RJ 番号の ZIP の音声作品は名前を変えない
         var proposal = Propose(@"40_voice\RJ00000004.zip");
 
+        Assert.Equal(NamingStatus.Excluded, proposal.Status);
+        Assert.Equal(NamingRuleKind.VoiceZip, proposal.RuleKind);
+        Assert.Null(proposal.ProposedName);
+    }
+
+    [Fact]
+    public void CustomTemplate_IsUsed_AndOptionalGroupsDropWhenMissing()
+    {
+        var work = _library.ListWorks().Single(w => w.SourcePath == @"10_video\星見サークル; 夜明けの記録.mp4");
+        var rules = NamingRules.Default.With(NamingRuleKind.Video, "{タイトル}（{作者}）< [{ID}]>");
+
+        var proposal = NamingTemplates.Propose(work, rules);
+
+        Assert.Equal(NamingStatus.Proposed, proposal.Status);
+        Assert.Equal("夜明けの記録（星見サークル）", proposal.ProposedName);
+        Assert.Equal("動画: {タイトル}（{作者}）< [{ID}]>", proposal.Rule);
+    }
+
+    [Fact]
+    public void CustomTemplate_RequiredPartMissing_NeedsReview()
+    {
+        var work = _library.ListWorks().Single(w => w.SourcePath == @"10_video\星見サークル; 夜明けの記録.mp4");
+
+        var proposal = NamingTemplates.Propose(work, NamingRules.Default.With(NamingRuleKind.Video, "{日付} {タイトル}"));
+
         Assert.Equal(NamingStatus.NeedsReview, proposal.Status);
-        Assert.Equal(NamingTemplates.VoiceZipRule, proposal.Rule);
+        Assert.Equal("日付がわかりません", proposal.Note);
+    }
+
+    [Fact]
+    public void EmptyTemplate_KeepsTheName()
+    {
+        var work = _library.ListWorks().Single(w => w.SourcePath == @"10_video\星見サークル; 夜明けの記録.mp4");
+
+        var proposal = NamingTemplates.Propose(work, NamingRules.Default.With(NamingRuleKind.Video, ""));
+
+        Assert.Equal(NamingStatus.Excluded, proposal.Status);
+    }
+
+    [Theory]
+    [InlineData("{作者} - {タイトル}", null)]
+    [InlineData("", null)]
+    [InlineData("{作者 - {タイトル}", "「{作者 - {タイトル}」は使えません")]
+    [InlineData("{作者} - {題名}", "「{題名}」は使えません")]
+    [InlineData("{作者}: {タイトル}", "「:」はファイル名に使えません")]
+    [InlineData("{タイトル}< [{ID}]", "「<」に対応する「>」がありません")]
+    [InlineData("{タイトル}<<{ID}>>", "「<」の中に「<」は入れられません")]
+    [InlineData("タイトル", "{タイトル} などの部分を 1 つ以上入れてください")]
+    public void Validate_ExplainsWhatIsWrong(string template, string? error)
+    {
+        var result = NamingTemplates.Validate(template);
+
+        if (error is null)
+            Assert.Null(result);
+        else
+            Assert.StartsWith(error, result);
+    }
+
+    [Fact]
+    public void Rules_RoundTripThroughSettings_AndIgnoreBrokenValues()
+    {
+        var rules = NamingRules.Default.With(NamingRuleKind.Manga, "{タイトル} {年月}");
+
+        var saved = rules.ToSaved();
+        var restored = NamingRules.From(new Dictionary<string, string>(saved) { ["Game"] = "{壊れた", ["Unknown"] = "{タイトル}" });
+
+        Assert.Equal(["Manga"], saved.Keys);
+        Assert.Equal("{タイトル} {年月}", restored[NamingRuleKind.Manga]);
+        Assert.Equal(NamingRules.Default[NamingRuleKind.Game], restored[NamingRuleKind.Game]);
+    }
+
+    [Fact]
+    public void Example_UsesFictionalValues()
+    {
+        Assert.Equal("架空作者 - 架空のタイトル", NamingTemplates.Example(NamingRuleKind.Video, "{作者} - {タイトル}"));
+        Assert.Equal("架空のタイトル [RJ01234567] v1.0", NamingTemplates.Example(NamingRuleKind.Game, NamingRules.Default[NamingRuleKind.Game]));
+    }
+
+    [Fact]
+    public void SettingsRow_SavesValidTemplates_AndRefreshesTheProposals()
+    {
+        var settings = new ViewSettingsStore(_temp.Combine("data", "settings.json"));
+        var shell = new ShellViewModel(_library, new Opener(), new Dialogs(), settings: settings);
+        shell.Reload();
+        var row = shell.NamingRuleRows.Single(r => r.Info.Kind == NamingRuleKind.Video);
+
+        row.Template = "{作者}: {タイトル}"; // 使えない文字
+        Assert.True(row.HasError);
+        Assert.Null(settings.Load().NamingTemplates);
+
+        row.Template = "{タイトル} - {作者}";
+        Assert.False(row.HasError);
+        Assert.Equal("架空のタイトル - 架空作者", row.Example);
+        Assert.Equal("{タイトル} - {作者}", settings.Load().NamingTemplates!["Video"]);
+        shell.LoadNaming();
+        Assert.Contains(shell.NamingRows, r => r.TargetName == "夜明けの記録 - 星見サークル");
+
+        row.ResetCommand.Execute(null);
+        Assert.True(row.IsDefault);
+        Assert.Null(settings.Load().NamingTemplates);
+        Assert.Equal("{作者} - {タイトル}", new ShellViewModel(_library, new Opener(), new Dialogs(), settings: settings).NamingRuleRows.Single(r => r.Info.Kind == NamingRuleKind.Video).Template);
     }
 
     [Fact]

@@ -1158,6 +1158,49 @@
                         </StackPanel>
                     </Border>
 
+                    <!-- 命名規則（§2.4。一括命名の媒体別テンプレート） -->
+                    <Border Style="{StaticResource SettingsCard}">
+                        <StackPanel>
+                            <TextBlock Text="命名規則（一括命名）" Style="{StaticResource SettingsHeading}" />
+                            <TextBlock FontSize="12" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,6" TextWrapping="Wrap"
+                                       Text="一括命名で作る名前の形を媒体ごとに決めます。{作者} などの部分は名前から読み取った値に置き換わります。&lt; &gt; で囲んだところは、中の部分が読み取れないときだけ省きます。囲んでいない部分が読み取れない作品は「要相談」になります。空にすると、その種類は名前を変えません。拡張子は変えません。" />
+                            <TextBlock FontSize="12" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,12" TextWrapping="Wrap"
+                                       Text="{Binding NamingTokenHelp}" />
+                            <ItemsControl ItemsSource="{Binding NamingRuleRows}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type vm:NamingRuleRow}">
+                                        <Grid Margin="0,0,0,12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="150" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel VerticalAlignment="Top" Margin="0,6,12,0">
+                                                <TextBlock Text="{Binding Label}" FontWeight="SemiBold" />
+                                                <TextBlock Text="{Binding Description}" FontSize="11" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" />
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="1">
+                                                <Border CornerRadius="8" Background="{StaticResource Surface2Brush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
+                                                    <TextBox Margin="10,6" Background="Transparent" BorderThickness="0" FontFamily="Consolas, Yu Gothic UI"
+                                                             Foreground="{StaticResource TextBrush}" CaretBrush="{StaticResource TextBrush}" SelectionBrush="{StaticResource AccentBrush}"
+                                                             Text="{Binding Template, UpdateSourceTrigger=PropertyChanged, Delay=400}" />
+                                                </Border>
+                                                <TextBlock Margin="2,4,0,0" FontSize="12" Foreground="{StaticResource Accent2Brush}" TextTrimming="CharacterEllipsis">
+                                                    <Run Text="例: " /><Run Text="{Binding Example, Mode=OneWay}" />
+                                                </TextBlock>
+                                                <TextBlock Margin="2,2,0,0" FontSize="12" Foreground="{StaticResource DangerBrush}" TextWrapping="Wrap" Text="{Binding Error}"
+                                                           Visibility="{Binding HasError, Converter={StaticResource BoolToVisibility}}" />
+                                                <TextBlock Margin="2,2,0,0" FontSize="11" Foreground="{StaticResource MutedBrush}" Text="{Binding DefaultText}" />
+                                            </StackPanel>
+                                            <Button Grid.Column="2" Margin="10,2,0,0" VerticalAlignment="Top" Style="{StaticResource GhostButton}" Content="既定に戻す"
+                                                    Command="{Binding ResetCommand}" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+
                     <!-- バックアップ（D:）連動（§5.12。P4-2） -->
                     <Border Style="{StaticResource SettingsCard}">
                         <StackPanel>
