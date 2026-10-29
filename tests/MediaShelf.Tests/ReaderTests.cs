@@ -133,6 +133,7 @@ public sealed class ReaderTests : IDisposable
         using var viewer = new ViewerViewModel("本", new FakeBook(5), isBook: true, new ReaderOptions(Spread: true, RightToLeft: true, CoverAlone: true));
         await viewer.LoadTask;
         Assert.Equal("1 / 5", viewer.PageText);
+        Assert.Equal(System.Windows.HorizontalAlignment.Center, Assert.Single(viewer.DisplayedPages).Align); // 1 枚は中央
 
         viewer.Left(); // 右綴じでは ← が次
         await viewer.LoadTask;
@@ -140,6 +141,9 @@ public sealed class ReaderTests : IDisposable
         Assert.Equal("2-3 / 5", viewer.PageText);
         Assert.Equal([2, 1], viewer.DisplayedPages.Select(p => p.Index)); // 読む順の 1 枚目（2 ページ目）が右
         Assert.All(viewer.DisplayedPages, p => Assert.NotNull(p.Image));
+        // 見開きは中央に寄せ、間にすき間を空ける
+        Assert.Equal([System.Windows.HorizontalAlignment.Right, System.Windows.HorizontalAlignment.Left], viewer.DisplayedPages.Select(p => p.Align));
+        Assert.Equal(PageView.SpreadGap, viewer.DisplayedPages[0].Gap.Right + viewer.DisplayedPages[1].Gap.Left);
 
         viewer.IsRightToLeft = false;
         await viewer.LoadTask;

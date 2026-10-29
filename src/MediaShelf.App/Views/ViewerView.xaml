@@ -54,21 +54,23 @@
         <ScrollViewer x:Name="PageScroller" Grid.Row="1" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
                       Focusable="False" PreviewMouseWheel="OnPageWheel" SizeChanged="OnViewportChanged">
             <Grid x:Name="PageHost" Background="Transparent" MouseLeftButtonUp="OnPageClick">
-                <Viewbox Stretch="Uniform" StretchDirection="Both" Margin="8">
-                    <Viewbox.LayoutTransform>
-                        <RotateTransform Angle="{Binding Rotation}" />
-                    </Viewbox.LayoutTransform>
-                    <ItemsControl ItemsSource="{Binding DisplayedPages}">
+                <!-- 見開きは左右の半分に 1 枚ずつ置き、中央に寄せる（間のすき間は画面上で一定の幅） -->
+                    <ItemsControl ItemsSource="{Binding DisplayedPages}" Margin="8">
+                        <ItemsControl.LayoutTransform>
+                            <RotateTransform Angle="{Binding Rotation}" />
+                        </ItemsControl.LayoutTransform>
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate>
-                                <StackPanel Orientation="Horizontal" />
+                                <UniformGrid Rows="1" />
                             </ItemsPanelTemplate>
                         </ItemsControl.ItemsPanel>
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <Grid>
-                                    <Image Source="{Binding Image}" Stretch="None" RenderOptions.BitmapScalingMode="HighQuality" />
-                                    <!-- 読めないページ: 理由を出す（ほかのページは読める） -->
+                                <Grid Margin="{Binding Gap}">
+                                    <Image Source="{Binding Image}" Stretch="Uniform" HorizontalAlignment="{Binding Align}" VerticalAlignment="Center"
+                                           RenderOptions.BitmapScalingMode="HighQuality" />
+                                                    <!-- 読めないページ: 理由を出す（ほかのページは読める） -->
+                                    <Viewbox Stretch="Uniform" HorizontalAlignment="{Binding Align}">
                                     <Border Width="600" Height="850" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}"
                                             BorderThickness="1">
                                         <Border.Style>
@@ -86,11 +88,11 @@
                                             <TextBlock Margin="0,18,0,0" FontSize="22" TextWrapping="Wrap" TextAlignment="Center" Text="{Binding Error}" />
                                         </StackPanel>
                                     </Border>
+                                    </Viewbox>
                                 </Grid>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
-                </Viewbox>
             </Grid>
         </ScrollViewer>
     </Grid>

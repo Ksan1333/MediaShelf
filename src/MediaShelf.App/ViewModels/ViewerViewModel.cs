@@ -1,4 +1,5 @@
 using System.IO;
+using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -7,8 +8,24 @@ using MediaShelf.Reading;
 
 namespace MediaShelf.App.ViewModels;
 
-/// <summary>表示する 1 ページ。読めないページは Image が null で、Error に理由を出す。</summary>
-public sealed record PageView(int Index, string Name, ImageSource? Image, string? Error);
+/// <summary>
+/// 表示する 1 ページ。読めないページは Image が null で、Error に理由を出す。
+/// Align は見開きでの寄せ方（左のページは右へ、右のページは左へ寄せ、間にすき間を空ける）。1 枚なら中央。
+/// </summary>
+public sealed record PageView(int Index, string Name, ImageSource? Image, string? Error)
+{
+    public HorizontalAlignment Align { get; init; } = HorizontalAlignment.Center;
+
+    /// <summary>見開きの 2 枚の間のすき間（画面上の px。半分ずつ両側に付ける）。</summary>
+    public const double SpreadGap = 12;
+
+    public Thickness Gap => Align switch
+    {
+        HorizontalAlignment.Right => new Thickness(0, 0, SpreadGap / 2, 0),
+        HorizontalAlignment.Left => new Thickness(SpreadGap / 2, 0, 0, 0),
+        _ => new Thickness(0),
+    };
+}
 
 /// <summary>マンガの読み方（§5.5）。見開き・右綴じ・表紙単独。</summary>
 public sealed record ReaderOptions(bool Spread, bool RightToLeft, bool CoverAlone);
@@ -159,6 +176,8 @@ public sealed partial class ViewerViewModel : ObservableObject, IDisposable
             return;
         if (IsRightToLeft)
             views.Reverse();
+        if (views.Count == 2)
+            views = [views[0] with { Align = HorizontalAlignment.Right }, views[1] with { Align = HorizontalAlignment.Left }];
         DisplayedPages = views;
         // 次の組を先読みする（待たない）
         if (SpreadIndex + 1 < _spreads.Count)
