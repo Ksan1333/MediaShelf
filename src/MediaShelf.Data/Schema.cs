@@ -168,5 +168,12 @@ internal static class Schema
         );
         CREATE INDEX ix_tag_aliases_tag ON tag_aliases(tag_id);
         """,
+
+        // v7: 作品のファイルの最新の更新日時（並べ替えの「更新日」）。一覧のたびに集計すると 20 万件で遅いので、走査時に保存する
+        """
+        ALTER TABLE works ADD COLUMN modified_at TEXT;
+        UPDATE works SET modified_at =
+            (SELECT MAX(a.modified_at) FROM work_assets wa JOIN assets a ON a.id = wa.asset_id WHERE wa.work_id = works.id);
+        """,
     ];
 }

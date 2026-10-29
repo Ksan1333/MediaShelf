@@ -93,6 +93,8 @@ public sealed class GalleryViewTests : IDisposable
     public void ListView_IsGroupedOnlyWhenGrouping()
     {
         var shell = Shell();
+        Assert.Null(shell.ListItems); // カード表示のときは作らない
+        shell.ShowListCommand.Execute(null);
         Assert.Empty(((ListCollectionView)shell.ListItems!).GroupDescriptions);
 
         shell.GroupBy = GroupBy.Root;

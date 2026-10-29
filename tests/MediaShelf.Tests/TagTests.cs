@@ -184,6 +184,15 @@ public sealed class TagTests : IDisposable
     }
 
     [Fact]
+    public void Search_IgnoresWidthAndCase()
+    {
+        var shell = Shell();
+        shell.SearchText = "ＡＢＣｄｅｆ１２３"; // 名前の ID は abcDEF12345
+        Assert.Equal("架空の旅行記", Assert.Single(shell.Works).Title);
+        shell.SearchText = "ｱﾆﾒ -"; // 半角カナは全角にそろえる（「架空アニメ - 01」「- 02」）
+        Assert.Equal(2, shell.Works.Count);
+    }
+    [Fact]
     public void TagFilter_IncludeAndOr_AndExclude()
     {
         _library.SetWorkTags(Work("夜明けの記録"), ["SF", "声"]);

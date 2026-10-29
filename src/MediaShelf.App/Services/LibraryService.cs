@@ -87,10 +87,11 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
     }
 
     /// <summary>作品の一覧。フォルダー設定（扱い・既定の年齢区分）を受け継いだ結果を付ける。</summary>
-    public IReadOnlyList<WorkSummary> ListWorks()
+    /// <summary>作品の一覧。ids を渡すとその作品だけを読む。</summary>
+    public IReadOnlyList<WorkSummary> ListWorks(IReadOnlyCollection<string>? ids = null)
     {
         var policies = GetFolderPolicies();
-        return store.ListWorks().Select(w => w with { Policy = policies.Resolve(w.RootId, w.SourcePath) }).ToList();
+        return store.ListWorks(ids).Select(w => w with { Policy = policies.Resolve(w.RootId, w.SourcePath) }).ToList();
     }
 
     // ---- お気に入り・タグ（§5.3） ----
@@ -171,6 +172,10 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
 
     /// <summary>作品に年齢区分を直接付ける。null ならフォルダーの既定に戻す。</summary>
     public void SetWorkAgeRating(WorkSummary work, AgeRating? rating) => store.SetAgeRatingManually(work.Id, rating);
+
+    /// <summary>複数の作品の年齢区分をまとめて変える（null はフォルダーの既定に戻す）。</summary>
+    public void SetWorkAgeRatings(IReadOnlyCollection<WorkSummary> works, AgeRating? rating) =>
+        store.SetAgeRatingManually(works.Select(w => w.Id).ToList(), rating);
 
     /// <summary>保管フォルダーの作品なら、変更できない理由。DB の今の設定で判定する（一覧を読んだ後に変わっても見逃さない）。</summary>
     public string? KeptReason(WorkSummary work)

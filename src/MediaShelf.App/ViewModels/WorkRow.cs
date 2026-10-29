@@ -123,12 +123,16 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
 
     public string Subtitle => Author.Length > 0 ? $"{Author} · {SizeText}" : $"{UnitLabel} · {SizeText}";
 
-    /// <summary>検索（§5.3）: タイトル・ファイル名・作者/サークル・タグ・外部 ID などの値に含まれるか。</summary>
-    public bool Matches(string text) =>
-        Work.Title.Contains(text, StringComparison.CurrentCultureIgnoreCase)
-        || Path.GetFileName(Work.SourcePath).Contains(text, StringComparison.CurrentCultureIgnoreCase)
-        || Work.Facts.Any(f => f.Value.Contains(text, StringComparison.CurrentCultureIgnoreCase))
-        || Work.Tags.Any(t => t.Contains(text, StringComparison.CurrentCultureIgnoreCase));
+    /// <summary>検索（§5.3）: タイトル・ファイル名・作者/サークル・タグ・外部 ID などの値に含まれるか。全角/半角・大文字/小文字は区別しない。</summary>
+    public bool Matches(string text) => MatchesKey(SearchKeys.Normalize(text));
+
+    /// <summary>SearchKeys.Normalize 済みの検索語で調べる（一覧の絞り込みでは検索語を 1 回だけ整える）。</summary>
+    public bool MatchesKey(string key) => SearchKey.Contains(key, StringComparison.Ordinal);
+
+    /// <summary>検索の対象をつないで整えた文字列（初めて検索したときに作る）。</summary>
+    private string SearchKey => _searchKey ??= SearchKeys.Normalize(string.Join("\n",
+        [Work.Title, Path.GetFileName(Work.SourcePath), .. Work.Facts.Select(f => f.Value), .. Work.Tags]));
+    private string? _searchKey;
 
     /// <summary>付けたタグのキー（絞り込み用。表記の揺れをそろえたもの）。</summary>
     public IReadOnlySet<string> TagKeys => _tagKeys ??= Work.Tags.Select(TagNames.Key).ToHashSet(StringComparer.Ordinal);
@@ -142,6 +146,13 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
     public override string TagsText => string.Join("、", Work.Tags);
     public bool HasTags => Work.Tags.Count > 0;
     public bool IsIconThumbnail => Work.ThumbnailMode == ThumbnailMode.Icon;
+
+    /// <summary>作品のある場所（ルート名＋親フォルダー。グループの見出し）。日本語フォントでは \ が ¥ に見えるので › でつなぐ。</summary>
+    public string LocationLabel => _locationLabel ??=
+        Path.GetDirectoryName(Work.SourcePath) is { Length: > 0 } parent
+            ? RootName + " › " + parent.Replace(@"\", " › ")
+            : RootName;
+    private string? _locationLabel;
 
     /// <summary>リスト表示のグループ見出し（グループ化していなければ空）。</summary>
     public string GroupLabel { get; set; } = "";

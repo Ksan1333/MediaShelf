@@ -269,7 +269,11 @@ public sealed partial class ShellViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(IsListView), nameof(ViewMode), nameof(ViewModeLabel))]
     public partial bool IsGridView { get; set; }
 
-    partial void OnIsGridViewChanged(bool value) => SaveSettings();
+    partial void OnIsGridViewChanged(bool value)
+    {
+        BuildListItems();
+        SaveSettings();
+    }
 
     partial void OnCardSizeChanged(CardSize value)
     {
@@ -331,27 +335,27 @@ public sealed partial class ShellViewModel : ObservableObject
     /// 作品を並べ替える。同じ値ならタイトルの自然順。日付のない作品は、昇順・降順とも後ろに置く。
     /// グループ化はこの後に安定な並べ替えで行うので、グループ内もこの順になる。
     /// </summary>
+    /// <summary>
+    /// 並べ替え。作品の一覧（_allWorks）は DB から読んだ時点でタイトルの自然順なので、名前順では並べ直さず、
+    /// ほかの基準では順序を保つ並べ替え（同じ値ならタイトル順のまま）にする。20 万件規模で比較の回数を減らすため。
+    /// </summary>
     private List<WorkRow> Sort(IEnumerable<WorkRow> rows)
     {
-        var list = rows.ToList();
-        var sign = SortDescending ? -1 : 1;
-        int ByTitle(WorkRow a, WorkRow b) => NaturalStringComparer.Instance.Compare(a.Title, b.Title);
-        Comparison<WorkRow> compare = SortBy switch
+        var desc = SortDescending;
+        IEnumerable<WorkRow> By<TKey>(IEnumerable<WorkRow> source, Func<WorkRow, TKey> key) =>
+            desc ? source.OrderByDescending(key) : source.OrderBy(key);
+        return (SortBy switch
         {
-            SortBy.Date => (a, b) => (a.DateText.Length == 0, b.DateText.Length == 0) switch
-            {
-                (true, false) => 1,
-                (false, true) => -1,
-                _ => sign * string.CompareOrdinal(a.DateText, b.DateText) is var c and not 0 ? c : ByTitle(a, b),
-            },
-            SortBy.Added => (a, b) => sign * a.Work.CreatedAt.CompareTo(b.Work.CreatedAt) is var c and not 0 ? c : ByTitle(a, b),
-            SortBy.Modified => (a, b) => sign * (a.Work.ModifiedAt ?? a.Work.CreatedAt).CompareTo(b.Work.ModifiedAt ?? b.Work.CreatedAt) is var c and not 0 ? c : ByTitle(a, b),
-            SortBy.Size => (a, b) => sign * a.Work.SizeBytes.CompareTo(b.Work.SizeBytes) is var c and not 0 ? c : ByTitle(a, b),
-            SortBy.Kind => (a, b) => sign * Array.IndexOf(KindOrder, a.Kind).CompareTo(Array.IndexOf(KindOrder, b.Kind)) is var c and not 0 ? c : ByTitle(a, b),
-            _ => (a, b) => sign * ByTitle(a, b),
-        };
-        list.Sort(compare);
-        return list;
+            // 日付のない作品は昇順・降順とも後ろ
+            SortBy.Date => desc
+                ? rows.OrderBy(r => r.DateText.Length == 0).ThenByDescending(r => r.DateText, StringComparer.Ordinal)
+                : rows.OrderBy(r => r.DateText.Length == 0).ThenBy(r => r.DateText, StringComparer.Ordinal),
+            SortBy.Added => By(rows, r => r.Work.CreatedAt),
+            SortBy.Modified => By(rows, r => r.Work.ModifiedAt ?? r.Work.CreatedAt),
+            SortBy.Size => By(rows, r => r.Work.SizeBytes),
+            SortBy.Kind => By(rows, r => Array.IndexOf(KindOrder, r.Kind)),
+            _ => desc ? rows.Reverse() : rows,
+        }).ToList();
     }
 
     /// <summary>フォルダーは名前か容量で並べる（ほかの基準では名前の昇順。エクスプローラーと同じくフォルダーが先）。</summary>
@@ -508,7 +512,18 @@ public sealed partial class ShellViewModel : ObservableObject
         OnPropertyChanged(nameof(EmptyMessage));
         OnPropertyChanged(nameof(CountText));
         BuildRows();
-        var list = new ListCollectionView(value.ToList());
+        BuildListItems();
+    }
+
+    /// <summary>リスト表示の項目。20 万件規模では作るのに時間がかかるので、リスト表示のときだけ作る。</summary>
+    private void BuildListItems()
+    {
+        if (IsGridView)
+        {
+            ListItems = null;
+            return;
+        }
+        var list = new ListCollectionView(Items.ToList());
         if (IsGrouped)
             list.GroupDescriptions.Add(new PropertyGroupDescription(nameof(WorkRow.GroupLabel)));
         ListItems = list;
@@ -572,28 +587,55 @@ public sealed partial class ShellViewModel : ObservableObject
             {
                 GroupBy.Kind => row.KindLabel,
                 GroupBy.Root => row.RootName,
-                GroupBy.Folder => FolderLabel(row),
+                GroupBy.Folder => row.LocationLabel,
                 _ => "",
             };
         Works = IsFolderMode ? _filtered.ToList() : GroupBy switch
         {
             GroupBy.None => _filtered.ToList(),
             GroupBy.Kind => _filtered.OrderBy(r => Array.IndexOf(KindOrder, r.Kind)).ToList(),
-            _ => _filtered.OrderBy(r => r.GroupLabel, NaturalStringComparer.Instance).ToList(),
+            _ => GroupInOrder(_filtered),
         };
         Items = IsFolderMode ? [.. _folders, .. Works] : [.. Works];
     }
 
-    /// <summary>作品のある場所（ルート名＋親フォルダー）。日本語フォントでは \ が ¥ に見えるので › でつなぐ。</summary>
-    private static string FolderLabel(WorkRow row) =>
-        Path.GetDirectoryName(row.Work.SourcePath) is { Length: > 0 } parent
-            ? row.RootName + " › " + parent.Replace(@"\", " › ")
-            : row.RootName;
+    /// <summary>
+    /// 見出し（GroupLabel）ごとにまとめ、見出しを自然順に並べる。グループの中は今の並び（並べ替えの結果）のまま。
+    /// 全件を見出しで並べ替えるより速い（20 万件でも見出しの数だけ比べる）。
+    /// </summary>
+    private static List<WorkRow> GroupInOrder(IEnumerable<WorkRow> rows)
+    {
+        var groups = new Dictionary<string, List<WorkRow>>(StringComparer.Ordinal);
+        foreach (var row in rows)
+        {
+            if (!groups.TryGetValue(row.GroupLabel, out var list))
+                groups[row.GroupLabel] = list = [];
+            list.Add(row);
+        }
+        return groups.OrderBy(g => g.Key, NaturalStringComparer.Instance).SelectMany(g => g.Value).ToList();
+    }
 
     /// <summary>同期で読み込む（画面書き出し用）。通常は ReloadAsync を使う。</summary>
     public void Reload() => Apply(LoadSnapshot());
 
     public async Task ReloadAsync() => Apply(await Task.Run(LoadSnapshot));
+
+    /// <summary>
+    /// 変えた作品（お気に入り・タグ・年齢区分）だけを DB から読み直して一覧に反映し、同じ作品を選び直す。
+    /// 全体を読み直さないので、20 万件規模でも待たない。
+    /// </summary>
+    private async Task RefreshWorksAsync(IReadOnlyCollection<string> ids)
+    {
+        var (updated, tags) = await Task.Run(() => (_library.ListWorks(ids), _library.GetTagInfos()));
+        var byId = updated.ToDictionary(w => w.Id);
+        _allWorks = _allWorks.Select(w => byId.TryGetValue(w.Id, out var u) ? u : w).ToList();
+        foreach (var id in ids)
+            _rowCache.Remove(id);
+        TagItems = tags.Select(t => new TagItem(t)).ToList();
+        RefreshTagFilters();
+        ApplyFilter();
+        RestoreSelection(ids);
+    }
 
     private (IReadOnlyList<RootStatus>, IReadOnlyList<WorkSummary>, FolderPolicyResolver, IReadOnlyList<TagInfo>) LoadSnapshot() =>
         (_library.GetRoots(), _library.ListWorks(), _library.GetFolderPolicies(), _library.GetTagInfos());
@@ -625,11 +667,11 @@ public sealed partial class ShellViewModel : ObservableObject
     {
         if (SelectedNav?.Filter is not { } filter)
             return;
-        var text = SearchText.Trim();
+        var text = SearchKeys.Normalize(SearchText.Trim());
         var matched = _allWorks
             .Where(filter)
             .Select(RowFor)
-            .Where(row => (text.Length == 0 || row.Matches(text)) && PassesFilters(row));
+            .Where(row => (text.Length == 0 || row.MatchesKey(text)) && PassesFilters(row));
         if (IsFolderMode)
         {
             ApplyFolder(matched);
@@ -1056,17 +1098,12 @@ public sealed partial class ShellViewModel : ObservableObject
             return;
         AgeRating? rating = value == "inherit" ? null : EnumText.Parse<AgeRating>(value);
         var works = targets.Select(t => t.Work).ToList();
-        await Task.Run(() =>
-        {
-            foreach (var work in works)
-                _library.SetWorkAgeRating(work, rating);
-        });
+        await Task.Run(() => _library.SetWorkAgeRatings(works, rating));
         var label = targets.Count > 1 ? $"{targets.Count:N0} 件" : $"「{targets[0].Title}」";
         StatusText = rating is { } r
             ? $"{label}の年齢区分を{AgeLabels.For(r)}にしました"
             : $"{label}の年齢区分を、フォルダーの設定に従うようにしました";
-        await ReloadAsync();
-        RestoreSelection(works.Select(w => w.Id).ToHashSet());
+        await RefreshWorksAsync(works.Select(w => w.Id).ToHashSet());
     }
 
     /// <summary>フォルダーの右クリックの「扱い」。value は inherit（親に従う）/ organize（整理対象）/ keep（保管）。</summary>

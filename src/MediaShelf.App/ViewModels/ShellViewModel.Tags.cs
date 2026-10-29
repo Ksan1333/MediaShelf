@@ -234,8 +234,7 @@ public sealed partial class ShellViewModel
         await Task.Run(() => _library.SetFavorite(works, favorite));
         var label = targets.Count > 1 ? $"{targets.Count:N0} 件" : $"「{targets[0].Title}」";
         StatusText = favorite ? $"{label}をお気に入りに追加しました" : $"{label}をお気に入りから外しました";
-        await ReloadAsync();
-        RestoreSelection(works.Select(w => w.Id).ToHashSet());
+        await RefreshWorksAsync(works.Select(w => w.Id).ToHashSet());
     }
 
     /// <summary>
@@ -268,8 +267,7 @@ public sealed partial class ShellViewModel
         StatusText = targets.Count > 1
             ? $"{targets.Count:N0} 件の作品のタグを変更しました"
             : result.All.Count == 0 ? $"「{targets[0].Title}」のタグをすべて外しました" : $"「{targets[0].Title}」のタグ: {string.Join("、", result.All)}";
-        await ReloadAsync();
-        RestoreSelection(works.Select(w => w.Id).ToHashSet());
+        await RefreshWorksAsync(works.Select(w => w.Id).ToHashSet());
     }
 
     // ---- タグの管理画面（§5.3 表記揺れの正規化と別名の統合） ----

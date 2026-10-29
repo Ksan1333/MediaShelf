@@ -247,6 +247,9 @@ public sealed class CatalogStore(CatalogDatabase database)
             "SELECT COUNT(*) FROM works WHERE root_id = $root;", ("$root", rootId)));
 
         using (var finish = Command(connection, transaction, """
+            UPDATE works SET modified_at =
+                (SELECT MAX(a.modified_at) FROM work_assets wa JOIN assets a ON a.id = wa.asset_id WHERE wa.work_id = works.id)
+                WHERE root_id = $root;
             UPDATE scan_runs SET finished_at = $now, state = 'completed', works_found = $works, issues = $issues WHERE id = $id;
             UPDATE library_roots SET last_scan_at = $now WHERE id = $root;
             """))
@@ -351,22 +354,33 @@ public sealed class CatalogStore(CatalogDatabase database)
     }
 
     /// <summary>作品の年齢区分を直接付ける。null ならフォルダーの既定に戻す（§5.9）。</summary>
-    public void SetAgeRatingManually(string workId, AgeRating? rating)
+    public void SetAgeRatingManually(string workId, AgeRating? rating) => SetAgeRatingManually([workId], rating);
+
+    /// <summary>複数の作品の年齢区分を 1 つのトランザクションで変える（まとめた編集）。</summary>
+    public void SetAgeRatingManually(IReadOnlyCollection<string> workIds, AgeRating? rating)
     {
-        if (rating is { } value)
-        {
-            SetLockedField(workId, AgeRatingField, "age_rating", EnumText.ToText(value));
-            return;
-        }
         using var connection = database.Open();
-        using var command = Command(connection, null, """
-            UPDATE works SET age_rating = 'unrated', updated_at = $now WHERE id = $id;
-            DELETE FROM field_locks WHERE work_id = $id AND field = $field;
-            """);
+        using var transaction = connection.BeginTransaction();
+        using var command = Command(connection, transaction, rating is null
+            ? """
+              UPDATE works SET age_rating = 'unrated', updated_at = $now WHERE id = $id;
+              DELETE FROM field_locks WHERE work_id = $id AND field = $field;
+              """
+            : """
+              UPDATE works SET age_rating = $value, updated_at = $now WHERE id = $id;
+              INSERT OR IGNORE INTO field_locks (work_id, field) VALUES ($id, $field);
+              """);
         command.Parameters.AddWithValue("$now", Utc(DateTime.UtcNow));
-        command.Parameters.AddWithValue("$id", workId);
         command.Parameters.AddWithValue("$field", AgeRatingField);
-        command.ExecuteNonQuery();
+        if (rating is { } value)
+            command.Parameters.AddWithValue("$value", EnumText.ToText(value));
+        var pId = command.Parameters.Add("$id", SqliteType.Text);
+        foreach (var id in workIds)
+        {
+            pId.Value = id;
+            command.ExecuteNonQuery();
+        }
+        transaction.Commit();
     }
 
     // ---- お気に入り・タグ（§5.3） ----
@@ -742,6 +756,15 @@ public sealed class CatalogStore(CatalogDatabase database)
                 add.ExecuteNonQuery();
             }
         }
+        using (var modified = Command(connection, transaction, """
+            UPDATE works SET modified_at =
+                (SELECT MAX(a.modified_at) FROM work_assets wa JOIN assets a ON a.id = wa.asset_id WHERE wa.work_id = works.id)
+                WHERE id = $id;
+            """))
+        {
+            modified.Parameters.AddWithValue("$id", workId);
+            modified.ExecuteNonQuery();
+        }
         transaction.Commit();
     }
 
@@ -825,21 +848,24 @@ public sealed class CatalogStore(CatalogDatabase database)
 
     // ---- 読み出し ----
 
-    public IReadOnlyList<WorkSummary> ListWorks()
+    /// <summary>作品の一覧（タイトルの自然順）。ids を渡すとその作品だけを読む（変更した作品の読み直し）。</summary>
+    public IReadOnlyList<WorkSummary> ListWorks(IReadOnlyCollection<string>? ids = null)
     {
+        var idsJson = ids is null ? null : System.Text.Json.JsonSerializer.Serialize(ids);
         using var connection = database.Open();
         using var command = Command(connection, null, """
             SELECT w.id, w.root_id, w.source_path, w.unit, w.kind, w.title, w.age_rating, w.needs_review,
                    w.detect_reason, w.availability, w.size_bytes, w.updated_at, w.thumb_path, w.thumb_mode,
                    EXISTS (SELECT 1 FROM field_locks l WHERE l.work_id = w.id AND l.field = 'age_rating'),
                    w.created_at,
-                   (SELECT MAX(a.modified_at) FROM work_assets wa JOIN assets a ON a.id = wa.asset_id WHERE wa.work_id = w.id),
+                   w.modified_at,
                    w.favorite
             FROM works w JOIN library_roots r ON r.id = w.root_id
-            WHERE r.enabled = 1;
+            WHERE r.enabled = 1 AND ($ids IS NULL OR w.id IN (SELECT value FROM json_each($ids)));
             """);
-        var facts = ReadAllFacts(connection);
-        var tags = ReadAllTags(connection);
+        command.Parameters.AddWithValue("$ids", (object?)idsJson ?? DBNull.Value);
+        var facts = ReadAllFacts(connection, idsJson);
+        var tags = ReadAllTags(connection, idsJson);
         using var reader = command.ExecuteReader();
         var works = new List<WorkSummary>();
         while (reader.Read())
@@ -874,10 +900,13 @@ public sealed class CatalogStore(CatalogDatabase database)
     }
 
     /// <summary>全作品のタグを作品 ID ごとに読む（名前順）。</summary>
-    private static Dictionary<string, List<string>> ReadAllTags(SqliteConnection connection)
+    private static Dictionary<string, List<string>> ReadAllTags(SqliteConnection connection, string? idsJson)
     {
-        using var command = Command(connection, null,
-            "SELECT wt.work_id, t.name FROM work_tags wt JOIN tags t ON t.id = wt.tag_id ORDER BY t.name;");
+        using var command = Command(connection, null, """
+            SELECT wt.work_id, t.name FROM work_tags wt JOIN tags t ON t.id = wt.tag_id
+            WHERE $ids IS NULL OR wt.work_id IN (SELECT value FROM json_each($ids)) ORDER BY t.name;
+            """);
+        command.Parameters.AddWithValue("$ids", (object?)idsJson ?? DBNull.Value);
         using var reader = command.ExecuteReader();
         var tags = new Dictionary<string, List<string>>();
         while (reader.Read())
@@ -891,9 +920,13 @@ public sealed class CatalogStore(CatalogDatabase database)
     }
 
     /// <summary>全作品の値を作品 ID ごとに読む（登録順）。</summary>
-    private static Dictionary<string, List<NameFact>> ReadAllFacts(SqliteConnection connection)
+    private static Dictionary<string, List<NameFact>> ReadAllFacts(SqliteConnection connection, string? idsJson)
     {
-        using var command = Command(connection, null, "SELECT work_id, field, value, pattern FROM work_facts ORDER BY rowid;");
+        using var command = Command(connection, null, """
+            SELECT work_id, field, value, pattern FROM work_facts
+            WHERE $ids IS NULL OR work_id IN (SELECT value FROM json_each($ids)) ORDER BY rowid;
+            """);
+        command.Parameters.AddWithValue("$ids", (object?)idsJson ?? DBNull.Value);
         using var reader = command.ExecuteReader();
         var facts = new Dictionary<string, List<NameFact>>();
         while (reader.Read())
