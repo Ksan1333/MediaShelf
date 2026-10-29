@@ -1,0 +1,132 @@
+<UserControl x:Class="MediaShelf.App.Views.PlayerView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:views="clr-namespace:MediaShelf.App.Views"
+             Focusable="True" FocusVisualStyle="{x:Null}">
+    <!-- 動画のプレイヤー（仮 UI）。上に作品名、中央に映像、下に操作。映像の上には WPF の要素を重ねられないので、操作は映像の外に置く -->
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="../Themes/Theme.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+            <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
+            <Style x:Key="IconButton" TargetType="Button" BasedOn="{StaticResource GhostButton}">
+                <Setter Property="FontFamily" Value="{StaticResource IconFont}" />
+                <Setter Property="FontSize" Value="15" />
+                <Setter Property="Padding" Value="10,7" />
+                <Setter Property="Margin" Value="4,0,0,0" />
+            </Style>
+            <Style x:Key="TextButton" TargetType="Button" BasedOn="{StaticResource GhostButton}">
+                <Setter Property="FontSize" Value="13" />
+                <Setter Property="Margin" Value="4,0,0,0" />
+            </Style>
+        </ResourceDictionary>
+    </UserControl.Resources>
+    <Grid Background="#FF0B0A10">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <Border Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1" Padding="14,8">
+            <DockPanel>
+                <Button DockPanel.Dock="Left" Style="{StaticResource GhostButton}" Command="{Binding CloseCommand}" ToolTip="再生をやめて一覧に戻る（Esc）">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE72B;" VerticalAlignment="Center" />
+                        <TextBlock Margin="8,0,0,0" Text="一覧に戻る" />
+                    </StackPanel>
+                </Button>
+                <StackPanel Orientation="Horizontal" Margin="16,0" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" MaxWidth="560" ToolTip="{Binding Title}" />
+                    <TextBlock Margin="14,0,0,0" Text="{Binding ItemText}" Foreground="{StaticResource MutedBrush}" />
+                    <TextBlock Margin="10,0,0,0" Text="{Binding ItemTitle}" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis" MaxWidth="360"
+                               Visibility="{Binding HasManyItems, Converter={StaticResource BoolToVisibility}}" />
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- 映像（mpv が描く）。ウィンドウは画面に置いたまま使い回す -->
+        <views:VideoHost x:Name="Video" Grid.Row="1" />
+
+        <Border Grid.Row="2" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="16,8,16,10">
+            <StackPanel>
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Right" Margin="12,0,0,0" Text="{Binding TimeText}" FontSize="13" VerticalAlignment="Center"
+                               Foreground="{StaticResource MutedBrush}" />
+                    <Slider Style="{StaticResource PlayerSlider}" Minimum="0" Maximum="{Binding SeekMaximum}"
+                            Value="{Binding SeekPosition, Mode=TwoWay}" VerticalAlignment="Center" ToolTip="再生位置" />
+                </DockPanel>
+                <!-- 開けなかったときの理由 -->
+                <TextBlock Margin="0,4,0,0" Text="{Binding Error}" Foreground="{StaticResource DangerBrush}" FontSize="13">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Error}" Value="{x:Null}">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+                <DockPanel Margin="0,6,0,0">
+                    <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
+                        <Button Style="{StaticResource IconButton}" Margin="0" Command="{Binding PreviousItemCommand}" Content="&#xE892;" ToolTip="前の話・先頭へ"
+                                Visibility="{Binding HasManyItems, Converter={StaticResource BoolToVisibility}}" />
+                        <Button Style="{StaticResource TextButton}" Command="{Binding SeekBackwardCommand}" Content="−10秒" ToolTip="10 秒戻る（←）" />
+                        <Button Command="{Binding TogglePauseCommand}" ToolTip="再生 / 一時停止（Space）" Width="44">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource IconButton}">
+                                    <Setter Property="Content" Value="&#xE769;" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsPaused}" Value="True">
+                                            <Setter Property="Content" Value="&#xE768;" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding IsFinished}" Value="True">
+                                            <Setter Property="Content" Value="&#xE72C;" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
+                        <Button Style="{StaticResource TextButton}" Command="{Binding SeekForwardCommand}" Content="+10秒" ToolTip="10 秒進む（→）" />
+                        <Button Style="{StaticResource IconButton}" Command="{Binding NextItemCommand}" Content="&#xE893;" ToolTip="次の話"
+                                Visibility="{Binding HasManyItems, Converter={StaticResource BoolToVisibility}}" />
+                        <StackPanel Orientation="Horizontal" Margin="12,0,0,0" Visibility="{Binding HasChapters, Converter={StaticResource BoolToVisibility}}">
+                            <Button Style="{StaticResource TextButton}" Command="{Binding PreviousChapterCommand}" Content="前のチャプター" ToolTip="PageUp" />
+                            <Button Style="{StaticResource TextButton}" Click="OnChaptersClick" Content="チャプター" ToolTip="チャプターの一覧" />
+                            <Button Style="{StaticResource TextButton}" Command="{Binding NextChapterCommand}" Content="次のチャプター" ToolTip="PageDown" />
+                        </StackPanel>
+                        <Button Style="{StaticResource TextButton}" Margin="12,0,0,0" Command="{Binding PreviousWorkCommand}" Content="前の作品" ToolTip="一覧で前の作品（Ctrl+←）" />
+                        <Button Style="{StaticResource TextButton}" Command="{Binding NextWorkCommand}" Content="次の作品" ToolTip="一覧で次の作品（Ctrl+→）" />
+                    </StackPanel>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                        <Button Style="{StaticResource TextButton}" Click="OnAudioTracksClick" Content="音声" ToolTip="音声トラックを選ぶ"
+                                Visibility="{Binding HasManyAudioTracks, Converter={StaticResource BoolToVisibility}}" />
+                        <Button Style="{StaticResource TextButton}" Click="OnSubtitlesClick" Content="字幕" ToolTip="字幕を選ぶ"
+                                Visibility="{Binding HasSubtitles, Converter={StaticResource BoolToVisibility}}" />
+                        <Button Style="{StaticResource TextButton}" Command="{Binding SlowerCommand}" Content="遅く" ToolTip="再生速度を下げる（[）" />
+                        <Button Style="{StaticResource TextButton}" Command="{Binding ResetSpeedCommand}" Content="{Binding SpeedText}" MinWidth="56" ToolTip="等速に戻す" />
+                        <Button Style="{StaticResource TextButton}" Command="{Binding FasterCommand}" Content="速く" ToolTip="再生速度を上げる（]）" />
+                        <Button Command="{Binding ToggleMuteCommand}" ToolTip="消音（M）" Margin="12,0,0,0">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource IconButton}">
+                                    <Setter Property="Content" Value="&#xE767;" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsMuted}" Value="True">
+                                            <Setter Property="Content" Value="&#xE74F;" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
+                        <Slider Style="{StaticResource PlayerSlider}" Width="110" Margin="8,0,0,0" Minimum="0" Maximum="100" VerticalAlignment="Center"
+                                Value="{Binding Volume, Mode=TwoWay}" ToolTip="音量（↑ / ↓）" />
+                        <Button Style="{StaticResource IconButton}" Margin="12,0,0,0" Click="OnFullScreenClick" Content="&#xE740;" ToolTip="全画面（F11）" />
+                    </StackPanel>
+                    <Grid />
+                </DockPanel>
+            </StackPanel>
+        </Border>
+    </Grid>
+</UserControl>

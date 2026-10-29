@@ -480,3 +480,6 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+# libmpv（tools/get-libmpv.ps1 で取得する。コミットしない）
+/lib/

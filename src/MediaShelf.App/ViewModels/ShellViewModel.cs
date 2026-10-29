@@ -10,6 +10,7 @@ using MediaShelf.App.Services;
 using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Model;
 using MediaShelf.Core.Platform;
+using MediaShelf.Playback;
 using MediaShelf.Scanning.Naming;
 
 namespace MediaShelf.App.ViewModels;
@@ -66,9 +67,10 @@ public sealed partial class ShellViewModel : ObservableObject
 
     public ShellViewModel(LibraryService library, IFileOpener opener, IDialogService dialogs,
         ThumbnailService? thumbnails = null, ViewSettingsStore? settings = null, IClipboardService? clipboard = null,
-        string? dataDirectory = null)
+        string? dataDirectory = null, IMediaPlayerFactory? players = null)
     {
         _library = library;
+        _players = players;
         _dataDirectory = dataDirectory;
         _clipboard = clipboard ?? new WpfClipboardService();
         _opener = opener;
@@ -116,6 +118,7 @@ public sealed partial class ShellViewModel : ObservableObject
         SortBy = view.SortBy;
         SortDescending = view.SortDescending;
         _readerOptions = new ReaderOptions(view.ReaderSpread, view.ReaderRightToLeft, view.ReaderCoverAlone);
+        _playerVolume = Math.Clamp(view.PlayerVolume, 0, 100);
         CardWidth = MinCardWidthFor(CardSize);
         ColumnCount = 5;
         SelectedNav = NavItems.First(n => n.IsGallery);
@@ -291,7 +294,7 @@ public sealed partial class ShellViewModel : ObservableObject
 
     private void SaveSettings() =>
         _settings?.Save(new ViewSettings(CardSize, GroupBy, IsGridView, BlurEnabled, BlurFrom, BlurStrength, RevealOnHover, SortBy, SortDescending,
-            _readerOptions.Spread, _readerOptions.RightToLeft, _readerOptions.CoverAlone));
+            _readerOptions.Spread, _readerOptions.RightToLeft, _readerOptions.CoverAlone, _playerVolume));
 
     // ---- 並べ替え（§5.3） ----
 
@@ -983,7 +986,7 @@ public sealed partial class ShellViewModel : ObservableObject
         }
     }
 
-    /// <summary>開く: マンガ・画像はアプリ内のビューア（P2-1）、それ以外は既定のアプリ。</summary>
+    /// <summary>開く: マンガ・画像はアプリ内のビューア（P2-1）、動画・音声はアプリ内のプレイヤー（P2-3）、それ以外は既定のアプリ。</summary>
     [RelayCommand]
     private async Task OpenAsync(WorkRow? row)
     {
@@ -991,6 +994,8 @@ public sealed partial class ShellViewModel : ObservableObject
             return;
         if (CanOpenInApp(row.Work))
             await OpenViewerAsync(row);
+        else if (CanPlay(row.Work))
+            await OpenPlayerAsync(row);
         else
             OpenExternal(row);
     }

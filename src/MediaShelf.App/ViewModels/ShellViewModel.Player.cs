@@ -1,0 +1,162 @@
+using System.Data.Common;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using MediaShelf.App.Services;
+using MediaShelf.Core.Catalog;
+using MediaShelf.Core.Model;
+using MediaShelf.Playback;
+
+namespace MediaShelf.App.ViewModels;
+
+// アプリ内で再生する（P2-3: 動画・音声。§5.4 / §5.6）。
+// 再生は常に 1 つだけ（二重再生しない）: 新しく開くと、前の再生を止めて位置を保存してから始める。
+// 動画は一覧の上に重ねたプレイヤーで、音声は画面下のミニプレイヤーで操作する（マンガを読んでいる間も続く）。
+public sealed partial class ShellViewModel
+{
+    private readonly IMediaPlayerFactory? _players;
+    private double _playerVolume = 100;
+    private WorkRow? _playerWork;
+
+    /// <summary>再生中のプレイヤー（なければ null）。</summary>
+    [ObservableProperty]
+    public partial PlayerViewModel? Player { get; private set; }
+
+    /// <summary>動画のプレイヤーを一覧の上に出している。</summary>
+    public bool IsVideoOpen => Player is { IsVideo: true };
+
+    /// <summary>音声のミニプレイヤーを画面の下に出している。</summary>
+    public bool IsMiniPlayerVisible => Player is { IsVideo: false };
+
+    /// <summary>映像を描くウィンドウ（画面の VideoHost が作る）。0 なら映像は出さない（テスト・画面書き出し）。</summary>
+    public nint VideoWindow { get; set; }
+
+    /// <summary>再生中の作品。</summary>
+    public WorkRow? PlayingWork => _playerWork;
+
+    partial void OnPlayerChanged(PlayerViewModel? value)
+    {
+        OnPropertyChanged(nameof(IsVideoOpen));
+        OnPropertyChanged(nameof(IsMiniPlayerVisible));
+        OnPropertyChanged(nameof(PlayingWork));
+    }
+
+    /// <summary>アプリ内で再生できる作品か（再生部品があるときだけ）。</summary>
+    public bool CanPlay(WorkSummary work) => _players is not null && IsPlayable(work);
+
+    public static bool IsPlayable(WorkSummary work) => work.Kind switch
+    {
+        MediaKind.Video => work.Unit == WorkUnit.Folder || FileClassifier.Classify(work.SourcePath) == FileCategory.Video,
+        MediaKind.Audio => work.Unit == WorkUnit.Folder || FileClassifier.Classify(work.SourcePath) == FileCategory.Audio,
+        _ => false,
+    };
+
+    private async Task OpenPlayerAsync(WorkRow row)
+    {
+        var work = row.Work;
+        var roots = _roots;
+        var (items, progress, error) = await Task.Run(() =>
+        {
+            var (list, reason) = _library.OpenPlaylist(work, roots);
+            return (list, list is null ? null : _library.GetProgress(work), reason);
+        });
+        if (items is null)
+        {
+            StatusText = $"「{row.Title}」を再生できません: {error}";
+            return;
+        }
+
+        StopPlayer(); // 二重再生しない
+        var isVideo = work.Kind == MediaKind.Video;
+        IMediaPlayer media;
+        try
+        {
+            media = _players!.Create(new PlayerOptions(isVideo ? VideoWindow : 0, VideoEnabled: isVideo, Volume: _playerVolume));
+        }
+        catch (PlaybackException ex)
+        {
+            StatusText = $"「{row.Title}」を再生できません: {ex.Message}";
+            return;
+        }
+        var index = Math.Clamp(progress?.Page ?? 0, 0, items.Count - 1);
+        var start = (progress?.PositionMs ?? 0) / 1000.0;
+        var player = new PlayerViewModel(media, row.Title, items, isVideo, index, start);
+        player.ProgressChanged += (i, seconds) => SavePlayback(work, i, seconds);
+        player.WorkRequested += delta => _ = OpenNeighborAsync(delta);
+        player.VolumeChanged += volume =>
+        {
+            _playerVolume = volume;
+            SaveSettings();
+        };
+        player.CloseRequested += ClosePlayer;
+        _playerWork = row;
+        Player = player;
+        SavePlayback(work, index, start); // 最後に開いた日時も残す
+        StatusText = start > 0 || index > 0
+            ? $"「{row.Title}」を{(items.Count > 1 ? $" {index + 1} 曲目の" : "")} {PlayerViewModel.Clock(start)} から再生します（続きから）"
+            : $"「{row.Title}」を再生します";
+    }
+
+    /// <summary>次の話・前の話: 一覧で前後にある同じ種類の作品を再生する。</summary>
+    private async Task OpenNeighborAsync(int delta)
+    {
+        if (_playerWork is not { } current)
+            return;
+        var kind = current.Work.Kind;
+        var works = Works.Where(r => r.Work.Kind == kind && CanPlay(r.Work)).ToList();
+        var index = works.FindIndex(r => r.Work.Id == current.Work.Id) + delta;
+        if (index < 0 || index >= works.Count)
+        {
+            StatusText = delta > 0 ? "一覧の最後の作品です" : "一覧の最初の作品です";
+            return;
+        }
+        await OpenPlayerAsync(works[index]);
+    }
+
+    /// <summary>再生を止めて閉じる。位置を保存し、再生していた作品を一覧で選ぶ。</summary>
+    [RelayCommand]
+    private void ClosePlayer()
+    {
+        var last = _playerWork;
+        StopPlayer();
+        if (last is not null && Works.Contains(last))
+            SelectedItem = last;
+    }
+
+    /// <summary>アプリの終了時: 再生を止めて位置を保存し、保存が終わるまで待つ。</summary>
+    public void StopPlaybackForExit()
+    {
+        StopPlayer();
+        _progressSave.Wait(TimeSpan.FromSeconds(5));
+    }
+
+    private void StopPlayer()
+    {
+        if (Player is not { } player)
+            return;
+        if (_playerWork is { } row)
+        {
+            var (index, seconds) = player.ResumePoint;
+            SavePlayback(row.Work, index, seconds);
+        }
+        player.Dispose();
+        Player = null;
+        _playerWork = null;
+    }
+
+    /// <summary>続きからの位置（何曲目・何秒）を裏で保存する。</summary>
+    private void SavePlayback(WorkSummary work, int index, double seconds)
+    {
+        var milliseconds = (long)Math.Round(Math.Max(0, seconds) * 1000);
+        _progressSave = _progressSave.ContinueWith(_ =>
+        {
+            try
+            {
+                _library.SaveProgress(work, index, milliseconds);
+            }
+            catch (DbException)
+            {
+                // 保存できなくても再生は続ける（次の知らせで再び保存する）
+            }
+        }, TaskScheduler.Default);
+    }
+}

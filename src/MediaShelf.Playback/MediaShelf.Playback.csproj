@@ -1,11 +1,25 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
+    <!-- LibraryImport の生成コードが使う -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- libmpv の置き場所（tools/get-libmpv.ps1 で取得する。ADR 0001） -->
+    <LibMpvDir>$(MSBuildThisFileDirectory)..\..\lib\libmpv\</LibMpvDir>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\MediaShelf.Core\MediaShelf.Core.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <!-- LGPL のため exe に含めず隣に置く（利用者が差し替えられるように） -->
+    <None Include="$(LibMpvDir)libmpv-2.dll" Link="libmpv-2.dll" Visible="false"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+  </ItemGroup>
+
+  <Target Name="CheckLibMpv" BeforeTargets="Build" Condition="!Exists('$(LibMpvDir)libmpv-2.dll')">
+    <Error Text="libmpv-2.dll がありません。先に tools/get-libmpv.ps1 を実行してください（ADR 0001）" />
+  </Target>
 
 </Project>

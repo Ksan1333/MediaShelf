@@ -2,6 +2,7 @@ using System.IO;
 using MediaShelf.App.ViewModels;
 using MediaShelf.Data;
 using MediaShelf.Organizing;
+using MediaShelf.Playback;
 using MediaShelf.Platform;
 using MediaShelf.Scanning;
 
@@ -55,5 +56,6 @@ public static class AppComposition
 
     public static ShellViewModel CreateShell(string dataDirectory, LibraryService library, ThumbnailService thumbnails) =>
         new(library, new ShellFileOpener(), new WpfDialogService(), thumbnails,
-            new ViewSettingsStore(Path.Combine(dataDirectory, "settings.json")), dataDirectory: dataDirectory);
+            new ViewSettingsStore(Path.Combine(dataDirectory, "settings.json")), dataDirectory: dataDirectory,
+            players: new MpvPlayerFactory());
 }

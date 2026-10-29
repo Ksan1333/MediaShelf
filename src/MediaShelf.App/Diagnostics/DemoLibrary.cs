@@ -3,12 +3,14 @@ using System.IO.Compression;
 using System.Text;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using MediaShelf.Playback;
 
 namespace MediaShelf.App.Diagnostics;
 
 /// <summary>
 /// 画面書き出し・テスト用の架空ライブラリを作る（§10: 架空のタイトルと自作の短い素材だけ）。
-/// 画像はプログラムで描いた抽象的なグラデーション。動画・音声・EXE はダミーのバイト列で、実行もしない。
+/// 画像はプログラムで描いた抽象的なグラデーション。アニメ 2 話と音声作品 1 件は再生できる本物の短い素材（試験パターンと正弦波）、
+/// ほかの動画・音声・EXE はダミーのバイト列（再生すると「壊れている」になる）で、実行もしない。
 /// </summary>
 public static class DemoLibrary
 {
@@ -27,8 +29,8 @@ public static class DemoLibrary
         File(root, @"70_youtube\27 旅行\20240105 - 架空の旅行記 [abcDEF12345].mp4", 52_000);
         File(root, @"70_youtube\27 旅行\20240105 - 架空の旅行記 [abcDEF12345].info.json", 8_000);
         Image(root, @"70_youtube\27 旅行\20240105 - 架空の旅行記 [abcDEF12345].jpg", 640, 360, seed: 1);
-        File(root, @"20_anime\架空アニメ\架空アニメ - 01.mkv", 310_000);
-        File(root, @"20_anime\架空アニメ\架空アニメ - 02.mkv", 305_000);
+        Media(root, @"20_anime\架空アニメ\架空アニメ - 01.mkv", hue: 0, tone: 440);
+        Media(root, @"20_anime\架空アニメ\架空アニメ - 02.mkv", hue: 120, tone: 523);
 
         Zip(root, @"30_manga\架空作者 (架空サークル)\202401 架空のまんが 第1巻.zip", seed: 2, "001.png", "002.png", "003.png");
         Zip(root, @"30_manga\架空作者 (架空サークル)\202402 架空のまんが 第2巻.cbz", seed: 3, "001.png", "002.png");
@@ -36,8 +38,8 @@ public static class DemoLibrary
             pdf.Write(Pdf(pages: 4, seed: 11, size: 15_000));
 
         Image(root, @"40_voice\[RJ00000001] 架空の音声作品\cover.jpg", 480, 480, seed: 4);
-        File(root, @"40_voice\[RJ00000001] 架空の音声作品\mp3\01 はじまり.mp3", 90_000);
-        File(root, @"40_voice\[RJ00000001] 架空の音声作品\mp3\02 おわり.mp3", 80_000);
+        Media(root, @"40_voice\[RJ00000001] 架空の音声作品\mp3\01 はじまり.mp3", hue: 0, tone: 330);
+        Media(root, @"40_voice\[RJ00000001] 架空の音声作品\mp3\02 おわり.mp3", hue: 0, tone: 392);
         File(root, @"40_voice\単体\架空サークル - 20240301 - 架空の朗読 [V0001].mp3", 60_000);
         File(root, @"40_voice\RJ00000003 架空の動画作品\本編.mp4", 70_000);
         File(root, @"40_voice\RJ00000003 架空の動画作品\おまけ\特典.mp4", 20_000);
@@ -101,6 +103,44 @@ public static class DemoLibrary
         var bare = Build(0);
         return Encoding.ASCII.GetBytes(size > bare.Length + 2 ? Build(size - bare.Length - 2) : bare);
     }
+
+    private static readonly Dictionary<(string, int, double), byte[]> MediaCache = [];
+    private static readonly Lock MediaGate = new();
+
+    /// <summary>
+    /// 再生できる本物の短い動画・音声（3 秒。試験パターンと正弦波を mpv で書き出す）。
+    /// 同じ形式・色・音のものは、プロセスの中で一度だけ作って使い回す。
+    /// </summary>
+    private static void Media(string root, string relativePath, int hue, double tone)
+    {
+        var extension = Path.GetExtension(relativePath).ToLowerInvariant();
+        byte[] bytes;
+        lock (MediaGate)
+        {
+            if (!MediaCache.TryGetValue((extension, hue, tone), out bytes!))
+            {
+                var temp = Path.Combine(Path.GetTempPath(), $"mediashelf-demo-{Guid.NewGuid():N}{extension}");
+                try
+                {
+                    if (FileClassifierIsAudio(extension))
+                        TestMedia.WriteAudio(temp, tone: tone);
+                    else
+                        TestMedia.WriteVideo(temp, hue: hue, tone: tone);
+                    bytes = System.IO.File.ReadAllBytes(temp);
+                }
+                finally
+                {
+                    System.IO.File.Delete(temp);
+                }
+                MediaCache[(extension, hue, tone)] = bytes;
+            }
+        }
+        using var stream = Create(root, relativePath);
+        stream.Write(bytes);
+    }
+
+    private static bool FileClassifierIsAudio(string extension) =>
+        MediaShelf.Core.Model.FileClassifier.Classify("x" + extension) == MediaShelf.Core.Model.FileCategory.Audio;
 
     /// <summary>指定サイズのダミーファイル（先頭の目印以外はゼロ。容量を食わないよう小さくする）。</summary>
     private static void File(string root, string relativePath, long size, string marker = "MEDIASHELF-DEMO")

@@ -427,6 +427,11 @@
             <ColumnDefinition Width="232" />
             <ColumnDefinition Width="*" />
         </Grid.ColumnDefinitions>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <!-- 音声のミニプレイヤー（ビューアを開いていても隠れない） -->
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
 
         <!-- サイドバー -->
         <Border Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,1,0">
@@ -492,7 +497,7 @@
 
         <!-- メイン -->
         <DockPanel Grid.Column="1">
-            <!-- 状態表示（ミニプレイヤーは P2 でこの位置に置く） -->
+            <!-- 状態表示 -->
             <Border DockPanel.Dock="Bottom" Height="36" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0">
                 <StackPanel Orientation="Horizontal" Margin="24,0" VerticalAlignment="Center">
                     <Ellipse Width="7" Height="7" Fill="{StaticResource AccentGradient}" VerticalAlignment="Center" />
@@ -969,5 +974,13 @@
         <!-- アプリ内のビューア（マンガ・画像）。開いている間は一覧の上に重ねる -->
         <views:ViewerView x:Name="Viewer" Grid.ColumnSpan="2" DataContext="{Binding Viewer}"
                           Visibility="{Binding DataContext.IsViewerOpen, RelativeSource={RelativeSource AncestorType=UserControl, AncestorLevel=1}, Converter={StaticResource BoolToVisibility}}" />
+
+        <!-- 動画のプレイヤー。映像のウィンドウを使い回すため、閉じても画面には置いたままにする -->
+        <views:PlayerView x:Name="VideoPlayer" Grid.ColumnSpan="2" DataContext="{Binding Player}"
+                          Visibility="{Binding DataContext.IsVideoOpen, RelativeSource={RelativeSource AncestorType=UserControl, AncestorLevel=1}, Converter={StaticResource BoolToVisibility}}" />
+
+        <!-- 音声のミニプレイヤー -->
+        <views:MiniPlayerView Grid.Row="1" Grid.ColumnSpan="2" DataContext="{Binding Player}"
+                              Visibility="{Binding DataContext.IsMiniPlayerVisible, RelativeSource={RelativeSource AncestorType=UserControl, AncestorLevel=1}, Converter={StaticResource BoolToVisibility}}" />
     </Grid>
 </UserControl>

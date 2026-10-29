@@ -15,17 +15,33 @@ public partial class ShellView : UserControl
         var version = typeof(ShellView).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "?";
         // ビルドメタデータ（+コミットハッシュ）は表示しない
         VersionText.Text = "v" + version.Split('+')[0];
+        // 映像のウィンドウができたら、mpv に渡せるようにする
+        VideoPlayer.VideoSurface.HandleCreated += handle =>
+        {
+            _videoWindow = handle;
+            if (DataContext is ShellViewModel shell)
+                shell.VideoWindow = handle;
+        };
+        VideoPlayer.FullScreenRequested += ToggleFullScreen;
         DataContextChanged += (_, e) =>
         {
             if (e.NewValue is ShellViewModel shell)
+            {
                 shell.PropertyChanged += OnShellChanged;
+                shell.VideoWindow = _videoWindow;
+            }
         };
     }
 
-    /// <summary>ビューアを閉じたら全画面を戻す。</summary>
+    private nint _videoWindow;
+
+    /// <summary>ビューア・動画のプレイヤーを閉じたら全画面を戻す。</summary>
     private void OnShellChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(ShellViewModel.IsViewerOpen) && sender is ShellViewModel { IsViewerOpen: false } && IsFullScreen)
+        if (sender is not ShellViewModel shell || !IsFullScreen)
+            return;
+        if ((e.PropertyName == nameof(ShellViewModel.IsViewerOpen) && !shell.IsViewerOpen)
+            || (e.PropertyName == nameof(ShellViewModel.IsVideoOpen) && !shell.IsVideoOpen))
             ToggleFullScreen();
     }
 
@@ -38,6 +54,17 @@ public partial class ShellView : UserControl
         if (DataContext is not ShellViewModel shell)
             return;
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (shell.Player is { } player && OnMediaKey(shell, player, key))
+        {
+            e.Handled = true;
+            return;
+        }
+        if (shell.IsVideoOpen && shell.Player is { } video)
+        {
+            OnPlayerKey(shell, video, key);
+            e.Handled = true; // 動画を開いている間は一覧を操作しない
+            return;
+        }
         if (shell.Viewer is { } viewer)
         {
             OnViewerKey(shell, viewer, key);
@@ -90,6 +117,52 @@ public partial class ShellView : UserControl
             _ => null,
         };
         if (key == Key.F11 || (key == Key.Escape && IsFullScreen))
+            ToggleFullScreen();
+        else
+            command?.Execute(null);
+    }
+
+    /// <summary>キーボードのメディアキー（再生/一時停止・次・前・停止）。どの画面でも再生中のものを操作する。</summary>
+    private static bool OnMediaKey(ShellViewModel shell, PlayerViewModel player, Key key)
+    {
+        ICommand? command = key switch
+        {
+            Key.MediaPlayPause => player.TogglePauseCommand,
+            Key.MediaNextTrack => player.NextItemCommand,
+            Key.MediaPreviousTrack => player.PreviousItemCommand,
+            Key.MediaStop => shell.ClosePlayerCommand,
+            _ => null,
+        };
+        command?.Execute(null);
+        return command is not null;
+    }
+
+    /// <summary>
+    /// 動画のプレイヤーのキー操作。Space・K で再生/一時停止、←/→ で 10 秒戻る/進む、↑/↓ で音量、M で消音、
+    /// [ / ] で速度、PageUp/PageDown でチャプター、Ctrl+←/→ で前後の作品、F・F11 で全画面、Esc で全画面を戻す／閉じる。
+    /// </summary>
+    private void OnPlayerKey(ShellViewModel shell, PlayerViewModel player, Key key)
+    {
+        var ctrl = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
+        ICommand? command = key switch
+        {
+            Key.Escape when IsFullScreen => null,
+            Key.Escape => shell.ClosePlayerCommand,
+            Key.Space or Key.K => player.TogglePauseCommand,
+            Key.Left when ctrl => player.PreviousWorkCommand,
+            Key.Right when ctrl => player.NextWorkCommand,
+            Key.Left => player.SeekBackwardCommand,
+            Key.Right => player.SeekForwardCommand,
+            Key.Up => player.VolumeUpCommand,
+            Key.Down => player.VolumeDownCommand,
+            Key.M => player.ToggleMuteCommand,
+            Key.OemOpenBrackets => player.SlowerCommand,
+            Key.OemCloseBrackets => player.FasterCommand,
+            Key.PageUp => player.PreviousChapterCommand,
+            Key.PageDown => player.NextChapterCommand,
+            _ => null,
+        };
+        if (key is Key.F11 or Key.F || (key == Key.Escape && IsFullScreen))
             ToggleFullScreen();
         else
             command?.Execute(null);

@@ -1,0 +1,129 @@
+<UserControl x:Class="MediaShelf.App.Views.MiniPlayerView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- 音声のミニプレイヤー（仮 UI）。画面の一番下に常に出し、一覧やマンガを見ている間も操作できる -->
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="../Themes/Theme.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+            <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
+            <Style x:Key="IconButton" TargetType="Button" BasedOn="{StaticResource GhostButton}">
+                <Setter Property="FontFamily" Value="{StaticResource IconFont}" />
+                <Setter Property="FontSize" Value="14" />
+                <Setter Property="Padding" Value="9,6" />
+                <Setter Property="Margin" Value="4,0,0,0" />
+            </Style>
+            <Style x:Key="TextButton" TargetType="Button" BasedOn="{StaticResource GhostButton}">
+                <Setter Property="FontSize" Value="12" />
+                <Setter Property="Padding" Value="9,6" />
+                <Setter Property="Margin" Value="4,0,0,0" />
+            </Style>
+        </ResourceDictionary>
+    </UserControl.Resources>
+    <Border Background="{StaticResource Surface2Brush}" BorderBrush="{StaticResource AccentBrush}" BorderThickness="0,2,0,0" Padding="16,8"
+            TextElement.FontFamily="{StaticResource UiFont}" TextElement.Foreground="{StaticResource TextBrush}">
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="300" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <!-- 作品と曲 -->
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Border Width="36" Height="36" CornerRadius="8" Background="{StaticResource AccentGradient}">
+                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8D6;" FontSize="16" Foreground="White"
+                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Border>
+                <StackPanel Margin="10,0,0,0" VerticalAlignment="Center" Width="246">
+                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}" />
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="{Binding ItemText}" FontSize="12" Foreground="{StaticResource MutedBrush}" Margin="0,0,8,0" />
+                        <TextBlock Text="{Binding ItemTitle}" FontSize="12" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis" MaxWidth="200" />
+                    </StackPanel>
+                </StackPanel>
+            </StackPanel>
+
+            <!-- 再生の操作と位置 -->
+            <DockPanel Grid.Column="1" Margin="12,0" VerticalAlignment="Center">
+                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
+                    <Button Style="{StaticResource IconButton}" Margin="0" Command="{Binding PreviousItemCommand}" Content="&#xE892;" ToolTip="前の曲・曲の先頭へ" />
+                    <Button Command="{Binding TogglePauseCommand}" ToolTip="再生 / 一時停止" Width="40">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource IconButton}">
+                                <Setter Property="Content" Value="&#xE769;" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsPaused}" Value="True">
+                                        <Setter Property="Content" Value="&#xE768;" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding IsFinished}" Value="True">
+                                        <Setter Property="Content" Value="&#xE72C;" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                    <Button Style="{StaticResource IconButton}" Command="{Binding NextItemCommand}" Content="&#xE893;" ToolTip="次の曲" />
+                </StackPanel>
+                <TextBlock DockPanel.Dock="Right" Margin="10,0,0,0" Text="{Binding TimeText}" FontSize="12" VerticalAlignment="Center"
+                           Foreground="{StaticResource MutedBrush}" />
+                <StackPanel VerticalAlignment="Center" Margin="12,0,0,0">
+                    <Slider Style="{StaticResource PlayerSlider}" Minimum="0" Maximum="{Binding SeekMaximum}" Value="{Binding SeekPosition, Mode=TwoWay}"
+                            ToolTip="再生位置" />
+                    <TextBlock Text="{Binding Error}" Foreground="{StaticResource DangerBrush}" FontSize="12" TextTrimming="CharacterEllipsis">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Error}" Value="{x:Null}">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </StackPanel>
+            </DockPanel>
+
+            <!-- 曲の一覧・繰り返し・速度・音量・閉じる -->
+            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button Style="{StaticResource TextButton}" Click="OnTracksClick" Content="曲の一覧" ToolTip="曲を選んで再生する"
+                        Visibility="{Binding HasManyItems, Converter={StaticResource BoolToVisibility}}" />
+                <Button Command="{Binding CycleRepeatCommand}" ToolTip="{Binding RepeatText}">
+                    <Button.Style>
+                        <Style TargetType="Button" BasedOn="{StaticResource IconButton}">
+                            <Setter Property="Content" Value="&#xE8EE;" />
+                            <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Repeat}" Value="All">
+                                    <Setter Property="Foreground" Value="{StaticResource Accent2Brush}" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding Repeat}" Value="One">
+                                    <Setter Property="Content" Value="&#xE8ED;" />
+                                    <Setter Property="Foreground" Value="{StaticResource Accent2Brush}" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                </Button>
+                <Button Style="{StaticResource TextButton}" Command="{Binding CycleSpeedCommand}" Content="{Binding SpeedText}" MinWidth="52"
+                        ToolTip="再生速度（押すたびに速く。右クリックで等速）" MouseRightButtonUp="OnSpeedReset" />
+                <Button Command="{Binding ToggleMuteCommand}" ToolTip="消音" Margin="10,0,0,0">
+                    <Button.Style>
+                        <Style TargetType="Button" BasedOn="{StaticResource IconButton}">
+                            <Setter Property="Content" Value="&#xE767;" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsMuted}" Value="True">
+                                    <Setter Property="Content" Value="&#xE74F;" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                </Button>
+                <Slider Style="{StaticResource PlayerSlider}" Width="90" Margin="8,0,0,0" Minimum="0" Maximum="100" VerticalAlignment="Center"
+                        Value="{Binding Volume, Mode=TwoWay}" ToolTip="音量" />
+                <Button Style="{StaticResource IconButton}" Margin="12,0,0,0" Command="{Binding CloseCommand}" Content="&#xE711;" ToolTip="再生をやめる" />
+            </StackPanel>
+        </Grid>
+    </Border>
+</UserControl>

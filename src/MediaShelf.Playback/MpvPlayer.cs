@@ -1,0 +1,381 @@
+using System.Globalization;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+
+namespace MediaShelf.Playback;
+
+/// <summary>
+/// libmpv で再生する（ADR 0001）。mpv は渡されたウィンドウ（HWND）に自分で描く。ウィンドウがなければ映像は出さない。
+/// 安全のため、mpv の設定ファイル・スクリプト・yt-dlp・続きからの記録（watch_later）は使わない。続きからはアプリの DB で持つ。
+/// イベントは専用のスレッドで受け、UI スレッドを止めない。命令は非同期で送る（順番どおりに処理される）。
+/// </summary>
+public sealed class MpvPlayer : IMediaPlayer
+{
+    private static readonly (string Name, LibMpv.Format Format)[] Observed =
+    [
+        ("time-pos", LibMpv.Format.Double),
+        ("duration", LibMpv.Format.Double),
+        ("pause", LibMpv.Format.Flag),
+        ("volume", LibMpv.Format.Double),
+        ("mute", LibMpv.Format.Flag),
+        ("speed", LibMpv.Format.Double),
+        ("eof-reached", LibMpv.Format.Flag),
+        ("track-list", LibMpv.Format.String),
+        ("chapter-list", LibMpv.Format.String),
+        ("chapter", LibMpv.Format.Int64),
+    ];
+
+    private readonly nint _handle;
+    private readonly Lock _gate = new(); // _handle を使う呼び出しと破棄を順番にする
+    private readonly TaskCompletionSource _closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private bool _disposed;
+    private bool _destroyed;
+    private bool _loaded;
+
+    private MpvPlayer(nint handle)
+    {
+        _handle = handle;
+        for (var i = 0; i < Observed.Length; i++)
+            LibMpv.mpv_observe_property(handle, (ulong)i + 1, Observed[i].Name, Observed[i].Format);
+        new Thread(RunEvents) { IsBackground = true, Name = "mpv events" }.Start();
+    }
+
+    public double Position { get; private set; }
+    public double? Duration { get; private set; }
+    public bool IsPaused { get; private set; }
+    public double Volume { get; private set; } = 100;
+    public bool IsMuted { get; private set; }
+    public double Speed { get; private set; } = 1;
+    public int? Chapter { get; private set; }
+    public IReadOnlyList<MediaTrack> Tracks { get; private set; } = [];
+    public IReadOnlyList<MediaChapter> Chapters { get; private set; } = [];
+
+    /// <summary>mpv を止めて破棄し終えたら完了する。</summary>
+    public Task Closed => _closed.Task;
+
+    public event Action? StateChanged;
+    public event Action? FileLoaded;
+    public event Action<PlaybackEnd>? Ended;
+
+    public static MpvPlayer Create(PlayerOptions options)
+    {
+        nint handle;
+        try
+        {
+            handle = LibMpv.mpv_create();
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
+        {
+            throw new PlaybackException("再生部品（libmpv-2.dll）を読み込めません。アプリを入れ直してください", ex);
+        }
+        if (handle == 0)
+            throw new PlaybackException("再生部品を起動できません");
+
+        try
+        {
+            foreach (var (name, value) in OptionsFor(options))
+            {
+                var result = LibMpv.mpv_set_option_string(handle, name, value);
+                if (result < 0)
+                    throw new PlaybackException($"再生部品の設定 {name} に失敗しました: {LibMpv.ErrorText(result)}");
+            }
+            var initialized = LibMpv.mpv_initialize(handle);
+            if (initialized < 0)
+                throw new PlaybackException($"再生部品を起動できません: {LibMpv.ErrorText(initialized)}");
+        }
+        catch
+        {
+            LibMpv.mpv_terminate_destroy(handle);
+            throw;
+        }
+        return new MpvPlayer(handle);
+    }
+
+    private static IEnumerable<(string Name, string Value)> OptionsFor(PlayerOptions options)
+    {
+        // 利用者の mpv の設定・スクリプト・外部プログラム（yt-dlp）を読まない／動かさない
+        yield return ("config", "no");
+        yield return ("load-scripts", "no");
+        yield return ("ytdl", "no");
+        yield return ("terminal", "no");
+        yield return ("osc", "no");
+        yield return ("input-default-bindings", "no");
+        yield return ("input-vo-keyboard", "no");
+        yield return ("input-cursor", "no");
+        yield return ("osd-level", "0");
+        // 続きからはアプリが DB で持つ（mpv の watch_later には書かない）
+        yield return ("resume-playback", "no");
+        yield return ("save-position-on-quit", "no");
+        // 最後まで再生したら最後のコマで止める（次の話・次の曲はアプリが決める）
+        yield return ("idle", "yes");
+        yield return ("keep-open", "yes");
+        // 「動画名.ja.ass」などの外部字幕を読み込む
+        yield return ("sub-auto", "fuzzy");
+        yield return ("volume-max", "100");
+        yield return ("volume", Number(Math.Clamp(options.Volume, 0, 100)));
+        yield return ("speed", Number(options.Speed));
+        if (!options.AudioOutput)
+            yield return ("ao", "null");
+        if (!options.VideoEnabled)
+        {
+            yield return ("vid", "no"); // 音声のカバー画像も出さない
+            yield return ("vo", "null");
+        }
+        else if (options.VideoWindow == 0)
+        {
+            yield return ("vo", "null"); // mpv が自分のウィンドウを開かないようにする
+        }
+        else
+        {
+            yield return ("wid", ((long)options.VideoWindow).ToString(CultureInfo.InvariantCulture));
+            yield return ("hwdec", "auto-safe");
+        }
+        yield return ("force-window", "no");
+    }
+
+    public void Load(string path, double start = 0, bool paused = false)
+    {
+        _loaded = false;
+        Send("set", "pause", paused ? "yes" : "no");
+        Send("loadfile", path, "replace", "-1", "start=" + Number(Math.Max(0, start)));
+    }
+
+    public void SetPaused(bool paused) => Send("set", "pause", paused ? "yes" : "no");
+
+    public void Seek(double seconds) => Send("seek", Number(Math.Max(0, seconds)), "absolute+exact");
+
+    public void SetVolume(double volume) => Send("set", "volume", Number(Math.Clamp(volume, 0, 100)));
+
+    public void SetMuted(bool muted) => Send("set", "mute", muted ? "yes" : "no");
+
+    public void SetSpeed(double speed) => Send("set", "speed", Number(speed));
+
+    public void SelectTrack(TrackKind kind, long? id) =>
+        Send("set", kind switch { TrackKind.Video => "vid", TrackKind.Audio => "aid", _ => "sid" },
+            id?.ToString(CultureInfo.InvariantCulture) ?? "no");
+
+    public void SetChapter(int index) => Send("set", "chapter", index.ToString(CultureInfo.InvariantCulture));
+
+    public bool SaveFrame(string path)
+    {
+        lock (_gate)
+        {
+            if (_disposed)
+                return false;
+            if (LibMpv.Command(_handle, wait: true, ["screenshot-to-file", path, "video"]) < 0)
+                return false;
+        }
+        return File.Exists(path);
+    }
+
+    /// <summary>止めて破棄する（破棄はイベントのスレッドで行う。終わりは Closed で待てる）。</summary>
+    public void Dispose()
+    {
+        lock (_gate)
+        {
+            if (_disposed)
+                return;
+            _disposed = true;
+            if (!_destroyed)
+                LibMpv.Command(_handle, wait: false, ["quit"]);
+        }
+    }
+
+    private void Send(params string[] args)
+    {
+        lock (_gate)
+        {
+            if (!_disposed)
+                LibMpv.Command(_handle, wait: false, args);
+        }
+    }
+
+    private static string Number(double value) => value.ToString("0.###", CultureInfo.InvariantCulture);
+
+    private void RunEvents()
+    {
+        try
+        {
+            while (true)
+            {
+                var e = Marshal.PtrToStructure<LibMpv.Event>(LibMpv.mpv_wait_event(_handle, -1));
+                if (e.EventId == LibMpv.EventId.Shutdown)
+                    break;
+                switch (e.EventId)
+                {
+                    case LibMpv.EventId.PropertyChange:
+                        OnProperty(e.ReplyUserdata, Marshal.PtrToStructure<LibMpv.EventProperty>(e.Data));
+                        break;
+                    case LibMpv.EventId.StartFile:
+                        _loaded = false;
+                        break;
+                    case LibMpv.EventId.FileLoaded:
+                        _loaded = true;
+                        Raise(FileLoaded);
+                        break;
+                    case LibMpv.EventId.EndFile:
+                        var end = Marshal.PtrToStructure<LibMpv.EventEndFile>(e.Data);
+                        if (end.Reason == LibMpv.EndFileReason.Error)
+                            Raise(Ended, new PlaybackEnd(PlaybackEndReason.Failed, Describe(end.Error)));
+                        break;
+                }
+            }
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                _disposed = true;
+                _destroyed = true;
+                LibMpv.mpv_terminate_destroy(_handle);
+            }
+            _closed.TrySetResult();
+        }
+    }
+
+    private void OnProperty(ulong id, LibMpv.EventProperty property)
+    {
+        if (id == 0 || id > (ulong)Observed.Length)
+            return;
+        var name = Observed[id - 1].Name;
+        var has = property.Format != LibMpv.Format.None && property.Data != 0;
+        switch (name)
+        {
+            case "time-pos":
+                Position = has ? ReadDouble(property.Data) : 0;
+                break;
+            case "duration":
+                Duration = has ? ReadDouble(property.Data) : null;
+                break;
+            case "pause":
+                IsPaused = has && Marshal.ReadInt32(property.Data) != 0;
+                break;
+            case "volume":
+                if (has)
+                    Volume = ReadDouble(property.Data);
+                break;
+            case "mute":
+                IsMuted = has && Marshal.ReadInt32(property.Data) != 0;
+                break;
+            case "speed":
+                if (has)
+                    Speed = ReadDouble(property.Data);
+                break;
+            case "chapter":
+                Chapter = has && Marshal.ReadInt64(property.Data) is var chapter and >= 0 ? (int)chapter : null;
+                break;
+            case "track-list":
+                Tracks = has ? ParseTracks(ReadString(property.Data)) : [];
+                break;
+            case "chapter-list":
+                Chapters = has ? ParseChapters(ReadString(property.Data)) : [];
+                break;
+            case "eof-reached":
+                // keep-open なので最後まで来ると止まり eof-reached が立つ
+                if (has && Marshal.ReadInt32(property.Data) != 0 && _loaded)
+                    Raise(Ended, new PlaybackEnd(PlaybackEndReason.Finished));
+                break;
+        }
+        Raise(StateChanged);
+    }
+
+    private static double ReadDouble(nint data) => BitConverter.Int64BitsToDouble(Marshal.ReadInt64(data));
+
+    private static string? ReadString(nint data) => Marshal.PtrToStringUTF8(Marshal.ReadIntPtr(data));
+
+    /// <summary>mpv の track-list（JSON）。音声ファイルのカバー画像は映像トラックとして数えない。</summary>
+    internal static IReadOnlyList<MediaTrack> ParseTracks(string? json)
+    {
+        if (string.IsNullOrEmpty(json))
+            return [];
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            var tracks = new List<MediaTrack>();
+            foreach (var track in document.RootElement.EnumerateArray())
+            {
+                TrackKind? kind = Text(track, "type") switch
+                {
+                    "video" when !Flag(track, "albumart") => TrackKind.Video,
+                    "audio" => TrackKind.Audio,
+                    "sub" => TrackKind.Subtitle,
+                    _ => null,
+                };
+                if (kind is null || !track.TryGetProperty("id", out var id) || !id.TryGetInt64(out var number))
+                    continue;
+                tracks.Add(new MediaTrack(number, kind.Value, Text(track, "title"), Text(track, "lang"), Text(track, "codec"),
+                    Flag(track, "external"), Flag(track, "selected")));
+            }
+            return tracks;
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+    }
+
+    internal static IReadOnlyList<MediaChapter> ParseChapters(string? json)
+    {
+        if (string.IsNullOrEmpty(json))
+            return [];
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            return document.RootElement.EnumerateArray()
+                .Select((c, i) => new MediaChapter(i, Text(c, "title"),
+                    c.TryGetProperty("time", out var time) && time.TryGetDouble(out var seconds) ? seconds : 0))
+                .ToList();
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+    }
+
+    private static string? Text(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+
+    private static bool Flag(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.True;
+
+    /// <summary>mpv のエラー番号を利用者向けの文にする（client.h の mpv_error）。</summary>
+    internal static string Describe(int error) => error switch
+    {
+        -13 => "ファイルを読み込めませんでした",
+        -14 => "音声を出力できません（再生する機器を確かめてください）",
+        -15 => "映像を出力できません",
+        -16 => "再生できる映像・音声がありません",
+        -17 => "対応していない形式か、ファイルが壊れています",
+        -18 => "対応していない形式です",
+        _ => $"再生できません（{LibMpv.ErrorText(error)}）",
+    };
+
+    private static void Raise(Action? handler)
+    {
+        try
+        {
+            handler?.Invoke();
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
+        {
+            // 受け手（画面）が閉じた後に届いたイベントは捨てる
+        }
+    }
+
+    private static void Raise<T>(Action<T>? handler, T value)
+    {
+        try
+        {
+            handler?.Invoke(value);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
+        {
+            // 受け手（画面）が閉じた後に届いたイベントは捨てる
+        }
+    }
+}
+
+public sealed class MpvPlayerFactory : IMediaPlayerFactory
+{
+    public IMediaPlayer Create(PlayerOptions options) => MpvPlayer.Create(options);
+}

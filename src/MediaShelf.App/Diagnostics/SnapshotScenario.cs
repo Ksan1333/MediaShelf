@@ -6,6 +6,7 @@ using System.Windows.Threading;
 using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Model;
 using MediaShelf.Platform;
+using MediaShelf.Playback;
 
 namespace MediaShelf.App.Diagnostics;
 
@@ -65,7 +66,7 @@ public static class SnapshotScenario
                 _ => null,
             };
             var shell = new ShellViewModel(library, new ShellFileOpener(_ => null), dialogs ?? (IDialogService)new WpfDialogService(),
-                new ThumbnailService(Path.Combine(data, "thumbs"), shellThumbnails));
+                new ThumbnailService(Path.Combine(data, "thumbs"), shellThumbnails), players: new HeadlessPlayers());
             shell.CardSize = options.CardSize;
             shell.GroupBy = options.GroupBy;
             shell.IsGridView = !options.List;
@@ -100,6 +101,10 @@ public static class SnapshotScenario
             if (options.Open is { } open)
                 OpenViewer(shell, open, options.OpenNext);
             SnapshotRenderer.RenderToPng(new ShellView { DataContext = shell }, options.Width, options.Height, options.Scale, options.OutputPath);
+            // 映像の部分は画面画像に写らない（mpv が別のウィンドウに描く）ので、mpv が書き出したコマを隣に保存する（§7.3）
+            if (shell.Player is { IsVideo: true } video)
+                video.SaveFrame(Path.ChangeExtension(options.OutputPath, ".frame.png"));
+            shell.StopPlaybackForExit();
         }
         finally
         {
@@ -108,16 +113,46 @@ public static class SnapshotScenario
         }
     }
 
-    /// <summary>タイトルに open を含む作品をアプリ内のビューアで開き、ページを読み終えるまで待つ。</summary>
+    /// <summary>
+    /// タイトルに open を含む作品をアプリ内で開く。ビューアはページを読み終えるまで待つ（next ページ送る）。
+    /// プレイヤーは読み込みを待ち、next 秒の位置で一時停止する。
+    /// </summary>
     private static void OpenViewer(ShellViewModel shell, string open, int next)
     {
         var row = shell.Works.FirstOrDefault(w => w.Title.Contains(open, StringComparison.Ordinal))
             ?? throw new InvalidOperationException("--open の作品が一覧にありません: " + open);
         Wait(shell.OpenCommand.ExecuteAsync(row));
+        if (shell.Player is { } player)
+        {
+            WaitUntil(() => !player.IsLoading);
+            if (next > 0)
+                player.Seek(next);
+            player.TogglePause();
+            WaitUntil(() => player.IsPaused && player.Position >= next);
+            return;
+        }
         var viewer = shell.Viewer ?? throw new InvalidOperationException("ビューアで開けませんでした: " + shell.StatusText);
         for (var i = 0; i < next; i++)
             viewer.Next();
         Wait(viewer.LoadTask);
+    }
+
+    /// <summary>条件が満たされるまで（最大 20 秒）、このスレッドのメッセージを回して待つ。</summary>
+    private static void WaitUntil(Func<bool> condition)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(20);
+        while (!condition())
+        {
+            if (DateTime.UtcNow > deadline)
+                throw new TimeoutException("再生の準備が終わりませんでした");
+            Wait(Task.Delay(30));
+        }
+    }
+
+    /// <summary>画面書き出し用: ウィンドウも音も出さないプレイヤー。</summary>
+    private sealed class HeadlessPlayers : IMediaPlayerFactory
+    {
+        public IMediaPlayer Create(PlayerOptions options) => MpvPlayer.Create(options with { VideoWindow = 0, AudioOutput = false });
     }
 
     /// <summary>裏の処理が終わるまで、このスレッドのメッセージを回して待つ。</summary>

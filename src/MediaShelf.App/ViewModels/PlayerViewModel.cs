@@ -1,0 +1,473 @@
+using System.Globalization;
+using System.Windows.Threading;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using MediaShelf.App.Services;
+using MediaShelf.Playback;
+
+namespace MediaShelf.App.ViewModels;
+
+/// <summary>音声の繰り返し（§5.6）。</summary>
+public enum RepeatMode { Off, All, One }
+
+/// <summary>
+/// アプリ内のプレイヤー（§5.4 動画 / §5.6 音声）。1 つの作品の動画・音声を Items の順に再生する。
+/// 再生のスレッドから届く状態は UI スレッドへまとめて移す（位置は 1 コマごとに届くので、溜まった分は 1 回にまとめる）。
+/// 続きから: 再生中は 5 秒ごと・一時停止・曲の切り替えで位置を知らせる（ProgressChanged）。最後まで再生したら先頭を知らせる。
+/// 最後まで再生したら、次の曲（話）へ進む。次の作品へは自動では進まない（§5.4 自動連続再生は既定で無効）。
+/// </summary>
+public sealed partial class PlayerViewModel : ObservableObject, IDisposable
+{
+    public static readonly IReadOnlyList<double> SpeedSteps = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
+    public const double SeekStep = 10;
+    public const double VolumeStep = 5;
+    private const double SaveInterval = 5;
+    /// <summary>前の曲へ: これより進んでいたら曲の先頭へ戻す（音楽プレイヤーと同じ）。</summary>
+    private const double RestartThreshold = 3;
+
+    private readonly IMediaPlayer _player;
+    private readonly SynchronizationContext? _ui;
+    private int _syncPending;
+    private bool _syncing;
+    private bool _disposed;
+    private double _lastReported = double.NaN;
+
+    public PlayerViewModel(IMediaPlayer player, string title, IReadOnlyList<PlaylistItem> items, bool isVideo, int startIndex = 0, double startSeconds = 0)
+    {
+        _player = player;
+        // UI スレッド（WPF のディスパッチャー）で作ったときだけ、知らせをそこへ移す。それ以外（テスト）はその場で処理する
+        _ui = SynchronizationContext.Current as DispatcherSynchronizationContext;
+        Title = title;
+        Items = items;
+        IsVideo = isVideo;
+        ItemTitle = "";
+        TimeText = "";
+        AudioTracks = [];
+        SubtitleTracks = [];
+        Chapters = [];
+        Volume = player.Volume;
+        Speed = player.Speed;
+        player.StateChanged += OnStateChanged;
+        player.FileLoaded += () => Post(OnLoaded);
+        player.Ended += end => Post(() => OnEnded(end));
+        Play(Math.Clamp(startIndex, 0, items.Count - 1), Math.Max(0, startSeconds));
+    }
+
+    /// <summary>作品のタイトル。</summary>
+    public string Title { get; }
+
+    public IReadOnlyList<PlaylistItem> Items { get; }
+
+    public bool IsVideo { get; }
+
+    public bool HasManyItems => Items.Count > 1;
+
+    /// <summary>続きからに保存する位置（最後まで再生したら先頭）。</summary>
+    public (int Index, double Seconds) ResumePoint => IsFinished ? (0, 0) : (Index, Position);
+
+    /// <summary>今の位置（index 番目の曲・話の seconds 秒）を保存してほしい。</summary>
+    public event Action<int, double>? ProgressChanged;
+
+    /// <summary>前後の作品（次の話など）を開く（+1 次・-1 前）。</summary>
+    public event Action<int>? WorkRequested;
+
+    /// <summary>音量を変えた（次の再生にも使うため設定に保存する）。</summary>
+    public event Action<double>? VolumeChanged;
+
+    public event Action? CloseRequested;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ItemText))]
+    public partial int Index { get; private set; }
+
+    /// <summary>今の曲・話の名前。</summary>
+    [ObservableProperty]
+    public partial string ItemTitle { get; private set; }
+
+    /// <summary>「2 / 5」。1 つだけなら空。</summary>
+    public string ItemText => HasManyItems ? $"{Index + 1} / {Items.Count}" : "";
+
+    [ObservableProperty]
+    public partial bool IsPaused { get; private set; }
+
+    [ObservableProperty]
+    public partial bool IsLoading { get; private set; }
+
+    /// <summary>最後まで再生し終えた。</summary>
+    [ObservableProperty]
+    public partial bool IsFinished { get; private set; }
+
+    /// <summary>開けなかったときの理由。</summary>
+    [ObservableProperty]
+    public partial string? Error { get; private set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SeekPosition))]
+    public partial double Position { get; private set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SeekMaximum))]
+    public partial double Duration { get; private set; }
+
+    /// <summary>「1:23 / 45:00」。</summary>
+    [ObservableProperty]
+    public partial string TimeText { get; private set; }
+
+    /// <summary>位置のスライダー。動かすとその位置へ移る。</summary>
+    public double SeekPosition
+    {
+        get => Position;
+        set
+        {
+            if (!_syncing && Math.Abs(value - Position) > 0.25)
+                Seek(value);
+        }
+    }
+
+    public double SeekMaximum => Math.Max(Duration, 0.001);
+
+    /// <summary>音量（0〜100）。スライダーで変えると再生にも反映する。</summary>
+    [ObservableProperty]
+    public partial double Volume { get; set; }
+
+    [ObservableProperty]
+    public partial bool IsMuted { get; private set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SpeedText))]
+    public partial double Speed { get; private set; }
+
+    public string SpeedText => Speed.ToString("0.##", CultureInfo.InvariantCulture) + "x";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(RepeatText))]
+    public partial RepeatMode Repeat { get; private set; }
+
+    public string RepeatText => Repeat switch
+    {
+        RepeatMode.All => "全曲を繰り返す",
+        RepeatMode.One => "1 曲を繰り返す",
+        _ => "繰り返しなし",
+    };
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasManyAudioTracks))]
+    public partial IReadOnlyList<MediaTrack> AudioTracks { get; private set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSubtitles))]
+    public partial IReadOnlyList<MediaTrack> SubtitleTracks { get; private set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasChapters))]
+    public partial IReadOnlyList<MediaChapter> Chapters { get; private set; }
+
+    [ObservableProperty]
+    public partial int? Chapter { get; private set; }
+
+    public bool HasManyAudioTracks => AudioTracks.Count > 1;
+
+    public bool HasSubtitles => SubtitleTracks.Count > 0;
+
+    public bool HasChapters => Chapters.Count > 0;
+
+    // ---- 操作 ----
+
+    [RelayCommand]
+    public void TogglePause()
+    {
+        if (IsFinished)
+        {
+            // 最後まで再生した後は、最初から
+            Play(0, 0);
+            return;
+        }
+        _player.SetPaused(!IsPaused);
+    }
+
+    public void Seek(double seconds)
+    {
+        IsFinished = false;
+        _player.Seek(Math.Clamp(seconds, 0, Duration > 0 ? Duration : double.MaxValue));
+    }
+
+    /// <summary>チャプターの一覧などから、その位置へ移る。</summary>
+    [RelayCommand]
+    private void SeekTo(double seconds) => Seek(seconds);
+
+    [RelayCommand]
+    private void SeekForward() => Seek(Position + SeekStep);
+
+    [RelayCommand]
+    private void SeekBackward() => Seek(Position - SeekStep);
+
+    [RelayCommand]
+    private void VolumeUp() => Volume = Math.Min(100, Volume + VolumeStep);
+
+    [RelayCommand]
+    private void VolumeDown() => Volume = Math.Max(0, Volume - VolumeStep);
+
+    partial void OnVolumeChanged(double value)
+    {
+        if (_syncing)
+            return;
+        _player.SetVolume(value);
+        VolumeChanged?.Invoke(value);
+    }
+
+    [RelayCommand]
+    private void ToggleMute() => _player.SetMuted(!IsMuted);
+
+    [RelayCommand]
+    private void Faster() => ChangeSpeed(+1);
+
+    [RelayCommand]
+    private void Slower() => ChangeSpeed(-1);
+
+    [RelayCommand]
+    private void ResetSpeed() => _player.SetSpeed(1);
+
+    /// <summary>押すたびに 1 段速くし、いちばん速いときは等速に戻す（ミニプレイヤーの速度ボタン）。</summary>
+    [RelayCommand]
+    private void CycleSpeed()
+    {
+        if (Speed >= SpeedSteps[^1])
+            _player.SetSpeed(1);
+        else
+            ChangeSpeed(+1);
+    }
+
+    private void ChangeSpeed(int delta)
+    {
+        var current = SpeedSteps.Select((s, i) => (s, i)).MinBy(x => Math.Abs(x.s - Speed)).i;
+        _player.SetSpeed(SpeedSteps[Math.Clamp(current + delta, 0, SpeedSteps.Count - 1)]);
+    }
+
+    [RelayCommand]
+    private void CycleRepeat() => Repeat = Repeat switch
+    {
+        RepeatMode.Off => RepeatMode.All,
+        RepeatMode.All => RepeatMode.One,
+        _ => RepeatMode.Off,
+    };
+
+    /// <summary>次の曲・話。最後なら、全曲の繰り返しのときだけ最初へ戻る。</summary>
+    [RelayCommand]
+    public void NextItem()
+    {
+        if (Index + 1 < Items.Count)
+            Play(Index + 1, 0);
+        else if (Repeat == RepeatMode.All && Items.Count > 1)
+            Play(0, 0);
+    }
+
+    /// <summary>前の曲・話。少し進んでいたら今の曲の先頭へ戻る。</summary>
+    [RelayCommand]
+    public void PreviousItem()
+    {
+        if (Position > RestartThreshold || Index == 0)
+            Seek(0);
+        else
+            Play(Index - 1, 0);
+    }
+
+    [RelayCommand]
+    private void PlayItem(PlaylistItem? item)
+    {
+        var index = item is null ? -1 : IndexOf(item);
+        if (index >= 0)
+            Play(index, 0);
+    }
+
+    private int IndexOf(PlaylistItem item)
+    {
+        for (var i = 0; i < Items.Count; i++)
+        {
+            if (ReferenceEquals(Items[i], item))
+                return i;
+        }
+        return -1;
+    }
+
+    /// <summary>トラックを選ぶ（null の字幕は「字幕なし」）。</summary>
+    [RelayCommand]
+    private void SelectTrack(MediaTrack? track)
+    {
+        if (track is not null)
+            _player.SelectTrack(track.Kind, track.Id);
+    }
+
+    [RelayCommand]
+    private void HideSubtitles() => _player.SelectTrack(TrackKind.Subtitle, null);
+
+    [RelayCommand]
+    private void NextChapter()
+    {
+        if (Chapters.Count > 0 && (Chapter ?? -1) + 1 < Chapters.Count)
+            _player.SetChapter((Chapter ?? -1) + 1);
+    }
+
+    [RelayCommand]
+    private void PreviousChapter()
+    {
+        if (Chapters.Count == 0)
+            return;
+        // チャプターの先頭から少し進んでいたらその先頭へ、そうでなければ前のチャプターへ
+        var current = Chapter ?? 0;
+        var restart = current < Chapters.Count && Position - Chapters[current].Time > RestartThreshold;
+        _player.SetChapter(Math.Max(0, restart ? current : current - 1));
+    }
+
+    [RelayCommand]
+    private void NextWork() => WorkRequested?.Invoke(+1);
+
+    [RelayCommand]
+    private void PreviousWork() => WorkRequested?.Invoke(-1);
+
+    [RelayCommand]
+    private void Close() => CloseRequested?.Invoke();
+
+    /// <summary>今のコマを画像に書き出す（画面書き出し・確認用）。</summary>
+    public bool SaveFrame(string path) => _player.SaveFrame(path);
+
+    public void Dispose()
+    {
+        if (_disposed)
+            return;
+        _disposed = true;
+        _player.Dispose();
+    }
+
+    // ---- 再生からの知らせ ----
+
+    private void Play(int index, double start)
+    {
+        if (Items.Count == 0)
+            return;
+        Index = index;
+        ItemTitle = Items[index].Title;
+        IsFinished = false;
+        IsLoading = true;
+        Error = null;
+        Position = start;
+        Duration = 0;
+        UpdateTime();
+        _player.Load(Items[index].Path, start);
+        Report(start);
+    }
+
+    private void OnStateChanged()
+    {
+        if (_ui is null)
+        {
+            Sync();
+            return;
+        }
+        // 溜まった知らせは 1 回にまとめて UI スレッドで読む
+        if (Interlocked.Exchange(ref _syncPending, 1) == 0)
+            _ui.Post(_ => Sync(), null);
+    }
+
+    private void Post(Action action)
+    {
+        if (_ui is null)
+            action();
+        else
+            _ui.Post(_ => action(), null);
+    }
+
+    private void Sync()
+    {
+        Interlocked.Exchange(ref _syncPending, 0);
+        if (_disposed)
+            return;
+        var wasPaused = IsPaused;
+        _syncing = true;
+        try
+        {
+            if (!IsLoading)
+                Position = _player.Position;
+            Duration = _player.Duration ?? 0;
+            IsPaused = _player.IsPaused;
+            Volume = _player.Volume;
+            IsMuted = _player.IsMuted;
+            Speed = _player.Speed;
+            Chapter = _player.Chapter;
+            var tracks = _player.Tracks;
+            if (!ReferenceEquals(tracks, _tracks))
+            {
+                _tracks = tracks;
+                AudioTracks = tracks.Where(t => t.Kind == TrackKind.Audio).ToList();
+                SubtitleTracks = tracks.Where(t => t.Kind == TrackKind.Subtitle).ToList();
+            }
+            if (!ReferenceEquals(_player.Chapters, Chapters))
+                Chapters = _player.Chapters;
+            UpdateTime();
+        }
+        finally
+        {
+            _syncing = false;
+        }
+        if (IsLoading || IsFinished)
+            return;
+        // 一時停止したとき・再生中は一定の間隔で、続きからの位置を知らせる
+        if ((IsPaused && !wasPaused) || (!IsPaused && !(Math.Abs(Position - _lastReported) < SaveInterval)))
+            Report(Position);
+    }
+
+    private IReadOnlyList<MediaTrack>? _tracks;
+
+    private void OnLoaded()
+    {
+        if (_disposed)
+            return;
+        IsLoading = false;
+        Sync();
+    }
+
+    private void OnEnded(PlaybackEnd end)
+    {
+        if (_disposed)
+            return;
+        IsLoading = false;
+        if (end.Reason == PlaybackEndReason.Failed)
+        {
+            Error = end.Error;
+            return;
+        }
+        if (Repeat == RepeatMode.One)
+        {
+            Seek(0);
+            _player.SetPaused(false);
+        }
+        else if (Index + 1 < Items.Count)
+        {
+            Play(Index + 1, 0);
+        }
+        else if (Repeat == RepeatMode.All)
+        {
+            Play(0, 0);
+        }
+        else
+        {
+            // 最後まで再生した: 次に開くときは最初から
+            IsFinished = true;
+            Report(0, index: 0);
+        }
+    }
+
+    private void Report(double seconds, int? index = null)
+    {
+        _lastReported = seconds;
+        ProgressChanged?.Invoke(index ?? Index, seconds);
+    }
+
+    private void UpdateTime() => TimeText = Duration > 0 ? $"{Clock(Position)} / {Clock(Duration)}" : Clock(Position);
+
+    /// <summary>「1:05」「1:02:03」。</summary>
+    public static string Clock(double seconds)
+    {
+        var time = TimeSpan.FromSeconds(Math.Max(0, Math.Floor(seconds)));
+        return time.TotalHours >= 1 ? $"{(int)time.TotalHours}:{time:mm\\:ss}" : $"{(int)time.TotalMinutes}:{time:ss}";
+    }
+}

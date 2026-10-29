@@ -24,6 +24,9 @@ public sealed record RootStatus(RootRecord Root, RootState State, string? Curren
 
 public sealed record AddRootResult(RootRecord? Root, string? Error);
 
+/// <summary>再生する 1 つのファイル。Title は作品の中での名前（フォルダーの作品では「mp3 / 01 はじまり」など）。</summary>
+public sealed record PlaylistItem(string Path, string Title);
+
 /// <summary>ルート登録・走査・作品一覧・作品のファイル操作をまとめる。UI に依存しない（非GUIテスト可能）。</summary>
 public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, DirectoryWalker walker,
     IRecycleBin? recycleBin = null, OperationJournal? journal = null)
@@ -133,6 +136,36 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
         {
             return (null, ex.Message);
         }
+    }
+
+    /// <summary>
+    /// 動画・音声を再生する順の一覧。ファイルの作品はそのファイル 1 つ、フォルダーの作品は中の動画（動画の作品）または音声（音声の作品）を
+    /// パスの自然順に並べる（mp3/ と wav/ のような同じ曲の別形式もそのまま並べる。まとめるのは §5.6 の今後の対応）。
+    /// </summary>
+    public (IReadOnlyList<PlaylistItem>? Items, string? Error) OpenPlaylist(WorkSummary work, IReadOnlyList<RootStatus> roots)
+    {
+        if (RootPathOf(work, roots) is not { } rootPath)
+            return (null, "ドライブが接続されていません");
+        if (work.Unit == WorkUnit.File)
+        {
+            var path = Path.Combine(rootPath, work.SourcePath);
+            return File.Exists(path)
+                ? ([new PlaylistItem(path, Path.GetFileNameWithoutExtension(work.SourcePath))], null)
+                : (null, "ファイルが見つかりません。再走査してください");
+        }
+        var category = work.Kind == MediaKind.Audio ? FileCategory.Audio : FileCategory.Video;
+        var folder = work.SourcePath.Length == 0 ? "" : work.SourcePath + Path.DirectorySeparatorChar;
+        var items = AssetPaths(work)
+            .Where(p => FileClassifier.Classify(p) == category)
+            .Order(NaturalStringComparer.Instance)
+            .Select(p => new PlaylistItem(Path.Combine(rootPath, p),
+                // 日本語のフォントでは「\」が「¥」に見えるので、区切りは「 / 」で見せる
+                Path.ChangeExtension(p.StartsWith(folder, StringComparison.OrdinalIgnoreCase) ? p[folder.Length..] : p, null)
+                    .Replace(Path.DirectorySeparatorChar.ToString(), " / ", StringComparison.Ordinal)))
+            .ToList();
+        return items.Count == 0
+            ? (null, work.Kind == MediaKind.Audio ? "フォルダーの中に音声がありません" : "フォルダーの中に動画がありません")
+            : (items, null);
     }
 
     public WorkProgress? GetProgress(WorkSummary work) => store.GetProgress(work.Id);

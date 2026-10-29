@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2026-10-29 v0.10.0 P2-3 動画・音声をアプリ内で再生する - MediaShelf 開発ログ</title>
+<link rel="stylesheet" href="devlog.css">
+</head>
+<body>
+<main>
+  <nav class="crumbs"><a href="index.html">開発ログ一覧</a></nav>
+  <h1>v0.10.0 P2-3 動画・音声をアプリ内で再生する</h1>
+  <p class="meta">2026-10-29</p>
+
+  <section>
+    <h2>目的</h2>
+    <ul>
+      <li>v0.9.0 への回答: PDF は OK。P2-3 へ進む。</li>
+      <li>動画・アニメ・音声作品を、外のアプリではなく MediaShelf の中で再生する（仕様 §5.4 / §5.6）。</li>
+      <li>決めてある方針: libmpv（公式の LGPL 版を特定のビルドに固定）、続きから、ミニプレイヤー、二重再生をしない。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>画面画像（架空のデータ、ウィンドウを表示せずに書き出したもの）</h2>
+    <figure><img src="img/2026-10-29-v0100-audio.png" alt="音声のミニプレイヤー"><figcaption>音声作品を再生中。画面の一番下がミニプレイヤーで、一覧を見ながら操作できる（1 / 2 曲目、0:01）</figcaption></figure>
+    <figure><img src="img/2026-10-29-v0100-video.png" alt="動画のプレイヤー"><figcaption>動画のプレイヤー。映像は mpv が別の子ウィンドウに描くため、この画像では黒くなる（下の画像が mpv の書き出したコマ）</figcaption></figure>
+    <figure><img src="img/2026-10-29-v0100-video.frame.png" alt="mpv が書き出したコマ"><figcaption>同じ時点（1 秒）で mpv が書き出したコマ。架空のアニメ（FFmpeg の試験パターン）</figcaption></figure>
+  </section>
+
+  <section>
+    <h2>使った部品（公式で版とライセンスを確認）</h2>
+    <table>
+      <thead><tr><th>部品</th><th>版</th><th>ライセンス</th><th>メモ</th></tr></thead>
+      <tbody>
+        <tr><td>libmpv（mpv 公式の開発ビルド、LGPL 版）</td><td>v0.41.0-1346-gdc4b285c9（2026-10-28 ビルド）</td><td>LGPLv3</td><td>安定版には libmpv が付かないため、決めてあった入手元 A。毎日差し替わるので、このリポジトリの依存用 Release に保管して固定した</td></tr>
+        <tr><td>同梱の FFmpeg</td><td>git-2026-10-28-28fda48</td><td>LGPLv3</td><td>GPL の部品（x264 など）は無効。DLL の中の設定で確認</td></tr>
+      </tbody>
+    </table>
+    <ul>
+      <li>zip と DLL の SHA-256 を記録し、取得のスクリプトが照合する。記録は <code>docs/third-party/libmpv.md</code> と ADR 0001。</li>
+      <li>公式のビルドの記録で、採用した LGPL 版の作業が成功していることを確認した（同じ実行で FreeBSD 向けだけ失敗していたが、Windows の配布物には関係しない）。</li>
+      <li>LGPL のため、<code>libmpv-2.dll</code> は exe に含めず隣に置く（差し替えられる）。ライセンス本文と元のソースの場所を <code>THIRD-PARTY-NOTICES.txt</code> に載せた。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>どう作ったか</h2>
+    <ul>
+      <li>動画・音声の作品をダブルクリックすると、アプリ内で再生する。
+        <ul>
+          <li>動画: 一覧の上に重ねたプレイヤー。映像の上には操作を重ねられない仕組みのため、操作は映像の下に置いた</li>
+          <li>音声: 画面の一番下のミニプレイヤー。一覧を見たり、マンガを読んだりしている間も続く</li>
+          <li>フォルダーの作品（RJ の音声作品など）は、中の曲を自然順に続けて再生する</li>
+        </ul>
+      </li>
+      <li>動画の操作: シーク、±10 秒、速度、音量・消音、音声トラック・字幕（「動画名.ja.ass」などは自動で読む）、チャプター、前後の話・作品、全画面。キー: Space、←/→、↑/↓、M、[ / ]、PageUp/PageDown、Ctrl+←/→、F・F11、Esc。</li>
+      <li>音声の操作: 前後の曲、曲の一覧、繰り返し（全曲 / 1 曲）、速度、音量。キーボードのメディアキーにも対応。</li>
+      <li>続きから: 何曲目と位置を、再生中は 5 秒ごと・一時停止・曲の切り替え・閉じるとき・アプリを閉じたときに保存する。最後まで再生したら次は最初から。</li>
+      <li>再生は常に 1 つだけ。新しく開くと、前の再生を止めて位置を保存してから始める。</li>
+      <li>次の作品へは自動では進まない（仕様の「自動連続再生は既定で無効」）。</li>
+      <li>安全のため: mpv の設定ファイル・スクリプト・yt-dlp は使わない。映像のウィンドウがないときに mpv が自分でウィンドウを開くこともない。元のファイルは読むだけ。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>確認方法</h2>
+    <pre>tools/get-libmpv.ps1                      # SHA-256 を照合して取得
+dotnet test MediaShelf.slnx -c Release   # 297 件合格・1 件スキップ（20 万件のテスト）</pre>
+    <ul>
+      <li>本物の libmpv をウィンドウなし・音なしで動かした: 日本語のパス、長さ・トラック・外部字幕、1.5 秒への正確なシーク、最後まで再生、壊れたファイルの理由、音量・速度・消音、コマの書き出し、閉じたあとにファイルを手放すこと、元ファイルが変わらないこと</li>
+      <li>一覧から音声作品を開く → 2 曲目の 1 秒へ → 閉じる → もう一度開くと 2 曲目から（続きから）</li>
+      <li>動画を再生中に音声を開くと、動画は止まって破棄される（二重再生しない）。次の作品で「架空アニメ - 02」へ</li>
+      <li>偽のプレイヤーで、次の曲・最後まで再生・繰り返し・前の曲・保存の間隔・トラックとチャプターを確かめた</li>
+      <li>単一ファイルの exe を作ったとき、<code>libmpv-2.dll</code> が exe に入らず隣に出ること</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>状況</h2>
+    <div class="status">
+      <span class="badge done">実装済み</span>
+      <ul>
+        <li>動画のプレイヤー、音声のミニプレイヤー、続きから、二重再生の防止、壊れたファイルの理由、libmpv の固定と取得、ライセンス表示</li>
+      </ul>
+      <span class="badge todo">未実装</span>
+      <ul>
+        <li>スリープタイマー、自動連続再生の設定、動画を閉じても音だけ続ける、映像の上の操作バー、映像のダブルクリックで全画面</li>
+        <li>WAV / MP3 の同じ曲をまとめる（今は mp3/ と wav/ の両方が順に並ぶ）、<code>.info.json</code> の読み取り</li>
+        <li>ゲームの起動（P2-4。次に行う）</li>
+      </ul>
+      <span class="badge unverified">未確認</span>
+      <ul>
+        <li>実際の映像と音（画面と音を出せないため）。映像のウィンドウへの埋め込み・全画面・DPI</li>
+        <li>メディアキー、実際の動画（大きなファイル・各形式・ASS 字幕の見た目）での再生</li>
+      </ul>
+    </div>
+  </section>
+
+  <section>
+    <h2>ユーザーに確認してほしいこと</h2>
+    <ol class="asks">
+      <li>手元の動画（アニメなど）をダブルクリックして、映像と音が出るか、シーク・全画面・字幕が思ったとおりか。</li>
+      <li>音声作品をダブルクリックして、ミニプレイヤーで聴けるか。一覧を見たりマンガを読んだりしながら操作できるか。</li>
+      <li>作品フォルダーに mp3/ と wav/ のように同じ曲が 2 形式あるとき、どちらを優先して流すのがよいか（今は両方が順に並ぶ）。</li>
+    </ol>
+  </section>
+</main>
+</body>
+</html>

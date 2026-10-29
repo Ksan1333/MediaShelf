@@ -40,6 +40,8 @@ public partial class App : Application
         if (copied)
             shell.StatusText = "以前の場所のライブラリを引き継ぎました（サムネイルは作り直します）";
         MainWindow = new MainWindow { DataContext = shell };
+        // 再生中に閉じても、続きからの位置を保存する
+        MainWindow.Closing += (_, _) => shell.StopPlaybackForExit();
         MainWindow.Show();
         await shell.ReloadAsync();
     }

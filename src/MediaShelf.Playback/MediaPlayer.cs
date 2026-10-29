@@ -1,0 +1,103 @@
+namespace MediaShelf.Playback;
+
+public enum TrackKind
+{
+    Video,
+    Audio,
+    Subtitle,
+}
+
+/// <summary>映像・音声・字幕のトラック。Id は種類ごとの番号（mpv の aid / sid）。</summary>
+public sealed record MediaTrack(long Id, TrackKind Kind, string? Title, string? Language, string? Codec, bool IsExternal, bool IsSelected)
+{
+    /// <summary>メニューに出す名前（例「#2 日本語 ja.ass（外部）」）。</summary>
+    public string Label
+    {
+        get
+        {
+            var parts = new List<string> { $"#{Id}" };
+            if (!string.IsNullOrWhiteSpace(Title))
+                parts.Add(Title);
+            if (!string.IsNullOrWhiteSpace(Language) && !string.Equals(Language, Title, StringComparison.OrdinalIgnoreCase))
+                parts.Add($"[{Language}]");
+            if (!string.IsNullOrWhiteSpace(Codec))
+                parts.Add(Codec);
+            return string.Join(" ", parts) + (IsExternal ? "（外部）" : "");
+        }
+    }
+}
+
+public sealed record MediaChapter(int Index, string? Title, double Time);
+
+public enum PlaybackEndReason
+{
+    /// <summary>最後まで再生した（最後のコマで止まっている）。</summary>
+    Finished,
+    /// <summary>開けなかった・途中で読めなくなった。</summary>
+    Failed,
+}
+
+public sealed record PlaybackEnd(PlaybackEndReason Reason, string? Error = null);
+
+/// <summary>再生部品を使えない・開けないときの理由（利用者に見せる文）。</summary>
+public sealed class PlaybackException(string message, Exception? innerException = null) : Exception(message, innerException);
+
+/// <summary>
+/// 再生の設定。VideoWindow は映像を描くウィンドウ（HWND）。0 なら映像は出さない（ウィンドウを勝手に開かない）。
+/// AudioOutput が false なら音を出さない（テスト用）。
+/// </summary>
+public sealed record PlayerOptions(nint VideoWindow = 0, bool VideoEnabled = true, bool AudioOutput = true, double Volume = 100, double Speed = 1);
+
+/// <summary>
+/// 1 つのファイルを再生するプレイヤー（§5.4 / §5.6）。イベントは再生のスレッドから届くので、UI へは呼び出し側で移す。
+/// 状態のプロパティは最後に届いた値で、どのスレッドから読んでもよい。
+/// </summary>
+public interface IMediaPlayer : IDisposable
+{
+    double Position { get; }
+    double? Duration { get; }
+    bool IsPaused { get; }
+    double Volume { get; }
+    bool IsMuted { get; }
+    double Speed { get; }
+    int? Chapter { get; }
+    IReadOnlyList<MediaTrack> Tracks { get; }
+    IReadOnlyList<MediaChapter> Chapters { get; }
+
+    /// <summary>位置・一時停止・音量などが変わった。</summary>
+    event Action? StateChanged;
+
+    /// <summary>ファイルを開き終えた（長さ・トラックが分かる）。</summary>
+    event Action? FileLoaded;
+
+    /// <summary>最後まで再生した、または開けなかった。</summary>
+    event Action<PlaybackEnd>? Ended;
+
+    /// <summary>ファイルを開く（今のファイルは止める）。start 秒から、paused なら止めた状態で。</summary>
+    void Load(string path, double start = 0, bool paused = false);
+
+    void SetPaused(bool paused);
+
+    /// <summary>先頭からの秒の位置へ正確に移る（キーフレームに丸めない）。</summary>
+    void Seek(double seconds);
+
+    void SetVolume(double volume);
+
+    void SetMuted(bool muted);
+
+    void SetSpeed(double speed);
+
+    /// <summary>トラックを選ぶ。id が null なら、その種類を出さない（字幕なしなど）。</summary>
+    void SelectTrack(TrackKind kind, long? id);
+
+    void SetChapter(int index);
+
+    /// <summary>今のコマを画像ファイルに書き出す（§7.3 の確認用）。書けたら true。</summary>
+    bool SaveFrame(string path);
+}
+
+public interface IMediaPlayerFactory
+{
+    /// <summary>プレイヤーを作る。再生部品が使えないときは PlaybackException。</summary>
+    IMediaPlayer Create(PlayerOptions options);
+}

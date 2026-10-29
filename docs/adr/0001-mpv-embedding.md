@@ -1,6 +1,6 @@
 # ADR 0001: 動画・音声の再生に libmpv を使い、HwndHost で埋め込む
 
-- 状態: 採用（入手元は A、2026-10-28 ユーザー決定）
+- 状態: 採用（入手元は A、2026-10-28 ユーザー決定）。P2-3（v0.10.0）で組み込み済み（末尾の「採用した版」）
 - 日付: 2026-10-28
 - 関連: 仕様 v0.3 §5.4, §5.6, §6
 
@@ -43,6 +43,25 @@ LGPL の libmpv について、公式が出しているのは**開発ビルド�
 - 開発ビルドのため、採用時と更新時に再生系テスト（位置保存・二重再生防止・壊れたファイル・フレーム書き出し）を通してから固定を進める。
 
 P0 では DLL を取得・同梱していない。
+
+## 採用した版（2026-10-29、P2-3 / v0.10.0）
+
+| 項目 | 内容 |
+| --- | --- |
+| mpv | `v0.41.0-1346-gdc4b285c9`（コミット dc4b285c93043d99492c3664a24f4ae08cdfdf0d、2026-10-28 20:14:10 UTC ビルド） |
+| 元の配布物 | `libmpv-v0.41.0-dev-gdc4b285c9-40753318951-x86_64-w64-mingw32-lgpl.zip`（git-release。SHA-256 は GitHub の表示と一致） |
+| ビルド | https://github.com/mpv-player/mpv/actions/runs/40753318951 の `mingw64-full (win64, lgpl)` は成功（同じ実行の freebsd だけ失敗。Windows の配布物には関係しない） |
+| FFmpeg | `git-2026-10-28-28fda48`（コミット 28fda48e0bf6d9b47d450250f769a58998f0491f）。`--enable-version3`、`--enable-gpl`・`--enable-nonfree` なし、x264 / x265 / xvid / fdk-aac は無効（DLL の中の設定文字列で確認） |
+| client API | 2.6 |
+| 保管先 | 依存用 Release `deps/libmpv-gdc4b285c9`（プレリリース・最新版にはしない）。取得は `tools/get-libmpv.ps1`、記録は `docs/third-party/libmpv.md` |
+| SHA-256 | zip `6e1fd3fa52be457058a8088a531c434e4354f5a203201f81567010d894a9e13d`、`libmpv-2.dll` `21c6366f4ba77da78411115e85a1815bcb00a2352fbe06a7020690dd47c182cf` |
+
+実装で決めたこと:
+- 呼び出しは `MediaShelf.Playback` の `LibMpv`（LibraryImport）。イベントは専用スレッドで受け、破棄（`mpv_terminate_destroy`）もそのスレッドで行う（`mpv_wait_event` と同時に呼ばないため）。命令は `mpv_command_async` で送る。
+- 安全のための設定: `config=no`・`load-scripts=no`・`ytdl=no`・`input-default-bindings=no`・`resume-playback=no`・`save-position-on-quit=no`。映像のウィンドウ（`wid`）がないときは `vo=null` にして、mpv が自分のウィンドウを開かないようにする。
+- `keep-open=yes` で最後のコマで止め、次の曲・話はアプリが決める。
+- 試験: 本物の libmpv を `vo=null`・`ao=null` で動かす（位置・シーク・最後まで・壊れたファイル・コマの書き出し）。テスト用の素材は mpv の書き出し機能（lavfi の試験パターンと正弦波）で作る。
+- 配布物: `libmpv-2.dll` を exe の隣に置く（単一ファイルに含めない）。`THIRD-PARTY-NOTICES.txt` に LGPL 2.1（mpv 同梱の LICENSE.LGPL）・LGPLv3・GPLv3（FFmpeg の COPYING.*）の本文と、対応するソースの場所を載せる。
 
 ## 結果
 
