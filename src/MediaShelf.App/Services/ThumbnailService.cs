@@ -70,7 +70,7 @@ public sealed class ThumbnailService(string cacheDirectory, IShellThumbnailProvi
     {
         try
         {
-            using var archive = ZipFile.OpenRead(path);
+            using var archive = ZipNames.OpenRead(path); // Shift_JIS の名前も正しく並べる
             var entry = archive.Entries
                 .Where(e => FileClassifier.Classify(e.Name) == FileCategory.Image && e.Length is > 0 and <= MaxZipEntryBytes)
                 .OrderBy(e => e.FullName, NaturalStringComparer.Instance)

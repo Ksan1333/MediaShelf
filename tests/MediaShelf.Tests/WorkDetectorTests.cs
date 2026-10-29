@@ -161,6 +161,26 @@ public sealed class WorkDetectorTests
     }
 
     [Fact]
+    public void AudioZip_IsAudio_NamedAfterTheFolderInside_WhenTheFileNameIsOnlyAnId()
+    {
+        // DLsite の音声作品の ZIP: wav 22・イラスト 6・台本の PDF 1（画像より音声が多い）
+        var voice = new ZipSummary(Total: 29, Images: 6, Executables: 0, Audio: 22, Video: 0, Pdf: 1, RootFolder: "架空のささやき");
+        var works = WorkDetector.Detect(Tree(
+            (@"6_voice\RJ01234567.zip", voice),
+            (@"6_voice\架空の作品 [RJ07654321].zip", voice with { RootFolder = "中のフォルダー" }),
+            (@"6_voice\RJ01111111.zip", voice with { RootFolder = null }),
+            (@"6_voice\画集.zip", new ZipSummary(30, 29, 0, 1, 0, 0))));
+
+        var zip = Single(works, @"6_voice\RJ01234567.zip");
+        Assert.Equal((MediaKind.Audio, WorkDetector.AudioZipReason, "架空のささやき"), (zip.Kind, zip.Reason, zip.Title));
+        Assert.Equal(ThumbnailMode.ZipFirstImage, zip.ThumbnailMode); // 中のイラスト
+        Assert.Contains(zip.Facts, f => f.Value == "dlsite:RJ01234567"); // 番号は値として残る
+        Assert.Equal("架空の作品", Single(works, @"6_voice\架空の作品 [RJ07654321].zip").Title); // 名前があればファイル名から
+        Assert.Equal("RJ01111111", Single(works, @"6_voice\RJ01111111.zip").Title); // 中が 1 つのフォルダーでなければ番号のまま
+        Assert.Equal(MediaKind.Manga, Single(works, @"6_voice\画集.zip").Kind); // BGM が 1 曲あるだけの画像の ZIP はマンガ
+    }
+
+    [Fact]
     public void DatePrefixedAudio_StaysSingleFiles()
     {
         // P8 の日付（8 桁）はトラック番号とみなさない

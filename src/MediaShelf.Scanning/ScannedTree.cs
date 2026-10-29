@@ -3,8 +3,11 @@ using MediaShelf.Core.Model;
 
 namespace MediaShelf.Scanning;
 
-/// <summary>ZIP の中身の内訳（中央ディレクトリのエントリ名だけを数える。展開しない）。</summary>
-public sealed record ZipSummary(int Total, int Images, int Executables, int Audio, int Video, int Pdf);
+/// <summary>
+/// ZIP の中身の内訳（中央ディレクトリのエントリ名だけを数える。展開しない）。
+/// RootFolder は、すべてのファイルが入っている一番上のフォルダーの名前（1 つにまとまっていなければ null）。
+/// </summary>
+public sealed record ZipSummary(int Total, int Images, int Executables, int Audio, int Video, int Pdf, string? RootFolder = null);
 
 public sealed record ScannedFile(string RelativePath, string Name, long SizeBytes, DateTime ModifiedUtc, FileCategory Category, ZipSummary? Zip = null);
 

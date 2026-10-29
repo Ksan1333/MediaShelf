@@ -36,6 +36,9 @@ public interface IDialogService
     /// <summary>1 行の入力（タグの名前の変更・統合先）。validate が理由を返す間は確定できない。キャンセルは null。</summary>
     string? PromptText(string heading, string message, string initial, string confirmText,
         IReadOnlyList<string> suggestions, Func<string, string?> validate) => null;
+
+    /// <summary>一覧から 1 つ選ぶ（ゲームの主 EXE など）。selected を最初に選んでおく。キャンセルは null。</summary>
+    string? Choose(string heading, string message, IReadOnlyList<string> options, string? selected, string confirmText) => null;
 }
 
 public sealed class WpfDialogService : IDialogService
@@ -69,5 +72,11 @@ public sealed class WpfDialogService : IDialogService
     {
         var dialog = new PromptDialog(heading, message, initial, confirmText, suggestions, validate) { Owner = Application.Current?.MainWindow };
         return dialog.ShowDialog() == true ? dialog.Value : null;
+    }
+
+    public string? Choose(string heading, string message, IReadOnlyList<string> options, string? selected, string confirmText)
+    {
+        var dialog = new ChoiceDialog(heading, message, options, selected, confirmText) { Owner = Application.Current?.MainWindow };
+        return dialog.ShowDialog() == true ? dialog.Selected : null;
     }
 }

@@ -9,7 +9,7 @@ namespace MediaShelf.App.Diagnostics;
 /// [--card-size small|medium|large] [--group-by none|kind|folder|root] [--list]
 /// [--page サイドバーの項目名（例: 設定・フォルダー）] [--folder フォルダー画面で開く場所（最初のルートからの相対パス。"." はルートの一番上）]
 /// [--sort name|date|added|modified|size|kind] [--desc]
-/// [--dialog rename|rename-error|delete|tags|tag-merge|tag-rename-error（--demo の作品・タグで、右クリックやタグ画面から開く画面を描く）]
+/// [--dialog rename|rename-error|delete|tags|tag-merge|tag-rename-error|game-exe（--demo の作品・タグで、右クリックやタグ画面から開く画面を描く）]
 /// [--multi（--demo の作品を 3 件選んだ状態。--dialog tags / delete と組み合わせると、まとめた編集・削除の画面）]
 /// [--favorites（お気に入りだけ表示）] [--tag タグ名（そのタグを含む作品に絞り込む）]
 /// [--open タイトルの一部（その作品をアプリ内のビューアで開いた画面）] [--open-next N（開いてから N 回ページを送る）]
@@ -33,7 +33,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
     public string? Open { get; init; }
     public int OpenNext { get; init; }
 
-    public static readonly IReadOnlyList<string> Dialogs = ["rename", "rename-error", "delete", "tags", "tag-merge", "tag-rename-error"];
+    public static readonly IReadOnlyList<string> Dialogs = ["rename", "rename-error", "delete", "tags", "tag-merge", "tag-rename-error", "game-exe"];
 
     /// <summary>引数を解釈する。スナップショット指定がなければ options を null にして true を返す。</summary>
     public static bool TryParse(IReadOnlyList<string> args, out SnapshotOptions? options, out string? error)

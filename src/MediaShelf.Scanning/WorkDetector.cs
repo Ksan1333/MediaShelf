@@ -23,8 +23,21 @@ public static partial class WorkDetector
     private static WorkCandidate WithNames(WorkCandidate work, NameParser parser)
     {
         var parsed = parser.Parse(work.SourcePath, work.Unit);
-        return work with { Title = parsed.Title, Facts = parsed.Facts };
+        // ZIP の中の作品名を題名にしたときはそれを使う（ID などの値はファイル名から読む）
+        var zipTitle = work.Unit == WorkUnit.File && FileClassifier.Classify(work.SourcePath) == FileCategory.Archive
+            && work.Title != Path.GetFileNameWithoutExtension(work.SourcePath);
+        return work with { Title = zipTitle ? work.Title : parsed.Title, Facts = parsed.Facts };
     }
+
+    /// <summary>
+    /// 音声の ZIP の名前が「RJ01234567」のように番号だけのときは、中の一番上のフォルダー（作品名）を題名にする。
+    /// 番号は名前の読み取り（P11）で外部 ID として残る。
+    /// </summary>
+    private static string? ZipTitle(ScannedFile file, MediaKind kind) =>
+        kind == MediaKind.Audio && file.Zip?.RootFolder is { Length: > 0 } inner
+        && BareIdPattern().IsMatch(Path.GetFileNameWithoutExtension(file.Name))
+            ? inner
+            : null;
 
     /// <summary>サムネイルの元を決める。表紙があれば最優先。ゲーム ZIP・混在は作らない（種類のアイコンを表示）。</summary>
     private static WorkCandidate WithThumbnail(WorkCandidate work)
@@ -48,6 +61,9 @@ public static partial class WorkDetector
             MediaKind.Manga => Use(First(AssetRole.BookPdf), ThumbnailMode.Shell),
             MediaKind.Video => Use(First(AssetRole.Video), ThumbnailMode.Shell),
             MediaKind.Audio when First(AssetRole.Image) is { } image => Use(image, ThumbnailMode.Image),
+            // 音声の ZIP は中のイラスト（なければ種類のアイコン）
+            MediaKind.Audio when work.Unit == WorkUnit.File && FileClassifier.Classify(work.SourcePath) == FileCategory.Archive
+                => Use(First(AssetRole.AudioTrack), ThumbnailMode.ZipFirstImage),
             MediaKind.Audio => Use(First(AssetRole.AudioTrack), ThumbnailMode.Shell),
             MediaKind.Game => Use(First(AssetRole.Executable), ThumbnailMode.Icon),
             _ => work,
@@ -124,6 +140,8 @@ public static partial class WorkDetector
         return null;
     }
 
+    public const string AudioZipReason = "音声の ZIP（展開せずに再生）";
+
     public const string BrowserWorkReason = "ブラウザで開く形式の作品（HTML と動画・音声のフォルダー）";
 
     /// <summary>
@@ -181,7 +199,7 @@ public static partial class WorkDetector
                 FileCategory.Metadata => AssetRole.Metadata,
                 _ => AssetRole.Cover,
             }, i + 1)));
-            output.Add(new WorkCandidate(primary.RelativePath, WorkUnit.File, kind, stem, reason, needsReview, assets));
+            output.Add(new WorkCandidate(primary.RelativePath, WorkUnit.File, kind, ZipTitle(primary, kind) ?? stem, reason, needsReview, assets));
         }
 
         // 付属ファイルにならなかった画像は 1 枚 = 1 項目（写真）
@@ -208,6 +226,8 @@ public static partial class WorkDetector
         {
             null => (MediaKind.Mixed, AssetRole.Attachment, "ZIP を読めなかった", true),
             { Executables: > 0 } => (MediaKind.Game, AssetRole.Attachment, "EXE を含む ZIP（未展開）", false),
+            // 音声作品の ZIP（DLsite の RJ….zip など）。台本の画像・テキストが付いていても、画像より音声が多ければ音声
+            { Audio: > 0 } z when z.Audio >= z.Images => (MediaKind.Audio, AssetRole.AudioTrack, AudioZipReason, false),
             { Images: > 0 } z when z.Images * 2 >= z.Total => (MediaKind.Manga, AssetRole.BookArchive, "画像中心の ZIP", false),
             _ => (MediaKind.Mixed, AssetRole.Attachment, "中身が画像中心でない ZIP", true),
         };
@@ -261,6 +281,10 @@ public static partial class WorkDetector
     // 「RJ01234567 …」「[RJ01234567] …」（§2.4 の音声テンプレート）など、名前が RJ 番号で始まる
     [GeneratedRegex(@"^[\[(（【]?\s*RJ\d{6,8}(?!\d)", RegexOptions.IgnoreCase)]
     private static partial Regex RjPrefixPattern();
+
+    // 「RJ01234567」「[RJ01234567]」「RJ01234567 (1)」など、番号だけの名前
+    [GeneratedRegex(@"^[\[(（【]?\s*[RBV]J\d{6,8}\s*[\])）】]?(?:\s*\(\d+\))?$", RegexOptions.IgnoreCase)]
+    private static partial Regex BareIdPattern();
 
     // 01 / 01_ / 1. / tr01 / track 1 / トラック1（日付の 8 桁は含めない）
     [GeneratedRegex(@"^(?:\d{1,3}|tr(?:ack)?\s*\d{1,3}|トラック\s*\d{1,3})(?:[\s._\-)\]]|$)", RegexOptions.IgnoreCase)]

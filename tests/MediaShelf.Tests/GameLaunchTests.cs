@@ -1,0 +1,265 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
+using MediaShelf.App.Diagnostics;
+using MediaShelf.App.Services;
+using MediaShelf.App.ViewModels;
+using MediaShelf.Core.Catalog;
+using MediaShelf.Core.Model;
+using MediaShelf.Core.Platform;
+using MediaShelf.Data;
+using MediaShelf.Games;
+using MediaShelf.Platform;
+using MediaShelf.Scanning;
+
+namespace MediaShelf.Tests;
+
+/// <summary>
+/// P2-4: ゲームの起動（§5.8）。プロセスは起動しない（偽の起動部品で、渡した内容だけを確かめる）。
+/// 架空ライブラリの EXE はダミーのバイト列。
+/// </summary>
+public sealed class GameLaunchTests : IDisposable
+{
+    private readonly TempDirectory _temp = new();
+
+    public void Dispose() => _temp.Dispose();
+
+    // ---- 主 EXE の候補 ----
+
+    [Fact]
+    public void Candidates_ExcludeInstallersAndRuntimes_ShallowFirst()
+    {
+        var candidates = GameCandidates.From([
+            @"data\tools\Editor.exe", "Game.exe", "unins000.exe", "setup.exe", "UnityCrashHandler64.exe",
+            @"_CommonRedist\vcredist\vc_redist.x64.exe", @"DirectX\DXSETUP.exe", "readme.txt", "notification_helper.exe", "Game.msi",
+        ]);
+
+        Assert.Equal(["Game.exe", @"data\tools\Editor.exe"], candidates);
+        Assert.Equal("Game.exe", GameCandidates.Automatic(candidates)); // 一番浅い階層に 1 つだけ
+    }
+
+    [Fact]
+    public void Automatic_IsNull_WhenSeveralAreAtTheTop()
+    {
+        Assert.Null(GameCandidates.Automatic(GameCandidates.From(["RPG.exe", "RPG_設定.exe"])));
+        Assert.Null(GameCandidates.Automatic([]));
+    }
+
+    [Fact]
+    public void Resolve_UsesTheExeFolderAsWorkingDirectory_AndRejectsPathsOutsideTheWork()
+    {
+        var folder = _temp.Combine("ゲーム");
+        string[] candidates = [@"bin\Game.exe"];
+
+        var launch = GameCandidates.Resolve(folder, new GameSettings(@"bin\Game.exe", ["-windowed", "a b"]), candidates)!;
+        Assert.Equal((Path.Combine(folder, "bin", "Game.exe"), Path.Combine(folder, "bin")), (launch.ExePath, launch.WorkingDirectory));
+        Assert.Equal(["-windowed", "a b"], launch.Arguments);
+
+        // 作品の外・候補にない EXE は起動しない（DB の値がおかしくても）
+        Assert.Null(GameCandidates.Resolve(folder, new GameSettings(@"..\other\evil.exe", []), [@"..\other\evil.exe"]));
+        Assert.Null(GameCandidates.Resolve(folder, new GameSettings(@"bin\Other.exe", []), candidates));
+        Assert.Null(GameCandidates.Resolve(folder, new GameSettings(@"bin\Game.exe", [], @"..\.."), candidates));
+    }
+
+    // ---- プロセスの起動（偽物） ----
+
+    [Fact]
+    public void ProcessLauncher_PassesArgumentsAsAnArray_WithoutTheShell()
+    {
+        var exe = _temp.Combine("ゲーム", "Game.exe");
+        Directory.CreateDirectory(Path.GetDirectoryName(exe)!);
+        File.WriteAllText(exe, "NOT-A-REAL-EXE");
+        ProcessStartInfo? started = null;
+        var launcher = new ProcessGameLauncher(info => { started = info; return null; });
+
+        var result = launcher.Launch(new GameLaunch(exe, Path.GetDirectoryName(exe)!, ["--name", "a \"b\" c", "&& del *"]));
+
+        Assert.Equal(LaunchResult.Started, result);
+        Assert.False(started!.UseShellExecute); // シェルを通さない
+        Assert.Equal(exe, started.FileName);
+        Assert.Equal(Path.GetDirectoryName(exe), started.WorkingDirectory);
+        Assert.Equal(["--name", "a \"b\" c", "&& del *"], started.ArgumentList); // 1 つずつの引数のまま
+        Assert.Equal("", started.Arguments);
+        Assert.False(started.Verb is "runas"); // 昇格しない
+    }
+
+    [Fact]
+    public void ProcessLauncher_ReportsElevationAndMissingFiles_WithoutElevating()
+    {
+        var exe = _temp.Combine("Admin.exe");
+        File.WriteAllText(exe, "NOT-A-REAL-EXE");
+        var elevated = new ProcessGameLauncher(_ => throw new Win32Exception(740));
+        var failing = new ProcessGameLauncher(_ => throw new Win32Exception(193));
+        var never = new ProcessGameLauncher(_ => throw new InvalidOperationException("呼ばれない"));
+
+        Assert.Equal(LaunchResult.ElevationRequired, elevated.Launch(new GameLaunch(exe, _temp.Path, [])));
+        Assert.Equal(LaunchResult.Failed, failing.Launch(new GameLaunch(exe, _temp.Path, [])));
+        Assert.Equal(LaunchResult.NotFound, never.Launch(new GameLaunch(_temp.Combine("ない.exe"), _temp.Path, [])));
+    }
+
+    // ---- 一覧から起動する ----
+
+    private (LibraryService Library, ShellViewModel Shell, FakeLauncher Launcher, ChoosingDialogs Dialogs) DemoShell()
+    {
+        var volumes = new FakeVolumeCatalog();
+        volumes.Set("vol-e", _temp.Combine("E"));
+        var database = new CatalogDatabase(_temp.Combine("data", "library.db"));
+        database.Migrate();
+        var library = new LibraryService(new CatalogStore(database), volumes, new DirectoryWalker(new ZipInspector()));
+        library.AddRoot(DemoLibrary.Create(_temp.Combine("E")));
+        library.ScanRoot(library.GetRoots().Single());
+        var launcher = new FakeLauncher();
+        var dialogs = new ChoosingDialogs();
+        var shell = new ShellViewModel(library, new NullOpener(), dialogs,
+            settings: new ViewSettingsStore(_temp.Combine("data", "settings.json")), games: launcher);
+        shell.Reload();
+        return (library, shell, launcher, dialogs);
+    }
+
+    private static WorkRow Row(ShellViewModel shell, string title) => shell.Works.First(w => w.Title.Contains(title, StringComparison.Ordinal));
+
+    [Fact]
+    public async Task OneCandidate_LaunchesItDirectly_AndRecordsTheTime()
+    {
+        var (library, shell, launcher, dialogs) = DemoShell();
+        var row = Row(shell, "架空のゲーム");
+        Assert.Equal("起動", row.OpenMenuText);
+        Assert.Equal("v1.0", row.EditionText);
+        Assert.Null(library.GetProgress(row.Work));
+
+        await shell.OpenCommand.ExecuteAsync(row);
+
+        var launch = Assert.Single(launcher.Launched);
+        Assert.EndsWith(@"架空のゲーム\Game.exe", launch.ExePath); // unins000.exe は候補にしない
+        Assert.EndsWith(@"v1.0\架空のゲーム", launch.WorkingDirectory);
+        Assert.Empty(launch.Arguments);
+        Assert.Equal(0, dialogs.Asked); // 候補が 1 つなら尋ねない
+        Assert.Contains("起動しました", shell.StatusText);
+        await shell.WhenProgressSaved();
+        Assert.NotNull(library.GetProgress(row.Work)); // 最後に起動した日時
+        Assert.Equal(@"架空のゲーム\Game.exe", library.GetGameSettings(row.Work)!.ExePath);
+    }
+
+    [Fact]
+    public async Task SeveralCandidates_AskOnce_ThenRememberTheChoice()
+    {
+        var (library, shell, launcher, dialogs) = DemoShell();
+        var row = Row(shell, "架空のRPG");
+        Assert.Equal("体験版", row.EditionText);
+        dialogs.Answer = "RPG.exe";
+
+        await shell.OpenCommand.ExecuteAsync(row);
+        Assert.Equal(["RPG.exe", "RPG_設定.exe"], dialogs.LastOptions);
+        await shell.OpenCommand.ExecuteAsync(row);
+
+        Assert.Equal(1, dialogs.Asked); // 2 回目は保存した EXE
+        Assert.Equal(2, launcher.Launched.Count);
+        Assert.All(launcher.Launched, l => Assert.EndsWith(@"架空のRPG 体験版\RPG.exe", l.ExePath));
+
+        // 「起動する EXE を選ぶ…」は保存するだけで起動しない
+        dialogs.Answer = "RPG_設定.exe";
+        await shell.ChooseGameExeCommand.ExecuteAsync(row);
+        Assert.Equal(2, launcher.Launched.Count);
+        Assert.Equal("RPG_設定.exe", library.GetGameSettings(row.Work)!.ExePath);
+        Assert.Equal("RPG.exe", dialogs.LastSelected); // 今の EXE を選んだ状態で出す
+    }
+
+    [Fact]
+    public async Task CancellingTheChoice_DoesNotLaunch()
+    {
+        var (library, shell, launcher, dialogs) = DemoShell();
+        var row = Row(shell, "架空のRPG");
+        dialogs.Answer = null;
+
+        await shell.OpenCommand.ExecuteAsync(row);
+
+        Assert.Empty(launcher.Launched);
+        Assert.Null(library.GetGameSettings(row.Work));
+    }
+
+    [Fact]
+    public async Task ZipGame_IsNotLaunched_AndShownAsNotExtracted()
+    {
+        var (_, shell, launcher, _) = DemoShell();
+        var row = Row(shell, "架空の体験版"); // EXE を含む ZIP
+
+        Assert.Equal("未展開", row.StateLabel);
+        Assert.False(row.IsGameFolder);
+        await shell.OpenCommand.ExecuteAsync(row);
+
+        Assert.Empty(launcher.Launched);
+        Assert.Contains("未展開", shell.StatusText);
+    }
+
+    [Fact]
+    public async Task ElevationRequired_IsReported_NotElevated()
+    {
+        var (_, shell, launcher, _) = DemoShell();
+        launcher.Result = LaunchResult.ElevationRequired;
+
+        await shell.OpenCommand.ExecuteAsync(Row(shell, "架空のゲーム"));
+
+        Assert.Contains("管理者権限が必要", shell.StatusText);
+    }
+
+    [Fact]
+    public void GameSettings_RoundTripInTheDatabase()
+    {
+        var database = new CatalogDatabase(_temp.Combine("db", "library.db"));
+        database.Migrate();
+        var store = new CatalogStore(database);
+        var rootId = store.AddRoot(new VolumeInfo("vol-1", 1, "TEST", @"X:\"), "lib", "lib").Id;
+        store.ApplyScan(rootId, [new WorkCandidate("ゲーム", WorkUnit.Folder, Core.Model.MediaKind.Game, "ゲーム", "EXE", false,
+            [new CandidateAsset(@"ゲーム\Game.exe", 1, DateTime.UtcNow, AssetRole.Executable, 0)])], [], DateTime.UtcNow);
+        var id = store.ListWorks().Single().Id;
+
+        store.SaveGameSettings(id, new GameSettings("Game.exe", ["-a", "b c"], "data"));
+
+        var settings = store.GetGameSettings(id)!;
+        Assert.Equal(("Game.exe", "data"), (settings.ExePath, settings.WorkingDirectory));
+        Assert.Equal(["-a", "b c"], settings.Arguments);
+        Assert.Null(store.GetGameSettings("ない作品"));
+    }
+
+    // ---- 偽物 ----
+
+    private sealed class FakeLauncher : IGameLauncher
+    {
+        public List<GameLaunch> Launched { get; } = [];
+        public LaunchResult Result { get; set; } = LaunchResult.Started;
+
+        public LaunchResult Launch(GameLaunch launch)
+        {
+            Launched.Add(launch);
+            return Result;
+        }
+    }
+
+    private sealed class ChoosingDialogs : IDialogService
+    {
+        public string? Answer { get; set; }
+        public int Asked { get; private set; }
+        public IReadOnlyList<string>? LastOptions { get; private set; }
+        public string? LastSelected { get; private set; }
+
+        public string? Choose(string heading, string message, IReadOnlyList<string> options, string? selected, string confirmText)
+        {
+            Asked++;
+            (LastOptions, LastSelected) = (options, selected);
+            return Answer;
+        }
+
+        public string? PickFolder(string title) => null;
+
+        public string? PromptRename(string heading, string currentName, string? extension, Func<string, RenamePreview> preview) => null;
+
+        public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText) => false;
+    }
+
+    private sealed class NullOpener : IFileOpener
+    {
+        public OpenResult Open(string fullPath) => OpenResult.Opened;
+
+        public OpenResult Reveal(string fullPath) => OpenResult.Opened;
+    }
+}

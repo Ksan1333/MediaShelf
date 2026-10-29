@@ -1,4 +1,4 @@
-﻿using System.Collections.ObjectModel;
+using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
@@ -10,6 +10,7 @@ using MediaShelf.App.Services;
 using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Model;
 using MediaShelf.Core.Platform;
+using MediaShelf.Games;
 using MediaShelf.Playback;
 using MediaShelf.Scanning.Naming;
 
@@ -67,10 +68,11 @@ public sealed partial class ShellViewModel : ObservableObject
 
     public ShellViewModel(LibraryService library, IFileOpener opener, IDialogService dialogs,
         ThumbnailService? thumbnails = null, ViewSettingsStore? settings = null, IClipboardService? clipboard = null,
-        string? dataDirectory = null, IMediaPlayerFactory? players = null)
+        string? dataDirectory = null, IMediaPlayerFactory? players = null, IGameLauncher? games = null)
     {
         _library = library;
         _players = players;
+        _games = games;
         _dataDirectory = dataDirectory;
         _clipboard = clipboard ?? new WpfClipboardService();
         _opener = opener;
@@ -986,7 +988,9 @@ public sealed partial class ShellViewModel : ObservableObject
         }
     }
 
-    /// <summary>開く: マンガ・画像はアプリ内のビューア（P2-1）、動画・音声はアプリ内のプレイヤー（P2-3）、それ以外は既定のアプリ。</summary>
+    /// <summary>
+    /// 開く: マンガ・画像はアプリ内のビューア（P2-1）、動画・音声はアプリ内のプレイヤー（P2-3）、ゲームは起動（P2-4）、それ以外は既定のアプリ。
+    /// </summary>
     [RelayCommand]
     private async Task OpenAsync(WorkRow? row)
     {
@@ -996,6 +1000,8 @@ public sealed partial class ShellViewModel : ObservableObject
             await OpenViewerAsync(row);
         else if (CanPlay(row.Work))
             await OpenPlayerAsync(row);
+        else if (row.Work.Kind == MediaKind.Game && _games is not null)
+            await LaunchGameAsync(row, choose: false);
         else
             OpenExternal(row);
     }
@@ -1010,7 +1016,7 @@ public sealed partial class ShellViewModel : ObservableObject
         {
             OpenResult.Opened => $"「{row.Title}」を開きました",
             OpenResult.NotFound => $"「{row.Title}」が見つかりません。再走査してください",
-            OpenResult.Blocked => "実行ファイルは「既定のアプリで開く」では開きません（ゲーム起動は今後対応）",
+            OpenResult.Blocked => "実行ファイルは「既定のアプリで開く」では開きません（ゲームは「起動」で起動します）",
             _ => $"「{row.Title}」を開けませんでした",
         };
     }

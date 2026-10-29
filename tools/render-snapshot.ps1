@@ -7,6 +7,7 @@
 # -Demo -Dialog rename|rename-error|delete|tags: 右クリックの名前の変更・削除・タグの編集で出る画面だけを描く（ファイルは変えない）
 # -Favorites / -Tag 名前: お気に入りだけ・そのタグを含む作品に絞り込んで描く
 # -Open タイトルの一部 [-OpenNext N]: その作品をアプリ内で開いた画面（ビューアは N 回ページを送る。動画・音声は N 秒の位置で一時停止し、動画は mpv が書き出したコマを *.frame.png に保存する）
+# -Dialog game-exe: ゲームの「起動する EXE を選ぶ…」の画面
 # -Multi: 架空ライブラリの 3 作品を選んだ状態（-Dialog tags / delete でまとめた編集・削除の画面）。-Dialog tag-merge|tag-rename-error: タグ画面の統合・名前の変更
 # 注意: Windows PowerShell 5.1 で日本語を正しく読むため、このファイルは UTF-8（BOM 付き）で保存する。
 param(
@@ -20,7 +21,7 @@ param(
     [switch] $List,
     [string] $Page,
     [string] $Folder,
-    [ValidateSet('rename', 'rename-error', 'delete', 'tags', 'tag-merge', 'tag-rename-error')] [string] $Dialog,
+    [ValidateSet('rename', 'rename-error', 'delete', 'tags', 'tag-merge', 'tag-rename-error', 'game-exe')] [string] $Dialog,
     [ValidateSet('name', 'date', 'added', 'modified', 'size', 'kind')] [string] $Sort = 'name',
     [switch] $Descending,
     [switch] $Favorites,

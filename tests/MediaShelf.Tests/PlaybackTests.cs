@@ -1,4 +1,5 @@
 using System.IO;
+using System.IO.Compression;
 using System.Security.Cryptography;
 using MediaShelf.App.Diagnostics;
 using MediaShelf.App.Services;
@@ -136,18 +137,47 @@ public sealed class PlaybackTests : IDisposable
     }
 
     [Theory]
-    [InlineData("srt", "1\n00:00:00,000 --> 00:00:05,000\nこんにちは\n")]
-    [InlineData("lrc", "[00:00.00]こんにちは\n[00:05.00]\n")]
-    public async Task Mpv_Audio_ShowsTheSubtitleText_WithoutVideo(string extension, string subtitle)
+    [InlineData(CompressionLevel.Optimal)]
+    [InlineData(CompressionLevel.NoCompression)]
+    public async Task Mpv_PlaysAudioInsideAZip_WithShiftJisNames_WithoutExtracting(CompressionLevel level)
     {
-        var audio = _temp.Combine("トラック01.mp3");
-        TestMedia.WriteAudio(audio, seconds: 3);
-        File.WriteAllText(_temp.Combine("トラック01." + extension), subtitle);
+        var mp3 = _temp.Combine("src.mp3");
+        TestMedia.WriteAudio(mp3, seconds: 3);
+        var zip = _temp.Combine("RJ00000009.zip");
+        using (var archive = ZipFile.Open(zip, ZipArchiveMode.Create, ZipNames.NameEncoding)) // UTF-8 の印のない名前
+            archive.CreateEntryFromFile(mp3, "架空の作品/本編/SEなし/1.帰り道.mp3", level);
+        var before = SHA256.HashData(File.ReadAllBytes(zip));
+        var files = Directory.GetFiles(_temp.Path, "*", SearchOption.AllDirectories).Length;
+
         using var player = MpvPlayer.Create(Headless() with { VideoEnabled = false });
+        var loaded = new TaskCompletionSource();
+        player.FileLoaded += () => loaded.TrySetResult();
+        player.Load(ZipMedia.Url(zip, "架空の作品/本編/SEなし/1.帰り道.mp3"), start: 2);
+        await loaded.Task.WaitAsync(Timeout);
+        await WaitUntil(() => player.Duration is > 2.8 && player.Position >= 2, "ZIP の中の曲の途中から");
 
-        player.Load(audio, start: 0.5);
+        player.Seek(0.5); // 後ろへのシーク（圧縮されたエントリは読み直す）
+        await WaitUntil(() => Math.Abs(player.Position - 0.5) < 0.3, "後ろへのシーク");
 
-        await WaitUntil(() => player.SubtitleText == "こんにちは", "字幕の文字");
+        var ended = new TaskCompletionSource<PlaybackEnd>();
+        player.Ended += end => ended.TrySetResult(end);
+        player.Load(ZipMedia.Url(zip, "架空の作品/ない曲.mp3"));
+        Assert.Equal(PlaybackEndReason.Failed, (await ended.Task.WaitAsync(Timeout)).Reason);
+
+        player.Dispose();
+        await player.Closed.WaitAsync(Timeout);
+        Assert.Equal(before, SHA256.HashData(File.ReadAllBytes(zip))); // 元の ZIP は変えない
+        Assert.Equal(files, Directory.GetFiles(_temp.Path, "*", SearchOption.AllDirectories).Length); // 展開して書き出さない
+        File.Delete(zip); // 閉じたあとは手放している
+    }
+
+    [Fact]
+    public void ZipMediaUrl_RoundTrips()
+    {
+        var url = ZipMedia.Url(@"E:\音声\RJ 01|2.zip", "作品/01 #1 100%.wav");
+        Assert.True(ZipMedia.TryParse(url, out var zip, out var entry));
+        Assert.Equal((@"E:\音声\RJ 01|2.zip", "作品/01 #1 100%.wav"), (zip, entry));
+        Assert.False(ZipMedia.TryParse(@"C:\曲.mp3", out _, out _));
     }
 
     [Fact]
@@ -375,9 +405,9 @@ public sealed class PlaybackTests : IDisposable
     }
 
     [Fact]
-    public async Task Audio_PrefersMp3OverTheSameTrackInWav_AndShowsTheLyricsAndTheWork()
+    public async Task Audio_PrefersMp3OverTheSameTrackInWav_AndShowsTheWork()
     {
-        var (_, shell, _) = DemoShell();
+        var (_, shell, _) = DemoShell(new FakeFactory());
         var row = Row(shell, "架空の音声作品");
 
         await shell.OpenCommand.ExecuteAsync(row);
@@ -385,9 +415,31 @@ public sealed class PlaybackTests : IDisposable
         var player = shell.Player!;
         Assert.Equal(["mp3 / 01 はじまり", "mp3 / 02 おわり"], player.Items.Select(i => i.Title)); // wav/ の同じ曲は流さない
         Assert.Same(row, player.Work); // ミニプレイヤーのサムネイル
-        await WaitUntil(() => player.SubtitleText == "架空の字幕: 朝の光がさしこむ", "曲と同じ名前の .lrc");
-        Assert.True(player.HasSubtitleText);
         shell.ClosePlayerCommand.Execute(null);
+    }
+
+    [Fact]
+    public async Task AudioZip_IsOneAudioWorkNamedAfterItsFolder_AndPlaysTheMp3TracksInside()
+    {
+        var (library, shell, _) = DemoShell();
+        var row = Row(shell, "架空のささやき"); // RJ00000004.zip（中の名前は Shift_JIS）
+        Assert.Equal((MediaKind.Audio, WorkUnit.File), (row.Work.Kind, row.Work.Unit));
+        Assert.Equal(ThumbnailMode.ZipFirstImage, row.Work.ThumbnailMode); // 中のイラスト
+        Assert.Contains(row.Work.Facts, f => f.Value == "dlsite:RJ00000004"); // 番号は値として残る
+
+        await shell.OpenCommand.ExecuteAsync(row);
+
+        var player = shell.Player!;
+        Assert.True(shell.IsMiniPlayerVisible);
+        Assert.Equal(["mp3 / 01 おはよう", "mp3 / 02 おやすみ"], player.Items.Select(i => i.Title)); // 作品名のフォルダーは省く。wav は流さない
+        await WaitUntil(() => !player.IsLoading && player.Duration > 2, "ZIP の中の 1 曲目");
+        Assert.Null(player.Error);
+        player.NextItem();
+        await WaitUntil(() => !player.IsLoading && player.Duration > 2 && player.Index == 1, "ZIP の中の 2 曲目");
+        Assert.Null(player.Error);
+        shell.ClosePlayerCommand.Execute(null);
+        await shell.WhenProgressSaved();
+        Assert.Equal(1, library.GetProgress(row.Work)!.Page);
     }
 
     [Fact]
@@ -408,19 +460,6 @@ public sealed class PlaybackTests : IDisposable
 
         shell.OpenInBrowserCommand.Execute(row);
         Assert.EndsWith(@"架空の夏休み\架空の夏休み.html", Assert.Single(opener.Opened));
-    }
-
-    [Fact]
-    public void Player_ShowsTheCurrentSubtitleText()
-    {
-        var fake = new FakePlayer();
-        using var player = new PlayerViewModel(fake, "作品", Tracks(1), isVideo: false);
-        fake.Loaded();
-
-        fake.ShowSubtitle("こんにちは");
-        Assert.Equal("こんにちは", player.SubtitleText);
-        fake.ShowSubtitle(null);
-        Assert.False(player.HasSubtitleText);
     }
 
     [Theory]
@@ -540,7 +579,6 @@ public sealed class PlaybackTests : IDisposable
         public int? Chapter => inner.Chapter;
         public IReadOnlyList<MediaTrack> Tracks => inner.Tracks;
         public IReadOnlyList<MediaChapter> Chapters => inner.Chapters;
-        public string? SubtitleText => inner.SubtitleText;
         public event Action? StateChanged { add => inner.StateChanged += value; remove => inner.StateChanged -= value; }
         public event Action? FileLoaded { add => inner.FileLoaded += value; remove => inner.FileLoaded -= value; }
         public event Action<PlaybackEnd>? Ended { add => inner.Ended += value; remove => inner.Ended -= value; }
@@ -573,14 +611,6 @@ public sealed class PlaybackTests : IDisposable
         public int? Chapter { get; init; }
         public IReadOnlyList<MediaTrack> Tracks { get; init; } = [];
         public IReadOnlyList<MediaChapter> Chapters { get; init; } = [];
-        public string? SubtitleText { get; private set; }
-
-        public void ShowSubtitle(string? text)
-        {
-            SubtitleText = text;
-            StateChanged?.Invoke();
-        }
-
         public string? LoadedPath { get; private set; }
         public double LoadedStart { get; private set; }
         public int Loads { get; private set; }

@@ -60,7 +60,7 @@ public static class SnapshotScenario
             {
                 "rename" => new SnapshotDialogs("星見サークル; 夜明けの記録 完全版"),
                 "rename-error" => new SnapshotDialogs("ABC-123 架空の品番作品 (1)"), // 同じフォルダーにある名前（上書きしない）
-                "delete" or "tags" => new SnapshotDialogs(null),
+                "delete" or "tags" or "game-exe" => new SnapshotDialogs(null),
                 "tag-merge" => new SnapshotDialogs("ジャンル:"),
                 "tag-rename-error" => new SnapshotDialogs("原作:東方"), // ほかのタグと同じ名前（統合を案内する）
                 _ => null,
@@ -178,6 +178,7 @@ public static class SnapshotScenario
             "tags" => shell.EditTagsCommand.ExecuteAsync(row),
             "tag-merge" => shell.MergeTagCommand.ExecuteAsync(tag),
             "tag-rename-error" => shell.RenameTagCommand.ExecuteAsync(tag),
+            "game-exe" => shell.ChooseGameExeCommand.ExecuteAsync(shell.Works.First(w => w.Title.Contains("架空のRPG", StringComparison.Ordinal))),
             _ => shell.RenameCommand.ExecuteAsync(row),
         };
         // 削除は計画を裏で作ってから確認画面を出すので、終わるまでこのスレッドのメッセージを回す

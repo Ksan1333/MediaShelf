@@ -64,9 +64,6 @@ public interface IMediaPlayer : IDisposable
     IReadOnlyList<MediaTrack> Tracks { get; }
     IReadOnlyList<MediaChapter> Chapters { get; }
 
-    /// <summary>今出ている字幕の文字（なければ null）。映像を出さない音声でも、曲と同じ名前の字幕・歌詞ファイルから読める。</summary>
-    string? SubtitleText { get; }
-
     /// <summary>位置・一時停止・音量などが変わった。</summary>
     event Action? StateChanged;
 

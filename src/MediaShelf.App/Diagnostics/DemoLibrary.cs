@@ -40,10 +40,9 @@ public static class DemoLibrary
         Image(root, @"40_voice\[RJ00000001] 架空の音声作品\cover.jpg", 480, 480, seed: 4);
         Media(root, @"40_voice\[RJ00000001] 架空の音声作品\mp3\01 はじまり.mp3", hue: 0, tone: 330);
         Media(root, @"40_voice\[RJ00000001] 架空の音声作品\mp3\02 おわり.mp3", hue: 0, tone: 392);
-        // 同じ曲の WAV 版（再生では mp3 を使うので、ダミーのまま）と、1 曲目の字幕（歌詞の形式）
+        // 同じ曲の WAV 版（再生では mp3 を使うので、ダミーのまま）
         File(root, @"40_voice\[RJ00000001] 架空の音声作品\wav\01 はじまり.wav", 90_000);
         File(root, @"40_voice\[RJ00000001] 架空の音声作品\wav\02 おわり.wav", 90_000);
-        Text(root, @"40_voice\[RJ00000001] 架空の音声作品\mp3\01 はじまり.lrc", "[00:00.00]架空の字幕: 朝の光がさしこむ\n[00:02.50]まだ眠い声で、おはよう\n");
         // ブラウザで開く形式の作品（HTML ＋ data の動画・音声。走査でも再生でも HTML は開かない）
         Text(root, @"20_anime\架空サイト\架空の夏休み\架空の夏休み.html", "<!doctype html><title>架空の夏休み</title><p>デモ用</p>\n");
         Text(root, @"20_anime\架空サイト\架空の夏休み\readme.txt", "デモ用の架空の作品です。\n");
@@ -52,11 +51,16 @@ public static class DemoLibrary
         Media(root, @"20_anime\架空サイト\架空の夏休み\data\voice\A_01.mp3", hue: 0, tone: 330);
         Media(root, @"20_anime\架空サイト\架空の夏休み\data\voice\A_02.mp3", hue: 0, tone: 392);
         File(root, @"40_voice\単体\架空サークル - 20240301 - 架空の朗読 [V0001].mp3", 60_000);
+        AudioZip(root, @"40_voice\RJ00000004.zip", "架空のささやき", seed: 12);
         File(root, @"40_voice\RJ00000003 架空の動画作品\本編.mp4", 70_000);
         File(root, @"40_voice\RJ00000003 架空の動画作品\おまけ\特典.mp4", 20_000);
 
         File(root, @"50_game\架空のゲーム [RJ00000002] v1.0\架空のゲーム\Game.exe", 20_000, "NOT-A-REAL-EXE");
         File(root, @"50_game\架空のゲーム [RJ00000002] v1.0\架空のゲーム\readme.txt", 1_000);
+        File(root, @"50_game\架空のゲーム [RJ00000002] v1.0\架空のゲーム\unins000.exe", 2_000, "NOT-A-REAL-EXE"); // 主 EXE の候補にしない
+        // 同じ階層に EXE が 2 つ（起動のときに選ぶ）
+        File(root, @"50_game\架空のRPG 体験版\RPG.exe", 20_000, "NOT-A-REAL-EXE");
+        File(root, @"50_game\架空のRPG 体験版\RPG_設定.exe", 8_000, "NOT-A-REAL-EXE");
         Zip(root, @"50_game\架空の体験版.zip", seed: 5, "demo/game.exe", "demo/data.bin");
 
         Image(root, @"60_picture\架空のCG集\001.png", 480, 360, seed: 6);
@@ -124,7 +128,38 @@ public static class DemoLibrary
     /// </summary>
     private static void Media(string root, string relativePath, int hue, double tone)
     {
-        var extension = Path.GetExtension(relativePath).ToLowerInvariant();
+        using var stream = Create(root, relativePath);
+        stream.Write(MediaBytes(Path.GetExtension(relativePath), hue, tone));
+    }
+
+    /// <summary>
+    /// 音声作品の ZIP（DLsite の RJ….zip と同じく、名前は UTF-8 の印のない Shift_JIS）。
+    /// 中身は 作品名/mp3/曲.mp3（本物）、作品名/wav/曲.wav（同じ曲。ダミー）、イラスト、台本。
+    /// </summary>
+    private static void AudioZip(string root, string relativePath, string title, int seed)
+    {
+        using var archive = new ZipArchive(Create(root, relativePath), ZipArchiveMode.Create, leaveOpen: false,
+            MediaShelf.Core.Model.ZipNames.NameEncoding);
+        void Add(string name, byte[] bytes)
+        {
+            using var output = archive.CreateEntry($"{title}/{name}").Open();
+            output.Write(bytes);
+        }
+        using (var image = new MemoryStream())
+        {
+            Encode(image, "表紙.png", 480, 480, seed);
+            Add("イラスト/表紙.png", image.ToArray());
+        }
+        Add("mp3/01 おはよう.mp3", MediaBytes(".mp3", 0, 330));
+        Add("mp3/02 おやすみ.mp3", MediaBytes(".mp3", 0, 392));
+        Add("wav/01 おはよう.wav", Encoding.ASCII.GetBytes("MEDIASHELF-DEMO"));
+        Add("wav/02 おやすみ.wav", Encoding.ASCII.GetBytes("MEDIASHELF-DEMO"));
+        Add("台本.txt", Encoding.UTF8.GetBytes("デモ用の架空の台本です。\n"));
+    }
+
+    private static byte[] MediaBytes(string extension, int hue, double tone)
+    {
+        extension = extension.ToLowerInvariant();
         byte[] bytes;
         lock (MediaGate)
         {
@@ -146,8 +181,7 @@ public static class DemoLibrary
                 MediaCache[(extension, hue, tone)] = bytes;
             }
         }
-        using var stream = Create(root, relativePath);
-        stream.Write(bytes);
+        return bytes;
     }
 
     private static bool FileClassifierIsAudio(string extension) =>

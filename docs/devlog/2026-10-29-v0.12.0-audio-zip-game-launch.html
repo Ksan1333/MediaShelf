@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2026-10-29 v0.12.0 音声の ZIP を展開せずに再生・ゲームの起動 - MediaShelf 開発ログ</title>
+<link rel="stylesheet" href="devlog.css">
+</head>
+<body>
+<main>
+  <nav class="crumbs"><a href="index.html">開発ログ一覧</a></nav>
+  <h1>v0.12.0 音声の ZIP を展開せずに再生・ゲームの起動（P2-4）</h1>
+  <p class="meta">2026-10-29</p>
+
+  <section>
+    <h2>目的</h2>
+    <ul>
+      <li>v0.11.0 への回答: ブラウザ形式の作品・サムネイルは OK。字幕は無し（文字起こしもしない）。音声のライブラリは「RJ 番号の ZIP ＋ RJ 番号のフォルダー」の形。</li>
+      <li>あわせて次の作業 P2-4（ゲームの起動）を進める。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>問題の判断</h2>
+    <ul>
+      <li>音声のライブラリの形を読み取り専用で調べた（ZIP は中の目録だけを読み、再生・展開はしていない）。ZIP の名前は RJ 番号だけで、中に作品名のフォルダーがあり、その下に mp3 / wav の形式別のフォルダー。中のファイル名は Shift_JIS（UTF-8 の印なし）。</li>
+      <li>これまで ZIP は「画像中心ならマンガ」だけで、音声の ZIP は要確認になり、開けなかった。</li>
+      <li>mpv は ZIP の中を読めるが、Shift_JIS の名前では開けなかった（日本語の名前が文字化けして見つからない）。そこで、アプリが ZIP を読んで mpv に中身を渡す仕組み（自前の読み込み口 <code>mediashelf-zip://</code>）にした。展開・一時ファイルは作らない。</li>
+      <li>題名: ZIP の名前が RJ 番号だけなら、中の一番上のフォルダー名を題名にする（実際の ZIP 4 件で、日本語の作品名になることを確かめた）。</li>
+      <li>ゲーム: 仕様 §5.8 のとおり、ユーザーが「起動」を押したときだけ実行。インストーラー等は候補にせず、候補が複数なら選んでもらって保存する。昇格はしない。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>画面画像（架空のデータ、ウィンドウを表示せずに書き出したもの）</h2>
+    <figure><img src="img/2026-10-29-v0.12.0-audio-zip.png" alt="音声の ZIP を再生"><figcaption>「RJ00000004.zip」（中に Shift_JIS の名前の「架空のささやき」フォルダー）が、題名「架空のささやき」の 1 作品になった。サムネイルは中の表紙。開くと ZIP の中の mp3 を直接再生する（wav/ の同じ曲は流さない）。字幕の行はなくした</figcaption></figure>
+    <figure><img src="img/2026-10-29-v0.12.0-games.png" alt="ゲームの一覧"><figcaption>ゲームの一覧: 副題に「体験版」「v1.0」。ZIP のままのゲームは「未展開」（起動しない）</figcaption></figure>
+    <figure><img src="img/2026-10-29-v0.12.0-game-exe.png" alt="起動する EXE を選ぶ"><figcaption>同じ階層に EXE が 2 つあるゲームは、初回の起動で選ぶ（右クリックの「起動する EXE を選ぶ…」でも出る）。選んだものは作品ごとに保存する。unins000.exe などは一覧に出さない</figcaption></figure>
+  </section>
+
+  <section>
+    <h2>直し方</h2>
+    <ul>
+      <li><strong>ZIP の判定:</strong> EXE を含めばゲーム、音声が画像以上にあれば音声、画像中心ならマンガ。名前は UTF-8 の印がなければ Shift_JIS で読む（走査・サムネイル・再生で共通）。</li>
+      <li><strong>ZIP の再生:</strong> libmpv の「読み込み口を追加する」API に、ZIP の中の 1 曲を読む処理を登録した。シークは、無圧縮ならそのまま、圧縮されていれば先へは読み飛ばし、前へはその曲を最初から読み直す。曲の並びと mp3 優先はフォルダーの作品と同じ。</li>
+      <li><strong>字幕:</strong> ミニプレイヤーの字幕の行と、mpv から字幕の文字を受け取る処理を削除。</li>
+      <li><strong>ゲームの起動:</strong> 一覧の「起動」（ダブルクリック・Enter）で、主 EXE をシェルを通さずに起動（作業フォルダーは EXE の場所）。保存した EXE が作品の外・候補にないものなら起動しない。管理者権限が必要なら昇格せず案内を出す。起動できたら最終利用日を記録。設定は DB の <code>game_settings</code>（スキーマ v9）。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>確認方法</h2>
+    <pre>dotnet test MediaShelf.slnx -c Release   # 323 件合格・1 件スキップ（20 万件のテスト）</pre>
+    <ul>
+      <li>本物の libmpv（ウィンドウなし・音なし）: Shift_JIS の名前の ZIP（無圧縮・圧縮の両方）の中の mp3 を、2 秒の位置から再生 → 0.5 秒へ戻すシーク → ない曲は失敗。ZIP は変わらず、展開したファイルもできない。</li>
+      <li>架空の音声の ZIP: 1 作品「架空のささやき」（RJ 番号は作品の値）、曲は「mp3 / 01 おはよう」「mp3 / 02 おやすみ」だけ。</li>
+      <li>ゲーム（偽の起動部品。実際のプロセスは起動しない）: インストーラー等を外した候補、1 つなら自動・複数なら選んで保存・2 回目は尋ねない・取り消しで起動しない、引数を 1 つずつ渡しシェルを通さない、作品の外の EXE を拒む、管理者権限で昇格しない、ZIP のゲームは起動しない、最後に起動した日時。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>状況</h2>
+    <div class="status">
+      <span class="badge done">実装済み</span>
+      <ul>
+        <li>音声の ZIP を 1 作品にして展開せずに再生（Shift_JIS の名前・中のフォルダー名の題名・表紙のサムネイル）</li>
+        <li>ミニプレイヤーの字幕の表示を削除</li>
+        <li>ゲームの起動（主 EXE の自動選択・選択と保存・選び直し・未展開の ZIP・版と体験版の表示）</li>
+      </ul>
+      <span class="badge todo">未実装</span>
+      <ul>
+        <li>ゲームの引数・作業フォルダーを画面で変える、プレイ時間の記録、ZIP のゲームの展開</li>
+        <li>SE あり / SE なしのような版違いの選び方（今はどちらも曲の一覧に並ぶ）</li>
+      </ul>
+      <span class="badge unverified">未確認</span>
+      <ul>
+        <li>実際の音声の ZIP（数 GB の wav を含むもの）での再生とシークの速さ、実際の音</li>
+        <li>実際のゲームの起動（テストではプロセスを起動していない）</li>
+      </ul>
+    </div>
+  </section>
+
+  <section>
+    <h2>ユーザーに確認してほしいこと</h2>
+    <ol class="asks">
+      <li>「すべて再走査」のあと、音声の ZIP が作品名で並び、開くと再生されるか。曲の移動・シークが遅くないか（特に wav だけの ZIP）。</li>
+      <li>ZIP の中に「SE あり」「SE なし」の両方がある作品は、今は両方が曲の一覧に並びます。片方（例: SE ありを優先）だけにしたいか。</li>
+      <li>ゲームの起動: 実際のゲームで、自動で選ばれる EXE が正しいか。選ぶ画面が出たときの一覧がわかりやすいか。</li>
+    </ol>
+  </section>
+</main>
+</body>
+</html>

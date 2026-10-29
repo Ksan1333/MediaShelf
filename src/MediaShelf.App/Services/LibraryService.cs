@@ -3,7 +3,9 @@ using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Model;
 using MediaShelf.Core.Platform;
 using MediaShelf.Data;
+using MediaShelf.Games;
 using MediaShelf.Organizing;
+using MediaShelf.Playback;
 using MediaShelf.Reading;
 using Microsoft.Data.Sqlite;
 using MediaShelf.Scanning;
@@ -151,9 +153,11 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
         if (work.Unit == WorkUnit.File)
         {
             var path = Path.Combine(rootPath, work.SourcePath);
-            return File.Exists(path)
-                ? ([new PlaylistItem(path, Path.GetFileNameWithoutExtension(work.SourcePath))], null)
-                : (null, "ファイルが見つかりません。再走査してください");
+            if (!File.Exists(path))
+                return (null, "ファイルが見つかりません。再走査してください");
+            return FileClassifier.Classify(path) == FileCategory.Archive
+                ? ZipPlaylist(path)
+                : ([new PlaylistItem(path, Path.GetFileNameWithoutExtension(work.SourcePath))], null);
         }
         var assets = AssetPaths(work).ToList();
         var audio = PlaylistOrder.PreferMp3(assets.Where(p => FileClassifier.Classify(p) == FileCategory.Audio))
@@ -177,6 +181,37 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
     }
 
     /// <summary>
+    /// 音声の ZIP の曲（中央ディレクトリだけを読む。展開しない）。並べ方と mp3 の優先はフォルダーの作品と同じ。
+    /// 全部の曲が 1 つのフォルダー（「作品名/」）に入っていれば、曲名からそのフォルダーを省く。空のファイルは飛ばす。
+    /// </summary>
+    private static (IReadOnlyList<PlaylistItem>? Items, string? Error) ZipPlaylist(string zipPath)
+    {
+        List<string> entries;
+        try
+        {
+            using var archive = ZipNames.OpenRead(zipPath);
+            entries = archive.Entries
+                .Where(e => !ZipNames.IsDirectory(e) && e.Length > 0 && FileClassifier.Classify(e.Name) == FileCategory.Audio)
+                .Select(e => e.FullName)
+                .ToList();
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            return (null, "ZIP を読めません（壊れているか、ほかのアプリが使っています）");
+        }
+
+        // 区切りを \ にそろえて、フォルダーの作品と同じ規則で並べる
+        var byPath = entries.DistinctBy(e => e.Replace('/', '\\'), StringComparer.OrdinalIgnoreCase).ToDictionary(e => e.Replace('/', '\\'), e => e, StringComparer.OrdinalIgnoreCase);
+        var paths = PlaylistOrder.PreferMp3(byPath.Keys).Order(NaturalStringComparer.Instance).ToList();
+        if (paths.Count == 0)
+            return (null, "ZIP の中に音声がありません");
+        var top = paths[0].IndexOf('\\') is var slash and > 0 ? paths[0][..(slash + 1)] : null;
+        var common = top is not null && paths.All(p => p.StartsWith(top, StringComparison.OrdinalIgnoreCase)) ? top.Length : 0;
+        return (paths.Select(p => new PlaylistItem(ZipMedia.Url(zipPath, byPath[p]),
+            Path.ChangeExtension(p[common..], null).Replace("\\", " / ", StringComparison.Ordinal))).ToList(), null);
+    }
+
+    /// <summary>
     /// ブラウザで開く形式の作品の HTML（作品名、なければ index、なければ直下の最初の HTML）のフルパス。
     /// ユーザーが「ブラウザで開く」を選んだときだけ使う（走査・再生では開かない）。
     /// </summary>
@@ -197,6 +232,23 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
             .Select(p => Path.Combine(rootPath, p))
             .FirstOrDefault();
     }
+
+    // ---- ゲーム（P2-4。§5.8） ----
+
+    /// <summary>ゲームの作品フォルダーの中の主 EXE の候補（作品フォルダーからの相対パス。インストーラー等は除く）。</summary>
+    public IReadOnlyList<string> GameCandidatesOf(WorkSummary work)
+    {
+        if (work.Unit != WorkUnit.Folder)
+            return [];
+        var folder = work.SourcePath.Length == 0 ? "" : work.SourcePath + Path.DirectorySeparatorChar;
+        return GameCandidates.From(AssetPaths(work)
+            .Where(p => p.StartsWith(folder, StringComparison.OrdinalIgnoreCase))
+            .Select(p => p[folder.Length..]));
+    }
+
+    public GameSettings? GetGameSettings(WorkSummary work) => store.GetGameSettings(work.Id);
+
+    public void SaveGameSettings(WorkSummary work, GameSettings settings) => store.SaveGameSettings(work.Id, settings);
 
     public WorkProgress? GetProgress(WorkSummary work) => store.GetProgress(work.Id);
 

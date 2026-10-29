@@ -185,5 +185,17 @@ internal static class Schema
             updated_at  TEXT NOT NULL
         );
         """,
+
+        // v9: ゲームの起動の設定（§5.8）。exe_path・working_dir は作品フォルダーからの相対パス、arguments は JSON の文字列の配列。
+        // 最後に起動した日時は work_progress.updated_at に残す
+        """
+        CREATE TABLE game_settings (
+            work_id     TEXT PRIMARY KEY REFERENCES works(id) ON DELETE CASCADE,
+            exe_path    TEXT NOT NULL,
+            arguments   TEXT NOT NULL DEFAULT '[]',
+            working_dir TEXT,
+            updated_at  TEXT NOT NULL
+        );
+        """,
     ];
 }

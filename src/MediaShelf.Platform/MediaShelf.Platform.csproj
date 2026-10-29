@@ -6,6 +6,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\MediaShelf.Core\MediaShelf.Core.csproj" />
+    <ProjectReference Include="..\MediaShelf.Games\MediaShelf.Games.csproj" />
   </ItemGroup>
 
 </Project>

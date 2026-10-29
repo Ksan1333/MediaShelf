@@ -57,5 +57,5 @@ public static class AppComposition
     public static ShellViewModel CreateShell(string dataDirectory, LibraryService library, ThumbnailService thumbnails) =>
         new(library, new ShellFileOpener(), new WpfDialogService(), thumbnails,
             new ViewSettingsStore(Path.Combine(dataDirectory, "settings.json")), dataDirectory: dataDirectory,
-            players: new MpvPlayerFactory());
+            players: new MpvPlayerFactory(), games: new ProcessGameLauncher());
 }

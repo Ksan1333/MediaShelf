@@ -122,7 +122,14 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
     /// <summary>投稿日・発行日（なければ撮影日の日付部分）。</summary>
     public override string DateText => Work.FirstFact(NameFields.Date) ?? Work.FirstFact(NameFields.ShotAt)?.Split('T')[0] ?? "";
 
-    public string Subtitle => Author.Length > 0 ? $"{Author} · {SizeText}" : $"{UnitLabel} · {SizeText}";
+    public string Subtitle => (Author.Length > 0 ? $"{Author} · " : $"{UnitLabel} · ") + (EditionText is { Length: > 0 } edition ? $"{edition} · " : "") + SizeText;
+
+    /// <summary>ゲームの版数と体験版/製品版（§5.8・P15。例「v1.2 体験版」）。ゲーム以外は空。</summary>
+    public string EditionText => Work.Kind != MediaKind.Game ? "" : string.Join(" ", new[]
+    {
+        Work.FirstFact(NameFields.Version) is { } version ? "v" + version.TrimStart('v', 'V') : null,
+        Work.FirstFact(NameFields.Edition) switch { "trial" => "体験版", "full" => "製品版", _ => null },
+    }.OfType<string>());
 
     /// <summary>検索（§5.3）: タイトル・ファイル名・作者/サークル・タグ・外部 ID などの値に含まれるか。全角/半角・大文字/小文字は区別しない。</summary>
     public bool Matches(string text) => MatchesKey(SearchKeys.Normalize(text));
@@ -148,6 +155,12 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
     public bool HasTags => Work.Tags.Count > 0;
     public bool IsIconThumbnail => Work.ThumbnailMode == ThumbnailMode.Icon;
 
+    /// <summary>右クリックの先頭の項目（ゲームは「起動」）。</summary>
+    public string OpenMenuText => Work.Kind == MediaKind.Game ? "起動" : "開く";
+
+    /// <summary>フォルダーのゲーム（右クリックに「起動する EXE を選ぶ…」を出す）。</summary>
+    public bool IsGameFolder => Work.Kind == MediaKind.Game && Work.Unit == WorkUnit.Folder;
+
     /// <summary>ブラウザで開く形式の作品（右クリックに「ブラウザで開く」を出す）。</summary>
     public bool IsBrowserWork => Work.Unit == WorkUnit.Folder && Work.Reason == WorkDetector.BrowserWorkReason;
 
@@ -167,6 +180,8 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
         RootState.Missing => "ルートなし",
         _ when Work.Availability == Availability.Missing => "見つからない",
         _ when Work.NeedsReview => "要確認",
+        // ZIP のままのゲームは起動しない（展開は手動。§5.8）
+        _ when Work.Kind == MediaKind.Game && Work.Unit == WorkUnit.File => "未展開",
         _ => "",
     };
 

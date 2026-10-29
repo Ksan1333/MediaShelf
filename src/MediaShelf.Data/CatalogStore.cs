@@ -282,6 +282,7 @@ public sealed class CatalogStore(CatalogDatabase database)
               AND favorite = 0
               AND NOT EXISTS (SELECT 1 FROM work_tags WHERE work_id = works.id)
               AND NOT EXISTS (SELECT 1 FROM field_locks WHERE work_id = works.id)
+              AND NOT EXISTS (SELECT 1 FROM game_settings WHERE work_id = works.id)
               AND NOT EXISTS (SELECT 1 FROM work_facts WHERE work_id = works.id AND pattern = 'manual');
             """);
         command.Parameters.AddWithValue("$root", rootId);
@@ -431,6 +432,45 @@ public sealed class CatalogStore(CatalogDatabase database)
         command.Parameters.AddWithValue("$id", workId);
         command.Parameters.AddWithValue("$page", page is { } p ? p : DBNull.Value);
         command.Parameters.AddWithValue("$position", positionMs is { } ms ? ms : DBNull.Value);
+        command.Parameters.AddWithValue("$now", Utc(DateTime.UtcNow));
+        command.ExecuteNonQuery();
+    }
+
+    // ---- ゲーム（§5.8） ----
+
+    public GameSettings? GetGameSettings(string workId)
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, "SELECT exe_path, arguments, working_dir FROM game_settings WHERE work_id = $id;");
+        command.Parameters.AddWithValue("$id", workId);
+        using var reader = command.ExecuteReader();
+        if (!reader.Read())
+            return null;
+        string[] arguments;
+        try
+        {
+            arguments = System.Text.Json.JsonSerializer.Deserialize<string[]>(reader.GetString(1)) ?? [];
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            arguments = [];
+        }
+        return new GameSettings(reader.GetString(0), arguments, reader.IsDBNull(2) ? null : reader.GetString(2));
+    }
+
+    public void SaveGameSettings(string workId, GameSettings settings)
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, """
+            INSERT INTO game_settings (work_id, exe_path, arguments, working_dir, updated_at)
+            SELECT $id, $exe, $args, $dir, $now WHERE EXISTS (SELECT 1 FROM works WHERE id = $id)
+            ON CONFLICT (work_id) DO UPDATE SET exe_path = excluded.exe_path, arguments = excluded.arguments,
+                working_dir = excluded.working_dir, updated_at = excluded.updated_at;
+            """);
+        command.Parameters.AddWithValue("$id", workId);
+        command.Parameters.AddWithValue("$exe", settings.ExePath);
+        command.Parameters.AddWithValue("$args", System.Text.Json.JsonSerializer.Serialize(settings.Arguments));
+        command.Parameters.AddWithValue("$dir", (object?)settings.WorkingDirectory ?? DBNull.Value);
         command.Parameters.AddWithValue("$now", Utc(DateTime.UtcNow));
         command.ExecuteNonQuery();
     }

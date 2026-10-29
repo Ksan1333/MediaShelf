@@ -104,10 +104,6 @@
                 <StackPanel VerticalAlignment="Center" Margin="12,0,0,0">
                     <Slider Style="{StaticResource PlayerSlider}" Minimum="0" Maximum="{Binding SeekMaximum}" Value="{Binding SeekPosition, Mode=TwoWay}"
                             ToolTip="再生位置" />
-                    <!-- 字幕（曲と同じ名前の字幕・歌詞ファイルがあるとき） -->
-                    <TextBlock Text="{Binding SubtitleText}" Foreground="{StaticResource TextBrush}" FontSize="13" Margin="0,4,0,0"
-                               TextAlignment="Center" TextWrapping="Wrap" MaxHeight="40" TextTrimming="CharacterEllipsis"
-                               Visibility="{Binding HasSubtitleText, Converter={StaticResource BoolToVisibility}}" />
                     <TextBlock Text="{Binding Error}" Foreground="{StaticResource DangerBrush}" FontSize="12" TextTrimming="CharacterEllipsis">
                         <TextBlock.Style>
                             <Style TargetType="TextBlock">

@@ -179,9 +179,9 @@ public sealed class GalleryViewTests : IDisposable
         // フォルダーが先、続いてこの場所の作品だけ
         Assert.Equal(["単体"], shell.Items.OfType<FolderItem>().Select(f => f.Title));
         Assert.IsType<FolderItem>(shell.Items[0]);
-        Assert.Equal(["架空の音声作品", "架空の動画作品"], shell.Works.Select(w => w.Title).Order());
+        Assert.Equal(["架空のささやき", "架空の音声作品", "架空の動画作品"], shell.Works.Select(w => w.Title).Order());
         Assert.Equal(["ライブラリ", DemoLibrary.RootName, "40_voice"], shell.Breadcrumbs.Select(b => b.Label));
-        Assert.Equal("1 フォルダー・2 件", shell.CountText);
+        Assert.Equal("1 フォルダー・3 件", shell.CountText);
 
         shell.GoUpCommand.Execute(null);
         Assert.Equal("", shell.CurrentLocation.Path);

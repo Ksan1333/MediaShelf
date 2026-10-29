@@ -94,6 +94,27 @@ internal static partial class LibMpv
     [LibraryImport(Library)]
     public static partial nint mpv_wait_event(nint handle, double timeout);
 
+    public const int ErrorLoadingFailed = -13;
+    public const int ErrorUnsupported = -18;
+    public const int ErrorGeneric = -20;
+
+    /// <summary>include/mpv/stream_cb.h の mpv_stream_cb_info。関数は mpv の読み込みのスレッドから呼ばれる。</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public unsafe struct StreamCallbacks
+    {
+        public nint Cookie;
+        public delegate* unmanaged<nint, byte*, ulong, long> Read;
+        public delegate* unmanaged<nint, long, long> Seek;
+        public delegate* unmanaged<nint, long> Size;
+        public delegate* unmanaged<nint, void> Close;
+        public delegate* unmanaged<nint, void> Cancel;
+    }
+
+    /// <summary>独自のプロトコル（protocol://…）を開く関数を登録する。</summary>
+    [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]
+    public static unsafe partial int mpv_stream_cb_add_ro(nint handle, string protocol, nint userData,
+        delegate* unmanaged<nint, byte*, StreamCallbacks*, int> open);
+
     public static string ErrorText(int error) => Marshal.PtrToStringUTF8(mpv_error_string(error)) ?? error.ToString();
 
     /// <summary>NULL 終端の UTF-8 文字列の配列を作って command を呼ぶ（mpv は呼び出し中に引数を複写する）。</summary>

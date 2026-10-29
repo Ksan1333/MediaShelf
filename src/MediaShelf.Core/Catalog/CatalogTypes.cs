@@ -99,5 +99,11 @@ public sealed record ScanSummary(string RootId, int Works, int Added, int Missin
 /// <summary>続きから（§5.4〜5.6）。Page は 0 始まり、PositionMs は再生位置。UpdatedAt は最後に開いた日時（UTC）。</summary>
 public sealed record WorkProgress(int? Page, long? PositionMs, DateTime UpdatedAt);
 
+/// <summary>
+/// ゲームの起動の設定（§5.8）。ExePath と WorkingDirectory は作品フォルダーからの相対パス（作業フォルダーの既定は EXE の親）。
+/// 引数は配列のまま持つ（シェルの文字列にしない）。
+/// </summary>
+public sealed record GameSettings(string ExePath, IReadOnlyList<string> Arguments, string? WorkingDirectory = null);
+
 /// <summary>タグの管理画面の 1 行。Aliases は統合して別名になった名前。</summary>
 public sealed record TagInfo(string Id, string Name, int Count, IReadOnlyList<string> Aliases);

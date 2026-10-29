@@ -19,10 +19,17 @@
             <ContextMenu x:Key="WorkMenu" x:Shared="False" Style="{StaticResource DarkContextMenu}">
                 <MenuItem Header="{Binding PlacementTarget.Tag.SelectionText, RelativeSource={RelativeSource AncestorType=ContextMenu}}" IsEnabled="False"
                           Visibility="{Binding PlacementTarget.Tag.IsMultiSelected, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}" />
-                <MenuItem Header="開く" FontWeight="Bold" CommandParameter="{Binding}"
+                <MenuItem Header="{Binding OpenMenuText}" FontWeight="Bold" CommandParameter="{Binding}"
                           Command="{Binding PlacementTarget.Tag.OpenCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
                     <MenuItem.Icon>
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8E5;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="起動する EXE を選ぶ…" CommandParameter="{Binding}"
+                          Visibility="{Binding IsGameFolder, Converter={StaticResource BoolToVisibility}}"
+                          Command="{Binding PlacementTarget.Tag.ChooseGameExeCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7FC;" />
                     </MenuItem.Icon>
                 </MenuItem>
                 <MenuItem Header="ブラウザで開く" CommandParameter="{Binding}"
