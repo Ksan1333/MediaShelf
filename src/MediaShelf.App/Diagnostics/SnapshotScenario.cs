@@ -104,6 +104,10 @@ public static class SnapshotScenario
                 ShowContents(shell, file);
             else if (options.Play)
                 shell.CloseContentsCommand.Execute(null);
+            // サムネイルの並びは画面に出たときに読むが、ウィンドウなしでは出たことにならないので先に読む
+            if (shell.Contents is { } menu)
+                foreach (var gallery in menu.AllNodes.Where(n => n.IsGallery).ToList())
+                    Wait(menu.LoadThumbnailsCommand.ExecuteAsync(gallery));
             SnapshotRenderer.RenderToPng(new ShellView { DataContext = shell }, options.Width, options.Height, options.Scale, options.OutputPath);
             // 映像の部分は画面画像に写らない（mpv が別のウィンドウに描く）ので、mpv が書き出したコマを隣に保存する（§7.3）
             if (shell.Player is { IsVideo: true } video)
@@ -153,7 +157,7 @@ public static class SnapshotScenario
     /// <summary>開いた（再生中の）作品の中身の画面を出し、名前に file を含むファイルを選んでプレビューする。</summary>
     private static void ShowContents(ShellViewModel shell, string file)
     {
-        if (shell.Contents is null)
+        if (!shell.IsContentsOpen)
         {
             var row = shell.PlayingWork ?? throw new InvalidOperationException("--contents には --open で音声の作品を開く必要があります");
             Wait(shell.ShowContentsCommand.ExecuteAsync(row));
@@ -161,6 +165,9 @@ public static class SnapshotScenario
         var contents = shell.Contents ?? throw new InvalidOperationException("中身を表示できませんでした: " + shell.StatusText);
         if (file.Length > 0 && contents.AllNodes.FirstOrDefault(n => !n.IsFolder && n.Name.Contains(file, StringComparison.Ordinal)) is { } node)
         {
+            // 画面書き出しでは木をスクロールできないので、選ぶファイルのフォルダーだけを開いておく
+            foreach (var folder in contents.AllNodes.Where(n => n.IsFolder))
+                folder.IsExpanded = false;
             for (var parent = node.Parent; parent is not null; parent = parent.Parent)
                 parent.IsExpanded = true;
             node.IsSelected = true;

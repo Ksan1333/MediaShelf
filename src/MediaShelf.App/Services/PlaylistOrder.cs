@@ -15,6 +15,27 @@ public static partial class PlaylistOrder
         paths.GroupBy(TrackKey, StringComparer.OrdinalIgnoreCase)
             .Select(g => g.FirstOrDefault(p => Path.GetExtension(p).Equals(".mp3", StringComparison.OrdinalIgnoreCase)) ?? g.First());
 
+    /// <summary>
+    /// 同じ曲の別版のフォルダー（「SEあり / SEなし」のように、同じ曲名が別の一番上のフォルダーにもある）は、最初のフォルダーだけを残す
+    /// （2026-10-29 ユーザー決定: 「続きから再生」「最初から再生」は最初のフォルダーだけを流す）。
+    /// 「本編 / おまけ」のように曲名が重ならないフォルダーは残す。paths は作品の中での相対パスで、並べ終えたもの。
+    /// </summary>
+    public static IReadOnlyList<int> FirstVariant(IReadOnlyList<string> paths)
+    {
+        static string Top(string p) => p.IndexOf(Path.DirectorySeparatorChar) is var i and > 0 ? p[..i] : "";
+        static string Name(string p) => Path.GetFileNameWithoutExtension(p);
+        var all = Enumerable.Range(0, paths.Count).ToList();
+        var groups = all.GroupBy(i => Top(paths[i]), StringComparer.OrdinalIgnoreCase).ToList();
+        if (groups.Count < 2 || groups[0].Key.Length == 0)
+            return all;
+        var first = groups[0].Select(i => Name(paths[i])).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var dropped = groups.Skip(1)
+            .Where(g => g.Key.Length > 0 && g.Any(i => first.Contains(Name(paths[i]))))
+            .Select(g => g.Key)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return all.Where(i => !dropped.Contains(Top(paths[i]))).ToList();
+    }
+
     private static string TrackKey(string path)
     {
         var folders = (Path.GetDirectoryName(path) ?? "")

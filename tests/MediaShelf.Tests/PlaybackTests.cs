@@ -447,9 +447,9 @@ public sealed class PlaybackTests : IDisposable
 
         var player = await PlayAudioAsync(shell, row);
         Assert.True(shell.IsMiniPlayerVisible);
-        // 作品名のフォルダーは省く。wav は流さない
-        Assert.Equal(["SEあり / mp3 / 01 おはよう", "SEあり / mp3 / 02 おやすみ", "SEなし / mp3 / 01 おはよう"], player.Items.Select(i => i.Title));
-        Assert.Equal(["SEあり / mp3", "SEあり / mp3", "SEなし / mp3"], player.Items.Select(i => i.Group)); // 曲の一覧はフォルダーで分ける
+        // 作品名のフォルダーは省く。wav は流さない。同じ曲の別版（SEなし）は流さず、最初のフォルダー（SEあり）だけ
+        Assert.Equal(["SEあり / mp3 / 01 おはよう", "SEあり / mp3 / 02 おやすみ"], player.Items.Select(i => i.Title));
+        Assert.Equal(["SEあり / mp3", "SEあり / mp3"], player.Items.Select(i => i.Group));
         Assert.Equal("01 おはよう", player.Items[0].Name);
         await WaitUntil(() => !player.IsLoading && player.Duration > 2, "ZIP の中の 1 曲目");
         Assert.Null(player.Error);
@@ -544,7 +544,14 @@ public sealed class PlaybackTests : IDisposable
         Assert.StartsWith("デモ用の架空の台本です。", contents.PreviewText);
         Assert.Equal("台本.txt", contents.PreviewTitle);
 
-        await contents.SelectAsync(contents.Roots[2].Children[0]); // イラスト/表紙.png
+        var gallery = Assert.Single(contents.Roots[2].Children); // イラスト/ の画像はサムネイルの並び 1 行
+        Assert.True(gallery.IsGallery);
+        Assert.Equal("1 個", contents.Roots[2].Detail);
+        await contents.LoadThumbnailsCommand.ExecuteAsync(gallery);
+        Assert.NotNull(gallery.Images[0].Thumbnail);
+        await contents.ShowImageCommand.ExecuteAsync(gallery.Images[0]); // 表紙.png
+        Assert.True(gallery.Images[0].IsSelected);
+        Assert.Equal("表紙.png", contents.PreviewTitle);
         Assert.NotNull(contents.PreviewImage);
         Assert.Null(contents.PreviewText);
         Assert.Null(shell.Player); // 画像・テキストを選んでも再生しない
@@ -572,6 +579,54 @@ public sealed class PlaybackTests : IDisposable
         Assert.Contains(contents.Roots, n => n.Name == "mp3" && n.IsFolder);
         Assert.Contains(contents.Roots, n => n.Name == "wav" && n.IsFolder);
     }
+
+    [Fact]
+    public async Task Sheet_OpensWithoutPlaying_CollapsesIntoThePlayBar_AndExpandsAgain()
+    {
+        var (_, shell, _) = DemoShell(new FakeFactory());
+        var whisper = Row(shell, "架空のささやき");
+
+        // 開くと下からシートが出る（まだ再生しない）。再生せずにしまうと消える
+        await shell.OpenCommand.ExecuteAsync(whisper);
+        Assert.True(shell.IsSheetExpanded);
+        Assert.True(shell.IsContentsOpen);
+        Assert.Null(shell.Player);
+        shell.CloseContentsCommand.Execute(null);
+        Assert.False(shell.IsSheetVisible);
+
+        // 再生してからしまうと再生バー（ミニプレイヤー）になり、取っ手でまた広げると同じ中身
+        var player = await PlayAudioAsync(shell, whisper);
+        var contents = shell.Contents;
+        shell.CloseContentsCommand.Execute(null);
+        Assert.False(shell.IsContentsOpen);
+        Assert.True(shell.IsSheetVisible);
+        Assert.Same(player, shell.Player); // 再生は続く
+        await shell.ToggleContentsCommand.ExecuteAsync(null);
+        Assert.True(shell.IsContentsOpen);
+        Assert.Same(contents, shell.Contents);
+
+        // 別の作品のメニューを開いてしまうと、次に広げたときは再生中の作品の中身
+        await shell.OpenCommand.ExecuteAsync(Row(shell, "架空の音声作品"));
+        Assert.Equal("架空の音声作品", shell.Contents!.Work.Title);
+        Assert.Same(player, shell.Player); // メニューを開いただけでは止めない
+        shell.CloseContentsCommand.Execute(null);
+        Assert.Null(shell.Contents);
+        await shell.PrepareSheetAsync(); // 取っ手を引き始めた: 読んでおくが、まだ広げない
+        Assert.False(shell.IsSheetExpanded);
+        Assert.Same(whisper, shell.Contents!.Work);
+        await shell.ExpandSheetCommand.ExecuteAsync(null);
+        Assert.True(shell.IsContentsOpen);
+        shell.ClosePlayerCommand.Execute(null);
+    }
+
+    [Theory]
+    [InlineData(new[] { @"SEあり\01 a.mp3", @"SEあり\02 b.mp3", @"SEなし\01 a.mp3", @"SEなし\02 b.mp3" }, new[] { 0, 1 })] // 別版は最初だけ
+    [InlineData(new[] { @"本編\01 a.mp3", @"おまけ\01 c.mp3" }, new[] { 0, 1 })] // 曲が違えば両方
+    [InlineData(new[] { @"SEあり\01 a.mp3", @"SEなし\01 a.mp3", @"おまけ\99 z.mp3" }, new[] { 0, 2 })]
+    [InlineData(new[] { @"01 a.mp3", @"SEなし\01 a.mp3" }, new[] { 0, 1 })] // 直下の曲が先なら分けない
+    [InlineData(new[] { @"01 a.mp3", @"02 b.mp3" }, new[] { 0, 1 })]
+    public void FirstVariant_KeepsOnlyTheFirstVersionFolder(string[] paths, int[] expected) =>
+        Assert.Equal(expected, PlaylistOrder.FirstVariant(paths));
 
     [Fact]
     public async Task BrowserWork_PlaysTheTopVideosThenDataVideosThenVoices_AndOpensTheHtmlOnlyWhenAsked()

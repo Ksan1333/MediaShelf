@@ -9,7 +9,7 @@ using MediaShelf.Core.Model;
 
 namespace MediaShelf.App.ViewModels;
 
-/// <summary>作品の中身の画面の 1 行（フォルダーかファイル）。</summary>
+/// <summary>作品の中身の画面の 1 行（フォルダー・ファイル・画像のサムネイルの並び）。</summary>
 public sealed partial class ContentNode : ObservableObject
 {
     public ContentNode(string name, ContentNode? parent, ContentEntry? entry = null)
@@ -18,6 +18,24 @@ public sealed partial class ContentNode : ObservableObject
         Parent = parent;
         Entry = entry;
     }
+
+    /// <summary>フォルダーの中の画像をまとめた、サムネイルの並びの行（2026-10-29 ユーザー希望: 画像はサムネイルで表示）。</summary>
+    public ContentNode(ContentNode? parent, IReadOnlyList<ContentNode> images)
+        : this($"画像 {images.Count} 枚", parent)
+    {
+        Images = images;
+    }
+
+    /// <summary>サムネイルの並びの行なら、その画像。</summary>
+    public IReadOnlyList<ContentNode> Images { get; } = [];
+
+    public bool IsGallery => Images.Count > 0;
+
+    /// <summary>画像の小さな絵（サムネイルの並びが画面に出たときに読む）。</summary>
+    [ObservableProperty]
+    public partial BitmapSource? Thumbnail { get; set; }
+
+    internal bool ThumbnailsRequested { get; set; }
 
     public string Name { get; }
 
@@ -28,7 +46,7 @@ public sealed partial class ContentNode : ObservableObject
 
     public ObservableCollection<ContentNode> Children { get; } = [];
 
-    public bool IsFolder => Entry is null;
+    public bool IsFolder => Entry is null && !IsGallery;
 
     public bool IsAudio => Entry?.Category == FileCategory.Audio;
 
@@ -54,7 +72,7 @@ public sealed partial class ContentNode : ObservableObject
     };
 
     /// <summary>フォルダーは「12 曲」など中の数、ファイルは大きさ。</summary>
-    public string Detail => Entry is { } entry ? WorkRow.FormatSize(entry.SizeBytes) : FolderDetail();
+    public string Detail => Entry is { } entry ? WorkRow.FormatSize(entry.SizeBytes) : IsGallery ? "" : FolderDetail();
 
     [ObservableProperty]
     public partial bool IsExpanded { get; set; }
@@ -66,11 +84,11 @@ public sealed partial class ContentNode : ObservableObject
     [ObservableProperty]
     public partial bool IsCurrent { get; set; }
 
-    public IEnumerable<ContentNode> Descendants() => Children.SelectMany(c => c.Descendants().Prepend(c));
+    public IEnumerable<ContentNode> Descendants() => IsGallery ? Images : Children.SelectMany(c => c.Descendants().Prepend(c));
 
     private string FolderDetail()
     {
-        var files = Descendants().Where(n => !n.IsFolder).ToList();
+        var files = Descendants().Where(n => n.Entry is not null).ToList();
         var audio = files.Count(n => n.IsAudio);
         return audio > 0 ? $"{audio} 曲" : $"{files.Count} 個";
     }
@@ -146,7 +164,7 @@ public sealed partial class WorkContentsViewModel : ObservableObject
     [RelayCommand]
     private async Task ActivateAsync(ContentNode? node)
     {
-        if (node is null)
+        if (node is null || node.IsGallery)
             return;
         if (node.IsFolder)
             node.IsExpanded = !node.IsExpanded;
@@ -182,7 +200,34 @@ public sealed partial class WorkContentsViewModel : ObservableObject
 
     /// <summary>単一クリック: 画像・テキストならプレビューする。</summary>
     public Task SelectAsync(ContentNode? node) =>
-        node is { IsFolder: false, IsPlayable: false } ? PreviewAsync(node) : Task.CompletedTask;
+        node is { Entry: not null, IsPlayable: false } ? PreviewAsync(node) : Task.CompletedTask;
+
+    /// <summary>サムネイルを押した: その画像を選んでプレビューする。</summary>
+    [RelayCommand]
+    private Task ShowImageAsync(ContentNode? image)
+    {
+        if (image is not { IsImage: true })
+            return Task.CompletedTask;
+        foreach (var node in AllNodes)
+            node.IsSelected = ReferenceEquals(node, image);
+        return PreviewAsync(image);
+    }
+
+    /// <summary>サムネイルの並びが画面に出た: 中の画像の小さな絵を順に読む（裏で。ZIP の中も展開しない）。</summary>
+    [RelayCommand]
+    private async Task LoadThumbnailsAsync(ContentNode? gallery)
+    {
+        if (gallery is not { IsGallery: true } || gallery.ThumbnailsRequested)
+            return;
+        gallery.ThumbnailsRequested = true;
+        foreach (var image in gallery.Images)
+        {
+            var entry = image.Entry!;
+            image.Thumbnail ??= await Task.Run(() => _read(entry, MaxImageBytes) is { } bytes ? Decode(bytes, ThumbnailWidth) : null);
+        }
+    }
+
+    private const int ThumbnailWidth = 240;
 
     /// <summary>再生中の曲に印を付け、そのフォルダーを開く。</summary>
     public void MarkCurrent(string? mediaPath)
@@ -203,7 +248,7 @@ public sealed partial class WorkContentsViewModel : ObservableObject
         PreviewTitle = node.Name;
         if (node.IsImage)
         {
-            var image = await Task.Run(() => _read(entry, MaxImageBytes) is { } bytes ? Decode(bytes) : null);
+            var image = await Task.Run(() => _read(entry, MaxImageBytes) is { } bytes ? Decode(bytes, 1600) : null);
             if (version != _previewVersion)
                 return;
             (PreviewImage, PreviewText) = (image, image is null ? "この画像は表示できません" : null);
@@ -238,14 +283,14 @@ public sealed partial class WorkContentsViewModel : ObservableObject
         }
     }
 
-    private static BitmapSource? Decode(byte[] bytes)
+    private static BitmapSource? Decode(byte[] bytes, int width)
     {
         try
         {
             var image = new BitmapImage();
             image.BeginInit();
             image.CacheOption = BitmapCacheOption.OnLoad;
-            image.DecodePixelWidth = 1600; // プレビューなので大きすぎる画像は縮めて読む
+            image.DecodePixelWidth = width; // プレビュー・サムネイルなので大きすぎる画像は縮めて読む
             image.StreamSource = new MemoryStream(bytes);
             image.EndInit();
             image.Freeze();
@@ -295,6 +340,14 @@ public sealed partial class WorkContentsViewModel : ObservableObject
             .OrderBy(n => n.IsFolder ? 0 : 1)
             .ThenBy(n => n.Name, NaturalStringComparer.Instance)
             .ToList();
+        // 画像は 1 枚ずつの行にせず、サムネイルの並びの 1 行にまとめる（最初の画像の位置に置く）
+        var images = sorted.Where(n => n.IsImage).ToList();
+        if (images.Count > 0)
+        {
+            var at = sorted.IndexOf(images[0]);
+            sorted.RemoveAll(n => n.IsImage);
+            sorted.Insert(at, new ContentNode(images[0].Parent, images));
+        }
         folder.Children.Clear();
         foreach (var child in sorted)
         {

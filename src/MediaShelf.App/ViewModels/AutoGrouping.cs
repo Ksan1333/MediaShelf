@@ -61,11 +61,13 @@ public static partial class AutoGrouping
         // 頭の年月・日付（「202401 架空のまんが 第1巻」）は巻ごとに違うので除く
         if (DatePrefixPattern().Match(key) is { Success: true } date && date.Groups["s"].Length >= 2)
             key = date.Groups["s"].Value;
-        for (var i = 0; i < 2; i++) // 「第1部 第3話」のような重なりも外す
+        for (var i = 0; i < 3; i++) // 「第1部 第3話」「作品 1A - 01」のような重なりも外す
         {
             var match = MarkerPattern().Match(key);
             if (!match.Success)
                 match = NumberPattern().Match(key);
+            if (!match.Success)
+                match = PartPattern().Match(key);
             if (!match.Success)
                 break;
             var stripped = match.Groups["s"].Value.TrimEnd(' ', '　', '-', '_', '#', '＃', '~', '～', '–', '—', ':', '：');
@@ -76,8 +78,17 @@ public static partial class AutoGrouping
         return key;
     }
 
-    private static string ParentFolder(WorkRow row) =>
-        Path.GetDirectoryName(row.Work.SourcePath) is { Length: > 0 } parent ? Path.GetFileName(parent) : row.RootName;
+    /// <summary>親フォルダーの名前。「1A」「第2話」「Disc1」のような話数だけの名前なら、もう 1 つ上のフォルダー（細かく分けすぎない）。</summary>
+    private static string ParentFolder(WorkRow row) => FolderLabel(row.Work.SourcePath, row.RootName);
+
+    public static string FolderLabel(string sourcePath, string rootName)
+    {
+        var parent = Path.GetDirectoryName(sourcePath);
+        while (parent is { Length: > 0 } && EpisodeFolderPattern().IsMatch(Path.GetFileName(parent))
+            && Path.GetDirectoryName(parent) is { Length: > 0 } upper)
+            parent = upper;
+        return parent is { Length: > 0 } ? Path.GetFileName(parent) : rootName;
+    }
 
     private static MediaKind Family(MediaKind kind) => kind == MediaKind.Image ? MediaKind.Photo : kind;
 
@@ -88,6 +99,14 @@ public static partial class AutoGrouping
     // 「202401 」「20240105 - 」「2024-01-05 」
     [GeneratedRegex(@"^(?:\d{6}|\d{8}|\d{4}[-./]\d{2}(?:[-./]\d{2})?)[\s　_\-]+(?<s>.+)$")]
     private static partial Regex DatePrefixPattern();
+
+    // 「作品 1A」「作品_2b」（話数＋前半・後半の印。2026-10-29 ユーザー希望: 1A・1B で分けると細かすぎる）
+    [GeneratedRegex(@"^(?<s>.+?[^\d\s　_\-#＃])[\s　_\-#＃]*\d{1,3}[A-Za-zＡ-Ｚａ-ｚ]$")]
+    private static partial Regex PartPattern();
+
+    // 話数だけのフォルダー名: 1A / 01 / 第2話 / Disc1 / CD 2 / Vol.3 / Part1 / #4
+    [GeneratedRegex(@"^(?:第?\s*\d{1,3}[A-Za-z]?\s*[話巻章回]?|(?:disc|cd|vol|part|ep|episode)\.?\s*\d{1,3}[A-Za-z]?|[#＃]\s*\d{1,3})$", RegexOptions.IgnoreCase)]
+    private static partial Regex EpisodeFolderPattern();
 
     // 「架空アニメ - 01」「作品 2」「作品_03」
     [GeneratedRegex(@"^(?<s>.+?[^\d\s　_\-#＃])[\s　_\-–—#＃~～]+\d{1,4}$")]

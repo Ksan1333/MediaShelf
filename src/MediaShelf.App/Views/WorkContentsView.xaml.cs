@@ -14,12 +14,18 @@ public partial class WorkContentsView : UserControl
 
     private WorkContentsViewModel? Contents => DataContext as WorkContentsViewModel;
 
-    /// <summary>まわりの暗い所をクリックしたら閉じる（ダイアログの中のクリックは閉じない）。</summary>
-    private void OnBackdropClick(object sender, MouseButtonEventArgs e)
+    /// <summary>サムネイルの並びが画面に出た（フォルダーを開いた）ら、小さな絵を読む。</summary>
+    private void OnGalleryLoaded(object sender, RoutedEventArgs e)
     {
-        if (ReferenceEquals(e.OriginalSource, Backdrop) && Contents is { } contents)
+        if (Contents is { } contents && sender is FrameworkElement { DataContext: ContentNode { IsGallery: true } gallery })
+            contents.LoadThumbnailsCommand.Execute(gallery);
+    }
+
+    private void OnThumbnailClick(object sender, MouseButtonEventArgs e)
+    {
+        if (Contents is { } contents && sender is FrameworkElement { DataContext: ContentNode image })
         {
-            contents.CloseCommand.Execute(null);
+            contents.ShowImageCommand.Execute(image);
             e.Handled = true;
         }
     }

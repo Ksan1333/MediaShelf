@@ -37,6 +37,7 @@ public sealed partial class ShellViewModel
     {
         OnPropertyChanged(nameof(IsVideoOpen));
         OnPropertyChanged(nameof(IsMiniPlayerVisible));
+        OnPropertyChanged(nameof(IsSheetVisible));
         OnPropertyChanged(nameof(PlayingWork));
     }
 

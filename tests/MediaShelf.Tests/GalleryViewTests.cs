@@ -170,8 +170,24 @@ public sealed class GalleryViewTests : IDisposable
     [InlineData("RJ01234567", "RJ01234567")] // 番号は話数ではない
     [InlineData("架空の作品 20240105", "架空の作品 20240105")] // 4 桁を超える数字は日付・品番
     [InlineData("A 1", "A 1")] // 残りが短すぎる
+    [InlineData("架空の物語 1A", "架空の物語")] // 話数＋前半・後半（1A・1B で分けない）
+    [InlineData("架空の物語 2b", "架空の物語")]
+    [InlineData("架空の物語 1B - 02", "架空の物語")]
+    [InlineData("架空の物語_12A", "架空の物語")]
+    [InlineData("RJ01234567A", "RJ01234567A")]
     public void SeriesKey_StripsEpisodeAndVolumeMarkers(string title, string expected) =>
         Assert.Equal(expected, AutoGrouping.SeriesKey(title));
+
+    [Theory]
+    [InlineData(@"20_anime\架空の物語\1A\本編.mkv", "架空の物語")] // 話数だけのフォルダーは 1 つ上
+    [InlineData(@"20_anime\架空の物語\第2話\本編.mkv", "架空の物語")]
+    [InlineData(@"20_anime\架空の物語\Disc 1\01\本編.mkv", "架空の物語")]
+    [InlineData(@"20_anime\架空の物語\本編.mkv", "架空の物語")]
+    [InlineData(@"20_anime\架空の物語 2期\本編.mkv", "架空の物語 2期")]
+    [InlineData(@"01\本編.mkv", "01")] // それより上がなければそのまま
+    [InlineData(@"本編.mkv", "ルート")]
+    public void FolderLabel_SkipsEpisodeOnlyFolders(string path, string expected) =>
+        Assert.Equal(expected, AutoGrouping.FolderLabel(path, "ルート"));
 
     [Fact]
     public void Settings_WithoutGroupingVersion_TurnTheOldDefaultNoneIntoAuto_ButKeepAnExplicitChoice()

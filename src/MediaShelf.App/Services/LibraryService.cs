@@ -164,6 +164,7 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
     /// 音声の作品 = 中の音声をパスの自然順。動画の作品 = 中の動画を浅い階層から自然順に、続けて音声
     /// （ブラウザで開く形式の作品の「直下の動画 → data の動画 → data の音声」。2026-10-29 ユーザー決定）。
     /// 同じ曲の別形式（mp3/ と wav/、曲.mp3 と 曲.wav）は 1 つにまとめて mp3 を流す（§5.6、2026-10-29 ユーザー決定）。
+    /// 音声で同じ曲の別版のフォルダー（SEあり / SEなし）があれば、最初のフォルダーだけを流す（PlaylistOrder.FirstVariant）。
     /// </summary>
     public (IReadOnlyList<PlaylistItem>? Items, string? Error) OpenPlaylist(WorkSummary work, IReadOnlyList<RootStatus> roots)
     {
@@ -188,11 +189,13 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
                 .ThenBy(p => p, NaturalStringComparer.Instance)
                 .Concat(audio);
         var folder = work.SourcePath.Length == 0 ? "" : work.SourcePath + Path.DirectorySeparatorChar;
-        var items = paths
-            .Select(p => new PlaylistItem(Path.Combine(rootPath, p),
+        var relative = paths.Select(p => p.StartsWith(folder, StringComparison.OrdinalIgnoreCase) ? p[folder.Length..] : p).ToList();
+        var keep = work.Kind == MediaKind.Audio ? PlaylistOrder.FirstVariant(relative) : Enumerable.Range(0, relative.Count).ToList();
+        var absolute = paths.ToList();
+        var items = keep
+            .Select(i => new PlaylistItem(Path.Combine(rootPath, absolute[i]),
                 // 日本語のフォントでは「\」が「¥」に見えるので、区切りは「 / 」で見せる
-                Path.ChangeExtension(p.StartsWith(folder, StringComparison.OrdinalIgnoreCase) ? p[folder.Length..] : p, null)
-                    .Replace(Path.DirectorySeparatorChar.ToString(), " / ", StringComparison.Ordinal)))
+                Path.ChangeExtension(relative[i], null).Replace(Path.DirectorySeparatorChar.ToString(), " / ", StringComparison.Ordinal)))
             .ToList();
         return items.Count == 0
             ? (null, work.Kind == MediaKind.Audio ? "フォルダーの中に音声がありません" : "フォルダーの中に動画がありません")
@@ -226,8 +229,9 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
             return (null, "ZIP の中に音声がありません");
         var top = paths[0].IndexOf('\\') is var slash and > 0 ? paths[0][..(slash + 1)] : null;
         var common = top is not null && paths.All(p => p.StartsWith(top, StringComparison.OrdinalIgnoreCase)) ? top.Length : 0;
-        return (paths.Select(p => new PlaylistItem(ZipMedia.Url(zipPath, byPath[p]),
-            Path.ChangeExtension(p[common..], null).Replace("\\", " / ", StringComparison.Ordinal))).ToList(), null);
+        var relative = paths.Select(p => p[common..]).ToList();
+        return (PlaylistOrder.FirstVariant(relative).Select(i => new PlaylistItem(ZipMedia.Url(zipPath, byPath[paths[i]]),
+            Path.ChangeExtension(relative[i], null).Replace("\\", " / ", StringComparison.Ordinal))).ToList(), null);
     }
 
     /// <summary>

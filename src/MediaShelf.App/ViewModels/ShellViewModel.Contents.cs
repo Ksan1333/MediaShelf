@@ -7,35 +7,69 @@ using MediaShelf.Core.Model;
 namespace MediaShelf.App.ViewModels;
 
 // 作品の中身の画面（2026-10-29 ユーザー希望: DLsite のような構成のメニュー）。音声の作品の中のフォルダー・ファイルを木で見せ、
-// 曲を選ぶとそのフォルダーの曲だけを流す。ミニプレイヤーの「広げる」と、右クリックの「中身を表示」から開く。ZIP は展開しない。
+// 曲を選ぶとそのフォルダーの曲だけを流す。ZIP は展開しない。
+// 画面の下から引き出すシート（2026-10-29 ユーザー希望: 取っ手を引っ張ると下から出て、しまうと再生バーになる）。
+// 広げたシート = 中身の画面、しまったシート = ミニプレイヤー。再生していなければ、しまうと消える。
 public sealed partial class ShellViewModel
 {
     [ObservableProperty]
     public partial WorkContentsViewModel? Contents { get; private set; }
 
-    public bool IsContentsOpen => Contents is not null;
+    /// <summary>シートを広げて中身の画面を出している。</summary>
+    [ObservableProperty]
+    public partial bool IsSheetExpanded { get; private set; }
+
+    public bool IsContentsOpen => Contents is not null && IsSheetExpanded;
+
+    /// <summary>シート（中身の画面かミニプレイヤー）を画面の下に出している。</summary>
+    public bool IsSheetVisible => IsSheetExpanded || IsMiniPlayerVisible;
 
     partial void OnContentsChanged(WorkContentsViewModel? value) => OnPropertyChanged(nameof(IsContentsOpen));
 
+    partial void OnIsSheetExpandedChanged(bool value)
+    {
+        OnPropertyChanged(nameof(IsContentsOpen));
+        OnPropertyChanged(nameof(IsSheetVisible));
+    }
+
     public static bool HasContents(WorkSummary work) => work.Kind == MediaKind.Audio && IsPlayable(work);
 
-    /// <summary>ミニプレイヤーの「広げる」: 再生中の作品の中身を出す（出していれば閉じる）。</summary>
+    /// <summary>取っ手を押した: 広げていればしまい、しまっていれば再生中の作品の中身を広げる。</summary>
     [RelayCommand]
     private async Task ToggleContentsAsync()
     {
-        if (Contents is not null)
+        if (IsSheetExpanded)
             CloseContents();
-        else if (_playerWork is { } row)
-            await ShowContentsAsync(row);
+        else
+            await ExpandSheetAsync();
     }
 
+    /// <summary>シートを広げる（取っ手を引き上げた）。再生中の作品の中身を出す（読み込み済みならそのまま）。</summary>
+    [RelayCommand]
+    private async Task ExpandSheetAsync()
+    {
+        if (_playerWork is not { } row)
+            return;
+        if (Contents?.Work.Work.Id == row.Work.Id || await LoadContentsAsync(row))
+            IsSheetExpanded = true;
+    }
+
+    /// <summary>取っ手を引き始めた: 広げる前に、再生中の作品の中身を読んでおく（まだ広げない）。</summary>
+    public Task PrepareSheetAsync() =>
+        _playerWork is { } row && Contents?.Work.Work.Id != row.Work.Id ? LoadContentsAsync(row) : Task.CompletedTask;
+
+    /// <summary>作品の中身（音声のメニュー）を広げる。開いた直後の音声と、右クリックの「中身を表示」。まだ再生しない。</summary>
     [RelayCommand]
     private async Task ShowContentsAsync(WorkRow? row)
     {
         if (row is null && SelectedItem is WorkRow selected)
             row = selected;
-        if (row is null || !HasContents(row.Work))
-            return;
+        if (row is not null && HasContents(row.Work) && await LoadContentsAsync(row))
+            IsSheetExpanded = true;
+    }
+
+    private async Task<bool> LoadContentsAsync(WorkRow row)
+    {
         var work = row.Work;
         var roots = _roots;
         var (entries, error, progress, playlist) = await Task.Run(() =>
@@ -46,7 +80,7 @@ public sealed partial class ShellViewModel
         if (entries is null)
         {
             StatusText = $"「{row.Title}」の中身を表示できません: {error}";
-            return;
+            return false;
         }
         var contents = new WorkContentsViewModel(row, entries) { ResumeText = ResumeText(progress, playlist) };
         contents.PlayRequested += (items, index) => _ = PlayFromContentsAsync(row, items, index);
@@ -54,10 +88,18 @@ public sealed partial class ShellViewModel
         contents.CloseRequested += CloseContents;
         Contents = contents;
         MarkPlayingInContents();
+        return true;
     }
 
+    /// <summary>シートをしまう（取っ手を押し下げた・×・Esc）。再生中なら再生バーに戻り、再生は続く。</summary>
     [RelayCommand]
-    private void CloseContents() => Contents = null;
+    private void CloseContents()
+    {
+        IsSheetExpanded = false;
+        // 別の作品を再生中なら、その作品以外の中身は残さない（次に広げたときは再生中の作品の中身を出す）
+        if (Contents is { } contents && _playerWork is { } playing && contents.Work.Work.Id != playing.Work.Id)
+            Contents = null;
+    }
 
     /// <summary>「続きから再生」に添える文（「2 曲目 0:05 から」）。続きがなければ null（ボタンは「再生」だけ）。</summary>
     private static string? ResumeText(WorkProgress? progress, IReadOnlyList<PlaylistItem>? playlist)
