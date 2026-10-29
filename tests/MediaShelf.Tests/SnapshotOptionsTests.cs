@@ -44,6 +44,14 @@ public sealed class SnapshotOptionsTests
     }
 
     [Fact]
+    public void ParsesHistory_AndTheRevertDialog()
+    {
+        Assert.True(SnapshotOptions.TryParse(["--render-snapshot", "out.png", "--demo", "--history", "--dialog", "revert-name"], out var options, out _));
+        Assert.True(options!.History);
+        Assert.Equal("revert-name", options.Dialog);
+    }
+
+    [Fact]
     public void ParsesViewSettings()
     {
         Assert.True(SnapshotOptions.TryParse(["--render-snapshot", "out.png", "--card-size", "Large", "--group-by", "folder", "--list"], out var options, out _));

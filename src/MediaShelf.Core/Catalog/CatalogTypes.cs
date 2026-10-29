@@ -43,6 +43,9 @@ public sealed record RootRecord(
     string? LastMountPath,
     DateTime? LastScanAt);
 
+/// <summary>名前の履歴の 1 件（v0.25.0）。名前はファイル名・フォルダー名（拡張子を含む）。</summary>
+public sealed record NameHistoryEntry(string OldName, string NewName, DateTime RenamedAtUtc);
+
 public sealed record WorkSummary(
     string Id,
     string RootId,
@@ -66,6 +69,9 @@ public sealed record WorkSummary(
     public string? FirstFact(string field) => Facts.FirstOrDefault(f => f.Field == field)?.Value;
 
     public bool IsFavorite { get; init; }
+
+    /// <summary>最後に名前を変える前の名前（ファイル名・フォルダー名。名前を変えたことがなければ null）。</summary>
+    public string? PreviousName { get; init; }
 
     /// <summary>ユーザーが付けたタグ（名前順）。名前から読み取ったタグ候補は Facts の tag にある。</summary>
     public IReadOnlyList<string> Tags { get; init; } = [];

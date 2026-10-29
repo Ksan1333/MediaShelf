@@ -108,6 +108,100 @@ public sealed partial class NamingRuleRow : ObservableObject
     private void Reset() => Template = Info.DefaultTemplate;
 }
 
+public sealed record NamingMediaOption(string Key, string Label);
+
+/// <summary>
+/// 設定の画面の「自分の規則」の 1 行（v0.25.0）。書き換えるたびに保存する（使えない規則も書きかけとして残し、当てはめはしない）。
+/// Trial は試しの名前（Sample）に当てた結果。
+/// </summary>
+public sealed partial class CustomNamingRuleRow : ObservableObject
+{
+    private readonly Action? _changed;
+
+    public CustomNamingRuleRow(CustomNamingRule rule, Action changed)
+    {
+        Name = rule.Name;
+        Media = NamingTemplates.CustomMedia.Any(m => m.Key == rule.Media) ? rule.Media : "";
+        Extensions = rule.Extensions;
+        FolderContains = rule.FolderContains;
+        NameContains = rule.NameContains;
+        Pattern = rule.Pattern;
+        Template = rule.Template;
+        Sample = rule.Sample;
+        _changed = changed;
+        Refresh();
+    }
+
+    private static readonly IReadOnlyList<NamingMediaOption> AllMediaOptions =
+        [.. NamingTemplates.CustomMedia.Select(m => new NamingMediaOption(m.Key, m.Label))];
+
+    public IReadOnlyList<NamingMediaOption> MediaOptions => AllMediaOptions;
+
+    public CustomNamingRule Rule => new(Name, Media, Extensions, FolderContains, NameContains, Pattern, Template, Sample);
+
+    [ObservableProperty]
+    public partial string Name { get; set; } = "";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(MediaLabel))]
+    public partial string Media { get; set; } = "";
+
+    public string MediaLabel => NamingTemplates.CustomMedia.FirstOrDefault(m => m.Key == Media).Label ?? "";
+
+    [ObservableProperty]
+    public partial string Extensions { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string FolderContains { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string NameContains { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string Pattern { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string Template { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string Sample { get; set; } = "";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasError))]
+    public partial string? Error { get; private set; }
+
+    public bool HasError => Error is not null;
+
+    [ObservableProperty]
+    public partial string Trial { get; private set; } = "";
+
+    [RelayCommand]
+    private void SetMedia(string key) => Media = key;
+
+    partial void OnNameChanged(string value) => Changed();
+    partial void OnMediaChanged(string value) => Changed();
+    partial void OnExtensionsChanged(string value) => Changed();
+    partial void OnFolderContainsChanged(string value) => Changed();
+    partial void OnNameContainsChanged(string value) => Changed();
+    partial void OnPatternChanged(string value) => Changed();
+    partial void OnTemplateChanged(string value) => Changed();
+    partial void OnSampleChanged(string value) => Changed();
+
+    private void Changed()
+    {
+        if (_changed is null)
+            return;
+        Refresh();
+        _changed();
+    }
+
+    private void Refresh()
+    {
+        Error = NamingTemplates.ValidateCustom(Rule);
+        Trial = NamingTemplates.TryCustom(Rule);
+    }
+}
+
 // P4-3: 一括命名画面（§5.16）。対象（すべて・媒体・フォルダー・選んだ作品）の名前をパターン辞書で読み、媒体別のテンプレート（§2.4）に沿った改名案を作る。
 // 「規則と違うものだけ」（チェックしてまとめて実行・個別に修正）と「1 件ずつ確認」（OK / 修正 / スキップ）の 2 つの表示。
 // 実行は名前の変更と同じ手順（計画 → 検証 → ジャーナル → 実行 → DB → バックアップへの反映）。保管フォルダーの作品は案だけを出す。
@@ -134,6 +228,52 @@ public sealed partial class ShellViewModel
         SaveSettings();
         if (IsNamingPage)
             _ = RefreshNamingAsync();
+    }
+
+    /// <summary>設定の画面の「自分の規則」（上から順に、媒体別の規則より先に当てはめる）。</summary>
+    public ObservableCollection<CustomNamingRuleRow> CustomNamingRuleRows { get; } = [];
+
+    public bool HasCustomNamingRules => CustomNamingRuleRows.Count > 0;
+
+    public bool HasNoCustomNamingRules => CustomNamingRuleRows.Count == 0;
+
+    private void OnCustomNamingChanged()
+    {
+        _namingRules = _namingRules.WithCustom(CustomNamingRuleRows.Select(r => r.Rule));
+        OnPropertyChanged(nameof(HasCustomNamingRules));
+        OnPropertyChanged(nameof(HasNoCustomNamingRules));
+        SaveSettings();
+        if (IsNamingPage)
+            _ = RefreshNamingAsync();
+    }
+
+    [RelayCommand]
+    private void AddCustomNamingRule()
+    {
+        CustomNamingRuleRows.Add(new(new CustomNamingRule(Name: $"規則 {CustomNamingRuleRows.Count + 1}"), OnCustomNamingChanged));
+        OnCustomNamingChanged();
+    }
+
+    [RelayCommand]
+    private void RemoveCustomNamingRule(CustomNamingRuleRow? row)
+    {
+        if (row is not null && CustomNamingRuleRows.Remove(row))
+            OnCustomNamingChanged();
+    }
+
+    [RelayCommand]
+    private void MoveCustomNamingRuleUp(CustomNamingRuleRow? row) => MoveCustomNamingRule(row, -1);
+
+    [RelayCommand]
+    private void MoveCustomNamingRuleDown(CustomNamingRuleRow? row) => MoveCustomNamingRule(row, 1);
+
+    private void MoveCustomNamingRule(CustomNamingRuleRow? row, int step)
+    {
+        var index = row is null ? -1 : CustomNamingRuleRows.IndexOf(row);
+        if (index < 0 || index + step < 0 || index + step >= CustomNamingRuleRows.Count)
+            return;
+        CustomNamingRuleRows.Move(index, index + step);
+        OnCustomNamingChanged();
     }
 
     private Func<WorkSummary, bool> _namingTarget = _ => true;

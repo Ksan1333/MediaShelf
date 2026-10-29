@@ -108,6 +108,20 @@ public static class SnapshotScenario
                             throw new InvalidOperationException(deleteError);
                     }
                 }
+                // 音楽フォルダーの見本（v0.25.0）: 音楽のフォルダーを開いて描くときだけ、架空のアルバムを足して音楽フォルダーにする
+                if (options.Folder?.StartsWith(DemoLibrary.MusicFolder, StringComparison.Ordinal) == true)
+                {
+                    DemoLibrary.AddMusicAlbum(root);
+                    library.SetFolderSetting(new FolderSetting(added.Root.Id, DemoLibrary.MusicFolder, null, null, IsMusic: true));
+                    library.ScanRoot(library.GetRoots().Single());
+                }
+                // 名前の履歴の見本（v0.25.0）: 「夜明けの記録」の名前を一度変える
+                if (options.History || options.Dialog == "revert-name")
+                {
+                    var dawn = library.ListWorks().First(w => w.SourcePath.EndsWith("夜明けの記録.mp4", StringComparison.Ordinal));
+                    if (library.ApplyName(dawn, library.GetRoots(), "星見サークル - 夜明けの記録") is { } historyError)
+                        throw new InvalidOperationException(historyError);
+                }
                 library.SetFavorite(library.ListWorks().Where(w => w.Title.Contains("夜明けの記録") || w.Title.Contains("架空の音声作品") || w.Title.Contains("旅行記")).ToList(), true);
             }
 
@@ -116,7 +130,7 @@ public static class SnapshotScenario
             {
                 "rename" => new SnapshotDialogs("星見サークル; 夜明けの記録 完全版"),
                 "rename-error" => new SnapshotDialogs("ABC-123 架空の品番作品 (1)"), // 同じフォルダーにある名前（上書きしない）
-                "delete" or "tags" or "game-exe" => new SnapshotDialogs(null),
+                "delete" or "tags" or "game-exe" or "revert-name" => new SnapshotDialogs(null),
                 "tag-merge" => new SnapshotDialogs("ジャンル:"),
                 "tag-rename-error" => new SnapshotDialogs("原作:東方"), // ほかのタグと同じ名前（統合を案内する）
                 _ => null,
@@ -146,6 +160,18 @@ public static class SnapshotScenario
                     shell.LoadExcluded();
                     shell.LoadBackups();
                     MaskBackupPaths(shell);
+                    if (options.Demo)
+                    {
+                        // 自分の規則の見本（v0.25.0）
+                        shell.AddCustomNamingRuleCommand.Execute(null);
+                        var rule = shell.CustomNamingRuleRows[^1];
+                        rule.Name = "録画の番組";
+                        rule.Media = "Video";
+                        rule.Extensions = "ts mp4";
+                        rule.Pattern = "{作者}_{タイトル}_{_}";
+                        rule.Template = "{作者} - {タイトル}";
+                        rule.Sample = "架空局_架空の番組_20240105";
+                    }
                 }
                 if (shell.IsInboxPage && shell.Works.Count > 0)
                     shell.SelectCommand.Execute(shell.Works[0]); // 受信箱は 1 件ずつ仕分けるので、最初の作品を選んだ状態
@@ -159,6 +185,12 @@ public static class SnapshotScenario
                     shell.IsNamingOneByOne = options.OneByOne;
                     shell.LoadNaming();
                 }
+            }
+            if (options.History)
+            {
+                // 単クリックで一覧の横に詳細を出す（動画はまだ横で再生しないので詳細になる）
+                shell.ClickCommand.Execute(shell.Works.First(w => w.Work.SourcePath.EndsWith("夜明けの記録.mp4", StringComparison.Ordinal)));
+                Wait(shell.SplitLoadTask);
             }
             if (options.Multi)
             {
@@ -322,6 +354,7 @@ public static class SnapshotScenario
             "tag-merge" => shell.MergeTagCommand.ExecuteAsync(tag),
             "tag-rename-error" => shell.RenameTagCommand.ExecuteAsync(tag),
             "game-exe" => shell.ChooseGameExeCommand.ExecuteAsync(shell.Works.First(w => w.Title.Contains("架空のRPG", StringComparison.Ordinal))),
+            "revert-name" => shell.RevertNameCommand.ExecuteAsync(row),
             _ => shell.RenameCommand.ExecuteAsync(row),
         };
         // 削除は計画を裏で作ってから確認画面を出すので、終わるまでこのスレッドのメッセージを回す

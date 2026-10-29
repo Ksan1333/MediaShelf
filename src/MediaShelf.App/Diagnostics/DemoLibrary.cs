@@ -123,6 +123,18 @@ public static class DemoLibrary
         return Encoding.ASCII.GetBytes(size > bare.Length + 2 ? Build(size - bare.Length - 2) : bare);
     }
 
+    /// <summary>音楽フォルダーの見本の場所（v0.25.0。画面書き出しで使う。テストの架空ライブラリには入れない）。</summary>
+    public const string MusicFolder = "80_music";
+
+    /// <summary>架空のアルバム（曲番号の書き方がそろっていない 3 曲とジャケット画像）を足す。</summary>
+    public static void AddMusicAlbum(string root)
+    {
+        Media(root, MusicFolder + @"\架空アーティスト\架空アルバム\1. 架空の曲.mp3", hue: 0, tone: 330);
+        Media(root, MusicFolder + @"\架空アーティスト\架空アルバム\02 架空の歌.mp3", hue: 0, tone: 392);
+        Media(root, MusicFolder + @"\架空アーティスト\架空アルバム\track3_架空のうた.mp3", hue: 0, tone: 294);
+        Image(root, MusicFolder + @"\架空アーティスト\架空アルバム\cover.jpg", 400, 400, 21);
+    }
+
     private static readonly Dictionary<(string, int, double), byte[]> MediaCache = [];
     private static readonly Lock MediaGate = new();
 

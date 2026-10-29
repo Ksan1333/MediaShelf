@@ -67,6 +67,10 @@ public sealed partial class ShellViewModel
                 CloseViewed();
                 OpenNamingForWorks(row);
                 break;
+            case "revert-name":
+                CloseViewed();
+                await RevertNameAsync(row);
+                break;
             case "rename":
                 CloseViewed();
                 await RenameAsync(row);

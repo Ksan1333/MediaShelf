@@ -267,6 +267,21 @@ internal static class Schema
             finished_at   TEXT
         );
         """,
+
+        // v14: 音楽フォルダー（中の音声は 1 曲ずつの作品）と、名前の履歴（古い名前をアプリ内に残す。v0.25.0。ユーザー決定 2026-10-29）
+        """
+        ALTER TABLE folder_settings ADD COLUMN is_music INTEGER;
+
+        CREATE TABLE name_history (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            work_id    TEXT NOT NULL,
+            old_name   TEXT NOT NULL,
+            new_name   TEXT NOT NULL,
+            renamed_at TEXT NOT NULL
+        );
+
+        CREATE INDEX ix_name_history_work ON name_history (work_id, id);
+        """,
     ];
 
 }

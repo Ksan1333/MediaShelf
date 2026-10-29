@@ -128,6 +128,8 @@
                         <MenuItem Header="パスをコピー" Command="{Binding WorkActionCommand}" CommandParameter="copy-path" />
                         <MenuItem Header="タイトルをコピー" Command="{Binding WorkActionCommand}" CommandParameter="copy-title" />
                         <MenuItem Header="一括命名で確かめる…" Command="{Binding WorkActionCommand}" CommandParameter="naming" />
+                        <MenuItem Header="前の名前に戻す" Command="{Binding WorkActionCommand}" CommandParameter="revert-name" ToolTip="{Binding ActionWork.PreviousNameText}"
+                                  Visibility="{Binding ActionWork.HasPreviousName, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}" />
                         <Separator />
                         <MenuItem Header="完全に削除…" Command="{Binding WorkActionCommand}" CommandParameter="permanent"
                                   Visibility="{Binding AllowPermanentDelete, Converter={StaticResource BoolToVisibility}}" />

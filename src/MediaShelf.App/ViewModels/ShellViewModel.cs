@@ -139,7 +139,9 @@ public sealed partial class ShellViewModel : ObservableObject
         BackupDeleteAfterDays = BackupDayOptions.Contains(view.BackupDeleteAfterDays) ? view.BackupDeleteAfterDays : 7;
         BackupPermanentDelete = view.BackupPermanentDelete;
         ClickToPreview = view.ClickToPreview;
-        _namingRules = NamingRules.From(view.NamingTemplates);
+        _namingRules = NamingRules.From(view.NamingTemplates, view.CustomNamingRules);
+        foreach (var rule in _namingRules.Custom)
+            CustomNamingRuleRows.Add(new(rule, OnCustomNamingChanged));
         NamingRuleRows = [.. NamingTemplates.Rules.Select(r => new NamingRuleRow(r, _namingRules[r.Kind], SetNamingTemplate))];
         CardWidth = MinCardWidthFor(CardSize);
         ColumnCount = 5;
@@ -321,7 +323,8 @@ public sealed partial class ShellViewModel : ObservableObject
             InboxPreview: IsInboxPreview, AllowPermanentDelete: AllowPermanentDelete,
             InboxMoveImmediately: InboxMoveImmediately, ConfirmImmediateMove: ConfirmImmediateMove,
             BackupDeleteAfterDays: BackupDeleteAfterDays, BackupPermanentDelete: BackupPermanentDelete,
-            NamingTemplates: _namingRules.ToSaved() is { Count: > 0 } naming ? naming : null, ClickToPreview: ClickToPreview));
+            NamingTemplates: _namingRules.ToSaved() is { Count: > 0 } naming ? naming : null, ClickToPreview: ClickToPreview,
+            CustomNamingRules: _namingRules.Custom is { Count: > 0 } custom ? [.. custom] : null));
 
     // ---- 並べ替え（§5.3） ----
 
@@ -472,7 +475,7 @@ public sealed partial class ShellViewModel : ObservableObject
     public partial string StatusText { get; set; }
 
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(AddRootCommand), nameof(RenameCommand), nameof(DeleteCommand))]
+    [NotifyCanExecuteChangedFor(nameof(AddRootCommand), nameof(RenameCommand), nameof(RevertNameCommand), nameof(DeleteCommand))]
     public partial bool IsScanning { get; private set; }
 
     public bool IsEmpty => Items.Count == 0;
@@ -1203,6 +1206,46 @@ public sealed partial class ShellViewModel : ObservableObject
     }
 
     /// <summary>
+    /// 右クリック・詳細の「前の名前に戻す」（v0.25.0）。アプリで最後に変える前の名前へ、名前の変更と同じ手順で戻す。
+    /// 計画を見せて確認してから行う。戻したことも履歴に残る（もう一度押すと戻す前の名前になる）。
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanEditFiles))]
+    private async Task RevertNameAsync(WorkRow? row)
+    {
+        row ??= SelectedWork;
+        if (row is null)
+            return;
+        if (row.Work.PreviousName is not { } previous)
+        {
+            StatusText = $"「{row.Title}」はアプリで名前を変えたことがありません";
+            return;
+        }
+        if (row.Work.IsKept)
+        {
+            StatusText = $"「{row.Title}」は保管フォルダーの作品なので、名前を変更しません";
+            return;
+        }
+        var work = row.Work;
+        var roots = _roots;
+        var plan = _library.PlanRename(work, roots, work.Unit == WorkUnit.Folder ? previous : Path.GetFileNameWithoutExtension(previous));
+        if (!plan.IsValid)
+        {
+            StatusText = $"「{row.Title}」を前の名前に戻せません: {plan.Error}";
+            return;
+        }
+        if (!_dialogs.Confirm("前の名前に戻す", $"「{Path.GetFileName(work.SourcePath)}」を前の名前「{previous}」に戻します。",
+                [.. plan.Moves.Select(m => $"{Path.GetFileName(m.From)}  →  {Path.GetFileName(m.To)}")], "戻す"))
+            return;
+
+        var error = await Task.Run(() => _library.RevertName(work, roots));
+        StatusText = error ?? $"前の名前「{previous}」に戻しました";
+        await ReloadAsync();
+        SelectedWork = Works.FirstOrDefault(w => w.Work.Id == work.Id);
+        if (error is null)
+            await ProcessBackupsAsync();
+    }
+
+    /// <summary>
     /// 右クリックの「削除」（Delete）。ごみ箱へ移す（完全削除はしない。§5.13）。対象を一覧にして確認してから実行する。
     /// 複数選択中は選んだ作品をまとめて移す。保管フォルダーの作品と、計画を作れない作品（見つからない等）は除き、確認画面に理由を出す。
     /// </summary>
@@ -1310,6 +1353,23 @@ public sealed partial class ShellViewModel : ObservableObject
             s => s with { AgeRating = value == "inherit" ? null : EnumText.Parse<AgeRating>(value) },
             value == "inherit" ? "既定の年齢区分を親フォルダーに従うようにしました"
                 : $"既定の年齢区分を{AgeLabels.For(EnumText.Parse<AgeRating>(value))}にしました（中の作品に受け継がれます）");
+
+    /// <summary>
+    /// フォルダーの右クリックの「音楽フォルダーにする / やめる」（v0.25.0）。中の音声を 1 曲ずつの作品にする（受け継ぐ）。
+    /// 作品の分け方が変わるので、設定のあと走査して反映する（ファイルには触れない）。
+    /// </summary>
+    [RelayCommand]
+    private async Task SetFolderMusicAsync(string? value)
+    {
+        if (value is null || IsScanning)
+            return;
+        var music = value == "on";
+        await UpdateFolderSettingAsync(s => s with { IsMusic = music ? true : null },
+            music ? "音楽フォルダーにしました（中の音声を 1 曲ずつの作品にします）" : "音楽フォルダーをやめました");
+        var message = StatusText;
+        await ScanAllCommand.ExecuteAsync(null);
+        StatusText = $"{message}。走査して反映しました";
+    }
 
     /// <summary>右クリックで選んだフォルダーに直接付けた設定を変える（DB は裏で書く）。</summary>
     private async Task UpdateFolderSettingAsync(Func<FolderSetting, FolderSetting> change, string message)

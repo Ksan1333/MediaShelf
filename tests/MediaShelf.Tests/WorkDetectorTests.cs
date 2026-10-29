@@ -56,6 +56,21 @@ public sealed class WorkDetectorTests
         Assert.Contains(work.Assets, a => a.Role == AssetRole.Cover);
     }
 
+    [Fact]
+    public void MusicFolder_MakesOneWorkPerTrack_AndSkipsTheJacket()
+    {
+        // v0.25.0: 音楽フォルダー（受け継ぐ）の中はフォルダーを作品にまとめず、音声を 1 曲ずつの作品にする
+        var works = WorkDetector.Detect(
+            Tree(@"music\アルバム\01 a.mp3", @"music\アルバム\02 b.mp3", @"music\アルバム\cover.jpg", @"music\アルバム\写真.jpg", @"voice\作品\01 a.mp3", @"voice\作品\02 b.mp3"),
+            isMusicFolder: path => path.StartsWith("music", StringComparison.Ordinal));
+
+        Assert.Equal(WorkDetector.MusicTrackReason, Single(works, @"music\アルバム\01 a.mp3").Reason);
+        Assert.Equal(WorkUnit.File, Single(works, @"music\アルバム\02 b.mp3").Unit);
+        Assert.DoesNotContain(works, w => w.SourcePath.EndsWith("cover.jpg", StringComparison.Ordinal));
+        Assert.Equal(MediaKind.Photo, Single(works, @"music\アルバム\写真.jpg").Kind); // ジャケット以外の画像はこれまでどおり
+        Assert.Equal(WorkUnit.Folder, Single(works, @"voice\作品").Unit); // 音楽フォルダーの外は変わらない
+    }
+
     [Theory]
     [InlineData("RJ01234567 作品")]
     [InlineData("[RJ01234567] 作品")]

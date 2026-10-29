@@ -280,6 +280,7 @@ public sealed class CatalogStore(CatalogDatabase database)
 
     /// <summary>
     /// 判定の規則が変わり、今回の走査でフォルダーの作品の中に入った作品（例: 1 つずつの「A_01.mp3」→ フォルダー全体で 1 作品）。
+    /// 逆に、フォルダーの作品が中の 1 つずつの作品に分かれたとき（音楽フォルダーにした など）も、そのフォルダーの作品を外す。
     /// ファイルはあるので「見つからない」にはせず、一覧から外す。お気に入り・タグ・手動で直した値があるものは消さない（従来どおり見つからないにする）。
     /// </summary>
     private static void RemoveAbsorbedWorks(SqliteConnection connection, SqliteTransaction transaction, string rootId, string scanId)
@@ -287,14 +288,21 @@ public sealed class CatalogStore(CatalogDatabase database)
         using var command = Command(connection, transaction, """
             DELETE FROM works
             WHERE root_id = $root AND (last_scan_id IS NULL OR last_scan_id <> $scan)
-              AND EXISTS (SELECT 1 FROM works f
-                          WHERE f.root_id = works.root_id AND f.last_scan_id = $scan AND f.unit = 'folder'
-                            AND substr(works.path_key, 1, length(f.path_key) + 1) = f.path_key || '\')
+              AND (EXISTS (SELECT 1 FROM works f
+                           WHERE f.root_id = works.root_id AND f.last_scan_id = $scan AND f.unit = 'folder'
+                             AND substr(works.path_key, 1, length(f.path_key) + 1) = f.path_key || '\')
+                   -- 逆向き（v0.25.0）: フォルダーの作品が中の 1 つずつの作品に分かれた（音楽フォルダーにした など）
+                   OR (works.unit = 'folder'
+                       AND EXISTS (SELECT 1 FROM works c
+                                   WHERE c.root_id = works.root_id AND c.last_scan_id = $scan
+                                     AND substr(c.path_key, 1, length(works.path_key) + 1) = works.path_key || '\')))
               AND favorite = 0
               AND NOT EXISTS (SELECT 1 FROM work_tags WHERE work_id = works.id)
               AND NOT EXISTS (SELECT 1 FROM field_locks WHERE work_id = works.id)
               AND NOT EXISTS (SELECT 1 FROM game_settings WHERE work_id = works.id)
               AND NOT EXISTS (SELECT 1 FROM work_facts WHERE work_id = works.id AND pattern = 'manual');
+            -- 外した作品の名前の履歴も消す
+            DELETE FROM name_history WHERE NOT EXISTS (SELECT 1 FROM works WHERE works.id = name_history.work_id);
             """);
         command.Parameters.AddWithValue("$root", rootId);
         command.Parameters.AddWithValue("$scan", scanId);
@@ -705,7 +713,7 @@ public sealed class CatalogStore(CatalogDatabase database)
     public IReadOnlyList<FolderSetting> GetFolderSettings()
     {
         using var connection = database.Open();
-        using var command = Command(connection, null, "SELECT root_id, relative_path, handling, age_rating FROM folder_settings;");
+        using var command = Command(connection, null, "SELECT root_id, relative_path, handling, age_rating, is_music FROM folder_settings;");
         using var reader = command.ExecuteReader();
         var settings = new List<FolderSetting>();
         while (reader.Read())
@@ -714,23 +722,24 @@ public sealed class CatalogStore(CatalogDatabase database)
                 reader.GetString(0),
                 reader.GetString(1),
                 reader.IsDBNull(2) ? null : EnumText.Parse<FolderHandling>(reader.GetString(2)),
-                reader.IsDBNull(3) ? null : EnumText.Parse<AgeRating>(reader.GetString(3))));
+                reader.IsDBNull(3) ? null : EnumText.Parse<AgeRating>(reader.GetString(3)),
+                reader.IsDBNull(4) ? null : reader.GetInt64(4) != 0));
         }
         return settings;
     }
 
-    /// <summary>フォルダーに設定を付ける（null の項目は親から受け継ぐ）。両方 null なら設定を外す。</summary>
+    /// <summary>フォルダーに設定を付ける（null の項目は親から受け継ぐ）。すべて null なら設定を外す。</summary>
     public void SetFolderSetting(FolderSetting setting)
     {
         using var connection = database.Open();
-        using var command = Command(connection, null, setting is { Handling: null, AgeRating: null }
+        using var command = Command(connection, null, setting is { Handling: null, AgeRating: null, IsMusic: null }
             ? "DELETE FROM folder_settings WHERE root_id = $root AND path_key = $key;"
             : """
-              INSERT INTO folder_settings (root_id, relative_path, path_key, handling, age_rating, updated_at)
-              VALUES ($root, $path, $key, $handling, $age, $now)
+              INSERT INTO folder_settings (root_id, relative_path, path_key, handling, age_rating, is_music, updated_at)
+              VALUES ($root, $path, $key, $handling, $age, $music, $now)
               ON CONFLICT (root_id, path_key) DO UPDATE SET
                   relative_path = excluded.relative_path, handling = excluded.handling,
-                  age_rating = excluded.age_rating, updated_at = excluded.updated_at;
+                  age_rating = excluded.age_rating, is_music = excluded.is_music, updated_at = excluded.updated_at;
               """);
         var path = setting.RelativePath.Replace('/', '\\').Trim('\\');
         command.Parameters.AddWithValue("$root", setting.RootId);
@@ -738,8 +747,38 @@ public sealed class CatalogStore(CatalogDatabase database)
         command.Parameters.AddWithValue("$key", PathKey(path));
         command.Parameters.AddWithValue("$handling", setting.Handling is { } h ? EnumText.ToText(h) : DBNull.Value);
         command.Parameters.AddWithValue("$age", setting.AgeRating is { } a ? EnumText.ToText(a) : DBNull.Value);
+        command.Parameters.AddWithValue("$music", setting.IsMusic is { } m ? (m ? 1 : 0) : DBNull.Value);
         command.Parameters.AddWithValue("$now", Utc(DateTime.UtcNow));
         command.ExecuteNonQuery();
+    }
+
+    // ---- 名前の履歴（v0.25.0。ユーザー決定 2026-10-29: 古い名前はアプリ内に残す） ----
+
+    /// <summary>名前を変えたことを残す（名前はファイル名・フォルダー名。拡張子を含む）。</summary>
+    public void AddNameHistory(string workId, string oldName, string newName)
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null,
+            "INSERT INTO name_history (work_id, old_name, new_name, renamed_at) VALUES ($work, $old, $new, $now);");
+        command.Parameters.AddWithValue("$work", workId);
+        command.Parameters.AddWithValue("$old", oldName);
+        command.Parameters.AddWithValue("$new", newName);
+        command.Parameters.AddWithValue("$now", Utc(DateTime.UtcNow));
+        command.ExecuteNonQuery();
+    }
+
+    /// <summary>作品の名前の履歴（新しい順）。</summary>
+    public IReadOnlyList<NameHistoryEntry> GetNameHistory(string workId)
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null,
+            "SELECT old_name, new_name, renamed_at FROM name_history WHERE work_id = $work ORDER BY id DESC;");
+        command.Parameters.AddWithValue("$work", workId);
+        using var reader = command.ExecuteReader();
+        var entries = new List<NameHistoryEntry>();
+        while (reader.Read())
+            entries.Add(new NameHistoryEntry(reader.GetString(0), reader.GetString(1), ParseUtc(reader.GetString(2))));
+        return entries;
     }
 
     // ---- 移動先プリセットと移動の計画（§5.10。P3-2） ----
@@ -1333,7 +1372,8 @@ public sealed class CatalogStore(CatalogDatabase database)
                    w.modified_at,
                    w.favorite,
                    w.reviewed_at,
-                   w.planned_preset
+                   w.planned_preset,
+                   (SELECT h.old_name FROM name_history h WHERE h.work_id = w.id ORDER BY h.id DESC LIMIT 1)
             FROM works w JOIN library_roots r ON r.id = w.root_id
             WHERE r.enabled = 1 AND ($ids IS NULL OR w.id IN (SELECT value FROM json_each($ids)));
             """);
@@ -1368,6 +1408,7 @@ public sealed class CatalogStore(CatalogDatabase database)
                 IsFavorite = reader.GetInt64(17) != 0,
                 ReviewedAt = reader.IsDBNull(18) ? null : ParseUtc(reader.GetString(18)),
                 PlannedPresetId = reader.IsDBNull(19) ? null : reader.GetString(19),
+                PreviousName = reader.IsDBNull(20) ? null : reader.GetString(20),
                 Tags = tags.TryGetValue(id, out var tagList) ? tagList : [],
             });
         }

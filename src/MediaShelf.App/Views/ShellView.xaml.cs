@@ -309,6 +309,17 @@ public partial class ShellView : UserControl
         menu.IsOpen = true;
     }
 
+    /// <summary>一覧の行の中のボタン: 行（ボタンの DataContext）を相手にするメニューを、ボタンの下に開く。</summary>
+    private void OnRowDropDownClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { ContextMenu: { } menu } button)
+            return;
+        menu.DataContext = button.DataContext;
+        menu.PlacementTarget = button;
+        menu.Placement = PlacementMode.Bottom;
+        menu.IsOpen = true;
+    }
+
     /// <summary>カードを押したら検索欄からフォーカスを外し、キー操作を一覧で受けられるようにする。</summary>
     private void OnGalleryMouseDown(object sender, MouseButtonEventArgs e)
     {

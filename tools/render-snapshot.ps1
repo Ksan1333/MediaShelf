@@ -26,7 +26,7 @@ param(
     [switch] $List,
     [string] $Page,
     [string] $Folder,
-    [ValidateSet('rename', 'rename-error', 'delete', 'tags', 'tag-merge', 'tag-rename-error', 'game-exe')] [string] $Dialog,
+    [ValidateSet('rename', 'rename-error', 'delete', 'tags', 'tag-merge', 'tag-rename-error', 'game-exe', 'revert-name')] [string] $Dialog,
     [ValidateSet('name', 'date', 'added', 'modified', 'size', 'kind')] [string] $Sort = 'name',
     [switch] $Descending,
     [switch] $Favorites,
@@ -38,7 +38,8 @@ param(
     [switch] $Play,
     [switch] $Preview,
     [switch] $OneByOne,
-    [switch] $Split
+    [switch] $Split,
+    [switch] $History
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -63,6 +64,7 @@ if ($Play) { $arguments += '--play' }
 if ($Preview) { $arguments += '--preview' }
 if ($OneByOne) { $arguments += '--one-by-one' }
 if ($Split) { $arguments += '--split' }
+if ($History) { $arguments += '--history' }
 if ($Open) { $arguments += @('--open', "`"$Open`"") }
 if ($OpenNext -gt 0) { $arguments += @('--open-next', $OpenNext) }
 if ($Tag) { $arguments += @('--tag', "`"$Tag`"") }

@@ -107,7 +107,9 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
         var started = DateTime.UtcNow;
         var tree = walker.Walk(root.CurrentPath, progress, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
-        var candidates = WorkDetector.Detect(tree.Root, CreateNameParser());
+        // 音楽フォルダー（受け継ぐ）の中の音声は、1 曲ずつの作品にする
+        var policies = GetFolderPolicies();
+        var candidates = WorkDetector.Detect(tree.Root, CreateNameParser(), path => policies.Resolve(root.Root.Id, path).IsMusic);
         var unreadable = tree.Issues
             .Where(i => i.Code == ScanIssueCodes.DirectoryUnreadable)
             .Select(i => i.RelativePath)
@@ -884,6 +886,7 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
         {
             var moves = plan.Moves.Select(m => (m.From, m.To)).ToList();
             store.RelocateWork(work.Id, moves, parsed.Title, parsed.Facts);
+            store.AddNameHistory(work.Id, Path.GetFileName(work.SourcePath), Path.GetFileName(plan.ToSourcePath));
             EnqueueBackup(work.RootId, work.RootId, moves);
         }
         catch (Exception ex) when (ex is SqliteException or InvalidOperationException)
@@ -898,6 +901,18 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
     {
         var plan = PlanRename(work, roots, newName);
         return plan.IsValid ? Rename(work, plan) : plan.Error;
+    }
+
+    /// <summary>名前の履歴（新しい順）。</summary>
+    public IReadOnlyList<NameHistoryEntry> GetNameHistory(WorkSummary work) => store.GetNameHistory(work.Id);
+
+    /// <summary>「前の名前に戻す」: 最後に変える前の名前へ、名前の変更と同じ手順で戻す（戻したことも履歴に残る）。失敗したら理由を返す。</summary>
+    public string? RevertName(WorkSummary work, IReadOnlyList<RootStatus> roots)
+    {
+        if (work.PreviousName is not { } previous)
+            return "名前を変えたことがありません";
+        var name = work.Unit == WorkUnit.Folder ? previous : Path.GetFileNameWithoutExtension(previous);
+        return ApplyName(work, roots, name);
     }
 
     /// <summary>ごみ箱へ移す計画。ごみ箱が使えないドライブでは理由を返す。</summary>

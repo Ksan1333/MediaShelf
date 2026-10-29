@@ -53,6 +53,7 @@ public sealed class FolderItem(FolderLocation location, string name, int count, 
     {
         Policy.Handling == FolderHandling.Organize ? "" : HandlingText(Policy.Handling),
         Policy.AgeRating == AgeRating.Unrated ? "" : AgeLabels.For(Policy.AgeRating),
+        Policy.IsMusic ? "音楽" : "",
     }.Where(s => s.Length > 0));
 
     public override string StateLabel => PolicyText;
@@ -63,6 +64,11 @@ public sealed class FolderItem(FolderLocation location, string name, int count, 
     public bool IsHandlingKeep => own?.Handling == FolderHandling.Keep;
     public bool IsHandlingInbox => own?.Handling == FolderHandling.Inbox;
     public bool IsAgeInherited => own?.AgeRating is null;
+    /// <summary>音楽フォルダーの中（自分か親に付けた設定）。</summary>
+    public bool IsMusic => Policy.IsMusic;
+    /// <summary>このフォルダーに「音楽フォルダー」を直接付けている（外せる）。</summary>
+    public bool IsMusicOwn => own?.IsMusic == true;
+    public bool CanMakeMusic => !Policy.IsMusic;
     public bool IsAgeUnrated => own?.AgeRating == AgeRating.Unrated;
     public bool IsAgeGeneral => own?.AgeRating == AgeRating.General;
     public bool IsAgeR15 => own?.AgeRating == AgeRating.R15;
@@ -106,7 +112,14 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
     public WorkSummary Work { get; } = work;
     public override string Title => Work.Title;
     public MediaKind Kind => Work.Kind;
-    public override string KindLabel => KindLabels.For(Work.Kind);
+    public override string KindLabel => NamingTemplates.IsMusicTrack(Work) ? "音楽" : KindLabels.For(Work.Kind);
+
+    /// <summary>アプリで最後に名前を変える前の名前（v0.25.0。変えたことがなければ null）。</summary>
+    public string? PreviousName => Work.PreviousName;
+
+    public bool HasPreviousName => Work.PreviousName is not null;
+
+    public string PreviousNameText => Work.PreviousName is { } previous ? $"前の名前: {previous}" : "";
     public string UnitLabel => Work.Unit == WorkUnit.Folder ? "フォルダー" : "ファイル";
     public string RootName { get; } = rootName;
     public override string SizeText => FormatSize(Work.SizeBytes);

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.IO;
 using System.Text;
@@ -6,6 +7,7 @@ using MediaShelf.App.ViewModels;
 using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Model;
 using MediaShelf.Organizing;
+using MediaShelf.Scanning;
 
 namespace MediaShelf.App.Services;
 
@@ -46,6 +48,7 @@ public enum NamingRuleKind
     VoiceFile,
     VoiceZip,
     Game,
+    Music,
 }
 
 /// <summary>規則 1 つ（設定画面の 1 行）。</summary>
@@ -58,19 +61,32 @@ public sealed record NamingRuleInfo(NamingRuleKind Kind, string Label, string De
 public sealed record NamingProposal(WorkSummary Work, string CurrentName, string? ProposedName, IReadOnlyList<NameSegment> Segments,
     NamingStatus Status, NamingRuleKind? RuleKind, string Rule, string? Note);
 
-/// <summary>媒体別のテンプレート（設定で変えられる。空なら名前を変えない）。</summary>
+/// <summary>
+/// 「自分の規則」（v0.25.0）: 決まった形でない名前のための規則。媒体別の規則より先に、上から順に当てはめる（最初に合ったもの 1 つ）。
+/// Media は対象（"" すべて（写真・画像を除く）/ Manga / Video / Audio / Music / Game / Photo）。Extensions は拡張子（空白・カンマ区切り。空なら問わない）、
+/// FolderContains・NameContains は入っているフォルダー・今の名前に含まれる文字（空なら問わない）。
+/// Pattern は今の名前の形（「{作者}_{タイトル}」のように書く。{_} は何でもよい部分。空なら形を問わない）で、そこから読んだ部分は名前の読み取りの値より優先する。
+/// Template は新しい名前の形（空なら名前を変えない）。Sample は設定画面で試す名前（保存するだけで、作品には使わない）。
+/// </summary>
+public sealed record CustomNamingRule(string Name = "", string Media = "", string Extensions = "", string FolderContains = "", string NameContains = "",
+    string Pattern = "", string Template = "", string Sample = "");
+
+/// <summary>媒体別のテンプレート（設定で変えられる。空なら名前を変えない）と、自分の規則。</summary>
 public sealed class NamingRules
 {
     private readonly Dictionary<NamingRuleKind, string> _templates;
 
-    private NamingRules(Dictionary<NamingRuleKind, string> templates) => _templates = templates;
+    private NamingRules(Dictionary<NamingRuleKind, string> templates, IReadOnlyList<CustomNamingRule> custom) => (_templates, Custom) = (templates, custom);
 
-    public static NamingRules Default { get; } = new(NamingTemplates.Rules.ToDictionary(r => r.Kind, r => r.DefaultTemplate));
+    public static NamingRules Default { get; } = new(NamingTemplates.Rules.ToDictionary(r => r.Kind, r => r.DefaultTemplate), []);
+
+    /// <summary>自分の規則（上から順に、媒体別の規則より先に当てはめる）。</summary>
+    public IReadOnlyList<CustomNamingRule> Custom { get; }
 
     public string this[NamingRuleKind kind] => _templates[kind];
 
     /// <summary>設定ファイルの値から作る（種類の名前 → テンプレート）。無い・使えないものは既定値にする。</summary>
-    public static NamingRules From(IReadOnlyDictionary<string, string>? saved)
+    public static NamingRules From(IReadOnlyDictionary<string, string>? saved, IReadOnlyList<CustomNamingRule>? custom = null)
     {
         var templates = NamingTemplates.Rules.ToDictionary(r => r.Kind, r => r.DefaultTemplate);
         foreach (var (key, value) in saved ?? new Dictionary<string, string>())
@@ -78,10 +94,12 @@ public sealed class NamingRules
             if (Enum.TryParse<NamingRuleKind>(key, out var kind) && templates.ContainsKey(kind) && NamingTemplates.Validate(value) is null)
                 templates[kind] = value;
         }
-        return new(templates);
+        return new(templates, [.. custom ?? []]);
     }
 
-    public NamingRules With(NamingRuleKind kind, string template) => new(new(_templates) { [kind] = template });
+    public NamingRules With(NamingRuleKind kind, string template) => new(new(_templates) { [kind] = template }, Custom);
+
+    public NamingRules WithCustom(IEnumerable<CustomNamingRule> custom) => new(_templates, [.. custom]);
 
     /// <summary>既定値と違うものだけ（設定ファイルに書く）。</summary>
     public Dictionary<string, string> ToSaved() =>
@@ -106,6 +124,7 @@ public static partial class NamingTemplates
         new(NamingRuleKind.VoiceFile, "音声（単体）", "{サークル} - {日付} - {タイトル}< [{ID}]>", "単体の音声ファイル"),
         new(NamingRuleKind.VoiceZip, "音声（RJ の ZIP）", "", "RJ 番号のある ZIP の音声作品（既定は名前を変えない）"),
         new(NamingRuleKind.Game, "ゲーム", "{タイトル}< [{RJ番号}]>< v{版数}>< {体験版}>", "ゲーム（フォルダー・EXE・ZIP）"),
+        new(NamingRuleKind.Music, "音楽", "<{トラック} >{タイトル}", "音楽フォルダーの曲（フォルダーの右クリックで指定）"),
     ];
 
     /// <summary>テンプレートで使える部分。</summary>
@@ -123,6 +142,11 @@ public static partial class NamingTemplates
         ("ID", NamePart.Id, "読み取れた ID（RJ 番号・動画 ID など）"),
         ("版数", NamePart.Version, "1.0（前に v を付けるなら v{版数}）"),
         ("体験版", NamePart.Version, "体験版なら「(体験版)」"),
+        ("トラック", NamePart.Episode, "名前の先頭の曲番号（2 桁）"),
+        ("アーティスト", NamePart.Author, "作者（なければサークル）"),
+        ("アルバム", NamePart.Title, "入っているフォルダーの名前"),
+        ("フォルダー", NamePart.Title, "入っているフォルダーの名前"),
+        ("元の名前", NamePart.Title, "今の名前（拡張子を除く）"),
     ];
 
     public static NamingRuleInfo InfoOf(NamingRuleKind kind) => Rules.Single(r => r.Kind == kind);
@@ -135,16 +159,29 @@ public static partial class NamingTemplates
     public static NamingProposal Propose(WorkSummary work, NamingRules rules)
     {
         var current = work.Unit == WorkUnit.Folder ? Path.GetFileName(work.SourcePath) : Path.GetFileNameWithoutExtension(work.SourcePath);
+        foreach (var custom in rules.Custom)
+        {
+            if (MatchCustom(custom, work, current) is not { } captured)
+                continue;
+            var values = ValuesOf(work, RuleOf(work), current);
+            return Build(work, current, custom.Template, null, CustomRuleText(custom),
+                name => captured.TryGetValue(name, out var value) ? value : values(name));
+        }
         if (work.Kind is MediaKind.Photo or MediaKind.Image)
             return new(work, current, null, [], NamingStatus.Excluded, null, "写真・画像", "写真・画像は名前を変えません");
         if (RuleOf(work) is not { } kind)
             return new(work, current, null, [], NamingStatus.NeedsReview, null, "規則なし", "種類が決まっていません（要確認の作品）");
 
         var template = rules[kind];
-        var rule = RuleText(kind, template);
+        return Build(work, current, template, kind, RuleText(kind, template), ValuesOf(work, kind, current));
+    }
+
+    /// <summary>テンプレートと部分の値から改名案を作る。kind が null なら自分の規則。</summary>
+    private static NamingProposal Build(WorkSummary work, string current, string template, NamingRuleKind? kind, string rule, Func<string, string?> values)
+    {
         if (template.Length == 0)
-            return new(work, current, null, [], NamingStatus.Excluded, kind, rule, "この種類は名前を変えない設定です");
-        var (segments, missing) = Render(template, ValuesOf(work, kind));
+            return new(work, current, null, [], NamingStatus.Excluded, kind, rule, kind is null ? "この規則は名前を変えない設定です" : "この種類は名前を変えない設定です");
+        var (segments, missing) = Render(template, values);
         if (missing is not null)
             return new(work, current, null, [], NamingStatus.NeedsReview, kind, rule, MissingNote(missing));
         var name = string.Concat(segments.Select(s => s.Text)).Trim();
@@ -155,13 +192,18 @@ public static partial class NamingTemplates
     }
 
     /// <summary>設定画面の例: 架空の値で名前を作る（読み取れない部分は「?」）。</summary>
-    public static string Example(NamingRuleKind kind, string template)
+    public static string Example(NamingRuleKind? kind, string template)
     {
         if (template.Length == 0)
             return "（名前を変えません）";
         var values = new Dictionary<string, string>
         {
-            ["タイトル"] = kind == NamingRuleKind.Anime ? "架空アニメ 第1話" : "架空のタイトル",
+            ["タイトル"] = kind == NamingRuleKind.Anime ? "架空アニメ 第1話" : kind == NamingRuleKind.Music ? "架空の曲" : "架空のタイトル",
+            ["トラック"] = "01",
+            ["アーティスト"] = "架空アーティスト",
+            ["アルバム"] = "架空アルバム",
+            ["フォルダー"] = "架空フォルダー",
+            ["元の名前"] = "元の名前",
             ["作者"] = "架空作者",
             ["サークル"] = "架空サークル",
             ["年月"] = "202401",
@@ -189,6 +231,152 @@ public static partial class NamingTemplates
         return null;
     }
 
+    /// <summary>自分の規則の対象（設定画面の選択肢）。</summary>
+    public static IReadOnlyList<(string Key, string Label)> CustomMedia { get; } =
+    [
+        ("", "すべて（写真・画像を除く）"), ("Manga", "マンガ"), ("Video", "動画"), ("Audio", "音声（音楽を含む）"),
+        ("Music", "音楽"), ("Game", "ゲーム"), ("Photo", "写真・画像"),
+    ];
+
+    public static string CustomRuleText(CustomNamingRule rule) =>
+        $"自分の規則「{(rule.Name.Trim() is { Length: > 0 } name ? name : "名前なし")}」: {(rule.Template.Length == 0 ? "名前を変えない" : rule.Template)}";
+
+    /// <summary>自分の規則を確かめる（使えるなら null、使えなければ理由）。使えない規則は当てはめない。</summary>
+    public static string? ValidateCustom(CustomNamingRule rule) =>
+        // 条件のない規則はすべての作品に合ってしまう（足したばかりの空の規則で、ほかの規則が効かなくならないように）
+        rule.Media.Length == 0 && rule.Extensions.Trim().Length == 0 && rule.FolderContains.Trim().Length == 0
+            && rule.NameContains.Trim().Length == 0 && rule.Pattern.Length == 0
+            ? "対象・拡張子・フォルダー・名前・今の名前の形のどれか 1 つ以上で、対象を絞ってください"
+        : PatternOf(rule.Pattern).Error is { } pattern ? $"今の名前の形: {pattern}"
+        : Validate(rule.Template) is { } template ? $"新しい名前の形: {template}"
+        : null;
+
+    /// <summary>
+    /// 設定画面の試し: Sample を今の名前として新しい名前を作る。今の名前の形から読んだ部分を使い、
+    /// 名前の読み取りでしかわからない部分は「?」にする（{元の名前} は Sample）。
+    /// </summary>
+    public static string TryCustom(CustomNamingRule rule)
+    {
+        if (ValidateCustom(rule) is { } error)
+            return error;
+        if (rule.Template.Length == 0)
+            return "（名前を変えません）";
+        var sample = rule.Sample.Trim();
+        if (sample.Length == 0)
+            return Example(null, rule.Template);
+        var captured = new Dictionary<string, string>();
+        if (rule.Pattern.Length > 0)
+        {
+            if (Capture(rule.Pattern, sample) is not { } found)
+                return "（試しの名前が「今の名前の形」に合いません）";
+            captured = found;
+        }
+        var (segments, _) = Render(rule.Template, name =>
+            captured.GetValueOrDefault(name) ?? (name == "元の名前" ? sample : name == "体験版" ? null : "?"));
+        return string.Concat(segments.Select(s => s.Text)).Trim();
+    }
+
+    /// <summary>音楽フォルダーの曲か（走査で「音楽フォルダーの曲」と判定したもの）。</summary>
+    public static bool IsMusicTrack(WorkSummary work) => work.Kind == MediaKind.Audio && work.Reason == WorkDetector.MusicTrackReason;
+
+    /// <summary>自分の規則が作品に合うか。合えば今の名前の形から読んだ部分（形がなければ空）、合わなければ null。</summary>
+    private static Dictionary<string, string>? MatchCustom(CustomNamingRule rule, WorkSummary work, string current)
+    {
+        if (ValidateCustom(rule) is not null || !MediaMatches(rule.Media, work))
+            return null;
+        var extensions = rule.Extensions.Split([' ', '　', ',', '、', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(e => "." + e.TrimStart('.'))
+            .ToList();
+        if (extensions.Count > 0
+            && (work.Unit == WorkUnit.Folder || !extensions.Contains(Path.GetExtension(work.SourcePath), StringComparer.OrdinalIgnoreCase)))
+            return null;
+        if (rule.FolderContains.Trim() is { Length: > 0 } folder
+            && !(Path.GetDirectoryName(work.SourcePath) ?? "").Contains(folder, StringComparison.OrdinalIgnoreCase))
+            return null;
+        if (rule.NameContains.Trim() is { Length: > 0 } part && !current.Contains(part, StringComparison.OrdinalIgnoreCase))
+            return null;
+        return rule.Pattern.Length == 0 ? [] : Capture(rule.Pattern, current);
+    }
+
+    private static bool MediaMatches(string media, WorkSummary work) => media switch
+    {
+        "" => work.Kind is not (MediaKind.Photo or MediaKind.Image),
+        "Photo" => work.Kind is MediaKind.Photo or MediaKind.Image,
+        "Music" => IsMusicTrack(work),
+        _ => Enum.TryParse<MediaKind>(media, out var kind) && work.Kind == kind,
+    };
+
+    private static readonly ConcurrentDictionary<string, (Regex? Regex, IReadOnlyList<string> Names, string? Error)> Patterns = new();
+
+    /// <summary>
+    /// 今の名前の形を正規表現にする。{部分} は 1 文字以上（短い方を取る）、{_} は何でもよい部分、そのままの文字は大文字小文字を区別しない。
+    /// 同じ部分を 2 回書いたときは最初のものを使う。空の形は Regex が null（形を問わない）。
+    /// </summary>
+    private static (Regex? Regex, IReadOnlyList<string> Names, string? Error) PatternOf(string pattern) =>
+        pattern.Length == 0 ? (null, [], null) : Patterns.GetOrAdd(pattern, static pattern =>
+        {
+            var regex = new StringBuilder("^");
+            var names = new List<string>();
+            for (var i = 0; i < pattern.Length; i++)
+            {
+                var ch = pattern[i];
+                if (ch == '{')
+                {
+                    var end = pattern.IndexOf('}', i + 1);
+                    if (end < 0)
+                        return (null, [], "「{」に対応する「}」がありません");
+                    var name = pattern[(i + 1)..end];
+                    if (name == "_")
+                        regex.Append(".*?");
+                    else if (!Tokens.Any(t => t.Name == name))
+                        return (null, [], $"「{{{name}}}」は使えません（何でもよい部分は {{_}}）");
+                    else if (names.Contains(name))
+                        regex.Append(".+?");
+                    else
+                    {
+                        regex.Append($"(?<g{names.Count}>.+?)");
+                        names.Add(name);
+                    }
+                    i = end;
+                }
+                else if (ch == '}')
+                {
+                    return (null, [], "「}」に対応する「{」がありません");
+                }
+                else
+                {
+                    regex.Append(Regex.Escape(ch.ToString()));
+                }
+            }
+            regex.Append('$');
+            return (new Regex(regex.ToString(), RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(200)), names, null);
+        });
+
+    /// <summary>名前を今の名前の形に当てて、読んだ部分を返す（合わなければ null）。話数・トラックの数字は 2 桁にする。</summary>
+    private static Dictionary<string, string>? Capture(string pattern, string name)
+    {
+        if (PatternOf(pattern) is not ({ } regex, var names, null))
+            return null;
+        Match match;
+        try
+        {
+            match = regex.Match(name);
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            return null;
+        }
+        if (!match.Success)
+            return null;
+        var values = new Dictionary<string, string>();
+        for (var i = 0; i < names.Count; i++)
+        {
+            if (match.Groups[$"g{i}"].Value.Trim() is { Length: > 0 } value)
+                values[names[i]] = names[i] is "話数" or "トラック" ? TwoDigits(value) : value;
+        }
+        return values;
+    }
+
     private static NamingRuleKind? RuleOf(WorkSummary work)
     {
         var ids = work.Facts.Where(f => f.Field == NameFields.ExternalId).Select(f => f.Value);
@@ -198,6 +386,7 @@ public static partial class NamingTemplates
             MediaKind.Video when ids.Any(i => YouTubeId(i) is not null) => NamingRuleKind.YouTube,
             MediaKind.Video when work.FirstFact(NameFields.Episode) is not null => NamingRuleKind.Anime,
             MediaKind.Video => NamingRuleKind.Video,
+            MediaKind.Audio when IsMusicTrack(work) => NamingRuleKind.Music,
             MediaKind.Audio when work.Unit == WorkUnit.Folder => NamingRuleKind.VoiceFolder,
             MediaKind.Audio when RjOf(work) is not null && work.SourcePath.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) => NamingRuleKind.VoiceZip,
             MediaKind.Audio => NamingRuleKind.VoiceFile,
@@ -207,15 +396,22 @@ public static partial class NamingTemplates
     }
 
     /// <summary>作品から部分の値を読む（読み取れないものは null）。</summary>
-    private static Func<string, string?> ValuesOf(WorkSummary work, NamingRuleKind kind)
+    private static Func<string, string?> ValuesOf(WorkSummary work, NamingRuleKind? kind, string current)
     {
         var title = work.Title.Trim();
+        var track = TrackPrefix().Match(current) is { Success: true } trackMatch ? TwoDigits(trackMatch.Groups[1].Value) : null;
+        var folder = Path.GetFileName(Path.GetDirectoryName(work.SourcePath)) is { Length: > 0 } parent ? parent : null;
         var date = work.FirstFact(NameFields.Date);
         var ids = work.Facts.Where(f => f.Field == NameFields.ExternalId).Select(f => f.Value).ToList();
         var author = work.FirstFact(NameFields.Author) is { Length: > 0 } a ? a : null;
         var circle = work.FirstFact(NameFields.Circle) is { Length: > 0 } c ? c : null;
         var gameTitle = Clean(VersionText().Replace(EditionText().Replace(title, ""), ""));
-        var shownTitle = kind == NamingRuleKind.Game ? gameTitle : title;
+        var shownTitle = kind switch
+        {
+            NamingRuleKind.Game => gameTitle,
+            NamingRuleKind.Music => Clean(TrackPrefix().Replace(title, "")),
+            _ => title,
+        };
         return name => name switch
         {
             "タイトル" => shownTitle.Length > 0 ? shownTitle : null,
@@ -224,14 +420,16 @@ public static partial class NamingTemplates
             "年月" => Month(date),
             "日付" => Day(date),
             "シリーズ" => AutoGrouping.SeriesKey(title) is { Length: > 0 } series && series != title ? series : null,
-            "話数" => work.FirstFact(NameFields.Episode) is { } episode
-                ? int.TryParse(episode, NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n.ToString("00", CultureInfo.InvariantCulture) : episode
-                : null,
+            "話数" => work.FirstFact(NameFields.Episode) is { } episode ? TwoDigits(episode) : null,
             "RJ番号" => RjOf(work),
             "動画ID" => ids.Select(YouTubeId).FirstOrDefault(i => i is not null),
             "ID" => ids.Select(i => i[(i.IndexOf(':') + 1)..]).FirstOrDefault(),
             "版数" => work.FirstFact(NameFields.Version),
             "体験版" => work.FirstFact(NameFields.Edition) == "trial" && !shownTitle.Contains("体験版", StringComparison.Ordinal) ? "(体験版)" : null,
+            "トラック" => track,
+            "アーティスト" => author ?? circle,
+            "アルバム" or "フォルダー" => folder,
+            "元の名前" => current.Length > 0 ? current : null,
             _ => null,
         };
     }
@@ -388,6 +586,10 @@ public static partial class NamingTemplates
         return source is "id" or "youtube" && YouTubeIdPattern().IsMatch(value) ? value : null;
     }
 
+    /// <summary>数字なら 2 桁（「1」→「01」）。数字でなければそのまま。</summary>
+    private static string TwoDigits(string text) =>
+        int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n.ToString("00", CultureInfo.InvariantCulture) : text;
+
     private static string Clean(string text) => MultiSpace().Replace(text, " ").Trim(' ', '　', '-', '_');
 
     [GeneratedRegex(@"^[A-Za-z0-9_-]{11}$")]
@@ -400,6 +602,10 @@ public static partial class NamingTemplates
     // 区切り（空白・_・括弧）のあとの「体験版」などだけを外す（「架空の体験版」のような題の一部は残す）
     [GeneratedRegex(@"(?:(?<=^|[\s　_])[（(]?|[（(])(?:体験版|製品版|DEMO|trial)[)）]?", RegexOptions.IgnoreCase)]
     private static partial Regex EditionText();
+
+    // 曲番号: 「01 曲」「1. 曲」「01_曲」「01-曲」「track01 曲」「Tr.3 曲」（日付の 8 桁は含めない）
+    [GeneratedRegex(@"^(?:tr(?:ack)?\.?\s*|トラック\s*)?(\d{1,3})(?:\s*[._\-)\]]\s*|\s+)(?=\S)", RegexOptions.IgnoreCase)]
+    private static partial Regex TrackPrefix();
 
     [GeneratedRegex(@"\s{2,}")]
     private static partial Regex MultiSpace();

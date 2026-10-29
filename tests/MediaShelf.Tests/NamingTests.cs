@@ -332,6 +332,201 @@ public sealed class NamingTests : IDisposable
         Assert.True(File.Exists(Path.Combine(backup, @"10_video\星見サークル - 夜明けの記録.mp4")));
     }
 
+    // ---- v0.25.0: 音楽フォルダー・自分の規則・名前の履歴 ----
+
+    /// <summary>架空のアルバム（トラック番号付きの音声フォルダー）を足して走査する。</summary>
+    private void AddMusicAlbum()
+    {
+        var album = Full(@"60_music\架空アルバム");
+        Directory.CreateDirectory(album);
+        File.WriteAllBytes(Path.Combine(album, "1. 架空の曲.mp3"), [1]);
+        File.WriteAllBytes(Path.Combine(album, "02 架空の歌.mp3"), [2]);
+        File.WriteAllBytes(Path.Combine(album, "cover.jpg"), [3]);
+        _library.ScanRoot(_library.GetRoots().Single());
+    }
+
+    [Fact]
+    public void MusicFolder_SplitsTheAlbumIntoTracks_AndNamesThemByTrackNumber()
+    {
+        AddMusicAlbum();
+        Assert.Contains(_library.ListWorks(), w => w.SourcePath == @"60_music\架空アルバム" && w.Unit == WorkUnit.Folder);
+
+        _library.SetFolderSetting(new FolderSetting(_rootId, "60_music", null, null, IsMusic: true));
+        _library.ScanRoot(_library.GetRoots().Single());
+
+        var works = _library.ListWorks();
+        Assert.DoesNotContain(works, w => w.SourcePath == @"60_music\架空アルバム"); // 「見つからない」としても残さない
+        Assert.DoesNotContain(works, w => w.SourcePath.EndsWith("cover.jpg", StringComparison.Ordinal)); // ジャケット画像は項目にしない
+        var first = works.Single(w => w.SourcePath == @"60_music\架空アルバム\1. 架空の曲.mp3");
+        Assert.Equal(WorkDetector.MusicTrackReason, first.Reason);
+        Assert.Equal("音楽", new WorkRow(first, "E", RootState.Online).KindLabel);
+        var proposal = NamingTemplates.Propose(first);
+        Assert.Equal(NamingRuleKind.Music, proposal.RuleKind);
+        Assert.Equal("01 架空の曲", proposal.ProposedName);
+        Assert.Equal(NamingStatus.Conforming, Propose(@"60_music\架空アルバム\02 架空の歌.mp3").Status);
+
+        var folder = new FolderItem(new FolderLocation(_rootId, @"60_music\架空アルバム"), "架空アルバム", 2, 0,
+            _library.GetFolderPolicies().Resolve(_rootId, @"60_music\架空アルバム"));
+        Assert.True(folder.IsMusic);
+        Assert.False(folder.IsMusicOwn); // 親で付けたので、ここではやめられない
+        Assert.False(folder.CanMakeMusic);
+        Assert.Contains("音楽", folder.PolicyText);
+    }
+
+    [Fact]
+    public void MusicFolder_Off_GoesBackToTheAlbum()
+    {
+        AddMusicAlbum();
+        _library.SetFolderSetting(new FolderSetting(_rootId, "60_music", null, null, IsMusic: true));
+        _library.ScanRoot(_library.GetRoots().Single());
+
+        _library.SetFolderSetting(new FolderSetting(_rootId, "60_music", null, null, IsMusic: null));
+        _library.ScanRoot(_library.GetRoots().Single());
+
+        var works = _library.ListWorks();
+        Assert.Contains(works, w => w.SourcePath == @"60_music\架空アルバム" && w.Unit == WorkUnit.Folder);
+        Assert.DoesNotContain(works, w => w.SourcePath.StartsWith(@"60_music\架空アルバム\", StringComparison.Ordinal));
+        Assert.Null(_library.GetFolderPolicies().Own(_rootId, "60_music")); // 設定がすべて空なら消える
+    }
+
+    [Fact]
+    public void MusicTemplate_Example()
+    {
+        Assert.Equal("01 架空の曲", NamingTemplates.Example(NamingRuleKind.Music, NamingRules.Default[NamingRuleKind.Music]));
+        Assert.Equal("架空アーティスト - 架空アルバム - 01 架空の曲",
+            NamingTemplates.Example(NamingRuleKind.Music, "{アーティスト} - {アルバム} - {トラック} {タイトル}"));
+    }
+
+    private static WorkSummary Fake(string sourcePath, MediaKind kind = MediaKind.Video) =>
+        new("w1", "r1", sourcePath, WorkUnit.File, kind, Path.GetFileNameWithoutExtension(sourcePath), AgeRating.Unrated, false, null,
+            Availability.Online, 1, DateTime.UtcNow);
+
+    private static readonly NamingRules Recorded = NamingRules.Default.WithCustom(
+        [new CustomNamingRule("録画", "Video", "ts mp4", "録画", "", "{作者}_{タイトル}_{_}", "{作者} - {タイトル}")]);
+
+    [Fact]
+    public void CustomRule_ReadsPartsFromTheCurrentName_BeforeTheBuiltInRules()
+    {
+        var proposal = NamingTemplates.Propose(Fake(@"録画\架空作者_架空の番組_20240105.ts"), Recorded);
+
+        Assert.Equal(NamingStatus.Proposed, proposal.Status);
+        Assert.Null(proposal.RuleKind);
+        Assert.Equal("架空作者 - 架空の番組", proposal.ProposedName);
+        Assert.Equal("自分の規則「録画」: {作者} - {タイトル}", proposal.Rule);
+        Assert.Equal([NamePart.Author, NamePart.Literal, NamePart.Title], proposal.Segments.Select(s => s.Part));
+    }
+
+    [Theory]
+    [InlineData(@"録画\架空作者_架空の番組_1.mkv", MediaKind.Video, NamingRuleKind.Video)] // 拡張子が違う
+    [InlineData(@"ほか\架空作者_架空の番組_1.ts", MediaKind.Video, NamingRuleKind.Video)] // フォルダーが違う
+    [InlineData(@"録画\架空の番組.ts", MediaKind.Video, NamingRuleKind.Video)] // 形に合わない
+    [InlineData(@"録画\架空作者_架空の番組_1.mp4", MediaKind.Audio, NamingRuleKind.VoiceFile)] // 媒体が違う
+    public void CustomRule_ThatDoesNotMatch_FallsBackToTheBuiltInRule(string sourcePath, MediaKind kind, NamingRuleKind expected)
+    {
+        Assert.Equal(expected, NamingTemplates.Propose(Fake(sourcePath, kind), Recorded).RuleKind);
+    }
+
+    [Fact]
+    public void CustomRules_FirstMatchWins_AndBrokenOrUnboundedRulesAreSkipped()
+    {
+        var rules = NamingRules.Default.WithCustom(
+        [
+            new("壊れた", Media: "Video", Pattern: "{作者", Template: "{作者}"),
+            new("条件なし", Template: "条件なし {元の名前}"),
+            new("先", NameContains: "架空", Template: "先 {元の名前}"),
+            new("後", Media: "Video", Template: "後 {元の名前}"),
+            new("残す", Media: "Photo", Template: ""),
+        ]);
+
+        Assert.Equal("先 架空の動画", NamingTemplates.Propose(Fake(@"v\架空の動画.mp4"), rules).ProposedName);
+        Assert.Equal("後 別の動画", NamingTemplates.Propose(Fake(@"v\別の動画.mp4"), rules).ProposedName);
+        var photo = NamingTemplates.Propose(Fake(@"p\写真.jpg", MediaKind.Photo), rules);
+        Assert.Equal(NamingStatus.Excluded, photo.Status);
+        Assert.Equal("この規則は名前を変えない設定です", photo.Note);
+    }
+
+    [Fact]
+    public void CustomRule_ValidateAndTry()
+    {
+        Assert.StartsWith("対象・拡張子", NamingTemplates.ValidateCustom(new(Template: "{タイトル}")));
+        Assert.StartsWith("今の名前の形: 「{作者_{タイトル}」は使えません", NamingTemplates.ValidateCustom(new(Pattern: "{作者_{タイトル}")));
+        Assert.StartsWith("新しい名前の形: 「{題名}」は使えません", NamingTemplates.ValidateCustom(new(Media: "Video", Template: "{題名}")));
+
+        var rule = new CustomNamingRule(Pattern: "第{話数}話_{タイトル}", Template: "{タイトル} - {話数}", Sample: "第3話_架空の回");
+        Assert.Equal("架空の回 - 03", NamingTemplates.TryCustom(rule));
+        Assert.Equal("（試しの名前が「今の名前の形」に合いません）", NamingTemplates.TryCustom(rule with { Sample = "架空の回" }));
+        Assert.Equal("? - 架空の回", NamingTemplates.TryCustom(new(Media: "Video", Template: "{作者} - {元の名前}", Sample: "架空の回")));
+    }
+
+    [Fact]
+    public void CustomRuleRows_AreSaved_Reordered_AndRestored()
+    {
+        var settings = new ViewSettingsStore(_temp.Combine("data", "settings.json"));
+        var shell = new ShellViewModel(_library, new Opener(), new Dialogs(), settings: settings);
+        shell.Reload();
+        Assert.True(shell.HasNoCustomNamingRules);
+
+        shell.AddCustomNamingRuleCommand.Execute(null);
+        shell.AddCustomNamingRuleCommand.Execute(null);
+        var (first, second) = (shell.CustomNamingRuleRows[0], shell.CustomNamingRuleRows[1]);
+        Assert.True(first.HasError); // 足したばかりの空の規則は、ほかの規則を邪魔しない
+        second.Media = "Video";
+        second.Pattern = "{作者}; {タイトル}";
+        second.Template = "{タイトル}（{作者}）";
+        second.Sample = "架空作者; 架空の題";
+        Assert.False(second.HasError);
+        Assert.Equal("架空の題（架空作者）", second.Trial);
+        Assert.Equal("動画", second.MediaLabel);
+        shell.MoveCustomNamingRuleUpCommand.Execute(second);
+
+        var saved = settings.Load().CustomNamingRules!;
+        Assert.Equal(["規則 2", "規則 1"], saved.Select(r => r.Name));
+        Assert.Equal("{作者}; {タイトル}", saved[0].Pattern);
+        shell.LoadNaming();
+        Assert.Contains(shell.NamingRows, r => r.TargetName == "夜明けの記録（星見サークル）");
+
+        var restored = new ShellViewModel(_library, new Opener(), new Dialogs(), settings: settings);
+        Assert.Equal(["規則 2", "規則 1"], restored.CustomNamingRuleRows.Select(r => r.Name));
+        restored.RemoveCustomNamingRuleCommand.Execute(restored.CustomNamingRuleRows[1]);
+        Assert.Equal(["規則 2"], settings.Load().CustomNamingRules!.Select(r => r.Name));
+    }
+
+    [Fact]
+    public async Task NameHistory_IsKept_AndTheOldNameCanBeRestored()
+    {
+        var work = _library.ListWorks().Single(w => w.SourcePath == @"10_video\星見サークル; 夜明けの記録.mp4");
+        Assert.Null(work.PreviousName);
+        Assert.Null(_library.ApplyName(work, _library.GetRoots(), "星見サークル - 夜明けの記録"));
+
+        var renamed = _library.ListWorks().Single(w => w.Id == work.Id);
+        Assert.Equal("星見サークル; 夜明けの記録.mp4", renamed.PreviousName);
+        Assert.Equal("星見サークル - 夜明けの記録.mp4", Assert.Single(_library.GetNameHistory(renamed)).NewName);
+
+        var dialogs = new Dialogs();
+        var shell = new ShellViewModel(_library, new Opener(), dialogs);
+        shell.Reload();
+        var row = shell.Works.Single(w => w.Work.Id == work.Id);
+        Assert.True(row.HasPreviousName);
+        await shell.RevertNameCommand.ExecuteAsync(row);
+
+        Assert.Equal(1, dialogs.Confirmed);
+        Assert.True(File.Exists(Full(@"10_video\星見サークル; 夜明けの記録.mp4")));
+        Assert.True(File.Exists(Full(@"10_video\星見サークル; 夜明けの記録.ja.srt"))); // 付属ファイルも戻す
+        Assert.False(File.Exists(Full(@"10_video\星見サークル - 夜明けの記録.mp4")));
+        var reverted = _library.ListWorks().Single(w => w.Id == work.Id);
+        Assert.Equal(2, _library.GetNameHistory(reverted).Count);
+        Assert.Equal("星見サークル - 夜明けの記録.mp4", reverted.PreviousName); // もう一度押すと戻す前の名前になる
+        Assert.Contains(_journal.ReadAll(), e => e.Operation == "rename" && e.State == "done");
+    }
+
+    [Fact]
+    public void RevertName_WithoutHistory_SaysSo()
+    {
+        var work = _library.ListWorks().Single(w => w.SourcePath == @"10_video\星見サークル; 夜明けの記録.mp4");
+
+        Assert.Equal("名前を変えたことがありません", _library.RevertName(work, _library.GetRoots()));
+    }
+
     private ShellViewModel Shell(Dialogs dialogs)
     {
         var shell = new ShellViewModel(_library, new Opener(), dialogs);

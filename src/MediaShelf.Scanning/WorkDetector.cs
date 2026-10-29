@@ -12,11 +12,12 @@ namespace MediaShelf.Scanning;
 /// </summary>
 public static partial class WorkDetector
 {
-    public static IReadOnlyList<WorkCandidate> Detect(ScannedDirectory root, NameParser? parser = null)
+    /// <param name="isMusicFolder">ルートからの相対パスが音楽フォルダー（受け継ぐ）の中か。中の音声は 1 曲ずつの作品にする（v0.25.0）。</param>
+    public static IReadOnlyList<WorkCandidate> Detect(ScannedDirectory root, NameParser? parser = null, Func<string, bool>? isMusicFolder = null)
     {
         parser ??= new NameParser();
         var output = new List<WorkCandidate>();
-        Visit(root, isRoot: true, output);
+        Visit(root, isRoot: true, output, isMusicFolder ?? (_ => false));
         return output.Select(WithThumbnail).Select(work => WithNames(work, parser)).ToList();
     }
 
@@ -74,18 +75,19 @@ public static partial class WorkDetector
         };
     }
 
-    private static void Visit(ScannedDirectory dir, bool isRoot, List<WorkCandidate> output)
+    private static void Visit(ScannedDirectory dir, bool isRoot, List<WorkCandidate> output, Func<string, bool> isMusicFolder)
     {
-        // ルートと分類用フォルダー（10_video / @inbox 等）は作品にしない
-        if (!isRoot && !CategoryFolderPattern().IsMatch(dir.Name) && TryFolderWork(dir) is { } work)
+        // ルートと分類用フォルダー（10_video / @inbox 等）は作品にしない。音楽フォルダーの中はフォルダーを作品にまとめない
+        var music = isMusicFolder(dir.RelativePath);
+        if (!isRoot && !music && !CategoryFolderPattern().IsMatch(dir.Name) && TryFolderWork(dir) is { } work)
         {
             output.Add(work);
             return;
         }
 
-        AddFileWorks(dir, output);
+        AddFileWorks(dir, output, music);
         foreach (var sub in dir.Directories)
-            Visit(sub, isRoot: false, output);
+            Visit(sub, isRoot: false, output, isMusicFolder);
     }
 
     private static WorkCandidate? TryFolderWork(ScannedDirectory dir)
@@ -202,7 +204,9 @@ public static partial class WorkDetector
         return null;
     }
 
-    private static void AddFileWorks(ScannedDirectory dir, List<WorkCandidate> output)
+    public const string MusicTrackReason = "音楽フォルダーの曲";
+
+    private static void AddFileWorks(ScannedDirectory dir, List<WorkCandidate> output, bool music)
     {
         var consumed = new HashSet<ScannedFile>();
         foreach (var primary in dir.Files.Where(f => f.Category is FileCategory.Video or FileCategory.Audio or FileCategory.Archive or FileCategory.Pdf or FileCategory.Flash))
@@ -214,6 +218,8 @@ public static partial class WorkDetector
             consumed.UnionWith(sidecars);
 
             var (kind, role, reason, needsReview) = ClassifyPrimary(primary);
+            if (music && primary.Category == FileCategory.Audio)
+                reason = MusicTrackReason;
             var assets = new List<CandidateAsset> { ToAsset(primary, role, 0) };
             assets.AddRange(sidecars.Select((f, i) => ToAsset(f, f.Category switch
             {
@@ -224,8 +230,9 @@ public static partial class WorkDetector
             output.Add(new WorkCandidate(primary.RelativePath, WorkUnit.File, kind, ZipTitle(primary, kind) ?? stem, reason, needsReview, assets));
         }
 
-        // 付属ファイルにならなかった画像は 1 枚 = 1 項目（写真）
-        foreach (var image in dir.Files.Where(f => f.Category == FileCategory.Image && !consumed.Contains(f)))
+        // 付属ファイルにならなかった画像は 1 枚 = 1 項目（写真）。音楽フォルダーのジャケット画像（cover / folder 等）は項目にしない
+        foreach (var image in dir.Files.Where(f => f.Category == FileCategory.Image && !consumed.Contains(f)
+            && !(music && CoverPattern().IsMatch(Path.GetFileNameWithoutExtension(f.Name)))))
         {
             output.Add(new WorkCandidate(image.RelativePath, WorkUnit.File, MediaKind.Photo,
                 Path.GetFileNameWithoutExtension(image.Name), "画像ファイル（1枚単位）", false, [ToAsset(image, AssetRole.Image, 0)]));

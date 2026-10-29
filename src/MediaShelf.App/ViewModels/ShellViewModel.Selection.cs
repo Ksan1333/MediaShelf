@@ -142,6 +142,7 @@ public sealed partial class ShellViewModel
         OnPropertyChanged(nameof(DeleteMenuText));
         OnPropertyChanged(nameof(CountText));
         RenameCommand.NotifyCanExecuteChanged();
+        RevertNameCommand.NotifyCanExecuteChanged();
         DeleteCommand.NotifyCanExecuteChanged();
         PermanentDeleteCommand.NotifyCanExecuteChanged();
     }
