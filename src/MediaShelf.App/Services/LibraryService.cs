@@ -893,6 +893,13 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
         return null;
     }
 
+    /// <summary>一括命名（§5.16）: 新しい名前（拡張子を除く）を計画して変える。名前の変更と同じ手順。失敗したら理由を返す。</summary>
+    public string? ApplyName(WorkSummary work, IReadOnlyList<RootStatus> roots, string newName)
+    {
+        var plan = PlanRename(work, roots, newName);
+        return plan.IsValid ? Rename(work, plan) : plan.Error;
+    }
+
     /// <summary>ごみ箱へ移す計画。ごみ箱が使えないドライブでは理由を返す。</summary>
     public DeletePlan PlanDelete(WorkSummary work, IReadOnlyList<RootStatus> roots)
     {

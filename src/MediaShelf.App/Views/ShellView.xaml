@@ -131,6 +131,12 @@
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8AC;" />
                     </MenuItem.Icon>
                 </MenuItem>
+                <MenuItem Header="一括命名で確かめる…" CommandParameter="{Binding}"
+                          Command="{Binding PlacementTarget.Tag.OpenNamingForWorksCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8AC;" Foreground="{StaticResource Accent2Brush}" />
+                    </MenuItem.Icon>
+                </MenuItem>
                 <MenuItem Header="{Binding PlacementTarget.Tag.DeleteMenuText, RelativeSource={RelativeSource AncestorType=ContextMenu}}" InputGestureText="Delete" CommandParameter="{Binding}"
                           Command="{Binding PlacementTarget.Tag.DeleteCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
                     <MenuItem.Icon>
@@ -186,6 +192,39 @@
                 </MenuItem>
             </ContextMenu>
 
+            <!-- 一括命名の名前の部分（§5.16 の色分け。紫系の濃淡と太さ・下線で分ける） -->
+            <DataTemplate x:Key="NameSegmentTemplate" DataType="{x:Type svc:NameSegment}">
+                <TextBlock x:Name="Part" Text="{Binding Text}" Foreground="{StaticResource TextBrush}" />
+                <DataTemplate.Triggers>
+                    <DataTrigger Binding="{Binding Part}" Value="{x:Static svc:NamePart.Literal}">
+                        <Setter TargetName="Part" Property="Foreground" Value="{StaticResource MutedBrush}" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding Part}" Value="{x:Static svc:NamePart.Author}">
+                        <Setter TargetName="Part" Property="Foreground" Value="{StaticResource AccentBrush}" />
+                        <Setter TargetName="Part" Property="FontWeight" Value="Bold" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding Part}" Value="{x:Static svc:NamePart.Date}">
+                        <Setter TargetName="Part" Property="Foreground" Value="{StaticResource Accent2Brush}" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding Part}" Value="{x:Static svc:NamePart.Id}">
+                        <Setter TargetName="Part" Property="Foreground" Value="{StaticResource Accent2Brush}" />
+                        <Setter TargetName="Part" Property="TextDecorations" Value="Underline" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding Part}" Value="{x:Static svc:NamePart.Episode}">
+                        <Setter TargetName="Part" Property="Foreground" Value="{StaticResource AccentBrush}" />
+                        <Setter TargetName="Part" Property="TextDecorations" Value="Underline" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding Part}" Value="{x:Static svc:NamePart.Version}">
+                        <Setter TargetName="Part" Property="Foreground" Value="{StaticResource AccentBrush}" />
+                        <Setter TargetName="Part" Property="TextDecorations" Value="Underline" />
+                    </DataTrigger>
+                </DataTemplate.Triggers>
+            </DataTemplate>
+
+            <ItemsPanelTemplate x:Key="NameSegmentPanel">
+                <WrapPanel />
+            </ItemsPanelTemplate>
+
             <!-- フォルダーの右クリックメニュー（フォルダー画面） -->
             <ContextMenu x:Key="FolderMenu" x:Shared="False" Style="{StaticResource DarkContextMenu}">
                 <MenuItem Header="開く" FontWeight="Bold" CommandParameter="{Binding}"
@@ -205,6 +244,12 @@
                           Command="{Binding PlacementTarget.Tag.AddMovePresetCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
                     <MenuItem.Icon>
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8DE;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="このフォルダーを一括命名…" CommandParameter="{Binding}"
+                          Command="{Binding PlacementTarget.Tag.OpenNamingForFolderCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8AC;" />
                     </MenuItem.Icon>
                 </MenuItem>
                 <Separator />
@@ -1495,6 +1540,158 @@
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- 一括命名の画面（P4-3。§5.16。仮 UI）: 媒体別のテンプレート（§2.4）に沿った改名案を、一覧か 1 件ずつで確かめて実行する -->
+            <ScrollViewer VerticalScrollBarVisibility="Auto" Visibility="{Binding IsNamingPage, Converter={StaticResource BoolToVisibility}}">
+                <StackPanel Margin="32,0,32,24" MaxWidth="1100" HorizontalAlignment="Left">
+                    <TextBlock FontSize="12" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
+                               Text="名前をパターン辞書で読み、媒体ごとの規則（マンガは「YYYYMM タイトル」、YouTube は「YYYYMMDD - タイトル [動画ID]」など）に合わせた新しい名前の案を出します。確かめてから実行するまでファイルは変えません。名前から日付・ID・作者などを読み取れないものは「要相談」にして、手で名前を入れます。保管フォルダーの作品は案だけを出します。" />
+
+                    <WrapPanel Margin="0,14,0,0">
+                        <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" Text="{Binding NamingTargetText}" Margin="0,0,10,0" />
+                        <Button Style="{StaticResource FilterButton}" Content="すべての作品にする" Command="{Binding NamingAllWorksCommand}"
+                                ToolTip="作品やフォルダーの右クリック「一括命名で確かめる…」で対象を絞れます" />
+                        <TextBlock VerticalAlignment="Center" Margin="20,0,8,0" Foreground="{StaticResource MutedBrush}" Text="媒体" />
+                        <Button Style="{StaticResource GhostButton}" Content="すべて" Command="{Binding SetNamingKindCommand}" CommandParameter="すべて" />
+                        <Button Style="{StaticResource GhostButton}" Margin="6,0,0,0" Content="動画" Command="{Binding SetNamingKindCommand}" CommandParameter="動画" />
+                        <Button Style="{StaticResource GhostButton}" Margin="6,0,0,0" Content="音声" Command="{Binding SetNamingKindCommand}" CommandParameter="音声" />
+                        <Button Style="{StaticResource GhostButton}" Margin="6,0,0,0" Content="マンガ" Command="{Binding SetNamingKindCommand}" CommandParameter="マンガ" />
+                        <Button Style="{StaticResource GhostButton}" Margin="6,0,0,0" Content="ゲーム" Command="{Binding SetNamingKindCommand}" CommandParameter="ゲーム" />
+                        <TextBlock VerticalAlignment="Center" Margin="10,0,0,0" FontSize="12" Foreground="{StaticResource MutedBrush}" Text="{Binding NamingKindText}" />
+                        <Button Style="{StaticResource FilterButton}" Margin="20,0,0,0" Content="{Binding NamingModeText}" Command="{Binding ToggleNamingModeCommand}" />
+                    </WrapPanel>
+                    <TextBlock Margin="0,12,0,0" Text="{Binding NamingSummary}" TextWrapping="Wrap" />
+                    <TextBlock Margin="0,6,0,0" FontSize="12">
+                        <Run Text="色分け: " Foreground="{StaticResource MutedBrush}" /><Run Text="作者" Foreground="{StaticResource AccentBrush}" FontWeight="Bold" />
+                        <Run Text="  タイトル" Foreground="{StaticResource TextBrush}" /><Run Text="  日付" Foreground="{StaticResource Accent2Brush}" />
+                        <Run Text="  ID" Foreground="{StaticResource Accent2Brush}" TextDecorations="Underline" /><Run Text="  " />
+                        <Run Text="話数・版数" Foreground="{StaticResource AccentBrush}" TextDecorations="Underline" />
+                    </TextBlock>
+
+                    <!-- 規則と違うものだけ（一覧） -->
+                    <StackPanel Visibility="{Binding IsNamingList, Converter={StaticResource BoolToVisibility}}">
+                        <DockPanel Margin="0,20,0,8">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <Button Style="{StaticResource FilterButton}" Content="すべてチェック / 外す" Command="{Binding ToggleAllNamingCommand}" />
+                                <Button Style="{StaticResource PrimaryButton}" Margin="8,0,0,0" Content="チェックしたものを実行" Command="{Binding ApplyCheckedNamingCommand}" />
+                            </StackPanel>
+                            <TextBlock FontSize="16" FontWeight="SemiBold" Text="規則と違うもの" VerticalAlignment="Center" />
+                        </DockPanel>
+                        <TextBlock Foreground="{StaticResource MutedBrush}" Text="ありません。"
+                                   Visibility="{Binding HasNoNamingRows, Converter={StaticResource BoolToVisibility}}" />
+                        <ItemsControl ItemsSource="{Binding NamingRows}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="{x:Type vm:NamingRow}">
+                                    <Border Margin="0,0,0,8" CornerRadius="10" Padding="14,10"
+                                            Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
+                                        <DockPanel>
+                                            <CheckBox x:Name="Check" DockPanel.Dock="Left" VerticalAlignment="Top" Margin="0,2,10,0" IsChecked="{Binding IsChecked}" />
+                                            <Button DockPanel.Dock="Right" VerticalAlignment="Top" Style="{StaticResource FilterButton}" Content="修正…" CommandParameter="{Binding}"
+                                                    Command="{Binding DataContext.EditNamingCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                            <StackPanel>
+                                                <TextBlock FontSize="12" TextTrimming="CharacterEllipsis">
+                                                    <Run Text="前" Foreground="{StaticResource MutedBrush}" /><Run Text="  " /><Run Text="{Binding CurrentName, Mode=OneWay}" Foreground="{StaticResource MutedBrush}" /><Run Text="{Binding Extension, Mode=OneWay}" Foreground="{StaticResource MutedBrush}" />
+                                                </TextBlock>
+                                                <DockPanel Margin="0,3,0,0">
+                                                    <TextBlock DockPanel.Dock="Left" Text="後  " FontSize="12" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" />
+                                                    <WrapPanel>
+                                                        <ItemsControl ItemsSource="{Binding Segments}" ItemTemplate="{StaticResource NameSegmentTemplate}" ItemsPanel="{StaticResource NameSegmentPanel}" />
+                                                        <TextBlock Text="{Binding Extension}" Foreground="{StaticResource MutedBrush}" />
+                                                    </WrapPanel>
+                                                </DockPanel>
+                                                <TextBlock Margin="0,4,0,0" FontSize="12" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis">
+                                                    <Run Text="{Binding Rule, Mode=OneWay}" /><Run Text="  ·  " /><Run x:Name="Status" Text="{Binding StatusText, Mode=OneWay}" /><Run Text="  ·  " /><Run Text="{Binding FolderText, Mode=OneWay}" />
+                                                </TextBlock>
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </Border>
+                                    <DataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding IsKept}" Value="True">
+                                            <Setter TargetName="Check" Property="IsEnabled" Value="False" />
+                                            <Setter TargetName="Status" Property="Foreground" Value="{StaticResource WarningBrush}" />
+                                        </DataTrigger>
+                                    </DataTemplate.Triggers>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <TextBlock Margin="0,20,0,8" FontSize="16" FontWeight="SemiBold" Text="要相談"
+                                   Visibility="{Binding HasNamingReviewRows, Converter={StaticResource BoolToVisibility}}" />
+                        <ItemsControl ItemsSource="{Binding NamingReviewRows}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="{x:Type vm:NamingRow}">
+                                    <Border Margin="0,0,0,8" CornerRadius="10" Padding="14,10"
+                                            Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
+                                        <DockPanel>
+                                            <CheckBox x:Name="Check" DockPanel.Dock="Left" VerticalAlignment="Top" Margin="0,2,10,0" IsChecked="{Binding IsChecked}" IsEnabled="{Binding HasTarget}" />
+                                            <Button DockPanel.Dock="Right" VerticalAlignment="Top" Style="{StaticResource FilterButton}" Content="名前を入力…" CommandParameter="{Binding}"
+                                                    Command="{Binding DataContext.EditNamingCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                            <StackPanel>
+                                                <TextBlock TextTrimming="CharacterEllipsis">
+                                                    <Run Text="{Binding CurrentName, Mode=OneWay}" /><Run Text="{Binding Extension, Mode=OneWay}" Foreground="{StaticResource MutedBrush}" />
+                                                </TextBlock>
+                                                <DockPanel Margin="0,3,0,0" Visibility="{Binding IsEdited, Converter={StaticResource BoolToVisibility}}">
+                                                    <TextBlock DockPanel.Dock="Left" Text="後  " FontSize="12" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" />
+                                                    <WrapPanel>
+                                                        <ItemsControl ItemsSource="{Binding Segments}" ItemTemplate="{StaticResource NameSegmentTemplate}" ItemsPanel="{StaticResource NameSegmentPanel}" />
+                                                        <TextBlock Text="{Binding Extension}" Foreground="{StaticResource MutedBrush}" />
+                                                    </WrapPanel>
+                                                </DockPanel>
+                                                <TextBlock Margin="0,4,0,0" FontSize="12" TextTrimming="CharacterEllipsis">
+                                                    <Run Text="{Binding Rule, Mode=OneWay}" Foreground="{StaticResource MutedBrush}" /><Run Text="  ·  " Foreground="{StaticResource MutedBrush}" /><Run Text="{Binding StatusText, Mode=OneWay}" Foreground="{StaticResource WarningBrush}" /><Run Text="  ·  " Foreground="{StaticResource MutedBrush}" /><Run Text="{Binding FolderText, Mode=OneWay}" Foreground="{StaticResource MutedBrush}" />
+                                                </TextBlock>
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </Border>
+                                    <DataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding IsKept}" Value="True">
+                                            <Setter TargetName="Check" Property="IsEnabled" Value="False" />
+                                        </DataTrigger>
+                                    </DataTemplate.Triggers>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+
+                    <!-- 1 件ずつ確認 -->
+                    <StackPanel Margin="0,20,0,0" Visibility="{Binding IsNamingOneByOne, Converter={StaticResource BoolToVisibility}}">
+                        <TextBlock FontSize="16" FontWeight="SemiBold">
+                            <Run Text="1 件ずつ確認" /><Run Text="  " /><Run Text="{Binding NamingProgressText, Mode=OneWay}" FontSize="13" FontWeight="Normal" Foreground="{StaticResource MutedBrush}" />
+                        </TextBlock>
+                        <Border Margin="0,10,0,0" CornerRadius="12" Padding="20,16" DataContext="{Binding CurrentNaming}"
+                                Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+                                Visibility="{Binding DataContext.HasCurrentNaming, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToVisibility}}">
+                            <StackPanel>
+                                <TextBlock FontSize="12" Foreground="{StaticResource MutedBrush}" Text="{Binding FolderText}" />
+                                <TextBlock Margin="0,10,0,0" FontSize="12" Foreground="{StaticResource MutedBrush}" Text="変更前" />
+                                <TextBlock FontSize="16" TextWrapping="Wrap">
+                                    <Run Text="{Binding CurrentName, Mode=OneWay}" /><Run Text="{Binding Extension, Mode=OneWay}" Foreground="{StaticResource MutedBrush}" />
+                                </TextBlock>
+                                <TextBlock Margin="0,12,0,0" FontSize="12" Foreground="{StaticResource MutedBrush}" Text="変更後" />
+                                <DockPanel>
+                                    <WrapPanel>
+                                        <ItemsControl FontSize="16" ItemsSource="{Binding Segments}" ItemTemplate="{StaticResource NameSegmentTemplate}" ItemsPanel="{StaticResource NameSegmentPanel}" />
+                                        <TextBlock FontSize="16" Text="{Binding Extension}" Foreground="{StaticResource MutedBrush}" />
+                                    </WrapPanel>
+                                </DockPanel>
+                                <TextBlock FontSize="16" Foreground="{StaticResource WarningBrush}" Text="（要相談: 「修正…」で名前を入れてください）"
+                                           Visibility="{Binding IsReview, Converter={StaticResource BoolToVisibility}}" />
+                                <TextBlock Margin="0,12,0,0" FontSize="12" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap">
+                                    <Run Text="規則: " /><Run Text="{Binding Rule, Mode=OneWay}" /><Run Text="  ·  " /><Run Text="{Binding StatusText, Mode=OneWay}" />
+                                </TextBlock>
+                                <StackPanel Margin="0,16,0,0" Orientation="Horizontal">
+                                    <Button Style="{StaticResource PrimaryButton}" Content="OK（この名前にする）"
+                                            Command="{Binding DataContext.NamingOkCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                    <Button Style="{StaticResource FilterButton}" Margin="8,0,0,0" Content="修正…"
+                                            Command="{Binding DataContext.NamingEditCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                    <Button Style="{StaticResource FilterButton}" Margin="8,0,0,0" Content="スキップ"
+                                            Command="{Binding DataContext.NamingSkipCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
                 </StackPanel>
             </ScrollViewer>
 

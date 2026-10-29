@@ -154,6 +154,11 @@ public static class SnapshotScenario
                     shell.LoadPlan();
                     shell.LoadBackups();
                 }
+                if (shell.IsNamingPage)
+                {
+                    shell.IsNamingOneByOne = options.OneByOne;
+                    shell.LoadNaming();
+                }
             }
             if (options.Multi)
             {

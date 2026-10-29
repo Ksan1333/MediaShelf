@@ -1,0 +1,351 @@
+using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using MediaShelf.App.Services;
+using MediaShelf.Core.Catalog;
+using MediaShelf.Core.Model;
+using MediaShelf.Organizing;
+
+namespace MediaShelf.App.ViewModels;
+
+/// <summary>一括命名画面の 1 行（作品 1 件の改名案）。CustomName は「修正」で手で入れた名前。</summary>
+public sealed partial class NamingRow(NamingProposal proposal) : ObservableObject
+{
+    public NamingProposal Proposal { get; } = proposal;
+
+    public WorkSummary Work => Proposal.Work;
+
+    public string CurrentName => Proposal.CurrentName;
+
+    public string Extension => Work.Unit == WorkUnit.Folder ? "" : System.IO.Path.GetExtension(Work.SourcePath);
+
+    public string Rule => Proposal.Rule;
+
+    public string FolderText => System.IO.Path.GetDirectoryName(Work.SourcePath) is { Length: > 0 } folder ? folder : "（ルートの直下）";
+
+    public bool IsReview => Proposal.Status == NamingStatus.NeedsReview;
+
+    public bool IsKept => Work.IsKept;
+
+    [ObservableProperty]
+    public partial bool IsChecked { get; set; }
+
+    /// <summary>手で入れた名前（null なら案のまま）。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(TargetName), nameof(Segments), nameof(HasTarget), nameof(StatusText), nameof(IsEdited))]
+    public partial string? CustomName { get; set; }
+
+    /// <summary>実行するときの名前（拡張子を除く）。要相談で手で入れていなければ null。</summary>
+    public string? TargetName => CustomName ?? Proposal.ProposedName;
+
+    public bool HasTarget => TargetName is not null;
+
+    public bool IsEdited => CustomName is not null;
+
+    /// <summary>変更後の名前の部分（色分けして出す）。手で入れた名前は 1 つの部分。</summary>
+    public IReadOnlyList<NameSegment> Segments => CustomName is { } custom ? [new NameSegment(custom, NamePart.Literal)] : Proposal.Segments;
+
+    public string StatusText => IsKept ? "保管フォルダーの作品なので、案だけを出します（実行しません）"
+        : CustomName is not null ? "手で入れた名前"
+        : Proposal.Note ?? "規則に合わせた案";
+}
+
+// P4-3: 一括命名画面（§5.16）。対象（すべて・媒体・フォルダー・選んだ作品）の名前をパターン辞書で読み、媒体別のテンプレート（§2.4）に沿った改名案を作る。
+// 「規則と違うものだけ」（チェックしてまとめて実行・個別に修正）と「1 件ずつ確認」（OK / 修正 / スキップ）の 2 つの表示。
+// 実行は名前の変更と同じ手順（計画 → 検証 → ジャーナル → 実行 → DB → バックアップへの反映）。保管フォルダーの作品は案だけを出す。
+public sealed partial class ShellViewModel
+{
+    /// <summary>一度に一覧に出す行の上限（それより多いときは対象を絞るよう案内する）。</summary>
+    public const int NamingRowLimit = 500;
+
+    private static readonly (string Label, MediaKind? Kind)[] NamingKinds =
+        [("すべて", null), ("動画", MediaKind.Video), ("音声", MediaKind.Audio), ("マンガ", MediaKind.Manga), ("ゲーム", MediaKind.Game)];
+
+    private Func<WorkSummary, bool> _namingTarget = _ => true;
+    private string _namingTargetLabel = "すべての作品";
+    private bool _namingTargetSet;
+    private List<NamingRow> _namingQueue = [];
+
+    public bool IsNamingPage => SelectedNav?.IsNaming == true;
+
+    /// <summary>改名案（規則と違うもの）。</summary>
+    public ObservableCollection<NamingRow> NamingRows { get; } = [];
+
+    /// <summary>要相談（名前から必要な部分を読み取れないもの）。</summary>
+    public ObservableCollection<NamingRow> NamingReviewRows { get; } = [];
+
+    public bool HasNamingRows => NamingRows.Count > 0;
+
+    public bool HasNoNamingRows => NamingRows.Count == 0;
+
+    public bool HasNamingReviewRows => NamingReviewRows.Count > 0;
+
+    [ObservableProperty]
+    public partial string NamingSummary { get; private set; } = "";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsNamingList), nameof(NamingModeText))]
+    public partial bool IsNamingOneByOne { get; set; }
+
+    public bool IsNamingList => !IsNamingOneByOne;
+
+    public string NamingModeText => IsNamingOneByOne ? "規則と違うものだけ（一覧）にする" : "1 件ずつ確認する";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(NamingKindText))]
+    public partial MediaKind? NamingKind { get; set; }
+
+    public string NamingKindText => "媒体: " + NamingKinds.First(k => k.Kind == NamingKind).Label;
+
+    public string NamingTargetText => "対象: " + _namingTargetLabel;
+
+    /// <summary>1 件ずつ確認で今出している行（なければ null）。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasCurrentNaming), nameof(NamingProgressText))]
+    public partial NamingRow? CurrentNaming { get; private set; }
+
+    public bool HasCurrentNaming => CurrentNaming is not null;
+
+    private int _namingIndex;
+
+    public string NamingProgressText => CurrentNaming is null
+        ? (_namingQueue.Count == 0 ? "確かめる案はありません" : "最後まで確かめました")
+        : $"{_namingIndex + 1:N0} / {_namingQueue.Count:N0}";
+
+    [ObservableProperty]
+    public partial bool IsNamingBusy { get; private set; }
+
+    partial void OnIsNamingOneByOneChanged(bool value) => RestartNamingQueue();
+
+    partial void OnNamingKindChanged(MediaKind? value) => _ = RefreshNamingAsync();
+
+    [RelayCommand]
+    private void ToggleNamingMode() => IsNamingOneByOne = !IsNamingOneByOne;
+
+    [RelayCommand]
+    private void SetNamingKind(string? label) => NamingKind = NamingKinds.FirstOrDefault(k => k.Label == label).Kind;
+
+    /// <summary>対象をすべての作品に戻す。</summary>
+    [RelayCommand]
+    private Task NamingAllWorksAsync()
+    {
+        SetNamingTarget(_ => true, "すべての作品");
+        return RefreshNamingAsync();
+    }
+
+    private void SetNamingTarget(Func<WorkSummary, bool> target, string label)
+    {
+        _namingTarget = target;
+        _namingTargetLabel = label;
+        _namingTargetSet = true;
+        OnPropertyChanged(nameof(NamingTargetText));
+    }
+
+    /// <summary>右クリック「一括命名で確かめる…」: 選んだ作品を対象にして一括命名画面を開く。</summary>
+    [RelayCommand]
+    private void OpenNamingForWorks(WorkRow? row)
+    {
+        var ids = TargetsOf(row).Select(r => r.Work.Id).ToHashSet();
+        if (ids.Count == 0)
+            return;
+        SetNamingTarget(w => ids.Contains(w.Id), ids.Count == 1 ? $"「{TargetsOf(row)[0].Title}」" : $"選んだ {ids.Count:N0} 件");
+        OpenNamingPage();
+    }
+
+    /// <summary>フォルダーの右クリック「このフォルダーを一括命名…」: フォルダーの中（下の階層も）の作品を対象にする。</summary>
+    [RelayCommand]
+    private void OpenNamingForFolder(FolderItem? folder)
+    {
+        folder ??= SelectedItem as FolderItem;
+        if (folder?.Location.RootId is not { } rootId)
+            return;
+        var prefix = folder.Location.Path;
+        SetNamingTarget(w => w.RootId == rootId && (prefix.Length == 0
+            || w.SourcePath.StartsWith(prefix + "\\", StringComparison.OrdinalIgnoreCase)), $"フォルダー「{folder.Title}」");
+        OpenNamingPage();
+    }
+
+    private void OpenNamingPage()
+    {
+        var nav = NavItems.First(n => n.IsNaming);
+        if (SelectedNav == nav)
+            _ = RefreshNamingAsync();
+        else
+            SelectedNav = nav;
+    }
+
+    /// <summary>改名案を作り直す（ファイルは変えない）。</summary>
+    public Task RefreshNamingAsync() => NamingLoadTask = RefreshNamingCoreAsync();
+
+    /// <summary>最後に始めた改名案の読み込み（テストで待つ）。</summary>
+    public Task NamingLoadTask { get; private set; } = Task.CompletedTask;
+
+    private int _namingLoad;
+
+    private async Task RefreshNamingCoreAsync()
+    {
+        if (!_namingTargetSet)
+            SetNamingTarget(_ => true, "すべての作品");
+        var target = _namingTarget;
+        var kind = NamingKind;
+        var works = _allWorks.Where(w => target(w) && (kind is null || w.Kind == kind)).ToList();
+        // あとから始めた読み込みが先に済んだら、古い結果では上書きしない
+        var load = Interlocked.Increment(ref _namingLoad);
+        var proposals = await Task.Run(() => works.Select(NamingTemplates.Propose).ToList());
+        if (load == Volatile.Read(ref _namingLoad))
+            FillNaming(proposals);
+    }
+
+    /// <summary>同期で作る（画面書き出し・テスト用）。</summary>
+    public void LoadNaming()
+    {
+        Interlocked.Increment(ref _namingLoad);
+        if (!_namingTargetSet)
+            SetNamingTarget(_ => true, "すべての作品");
+        FillNaming(_allWorks.Where(w => _namingTarget(w) && (NamingKind is null || w.Kind == NamingKind)).Select(NamingTemplates.Propose).ToList());
+    }
+
+    private void FillNaming(IReadOnlyList<NamingProposal> proposals)
+    {
+        NamingRows.Clear();
+        NamingReviewRows.Clear();
+        var proposed = proposals.Where(p => p.Status == NamingStatus.Proposed).ToList();
+        var review = proposals.Where(p => p.Status == NamingStatus.NeedsReview).ToList();
+        foreach (var proposal in proposed.Take(NamingRowLimit))
+            NamingRows.Add(new NamingRow(proposal) { IsChecked = !proposal.Work.IsKept });
+        foreach (var proposal in review.Take(NamingRowLimit))
+            NamingReviewRows.Add(new NamingRow(proposal));
+        var conforming = proposals.Count(p => p.Status == NamingStatus.Conforming);
+        var excluded = proposals.Count(p => p.Status == NamingStatus.Excluded);
+        NamingSummary = $"{proposals.Count:N0} 件のうち、規則どおり {conforming:N0} 件・案あり {proposed.Count:N0} 件・要相談 {review.Count:N0} 件"
+            + (excluded > 0 ? $"・対象外（写真・画像）{excluded:N0} 件" : "")
+            + (proposed.Count > NamingRowLimit || review.Count > NamingRowLimit ? $"（多いので {NamingRowLimit:N0} 件ずつ出しています。媒体やフォルダーで絞ってください）" : "");
+        OnPropertyChanged(nameof(HasNamingRows));
+        OnPropertyChanged(nameof(HasNoNamingRows));
+        OnPropertyChanged(nameof(HasNamingReviewRows));
+        ApplyCheckedNamingCommand.NotifyCanExecuteChanged();
+        RestartNamingQueue();
+    }
+
+    private void RestartNamingQueue()
+    {
+        _namingQueue = [.. NamingRows, .. NamingReviewRows];
+        _namingIndex = 0;
+        CurrentNaming = _namingQueue.FirstOrDefault();
+        OnPropertyChanged(nameof(NamingProgressText));
+    }
+
+    private void NextNaming()
+    {
+        _namingIndex++;
+        CurrentNaming = _namingIndex < _namingQueue.Count ? _namingQueue[_namingIndex] : null;
+        OnPropertyChanged(nameof(NamingProgressText));
+    }
+
+    /// <summary>一覧: すべてチェックする・外す（保管フォルダーの作品は除く）。</summary>
+    [RelayCommand]
+    private void ToggleAllNaming()
+    {
+        var check = NamingRows.Any(r => !r.IsChecked && !r.IsKept);
+        foreach (var row in NamingRows.Where(r => !r.IsKept))
+            row.IsChecked = check;
+    }
+
+    /// <summary>「修正…」: 名前を手で入れる（要相談の作品もここで決める）。決めた行はチェックが付く。</summary>
+    [RelayCommand]
+    private void EditNaming(NamingRow? row)
+    {
+        if (row is null)
+            return;
+        var name = _dialogs.PromptText($"「{row.CurrentName}{row.Extension}」の新しい名前",
+            $"規則: {row.Rule}。拡張子（{(row.Extension.Length > 0 ? row.Extension : "なし")}）は変えません。",
+            row.TargetName ?? row.CurrentName, "決める", [],
+            text => WorkFileOperations.ValidateName(text.Trim()) ?? (text.Trim() == row.CurrentName ? "名前が変わっていません" : null));
+        if (name is null)
+            return;
+        row.CustomName = name.Trim();
+        row.IsChecked = !row.IsKept;
+        ApplyCheckedNamingCommand.NotifyCanExecuteChanged();
+    }
+
+    /// <summary>一覧「チェックしたものを実行」: チェックした案（と、手で名前を入れた要相談）の名前を変える。</summary>
+    [RelayCommand(CanExecute = nameof(CanApplyNaming))]
+    private async Task ApplyCheckedNamingAsync()
+    {
+        var rows = NamingRows.Concat(NamingReviewRows).Where(r => r.IsChecked && r.HasTarget && !r.IsKept).ToList();
+        if (rows.Count == 0)
+            return;
+        if (!_dialogs.Confirm("名前をまとめて変更", $"{rows.Count:N0} 件の名前を変えます。同じ名前のファイルがあるものは変えません（上書きしません）。付属のファイル（字幕など）も同じ名前にします。",
+                rows.Select(r => $"{r.CurrentName}{r.Extension}  →  {r.TargetName}{r.Extension}").ToList(), "名前を変更"))
+            return;
+        await ApplyNamingAsync(rows);
+    }
+
+    private bool CanApplyNaming() => !IsNamingBusy && NamingRows.Concat(NamingReviewRows).Any(r => r.IsChecked && r.HasTarget && !r.IsKept);
+
+    /// <summary>1 件ずつ「OK」: 今の案で名前を変えて次へ。</summary>
+    [RelayCommand]
+    private async Task NamingOkAsync()
+    {
+        if (CurrentNaming is not { } row)
+            return;
+        if (row.IsKept || !row.HasTarget)
+        {
+            StatusText = row.IsKept ? "保管フォルダーの作品なので、名前を変えません" : "要相談の作品です。「修正」で名前を入れてください";
+            if (row.IsKept)
+                NextNaming();
+            return;
+        }
+        await ApplyNamingAsync([row], keepQueue: true);
+        NextNaming();
+    }
+
+    /// <summary>1 件ずつ「修正」: 名前を手で入れて変え、次へ。</summary>
+    [RelayCommand]
+    private async Task NamingEditAsync()
+    {
+        if (CurrentNaming is not { } row)
+            return;
+        EditNaming(row);
+        if (row.CustomName is null || row.IsKept)
+            return;
+        await ApplyNamingAsync([row], keepQueue: true);
+        NextNaming();
+    }
+
+    /// <summary>1 件ずつ「スキップ」: 変えずに次へ。</summary>
+    [RelayCommand]
+    private void NamingSkip() => NextNaming();
+
+    private async Task ApplyNamingAsync(IReadOnlyList<NamingRow> rows, bool keepQueue = false)
+    {
+        IsNamingBusy = true;
+        ApplyCheckedNamingCommand.NotifyCanExecuteChanged();
+        List<(NamingRow Row, string? Error)> results;
+        try
+        {
+            var roots = _roots;
+            results = await Task.Run(() => rows.Select(r => (r, _library.ApplyName(r.Work, roots, r.TargetName!))).ToList());
+        }
+        finally
+        {
+            IsNamingBusy = false;
+        }
+        var failed = results.Where(r => r.Error is not null).ToList();
+        var done = results.Count - failed.Count;
+        StatusText = rows.Count == 1 && failed.Count == 0
+            ? $"「{rows[0].CurrentName}」を「{rows[0].TargetName}」に変更しました"
+            : $"{done:N0} 件の名前を変更しました" + (failed.Count > 0 ? $"。{failed.Count:N0} 件は変えられませんでした（「{failed[0].Row.CurrentName}」: {failed[0].Error}）" : "");
+        if (rows.Count == 1 && failed.Count == 1)
+            StatusText = $"「{rows[0].CurrentName}」は変えられませんでした: {failed[0].Error}";
+        await ReloadAsync();
+        if (keepQueue)
+        {
+            foreach (var (row, _) in results.Where(r => r.Error is null))
+                row.IsChecked = false;
+        }
+        else
+            await RefreshNamingAsync();
+        await ProcessBackupsAsync();
+    }
+}

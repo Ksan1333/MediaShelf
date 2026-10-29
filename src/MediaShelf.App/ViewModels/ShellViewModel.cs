@@ -35,6 +35,9 @@ public sealed record NavItem(string Section, string Label, string Glyph, Func<Wo
 
     /// <summary>整理の画面（P3-2: 移動先プリセットと移動の計画のプレビュー）。</summary>
     public bool IsPlan => Label == "整理";
+
+    /// <summary>一括命名画面（P4-3。§5.16）。</summary>
+    public bool IsNaming => Label == "一括命名";
 }
 
 public sealed record RootRow(string Name, string StateLabel);
@@ -100,6 +103,7 @@ public sealed partial class ShellViewModel : ObservableObject
             new("整理", "要確認", "", w => w.NeedsReview || w.Kind == MediaKind.Mixed),
             new("整理", "フォルダー", "", _ => true, IsFolderBrowser: true),
             new("整理", "整理", "", null),
+            new("整理", "一括命名", "", null),
             new("コレクション", "棚", "", null, Description: "お気に入りや、自分で作った棚（作品のまとまり）を並べる画面です（P1-4 以降）。"),
             new("コレクション", "タグ", "", null),
             new("アプリ", "ガイド", "", null, Description: "使い方とフォルダー構成の考え方を説明する画面です（P5 以降）。"),
@@ -174,7 +178,7 @@ public sealed partial class ShellViewModel : ObservableObject
 
     public bool IsSettingsPage => SelectedNav?.IsSettings == true;
 
-    public bool IsPlaceholderPage => SelectedNav is { IsGallery: false, IsSettings: false, IsTags: false, IsPlan: false };
+    public bool IsPlaceholderPage => SelectedNav is { IsGallery: false, IsSettings: false, IsTags: false, IsPlan: false, IsNaming: false };
 
     public bool IsTagsPage => SelectedNav?.IsTags == true;
 
@@ -491,6 +495,7 @@ public sealed partial class ShellViewModel : ObservableObject
         OnPropertyChanged(nameof(IsInboxPage));
         OnPropertyChanged(nameof(ShowInboxPreview));
         OnPropertyChanged(nameof(IsPlanPage));
+        OnPropertyChanged(nameof(IsNamingPage));
         OnPropertyChanged(nameof(ShowEmpty));
         OnPropertyChanged(nameof(EmptyMessage));
         if (value.IsSettings)
@@ -505,6 +510,8 @@ public sealed partial class ShellViewModel : ObservableObject
             _ = LoadInterruptedAsync();
             _ = LoadBackupsAsync();
         }
+        if (value.IsNaming)
+            _ = RefreshNamingAsync();
         ApplyFilter();
     }
 

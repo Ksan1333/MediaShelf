@@ -30,6 +30,13 @@ public sealed class SnapshotOptionsTests
     }
 
     [Fact]
+    public void ParsesOneByOne()
+    {
+        Assert.True(SnapshotOptions.TryParse(["--render-snapshot", "out.png", "--page", "一括命名", "--one-by-one"], out var options, out _));
+        Assert.True(options!.OneByOne);
+    }
+
+    [Fact]
     public void ParsesViewSettings()
     {
         Assert.True(SnapshotOptions.TryParse(["--render-snapshot", "out.png", "--card-size", "Large", "--group-by", "folder", "--list"], out var options, out _));
