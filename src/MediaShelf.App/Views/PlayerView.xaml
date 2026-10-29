@@ -27,6 +27,7 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
         <Border Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1" Padding="14,8">
@@ -130,5 +131,8 @@
                 </DockPanel>
             </StackPanel>
         </Border>
+
+        <!-- 右クリックメニューと同じ操作（v0.24.0） -->
+        <views:WorkActionBar Grid.Row="3" DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=views:ShellView}}" />
     </Grid>
 </UserControl>

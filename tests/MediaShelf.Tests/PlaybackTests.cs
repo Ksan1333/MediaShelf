@@ -658,6 +658,23 @@ public sealed class PlaybackTests : IDisposable
         Assert.Equal(expected, PlaylistOrder.PreferMp3(paths));
 
     [Fact]
+    public async Task ActionBar_OnTheVideo_ActsOnThePlayingWork_AndClosesBeforeRenaming()
+    {
+        var (library, shell, _) = DemoShell(new FakeFactory());
+        var row = Row(shell, "架空アニメ - 01");
+        await shell.OpenCommand.ExecuteAsync(row);
+        Assert.True(shell.IsVideoOpen);
+        Assert.Equal(row.Work.Id, shell.ActionWork!.Work.Id);
+
+        await shell.WorkActionCommand.ExecuteAsync("favorite");
+        Assert.True(library.ListWorks().Single(w => w.Id == row.Work.Id).IsFavorite);
+        Assert.True(shell.IsVideoOpen);
+
+        await shell.WorkActionCommand.ExecuteAsync("rename"); // 名前の入力はキャンセル
+        Assert.False(shell.IsVideoOpen); // ファイルを開いたまま名前を変えない
+    }
+
+    [Fact]
     public async Task OpeningAnother_StopsThePreviousPlayback()
     {
         var (_, shell, factory) = DemoShell(new FakeFactory());

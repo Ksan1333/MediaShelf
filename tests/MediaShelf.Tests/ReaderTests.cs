@@ -515,6 +515,66 @@ public sealed class ReaderTests : IDisposable
         Assert.Null(shell.Viewer);
     }
 
+    // ---- ビューアの下の操作の帯（v0.24.0）----
+
+    [Fact]
+    public async Task ActionBar_ActsOnTheViewedWorkOnly_EvenWithAMultiSelection()
+    {
+        var (library, shell, _) = DemoShell();
+        var first = Row(shell, "第1巻");
+        var second = Row(shell, "第2巻");
+        shell.SelectCommand.Execute(first);
+        shell.ToggleSelectCommand.Execute(second); // 2 件を選んだまま、第1巻だけを開く
+        await shell.OpenCommand.ExecuteAsync(first);
+        Assert.Same(first, shell.ActionWork);
+        Assert.True(shell.HasActionWork);
+
+        await shell.WorkActionCommand.ExecuteAsync("favorite");
+        await shell.WorkActionCommand.ExecuteAsync("age:r15");
+
+        var works = library.ListWorks();
+        Assert.True(works.Single(w => w.Id == first.Work.Id).IsFavorite);
+        Assert.False(works.Single(w => w.Id == second.Work.Id).IsFavorite);
+        Assert.Equal(AgeRating.R15, works.Single(w => w.Id == first.Work.Id).AgeRating);
+        Assert.NotEqual(AgeRating.R15, works.Single(w => w.Id == second.Work.Id).AgeRating);
+        // 一覧を読み直しても、帯は見ている作品の新しい状態を出す（ビューアはそのまま）
+        Assert.Equal("お気に入りから外す", shell.ActionFavoriteText);
+        Assert.True(shell.ActionWork!.Work.IsFavorite);
+        Assert.True(shell.IsViewerFull);
+        shell.CloseViewerCommand.Execute(null);
+    }
+
+    [Fact]
+    public async Task ActionBar_Delete_ClosesTheViewerFirst()
+    {
+        var (_, shell, _) = DemoShell();
+        await shell.OpenCommand.ExecuteAsync(Row(shell, "第1巻"));
+
+        await shell.WorkActionCommand.ExecuteAsync("delete"); // 確認の画面で「いいえ」（NullDialogs）
+
+        Assert.Null(shell.Viewer); // ファイルを開いたままにしない
+        Assert.Contains(shell.Works, w => w.Title.Contains("第1巻", StringComparison.Ordinal));
+        Assert.False(shell.HasActionWork);
+    }
+
+    [Fact]
+    public async Task ActionBar_InSplit_FollowsTheShownImage()
+    {
+        var (_, shell, _) = DemoShell();
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "画像");
+        var images = shell.Works.Where(w => ShellViewModel.CanOpenInApp(w.Work)).ToList();
+        shell.ClickCommand.Execute(images[0]);
+        await shell.SplitLoadTask;
+
+        shell.SplitViewer!.Next();
+
+        Assert.Same(images[1], shell.ActionWork);
+        await shell.WorkActionCommand.ExecuteAsync("favorite");
+        Assert.True(shell.ActionWork!.Work.IsFavorite);
+        Assert.Equal(images[1].Work.Id, shell.ActionWork.Work.Id);
+        Assert.Same(shell.SplitViewer, shell.Viewer); // 作り直さない
+    }
+
     [Fact]
     public async Task OtherKinds_OpenWithTheDefaultApp()
     {

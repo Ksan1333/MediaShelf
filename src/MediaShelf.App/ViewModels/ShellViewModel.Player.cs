@@ -39,6 +39,7 @@ public sealed partial class ShellViewModel
         OnPropertyChanged(nameof(IsMiniPlayerVisible));
         OnPropertyChanged(nameof(IsSheetVisible));
         OnPropertyChanged(nameof(PlayingWork));
+        NotifyActionWork();
     }
 
     /// <summary>アプリ内で再生できる作品か（再生部品があるときだけ）。</summary>

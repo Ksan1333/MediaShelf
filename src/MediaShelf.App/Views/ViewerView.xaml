@@ -1,6 +1,7 @@
 <UserControl x:Class="MediaShelf.App.Views.ViewerView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:views="clr-namespace:MediaShelf.App.Views"
              Focusable="True" FocusVisualStyle="{x:Null}">
     <!-- アプリ内のビューア（仮 UI）。上に操作バー、下にページ。ページの左右をクリックするとページを送る -->
     <UserControl.Resources>
@@ -15,6 +16,7 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
         <Border Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1" Padding="14,8">
@@ -114,5 +116,8 @@
                     </ItemsControl>
             </Grid>
         </ScrollViewer>
+
+        <!-- 右クリックメニューと同じ操作（v0.24.0） -->
+        <views:WorkActionBar Grid.Row="2" DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=views:ShellView}}" />
     </Grid>
 </UserControl>

@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2026-10-29 v0.24.0 ビューアの操作の帯 - MediaShelf 開発ログ</title>
+<link rel="stylesheet" href="devlog.css">
+</head>
+<body>
+<main>
+  <nav class="crumbs"><a href="index.html">開発ログ一覧</a></nav>
+  <h1>v0.24.0 ビューアの操作の帯</h1>
+  <p class="meta">2026-10-29</p>
+
+  <section>
+    <h2>目的</h2>
+    <ul>
+      <li>各ビューアの下に、右クリックメニューと同じ操作のボタンを置く（ユーザー希望）。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>問題の判断</h2>
+    <ul>
+      <li><strong>置いた場所:</strong> マンガ・画像のビューア（ビューアだけ・並べて表示）と、動画のプレイヤー。音声はミニプレイヤーと中身のシートなので、今回は入れていない（下で確認をお願いしています）。</li>
+      <li><strong>ボタンの並び:</strong> よく使うもの（お気に入り・タグ・年齢区分・移動先・残す・名前の変更・場所を開く・削除）をボタンにした。残りは「その他 ▾」にまとめ、右クリックメニューの項目をすべて押せるようにした。</li>
+      <li><strong>対象:</strong> 見ている作品だけにした。一覧で何件か選んだままビューアを開いても、ビューアの帯の削除などがほかの作品に広がらないようにするため。画像は今出している 1 枚、動画は再生中の作品が対象。</li>
+      <li><strong>ファイルを変える操作:</strong> 名前の変更・削除・すぐ移動などは、先にビューア・プレイヤーを閉じてから行う。開いたままのファイルを動かさないため。確認の画面で「いいえ」を選んでも、ビューアは閉じたままになる。</li>
+      <li><strong>そのほかの操作:</strong> お気に入り・タグ・年齢区分・計画に積むなどは、見たまま行える。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>画面画像（架空のデータ、ウィンドウを表示せずに書き出したもの）</h2>
+    <figure><img src="img/2026-10-29-v0.24.0-bar-viewer.png" alt="ビューアだけの操作の帯"><figcaption>ビューアだけのときの下の帯。見本には移動先プリセットがないので「移動先 ▾」は出ていない</figcaption></figure>
+    <figure><img src="img/2026-10-29-v0.24.0-bar-split.png" alt="並べて表示の操作の帯"><figcaption>並べて表示のとき（幅が狭いので 2 行に折り返す）</figcaption></figure>
+    <figure><img src="img/2026-10-29-v0.24.0-bar-video.png" alt="動画のプレイヤーの操作の帯"><figcaption>動画のプレイヤーの一番下。映像は別のウィンドウに描くので、この画像には写らない</figcaption></figure>
+  </section>
+
+  <section>
+    <h2>直したこと</h2>
+    <ul>
+      <li>並べて表示から「ビューアだけ」にしている間に、一覧の選択が変わると（お気に入りを付けたあとの読み直しなど）、並べて表示に戻ってしまうことがあった。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>確認方法</h2>
+    <pre>dotnet test MediaShelf.slnx -c Release   # 481 件合格・1 件スキップ（20 万件のテスト）</pre>
+    <ul>
+      <li>一覧で 2 件選んだまま 1 件を開いても、お気に入りと年齢区分は見ている作品だけに付く。読み直したあとも帯は新しい状態を出し、ビューアは開いたまま。</li>
+      <li>削除はビューアを閉じてから確認の画面を出す（「いいえ」なら作品は残る）。</li>
+      <li>並べて表示では、送ったあとの画像が対象になり、ビューアを作り直さない。</li>
+      <li>動画では再生中の作品が対象。名前の変更の前にプレイヤーを閉じる。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>状況</h2>
+    <div class="status">
+      <span class="badge done">実装済み</span>
+      <ul>
+        <li>ビューア（ビューアだけ・並べて表示）と動画のプレイヤーの下の操作の帯</li>
+      </ul>
+      <span class="badge todo">未実装</span>
+      <ul>
+        <li>音声のシート・ミニプレイヤーの帯</li>
+        <li>動画を開いているときのサイドバーのメディアの一覧</li>
+      </ul>
+      <span class="badge unverified">未確認</span>
+      <ul>
+        <li>▾ のメニューの実際の開き方（ボタンの上に出す）と、動画の映像の上にメニューが重なるときの見え方</li>
+        <li>実際のマウス操作での押しやすさ</li>
+      </ul>
+    </div>
+  </section>
+
+  <section>
+    <h2>ユーザーに確認してほしいこと</h2>
+    <ol class="asks">
+      <li>音声（ミニプレイヤーや中身のシート）にも同じ帯が要りますか。</li>
+      <li>帯に直接出すボタンと、「その他」に入れる項目の分け方は、これでよいですか。</li>
+    </ol>
+  </section>
+</main>
+</body>
+</html>

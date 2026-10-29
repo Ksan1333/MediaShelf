@@ -108,6 +108,7 @@ public sealed partial class ShellViewModel
 
     partial void OnViewerCurrentChanged(WorkRow? value)
     {
+        NotifyActionWork();
         if (!_syncingSelection && value is not null && !ViewerShows(value))
             _ = ShowInViewerAsync(value, split: IsViewerSplit);
     }
@@ -150,6 +151,8 @@ public sealed partial class ShellViewModel
     {
         if (!IsSplitMode || _syncingSelection)
             return Task.CompletedTask;
+        if (IsViewerFull)
+            return Task.CompletedTask; // ビューアだけのときは一覧の選択が変わっても切り替えない（閉じると並べて表示に戻る）
         var row = SelectedWork;
         if (row is null || !CanOpenInApp(row.Work) || RootPathOf(row) is null)
         {

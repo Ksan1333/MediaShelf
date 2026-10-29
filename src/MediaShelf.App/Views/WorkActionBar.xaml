@@ -1,0 +1,144 @@
+<UserControl x:Class="MediaShelf.App.Views.WorkActionBar"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:views="clr-namespace:MediaShelf.App.Views">
+    <!-- ビューア・動画のプレイヤーの下の操作の帯（v0.24.0。仮 UI）。右クリックメニューと同じ操作を、見ている作品（ActionWork）に行う。
+         DataContext は ShellViewModel（置く側が渡す） -->
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="../Themes/Theme.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+            <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
+            <Style x:Key="BarButton" TargetType="Button" BasedOn="{StaticResource GhostButton}">
+                <Setter Property="Margin" Value="0,0,6,0" />
+                <Setter Property="Padding" Value="10,5" />
+                <Setter Property="Command" Value="{Binding WorkActionCommand}" />
+            </Style>
+            <Style x:Key="BarIcon" TargetType="TextBlock">
+                <Setter Property="FontFamily" Value="{StaticResource IconFont}" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+                <Setter Property="Margin" Value="0,0,6,0" />
+            </Style>
+        </ResourceDictionary>
+    </UserControl.Resources>
+    <Border Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="14,6"
+            Visibility="{Binding HasActionWork, Converter={StaticResource BoolToVisibility}}">
+        <WrapPanel>
+            <Button Style="{StaticResource BarButton}" CommandParameter="favorite">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Style="{StaticResource BarIcon}" Text="&#xE734;" />
+                    <TextBlock Text="{Binding ActionFavoriteText}" />
+                </StackPanel>
+            </Button>
+            <Button Style="{StaticResource BarButton}" CommandParameter="tags">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Style="{StaticResource BarIcon}" Text="&#xE8EC;" />
+                    <TextBlock Text="タグ…" />
+                </StackPanel>
+            </Button>
+            <Button Style="{StaticResource BarButton}" Command="{x:Null}" Click="OnDropDownClick" ToolTip="この作品の年齢区分">
+                <Button.ContextMenu>
+                    <ContextMenu Style="{StaticResource DarkContextMenu}">
+                        <MenuItem Header="{Binding ActionWork.InheritedAgeText}" IsChecked="{Binding ActionWork.IsAgeInherited, Mode=OneWay}"
+                                  Command="{Binding WorkActionCommand}" CommandParameter="age:inherit" />
+                        <Separator />
+                        <MenuItem Header="未分類" IsChecked="{Binding ActionWork.IsAgeUnrated, Mode=OneWay}" Command="{Binding WorkActionCommand}" CommandParameter="age:unrated" />
+                        <MenuItem Header="一般" IsChecked="{Binding ActionWork.IsAgeGeneral, Mode=OneWay}" Command="{Binding WorkActionCommand}" CommandParameter="age:general" />
+                        <MenuItem Header="R15" IsChecked="{Binding ActionWork.IsAgeR15, Mode=OneWay}" Command="{Binding WorkActionCommand}" CommandParameter="age:r15" />
+                        <MenuItem Header="R18" IsChecked="{Binding ActionWork.IsAgeR18, Mode=OneWay}" Command="{Binding WorkActionCommand}" CommandParameter="age:r18" />
+                    </ContextMenu>
+                </Button.ContextMenu>
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Style="{StaticResource BarIcon}" Text="&#xE72E;" />
+                    <TextBlock Text="年齢区分 ▾" />
+                </StackPanel>
+            </Button>
+            <Button Style="{StaticResource BarButton}" Command="{x:Null}" Click="OnDropDownClick"
+                    Visibility="{Binding HasPresets, Converter={StaticResource BoolToVisibility}}">
+                <Button.ContextMenu>
+                    <ContextMenu Style="{StaticResource DarkContextMenu}">
+                        <MenuItem Header="移動先を指定（計画に積む）" ItemsSource="{Binding Presets}">
+                            <MenuItem.ItemContainerStyle>
+                                <Style TargetType="MenuItem" BasedOn="{StaticResource DarkMenuItem}">
+                                    <Setter Property="Header" Value="{Binding MenuHeader}" />
+                                    <Setter Property="Command" Value="{Binding DataContext.ActionPlanMoveCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                    <Setter Property="CommandParameter" Value="{Binding}" />
+                                    <Setter Property="ToolTip" Value="{Binding FolderText}" />
+                                </Style>
+                            </MenuItem.ItemContainerStyle>
+                        </MenuItem>
+                        <MenuItem Header="すぐ移動（ビューアを閉じて移す）" ItemsSource="{Binding Presets}">
+                            <MenuItem.ItemContainerStyle>
+                                <Style TargetType="MenuItem" BasedOn="{StaticResource DarkMenuItem}">
+                                    <Setter Property="Header" Value="{Binding MenuHeader}" />
+                                    <Setter Property="Command" Value="{Binding DataContext.ActionMoveNowCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                    <Setter Property="CommandParameter" Value="{Binding}" />
+                                    <Setter Property="ToolTip" Value="{Binding FolderText}" />
+                                </Style>
+                            </MenuItem.ItemContainerStyle>
+                        </MenuItem>
+                        <MenuItem Header="移動の計画から外す" Command="{Binding WorkActionCommand}" CommandParameter="unplan"
+                                  Visibility="{Binding ActionWork.IsPlanned, Converter={StaticResource BoolToVisibility}}" />
+                    </ContextMenu>
+                </Button.ContextMenu>
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Style="{StaticResource BarIcon}" Text="&#xE8DE;" />
+                    <TextBlock Text="移動先 ▾" />
+                </StackPanel>
+            </Button>
+            <Button Style="{StaticResource BarButton}" CommandParameter="keep" ToolTip="確認済みにする（受信箱から外す）"
+                    Visibility="{Binding ActionWork.IsInInbox, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Style="{StaticResource BarIcon}" Text="&#xE73E;" />
+                    <TextBlock Text="残す" />
+                </StackPanel>
+            </Button>
+            <Button Style="{StaticResource BarButton}" CommandParameter="rename" ToolTip="名前の変更（ビューアを閉じてから行う）">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Style="{StaticResource BarIcon}" Text="&#xE8AC;" />
+                    <TextBlock Text="名前の変更" />
+                </StackPanel>
+            </Button>
+            <Button Style="{StaticResource BarButton}" CommandParameter="reveal">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Style="{StaticResource BarIcon}" Text="&#xE838;" />
+                    <TextBlock Text="場所を開く" />
+                </StackPanel>
+            </Button>
+            <Button Style="{StaticResource BarButton}" CommandParameter="delete" ToolTip="ごみ箱へ（ビューアを閉じてから確認の画面を出す）">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Style="{StaticResource BarIcon}" Text="&#xE74D;" />
+                    <TextBlock Text="削除" />
+                </StackPanel>
+            </Button>
+            <Button Style="{StaticResource BarButton}" Command="{x:Null}" Click="OnDropDownClick">
+                <Button.ContextMenu>
+                    <ContextMenu Style="{StaticResource DarkContextMenu}">
+                        <MenuItem Header="既定のアプリで開く" Command="{Binding WorkActionCommand}" CommandParameter="external" />
+                        <MenuItem Header="中身を表示" Command="{Binding WorkActionCommand}" CommandParameter="contents"
+                                  Visibility="{Binding ActionWork.HasContents, Converter={StaticResource BoolToVisibility}}" />
+                        <MenuItem Header="ブラウザで開く" Command="{Binding WorkActionCommand}" CommandParameter="browser"
+                                  Visibility="{Binding ActionWork.IsBrowserWork, Converter={StaticResource BoolToVisibility}}" />
+                        <MenuItem Header="起動する EXE を選ぶ…" Command="{Binding WorkActionCommand}" CommandParameter="exe"
+                                  Visibility="{Binding ActionWork.IsGameFolder, Converter={StaticResource BoolToVisibility}}" />
+                        <MenuItem Header="受信箱に戻す（確認済みを外す）" Command="{Binding WorkActionCommand}" CommandParameter="return"
+                                  Visibility="{Binding ActionWork.CanReturnToInbox, Converter={StaticResource BoolToVisibility}}" />
+                        <Separator />
+                        <MenuItem Header="パスをコピー" Command="{Binding WorkActionCommand}" CommandParameter="copy-path" />
+                        <MenuItem Header="タイトルをコピー" Command="{Binding WorkActionCommand}" CommandParameter="copy-title" />
+                        <MenuItem Header="一括命名で確かめる…" Command="{Binding WorkActionCommand}" CommandParameter="naming" />
+                        <Separator />
+                        <MenuItem Header="完全に削除…" Command="{Binding WorkActionCommand}" CommandParameter="permanent"
+                                  Visibility="{Binding AllowPermanentDelete, Converter={StaticResource BoolToVisibility}}" />
+                        <MenuItem Header="ライブラリから解除（ファイルは残す）" Command="{Binding WorkActionCommand}" CommandParameter="exclude" />
+                    </ContextMenu>
+                </Button.ContextMenu>
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Style="{StaticResource BarIcon}" Text="&#xE712;" />
+                    <TextBlock Text="その他 ▾" />
+                </StackPanel>
+            </Button>
+        </WrapPanel>
+    </Border>
+</UserControl>
