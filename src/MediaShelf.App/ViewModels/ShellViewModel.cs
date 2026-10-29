@@ -128,6 +128,8 @@ public sealed partial class ShellViewModel : ObservableObject
         SortDescending = view.SortDescending;
         _readerOptions = new ReaderOptions(view.ReaderSpread, view.ReaderRightToLeft, view.ReaderCoverAlone);
         _playerVolume = Math.Clamp(view.PlayerVolume, 0, 100);
+        IsInboxPreview = view.InboxPreview;
+        AllowPermanentDelete = view.AllowPermanentDelete;
         CardWidth = MinCardWidthFor(CardSize);
         ColumnCount = 5;
         SelectedNav = NavItems.First(n => n.IsGallery);
@@ -304,7 +306,8 @@ public sealed partial class ShellViewModel : ObservableObject
 
     private void SaveSettings() =>
         _settings?.Save(new ViewSettings(CardSize, GroupBy, IsGridView, BlurEnabled, BlurFrom, BlurStrength, RevealOnHover, SortBy, SortDescending,
-            _readerOptions.Spread, _readerOptions.RightToLeft, _readerOptions.CoverAlone, _playerVolume));
+            _readerOptions.Spread, _readerOptions.RightToLeft, _readerOptions.CoverAlone, _playerVolume,
+            InboxPreview: IsInboxPreview, AllowPermanentDelete: AllowPermanentDelete));
 
     // ---- 並べ替え（§5.3） ----
 
@@ -438,8 +441,13 @@ public sealed partial class ShellViewModel : ObservableObject
 
     public bool IsListView => !IsGridView;
 
+    public bool HasSelectedWork => SelectedWork is not null;
+
+    public bool HasNoSelectedWork => SelectedWork is null;
+
     /// <summary>選択中の作品（フォルダーを選んでいるときは null）。</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSelectedWork), nameof(HasNoSelectedWork))]
     public partial WorkRow? SelectedWork { get; set; }
 
     /// <summary>選択中の項目（作品またはフォルダー）。</summary>
@@ -475,11 +483,15 @@ public sealed partial class ShellViewModel : ObservableObject
         OnPropertyChanged(nameof(IsPlaceholderPage));
         OnPropertyChanged(nameof(IsTagsPage));
         OnPropertyChanged(nameof(IsInboxPage));
+        OnPropertyChanged(nameof(ShowInboxPreview));
         OnPropertyChanged(nameof(IsPlanPage));
         OnPropertyChanged(nameof(ShowEmpty));
         OnPropertyChanged(nameof(EmptyMessage));
         if (value.IsSettings)
+        {
             _ = LoadPatternsAsync();
+            _ = LoadExcludedAsync();
+        }
         if (value.IsPlan)
             _ = RefreshPlanAsync();
         ApplyFilter();

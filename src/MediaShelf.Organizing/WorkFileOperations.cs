@@ -113,11 +113,18 @@ public static class WorkFileOperations
     }
 
     /// <summary>ごみ箱へ移す計画。ごみ箱が使えないドライブでは計画を作らない（完全削除はしない）。</summary>
-    public static DeletePlan PlanDelete(string rootPath, string sourcePath, WorkUnit unit, IEnumerable<string> assetPaths, IRecycleBin recycleBin)
+    public static DeletePlan PlanDelete(string rootPath, string sourcePath, WorkUnit unit, IEnumerable<string> assetPaths, IRecycleBin recycleBin) =>
+        PlanDeleteCore(rootPath, sourcePath, unit, assetPaths, recycleBin);
+
+    /// <summary>完全削除の計画（設定で許可したときだけ使う。§5.13）。ごみ箱の有無は見ない。</summary>
+    public static DeletePlan PlanPermanentDelete(string rootPath, string sourcePath, WorkUnit unit, IEnumerable<string> assetPaths) =>
+        PlanDeleteCore(rootPath, sourcePath, unit, assetPaths, null);
+
+    private static DeletePlan PlanDeleteCore(string rootPath, string sourcePath, WorkUnit unit, IEnumerable<string> assetPaths, IRecycleBin? recycleBin)
     {
         if (Stamp(rootPath, sourcePath) is not { } main)
             return DeletePlan.Invalid($"「{sourcePath}」が見つかりません。再走査してください");
-        if (recycleBin.CheckAvailable(Path.Combine(rootPath, sourcePath)) is { } reason)
+        if (recycleBin?.CheckAvailable(Path.Combine(rootPath, sourcePath)) is { } reason)
             return DeletePlan.Invalid(reason);
 
         var stamps = new List<FileStamp> { main };
@@ -185,6 +192,43 @@ public static class WorkFileOperations
         if (error is null && plan.Paths.Any(p => Exists(Path.Combine(plan.RootPath, p))))
             error = "ごみ箱へ移せなかったファイルがあります";
         journal.Append(new JournalEntry(id, DateTime.UtcNow, "recycle", error is null ? "done" : "failed", moves, error));
+        return error;
+    }
+
+    /// <summary>
+    /// 完全に削除する（ごみ箱を通さない。元に戻せない）。設定で許可し、確認の画面で決定したときだけ呼ぶ。
+    /// 途中で失敗したら理由を返す（消えた分は戻らないので、残ったものを理由に書く）。
+    /// </summary>
+    public static string? ExecutePermanentDelete(DeletePlan plan, OperationJournal journal)
+    {
+        if (!plan.IsValid)
+            return plan.Error;
+        if (Reverify(plan.RootPath, plan.Stamps) is { } changed)
+            return changed;
+
+        var id = Guid.NewGuid().ToString("D");
+        var moves = plan.Paths.Select(p => new PlannedMove(p, "")).ToList();
+        journal.Append(new JournalEntry(id, DateTime.UtcNow, "delete", "planned", moves));
+        var failed = new List<string>();
+        string? firstError = null;
+        foreach (var path in plan.Paths)
+        {
+            var full = Path.Combine(plan.RootPath, path);
+            try
+            {
+                if (Directory.Exists(full))
+                    Directory.Delete(full, recursive: true);
+                else if (File.Exists(full))
+                    File.Delete(full);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                failed.Add(path);
+                firstError ??= ex.Message;
+            }
+        }
+        var error = failed.Count == 0 ? null : $"削除できなかったものがあります（{string.Join("、", failed)}）: {firstError}";
+        journal.Append(new JournalEntry(id, DateTime.UtcNow, "delete", error is null ? "done" : "failed", moves, error));
         return error;
     }
 

@@ -71,6 +71,9 @@ public static class SnapshotScenario
                 }
                 // 表記の違う「SF」を「ジャンル:SF」に統合した見本（別名が残る）
                 library.MergeTag(library.GetTagInfos().Single(t => t.Name == "SF"), "ジャンル:SF");
+                // 「ライブラリから解除」の見本（§5.13。P3-3）: 壊れた ZIP を一覧から外す（ファイルは残す）
+                if (options.Page == "設定")
+                    library.ExcludeWorks(library.ListWorks().Where(w => w.SourcePath.EndsWith("壊れた.zip", StringComparison.Ordinal)).ToList());
                 library.SetFavorite(library.ListWorks().Where(w => w.Title.Contains("夜明けの記録") || w.Title.Contains("架空の音声作品") || w.Title.Contains("旅行記")).ToList(), true);
             }
 
@@ -102,6 +105,12 @@ public static class SnapshotScenario
                 shell.LoadPatterns();
                 if (shell.IsFolderMode && options.Folder is { } folder && library.GetRoots().FirstOrDefault() is { } first)
                     shell.NavigateTo(new FolderLocation(first.Root.Id, folder.Trim('\\') is "." ? "" : folder.Trim('\\'))); // "." はルートの一番上
+                shell.IsInboxPreview = options.Preview;
+                if (shell.IsSettingsPage)
+                {
+                    shell.AllowPermanentDelete = options.Demo;
+                    shell.LoadExcluded();
+                }
                 if (shell.IsInboxPage && shell.Works.Count > 0)
                     shell.SelectCommand.Execute(shell.Works[0]); // 受信箱は 1 件ずつ仕分けるので、最初の作品を選んだ状態
                 if (shell.IsPlanPage)

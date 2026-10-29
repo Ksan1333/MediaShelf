@@ -45,6 +45,9 @@ public sealed class PlanRow(WorkSummary work, string rootName, MovePreset? prese
 
     public string KindLabel => KindLabels.For(Work.Kind);
 
+    /// <summary>作者・サークルごとに小分けするプリセットなら、行から作者を入れられる（P3-3）。</summary>
+    public bool CanEditAuthor => preset?.Subfolder == SubfolderRule.Author;
+
     public string PresetLabel => preset is null ? "（プリセットなし）" : $"{preset.Key} {preset.Name}";
 
     public string FromText { get; } = rootName + "\\" + work.SourcePath;

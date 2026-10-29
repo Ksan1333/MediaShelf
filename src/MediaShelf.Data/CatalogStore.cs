@@ -178,7 +178,18 @@ public sealed class CatalogStore(CatalogDatabase database)
         var pFactValue = addFact.Parameters.Add("$value", SqliteType.Text);
         var pFactPattern = addFact.Parameters.Add("$pattern", SqliteType.Text);
 
-        foreach (var candidate in candidates)
+        // 「ライブラリから解除」した作品は取り込まない（ファイルはあっても一覧に出さない）
+        var excluded = new HashSet<string>(StringComparer.Ordinal);
+        using (var select = Command(connection, transaction, "SELECT path_key FROM excluded_works WHERE root_id = $root;"))
+        {
+            select.Parameters.AddWithValue("$root", rootId);
+            using var reader = select.ExecuteReader();
+            while (reader.Read())
+                excluded.Add(reader.GetString(0));
+        }
+
+        var included = candidates.Where(c => !excluded.Contains(PathKey(c.SourcePath))).ToList();
+        foreach (var candidate in included)
         {
             pWorkId.Value = NewId();
             pWorkPath.Value = candidate.SourcePath;
@@ -256,7 +267,7 @@ public sealed class CatalogStore(CatalogDatabase database)
             """))
         {
             finish.Parameters.AddWithValue("$now", now);
-            finish.Parameters.AddWithValue("$works", candidates.Count);
+            finish.Parameters.AddWithValue("$works", included.Count);
             finish.Parameters.AddWithValue("$issues", issues.Count);
             finish.Parameters.AddWithValue("$id", scanId);
             finish.Parameters.AddWithValue("$root", rootId);
@@ -264,7 +275,7 @@ public sealed class CatalogStore(CatalogDatabase database)
         }
 
         transaction.Commit();
-        return new ScanSummary(rootId, candidates.Count, total - existingCount, missing, issues.Count);
+        return new ScanSummary(rootId, included.Count, total - existingCount, missing, issues.Count);
     }
 
     /// <summary>
@@ -1004,6 +1015,58 @@ public sealed class CatalogStore(CatalogDatabase database)
             command.ExecuteNonQuery();
         }
         transaction.Commit();
+    }
+
+    /// <summary>
+    /// 「ライブラリから解除」（§5.13）: 作品を DB から除き、再走査でも取り込まないよう記録する。ファイルは変えない。
+    /// タグ・お気に入りなど作品に付けた値は消える（戻したときは新しい作品として取り込まれる）。
+    /// </summary>
+    public void ExcludeWorks(IReadOnlyCollection<string> workIds)
+    {
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction();
+        using var command = Command(connection, transaction, """
+            INSERT OR REPLACE INTO excluded_works (root_id, path_key, source_path, title, excluded_at)
+            SELECT root_id, path_key, source_path, title, $now FROM works WHERE id = $id;
+            CREATE TEMP TABLE IF NOT EXISTS removed_assets (id TEXT PRIMARY KEY);
+            DELETE FROM removed_assets;
+            INSERT INTO removed_assets SELECT asset_id FROM work_assets WHERE work_id = $id;
+            DELETE FROM works WHERE id = $id;
+            DELETE FROM assets WHERE id IN (SELECT id FROM removed_assets)
+              AND NOT EXISTS (SELECT 1 FROM work_assets WHERE asset_id = assets.id);
+            DELETE FROM removed_assets;
+            """);
+        command.Parameters.AddWithValue("$now", Utc(DateTime.UtcNow));
+        var pId = command.Parameters.Add("$id", SqliteType.Text);
+        foreach (var id in workIds)
+        {
+            pId.Value = id;
+            command.ExecuteNonQuery();
+        }
+        transaction.Commit();
+    }
+
+    /// <summary>ライブラリから解除した作品（新しい順）。</summary>
+    public IReadOnlyList<ExcludedWork> GetExcludedWorks()
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null,
+            "SELECT root_id, path_key, source_path, title, excluded_at FROM excluded_works ORDER BY excluded_at DESC;");
+        using var reader = command.ExecuteReader();
+        var list = new List<ExcludedWork>();
+        while (reader.Read())
+            list.Add(new ExcludedWork(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), ParseUtc(reader.GetString(4))));
+        return list;
+    }
+
+    /// <summary>解除を取り消す（次の走査で、また作品として取り込まれる）。</summary>
+    public void RestoreExcludedWork(string rootId, string pathKey)
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, "DELETE FROM excluded_works WHERE root_id = $root AND path_key = $key;");
+        command.Parameters.AddWithValue("$root", rootId);
+        command.Parameters.AddWithValue("$key", pathKey);
+        command.ExecuteNonQuery();
     }
 
     // ---- パターン辞書の設定 ----

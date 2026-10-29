@@ -93,16 +93,18 @@ public partial class ShellView : UserControl
         }
         ICommand? command = (Keyboard.Modifiers, key) switch
         {
-            // 受信箱（§5.10）: K 残す・→ 次へ・T タグ（Del ごみ箱へは下の共通の操作）
+            // 受信箱（§5.10）: K 残す・→ 次へ・T タグ・R 年齢区分（Del ごみ箱へは下の共通の操作。Shift+Delete の完全削除は設定で許可したときだけ）
             (ModifierKeys.None, Key.K) when inbox => shell.KeepCommand,
             (ModifierKeys.None, Key.Right) when inbox => shell.SkipToNextCommand,
             (ModifierKeys.None, Key.T) when inbox => shell.EditTagsCommand,
+            (ModifierKeys.None, Key.R) when inbox => shell.ChooseAgeRatingCommand,
             (ModifierKeys.Alt, Key.Left) when folder => shell.GoBackCommand,
             (ModifierKeys.Alt, Key.Right) when folder => shell.GoForwardCommand,
             (ModifierKeys.Alt, Key.Up) when folder => shell.GoUpCommand,
             (ModifierKeys.None, Key.Back) when folder && !typing => shell.GoUpCommand,
             (ModifierKeys.None, Key.F2) when !typing && shell.SelectedWork is not null => shell.RenameCommand,
             (ModifierKeys.None, Key.Delete) when !typing && shell.SelectedWork is not null => shell.DeleteCommand,
+            (ModifierKeys.Shift, Key.Delete) when !typing && shell.SelectedWork is not null => shell.PermanentDeleteCommand,
             (ModifierKeys.Control, Key.A) when !typing && shell.IsGalleryPage => shell.SelectAllCommand,
             _ => null,
         };

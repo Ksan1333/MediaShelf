@@ -623,6 +623,66 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
         return null;
     }
 
+    /// <summary>完全削除の計画（設定で許可したときだけ。§5.13）。保管フォルダーの作品は作らない。</summary>
+    public DeletePlan PlanPermanentDelete(WorkSummary work, IReadOnlyList<RootStatus> roots)
+    {
+        if (KeptReason(work) is { } kept)
+            return DeletePlan.Invalid(kept);
+        return RootPathOf(work, roots) is { } rootPath
+            ? WorkFileOperations.PlanPermanentDelete(rootPath, work.SourcePath, work.Unit, AssetPaths(work))
+            : DeletePlan.Invalid("ドライブが接続されていません");
+    }
+
+    /// <summary>完全に削除し、作品を一覧から除く。失敗したら理由を返す。</summary>
+    public string? PermanentDelete(WorkSummary work, DeletePlan plan)
+    {
+        if (journal is null)
+            return "ファイル操作の記録先が設定されていません";
+        if (KeptReason(work) is { } kept)
+            return kept;
+        if (WorkFileOperations.ExecutePermanentDelete(plan, journal) is { } error)
+            return error;
+        try
+        {
+            store.RemoveWork(work.Id);
+        }
+        catch (SqliteException ex)
+        {
+            return $"削除しましたが、DB の更新に失敗しました（再走査で「見つからない」になります）: {ex.Message}";
+        }
+        return null;
+    }
+
+    // ---- ライブラリから解除（§5.13。ファイルは残す） ----
+
+    /// <summary>作品をライブラリから外し、再走査でも取り込まない。ファイルは変えない（保管フォルダーの作品も外せる）。</summary>
+    public void ExcludeWorks(IReadOnlyCollection<WorkSummary> works) => store.ExcludeWorks(works.Select(w => w.Id).ToList());
+
+    public IReadOnlyList<ExcludedWork> GetExcludedWorks() => store.GetExcludedWorks();
+
+    /// <summary>解除を取り消す。次の走査でまた取り込まれる。</summary>
+    public void RestoreExcludedWork(ExcludedWork excluded) => store.RestoreExcludedWork(excluded.RootId, excluded.PathKey);
+
+    // ---- 作者・サークルの入力（整理の画面の計画の行。P3-3） ----
+
+    /// <summary>
+    /// 「作者 (サークル)」の形の入力を作者とサークルに分ける（F-A のフォルダー名と同じ形）。括弧がなければ作者だけ。
+    /// </summary>
+    public static (string Author, string? Circle) ParseAuthorText(string text)
+    {
+        text = text.Trim();
+        if (text.EndsWith(')') && text.LastIndexOf(" (", StringComparison.Ordinal) is var open and > 0)
+            return (text[..open].Trim(), text[(open + 2)..^1].Trim() is { Length: > 0 } circle ? circle : null);
+        return (text, null);
+    }
+
+    /// <summary>作者・サークルを手動で入れる（再走査で自動の値に戻さない）。circle が null ならサークルは空にする。</summary>
+    public void SetAuthor(WorkSummary work, string author, string? circle)
+    {
+        store.SetFactsManually(work.Id, NameFields.Author, author.Length > 0 ? [author] : []);
+        store.SetFactsManually(work.Id, NameFields.Circle, circle is { Length: > 0 } ? [circle] : []);
+    }
+
     private IEnumerable<string> AssetPaths(WorkSummary work) => store.GetWorkAssets(work.Id).Select(a => a.RelativePath);
 
     private static string? RootPathOf(WorkSummary work, IReadOnlyList<RootStatus> roots) =>

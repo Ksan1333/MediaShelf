@@ -131,5 +131,8 @@ public enum SubfolderRule
 /// </summary>
 public sealed record MovePreset(string Id, int Key, string Name, string RootId, string RelativePath, SubfolderRule Subfolder);
 
+/// <summary>「ライブラリから解除」した作品（ファイルは残っている。再走査でも取り込まない）。</summary>
+public sealed record ExcludedWork(string RootId, string PathKey, string SourcePath, string Title, DateTime ExcludedAtUtc);
+
 /// <summary>タグの管理画面の 1 行。Aliases は統合して別名になった名前。</summary>
 public sealed record TagInfo(string Id, string Name, int Count, IReadOnlyList<string> Aliases);

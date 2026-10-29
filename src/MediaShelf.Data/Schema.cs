@@ -219,5 +219,17 @@ internal static class Schema
         ALTER TABLE works ADD COLUMN planned_preset TEXT;
         ALTER TABLE works ADD COLUMN planned_at TEXT;
         """,
+
+        // v12: 「ライブラリから解除」（§5.13。P3-3）。ファイルは残し、再走査でも取り込まない。設定の画面から戻せる
+        """
+        CREATE TABLE excluded_works (
+            root_id     TEXT NOT NULL REFERENCES library_roots(id),
+            path_key    TEXT NOT NULL,
+            source_path TEXT NOT NULL,
+            title       TEXT NOT NULL,
+            excluded_at TEXT NOT NULL,
+            PRIMARY KEY (root_id, path_key)
+        );
+        """,
     ];
 }

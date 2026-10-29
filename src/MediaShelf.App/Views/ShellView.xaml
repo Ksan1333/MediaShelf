@@ -122,6 +122,19 @@
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Foreground="{StaticResource DangerBrush}" />
                     </MenuItem.Icon>
                 </MenuItem>
+                <MenuItem Header="完全に削除…" InputGestureText="Shift+Delete" CommandParameter="{Binding}"
+                          Visibility="{Binding PlacementTarget.Tag.AllowPermanentDelete, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
+                          Command="{Binding PlacementTarget.Tag.PermanentDeleteCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Foreground="{StaticResource DangerBrush}" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="ライブラリから解除（ファイルは残す）" CommandParameter="{Binding}"
+                          Command="{Binding PlacementTarget.Tag.ExcludeFromLibraryCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8BB;" />
+                    </MenuItem.Icon>
+                </MenuItem>
                 <MenuItem Header="保管フォルダーの作品は変更できません" IsEnabled="False"
                           Visibility="{Binding Work.IsKept, Converter={StaticResource BoolToVisibility}}" />
                 <Separator />
@@ -737,6 +750,7 @@
                                 </StackPanel>
                             </Button>
                             <Button Margin="8,0,0,0" Style="{StaticResource GhostButton}" Command="{Binding EditTagsCommand}" Content="タグ（T）" />
+                            <Button Margin="8,0,0,0" Style="{StaticResource GhostButton}" Command="{Binding ChooseAgeRatingCommand}" Content="年齢区分（R）" />
                             <Button Margin="8,0,0,0" Style="{StaticResource GhostButton}" Command="{Binding SkipToNextCommand}" Content="次へ（→）" ToolTip="今の作品はそのままにして次へ" />
                             <TextBlock Margin="14,0,0,0" VerticalAlignment="Center" FontSize="12" Foreground="{StaticResource MutedBrush}"
                                        Text="ダブルクリックで中身を確認。残した作品は右クリックで受信箱に戻せます" />
@@ -744,6 +758,8 @@
                     </DockPanel>
                     <!-- 移動先プリセット（1〜9）。押すと移動の計画に積んで受信箱から外す（ファイルはまだ動かさない。P4 で移す） -->
                     <DockPanel Margin="0,8,0,0">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource FilterButton}" Command="{Binding ToggleInboxPreviewCommand}" Content="{Binding InboxPreviewText}"
+                                ToolTip="選んだ作品を右に大きく出して、1 件ずつ確認する" />
                         <TextBlock DockPanel.Dock="Left" VerticalAlignment="Center" FontSize="12" Foreground="{StaticResource MutedBrush}" Text="移動先（1〜9）" />
                         <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" FontSize="12" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
                                    Visibility="{Binding HasNoPresets, Converter={StaticResource BoolToVisibility}}"
@@ -816,6 +832,86 @@
             <Grid x:Name="Gallery" Background="Transparent" ContextMenu="{StaticResource GalleryMenu}"
                   Visibility="{Binding IsGalleryPage, Converter={StaticResource BoolToVisibility}}"
                   Focusable="True" FocusVisualStyle="{x:Null}" PreviewMouseDown="OnGalleryMouseDown">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <!-- 受信箱の「大きく表示」（§5.10 の 1 件ずつのプレビュー。P3-3。仮 UI）: 選んだ作品を右に大きく出す -->
+                <Border Grid.Column="1" Width="420" Margin="0,0,32,16" CornerRadius="12" Padding="16"
+                        Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+                        Visibility="{Binding ShowInboxPreview, Converter={StaticResource BoolToVisibility}}">
+                    <Grid>
+                        <TextBlock Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Text="作品を選ぶと、ここに大きく出します。"
+                                   Visibility="{Binding HasNoSelectedWork, Converter={StaticResource BoolToVisibility}}" />
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" DataContext="{Binding SelectedWork}"
+                                      Visibility="{Binding DataContext.HasSelectedWork, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToVisibility}}">
+                            <StackPanel>
+                                <Grid Height="300" ClipToBounds="True">
+                                    <Border CornerRadius="10" Background="{Binding Kind, Converter={x:Static views:KindVisuals.Placeholder}}">
+                                        <TextBlock FontFamily="{StaticResource IconFont}" FontSize="64" Opacity="0.85"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                   Foreground="{Binding Kind, Converter={x:Static views:KindVisuals.Brush}}"
+                                                   Text="{Binding Kind, Converter={x:Static views:KindVisuals.Glyph}}" />
+                                    </Border>
+                                    <Image Source="{Binding Thumbnail}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality">
+                                        <Image.Style>
+                                            <Style TargetType="Image">
+                                                <Setter Property="Effect">
+                                                    <Setter.Value>
+                                                        <BlurEffect Radius="{Binding BlurRadius}" KernelType="Gaussian" />
+                                                    </Setter.Value>
+                                                </Setter>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsBlurred}" Value="False">
+                                                        <Setter Property="Effect" Value="{x:Null}" />
+                                                    </DataTrigger>
+                                                    <MultiDataTrigger>
+                                                        <MultiDataTrigger.Conditions>
+                                                            <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True" />
+                                                            <Condition Binding="{Binding DataContext.RevealOnHover, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True" />
+                                                        </MultiDataTrigger.Conditions>
+                                                        <Setter Property="Effect" Value="{x:Null}" />
+                                                    </MultiDataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Image.Style>
+                                    </Image>
+                                    <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="10" CornerRadius="6" Padding="8,2"
+                                            Background="{Binding Kind, Converter={x:Static views:KindVisuals.Brush}}">
+                                        <TextBlock Text="{Binding KindLabel}" FontSize="11" FontWeight="Bold" Foreground="#FF10121A" />
+                                    </Border>
+                                </Grid>
+                                <TextBlock Margin="0,14,0,0" Text="{Binding Title}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                <TextBlock Margin="0,6,0,0" Text="{Binding LocationLabel}" FontSize="12" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" />
+                                <Grid Margin="0,12,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="80" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition />
+                                    </Grid.RowDefinitions>
+                                    <TextBlock Grid.Row="0" Text="作者" Foreground="{StaticResource MutedBrush}" />
+                                    <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding Author}" TextWrapping="Wrap" />
+                                    <TextBlock Grid.Row="1" Text="日付" Foreground="{StaticResource MutedBrush}" Margin="0,4,0,0" />
+                                    <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding DateText}" Margin="0,4,0,0" />
+                                    <TextBlock Grid.Row="2" Text="容量" Foreground="{StaticResource MutedBrush}" Margin="0,4,0,0" />
+                                    <TextBlock Grid.Row="2" Grid.Column="1" Margin="0,4,0,0">
+                                        <Run Text="{Binding SizeText, Mode=OneWay}" /><Run Text="（" /><Run Text="{Binding UnitLabel, Mode=OneWay}" /><Run Text="）" />
+                                    </TextBlock>
+                                    <TextBlock Grid.Row="3" Text="年齢区分" Foreground="{StaticResource MutedBrush}" Margin="0,4,0,0" />
+                                    <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding AgeLabel}" Margin="0,4,0,0" />
+                                    <TextBlock Grid.Row="4" Text="タグ" Foreground="{StaticResource MutedBrush}" Margin="0,4,0,0" />
+                                    <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding TagsText}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                    <TextBlock Grid.Row="5" Text="判定" Foreground="{StaticResource MutedBrush}" Margin="0,4,0,0" />
+                                    <TextBlock Grid.Row="5" Grid.Column="1" Text="{Binding Reason}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                </Grid>
+                                <TextBlock Margin="0,14,0,0" FontSize="12" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
+                                           Text="Enter かダブルクリックで開く。K 残す・Del ごみ箱へ・1〜9 移動先・T タグ・R 年齢区分・→ 次へ" />
+                            </StackPanel>
+                        </ScrollViewer>
+                    </Grid>
+                </Border>
                 <!-- カード表示（行単位で仮想化） -->
                 <ItemsControl x:Name="CardList" ItemsSource="{Binding Rows}"
                               Visibility="{Binding IsGridView, Converter={StaticResource BoolToVisibility}}"
@@ -988,6 +1084,36 @@
                             </StackPanel>
                             <CheckBox IsChecked="{Binding RevealOnHover}" Content="マウスを乗せている間は、ぼかしを外す" Margin="0,12,0,0" />
                             <TextBlock Margin="0,10,0,0" FontSize="12" Foreground="{StaticResource MutedBrush}" Text="{Binding BlurLabel}" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- 削除（§5.13。P3-3） -->
+                    <Border Style="{StaticResource SettingsCard}">
+                        <StackPanel>
+                            <TextBlock Text="削除とライブラリから解除" Style="{StaticResource SettingsHeading}" />
+                            <TextBlock FontSize="12" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,10" TextWrapping="Wrap"
+                                       Text="アプリの「削除」は、そのドライブのごみ箱へ移します。ごみ箱がないドライブ（ネットワーク等）では削除しません。完全に消すときは、受信箱の「ごみ箱を開く」から Windows のごみ箱で行います。" />
+                            <CheckBox IsChecked="{Binding AllowPermanentDelete}" Content="アプリ内の完全削除を許可する（右クリック「完全に削除…」・Shift+Delete。元に戻せません）" />
+                            <TextBlock Margin="0,16,0,6" Text="ライブラリから解除した作品（ファイルは残っています。再走査しても一覧に出しません）" FontWeight="SemiBold" />
+                            <TextBlock FontSize="12" Foreground="{StaticResource MutedBrush}" Text="ありません。作品を右クリック →「ライブラリから解除」で一覧から外せます。"
+                                       Visibility="{Binding HasNoExcludedWorks, Converter={StaticResource BoolToVisibility}}" />
+                            <ItemsControl ItemsSource="{Binding ExcludedWorks}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type vm:ExcludedRow}">
+                                        <DockPanel Margin="0,0,0,6">
+                                            <Button DockPanel.Dock="Right" Style="{StaticResource FilterButton}" Content="ライブラリに戻す" CommandParameter="{Binding}"
+                                                    ToolTip="次の走査で、また作品として取り込みます"
+                                                    Command="{Binding DataContext.RestoreExcludedCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock FontSize="12" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis">
+                                                    <Run Text="{Binding PathText, Mode=OneWay}" /><Run Text="  ·  " /><Run Text="{Binding DateText, Mode=OneWay}" />
+                                                </TextBlock>
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
                         </StackPanel>
                     </Border>
 
@@ -1169,6 +1295,10 @@
                                     <DockPanel>
                                         <Button DockPanel.Dock="Right" Style="{StaticResource FilterButton}" Content="計画から外す" VerticalAlignment="Top" CommandParameter="{Binding}"
                                                 Command="{Binding DataContext.RemoveFromPlanCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                        <Button DockPanel.Dock="Right" Margin="0,0,8,0" Style="{StaticResource FilterButton}" Content="作者を入力…" VerticalAlignment="Top" CommandParameter="{Binding}"
+                                                ToolTip="「作者 (サークル)」の形で入れる（移動先のフォルダー名になる。再走査でも消えない）"
+                                                Visibility="{Binding CanEditAuthor, Converter={StaticResource BoolToVisibility}}"
+                                                Command="{Binding DataContext.EditAuthorCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                                         <StackPanel>
                                             <StackPanel Orientation="Horizontal">
                                                 <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" MaxWidth="560" />
