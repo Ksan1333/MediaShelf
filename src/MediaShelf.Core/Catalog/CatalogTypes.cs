@@ -134,5 +134,25 @@ public sealed record MovePreset(string Id, int Key, string Name, string RootId, 
 /// <summary>「ライブラリから解除」した作品（ファイルは残っている。再走査でも取り込まない）。</summary>
 public sealed record ExcludedWork(string RootId, string PathKey, string SourcePath, string Title, DateTime ExcludedAtUtc);
 
+/// <summary>
+/// バックアップ先（§5.12）。保管先のルート RootId に対応するバックアップのフォルダー。VolumeId はボリューム GUID、
+/// RelativePath はマウント先からの相対パス（ドライブ文字を持たない）。LastMountPath は最後に見えたマウント先。
+/// </summary>
+public sealed record BackupPair(string RootId, string VolumeId, string RelativePath, string? LastMountPath);
+
+/// <summary>
+/// バックアップ側へ反映する操作 1 件（§5.12）。保管先で From → To に移した・名前を変えたので、バックアップ側でも同じにする。
+/// パスはそれぞれのルートからの相対パス。State は pending（未接続などで待っている）か failed（理由は Error）。済んだものは消す。
+/// </summary>
+public sealed record BackupTask(string Id, long Seq, string Operation, string FromRootId, string FromPath, string ToRootId, string ToPath,
+    string State, string? Error, DateTime CreatedAtUtc);
+
+/// <summary>
+/// バックアップ削除予定（§5.12）。保管先で削除したもののバックアップ側のコピー。DueAtUtc 以降にバックアップ側のごみ箱へ移す。
+/// State は pending / failed / done / cancelled。
+/// </summary>
+public sealed record PendingBackupDeletion(string Id, string RootId, string RelativePath, DateTime DeletedAtUtc, DateTime DueAtUtc,
+    string State, string? Error, DateTime? FinishedAtUtc);
+
 /// <summary>タグの管理画面の 1 行。Aliases は統合して別名になった名前。</summary>
 public sealed record TagInfo(string Id, string Name, int Count, IReadOnlyList<string> Aliases);

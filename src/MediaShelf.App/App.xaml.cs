@@ -44,5 +44,7 @@ public partial class App : Application
         MainWindow.Closing += (_, _) => shell.StopPlaybackForExit();
         MainWindow.Show();
         await shell.ReloadAsync();
+        // 待っているバックアップへの反映と、期限が来たバックアップ削除予定を行う（§5.12）
+        await shell.ProcessBackupsAsync();
     }
 }

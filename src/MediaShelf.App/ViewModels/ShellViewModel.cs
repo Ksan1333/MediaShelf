@@ -132,6 +132,8 @@ public sealed partial class ShellViewModel : ObservableObject
         AllowPermanentDelete = view.AllowPermanentDelete;
         InboxMoveImmediately = view.InboxMoveImmediately;
         ConfirmImmediateMove = view.ConfirmImmediateMove;
+        BackupDeleteAfterDays = BackupDayOptions.Contains(view.BackupDeleteAfterDays) ? view.BackupDeleteAfterDays : 7;
+        BackupPermanentDelete = view.BackupPermanentDelete;
         CardWidth = MinCardWidthFor(CardSize);
         ColumnCount = 5;
         SelectedNav = NavItems.First(n => n.IsGallery);
@@ -310,7 +312,8 @@ public sealed partial class ShellViewModel : ObservableObject
         _settings?.Save(new ViewSettings(CardSize, GroupBy, IsGridView, BlurEnabled, BlurFrom, BlurStrength, RevealOnHover, SortBy, SortDescending,
             _readerOptions.Spread, _readerOptions.RightToLeft, _readerOptions.CoverAlone, _playerVolume,
             InboxPreview: IsInboxPreview, AllowPermanentDelete: AllowPermanentDelete,
-            InboxMoveImmediately: InboxMoveImmediately, ConfirmImmediateMove: ConfirmImmediateMove));
+            InboxMoveImmediately: InboxMoveImmediately, ConfirmImmediateMove: ConfirmImmediateMove,
+            BackupDeleteAfterDays: BackupDeleteAfterDays, BackupPermanentDelete: BackupPermanentDelete));
 
     // ---- 並べ替え（§5.3） ----
 
@@ -494,20 +497,35 @@ public sealed partial class ShellViewModel : ObservableObject
         {
             _ = LoadPatternsAsync();
             _ = LoadExcludedAsync();
+            _ = LoadBackupsAsync();
         }
         if (value.IsPlan)
         {
             _ = RefreshPlanAsync();
             _ = LoadInterruptedAsync();
+            _ = LoadBackupsAsync();
         }
         ApplyFilter();
     }
 
     /// <summary>設定画面を開いたときに、パターンの有効/無効を DB から読む（UI スレッドで DB を読まない）。</summary>
-    private async Task LoadPatternsAsync() => FillPatterns(await Task.Run(_library.GetDisabledPatterns));
+    // 読み込みの番号。あとから始めた読み込みが先に済んだら、前の（古い）結果では上書きしない
+    private int _patternsLoad;
+
+    private async Task LoadPatternsAsync()
+    {
+        var load = Interlocked.Increment(ref _patternsLoad);
+        var disabled = await Task.Run(_library.GetDisabledPatterns);
+        if (load == Volatile.Read(ref _patternsLoad))
+            FillPatterns(disabled);
+    }
 
     /// <summary>同期で読む（画面書き出し用）。</summary>
-    public void LoadPatterns() => FillPatterns(_library.GetDisabledPatterns());
+    public void LoadPatterns()
+    {
+        Interlocked.Increment(ref _patternsLoad);
+        FillPatterns(_library.GetDisabledPatterns());
+    }
 
     private void FillPatterns(IReadOnlySet<string> disabled)
     {
@@ -1029,6 +1047,7 @@ public sealed partial class ShellViewModel : ObservableObject
             await ReloadAsync();
             StatusText = $"走査完了: 作品 {works:N0}（新規 {added:N0}、見つからない {missing:N0}）・問題 {issues:N0} 件"
                 + (skipped > 0 ? $"・未接続のルート {skipped} 件は保留" : "");
+            await ProcessBackupsAsync();
         }
         catch (OperationCanceledException)
         {
@@ -1163,6 +1182,8 @@ public sealed partial class ShellViewModel : ObservableObject
         StatusText = error ?? $"名前を「{name}」に変更しました";
         await ReloadAsync();
         SelectedWork = Works.FirstOrDefault(w => w.Work.Id == work.Id);
+        if (error is null)
+            await ProcessBackupsAsync();
     }
 
     /// <summary>

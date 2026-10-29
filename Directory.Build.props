@@ -1,7 +1,7 @@
 <Project>
   <PropertyGroup>
     <!-- 版数はここで一元管理する（SemVer。tools/release.ps1 がこの値と一致するか確かめる） -->
-    <Version>0.19.0</Version>
+    <Version>0.20.0</Version>
     <Product>MediaShelf</Product>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>

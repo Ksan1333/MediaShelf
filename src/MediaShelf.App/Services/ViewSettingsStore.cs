@@ -44,7 +44,9 @@ public sealed record ViewSettings(
     bool InboxPreview = false,
     bool AllowPermanentDelete = false,
     bool InboxMoveImmediately = false,
-    bool ConfirmImmediateMove = true)
+    bool ConfirmImmediateMove = true,
+    int BackupDeleteAfterDays = 7,
+    bool BackupPermanentDelete = false)
 {
     /// <summary>
     /// 1: 「おまかせ」のグループを足した版（v0.14.0）。それより前の設定ファイルの「なし」は、

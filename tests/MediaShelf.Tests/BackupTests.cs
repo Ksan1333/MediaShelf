@@ -1,0 +1,365 @@
+using System.IO;
+using MediaShelf.App.Diagnostics;
+using MediaShelf.App.Services;
+using MediaShelf.App.ViewModels;
+using MediaShelf.Core.Platform;
+using MediaShelf.Core.Catalog;
+using MediaShelf.Data;
+using MediaShelf.Organizing;
+using MediaShelf.Scanning;
+
+namespace MediaShelf.Tests;
+
+/// <summary>
+/// バックアップ（D:）連動と削除予定（§5.12。P4-2）。一時フォルダーに「E」「D」の 2 つのボリュームを作り、
+/// 架空ライブラリを E に、その写しを D に置く。D を外す（未接続）・つなぐ・時刻を進める、で保留と期限を再現する。
+/// </summary>
+public sealed class BackupTests : IDisposable
+{
+    private const string VideoPath = @"10_video\星見サークル; 夜明けの記録.mp4";
+    private const string SubtitlePath = @"10_video\星見サークル; 夜明けの記録.ja.srt";
+    private const string MovedVideo = @"20_anime\星見サークル; 夜明けの記録.mp4";
+    private const string MovedSubtitle = @"20_anime\星見サークル; 夜明けの記録.ja.srt";
+
+    private readonly TempDirectory _temp = new();
+    private readonly FakeVolumeCatalog _volumes = new();
+    private readonly FakeRecycleBin _recycleBin = new();
+    private readonly CatalogDatabase _database;
+    private readonly OperationJournal _journal;
+    private readonly string _rootPath;
+    private readonly string _backupPath;
+    private readonly RootRecord _root;
+    private DateTime _now = new(2026, 10, 29, 3, 0, 0, DateTimeKind.Utc);
+    private LibraryService _library;
+
+    public BackupTests()
+    {
+        _volumes.Set("vol-e", _temp.Combine("E"));
+        _volumes.Set("vol-d", _temp.Combine("D"));
+        _database = new CatalogDatabase(_temp.Combine("data", "library.db"));
+        _database.Migrate();
+        _journal = new OperationJournal(_temp.Combine("data", "journal", "operations.jsonl"));
+        _library = CreateLibrary(_recycleBin);
+        _rootPath = DemoLibrary.Create(_temp.Combine("E"));
+        _backupPath = Path.Combine(_temp.Combine("D"), Path.GetFileName(_rootPath));
+        CopyTree(_rootPath, _backupPath);
+        _root = _library.AddRoot(_rootPath).Root!;
+        _library.ScanRoot(_library.GetRoots().Single());
+        Assert.Null(_library.SetBackupPair(_root, _backupPath));
+    }
+
+    public void Dispose() => _temp.Dispose();
+
+    private LibraryService CreateLibrary(FakeRecycleBin recycleBin) =>
+        new(new CatalogStore(_database), _volumes, new DirectoryWalker(new ZipInspector()), recycleBin, _journal) { UtcNow = () => _now };
+
+    private string Primary(string relative) => Path.Combine(_rootPath, relative);
+
+    private string Backup(string relative) => Path.Combine(_backupPath, relative);
+
+    private WorkSummary Work(string sourcePath) => _library.ListWorks().Single(w => w.SourcePath == sourcePath);
+
+    private void MoveVideoTo20Anime()
+    {
+        var preset = _library.AddMovePreset(_root.Id, "20_anime", "アニメ", SubfolderRule.None)!;
+        _library.SetPlannedMove([Work(VideoPath)], preset);
+        var result = _library.ExecuteMove(Work(VideoPath), _library.GetMovePresets(), _library.GetRoots());
+        Assert.True(result.Succeeded, result.Error);
+    }
+
+    private BackupRunResult Process(bool retryFailed = false) => _library.ProcessBackups(_library.GetRoots(), retryFailed);
+
+    private void Disconnect() => _volumes.Volumes.RemoveAll(v => v.VolumeId == "vol-d");
+
+    private void Reconnect() => _volumes.Set("vol-d", _temp.Combine("D"));
+
+    [Fact]
+    public void SetBackupPair_RefusesMissingFoldersAndFoldersThatOverlapTheLibrary()
+    {
+        Assert.Equal("フォルダーが見つかりません", _library.SetBackupPair(_root, _temp.Combine("D", "ない")));
+        Assert.Contains("ライブラリのルート", _library.SetBackupPair(_root, Primary("10_video")));
+
+        var pair = Assert.Single(_library.GetBackupPairs());
+        Assert.Equal("vol-d", pair.VolumeId);
+        Assert.Equal(Path.GetFileName(_rootPath), pair.RelativePath); // ドライブ文字ではなくボリューム＋相対パス
+    }
+
+    [Fact]
+    public void Move_IsMirroredOnTheBackup()
+    {
+        MoveVideoTo20Anime();
+        Assert.Equal(2, _library.GetBackupTasks().Count);
+
+        var result = Process();
+
+        Assert.Equal(new BackupRunResult(2, 0, 0, 0), result);
+        Assert.True(File.Exists(Backup(MovedVideo)));
+        Assert.True(File.Exists(Backup(MovedSubtitle)));
+        Assert.False(File.Exists(Backup(VideoPath)));
+        Assert.False(File.Exists(Backup(SubtitlePath)));
+        Assert.Empty(_library.GetBackupTasks());
+    }
+
+    [Fact]
+    public void Rename_IsMirroredOnTheBackup()
+    {
+        var work = Work(VideoPath);
+        var plan = _library.PlanRename(work, _library.GetRoots(), "新しい名前");
+        Assert.Null(_library.Rename(work, plan));
+
+        Process();
+
+        Assert.True(File.Exists(Backup(@"10_video\新しい名前.mp4")));
+        Assert.True(File.Exists(Backup(@"10_video\新しい名前.ja.srt")));
+        Assert.False(File.Exists(Backup(VideoPath)));
+    }
+
+    [Fact]
+    public void BackupOffline_KeepsTasksPending_AndRunsThemWhenReconnected()
+    {
+        Disconnect();
+        MoveVideoTo20Anime();
+
+        var offline = Process();
+
+        Assert.Equal(new BackupRunResult(0, 2, 0, 0), offline);
+        Assert.All(_library.GetBackupTasks(), t => Assert.Equal("pending", t.State));
+        Assert.Contains("接続されていません", _library.GetBackupTasks()[0].Error);
+        Assert.True(File.Exists(Backup(VideoPath))); // 何も変えていない
+
+        Reconnect();
+        var online = Process();
+
+        Assert.Equal(new BackupRunResult(2, 0, 0, 0), online);
+        Assert.True(File.Exists(Backup(MovedVideo)));
+        Assert.False(File.Exists(Backup(VideoPath)));
+    }
+
+    [Fact]
+    public void QueuedTasks_RunInOrder_AfterReconnecting()
+    {
+        Disconnect();
+        var work = Work(VideoPath);
+        Assert.Null(_library.Rename(work, _library.PlanRename(work, _library.GetRoots(), "一度目")));
+        work = Work(@"10_video\一度目.mp4");
+        Assert.Null(_library.Rename(work, _library.PlanRename(work, _library.GetRoots(), "二度目")));
+        Process();
+        Assert.Equal(4, _library.GetBackupTasks().Count);
+
+        Reconnect();
+        Assert.Equal(new BackupRunResult(4, 0, 0, 0), Process());
+
+        Assert.True(File.Exists(Backup(@"10_video\二度目.mp4")));
+        Assert.True(File.Exists(Backup(@"10_video\二度目.ja.srt")));
+        Assert.False(File.Exists(Backup(@"10_video\一度目.mp4")));
+        Assert.False(File.Exists(Backup(VideoPath)));
+    }
+
+    [Fact]
+    public void Conflict_OnTheBackup_IsNotOverwritten()
+    {
+        Directory.CreateDirectory(Backup("20_anime"));
+        File.WriteAllText(Backup(MovedVideo), "バックアップ側にだけある別のもの");
+        MoveVideoTo20Anime();
+
+        var result = Process();
+
+        Assert.Equal(1, result.Failed);
+        Assert.Equal("バックアップ側にだけある別のもの", File.ReadAllText(Backup(MovedVideo)));
+        Assert.True(File.Exists(Backup(VideoPath))); // 元のコピーも残す
+        var failed = _library.GetBackupTasks().Single(t => t.State == "failed");
+        Assert.Contains("上書きしません", failed.Error);
+
+        // 失敗したものは、自動では繰り返さない。一覧から外せる
+        Assert.Equal(0, Process().Failed);
+        _library.DiscardBackupTask(failed);
+        Assert.DoesNotContain(_library.GetBackupTasks(), t => t.Id == failed.Id);
+    }
+
+    [Fact]
+    public void MissingOnTheBackup_IsCopiedFromThePrimaryAndVerified()
+    {
+        File.Delete(Backup(VideoPath));
+        MoveVideoTo20Anime();
+
+        Assert.Equal(2, Process().Done);
+
+        Assert.True(File.Exists(Backup(MovedVideo)));
+        Assert.True(File.Exists(Primary(MovedVideo))); // 保管先は残す
+        Assert.Equal(MoveExecutor.Hash(Primary(MovedVideo)), MoveExecutor.Hash(Backup(MovedVideo)));
+        Assert.Contains(_journal.ReadAll(), e => e.Operation == "copy" && e.State == "done");
+        Assert.Empty(Directory.GetFiles(_backupPath, "*" + MoveExecutor.PartialSuffix, SearchOption.AllDirectories));
+    }
+
+    [Fact]
+    public void Delete_KeepsTheBackupUntilTheDueDate_ThenRecyclesIt()
+    {
+        var work = Work(VideoPath);
+        Assert.Null(_library.Delete(work, _library.PlanDelete(work, _library.GetRoots())));
+        Assert.False(File.Exists(Primary(VideoPath)));
+
+        var pending = _library.GetPendingBackupDeletions();
+        Assert.Equal(2, pending.Count);
+        Assert.All(pending, d => Assert.Equal(_now.AddDays(7), d.DueAtUtc));
+
+        _now = _now.AddDays(6);
+        Assert.Equal(0, Process().Deleted);
+        Assert.True(File.Exists(Backup(VideoPath))); // 期限の前は残す
+
+        _now = _now.AddDays(1);
+        Assert.Equal(2, Process().Deleted);
+        Assert.False(File.Exists(Backup(VideoPath)));
+        Assert.False(File.Exists(Backup(SubtitlePath)));
+        Assert.Contains(Backup(VideoPath), _recycleBin.Recycled); // 完全削除ではなく、D のごみ箱へ
+        Assert.Empty(_library.GetPendingBackupDeletions());
+    }
+
+    [Fact]
+    public void Deletion_CanBeCancelled_AndWaitsWhileTheBackupIsOffline()
+    {
+        var work = Work(VideoPath);
+        Assert.Null(_library.Delete(work, _library.PlanDelete(work, _library.GetRoots())));
+        var deletions = _library.GetPendingBackupDeletions();
+        _library.CancelBackupDeletion(deletions.Single(d => d.RelativePath == VideoPath));
+
+        Disconnect();
+        _now = _now.AddDays(30);
+        Assert.Equal(0, Process().Deleted);
+        Assert.Single(_library.GetPendingBackupDeletions()); // 未接続のあいだは待つ
+
+        Reconnect();
+        Assert.Equal(1, Process().Deleted);
+        Assert.True(File.Exists(Backup(VideoPath))); // 取り消したものは残る
+        Assert.False(File.Exists(Backup(SubtitlePath)));
+    }
+
+    [Fact]
+    public void RecycleBinUnavailable_FailsUnlessPermanentDeleteIsAllowed()
+    {
+        var work = Work(VideoPath);
+        Assert.Null(_library.Delete(work, _library.PlanDelete(work, _library.GetRoots())));
+        _now = _now.AddDays(8);
+        _library = CreateLibrary(new FakeRecycleBin { Unavailable = "ごみ箱が使えないドライブです" });
+
+        var result = Process();
+
+        Assert.Equal(2, result.Failed);
+        Assert.True(File.Exists(Backup(VideoPath)));
+        Assert.Contains("完全削除を許可", _library.GetPendingBackupDeletions()[0].Error);
+
+        _library.BackupPermanentDelete = true;
+        Assert.Equal(0, Process().Deleted); // 失敗したものは「今すぐ反映」で試し直す
+        Assert.Equal(2, Process(retryFailed: true).Deleted);
+        Assert.False(File.Exists(Backup(VideoPath)));
+        Assert.Contains(_journal.ReadAll(), e => e.Operation == "backup-delete" && e.State == "done");
+    }
+
+    [Fact]
+    public void DeleteAfterDays_IsTakenFromTheSetting()
+    {
+        _library.BackupDeleteAfterDays = 14;
+        var work = Work(VideoPath);
+        Assert.Null(_library.Delete(work, _library.PlanDelete(work, _library.GetRoots())));
+
+        Assert.All(_library.GetPendingBackupDeletions(), d => Assert.Equal(_now.AddDays(14), d.DueAtUtc));
+    }
+
+    [Fact]
+    public void RemovingThePair_CancelsWaitingWork_AndLeavesTheBackupFiles()
+    {
+        Disconnect();
+        MoveVideoTo20Anime();
+        var other = Work(@"10_video\ABC-123 架空の品番作品 (1).mp4");
+        Assert.Null(_library.Delete(other, _library.PlanDelete(other, _library.GetRoots())));
+
+        _library.RemoveBackupPair(_root.Id);
+        Reconnect();
+        _now = _now.AddDays(30);
+        Process();
+
+        Assert.Empty(_library.GetBackupTasks());
+        Assert.Empty(_library.GetPendingBackupDeletions());
+        Assert.True(File.Exists(Backup(VideoPath)));
+        Assert.True(File.Exists(Backup(@"10_video\ABC-123 架空の品番作品 (1).mp4")));
+    }
+
+    [Fact]
+    public void WithoutAPair_NothingIsQueued()
+    {
+        _library.RemoveBackupPair(_root.Id);
+        MoveVideoTo20Anime();
+
+        Assert.Empty(_library.GetBackupTasks());
+        Assert.True(File.Exists(Backup(VideoPath)));
+    }
+
+    [Fact]
+    public async Task Shell_ShowsTheBackupRows_AndCancelsADeletion()
+    {
+        Disconnect();
+        MoveVideoTo20Anime();
+        var other = Work(@"10_video\ABC-123 架空の品番作品 (1).mp4");
+        Assert.Null(_library.Delete(other, _library.PlanDelete(other, _library.GetRoots())));
+        var dialogs = new Dialogs { Folder = _backupPath };
+        var shell = new ShellViewModel(_library, new Opener(), dialogs);
+        shell.Reload();
+        shell.LoadBackups();
+
+        var row = Assert.Single(shell.BackupRoots);
+        Assert.True(row.HasPair);
+        Assert.Contains("接続されていません", row.StateText);
+        Assert.Equal(2, shell.BackupTasks.Count);
+        Assert.All(shell.BackupTasks, t => Assert.Equal("待機中", t.StateText));
+        var deletion = Assert.Single(shell.BackupDeletions);
+
+        await shell.CancelBackupDeletionCommand.ExecuteAsync(deletion);
+        Assert.Empty(shell.BackupDeletions);
+
+        Reconnect();
+        await shell.ProcessBackupsNowCommand.ExecuteAsync(null);
+        Assert.Contains("反映 2 件", shell.StatusText);
+        Assert.True(File.Exists(Backup(MovedVideo)));
+
+        shell.SetBackupDaysCommand.Execute("14");
+        Assert.Equal(14, _library.BackupDeleteAfterDays);
+
+        await shell.RemoveBackupFolderCommand.ExecuteAsync(shell.BackupRoots.Single());
+        Assert.False(shell.BackupRoots.Single().HasPair);
+        Assert.Equal(1, dialogs.Confirmed);
+        await shell.SetBackupFolderCommand.ExecuteAsync(shell.BackupRoots.Single());
+        Assert.True(shell.BackupRoots.Single().HasPair);
+    }
+
+    private sealed class Opener : IFileOpener
+    {
+        public OpenResult Open(string fullPath) => OpenResult.Opened;
+
+        public OpenResult Reveal(string fullPath) => OpenResult.Opened;
+    }
+
+    private sealed class Dialogs : IDialogService
+    {
+        public string? Folder { get; init; }
+
+        public int Confirmed { get; private set; }
+
+        public string? PickFolder(string title) => Folder;
+
+        public string? PromptRename(string heading, string currentName, string? extension, Func<string, RenamePreview> preview) => null;
+
+        public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText)
+        {
+            Confirmed++;
+            return true;
+        }
+    }
+
+    private static void CopyTree(string from, string to)
+    {
+        Directory.CreateDirectory(to);
+        foreach (var dir in Directory.EnumerateDirectories(from, "*", SearchOption.AllDirectories))
+            Directory.CreateDirectory(Path.Combine(to, Path.GetRelativePath(from, dir)));
+        foreach (var file in Directory.EnumerateFiles(from, "*", SearchOption.AllDirectories))
+            File.Copy(file, Path.Combine(to, Path.GetRelativePath(from, file)));
+    }
+}

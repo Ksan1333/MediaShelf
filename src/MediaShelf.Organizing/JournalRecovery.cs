@@ -39,6 +39,9 @@ public static class JournalRecovery
             "recycle" => "ごみ箱への移動",
             "delete" => "完全削除",
             "backup" => "バックアップ側への反映",
+            "copy" => "バックアップへのコピー",
+            "backup-recycle" => "バックアップ側のごみ箱への移動",
+            "backup-delete" => "バックアップ側の完全削除",
             _ => last.Operation,
         };
         var first = last.Moves.Count > 0 ? Path.GetFileName(last.Moves[0].From) : "";
@@ -60,6 +63,8 @@ public static class JournalRecovery
         }
         else if (fromCount == all && toCount == 0)
             advice = "始まる前に止まりました。何も変わっていません。";
+        else if (last.Operation == "copy" && toCount == all && fromCount == all)
+            advice = "コピーは済んでいました（元はそのまま残します）。";
         else if (toCount == all && fromCount == 0)
             advice = "移動は済んでいました。再走査すると一覧に反映されます。";
         else if (last.State == "copied" && toCount == all && fromCount == all)

@@ -151,7 +151,9 @@ public sealed partial class ShellViewModel
         IsExecuting = true;
         var (_, presets, roots) = PlanInputs();
         var busy = BusyWorkIds();
-        var status = new Progress<string>(text => StatusText = text);
+        // 進み具合の報告はあとから届くことがあるので、終わったあとの報告は捨てる（結果の文を上書きしない）
+        var finished = false;
+        var status = new Progress<string>(text => { if (!Volatile.Read(ref finished)) StatusText = text; });
         var results = new List<(WorkSummary Work, MoveResult Result)>();
         try
         {
@@ -172,6 +174,7 @@ public sealed partial class ShellViewModel
         finally
         {
             IsExecuting = false;
+            Volatile.Write(ref finished, true);
         }
         var moved = results.Count(r => r.Result.Succeeded);
         var failed = results.Where(r => !r.Result.Succeeded).ToList();
@@ -192,6 +195,7 @@ public sealed partial class ShellViewModel
         if (IsPlanPage)
             await RefreshPlanAsync();
         await LoadInterruptedAsync();
+        await ProcessBackupsAsync();
     }
 
     private async Task LoadInterruptedAsync() => FillInterrupted(await Task.Run(_library.FindInterrupted));

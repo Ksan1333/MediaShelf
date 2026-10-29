@@ -118,7 +118,61 @@ public sealed class MoveExecutor(OperationJournal journal, IMoveEnvironment? env
         return new MoveResult(null);
     }
 
+    /// <summary>
+    /// 元を残したままコピーする（D: 連動で、バックアップ側に元がないときに保管先からコピーする。§5.12「新規はコピー＋照合」）。
+    /// 手順は別ドライブへの移動と同じ（一時の名前でコピー → 照合 → 確定）で、元は消さない。上書きはしない。
+    /// </summary>
+    public MoveResult Copy(IReadOnlyList<PlannedMove> moves, IProgress<long>? progress = null, CancellationToken cancellationToken = default)
+    {
+        if (moves.Count == 0)
+            return new MoveResult("コピーするものがありません");
+        foreach (var move in moves)
+        {
+            if (!Exists(move.From))
+                return new MoveResult($"「{Path.GetFileName(move.From)}」が見つかりません");
+            if (Exists(move.To))
+                return new MoveResult($"コピー先に「{Path.GetFileName(move.To)}」があります（上書きしません）");
+            if (Exists(move.To + PartialSuffix))
+                return new MoveResult($"コピー先に前回の途中のコピー「{Path.GetFileName(move.To + PartialSuffix)}」があります。整理の画面の「中断した操作」で片付けてください");
+        }
+        var (failure, id) = CopyVerifyCommit("copy", moves, progress, cancellationToken);
+        if (failure is not null)
+            return failure;
+        journal.Append(new JournalEntry(id, DateTime.UtcNow, "copy", "done", moves));
+        return new MoveResult(null);
+    }
+
     private MoveResult CopyThenRemove(IReadOnlyList<PlannedMove> moves, IProgress<long>? progress, CancellationToken cancellationToken)
+    {
+        var (failure, id) = CopyVerifyCommit("copy-move", moves, progress, cancellationToken);
+        if (failure is not null)
+            return failure;
+        var leftovers = new List<string>();
+        foreach (var move in moves)
+        {
+            try
+            {
+                if (Directory.Exists(move.From))
+                    Directory.Delete(move.From, recursive: true);
+                else
+                    File.Delete(move.From);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                leftovers.Add(move.From);
+            }
+        }
+        var leftover = leftovers.Count == 0 ? null : $"移動先へのコピーは済みましたが、元を消せなかったものがあります（使用中かもしれません。手で消してください）: {string.Join("、", leftovers)}";
+        journal.Append(new JournalEntry(id, DateTime.UtcNow, "copy-move", "done", moves, leftover));
+        return new MoveResult(null, leftover);
+    }
+
+    /// <summary>
+    /// 一時の名前でコピー → 照合 → 先の名前に確定する（元は消さない）。失敗したら一時のコピーを消して結果を返す。
+    /// 成功したら (null, ジャーナルの Id)。ジャーナルは copied まで書く（done は呼び出し側）。
+    /// </summary>
+    private (MoveResult? Failure, string Id) CopyVerifyCommit(string operation, IReadOnlyList<PlannedMove> moves,
+        IProgress<long>? progress, CancellationToken cancellationToken)
     {
         long total;
         try
@@ -127,13 +181,13 @@ public sealed class MoveExecutor(OperationJournal journal, IMoveEnvironment? env
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return new MoveResult($"元のファイルを読めません: {ex.Message}");
+            return (new MoveResult($"元のファイルを読めません: {ex.Message}"), "");
         }
         if (_environment.FreeSpace(moves[0].To) is { } free && free < total + (16L << 20))
-            return new MoveResult($"移動先のドライブの空き容量が足りません（必要 {FormatBytes(total)}、空き {FormatBytes(free)}）");
+            return (new MoveResult($"移動先のドライブの空き容量が足りません（必要 {FormatBytes(total)}、空き {FormatBytes(free)}）"), "");
 
         var id = Guid.NewGuid().ToString("D");
-        journal.Append(new JournalEntry(id, DateTime.UtcNow, "copy-move", "planned", moves));
+        journal.Append(new JournalEntry(id, DateTime.UtcNow, operation, "planned", moves));
         var partials = new List<string>();
         long copied = 0;
         try
@@ -154,27 +208,27 @@ public sealed class MoveExecutor(OperationJournal journal, IMoveEnvironment? env
                 {
                     var message = $"コピーの照合に失敗しました（{mismatch}）。元はそのまま残しました";
                     var cleanup = RemovePartials(partials);
-                    journal.Append(new JournalEntry(id, DateTime.UtcNow, "copy-move", "failed", moves, message + cleanup));
-                    return new MoveResult(message + cleanup);
+                    journal.Append(new JournalEntry(id, DateTime.UtcNow, operation, "failed", moves, message + cleanup));
+                    return (new MoveResult(message + cleanup), id);
                 }
             }
         }
         catch (OperationCanceledException)
         {
             var cleanup = RemovePartials(partials);
-            journal.Append(new JournalEntry(id, DateTime.UtcNow, "copy-move", "cancelled", moves, "取り消しました" + cleanup));
-            return new MoveResult("取り消しました。元はそのまま残しました" + cleanup);
+            journal.Append(new JournalEntry(id, DateTime.UtcNow, operation, "cancelled", moves, "取り消しました" + cleanup));
+            return (new MoveResult("取り消しました。元はそのまま残しました" + cleanup), id);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             var cleanup = RemovePartials(partials);
             var message = $"コピーできませんでした: {ex.Message}。元はそのまま残しました" + cleanup;
-            journal.Append(new JournalEntry(id, DateTime.UtcNow, "copy-move", "failed", moves, message));
-            return new MoveResult(message);
+            journal.Append(new JournalEntry(id, DateTime.UtcNow, operation, "failed", moves, message));
+            return (new MoveResult(message), id);
         }
-        journal.Append(new JournalEntry(id, DateTime.UtcNow, "copy-move", "copied", moves));
+        journal.Append(new JournalEntry(id, DateTime.UtcNow, operation, "copied", moves));
 
-        // 照合が済んだので確定する: 一時の名前を先の名前にし（同じボリュームの付け替え）、それから元を消す
+        // 照合が済んだので確定する: 一時の名前を先の名前にする（同じボリュームの付け替え）。元を消すかは呼び出し側が決める
         foreach (var move in moves)
         {
             try
@@ -190,28 +244,11 @@ public sealed class MoveExecutor(OperationJournal journal, IMoveEnvironment? env
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 var message = $"コピーは照合できましたが、確定できませんでした: {ex.Message}。元はそのまま残しました（整理の画面の「中断した操作」で確かめてください）";
-                journal.Append(new JournalEntry(id, DateTime.UtcNow, "copy-move", "failed", moves, message));
-                return new MoveResult(message);
+                journal.Append(new JournalEntry(id, DateTime.UtcNow, operation, "failed", moves, message));
+                return (new MoveResult(message), id);
             }
         }
-        var leftovers = new List<string>();
-        foreach (var move in moves)
-        {
-            try
-            {
-                if (Directory.Exists(move.From))
-                    Directory.Delete(move.From, recursive: true);
-                else
-                    File.Delete(move.From);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                leftovers.Add(move.From);
-            }
-        }
-        var leftover = leftovers.Count == 0 ? null : $"移動先へのコピーは済みましたが、元を消せなかったものがあります（使用中かもしれません。手で消してください）: {string.Join("、", leftovers)}";
-        journal.Append(new JournalEntry(id, DateTime.UtcNow, "copy-move", "done", moves, leftover));
-        return new MoveResult(null, leftover);
+        return (null, id);
     }
 
     private void CopyDirectory(string from, string to, ref long copied, IProgress<long>? progress, CancellationToken cancellationToken)

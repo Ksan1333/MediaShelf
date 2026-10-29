@@ -81,6 +81,33 @@ public static class SnapshotScenario
                 // 「ライブラリから解除」の見本（§5.13。P3-3）: 壊れた ZIP を一覧から外す（ファイルは残す）
                 if (options.Page == "設定")
                     library.ExcludeWorks(library.ListWorks().Where(w => w.SourcePath.EndsWith("壊れた.zip", StringComparison.Ordinal)).ToList());
+                // バックアップ連動の見本（§5.12。P4-2）: 架空ライブラリの写しを一時フォルダーに作り、バックアップ先にする
+                if (options.Page is "設定" or "整理")
+                {
+                    var backup = Path.Combine(temp, "backup", Path.GetFileName(root));
+                    CopyTree(root, backup);
+                    if (library.SetBackupPair(added.Root, backup) is { } pairError)
+                        throw new InvalidOperationException(pairError);
+                    if (options.Page == "整理")
+                    {
+                        // 名前の変更を 2 件: 1 件はバックアップ側でも同じにでき、1 件はバックアップ側に同じ名前があるので止める（上書きしない）
+                        void Rename(string title, string name)
+                        {
+                            var work = library.ListWorks().First(w => w.Title.Contains(title, StringComparison.Ordinal));
+                            var plan = library.PlanRename(work, library.GetRoots(), name);
+                            if ((plan.IsValid ? library.Rename(work, plan) : plan.Error) is { } renameError)
+                                throw new InvalidOperationException(renameError);
+                        }
+                        Rename("架空の画集", "架空の画集 改訂版");
+                        File.WriteAllText(Path.Combine(backup, @"40_voice\単体\架空の朗読 完全版.mp3"), "バックアップ側にだけある別のもの");
+                        Rename("架空の朗読", "架空の朗読 完全版");
+                        library.ProcessBackups(library.GetRoots());
+                        // 削除予定の見本: 一時フォルダーの架空の作品を消すと、バックアップ側のコピーが 7 日後の削除予定に入る
+                        var broken = library.ListWorks().First(w => w.SourcePath.EndsWith("壊れた.zip", StringComparison.Ordinal));
+                        if (library.PermanentDelete(broken, library.PlanPermanentDelete(broken, library.GetRoots())) is { } deleteError)
+                            throw new InvalidOperationException(deleteError);
+                    }
+                }
                 library.SetFavorite(library.ListWorks().Where(w => w.Title.Contains("夜明けの記録") || w.Title.Contains("架空の音声作品") || w.Title.Contains("旅行記")).ToList(), true);
             }
 
@@ -117,11 +144,16 @@ public static class SnapshotScenario
                 {
                     shell.AllowPermanentDelete = options.Demo;
                     shell.LoadExcluded();
+                    shell.LoadBackups();
+                    MaskBackupPaths(shell);
                 }
                 if (shell.IsInboxPage && shell.Works.Count > 0)
                     shell.SelectCommand.Execute(shell.Works[0]); // 受信箱は 1 件ずつ仕分けるので、最初の作品を選んだ状態
                 if (shell.IsPlanPage)
+                {
                     shell.LoadPlan();
+                    shell.LoadBackups();
+                }
             }
             if (options.Multi)
             {
@@ -233,6 +265,28 @@ public static class SnapshotScenario
     }
 
     /// <summary>裏の処理が終わるまで、このスレッドのメッセージを回して待つ。</summary>
+    private static void CopyTree(string from, string to)
+    {
+        Directory.CreateDirectory(to);
+        foreach (var dir in Directory.EnumerateDirectories(from, "*", SearchOption.AllDirectories))
+            Directory.CreateDirectory(Path.Combine(to, Path.GetRelativePath(from, dir)));
+        foreach (var file in Directory.EnumerateFiles(from, "*", SearchOption.AllDirectories))
+            File.Copy(file, Path.Combine(to, Path.GetRelativePath(from, file)));
+    }
+
+    /// <summary>
+    /// バックアップ先は一時フォルダーなので、画面画像に一時フォルダーのパス（利用者のフォルダー名を含む）を写さないよう、
+    /// 架空のドライブの表記に差し替える。
+    /// </summary>
+    private static void MaskBackupPaths(ShellViewModel shell)
+    {
+        for (var i = 0; i < shell.BackupRoots.Count; i++)
+        {
+            if (shell.BackupRoots[i] is { Pair: { } pair } row)
+                shell.BackupRoots[i] = new BackupRootRow(row.Root, pair, @"D:\" + Path.GetFileName(pair.RelativePath), "接続中");
+        }
+    }
+
     private static void Wait(Task task)
     {
         var frame = new DispatcherFrame();

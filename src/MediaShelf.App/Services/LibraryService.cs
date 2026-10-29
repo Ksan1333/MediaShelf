@@ -27,6 +27,9 @@ public sealed record RootStatus(RootRecord Root, RootState State, string? Curren
 
 public sealed record AddRootResult(RootRecord? Root, string? Error);
 
+/// <summary>バックアップ側への反映の結果（済んだ・待っている・失敗した反映の数と、バックアップ側で消した数）。</summary>
+public sealed record BackupRunResult(int Done, int Waiting, int Failed, int Deleted);
+
 /// <summary>再生する 1 つのファイル。Title は作品の中での名前（フォルダーの作品では「mp3 / 01 はじまり」など）。</summary>
 public sealed record PlaylistItem(string Path, string Title)
 {
@@ -597,6 +600,7 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
         {
             store.RelocateWork(work.Id, moves, parsed.Title, parsed.Facts, preset!.RootId);
             store.SetPlannedMove([work.Id], null);
+            EnqueueBackup(work.RootId, preset.RootId, moves);
         }
         catch (Exception ex) when (ex is SqliteException or InvalidOperationException)
         {
@@ -619,6 +623,244 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
             JournalRecovery.Resolve(operation, journal);
     }
 
+    // ---- バックアップ（D:）連動（§5.12。P4-2） ----
+
+    /// <summary>今の時刻（テストで期限を進める）。</summary>
+    public Func<DateTime> UtcNow { get; init; } = () => DateTime.UtcNow;
+
+    /// <summary>保管先で削除したものを、バックアップ側で何日後に消すか（既定 7 日。設定で変える）。</summary>
+    public int BackupDeleteAfterDays { get; set; } = 7;
+
+    /// <summary>期限が来たバックアップ側のコピーを、ごみ箱を通さずに完全に削除するか（設定で許可したときだけ）。</summary>
+    public bool BackupPermanentDelete { get; set; }
+
+    public IReadOnlyList<BackupPair> GetBackupPairs() => store.GetBackupPairs();
+
+    /// <summary>
+    /// ルートのバックアップ先を登録する。フォルダーはあらかじめ作っておく（アプリは作らない）。
+    /// ライブラリのルートや、ほかのルートのバックアップ先と重なるフォルダーは拒否する（二重に操作しないため）。
+    /// </summary>
+    public string? SetBackupPair(RootRecord root, string folderPath)
+    {
+        var fullPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folderPath));
+        if (!Directory.Exists(fullPath))
+            return "フォルダーが見つかりません";
+        if (!volumes.TryLocate(fullPath, out var volume, out var relative))
+            return "このドライブはバックアップ先にできません（ネットワークドライブ等は未対応）";
+        var key = CatalogStore.PathKey(relative);
+        foreach (var existing in store.GetRoots().Where(r => r.VolumeId == volume.VolumeId))
+        {
+            var existingKey = CatalogStore.PathKey(existing.RelativeRoot);
+            if (IsSameOrUnder(key, existingKey) || IsSameOrUnder(existingKey, key))
+                return $"ライブラリのルート「{existing.DisplayName}」と重なっています（バックアップ先はライブラリの外にしてください）";
+        }
+        var roots = store.GetRoots().ToDictionary(r => r.Id);
+        foreach (var pair in store.GetBackupPairs().Where(p => p.RootId != root.Id && p.VolumeId == volume.VolumeId))
+        {
+            var pairKey = CatalogStore.PathKey(pair.RelativePath);
+            if (IsSameOrUnder(key, pairKey) || IsSameOrUnder(pairKey, key))
+                return $"「{(roots.TryGetValue(pair.RootId, out var other) ? other.DisplayName : pair.RootId)}」のバックアップ先と重なっています";
+        }
+        store.SetBackupPair(root.Id, volume, relative);
+        return null;
+    }
+
+    /// <summary>バックアップ先の登録を外す。バックアップ側のファイルには触れない（待っている反映・削除予定は取り消す）。</summary>
+    public void RemoveBackupPair(string rootId) => store.RemoveBackupPair(rootId);
+
+    /// <summary>バックアップ先の今の場所。未接続・見つからないときは null と理由。</summary>
+    public (string? Path, string? Reason) BackupFolderOf(BackupPair pair)
+    {
+        var volume = volumes.GetMountedVolumes().FirstOrDefault(v => string.Equals(v.VolumeId, pair.VolumeId, StringComparison.OrdinalIgnoreCase));
+        if (volume is null)
+            return (null, "バックアップ先のドライブが接続されていません");
+        var path = Path.Combine(volume.MountPath, pair.RelativePath);
+        return Directory.Exists(path) ? (path, null) : (null, "バックアップ先のフォルダーが見つかりません");
+    }
+
+    public IReadOnlyList<BackupTask> GetBackupTasks() => store.GetBackupTasks();
+
+    public IReadOnlyList<PendingBackupDeletion> GetPendingBackupDeletions() => store.GetPendingBackupDeletions();
+
+    /// <summary>反映を一覧から外す（バックアップ側は変えない。失敗したものを手で直したときに使う）。</summary>
+    public void DiscardBackupTask(BackupTask task) => store.SetBackupTaskState(task.Id, "done", null);
+
+    /// <summary>バックアップ削除予定を取り消す（バックアップ側のコピーは残る）。</summary>
+    public void CancelBackupDeletion(PendingBackupDeletion deletion) =>
+        store.SetBackupDeletionState(deletion.Id, "cancelled", "取り消しました", UtcNow());
+
+    /// <summary>保管先で移した・名前を変えたものを、バックアップ側へ反映する予定として積む（どちらのルートにもバックアップ先がなければ何もしない）。</summary>
+    private void EnqueueBackup(string fromRootId, string toRootId, IReadOnlyList<(string From, string To)> moves)
+    {
+        var pairs = store.GetBackupPairs();
+        if (!pairs.Any(p => p.RootId == fromRootId || p.RootId == toRootId))
+            return;
+        store.EnqueueBackupTasks("move", moves.Select(m => (fromRootId, m.From, toRootId, m.To)).ToList());
+    }
+
+    /// <summary>保管先で削除したものを、バックアップ削除予定に登録する（バックアップ先がなければ何もしない）。</summary>
+    private void ScheduleBackupDeletion(string rootId, IReadOnlyList<string> paths)
+    {
+        if (!store.GetBackupPairs().Any(p => p.RootId == rootId))
+            return;
+        var now = UtcNow();
+        store.AddPendingBackupDeletions(rootId, paths, now, now.AddDays(BackupDeleteAfterDays));
+    }
+
+    /// <summary>
+    /// 待っている反映と、期限が来た削除予定を行う（起動時・再走査のあと・整理の実行のあと・整理の画面の「今すぐ反映」）。
+    /// バックアップ先が未接続なら待ったままにする。同じルートの反映は積んだ順に行い、前のものが待っていれば後のものも待つ。
+    /// バックアップ側で上書きはしない。retryFailed なら失敗したものももう一度試す。
+    /// </summary>
+    public BackupRunResult ProcessBackups(IReadOnlyList<RootStatus> roots, bool retryFailed = false, CancellationToken cancellationToken = default)
+    {
+        if (journal is null)
+            return new BackupRunResult(0, 0, 0, 0);
+        var pairs = store.GetBackupPairs().ToDictionary(p => p.RootId);
+        var folders = new Dictionary<string, (string? Path, string? Reason)>();
+        (string? Path, string? Reason) Folder(BackupPair pair)
+        {
+            if (!folders.TryGetValue(pair.RootId, out var folder))
+                folders[pair.RootId] = folder = BackupFolderOf(pair);
+            return folder;
+        }
+
+        int done = 0, waiting = 0, failed = 0, deleted = 0;
+        var blocked = new HashSet<string>();
+        foreach (var task in store.GetBackupTasks())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (task.State == "failed" && !retryFailed)
+                continue;
+            var (state, error) = blocked.Contains(task.FromRootId) || blocked.Contains(task.ToRootId)
+                ? ("pending", "前の反映を待っています")
+                : RunBackupTask(task, pairs, Folder, roots, cancellationToken);
+            store.SetBackupTaskState(task.Id, state, error);
+            switch (state)
+            {
+                case "done": done++; break;
+                case "failed": failed++; break;
+                default:
+                    waiting++;
+                    blocked.Add(task.FromRootId);
+                    blocked.Add(task.ToRootId);
+                    break;
+            }
+        }
+
+        var now = UtcNow();
+        foreach (var deletion in store.GetPendingBackupDeletions())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (deletion.DueAtUtc > now || (deletion.State == "failed" && !retryFailed))
+                continue;
+            if (!pairs.TryGetValue(deletion.RootId, out var pair))
+            {
+                store.SetBackupDeletionState(deletion.Id, "cancelled", "バックアップ先の登録がありません", now);
+                continue;
+            }
+            if (Folder(pair).Path is not { } folder)
+                continue;
+            var (state, error) = DeleteFromBackup(folder, deletion.RelativePath);
+            store.SetBackupDeletionState(deletion.Id, state, error, state == "failed" ? null : now);
+            if (state == "done") deleted++;
+            else failed++;
+        }
+        return new BackupRunResult(done, waiting, failed, deleted);
+    }
+
+    private (string State, string? Error) RunBackupTask(BackupTask task, Dictionary<string, BackupPair> pairs,
+        Func<BackupPair, (string? Path, string? Reason)> folder, IReadOnlyList<RootStatus> roots, CancellationToken cancellationToken)
+    {
+        if (!IsSafeRelative(task.FromPath) || !IsSafeRelative(task.ToPath))
+            return ("failed", "パスが正しくありません");
+        pairs.TryGetValue(task.FromRootId, out var fromPair);
+        if (!pairs.TryGetValue(task.ToRootId, out var toPair))
+        {
+            // バックアップのないルートへ移したので、バックアップ側の元のコピーは削除予定にする（すぐには消さない）
+            if (fromPair is not null)
+            {
+                var now = UtcNow();
+                store.AddPendingBackupDeletions(task.FromRootId, [task.FromPath], now, now.AddDays(BackupDeleteAfterDays));
+            }
+            return ("done", null);
+        }
+        var (toFolder, toReason) = folder(toPair);
+        if (toFolder is null)
+            return ("pending", toReason);
+        string? fromFolder = null;
+        if (fromPair is not null)
+        {
+            (fromFolder, var fromReason) = folder(fromPair);
+            if (fromFolder is null)
+                return ("pending", fromReason);
+        }
+
+        var target = Path.Combine(toFolder, task.ToPath);
+        if (File.Exists(target) || Directory.Exists(target))
+            return ("failed", $"バックアップ側に「{Path.GetFileName(target)}」が既にあります（上書きしません）");
+        var executor = new MoveExecutor(journal!, MoveEnvironment) { AfterFileCopied = AfterFileCopied };
+        var source = fromFolder is null ? null : Path.Combine(fromFolder, task.FromPath);
+        MoveResult result;
+        if (source is not null && (File.Exists(source) || Directory.Exists(source)))
+            result = executor.Execute([new PlannedMove(source, target)], cancellationToken: cancellationToken);
+        else
+        {
+            // バックアップ側に元がない（新しく入ったもの・バックアップの前のもの）: 保管先からコピーして照合する
+            if (roots.FirstOrDefault(r => r.Root.Id == task.ToRootId) is not { State: RootState.Online, CurrentPath: { } primaryRoot })
+                return ("pending", "保管先のドライブが接続されていません");
+            var primary = Path.Combine(primaryRoot, task.ToPath);
+            if (!File.Exists(primary) && !Directory.Exists(primary))
+                return ("failed", $"保管先にもバックアップ側にも「{Path.GetFileName(primary)}」が見つかりません");
+            result = executor.Copy([new PlannedMove(primary, target)], cancellationToken: cancellationToken);
+        }
+        return result.Succeeded ? ("done", result.Leftover) : ("failed", result.Error);
+    }
+
+    /// <summary>期限が来たバックアップ側のコピーを、ごみ箱へ移す（許可していれば完全に削除する）。</summary>
+    private (string State, string? Error) DeleteFromBackup(string folder, string relativePath)
+    {
+        if (!IsSafeRelative(relativePath))
+            return ("failed", "パスが正しくありません");
+        var full = Path.Combine(folder, relativePath);
+        if (!File.Exists(full) && !Directory.Exists(full))
+            return ("done", "バックアップ側にはありませんでした");
+        var id = Guid.NewGuid().ToString("D");
+        var moves = new List<PlannedMove> { new(full, "") };
+        if (BackupPermanentDelete)
+        {
+            journal!.Append(new JournalEntry(id, UtcNow(), "backup-delete", "planned", moves));
+            string? error = null;
+            try
+            {
+                if (Directory.Exists(full))
+                    Directory.Delete(full, recursive: true);
+                else
+                    File.Delete(full);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                error = $"削除できませんでした（使用中かもしれません）: {ex.Message}";
+            }
+            journal.Append(new JournalEntry(id, UtcNow(), "backup-delete", error is null ? "done" : "failed", moves, error));
+            return error is null ? ("done", null) : ("failed", error);
+        }
+        if (recycleBin is null)
+            return ("failed", "ごみ箱が使えません");
+        if (recycleBin.CheckAvailable(full) is { } unavailable)
+            return ("failed", $"{unavailable}（設定で完全削除を許可すると消せます）");
+        journal!.Append(new JournalEntry(id, UtcNow(), "backup-recycle", "planned", moves));
+        var recycleError = recycleBin.MoveToRecycleBin([full]);
+        if (recycleError is null && (File.Exists(full) || Directory.Exists(full)))
+            recycleError = "ごみ箱へ移せませんでした";
+        journal.Append(new JournalEntry(id, UtcNow(), "backup-recycle", recycleError is null ? "done" : "failed", moves, recycleError));
+        return recycleError is null ? ("done", null) : ("failed", recycleError);
+    }
+
+    /// <summary>ルートからの相対パスとして安全か（空・絶対パス・「..」はバックアップ先の外やルートそのものを指すので扱わない）。</summary>
+    private static bool IsSafeRelative(string path) =>
+        path.Length > 0 && !Path.IsPathRooted(path) && !path.Split('\\', '/').Any(part => part is ".." or "." or "");
+
     // ---- 作品のファイル操作（右クリックの「名前の変更」「削除」） ----
 
     /// <summary>名前の変更を計画する（ファイルはまだ変えない）。プレビューと検証に使う。</summary>
@@ -640,7 +882,9 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
         var parsed = CreateNameParser().Parse(plan.ToSourcePath, work.Unit);
         try
         {
-            store.RelocateWork(work.Id, plan.Moves.Select(m => (m.From, m.To)).ToList(), parsed.Title, parsed.Facts);
+            var moves = plan.Moves.Select(m => (m.From, m.To)).ToList();
+            store.RelocateWork(work.Id, moves, parsed.Title, parsed.Facts);
+            EnqueueBackup(work.RootId, work.RootId, moves);
         }
         catch (Exception ex) when (ex is SqliteException or InvalidOperationException)
         {
@@ -673,6 +917,7 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
         try
         {
             store.RemoveWork(work.Id);
+            ScheduleBackupDeletion(work.RootId, plan.Paths);
         }
         catch (SqliteException ex)
         {
@@ -703,6 +948,7 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
         try
         {
             store.RemoveWork(work.Id);
+            ScheduleBackupDeletion(work.RootId, plan.Paths);
         }
         catch (SqliteException ex)
         {

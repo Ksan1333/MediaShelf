@@ -231,5 +231,42 @@ internal static class Schema
             PRIMARY KEY (root_id, path_key)
         );
         """,
+
+        // v13: D: 連動（§5.12。P4-2）。backup_pairs はルートごとのバックアップ先（ボリューム＋相対パス。ドライブ文字は持たない）。
+        // backup_queue はバックアップ側へ反映する操作（move: バックアップ側で移す / copy: 保管先からコピーする）。未接続なら pending のまま残し、接続されたら行う。
+        // pending_backup_deletions は保管先で削除したもののバックアップ側のコピー（期限が来たらバックアップ側のごみ箱へ）
+        """
+        CREATE TABLE backup_pairs (
+            root_id       TEXT PRIMARY KEY REFERENCES library_roots(id),
+            volume_id     TEXT NOT NULL REFERENCES volumes(id),
+            relative_path TEXT NOT NULL,
+            created_at    TEXT NOT NULL
+        );
+
+        CREATE TABLE backup_queue (
+            id         TEXT PRIMARY KEY,
+            seq        INTEGER NOT NULL,
+            op         TEXT NOT NULL,
+            from_root  TEXT NOT NULL,
+            from_path  TEXT NOT NULL,
+            to_root    TEXT NOT NULL,
+            to_path    TEXT NOT NULL,
+            state      TEXT NOT NULL DEFAULT 'pending',
+            error      TEXT,
+            created_at TEXT NOT NULL
+        );
+
+        CREATE TABLE pending_backup_deletions (
+            id            TEXT PRIMARY KEY,
+            root_id       TEXT NOT NULL,
+            relative_path TEXT NOT NULL,
+            deleted_at    TEXT NOT NULL,
+            due_at        TEXT NOT NULL,
+            state         TEXT NOT NULL DEFAULT 'pending',
+            error         TEXT,
+            finished_at   TEXT
+        );
+        """,
     ];
+
 }

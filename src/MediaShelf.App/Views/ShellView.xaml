@@ -1113,6 +1113,51 @@
                         </StackPanel>
                     </Border>
 
+                    <!-- バックアップ（D:）連動（§5.12。P4-2） -->
+                    <Border Style="{StaticResource SettingsCard}">
+                        <StackPanel>
+                            <TextBlock Text="バックアップ（同じ構成の写し）" Style="{StaticResource SettingsHeading}" />
+                            <TextBlock FontSize="12" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,10" TextWrapping="Wrap"
+                                       Text="ルートごとに、同じ構成で写しを置いているフォルダー（別のドライブなど）を登録します。アプリで移動・名前の変更をすると、バックアップ側でも同じにします。バックアップ側に元がないものは保管先からコピーして照合します。ドライブがつながっていないときは待って、次につないだときに行います。バックアップ側では上書きしません。" />
+                            <ItemsControl ItemsSource="{Binding BackupRoots}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type vm:BackupRootRow}">
+                                        <DockPanel Margin="0,0,0,8">
+                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Button Style="{StaticResource FilterButton}" Content="{Binding SetText}" CommandParameter="{Binding}"
+                                                        Command="{Binding DataContext.SetBackupFolderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                                <Button Margin="8,0,0,0" Style="{StaticResource FilterButton}" Content="外す" CommandParameter="{Binding}"
+                                                        ToolTip="登録だけを外す（バックアップ側のファイルには触れない）"
+                                                        Visibility="{Binding HasPair, Converter={StaticResource BoolToVisibility}}"
+                                                        Command="{Binding DataContext.RemoveBackupFolderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                            </StackPanel>
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock FontSize="12" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis">
+                                                    <Run Text="→ " /><Run Text="{Binding BackupText, Mode=OneWay}" /><Run Text="  " /><Run Text="{Binding StateText, Mode=OneWay}" />
+                                                </TextBlock>
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <TextBlock Margin="0,12,0,6" Text="保管先で削除したもの" FontWeight="SemiBold" />
+                            <TextBlock FontSize="12" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,8" TextWrapping="Wrap"
+                                       Text="バックアップ側のコピーはすぐには消さず「バックアップ削除予定」に入れ、期限が来たらバックアップ側のごみ箱へ移します。整理の画面から取り消せます。" />
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="消すまで" Width="90" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
+                                <Button Style="{StaticResource GhostButton}" Content="1 日" Command="{Binding SetBackupDaysCommand}" CommandParameter="1" />
+                                <Button Style="{StaticResource GhostButton}" Content="3 日" Margin="8,0,0,0" Command="{Binding SetBackupDaysCommand}" CommandParameter="3" />
+                                <Button Style="{StaticResource GhostButton}" Content="7 日" Margin="8,0,0,0" Command="{Binding SetBackupDaysCommand}" CommandParameter="7" />
+                                <Button Style="{StaticResource GhostButton}" Content="14 日" Margin="8,0,0,0" Command="{Binding SetBackupDaysCommand}" CommandParameter="14" />
+                                <Button Style="{StaticResource GhostButton}" Content="30 日" Margin="8,0,0,0" Command="{Binding SetBackupDaysCommand}" CommandParameter="30" />
+                                <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" FontSize="12" Foreground="{StaticResource MutedBrush}" Text="{Binding BackupDaysLabel}" />
+                            </StackPanel>
+                            <CheckBox Margin="0,10,0,0" IsChecked="{Binding BackupPermanentDelete}"
+                                      Content="期限が来たら、バックアップ側ではごみ箱を通さずに完全に削除する（元に戻せません）" />
+                        </StackPanel>
+                    </Border>
+
                     <!-- 削除（§5.13。P3-3） -->
                     <Border Style="{StaticResource SettingsCard}">
                         <StackPanel>
@@ -1389,6 +1434,64 @@
                                         <Setter TargetName="State" Property="Foreground" Value="{StaticResource DangerBrush}" />
                                     </DataTrigger>
                                 </DataTemplate.Triggers>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <!-- バックアップへの反映と削除予定（§5.12。P4-2） -->
+                    <DockPanel Margin="0,24,0,8">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource FilterButton}" Content="今すぐ反映" Command="{Binding ProcessBackupsNowCommand}"
+                                ToolTip="待っている反映と、期限が来た削除を行う（失敗したものも試し直す）" />
+                        <TextBlock FontSize="16" FontWeight="SemiBold" Text="バックアップ" VerticalAlignment="Center" />
+                    </DockPanel>
+                    <TextBlock Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
+                               Visibility="{Binding HasNoBackupWork, Converter={StaticResource BoolToVisibility}}"
+                               Text="待っている反映・削除予定はありません。バックアップ先は設定の画面で登録します。" />
+                    <ItemsControl ItemsSource="{Binding BackupTasks}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type vm:BackupTaskRow}">
+                                <Border Margin="0,0,0,8" CornerRadius="10" Padding="14,10"
+                                        Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
+                                    <DockPanel>
+                                        <Button DockPanel.Dock="Right" VerticalAlignment="Center" Style="{StaticResource FilterButton}" Content="一覧から外す"
+                                                CommandParameter="{Binding}" ToolTip="バックアップ側を手で直したときに（バックアップ側は変えない）"
+                                                Visibility="{Binding IsFailed, Converter={StaticResource BoolToVisibility}}"
+                                                Command="{Binding DataContext.DiscardBackupTaskCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                        <StackPanel>
+                                            <TextBlock TextTrimming="CharacterEllipsis">
+                                                <Run x:Name="State" Text="{Binding StateText, Mode=OneWay}" Foreground="{StaticResource Accent2Brush}" /><Run Text="  反映: " /><Run Text="{Binding Summary, Mode=OneWay}" />
+                                            </TextBlock>
+                                            <TextBlock Margin="0,2,0,0" FontSize="12" Foreground="{StaticResource MutedBrush}" Text="{Binding Detail}" TextWrapping="Wrap" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+                                <DataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding IsFailed}" Value="True">
+                                        <Setter TargetName="State" Property="Foreground" Value="{StaticResource DangerBrush}" />
+                                    </DataTrigger>
+                                </DataTemplate.Triggers>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock Margin="0,8,0,8" FontWeight="SemiBold" Text="バックアップ削除予定"
+                               Visibility="{Binding HasBackupDeletions, Converter={StaticResource BoolToVisibility}}" />
+                    <ItemsControl ItemsSource="{Binding BackupDeletions}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type vm:BackupDeletionRow}">
+                                <Border Margin="0,0,0,8" CornerRadius="10" Padding="14,10"
+                                        Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
+                                    <DockPanel>
+                                        <Button DockPanel.Dock="Right" VerticalAlignment="Center" Style="{StaticResource FilterButton}" Content="取り消す"
+                                                CommandParameter="{Binding}" ToolTip="バックアップ側のコピーを残す"
+                                                Command="{Binding DataContext.CancelBackupDeletionCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding PathText}" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Margin="0,2,0,0" FontSize="12" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap">
+                                                <Run Text="{Binding DueText, Mode=OneWay}" /><Run Text="にバックアップ側のごみ箱へ  ·  " /><Run Text="{Binding Detail, Mode=OneWay}" />
+                                            </TextBlock>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
