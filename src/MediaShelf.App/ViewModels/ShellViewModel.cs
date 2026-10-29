@@ -637,6 +637,19 @@ public sealed partial class ShellViewModel : ObservableObject
         RestoreSelection(ids);
     }
 
+    /// <summary>ごみ箱へ移した作品を一覧から除く（全体を読み直さない）。</summary>
+    private async Task RemoveWorksAsync(IReadOnlySet<string> ids)
+    {
+        var tags = await Task.Run(_library.GetTagInfos);
+        _allWorks = _allWorks.Where(w => !ids.Contains(w.Id)).ToList();
+        foreach (var id in ids)
+            _rowCache.Remove(id);
+        TagItems = tags.Select(t => new TagItem(t)).ToList();
+        RefreshTagFilters();
+        ApplyFilter();
+        OnSelectionChanged();
+    }
+
     private (IReadOnlyList<RootStatus>, IReadOnlyList<WorkSummary>, FolderPolicyResolver, IReadOnlyList<TagInfo>) LoadSnapshot() =>
         (_library.GetRoots(), _library.ListWorks(), _library.GetFolderPolicies(), _library.GetTagInfos());
 
@@ -1052,41 +1065,81 @@ public sealed partial class ShellViewModel : ObservableObject
         SelectedWork = Works.FirstOrDefault(w => w.Work.Id == work.Id);
     }
 
-    /// <summary>右クリックの「削除」（Delete）。ごみ箱へ移す（完全削除はしない。§5.13）。対象を一覧にして確認してから実行する。</summary>
-    [RelayCommand(CanExecute = nameof(CanEditFiles))]
+    /// <summary>
+    /// 右クリックの「削除」（Delete）。ごみ箱へ移す（完全削除はしない。§5.13）。対象を一覧にして確認してから実行する。
+    /// 複数選択中は選んだ作品をまとめて移す。保管フォルダーの作品と、計画を作れない作品（見つからない等）は除き、確認画面に理由を出す。
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanDelete))]
     private async Task DeleteAsync(WorkRow? row)
     {
-        row ??= SelectedWork;
-        if (row is null)
+        var targets = TargetsOf(row);
+        if (targets.Count == 0)
             return;
-        if (row.Work.IsKept)
+        var single = targets.Count == 1 ? targets[0] : null;
+        var candidates = targets.Where(t => !t.Work.IsKept).ToList();
+        if (candidates.Count == 0)
         {
-            StatusText = $"「{row.Title}」は保管フォルダーの作品なので、削除しません";
+            StatusText = single is not null
+                ? $"「{single.Title}」は保管フォルダーの作品なので、削除しません"
+                : "選んだ作品はすべて保管フォルダーの作品なので、削除しません";
             return;
         }
-        var work = row.Work;
         var roots = _roots;
-        var plan = await Task.Run(() => _library.PlanDelete(work, roots));
-        if (!plan.IsValid)
+        var plans = await Task.Run(() => candidates.Select(r => (Row: r, Plan: _library.PlanDelete(r.Work, roots))).ToList());
+        var ready = plans.Where(p => p.Plan.IsValid).ToList();
+        var skipped = plans.Where(p => !p.Plan.IsValid).ToList();
+        if (ready.Count == 0)
         {
-            StatusText = $"「{row.Title}」は削除できません: {plan.Error}";
+            StatusText = single is not null
+                ? $"「{single.Title}」は削除できません: {skipped[0].Plan.Error}"
+                : $"削除できる作品がありません（「{skipped[0].Row.Title}」: {skipped[0].Plan.Error}）";
             return;
         }
-        var message = $"「{row.Title}」をごみ箱へ移動します（{plan.Paths.Count} 項目・{WorkRow.FormatSize(plan.TotalBytes)}）。"
-            + "元に戻すときは、ごみ箱から復元してください。";
-        if (!_dialogs.Confirm("ごみ箱へ移動", message, plan.Paths, "ごみ箱へ移動"))
+
+        var items = ready.Sum(p => p.Plan.Paths.Count);
+        var size = WorkRow.FormatSize(ready.Sum(p => p.Plan.TotalBytes));
+        string message;
+        List<string> details;
+        if (single is not null)
+        {
+            message = $"「{single.Title}」をごみ箱へ移動します（{items} 項目・{size}）。";
+            details = [.. ready[0].Plan.Paths];
+        }
+        else
+        {
+            message = $"{ready.Count:N0} 件の作品をごみ箱へ移動します（{items:N0} 項目・{size}）。";
+            var keptCount = targets.Count - candidates.Count;
+            if (keptCount > 0)
+                message += $"保管フォルダーの {keptCount:N0} 件は移動しません。";
+            if (skipped.Count > 0)
+                message += $"移動できない {skipped.Count:N0} 件は除きます（一覧の最後）。";
+            details = [.. ready.SelectMany(p => p.Plan.Paths), .. skipped.Select(p => $"（移動しない）{p.Row.Title}: {p.Plan.Error}")];
+        }
+        message += "元に戻すときは、ごみ箱から復元してください。";
+        if (!_dialogs.Confirm("ごみ箱へ移動", message, details, "ごみ箱へ移動"))
             return;
 
-        var error = await Task.Run(() => _library.Delete(work, plan));
-        StatusText = error ?? $"「{row.Title}」をごみ箱へ移動しました";
-        if (SelectedWork == row)
+        var results = await Task.Run(() => ready.Select(p => (p.Row, Error: _library.Delete(p.Row.Work, p.Plan))).ToList());
+        var failed = results.Where(r => r.Error is not null).ToList();
+        var removed = results.Where(r => r.Error is null).Select(r => r.Row).ToList();
+        StatusText = single is not null
+            ? failed.FirstOrDefault().Error ?? $"「{single.Title}」をごみ箱へ移動しました"
+            : failed.Count == 0
+                ? $"{removed.Count:N0} 件をごみ箱へ移動しました"
+                : $"{removed.Count:N0} 件をごみ箱へ移動しました。{failed.Count:N0} 件は移動できませんでした（「{failed[0].Row.Title}」: {failed[0].Error}）";
+        if (SelectedWork is { } selected && removed.Contains(selected))
             SelectedWork = null;
-        await ReloadAsync();
+        if (failed.Count > 0)
+            await ReloadAsync();
+        else
+            await RemoveWorksAsync(removed.Select(r => r.Work.Id).ToHashSet());
     }
 
-    /// <summary>走査中と、保管フォルダーの作品では使えない（右クリックの項目を淡色にする）。</summary>
-    /// <summary>複数選択中は使えない（名前の変更・削除は 1 件ずつ）。</summary>
+    /// <summary>名前の変更: 走査中・保管フォルダーの作品・複数選択中は使えない（右クリックの項目を淡色にする）。</summary>
     private bool CanEditFiles(WorkRow? row) => !IsScanning && (row ?? SelectedWork)?.Work.IsKept != true && TargetsOf(row).Count <= 1;
+
+    /// <summary>削除: 走査中は使えない。対象（複数選択中は選んだ作品）に保管フォルダー以外の作品が 1 件でもあれば使える。</summary>
+    private bool CanDelete(WorkRow? row) => !IsScanning && TargetsOf(row).Any(t => !t.Work.IsKept);
 
     // ---- 年齢区分・フォルダー設定（§5.1 / §5.9） ----
 

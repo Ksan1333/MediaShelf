@@ -10,7 +10,7 @@ namespace MediaShelf.App.Diagnostics;
 /// [--page サイドバーの項目名（例: 設定・フォルダー）] [--folder フォルダー画面で開く場所（最初のルートからの相対パス。"." はルートの一番上）]
 /// [--sort name|date|added|modified|size|kind] [--desc]
 /// [--dialog rename|rename-error|delete|tags|tag-merge|tag-rename-error（--demo の作品・タグで、右クリックやタグ画面から開く画面を描く）]
-/// [--multi（--demo の作品を 3 件選んだ状態。--dialog tags と組み合わせると、まとめた編集の画面）]
+/// [--multi（--demo の作品を 3 件選んだ状態。--dialog tags / delete と組み合わせると、まとめた編集・削除の画面）]
 /// [--favorites（お気に入りだけ表示）] [--tag タグ名（そのタグを含む作品に絞り込む）]
 /// </summary>
 public sealed record SnapshotOptions(string OutputPath, int Width, int Height, double Scale, bool Demo = false)

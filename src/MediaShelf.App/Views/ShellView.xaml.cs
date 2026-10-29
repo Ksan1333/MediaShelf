@@ -19,7 +19,7 @@ public partial class ShellView : UserControl
 
     /// <summary>
     /// エクスプローラーと同じキー操作（文字入力中は除く）。
-    /// F2: 名前の変更 / Delete: ごみ箱へ / フォルダー画面では Alt+← 戻る・Alt+→ 進む・Alt+↑ と Backspace 上へ。
+    /// F2: 名前の変更 / Delete: ごみ箱へ（複数選択中はまとめて） / フォルダー画面では Alt+← 戻る・Alt+→ 進む・Alt+↑ と Backspace 上へ。
     /// </summary>
     private void OnPreviewKeyDown(object sender, KeyEventArgs e)
     {

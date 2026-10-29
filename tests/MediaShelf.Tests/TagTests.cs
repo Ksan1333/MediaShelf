@@ -381,7 +381,7 @@ public sealed class TagTests : IDisposable
     }
 
     [Fact]
-    public void MultiSelection_DisablesRenameAndDelete()
+    public void MultiSelection_DisablesRename_ButNotDelete()
     {
         var shell = Shell();
         var a = Row(shell, "夜明けの記録");
@@ -389,7 +389,7 @@ public sealed class TagTests : IDisposable
         Assert.True(shell.RenameCommand.CanExecute(a));
         shell.ToggleSelectCommand.Execute(Row(shell, "架空の旅行記"));
         Assert.False(shell.RenameCommand.CanExecute(a));
-        Assert.False(shell.DeleteCommand.CanExecute(a));
+        Assert.True(shell.DeleteCommand.CanExecute(a)); // 削除はまとめてごみ箱へ移せる
     }
 
     [Fact]

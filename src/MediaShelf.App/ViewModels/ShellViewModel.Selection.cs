@@ -30,6 +30,8 @@ public sealed partial class ShellViewModel
         }
     }
 
+    public string DeleteMenuText => TargetsOf(null) is { Count: > 1 } targets ? $"削除（ごみ箱へ、{targets.Count:N0} 件）" : "削除（ごみ箱へ）";
+
     public string EditTagsMenuText => TargetsOf(null) is { Count: > 1 } targets ? $"タグを編集…（{targets.Count:N0} 件）" : "タグを編集…";
 
     /// <summary>右クリックの操作の対象: row が複数選択の一部なら選択中の作品すべて、そうでなければ row だけ（null なら選択中の作品）。</summary>
@@ -137,6 +139,7 @@ public sealed partial class ShellViewModel
         OnPropertyChanged(nameof(SelectionText));
         OnPropertyChanged(nameof(FavoriteMenuText));
         OnPropertyChanged(nameof(EditTagsMenuText));
+        OnPropertyChanged(nameof(DeleteMenuText));
         OnPropertyChanged(nameof(CountText));
         RenameCommand.NotifyCanExecuteChanged();
         DeleteCommand.NotifyCanExecuteChanged();

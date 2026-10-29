@@ -207,6 +207,50 @@ public sealed class FolderPolicyTests : IDisposable
     }
 
     [Fact]
+    public async Task MultiDelete_SkipsKeptWorks_AndRecyclesTheRest()
+    {
+        Set("10_video", FolderHandling.Keep, null);
+        var dialogs = new NullDialogs { ConfirmResult = true };
+        var shell = new ShellViewModel(_library, new NullOpener(), dialogs);
+        shell.Reload();
+        var kept = shell.Works.Single(w => w.Title == "夜明けの記録");
+        var others = shell.Works.Where(w => !w.Work.IsKept).Take(2).ToList();
+        shell.SelectCommand.Execute(others[0]);
+        shell.ToggleSelectCommand.Execute(others[1]);
+        shell.ToggleSelectCommand.Execute(kept);
+
+        // 名前の変更は 1 件ずつ。削除はまとめてできる（保管の作品は除く）
+        Assert.False(shell.RenameCommand.CanExecute(kept));
+        Assert.True(shell.DeleteCommand.CanExecute(kept));
+        Assert.Equal("削除（ごみ箱へ、3 件）", shell.DeleteMenuText);
+        var count = shell.Works.Count;
+
+        await shell.DeleteCommand.ExecuteAsync(kept);
+
+        Assert.Contains("2 件の作品をごみ箱へ移動します", dialogs.ConfirmMessage);
+        Assert.Contains("保管フォルダーの 1 件は移動しません", dialogs.ConfirmMessage);
+        Assert.DoesNotContain(dialogs.ConfirmDetails!, d => d.Contains("夜明けの記録", StringComparison.Ordinal));
+        Assert.Equal(count - 2, shell.Works.Count);
+        Assert.Equal(count - 2, _library.ListWorks().Count);
+        Assert.Contains(shell.Works, w => w.Work.Id == kept.Work.Id);
+        Assert.DoesNotContain(shell.Works, w => others.Any(o => o.Work.Id == w.Work.Id));
+        Assert.Equal("2 件をごみ箱へ移動しました", shell.StatusText);
+        Assert.True(Assert.Single(shell.Works, w => w.IsSelected).Work.IsKept); // 移さなかった保管の作品は選んだまま
+    }
+
+    [Fact]
+    public void MultiDelete_OnlyKeptWorks_IsDisabled()
+    {
+        Set("", FolderHandling.Keep, null);
+        var shell = new ShellViewModel(_library, new NullOpener(), new NullDialogs());
+        shell.Reload();
+        shell.SelectCommand.Execute(shell.Works[0]);
+        shell.ToggleSelectCommand.Execute(shell.Works[1]);
+
+        Assert.False(shell.DeleteCommand.CanExecute(shell.Works[0]));
+    }
+
+    [Fact]
     public void BlurSettings_AreRemembered_AndOldFilesGetDefaults()
     {
         var path = _temp.Combine("data", "settings.json");
@@ -231,6 +275,9 @@ public sealed class FolderPolicyTests : IDisposable
     private sealed class NullDialogs : IDialogService
     {
         public int Prompts { get; private set; }
+        public bool ConfirmResult { get; init; }
+        public string? ConfirmMessage { get; private set; }
+        public IReadOnlyList<string>? ConfirmDetails { get; private set; }
 
         public string? PickFolder(string title) => null;
 
@@ -240,6 +287,10 @@ public sealed class FolderPolicyTests : IDisposable
             return null;
         }
 
-        public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText) => false;
+        public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText)
+        {
+            (ConfirmMessage, ConfirmDetails) = (message, details);
+            return ConfirmResult;
+        }
     }
 }
