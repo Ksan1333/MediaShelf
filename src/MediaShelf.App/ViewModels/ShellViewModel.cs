@@ -115,6 +115,7 @@ public sealed partial class ShellViewModel : ObservableObject
         RevealOnHover = view.RevealOnHover;
         SortBy = view.SortBy;
         SortDescending = view.SortDescending;
+        _readerOptions = new ReaderOptions(view.ReaderSpread, view.ReaderRightToLeft, view.ReaderCoverAlone);
         CardWidth = MinCardWidthFor(CardSize);
         ColumnCount = 5;
         SelectedNav = NavItems.First(n => n.IsGallery);
@@ -289,7 +290,8 @@ public sealed partial class ShellViewModel : ObservableObject
     }
 
     private void SaveSettings() =>
-        _settings?.Save(new ViewSettings(CardSize, GroupBy, IsGridView, BlurEnabled, BlurFrom, BlurStrength, RevealOnHover, SortBy, SortDescending));
+        _settings?.Save(new ViewSettings(CardSize, GroupBy, IsGridView, BlurEnabled, BlurFrom, BlurStrength, RevealOnHover, SortBy, SortDescending,
+            _readerOptions.Spread, _readerOptions.RightToLeft, _readerOptions.CoverAlone));
 
     // ---- 並べ替え（§5.3） ----
 
@@ -843,13 +845,13 @@ public sealed partial class ShellViewModel : ObservableObject
 
     /// <summary>ダブルクリック・Enter: フォルダーなら中に入り、作品なら開く。</summary>
     [RelayCommand]
-    private void OpenItem(GalleryItem? item)
+    private async Task OpenItemAsync(GalleryItem? item)
     {
         item ??= SelectedItem;
         if (item is FolderItem folder)
             NavigateTo(folder.Location);
         else if (item is WorkRow row)
-            Open(row);
+            await OpenAsync(row);
     }
 
     /// <summary>フォルダーの右クリック「エクスプローラーで開く」。</summary>
@@ -981,8 +983,21 @@ public sealed partial class ShellViewModel : ObservableObject
         }
     }
 
+    /// <summary>開く: マンガ・画像はアプリ内のビューア（P2-1）、それ以外は既定のアプリ。</summary>
     [RelayCommand]
-    private void Open(WorkRow? row)
+    private async Task OpenAsync(WorkRow? row)
+    {
+        if (!TryResolvePath(ref row, out _))
+            return;
+        if (CanOpenInApp(row.Work))
+            await OpenViewerAsync(row);
+        else
+            OpenExternal(row);
+    }
+
+    /// <summary>右クリックの「既定のアプリで開く」（関連付けられたアプリ。実行ファイルは開かない）。</summary>
+    [RelayCommand]
+    private void OpenExternal(WorkRow? row)
     {
         if (!TryResolvePath(ref row, out var path))
             return;

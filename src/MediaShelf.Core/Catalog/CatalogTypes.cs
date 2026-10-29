@@ -96,5 +96,8 @@ public sealed record WorkSummary(
 
 public sealed record ScanSummary(string RootId, int Works, int Added, int Missing, int Issues);
 
+/// <summary>続きから（§5.4〜5.6）。Page は 0 始まり、PositionMs は再生位置。UpdatedAt は最後に開いた日時（UTC）。</summary>
+public sealed record WorkProgress(int? Page, long? PositionMs, DateTime UpdatedAt);
+
 /// <summary>タグの管理画面の 1 行。Aliases は統合して別名になった名前。</summary>
 public sealed record TagInfo(string Id, string Name, int Count, IReadOnlyList<string> Aliases);

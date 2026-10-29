@@ -25,6 +25,12 @@
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8E5;" />
                     </MenuItem.Icon>
                 </MenuItem>
+                <MenuItem Header="既定のアプリで開く" CommandParameter="{Binding}"
+                          Command="{Binding PlacementTarget.Tag.OpenExternalCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7AC;" />
+                    </MenuItem.Icon>
+                </MenuItem>
                 <MenuItem Header="ファイルの場所を開く" CommandParameter="{Binding}"
                           Command="{Binding PlacementTarget.Tag.RevealCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
                     <MenuItem.Icon>
@@ -959,5 +965,9 @@
                            Text="{Binding SelectedNav.Description}" />
             </StackPanel>
             </Grid>        </DockPanel>
+
+        <!-- アプリ内のビューア（マンガ・画像）。開いている間は一覧の上に重ねる -->
+        <views:ViewerView x:Name="Viewer" Grid.ColumnSpan="2" DataContext="{Binding Viewer}"
+                          Visibility="{Binding DataContext.IsViewerOpen, RelativeSource={RelativeSource AncestorType=UserControl, AncestorLevel=1}, Converter={StaticResource BoolToVisibility}}" />
     </Grid>
 </UserControl>

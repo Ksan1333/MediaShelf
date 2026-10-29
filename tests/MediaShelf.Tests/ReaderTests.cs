@@ -1,0 +1,340 @@
+using System.IO;
+using System.IO.Compression;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using MediaShelf.App.Diagnostics;
+using MediaShelf.App.Services;
+using MediaShelf.App.ViewModels;
+using MediaShelf.Core.Model;
+using MediaShelf.Core.Platform;
+using MediaShelf.Data;
+using MediaShelf.Reading;
+using MediaShelf.Scanning;
+
+namespace MediaShelf.Tests;
+
+/// <summary>P2-1: マンガ（ZIP/CBZ）・画像のアプリ内ビューア。ページ順・見開き・綴じ方向・続きから・壊れたファイル。</summary>
+public sealed class ReaderTests : IDisposable
+{
+    private readonly TempDirectory _temp = new();
+
+    public void Dispose() => _temp.Dispose();
+
+    private static byte[] Png(int width = 4, int height = 6)
+    {
+        var bitmap = BitmapSource.Create(width, height, 96, 96, PixelFormats.Gray8, null, new byte[width * height], width);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        using var stream = new MemoryStream();
+        encoder.Save(stream);
+        return stream.ToArray();
+    }
+
+    private string Zip(string name, params (string Entry, byte[]? Data)[] entries)
+    {
+        var path = _temp.Combine(name);
+        using var archive = ZipFile.Open(path, ZipArchiveMode.Create);
+        foreach (var (entry, data) in entries)
+        {
+            var item = archive.CreateEntry(entry);
+            if (data is not null)
+            {
+                using var output = item.Open();
+                output.Write(data);
+            }
+        }
+        return path;
+    }
+
+    // ---- ZIP の読み方 ----
+
+    [Fact]
+    public void Zip_PagesAreImagesInNaturalOrder()
+    {
+        var png = Png();
+        var path = Zip("book.cbz", ("10.png", png), ("2.png", png), ("1.png", png), ("readme.txt", [1]), ("extra/", null), ("extra/3.jpg", png));
+
+        using var book = ZipPageSource.Open(path);
+
+        Assert.Equal(["1.png", "2.png", "10.png", "extra/3.jpg"], book.Pages);
+        Assert.Equal(png, book.ReadPage(2));
+    }
+
+    [Fact]
+    public void Zip_BrokenOrEmptyOrMissing_GivesReason()
+    {
+        File.WriteAllText(_temp.Combine("broken.zip"), "not a zip");
+        Assert.Contains("壊れて", Assert.Throws<ReadingException>(() => ZipPageSource.Open(_temp.Combine("broken.zip"))).Message);
+        Assert.Contains("画像がありません", Assert.Throws<ReadingException>(() => ZipPageSource.Open(Zip("text.zip", ("a.txt", [1])))).Message);
+        Assert.Contains("見つかりません", Assert.Throws<ReadingException>(() => ZipPageSource.Open(_temp.Combine("none.zip"))).Message);
+    }
+
+    [Fact]
+    public void Zip_LimitsHugePagesAndBombs()
+    {
+        var path = Zip("big.zip", ("1.png", new byte[1000]), ("2.png", new byte[20 * 1024 * 1024]));
+
+        using (var limited = ZipPageSource.Open(path, new ReadingLimits(MaxPageBytes: 100)))
+            Assert.Contains("大きすぎる", Assert.Throws<ReadingException>(() => limited.ReadPage(0)).Message);
+        // 0 が 20 MB 続くページは極端に縮むので、展開爆弾として読まない
+        using var book = ZipPageSource.Open(path);
+        Assert.Contains("圧縮率", Assert.Throws<ReadingException>(() => book.ReadPage(1)).Message);
+        Assert.Equal(1000, book.ReadPage(0).Length);
+    }
+
+    [Fact]
+    public void Zip_IsOpenedReadOnly_AndTheFileIsUnchanged()
+    {
+        var path = Zip("book.zip", ("1.png", Png()));
+        var before = File.ReadAllBytes(path);
+        var stamp = File.GetLastWriteTimeUtc(path);
+
+        using (var book = ZipPageSource.Open(path))
+        {
+            book.ReadPage(0);
+            using var other = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite); // ほかのアプリも読める
+        }
+
+        Assert.Equal(before, File.ReadAllBytes(path));
+        Assert.Equal(stamp, File.GetLastWriteTimeUtc(path));
+    }
+
+    // ---- 見開き ----
+
+    [Fact]
+    public void Spreads_CoverAloneThenPairs()
+    {
+        Assert.Equal([[0], [1, 2], [3, 4]], SpreadLayout.Build(5, spread: true, coverAlone: true));
+        Assert.Equal([[0], [1, 2], [3]], SpreadLayout.Build(4, spread: true, coverAlone: true));
+        Assert.Equal([[0, 1], [2, 3]], SpreadLayout.Build(4, spread: true, coverAlone: false));
+        Assert.Equal([[0], [1], [2]], SpreadLayout.Build(3, spread: false, coverAlone: true));
+        Assert.Empty(SpreadLayout.Build(0, spread: true, coverAlone: true));
+        Assert.Equal(1, SpreadLayout.IndexOfPage(SpreadLayout.Build(5, true, true), 2));
+    }
+
+    // ---- ビューア ----
+
+    private sealed class FakeBook(int pages, int? broken = null) : IPageSource
+    {
+        private static readonly byte[] Image = Png();
+
+        public IReadOnlyList<string> Pages { get; } = Enumerable.Range(1, pages).Select(i => $"{i:000}.png").ToList();
+
+        public bool Disposed { get; private set; }
+
+        public byte[] ReadPage(int index) => index == broken ? [1, 2, 3] : Image;
+
+        public void Dispose() => Disposed = true;
+    }
+
+    [Fact]
+    public async Task Viewer_RightToLeftSpread_ShowsFirstPageOnTheRight_AndLeftArrowGoesForward()
+    {
+        using var viewer = new ViewerViewModel("本", new FakeBook(5), isBook: true, new ReaderOptions(Spread: true, RightToLeft: true, CoverAlone: true));
+        await viewer.LoadTask;
+        Assert.Equal("1 / 5", viewer.PageText);
+
+        viewer.Left(); // 右綴じでは ← が次
+        await viewer.LoadTask;
+
+        Assert.Equal("2-3 / 5", viewer.PageText);
+        Assert.Equal([2, 1], viewer.DisplayedPages.Select(p => p.Index)); // 読む順の 1 枚目（2 ページ目）が右
+        Assert.All(viewer.DisplayedPages, p => Assert.NotNull(p.Image));
+
+        viewer.IsRightToLeft = false;
+        await viewer.LoadTask;
+        Assert.Equal([1, 2], viewer.DisplayedPages.Select(p => p.Index));
+        viewer.Right(); // 左綴じでは → が次
+        Assert.Equal("4-5 / 5", viewer.PageText);
+    }
+
+    [Fact]
+    public async Task Viewer_ChangingLayout_KeepsTheCurrentPage()
+    {
+        using var viewer = new ViewerViewModel("本", new FakeBook(8), isBook: true, new ReaderOptions(true, true, true), startPage: 5);
+        Assert.Equal("6-7 / 8", viewer.PageText);
+        ReaderOptions? saved = null;
+        viewer.OptionsChanged += o => saved = o;
+
+        viewer.IsSpread = false;
+
+        Assert.Equal("6 / 8", viewer.PageText);
+        Assert.Equal(new ReaderOptions(false, true, true), saved);
+        viewer.CoverAlone = false;
+        viewer.IsSpread = true;
+        Assert.Equal("5-6 / 8", viewer.PageText);
+        await viewer.LoadTask;
+    }
+
+    [Fact]
+    public async Task Viewer_BrokenPage_ShowsReason_AndOtherPagesStillWork()
+    {
+        using var viewer = new ViewerViewModel("本", new FakeBook(3, broken: 1), isBook: true, new ReaderOptions(false, true, true));
+        viewer.Next();
+        await viewer.LoadTask;
+
+        var page = Assert.Single(viewer.DisplayedPages);
+        Assert.Null(page.Image);
+        Assert.Contains("画像として読めません", page.Error);
+
+        viewer.Next();
+        await viewer.LoadTask;
+        Assert.NotNull(Assert.Single(viewer.DisplayedPages).Image);
+    }
+
+    [Fact]
+    public void Viewer_DecodesHugeImagesSmaller()
+    {
+        var image = ViewerViewModel.DecodeImage(Png(ViewerViewModel.MaxDecodeSide + 808, 10));
+        Assert.Equal(ViewerViewModel.MaxDecodeSide, image.PixelWidth);
+    }
+
+    [Fact]
+    public void Viewer_ZoomAndRotate_ResetOnPageChange()
+    {
+        using var viewer = new ViewerViewModel("画像", new FakeBook(2), isBook: false, new ReaderOptions(true, true, true));
+        Assert.False(viewer.IsSpread); // 画像は 1 枚ずつ、左から右
+        Assert.False(viewer.IsRightToLeft);
+        viewer.ZoomInCommand.Execute(null);
+        viewer.ZoomInCommand.Execute(null);
+        viewer.RotateCommand.Execute(null);
+        Assert.Equal(1.5, viewer.Zoom);
+        Assert.Equal(90, viewer.Rotation);
+
+        viewer.Next();
+
+        Assert.Equal(1, viewer.Zoom);
+        Assert.Equal(0, viewer.Rotation);
+        Assert.Equal("002.png", viewer.Title); // 画像はページの名前（作品のタイトル）を出す
+    }
+
+    // ---- 一覧から開く ----
+
+    private (LibraryService Library, ShellViewModel Shell, string Settings) DemoShell()
+    {
+        var volumes = new FakeVolumeCatalog();
+        volumes.Set("vol-e", _temp.Combine("E"));
+        var database = new CatalogDatabase(_temp.Combine("data", "library.db"));
+        database.Migrate();
+        var library = new LibraryService(new CatalogStore(database), volumes, new DirectoryWalker(new ZipInspector()));
+        library.AddRoot(DemoLibrary.Create(_temp.Combine("E")));
+        library.ScanRoot(library.GetRoots().Single());
+        var settings = _temp.Combine("data", "settings.json");
+        var shell = new ShellViewModel(library, new NullOpener(), new NullDialogs(), settings: new ViewSettingsStore(settings));
+        shell.Reload();
+        return (library, shell, settings);
+    }
+
+    private static WorkRow Row(ShellViewModel shell, string title) => shell.Works.First(w => w.Title.Contains(title, StringComparison.Ordinal));
+
+    [Fact]
+    public async Task Manga_OpensInApp_AndResumesFromTheLastPage()
+    {
+        var (library, shell, _) = DemoShell();
+        var row = Row(shell, "架空のまんが 第1巻");
+
+        await shell.OpenCommand.ExecuteAsync(row);
+
+        var viewer = Assert.IsType<ViewerViewModel>(shell.Viewer);
+        Assert.True(shell.IsViewerOpen);
+        Assert.True(viewer.IsBook);
+        Assert.Equal("1 / 3", viewer.PageText); // 表紙は単独
+        viewer.Left();
+        Assert.Equal("2-3 / 3", viewer.PageText);
+        shell.CloseViewerCommand.Execute(null);
+        await shell.WhenProgressSaved();
+
+        Assert.Null(shell.Viewer);
+        Assert.Same(row, shell.SelectedItem); // 見ていた作品を選ぶ
+        Assert.Equal(1, library.GetProgress(row.Work)!.Page);
+
+        await shell.OpenCommand.ExecuteAsync(row);
+        Assert.Equal("2-3 / 3", shell.Viewer!.PageText);
+        Assert.Contains("続きから", shell.StatusText);
+        shell.CloseViewerCommand.Execute(null);
+    }
+
+    [Fact]
+    public async Task Manga_CtrlArrow_OpensTheNextVolume()
+    {
+        var (_, shell, _) = DemoShell();
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "マンガ");
+        await shell.OpenCommand.ExecuteAsync(Row(shell, "第1巻"));
+
+        var first = shell.Viewer!;
+        first.VolumeLeftCommand.Execute(null); // 右綴じでは Ctrl+← が次の巻
+        for (var i = 0; i < 250 && ReferenceEquals(shell.Viewer, first); i++)
+            await Task.Delay(20);
+
+        Assert.Contains("第2巻", shell.Viewer!.Title);
+        shell.CloseViewerCommand.Execute(null);
+    }
+
+    [Fact]
+    public async Task ReaderSettings_AreRemembered()
+    {
+        var (library, shell, settings) = DemoShell();
+        await shell.OpenCommand.ExecuteAsync(Row(shell, "第1巻"));
+        shell.Viewer!.IsRightToLeft = false;
+        shell.Viewer.IsSpread = false;
+        shell.CloseViewerCommand.Execute(null);
+
+        var again = new ShellViewModel(library, new NullOpener(), new NullDialogs(), settings: new ViewSettingsStore(settings));
+        again.Reload();
+        await again.OpenCommand.ExecuteAsync(Row(again, "第1巻"));
+
+        Assert.False(again.Viewer!.IsRightToLeft);
+        Assert.False(again.Viewer.IsSpread);
+        again.CloseViewerCommand.Execute(null);
+    }
+
+    [Fact]
+    public async Task Image_OpensInApp_AndMovesThroughTheImagesInTheList()
+    {
+        var (_, shell, _) = DemoShell();
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "画像");
+        var images = shell.Works.Where(w => ShellViewModel.CanOpenInApp(w.Work)).ToList();
+        Assert.True(images.Count >= 2);
+
+        await shell.OpenCommand.ExecuteAsync(images[0]);
+
+        var viewer = Assert.IsType<ViewerViewModel>(shell.Viewer);
+        Assert.False(viewer.IsBook);
+        Assert.Equal($"1 / {images.Count}", viewer.PageText);
+        await viewer.LoadTask;
+        Assert.NotNull(Assert.Single(viewer.DisplayedPages).Image);
+        viewer.Next();
+        Assert.Equal(images[1].Title, viewer.Title);
+        shell.CloseViewerCommand.Execute(null);
+        Assert.Same(images[1], shell.SelectedItem); // 最後に見ていた画像を選ぶ
+    }
+
+    [Fact]
+    public async Task OtherKinds_OpenWithTheDefaultApp()
+    {
+        var (_, shell, _) = DemoShell();
+        var video = shell.Works.First(w => w.Work.Kind == MediaKind.Video);
+        Assert.False(ShellViewModel.CanOpenInApp(video.Work));
+
+        await shell.OpenCommand.ExecuteAsync(video);
+
+        Assert.Null(shell.Viewer);
+        Assert.Contains("開きました", shell.StatusText);
+    }
+
+    private sealed class NullOpener : IFileOpener
+    {
+        public OpenResult Open(string fullPath) => OpenResult.Opened;
+
+        public OpenResult Reveal(string fullPath) => OpenResult.Opened;
+    }
+
+    private sealed class NullDialogs : IDialogService
+    {
+        public string? PickFolder(string title) => null;
+
+        public string? PromptRename(string heading, string currentName, string? extension, Func<string, RenamePreview> preview) => null;
+
+        public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText) => false;
+    }
+}

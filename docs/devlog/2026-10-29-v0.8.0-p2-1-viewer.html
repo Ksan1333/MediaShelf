@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2026-10-29 v0.8.0 P2-1 マンガ・画像をアプリ内で開く - MediaShelf 開発ログ</title>
+<link rel="stylesheet" href="devlog.css">
+</head>
+<body>
+<main>
+  <nav class="crumbs"><a href="index.html">開発ログ一覧</a></nav>
+  <h1>v0.8.0 P2-1 マンガ・画像をアプリ内で開く</h1>
+  <p class="meta">2026-10-29</p>
+
+  <section>
+    <h2>目的</h2>
+    <ul>
+      <li>P2（開く）の最初の一歩。マンガの ZIP / CBZ と画像を、外のアプリではなく MediaShelf の中で開く（仕様 §5.5 / §5.7）。</li>
+      <li>P2 は 4 回に分ける。
+        <ul>
+          <li>P2-1: マンガ・画像（今回）</li>
+          <li>P2-2: PDF</li>
+          <li>P2-3: 動画・音声</li>
+          <li>P2-4: ゲームの起動</li>
+        </ul>
+      </li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>画面画像（架空のデータ、ウィンドウを表示せずに書き出したもの）</h2>
+    <figure><img src="img/2026-10-29-v080-manga-cover.png" alt="表紙"><figcaption>マンガを開いたところ。表紙（1 ページ目）は 1 枚で出す</figcaption></figure>
+    <figure><img src="img/2026-10-29-v080-manga-spread.png" alt="見開き"><figcaption>次のページ: 右綴じの見開き。2 ページ目が右、3 ページ目が左</figcaption></figure>
+    <figure><img src="img/2026-10-29-v080-image.png" alt="画像"><figcaption>画像を開いたところ。一覧の画像を前後に移れる（1 / 5）</figcaption></figure>
+  </section>
+
+  <section>
+    <h2>どう作ったか</h2>
+    <ul>
+      <li>ダブルクリック（Enter・右クリックの「開く」）で、マンガと画像は一覧の上にビューアを重ねて開く。
+        <ul>
+          <li>ほかの作品（動画・音声・PDF）は今までどおり既定のアプリで開く</li>
+          <li>マンガ・画像も外のアプリで開けるように、右クリックに「既定のアプリで開く」を足した</li>
+        </ul>
+      </li>
+      <li>マンガの読み方:
+        <ul>
+          <li>既定は右綴じの見開きで、表紙は 1 枚</li>
+          <li>見開き・表紙を単独・右綴じ/左綴じはボタンで切り替え、次に開くマンガにも使う</li>
+          <li>← / → は綴じ方向に合わせる（右綴じでは ← が次のページ）。ページの左右のクリックも同じ</li>
+          <li>ホイールでページ送り、Ctrl+ホイールで拡大縮小、Ctrl+← / → で前後の巻</li>
+          <li>F11 で全画面、Esc で閉じる</li>
+        </ul>
+      </li>
+      <li>続きから: 最後に見たページを保存し、次に開くとそのページから出す（DB スキーマ v8）。</li>
+      <li>画像: 今の一覧（並べ替え・絞り込みの順）の画像を前後に移る。閉じると、最後に見た画像が一覧で選ばれた状態になる。</li>
+      <li>安全のため:
+        <ul>
+          <li>ZIP は展開せず読むだけで、元ファイルは変えない</li>
+          <li>巨大なページ・展開爆弾（小さな ZIP が巨大に膨らむもの）は読まない</li>
+          <li>壊れた ZIP やページは理由を出し、ほかのページは読める</li>
+        </ul>
+      </li>
+      <li>ページの読み出しと画像のデコードは裏で行い、次の見開きを先読みする。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>確認方法</h2>
+    <pre>dotnet test MediaShelf.slnx -c Release   # 272 件合格・1 件スキップ（20 万件のテスト）</pre>
+    <ul>
+      <li>ZIP のページ順（自然順・画像以外を飛ばす）、壊れた・空・見つからない ZIP の理由、巨大なページと展開爆弾、元ファイルが変わらないこと</li>
+      <li>見開きの組み方（表紙単独あり/なし・単ページ）</li>
+      <li>右綴じで 1 枚目が右に来ること、← で次へ進むこと、見開きを切り替えても今のページを保つこと</li>
+      <li>壊れたページに理由が出て、次のページは読めること。巨大な画像を縮めてデコードすること</li>
+      <li>一覧から開く → ページを送る → 閉じる → もう一度開くと続きから。Ctrl+← で次の巻。読み方の設定の保存</li>
+      <li>画像を開いて次の画像へ進み、閉じるとその画像が選ばれること。動画は既定のアプリで開くこと</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>状況</h2>
+    <div class="status">
+      <span class="badge done">実装済み</span>
+      <ul>
+        <li>マンガ（ZIP / CBZ・画像フォルダー）と画像のアプリ内ビューア、続きから、読み方の保存</li>
+      </ul>
+      <span class="badge todo">未実装</span>
+      <ul>
+        <li>PDF（P2-2）、動画・音声（P2-3）、ゲームの起動（P2-4）</li>
+        <li>GIF のアニメーション（今は最初のコマだけ）、横長ページを見開きで 1 枚にする、スライドショー、しおり、操作の割り当ての変更</li>
+      </ul>
+      <span class="badge unverified">未確認</span>
+      <ul>
+        <li>実際のキー・マウスでの操作（ホイール・クリック・ドラッグ・F11）。テストでは命令を直接呼んで確かめた</li>
+        <li>実際のマンガ（大きな ZIP、ファイル名が Shift_JIS のもの）での速さと見た目</li>
+      </ul>
+    </div>
+  </section>
+
+  <section>
+    <h2>ユーザーに確認してほしいこと</h2>
+    <ol class="asks">
+      <li>手元のマンガ（ZIP / CBZ）をダブルクリックして、ページ送り・見開き・右綴じの動きが思ったとおりか。</li>
+      <li>←/→ を綴じ方向に合わせる（右綴じでは ← が次）動きでよいか。いつも → が次のほうがよければ変えます。</li>
+      <li>画像を開いたときに、一覧の画像を順に見られる動きでよいか。</li>
+    </ol>
+  </section>
+</main>
+</body>
+</html>

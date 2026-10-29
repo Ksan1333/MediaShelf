@@ -20,6 +20,7 @@ public enum BlurStrength { Weak, Medium, Strong }
 /// <summary>
 /// 一覧の表示設定。次回起動時も引き継ぐ。
 /// ぼかし（§5.9）の既定: BlurFrom 以上の年齢区分をぼかし、マウスを乗せると見える（ユーザー決定 2026-10-29: R18）。
+/// マンガの読み方（§5.5）の既定: 右綴じの見開き、表紙は 1 ページだけで表示する。
 /// 古い設定ファイルに無い項目は既定値になる。
 /// </summary>
 public sealed record ViewSettings(
@@ -31,7 +32,10 @@ public sealed record ViewSettings(
     BlurStrength BlurStrength = BlurStrength.Medium,
     bool RevealOnHover = true,
     SortBy SortBy = SortBy.Name,
-    bool SortDescending = false);
+    bool SortDescending = false,
+    bool ReaderSpread = true,
+    bool ReaderRightToLeft = true,
+    bool ReaderCoverAlone = true);
 
 /// <summary>表示設定を JSON ファイルに保存する。読めない・壊れている場合は既定値を使う。</summary>
 public sealed class ViewSettingsStore(string path)

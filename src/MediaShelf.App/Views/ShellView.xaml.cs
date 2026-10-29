@@ -15,6 +15,18 @@ public partial class ShellView : UserControl
         var version = typeof(ShellView).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "?";
         // ビルドメタデータ（+コミットハッシュ）は表示しない
         VersionText.Text = "v" + version.Split('+')[0];
+        DataContextChanged += (_, e) =>
+        {
+            if (e.NewValue is ShellViewModel shell)
+                shell.PropertyChanged += OnShellChanged;
+        };
+    }
+
+    /// <summary>ビューアを閉じたら全画面を戻す。</summary>
+    private void OnShellChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(ShellViewModel.IsViewerOpen) && sender is ShellViewModel { IsViewerOpen: false } && IsFullScreen)
+            ToggleFullScreen();
     }
 
     /// <summary>
@@ -26,6 +38,12 @@ public partial class ShellView : UserControl
         if (DataContext is not ShellViewModel shell)
             return;
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (shell.Viewer is { } viewer)
+        {
+            OnViewerKey(shell, viewer, key);
+            e.Handled = true; // ビューアを開いている間は一覧を操作しない
+            return;
+        }
         var typing = Keyboard.FocusedElement is TextBoxBase;
         var folder = shell.IsFolderMode;
         ICommand? command = (Keyboard.Modifiers, key) switch
@@ -43,6 +61,60 @@ public partial class ShellView : UserControl
             return;
         e.Handled = true;
         command.Execute(null);
+    }
+
+    /// <summary>
+    /// ビューアのキー操作。←/→ は綴じ方向に合わせて送る（右綴じでは ← が次）、Ctrl+←/→ は前後の巻。
+    /// Space・PageDown・↓ で次、PageUp・↑・Backspace で前、Home/End で最初/最後、Ctrl+ホイール・Ctrl+＋/－で拡大縮小、
+    /// Ctrl+0 で画面に合わせる、R で回転、F11 で全画面、Esc で全画面を戻す／閉じる。
+    /// </summary>
+    private void OnViewerKey(ShellViewModel shell, ViewerViewModel viewer, Key key)
+    {
+        var ctrl = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
+        ICommand? command = key switch
+        {
+            Key.Escape when IsFullScreen => null,
+            Key.Escape => shell.CloseViewerCommand,
+            Key.Left when ctrl => viewer.VolumeLeftCommand,
+            Key.Right when ctrl => viewer.VolumeRightCommand,
+            Key.Left => viewer.LeftCommand,
+            Key.Right => viewer.RightCommand,
+            Key.Space or Key.PageDown or Key.Down => viewer.NextCommand,
+            Key.PageUp or Key.Up or Key.Back => viewer.PreviousCommand,
+            Key.Home => viewer.FirstCommand,
+            Key.End => viewer.LastCommand,
+            Key.D0 or Key.NumPad0 when ctrl => viewer.ResetZoomCommand,
+            Key.OemPlus or Key.Add when ctrl => viewer.ZoomInCommand,
+            Key.OemMinus or Key.Subtract when ctrl => viewer.ZoomOutCommand,
+            Key.R => viewer.RotateCommand,
+            _ => null,
+        };
+        if (key == Key.F11 || (key == Key.Escape && IsFullScreen))
+            ToggleFullScreen();
+        else
+            command?.Execute(null);
+    }
+
+    private WindowState _restoreState;
+    private WindowStyle _restoreStyle;
+
+    private bool IsFullScreen => Window.GetWindow(this) is { WindowStyle: WindowStyle.None, WindowState: WindowState.Maximized };
+
+    private void ToggleFullScreen()
+    {
+        if (Window.GetWindow(this) is not { } window)
+            return;
+        if (IsFullScreen)
+        {
+            window.WindowStyle = _restoreStyle;
+            window.WindowState = _restoreState;
+            return;
+        }
+        (_restoreState, _restoreStyle) = (window.WindowState, window.WindowStyle);
+        window.WindowStyle = WindowStyle.None;
+        // 最大化したままでは枠なしにしても作業領域のままなので、いったん戻してから最大化する
+        window.WindowState = WindowState.Normal;
+        window.WindowState = WindowState.Maximized;
     }
 
     /// <summary>マウスの戻る・進むボタン（フォルダー画面）。</summary>

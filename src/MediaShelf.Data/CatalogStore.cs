@@ -385,6 +385,33 @@ public sealed class CatalogStore(CatalogDatabase database)
 
     // ---- お気に入り・タグ（§5.3） ----
 
+    public WorkProgress? GetProgress(string workId)
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, "SELECT page, position_ms, updated_at FROM work_progress WHERE work_id = $id;");
+        command.Parameters.AddWithValue("$id", workId);
+        using var reader = command.ExecuteReader();
+        if (!reader.Read())
+            return null;
+        return new WorkProgress(reader.IsDBNull(0) ? null : reader.GetInt32(0), reader.IsDBNull(1) ? null : reader.GetInt64(1), ParseUtc(reader.GetString(2)));
+    }
+
+    /// <summary>続きからの位置を保存する（作品が消えていれば何もしない）。</summary>
+    public void SaveProgress(string workId, int? page, long? positionMs)
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, """
+            INSERT INTO work_progress (work_id, page, position_ms, updated_at)
+            SELECT $id, $page, $position, $now WHERE EXISTS (SELECT 1 FROM works WHERE id = $id)
+            ON CONFLICT (work_id) DO UPDATE SET page = excluded.page, position_ms = excluded.position_ms, updated_at = excluded.updated_at;
+            """);
+        command.Parameters.AddWithValue("$id", workId);
+        command.Parameters.AddWithValue("$page", page is { } p ? p : DBNull.Value);
+        command.Parameters.AddWithValue("$position", positionMs is { } ms ? ms : DBNull.Value);
+        command.Parameters.AddWithValue("$now", Utc(DateTime.UtcNow));
+        command.ExecuteNonQuery();
+    }
+
     public void SetFavorite(IReadOnlyCollection<string> workIds, bool favorite)
     {
         using var connection = database.Open();

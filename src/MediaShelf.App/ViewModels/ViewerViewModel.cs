@@ -1,0 +1,306 @@
+using System.IO;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using MediaShelf.Reading;
+
+namespace MediaShelf.App.ViewModels;
+
+/// <summary>表示する 1 ページ。読めないページは Image が null で、Error に理由を出す。</summary>
+public sealed record PageView(int Index, string Name, ImageSource? Image, string? Error);
+
+/// <summary>マンガの読み方（§5.5）。見開き・右綴じ・表紙単独。</summary>
+public sealed record ReaderOptions(bool Spread, bool RightToLeft, bool CoverAlone);
+
+/// <summary>
+/// アプリ内のビューア（§5.5 マンガ / §5.7 画像）。ページの読み出しとデコードは裏のスレッドで行い、前後のページを先読みする。
+/// 本（IsBook）は見開き・綴じ方向を選べ、開いたページを続きからのために知らせる（PageChanged）。
+/// 画像は 1 枚ずつで、一覧の画像を前後に移る（ページの名前が作品のタイトル）。
+/// 矢印キーは綴じ方向に合わせる（右綴じでは ← が次のページ）。
+/// </summary>
+public sealed partial class ViewerViewModel : ObservableObject, IDisposable
+{
+    /// <summary>デコードする画像の長辺の上限（巨大なページでメモリを使い切らない）。</summary>
+    public const int MaxDecodeSide = 8192;
+    private const int CacheSize = 12;
+    private static readonly double[] ZoomSteps = [1, 1.25, 1.5, 2, 3, 4];
+
+    private readonly IPageSource _source;
+    private readonly string _bookTitle;
+    private readonly Dictionary<int, PageView> _cache = [];
+    private readonly LinkedList<int> _cacheOrder = new();
+    private readonly Lock _cacheGate = new();
+    private IReadOnlyList<int[]> _spreads = [];
+    private int _version;
+    private bool _disposed;
+
+    public ViewerViewModel(string title, IPageSource source, bool isBook, ReaderOptions options, int startPage = 0)
+    {
+        _bookTitle = title;
+        _source = source;
+        IsBook = isBook;
+        // 画像は 1 枚ずつ。読み方の設定は本のときだけ使う
+        IsSpread = isBook && options.Spread;
+        IsRightToLeft = isBook && options.RightToLeft;
+        CoverAlone = options.CoverAlone;
+        Title = title;
+        PageText = "";
+        DisplayedPages = [];
+        Relayout(startPage);
+    }
+
+    public bool IsBook { get; }
+
+    public int PageCount => _source.Pages.Count;
+
+    /// <summary>今の組（見開き）の番号。</summary>
+    public int SpreadIndex { get; private set; }
+
+    /// <summary>今の組の最初のページ（続きからに保存する）。</summary>
+    public int CurrentPage => _spreads.Count == 0 ? 0 : _spreads[SpreadIndex][0];
+
+    /// <summary>表示中のページの読み込み（テスト・画面書き出しで待つ）。</summary>
+    public Task LoadTask { get; private set; } = Task.CompletedTask;
+
+    /// <summary>ページが変わった（引数はその組の最初のページ）。</summary>
+    public event Action<int>? PageChanged;
+
+    /// <summary>見開き・綴じ方向・表紙単独が変わった（設定に保存する）。</summary>
+    public event Action<ReaderOptions>? OptionsChanged;
+
+    /// <summary>前後の巻へ移る（+1 次・-1 前）。</summary>
+    public event Action<int>? VolumeRequested;
+
+    /// <summary>閉じる（Esc・閉じるボタン）。</summary>
+    public event Action? CloseRequested;
+
+    public ReaderOptions Options => new(IsSpread, IsRightToLeft, CoverAlone);
+
+    [ObservableProperty]
+    public partial string Title { get; private set; }
+
+    /// <summary>「12-13 / 200」。</summary>
+    [ObservableProperty]
+    public partial string PageText { get; private set; }
+
+    /// <summary>画面に左から並べるページ（右綴じの見開きは、読む順の 1 枚目が右）。</summary>
+    [ObservableProperty]
+    public partial IReadOnlyList<PageView> DisplayedPages { get; private set; }
+
+    [ObservableProperty]
+    public partial bool IsSpread { get; set; }
+
+    [ObservableProperty]
+    public partial bool IsRightToLeft { get; set; }
+
+    [ObservableProperty]
+    public partial bool CoverAlone { get; set; }
+
+    /// <summary>拡大率（1 は画面に合わせる）。</summary>
+    [ObservableProperty]
+    public partial double Zoom { get; private set; } = 1;
+
+    /// <summary>回転表示（度。元ファイルは変えない。ページを移ると 0 に戻る）。</summary>
+    [ObservableProperty]
+    public partial int Rotation { get; private set; }
+
+    public string DirectionText => IsRightToLeft ? "右綴じ" : "左綴じ";
+
+    partial void OnIsSpreadChanged(bool value) => OnOptionsChanged();
+
+    partial void OnIsRightToLeftChanged(bool value)
+    {
+        OnPropertyChanged(nameof(DirectionText));
+        OnOptionsChanged();
+    }
+
+    partial void OnCoverAloneChanged(bool value) => OnOptionsChanged();
+
+    private void OnOptionsChanged()
+    {
+        if (_spreads.Count == 0)
+            return; // コンストラクターの中
+        Relayout(CurrentPage);
+        OptionsChanged?.Invoke(Options);
+    }
+
+    private void Relayout(int page)
+    {
+        _spreads = SpreadLayout.Build(PageCount, IsSpread, CoverAlone);
+        GoTo(SpreadLayout.IndexOfPage(_spreads, page), notify: false);
+    }
+
+    private void GoTo(int spreadIndex, bool notify = true)
+    {
+        spreadIndex = Math.Clamp(spreadIndex, 0, Math.Max(0, _spreads.Count - 1));
+        var changed = spreadIndex != SpreadIndex;
+        SpreadIndex = spreadIndex;
+        Zoom = 1;
+        Rotation = 0;
+        var pages = _spreads.Count == 0 ? [] : _spreads[spreadIndex];
+        PageText = pages.Length switch
+        {
+            0 => "",
+            1 => $"{pages[0] + 1} / {PageCount}",
+            _ => $"{pages[0] + 1}-{pages[^1] + 1} / {PageCount}",
+        };
+        Title = IsBook || pages.Length == 0 ? _bookTitle : _source.Pages[pages[0]];
+        var version = ++_version;
+        LoadTask = ShowAsync(pages, version);
+        if (notify && changed)
+            PageChanged?.Invoke(CurrentPage);
+    }
+
+    private async Task ShowAsync(int[] pages, int version)
+    {
+        var views = await Task.Run(() => pages.Select(Decode).ToList());
+        if (version != _version || _disposed)
+            return;
+        if (IsRightToLeft)
+            views.Reverse();
+        DisplayedPages = views;
+        // 次の組を先読みする（待たない）
+        if (SpreadIndex + 1 < _spreads.Count)
+        {
+            var next = _spreads[SpreadIndex + 1];
+            _ = Task.Run(() =>
+            {
+                foreach (var page in next)
+                    Decode(page);
+            });
+        }
+    }
+
+    /// <summary>ページを読んで画像にする（裏のスレッド）。読めなければ理由付きのページを返す。</summary>
+    private PageView Decode(int page)
+    {
+        lock (_cacheGate)
+        {
+            if (_cache.TryGetValue(page, out var cached))
+                return cached;
+        }
+        var name = _source.Pages[page];
+        PageView view;
+        try
+        {
+            view = _disposed ? new PageView(page, name, null, null) : new PageView(page, name, DecodeImage(_source.ReadPage(page)), null);
+        }
+        catch (ReadingException ex)
+        {
+            view = new PageView(page, name, null, ex.Message);
+        }
+        catch (Exception ex) when (ex is NotSupportedException or FileFormatException or ArgumentException or InvalidOperationException
+            or OverflowException or IOException or ObjectDisposedException)
+        {
+            view = new PageView(page, name, null, $"「{Path.GetFileName(name)}」は画像として読めません");
+        }
+        lock (_cacheGate)
+        {
+            _cache[page] = view;
+            _cacheOrder.Remove(page);
+            _cacheOrder.AddLast(page);
+            while (_cacheOrder.Count > CacheSize)
+            {
+                _cache.Remove(_cacheOrder.First!.Value);
+                _cacheOrder.RemoveFirst();
+            }
+        }
+        return view;
+    }
+
+    /// <summary>画像のバイト列をデコードする。長辺が MaxDecodeSide を超えるものは縮めてデコードする。</summary>
+    public static BitmapSource DecodeImage(byte[] bytes)
+    {
+        using var probe = new MemoryStream(bytes, writable: false);
+        var frame = BitmapFrame.Create(probe, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None);
+        var (width, height) = (frame.PixelWidth, frame.PixelHeight);
+
+        var image = new BitmapImage();
+        image.BeginInit();
+        image.CacheOption = BitmapCacheOption.OnLoad;
+        image.StreamSource = new MemoryStream(bytes, writable: false);
+        if (Math.Max(width, height) > MaxDecodeSide)
+        {
+            if (width >= height)
+                image.DecodePixelWidth = MaxDecodeSide;
+            else
+                image.DecodePixelHeight = MaxDecodeSide;
+        }
+        image.EndInit();
+        image.Freeze();
+        return image;
+    }
+
+    [RelayCommand]
+    public void Next() => GoTo(SpreadIndex + 1);
+
+    [RelayCommand]
+    public void Previous() => GoTo(SpreadIndex - 1);
+
+    [RelayCommand]
+    private void First() => GoTo(0);
+
+    [RelayCommand]
+    private void Last() => GoTo(_spreads.Count - 1);
+
+    /// <summary>← / 左側のクリック。右綴じでは次のページ。</summary>
+    [RelayCommand]
+    public void Left()
+    {
+        if (IsRightToLeft)
+            Next();
+        else
+            Previous();
+    }
+
+    /// <summary>→ / 右側のクリック。右綴じでは前のページ。</summary>
+    [RelayCommand]
+    public void Right()
+    {
+        if (IsRightToLeft)
+            Previous();
+        else
+            Next();
+    }
+
+    /// <summary>Ctrl+← / Ctrl+→: 前後の巻（矢印の向きはページと同じく綴じ方向に合わせる）。</summary>
+    [RelayCommand]
+    private void VolumeLeft() => VolumeRequested?.Invoke(IsRightToLeft ? 1 : -1);
+
+    [RelayCommand]
+    private void VolumeRight() => VolumeRequested?.Invoke(IsRightToLeft ? -1 : 1);
+
+    [RelayCommand]
+    private void ZoomIn() => Zoom = ZoomSteps.FirstOrDefault(z => z > Zoom, ZoomSteps[^1]);
+
+    [RelayCommand]
+    private void ZoomOut() => Zoom = ZoomSteps.LastOrDefault(z => z < Zoom, ZoomSteps[0]);
+
+    [RelayCommand]
+    private void ResetZoom() => Zoom = 1;
+
+    [RelayCommand]
+    private void Rotate() => Rotation = (Rotation + 90) % 360;
+
+    [RelayCommand]
+    private void ToggleSpread() => IsSpread = !IsSpread;
+
+    [RelayCommand]
+    private void ToggleDirection() => IsRightToLeft = !IsRightToLeft;
+
+    [RelayCommand]
+    private void ToggleCoverAlone() => CoverAlone = !CoverAlone;
+
+    [RelayCommand]
+    private void Close() => CloseRequested?.Invoke();
+
+    public void Dispose()
+    {
+        if (_disposed)
+            return;
+        _disposed = true;
+        _version++;
+        _source.Dispose();
+    }
+}

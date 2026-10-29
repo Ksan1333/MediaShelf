@@ -175,5 +175,15 @@ internal static class Schema
         UPDATE works SET modified_at =
             (SELECT MAX(a.modified_at) FROM work_assets wa JOIN assets a ON a.id = wa.asset_id WHERE wa.work_id = works.id);
         """,
+
+        // v8: 続きから（§5.4〜5.6）。ページは 0 始まり、再生位置は ms。updated_at は最後に開いた日時（最終利用日）
+        """
+        CREATE TABLE work_progress (
+            work_id     TEXT PRIMARY KEY REFERENCES works(id) ON DELETE CASCADE,
+            page        INTEGER,
+            position_ms INTEGER,
+            updated_at  TEXT NOT NULL
+        );
+        """,
     ];
 }

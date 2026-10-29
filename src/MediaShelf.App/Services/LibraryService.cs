@@ -4,6 +4,7 @@ using MediaShelf.Core.Model;
 using MediaShelf.Core.Platform;
 using MediaShelf.Data;
 using MediaShelf.Organizing;
+using MediaShelf.Reading;
 using Microsoft.Data.Sqlite;
 using MediaShelf.Scanning;
 using MediaShelf.Scanning.Naming;
@@ -93,6 +94,46 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
         var policies = GetFolderPolicies();
         return store.ListWorks(ids).Select(w => w with { Policy = policies.Resolve(w.RootId, w.SourcePath) }).ToList();
     }
+
+    // ---- アプリ内で開く（P2） ----
+
+    /// <summary>作品の本体のフルパス（ドライブが接続されていなければ null）。</summary>
+    public string? FullPathOf(WorkSummary work, IReadOnlyList<RootStatus> roots) =>
+        RootPathOf(work, roots) is { } rootPath ? Path.Combine(rootPath, work.SourcePath) : null;
+
+    /// <summary>
+    /// マンガをページの並びとして開く。ZIP / CBZ はその中の画像、フォルダーは中の画像ファイル（自然順）。
+    /// アプリ内で読めない作品（PDF など）は null と理由を返す。開いたものは呼び出し側が Dispose する。
+    /// </summary>
+    public (IPageSource? Source, string? Error) OpenBook(WorkSummary work, IReadOnlyList<RootStatus> roots)
+    {
+        if (RootPathOf(work, roots) is not { } rootPath)
+            return (null, "ドライブが接続されていません");
+        try
+        {
+            if (work.Unit == WorkUnit.File)
+            {
+                return FileClassifier.Classify(work.SourcePath) == FileCategory.Archive
+                    ? (ZipPageSource.Open(Path.Combine(rootPath, work.SourcePath)), null)
+                    : (null, "この形式はまだアプリ内で開けません");
+            }
+            var images = AssetPaths(work)
+                .Where(p => FileClassifier.Classify(p) == FileCategory.Image)
+                .Order(NaturalStringComparer.Instance)
+                .ToList();
+            return images.Count == 0
+                ? (null, "フォルダーの中に画像がありません")
+                : (new FilePageSource(images.Select(p => Path.Combine(rootPath, p)).ToList()), null);
+        }
+        catch (ReadingException ex)
+        {
+            return (null, ex.Message);
+        }
+    }
+
+    public WorkProgress? GetProgress(WorkSummary work) => store.GetProgress(work.Id);
+
+    public void SaveProgress(WorkSummary work, int? page, long? positionMs) => store.SaveProgress(work.Id, page, positionMs);
 
     // ---- お気に入り・タグ（§5.3） ----
 

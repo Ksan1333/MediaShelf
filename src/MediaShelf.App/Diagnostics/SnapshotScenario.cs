@@ -97,6 +97,8 @@ public static class SnapshotScenario
                 RenderDialog(shell, dialogs, options);
                 return;
             }
+            if (options.Open is { } open)
+                OpenViewer(shell, open, options.OpenNext);
             SnapshotRenderer.RenderToPng(new ShellView { DataContext = shell }, options.Width, options.Height, options.Scale, options.OutputPath);
         }
         finally
@@ -104,6 +106,27 @@ public static class SnapshotScenario
             if (Directory.Exists(temp))
                 Directory.Delete(temp, recursive: true);
         }
+    }
+
+    /// <summary>タイトルに open を含む作品をアプリ内のビューアで開き、ページを読み終えるまで待つ。</summary>
+    private static void OpenViewer(ShellViewModel shell, string open, int next)
+    {
+        var row = shell.Works.FirstOrDefault(w => w.Title.Contains(open, StringComparison.Ordinal))
+            ?? throw new InvalidOperationException("--open の作品が一覧にありません: " + open);
+        Wait(shell.OpenCommand.ExecuteAsync(row));
+        var viewer = shell.Viewer ?? throw new InvalidOperationException("ビューアで開けませんでした: " + shell.StatusText);
+        for (var i = 0; i < next; i++)
+            viewer.Next();
+        Wait(viewer.LoadTask);
+    }
+
+    /// <summary>裏の処理が終わるまで、このスレッドのメッセージを回して待つ。</summary>
+    private static void Wait(Task task)
+    {
+        var frame = new DispatcherFrame();
+        task.ContinueWith(_ => frame.Continue = false, TaskScheduler.Default);
+        Dispatcher.PushFrame(frame);
+        task.GetAwaiter().GetResult();
     }
 
     /// <summary>架空ライブラリの作品（付属の字幕があるもの）を右クリックから操作したときの確認画面を描く。</summary>

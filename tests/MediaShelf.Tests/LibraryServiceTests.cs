@@ -179,7 +179,7 @@ public sealed class LibraryServiceTests : IDisposable
         shell.SearchText = "第2巻";
         var row = Assert.Single(shell.Works);
 
-        shell.OpenCommand.Execute(row);
+        shell.OpenExternalCommand.Execute(row);
         Assert.Equal(Path.Combine(_temp.Combine("E", DemoLibrary.RootName), row.Work.SourcePath), Assert.Single(opened));
     }
 

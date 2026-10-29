@@ -6,6 +6,7 @@
 # -Sort size -Descending: 並べ替えを指定して描く（name|date|added|modified|size|kind）
 # -Demo -Dialog rename|rename-error|delete|tags: 右クリックの名前の変更・削除・タグの編集で出る画面だけを描く（ファイルは変えない）
 # -Favorites / -Tag 名前: お気に入りだけ・そのタグを含む作品に絞り込んで描く
+# -Open タイトルの一部 [-OpenNext N]: その作品をアプリ内のビューアで開いた画面（N 回ページを送る）
 # -Multi: 架空ライブラリの 3 作品を選んだ状態（-Dialog tags / delete でまとめた編集・削除の画面）。-Dialog tag-merge|tag-rename-error: タグ画面の統合・名前の変更
 # 注意: Windows PowerShell 5.1 で日本語を正しく読むため、このファイルは UTF-8（BOM 付き）で保存する。
 param(
@@ -24,7 +25,9 @@ param(
     [switch] $Descending,
     [switch] $Favorites,
     [string] $Tag,
-    [switch] $Multi
+    [switch] $Multi,
+    [string] $Open,
+    [int] $OpenNext = 0
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -45,6 +48,8 @@ $arguments += @('--sort', $Sort)
 if ($Descending) { $arguments += '--desc' }
 if ($Favorites) { $arguments += '--favorites' }
 if ($Multi) { $arguments += '--multi' }
+if ($Open) { $arguments += @('--open', "`"$Open`"") }
+if ($OpenNext -gt 0) { $arguments += @('--open-next', $OpenNext) }
 if ($Tag) { $arguments += @('--tag', "`"$Tag`"") }
 $p = Start-Process -FilePath $exe -ArgumentList $arguments -Wait -PassThru -WindowStyle Hidden
 if ($p.ExitCode -ne 0) { throw "render-snapshot failed (exit $($p.ExitCode))" }
