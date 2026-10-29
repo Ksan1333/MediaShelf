@@ -130,6 +130,8 @@ public sealed partial class ShellViewModel : ObservableObject
         _playerVolume = Math.Clamp(view.PlayerVolume, 0, 100);
         IsInboxPreview = view.InboxPreview;
         AllowPermanentDelete = view.AllowPermanentDelete;
+        InboxMoveImmediately = view.InboxMoveImmediately;
+        ConfirmImmediateMove = view.ConfirmImmediateMove;
         CardWidth = MinCardWidthFor(CardSize);
         ColumnCount = 5;
         SelectedNav = NavItems.First(n => n.IsGallery);
@@ -307,7 +309,8 @@ public sealed partial class ShellViewModel : ObservableObject
     private void SaveSettings() =>
         _settings?.Save(new ViewSettings(CardSize, GroupBy, IsGridView, BlurEnabled, BlurFrom, BlurStrength, RevealOnHover, SortBy, SortDescending,
             _readerOptions.Spread, _readerOptions.RightToLeft, _readerOptions.CoverAlone, _playerVolume,
-            InboxPreview: IsInboxPreview, AllowPermanentDelete: AllowPermanentDelete));
+            InboxPreview: IsInboxPreview, AllowPermanentDelete: AllowPermanentDelete,
+            InboxMoveImmediately: InboxMoveImmediately, ConfirmImmediateMove: ConfirmImmediateMove));
 
     // ---- 並べ替え（§5.3） ----
 
@@ -493,7 +496,10 @@ public sealed partial class ShellViewModel : ObservableObject
             _ = LoadExcludedAsync();
         }
         if (value.IsPlan)
+        {
             _ = RefreshPlanAsync();
+            _ = LoadInterruptedAsync();
+        }
         ApplyFilter();
     }
 

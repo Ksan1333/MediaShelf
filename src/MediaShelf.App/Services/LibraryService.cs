@@ -561,6 +561,64 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
             PresetFolderOf(preset, roots), subfolder, claimed);
     }
 
+    /// <summary>移動の実行に使う部品（テストで空き容量・同じドライブかを差し替える）。</summary>
+    public IMoveEnvironment MoveEnvironment { get; init; } = FileSystemMoveEnvironment.Instance;
+
+    /// <summary>テスト用: 別ドライブへのコピーで 1 ファイルを書き終えるたびに呼ぶ。</summary>
+    public Action<string>? AfterFileCopied { get; init; }
+
+    /// <summary>
+    /// 計画の 1 件を実行する（§5.11 ③〜⑥）。直前に計画を作り直して検査し（保管・ゲーム・未入力・衝突・ドライブ）、
+    /// 実行して、成功したら DB を移動先のルート・パスに付け替えて計画から外す（作品 ID・タグ・手動の値は保つ）。
+    /// busy は再生中・表示中の作品（延期する。ほかのプロセスは終了させない）。結果の Error が null なら成功。
+    /// </summary>
+    public MoveResult ExecuteMove(WorkSummary work, IReadOnlyList<MovePreset> presets, IReadOnlyList<RootStatus> roots,
+        bool busy = false, IProgress<long>? progress = null, CancellationToken cancellationToken = default)
+    {
+        if (journal is null)
+            return new MoveResult("ファイル操作の記録先が設定されていません");
+        if (busy)
+            return new MoveResult("再生中・表示中のため延期しました（閉じてからもう一度実行してください）");
+        var preset = presets.FirstOrDefault(p => p.Id == work.PlannedPresetId);
+        var preview = PreviewOne(work, preset, roots, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+        if (!preview.IsValid)
+            return new MoveResult(preview.Error);
+        var executor = new MoveExecutor(journal, MoveEnvironment) { AfterFileCopied = AfterFileCopied };
+        var result = executor.Execute(preview.Moves, progress, cancellationToken);
+        if (!result.Succeeded)
+            return result;
+
+        var sourceRoot = RootPathOf(work, roots)!;
+        var targetRoot = roots.First(r => r.Root.Id == preset!.RootId).CurrentPath!;
+        var moves = preview.Moves.Select(m => (Path.GetRelativePath(sourceRoot, m.From), Path.GetRelativePath(targetRoot, m.To))).ToList();
+        var newSource = moves[0].Item2;
+        var parsed = CreateNameParser().Parse(newSource, work.Unit);
+        try
+        {
+            store.RelocateWork(work.Id, moves, parsed.Title, parsed.Facts, preset!.RootId);
+            store.SetPlannedMove([work.Id], null);
+        }
+        catch (Exception ex) when (ex is SqliteException or InvalidOperationException)
+        {
+            return new MoveResult(null, $"移動しましたが、DB の更新に失敗しました（再走査で反映されます）: {ex.Message}");
+        }
+        return result;
+    }
+
+    /// <summary>中断した操作（ジャーナルが途中で終わっているもの）。</summary>
+    public IReadOnlyList<InterruptedOperation> FindInterrupted() => journal is null ? [] : JournalRecovery.Find(journal);
+
+    /// <summary>中断した操作の途中のコピーを消して片付ける。</summary>
+    public string? CleanUpInterrupted(InterruptedOperation operation) =>
+        journal is null ? "ファイル操作の記録先が設定されていません" : JournalRecovery.CleanUp(operation, journal);
+
+    /// <summary>中断した操作を確かめたことにする（ファイルには触れない）。</summary>
+    public void ResolveInterrupted(InterruptedOperation operation)
+    {
+        if (journal is not null)
+            JournalRecovery.Resolve(operation, journal);
+    }
+
     // ---- 作品のファイル操作（右クリックの「名前の変更」「削除」） ----
 
     /// <summary>名前の変更を計画する（ファイルはまだ変えない）。プレビューと検証に使う。</summary>

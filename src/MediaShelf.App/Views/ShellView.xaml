@@ -73,7 +73,7 @@
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7BA;" />
                     </MenuItem.Icon>
                 </MenuItem>
-                <!-- 移動先プリセット（§5.10。P3-2）。計画に積むだけで、ファイルはまだ動かさない（実際の移動は P4） -->
+                <!-- 移動先プリセット（§5.10）。計画に積む（P3-2）か、すぐ移す（P4-1） -->
                 <MenuItem Header="移動先を指定（計画に積む）"
                           ItemsSource="{Binding PlacementTarget.Tag.Presets, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                           Visibility="{Binding PlacementTarget.Tag.HasPresets, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}">
@@ -84,6 +84,21 @@
                         <Style TargetType="MenuItem" BasedOn="{StaticResource DarkMenuItem}">
                             <Setter Property="Header" Value="{Binding MenuHeader}" />
                             <Setter Property="Command" Value="{Binding PlanCommand}" />
+                            <Setter Property="CommandParameter" Value="{Binding}" />
+                            <Setter Property="ToolTip" Value="{Binding FolderText}" />
+                        </Style>
+                    </MenuItem.ItemContainerStyle>
+                </MenuItem>
+                <MenuItem Header="すぐ移動（Shift＋番号）"
+                          ItemsSource="{Binding PlacementTarget.Tag.Presets, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                          Visibility="{Binding PlacementTarget.Tag.HasPresets, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8AB;" />
+                    </MenuItem.Icon>
+                    <MenuItem.ItemContainerStyle>
+                        <Style TargetType="MenuItem" BasedOn="{StaticResource DarkMenuItem}">
+                            <Setter Property="Header" Value="{Binding MenuHeader}" />
+                            <Setter Property="Command" Value="{Binding MoveNowCommand}" />
                             <Setter Property="CommandParameter" Value="{Binding}" />
                             <Setter Property="ToolTip" Value="{Binding FolderText}" />
                         </Style>
@@ -756,11 +771,11 @@
                                        Text="ダブルクリックで中身を確認。残した作品は右クリックで受信箱に戻せます" />
                         </StackPanel>
                     </DockPanel>
-                    <!-- 移動先プリセット（1〜9）。押すと移動の計画に積んで受信箱から外す（ファイルはまだ動かさない。P4 で移す） -->
+                    <!-- 移動先プリセット（1〜9）。押すと移動の計画に積んで受信箱から外す。Shift＋番号ですぐ移す（P4-1） -->
                     <DockPanel Margin="0,8,0,0">
                         <Button DockPanel.Dock="Right" Style="{StaticResource FilterButton}" Command="{Binding ToggleInboxPreviewCommand}" Content="{Binding InboxPreviewText}"
                                 ToolTip="選んだ作品を右に大きく出して、1 件ずつ確認する" />
-                        <TextBlock DockPanel.Dock="Left" VerticalAlignment="Center" FontSize="12" Foreground="{StaticResource MutedBrush}" Text="移動先（1〜9）" />
+                        <TextBlock DockPanel.Dock="Left" VerticalAlignment="Center" FontSize="12" Foreground="{StaticResource MutedBrush}" Text="移動先（1〜9。Shift＋番号ですぐ移動）" />
                         <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" FontSize="12" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
                                    Visibility="{Binding HasNoPresets, Converter={StaticResource BoolToVisibility}}"
                                    Text="まだありません。フォルダー画面で移動先のフォルダーを右クリックし、「移動先プリセットにする…」で作れます" />
@@ -1087,6 +1102,17 @@
                         </StackPanel>
                     </Border>
 
+                    <!-- 受信箱と移動（§5.10。P4-1） -->
+                    <Border Style="{StaticResource SettingsCard}">
+                        <StackPanel>
+                            <TextBlock Text="受信箱と移動" Style="{StaticResource SettingsHeading}" />
+                            <TextBlock FontSize="12" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,10" TextWrapping="Wrap"
+                                       Text="受信箱で番号のキー（1〜9）を押したときの動きです。Shift＋番号はその逆になります。すぐ移すときも、衝突の検査・操作の記録・別ドライブの照合は計画の実行と同じです。" />
+                            <CheckBox IsChecked="{Binding InboxMoveImmediately}" Content="1〜9 で計画に積まずにすぐ移す（Shift＋番号で計画に積む）" />
+                            <CheckBox Margin="0,8,0,0" IsChecked="{Binding ConfirmImmediateMove}" Content="すぐ移すときに確認の画面を出す（問題のある作品があるときは必ず出す）" />
+                        </StackPanel>
+                    </Border>
+
                     <!-- 削除（§5.13。P3-3） -->
                     <Border Style="{StaticResource SettingsCard}">
                         <StackPanel>
@@ -1224,12 +1250,41 @@
                 </Grid>
             </DockPanel>
 
-            <!-- 整理の画面（P3-2。仮 UI）: 移動先プリセットと、移動の計画のプレビュー（最終パス・衝突・未入力の検査）。
-                 ファイルはまだ動かさない（実際の移動は P4 のジャーナル・照合の仕組みで行う） -->
+            <!-- 整理の画面（P3-2 / P4-1。仮 UI）: 移動先プリセット、移動の計画のプレビュー（最終パス・衝突・未入力の検査）と実行、中断した操作の復旧 -->
             <ScrollViewer VerticalScrollBarVisibility="Auto" Visibility="{Binding IsPlanPage, Converter={StaticResource BoolToVisibility}}">
                 <StackPanel Margin="32,0,32,24" MaxWidth="1100" HorizontalAlignment="Left">
                     <TextBlock FontSize="12" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
-                               Text="受信箱で番号のキー（1〜9）を押した作品を、移動先といっしょにここで確かめます。今の版は計画とプレビューまでで、ファイルはまだ動きません（実際の移動は次の段階 P4 で、操作の記録と照合の仕組みと一緒に作ります）。" />
+                               Text="受信箱で番号のキー（1〜9）を押した作品を、移動先といっしょにここで確かめてから「計画を実行」で移します。同じ名前のファイルは上書きしません。別ドライブへは、コピーして SHA-256 で照合してから元を消します（照合に失敗したら元を残します）。受信箱で Shift＋番号を押すと、計画に積まずにすぐ移します。" />
+
+                    <!-- 中断した操作（§5.11: 復旧できるもの・手で確かめるものを出す） -->
+                    <Border Margin="0,16,0,0" CornerRadius="10" Padding="14,10" Background="{StaticResource Surface2Brush}"
+                            BorderBrush="{StaticResource WarningBrush}" BorderThickness="1"
+                            Visibility="{Binding HasInterrupted, Converter={StaticResource BoolToVisibility}}">
+                        <StackPanel>
+                            <TextBlock FontWeight="SemiBold" Foreground="{StaticResource WarningBrush}" Text="途中で止まった操作があります" />
+                            <ItemsControl ItemsSource="{Binding Interrupted}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type vm:InterruptedRow}">
+                                        <DockPanel Margin="0,8,0,0">
+                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
+                                                <Button Style="{StaticResource FilterButton}" Content="片付ける" CommandParameter="{Binding}"
+                                                        ToolTip="アプリが作った途中のコピーを消す（元のファイルには触れない）"
+                                                        Visibility="{Binding CanCleanUp, Converter={StaticResource BoolToVisibility}}"
+                                                        Command="{Binding DataContext.CleanUpInterruptedCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                                <Button Margin="8,0,0,0" Style="{StaticResource FilterButton}" Content="確認した" CommandParameter="{Binding}"
+                                                        ToolTip="一覧から外す（ファイルには触れない）"
+                                                        Command="{Binding DataContext.ResolveInterruptedCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                            </StackPanel>
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding Summary}" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock FontSize="12" Foreground="{StaticResource MutedBrush}" Text="{Binding Advice}" TextWrapping="Wrap" />
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
 
                     <TextBlock Margin="0,20,0,8" FontSize="16" FontWeight="SemiBold" Text="移動先プリセット" />
                     <TextBlock Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
@@ -1279,6 +1334,12 @@
                     </ItemsControl>
 
                     <DockPanel Margin="0,20,0,8">
+                        <Button DockPanel.Dock="Right" Margin="8,0,0,0" Style="{StaticResource PrimaryButton}" Content="計画を実行" Command="{Binding ExecutePlanCommand}"
+                                ToolTip="移動できる行を順に移す（確認の画面が出る）"
+                                Visibility="{Binding HasPlan, Converter={StaticResource BoolToVisibility}}" IsEnabled="{Binding IsNotExecuting}" />
+                        <Button DockPanel.Dock="Right" Margin="8,0,0,0" Style="{StaticResource FilterButton}" Content="取り消す" Command="{Binding ExecutePlanCancelCommand}"
+                                ToolTip="移している途中の作品は元のまま残し、残りは計画に残す"
+                                Visibility="{Binding IsExecuting, Converter={StaticResource BoolToVisibility}}" />
                         <Button DockPanel.Dock="Right" Style="{StaticResource FilterButton}" Content="計画をすべて外す" Command="{Binding ClearPlanCommand}"
                                 Visibility="{Binding HasPlan, Converter={StaticResource BoolToVisibility}}" />
                         <TextBlock FontSize="16" FontWeight="SemiBold" Text="移動の計画" VerticalAlignment="Center" />

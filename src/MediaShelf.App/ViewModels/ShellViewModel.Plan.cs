@@ -10,7 +10,7 @@ using MediaShelf.Organizing;
 namespace MediaShelf.App.ViewModels;
 
 /// <summary>移動先プリセットの 1 行（整理の画面・受信箱の帯・右クリックの「移動先を指定」）。</summary>
-public sealed class MovePresetRow(MovePreset preset, string folderText, int plannedCount, ICommand planCommand)
+public sealed class MovePresetRow(MovePreset preset, string folderText, int plannedCount, ICommand planCommand, ICommand? moveNowCommand = null)
 {
     public MovePreset Preset { get; } = preset;
 
@@ -34,6 +34,9 @@ public sealed class MovePresetRow(MovePreset preset, string folderText, int plan
 
     /// <summary>このプリセットで計画に積む（ShellViewModel.PlanMoveCommand）。</summary>
     public ICommand PlanCommand { get; } = planCommand;
+
+    /// <summary>このプリセットへすぐ移す（ShellViewModel.MoveNowCommand）。</summary>
+    public ICommand? MoveNowCommand { get; } = moveNowCommand;
 }
 
 /// <summary>整理の画面の計画の 1 行（移動先のプレビュー）。</summary>
@@ -57,9 +60,12 @@ public sealed class PlanRow(WorkSummary work, string rootName, MovePreset? prese
 
     public bool IsValid => preview.IsValid;
 
+    /// <summary>別ドライブへの移動（コピーして照合してから元を消す）。</summary>
+    public bool IsCrossVolume => preview.IsValid && preview.CrossVolume;
+
     /// <summary>問題があれば理由。なければ「移動できます」（別ドライブなら P4 でのやり方も書く）。</summary>
     public string StateText => preview.Error
-        ?? (preview.CrossVolume ? "別ドライブへの移動（コピーして照合してから元を消します）" : "移動できます")
+        ?? (preview.CrossVolume ? "別ドライブへの移動（コピーして SHA-256 で照合してから元を消します）" : "移動できます")
         + (preview.Moves.Count > 1 ? $"・付属ファイル {preview.Moves.Count - 1} 個も一緒に移します" : "");
 
     public string SizeText => WorkRow.FormatSize(Work.SizeBytes);
@@ -119,7 +125,7 @@ public sealed partial class ShellViewModel
     {
         var counts = _allWorks.Where(w => w.PlannedPresetId is not null)
             .GroupBy(w => w.PlannedPresetId!).ToDictionary(g => g.Key, g => g.Count());
-        Presets = _presets.Select(p => new MovePresetRow(p, PresetFolderText(p), counts.GetValueOrDefault(p.Id), PlanMoveCommand)).ToList();
+        Presets = _presets.Select(p => new MovePresetRow(p, PresetFolderText(p), counts.GetValueOrDefault(p.Id), PlanMoveCommand, MoveNowCommand)).ToList();
     }
 
     private string PresetFolderText(MovePreset preset)
@@ -321,6 +327,7 @@ public sealed partial class ShellViewModel
     {
         var (planned, presets, roots) = PlanInputs();
         ShowPlan(planned, _library.PreviewPlan(planned, presets, roots));
+        LoadInterrupted();
     }
 
     private (IReadOnlyList<WorkSummary>, IReadOnlyList<MovePreset>, IReadOnlyList<RootStatus>) PlanInputs()

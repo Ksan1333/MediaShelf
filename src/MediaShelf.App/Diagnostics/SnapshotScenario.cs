@@ -51,6 +51,13 @@ public static class SnapshotScenario
                         library.SetPlannedMove([Find("夜明けの記録")], anime);
                         library.SetPlannedMove([Find("架空の品番作品")], manga);
                         library.SetPlannedMove([Find("架空の弾幕")], youtube);
+                        // 中断した操作の見本（P4-1）: 別ドライブへのコピーの途中で止まり、途中のコピーが残っている
+                        var from = Path.Combine(root, @"70_youtube\27 旅行\20240105 - 架空の旅行記 [abcDEF12345].mp4");
+                        var to = Path.Combine(root, @"20_anime\20240105 - 架空の旅行記 [abcDEF12345].mp4");
+                        File.WriteAllText(to + Organizing.MoveExecutor.PartialSuffix, "途中まで");
+                        new Organizing.OperationJournal(Path.Combine(data, "journal", "operations.jsonl")).Append(
+                            new Organizing.JournalEntry("demo", new DateTime(2026, 10, 29, 10, 30, 0, DateTimeKind.Utc), "copy-move", "planned",
+                                [new Organizing.PlannedMove(from, to)]));
                     }
                 }
                 // タグとお気に入りの見本（§5.3）

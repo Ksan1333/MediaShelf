@@ -23,6 +23,7 @@ public enum BlurStrength { Weak, Medium, Strong }
 /// マンガの読み方（§5.5）の既定: 右綴じの見開き、表紙は 1 ページだけで表示する。
 /// 再生（§5.4 / §5.6）: 音量（0〜100）を次の再生にも使う。
 /// 受信箱（§5.10）: InboxPreview は 1 件ずつ大きく見るプレビュー。削除（§5.13）: AllowPermanentDelete はアプリ内の完全削除（既定は許可しない）。
+/// 移動（§5.10）: InboxMoveImmediately は受信箱の 1〜9 ですぐ移す（既定は計画に積む）、ConfirmImmediateMove はすぐ移すときに確認する。
 /// 古い設定ファイルに無い項目は既定値になる。
 /// </summary>
 public sealed record ViewSettings(
@@ -41,7 +42,9 @@ public sealed record ViewSettings(
     double PlayerVolume = 100,
     int GroupingVersion = ViewSettings.CurrentGroupingVersion,
     bool InboxPreview = false,
-    bool AllowPermanentDelete = false)
+    bool AllowPermanentDelete = false,
+    bool InboxMoveImmediately = false,
+    bool ConfirmImmediateMove = true)
 {
     /// <summary>
     /// 1: 「おまかせ」のグループを足した版（v0.14.0）。それより前の設定ファイルの「なし」は、

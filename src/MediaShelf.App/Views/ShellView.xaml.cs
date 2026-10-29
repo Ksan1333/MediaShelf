@@ -84,11 +84,11 @@ public partial class ShellView : UserControl
         var typing = Keyboard.FocusedElement is TextBoxBase;
         var folder = shell.IsFolderMode;
         var inbox = shell.IsInboxPage && !typing && shell.SelectedWork is not null;
-        // 受信箱の 1〜9（テンキーも）: 移動先プリセットで移動の計画に積む（P3-2）
-        if (inbox && Keyboard.Modifiers == ModifierKeys.None && PresetNumber(key) is { } number)
+        // 受信箱の 1〜9（テンキーも）: 移動先プリセットで移動の計画に積む（P3-2）。Shift＋番号ですぐ移す（P4-1。設定で逆にできる）
+        if (inbox && Keyboard.Modifiers is ModifierKeys.None or ModifierKeys.Shift && PresetNumber(key) is { } number)
         {
             e.Handled = true;
-            shell.PlanMoveCommand.Execute(number);
+            shell.PresetKey(number, Keyboard.Modifiers == ModifierKeys.Shift);
             return;
         }
         ICommand? command = (Keyboard.Modifiers, key) switch

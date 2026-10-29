@@ -856,10 +856,12 @@ public sealed class CatalogStore(CatalogDatabase database)
     // ---- アプリでのファイル操作の反映 ----
 
     /// <summary>
-    /// 名前の変更を反映する（作品 ID・手動の値・タグは保つ）。moves はルートからの相対パス（フォルダーなら配下も移る）。
-    /// タイトルと自動検出値は新しい名前から作り直す。手動で直したタイトル・項目は変えない。
+    /// 名前の変更・移動を反映する（作品 ID・手動の値・タグは保つ）。moves の From は今のルート、To は targetRootId（null なら今のルート）からの相対パス
+    /// （フォルダーなら配下も移る）。タイトルと自動検出値は新しい名前から作り直す。手動で直したタイトル・項目は変えない。
+    /// 移動先のパスに「見つからない」の古い記録が残っていれば消す（先が空いていることは実行の前に確かめてある）。
     /// </summary>
-    public void RelocateWork(string workId, IReadOnlyList<(string From, string To)> moves, string title, IReadOnlyList<NameFact> facts)
+    public void RelocateWork(string workId, IReadOnlyList<(string From, string To)> moves, string title, IReadOnlyList<NameFact> facts,
+        string? targetRootId = null)
     {
         string Map(string path)
         {
@@ -889,12 +891,21 @@ public sealed class CatalogStore(CatalogDatabase database)
         }
 
         var newSource = Map(sourcePath);
+        var newRoot = targetRootId ?? rootId;
+        using (var stale = Command(connection, transaction, "DELETE FROM works WHERE root_id = $root AND path_key = $key AND id <> $id;"))
+        {
+            stale.Parameters.AddWithValue("$root", newRoot);
+            stale.Parameters.AddWithValue("$key", PathKey(newSource));
+            stale.Parameters.AddWithValue("$id", workId);
+            stale.ExecuteNonQuery();
+        }
         using (var update = Command(connection, transaction, """
-            UPDATE works SET source_path = $path, path_key = $key, thumb_path = $thumb, updated_at = $now,
+            UPDATE works SET root_id = $root, source_path = $path, path_key = $key, thumb_path = $thumb, updated_at = $now,
                 title = CASE WHEN EXISTS (SELECT 1 FROM field_locks WHERE work_id = $id AND field = 'title') THEN title ELSE $title END
             WHERE id = $id;
             """))
         {
+            update.Parameters.AddWithValue("$root", newRoot);
             update.Parameters.AddWithValue("$path", newSource);
             update.Parameters.AddWithValue("$key", PathKey(newSource));
             update.Parameters.AddWithValue("$thumb", thumbPath is null ? DBNull.Value : Map(thumbPath));
@@ -914,16 +925,32 @@ public sealed class CatalogStore(CatalogDatabase database)
             while (reader.Read())
                 assets.Add((reader.GetString(0), reader.GetString(1)));
         }
-        using (var update = Command(connection, transaction, "UPDATE assets SET relative_path = $path, path_key = $key WHERE id = $id;"))
+        using (var update = Command(connection, transaction, """
+            DELETE FROM work_assets WHERE asset_id IN (SELECT id FROM assets WHERE root_id = $root AND path_key = $key AND id <> $id);
+            DELETE FROM assets WHERE root_id = $root AND path_key = $key AND id <> $id;
+            UPDATE assets SET root_id = $root, relative_path = $path, path_key = $key WHERE id = $id;
+            """))
+        using (var unlink = Command(connection, transaction, "DELETE FROM work_assets WHERE work_id = $work AND asset_id = $id;"))
         {
+            update.Parameters.AddWithValue("$root", newRoot);
             var pPath = update.Parameters.Add("$path", SqliteType.Text);
             var pKey = update.Parameters.Add("$key", SqliteType.Text);
             var pId = update.Parameters.Add("$id", SqliteType.Text);
+            unlink.Parameters.AddWithValue("$work", workId);
+            var pUnlinkId = unlink.Parameters.Add("$id", SqliteType.Text);
             foreach (var (id, path) in assets)
             {
                 var mapped = Map(path);
                 if (mapped == path)
+                {
+                    // 別のルートへ移した作品の、移さなかったファイル（名前の違う付属ファイル）は作品から外す（再走査で付け直す）
+                    if (newRoot != rootId)
+                    {
+                        pUnlinkId.Value = id;
+                        unlink.ExecuteNonQuery();
+                    }
                     continue;
+                }
                 pPath.Value = mapped;
                 pKey.Value = PathKey(mapped);
                 pId.Value = id;
@@ -941,9 +968,10 @@ public sealed class CatalogStore(CatalogDatabase database)
                 settings.Add(reader.GetString(0));
         }
         using (var update = Command(connection, transaction,
-            "UPDATE folder_settings SET relative_path = $path, path_key = $key WHERE root_id = $root AND path_key = $old;"))
+            "UPDATE folder_settings SET root_id = $newRoot, relative_path = $path, path_key = $key WHERE root_id = $root AND path_key = $old;"))
         {
             update.Parameters.AddWithValue("$root", rootId);
+            update.Parameters.AddWithValue("$newRoot", newRoot);
             var pPath = update.Parameters.Add("$path", SqliteType.Text);
             var pKey = update.Parameters.Add("$key", SqliteType.Text);
             var pOld = update.Parameters.Add("$old", SqliteType.Text);

@@ -1,0 +1,105 @@
+namespace MediaShelf.Organizing;
+
+/// <summary>
+/// 途中で止まったファイル操作（ジャーナルが planned / copied のまま終わったもの）。Summary は何が起きたか、Advice はどうすればよいか。
+/// CanCleanUp なら、アプリが作った途中のコピー（*.mediashelf-partial）を消して片付けられる（元のファイルには触れない）。
+/// </summary>
+public sealed record InterruptedOperation(JournalEntry Last, string Summary, string Advice, bool CanCleanUp, IReadOnlyList<string> Partials)
+{
+    public string Id => Last.Id;
+}
+
+/// <summary>
+/// 中断した操作の判定と片付け（§5.11「Undo は保証しない。復旧できるもの／手動対応が必要なものを判定して表示する」）。
+/// 片付けたもの・確かめたものは、ジャーナルに resolved を書いて一覧から外す。
+/// </summary>
+public static class JournalRecovery
+{
+    private static readonly HashSet<string> OpenStates = ["planned", "copied"];
+
+    public static IReadOnlyList<InterruptedOperation> Find(OperationJournal journal)
+    {
+        var result = new List<InterruptedOperation>();
+        foreach (var group in journal.ReadAll().GroupBy(e => e.Id))
+        {
+            var last = group.Last();
+            if (OpenStates.Contains(last.State))
+                result.Add(Classify(last));
+        }
+        return result;
+    }
+
+    private static InterruptedOperation Classify(JournalEntry last)
+    {
+        var what = last.Operation switch
+        {
+            "move" => "移動",
+            "copy-move" => "別ドライブへの移動",
+            "rename" => "名前の変更",
+            "recycle" => "ごみ箱への移動",
+            "delete" => "完全削除",
+            "backup" => "バックアップ側への反映",
+            _ => last.Operation,
+        };
+        var first = last.Moves.Count > 0 ? Path.GetFileName(last.Moves[0].From) : "";
+        var summary = $"{last.AtUtc.ToLocalTime():yyyy/MM/dd HH:mm} の{what}「{first}」" + (last.Moves.Count > 1 ? $"ほか {last.Moves.Count - 1} 個" : "");
+        // 名前の変更・ごみ箱・完全削除はルートからの相対パスで書いてあるので、今の状態は再走査で確かめる
+        if (last.Moves.Any(m => !Path.IsPathRooted(m.From)))
+            return new InterruptedOperation(last, summary, "途中で止まりました。再走査すると今の状態が一覧に反映されます。確かめたら「確認した」を押してください。", false, []);
+
+        var partials = last.Moves.Select(m => m.To + MoveExecutor.PartialSuffix).Where(Exists).ToList();
+        var fromCount = last.Moves.Count(m => Exists(m.From));
+        var toCount = last.Moves.Count(m => Exists(m.To));
+        var all = last.Moves.Count;
+        string advice;
+        var canCleanUp = false;
+        if (partials.Count > 0 && fromCount == all)
+        {
+            advice = "コピーの途中で止まりました。元のファイルは残っています。「片付ける」で途中のコピーを消します。";
+            canCleanUp = true;
+        }
+        else if (fromCount == all && toCount == 0)
+            advice = "始まる前に止まりました。何も変わっていません。";
+        else if (toCount == all && fromCount == 0)
+            advice = "移動は済んでいました。再走査すると一覧に反映されます。";
+        else if (last.State == "copied" && toCount == all && fromCount == all)
+            advice = "コピーと照合は済み、元も残っています。どちらを残すか確かめてから、不要な方を手で消してください。";
+        else
+            advice = $"一部だけ済んでいます（元 {fromCount}/{all}・先 {toCount}/{all}" + (partials.Count > 0 ? $"・途中のコピー {partials.Count}" : "") + "）。エクスプローラーで確かめてください。";
+        return new InterruptedOperation(last, summary, advice, canCleanUp, partials);
+    }
+
+    /// <summary>途中のコピーを消して片付ける（元が残っているときだけ）。消せなかったら理由。</summary>
+    public static string? CleanUp(InterruptedOperation operation, OperationJournal journal)
+    {
+        if (!operation.CanCleanUp)
+            return "自動では片付けられません";
+        if (operation.Last.Moves.Any(m => !Exists(m.From)))
+            return "元のファイルが見つからないので、途中のコピーは消しません";
+        var failed = new List<string>();
+        foreach (var partial in operation.Partials.Where(p => p.EndsWith(MoveExecutor.PartialSuffix, StringComparison.Ordinal)))
+        {
+            try
+            {
+                if (Directory.Exists(partial))
+                    Directory.Delete(partial, recursive: true);
+                else if (File.Exists(partial))
+                    File.Delete(partial);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                failed.Add(partial);
+            }
+        }
+        if (failed.Count > 0)
+            return $"途中のコピーを消せませんでした: {string.Join("、", failed)}";
+        Resolve(operation, journal, "途中のコピーを消しました");
+        return null;
+    }
+
+    /// <summary>確かめたことにして一覧から外す（ファイルには触れない）。</summary>
+    public static void Resolve(InterruptedOperation operation, OperationJournal journal, string note = "確認しました") =>
+        journal.Append(operation.Last with { AtUtc = DateTime.UtcNow, State = "resolved", Error = note });
+
+    private static bool Exists(string path) => File.Exists(path) || Directory.Exists(path);
+}
