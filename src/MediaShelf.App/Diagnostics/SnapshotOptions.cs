@@ -8,6 +8,7 @@ namespace MediaShelf.App.Diagnostics;
 /// コマンドライン: --render-snapshot &lt;out.png&gt; [--size 1280x800] [--scale 1.0] [--demo]
 /// [--card-size small|medium|large] [--group-by none|kind|folder|root] [--list]
 /// [--page サイドバーの項目名（例: 設定・フォルダー）] [--folder フォルダー画面で開く場所（最初のルートからの相対パス。"." はルートの一番上）]
+/// [--sort name|date|added|modified|size|kind] [--desc]
 /// [--dialog rename|rename-error|delete（--demo の作品で、右クリックから開く確認画面を描く）]
 /// </summary>
 public sealed record SnapshotOptions(string OutputPath, int Width, int Height, double Scale, bool Demo = false)
@@ -21,6 +22,8 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
     public string? Page { get; init; }
     public string? Folder { get; init; }
     public string? Dialog { get; init; }
+    public SortBy SortBy { get; init; } = SortBy.Name;
+    public bool SortDescending { get; init; }
 
     public static readonly IReadOnlyList<string> Dialogs = ["rename", "rename-error", "delete"];
 
@@ -32,7 +35,8 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
         string? output = null;
         int width = DefaultWidth, height = DefaultHeight;
         double scale = 1.0;
-        bool demo = false, list = false;
+        bool demo = false, list = false, desc = false;
+        var sortBy = SortBy.Name;
         var cardSize = CardSize.Medium;
         var groupBy = GroupBy.None;
         string? page = null, folder = null, dialog = null;
@@ -40,13 +44,14 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
         for (var i = 0; i < args.Count; i++)
         {
             var name = args[i];
-            if (name is "--demo" or "--list")
+            if (name is "--demo" or "--list" or "--desc")
             {
                 demo |= name == "--demo";
                 list |= name == "--list";
+                desc |= name == "--desc";
                 continue;
             }
-            if (name is not ("--render-snapshot" or "--size" or "--scale" or "--card-size" or "--group-by" or "--page" or "--folder" or "--dialog"))
+            if (name is not ("--render-snapshot" or "--size" or "--scale" or "--card-size" or "--group-by" or "--page" or "--folder" or "--dialog" or "--sort"))
                 continue;
 
             var value = i + 1 < args.Count ? args[++i] : null;
@@ -59,6 +64,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
                 "--page" => (page = value).Length > 0,
                 "--folder" => (folder = value) is not null,
                 "--dialog" => Dialogs.Contains(dialog = value),
+                "--sort" => Enum.TryParse(value, ignoreCase: true, out sortBy) && Enum.IsDefined(sortBy),
                 _ => double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out scale) && scale is > 0 and <= 4,
             };
             if (!ok)
@@ -69,7 +75,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
         }
 
         if (output is not null)
-            options = new SnapshotOptions(Path.GetFullPath(output), width, height, scale, demo) { CardSize = cardSize, GroupBy = groupBy, List = list, Page = page, Folder = folder, Dialog = dialog };
+            options = new SnapshotOptions(Path.GetFullPath(output), width, height, scale, demo) { CardSize = cardSize, GroupBy = groupBy, List = list, Page = page, Folder = folder, Dialog = dialog, SortBy = sortBy, SortDescending = desc };
         return true;
     }
 

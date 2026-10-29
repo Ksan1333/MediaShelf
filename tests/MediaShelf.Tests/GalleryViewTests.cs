@@ -269,6 +269,71 @@ public sealed class GalleryViewTests : IDisposable
         Assert.False(shell.Patterns.Single(p => p.Id == "P5").IsEnabled);
     }
 
+    [Fact]
+    public void SortBySize_Descending_AndBackToName()
+    {
+        var shell = Shell();
+        var byName = shell.Works.Select(w => w.Work.Id).ToList();
+
+        shell.SetSortByCommand.Execute(SortBy.Size);
+        shell.SortDescendingOrderCommand.Execute(null);
+
+        Assert.Equal(shell.Works.Select(w => w.Work.SizeBytes).OrderDescending(), shell.Works.Select(w => w.Work.SizeBytes));
+        Assert.Equal("容量（降順）", shell.SortLabel);
+
+        shell.SetSortByCommand.Execute(SortBy.Name);
+        Assert.Equal(byName.AsEnumerable().Reverse(), shell.Works.Select(w => w.Work.Id));
+        shell.SortAscendingCommand.Execute(null);
+        Assert.Equal(byName, shell.Works.Select(w => w.Work.Id));
+    }
+
+    [Fact]
+    public void SortByDate_PutsUndatedLast_InBothDirections()
+    {
+        var shell = Shell();
+        foreach (var descending in new[] { false, true })
+        {
+            shell.SortDescending = descending;
+            shell.SortBy = SortBy.Date;
+            var dates = shell.Works.Select(w => w.DateText).ToList();
+            var dated = dates.TakeWhile(d => d.Length > 0).ToList();
+            Assert.All(dates.Skip(dated.Count), d => Assert.Equal("", d));
+            Assert.Equal(descending ? dated.OrderDescending(StringComparer.Ordinal) : dated.Order(StringComparer.Ordinal), dated);
+            Assert.NotEmpty(dated);
+        }
+    }
+
+    [Fact]
+    public void SortApplies_WithinGroups_AndToFolders()
+    {
+        var shell = Shell();
+        shell.SortBy = SortBy.Size;
+        shell.SortDescending = true;
+        shell.GroupBy = GroupBy.Kind;
+        foreach (var group in shell.Works.GroupBy(w => w.GroupLabel))
+            Assert.Equal(group.Select(w => w.Work.SizeBytes).OrderDescending(), group.Select(w => w.Work.SizeBytes));
+
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsFolderBrowser);
+        OpenFolder(shell, DemoLibrary.RootName);
+        var folders = shell.Items.OfType<FolderItem>().ToList();
+        Assert.Equal(folders.Select(f => f.SizeBytes).OrderDescending(), folders.Select(f => f.SizeBytes));
+        Assert.All(shell.Items.Take(folders.Count), i => Assert.IsType<FolderItem>(i)); // フォルダーが先
+    }
+
+    [Fact]
+    public void SortSettings_AreRemembered()
+    {
+        var store = new ViewSettingsStore(_temp.Combine("data", "settings.json"));
+        var first = Shell(store);
+        first.SetSortByCommand.Execute(SortBy.Added);
+        first.SortDescendingOrderCommand.Execute(null);
+
+        var second = Shell(store);
+        Assert.Equal((SortBy.Added, true), (second.SortBy, second.SortDescending));
+        Assert.All(_library.ListWorks(), w => Assert.NotEqual(default, w.CreatedAt));
+        Assert.All(_library.ListWorks(), w => Assert.NotNull(w.ModifiedAt));
+    }
+
     private sealed class NullOpener : IFileOpener    {
         public OpenResult Open(string fullPath) => OpenResult.Opened;
 

@@ -50,6 +50,13 @@ public sealed class SnapshotOptionsTests
         Assert.Equal("rename-error", options!.Dialog);
     }
 
+    [Fact]
+    public void ParsesSort()
+    {
+        Assert.True(SnapshotOptions.TryParse(["--render-snapshot", "out.png", "--sort", "size", "--desc"], out var options, out _));
+        Assert.Equal((SortBy.Size, true), (options!.SortBy, options.SortDescending));
+    }
+
     [Theory]
     [InlineData("--render-snapshot")]
     [InlineData("--render-snapshot", "a.png", "--size", "abc")]
@@ -57,6 +64,7 @@ public sealed class SnapshotOptionsTests
     [InlineData("--render-snapshot", "a.png", "--card-size", "huge")]
     [InlineData("--render-snapshot", "a.png", "--group-by", "9")]
     [InlineData("--render-snapshot", "a.png", "--dialog", "open")]
+    [InlineData("--render-snapshot", "a.png", "--sort", "random")]
     public void InvalidArguments_Fail(params string[] args)
     {
         Assert.False(SnapshotOptions.TryParse(args, out _, out var error));

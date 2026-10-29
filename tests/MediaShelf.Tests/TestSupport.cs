@@ -25,10 +25,22 @@ internal sealed class TempDirectory : IDisposable
         return full;
     }
 
+    /// <summary>画面の切り替えで裏の読み込み（設定画面のパターン等）が DB を開いたままのことがあるので、少し待って再試行する。</summary>
     public void Dispose()
     {
-        if (Directory.Exists(Path))
-            Directory.Delete(Path, recursive: true);
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                if (Directory.Exists(Path))
+                    Directory.Delete(Path, recursive: true);
+                return;
+            }
+            catch (IOException) when (attempt < 20)
+            {
+                Thread.Sleep(100);
+            }
+        }
     }
 }
 

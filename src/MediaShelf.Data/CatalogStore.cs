@@ -631,7 +631,9 @@ public sealed class CatalogStore(CatalogDatabase database)
         using var command = Command(connection, null, """
             SELECT w.id, w.root_id, w.source_path, w.unit, w.kind, w.title, w.age_rating, w.needs_review,
                    w.detect_reason, w.availability, w.size_bytes, w.updated_at, w.thumb_path, w.thumb_mode,
-                   EXISTS (SELECT 1 FROM field_locks l WHERE l.work_id = w.id AND l.field = 'age_rating')
+                   EXISTS (SELECT 1 FROM field_locks l WHERE l.work_id = w.id AND l.field = 'age_rating'),
+                   w.created_at,
+                   (SELECT MAX(a.modified_at) FROM work_assets wa JOIN assets a ON a.id = wa.asset_id WHERE wa.work_id = w.id)
             FROM works w JOIN library_roots r ON r.id = w.root_id
             WHERE r.enabled = 1;
             """);
@@ -659,6 +661,8 @@ public sealed class CatalogStore(CatalogDatabase database)
             {
                 Facts = facts.TryGetValue(id, out var list) ? list : [],
                 AgeRatingIsManual = reader.GetInt64(14) != 0,
+                CreatedAt = ParseUtc(reader.GetString(15)),
+                ModifiedAt = reader.IsDBNull(16) ? null : ParseUtc(reader.GetString(16)),
             });
         }
         works.Sort((a, b) => NaturalStringComparer.Instance.Compare(a.Title, b.Title));

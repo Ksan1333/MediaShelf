@@ -3,6 +3,7 @@
 # -Demo: 一時フォルダーに架空ライブラリを作って走査し、その一覧を描く（ユーザーの DB には触れない）
 # -CardSize small|medium|large / -GroupBy none|kind|folder|root / -List: 表示設定を指定して描く
 # -Page 設定 / -Page フォルダー -Folder 40_voice: サイドバーの項目（とフォルダー画面の場所）を指定して描く
+# -Sort size -Descending: 並べ替えを指定して描く（name|date|added|modified|size|kind）
 # -Demo -Dialog rename|rename-error|delete: 右クリックの名前の変更・削除で出る確認画面だけを描く（ファイルは変えない）
 # 注意: Windows PowerShell 5.1 で日本語を正しく読むため、このファイルは UTF-8（BOM 付き）で保存する。
 param(
@@ -16,7 +17,9 @@ param(
     [switch] $List,
     [string] $Page,
     [string] $Folder,
-    [ValidateSet('rename', 'rename-error', 'delete')] [string] $Dialog
+    [ValidateSet('rename', 'rename-error', 'delete')] [string] $Dialog,
+    [ValidateSet('name', 'date', 'added', 'modified', 'size', 'kind')] [string] $Sort = 'name',
+    [switch] $Descending
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -33,6 +36,8 @@ if ($List) { $arguments += '--list' }
 if ($Page) { $arguments += @('--page', $Page) }
 if ($Folder) { $arguments += @('--folder', "`"$Folder`"") }
 if ($Dialog) { $arguments += @('--dialog', $Dialog) }
+$arguments += @('--sort', $Sort)
+if ($Descending) { $arguments += '--desc' }
 $p = Start-Process -FilePath $exe -ArgumentList $arguments -Wait -PassThru -WindowStyle Hidden
 if ($p.ExitCode -ne 0) { throw "render-snapshot failed (exit $($p.ExitCode))" }
 Write-Output $out

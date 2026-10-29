@@ -48,6 +48,8 @@ public static class SnapshotScenario
             shell.CardSize = options.CardSize;
             shell.GroupBy = options.GroupBy;
             shell.IsGridView = !options.List;
+            shell.SortBy = options.SortBy;
+            shell.SortDescending = options.SortDescending;
             shell.Reload();
             if (options.Page is { } page)
             {

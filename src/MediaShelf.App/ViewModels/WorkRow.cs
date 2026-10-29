@@ -40,6 +40,7 @@ public sealed class FolderItem(FolderLocation location, string name, int count, 
     public override bool IsFolder => true;
     public override string SizeText => WorkRow.FormatSize(sizeBytes);
     public int Count => count;
+    public long SizeBytes => sizeBytes;
     public override string Reason => $"{count:N0} 件";
 
     /// <summary>件数・容量に、保管と年齢区分（未分類以外）を添える。</summary>

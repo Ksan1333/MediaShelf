@@ -65,6 +65,12 @@ public sealed record WorkSummary(
     /// <summary>項目の最初の値（作者など）。</summary>
     public string? FirstFact(string field) => Facts.FirstOrDefault(f => f.Field == field)?.Value;
 
+    /// <summary>ライブラリに登録した日時（並べ替えの「追加日」）。</summary>
+    public DateTime CreatedAt { get; init; }
+
+    /// <summary>作品のファイルの最新の更新日時（並べ替えの「更新日」）。ファイルの記録がなければ null。</summary>
+    public DateTime? ModifiedAt { get; init; }
+
     /// <summary>作品に直接付けた年齢区分か（false なら AgeRating は使わず、フォルダーの既定を受け継ぐ）。</summary>
     public bool AgeRatingIsManual { get; init; }
 

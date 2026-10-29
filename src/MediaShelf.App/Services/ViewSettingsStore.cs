@@ -11,6 +11,9 @@ public enum CardSize { Small, Medium, Large }
 /// <summary>一覧のグループ化の基準。</summary>
 public enum GroupBy { None, Kind, Folder, Root }
 
+/// <summary>並べ替えの基準（§5.3。最終利用日はアプリ内で開けるようになってから）。</summary>
+public enum SortBy { Name, Date, Added, Modified, Size, Kind }
+
 /// <summary>ぼかしの強さ。</summary>
 public enum BlurStrength { Weak, Medium, Strong }
 
@@ -26,7 +29,9 @@ public sealed record ViewSettings(
     bool BlurEnabled = true,
     AgeRating BlurFrom = AgeRating.R18,
     BlurStrength BlurStrength = BlurStrength.Medium,
-    bool RevealOnHover = true);
+    bool RevealOnHover = true,
+    SortBy SortBy = SortBy.Name,
+    bool SortDescending = false);
 
 /// <summary>表示設定を JSON ファイルに保存する。読めない・壊れている場合は既定値を使う。</summary>
 public sealed class ViewSettingsStore(string path)

@@ -107,6 +107,8 @@ public sealed partial class ShellViewModel : ObservableObject
         BlurFrom = view.BlurFrom;
         BlurStrength = view.BlurStrength;
         RevealOnHover = view.RevealOnHover;
+        SortBy = view.SortBy;
+        SortDescending = view.SortDescending;
         CardWidth = MinCardWidthFor(CardSize);
         ColumnCount = 5;
         SelectedNav = NavItems.First(n => n.IsGallery);
@@ -275,7 +277,83 @@ public sealed partial class ShellViewModel : ObservableObject
     }
 
     private void SaveSettings() =>
-        _settings?.Save(new ViewSettings(CardSize, GroupBy, IsGridView, BlurEnabled, BlurFrom, BlurStrength, RevealOnHover));
+        _settings?.Save(new ViewSettings(CardSize, GroupBy, IsGridView, BlurEnabled, BlurFrom, BlurStrength, RevealOnHover, SortBy, SortDescending));
+
+    // ---- 並べ替え（§5.3） ----
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SortLabel))]
+    public partial SortBy SortBy { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SortLabel), nameof(IsSortAscending))]
+    public partial bool SortDescending { get; set; }
+
+    public bool IsSortAscending => !SortDescending;
+
+    partial void OnSortByChanged(SortBy value) => OnSortChanged();
+    partial void OnSortDescendingChanged(bool value) => OnSortChanged();
+
+    private void OnSortChanged()
+    {
+        ApplyFilter();
+        SaveSettings();
+    }
+
+    public string SortLabel => SortBy switch
+    {
+        SortBy.Date => "日付（投稿日・発行日）",
+        SortBy.Added => "追加日",
+        SortBy.Modified => "更新日",
+        SortBy.Size => "容量",
+        SortBy.Kind => "種類",
+        _ => "名前",
+    } + (SortDescending ? "（降順）" : "（昇順）");
+
+    [RelayCommand]
+    private void SetSortBy(SortBy sortBy) => SortBy = sortBy;
+
+    [RelayCommand]
+    private void SortAscending() => SortDescending = false;
+
+    [RelayCommand]
+    private void SortDescendingOrder() => SortDescending = true;
+
+    /// <summary>
+    /// 作品を並べ替える。同じ値ならタイトルの自然順。日付のない作品は、昇順・降順とも後ろに置く。
+    /// グループ化はこの後に安定な並べ替えで行うので、グループ内もこの順になる。
+    /// </summary>
+    private List<WorkRow> Sort(IEnumerable<WorkRow> rows)
+    {
+        var list = rows.ToList();
+        var sign = SortDescending ? -1 : 1;
+        int ByTitle(WorkRow a, WorkRow b) => NaturalStringComparer.Instance.Compare(a.Title, b.Title);
+        Comparison<WorkRow> compare = SortBy switch
+        {
+            SortBy.Date => (a, b) => (a.DateText.Length == 0, b.DateText.Length == 0) switch
+            {
+                (true, false) => 1,
+                (false, true) => -1,
+                _ => sign * string.CompareOrdinal(a.DateText, b.DateText) is var c and not 0 ? c : ByTitle(a, b),
+            },
+            SortBy.Added => (a, b) => sign * a.Work.CreatedAt.CompareTo(b.Work.CreatedAt) is var c and not 0 ? c : ByTitle(a, b),
+            SortBy.Modified => (a, b) => sign * (a.Work.ModifiedAt ?? a.Work.CreatedAt).CompareTo(b.Work.ModifiedAt ?? b.Work.CreatedAt) is var c and not 0 ? c : ByTitle(a, b),
+            SortBy.Size => (a, b) => sign * a.Work.SizeBytes.CompareTo(b.Work.SizeBytes) is var c and not 0 ? c : ByTitle(a, b),
+            SortBy.Kind => (a, b) => sign * Array.IndexOf(KindOrder, a.Kind).CompareTo(Array.IndexOf(KindOrder, b.Kind)) is var c and not 0 ? c : ByTitle(a, b),
+            _ => (a, b) => sign * ByTitle(a, b),
+        };
+        list.Sort(compare);
+        return list;
+    }
+
+    /// <summary>フォルダーは名前か容量で並べる（ほかの基準では名前の昇順。エクスプローラーと同じくフォルダーが先）。</summary>
+    private IEnumerable<FolderItem> SortFolders(IEnumerable<FolderItem> folders) => (SortBy, SortDescending) switch
+    {
+        (SortBy.Size, false) => folders.OrderBy(f => f.SizeBytes).ThenBy(f => f.Title, NaturalStringComparer.Instance),
+        (SortBy.Size, true) => folders.OrderByDescending(f => f.SizeBytes).ThenBy(f => f.Title, NaturalStringComparer.Instance),
+        (SortBy.Name, true) => folders.OrderByDescending(f => f.Title, NaturalStringComparer.Instance),
+        _ => folders.OrderBy(f => f.Title, NaturalStringComparer.Instance),
+    };
 
     // ---- ぼかし（§5.9） ----
 
@@ -460,7 +538,7 @@ public sealed partial class ShellViewModel : ObservableObject
             rows.Add(new CardRow(items.Skip(i).Take(columns).ToArray()));
     }
 
-    /// <summary>絞り込み結果をグループ順に並べ替える。グループ内はタイトルの自然順（DB の順）のまま。</summary>
+    /// <summary>絞り込み結果をグループ順に並べ替える。グループ内は並べ替えの設定の順のまま（安定な並べ替え）。</summary>
     private void ApplyGrouping()
     {
         foreach (var row in _filtered)
@@ -531,7 +609,7 @@ public sealed partial class ShellViewModel : ObservableObject
         else
         {
             _folders = [];
-            _filtered = matched.ToList();
+            _filtered = Sort(matched);
         }
         ApplyGrouping();
     }
@@ -589,7 +667,7 @@ public sealed partial class ShellViewModel : ObservableObject
             names.TryAdd(folder, _location.RootId is null ? row.RootName : Path.GetFileName(folder));
         }
 
-        _folders = folders
+        var items = folders
             .Select(f =>
             {
                 var location = _location.RootId is null ? new FolderLocation(f.Key, "") : new FolderLocation(_location.RootId, f.Key);
@@ -600,10 +678,9 @@ public sealed partial class ShellViewModel : ObservableObject
                     InheritedPolicy = location.Path.Length == 0 ? FolderPolicy.Default
                         : _policies.Resolve(rootId, Path.GetDirectoryName(location.Path) ?? ""),
                 };
-            })
-            .OrderBy(f => f.Title, NaturalStringComparer.Instance)
-            .ToList();
-        _filtered = works;
+            });
+        _folders = SortFolders(items).ToList();
+        _filtered = Sort(works);
         UpdateBreadcrumbs();
     }
 

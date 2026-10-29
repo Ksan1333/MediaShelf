@@ -331,6 +331,27 @@
                     <MenuItem Header="詳細（リスト）" Command="{Binding ShowListCommand}"
                               IsChecked="{Binding ViewMode, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=Details}" />
                 </MenuItem>
+                <!-- 並べ替え（§5.3）。グループで表示しているときは、グループ内の順になる -->
+                <MenuItem Header="並べ替え">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8CB;" />
+                    </MenuItem.Icon>
+                    <MenuItem Header="名前" Command="{Binding SetSortByCommand}" CommandParameter="{x:Static svc:SortBy.Name}"
+                              IsChecked="{Binding SortBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:SortBy.Name}}" />
+                    <MenuItem Header="日付（投稿日・発行日）" Command="{Binding SetSortByCommand}" CommandParameter="{x:Static svc:SortBy.Date}"
+                              IsChecked="{Binding SortBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:SortBy.Date}}" />
+                    <MenuItem Header="追加日" Command="{Binding SetSortByCommand}" CommandParameter="{x:Static svc:SortBy.Added}"
+                              IsChecked="{Binding SortBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:SortBy.Added}}" />
+                    <MenuItem Header="更新日" Command="{Binding SetSortByCommand}" CommandParameter="{x:Static svc:SortBy.Modified}"
+                              IsChecked="{Binding SortBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:SortBy.Modified}}" />
+                    <MenuItem Header="容量" Command="{Binding SetSortByCommand}" CommandParameter="{x:Static svc:SortBy.Size}"
+                              IsChecked="{Binding SortBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:SortBy.Size}}" />
+                    <MenuItem Header="種類" Command="{Binding SetSortByCommand}" CommandParameter="{x:Static svc:SortBy.Kind}"
+                              IsChecked="{Binding SortBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:SortBy.Kind}}" />
+                    <Separator />
+                    <MenuItem Header="昇順" Command="{Binding SortAscendingCommand}" IsChecked="{Binding IsSortAscending, Mode=OneWay}" />
+                    <MenuItem Header="降順" Command="{Binding SortDescendingOrderCommand}" IsChecked="{Binding SortDescending, Mode=OneWay}" />
+                </MenuItem>
                 <MenuItem Header="グループで表示">
                     <MenuItem.Icon>
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xF168;" />
@@ -652,8 +673,23 @@
                                 <Button Style="{StaticResource GhostButton}" Content="フォルダー" Margin="8,0,0,0" Command="{Binding SetGroupByCommand}" CommandParameter="{x:Static svc:GroupBy.Folder}" />
                                 <Button Style="{StaticResource GhostButton}" Content="ルート" Margin="8,0,0,0" Command="{Binding SetGroupByCommand}" CommandParameter="{x:Static svc:GroupBy.Root}" />
                             </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                <TextBlock Text="並べ替え" Width="90" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
+                                <Button Style="{StaticResource GhostButton}" Content="名前" Command="{Binding SetSortByCommand}" CommandParameter="{x:Static svc:SortBy.Name}" />
+                                <Button Style="{StaticResource GhostButton}" Content="日付" Margin="8,0,0,0" Command="{Binding SetSortByCommand}" CommandParameter="{x:Static svc:SortBy.Date}" />
+                                <Button Style="{StaticResource GhostButton}" Content="追加日" Margin="8,0,0,0" Command="{Binding SetSortByCommand}" CommandParameter="{x:Static svc:SortBy.Added}" />
+                                <Button Style="{StaticResource GhostButton}" Content="更新日" Margin="8,0,0,0" Command="{Binding SetSortByCommand}" CommandParameter="{x:Static svc:SortBy.Modified}" />
+                                <Button Style="{StaticResource GhostButton}" Content="容量" Margin="8,0,0,0" Command="{Binding SetSortByCommand}" CommandParameter="{x:Static svc:SortBy.Size}" />
+                                <Button Style="{StaticResource GhostButton}" Content="種類" Margin="8,0,0,0" Command="{Binding SetSortByCommand}" CommandParameter="{x:Static svc:SortBy.Kind}" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                <TextBlock Text="順序" Width="90" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
+                                <Button Style="{StaticResource GhostButton}" Content="昇順" Command="{Binding SortAscendingCommand}" />
+                                <Button Style="{StaticResource GhostButton}" Content="降順" Margin="8,0,0,0" Command="{Binding SortDescendingOrderCommand}" />
+                            </StackPanel>
                             <TextBlock Margin="0,10,0,0" FontSize="12" Foreground="{StaticResource MutedBrush}">
                                 <Run Text="今の設定: " /><Run Text="{Binding ViewModeLabel, Mode=OneWay}" /><Run Text=" ／ グループ: " /><Run Text="{Binding GroupByLabel, Mode=OneWay}" />
+                                <Run Text=" ／ 並べ替え: " /><Run Text="{Binding SortLabel, Mode=OneWay}" />
                             </TextBlock>
                         </StackPanel>
                     </Border>
