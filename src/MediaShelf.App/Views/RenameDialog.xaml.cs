@@ -1,4 +1,4 @@
-﻿using System.Windows;
+using System.Windows;
 using System.Windows.Controls;
 using MediaShelf.App.Services;
 
@@ -31,6 +31,8 @@ public partial class RenameDialog : Window
         ErrorText.Text = result.Error ?? "";
         ErrorText.Visibility = string.IsNullOrEmpty(result.Error) ? Visibility.Collapsed : Visibility.Visible;
         PreviewList.ItemsSource = result.Lines;
+        // 名前が使えないときなど、変える項目がなければ一覧の枠ごと隠す
+        PreviewLabel.Visibility = PreviewPanel.Visibility = result.Lines.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         OkButton.IsEnabled = result.Error is null;
     }
 

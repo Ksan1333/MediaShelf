@@ -8,6 +8,7 @@ namespace MediaShelf.App.Diagnostics;
 /// コマンドライン: --render-snapshot &lt;out.png&gt; [--size 1280x800] [--scale 1.0] [--demo]
 /// [--card-size small|medium|large] [--group-by none|kind|folder|root] [--list]
 /// [--page サイドバーの項目名（例: 設定・フォルダー）] [--folder フォルダー画面で開く場所（最初のルートからの相対パス）]
+/// [--dialog rename|rename-error|delete（--demo の作品で、右クリックから開く確認画面を描く）]
 /// </summary>
 public sealed record SnapshotOptions(string OutputPath, int Width, int Height, double Scale, bool Demo = false)
 {
@@ -19,6 +20,9 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
     public bool List { get; init; }
     public string? Page { get; init; }
     public string? Folder { get; init; }
+    public string? Dialog { get; init; }
+
+    public static readonly IReadOnlyList<string> Dialogs = ["rename", "rename-error", "delete"];
 
     /// <summary>引数を解釈する。スナップショット指定がなければ options を null にして true を返す。</summary>
     public static bool TryParse(IReadOnlyList<string> args, out SnapshotOptions? options, out string? error)
@@ -31,7 +35,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
         bool demo = false, list = false;
         var cardSize = CardSize.Medium;
         var groupBy = GroupBy.None;
-        string? page = null, folder = null;
+        string? page = null, folder = null, dialog = null;
 
         for (var i = 0; i < args.Count; i++)
         {
@@ -42,7 +46,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
                 list |= name == "--list";
                 continue;
             }
-            if (name is not ("--render-snapshot" or "--size" or "--scale" or "--card-size" or "--group-by" or "--page" or "--folder"))
+            if (name is not ("--render-snapshot" or "--size" or "--scale" or "--card-size" or "--group-by" or "--page" or "--folder" or "--dialog"))
                 continue;
 
             var value = i + 1 < args.Count ? args[++i] : null;
@@ -54,6 +58,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
                 "--group-by" => Enum.TryParse(value, ignoreCase: true, out groupBy) && Enum.IsDefined(groupBy),
                 "--page" => (page = value).Length > 0,
                 "--folder" => (folder = value) is not null,
+                "--dialog" => Dialogs.Contains(dialog = value),
                 _ => double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out scale) && scale is > 0 and <= 4,
             };
             if (!ok)
@@ -64,7 +69,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
         }
 
         if (output is not null)
-            options = new SnapshotOptions(Path.GetFullPath(output), width, height, scale, demo) { CardSize = cardSize, GroupBy = groupBy, List = list, Page = page, Folder = folder };
+            options = new SnapshotOptions(Path.GetFullPath(output), width, height, scale, demo) { CardSize = cardSize, GroupBy = groupBy, List = list, Page = page, Folder = folder, Dialog = dialog };
         return true;
     }
 

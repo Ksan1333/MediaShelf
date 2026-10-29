@@ -1,0 +1,60 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Documents;
+using MediaShelf.App.Services;
+using MediaShelf.App.Views;
+
+namespace MediaShelf.App.Diagnostics;
+
+/// <summary>
+/// 画面書き出し用のダイアログ。アプリが実際に渡す見出し・一覧で確認画面を組み立てて覚え、
+/// 表示はせずにキャンセルを返す（ファイルは変えない）。描画は <see cref="Render"/> で行う。
+/// </summary>
+internal sealed class SnapshotDialogs(string? renameTo) : IDialogService
+{
+    public Window? Captured { get; private set; }
+
+    public string? PickFolder(string title) => null;
+
+    public string? PromptRename(string heading, string currentName, string? extension, Func<string, RenamePreview> preview)
+    {
+        var dialog = new RenameDialog(heading, currentName, extension, preview);
+        if (renameTo is not null)
+            dialog.NameBox.Text = renameTo; // 入力したあとの状態（プレビューと検証の結果）を描く
+        Captured = dialog;
+        return null;
+    }
+
+    public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText)
+    {
+        Captured = new ConfirmDialog(heading, message, details, confirmText);
+        return false;
+    }
+
+    /// <summary>
+    /// ウィンドウの中身を取り出し、ウィンドウの背景・文字の設定を引き継いだ枠に入れて描く。
+    /// Windows が描くタイトルバーは含まない。
+    /// </summary>
+    public static FrameworkElement Render(Window dialog, out int width, out int height)
+    {
+        var content = (UIElement)dialog.Content;
+        dialog.Content = null;
+        var host = new Border
+        {
+            Background = dialog.Background,
+            BorderBrush = (System.Windows.Media.Brush)dialog.FindResource("BorderBrush"),
+            BorderThickness = new Thickness(1),
+            Width = dialog.Width,
+            Child = content,
+        };
+        host.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/MediaShelf;component/Themes/Theme.xaml", UriKind.Relative) });
+        TextElement.SetFontFamily(host, dialog.FontFamily);
+        TextElement.SetFontSize(host, dialog.FontSize);
+        TextElement.SetForeground(host, dialog.Foreground);
+        host.Measure(new Size(dialog.Width, double.PositiveInfinity));
+        width = (int)Math.Ceiling(dialog.Width);
+        height = (int)Math.Ceiling(host.DesiredSize.Height);
+        dialog.Close();
+        return host;
+    }
+}

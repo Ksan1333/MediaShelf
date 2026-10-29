@@ -2,6 +2,7 @@ using System.IO;
 using MediaShelf.App.Services;
 using MediaShelf.App.ViewModels;
 using MediaShelf.App.Views;
+using System.Windows.Threading;
 using MediaShelf.Platform;
 
 namespace MediaShelf.App.Diagnostics;
@@ -30,7 +31,14 @@ public static class SnapshotScenario
             }
 
             using var shellThumbnails = new WindowsShellThumbnailProvider();
-            var shell = new ShellViewModel(library, new ShellFileOpener(_ => null), new WpfDialogService(),
+            var dialogs = options.Dialog switch
+            {
+                "rename" => new SnapshotDialogs("星見サークル; 夜明けの記録 完全版"),
+                "rename-error" => new SnapshotDialogs("ABC-123 架空の品番作品 (1)"), // 同じフォルダーにある名前（上書きしない）
+                "delete" => new SnapshotDialogs(null),
+                _ => null,
+            };
+            var shell = new ShellViewModel(library, new ShellFileOpener(_ => null), dialogs ?? (IDialogService)new WpfDialogService(),
                 new ThumbnailService(Path.Combine(data, "thumbs"), shellThumbnails));
             shell.CardSize = options.CardSize;
             shell.GroupBy = options.GroupBy;
@@ -47,6 +55,11 @@ public static class SnapshotScenario
             shell.LoadAllThumbnails();
             if (options.Demo)
                 shell.StatusText = "デモ: 架空のライブラリを表示しています";
+            if (dialogs is not null)
+            {
+                RenderDialog(shell, dialogs, options);
+                return;
+            }
             SnapshotRenderer.RenderToPng(new ShellView { DataContext = shell }, options.Width, options.Height, options.Scale, options.OutputPath);
         }
         finally
@@ -54,5 +67,22 @@ public static class SnapshotScenario
             if (Directory.Exists(temp))
                 Directory.Delete(temp, recursive: true);
         }
+    }
+
+    /// <summary>架空ライブラリの作品（付属の字幕があるもの）を右クリックから操作したときの確認画面を描く。</summary>
+    private static void RenderDialog(ShellViewModel shell, SnapshotDialogs dialogs, SnapshotOptions options)
+    {
+        var row = shell.Works.FirstOrDefault(w => w.Work.SourcePath.EndsWith("夜明けの記録.mp4", StringComparison.Ordinal))
+            ?? throw new InvalidOperationException("--dialog には --demo が必要です");
+        var task = options.Dialog == "delete" ? shell.DeleteCommand.ExecuteAsync(row) : shell.RenameCommand.ExecuteAsync(row);
+        // 削除は計画を裏で作ってから確認画面を出すので、終わるまでこのスレッドのメッセージを回す
+        var frame = new DispatcherFrame();
+        task.ContinueWith(_ => frame.Continue = false, TaskScheduler.Default);
+        Dispatcher.PushFrame(frame);
+        task.GetAwaiter().GetResult();
+
+        var dialog = dialogs.Captured ?? throw new InvalidOperationException("確認画面が開かれませんでした: " + shell.StatusText);
+        var element = SnapshotDialogs.Render(dialog, out var width, out var height);
+        SnapshotRenderer.RenderToPng(element, width, height, options.Scale, options.OutputPath);
     }
 }
