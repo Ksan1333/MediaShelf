@@ -42,6 +42,13 @@ public partial class PlayerView : UserControl
                 c.Index == player.Chapter, player.SeekToCommand, c.Time)));
     }
 
+    /// <summary>フォルダーの作品の中の動画・音声（ブラウザで開く形式の作品の data の中など）を選んで再生する。</summary>
+    private void OnItemsClick(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is PlayerViewModel player)
+            ShowMenu(sender, player.Items.Select((item, i) => Item($"{i + 1}. {item.Title}", i == player.Index, player.PlayItemCommand, item)));
+    }
+
     private static MenuItem Item(string header, bool isChecked, ICommand command, object? parameter) =>
         new() { Header = header, IsCheckable = false, IsChecked = isChecked, Command = command, CommandParameter = parameter };
 

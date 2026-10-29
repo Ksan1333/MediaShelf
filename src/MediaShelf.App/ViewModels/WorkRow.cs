@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using MediaShelf.App.Services;
 using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Model;
+using MediaShelf.Scanning;
 
 namespace MediaShelf.App.ViewModels;
 
@@ -146,6 +147,9 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
     public override string TagsText => string.Join("、", Work.Tags);
     public bool HasTags => Work.Tags.Count > 0;
     public bool IsIconThumbnail => Work.ThumbnailMode == ThumbnailMode.Icon;
+
+    /// <summary>ブラウザで開く形式の作品（右クリックに「ブラウザで開く」を出す）。</summary>
+    public bool IsBrowserWork => Work.Unit == WorkUnit.Folder && Work.Reason == WorkDetector.BrowserWorkReason;
 
     /// <summary>作品のある場所（ルート名＋親フォルダー。グループの見出し）。日本語フォントでは \ が ¥ に見えるので › でつなぐ。</summary>
     public string LocationLabel => _locationLabel ??=

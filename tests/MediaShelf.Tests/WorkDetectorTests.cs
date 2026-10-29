@@ -130,6 +130,37 @@ public sealed class WorkDetectorTests
     }
 
     [Fact]
+    public void BrowserWork_HtmlWithMediaFolders_IsOneWorkNamedAfterTheFolder()
+    {
+        // 「A_01.mp3」のような断片を 1 つずつ作品にしない（2026-10-29 ユーザー決定）
+        var works = WorkDetector.Detect(Tree(
+            @"サイト\架空の夏\架空の夏.html", @"サイト\架空の夏\readme.txt", @"サイト\架空の夏\A_本編.mp4", @"サイト\架空の夏\0_紹介.png",
+            @"サイト\架空の夏\data\video\A_1a.mp4", @"サイト\架空の夏\data\voice\A_01.mp3", @"サイト\架空の夏\data\voice\A_02.mp3",
+            @"サイト\架空の夏\data\sys\back.png",
+            @"サイト\単体.mp4"));
+
+        Assert.Equal(2, works.Count);
+        var work = Single(works, @"サイト\架空の夏");
+        Assert.Equal((WorkUnit.Folder, MediaKind.Video, "架空の夏"), (work.Unit, work.Kind, work.Title));
+        Assert.Equal(WorkDetector.BrowserWorkReason, work.Reason);
+        Assert.Equal(@"サイト\架空の夏\A_本編.mp4", work.ThumbnailPath); // 直下の動画
+        Assert.Equal(WorkUnit.File, Single(works, @"サイト\単体.mp4").Unit);
+    }
+
+    [Fact]
+    public void BrowserWork_AudioOnly_IsAudio_AndAnUnrelatedHtmlDoesNotMergeAFolder()
+    {
+        var works = WorkDetector.Detect(Tree(
+            @"x\声の作品\index.htm", @"x\声の作品\data\voice\c3_2a.wav", @"x\声の作品\data\voice\c3_2b.wav",
+            @"x\動画集\説明.html", @"x\動画集\春\一話.mp4", @"x\動画集\夏\二話.mp4"));
+
+        Assert.Equal((WorkUnit.Folder, MediaKind.Audio), (Single(works, @"x\声の作品").Unit, Single(works, @"x\声の作品").Kind));
+        // 作品名・index 以外の HTML では、まとめない
+        Assert.Equal(WorkUnit.File, Single(works, @"x\動画集\春\一話.mp4").Unit);
+        Assert.Equal(WorkUnit.File, Single(works, @"x\動画集\夏\二話.mp4").Unit);
+    }
+
+    [Fact]
     public void DatePrefixedAudio_StaysSingleFiles()
     {
         // P8 の日付（8 桁）はトラック番号とみなさない

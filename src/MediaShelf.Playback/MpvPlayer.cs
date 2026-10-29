@@ -23,6 +23,7 @@ public sealed class MpvPlayer : IMediaPlayer
         ("track-list", LibMpv.Format.String),
         ("chapter-list", LibMpv.Format.String),
         ("chapter", LibMpv.Format.Int64),
+        ("sub-text", LibMpv.Format.String),
     ];
 
     private readonly nint _handle;
@@ -49,6 +50,7 @@ public sealed class MpvPlayer : IMediaPlayer
     public int? Chapter { get; private set; }
     public IReadOnlyList<MediaTrack> Tracks { get; private set; } = [];
     public IReadOnlyList<MediaChapter> Chapters { get; private set; } = [];
+    public string? SubtitleText { get; private set; }
 
     /// <summary>mpv を止めて破棄し終えたら完了する。</summary>
     public Task Closed => _closed.Task;
@@ -269,6 +271,9 @@ public sealed class MpvPlayer : IMediaPlayer
                 break;
             case "chapter-list":
                 Chapters = has ? ParseChapters(ReadString(property.Data)) : [];
+                break;
+            case "sub-text":
+                SubtitleText = has && ReadString(property.Data)?.Trim() is { Length: > 0 } text ? text : null;
                 break;
             case "eof-reached":
                 // keep-open なので最後まで来ると止まり eof-reached が立つ

@@ -25,6 +25,13 @@
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8E5;" />
                     </MenuItem.Icon>
                 </MenuItem>
+                <MenuItem Header="ブラウザで開く" CommandParameter="{Binding}"
+                          Visibility="{Binding IsBrowserWork, Converter={StaticResource BoolToVisibility}}"
+                          Command="{Binding PlacementTarget.Tag.OpenInBrowserCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE774;" />
+                    </MenuItem.Icon>
+                </MenuItem>
                 <MenuItem Header="既定のアプリで開く" CommandParameter="{Binding}"
                           Command="{Binding PlacementTarget.Tag.OpenExternalCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
                     <MenuItem.Icon>

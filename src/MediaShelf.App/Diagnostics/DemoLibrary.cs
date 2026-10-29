@@ -40,6 +40,17 @@ public static class DemoLibrary
         Image(root, @"40_voice\[RJ00000001] 架空の音声作品\cover.jpg", 480, 480, seed: 4);
         Media(root, @"40_voice\[RJ00000001] 架空の音声作品\mp3\01 はじまり.mp3", hue: 0, tone: 330);
         Media(root, @"40_voice\[RJ00000001] 架空の音声作品\mp3\02 おわり.mp3", hue: 0, tone: 392);
+        // 同じ曲の WAV 版（再生では mp3 を使うので、ダミーのまま）と、1 曲目の字幕（歌詞の形式）
+        File(root, @"40_voice\[RJ00000001] 架空の音声作品\wav\01 はじまり.wav", 90_000);
+        File(root, @"40_voice\[RJ00000001] 架空の音声作品\wav\02 おわり.wav", 90_000);
+        Text(root, @"40_voice\[RJ00000001] 架空の音声作品\mp3\01 はじまり.lrc", "[00:00.00]架空の字幕: 朝の光がさしこむ\n[00:02.50]まだ眠い声で、おはよう\n");
+        // ブラウザで開く形式の作品（HTML ＋ data の動画・音声。走査でも再生でも HTML は開かない）
+        Text(root, @"20_anime\架空サイト\架空の夏休み\架空の夏休み.html", "<!doctype html><title>架空の夏休み</title><p>デモ用</p>\n");
+        Text(root, @"20_anime\架空サイト\架空の夏休み\readme.txt", "デモ用の架空の作品です。\n");
+        Media(root, @"20_anime\架空サイト\架空の夏休み\A_教室.mkv", hue: 0, tone: 440);
+        Media(root, @"20_anime\架空サイト\架空の夏休み\data\video\A_1a.mkv", hue: 120, tone: 523);
+        Media(root, @"20_anime\架空サイト\架空の夏休み\data\voice\A_01.mp3", hue: 0, tone: 330);
+        Media(root, @"20_anime\架空サイト\架空の夏休み\data\voice\A_02.mp3", hue: 0, tone: 392);
         File(root, @"40_voice\単体\架空サークル - 20240301 - 架空の朗読 [V0001].mp3", 60_000);
         File(root, @"40_voice\RJ00000003 架空の動画作品\本編.mp4", 70_000);
         File(root, @"40_voice\RJ00000003 架空の動画作品\おまけ\特典.mp4", 20_000);
@@ -149,6 +160,12 @@ public static class DemoLibrary
         var bytes = Encoding.ASCII.GetBytes(marker);
         stream.Write(bytes);
         stream.SetLength(Math.Max(size, bytes.Length));
+    }
+
+    private static void Text(string root, string relativePath, string text)
+    {
+        using var stream = Create(root, relativePath);
+        stream.Write(Encoding.UTF8.GetBytes(text));
     }
 
     private static void Image(string root, string relativePath, int width, int height, int seed)

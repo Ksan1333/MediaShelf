@@ -68,6 +68,28 @@ public sealed class CatalogStoreTests : IDisposable
     }
 
     [Fact]
+    public void WorksMergedIntoAFolderWork_AreRemoved_UnlessTheUserMarkedThem()
+    {
+        // 規則の変更で「作品\data\voice\A_01.mp3」などが 1 つずつの作品から「作品」フォルダーの中身になった
+        _store.ApplyScan(_rootId, [Video(@"作品\data\a.mp4"), Video(@"作品\data\b.mp4"), Video(@"作品\data\c.mp4"), Video(@"作品X.mp4")], [], DateTime.UtcNow);
+        var old = _store.ListWorks().ToDictionary(w => w.SourcePath);
+        _store.SetFavorite([old[@"作品\data\b.mp4"].Id], true);
+        _store.SetTitleManually(old[@"作品\data\c.mp4"].Id, "手で直した");
+        var folder = new WorkCandidate("作品", WorkUnit.Folder, MediaKind.Video, "作品", "フォルダー", false,
+            [.. new[] { "a", "b", "c" }.Select((n, i) => new CandidateAsset($@"作品\data\{n}.mp4", 100, DateTime.UtcNow, AssetRole.Video, i))]);
+
+        var summary = _store.ApplyScan(_rootId, [folder], [], DateTime.UtcNow);
+
+        var works = _store.ListWorks().ToDictionary(w => w.SourcePath);
+        Assert.False(works.ContainsKey(@"作品\data\a.mp4")); // ファイルはあるので「見つからない」にせず外す
+        Assert.Equal(Availability.Missing, works[@"作品\data\b.mp4"].Availability); // お気に入りは消さない
+        Assert.Equal(Availability.Missing, works[@"作品\data\c.mp4"].Availability); // 手で直した値も消さない
+        Assert.Equal(Availability.Missing, works["作品X.mp4"].Availability); // 名前が似ているだけの別の場所
+        Assert.Equal(3, summary.Missing);
+        Assert.Equal(Availability.Online, works["作品"].Availability);
+    }
+
+    [Fact]
     public void UnreadableFolder_DoesNotMarkWorksMissing()
     {
         _store.ApplyScan(_rootId, [Video(@"locked\a.mp4"), Video(@"open\b.mp4")], [], DateTime.UtcNow);

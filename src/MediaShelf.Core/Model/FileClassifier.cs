@@ -26,7 +26,7 @@ public static class FileClassifier
         (FileCategory.Pdf, [".pdf"]),
         (FileCategory.Executable, [".exe", ".msi", ".com", ".scr"]),
         (FileCategory.Script, [".bat", ".cmd", ".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh", ".hta", ".lnk", ".url", ".reg", ".msc", ".cpl", ".jar"]),
-        (FileCategory.Subtitle, [".srt", ".ass", ".ssa", ".vtt", ".sub"]),
+        (FileCategory.Subtitle, [".srt", ".ass", ".ssa", ".vtt", ".sub", ".lrc"]),
         (FileCategory.Metadata, [".json", ".nfo"]));
 
     private static readonly HashSet<string> IgnoredNames = new(StringComparer.OrdinalIgnoreCase)

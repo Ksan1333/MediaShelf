@@ -127,8 +127,10 @@ public static class SnapshotScenario
             WaitUntil(() => !player.IsLoading);
             if (next > 0)
                 player.Seek(next);
+            // 少し再生してから止める（シークした直後に止めると、字幕の文字とコマが更新されない）
+            WaitUntil(() => player.Position >= next + 0.2);
             player.TogglePause();
-            WaitUntil(() => player.IsPaused && player.Position >= next);
+            WaitUntil(() => player.IsPaused);
             return;
         }
         var viewer = shell.Viewer ?? throw new InvalidOperationException("ビューアで開けませんでした: " + shell.StatusText);

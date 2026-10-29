@@ -135,6 +135,21 @@ public sealed class PlaybackTests : IDisposable
         await WaitUntil(() => player.Volume == 70 && player.Speed == 1.5 && player.IsMuted, "音量・速度・消音");
     }
 
+    [Theory]
+    [InlineData("srt", "1\n00:00:00,000 --> 00:00:05,000\nこんにちは\n")]
+    [InlineData("lrc", "[00:00.00]こんにちは\n[00:05.00]\n")]
+    public async Task Mpv_Audio_ShowsTheSubtitleText_WithoutVideo(string extension, string subtitle)
+    {
+        var audio = _temp.Combine("トラック01.mp3");
+        TestMedia.WriteAudio(audio, seconds: 3);
+        File.WriteAllText(_temp.Combine("トラック01." + extension), subtitle);
+        using var player = MpvPlayer.Create(Headless() with { VideoEnabled = false });
+
+        player.Load(audio, start: 0.5);
+
+        await WaitUntil(() => player.SubtitleText == "こんにちは", "字幕の文字");
+    }
+
     [Fact]
     public void TestMedia_RejectsUnknownFormats() =>
         Assert.Throws<ArgumentException>(() => TestMedia.WriteAudio(_temp.Combine("x.xyz")));
@@ -309,7 +324,7 @@ public sealed class PlaybackTests : IDisposable
 
     // ---- 一覧から再生する ----
 
-    private (LibraryService Library, ShellViewModel Shell, CountingFactory Factory) DemoShell(IMediaPlayerFactory? inner = null)
+    private (LibraryService Library, ShellViewModel Shell, CountingFactory Factory) DemoShell(IMediaPlayerFactory? inner = null, IFileOpener? opener = null)
     {
         var volumes = new FakeVolumeCatalog();
         volumes.Set("vol-e", _temp.Combine("E"));
@@ -319,7 +334,7 @@ public sealed class PlaybackTests : IDisposable
         library.AddRoot(DemoLibrary.Create(_temp.Combine("E")));
         library.ScanRoot(library.GetRoots().Single());
         var factory = new CountingFactory(inner ?? new HeadlessFactory());
-        var shell = new ShellViewModel(library, new NullOpener(), new NullDialogs(),
+        var shell = new ShellViewModel(library, opener ?? new NullOpener(), new NullDialogs(),
             settings: new ViewSettingsStore(_temp.Combine("data", "settings.json")), players: factory);
         shell.Reload();
         return (library, shell, factory);
@@ -358,6 +373,64 @@ public sealed class PlaybackTests : IDisposable
         Assert.Contains("続きから", shell.StatusText);
         shell.ClosePlayerCommand.Execute(null);
     }
+
+    [Fact]
+    public async Task Audio_PrefersMp3OverTheSameTrackInWav_AndShowsTheLyricsAndTheWork()
+    {
+        var (_, shell, _) = DemoShell();
+        var row = Row(shell, "架空の音声作品");
+
+        await shell.OpenCommand.ExecuteAsync(row);
+
+        var player = shell.Player!;
+        Assert.Equal(["mp3 / 01 はじまり", "mp3 / 02 おわり"], player.Items.Select(i => i.Title)); // wav/ の同じ曲は流さない
+        Assert.Same(row, player.Work); // ミニプレイヤーのサムネイル
+        await WaitUntil(() => player.SubtitleText == "架空の字幕: 朝の光がさしこむ", "曲と同じ名前の .lrc");
+        Assert.True(player.HasSubtitleText);
+        shell.ClosePlayerCommand.Execute(null);
+    }
+
+    [Fact]
+    public async Task BrowserWork_PlaysTheTopVideosThenDataVideosThenVoices_AndOpensTheHtmlOnlyWhenAsked()
+    {
+        var opener = new RecordingOpener();
+        var (_, shell, _) = DemoShell(new FakeFactory(), opener);
+        var row = Row(shell, "架空の夏休み");
+        Assert.True(row.IsBrowserWork);
+        Assert.False(Row(shell, "架空の音声作品").IsBrowserWork);
+
+        await shell.OpenCommand.ExecuteAsync(row);
+
+        Assert.True(shell.IsVideoOpen);
+        Assert.Equal(["A_教室", "data / video / A_1a", "data / voice / A_01", "data / voice / A_02"], shell.Player!.Items.Select(i => i.Title));
+        Assert.Empty(opener.Opened); // 再生では HTML を開かない
+        shell.ClosePlayerCommand.Execute(null);
+
+        shell.OpenInBrowserCommand.Execute(row);
+        Assert.EndsWith(@"架空の夏休み\架空の夏休み.html", Assert.Single(opener.Opened));
+    }
+
+    [Fact]
+    public void Player_ShowsTheCurrentSubtitleText()
+    {
+        var fake = new FakePlayer();
+        using var player = new PlayerViewModel(fake, "作品", Tracks(1), isVideo: false);
+        fake.Loaded();
+
+        fake.ShowSubtitle("こんにちは");
+        Assert.Equal("こんにちは", player.SubtitleText);
+        fake.ShowSubtitle(null);
+        Assert.False(player.HasSubtitleText);
+    }
+
+    [Theory]
+    [InlineData(new[] { @"w\mp3\01 a.mp3", @"w\wav\01 a.wav", @"w\wav\02 b.wav" }, new[] { @"w\mp3\01 a.mp3", @"w\wav\02 b.wav" })]
+    [InlineData(new[] { @"w\【WAV】\01.wav", @"w\【MP3】\01.mp3" }, new[] { @"w\【MP3】\01.mp3" })]
+    [InlineData(new[] { @"w\01.wav", @"w\01.mp3", @"w\01.flac" }, new[] { @"w\01.mp3" })]
+    [InlineData(new[] { @"w\本編\01.wav", @"w\おまけ\01.mp3" }, new[] { @"w\本編\01.wav", @"w\おまけ\01.mp3" })] // 別の曲
+    [InlineData(new[] { @"w\wav\01.wav", @"w\flac\01.flac" }, new[] { @"w\wav\01.wav" })] // mp3 がなければ最初のもの
+    public void PreferMp3_KeepsOneFormatPerTrack(string[] paths, string[] expected) =>
+        Assert.Equal(expected, PlaylistOrder.PreferMp3(paths));
 
     [Fact]
     public async Task OpeningAnother_StopsThePreviousPlayback()
@@ -467,6 +540,7 @@ public sealed class PlaybackTests : IDisposable
         public int? Chapter => inner.Chapter;
         public IReadOnlyList<MediaTrack> Tracks => inner.Tracks;
         public IReadOnlyList<MediaChapter> Chapters => inner.Chapters;
+        public string? SubtitleText => inner.SubtitleText;
         public event Action? StateChanged { add => inner.StateChanged += value; remove => inner.StateChanged -= value; }
         public event Action? FileLoaded { add => inner.FileLoaded += value; remove => inner.FileLoaded -= value; }
         public event Action<PlaybackEnd>? Ended { add => inner.Ended += value; remove => inner.Ended -= value; }
@@ -499,6 +573,13 @@ public sealed class PlaybackTests : IDisposable
         public int? Chapter { get; init; }
         public IReadOnlyList<MediaTrack> Tracks { get; init; } = [];
         public IReadOnlyList<MediaChapter> Chapters { get; init; } = [];
+        public string? SubtitleText { get; private set; }
+
+        public void ShowSubtitle(string? text)
+        {
+            SubtitleText = text;
+            StateChanged?.Invoke();
+        }
 
         public string? LoadedPath { get; private set; }
         public double LoadedStart { get; private set; }
@@ -578,6 +659,19 @@ public sealed class PlaybackTests : IDisposable
     private sealed class NullOpener : IFileOpener
     {
         public OpenResult Open(string fullPath) => OpenResult.Opened;
+
+        public OpenResult Reveal(string fullPath) => OpenResult.Opened;
+    }
+
+    private sealed class RecordingOpener : IFileOpener
+    {
+        public List<string> Opened { get; } = [];
+
+        public OpenResult Open(string fullPath)
+        {
+            Opened.Add(fullPath);
+            return OpenResult.Opened;
+        }
 
         public OpenResult Reveal(string fullPath) => OpenResult.Opened;
     }

@@ -92,7 +92,9 @@
                         <Button Style="{StaticResource TextButton}" Command="{Binding SeekForwardCommand}" Content="+10秒" ToolTip="10 秒進む（→）" />
                         <Button Style="{StaticResource IconButton}" Command="{Binding NextItemCommand}" Content="&#xE893;" ToolTip="次の話"
                                 Visibility="{Binding HasManyItems, Converter={StaticResource BoolToVisibility}}" />
-                        <StackPanel Orientation="Horizontal" Margin="12,0,0,0" Visibility="{Binding HasChapters, Converter={StaticResource BoolToVisibility}}">
+                        <Button Style="{StaticResource TextButton}" Click="OnItemsClick" Content="一覧" ToolTip="作品の中の動画・音声を選んで再生する"
+                                Visibility="{Binding HasManyItems, Converter={StaticResource BoolToVisibility}}" />
+                        <StackPanel Orientation="Horizontal" Margin="12,0,0,0" Visibility="{Binding HasChapters,Converter={StaticResource BoolToVisibility}}">
                             <Button Style="{StaticResource TextButton}" Command="{Binding PreviousChapterCommand}" Content="前のチャプター" ToolTip="PageUp" />
                             <Button Style="{StaticResource TextButton}" Click="OnChaptersClick" Content="チャプター" ToolTip="チャプターの一覧" />
                             <Button Style="{StaticResource TextButton}" Command="{Binding NextChapterCommand}" Content="次のチャプター" ToolTip="PageDown" />

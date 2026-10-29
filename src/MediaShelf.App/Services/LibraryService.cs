@@ -139,8 +139,10 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
     }
 
     /// <summary>
-    /// 動画・音声を再生する順の一覧。ファイルの作品はそのファイル 1 つ、フォルダーの作品は中の動画（動画の作品）または音声（音声の作品）を
-    /// パスの自然順に並べる（mp3/ と wav/ のような同じ曲の別形式もそのまま並べる。まとめるのは §5.6 の今後の対応）。
+    /// 動画・音声を再生する順の一覧。ファイルの作品はそのファイル 1 つ。フォルダーの作品は:
+    /// 音声の作品 = 中の音声をパスの自然順。動画の作品 = 中の動画を浅い階層から自然順に、続けて音声
+    /// （ブラウザで開く形式の作品の「直下の動画 → data の動画 → data の音声」。2026-10-29 ユーザー決定）。
+    /// 同じ曲の別形式（mp3/ と wav/、曲.mp3 と 曲.wav）は 1 つにまとめて mp3 を流す（§5.6、2026-10-29 ユーザー決定）。
     /// </summary>
     public (IReadOnlyList<PlaylistItem>? Items, string? Error) OpenPlaylist(WorkSummary work, IReadOnlyList<RootStatus> roots)
     {
@@ -153,11 +155,17 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
                 ? ([new PlaylistItem(path, Path.GetFileNameWithoutExtension(work.SourcePath))], null)
                 : (null, "ファイルが見つかりません。再走査してください");
         }
-        var category = work.Kind == MediaKind.Audio ? FileCategory.Audio : FileCategory.Video;
+        var assets = AssetPaths(work).ToList();
+        var audio = PlaylistOrder.PreferMp3(assets.Where(p => FileClassifier.Classify(p) == FileCategory.Audio))
+            .Order(NaturalStringComparer.Instance);
+        var paths = work.Kind == MediaKind.Audio
+            ? audio
+            : assets.Where(p => FileClassifier.Classify(p) == FileCategory.Video)
+                .OrderBy(p => p.Count(c => c == Path.DirectorySeparatorChar))
+                .ThenBy(p => p, NaturalStringComparer.Instance)
+                .Concat(audio);
         var folder = work.SourcePath.Length == 0 ? "" : work.SourcePath + Path.DirectorySeparatorChar;
-        var items = AssetPaths(work)
-            .Where(p => FileClassifier.Classify(p) == category)
-            .Order(NaturalStringComparer.Instance)
+        var items = paths
             .Select(p => new PlaylistItem(Path.Combine(rootPath, p),
                 // 日本語のフォントでは「\」が「¥」に見えるので、区切りは「 / 」で見せる
                 Path.ChangeExtension(p.StartsWith(folder, StringComparison.OrdinalIgnoreCase) ? p[folder.Length..] : p, null)
@@ -166,6 +174,28 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
         return items.Count == 0
             ? (null, work.Kind == MediaKind.Audio ? "フォルダーの中に音声がありません" : "フォルダーの中に動画がありません")
             : (items, null);
+    }
+
+    /// <summary>
+    /// ブラウザで開く形式の作品の HTML（作品名、なければ index、なければ直下の最初の HTML）のフルパス。
+    /// ユーザーが「ブラウザで開く」を選んだときだけ使う（走査・再生では開かない）。
+    /// </summary>
+    public string? BrowserPageOf(WorkSummary work, IReadOnlyList<RootStatus> roots)
+    {
+        if (work.Unit != WorkUnit.Folder || RootPathOf(work, roots) is not { } rootPath)
+            return null;
+        var name = Path.GetFileName(work.SourcePath);
+        return AssetPaths(work)
+            .Where(p => WorkDetector.IsBrowserPage(p) && string.Equals(Path.GetDirectoryName(p), work.SourcePath, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(p => Path.GetFileNameWithoutExtension(p) switch
+            {
+                var stem when stem.Equals(name, StringComparison.OrdinalIgnoreCase) => 0,
+                var stem when stem.Equals("index", StringComparison.OrdinalIgnoreCase) => 1,
+                _ => 2,
+            })
+            .ThenBy(p => p, NaturalStringComparer.Instance)
+            .Select(p => Path.Combine(rootPath, p))
+            .FirstOrDefault();
     }
 
     public WorkProgress? GetProgress(WorkSummary work) => store.GetProgress(work.Id);

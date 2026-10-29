@@ -224,6 +224,7 @@ public sealed class CatalogStore(CatalogDatabase database)
             }
         }
 
+        RemoveAbsorbedWorks(connection, transaction, rootId, scanId);
         var missing = MarkUnseenMissing(connection, transaction, "works", rootId, scanId, now, unreadablePrefixes);
         MarkUnseenMissing(connection, transaction, "assets", rootId, scanId, now, unreadablePrefixes);
 
@@ -264,6 +265,28 @@ public sealed class CatalogStore(CatalogDatabase database)
 
         transaction.Commit();
         return new ScanSummary(rootId, candidates.Count, total - existingCount, missing, issues.Count);
+    }
+
+    /// <summary>
+    /// 判定の規則が変わり、今回の走査でフォルダーの作品の中に入った作品（例: 1 つずつの「A_01.mp3」→ フォルダー全体で 1 作品）。
+    /// ファイルはあるので「見つからない」にはせず、一覧から外す。お気に入り・タグ・手動で直した値があるものは消さない（従来どおり見つからないにする）。
+    /// </summary>
+    private static void RemoveAbsorbedWorks(SqliteConnection connection, SqliteTransaction transaction, string rootId, string scanId)
+    {
+        using var command = Command(connection, transaction, """
+            DELETE FROM works
+            WHERE root_id = $root AND (last_scan_id IS NULL OR last_scan_id <> $scan)
+              AND EXISTS (SELECT 1 FROM works f
+                          WHERE f.root_id = works.root_id AND f.last_scan_id = $scan AND f.unit = 'folder'
+                            AND substr(works.path_key, 1, length(f.path_key) + 1) = f.path_key || '\')
+              AND favorite = 0
+              AND NOT EXISTS (SELECT 1 FROM work_tags WHERE work_id = works.id)
+              AND NOT EXISTS (SELECT 1 FROM field_locks WHERE work_id = works.id)
+              AND NOT EXISTS (SELECT 1 FROM work_facts WHERE work_id = works.id AND pattern = 'manual');
+            """);
+        command.Parameters.AddWithValue("$root", rootId);
+        command.Parameters.AddWithValue("$scan", scanId);
+        command.ExecuteNonQuery();
     }
 
     private static int MarkUnseenMissing(SqliteConnection connection, SqliteTransaction transaction, string table, string rootId,

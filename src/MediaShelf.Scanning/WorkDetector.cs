@@ -87,6 +87,11 @@ public static partial class WorkDetector
         {
             (kind, reason) = rj;
         }
+        else if (BrowserWorkKind(inner, dir.Name) is { } browserKind)
+        {
+            kind = browserKind;
+            reason = BrowserWorkReason;
+        }
         else if (AudioWorkReason(inner) is { } audioReason)
         {
             kind = MediaKind.Audio;
@@ -118,6 +123,28 @@ public static partial class WorkDetector
             return (MediaKind.Video, "RJ で始まるフォルダー（動画のみ）");
         return null;
     }
+
+    public const string BrowserWorkReason = "ブラウザで開く形式の作品（HTML と動画・音声のフォルダー）";
+
+    /// <summary>
+    /// 「作品名\作品名.html ＋ data\video・data\voice」のように、ブラウザで開く HTML と、その下のフォルダーの動画・音声でできた作品は、
+    /// フォルダー全体で 1 作品（2026-10-29 ユーザー決定。中の断片を 1 つずつ作品にしない）。動画があれば動画、音声だけなら音声。
+    /// HTML は作品名か index の名前のものだけを見る（説明用の HTML が 1 つあるだけのフォルダーをまとめないため）。走査では HTML を開かない。
+    /// </summary>
+    private static MediaKind? BrowserWorkKind(ScannedDirectory dir, string workName)
+    {
+        var hasPage = dir.Files.Any(f => IsBrowserPage(f.Name)
+            && Path.GetFileNameWithoutExtension(f.Name) is var stem
+            && (stem.Equals(workName, StringComparison.OrdinalIgnoreCase) || stem.Equals(dir.Name, StringComparison.OrdinalIgnoreCase)
+                || stem.Equals("index", StringComparison.OrdinalIgnoreCase)));
+        if (!hasPage || !dir.Directories.Any(d => CountRecursive(d, FileCategory.Video, int.MaxValue) + CountRecursive(d, FileCategory.Audio, int.MaxValue) > 0))
+            return null;
+        return CountRecursive(dir, FileCategory.Video, int.MaxValue) > 0 ? MediaKind.Video : MediaKind.Audio;
+    }
+
+    public static bool IsBrowserPage(string fileName) =>
+        Path.GetExtension(fileName) is var extension
+        && (extension.Equals(".html", StringComparison.OrdinalIgnoreCase) || extension.Equals(".htm", StringComparison.OrdinalIgnoreCase));
 
     private static string? AudioWorkReason(ScannedDirectory dir)
     {

@@ -79,7 +79,7 @@ public sealed partial class ShellViewModel
         }
         var index = Math.Clamp(progress?.Page ?? 0, 0, items.Count - 1);
         var start = (progress?.PositionMs ?? 0) / 1000.0;
-        var player = new PlayerViewModel(media, row.Title, items, isVideo, index, start);
+        var player = new PlayerViewModel(media, row.Title, items, isVideo, index, start) { Work = row };
         player.ProgressChanged += (i, seconds) => SavePlayback(work, i, seconds);
         player.WorkRequested += delta => _ = OpenNeighborAsync(delta);
         player.VolumeChanged += volume =>

@@ -165,6 +165,16 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     public partial int? Chapter { get; private set; }
 
+    /// <summary>今出ている字幕の文字（音声のミニプレイヤーに出す。曲と同じ名前の .srt / .vtt / .lrc / .ass から）。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSubtitleText))]
+    public partial string? SubtitleText { get; private set; }
+
+    public bool HasSubtitleText => !string.IsNullOrEmpty(SubtitleText);
+
+    /// <summary>再生している作品（ミニプレイヤーのサムネイル用。年齢区分のぼかしも作品に従う）。</summary>
+    public WorkRow? Work { get; init; }
+
     public bool HasManyAudioTracks => AudioTracks.Count > 1;
 
     public bool HasSubtitles => SubtitleTracks.Count > 0;
@@ -393,6 +403,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
             IsMuted = _player.IsMuted;
             Speed = _player.Speed;
             Chapter = _player.Chapter;
+            SubtitleText = IsLoading ? null : _player.SubtitleText;
             var tracks = _player.Tracks;
             if (!ReferenceEquals(tracks, _tracks))
             {

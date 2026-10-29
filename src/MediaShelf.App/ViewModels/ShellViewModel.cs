@@ -1015,6 +1015,25 @@ public sealed partial class ShellViewModel : ObservableObject
         };
     }
 
+    /// <summary>右クリックの「ブラウザで開く」: ブラウザで開く形式の作品の HTML を既定のブラウザで開く（ユーザーが選んだときだけ）。</summary>
+    [RelayCommand]
+    private void OpenInBrowser(WorkRow? row)
+    {
+        if (!TryResolvePath(ref row, out _))
+            return;
+        if (_library.BrowserPageOf(row.Work, _roots) is not { } page)
+        {
+            StatusText = $"「{row.Title}」の HTML が見つかりません。再走査してください";
+            return;
+        }
+        StatusText = _opener.Open(page) switch
+        {
+            OpenResult.Opened => $"「{row.Title}」をブラウザで開きました",
+            OpenResult.NotFound => $"「{row.Title}」の HTML が見つかりません。再走査してください",
+            _ => $"「{row.Title}」をブラウザで開けませんでした",
+        };
+    }
+
     /// <summary>右クリックの「ファイルの場所を開く」。エクスプローラーで作品を選んだ状態にする（ファイルは開かない）。</summary>
     [RelayCommand]
     private void Reveal(WorkRow? row)
