@@ -45,6 +45,13 @@ public sealed class ShellFileOpener(Func<ProcessStartInfo, Process?>? start = nu
         return Start(new ProcessStartInfo("explorer.exe", "/select,\"" + fullPath + "\"") { UseShellExecute = false });
     }
 
+    public OpenResult OpenRecycleBin()
+    {
+        var info = new ProcessStartInfo("explorer.exe") { UseShellExecute = false };
+        info.ArgumentList.Add("shell:RecycleBinFolder");
+        return Start(info);
+    }
+
     private OpenResult Start(ProcessStartInfo info)
     {
         try

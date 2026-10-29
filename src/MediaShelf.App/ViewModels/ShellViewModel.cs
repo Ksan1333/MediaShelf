@@ -29,6 +29,9 @@ public sealed record NavItem(string Section, string Label, string Glyph, Func<Wo
     public bool IsSettings => Label == "設定";
 
     public bool IsTags => Label == "タグ";
+
+    /// <summary>受信箱（§5.10）: 受信箱のフォルダーの、まだ確認していない作品。</summary>
+    public bool IsInbox => Label == "受信箱";
 }
 
 public sealed record RootRow(string Name, string StateLabel);
@@ -90,7 +93,7 @@ public sealed partial class ShellViewModel : ObservableObject
             new("ライブラリ", "音声", "", w => w.Kind == MediaKind.Audio),
             new("ライブラリ", "ゲーム", "", w => w.Kind == MediaKind.Game),
             new("ライブラリ", "画像", "", w => w.Kind is MediaKind.Image or MediaKind.Photo),
-            new("整理", "受信箱", "", null, Description: "新しく増えたファイルを確認して、残す・仕分ける・ごみ箱へ移すを続けて行う画面です（P3）。"),
+            new("整理", "受信箱", "", w => w.IsInInbox),
             new("整理", "要確認", "", w => w.NeedsReview || w.Kind == MediaKind.Mixed),
             new("整理", "フォルダー", "", _ => true, IsFolderBrowser: true),
             new("整理", "整理", "", null, Description: "移動・名前の変更の計画、一括命名、重複候補、操作の履歴を扱う画面です（P4）。"),
@@ -455,7 +458,11 @@ public sealed partial class ShellViewModel : ObservableObject
 
     public string EmptyMessage => _allWorks.Count == 0
         ? "まだ作品が登録されていません。「フォルダーを追加」から登録してください。"
-        : "条件に合う作品はありません。";
+        : IsInboxPage
+            ? _allWorks.Any(w => w.Policy.Handling == FolderHandling.Inbox)
+                ? "受信箱は空です。新しく増えた作品はすべて確認しました。"
+                : "受信箱のフォルダーがありません。フォルダー画面でフォルダーを右クリックし、「扱い › 受信箱」を選んでください。"
+            : "条件に合う作品はありません。";
 
     partial void OnSelectedNavChanged(NavItem value)
     {
@@ -464,7 +471,9 @@ public sealed partial class ShellViewModel : ObservableObject
         OnPropertyChanged(nameof(IsSettingsPage));
         OnPropertyChanged(nameof(IsPlaceholderPage));
         OnPropertyChanged(nameof(IsTagsPage));
+        OnPropertyChanged(nameof(IsInboxPage));
         OnPropertyChanged(nameof(ShowEmpty));
+        OnPropertyChanged(nameof(EmptyMessage));
         if (value.IsSettings)
             _ = LoadPatternsAsync();
         ApplyFilter();
@@ -660,6 +669,7 @@ public sealed partial class ShellViewModel : ObservableObject
     private async Task RemoveWorksAsync(IReadOnlySet<string> ids)
     {
         var tags = await Task.Run(_library.GetTagInfos);
+        var next = FirstIndexOf(ids);
         _allWorks = _allWorks.Where(w => !ids.Contains(w.Id)).ToList();
         foreach (var id in ids)
             _rowCache.Remove(id);
@@ -667,6 +677,7 @@ public sealed partial class ShellViewModel : ObservableObject
         RefreshTagFilters();
         ApplyFilter();
         OnSelectionChanged();
+        SelectNextInInbox(next);
     }
 
     private (IReadOnlyList<RootStatus>, IReadOnlyList<WorkSummary>, FolderPolicyResolver, IReadOnlyList<TagInfo>) LoadSnapshot() =>

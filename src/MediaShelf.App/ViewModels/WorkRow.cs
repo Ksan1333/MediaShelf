@@ -51,7 +51,7 @@ public sealed class FolderItem(FolderLocation location, string name, int count, 
 
     public string PolicyText => string.Join(" · ", new[]
     {
-        Policy.Handling == FolderHandling.Keep ? "保管" : "",
+        Policy.Handling == FolderHandling.Organize ? "" : HandlingText(Policy.Handling),
         Policy.AgeRating == AgeRating.Unrated ? "" : AgeLabels.For(Policy.AgeRating),
     }.Where(s => s.Length > 0));
 
@@ -61,6 +61,7 @@ public sealed class FolderItem(FolderLocation location, string name, int count, 
     public bool IsHandlingInherited => own?.Handling is null;
     public bool IsHandlingOrganize => own?.Handling == FolderHandling.Organize;
     public bool IsHandlingKeep => own?.Handling == FolderHandling.Keep;
+    public bool IsHandlingInbox => own?.Handling == FolderHandling.Inbox;
     public bool IsAgeInherited => own?.AgeRating is null;
     public bool IsAgeUnrated => own?.AgeRating == AgeRating.Unrated;
     public bool IsAgeGeneral => own?.AgeRating == AgeRating.General;
@@ -68,7 +69,14 @@ public sealed class FolderItem(FolderLocation location, string name, int count, 
     public bool IsAgeR18 => own?.AgeRating == AgeRating.R18;
 
     /// <summary>「親に従う」の後ろに出す、受け継いだ今の値。</summary>
-    public string InheritedHandlingText => $"親フォルダーに従う（{(InheritedPolicy.Handling == FolderHandling.Keep ? "保管" : "整理対象")}）";
+    public string InheritedHandlingText => $"親フォルダーに従う（{HandlingText(InheritedPolicy.Handling)}）";
+
+    public static string HandlingText(FolderHandling handling) => handling switch
+    {
+        FolderHandling.Keep => "保管",
+        FolderHandling.Inbox => "受信箱",
+        _ => "整理対象",
+    };
     public string InheritedAgeText => $"親フォルダーに従う（{AgeLabels.For(InheritedPolicy.AgeRating)}）";
 
     /// <summary>このフォルダー自身の設定を除いた、親から受け継ぐ値。</summary>
@@ -199,7 +207,12 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
     public bool CanEditFiles => !Work.IsKept;
 
     /// <summary>リストの「扱い」列（整理対象は空欄）。</summary>
-    public override string HandlingLabel => Work.IsKept ? "保管" : "";
+    public override string HandlingLabel => Work.Policy.Handling == FolderHandling.Organize ? "" : FolderItem.HandlingText(Work.Policy.Handling);
+
+    /// <summary>受信箱の「残す」で確認済みにした作品（右クリックで受信箱に戻せる）。</summary>
+    public bool CanReturnToInbox => Work.Policy.Handling == FolderHandling.Inbox && Work.ReviewedAt is not null;
+
+    public bool IsInInbox => Work.IsInInbox;
 
     // 右クリックの「年齢区分」で、作品に直接付けた値にチェックを付ける
     public bool IsAgeInherited => !Work.AgeRatingIsManual;

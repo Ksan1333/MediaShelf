@@ -92,6 +92,12 @@ public sealed record WorkSummary(
 
     /// <summary>保管フォルダーの作品（名前の変更・削除をしない）。</summary>
     public bool IsKept => Policy.Handling == FolderHandling.Keep;
+
+    /// <summary>受信箱の「残す」で確認した日時（UTC）。null なら未確認。</summary>
+    public DateTime? ReviewedAt { get; init; }
+
+    /// <summary>受信箱に出す作品: 受信箱のフォルダーにあり、まだ確認していない（§5.10）。</summary>
+    public bool IsInInbox => Policy.Handling == FolderHandling.Inbox && ReviewedAt is null;
 }
 
 public sealed record ScanSummary(string RootId, int Works, int Added, int Missing, int Issues);

@@ -9,6 +9,8 @@ public enum FolderHandling
     Organize,
     /// <summary>保管。</summary>
     Keep,
+    /// <summary>受信箱（§5.10）。整理対象と同じく名前の変更・削除ができ、まだ確認していない作品を受信箱の画面に出す（ユーザー決定 2026-10-29: フォルダー設定で指定）。</summary>
+    Inbox,
 }
 
 /// <summary>

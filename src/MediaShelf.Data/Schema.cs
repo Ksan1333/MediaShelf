@@ -197,5 +197,10 @@ internal static class Schema
             updated_at  TEXT NOT NULL
         );
         """,
+
+        // v10: 受信箱の「残す」（§5.10）。確認した日時。null なら未確認（受信箱のフォルダーにあれば受信箱に出す）。ファイルは動かさない
+        """
+        ALTER TABLE works ADD COLUMN reviewed_at TEXT;
+        """,
     ];
 }

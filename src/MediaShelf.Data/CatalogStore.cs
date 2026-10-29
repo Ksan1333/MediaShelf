@@ -490,6 +490,22 @@ public sealed class CatalogStore(CatalogDatabase database)
         transaction.Commit();
     }
 
+    /// <summary>受信箱の「残す」: 確認した日時を記録する（null で未確認に戻す）。ファイルは変えない。</summary>
+    public void SetReviewed(IReadOnlyCollection<string> workIds, DateTime? reviewedAt)
+    {
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction();
+        using var command = Command(connection, transaction, "UPDATE works SET reviewed_at = $value WHERE id = $id;");
+        command.Parameters.AddWithValue("$value", reviewedAt is { } at ? Utc(at) : DBNull.Value);
+        var pId = command.Parameters.Add("$id", SqliteType.Text);
+        foreach (var id in workIds)
+        {
+            pId.Value = id;
+            command.ExecuteNonQuery();
+        }
+        transaction.Commit();
+    }
+
     /// <summary>
     /// 作品のタグを names に置き換える。表記の揺れは同じタグにまとめ（TagNames.Key）、別名はその統合先のタグにする。
     /// 初めてのタグは整えた名前で作る。どの作品にも付いておらず別名もないタグは消す。
@@ -949,7 +965,8 @@ public sealed class CatalogStore(CatalogDatabase database)
                    EXISTS (SELECT 1 FROM field_locks l WHERE l.work_id = w.id AND l.field = 'age_rating'),
                    w.created_at,
                    w.modified_at,
-                   w.favorite
+                   w.favorite,
+                   w.reviewed_at
             FROM works w JOIN library_roots r ON r.id = w.root_id
             WHERE r.enabled = 1 AND ($ids IS NULL OR w.id IN (SELECT value FROM json_each($ids)));
             """);
@@ -982,6 +999,7 @@ public sealed class CatalogStore(CatalogDatabase database)
                 CreatedAt = ParseUtc(reader.GetString(15)),
                 ModifiedAt = reader.IsDBNull(16) ? null : ParseUtc(reader.GetString(16)),
                 IsFavorite = reader.GetInt64(17) != 0,
+                ReviewedAt = reader.IsDBNull(18) ? null : ParseUtc(reader.GetString(18)),
                 Tags = tags.TryGetValue(id, out var tagList) ? tagList : [],
             });
         }

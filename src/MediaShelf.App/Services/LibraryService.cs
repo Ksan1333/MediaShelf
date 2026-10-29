@@ -352,6 +352,10 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
     public void SetFavorite(IReadOnlyCollection<WorkSummary> works, bool favorite) =>
         store.SetFavorite(works.Select(w => w.Id).ToList(), favorite);
 
+    /// <summary>受信箱の「残す」: 確認した日時を記録する（null で受信箱に戻す）。ファイルは変えない。</summary>
+    public void SetReviewed(IReadOnlyCollection<WorkSummary> works, DateTime? reviewedAt) =>
+        store.SetReviewed(works.Select(w => w.Id).ToList(), reviewedAt);
+
     /// <summary>作品のタグを置き換える。使えない名前があれば、何も変えずに理由を返す。</summary>
     public string? SetWorkTags(WorkSummary work, IReadOnlyList<string> names)
     {

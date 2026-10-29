@@ -83,8 +83,13 @@ public partial class ShellView : UserControl
         }
         var typing = Keyboard.FocusedElement is TextBoxBase;
         var folder = shell.IsFolderMode;
+        var inbox = shell.IsInboxPage && !typing && shell.SelectedWork is not null;
         ICommand? command = (Keyboard.Modifiers, key) switch
         {
+            // 受信箱（§5.10）: K 残す・→ 次へ・T タグ（Del ごみ箱へは下の共通の操作）
+            (ModifierKeys.None, Key.K) when inbox => shell.KeepCommand,
+            (ModifierKeys.None, Key.Right) when inbox => shell.SkipToNextCommand,
+            (ModifierKeys.None, Key.T) when inbox => shell.EditTagsCommand,
             (ModifierKeys.Alt, Key.Left) when folder => shell.GoBackCommand,
             (ModifierKeys.Alt, Key.Right) when folder => shell.GoForwardCommand,
             (ModifierKeys.Alt, Key.Up) when folder => shell.GoUpCommand,

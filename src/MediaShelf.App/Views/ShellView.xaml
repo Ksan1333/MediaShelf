@@ -58,6 +58,21 @@
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE838;" />
                     </MenuItem.Icon>
                 </MenuItem>
+                <!-- 受信箱（§5.10）。「残す」は確認済みの印だけで、ファイルは動かさない -->
+                <MenuItem Header="残す（確認済みにする）" InputGestureText="K" CommandParameter="{Binding}"
+                          Visibility="{Binding IsInInbox, Converter={StaticResource BoolToVisibility}}"
+                          Command="{Binding PlacementTarget.Tag.KeepCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE73E;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="受信箱に戻す（確認済みを外す）" CommandParameter="{Binding}"
+                          Visibility="{Binding CanReturnToInbox, Converter={StaticResource BoolToVisibility}}"
+                          Command="{Binding PlacementTarget.Tag.ReturnToInboxCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7BA;" />
+                    </MenuItem.Icon>
+                </MenuItem>
                 <Separator />
                 <MenuItem Header="パスをコピー" CommandParameter="{Binding}"
                           Command="{Binding PlacementTarget.Tag.CopyPathCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
@@ -146,6 +161,8 @@
                     <MenuItem Header="整理対象（名前の変更・削除ができる）" IsChecked="{Binding IsHandlingOrganize, Mode=OneWay}" CommandParameter="organize"
                               Command="{Binding PlacementTarget.Tag.SetFolderHandlingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                     <MenuItem Header="保管（名前の変更・削除をしない）" IsChecked="{Binding IsHandlingKeep, Mode=OneWay}" CommandParameter="keep"
+                              Command="{Binding PlacementTarget.Tag.SetFolderHandlingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                    <MenuItem Header="受信箱（新しく増えた作品を受信箱で確認する。整理対象と同じく変更できる）" IsChecked="{Binding IsHandlingInbox, Mode=OneWay}" CommandParameter="inbox"
                               Command="{Binding PlacementTarget.Tag.SetFolderHandlingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                 </MenuItem>
                 <MenuItem Header="既定の年齢区分">
@@ -663,6 +680,39 @@
                 </WrapPanel>
 
                 <!-- フォルダー画面のアドレスバー（エクスプローラーと同じく 戻る・進む・上へ ＋ パンくず） -->
+                <!-- 受信箱の操作（§5.10。仮 UI）。選んだ作品を 残す・ごみ箱へ・次へ と続けて仕分ける -->
+                <Border Grid.Row="3" Margin="0,12,0,0" CornerRadius="10" Background="{StaticResource Surface2Brush}"
+                        BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" Padding="10,6"
+                        Visibility="{Binding IsInboxPage, Converter={StaticResource BoolToVisibility}}">
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Command="{Binding OpenRecycleBinCommand}"
+                                ToolTip="エクスプローラーでごみ箱を開く（完全に消すときはごみ箱で行う）">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" VerticalAlignment="Center" />
+                                <TextBlock Margin="8,0,0,0" Text="ごみ箱を開く" />
+                            </StackPanel>
+                        </Button>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Style="{StaticResource PrimaryButton}" Command="{Binding KeepCommand}" ToolTip="確認済みにして受信箱から外す（ファイルはそのまま）">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE73E;" VerticalAlignment="Center" />
+                                    <TextBlock Margin="8,0,0,0" Text="残す（K）" />
+                                </StackPanel>
+                            </Button>
+                            <Button Margin="8,0,0,0" Style="{StaticResource GhostButton}" Command="{Binding DeleteCommand}" ToolTip="ごみ箱へ移す（確認の画面が出る）">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Foreground="{StaticResource DangerBrush}" VerticalAlignment="Center" />
+                                    <TextBlock Margin="8,0,0,0" Text="ごみ箱へ（Del）" />
+                                </StackPanel>
+                            </Button>
+                            <Button Margin="8,0,0,0" Style="{StaticResource GhostButton}" Command="{Binding EditTagsCommand}" Content="タグ（T）" />
+                            <Button Margin="8,0,0,0" Style="{StaticResource GhostButton}" Command="{Binding SkipToNextCommand}" Content="次へ（→）" ToolTip="今の作品はそのままにして次へ" />
+                            <TextBlock Margin="14,0,0,0" VerticalAlignment="Center" FontSize="12" Foreground="{StaticResource MutedBrush}"
+                                       Text="ダブルクリックで中身を確認。残した作品は右クリックで受信箱に戻せます" />
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+
                 <Border Grid.Row="3" Margin="0,12,0,0" CornerRadius="10" Background="{StaticResource Surface2Brush}"
                         BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" Padding="4"
                         Visibility="{Binding IsFolderMode, Converter={StaticResource BoolToVisibility}}">

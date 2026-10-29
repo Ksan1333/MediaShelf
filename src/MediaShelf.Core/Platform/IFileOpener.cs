@@ -16,4 +16,7 @@ public interface IFileOpener
 
     /// <summary>エクスプローラーで親フォルダーを開き、その項目を選んだ状態にする（右クリックの「ファイルの場所を開く」）。</summary>
     OpenResult Reveal(string fullPath);
+
+    /// <summary>エクスプローラーでごみ箱を開く（§5.13「ごみ箱を開く」。完全削除はユーザーがそこで行う）。</summary>
+    OpenResult OpenRecycleBin() => OpenResult.Failed;
 }
