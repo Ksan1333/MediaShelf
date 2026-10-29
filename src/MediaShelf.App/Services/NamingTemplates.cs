@@ -76,7 +76,13 @@ public sealed class NamingRules
 {
     private readonly Dictionary<NamingRuleKind, string> _templates;
 
-    private NamingRules(Dictionary<NamingRuleKind, string> templates, IReadOnlyList<CustomNamingRule> custom) => (_templates, Custom) = (templates, custom);
+    private NamingRules(Dictionary<NamingRuleKind, string> templates, IReadOnlyList<CustomNamingRule> custom, TitleTranslator? translator = null) =>
+        (_templates, Custom, Translator) = (templates, custom, translator);
+
+    /// <summary>外国語のタイトルを訳す（v0.26.0。null なら訳さない）。{タイトル} が訳になり、{原題} が元の題になる。</summary>
+    public TitleTranslator? Translator { get; }
+
+    public NamingRules WithTranslator(TitleTranslator? translator) => new(_templates, Custom, translator);
 
     public static NamingRules Default { get; } = new(NamingTemplates.Rules.ToDictionary(r => r.Kind, r => r.DefaultTemplate), []);
 
@@ -97,9 +103,9 @@ public sealed class NamingRules
         return new(templates, [.. custom ?? []]);
     }
 
-    public NamingRules With(NamingRuleKind kind, string template) => new(new(_templates) { [kind] = template }, Custom);
+    public NamingRules With(NamingRuleKind kind, string template) => new(new(_templates) { [kind] = template }, Custom, Translator);
 
-    public NamingRules WithCustom(IEnumerable<CustomNamingRule> custom) => new(_templates, [.. custom]);
+    public NamingRules WithCustom(IEnumerable<CustomNamingRule> custom) => new(_templates, [.. custom], Translator);
 
     /// <summary>既定値と違うものだけ（設定ファイルに書く）。</summary>
     public Dictionary<string, string> ToSaved() =>
@@ -147,6 +153,7 @@ public static partial class NamingTemplates
         ("アルバム", NamePart.Title, "入っているフォルダーの名前"),
         ("フォルダー", NamePart.Title, "入っているフォルダーの名前"),
         ("元の名前", NamePart.Title, "今の名前（拡張子を除く）"),
+        ("原題", NamePart.Title, "訳す前のタイトル（訳さないときはタイトルと同じ）"),
     ];
 
     public static NamingRuleInfo InfoOf(NamingRuleKind kind) => Rules.Single(r => r.Kind == kind);
@@ -163,9 +170,16 @@ public static partial class NamingTemplates
         {
             if (MatchCustom(custom, work, current) is not { } captured)
                 continue;
-            var values = ValuesOf(work, RuleOf(work), current);
+            var values = ValuesOf(work, RuleOf(work), current, rules.Translator);
+            // 形から読んだタイトルも訳す
+            var translatedCapture = captured.TryGetValue("タイトル", out var capturedTitle) ? rules.Translator?.Translate(capturedTitle) : null;
             return Build(work, current, custom.Template, null, CustomRuleText(custom),
-                name => captured.TryGetValue(name, out var value) ? value : values(name));
+                name => name == "タイトル" && translatedCapture is not null ? translatedCapture
+                    : name == "原題" && capturedTitle is not null ? capturedTitle
+                    : captured.TryGetValue(name, out var value) ? value : values(name),
+                capturedTitle is not null
+                    ? TranslatedNote(custom.Template, capturedTitle, translatedCapture ?? capturedTitle)
+                    : TranslatedNote(custom.Template, values("原題"), values("タイトル")));
         }
         if (work.Kind is MediaKind.Photo or MediaKind.Image)
             return new(work, current, null, [], NamingStatus.Excluded, null, "写真・画像", "写真・画像は名前を変えません");
@@ -173,11 +187,19 @@ public static partial class NamingTemplates
             return new(work, current, null, [], NamingStatus.NeedsReview, null, "規則なし", "種類が決まっていません（要確認の作品）");
 
         var template = rules[kind];
-        return Build(work, current, template, kind, RuleText(kind, template), ValuesOf(work, kind, current));
+        var builtIn = ValuesOf(work, kind, current, rules.Translator);
+        return Build(work, current, template, kind, RuleText(kind, template), builtIn, TranslatedNote(template, builtIn("原題"), builtIn("タイトル")));
     }
 
-    /// <summary>テンプレートと部分の値から改名案を作る。kind が null なら自分の規則。</summary>
-    private static NamingProposal Build(WorkSummary work, string current, string template, NamingRuleKind? kind, string rule, Func<string, string?> values)
+    /// <summary>タイトルを訳した案の説明（訳していなければ null）。</summary>
+    private static string? TranslatedNote(string template, string? original, string? title) =>
+        original is not null && title is not null && original != title && template.Contains("{タイトル}", StringComparison.Ordinal)
+            ? $"タイトルを訳した案（原題: {original}）"
+            : null;
+
+    /// <summary>テンプレートと部分の値から改名案を作る。kind が null なら自分の規則。note は案ありのときの説明。</summary>
+    private static NamingProposal Build(WorkSummary work, string current, string template, NamingRuleKind? kind, string rule, Func<string, string?> values,
+        string? note = null)
     {
         if (template.Length == 0)
             return new(work, current, null, [], NamingStatus.Excluded, kind, rule, kind is null ? "この規則は名前を変えない設定です" : "この種類は名前を変えない設定です");
@@ -188,7 +210,7 @@ public static partial class NamingTemplates
         if (WorkFileOperations.ValidateName(name) is { } invalid)
             return new(work, current, null, [], NamingStatus.NeedsReview, kind, rule, $"案の名前が使えません（{invalid}）");
         var status = string.Equals(name, current, StringComparison.Ordinal) ? NamingStatus.Conforming : NamingStatus.Proposed;
-        return new(work, current, name, segments, status, kind, rule, null);
+        return new(work, current, name, segments, status, kind, rule, status == NamingStatus.Proposed ? note : null);
     }
 
     /// <summary>設定画面の例: 架空の値で名前を作る（読み取れない部分は「?」）。</summary>
@@ -204,6 +226,7 @@ public static partial class NamingTemplates
             ["アルバム"] = "架空アルバム",
             ["フォルダー"] = "架空フォルダー",
             ["元の名前"] = "元の名前",
+            ["原題"] = "Original Title",
             ["作者"] = "架空作者",
             ["サークル"] = "架空サークル",
             ["年月"] = "202401",
@@ -251,6 +274,142 @@ public static partial class NamingTemplates
         : Validate(rule.Template) is { } template ? $"新しい名前の形: {template}"
         : null;
 
+    // ---- 書き間違いの警告（v0.26.0。2026-10-30 ユーザー希望）。使えるが、おそらく思いどおりにならない書き方。保存は止めない ----
+
+    // 作品ごとに違う値になる部分（これがないと、同じフォルダーの作品が同じ名前になる）
+    private static readonly string[] DistinctTokens = ["タイトル", "原題", "元の名前", "シリーズ", "話数", "トラック", "ID", "動画ID", "RJ番号"];
+
+    private static readonly (char Open, char Close)[] Brackets = [('(', ')'), ('[', ']'), ('（', '）'), ('【', '】'), ('「', '」'), ('『', '』')];
+
+    /// <summary>テンプレート（新しい名前の形）の警告。書き方が正しくないとき（Validate のエラー）は空。</summary>
+    public static IReadOnlyList<string> Warn(string template)
+    {
+        if (template.Length == 0 || Parse(template, out _) is not { } parts || Validate(template) is not null)
+            return [];
+        var warnings = new List<string>();
+        warnings.AddRange(CommonWarnings(template, parts));
+        var tokens = parts.SelectMany(p => p.Group ?? [p]).Select(p => p.Token).OfType<string>().ToHashSet();
+        if (!tokens.Overlaps(DistinctTokens))
+            warnings.Add("{タイトル} など作品ごとに違う部分がないので、同じフォルダーの作品が同じ名前になります（一括命名では要相談にします）");
+        var literal = string.Concat(parts.SelectMany(p => p.Group ?? [p]).Select(p => p.Literal));
+        foreach (var (open, close) in Brackets)
+        {
+            if (literal.Count(c => c == open) != literal.Count(c => c == close))
+                warnings.Add($"「{open}」と「{close}」の数が合いません");
+        }
+        if (template.Contains("  ", StringComparison.Ordinal) || template.Contains("　　", StringComparison.Ordinal))
+            warnings.Add("空白が 2 つ続いています");
+        if (parts.Count > 0 && (parts[0].Literal is { } first && first.Length > 0 && char.IsWhiteSpace(first[0])
+            || parts[^1].Literal is { } last && last.Length > 0 && char.IsWhiteSpace(last[^1])))
+            warnings.Add("先頭・末尾の空白は名前から除かれます");
+        return warnings;
+    }
+
+    /// <summary>今の名前の形の警告。</summary>
+    public static IReadOnlyList<string> WarnPattern(string pattern)
+    {
+        if (pattern.Length == 0 || PatternOf(pattern).Error is not null)
+            return [];
+        var warnings = new List<string>();
+        if (FullWidthBraces().IsMatch(pattern))
+            warnings.Add("全角の「｛ ｝」があります。部分は半角の { } で書きます");
+        if (UnbracedToken(pattern) is { } name)
+            warnings.Add($"「{name}」が {{ }} で囲まれていません（部分として読むなら {{{name}}}）");
+        if (AdjacentTokens().IsMatch(pattern))
+            warnings.Add("部分が区切りなしで続いています（{作者}{タイトル} のように続けると、前の部分が 1 文字になります）");
+        if (!pattern.Contains('{'))
+            warnings.Add("部分も {_} もないので、この名前ちょうどの作品にしか合いません");
+        return warnings;
+    }
+
+    /// <summary>自分の規則の警告。earlier は上にある規則（この規則より先に当てはめる）。</summary>
+    public static IReadOnlyList<string> WarnCustom(CustomNamingRule rule, IEnumerable<CustomNamingRule> earlier)
+    {
+        if (ValidateCustom(rule) is not null)
+            return [];
+        var warnings = new List<string>();
+        warnings.AddRange(WarnPattern(rule.Pattern).Select(w => "今の名前の形: " + w));
+        warnings.AddRange(Warn(rule.Template).Select(w => "新しい名前の形: " + w));
+        if (rule.Extensions.Contains('*'))
+            warnings.Add("拡張子に「*」は要りません（mp4 のように書きます）");
+        var captured = PatternOf(rule.Pattern).Names;
+        if (rule.Template.Length > 0 && captured.Count > 0 && !captured.Any(n => rule.Template.Contains("{" + n + "}", StringComparison.Ordinal)))
+            warnings.Add($"今の名前の形で読んだ部分（{string.Join(" ", captured.Select(n => "{" + n + "}"))}）を、新しい名前の形で使っていません");
+        if (earlier.FirstOrDefault(e => ValidateCustom(e) is null && Covers(e, rule)) is { } shadow)
+            warnings.Add($"上の規則「{(shadow.Name.Trim() is { Length: > 0 } n ? n : "名前なし")}」が先に当たるので、この規則は使われません");
+        return warnings;
+    }
+
+    /// <summary>規則 a の条件に合う作品が、規則 b の条件にも必ず合うか（a が b を覆う）。</summary>
+    private static bool Covers(CustomNamingRule a, CustomNamingRule b)
+    {
+        if (a.Pattern.Length > 0 && a.Pattern != b.Pattern)
+            return false;
+        var mediaCovered = a.Media.Length == 0 ? b.Media != "Photo" : a.Media == b.Media || (a.Media == "Audio" && b.Media == "Music");
+        static HashSet<string> Extensions(string text) =>
+            text.Split([' ', '　', ',', '、', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(e => e.TrimStart('.')).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var (aExt, bExt) = (Extensions(a.Extensions), Extensions(b.Extensions));
+        var extensionsCovered = aExt.Count == 0 || (bExt.Count > 0 && bExt.IsSubsetOf(aExt));
+        static bool Contains(string outer, string inner) =>
+            inner.Trim().Length == 0 || outer.Contains(inner.Trim(), StringComparison.OrdinalIgnoreCase);
+        return mediaCovered && extensionsCovered && Contains(b.FolderContains, a.FolderContains) && Contains(b.NameContains, a.NameContains);
+    }
+
+    /// <summary>テンプレートと今の名前の形の共通の警告（全角の括弧・囲み忘れ・続いた部分）。</summary>
+    private static IEnumerable<string> CommonWarnings(string template, List<TemplatePart> parts)
+    {
+        if (FullWidthBraces().IsMatch(template))
+            yield return "全角の「｛ ｝」「＜ ＞」があります。部分と省ける囲みは半角の { } < > で書きます";
+        if (UnbracedToken(string.Concat(parts.SelectMany(p => p.Group ?? [p]).Select(p => p.Literal + " "))) is { } name)
+            yield return $"「{name}」が {{ }} で囲まれていません（部分にするなら {{{name}}}）";
+        foreach (var sequence in parts.Select(p => p.Group ?? (IReadOnlyList<TemplatePart>)[p]).Prepend(parts))
+        {
+            for (var i = 1; i < sequence.Count; i++)
+            {
+                if (sequence[i - 1].Token is not null && sequence[i].Token is not null)
+                {
+                    yield return "部分が区切りなしで続いています（{作者}{タイトル} のように続けると、名前が読みにくくなります）";
+                    yield break;
+                }
+            }
+        }
+    }
+
+    /// <summary>{ } で囲まれていない部分の名前（2 文字以上のもの。「ID」は言葉の一部として使うことが多いので除く）。</summary>
+    private static string? UnbracedToken(string text)
+    {
+        var plain = BracedPart().Replace(text, " ");
+        return Tokens.Select(t => t.Name).Where(n => n.Length >= 2 && n != "ID").OrderByDescending(n => n.Length)
+            .FirstOrDefault(n => plain.Contains(n, StringComparison.Ordinal));
+    }
+
+    [GeneratedRegex(@"[｛｝＜＞]")]
+    private static partial Regex FullWidthBraces();
+
+    [GeneratedRegex(@"\{[^{}]*\}")]
+    private static partial Regex BracedPart();
+
+    [GeneratedRegex(@"\}\{(?!_\})")]
+    private static partial Regex AdjacentTokens();
+
+    /// <summary>
+    /// 同じフォルダーで同じ名前になる案を要相談にする（v0.26.0）。名前の変更は上書きしないので実行でも止まるが、案の時点で知らせる。
+    /// 比べるのはフォルダー・案の名前・拡張子（大文字小文字は区別しない）。
+    /// </summary>
+    public static IReadOnlyList<NamingProposal> MarkCollisions(IReadOnlyList<NamingProposal> proposals)
+    {
+        static string? Key(NamingProposal p) => p.Status is NamingStatus.Proposed or NamingStatus.Conforming && p.ProposedName is { } name
+            ? $"{p.Work.RootId}|{Path.GetDirectoryName(p.Work.SourcePath)}|{name}{(p.Work.Unit == WorkUnit.Folder ? "" : Path.GetExtension(p.Work.SourcePath))}".ToUpperInvariant()
+            : null;
+        var counts = proposals.Select(Key).OfType<string>().GroupBy(k => k).Where(g => g.Count() > 1).ToDictionary(g => g.Key, g => g.Count());
+        if (counts.Count == 0)
+            return proposals;
+        return proposals.Select(p => p.Status == NamingStatus.Proposed && Key(p) is { } key && counts.TryGetValue(key, out var count)
+            ? p with { ProposedName = null, Segments = [], Status = NamingStatus.NeedsReview, Note = $"ほかの作品と同じ名前「{p.ProposedName}」になります（{count:N0} 件。手で名前を入れてください）" }
+            : p).ToList();
+    }
+
     /// <summary>
     /// 設定画面の試し: Sample を今の名前として新しい名前を作る。今の名前の形から読んだ部分を使い、
     /// 名前の読み取りでしかわからない部分は「?」にする（{元の名前} は Sample）。
@@ -278,6 +437,18 @@ public static partial class NamingTemplates
 
     /// <summary>音楽フォルダーの曲か（走査で「音楽フォルダーの曲」と判定したもの）。</summary>
     public static bool IsMusicTrack(WorkSummary work) => work.Kind == MediaKind.Audio && work.Reason == WorkDetector.MusicTrackReason;
+
+    /// <summary>作品に最初に合う自分の規則の番号（どれにも合わなければ -1）。</summary>
+    public static int CustomRuleIndex(IReadOnlyList<CustomNamingRule> rules, WorkSummary work)
+    {
+        var current = work.Unit == WorkUnit.Folder ? Path.GetFileName(work.SourcePath) : Path.GetFileNameWithoutExtension(work.SourcePath);
+        for (var i = 0; i < rules.Count; i++)
+        {
+            if (MatchCustom(rules[i], work, current) is not null)
+                return i;
+        }
+        return -1;
+    }
 
     /// <summary>自分の規則が作品に合うか。合えば今の名前の形から読んだ部分（形がなければ空）、合わなければ null。</summary>
     private static Dictionary<string, string>? MatchCustom(CustomNamingRule rule, WorkSummary work, string current)
@@ -395,8 +566,19 @@ public static partial class NamingTemplates
         };
     }
 
+    /// <summary>{タイトル} に使う題（ゲームは版数・体験版を除き、音楽は先頭の曲番号を除く）。訳すときはこれを訳す。</summary>
+    private static string TitleFor(string title, NamingRuleKind? kind) => kind switch
+    {
+        NamingRuleKind.Game => Clean(VersionText().Replace(EditionText().Replace(title, ""), "")),
+        NamingRuleKind.Music => Clean(TrackPrefix().Replace(title, "")),
+        _ => title,
+    };
+
+    /// <summary>作品の {タイトル} の元（訳す前）。AI で訳す文字を集めるときに使う。</summary>
+    public static string NamingTitle(WorkSummary work) => TitleFor(work.Title.Trim(), RuleOf(work));
+
     /// <summary>作品から部分の値を読む（読み取れないものは null）。</summary>
-    private static Func<string, string?> ValuesOf(WorkSummary work, NamingRuleKind? kind, string current)
+    private static Func<string, string?> ValuesOf(WorkSummary work, NamingRuleKind? kind, string current, TitleTranslator? translator)
     {
         var title = work.Title.Trim();
         var track = TrackPrefix().Match(current) is { Success: true } trackMatch ? TwoDigits(trackMatch.Groups[1].Value) : null;
@@ -405,21 +587,18 @@ public static partial class NamingTemplates
         var ids = work.Facts.Where(f => f.Field == NameFields.ExternalId).Select(f => f.Value).ToList();
         var author = work.FirstFact(NameFields.Author) is { Length: > 0 } a ? a : null;
         var circle = work.FirstFact(NameFields.Circle) is { Length: > 0 } c ? c : null;
-        var gameTitle = Clean(VersionText().Replace(EditionText().Replace(title, ""), ""));
-        var shownTitle = kind switch
-        {
-            NamingRuleKind.Game => gameTitle,
-            NamingRuleKind.Music => Clean(TrackPrefix().Replace(title, "")),
-            _ => title,
-        };
+        var shownTitle = TitleFor(title, kind);
+        var translated = shownTitle.Length > 0 ? translator?.Translate(shownTitle) : null;
+        var series = AutoGrouping.SeriesKey(title) is { Length: > 0 } key && key != title ? key : null;
         return name => name switch
         {
-            "タイトル" => shownTitle.Length > 0 ? shownTitle : null,
+            "タイトル" => translated ?? (shownTitle.Length > 0 ? shownTitle : null),
+            "原題" => shownTitle.Length > 0 ? shownTitle : null,
             "作者" => author ?? circle,
             "サークル" => circle ?? author,
             "年月" => Month(date),
             "日付" => Day(date),
-            "シリーズ" => AutoGrouping.SeriesKey(title) is { Length: > 0 } series && series != title ? series : null,
+            "シリーズ" => series is null ? null : translator?.Translate(series) ?? series,
             "話数" => work.FirstFact(NameFields.Episode) is { } episode ? TwoDigits(episode) : null,
             "RJ番号" => RjOf(work),
             "動画ID" => ids.Select(YouTubeId).FirstOrDefault(i => i is not null),

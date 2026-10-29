@@ -1320,6 +1320,8 @@
                                                 </TextBlock>
                                                 <TextBlock Margin="2,2,0,0" FontSize="12" Foreground="{StaticResource DangerBrush}" TextWrapping="Wrap" Text="{Binding Error}"
                                                            Visibility="{Binding HasError, Converter={StaticResource BoolToVisibility}}" />
+                                                <TextBlock Margin="2,2,0,0" FontSize="12" Foreground="{StaticResource WarningBrush}" TextWrapping="Wrap" Text="{Binding Warning}"
+                                                           Visibility="{Binding HasWarning, Converter={StaticResource BoolToVisibility}}" />
                                                 <TextBlock Margin="2,2,0,0" FontSize="11" Foreground="{StaticResource MutedBrush}" Text="{Binding DefaultText}" />
                                             </StackPanel>
                                             <Button Grid.Column="2" Margin="10,2,0,0" VerticalAlignment="Top" Style="{StaticResource GhostButton}" Content="既定に戻す"
@@ -1426,6 +1428,9 @@
                                                     </TextBlock>
                                                     <TextBlock Margin="0,2,0,0" FontSize="12" Foreground="{StaticResource DangerBrush}" TextWrapping="Wrap" Text="{Binding Error}"
                                                                Visibility="{Binding HasError, Converter={StaticResource BoolToVisibility}}" />
+                                                    <TextBlock Margin="0,2,0,0" FontSize="12" Foreground="{StaticResource WarningBrush}" TextWrapping="Wrap" Text="{Binding Warning}"
+                                                               Visibility="{Binding HasWarning, Converter={StaticResource BoolToVisibility}}" />
+                                                    <TextBlock Margin="0,2,0,0" FontSize="11" Foreground="{StaticResource MutedBrush}" Text="{Binding MatchText}" />
                                                 </StackPanel>
                                             </Grid>
                                         </Border>
@@ -1434,6 +1439,91 @@
                             </ItemsControl>
                             <TextBlock FontSize="12" Foreground="{StaticResource MutedBrush}" Text="自分の規則はまだありません。"
                                        Visibility="{Binding HasNoCustomNamingRules, Converter={StaticResource BoolToVisibility}}" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- 翻訳（v0.26.0。仮 UI）: 翻訳辞書と、PC の中のローカル AI（Ollama / LM Studio）。外部の翻訳サービスには送らない -->
+                    <Border Style="{StaticResource SettingsCard}">
+                        <StackPanel>
+                            <StackPanel.Resources>
+                                <Style x:Key="TranslateBox" TargetType="TextBox">
+                                    <Setter Property="Padding" Value="8,5" />
+                                    <Setter Property="Background" Value="{StaticResource Surface3Brush}" />
+                                    <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
+                                    <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+                                    <Setter Property="CaretBrush" Value="{StaticResource TextBrush}" />
+                                    <Setter Property="SelectionBrush" Value="{StaticResource AccentBrush}" />
+                                </Style>
+                            </StackPanel.Resources>
+                            <TextBlock Text="翻訳（外国語のタイトル）" Style="{StaticResource SettingsHeading}" />
+                            <TextBlock FontSize="12" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,10" TextWrapping="Wrap"
+                                       Text="一括命名で「外国語のタイトルを訳す」を入れると、{タイトル} が訳になります（{原題} は元のタイトル）。まず翻訳辞書で置き換え、残った外国語は、一括命名の「AI で訳す」を押したときだけ、この PC の中で動くローカル AI に送って訳し、覚えます。名前を PC の外には送りません。" />
+                            <TextBlock Text="翻訳辞書" FontWeight="SemiBold" />
+                            <TextBlock FontSize="12" Foreground="{StaticResource MutedBrush}" Margin="0,2,0,6" TextWrapping="Wrap"
+                                       Text="1 行に 1 つ「元 = 訳」（例: Summer Vacation = 夏休み）。大文字・小文字は問わず、長い語から置き換えます。# から後はメモ。" />
+                            <TextBox Style="{StaticResource TranslateBox}" FontFamily="Consolas, Yu Gothic UI" AcceptsReturn="True" TextWrapping="Wrap"
+                                     MinHeight="90" MaxHeight="240" VerticalScrollBarVisibility="Auto"
+                                     Text="{Binding TranslationDictionaryText, UpdateSourceTrigger=PropertyChanged, Delay=600}" />
+                            <TextBlock Margin="0,4,0,0" FontSize="12" Foreground="{StaticResource WarningBrush}" TextWrapping="Wrap" Text="{Binding TranslationDictionaryWarnings}"
+                                       Visibility="{Binding HasTranslationDictionaryWarnings, Converter={StaticResource BoolToVisibility}}" />
+                            <TextBlock Margin="0,4,0,0" FontSize="11" Foreground="{StaticResource MutedBrush}" Text="{Binding TranslationDictionarySummary}" />
+
+                            <TextBlock Margin="0,16,0,0" Text="ローカル AI" FontWeight="SemiBold" />
+                            <TextBlock FontSize="12" Foreground="{StaticResource MutedBrush}" Margin="0,2,0,6" TextWrapping="Wrap"
+                                       Text="Ollama または LM Studio を自分で入れて起動しておきます。つなぎ先はこの PC（localhost / 127.0.0.1）だけです。" />
+                            <WrapPanel>
+                                <Button Style="{StaticResource FilterButton}" Content="Ollama" Command="{Binding SetAiKindCommand}" CommandParameter="Ollama" />
+                                <Button Margin="6,0,0,0" Style="{StaticResource FilterButton}" Content="LM Studio" Command="{Binding SetAiKindCommand}" CommandParameter="LmStudio" />
+                                <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" FontSize="12" Foreground="{StaticResource Accent2Brush}" Text="使う: Ollama"
+                                           Visibility="{Binding IsAiOllama, Converter={StaticResource BoolToVisibility}}" />
+                                <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" FontSize="12" Foreground="{StaticResource Accent2Brush}" Text="使う: LM Studio"
+                                           Visibility="{Binding IsAiLmStudio, Converter={StaticResource BoolToVisibility}}" />
+                            </WrapPanel>
+                            <Grid Margin="0,8,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <TextBlock Margin="0,5,10,0" FontSize="12" Foreground="{StaticResource MutedBrush}" Text="つなぎ先" />
+                                <TextBox Grid.Column="1" Margin="0,0,0,2" Style="{StaticResource TranslateBox}" FontFamily="Consolas, Yu Gothic UI"
+                                         Text="{Binding AiUrl, UpdateSourceTrigger=PropertyChanged, Delay=600}" />
+                                <TextBlock Grid.Row="1" Grid.Column="1" Margin="0,0,0,6" FontSize="12" Foreground="{StaticResource DangerBrush}" TextWrapping="Wrap" Text="{Binding AiUrlError}"
+                                           Visibility="{Binding HasAiUrlError, Converter={StaticResource BoolToVisibility}}" />
+                                <TextBlock Grid.Row="2" Margin="0,5,10,0" FontSize="12" Foreground="{StaticResource MutedBrush}" Text="モデル" />
+                                <TextBox Grid.Row="2" Grid.Column="1" Margin="0,4,0,0" Style="{StaticResource TranslateBox}" FontFamily="Consolas, Yu Gothic UI"
+                                         Text="{Binding AiModel, UpdateSourceTrigger=PropertyChanged, Delay=600}" />
+                                <Button Grid.Row="2" Grid.Column="2" Margin="8,4,0,0" Style="{StaticResource FilterButton}" Content="一覧 ▾"
+                                        ToolTip="「接続を試す」で読んだモデルから選ぶ" Click="OnDropDownClick">
+                                    <Button.ContextMenu>
+                                        <ContextMenu Style="{StaticResource DarkContextMenu}" ItemsSource="{Binding AiModels}">
+                                            <ContextMenu.ItemContainerStyle>
+                                                <Style TargetType="MenuItem" BasedOn="{StaticResource DarkMenuItem}">
+                                                    <Setter Property="Header" Value="{Binding}" />
+                                                    <Setter Property="Command" Value="{Binding DataContext.SelectAiModelCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                                    <Setter Property="CommandParameter" Value="{Binding}" />
+                                                </Style>
+                                            </ContextMenu.ItemContainerStyle>
+                                        </ContextMenu>
+                                    </Button.ContextMenu>
+                                </Button>
+                            </Grid>
+                            <WrapPanel Margin="0,10,0,0">
+                                <Button Style="{StaticResource FilterButton}" Content="接続を試す" Command="{Binding TestAiCommand}"
+                                        ToolTip="モデルの一覧を読むだけです（名前は送りません）" />
+                                <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" FontSize="12" TextWrapping="Wrap" Text="{Binding AiStatus}" />
+                            </WrapPanel>
+                            <DockPanel Margin="0,14,0,0">
+                                <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="覚えた訳を消す" Command="{Binding ClearTranslationsCommand}" />
+                                <TextBlock VerticalAlignment="Center" FontSize="12" Foreground="{StaticResource MutedBrush}">
+                                    <Run Text="AI で訳して覚えた訳: " /><Run Text="{Binding RememberedTranslationCount, Mode=OneWay}" /><Run Text=" 件" />
+                                </TextBlock>
+                            </DockPanel>
                         </StackPanel>
                     </Border>
 
@@ -1840,6 +1930,16 @@
                         <Button Style="{StaticResource GhostButton}" Margin="6,0,0,0" Content="ゲーム" Command="{Binding SetNamingKindCommand}" CommandParameter="ゲーム" />
                         <TextBlock VerticalAlignment="Center" Margin="10,0,0,0" FontSize="12" Foreground="{StaticResource MutedBrush}" Text="{Binding NamingKindText}" />
                         <Button Style="{StaticResource FilterButton}" Margin="20,0,0,0" Content="{Binding NamingModeText}" Command="{Binding ToggleNamingModeCommand}" />
+                    </WrapPanel>
+                    <!-- 翻訳（v0.26.0。仮 UI）: 訳すときは {タイトル} が訳になる。AI は押したときだけ PC の中のサーバーに送る -->
+                    <WrapPanel Margin="0,10,0,0">
+                        <CheckBox VerticalAlignment="Center" IsChecked="{Binding TranslateTitles}" Content="外国語のタイトルを訳す（翻訳辞書・覚えた AI の訳）" />
+                        <TextBlock VerticalAlignment="Center" Margin="14,0,0,0" FontSize="12" Foreground="{StaticResource MutedBrush}" Text="{Binding PendingTranslationText}" />
+                        <Button Style="{StaticResource FilterButton}" Margin="10,0,0,0" Content="AI で訳す" Command="{Binding TranslateWithAiCommand}"
+                                ToolTip="まだ訳していないタイトルを、設定の「翻訳」のローカル AI（この PC のサーバー）で訳して覚えます"
+                                Visibility="{Binding HasPendingTranslations, Converter={StaticResource BoolToVisibility}}" />
+                        <Button Style="{StaticResource GhostButton}" Margin="6,0,0,0" Content="中止" Command="{Binding CancelTranslationCommand}"
+                                Visibility="{Binding IsTranslating, Converter={StaticResource BoolToVisibility}}" />
                     </WrapPanel>
                     <TextBlock Margin="0,12,0,0" Text="{Binding NamingSummary}" TextWrapping="Wrap" />
                     <TextBlock Margin="0,6,0,0" FontSize="12">

@@ -135,6 +135,14 @@ public static class DemoLibrary
         Image(root, MusicFolder + @"\架空アーティスト\架空アルバム\cover.jpg", 400, 400, 21);
     }
 
+    /// <summary>翻訳の見本（v0.26.0）: 架空の外国語の題の動画（中身は再生しないダミー）。</summary>
+    public static void AddForeignTitles(string root)
+    {
+        File(root, @"10_video\Star Circle; Morning Light.mp4", 30_000);
+        File(root, @"10_video\Star Circle; Silent Forest.mp4", 30_000);
+        File(root, @"10_video\Star Circle; Paper Moon Diary.mp4", 30_000);
+    }
+
     private static readonly Dictionary<(string, int, double), byte[]> MediaCache = [];
     private static readonly Lock MediaGate = new();
 

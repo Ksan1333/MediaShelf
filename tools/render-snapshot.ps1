@@ -14,6 +14,7 @@
 # -Page 一括命名 -OneByOne: 一括命名の「1 件ずつ確認」
 # -Open タイトルの一部 -Split: その作品を単クリックして、一覧の横に並べて表示した画面（v0.23.0）
 # -Multi: 架空ライブラリの 3 作品を選んだ状態（-Dialog tags / delete でまとめた編集・削除の画面）。-Dialog tag-merge|tag-rename-error: タグ画面の統合・名前の変更
+# -Demo -Translate [-Page 設定 | -Page 一括命名]: 架空の外国語の題と翻訳の設定を入れた状態（v0.26.0）
 # 注意: Windows PowerShell 5.1 で日本語を正しく読むため、このファイルは UTF-8（BOM 付き）で保存する。
 param(
     [Parameter(Mandatory)] [string] $OutputPath,
@@ -39,7 +40,8 @@ param(
     [switch] $Preview,
     [switch] $OneByOne,
     [switch] $Split,
-    [switch] $History
+    [switch] $History,
+    [switch] $Translate
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -65,6 +67,7 @@ if ($Preview) { $arguments += '--preview' }
 if ($OneByOne) { $arguments += '--one-by-one' }
 if ($Split) { $arguments += '--split' }
 if ($History) { $arguments += '--history' }
+if ($Translate) { $arguments += '--translate' }
 if ($Open) { $arguments += @('--open', "`"$Open`"") }
 if ($OpenNext -gt 0) { $arguments += @('--open-next', $OpenNext) }
 if ($Tag) { $arguments += @('--tag', "`"$Tag`"") }

@@ -63,7 +63,11 @@ public sealed partial class NamingRuleRow : ObservableObject
         _apply = apply;
         _template = template;
         Example = NamingTemplates.Example(info.Kind, template);
+        Warning = WarningText(NamingTemplates.Warn(template));
     }
+
+    /// <summary>警告を 1 つの文にする（なければ null）。</summary>
+    public static string? WarningText(IReadOnlyList<string> warnings) => warnings.Count == 0 ? null : string.Join("\n", warnings.Select(w => "⚠ " + w));
 
     public NamingRuleInfo Info { get; }
 
@@ -84,6 +88,7 @@ public sealed partial class NamingRuleRow : ObservableObject
             if (!SetProperty(ref _template, value))
                 return;
             Error = NamingTemplates.Validate(value);
+            Warning = WarningText(NamingTemplates.Warn(value));
             if (Error is null)
             {
                 Example = NamingTemplates.Example(Info.Kind, value);
@@ -100,6 +105,13 @@ public sealed partial class NamingRuleRow : ObservableObject
     public partial string? Error { get; private set; }
 
     public bool HasError => Error is not null;
+
+    /// <summary>書き間違いの警告（v0.26.0。保存は止めない）。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasWarning))]
+    public partial string? Warning { get; private set; }
+
+    public bool HasWarning => Warning is not null;
 
     [ObservableProperty]
     public partial string Example { get; private set; }
@@ -175,6 +187,34 @@ public sealed partial class CustomNamingRuleRow : ObservableObject
     [ObservableProperty]
     public partial string Trial { get; private set; } = "";
 
+    /// <summary>書き間違いの警告（v0.26.0）。上の規則との関係があるので、一覧（ShellViewModel）が入れる。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasWarning))]
+    public partial string? Warning { get; private set; }
+
+    public bool HasWarning => Warning is not null;
+
+    /// <summary>今のライブラリでこの規則で決まる作品の数（数えていなければ空）。</summary>
+    [ObservableProperty]
+    public partial string MatchText { get; private set; } = "";
+
+    private IReadOnlyList<string> _warnings = [];
+
+    public void SetWarnings(IReadOnlyList<string> warnings)
+    {
+        _warnings = warnings;
+        Warning = NamingRuleRow.WarningText(warnings);
+    }
+
+    /// <summary>合う作品の数を出す（0 件なら警告に足す）。</summary>
+    public void SetMatchCount(int? count)
+    {
+        MatchText = count is { } n ? $"今のライブラリでこの規則で決まる作品: {n:N0} 件" : "";
+        Warning = NamingRuleRow.WarningText(count == 0 && Error is null
+            ? [.. _warnings, "今のライブラリに、この規則で決まる作品はありません（条件か今の名前の形を確かめてください）"]
+            : _warnings);
+    }
+
     [RelayCommand]
     private void SetMedia(string key) => Media = key;
 
@@ -240,11 +280,49 @@ public sealed partial class ShellViewModel
     private void OnCustomNamingChanged()
     {
         _namingRules = _namingRules.WithCustom(CustomNamingRuleRows.Select(r => r.Rule));
+        UpdateCustomNamingWarnings();
         OnPropertyChanged(nameof(HasCustomNamingRules));
         OnPropertyChanged(nameof(HasNoCustomNamingRules));
         SaveSettings();
         if (IsNamingPage)
             _ = RefreshNamingAsync();
+    }
+
+    private int _customMatchVersion;
+
+    /// <summary>最後に始めた「合う作品の数」の数え直し（テストで待つ）。</summary>
+    public Task CustomNamingMatchTask { get; private set; } = Task.CompletedTask;
+
+    /// <summary>自分の規則の警告（上の規則に隠れる など）と、合う作品の数（裏で数える）を出し直す。</summary>
+    private void UpdateCustomNamingWarnings()
+    {
+        var rows = CustomNamingRuleRows.ToList();
+        var rules = rows.Select(r => r.Rule).ToList();
+        for (var i = 0; i < rows.Count; i++)
+            rows[i].SetWarnings(NamingTemplates.WarnCustom(rules[i], rules.Take(i)));
+        var works = _allWorks;
+        if (rows.Count == 0 || works.Count == 0)
+            return;
+        var version = Interlocked.Increment(ref _customMatchVersion);
+        CustomNamingMatchTask = CountCustomMatchesAsync(rows, rules, works, version);
+    }
+
+    private async Task CountCustomMatchesAsync(List<CustomNamingRuleRow> rows, List<CustomNamingRule> rules, IReadOnlyList<WorkSummary> works, int version)
+    {
+        var counts = await Task.Run(() =>
+        {
+            var result = new int[rules.Count];
+            foreach (var work in works)
+            {
+                if (NamingTemplates.CustomRuleIndex(rules, work) is var index and >= 0)
+                    result[index]++;
+            }
+            return result;
+        });
+        if (version != Volatile.Read(ref _customMatchVersion))
+            return;
+        for (var i = 0; i < rows.Count; i++)
+            rows[i].SetMatchCount(counts[i]);
     }
 
     [RelayCommand]
@@ -407,9 +485,11 @@ public sealed partial class ShellViewModel
         var works = _allWorks.Where(w => target(w) && (kind is null || w.Kind == kind)).ToList();
         // あとから始めた読み込みが先に済んだら、古い結果では上書きしない
         var load = Interlocked.Increment(ref _namingLoad);
-        var proposals = await Task.Run(() => works.Select(w => NamingTemplates.Propose(w, rules)).ToList());
-        if (load == Volatile.Read(ref _namingLoad))
-            FillNaming(proposals);
+        var proposals = await Task.Run(() => NamingTemplates.MarkCollisions(works.Select(w => NamingTemplates.Propose(w, rules)).ToList()));
+        if (load != Volatile.Read(ref _namingLoad))
+            return;
+        CollectPendingTranslations(works, rules.Translator);
+        FillNaming(proposals);
     }
 
     /// <summary>同期で作る（画面書き出し・テスト用）。</summary>
@@ -418,7 +498,9 @@ public sealed partial class ShellViewModel
         Interlocked.Increment(ref _namingLoad);
         if (!_namingTargetSet)
             SetNamingTarget(_ => true, "すべての作品");
-        FillNaming(_allWorks.Where(w => _namingTarget(w) && (NamingKind is null || w.Kind == NamingKind)).Select(w => NamingTemplates.Propose(w, _namingRules)).ToList());
+        var works = _allWorks.Where(w => _namingTarget(w) && (NamingKind is null || w.Kind == NamingKind)).ToList();
+        CollectPendingTranslations(works, _namingRules.Translator);
+        FillNaming(NamingTemplates.MarkCollisions(works.Select(w => NamingTemplates.Propose(w, _namingRules)).ToList()));
     }
 
     private void FillNaming(IReadOnlyList<NamingProposal> proposals)

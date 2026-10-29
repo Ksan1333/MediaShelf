@@ -142,6 +142,8 @@ public sealed partial class ShellViewModel : ObservableObject
         _namingRules = NamingRules.From(view.NamingTemplates, view.CustomNamingRules);
         foreach (var rule in _namingRules.Custom)
             CustomNamingRuleRows.Add(new(rule, OnCustomNamingChanged));
+        LoadTranslationSettings(view);
+        UpdateCustomNamingWarnings();
         NamingRuleRows = [.. NamingTemplates.Rules.Select(r => new NamingRuleRow(r, _namingRules[r.Kind], SetNamingTemplate))];
         CardWidth = MinCardWidthFor(CardSize);
         ColumnCount = 5;
@@ -324,7 +326,9 @@ public sealed partial class ShellViewModel : ObservableObject
             InboxMoveImmediately: InboxMoveImmediately, ConfirmImmediateMove: ConfirmImmediateMove,
             BackupDeleteAfterDays: BackupDeleteAfterDays, BackupPermanentDelete: BackupPermanentDelete,
             NamingTemplates: _namingRules.ToSaved() is { Count: > 0 } naming ? naming : null, ClickToPreview: ClickToPreview,
-            CustomNamingRules: _namingRules.Custom is { Count: > 0 } custom ? [.. custom] : null));
+            CustomNamingRules: _namingRules.Custom is { Count: > 0 } custom ? [.. custom] : null,
+            TranslateTitles: TranslateTitles, TranslationDictionary: TranslationDictionaryText.Length > 0 ? TranslationDictionaryText : null,
+            AiKind: AiKind, AiUrl: AiUrl, AiModel: AiModel.Length > 0 ? AiModel : null));
 
     // ---- 並べ替え（§5.3） ----
 
@@ -768,6 +772,7 @@ public sealed partial class ShellViewModel : ObservableObject
         RefreshTagFilters();
         BuildPresetRows();
         ApplyFilter();
+        UpdateCustomNamingWarnings();
         if (IsPlanPage)
             _ = RefreshPlanAsync();
     }

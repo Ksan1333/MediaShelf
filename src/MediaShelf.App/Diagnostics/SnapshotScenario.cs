@@ -26,6 +26,8 @@ public static class SnapshotScenario
             if (options.Demo)
             {
                 var root = DemoLibrary.Create(temp);
+                if (options.Translate)
+                    DemoLibrary.AddForeignTitles(root);
                 var added = library.AddRoot(root);
                 if (added.Error is not null)
                     throw new InvalidOperationException(added.Error);
@@ -122,6 +124,9 @@ public static class SnapshotScenario
                     if (library.ApplyName(dawn, library.GetRoots(), "星見サークル - 夜明けの記録") is { } historyError)
                         throw new InvalidOperationException(historyError);
                 }
+                // 翻訳の見本（v0.26.0）: AI で訳して覚えた訳を 1 件（本物の AI にはつながない）
+                if (options.Translate)
+                    library.SetTranslation("Silent Forest", "静かな森", "Ollama: 架空のモデル");
                 library.SetFavorite(library.ListWorks().Where(w => w.Title.Contains("夜明けの記録") || w.Title.Contains("架空の音声作品") || w.Title.Contains("旅行記")).ToList(), true);
             }
 
@@ -143,6 +148,13 @@ public static class SnapshotScenario
             shell.SortBy = options.SortBy;
             shell.SortDescending = options.SortDescending;
             shell.Reload();
+            if (options.Translate)
+            {
+                // 翻訳の設定の見本: 辞書（書き間違いの行を 1 つ含む）、Ollama のモデル、訳す
+                shell.TranslateTitles = true;
+                shell.TranslationDictionaryText = "# 作品名をそろえる\nMorning Light = 朝の光\nPaper Moon 紙の月";
+                shell.AiModel = "架空のモデル";
+            }
             shell.FavoritesOnly = options.FavoritesOnly;
             if (options.Tag is { } tag)
                 shell.IncludeTag(tag);
@@ -171,6 +183,21 @@ public static class SnapshotScenario
                         rule.Pattern = "{作者}_{タイトル}_{_}";
                         rule.Template = "{作者} - {タイトル}";
                         rule.Sample = "架空局_架空の番組_20240105";
+                        if (options.Translate)
+                        {
+                            // 書き間違いの警告の見本（v0.26.0）: 上の規則に隠れる規則と、{ } の囲み忘れ
+                            shell.AddCustomNamingRuleCommand.Execute(null);
+                            var hidden = shell.CustomNamingRuleRows[^1];
+                            hidden.Name = "録画の番組（mp4）";
+                            hidden.Media = "Video";
+                            hidden.Extensions = "mp4";
+                            hidden.Pattern = "{作者}_{タイトル}_{_}";
+                            hidden.Template = "作者 - {タイトル}";
+                            hidden.Sample = "架空局_架空の番組_20240105";
+                            shell.NamingRuleRows.First(r => r.Info.Kind == NamingRuleKind.Video).Template = "{作者}  -  {タイトル} (体験版";
+                            shell.NamingRuleRows.First(r => r.Info.Kind == NamingRuleKind.Anime).Template = "｛シリーズ｝ - {話数}";
+                        }
+                        Wait(shell.CustomNamingMatchTask); // 合う作品の数を出す
                     }
                 }
                 if (shell.IsInboxPage && shell.Works.Count > 0)

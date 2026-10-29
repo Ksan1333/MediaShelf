@@ -781,6 +781,43 @@ public sealed class CatalogStore(CatalogDatabase database)
         return entries;
     }
 
+    // ---- 外国語の名前の訳（v0.26.0） ----
+
+    /// <summary>覚えている訳（元の文字 → 訳）。</summary>
+    public IReadOnlyDictionary<string, string> GetTranslations()
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, "SELECT source, translated FROM translations;");
+        using var reader = command.ExecuteReader();
+        var translations = new Dictionary<string, string>(StringComparer.Ordinal);
+        while (reader.Read())
+            translations[reader.GetString(0)] = reader.GetString(1);
+        return translations;
+    }
+
+    /// <summary>訳を覚える（同じ元の文字があれば置き換える）。engine は訳したもの（「Ollama: モデル名」など）。</summary>
+    public void SetTranslation(string source, string translated, string engine)
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, """
+            INSERT INTO translations (source, translated, engine, created_at) VALUES ($source, $translated, $engine, $now)
+            ON CONFLICT (source) DO UPDATE SET translated = excluded.translated, engine = excluded.engine, created_at = excluded.created_at;
+            """);
+        command.Parameters.AddWithValue("$source", source);
+        command.Parameters.AddWithValue("$translated", translated);
+        command.Parameters.AddWithValue("$engine", engine);
+        command.Parameters.AddWithValue("$now", Utc(DateTime.UtcNow));
+        command.ExecuteNonQuery();
+    }
+
+    /// <summary>覚えている訳をすべて消す（件数を返す）。</summary>
+    public int ClearTranslations()
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, "DELETE FROM translations;");
+        return command.ExecuteNonQuery();
+    }
+
     // ---- 移動先プリセットと移動の計画（§5.10。P3-2） ----
 
     /// <summary>移動先プリセット（キーの順）。</summary>

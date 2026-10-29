@@ -52,6 +52,15 @@ public sealed class SnapshotOptionsTests
     }
 
     [Fact]
+    public void ParsesTranslate()
+    {
+        Assert.True(SnapshotOptions.TryParse(["--render-snapshot", "out.png", "--demo", "--translate", "--page", "一括命名"], out var options, out _));
+        Assert.True(options!.Translate);
+        Assert.True(SnapshotOptions.TryParse(["--render-snapshot", "out.png"], out var plain, out _));
+        Assert.False(plain!.Translate);
+    }
+
+    [Fact]
     public void ParsesViewSettings()
     {
         Assert.True(SnapshotOptions.TryParse(["--render-snapshot", "out.png", "--card-size", "Large", "--group-by", "folder", "--list"], out var options, out _));

@@ -26,6 +26,8 @@ public enum BlurStrength { Weak, Medium, Strong }
 /// 移動（§5.10）: InboxMoveImmediately は受信箱の 1〜9 ですぐ移す（既定は計画に積む）、ConfirmImmediateMove はすぐ移すときに確認する。
 /// 命名（§2.4）: NamingTemplates は既定値から変えた媒体別のテンプレート（種類の名前 → テンプレート）。
 /// 自分の規則（v0.25.0）: CustomNamingRules は媒体別の規則より先に当てはめる規則（上から順）。
+/// 翻訳（v0.26.0）: TranslateTitles は一括命名で外国語のタイトルを訳す、TranslationDictionary は翻訳辞書（1 行ずつ「元 = 訳」）、
+/// AiKind・AiUrl・AiModel はローカル AI（Ollama / LM Studio）のつなぎ先（null なら種類の既定の URL）。
 /// 並べて表示（v0.23.0）: ClickToPreview は作品の単クリックでビューアを一覧の横に並べる（既定は並べる）。
 /// 古い設定ファイルに無い項目は既定値になる。
 /// </summary>
@@ -52,7 +54,12 @@ public sealed record ViewSettings(
     bool BackupPermanentDelete = false,
     Dictionary<string, string>? NamingTemplates = null,
     bool ClickToPreview = true,
-    List<CustomNamingRule>? CustomNamingRules = null)
+    List<CustomNamingRule>? CustomNamingRules = null,
+    bool TranslateTitles = false,
+    string? TranslationDictionary = null,
+    LocalAiKind AiKind = LocalAiKind.Ollama,
+    string? AiUrl = null,
+    string? AiModel = null)
 {
     /// <summary>
     /// 1: 「おまかせ」のグループを足した版（v0.14.0）。それより前の設定ファイルの「なし」は、

@@ -906,6 +906,13 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
     /// <summary>名前の履歴（新しい順）。</summary>
     public IReadOnlyList<NameHistoryEntry> GetNameHistory(WorkSummary work) => store.GetNameHistory(work.Id);
 
+    /// <summary>覚えている訳（v0.26.0。ローカル AI で訳した結果）。</summary>
+    public IReadOnlyDictionary<string, string> GetTranslations() => store.GetTranslations();
+
+    public void SetTranslation(string source, string translated, string engine) => store.SetTranslation(source, translated, engine);
+
+    public int ClearTranslations() => store.ClearTranslations();
+
     /// <summary>「前の名前に戻す」: 最後に変える前の名前へ、名前の変更と同じ手順で戻す（戻したことも履歴に残る）。失敗したら理由を返す。</summary>
     public string? RevertName(WorkSummary work, IReadOnlyList<RootStatus> roots)
     {

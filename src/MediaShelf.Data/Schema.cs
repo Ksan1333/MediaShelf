@@ -282,6 +282,16 @@ internal static class Schema
 
         CREATE INDEX ix_name_history_work ON name_history (work_id, id);
         """,
+
+        // v15: 外国語の名前の訳（ローカル AI の結果を覚える。v0.26.0）。source は AI に渡した文字（辞書を当てたあと）
+        """
+        CREATE TABLE translations (
+            source     TEXT PRIMARY KEY,
+            translated TEXT NOT NULL,
+            engine     TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        );
+        """,
     ];
 
 }
