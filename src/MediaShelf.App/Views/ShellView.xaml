@@ -73,6 +73,29 @@
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7BA;" />
                     </MenuItem.Icon>
                 </MenuItem>
+                <!-- 移動先プリセット（§5.10。P3-2）。計画に積むだけで、ファイルはまだ動かさない（実際の移動は P4） -->
+                <MenuItem Header="移動先を指定（計画に積む）"
+                          ItemsSource="{Binding PlacementTarget.Tag.Presets, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                          Visibility="{Binding PlacementTarget.Tag.HasPresets, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8DE;" />
+                    </MenuItem.Icon>
+                    <MenuItem.ItemContainerStyle>
+                        <Style TargetType="MenuItem" BasedOn="{StaticResource DarkMenuItem}">
+                            <Setter Property="Header" Value="{Binding MenuHeader}" />
+                            <Setter Property="Command" Value="{Binding PlanCommand}" />
+                            <Setter Property="CommandParameter" Value="{Binding}" />
+                            <Setter Property="ToolTip" Value="{Binding FolderText}" />
+                        </Style>
+                    </MenuItem.ItemContainerStyle>
+                </MenuItem>
+                <MenuItem Header="移動の計画から外す" CommandParameter="{Binding}"
+                          Visibility="{Binding IsPlanned, Converter={StaticResource BoolToVisibility}}"
+                          Command="{Binding PlacementTarget.Tag.RemoveFromPlanCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE711;" />
+                    </MenuItem.Icon>
+                </MenuItem>
                 <Separator />
                 <MenuItem Header="パスをコピー" CommandParameter="{Binding}"
                           Command="{Binding PlacementTarget.Tag.CopyPathCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
@@ -147,6 +170,13 @@
                           Command="{Binding PlacementTarget.Tag.OpenFolderInExplorerCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
                     <MenuItem.Icon>
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE838;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <!-- 移動先プリセット（§5.10。2026-10-29 ユーザー決定: フォルダーの右クリックで作る） -->
+                <MenuItem Header="移動先プリセットにする…" CommandParameter="{Binding}"
+                          Command="{Binding PlacementTarget.Tag.AddMovePresetCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8DE;" />
                     </MenuItem.Icon>
                 </MenuItem>
                 <Separator />
@@ -684,6 +714,7 @@
                 <Border Grid.Row="3" Margin="0,12,0,0" CornerRadius="10" Background="{StaticResource Surface2Brush}"
                         BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" Padding="10,6"
                         Visibility="{Binding IsInboxPage, Converter={StaticResource BoolToVisibility}}">
+                    <StackPanel>
                     <DockPanel>
                         <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Command="{Binding OpenRecycleBinCommand}"
                                 ToolTip="エクスプローラーでごみ箱を開く（完全に消すときはごみ箱で行う）">
@@ -711,6 +742,39 @@
                                        Text="ダブルクリックで中身を確認。残した作品は右クリックで受信箱に戻せます" />
                         </StackPanel>
                     </DockPanel>
+                    <!-- 移動先プリセット（1〜9）。押すと移動の計画に積んで受信箱から外す（ファイルはまだ動かさない。P4 で移す） -->
+                    <DockPanel Margin="0,8,0,0">
+                        <TextBlock DockPanel.Dock="Left" VerticalAlignment="Center" FontSize="12" Foreground="{StaticResource MutedBrush}" Text="移動先（1〜9）" />
+                        <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" FontSize="12" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
+                                   Visibility="{Binding HasNoPresets, Converter={StaticResource BoolToVisibility}}"
+                                   Text="まだありません。フォルダー画面で移動先のフォルダーを右クリックし、「移動先プリセットにする…」で作れます" />
+                        <ItemsControl Margin="8,0,0,0" ItemsSource="{Binding Presets}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="{x:Type vm:MovePresetRow}">
+                                    <Button Style="{StaticResource FilterButton}" Command="{Binding PlanCommand}" CommandParameter="{Binding}">
+                                        <Button.ToolTip>
+                                            <TextBlock>
+                                                <Run Text="{Binding FolderText, Mode=OneWay}" />
+                                                <Run Text="（" /><Run Text="{Binding SubfolderText, Mode=OneWay}" /><Run Text="）へ移す計画に積む" />
+                                            </TextBlock>
+                                        </Button.ToolTip>
+                                        <StackPanel Orientation="Horizontal">
+                                            <Border CornerRadius="4" Background="{StaticResource AccentBrush}" Padding="5,0" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding Key}" FontSize="11" FontWeight="Bold" Foreground="White" />
+                                            </Border>
+                                            <TextBlock Margin="6,0,0,0" Text="{Binding Name}" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </DockPanel>
+                    </StackPanel>
                 </Border>
 
                 <Border Grid.Row="3" Margin="0,12,0,0" CornerRadius="10" Background="{StaticResource Surface2Brush}"
@@ -1033,6 +1097,112 @@
                     </ItemsControl>
                 </Grid>
             </DockPanel>
+
+            <!-- 整理の画面（P3-2。仮 UI）: 移動先プリセットと、移動の計画のプレビュー（最終パス・衝突・未入力の検査）。
+                 ファイルはまだ動かさない（実際の移動は P4 のジャーナル・照合の仕組みで行う） -->
+            <ScrollViewer VerticalScrollBarVisibility="Auto" Visibility="{Binding IsPlanPage, Converter={StaticResource BoolToVisibility}}">
+                <StackPanel Margin="32,0,32,24" MaxWidth="1100" HorizontalAlignment="Left">
+                    <TextBlock FontSize="12" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
+                               Text="受信箱で番号のキー（1〜9）を押した作品を、移動先といっしょにここで確かめます。今の版は計画とプレビューまでで、ファイルはまだ動きません（実際の移動は次の段階 P4 で、操作の記録と照合の仕組みと一緒に作ります）。" />
+
+                    <TextBlock Margin="0,20,0,8" FontSize="16" FontWeight="SemiBold" Text="移動先プリセット" />
+                    <TextBlock Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
+                               Visibility="{Binding HasNoPresets, Converter={StaticResource BoolToVisibility}}"
+                               Text="まだありません。フォルダー画面で移動先のフォルダーを右クリックし、「移動先プリセットにする…」を選んでください（9 個まで）。" />
+                    <ItemsControl ItemsSource="{Binding Presets}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type vm:MovePresetRow}">
+                                <Border Margin="0,0,0,8" CornerRadius="10" Padding="14,10"
+                                        Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
+                                    <DockPanel>
+                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Button Style="{StaticResource FilterButton}" CommandParameter="{Binding}" ToolTip="番号を 1 つ上げる"
+                                                    Command="{Binding DataContext.MovePresetUpCommand, RelativeSource={RelativeSource AncestorType=UserControl}}">
+                                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE70E;" />
+                                            </Button>
+                                            <Button Style="{StaticResource FilterButton}" CommandParameter="{Binding}" ToolTip="番号を 1 つ下げる"
+                                                    Command="{Binding DataContext.MovePresetDownCommand, RelativeSource={RelativeSource AncestorType=UserControl}}">
+                                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE70D;" />
+                                            </Button>
+                                            <Button Style="{StaticResource FilterButton}" Content="名前の変更" CommandParameter="{Binding}"
+                                                    Command="{Binding DataContext.RenameMovePresetCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                            <Button Style="{StaticResource FilterButton}" Content="小分け" CommandParameter="{Binding}"
+                                                    Command="{Binding DataContext.ChangeMovePresetSubfolderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                            <Button Style="{StaticResource FilterButton}" Content="開く" CommandParameter="{Binding}" ToolTip="移動先のフォルダーをエクスプローラーで開く"
+                                                    Command="{Binding DataContext.OpenPresetFolderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                            <Button Style="{StaticResource FilterButton}" CommandParameter="{Binding}" ToolTip="プリセットを外す（フォルダーはそのまま）"
+                                                    Command="{Binding DataContext.DeleteMovePresetCommand, RelativeSource={RelativeSource AncestorType=UserControl}}">
+                                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Foreground="{StaticResource DangerBrush}" />
+                                            </Button>
+                                        </StackPanel>
+                                        <Border DockPanel.Dock="Left" Width="28" Height="28" CornerRadius="6" Background="{StaticResource AccentBrush}" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding Key}" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        </Border>
+                                        <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                                                <TextBlock Margin="12,0,0,0" Text="{Binding SubfolderText}" FontSize="12" Foreground="{StaticResource Accent2Brush}" VerticalAlignment="Center" />
+                                                <TextBlock Margin="12,0,0,0" Text="{Binding PlannedText}" FontSize="12" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                            <TextBlock Margin="0,3,0,0" Text="{Binding FolderText}" FontSize="12" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <DockPanel Margin="0,20,0,8">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource FilterButton}" Content="計画をすべて外す" Command="{Binding ClearPlanCommand}"
+                                Visibility="{Binding HasPlan, Converter={StaticResource BoolToVisibility}}" />
+                        <TextBlock FontSize="16" FontWeight="SemiBold" Text="移動の計画" VerticalAlignment="Center" />
+                        <TextBlock Margin="14,0,0,0" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" Text="{Binding PlanSummary}" />
+                    </DockPanel>
+                    <TextBlock Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
+                               Visibility="{Binding HasNoPlan, Converter={StaticResource BoolToVisibility}}"
+                               Text="計画は空です。受信箱で作品を選び、番号のキー（1〜9）を押すと積まれます（右クリックの「移動先を指定」でも積めます）。" />
+                    <ItemsControl ItemsSource="{Binding PlanRows}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type vm:PlanRow}">
+                                <Border Margin="0,0,0,8" CornerRadius="10" Padding="14,10"
+                                        Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
+                                    <DockPanel>
+                                        <Button DockPanel.Dock="Right" Style="{StaticResource FilterButton}" Content="計画から外す" VerticalAlignment="Top" CommandParameter="{Binding}"
+                                                Command="{Binding DataContext.RemoveFromPlanCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                        <StackPanel>
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" MaxWidth="560" />
+                                                <TextBlock Margin="12,0,0,0" Text="{Binding KindLabel}" FontSize="12" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" />
+                                                <TextBlock Margin="8,0,0,0" Text="{Binding SizeText}" FontSize="12" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" />
+                                                <TextBlock Margin="12,0,0,0" Text="{Binding PresetLabel}" FontSize="12" Foreground="{StaticResource Accent2Brush}" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                            <TextBlock Margin="0,4,0,0" FontSize="12" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis">
+                                                <Run Text="元" /><Run Text="  " /><Run Text="{Binding FromText, Mode=OneWay}" />
+                                            </TextBlock>
+                                            <TextBlock Margin="0,2,0,0" FontSize="12" TextTrimming="CharacterEllipsis">
+                                                <Run Text="先" Foreground="{StaticResource MutedBrush}" /><Run Text="  " /><Run Text="{Binding ToText, Mode=OneWay}" />
+                                            </TextBlock>
+                                            <StackPanel Margin="0,4,0,0" Orientation="Horizontal">
+                                                <TextBlock x:Name="StateIcon" FontFamily="{StaticResource IconFont}" Text="&#xE73E;" FontSize="12"
+                                                           Foreground="{StaticResource Accent2Brush}" VerticalAlignment="Center" />
+                                                <TextBlock x:Name="State" Margin="6,0,0,0" FontSize="12" Text="{Binding StateText}" TextWrapping="Wrap"
+                                                           Foreground="{StaticResource Accent2Brush}" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+                                <DataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding IsValid}" Value="False">
+                                        <Setter TargetName="StateIcon" Property="Text" Value="&#xE7BA;" />
+                                        <Setter TargetName="StateIcon" Property="Foreground" Value="{StaticResource DangerBrush}" />
+                                        <Setter TargetName="State" Property="Foreground" Value="{StaticResource DangerBrush}" />
+                                    </DataTrigger>
+                                </DataTemplate.Triggers>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </ScrollViewer>
 
             <!-- まだ作っていない画面（選べば必ず切り替わり、予定を説明する） -->
             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="520"

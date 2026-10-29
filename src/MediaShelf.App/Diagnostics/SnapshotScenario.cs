@@ -35,10 +35,23 @@ public static class SnapshotScenario
                 library.SetFolderSetting(new FolderSetting(added.Root!.Id, @"60_picture\架空のCG集", null, AgeRating.R18));
                 library.SetFolderSetting(new FolderSetting(added.Root.Id, "50_game", FolderHandling.Keep, null));
                 // 受信箱の見本（§5.10）: 受信箱の画面を描くときだけ、YouTube と動画のフォルダーを受信箱にする
-                if (options.Page == "受信箱")
+                if (options.Page is "受信箱" or "整理")
                 {
                     library.SetFolderSetting(new FolderSetting(added.Root.Id, "70_youtube", FolderHandling.Inbox, null));
                     library.SetFolderSetting(new FolderSetting(added.Root.Id, "10_video", FolderHandling.Inbox, null));
+                    // 移動先プリセットの見本（§5.10。P3-2）
+                    var anime = library.AddMovePreset(added.Root.Id, "20_anime", "アニメ", SubfolderRule.None)!;
+                    var manga = library.AddMovePreset(added.Root.Id, "30_manga", "マンガ・作者", SubfolderRule.Author)!;
+                    var youtube = library.AddMovePreset(added.Root.Id, @"70_youtube\27 旅行", "YouTube 旅行", SubfolderRule.None)!;
+                    if (options.Page == "整理")
+                    {
+                        // 計画の見本: 移動できるもの（付属ファイルつき）と、作者が未入力で止まるもの
+                        var works = library.ListWorks();
+                        WorkSummary Find(string title) => works.First(w => w.Title.Contains(title, StringComparison.Ordinal));
+                        library.SetPlannedMove([Find("夜明けの記録")], anime);
+                        library.SetPlannedMove([Find("架空の品番作品")], manga);
+                        library.SetPlannedMove([Find("架空の弾幕")], youtube);
+                    }
                 }
                 // タグとお気に入りの見本（§5.3）
                 foreach (var work in library.ListWorks())
@@ -91,6 +104,8 @@ public static class SnapshotScenario
                     shell.NavigateTo(new FolderLocation(first.Root.Id, folder.Trim('\\') is "." ? "" : folder.Trim('\\'))); // "." はルートの一番上
                 if (shell.IsInboxPage && shell.Works.Count > 0)
                     shell.SelectCommand.Execute(shell.Works[0]); // 受信箱は 1 件ずつ仕分けるので、最初の作品を選んだ状態
+                if (shell.IsPlanPage)
+                    shell.LoadPlan();
             }
             if (options.Multi)
             {

@@ -84,6 +84,13 @@ public partial class ShellView : UserControl
         var typing = Keyboard.FocusedElement is TextBoxBase;
         var folder = shell.IsFolderMode;
         var inbox = shell.IsInboxPage && !typing && shell.SelectedWork is not null;
+        // 受信箱の 1〜9（テンキーも）: 移動先プリセットで移動の計画に積む（P3-2）
+        if (inbox && Keyboard.Modifiers == ModifierKeys.None && PresetNumber(key) is { } number)
+        {
+            e.Handled = true;
+            shell.PlanMoveCommand.Execute(number);
+            return;
+        }
         ICommand? command = (Keyboard.Modifiers, key) switch
         {
             // 受信箱（§5.10）: K 残す・→ 次へ・T タグ（Del ごみ箱へは下の共通の操作）
@@ -104,6 +111,13 @@ public partial class ShellView : UserControl
         e.Handled = true;
         command.Execute(null);
     }
+
+    private static int? PresetNumber(Key key) => key switch
+    {
+        >= Key.D1 and <= Key.D9 => key - Key.D0,
+        >= Key.NumPad1 and <= Key.NumPad9 => key - Key.NumPad0,
+        _ => null,
+    };
 
     /// <summary>
     /// ビューアのキー操作。←/→ は綴じ方向に合わせて送る（右綴じでは ← が次）、Ctrl+←/→ は前後の巻。

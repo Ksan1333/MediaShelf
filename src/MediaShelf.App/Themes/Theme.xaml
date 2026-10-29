@@ -466,6 +466,62 @@
     </Style>
 
     <!-- 右クリックメニュー（サブメニューも同じ見た目にするため、MenuItem の既定スタイルを中に持つ） -->
+    <!-- 右クリックメニューの項目（DarkContextMenu の中で使う。サブメニューの ItemContainerStyle からも BasedOn で使う） -->
+    <Style x:Key="DarkMenuItem" TargetType="MenuItem">
+        <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="MenuItem">
+                    <Grid>
+                        <Border x:Name="Bd" CornerRadius="6" Background="Transparent" Padding="8,7">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="24" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" MinWidth="20" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="Check" FontFamily="{StaticResource IconFont}" Text="&#xE73E;" FontSize="12"
+                                           Foreground="{StaticResource Accent2Brush}" VerticalAlignment="Center" Visibility="Hidden" />
+                                <ContentPresenter x:Name="IconHost" ContentSource="Icon" VerticalAlignment="Center"
+                                                  TextElement.Foreground="{StaticResource MutedBrush}" />
+                                <ContentPresenter Grid.Column="1" ContentSource="Header" RecognizesAccessKey="True" VerticalAlignment="Center" />
+                                <TextBlock x:Name="Arrow" Grid.Column="2" FontFamily="{StaticResource IconFont}" Text="&#xE76C;" FontSize="10"
+                                           Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" Visibility="Collapsed" />
+                                <!-- ショートカット（F2 / Delete 等） -->
+                                <TextBlock Grid.Column="2" Margin="28,0,2,0" FontSize="12" VerticalAlignment="Center"
+                                           Foreground="{StaticResource MutedBrush}" Text="{TemplateBinding InputGestureText}" />
+                            </Grid>
+                        </Border>
+                        <Popup x:Name="PART_Popup" Placement="Right" HorizontalOffset="2" VerticalOffset="-5"
+                               IsOpen="{TemplateBinding IsSubmenuOpen}" AllowsTransparency="True" Focusable="False"
+                               PopupAnimation="Fade">
+                            <Border CornerRadius="10" Background="{StaticResource Surface2Brush}" BorderBrush="{StaticResource BorderBrush}"
+                                    BorderThickness="1" Padding="4" MinWidth="180">
+                                <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle" />
+                            </Border>
+                        </Popup>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsHighlighted" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource Surface3Brush}" />
+                        </Trigger>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Check" Property="Visibility" Value="Visible" />
+                            <Setter TargetName="IconHost" Property="Visibility" Value="Hidden" />
+                        </Trigger>
+                        <Trigger Property="HasItems" Value="True">
+                            <Setter TargetName="Arrow" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.4" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <Style x:Key="DarkContextMenu" TargetType="ContextMenu">
         <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
         <Setter Property="FontFamily" Value="{StaticResource UiFont}" />
@@ -500,60 +556,7 @@
                     </Setter.Value>
                 </Setter>
             </Style>
-            <Style TargetType="MenuItem">
-                <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
-                <Setter Property="Cursor" Value="Hand" />
-                <Setter Property="Template">
-                    <Setter.Value>
-                        <ControlTemplate TargetType="MenuItem">
-                            <Grid>
-                                <Border x:Name="Bd" CornerRadius="6" Background="Transparent" Padding="8,7">
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="24" />
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" MinWidth="20" />
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock x:Name="Check" FontFamily="{StaticResource IconFont}" Text="&#xE73E;" FontSize="12"
-                                                   Foreground="{StaticResource Accent2Brush}" VerticalAlignment="Center" Visibility="Hidden" />
-                                        <ContentPresenter x:Name="IconHost" ContentSource="Icon" VerticalAlignment="Center"
-                                                          TextElement.Foreground="{StaticResource MutedBrush}" />
-                                        <ContentPresenter Grid.Column="1" ContentSource="Header" RecognizesAccessKey="True" VerticalAlignment="Center" />
-                                        <TextBlock x:Name="Arrow" Grid.Column="2" FontFamily="{StaticResource IconFont}" Text="&#xE76C;" FontSize="10"
-                                                   Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" Visibility="Collapsed" />
-                                        <!-- ショートカット（F2 / Delete 等） -->
-                                        <TextBlock Grid.Column="2" Margin="28,0,2,0" FontSize="12" VerticalAlignment="Center"
-                                                   Foreground="{StaticResource MutedBrush}" Text="{TemplateBinding InputGestureText}" />
-                                    </Grid>
-                                </Border>
-                                <Popup x:Name="PART_Popup" Placement="Right" HorizontalOffset="2" VerticalOffset="-5"
-                                       IsOpen="{TemplateBinding IsSubmenuOpen}" AllowsTransparency="True" Focusable="False"
-                                       PopupAnimation="Fade">
-                                    <Border CornerRadius="10" Background="{StaticResource Surface2Brush}" BorderBrush="{StaticResource BorderBrush}"
-                                            BorderThickness="1" Padding="4" MinWidth="180">
-                                        <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle" />
-                                    </Border>
-                                </Popup>
-                            </Grid>
-                            <ControlTemplate.Triggers>
-                                <Trigger Property="IsHighlighted" Value="True">
-                                    <Setter TargetName="Bd" Property="Background" Value="{StaticResource Surface3Brush}" />
-                                </Trigger>
-                                <Trigger Property="IsChecked" Value="True">
-                                    <Setter TargetName="Check" Property="Visibility" Value="Visible" />
-                                    <Setter TargetName="IconHost" Property="Visibility" Value="Hidden" />
-                                </Trigger>
-                                <Trigger Property="HasItems" Value="True">
-                                    <Setter TargetName="Arrow" Property="Visibility" Value="Visible" />
-                                </Trigger>
-                                <Trigger Property="IsEnabled" Value="False">
-                                    <Setter Property="Opacity" Value="0.4" />
-                                </Trigger>
-                            </ControlTemplate.Triggers>
-                        </ControlTemplate>
-                    </Setter.Value>
-                </Setter>
-            </Style>
+            <Style TargetType="MenuItem" BasedOn="{StaticResource DarkMenuItem}" />
         </Style.Resources>
     </Style>
 

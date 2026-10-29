@@ -96,8 +96,11 @@ public sealed record WorkSummary(
     /// <summary>受信箱の「残す」で確認した日時（UTC）。null なら未確認。</summary>
     public DateTime? ReviewedAt { get; init; }
 
-    /// <summary>受信箱に出す作品: 受信箱のフォルダーにあり、まだ確認していない（§5.10）。</summary>
-    public bool IsInInbox => Policy.Handling == FolderHandling.Inbox && ReviewedAt is null;
+    /// <summary>移動の計画に積んだときの移動先プリセットの ID（§5.10 の 1〜9）。null なら計画にない。</summary>
+    public string? PlannedPresetId { get; init; }
+
+    /// <summary>受信箱に出す作品: 受信箱のフォルダーにあり、まだ確認しておらず、移動の計画にも積んでいない（§5.10）。</summary>
+    public bool IsInInbox => Policy.Handling == FolderHandling.Inbox && ReviewedAt is null && PlannedPresetId is null;
 }
 
 public sealed record ScanSummary(string RootId, int Works, int Added, int Missing, int Issues);
@@ -110,6 +113,23 @@ public sealed record WorkProgress(int? Page, long? PositionMs, DateTime UpdatedA
 /// 引数は配列のまま持つ（シェルの文字列にしない）。
 /// </summary>
 public sealed record GameSettings(string ExePath, IReadOnlyList<string> Arguments, string? WorkingDirectory = null);
+
+/// <summary>移動先プリセットの小分け（2026-10-29 ユーザー決定: プリセットごとに選ぶ）。F-A の「{作者・シリーズ}\作品」。</summary>
+public enum SubfolderRule
+{
+    /// <summary>移動先のフォルダーの直下に入れる。</summary>
+    None,
+    /// <summary>「作者 (サークル)」のフォルダーを作って入れる。</summary>
+    Author,
+    /// <summary>シリーズ名（話数・巻数を除いた名前）のフォルダーを作って入れる。</summary>
+    Series,
+}
+
+/// <summary>
+/// 移動先プリセット（§5.10。受信箱の 1〜9 のキー）。フォルダー画面の右クリックで作る（2026-10-29 ユーザー決定）。
+/// RelativePath は RootId のルートからの相対パス（ドライブ文字を持たない）。
+/// </summary>
+public sealed record MovePreset(string Id, int Key, string Name, string RootId, string RelativePath, SubfolderRule Subfolder);
 
 /// <summary>タグの管理画面の 1 行。Aliases は統合して別名になった名前。</summary>
 public sealed record TagInfo(string Id, string Name, int Count, IReadOnlyList<string> Aliases);

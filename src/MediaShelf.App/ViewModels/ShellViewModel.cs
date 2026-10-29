@@ -32,6 +32,9 @@ public sealed record NavItem(string Section, string Label, string Glyph, Func<Wo
 
     /// <summary>受信箱（§5.10）: 受信箱のフォルダーの、まだ確認していない作品。</summary>
     public bool IsInbox => Label == "受信箱";
+
+    /// <summary>整理の画面（P3-2: 移動先プリセットと移動の計画のプレビュー）。</summary>
+    public bool IsPlan => Label == "整理";
 }
 
 public sealed record RootRow(string Name, string StateLabel);
@@ -96,7 +99,7 @@ public sealed partial class ShellViewModel : ObservableObject
             new("整理", "受信箱", "", w => w.IsInInbox),
             new("整理", "要確認", "", w => w.NeedsReview || w.Kind == MediaKind.Mixed),
             new("整理", "フォルダー", "", _ => true, IsFolderBrowser: true),
-            new("整理", "整理", "", null, Description: "移動・名前の変更の計画、一括命名、重複候補、操作の履歴を扱う画面です（P4）。"),
+            new("整理", "整理", "", null),
             new("コレクション", "棚", "", null, Description: "お気に入りや、自分で作った棚（作品のまとまり）を並べる画面です（P1-4 以降）。"),
             new("コレクション", "タグ", "", null),
             new("アプリ", "ガイド", "", null, Description: "使い方とフォルダー構成の考え方を説明する画面です（P5 以降）。"),
@@ -165,7 +168,7 @@ public sealed partial class ShellViewModel : ObservableObject
 
     public bool IsSettingsPage => SelectedNav?.IsSettings == true;
 
-    public bool IsPlaceholderPage => SelectedNav is { IsGallery: false, IsSettings: false, IsTags: false };
+    public bool IsPlaceholderPage => SelectedNav is { IsGallery: false, IsSettings: false, IsTags: false, IsPlan: false };
 
     public bool IsTagsPage => SelectedNav?.IsTags == true;
 
@@ -472,10 +475,13 @@ public sealed partial class ShellViewModel : ObservableObject
         OnPropertyChanged(nameof(IsPlaceholderPage));
         OnPropertyChanged(nameof(IsTagsPage));
         OnPropertyChanged(nameof(IsInboxPage));
+        OnPropertyChanged(nameof(IsPlanPage));
         OnPropertyChanged(nameof(ShowEmpty));
         OnPropertyChanged(nameof(EmptyMessage));
         if (value.IsSettings)
             _ = LoadPatternsAsync();
+        if (value.IsPlan)
+            _ = RefreshPlanAsync();
         ApplyFilter();
     }
 
@@ -680,11 +686,13 @@ public sealed partial class ShellViewModel : ObservableObject
         SelectNextInInbox(next);
     }
 
-    private (IReadOnlyList<RootStatus>, IReadOnlyList<WorkSummary>, FolderPolicyResolver, IReadOnlyList<TagInfo>) LoadSnapshot() =>
-        (_library.GetRoots(), _library.ListWorks(), _library.GetFolderPolicies(), _library.GetTagInfos());
+    private (IReadOnlyList<RootStatus>, IReadOnlyList<WorkSummary>, FolderPolicyResolver, IReadOnlyList<TagInfo>, IReadOnlyList<MovePreset>) LoadSnapshot() =>
+        (_library.GetRoots(), _library.ListWorks(), _library.GetFolderPolicies(), _library.GetTagInfos(), _library.GetMovePresets());
 
-    private void Apply((IReadOnlyList<RootStatus> Roots, IReadOnlyList<WorkSummary> Works, FolderPolicyResolver Policies, IReadOnlyList<TagInfo> Tags) data)
+    private void Apply((IReadOnlyList<RootStatus> Roots, IReadOnlyList<WorkSummary> Works, FolderPolicyResolver Policies, IReadOnlyList<TagInfo> Tags,
+        IReadOnlyList<MovePreset> Presets) data)
     {
+        _presets = data.Presets;
         TagItems = data.Tags.Select(t => new TagItem(t)).ToList();
         _roots = data.Roots;
         _allWorks = data.Works;
@@ -703,7 +711,10 @@ public sealed partial class ShellViewModel : ObservableObject
             }));
         }
         RefreshTagFilters();
+        BuildPresetRows();
         ApplyFilter();
+        if (IsPlanPage)
+            _ = RefreshPlanAsync();
     }
 
     private void ApplyFilter()

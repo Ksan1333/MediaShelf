@@ -731,6 +731,117 @@ public sealed class CatalogStore(CatalogDatabase database)
         command.ExecuteNonQuery();
     }
 
+    // ---- 移動先プリセットと移動の計画（§5.10。P3-2） ----
+
+    /// <summary>移動先プリセット（キーの順）。</summary>
+    public IReadOnlyList<MovePreset> GetMovePresets()
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null,
+            "SELECT id, key, name, root_id, relative_path, subfolder FROM move_presets ORDER BY key, created_at;");
+        using var reader = command.ExecuteReader();
+        var presets = new List<MovePreset>();
+        while (reader.Read())
+        {
+            presets.Add(new MovePreset(reader.GetString(0), reader.GetInt32(1), reader.GetString(2), reader.GetString(3),
+                reader.GetString(4), EnumText.Parse<SubfolderRule>(reader.GetString(5))));
+        }
+        return presets;
+    }
+
+    /// <summary>移動先プリセットを足す。キーは空いている最も小さい番号（1〜9）。9 個とも使っていれば null。</summary>
+    public MovePreset? AddMovePreset(string rootId, string relativePath, string name, SubfolderRule subfolder)
+    {
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction();
+        var used = new HashSet<int>();
+        using (var keys = Command(connection, transaction, "SELECT key FROM move_presets;"))
+        using (var reader = keys.ExecuteReader())
+        {
+            while (reader.Read())
+                used.Add(reader.GetInt32(0));
+        }
+        var key = Enumerable.Range(1, 9).FirstOrDefault(k => !used.Contains(k));
+        if (key == 0)
+            return null;
+        var preset = new MovePreset(NewId(), key, name, rootId, relativePath.Replace('/', '\\').Trim('\\'), subfolder);
+        using (var command = Command(connection, transaction, """
+            INSERT INTO move_presets (id, key, name, root_id, relative_path, subfolder, created_at)
+            VALUES ($id, $key, $name, $root, $path, $sub, $now);
+            """))
+        {
+            command.Parameters.AddWithValue("$id", preset.Id);
+            command.Parameters.AddWithValue("$key", preset.Key);
+            command.Parameters.AddWithValue("$name", preset.Name);
+            command.Parameters.AddWithValue("$root", preset.RootId);
+            command.Parameters.AddWithValue("$path", preset.RelativePath);
+            command.Parameters.AddWithValue("$sub", EnumText.ToText(subfolder));
+            command.Parameters.AddWithValue("$now", Utc(DateTime.UtcNow));
+            command.ExecuteNonQuery();
+        }
+        transaction.Commit();
+        return preset;
+    }
+
+    /// <summary>名前と小分けを変える。</summary>
+    public void UpdateMovePreset(string presetId, string name, SubfolderRule subfolder)
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, "UPDATE move_presets SET name = $name, subfolder = $sub WHERE id = $id;");
+        command.Parameters.AddWithValue("$id", presetId);
+        command.Parameters.AddWithValue("$name", name);
+        command.Parameters.AddWithValue("$sub", EnumText.ToText(subfolder));
+        command.ExecuteNonQuery();
+    }
+
+    /// <summary>キー（1〜9）を変える。その番号を使っているプリセットがあれば、番号を入れ替える。</summary>
+    public void SetMovePresetKey(string presetId, int key)
+    {
+        if (key is < 1 or > 9)
+            throw new ArgumentOutOfRangeException(nameof(key));
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction();
+        using var command = Command(connection, transaction, """
+            UPDATE move_presets SET key = (SELECT key FROM move_presets WHERE id = $id) WHERE key = $key AND id <> $id;
+            UPDATE move_presets SET key = $key WHERE id = $id;
+            """);
+        command.Parameters.AddWithValue("$id", presetId);
+        command.Parameters.AddWithValue("$key", key);
+        command.ExecuteNonQuery();
+        transaction.Commit();
+    }
+
+    /// <summary>プリセットを消す。そのプリセットで計画に積んでいた作品は計画から外す（受信箱に戻る）。</summary>
+    public void DeleteMovePreset(string presetId)
+    {
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction();
+        using var command = Command(connection, transaction, """
+            UPDATE works SET planned_preset = NULL, planned_at = NULL WHERE planned_preset = $id;
+            DELETE FROM move_presets WHERE id = $id;
+            """);
+        command.Parameters.AddWithValue("$id", presetId);
+        command.ExecuteNonQuery();
+        transaction.Commit();
+    }
+
+    /// <summary>作品を移動の計画に積む（presetId が null なら計画から外す）。ファイルは変えない。</summary>
+    public void SetPlannedMove(IReadOnlyCollection<string> workIds, string? presetId)
+    {
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction();
+        using var command = Command(connection, transaction, "UPDATE works SET planned_preset = $preset, planned_at = $at WHERE id = $id;");
+        command.Parameters.AddWithValue("$preset", (object?)presetId ?? DBNull.Value);
+        command.Parameters.AddWithValue("$at", presetId is null ? DBNull.Value : Utc(DateTime.UtcNow));
+        var pId = command.Parameters.Add("$id", SqliteType.Text);
+        foreach (var id in workIds)
+        {
+            pId.Value = id;
+            command.ExecuteNonQuery();
+        }
+        transaction.Commit();
+    }
+
     // ---- アプリでのファイル操作の反映 ----
 
     /// <summary>
@@ -966,7 +1077,8 @@ public sealed class CatalogStore(CatalogDatabase database)
                    w.created_at,
                    w.modified_at,
                    w.favorite,
-                   w.reviewed_at
+                   w.reviewed_at,
+                   w.planned_preset
             FROM works w JOIN library_roots r ON r.id = w.root_id
             WHERE r.enabled = 1 AND ($ids IS NULL OR w.id IN (SELECT value FROM json_each($ids)));
             """);
@@ -1000,6 +1112,7 @@ public sealed class CatalogStore(CatalogDatabase database)
                 ModifiedAt = reader.IsDBNull(16) ? null : ParseUtc(reader.GetString(16)),
                 IsFavorite = reader.GetInt64(17) != 0,
                 ReviewedAt = reader.IsDBNull(18) ? null : ParseUtc(reader.GetString(18)),
+                PlannedPresetId = reader.IsDBNull(19) ? null : reader.GetString(19),
                 Tags = tags.TryGetValue(id, out var tagList) ? tagList : [],
             });
         }

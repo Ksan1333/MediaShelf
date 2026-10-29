@@ -202,5 +202,22 @@ internal static class Schema
         """
         ALTER TABLE works ADD COLUMN reviewed_at TEXT;
         """,
+
+        // v11: 移動先プリセット（§5.10 の 1〜9）と移動の計画（P3-2）。key は 1〜9（重ならないようにアプリ側で保つ）。
+        // works.planned_preset は計画に積んだ移動先。実際の移動は P4（ジャーナル）で行い、ここではファイルを動かさない
+        """
+        CREATE TABLE move_presets (
+            id            TEXT PRIMARY KEY,
+            key           INTEGER NOT NULL,
+            name          TEXT NOT NULL,
+            root_id       TEXT NOT NULL REFERENCES library_roots(id),
+            relative_path TEXT NOT NULL,
+            subfolder     TEXT NOT NULL DEFAULT 'none',
+            created_at    TEXT NOT NULL
+        );
+
+        ALTER TABLE works ADD COLUMN planned_preset TEXT;
+        ALTER TABLE works ADD COLUMN planned_at TEXT;
+        """,
     ];
 }

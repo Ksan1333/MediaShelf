@@ -1,4 +1,5 @@
 using System.IO;
+using MediaShelf.App.ViewModels;
 using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Model;
 using MediaShelf.Core.Platform;
@@ -472,6 +473,92 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
     {
         var root = roots.FirstOrDefault(r => r.Root.Id == work.RootId);
         return root is { State: RootState.Online, CurrentPath: { } path } ? Path.Combine(path, work.SourcePath) : null;
+    }
+
+    // ---- 移動先プリセットと移動の計画（§5.10。P3-2: 計画に積んでプレビューするまで。実際の移動は P4） ----
+
+    public IReadOnlyList<MovePreset> GetMovePresets() => store.GetMovePresets();
+
+    /// <summary>フォルダーを移動先プリセットにする。9 個とも使っていれば null。</summary>
+    public MovePreset? AddMovePreset(string rootId, string relativePath, string name, SubfolderRule subfolder) =>
+        store.AddMovePreset(rootId, relativePath, name, subfolder);
+
+    public void UpdateMovePreset(MovePreset preset, string name, SubfolderRule subfolder) => store.UpdateMovePreset(preset.Id, name, subfolder);
+
+    /// <summary>キーを変える（その番号のプリセットとは入れ替える）。</summary>
+    public void SetMovePresetKey(MovePreset preset, int key) => store.SetMovePresetKey(preset.Id, key);
+
+    /// <summary>プリセットを消す（そのプリセットで計画に積んだ作品は計画から外れる）。</summary>
+    public void DeleteMovePreset(MovePreset preset) => store.DeleteMovePreset(preset.Id);
+
+    /// <summary>計画に積む（preset が null なら外す）。ファイルは変えない。</summary>
+    public void SetPlannedMove(IReadOnlyCollection<WorkSummary> works, MovePreset? preset) =>
+        store.SetPlannedMove(works.Select(w => w.Id).ToList(), preset?.Id);
+
+    /// <summary>移動の計画に積めない理由（保管フォルダーの作品・ゲーム）。積めるなら null。</summary>
+    public string? MoveBlockReason(WorkSummary work) =>
+        KeptReason(work) ?? (work.Kind == MediaKind.Game ? "ゲームは整理の移動の対象外です（§5.8）" : null);
+
+    /// <summary>
+    /// 小分けのフォルダー名。作者は「作者 (サークル)」（F-A）、片方だけならその名前。シリーズは話数・巻数を除いたタイトル。
+    /// 値がなければ null（プレビューで「未入力」として止める）。
+    /// </summary>
+    public static string? SubfolderName(WorkSummary work, SubfolderRule rule)
+    {
+        switch (rule)
+        {
+            case SubfolderRule.Author:
+                var author = work.FirstFact(NameFields.Author)?.Trim();
+                var circle = work.FirstFact(NameFields.Circle)?.Trim();
+                return (author, circle) switch
+                {
+                    ({ Length: > 0 } a, { Length: > 0 } c) when !string.Equals(a, c, StringComparison.OrdinalIgnoreCase) => $"{a} ({c})",
+                    ({ Length: > 0 } a, _) => a,
+                    (_, { Length: > 0 } c) => c,
+                    _ => null,
+                };
+            case SubfolderRule.Series:
+                return AutoGrouping.SeriesKey(work.Title) is { Length: > 0 } series ? series : null;
+            default:
+                return null;
+        }
+    }
+
+    /// <summary>プリセットの移動先のフォルダーのフルパス（ドライブが接続されていなければ null）。</summary>
+    public static string? PresetFolderOf(MovePreset preset, IReadOnlyList<RootStatus> roots)
+    {
+        var root = roots.FirstOrDefault(r => r.Root.Id == preset.RootId);
+        return root is { State: RootState.Online, CurrentPath: { } path } ? Path.Combine(path, preset.RelativePath) : null;
+    }
+
+    /// <summary>
+    /// 計画に積んだ作品の移動先を作って検査する（§5.11 ①②。ファイルは変えない）。works の順に、同じ移動先の重なりも調べる。
+    /// </summary>
+    public IReadOnlyList<MovePreview> PreviewPlan(IReadOnlyList<WorkSummary> works, IReadOnlyList<MovePreset> presets, IReadOnlyList<RootStatus> roots)
+    {
+        var claimed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var previews = new List<MovePreview>(works.Count);
+        foreach (var work in works)
+        {
+            var preset = presets.FirstOrDefault(p => p.Id == work.PlannedPresetId);
+            previews.Add(PreviewOne(work, preset, roots, claimed));
+        }
+        return previews;
+    }
+
+    private MovePreview PreviewOne(WorkSummary work, MovePreset? preset, IReadOnlyList<RootStatus> roots, HashSet<string> claimed)
+    {
+        if (preset is null)
+            return MovePreview.Invalid("移動先プリセットがありません");
+        if (MoveBlockReason(work) is { } blocked)
+            return MovePreview.Invalid(blocked);
+        string? subfolder = null;
+        if (preset.Subfolder != SubfolderRule.None && (subfolder = SubfolderName(work, preset.Subfolder)) is null)
+            return MovePreview.Invalid(preset.Subfolder == SubfolderRule.Author
+                ? "作者・サークルが未入力です（入力すると移動先のフォルダーが決まります）"
+                : "シリーズ名がわかりません");
+        return MovePlanner.Plan(RootPathOf(work, roots), work.SourcePath, work.Unit, AssetPaths(work),
+            PresetFolderOf(preset, roots), subfolder, claimed);
     }
 
     // ---- 作品のファイル操作（右クリックの「名前の変更」「削除」） ----

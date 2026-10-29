@@ -214,6 +214,9 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
 
     public bool IsInInbox => Work.IsInInbox;
 
+    /// <summary>移動の計画に積んだ作品（右クリックで計画から外せる）。</summary>
+    public bool IsPlanned => Work.PlannedPresetId is not null;
+
     // 右クリックの「年齢区分」で、作品に直接付けた値にチェックを付ける
     public bool IsAgeInherited => !Work.AgeRatingIsManual;
     public bool IsAgeUnrated => Work.AgeRatingIsManual && Work.AgeRating == AgeRating.Unrated;
