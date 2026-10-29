@@ -19,22 +19,56 @@ public abstract partial class GalleryItem : ObservableObject
     public virtual string StateLabel => "";
     public virtual string Reason => "";
     public virtual bool IsFolder => false;
+    public virtual string AgeLabel => "";
+    public virtual string HandlingLabel => "";
 
     [ObservableProperty]
     public partial bool IsSelected { get; set; }
 }
 
-/// <summary>フォルダー画面の 1 フォルダー（ルートの一覧ではルート自体）。ダブルクリックで中に入る。</summary>
-public sealed class FolderItem(FolderLocation location, string name, int count, long sizeBytes) : GalleryItem
+/// <summary>
+/// フォルダー画面の 1 フォルダー（ルートの一覧ではルート自体）。ダブルクリックで中に入る。
+/// policy は受け継ぎを解決した設定、own はこのフォルダーに直接付けた設定（右クリックのチェックに使う）。
+/// </summary>
+public sealed class FolderItem(FolderLocation location, string name, int count, long sizeBytes,
+    FolderPolicy? policy = null, FolderSetting? own = null) : GalleryItem
 {
     public FolderLocation Location { get; } = location;
+    public FolderPolicy Policy { get; } = policy ?? FolderPolicy.Default;
     public override string Title => name;
     public override string KindLabel => "フォルダー";
     public override bool IsFolder => true;
     public override string SizeText => WorkRow.FormatSize(sizeBytes);
     public int Count => count;
     public override string Reason => $"{count:N0} 件";
-    public string Subtitle => $"{count:N0} 件 · {SizeText}";
+
+    /// <summary>件数・容量に、保管と年齢区分（未分類以外）を添える。</summary>
+    public string Subtitle => string.Join(" · ", new[] { $"{count:N0} 件", SizeText, PolicyText }.Where(s => s.Length > 0));
+
+    public string PolicyText => string.Join(" · ", new[]
+    {
+        Policy.Handling == FolderHandling.Keep ? "保管" : "",
+        Policy.AgeRating == AgeRating.Unrated ? "" : AgeLabels.For(Policy.AgeRating),
+    }.Where(s => s.Length > 0));
+
+    public override string StateLabel => PolicyText;
+
+    // 右クリックの「扱い」「既定の年齢区分」で、このフォルダーに直接付けた値にチェックを付ける
+    public bool IsHandlingInherited => own?.Handling is null;
+    public bool IsHandlingOrganize => own?.Handling == FolderHandling.Organize;
+    public bool IsHandlingKeep => own?.Handling == FolderHandling.Keep;
+    public bool IsAgeInherited => own?.AgeRating is null;
+    public bool IsAgeUnrated => own?.AgeRating == AgeRating.Unrated;
+    public bool IsAgeGeneral => own?.AgeRating == AgeRating.General;
+    public bool IsAgeR15 => own?.AgeRating == AgeRating.R15;
+    public bool IsAgeR18 => own?.AgeRating == AgeRating.R18;
+
+    /// <summary>「親に従う」の後ろに出す、受け継いだ今の値。</summary>
+    public string InheritedHandlingText => $"親フォルダーに従う（{(InheritedPolicy.Handling == FolderHandling.Keep ? "保管" : "整理対象")}）";
+    public string InheritedAgeText => $"親フォルダーに従う（{AgeLabels.For(InheritedPolicy.AgeRating)}）";
+
+    /// <summary>このフォルダー自身の設定を除いた、親から受け継ぐ値。</summary>
+    public FolderPolicy InheritedPolicy { get; init; } = FolderPolicy.Default;
 }
 
 /// <summary>フォルダー画面の場所。RootId が null ならルートの一覧、Path が空ならルートの一番上。</summary>
@@ -107,6 +141,36 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
 
     public bool HasState => StateLabel.Length > 0;
 
+    /// <summary>実際に使う年齢区分（作品の値、なければフォルダーの既定）。フォルダーから受け継いだ値には印を付ける。</summary>
+    public override string AgeLabel => Work.AgeRatingIsManual || Work.Policy.AgeRating == AgeRating.Unrated
+        ? AgeLabels.For(Work.EffectiveAgeRating)
+        : AgeLabels.For(Work.EffectiveAgeRating) + "（フォルダー）";
+
+    /// <summary>保管フォルダーの作品は、名前の変更・削除をしない。</summary>
+    public bool CanEditFiles => !Work.IsKept;
+
+    /// <summary>リストの「扱い」列（整理対象は空欄）。</summary>
+    public override string HandlingLabel => Work.IsKept ? "保管" : "";
+
+    // 右クリックの「年齢区分」で、作品に直接付けた値にチェックを付ける
+    public bool IsAgeInherited => !Work.AgeRatingIsManual;
+    public bool IsAgeUnrated => Work.AgeRatingIsManual && Work.AgeRating == AgeRating.Unrated;
+    public bool IsAgeGeneral => Work.AgeRatingIsManual && Work.AgeRating == AgeRating.General;
+    public bool IsAgeR15 => Work.AgeRatingIsManual && Work.AgeRating == AgeRating.R15;
+    public bool IsAgeR18 => Work.AgeRatingIsManual && Work.AgeRating == AgeRating.R18;
+    public string InheritedAgeText => $"フォルダーに従う（{AgeLabels.For(Work.Policy.AgeRating)}）";
+
+    /// <summary>年齢区分によるぼかし（§5.9）。設定に合わせて一覧側が切り替える。</summary>
+    [ObservableProperty]
+    public partial bool IsBlurred { get; set; }
+
+    /// <summary>ぼかしの強さ（設定の弱・中・強）。</summary>
+    [ObservableProperty]
+    public partial double BlurRadius { get; set; }
+
+    /// <summary>ぼかしたカードの右上に出す区分（R18 など）。</summary>
+    public string AgeShortLabel => AgeLabels.For(Work.EffectiveAgeRating);
+
     public ImageSource? Thumbnail
     {
         get
@@ -168,6 +232,18 @@ public sealed record CardRow(IReadOnlyList<GalleryItem> Items) : GalleryRow;
 public sealed record GroupHeaderRow(string Label, int Count, bool IsCollapsed, MediaKind? Kind) : GalleryRow
 {
     public string CountText => $"{Count:N0}";
+}
+
+/// <summary>年齢区分の表示名（§5.9）。</summary>
+public static class AgeLabels
+{
+    public static string For(AgeRating rating) => rating switch
+    {
+        AgeRating.General => "一般",
+        AgeRating.R15 => "R15",
+        AgeRating.R18 => "R18",
+        _ => "未分類",
+    };
 }
 
 public static class KindLabels

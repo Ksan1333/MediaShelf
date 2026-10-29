@@ -11,6 +11,7 @@ public sealed class CatalogStore(CatalogDatabase database)
 {
     public const string TitleField = "title";
     public const string KindField = "kind";
+    public const string AgeRatingField = "age_rating";
 
     // ---- ボリューム・ルート ----
 
@@ -349,6 +350,67 @@ public sealed class CatalogStore(CatalogDatabase database)
         transaction.Commit();
     }
 
+    /// <summary>作品の年齢区分を直接付ける。null ならフォルダーの既定に戻す（§5.9）。</summary>
+    public void SetAgeRatingManually(string workId, AgeRating? rating)
+    {
+        if (rating is { } value)
+        {
+            SetLockedField(workId, AgeRatingField, "age_rating", EnumText.ToText(value));
+            return;
+        }
+        using var connection = database.Open();
+        using var command = Command(connection, null, """
+            UPDATE works SET age_rating = 'unrated', updated_at = $now WHERE id = $id;
+            DELETE FROM field_locks WHERE work_id = $id AND field = $field;
+            """);
+        command.Parameters.AddWithValue("$now", Utc(DateTime.UtcNow));
+        command.Parameters.AddWithValue("$id", workId);
+        command.Parameters.AddWithValue("$field", AgeRatingField);
+        command.ExecuteNonQuery();
+    }
+
+    // ---- フォルダー設定（§5.1） ----
+
+    public IReadOnlyList<FolderSetting> GetFolderSettings()
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, "SELECT root_id, relative_path, handling, age_rating FROM folder_settings;");
+        using var reader = command.ExecuteReader();
+        var settings = new List<FolderSetting>();
+        while (reader.Read())
+        {
+            settings.Add(new FolderSetting(
+                reader.GetString(0),
+                reader.GetString(1),
+                reader.IsDBNull(2) ? null : EnumText.Parse<FolderHandling>(reader.GetString(2)),
+                reader.IsDBNull(3) ? null : EnumText.Parse<AgeRating>(reader.GetString(3))));
+        }
+        return settings;
+    }
+
+    /// <summary>フォルダーに設定を付ける（null の項目は親から受け継ぐ）。両方 null なら設定を外す。</summary>
+    public void SetFolderSetting(FolderSetting setting)
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, setting is { Handling: null, AgeRating: null }
+            ? "DELETE FROM folder_settings WHERE root_id = $root AND path_key = $key;"
+            : """
+              INSERT INTO folder_settings (root_id, relative_path, path_key, handling, age_rating, updated_at)
+              VALUES ($root, $path, $key, $handling, $age, $now)
+              ON CONFLICT (root_id, path_key) DO UPDATE SET
+                  relative_path = excluded.relative_path, handling = excluded.handling,
+                  age_rating = excluded.age_rating, updated_at = excluded.updated_at;
+              """);
+        var path = setting.RelativePath.Replace('/', '\\').Trim('\\');
+        command.Parameters.AddWithValue("$root", setting.RootId);
+        command.Parameters.AddWithValue("$path", path);
+        command.Parameters.AddWithValue("$key", PathKey(path));
+        command.Parameters.AddWithValue("$handling", setting.Handling is { } h ? EnumText.ToText(h) : DBNull.Value);
+        command.Parameters.AddWithValue("$age", setting.AgeRating is { } a ? EnumText.ToText(a) : DBNull.Value);
+        command.Parameters.AddWithValue("$now", Utc(DateTime.UtcNow));
+        command.ExecuteNonQuery();
+    }
+
     // ---- アプリでのファイル操作の反映 ----
 
     /// <summary>
@@ -371,9 +433,9 @@ public sealed class CatalogStore(CatalogDatabase database)
 
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction();
-        string sourcePath;
+        string sourcePath, rootId;
         string? thumbPath;
-        using (var select = Command(connection, transaction, "SELECT source_path, thumb_path FROM works WHERE id = $id;"))
+        using (var select = Command(connection, transaction, "SELECT source_path, thumb_path, root_id FROM works WHERE id = $id;"))
         {
             select.Parameters.AddWithValue("$id", workId);
             using var reader = select.ExecuteReader();
@@ -381,6 +443,7 @@ public sealed class CatalogStore(CatalogDatabase database)
                 throw new InvalidOperationException("作品が見つかりません: " + workId);
             sourcePath = reader.GetString(0);
             thumbPath = reader.IsDBNull(1) ? null : reader.GetString(1);
+            rootId = reader.GetString(2);
         }
 
         var newSource = Map(sourcePath);
@@ -422,6 +485,32 @@ public sealed class CatalogStore(CatalogDatabase database)
                 pPath.Value = mapped;
                 pKey.Value = PathKey(mapped);
                 pId.Value = id;
+                update.ExecuteNonQuery();
+            }
+        }
+
+        // フォルダー作品の中に付けたフォルダー設定も、新しい名前に付け替える
+        var settings = new List<string>();
+        using (var select = Command(connection, transaction, "SELECT relative_path FROM folder_settings WHERE root_id = $root;"))
+        {
+            select.Parameters.AddWithValue("$root", rootId);
+            using var reader = select.ExecuteReader();
+            while (reader.Read())
+                settings.Add(reader.GetString(0));
+        }
+        using (var update = Command(connection, transaction,
+            "UPDATE folder_settings SET relative_path = $path, path_key = $key WHERE root_id = $root AND path_key = $old;"))
+        {
+            update.Parameters.AddWithValue("$root", rootId);
+            var pPath = update.Parameters.Add("$path", SqliteType.Text);
+            var pKey = update.Parameters.Add("$key", SqliteType.Text);
+            var pOld = update.Parameters.Add("$old", SqliteType.Text);
+            foreach (var path in settings)
+            {
+                var mapped = Map(path);
+                if (mapped == path)
+                    continue;
+                (pPath.Value, pKey.Value, pOld.Value) = (mapped, PathKey(mapped), PathKey(path));
                 update.ExecuteNonQuery();
             }
         }
@@ -541,7 +630,8 @@ public sealed class CatalogStore(CatalogDatabase database)
         using var connection = database.Open();
         using var command = Command(connection, null, """
             SELECT w.id, w.root_id, w.source_path, w.unit, w.kind, w.title, w.age_rating, w.needs_review,
-                   w.detect_reason, w.availability, w.size_bytes, w.updated_at, w.thumb_path, w.thumb_mode
+                   w.detect_reason, w.availability, w.size_bytes, w.updated_at, w.thumb_path, w.thumb_mode,
+                   EXISTS (SELECT 1 FROM field_locks l WHERE l.work_id = w.id AND l.field = 'age_rating')
             FROM works w JOIN library_roots r ON r.id = w.root_id
             WHERE r.enabled = 1;
             """);
@@ -568,6 +658,7 @@ public sealed class CatalogStore(CatalogDatabase database)
                 EnumText.Parse<ThumbnailMode>(reader.GetString(13)))
             {
                 Facts = facts.TryGetValue(id, out var list) ? list : [],
+                AgeRatingIsManual = reader.GetInt64(14) != 0,
             });
         }
         works.Sort((a, b) => NaturalStringComparer.Instance.Compare(a.Title, b.Title));

@@ -1,5 +1,6 @@
 using System.IO;
 using MediaShelf.Core.Catalog;
+using MediaShelf.Core.Model;
 using MediaShelf.Core.Platform;
 using MediaShelf.Data;
 using MediaShelf.Organizing;
@@ -85,7 +86,32 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
         return store.ApplyScan(root.Root.Id, candidates, tree.Issues, started, unreadable);
     }
 
-    public IReadOnlyList<WorkSummary> ListWorks() => store.ListWorks();
+    /// <summary>作品の一覧。フォルダー設定（扱い・既定の年齢区分）を受け継いだ結果を付ける。</summary>
+    public IReadOnlyList<WorkSummary> ListWorks()
+    {
+        var policies = GetFolderPolicies();
+        return store.ListWorks().Select(w => w with { Policy = policies.Resolve(w.RootId, w.SourcePath) }).ToList();
+    }
+
+    // ---- フォルダー設定・年齢区分（§5.1 / §5.9） ----
+
+    public FolderPolicyResolver GetFolderPolicies() => new(store.GetFolderSettings());
+
+    /// <summary>フォルダーに設定を付ける（null の項目は親から受け継ぐ）。</summary>
+    public void SetFolderSetting(FolderSetting setting) => store.SetFolderSetting(setting);
+
+    /// <summary>作品に年齢区分を直接付ける。null ならフォルダーの既定に戻す。</summary>
+    public void SetWorkAgeRating(WorkSummary work, AgeRating? rating) => store.SetAgeRatingManually(work.Id, rating);
+
+    /// <summary>保管フォルダーの作品なら、変更できない理由。DB の今の設定で判定する（一覧を読んだ後に変わっても見逃さない）。</summary>
+    public string? KeptReason(WorkSummary work)
+    {
+        var policy = GetFolderPolicies().Resolve(work.RootId, work.SourcePath);
+        if (policy.Handling != FolderHandling.Keep)
+            return null;
+        var from = string.IsNullOrEmpty(policy.HandlingFrom) ? "ルート" : $"「{policy.HandlingFrom}」";
+        return $"保管フォルダーの作品は変更しません（{from}が保管に設定されています）";
+    }
 
     /// <summary>DB のパターン設定（無効にした組み込み・ユーザー定義）からパーサーを作る。</summary>
     private NameParser CreateNameParser()
@@ -121,7 +147,8 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
 
     /// <summary>名前の変更を計画する（ファイルはまだ変えない）。プレビューと検証に使う。</summary>
     public RenamePlan PlanRename(WorkSummary work, IReadOnlyList<RootStatus> roots, string newName) =>
-        RootPathOf(work, roots) is { } rootPath
+        KeptReason(work) is { } kept ? RenamePlan.Invalid(kept)
+        : RootPathOf(work, roots) is { } rootPath
             ? WorkFileOperations.PlanRename(rootPath, work.SourcePath, work.Unit, AssetPaths(work), newName)
             : RenamePlan.Invalid("ドライブが接続されていません");
 
@@ -130,6 +157,8 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
     {
         if (journal is null)
             return "ファイル操作の記録先が設定されていません";
+        if (KeptReason(work) is { } kept)
+            return kept;
         if (WorkFileOperations.ExecuteRename(plan, journal) is { } error)
             return error;
         var parsed = CreateNameParser().Parse(plan.ToSourcePath, work.Unit);
@@ -149,6 +178,8 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
     {
         if (recycleBin is null)
             return DeletePlan.Invalid("ごみ箱が使えません");
+        if (KeptReason(work) is { } kept)
+            return DeletePlan.Invalid(kept);
         return RootPathOf(work, roots) is { } rootPath
             ? WorkFileOperations.PlanDelete(rootPath, work.SourcePath, work.Unit, AssetPaths(work), recycleBin)
             : DeletePlan.Invalid("ドライブが接続されていません");
@@ -159,6 +190,8 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
     {
         if (recycleBin is null || journal is null)
             return "ごみ箱が使えません";
+        if (KeptReason(work) is { } kept)
+            return kept;
         if (WorkFileOperations.ExecuteDelete(plan, recycleBin, journal) is { } error)
             return error;
         try

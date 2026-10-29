@@ -51,6 +51,7 @@ public sealed partial class ShellViewModel : ObservableObject
 
     /// <summary>作品 ID → 一覧の項目。画面を切り替えても作り直さず、読み込んだサムネイルも使い回す（再読み込みで作り直す）。</summary>
     private readonly Dictionary<string, WorkRow> _rowCache = [];
+    private FolderPolicyResolver _policies = FolderPolicyResolver.Empty;
 
     // フォルダー画面の場所と、戻る・進むの履歴
     private FolderLocation _location = FolderLocation.Top;
@@ -102,6 +103,10 @@ public sealed partial class ShellViewModel : ObservableObject
         CardSize = view.CardSize;
         GroupBy = view.GroupBy;
         IsGridView = view.IsGridView;
+        BlurEnabled = view.BlurEnabled;
+        BlurFrom = view.BlurFrom;
+        BlurStrength = view.BlurStrength;
+        RevealOnHover = view.RevealOnHover;
         CardWidth = MinCardWidthFor(CardSize);
         ColumnCount = 5;
         SelectedNav = NavItems.First(n => n.IsGallery);
@@ -269,7 +274,62 @@ public sealed partial class ShellViewModel : ObservableObject
         SaveSettings();
     }
 
-    private void SaveSettings() => _settings?.Save(new ViewSettings(CardSize, GroupBy, IsGridView));
+    private void SaveSettings() =>
+        _settings?.Save(new ViewSettings(CardSize, GroupBy, IsGridView, BlurEnabled, BlurFrom, BlurStrength, RevealOnHover));
+
+    // ---- ぼかし（§5.9） ----
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(BlurLabel))]
+    public partial bool BlurEnabled { get; set; }
+
+    /// <summary>この区分以上をぼかす（R15 なら R15 と R18）。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(BlurLabel))]
+    public partial AgeRating BlurFrom { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(BlurRadius), nameof(BlurLabel))]
+    public partial BlurStrength BlurStrength { get; set; }
+
+    /// <summary>マウスを乗せている間だけ、ぼかしを外す。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(BlurLabel))]
+    public partial bool RevealOnHover { get; set; }
+
+    partial void OnBlurEnabledChanged(bool value) => OnBlurChanged();
+    partial void OnBlurFromChanged(AgeRating value) => OnBlurChanged();
+    partial void OnBlurStrengthChanged(BlurStrength value) => OnBlurChanged();
+    partial void OnRevealOnHoverChanged(bool value) => SaveSettings();
+
+    private void OnBlurChanged()
+    {
+        foreach (var row in _rowCache.Values)
+            (row.IsBlurred, row.BlurRadius) = (ShouldBlur(row.Work), BlurRadius);
+        SaveSettings();
+    }
+
+    /// <summary>未分類はぼかさない（ユーザー決定 2026-10-29）。</summary>
+    private bool ShouldBlur(WorkSummary work) =>
+        BlurEnabled && work.EffectiveAgeRating != AgeRating.Unrated && work.EffectiveAgeRating >= BlurFrom;
+
+    public double BlurRadius => BlurStrength switch
+    {
+        BlurStrength.Weak => 8,
+        BlurStrength.Strong => 36,
+        _ => 18,
+    };
+
+    public string BlurLabel => !BlurEnabled ? "今の設定: ぼかさない"
+        : $"今の設定: {AgeLabels.For(BlurFrom)}{(BlurFrom == AgeRating.R18 ? "" : " 以上")}をぼかす ／ 強さ: "
+          + BlurStrength switch { BlurStrength.Weak => "弱", BlurStrength.Strong => "強", _ => "中" }
+          + (RevealOnHover ? " ／ マウスを乗せると見える" : " ／ マウスを乗せても外さない");
+
+    [RelayCommand]
+    private void SetBlurFrom(AgeRating rating) => BlurFrom = rating;
+
+    [RelayCommand]
+    private void SetBlurStrength(BlurStrength strength) => BlurStrength = strength;
 
     public bool IsListView => !IsGridView;
 
@@ -431,12 +491,14 @@ public sealed partial class ShellViewModel : ObservableObject
 
     public async Task ReloadAsync() => Apply(await Task.Run(LoadSnapshot));
 
-    private (IReadOnlyList<RootStatus>, IReadOnlyList<WorkSummary>) LoadSnapshot() => (_library.GetRoots(), _library.ListWorks());
+    private (IReadOnlyList<RootStatus>, IReadOnlyList<WorkSummary>, FolderPolicyResolver) LoadSnapshot() =>
+        (_library.GetRoots(), _library.ListWorks(), _library.GetFolderPolicies());
 
-    private void Apply((IReadOnlyList<RootStatus> Roots, IReadOnlyList<WorkSummary> Works) data)
+    private void Apply((IReadOnlyList<RootStatus> Roots, IReadOnlyList<WorkSummary> Works, FolderPolicyResolver Policies) data)
     {
         _roots = data.Roots;
         _allWorks = data.Works;
+        _policies = data.Policies;
         _rowCache.Clear();
         if (_location.RootId is { } rootId && _roots.All(r => r.Root.Id != rootId))
             _location = FolderLocation.Top;
@@ -482,6 +544,7 @@ public sealed partial class ShellViewModel : ObservableObject
         Action<WorkRow>? request = _thumbnails is null ? null : r => _ = LoadThumbnailAsync(r);
         var root = _roots.FirstOrDefault(r => r.Root.Id == work.RootId);
         row = root is null ? new WorkRow(work, "?", RootState.Offline) : new WorkRow(work, root.Root.DisplayName, root.State, request);
+        (row.IsBlurred, row.BlurRadius) = (ShouldBlur(work), BlurRadius);
         _rowCache[work.Id] = row;
         return row;
     }
@@ -527,9 +590,17 @@ public sealed partial class ShellViewModel : ObservableObject
         }
 
         _folders = folders
-            .Select(f => new FolderItem(
-                _location.RootId is null ? new FolderLocation(f.Key, "") : new FolderLocation(_location.RootId, f.Key),
-                names[f.Key], f.Value.Count, f.Value.Size))
+            .Select(f =>
+            {
+                var location = _location.RootId is null ? new FolderLocation(f.Key, "") : new FolderLocation(_location.RootId, f.Key);
+                var rootId = location.RootId!;
+                return new FolderItem(location, names[f.Key], f.Value.Count, f.Value.Size,
+                    _policies.Resolve(rootId, location.Path), _policies.Own(rootId, location.Path))
+                {
+                    InheritedPolicy = location.Path.Length == 0 ? FolderPolicy.Default
+                        : _policies.Resolve(rootId, Path.GetDirectoryName(location.Path) ?? ""),
+                };
+            })
             .OrderBy(f => f.Title, NaturalStringComparer.Instance)
             .ToList();
         _filtered = works;
@@ -803,6 +874,11 @@ public sealed partial class ShellViewModel : ObservableObject
         row ??= SelectedWork;
         if (row is null)
             return;
+        if (row.Work.IsKept)
+        {
+            StatusText = $"「{row.Title}」は保管フォルダーの作品なので、名前を変更しません";
+            return;
+        }
         var work = row.Work;
         var roots = _roots;
         var isFolder = work.Unit == WorkUnit.Folder;
@@ -836,6 +912,11 @@ public sealed partial class ShellViewModel : ObservableObject
         row ??= SelectedWork;
         if (row is null)
             return;
+        if (row.Work.IsKept)
+        {
+            StatusText = $"「{row.Title}」は保管フォルダーの作品なので、削除しません";
+            return;
+        }
         var work = row.Work;
         var roots = _roots;
         var plan = await Task.Run(() => _library.PlanDelete(work, roots));
@@ -856,7 +937,57 @@ public sealed partial class ShellViewModel : ObservableObject
         await ReloadAsync();
     }
 
-    private bool CanEditFiles() => !IsScanning;
+    /// <summary>走査中と、保管フォルダーの作品では使えない（右クリックの項目を淡色にする）。</summary>
+    private bool CanEditFiles(WorkRow? row) => !IsScanning && (row ?? SelectedWork)?.Work.IsKept != true;
+
+    // ---- 年齢区分・フォルダー設定（§5.1 / §5.9） ----
+
+    /// <summary>右クリックの「年齢区分」。value は inherit（フォルダーに従う）/ unrated / general / r15 / r18。対象は右クリックで選んだ作品。</summary>
+    [RelayCommand]
+    private async Task SetWorkAgeRatingAsync(string? value)
+    {
+        if (SelectedWork is not { } row || value is null)
+            return;
+        AgeRating? rating = value == "inherit" ? null : EnumText.Parse<AgeRating>(value);
+        var work = row.Work;
+        await Task.Run(() => _library.SetWorkAgeRating(work, rating));
+        StatusText = rating is { } r
+            ? $"「{row.Title}」の年齢区分を{AgeLabels.For(r)}にしました"
+            : $"「{row.Title}」の年齢区分を、フォルダーの設定に従うようにしました";
+        await ReloadAsync();
+        SelectedWork = Works.FirstOrDefault(w => w.Work.Id == work.Id);
+    }
+
+    /// <summary>フォルダーの右クリックの「扱い」。value は inherit（親に従う）/ organize（整理対象）/ keep（保管）。</summary>
+    [RelayCommand]
+    private Task SetFolderHandlingAsync(string? value) => value is null ? Task.CompletedTask
+        : UpdateFolderSettingAsync(
+            s => s with { Handling = value == "inherit" ? null : EnumText.Parse<FolderHandling>(value) },
+            value switch { "keep" => "保管にしました（名前の変更・削除をしません）", "organize" => "整理対象にしました", _ => "扱いを親フォルダーに従うようにしました" });
+
+    /// <summary>フォルダーの右クリックの「既定の年齢区分」。value は inherit / unrated / general / r15 / r18。</summary>
+    [RelayCommand]
+    private Task SetFolderAgeRatingAsync(string? value) => value is null ? Task.CompletedTask
+        : UpdateFolderSettingAsync(
+            s => s with { AgeRating = value == "inherit" ? null : EnumText.Parse<AgeRating>(value) },
+            value == "inherit" ? "既定の年齢区分を親フォルダーに従うようにしました"
+                : $"既定の年齢区分を{AgeLabels.For(EnumText.Parse<AgeRating>(value))}にしました（中の作品に受け継がれます）");
+
+    /// <summary>右クリックで選んだフォルダーに直接付けた設定を変える（DB は裏で書く）。</summary>
+    private async Task UpdateFolderSettingAsync(Func<FolderSetting, FolderSetting> change, string message)
+    {
+        if (SelectedItem is not FolderItem { Location.RootId: { } rootId } folder)
+            return;
+        var path = folder.Location.Path;
+        await Task.Run(() =>
+        {
+            var own = _library.GetFolderPolicies().Own(rootId, path) ?? new FolderSetting(rootId, path, null, null);
+            _library.SetFolderSetting(change(own));
+        });
+        StatusText = $"「{folder.Title}」: {message}";
+        await ReloadAsync();
+        SelectedItem = Items.OfType<FolderItem>().FirstOrDefault(f => f.Location == folder.Location);
+    }
 
     private void Copy(string text, string what) =>
         StatusText = _clipboard.SetText(text) ? $"{what}をコピーしました: {text}" : $"{what}をコピーできませんでした（クリップボードが使用中）";

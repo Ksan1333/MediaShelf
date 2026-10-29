@@ -1,0 +1,245 @@
+using System.IO;
+using MediaShelf.App.Diagnostics;
+using MediaShelf.App.Services;
+using MediaShelf.App.ViewModels;
+using MediaShelf.Core.Catalog;
+using MediaShelf.Core.Model;
+using MediaShelf.Core.Platform;
+using MediaShelf.Data;
+using MediaShelf.Organizing;
+using MediaShelf.Scanning;
+
+namespace MediaShelf.Tests;
+
+/// <summary>フォルダー設定の受け継ぎ（§5.1）・年齢区分とぼかし（§5.9）・保管フォルダーでの変更の禁止。</summary>
+public sealed class FolderPolicyTests : IDisposable
+{
+    private readonly TempDirectory _temp = new();
+    private readonly FakeRecycleBin _recycleBin = new();
+    private readonly LibraryService _library;
+    private readonly string _rootId;
+
+    public FolderPolicyTests()
+    {
+        var volumes = new FakeVolumeCatalog();
+        volumes.Set("vol-e", _temp.Combine("E"));
+        var database = new CatalogDatabase(_temp.Combine("data", "library.db"));
+        database.Migrate();
+        _library = new LibraryService(new CatalogStore(database), volumes, new DirectoryWalker(new ZipInspector()),
+            _recycleBin, new OperationJournal(_temp.Combine("data", "journal", "operations.jsonl")));
+        _rootId = _library.AddRoot(DemoLibrary.Create(_temp.Combine("E"))).Root!.Id;
+        _library.ScanRoot(_library.GetRoots().Single());
+    }
+
+    public void Dispose() => _temp.Dispose();
+
+    private WorkSummary Work(string title) => _library.ListWorks().Single(w => w.Title == title);
+
+    private void Set(string path, FolderHandling? handling, AgeRating? age) =>
+        _library.SetFolderSetting(new FolderSetting(_rootId, path, handling, age));
+
+    [Fact]
+    public void Resolver_NearestFolderWins_PerField()
+    {
+        var resolver = new FolderPolicyResolver(
+        [
+            new FolderSetting("r", "", FolderHandling.Keep, AgeRating.General),
+            new FolderSetting("r", @"@KX", null, AgeRating.R18),
+            new FolderSetting("r", @"@KX\4_picture\一部", FolderHandling.Organize, AgeRating.General),
+        ]);
+
+        Assert.Equal(new FolderPolicy(FolderHandling.Keep, AgeRating.R18, "", "@KX"), resolver.Resolve("r", @"@kx\2_manga\a.zip"));
+        Assert.Equal(new FolderPolicy(FolderHandling.Organize, AgeRating.General, @"@KX\4_picture\一部", @"@KX\4_picture\一部"),
+            resolver.Resolve("r", @"@KX\4_picture\一部\b.png"));
+        Assert.Equal(AgeRating.General, resolver.Resolve("r", "x.mp4").AgeRating);
+        Assert.Equal(FolderPolicy.Default, resolver.Resolve("other-root", @"@KX\a.zip"));
+    }
+
+    [Fact]
+    public void NewRoot_IsOrganize_AndUnrated()
+    {
+        Assert.All(_library.ListWorks(), w =>
+        {
+            Assert.False(w.IsKept);
+            Assert.Equal(AgeRating.Unrated, w.EffectiveAgeRating);
+        });
+    }
+
+    [Fact]
+    public void FolderAgeRating_IsInherited_AndWorkValueWins()
+    {
+        Set("60_picture", null, AgeRating.R18);
+        Set(@"60_picture\@camera", null, AgeRating.General);
+
+        Assert.Equal(AgeRating.R18, Work("001").EffectiveAgeRating);
+        Assert.Equal(AgeRating.General, Work("20240101_120000_1").EffectiveAgeRating);
+
+        _library.SetWorkAgeRating(Work("001"), AgeRating.R15);
+        Assert.Equal((AgeRating.R15, true), (Work("001").EffectiveAgeRating, Work("001").AgeRatingIsManual));
+
+        // 「フォルダーに従う」に戻す
+        _library.SetWorkAgeRating(Work("001"), null);
+        Assert.Equal((AgeRating.R18, false), (Work("001").EffectiveAgeRating, Work("001").AgeRatingIsManual));
+
+        // 設定を外すと未分類に戻る
+        Set("60_picture", null, null);
+        Assert.Equal(AgeRating.Unrated, Work("001").EffectiveAgeRating);
+    }
+
+    [Fact]
+    public void ManualAgeRating_SurvivesRescan()
+    {
+        _library.SetWorkAgeRating(Work("夜明けの記録"), AgeRating.R18);
+        _library.ScanRoot(_library.GetRoots().Single());
+        Assert.Equal(AgeRating.R18, Work("夜明けの記録").EffectiveAgeRating);
+    }
+
+    [Fact]
+    public void KeptFolder_RefusesRenameAndDelete_WithoutTouchingFiles()
+    {
+        Set("10_video", FolderHandling.Keep, null);
+        var work = Work("夜明けの記録");
+        var roots = _library.GetRoots();
+
+        Assert.True(work.IsKept);
+        Assert.Contains("保管", _library.PlanRename(work, roots, "新しい名前").Error);
+        Assert.Contains("保管", _library.PlanDelete(work, roots).Error);
+        Assert.Empty(_recycleBin.Recycled);
+
+        // 子フォルダーで整理対象に戻せる（ここでは親を整理対象に戻す）
+        Set("10_video", FolderHandling.Organize, null);
+        Assert.Null(_library.PlanRename(Work("夜明けの記録"), roots, "新しい名前").Error);
+    }
+
+    [Fact]
+    public void KeptFolder_IsCheckedAgainAtExecution()
+    {
+        var work = Work("夜明けの記録");
+        var roots = _library.GetRoots();
+        var plan = _library.PlanRename(work, roots, "新しい名前");
+        Assert.True(plan.IsValid);
+
+        Set("", FolderHandling.Keep, null); // 計画の後にルートを保管にした
+
+        Assert.Contains("保管", _library.Rename(work, plan));
+        Assert.True(File.Exists(Path.Combine(_library.GetRoots().Single().CurrentPath!, work.SourcePath)));
+    }
+
+    [Fact]
+    public void RenamingAFolderWork_MovesSettingsInside()
+    {
+        var work = Work("架空の音声作品");
+        Set(Path.Combine(work.SourcePath, "mp3"), null, AgeRating.R15);
+        var roots = _library.GetRoots();
+
+        Assert.Null(_library.Rename(work, _library.PlanRename(work, roots, "改名した音声作品")));
+
+        var setting = Assert.Single(_library.GetFolderPolicies().Resolve(_rootId, @"40_voice\改名した音声作品\mp3\x.mp3") is { AgeRatingFrom: { } from } ? [from] : Array.Empty<string>());
+        Assert.Equal(@"40_voice\改名した音声作品\mp3", setting);
+    }
+
+    private ShellViewModel Shell(ViewSettingsStore? settings = null)
+    {
+        var shell = new ShellViewModel(_library, new NullOpener(), new NullDialogs(), settings: settings);
+        shell.Reload();
+        return shell;
+    }
+
+    [Fact]
+    public async Task FolderMenu_SetsHandlingAndAge_AndCardsBlur()
+    {
+        var shell = Shell();
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsFolderBrowser);
+        shell.OpenItemCommand.Execute(shell.Items.OfType<FolderItem>().Single());
+        shell.SelectCommand.Execute(shell.Items.OfType<FolderItem>().Single(f => f.Title == "60_picture"));
+
+        await shell.SetFolderAgeRatingCommand.ExecuteAsync("r18");
+        await shell.SetFolderHandlingCommand.ExecuteAsync("keep");
+
+        var folder = shell.Items.OfType<FolderItem>().Single(f => f.Title == "60_picture");
+        Assert.True(folder.IsSelected);
+        Assert.Equal((true, true, false), (folder.IsAgeR18, folder.IsHandlingKeep, folder.IsAgeInherited));
+        Assert.Contains("保管", folder.Subtitle);
+        Assert.Contains("R18", folder.Subtitle);
+
+        shell.OpenItemCommand.Execute(folder);
+        shell.OpenItemCommand.Execute(shell.Items.OfType<FolderItem>().Single(f => f.Title == "@camera"));
+        var photo = shell.Works.First();
+        Assert.True(photo.IsBlurred); // 既定は R18 をぼかす
+        Assert.False(photo.CanEditFiles);
+        Assert.False(shell.RenameCommand.CanExecute(photo));
+        Assert.Equal("R18（フォルダー）", photo.AgeLabel);
+
+        // 子フォルダーの「親に従う」の表示
+        shell.GoUpCommand.Execute(null);
+        Assert.Equal("親フォルダーに従う（R18）", shell.Items.OfType<FolderItem>().Single(f => f.Title == "@camera").InheritedAgeText);
+    }
+
+    [Fact]
+    public async Task WorkMenu_SetsAgeRating()
+    {
+        var shell = Shell();
+        shell.SelectedWork = shell.Works.Single(w => w.Title == "夜明けの記録");
+
+        await shell.SetWorkAgeRatingCommand.ExecuteAsync("r15");
+
+        var row = shell.SelectedWork!;
+        Assert.Equal((true, "R15", false), (row.IsAgeR15, row.AgeLabel, row.IsBlurred)); // R15 は既定ではぼかさない
+        shell.SetBlurFromCommand.Execute(AgeRating.R15);
+        Assert.True(row.IsBlurred);
+        shell.BlurEnabled = false;
+        Assert.False(row.IsBlurred);
+    }
+
+    [Fact]
+    public void KeptWork_RenameFromKeyboard_OnlyShowsStatus()
+    {
+        Set("10_video", FolderHandling.Keep, null);
+        var dialogs = new NullDialogs();
+        var shell = new ShellViewModel(_library, new NullOpener(), dialogs);
+        shell.Reload();
+        shell.SelectedWork = shell.Works.Single(w => w.Title == "夜明けの記録");
+
+        shell.RenameCommand.Execute(null);
+
+        Assert.Equal(0, dialogs.Prompts);
+        Assert.Contains("保管", shell.StatusText);
+    }
+
+    [Fact]
+    public void BlurSettings_AreRemembered_AndOldFilesGetDefaults()
+    {
+        var path = _temp.Combine("data", "settings.json");
+        var first = Shell(new ViewSettingsStore(path));
+        first.SetBlurStrengthCommand.Execute(BlurStrength.Strong);
+        first.RevealOnHover = false;
+
+        var second = Shell(new ViewSettingsStore(path));
+        Assert.Equal((BlurStrength.Strong, false, true, AgeRating.R18), (second.BlurStrength, second.RevealOnHover, second.BlurEnabled, second.BlurFrom));
+
+        var old = _temp.WriteFile(@"data\old.json", """{ "CardSize": "Large", "GroupBy": "None", "IsGridView": true }""");
+        Assert.Equal(new ViewSettings(CardSize.Large), new ViewSettingsStore(old).Load());
+    }
+
+    private sealed class NullOpener : IFileOpener
+    {
+        public OpenResult Open(string fullPath) => OpenResult.Opened;
+
+        public OpenResult Reveal(string fullPath) => OpenResult.Opened;
+    }
+
+    private sealed class NullDialogs : IDialogService
+    {
+        public int Prompts { get; private set; }
+
+        public string? PickFolder(string title) => null;
+
+        public string? PromptRename(string heading, string currentName, string? extension, Func<string, RenamePreview> preview)
+        {
+            Prompts++;
+            return null;
+        }
+
+        public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText) => false;
+    }
+}

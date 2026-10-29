@@ -64,6 +64,18 @@ public sealed record WorkSummary(
 
     /// <summary>項目の最初の値（作者など）。</summary>
     public string? FirstFact(string field) => Facts.FirstOrDefault(f => f.Field == field)?.Value;
+
+    /// <summary>作品に直接付けた年齢区分か（false なら AgeRating は使わず、フォルダーの既定を受け継ぐ）。</summary>
+    public bool AgeRatingIsManual { get; init; }
+
+    /// <summary>フォルダー設定を受け継いだ結果（§5.1）。一覧を読むときに LibraryService が付ける。</summary>
+    public FolderPolicy Policy { get; init; } = FolderPolicy.Default;
+
+    /// <summary>実際に使う年齢区分。作品に直接付けた値がフォルダーの既定より優先される（§5.9）。</summary>
+    public AgeRating EffectiveAgeRating => AgeRatingIsManual ? AgeRating : Policy.AgeRating;
+
+    /// <summary>保管フォルダーの作品（名前の変更・削除をしない）。</summary>
+    public bool IsKept => Policy.Handling == FolderHandling.Keep;
 }
 
 public sealed record ScanSummary(string RootId, int Works, int Added, int Missing, int Issues);

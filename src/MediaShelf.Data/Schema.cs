@@ -122,5 +122,19 @@ internal static class Schema
             created_at TEXT NOT NULL
         );
         """,
+
+        // v4: フォルダー設定（§5.1）。NULL の項目は親フォルダーから受け継ぐ。relative_path = '' はルート自身。
+        // 作品に直接付けた年齢区分は works.age_rating ＋ field_locks('age_rating') で表す
+        """
+        CREATE TABLE folder_settings (
+            root_id       TEXT NOT NULL REFERENCES library_roots(id),
+            relative_path TEXT NOT NULL,
+            path_key      TEXT NOT NULL,
+            handling      TEXT,
+            age_rating    TEXT,
+            updated_at    TEXT NOT NULL,
+            PRIMARY KEY (root_id, path_key)
+        );
+        """,
     ];
 }

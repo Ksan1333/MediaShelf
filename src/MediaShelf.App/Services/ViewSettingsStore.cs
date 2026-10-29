@@ -1,6 +1,7 @@
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using MediaShelf.Core.Model;
 
 namespace MediaShelf.App.Services;
 
@@ -10,8 +11,22 @@ public enum CardSize { Small, Medium, Large }
 /// <summary>一覧のグループ化の基準。</summary>
 public enum GroupBy { None, Kind, Folder, Root }
 
-/// <summary>一覧の表示設定。次回起動時も引き継ぐ。</summary>
-public sealed record ViewSettings(CardSize CardSize = CardSize.Medium, GroupBy GroupBy = GroupBy.None, bool IsGridView = true);
+/// <summary>ぼかしの強さ。</summary>
+public enum BlurStrength { Weak, Medium, Strong }
+
+/// <summary>
+/// 一覧の表示設定。次回起動時も引き継ぐ。
+/// ぼかし（§5.9）の既定: BlurFrom 以上の年齢区分をぼかし、マウスを乗せると見える（ユーザー決定 2026-10-29: R18）。
+/// 古い設定ファイルに無い項目は既定値になる。
+/// </summary>
+public sealed record ViewSettings(
+    CardSize CardSize = CardSize.Medium,
+    GroupBy GroupBy = GroupBy.None,
+    bool IsGridView = true,
+    bool BlurEnabled = true,
+    AgeRating BlurFrom = AgeRating.R18,
+    BlurStrength BlurStrength = BlurStrength.Medium,
+    bool RevealOnHover = true);
 
 /// <summary>表示設定を JSON ファイルに保存する。読めない・壊れている場合は既定値を使う。</summary>
 public sealed class ViewSettingsStore(string path)

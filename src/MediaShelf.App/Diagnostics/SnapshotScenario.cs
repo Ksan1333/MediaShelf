@@ -3,6 +3,8 @@ using MediaShelf.App.Services;
 using MediaShelf.App.ViewModels;
 using MediaShelf.App.Views;
 using System.Windows.Threading;
+using MediaShelf.Core.Catalog;
+using MediaShelf.Core.Model;
 using MediaShelf.Platform;
 
 namespace MediaShelf.App.Diagnostics;
@@ -28,6 +30,9 @@ public static class SnapshotScenario
                     throw new InvalidOperationException(added.Error);
                 foreach (var status in library.GetRoots())
                     library.ScanRoot(status);
+                // フォルダー設定の見本（§5.1）: CG 集は R18（ぼかしの見本）、ゲームは保管
+                library.SetFolderSetting(new FolderSetting(added.Root!.Id, @"60_picture\架空のCG集", null, AgeRating.R18));
+                library.SetFolderSetting(new FolderSetting(added.Root.Id, "50_game", FolderHandling.Keep, null));
             }
 
             using var shellThumbnails = new WindowsShellThumbnailProvider();
@@ -50,7 +55,7 @@ public static class SnapshotScenario
                     ?? throw new InvalidOperationException("サイドバーにない項目: " + page);
                 shell.LoadPatterns();
                 if (shell.IsFolderMode && options.Folder is { } folder && library.GetRoots().FirstOrDefault() is { } first)
-                    shell.NavigateTo(new FolderLocation(first.Root.Id, folder.Trim('\\')));
+                    shell.NavigateTo(new FolderLocation(first.Root.Id, folder.Trim('\\') is "." ? "" : folder.Trim('\\'))); // "." はルートの一番上
             }
             shell.LoadAllThumbnails();
             if (options.Demo)
