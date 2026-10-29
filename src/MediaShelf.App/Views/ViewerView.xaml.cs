@@ -54,6 +54,10 @@ public partial class ViewerView : UserControl
         var height = PageScroller.ActualHeight;
         if (width <= 0 || height <= 0)
             return;
+        // 画面に合わせているときはスクロールバーを出さない（出すと見える広さが変わり、枠がはみ出してスクロールバーが残る）
+        var bars = zoom <= 1 ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
+        PageScroller.HorizontalScrollBarVisibility = bars;
+        PageScroller.VerticalScrollBarVisibility = bars;
         PageHost.Width = width * zoom;
         PageHost.Height = height * zoom;
         if (zoom <= 1)

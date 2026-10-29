@@ -95,6 +95,20 @@ public sealed partial class ViewerViewModel : ObservableObject, IDisposable
     /// <summary>閉じる（Esc・閉じるボタン）。</summary>
     public event Action? CloseRequested;
 
+    /// <summary>「ビューアだけ」と「一覧と並べる」を切り替える。</summary>
+    public event Action? SplitToggleRequested;
+
+    /// <summary>一覧の横に並べて出しているとき true（閉じるボタンの文字を変える）。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CloseText), nameof(SplitText), nameof(SplitToolTip))]
+    public partial bool IsSplit { get; set; }
+
+    public string CloseText => IsSplit ? "閉じる" : "一覧に戻る";
+
+    public string SplitText => IsSplit ? "ビューアだけ" : "一覧と並べる";
+
+    public string SplitToolTip => IsSplit ? "ビューアだけを大きく出す（ダブルクリックと同じ）" : "一覧の横に並べて出す";
+
     public ReaderOptions Options => new(IsSpread, IsRightToLeft, CoverAlone);
 
     [ObservableProperty]
@@ -326,6 +340,22 @@ public sealed partial class ViewerViewModel : ObservableObject, IDisposable
 
     [RelayCommand]
     private void Close() => CloseRequested?.Invoke();
+
+    [RelayCommand]
+    private void ToggleSplit() => SplitToggleRequested?.Invoke();
+
+    /// <summary>page を含む組を出す（一覧で選んだ画像へ移る）。</summary>
+    public void ShowPage(int page)
+    {
+        for (var i = 0; i < _spreads.Count; i++)
+        {
+            if (_spreads[i].Contains(page))
+            {
+                GoTo(i);
+                return;
+            }
+        }
+    }
 
     public void Dispose()
     {

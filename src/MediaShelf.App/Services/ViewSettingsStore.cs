@@ -25,6 +25,7 @@ public enum BlurStrength { Weak, Medium, Strong }
 /// 受信箱（§5.10）: InboxPreview は 1 件ずつ大きく見るプレビュー。削除（§5.13）: AllowPermanentDelete はアプリ内の完全削除（既定は許可しない）。
 /// 移動（§5.10）: InboxMoveImmediately は受信箱の 1〜9 ですぐ移す（既定は計画に積む）、ConfirmImmediateMove はすぐ移すときに確認する。
 /// 命名（§2.4）: NamingTemplates は既定値から変えた媒体別のテンプレート（種類の名前 → テンプレート）。
+/// 並べて表示（v0.23.0）: ClickToPreview は作品の単クリックでビューアを一覧の横に並べる（既定は並べる）。
 /// 古い設定ファイルに無い項目は既定値になる。
 /// </summary>
 public sealed record ViewSettings(
@@ -48,7 +49,8 @@ public sealed record ViewSettings(
     bool ConfirmImmediateMove = true,
     int BackupDeleteAfterDays = 7,
     bool BackupPermanentDelete = false,
-    Dictionary<string, string>? NamingTemplates = null)
+    Dictionary<string, string>? NamingTemplates = null,
+    bool ClickToPreview = true)
 {
     /// <summary>
     /// 1: 「おまかせ」のグループを足した版（v0.14.0）。それより前の設定ファイルの「なし」は、

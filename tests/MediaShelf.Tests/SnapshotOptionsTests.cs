@@ -37,6 +37,13 @@ public sealed class SnapshotOptionsTests
     }
 
     [Fact]
+    public void ParsesSplit()
+    {
+        Assert.True(SnapshotOptions.TryParse(["--render-snapshot", "out.png", "--open", "第1巻", "--split"], out var options, out _));
+        Assert.True(options!.Split);
+    }
+
+    [Fact]
     public void ParsesViewSettings()
     {
         Assert.True(SnapshotOptions.TryParse(["--render-snapshot", "out.png", "--card-size", "Large", "--group-by", "folder", "--list"], out var options, out _));

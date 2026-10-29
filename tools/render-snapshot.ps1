@@ -12,6 +12,7 @@
 # -Dialog game-exe: ゲームの「起動する EXE を選ぶ…」の画面
 # -Page 受信箱 -Preview: 受信箱の「大きく表示」（選んだ作品を右に大きく出す）
 # -Page 一括命名 -OneByOne: 一括命名の「1 件ずつ確認」
+# -Open タイトルの一部 -Split: その作品を単クリックして、一覧の横に並べて表示した画面（v0.23.0）
 # -Multi: 架空ライブラリの 3 作品を選んだ状態（-Dialog tags / delete でまとめた編集・削除の画面）。-Dialog tag-merge|tag-rename-error: タグ画面の統合・名前の変更
 # 注意: Windows PowerShell 5.1 で日本語を正しく読むため、このファイルは UTF-8（BOM 付き）で保存する。
 param(
@@ -36,7 +37,8 @@ param(
     [string] $Contents,
     [switch] $Play,
     [switch] $Preview,
-    [switch] $OneByOne
+    [switch] $OneByOne,
+    [switch] $Split
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -60,6 +62,7 @@ if ($Multi) { $arguments += '--multi' }
 if ($Play) { $arguments += '--play' }
 if ($Preview) { $arguments += '--preview' }
 if ($OneByOne) { $arguments += '--one-by-one' }
+if ($Split) { $arguments += '--split' }
 if ($Open) { $arguments += @('--open', "`"$Open`"") }
 if ($OpenNext -gt 0) { $arguments += @('--open-next', $OpenNext) }
 if ($Tag) { $arguments += @('--tag', "`"$Tag`"") }

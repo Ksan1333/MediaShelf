@@ -175,7 +175,7 @@ public static class SnapshotScenario
                 return;
             }
             if (options.Open is { } open)
-                OpenViewer(shell, open, options.OpenNext, options.Play);
+                OpenViewer(shell, open, options.OpenNext, options.Play, options.Split);
             if (options.Contents is { } file)
                 ShowContents(shell, file);
             else if (options.Play)
@@ -201,11 +201,20 @@ public static class SnapshotScenario
     /// タイトルに open を含む作品をアプリ内で開く。ビューアはページを読み終えるまで待つ（next ページ送る）。
     /// プレイヤーは読み込みを待ち、next 秒の位置で一時停止する。音声はメニューが出るだけなので、play なら「続きから再生」を押す。
     /// </summary>
-    private static void OpenViewer(ShellViewModel shell, string open, int next, bool play)
+    private static void OpenViewer(ShellViewModel shell, string open, int next, bool play, bool split)
     {
         var row = shell.Works.FirstOrDefault(w => w.Title.Contains(open, StringComparison.Ordinal))
             ?? throw new InvalidOperationException("--open の作品が一覧にありません: " + open);
-        Wait(shell.OpenCommand.ExecuteAsync(row));
+        if (split)
+        {
+            // 単クリック: 一覧の横に並べて表示する
+            shell.ClickCommand.Execute(row);
+            Wait(shell.SplitLoadTask);
+        }
+        else
+        {
+            Wait(shell.OpenCommand.ExecuteAsync(row));
+        }
         if (shell.Contents is { } menu && shell.Player is null)
         {
             if (!play)

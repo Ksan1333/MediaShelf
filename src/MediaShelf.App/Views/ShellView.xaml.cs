@@ -35,10 +35,17 @@ public partial class ShellView : UserControl
 
     private nint _videoWindow;
 
-    /// <summary>ビューア・動画のプレイヤーを閉じたら全画面を戻す。</summary>
+    /// <summary>ビューア・動画のプレイヤーを閉じたら全画面を戻す。並べて表示を閉じたら、区切りで変えた幅を戻す。</summary>
     private void OnShellChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
-        if (sender is not ShellViewModel shell || !IsFullScreen)
+        if (sender is not ShellViewModel shell)
+            return;
+        if (e.PropertyName == nameof(ShellViewModel.ShowSplitPane) && !shell.ShowSplitPane)
+        {
+            ListColumn.ClearValue(ColumnDefinition.WidthProperty);
+            PaneColumn.ClearValue(ColumnDefinition.WidthProperty);
+        }
+        if (!IsFullScreen)
             return;
         if ((e.PropertyName == nameof(ShellViewModel.IsViewerOpen) && !shell.IsViewerOpen)
             || (e.PropertyName == nameof(ShellViewModel.IsVideoOpen) && !shell.IsVideoOpen))
@@ -65,10 +72,23 @@ public partial class ShellView : UserControl
             e.Handled = true; // 動画を開いている間は一覧を操作しない
             return;
         }
-        if (shell.Viewer is { } viewer)
+        if (shell.Viewer is { } viewer && !shell.IsViewerSplit)
         {
             OnViewerKey(shell, viewer, key);
-            e.Handled = true; // ビューアを開いている間は一覧を操作しない
+            e.Handled = true; // ビューアだけのときは一覧を操作しない
+            return;
+        }
+        // 並べて表示: Esc で閉じる。ビューアにフォーカスがあればページを送り、それ以外のキー（F2・Delete など）は一覧に効かせる
+        if (shell.IsSplitMode && key == Key.Escape && Keyboard.FocusedElement is not TextBoxBase)
+        {
+            shell.CloseSplitCommand.Execute(null);
+            e.Handled = true;
+            return;
+        }
+        if (shell.SplitViewer is { } split && SplitViewerView.IsKeyboardFocusWithin && ViewerCommand(split, key) is { } pageCommand)
+        {
+            pageCommand.Execute(null);
+            e.Handled = true;
             return;
         }
         if (shell.IsContentsOpen)
@@ -128,11 +148,24 @@ public partial class ShellView : UserControl
     /// </summary>
     private void OnViewerKey(ShellViewModel shell, ViewerViewModel viewer, Key key)
     {
-        var ctrl = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
-        ICommand? command = key switch
+        var command = key switch
         {
             Key.Escape when IsFullScreen => null,
             Key.Escape => shell.CloseViewerCommand,
+            _ => ViewerCommand(viewer, key),
+        };
+        if (key == Key.F11 || (key == Key.Escape && IsFullScreen))
+            ToggleFullScreen();
+        else
+            command?.Execute(null);
+    }
+
+    /// <summary>ページ送り・拡大縮小・回転のキー（ビューアだけ・並べて表示で共通）。</summary>
+    private static ICommand? ViewerCommand(ViewerViewModel viewer, Key key)
+    {
+        var ctrl = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
+        return key switch
+        {
             Key.Left when ctrl => viewer.VolumeLeftCommand,
             Key.Right when ctrl => viewer.VolumeRightCommand,
             Key.Left => viewer.LeftCommand,
@@ -147,10 +180,6 @@ public partial class ShellView : UserControl
             Key.R => viewer.RotateCommand,
             _ => null,
         };
-        if (key == Key.F11 || (key == Key.Escape && IsFullScreen))
-            ToggleFullScreen();
-        else
-            command?.Execute(null);
     }
 
     /// <summary>キーボードのメディアキー（再生/一時停止・次・前・停止）。どの画面でも再生中のものを操作する。</summary>
@@ -212,8 +241,10 @@ public partial class ShellView : UserControl
         {
             window.WindowStyle = _restoreStyle;
             window.WindowState = _restoreState;
+            SetViewerArea(fullScreen: false);
             return;
         }
+        SetViewerArea(fullScreen: true);
         (_restoreState, _restoreStyle) = (window.WindowState, window.WindowStyle);
         window.WindowStyle = WindowStyle.None;
         // 最大化したままでは枠なしにしても作業領域のままなので、いったん戻してから最大化する
@@ -241,6 +272,31 @@ public partial class ShellView : UserControl
     /// <summary>リスト表示で Ctrl / Shift による選択が変わったら、件数などを更新する。</summary>
     private void OnListSelectionChanged(object sender, SelectionChangedEventArgs e) =>
         (DataContext as ShellViewModel)?.NotifyListSelectionChanged();
+
+    /// <summary>リスト表示の単クリック（Ctrl / Shift なし）: カードと同じく並べて表示に入る。</summary>
+    private void OnListClick(object sender, MouseButtonEventArgs e)
+    {
+        if (Keyboard.Modifiers == ModifierKeys.None && DataContext is ShellViewModel { SelectedItem: WorkRow row } shell
+            && e.OriginalSource is DependencyObject source && ItemsControl.ContainerFromElement((ItemsControl)sender, source) is not null)
+            shell.ClickCommand.Execute(row);
+    }
+
+    /// <summary>サイドバーのメディアの一覧: 見ている作品が見えるようにする。</summary>
+    private void OnViewerItemSelected(object sender, SelectionChangedEventArgs e)
+    {
+        if (ViewerItemList.SelectedItem is { } item)
+            ViewerItemList.ScrollIntoView(item);
+    }
+
+    /// <summary>並べて表示のビューアの上では、一覧の右クリックメニューを出さない。</summary>
+    private void OnPaneContextMenu(object sender, ContextMenuEventArgs e) => e.Handled = true;
+
+    /// <summary>全画面ではビューアがサイドバーも覆う（全画面でないときはサイドバーにメディアの一覧を出す）。</summary>
+    private void SetViewerArea(bool fullScreen)
+    {
+        Grid.SetColumn(Viewer, fullScreen ? 0 : 1);
+        Grid.SetColumnSpan(Viewer, fullScreen ? 2 : 1);
+    }
 
     /// <summary>絞り込みバーのボタン: 左クリックでボタンの下にメニューを開く。</summary>
     private void OnDropDownClick(object sender, RoutedEventArgs e)

@@ -384,6 +384,137 @@ public sealed class ReaderTests : IDisposable
         Assert.Same(images[1], shell.SelectedItem); // 最後に見ていた画像を選ぶ
     }
 
+    // ---- 並べて表示（v0.23.0）----
+
+    [Fact]
+    public async Task Click_ShowsTheMangaBesideTheList_AndDoubleClickShowsOnlyTheViewer()
+    {
+        var (_, shell, _) = DemoShell();
+        var row = Row(shell, "架空のまんが 第1巻");
+
+        shell.ClickCommand.Execute(row);
+        await shell.SplitLoadTask;
+
+        Assert.True(shell.IsSplitMode);
+        Assert.True(shell.ShowSplitPane);
+        Assert.True(shell.IsViewerSplit);
+        var viewer = Assert.IsType<ViewerViewModel>(shell.SplitViewer);
+        Assert.True(viewer.IsSplit);
+        Assert.Equal("閉じる", viewer.CloseText);
+        Assert.Null(shell.FullViewer);
+        Assert.True(shell.IsNavVisible);
+        Assert.Same(row, shell.SelectedItem);
+
+        // ダブルクリック: 同じビューアのまま、ビューアだけにする（サイドバーにメディアの一覧）
+        viewer.Left();
+        await shell.OpenItemCommand.ExecuteAsync(row);
+
+        Assert.Same(viewer, shell.FullViewer);
+        Assert.Equal("2-3 / 3", viewer.PageText);
+        Assert.True(shell.IsViewerFull);
+        Assert.False(shell.IsNavVisible);
+        Assert.Contains(row, shell.ViewerItems);
+        Assert.Same(row, shell.ViewerCurrent);
+        Assert.Equal("一覧に戻る", viewer.CloseText);
+
+        // Esc（一覧に戻る）: 並べて表示に戻る。もう一度 Esc で並べて表示も閉じる
+        shell.CloseViewerCommand.Execute(null);
+        Assert.Same(viewer, shell.SplitViewer);
+        shell.CloseSplitCommand.Execute(null);
+        Assert.False(shell.IsSplitMode);
+        Assert.Null(shell.Viewer);
+        Assert.Same(row, shell.SelectedItem);
+    }
+
+    [Fact]
+    public async Task Split_FollowsTheSelection_AndShowsDetailsForOtherKinds()
+    {
+        var (_, shell, _) = DemoShell();
+        shell.ClickCommand.Execute(Row(shell, "第1巻"));
+        await shell.SplitLoadTask;
+
+        shell.ClickCommand.Execute(Row(shell, "第2巻"));
+        await shell.SplitLoadTask;
+        Assert.Contains("第2巻", shell.SplitViewer!.Title);
+
+        var video = shell.Works.First(w => w.Work.Kind == MediaKind.Video);
+        shell.ClickCommand.Execute(video);
+        await shell.SplitLoadTask;
+
+        Assert.True(shell.IsSplitMode);
+        Assert.Null(shell.Viewer); // 動画はビューアで開けないので、作品の情報を出す
+        Assert.True(shell.ShowDetailPane);
+        Assert.Same(video, shell.SelectedWork);
+    }
+
+    [Fact]
+    public async Task Split_Images_PagingSelectsTheImageInTheList()
+    {
+        var (_, shell, _) = DemoShell();
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "画像");
+        var images = shell.Works.Where(w => ShellViewModel.CanOpenInApp(w.Work)).ToList();
+
+        shell.ClickCommand.Execute(images[0]);
+        await shell.SplitLoadTask;
+        var viewer = shell.SplitViewer!;
+        viewer.Next();
+
+        Assert.Same(images[1], shell.SelectedItem); // ビューアで次へ送ると一覧でも選ぶ
+        Assert.Same(viewer, shell.SplitViewer); // 作り直さない
+
+        shell.ClickCommand.Execute(images[0]);
+        Assert.Same(viewer, shell.SplitViewer);
+        Assert.Equal(images[0].Title, viewer.Title); // 一覧で選んだ画像へ移る
+    }
+
+    [Fact]
+    public async Task FullViewer_SidebarListSwitchesTheWork()
+    {
+        var (_, shell, _) = DemoShell();
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "マンガ");
+        await shell.OpenCommand.ExecuteAsync(Row(shell, "第1巻"));
+        Assert.True(shell.IsViewerFull);
+        Assert.False(shell.IsSplitMode); // ダブルクリックだけなら並べて表示には入らない
+        var first = shell.Viewer!;
+
+        shell.ViewerCurrent = shell.ViewerItems.First(r => r.Title.Contains("第2巻", StringComparison.Ordinal));
+        for (var i = 0; i < 250 && ReferenceEquals(shell.Viewer, first); i++)
+            await Task.Delay(20);
+
+        Assert.Contains("第2巻", shell.Viewer!.Title);
+        Assert.True(shell.IsViewerFull);
+        shell.CloseViewerCommand.Execute(null);
+        Assert.Null(shell.Viewer); // 並べて表示から来ていなければ閉じる
+    }
+
+    [Fact]
+    public async Task ClickToPreview_Off_OnlySelects_AndIsRemembered()
+    {
+        var (library, shell, settings) = DemoShell();
+        shell.ClickToPreview = false;
+
+        shell.ClickCommand.Execute(Row(shell, "第1巻"));
+        await shell.SplitLoadTask;
+
+        Assert.False(shell.IsSplitMode);
+        Assert.Null(shell.Viewer);
+        var again = new ShellViewModel(library, new NullOpener(), new NullDialogs(), settings: new ViewSettingsStore(settings));
+        Assert.False(again.ClickToPreview);
+    }
+
+    [Fact]
+    public async Task Split_ClosesWhenLeavingTheGallery()
+    {
+        var (_, shell, _) = DemoShell();
+        shell.ClickCommand.Execute(Row(shell, "第1巻"));
+        await shell.SplitLoadTask;
+
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsSettings);
+
+        Assert.False(shell.IsSplitMode);
+        Assert.Null(shell.Viewer);
+    }
+
     [Fact]
     public async Task OtherKinds_OpenWithTheDefaultApp()
     {

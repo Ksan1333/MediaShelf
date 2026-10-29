@@ -28,7 +28,7 @@ public sealed partial class ShellViewModel
 
     /// <summary>受信箱: 選んだ作品を右に大きく出す（1 件ずつ確認する表示）。</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowInboxPreview), nameof(InboxPreviewText))]
+    [NotifyPropertyChangedFor(nameof(ShowInboxPreview), nameof(InboxPreviewText), nameof(ShowDetailPane))]
     public partial bool IsInboxPreview { get; set; }
 
     public bool ShowInboxPreview => IsInboxPage && IsInboxPreview;

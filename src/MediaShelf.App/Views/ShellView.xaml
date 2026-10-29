@@ -307,7 +307,7 @@
                         Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=UserControl}}" ContextMenu="{StaticResource WorkMenu}">
                     <Border.InputBindings>
                         <MouseBinding Gesture="LeftClick" CommandParameter="{Binding}"
-                                      Command="{Binding DataContext.SelectCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                      Command="{Binding DataContext.ClickCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                         <!-- エクスプローラーと同じく、右クリックでも選ぶ -->
                         <MouseBinding Gesture="RightClick" CommandParameter="{Binding}"
                                       Command="{Binding DataContext.ContextSelectCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
@@ -607,7 +607,8 @@
                     </ItemsControl>
                 </StackPanel>
 
-                <ListBox ItemsSource="{Binding NavView}" SelectedItem="{Binding SelectedNav}"
+                <Grid>
+                <ListBox ItemsSource="{Binding NavView}" Visibility="{Binding IsNavVisible, Converter={StaticResource BoolToVisibility}}" SelectedItem="{Binding SelectedNav}"
                          BorderThickness="0" Background="Transparent" ItemContainerStyle="{StaticResource NavItem}"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                     <!-- セクション見出し（ライブラリ / 整理 / コレクション / アプリ） -->
@@ -635,6 +636,57 @@
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>
+                <!-- ビューアだけのとき: サイドバーにメディアの一覧（表示中の一覧でアプリ内で開ける作品）を出す。選ぶとその作品に移る -->
+                <DockPanel Visibility="{Binding IsViewerFull, Converter={StaticResource BoolToVisibility}}">
+                    <TextBlock DockPanel.Dock="Top" Margin="6,0,0,8" Text="{Binding ViewerItemsText}" FontSize="11" FontWeight="SemiBold"
+                               Foreground="{StaticResource MutedBrush}" />
+                    <ListBox x:Name="ViewerItemList" ItemsSource="{Binding ViewerItems}" SelectedItem="{Binding ViewerCurrent}"
+                             BorderThickness="0" Background="Transparent" ItemContainerStyle="{StaticResource NavItem}"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="OnViewerItemSelected"
+                             VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate DataType="{x:Type vm:WorkRow}">
+                                <DockPanel ToolTip="{Binding Title}">
+                                    <Grid DockPanel.Dock="Left" Width="40" Height="40" ClipToBounds="True">
+                                        <Border CornerRadius="6" Background="{Binding Kind, Converter={x:Static views:KindVisuals.Placeholder}}">
+                                            <TextBlock FontFamily="{StaticResource IconFont}" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                       Foreground="{Binding Kind, Converter={x:Static views:KindVisuals.Brush}}"
+                                                       Text="{Binding Kind, Converter={x:Static views:KindVisuals.Glyph}}" />
+                                        </Border>
+                                        <Image Source="{Binding Thumbnail}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality">
+                                            <Image.Style>
+                                                <Style TargetType="Image">
+                                                    <Setter Property="Effect">
+                                                        <Setter.Value>
+                                                            <BlurEffect Radius="{Binding BlurRadius}" KernelType="Gaussian" />
+                                                        </Setter.Value>
+                                                    </Setter>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsBlurred}" Value="False">
+                                                            <Setter Property="Effect" Value="{x:Null}" />
+                                                        </DataTrigger>
+                                                        <MultiDataTrigger>
+                                                            <MultiDataTrigger.Conditions>
+                                                                <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True" />
+                                                                <Condition Binding="{Binding DataContext.RevealOnHover, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True" />
+                                                            </MultiDataTrigger.Conditions>
+                                                            <Setter Property="Effect" Value="{x:Null}" />
+                                                        </MultiDataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Image.Style>
+                                        </Image>
+                                    </Grid>
+                                    <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding Title}" FontSize="13" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="{Binding KindLabel}" FontSize="11" Foreground="{StaticResource MutedBrush}" />
+                                    </StackPanel>
+                                </DockPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
+                </Grid>
             </DockPanel>
         </Border>
 
@@ -893,13 +945,57 @@
                   Visibility="{Binding IsGalleryPage, Converter={StaticResource BoolToVisibility}}"
                   Focusable="True" FocusVisualStyle="{x:Null}" PreviewMouseDown="OnGalleryMouseDown">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition x:Name="ListColumn" Width="*" />
                     <ColumnDefinition Width="Auto" />
+                    <!-- 並べて表示のときだけ広げる（区切りをドラッグして幅を変えられる） -->
+                    <ColumnDefinition x:Name="PaneColumn">
+                        <ColumnDefinition.Style>
+                            <Style TargetType="ColumnDefinition">
+                                <Setter Property="Width" Value="Auto" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding ShowSplitPane}" Value="True">
+                                        <Setter Property="Width" Value="*" />
+                                        <Setter Property="MinWidth" Value="360" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </ColumnDefinition.Style>
+                    </ColumnDefinition>
                 </Grid.ColumnDefinitions>
-                <!-- 受信箱の「大きく表示」（§5.10 の 1 件ずつのプレビュー。P3-3。仮 UI）: 選んだ作品を右に大きく出す -->
-                <Border Grid.Column="1" Width="420" Margin="0,0,32,16" CornerRadius="12" Padding="16"
+                <GridSplitter Grid.Column="1" Width="6" Margin="0,0,0,16" HorizontalAlignment="Center" VerticalAlignment="Stretch"
+                              ResizeBehavior="PreviousAndNext" ResizeDirection="Columns" Background="Transparent" Cursor="SizeWE"
+                              Visibility="{Binding ShowSplitPane, Converter={StaticResource BoolToVisibility}}" />
+                <!-- 並べて表示（v0.23.0。仮 UI）: 単クリックした作品のマンガ・画像をここで見る -->
+                <Border Grid.Column="2" Margin="0,0,16,16" CornerRadius="12" ClipToBounds="True"
+                        BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+                        Visibility="{Binding HasSplitViewer, Converter={StaticResource BoolToVisibility}}" ContextMenuOpening="OnPaneContextMenu">
+                    <views:ViewerView x:Name="SplitViewerView" DataContext="{Binding SplitViewer}" />
+                </Border>
+                <!-- 受信箱の「大きく表示」（§5.10 の 1 件ずつのプレビュー。P3-3。仮 UI）と、並べて表示でビューアで開けない作品: 選んだ作品を右に大きく出す -->
+                <Border Grid.Column="2" Margin="0,0,32,16" CornerRadius="12" Padding="16"
                         Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
-                        Visibility="{Binding ShowInboxPreview, Converter={StaticResource BoolToVisibility}}">
+                        Visibility="{Binding ShowDetailPane, Converter={StaticResource BoolToVisibility}}">
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Setter Property="Width" Value="420" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding ShowSplitPane}" Value="True">
+                                    <Setter Property="Width" Value="NaN" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                    <DockPanel>
+                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10" Visibility="{Binding ShowSplitPane, Converter={StaticResource BoolToVisibility}}">
+                            <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Command="{Binding CloseSplitCommand}" ToolTip="並べて表示を閉じる（Esc）">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE711;" VerticalAlignment="Center" />
+                                    <TextBlock Margin="8,0,0,0" Text="閉じる" />
+                                </StackPanel>
+                            </Button>
+                            <TextBlock VerticalAlignment="Center" FontSize="12" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
+                                       Text="並べて表示: マンガ・画像はここで見られます。ほかの作品はダブルクリックで開きます。" />
+                        </DockPanel>
                     <Grid>
                         <TextBlock Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Text="作品を選ぶと、ここに大きく出します。"
                                    Visibility="{Binding HasNoSelectedWork, Converter={StaticResource BoolToVisibility}}" />
@@ -971,6 +1067,7 @@
                             </StackPanel>
                         </ScrollViewer>
                     </Grid>
+                    </DockPanel>
                 </Border>
                 <!-- カード表示（行単位で仮想化） -->
                 <ItemsControl x:Name="CardList" ItemsSource="{Binding Rows}"
@@ -996,7 +1093,7 @@
                 <!-- リスト表示 -->
                 <Border Margin="32,0,32,16" CornerRadius="12" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
                         Visibility="{Binding IsListView, Converter={StaticResource BoolToVisibility}}">
-                    <ListView ItemsSource="{Binding ListItems}" SelectedItem="{Binding SelectedItem}" SelectionMode="Extended" SelectionChanged="OnListSelectionChanged" BorderThickness="0" Background="Transparent"
+                    <ListView ItemsSource="{Binding ListItems}" SelectedItem="{Binding SelectedItem}" SelectionMode="Extended" SelectionChanged="OnListSelectionChanged" MouseLeftButtonUp="OnListClick" BorderThickness="0" Background="Transparent"
                               Foreground="{StaticResource TextBrush}" ItemContainerStyle="{StaticResource WorkListItem}"
                               VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
                               VirtualizingPanel.IsVirtualizingWhenGrouping="True">
@@ -1121,6 +1218,8 @@
                                 <Run Text="今の設定: " /><Run Text="{Binding ViewModeLabel, Mode=OneWay}" /><Run Text=" ／ グループ: " /><Run Text="{Binding GroupByLabel, Mode=OneWay}" />
                                 <Run Text=" ／ 並べ替え: " /><Run Text="{Binding SortLabel, Mode=OneWay}" />
                             </TextBlock>
+                            <CheckBox Margin="0,12,0,0" IsChecked="{Binding ClickToPreview}"
+                                      Content="作品を単クリックすると、マンガ・画像を一覧の横に並べて表示する（ダブルクリックはビューアだけ）" />
                         </StackPanel>
                     </Border>
 
@@ -1750,9 +1849,9 @@
             </Grid>        </DockPanel>
 
 
-        <!-- アプリ内のビューア（マンガ・画像）。開いている間は一覧の上に重ねる -->
-        <views:ViewerView x:Name="Viewer" Grid.ColumnSpan="2" DataContext="{Binding Viewer}"
-                          Visibility="{Binding DataContext.IsViewerOpen, RelativeSource={RelativeSource AncestorType=UserControl, AncestorLevel=1}, Converter={StaticResource BoolToVisibility}}" />
+        <!-- アプリ内のビューア（マンガ・画像）。ビューアだけのときは一覧の上に重ねる（サイドバーにはメディアの一覧。全画面のときはサイドバーも覆う） -->
+        <views:ViewerView x:Name="Viewer" Grid.Column="1" DataContext="{Binding FullViewer}"
+                          Visibility="{Binding DataContext.IsViewerFull, RelativeSource={RelativeSource AncestorType=UserControl, AncestorLevel=1}, Converter={StaticResource BoolToVisibility}}" />
 
         <!-- 音声のシート（作品の中身）。下のミニプレイヤーの上から引き出す。表示・非表示はシートが決める -->
         <views:AudioSheetView Grid.ColumnSpan="2" />

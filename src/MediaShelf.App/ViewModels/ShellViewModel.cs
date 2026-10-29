@@ -138,6 +138,7 @@ public sealed partial class ShellViewModel : ObservableObject
         ConfirmImmediateMove = view.ConfirmImmediateMove;
         BackupDeleteAfterDays = BackupDayOptions.Contains(view.BackupDeleteAfterDays) ? view.BackupDeleteAfterDays : 7;
         BackupPermanentDelete = view.BackupPermanentDelete;
+        ClickToPreview = view.ClickToPreview;
         _namingRules = NamingRules.From(view.NamingTemplates);
         NamingRuleRows = [.. NamingTemplates.Rules.Select(r => new NamingRuleRow(r, _namingRules[r.Kind], SetNamingTemplate))];
         CardWidth = MinCardWidthFor(CardSize);
@@ -320,7 +321,7 @@ public sealed partial class ShellViewModel : ObservableObject
             InboxPreview: IsInboxPreview, AllowPermanentDelete: AllowPermanentDelete,
             InboxMoveImmediately: InboxMoveImmediately, ConfirmImmediateMove: ConfirmImmediateMove,
             BackupDeleteAfterDays: BackupDeleteAfterDays, BackupPermanentDelete: BackupPermanentDelete,
-            NamingTemplates: _namingRules.ToSaved() is { Count: > 0 } naming ? naming : null));
+            NamingTemplates: _namingRules.ToSaved() is { Count: > 0 } naming ? naming : null, ClickToPreview: ClickToPreview));
 
     // ---- 並べ替え（§5.3） ----
 
@@ -497,6 +498,9 @@ public sealed partial class ShellViewModel : ObservableObject
         OnPropertyChanged(nameof(IsTagsPage));
         OnPropertyChanged(nameof(IsInboxPage));
         OnPropertyChanged(nameof(ShowInboxPreview));
+        IsSplitMode = false;
+        OnPropertyChanged(nameof(ShowSplitPane));
+        OnPropertyChanged(nameof(ShowDetailPane));
         OnPropertyChanged(nameof(IsPlanPage));
         OnPropertyChanged(nameof(IsNamingPage));
         OnPropertyChanged(nameof(ShowEmpty));
@@ -613,6 +617,8 @@ public sealed partial class ShellViewModel : ObservableObject
         if (newValue is not null) newValue.IsSelected = true;
         SelectedWork = newValue as WorkRow;
         OnSelectionChanged();
+        if (IsSplitMode)
+            _ = UpdateSplitAsync();
     }
 
     partial void OnSelectedWorkChanged(WorkRow? value)
