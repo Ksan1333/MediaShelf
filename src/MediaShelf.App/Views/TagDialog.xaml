@@ -12,7 +12,7 @@
     <StackPanel Margin="24,20,24,20">
         <TextBlock x:Name="Heading" FontSize="18" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
 
-        <TextBlock Text="付けているタグ" Margin="0,16,0,6" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource MutedBrush}" />
+        <TextBlock x:Name="CurrentHeading" Text="付けているタグ" Margin="0,16,0,6" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource MutedBrush}" />
         <Border CornerRadius="8" Background="{StaticResource BgBrush}" Padding="8,6" MinHeight="40">
             <Grid>
                 <TextBlock x:Name="NoTags" Text="まだタグはありません" FontSize="12" Margin="4,4" Foreground="{StaticResource MutedBrush}" />
@@ -47,6 +47,27 @@
         <TextBlock Margin="0,6,0,0" FontSize="12" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
                    Text="「軸:値」の形（例「原作:東方」「ジャンル:甘々」）でも、そのままの言葉でも付けられます。カンマ・読点で区切ると一度に複数を追加します。全角/半角・大文字/小文字の違いは同じタグとして扱います。" />
         <TextBlock x:Name="ErrorText" Margin="0,6,0,0" Foreground="{StaticResource DangerBrush}" TextWrapping="Wrap" Visibility="Collapsed" />
+
+        <StackPanel x:Name="PartialPanel">
+            <TextBlock Text="一部の作品に付いているタグ（クリックで全部に付ける・× で全部から外す）" Margin="0,14,0,6" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource MutedBrush}" />
+            <ItemsControl x:Name="PartialList">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <WrapPanel />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Border Style="{StaticResource TagChip}" Background="{StaticResource Surface2Brush}" BorderBrush="{StaticResource AccentBrush}">
+                            <StackPanel Orientation="Horizontal">
+                                <Button Style="{StaticResource ChipTextButton}" Content="{Binding}" Tag="{Binding}" Click="OnPromote" ToolTip="選んだ作品すべてに付ける" />
+                                <Button Style="{StaticResource ChipRemoveButton}" Tag="{Binding}" Click="OnRemovePartial" ToolTip="選んだ作品すべてから外す" />
+                            </StackPanel>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </StackPanel>
 
         <StackPanel x:Name="CandidatePanel">
             <TextBlock Text="名前から読み取った候補（クリックで追加）" Margin="0,14,0,6" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource MutedBrush}" />

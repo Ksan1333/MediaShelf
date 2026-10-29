@@ -95,3 +95,6 @@ public sealed record WorkSummary(
 }
 
 public sealed record ScanSummary(string RootId, int Works, int Added, int Missing, int Issues);
+
+/// <summary>タグの管理画面の 1 行。Aliases は統合して別名になった名前。</summary>
+public sealed record TagInfo(string Id, string Name, int Count, IReadOnlyList<string> Aliases);

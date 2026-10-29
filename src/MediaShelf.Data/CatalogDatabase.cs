@@ -40,6 +40,28 @@ public sealed class CatalogDatabase
         return connection;
     }
 
+    /// <summary>
+    /// 別の場所の DB を、WAL の中身も含めた一貫した状態で destination に複製する（元は読み取り専用で開き、変えない）。
+    /// destination が既にあるか、元がなければ何もせず false。
+    /// </summary>
+    public static bool CopyDatabase(string source, string destination)
+    {
+        if (File.Exists(destination) || !File.Exists(source))
+            return false;
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(destination))!);
+        var temp = destination + ".copying";
+        File.Delete(temp);
+        using (var from = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = source, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString()))
+        using (var to = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = temp, Pooling = false }.ToString()))
+        {
+            from.Open();
+            to.Open();
+            from.BackupDatabase(to);
+        }
+        File.Move(temp, destination);
+        return true;
+    }
+
     public void Migrate()
     {
         Directory.CreateDirectory(Path.GetDirectoryName(DatabasePath)!);

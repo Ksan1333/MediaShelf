@@ -165,8 +165,9 @@ public sealed class TagTests : IDisposable
 
         await shell.EditTagsCommand.ExecuteAsync(row);
 
-        Assert.Equal(row.Work.TagCandidates, dialogs.Candidates);
-        Assert.Equal([new TagCount("旅行", 1)], dialogs.Existing);
+        Assert.Equal(row.Work.TagCandidates, dialogs.Request!.Candidates);
+        Assert.Equal([new TagCount("旅行", 1)], dialogs.Request.Existing);
+        Assert.Empty(dialogs.Request.Partial);
         Assert.Equal(["原作:東方", "旅行"], Work("架空の弾幕").Tags.Order(StringComparer.Ordinal));
         Assert.Contains(shell.TagFilters, t => t.Name == "旅行" && t.Count == 2);
     }
@@ -248,6 +249,219 @@ public sealed class TagTests : IDisposable
         Assert.Equal("夜明けの記録", Assert.Single(shell.Works).Title);
     }
 
+    // ---- タグの管理（名前の変更・統合と別名・削除） ----
+
+    private TagInfo Info(string name) => _library.GetTagInfos().Single(t => t.Name == name);
+
+    [Fact]
+    public void Merge_MovesWorks_AndKeepsTheOldNameAsAlias()
+    {
+        _library.SetWorkTags(Work("夜明けの記録"), ["SF"]);
+        _library.SetWorkTags(Work("架空の旅行記"), ["ジャンル:SF", "SF"]);
+
+        Assert.Null(_library.MergeTag(Info("SF"), "ジャンル：ＳＦ"));
+
+        Assert.Equal(["ジャンル:SF"], Work("夜明けの記録").Tags);
+        Assert.Equal(["ジャンル:SF"], Work("架空の旅行記").Tags);
+        var merged = Assert.Single(_library.GetTagInfos());
+        Assert.Equal(("ジャンル:SF", 2), (merged.Name, merged.Count));
+        Assert.Equal(["SF"], merged.Aliases);
+
+        // 別名で付けても統合先のタグになる（表記の揺れも同じ）
+        _library.SetWorkTags(Work("架空の朗読"), ["ｓｆ"]);
+        Assert.Equal(["ジャンル:SF"], Work("架空の朗読").Tags);
+    }
+
+    [Fact]
+    public void Merge_CarriesAliasesOfTheSource_AndRejectsUnknownTarget()
+    {
+        _library.SetWorkTags(Work("夜明けの記録"), ["A", "B", "C"]);
+        _library.MergeTag(Info("A"), "B");
+        Assert.NotNull(_library.MergeTag(Info("B"), "存在しないタグ"));
+        Assert.NotNull(_library.MergeTag(Info("B"), "b"));
+
+        _library.MergeTag(Info("B"), "C");
+
+        Assert.Equal(["A", "B"], Info("C").Aliases.Order(StringComparer.Ordinal));
+        Assert.Equal(["C"], Work("夜明けの記録").Tags);
+    }
+
+    [Fact]
+    public void Rename_ChangesTheTag_ButNotIntoAnotherTagOrAlias()
+    {
+        _library.SetWorkTags(Work("夜明けの記録"), ["東方", "SF", "旧名"]);
+        _library.MergeTag(Info("旧名"), "SF");
+
+        Assert.Null(_library.RenameTag(Info("東方"), "原作 : 東方"));
+        Assert.Contains("原作:東方", Work("夜明けの記録").Tags);
+        Assert.NotNull(_library.RenameTag(Info("原作:東方"), "sf"));
+        Assert.NotNull(_library.RenameTag(Info("原作:東方"), "旧名"));
+        Assert.NotNull(_library.RenameTag(Info("原作:東方"), "原作:"));
+
+        // 自分の別名への変更は、その別名を外して名前にする
+        Assert.Null(_library.RenameTag(Info("SF"), "旧名"));
+        Assert.Empty(Info("旧名").Aliases);
+    }
+
+    [Fact]
+    public void Delete_RemovesTagFromAllWorks_AndRemovingAliasesDropsUnusedTag()
+    {
+        _library.SetWorkTags(Work("夜明けの記録"), ["SF", "旅行"]);
+        _library.SetWorkTags(Work("架空の旅行記"), ["SF"]);
+        _library.DeleteTag(Info("SF"));
+        Assert.Equal(["旅行"], Work("夜明けの記録").Tags);
+        Assert.Empty(Work("架空の旅行記").Tags);
+
+        // 別名だけが残ったタグは 0 件で出し、別名を外すと消える
+        _library.SetWorkTags(Work("架空の朗読"), ["声"]);
+        _library.MergeTag(Info("声"), "旅行");
+        _library.SetWorkTags(Work("夜明けの記録"), []);
+        _library.SetWorkTags(Work("架空の朗読"), []);
+        Assert.Equal(0, Info("旅行").Count);
+        _library.RemoveTagAliases(Info("旅行"));
+        Assert.Empty(_library.GetTagInfos());
+    }
+
+    [Fact]
+    public void BulkTags_AddToAll_KeepOrRemovePartial()
+    {
+        var a = Work("夜明けの記録");
+        var b = Work("架空の旅行記");
+        _library.SetWorkTags(a, ["共通", "Aだけ"]);
+        _library.SetWorkTags(b, ["共通", "Bだけ"]);
+
+        // 「共通」を外して「新規」を全部に付け、「Aだけ」は残し「Bだけ」は外す
+        Assert.Null(_library.SetTagsForWorks([Work("夜明けの記録"), Work("架空の旅行記")], ["新規"], ["Aだけ"]));
+
+        Assert.Equal(["Aだけ", "新規"], Work("夜明けの記録").Tags.Order(StringComparer.Ordinal));
+        Assert.Equal(["新規"], Work("架空の旅行記").Tags);
+        Assert.NotNull(_library.SetTagsForWorks([Work("夜明けの記録")], [":だめ"], []));
+    }
+
+    // ---- 複数選択とまとめた編集 ----
+
+    private static WorkRow Row(ShellViewModel shell, string title) => shell.Works.Single(w => w.Title.Contains(title, StringComparison.Ordinal));
+
+    [Fact]
+    public void CtrlAndShiftClick_SelectSeveral_AndPlainClickResets()
+    {
+        var shell = Shell();
+        shell.SelectCommand.Execute(shell.Works[0]);
+        shell.ToggleSelectCommand.Execute(shell.Works[2]);
+        Assert.Equal(2, shell.SelectionCount);
+        Assert.Contains("2 件を選択中", shell.CountText);
+
+        shell.ToggleSelectCommand.Execute(shell.Works[2]);
+        Assert.Equal(1, shell.SelectionCount);
+
+        // Shift: 起点（Works[0]）から 4 件目まで
+        shell.SelectRangeCommand.Execute(shell.Works[3]);
+        Assert.Equal(4, shell.SelectionCount);
+        Assert.Same(shell.Works[0], shell.SelectedItem);
+
+        // 選択中の項目を右クリックしても選択は残る。選択外を右クリックするとその 1 件だけ
+        shell.ContextSelectCommand.Execute(shell.Works[1]);
+        Assert.Equal(4, shell.SelectionCount);
+        shell.ContextSelectCommand.Execute(shell.Works[6]);
+        Assert.Equal(1, shell.SelectionCount);
+
+        shell.SelectAllCommand.Execute(null);
+        Assert.Equal(shell.Items.Count, shell.SelectionCount);
+        shell.SelectCommand.Execute(shell.Works[5]);
+        Assert.Equal(1, shell.SelectionCount);
+    }
+
+    [Fact]
+    public void MultiSelection_DisablesRenameAndDelete()
+    {
+        var shell = Shell();
+        var a = Row(shell, "夜明けの記録");
+        shell.SelectCommand.Execute(a);
+        Assert.True(shell.RenameCommand.CanExecute(a));
+        shell.ToggleSelectCommand.Execute(Row(shell, "架空の旅行記"));
+        Assert.False(shell.RenameCommand.CanExecute(a));
+        Assert.False(shell.DeleteCommand.CanExecute(a));
+    }
+
+    [Fact]
+    public async Task MultiSelection_FavoritesAgeAndTagsChangeTogether()
+    {
+        _library.SetWorkTags(Work("夜明けの記録"), ["共通", "Aだけ"]);
+        _library.SetWorkTags(Work("架空の旅行記"), ["共通"]);
+        _library.SetFavorite([Work("夜明けの記録")], true);
+        var dialogs = new TagDialogs(["共通", "追加"], keepPartial: []);
+        var shell = Shell(dialogs);
+        shell.SelectCommand.Execute(Row(shell, "夜明けの記録"));
+        shell.ToggleSelectCommand.Execute(Row(shell, "架空の旅行記"));
+
+        Assert.Equal("お気に入りに追加（2 件）", shell.FavoriteMenuText);
+        await shell.ToggleFavoriteCommand.ExecuteAsync(Row(shell, "架空の旅行記"));
+        Assert.True(Work("夜明けの記録").IsFavorite && Work("架空の旅行記").IsFavorite);
+        Assert.Equal(2, shell.SelectionCount); // 再読み込みのあとも選択を保つ
+        Assert.Equal("お気に入りから外す（2 件）", shell.FavoriteMenuText);
+
+        await shell.SetWorkAgeRatingCommand.ExecuteAsync("r15");
+        Assert.Equal(AgeRating.R15, Work("夜明けの記録").AgeRating);
+        Assert.Equal(AgeRating.R15, Work("架空の旅行記").AgeRating);
+
+        await shell.EditTagsCommand.ExecuteAsync(Row(shell, "夜明けの記録"));
+        Assert.Equal(["共通"], dialogs.Request!.Common);
+        Assert.Equal(["Aだけ"], dialogs.Request.Partial);
+        Assert.Equal(["共通", "追加"], Work("夜明けの記録").Tags.Order(StringComparer.Ordinal));
+        Assert.Equal(["共通", "追加"], Work("架空の旅行記").Tags.Order(StringComparer.Ordinal));
+        Assert.False(Work("架空の朗読").IsFavorite);
+    }
+
+    // ---- タグの管理画面 ----
+
+    [Fact]
+    public async Task TagsPage_RenamesMergesAndDeletes()
+    {
+        _library.SetWorkTags(Work("夜明けの記録"), ["SF", "東方"]);
+        _library.SetWorkTags(Work("架空の旅行記"), ["ジャンル:SF"]);
+        var dialogs = new TagDialogs(null);
+        var shell = Shell(dialogs);
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "タグ");
+        Assert.True(shell.IsTagsPage);
+        Assert.False(shell.IsPlaceholderPage);
+        TagItem Tag(string name) => shell.TagItems.Single(t => t.Name == name);
+
+        // ほかのタグと同じ名前には変えられない（統合を案内する）
+        dialogs.PromptAnswer = "ジャンル：SF";
+        await shell.RenameTagCommand.ExecuteAsync(Tag("SF"));
+        Assert.Contains("統合", dialogs.LastPromptError);
+
+        dialogs.PromptAnswer = "原作:東方";
+        await shell.RenameTagCommand.ExecuteAsync(Tag("東方"));
+        Assert.Contains(shell.TagItems, t => t.Name == "原作:東方");
+
+        dialogs.PromptAnswer = "ジャンル:SF";
+        await shell.MergeTagCommand.ExecuteAsync(Tag("SF"));
+        Assert.Equal("別名: SF", Tag("ジャンル:SF").AliasText);
+        Assert.Equal(2, Tag("ジャンル:SF").Info.Count);
+
+        shell.TagSearchText = "sf";
+        Assert.Equal("ジャンル:SF", Assert.Single(shell.VisibleTagItems).Name);
+
+        await shell.DeleteTagCommand.ExecuteAsync(Tag("原作:東方"));
+        Assert.DoesNotContain(shell.TagItems, t => t.Name == "原作:東方");
+    }
+
+    [Fact]
+    public void TagsPage_ShowWorks_FiltersAllWorksByTheTag()
+    {
+        _library.SetWorkTags(Work("夜明けの記録"), ["SF"]);
+        _library.SetWorkTags(Work("架空の旅行記"), ["旅行"]);
+        var shell = Shell();
+        shell.IncludeTag("旅行");
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "タグ");
+
+        shell.ShowTagWorksCommand.Execute(shell.TagItems.Single(t => t.Name == "SF"));
+
+        Assert.Equal("すべて", shell.SelectedNav.Label);
+        Assert.Equal("夜明けの記録", Assert.Single(shell.Works).Title);
+        Assert.Equal(["＋ SF"], shell.ActiveTagFilters.Select(t => t.ChipText));
+    }
     private sealed class NullOpener : IFileOpener
     {
         public OpenResult Open(string fullPath) => OpenResult.Opened;
@@ -255,21 +469,37 @@ public sealed class TagTests : IDisposable
         public OpenResult Reveal(string fullPath) => OpenResult.Opened;
     }
 
-    private sealed class TagDialogs(IReadOnlyList<string>? result) : IDialogService
+    private sealed class TagDialogs(IReadOnlyList<string>? result, IReadOnlyList<string>? keepPartial = null) : IDialogService
     {
-        public IReadOnlyList<string>? Candidates { get; private set; }
-        public IReadOnlyList<TagCount>? Existing { get; private set; }
+        public TagEditRequest? Request { get; private set; }
+
+        /// <summary>PromptText に入力する文字列（null ならキャンセル）。</summary>
+        public string? PromptAnswer { get; set; }
+
+        public string? LastPromptError { get; private set; }
+
+        public bool ConfirmAnswer { get; set; } = true;
 
         public string? PickFolder(string title) => null;
 
         public string? PromptRename(string heading, string currentName, string? extension, Func<string, RenamePreview> preview) => null;
 
-        public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText) => false;
+        public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText) => ConfirmAnswer;
 
-        public IReadOnlyList<string>? EditTags(string heading, IReadOnlyList<string> current, IReadOnlyList<string> candidates, IReadOnlyList<TagCount> existing)
+        public TagEditResult? EditTags(TagEditRequest request)
         {
-            (Candidates, Existing) = (candidates, existing);
-            return result;
+            Request = request;
+            return result is null ? null : new TagEditResult(result, keepPartial ?? []);
+        }
+
+        public string? PromptText(string heading, string message, string initial, string confirmText,
+            IReadOnlyList<string> suggestions, Func<string, string?> validate)
+        {
+            if (PromptAnswer is null)
+                return null;
+            // 実際の画面と同じく、検証を通らない入力では確定できない
+            LastPromptError = validate(PromptAnswer);
+            return LastPromptError is null ? PromptAnswer : null;
         }
     }
 }

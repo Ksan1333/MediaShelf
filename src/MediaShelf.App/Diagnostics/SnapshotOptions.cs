@@ -9,7 +9,8 @@ namespace MediaShelf.App.Diagnostics;
 /// [--card-size small|medium|large] [--group-by none|kind|folder|root] [--list]
 /// [--page サイドバーの項目名（例: 設定・フォルダー）] [--folder フォルダー画面で開く場所（最初のルートからの相対パス。"." はルートの一番上）]
 /// [--sort name|date|added|modified|size|kind] [--desc]
-/// [--dialog rename|rename-error|delete|tags（--demo の作品で、右クリックから開く確認画面を描く）]
+/// [--dialog rename|rename-error|delete|tags|tag-merge|tag-rename-error（--demo の作品・タグで、右クリックやタグ画面から開く画面を描く）]
+/// [--multi（--demo の作品を 3 件選んだ状態。--dialog tags と組み合わせると、まとめた編集の画面）]
 /// [--favorites（お気に入りだけ表示）] [--tag タグ名（そのタグを含む作品に絞り込む）]
 /// </summary>
 public sealed record SnapshotOptions(string OutputPath, int Width, int Height, double Scale, bool Demo = false)
@@ -27,8 +28,9 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
     public bool SortDescending { get; init; }
     public bool FavoritesOnly { get; init; }
     public string? Tag { get; init; }
+    public bool Multi { get; init; }
 
-    public static readonly IReadOnlyList<string> Dialogs = ["rename", "rename-error", "delete", "tags"];
+    public static readonly IReadOnlyList<string> Dialogs = ["rename", "rename-error", "delete", "tags", "tag-merge", "tag-rename-error"];
 
     /// <summary>引数を解釈する。スナップショット指定がなければ options を null にして true を返す。</summary>
     public static bool TryParse(IReadOnlyList<string> args, out SnapshotOptions? options, out string? error)
@@ -38,7 +40,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
         string? output = null;
         int width = DefaultWidth, height = DefaultHeight;
         double scale = 1.0;
-        bool demo = false, list = false, desc = false, favorites = false;
+        bool demo = false, list = false, desc = false, favorites = false, multi = false;
         var sortBy = SortBy.Name;
         var cardSize = CardSize.Medium;
         var groupBy = GroupBy.None;
@@ -47,8 +49,9 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
         for (var i = 0; i < args.Count; i++)
         {
             var name = args[i];
-            if (name is "--demo" or "--list" or "--desc" or "--favorites")
+            if (name is "--demo" or "--list" or "--desc" or "--favorites" or "--multi")
             {
+                multi |= name == "--multi";
                 favorites |= name == "--favorites";
                 demo |= name == "--demo";
                 list |= name == "--list";
@@ -80,7 +83,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
         }
 
         if (output is not null)
-            options = new SnapshotOptions(Path.GetFullPath(output), width, height, scale, demo) { CardSize = cardSize, GroupBy = groupBy, List = list, Page = page, Folder = folder, Dialog = dialog, SortBy = sortBy, SortDescending = desc, FavoritesOnly = favorites, Tag = tag };
+            options = new SnapshotOptions(Path.GetFullPath(output), width, height, scale, demo) { CardSize = cardSize, GroupBy = groupBy, List = list, Page = page, Folder = folder, Dialog = dialog, SortBy = sortBy, SortDescending = desc, FavoritesOnly = favorites, Tag = tag, Multi = multi };
         return true;
     }
 

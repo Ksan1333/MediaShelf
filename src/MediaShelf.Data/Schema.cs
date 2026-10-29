@@ -156,5 +156,17 @@ internal static class Schema
 
         ALTER TABLE works ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0;
         """,
+
+        // v6: タグの別名（§5.3「別名の統合」）。統合したタグの名前を、統合先のタグの別名として残す。
+        // alias_key は TagNames.Key。タグの name_key とは重ならないようにアプリ側で保つ
+        """
+        CREATE TABLE tag_aliases (
+            alias_key  TEXT PRIMARY KEY,
+            alias      TEXT NOT NULL,
+            tag_id     TEXT NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+            created_at TEXT NOT NULL
+        );
+        CREATE INDEX ix_tag_aliases_tag ON tag_aliases(tag_id);
+        """,
     ];
 }

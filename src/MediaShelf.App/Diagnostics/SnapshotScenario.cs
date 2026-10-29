@@ -41,6 +41,7 @@ public static class SnapshotScenario
                         var t when t.Contains("夜明けの記録") => ["ジャンル:SF", "お気に入りの声"],
                         var t when t.Contains("架空の弾幕") => ["原作:東方", "ジャンル:ほのぼの"],
                         var t when t.Contains("架空の音声作品") => ["ジャンル:ほのぼの", "お気に入りの声"],
+                        var t when t.Contains("第2巻") => ["SF"],
                         var t when t.Contains("架空のまんが") => ["ジャンル:SF"],
                         var t when t.Contains("架空の旅行記") => ["旅行"],
                         _ => [],
@@ -48,6 +49,8 @@ public static class SnapshotScenario
                     if (tags.Length > 0)
                         library.SetWorkTags(work, tags);
                 }
+                // 表記の違う「SF」を「ジャンル:SF」に統合した見本（別名が残る）
+                library.MergeTag(library.GetTagInfos().Single(t => t.Name == "SF"), "ジャンル:SF");
                 library.SetFavorite(library.ListWorks().Where(w => w.Title.Contains("夜明けの記録") || w.Title.Contains("架空の音声作品") || w.Title.Contains("旅行記")).ToList(), true);
             }
 
@@ -57,6 +60,8 @@ public static class SnapshotScenario
                 "rename" => new SnapshotDialogs("星見サークル; 夜明けの記録 完全版"),
                 "rename-error" => new SnapshotDialogs("ABC-123 架空の品番作品 (1)"), // 同じフォルダーにある名前（上書きしない）
                 "delete" or "tags" => new SnapshotDialogs(null),
+                "tag-merge" => new SnapshotDialogs("ジャンル:"),
+                "tag-rename-error" => new SnapshotDialogs("原作:東方"), // ほかのタグと同じ名前（統合を案内する）
                 _ => null,
             };
             var shell = new ShellViewModel(library, new ShellFileOpener(_ => null), dialogs ?? (IDialogService)new WpfDialogService(),
@@ -77,6 +82,12 @@ public static class SnapshotScenario
                 shell.LoadPatterns();
                 if (shell.IsFolderMode && options.Folder is { } folder && library.GetRoots().FirstOrDefault() is { } first)
                     shell.NavigateTo(new FolderLocation(first.Root.Id, folder.Trim('\\') is "." ? "" : folder.Trim('\\'))); // "." はルートの一番上
+            }
+            if (options.Multi)
+            {
+                // 架空ライブラリの 3 作品を Ctrl+クリックで選んだ状態
+                foreach (var title in new[] { "夜明けの記録", "架空の音声作品", "架空のまんが 第2巻" })
+                    shell.ToggleSelectCommand.Execute(shell.Works.First(w => w.Title.Contains(title, StringComparison.Ordinal)));
             }
             shell.LoadAllThumbnails();
             if (options.Demo)
@@ -100,10 +111,13 @@ public static class SnapshotScenario
     {
         var row = shell.Works.FirstOrDefault(w => w.Work.SourcePath.EndsWith("夜明けの記録.mp4", StringComparison.Ordinal))
             ?? throw new InvalidOperationException("--dialog には --demo が必要です");
+        var tag = shell.TagItems.FirstOrDefault(t => t.Name == "お気に入りの声");
         var task = options.Dialog switch
         {
             "delete" => shell.DeleteCommand.ExecuteAsync(row),
             "tags" => shell.EditTagsCommand.ExecuteAsync(row),
+            "tag-merge" => shell.MergeTagCommand.ExecuteAsync(tag),
+            "tag-rename-error" => shell.RenameTagCommand.ExecuteAsync(tag),
             _ => shell.RenameCommand.ExecuteAsync(row),
         };
         // 削除は計画を裏で作ってから確認画面を出すので、終わるまでこのスレッドのメッセージを回す

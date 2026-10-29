@@ -36,6 +36,7 @@ public partial class ShellView : UserControl
             (ModifierKeys.None, Key.Back) when folder && !typing => shell.GoUpCommand,
             (ModifierKeys.None, Key.F2) when !typing && shell.SelectedWork is not null => shell.RenameCommand,
             (ModifierKeys.None, Key.Delete) when !typing && shell.SelectedWork is not null => shell.DeleteCommand,
+            (ModifierKeys.Control, Key.A) when !typing && shell.IsGalleryPage => shell.SelectAllCommand,
             _ => null,
         };
         if (command is null || !command.CanExecute(null))
@@ -61,7 +62,10 @@ public partial class ShellView : UserControl
         command.Execute(null);
     }
 
-    /// <summary>カードを押したら検索欄からフォーカスを外し、キー操作を一覧で受けられるようにする。</summary>
+    /// <summary>リスト表示で Ctrl / Shift による選択が変わったら、件数などを更新する。</summary>
+    private void OnListSelectionChanged(object sender, SelectionChangedEventArgs e) =>
+        (DataContext as ShellViewModel)?.NotifyListSelectionChanged();
+
     /// <summary>絞り込みバーのボタン: 左クリックでボタンの下にメニューを開く。</summary>
     private void OnDropDownClick(object sender, RoutedEventArgs e)
     {
@@ -73,6 +77,7 @@ public partial class ShellView : UserControl
         menu.IsOpen = true;
     }
 
+    /// <summary>カードを押したら検索欄からフォーカスを外し、キー操作を一覧で受けられるようにする。</summary>
     private void OnGalleryMouseDown(object sender, MouseButtonEventArgs e)
     {
         if (Keyboard.FocusedElement is TextBoxBase)

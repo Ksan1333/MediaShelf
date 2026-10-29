@@ -387,43 +387,170 @@ public sealed class CatalogStore(CatalogDatabase database)
     }
 
     /// <summary>
-    /// 作品のタグを names に置き換える。表記の揺れは同じタグにまとめ（TagNames.Key）、
-    /// 初めてのタグは整えた名前で作る。どの作品にも付いていないタグは消す。
+    /// 作品のタグを names に置き換える。表記の揺れは同じタグにまとめ（TagNames.Key）、別名はその統合先のタグにする。
+    /// 初めてのタグは整えた名前で作る。どの作品にも付いておらず別名もないタグは消す。
     /// </summary>
-    public void SetWorkTags(string workId, IReadOnlyList<string> names)
+    public void SetWorkTags(string workId, IReadOnlyList<string> names) =>
+        SetWorkTags(new Dictionary<string, IReadOnlyList<string>> { [workId] = names });
+
+    /// <summary>複数の作品のタグを 1 つのトランザクションで置き換える（まとめた編集）。</summary>
+    public void SetWorkTags(IReadOnlyDictionary<string, IReadOnlyList<string>> tagsByWork)
     {
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction();
-        using (var clear = Command(connection, transaction, "DELETE FROM work_tags WHERE work_id = $id;"))
-        {
-            clear.Parameters.AddWithValue("$id", workId);
-            clear.ExecuteNonQuery();
-        }
+        using var clear = Command(connection, transaction, "DELETE FROM work_tags WHERE work_id = $id;");
+        var pClear = clear.Parameters.Add("$id", SqliteType.Text);
+        using var alias = Command(connection, transaction, "SELECT tag_id FROM tag_aliases WHERE alias_key = $key;");
+        var pAlias = alias.Parameters.Add("$key", SqliteType.Text);
+        using var upsert = Command(connection, transaction, """
+            INSERT INTO tags (id, name, name_key, created_at) VALUES ($id, $name, $key, $now)
+            ON CONFLICT (name_key) DO UPDATE SET name_key = excluded.name_key
+            RETURNING id;
+            """);
+        var (pId, pName, pKey) = (upsert.Parameters.Add("$id", SqliteType.Text), upsert.Parameters.Add("$name", SqliteType.Text), upsert.Parameters.Add("$key", SqliteType.Text));
         var now = Utc(DateTime.UtcNow);
-        foreach (var name in names.Select(TagNames.Clean).Where(n => n.Length > 0).DistinctBy(TagNames.Key))
+        upsert.Parameters.AddWithValue("$now", now);
+        using var link = Command(connection, transaction,
+            "INSERT OR IGNORE INTO work_tags (work_id, tag_id, added_at) VALUES ($work, $tag, $now);");
+        var (pWork, pTag) = (link.Parameters.Add("$work", SqliteType.Text), link.Parameters.Add("$tag", SqliteType.Text));
+        link.Parameters.AddWithValue("$now", now);
+
+        var tagIds = new Dictionary<string, string>(StringComparer.Ordinal); // キー → タグ ID
+        foreach (var (workId, names) in tagsByWork)
         {
-            using var upsert = Command(connection, transaction, """
-                INSERT INTO tags (id, name, name_key, created_at) VALUES ($id, $name, $key, $now)
-                ON CONFLICT (name_key) DO UPDATE SET name_key = excluded.name_key
-                RETURNING id;
-                """);
-            upsert.Parameters.AddWithValue("$id", NewId());
-            upsert.Parameters.AddWithValue("$name", name);
-            upsert.Parameters.AddWithValue("$key", TagNames.Key(name));
-            upsert.Parameters.AddWithValue("$now", now);
-            var tagId = (string)upsert.ExecuteScalar()!;
-            using var link = Command(connection, transaction,
-                "INSERT OR IGNORE INTO work_tags (work_id, tag_id, added_at) VALUES ($work, $tag, $now);");
-            link.Parameters.AddWithValue("$work", workId);
-            link.Parameters.AddWithValue("$tag", tagId);
-            link.Parameters.AddWithValue("$now", now);
-            link.ExecuteNonQuery();
+            pClear.Value = workId;
+            clear.ExecuteNonQuery();
+            foreach (var name in names.Select(TagNames.Clean).Where(n => n.Length > 0).DistinctBy(TagNames.Key))
+            {
+                var key = TagNames.Key(name);
+                if (!tagIds.TryGetValue(key, out var tagId))
+                {
+                    pAlias.Value = key;
+                    if (alias.ExecuteScalar() is string aliased)
+                    {
+                        tagId = aliased;
+                    }
+                    else
+                    {
+                        (pId.Value, pName.Value, pKey.Value) = (NewId(), name, key);
+                        tagId = (string)upsert.ExecuteScalar()!;
+                    }
+                    tagIds[key] = tagId;
+                }
+                (pWork.Value, pTag.Value) = (workId, tagId);
+                link.ExecuteNonQuery();
+            }
         }
-        using (var orphans = Command(connection, transaction,
-            "DELETE FROM tags WHERE NOT EXISTS (SELECT 1 FROM work_tags WHERE tag_id = tags.id);"))
+        DeleteUnusedTags(connection, transaction);
+        transaction.Commit();
+    }
+
+    private static void DeleteUnusedTags(SqliteConnection connection, SqliteTransaction transaction)
+    {
+        using var orphans = Command(connection, transaction, """
+            DELETE FROM tags WHERE NOT EXISTS (SELECT 1 FROM work_tags WHERE tag_id = tags.id)
+                AND NOT EXISTS (SELECT 1 FROM tag_aliases WHERE tag_id = tags.id);
+            """);
+        orphans.ExecuteNonQuery();
+    }
+
+    /// <summary>タグの管理画面の一覧（作品数の多い順、同数なら名前順）。別名だけが残っているタグは 0 件で出す。</summary>
+    public IReadOnlyList<TagInfo> GetTagInfos()
+    {
+        using var connection = database.Open();
+        var aliases = new Dictionary<string, List<string>>();
+        using (var command = Command(connection, null, "SELECT tag_id, alias FROM tag_aliases ORDER BY alias;"))
+        using (var reader = command.ExecuteReader())
         {
-            orphans.ExecuteNonQuery();
+            while (reader.Read())
+            {
+                if (!aliases.TryGetValue(reader.GetString(0), out var list))
+                    aliases[reader.GetString(0)] = list = [];
+                list.Add(reader.GetString(1));
+            }
         }
+        using var tags = Command(connection, null, """
+            SELECT t.id, t.name, COUNT(wt.work_id) AS n FROM tags t LEFT JOIN work_tags wt ON wt.tag_id = t.id
+            GROUP BY t.id ORDER BY n DESC, t.name;
+            """);
+        using var rows = tags.ExecuteReader();
+        var result = new List<TagInfo>();
+        while (rows.Read())
+        {
+            var id = rows.GetString(0);
+            result.Add(new TagInfo(id, rows.GetString(1), rows.GetInt32(2), aliases.TryGetValue(id, out var list) ? list : []));
+        }
+        return result;
+    }
+
+    /// <summary>タグの名前を変える（表記の揺れの直しを含む）。新しい名前が自分の別名なら、その別名は外す。</summary>
+    public void RenameTag(string tagId, string newName)
+    {
+        var name = TagNames.Clean(newName);
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction();
+        using (var unalias = Command(connection, transaction, "DELETE FROM tag_aliases WHERE alias_key = $key AND tag_id = $id;"))
+        {
+            unalias.Parameters.AddWithValue("$key", TagNames.Key(name));
+            unalias.Parameters.AddWithValue("$id", tagId);
+            unalias.ExecuteNonQuery();
+        }
+        using (var update = Command(connection, transaction, "UPDATE tags SET name = $name, name_key = $key WHERE id = $id;"))
+        {
+            update.Parameters.AddWithValue("$name", name);
+            update.Parameters.AddWithValue("$key", TagNames.Key(name));
+            update.Parameters.AddWithValue("$id", tagId);
+            update.ExecuteNonQuery();
+        }
+        transaction.Commit();
+    }
+
+    /// <summary>
+    /// タグ source を target に統合する。source の作品は target を持つようになり、
+    /// source の名前と別名は target の別名になる（あとで source の名前で付けても target になる）。
+    /// </summary>
+    public void MergeTag(string sourceId, string targetId)
+    {
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction();
+        var now = Utc(DateTime.UtcNow);
+        foreach (var sql in new[]
+        {
+            "INSERT OR IGNORE INTO work_tags (work_id, tag_id, added_at) SELECT work_id, $target, added_at FROM work_tags WHERE tag_id = $source;",
+            "UPDATE tag_aliases SET tag_id = $target WHERE tag_id = $source;",
+            "INSERT OR REPLACE INTO tag_aliases (alias_key, alias, tag_id, created_at) SELECT name_key, name, $target, $now FROM tags WHERE id = $source;",
+            "DELETE FROM tags WHERE id = $source;",
+        })
+        {
+            using var command = Command(connection, transaction, sql);
+            command.Parameters.AddWithValue("$source", sourceId);
+            command.Parameters.AddWithValue("$target", targetId);
+            command.Parameters.AddWithValue("$now", now);
+            command.ExecuteNonQuery();
+        }
+        transaction.Commit();
+    }
+
+    /// <summary>タグを消す（全作品から外し、別名も消す）。</summary>
+    public void DeleteTag(string tagId)
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, "DELETE FROM tags WHERE id = $id;");
+        command.Parameters.AddWithValue("$id", tagId);
+        command.ExecuteNonQuery();
+    }
+
+    /// <summary>タグの別名をすべて外す。どの作品にも付いていなければタグも消える。</summary>
+    public void RemoveTagAliases(string tagId)
+    {
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction();
+        using (var command = Command(connection, transaction, "DELETE FROM tag_aliases WHERE tag_id = $id;"))
+        {
+            command.Parameters.AddWithValue("$id", tagId);
+            command.ExecuteNonQuery();
+        }
+        DeleteUnusedTags(connection, transaction);
         transaction.Commit();
     }
 

@@ -110,7 +110,57 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
         return null;
     }
 
+    /// <summary>
+    /// 複数の作品のタグをまとめて変える（§5.3 一括編集）。各作品のタグ = all ＋（その作品のタグのうち keepPartial にあるもの）。
+    /// 使えない名前があれば、何も変えずに理由を返す。
+    /// </summary>
+    public string? SetTagsForWorks(IReadOnlyCollection<WorkSummary> works, IReadOnlyList<string> all, IReadOnlyList<string> keepPartial)
+    {
+        foreach (var name in all)
+        {
+            if (TagNames.Validate(name) is { } error)
+                return $"「{name}」: {error}";
+        }
+        var keep = keepPartial.Select(TagNames.Key).ToHashSet(StringComparer.Ordinal);
+        store.SetWorkTags(works.ToDictionary(
+            w => w.Id,
+            w => (IReadOnlyList<string>)all.Concat(w.Tags.Where(t => keep.Contains(TagNames.Key(t)))).ToList()));
+        return null;
+    }
+
     public IReadOnlyList<(string Name, int Count)> GetTags() => store.GetTags();
+
+    public IReadOnlyList<TagInfo> GetTagInfos() => store.GetTagInfos();
+
+    /// <summary>タグの名前を変える。ほかのタグ（とその別名）と同じ名前になるときは、統合を使うよう理由を返す。</summary>
+    public string? RenameTag(TagInfo tag, string newName)
+    {
+        if (TagNames.Validate(newName) is { } error)
+            return error;
+        var key = TagNames.Key(newName);
+        if (store.GetTagInfos().FirstOrDefault(t => t.Id != tag.Id
+                && (TagNames.Key(t.Name) == key || t.Aliases.Any(a => TagNames.Key(a) == key))) is { } other)
+            return $"「{other.Name}」と同じ名前になります。まとめるときは「統合」を使ってください";
+        store.RenameTag(tag.Id, newName);
+        return null;
+    }
+
+    /// <summary>タグ source を、名前 targetName の既存のタグに統合する。統合先がなければ理由を返す。</summary>
+    public string? MergeTag(TagInfo source, string targetName)
+    {
+        var key = TagNames.Key(targetName);
+        var target = store.GetTagInfos().FirstOrDefault(t => TagNames.Key(t.Name) == key);
+        if (target is null)
+            return "統合先には、今あるタグの名前を入力してください";
+        if (target.Id == source.Id)
+            return "同じタグには統合できません";
+        store.MergeTag(source.Id, target.Id);
+        return null;
+    }
+
+    public void DeleteTag(TagInfo tag) => store.DeleteTag(tag.Id);
+
+    public void RemoveTagAliases(TagInfo tag) => store.RemoveTagAliases(tag.Id);
 
     // ---- フォルダー設定・年齢区分（§5.1 / §5.9） ----
 

@@ -17,6 +17,8 @@
             <!-- 作品の右クリックメニュー。DataContext は作品（WorkRow）、PlacementTarget.Tag は ShellViewModel。
                  元ファイルを変える操作（改名・移動・削除）は整理の流れ（プレビュー → 検証）で後日入れる -->
             <ContextMenu x:Key="WorkMenu" x:Shared="False" Style="{StaticResource DarkContextMenu}">
+                <MenuItem Header="{Binding PlacementTarget.Tag.SelectionText, RelativeSource={RelativeSource AncestorType=ContextMenu}}" IsEnabled="False"
+                          Visibility="{Binding PlacementTarget.Tag.IsMultiSelected, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}" />
                 <MenuItem Header="開く" FontWeight="Bold" CommandParameter="{Binding}"
                           Command="{Binding PlacementTarget.Tag.OpenCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
                     <MenuItem.Icon>
@@ -59,13 +61,13 @@
                           Visibility="{Binding Work.IsKept, Converter={StaticResource BoolToVisibility}}" />
                 <Separator />
                 <!-- お気に入り・タグ（§5.3）。保管フォルダーの作品でも付けられる（ファイルは変えない） -->
-                <MenuItem Header="{Binding FavoriteMenuText}" CommandParameter="{Binding}"
+                <MenuItem Header="{Binding PlacementTarget.Tag.FavoriteMenuText, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}"
                           Command="{Binding PlacementTarget.Tag.ToggleFavoriteCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
                     <MenuItem.Icon>
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE734;" Foreground="{StaticResource Accent2Brush}" />
                     </MenuItem.Icon>
                 </MenuItem>
-                <MenuItem Header="タグを編集…" CommandParameter="{Binding}"
+                <MenuItem Header="{Binding PlacementTarget.Tag.EditTagsMenuText, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}"
                           Command="{Binding PlacementTarget.Tag.EditTagsCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
                     <MenuItem.Icon>
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8EC;" />
@@ -141,6 +143,8 @@
             <Style x:Key="WorkListItem" TargetType="ListViewItem" BasedOn="{StaticResource DarkListItem}">
                 <Setter Property="Tag" Value="{Binding DataContext, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                 <Setter Property="ContextMenu" Value="{StaticResource WorkMenu}" />
+                <!-- 複数選択（Ctrl / Shift はリストが処理する）。選択の印を項目と合わせる -->
+                <Setter Property="IsSelected" Value="{Binding IsSelected, Mode=TwoWay}" />
                 <Style.Triggers>
                     <DataTrigger Binding="{Binding IsFolder}" Value="True">
                         <Setter Property="ContextMenu" Value="{StaticResource FolderMenu}" />
@@ -159,7 +163,12 @@
                                       Command="{Binding DataContext.SelectCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                         <!-- エクスプローラーと同じく、右クリックでも選ぶ -->
                         <MouseBinding Gesture="RightClick" CommandParameter="{Binding}"
-                                      Command="{Binding DataContext.SelectCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                      Command="{Binding DataContext.ContextSelectCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                        <!-- 複数選択: Ctrl+クリックで追加・外す、Shift+クリックで範囲 -->
+                        <MouseBinding Gesture="Ctrl+LeftClick" CommandParameter="{Binding}"
+                                      Command="{Binding DataContext.ToggleSelectCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                        <MouseBinding Gesture="Shift+LeftClick" CommandParameter="{Binding}"
+                                      Command="{Binding DataContext.SelectRangeCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                         <MouseBinding Gesture="LeftDoubleClick" CommandParameter="{Binding}"
                                       Command="{Binding DataContext.OpenItemCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                     </Border.InputBindings>
@@ -266,7 +275,12 @@
                         <MouseBinding Gesture="LeftClick" CommandParameter="{Binding}"
                                       Command="{Binding DataContext.SelectCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                         <MouseBinding Gesture="RightClick" CommandParameter="{Binding}"
-                                      Command="{Binding DataContext.SelectCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                      Command="{Binding DataContext.ContextSelectCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                        <!-- 複数選択: Ctrl+クリックで追加・外す、Shift+クリックで範囲 -->
+                        <MouseBinding Gesture="Ctrl+LeftClick" CommandParameter="{Binding}"
+                                      Command="{Binding DataContext.ToggleSelectCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                        <MouseBinding Gesture="Shift+LeftClick" CommandParameter="{Binding}"
+                                      Command="{Binding DataContext.SelectRangeCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                         <MouseBinding Gesture="LeftDoubleClick" CommandParameter="{Binding}"
                                       Command="{Binding DataContext.OpenItemCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                     </Border.InputBindings>
@@ -678,7 +692,7 @@
                 <!-- リスト表示 -->
                 <Border Margin="32,0,32,16" CornerRadius="12" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
                         Visibility="{Binding IsListView, Converter={StaticResource BoolToVisibility}}">
-                    <ListView ItemsSource="{Binding ListItems}" SelectedItem="{Binding SelectedItem}" BorderThickness="0" Background="Transparent"
+                    <ListView ItemsSource="{Binding ListItems}" SelectedItem="{Binding SelectedItem}" SelectionMode="Extended" SelectionChanged="OnListSelectionChanged" BorderThickness="0" Background="Transparent"
                               Foreground="{StaticResource TextBrush}" ItemContainerStyle="{StaticResource WorkListItem}"
                               VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
                               VirtualizingPanel.IsVirtualizingWhenGrouping="True">
@@ -861,6 +875,79 @@
                     </Border>
                 </StackPanel>
             </ScrollViewer>
+
+            <!-- タグの管理画面（§5.3）: 名前の変更・統合（別名）・削除・そのタグの作品を見る -->
+            <DockPanel Margin="32,0,32,16" Visibility="{Binding IsTagsPage, Converter={StaticResource BoolToVisibility}}">
+                <StackPanel DockPanel.Dock="Top">
+                    <TextBlock FontSize="12" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" MaxWidth="860" HorizontalAlignment="Left"
+                               Text="作品に付けたタグの一覧です。表記の違うタグは「統合」で 1 つにまとめられ、まとめた名前は別名として残ります（あとでその名前で付けても統合先のタグになります）。タグを付けるには、作品を右クリック →「タグを編集…」。複数の作品を Ctrl / Shift＋クリックで選ぶと、まとめて付け外しできます。" />
+                    <StackPanel Orientation="Horizontal" Margin="0,12,0,12">
+                        <TextBox Width="320" Style="{StaticResource SearchBox}" Tag="タグ・別名で検索" Text="{Binding TagSearchText, UpdateSourceTrigger=PropertyChanged, Delay=150}" />
+                        <TextBlock Margin="14,0,0,0" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" Text="{Binding TagCountText}" />
+                    </StackPanel>
+                </StackPanel>
+                <Grid>
+                    <TextBlock Text="まだタグはありません。作品を右クリック →「タグを編集…」で付けられます。" Foreground="{StaticResource MutedBrush}" Margin="0,8,0,0">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding TagItems.Count}" Value="0">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                    <ItemsControl ItemsSource="{Binding VisibleTagItems}" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.ScrollUnit="Pixel">
+                        <ItemsControl.Template>
+                            <ControlTemplate TargetType="ItemsControl">
+                                <ScrollViewer Focusable="False" CanContentScroll="True" HorizontalScrollBarVisibility="Disabled">
+                                    <ItemsPresenter />
+                                </ScrollViewer>
+                            </ControlTemplate>
+                        </ItemsControl.Template>
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <VirtualizingStackPanel />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type vm:TagItem}">
+                                <Border Margin="0,0,0,8" CornerRadius="10" Padding="16,10" MaxWidth="980" HorizontalAlignment="Stretch"
+                                        Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
+                                    <DockPanel>
+                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Button Style="{StaticResource FilterButton}" Content="作品を見る" CommandParameter="{Binding}"
+                                                    Command="{Binding DataContext.ShowTagWorksCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                            <Button Style="{StaticResource FilterButton}" Content="名前の変更" CommandParameter="{Binding}"
+                                                    Command="{Binding DataContext.RenameTagCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                            <Button Style="{StaticResource FilterButton}" Content="統合" CommandParameter="{Binding}"
+                                                    Command="{Binding DataContext.MergeTagCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                            <Button Style="{StaticResource FilterButton}" Content="別名を外す" CommandParameter="{Binding}"
+                                                    Visibility="{Binding HasAliases, Converter={StaticResource BoolToVisibility}}"
+                                                    Command="{Binding DataContext.RemoveTagAliasesCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                            <Button Style="{StaticResource FilterButton}" CommandParameter="{Binding}" ToolTip="タグを削除（作品とファイルはそのまま）"
+                                                    Command="{Binding DataContext.DeleteTagCommand, RelativeSource={RelativeSource AncestorType=UserControl}}">
+                                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Foreground="{StaticResource DangerBrush}" />
+                                            </Button>
+                                        </StackPanel>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8EC;" Foreground="{StaticResource Accent2Brush}" VerticalAlignment="Center" />
+                                                <TextBlock Margin="8,0,0,0" Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Margin="12,0,0,0" Text="{Binding CountText}" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" FontSize="12" />
+                                            </StackPanel>
+                                            <TextBlock Margin="22,3,0,0" Text="{Binding AliasText}" FontSize="12" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis"
+                                                       Visibility="{Binding HasAliases, Converter={StaticResource BoolToVisibility}}" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </Grid>
+            </DockPanel>
 
             <!-- まだ作っていない画面（選べば必ず切り替わり、予定を説明する） -->
             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="520"

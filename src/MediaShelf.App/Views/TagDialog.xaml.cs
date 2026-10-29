@@ -7,28 +7,37 @@ using MediaShelf.Core.Catalog;
 
 namespace MediaShelf.App.Views;
 
+/// <summary>
+/// タグの編集。1 作品なら付けているタグを、複数の作品なら全部に付いているタグと一部に付いているタグを分けて出す。
+/// </summary>
 public partial class TagDialog : Window
 {
     private const int SuggestionLimit = 30;
     private readonly ObservableCollection<string> _tags;
+    private readonly ObservableCollection<string> _partial;
     private readonly IReadOnlyList<string> _candidates;
     private readonly IReadOnlyList<TagCount> _existing;
 
-    public TagDialog(string heading, IReadOnlyList<string> current, IReadOnlyList<string> candidates, IReadOnlyList<TagCount> existing)
+    public TagDialog(TagEditRequest request)
     {
         InitializeComponent();
-        Heading.Text = heading;
-        _tags = new ObservableCollection<string>(current);
-        _candidates = candidates;
-        _existing = existing;
+        Heading.Text = request.Heading;
+        _tags = new ObservableCollection<string>(request.Common);
+        _partial = new ObservableCollection<string>(request.Partial);
+        _candidates = request.Candidates;
+        _existing = request.Existing;
+        if (request.Partial.Count > 0)
+            CurrentHeading.Text = "選んだ作品すべてに付いているタグ";
         CurrentList.ItemsSource = _tags;
+        PartialList.ItemsSource = _partial;
         _tags.CollectionChanged += (_, _) => Refresh();
+        _partial.CollectionChanged += (_, _) => Refresh();
         Refresh();
         Loaded += (_, _) => InputBox.Focus();
     }
 
-    /// <summary>保存したときのタグ（表示順）。</summary>
-    public IReadOnlyList<string> Tags => _tags;
+    /// <summary>保存したときの結果（全部に付けるタグと、一部の作品に残すタグ）。</summary>
+    public TagEditResult Result => new(_tags.ToList(), _partial.ToList());
 
     /// <summary>入力欄の文字列を追加する（区切りで複数）。使えない名前があれば追加せずに理由を出す。</summary>
     public bool AddInput(string input)
@@ -51,6 +60,9 @@ public partial class TagDialog : Window
     private void Add(string name)
     {
         var key = TagNames.Key(name);
+        // 一部に付いていたタグは、全部に付けるタグへ移す
+        foreach (var partial in _partial.Where(p => TagNames.Key(p) == key).ToList())
+            _partial.Remove(partial);
         if (_tags.All(t => TagNames.Key(t) != key))
             _tags.Add(TagNames.Clean(name));
     }
@@ -58,7 +70,8 @@ public partial class TagDialog : Window
     private void Refresh()
     {
         NoTags.Visibility = _tags.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        var have = _tags.Select(TagNames.Key).ToHashSet();
+        PartialPanel.Visibility = _partial.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        var have = _tags.Concat(_partial).Select(TagNames.Key).ToHashSet();
         var candidates = _candidates.Where(c => !have.Contains(TagNames.Key(c))).Distinct().ToList();
         CandidateList.ItemsSource = candidates;
         CandidatePanel.Visibility = candidates.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -110,6 +123,18 @@ public partial class TagDialog : Window
     {
         if (((FrameworkElement)sender).Tag is string name)
             _tags.Remove(name);
+    }
+
+    private void OnPromote(object sender, RoutedEventArgs e)
+    {
+        if (((FrameworkElement)sender).Tag is string name)
+            Add(name);
+    }
+
+    private void OnRemovePartial(object sender, RoutedEventArgs e)
+    {
+        if (((FrameworkElement)sender).Tag is string name)
+            _partial.Remove(name);
     }
 
     private void OnSuggestion(object sender, RoutedEventArgs e)

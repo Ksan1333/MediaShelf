@@ -34,8 +34,11 @@ public partial class App : Application
         }
 
         var dataDirectory = AppComposition.DefaultDataDirectory;
+        var copied = AppComposition.CopyLegacyData(AppComposition.LegacyDataDirectory, dataDirectory);
         var library = AppComposition.CreateLibrary(dataDirectory);
-        var shell = AppComposition.CreateShell(dataDirectory, library,AppComposition.CreateThumbnails(dataDirectory));
+        var shell = AppComposition.CreateShell(dataDirectory, library, AppComposition.CreateThumbnails(dataDirectory));
+        if (copied)
+            shell.StatusText = "以前の場所のライブラリを引き継ぎました（サムネイルは作り直します）";
         MainWindow = new MainWindow { DataContext = shell };
         MainWindow.Show();
         await shell.ReloadAsync();

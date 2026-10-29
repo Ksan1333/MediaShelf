@@ -31,9 +31,19 @@ internal sealed class SnapshotDialogs(string? renameTo) : IDialogService
         return false;
     }
 
-    public IReadOnlyList<string>? EditTags(string heading, IReadOnlyList<string> current, IReadOnlyList<string> candidates, IReadOnlyList<TagCount> existing)
+    public TagEditResult? EditTags(TagEditRequest request)
     {
-        Captured = new TagDialog(heading, current, candidates, existing);
+        Captured = new TagDialog(request);
+        return null;
+    }
+
+    public string? PromptText(string heading, string message, string initial, string confirmText,
+        IReadOnlyList<string> suggestions, Func<string, string?> validate)
+    {
+        var dialog = new PromptDialog(heading, message, initial, confirmText, suggestions, validate);
+        if (renameTo is not null)
+            dialog.InputBox.Text = renameTo; // 入力したあとの状態（検証の結果）を描く
+        Captured = dialog;
         return null;
     }
 

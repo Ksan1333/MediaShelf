@@ -7,6 +7,16 @@ namespace MediaShelf.App.Services;
 /// <summary>タグとその作品数（タグの候補に出す）。</summary>
 public sealed record TagCount(string Name, int Count);
 
+/// <summary>
+/// タグの編集画面に渡す内容。Common は対象の作品すべてに付いているタグ、Partial は一部にだけ付いているタグ（1 作品なら空）。
+/// Candidates は名前から読み取った候補、Existing は使われているタグ。
+/// </summary>
+public sealed record TagEditRequest(string Heading, IReadOnlyList<string> Common, IReadOnlyList<string> Partial,
+    IReadOnlyList<string> Candidates, IReadOnlyList<TagCount> Existing);
+
+/// <summary>タグの編集結果。All は対象すべてに付けるタグ、KeepPartial は一部の作品に付いたまま残すタグ。</summary>
+public sealed record TagEditResult(IReadOnlyList<string> All, IReadOnlyList<string> KeepPartial);
+
 /// <summary>名前の変更ダイアログに出す検証結果と、変更内容の一覧（元 → 新）。</summary>
 public sealed record RenamePreview(string? Error, IReadOnlyList<string> Lines);
 
@@ -20,8 +30,12 @@ public interface IDialogService
     /// <summary>確認する（削除など）。決定なら true。</summary>
     bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText);
 
-    /// <summary>タグを編集する。candidates は名前から読み取った候補、existing は使われているタグ。キャンセルは null。</summary>
-    IReadOnlyList<string>? EditTags(string heading, IReadOnlyList<string> current, IReadOnlyList<string> candidates, IReadOnlyList<TagCount> existing) => null;
+    /// <summary>タグを編集する。キャンセルは null。</summary>
+    TagEditResult? EditTags(TagEditRequest request) => null;
+
+    /// <summary>1 行の入力（タグの名前の変更・統合先）。validate が理由を返す間は確定できない。キャンセルは null。</summary>
+    string? PromptText(string heading, string message, string initial, string confirmText,
+        IReadOnlyList<string> suggestions, Func<string, string?> validate) => null;
 }
 
 public sealed class WpfDialogService : IDialogService
@@ -44,9 +58,16 @@ public sealed class WpfDialogService : IDialogService
         return dialog.ShowDialog() == true;
     }
 
-    public IReadOnlyList<string>? EditTags(string heading, IReadOnlyList<string> current, IReadOnlyList<string> candidates, IReadOnlyList<TagCount> existing)
+    public TagEditResult? EditTags(TagEditRequest request)
     {
-        var dialog = new TagDialog(heading, current, candidates, existing) { Owner = Application.Current?.MainWindow };
-        return dialog.ShowDialog() == true ? dialog.Tags.ToList() : null;
+        var dialog = new TagDialog(request) { Owner = Application.Current?.MainWindow };
+        return dialog.ShowDialog() == true ? dialog.Result : null;
+    }
+
+    public string? PromptText(string heading, string message, string initial, string confirmText,
+        IReadOnlyList<string> suggestions, Func<string, string?> validate)
+    {
+        var dialog = new PromptDialog(heading, message, initial, confirmText, suggestions, validate) { Owner = Application.Current?.MainWindow };
+        return dialog.ShowDialog() == true ? dialog.Value : null;
     }
 }

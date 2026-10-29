@@ -25,6 +25,8 @@ public sealed record NavItem(string Section, string Label, string Glyph, Func<Wo
     public bool IsGallery => Filter is not null;
 
     public bool IsSettings => Label == "設定";
+
+    public bool IsTags => Label == "タグ";
 }
 
 public sealed record RootRow(string Name, string StateLabel);
@@ -88,6 +90,7 @@ public sealed partial class ShellViewModel : ObservableObject
             new("整理", "フォルダー", "", _ => true, IsFolderBrowser: true),
             new("整理", "整理", "", null, Description: "移動・名前の変更の計画、一括命名、重複候補、操作の履歴を扱う画面です（P4）。"),
             new("コレクション", "棚", "", null, Description: "お気に入りや、自分で作った棚（作品のまとまり）を並べる画面です（P1-4 以降）。"),
+            new("コレクション", "タグ", "", null),
             new("アプリ", "ガイド", "", null, Description: "使い方とフォルダー構成の考え方を説明する画面です（P5 以降）。"),
             new("アプリ", "設定", "", null),
         ];
@@ -95,6 +98,8 @@ public sealed partial class ShellViewModel : ObservableObject
         nav.GroupDescriptions.Add(new PropertyGroupDescription(nameof(NavItem.Section)));
         NavView = nav;
         SearchText = "";
+        TagSearchText = "";
+        TagItems = [];
         InitFilters();
         Works = [];
         Items = [];
@@ -150,7 +155,9 @@ public sealed partial class ShellViewModel : ObservableObject
 
     public bool IsSettingsPage => SelectedNav?.IsSettings == true;
 
-    public bool IsPlaceholderPage => SelectedNav is { IsGallery: false, IsSettings: false };
+    public bool IsPlaceholderPage => SelectedNav is { IsGallery: false, IsSettings: false, IsTags: false };
+
+    public bool IsTagsPage => SelectedNav?.IsTags == true;
 
     public bool ShowEmpty => IsGalleryPage && IsEmpty;
 
@@ -429,9 +436,9 @@ public sealed partial class ShellViewModel : ObservableObject
 
     public bool IsEmpty => Items.Count == 0;
 
-    public string CountText => IsFolderMode && _folders.Count > 0
+    public string CountText => (IsFolderMode && _folders.Count > 0
         ? $"{_folders.Count:N0} フォルダー・{Works.Count:N0} 件"
-        : $"{Works.Count:N0} 件";
+        : $"{Works.Count:N0} 件") + (IsMultiSelected ? $"（{SelectionCount:N0} 件を選択中）" : "");
 
     public string EmptyMessage => _allWorks.Count == 0
         ? "まだ作品が登録されていません。「フォルダーを追加」から登録してください。"
@@ -443,6 +450,7 @@ public sealed partial class ShellViewModel : ObservableObject
         OnPropertyChanged(nameof(IsGalleryPage));
         OnPropertyChanged(nameof(IsSettingsPage));
         OnPropertyChanged(nameof(IsPlaceholderPage));
+        OnPropertyChanged(nameof(IsTagsPage));
         OnPropertyChanged(nameof(ShowEmpty));
         if (value.IsSettings)
             _ = LoadPatternsAsync();
@@ -482,6 +490,17 @@ public sealed partial class ShellViewModel : ObservableObject
 
     private bool IsGrouped => GroupBy != GroupBy.None && !IsFolderMode;
 
+    partial void OnItemsChanged(IReadOnlyList<GalleryItem> oldValue, IReadOnlyList<GalleryItem> newValue)
+    {
+        // 一覧が変わったら（検索・絞り込み・移動）、起点以外の選択を外す
+        foreach (var item in oldValue ?? [])
+        {
+            if (item.IsSelected && !ReferenceEquals(item, SelectedItem))
+                item.IsSelected = false;
+        }
+        OnSelectionChanged();
+    }
+
     partial void OnItemsChanged(IReadOnlyList<GalleryItem> value)
     {
         OnPropertyChanged(nameof(IsEmpty));
@@ -497,9 +516,15 @@ public sealed partial class ShellViewModel : ObservableObject
 
     partial void OnSelectedItemChanged(GalleryItem? oldValue, GalleryItem? newValue)
     {
-        if (oldValue is not null) oldValue.IsSelected = false;
+        // 単独で選んだときは、ほかの選択を外す（Ctrl / Shift での追加は _extendingSelection）
+        if (!_extendingSelection)
+        {
+            if (oldValue is not null) oldValue.IsSelected = false;
+            ClearSelectionFlags(newValue);
+        }
         if (newValue is not null) newValue.IsSelected = true;
         SelectedWork = newValue as WorkRow;
+        OnSelectionChanged();
     }
 
     partial void OnSelectedWorkChanged(WorkRow? value)
@@ -570,11 +595,12 @@ public sealed partial class ShellViewModel : ObservableObject
 
     public async Task ReloadAsync() => Apply(await Task.Run(LoadSnapshot));
 
-    private (IReadOnlyList<RootStatus>, IReadOnlyList<WorkSummary>, FolderPolicyResolver) LoadSnapshot() =>
-        (_library.GetRoots(), _library.ListWorks(), _library.GetFolderPolicies());
+    private (IReadOnlyList<RootStatus>, IReadOnlyList<WorkSummary>, FolderPolicyResolver, IReadOnlyList<TagInfo>) LoadSnapshot() =>
+        (_library.GetRoots(), _library.ListWorks(), _library.GetFolderPolicies(), _library.GetTagInfos());
 
-    private void Apply((IReadOnlyList<RootStatus> Roots, IReadOnlyList<WorkSummary> Works, FolderPolicyResolver Policies) data)
+    private void Apply((IReadOnlyList<RootStatus> Roots, IReadOnlyList<WorkSummary> Works, FolderPolicyResolver Policies, IReadOnlyList<TagInfo> Tags) data)
     {
+        TagItems = data.Tags.Select(t => new TagItem(t)).ToList();
         _roots = data.Roots;
         _allWorks = data.Works;
         _policies = data.Policies;
@@ -1017,7 +1043,8 @@ public sealed partial class ShellViewModel : ObservableObject
     }
 
     /// <summary>走査中と、保管フォルダーの作品では使えない（右クリックの項目を淡色にする）。</summary>
-    private bool CanEditFiles(WorkRow? row) => !IsScanning && (row ?? SelectedWork)?.Work.IsKept != true;
+    /// <summary>複数選択中は使えない（名前の変更・削除は 1 件ずつ）。</summary>
+    private bool CanEditFiles(WorkRow? row) => !IsScanning && (row ?? SelectedWork)?.Work.IsKept != true && TargetsOf(row).Count <= 1;
 
     // ---- 年齢区分・フォルダー設定（§5.1 / §5.9） ----
 
@@ -1025,16 +1052,21 @@ public sealed partial class ShellViewModel : ObservableObject
     [RelayCommand]
     private async Task SetWorkAgeRatingAsync(string? value)
     {
-        if (SelectedWork is not { } row || value is null)
+        if (value is null || TargetsOf(null) is not { Count: > 0 } targets)
             return;
         AgeRating? rating = value == "inherit" ? null : EnumText.Parse<AgeRating>(value);
-        var work = row.Work;
-        await Task.Run(() => _library.SetWorkAgeRating(work, rating));
+        var works = targets.Select(t => t.Work).ToList();
+        await Task.Run(() =>
+        {
+            foreach (var work in works)
+                _library.SetWorkAgeRating(work, rating);
+        });
+        var label = targets.Count > 1 ? $"{targets.Count:N0} 件" : $"「{targets[0].Title}」";
         StatusText = rating is { } r
-            ? $"「{row.Title}」の年齢区分を{AgeLabels.For(r)}にしました"
-            : $"「{row.Title}」の年齢区分を、フォルダーの設定に従うようにしました";
+            ? $"{label}の年齢区分を{AgeLabels.For(r)}にしました"
+            : $"{label}の年齢区分を、フォルダーの設定に従うようにしました";
         await ReloadAsync();
-        SelectedWork = Works.FirstOrDefault(w => w.Work.Id == work.Id);
+        RestoreSelection(works.Select(w => w.Id).ToHashSet());
     }
 
     /// <summary>フォルダーの右クリックの「扱い」。value は inherit（親に従う）/ organize（整理対象）/ keep（保管）。</summary>

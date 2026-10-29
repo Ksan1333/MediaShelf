@@ -222,41 +222,179 @@ public sealed partial class ShellViewModel
         }
     }
 
-    /// <summary>右クリックの「お気に入りに追加／外す」。</summary>
+    /// <summary>右クリックの「お気に入りに追加／外す」。複数選択中は選択中の作品すべて（すべてお気に入りなら外す）。</summary>
     [RelayCommand]
     private async Task ToggleFavoriteAsync(WorkRow? row)
     {
-        row ??= SelectedWork;
-        if (row is null)
+        var targets = TargetsOf(row);
+        if (targets.Count == 0)
             return;
-        var work = row.Work;
-        var favorite = !work.IsFavorite;
-        await Task.Run(() => _library.SetFavorite([work], favorite));
-        StatusText = favorite ? $"「{row.Title}」をお気に入りに追加しました" : $"「{row.Title}」をお気に入りから外しました";
+        var works = targets.Select(t => t.Work).ToList();
+        var favorite = !works.All(w => w.IsFavorite);
+        await Task.Run(() => _library.SetFavorite(works, favorite));
+        var label = targets.Count > 1 ? $"{targets.Count:N0} 件" : $"「{targets[0].Title}」";
+        StatusText = favorite ? $"{label}をお気に入りに追加しました" : $"{label}をお気に入りから外しました";
         await ReloadAsync();
-        SelectedWork = Works.FirstOrDefault(w => w.Work.Id == work.Id);
+        RestoreSelection(works.Select(w => w.Id).ToHashSet());
     }
 
-    /// <summary>右クリックの「タグを編集…」。名前から読み取った候補と、使われているタグを候補に出す。</summary>
+    /// <summary>
+    /// 右クリックの「タグを編集…」。名前から読み取った候補と、使われているタグを候補に出す。
+    /// 複数選択中は、全部に付いているタグと一部に付いているタグを分けて出し、まとめて変える（§5.3 一括編集）。
+    /// </summary>
     [RelayCommand]
     private async Task EditTagsAsync(WorkRow? row)
     {
-        row ??= SelectedWork;
-        if (row is null)
+        var targets = TargetsOf(row);
+        if (targets.Count == 0)
             return;
-        var work = row.Work;
-        var existing = TagFilters.Select(t => new TagCount(t.Name, t.Count)).ToList();
-        var tags = _dialogs.EditTags($"「{row.Title}」のタグ", work.Tags, work.TagCandidates.ToList(), existing);
-        if (tags is null)
+        var works = targets.Select(t => t.Work).ToList();
+        var keySets = works.Select(w => w.Tags.Select(TagNames.Key).ToHashSet()).ToList();
+        var allTags = works.SelectMany(w => w.Tags).DistinctBy(TagNames.Key).ToList();
+        var common = allTags.Where(t => keySets.All(s => s.Contains(TagNames.Key(t)))).ToList();
+        var partial = allTags.Except(common).ToList();
+        var heading = targets.Count > 1 ? $"{targets.Count:N0} 件の作品のタグ" : $"「{targets[0].Title}」のタグ";
+        var request = new TagEditRequest(heading, common, partial,
+            works.SelectMany(w => w.TagCandidates).DistinctBy(TagNames.Key).ToList(),
+            TagFilters.Select(t => new TagCount(t.Name, t.Count)).ToList());
+        if (_dialogs.EditTags(request) is not { } result)
             return;
-        var error = await Task.Run(() => _library.SetWorkTags(work, tags));
+        var error = await Task.Run(() => _library.SetTagsForWorks(works, result.All, result.KeepPartial));
         if (error is not null)
         {
-            StatusText = $"「{row.Title}」のタグを保存できませんでした: {error}";
+            StatusText = $"{heading}を保存できませんでした: {error}";
             return;
         }
-        StatusText = tags.Count == 0 ? $"「{row.Title}」のタグをすべて外しました" : $"「{row.Title}」のタグ: {string.Join("、", tags)}";
+        StatusText = targets.Count > 1
+            ? $"{targets.Count:N0} 件の作品のタグを変更しました"
+            : result.All.Count == 0 ? $"「{targets[0].Title}」のタグをすべて外しました" : $"「{targets[0].Title}」のタグ: {string.Join("、", result.All)}";
         await ReloadAsync();
-        SelectedWork = Works.FirstOrDefault(w => w.Work.Id == work.Id);
+        RestoreSelection(works.Select(w => w.Id).ToHashSet());
     }
+
+    // ---- タグの管理画面（§5.3 表記揺れの正規化と別名の統合） ----
+
+    /// <summary>タグの管理画面の一覧（作品数の多い順）。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(VisibleTagItems), nameof(TagCountText))]
+    public partial IReadOnlyList<TagItem> TagItems { get; private set; }
+
+    /// <summary>タグの管理画面の検索（名前と別名）。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(VisibleTagItems))]
+    public partial string TagSearchText { get; set; }
+
+    public IReadOnlyList<TagItem> VisibleTagItems
+    {
+        get
+        {
+            var typed = TagNames.Key(TagSearchText ?? "");
+            return typed.Length == 0 ? TagItems
+                : TagItems.Where(t => TagNames.Key(t.Name).Contains(typed, StringComparison.Ordinal)
+                    || t.Info.Aliases.Any(a => TagNames.Key(a).Contains(typed, StringComparison.Ordinal))).ToList();
+        }
+    }
+
+    public string TagCountText => $"{TagItems.Count:N0} 個";
+
+    /// <summary>タグの「作品を見る」: すべての作品をそのタグで絞り込んで出す（ほかのタグの指定は外す）。</summary>
+    [RelayCommand]
+    private void ShowTagWorks(TagItem? tag)
+    {
+        if (tag is null)
+            return;
+        foreach (var filter in TagFilters)
+            filter.State = TagFilterState.None;
+        SelectedNav = NavItems.First(n => n.Label == "すべて");
+        IncludeTag(tag.Name);
+        OnFiltersChanged();
+    }
+
+    [RelayCommand]
+    private async Task RenameTagAsync(TagItem? tag)
+    {
+        if (tag is null)
+            return;
+        var info = tag.Info;
+        var others = TagItems.Where(t => t.Info.Id != info.Id).ToList();
+        string? Validate(string name)
+        {
+            if (TagNames.Validate(name) is { } error)
+                return error;
+            var key = TagNames.Key(name);
+            if (others.FirstOrDefault(t => TagNames.Key(t.Name) == key || t.Info.Aliases.Any(a => TagNames.Key(a) == key)) is { } other)
+                return $"「{other.Name}」と同じ名前になります。まとめるときは「統合」を使ってください";
+            return TagNames.Clean(name) == info.Name ? "今と同じ名前です" : null;
+        }
+        var name = _dialogs.PromptText($"タグ「{info.Name}」の名前を変更",
+            $"{info.Count:N0} 件の作品の表示が変わります。ファイル名は変えません。", info.Name, "変更", [], Validate);
+        if (name is null)
+            return;
+        var result = await Task.Run(() => _library.RenameTag(info, name));
+        StatusText = result is null ? $"タグ「{info.Name}」を「{TagNames.Clean(name)}」に変更しました" : $"タグの名前を変更できませんでした: {result}";
+        await ReloadAsync();
+    }
+
+    [RelayCommand]
+    private async Task MergeTagAsync(TagItem? tag)
+    {
+        if (tag is null)
+            return;
+        var info = tag.Info;
+        var targets = TagItems.Where(t => t.Info.Id != info.Id).Select(t => t.Name).ToList();
+        string? Validate(string name)
+        {
+            var key = TagNames.Key(name);
+            if (key.Length == 0)
+                return "統合先のタグを選んでください";
+            if (key == TagNames.Key(info.Name))
+                return "同じタグには統合できません";
+            return targets.Any(t => TagNames.Key(t) == key) ? null : "統合先には、今あるタグの名前を入力してください";
+        }
+        var target = _dialogs.PromptText($"タグ「{info.Name}」をほかのタグに統合",
+            $"「{info.Name}」の付いた {info.Count:N0} 件の作品に統合先のタグを付け、「{info.Name}」は統合先の別名になります。" +
+            "あとで「" + info.Name + "」と入力しても統合先のタグが付きます。",
+            "", "統合", targets, Validate);
+        if (target is null)
+            return;
+        var result = await Task.Run(() => _library.MergeTag(info, target));
+        StatusText = result is null ? $"タグ「{info.Name}」を「{TagNames.Clean(target)}」に統合しました" : $"タグを統合できませんでした: {result}";
+        await ReloadAsync();
+    }
+
+    [RelayCommand]
+    private async Task DeleteTagAsync(TagItem? tag)
+    {
+        if (tag is null)
+            return;
+        var info = tag.Info;
+        var details = info.Aliases.Count > 0 ? [$"別名も消えます: {string.Join("、", info.Aliases)}"] : Array.Empty<string>();
+        if (!_dialogs.Confirm("タグを削除", $"タグ「{info.Name}」を {info.Count:N0} 件の作品から外して削除します。作品とファイルはそのままです。", details, "削除"))
+            return;
+        await Task.Run(() => _library.DeleteTag(info));
+        StatusText = $"タグ「{info.Name}」を削除しました";
+        await ReloadAsync();
+    }
+
+    [RelayCommand]
+    private async Task RemoveTagAliasesAsync(TagItem? tag)
+    {
+        if (tag is not { HasAliases: true })
+            return;
+        var info = tag.Info;
+        if (!_dialogs.Confirm("別名を外す", $"タグ「{info.Name}」の別名を外します。外した名前で付けると、別のタグになります。", info.Aliases, "外す"))
+            return;
+        await Task.Run(() => _library.RemoveTagAliases(info));
+        StatusText = $"タグ「{info.Name}」の別名を外しました";
+        await ReloadAsync();
+    }
+}
+
+/// <summary>タグの管理画面の 1 行。</summary>
+public sealed record TagItem(TagInfo Info)
+{
+    public string Name => Info.Name;
+    public string CountText => $"{Info.Count:N0} 件";
+    public bool HasAliases => Info.Aliases.Count > 0;
+    public string AliasText => HasAliases ? "別名: " + string.Join("、", Info.Aliases) : "";
 }
