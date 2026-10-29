@@ -31,6 +31,12 @@ internal sealed class SnapshotDialogs(string? renameTo) : IDialogService
         return false;
     }
 
+    public IReadOnlyList<string>? EditTags(string heading, IReadOnlyList<string> current, IReadOnlyList<string> candidates, IReadOnlyList<TagCount> existing)
+    {
+        Captured = new TagDialog(heading, current, candidates, existing);
+        return null;
+    }
+
     /// <summary>
     /// ウィンドウの中身を取り出し、ウィンドウの背景・文字の設定を引き継いだ枠に入れて描く。
     /// Windows が描くタイトルバーは含まない。

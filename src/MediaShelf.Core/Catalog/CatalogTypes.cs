@@ -65,6 +65,16 @@ public sealed record WorkSummary(
     /// <summary>項目の最初の値（作者など）。</summary>
     public string? FirstFact(string field) => Facts.FirstOrDefault(f => f.Field == field)?.Value;
 
+    public bool IsFavorite { get; init; }
+
+    /// <summary>ユーザーが付けたタグ（名前順）。名前から読み取ったタグ候補は Facts の tag にある。</summary>
+    public IReadOnlyList<string> Tags { get; init; } = [];
+
+    /// <summary>名前から読み取ったタグ候補のうち、まだ付けていないもの。</summary>
+    public IEnumerable<string> TagCandidates =>
+        Facts.Where(f => f.Field == NameFields.Tag).Select(f => f.Value)
+            .Where(c => !Tags.Any(t => TagNames.Key(t) == TagNames.Key(c)));
+
     /// <summary>ライブラリに登録した日時（並べ替えの「追加日」）。</summary>
     public DateTime CreatedAt { get; init; }
 

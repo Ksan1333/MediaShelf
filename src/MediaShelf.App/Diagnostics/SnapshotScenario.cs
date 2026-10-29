@@ -33,6 +33,22 @@ public static class SnapshotScenario
                 // フォルダー設定の見本（§5.1）: CG 集は R18（ぼかしの見本）、ゲームは保管
                 library.SetFolderSetting(new FolderSetting(added.Root!.Id, @"60_picture\架空のCG集", null, AgeRating.R18));
                 library.SetFolderSetting(new FolderSetting(added.Root.Id, "50_game", FolderHandling.Keep, null));
+                // タグとお気に入りの見本（§5.3）
+                foreach (var work in library.ListWorks())
+                {
+                    string[] tags = work.Title switch
+                    {
+                        var t when t.Contains("夜明けの記録") => ["ジャンル:SF", "お気に入りの声"],
+                        var t when t.Contains("架空の弾幕") => ["原作:東方", "ジャンル:ほのぼの"],
+                        var t when t.Contains("架空の音声作品") => ["ジャンル:ほのぼの", "お気に入りの声"],
+                        var t when t.Contains("架空のまんが") => ["ジャンル:SF"],
+                        var t when t.Contains("架空の旅行記") => ["旅行"],
+                        _ => [],
+                    };
+                    if (tags.Length > 0)
+                        library.SetWorkTags(work, tags);
+                }
+                library.SetFavorite(library.ListWorks().Where(w => w.Title.Contains("夜明けの記録") || w.Title.Contains("架空の音声作品") || w.Title.Contains("旅行記")).ToList(), true);
             }
 
             using var shellThumbnails = new WindowsShellThumbnailProvider();
@@ -40,7 +56,7 @@ public static class SnapshotScenario
             {
                 "rename" => new SnapshotDialogs("星見サークル; 夜明けの記録 完全版"),
                 "rename-error" => new SnapshotDialogs("ABC-123 架空の品番作品 (1)"), // 同じフォルダーにある名前（上書きしない）
-                "delete" => new SnapshotDialogs(null),
+                "delete" or "tags" => new SnapshotDialogs(null),
                 _ => null,
             };
             var shell = new ShellViewModel(library, new ShellFileOpener(_ => null), dialogs ?? (IDialogService)new WpfDialogService(),
@@ -51,6 +67,9 @@ public static class SnapshotScenario
             shell.SortBy = options.SortBy;
             shell.SortDescending = options.SortDescending;
             shell.Reload();
+            shell.FavoritesOnly = options.FavoritesOnly;
+            if (options.Tag is { } tag)
+                shell.IncludeTag(tag);
             if (options.Page is { } page)
             {
                 shell.SelectedNav = shell.NavItems.FirstOrDefault(n => n.Label == page)
@@ -81,7 +100,12 @@ public static class SnapshotScenario
     {
         var row = shell.Works.FirstOrDefault(w => w.Work.SourcePath.EndsWith("夜明けの記録.mp4", StringComparison.Ordinal))
             ?? throw new InvalidOperationException("--dialog には --demo が必要です");
-        var task = options.Dialog == "delete" ? shell.DeleteCommand.ExecuteAsync(row) : shell.RenameCommand.ExecuteAsync(row);
+        var task = options.Dialog switch
+        {
+            "delete" => shell.DeleteCommand.ExecuteAsync(row),
+            "tags" => shell.EditTagsCommand.ExecuteAsync(row),
+            _ => shell.RenameCommand.ExecuteAsync(row),
+        };
         // 削除は計画を裏で作ってから確認画面を出すので、終わるまでこのスレッドのメッセージを回す
         var frame = new DispatcherFrame();
         task.ContinueWith(_ => frame.Continue = false, TaskScheduler.Default);

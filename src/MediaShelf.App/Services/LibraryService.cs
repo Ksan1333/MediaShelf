@@ -93,6 +93,25 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
         return store.ListWorks().Select(w => w with { Policy = policies.Resolve(w.RootId, w.SourcePath) }).ToList();
     }
 
+    // ---- お気に入り・タグ（§5.3） ----
+
+    public void SetFavorite(IReadOnlyCollection<WorkSummary> works, bool favorite) =>
+        store.SetFavorite(works.Select(w => w.Id).ToList(), favorite);
+
+    /// <summary>作品のタグを置き換える。使えない名前があれば、何も変えずに理由を返す。</summary>
+    public string? SetWorkTags(WorkSummary work, IReadOnlyList<string> names)
+    {
+        foreach (var name in names)
+        {
+            if (TagNames.Validate(name) is { } error)
+                return $"「{name}」: {error}";
+        }
+        store.SetWorkTags(work.Id, names);
+        return null;
+    }
+
+    public IReadOnlyList<(string Name, int Count)> GetTags() => store.GetTags();
+
     // ---- フォルダー設定・年齢区分（§5.1 / §5.9） ----
 
     public FolderPolicyResolver GetFolderPolicies() => new(store.GetFolderSettings());

@@ -62,6 +62,17 @@ public partial class ShellView : UserControl
     }
 
     /// <summary>カードを押したら検索欄からフォーカスを外し、キー操作を一覧で受けられるようにする。</summary>
+    /// <summary>絞り込みバーのボタン: 左クリックでボタンの下にメニューを開く。</summary>
+    private void OnDropDownClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { ContextMenu: { } menu } button)
+            return;
+        menu.DataContext = DataContext;
+        menu.PlacementTarget = button;
+        menu.Placement = PlacementMode.Bottom;
+        menu.IsOpen = true;
+    }
+
     private void OnGalleryMouseDown(object sender, MouseButtonEventArgs e)
     {
         if (Keyboard.FocusedElement is TextBoxBase)

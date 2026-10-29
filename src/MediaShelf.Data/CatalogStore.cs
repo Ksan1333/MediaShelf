@@ -369,6 +369,79 @@ public sealed class CatalogStore(CatalogDatabase database)
         command.ExecuteNonQuery();
     }
 
+    // ---- お気に入り・タグ（§5.3） ----
+
+    public void SetFavorite(IReadOnlyCollection<string> workIds, bool favorite)
+    {
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction();
+        using var command = Command(connection, transaction, "UPDATE works SET favorite = $value WHERE id = $id;");
+        command.Parameters.AddWithValue("$value", favorite ? 1 : 0);
+        var pId = command.Parameters.Add("$id", SqliteType.Text);
+        foreach (var id in workIds)
+        {
+            pId.Value = id;
+            command.ExecuteNonQuery();
+        }
+        transaction.Commit();
+    }
+
+    /// <summary>
+    /// 作品のタグを names に置き換える。表記の揺れは同じタグにまとめ（TagNames.Key）、
+    /// 初めてのタグは整えた名前で作る。どの作品にも付いていないタグは消す。
+    /// </summary>
+    public void SetWorkTags(string workId, IReadOnlyList<string> names)
+    {
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction();
+        using (var clear = Command(connection, transaction, "DELETE FROM work_tags WHERE work_id = $id;"))
+        {
+            clear.Parameters.AddWithValue("$id", workId);
+            clear.ExecuteNonQuery();
+        }
+        var now = Utc(DateTime.UtcNow);
+        foreach (var name in names.Select(TagNames.Clean).Where(n => n.Length > 0).DistinctBy(TagNames.Key))
+        {
+            using var upsert = Command(connection, transaction, """
+                INSERT INTO tags (id, name, name_key, created_at) VALUES ($id, $name, $key, $now)
+                ON CONFLICT (name_key) DO UPDATE SET name_key = excluded.name_key
+                RETURNING id;
+                """);
+            upsert.Parameters.AddWithValue("$id", NewId());
+            upsert.Parameters.AddWithValue("$name", name);
+            upsert.Parameters.AddWithValue("$key", TagNames.Key(name));
+            upsert.Parameters.AddWithValue("$now", now);
+            var tagId = (string)upsert.ExecuteScalar()!;
+            using var link = Command(connection, transaction,
+                "INSERT OR IGNORE INTO work_tags (work_id, tag_id, added_at) VALUES ($work, $tag, $now);");
+            link.Parameters.AddWithValue("$work", workId);
+            link.Parameters.AddWithValue("$tag", tagId);
+            link.Parameters.AddWithValue("$now", now);
+            link.ExecuteNonQuery();
+        }
+        using (var orphans = Command(connection, transaction,
+            "DELETE FROM tags WHERE NOT EXISTS (SELECT 1 FROM work_tags WHERE tag_id = tags.id);"))
+        {
+            orphans.ExecuteNonQuery();
+        }
+        transaction.Commit();
+    }
+
+    /// <summary>使われているタグと作品数（多い順、同数なら名前順）。</summary>
+    public IReadOnlyList<(string Name, int Count)> GetTags()
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, """
+            SELECT t.name, COUNT(*) FROM tags t JOIN work_tags wt ON wt.tag_id = t.id
+            GROUP BY t.id ORDER BY COUNT(*) DESC, t.name;
+            """);
+        using var reader = command.ExecuteReader();
+        var tags = new List<(string, int)>();
+        while (reader.Read())
+            tags.Add((reader.GetString(0), reader.GetInt32(1)));
+        return tags;
+    }
+
     // ---- フォルダー設定（§5.1） ----
 
     public IReadOnlyList<FolderSetting> GetFolderSettings()
@@ -633,11 +706,13 @@ public sealed class CatalogStore(CatalogDatabase database)
                    w.detect_reason, w.availability, w.size_bytes, w.updated_at, w.thumb_path, w.thumb_mode,
                    EXISTS (SELECT 1 FROM field_locks l WHERE l.work_id = w.id AND l.field = 'age_rating'),
                    w.created_at,
-                   (SELECT MAX(a.modified_at) FROM work_assets wa JOIN assets a ON a.id = wa.asset_id WHERE wa.work_id = w.id)
+                   (SELECT MAX(a.modified_at) FROM work_assets wa JOIN assets a ON a.id = wa.asset_id WHERE wa.work_id = w.id),
+                   w.favorite
             FROM works w JOIN library_roots r ON r.id = w.root_id
             WHERE r.enabled = 1;
             """);
         var facts = ReadAllFacts(connection);
+        var tags = ReadAllTags(connection);
         using var reader = command.ExecuteReader();
         var works = new List<WorkSummary>();
         while (reader.Read())
@@ -663,10 +738,29 @@ public sealed class CatalogStore(CatalogDatabase database)
                 AgeRatingIsManual = reader.GetInt64(14) != 0,
                 CreatedAt = ParseUtc(reader.GetString(15)),
                 ModifiedAt = reader.IsDBNull(16) ? null : ParseUtc(reader.GetString(16)),
+                IsFavorite = reader.GetInt64(17) != 0,
+                Tags = tags.TryGetValue(id, out var tagList) ? tagList : [],
             });
         }
         works.Sort((a, b) => NaturalStringComparer.Instance.Compare(a.Title, b.Title));
         return works;
+    }
+
+    /// <summary>全作品のタグを作品 ID ごとに読む（名前順）。</summary>
+    private static Dictionary<string, List<string>> ReadAllTags(SqliteConnection connection)
+    {
+        using var command = Command(connection, null,
+            "SELECT wt.work_id, t.name FROM work_tags wt JOIN tags t ON t.id = wt.tag_id ORDER BY t.name;");
+        using var reader = command.ExecuteReader();
+        var tags = new Dictionary<string, List<string>>();
+        while (reader.Read())
+        {
+            var workId = reader.GetString(0);
+            if (!tags.TryGetValue(workId, out var list))
+                tags[workId] = list = [];
+            list.Add(reader.GetString(1));
+        }
+        return tags;
     }
 
     /// <summary>全作品の値を作品 ID ごとに読む（登録順）。</summary>

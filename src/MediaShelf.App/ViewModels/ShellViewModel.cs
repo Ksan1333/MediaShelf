@@ -95,6 +95,7 @@ public sealed partial class ShellViewModel : ObservableObject
         nav.GroupDescriptions.Add(new PropertyGroupDescription(nameof(NavItem.Section)));
         NavView = nav;
         SearchText = "";
+        InitFilters();
         Works = [];
         Items = [];
         Rows = [];
@@ -590,6 +591,7 @@ public sealed partial class ShellViewModel : ObservableObject
                 _ => "",
             }));
         }
+        RefreshTagFilters();
         ApplyFilter();
     }
 
@@ -601,7 +603,7 @@ public sealed partial class ShellViewModel : ObservableObject
         var matched = _allWorks
             .Where(filter)
             .Select(RowFor)
-            .Where(row => text.Length == 0 || row.Matches(text));
+            .Where(row => (text.Length == 0 || row.Matches(text)) && PassesFilters(row));
         if (IsFolderMode)
         {
             ApplyFolder(matched);

@@ -136,5 +136,25 @@ internal static class Schema
             PRIMARY KEY (root_id, path_key)
         );
         """,
+
+        // v5: タグとお気に入り（§5.3）。tags.name_key は表記の揺れをそろえたキー（TagNames.Key）
+        """
+        CREATE TABLE tags (
+            id         TEXT PRIMARY KEY,
+            name       TEXT NOT NULL,
+            name_key   TEXT NOT NULL UNIQUE,
+            created_at TEXT NOT NULL
+        );
+
+        CREATE TABLE work_tags (
+            work_id  TEXT NOT NULL REFERENCES works(id) ON DELETE CASCADE,
+            tag_id   TEXT NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+            added_at TEXT NOT NULL,
+            PRIMARY KEY (work_id, tag_id)
+        );
+        CREATE INDEX ix_work_tags_tag ON work_tags(tag_id);
+
+        ALTER TABLE works ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0;
+        """,
     ];
 }

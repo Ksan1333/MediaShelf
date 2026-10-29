@@ -58,6 +58,20 @@
                 <MenuItem Header="保管フォルダーの作品は変更できません" IsEnabled="False"
                           Visibility="{Binding Work.IsKept, Converter={StaticResource BoolToVisibility}}" />
                 <Separator />
+                <!-- お気に入り・タグ（§5.3）。保管フォルダーの作品でも付けられる（ファイルは変えない） -->
+                <MenuItem Header="{Binding FavoriteMenuText}" CommandParameter="{Binding}"
+                          Command="{Binding PlacementTarget.Tag.ToggleFavoriteCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE734;" Foreground="{StaticResource Accent2Brush}" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="タグを編集…" CommandParameter="{Binding}"
+                          Command="{Binding PlacementTarget.Tag.EditTagsCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8EC;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <Separator />
                 <!-- 年齢区分（§5.9）。作品に直接付けた値にチェック。「フォルダーに従う」で外す -->
                 <MenuItem Header="年齢区分">
                     <MenuItem.Icon>
@@ -182,6 +196,13 @@
                                     Background="{StaticResource WarningBrush}"
                                     Visibility="{Binding HasState, Converter={StaticResource BoolToVisibility}}">
                                 <TextBlock Text="{Binding StateLabel}" FontSize="11" FontWeight="Bold" Foreground="#FF10121A" />
+                            </Border>
+                            <!-- お気に入りは左下に星 -->
+                            <Border HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="8" CornerRadius="11" Width="22" Height="22"
+                                    Background="#B310121A" ToolTip="お気に入り"
+                                    Visibility="{Binding IsFavorite, Converter={StaticResource BoolToVisibility}}">
+                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE735;" FontSize="12"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource Accent2Brush}" />
                             </Border>
                             <!-- ぼかしている作品は、右上に年齢区分を出す -->
                             <Border HorizontalAlignment="Right" VerticalAlignment="Top" Margin="8" CornerRadius="6" Padding="6,2"
@@ -465,6 +486,7 @@
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom">
                     <TextBlock Text="{Binding SelectedNav.Label}" FontSize="28" FontWeight="Bold" />
@@ -505,8 +527,95 @@
                          Visibility="{Binding IsGalleryPage, Converter={StaticResource BoolToVisibility}}"
                          Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged, Delay=200}" />
 
+                <!-- 絞り込みバー（§5.3）: お気に入り・年齢区分・タグ（含む／除く）。ボタンを押すと下にメニューを開く -->
+                <WrapPanel Grid.Row="2" Margin="0,10,0,0" Orientation="Horizontal"
+                           Visibility="{Binding IsGalleryPage, Converter={StaticResource BoolToVisibility}}">
+                    <Button Style="{StaticResource FilterButton}" Command="{Binding ToggleFavoritesOnlyCommand}" Tag="{Binding FavoritesOnly}">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE735;" Foreground="{StaticResource Accent2Brush}" VerticalAlignment="Center" />
+                            <TextBlock Margin="6,0,0,0" Text="お気に入りのみ" />
+                        </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource FilterButton}" Click="OnDropDownClick" Tag="{Binding IsAgeFiltered}">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="{Binding AgeFilterLabel}" />
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE70D;" FontSize="9" Margin="8,0,0,0" VerticalAlignment="Center" />
+                        </StackPanel>
+                        <Button.ContextMenu>
+                            <ContextMenu Style="{StaticResource DarkContextMenu}">
+                                <MenuItem Header="表示する年齢区分" IsEnabled="False" />
+                                <MenuItem Header="未分類" IsCheckable="True" StaysOpenOnClick="True" IsChecked="{Binding ShowUnrated}" />
+                                <MenuItem Header="一般" IsCheckable="True" StaysOpenOnClick="True" IsChecked="{Binding ShowGeneral}" />
+                                <MenuItem Header="R15" IsCheckable="True" StaysOpenOnClick="True" IsChecked="{Binding ShowR15}" />
+                                <MenuItem Header="R18" IsCheckable="True" StaysOpenOnClick="True" IsChecked="{Binding ShowR18}" />
+                            </ContextMenu>
+                        </Button.ContextMenu>
+                    </Button>
+                    <Button Style="{StaticResource FilterButton}" Click="OnDropDownClick" Tag="{Binding HasTagFilter}" IsEnabled="{Binding HasTags}"
+                            ToolTip="クリックするたびに 含む（＋）→ 除く（－）→ 指定なし と切り替わります">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8EC;" VerticalAlignment="Center" />
+                            <TextBlock Margin="6,0,0,0" Text="タグ" />
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE70D;" FontSize="9" Margin="8,0,0,0" VerticalAlignment="Center" />
+                        </StackPanel>
+                        <Button.ContextMenu>
+                            <ContextMenu Style="{StaticResource DarkContextMenu}" ItemsSource="{Binding TagFilters}" MaxHeight="420">
+                                <ContextMenu.ItemContainerStyle>
+                                    <Style TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}">
+                                        <Setter Property="StaysOpenOnClick" Value="True" />
+                                        <Setter Property="Header" Value="{Binding}" />
+                                        <Setter Property="CommandParameter" Value="{Binding}" />
+                                        <Setter Property="Command" Value="{Binding DataContext.CycleTagFilterCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                        <Setter Property="HeaderTemplate">
+                                            <Setter.Value>
+                                                <DataTemplate DataType="{x:Type vm:TagFilterRow}">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <TextBlock Text="{Binding StateMark}" Width="18" FontWeight="Bold" Foreground="{StaticResource Accent2Brush}" />
+                                                        <TextBlock Text="{Binding Name}" />
+                                                        <TextBlock Text="{Binding Count}" Margin="10,0,0,0" Foreground="{StaticResource MutedBrush}" />
+                                                    </StackPanel>
+                                                </DataTemplate>
+                                            </Setter.Value>
+                                        </Setter>
+                                    </Style>
+                                </ContextMenu.ItemContainerStyle>
+                            </ContextMenu>
+                        </Button.ContextMenu>
+                    </Button>
+                    <Button Style="{StaticResource FilterButton}" Command="{Binding ToggleTagMatchCommand}" Content="{Binding TagMatchLabel}"
+                            ToolTip="「含む」タグが複数あるとき: すべて含む作品か、どれかを含む作品か"
+                            Visibility="{Binding ShowTagMatch, Converter={StaticResource BoolToVisibility}}" />
+                    <ItemsControl ItemsSource="{Binding ActiveTagFilters}" VerticalAlignment="Center">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type vm:TagFilterRow}">
+                                <Border x:Name="Chip" Style="{StaticResource TagChip}" Margin="0,0,6,0" Background="{StaticResource AccentSoftBrush}" BorderBrush="{StaticResource AccentBrush}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="{Binding ChipText}" VerticalAlignment="Center" />
+                                        <Button Style="{StaticResource ChipRemoveButton}" ToolTip="この条件を外す" CommandParameter="{Binding}"
+                                                Command="{Binding DataContext.RemoveTagFilterCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                    </StackPanel>
+                                </Border>
+                                <DataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding IsExcluded}" Value="True">
+                                        <Setter TargetName="Chip" Property="Background" Value="{StaticResource Surface2Brush}" />
+                                        <Setter TargetName="Chip" Property="BorderBrush" Value="{StaticResource DangerBrush}" />
+                                    </DataTrigger>
+                                </DataTemplate.Triggers>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <Button Style="{StaticResource FilterButton}" Command="{Binding ClearFiltersCommand}" Content="絞り込みを解除"
+                            Foreground="{StaticResource MutedBrush}"
+                            Visibility="{Binding HasActiveFilter, Converter={StaticResource BoolToVisibility}}" />
+                </WrapPanel>
+
                 <!-- フォルダー画面のアドレスバー（エクスプローラーと同じく 戻る・進む・上へ ＋ パンくず） -->
-                <Border Grid.Row="2" Margin="0,12,0,0" CornerRadius="10" Background="{StaticResource Surface2Brush}"
+                <Border Grid.Row="3" Margin="0,12,0,0" CornerRadius="10" Background="{StaticResource Surface2Brush}"
                         BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" Padding="4"
                         Visibility="{Binding IsFolderMode, Converter={StaticResource BoolToVisibility}}">
                     <DockPanel>
@@ -592,9 +701,11 @@
                         </ListView.InputBindings>
                         <ListView.View>
                             <GridView ColumnHeaderContainerStyle="{StaticResource DarkHeader}">
+                                <GridViewColumn Header="★" Width="30" DisplayMemberBinding="{Binding FavoriteMark}" />
                                 <GridViewColumn Header="種類" Width="60" DisplayMemberBinding="{Binding KindLabel}" />
                                 <GridViewColumn Header="タイトル" Width="300" DisplayMemberBinding="{Binding Title}" />
                                 <GridViewColumn Header="作者" Width="130" DisplayMemberBinding="{Binding Author}" />
+                                <GridViewColumn Header="タグ" Width="160" DisplayMemberBinding="{Binding TagsText}" />
                                 <GridViewColumn Header="日付" Width="95" DisplayMemberBinding="{Binding DateText}" />
                                 <GridViewColumn Header="容量" Width="75" DisplayMemberBinding="{Binding SizeText}" />
                                 <GridViewColumn Header="状態" Width="70" DisplayMemberBinding="{Binding StateLabel}" />

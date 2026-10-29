@@ -21,6 +21,8 @@ public abstract partial class GalleryItem : ObservableObject
     public virtual bool IsFolder => false;
     public virtual string AgeLabel => "";
     public virtual string HandlingLabel => "";
+    public virtual string FavoriteMark => "";
+    public virtual string TagsText => "";
 
     [ObservableProperty]
     public partial bool IsSelected { get; set; }
@@ -125,7 +127,20 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
     public bool Matches(string text) =>
         Work.Title.Contains(text, StringComparison.CurrentCultureIgnoreCase)
         || Path.GetFileName(Work.SourcePath).Contains(text, StringComparison.CurrentCultureIgnoreCase)
-        || Work.Facts.Any(f => f.Value.Contains(text, StringComparison.CurrentCultureIgnoreCase));
+        || Work.Facts.Any(f => f.Value.Contains(text, StringComparison.CurrentCultureIgnoreCase))
+        || Work.Tags.Any(t => t.Contains(text, StringComparison.CurrentCultureIgnoreCase));
+
+    /// <summary>付けたタグのキー（絞り込み用。表記の揺れをそろえたもの）。</summary>
+    public IReadOnlySet<string> TagKeys => _tagKeys ??= Work.Tags.Select(TagNames.Key).ToHashSet(StringComparer.Ordinal);
+    private HashSet<string>? _tagKeys;
+
+    public bool IsFavorite => Work.IsFavorite;
+    public override string FavoriteMark => Work.IsFavorite ? "★" : "";
+    public string FavoriteMenuText => Work.IsFavorite ? "お気に入りから外す" : "お気に入りに追加";
+
+    /// <summary>リストの「タグ」列とカードのツールチップ。</summary>
+    public override string TagsText => string.Join("、", Work.Tags);
+    public bool HasTags => Work.Tags.Count > 0;
     public bool IsIconThumbnail => Work.ThumbnailMode == ThumbnailMode.Icon;
 
     /// <summary>リスト表示のグループ見出し（グループ化していなければ空）。</summary>

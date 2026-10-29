@@ -114,7 +114,7 @@ public sealed partial class NameParser
             : null;
 
     /// <summary>P20: タグの比較キー（全角半角・大文字小文字・前後の空白を揃える）。</summary>
-    public static string TagKey(string tag) => tag.Normalize(NormalizationForm.FormKC).Trim().ToLowerInvariant();
+    public static string TagKey(string tag) => TagNames.Key(tag);
 
     private void ParseAncestor(string folder, bool isParent, FactCollector facts)
     {

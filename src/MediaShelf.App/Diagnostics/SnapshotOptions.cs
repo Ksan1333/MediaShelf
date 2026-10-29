@@ -9,7 +9,8 @@ namespace MediaShelf.App.Diagnostics;
 /// [--card-size small|medium|large] [--group-by none|kind|folder|root] [--list]
 /// [--page サイドバーの項目名（例: 設定・フォルダー）] [--folder フォルダー画面で開く場所（最初のルートからの相対パス。"." はルートの一番上）]
 /// [--sort name|date|added|modified|size|kind] [--desc]
-/// [--dialog rename|rename-error|delete（--demo の作品で、右クリックから開く確認画面を描く）]
+/// [--dialog rename|rename-error|delete|tags（--demo の作品で、右クリックから開く確認画面を描く）]
+/// [--favorites（お気に入りだけ表示）] [--tag タグ名（そのタグを含む作品に絞り込む）]
 /// </summary>
 public sealed record SnapshotOptions(string OutputPath, int Width, int Height, double Scale, bool Demo = false)
 {
@@ -24,8 +25,10 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
     public string? Dialog { get; init; }
     public SortBy SortBy { get; init; } = SortBy.Name;
     public bool SortDescending { get; init; }
+    public bool FavoritesOnly { get; init; }
+    public string? Tag { get; init; }
 
-    public static readonly IReadOnlyList<string> Dialogs = ["rename", "rename-error", "delete"];
+    public static readonly IReadOnlyList<string> Dialogs = ["rename", "rename-error", "delete", "tags"];
 
     /// <summary>引数を解釈する。スナップショット指定がなければ options を null にして true を返す。</summary>
     public static bool TryParse(IReadOnlyList<string> args, out SnapshotOptions? options, out string? error)
@@ -35,23 +38,24 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
         string? output = null;
         int width = DefaultWidth, height = DefaultHeight;
         double scale = 1.0;
-        bool demo = false, list = false, desc = false;
+        bool demo = false, list = false, desc = false, favorites = false;
         var sortBy = SortBy.Name;
         var cardSize = CardSize.Medium;
         var groupBy = GroupBy.None;
-        string? page = null, folder = null, dialog = null;
+        string? page = null, folder = null, dialog = null, tag = null;
 
         for (var i = 0; i < args.Count; i++)
         {
             var name = args[i];
-            if (name is "--demo" or "--list" or "--desc")
+            if (name is "--demo" or "--list" or "--desc" or "--favorites")
             {
+                favorites |= name == "--favorites";
                 demo |= name == "--demo";
                 list |= name == "--list";
                 desc |= name == "--desc";
                 continue;
             }
-            if (name is not ("--render-snapshot" or "--size" or "--scale" or "--card-size" or "--group-by" or "--page" or "--folder" or "--dialog" or "--sort"))
+            if (name is not ("--render-snapshot" or "--size" or "--scale" or "--card-size" or "--group-by" or "--page" or "--folder" or "--dialog" or "--sort" or "--tag"))
                 continue;
 
             var value = i + 1 < args.Count ? args[++i] : null;
@@ -64,6 +68,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
                 "--page" => (page = value).Length > 0,
                 "--folder" => (folder = value) is not null,
                 "--dialog" => Dialogs.Contains(dialog = value),
+                "--tag" => (tag = value).Length > 0,
                 "--sort" => Enum.TryParse(value, ignoreCase: true, out sortBy) && Enum.IsDefined(sortBy),
                 _ => double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out scale) && scale is > 0 and <= 4,
             };
@@ -75,7 +80,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
         }
 
         if (output is not null)
-            options = new SnapshotOptions(Path.GetFullPath(output), width, height, scale, demo) { CardSize = cardSize, GroupBy = groupBy, List = list, Page = page, Folder = folder, Dialog = dialog, SortBy = sortBy, SortDescending = desc };
+            options = new SnapshotOptions(Path.GetFullPath(output), width, height, scale, demo) { CardSize = cardSize, GroupBy = groupBy, List = list, Page = page, Folder = folder, Dialog = dialog, SortBy = sortBy, SortDescending = desc, FavoritesOnly = favorites, Tag = tag };
         return true;
     }
 
