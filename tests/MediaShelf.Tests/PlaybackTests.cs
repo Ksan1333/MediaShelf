@@ -372,15 +372,25 @@ public sealed class PlaybackTests : IDisposable
 
     private static WorkRow Row(ShellViewModel shell, string title) => shell.Works.First(w => w.Title.Contains(title, StringComparison.Ordinal));
 
+    /// <summary>音声の作品を開く（メニューが出るだけで再生しない）→「続きから再生」（fromStart なら「最初から再生」）。</summary>
+    private static async Task<PlayerViewModel> PlayAudioAsync(ShellViewModel shell, WorkRow row, bool fromStart = false)
+    {
+        var before = shell.Player;
+        await shell.OpenCommand.ExecuteAsync(row);
+        var contents = Assert.IsType<WorkContentsViewModel>(shell.Contents);
+        Assert.Same(before, shell.Player); // 開いただけでは再生しない
+        (fromStart ? contents.PlayFromStartCommand : contents.ResumeCommand).Execute(null);
+        await WaitUntil(() => shell.Player is not null && !ReferenceEquals(shell.Player, before), "再生");
+        return shell.Player!;
+    }
+
     [Fact]
     public async Task Audio_PlaysInTheMiniPlayer_AndResumesFromTheSavedTrackAndPosition()
     {
         var (library, shell, _) = DemoShell();
         var row = Row(shell, "架空の音声作品");
 
-        await shell.OpenCommand.ExecuteAsync(row);
-
-        var player = Assert.IsType<PlayerViewModel>(shell.Player);
+        var player = await PlayAudioAsync(shell, row);
         Assert.True(shell.IsMiniPlayerVisible);
         Assert.False(shell.IsVideoOpen);
         Assert.Equal(2, player.Items.Count);
@@ -399,8 +409,17 @@ public sealed class PlaybackTests : IDisposable
         Assert.InRange(progress.PositionMs!.Value, 700, 1600);
 
         await shell.OpenCommand.ExecuteAsync(row);
+        Assert.Null(shell.Player); // 開いただけでは再生しない
+        Assert.Equal("02 おわり（2 曲目）の " + PlayerViewModel.Clock(progress.PositionMs.Value / 1000.0) + " から", shell.Contents!.ResumeText);
+        shell.Contents.ResumeCommand.Execute(null);
+        await WaitUntil(() => shell.Player is not null, "続きから再生");
         Assert.Equal(1, shell.Player!.Index);
         Assert.Contains("続きから", shell.StatusText);
+
+        // 最初から再生
+        shell.Contents.PlayFromStartCommand.Execute(null);
+        await WaitUntil(() => shell.Player is { Index: 0 }, "最初から再生");
+        Assert.Equal(0, shell.Player!.Index);
         shell.ClosePlayerCommand.Execute(null);
     }
 
@@ -410,9 +429,8 @@ public sealed class PlaybackTests : IDisposable
         var (_, shell, _) = DemoShell(new FakeFactory());
         var row = Row(shell, "架空の音声作品");
 
-        await shell.OpenCommand.ExecuteAsync(row);
-
-        var player = shell.Player!;
+        var player = await PlayAudioAsync(shell, row);
+        Assert.Null(shell.Contents!.ResumeText); // 初めてなら「再生」だけ
         Assert.Equal(["mp3 / 01 はじまり", "mp3 / 02 おわり"], player.Items.Select(i => i.Title)); // wav/ の同じ曲は流さない
         Assert.Same(row, player.Work); // ミニプレイヤーのサムネイル
         shell.ClosePlayerCommand.Execute(null);
@@ -427,9 +445,7 @@ public sealed class PlaybackTests : IDisposable
         Assert.Equal(ThumbnailMode.ZipFirstImage, row.Work.ThumbnailMode); // 中のイラスト
         Assert.Contains(row.Work.Facts, f => f.Value == "dlsite:RJ00000004"); // 番号は値として残る
 
-        await shell.OpenCommand.ExecuteAsync(row);
-
-        var player = shell.Player!;
+        var player = await PlayAudioAsync(shell, row);
         Assert.True(shell.IsMiniPlayerVisible);
         // 作品名のフォルダーは省く。wav は流さない
         Assert.Equal(["SEあり / mp3 / 01 おはよう", "SEあり / mp3 / 02 おやすみ", "SEなし / mp3 / 01 おはよう"], player.Items.Select(i => i.Title));
@@ -594,7 +610,7 @@ public sealed class PlaybackTests : IDisposable
         var video = shell.Player!;
         Assert.True(shell.IsVideoOpen);
 
-        await shell.OpenCommand.ExecuteAsync(Row(shell, "架空の音声作品"));
+        await PlayAudioAsync(shell, Row(shell, "架空の音声作品"));
 
         Assert.NotSame(video, shell.Player);
         Assert.True(factory.Created[0].IsDisposed); // 二重再生しない

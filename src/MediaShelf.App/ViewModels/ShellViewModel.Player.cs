@@ -51,7 +51,8 @@ public sealed partial class ShellViewModel
         _ => false,
     };
 
-    private async Task OpenPlayerAsync(WorkRow row)
+    /// <summary>作品の既定の曲の一覧を再生する。fromStart でなければ続きから。</summary>
+    private async Task OpenPlayerAsync(WorkRow row, bool fromStart = false)
     {
         var work = row.Work;
         var roots = _roots;
@@ -66,8 +67,8 @@ public sealed partial class ShellViewModel
             return;
         }
 
-        var index = Math.Clamp(progress?.Page ?? 0, 0, items.Count - 1);
-        var start = (progress?.PositionMs ?? 0) / 1000.0;
+        var index = fromStart ? 0 : Math.Clamp(progress?.Page ?? 0, 0, items.Count - 1);
+        var start = fromStart ? 0 : (progress?.PositionMs ?? 0) / 1000.0;
         if (!StartPlayer(row, items, index, start, i => i))
             return;
         StatusText = start > 0 || index > 0

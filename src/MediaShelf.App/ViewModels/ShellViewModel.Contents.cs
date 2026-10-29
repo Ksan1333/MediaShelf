@@ -38,14 +38,19 @@ public sealed partial class ShellViewModel
             return;
         var work = row.Work;
         var roots = _roots;
-        var (entries, error) = await Task.Run(() => _library.ListContents(work, roots));
+        var (entries, error, progress, playlist) = await Task.Run(() =>
+        {
+            var (list, reason) = _library.ListContents(work, roots);
+            return (list, reason, list is null ? null : _library.GetProgress(work), list is null ? null : _library.OpenPlaylist(work, roots).Items);
+        });
         if (entries is null)
         {
             StatusText = $"「{row.Title}」の中身を表示できません: {error}";
             return;
         }
-        var contents = new WorkContentsViewModel(row, entries);
+        var contents = new WorkContentsViewModel(row, entries) { ResumeText = ResumeText(progress, playlist) };
         contents.PlayRequested += (items, index) => _ = PlayFromContentsAsync(row, items, index);
+        contents.PlayWorkRequested += fromStart => _ = OpenPlayerAsync(row, fromStart);
         contents.CloseRequested += CloseContents;
         Contents = contents;
         MarkPlayingInContents();
@@ -53,6 +58,18 @@ public sealed partial class ShellViewModel
 
     [RelayCommand]
     private void CloseContents() => Contents = null;
+
+    /// <summary>「続きから再生」に添える文（「2 曲目 0:05 から」）。続きがなければ null（ボタンは「再生」だけ）。</summary>
+    private static string? ResumeText(WorkProgress? progress, IReadOnlyList<PlaylistItem>? playlist)
+    {
+        if (progress is null || playlist is not { Count: > 0 })
+            return null;
+        var index = Math.Clamp(progress.Page ?? 0, 0, playlist.Count - 1);
+        var seconds = (progress.PositionMs ?? 0) / 1000.0;
+        if (index == 0 && seconds < 1)
+            return null;
+        return $"{playlist[index].Name}（{index + 1} 曲目）の {PlayerViewModel.Clock(seconds)} から";
+    }
 
     /// <summary>中身の画面で選んだ曲を流す。続きからの番号は、作品の既定の曲の一覧での番号に直す。</summary>
     private async Task PlayFromContentsAsync(WorkRow row, IReadOnlyList<PlaylistItem> items, int index)

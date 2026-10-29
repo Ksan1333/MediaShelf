@@ -14,6 +14,16 @@ public partial class WorkContentsView : UserControl
 
     private WorkContentsViewModel? Contents => DataContext as WorkContentsViewModel;
 
+    /// <summary>まわりの暗い所をクリックしたら閉じる（ダイアログの中のクリックは閉じない）。</summary>
+    private void OnBackdropClick(object sender, MouseButtonEventArgs e)
+    {
+        if (ReferenceEquals(e.OriginalSource, Backdrop) && Contents is { } contents)
+        {
+            contents.CloseCommand.Execute(null);
+            e.Handled = true;
+        }
+    }
+
     /// <summary>選んだ画像・テキストを右に出す。</summary>
     private void OnSelectedItemChanged(object sender, RoutedPropertyChangedEventArgs<object> e)
     {

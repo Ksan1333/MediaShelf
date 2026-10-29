@@ -114,6 +114,21 @@ public sealed partial class WorkContentsViewModel : ObservableObject
 
     public event Action? CloseRequested;
 
+    /// <summary>作品の既定の曲の一覧を再生してほしい（true なら最初から、false なら続きから）。</summary>
+    public event Action<bool>? PlayWorkRequested;
+
+    /// <summary>続きの場所（「02 おやすみ（2 曲目）の 0:05 から」）。なければ null。</summary>
+    public string? ResumeText { get; init; }
+
+    public bool CanResume => ResumeText is not null;
+
+    /// <summary>続きから再生（続きがなければ最初から）。</summary>
+    [RelayCommand]
+    private void Resume() => PlayWorkRequested?.Invoke(!CanResume);
+
+    [RelayCommand]
+    private void PlayFromStart() => PlayWorkRequested?.Invoke(true);
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasPreview))]
     public partial BitmapSource? PreviewImage { get; private set; }

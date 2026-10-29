@@ -224,6 +224,7 @@ public sealed partial class ShellViewModel : ObservableObject
 
     public string GroupByLabel => GroupBy switch
     {
+        GroupBy.Auto => "おまかせ",
         GroupBy.Kind => "種類",
         GroupBy.Folder => "フォルダー",
         GroupBy.Root => "ルート",
@@ -502,6 +503,9 @@ public sealed partial class ShellViewModel : ObservableObject
 
     private bool IsGrouped => GroupBy != GroupBy.None && !IsFolderMode;
 
+    /// <summary>実際に使っているグループの基準（おまかせで種類が混ざっていれば Kind）。</summary>
+    private GroupBy _effectiveGroupBy;
+
     partial void OnItemsChanged(IReadOnlyList<GalleryItem> oldValue, IReadOnlyList<GalleryItem> newValue)
     {
         // 一覧が変わったら（検索・絞り込み・移動）、起点以外の選択を外す
@@ -573,7 +577,7 @@ public sealed partial class ShellViewModel : ObservableObject
             {
                 var items = group.ToList();
                 var collapsed = _collapsedGroups.Contains(group.Key);
-                rows.Add(new GroupHeaderRow(group.Key, items.Count, collapsed, GroupBy == GroupBy.Kind ? items[0].Kind : null));
+                rows.Add(new GroupHeaderRow(group.Key, items.Count, collapsed, _effectiveGroupBy == GroupBy.Kind ? items[0].Kind : null));
                 if (!collapsed)
                     AddCardRows(rows, items, columns);
             }
@@ -590,15 +594,22 @@ public sealed partial class ShellViewModel : ObservableObject
     /// <summary>絞り込み結果をグループ順に並べ替える。グループ内は並べ替えの設定の順のまま（安定な並べ替え）。</summary>
     private void ApplyGrouping()
     {
-        foreach (var row in _filtered)
-            row.GroupLabel = GroupBy switch
-            {
-                GroupBy.Kind => row.KindLabel,
-                GroupBy.Root => row.RootName,
-                GroupBy.Folder => row.LocationLabel,
-                _ => "",
-            };
-        Works = IsFolderMode ? _filtered.ToList() : GroupBy switch
+        // おまかせ: 種類が混ざっていれば種類で、1 つの種類ならシリーズ・親フォルダー・ゲームの種類でまとめる
+        _effectiveGroupBy = GroupBy == GroupBy.Auto && AutoGrouping.IsMixed(_filtered) ? GroupBy.Kind : GroupBy;
+        if (_effectiveGroupBy == GroupBy.Auto && !IsFolderMode)
+            AutoGrouping.Assign(_filtered);
+        else
+        {
+            foreach (var row in _filtered)
+                row.GroupLabel = _effectiveGroupBy switch
+                {
+                    GroupBy.Kind => row.KindLabel,
+                    GroupBy.Root => row.RootName,
+                    GroupBy.Folder => row.LocationLabel,
+                    _ => "",
+                };
+        }
+        Works = IsFolderMode ? _filtered.ToList() : _effectiveGroupBy switch
         {
             GroupBy.None => _filtered.ToList(),
             GroupBy.Kind => _filtered.OrderBy(r => Array.IndexOf(KindOrder, r.Kind)).ToList(),
@@ -990,7 +1001,8 @@ public sealed partial class ShellViewModel : ObservableObject
     }
 
     /// <summary>
-    /// 開く: マンガ・画像はアプリ内のビューア（P2-1）、動画・音声はアプリ内のプレイヤー（P2-3）、ゲームは起動（P2-4）、それ以外は既定のアプリ。
+    /// 開く: マンガ・画像はアプリ内のビューア（P2-1）、動画はアプリ内のプレイヤー（P2-3）、
+    /// 音声は中身のメニュー（まだ再生しない。2026-10-29 ユーザー希望）、ゲームは起動（P2-4）、それ以外は既定のアプリ。
     /// </summary>
     [RelayCommand]
     private async Task OpenAsync(WorkRow? row)
@@ -999,6 +1011,8 @@ public sealed partial class ShellViewModel : ObservableObject
             return;
         if (CanOpenInApp(row.Work))
             await OpenViewerAsync(row);
+        else if (CanPlay(row.Work) && HasContents(row.Work))
+            await ShowContentsAsync(row);
         else if (CanPlay(row.Work))
             await OpenPlayerAsync(row);
         else if (row.Work.Kind == MediaKind.Game && _games is not null)

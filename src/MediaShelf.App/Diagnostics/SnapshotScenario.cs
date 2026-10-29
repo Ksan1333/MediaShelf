@@ -99,9 +99,11 @@ public static class SnapshotScenario
                 return;
             }
             if (options.Open is { } open)
-                OpenViewer(shell, open, options.OpenNext);
+                OpenViewer(shell, open, options.OpenNext, options.Play);
             if (options.Contents is { } file)
                 ShowContents(shell, file);
+            else if (options.Play)
+                shell.CloseContentsCommand.Execute(null);
             SnapshotRenderer.RenderToPng(new ShellView { DataContext = shell }, options.Width, options.Height, options.Scale, options.OutputPath);
             // 映像の部分は画面画像に写らない（mpv が別のウィンドウに描く）ので、mpv が書き出したコマを隣に保存する（§7.3）
             if (shell.Player is { IsVideo: true } video)
@@ -117,13 +119,20 @@ public static class SnapshotScenario
 
     /// <summary>
     /// タイトルに open を含む作品をアプリ内で開く。ビューアはページを読み終えるまで待つ（next ページ送る）。
-    /// プレイヤーは読み込みを待ち、next 秒の位置で一時停止する。
+    /// プレイヤーは読み込みを待ち、next 秒の位置で一時停止する。音声はメニューが出るだけなので、play なら「続きから再生」を押す。
     /// </summary>
-    private static void OpenViewer(ShellViewModel shell, string open, int next)
+    private static void OpenViewer(ShellViewModel shell, string open, int next, bool play)
     {
         var row = shell.Works.FirstOrDefault(w => w.Title.Contains(open, StringComparison.Ordinal))
             ?? throw new InvalidOperationException("--open の作品が一覧にありません: " + open);
         Wait(shell.OpenCommand.ExecuteAsync(row));
+        if (shell.Contents is { } menu && shell.Player is null)
+        {
+            if (!play)
+                return; // メニューだけの画面
+            menu.ResumeCommand.Execute(null);
+            WaitUntil(() => shell.Player is not null);
+        }
         if (shell.Player is { } player)
         {
             WaitUntil(() => !player.IsLoading);
@@ -141,11 +150,14 @@ public static class SnapshotScenario
         Wait(viewer.LoadTask);
     }
 
-    /// <summary>再生中の作品の中身の画面を出し、名前に file を含むファイルを選んでプレビューする。</summary>
+    /// <summary>開いた（再生中の）作品の中身の画面を出し、名前に file を含むファイルを選んでプレビューする。</summary>
     private static void ShowContents(ShellViewModel shell, string file)
     {
-        var row = shell.PlayingWork ?? throw new InvalidOperationException("--contents には --open で音声の作品を開く必要があります");
-        Wait(shell.ShowContentsCommand.ExecuteAsync(row));
+        if (shell.Contents is null)
+        {
+            var row = shell.PlayingWork ?? throw new InvalidOperationException("--contents には --open で音声の作品を開く必要があります");
+            Wait(shell.ShowContentsCommand.ExecuteAsync(row));
+        }
         var contents = shell.Contents ?? throw new InvalidOperationException("中身を表示できませんでした: " + shell.StatusText);
         if (file.Length > 0 && contents.AllNodes.FirstOrDefault(n => !n.IsFolder && n.Name.Contains(file, StringComparison.Ordinal)) is { } node)
         {

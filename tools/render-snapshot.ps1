@@ -1,13 +1,14 @@
 ﻿# アプリの画面をウィンドウ表示なしで PNG に書き出す（仕様 §7.3）。
 # 例: .\tools\render-snapshot.ps1 docs\devlog\img\2026-10-28-p0-shell.png -Size 1280x800 -Scale 1.0 [-Demo]
 # -Demo: 一時フォルダーに架空ライブラリを作って走査し、その一覧を描く（ユーザーの DB には触れない）
-# -CardSize small|medium|large / -GroupBy none|kind|folder|root / -List: 表示設定を指定して描く
+# -CardSize small|medium|large / -GroupBy none|kind|folder|root|auto / -List: 表示設定を指定して描く
 # -Page 設定 / -Page フォルダー -Folder 40_voice: サイドバーの項目（とフォルダー画面の場所）を指定して描く
 # -Sort size -Descending: 並べ替えを指定して描く（name|date|added|modified|size|kind）
 # -Demo -Dialog rename|rename-error|delete|tags: 右クリックの名前の変更・削除・タグの編集で出る画面だけを描く（ファイルは変えない）
 # -Favorites / -Tag 名前: お気に入りだけ・そのタグを含む作品に絞り込んで描く
 # -Open タイトルの一部 [-OpenNext N]: その作品をアプリ内で開いた画面（ビューアは N 回ページを送る。動画・音声は N 秒の位置で一時停止し、動画は mpv が書き出したコマを *.frame.png に保存する）
 # -Contents ファイル名の一部: -Open で開いた音声の作品の中身の画面を出し、そのファイルを選ぶ（'' なら選ばない）
+# -Play: -Open の音声の作品はメニューが出るだけなので、「続きから再生」を押して再生する（-Contents がなければメニューを閉じる）
 # -Dialog game-exe: ゲームの「起動する EXE を選ぶ…」の画面
 # -Multi: 架空ライブラリの 3 作品を選んだ状態（-Dialog tags / delete でまとめた編集・削除の画面）。-Dialog tag-merge|tag-rename-error: タグ画面の統合・名前の変更
 # 注意: Windows PowerShell 5.1 で日本語を正しく読むため、このファイルは UTF-8（BOM 付き）で保存する。
@@ -18,7 +19,7 @@ param(
     [string] $Configuration = 'Release',
     [switch] $Demo,
     [ValidateSet('small', 'medium', 'large')] [string] $CardSize = 'medium',
-    [ValidateSet('none', 'kind', 'folder', 'root')] [string] $GroupBy = 'none',
+    [ValidateSet('none', 'kind', 'folder', 'root', 'auto')] [string] $GroupBy = 'none',
     [switch] $List,
     [string] $Page,
     [string] $Folder,
@@ -30,7 +31,8 @@ param(
     [switch] $Multi,
     [string] $Open,
     [int] $OpenNext = 0,
-    [string] $Contents
+    [string] $Contents,
+    [switch] $Play
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -51,6 +53,7 @@ $arguments += @('--sort', $Sort)
 if ($Descending) { $arguments += '--desc' }
 if ($Favorites) { $arguments += '--favorites' }
 if ($Multi) { $arguments += '--multi' }
+if ($Play) { $arguments += '--play' }
 if ($Open) { $arguments += @('--open', "`"$Open`"") }
 if ($OpenNext -gt 0) { $arguments += @('--open-next', $OpenNext) }
 if ($Tag) { $arguments += @('--tag', "`"$Tag`"") }

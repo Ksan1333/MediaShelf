@@ -36,6 +36,14 @@ public sealed class GalleryViewTests : IDisposable
         return shell;
     }
 
+    /// <summary>まとめずに並べる（既定は「おまかせ」でまとめる）。</summary>
+    private ShellViewModel Ungrouped()
+    {
+        var shell = Shell();
+        shell.GroupBy = GroupBy.None;
+        return shell;
+    }
+
     [Fact]
     public void GroupByKind_AddsHeadersInNavigationOrder()
     {
@@ -89,10 +97,99 @@ public sealed class GalleryViewTests : IDisposable
         Assert.Equal(labels.Count, labels.Distinct().Count());
     }
 
+    // ---- おまかせ（既定）----
+
+    private static List<(string Label, List<string> Titles)> Groups(ShellViewModel shell)
+    {
+        var groups = new List<(string, List<string>)>();
+        foreach (var row in shell.Rows)
+        {
+            if (row is GroupHeaderRow header)
+                groups.Add((header.Label, []));
+            else
+                groups[^1].Item2.AddRange(((CardRow)row).Items.OfType<WorkRow>().Select(w => w.Title));
+        }
+        return groups;
+    }
+
+    private static void Show(ShellViewModel shell, string nav) => shell.SelectedNav = shell.NavItems.Single(n => n.Label == nav);
+
+    [Fact]
+    public void Auto_IsTheDefault_AndGroupsMixedKindsByKind()
+    {
+        var shell = Shell();
+        Assert.Equal(GroupBy.Auto, shell.GroupBy);
+        Assert.Equal("おまかせ", shell.GroupByLabel);
+
+        Assert.Equal(["動画", "マンガ", "音声", "ゲーム", "写真", "混在"], Groups(shell).Select(g => g.Label));
+    }
+
+    [Fact]
+    public void Auto_GroupsGamesIntoExeFlashAndZip()
+    {
+        var shell = Shell();
+        Show(shell, "ゲーム");
+
+        var groups = Groups(shell).ToDictionary(g => g.Label, g => g.Titles);
+        Assert.Equal(
+            new[] { AutoGrouping.ExeGames, AutoGrouping.FlashGames, AutoGrouping.ZipGames }.Order(StringComparer.Ordinal),
+            groups.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal(2, groups[AutoGrouping.ExeGames].Count);
+        Assert.Equal(2, groups[AutoGrouping.FlashGames].Count);
+        Assert.Single(groups[AutoGrouping.ZipGames]);
+    }
+
+    [Fact]
+    public void Auto_GroupsSeriesByName_AndTheRestByParentFolder()
+    {
+        var shell = Shell();
+        Show(shell, "マンガ");
+        var manga = Groups(shell).ToDictionary(g => g.Label, g => g.Titles);
+        Assert.Equal(2, manga["架空のまんが"].Count); // 202401 … 第1巻 / 202402 … 第2巻
+        Assert.Contains(manga, g => g.Key == "架空作者 (架空サークル)"); // シリーズでない画集は親フォルダー
+
+        Show(shell, "動画");
+        Assert.Equal(["架空アニメ - 01", "架空アニメ - 02"], Groups(shell).Single(g => g.Label == "架空アニメ").Titles);
+
+        Show(shell, "画像");
+        var photos = Groups(shell).ToDictionary(g => g.Label, g => g.Titles);
+        Assert.Contains("@camera", photos.Keys); // 画像は連番ではまとめず親フォルダー
+    }
+
+    [Theory]
+    [InlineData("架空アニメ - 01", "架空アニメ")]
+    [InlineData("架空アニメ 第12話", "架空アニメ")]
+    [InlineData("架空のまんが 第2巻", "架空のまんが")]
+    [InlineData("202401 架空のまんが 第1巻", "架空のまんが")]
+    [InlineData("Fictional Show Vol.3", "Fictional Show")]
+    [InlineData("Fictional Show S1 Ep 05", "Fictional Show S1")]
+    [InlineData("架空の物語 #4", "架空の物語")]
+    [InlineData("架空の物語 (2)", "架空の物語")]
+    [InlineData("架空の物語 後編", "架空の物語")]
+    [InlineData("架空の物語_03", "架空の物語")]
+    [InlineData("RJ01234567", "RJ01234567")] // 番号は話数ではない
+    [InlineData("架空の作品 20240105", "架空の作品 20240105")] // 4 桁を超える数字は日付・品番
+    [InlineData("A 1", "A 1")] // 残りが短すぎる
+    public void SeriesKey_StripsEpisodeAndVolumeMarkers(string title, string expected) =>
+        Assert.Equal(expected, AutoGrouping.SeriesKey(title));
+
+    [Fact]
+    public void Settings_WithoutGroupingVersion_TurnTheOldDefaultNoneIntoAuto_ButKeepAnExplicitChoice()
+    {
+        var old = _temp.WriteFile(@"data\old.json", """{ "GroupBy": "None" }""");
+        Assert.Equal(GroupBy.Auto, new ViewSettingsStore(old).Load().GroupBy);
+        var oldKind = _temp.WriteFile(@"data\old-kind.json", """{ "GroupBy": "Kind" }""");
+        Assert.Equal(GroupBy.Kind, new ViewSettingsStore(oldKind).Load().GroupBy);
+
+        var path = _temp.Combine("data", "settings.json");
+        Shell(new ViewSettingsStore(path)).GroupBy = GroupBy.None;
+        Assert.Equal(GroupBy.None, new ViewSettingsStore(path).Load().GroupBy); // 選び直した「なし」はそのまま
+    }
+
     [Fact]
     public void ListView_IsGroupedOnlyWhenGrouping()
     {
-        var shell = Shell();
+        var shell = Ungrouped();
         Assert.Null(shell.ListItems); // カード表示のときは作らない
         shell.ShowListCommand.Execute(null);
         Assert.Empty(((ListCollectionView)shell.ListItems!).GroupDescriptions);
@@ -107,7 +204,7 @@ public sealed class GalleryViewTests : IDisposable
     [Fact]
     public void GroupingNone_RestoresTitleOrder()
     {
-        var shell = Shell();
+        var shell = Ungrouped();
         var original = shell.Works.Select(w => w.Work.Id).ToList();
 
         shell.GroupBy = GroupBy.Kind;
@@ -274,7 +371,7 @@ public sealed class GalleryViewTests : IDisposable
     [Fact]
     public void SortBySize_Descending_AndBackToName()
     {
-        var shell = Shell();
+        var shell = Ungrouped();
         var byName = shell.Works.Select(w => w.Work.Id).ToList();
 
         shell.SetSortByCommand.Execute(SortBy.Size);
@@ -292,7 +389,7 @@ public sealed class GalleryViewTests : IDisposable
     [Fact]
     public void SortByDate_PutsUndatedLast_InBothDirections()
     {
-        var shell = Shell();
+        var shell = Ungrouped();
         foreach (var descending in new[] { false, true })
         {
             shell.SortDescending = descending;

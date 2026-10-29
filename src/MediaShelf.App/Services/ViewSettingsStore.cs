@@ -8,8 +8,8 @@ namespace MediaShelf.App.Services;
 /// <summary>カードの大きさ（エクスプローラーの大・中・小アイコンに相当）。</summary>
 public enum CardSize { Small, Medium, Large }
 
-/// <summary>一覧のグループ化の基準。</summary>
-public enum GroupBy { None, Kind, Folder, Root }
+/// <summary>一覧のグループ化の基準。Auto は「おまかせ」（シリーズ・親フォルダー・ゲームの種類。AutoGrouping）。</summary>
+public enum GroupBy { None, Kind, Folder, Root, Auto }
 
 /// <summary>並べ替えの基準（§5.3。最終利用日はアプリ内で開けるようになってから）。</summary>
 public enum SortBy { Name, Date, Added, Modified, Size, Kind }
@@ -26,7 +26,7 @@ public enum BlurStrength { Weak, Medium, Strong }
 /// </summary>
 public sealed record ViewSettings(
     CardSize CardSize = CardSize.Medium,
-    GroupBy GroupBy = GroupBy.None,
+    GroupBy GroupBy = GroupBy.Auto,
     bool IsGridView = true,
     bool BlurEnabled = true,
     AgeRating BlurFrom = AgeRating.R18,
@@ -37,7 +37,15 @@ public sealed record ViewSettings(
     bool ReaderSpread = true,
     bool ReaderRightToLeft = true,
     bool ReaderCoverAlone = true,
-    double PlayerVolume = 100);
+    double PlayerVolume = 100,
+    int GroupingVersion = ViewSettings.CurrentGroupingVersion)
+{
+    /// <summary>
+    /// 1: 「おまかせ」のグループを足した版（v0.14.0）。それより前の設定ファイルの「なし」は、
+    /// ユーザーが選んだものではなく当時の既定なので、1 回だけ「おまかせ」に変える（2026-10-29 ユーザー希望）。
+    /// </summary>
+    public const int CurrentGroupingVersion = 1;
+}
 
 /// <summary>表示設定を JSON ファイルに保存する。読めない・壊れている場合は既定値を使う。</summary>
 public sealed class ViewSettingsStore(string path)
@@ -52,7 +60,14 @@ public sealed class ViewSettingsStore(string path)
     {
         try
         {
-            return File.Exists(path) ? JsonSerializer.Deserialize<ViewSettings>(File.ReadAllText(path), Options) ?? new() : new();
+            if (!File.Exists(path))
+                return new();
+            var text = File.ReadAllText(path);
+            var settings = JsonSerializer.Deserialize<ViewSettings>(text, Options) ?? new();
+            // 古い設定ファイル（GroupingVersion がない）の「なし」は当時の既定なので「おまかせ」にする
+            if (!text.Contains($"\"{nameof(ViewSettings.GroupingVersion)}\"", StringComparison.Ordinal))
+                settings = settings with { GroupBy = settings.GroupBy == GroupBy.None ? GroupBy.Auto : settings.GroupBy };
+            return settings;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
