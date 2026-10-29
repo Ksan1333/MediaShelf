@@ -1,0 +1,291 @@
+using System.Collections.ObjectModel;
+using System.IO;
+using System.Text;
+using System.Windows.Media.Imaging;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using MediaShelf.App.Services;
+using MediaShelf.Core.Model;
+
+namespace MediaShelf.App.ViewModels;
+
+/// <summary>作品の中身の画面の 1 行（フォルダーかファイル）。</summary>
+public sealed partial class ContentNode : ObservableObject
+{
+    public ContentNode(string name, ContentNode? parent, ContentEntry? entry = null)
+    {
+        Name = name;
+        Parent = parent;
+        Entry = entry;
+    }
+
+    public string Name { get; }
+
+    public ContentNode? Parent { get; }
+
+    /// <summary>ファイルなら中身。フォルダーなら null。</summary>
+    public ContentEntry? Entry { get; }
+
+    public ObservableCollection<ContentNode> Children { get; } = [];
+
+    public bool IsFolder => Entry is null;
+
+    public bool IsAudio => Entry?.Category == FileCategory.Audio;
+
+    public bool IsPlayable => Entry?.Category is FileCategory.Audio or FileCategory.Video;
+
+    public bool IsImage => Entry?.Category == FileCategory.Image;
+
+    /// <summary>曲の入ったフォルダー（「このフォルダーを再生」を出す）。</summary>
+    public bool CanPlayFolder => IsFolder && Descendants().Any(n => n.IsAudio);
+
+    public bool IsText => Entry is { } entry && WorkContentsViewModel.IsTextFile(entry.RelativePath);
+
+    /// <summary>Segoe Fluent Icons の文字。</summary>
+    public string Glyph => Entry?.Category switch
+    {
+        null => "",
+        FileCategory.Audio => "",
+        FileCategory.Video => "",
+        FileCategory.Image => "",
+        FileCategory.Pdf => "",
+        _ when IsText => "",
+        _ => "",
+    };
+
+    /// <summary>フォルダーは「12 曲」など中の数、ファイルは大きさ。</summary>
+    public string Detail => Entry is { } entry ? WorkRow.FormatSize(entry.SizeBytes) : FolderDetail();
+
+    [ObservableProperty]
+    public partial bool IsExpanded { get; set; }
+
+    [ObservableProperty]
+    public partial bool IsSelected { get; set; }
+
+    /// <summary>今再生している曲。</summary>
+    [ObservableProperty]
+    public partial bool IsCurrent { get; set; }
+
+    public IEnumerable<ContentNode> Descendants() => Children.SelectMany(c => c.Descendants().Prepend(c));
+
+    private string FolderDetail()
+    {
+        var files = Descendants().Where(n => !n.IsFolder).ToList();
+        var audio = files.Count(n => n.IsAudio);
+        return audio > 0 ? $"{audio} 曲" : $"{files.Count} 個";
+    }
+}
+
+/// <summary>
+/// 作品の中身の画面（DLsite のように、作品の中のフォルダーとファイルを木で見せる）。音声の作品で使う。
+/// 曲を選ぶと、その曲が入っているフォルダーの曲だけを順に再生する（SEあり / SEなし などを混ぜない）。
+/// 画像・テキストは右にプレビューする（ZIP の中も展開せずに読む）。ファイルは変えない。
+/// </summary>
+public sealed partial class WorkContentsViewModel : ObservableObject
+{
+    private const long MaxImageBytes = 64L * 1024 * 1024;
+    private const long MaxTextBytes = 2L * 1024 * 1024;
+    private static readonly string[] TextExtensions = [".txt", ".md", ".log", ".csv", ".ini", ".nfo"];
+
+    private readonly Func<ContentEntry, long, byte[]?> _read;
+    private int _previewVersion;
+
+    public WorkContentsViewModel(WorkRow work, IReadOnlyList<ContentEntry> entries, Func<ContentEntry, long, byte[]?>? read = null)
+    {
+        Work = work;
+        _read = read ?? LibraryService.ReadContent;
+        Roots = Build(entries);
+        // 最初は曲の入ったフォルダーまで開いておく
+        foreach (var node in Roots.SelectMany(r => r.Descendants().Prepend(r)).Where(n => n.IsAudio))
+            ExpandTo(node);
+        PreviewTitle = "";
+    }
+
+    public WorkRow Work { get; }
+
+    public string Title => Work.Title;
+
+    public IReadOnlyList<ContentNode> Roots { get; }
+
+    public IEnumerable<ContentNode> AllNodes => Roots.SelectMany(r => r.Descendants().Prepend(r));
+
+    /// <summary>曲（動画）を選んだ。曲の一覧と、何番目から再生するか。</summary>
+    public event Action<IReadOnlyList<PlaylistItem>, int>? PlayRequested;
+
+    public event Action? CloseRequested;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasPreview))]
+    public partial BitmapSource? PreviewImage { get; private set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasPreview))]
+    public partial string? PreviewText { get; private set; }
+
+    [ObservableProperty]
+    public partial string PreviewTitle { get; private set; }
+
+    public bool HasPreview => PreviewImage is not null || PreviewText is not null;
+
+    /// <summary>ダブルクリック・Enter: 曲は再生、画像・テキストはプレビュー、フォルダーは開く/閉じる。</summary>
+    [RelayCommand]
+    private async Task ActivateAsync(ContentNode? node)
+    {
+        if (node is null)
+            return;
+        if (node.IsFolder)
+            node.IsExpanded = !node.IsExpanded;
+        else if (node.IsPlayable)
+            Play(node);
+        else
+            await PreviewAsync(node);
+    }
+
+    /// <summary>フォルダーの曲を最初から再生する（中のフォルダーも含む。同じ曲の mp3 / wav は mp3）。</summary>
+    [RelayCommand]
+    private void PlayFolder(ContentNode? folder)
+    {
+        if (folder is null || !folder.IsFolder)
+            return;
+        var byPath = folder.Descendants().Where(n => n.IsAudio).ToDictionary(n => n.Entry!.RelativePath, StringComparer.OrdinalIgnoreCase);
+        var tracks = PlaylistOrder.PreferMp3(byPath.Keys).Order(NaturalStringComparer.Instance).Select(p => byPath[p]).ToList();
+        if (tracks.Count > 0)
+            PlayRequested?.Invoke(tracks.Select(Item).ToList(), 0);
+    }
+
+    [RelayCommand]
+    private void Close() => CloseRequested?.Invoke();
+
+    /// <summary>選んだ曲と同じフォルダーの曲（または動画）を順に並べ、その曲から再生する。</summary>
+    public void Play(ContentNode node)
+    {
+        var siblings = (node.Parent?.Children ?? (IEnumerable<ContentNode>)Roots)
+            .Where(n => n.IsPlayable && n.Entry!.Category == node.Entry!.Category)
+            .ToList();
+        PlayRequested?.Invoke(siblings.Select(Item).ToList(), siblings.IndexOf(node));
+    }
+
+    /// <summary>単一クリック: 画像・テキストならプレビューする。</summary>
+    public Task SelectAsync(ContentNode? node) =>
+        node is { IsFolder: false, IsPlayable: false } ? PreviewAsync(node) : Task.CompletedTask;
+
+    /// <summary>再生中の曲に印を付け、そのフォルダーを開く。</summary>
+    public void MarkCurrent(string? mediaPath)
+    {
+        foreach (var node in AllNodes)
+        {
+            var current = mediaPath is not null && node.Entry is { } entry && string.Equals(entry.MediaPath, mediaPath, StringComparison.OrdinalIgnoreCase);
+            node.IsCurrent = current;
+            if (current)
+                ExpandTo(node);
+        }
+    }
+
+    private async Task PreviewAsync(ContentNode node)
+    {
+        var entry = node.Entry!;
+        var version = ++_previewVersion;
+        PreviewTitle = node.Name;
+        if (node.IsImage)
+        {
+            var image = await Task.Run(() => _read(entry, MaxImageBytes) is { } bytes ? Decode(bytes) : null);
+            if (version != _previewVersion)
+                return;
+            (PreviewImage, PreviewText) = (image, image is null ? "この画像は表示できません" : null);
+        }
+        else if (node.IsText)
+        {
+            var text = await Task.Run(() => _read(entry, MaxTextBytes) is { } bytes ? DecodeText(bytes) : null);
+            if (version != _previewVersion)
+                return;
+            (PreviewImage, PreviewText) = (null, text ?? "大きすぎるか、読めないファイルです");
+        }
+        else
+        {
+            (PreviewImage, PreviewText) = (null, "このファイルは中身の画面では表示しません");
+        }
+    }
+
+    public static bool IsTextFile(string path) => TextExtensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>UTF-8（BOM あり・なし）・UTF-16（BOM）、どれでもなければ Shift_JIS として読む。</summary>
+    public static string DecodeText(byte[] bytes)
+    {
+        if (bytes.Length >= 2 && ((bytes[0] == 0xFF && bytes[1] == 0xFE) || (bytes[0] == 0xFE && bytes[1] == 0xFF)))
+            return new StreamReader(new MemoryStream(bytes), detectEncodingFromByteOrderMarks: true).ReadToEnd();
+        try
+        {
+            return new UTF8Encoding(false, throwOnInvalidBytes: true).GetString(bytes).TrimStart('﻿');
+        }
+        catch (DecoderFallbackException)
+        {
+            return ZipNames.NameEncoding.GetString(bytes);
+        }
+    }
+
+    private static BitmapSource? Decode(byte[] bytes)
+    {
+        try
+        {
+            var image = new BitmapImage();
+            image.BeginInit();
+            image.CacheOption = BitmapCacheOption.OnLoad;
+            image.DecodePixelWidth = 1600; // プレビューなので大きすぎる画像は縮めて読む
+            image.StreamSource = new MemoryStream(bytes);
+            image.EndInit();
+            image.Freeze();
+            return image;
+        }
+        catch (Exception ex) when (ex is NotSupportedException or FileFormatException or InvalidOperationException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    private static PlaylistItem Item(ContentNode node) =>
+        new(node.Entry!.MediaPath, Path.ChangeExtension(node.Entry.RelativePath, null).Replace("\\", " / ", StringComparison.Ordinal));
+
+    private static void ExpandTo(ContentNode node)
+    {
+        for (var parent = node.Parent; parent is not null; parent = parent.Parent)
+            parent.IsExpanded = true;
+    }
+
+    /// <summary>パスの一覧から木を作る。フォルダーが先、それぞれ自然順。</summary>
+    private static IReadOnlyList<ContentNode> Build(IReadOnlyList<ContentEntry> entries)
+    {
+        var top = new ContentNode("", null);
+        var folders = new Dictionary<string, ContentNode>(StringComparer.OrdinalIgnoreCase) { [""] = top };
+        ContentNode FolderOf(string path)
+        {
+            if (folders.TryGetValue(path, out var existing))
+                return existing;
+            var parent = FolderOf(Path.GetDirectoryName(path) ?? "");
+            var folder = new ContentNode(Path.GetFileName(path), parent == top ? null : parent);
+            parent.Children.Add(folder);
+            return folders[path] = folder;
+        }
+        foreach (var entry in entries)
+        {
+            var parent = FolderOf(Path.GetDirectoryName(entry.RelativePath) ?? "");
+            parent.Children.Add(new ContentNode(Path.GetFileName(entry.RelativePath), parent == top ? null : parent, entry));
+        }
+        Sort(top);
+        return top.Children.ToList();
+    }
+
+    private static void Sort(ContentNode folder)
+    {
+        var sorted = folder.Children
+            .OrderBy(n => n.IsFolder ? 0 : 1)
+            .ThenBy(n => n.Name, NaturalStringComparer.Instance)
+            .ToList();
+        folder.Children.Clear();
+        foreach (var child in sorted)
+        {
+            folder.Children.Add(child);
+            if (child.IsFolder)
+                Sort(child);
+        }
+    }
+}

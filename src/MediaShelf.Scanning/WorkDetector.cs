@@ -65,6 +65,10 @@ public static partial class WorkDetector
             MediaKind.Audio when work.Unit == WorkUnit.File && FileClassifier.Classify(work.SourcePath) == FileCategory.Archive
                 => Use(First(AssetRole.AudioTrack), ThumbnailMode.ZipFirstImage),
             MediaKind.Audio => Use(First(AssetRole.AudioTrack), ThumbnailMode.Shell),
+            // EXE のアイコン。SWF・画像のない Flash は種類のアイコン（SWF には Windows のアイコンがない）
+            MediaKind.Game when First(AssetRole.Image) is { } image && First(AssetRole.Executable) is { } main
+                && FileClassifier.Classify(main.RelativePath) == FileCategory.Flash => Use(image, ThumbnailMode.Image),
+            MediaKind.Game when First(AssetRole.Executable) is { } main && FileClassifier.Classify(main.RelativePath) == FileCategory.Flash => work,
             MediaKind.Game => Use(First(AssetRole.Executable), ThumbnailMode.Icon),
             _ => work,
         };
@@ -108,6 +112,11 @@ public static partial class WorkDetector
             kind = browserKind;
             reason = BrowserWorkReason;
         }
+        else if (IsFlashFolder(inner))
+        {
+            kind = MediaKind.Game;
+            reason = FlashFolderReason;
+        }
         else if (AudioWorkReason(inner) is { } audioReason)
         {
             kind = MediaKind.Audio;
@@ -141,6 +150,19 @@ public static partial class WorkDetector
     }
 
     public const string AudioZipReason = "音声の ZIP（展開せずに再生）";
+
+    public const string FlashFolderReason = "Flash（SWF）のフォルダー";
+
+    /// <summary>
+    /// SWF が直下に 1 つだけで、下のフォルダーにほかの SWF・EXE・動画・音声・ZIP・PDF がない（設定や画像だけの）フォルダーは、Flash のゲーム 1 作品。
+    /// SWF が複数ある・ほかの作品が入っているフォルダーはまとめず、SWF を 1 つずつ作品にする。
+    /// </summary>
+    private static bool IsFlashFolder(ScannedDirectory dir) =>
+        dir.Files.Count(f => f.Category == FileCategory.Flash) == 1
+        && CountRecursive(dir, FileCategory.Flash, int.MaxValue) == 1
+        && !dir.Files.Any(f => f.Category is FileCategory.Video or FileCategory.Audio or FileCategory.Archive or FileCategory.Pdf)
+        && !dir.Directories.Any(d => new[] { FileCategory.Executable, FileCategory.Video, FileCategory.Audio, FileCategory.Archive, FileCategory.Pdf }
+            .Any(c => CountRecursive(d, c, int.MaxValue) > 0));
 
     public const string BrowserWorkReason = "ブラウザで開く形式の作品（HTML と動画・音声のフォルダー）";
 
@@ -183,7 +205,7 @@ public static partial class WorkDetector
     private static void AddFileWorks(ScannedDirectory dir, List<WorkCandidate> output)
     {
         var consumed = new HashSet<ScannedFile>();
-        foreach (var primary in dir.Files.Where(f => f.Category is FileCategory.Video or FileCategory.Audio or FileCategory.Archive or FileCategory.Pdf))
+        foreach (var primary in dir.Files.Where(f => f.Category is FileCategory.Video or FileCategory.Audio or FileCategory.Archive or FileCategory.Pdf or FileCategory.Flash))
         {
             var stem = Path.GetFileNameWithoutExtension(primary.Name);
             var sidecars = dir.Files
@@ -220,6 +242,8 @@ public static partial class WorkDetector
                 return (MediaKind.Audio, AssetRole.AudioTrack, "音声ファイル（単体）", false);
             case FileCategory.Pdf:
                 return (MediaKind.Manga, AssetRole.BookPdf, "PDF", false);
+            case FileCategory.Flash:
+                return (MediaKind.Game, AssetRole.Executable, "Flash（SWF）", false);
         }
 
         return file.Zip switch
@@ -239,7 +263,7 @@ public static partial class WorkDetector
         FileCategory.Video => AssetRole.Video,
         FileCategory.Image when CoverPattern().IsMatch(Path.GetFileNameWithoutExtension(file.Name)) => AssetRole.Cover,
         FileCategory.Image => AssetRole.Image,
-        FileCategory.Executable => AssetRole.Executable,
+        FileCategory.Executable or FileCategory.Flash => AssetRole.Executable,
         FileCategory.Subtitle => AssetRole.Subtitle,
         FileCategory.Metadata => AssetRole.Metadata,
         _ => AssetRole.Attachment,

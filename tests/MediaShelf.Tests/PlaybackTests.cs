@@ -431,7 +431,10 @@ public sealed class PlaybackTests : IDisposable
 
         var player = shell.Player!;
         Assert.True(shell.IsMiniPlayerVisible);
-        Assert.Equal(["mp3 / 01 おはよう", "mp3 / 02 おやすみ"], player.Items.Select(i => i.Title)); // 作品名のフォルダーは省く。wav は流さない
+        // 作品名のフォルダーは省く。wav は流さない
+        Assert.Equal(["SEあり / mp3 / 01 おはよう", "SEあり / mp3 / 02 おやすみ", "SEなし / mp3 / 01 おはよう"], player.Items.Select(i => i.Title));
+        Assert.Equal(["SEあり / mp3", "SEあり / mp3", "SEなし / mp3"], player.Items.Select(i => i.Group)); // 曲の一覧はフォルダーで分ける
+        Assert.Equal("01 おはよう", player.Items[0].Name);
         await WaitUntil(() => !player.IsLoading && player.Duration > 2, "ZIP の中の 1 曲目");
         Assert.Null(player.Error);
         player.NextItem();
@@ -440,6 +443,118 @@ public sealed class PlaybackTests : IDisposable
         shell.ClosePlayerCommand.Execute(null);
         await shell.WhenProgressSaved();
         Assert.Equal(1, library.GetProgress(row.Work)!.Page);
+    }
+
+    // ---- 作品の中身の画面 ----
+
+    [Fact]
+    public async Task Contents_ShowTheFoldersInsideTheZip_AndPlayOnlyTheChosenFolder()
+    {
+        var (library, shell, _) = DemoShell(new FakeFactory());
+        var row = Row(shell, "架空のささやき");
+        Assert.True(row.HasContents);
+        Assert.False(Row(shell, "架空アニメ - 01").HasContents);
+
+        await shell.ShowContentsCommand.ExecuteAsync(row);
+
+        var contents = Assert.IsType<WorkContentsViewModel>(shell.Contents);
+        Assert.True(shell.IsContentsOpen);
+        // フォルダーが先、自然順。作品名のフォルダーは省く
+        Assert.Equal(["SEあり", "SEなし", "イラスト", "台本.txt"], contents.Roots.Select(n => n.Name));
+        var withSe = contents.Roots[0];
+        Assert.Equal(["mp3", "wav"], withSe.Children.Select(n => n.Name));
+        Assert.Equal("4 曲", withSe.Detail);
+        Assert.True(withSe.CanPlayFolder);
+        Assert.False(contents.Roots[2].CanPlayFolder); // イラストだけのフォルダー
+        Assert.True(withSe.Children[0].IsExpanded); // 曲のあるフォルダーは開いておく
+
+        // SEなし の曲を選ぶと、SEなし の曲だけを流す（SEあり と混ぜない）
+        var withoutSe = contents.Roots[1].Children[0].Children[0];
+        await contents.ActivateCommand.ExecuteAsync(withoutSe);
+        await WaitUntil(() => shell.Player is not null, "再生");
+        Assert.Equal(["SEなし / mp3 / 01 おはよう"], shell.Player!.Items.Select(i => i.Title));
+        Assert.True(withoutSe.IsCurrent);
+        Assert.True(shell.IsContentsOpen); // 再生しても中身の画面は開いたまま
+
+        // フォルダーを再生: SEあり の mp3 だけ（wav の同じ曲は流さない）。曲が変わると印も移る
+        contents.PlayFolderCommand.Execute(withSe);
+        await WaitUntil(() => shell.Player!.Items.Count == 2, "フォルダーの再生");
+        Assert.Equal(["SEあり / mp3 / 01 おはよう", "SEあり / mp3 / 02 おやすみ"], shell.Player!.Items.Select(i => i.Title));
+        shell.Player.NextItem();
+        Assert.True(withSe.Children[0].Children[1].IsCurrent);
+        Assert.False(withSe.Children[0].Children[0].IsCurrent);
+
+        // 続きからは作品の既定の一覧での番号で保存する（2 曲目 = 既定でも 2 曲目）
+        shell.ClosePlayerCommand.Execute(null);
+        await shell.WhenProgressSaved();
+        Assert.Equal(1, library.GetProgress(row.Work)!.Page);
+        Assert.All(contents.AllNodes, n => Assert.False(n.IsCurrent));
+
+        shell.CloseContentsCommand.Execute(null);
+        Assert.False(shell.IsContentsOpen);
+    }
+
+    [Fact]
+    public async Task Contents_PlayingAWavOnlyTrack_DoesNotOverwriteTheResumePoint()
+    {
+        var (library, shell, _) = DemoShell(new FakeFactory());
+        var row = Row(shell, "架空のささやき");
+        library.SaveProgress(row.Work, 2, 5_000);
+        await shell.ShowContentsCommand.ExecuteAsync(row);
+        var wav = shell.Contents!.Roots[0].Children[1].Children[0]; // SEあり/wav/01（既定の一覧にない）
+
+        await shell.Contents.ActivateCommand.ExecuteAsync(wav);
+        await WaitUntil(() => shell.Player is not null, "再生");
+        Assert.Equal(["SEあり / wav / 01 おはよう", "SEあり / wav / 02 おやすみ"], shell.Player!.Items.Select(i => i.Title));
+        shell.ClosePlayerCommand.Execute(null);
+        await shell.WhenProgressSaved();
+
+        var progress = library.GetProgress(row.Work)!;
+        Assert.Equal((2, 5_000L), (progress.Page, progress.PositionMs)); // 続きからはそのまま
+    }
+
+    [Fact]
+    public async Task Contents_PreviewImagesAndShiftJisTextInsideTheZip_WithoutExtracting()
+    {
+        var (library, shell, _) = DemoShell(new FakeFactory());
+        var row = Row(shell, "架空のささやき");
+        var zip = library.FullPathOf(row.Work, library.GetRoots())!;
+        var before = File.ReadAllBytes(zip);
+        var files = Directory.GetFileSystemEntries(_temp.Path, "*", SearchOption.AllDirectories).Length;
+        await shell.ShowContentsCommand.ExecuteAsync(row);
+        var contents = shell.Contents!;
+
+        await contents.SelectAsync(contents.Roots[3]); // 台本.txt（Shift_JIS）
+        Assert.StartsWith("デモ用の架空の台本です。", contents.PreviewText);
+        Assert.Equal("台本.txt", contents.PreviewTitle);
+
+        await contents.SelectAsync(contents.Roots[2].Children[0]); // イラスト/表紙.png
+        Assert.NotNull(contents.PreviewImage);
+        Assert.Null(contents.PreviewText);
+        Assert.Null(shell.Player); // 画像・テキストを選んでも再生しない
+
+        Assert.Equal(before, File.ReadAllBytes(zip));
+        // 展開したファイルがない（DB の WAL 等は増えうるので、データの場所以外を数える）
+        Assert.Equal(files, Directory.GetFileSystemEntries(_temp.Path, "*", SearchOption.AllDirectories).Length);
+    }
+
+    [Theory]
+    [InlineData(new byte[] { 0xEF, 0xBB, 0xBF, 0xE3, 0x81, 0x82 }, "あ")] // UTF-8（BOM）
+    [InlineData(new byte[] { 0xE3, 0x81, 0x82 }, "あ")] // UTF-8
+    [InlineData(new byte[] { 0x82, 0xA0 }, "あ")] // Shift_JIS
+    [InlineData(new byte[] { 0xFF, 0xFE, 0x42, 0x30 }, "あ")] // UTF-16
+    public void Contents_DecodeText(byte[] bytes, string expected) =>
+        Assert.Equal(expected, WorkContentsViewModel.DecodeText(bytes));
+
+    [Fact]
+    public async Task Contents_OfAFolderWork_ListTheScannedFiles()
+    {
+        var (_, shell, _) = DemoShell(new FakeFactory());
+        await shell.ShowContentsCommand.ExecuteAsync(Row(shell, "架空の音声作品"));
+
+        var contents = shell.Contents!;
+        Assert.Contains(contents.Roots, n => n.Name == "mp3" && n.IsFolder);
+        Assert.Contains(contents.Roots, n => n.Name == "wav" && n.IsFolder);
     }
 
     [Fact]

@@ -71,6 +71,16 @@ public partial class ShellView : UserControl
             e.Handled = true; // ビューアを開いている間は一覧を操作しない
             return;
         }
+        if (shell.IsContentsOpen)
+        {
+            // 中身の画面: Esc で閉じる。ほかのキー（↑↓・Enter）は木の操作に使い、一覧の F2 / Delete などは効かせない
+            if (key == Key.Escape)
+            {
+                shell.CloseContentsCommand.Execute(null);
+                e.Handled = true;
+            }
+            return;
+        }
         var typing = Keyboard.FocusedElement is TextBoxBase;
         var folder = shell.IsFolderMode;
         ICommand? command = (Keyboard.Modifiers, key) switch

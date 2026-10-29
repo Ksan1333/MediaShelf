@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2026-10-29 v0.13.0 音声の作品の中身の画面・Flash のゲーム - MediaShelf 開発ログ</title>
+<link rel="stylesheet" href="devlog.css">
+</head>
+<body>
+<main>
+  <nav class="crumbs"><a href="index.html">開発ログ一覧</a></nav>
+  <h1>v0.13.0 音声の作品の中身の画面・Flash のゲーム</h1>
+  <p class="meta">2026-10-29</p>
+
+  <section>
+    <h2>目的</h2>
+    <ul>
+      <li>v0.12.0 への回答: 音声は、画面を広げて DLsite のような構成のメニュー（作品の中のフォルダーとファイル）を出したい。</li>
+      <li>SE あり / SE なしは、一覧に同じように並べず、フォルダー分け・グループ分けしたい。</li>
+      <li>ゲームの EXE の自動選択は OK。Flash のゲームにも対応したい。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>問題の判断</h2>
+    <ul>
+      <li>「展開して」が ZIP をディスクに展開する意味か、画面を広げる意味かを確認し、「画面を広げてツリー表示」に決まった。ZIP は展開しない。</li>
+      <li>SE あり / SE なしを混ぜないため、中身の画面では選んだ曲の<strong>フォルダーの曲だけ</strong>を流す。ミニプレイヤーの曲の一覧もフォルダーの見出しで分ける。</li>
+      <li>Flash Player は配布が終わっているため、互換の Ruffle を同梱する（ユーザーの選択）。Ruffle は正式版がなく nightly だけで、古いものは消えるため、2 週間前の版を自分のリポジトリの依存用 Release に保管して固定した。ライセンスは MIT / Apache-2.0（ADR 0005）。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>画面画像（架空のデータ、ウィンドウを表示せずに書き出したもの）</h2>
+    <figure><img src="img/2026-10-29-v0.13.0-contents-text.png" alt="中身の画面と台本"><figcaption>ミニプレイヤーの「中身」で開いた画面。左に作品、中央に ZIP の中のフォルダー（SEあり / SEなし、mp3 / wav、イラスト、台本）、右に Shift_JIS の台本。再生中の曲は紫</figcaption></figure>
+    <figure><img src="img/2026-10-29-v0.13.0-contents-image.png" alt="中身の画面と画像"><figcaption>イラストを選ぶと右に表示（ZIP の中を展開せずに読む。年齢区分のぼかしは作品に従う）</figcaption></figure>
+    <figure><img src="img/2026-10-29-v0.13.0-games.png" alt="ゲームの一覧"><figcaption>ゲームの一覧に Flash のゲーム（「架空のシューティング」= SWF と設定ファイルのフォルダー、「架空のパズル」= SWF 1 ファイル）。SWF には Windows のアイコンがないのでゲームのアイコン</figcaption></figure>
+  </section>
+
+  <section>
+    <h2>直し方</h2>
+    <ul>
+      <li><strong>中身の画面:</strong> フォルダーの作品は走査で記録したファイル、ZIP は中の目録から木を作る（フォルダーが先・自然順・曲の数）。曲をダブルクリック・Enter でそのフォルダーの曲だけを再生、「このフォルダーを再生」は中のフォルダーも含めて mp3 優先で再生。画像・テキストは右にプレビュー。</li>
+      <li><strong>続きから:</strong> 中身の画面で流した曲は、作品の既定の曲の一覧での番号に直して保存する。既定の一覧にない曲（wav など）では位置を変えない。</li>
+      <li><strong>曲の一覧:</strong> フォルダーが分かれていれば「SEあり / mp3」などの見出しを付け、曲はフォルダーを除いた名前で出す。</li>
+      <li><strong>Flash:</strong> <code>.swf</code> を新しい種類にし、1 ファイル = 1 作品（ゲーム）。SWF が 1 つだけで、ほかの作品が入っていないフォルダーはフォルダーで 1 作品。起動は <code>ruffle\ruffle.exe</code> に SWF のパスを渡す（シェルを通さない）。EXE の Flash プロジェクターがあれば EXE を優先。「既定のアプリで開く」では SWF を開かない。</li>
+      <li>テストで、SWF が 1 つ置かれただけの「games」フォルダー全体を 1 作品にしてしまう問題が見つかったので、フォルダーにまとめる条件を厳しくした。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>確認方法</h2>
+    <pre>dotnet test MediaShelf.slnx -c Release   # 336 件合格・1 件スキップ（20 万件のテスト）</pre>
+    <ul>
+      <li>中身の画面（架空の ZIP）: 木の並び、「4 曲」、SEなし の曲で SEなし だけが流れる、「このフォルダーを再生」で mp3 の 2 曲、次の曲で印が移る、閉じたあと続きからが 2 曲目、wav を流しても続きからが変わらない、画像と Shift_JIS の台本のプレビュー、ZIP が変わらず新しいファイルもできない。</li>
+      <li>テキストの文字コード: UTF-8（BOM あり・なし）・UTF-16・Shift_JIS。</li>
+      <li>Flash: 判定（1 ファイル・1 つだけのフォルダー・複数はまとめない・EXE を優先）、偽の起動部品で <code>ruffle.exe</code> に SWF が渡ること、Ruffle がないと起動しないこと。Ruffle 自体は起動していない。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>状況</h2>
+    <div class="status">
+      <span class="badge done">実装済み</span>
+      <ul>
+        <li>音声の作品の中身の画面（木・フォルダーごとの再生・プレビュー・再生中の印）、曲の一覧のフォルダー見出し</li>
+        <li>Flash（SWF）のゲームの登録と Ruffle での起動、Ruffle の同梱と表示</li>
+      </ul>
+      <span class="badge todo">未実装</span>
+      <ul>
+        <li>一覧から開いたときの既定の曲の一覧で、SE あり / SE なしのどちらかだけにする設定（今は見出しで分けて全部並べる）</li>
+        <li>動画の作品の中身の画面、Ruffle の設定を画面で変える</li>
+      </ul>
+      <span class="badge unverified">未確認</span>
+      <ul>
+        <li>実際の Flash のゲームの起動と動作（Ruffle のウィンドウが開くため自動では試せない）。アプリ制御で ruffle.exe が止められないか</li>
+        <li>中身の画面の実際のマウス・キー操作と、ファイルの多い実際の作品での見た目・速さ</li>
+      </ul>
+    </div>
+  </section>
+
+  <section>
+    <h2>ユーザーに確認してほしいこと</h2>
+    <ol class="asks">
+      <li>ミニプレイヤーの「中身」か右クリックの「中身を表示」で、実際の作品のフォルダーが DLsite のように見えるか。SE あり / なしを選んで聴けるか。</li>
+      <li>一覧から作品を開いたとき（ダブルクリック）は、今は SE あり → SE なし の順に全部流れます（曲の一覧では見出しで分かれます）。最初のフォルダー（例: SE あり）だけを流す形がよいですか。</li>
+      <li>Flash のゲームが起動するか（SWF をダブルクリック）。SWF とその設定ファイルが入ったフォルダーが 1 作品になっているか。</li>
+    </ol>
+  </section>
+</main>
+</body>
+</html>

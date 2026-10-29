@@ -18,11 +18,16 @@ if ($LASTEXITCODE -ne 0) { throw 'publish failed' }
 $target = Join-Path $Destination 'MediaShelf.exe'
 $running = Get-Process MediaShelf -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $target }
 if ($running) { throw "MediaShelf.exe を起動中のため置き換えられません（PID $($running.Id -join ', ')）。アプリを閉じてからやりなおしてください。" }
+$ruffle = Join-Path $Destination 'ruffle\ruffle.exe'
+if (Get-Process ruffle -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $ruffle }) { throw "ruffle.exe を起動中のため置き換えられません。Flash のゲームを閉じてからやりなおしてください。" }
 
 Copy-Item (Join-Path $staging 'MediaShelf.exe') $target -Force
 # 再生部品 libmpv（LGPL のため exe に含めず、差し替えられるように隣に置く。ADR 0001）と、第三者ソフトウェアの表示も exe の隣に置く
 Copy-Item (Join-Path $staging 'libmpv-2.dll') (Join-Path $Destination 'libmpv-2.dll') -Force
 Copy-Item (Join-Path $staging 'THIRD-PARTY-NOTICES.txt') (Join-Path $Destination 'THIRD-PARTY-NOTICES.txt') -Force
+# Flash のゲームを起動する Ruffle（ADR 0005）
+New-Item -ItemType Directory -Force (Join-Path $Destination 'ruffle') | Out-Null
+Copy-Item (Join-Path $staging 'ruffle\*') (Join-Path $Destination 'ruffle') -Force
 Remove-Item -Recurse -Force $staging
 $version = (Get-Item $target).VersionInfo.ProductVersion
 Write-Output "$target ($version)"

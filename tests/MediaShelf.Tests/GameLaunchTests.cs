@@ -99,8 +99,17 @@ public sealed class GameLaunchTests : IDisposable
 
     // ---- 一覧から起動する ----
 
-    private (LibraryService Library, ShellViewModel Shell, FakeLauncher Launcher, ChoosingDialogs Dialogs) DemoShell()
+    private string _ruffle = "";
+
+    private (LibraryService Library, ShellViewModel Shell, FakeLauncher Launcher, ChoosingDialogs Dialogs) DemoShell(bool ruffle = true)
     {
+        // Ruffle の代わりのダミー（偽の起動部品に渡すだけで、実行しない）
+        _ruffle = _temp.Combine("app", "ruffle", "ruffle.exe");
+        if (ruffle)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(_ruffle)!);
+            File.WriteAllText(_ruffle, "NOT-A-REAL-EXE");
+        }
         var volumes = new FakeVolumeCatalog();
         volumes.Set("vol-e", _temp.Combine("E"));
         var database = new CatalogDatabase(_temp.Combine("data", "library.db"));
@@ -111,7 +120,7 @@ public sealed class GameLaunchTests : IDisposable
         var launcher = new FakeLauncher();
         var dialogs = new ChoosingDialogs();
         var shell = new ShellViewModel(library, new NullOpener(), dialogs,
-            settings: new ViewSettingsStore(_temp.Combine("data", "settings.json")), games: launcher);
+            settings: new ViewSettingsStore(_temp.Combine("data", "settings.json")), games: launcher, flashPlayer: _ruffle);
         shell.Reload();
         return (library, shell, launcher, dialogs);
     }
@@ -200,6 +209,65 @@ public sealed class GameLaunchTests : IDisposable
         await shell.OpenCommand.ExecuteAsync(Row(shell, "架空のゲーム"));
 
         Assert.Contains("管理者権限が必要", shell.StatusText);
+    }
+
+    // ---- Flash（SWF。Ruffle で起動する） ----
+
+    [Fact]
+    public void Candidates_UseSwf_OnlyWhenThereIsNoExe()
+    {
+        Assert.Equal(["game.swf", @"data\sub.swf"], GameCandidates.From([@"data\sub.swf", "game.swf", "config.xml"]));
+        Assert.Equal(["Projector.exe"], GameCandidates.From(["game.swf", "Projector.exe"])); // Flash のプロジェクター（EXE）があればそちら
+        Assert.Equal(["--scale", "show-all", @"C:\g\game.swf"],
+            GameCandidates.ForFlash(new GameLaunch(@"C:\g\game.swf", @"C:\g", ["--scale", "show-all"]), @"C:\app\ruffle\ruffle.exe").Arguments);
+        Assert.True(FileClassifier.IsLaunchBlocked("game.swf")); // 「既定のアプリで開く」では開かない
+    }
+
+    [Fact]
+    public async Task SwfFile_IsAGame_LaunchedWithRuffle()
+    {
+        var (_, shell, launcher, dialogs) = DemoShell();
+        var row = Row(shell, "架空のパズル");
+        Assert.Equal((MediaKind.Game, WorkUnit.File), (row.Work.Kind, row.Work.Unit));
+        Assert.Equal("起動", row.OpenMenuText);
+        Assert.Equal("", row.StateLabel); // ZIP のゲームと違い「未展開」ではない
+
+        await shell.OpenCommand.ExecuteAsync(row);
+
+        var launch = Assert.Single(launcher.Launched);
+        Assert.Equal(_ruffle, launch.ExePath);
+        Assert.EndsWith(@"50_game\架空のパズル.swf", Assert.Single(launch.Arguments));
+        Assert.EndsWith("50_game", launch.WorkingDirectory);
+        Assert.Equal(0, dialogs.Asked);
+        Assert.Contains("起動しました", shell.StatusText);
+    }
+
+    [Fact]
+    public async Task SwfFolder_IsOneGame_LaunchedWithRuffle()
+    {
+        var (library, shell, launcher, _) = DemoShell();
+        var row = Row(shell, "架空のシューティング");
+        Assert.Equal((MediaKind.Game, WorkUnit.Folder), (row.Work.Kind, row.Work.Unit));
+        Assert.Equal(WorkDetector.FlashFolderReason, row.Work.Reason);
+
+        await shell.OpenCommand.ExecuteAsync(row);
+
+        var launch = Assert.Single(launcher.Launched);
+        Assert.Equal(_ruffle, launch.ExePath);
+        Assert.EndsWith(@"架空のシューティング\shooting.swf", Assert.Single(launch.Arguments));
+        Assert.EndsWith("架空のシューティング", launch.WorkingDirectory);
+        Assert.Equal("shooting.swf", library.GetGameSettings(row.Work)!.ExePath);
+    }
+
+    [Fact]
+    public async Task Swf_WithoutRuffle_ExplainsInsteadOfLaunching()
+    {
+        var (_, shell, launcher, _) = DemoShell(ruffle: false);
+
+        await shell.OpenCommand.ExecuteAsync(Row(shell, "架空のパズル"));
+
+        Assert.Empty(launcher.Launched);
+        Assert.Contains("ruffle", shell.StatusText);
     }
 
     [Fact]

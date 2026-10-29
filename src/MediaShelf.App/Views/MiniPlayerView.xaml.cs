@@ -24,16 +24,8 @@ public partial class MiniPlayerView : UserControl
             PlacementTarget = button,
             Placement = PlacementMode.Top,
         };
-        for (var i = 0; i < player.Items.Count; i++)
-        {
-            menu.Items.Add(new MenuItem
-            {
-                Header = $"{i + 1}. {player.Items[i].Title}",
-                IsChecked = i == player.Index,
-                Command = player.PlayItemCommand,
-                CommandParameter = player.Items[i],
-            });
-        }
+        foreach (var item in TrackMenu.Build(player))
+            menu.Items.Add(item);
         menu.IsOpen = true;
     }
 

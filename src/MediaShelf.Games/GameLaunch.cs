@@ -31,14 +31,26 @@ public static partial class GameCandidates
     /// 作品フォルダーの中の EXE（作品フォルダーからの相対パス）から、主 EXE の候補を浅い順・自然順に返す。
     /// インストーラー・アンインストーラー・ランタイム・不具合報告などの補助の EXE は除く。
     /// </summary>
-    public static IReadOnlyList<string> From(IEnumerable<string> relativeExePaths) =>
-        relativeExePaths
+    public static IReadOnlyList<string> From(IEnumerable<string> relativeExePaths)
+    {
+        var paths = relativeExePaths.ToList();
+        var exes = paths
             .Where(p => Path.GetExtension(p).Equals(".exe", StringComparison.OrdinalIgnoreCase))
             .Where(p => !HelperPattern().IsMatch(Path.GetFileNameWithoutExtension(p)))
             .Where(p => !p.Split('\\', '/').SkipLast(1).Any(folder => HelperFolderPattern().IsMatch(folder)))
+            .ToList();
+        // EXE がなければ Flash（SWF）を候補にする（Ruffle で起動する。EXE の Flash プロジェクターがあればそちら）
+        return (exes.Count > 0 ? exes : paths.Where(IsFlash))
             .OrderBy(p => p.Count(c => c is '\\' or '/'))
             .ThenBy(p => p, NaturalStringComparer.Instance)
             .ToList();
+    }
+
+    public static bool IsFlash(string path) => FileClassifier.Classify(path) == FileCategory.Flash;
+
+    /// <summary>SWF を Flash の再生部品（Ruffle）で起動する内容にする。設定の引数は Ruffle に渡し、SWF は最後に置く。</summary>
+    public static GameLaunch ForFlash(GameLaunch swf, string player) =>
+        new(player, swf.WorkingDirectory, [.. swf.Arguments, swf.ExePath]);
 
     /// <summary>自動で決めてよい主 EXE。一番浅い階層に候補が 1 つだけのとき。それ以外（複数・なし）は null でユーザーが選ぶ。</summary>
     public static string? Automatic(IReadOnlyList<string> candidates)

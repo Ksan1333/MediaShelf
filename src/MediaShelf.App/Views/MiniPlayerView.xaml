@@ -120,6 +120,13 @@
 
             <!-- 曲の一覧・繰り返し・速度・音量・閉じる -->
             <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button Style="{StaticResource TextButton}" Command="{Binding DataContext.ToggleContentsCommand, RelativeSource={RelativeSource AncestorType=views:ShellView}}"
+                        ToolTip="作品の中身（フォルダーとファイル）を広げて表示する / 閉じる">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8B7;" VerticalAlignment="Center" />
+                        <TextBlock Margin="6,0,0,0" Text="中身" />
+                    </StackPanel>
+                </Button>
                 <Button Style="{StaticResource TextButton}" Click="OnTracksClick" Content="曲の一覧" ToolTip="曲を選んで再生する"
                         Visibility="{Binding HasManyItems, Converter={StaticResource BoolToVisibility}}" />
                 <Button Command="{Binding CycleRepeatCommand}" ToolTip="{Binding RepeatText}">

@@ -181,6 +181,23 @@ public sealed class WorkDetectorTests
     }
 
     [Fact]
+    public void Swf_IsAGame_OneFolderWhenItHoldsASingleSwf_OtherwiseOnePerFile()
+    {
+        var works = WorkDetector.Detect(Tree(
+            @"games\架空のシューティング\shooting.swf", @"games\架空のシューティング\config.xml",
+            @"games\集めたもの\a.swf", @"games\集めたもの\b.swf",
+            @"games\架空のパズル.swf",
+            @"games\プロジェクター版\Game.exe", @"games\プロジェクター版\game.swf"));
+
+        var folder = Single(works, @"games\架空のシューティング");
+        Assert.Equal((MediaKind.Game, WorkUnit.Folder, WorkDetector.FlashFolderReason), (folder.Kind, folder.Unit, folder.Reason));
+        Assert.Equal((MediaKind.Game, WorkUnit.File), (Single(works, @"games\集めたもの\a.swf").Kind, Single(works, @"games\集めたもの\a.swf").Unit));
+        Assert.Equal(MediaKind.Game, Single(works, @"games\集めたもの\b.swf").Kind);
+        Assert.Equal(MediaKind.Game, Single(works, @"games\架空のパズル.swf").Kind);
+        Assert.Equal("EXE を含むフォルダー", Single(works, @"games\プロジェクター版").Reason);
+    }
+
+    [Fact]
     public void DatePrefixedAudio_StaysSingleFiles()
     {
         // P8 の日付（8 桁）はトラック番号とみなさない

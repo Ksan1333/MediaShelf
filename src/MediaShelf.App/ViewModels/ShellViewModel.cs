@@ -68,11 +68,12 @@ public sealed partial class ShellViewModel : ObservableObject
 
     public ShellViewModel(LibraryService library, IFileOpener opener, IDialogService dialogs,
         ThumbnailService? thumbnails = null, ViewSettingsStore? settings = null, IClipboardService? clipboard = null,
-        string? dataDirectory = null, IMediaPlayerFactory? players = null, IGameLauncher? games = null)
+        string? dataDirectory = null, IMediaPlayerFactory? players = null, IGameLauncher? games = null, string? flashPlayer = null)
     {
         _library = library;
         _players = players;
         _games = games;
+        _flashPlayer = flashPlayer;
         _dataDirectory = dataDirectory;
         _clipboard = clipboard ?? new WpfClipboardService();
         _opener = opener;

@@ -66,6 +66,22 @@ public sealed partial class ShellViewModel
             return;
         }
 
+        var index = Math.Clamp(progress?.Page ?? 0, 0, items.Count - 1);
+        var start = (progress?.PositionMs ?? 0) / 1000.0;
+        if (!StartPlayer(row, items, index, start, i => i))
+            return;
+        StatusText = start > 0 || index > 0
+            ? $"「{row.Title}」を{(items.Count > 1 ? $" {index + 1} 曲目の" : "")} {PlayerViewModel.Clock(start)} から再生します（続きから）"
+            : $"「{row.Title}」を再生します";
+    }
+
+    /// <summary>
+    /// プレイヤーを作って再生を始める。resumeIndex は、この曲の一覧の何番目かを続きからの何曲目（作品の既定の一覧での番号）に直す
+    /// （中身の画面でフォルダーの曲だけを流すとき。既定の一覧にない曲なら null で、位置は保存しない）。
+    /// </summary>
+    private bool StartPlayer(WorkRow row, IReadOnlyList<PlaylistItem> items, int index, double start, Func<int, int?> resumeIndex)
+    {
+        var work = row.Work;
         StopPlayer(); // 二重再生しない
         var isVideo = work.Kind == MediaKind.Video;
         IMediaPlayer media;
@@ -76,12 +92,10 @@ public sealed partial class ShellViewModel
         catch (PlaybackException ex)
         {
             StatusText = $"「{row.Title}」を再生できません: {ex.Message}";
-            return;
+            return false;
         }
-        var index = Math.Clamp(progress?.Page ?? 0, 0, items.Count - 1);
-        var start = (progress?.PositionMs ?? 0) / 1000.0;
         var player = new PlayerViewModel(media, row.Title, items, isVideo, index, start) { Work = row };
-        player.ProgressChanged += (i, seconds) => SavePlayback(work, i, seconds);
+        player.ProgressChanged += (i, seconds) => SaveResume(work, resumeIndex(i), seconds);
         player.WorkRequested += delta => _ = OpenNeighborAsync(delta);
         player.VolumeChanged += volume =>
         {
@@ -89,12 +103,41 @@ public sealed partial class ShellViewModel
             SaveSettings();
         };
         player.CloseRequested += ClosePlayer;
+        player.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(PlayerViewModel.Index))
+                MarkPlayingInContents();
+        };
         _playerWork = row;
+        _resumeIndex = resumeIndex;
         Player = player;
-        SavePlayback(work, index, start); // 最後に開いた日時も残す
-        StatusText = start > 0 || index > 0
-            ? $"「{row.Title}」を{(items.Count > 1 ? $" {index + 1} 曲目の" : "")} {PlayerViewModel.Clock(start)} から再生します（続きから）"
-            : $"「{row.Title}」を再生します";
+        SaveResume(work, resumeIndex(index), start); // 最後に開いた日時も残す
+        MarkPlayingInContents();
+        return true;
+    }
+
+    private Func<int, int?> _resumeIndex = i => i;
+
+    /// <summary>続きからを保存する。既定の一覧にない曲（null）は位置を保存せず、最後に開いた日時だけを残す。</summary>
+    private void SaveResume(WorkSummary work, int? index, double seconds)
+    {
+        if (index is { } i)
+        {
+            SavePlayback(work, i, seconds);
+            return;
+        }
+        _progressSave = _progressSave.ContinueWith(_ =>
+        {
+            try
+            {
+                var saved = _library.GetProgress(work);
+                _library.SaveProgress(work, saved?.Page ?? 0, saved?.PositionMs ?? 0);
+            }
+            catch (DbException)
+            {
+                // 保存できなくても再生は続ける
+            }
+        }, TaskScheduler.Default);
     }
 
     /// <summary>次の話・前の話: 一覧で前後にある同じ種類の作品を再生する。</summary>
@@ -137,11 +180,13 @@ public sealed partial class ShellViewModel
         if (_playerWork is { } row)
         {
             var (index, seconds) = player.ResumePoint;
-            SavePlayback(row.Work, index, seconds);
+            SaveResume(row.Work, _resumeIndex(index), seconds);
         }
         player.Dispose();
         Player = null;
         _playerWork = null;
+        _resumeIndex = i => i;
+        MarkPlayingInContents();
     }
 
     /// <summary>続きからの位置（何曲目・何秒）を裏で保存する。</summary>

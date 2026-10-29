@@ -12,7 +12,7 @@ namespace MediaShelf.App.Diagnostics;
 /// [--dialog rename|rename-error|delete|tags|tag-merge|tag-rename-error|game-exe（--demo の作品・タグで、右クリックやタグ画面から開く画面を描く）]
 /// [--multi（--demo の作品を 3 件選んだ状態。--dialog tags / delete と組み合わせると、まとめた編集・削除の画面）]
 /// [--favorites（お気に入りだけ表示）] [--tag タグ名（そのタグを含む作品に絞り込む）]
-/// [--open タイトルの一部（その作品をアプリ内のビューアで開いた画面）] [--open-next N（開いてから N 回ページを送る）]
+/// [--open タイトルの一部（その作品をアプリ内のビューアで開いた画面）] [--open-next N（開いてから N 回ページを送る）] [--contents ファイル名の一部（--open の作品の中身の画面で、そのファイルを選ぶ）]
 /// </summary>
 public sealed record SnapshotOptions(string OutputPath, int Width, int Height, double Scale, bool Demo = false)
 {
@@ -33,6 +33,9 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
     public string? Open { get; init; }
     public int OpenNext { get; init; }
 
+    /// <summary>--open で再生した作品の中身の画面を出し、名前にこれを含むファイルを選ぶ（空なら選ばない）。</summary>
+    public string? Contents { get; init; }
+
     public static readonly IReadOnlyList<string> Dialogs = ["rename", "rename-error", "delete", "tags", "tag-merge", "tag-rename-error", "game-exe"];
 
     /// <summary>引数を解釈する。スナップショット指定がなければ options を null にして true を返す。</summary>
@@ -47,7 +50,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
         var sortBy = SortBy.Name;
         var cardSize = CardSize.Medium;
         var groupBy = GroupBy.None;
-        string? page = null, folder = null, dialog = null, tag = null, open = null;
+        string? page = null, folder = null, dialog = null, tag = null, open = null, contents = null;
         var openNext = 0;
 
         for (var i = 0; i < args.Count; i++)
@@ -62,7 +65,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
                 desc |= name == "--desc";
                 continue;
             }
-            if (name is not ("--render-snapshot" or "--size" or "--scale" or "--card-size" or "--group-by" or "--page" or "--folder" or "--dialog" or "--sort" or "--tag" or "--open" or "--open-next"))
+            if (name is not ("--render-snapshot" or "--size" or "--scale" or "--card-size" or "--group-by" or "--page" or "--folder" or "--dialog" or "--sort" or "--tag" or "--open" or "--open-next" or "--contents"))
                 continue;
 
             var value = i + 1 < args.Count ? args[++i] : null;
@@ -77,6 +80,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
                 "--dialog" => Dialogs.Contains(dialog = value),
                 "--tag" => (tag = value).Length > 0,
                 "--open" => (open = value).Length > 0,
+                "--contents" => (contents = value) is not null,
                 "--open-next" => int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out openNext) && openNext <= 1000,
                 "--sort" => Enum.TryParse(value, ignoreCase: true, out sortBy) && Enum.IsDefined(sortBy),
                 _ => double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out scale) && scale is > 0 and <= 4,
@@ -89,7 +93,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
         }
 
         if (output is not null)
-            options = new SnapshotOptions(Path.GetFullPath(output), width, height, scale, demo) { CardSize = cardSize, GroupBy = groupBy, List = list, Page = page, Folder = folder, Dialog = dialog, SortBy = sortBy, SortDescending = desc, FavoritesOnly = favorites, Tag = tag, Multi = multi, Open = open, OpenNext = openNext };
+            options = new SnapshotOptions(Path.GetFullPath(output), width, height, scale, demo) { CardSize = cardSize, GroupBy = groupBy, List = list, Page = page, Folder = folder, Dialog = dialog, SortBy = sortBy, SortDescending = desc, FavoritesOnly = favorites, Tag = tag, Multi = multi, Open = open, OpenNext = openNext, Contents = contents };
         return true;
     }
 

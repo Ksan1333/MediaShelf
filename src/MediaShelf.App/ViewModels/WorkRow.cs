@@ -162,7 +162,10 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
     public bool IsGameFolder => Work.Kind == MediaKind.Game && Work.Unit == WorkUnit.Folder;
 
     /// <summary>ブラウザで開く形式の作品（右クリックに「ブラウザで開く」を出す）。</summary>
-    public bool IsBrowserWork => Work.Unit == WorkUnit.Folder && Work.Reason == WorkDetector.BrowserWorkReason;
+    /// <summary>右クリックの「中身を表示」を出す（音声の作品）。</summary>
+    public bool HasContents => ShellViewModel.HasContents(Work);
+
+    public bool IsBrowserWork =>Work.Unit == WorkUnit.Folder && Work.Reason == WorkDetector.BrowserWorkReason;
 
     /// <summary>作品のある場所（ルート名＋親フォルダー。グループの見出し）。日本語フォントでは \ が ¥ に見えるので › でつなぐ。</summary>
     public string LocationLabel => _locationLabel ??=
@@ -181,7 +184,7 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
         _ when Work.Availability == Availability.Missing => "見つからない",
         _ when Work.NeedsReview => "要確認",
         // ZIP のままのゲームは起動しない（展開は手動。§5.8）
-        _ when Work.Kind == MediaKind.Game && Work.Unit == WorkUnit.File => "未展開",
+        _ when Work.Kind == MediaKind.Game && Work.Unit == WorkUnit.File && FileClassifier.Classify(Work.SourcePath) == FileCategory.Archive => "未展開",
         _ => "",
     };
 

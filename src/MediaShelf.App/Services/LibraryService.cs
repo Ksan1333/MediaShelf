@@ -27,7 +27,26 @@ public sealed record RootStatus(RootRecord Root, RootState State, string? Curren
 public sealed record AddRootResult(RootRecord? Root, string? Error);
 
 /// <summary>再生する 1 つのファイル。Title は作品の中での名前（フォルダーの作品では「mp3 / 01 はじまり」など）。</summary>
-public sealed record PlaylistItem(string Path, string Title);
+public sealed record PlaylistItem(string Path, string Title)
+{
+    /// <summary>入っているフォルダー（「SEあり / mp3」。直下なら空）。曲の一覧の見出しに使う。</summary>
+    public string Group => Title.LastIndexOf(" / ", StringComparison.Ordinal) is var i and >= 0 ? Title[..i] : "";
+
+    /// <summary>フォルダーを除いた曲名。</summary>
+    public string Name => Title.LastIndexOf(" / ", StringComparison.Ordinal) is var i and >= 0 ? Title[(i + 3)..] : Title;
+}
+
+/// <summary>
+/// 作品の中の 1 つのファイル（作品の中身の画面で使う）。RelativePath は作品の中でのパス（区切りは \）。
+/// ZIP の中のものは ZipEntry に中での名前が入り、FullPath は ZIP のパス。
+/// </summary>
+public sealed record ContentEntry(string RelativePath, long SizeBytes, string FullPath, string? ZipEntry = null)
+{
+    /// <summary>再生に渡す場所（ZIP の中は展開せずに読む mediashelf-zip://）。</summary>
+    public string MediaPath => ZipEntry is null ? FullPath : ZipMedia.Url(FullPath, ZipEntry);
+
+    public FileCategory Category => FileClassifier.Classify(RelativePath);
+}
 
 /// <summary>ルート登録・走査・作品一覧・作品のファイル操作をまとめる。UI に依存しない（非GUIテスト可能）。</summary>
 public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, DirectoryWalker walker,
@@ -209,6 +228,76 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
         var common = top is not null && paths.All(p => p.StartsWith(top, StringComparison.OrdinalIgnoreCase)) ? top.Length : 0;
         return (paths.Select(p => new PlaylistItem(ZipMedia.Url(zipPath, byPath[p]),
             Path.ChangeExtension(p[common..], null).Replace("\\", " / ", StringComparison.Ordinal))).ToList(), null);
+    }
+
+    /// <summary>
+    /// 作品の中身の一覧（DLsite のようなフォルダーの画面用）。フォルダーの作品は走査で記録したファイル、
+    /// ZIP は中の目録（展開しない。全部が 1 つのフォルダーに入っていればそのフォルダーを省く）、ファイルの作品はそのファイル。
+    /// </summary>
+    public (IReadOnlyList<ContentEntry>? Entries, string? Error) ListContents(WorkSummary work, IReadOnlyList<RootStatus> roots)
+    {
+        if (RootPathOf(work, roots) is not { } rootPath)
+            return (null, "ドライブが接続されていません");
+        var path = Path.Combine(rootPath, work.SourcePath);
+        if (work.Unit == WorkUnit.File && FileClassifier.Classify(path) == FileCategory.Archive)
+            return ZipContents(path);
+        if (work.Unit == WorkUnit.File)
+            return File.Exists(path)
+                ? ([new ContentEntry(Path.GetFileName(path), new FileInfo(path).Length, path)], null)
+                : (null, "ファイルが見つかりません。再走査してください");
+
+        var folder = work.SourcePath.Length == 0 ? "" : work.SourcePath + Path.DirectorySeparatorChar;
+        var entries = AssetPaths(work)
+            .Where(p => p.StartsWith(folder, StringComparison.OrdinalIgnoreCase))
+            .Select(p => (Relative: p[folder.Length..], Full: Path.Combine(rootPath, p)))
+            .Select(p => new ContentEntry(p.Relative, File.Exists(p.Full) ? new FileInfo(p.Full).Length : 0, p.Full))
+            .ToList();
+        return entries.Count == 0 ? (null, "フォルダーの中にファイルがありません") : (entries, null);
+    }
+
+    private static (IReadOnlyList<ContentEntry>? Entries, string? Error) ZipContents(string zipPath)
+    {
+        try
+        {
+            using var archive = ZipNames.OpenRead(zipPath);
+            var files = archive.Entries
+                .Where(e => !ZipNames.IsDirectory(e))
+                .Select(e => (Relative: e.FullName.Replace('/', '\\'), e.FullName, e.Length))
+                .DistinctBy(e => e.Relative, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            if (files.Count == 0)
+                return (null, "ZIP の中にファイルがありません");
+            var top = files[0].Relative.IndexOf('\\') is var slash and > 0 ? files[0].Relative[..(slash + 1)] : null;
+            var common = top is not null && files.All(f => f.Relative.StartsWith(top, StringComparison.OrdinalIgnoreCase)) ? top.Length : 0;
+            return (files.Select(f => new ContentEntry(f.Relative[common..], f.Length, zipPath, f.FullName)).ToList(), null);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            return (null, "ZIP を読めません（壊れているか、ほかのアプリが使っています）");
+        }
+    }
+
+    /// <summary>中身の画面のプレビュー用に、ファイル（ZIP の中なら展開せずにその項目）を読む。maxBytes より大きければ null。</summary>
+    public static byte[]? ReadContent(ContentEntry entry, long maxBytes)
+    {
+        if (entry.SizeBytes > maxBytes)
+            return null;
+        try
+        {
+            if (entry.ZipEntry is null)
+                return File.ReadAllBytes(entry.FullPath);
+            using var archive = ZipNames.OpenRead(entry.FullPath);
+            if (archive.GetEntry(entry.ZipEntry) is not { } zipEntry || zipEntry.Length > maxBytes)
+                return null;
+            using var stream = zipEntry.Open();
+            using var buffer = new MemoryStream((int)zipEntry.Length);
+            stream.CopyTo(buffer);
+            return buffer.ToArray();
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            return null;
+        }
     }
 
     /// <summary>

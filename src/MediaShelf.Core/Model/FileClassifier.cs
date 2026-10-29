@@ -13,6 +13,8 @@ public enum FileCategory
     Subtitle,
     Metadata,
     Ignored,
+    /// <summary>Flash（SWF）。Ruffle で起動するゲーム（ADR 0005）。</summary>
+    Flash,
 }
 
 /// <summary>拡張子・ファイル名からファイルの種類を決める。中身は読まない。</summary>
@@ -27,7 +29,8 @@ public static class FileClassifier
         (FileCategory.Executable, [".exe", ".msi", ".com", ".scr"]),
         (FileCategory.Script, [".bat", ".cmd", ".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh", ".hta", ".lnk", ".url", ".reg", ".msc", ".cpl", ".jar"]),
         (FileCategory.Subtitle, [".srt", ".ass", ".ssa", ".vtt", ".sub", ".lrc"]),
-        (FileCategory.Metadata, [".json", ".nfo"]));
+        (FileCategory.Metadata, [".json", ".nfo"]),
+        (FileCategory.Flash, [".swf"]));
 
     private static readonly HashSet<string> IgnoredNames = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -43,7 +46,7 @@ public static class FileClassifier
 
     /// <summary>「既定のアプリで開く」で開いてはいけない（実行される）ファイル。</summary>
     public static bool IsLaunchBlocked(string fileName) =>
-        Classify(fileName) is FileCategory.Executable or FileCategory.Script;
+        Classify(fileName) is FileCategory.Executable or FileCategory.Script or FileCategory.Flash;
 
     private static Dictionary<string, FileCategory> Build(params (FileCategory Category, string[] Extensions)[] groups)
     {

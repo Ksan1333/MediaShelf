@@ -32,6 +32,13 @@
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7FC;" />
                     </MenuItem.Icon>
                 </MenuItem>
+                <MenuItem Header="中身を表示" CommandParameter="{Binding}"
+                          Visibility="{Binding HasContents, Converter={StaticResource BoolToVisibility}}"
+                          Command="{Binding PlacementTarget.Tag.ShowContentsCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8B7;" />
+                    </MenuItem.Icon>
+                </MenuItem>
                 <MenuItem Header="ブラウザで開く" CommandParameter="{Binding}"
                           Visibility="{Binding IsBrowserWork, Converter={StaticResource BoolToVisibility}}"
                           Command="{Binding PlacementTarget.Tag.OpenInBrowserCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
@@ -984,6 +991,10 @@
                            Text="{Binding SelectedNav.Description}" />
             </StackPanel>
             </Grid>        </DockPanel>
+
+        <!-- 作品の中身（音声）。一覧の上に重ね、下のミニプレイヤーは出したまま -->
+        <views:WorkContentsView Grid.ColumnSpan="2" DataContext="{Binding Contents}"
+                                Visibility="{Binding DataContext.IsContentsOpen, RelativeSource={RelativeSource AncestorType=UserControl, AncestorLevel=1}, Converter={StaticResource BoolToVisibility}}" />
 
         <!-- アプリ内のビューア（マンガ・画像）。開いている間は一覧の上に重ねる -->
         <views:ViewerView x:Name="Viewer" Grid.ColumnSpan="2" DataContext="{Binding Viewer}"

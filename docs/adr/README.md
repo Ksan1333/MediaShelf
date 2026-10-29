@@ -8,3 +8,4 @@
 | [0002](0002-pdfium-wrapper.md) | PDF の描画に PDFiumCore（PDFium）を使う | 提案 |
 | [0003](0003-installer.md) | インストーラーに Velopack を使う | 採用 |
 | [0004](0004-sqlite-and-mvvm.md) | カタログ DB に Microsoft.Data.Sqlite、UI に CommunityToolkit.Mvvm を使う | 採用 |
+| [0005](0005-flash-ruffle.md) | Flash（SWF）のゲームは同梱の Ruffle で起動する | 採用（nightly-2026-10-15 を固定） |

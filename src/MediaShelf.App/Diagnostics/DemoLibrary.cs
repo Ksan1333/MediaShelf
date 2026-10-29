@@ -61,6 +61,10 @@ public static class DemoLibrary
         // 同じ階層に EXE が 2 つ（起動のときに選ぶ）
         File(root, @"50_game\架空のRPG 体験版\RPG.exe", 20_000, "NOT-A-REAL-EXE");
         File(root, @"50_game\架空のRPG 体験版\RPG_設定.exe", 8_000, "NOT-A-REAL-EXE");
+        // Flash（SWF）: 単体のファイルと、設定ファイル付きのフォルダー（中身はダミー。起動しない）
+        File(root, @"50_game\架空のパズル.swf", 4_000, "NOT-A-REAL-SWF");
+        File(root, @"50_game\架空のシューティング\shooting.swf", 6_000, "NOT-A-REAL-SWF");
+        File(root, @"50_game\架空のシューティング\config.xml", 200, "<config />");
         Zip(root, @"50_game\架空の体験版.zip", seed: 5, "demo/game.exe", "demo/data.bin");
 
         Image(root, @"60_picture\架空のCG集\001.png", 480, 360, seed: 6);
@@ -134,7 +138,7 @@ public static class DemoLibrary
 
     /// <summary>
     /// 音声作品の ZIP（DLsite の RJ….zip と同じく、名前は UTF-8 の印のない Shift_JIS）。
-    /// 中身は 作品名/mp3/曲.mp3（本物）、作品名/wav/曲.wav（同じ曲。ダミー）、イラスト、台本。
+    /// 中身は 作品名/SEあり/mp3/曲.mp3（本物）、作品名/SEあり/wav/曲.wav（同じ曲。ダミー）、作品名/SEなし/mp3/曲.mp3、イラスト、台本（Shift_JIS）。
     /// </summary>
     private static void AudioZip(string root, string relativePath, string title, int seed)
     {
@@ -150,12 +154,16 @@ public static class DemoLibrary
             Encode(image, "表紙.png", 480, 480, seed);
             Add("イラスト/表紙.png", image.ToArray());
         }
-        Add("mp3/01 おはよう.mp3", MediaBytes(".mp3", 0, 330));
-        Add("mp3/02 おやすみ.mp3", MediaBytes(".mp3", 0, 392));
-        Add("wav/01 おはよう.wav", Encoding.ASCII.GetBytes("MEDIASHELF-DEMO"));
-        Add("wav/02 おやすみ.wav", Encoding.ASCII.GetBytes("MEDIASHELF-DEMO"));
-        Add("台本.txt", Encoding.UTF8.GetBytes("デモ用の架空の台本です。\n"));
+        Add("SEあり/mp3/01 おはよう.mp3", MediaBytes(".mp3", 0, 330));
+        Add("SEあり/mp3/02 おやすみ.mp3", MediaBytes(".mp3", 0, 392));
+        Add("SEあり/wav/01 おはよう.wav", Encoding.ASCII.GetBytes("MEDIASHELF-DEMO"));
+        Add("SEあり/wav/02 おやすみ.wav", Encoding.ASCII.GetBytes("MEDIASHELF-DEMO"));
+        Add("SEなし/mp3/01 おはよう.mp3", MediaBytes(".mp3", 0, 294));
+        Add("台本.txt", ZipNamesEncoding("デモ用の架空の台本です。\r\n1. おはよう\r\n2. おやすみ\r\n"));
     }
+
+    /// <summary>DLsite の台本と同じく Shift_JIS で書く（中身の画面で読めるか確かめるため）。</summary>
+    private static byte[] ZipNamesEncoding(string text) => MediaShelf.Core.Model.ZipNames.NameEncoding.GetBytes(text);
 
     private static byte[] MediaBytes(string extension, int hue, double tone)
     {

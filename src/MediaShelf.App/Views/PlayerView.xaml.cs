@@ -46,7 +46,7 @@ public partial class PlayerView : UserControl
     private void OnItemsClick(object sender, RoutedEventArgs e)
     {
         if (DataContext is PlayerViewModel player)
-            ShowMenu(sender, player.Items.Select((item, i) => Item($"{i + 1}. {item.Title}", i == player.Index, player.PlayItemCommand, item)));
+            ShowMenu(sender, TrackMenu.Build(player));
     }
 
     private static MenuItem Item(string header, bool isChecked, ICommand command, object? parameter) =>

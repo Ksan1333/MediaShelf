@@ -15,6 +15,21 @@
     <None Include="THIRD-PARTY-NOTICES.txt" CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>
 
+  <PropertyGroup>
+    <!-- Flash のゲームを起動する Ruffle の置き場所（tools/get-ruffle.ps1 で取得する。ADR 0005） -->
+    <RuffleDir>$(MSBuildThisFileDirectory)..\..\lib\ruffle\</RuffleDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 別のプログラムなので exe に含めず ruffle\ に置く（ユーザーが Flash のゲームを起動したときだけ動かす） -->
+    <None Include="$(RuffleDir)ruffle.exe;$(RuffleDir)LICENSE.md" Link="ruffle\%(Filename)%(Extension)" Visible="false"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+  </ItemGroup>
+
+  <Target Name="CheckRuffle" BeforeTargets="Build" Condition="!Exists('$(RuffleDir)ruffle.exe')">
+    <Error Text="ruffle.exe がありません。先に tools/get-ruffle.ps1 を実行してください（ADR 0005）" />
+  </Target>
+
   <ItemGroup>
     <PackageReference Include="CommunityToolkit.Mvvm" />
     <PackageReference Include="Velopack" />
