@@ -40,6 +40,9 @@ public sealed partial class ViewerViewModel : ObservableObject, IDisposable
 {
     /// <summary>デコードする画像の長辺の上限（巨大なページでメモリを使い切らない）。</summary>
     public const int MaxDecodeSide = 8192;
+
+    /// <summary>PDF を描画するときの長辺（ピクセル）。画面に合わせて縮めても、拡大してもぼやけにくい大きさ。</summary>
+    public const int RenderLongSide = 2400;
     private const int CacheSize = 12;
     private static readonly double[] ZoomSteps = [1, 1.25, 1.5, 2, 3, 4];
 
@@ -203,7 +206,9 @@ public sealed partial class ViewerViewModel : ObservableObject, IDisposable
         PageView view;
         try
         {
-            view = _disposed ? new PageView(page, name, null, null) : new PageView(page, name, DecodeImage(_source.ReadPage(page)), null);
+            view = _disposed ? new PageView(page, name, null, null)
+                : _source is IRenderedPageSource rendered ? new PageView(page, name, ToImage(rendered.RenderPage(page, RenderLongSide)), null)
+                : new PageView(page, name, DecodeImage(_source.ReadPage(page)), null);
         }
         catch (ReadingException ex)
         {
@@ -226,6 +231,14 @@ public sealed partial class ViewerViewModel : ObservableObject, IDisposable
             }
         }
         return view;
+    }
+
+    /// <summary>描画済みのページ（PDF）を画像にする。</summary>
+    public static BitmapSource ToImage(PageBitmap page)
+    {
+        var image = BitmapSource.Create(page.Width, page.Height, 96, 96, PixelFormats.Bgra32, null, page.Bgra, page.Width * 4);
+        image.Freeze();
+        return image;
     }
 
     /// <summary>画像のバイト列をデコードする。長辺が MaxDecodeSide を超えるものは縮めてデコードする。</summary>

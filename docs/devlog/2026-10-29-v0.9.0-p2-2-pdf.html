@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2026-10-29 v0.9.0 P2-2 PDF をアプリ内で開く - MediaShelf 開発ログ</title>
+<link rel="stylesheet" href="devlog.css">
+</head>
+<body>
+<main>
+  <nav class="crumbs"><a href="index.html">開発ログ一覧</a></nav>
+  <h1>v0.9.0 P2-2 PDF をアプリ内で開く</h1>
+  <p class="meta">2026-10-29</p>
+
+  <section>
+    <h2>目的</h2>
+    <ul>
+      <li>v0.8.1 への回答: 見開きのすき間・仕様書の HTML はよくなった。P2-2 へ進む。</li>
+      <li>PDF のマンガも ZIP と同じようにアプリ内で読めるようにする（仕様 §5.5「PDF は PDFium で描画する」）。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>画面画像（架空のデータ、ウィンドウを表示せずに書き出したもの）</h2>
+    <figure><img src="img/2026-10-29-v090-pdf-spread.png" alt="PDF の見開き"><figcaption>架空の PDF（図形だけ）を右綴じの見開きで開いたところ。2-3 / 4 ページ</figcaption></figure>
+  </section>
+
+  <section>
+    <h2>使った部品（公式で版とライセンスを確認）</h2>
+    <table>
+      <thead><tr><th>部品</th><th>版</th><th>ライセンス</th><th>メモ</th></tr></thead>
+      <tbody>
+        <tr><td>PDFiumCore</td><td>157.0.8100（2026-10-15、最新）</td><td>Apache-2.0</td><td>PDFium を .NET から呼ぶ薄い部品</td></tr>
+        <tr><td>bblanchon.PDFium.Win32</td><td>157.0.8100</td><td>Apache-2.0（PDFium 本体は BSD-3＋Apache-2.0）</td><td>PDFium の本体。JavaScript を実行しない版（V8 なし）。PDFiumCore と同じ版に固定</td></tr>
+      </tbody>
+    </table>
+    <p>ADR 0002 を「採用」にして記録した。ライセンス本文は <code>THIRD-PARTY-NOTICES.txt</code> として exe の隣に置く。</p>
+  </section>
+
+  <section>
+    <h2>どう作ったか</h2>
+    <ul>
+      <li>PDF をダブルクリックすると、ZIP のマンガと同じビューアで開く。見開き・右綴じ・← / → の向き・続きからも同じ。</li>
+      <li>ページは長辺 2,400px の画像に描いて表示する。次の見開きを先読みし、描画は裏で行う。</li>
+      <li>ファイルは読み取り専用で開き、必要な部分だけを読む。数百 MB の PDF でも全部をメモリに読み込まない。日本語のパスでも開ける。</li>
+      <li>開かないもの: パスワード付き・保護された PDF。理由を表示する（解除はしない）。</li>
+      <li>壊れた PDF・見つからない PDF も理由を出す。</li>
+      <li>架空ライブラリの PDF を、図形だけの本物の PDF にした（画面画像・テスト用）。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>確認方法</h2>
+    <pre>dotnet test MediaShelf.slnx -c Release   # 276 件合格・1 件スキップ（20 万件のテスト）</pre>
+    <ul>
+      <li>日本語のフォルダーにある PDF を開き、指定した大きさ（長辺 1,000px）で描け、白紙でなく不透明なこと</li>
+      <li>壊れた PDF・ない PDF の理由</li>
+      <li>24 回の描画を同時に頼んでも正しく描けること、元ファイルが変わらないこと、閉じたあとはファイルを手放していること</li>
+      <li>一覧から開く → 1 ページ目は 1 枚、次は見開き → 閉じると続きからのページが保存されること</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>状況</h2>
+    <div class="status">
+      <span class="badge done">実装済み</span>
+      <ul>
+        <li>PDF のアプリ内表示、続きから、ライセンス表示</li>
+      </ul>
+      <span class="badge todo">未実装</span>
+      <ul>
+        <li>拡大したときに高い解像度で描き直す（今は 2,400px の画像を拡大する）。PDF の目次</li>
+        <li>動画・音声（P2-3。次に行う）、ゲームの起動（P2-4）</li>
+        <li>PDFium 以外の部品のライセンス表示</li>
+      </ul>
+      <span class="badge unverified">未確認</span>
+      <ul>
+        <li>実際の PDF（数百ページ・スキャン画像）での速さと見た目</li>
+        <li>パスワード付きの PDF の表示（テスト用の PDF を作っていない）</li>
+      </ul>
+    </div>
+  </section>
+
+  <section>
+    <h2>ユーザーに確認してほしいこと</h2>
+    <ol class="asks">
+      <li>手元の PDF のマンガをダブルクリックして、表示の速さと文字のくっきり具合が問題ないか。</li>
+    </ol>
+  </section>
+</main>
+</body>
+</html>

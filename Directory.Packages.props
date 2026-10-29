@@ -2,6 +2,9 @@
   <ItemGroup>
     <PackageVersion Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <PackageVersion Include="Microsoft.Data.Sqlite" Version="10.0.14" />
+    <!-- ADR 0002: PDF の描画。ネイティブは V8 なしの PDFium（bblanchon）を PDFiumCore と同じ版に固定する -->
+    <PackageVersion Include="PDFiumCore" Version="157.0.8100" />
+    <PackageVersion Include="bblanchon.PDFium.Win32" Version="157.0.8100" />
     <PackageVersion Include="Velopack" Version="1.2.161" />
     <PackageVersion Include="coverlet.collector" Version="6.0.4" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />

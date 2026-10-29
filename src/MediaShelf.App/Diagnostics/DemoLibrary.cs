@@ -32,7 +32,8 @@ public static class DemoLibrary
 
         Zip(root, @"30_manga\架空作者 (架空サークル)\202401 架空のまんが 第1巻.zip", seed: 2, "001.png", "002.png", "003.png");
         Zip(root, @"30_manga\架空作者 (架空サークル)\202402 架空のまんが 第2巻.cbz", seed: 3, "001.png", "002.png");
-        File(root, @"30_manga\架空作者 (架空サークル)\架空の画集.pdf", 15_000, "%PDF-1.4\n");
+        using (var pdf = Create(root, @"30_manga\架空作者 (架空サークル)\架空の画集.pdf"))
+            pdf.Write(Pdf(pages: 4, seed: 11, size: 15_000));
 
         Image(root, @"40_voice\[RJ00000001] 架空の音声作品\cover.jpg", 480, 480, seed: 4);
         File(root, @"40_voice\[RJ00000001] 架空の音声作品\mp3\01 はじまり.mp3", 90_000);
@@ -53,6 +54,52 @@ public static class DemoLibrary
 
         File(root, @"90_other\壊れた.zip", 10, "broken");
         return root;
+    }
+
+    /// <summary>
+    /// 図形だけの小さな PDF（ページごとに色の違う背景と四角・円。文字やフォントは使わない）。
+    /// size を指定すると、先頭のコメント行で埋めてその大きさにする（一覧の容量の見本）。
+    /// </summary>
+    public static byte[] Pdf(int pages, int seed, int size = 0)
+    {
+        var random = new Random(seed);
+        string Value() => random.NextDouble().ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
+        string Color() => $"{Value()} {Value()} {Value()}";
+        var objects = new List<string>
+        {
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            $"<< /Type /Pages /Kids [{string.Join(" ", Enumerable.Range(0, pages).Select(i => $"{3 + i * 2} 0 R"))}] /Count {pages} >>",
+        };
+        for (var i = 0; i < pages; i++)
+        {
+            // 背景・斜めの帯・円（ベジェで近似）
+            var content = $"{Color()} rg 0 0 360 500 re f {Color()} rg 0 120 m 360 300 l 360 380 l 0 200 l f "
+                + $"{Color()} rg 260 400 m 260 433 233 460 200 460 c 167 460 140 433 140 400 c 140 367 167 340 200 340 c 233 340 260 367 260 400 c f";
+            objects.Add($"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 360 500] /Contents {4 + i * 2} 0 R >>");
+            objects.Add($"<< /Length {content.Length} >>\nstream\n{content}\nendstream");
+        }
+
+        string Build(int padding)
+        {
+            var text = new StringBuilder("%PDF-1.4\n");
+            if (padding > 0)
+                text.Append('%').Append('-', padding).Append('\n');
+            var offsets = new List<int>();
+            for (var i = 0; i < objects.Count; i++)
+            {
+                offsets.Add(text.Length);
+                text.Append($"{i + 1} 0 obj\n{objects[i]}\nendobj\n");
+            }
+            var xref = text.Length;
+            text.Append($"xref\n0 {objects.Count + 1}\n0000000000 65535 f \n");
+            foreach (var offset in offsets)
+                text.Append($"{offset:D10} 00000 n \n");
+            text.Append($"trailer\n<< /Size {objects.Count + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n");
+            return text.ToString();
+        }
+
+        var bare = Build(0);
+        return Encoding.ASCII.GetBytes(size > bare.Length + 2 ? Build(size - bare.Length - 2) : bare);
     }
 
     /// <summary>指定サイズのダミーファイル（先頭の目印以外はゼロ。容量を食わないよう小さくする）。</summary>

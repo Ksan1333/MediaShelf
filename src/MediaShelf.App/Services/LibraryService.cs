@@ -102,7 +102,7 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
         RootPathOf(work, roots) is { } rootPath ? Path.Combine(rootPath, work.SourcePath) : null;
 
     /// <summary>
-    /// マンガをページの並びとして開く。ZIP / CBZ はその中の画像、フォルダーは中の画像ファイル（自然順）。
+    /// マンガをページの並びとして開く。ZIP / CBZ はその中の画像、PDF は PDFium で描画したページ、フォルダーは中の画像ファイル（自然順）。
     /// アプリ内で読めない作品（PDF など）は null と理由を返す。開いたものは呼び出し側が Dispose する。
     /// </summary>
     public (IPageSource? Source, string? Error) OpenBook(WorkSummary work, IReadOnlyList<RootStatus> roots)
@@ -113,9 +113,13 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
         {
             if (work.Unit == WorkUnit.File)
             {
-                return FileClassifier.Classify(work.SourcePath) == FileCategory.Archive
-                    ? (ZipPageSource.Open(Path.Combine(rootPath, work.SourcePath)), null)
-                    : (null, "この形式はまだアプリ内で開けません");
+                var path = Path.Combine(rootPath, work.SourcePath);
+                return FileClassifier.Classify(work.SourcePath) switch
+                {
+                    FileCategory.Archive => (ZipPageSource.Open(path), null),
+                    FileCategory.Pdf => (PdfPageSource.Open(path), null),
+                    _ => (null, "この形式はまだアプリ内で開けません"),
+                };
             }
             var images = AssetPaths(work)
                 .Where(p => FileClassifier.Classify(p) == FileCategory.Image)

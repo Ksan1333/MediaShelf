@@ -20,6 +20,8 @@ $running = Get-Process MediaShelf -ErrorAction SilentlyContinue | Where-Object {
 if ($running) { throw "MediaShelf.exe を起動中のため置き換えられません（PID $($running.Id -join ', ')）。アプリを閉じてからやりなおしてください。" }
 
 Copy-Item (Join-Path $staging 'MediaShelf.exe') $target -Force
+# 第三者ソフトウェアの表示（PDFium など）も exe の隣に置く
+Copy-Item (Join-Path $staging 'THIRD-PARTY-NOTICES.txt') (Join-Path $Destination 'THIRD-PARTY-NOTICES.txt') -Force
 Remove-Item -Recurse -Force $staging
 $version = (Get-Item $target).VersionInfo.ProductVersion
 Write-Output "$target ($version)"

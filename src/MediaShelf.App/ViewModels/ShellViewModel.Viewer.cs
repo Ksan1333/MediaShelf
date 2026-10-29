@@ -8,7 +8,7 @@ using MediaShelf.Reading;
 
 namespace MediaShelf.App.ViewModels;
 
-// アプリ内で開く（P2-1: マンガ ZIP/CBZ・画像フォルダーのマンガ・画像/写真）。
+// アプリ内で開く（P2-1: マンガ ZIP/CBZ・画像フォルダーのマンガ・画像/写真、P2-2: PDF）。
 // マンガは続きから（開いたページを保存）。画像は表示中の一覧の画像を前後に移る。
 public sealed partial class ShellViewModel
 {
@@ -28,7 +28,7 @@ public sealed partial class ShellViewModel
     /// <summary>アプリ内で開ける作品か（それ以外は既定のアプリで開く）。</summary>
     public static bool CanOpenInApp(WorkSummary work) => work.Kind switch
     {
-        MediaKind.Manga => work.Unit == WorkUnit.Folder || FileClassifier.Classify(work.SourcePath) == FileCategory.Archive,
+        MediaKind.Manga => work.Unit == WorkUnit.Folder || FileClassifier.Classify(work.SourcePath) is FileCategory.Archive or FileCategory.Pdf,
         MediaKind.Image or MediaKind.Photo => IsImageFile(work),
         _ => false,
     };

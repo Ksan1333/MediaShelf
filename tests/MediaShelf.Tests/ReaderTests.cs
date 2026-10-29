@@ -99,6 +99,77 @@ public sealed class ReaderTests : IDisposable
         Assert.Equal(stamp, File.GetLastWriteTimeUtc(path));
     }
 
+    // ---- PDF（P2-2） ----
+
+    private string WritePdf(string name, int pages)
+    {
+        var path = _temp.Combine("日本語のフォルダー", name);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllBytes(path, DemoLibrary.Pdf(pages, seed: 3));
+        return path;
+    }
+
+    [Fact]
+    public void Pdf_RendersPages_AtTheRequestedSize_FromAJapanesePath()
+    {
+        using var book = PdfPageSource.Open(WritePdf("架空の画集.pdf", 3));
+
+        Assert.Equal(3, book.Pages.Count);
+        var page = book.RenderPage(1, 1000); // 360×500pt のページ → 長辺 1000px
+        Assert.Equal((720, 1000), (page.Width, page.Height));
+        Assert.Equal(720 * 1000 * 4, page.Bgra.Length);
+        Assert.Contains(Enumerable.Range(0, page.Bgra.Length / 4), i => page.Bgra[i * 4] != 0xFF || page.Bgra[i * 4 + 1] != 0xFF); // 白紙ではない
+        Assert.All(Enumerable.Range(0, 100), i => Assert.Equal(0xFF, page.Bgra[i * 4 + 3])); // 不透明
+    }
+
+    [Fact]
+    public void Pdf_BrokenOrMissing_GivesReason()
+    {
+        var broken = _temp.Combine("broken.pdf");
+        File.WriteAllText(broken, "%PDF-1.4 not really");
+        Assert.Contains("壊れて", Assert.Throws<ReadingException>(() => PdfPageSource.Open(broken)).Message);
+        Assert.Contains("見つかりません", Assert.Throws<ReadingException>(() => PdfPageSource.Open(_temp.Combine("none.pdf"))).Message);
+    }
+
+    [Fact]
+    public void Pdf_IsReadOnly_AndSafeFromManyThreads()
+    {
+        var path = WritePdf("並列.pdf", 6);
+        var before = File.ReadAllBytes(path);
+
+        using (var book = PdfPageSource.Open(path))
+        {
+            var sizes = Enumerable.Range(0, 24).AsParallel().Select(i => book.RenderPage(i % 6, 300).Height).ToList();
+            Assert.All(sizes, h => Assert.Equal(300, h));
+            using var other = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite); // ほかのアプリも読める
+        }
+
+        Assert.Equal(before, File.ReadAllBytes(path));
+        File.Delete(path); // 閉じたあとはファイルを手放している
+    }
+
+    [Fact]
+    public async Task Pdf_OpensInTheViewer_AndResumes()
+    {
+        var (library, shell, _) = DemoShell();
+        var row = Row(shell, "架空の画集");
+        Assert.True(ShellViewModel.CanOpenInApp(row.Work));
+
+        await shell.OpenCommand.ExecuteAsync(row);
+
+        var viewer = Assert.IsType<ViewerViewModel>(shell.Viewer);
+        Assert.Equal("1 / 4", viewer.PageText);
+        await viewer.LoadTask;
+        var image = Assert.IsAssignableFrom<BitmapSource>(Assert.Single(viewer.DisplayedPages).Image);
+        Assert.Equal(ViewerViewModel.RenderLongSide, image.PixelHeight);
+        viewer.Next();
+        await viewer.LoadTask;
+        Assert.Equal(2, viewer.DisplayedPages.Count);
+        shell.CloseViewerCommand.Execute(null);
+        await shell.WhenProgressSaved();
+        Assert.Equal(1, library.GetProgress(row.Work)!.Page);
+    }
+
     // ---- 見開き ----
 
     [Fact]

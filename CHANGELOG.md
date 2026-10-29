@@ -4,6 +4,18 @@
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-10-29
+
+P2-2: PDF をアプリ内で開く。
+
+### Added
+- PDF のマンガをアプリ内のビューアで開く（PDFiumCore 157.0.8100、V8 なしの PDFium）。見開き・右綴じ・続きからは ZIP と同じ。パスワード付き・壊れた PDF は理由を出す。
+- `THIRD-PARTY-NOTICES.txt`（PDFium・PDFiumCore のライセンス）を exe の隣に置く。
+- 架空ライブラリの PDF を、図形だけの本物の PDF にした（画面書き出し・テスト用）。
+
+### Changed
+- ADR 0002（PDF）を「採用」にし、確認した版とライセンスを追記。
+
 ## [0.8.1] - 2026-10-29
 
 ### Changed
