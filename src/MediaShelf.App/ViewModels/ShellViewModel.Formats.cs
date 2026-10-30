@@ -16,11 +16,80 @@ public partial class ShellViewModel
     [ObservableProperty]
     public partial IReadOnlyList<FolderFormat> FolderFormatList { get; private set; } = FolderFormats.BuiltIn;
 
-    partial void OnFolderFormatListChanged(IReadOnlyList<FolderFormat> value) => OnPropertyChanged(nameof(CustomFolderFormats));
+    partial void OnFolderFormatListChanged(IReadOnlyList<FolderFormat> value)
+    {
+        ApplySidebarFormats();
+        OnPropertyChanged(nameof(FolderFormatRows));
+    }
 
-    /// <summary>設定の画面に出す、自分で作った形式。</summary>
-    public IReadOnlyList<FolderFormatRow> CustomFolderFormats =>
-        FolderFormatList.Where(f => !f.IsBuiltIn).Select(f => new FolderFormatRow(f)).ToList();
+    /// <summary>設定の画面の形式の一覧（用意した形式 → 自分で作った形式。v0.46.0 からサイドバーに出すかを選べる）。</summary>
+    public IReadOnlyList<FolderFormatRow> FolderFormatRows =>
+        FolderFormatList.Where(f => f.Id != FolderFormats.NoneId)
+            .Select(f => new FolderFormatRow(f, _sidebarFormats.FirstOrDefault(s => s.FormatId == f.Id)?.Label, SetSidebarFormat)).ToList();
+
+    // ---- 形式の画面（v0.46.0。2026-10-30 ユーザー希望: ファンサイトから落としたものだけを見る画面をサイドバーに。自分の形式も設定から足せるように一般化） ----
+
+    private readonly List<SidebarFormat> _sidebarFormats = [];
+
+    /// <summary>ファンサイトの形式をサイドバーに出すときの既定の名前。ほかの形式は形式の名前。</summary>
+    public static string DefaultSidebarLabel(FolderFormat format) => format.Id == FolderFormats.FanPostsId ? "ファン" : format.Name;
+
+    /// <summary>サイドバーの、ほかの画面の名前（形式の画面に同じ名前は付けない）。</summary>
+    private IEnumerable<string> FixedNavLabels => _nav.Where(n => !n.IsFormatPage).Select(n => n.Label);
+
+    /// <summary>
+    /// 形式をサイドバーに出す・外す・名前を変える（設定の画面）。label が null なら外す。
+    /// 名前が空・ほかの画面と同じなら変えずに理由を出す。
+    /// </summary>
+    public void SetSidebarFormat(FolderFormat format, string? label)
+    {
+        var index = _sidebarFormats.FindIndex(s => s.FormatId == format.Id);
+        if (label is null)
+        {
+            if (index >= 0)
+                _sidebarFormats.RemoveAt(index);
+            StatusText = $"「{format.Name}」をサイドバーから外しました";
+        }
+        else
+        {
+            var name = label.Trim();
+            var error = name.Length == 0 ? "サイドバーに出す名前を入力してください"
+                : FixedNavLabels.Contains(name) || _sidebarFormats.Any(s => s.FormatId != format.Id && s.Label == name) ? $"「{name}」はサイドバーにもうあります。別の名前にしてください"
+                : null;
+            if (error is not null)
+            {
+                StatusText = error;
+                OnPropertyChanged(nameof(FolderFormatRows)); // 入力を元に戻す
+                return;
+            }
+            if (index >= 0)
+                _sidebarFormats[index] = new(format.Id, name);
+            else
+                _sidebarFormats.Add(new(format.Id, name));
+            StatusText = $"サイドバーの「ライブラリ」に「{name}」を出しました（「{format.Name}」の形式のフォルダーにある作品）";
+        }
+        ApplySidebarFormats();
+        SaveSettings();
+        OnPropertyChanged(nameof(FolderFormatRows));
+    }
+
+    /// <summary>設定どおりに、サイドバーの「画像」のあとへ形式の画面を並べ直す。消した形式の画面は出さない。</summary>
+    private void ApplySidebarFormats()
+    {
+        if (_nav is null)
+            return;
+        var selected = SelectedNav;
+        foreach (var old in _nav.Where(n => n.IsFormatPage).ToList())
+            _nav.Remove(old);
+        var at = _nav.ToList().FindIndex(n => n.Label == "画像") + 1;
+        foreach (var item in _sidebarFormats.Where(s => FolderFormatList.Any(f => f.Id == s.FormatId)))
+        {
+            var id = item.FormatId;
+            _nav.Insert(at++, new NavItem("ライブラリ", item.Label, "", w => w.Policy.FormatId == id, FormatId: id));
+        }
+        if (selected is { IsFormatPage: true })
+            SelectedNav = _nav.FirstOrDefault(n => n.FormatId == selected.FormatId) ?? _nav.First(n => n.Label == "すべて");
+    }
 
     /// <summary>名前の型の例（自分で形式を作る画面の候補）。</summary>
     public static IReadOnlyList<string> FormatTemplateExamples { get; } =
@@ -35,8 +104,13 @@ public partial class ShellViewModel
     [RelayCommand]
     private async Task SetFolderFormatAsync(string? value)
     {
-        if (value is null || IsScanning)
+        if (value is null)
             return;
+        if (IsScanning)
+        {
+            StatusText = "走査中は形式を変えられません。走査が終わってから選んでください";
+            return;
+        }
         var name = value switch
         {
             "inherit" => null,
@@ -90,8 +164,13 @@ public partial class ShellViewModel
     [RelayCommand]
     private async Task DeleteFolderFormatAsync(FolderFormatRow? row)
     {
-        if (row is null || IsScanning)
+        if (row is null)
             return;
+        if (IsScanning)
+        {
+            StatusText = "走査中は形式を消せません。走査が終わってから消してください";
+            return;
+        }
         if (!_dialogs.Confirm("形式を消す",
                 $"形式「{row.Name}」を消します。この形式を付けたフォルダーは形式なし（親フォルダーに従う）に戻り、走査し直します。ファイルには触れません。",
                 row.Templates, "消す"))
@@ -103,11 +182,28 @@ public partial class ShellViewModel
     }
 }
 
-/// <summary>設定の画面の、自分で作った形式の 1 行。</summary>
-public sealed class FolderFormatRow(FolderFormat format)
+/// <summary>設定の画面の、形式の 1 行（v0.46.0 からサイドバーに出すか・その名前）。</summary>
+public sealed class FolderFormatRow(FolderFormat format, string? sidebarLabel, Action<FolderFormat, string?> setSidebar)
 {
     public FolderFormat Format { get; } = format;
     public string Name => Format.Name;
     public IReadOnlyList<string> Templates => Format.Templates;
     public string TemplateText => string.Join("  /  ", Format.Templates);
+
+    /// <summary>自分で作った形式（消せる）。</summary>
+    public bool CanDelete => !Format.IsBuiltIn;
+
+    /// <summary>サイドバーに出すか（入れると既定の名前で出す）。</summary>
+    public bool ShowInSidebar
+    {
+        get => sidebarLabel is not null;
+        set => setSidebar(Format, value ? ShellViewModel.DefaultSidebarLabel(Format) : null);
+    }
+
+    /// <summary>サイドバーに出す名前（入力を終えたときに変える）。</summary>
+    public string SidebarLabel
+    {
+        get => sidebarLabel ?? ShellViewModel.DefaultSidebarLabel(Format);
+        set => setSidebar(Format, value);
+    }
 }

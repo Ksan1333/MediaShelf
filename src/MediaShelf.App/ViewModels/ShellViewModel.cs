@@ -21,8 +21,11 @@ namespace MediaShelf.App.ViewModels;
 /// Section ごとに見出しを付けて表示する（空の Section は見出しなし）。IsFolderBrowser はフォルダー画面（エクスプローラーと同じ操作で行き来する）。
 /// </summary>
 public sealed record NavItem(string Section, string Label, string Glyph, Func<WorkSummary, bool>? Filter, bool IsFolderBrowser = false,
-    string? Description = null)
+    string? Description = null, string? FormatId = null)
 {
+    /// <summary>フォルダーの形式の画面（v0.46.0）: その形式のフォルダーにある作品だけを出す。設定で足す。</summary>
+    public bool IsFormatPage => FormatId is not null;
+
     /// <summary>作品の一覧を出す画面か（それ以外は設定画面・準備中の画面）。</summary>
     public bool IsGallery => Filter is not null;
 
@@ -92,7 +95,7 @@ public sealed partial class ShellViewModel : ObservableObject
         _dialogs = dialogs;
         _thumbnails = thumbnails;
         // 画面構成は §4。セクション分けはユーザー指定（2026-10-28）
-        NavItems =
+        _nav =
         [
             new("", "ホーム", "", null, Description: "続きから・最近追加した作品・お気に入りを並べる予定です（P2 以降）。"),
             new("ライブラリ", "すべて", "", _ => true),
@@ -112,7 +115,7 @@ public sealed partial class ShellViewModel : ObservableObject
             new("アプリ", "ガイド", "", null),
             new("アプリ", "設定", "", null),
         ];
-        var nav = new ListCollectionView(NavItems.ToList());
+        var nav = new ListCollectionView(_nav);
         nav.GroupDescriptions.Add(new PropertyGroupDescription(nameof(NavItem.Section)));
         NavView = nav;
         SearchText = "";
@@ -146,6 +149,8 @@ public sealed partial class ShellViewModel : ObservableObject
         ClickToPreview = view.ClickToPreview;
         AutoNextWork = view.AutoNextWork;
         AutoTagging = view.AutoTags;
+        _sidebarFormats.AddRange(view.SidebarFormats ?? []);
+        ApplySidebarFormats();
         _autoTagsReady = true;
         _namingRules = NamingRules.From(view.NamingTemplates, view.CustomNamingRules);
         foreach (var rule in _namingRules.Custom)
@@ -161,7 +166,10 @@ public sealed partial class ShellViewModel : ObservableObject
         _settings = settings;
     }
 
-    public IReadOnlyList<NavItem> NavItems { get; }
+    private readonly ObservableCollection<NavItem> _nav;
+
+    /// <summary>サイドバーの項目（v0.46.0 から、設定で足したフォルダーの形式の画面も入る）。</summary>
+    public IReadOnlyList<NavItem> NavItems => _nav;
 
     /// <summary>サイドバー用（セクションごとにまとめたもの）。</summary>
     public ICollectionView NavView { get; }
@@ -337,7 +345,8 @@ public sealed partial class ShellViewModel : ObservableObject
             CustomNamingRules: _namingRules.Custom is { Count: > 0 } custom ? [.. custom] : null,
             TranslateTitles: TranslateTitles, TranslationDictionary: TranslationDictionaryText.Length > 0 ? TranslationDictionaryText : null,
             AiKind: AiKind, AiUrl: AiUrl, AiModel: AiModel.Length > 0 ? AiModel : null, AutoNextWork: AutoNextWork,
-            ReaderSlideshowSeconds: _readerOptions.SlideshowSeconds, AutoTags: AutoTagging, GuideSeen: _guideSeen));
+            ReaderSlideshowSeconds: _readerOptions.SlideshowSeconds, AutoTags: AutoTagging, GuideSeen: _guideSeen,
+            SidebarFormats: _sidebarFormats.Count > 0 ? [.. _sidebarFormats] : null));
 
     // ---- 並べ替え（§5.3） ----
 
@@ -503,7 +512,9 @@ public sealed partial class ShellViewModel : ObservableObject
             ? _allWorks.Any(w => w.Policy.Handling == FolderHandling.Inbox)
                 ? "受信箱は空です。新しく増えた作品はすべて確認しました。"
                 : "受信箱のフォルダーがありません。フォルダー画面でフォルダーを右クリックし、「扱い › 受信箱」を選んでください。"
-            : "条件に合う作品はありません。";
+            : SelectedNav is { IsFormatPage: true } format && !_allWorks.Any(w => w.Policy.FormatId == format.FormatId)
+                ? $"「{format.Label}」の形式を付けたフォルダーがありません。フォルダー画面でフォルダーを右クリックし、「形式」で選んでください。"
+                : "条件に合う作品はありません。";
 
     partial void OnSelectedNavChanged(NavItem value)
     {

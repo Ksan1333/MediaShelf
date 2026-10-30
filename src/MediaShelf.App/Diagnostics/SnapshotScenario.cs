@@ -125,7 +125,7 @@ public static class SnapshotScenario
                     library.ScanRoot(library.GetRoots().Single());
                 }
                 // フォルダーの形式の見本（v0.44.0）: ファンサイトのフォルダーを開いて描くときだけ、架空の投稿を足して形式を付ける
-                if (options.Folder?.StartsWith(DemoLibrary.FanFolder, StringComparison.Ordinal) == true)
+                if (options.Folder?.StartsWith(DemoLibrary.FanFolder, StringComparison.Ordinal) == true || options.Page == "ファン" || options.Page == "設定")
                 {
                     DemoLibrary.AddFanPosts(root);
                     library.SetFolderSetting(new FolderSetting(added.Root.Id, DemoLibrary.FanFolder, null, null, FormatId: FolderFormats.FanPostsId));
@@ -181,6 +181,9 @@ public static class SnapshotScenario
             shell.FavoritesOnly = options.FavoritesOnly;
             if (options.Tag is { } tag)
                 shell.IncludeTag(tag);
+            // 形式の画面の見本（v0.46.0）: ファンサイトの形式をサイドバーに出す
+            if (options.Page == "ファン" || options.Page == "設定")
+                shell.FolderFormatRows.Single(r => r.Format.Id == FolderFormats.FanPostsId).ShowInSidebar = true;
             if (options.Page is { } page)
             {
                 shell.SelectedNav = shell.NavItems.FirstOrDefault(n => n.Label == page)

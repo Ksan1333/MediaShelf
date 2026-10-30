@@ -1250,14 +1250,22 @@
                         <StackPanel>
                             <TextBlock Text="フォルダーの形式" Style="{StaticResource SettingsHeading}" />
                             <TextBlock FontSize="12" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,10" TextWrapping="Wrap"
-                                       Text="フォルダー画面でフォルダーを右クリック →「形式」で選ぶと、中の作品のまとめ方が変わります（中のフォルダーも受け継ぎます）。用意した形式: ファンサイト（投稿ごと）＝「2024-08-11_タイトル_0.jpg」のように名前の最後に番号の付いたファイルを、番号を除いた名前ごとに 1 作品にし、投稿ごとのフォルダーはフォルダーで 1 作品にします。ファイルには触れません。" />
-                            <ItemsControl ItemsSource="{Binding CustomFolderFormats}">
+                                       Text="フォルダー画面でフォルダーを右クリック →「形式」で選ぶと、中の作品のまとめ方が変わります（中のフォルダーも受け継ぎます）。用意した形式: ファンサイト（投稿ごと）＝「2024-08-11_タイトル_0.jpg」のように名前の最後に番号の付いたファイルを、番号を除いた名前ごとに 1 作品にし、投稿ごとのフォルダーはフォルダーで 1 作品にします。「サイドバーに出す」を入れると、その形式のフォルダーにある作品だけの画面を、サイドバーの「ライブラリ」に足します（名前は変えられます）。ファイルには触れません。" />
+                            <!-- v0.46.0: 用意した形式も含めて並べ、サイドバーに出すかを選ぶ -->
+                            <ItemsControl ItemsSource="{Binding FolderFormatRows}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate DataType="{x:Type vm:FolderFormatRow}">
-                                        <DockPanel Margin="0,0,0,6">
-                                            <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="消す"
+                                        <DockPanel Margin="0,0,0,8">
+                                            <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="消す" Margin="8,0,0,0"
+                                                    Visibility="{Binding CanDelete, Converter={StaticResource BoolToVisibility}}"
                                                     Command="{Binding DataContext.DeleteFolderFormatCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                     CommandParameter="{Binding}" />
+                                            <TextBox DockPanel.Dock="Right" Width="140" Margin="8,0,0,0" Padding="8,4" VerticalAlignment="Center"
+                                                     Text="{Binding SidebarLabel}" ToolTip="サイドバーに出す名前（入力を終えると変わる）"
+                                                     Visibility="{Binding ShowInSidebar, Converter={StaticResource BoolToVisibility}}"
+                                                     Background="{StaticResource Surface3Brush}" BorderBrush="{StaticResource BorderBrush}"
+                                                     Foreground="{StaticResource TextBrush}" CaretBrush="{StaticResource TextBrush}" SelectionBrush="{StaticResource AccentBrush}" />
+                                            <CheckBox DockPanel.Dock="Right" VerticalAlignment="Center" Content="サイドバーに出す" IsChecked="{Binding ShowInSidebar}" />
                                             <TextBlock Text="{Binding Name}" Width="200" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                                             <TextBlock Text="{Binding TemplateText}" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis" />
                                         </DockPanel>

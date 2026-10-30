@@ -50,10 +50,14 @@ public sealed partial class ShellViewModel
 
     public bool IsLastGuideChapter => SelectedGuideChapter is { } chapter && chapter.Index == GuideChapters.Count - 1;
 
-    /// <summary>最後の章では「初期設定の手伝い…」（サンプルでは「閉じる」の代わりに何もしない）。</summary>
-    public string GuideNextText => IsLastGuideChapter ? "初期設定の手伝い…" : "次へ";
+    /// <summary>最後の章では「初期設定の手伝い…」。サンプルでは登録しないので「作品を見る」（v0.46.0。以前は押しても何も起きなかった）。</summary>
+    public string GuideNextText => !IsLastGuideChapter ? "次へ" : IsSample ? "作品を見る" : "初期設定の手伝い…";
 
-    partial void OnIsSampleChanged(bool value) => OnPropertyChanged(nameof(IsNotSample));
+    partial void OnIsSampleChanged(bool value)
+    {
+        OnPropertyChanged(nameof(IsNotSample));
+        OnPropertyChanged(nameof(GuideNextText));
+    }
 
     partial void OnSelectedGuideChapterChanged(GuideChapterRow? value)
     {
@@ -104,7 +108,9 @@ public sealed partial class ShellViewModel
             SelectedGuideChapter = GuideChapters[chapter.Index + 1];
             return;
         }
-        if (!IsSample)
+        if (IsSample)
+            SelectedNav = NavItems.First(n => n.Label == "すべて");
+        else
             await SetupLibraryAsync();
     }
 
@@ -148,8 +154,12 @@ public sealed partial class ShellViewModel
     [RelayCommand]
     private async Task SetupLibraryAsync()
     {
-        if (IsSample || IsScanning)
+        // v0.46.0: 走査中・サンプルでも黙って止めない（2026-10-30 ユーザー指摘: 押しても何も起きない。起動したときの走査の間に押すと、何も出ずに終わっていた）
+        if (IsSample)
+        {
+            StatusText = "サンプルでは初期設定をしません（架空のライブラリです）。ふだんのアプリのガイドから行ってください";
             return;
+        }
         var request = _dialogs.SetupLibrary(_library.PlanSetup);
         if (request is null)
             return;
@@ -173,6 +183,13 @@ public sealed partial class ShellViewModel
         if (!_dialogs.Confirm("初期設定", $"「{plan.LibraryPath}」をライブラリに登録して走査します。{SetupFolderNote}ファイルの名前と場所は変えません。",
                 details, "登録する"))
             return;
+        if (IsScanning)
+        {
+            // 走査と同時にはルートを足さない。終わるのを待ってから登録する
+            StatusText = "走査が終わるのを待ってから登録します…";
+            while (IsScanning)
+                await Task.Delay(300);
+        }
         var result = await Task.Run(() => _library.RunSetup(request));
         if (result.Error is not null)
         {

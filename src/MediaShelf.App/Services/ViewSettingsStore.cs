@@ -33,6 +33,7 @@ public enum BlurStrength { Weak, Medium, Strong }
 /// ビューア（v0.31.0）: ReaderSlideshowSeconds はスライドショーの間隔（3 / 5 / 10 秒）。
 /// タグ（v0.40.0）: AutoTags は走査のときに自動でタグを付ける（既定は付ける。2026-10-30 ユーザー決定）。
 /// ガイド（v0.42.0）: GuideSeen ははじめての起動でガイドを出したか（出したら次からは出さない）。
+/// サイドバーの形式（v0.46.0）: SidebarFormats はサイドバーに画面を出すフォルダーの形式（形式の ID と、サイドバーに出す名前。並びはこの順）。
 /// 古い設定ファイルに無い項目は既定値になる。
 /// </summary>
 public sealed record ViewSettings(
@@ -67,7 +68,8 @@ public sealed record ViewSettings(
     bool AutoNextWork = false,
     int ReaderSlideshowSeconds = 5,
     bool AutoTags = true,
-    bool GuideSeen = false)
+    bool GuideSeen = false,
+    List<SidebarFormat>? SidebarFormats = null)
 {
     /// <summary>
     /// 1: 「おまかせ」のグループを足した版（v0.14.0）。それより前の設定ファイルの「なし」は、
@@ -75,6 +77,9 @@ public sealed record ViewSettings(
     /// </summary>
     public const int CurrentGroupingVersion = 1;
 }
+
+/// <summary>サイドバーに出すフォルダーの形式（v0.46.0）。</summary>
+public sealed record SidebarFormat(string FormatId, string Label);
 
 /// <summary>表示設定を JSON ファイルに保存する。読めない・壊れている場合は既定値を使う。</summary>
 public sealed class ViewSettingsStore(string path)
