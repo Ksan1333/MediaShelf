@@ -45,6 +45,8 @@ public partial class ShellView : UserControl
             return;
         if (e.PropertyName == nameof(ShellViewModel.IsVideoOpen))
             UpdateVideoArea();
+        if (e.PropertyName == nameof(ShellViewModel.SelectedGuideChapter))
+            GuideScroll.ScrollToHome(); // ガイドの章を変えたら本文を頭から
         if (e.PropertyName == nameof(ShellViewModel.HoverPreview))
             OnHoverPreviewChanged(shell);
         if (!IsFullScreen)

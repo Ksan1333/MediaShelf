@@ -32,6 +32,7 @@ public enum BlurStrength { Weak, Medium, Strong }
 /// 再生（v0.28.0）: AutoNextWork は作品の最後まで再生したら次の作品へ進む（既定は進まない）。
 /// ビューア（v0.31.0）: ReaderSlideshowSeconds はスライドショーの間隔（3 / 5 / 10 秒）。
 /// タグ（v0.40.0）: AutoTags は走査のときに自動でタグを付ける（既定は付ける。2026-10-30 ユーザー決定）。
+/// ガイド（v0.42.0）: GuideSeen ははじめての起動でガイドを出したか（出したら次からは出さない）。
 /// 古い設定ファイルに無い項目は既定値になる。
 /// </summary>
 public sealed record ViewSettings(
@@ -65,7 +66,8 @@ public sealed record ViewSettings(
     string? AiModel = null,
     bool AutoNextWork = false,
     int ReaderSlideshowSeconds = 5,
-    bool AutoTags = true)
+    bool AutoTags = true,
+    bool GuideSeen = false)
 {
     /// <summary>
     /// 1: 「おまかせ」のグループを足した版（v0.14.0）。それより前の設定ファイルの「なし」は、

@@ -38,6 +38,9 @@ public sealed record NavItem(string Section, string Label, string Glyph, Func<Wo
 
     /// <summary>一括命名画面（P4-3。§5.16）。</summary>
     public bool IsNaming => Label == "一括命名";
+
+    /// <summary>ガイド（§5.14。v0.42.0）。</summary>
+    public bool IsGuide => Label == "ガイド";
 }
 
 public sealed record RootRow(string Name, string StateLabel);
@@ -106,7 +109,7 @@ public sealed partial class ShellViewModel : ObservableObject
             new("整理", "一括命名", "", null),
             new("コレクション", "棚", "", null, Description: "お気に入りや、自分で作った棚（作品のまとまり）を並べる画面です（P1-4 以降）。"),
             new("コレクション", "タグ", "", null),
-            new("アプリ", "ガイド", "", null, Description: "使い方とフォルダー構成の考え方を説明する画面です（P5 以降）。"),
+            new("アプリ", "ガイド", "", null),
             new("アプリ", "設定", "", null),
         ];
         var nav = new ListCollectionView(NavItems.ToList());
@@ -121,6 +124,7 @@ public sealed partial class ShellViewModel : ObservableObject
         Rows = [];
         Breadcrumbs = [];
         var view = settings?.Load() ?? new ViewSettings();
+        _guideSeen = view.GuideSeen; // 下の設定の代入で保存が走る前に読む
         CardSize = view.CardSize;
         GroupBy = view.GroupBy;
         IsGridView = view.IsGridView;
@@ -189,7 +193,7 @@ public sealed partial class ShellViewModel : ObservableObject
 
     public bool IsSettingsPage => SelectedNav?.IsSettings == true;
 
-    public bool IsPlaceholderPage => SelectedNav is { IsGallery: false, IsSettings: false, IsTags: false, IsPlan: false, IsNaming: false };
+    public bool IsPlaceholderPage => SelectedNav is { IsGallery: false, IsSettings: false, IsTags: false, IsPlan: false, IsNaming: false, IsGuide: false };
 
     public bool IsTagsPage => SelectedNav?.IsTags == true;
 
@@ -333,7 +337,7 @@ public sealed partial class ShellViewModel : ObservableObject
             CustomNamingRules: _namingRules.Custom is { Count: > 0 } custom ? [.. custom] : null,
             TranslateTitles: TranslateTitles, TranslationDictionary: TranslationDictionaryText.Length > 0 ? TranslationDictionaryText : null,
             AiKind: AiKind, AiUrl: AiUrl, AiModel: AiModel.Length > 0 ? AiModel : null, AutoNextWork: AutoNextWork,
-            ReaderSlideshowSeconds: _readerOptions.SlideshowSeconds, AutoTags: AutoTagging));
+            ReaderSlideshowSeconds: _readerOptions.SlideshowSeconds, AutoTags: AutoTagging, GuideSeen: _guideSeen));
 
     // ---- 並べ替え（§5.3） ----
 
@@ -515,8 +519,11 @@ public sealed partial class ShellViewModel : ObservableObject
         OnPropertyChanged(nameof(ShowDetailPane));
         OnPropertyChanged(nameof(IsPlanPage));
         OnPropertyChanged(nameof(IsNamingPage));
+        OnPropertyChanged(nameof(IsGuidePage));
         OnPropertyChanged(nameof(ShowEmpty));
         OnPropertyChanged(nameof(EmptyMessage));
+        if (value.IsGuide && SelectedGuideChapter is null && GuideChapters.Count > 0)
+            SelectedGuideChapter = GuideChapters[0];
         if (value.IsSettings)
         {
             _ = LoadPatternsAsync();

@@ -1,0 +1,104 @@
+<Window x:Class="MediaShelf.App.Views.SetupDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="初期設定の手伝い" Width="600" SizeToContent="Height" ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Background="{DynamicResource SurfaceBrush}" FontSize="14"
+        FontFamily="{DynamicResource UiFont}" Foreground="{DynamicResource TextBrush}">
+    <!-- 初期設定の手伝い（§5.14。v0.42.0。仮 UI）: ライブラリのフォルダー・推奨構成（F-A）のフォルダー・受信箱・年齢区分の既定・バックアップ先。入力ごとに検査して理由を出す -->
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="../Themes/Theme.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+            <Style x:Key="FieldLabel" TargetType="TextBlock">
+                <Setter Property="Margin" Value="0,16,0,6" />
+                <Setter Property="FontSize" Value="12" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                <Setter Property="TextWrapping" Value="Wrap" />
+            </Style>
+            <Style x:Key="Field" TargetType="TextBox">
+                <Setter Property="Margin" Value="10,7" />
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="BorderThickness" Value="0" />
+                <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+                <Setter Property="CaretBrush" Value="{StaticResource TextBrush}" />
+                <Setter Property="SelectionBrush" Value="{StaticResource AccentBrush}" />
+            </Style>
+            <Style TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}">
+                <Setter Property="Margin" Value="0,4,18,4" />
+            </Style>
+            <Style x:Key="ChoiceItem" TargetType="ListBoxItem">
+                <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+                <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+                <Setter Property="Cursor" Value="Hand" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="ListBoxItem">
+                            <Border x:Name="Bd" Margin="0,0,6,0" Background="{StaticResource Surface2Brush}" Padding="14,6" CornerRadius="6">
+                                <ContentPresenter />
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Bd" Property="Background" Value="{StaticResource Surface3Brush}" />
+                                </Trigger>
+                                <Trigger Property="IsSelected" Value="True">
+                                    <Setter TargetName="Bd" Property="Background" Value="{StaticResource AccentBrush}" />
+                                    <Setter Property="Foreground" Value="White" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+        </ResourceDictionary>
+    </Window.Resources>
+    <StackPanel Margin="24,20,24,20">
+        <TextBlock FontSize="18" FontWeight="SemiBold" Text="初期設定の手伝い" />
+        <TextBlock Margin="0,6,0,0" FontSize="13" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}"
+                   Text="作品を入れるフォルダーをライブラリに登録します。すでにあるフォルダーとファイルはそのまま使い、名前も場所も変えません。" />
+
+        <TextBlock Style="{StaticResource FieldLabel}" Text="ライブラリのフォルダー（ドライブの中の、作品を入れるフォルダー）" />
+        <DockPanel>
+            <Button DockPanel.Dock="Right" Margin="8,0,0,0" Style="{StaticResource GhostButton}" Content="参照…" Click="OnBrowseLibrary" />
+            <Border CornerRadius="8" Background="{StaticResource Surface2Brush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
+                <TextBox x:Name="LibraryBox" Style="{StaticResource Field}" TextChanged="OnChanged" />
+            </Border>
+        </DockPanel>
+
+        <TextBlock Style="{StaticResource FieldLabel}" Text="おすすめの構成（F-A）で作る媒体のフォルダー（あるものはそのまま）" />
+        <WrapPanel x:Name="FolderPanel" />
+        <CheckBox x:Name="InboxCheck" Margin="0,8,0,0" IsChecked="True" Checked="OnChanged" Unchecked="OnChanged"
+                  Content="受信箱のフォルダー（@inbox）を作り、新しく入れたものをアプリの受信箱で確かめる" />
+
+        <TextBlock Style="{StaticResource FieldLabel}" Text="年齢区分の既定（ライブラリ全体。フォルダーごとにあとで変えられます）" />
+        <ListBox x:Name="AgeBox" Background="Transparent" BorderThickness="0" ItemContainerStyle="{StaticResource ChoiceItem}" SelectionChanged="OnChanged">
+            <ListBox.ItemsPanel>
+                <ItemsPanelTemplate>
+                    <StackPanel Orientation="Horizontal" />
+                </ItemsPanelTemplate>
+            </ListBox.ItemsPanel>
+        </ListBox>
+
+        <TextBlock Style="{StaticResource FieldLabel}" Text="バックアップ先（任意。ライブラリと同じ構成で、別のドライブに置くフォルダー）" />
+        <DockPanel>
+            <Button DockPanel.Dock="Right" Margin="8,0,0,0" Style="{StaticResource GhostButton}" Content="参照…" Click="OnBrowseBackup" />
+            <Border CornerRadius="8" Background="{StaticResource Surface2Brush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
+                <TextBox x:Name="BackupBox" Style="{StaticResource Field}" TextChanged="OnChanged" />
+            </Border>
+        </DockPanel>
+
+        <Border Margin="0,16,0,0" Padding="12,10" CornerRadius="8" Background="{StaticResource BgBrush}">
+            <StackPanel>
+                <TextBlock x:Name="PlanText" FontSize="13" TextWrapping="Wrap" />
+                <TextBlock x:Name="ErrorText" FontSize="13" Foreground="{StaticResource DangerBrush}" TextWrapping="Wrap" Visibility="Collapsed" />
+            </StackPanel>
+        </Border>
+
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
+            <Button Style="{StaticResource GhostButton}" Content="キャンセル" IsCancel="True" MinWidth="96" />
+            <Button x:Name="OkButton" Style="{StaticResource PrimaryButton}" Content="次へ（確認）" MinWidth="120" Margin="10,0,0,0" Click="OnOk" />
+        </StackPanel>
+    </StackPanel>
+</Window>

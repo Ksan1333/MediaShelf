@@ -2088,6 +2088,134 @@
                 </StackPanel>
             </ScrollViewer>
 
+            <!-- ガイド（§5.14。v0.42.0。仮 UI）: 左に章の一覧、右に本文。「次へ」で順に読み、最後の章から初期設定の手伝いへ。文面は Guide/guide.ja.md -->
+            <DockPanel Visibility="{Binding IsGuidePage, Converter={StaticResource BoolToVisibility}}">
+                <Border DockPanel.Dock="Left" Width="250" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,1,0">
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Bottom" Margin="16,8,16,16">
+                            <Button Style="{StaticResource FilterButton}" HorizontalAlignment="Stretch" Command="{Binding TrySampleCommand}"
+                                    Visibility="{Binding IsNotSample, Converter={StaticResource BoolToVisibility}}"
+                                    ToolTip="架空のライブラリでアプリを別に開く（あなたのライブラリには触れない。閉じると消える）">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE768;" VerticalAlignment="Center" />
+                                    <TextBlock Margin="8,0,0,0" Text="サンプルで試す" />
+                                </StackPanel>
+                            </Button>
+                            <Button Margin="0,8,0,0" Style="{StaticResource FilterButton}" HorizontalAlignment="Stretch" Command="{Binding SetupLibraryCommand}"
+                                    Visibility="{Binding IsNotSample, Converter={StaticResource BoolToVisibility}}"
+                                    ToolTip="ライブラリのフォルダーを登録する（おすすめの構成のフォルダーを作れる）">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE713;" VerticalAlignment="Center" />
+                                    <TextBlock Margin="8,0,0,0" Text="初期設定の手伝い…" />
+                                </StackPanel>
+                            </Button>
+                            <TextBlock TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource MutedBrush}"
+                                       Visibility="{Binding IsSample, Converter={StaticResource BoolToVisibility}}"
+                                       Text="サンプルで開いています。ここで行った操作は、あなたのライブラリに影響しません。" />
+                        </StackPanel>
+                        <ListBox Margin="0,12,0,0" ItemsSource="{Binding GuideChapters}" SelectedItem="{Binding SelectedGuideChapter}" Background="Transparent" BorderThickness="0"
+                                 Padding="8,0" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                            <ListBox.ItemContainerStyle>
+                                <Style TargetType="ListBoxItem">
+                                    <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+                                    <Setter Property="Cursor" Value="Hand" />
+                                    <Setter Property="Template">
+                                        <Setter.Value>
+                                            <ControlTemplate TargetType="ListBoxItem">
+                                                <Border x:Name="Bd" Margin="0,0,0,2" Padding="10,7" CornerRadius="8" Background="Transparent">
+                                                    <ContentPresenter />
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="Bd" Property="Background" Value="{StaticResource Surface2Brush}" />
+                                                    </Trigger>
+                                                    <Trigger Property="IsSelected" Value="True">
+                                                        <Setter TargetName="Bd" Property="Background" Value="{StaticResource AccentSoftBrush}" />
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Setter.Value>
+                                    </Setter>
+                                </Style>
+                            </ListBox.ItemContainerStyle>
+                            <ListBox.ItemTemplate>
+                                <DataTemplate DataType="{x:Type vm:GuideChapterRow}">
+                                    <DockPanel>
+                                        <TextBlock DockPanel.Dock="Left" Width="22" Text="{Binding Number}" FontWeight="SemiBold" Foreground="{StaticResource Accent2Brush}" />
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Margin="0,2,0,0" Text="{Binding Summary}" FontSize="12" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </DockPanel>
+                </Border>
+                <Border DockPanel.Dock="Bottom" Padding="32,12" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0">
+                    <DockPanel MaxWidth="760" HorizontalAlignment="Stretch">
+                        <Button DockPanel.Dock="Left" Style="{StaticResource FilterButton}" Content="前へ" Command="{Binding GuideBackCommand}"
+                                IsEnabled="{Binding CanGoGuideBack}" MinWidth="88" />
+                        <Button DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" Content="{Binding GuideNextText}" Command="{Binding GuideNextCommand}" MinWidth="120" />
+                        <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" Text="{Binding GuidePosition}" />
+                    </DockPanel>
+                </Border>
+                <ScrollViewer x:Name="GuideScroll" VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="32,24,32,32" MaxWidth="760" HorizontalAlignment="Left">
+                        <TextBlock FontSize="24" FontWeight="SemiBold" Text="{Binding SelectedGuideChapter.Title}" TextWrapping="Wrap" />
+                        <TextBlock Margin="0,4,0,18" FontSize="14" Foreground="{StaticResource Accent2Brush}" Text="{Binding SelectedGuideChapter.Summary}" TextWrapping="Wrap" />
+                        <ItemsControl ItemsSource="{Binding GuideBlocks}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="{x:Type svc:GuideBlock}">
+                                    <Border x:Name="Box" Margin="0,0,0,12" Background="Transparent" CornerRadius="8">
+                                        <DockPanel>
+                                            <TextBlock x:Name="Mark" DockPanel.Dock="Left" Width="0" Foreground="{StaticResource Accent2Brush}" FontWeight="SemiBold" />
+                                            <TextBlock x:Name="Body" Text="{Binding Text}" TextWrapping="Wrap" FontSize="14" LineHeight="23" />
+                                        </DockPanel>
+                                    </Border>
+                                    <DataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding Kind}" Value="Heading">
+                                            <Setter TargetName="Box" Property="Margin" Value="0,14,0,8" />
+                                            <Setter TargetName="Body" Property="FontSize" Value="17" />
+                                            <Setter TargetName="Body" Property="FontWeight" Value="SemiBold" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding Kind}" Value="Bullet">
+                                            <Setter TargetName="Box" Property="Margin" Value="6,0,0,6" />
+                                            <Setter TargetName="Mark" Property="Width" Value="18" />
+                                            <Setter TargetName="Mark" Property="Text" Value="•" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding Kind}" Value="Good">
+                                            <Setter TargetName="Box" Property="Margin" Value="0,0,0,6" />
+                                            <Setter TargetName="Box" Property="Padding" Value="12,7" />
+                                            <Setter TargetName="Box" Property="Background" Value="{StaticResource Surface2Brush}" />
+                                            <Setter TargetName="Mark" Property="Width" Value="24" />
+                                            <Setter TargetName="Mark" Property="Text" Value="○" />
+                                            <Setter TargetName="Body" Property="FontFamily" Value="Consolas, Yu Gothic UI" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding Kind}" Value="Bad">
+                                            <Setter TargetName="Box" Property="Margin" Value="0,0,0,6" />
+                                            <Setter TargetName="Box" Property="Padding" Value="12,7" />
+                                            <Setter TargetName="Box" Property="Background" Value="{StaticResource Surface2Brush}" />
+                                            <Setter TargetName="Mark" Property="Width" Value="24" />
+                                            <Setter TargetName="Mark" Property="Text" Value="×" />
+                                            <Setter TargetName="Mark" Property="Foreground" Value="{StaticResource DangerBrush}" />
+                                            <Setter TargetName="Body" Property="FontFamily" Value="Consolas, Yu Gothic UI" />
+                                            <Setter TargetName="Body" Property="Foreground" Value="{StaticResource MutedBrush}" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding Kind}" Value="Note">
+                                            <Setter TargetName="Box" Property="Padding" Value="14,10" />
+                                            <Setter TargetName="Box" Property="Background" Value="{StaticResource AccentSoftBrush}" />
+                                            <Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+                                            <Setter TargetName="Box" Property="BorderThickness" Value="3,0,0,0" />
+                                        </DataTrigger>
+                                    </DataTemplate.Triggers>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </ScrollViewer>
+            </DockPanel>
+
             <!-- まだ作っていない画面（選べば必ず切り替わり、予定を説明する） -->
             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="520"
                         Visibility="{Binding IsPlaceholderPage, Converter={StaticResource BoolToVisibility}}">

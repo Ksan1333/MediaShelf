@@ -14,6 +14,9 @@
 
   <ItemGroup>
     <Resource Include="Assets\MediaShelf.ico" />
+    <!-- ガイドの文面（§5.14）。コードと分け、データ領域に同じ名前のファイルがあればそちらを読む -->
+    <!-- 名前の「.ja.」を言語の印とみなして別の DLL に分けないよう WithCulture="false" -->
+    <EmbeddedResource Include="Guide\guide.ja.md" LogicalName="MediaShelf.Guide.ja.md" WithCulture="false" />
   </ItemGroup>
 
   <ItemGroup>

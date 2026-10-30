@@ -44,6 +44,9 @@ public interface IDialogService
     /// <summary>ゲームの起動の設定（EXE・作業フォルダー・引数）。validate が理由を返す間は保存できない。キャンセルは null。</summary>
     GameSettings? EditGameSettings(string heading, IReadOnlyList<string> candidates, GameSettings current,
         Func<GameSettings, string?> validate) => null;
+
+    /// <summary>初期設定の手伝い（§5.14）。plan が理由を返す間は進めない。キャンセルは null。</summary>
+    SetupRequest? SetupLibrary(Func<SetupRequest, SetupPlan> plan) => null;
 }
 
 public sealed class WpfDialogService : IDialogService
@@ -83,5 +86,19 @@ public sealed class WpfDialogService : IDialogService
     {
         var dialog = new ChoiceDialog(heading, message, options, selected, confirmText) { Owner = Application.Current?.MainWindow };
         return dialog.ShowDialog() == true ? dialog.Selected : null;
+    }
+
+    // v0.37.0 ではここが無く、実際のアプリで「起動の設定…」が開かなかった（v0.42.0 で直した）
+    public GameSettings? EditGameSettings(string heading, IReadOnlyList<string> candidates, GameSettings current,
+        Func<GameSettings, string?> validate)
+    {
+        var dialog = new GameSettingsDialog(heading, candidates, current, validate) { Owner = Application.Current?.MainWindow };
+        return dialog.ShowDialog() == true ? dialog.Value : null;
+    }
+
+    public SetupRequest? SetupLibrary(Func<SetupRequest, SetupPlan> plan)
+    {
+        var dialog = new SetupDialog(plan) { Owner = Application.Current?.MainWindow };
+        return dialog.ShowDialog() == true ? dialog.Value : null;
     }
 }

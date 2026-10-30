@@ -1,0 +1,276 @@
+using System.IO;
+using System.Reflection;
+using MediaShelf.App.Services;
+using MediaShelf.App.ViewModels;
+using MediaShelf.Core.Catalog;
+using MediaShelf.Core.Model;
+using MediaShelf.Core.Platform;
+using MediaShelf.Data;
+using MediaShelf.Scanning;
+
+namespace MediaShelf.Tests;
+
+/// <summary>
+/// v0.42.0: ガイド・はじめての案内・初期設定の手伝い・サンプルで試す（§5.14。2026-10-30 ユーザー決定: 全部、サンプルで試せる、文面は下書き）。
+/// ファイルを作るのはこのテストの一時フォルダーの中だけ。
+/// </summary>
+public sealed class GuideTests : IDisposable
+{
+    private readonly TempDirectory _temp = new();
+    private readonly LibraryService _library;
+    private readonly FakeVolumeCatalog _volumes = new();
+
+    public GuideTests()
+    {
+        _volumes.Set("vol-e", _temp.Combine("E"));
+        _volumes.Set("vol-d", _temp.Combine("D"));
+        Directory.CreateDirectory(_temp.Combine("E"));
+        Directory.CreateDirectory(_temp.Combine("D"));
+        var database = new CatalogDatabase(_temp.Combine("data", "library.db"));
+        database.Migrate();
+        _library = new LibraryService(new CatalogStore(database), _volumes, new DirectoryWalker(new ZipInspector()));
+    }
+
+    public void Dispose() => _temp.Dispose();
+
+    [Fact]
+    public void BuiltInGuide_HasChaptersWithTextAndExamples()
+    {
+        var chapters = GuideDocument.Load(null);
+
+        Assert.True(chapters.Count >= 8);
+        Assert.Equal("はじめに", chapters[0].Title);
+        Assert.All(chapters, c => Assert.NotEmpty(c.Blocks));
+        Assert.Contains(chapters, c => c.Blocks.Any(b => b.Kind == GuideBlockKind.Good) && c.Blocks.Any(b => b.Kind == GuideBlockKind.Bad));
+        // 書き方の注釈（<!-- -->）は本文に出さない
+        Assert.DoesNotContain(chapters.SelectMany(c => c.Blocks), b => b.Text.Contains("書き方", StringComparison.Ordinal) && b.Text.Contains("…", StringComparison.Ordinal));
+        // 架空の例だけ（ユーザーのドライブ構成を書かない）
+        Assert.DoesNotContain(chapters.SelectMany(c => c.Blocks), b => b.Text.Contains("@KX", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Parse_ReadsKinds_AndJoinsParagraphLines()
+    {
+        var chapters = GuideDocument.Parse("""
+            前置きは読まない
+            <!--
+            # 注釈の中の章も読まない
+            -->
+            # 一 | 説明
+            1 行目
+            2 行目
+
+            ## 見出し
+            - 箇条
+            ○ よい.zip
+            × わるい.zip
+            > 補足
+            # 二
+            本文
+            """);
+
+        Assert.Equal(["一", "二"], chapters.Select(c => c.Title));
+        Assert.Equal("説明", chapters[0].Summary);
+        Assert.Equal(
+            [(GuideBlockKind.Paragraph, "1 行目2 行目"), (GuideBlockKind.Heading, "見出し"), (GuideBlockKind.Bullet, "箇条"),
+             (GuideBlockKind.Good, "よい.zip"), (GuideBlockKind.Bad, "わるい.zip"), (GuideBlockKind.Note, "補足")],
+            chapters[0].Blocks.Select(b => (b.Kind, b.Text)));
+    }
+
+    [Fact]
+    public void GuideFileInTheDataFolder_ReplacesTheBuiltInText()
+    {
+        var data = _temp.Combine("custom");
+        Directory.CreateDirectory(data);
+        File.WriteAllText(Path.Combine(data, GuideDocument.FileName), "# 自分の章 | 書き換えた\n本文");
+
+        Assert.Equal("自分の章", Assert.Single(GuideDocument.Load(data)).Title);
+    }
+
+    [Fact]
+    public void PlanSetup_ChecksTheFolders_AndChangesNothing()
+    {
+        var library = _temp.Combine("E", "Library");
+        Directory.CreateDirectory(Path.Combine(library, "30_manga"));
+        File.WriteAllText(Path.Combine(library, "30_manga", "既存.zip"), "x");
+        SetupRequest Request(string? backup = null, IReadOnlyList<string>? folders = null) =>
+            new(library, folders ?? ["10_video", "30_manga"], true, AgeRating.Unrated, backup);
+
+        var plan = _library.PlanSetup(Request());
+        Assert.Null(plan.Error);
+        Assert.Equal(["10_video", "@inbox"], plan.Create);
+        Assert.Equal(["30_manga"], plan.Existing);
+        Assert.False(Directory.Exists(Path.Combine(library, "10_video"))); // 検査だけでは作らない
+
+        Assert.NotNull(_library.PlanSetup(Request() with { LibraryPath = "" }).Error);
+        Assert.NotNull(_library.PlanSetup(Request() with { LibraryPath = _temp.Combine("E", "ない") }).Error);
+        Assert.NotNull(_library.PlanSetup(Request() with { LibraryPath = "相対パス" }).Error);
+        // 作るフォルダーと同じ名前のファイルがある
+        File.WriteAllText(Path.Combine(library, "90_other"), "x");
+        Assert.NotNull(_library.PlanSetup(Request(folders: ["90_other"])).Error);
+        // バックアップ先がライブラリの中・見つからない
+        Assert.NotNull(_library.PlanSetup(Request(Path.Combine(library, "30_manga"))).Error);
+        Assert.NotNull(_library.PlanSetup(Request(_temp.Combine("D", "ない"))).Error);
+        Directory.CreateDirectory(_temp.Combine("D", "Backup"));
+        Assert.Null(_library.PlanSetup(Request(_temp.Combine("D", "Backup"))).Error);
+    }
+
+    [Fact]
+    public void RunSetup_CreatesOnlyMissingFolders_AndRegistersInboxAgeAndBackup()
+    {
+        var library = _temp.Combine("E", "Library");
+        Directory.CreateDirectory(Path.Combine(library, "30_manga"));
+        var existing = Path.Combine(library, "30_manga", "既存.zip");
+        File.WriteAllText(existing, "そのまま");
+        var backup = _temp.Combine("D", "Backup");
+        Directory.CreateDirectory(backup);
+
+        var result = _library.RunSetup(new SetupRequest(library, [.. LibrarySetup.Recommended.Select(r => r.Folder)], true, AgeRating.R18, backup));
+
+        Assert.Null(result.Error);
+        Assert.Null(result.BackupError);
+        Assert.Equal(LibrarySetup.Recommended.Count, result.CreatedFolders); // 30_manga はあったので作らず、@inbox を作った
+        Assert.All(LibrarySetup.Recommended, r => Assert.True(Directory.Exists(Path.Combine(library, r.Folder))));
+        Assert.True(Directory.Exists(Path.Combine(library, "@inbox")));
+        Assert.Equal("そのまま", File.ReadAllText(existing));
+        Assert.False(Directory.Exists(Path.Combine(backup, "10_video"))); // バックアップ先には作らない
+
+        var root = Assert.Single(_library.GetRoots());
+        var policies = _library.GetFolderPolicies();
+        Assert.Equal(FolderHandling.Inbox, policies.Resolve(root.Root.Id, @"@inbox\新作.mp4").Handling);
+        Assert.Equal(AgeRating.R18, policies.Resolve(root.Root.Id, @"30_manga\既存.zip").AgeRating);
+        Assert.Single(_library.GetBackupPairs());
+
+        // 同じフォルダーで 2 回目は、登録済みのルートと重なるので何もしない
+        Assert.NotNull(_library.RunSetup(new SetupRequest(library, [], false, AgeRating.Unrated, null)).Error);
+    }
+
+    [Fact]
+    public async Task FirstRun_ShowsTheGuideOnce_AndTheLastChapterOpensTheSetup()
+    {
+        var settings = new ViewSettingsStore(_temp.Combine("data", "settings.json"));
+        var library = _temp.Combine("E", "Library");
+        Directory.CreateDirectory(library);
+        var dialogs = new SetupDialogs(new SetupRequest(library, ["10_video"], true, AgeRating.Unrated, null));
+        var shell = new ShellViewModel(_library, new NullOpener(), dialogs, settings: settings);
+        shell.Reload();
+
+        shell.ShowGuideOnFirstRun();
+        Assert.True(shell.IsGuidePage);
+        Assert.Equal(0, shell.SelectedGuideChapter!.Index);
+        Assert.False(shell.CanGoGuideBack);
+
+        // 「次へ」で最後の章まで進み、最後の「初期設定の手伝い…」で登録する
+        while (!shell.IsLastGuideChapter)
+            await shell.GuideNextCommand.ExecuteAsync(null);
+        Assert.Equal("初期設定の手伝い…", shell.GuideNextText);
+        await shell.GuideNextCommand.ExecuteAsync(null);
+        Assert.Equal(1, dialogs.SetupCalls);
+        Assert.Contains("作るフォルダー: 10_video、@inbox", dialogs.ConfirmDetails!);
+        Assert.Single(_library.GetRoots());
+        Assert.True(Directory.Exists(Path.Combine(library, "@inbox")));
+
+        // 次の起動では出さない（設定に残る）
+        var again = new ShellViewModel(_library, new NullOpener(), dialogs, settings: settings);
+        again.Reload();
+        again.ShowGuideOnFirstRun();
+        Assert.False(again.IsGuidePage);
+    }
+
+    [Fact]
+    public void FirstRun_DoesNotShowTheGuide_WhenALibraryIsAlreadyRegistered()
+    {
+        Directory.CreateDirectory(_temp.Combine("E", "Library"));
+        _library.AddRoot(_temp.Combine("E", "Library"));
+        var shell = new ShellViewModel(_library, new NullOpener(), new SetupDialogs(null), settings: new ViewSettingsStore(_temp.Combine("data", "s.json")));
+        shell.Reload();
+
+        shell.ShowGuideOnFirstRun();
+
+        Assert.False(shell.IsGuidePage);
+    }
+
+    [Fact]
+    public void TrySample_OpensAnotherApp_AndSampleModeHidesTheSetup()
+    {
+        var shell = new ShellViewModel(_library, new NullOpener(), new SetupDialogs(null));
+        var launched = 0;
+        shell.LaunchSample = () => { launched++; return null; };
+
+        shell.TrySampleCommand.Execute(null);
+        Assert.Equal(1, launched);
+
+        shell.IsSample = true;
+        Assert.False(shell.IsNotSample);
+        shell.ShowGuideOnFirstRun();
+        Assert.False(shell.IsGuidePage); // サンプルでははじめての案内を出さない
+    }
+
+    [Fact]
+    public void SampleLibrary_IsMadeInItsOwnTempArea_AndRemoved()
+    {
+        var data = SampleLibrary.Create(dir => new LibraryService(new CatalogStore(Migrated(dir)), _volumes, new DirectoryWalker(new ZipInspector())));
+        try
+        {
+            var directory = Path.GetDirectoryName(data)!;
+            Assert.StartsWith(Path.GetFullPath(SampleLibrary.BaseDirectory), directory, StringComparison.OrdinalIgnoreCase);
+            Assert.True(File.Exists(Path.Combine(data, "library.db")));
+            Assert.True(Directory.Exists(Path.Combine(directory, App.Diagnostics.DemoLibrary.RootName)));
+        }
+        finally
+        {
+            Assert.True(SampleLibrary.Remove(data));
+        }
+        Assert.False(Directory.Exists(Path.GetDirectoryName(data)));
+        // サンプルの場所の外は消さない
+        Assert.False(SampleLibrary.Remove(_temp.Combine("data")));
+        Assert.True(Directory.Exists(_temp.Combine("data")));
+
+        CatalogDatabase Migrated(string dir)
+        {
+            _volumes.Set("vol-sample", Path.GetDirectoryName(dir)!);
+            var database = new CatalogDatabase(Path.Combine(dir, "library.db"));
+            database.Migrate();
+            return database;
+        }
+    }
+
+    /// <summary>実際のアプリの画面の差し替え口に、書き出し用の側にしかない項目がないこと（v0.37.0 の「起動の設定…」が開かなかった）。</summary>
+    [Fact]
+    public void WpfDialogService_ImplementsEveryDialog()
+    {
+        var map = typeof(WpfDialogService).GetInterfaceMap(typeof(IDialogService));
+        Assert.All(map.TargetMethods, m => Assert.Equal(typeof(WpfDialogService), m.DeclaringType));
+    }
+
+    private sealed class NullOpener : IFileOpener
+    {
+        public OpenResult Open(string fullPath) => OpenResult.Opened;
+
+        public OpenResult Reveal(string fullPath) => OpenResult.Opened;
+    }
+
+    private sealed class SetupDialogs(SetupRequest? request) : IDialogService
+    {
+        public int SetupCalls { get; private set; }
+
+        public IReadOnlyList<string>? ConfirmDetails { get; private set; }
+
+        public string? PickFolder(string title) => null;
+
+        public string? PromptRename(string heading, string currentName, string? extension, Func<string, RenamePreview> preview) => null;
+
+        public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText)
+        {
+            ConfirmDetails = details;
+            return true;
+        }
+
+        public SetupRequest? SetupLibrary(Func<SetupRequest, SetupPlan> plan)
+        {
+            SetupCalls++;
+            Assert.True(request is null || plan(request).IsValid);
+            return request;
+        }
+    }
+}

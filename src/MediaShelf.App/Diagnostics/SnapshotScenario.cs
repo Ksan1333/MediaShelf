@@ -148,7 +148,7 @@ public static class SnapshotScenario
             {
                 "rename" => new SnapshotDialogs("星見サークル; 夜明けの記録 完全版"),
                 "rename-error" => new SnapshotDialogs("ABC-123 架空の品番作品 (1)"), // 同じフォルダーにある名前（上書きしない）
-                "delete" or "tags" or "game-exe" or "zip-extract" or "revert-name" => new SnapshotDialogs(null),
+                "delete" or "tags" or "game-exe" or "zip-extract" or "revert-name" or "setup" => new SnapshotDialogs(null),
                 "tag-merge" => new SnapshotDialogs("ジャンル:"),
                 "tag-rename-error" => new SnapshotDialogs("原作:東方"), // ほかのタグと同じ名前（統合を案内する）
                 _ => null,
@@ -250,7 +250,10 @@ public static class SnapshotScenario
                 RenderHover(shell, library, hover, options);
                 return;
             }
-            if (options.Open is { } open)
+            // ガイド（v0.42.0）: --open に章の番号（1 から）
+            if (shell.IsGuidePage && int.TryParse(options.Open, out var chapter))
+                shell.OpenGuide(chapter - 1);
+            else if (options.Open is { } open)
                 OpenViewer(shell, open, options.OpenNext, options.Play);
             if (options.Contents is { } file)
                 ShowContents(shell, file);
@@ -411,6 +414,7 @@ public static class SnapshotScenario
             "game-exe" => shell.EditGameSettingsCommand.ExecuteAsync(shell.Works.First(w => w.Title.Contains("架空のRPG", StringComparison.Ordinal))),
             "zip-extract" => shell.ExtractZipGameCommand.ExecuteAsync(shell.Works.First(w => w.Title.Contains("架空の体験版", StringComparison.Ordinal))),
             "revert-name" => shell.RevertNameCommand.ExecuteAsync(row),
+            "setup" => shell.SetupLibraryCommand.ExecuteAsync(null),
             _ => shell.RenameCommand.ExecuteAsync(row),
         };
         // 削除は計画を裏で作ってから確認画面を出すので、終わるまでこのスレッドのメッセージを回す

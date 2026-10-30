@@ -33,17 +33,33 @@ public partial class App : Application
             return;
         }
 
-        var dataDirectory = AppComposition.DefaultDataDirectory;
-        var copied = AppComposition.CopyLegacyData(AppComposition.LegacyDataDirectory, dataDirectory);
+        // --sample: ガイドの「サンプルで試す」（v0.42.0）。一時領域の架空ライブラリと専用のデータ領域で開き、ふだんのデータには触れない
+        var sample = e.Args.Contains(SampleLibrary.Argument);
+        var dataDirectory = sample ? SampleLibrary.Create(AppComposition.CreateLibrary) : AppComposition.DefaultDataDirectory;
+        var copied = !sample && AppComposition.CopyLegacyData(AppComposition.LegacyDataDirectory, dataDirectory);
         var library = AppComposition.CreateLibrary(dataDirectory);
         var shell = AppComposition.CreateShell(dataDirectory, library, AppComposition.CreateThumbnails(dataDirectory));
+        shell.IsSample = sample;
         if (copied)
             shell.StatusText = "以前の場所のライブラリを引き継ぎました（サムネイルは作り直します）";
         MainWindow = new MainWindow { DataContext = shell };
+        if (sample)
+        {
+            MainWindow.Title = "MediaShelf（サンプル）";
+            Exit += (_, _) => SampleLibrary.Remove(dataDirectory);
+        }
         // 再生中に閉じても、続きからの位置を保存する
         MainWindow.Closing += (_, _) => shell.StopPlaybackForExit();
         MainWindow.Show();
         await shell.ReloadAsync();
+        if (sample)
+        {
+            await shell.ScanAllCommand.ExecuteAsync(null);
+            shell.StatusText = "サンプル: 架空のライブラリです。受信箱で 1〜9 を押したり、移したり消したりしても、あなたのライブラリには影響しません（閉じると消えます）";
+            return;
+        }
+        // はじめての起動（ルートがなく、ガイドを見ていない）なら、ガイドを最初の章から出す（§5.14）
+        shell.ShowGuideOnFirstRun();
         // 待っているバックアップへの反映と、期限が来たバックアップ削除予定を行う（§5.12）
         await shell.ProcessBackupsAsync();
         // 自動のタグ（v0.40.0）: 前の版で取り込んだ作品にも付ける。一度付けた名前は付け直さない
