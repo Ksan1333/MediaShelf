@@ -1,4 +1,7 @@
 using System.IO;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
 using SkiaSharp;
@@ -71,12 +74,43 @@ public sealed class WdTagger : IImageTagger
 
     public IReadOnlyList<AiTagScore> Tag(string imagePath)
     {
-        using var bitmap = SKBitmap.Decode(imagePath) ?? throw new InvalidDataException("画像を読めません");
+        using var bitmap = Decode(imagePath);
         var pixels = Preprocess(bitmap, _size);
         var tensor = new DenseTensor<float>(pixels, [1, _size, _size, 3]);
         using var results = _session.Run([NamedOnnxValue.CreateFromTensor(_inputName, tensor)]);
         var scores = results.First().AsEnumerable<float>().ToArray();
         return Select(_labels, scores);
+    }
+
+    /// <summary>
+    /// 画像を読む（v0.52.1）。中身は .NET で読み（日本語のパスでも確実に）、Skia で読めない形式（TIFF・HEIC・AVIF など）は
+    /// サムネイルと同じ Windows の読み方（WIC）で読む。どちらでも読めなければ理由を付けて InvalidDataException。
+    /// </summary>
+    public static SKBitmap Decode(string imagePath)
+    {
+        var bytes = File.ReadAllBytes(imagePath);
+        using (var data = SKData.CreateCopy(bytes))
+        using (var codec = SKCodec.Create(data)) // 知らない形式は null（SKBitmap.Decode は例外になる）
+        {
+            if (codec is not null && SKBitmap.Decode(codec) is { } bitmap)
+                return bitmap;
+        }
+        try
+        {
+            var decoder = BitmapDecoder.Create(new MemoryStream(bytes, writable: false),
+                BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.OnLoad);
+            var frame = new FormatConvertedBitmap(decoder.Frames[0], PixelFormats.Bgra32, null, 0);
+            var result = new SKBitmap(new SKImageInfo(frame.PixelWidth, frame.PixelHeight, SKColorType.Bgra8888, SKAlphaType.Unpremul));
+            frame.CopyPixels(Int32Rect.Empty, result.GetPixels(), result.ByteCount, result.RowBytes);
+            return result;
+        }
+        catch (Exception ex) when (ex is NotSupportedException or FileFormatException or ArgumentException
+            or InvalidOperationException or OverflowException or System.Runtime.InteropServices.COMException)
+        {
+            var extension = Path.GetExtension(imagePath);
+            throw new InvalidDataException(
+                $"この形式（{(extension.Length > 0 ? extension : "拡張子なし")}）を読めません。HEIC・AVIF は Windows の拡張機能が要ります", ex);
+        }
     }
 
     /// <summary>

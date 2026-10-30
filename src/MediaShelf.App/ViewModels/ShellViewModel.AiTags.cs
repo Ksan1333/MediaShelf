@@ -185,6 +185,7 @@ public sealed partial class ShellViewModel
         var progress = new Progress<int>(done => StatusText = $"AI でタグを付けています… {done:N0} / {works.Count:N0}");
         var (done, added, failed) = (0, 0, 0);
         string? error = null;
+        string? firstFailure = null;
         try
         {
             (done, added, failed) = await Task.Run(() =>
@@ -204,6 +205,7 @@ public sealed partial class ShellViewModel
                         or Microsoft.ML.OnnxRuntime.OnnxRuntimeException or ArgumentException or OutOfMemoryException)
                     {
                         failed++;
+                        firstFailure ??= $"{Path.GetFileName(work.SourcePath)}: {ex.Message}";
                     }
                     done++;
                     if (pending.Count >= AiTagBatch)
@@ -230,7 +232,7 @@ public sealed partial class ShellViewModel
             _aiTagCancel = null;
         }
         var stopped = done < works.Count ? $"（{done:N0} / {works.Count:N0} 件で止めました）" : "";
-        var failedText = failed > 0 ? $"・読めない画像 {failed:N0} 件" : "";
+        var failedText = failed > 0 ? $"・読めない画像 {failed:N0} 件（{firstFailure}）" : "";
         StatusText = error is not null
             ? $"AI のモデルを読めませんでした: {error}"
             : $"AI のタグを {added:N0} 件付けました{failedText}{stopped}";

@@ -100,6 +100,36 @@ public sealed class AiTagTests : IDisposable
         Assert.All(WdTagger.Preprocess(clear, 4), v => Assert.Equal(255f, v)); // 透明は白
     }
 
+    [Fact]
+    public void Decode_ReadsJapanesePaths_AndTiffThroughWindows_AndExplainsUnreadableFiles()
+    {
+        var directory = _temp.Combine("読み込み");
+        Directory.CreateDirectory(directory);
+        var png = Path.Combine(directory, "赤い画像.png");
+        using (var red = new SKBitmap(6, 3))
+        {
+            red.Erase(SKColors.Red);
+            using var stream = File.Create(png);
+            red.Encode(stream, SKEncodedImageFormat.Png, 100);
+        }
+        var tiff = Path.Combine(directory, "青い画像.tif"); // Skia は TIFF を読めない → Windows（WIC）で読む
+        var blue = System.Windows.Media.Imaging.BitmapSource.Create(5, 4, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null,
+            Enumerable.Repeat(new byte[] { 255, 0, 0, 255 }, 20).SelectMany(p => p).ToArray(), 5 * 4);
+        var encoder = new System.Windows.Media.Imaging.TiffBitmapEncoder();
+        encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(blue));
+        using (var stream = File.Create(tiff))
+            encoder.Save(stream);
+        var broken = Path.Combine(directory, "壊れた.avif");
+        File.WriteAllBytes(broken, [1, 2, 3, 4]);
+
+        using (var bitmap = WdTagger.Decode(png))
+            Assert.Equal((6, 3, SKColors.Red), (bitmap.Width, bitmap.Height, bitmap.GetPixel(2, 1)));
+        using (var bitmap = WdTagger.Decode(tiff))
+            Assert.Equal((5, 4, SKColors.Blue), (bitmap.Width, bitmap.Height, bitmap.GetPixel(2, 1)));
+        var error = Assert.Throws<InvalidDataException>(() => WdTagger.Decode(broken));
+        Assert.Contains(".avif", error.Message);
+    }
+
     // ---- モデルの取得 ----
 
     private static AiModelFile FileOf(string name, byte[] bytes) =>
@@ -268,7 +298,7 @@ public sealed class AiTagTests : IDisposable
 
         await shell.TagWithAiCommand.ExecuteAsync(rows[0]);
 
-        Assert.Contains("読めない画像 1 件", shell.StatusText);
+        Assert.Contains("読めない画像 1 件（", shell.StatusText); // 1 枚目の名前と理由も出す
         Assert.Contains(rows.Skip(1), r => TagsOf(r.Work.Id).Contains("AI:ロングヘア"));
 
         ShellViewModel? other = null;
