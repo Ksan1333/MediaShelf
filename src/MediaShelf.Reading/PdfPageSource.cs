@@ -8,11 +8,17 @@ namespace MediaShelf.Reading;
 /// <summary>描画済みのページ（BGRA、上から下へ 1 行 Width*4 バイト）。</summary>
 public sealed record PageBitmap(int Width, int Height, byte[] Bgra);
 
+/// <summary>PDF の目次（しおり）の 1 項目。Page は 0 始まりで、飛び先が分からない・開ける範囲の外なら -1。Depth は 0 が一番上。</summary>
+public sealed record PdfOutlineItem(string Title, int Page, int Depth);
+
 /// <summary>画像ファイルではなく、描画してページを作る本（PDF）。ReadPage は使わず RenderPage を呼ぶ。</summary>
 public interface IRenderedPageSource : IPageSource
 {
     /// <summary>長辺が longSide ピクセルになるように描画する。読めないときは ReadingException。複数のスレッドから呼んでよい。</summary>
     PageBitmap RenderPage(int index, int longSide);
+
+    /// <summary>本に付いている目次（v0.36.0。無ければ空）。読む順（上から下）に並ぶ。</summary>
+    IReadOnlyList<PdfOutlineItem> Outline { get; }
 }
 
 /// <summary>
@@ -34,6 +40,13 @@ public sealed unsafe class PdfPageSource : IRenderedPageSource
     private readonly Func_int___IntPtr_ulong_bytePtr_ulong _getBlock;
     private readonly FPDF_FILEACCESS _access;
     private bool _disposed;
+    private IReadOnlyList<PdfOutlineItem>? _outline;
+
+    /// <summary>目次の項目の数・深さ・題の長さの上限（壊れた・悪意のある PDF で止まらない）。</summary>
+    public const int MaxOutlineItems = 5_000;
+    public const int MaxOutlineDepth = 16;
+    private const int MaxTitleBytes = 2_048;
+    private const int GoToAction = 1; // PDFACTION_GOTO
 
     private PdfPageSource(SafeFileHandle file, FpdfDocumentT document, ReadingLimits limits,
         Func_int___IntPtr_ulong_bytePtr_ulong getBlock, FPDF_FILEACCESS access, int pageCount)
@@ -163,6 +176,69 @@ public sealed unsafe class PdfPageSource : IRenderedPageSource
                 fpdfview.FPDF_ClosePage(page);
             }
         }
+    }
+
+    /// <summary>目次（初めて使うときに読む）。読めない項目は飛ばす。</summary>
+    public IReadOnlyList<PdfOutlineItem> Outline
+    {
+        get
+        {
+            lock (Gate)
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                return _outline ??= ReadOutline();
+            }
+        }
+    }
+
+    private List<PdfOutlineItem> ReadOutline()
+    {
+        var items = new List<PdfOutlineItem>();
+        var seen = new HashSet<IntPtr>(); // 輪になった目次で止まらない
+        void Walk(FpdfBookmarkT? parent, int depth)
+        {
+            if (depth >= MaxOutlineDepth)
+                return;
+            for (var item = fpdf_doc.FPDFBookmarkGetFirstChild(_document, parent);
+                 item is not null && item.__Instance != IntPtr.Zero && items.Count < MaxOutlineItems && seen.Add(item.__Instance);
+                 item = fpdf_doc.FPDFBookmarkGetNextSibling(_document, item))
+            {
+                var page = PageOf(item);
+                items.Add(new PdfOutlineItem(TitleOf(item), page < Pages.Count ? page : -1, depth));
+                Walk(item, depth + 1);
+            }
+        }
+        Walk(null, 0);
+        return items;
+    }
+
+    private static string TitleOf(FpdfBookmarkT item)
+    {
+        var length = fpdf_doc.FPDFBookmarkGetTitle(item, IntPtr.Zero, 0); // UTF-16LE、終わりの 0 を含むバイト数
+        if (length <= 2)
+            return "（題なし）";
+        var buffer = new byte[Math.Min(length, (ulong)MaxTitleBytes)];
+        fixed (byte* first = buffer)
+            fpdf_doc.FPDFBookmarkGetTitle(item, (IntPtr)first, (ulong)buffer.Length);
+        var title = System.Text.Encoding.Unicode.GetString(buffer).TrimEnd('\0').Trim();
+        title = new string([.. title.Select(c => char.IsControl(c) ? ' ' : c)]);
+        return title.Length == 0 ? "（題なし）" : title;
+    }
+
+    /// <summary>飛び先のページ（0 始まり）。飛び先がページでない（URL・別のファイルなど）なら -1。</summary>
+    private int PageOf(FpdfBookmarkT item)
+    {
+        var dest = fpdf_doc.FPDFBookmarkGetDest(_document, item);
+        if (dest is null || dest.__Instance == IntPtr.Zero)
+        {
+            var action = fpdf_doc.FPDFBookmarkGetAction(item);
+            if (action is null || action.__Instance == IntPtr.Zero || fpdf_doc.FPDFActionGetType(action) != GoToAction)
+                return -1;
+            dest = fpdf_doc.FPDFActionGetDest(_document, action);
+            if (dest is null || dest.__Instance == IntPtr.Zero)
+                return -1;
+        }
+        return Math.Max(-1, fpdf_doc.FPDFDestGetDestPageIndex(_document, dest));
     }
 
     public void Dispose()

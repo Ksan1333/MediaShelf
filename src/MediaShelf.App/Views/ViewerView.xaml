@@ -57,7 +57,7 @@
                             しおり
                         </Button>
                         <Button Style="{StaticResource GhostButton}" Margin="4,0,0,0" FontFamily="{StaticResource IconFont}" Content="&#xE70D;"
-                                ToolTip="しおりのページへ" IsEnabled="{Binding HasBookmarks}" Click="OnBookmarksClick">
+                                ToolTip="しおりのページへ" IsEnabled="{Binding HasBookmarks}" Click="OnMenuButtonClick">
                             <Button.ContextMenu>
                                 <ContextMenu Style="{StaticResource DarkContextMenu}" ItemsSource="{Binding BookmarkItems}">
                                     <ContextMenu.ItemContainerStyle>
@@ -72,6 +72,28 @@
                             </Button.ContextMenu>
                         </Button>
                     </StackPanel>
+                    <!-- PDF の目次（v0.36.0。目次が付いている PDF だけ） -->
+                    <Button Style="{StaticResource GhostButton}" Margin="6,0,0,0" Click="OnMenuButtonClick" ToolTip="目次（PDF に付いている目次から選んで移る）"
+                            Visibility="{Binding HasOutline, Converter={StaticResource BoolToVisibility}}">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8FD;" VerticalAlignment="Center" />
+                            <TextBlock Margin="6,0,0,0" Text="目次" />
+                        </StackPanel>
+                        <Button.ContextMenu>
+                            <ContextMenu Style="{StaticResource DarkContextMenu}" ItemsSource="{Binding OutlineItems}" MaxHeight="640">
+                                <ContextMenu.ItemContainerStyle>
+                                    <Style TargetType="MenuItem" BasedOn="{StaticResource DarkMenuItem}">
+                                        <Setter Property="Header" Value="{Binding Label}" />
+                                        <Setter Property="InputGestureText" Value="{Binding PageLabel}" />
+                                        <Setter Property="IsEnabled" Value="{Binding CanGo}" />
+                                        <Setter Property="CommandParameter" Value="{Binding Page}" />
+                                        <Setter Property="Command"
+                                                Value="{Binding DataContext.GoToOutlineCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                    </Style>
+                                </ContextMenu.ItemContainerStyle>
+                            </ContextMenu>
+                        </Button.ContextMenu>
+                    </Button>
                 </WrapPanel>
                 <Button DockPanel.Dock="Left" Style="{StaticResource GhostButton}" Command="{Binding CloseCommand}" ToolTip="閉じる（Esc）">
                     <StackPanel Orientation="Horizontal">

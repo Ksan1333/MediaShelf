@@ -48,7 +48,7 @@ public sealed partial class ViewerViewModel : ObservableObject, IDisposable
     /// <summary>デコードする画像の長辺の上限（巨大なページでメモリを使い切らない）。</summary>
     public const int MaxDecodeSide = 8192;
 
-    /// <summary>PDF を描画するときの長辺（ピクセル）。画面に合わせて縮めても、拡大してもぼやけにくい大きさ。</summary>
+    /// <summary>PDF を描画するときの長辺（ピクセル）。画面に合わせて縮めてもぼやけにくい大きさ（拡大すると描き直す。v0.36.0）。</summary>
     public const int RenderLongSide = 2400;
     private const int CacheSize = 12;
     private static readonly double[] ZoomSteps = [1, 1.25, 1.5, 2, 3, 4];
@@ -76,6 +76,7 @@ public sealed partial class ViewerViewModel : ObservableObject, IDisposable
         PageText = "";
         DisplayedPages = [];
         Relayout(startPage);
+        LoadOutline();
     }
 
     public bool IsBook { get; }
@@ -166,6 +167,7 @@ public sealed partial class ViewerViewModel : ObservableObject, IDisposable
         spreadIndex = Math.Clamp(spreadIndex, 0, Math.Max(0, _spreads.Count - 1));
         var changed = spreadIndex != SpreadIndex;
         SpreadIndex = spreadIndex;
+        ResetDetail();
         Zoom = 1;
         Rotation = 0;
         var pages = _spreads.Count == 0 ? [] : _spreads[spreadIndex];

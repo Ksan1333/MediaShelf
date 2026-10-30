@@ -171,6 +171,106 @@ public sealed class ReaderTests : IDisposable
         Assert.Equal(1, library.GetProgress(row.Work)!.Page);
     }
 
+    // ---- PDF の目次と拡大の描き直し（v0.36.0） ----
+
+    [Fact]
+    public void Pdf_ReadsTheOutline_WithDepthAndPages()
+    {
+        var path = _temp.Combine("目次.pdf");
+        File.WriteAllBytes(path, DemoLibrary.Pdf(5, seed: 3, outline:
+            [("第一章 架空の朝", 0, 0), ("扉", 1, 1), ("本文", 2, 1), ("サイト", -1, 1), ("第二章", 4, 0), ("あとがき 🌙", 3, 1)]));
+
+        using (var book = PdfPageSource.Open(path))
+        {
+            Assert.Equal(
+                [new("第一章 架空の朝", 0, 0), new("扉", 1, 1), new("本文", 2, 1), new("サイト", -1, 1), new("第二章", 4, 0), new("あとがき 🌙", 3, 1)],
+                book.Outline);
+        }
+        // 開ける範囲の外のページへの項目は、押せない（-1）
+        using (var limited = PdfPageSource.Open(path, new ReadingLimits(MaxPages: 3)))
+            Assert.Equal([0, 1, 2, -1, -1, -1], limited.Outline.Select(i => i.Page));
+
+        using var plain = PdfPageSource.Open(WritePdf("目次なし.pdf", 2));
+        Assert.Empty(plain.Outline);
+    }
+
+    [Fact]
+    public async Task Pdf_Outline_IsShownInTheViewer_AndMovesToThePage()
+    {
+        var (_, shell, _) = DemoShell();
+        await shell.OpenCommand.ExecuteAsync(Row(shell, "架空の画集"));
+        var viewer = Assert.IsType<ViewerViewModel>(shell.Viewer);
+        await viewer.OutlineTask;
+
+        Assert.True(viewer.HasOutline);
+        Assert.Equal(["表紙", "第 1 章 架空の朝", "　扉絵", "　見開き", "第 2 章 架空の夜"], viewer.OutlineItems.Select(i => i.Label));
+        Assert.Equal(["1", "2", "2", "3", "4"], viewer.OutlineItems.Select(i => i.PageLabel));
+        viewer.GoToOutlineCommand.Execute(3);
+        Assert.Equal("4 / 4", viewer.PageText);
+        viewer.GoToOutlineCommand.Execute(-1); // 飛び先がページでない項目: 動かない
+        Assert.Equal("4 / 4", viewer.PageText);
+    }
+
+    [Fact]
+    public async Task Pdf_IsRenderedAgain_WhenZoomedIn_AndBackOnTheNextPage()
+    {
+        var (_, shell, _) = DemoShell();
+        await shell.OpenCommand.ExecuteAsync(Row(shell, "架空の画集"));
+        var viewer = Assert.IsType<ViewerViewModel>(shell.Viewer);
+        await viewer.LoadTask;
+        int Shown() => Assert.IsAssignableFrom<BitmapSource>(viewer.DisplayedPages[0].Image).PixelHeight;
+        Assert.Equal(ViewerViewModel.RenderLongSide, Shown());
+
+        // 続けて拡大したときは、最後の倍率（200%）だけを描く
+        viewer.ZoomInCommand.Execute(null);
+        viewer.ZoomInCommand.Execute(null);
+        viewer.ZoomInCommand.Execute(null);
+        Assert.Equal(2, viewer.Zoom);
+        await viewer.DetailTask;
+        Assert.Equal(4800, Shown());
+        Assert.Equal(4800, viewer.DetailLongSide);
+
+        // 上限より大きくはしない・縮めたときは描き直さない
+        viewer.ZoomInCommand.Execute(null);
+        viewer.ZoomInCommand.Execute(null);
+        await viewer.DetailTask;
+        Assert.Equal(ViewerViewModel.MaxDetailLongSide, Shown());
+        viewer.ResetZoomCommand.Execute(null);
+        await viewer.DetailTask;
+        Assert.Equal(ViewerViewModel.MaxDetailLongSide, Shown());
+
+        // ページを移ると元の大きさ
+        viewer.Next();
+        await viewer.LoadTask;
+        Assert.All(viewer.DisplayedPages, p => Assert.Equal(ViewerViewModel.RenderLongSide, ((BitmapSource)p.Image!).PixelHeight));
+        Assert.Equal(ViewerViewModel.RenderLongSide, viewer.DetailLongSide);
+    }
+
+    [Fact]
+    public async Task Pdf_ZoomRender_IsDropped_WhenThePageChangesFirst()
+    {
+        var (_, shell, _) = DemoShell();
+        await shell.OpenCommand.ExecuteAsync(Row(shell, "架空の画集"));
+        var viewer = Assert.IsType<ViewerViewModel>(shell.Viewer);
+        await viewer.LoadTask;
+
+        viewer.ZoomInCommand.Execute(null);
+        var detail = viewer.DetailTask;
+        viewer.Next(); // 描き直す前にページを移る
+        await detail;
+        await viewer.LoadTask;
+        Assert.All(viewer.DisplayedPages, p => Assert.Equal(ViewerViewModel.RenderLongSide, ((BitmapSource)p.Image!).PixelHeight));
+    }
+
+    [Fact]
+    public void Images_AreNotRenderedAgain_WhenZoomedIn()
+    {
+        using var viewer = new ViewerViewModel("架空", new FakeBook(2), isBook: true, new ReaderOptions(false, false, true));
+        viewer.ZoomInCommand.Execute(null);
+        Assert.Same(Task.CompletedTask, viewer.DetailTask);
+        Assert.False(viewer.HasOutline);
+    }
+
     // ---- 見開き ----
 
     [Fact]

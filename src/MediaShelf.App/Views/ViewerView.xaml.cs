@@ -109,8 +109,8 @@ public partial class ViewerView : UserControl
         }
     }
 
-    /// <summary>しおりの一覧をボタンの下に出す。</summary>
-    private void OnBookmarksClick(object sender, RoutedEventArgs e)
+    /// <summary>しおり・目次の一覧をボタンの下に出す。</summary>
+    private void OnMenuButtonClick(object sender, RoutedEventArgs e)
     {
         if (sender is Button { ContextMenu: { } menu } button)
         {

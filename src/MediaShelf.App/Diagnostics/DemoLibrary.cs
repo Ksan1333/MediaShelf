@@ -35,7 +35,7 @@ public static class DemoLibrary
         Zip(root, @"30_manga\架空作者 (架空サークル)\202401 架空のまんが 第1巻.zip", seed: 2, "001.png", "002.png", "003.png");
         Zip(root, @"30_manga\架空作者 (架空サークル)\202402 架空のまんが 第2巻.cbz", seed: 3, "001.png", "002.png");
         using (var pdf = Create(root, @"30_manga\架空作者 (架空サークル)\架空の画集.pdf"))
-            pdf.Write(Pdf(pages: 4, seed: 11, size: 15_000));
+            pdf.Write(Pdf(pages: 4, seed: 11, size: 15_000, outline: DemoOutline));
 
         Image(root, @"40_voice\[RJ00000001] 架空の音声作品\cover.jpg", 480, 480, seed: 4);
         Media(root, @"40_voice\[RJ00000001] 架空の音声作品\mp3\01 はじまり.mp3", hue: 0, tone: 330);
@@ -80,8 +80,9 @@ public static class DemoLibrary
     /// <summary>
     /// 図形だけの小さな PDF（ページごとに色の違う背景と四角・円。文字やフォントは使わない）。
     /// size を指定すると、先頭のコメント行で埋めてその大きさにする（一覧の容量の見本）。
+    /// outline を渡すと目次（しおり）を付ける（v0.36.0。読む順に、深さ付きで。Page が -1 の項目はページでなく URL へ飛ぶ）。
     /// </summary>
-    public static byte[] Pdf(int pages, int seed, int size = 0)
+    public static byte[] Pdf(int pages, int seed, int size = 0, IReadOnlyList<(string Title, int Page, int Depth)>? outline = null)
     {
         var random = new Random(seed);
         string Value() => random.NextDouble().ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
@@ -99,6 +100,8 @@ public static class DemoLibrary
             objects.Add($"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 360 500] /Contents {4 + i * 2} 0 R >>");
             objects.Add($"<< /Length {content.Length} >>\nstream\n{content}\nendstream");
         }
+        if (outline is { Count: > 0 })
+            AddOutline(objects, outline);
 
         string Build(int padding)
         {
@@ -121,6 +124,48 @@ public static class DemoLibrary
 
         var bare = Build(0);
         return Encoding.ASCII.GetBytes(size > bare.Length + 2 ? Build(size - bare.Length - 2) : bare);
+    }
+
+    /// <summary>架空の画集の目次（v0.36.0）。</summary>
+    public static readonly IReadOnlyList<(string Title, int Page, int Depth)> DemoOutline =
+        [("表紙", 0, 0), ("第 1 章 架空の朝", 1, 0), ("扉絵", 1, 1), ("見開き", 2, 1), ("第 2 章 架空の夜", 3, 0)];
+
+    /// <summary>目次の木（/Outlines と各項目。親・前後・最初と最後の子でつなぐ）を足し、カタログから指す。</summary>
+    private static void AddOutline(List<string> objects, IReadOnlyList<(string Title, int Page, int Depth)> outline)
+    {
+        var root = objects.Count + 1;
+        int Number(int item) => item < 0 ? root : root + 1 + item;
+        var parents = new int[outline.Count];
+        var children = new Dictionary<int, List<int>> { [-1] = [] };
+        var stack = new List<int>();
+        for (var i = 0; i < outline.Count; i++)
+        {
+            var depth = Math.Min(outline[i].Depth, stack.Count);
+            stack.RemoveRange(depth, stack.Count - depth);
+            parents[i] = depth == 0 ? -1 : stack[^1];
+            children[parents[i]].Add(i);
+            children[i] = [];
+            stack.Add(i);
+        }
+        string Links(int item) => children[item] is { Count: > 0 } kids
+            ? $" /First {Number(kids[0])} 0 R /Last {Number(kids[^1])} 0 R /Count {kids.Count}"
+            : "";
+        objects.Add($"<< /Type /Outlines{Links(-1)} >>");
+        for (var i = 0; i < outline.Count; i++)
+        {
+            var (title, page, _) = outline[i];
+            var siblings = children[parents[i]];
+            var at = siblings.IndexOf(i);
+            var text = new StringBuilder($"<< /Title <FEFF{Convert.ToHexString(Encoding.BigEndianUnicode.GetBytes(title))}> /Parent {Number(parents[i])} 0 R");
+            if (at > 0)
+                text.Append($" /Prev {Number(siblings[at - 1])} 0 R");
+            if (at < siblings.Count - 1)
+                text.Append($" /Next {Number(siblings[at + 1])} 0 R");
+            text.Append(Links(i));
+            text.Append(page >= 0 ? $" /Dest [{3 + page * 2} 0 R /Fit] >>" : " /A << /S /URI /URI (https://example.invalid/) >> >>");
+            objects.Add(text.ToString());
+        }
+        objects[0] = $"<< /Type /Catalog /Pages 2 0 R /Outlines {root} 0 R >>";
     }
 
     /// <summary>音楽フォルダーの見本の場所（v0.25.0。画面書き出しで使う。テストの架空ライブラリには入れない）。</summary>

@@ -310,6 +310,7 @@ public static class SnapshotScenario
         for (var i = 0; i < next; i++)
             viewer.Next();
         Wait(viewer.LoadTask);
+        Wait(viewer.OutlineTask);
     }
 
     /// <summary>開いた（再生中の）作品の中身の画面を出し、名前に file を含むファイルを選んでプレビューする。</summary>
