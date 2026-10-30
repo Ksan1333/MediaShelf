@@ -117,17 +117,10 @@
 
         <Border x:Name="Header" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1" Padding="14,8">
             <DockPanel>
-                <Button DockPanel.Dock="Left" Style="{StaticResource GhostButton}" Command="{Binding CloseCommand}" ToolTip="{Binding CloseToolTip}">
+                <Button DockPanel.Dock="Left" Style="{StaticResource GhostButton}" Command="{Binding CloseCommand}" ToolTip="動画をやめる（Esc）">
                     <StackPanel Orientation="Horizontal">
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE72B;" VerticalAlignment="Center" />
-                        <TextBlock Margin="8,0,0,0" Text="{Binding CloseText}" />
-                    </StackPanel>
-                </Button>
-                <!-- 並べて表示（v0.27.0）: 動画だけ ⇔ 一覧と並べる -->
-                <Button DockPanel.Dock="Left" Margin="6,0,0,0" Style="{StaticResource GhostButton}" Command="{Binding ToggleSplitCommand}" ToolTip="{Binding SplitToolTip}">
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE740;" VerticalAlignment="Center" />
-                        <TextBlock Margin="8,0,0,0" Text="{Binding SplitText}" />
+                        <TextBlock Margin="8,0,0,0" Text="一覧に戻る" />
                     </StackPanel>
                 </Button>
                 <StackPanel Orientation="Horizontal" Margin="16,0" VerticalAlignment="Center">

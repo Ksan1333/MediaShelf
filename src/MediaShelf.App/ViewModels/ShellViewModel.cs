@@ -510,8 +510,6 @@ public sealed partial class ShellViewModel : ObservableObject
         OnPropertyChanged(nameof(IsTagsPage));
         OnPropertyChanged(nameof(IsInboxPage));
         OnPropertyChanged(nameof(ShowInboxPreview));
-        IsSplitMode = false;
-        OnPropertyChanged(nameof(ShowSplitPane));
         OnPropertyChanged(nameof(ShowDetailPane));
         OnPropertyChanged(nameof(IsPlanPage));
         OnPropertyChanged(nameof(IsNamingPage));
@@ -629,8 +627,6 @@ public sealed partial class ShellViewModel : ObservableObject
         if (newValue is not null) newValue.IsSelected = true;
         SelectedWork = newValue as WorkRow;
         OnSelectionChanged();
-        if (IsSplitMode)
-            _ = UpdateSplitAsync();
     }
 
     partial void OnSelectedWorkChanged(WorkRow? value)

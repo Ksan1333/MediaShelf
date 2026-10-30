@@ -83,25 +83,7 @@ public sealed partial class ShellViewModel
         return true;
     }
 
-    /// <summary>並べて表示の読み込みの番号（あとから選んだ作品が先に済んだら、古い結果は捨てる）。</summary>
-    private int _splitContentsOpen;
-
-    /// <summary>並べて表示の欄に音声の作品の中身を出す（v0.27.0。まだ再生しない）。</summary>
-    private async Task ShowSplitContentsAsync(WorkRow row)
-    {
-        if (SplitContents?.Work.Work.Id == row.Work.Id)
-            return;
-        var request = ++_splitContentsOpen;
-        var contents = await BuildContentsAsync(row, inPane: true);
-        if (request != _splitContentsOpen || !IsSplitMode)
-            return;
-        if (contents is not null)
-            contents.CloseRequested += CloseSplit;
-        SplitContents = contents;
-        MarkPlayingInContents();
-    }
-
-    private async Task<WorkContentsViewModel?> BuildContentsAsync(WorkRow row, bool inPane = false)
+    private async Task<WorkContentsViewModel?> BuildContentsAsync(WorkRow row)
     {
         var work = row.Work;
         var roots = _roots;
@@ -116,7 +98,7 @@ public sealed partial class ShellViewModel
             StatusText = $"「{row.Title}」の中身を表示できません: {error}";
             return null;
         }
-        var contents = new WorkContentsViewModel(row, entries) { ResumeText = ResumeText(progress, playlist), IsInPane = inPane, PreferredVariant = preferred };
+        var contents = new WorkContentsViewModel(row, entries) { ResumeText = ResumeText(progress, playlist), PreferredVariant = preferred };
         contents.DefaultVariantRequested += variant =>
         {
             _variantSave = Task.Run(() => _library.SetPreferredVariant(work, variant));
@@ -167,10 +149,8 @@ public sealed partial class ShellViewModel
 
     private void MarkPlayingInContents()
     {
-        foreach (var contents in new[] { Contents, SplitContents })
+        if (Contents is { } contents)
         {
-            if (contents is null)
-                continue;
             var playing = Player is { } player && _playerWork?.Work.Id == contents.Work.Work.Id && player.Items.Count > 0
                 ? player.Items[player.Index].Path
                 : null;

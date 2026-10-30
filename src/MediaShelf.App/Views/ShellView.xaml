@@ -33,12 +33,6 @@
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7FC;" />
                     </MenuItem.Icon>
                 </MenuItem>
-                <MenuItem Header="横に並べて表示" CommandParameter="{Binding}"
-                          Command="{Binding PlacementTarget.Tag.ShowBesideCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                    <MenuItem.Icon>
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE89F;" />
-                    </MenuItem.Icon>
-                </MenuItem>
                 <MenuItem Header="中身を表示" CommandParameter="{Binding}"
                           Visibility="{Binding HasContents, Converter={StaticResource BoolToVisibility}}"
                           Command="{Binding PlacementTarget.Tag.ShowContentsCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
@@ -972,66 +966,15 @@
                   Visibility="{Binding IsGalleryPage, Converter={StaticResource BoolToVisibility}}"
                   Focusable="True" FocusVisualStyle="{x:Null}" PreviewMouseDown="OnGalleryMouseDown">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition x:Name="ListColumn" Width="*" />
+                    <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
-                    <!-- 並べて表示のときだけ広げる（区切りをドラッグして幅を変えられる） -->
-                    <ColumnDefinition x:Name="PaneColumn">
-                        <ColumnDefinition.Style>
-                            <Style TargetType="ColumnDefinition">
-                                <Setter Property="Width" Value="Auto" />
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding ShowSplitPane}" Value="True">
-                                        <Setter Property="Width" Value="*" />
-                                        <Setter Property="MinWidth" Value="360" />
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </ColumnDefinition.Style>
-                    </ColumnDefinition>
                 </Grid.ColumnDefinitions>
-                <GridSplitter Grid.Column="1" Width="6" Margin="0,0,0,16" HorizontalAlignment="Center" VerticalAlignment="Stretch"
-                              ResizeBehavior="PreviousAndNext" ResizeDirection="Columns" Background="Transparent" Cursor="SizeWE"
-                              Visibility="{Binding ShowSplitPane, Converter={StaticResource BoolToVisibility}}" />
-                <!-- 並べて表示（v0.23.0。仮 UI）: 単クリックした作品のマンガ・画像をここで見る -->
-                <Border Grid.Column="2" Margin="0,0,16,16" CornerRadius="12" ClipToBounds="True"
-                        BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
-                        Visibility="{Binding HasSplitViewer, Converter={StaticResource BoolToVisibility}}" ContextMenuOpening="OnPaneContextMenu">
-                    <views:ViewerView x:Name="SplitViewerView" DataContext="{Binding SplitViewer}" />
-                </Border>
-                <!-- 並べて表示の動画（v0.27.0）: 動画のプレイヤーをこの場所に重ねる（映像のウィンドウを使い回すため、プレイヤーは動かさずに位置を合わせる） -->
-                <Border x:Name="SplitVideoSlot" Grid.Column="2" Margin="0,0,16,16" Background="Transparent"
-                        Visibility="{Binding HasSplitPlayer, Converter={StaticResource BoolToVisibility}}" />
-                <!-- 並べて表示の音声（v0.27.0）: 作品の中身（曲の一覧）。押すまで再生しない -->
-                <Border Grid.Column="2" Margin="0,0,16,16" CornerRadius="12" ClipToBounds="True"
-                        Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
-                        Visibility="{Binding HasSplitContents, Converter={StaticResource BoolToVisibility}}" ContextMenuOpening="OnPaneContextMenu">
-                    <views:WorkContentsView x:Name="SplitContentsView" DataContext="{Binding SplitContents}" />
-                </Border>
-                <!-- 受信箱の「大きく表示」（§5.10 の 1 件ずつのプレビュー。P3-3。仮 UI）と、並べて表示でビューアで開けない作品: 選んだ作品を右に大きく出す -->
-                <Border Grid.Column="2" Margin="0,0,32,16" CornerRadius="12" Padding="16"
+                <!-- 受信箱の「大きく表示」（§5.10 の 1 件ずつのプレビュー。P3-3。仮 UI）: 選んだ作品を右に大きく出す。
+                     一覧の横に並べる「並べて表示」（v0.23.0〜v0.34.0）は v0.35.0 で外した -->
+                <Border Grid.Column="1" Width="420" Margin="0,0,32,16" CornerRadius="12" Padding="16"
                         Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
                         Visibility="{Binding ShowDetailPane, Converter={StaticResource BoolToVisibility}}">
-                    <Border.Style>
-                        <Style TargetType="Border">
-                            <Setter Property="Width" Value="420" />
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding ShowSplitPane}" Value="True">
-                                    <Setter Property="Width" Value="NaN" />
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </Border.Style>
                     <DockPanel>
-                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10" Visibility="{Binding ShowSplitPane, Converter={StaticResource BoolToVisibility}}">
-                            <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Command="{Binding CloseSplitCommand}" ToolTip="並べて表示を閉じる（Esc）">
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE711;" VerticalAlignment="Center" />
-                                    <TextBlock Margin="8,0,0,0" Text="閉じる" />
-                                </StackPanel>
-                            </Button>
-                            <TextBlock VerticalAlignment="Center" FontSize="12" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
-                                       Text="並べて表示: マンガ・画像はここで見られます。ほかの作品はダブルクリックで開きます。" />
-                        </DockPanel>
                     <Grid>
                         <TextBlock Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Text="作品を選ぶと、ここに大きく出します。"
                                    Visibility="{Binding HasNoSelectedWork, Converter={StaticResource BoolToVisibility}}" />
@@ -1264,7 +1207,7 @@
                                 <Run Text=" ／ 並べ替え: " /><Run Text="{Binding SortLabel, Mode=OneWay}" />
                             </TextBlock>
                             <CheckBox Margin="0,12,0,0" IsChecked="{Binding ClickToPreview}"
-                                      Content="作品を単クリックすると、作品の上に小さいビューアを出す（ダブルクリックで大きく開く。一覧の横に並べるのは右クリックの「横に並べて表示」）" />
+                                      Content="作品を単クリックすると、作品の上に小さいビューアを出す（ダブルクリックで大きく開く）" />
                         </StackPanel>
                     </Border>
 
@@ -2116,7 +2059,7 @@
         <views:AudioSheetView Grid.ColumnSpan="2" />
 
         <!-- 動画のプレイヤー。映像のウィンドウを使い回すため、閉じても画面には置いたままにする -->
-        <!-- 動画だけのときはサイドバー（メディアの一覧）を残して重ね、並べて表示のときは欄（SplitVideoSlot）の位置に合わせる。全画面ではすべてを覆う -->
+        <!-- 動画はサイドバー（メディアの一覧）を残して重ねる。全画面ではすべてを覆う -->
         <views:PlayerView x:Name="VideoPlayer" Grid.Column="1" DataContext="{Binding Player}"
                           Visibility="{Binding DataContext.ShowVideoPlayer, RelativeSource={RelativeSource AncestorType=UserControl, AncestorLevel=1}, Converter={StaticResource BoolToVisibility}}" />
 

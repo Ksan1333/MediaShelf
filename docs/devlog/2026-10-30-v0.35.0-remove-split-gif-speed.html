@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2026-10-30 v0.35.0 並べて表示を外す・GIF の速さ - MediaShelf 開発ログ</title>
+<link rel="stylesheet" href="devlog.css">
+</head>
+<body>
+<main>
+  <nav class="crumbs"><a href="index.html">開発ログ一覧</a></nav>
+  <h1>v0.35.0 並べて表示を外す・GIF の速さ</h1>
+  <p class="meta">2026-10-30</p>
+
+  <section>
+    <h2>目的</h2>
+    <ul>
+      <li>右クリックの「横に並べて表示」と動画のプレイヤーの「一覧と並べる」を外す（ユーザー決定）。</li>
+      <li>GIF の再生が少し遅いのを直す（ユーザー指摘）。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>問題の判断</h2>
+    <ul>
+      <li><strong>並べて表示:</strong> この 2 つを外すと並べて表示に入る道がなくなるので、並べて表示の仕組み（一覧の横の欄・区切り・欄の中のビューア・プレイヤー・作品の中身）をまとめて外しました。単クリックは小さいビューア、ダブルクリックは一覧の上に重ねて開く、の 2 つだけになります。受信箱の「大きく表示」はそのままです。</li>
+      <li><strong>GIF が遅い原因:</strong> コマ送りに Windows のタイマーを使っていて、その粒度が約 15.6ms でした。この GIF は 1 コマ 20ms なので、実際には約 31ms ごとにしか進まず、6 割ほどの速さになっていました。</li>
+      <li><strong>直し方:</strong> 画面を描くたび（約 60 回 / 秒）に経過時間から「今出すべきコマ」を決めます。描き直しが遅れたらコマを飛ばして追いつくので、全体の速さは GIF に書かれたとおりになります。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>確認方法</h2>
+    <pre>dotnet test MediaShelf.slnx -c Release</pre>
+    <ul>
+      <li>約 16.7ms ごと（ときどき 31ms）の描き直しで、20ms ごとのコマが 2 秒で 100 コマ進むこと。</li>
+      <li>並べて表示のテストは外し、動画・ビューアが一覧の上に開いて Esc で閉じるテストに置き換えた。</li>
+      <li>画面画像で、一覧と受信箱の「大きく表示」の配置が崩れないこと。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>状況</h2>
+    <div class="status">
+      <span class="badge done">実装済み</span>
+      <ul>
+        <li>並べて表示の削除、GIF・WebP を経過時間に合わせて進める</li>
+      </ul>
+      <span class="badge todo">未実装（このあと順に）</span>
+      <ul>
+        <li>PDF の目次と拡大時の描き直し / ゲーム / 整理・命名 / バックアップ / その他</li>
+      </ul>
+      <span class="badge unverified">未確認</span>
+      <ul>
+        <li>実機での GIF の速さ（ブラウザと同じに見えるか）</li>
+      </ul>
+    </div>
+  </section>
+
+  <section>
+    <h2>ユーザーに確認してほしいこと</h2>
+    <ol class="asks">
+      <li>その GIF の速さがブラウザと同じに見えるか見てください。</li>
+    </ol>
+  </section>
+</main>
+</body>
+</html>

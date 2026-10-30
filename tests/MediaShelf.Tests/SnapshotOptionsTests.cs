@@ -37,13 +37,6 @@ public sealed class SnapshotOptionsTests
     }
 
     [Fact]
-    public void ParsesSplit()
-    {
-        Assert.True(SnapshotOptions.TryParse(["--render-snapshot", "out.png", "--open", "第1巻", "--split"], out var options, out _));
-        Assert.True(options!.Split);
-    }
-
-    [Fact]
     public void ParsesHistory_AndTheRevertDialog()
     {
         Assert.True(SnapshotOptions.TryParse(["--render-snapshot", "out.png", "--demo", "--history", "--dialog", "revert-name"], out var options, out _));

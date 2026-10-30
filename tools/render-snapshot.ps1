@@ -12,7 +12,6 @@
 # -Dialog game-exe: ゲームの「起動する EXE を選ぶ…」の画面
 # -Page 受信箱 -Preview: 受信箱の「大きく表示」（選んだ作品を右に大きく出す）
 # -Page 一括命名 -OneByOne: 一括命名の「1 件ずつ確認」
-# -Open タイトルの一部 -Split: その作品を単クリックして、一覧の横に並べて表示した画面（v0.23.0）
 # -Multi: 架空ライブラリの 3 作品を選んだ状態（-Dialog tags / delete でまとめた編集・削除の画面）。-Dialog tag-merge|tag-rename-error: タグ画面の統合・名前の変更
 # -Demo -Translate [-Page 設定 | -Page 一括命名]: 架空の外国語の題と翻訳の設定を入れた状態（v0.26.0）
 # -Page 要確認 -Hover タイトルの一部 [-OpenNext N] -Size 416x420: 作品にマウスを乗せたときの小さいビューアだけ（v0.29.0）
@@ -40,7 +39,6 @@ param(
     [switch] $Play,
     [switch] $Preview,
     [switch] $OneByOne,
-    [switch] $Split,
     [switch] $History,
     [switch] $Translate,
     [string] $Hover
@@ -67,7 +65,6 @@ if ($Multi) { $arguments += '--multi' }
 if ($Play) { $arguments += '--play' }
 if ($Preview) { $arguments += '--preview' }
 if ($OneByOne) { $arguments += '--one-by-one' }
-if ($Split) { $arguments += '--split' }
 if ($History) { $arguments += '--history' }
 if ($Translate) { $arguments += '--translate' }
 if ($Hover) { $arguments += @('--hover', "`"$Hover`"") }

@@ -88,21 +88,6 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
     /// <summary>映像の上でダブルクリックした・マウスを動かした（v0.28.0。UI スレッドで届く）。</summary>
     public event Action<PlayerInput>? Input;
 
-    /// <summary>「動画だけ」「一覧と並べる」（v0.27.0）。</summary>
-    public event Action? SplitToggleRequested;
-
-    /// <summary>一覧の横に並べて出しているとき true（v0.27.0。false なら動画だけ）。</summary>
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CloseText), nameof(CloseToolTip), nameof(SplitText), nameof(SplitToolTip))]
-    public partial bool IsSplit { get; set; }
-
-    public string CloseText => IsSplit ? "閉じる" : "一覧に戻る";
-
-    public string CloseToolTip => IsSplit ? "再生をやめて並べて表示を閉じる（Esc）" : "動画だけをやめる（Esc）";
-
-    public string SplitText => IsSplit ? "動画だけ" : "一覧と並べる";
-
-    public string SplitToolTip => IsSplit ? "動画だけを大きく出す（ダブルクリックと同じ）" : "一覧の横に並べて出す";
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ItemText))]
@@ -358,10 +343,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void Close() => CloseRequested?.Invoke();
 
-    [RelayCommand]
-    private void ToggleSplit() => SplitToggleRequested?.Invoke();
-
-    /// <summary>止めていれば再生する（並べて表示から「動画だけ」にしたとき）。</summary>
+    /// <summary>止めていれば再生する（再生中の同じ動画をもう一度開いたとき）。</summary>
     public void Resume()
     {
         if (_player.IsPaused && !IsFinished)

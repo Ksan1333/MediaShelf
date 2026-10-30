@@ -761,35 +761,19 @@ public sealed class PlaybackTests : IDisposable
         Assert.False(shell.IsVideoOpen); // ファイルを開いたまま名前を変えない
     }
 
-    // ---- 並べて表示の動画・音声（v0.27.0）----
+    // ---- 動画だけ（v0.27.0。並べて表示は v0.35.0 で外した）----
 
     [Fact]
-    public async Task Split_Video_OpensPaused_DoubleClickPlaysOnlyTheVideo_AndEscReturnsToTheSplit()
+    public async Task Video_OpensOverTheList_WithTheMediaListInTheSidebar_AndEscCloses()
     {
         var (_, shell, factory) = DemoShell(new FakeFactory());
         var first = Row(shell, "架空アニメ - 01");
 
-        shell.ShowBesideCommand.Execute(first);
-        await shell.SplitLoadTask;
-
-        Assert.True(shell.HasSplitPlayer);
-        Assert.False(shell.IsVideoFull);
-        Assert.False(shell.ShowDetailPane);
-        Assert.True(shell.IsNavVisible);
-        var player = shell.Player!;
-        Assert.True(player.IsSplit);
-        Assert.Equal("閉じる", player.CloseText);
-        Assert.True(factory.Created.Single().IsPaused); // 単クリックではまだ再生しない
-        Assert.Same(first, shell.SelectedItem);
-
-        // ダブルクリック: 読み直さずに動画だけにして再生する（サイドバーにメディアの一覧）
         await shell.OpenItemCommand.ExecuteAsync(first);
-        Assert.Same(player, shell.Player);
-        Assert.Single(factory.Created);
-        Assert.False(factory.Created[0].IsPaused);
+        var player = shell.Player!;
+        Assert.False(factory.Created.Single().IsPaused);
         Assert.True(shell.IsVideoFull);
-        Assert.False(player.IsSplit);
-        Assert.Equal("一覧に戻る", player.CloseText);
+        Assert.False(shell.ShowDetailPane);
         Assert.True(shell.IsMediaListVisible);
         Assert.False(shell.IsNavVisible);
         Assert.Contains(first, shell.ViewerItems);
@@ -797,69 +781,17 @@ public sealed class PlaybackTests : IDisposable
         Assert.Same(first, shell.ViewerCurrent);
         Assert.Same(first, shell.ActionWork);
 
-        // Esc（一覧に戻る）: 再生したまま並べて表示に戻る
-        shell.ClosePlayerCommand.Execute(null);
+        // 再生中の同じ動画をもう一度開いても読み直さない
+        await shell.OpenItemCommand.ExecuteAsync(first);
         Assert.Same(player, shell.Player);
-        Assert.True(shell.HasSplitPlayer);
-        Assert.False(factory.Created[0].IsDisposed);
+        Assert.Single(factory.Created);
 
-        // 「動画だけ」ボタンでも大きくできる
-        player.ToggleSplitCommand.Execute(null);
-        Assert.True(shell.IsVideoFull);
-        player.ToggleSplitCommand.Execute(null);
-        Assert.True(shell.HasSplitPlayer);
-
-        // もう一度 Esc（閉じる）: 並べて表示を閉じて再生をやめる
+        // Esc（一覧に戻る）: 再生をやめ、再生していた作品を選ぶ
         shell.ClosePlayerCommand.Execute(null);
-        Assert.False(shell.IsSplitMode);
         Assert.Null(shell.Player);
         Assert.True(factory.Created[0].IsDisposed);
-    }
-
-    [Fact]
-    public async Task Split_FollowsTheSelection_BetweenVideosMangaAndAudio()
-    {
-        var (_, shell, factory) = DemoShell(new FakeFactory());
-        shell.ShowBesideCommand.Execute(Row(shell, "架空アニメ - 01"));
-        await shell.SplitLoadTask;
-
-        shell.ShowBesideCommand.Execute(Row(shell, "架空アニメ - 02"));
-        await shell.SplitLoadTask;
-        Assert.Contains("02", shell.Player!.Title);
-        Assert.True(factory.Created[0].IsDisposed); // 二重再生しない
-        Assert.True(shell.HasSplitPlayer);
-
-        // マンガ: プレイヤーを閉じてビューア
-        shell.ShowBesideCommand.Execute(Row(shell, "架空のまんが 第1巻"));
-        await shell.SplitLoadTask;
-        Assert.Null(shell.Player);
-        Assert.True(shell.HasSplitViewer);
-
-        // 音声: 作品の中身を出し、まだ再生しない
-        var audio = Row(shell, "架空の音声作品");
-        shell.ShowBesideCommand.Execute(audio);
-        await shell.SplitLoadTask;
-        Assert.Null(shell.Viewer);
-        Assert.Null(shell.Player);
-        Assert.Same(audio, shell.SplitContents!.Work);
-        Assert.True(shell.SplitContents.IsInPane);
-        Assert.False(shell.ShowDetailPane);
-        Assert.False(shell.IsContentsOpen); // 下のシートではなく欄に出す
-
-        // 中身の「続きから再生」で音声を流す → そのあと動画を選んでも音声は止めず、作品の情報を出す
-        shell.SplitContents.ResumeCommand.Execute(null);
-        await WaitUntil(() => shell.IsMiniPlayerVisible, "音声の再生");
-        var listening = shell.Player;
-        shell.ShowBesideCommand.Execute(Row(shell, "架空アニメ - 01"));
-        await shell.SplitLoadTask;
-        Assert.Same(listening, shell.Player);
-        Assert.False(shell.HasSplitPlayer);
-        Assert.True(shell.ShowDetailPane);
-        Assert.Null(shell.SplitContents);
-
-        shell.CloseSplitCommand.Execute(null);
-        Assert.Same(listening, shell.Player); // 並べて表示を閉じても音声は続く
-        shell.ClosePlayerCommand.Execute(null);
+        Assert.Same(first, shell.SelectedItem);
+        Assert.True(shell.IsNavVisible);
     }
 
     [Fact]
@@ -885,18 +817,6 @@ public sealed class PlaybackTests : IDisposable
         Assert.Contains(shell.ViewerItems, r => r.Title.Contains("架空アニメ", StringComparison.Ordinal)); // 動画も一覧に出す
         shell.CloseViewerCommand.Execute(null);
         Assert.True(shell.IsNavVisible);
-    }
-
-    [Fact]
-    public async Task Split_ClosingWhileTheVideoLoads_DoesNotOpenIt()
-    {
-        var (_, shell, factory) = DemoShell(new FakeFactory());
-        shell.ShowBesideCommand.Execute(Row(shell, "架空アニメ - 01"));
-        shell.CloseSplitCommand.Execute(null);
-        await shell.SplitLoadTask;
-
-        Assert.Null(shell.Player);
-        Assert.Empty(factory.Created);
     }
 
     [Fact]
@@ -1077,7 +997,7 @@ public sealed class PlaybackTests : IDisposable
         shell.ClickCommand.Execute(manga);
         Assert.Equal([manga], asked);
         Assert.Same(manga, shell.SelectedItem);
-        Assert.False(shell.IsSplitMode); // 一覧を狭めない
+        Assert.Null(shell.Viewer); // 選ぶだけで、ビューアは開かない
 
         await shell.ShowHoverPreviewAsync(manga.Work); // 「すべて」ではマウスを乗せただけでは出さない
         Assert.Null(shell.HoverPreview);

@@ -46,9 +46,6 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
 
     public bool OneByOne { get; init; }
 
-    /// <summary>--open の作品を単クリックして、一覧の横に並べて表示した画面にする（v0.23.0）。</summary>
-    public bool Split { get; init; }
-
     /// <summary>--demo の「夜明けの記録」の名前を一度変え、その作品を選んだ状態にする（v0.25.0。名前の履歴の見本）。</summary>
     public bool History { get; init; }
 
@@ -67,7 +64,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
         string? output = null;
         int width = DefaultWidth, height = DefaultHeight;
         double scale = 1.0;
-        bool demo = false, list = false, desc = false, favorites = false, multi = false, play = false, preview = false, oneByOne = false, split = false, history = false, translate = false;
+        bool demo = false, list = false, desc = false, favorites = false, multi = false, play = false, preview = false, oneByOne = false, history = false, translate = false;
         var sortBy = SortBy.Name;
         var cardSize = CardSize.Medium;
         var groupBy = GroupBy.None;
@@ -77,11 +74,10 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
         for (var i = 0; i < args.Count; i++)
         {
             var name = args[i];
-            if (name is "--demo" or "--list" or "--desc" or "--favorites" or "--multi" or "--play" or "--preview" or "--one-by-one" or "--split" or "--history" or "--translate")
+            if (name is "--demo" or "--list" or "--desc" or "--favorites" or "--multi" or "--play" or "--preview" or "--one-by-one" or "--history" or "--translate")
             {
                 preview |= name == "--preview";
                 oneByOne |= name == "--one-by-one";
-                split |= name == "--split";
                 history |= name == "--history";
                 translate |= name == "--translate";
                 multi |= name == "--multi";
@@ -121,7 +117,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
         }
 
         if (output is not null)
-            options = new SnapshotOptions(Path.GetFullPath(output), width, height, scale, demo) { CardSize = cardSize, GroupBy = groupBy, List = list, Page = page, Folder = folder, Dialog = dialog, SortBy = sortBy, SortDescending = desc, FavoritesOnly = favorites, Tag = tag, Multi = multi, Open = open, OpenNext = openNext, Contents = contents, Play = play, Preview = preview, OneByOne = oneByOne, Split = split, History = history, Translate = translate, Hover = hover };
+            options = new SnapshotOptions(Path.GetFullPath(output), width, height, scale, demo) { CardSize = cardSize, GroupBy = groupBy, List = list, Page = page, Folder = folder, Dialog = dialog, SortBy = sortBy, SortDescending = desc, FavoritesOnly = favorites, Tag = tag, Multi = multi, Open = open, OpenNext = openNext, Contents = contents, Play = play, Preview = preview, OneByOne = oneByOne, History = history, Translate = translate, Hover = hover };
         return true;
     }
 

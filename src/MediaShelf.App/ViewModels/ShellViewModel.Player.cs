@@ -24,25 +24,14 @@ public sealed partial class ShellViewModel
     [ObservableProperty]
     public partial PlayerViewModel? Player { get; private set; }
 
-    /// <summary>動画のプレイヤーを出している（並べて表示・動画だけ）。</summary>
+    /// <summary>動画のプレイヤーを出している（一覧の上に重ねる。サイドバーにはメディアの一覧）。</summary>
     public bool IsVideoOpen => Player is { IsVideo: true };
 
-    /// <summary>動画のプレイヤーを並べて表示の欄に出している（v0.27.0）。</summary>
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsVideoFull), nameof(HasSplitPlayer), nameof(ShowDetailPane), nameof(IsMediaListVisible), nameof(IsNavVisible), nameof(ShowVideoPlayer))]
-    public partial bool IsPlayerSplit { get; private set; }
+    /// <summary>動画だけを出している（v0.35.0 で並べて表示を外したので IsVideoOpen と同じ）。</summary>
+    public bool IsVideoFull => IsVideoOpen;
 
-    /// <summary>動画だけを出している（一覧の上に重ねる。サイドバーにはメディアの一覧）。</summary>
-    public bool IsVideoFull => IsVideoOpen && !IsPlayerSplit;
-
-    /// <summary>並べて表示の欄に動画を出している。</summary>
-    public bool HasSplitPlayer => IsVideoOpen && IsPlayerSplit;
-
-    /// <summary>
-    /// 動画のプレイヤーを画面に出す。並べて表示で中身のシートを広げている間は隠す
-    /// （映像のウィンドウの上には WPF の要素を重ねられないため。再生は続く）。
-    /// </summary>
-    public bool ShowVideoPlayer => IsVideoOpen && !(IsPlayerSplit && IsContentsOpen);
+    /// <summary>動画のプレイヤーを画面に出す。</summary>
+    public bool ShowVideoPlayer => IsVideoOpen;
 
     /// <summary>音声のミニプレイヤーを画面の下に出している。</summary>
     public bool IsMiniPlayerVisible => Player is { IsVideo: false };
@@ -63,9 +52,7 @@ public sealed partial class ShellViewModel
     {
         OnPropertyChanged(nameof(IsVideoOpen));
         OnPropertyChanged(nameof(IsVideoFull));
-        OnPropertyChanged(nameof(HasSplitPlayer));
         OnPropertyChanged(nameof(ShowVideoPlayer));
-        OnPropertyChanged(nameof(ShowDetailPane));
         OnPropertyChanged(nameof(IsMediaListVisible));
         OnPropertyChanged(nameof(IsNavVisible));
         OnPropertyChanged(nameof(IsMiniPlayerVisible));
@@ -75,15 +62,8 @@ public sealed partial class ShellViewModel
         UpdateViewerItems();
     }
 
-    partial void OnIsPlayerSplitChanged(bool value)
-    {
-        if (Player is { } player)
-            player.IsSplit = value;
-        UpdateViewerItems();
-    }
-
-    /// <summary>並べて表示・動画だけで再生する動画か。</summary>
-    private bool IsSplitVideo(WorkRow row) => row.Work.Kind == MediaKind.Video && CanPlay(row.Work) && RootPathOf(row) is not null;
+    /// <summary>アプリ内のプレイヤーで再生する動画か。</summary>
+    private bool IsInAppVideo(WorkRow row) => row.Work.Kind == MediaKind.Video && CanPlay(row.Work) && RootPathOf(row) is not null;
 
     /// <summary>開く操作の番号（あとから始めた読み込みが先に済んだら、古い結果は捨てる）。</summary>
     private int _playerOpen;
@@ -100,16 +80,13 @@ public sealed partial class ShellViewModel
     };
 
     /// <summary>
-    /// 作品の既定の曲の一覧を再生する。fromStart でなければ続きから。split なら並べて表示の欄に、止めた状態で出す（v0.27.0）。
-    /// 並べて表示の同じ動画をダブルクリックしたら、読み直さずに動画だけにして再生する。
-    /// play なら並べて表示でも止めずに再生する（次の作品へ自動で進んだとき）。
+    /// 作品の既定の曲の一覧を再生する。fromStart でなければ続きから。再生中の同じ動画なら読み直さずに続ける。
     /// </summary>
-    private async Task OpenPlayerAsync(WorkRow row, bool fromStart = false, bool split = false, bool play = false)
+    private async Task OpenPlayerAsync(WorkRow row, bool fromStart = false)
     {
         var work = row.Work;
-        if (!split && !fromStart && Player is { IsVideo: true } open && _playerWork?.Work.Id == work.Id)
+        if (!fromStart && Player is { IsVideo: true } open && _playerWork?.Work.Id == work.Id)
         {
-            IsPlayerSplit = false;
             open.Resume();
             return;
         }
@@ -121,8 +98,8 @@ public sealed partial class ShellViewModel
             var (list, reason) = _library.OpenPlaylist(work, roots);
             return (list, list is null ? null : _library.GetProgress(work), reason);
         });
-        if (request != _playerOpen || (split && !IsSplitMode))
-            return; // あとから別の作品を開いた・読み込み中に並べて表示を閉じた
+        if (request != _playerOpen)
+            return; // あとから別の作品を開いた
         if (items is null)
         {
             StatusText = $"「{row.Title}」を再生できません: {error}";
@@ -131,10 +108,9 @@ public sealed partial class ShellViewModel
 
         var index = fromStart ? 0 : Math.Clamp(progress?.Page ?? 0, 0, items.Count - 1);
         var start = fromStart ? 0 : (progress?.PositionMs ?? 0) / 1000.0;
-        if (!StartPlayer(row, items, index, start, i => i, split, paused: split && !play))
+        if (!StartPlayer(row, items, index, start, i => i))
             return;
-        StatusText = split && !play ? $"「{row.Title}」を並べて表示しました（再生: Space・▶。動画だけ: ダブルクリック）"
-            : start > 0 || index > 0
+        StatusText = start > 0 || index > 0
             ? $"「{row.Title}」を{(items.Count > 1 ? $" {index + 1} 曲目の" : "")} {PlayerViewModel.Clock(start)} から再生します（続きから）"
             : $"「{row.Title}」を再生します";
     }
@@ -143,13 +119,11 @@ public sealed partial class ShellViewModel
     /// プレイヤーを作って再生を始める。resumeIndex は、この曲の一覧の何番目かを続きからの何曲目（作品の既定の一覧での番号）に直す
     /// （中身の画面でフォルダーの曲だけを流すとき。既定の一覧にない曲なら null で、位置は保存しない）。
     /// </summary>
-    private bool StartPlayer(WorkRow row, IReadOnlyList<PlaylistItem> items, int index, double start, Func<int, int?> resumeIndex, bool split = false,
-        bool paused = false)
+    private bool StartPlayer(WorkRow row, IReadOnlyList<PlaylistItem> items, int index, double start, Func<int, int?> resumeIndex)
     {
         var work = row.Work;
         StopPlayer(); // 二重再生しない
         var isVideo = work.Kind == MediaKind.Video;
-        split &= isVideo;
         IMediaPlayer media;
         try
         {
@@ -160,7 +134,7 @@ public sealed partial class ShellViewModel
             StatusText = $"「{row.Title}」を再生できません: {ex.Message}";
             return false;
         }
-        var player = new PlayerViewModel(media, row.Title, items, isVideo, index, start, startPaused: paused) { Work = row, IsSplit = split };
+        var player = new PlayerViewModel(media, row.Title, items, isVideo, index, start) { Work = row };
         player.PlaylistFinished += () =>
         {
             if (AutoNextWork)
@@ -174,17 +148,6 @@ public sealed partial class ShellViewModel
             SaveSettings();
         };
         player.CloseRequested += ClosePlayer;
-        player.SplitToggleRequested += () =>
-        {
-            if (IsPlayerSplit)
-            {
-                IsPlayerSplit = false;
-                return;
-            }
-            IsSplitMode = true;
-            IsPlayerSplit = true;
-            SelectPlaying();
-        };
         player.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(PlayerViewModel.Index))
@@ -192,12 +155,7 @@ public sealed partial class ShellViewModel
         };
         _playerWork = row;
         _resumeIndex = resumeIndex;
-        if (split)
-            DisposeViewer(); // 並べて表示の欄は 1 つ
-        IsPlayerSplit = split;
         Player = player;
-        if (split)
-            SelectPlaying();
         SaveResume(work, resumeIndex(index), start); // 最後に開いた日時も残す
         MarkPlayingInContents();
         return true;
@@ -227,7 +185,7 @@ public sealed partial class ShellViewModel
         }, TaskScheduler.Default);
     }
 
-    /// <summary>次の話・前の話: 一覧で前後にある同じ種類の作品を再生する。auto なら作品の最後まで再生して自動で進んだ（並べて表示でも再生する）。</summary>
+    /// <summary>次の話・前の話: 一覧で前後にある同じ種類の作品を再生する。auto なら作品の最後まで再生して自動で進んだ。</summary>
     private async Task OpenNeighborAsync(int delta, bool auto = false)
     {
         if (_playerWork is not { } current)
@@ -242,46 +200,13 @@ public sealed partial class ShellViewModel
         }
         if (auto)
             StatusText = $"次の作品「{works[index].Title}」へ進みます";
-        await OpenPlayerAsync(works[index], split: IsPlayerSplit && IsVideoOpen, play: auto);
+        await OpenPlayerAsync(works[index]);
     }
 
-    /// <summary>並べて表示の動画を一覧でも選ぶ（並べて表示は作り直さない）。動画だけのときはサイドバーの一覧で選ぶ。</summary>
-    private void SelectPlaying()
-    {
-        if (_playerWork is not { } row)
-            return;
-        _syncingSelection = true;
-        try
-        {
-            if (IsVideoFull)
-                ViewerCurrent = row;
-            else if (IsPlayerSplit && Works.Contains(row) && !ReferenceEquals(SelectedItem, row))
-                SelectedItem = row;
-        }
-        finally
-        {
-            _syncingSelection = false;
-        }
-    }
-
-    /// <summary>
-    /// 再生を止めて閉じる。位置を保存し、再生していた作品を一覧で選ぶ。
-    /// 並べて表示から動画だけにしていたなら、再生したまま並べて表示に戻る。並べて表示の「閉じる」は並べて表示を閉じる。
-    /// </summary>
+    /// <summary>再生を止めて閉じる。位置を保存し、再生していた作品を一覧で選ぶ。</summary>
     [RelayCommand]
     private void ClosePlayer()
     {
-        if (Player is { IsVideo: true } && IsSplitMode && IsGalleryPage)
-        {
-            if (IsPlayerSplit)
-            {
-                CloseSplit();
-                return;
-            }
-            IsPlayerSplit = true;
-            SelectPlaying();
-            return;
-        }
         var last = _playerWork;
         StopPlayer();
         if (last is not null && Works.Contains(last))
@@ -308,7 +233,6 @@ public sealed partial class ShellViewModel
         player.Dispose();
         ++_playerOpen;
         _playerWork = null;
-        IsPlayerSplit = false;
         Player = null;
         if (Viewer is null && ViewerCurrent is not null)
         {

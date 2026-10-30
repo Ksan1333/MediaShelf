@@ -21,19 +21,8 @@
 
         <Border Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1" Padding="14,8">
             <DockPanel LastChildFill="True">
-                <!-- 操作。ビューアだけのときは右に、並べて表示（幅が狭い）のときは 2 行目に出す -->
-                <WrapPanel Orientation="Horizontal">
-                    <WrapPanel.Style>
-                        <Style TargetType="WrapPanel">
-                            <Setter Property="DockPanel.Dock" Value="Right" />
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding IsSplit}" Value="True">
-                                    <Setter Property="DockPanel.Dock" Value="Bottom" />
-                                    <Setter Property="Margin" Value="0,6,0,0" />
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </WrapPanel.Style>
+                <!-- 操作（右に出す） -->
+                <WrapPanel Orientation="Horizontal" DockPanel.Dock="Right">
                     <StackPanel Orientation="Horizontal" Visibility="{Binding IsBook, Converter={StaticResource BoolToVisibility}}">
                         <Button Style="{StaticResource FilterButton}" Tag="{Binding IsSpread}" Command="{Binding ToggleSpreadCommand}"
                                 Content="見開き" ToolTip="見開き / 単ページ" />
@@ -87,7 +76,7 @@
                 <Button DockPanel.Dock="Left" Style="{StaticResource GhostButton}" Command="{Binding CloseCommand}" ToolTip="閉じる（Esc）">
                     <StackPanel Orientation="Horizontal">
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE72B;" VerticalAlignment="Center" />
-                        <TextBlock Margin="8,0,0,0" Text="{Binding CloseText}" />
+                        <TextBlock Margin="8,0,0,0" Text="一覧に戻る" />
                     </StackPanel>
                 </Button>
                 <!-- 「一覧と並べる」「ビューアだけ」のボタンは v0.34.0 で外した（2026-10-30 ユーザー決定: 不要） -->

@@ -103,12 +103,6 @@ public sealed partial class ViewerViewModel : ObservableObject, IDisposable
     /// <summary>閉じる（Esc・閉じるボタン）。</summary>
     public event Action? CloseRequested;
 
-    /// <summary>一覧の横に並べて出しているとき true（閉じるボタンの文字を変える）。</summary>
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CloseText))]
-    public partial bool IsSplit { get; set; }
-
-    public string CloseText => IsSplit ? "閉じる" : "一覧に戻る";
 
 
     public ReaderOptions Options => new(IsSpread, IsRightToLeft, CoverAlone, SlideshowSeconds);
