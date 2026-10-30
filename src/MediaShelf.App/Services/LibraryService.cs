@@ -52,8 +52,11 @@ public sealed record ContentEntry(string RelativePath, long SizeBytes, string Fu
     public FileCategory Category => FileClassifier.Classify(RelativePath);
 }
 
-/// <summary>ZIP のゲームの展開の結果。Folder は展開してできたゲームの作品（見つからなければ null。ZIP の作品はそのまま）。</summary>
-public sealed record ExtractResult(string? Error, WorkSummary? Folder);
+/// <summary>
+/// ZIP のゲームの展開の結果。Folder は展開してできたゲームの作品（見つからなければ null。ZIP の作品はそのまま）。
+/// ZipRecycled は元の ZIP をごみ箱へ移したか。移せなかったとき（保管フォルダーなど）は KeptReason に理由があり、ZIP は解除だけしている。
+/// </summary>
+public sealed record ExtractResult(string? Error, WorkSummary? Folder, bool ZipRecycled = false, string? KeptReason = null);
 
 /// <summary>ルート登録・走査・作品一覧・作品のファイル操作をまとめる。UI に依存しない（非GUIテスト可能）。</summary>
 public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, DirectoryWalker walker,
@@ -385,7 +388,7 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
 
     /// <summary>
     /// 展開して、ルートを再走査する。展開したフォルダーがゲームとして見つかれば、お気に入り・タグ・手で付けた年齢区分を引き継ぎ、
-    /// ZIP の作品はライブラリから解除する（ZIP のファイルは残す。設定の画面から戻せる）。
+    /// 元の ZIP はごみ箱へ移す（v0.39.0）。移せなければ（保管フォルダーなど）ZIP の作品をライブラリから解除する（ファイルは残す）。
     /// </summary>
     public ExtractResult ExtractZipGame(WorkSummary work, ExtractPlan plan, IReadOnlyList<RootStatus> roots,
         IProgress<long>? progress = null, CancellationToken cancellationToken = default)
@@ -406,8 +409,12 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
             store.SetWorkTags(folder.Id, folder.Tags.Union(work.Tags, StringComparer.OrdinalIgnoreCase).ToList());
         if (work.AgeRatingIsManual && !folder.AgeRatingIsManual)
             store.SetAgeRatingManually(folder.Id, work.AgeRating);
-        store.ExcludeWorks([work.Id]);
-        return new ExtractResult(null, ListWorks([folder.Id]).FirstOrDefault() ?? folder);
+        // 元の ZIP はごみ箱へ（2026-10-30 ユーザー決定: 展開した後は削除してよい）。保管フォルダーなどで消せなければ解除だけにする
+        var deletePlan = PlanDelete(work, roots);
+        var deleteError = deletePlan.IsValid ? Delete(work, deletePlan) : deletePlan.Error;
+        if (deleteError is not null)
+            store.ExcludeWorks([work.Id]);
+        return new ExtractResult(null, ListWorks([folder.Id]).FirstOrDefault() ?? folder, deleteError is null, deleteError);
     }
 
     // ---- お気に入り・タグ（§5.3） ----

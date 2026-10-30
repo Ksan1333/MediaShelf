@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2026-10-30 v0.39.0 展開した ZIP をごみ箱へ - MediaShelf 開発ログ</title>
+<link rel="stylesheet" href="devlog.css">
+</head>
+<body>
+<main>
+  <nav class="crumbs"><a href="index.html">開発ログ一覧</a></nav>
+  <h1>v0.39.0 展開した ZIP をごみ箱へ</h1>
+  <p class="meta">2026-10-30</p>
+
+  <section>
+    <h2>目的</h2>
+    <p>「展開した後元の zip は削除してかまいません」とのお返事に合わせ、展開できたら元の ZIP を消すようにする（v0.38.0 はライブラリから解除してファイルを残していた）。</p>
+  </section>
+
+  <section>
+    <h2>画面画像</h2>
+    <p>展開の確認の画面です。元の ZIP をごみ箱へ移すことを書きました。</p>
+    <img src="img/2026-10-30-v0.39.0-zip-extract-recycle.png" alt="展開の確認の画面。元の ZIP はごみ箱へ移す旨" width="520">
+  </section>
+
+  <section>
+    <h2>問題の判断</h2>
+    <ul>
+      <li>消し方: 完全削除ではなく、ふだんの「削除」と同じくごみ箱へ移します（間違えても戻せるように）。ジャーナルにも残します。</li>
+      <li>保管フォルダーの ZIP は、決めていただいた「保管は削除不可」に従って消さず、ライブラリから解除だけします（状態欄に理由を出します）。ごみ箱が使えないドライブも同じです。</li>
+      <li>展開に失敗したとき・展開したフォルダーがゲームとして見つからないときは、ZIP に触れません。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>確認方法</h2>
+    <pre>dotnet test MediaShelf.slnx -c Release</pre>
+    <ul>
+      <li>偽のごみ箱で、展開のあと元の ZIP がごみ箱へ移り、ジャーナルに展開とごみ箱が残ること。</li>
+      <li>保管フォルダーの ZIP は中身が変わらず、解除だけになること。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>状況</h2>
+    <div class="status">
+      <span class="badge done">実装済み</span><ul><li>展開した ZIP をごみ箱へ移す（保管フォルダーは解除だけ）</li></ul>
+      <span class="badge todo">未実装（このあと順に）</span><ul><li>走査のときの自動タグ（v0.40.0）、タグ → フォルダーの規則での移動（v0.41.0）、バックアップ、その他</li></ul>
+      <span class="badge unverified">未確認</span><ul><li>実機のごみ箱への移動（テストは偽のごみ箱）</li></ul>
+    </div>
+  </section>
+
+  <section>
+    <h2>ユーザーに確認してほしいこと</h2>
+    <ol class="asks"><li>ZIP のゲームを展開して、元の ZIP がごみ箱に入っているか見てください。</li></ol>
+  </section>
+</main>
+</body>
+</html>

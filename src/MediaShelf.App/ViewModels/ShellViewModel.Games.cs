@@ -57,7 +57,7 @@ public sealed partial class ShellViewModel
 
     /// <summary>
     /// 右クリックの「展開する…」（v0.38.0。ZIP のままのゲームを開いたときも）。計画を確かめ、展開先・ファイルの数と大きさを見せて
-    /// 確認してから、ZIP の隣に展開する。展開したフォルダーは再走査でゲームの作品になり、ZIP の作品はライブラリから解除する。起動はしない。
+    /// 確認してから、ZIP の隣に展開する。展開したフォルダーは再走査でゲームの作品になり、元の ZIP はごみ箱へ移す（v0.39.0。消せなければ解除）。起動はしない。
     /// </summary>
     [RelayCommand]
     private async Task ExtractZipGameAsync(WorkRow? row)
@@ -85,8 +85,8 @@ public sealed partial class ShellViewModel
         if (plan.StrippedFolder is { } stripped)
             details.Add($"中身がすべて「{stripped}」フォルダーに入っているので、その中身を展開先に置きます");
         if (!_dialogs.Confirm($"「{row.Title}」を展開しますか？",
-                "ZIP の隣に同じ名前のフォルダーを作って展開します。元の ZIP は変えません（上書きもしません）。"
-                + "展開したあとはフォルダーのゲームとして一覧に出し、ZIP はライブラリから解除します（ファイルは残り、設定の画面から戻せます）。"
+                "ZIP の隣に同じ名前のフォルダーを作って展開します（上書きはしません）。"
+                + "展開できたらフォルダーのゲームとして一覧に出し、元の ZIP はごみ箱へ移します（保管フォルダーの ZIP は残して、ライブラリから解除だけします）。"
                 + "中のファイルは実行しません。",
                 details, "展開"))
         {
@@ -115,7 +115,8 @@ public sealed partial class ShellViewModel
         if (result.Folder is { } folder && Works.FirstOrDefault(w => w.Work.Id == folder.Id) is { } folderRow)
         {
             SelectedItem = folderRow;
-            StatusText = $"「{row.Title}」を展開しました。フォルダーのゲーム「{folder.Title}」として起動できます";
+            StatusText = $"「{row.Title}」を展開しました。フォルダーのゲーム「{folder.Title}」として起動できます"
+                + (result.ZipRecycled ? "（元の ZIP はごみ箱へ移しました）" : $"（元の ZIP は残してライブラリから解除しました: {result.KeptReason}）");
         }
         else
             StatusText = $"「{row.Title}」を展開しました（{Path.GetFileName(plan.Destination)}）。一覧にゲームとして見つからないので、ZIP はそのまま残しました";

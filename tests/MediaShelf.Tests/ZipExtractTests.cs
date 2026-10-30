@@ -155,6 +155,8 @@ public sealed class ZipExtractTests : IDisposable
 
     // ---- 一覧から ----
 
+    private readonly FakeRecycleBin _recycleBin = new();
+
     private (LibraryService Library, ShellViewModel Shell, ConfirmingDialogs Dialogs, OperationJournal Journal) DemoShell()
     {
         var volumes = new FakeVolumeCatalog();
@@ -162,7 +164,7 @@ public sealed class ZipExtractTests : IDisposable
         var database = new CatalogDatabase(_temp.Combine("data", "library.db"));
         database.Migrate();
         var journal = new OperationJournal(_temp.Combine("data", "journal", "operations.jsonl"));
-        var library = new LibraryService(new CatalogStore(database), volumes, new DirectoryWalker(new ZipInspector()), journal: journal);
+        var library = new LibraryService(new CatalogStore(database), volumes, new DirectoryWalker(new ZipInspector()), _recycleBin, journal);
         library.AddRoot(DemoLibrary.Create(_temp.Combine("E")));
         library.ScanRoot(library.GetRoots().Single());
         var dialogs = new ConfirmingDialogs();
@@ -185,7 +187,6 @@ public sealed class ZipExtractTests : IDisposable
         shell.Reload();
         row = Row(shell, "架空の体験版");
         var zip = LibraryService.ResolveWorkPath(row.Work, library.GetRoots())!;
-        var before = Hash(zip);
         dialogs.Answer = true;
 
         await shell.OpenCommand.ExecuteAsync(row);
@@ -196,8 +197,11 @@ public sealed class ZipExtractTests : IDisposable
         Assert.Contains(dialogs.LastDetails!, d => d.Contains("「demo」"));
         var folder = Path.Combine(Path.GetDirectoryName(zip)!, "架空の体験版");
         Assert.True(File.Exists(Path.Combine(folder, "game.exe")));
-        Assert.Equal(before, Hash(zip));
-        Assert.Equal(["planned", "done"], journal.ReadAll().Select(e => e.State));
+        // 元の ZIP はごみ箱へ（v0.39.0。展開している間は変えていない）
+        Assert.Equal([zip], _recycleBin.Recycled);
+        Assert.False(File.Exists(zip));
+        Assert.Equal(["extract", "extract", "recycle", "recycle"], journal.ReadAll().Select(e => e.Operation));
+        Assert.All(journal.ReadAll(), e => Assert.NotEqual("failed", e.State));
 
         // ZIP の作品は一覧から外れ（ファイルは残る）、フォルダーのゲームがお気に入り・タグを引き継いで選ばれている
         Assert.DoesNotContain(shell.Works, w => w.Work.SourcePath.EndsWith(".zip", StringComparison.Ordinal) && w.Title.Contains("架空の体験版"));
@@ -207,8 +211,30 @@ public sealed class ZipExtractTests : IDisposable
         Assert.True(game.Work.IsFavorite);
         Assert.Contains("お試し", game.Work.Tags);
         Assert.Contains("展開しました", shell.StatusText);
-        Assert.Contains(library.GetExcludedWorks(), e => e.SourcePath.EndsWith("架空の体験版.zip", StringComparison.Ordinal));
+        Assert.Contains("ごみ箱へ移しました", shell.StatusText);
+        Assert.Empty(library.GetExcludedWorks());
         Assert.Equal(["game.exe"], library.GameCandidatesOf(game.Work));
+    }
+
+    [Fact]
+    public async Task ZipInAKeepFolder_IsKept_AndOnlyRemovedFromTheLibrary()
+    {
+        var (library, shell, dialogs, _) = DemoShell();
+        var rootId = library.GetRoots().Single().Root.Id;
+        library.SetFolderSetting(new MediaShelf.Core.Catalog.FolderSetting(rootId, "50_game", MediaShelf.Core.Catalog.FolderHandling.Keep, null));
+        shell.Reload();
+        var row = Row(shell, "架空の体験版");
+        var zip = LibraryService.ResolveWorkPath(row.Work, library.GetRoots())!;
+        var before = Hash(zip);
+        dialogs.Answer = true;
+
+        await shell.ExtractZipGameCommand.ExecuteAsync(row);
+
+        Assert.Empty(_recycleBin.Recycled);
+        Assert.Equal(before, Hash(zip)); // 保管フォルダーの ZIP は消さない
+        Assert.Contains("残してライブラリから解除しました", shell.StatusText);
+        Assert.Contains(library.GetExcludedWorks(), e => e.SourcePath.EndsWith("架空の体験版.zip", StringComparison.Ordinal));
+        Assert.True(Assert.IsType<WorkRow>(shell.SelectedItem).IsGameFolder);
     }
 
     [Fact]
