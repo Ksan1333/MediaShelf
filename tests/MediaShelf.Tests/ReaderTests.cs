@@ -387,12 +387,12 @@ public sealed class ReaderTests : IDisposable
     // ---- 並べて表示（v0.23.0）----
 
     [Fact]
-    public async Task Click_ShowsTheMangaBesideTheList_AndDoubleClickShowsOnlyTheViewer()
+    public async Task ShowBeside_ShowsTheMangaBesideTheList_AndDoubleClickShowsOnlyTheViewer()
     {
         var (_, shell, _) = DemoShell();
         var row = Row(shell, "架空のまんが 第1巻");
 
-        shell.ClickCommand.Execute(row);
+        shell.ShowBesideCommand.Execute(row);
         await shell.SplitLoadTask;
 
         Assert.True(shell.IsSplitMode);
@@ -430,15 +430,15 @@ public sealed class ReaderTests : IDisposable
     public async Task Split_FollowsTheSelection_AndShowsDetailsForOtherKinds()
     {
         var (_, shell, _) = DemoShell();
-        shell.ClickCommand.Execute(Row(shell, "第1巻"));
+        shell.ShowBesideCommand.Execute(Row(shell, "第1巻"));
         await shell.SplitLoadTask;
 
-        shell.ClickCommand.Execute(Row(shell, "第2巻"));
+        shell.ShowBesideCommand.Execute(Row(shell, "第2巻"));
         await shell.SplitLoadTask;
         Assert.Contains("第2巻", shell.SplitViewer!.Title);
 
         var video = shell.Works.First(w => w.Work.Kind == MediaKind.Video);
-        shell.ClickCommand.Execute(video);
+        shell.ShowBesideCommand.Execute(video);
         await shell.SplitLoadTask;
 
         Assert.True(shell.IsSplitMode);
@@ -454,7 +454,7 @@ public sealed class ReaderTests : IDisposable
         shell.SelectedNav = shell.NavItems.Single(n => n.Label == "画像");
         var images = shell.Works.Where(w => ShellViewModel.CanOpenInApp(w.Work)).ToList();
 
-        shell.ClickCommand.Execute(images[0]);
+        shell.ShowBesideCommand.Execute(images[0]);
         await shell.SplitLoadTask;
         var viewer = shell.SplitViewer!;
         viewer.Next();
@@ -462,7 +462,7 @@ public sealed class ReaderTests : IDisposable
         Assert.Same(images[1], shell.SelectedItem); // ビューアで次へ送ると一覧でも選ぶ
         Assert.Same(viewer, shell.SplitViewer); // 作り直さない
 
-        shell.ClickCommand.Execute(images[0]);
+        shell.ShowBesideCommand.Execute(images[0]);
         Assert.Same(viewer, shell.SplitViewer);
         Assert.Equal(images[0].Title, viewer.Title); // 一覧で選んだ画像へ移る
     }
@@ -506,7 +506,7 @@ public sealed class ReaderTests : IDisposable
     public async Task Split_ClosesWhenLeavingTheGallery()
     {
         var (_, shell, _) = DemoShell();
-        shell.ClickCommand.Execute(Row(shell, "第1巻"));
+        shell.ShowBesideCommand.Execute(Row(shell, "第1巻"));
         await shell.SplitLoadTask;
 
         shell.SelectedNav = shell.NavItems.Single(n => n.IsSettings);
@@ -563,7 +563,7 @@ public sealed class ReaderTests : IDisposable
         var (_, shell, _) = DemoShell();
         shell.SelectedNav = shell.NavItems.Single(n => n.Label == "画像");
         var images = shell.Works.Where(w => ShellViewModel.CanOpenInApp(w.Work)).ToList();
-        shell.ClickCommand.Execute(images[0]);
+        shell.ShowBesideCommand.Execute(images[0]);
         await shell.SplitLoadTask;
 
         shell.SplitViewer!.Next();

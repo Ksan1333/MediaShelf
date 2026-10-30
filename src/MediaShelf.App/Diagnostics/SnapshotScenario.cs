@@ -216,7 +216,7 @@ public static class SnapshotScenario
             if (options.History)
             {
                 // 単クリックで一覧の横に詳細を出す（動画はまだ横で再生しないので詳細になる）
-                shell.ClickCommand.Execute(shell.Works.First(w => w.Work.SourcePath.EndsWith("夜明けの記録.mp4", StringComparison.Ordinal)));
+                shell.ShowBesideCommand.Execute(shell.Works.First(w => w.Work.SourcePath.EndsWith("夜明けの記録.mp4", StringComparison.Ordinal)));
                 Wait(shell.SplitLoadTask);
             }
             if (options.Multi)
@@ -289,7 +289,7 @@ public static class SnapshotScenario
         if (split)
         {
             // 単クリック: 一覧の横に並べて表示する
-            shell.ClickCommand.Execute(row);
+            shell.ShowBesideCommand.Execute(row);
             Wait(shell.SplitLoadTask);
             if (shell.SplitContents is not null)
                 return; // 音声は欄に中身を出すだけ（v0.27.0）

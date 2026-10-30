@@ -36,6 +36,7 @@ public partial class ShellView : UserControl
             if (e.NewValue is ShellViewModel shell)
             {
                 shell.PropertyChanged += OnShellChanged;
+                shell.ClickPreviewRequested += OnClickPreview;
                 shell.VideoWindow = _videoWindow;
             }
         };

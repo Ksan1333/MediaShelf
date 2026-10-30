@@ -769,7 +769,7 @@ public sealed class PlaybackTests : IDisposable
         var (_, shell, factory) = DemoShell(new FakeFactory());
         var first = Row(shell, "架空アニメ - 01");
 
-        shell.ClickCommand.Execute(first);
+        shell.ShowBesideCommand.Execute(first);
         await shell.SplitLoadTask;
 
         Assert.True(shell.HasSplitPlayer);
@@ -820,24 +820,24 @@ public sealed class PlaybackTests : IDisposable
     public async Task Split_FollowsTheSelection_BetweenVideosMangaAndAudio()
     {
         var (_, shell, factory) = DemoShell(new FakeFactory());
-        shell.ClickCommand.Execute(Row(shell, "架空アニメ - 01"));
+        shell.ShowBesideCommand.Execute(Row(shell, "架空アニメ - 01"));
         await shell.SplitLoadTask;
 
-        shell.ClickCommand.Execute(Row(shell, "架空アニメ - 02"));
+        shell.ShowBesideCommand.Execute(Row(shell, "架空アニメ - 02"));
         await shell.SplitLoadTask;
         Assert.Contains("02", shell.Player!.Title);
         Assert.True(factory.Created[0].IsDisposed); // 二重再生しない
         Assert.True(shell.HasSplitPlayer);
 
         // マンガ: プレイヤーを閉じてビューア
-        shell.ClickCommand.Execute(Row(shell, "架空のまんが 第1巻"));
+        shell.ShowBesideCommand.Execute(Row(shell, "架空のまんが 第1巻"));
         await shell.SplitLoadTask;
         Assert.Null(shell.Player);
         Assert.True(shell.HasSplitViewer);
 
         // 音声: 作品の中身を出し、まだ再生しない
         var audio = Row(shell, "架空の音声作品");
-        shell.ClickCommand.Execute(audio);
+        shell.ShowBesideCommand.Execute(audio);
         await shell.SplitLoadTask;
         Assert.Null(shell.Viewer);
         Assert.Null(shell.Player);
@@ -850,7 +850,7 @@ public sealed class PlaybackTests : IDisposable
         shell.SplitContents.ResumeCommand.Execute(null);
         await WaitUntil(() => shell.IsMiniPlayerVisible, "音声の再生");
         var listening = shell.Player;
-        shell.ClickCommand.Execute(Row(shell, "架空アニメ - 01"));
+        shell.ShowBesideCommand.Execute(Row(shell, "架空アニメ - 01"));
         await shell.SplitLoadTask;
         Assert.Same(listening, shell.Player);
         Assert.False(shell.HasSplitPlayer);
@@ -891,7 +891,7 @@ public sealed class PlaybackTests : IDisposable
     public async Task Split_ClosingWhileTheVideoLoads_DoesNotOpenIt()
     {
         var (_, shell, factory) = DemoShell(new FakeFactory());
-        shell.ClickCommand.Execute(Row(shell, "架空アニメ - 01"));
+        shell.ShowBesideCommand.Execute(Row(shell, "架空アニメ - 01"));
         shell.CloseSplitCommand.Execute(null);
         await shell.SplitLoadTask;
 
@@ -1064,6 +1064,32 @@ public sealed class PlaybackTests : IDisposable
         Assert.Null(shell.HoverPreview);
         preview.StartVideo(42); // 閉じた後は作らない
         Assert.Single(factory.Created);
+    }
+
+    [Fact]
+    public async Task Click_AsksForTheSmallViewer_WithoutNarrowingTheList()
+    {
+        var (_, shell, _) = DemoShell(new FakeFactory());
+        var manga = Row(shell, "架空のまんが 第1巻");
+        var asked = new List<WorkRow>();
+        shell.ClickPreviewRequested += asked.Add;
+
+        shell.ClickCommand.Execute(manga);
+        Assert.Equal([manga], asked);
+        Assert.Same(manga, shell.SelectedItem);
+        Assert.False(shell.IsSplitMode); // 一覧を狭めない
+
+        await shell.ShowHoverPreviewAsync(manga.Work); // 「すべて」ではマウスを乗せただけでは出さない
+        Assert.Null(shell.HoverPreview);
+        await shell.ShowHoverPreviewAsync(manga.Work, clicked: true);
+        Assert.True(shell.HoverPreview!.IsPages);
+        Assert.True(shell.CanKeepHoverPreview);
+
+        shell.ClickToPreview = false; // 設定で切ると、選ぶだけ
+        Assert.False(shell.CanKeepHoverPreview);
+        shell.ClickCommand.Execute(manga);
+        Assert.Single(asked);
+        shell.HideHoverPreview();
     }
 
     [Fact]

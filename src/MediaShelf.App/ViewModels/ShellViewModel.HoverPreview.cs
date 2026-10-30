@@ -14,15 +14,18 @@ public sealed partial class ShellViewModel
     [ObservableProperty]
     public partial HoverPreviewViewModel? HoverPreview { get; private set; }
 
-    /// <summary>小さいビューアを出す画面か。</summary>
+    /// <summary>マウスを乗せただけで小さいビューアを出す画面か（整理の画面）。</summary>
     public bool IsHoverPreviewPage => IsInboxPage || IsPlanPage || IsNamingPage || SelectedNav?.Label == "要確認";
+
+    /// <summary>出している小さいビューアをこの画面で出したままにできるか（整理の画面か、一覧で単クリックで出したとき）。</summary>
+    public bool CanKeepHoverPreview => IsHoverPreviewPage || (ClickToPreview && IsGalleryPage);
 
     private int _hoverOpen;
 
-    /// <summary>作品にマウスを乗せた: 小さいビューアを用意して出す（同じ作品なら何もしない）。</summary>
-    public async Task ShowHoverPreviewAsync(WorkSummary work)
+    /// <summary>作品にマウスを乗せた・単クリックした（clicked。v0.30.0 からどの一覧でも）: 小さいビューアを用意して出す（同じ作品なら何もしない）。</summary>
+    public async Task ShowHoverPreviewAsync(WorkSummary work, bool clicked = false)
     {
-        if (!IsHoverPreviewPage || HoverPreview?.Work.Id == work.Id)
+        if (!(IsHoverPreviewPage || (clicked && IsGalleryPage)) || HoverPreview?.Work.Id == work.Id)
             return;
         var request = ++_hoverOpen;
         var row = RowFor(work);

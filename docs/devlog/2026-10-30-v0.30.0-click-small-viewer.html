@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2026-10-30 v0.30.0 単クリックで小さいビューア - MediaShelf 開発ログ</title>
+<link rel="stylesheet" href="devlog.css">
+</head>
+<body>
+<main>
+  <nav class="crumbs"><a href="index.html">開発ログ一覧</a></nav>
+  <h1>v0.30.0 単クリックで小さいビューア</h1>
+  <p class="meta">2026-10-30</p>
+
+  <section>
+    <h2>目的</h2>
+    <ul>
+      <li>単クリックでプレビューを出すと、一覧が狭くなってカードがきゅっと小さくなるのを直す（ユーザーの指摘）。</li>
+      <li>ユーザーの案どおり、整理の画面の小さいビューアと同じ形で出す。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>問題の判断</h2>
+    <ul>
+      <li><strong>原因:</strong> カードの列数を決まった数（中なら 7 列）にしていたので、横に並べて一覧が狭くなると、列の数はそのままでカードが細くなっていました。</li>
+      <li><strong>直し方:</strong> 単クリックでは一覧の横に並べず、クリックした作品の上に小さいビューアをすぐに出します。一覧の幅は変わらないので、カードの大きさも並びも変わりません。中身（写真・マンガのページめくり・無音の動画とシークバー・サムネイル）と閉じ方は整理の画面と同じです。</li>
+      <li><strong>並べて表示は残す:</strong> 右クリックの「横に並べて表示」から入れます。ダブルクリックで大きく開くのは今までどおりです。</li>
+      <li><strong>マウスを乗せるだけで出すのは整理の画面だけ:</strong> ふつうの一覧でまで乗せるだけで出すと、マウスを動かすたびに出てうるさいので、ふつうの一覧では単クリックのときだけにしました。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>確認方法</h2>
+    <pre>dotnet test MediaShelf.slnx -c Release</pre>
+    <ul>
+      <li>単クリックで小さいビューアを頼み、選ぶだけで並べて表示に入らないこと。「すべて」ではマウスを乗せただけでは出さず、単クリックなら出すこと。設定で切ると頼まないこと。</li>
+      <li>並べて表示のテストは「横に並べて表示」から入るように直して、すべて通ること。</li>
+    </ul>
+    <p>小さいビューアは別のウィンドウなので画面画像には写りません（見た目は v0.29.0 の画像と同じです）。</p>
+  </section>
+
+  <section>
+    <h2>状況</h2>
+    <div class="status">
+      <span class="badge done">実装済み</span>
+      <ul>
+        <li>単クリックで作品の上に小さいビューア、右クリック「横に並べて表示」</li>
+      </ul>
+      <span class="badge todo">未実装（このあと順に）</span>
+      <ul>
+        <li>ビューア（GIF・PDF の目次と描き直し・スライドショー・しおり） / ゲーム / 整理・命名 / バックアップ / その他</li>
+      </ul>
+      <span class="badge unverified">未確認</span>
+      <ul>
+        <li>実機での単クリックの出方（クリックした作品の上にすぐ出るか）</li>
+      </ul>
+    </div>
+  </section>
+
+  <section>
+    <h2>ユーザーに確認してほしいこと</h2>
+    <ol class="asks">
+      <li>一覧で作品を単クリックして、カードが小さくならず、作品の上に小さいビューアが出るか見てください。</li>
+    </ol>
+  </section>
+</main>
+</body>
+</html>

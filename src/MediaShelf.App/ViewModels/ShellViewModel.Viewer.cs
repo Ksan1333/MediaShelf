@@ -165,12 +165,27 @@ public sealed partial class ShellViewModel
     /// <summary>並べて表示の読み込みが終わるまで待つ（テスト・画面書き出し用）。</summary>
     public Task SplitLoadTask { get; private set; } = Task.CompletedTask;
 
-    /// <summary>作品の単クリック: 選び、設定が有効なら並べて表示に入る（Ctrl / Shift のクリックは入らない）。</summary>
+    /// <summary>
+    /// 作品の単クリック: 選び、設定が有効なら作品の上に小さいビューアを出す（v0.30.0。2026-10-30 ユーザー希望: 一覧を狭めない。
+    /// 出すのは画面 = ShellView。Ctrl / Shift のクリックは出さない）。
+    /// </summary>
     [RelayCommand]
     private void Click(GalleryItem? item)
     {
         Select(item);
-        if (item is WorkRow && ClickToPreview && IsGalleryPage)
+        if (item is WorkRow row && ClickToPreview && IsGalleryPage)
+            ClickPreviewRequested?.Invoke(row);
+    }
+
+    /// <summary>単クリックで小さいビューアを出してほしい。</summary>
+    public event Action<WorkRow>? ClickPreviewRequested;
+
+    /// <summary>右クリック「横に並べて表示」: 選んで、一覧の横に並べて表示する（v0.23.0 の並べて表示。v0.30.0 から単クリックでは入らない）。</summary>
+    [RelayCommand]
+    private void ShowBeside(GalleryItem? item)
+    {
+        Select(item);
+        if (item is WorkRow && IsGalleryPage)
             IsSplitMode = true;
     }
 
