@@ -140,6 +140,12 @@ public enum SubfolderRule
 /// </summary>
 public sealed record MovePreset(string Id, int Key, string Name, string RootId, string RelativePath, SubfolderRule Subfolder);
 
+/// <summary>
+/// タグで整理する規則（v0.41.0。2026-10-30 ユーザー決定: タグ → フォルダーの規則。合う作品は移動の計画に積む）。
+/// TagName のタグが付いた作品を、移動先プリセット PresetId のフォルダーへ移す計画に積む。タグ 1 つに規則は 1 つ。
+/// </summary>
+public sealed record TagMoveRule(string Id, string TagName, string PresetId);
+
 /// <summary>「ライブラリから解除」した作品（ファイルは残っている。再走査でも取り込まない）。</summary>
 public sealed record ExcludedWork(string RootId, string PathKey, string SourcePath, string Title, DateTime ExcludedAtUtc);
 

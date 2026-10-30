@@ -320,6 +320,7 @@ public sealed partial class ShellViewModel
     {
         var (planned, presets, roots) = PlanInputs();
         ShowPlan(planned, await Task.Run(() => _library.PreviewPlan(planned, presets, roots)));
+        await ReloadTagRulesAsync();
     }
 
     /// <summary>同期で計画を作る（画面書き出し用）。</summary>
@@ -327,6 +328,8 @@ public sealed partial class ShellViewModel
     {
         var (planned, presets, roots) = PlanInputs();
         ShowPlan(planned, _library.PreviewPlan(planned, presets, roots));
+        _tagRules = _library.GetTagMoveRules();
+        BuildTagRuleRows();
         LoadInterrupted();
     }
 

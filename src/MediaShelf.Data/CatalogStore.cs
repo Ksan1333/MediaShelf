@@ -771,6 +771,17 @@ public sealed class CatalogStore(CatalogDatabase database)
             unalias.Parameters.AddWithValue("$id", tagId);
             unalias.ExecuteNonQuery();
         }
+        // タグで整理する規則も新しい名前に付け替える（UPDATE tags より先に、古いキーで探す）
+        using (var rules = Command(connection, transaction, """
+            UPDATE OR REPLACE tag_move_rules SET tag_name = $name, tag_key = $key
+            WHERE tag_key = (SELECT name_key FROM tags WHERE id = $id);
+            """))
+        {
+            rules.Parameters.AddWithValue("$name", name);
+            rules.Parameters.AddWithValue("$key", TagNames.Key(name));
+            rules.Parameters.AddWithValue("$id", tagId);
+            rules.ExecuteNonQuery();
+        }
         using (var update = Command(connection, transaction, "UPDATE tags SET name = $name, name_key = $key WHERE id = $id;"))
         {
             update.Parameters.AddWithValue("$name", name);
@@ -795,6 +806,12 @@ public sealed class CatalogStore(CatalogDatabase database)
             "INSERT OR IGNORE INTO work_tags (work_id, tag_id, added_at) SELECT work_id, $target, added_at FROM work_tags WHERE tag_id = $source;",
             "UPDATE tag_aliases SET tag_id = $target WHERE tag_id = $source;",
             "INSERT OR REPLACE INTO tag_aliases (alias_key, alias, tag_id, created_at) SELECT name_key, name, $target, $now FROM tags WHERE id = $source;",
+            // source の規則は target の規則にする（target にすでに規則があればそちらを残す）
+            """
+            UPDATE OR IGNORE tag_move_rules SET tag_key = (SELECT name_key FROM tags WHERE id = $target), tag_name = (SELECT name FROM tags WHERE id = $target)
+            WHERE tag_key = (SELECT name_key FROM tags WHERE id = $source);
+            """,
+            "DELETE FROM tag_move_rules WHERE tag_key = (SELECT name_key FROM tags WHERE id = $source);",
             "DELETE FROM tags WHERE id = $source;",
         })
         {
@@ -1047,6 +1064,46 @@ public sealed class CatalogStore(CatalogDatabase database)
         command.Parameters.AddWithValue("$id", presetId);
         command.ExecuteNonQuery();
         transaction.Commit();
+    }
+
+    // ---- タグで整理する規則（v0.41.0） ----
+
+    /// <summary>タグで整理する規則（作った順）。</summary>
+    public IReadOnlyList<TagMoveRule> GetTagMoveRules()
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, "SELECT id, tag_name, preset_id FROM tag_move_rules ORDER BY created_at, tag_name;");
+        using var reader = command.ExecuteReader();
+        var rules = new List<TagMoveRule>();
+        while (reader.Read())
+            rules.Add(new TagMoveRule(reader.GetString(0), reader.GetString(1), reader.GetString(2)));
+        return rules;
+    }
+
+    /// <summary>規則を足す。同じタグの規則があれば移動先を差し替える。</summary>
+    public TagMoveRule SetTagMoveRule(string tagName, string presetId)
+    {
+        var name = TagNames.Clean(tagName);
+        using var connection = database.Open();
+        using var command = Command(connection, null, """
+            INSERT INTO tag_move_rules (id, tag_key, tag_name, preset_id, created_at) VALUES ($id, $key, $name, $preset, $now)
+            ON CONFLICT(tag_key) DO UPDATE SET tag_name = excluded.tag_name, preset_id = excluded.preset_id
+            RETURNING id;
+            """);
+        command.Parameters.AddWithValue("$id", NewId());
+        command.Parameters.AddWithValue("$key", TagNames.Key(name));
+        command.Parameters.AddWithValue("$name", name);
+        command.Parameters.AddWithValue("$preset", presetId);
+        command.Parameters.AddWithValue("$now", Utc(DateTime.UtcNow));
+        return new TagMoveRule((string)command.ExecuteScalar()!, name, presetId);
+    }
+
+    public void DeleteTagMoveRule(string ruleId)
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, "DELETE FROM tag_move_rules WHERE id = $id;");
+        command.Parameters.AddWithValue("$id", ruleId);
+        command.ExecuteNonQuery();
     }
 
     /// <summary>作品を移動の計画に積む（presetId が null なら計画から外す）。ファイルは変えない。</summary>

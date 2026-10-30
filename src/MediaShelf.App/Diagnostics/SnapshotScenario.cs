@@ -80,6 +80,13 @@ public static class SnapshotScenario
                 }
                 // 表記の違う「SF」を「ジャンル:SF」に統合した見本（別名が残る）
                 library.MergeTag(library.GetTagInfos().Single(t => t.Name == "SF"), "ジャンル:SF");
+                // タグで整理する規則の見本（v0.41.0）
+                if (options.Page == "整理")
+                {
+                    var presets = library.GetMovePresets();
+                    library.SetTagMoveRule("ジャンル:ほのぼの", presets.Single(p => p.Name == "アニメ"));
+                    library.SetTagMoveRule("ジャンル:SF", presets.Single(p => p.Name == "マンガ・作者"));
+                }
                 // 「ライブラリから解除」の見本（§5.13。P3-3）: 壊れた ZIP を一覧から外す（ファイルは残す）
                 if (options.Page == "設定")
                     library.ExcludeWorks(library.ListWorks().Where(w => w.SourcePath.EndsWith("壊れた.zip", StringComparison.Ordinal)).ToList());

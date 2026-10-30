@@ -576,6 +576,45 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
     public void SetPlannedMove(IReadOnlyCollection<WorkSummary> works, MovePreset? preset) =>
         store.SetPlannedMove(works.Select(w => w.Id).ToList(), preset?.Id);
 
+    // ---- タグで整理する規則（v0.41.0。2026-10-30 ユーザー決定: タグ → フォルダーの規則。合う作品は移動の計画に積む） ----
+
+    public IReadOnlyList<TagMoveRule> GetTagMoveRules() => store.GetTagMoveRules();
+
+    /// <summary>「タグ → プリセット」の規則を足す（同じタグの規則があれば移動先を差し替える）。</summary>
+    public TagMoveRule SetTagMoveRule(string tagName, MovePreset preset) => store.SetTagMoveRule(tagName, preset.Id);
+
+    public void DeleteTagMoveRule(TagMoveRule rule) => store.DeleteTagMoveRule(rule.Id);
+
+    /// <summary>
+    /// 規則に合う作品と移動先（ファイルは見ない）。計画に積んである作品、積めない作品（保管フォルダー・ゲーム）、
+    /// すでにそのプリセットのフォルダーの中にある作品は除く。2 つ以上の規則が合えば先に作った規則にする。
+    /// </summary>
+    public IReadOnlyList<(WorkSummary Work, MovePreset Preset)> MatchTagMoveRules(IReadOnlyList<WorkSummary> works,
+        IReadOnlyList<TagMoveRule> rules, IReadOnlyList<MovePreset> presets)
+    {
+        var ordered = rules.Select(r => (Key: TagNames.Key(r.TagName), Preset: presets.FirstOrDefault(p => p.Id == r.PresetId)))
+            .Where(r => r.Preset is not null).ToList();
+        var matches = new List<(WorkSummary, MovePreset)>();
+        if (ordered.Count == 0)
+            return matches;
+        foreach (var work in works)
+        {
+            if (work.PlannedPresetId is not null || work.Tags.Count == 0)
+                continue;
+            var keys = work.Tags.Select(TagNames.Key).ToHashSet(StringComparer.Ordinal);
+            if (ordered.FirstOrDefault(r => keys.Contains(r.Key)).Preset is not { } preset
+                || IsInsidePreset(work, preset) || MoveBlockReason(work) is not null)
+                continue;
+            matches.Add((work, preset));
+        }
+        return matches;
+    }
+
+    /// <summary>作品がすでにプリセットのフォルダーの中（小分けのフォルダーを含む）にあるか。</summary>
+    private static bool IsInsidePreset(WorkSummary work, MovePreset preset) =>
+        work.RootId == preset.RootId
+        && (preset.RelativePath.Length == 0 || work.SourcePath.StartsWith(preset.RelativePath + "\\", StringComparison.OrdinalIgnoreCase));
+
     /// <summary>移動の計画に積めない理由（保管フォルダーの作品・ゲーム）。積めるなら null。</summary>
     public string? MoveBlockReason(WorkSummary work) =>
         KeptReason(work) ?? (work.Kind == MediaKind.Game ? "ゲームは整理の移動の対象外です（§5.8）" : null);

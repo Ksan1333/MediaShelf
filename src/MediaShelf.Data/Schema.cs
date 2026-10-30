@@ -332,6 +332,18 @@ internal static class Schema
             PRIMARY KEY (work_id, tag_key)
         );
         """,
+
+        // v20: タグで整理する規則（v0.41.0）。タグは名前のキー（TagNames.Key）で持つ（作品が 0 件になってタグが消えても規則は残す）。
+        // タグの名前の変更・統合ではアプリがキーを付け替える。プリセットを外すと規則も消える
+        """
+        CREATE TABLE tag_move_rules (
+            id         TEXT PRIMARY KEY,
+            tag_key    TEXT NOT NULL UNIQUE,
+            tag_name   TEXT NOT NULL,
+            preset_id  TEXT NOT NULL REFERENCES move_presets(id) ON DELETE CASCADE,
+            created_at TEXT NOT NULL
+        );
+        """,
     ];
 
 }

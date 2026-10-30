@@ -1659,6 +1659,8 @@
                                                     Command="{Binding DataContext.RenameTagCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                                             <Button Style="{StaticResource FilterButton}" Content="統合" CommandParameter="{Binding}"
                                                     Command="{Binding DataContext.MergeTagCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                            <Button Style="{StaticResource FilterButton}" Content="規則…" CommandParameter="{Binding}" ToolTip="このタグの作品を移動先プリセットへ移す規則を作る（整理の画面で計画に積む）"
+                                                    Command="{Binding DataContext.AddTagRuleCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                                             <Button Style="{StaticResource FilterButton}" Content="別名を外す" CommandParameter="{Binding}"
                                                     Visibility="{Binding HasAliases, Converter={StaticResource BoolToVisibility}}"
                                                     Command="{Binding DataContext.RemoveTagAliasesCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
@@ -1758,6 +1760,43 @@
                                                 <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
                                                 <TextBlock Margin="12,0,0,0" Text="{Binding SubfolderText}" FontSize="12" Foreground="{StaticResource Accent2Brush}" VerticalAlignment="Center" />
                                                 <TextBlock Margin="12,0,0,0" Text="{Binding PlannedText}" FontSize="12" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                            <TextBlock Margin="0,3,0,0" Text="{Binding FolderText}" FontSize="12" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <!-- タグで整理する規則（v0.41.0。2026-10-30 ユーザー決定: タグ → フォルダーの規則。合う作品は計画に積む） -->
+                    <DockPanel Margin="0,20,0,8">
+                        <Button DockPanel.Dock="Right" Margin="8,0,0,0" Style="{StaticResource FilterButton}" Content="{Binding ApplyTagRulesText}"
+                                Command="{Binding ApplyTagRulesCommand}" ToolTip="規則に合う作品を移動の計画に積む（確認の画面が出る。ファイルはまだ動かない）"
+                                Visibility="{Binding HasTagRules, Converter={StaticResource BoolToVisibility}}" />
+                        <Button DockPanel.Dock="Right" Style="{StaticResource FilterButton}" Content="規則を足す…" Command="{Binding AddTagRuleCommand}"
+                                ToolTip="タグと移動先プリセットを選ぶ" />
+                        <TextBlock FontSize="16" FontWeight="SemiBold" Text="タグの規則" VerticalAlignment="Center" />
+                    </DockPanel>
+                    <TextBlock Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
+                               Visibility="{Binding HasNoTagRules, Converter={StaticResource BoolToVisibility}}"
+                               Text="まだありません。「規則を足す…」か、タグの管理画面の「規則…」で、タグの付いた作品をどのプリセットへ移すかを決められます。" />
+                    <ItemsControl ItemsSource="{Binding TagRuleRows}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type vm:TagRuleRow}">
+                                <Border Margin="0,0,0,8" CornerRadius="10" Padding="14,10"
+                                        Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
+                                    <DockPanel>
+                                        <Button DockPanel.Dock="Right" VerticalAlignment="Center" Style="{StaticResource FilterButton}" Command="{Binding DeleteCommand}"
+                                                CommandParameter="{Binding}" ToolTip="規則を外す（計画に積んだ作品とファイルはそのまま）">
+                                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Foreground="{StaticResource DangerBrush}" />
+                                        </Button>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="{Binding TagName}" FontWeight="SemiBold" />
+                                                <TextBlock Margin="10,0" FontFamily="{StaticResource IconFont}" Text="&#xE72A;" Foreground="{StaticResource Accent2Brush}" VerticalAlignment="Center" />
+                                                <TextBlock Text="{Binding PresetLabel}" FontWeight="SemiBold" Foreground="{StaticResource Accent2Brush}" />
+                                                <TextBlock Margin="12,0,0,0" Text="{Binding MatchText}" FontSize="12" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" />
                                             </StackPanel>
                                             <TextBlock Margin="0,3,0,0" Text="{Binding FolderText}" FontSize="12" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis" />
                                         </StackPanel>
