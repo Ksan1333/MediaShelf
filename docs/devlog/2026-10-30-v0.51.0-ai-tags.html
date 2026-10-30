@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2026-10-30 v0.51.0 AI で画像にタグ - MediaShelf 開発ログ</title>
+<link rel="stylesheet" href="devlog.css">
+</head>
+<body>
+<main>
+  <nav class="crumbs"><a href="index.html">開発ログ一覧</a></nav>
+  <h1>v0.51.0 AI で画像にタグ</h1>
+  <p class="meta">2026-10-30</p>
+
+  <section>
+    <h2>目的</h2>
+    <ul>
+      <li>AI で画像にタグを付けたい（ご希望）。決めていただいたことは次のとおりです。
+        <ul>
+          <li>Danbooru の AI（WD タガー）を、アプリの中で動かす。</li>
+          <li>付けるのは、選んで右クリックで指示したときだけ。対象は画像・写真。</li>
+          <li>「AI:」の分類に分ける。</li>
+          <li>モデルは初回にアプリが取ってくる。</li>
+          <li>翻訳対応表を用意し、表にないタグは英語のままにする。</li>
+        </ul>
+      </li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>画面画像</h2>
+    <p>設定の「AI で画像にタグ」です（架空のデータ。モデルはまだ入れていない状態）。「モデルを入れる（約 379 MB）」を押したときだけモデルを取ってきます。下の欄に書いた訳は、アプリの表より優先します。</p>
+    <img src="img/2026-10-30-v0.51.0-ai-settings.png" alt="設定の AI で画像にタグのカード。モデルは未導入、モデルを入れるボタン、翻訳対応表の欄" width="1280">
+    <p>AI のタグで絞った一覧です。架空の写真に、AI が読み取った形の見本のタグを付けて「AI:風景」で絞りました。この画像では本物のモデルは動かしていません。</p>
+    <img src="img/2026-10-30-v0.51.0-ai-tag-filter.png" alt="すべての一覧を AI:風景 のタグで絞り、写真 5 件が出ている" width="1280">
+    <p>タグの管理画面です。「AI:屋外」「AI:空」などは、ほかのタグと同じように、名前の変更・統合・規則に使えます。</p>
+    <img src="img/2026-10-30-v0.51.0-ai-tags-page.png" alt="タグの管理画面に AI:屋外・AI:空・AI:風景・AI:人物なし が並ぶ" width="1280">
+  </section>
+
+  <section>
+    <h2>問題の判断</h2>
+    <ul>
+      <li><strong>どの AI か:</strong> Danbooru の公式の autotagger は Python のサーバーなので、アプリに組み込めません。そこで、Danbooru のタグで学習した SmilingWolf の WD タガー v3（ViT 版、Apache-2.0）を ONNX Runtime で動かします。大きい EVA02 版（約 1.26 GB）は重いので、約 379 MB の ViT 版にしました。</li>
+      <li><strong>画像は送らない:</strong> 読み取りは、この PC の中だけで行います。ネットにつなぐのは、モデルを取るときだけです。</li>
+      <li><strong>モデルの取り方:</strong> Hugging Face から版を固定して取ります。大きさと SHA-256 が、私が確かめた値と合わなければ、何も残さず失敗にします。</li>
+      <li><strong>付けるタグ:</strong> 確からしさが一般 0.35 以上、キャラクター 0.85 以上のものだけです（WD タガーの例と同じ）。年齢区分のタグ（general / explicit など）は使いません。年齢区分は自動で付けない、という前の決定に合わせました。</li>
+      <li><strong>訳:</strong> よく出る約 400 個の日本語訳をアプリに入れました（例: long_hair → 長い髪、1girl → 女性1人）。訳は下書きです。設定の欄に「英語 = 日本語」と書けば、そちらが優先します。表にないものは「AI:red theme」のように英語のままです。</li>
+      <li><strong>外したタグ:</strong> 1 つずつ手で外したタグは、もう一度付けても戻りません（自動のタグと同じ）。「AI のタグを外す」でまとめて外したときは、もう一度指示すれば付け直します。</li>
+      <li><strong>対象:</strong> 今は 1 枚の画像・写真の作品だけです。CG 集のようなフォルダーの作品や、マンガのページには付けません。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>確認方法</h2>
+    <pre>dotnet test MediaShelf.slnx -c Release</pre>
+    <ul>
+      <li>偽のタガーで、次のことを確かめました。
+        <ul>
+          <li>画像・写真にだけ「AI:」のタグを付けること。</li>
+          <li>手で外したタグは付け直さないこと。</li>
+          <li>「AI のタグを外す」は AI のタグだけを外すこと。</li>
+          <li>読めない画像を数えること。途中で止められること。</li>
+          <li>モデルがないときは、入れるよう案内すること。</li>
+        </ul>
+      </li>
+      <li>偽のサーバーで、モデルの取り方を確かめました。
+        <ul>
+          <li>固定した版の URL から取ること。</li>
+          <li>中身や大きさが違えば何も残さないこと。</li>
+          <li>2 回目は取らないこと。</li>
+        </ul>
+      </li>
+      <li>本物のモデル（作業用の一時フォルダーに取り、SHA-256 を確かめたもの）で、架空の画像を 2 枚読みました。
+        <ul>
+          <li>白地に黒い円の画像: monochrome 0.97・no_humans 0.93・white_background 0.78 など。</li>
+          <li>赤一色の画像: red_theme 0.83・red_background 0.79 など。</li>
+          <li>これで、色の順と余白の付け方が合っていることを確かめました。</li>
+        </ul>
+      </li>
+      <li>画面は、ウィンドウを出さずに書き出した画像で確かめました。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>状況</h2>
+    <div class="status">
+      <span class="badge done">実装済み</span><ul><li>右クリックの「AI でタグを付ける」「AI のタグを外す」</li><li>設定のモデルの取得・訳の表・すべて外す</li><li>日本語の訳の表（約 400 個）</li></ul>
+      <span class="badge todo">未実装</span><ul><li>しきい値を設定で変える・GPU で動かす</li><li>CG 集などのフォルダーの作品・マンガのページへ付ける</li><li>自動タグの不要な種類を詰める（次の予定）</li></ul>
+      <span class="badge unverified">未確認</span><ul><li>お使いの PC での、実際の画像の読み取りの質と速さ（1 枚あたりの時間）</li><li>実際の取得（約 379 MB）の時間</li><li>右クリックのメニューの見た目（メニューは画像にできないため）</li></ul>
+    </div>
+  </section>
+
+  <section>
+    <h2>ユーザーに確認してほしいこと</h2>
+    <ol class="asks">
+      <li>設定の「AI で画像にタグ」で「モデルを入れる」を押し、「導入済み」になるか。</li>
+      <li>画像を何枚か選んで右クリック →「AI でタグを付ける」で、状態欄に進み具合が出て、「AI:」のタグが付くか。1 枚あたりの時間はどのくらいか。</li>
+      <li>付いたタグと訳が使いものになるか。直したい訳は、設定の欄に「英語 = 日本語」で書けます。よく出る英語のタグを教えていただければ、アプリの表にも足します。</li>
+    </ol>
+  </section>
+</main>
+</body>
+</html>

@@ -145,6 +145,15 @@ public static class SnapshotScenario
                 // 自動のタグの見本（v0.40.0）: タグの管理画面だけ
                 if (options.Page == "タグ")
                     library.ApplyAutoTags();
+                // AI のタグの見本（v0.51.0）: 画像・写真に、AI が読み取った形のタグ（本物のモデルは動かさない。表にない 1 つは英語のまま）
+                if (options.Page is "タグ" or "画像" || options.Tag?.StartsWith("AI:", StringComparison.Ordinal) == true)
+                {
+                    var names = AiTagging.AiTagNames.Create(null);
+                    string[] sample = ["no_humans", "outdoors", "sky", "scenery", "red_theme"];
+                    library.ApplyAiTags(library.ListWorks().Where(ShellViewModel.IsAiTagTarget)
+                        .Select((w, i) => (w.Id, Tags: (IReadOnlyList<string>)[.. sample.Skip(i % 2).Take(4).Select(names.TagFor)]))
+                        .ToDictionary(p => p.Id, p => p.Tags));
+                }
                 // 遊んだ時間の見本（v0.37.0）
                 if (library.ListWorks().FirstOrDefault(w => w.Title.Contains("架空のゲーム", StringComparison.Ordinal)) is { } game)
                     library.AddPlayTime(game, TimeSpan.FromMinutes(192));

@@ -7,6 +7,8 @@
     <PackageVersion Include="bblanchon.PDFium.Win32" Version="157.0.8100" />
     <PackageVersion Include="Velopack" Version="1.2.161" />
     <PackageVersion Include="SkiaSharp" Version="4.153.1" />
+    <!-- ADR 0007: AI のタグ（WD タガー）を PC の中で動かす -->
+    <PackageVersion Include="Microsoft.ML.OnnxRuntime" Version="1.31.0" />
     <PackageVersion Include="coverlet.collector" Version="6.0.4" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
     <PackageVersion Include="xunit" Version="2.9.3" />

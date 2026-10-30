@@ -157,6 +157,7 @@ public sealed partial class ShellViewModel : ObservableObject
         foreach (var rule in _namingRules.Custom)
             CustomNamingRuleRows.Add(new(rule, OnCustomNamingChanged));
         LoadTranslationSettings(view);
+        LoadAiTagSettings(view);
         UpdateCustomNamingWarnings();
         NamingRuleRows = [.. NamingTemplates.Rules.Select(r => new NamingRuleRow(r, _namingRules[r.Kind], SetNamingTemplate))];
         CardWidth = MinCardWidthFor(CardSize);
@@ -347,7 +348,8 @@ public sealed partial class ShellViewModel : ObservableObject
             TranslateTitles: TranslateTitles, TranslationDictionary: TranslationDictionaryText.Length > 0 ? TranslationDictionaryText : null,
             AiKind: AiKind, AiUrl: AiUrl, AiModel: AiModel.Length > 0 ? AiModel : null, AutoNextWork: AutoNextWork,
             ReaderSlideshowSeconds: _readerOptions.SlideshowSeconds, AutoTags: AutoTagging, GuideSeen: _guideSeen,
-            SidebarItems: _sidebarItems.Count > 0 ? [.. _sidebarItems] : null, LibraryItems: [.. _shownLibrary]));
+            SidebarItems: _sidebarItems.Count > 0 ? [.. _sidebarItems] : null, LibraryItems: [.. _shownLibrary],
+            AiTagTranslations: AiTagTranslationText.Length > 0 ? AiTagTranslationText : null));
 
     // ---- 並べ替え（§5.3） ----
 

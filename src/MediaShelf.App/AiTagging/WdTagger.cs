@@ -1,0 +1,131 @@
+using System.IO;
+using Microsoft.ML.OnnxRuntime;
+using Microsoft.ML.OnnxRuntime.Tensors;
+using SkiaSharp;
+
+namespace MediaShelf.App.AiTagging;
+
+/// <summary>AI が画像から読み取ったタグ（Danbooru の書き方の英語）と確からしさ（0〜1）。</summary>
+public sealed record AiTagScore(string Name, float Score);
+
+/// <summary>画像からタグを読み取る（テストでは偽物に替える）。読めない画像は例外にする。</summary>
+public interface IImageTagger : IDisposable
+{
+    IReadOnlyList<AiTagScore> Tag(string imagePath);
+}
+
+/// <summary>selected_tags.csv の 1 行。分類は 0 = 一般、4 = キャラクター、9 = 年齢区分（使わない）。</summary>
+public sealed record WdTagLabel(string Name, int Category)
+{
+    public const int General = 0;
+    public const int Character = 4;
+    public const int Rating = 9;
+
+    /// <summary>selected_tags.csv（tag_id,name,category,count）を読む。名前に「,」はない。</summary>
+    public static IReadOnlyList<WdTagLabel> Parse(TextReader reader)
+    {
+        var labels = new List<WdTagLabel>();
+        var header = reader.ReadLine();
+        if (header is null || !header.StartsWith("tag_id,name,category", StringComparison.Ordinal))
+            throw new InvalidDataException("selected_tags.csv の形が違います");
+        while (reader.ReadLine() is { } line)
+        {
+            var cells = line.Split(',');
+            if (cells.Length < 3 || !int.TryParse(cells[2], out var category))
+                throw new InvalidDataException($"selected_tags.csv の行を読めません: {line}");
+            labels.Add(new(cells[1], category));
+        }
+        return labels;
+    }
+}
+
+/// <summary>
+/// WD タガー v3（SmilingWolf/wd-vit-tagger-v3、Apache-2.0）を ONNX Runtime で PC の中で動かす（v0.51.0、ADR 0007）。
+/// 入力は 1×高さ×幅×3 の BGR（0〜255 の float）。画像は白で正方形に埋めてから縮める。出力はタグごとの確からしさ。
+/// 画像は外へ送らない。年齢区分のタグ（general / sensitive / ...）は使わない。
+/// </summary>
+public sealed class WdTagger : IImageTagger
+{
+    /// <summary>一般のタグを付ける確からしさ（WD タガーの例と同じ）。</summary>
+    public const float GeneralThreshold = 0.35f;
+
+    /// <summary>キャラクターのタグを付ける確からしさ（取り違えが目立つので高め。WD タガーの例と同じ）。</summary>
+    public const float CharacterThreshold = 0.85f;
+
+    private readonly InferenceSession _session;
+    private readonly IReadOnlyList<WdTagLabel> _labels;
+    private readonly string _inputName;
+    private readonly int _size;
+
+    public WdTagger(string modelDirectory)
+    {
+        using (var reader = new StreamReader(Path.Combine(modelDirectory, "selected_tags.csv")))
+            _labels = WdTagLabel.Parse(reader);
+        using var options = new SessionOptions { GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL };
+        _session = new InferenceSession(Path.Combine(modelDirectory, "model.onnx"), options);
+        var input = _session.InputMetadata.First();
+        _inputName = input.Key;
+        var dims = input.Value.Dimensions; // [-1, 448, 448, 3]
+        _size = dims.Length == 4 && dims[1] > 0 ? dims[1] : 448;
+    }
+
+    public IReadOnlyList<AiTagScore> Tag(string imagePath)
+    {
+        using var bitmap = SKBitmap.Decode(imagePath) ?? throw new InvalidDataException("画像を読めません");
+        var pixels = Preprocess(bitmap, _size);
+        var tensor = new DenseTensor<float>(pixels, [1, _size, _size, 3]);
+        using var results = _session.Run([NamedOnnxValue.CreateFromTensor(_inputName, tensor)]);
+        var scores = results.First().AsEnumerable<float>().ToArray();
+        return Select(_labels, scores);
+    }
+
+    /// <summary>
+    /// 画像を白い正方形の真ん中に置き（透明な所も白）、size×size に縮めて、BGR の順の 0〜255 の float にする（高さ×幅×3）。
+    /// </summary>
+    public static float[] Preprocess(SKBitmap bitmap, int size)
+    {
+        var side = Math.Max(bitmap.Width, bitmap.Height);
+        var scale = (float)size / side;
+        var (width, height) = (bitmap.Width * scale, bitmap.Height * scale);
+        var dest = SKRect.Create((size - width) / 2, (size - height) / 2, width, height);
+        using var square = new SKBitmap(new SKImageInfo(size, size, SKColorType.Bgra8888, SKAlphaType.Premul));
+        using (var canvas = new SKCanvas(square))
+        using (var image = SKImage.FromBitmap(bitmap))
+        {
+            canvas.Clear(SKColors.White);
+            canvas.DrawImage(image, dest, new SKSamplingOptions(SKCubicResampler.Mitchell));
+        }
+        var bytes = square.Bytes; // B G R A（白の上に描いたので不透明）
+        var pixels = new float[size * size * 3];
+        for (int i = 0, j = 0; j < pixels.Length; i += 4, j += 3)
+        {
+            pixels[j] = bytes[i];
+            pixels[j + 1] = bytes[i + 1];
+            pixels[j + 2] = bytes[i + 2];
+        }
+        return pixels;
+    }
+
+    /// <summary>しきい値を超えた一般・キャラクターのタグ（確からしさの高い順）。年齢区分は除く。</summary>
+    public static IReadOnlyList<AiTagScore> Select(IReadOnlyList<WdTagLabel> labels, IReadOnlyList<float> scores,
+        float general = GeneralThreshold, float character = CharacterThreshold)
+    {
+        if (scores.Count != labels.Count)
+            throw new InvalidDataException($"モデルの出力の数（{scores.Count}）がタグの数（{labels.Count}）と合いません");
+        var tags = new List<AiTagScore>();
+        for (var i = 0; i < labels.Count; i++)
+        {
+            var threshold = labels[i].Category switch
+            {
+                WdTagLabel.General => general,
+                WdTagLabel.Character => character,
+                _ => float.NaN,
+            };
+            if (!float.IsNaN(threshold) && scores[i] >= threshold)
+                tags.Add(new(labels[i].Name, scores[i]));
+        }
+        return tags.OrderByDescending(t => t.Score).ToList();
+    }
+
+    public void Dispose() => _session.Dispose();
+}

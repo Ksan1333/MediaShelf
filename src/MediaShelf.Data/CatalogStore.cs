@@ -734,6 +734,41 @@ public sealed class CatalogStore(CatalogDatabase database)
         return added;
     }
 
+    /// <summary>
+    /// 軸（例「AI」）のタグを作品からまとめて外す（v0.51.0）。workIds が null ならすべての作品。
+    /// 自動で付けた覚え（auto_tags）も消すので、あとでもう一度付けるよう指示すれば付け直す。外した数を返す。
+    /// </summary>
+    public int RemoveTagsOfAxis(string axis, IReadOnlyCollection<string>? workIds = null)
+    {
+        var prefix = TagNames.Key(axis) + ":";
+        var like = prefix.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction();
+        using var unlink = Command(connection, transaction, """
+            DELETE FROM work_tags WHERE ($all OR work_id = $work)
+                AND tag_id IN (SELECT id FROM tags WHERE name_key LIKE $like ESCAPE '\');
+            """);
+        using var forget = Command(connection, transaction,
+            "DELETE FROM auto_tags WHERE ($all OR work_id = $work) AND tag_key LIKE $like ESCAPE '\\';");
+        var removed = 0;
+        foreach (var command in new[] { unlink, forget })
+        {
+            command.Parameters.AddWithValue("$like", like);
+            command.Parameters.AddWithValue("$all", workIds is null);
+            command.Parameters.Add("$work", SqliteType.Text).Value = "";
+        }
+        foreach (var workId in workIds ?? [""])
+        {
+            unlink.Parameters["$work"].Value = workId;
+            forget.Parameters["$work"].Value = workId;
+            removed += unlink.ExecuteNonQuery();
+            forget.ExecuteNonQuery();
+        }
+        DeleteUnusedTags(connection, transaction);
+        transaction.Commit();
+        return removed;
+    }
+
     private static void DeleteUnusedTags(SqliteConnection connection, SqliteTransaction transaction)
     {
         using var orphans = Command(connection, transaction, """

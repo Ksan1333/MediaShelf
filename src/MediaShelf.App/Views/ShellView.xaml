@@ -180,6 +180,21 @@
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8EC;" />
                     </MenuItem.Icon>
                 </MenuItem>
+                <!-- AI のタグ（v0.51.0）。画像・写真を選んだときだけ。PC の中で読み取り、画像は送らない -->
+                <MenuItem Header="{Binding PlacementTarget.Tag.TagWithAiMenuText, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}"
+                          Visibility="{Binding PlacementTarget.Tag.CanTagWithAiMenu, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
+                          Command="{Binding PlacementTarget.Tag.TagWithAiCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE945;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="AI のタグを外す" CommandParameter="{Binding}"
+                          Visibility="{Binding PlacementTarget.Tag.HasAiTagsInTargets, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
+                          Command="{Binding PlacementTarget.Tag.RemoveAiTagsCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE894;" />
+                    </MenuItem.Icon>
+                </MenuItem>
                 <Separator />
                 <!-- 年齢区分（§5.9）。作品に直接付けた値にチェック。「フォルダーに従う」で外す -->
                 <MenuItem Header="年齢区分">
@@ -733,7 +748,10 @@
             <Border DockPanel.Dock="Bottom" Height="36" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0">
                 <StackPanel Orientation="Horizontal" Margin="24,0" VerticalAlignment="Center">
                     <Ellipse Width="7" Height="7" Fill="{StaticResource AccentGradient}" VerticalAlignment="Center" />
-                    <TextBlock Margin="10,0,0,0" FontSize="12" Foreground="{StaticResource MutedBrush}" Text="{Binding StatusText}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Margin="10,0,0,0" FontSize="12" Foreground="{StaticResource MutedBrush}" Text="{Binding StatusText}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                    <!-- AI のタグを付けている間（v0.51.0） -->
+                    <Button Margin="12,0,0,0" Style="{StaticResource FilterButton}" Content="中止" Command="{Binding CancelAiTaggingCommand}"
+                            Visibility="{Binding IsAiTagging, Converter={StaticResource BoolToVisibility}}" />
                 </StackPanel>
             </Border>
 
@@ -1242,6 +1260,52 @@
                             <CheckBox IsChecked="{Binding AutoTagging}" Content="走査のときに、作者・サークル・シリーズ・親フォルダー・名前の【】[] から自動でタグを付ける" />
                             <TextBlock Margin="0,6,0,0" FontSize="13" TextWrapping="Wrap" Foreground="{StaticResource SubtleTextBrush}"
                                        Text="一度自動で付けたタグは、手で外したり名前を変えたりしても付け直しません。入れたときは、今の作品にもすぐ付けます。" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- AI で画像にタグ（v0.51.0。WD タガーを PC の中で動かす。ADR 0007） -->
+                    <Border Style="{StaticResource SettingsCard}">
+                        <StackPanel>
+                            <StackPanel.Resources>
+                                <Style x:Key="TranslateBox" TargetType="TextBox">
+                                    <Setter Property="Padding" Value="8,5" />
+                                    <Setter Property="Background" Value="{StaticResource Surface3Brush}" />
+                                    <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
+                                    <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+                                    <Setter Property="CaretBrush" Value="{StaticResource TextBrush}" />
+                                    <Setter Property="SelectionBrush" Value="{StaticResource AccentBrush}" />
+                                </Style>
+                            </StackPanel.Resources>
+                            <TextBlock Text="AI で画像にタグ" Style="{StaticResource SettingsHeading}" />
+                            <TextBlock FontSize="13" TextWrapping="Wrap" Foreground="{StaticResource SubtleTextBrush}"
+                                       Text="画像・写真を選んで右クリック →「AI でタグを付ける」で、画像に写っているもの（髪・服・背景など）を「AI:長い髪」のようなタグにします。読み取りはこの PC の中だけで行い、画像は外へ送りません。手で外したタグは付け直しません。" />
+                            <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                                <TextBlock Text="モデル" Width="90" VerticalAlignment="Center" Foreground="{StaticResource SubtleTextBrush}" />
+                                <TextBlock Text="{Binding AiModelStatus}" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="520" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="90,10,0,0">
+                                <Button Style="{StaticResource GhostButton}" Command="{Binding InstallAiModelCommand}"
+                                        Visibility="{Binding IsAiModelMissing, Converter={StaticResource BoolToVisibility}}">
+                                    <TextBlock>
+                                        <Run Text="モデルを入れる（" /><Run Text="{Binding AiModelSizeText, Mode=OneTime}" /><Run Text="）" />
+                                    </TextBlock>
+                                </Button>
+                                <Button Style="{StaticResource GhostButton}" Margin="8,0,0,0" Content="止める" Command="{Binding CancelAiModelInstallCommand}"
+                                        Visibility="{Binding IsInstallingAiModel, Converter={StaticResource BoolToVisibility}}" />
+                                <Button Style="{StaticResource GhostButton}" Content="モデルの場所を開く" Command="{Binding OpenAiModelFolderCommand}"
+                                        Visibility="{Binding IsAiModelInstalled, Converter={StaticResource BoolToVisibility}}" />
+                                <Button Style="{StaticResource GhostButton}" Margin="8,0,0,0" Content="AI のタグをすべて外す" Command="{Binding RemoveAllAiTagsCommand}" />
+                            </StackPanel>
+                            <TextBlock Margin="90,6,0,0" FontSize="13" TextWrapping="Wrap" Foreground="{StaticResource SubtleTextBrush}"
+                                       Text="モデルは Hugging Face の SmilingWolf/wd-vit-tagger-v3（Apache-2.0、版を固定）を、押したときだけ取ってきます。取るのはモデルだけです。" />
+                            <TextBlock Margin="0,14,0,4" Text="日本語の訳（翻訳対応表）" Foreground="{StaticResource SubtleTextBrush}" />
+                            <TextBlock FontSize="13" TextWrapping="Wrap" Foreground="{StaticResource SubtleTextBrush}"
+                                       Text="1 行に「英語 = 日本語」（例: long_hair = ロングヘア）。アプリの表より、ここに書いた行が勝ちます。表にないタグは英語のまま付けます。訳を変えても、もう付いたタグの名前は変わりません。" />
+                            <TextBox Margin="0,8,0,0" Style="{StaticResource TranslateBox}" MinHeight="90" MaxHeight="240" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
+                                     FontFamily="Consolas, Yu Gothic UI" Text="{Binding AiTagTranslationText, UpdateSourceTrigger=PropertyChanged, Delay=400}" />
+                            <TextBlock Margin="0,6,0,0" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding AiTagTranslationSummary}" />
+                            <TextBlock Margin="0,4,0,0" FontSize="13" Foreground="{StaticResource WarningBrush}" Text="{Binding AiTagTranslationWarnings}" TextWrapping="Wrap"
+                                       Visibility="{Binding HasAiTagTranslationWarnings, Converter={StaticResource BoolToVisibility}}" />
                         </StackPanel>
                     </Border>
 

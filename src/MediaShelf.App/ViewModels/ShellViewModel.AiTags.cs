@@ -1,0 +1,276 @@
+using System.IO;
+using System.Net.Http;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using MediaShelf.App.AiTagging;
+using MediaShelf.App.Services;
+using MediaShelf.Core.Catalog;
+using MediaShelf.Core.Model;
+
+namespace MediaShelf.App.ViewModels;
+
+// v0.51.0: AI で画像にタグを付ける（2026-10-30 ユーザー決定: Danbooru の AI（WD タガー）をアプリの中で動かす。
+// 選んでから右クリックで指示したときだけ、画像・写真の作品に付ける。「AI:」の分類。モデルは設定のボタンで初回に取ってくる。
+// 翻訳対応表にないタグは英語のまま）。画像は PC の外へ送らない。手で外したタグは付け直さない（自動のタグと同じ覚え方）。
+public sealed partial class ShellViewModel
+{
+    /// <summary>まとめて保存する作品の数（途中で止めても、そこまでのタグは残す）。</summary>
+    private const int AiTagBatch = 20;
+
+    private static readonly HttpClient ModelHttp = new() { Timeout = Timeout.InfiniteTimeSpan };
+
+    private CancellationTokenSource? _aiModelCancel;
+    private CancellationTokenSource? _aiTagCancel;
+    private AiTagNames? _aiTagNames;
+
+    /// <summary>タガーの作り方（モデルのフォルダーを受け取る。テストで偽物に替える）。</summary>
+    public Func<string, IImageTagger> AiTaggerFactory { get; set; } = directory => new WdTagger(directory);
+
+    /// <summary>モデルを取ってくる HTTP（テストで偽のサーバーに替える）。</summary>
+    public HttpClient AiModelHttp { get; set; } = ModelHttp;
+
+    /// <summary>モデルのファイル（テストで小さい偽物に替える）。</summary>
+    public IReadOnlyList<AiModelFile> AiModelFiles { get; set; } = AiTagModel.Files;
+
+    private string? AiModelDirectory => _dataDirectory is null ? null : AiTagModel.DirectoryIn(_dataDirectory);
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(AiModelStatus), nameof(IsAiModelMissing))]
+    [NotifyCanExecuteChangedFor(nameof(InstallAiModelCommand))]
+    public partial bool IsAiModelInstalled { get; private set; }
+
+    public bool IsAiModelMissing => !IsAiModelInstalled;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(AiModelStatus), nameof(IsNotInstallingAiModel))]
+    [NotifyCanExecuteChangedFor(nameof(InstallAiModelCommand), nameof(CancelAiModelInstallCommand))]
+    public partial bool IsInstallingAiModel { get; private set; }
+
+    public bool IsNotInstallingAiModel => !IsInstallingAiModel;
+
+    /// <summary>取り終えたバイト数。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(AiModelStatus))]
+    public partial long AiModelReceived { get; private set; }
+
+    /// <summary>直前の取得の失敗（なければ空）。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(AiModelStatus))]
+    public partial string AiModelError { get; private set; } = "";
+
+    public static string AiModelSizeText => $"約 {AiTagModel.TotalSize / 1e6:N0} MB";
+
+    public string AiModelStatus =>
+        IsInstallingAiModel ? $"取っています… {AiModelReceived / 1e6:N0} / {AiTagModel.TotalSize / 1e6:N0} MB"
+        : IsAiModelInstalled ? "導入済み"
+        : AiModelError.Length > 0 ? $"未導入（{AiModelError}）"
+        : "未導入";
+
+    /// <summary>設定で書いた訳の行（「英語 = 日本語」）。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(AiTagTranslationWarnings), nameof(HasAiTagTranslationWarnings), nameof(AiTagTranslationSummary))]
+    public partial string AiTagTranslationText { get; set; } = "";
+
+    public string AiTagTranslationWarnings =>
+        string.Join("\n", AiTagNames.Parse(AiTagTranslationText).Warnings.Select(w => "⚠ " + w));
+
+    public bool HasAiTagTranslationWarnings => AiTagNames.Parse(AiTagTranslationText).Warnings.Count > 0;
+
+    public string AiTagTranslationSummary =>
+        $"アプリの表: {AiTagNames.BuiltInCount:N0} 行 ／ 自分で書いた行: {AiTagNames.Parse(AiTagTranslationText).Entries.Count:N0} 行";
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(TagWithAiCommand), nameof(CancelAiTaggingCommand))]
+    public partial bool IsAiTagging { get; private set; }
+
+    private bool _loadingAiTagSettings;
+
+    private void LoadAiTagSettings(ViewSettings view)
+    {
+        _loadingAiTagSettings = true;
+        AiTagTranslationText = view.AiTagTranslations ?? "";
+        _loadingAiTagSettings = false;
+        RefreshAiModelState();
+    }
+
+    partial void OnAiTagTranslationTextChanged(string value)
+    {
+        _aiTagNames = null;
+        if (!_loadingAiTagSettings)
+            SaveSettings();
+    }
+
+    private void RefreshAiModelState() =>
+        IsAiModelInstalled = AiModelDirectory is { } directory && AiTagModel.IsInstalled(directory, AiModelFiles);
+
+    /// <summary>AI でタグを付けられる作品（画像・写真の 1 枚の作品）。</summary>
+    public static bool IsAiTagTarget(WorkSummary work) =>
+        work.Kind is MediaKind.Image or MediaKind.Photo && work.Unit == WorkUnit.File;
+
+    /// <summary>右クリックの「AI でタグを付ける」を出すか（対象に画像・写真があるとき）。</summary>
+    public bool CanTagWithAiMenu => TargetsOf(null).Any(t => IsAiTagTarget(t.Work));
+
+    public string TagWithAiMenuText =>
+        TargetsOf(null).Count(t => IsAiTagTarget(t.Work)) is > 1 and var count ? $"AI でタグを付ける（{count:N0} 件）" : "AI でタグを付ける";
+
+    /// <summary>右クリックの「AI のタグを外す」を出すか（対象に「AI:」のタグがあるとき）。</summary>
+    public bool HasAiTagsInTargets => TargetsOf(null).Any(t => t.Work.Tags.Any(IsAiTag));
+
+    private static bool IsAiTag(string tag) => string.Equals(TagNames.Axis(tag), AiTagNames.Axis, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>設定の「モデルを入れる」。Hugging Face から版を固定して取り、SHA-256 で確かめる。</summary>
+    [RelayCommand(CanExecute = nameof(CanInstallAiModel))]
+    private async Task InstallAiModelAsync()
+    {
+        if (AiModelDirectory is not { } directory)
+            return;
+        _aiModelCancel = new CancellationTokenSource();
+        IsInstallingAiModel = true;
+        AiModelError = "";
+        AiModelReceived = 0;
+        var progress = new Progress<long>(bytes => AiModelReceived = bytes);
+        try
+        {
+            await Task.Run(() => AiTagModel.InstallAsync(AiModelHttp, directory, progress, _aiModelCancel.Token, AiModelFiles));
+            StatusText = "AI のタグのモデルを入れました。画像を選んで右クリック →「AI でタグを付ける」で使えます";
+        }
+        catch (OperationCanceledException)
+        {
+            AiModelError = "途中で止めました";
+            StatusText = "AI のタグのモデルの取得を止めました";
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            AiModelError = ex.Message;
+            StatusText = $"AI のタグのモデルを取れませんでした: {ex.Message}";
+        }
+        finally
+        {
+            IsInstallingAiModel = false;
+            _aiModelCancel.Dispose();
+            _aiModelCancel = null;
+            RefreshAiModelState();
+        }
+    }
+
+    private bool CanInstallAiModel() => !IsInstallingAiModel && !IsAiModelInstalled;
+
+    [RelayCommand(CanExecute = nameof(IsInstallingAiModel))]
+    private void CancelAiModelInstall() => _aiModelCancel?.Cancel();
+
+    /// <summary>
+    /// 右クリックの「AI でタグを付ける」。選んだ作品のうち画像・写真に、裏で 1 枚ずつ付ける（状態欄に進み具合と「中止」）。
+    /// 一度付けた名前は作品ごとに覚えるので、手で外したタグは付け直さない。
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanTagWithAi))]
+    private async Task TagWithAiAsync(WorkRow? row)
+    {
+        var works = TargetsOf(row).Select(t => t.Work).Where(IsAiTagTarget).ToList();
+        if (works.Count == 0)
+        {
+            StatusText = "AI でタグを付けられるのは、画像・写真の作品です";
+            return;
+        }
+        RefreshAiModelState();
+        if (!IsAiModelInstalled || AiModelDirectory is not { } directory)
+        {
+            StatusText = $"先に設定の「AI で画像にタグ」でモデルを入れてください（{AiModelSizeText}）";
+            return;
+        }
+        var names = _aiTagNames ??= AiTagNames.Create(AiTagTranslationText);
+        _aiTagCancel = new CancellationTokenSource();
+        var cancel = _aiTagCancel.Token;
+        IsAiTagging = true;
+        StatusText = $"AI でタグを付けています… 0 / {works.Count:N0}";
+        var progress = new Progress<int>(done => StatusText = $"AI でタグを付けています… {done:N0} / {works.Count:N0}");
+        var (done, added, failed) = (0, 0, 0);
+        string? error = null;
+        try
+        {
+            (done, added, failed) = await Task.Run(() =>
+            {
+                using var tagger = AiTaggerFactory(directory);
+                var pending = new Dictionary<string, IReadOnlyList<string>>();
+                var (done, added, failed) = (0, 0, 0);
+                foreach (var work in works)
+                {
+                    if (cancel.IsCancellationRequested)
+                        break;
+                    try
+                    {
+                        pending[work.Id] = tagger.Tag(work.SourcePath).Select(t => names.TagFor(t.Name)).ToList();
+                    }
+                    catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException
+                        or Microsoft.ML.OnnxRuntime.OnnxRuntimeException or ArgumentException or OutOfMemoryException)
+                    {
+                        failed++;
+                    }
+                    done++;
+                    if (pending.Count >= AiTagBatch)
+                    {
+                        added += _library.ApplyAiTags(pending);
+                        pending.Clear();
+                    }
+                    ((IProgress<int>)progress).Report(done);
+                }
+                if (pending.Count > 0)
+                    added += _library.ApplyAiTags(pending);
+                return (done, added, failed);
+            });
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or Microsoft.ML.OnnxRuntime.OnnxRuntimeException
+            or DllNotFoundException or TypeInitializationException or BadImageFormatException)
+        {
+            error = ex.Message; // モデルを読めない（壊れた・部品がない）
+        }
+        finally
+        {
+            IsAiTagging = false;
+            _aiTagCancel.Dispose();
+            _aiTagCancel = null;
+        }
+        var stopped = done < works.Count ? $"（{done:N0} / {works.Count:N0} 件で止めました）" : "";
+        var failedText = failed > 0 ? $"・読めない画像 {failed:N0} 件" : "";
+        StatusText = error is not null
+            ? $"AI のモデルを読めませんでした: {error}"
+            : $"AI のタグを {added:N0} 件付けました{failedText}{stopped}";
+        await RefreshWorksAsync(works.Select(w => w.Id).ToHashSet());
+    }
+
+    private bool CanTagWithAi(WorkRow? row) => !IsAiTagging;
+
+    [RelayCommand(CanExecute = nameof(IsAiTagging))]
+    private void CancelAiTagging() => _aiTagCancel?.Cancel();
+
+    /// <summary>右クリックの「AI のタグを外す」（選んだ作品の「AI:」のタグをまとめて外す）。もう一度 AI で付ければ付く。</summary>
+    [RelayCommand]
+    private async Task RemoveAiTagsAsync(WorkRow? row)
+    {
+        var ids = TargetsOf(row).Where(t => t.Work.Tags.Any(IsAiTag)).Select(t => t.Work.Id).ToHashSet();
+        if (ids.Count == 0)
+            return;
+        var removed = await Task.Run(() => _library.RemoveAiTags(ids));
+        StatusText = $"AI のタグを {removed:N0} 件外しました";
+        await RefreshWorksAsync(ids);
+    }
+
+    /// <summary>設定の「AI のタグをすべて外す」（すべての作品。確かめてから）。</summary>
+    [RelayCommand]
+    private async Task RemoveAllAiTagsAsync()
+    {
+        if (!_dialogs.Confirm("AI のタグをすべて外す", "すべての作品から「AI:」のタグを外します。ファイルには触れません。",
+                ["自分で付けたタグ・自動のタグはそのままです。", "もう一度「AI でタグを付ける」を選べば、また付けます。"], "すべて外す"))
+            return;
+        var removed = await Task.Run(() => _library.RemoveAiTags());
+        StatusText = removed > 0 ? $"AI のタグを {removed:N0} 件外しました" : "AI のタグは付いていませんでした";
+        await ReloadAsync();
+    }
+
+    /// <summary>設定の「モデルの場所を開く」。</summary>
+    [RelayCommand]
+    private void OpenAiModelFolder()
+    {
+        if (AiModelDirectory is { } directory && Directory.Exists(directory))
+            _opener.Open(directory);
+    }
+}

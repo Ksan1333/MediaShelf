@@ -250,6 +250,14 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
             .Where(w => rootId is null || w.RootId == rootId)
             .ToDictionary(w => w.Id, w => AutoTags.For(w)));
 
+    /// <summary>
+    /// AI が読み取ったタグを付ける（v0.51.0）。自動のタグと同じく作品ごとに覚え、手で外したものは付け直さない。付けた数を返す。
+    /// </summary>
+    public int ApplyAiTags(IReadOnlyDictionary<string, IReadOnlyList<string>> tagsByWork) => store.ApplyAutoTags(tagsByWork);
+
+    /// <summary>「AI:」のタグをまとめて外す（ids が null ならすべての作品）。覚えも消すので、もう一度付ければ付く。</summary>
+    public int RemoveAiTags(IReadOnlyCollection<string>? ids = null) => store.RemoveTagsOfAxis(AiTagging.AiTagNames.Axis, ids);
+
     /// <summary>作品の一覧。フォルダー設定（扱い・既定の年齢区分）を受け継いだ結果を付ける。</summary>
     /// <summary>作品の一覧。ids を渡すとその作品だけを読む。</summary>
     public IReadOnlyList<WorkSummary> ListWorks(IReadOnlyCollection<string>? ids = null)

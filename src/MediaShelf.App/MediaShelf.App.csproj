@@ -17,6 +17,8 @@
     <!-- ガイドの文面（§5.14）。コードと分け、データ領域に同じ名前のファイルがあればそちらを読む -->
     <!-- 名前の「.ja.」を言語の印とみなして別の DLL に分けないよう WithCulture="false" -->
     <EmbeddedResource Include="Guide\guide.ja.md" LogicalName="MediaShelf.Guide.ja.md" WithCulture="false" />
+    <!-- AI のタグの日本語訳の表（v0.51.0） -->
+    <EmbeddedResource Include="AiTagging\ai-tags.ja.txt" LogicalName="MediaShelf.AiTags.ja.txt" WithCulture="false" />
   </ItemGroup>
 
   <ItemGroup>
@@ -43,6 +45,7 @@
     <PackageReference Include="CommunityToolkit.Mvvm" />
     <PackageReference Include="Velopack" />
     <PackageReference Include="SkiaSharp" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" />
   </ItemGroup>
 
   <ItemGroup>
