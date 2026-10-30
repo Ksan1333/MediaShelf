@@ -19,22 +19,42 @@ public static partial class PlaylistOrder
     /// 同じ曲の別版のフォルダー（「SEあり / SEなし」のように、同じ曲名が別の一番上のフォルダーにもある）は、最初のフォルダーだけを残す
     /// （2026-10-29 ユーザー決定: 「続きから再生」「最初から再生」は最初のフォルダーだけを流す）。
     /// 「本編 / おまけ」のように曲名が重ならないフォルダーは残す。paths は作品の中での相対パスで、並べ終えたもの。
+    /// preferred（v0.28.0。作品ごとに選んだ既定の版）が別版のフォルダーのどれかなら、最初のフォルダーの代わりにそれを残す。
     /// </summary>
-    public static IReadOnlyList<int> FirstVariant(IReadOnlyList<string> paths)
+    public static IReadOnlyList<int> FirstVariant(IReadOnlyList<string> paths, string? preferred = null)
     {
-        static string Top(string p) => p.IndexOf(Path.DirectorySeparatorChar) is var i and > 0 ? p[..i] : "";
-        static string Name(string p) => Path.GetFileNameWithoutExtension(p);
         var all = Enumerable.Range(0, paths.Count).ToList();
         var groups = all.GroupBy(i => Top(paths[i]), StringComparer.OrdinalIgnoreCase).ToList();
         if (groups.Count < 2 || groups[0].Key.Length == 0)
             return all;
-        var first = groups[0].Select(i => Name(paths[i])).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var dropped = groups.Skip(1)
-            .Where(g => g.Key.Length > 0 && g.Any(i => first.Contains(Name(paths[i]))))
+        var keep = groups[0];
+        if (preferred is not null && VariantFolders(paths).FirstOrDefault(v => v.Equals(preferred, StringComparison.OrdinalIgnoreCase)) is { } chosen)
+            keep = groups.First(g => g.Key.Equals(chosen, StringComparison.OrdinalIgnoreCase));
+        var names = keep.Select(i => Name(paths[i])).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var dropped = groups
+            .Where(g => g != keep && g.Key.Length > 0 && g.Any(i => names.Contains(Name(paths[i]))))
             .Select(g => g.Key)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         return all.Where(i => !dropped.Contains(Top(paths[i]))).ToList();
     }
+
+    /// <summary>
+    /// 同じ曲の別版の一番上のフォルダー（v0.28.0）。最初のフォルダーと曲名が重なるフォルダー（最初のフォルダーを含む）を並びの順で返す。
+    /// 別版がなければ空。
+    /// </summary>
+    public static IReadOnlyList<string> VariantFolders(IReadOnlyList<string> paths)
+    {
+        var groups = Enumerable.Range(0, paths.Count).GroupBy(i => Top(paths[i]), StringComparer.OrdinalIgnoreCase).ToList();
+        if (groups.Count < 2 || groups[0].Key.Length == 0)
+            return [];
+        var first = groups[0].Select(i => Name(paths[i])).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var variants = groups.Skip(1).Where(g => g.Key.Length > 0 && g.Any(i => first.Contains(Name(paths[i])))).Select(g => g.Key).ToList();
+        return variants.Count == 0 ? [] : [groups[0].Key, .. variants];
+    }
+
+    private static string Top(string p) => p.IndexOf(Path.DirectorySeparatorChar) is var i and > 0 ? p[..i] : "";
+
+    private static string Name(string p) => Path.GetFileNameWithoutExtension(p);
 
     private static string TrackKey(string path)
     {

@@ -455,6 +455,30 @@ public sealed class CatalogStore(CatalogDatabase database)
         command.ExecuteNonQuery();
     }
 
+    /// <summary>既定で流す別版のフォルダー（v0.28.0。決めていなければ null）。</summary>
+    public string? GetPreferredVariant(string workId)
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, "SELECT variant FROM play_settings WHERE work_id = $id;");
+        command.Parameters.AddWithValue("$id", workId);
+        return command.ExecuteScalar() as string;
+    }
+
+    /// <summary>既定で流す別版のフォルダーを決める（null で最初のフォルダーに戻す）。作品が消えていれば何もしない。</summary>
+    public void SetPreferredVariant(string workId, string? variant)
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, """
+            INSERT INTO play_settings (work_id, variant, updated_at)
+            SELECT $id, $variant, $now WHERE EXISTS (SELECT 1 FROM works WHERE id = $id)
+            ON CONFLICT (work_id) DO UPDATE SET variant = excluded.variant, updated_at = excluded.updated_at;
+            """);
+        command.Parameters.AddWithValue("$id", workId);
+        command.Parameters.AddWithValue("$variant", variant is null ? DBNull.Value : variant);
+        command.Parameters.AddWithValue("$now", Utc(DateTime.UtcNow));
+        command.ExecuteNonQuery();
+    }
+
     // ---- ゲーム（§5.8） ----
 
     public GameSettings? GetGameSettings(string workId)

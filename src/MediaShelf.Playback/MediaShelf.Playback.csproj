@@ -9,6 +9,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="MediaShelf.Tests" />
     <ProjectReference Include="..\MediaShelf.Core\MediaShelf.Core.csproj" />
   </ItemGroup>
 

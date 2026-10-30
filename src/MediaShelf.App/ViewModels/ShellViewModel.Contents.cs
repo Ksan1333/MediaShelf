@@ -105,17 +105,23 @@ public sealed partial class ShellViewModel
     {
         var work = row.Work;
         var roots = _roots;
-        var (entries, error, progress, playlist) = await Task.Run(() =>
+        var (entries, error, progress, playlist, preferred) = await Task.Run(() =>
         {
             var (list, reason) = _library.ListContents(work, roots);
-            return (list, reason, list is null ? null : _library.GetProgress(work), list is null ? null : _library.OpenPlaylist(work, roots).Items);
+            return (list, reason, list is null ? null : _library.GetProgress(work), list is null ? null : _library.OpenPlaylist(work, roots).Items,
+                list is null ? null : _library.GetPreferredVariant(work));
         });
         if (entries is null)
         {
             StatusText = $"「{row.Title}」の中身を表示できません: {error}";
             return null;
         }
-        var contents = new WorkContentsViewModel(row, entries) { ResumeText = ResumeText(progress, playlist), IsInPane = inPane };
+        var contents = new WorkContentsViewModel(row, entries) { ResumeText = ResumeText(progress, playlist), IsInPane = inPane, PreferredVariant = preferred };
+        contents.DefaultVariantRequested += variant =>
+        {
+            _variantSave = Task.Run(() => _library.SetPreferredVariant(work, variant));
+            StatusText = $"「{row.Title}」は「{variant}」を既定の版にしました（続きから再生・最初から再生で流します）";
+        };
         contents.PlayRequested += (items, index) => _ = PlayFromContentsAsync(row, items, index);
         contents.PlayWorkRequested += fromStart => _ = OpenPlayerAsync(row, fromStart);
         return contents;
@@ -155,6 +161,9 @@ public sealed partial class ShellViewModel
         if (StartPlayer(row, items, index, 0, i => lookup.TryGetValue(items[i].Path, out var at) ? at : null))
             StatusText = $"「{row.Title}」の {items[index].Title} を再生します";
     }
+
+    /// <summary>既定の版の保存（再生を始める前に待つ）。</summary>
+    private Task _variantSave = Task.CompletedTask;
 
     private void MarkPlayingInContents()
     {

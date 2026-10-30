@@ -103,6 +103,24 @@ public sealed class PlaybackTests : IDisposable
     }
 
     [Fact]
+    public async Task Mpv_DoubleClickAndMouseMoveOnTheVideo_AreReportedToTheApp()
+    {
+        using var player = MpvPlayer.Create(Headless());
+        var inputs = new System.Collections.Concurrent.ConcurrentQueue<PlayerInput>();
+        player.Input += inputs.Enqueue;
+
+        player.PressKey("MBTN_LEFT_DBL");
+        await WaitUntil(() => inputs.Contains(PlayerInput.DoubleClick), "ダブルクリック");
+        player.PressKey("MOUSE_MOVE");
+        player.PressKey("MOUSE_MOVE");
+        await WaitUntil(() => inputs.Contains(PlayerInput.MouseMove), "マウスの移動");
+        player.PressKey("SPACE"); // ほかのキーは mpv では何もしない（アプリが受ける）
+        await Task.Delay(300);
+        Assert.Equal(1, inputs.Count(i => i == PlayerInput.MouseMove)); // 続けて動かしても間引く
+        Assert.False(player.IsPaused);
+    }
+
+    [Fact]
     public async Task Mpv_SavesTheCurrentFrame_WithoutAWindow()
     {
         var video = _temp.Combine("映像.webm");
@@ -226,6 +244,55 @@ public sealed class PlaybackTests : IDisposable
         player.TogglePause(); // 終わった後の再生ボタンは最初から
         Assert.Equal(@"C:\fake\01.mp3", fake.LoadedPath);
         Assert.False(player.IsFinished);
+    }
+
+    [Fact]
+    public void Player_StopAtItemEnd_PausesAtTheStartOfTheNextTrack_AndOnlyOnce()
+    {
+        var fake = new FakePlayer();
+        using var player = new PlayerViewModel(fake, "作品", Tracks(3), isVideo: false) { StopAtItemEnd = true };
+        var (stopped, finished) = (0, 0);
+        player.StoppedAtItemEnd += () => stopped++;
+        player.PlaylistFinished += () => finished++;
+
+        fake.Finish();
+        Assert.Equal(1, player.Index);
+        Assert.True(fake.IsPaused); // 次の曲は止めた状態で用意する
+        Assert.Equal((1, 0d), player.ResumePoint);
+        Assert.False(player.StopAtItemEnd);
+        Assert.Equal(1, stopped);
+
+        fake.Finish(); // 1 回だけ: 次は普通に進む
+        Assert.Equal(2, player.Index);
+        Assert.False(fake.IsPaused);
+
+        player.StopAtItemEnd = true;
+        fake.Finish(); // 最後の曲で止めたら、次の作品へは進まない
+        Assert.True(player.IsFinished);
+        Assert.Equal((2, 0), (stopped, finished));
+    }
+
+    [Fact]
+    public void Player_ReportsTheEndOfTheWork_AndTheMouseOnTheVideo()
+    {
+        var fake = new FakePlayer();
+        using var player = new PlayerViewModel(fake, "作品", Tracks(2), isVideo: true);
+        var finished = 0;
+        var inputs = new List<PlayerInput>();
+        player.PlaylistFinished += () => finished++;
+        player.Input += inputs.Add;
+
+        fake.Finish();
+        Assert.Equal(0, finished); // 次の話がある
+        fake.Finish();
+        Assert.Equal(1, finished);
+
+        fake.Raise(PlayerInput.DoubleClick);
+        fake.Raise(PlayerInput.MouseMove);
+        Assert.Equal([PlayerInput.DoubleClick, PlayerInput.MouseMove], inputs);
+        player.Dispose();
+        fake.Raise(PlayerInput.DoubleClick); // 閉じた後は知らせない
+        Assert.Equal(2, inputs.Count);
     }
 
     [Fact]
@@ -628,6 +695,52 @@ public sealed class PlaybackTests : IDisposable
     public void FirstVariant_KeepsOnlyTheFirstVersionFolder(string[] paths, int[] expected) =>
         Assert.Equal(expected, PlaylistOrder.FirstVariant(paths));
 
+    [Theory]
+    [InlineData(new[] { @"SEあり\01 a.mp3", @"SEなし\01 a.mp3", @"おまけ\99 z.mp3" }, "SEなし", new[] { 1, 2 })] // 選んだ版とおまけ
+    [InlineData(new[] { @"SEあり\01 a.mp3", @"SEなし\01 a.mp3" }, "sEなし", new[] { 1 })] // 大文字小文字を問わない
+    [InlineData(new[] { @"SEあり\01 a.mp3", @"SEなし\01 a.mp3" }, "消えた版", new[] { 0 })] // 今はない版なら最初
+    [InlineData(new[] { @"本編\01 a.mp3", @"おまけ\01 c.mp3" }, "おまけ", new[] { 0, 1 })] // 別版でなければそのまま
+    public void FirstVariant_KeepsThePreferredVersionFolder(string[] paths, string preferred, int[] expected) =>
+        Assert.Equal(expected, PlaylistOrder.FirstVariant(paths, preferred));
+
+    [Fact]
+    public void VariantFolders_ListsTheFoldersWithTheSameTracks()
+    {
+        Assert.Equal(["SEあり", "SEなし"], PlaylistOrder.VariantFolders([@"SEあり\01 a.mp3", @"SEなし\01 a.mp3", @"おまけ\99 z.mp3"]));
+        Assert.Empty(PlaylistOrder.VariantFolders([@"本編\01 a.mp3", @"おまけ\01 c.mp3"]));
+        Assert.Empty(PlaylistOrder.VariantFolders([@"01 a.mp3", @"SEなし\01 a.mp3"]));
+    }
+
+    [Fact]
+    public async Task Contents_DefaultVariant_IsRememberedPerWork_AndPlayedByResume()
+    {
+        var (library, shell, _) = DemoShell(new FakeFactory());
+        var row = Row(shell, "架空のささやき");
+        await shell.ShowContentsCommand.ExecuteAsync(row);
+        var contents = shell.Contents!;
+        var (withSe, withoutSe, art) = (contents.Roots[0], contents.Roots[1], contents.Roots[2]);
+        Assert.Equal(["SEあり", "SEなし"], contents.Variants);
+        Assert.True(withSe.IsDefaultVariant); // 選ぶまでは最初のフォルダー
+        Assert.False(withSe.CanMakeDefaultVariant);
+        Assert.True(withoutSe.CanMakeDefaultVariant);
+        Assert.False(art.IsVariant);
+
+        contents.SetDefaultVariantCommand.Execute(withoutSe);
+        Assert.True(withoutSe.IsDefaultVariant);
+        Assert.False(withSe.IsDefaultVariant);
+        contents.PlayFromStartCommand.Execute(null);
+        await WaitUntil(() => shell.Player is not null, "再生");
+        Assert.Equal(["SEなし / mp3 / 01 おはよう"], shell.Player!.Items.Select(i => i.Title));
+        shell.ClosePlayerCommand.Execute(null);
+        Assert.Equal("SEなし", library.GetPreferredVariant(row.Work));
+
+        // 開き直しても覚えている
+        shell.CloseContentsCommand.Execute(null);
+        await shell.ShowContentsCommand.ExecuteAsync(row);
+        Assert.True(shell.Contents!.Roots[1].IsDefaultVariant);
+        shell.CloseContentsCommand.Execute(null);
+    }
+
     [Fact]
     public async Task BrowserWork_PlaysTheTopVideosThenDataVideosThenVoices_AndOpensTheHtmlOnlyWhenAsked()
     {
@@ -847,6 +960,118 @@ public sealed class PlaybackTests : IDisposable
     }
 
     [Fact]
+    public async Task SleepTimer_PausesAfterTheChosenMinutes_AndKeepsThePlayerOpen()
+    {
+        var factory = new CountingFactory(new FakeFactory());
+        var (_, shell, _) = DemoShell(factory);
+        var now = new DateTime(2026, 10, 30, 23, 0, 0);
+        shell.Now = () => now;
+        await shell.OpenCommand.ExecuteAsync(Row(shell, "架空アニメ - 01"));
+        var fake = (FakePlayer)factory.Created[^1].Inner;
+        Assert.False(shell.IsSleepTimerOn);
+
+        shell.SetSleepTimerCommand.Execute(ShellViewModel.SleepOptions.Single(o => o.Minutes == 15));
+        Assert.Equal("スリープ: 残り 15 分", shell.SleepTimerText);
+        Assert.Equal(15, shell.CurrentSleepOption.Minutes);
+        now = now.AddMinutes(14.5);
+        shell.TickSleepTimer();
+        Assert.Equal("スリープ: 残り 1 分", shell.SleepTimerText);
+        Assert.False(fake.IsPaused);
+
+        now = now.AddMinutes(1);
+        shell.TickSleepTimer();
+        Assert.True(fake.IsPaused); // 止めるだけで閉じない（続きからはここから）
+        Assert.NotNull(shell.Player);
+        Assert.False(shell.IsSleepTimerOn);
+        Assert.Equal(0, shell.CurrentSleepOption.Minutes);
+
+        shell.SetSleepTimerCommand.Execute(ShellViewModel.SleepOptions[1]);
+        shell.SetSleepTimerCommand.Execute(ShellViewModel.SleepOptions[0]); // オフ
+        now = now.AddHours(1);
+        fake.SetPaused(false);
+        shell.TickSleepTimer();
+        Assert.False(fake.IsPaused);
+        shell.ClosePlayerCommand.Execute(null);
+    }
+
+    [Fact]
+    public async Task SleepTimer_AtTheEndOfTheItem_CarriesOverToTheNextWork_AndStopsAutoNext()
+    {
+        var factory = new CountingFactory(new FakeFactory());
+        var (_, shell, _) = DemoShell(factory);
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "動画");
+        shell.AutoNextWork = true;
+        shell.SetSleepTimerCommand.Execute(ShellViewModel.SleepOptions[^1]);
+        Assert.Equal("スリープ: この曲・話の終わり", shell.SleepTimerText);
+        await shell.OpenCommand.ExecuteAsync(Row(shell, "架空アニメ - 01"));
+        Assert.True(shell.Player!.StopAtItemEnd); // あとから開いた再生にも効く
+
+        ((FakePlayer)factory.Created[^1].Inner).Finish();
+        Assert.True(shell.Player!.IsFinished);
+        Assert.False(shell.IsSleepTimerOn);
+        await Task.Delay(200);
+        Assert.Contains("架空アニメ - 01", shell.Player!.Title); // 止めたので次の作品へ進まない
+        shell.ClosePlayerCommand.Execute(null);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AutoNextWork_PlaysTheNextWorkOnlyWhenTurnedOn(bool on)
+    {
+        var factory = new CountingFactory(new FakeFactory());
+        var (_, shell, _) = DemoShell(factory);
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "動画");
+        shell.AutoNextWork = on;
+        await shell.OpenCommand.ExecuteAsync(Row(shell, "架空アニメ - 01"));
+        var first = shell.Player!;
+
+        ((FakePlayer)factory.Created[^1].Inner).Finish();
+        if (on)
+        {
+            await WaitUntil(() => !ReferenceEquals(shell.Player, first), "次の作品");
+            Assert.Contains("架空アニメ - 02", shell.Player!.Title);
+            Assert.False(((FakePlayer)factory.Created[^1].Inner).IsPaused);
+        }
+        else
+        {
+            await Task.Delay(200);
+            Assert.Same(first, shell.Player);
+            Assert.True(first.IsFinished);
+        }
+        shell.ClosePlayerCommand.Execute(null);
+    }
+
+    [Fact]
+    public async Task AudioOnly_ContinuesTheVideoInTheMiniPlayer_AndShowVideoGoesBack()
+    {
+        var factory = new CountingFactory(new FakeFactory());
+        var (_, shell, _) = DemoShell(factory);
+        await shell.OpenCommand.ExecuteAsync(Row(shell, "架空アニメ - 01"));
+        var video = shell.Player!;
+        var fake = (FakePlayer)factory.Created[^1].Inner;
+        fake.Loaded();
+        fake.SetPosition(12, paused: true);
+        Assert.False(video.CanShowVideo);
+
+        video.ToggleVideoCommand.Execute(null);
+        var audio = shell.Player!;
+        Assert.False(audio.IsVideo);
+        Assert.True(shell.IsMiniPlayerVisible);
+        Assert.False(shell.IsVideoOpen);
+        Assert.True(audio.CanShowVideo);
+        Assert.True(factory.Created[0].IsDisposed); // 二重再生しない
+        var second = (FakePlayer)factory.Created[^1].Inner;
+        Assert.Equal((12d, true), (second.LoadedStart, second.IsPaused)); // 同じ位置・止めたまま
+
+        audio.ToggleVideoCommand.Execute(null);
+        Assert.True(shell.Player!.IsVideo);
+        Assert.True(shell.IsVideoOpen);
+        Assert.Equal(12d, ((FakePlayer)factory.Created[^1].Inner).LoadedStart);
+        shell.ClosePlayerCommand.Execute(null);
+    }
+
+    [Fact]
     public async Task BrokenVideo_ShowsTheReasonInThePlayer()
     {
         var (_, shell, _) = DemoShell();
@@ -911,6 +1136,7 @@ public sealed class PlaybackTests : IDisposable
     private sealed class TrackedPlayer(IMediaPlayer inner) : IMediaPlayer
     {
         public bool IsDisposed { get; private set; }
+        public IMediaPlayer Inner => inner;
         public double Position => inner.Position;
         public double? Duration => inner.Duration;
         public bool IsPaused => inner.IsPaused;
@@ -923,6 +1149,7 @@ public sealed class PlaybackTests : IDisposable
         public event Action? StateChanged { add => inner.StateChanged += value; remove => inner.StateChanged -= value; }
         public event Action? FileLoaded { add => inner.FileLoaded += value; remove => inner.FileLoaded -= value; }
         public event Action<PlaybackEnd>? Ended { add => inner.Ended += value; remove => inner.Ended -= value; }
+        public event Action<PlayerInput>? Input { add => inner.Input += value; remove => inner.Input -= value; }
         public void Load(string path, double start = 0, bool paused = false) => inner.Load(path, start, paused);
         public void SetPaused(bool paused) => inner.SetPaused(paused);
         public void Seek(double seconds) => inner.Seek(seconds);
@@ -962,6 +1189,9 @@ public sealed class PlaybackTests : IDisposable
         public event Action? StateChanged;
         public event Action? FileLoaded;
         public event Action<PlaybackEnd>? Ended;
+        public event Action<PlayerInput>? Input;
+
+        public void Raise(PlayerInput input) => Input?.Invoke(input);
 
         public void Load(string path, double start = 0, bool paused = false)
         {

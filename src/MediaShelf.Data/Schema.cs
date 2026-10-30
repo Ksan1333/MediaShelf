@@ -292,6 +292,15 @@ internal static class Schema
             created_at TEXT NOT NULL
         );
         """,
+
+        // v16: 再生の作品ごとの設定（v0.28.0）。variant は既定で流す別版の一番上のフォルダー（SEあり / SEなし など。null なら最初のフォルダー）
+        """
+        CREATE TABLE play_settings (
+            work_id    TEXT PRIMARY KEY REFERENCES works(id) ON DELETE CASCADE,
+            variant    TEXT,
+            updated_at TEXT NOT NULL
+        );
+        """,
     ];
 
 }

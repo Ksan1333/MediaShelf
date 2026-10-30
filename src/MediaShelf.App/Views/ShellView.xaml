@@ -1262,6 +1262,16 @@
                         </StackPanel>
                     </Border>
 
+                    <!-- 再生（v0.28.0） -->
+                    <Border Style="{StaticResource SettingsCard}">
+                        <StackPanel>
+                            <TextBlock Text="再生" Style="{StaticResource SettingsHeading}" />
+                            <CheckBox IsChecked="{Binding AutoNextWork}" Content="作品の最後まで再生したら、一覧で次の作品（同じ種類）を続けて再生する" />
+                            <TextBlock Margin="0,10,0,0" FontSize="12" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
+                                       Text="スリープタイマーは、動画のプレイヤー・ミニプレイヤーの「タイマー」から。決めた時間か今の曲・話の終わりで一時停止します（閉じません）。動画の「音だけにする」で、同じ位置から音だけで聞けます。" />
+                        </StackPanel>
+                    </Border>
+
                     <!-- 年齢区分とぼかし（§5.9） -->
                     <Border Style="{StaticResource SettingsCard}">
                         <StackPanel>

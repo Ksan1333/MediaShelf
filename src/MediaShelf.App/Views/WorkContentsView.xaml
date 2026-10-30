@@ -141,6 +141,15 @@
                                                 </Style>
                                             </TextBlock.Style>
                                         </TextBlock>
+                                        <!-- 別版のフォルダー（v0.28.0）: 既定の版の印と「既定の版にする」 -->
+                                        <Button DockPanel.Dock="Right" Style="{StaticResource RowButton}" Content="既定の版にする"
+                                                ToolTip="「続きから再生」「最初から再生」でこのフォルダーを流す（SEあり / SEなし などの別版）"
+                                                Command="{Binding DataContext.SetDefaultVariantCommand, RelativeSource={RelativeSource AncestorType=TreeView}}" CommandParameter="{Binding}"
+                                                Visibility="{Binding CanMakeDefaultVariant, Converter={StaticResource BoolToVisibility}}" />
+                                        <Border DockPanel.Dock="Right" Margin="10,0,0,0" Padding="7,1" CornerRadius="8" Background="{StaticResource AccentSoftBrush}" VerticalAlignment="Center"
+                                                ToolTip="「続きから再生」「最初から再生」で流す版" Visibility="{Binding IsDefaultVariant, Converter={StaticResource BoolToVisibility}}">
+                                            <TextBlock Text="既定の版" FontSize="11" Foreground="{StaticResource Accent2Brush}" />
+                                        </Border>
                                         <Button DockPanel.Dock="Right" Style="{StaticResource RowButton}" Content="このフォルダーを再生"
                                                 Command="{Binding DataContext.PlayFolderCommand, RelativeSource={RelativeSource AncestorType=TreeView}}" CommandParameter="{Binding}"
                                                 Visibility="{Binding CanPlayFolder, Converter={StaticResource BoolToVisibility}}" />

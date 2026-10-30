@@ -56,9 +56,17 @@ public partial class ShellView : UserControl
         }
         if (!IsFullScreen)
             return;
-        if ((e.PropertyName == nameof(ShellViewModel.IsViewerOpen) && !shell.IsViewerOpen)
-            || (e.PropertyName == nameof(ShellViewModel.IsVideoOpen) && !shell.IsVideoOpen))
+        if (e.PropertyName == nameof(ShellViewModel.IsViewerOpen) && !shell.IsViewerOpen)
             ToggleFullScreen();
+        else if (e.PropertyName == nameof(ShellViewModel.IsVideoOpen) && !shell.IsVideoOpen)
+        {
+            // 次の話へ移るときは閉じてすぐ開くので、少し待ってもまだ閉じていたら戻す（全画面のまま次の話へ進む。v0.28.0）
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (IsFullScreen && !shell.IsVideoOpen && !shell.IsViewerOpen)
+                    ToggleFullScreen();
+            }, System.Windows.Threading.DispatcherPriority.Background);
+        }
     }
 
     /// <summary>
@@ -355,6 +363,7 @@ public partial class ShellView : UserControl
     /// <summary>全画面ではビューアがサイドバーも覆う（全画面でないときはサイドバーにメディアの一覧を出す）。</summary>
     private void SetViewerArea(bool fullScreen)
     {
+        VideoPlayer.IsImmersive = fullScreen;
         Grid.SetColumn(Viewer, fullScreen ? 0 : 1);
         Grid.SetColumnSpan(Viewer, fullScreen ? 2 : 1);
         if (!(DataContext is ShellViewModel { HasSplitPlayer: true }))

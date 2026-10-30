@@ -39,6 +39,13 @@ public enum PlaybackEndReason
 
 public sealed record PlaybackEnd(PlaybackEndReason Reason, string? Error = null);
 
+/// <summary>映像の上でのマウス操作（v0.28.0。映像のウィンドウは mpv が持つので、mpv から知らせてもらう）。</summary>
+public enum PlayerInput
+{
+    DoubleClick,
+    MouseMove,
+}
+
 /// <summary>再生部品を使えない・開けないときの理由（利用者に見せる文）。</summary>
 public sealed class PlaybackException(string message, Exception? innerException = null) : Exception(message, innerException);
 
@@ -72,6 +79,9 @@ public interface IMediaPlayer : IDisposable
 
     /// <summary>最後まで再生した、または開けなかった。</summary>
     event Action<PlaybackEnd>? Ended;
+
+    /// <summary>映像の上でダブルクリックした・マウスを動かした（マウスの移動は間引いて届く）。</summary>
+    event Action<PlayerInput>? Input;
 
     /// <summary>ファイルを開く（今のファイルは止める）。start 秒から、paused なら止めた状態で。</summary>
     void Load(string path, double start = 0, bool paused = false);

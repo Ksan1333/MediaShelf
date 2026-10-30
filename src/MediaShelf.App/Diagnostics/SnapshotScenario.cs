@@ -235,6 +235,14 @@ public static class SnapshotScenario
             }
             if (options.Open is { } open)
                 OpenViewer(shell, open, options.OpenNext, options.Play, options.Split);
+            if (options.AudioOnly && shell.Player is { IsVideo: true } video0)
+            {
+                video0.ToggleVideoCommand.Execute(null);
+                if (shell.Player is { } audio)
+                    WaitUntil(() => !audio.IsLoading);
+            }
+            if (options.Sleep)
+                shell.SetSleepTimerCommand.Execute(ShellViewModel.SleepOptions.First(o => o.Minutes == 30));
             if (options.Contents is { } file)
                 ShowContents(shell, file);
             else if (options.Play)

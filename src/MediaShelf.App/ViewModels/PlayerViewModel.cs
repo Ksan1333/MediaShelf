@@ -14,7 +14,7 @@ public enum RepeatMode { Off, All, One }
 /// アプリ内のプレイヤー（§5.4 動画 / §5.6 音声）。1 つの作品の動画・音声を Items の順に再生する。
 /// 再生のスレッドから届く状態は UI スレッドへまとめて移す（位置は 1 コマごとに届くので、溜まった分は 1 回にまとめる）。
 /// 続きから: 再生中は 5 秒ごと・一時停止・曲の切り替えで位置を知らせる（ProgressChanged）。最後まで再生したら先頭を知らせる。
-/// 最後まで再生したら、次の曲（話）へ進む。次の作品へは自動では進まない（§5.4 自動連続再生は既定で無効）。
+/// 最後まで再生したら、次の曲（話）へ進む。次の作品へは自動では進まない（§5.4 自動連続再生は既定で無効。v0.28.0 から設定で選べる: PlaylistFinished）。
 /// </summary>
 public sealed partial class PlayerViewModel : ObservableObject, IDisposable
 {
@@ -51,6 +51,11 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
         player.StateChanged += OnStateChanged;
         player.FileLoaded += () => Post(OnLoaded);
         player.Ended += end => Post(() => OnEnded(end));
+        player.Input += input => Post(() =>
+        {
+            if (!_disposed)
+                Input?.Invoke(input);
+        });
         Play(Math.Clamp(startIndex, 0, items.Count - 1), Math.Max(0, startSeconds), startPaused);
     }
 
@@ -76,6 +81,25 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
     public event Action<double>? VolumeChanged;
 
     public event Action? CloseRequested;
+
+    /// <summary>作品の最後まで再生し終えた（次の作品へ自動で進むとき。v0.28.0）。</summary>
+    public event Action? PlaylistFinished;
+
+    /// <summary>スリープタイマー（この曲の終わりまで）で止めた（v0.28.0）。</summary>
+    public event Action? StoppedAtItemEnd;
+
+    /// <summary>映像の上でダブルクリックした・マウスを動かした（v0.28.0。UI スレッドで届く）。</summary>
+    public event Action<PlayerInput>? Input;
+
+    /// <summary>「音だけにする」「映像を出す」（v0.28.0。同じ曲・位置から、映像を出さずに／出して再生し直す）。</summary>
+    public event Action? VideoToggleRequested;
+
+    /// <summary>今の曲・話の終わりで止める（スリープタイマーの「この曲の終わりまで」。v0.28.0）。止めたら false に戻る。</summary>
+    [ObservableProperty]
+    public partial bool StopAtItemEnd { get; set; }
+
+    /// <summary>動画の作品を音だけで再生している（ミニプレイヤーに「映像を出す」を出す）。</summary>
+    public bool CanShowVideo => !IsVideo && Work?.Work.Kind == Core.Model.MediaKind.Video;
 
     /// <summary>「動画だけ」「一覧と並べる」（v0.27.0）。</summary>
     public event Action? SplitToggleRequested;
@@ -350,6 +374,16 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void ToggleSplit() => SplitToggleRequested?.Invoke();
 
+    [RelayCommand]
+    private void ToggleVideo() => VideoToggleRequested?.Invoke();
+
+    /// <summary>再生していれば止める（スリープタイマー）。</summary>
+    public void Pause()
+    {
+        if (!_player.IsPaused)
+            _player.SetPaused(true);
+    }
+
     /// <summary>止めていれば再生する（並べて表示から「動画だけ」にしたとき）。</summary>
     public void Resume()
     {
@@ -465,6 +499,20 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
             Error = end.Error;
             return;
         }
+        if (StopAtItemEnd)
+        {
+            // スリープタイマー: 次の曲は止めた状態で用意しておく（続きからも次の曲の最初になる）
+            StopAtItemEnd = false;
+            if (Index + 1 < Items.Count)
+                Play(Index + 1, 0, paused: true);
+            else
+            {
+                IsFinished = true;
+                Report(0, index: 0);
+            }
+            StoppedAtItemEnd?.Invoke();
+            return;
+        }
         if (Repeat == RepeatMode.One)
         {
             Seek(0);
@@ -483,6 +531,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
             // 最後まで再生した: 次に開くときは最初から
             IsFinished = true;
             Report(0, index: 0);
+            PlaylistFinished?.Invoke();
         }
     }
 

@@ -26,6 +26,7 @@ internal static partial class LibMpv
         StartFile = 6,
         EndFile = 7,
         FileLoaded = 8,
+        ClientMessage = 16,
         PlaybackRestart = 21,
         PropertyChange = 22,
     }
@@ -54,6 +55,14 @@ internal static partial class LibMpv
         public nint Name;
         public Format Format;
         public nint Data;
+    }
+
+    /// <summary>script-message の引数（const char **）。</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct EventClientMessage
+    {
+        public int NumArgs;
+        public nint Args;
     }
 
     [StructLayout(LayoutKind.Sequential)]

@@ -31,6 +31,7 @@ public sealed class MpvPlayer : IMediaPlayer
     private bool _disposed;
     private bool _destroyed;
     private bool _loaded;
+    private long _lastMouseMove;
 
     private MpvPlayer(nint handle)
     {
@@ -56,6 +57,7 @@ public sealed class MpvPlayer : IMediaPlayer
     public event Action? StateChanged;
     public event Action? FileLoaded;
     public event Action<PlaybackEnd>? Ended;
+    public event Action<PlayerInput>? Input;
 
     public static MpvPlayer Create(PlayerOptions options)
     {
@@ -82,6 +84,9 @@ public sealed class MpvPlayer : IMediaPlayer
             var initialized = LibMpv.mpv_initialize(handle);
             if (initialized < 0)
                 throw new PlaybackException($"再生部品を起動できません: {LibMpv.ErrorText(initialized)}");
+            // 映像の上のマウス操作はアプリへ知らせる（mpv 自身の操作には使わない。キーは WPF 側で受ける）
+            foreach (var (key, message) in MouseBindings)
+                LibMpv.Command(handle, wait: true, ["keybind", key, "script-message " + MessageTarget + " " + message]);
             var registered = ZipMedia.Register(handle); // ZIP の中の音声（mediashelf-zip://）
             if (registered < 0)
                 throw new PlaybackException($"再生部品の設定に失敗しました: {LibMpv.ErrorText(registered)}");
@@ -104,7 +109,7 @@ public sealed class MpvPlayer : IMediaPlayer
         yield return ("osc", "no");
         yield return ("input-default-bindings", "no");
         yield return ("input-vo-keyboard", "no");
-        yield return ("input-cursor", "no");
+        yield return ("input-cursor", options.VideoWindow != 0 ? "yes" : "no"); // 映像の上のマウスはアプリへ知らせる（MouseBindings）
         yield return ("osd-level", "0");
         // 続きからはアプリが DB で持つ（mpv の watch_later には書かない）
         yield return ("resume-playback", "no");
@@ -184,6 +189,9 @@ public sealed class MpvPlayer : IMediaPlayer
         }
     }
 
+    /// <summary>キーを押したことにする（テスト用。ウィンドウなしでマウスの割り当てを確かめる）。</summary>
+    internal void PressKey(string key) => Send("keypress", key);
+
     private void Send(params string[] args)
     {
         lock (_gate)
@@ -216,6 +224,9 @@ public sealed class MpvPlayer : IMediaPlayer
                         _loaded = true;
                         Raise(FileLoaded);
                         break;
+                    case LibMpv.EventId.ClientMessage:
+                        OnMessage(Marshal.PtrToStructure<LibMpv.EventClientMessage>(e.Data));
+                        break;
                     case LibMpv.EventId.EndFile:
                         var end = Marshal.PtrToStructure<LibMpv.EventEndFile>(e.Data);
                         if (end.Reason == LibMpv.EndFileReason.Error)
@@ -233,6 +244,36 @@ public sealed class MpvPlayer : IMediaPlayer
                 LibMpv.mpv_terminate_destroy(_handle);
             }
             _closed.TrySetResult();
+        }
+    }
+
+    internal const string MessageTarget = "mediashelf";
+
+    private static readonly (string Key, string Message)[] MouseBindings =
+    [
+        ("MBTN_LEFT_DBL", "double-click"),
+        ("MOUSE_MOVE", "mouse-move"),
+    ];
+
+    private void OnMessage(LibMpv.EventClientMessage message)
+    {
+        if (message.NumArgs < 2 || message.Args == 0)
+            return;
+        if (Marshal.PtrToStringUTF8(Marshal.ReadIntPtr(message.Args)) != MessageTarget)
+            return;
+        switch (Marshal.PtrToStringUTF8(Marshal.ReadIntPtr(message.Args, nint.Size)))
+        {
+            case "double-click":
+                Raise(Input, PlayerInput.DoubleClick);
+                break;
+            case "mouse-move":
+                // 動かしている間ずっと届くので、0.2 秒に 1 回へ間引く
+                var now = Environment.TickCount64;
+                if (now - _lastMouseMove < 200)
+                    return;
+                _lastMouseMove = now;
+                Raise(Input, PlayerInput.MouseMove);
+                break;
         }
     }
 

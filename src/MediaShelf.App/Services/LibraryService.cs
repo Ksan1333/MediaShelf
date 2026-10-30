@@ -182,7 +182,7 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
             if (!File.Exists(path))
                 return (null, "ファイルが見つかりません。再走査してください");
             return FileClassifier.Classify(path) == FileCategory.Archive
-                ? ZipPlaylist(path)
+                ? ZipPlaylist(path, store.GetPreferredVariant(work.Id))
                 : ([new PlaylistItem(path, Path.GetFileNameWithoutExtension(work.SourcePath))], null);
         }
         var assets = AssetPaths(work).ToList();
@@ -196,7 +196,7 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
                 .Concat(audio);
         var folder = work.SourcePath.Length == 0 ? "" : work.SourcePath + Path.DirectorySeparatorChar;
         var relative = paths.Select(p => p.StartsWith(folder, StringComparison.OrdinalIgnoreCase) ? p[folder.Length..] : p).ToList();
-        var keep = work.Kind == MediaKind.Audio ? PlaylistOrder.FirstVariant(relative) : Enumerable.Range(0, relative.Count).ToList();
+        var keep = work.Kind == MediaKind.Audio ? PlaylistOrder.FirstVariant(relative, store.GetPreferredVariant(work.Id)) : Enumerable.Range(0, relative.Count).ToList();
         var absolute = paths.ToList();
         var items = keep
             .Select(i => new PlaylistItem(Path.Combine(rootPath, absolute[i]),
@@ -212,7 +212,7 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
     /// 音声の ZIP の曲（中央ディレクトリだけを読む。展開しない）。並べ方と mp3 の優先はフォルダーの作品と同じ。
     /// 全部の曲が 1 つのフォルダー（「作品名/」）に入っていれば、曲名からそのフォルダーを省く。空のファイルは飛ばす。
     /// </summary>
-    private static (IReadOnlyList<PlaylistItem>? Items, string? Error) ZipPlaylist(string zipPath)
+    private static (IReadOnlyList<PlaylistItem>? Items, string? Error) ZipPlaylist(string zipPath, string? preferred)
     {
         List<string> entries;
         try
@@ -236,7 +236,7 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
         var top = paths[0].IndexOf('\\') is var slash and > 0 ? paths[0][..(slash + 1)] : null;
         var common = top is not null && paths.All(p => p.StartsWith(top, StringComparison.OrdinalIgnoreCase)) ? top.Length : 0;
         var relative = paths.Select(p => p[common..]).ToList();
-        return (PlaylistOrder.FirstVariant(relative).Select(i => new PlaylistItem(ZipMedia.Url(zipPath, byPath[paths[i]]),
+        return (PlaylistOrder.FirstVariant(relative, preferred).Select(i => new PlaylistItem(ZipMedia.Url(zipPath, byPath[paths[i]]),
             Path.ChangeExtension(relative[i], null).Replace("\\", " / ", StringComparison.Ordinal))).ToList(), null);
     }
 
@@ -908,6 +908,11 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
 
     /// <summary>覚えている訳（v0.26.0。ローカル AI で訳した結果）。</summary>
     public IReadOnlyDictionary<string, string> GetTranslations() => store.GetTranslations();
+
+    /// <summary>既定で流す別版のフォルダー（v0.28.0）。</summary>
+    public string? GetPreferredVariant(WorkSummary work) => store.GetPreferredVariant(work.Id);
+
+    public void SetPreferredVariant(WorkSummary work, string? variant) => store.SetPreferredVariant(work.Id, variant);
 
     public void SetTranslation(string source, string translated, string engine) => store.SetTranslation(source, translated, engine);
 

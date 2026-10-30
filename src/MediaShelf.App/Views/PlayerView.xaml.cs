@@ -2,15 +2,94 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Threading;
 using MediaShelf.App.ViewModels;
+using MediaShelf.Playback;
 
 namespace MediaShelf.App.Views;
 
 public partial class PlayerView : UserControl
 {
+    private readonly DispatcherTimer _overlayHide;
+    private PlayerViewModel? _player;
+    private bool _menuOpen;
+
     public PlayerView()
     {
         InitializeComponent();
+        _overlayHide = new DispatcherTimer(TimeSpan.FromSeconds(3), DispatcherPriority.Background, (_, _) => HideOverlay(), Dispatcher) { IsEnabled = false };
+        DataContextChanged += (_, e) =>
+        {
+            if (_player is not null)
+                _player.Input -= OnInput;
+            _player = e.NewValue as PlayerViewModel;
+            if (_player is not null)
+                _player.Input += OnInput;
+        };
+    }
+
+    /// <summary>
+    /// 全画面（v0.28.0）: 作品名・操作バーを隠して映像だけにする。マウスを動かすと操作バーを映像の上に重ねて出し、3 秒動かさなければ隠す。
+    /// </summary>
+    public bool IsImmersive
+    {
+        get;
+        set
+        {
+            if (field == value)
+                return;
+            field = value;
+            var visibility = value ? Visibility.Collapsed : Visibility.Visible;
+            Header.Visibility = Bar.Visibility = ActionBar.Visibility = visibility;
+            if (!value)
+                HideOverlay(force: true);
+        }
+    }
+
+    /// <summary>映像の上でダブルクリック → 全画面の切り替え。マウスの移動 → 全画面なら操作バーを出す。</summary>
+    private void OnInput(PlayerInput input)
+    {
+        if (input == PlayerInput.DoubleClick)
+            FullScreenRequested?.Invoke();
+        else if (IsImmersive)
+            ShowOverlay();
+    }
+
+    private void ShowOverlay()
+    {
+        if (Video.ActualWidth <= 0 || Video.ActualHeight <= 0)
+            return;
+        OverlayBar.Width = Video.ActualWidth;
+        OverlayBar.Measure(new Size(Video.ActualWidth, double.PositiveInfinity));
+        Overlay.HorizontalOffset = 0;
+        Overlay.VerticalOffset = Math.Max(0, Video.ActualHeight - OverlayBar.DesiredSize.Height);
+        Overlay.IsOpen = true;
+        _overlayHide.Stop();
+        _overlayHide.Start();
+    }
+
+    private void HideOverlay(bool force = false)
+    {
+        _overlayHide.Stop();
+        // 操作バーの上にマウスがある・メニューを開いている間は隠さない
+        if (!force && (OverlayBar.IsMouseOver || _menuOpen))
+        {
+            _overlayHide.Start();
+            return;
+        }
+        Overlay.IsOpen = false;
+    }
+
+    private void OnOverlayMouse(object sender, MouseEventArgs e)
+    {
+        _overlayHide.Stop();
+        _overlayHide.Start();
+    }
+
+    private void OnSleepClick(object sender, RoutedEventArgs e)
+    {
+        if (SleepMenu.FindShell(this) is { } shell)
+            ShowMenu(sender, SleepMenu.Build(shell));
     }
 
     /// <summary>映像を描くウィンドウ（ShellView が mpv に渡す）。</summary>
@@ -53,7 +132,7 @@ public partial class PlayerView : UserControl
         new() { Header = header, IsCheckable = false, IsChecked = isChecked, Command = command, CommandParameter = parameter };
 
     /// <summary>ボタンの上にメニューを開く（操作バーは画面の下にあるため）。</summary>
-    private void ShowMenu(object sender, IEnumerable<MenuItem> items)
+    private void ShowMenu(object sender, IEnumerable<object> items)
     {
         if (sender is not Button button)
             return;
@@ -65,6 +144,8 @@ public partial class PlayerView : UserControl
         };
         foreach (var item in items)
             menu.Items.Add(item);
+        menu.Closed += (_, _) => _menuOpen = false;
+        _menuOpen = true;
         menu.IsOpen = true;
     }
 }

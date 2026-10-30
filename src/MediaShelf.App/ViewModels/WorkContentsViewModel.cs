@@ -84,6 +84,16 @@ public sealed partial class ContentNode : ObservableObject
     [ObservableProperty]
     public partial bool IsCurrent { get; set; }
 
+    /// <summary>同じ曲の別版の一番上のフォルダー（SEあり / SEなし など。v0.28.0）。</summary>
+    public bool IsVariant { get; set; }
+
+    /// <summary>「続きから再生」「最初から再生」で流す版。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanMakeDefaultVariant))]
+    public partial bool IsDefaultVariant { get; set; }
+
+    public bool CanMakeDefaultVariant => IsVariant && !IsDefaultVariant;
+
     public IEnumerable<ContentNode> Descendants() => IsGallery ? Images : Children.SelectMany(c => c.Descendants().Prepend(c));
 
     private string FolderDetail()
@@ -117,6 +127,48 @@ public sealed partial class WorkContentsViewModel : ObservableObject
         foreach (var node in Roots.SelectMany(r => r.Descendants().Prepend(r)).Where(n => n.IsAudio))
             ExpandTo(node);
         PreviewTitle = "";
+        // 同じ曲の別版のフォルダー（作品の既定の曲の一覧と同じ見分け方）
+        var audio = PlaylistOrder.PreferMp3(entries.Where(e => e.Category == FileCategory.Audio).Select(e => e.RelativePath))
+            .Order(NaturalStringComparer.Instance).ToList();
+        Variants = PlaylistOrder.VariantFolders(audio);
+        foreach (var root in Roots.Where(r => r.IsFolder))
+            root.IsVariant = Variants.Contains(root.Name, StringComparer.OrdinalIgnoreCase);
+        MarkDefaultVariant();
+    }
+
+    /// <summary>別版の一番上のフォルダー（なければ空）。</summary>
+    public IReadOnlyList<string> Variants { get; }
+
+    /// <summary>作品ごとに選んだ既定の版（v0.28.0。null なら最初のフォルダー）。</summary>
+    public string? PreferredVariant
+    {
+        get;
+        init
+        {
+            field = value;
+            MarkDefaultVariant();
+        }
+    }
+
+    /// <summary>既定の版を変えた（フォルダー名）。</summary>
+    public event Action<string>? DefaultVariantRequested;
+
+    private void MarkDefaultVariant()
+    {
+        var chosen = Variants.FirstOrDefault(v => v.Equals(PreferredVariant, StringComparison.OrdinalIgnoreCase)) ?? Variants.FirstOrDefault();
+        foreach (var root in Roots.Where(r => r.IsVariant))
+            root.IsDefaultVariant = root.Name.Equals(chosen, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>「既定の版にする」: このフォルダーを「続きから再生」「最初から再生」で流す版にする。</summary>
+    [RelayCommand]
+    private void SetDefaultVariant(ContentNode? folder)
+    {
+        if (folder is not { IsVariant: true } || folder.IsDefaultVariant)
+            return;
+        foreach (var root in Roots.Where(r => r.IsVariant))
+            root.IsDefaultVariant = ReferenceEquals(root, folder);
+        DefaultVariantRequested?.Invoke(folder.Name);
     }
 
     public WorkRow Work { get; }

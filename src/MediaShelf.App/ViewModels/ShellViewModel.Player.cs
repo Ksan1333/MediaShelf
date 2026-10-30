@@ -13,6 +13,7 @@ namespace MediaShelf.App.ViewModels;
 // 動画は一覧の上に重ねたプレイヤーで、音声は画面下のミニプレイヤーで操作する（マンガを読んでいる間も続く）。
 // 並べて表示（v0.27.0）: 動画を単クリックすると、一覧の右の欄でプレイヤーを出す（止めた状態で開き、押すと再生）。
 // ダブルクリック・「動画だけ」で同じ再生のまま大きくし、Esc・「一覧に戻る」で並べて表示に戻る。
+// v0.28.0: 「音だけにする」で同じ位置から音声のミニプレイヤーへ移り、「映像を出す」で戻す。設定で、作品の最後まで再生したら次の作品へ進む。
 public sealed partial class ShellViewModel
 {
     private readonly IMediaPlayerFactory? _players;
@@ -95,8 +96,9 @@ public sealed partial class ShellViewModel
     /// <summary>
     /// 作品の既定の曲の一覧を再生する。fromStart でなければ続きから。split なら並べて表示の欄に、止めた状態で出す（v0.27.0）。
     /// 並べて表示の同じ動画をダブルクリックしたら、読み直さずに動画だけにして再生する。
+    /// play なら並べて表示でも止めずに再生する（次の作品へ自動で進んだとき）。audioOnly なら動画も音だけで再生する。
     /// </summary>
-    private async Task OpenPlayerAsync(WorkRow row, bool fromStart = false, bool split = false)
+    private async Task OpenPlayerAsync(WorkRow row, bool fromStart = false, bool split = false, bool play = false, bool audioOnly = false)
     {
         var work = row.Work;
         if (!split && !fromStart && Player is { IsVideo: true } open && _playerWork?.Work.Id == work.Id)
@@ -105,6 +107,7 @@ public sealed partial class ShellViewModel
             open.Resume();
             return;
         }
+        await _variantSave;
         var roots = _roots;
         var request = ++_playerOpen;
         var (items, progress, error) = await Task.Run(() =>
@@ -122,9 +125,9 @@ public sealed partial class ShellViewModel
 
         var index = fromStart ? 0 : Math.Clamp(progress?.Page ?? 0, 0, items.Count - 1);
         var start = fromStart ? 0 : (progress?.PositionMs ?? 0) / 1000.0;
-        if (!StartPlayer(row, items, index, start, i => i, split))
+        if (!StartPlayer(row, items, index, start, i => i, split && !audioOnly, paused: split && !play && !audioOnly, audioOnly: audioOnly))
             return;
-        StatusText = split ? $"「{row.Title}」を並べて表示しました（再生: Space・▶。動画だけ: ダブルクリック）"
+        StatusText = split && !play ? $"「{row.Title}」を並べて表示しました（再生: Space・▶。動画だけ: ダブルクリック）"
             : start > 0 || index > 0
             ? $"「{row.Title}」を{(items.Count > 1 ? $" {index + 1} 曲目の" : "")} {PlayerViewModel.Clock(start)} から再生します（続きから）"
             : $"「{row.Title}」を再生します";
@@ -134,11 +137,12 @@ public sealed partial class ShellViewModel
     /// プレイヤーを作って再生を始める。resumeIndex は、この曲の一覧の何番目かを続きからの何曲目（作品の既定の一覧での番号）に直す
     /// （中身の画面でフォルダーの曲だけを流すとき。既定の一覧にない曲なら null で、位置は保存しない）。
     /// </summary>
-    private bool StartPlayer(WorkRow row, IReadOnlyList<PlaylistItem> items, int index, double start, Func<int, int?> resumeIndex, bool split = false)
+    private bool StartPlayer(WorkRow row, IReadOnlyList<PlaylistItem> items, int index, double start, Func<int, int?> resumeIndex, bool split = false,
+        bool paused = false, bool audioOnly = false)
     {
         var work = row.Work;
         StopPlayer(); // 二重再生しない
-        var isVideo = work.Kind == MediaKind.Video;
+        var isVideo = work.Kind == MediaKind.Video && !audioOnly;
         split &= isVideo;
         IMediaPlayer media;
         try
@@ -150,7 +154,14 @@ public sealed partial class ShellViewModel
             StatusText = $"「{row.Title}」を再生できません: {ex.Message}";
             return false;
         }
-        var player = new PlayerViewModel(media, row.Title, items, isVideo, index, start, startPaused: split) { Work = row, IsSplit = split };
+        var player = new PlayerViewModel(media, row.Title, items, isVideo, index, start, startPaused: paused) { Work = row, IsSplit = split, StopAtItemEnd = _sleepAtItemEnd };
+        player.PlaylistFinished += () =>
+        {
+            if (AutoNextWork)
+                _ = OpenNeighborAsync(+1, auto: true);
+        };
+        player.StoppedAtItemEnd += OnSleptAtItemEnd;
+        player.VideoToggleRequested += () => SwitchVideo(player);
         player.ProgressChanged += (i, seconds) => SaveResume(work, resumeIndex(i), seconds);
         player.WorkRequested += delta => _ = OpenNeighborAsync(delta);
         player.VolumeChanged += volume =>
@@ -212,8 +223,23 @@ public sealed partial class ShellViewModel
         }, TaskScheduler.Default);
     }
 
-    /// <summary>次の話・前の話: 一覧で前後にある同じ種類の作品を再生する。</summary>
-    private async Task OpenNeighborAsync(int delta)
+    /// <summary>
+    /// 「音だけにする」「映像を出す」（v0.28.0）: 同じ曲の一覧・曲・位置のまま、映像を出さずに／出して再生し直す。止めていたら止めたまま。
+    /// 映像を出すと動画だけで出す。
+    /// </summary>
+    private void SwitchVideo(PlayerViewModel player)
+    {
+        if (!ReferenceEquals(player, Player) || _playerWork is not { } row || row.Work.Kind != MediaKind.Video)
+            return;
+        var (items, index, seconds, paused, resumeIndex) = (player.Items, player.Index, player.Position, player.IsPaused, _resumeIndex);
+        var audioOnly = player.IsVideo;
+        if (!StartPlayer(row, items, index, seconds, resumeIndex, paused: paused, audioOnly: audioOnly))
+            return;
+        StatusText = audioOnly ? $"「{row.Title}」を音だけで再生します（ミニプレイヤーの「映像を出す」で戻せます）" : $"「{row.Title}」の映像を出しました";
+    }
+
+    /// <summary>次の話・前の話: 一覧で前後にある同じ種類の作品を再生する。auto なら作品の最後まで再生して自動で進んだ（並べて表示でも再生する）。</summary>
+    private async Task OpenNeighborAsync(int delta, bool auto = false)
     {
         if (_playerWork is not { } current)
             return;
@@ -225,7 +251,10 @@ public sealed partial class ShellViewModel
             StatusText = delta > 0 ? "一覧の最後の作品です" : "一覧の最初の作品です";
             return;
         }
-        await OpenPlayerAsync(works[index], split: IsPlayerSplit && IsVideoOpen);
+        if (auto)
+            StatusText = $"次の作品「{works[index].Title}」へ進みます";
+        // 動画を音だけで聞いていたら、次の作品も音だけ
+        await OpenPlayerAsync(works[index], split: IsPlayerSplit && IsVideoOpen, play: auto, audioOnly: Player is { IsVideo: false } && kind == MediaKind.Video);
     }
 
     /// <summary>並べて表示の動画を一覧でも選ぶ（並べて表示は作り直さない）。動画だけのときはサイドバーの一覧で選ぶ。</summary>
