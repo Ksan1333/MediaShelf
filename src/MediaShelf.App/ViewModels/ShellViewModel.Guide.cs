@@ -108,9 +108,29 @@ public sealed partial class ShellViewModel
             await SetupLibraryAsync();
     }
 
-    /// <summary>ガイドの「画面で試す」（v0.43.0。2026-10-30 ユーザー希望）: エクスプローラーのような練習の画面をモーダルで開く。毎回最初の状態から。</summary>
+    /// <summary>
+    /// ガイドの「画面で試す」（v0.43.0。2026-10-30 ユーザー希望）: 練習の画面をモーダルで開く。毎回最初の状態から。
+    /// v0.45.0 から章ごとに別の練習（target: 構成 / 受信箱 / 整理 / 保管。なしは受信箱）。
+    /// </summary>
     [RelayCommand]
-    private void OpenPractice() => _dialogs.ShowPractice(new GuidePracticeViewModel());
+    private void OpenPractice(string? target)
+    {
+        switch (target)
+        {
+            case "整理":
+                _dialogs.ShowPlanPractice(new PlanPracticeViewModel());
+                break;
+            case "構成":
+                _dialogs.ShowPractice(new GuidePracticeViewModel(PracticeTopic.Structure));
+                break;
+            case "保管":
+                _dialogs.ShowPractice(new GuidePracticeViewModel(PracticeTopic.Keep));
+                break;
+            default:
+                _dialogs.ShowPractice(new GuidePracticeViewModel(PracticeTopic.Inbox));
+                break;
+        }
+    }
 
     /// <summary>「サンプルで試す」: 架空ライブラリのアプリを別に開く（このアプリとライブラリはそのまま）。</summary>
     [RelayCommand]

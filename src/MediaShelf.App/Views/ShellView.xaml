@@ -2211,17 +2211,143 @@
                                         <DockPanel>
                                             <TextBlock x:Name="Mark" DockPanel.Dock="Left" Width="0" Foreground="{StaticResource Accent2Brush}" FontWeight="SemiBold" />
                                             <Button x:Name="Practice" DockPanel.Dock="Top" Visibility="Collapsed" HorizontalAlignment="Left" Style="{StaticResource PrimaryButton}"
-                                                    Command="{Binding DataContext.OpenPracticeCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                    ToolTip="架空のライブラリを、エクスプローラーのような画面で操作する練習（本物のファイルには触れない）">
+                                                    Command="{Binding DataContext.OpenPracticeCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding Target}"
+                                                    ToolTip="架空のデータで操作する練習（本物のファイルには触れない）">
                                                 <StackPanel Orientation="Horizontal">
                                                     <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xEC50;" VerticalAlignment="Center" />
                                                     <TextBlock Margin="8,0,0,0" Text="{Binding Text}" />
                                                 </StackPanel>
                                             </Button>
+                                            <!-- 図（v0.45.0。2026-10-30 ユーザー希望: 文を減らして図を主に） -->
+                                            <ItemsControl x:Name="TreeFigure" DockPanel.Dock="Top" Visibility="Collapsed" ItemsSource="{Binding Rows}">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate DataType="{x:Type svc:GuideRow}">
+                                                        <StackPanel Orientation="Horizontal" Margin="0,3">
+                                                            <Rectangle Width="{Binding IndentWidth}" />
+                                                            <TextBlock x:Name="Icon" FontFamily="{StaticResource IconFont}" Text="&#xE8B7;" FontSize="16" Width="24"
+                                                                       Foreground="{StaticResource Accent2Brush}" VerticalAlignment="Center" />
+                                                            <TextBlock Text="{Binding Text}" FontFamily="Consolas, Yu Gothic UI" VerticalAlignment="Center" />
+                                                            <TextBlock Margin="14,0,0,0" Text="{Binding Note}" FontSize="12" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" />
+                                                        </StackPanel>
+                                                        <DataTemplate.Triggers>
+                                                            <DataTrigger Binding="{Binding IsFile}" Value="True">
+                                                                <Setter TargetName="Icon" Property="Text" Value="&#xE8A5;" />
+                                                                <Setter TargetName="Icon" Property="Foreground" Value="{StaticResource MutedBrush}" />
+                                                            </DataTrigger>
+                                                        </DataTemplate.Triggers>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                            <ItemsControl x:Name="FlowFigure" DockPanel.Dock="Top" Visibility="Collapsed" ItemsSource="{Binding Rows}">
+                                                <ItemsControl.ItemsPanel>
+                                                    <ItemsPanelTemplate>
+                                                        <WrapPanel />
+                                                    </ItemsPanelTemplate>
+                                                </ItemsControl.ItemsPanel>
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate DataType="{x:Type svc:GuideRow}">
+                                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                                            <Border Padding="14,8" CornerRadius="8" Background="{StaticResource Surface2Brush}" BorderBrush="{StaticResource AccentBrush}" BorderThickness="1" MaxWidth="200">
+                                                                <StackPanel>
+                                                                    <TextBlock Text="{Binding Text}" FontWeight="SemiBold" HorizontalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center" />
+                                                                    <TextBlock Text="{Binding Note}" FontSize="12" Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center"
+                                                                               Visibility="{Binding HasNote, Converter={StaticResource BoolToVisibility}}" />
+                                                                </StackPanel>
+                                                            </Border>
+                                                            <TextBlock x:Name="Arrow" Text="→" FontSize="20" Margin="8,0" Foreground="{StaticResource Accent2Brush}" VerticalAlignment="Center" />
+                                                        </StackPanel>
+                                                        <DataTemplate.Triggers>
+                                                            <DataTrigger Binding="{Binding IsLast}" Value="True">
+                                                                <Setter TargetName="Arrow" Property="Visibility" Value="Collapsed" />
+                                                            </DataTrigger>
+                                                        </DataTemplate.Triggers>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                            <ItemsControl x:Name="TableFigure" DockPanel.Dock="Top" Visibility="Collapsed" ItemsSource="{Binding Rows}">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate DataType="{x:Type svc:GuideRow}">
+                                                        <Border x:Name="RowBox" Padding="12,7" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1">
+                                                            <ItemsControl x:Name="Cells" ItemsSource="{Binding Cells}">
+                                                                <ItemsControl.ItemsPanel>
+                                                                    <ItemsPanelTemplate>
+                                                                        <UniformGrid Rows="1" />
+                                                                    </ItemsPanelTemplate>
+                                                                </ItemsControl.ItemsPanel>
+                                                                <ItemsControl.ItemTemplate>
+                                                                    <DataTemplate DataType="{x:Type svc:GuideCell}">
+                                                                        <TextBlock x:Name="Cell" Margin="0,0,10,0" Text="{Binding Text}" TextWrapping="Wrap" />
+                                                                        <DataTemplate.Triggers>
+                                                                            <DataTrigger Binding="{Binding IsGood}" Value="True">
+                                                                                <Setter TargetName="Cell" Property="Foreground" Value="{StaticResource Accent2Brush}" />
+                                                                            </DataTrigger>
+                                                                            <DataTrigger Binding="{Binding IsBad}" Value="True">
+                                                                                <Setter TargetName="Cell" Property="Foreground" Value="{StaticResource DangerBrush}" />
+                                                                            </DataTrigger>
+                                                                        </DataTemplate.Triggers>
+                                                                    </DataTemplate>
+                                                                </ItemsControl.ItemTemplate>
+                                                            </ItemsControl>
+                                                        </Border>
+                                                        <DataTemplate.Triggers>
+                                                            <DataTrigger Binding="{Binding IsHeader}" Value="True">
+                                                                <Setter TargetName="RowBox" Property="Background" Value="{StaticResource Surface2Brush}" />
+                                                                <Setter TargetName="Cells" Property="TextElement.FontWeight" Value="SemiBold" />
+                                                            </DataTrigger>
+                                                        </DataTemplate.Triggers>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                            <ItemsControl x:Name="NameFigure" DockPanel.Dock="Top" Visibility="Collapsed" ItemsSource="{Binding Rows}">
+                                                <ItemsControl.ItemsPanel>
+                                                    <ItemsPanelTemplate>
+                                                        <WrapPanel />
+                                                    </ItemsPanelTemplate>
+                                                </ItemsControl.ItemsPanel>
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate DataType="{x:Type svc:GuideRow}">
+                                                        <StackPanel Margin="0,0,4,4">
+                                                            <Border x:Name="Chip" Padding="8,5" CornerRadius="6" Background="{StaticResource AccentSoftBrush}" BorderBrush="{StaticResource AccentBrush}" BorderThickness="1">
+                                                                <TextBlock Text="{Binding Text}" FontFamily="Consolas, Yu Gothic UI" FontSize="15" HorizontalAlignment="Center" />
+                                                            </Border>
+                                                            <TextBlock Margin="0,4,0,0" Text="{Binding Note}" FontSize="11" Foreground="{StaticResource Accent2Brush}" HorizontalAlignment="Center" />
+                                                        </StackPanel>
+                                                        <DataTemplate.Triggers>
+                                                            <DataTrigger Binding="{Binding HasNote}" Value="False">
+                                                                <Setter TargetName="Chip" Property="Background" Value="Transparent" />
+                                                                <Setter TargetName="Chip" Property="BorderBrush" Value="Transparent" />
+                                                                <Setter TargetName="Chip" Property="Padding" Value="0,5" />
+                                                            </DataTrigger>
+                                                        </DataTemplate.Triggers>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
                                             <TextBlock x:Name="Body" Text="{Binding Text}" TextWrapping="Wrap" FontSize="14" LineHeight="23" />
                                         </DockPanel>
                                     </Border>
                                     <DataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding Kind}" Value="Tree">
+                                            <Setter TargetName="Box" Property="Padding" Value="16,10" />
+                                            <Setter TargetName="Box" Property="Background" Value="{StaticResource SurfaceBrush}" />
+                                            <Setter TargetName="TreeFigure" Property="Visibility" Value="Visible" />
+                                            <Setter TargetName="Body" Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding Kind}" Value="Flow">
+                                            <Setter TargetName="Box" Property="Margin" Value="0,4,0,10" />
+                                            <Setter TargetName="FlowFigure" Property="Visibility" Value="Visible" />
+                                            <Setter TargetName="Body" Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding Kind}" Value="Table">
+                                            <Setter TargetName="Box" Property="Background" Value="{StaticResource SurfaceBrush}" />
+                                            <Setter TargetName="TableFigure" Property="Visibility" Value="Visible" />
+                                            <Setter TargetName="Body" Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding Kind}" Value="NameParts">
+                                            <Setter TargetName="Box" Property="Padding" Value="14,10" />
+                                            <Setter TargetName="Box" Property="Background" Value="{StaticResource SurfaceBrush}" />
+                                            <Setter TargetName="NameFigure" Property="Visibility" Value="Visible" />
+                                            <Setter TargetName="Body" Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
                                         <DataTrigger Binding="{Binding Kind}" Value="Practice">
                                             <Setter TargetName="Box" Property="Margin" Value="0,2,0,16" />
                                             <Setter TargetName="Practice" Property="Visibility" Value="Visible" />

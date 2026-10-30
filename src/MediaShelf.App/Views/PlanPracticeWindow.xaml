@@ -1,0 +1,205 @@
+<Window x:Class="MediaShelf.App.Views.PlanPracticeWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="clr-namespace:MediaShelf.App.ViewModels"
+        Title="整理の画面を試す（練習）" Width="1180" Height="700" MinWidth="900" MinHeight="520"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Background="{DynamicResource BgBrush}" FontSize="14"
+        FontFamily="{DynamicResource UiFont}" Foreground="{DynamicResource TextBrush}">
+    <!-- ガイド 6 章の練習（v0.45.0。仮 UI）: 受信箱 → 番号で計画に積む → プレビューで確かめる → 実行。架空のデータ（メモリの中だけ） -->
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="../Themes/Theme.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+            <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
+            <Style x:Key="ColumnHeading" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="16" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="Margin" Value="0,0,0,4" />
+            </Style>
+            <Style x:Key="ColumnNote" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="12" />
+                <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                <Setter Property="TextWrapping" Value="Wrap" />
+                <Setter Property="Margin" Value="0,0,0,10" />
+            </Style>
+            <Style x:Key="ChoiceItem" TargetType="ListBoxItem">
+                <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+                <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="ListBoxItem">
+                            <Border x:Name="Bd" Background="Transparent" Padding="10,7" CornerRadius="6">
+                                <ContentPresenter />
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Bd" Property="Background" Value="{StaticResource Surface2Brush}" />
+                                </Trigger>
+                                <Trigger Property="IsSelected" Value="True">
+                                    <Setter TargetName="Bd" Property="Background" Value="{StaticResource AccentBrush}" />
+                                    <Setter Property="Foreground" Value="White" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+        </ResourceDictionary>
+    </Window.Resources>
+
+    <DockPanel>
+        <!-- 下: 結果の文 -->
+        <Border DockPanel.Dock="Bottom" Padding="16,10" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0">
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Style="{StaticResource FilterButton}" Content="最初からやり直す" Command="{Binding ResetCommand}" />
+                <TextBlock x:Name="MessageText" Text="{Binding Message}" TextWrapping="Wrap" VerticalAlignment="Center" />
+            </DockPanel>
+        </Border>
+
+        <!-- 右: やってみよう -->
+        <Border DockPanel.Dock="Right" Width="300" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1,0,0,0">
+            <DockPanel Margin="16,14">
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+                    <TextBlock DockPanel.Dock="Right" Text="{Binding ProgressText}" Foreground="{StaticResource Accent2Brush}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    <TextBlock Text="やってみよう" FontSize="17" FontWeight="SemiBold" />
+                </DockPanel>
+                <ItemsControl ItemsSource="{Binding Steps}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="{x:Type vm:PracticeStep}">
+                            <Border x:Name="Box" Margin="0,0,0,8" Padding="10,8" CornerRadius="8" Background="Transparent" BorderThickness="1" BorderBrush="Transparent">
+                                <DockPanel>
+                                    <Border x:Name="Badge" DockPanel.Dock="Left" Width="22" Height="22" CornerRadius="11" Margin="0,0,10,0" VerticalAlignment="Top"
+                                            Background="{StaticResource Surface2Brush}">
+                                        <TextBlock x:Name="BadgeText" Text="{Binding Number}" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
+                                    <StackPanel>
+                                        <TextBlock x:Name="Title" Text="{Binding Title}" TextWrapping="Wrap" FontWeight="SemiBold" />
+                                        <TextBlock x:Name="Hint" Margin="0,4,0,0" Text="{Binding Hint}" TextWrapping="Wrap" FontSize="12"
+                                                   Foreground="{StaticResource MutedBrush}" Visibility="Collapsed" />
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                                    <Setter TargetName="Box" Property="Background" Value="{StaticResource AccentSoftBrush}" />
+                                    <Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+                                    <Setter TargetName="Badge" Property="Background" Value="{StaticResource AccentBrush}" />
+                                    <Setter TargetName="Hint" Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding IsDone}" Value="True">
+                                    <Setter TargetName="Badge" Property="Background" Value="{StaticResource AccentBrush}" />
+                                    <Setter TargetName="BadgeText" Property="FontFamily" Value="{StaticResource IconFont}" />
+                                    <Setter TargetName="BadgeText" Property="Text" Value="&#xE73E;" />
+                                    <Setter TargetName="Title" Property="Foreground" Value="{StaticResource MutedBrush}" />
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </DockPanel>
+        </Border>
+
+        <!-- 中: 受信箱 → 計画（プレビュー）→ 移した -->
+        <Grid Margin="20,16">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="40" />
+                <ColumnDefinition Width="1.6*" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- 受信箱 -->
+            <DockPanel Grid.Column="0">
+                <TextBlock DockPanel.Dock="Top" Style="{StaticResource ColumnHeading}" Text="① 受信箱" />
+                <TextBlock DockPanel.Dock="Top" Style="{StaticResource ColumnNote}" Text="作品を選んで、移動先の番号を押す" />
+                <!-- 移動先プリセット（番号のキーと同じ） -->
+                <ItemsControl DockPanel.Dock="Bottom" Margin="0,10,0,0" ItemsSource="{Binding Presets}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="{x:Type vm:PlanPracticePreset}">
+                            <Button Margin="0,0,0,6" HorizontalContentAlignment="Left" Style="{StaticResource FilterButton}"
+                                    Command="{Binding DataContext.PlanCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding Key}">
+                                <StackPanel Orientation="Horizontal">
+                                    <Border Width="22" Height="22" CornerRadius="6" Background="{StaticResource AccentBrush}" Margin="0,0,8,0">
+                                        <TextBlock Text="{Binding Key}" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
+                                    <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
+                                    <TextBlock Margin="8,0,0,0" Text="{Binding Folder}" FontSize="12" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <ListBox x:Name="InboxList" ItemsSource="{Binding Inbox}" SelectedItem="{Binding SelectedItem}" Background="{StaticResource SurfaceBrush}" BorderThickness="0" Padding="4" ItemContainerStyle="{StaticResource ChoiceItem}">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate DataType="{x:Type vm:PlanPracticeItem}">
+                            <StackPanel Margin="4,6">
+                                <TextBlock Text="{Binding Name}" />
+                                <TextBlock Text="{Binding Kind}" FontSize="12" Foreground="{StaticResource MutedBrush}" />
+                            </StackPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </DockPanel>
+
+            <TextBlock Grid.Column="1" Text="→" FontSize="26" Foreground="{StaticResource Accent2Brush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+
+            <!-- 計画（プレビュー） -->
+            <DockPanel Grid.Column="2">
+                <TextBlock DockPanel.Dock="Top" Style="{StaticResource ColumnHeading}" Text="② 移動の計画（プレビュー）" />
+                <TextBlock DockPanel.Dock="Top" Style="{StaticResource ColumnNote}" Text="積んだだけでは、ファイルはまだ動かない。移動先と問題をここで確かめる" />
+                <Button DockPanel.Dock="Bottom" Margin="0,10,0,0" HorizontalAlignment="Right" Style="{StaticResource PrimaryButton}"
+                        Content="③ 計画を実行" Command="{Binding ExecuteCommand}" MinWidth="140" />
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel>
+                        <ItemsControl ItemsSource="{Binding Planned}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="{x:Type vm:PlanPracticeItem}">
+                                    <Border x:Name="Row" Margin="0,0,0,8" Padding="12,8" CornerRadius="8" Background="{StaticResource SurfaceBrush}"
+                                            BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
+                                        <DockPanel>
+                                            <Button DockPanel.Dock="Right" VerticalAlignment="Center" Style="{StaticResource GhostButton}" Content="外す"
+                                                    Command="{Binding DataContext.RemoveCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" />
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                                                <TextBlock Margin="0,2,0,0" FontSize="12" Foreground="{StaticResource MutedBrush}">
+                                                    <Run Text="→ " /><Run Text="{Binding ToText, Mode=OneWay}" />
+                                                </TextBlock>
+                                                <TextBlock x:Name="State" Margin="0,2,0,0" FontSize="12" Text="{Binding StateText}" TextWrapping="Wrap"
+                                                           Foreground="{StaticResource Accent2Brush}" />
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </Border>
+                                    <DataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding HasError}" Value="True">
+                                            <Setter TargetName="Row" Property="BorderBrush" Value="{StaticResource DangerBrush}" />
+                                            <Setter TargetName="State" Property="Foreground" Value="{StaticResource DangerBrush}" />
+                                        </DataTrigger>
+                                    </DataTemplate.Triggers>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <ItemsControl ItemsSource="{Binding Moved}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="{x:Type vm:PlanPracticeItem}">
+                                    <Border Margin="0,0,0,8" Padding="12,8" CornerRadius="8" Background="{StaticResource AccentSoftBrush}">
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Name}" Foreground="{StaticResource MutedBrush}" />
+                                            <TextBlock Margin="0,2,0,0" FontSize="12" Foreground="{StaticResource Accent2Brush}">
+                                                <Run Text="{Binding StateText, Mode=OneWay}" /><Run Text=" → " /><Run Text="{Binding ToText, Mode=OneWay}" />
+                                            </TextBlock>
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </ScrollViewer>
+            </DockPanel>
+        </Grid>
+    </DockPanel>
+</Window>

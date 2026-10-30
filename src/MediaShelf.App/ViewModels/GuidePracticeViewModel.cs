@@ -88,13 +88,25 @@ public sealed partial class GuidePracticeViewModel : ObservableObject
     private GuidePractice _practice = GuidePractice.CreateSample();
     private PracticeNode _current;
 
-    public GuidePracticeViewModel()
+    public GuidePracticeViewModel(PracticeTopic topic = PracticeTopic.Inbox)
     {
+        Topic = topic;
         _current = _practice.Root;
         Refresh();
     }
 
     public GuidePractice Practice => _practice;
+
+    /// <summary>練習の題（ガイドの章ごと。v0.45.0）。</summary>
+    public PracticeTopic Topic { get; }
+
+    /// <summary>窓の題。</summary>
+    public string Heading => Topic switch
+    {
+        PracticeTopic.Structure => "フォルダー構成を試す",
+        PracticeTopic.Keep => "保管を試す",
+        _ => "受信箱から移す流れを試す",
+    };
 
     [ObservableProperty]
     public partial IReadOnlyList<PracticeRow> Items { get; private set; } = [];
@@ -323,7 +335,7 @@ public sealed partial class GuidePracticeViewModel : ObservableObject
         Breadcrumbs = crumbs;
         Tree = [TreeRow(_practice.Root)];
         AllFolders = _practice.Root.SelfAndDescendants().Where(n => n.IsFolder).Select(n => new PracticeRow(n, _practice)).ToList();
-        var missions = GuidePractice.Missions;
+        var missions = GuidePractice.MissionsFor(Topic);
         var states = missions.Select(m => m.Done(_practice)).ToList();
         var current = states.IndexOf(false);
         Missions = missions.Select((m, i) => new PracticeMissionRow(i + 1, m, states[i], i == current)).ToList();

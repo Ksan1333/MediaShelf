@@ -40,6 +40,17 @@ public sealed class PracticeNode(string name, bool isFolder)
     }
 }
 
+/// <summary>練習の題（ガイドの章ごと。v0.45.0）。</summary>
+public enum PracticeTopic
+{
+    /// <summary>3 章 フォルダー構成。</summary>
+    Structure,
+    /// <summary>5 章 受信箱で仕分ける。</summary>
+    Inbox,
+    /// <summary>8 章 保管とぼかし。</summary>
+    Keep,
+}
+
 /// <summary>「やってみよう」の 1 段。Done はいまの木で済んでいるか。Tip は済んだあとに出す、アプリでの同じ操作。</summary>
 public sealed record PracticeMission(string Title, string Hint, string Tip, Func<GuidePractice, bool> Done);
 
@@ -76,7 +87,35 @@ public sealed class GuidePractice
     /// <summary>保管のフォルダーの中で名前の変更・移動・削除をしようとして止められたか（6 段目）。</summary>
     public bool WasBlockedByKeep { get; private set; }
 
-    public static IReadOnlyList<PracticeMission> Missions { get; } =
+    /// <summary>
+    /// 章ごとの練習の課題（v0.45.0。2026-10-30 ユーザー指摘: 章ごとに同じ練習を開くと同じ操作を何度もすることになる → 章ごとに別の練習）。
+    /// </summary>
+    public static IReadOnlyList<PracticeMission> MissionsFor(PracticeTopic topic) => topic switch
+    {
+        PracticeTopic.Structure => StructureMissions,
+        PracticeTopic.Keep => KeepMissions,
+        _ => InboxMissions,
+    };
+
+    /// <summary>3 章「フォルダー構成」: 媒体 → 作者 → 作品の順にたどり、上へ戻る。</summary>
+    public static IReadOnlyList<PracticeMission> StructureMissions { get; } =
+    [
+        new("媒体のフォルダー「30_manga」を開く",
+            "左の木か一覧で「30_manga」をダブルクリックします。1 段目は媒体（動画・アニメ・マンガ…）で分けます。",
+            "番号は 10 刻みなので、あとから「35_同人誌」のように間に足せます。",
+            p => p.HasVisited("30_manga")),
+        new("作者のフォルダー「架空作者 (架空サークル)」を開く",
+            "2 段目は作者・シリーズのフォルダーです。「作者 (サークル)」の形にします。",
+            "アプリの移動先プリセットで「作者ごとに小分け」にすると、このフォルダーを自動で作って移します。",
+            p => p.HasVisited(AuthorFolder)),
+        new("「上へ」でライブラリの一番上に戻る",
+            "上の「↑」か Backspace を 2 回押します。場所の帯の「ライブラリ」を押しても戻れます。",
+            "アプリのフォルダー画面も同じ操作です（Alt+← で戻る、Backspace で上へ）。",
+            p => p.HasVisited(AuthorFolder) && p.CurrentPath.Length == 0),
+    ];
+
+    /// <summary>5 章「受信箱で仕分ける」: 受信箱を開き、作品を作者のフォルダーへ移し、名前を直し、要らないものを捨てる。</summary>
+    public static IReadOnlyList<PracticeMission> InboxMissions { get; } =
     [
         new("受信箱「@inbox」を開く",
             "左の木か一覧で「@inbox」をダブルクリックします。新しく手に入れたものは、まずここに入れます。",
@@ -94,6 +133,11 @@ public sealed class GuidePractice
             "「@inbox」の中のファイルを選んで Delete を押します（右クリックの「ごみ箱へ」でも）。",
             "アプリでの削除も、そのドライブのごみ箱へ移すだけです。本当に消すのはごみ箱から行います。",
             p => p.Trash.Any(t => t.EndsWith(Junk, StringComparison.Ordinal))),
+    ];
+
+    /// <summary>8 章「保管とぼかし」: 保管にする → 中の変更が止められる → 保管へ入れるのはできる。</summary>
+    public static IReadOnlyList<PracticeMission> KeepMissions { get; } =
+    [
         new("「30_manga」を保管にする",
             "「30_manga」を右クリックし、「扱い › 保管」を選びます。中のフォルダーとファイルも保管になります。",
             "アプリでも、フォルダー画面でフォルダーを右クリックし「扱い」で決めます。",
@@ -102,6 +146,11 @@ public sealed class GuidePractice
             "保管にした「30_manga」の中のファイルで、名前の変更か削除をしてみます。止められるのが正しい動きです。",
             "保管にしたものは、アプリから名前の変更・移動・削除をしません。整理を終えたものを守るための扱いです。",
             p => p.WasBlockedByKeep),
+        new($"受信箱の「{NewManga}」を、保管の作者のフォルダーへ入れる",
+            "「@inbox」を開き、ファイルを木の「架空作者 (架空サークル)」へドラッグします。保管へ入れることはできます。",
+            "保管は「中を変えない」扱いです。新しいものを入れるのは止めません。",
+            p => p.Find(AuthorFolder)?.Children.Any(c => c.Name.Contains("第3巻", StringComparison.Ordinal)) == true
+                && p.Find("30_manga") is { } manga && p.HandlingOf(manga) == FolderHandling.Keep),
     ];
 
     /// <summary>架空のライブラリ（F-A の構成）。</summary>
@@ -131,8 +180,15 @@ public sealed class GuidePractice
 
     public bool HasVisited(string path) => _visited.Contains(path);
 
+    /// <summary>今開いているフォルダーのパス（"" は一番上）。</summary>
+    public string CurrentPath { get; private set; } = "";
+
     /// <summary>フォルダーを開いた（1 段目の判定に使う）。</summary>
-    public void Visit(PracticeNode folder) => _visited.Add(folder.Path);
+    public void Visit(PracticeNode folder)
+    {
+        _visited.Add(folder.Path);
+        CurrentPath = folder.Path;
+    }
 
     /// <summary>パス（"30_manga\作者" など）の項目。なければ null。"" は一番上。</summary>
     public PracticeNode? Find(string path)

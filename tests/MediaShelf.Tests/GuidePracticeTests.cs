@@ -8,7 +8,7 @@ using MediaShelf.Scanning;
 namespace MediaShelf.Tests;
 
 /// <summary>
-/// v0.43.0: ガイドの「画面で試す」（2026-10-30 ユーザー希望: エクスプローラーのような画面で、構成と保管の操作を架空のデータで実際に試せる。モーダル）。
+/// v0.43.0: ガイドの「画面で試す」（2026-10-30 ユーザー希望: エクスプローラーのような画面で、構成と保管の操作を架空のデータで実際に試せる。モーダル）。v0.45.0 から章ごとに別の練習。
 /// 練習の木はメモリの中だけなので、ファイルは作らない。
 /// </summary>
 public sealed class GuidePracticeTests
@@ -16,10 +16,11 @@ public sealed class GuidePracticeTests
     private static PracticeRow Row(GuidePracticeViewModel p, string name) => p.Items.First(i => i.Name == name);
 
     [Fact]
-    public void AllSixSteps_CanBeDoneLikeInTheExplorer()
+    public void InboxPractice_FourSteps_CanBeDoneLikeInTheExplorer()
     {
-        var p = new GuidePracticeViewModel();
-        Assert.Equal("0 / 6", p.ProgressText);
+        var p = new GuidePracticeViewModel(PracticeTopic.Inbox);
+        Assert.Equal("0 / 4", p.ProgressText);
+        Assert.Equal("受信箱から移す流れを試す", p.Heading);
         Assert.True(p.Missions[0].IsCurrent);
 
         // 1. 受信箱を開く
@@ -49,18 +50,50 @@ public sealed class GuidePracticeTests
         p.CommitRenameCommand.Execute(null);
         Assert.False(p.IsRenaming);
         Assert.True(p.Missions[2].IsDone);
+        Assert.True(p.IsComplete);
+        Assert.Equal("4 / 4", p.ProgressText);
 
-        // 5. 30_manga を保管に（中は「保管（親から）」になる）
+        // 最初からやり直す
+        p.ResetCommand.Execute(null);
+        Assert.Equal("0 / 4", p.ProgressText);
+        Assert.Equal("", p.CurrentPath);
+        Assert.False(p.CanGoBack);
+    }
+
+    [Fact]
+    public void StructurePractice_GoesDownByMediaAndAuthor_ThenBackUp()
+    {
+        var p = new GuidePracticeViewModel(PracticeTopic.Structure);
+        Assert.Equal("0 / 3", p.ProgressText);
+        Assert.Equal("フォルダー構成を試す", p.Heading);
+
+        p.OpenCommand.Execute(Row(p, "30_manga"));
+        p.OpenCommand.Execute(Row(p, "架空作者 (架空サークル)"));
+        Assert.Equal("2 / 3", p.ProgressText);
         p.UpCommand.Execute(null);
+        Assert.False(p.Missions[2].IsDone); // 一番上まで戻るまでは済まない
         p.UpCommand.Execute(null);
+
+        Assert.True(p.IsComplete);
+        Assert.Equal("3 / 3", p.ProgressText);
+    }
+
+    [Fact]
+    public void KeepPractice_BlocksChangesInside_ButAllowsPuttingIn()
+    {
+        var p = new GuidePracticeViewModel(PracticeTopic.Keep);
+        Assert.Equal("0 / 3", p.ProgressText);
+        Assert.Equal("保管を試す", p.Heading);
+
+        // 1. 30_manga を保管に（中は「保管（親から）」になる）
         p.SelectedItem = Row(p, "30_manga");
         p.SetHandlingCommand.Execute("keep");
-        Assert.True(p.Missions[4].IsDone);
+        Assert.True(p.Missions[0].IsDone);
         Assert.Equal("保管", Row(p, "30_manga").HandlingText);
         p.OpenCommand.Execute(Row(p, "30_manga"));
         Assert.Equal("保管（親から）", Row(p, "架空作者 (架空サークル)").HandlingText);
 
-        // 6. 保管の中で名前を変えようとすると止められる（名前はそのまま）
+        // 2. 保管の中で名前を変えようとすると止められる（名前はそのまま）
         p.OpenCommand.Execute(Row(p, "架空作者 (架空サークル)"));
         p.SelectedItem = Row(p, "202401 架空のまんが 第1巻.zip");
         p.StartRenameCommand.Execute(null);
@@ -68,15 +101,82 @@ public sealed class GuidePracticeTests
         p.CommitRenameCommand.Execute(null);
         Assert.Contains(p.Items, i => i.Name == "202401 架空のまんが 第1巻.zip");
         Assert.Contains("保管なので", p.Message);
-        Assert.False(p.MessageIsError); // 止められるのが正しい動き（6 段目が済む）
-        Assert.True(p.IsComplete);
-        Assert.Equal("6 / 6", p.ProgressText);
+        Assert.False(p.MessageIsError); // 止められるのが正しい動き
+        Assert.True(p.Missions[1].IsDone);
 
-        // 最初からやり直す
+        // 3. 受信箱の新作を、保管の作者のフォルダーへ入れる（入れるのはよい）
+        var author = p.AllFolders.First(f => f.Node.Path == GuidePractice.AuthorFolder);
+        p.UpCommand.Execute(null);
+        p.UpCommand.Execute(null);
+        p.OpenCommand.Execute(Row(p, GuidePractice.InboxName));
+        p.MoveTo(Row(p, GuidePractice.NewManga), author);
+        Assert.True(p.IsComplete);
+        Assert.Equal("3 / 3", p.ProgressText);
+    }
+
+    [Fact]
+    public void PlanPractice_PlansByNumber_StopsTheConflict_AndMovesOnlyTheRest()
+    {
+        var p = new PlanPracticeViewModel();
+        Assert.Equal("0 / 3", p.ProgressText);
+        Assert.Equal(3, p.Inbox.Count);
+        Assert.True(p.Steps[0].IsCurrent);
+
+        // 番号で積む（選んでいる作品 → 次の作品へ進む）。ファイルはまだ動かない
+        p.PlanCommand.Execute(1);
+        Assert.Equal(@"20_anime\架空アニメ\架空アニメ - 03.mkv", Assert.Single(p.Planned).ToText);
+        Assert.Contains("まだファイルは動いていません", p.Message);
+        Assert.Empty(p.Moved);
+        p.PlanCommand.Execute("2"); // ボタンの CommandParameter は文字
+        p.PlanCommand.Execute(3);
+        Assert.Empty(p.Inbox);
+        Assert.True(p.Steps[0].IsDone);
+        var conflict = p.Planned.Single(i => i.HasError);
+        Assert.Equal(PlanPracticeViewModel.Conflict, conflict.Name);
+        Assert.StartsWith("⚠", conflict.StateText);
+        Assert.Contains("上書きしません", conflict.StateText);
+
+        // 受信箱が空なら番号を押しても何も積まない
+        p.PlanCommand.Execute(1);
+        Assert.True(p.MessageIsError);
+
+        // 止められた行を外す → 受信箱に戻る
+        p.RemoveCommand.Execute(conflict);
+        Assert.True(p.Steps[1].IsDone);
+        Assert.Contains(conflict, p.Inbox);
+        Assert.Null(conflict.Error);
+
+        // 実行: 問題のない 2 件だけ移す
+        p.ExecuteCommand.Execute(null);
+        Assert.Equal(2, p.Moved.Count);
+        Assert.All(p.Moved, i => Assert.Equal("✓ 移しました", i.StateText));
+        Assert.True(p.IsComplete);
+        Assert.Equal("3 / 3", p.ProgressText);
+
         p.ResetCommand.Execute(null);
-        Assert.Equal("0 / 6", p.ProgressText);
-        Assert.Equal("", p.CurrentPath);
-        Assert.False(p.CanGoBack);
+        Assert.Equal("0 / 3", p.ProgressText);
+        Assert.Equal(3, p.Inbox.Count);
+    }
+
+    [Fact]
+    public void PlanPractice_ExecuteLeavesTheConflictInThePlan()
+    {
+        var p = new PlanPracticeViewModel();
+        p.PlanCommand.Execute(1);
+        p.PlanCommand.Execute(2);
+        p.PlanCommand.Execute(3);
+
+        p.ExecuteCommand.Execute(null);
+
+        Assert.Equal(2, p.Moved.Count);
+        Assert.Equal(PlanPracticeViewModel.Conflict, Assert.Single(p.Planned).Name); // 移さずに残す
+        Assert.Contains("残しました", p.Message);
+        Assert.False(p.IsComplete); // 外す段が済んでいない
+
+        // 移せるものがない実行は止める
+        var empty = new PlanPracticeViewModel();
+        empty.ExecuteCommand.Execute(null);
+        Assert.True(empty.MessageIsError);
     }
 
     [Fact]
@@ -138,8 +238,9 @@ public sealed class GuidePracticeTests
     public void Guide_HasPracticeButtons_AndOpensThePracticeAsAModal()
     {
         var chapters = GuideDocument.Load(null);
-        var withPractice = chapters.Where(c => c.Blocks.Any(b => b.Kind == GuideBlockKind.Practice)).Select(c => c.Title).ToList();
-        Assert.Equal(["フォルダー構成", "受信箱で仕分ける", "保管とぼかし"], withPractice);
+        // v0.45.0: 章ごとに別の練習（同じ練習を何度も開かない）
+        var withPractice = chapters.SelectMany(c => c.Blocks.Where(b => b.Kind == GuideBlockKind.Practice).Select(b => (c.Title, b.Target))).ToList();
+        Assert.Equal([("フォルダー構成", "構成"), ("受信箱で仕分ける", "受信箱"), ("整理の画面", "整理"), ("保管とぼかし", "保管")], withPractice);
         Assert.Equal("画面で試す", Assert.Single(GuideDocument.Parse("# 章\n[試す]")).Blocks.Single().Text);
 
         using var temp = new TempDirectory();
@@ -150,11 +251,15 @@ public sealed class GuidePracticeTests
             new NullOpener(), dialogs);
 
         shell.OpenPracticeCommand.Execute(null);
-        shell.OpenPracticeCommand.Execute(null);
+        shell.OpenPracticeCommand.Execute("受信箱");
+        shell.OpenPracticeCommand.Execute("構成");
+        shell.OpenPracticeCommand.Execute("保管");
+        shell.OpenPracticeCommand.Execute("整理");
 
-        Assert.Equal(2, dialogs.Shown.Count);
+        Assert.Equal([PracticeTopic.Inbox, PracticeTopic.Inbox, PracticeTopic.Structure, PracticeTopic.Keep], dialogs.Shown.Select(s => s.Topic));
+        Assert.Equal("0 / 3", Assert.Single(dialogs.PlanShown).ProgressText);
         Assert.NotSame(dialogs.Shown[0], dialogs.Shown[1]); // 毎回最初の状態から
-        Assert.Equal("1 / 6", dialogs.Shown[0].ProgressText); // 前の練習の進み具合は次の練習に持ち越さない（ShowPractice の中で 0 から始まるのを確かめた）
+        Assert.Equal("1 / 4", dialogs.Shown[0].ProgressText); // 前の練習の進み具合は次の練習に持ち越さない（ShowPractice の中で 0 から始まるのを確かめた）
     }
 
     private sealed class NullOpener : IFileOpener
@@ -177,9 +282,13 @@ public sealed class GuidePracticeTests
         public void ShowPractice(GuidePracticeViewModel practice)
         {
             // 開いた直後は 0 段。そのあと 1 段だけ進めておく
-            Assert.Equal("0 / 6", practice.ProgressText);
+            Assert.StartsWith("0 / ", practice.ProgressText);
             Shown.Add(practice);
             practice.OpenCommand.Execute(practice.Items.First(i => i.Name == GuidePractice.InboxName));
         }
+
+        public List<PlanPracticeViewModel> PlanShown { get; } = [];
+
+        public void ShowPlanPractice(PlanPracticeViewModel practice) => PlanShown.Add(practice);
     }
 }

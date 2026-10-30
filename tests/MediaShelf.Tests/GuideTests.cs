@@ -41,7 +41,12 @@ public sealed class GuideTests : IDisposable
         Assert.True(chapters.Count >= 8);
         Assert.Equal("はじめに", chapters[0].Title);
         Assert.All(chapters, c => Assert.NotEmpty(c.Blocks));
-        Assert.Contains(chapters, c => c.Blocks.Any(b => b.Kind == GuideBlockKind.Good) && c.Blocks.Any(b => b.Kind == GuideBlockKind.Bad));
+        Assert.Contains(chapters, c => c.Blocks.Any(b => b.Kind == GuideBlockKind.Bad));
+        // v0.45.0: 図を主に（2026-10-30 ユーザー希望）。図の種類はすべて使い、どの図も中身がある
+        var figures = chapters.SelectMany(c => c.Blocks).Where(b => b.Kind is GuideBlockKind.Tree or GuideBlockKind.Flow or GuideBlockKind.Table or GuideBlockKind.NameParts).ToList();
+        Assert.Equal([GuideBlockKind.Tree, GuideBlockKind.Flow, GuideBlockKind.Table, GuideBlockKind.NameParts], figures.Select(b => b.Kind).Distinct().Order());
+        Assert.All(figures, b => Assert.True(b.Rows.Count >= 2, b.Text));
+        Assert.All(chapters, c => Assert.Contains(c.Blocks, b => b.Rows.Count > 0));
         // 書き方の注釈（<!-- -->）は本文に出さない
         Assert.DoesNotContain(chapters.SelectMany(c => c.Blocks), b => b.Text.Contains("書き方", StringComparison.Ordinal) && b.Text.Contains("…", StringComparison.Ordinal));
         // 架空の例だけ（ユーザーのドライブ構成を書かない）
@@ -75,6 +80,51 @@ public sealed class GuideTests : IDisposable
             [(GuideBlockKind.Paragraph, "1 行目2 行目"), (GuideBlockKind.Heading, "見出し"), (GuideBlockKind.Bullet, "箇条"),
              (GuideBlockKind.Good, "よい.zip"), (GuideBlockKind.Bad, "わるい.zip"), (GuideBlockKind.Note, "補足")],
             chapters[0].Blocks.Select(b => (b.Kind, b.Text)));
+    }
+
+    [Fact]
+    public void Parse_ReadsFigures_AndPracticeTargets()
+    {
+        var blocks = Assert.Single(GuideDocument.Parse("""
+            # 図
+            [図:木]
+            ライブラリ
+              30_manga — マンガ
+                架空作者 (架空サークル)
+                  202401 架空のまんが.zip — 作品
+            [/図]
+            [図:流れ] 受信箱|新しく → 計画 → 保管
+            [図:表]
+            | 扱い | 変更
+            | 保管 | × しない
+            | 整理対象 | ○ できる
+            [/図]
+            [図:名前] [202401|年月] [架空のまんが|タイトル] - [[abcDEF12345]|ID] .zip
+            [試す:整理] 計画を積んでみる
+            [図:木]
+            閉じ忘れ
+            """)).Blocks;
+
+        Assert.Equal(
+            [GuideBlockKind.Tree, GuideBlockKind.Flow, GuideBlockKind.Table, GuideBlockKind.NameParts, GuideBlockKind.Practice, GuideBlockKind.Tree],
+            blocks.Select(b => b.Kind));
+        // 木: 深さ・説明・ファイルかどうか（「(…)」で終わるフォルダーはファイルにしない）
+        Assert.Equal(
+            [("ライブラリ", "", 0, false), ("30_manga", "マンガ", 1, false), ("架空作者 (架空サークル)", "", 2, false), ("202401 架空のまんが.zip", "作品", 3, true)],
+            blocks[0].Rows.Select(r => (r.Text, r.Note, r.Depth, r.IsFile)));
+        // 流れ: 説明と、最後の段だけ矢印を出さない
+        Assert.Equal([("受信箱", "新しく", false), ("計画", "", false), ("保管", "", true)], blocks[1].Rows.Select(r => (r.Text, r.Note, r.IsLast)));
+        // 表: 1 行目が見出し、○ / × に色
+        Assert.True(blocks[2].Rows[0].IsHeader);
+        Assert.Equal(["保管", "× しない"], blocks[2].Rows[1].Cells.Select(c => c.Text));
+        Assert.True(blocks[2].Rows[1].Cells[1].IsBad);
+        Assert.True(blocks[2].Rows[2].Cells[1].IsGood);
+        // 名前: 部分と区切り。値に角括弧を 1 組含められる
+        Assert.Equal(
+            [("202401", "年月"), ("架空のまんが", "タイトル"), ("-", ""), ("[abcDEF12345]", "ID"), (".zip", "")],
+            blocks[3].Rows.Select(r => (r.Text, r.Note)));
+        Assert.Equal(("計画を積んでみる", "整理"), (blocks[4].Text, blocks[4].Target));
+        Assert.Equal("閉じ忘れ", Assert.Single(blocks[5].Rows).Text); // [/図] がなくても最後まで図にする
     }
 
     [Fact]

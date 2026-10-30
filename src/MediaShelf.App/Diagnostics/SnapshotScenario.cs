@@ -155,8 +155,10 @@ public static class SnapshotScenario
             {
                 "rename" => new SnapshotDialogs("星見サークル; 夜明けの記録 完全版"),
                 "rename-error" => new SnapshotDialogs("ABC-123 架空の品番作品 (1)"), // 同じフォルダーにある名前（上書きしない）
-                "delete" or "tags" or "game-exe" or "zip-extract" or "revert-name" or "setup" or "practice" => new SnapshotDialogs(null),
-                "practice-done" => new SnapshotDialogs(null) { PreparePractice = PracticeAllSteps }, // 練習を 6 段とも済ませた見本（v0.43.0）
+                "delete" or "tags" or "game-exe" or "zip-extract" or "revert-name" or "setup" or "practice" or "practice-structure" or "practice-keep" or "plan-practice" => new SnapshotDialogs(null),
+                "practice-done" => new SnapshotDialogs(null) { PreparePractice = PracticeAllSteps }, // 受信箱の練習を 4 段とも済ませた見本（v0.43.0。v0.45.0 から章ごと）
+                "plan-practice-stopped" => new SnapshotDialogs(null) { PreparePlanPractice = p => { foreach (var key in new[] { 1, 2, 3 }) p.PlanCommand.Execute(key); } }, // 3 件を積み、1 件が止められた見本
+                "plan-practice-done" => new SnapshotDialogs(null) { PreparePlanPractice = PlanPracticeAllSteps }, // 整理の練習を 3 段とも済ませた見本（v0.45.0）
                 "tag-merge" => new SnapshotDialogs("ジャンル:"),
                 "tag-rename-error" => new SnapshotDialogs("原作:東方"), // ほかのタグと同じ名前（統合を案内する）
                 _ => null,
@@ -408,15 +410,15 @@ public static class SnapshotScenario
     }
 
     /// <summary>すぐ終わる（画面を開くだけの）コマンドを、ほかの確認画面と同じく Task として扱う。</summary>
-    private static Task Run(System.Windows.Input.ICommand command)
+    private static Task Run(System.Windows.Input.ICommand command, object? parameter = null)
     {
-        command.Execute(null);
+        command.Execute(parameter);
         return Task.CompletedTask;
     }
 
     /// <summary>
-    /// 練習の 6 段を順に行う（v0.43.0）: 受信箱を開く → 新作を作者のフォルダーへ → 名前を規則どおりに → 要らないファイルをごみ箱へ →
-    /// 30_manga を保管に → 保管の中で名前を変えようとして止められる。
+    /// 受信箱の練習の 4 段を順に行う（v0.43.0。v0.45.0 から章ごとの練習）: 受信箱を開く → 新作を作者のフォルダーへ →
+    /// 要らないファイルをごみ箱へ → 名前を規則どおりに。
     /// </summary>
     public static void PracticeAllSteps(GuidePracticeViewModel p)
     {
@@ -431,16 +433,15 @@ public static class SnapshotScenario
         p.StartRenameCommand.Execute(null);
         p.RenameText = GuidePractice.NewMangaRenamed;
         p.CommitRenameCommand.Execute(null);
-        p.UpCommand.Execute(null);
-        p.UpCommand.Execute(null);
-        p.SelectedItem = Row("30_manga");
-        p.SetHandlingCommand.Execute("keep");
-        p.OpenCommand.Execute(Row("30_manga"));
-        p.OpenCommand.Execute(Row("架空作者 (架空サークル)"));
-        p.SelectedItem = Row("202401 架空のまんが 第1巻.zip");
-        p.StartRenameCommand.Execute(null);
-        p.RenameText = "202401 架空のまんが 1.zip";
-        p.CommitRenameCommand.Execute(null);
+    }
+
+    /// <summary>整理の練習の 3 段を順に行う（v0.45.0）: 3 件を計画に積む → 止められた行を外す → 実行。</summary>
+    public static void PlanPracticeAllSteps(PlanPracticeViewModel p)
+    {
+        foreach (var key in new[] { 1, 2, 3 })
+            p.PlanCommand.Execute(key);
+        p.RemoveCommand.Execute(p.Planned.First(i => i.HasError));
+        p.ExecuteCommand.Execute(null);
     }
 
     /// <summary>架空ライブラリの作品（付属の字幕があるもの）を右クリックから操作したときの確認画面を描く。</summary>
@@ -459,7 +460,10 @@ public static class SnapshotScenario
             "zip-extract" => shell.ExtractZipGameCommand.ExecuteAsync(shell.Works.First(w => w.Title.Contains("架空の体験版", StringComparison.Ordinal))),
             "revert-name" => shell.RevertNameCommand.ExecuteAsync(row),
             "setup" => shell.SetupLibraryCommand.ExecuteAsync(null),
-            "practice" or "practice-done" => Run(shell.OpenPracticeCommand),
+            "practice" or "practice-done" => Run(shell.OpenPracticeCommand, "受信箱"),
+            "practice-structure" => Run(shell.OpenPracticeCommand, "構成"),
+            "practice-keep" => Run(shell.OpenPracticeCommand, "保管"),
+            "plan-practice" or "plan-practice-stopped" or "plan-practice-done" => Run(shell.OpenPracticeCommand, "整理"),
             _ => shell.RenameCommand.ExecuteAsync(row),
         };
         // 削除は計画を裏で作ってから確認画面を出すので、終わるまでこのスレッドのメッセージを回す
