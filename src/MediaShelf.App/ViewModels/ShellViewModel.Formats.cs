@@ -53,6 +53,8 @@ public partial class ShellViewModel
             FolderFormats.NoneId => "形式なし",
             _ => FolderFormatList.FirstOrDefault(f => f.Id == value)?.Name,
         };
+        if (SelectedItem is FolderItem { Location.RootId: { } formatRoot })
+            MarkRescan([formatRoot]);
         await UpdateFolderSettingAsync(s => s with { FormatId = value == "inherit" ? null : value },
             name is null ? "形式を親フォルダーに従うようにしました" : $"形式を「{name}」にしました");
         var message = StatusText;
@@ -113,6 +115,7 @@ public partial class ShellViewModel
                 $"形式「{row.Name}」を消します。この形式を付けたフォルダーは形式なし（親フォルダーに従う）に戻り、走査し直します。ファイルには触れません。",
                 row.Templates, "消す"))
             return;
+        MarkRescan((await Task.Run(_library.GetRoots)).Select(r => r.Root.Id));
         await Task.Run(() => _library.DeleteFolderFormat(row.Format));
         RemoveSidebarItemsOfFormat(row.Format.Id);
         await ReloadAsync();

@@ -158,6 +158,7 @@ public sealed partial class ShellViewModel : ObservableObject
             CustomNamingRuleRows.Add(new(rule, OnCustomNamingChanged));
         LoadTranslationSettings(view);
         LoadAiTagSettings(view);
+        _pendingRescans.UnionWith(view.PendingRescans ?? []);
         UpdateCustomNamingWarnings();
         NamingRuleRows = [.. NamingTemplates.Rules.Select(r => new NamingRuleRow(r, _namingRules[r.Kind], SetNamingTemplate))];
         CardWidth = MinCardWidthFor(CardSize);
@@ -349,7 +350,8 @@ public sealed partial class ShellViewModel : ObservableObject
             AiKind: AiKind, AiUrl: AiUrl, AiModel: AiModel.Length > 0 ? AiModel : null, AutoNextWork: AutoNextWork,
             ReaderSlideshowSeconds: _readerOptions.SlideshowSeconds, AutoTags: AutoTagging, GuideSeen: _guideSeen,
             SidebarItems: _sidebarItems.Count > 0 ? [.. _sidebarItems] : null, LibraryItems: [.. _shownLibrary],
-            AiTagTranslations: AiTagTranslationText.Length > 0 ? AiTagTranslationText : null));
+            AiTagTranslations: AiTagTranslationText.Length > 0 ? AiTagTranslationText : null,
+            PendingRescans: _pendingRescans.Count > 0 ? [.. _pendingRescans] : null));
 
     // ---- 並べ替え（§5.3） ----
 
@@ -1092,7 +1094,9 @@ public sealed partial class ShellViewModel : ObservableObject
         IsScanning = true;
         try
         {
-            var roots = await Task.Run(_library.GetRoots, cancellationToken);
+            var only = _scanOnly;
+            _scanOnly = null;
+            var roots = (await Task.Run(_library.GetRoots, cancellationToken)).Where(r => only is null || only.Contains(r.Root.Id)).ToList();
             int works = 0, added = 0, missing = 0, issues = 0, skipped = 0, backup = 0;
             foreach (var root in roots)
             {
@@ -1103,6 +1107,8 @@ public sealed partial class ShellViewModel : ObservableObject
                     skipped++;
                     continue;
                 }
+                if (_pendingRescans.Remove(root.Root.Id))
+                    SaveSettings();
                 works += summary.Works;
                 added += summary.Added;
                 missing += summary.Missing;
@@ -1412,6 +1418,8 @@ public sealed partial class ShellViewModel : ObservableObject
         if (value is null || IsScanning)
             return;
         var music = value == "on";
+        if (SelectedItem is FolderItem { Location.RootId: { } musicRoot })
+            MarkRescan([musicRoot]);
         await UpdateFolderSettingAsync(s => s with { IsMusic = music ? true : null },
             music ? "音楽フォルダーにしました（中の音声を 1 曲ずつの作品にします）" : "音楽フォルダーをやめました");
         var message = StatusText;

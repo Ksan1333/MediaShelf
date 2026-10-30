@@ -631,6 +631,9 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
 
     public FolderPolicyResolver GetFolderPolicies() => new(store.GetFolderSettings());
 
+    /// <summary>形式・音楽フォルダーを付けたあと、まだ走査し終えていないルートの ID（v0.52.0）。</summary>
+    public IReadOnlyList<string> GetRootsNeedingRescan() => store.GetRootsScannedBeforeFormatChange();
+
     /// <summary>フォルダーに設定を付ける（null の項目は親から受け継ぐ）。</summary>
     public void SetFolderSetting(FolderSetting setting) => store.SetFolderSetting(setting);
 

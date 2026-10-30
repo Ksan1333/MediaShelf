@@ -86,7 +86,8 @@ public static partial class FolderFormats
             position = token.Index + token.Length;
         }
         pattern.Append(Literal(rest[position..]));
-        pattern.Append(')').Append(Literal(separator)).Append(@"(?<number>\d{1,5})$");
+        // v0.52.0: 番号のあとの枝番の英字 1 文字（「F310a_3a」）と、Windows の複製の印（「_0 (1)」）も同じ束にする
+        pattern.Append(')').Append(Literal(separator)).Append(@"(?<number>\d{1,5})[A-Za-z]?(?:[\s　]*\(\d{1,3}\))?$");
         return new Regex(pattern.ToString(), RegexOptions.CultureInvariant);
     }
 

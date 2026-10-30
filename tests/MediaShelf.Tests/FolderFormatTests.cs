@@ -36,6 +36,8 @@ public sealed class FolderFormatTests : IDisposable
     [InlineData("20230105 新年の架空の絵_3", "20230105 新年の架空の絵", "新年の架空の絵", 3)]
     [InlineData("2023-04-24 026_5", "2023-04-24 026", "026", 5)]
     [InlineData("架空の差分_3", "架空の差分", "架空の差分", 3)] // v0.48.0: 日付のない形も束ねる
+    [InlineData("架空の札F310a_3a", "架空の札F310a", "架空の札F310a", 3)] // v0.52.0: 番号のあとの枝番の英字
+    [InlineData("2021-07-22_架空の無題_0 (1)", "2021-07-22_架空の無題", "架空の無題", 0)] // v0.52.0: Windows の複製の印
     public void FanPosts_ReadsTheKeyBeforeTheNumber(string stem, string key, string title, int number)
     {
         var templates = FolderFormats.FanPosts.Templates.Select(FolderFormats.Compile).OfType<System.Text.RegularExpressions.Regex>().ToList();

@@ -931,6 +931,23 @@ public sealed class CatalogStore(CatalogDatabase database)
         return settings;
     }
 
+    /// <summary>
+    /// 形式・音楽フォルダーを付けたあと、まだ走査し終えていないルート（v0.52.0。作品の分け方が変わる設定のあと、走査が途中で終わったもの）。
+    /// </summary>
+    public IReadOnlyList<string> GetRootsScannedBeforeFormatChange()
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, """
+            SELECT DISTINCT f.root_id FROM folder_settings f JOIN library_roots r ON r.id = f.root_id
+            WHERE (f.format_id IS NOT NULL OR f.is_music IS NOT NULL) AND (r.last_scan_at IS NULL OR f.updated_at > r.last_scan_at);
+            """);
+        using var reader = command.ExecuteReader();
+        var roots = new List<string>();
+        while (reader.Read())
+            roots.Add(reader.GetString(0));
+        return roots;
+    }
+
     /// <summary>フォルダーに設定を付ける（null の項目は親から受け継ぐ）。すべて null なら設定を外す。</summary>
     public void SetFolderSetting(FolderSetting setting)
     {

@@ -73,7 +73,8 @@ public sealed record ViewSettings(
     List<SidebarFormat>? SidebarFormats = null,
     List<SidebarEntry>? SidebarItems = null,
     List<string>? LibraryItems = null,
-    string? AiTagTranslations = null)
+    string? AiTagTranslations = null,
+    List<string>? PendingRescans = null)
 {
     /// <summary>
     /// 1: 「おまかせ」のグループを足した版（v0.14.0）。それより前の設定ファイルの「なし」は、
