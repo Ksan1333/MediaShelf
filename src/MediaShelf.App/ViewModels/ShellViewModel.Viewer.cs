@@ -289,10 +289,12 @@ public sealed partial class ShellViewModel
         var open = ++_viewerOpen;
         _viewerLoadingId = work.Id;
         _viewerWantSplit = split;
-        var (source, progress, error) = await Task.Run(() =>
+        var (source, progress, bookmarks, error) = await Task.Run(() =>
         {
             var (book, reason) = _library.OpenBook(work, roots);
-            return (book, book is null ? null : _library.GetProgress(work), reason);
+            return book is null
+                ? (book, null, [], reason)
+                : (book, _library.GetProgress(work), _library.GetBookmarks(work), reason);
         });
         if (open != _viewerOpen)
         {
@@ -315,6 +317,8 @@ public sealed partial class ShellViewModel
         var start = Math.Clamp(progress?.Page ?? 0, 0, source.Pages.Count - 1);
         var viewer = new ViewerViewModel(row.Title, source, isBook: true, _readerOptions, start) { IsSplit = split };
         viewer.PageChanged += page => SaveProgress(work, page);
+        viewer.LoadBookmarks(bookmarks);
+        viewer.BookmarkChanged += (page, on) => SaveBookmark(work, page, on);
         viewer.OptionsChanged += options =>
         {
             _readerOptions = options;
@@ -351,6 +355,12 @@ public sealed partial class ShellViewModel
         {
             if (page < _viewerImages.Count)
                 SetViewerCurrent(_viewerImages[page]);
+        };
+        // 画像では読み方（見開きなど）を使わないので、スライドショーの間隔だけ残す
+        viewer.OptionsChanged += options =>
+        {
+            _readerOptions = _readerOptions with { SlideshowSeconds = options.SlideshowSeconds };
+            SaveSettings();
         };
         Attach(viewer);
         _viewerImages = rows;
@@ -480,6 +490,22 @@ public sealed partial class ShellViewModel
     }
 
     /// <summary>続きからのページを裏で保存する（順番どおりに、1 つずつ）。</summary>
+    /// <summary>しおりを残す（続きからの保存と同じ順に、UI を止めずに）。</summary>
+    private void SaveBookmark(WorkSummary work, int page, bool on)
+    {
+        _progressSave = _progressSave.ContinueWith(_ =>
+        {
+            try
+            {
+                _library.SetBookmark(work, page, on);
+            }
+            catch (DbException)
+            {
+                // 残せなくても読むのは続ける
+            }
+        }, TaskScheduler.Default);
+    }
+
     private void SaveProgress(WorkSummary work, int page)
     {
         _progressSave = _progressSave.ContinueWith(_ =>

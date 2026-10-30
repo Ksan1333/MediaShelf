@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2026-10-30 v0.31.0 ビューア: GIF・スライドショー・しおり - MediaShelf 開発ログ</title>
+<link rel="stylesheet" href="devlog.css">
+</head>
+<body>
+<main>
+  <nav class="crumbs"><a href="index.html">開発ログ一覧</a></nav>
+  <h1>v0.31.0 ビューア: GIF・スライドショー・しおり</h1>
+  <p class="meta">2026-10-30</p>
+
+  <section>
+    <h2>目的</h2>
+    <ul>
+      <li>ビューアの残り（未実装の一覧にあったもの）を進める: GIF のアニメーション、スライドショー、マンガのしおり。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>問題の判断</h2>
+    <ul>
+      <li><strong>GIF:</strong> WPF の画像は GIF の最初のコマしか出さないので、アプリでコマに分けて動かします。GIF のコマは画面の一部だけを描いて前のコマに重ねるので、重ね方・消し方を守って画面全体のコマを作っています。コマが多すぎる・大きすぎる GIF はメモリを使いすぎないよう、動かさずに最初のコマを出します。小さいビューアでも動きます。</li>
+      <li><strong>スライドショー:</strong> 操作バーのボタン（アイコン）か S で始めます。間隔はボタンの右クリックで 3 / 5 / 10 秒（既定 5 秒、次回も同じ）。最後のページで止まります。</li>
+      <li><strong>しおり:</strong> マンガ・PDF だけ。「しおり」か B で付け外しし、横の ∨ から一覧を出してそのページへ移れます。作品ごとに残します（DB に表を 1 つ追加）。見開きではどちらかのページにあれば「付いている」と見なします。</li>
+      <li><strong>ボタンの幅:</strong> 操作バーが混んで作品名が切れたので、スライドショーはアイコンだけにしました。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>画面画像（架空のデータ、ウィンドウを表示せずに書き出したもの）</h2>
+    <figure><img src="img/2026-10-30-v0.31.0-viewer-toolbar.png" alt="ビューアの操作バー"><figcaption>マンガのビューア: 回転の右にスライドショー（アイコン）と「しおり」、∨ はしおりの一覧（しおりが無いので押せない）</figcaption></figure>
+  </section>
+
+  <section>
+    <h2>確認方法</h2>
+    <pre>dotnet test MediaShelf.slnx -c Release</pre>
+    <ul>
+      <li>GIF を画面全体のコマに分けること、1 コマ・壊れた・大きすぎる GIF は動かさないこと。</li>
+      <li>スライドショーが進んで最後で止まること、間隔の選択と保存。</li>
+      <li>しおりの付け外し・一覧から移ること・作品ごとに残り、開き直しても出ること。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>状況</h2>
+    <div class="status">
+      <span class="badge done">実装済み</span>
+      <ul>
+        <li>GIF のアニメーション・スライドショー・マンガのしおり</li>
+      </ul>
+      <span class="badge todo">未実装（このあと順に）</span>
+      <ul>
+        <li>PDF の目次と拡大時の描き直し / ゲーム（プレイ時間・引数・ZIP の展開） / 整理・命名 / バックアップ / その他</li>
+      </ul>
+      <span class="badge unverified">未確認</span>
+      <ul>
+        <li>実機で GIF が滑らかに動くか（動きは画面画像に写らない）</li>
+        <li>スライドショーの実際の間隔、しおりの一覧のメニューの出方</li>
+      </ul>
+    </div>
+  </section>
+
+  <section>
+    <h2>ユーザーに確認してほしいこと</h2>
+    <ol class="asks">
+      <li>動く GIF を開いて、動きの速さがブラウザと同じくらいか見てください。</li>
+      <li>スライドショーの既定の間隔（5 秒）と、しおりのボタンの置き場所でよいか見てください。</li>
+    </ol>
+  </section>
+</main>
+</body>
+</html>

@@ -67,7 +67,8 @@
                     </TextBlock.Style>
                 </TextBlock>
                 <Grid Visibility="{Binding IsPages, Converter={StaticResource BoolToVisibility}}">
-                    <Image Style="{StaticResource Blurred}" Source="{Binding Viewer.DisplayedPages[0].Image, FallbackValue={x:Null}}" />
+                    <Image Style="{StaticResource Blurred}" Source="{Binding Viewer.DisplayedPages[0].Image, FallbackValue={x:Null}}"
+                           views:GifAnimator.Frames="{Binding Viewer.DisplayedPages[0].Frames, FallbackValue={x:Null}}" />
                     <TextBlock Margin="16" TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource WarningBrush}"
                                Text="{Binding Viewer.DisplayedPages[0].Error, FallbackValue={x:Null}}" />
                 </Grid>

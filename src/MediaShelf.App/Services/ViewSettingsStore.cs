@@ -30,6 +30,7 @@ public enum BlurStrength { Weak, Medium, Strong }
 /// AiKind・AiUrl・AiModel はローカル AI（Ollama / LM Studio）のつなぎ先（null なら種類の既定の URL）。
 /// 並べて表示（v0.23.0）: ClickToPreview は作品の単クリックでビューアを一覧の横に並べる（既定は並べる）。
 /// 再生（v0.28.0）: AutoNextWork は作品の最後まで再生したら次の作品へ進む（既定は進まない）。
+/// ビューア（v0.31.0）: ReaderSlideshowSeconds はスライドショーの間隔（3 / 5 / 10 秒）。
 /// 古い設定ファイルに無い項目は既定値になる。
 /// </summary>
 public sealed record ViewSettings(
@@ -61,7 +62,8 @@ public sealed record ViewSettings(
     LocalAiKind AiKind = LocalAiKind.Ollama,
     string? AiUrl = null,
     string? AiModel = null,
-    bool AutoNextWork = false)
+    bool AutoNextWork = false,
+    int ReaderSlideshowSeconds = 5)
 {
     /// <summary>
     /// 1: 「おまかせ」のグループを足した版（v0.14.0）。それより前の設定ファイルの「なし」は、

@@ -109,6 +109,18 @@ public partial class ViewerView : UserControl
         }
     }
 
+    /// <summary>しおりの一覧をボタンの下に出す。</summary>
+    private void OnBookmarksClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { ContextMenu: { } menu } button)
+        {
+            menu.PlacementTarget = button;
+            menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+            menu.DataContext = button.DataContext;
+            menu.IsOpen = true;
+        }
+    }
+
     /// <summary>画面に合わせているときは、ページの左半分のクリックで ←、右半分で →（綴じ方向に合わせて送る）。</summary>
     private void OnPageClick(object sender, MouseButtonEventArgs e)
     {

@@ -160,6 +160,22 @@ public sealed class CatalogStoreTests : IDisposable
     }
 
     [Fact]
+    public void Bookmarks_AreStoredInOrder_AndIgnoreUnknownWorks()
+    {
+        _store.ApplyScan(_rootId, [Video(@"a.mp4")], [], DateTime.UtcNow);
+        var id = Assert.Single(_store.ListWorks()).Id;
+        _store.SetBookmark(id, 9, true);
+        _store.SetBookmark(id, 2, true);
+        _store.SetBookmark(id, 2, true);
+        Assert.Equal([2, 9], _store.GetBookmarks(id));
+
+        _store.SetBookmark(id, 9, false);
+        _store.SetBookmark("no-such-work", 1, true);
+        Assert.Equal([2], _store.GetBookmarks(id));
+        Assert.Empty(_store.GetBookmarks("no-such-work"));
+    }
+
+    [Fact]
     public void Volume_IsKeyedByGuid()
     {
         var a = _store.UpsertVolume(new VolumeInfo("vol-1", 1, "TEST", @"Y:\"));
@@ -201,6 +217,6 @@ public sealed class CatalogDatabaseTests : IDisposable
     {
         var database = new CatalogDatabase(_temp.Combine("library.db"));
         database.Migrate();
-        Assert.Equal(16, database.SchemaVersion);
+        Assert.Equal(17, database.SchemaVersion);
     }
 }

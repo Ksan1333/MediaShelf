@@ -4,6 +4,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using MediaShelf.App.Services;
 using MediaShelf.Reading;
 
 namespace MediaShelf.App.ViewModels;
@@ -14,6 +15,9 @@ namespace MediaShelf.App.ViewModels;
 /// </summary>
 public sealed record PageView(int Index, string Name, ImageSource? Image, string? Error)
 {
+    /// <summary>アニメーション GIF のコマ（v0.31.0。動かないものは null。Image は最初のコマ）。</summary>
+    public IReadOnlyList<GifFrame>? Frames { get; init; }
+
     public HorizontalAlignment Align { get; init; } = HorizontalAlignment.Center;
 
     /// <summary>見開きの 2 枚の間のすき間（画面上の px。半分ずつ両側に付ける）。</summary>
@@ -28,7 +32,7 @@ public sealed record PageView(int Index, string Name, ImageSource? Image, string
 }
 
 /// <summary>マンガの読み方（§5.5）。見開き・右綴じ・表紙単独。</summary>
-public sealed record ReaderOptions(bool Spread, bool RightToLeft, bool CoverAlone);
+public sealed record ReaderOptions(bool Spread, bool RightToLeft, bool CoverAlone, int SlideshowSeconds = 5);
 
 /// <summary>
 /// アプリ内のビューア（§5.5 マンガ / §5.7 画像）。ページの読み出しとデコードは裏のスレッドで行い、前後のページを先読みする。
@@ -64,6 +68,7 @@ public sealed partial class ViewerViewModel : ObservableObject, IDisposable
         IsSpread = isBook && options.Spread;
         IsRightToLeft = isBook && options.RightToLeft;
         CoverAlone = options.CoverAlone;
+        SlideshowSeconds = SlideshowChoices.Contains(options.SlideshowSeconds) ? options.SlideshowSeconds : 5;
         Title = title;
         PageText = "";
         DisplayedPages = [];
@@ -109,7 +114,7 @@ public sealed partial class ViewerViewModel : ObservableObject, IDisposable
 
     public string SplitToolTip => IsSplit ? "ビューアだけを大きく出す（ダブルクリックと同じ）" : "一覧の横に並べて出す";
 
-    public ReaderOptions Options => new(IsSpread, IsRightToLeft, CoverAlone);
+    public ReaderOptions Options => new(IsSpread, IsRightToLeft, CoverAlone, SlideshowSeconds);
 
     [ObservableProperty]
     public partial string Title { get; private set; }
@@ -180,6 +185,7 @@ public sealed partial class ViewerViewModel : ObservableObject, IDisposable
             _ => $"{pages[0] + 1}-{pages[^1] + 1} / {PageCount}",
         };
         Title = IsBook || pages.Length == 0 ? _bookTitle : _source.Pages[pages[0]];
+        OnPropertyChanged(nameof(IsBookmarked));
         var version = ++_version;
         LoadTask = ShowAsync(pages, version);
         if (notify && changed)
@@ -222,7 +228,7 @@ public sealed partial class ViewerViewModel : ObservableObject, IDisposable
         {
             view = _disposed ? new PageView(page, name, null, null)
                 : _source is IRenderedPageSource rendered ? new PageView(page, name, ToImage(rendered.RenderPage(page, RenderLongSide)), null)
-                : new PageView(page, name, DecodeImage(_source.ReadPage(page)), null);
+                : DecodePage(page, name, _source.ReadPage(page));
         }
         catch (ReadingException ex)
         {
@@ -246,6 +252,12 @@ public sealed partial class ViewerViewModel : ObservableObject, IDisposable
         }
         return view;
     }
+
+    /// <summary>画像のページ。アニメーション GIF ならコマも付ける。</summary>
+    private static PageView DecodePage(int page, string name, byte[] bytes) =>
+        GifFrames.Decode(bytes, MaxDecodeSide) is { } frames
+            ? new PageView(page, name, frames[0].Image, null) { Frames = frames }
+            : new PageView(page, name, DecodeImage(bytes), null);
 
     /// <summary>描画済みのページ（PDF）を画像にする。</summary>
     public static BitmapSource ToImage(PageBitmap page)
@@ -362,6 +374,7 @@ public sealed partial class ViewerViewModel : ObservableObject, IDisposable
         if (_disposed)
             return;
         _disposed = true;
+        StopSlideshow();
         _version++;
         _source.Dispose();
     }

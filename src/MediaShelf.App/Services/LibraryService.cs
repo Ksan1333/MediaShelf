@@ -914,6 +914,10 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
 
     public void SetPreferredVariant(WorkSummary work, string? variant) => store.SetPreferredVariant(work.Id, variant);
 
+    public IReadOnlyList<int> GetBookmarks(WorkSummary work) => store.GetBookmarks(work.Id);
+
+    public void SetBookmark(WorkSummary work, int page, bool on) => store.SetBookmark(work.Id, page, on);
+
     public void SetTranslation(string source, string translated, string engine) => store.SetTranslation(source, translated, engine);
 
     public int ClearTranslations() => store.ClearTranslations();

@@ -301,6 +301,16 @@ internal static class Schema
             updated_at TEXT NOT NULL
         );
         """,
+
+        // v17: マンガのしおり（v0.31.0）。page は 0 から数えたページ
+        """
+        CREATE TABLE bookmarks (
+            work_id    TEXT NOT NULL REFERENCES works(id) ON DELETE CASCADE,
+            page       INTEGER NOT NULL,
+            created_at TEXT NOT NULL,
+            PRIMARY KEY (work_id, page)
+        );
+        """,
     ];
 
 }

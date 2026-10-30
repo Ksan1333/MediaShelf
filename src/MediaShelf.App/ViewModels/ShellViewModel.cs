@@ -130,7 +130,8 @@ public sealed partial class ShellViewModel : ObservableObject
         RevealOnHover = view.RevealOnHover;
         SortBy = view.SortBy;
         SortDescending = view.SortDescending;
-        _readerOptions = new ReaderOptions(view.ReaderSpread, view.ReaderRightToLeft, view.ReaderCoverAlone);
+        _readerOptions = new ReaderOptions(view.ReaderSpread, view.ReaderRightToLeft, view.ReaderCoverAlone,
+            ViewerViewModel.SlideshowChoices.Contains(view.ReaderSlideshowSeconds) ? view.ReaderSlideshowSeconds : 5);
         _playerVolume = Math.Clamp(view.PlayerVolume, 0, 100);
         IsInboxPreview = view.InboxPreview;
         AllowPermanentDelete = view.AllowPermanentDelete;
@@ -329,7 +330,8 @@ public sealed partial class ShellViewModel : ObservableObject
             NamingTemplates: _namingRules.ToSaved() is { Count: > 0 } naming ? naming : null, ClickToPreview: ClickToPreview,
             CustomNamingRules: _namingRules.Custom is { Count: > 0 } custom ? [.. custom] : null,
             TranslateTitles: TranslateTitles, TranslationDictionary: TranslationDictionaryText.Length > 0 ? TranslationDictionaryText : null,
-            AiKind: AiKind, AiUrl: AiUrl, AiModel: AiModel.Length > 0 ? AiModel : null, AutoNextWork: AutoNextWork));
+            AiKind: AiKind, AiUrl: AiUrl, AiModel: AiModel.Length > 0 ? AiModel : null, AutoNextWork: AutoNextWork,
+            ReaderSlideshowSeconds: _readerOptions.SlideshowSeconds));
 
     // ---- 並べ替え（§5.3） ----
 

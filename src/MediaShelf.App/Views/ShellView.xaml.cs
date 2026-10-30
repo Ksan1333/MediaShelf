@@ -173,7 +173,7 @@ public partial class ShellView : UserControl
     /// <summary>
     /// ビューアのキー操作。←/→ は綴じ方向に合わせて送る（右綴じでは ← が次）、Ctrl+←/→ は前後の巻。
     /// Space・PageDown・↓ で次、PageUp・↑・Backspace で前、Home/End で最初/最後、Ctrl+ホイール・Ctrl+＋/－で拡大縮小、
-    /// Ctrl+0 で画面に合わせる、R で回転、F11 で全画面、Esc で全画面を戻す／閉じる。
+    /// Ctrl+0 で画面に合わせる、R で回転、S でスライドショー、B でしおり（マンガ）、F11 で全画面、Esc で全画面を戻す／閉じる。
     /// </summary>
     private void OnViewerKey(ShellViewModel shell, ViewerViewModel viewer, Key key)
     {
@@ -207,6 +207,8 @@ public partial class ShellView : UserControl
             Key.OemPlus or Key.Add when ctrl => viewer.ZoomInCommand,
             Key.OemMinus or Key.Subtract when ctrl => viewer.ZoomOutCommand,
             Key.R => viewer.RotateCommand,
+            Key.S when !ctrl => viewer.ToggleSlideshowCommand,
+            Key.B when !ctrl => viewer.ToggleBookmarkCommand,
             _ => null,
         };
     }

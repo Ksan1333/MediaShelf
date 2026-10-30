@@ -50,6 +50,39 @@
                             FontFamily="{StaticResource IconFont}" Content="&#xE8A3;" />
                     <Button Style="{StaticResource GhostButton}" Margin="4,0,0,0" Command="{Binding RotateCommand}" ToolTip="回転して表示（R。元のファイルは変えない）"
                             FontFamily="{StaticResource IconFont}" Content="&#xE7AD;" />
+                    <!-- スライドショー（v0.31.0。右クリックで間隔） -->
+                    <Button Style="{StaticResource FilterButton}" Margin="14,0,0,0" Tag="{Binding IsSlideshow}" Command="{Binding ToggleSlideshowCommand}"
+                            FontFamily="{StaticResource IconFont}" Content="&#xE786;" ToolTip="{Binding SlideshowText}" ToolTipService.ShowOnDisabled="True">
+                        <Button.ContextMenu>
+                            <ContextMenu Style="{StaticResource DarkContextMenu}">
+                                <MenuItem Header="3 秒ごと" Command="{Binding SetSlideshowSecondsCommand}" CommandParameter="3" />
+                                <MenuItem Header="5 秒ごと" Command="{Binding SetSlideshowSecondsCommand}" CommandParameter="5" />
+                                <MenuItem Header="10 秒ごと" Command="{Binding SetSlideshowSecondsCommand}" CommandParameter="10" />
+                            </ContextMenu>
+                        </Button.ContextMenu>
+                    </Button>
+                    <!-- しおり（マンガだけ。v0.31.0） -->
+                    <StackPanel Orientation="Horizontal" Margin="6,0,0,0" Visibility="{Binding IsBook, Converter={StaticResource BoolToVisibility}}">
+                        <Button Style="{StaticResource FilterButton}" Tag="{Binding IsBookmarked}" Command="{Binding ToggleBookmarkCommand}"
+                                ToolTip="このページにしおりを付ける / 外す（B）">
+                            しおり
+                        </Button>
+                        <Button Style="{StaticResource GhostButton}" Margin="4,0,0,0" FontFamily="{StaticResource IconFont}" Content="&#xE70D;"
+                                ToolTip="しおりのページへ" IsEnabled="{Binding HasBookmarks}" Click="OnBookmarksClick">
+                            <Button.ContextMenu>
+                                <ContextMenu Style="{StaticResource DarkContextMenu}" ItemsSource="{Binding BookmarkItems}">
+                                    <ContextMenu.ItemContainerStyle>
+                                        <Style TargetType="MenuItem" BasedOn="{StaticResource DarkMenuItem}">
+                                            <Setter Property="Header" Value="{Binding Label}" />
+                                            <Setter Property="CommandParameter" Value="{Binding Page}" />
+                                            <Setter Property="Command"
+                                                    Value="{Binding DataContext.GoToBookmarkCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                        </Style>
+                                    </ContextMenu.ItemContainerStyle>
+                                </ContextMenu>
+                            </Button.ContextMenu>
+                        </Button>
+                    </StackPanel>
                 </WrapPanel>
                 <Button DockPanel.Dock="Left" Style="{StaticResource GhostButton}" Command="{Binding CloseCommand}" ToolTip="閉じる（Esc）">
                     <StackPanel Orientation="Horizontal">
@@ -88,7 +121,7 @@
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
                                 <Grid Margin="{Binding Gap}">
-                                    <Image Source="{Binding Image}" Stretch="Uniform" HorizontalAlignment="{Binding Align}" VerticalAlignment="Center"
+                                    <Image Source="{Binding Image}" views:GifAnimator.Frames="{Binding Frames}" Stretch="Uniform" HorizontalAlignment="{Binding Align}" VerticalAlignment="Center"
                                            RenderOptions.BitmapScalingMode="HighQuality" />
                                                     <!-- 読めないページ: 理由を出す（ほかのページは読める） -->
                                     <Viewbox Stretch="Uniform" HorizontalAlignment="{Binding Align}">

@@ -479,6 +479,34 @@ public sealed class CatalogStore(CatalogDatabase database)
         command.ExecuteNonQuery();
     }
 
+    // ---- しおり（v0.31.0） ----
+
+    /// <summary>作品のしおりのページ（小さい順）。</summary>
+    public IReadOnlyList<int> GetBookmarks(string workId)
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, "SELECT page FROM bookmarks WHERE work_id = $id ORDER BY page;");
+        command.Parameters.AddWithValue("$id", workId);
+        using var reader = command.ExecuteReader();
+        var pages = new List<int>();
+        while (reader.Read())
+            pages.Add(reader.GetInt32(0));
+        return pages;
+    }
+
+    /// <summary>しおりを挟む（on）・外す。作品が消えていれば何もしない。</summary>
+    public void SetBookmark(string workId, int page, bool on)
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, on
+            ? "INSERT OR IGNORE INTO bookmarks (work_id, page, created_at) SELECT $id, $page, $now WHERE EXISTS (SELECT 1 FROM works WHERE id = $id);"
+            : "DELETE FROM bookmarks WHERE work_id = $id AND page = $page;");
+        command.Parameters.AddWithValue("$id", workId);
+        command.Parameters.AddWithValue("$page", page);
+        command.Parameters.AddWithValue("$now", Utc(DateTime.UtcNow));
+        command.ExecuteNonQuery();
+    }
+
     // ---- ゲーム（§5.8） ----
 
     public GameSettings? GetGameSettings(string workId)

@@ -283,6 +283,141 @@ public sealed class ReaderTests : IDisposable
         Assert.Equal("002.png", viewer.Title); // 画像はページの名前（作品のタイトル）を出す
     }
 
+    // ---- GIF・スライドショー・しおり（v0.31.0） ----
+
+    private static byte[] Gif(int frames, int width = 6, int height = 4)
+    {
+        var encoder = new GifBitmapEncoder();
+        for (var i = 0; i < frames; i++)
+        {
+            var pixels = Enumerable.Repeat((byte)(i * 60), width * height).ToArray();
+            encoder.Frames.Add(BitmapFrame.Create(BitmapSource.Create(width, height, 96, 96, PixelFormats.Gray8, null, pixels, width)));
+        }
+        using var stream = new MemoryStream();
+        encoder.Save(stream);
+        return stream.ToArray();
+    }
+
+    private sealed class BytesSource(params byte[][] pages) : IPageSource
+    {
+        public IReadOnlyList<string> Pages { get; } = pages.Select((_, i) => $"{i + 1}.gif").ToList();
+
+        public byte[] ReadPage(int index) => pages[index];
+
+        public void Dispose()
+        {
+        }
+    }
+
+    [Fact]
+    public async Task Gif_AnimatedIsSplitIntoWholeFrames_StillOnesAreOrdinaryImages()
+    {
+        var frames = GifFrames.Decode(Gif(3), ViewerViewModel.MaxDecodeSide);
+        Assert.NotNull(frames);
+        Assert.Equal(3, frames.Count);
+        Assert.All(frames, f => Assert.Equal((6, 4), (f.Image.PixelWidth, f.Image.PixelHeight)));
+        Assert.All(frames, f => Assert.True(f.Delay >= TimeSpan.FromMilliseconds(20)));
+        Assert.True(frames[0].Image.IsFrozen);
+        Assert.Null(GifFrames.Decode(Gif(1), ViewerViewModel.MaxDecodeSide)); // 1 コマは動かさない
+        Assert.Null(GifFrames.Decode(Png(), ViewerViewModel.MaxDecodeSide));
+        Assert.Null(GifFrames.Decode([(byte)'G', (byte)'I', (byte)'F', (byte)'8', 9, 9, 9], ViewerViewModel.MaxDecodeSide)); // 壊れた GIF
+        Assert.Null(GifFrames.Decode(Gif(2, width: 40), maxSide: 20)); // 大きすぎるものは動かさない
+
+        using var viewer = new ViewerViewModel("画像", new BytesSource(Gif(2), Gif(1)), isBook: false, new ReaderOptions(false, false, true));
+        await viewer.LoadTask;
+        var page = Assert.Single(viewer.DisplayedPages);
+        Assert.Equal(2, page.Frames?.Count);
+        Assert.Same(page.Frames![0].Image, page.Image); // 動かないときは最初のコマを出す
+        viewer.Next();
+        await viewer.LoadTask;
+        Assert.Null(Assert.Single(viewer.DisplayedPages).Frames);
+        Assert.NotNull(viewer.DisplayedPages[0].Image);
+    }
+
+    [Fact]
+    public async Task Slideshow_AdvancesAndStopsAtTheEnd_AndTheIntervalIsRemembered()
+    {
+        using var viewer = new ViewerViewModel("画像", new FakeBook(3), isBook: false, new ReaderOptions(false, false, true, SlideshowSeconds: 10), startPage: 2);
+        Assert.Equal(10, viewer.SlideshowSeconds);
+        ReaderOptions? saved = null;
+        viewer.OptionsChanged += o => saved = o;
+
+        viewer.ToggleSlideshow(); // 最後のページからなら最初から
+        Assert.True(viewer.IsSlideshow);
+        Assert.Equal(0, viewer.CurrentPage);
+        viewer.AdvanceSlideshow();
+        Assert.Equal(1, viewer.CurrentPage);
+        viewer.AdvanceSlideshow();
+        Assert.Equal(2, viewer.CurrentPage);
+        Assert.False(viewer.IsSlideshow); // 最後のページで止まる
+        viewer.AdvanceSlideshow();
+        Assert.Equal(2, viewer.CurrentPage);
+
+        viewer.SetSlideshowSecondsCommand.Execute("3");
+        Assert.Equal(3, saved?.SlideshowSeconds);
+        viewer.SetSlideshowSecondsCommand.Execute("7"); // 選択肢にない
+        Assert.Equal(3, viewer.SlideshowSeconds);
+        await viewer.LoadTask;
+
+        using var one = new ViewerViewModel("画像", new FakeBook(1), isBook: false, new ReaderOptions(false, false, true, SlideshowSeconds: 4));
+        Assert.Equal(5, one.SlideshowSeconds); // 選択肢にない間隔は既定に
+        one.ToggleSlideshow();
+        Assert.False(one.IsSlideshow); // 1 枚では始めない
+    }
+
+    [Fact]
+    public async Task Bookmarks_ToggleOnTheShownPages()
+    {
+        using var viewer = new ViewerViewModel("本", new FakeBook(6), isBook: true, new ReaderOptions(Spread: true, RightToLeft: true, CoverAlone: true), startPage: 1);
+        var changes = new List<(int, bool)>();
+        viewer.BookmarkChanged += (page, on) => changes.Add((page, on));
+        viewer.LoadBookmarks([4, 99, -1, 4]);
+        Assert.Equal([4], viewer.Bookmarks); // 範囲外・重なりは捨てる
+        Assert.False(viewer.IsBookmarked); // 2-3 ページ
+
+        viewer.ToggleBookmark();
+        Assert.Equal([1, 4], viewer.Bookmarks);
+        Assert.True(viewer.IsBookmarked);
+        Assert.Equal(["2 ページ", "5 ページ"], viewer.BookmarkItems.Select(b => b.Label));
+
+        viewer.GoToBookmarkCommand.Execute(4);
+        Assert.Equal("4-5 / 6", viewer.PageText);
+        Assert.True(viewer.IsBookmarked); // 見開きのどちらかにある
+        viewer.ToggleBookmark();
+        Assert.Equal([1], viewer.Bookmarks);
+        Assert.Equal([(1, true), (4, false)], changes);
+        await viewer.LoadTask;
+
+        using var images = new ViewerViewModel("画像", new FakeBook(2), isBook: false, new ReaderOptions(false, false, true));
+        images.ToggleBookmark(); // 画像には付けない
+        Assert.Empty(images.Bookmarks);
+    }
+
+    [Fact]
+    public async Task Bookmarks_AreSavedPerWork_AndComeBackWhenReopened()
+    {
+        var (library, shell, settings) = DemoShell();
+        var row = Row(shell, "架空のまんが 第1巻");
+        await shell.OpenCommand.ExecuteAsync(row);
+        shell.Viewer!.Left(); // 2-3 ページ
+        shell.Viewer.ToggleBookmark();
+        shell.Viewer.SetSlideshowSecondsCommand.Execute("10");
+        shell.CloseViewerCommand.Execute(null);
+        await shell.WhenProgressSaved();
+        Assert.Equal([1], library.GetBookmarks(row.Work));
+
+        var again = new ShellViewModel(library, new NullOpener(), new NullDialogs(), settings: new ViewSettingsStore(settings));
+        again.Reload();
+        await again.OpenCommand.ExecuteAsync(Row(again, "架空のまんが 第1巻"));
+        Assert.Equal([1], again.Viewer!.Bookmarks);
+        Assert.Equal(10, again.Viewer.SlideshowSeconds);
+        again.Viewer.ToggleBookmark();
+        again.CloseViewerCommand.Execute(null);
+        await again.WhenProgressSaved();
+        Assert.Empty(library.GetBookmarks(row.Work));
+        Assert.Empty(library.GetBookmarks(Row(again, "第2巻").Work)); // ほかの巻には付かない
+    }
+
     // ---- 一覧から開く ----
 
     private (LibraryService Library, ShellViewModel Shell, string Settings) DemoShell()
