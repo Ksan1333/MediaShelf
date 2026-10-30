@@ -159,6 +159,12 @@ public static class SnapshotScenario
                 "practice-done" => new SnapshotDialogs(null) { PreparePractice = PracticeAllSteps }, // 受信箱の練習を 4 段とも済ませた見本（v0.43.0。v0.45.0 から章ごと）
                 "plan-practice-stopped" => new SnapshotDialogs(null) { PreparePlanPractice = p => { foreach (var key in new[] { 1, 2, 3 }) p.PlanCommand.Execute(key); } }, // 3 件を積み、1 件が止められた見本
                 "plan-practice-done" => new SnapshotDialogs(null) { PreparePlanPractice = PlanPracticeAllSteps }, // 整理の練習を 3 段とも済ませた見本（v0.45.0）
+                "open-practice" => new SnapshotDialogs(null),
+                "open-practice-video" => new SnapshotDialogs(null) { PrepareOpenPractice = p => { p.OpenCommand.Execute(p.Works[0]); p.Tick(30); p.SeekForwardCommand.Execute(null); } }, // 動画を開いて 10 秒進めた見本（v0.49.0）
+                "open-practice-audio" => new SnapshotDialogs(null) { PrepareOpenPractice = p => { p.OpenCommand.Execute(p.Works[1]); p.SelectedVersion = "wav"; p.PlayTrackCommand.Execute(p.Tracks[1]); } },
+                "open-practice-manga" => new SnapshotDialogs(null) { PrepareOpenPractice = p => { p.OpenCommand.Execute(p.Works[2]); for (var i = 0; i < 4; i++) p.NextPageCommand.Execute(null); p.ToggleBookmarkCommand.Execute(null); } },
+                "open-practice-game" => new SnapshotDialogs(null) { PrepareOpenPractice = p => p.OpenCommand.Execute(p.Works[3]) },
+                "open-practice-done" => new SnapshotDialogs(null) { PrepareOpenPractice = OpenPracticeAllSteps },
                 "tag-merge" => new SnapshotDialogs("ジャンル:"),
                 "tag-rename-error" => new SnapshotDialogs("原作:東方"), // ほかのタグと同じ名前（統合を案内する）
                 _ => null,
@@ -450,6 +456,23 @@ public static class SnapshotScenario
         p.ExecuteCommand.Execute(null);
     }
 
+    /// <summary>開く練習の 5 段を順に行う（v0.49.0）: 動画を進める → 閉じて続きから → 音声の 2 曲目 → マンガの 5 ページ目にしおり → 起動の確認。</summary>
+    public static void OpenPracticeAllSteps(OpenPracticeViewModel p)
+    {
+        p.OpenCommand.Execute(p.Works[0]);
+        p.SeekForwardCommand.Execute(null);
+        p.CloseCommand.Execute(null);
+        p.OpenCommand.Execute(p.Works[0]);
+        p.OpenCommand.Execute(p.Works[1]);
+        p.PlayTrackCommand.Execute(p.Tracks[1]);
+        p.OpenCommand.Execute(p.Works[2]);
+        for (var i = 0; i < 4; i++)
+            p.NextPageCommand.Execute(null);
+        p.ToggleBookmarkCommand.Execute(null);
+        p.OpenCommand.Execute(p.Works[3]);
+        p.LaunchCommand.Execute(null);
+    }
+
     /// <summary>架空ライブラリの作品（付属の字幕があるもの）を右クリックから操作したときの確認画面を描く。</summary>
     private static void RenderDialog(ShellViewModel shell, SnapshotDialogs dialogs, SnapshotOptions options)
     {
@@ -471,6 +494,7 @@ public static class SnapshotScenario
             "practice-keep" => Run(shell.OpenPracticeCommand, "保管"),
             "sidebar-item" => Run(shell.NewSidebarItemCommand),
             "plan-practice" or "plan-practice-stopped" or "plan-practice-done" => Run(shell.OpenPracticeCommand, "整理"),
+            "open-practice" or "open-practice-video" or "open-practice-audio" or "open-practice-manga" or "open-practice-game" or "open-practice-done" => Run(shell.OpenPracticeCommand, "開く"),
             _ => shell.RenameCommand.ExecuteAsync(row),
         };
         // 削除は計画を裏で作ってから確認画面を出すので、終わるまでこのスレッドのメッセージを回す

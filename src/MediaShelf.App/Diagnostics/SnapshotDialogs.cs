@@ -86,6 +86,15 @@ internal sealed class SnapshotDialogs(string? renameTo) : IDialogService
         Captured = new PlanPracticeWindow(practice);
     }
 
+    /// <summary>開く練習（v0.49.0）の書き出しで、開く前に進めておく操作。</summary>
+    public Action<OpenPracticeViewModel>? PrepareOpenPractice { get; init; }
+
+    public void ShowOpenPractice(OpenPracticeViewModel practice)
+    {
+        PrepareOpenPractice?.Invoke(practice);
+        Captured = new OpenPracticeWindow(practice);
+    }
+
     public SidebarItemRequest? EditSidebarItem(string heading, SidebarItemRequest initial, IReadOnlyList<FolderFormat> formats,
         Func<SidebarItemRequest, string?> validate)
     {

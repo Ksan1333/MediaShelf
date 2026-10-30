@@ -240,7 +240,7 @@ public sealed class GuidePracticeTests
         var chapters = GuideDocument.Load(null);
         // v0.45.0: 章ごとに別の練習（同じ練習を何度も開かない）
         var withPractice = chapters.SelectMany(c => c.Blocks.Where(b => b.Kind == GuideBlockKind.Practice).Select(b => (c.Title, b.Target))).ToList();
-        Assert.Equal([("フォルダー構成", "構成"), ("受信箱で仕分ける", "受信箱"), ("整理の画面", "整理"), ("保管とぼかし", "保管")], withPractice);
+        Assert.Equal([("フォルダー構成", "構成"), ("受信箱で仕分ける", "受信箱"), ("整理の画面", "整理"), ("観る・聴く・読む・遊ぶ", "開く"), ("保管とぼかし", "保管")], withPractice);
         Assert.Equal("画面で試す", Assert.Single(GuideDocument.Parse("# 章\n[試す]")).Blocks.Single().Text);
 
         using var temp = new TempDirectory();
@@ -255,9 +255,11 @@ public sealed class GuidePracticeTests
         shell.OpenPracticeCommand.Execute("構成");
         shell.OpenPracticeCommand.Execute("保管");
         shell.OpenPracticeCommand.Execute("整理");
+        shell.OpenPracticeCommand.Execute("開く");
 
         Assert.Equal([PracticeTopic.Inbox, PracticeTopic.Inbox, PracticeTopic.Structure, PracticeTopic.Keep], dialogs.Shown.Select(s => s.Topic));
         Assert.Equal("0 / 3", Assert.Single(dialogs.PlanShown).ProgressText);
+        Assert.Equal("0 / 5", Assert.Single(dialogs.OpenShown).ProgressText); // v0.49.0: 7 章の練習
         Assert.NotSame(dialogs.Shown[0], dialogs.Shown[1]); // 毎回最初の状態から
         Assert.Equal("1 / 4", dialogs.Shown[0].ProgressText); // 前の練習の進み具合は次の練習に持ち越さない（ShowPractice の中で 0 から始まるのを確かめた）
     }
@@ -290,5 +292,9 @@ public sealed class GuidePracticeTests
         public List<PlanPracticeViewModel> PlanShown { get; } = [];
 
         public void ShowPlanPractice(PlanPracticeViewModel practice) => PlanShown.Add(practice);
+
+        public List<OpenPracticeViewModel> OpenShown { get; } = [];
+
+        public void ShowOpenPractice(OpenPracticeViewModel practice) => OpenShown.Add(practice);
     }
 }

@@ -28,7 +28,7 @@ param(
     [switch] $List,
     [string] $Page,
     [string] $Folder,
-    [ValidateSet('rename', 'rename-error', 'delete', 'tags', 'tag-merge', 'tag-rename-error', 'game-exe', 'zip-extract', 'revert-name', 'setup', 'practice', 'practice-done', 'practice-structure', 'practice-keep', 'plan-practice', 'plan-practice-stopped', 'plan-practice-done', 'sidebar-item')] [string] $Dialog,
+    [ValidateSet('rename', 'rename-error', 'delete', 'tags', 'tag-merge', 'tag-rename-error', 'game-exe', 'zip-extract', 'revert-name', 'setup', 'practice', 'practice-done', 'practice-structure', 'practice-keep', 'plan-practice', 'plan-practice-stopped', 'plan-practice-done', 'open-practice', 'open-practice-video', 'open-practice-audio', 'open-practice-manga', 'open-practice-game', 'open-practice-done', 'sidebar-item')] [string] $Dialog,
     [ValidateSet('name', 'date', 'added', 'modified', 'size', 'kind')] [string] $Sort = 'name',
     [switch] $Descending,
     [switch] $Favorites,

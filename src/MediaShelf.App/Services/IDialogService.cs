@@ -55,6 +55,9 @@ public interface IDialogService
     /// <summary>ガイド 6 章「整理の画面」の練習（v0.45.0）。閉じるまで待つ。</summary>
     void ShowPlanPractice(PlanPracticeViewModel practice) { }
 
+    /// <summary>ガイド 7 章「観る・聴く・読む・遊ぶ」の練習（v0.49.0）。閉じるまで待つ。</summary>
+    void ShowOpenPractice(OpenPracticeViewModel practice) { }
+
     /// <summary>サイドバーの項目の名前と絞り方（v0.47.0）。validate が理由を返す間は決められない。キャンセルは null。</summary>
     SidebarItemRequest? EditSidebarItem(string heading, SidebarItemRequest initial, IReadOnlyList<FolderFormat> formats,
         Func<SidebarItemRequest, string?> validate) => null;
@@ -121,6 +124,9 @@ public sealed class WpfDialogService : IDialogService
 
     public void ShowPlanPractice(PlanPracticeViewModel practice) =>
         new PlanPracticeWindow(practice) { Owner = Application.Current?.MainWindow }.ShowDialog();
+
+    public void ShowOpenPractice(OpenPracticeViewModel practice) =>
+        new OpenPracticeWindow(practice) { Owner = Application.Current?.MainWindow }.ShowDialog();
 
     public SidebarItemRequest? EditSidebarItem(string heading, SidebarItemRequest initial, IReadOnlyList<FolderFormat> formats,
         Func<SidebarItemRequest, string?> validate)
