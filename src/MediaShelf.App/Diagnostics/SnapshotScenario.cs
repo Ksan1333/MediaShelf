@@ -128,6 +128,9 @@ public static class SnapshotScenario
                 if (options.Translate)
                     library.SetTranslation("Silent Forest", "静かな森", "Ollama: 架空のモデル");
                 library.SetFavorite(library.ListWorks().Where(w => w.Title.Contains("夜明けの記録") || w.Title.Contains("架空の音声作品") || w.Title.Contains("旅行記")).ToList(), true);
+                // 自動のタグの見本（v0.40.0）: タグの管理画面だけ
+                if (options.Page == "タグ")
+                    library.ApplyAutoTags();
                 // 遊んだ時間の見本（v0.37.0）
                 if (library.ListWorks().FirstOrDefault(w => w.Title.Contains("架空のゲーム", StringComparison.Ordinal)) is { } game)
                     library.AddPlayTime(game, TimeSpan.FromMinutes(192));

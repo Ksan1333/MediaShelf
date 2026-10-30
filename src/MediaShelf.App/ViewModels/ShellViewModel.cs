@@ -141,6 +141,8 @@ public sealed partial class ShellViewModel : ObservableObject
         BackupPermanentDelete = view.BackupPermanentDelete;
         ClickToPreview = view.ClickToPreview;
         AutoNextWork = view.AutoNextWork;
+        AutoTagging = view.AutoTags;
+        _autoTagsReady = true;
         _namingRules = NamingRules.From(view.NamingTemplates, view.CustomNamingRules);
         foreach (var rule in _namingRules.Custom)
             CustomNamingRuleRows.Add(new(rule, OnCustomNamingChanged));
@@ -331,7 +333,7 @@ public sealed partial class ShellViewModel : ObservableObject
             CustomNamingRules: _namingRules.Custom is { Count: > 0 } custom ? [.. custom] : null,
             TranslateTitles: TranslateTitles, TranslationDictionary: TranslationDictionaryText.Length > 0 ? TranslationDictionaryText : null,
             AiKind: AiKind, AiUrl: AiUrl, AiModel: AiModel.Length > 0 ? AiModel : null, AutoNextWork: AutoNextWork,
-            ReaderSlideshowSeconds: _readerOptions.SlideshowSeconds));
+            ReaderSlideshowSeconds: _readerOptions.SlideshowSeconds, AutoTags: AutoTagging));
 
     // ---- 並べ替え（§5.3） ----
 

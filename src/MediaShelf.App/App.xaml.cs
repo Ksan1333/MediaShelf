@@ -46,5 +46,7 @@ public partial class App : Application
         await shell.ReloadAsync();
         // 待っているバックアップへの反映と、期限が来たバックアップ削除予定を行う（§5.12）
         await shell.ProcessBackupsAsync();
+        // 自動のタグ（v0.40.0）: 前の版で取り込んだ作品にも付ける。一度付けた名前は付け直さない
+        await shell.ApplyAutoTagsAsync();
     }
 }

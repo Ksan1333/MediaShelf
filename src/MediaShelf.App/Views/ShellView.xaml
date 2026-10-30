@@ -1219,6 +1219,16 @@
                         </StackPanel>
                     </Border>
 
+                    <!-- タグ（v0.40.0） -->
+                    <Border Style="{StaticResource SettingsCard}">
+                        <StackPanel>
+                            <TextBlock Text="タグ" Style="{StaticResource SettingsHeading}" />
+                            <CheckBox IsChecked="{Binding AutoTagging}" Content="走査のときに、作者・サークル・シリーズ・親フォルダー・名前の【】[] から自動でタグを付ける" />
+                            <TextBlock Margin="0,6,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}"
+                                       Text="一度自動で付けたタグは、手で外したり名前を変えたりしても付け直しません。入れたときは、今の作品にもすぐ付けます。" />
+                        </StackPanel>
+                    </Border>
+
                     <!-- 年齢区分とぼかし（§5.9） -->
                     <Border Style="{StaticResource SettingsCard}">
                         <StackPanel>

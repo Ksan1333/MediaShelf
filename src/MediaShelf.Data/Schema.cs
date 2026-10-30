@@ -321,6 +321,17 @@ internal static class Schema
             updated_at TEXT NOT NULL
         );
         """,
+
+        // v19: 走査のときの自動タグ（v0.40.0）。作品ごとに、一度自動で付けたタグの名前のキー（TagNames.Key）を覚える。
+        // 覚えた名前はあとで手で外しても付け直さない
+        """
+        CREATE TABLE auto_tags (
+            work_id    TEXT NOT NULL REFERENCES works(id) ON DELETE CASCADE,
+            tag_key    TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            PRIMARY KEY (work_id, tag_key)
+        );
+        """,
     ];
 
 }

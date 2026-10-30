@@ -120,8 +120,20 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
             .Where(i => i.Code == ScanIssueCodes.DirectoryUnreadable)
             .Select(i => i.RelativePath)
             .ToList();
-        return store.ApplyScan(root.Root.Id, candidates, tree.Issues, started, unreadable);
+        var summary = store.ApplyScan(root.Root.Id, candidates, tree.Issues, started, unreadable);
+        if (AutoTagging)
+            ApplyAutoTags(root.Root.Id);
+        return summary;
     }
+
+    /// <summary>走査のときに自動のタグを付ける（v0.40.0。設定で切れる。アプリは設定の値を入れる）。</summary>
+    public bool AutoTagging { get; set; }
+
+    /// <summary>ルートの作品に自動のタグを付ける（一度付けた名前は付け直さない）。付けた数を返す。</summary>
+    public int ApplyAutoTags(string? rootId = null) =>
+        store.ApplyAutoTags(ListWorks()
+            .Where(w => rootId is null || w.RootId == rootId)
+            .ToDictionary(w => w.Id, w => AutoTags.For(w)));
 
     /// <summary>作品の一覧。フォルダー設定（扱い・既定の年齢区分）を受け継いだ結果を付ける。</summary>
     /// <summary>作品の一覧。ids を渡すとその作品だけを読む。</summary>

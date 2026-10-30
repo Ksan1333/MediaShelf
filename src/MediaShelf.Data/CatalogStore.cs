@@ -651,6 +651,76 @@ public sealed class CatalogStore(CatalogDatabase database)
         transaction.Commit();
     }
 
+    /// <summary>
+    /// 自動のタグを付ける（v0.40.0）。作品ごとに、まだ自動で付けたことのない名前だけを付けて覚える
+    /// （一度付けた名前は、手で外した・名前を変えた・消したあとも付け直さない）。別名はその統合先のタグにする。付けた数を返す。
+    /// </summary>
+    public int ApplyAutoTags(IReadOnlyDictionary<string, IReadOnlyList<string>> tagsByWork)
+    {
+        using var connection = database.Open();
+        var applied = new HashSet<(string, string)>();
+        using (var read = Command(connection, null, "SELECT work_id, tag_key FROM auto_tags;"))
+        using (var rows = read.ExecuteReader())
+        {
+            while (rows.Read())
+                applied.Add((rows.GetString(0), rows.GetString(1)));
+        }
+        using var transaction = connection.BeginTransaction();
+        using var alias = Command(connection, transaction, "SELECT tag_id FROM tag_aliases WHERE alias_key = $key;");
+        var pAlias = alias.Parameters.Add("$key", SqliteType.Text);
+        using var upsert = Command(connection, transaction, """
+            INSERT INTO tags (id, name, name_key, created_at) VALUES ($id, $name, $key, $now)
+            ON CONFLICT (name_key) DO UPDATE SET name_key = excluded.name_key
+            RETURNING id;
+            """);
+        var (pId, pName, pKey) = (upsert.Parameters.Add("$id", SqliteType.Text), upsert.Parameters.Add("$name", SqliteType.Text), upsert.Parameters.Add("$key", SqliteType.Text));
+        var now = Utc(DateTime.UtcNow);
+        upsert.Parameters.AddWithValue("$now", now);
+        using var link = Command(connection, transaction, """
+            INSERT OR IGNORE INTO work_tags (work_id, tag_id, added_at)
+            SELECT $work, $tag, $now WHERE EXISTS (SELECT 1 FROM works WHERE id = $work);
+            """);
+        var (pWork, pTag) = (link.Parameters.Add("$work", SqliteType.Text), link.Parameters.Add("$tag", SqliteType.Text));
+        link.Parameters.AddWithValue("$now", now);
+        using var remember = Command(connection, transaction, """
+            INSERT OR IGNORE INTO auto_tags (work_id, tag_key, created_at)
+            SELECT $work, $key, $now WHERE EXISTS (SELECT 1 FROM works WHERE id = $work);
+            """);
+        var (pRememberWork, pRememberKey) = (remember.Parameters.Add("$work", SqliteType.Text), remember.Parameters.Add("$key", SqliteType.Text));
+        remember.Parameters.AddWithValue("$now", now);
+
+        var tagIds = new Dictionary<string, string>(StringComparer.Ordinal);
+        var added = 0;
+        foreach (var (workId, names) in tagsByWork)
+        {
+            foreach (var name in names.Select(TagNames.Clean).Where(n => n.Length > 0).DistinctBy(TagNames.Key))
+            {
+                var key = TagNames.Key(name);
+                if (!applied.Add((workId, key)))
+                    continue;
+                if (!tagIds.TryGetValue(key, out var tagId))
+                {
+                    pAlias.Value = key;
+                    if (alias.ExecuteScalar() is string aliased)
+                        tagId = aliased;
+                    else
+                    {
+                        (pId.Value, pName.Value, pKey.Value) = (NewId(), name, key);
+                        tagId = (string)upsert.ExecuteScalar()!;
+                    }
+                    tagIds[key] = tagId;
+                }
+                (pWork.Value, pTag.Value) = (workId, tagId);
+                added += link.ExecuteNonQuery();
+                (pRememberWork.Value, pRememberKey.Value) = (workId, key);
+                remember.ExecuteNonQuery();
+            }
+        }
+        DeleteUnusedTags(connection, transaction);
+        transaction.Commit();
+        return added;
+    }
+
     private static void DeleteUnusedTags(SqliteConnection connection, SqliteTransaction transaction)
     {
         using var orphans = Command(connection, transaction, """
