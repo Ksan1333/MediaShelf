@@ -182,7 +182,17 @@ public sealed partial class ShellViewModel
         var cancel = _aiTagCancel.Token;
         IsAiTagging = true;
         StatusText = $"AI でタグを付けています… 0 / {works.Count:N0}";
-        var progress = new Progress<int>(done => StatusText = $"AI でタグを付けています… {done:N0} / {works.Count:N0}");
+        // 進み具合は遅れて届くことがあるので、終わりの知らせのあとには書かない
+        var progressGate = new object();
+        var finished = false;
+        var progress = new Progress<int>(done =>
+        {
+            lock (progressGate)
+            {
+                if (!finished)
+                    StatusText = $"AI でタグを付けています… {done:N0} / {works.Count:N0}";
+            }
+        });
         var (done, added, failed) = (0, 0, 0);
         string? error = null;
         string? firstFailure = null;
@@ -233,9 +243,13 @@ public sealed partial class ShellViewModel
         }
         var stopped = done < works.Count ? $"（{done:N0} / {works.Count:N0} 件で止めました）" : "";
         var failedText = failed > 0 ? $"・読めない画像 {failed:N0} 件（{firstFailure}）" : "";
-        StatusText = error is not null
-            ? $"AI のモデルを読めませんでした: {error}"
-            : $"AI のタグを {added:N0} 件付けました{failedText}{stopped}";
+        lock (progressGate)
+        {
+            finished = true;
+            StatusText = error is not null
+                ? $"AI のモデルを読めませんでした: {error}"
+                : $"AI のタグを {added:N0} 件付けました{failedText}{stopped}";
+        }
         await RefreshWorksAsync(works.Select(w => w.Id).ToHashSet());
     }
 

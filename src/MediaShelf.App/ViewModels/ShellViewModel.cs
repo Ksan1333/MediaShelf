@@ -1100,8 +1100,27 @@ public sealed partial class ShellViewModel : ObservableObject
             int works = 0, added = 0, missing = 0, issues = 0, skipped = 0, backup = 0;
             foreach (var root in roots)
             {
-                var progress = new Progress<int>(count => StatusText = $"「{root.Root.DisplayName}」を走査中… {count:N0} ファイル");
-                var summary = await Task.Run(() => _library.ScanRoot(root, progress, cancellationToken), cancellationToken);
+                // 進み具合は遅れて届くことがあるので、そのルートを走査し終えたあとには書かない（終わりの知らせを消さない）
+                var gate = new object();
+                var rootDone = false;
+                var progress = new Progress<int>(count =>
+                {
+                    lock (gate)
+                    {
+                        if (!rootDone)
+                            StatusText = $"「{root.Root.DisplayName}」を走査中… {count:N0} ファイル";
+                    }
+                });
+                ScanSummary? summary;
+                try
+                {
+                    summary = await Task.Run(() => _library.ScanRoot(root, progress, cancellationToken), cancellationToken);
+                }
+                finally
+                {
+                    lock (gate)
+                        rootDone = true;
+                }
                 if (summary is null)
                 {
                     skipped++;
