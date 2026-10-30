@@ -1245,13 +1245,47 @@
                         </StackPanel>
                     </Border>
 
+                    <!-- サイドバーの項目（v0.47.0。2026-10-30 ユーザー決定: 設定から自分で項目を足す。絞り方はフォルダー・種類・形式） -->
+                    <Border Style="{StaticResource SettingsCard}">
+                        <StackPanel>
+                            <TextBlock Text="サイドバーの項目" Style="{StaticResource SettingsHeading}" />
+                            <TextBlock FontSize="12" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,10" TextWrapping="Wrap"
+                                       Text="サイドバーの「ライブラリ」に、自分で絞った作品の画面を足します。絞り方はフォルダー・媒体の種類・フォルダーの形式で、組み合わせられます（すべてに合う作品を出します）。新しい形式を作ると、その形式の項目も足します。外しても作品・ファイルには触れません。" />
+                            <TextBlock FontSize="13" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,8" Text="まだ項目はありません。"
+                                       Visibility="{Binding HasNoSidebarItems, Converter={StaticResource BoolToVisibility}}" />
+                            <ItemsControl ItemsSource="{Binding SidebarItemRows}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type vm:SidebarItemRow}">
+                                        <DockPanel Margin="0,0,0,8">
+                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                                <Button Style="{StaticResource GhostButton}" Content="↑" ToolTip="上へ" IsEnabled="{Binding CanMoveUp}"
+                                                        Command="{Binding DataContext.MoveSidebarItemUpCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                                                <Button Style="{StaticResource GhostButton}" Content="↓" ToolTip="下へ" Margin="6,0,0,0" IsEnabled="{Binding CanMoveDown}"
+                                                        Command="{Binding DataContext.MoveSidebarItemDownCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                                                <Button Style="{StaticResource GhostButton}" Content="変える…" Margin="6,0,0,0"
+                                                        Command="{Binding DataContext.EditSidebarItemCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                                                <Button Style="{StaticResource GhostButton}" Content="外す" Margin="6,0,0,0"
+                                                        Command="{Binding DataContext.RemoveSidebarItemCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                                            </StackPanel>
+                                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8FD;" Width="26" VerticalAlignment="Center" Foreground="{StaticResource Accent2Brush}" />
+                                            <TextBlock Text="{Binding Label}" Width="160" VerticalAlignment="Center" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Text="{Binding ConditionText}" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis"
+                                                       ToolTip="{Binding ConditionText}" />
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <Button HorizontalAlignment="Left" Style="{StaticResource GhostButton}" Content="項目を足す…" Margin="0,4,0,0"
+                                    Command="{Binding NewSidebarItemCommand}" />
+                        </StackPanel>
+                    </Border>
+
                     <!-- フォルダーの形式（v0.44.0） -->
                     <Border Style="{StaticResource SettingsCard}">
                         <StackPanel>
                             <TextBlock Text="フォルダーの形式" Style="{StaticResource SettingsHeading}" />
                             <TextBlock FontSize="12" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,10" TextWrapping="Wrap"
-                                       Text="フォルダー画面でフォルダーを右クリック →「形式」で選ぶと、中の作品のまとめ方が変わります（中のフォルダーも受け継ぎます）。用意した形式: ファンサイト（投稿ごと）＝「2024-08-11_タイトル_0.jpg」のように名前の最後に番号の付いたファイルを、番号を除いた名前ごとに 1 作品にし、投稿ごとのフォルダーはフォルダーで 1 作品にします。「サイドバーに出す」を入れると、その形式のフォルダーにある作品だけの画面を、サイドバーの「ライブラリ」に足します（名前は変えられます）。ファイルには触れません。" />
-                            <!-- v0.46.0: 用意した形式も含めて並べ、サイドバーに出すかを選ぶ -->
+                                       Text="フォルダー画面でフォルダーを右クリック →「形式」で選ぶと、中の作品のまとめ方が変わります（中のフォルダーも受け継ぎます）。用意した形式: ファンサイト（投稿ごと）＝「2024-08-11_タイトル_0.jpg」のように名前の最後に番号の付いたファイルを、番号を除いた名前ごとに 1 作品にし、投稿ごとのフォルダーはフォルダーで 1 作品にします。その形式の作品だけを見るには、上の「サイドバーの項目」で形式を選んで足します（新しく作った形式は自動で足します）。ファイルには触れません。" />
                             <ItemsControl ItemsSource="{Binding FolderFormatRows}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate DataType="{x:Type vm:FolderFormatRow}">
@@ -1260,12 +1294,6 @@
                                                     Visibility="{Binding CanDelete, Converter={StaticResource BoolToVisibility}}"
                                                     Command="{Binding DataContext.DeleteFolderFormatCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                     CommandParameter="{Binding}" />
-                                            <TextBox DockPanel.Dock="Right" Width="140" Margin="8,0,0,0" Padding="8,4" VerticalAlignment="Center"
-                                                     Text="{Binding SidebarLabel}" ToolTip="サイドバーに出す名前（入力を終えると変わる）"
-                                                     Visibility="{Binding ShowInSidebar, Converter={StaticResource BoolToVisibility}}"
-                                                     Background="{StaticResource Surface3Brush}" BorderBrush="{StaticResource BorderBrush}"
-                                                     Foreground="{StaticResource TextBrush}" CaretBrush="{StaticResource TextBrush}" SelectionBrush="{StaticResource AccentBrush}" />
-                                            <CheckBox DockPanel.Dock="Right" VerticalAlignment="Center" Content="サイドバーに出す" IsChecked="{Binding ShowInSidebar}" />
                                             <TextBlock Text="{Binding Name}" Width="200" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                                             <TextBlock Text="{Binding TemplateText}" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis" />
                                         </DockPanel>

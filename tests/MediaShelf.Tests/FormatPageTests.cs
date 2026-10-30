@@ -2,6 +2,7 @@ using System.IO;
 using MediaShelf.App.Services;
 using MediaShelf.App.ViewModels;
 using MediaShelf.Core.Catalog;
+using MediaShelf.Core.Model;
 using MediaShelf.Core.Platform;
 using MediaShelf.Data;
 using MediaShelf.Scanning;
@@ -9,7 +10,7 @@ using MediaShelf.Scanning;
 namespace MediaShelf.Tests;
 
 /// <summary>
-/// v0.46.0: 形式の画面（2026-10-30 ユーザー希望: ファンサイトから落としたものだけを見る画面をサイドバーに。自分の形式も設定から足せるように一般化）と、
+/// v0.46.0 / v0.47.0: サイドバーの項目（v0.47.0 から設定で自分で足す。絞り方はフォルダー・種類・形式。新しい形式も足す。v0.46.0 は 2026-10-30 ユーザー希望: ファンサイトから落としたものだけを見る画面をサイドバーに。自分の形式も設定から足せるように一般化）と、
 /// ガイドの「初期設定の手伝い」が押しても何も起きなかった不具合。ファイル名はすべて架空。
 /// </summary>
 public sealed class FormatPageTests : IDisposable
@@ -27,84 +28,144 @@ public sealed class FormatPageTests : IDisposable
 
     public void Dispose() => _temp.Dispose();
 
-    private ShellViewModel Shell() =>
-        new(_library, new NullOpener(), new NullDialogs(), settings: new ViewSettingsStore(_temp.Combine("data", "settings.json")));
+    private ShellViewModel Shell(IDialogService? dialogs = null) =>
+        new(_library, new NullOpener(), dialogs ?? new NullDialogs(), settings: new ViewSettingsStore(_temp.Combine("data", "settings.json")));
 
     private static IReadOnlyList<string> Labels(ShellViewModel shell) => shell.NavItems.Select(n => n.Label).ToList();
 
-    [Fact]
-    public void FormatPage_ShowsOnlyWorksOfThatFormat_AndIsSavedInTheSettings()
+    /// <summary>架空のライブラリ: ファンサイトの形式のフォルダー（投稿 2 件）、マンガ 2 冊（作者 A・B）、動画 1 本。</summary>
+    private void Library()
     {
         var rootPath = _temp.Combine("E", "Library");
         _volumes.Set("vol-e", _temp.Combine("E"));
         Write(rootPath, @"5_fan\架空作者A\2024-08-11_架空の投稿_0.jpg");
         Write(rootPath, @"5_fan\架空作者A\2024-08-11_架空の投稿_1.jpg");
         Write(rootPath, @"5_fan\架空作者B\架空の投稿フォルダー\a.jpg");
+        Write(rootPath, @"30_manga\架空作者A\架空のまんが 第1巻.zip");
+        Write(rootPath, @"30_manga\架空作者B\別のまんが 第1巻.zip");
         Write(rootPath, @"10_video\架空の動画.mp4");
         var root = _library.AddRoot(rootPath).Root!;
         _library.SetFolderSetting(new FolderSetting(root.Id, "5_fan", null, null, FormatId: FolderFormats.FanPostsId));
         _library.ScanRoot(Assert.Single(_library.GetRoots()));
+    }
 
-        var shell = Shell();
+    [Fact]
+    public void SidebarItems_AreAddedFromTheSettings_FilterWorks_AndAreSaved()
+    {
+        Library();
+        var dialogs = new SidebarDialogs();
+        var shell = Shell(dialogs);
         shell.Reload();
-        Assert.DoesNotContain(shell.NavItems, n => n.IsFormatPage); // 既定では出さない
+        Assert.DoesNotContain(shell.NavItems, n => n.IsCustom); // 既定では何も足さない
+        Assert.True(shell.HasNoSidebarItems);
 
-        // 設定の「サイドバーに出す」: 既定の名前「ファン」で「画像」のすぐあとに出る
-        var fan = shell.FolderFormatRows.Single(r => r.Format.Id == FolderFormats.FanPostsId);
-        Assert.False(fan.CanDelete);
-        fan.ShowInSidebar = true;
-        var labels = Labels(shell);
-        Assert.Equal(labels.ToList().IndexOf("画像") + 1, labels.ToList().IndexOf("ファン"));
-        var page = shell.NavItems.Single(n => n.IsFormatPage);
-        Assert.Equal("ライブラリ", page.Section);
-
-        shell.SelectedNav = page;
-        Assert.Equal(2, shell.Works.Count); // 投稿 2 件だけ（動画は出ない）
+        // 「項目を足す…」: 形式で絞る
+        dialogs.Next = new SidebarItemRequest("ファン", null, [], FolderFormats.FanPostsId);
+        shell.NewSidebarItemCommand.Execute(null);
+        var labels = Labels(shell).ToList();
+        Assert.Equal(labels.IndexOf("画像") + 1, labels.IndexOf("ファン"));
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "ファン");
+        Assert.Equal(2, shell.Works.Count);
         Assert.All(shell.Works, w => Assert.StartsWith(@"5_fan\", w.Work.SourcePath, StringComparison.Ordinal));
 
-        // 名前を変える。ほかの画面と同じ名前・空は拒んで元のまま
-        shell.FolderFormatRows.Single(r => r.Format.Id == FolderFormats.FanPostsId).SidebarLabel = "設定";
-        Assert.Contains("もうあります", shell.StatusText);
-        shell.FolderFormatRows.Single(r => r.Format.Id == FolderFormats.FanPostsId).SidebarLabel = " ";
-        Assert.Equal("ファン", shell.NavItems.Single(n => n.IsFormatPage).Label);
-        shell.FolderFormatRows.Single(r => r.Format.Id == FolderFormats.FanPostsId).SidebarLabel = "ファンサイト";
-        Assert.Equal("ファンサイト", shell.SelectedNav.Label); // 開いていた画面のまま名前が変わる
+        // フォルダー（場所で選ぶ）＋種類で絞る
+        dialogs.Next = new SidebarItemRequest("作者Aのマンガ", _temp.Combine("E", "Library", "30_manga", "架空作者A"), [MediaKind.Manga], null);
+        shell.NewSidebarItemCommand.Execute(null);
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "作者Aのマンガ");
+        Assert.Equal("架空のまんが 第1巻", Assert.Single(shell.Works).Title);
+        var row = shell.SidebarItemRows.Single(r => r.Label == "作者Aのマンガ");
+        Assert.Equal(@"フォルダー: Library\30_manga\架空作者A ・ 種類: マンガ", row.ConditionText);
+        Assert.False(row.CanMoveDown);
+
+        // 種類だけ（フォルダーも形式も問わない）
+        dialogs.Next = new SidebarItemRequest("動画だけ", null, [MediaKind.Video], null);
+        shell.NewSidebarItemCommand.Execute(null);
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "動画だけ");
+        Assert.Single(shell.Works);
+
+        // 並べ替え: 上へ → サイドバーの順も変わる
+        shell.MoveSidebarItemUpCommand.Execute(shell.SidebarItemRows.Single(r => r.Label == "動画だけ"));
+        Assert.Equal(["ファン", "動画だけ", "作者Aのマンガ"], shell.NavItems.Where(n => n.IsCustom).Select(n => n.Label));
+
+        // 変える…: 名前と絞り方。開いていた画面はそのまま
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "作者Aのマンガ");
+        dialogs.Next = new SidebarItemRequest("マンガ全部", _temp.Combine("E", "Library", "30_manga"), [MediaKind.Manga], null);
+        shell.EditSidebarItemCommand.Execute(shell.SidebarItemRows.Single(r => r.Label == "作者Aのマンガ"));
+        Assert.Equal("マンガ全部", shell.SelectedNav.Label);
         Assert.Equal(2, shell.Works.Count);
+        Assert.Equal(@"Library\30_manga\架空作者A", dialogs.LastInitial?.FolderPath is { } p ? Path.GetRelativePath(_temp.Combine("E"), p) : null);
 
-        // 次の起動でも出る
-        var again = Shell();
+        // 次の起動でも同じ並び・同じ絞り方
+        var again = Shell(new SidebarDialogs());
         again.Reload();
-        Assert.Equal("ファンサイト", again.NavItems.Single(n => n.IsFormatPage).Label);
+        Assert.Equal(["ファン", "動画だけ", "マンガ全部"], again.NavItems.Where(n => n.IsCustom).Select(n => n.Label));
+        again.SelectedNav = again.NavItems.Single(n => n.Label == "マンガ全部");
+        Assert.Equal(2, again.Works.Count);
 
-        // 外すと消え、開いていたら「すべて」に戻る
-        shell.FolderFormatRows.Single(r => r.Format.Id == FolderFormats.FanPostsId).ShowInSidebar = false;
-        Assert.DoesNotContain(shell.NavItems, n => n.IsFormatPage);
+        // 外す: 開いていたら「すべて」に戻る
+        shell.RemoveSidebarItemCommand.Execute(shell.SidebarItemRows.Single(r => r.Label == "マンガ全部"));
+        Assert.DoesNotContain(shell.NavItems, n => n.Label == "マンガ全部");
         Assert.Equal("すべて", shell.SelectedNav.Label);
     }
 
     [Fact]
-    public void FormatPage_ForAOwnFormat_HasAnEmptyHint_AndGoesAwayWithTheFormat()
+    public void SidebarItem_Input_IsChecked()
     {
-        var (format, _) = _library.AddFolderFormat("架空の形式", ["{タイトル}_{番号}"]);
-        var shell = Shell();
+        Library();
+        var shell = Shell(new SidebarDialogs());
         shell.Reload();
-        _volumes.Set("vol-e", _temp.Combine("E"));
-        Write(_temp.Combine("E", "Library"), @"10_video\架空の動画.mp4");
-        _library.AddRoot(_temp.Combine("E", "Library"));
-        _library.ScanRoot(Assert.Single(_library.GetRoots()));
-        shell.Reload();
+        string? Error(SidebarItemRequest r) => shell.ValidateSidebarItem(r, null).Error;
 
-        var row = shell.FolderFormatRows.Single(r => r.Format.Id == format!.Id);
-        Assert.True(row.CanDelete);
-        row.ShowInSidebar = true;
+        Assert.Contains("名前", Error(new(" ", null, [MediaKind.Video], null)));
+        Assert.Contains("もうあります", Error(new("設定", null, [MediaKind.Video], null))); // ほかの項目と同じ名前
+        Assert.Contains("1 つ以上", Error(new("何も選ばない", null, [], null)));
+        Assert.Contains("ルート", Error(new("外のフォルダー", _temp.Combine("F", "ほか"), [], null)));
+        Assert.Contains("ルート", Error(new("相対パス", "30_manga", [], null)));
+        Assert.Null(Error(new("ルート全体", _temp.Combine("E", "Library"), [], null)));
+        Assert.Null(Error(new("ファン", null, [], FolderFormats.FanPostsId)));
+    }
+
+    [Fact]
+    public void NewFormat_IsAddedToTheSidebar_AndGoesAwayWithTheFormat_AndOldSettingsMove() => OnUiThread(async () =>
+    {
+        Library();
+        // v0.46.0 の設定（形式の画面）は、同じ名前の項目に移る
+        new ViewSettingsStore(_temp.Combine("data", "settings.json")).Save(new ViewSettings(SidebarFormats: [new(FolderFormats.FanPostsId, "ファン")]));
+        var dialogs = new SidebarDialogs { Texts = new(["{タイトル}_{番号}", "架空の形式"]) };
+        var shell = Shell(dialogs);
+        shell.Reload();
+        Assert.Equal("ファン", Assert.Single(shell.NavItems, n => n.IsCustom).Label);
+
+        // 新しい形式を作ると、その形式の項目も足す（2026-10-30 ユーザー決定）
+        await shell.CreateFolderFormatCommand.ExecuteAsync(null);
+        Assert.Equal(["ファン", "架空の形式"], shell.NavItems.Where(n => n.IsCustom).Select(n => n.Label));
+        Assert.Contains("サイドバーに「架空の形式」を足しました", shell.StatusText);
         shell.SelectedNav = shell.NavItems.Single(n => n.Label == "架空の形式");
         Assert.True(shell.ShowEmpty);
-        Assert.Contains("形式を付けたフォルダーがありません", shell.EmptyMessage);
+        Assert.Contains("合う作品はまだありません（形式: 架空の形式）", shell.EmptyMessage);
 
-        // 形式を消すと、サイドバーの画面も出なくなる
-        _library.DeleteFolderFormat(format!);
-        shell.Reload();
-        Assert.DoesNotContain(shell.NavItems, n => n.IsFormatPage);
+        // 形式を消すと、その項目も外す
+        dialogs.ConfirmResult = true;
+        await shell.DeleteFolderFormatCommand.ExecuteAsync(shell.FolderFormatRows.Single(r => r.Name == "架空の形式"));
+        Assert.Equal(["ファン"], shell.NavItems.Where(n => n.IsCustom).Select(n => n.Label));
+    });
+
+    /// <summary>アプリと同じく、画面のスレッド（await のあとも同じスレッドに戻る）で動かす。サイドバーの一覧はそのスレッドでしか変えられない。</summary>
+    private static void OnUiThread(Func<Task> body)
+    {
+        Exception? error = null;
+        var thread = new Thread(() =>
+        {
+            SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext());
+            var frame = new System.Windows.Threading.DispatcherFrame();
+            body().ContinueWith(t => { error = t.Exception?.GetBaseException(); frame.Continue = false; }, TaskScheduler.FromCurrentSynchronizationContext());
+            System.Windows.Threading.Dispatcher.PushFrame(frame);
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+        if (error is not null)
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error).Throw();
     }
 
     [Fact]
@@ -126,6 +187,14 @@ public sealed class FormatPageTests : IDisposable
     {
         var path = Path.Combine(root, relative);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        if (path.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+        {
+            // マンガ: 画像の入った ZIP
+            using var zip = System.IO.Compression.ZipFile.Open(path, System.IO.Compression.ZipArchiveMode.Create);
+            using var entry = zip.CreateEntry("001.jpg").Open();
+            entry.Write([1, 2, 3]);
+            return;
+        }
         File.WriteAllBytes(path, [1, 2, 3, (byte)relative.Length]);
     }
 
@@ -134,6 +203,34 @@ public sealed class FormatPageTests : IDisposable
         public OpenResult Open(string fullPath) => OpenResult.Opened;
 
         public OpenResult Reveal(string fullPath) => OpenResult.Opened;
+    }
+
+    private sealed class SidebarDialogs : IDialogService
+    {
+        public SidebarItemRequest? Next { get; set; }
+
+        public SidebarItemRequest? LastInitial { get; private set; }
+
+        public Queue<string> Texts { get; init; } = [];
+
+        public bool ConfirmResult { get; set; }
+
+        public string? PickFolder(string title) => null;
+
+        public string? PromptRename(string heading, string currentName, string? extension, Func<string, RenamePreview> preview) => null;
+
+        public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText) => ConfirmResult;
+
+        public string? PromptText(string heading, string message, string initial, string confirmText,
+            IReadOnlyList<string> suggestions, Func<string, string?> validate) => Texts.TryDequeue(out var text) ? text : null;
+
+        public SidebarItemRequest? EditSidebarItem(string heading, SidebarItemRequest initial, IReadOnlyList<FolderFormat> formats,
+            Func<SidebarItemRequest, string?> validate)
+        {
+            LastInitial = initial;
+            Assert.Null(Next is null ? null : validate(Next)); // 画面の検査を通る入力だけを渡す
+            return Next;
+        }
     }
 
     private sealed class NullDialogs : IDialogService

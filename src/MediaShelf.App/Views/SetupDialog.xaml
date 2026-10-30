@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="初期設定の手伝い" Width="600" SizeToContent="Height" ResizeMode="NoResize"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
-        Background="{DynamicResource SurfaceBrush}" FontSize="14"
+        Background="{DynamicResource Surface2Brush}" FontSize="14"
         FontFamily="{DynamicResource UiFont}" Foreground="{DynamicResource TextBrush}">
     <!-- 初期設定の手伝い（§5.14。v0.42.0。仮 UI）: ライブラリのフォルダー・推奨構成（F-A）のフォルダー・受信箱・年齢区分の既定・バックアップ先。入力ごとに検査して理由を出す -->
     <Window.Resources>
@@ -13,9 +13,9 @@
             </ResourceDictionary.MergedDictionaries>
             <Style x:Key="FieldLabel" TargetType="TextBlock">
                 <Setter Property="Margin" Value="0,16,0,6" />
-                <Setter Property="FontSize" Value="12" />
+                <Setter Property="FontSize" Value="13" />
                 <Setter Property="FontWeight" Value="SemiBold" />
-                <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
                 <Setter Property="TextWrapping" Value="Wrap" />
             </Style>
             <Style x:Key="Field" TargetType="TextBox">
@@ -36,12 +36,12 @@
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="ListBoxItem">
-                            <Border x:Name="Bd" Margin="0,0,6,0" Background="{StaticResource Surface2Brush}" Padding="14,6" CornerRadius="6">
+                            <Border x:Name="Bd" Margin="0,0,6,0" Background="{StaticResource Surface3Brush}" Padding="14,6" CornerRadius="6">
                                 <ContentPresenter />
                             </Border>
                             <ControlTemplate.Triggers>
                                 <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="Bd" Property="Background" Value="{StaticResource Surface3Brush}" />
+                                    <Setter TargetName="Bd" Property="Background" Value="{StaticResource AccentSoftBrush}" />
                                 </Trigger>
                                 <Trigger Property="IsSelected" Value="True">
                                     <Setter TargetName="Bd" Property="Background" Value="{StaticResource AccentBrush}" />
@@ -56,13 +56,13 @@
     </Window.Resources>
     <StackPanel Margin="24,20,24,20">
         <TextBlock FontSize="18" FontWeight="SemiBold" Text="初期設定の手伝い" />
-        <TextBlock Margin="0,6,0,0" FontSize="13" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}"
+        <TextBlock Margin="0,6,0,0" FontSize="13" TextWrapping="Wrap" Foreground="{StaticResource TextBrush}" Opacity="0.85"
                    Text="作品を入れるフォルダーをライブラリに登録します。すでにあるフォルダーとファイルはそのまま使い、名前も場所も変えません。" />
 
         <TextBlock Style="{StaticResource FieldLabel}" Text="ライブラリのフォルダー（ドライブの中の、作品を入れるフォルダー）" />
         <DockPanel>
             <Button DockPanel.Dock="Right" Margin="8,0,0,0" Style="{StaticResource GhostButton}" Content="参照…" Click="OnBrowseLibrary" />
-            <Border CornerRadius="8" Background="{StaticResource Surface2Brush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
+            <Border CornerRadius="8" Background="{StaticResource BgBrush}" BorderBrush="{StaticResource MutedBrush}" BorderThickness="1">
                 <TextBox x:Name="LibraryBox" Style="{StaticResource Field}" TextChanged="OnChanged" />
             </Border>
         </DockPanel>
@@ -84,7 +84,7 @@
         <TextBlock Style="{StaticResource FieldLabel}" Text="バックアップ先（任意。ライブラリと同じ構成で、別のドライブに置くフォルダー）" />
         <DockPanel>
             <Button DockPanel.Dock="Right" Margin="8,0,0,0" Style="{StaticResource GhostButton}" Content="参照…" Click="OnBrowseBackup" />
-            <Border CornerRadius="8" Background="{StaticResource Surface2Brush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
+            <Border CornerRadius="8" Background="{StaticResource BgBrush}" BorderBrush="{StaticResource MutedBrush}" BorderThickness="1">
                 <TextBox x:Name="BackupBox" Style="{StaticResource Field}" TextChanged="OnChanged" />
             </Border>
         </DockPanel>

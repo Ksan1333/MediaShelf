@@ -155,7 +155,7 @@ public static class SnapshotScenario
             {
                 "rename" => new SnapshotDialogs("星見サークル; 夜明けの記録 完全版"),
                 "rename-error" => new SnapshotDialogs("ABC-123 架空の品番作品 (1)"), // 同じフォルダーにある名前（上書きしない）
-                "delete" or "tags" or "game-exe" or "zip-extract" or "revert-name" or "setup" or "practice" or "practice-structure" or "practice-keep" or "plan-practice" => new SnapshotDialogs(null),
+                "delete" or "tags" or "game-exe" or "zip-extract" or "revert-name" or "setup" or "practice" or "practice-structure" or "practice-keep" or "plan-practice" or "sidebar-item" => new SnapshotDialogs(null),
                 "practice-done" => new SnapshotDialogs(null) { PreparePractice = PracticeAllSteps }, // 受信箱の練習を 4 段とも済ませた見本（v0.43.0。v0.45.0 から章ごと）
                 "plan-practice-stopped" => new SnapshotDialogs(null) { PreparePlanPractice = p => { foreach (var key in new[] { 1, 2, 3 }) p.PlanCommand.Execute(key); } }, // 3 件を積み、1 件が止められた見本
                 "plan-practice-done" => new SnapshotDialogs(null) { PreparePlanPractice = PlanPracticeAllSteps }, // 整理の練習を 3 段とも済ませた見本（v0.45.0）
@@ -181,9 +181,12 @@ public static class SnapshotScenario
             shell.FavoritesOnly = options.FavoritesOnly;
             if (options.Tag is { } tag)
                 shell.IncludeTag(tag);
-            // 形式の画面の見本（v0.46.0）: ファンサイトの形式をサイドバーに出す
-            if (options.Page == "ファン" || options.Page == "設定")
-                shell.FolderFormatRows.Single(r => r.Format.Id == FolderFormats.FanPostsId).ShowInSidebar = true;
+            // サイドバーの項目の見本（v0.47.0）: ファンサイトの形式と、フォルダー＋種類で絞った項目
+            if (options.Page is "ファン" or "設定" && library.GetRoots().FirstOrDefault() is { } sidebarRoot)
+            {
+                shell.AddSidebarItem(new SidebarEntry(ShellViewModel.NewSidebarId(), "ファン", FormatId: FolderFormats.FanPostsId));
+                shell.AddSidebarItem(new SidebarEntry(ShellViewModel.NewSidebarId(), "マンガの棚", RootId: sidebarRoot.Root.Id, Folder: "30_manga", Kinds: [MediaKind.Manga]));
+            }
             if (options.Page is { } page)
             {
                 shell.SelectedNav = shell.NavItems.FirstOrDefault(n => n.Label == page)
@@ -466,6 +469,7 @@ public static class SnapshotScenario
             "practice" or "practice-done" => Run(shell.OpenPracticeCommand, "受信箱"),
             "practice-structure" => Run(shell.OpenPracticeCommand, "構成"),
             "practice-keep" => Run(shell.OpenPracticeCommand, "保管"),
+            "sidebar-item" => Run(shell.NewSidebarItemCommand),
             "plan-practice" or "plan-practice-stopped" or "plan-practice-done" => Run(shell.OpenPracticeCommand, "整理"),
             _ => shell.RenameCommand.ExecuteAsync(row),
         };

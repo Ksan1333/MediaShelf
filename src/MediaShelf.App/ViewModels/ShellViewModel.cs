@@ -21,10 +21,10 @@ namespace MediaShelf.App.ViewModels;
 /// Section ごとに見出しを付けて表示する（空の Section は見出しなし）。IsFolderBrowser はフォルダー画面（エクスプローラーと同じ操作で行き来する）。
 /// </summary>
 public sealed record NavItem(string Section, string Label, string Glyph, Func<WorkSummary, bool>? Filter, bool IsFolderBrowser = false,
-    string? Description = null, string? FormatId = null)
+    string? Description = null, SidebarEntry? Custom = null)
 {
-    /// <summary>フォルダーの形式の画面（v0.46.0）: その形式のフォルダーにある作品だけを出す。設定で足す。</summary>
-    public bool IsFormatPage => FormatId is not null;
+    /// <summary>設定で足した項目（v0.47.0。v0.46.0 の形式の画面を一般化）: 絞り方に合う作品だけを出す。</summary>
+    public bool IsCustom => Custom is not null;
 
     /// <summary>作品の一覧を出す画面か（それ以外は設定画面・準備中の画面）。</summary>
     public bool IsGallery => Filter is not null;
@@ -149,8 +149,7 @@ public sealed partial class ShellViewModel : ObservableObject
         ClickToPreview = view.ClickToPreview;
         AutoNextWork = view.AutoNextWork;
         AutoTagging = view.AutoTags;
-        _sidebarFormats.AddRange(view.SidebarFormats ?? []);
-        ApplySidebarFormats();
+        LoadSidebarItems(view);
         _autoTagsReady = true;
         _namingRules = NamingRules.From(view.NamingTemplates, view.CustomNamingRules);
         foreach (var rule in _namingRules.Custom)
@@ -168,7 +167,7 @@ public sealed partial class ShellViewModel : ObservableObject
 
     private readonly ObservableCollection<NavItem> _nav;
 
-    /// <summary>サイドバーの項目（v0.46.0 から、設定で足したフォルダーの形式の画面も入る）。</summary>
+    /// <summary>サイドバーの項目（v0.47.0 から、設定で足した項目も入る）。</summary>
     public IReadOnlyList<NavItem> NavItems => _nav;
 
     /// <summary>サイドバー用（セクションごとにまとめたもの）。</summary>
@@ -346,7 +345,7 @@ public sealed partial class ShellViewModel : ObservableObject
             TranslateTitles: TranslateTitles, TranslationDictionary: TranslationDictionaryText.Length > 0 ? TranslationDictionaryText : null,
             AiKind: AiKind, AiUrl: AiUrl, AiModel: AiModel.Length > 0 ? AiModel : null, AutoNextWork: AutoNextWork,
             ReaderSlideshowSeconds: _readerOptions.SlideshowSeconds, AutoTags: AutoTagging, GuideSeen: _guideSeen,
-            SidebarFormats: _sidebarFormats.Count > 0 ? [.. _sidebarFormats] : null));
+            SidebarItems: _sidebarItems.Count > 0 ? [.. _sidebarItems] : null));
 
     // ---- 並べ替え（§5.3） ----
 
@@ -512,8 +511,8 @@ public sealed partial class ShellViewModel : ObservableObject
             ? _allWorks.Any(w => w.Policy.Handling == FolderHandling.Inbox)
                 ? "受信箱は空です。新しく増えた作品はすべて確認しました。"
                 : "受信箱のフォルダーがありません。フォルダー画面でフォルダーを右クリックし、「扱い › 受信箱」を選んでください。"
-            : SelectedNav is { IsFormatPage: true } format && !_allWorks.Any(w => w.Policy.FormatId == format.FormatId)
-                ? $"「{format.Label}」の形式を付けたフォルダーがありません。フォルダー画面でフォルダーを右クリックし、「形式」で選んでください。"
+            : SelectedNav is { Custom: { } custom, Filter: { } filter } && !_allWorks.Any(filter)
+                ? $"「{custom.Label}」に合う作品はまだありません（{SidebarConditionText(custom)}）。設定の「サイドバーの項目」で絞り方を変えられます。"
                 : "条件に合う作品はありません。";
 
     partial void OnSelectedNavChanged(NavItem value)
@@ -795,6 +794,7 @@ public sealed partial class ShellViewModel : ObservableObject
         }
         RefreshTagFilters();
         BuildPresetRows();
+        OnPropertyChanged(nameof(SidebarItemRows)); // ルートの名前を出すので、ルートを読んだあと
         ApplyFilter();
         UpdateCustomNamingWarnings();
         if (IsPlanPage)

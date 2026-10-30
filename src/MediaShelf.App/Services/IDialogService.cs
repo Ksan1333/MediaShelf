@@ -54,7 +54,14 @@ public interface IDialogService
 
     /// <summary>ガイド 6 章「整理の画面」の練習（v0.45.0）。閉じるまで待つ。</summary>
     void ShowPlanPractice(PlanPracticeViewModel practice) { }
+
+    /// <summary>サイドバーの項目の名前と絞り方（v0.47.0）。validate が理由を返す間は決められない。キャンセルは null。</summary>
+    SidebarItemRequest? EditSidebarItem(string heading, SidebarItemRequest initial, IReadOnlyList<FolderFormat> formats,
+        Func<SidebarItemRequest, string?> validate) => null;
 }
+
+/// <summary>サイドバーの項目の入力（v0.47.0）。FolderPath はフォルダーの場所（なしは null）、Kinds が空なら種類を問わない、FormatId は形式（なしは null）。</summary>
+public sealed record SidebarItemRequest(string Label, string? FolderPath, IReadOnlyList<MediaShelf.Core.Model.MediaKind> Kinds, string? FormatId);
 
 public sealed class WpfDialogService : IDialogService
 {
@@ -114,4 +121,11 @@ public sealed class WpfDialogService : IDialogService
 
     public void ShowPlanPractice(PlanPracticeViewModel practice) =>
         new PlanPracticeWindow(practice) { Owner = Application.Current?.MainWindow }.ShowDialog();
+
+    public SidebarItemRequest? EditSidebarItem(string heading, SidebarItemRequest initial, IReadOnlyList<FolderFormat> formats,
+        Func<SidebarItemRequest, string?> validate)
+    {
+        var dialog = new SidebarItemDialog(heading, initial, formats, validate) { Owner = Application.Current?.MainWindow };
+        return dialog.ShowDialog() == true ? dialog.Value : null;
+    }
 }

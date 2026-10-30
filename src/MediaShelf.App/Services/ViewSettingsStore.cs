@@ -33,7 +33,7 @@ public enum BlurStrength { Weak, Medium, Strong }
 /// ビューア（v0.31.0）: ReaderSlideshowSeconds はスライドショーの間隔（3 / 5 / 10 秒）。
 /// タグ（v0.40.0）: AutoTags は走査のときに自動でタグを付ける（既定は付ける。2026-10-30 ユーザー決定）。
 /// ガイド（v0.42.0）: GuideSeen ははじめての起動でガイドを出したか（出したら次からは出さない）。
-/// サイドバーの形式（v0.46.0）: SidebarFormats はサイドバーに画面を出すフォルダーの形式（形式の ID と、サイドバーに出す名前。並びはこの順）。
+/// サイドバーの項目（v0.47.0）: SidebarItems は設定で足したサイドバーの項目（名前と絞り方。並びはこの順）。SidebarFormats は v0.46.0 の形式の画面で、読み込むときに SidebarItems へ移す。
 /// 古い設定ファイルに無い項目は既定値になる。
 /// </summary>
 public sealed record ViewSettings(
@@ -69,7 +69,8 @@ public sealed record ViewSettings(
     int ReaderSlideshowSeconds = 5,
     bool AutoTags = true,
     bool GuideSeen = false,
-    List<SidebarFormat>? SidebarFormats = null)
+    List<SidebarFormat>? SidebarFormats = null,
+    List<SidebarEntry>? SidebarItems = null)
 {
     /// <summary>
     /// 1: 「おまかせ」のグループを足した版（v0.14.0）。それより前の設定ファイルの「なし」は、
@@ -80,6 +81,15 @@ public sealed record ViewSettings(
 
 /// <summary>サイドバーに出すフォルダーの形式（v0.46.0）。</summary>
 public sealed record SidebarFormat(string FormatId, string Label);
+
+/// <summary>
+/// 設定で足したサイドバーの項目（v0.47.0。2026-10-30 ユーザー決定: ファンに限らず、設定から自分で項目を足す。絞り方はフォルダー・媒体の種類・フォルダーの形式）。
+/// 絞り方は組み合わせられる（すべてに合う作品を出す）。Folder はルートの中の相対パス（空ならルート全体）。Kinds が空なら種類を問わない。
+/// </summary>
+public sealed record SidebarEntry(string Id, string Label, string? FormatId = null, string? RootId = null, string? Folder = null, List<MediaKind>? Kinds = null)
+{
+    public bool HasCondition => FormatId is not null || RootId is not null || Kinds is { Count: > 0 };
+}
 
 /// <summary>表示設定を JSON ファイルに保存する。読めない・壊れている場合は既定値を使う。</summary>
 public sealed class ViewSettingsStore(string path)

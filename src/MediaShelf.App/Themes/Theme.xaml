@@ -56,8 +56,10 @@
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="Bd" Property="Opacity" Value="0.88" />
                         </Trigger>
+                        <!-- 押せないとき: 薄くした紫の上の薄い文字は読みにくい（2026-10-30 ユーザー指摘）ので、灰色の地にはっきりした文字 -->
                         <Trigger Property="IsEnabled" Value="False">
-                            <Setter TargetName="Bd" Property="Opacity" Value="0.4" />
+                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource Surface3Brush}" />
+                            <Setter Property="Foreground" Value="#FFC9C5D9" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
