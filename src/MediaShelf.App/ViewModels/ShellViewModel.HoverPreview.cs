@@ -35,11 +35,11 @@ public sealed partial class ShellViewModel
         var blur = row.IsBlurred && !RevealOnHover ? row.BlurRadius : 0;
         var roots = _roots;
         HoverPreviewViewModel preview;
-        if (work.Kind == MediaKind.Manga || IsImageFile(work))
+        if (work.Kind == MediaKind.Manga || IsImageFile(work) || IsImageSet(work))
         {
             var (source, error) = await Task.Run<(IPageSource?, string?)>(() =>
             {
-                if (work.Kind == MediaKind.Manga)
+                if (work.Kind == MediaKind.Manga || IsImageSet(work))
                     return _library.OpenBook(work, roots);
                 return _library.FullPathOf(work, roots) is { } path && File.Exists(path)
                     ? (new FilePageSource([path], [title]), null)

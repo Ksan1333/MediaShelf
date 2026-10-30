@@ -180,6 +180,21 @@ public static class DemoLibrary
         Image(root, MusicFolder + @"\架空アーティスト\架空アルバム\cover.jpg", 400, 400, 21);
     }
 
+    /// <summary>フォルダーの形式の見本の場所（v0.44.0。画面書き出しで使う。テストの架空ライブラリには入れない）。</summary>
+    public const string FanFolder = "65_fan";
+
+    /// <summary>ファンサイトから落とした形の架空の投稿（名前の最後に番号の付いた画像が並ぶ作者のフォルダーと、投稿ごとのフォルダー）を足す。</summary>
+    public static void AddFanPosts(string root)
+    {
+        for (var i = 0; i < 4; i++)
+            Image(root, FanFolder + $@"\架空作者C\2024-08-11_架空の夏の投稿_{i}.jpg", 600, 800, 40 + i);
+        for (var i = 0; i < 3; i++)
+            Image(root, FanFolder + $@"\架空作者C\2024-09-01_架空の秋の投稿_{i}.png", 800, 600, 50 + i);
+        File(root, FanFolder + @"\架空作者C\2024-09-01_架空の秋の投稿.txt", 200);
+        for (var i = 0; i < 2; i++)
+            Image(root, FanFolder + $@"\架空作者D\架空の冬の投稿\{i + 1:00}.jpg", 700, 700, 60 + i);
+    }
+
     /// <summary>翻訳の見本（v0.26.0）: 架空の外国語の題の動画（中身は再生しないダミー）。</summary>
     public static void AddForeignTitles(string root)
     {

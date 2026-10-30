@@ -54,6 +54,7 @@ public sealed class FolderItem(FolderLocation location, string name, int count, 
         Policy.Handling == FolderHandling.Organize ? "" : HandlingText(Policy.Handling),
         Policy.AgeRating == AgeRating.Unrated ? "" : AgeLabels.For(Policy.AgeRating),
         Policy.IsMusic ? "音楽" : "",
+        FormatName(Policy.FormatId) ?? "",
     }.Where(s => s.Length > 0));
 
     public override string StateLabel => PolicyText;
@@ -87,6 +88,22 @@ public sealed class FolderItem(FolderLocation location, string name, int count, 
 
     /// <summary>このフォルダー自身の設定を除いた、親から受け継ぐ値。</summary>
     public FolderPolicy InheritedPolicy { get; init; } = FolderPolicy.Default;
+
+    /// <summary>選べるフォルダーの形式（v0.44.0。用意した形式 → 自分で作った形式）。</summary>
+    public IReadOnlyList<FolderFormat> Formats { get; init; } = FolderFormats.BuiltIn;
+
+    private string? FormatName(string? id) => id is null ? null : Formats.FirstOrDefault(f => f.Id == id)?.Name ?? "消えた形式";
+
+    /// <summary>
+    /// 右クリックの「形式」の項目: 親に従う → 形式なし → 各形式。このフォルダーに直接付けた値にチェックを付ける。
+    /// Id は inherit / none / 形式の ID。
+    /// </summary>
+    public IReadOnlyList<FormatChoice> FormatChoices =>
+    [
+        new("inherit", $"親フォルダーに従う（{FormatName(InheritedPolicy.FormatId) ?? "形式なし"}）", own?.FormatId is null),
+        new(FolderFormats.NoneId, "形式なし（ふだんの判定）", own?.FormatId == FolderFormats.NoneId),
+        .. Formats.Select(f => new FormatChoice(f.Id, f.Name, own?.FormatId == f.Id)),
+    ];
 }
 
 /// <summary>フォルダー画面の場所。RootId が null ならルートの一覧、Path が空ならルートの一番上。</summary>
@@ -120,7 +137,7 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
     public bool HasPreviousName => Work.PreviousName is not null;
 
     public string PreviousNameText => Work.PreviousName is { } previous ? $"前の名前: {previous}" : "";
-    public string UnitLabel => Work.Unit == WorkUnit.Folder ? "フォルダー" : "ファイル";
+    public string UnitLabel => Work.Unit switch { WorkUnit.Folder => "フォルダー", WorkUnit.Group => "ファイルの束", _ => "ファイル" };
     public string RootName { get; } = rootName;
     public override string SizeText => FormatSize(Work.SizeBytes);
     /// <summary>判定根拠と、値を読み取ったパターン（例「動画ファイル ／ P5 P8」）。</summary>
@@ -346,3 +363,6 @@ public static class KindLabels
         _ => "混在",
     };
 }
+
+/// <summary>フォルダーの右クリックの「形式」の 1 項目（v0.44.0）。</summary>
+public sealed record FormatChoice(string Id, string Name, bool IsChecked);

@@ -41,14 +41,15 @@ public static class MovePlanner
             return MovePreview.Invalid("すでに移動先にあります", to);
         if (unit == WorkUnit.Folder && IsUnder(folder, from))
             return MovePreview.Invalid("作品のフォルダーの中へは移せません", to);
-        if (!File.Exists(from) && !Directory.Exists(from))
+        if (unit != WorkUnit.Group && !File.Exists(from) && !Directory.Exists(from))
             return MovePreview.Invalid("作品が見つかりません。再走査してください", to);
 
-        var moves = new List<PlannedMove> { new(from, to) };
-        if (unit == WorkUnit.File)
+        // ファイルの束（v0.44.0）は束の名前のファイルそのものが無いので、束のファイルだけを移す
+        var moves = unit == WorkUnit.Group ? [] : new List<PlannedMove> { new(from, to) };
+        if (unit != WorkUnit.Folder)
         {
             // 付属ファイル（本体と同じ名前で始まる字幕・JSON・表紙）も一緒に移す
-            var baseName = Path.GetFileNameWithoutExtension(sourcePath);
+            var baseName = unit == WorkUnit.Group ? Path.GetFileName(sourcePath) : Path.GetFileNameWithoutExtension(sourcePath);
             var sourceDir = Path.GetDirectoryName(sourcePath) ?? "";
             foreach (var asset in assetPaths)
             {
@@ -60,6 +61,8 @@ public static class MovePlanner
                     continue;
                 moves.Add(new PlannedMove(Path.Combine(sourceRoot, asset), Path.Combine(folder, name)));
             }
+            if (moves.Count == 0)
+                return MovePreview.Invalid("作品が見つかりません。再走査してください", to);
         }
 
         foreach (var move in moves)

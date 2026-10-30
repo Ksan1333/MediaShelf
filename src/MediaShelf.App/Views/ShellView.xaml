@@ -307,6 +307,22 @@
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8D6;" />
                     </MenuItem.Icon>
                 </MenuItem>
+                <!-- フォルダーの形式（v0.44.0）: ファンサイトの投稿など、名前の型で作品をまとめる。選ぶと走査して反映する -->
+                <MenuItem Header="形式（作品のまとめ方）" ItemsSource="{Binding FormatChoices}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8FD;" />
+                    </MenuItem.Icon>
+                    <MenuItem.ItemContainerStyle>
+                        <Style TargetType="MenuItem" BasedOn="{StaticResource DarkMenuItem}">
+                            <Setter Property="Header" Value="{Binding Name}" />
+                            <Setter Property="IsChecked" Value="{Binding IsChecked, Mode=OneWay}" />
+                            <Setter Property="CommandParameter" Value="{Binding Id}" />
+                            <Setter Property="Command" Value="{Binding PlacementTarget.Tag.SetFolderFormatCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                        </Style>
+                    </MenuItem.ItemContainerStyle>
+                </MenuItem>
+                <MenuItem Header="新しい形式を作る…" CommandParameter="folder"
+                          Command="{Binding PlacementTarget.Tag.CreateFolderFormatCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
             </ContextMenu>
 
             <!-- リストの行: 作品とフォルダーで右クリックメニューを分ける -->
@@ -1226,6 +1242,30 @@
                             <CheckBox IsChecked="{Binding AutoTagging}" Content="走査のときに、作者・サークル・シリーズ・親フォルダー・名前の【】[] から自動でタグを付ける" />
                             <TextBlock Margin="0,6,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}"
                                        Text="一度自動で付けたタグは、手で外したり名前を変えたりしても付け直しません。入れたときは、今の作品にもすぐ付けます。" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- フォルダーの形式（v0.44.0） -->
+                    <Border Style="{StaticResource SettingsCard}">
+                        <StackPanel>
+                            <TextBlock Text="フォルダーの形式" Style="{StaticResource SettingsHeading}" />
+                            <TextBlock FontSize="12" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,10" TextWrapping="Wrap"
+                                       Text="フォルダー画面でフォルダーを右クリック →「形式」で選ぶと、中の作品のまとめ方が変わります（中のフォルダーも受け継ぎます）。用意した形式: ファンサイト（投稿ごと）＝「2024-08-11_タイトル_0.jpg」のように名前の最後に番号の付いたファイルを、番号を除いた名前ごとに 1 作品にし、投稿ごとのフォルダーはフォルダーで 1 作品にします。ファイルには触れません。" />
+                            <ItemsControl ItemsSource="{Binding CustomFolderFormats}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type vm:FolderFormatRow}">
+                                        <DockPanel Margin="0,0,0,6">
+                                            <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="消す"
+                                                    Command="{Binding DataContext.DeleteFolderFormatCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding}" />
+                                            <TextBlock Text="{Binding Name}" Width="200" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Text="{Binding TemplateText}" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis" />
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <Button HorizontalAlignment="Left" Style="{StaticResource GhostButton}" Content="新しい形式を作る…" Margin="0,4,0,0"
+                                    Command="{Binding CreateFolderFormatCommand}" />
                         </StackPanel>
                     </Border>
 

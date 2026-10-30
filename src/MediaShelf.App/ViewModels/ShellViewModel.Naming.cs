@@ -17,7 +17,7 @@ public sealed partial class NamingRow(NamingProposal proposal) : ObservableObjec
 
     public string CurrentName => Proposal.CurrentName;
 
-    public string Extension => Work.Unit == WorkUnit.Folder ? "" : System.IO.Path.GetExtension(Work.SourcePath);
+    public string Extension => Work.Unit == WorkUnit.File ? System.IO.Path.GetExtension(Work.SourcePath) : "";
 
     public string Rule => Proposal.Rule;
 

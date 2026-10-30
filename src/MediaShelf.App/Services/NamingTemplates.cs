@@ -165,7 +165,7 @@ public static partial class NamingTemplates
 
     public static NamingProposal Propose(WorkSummary work, NamingRules rules)
     {
-        var current = work.Unit == WorkUnit.Folder ? Path.GetFileName(work.SourcePath) : Path.GetFileNameWithoutExtension(work.SourcePath);
+        var current = work.Unit == WorkUnit.File ? Path.GetFileNameWithoutExtension(work.SourcePath) : Path.GetFileName(work.SourcePath);
         foreach (var custom in rules.Custom)
         {
             if (MatchCustom(custom, work, current) is not { } captured)
@@ -400,7 +400,7 @@ public static partial class NamingTemplates
     public static IReadOnlyList<NamingProposal> MarkCollisions(IReadOnlyList<NamingProposal> proposals)
     {
         static string? Key(NamingProposal p) => p.Status is NamingStatus.Proposed or NamingStatus.Conforming && p.ProposedName is { } name
-            ? $"{p.Work.RootId}|{Path.GetDirectoryName(p.Work.SourcePath)}|{name}{(p.Work.Unit == WorkUnit.Folder ? "" : Path.GetExtension(p.Work.SourcePath))}".ToUpperInvariant()
+            ? $"{p.Work.RootId}|{Path.GetDirectoryName(p.Work.SourcePath)}|{name}{(p.Work.Unit == WorkUnit.File ? Path.GetExtension(p.Work.SourcePath) : "")}".ToUpperInvariant()
             : null;
         var counts = proposals.Select(Key).OfType<string>().GroupBy(k => k).Where(g => g.Count() > 1).ToDictionary(g => g.Key, g => g.Count());
         if (counts.Count == 0)
@@ -441,7 +441,7 @@ public static partial class NamingTemplates
     /// <summary>作品に最初に合う自分の規則の番号（どれにも合わなければ -1）。</summary>
     public static int CustomRuleIndex(IReadOnlyList<CustomNamingRule> rules, WorkSummary work)
     {
-        var current = work.Unit == WorkUnit.Folder ? Path.GetFileName(work.SourcePath) : Path.GetFileNameWithoutExtension(work.SourcePath);
+        var current = work.Unit == WorkUnit.File ? Path.GetFileNameWithoutExtension(work.SourcePath) : Path.GetFileName(work.SourcePath);
         for (var i = 0; i < rules.Count; i++)
         {
             if (MatchCustom(rules[i], work, current) is not null)
@@ -459,7 +459,7 @@ public static partial class NamingTemplates
             .Select(e => "." + e.TrimStart('.'))
             .ToList();
         if (extensions.Count > 0
-            && (work.Unit == WorkUnit.Folder || !extensions.Contains(Path.GetExtension(work.SourcePath), StringComparer.OrdinalIgnoreCase)))
+            && (work.Unit != WorkUnit.File || !extensions.Contains(Path.GetExtension(work.SourcePath), StringComparer.OrdinalIgnoreCase)))
             return null;
         if (rule.FolderContains.Trim() is { Length: > 0 } folder
             && !(Path.GetDirectoryName(work.SourcePath) ?? "").Contains(folder, StringComparison.OrdinalIgnoreCase))

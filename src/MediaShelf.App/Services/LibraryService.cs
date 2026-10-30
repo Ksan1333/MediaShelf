@@ -1,4 +1,5 @@
 using System.IO;
+using System.Text.RegularExpressions;
 using MediaShelf.App.ViewModels;
 using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Model;
@@ -206,7 +207,8 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
         cancellationToken.ThrowIfCancellationRequested();
         // 音楽フォルダー（受け継ぐ）の中の音声は、1 曲ずつの作品にする
         var policies = GetFolderPolicies();
-        var candidates = WorkDetector.Detect(tree.Root, CreateNameParser(), path => policies.Resolve(root.Root.Id, path).IsMusic);
+        var candidates = WorkDetector.Detect(tree.Root, CreateNameParser(), path => policies.Resolve(root.Root.Id, path).IsMusic,
+            FormatTemplates(root.Root.Id, policies));
         var unreadable = tree.Issues
             .Where(i => i.Code == ScanIssueCodes.DirectoryUnreadable)
             .Select(i => i.RelativePath)
@@ -303,7 +305,8 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
                 .OrderBy(p => p.Count(c => c == Path.DirectorySeparatorChar))
                 .ThenBy(p => p, NaturalStringComparer.Instance)
                 .Concat(audio);
-        var folder = work.SourcePath.Length == 0 ? "" : work.SourcePath + Path.DirectorySeparatorChar;
+        var container = ContainerOf(work);
+        var folder = container.Length == 0 ? "" : container + Path.DirectorySeparatorChar;
         var relative = paths.Select(p => p.StartsWith(folder, StringComparison.OrdinalIgnoreCase) ? p[folder.Length..] : p).ToList();
         var keep = work.Kind == MediaKind.Audio ? PlaylistOrder.FirstVariant(relative, store.GetPreferredVariant(work.Id)) : Enumerable.Range(0, relative.Count).ToList();
         var absolute = paths.ToList();
@@ -365,7 +368,8 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
                 ? ([new ContentEntry(Path.GetFileName(path), new FileInfo(path).Length, path)], null)
                 : (null, "ファイルが見つかりません。再走査してください");
 
-        var folder = work.SourcePath.Length == 0 ? "" : work.SourcePath + Path.DirectorySeparatorChar;
+        var container = ContainerOf(work);
+        var folder = container.Length == 0 ? "" : container + Path.DirectorySeparatorChar;
         var entries = AssetPaths(work)
             .Where(p => p.StartsWith(folder, StringComparison.OrdinalIgnoreCase))
             .Select(p => (Relative: p[folder.Length..], Full: Path.Combine(rootPath, p)))
@@ -644,7 +648,8 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
     public static string? ResolveWorkPath(WorkSummary work, IReadOnlyList<RootStatus> roots)
     {
         var root = roots.FirstOrDefault(r => r.Root.Id == work.RootId);
-        return root is { State: RootState.Online, CurrentPath: { } path } ? Path.Combine(path, work.SourcePath) : null;
+        // ファイルの束（v0.44.0）は束の名前のファイルが無いので、束のあるフォルダー
+        return root is { State: RootState.Online, CurrentPath: { } path } ? Path.Combine(path, ContainerOf(work)) : null;
     }
 
     // ---- 移動先プリセットと移動の計画（§5.10。P3-2: 計画に積んでプレビューするまで。実際の移動は P4） ----
@@ -802,11 +807,15 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
         var sourceRoot = RootPathOf(work, roots)!;
         var targetRoot = roots.First(r => r.Root.Id == preset!.RootId).CurrentPath!;
         var moves = preview.Moves.Select(m => (Path.GetRelativePath(sourceRoot, m.From), Path.GetRelativePath(targetRoot, m.To))).ToList();
-        var newSource = moves[0].Item2;
+        // ファイルの束は束の名前のファイルが無いので、移した先のフォルダーと束の名前から作る
+        var newSource = work.Unit == WorkUnit.Group
+            ? Path.Combine(Path.GetDirectoryName(moves[0].Item2) ?? "", Path.GetFileName(work.SourcePath))
+            : moves[0].Item2;
         var parsed = CreateNameParser().Parse(newSource, work.Unit);
+        var title = work.Unit == WorkUnit.Group ? FolderFormats.TitleOf(Path.GetFileName(newSource)) : parsed.Title;
         try
         {
-            store.RelocateWork(work.Id, moves, parsed.Title, parsed.Facts, preset!.RootId);
+            store.RelocateWork(work.Id, WithGroupPath(work, moves, newSource), title, parsed.Facts, preset!.RootId);
             store.SetPlannedMove([work.Id], null);
             EnqueueBackup(work.RootId, preset.RootId, moves);
         }
@@ -1088,10 +1097,11 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
         if (WorkFileOperations.ExecuteRename(plan, journal) is { } error)
             return error;
         var parsed = CreateNameParser().Parse(plan.ToSourcePath, work.Unit);
+        var title = work.Unit == WorkUnit.Group ? FolderFormats.TitleOf(Path.GetFileName(plan.ToSourcePath)) : parsed.Title;
         try
         {
             var moves = plan.Moves.Select(m => (m.From, m.To)).ToList();
-            store.RelocateWork(work.Id, moves, parsed.Title, parsed.Facts);
+            store.RelocateWork(work.Id, WithGroupPath(work, moves, plan.ToSourcePath), title, parsed.Facts);
             store.AddNameHistory(work.Id, Path.GetFileName(work.SourcePath), Path.GetFileName(plan.ToSourcePath));
             EnqueueBackup(work.RootId, work.RootId, moves);
         }
@@ -1133,7 +1143,7 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
     {
         if (work.PreviousName is not { } previous)
             return "名前を変えたことがありません";
-        var name = work.Unit == WorkUnit.Folder ? previous : Path.GetFileNameWithoutExtension(previous);
+        var name = work.Unit == WorkUnit.File ? Path.GetFileNameWithoutExtension(previous) : previous;
         return ApplyName(work, roots, name);
     }
 
@@ -1232,6 +1242,57 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
     }
 
     private IEnumerable<string> AssetPaths(WorkSummary work) => store.GetWorkAssets(work.Id).Select(a => a.RelativePath);
+
+    /// <summary>
+    /// DB の付け替え用の移動の一覧。ファイルの束（v0.44.0）は作品のパス（束の名前）がファイルとしては無いので、その付け替えを先頭に足す。
+    /// </summary>
+    private static IReadOnlyList<(string From, string To)> WithGroupPath(WorkSummary work, IReadOnlyList<(string From, string To)> moves, string newSource) =>
+        work.Unit == WorkUnit.Group ? [(work.SourcePath, newSource), .. moves] : moves;
+
+    /// <summary>
+    /// 作品の中身のファイルの入れ物（ルートからの相対パス）。フォルダーの作品はそのフォルダー、ファイルの束は束のあるフォルダー。
+    /// 中身の名前はここからの相対で見せる。
+    /// </summary>
+    private static string ContainerOf(WorkSummary work) =>
+        work.Unit == WorkUnit.Group ? Path.GetDirectoryName(work.SourcePath) ?? "" : work.SourcePath;
+
+    // ---- フォルダーの形式（v0.44.0。2026-10-30 ユーザー決定: フォルダーに「形式」を選ぶ。自分で名前の型を書いて作れる） ----
+
+    /// <summary>選べる形式（用意した形式 → 自分で作った形式）。</summary>
+    public IReadOnlyList<FolderFormat> GetFolderFormats() => [.. FolderFormats.BuiltIn, .. store.GetFolderFormats()];
+
+    /// <summary>形式を作る。名前と名前の型（1 行に 1 つ）を確かめ、使えなければ理由を返す。</summary>
+    public (FolderFormat? Format, string? Error) AddFolderFormat(string name, IReadOnlyList<string> templates)
+    {
+        name = name.Trim();
+        var lines = templates.Select(t => t.Trim()).Where(t => t.Length > 0).Distinct().ToList();
+        if (name.Length == 0)
+            return (null, "形式の名前を入力してください");
+        if (GetFolderFormats().Any(f => string.Equals(f.Name, name, StringComparison.CurrentCultureIgnoreCase)))
+            return (null, $"「{name}」という形式はもうあります");
+        if (lines.Count == 0)
+            return (null, "名前の型を入力してください");
+        if (lines.Select(FolderFormats.Validate).FirstOrDefault(e => e is not null) is { } error)
+            return (null, error);
+        return (store.AddFolderFormat(name, lines), null);
+    }
+
+    /// <summary>自分で作った形式を消す（付けていたフォルダーは形式なしに戻る。次の走査でふだんの判定になる）。</summary>
+    public void DeleteFolderFormat(FolderFormat format)
+    {
+        if (!format.IsBuiltIn)
+            store.DeleteFolderFormat(format.Id);
+    }
+
+    /// <summary>走査で使う、フォルダーごとの形式の名前の型（形式がない・消えた形式なら null）。</summary>
+    private Func<string, IReadOnlyList<Regex>?> FormatTemplates(string rootId, FolderPolicyResolver policies)
+    {
+        var compiled = GetFolderFormats().ToDictionary(f => f.Id,
+            f => (IReadOnlyList<Regex>)f.Templates.Select(FolderFormats.Compile).OfType<Regex>().ToList());
+        return path => policies.Resolve(rootId, path).FormatId is { } id && compiled.TryGetValue(id, out var templates) && templates.Count > 0
+            ? templates
+            : null;
+    }
 
     private static string? RootPathOf(WorkSummary work, IReadOnlyList<RootStatus> roots) =>
         roots.FirstOrDefault(r => r.Root.Id == work.RootId) is { State: RootState.Online, CurrentPath: { } path } ? path : null;

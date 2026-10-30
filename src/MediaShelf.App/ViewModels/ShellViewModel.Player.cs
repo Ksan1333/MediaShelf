@@ -73,9 +73,9 @@ public sealed partial class ShellViewModel
 
     public static bool IsPlayable(WorkSummary work) => work.Kind switch
     {
-        MediaKind.Video => work.Unit == WorkUnit.Folder || FileClassifier.Classify(work.SourcePath) == FileCategory.Video,
+        MediaKind.Video => work.Unit != WorkUnit.File || FileClassifier.Classify(work.SourcePath) == FileCategory.Video,
         // 音声の ZIP は展開せずに中の曲を再生する
-        MediaKind.Audio => work.Unit == WorkUnit.Folder || FileClassifier.Classify(work.SourcePath) is FileCategory.Audio or FileCategory.Archive,
+        MediaKind.Audio => work.Unit != WorkUnit.File || FileClassifier.Classify(work.SourcePath) is FileCategory.Audio or FileCategory.Archive,
         _ => false,
     };
 

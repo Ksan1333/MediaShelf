@@ -95,9 +95,13 @@ public sealed partial class ShellViewModel
     public static bool CanOpenInApp(WorkSummary work) => work.Kind switch
     {
         MediaKind.Manga => work.Unit == WorkUnit.Folder || FileClassifier.Classify(work.SourcePath) is FileCategory.Archive or FileCategory.Pdf,
-        MediaKind.Image or MediaKind.Photo => IsImageFile(work),
+        // フォルダーの形式で束ねた投稿（v0.44.0）は中の画像をページとして開く
+        MediaKind.Image or MediaKind.Photo => IsImageFile(work) || IsImageSet(work),
         _ => false,
     };
+
+    /// <summary>画像の束・投稿のフォルダー（v0.44.0）。</summary>
+    private static bool IsImageSet(WorkSummary work) => work.Kind == MediaKind.Image && work.Unit != WorkUnit.File;
 
     private static bool IsImageFile(WorkSummary work) =>
         work.Unit == WorkUnit.File && FileClassifier.Classify(work.SourcePath) == FileCategory.Image;
@@ -150,7 +154,8 @@ public sealed partial class ShellViewModel
     {
         if ((Viewer is not null && ViewerShows(row)) || _viewerLoadingId == row.Work.Id)
             return;
-        if (row.Work.Kind == MediaKind.Manga)
+        // マンガと、フォルダーの形式で束ねた画像の投稿（v0.44.0）はページの並びとして開く
+        if (row.Work.Kind == MediaKind.Manga || IsImageSet(row.Work))
             await OpenBookAsync(row);
         else
             OpenImages(row);

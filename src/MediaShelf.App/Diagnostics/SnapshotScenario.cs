@@ -124,6 +124,13 @@ public static class SnapshotScenario
                     library.SetFolderSetting(new FolderSetting(added.Root.Id, DemoLibrary.MusicFolder, null, null, IsMusic: true));
                     library.ScanRoot(library.GetRoots().Single());
                 }
+                // フォルダーの形式の見本（v0.44.0）: ファンサイトのフォルダーを開いて描くときだけ、架空の投稿を足して形式を付ける
+                if (options.Folder?.StartsWith(DemoLibrary.FanFolder, StringComparison.Ordinal) == true)
+                {
+                    DemoLibrary.AddFanPosts(root);
+                    library.SetFolderSetting(new FolderSetting(added.Root.Id, DemoLibrary.FanFolder, null, null, FormatId: FolderFormats.FanPostsId));
+                    library.ScanRoot(library.GetRoots().Single());
+                }
                 // 名前の履歴の見本（v0.25.0）: 「夜明けの記録」の名前を一度変える
                 if (options.History || options.Dialog == "revert-name")
                 {

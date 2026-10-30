@@ -755,13 +755,16 @@ public sealed partial class ShellViewModel : ObservableObject
         SelectNextInInbox(next);
     }
 
-    private (IReadOnlyList<RootStatus>, IReadOnlyList<WorkSummary>, FolderPolicyResolver, IReadOnlyList<TagInfo>, IReadOnlyList<MovePreset>) LoadSnapshot() =>
-        (_library.GetRoots(), _library.ListWorks(), _library.GetFolderPolicies(), _library.GetTagInfos(), _library.GetMovePresets());
+    private (IReadOnlyList<RootStatus>, IReadOnlyList<WorkSummary>, FolderPolicyResolver, IReadOnlyList<TagInfo>, IReadOnlyList<MovePreset>,
+        IReadOnlyList<FolderFormat>) LoadSnapshot() =>
+        (_library.GetRoots(), _library.ListWorks(), _library.GetFolderPolicies(), _library.GetTagInfos(), _library.GetMovePresets(),
+            _library.GetFolderFormats());
 
     private void Apply((IReadOnlyList<RootStatus> Roots, IReadOnlyList<WorkSummary> Works, FolderPolicyResolver Policies, IReadOnlyList<TagInfo> Tags,
-        IReadOnlyList<MovePreset> Presets) data)
+        IReadOnlyList<MovePreset> Presets, IReadOnlyList<FolderFormat> Formats) data)
     {
         _presets = data.Presets;
+        FolderFormatList = data.Formats;
         TagItems = data.Tags.Select(t => new TagItem(t)).ToList();
         _roots = data.Roots;
         _allWorks = data.Works;
@@ -871,6 +874,7 @@ public sealed partial class ShellViewModel : ObservableObject
                 {
                     InheritedPolicy = location.Path.Length == 0 ? FolderPolicy.Default
                         : _policies.Resolve(rootId, Path.GetDirectoryName(location.Path) ?? ""),
+                    Formats = FolderFormatList,
                 };
             });
         _folders = SortFolders(items).ToList();
@@ -1194,9 +1198,10 @@ public sealed partial class ShellViewModel : ObservableObject
         }
         var work = row.Work;
         var roots = _roots;
-        var isFolder = work.Unit == WorkUnit.Folder;
-        var current = isFolder ? Path.GetFileName(work.SourcePath) : Path.GetFileNameWithoutExtension(work.SourcePath);
-        var name = _dialogs.PromptRename($"「{row.Title}」の名前を変更", current, isFolder ? null : Path.GetExtension(work.SourcePath),
+        // フォルダーとファイルの束（v0.44.0）は拡張子なし。束は番号の前の名前を変え、番号と拡張子はそのまま
+        var isFile = work.Unit == WorkUnit.File;
+        var current = isFile ? Path.GetFileNameWithoutExtension(work.SourcePath) : Path.GetFileName(work.SourcePath);
+        var name = _dialogs.PromptRename($"「{row.Title}」の名前を変更", current, isFile ? Path.GetExtension(work.SourcePath) : null,
             input =>
             {
                 if (input == current)
@@ -1242,7 +1247,7 @@ public sealed partial class ShellViewModel : ObservableObject
         }
         var work = row.Work;
         var roots = _roots;
-        var plan = _library.PlanRename(work, roots, work.Unit == WorkUnit.Folder ? previous : Path.GetFileNameWithoutExtension(previous));
+        var plan = _library.PlanRename(work, roots, work.Unit == WorkUnit.File ? Path.GetFileNameWithoutExtension(previous) : previous);
         if (!plan.IsValid)
         {
             StatusText = $"「{row.Title}」を前の名前に戻せません: {plan.Error}";

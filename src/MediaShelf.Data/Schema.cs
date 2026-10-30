@@ -344,6 +344,18 @@ internal static class Schema
             created_at TEXT NOT NULL
         );
         """,
+
+        // v21: フォルダーの形式（v0.44.0）。folder_settings.format_id は用意した形式（fan 等）か folder_formats.id か none（受け継がない）。
+        // 自分で作った形式は名前の型を改行で区切って持つ
+        """
+        ALTER TABLE folder_settings ADD COLUMN format_id TEXT;
+        CREATE TABLE folder_formats (
+            id         TEXT PRIMARY KEY,
+            name       TEXT NOT NULL,
+            templates  TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        );
+        """,
     ];
 
 }

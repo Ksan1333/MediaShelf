@@ -69,12 +69,13 @@ public static class WorkFileOperations
 
         var parent = Path.GetDirectoryName(sourcePath) ?? "";
         var isFolder = unit == WorkUnit.Folder;
-        var oldName = isFolder ? Path.GetFileName(sourcePath) : Path.GetFileNameWithoutExtension(sourcePath);
+        var oldName = unit == WorkUnit.File ? Path.GetFileNameWithoutExtension(sourcePath) : Path.GetFileName(sourcePath);
         if (newName == oldName)
             return RenamePlan.Invalid("名前が変わっていません");
 
-        var target = Path.Combine(parent, isFolder ? newName : newName + Path.GetExtension(sourcePath));
-        var moves = new List<PlannedMove> { new(sourcePath, target) };
+        var target = Path.Combine(parent, unit == WorkUnit.File ? newName + Path.GetExtension(sourcePath) : newName);
+        // ファイルの束（v0.44.0）は束の名前のファイルそのものが無いので、束のファイルを 1 つずつ「束の名前」の部分だけ変える
+        var moves = unit == WorkUnit.Group ? [] : new List<PlannedMove> { new(sourcePath, target) };
         if (!isFolder)
         {
             foreach (var asset in assetPaths)
@@ -95,7 +96,7 @@ public static class WorkFileOperations
             var to = Path.Combine(rootPath, move.To);
             if (Stamp(rootPath, move.From) is not { } stamp)
             {
-                if (move == moves[0])
+                if (move == moves[0] && unit != WorkUnit.Group)
                     return RenamePlan.Invalid($"「{move.From}」が見つかりません。再走査してください");
                 continue;
             }
@@ -106,6 +107,8 @@ public static class WorkFileOperations
             if (to.Length >= 260 && from.Length < 260)
                 return RenamePlan.Invalid("パスが長すぎます（260 文字以上になるとほかのアプリで開けないことがあります）");
         }
+        if (stamps.Count == 0)
+            return RenamePlan.Invalid($"「{oldName}」のファイルが見つかりません。再走査してください");
         if (moves.Select(m => m.To).Distinct(StringComparer.OrdinalIgnoreCase).Count() != moves.Count)
             return RenamePlan.Invalid("付属ファイルの新しい名前が重なります");
 
@@ -122,6 +125,16 @@ public static class WorkFileOperations
 
     private static DeletePlan PlanDeleteCore(string rootPath, string sourcePath, WorkUnit unit, IEnumerable<string> assetPaths, IRecycleBin? recycleBin)
     {
+        if (unit == WorkUnit.Group)
+        {
+            // ファイルの束（v0.44.0）: 束のファイルを全部移す
+            var files = assetPaths.Select(a => Stamp(rootPath, a)).OfType<FileStamp>().ToList();
+            if (files.Count == 0)
+                return DeletePlan.Invalid($"「{Path.GetFileName(sourcePath)}」のファイルが見つかりません。再走査してください");
+            if (recycleBin?.CheckAvailable(Path.Combine(rootPath, files[0].RelativePath)) is { } unavailable)
+                return DeletePlan.Invalid(unavailable);
+            return new DeletePlan(rootPath, files.Select(s => s.RelativePath).ToList(), files.Sum(s => s.Size), files, null);
+        }
         if (Stamp(rootPath, sourcePath) is not { } main)
             return DeletePlan.Invalid($"「{sourcePath}」が見つかりません。再走査してください");
         if (recycleBin?.CheckAvailable(Path.Combine(rootPath, sourcePath)) is { } reason)

@@ -46,7 +46,7 @@ public static partial class AutoTags
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (ParentFolderTag(work.SourcePath, authors) is { } folder && !values.Contains(folder))
             tags.Add("フォルダー:" + folder);
-        var name = work.Unit == Core.Model.WorkUnit.Folder ? Path.GetFileName(work.SourcePath) : Path.GetFileNameWithoutExtension(work.SourcePath);
+        var name = work.Unit == Core.Model.WorkUnit.File ? Path.GetFileNameWithoutExtension(work.SourcePath) : Path.GetFileName(work.SourcePath);
         foreach (Match match in Brackets().Matches(name))
         {
             var inner = match.Groups["in"].Value.Trim();

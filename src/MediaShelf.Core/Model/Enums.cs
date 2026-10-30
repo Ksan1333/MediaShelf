@@ -12,11 +12,16 @@ public enum MediaKind
     Photo,
 }
 
-/// <summary>作品の単位。フォルダー＝1作品（音声作品・ゲーム・CG集）か、ファイル＝1作品か。</summary>
+/// <summary>
+/// 作品の単位。フォルダー＝1作品（音声作品・ゲーム・CG集）か、ファイル＝1作品か、
+/// 同じフォルダーの中で名前の頭がそろったファイルの束＝1作品（ファンサイトの投稿など。v0.44.0。フォルダーの形式で決める）。
+/// 束の SourcePath は「フォルダー\束の名前」（ファイルとしては無い名前。束の名前 = 番号を除いた名前）。
+/// </summary>
 public enum WorkUnit
 {
     File,
     Folder,
+    Group,
 }
 
 public enum AgeRating

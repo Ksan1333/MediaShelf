@@ -13,11 +13,13 @@ namespace MediaShelf.Scanning;
 public static partial class WorkDetector
 {
     /// <param name="isMusicFolder">ルートからの相対パスが音楽フォルダー（受け継ぐ）の中か。中の音声は 1 曲ずつの作品にする（v0.25.0）。</param>
-    public static IReadOnlyList<WorkCandidate> Detect(ScannedDirectory root, NameParser? parser = null, Func<string, bool>? isMusicFolder = null)
+    /// <param name="formatOf">ルートからの相対パスに効くフォルダーの形式の名前の型（形式がなければ null。v0.44.0）。</param>
+    public static IReadOnlyList<WorkCandidate> Detect(ScannedDirectory root, NameParser? parser = null, Func<string, bool>? isMusicFolder = null,
+        Func<string, IReadOnlyList<Regex>?>? formatOf = null)
     {
         parser ??= new NameParser();
         var output = new List<WorkCandidate>();
-        Visit(root, isRoot: true, output, isMusicFolder ?? (_ => false));
+        Visit(root, isRoot: true, output, isMusicFolder ?? (_ => false), formatOf ?? (_ => null));
         return output.Select(WithThumbnail).Select(work => WithNames(work, parser)).ToList();
     }
 
@@ -27,7 +29,9 @@ public static partial class WorkDetector
         // ZIP の中の作品名を題名にしたときはそれを使う（ID などの値はファイル名から読む）
         var zipTitle = work.Unit == WorkUnit.File && FileClassifier.Classify(work.SourcePath) == FileCategory.Archive
             && work.Title != Path.GetFileNameWithoutExtension(work.SourcePath);
-        return work with { Title = zipTitle ? work.Title : parsed.Title, Facts = parsed.Facts };
+        // ファイルの束（v0.44.0）は束の名前から頭の日付を除いた部分を題名にする
+        var title = zipTitle ? work.Title : work.Unit == WorkUnit.Group ? FolderFormats.TitleOf(Path.GetFileName(work.SourcePath)) : parsed.Title;
+        return work with { Title = title, Facts = parsed.Facts };
     }
 
     /// <summary>
@@ -75,19 +79,100 @@ public static partial class WorkDetector
         };
     }
 
-    private static void Visit(ScannedDirectory dir, bool isRoot, List<WorkCandidate> output, Func<string, bool> isMusicFolder)
+    private static void Visit(ScannedDirectory dir, bool isRoot, List<WorkCandidate> output, Func<string, bool> isMusicFolder,
+        Func<string, IReadOnlyList<Regex>?> formatOf)
     {
         // ルートと分類用フォルダー（10_video / @inbox 等）は作品にしない。音楽フォルダーの中はフォルダーを作品にまとめない
         var music = isMusicFolder(dir.RelativePath);
-        if (!isRoot && !music && !CategoryFolderPattern().IsMatch(dir.Name) && TryFolderWork(dir) is { } work)
+        var templates = music ? null : formatOf(dir.RelativePath);
+        var canBeWork = !isRoot && !music && !CategoryFolderPattern().IsMatch(dir.Name);
+        if (canBeWork && (TryFolderWork(dir) ?? (templates is null ? null : TryPostFolder(dir, templates))) is { } work)
         {
             output.Add(work);
             return;
         }
 
-        AddFileWorks(dir, output, music);
+        AddFileWorks(dir, output, music, templates);
         foreach (var sub in dir.Directories)
-            Visit(sub, isRoot: false, output, isMusicFolder);
+            Visit(sub, isRoot: false, output, isMusicFolder, formatOf);
+    }
+
+    public const string PostFolderReason = "投稿のフォルダー（フォルダーの形式）";
+
+    public const string PostGroupReason = "名前の型に合うファイルの束（フォルダーの形式）";
+
+    /// <summary>
+    /// 形式のフォルダーの中で、下にフォルダーを持たないフォルダーは投稿 1 件（2026-10-30 ユーザー回答: 投稿はフォルダーに分けるか、名前の最後に番号）。
+    /// ただし名前の型に合う投稿が 2 件以上並ぶフォルダー（作者のフォルダーに投稿のファイルが並ぶ形）はまとめず、ファイルを束ねる。
+    /// </summary>
+    private static WorkCandidate? TryPostFolder(ScannedDirectory dir, IReadOnlyList<Regex> templates)
+    {
+        if (dir.Directories.Count > 0 || dir.Files.Count == 0)
+            return null;
+        var keys = dir.Files
+            .Select(f => FolderFormats.Match(templates, Path.GetFileNameWithoutExtension(f.Name))?.Key)
+            .OfType<string>()
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Count();
+        if (keys >= 2)
+            return null;
+        var files = dir.Files.Order(Comparer<ScannedFile>.Create((a, b) => NaturalStringComparer.Instance.Compare(a.Name, b.Name))).ToList();
+        var assets = files.Select((f, i) => ToAsset(f, FolderRole(f), i)).ToList();
+        return new WorkCandidate(dir.RelativePath, WorkUnit.Folder, PostKind(files), dir.Name, PostFolderReason, false, assets);
+    }
+
+    /// <summary>
+    /// 名前の型に合うファイルを、番号を除いた名前（束の名前）ごとに 1 作品にする。束の名前と同じ名前のファイル（説明の txt など）も束に入れる。
+    /// 同じフォルダーに束の名前と同じ名前のフォルダー・ファイルがあれば束ねない（パスが重なるため）。束ねたファイルを返す。
+    /// </summary>
+    private static IEnumerable<ScannedFile> AddGroupWorks(ScannedDirectory dir, List<WorkCandidate> output, IReadOnlyList<Regex> templates)
+    {
+        var groups = new Dictionary<string, List<ScannedFile>>(StringComparer.OrdinalIgnoreCase);
+        var unmatched = new List<ScannedFile>();
+        foreach (var file in dir.Files)
+        {
+            if (FolderFormats.Match(templates, Path.GetFileNameWithoutExtension(file.Name)) is { } match)
+            {
+                if (!groups.TryGetValue(match.Key, out var list))
+                    groups[match.Key] = list = [];
+                list.Add(file);
+            }
+            else
+            {
+                unmatched.Add(file);
+            }
+        }
+        foreach (var file in unmatched)
+        {
+            if (groups.TryGetValue(Path.GetFileNameWithoutExtension(file.Name), out var list))
+                list.Add(file);
+        }
+
+        var taken = new HashSet<string>(dir.Directories.Select(d => d.Name).Concat(dir.Files.Select(f => f.Name)), StringComparer.OrdinalIgnoreCase);
+        var grouped = new List<ScannedFile>();
+        foreach (var (key, list) in groups)
+        {
+            if (taken.Contains(key))
+                continue;
+            list.Sort((a, b) => NaturalStringComparer.Instance.Compare(a.Name, b.Name));
+            var assets = list.Select((f, i) => ToAsset(f, FolderRole(f), i)).ToList();
+            output.Add(new WorkCandidate(Path.Combine(dir.RelativePath, key), WorkUnit.Group, PostKind(list), key, PostGroupReason, false, assets));
+            grouped.AddRange(list);
+        }
+        return grouped;
+    }
+
+    /// <summary>投稿の種類: 画像が中心なら画像、動画があれば動画、音声があれば音声、ほか（ZIP・PSD だけなど）は混在。</summary>
+    private static MediaKind PostKind(IReadOnlyList<ScannedFile> files)
+    {
+        var images = files.Count(f => f.Category == FileCategory.Image);
+        var video = files.Count(f => f.Category == FileCategory.Video);
+        var audio = files.Count(f => f.Category == FileCategory.Audio);
+        if (images > 0 && images >= video + audio)
+            return MediaKind.Image;
+        if (video > 0)
+            return MediaKind.Video;
+        return audio > 0 ? MediaKind.Audio : MediaKind.Mixed;
     }
 
     private static WorkCandidate? TryFolderWork(ScannedDirectory dir)
@@ -206,10 +291,12 @@ public static partial class WorkDetector
 
     public const string MusicTrackReason = "音楽フォルダーの曲";
 
-    private static void AddFileWorks(ScannedDirectory dir, List<WorkCandidate> output, bool music)
+    private static void AddFileWorks(ScannedDirectory dir, List<WorkCandidate> output, bool music, IReadOnlyList<Regex>? templates)
     {
         var consumed = new HashSet<ScannedFile>();
-        foreach (var primary in dir.Files.Where(f => f.Category is FileCategory.Video or FileCategory.Audio or FileCategory.Archive or FileCategory.Pdf or FileCategory.Flash))
+        if (templates is not null)
+            consumed.UnionWith(AddGroupWorks(dir, output, templates));
+        foreach (var primary in dir.Files.Where(f => !consumed.Contains(f)).Where(f => f.Category is FileCategory.Video or FileCategory.Audio or FileCategory.Archive or FileCategory.Pdf or FileCategory.Flash))
         {
             var stem = Path.GetFileNameWithoutExtension(primary.Name);
             var sidecars = dir.Files

@@ -295,7 +295,20 @@ public sealed class CatalogStore(CatalogDatabase database)
                    OR (works.unit = 'folder'
                        AND EXISTS (SELECT 1 FROM works c
                                    WHERE c.root_id = works.root_id AND c.last_scan_id = $scan
-                                     AND substr(c.path_key, 1, length(works.path_key) + 1) = works.path_key || '\')))
+                                     AND substr(c.path_key, 1, length(works.path_key) + 1) = works.path_key || '\'))
+                   -- ファイルの束（v0.44.0）: 1 つずつだったファイルが束の作品に入った
+                   OR (works.unit = 'file'
+                       AND EXISTS (SELECT 1 FROM works g
+                                   JOIN work_assets wa ON wa.work_id = g.id
+                                   JOIN assets a ON a.id = wa.asset_id
+                                   WHERE g.root_id = works.root_id AND g.last_scan_id = $scan AND g.unit = 'group'
+                                     AND a.path_key = works.path_key))
+                   -- 逆向き: 束の作品が 1 つずつの作品に分かれた（形式をやめた など）
+                   OR (works.unit = 'group'
+                       AND EXISTS (SELECT 1 FROM work_assets wa
+                                   JOIN assets a ON a.id = wa.asset_id
+                                   JOIN works c ON c.root_id = works.root_id AND c.path_key = a.path_key AND c.last_scan_id = $scan
+                                   WHERE wa.work_id = works.id)))
               AND favorite = 0
               AND NOT EXISTS (SELECT 1 FROM work_tags WHERE work_id = works.id)
               AND NOT EXISTS (SELECT 1 FROM field_locks WHERE work_id = works.id)
@@ -867,7 +880,7 @@ public sealed class CatalogStore(CatalogDatabase database)
     public IReadOnlyList<FolderSetting> GetFolderSettings()
     {
         using var connection = database.Open();
-        using var command = Command(connection, null, "SELECT root_id, relative_path, handling, age_rating, is_music FROM folder_settings;");
+        using var command = Command(connection, null, "SELECT root_id, relative_path, handling, age_rating, is_music, format_id FROM folder_settings;");
         using var reader = command.ExecuteReader();
         var settings = new List<FolderSetting>();
         while (reader.Read())
@@ -877,7 +890,8 @@ public sealed class CatalogStore(CatalogDatabase database)
                 reader.GetString(1),
                 reader.IsDBNull(2) ? null : EnumText.Parse<FolderHandling>(reader.GetString(2)),
                 reader.IsDBNull(3) ? null : EnumText.Parse<AgeRating>(reader.GetString(3)),
-                reader.IsDBNull(4) ? null : reader.GetInt64(4) != 0));
+                reader.IsDBNull(4) ? null : reader.GetInt64(4) != 0,
+                reader.IsDBNull(5) ? null : reader.GetString(5)));
         }
         return settings;
     }
@@ -886,14 +900,15 @@ public sealed class CatalogStore(CatalogDatabase database)
     public void SetFolderSetting(FolderSetting setting)
     {
         using var connection = database.Open();
-        using var command = Command(connection, null, setting is { Handling: null, AgeRating: null, IsMusic: null }
+        using var command = Command(connection, null, setting is { Handling: null, AgeRating: null, IsMusic: null, FormatId: null }
             ? "DELETE FROM folder_settings WHERE root_id = $root AND path_key = $key;"
             : """
-              INSERT INTO folder_settings (root_id, relative_path, path_key, handling, age_rating, is_music, updated_at)
-              VALUES ($root, $path, $key, $handling, $age, $music, $now)
+              INSERT INTO folder_settings (root_id, relative_path, path_key, handling, age_rating, is_music, format_id, updated_at)
+              VALUES ($root, $path, $key, $handling, $age, $music, $format, $now)
               ON CONFLICT (root_id, path_key) DO UPDATE SET
                   relative_path = excluded.relative_path, handling = excluded.handling,
-                  age_rating = excluded.age_rating, is_music = excluded.is_music, updated_at = excluded.updated_at;
+                  age_rating = excluded.age_rating, is_music = excluded.is_music, format_id = excluded.format_id,
+                  updated_at = excluded.updated_at;
               """);
         var path = setting.RelativePath.Replace('/', '\\').Trim('\\');
         command.Parameters.AddWithValue("$root", setting.RootId);
@@ -902,8 +917,51 @@ public sealed class CatalogStore(CatalogDatabase database)
         command.Parameters.AddWithValue("$handling", setting.Handling is { } h ? EnumText.ToText(h) : DBNull.Value);
         command.Parameters.AddWithValue("$age", setting.AgeRating is { } a ? EnumText.ToText(a) : DBNull.Value);
         command.Parameters.AddWithValue("$music", setting.IsMusic is { } m ? (m ? 1 : 0) : DBNull.Value);
+        command.Parameters.AddWithValue("$format", (object?)setting.FormatId ?? DBNull.Value);
         command.Parameters.AddWithValue("$now", Utc(DateTime.UtcNow));
         command.ExecuteNonQuery();
+    }
+
+    // ---- フォルダーの形式（v0.44.0） ----
+
+    /// <summary>自分で作った形式（作った順）。用意した形式（FolderFormats.BuiltIn）は含まない。</summary>
+    public IReadOnlyList<FolderFormat> GetFolderFormats()
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, "SELECT id, name, templates FROM folder_formats ORDER BY created_at, name;");
+        using var reader = command.ExecuteReader();
+        var formats = new List<FolderFormat>();
+        while (reader.Read())
+            formats.Add(new FolderFormat(reader.GetString(0), reader.GetString(1), reader.GetString(2).Split('\n', StringSplitOptions.RemoveEmptyEntries)));
+        return formats;
+    }
+
+    public FolderFormat AddFolderFormat(string name, IReadOnlyList<string> templates)
+    {
+        var format = new FolderFormat(NewId(), name, templates);
+        using var connection = database.Open();
+        using var command = Command(connection, null, "INSERT INTO folder_formats (id, name, templates, created_at) VALUES ($id, $name, $templates, $now);");
+        command.Parameters.AddWithValue("$id", format.Id);
+        command.Parameters.AddWithValue("$name", name);
+        command.Parameters.AddWithValue("$templates", string.Join("\n", templates));
+        command.Parameters.AddWithValue("$now", Utc(DateTime.UtcNow));
+        command.ExecuteNonQuery();
+        return format;
+    }
+
+    /// <summary>形式を消す。その形式を付けたフォルダーは形式なし（親に従う）に戻す。</summary>
+    public void DeleteFolderFormat(string formatId)
+    {
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction();
+        using var command = Command(connection, transaction, """
+            UPDATE folder_settings SET format_id = NULL WHERE format_id = $id;
+            DELETE FROM folder_settings WHERE handling IS NULL AND age_rating IS NULL AND is_music IS NULL AND format_id IS NULL;
+            DELETE FROM folder_formats WHERE id = $id;
+            """);
+        command.Parameters.AddWithValue("$id", formatId);
+        command.ExecuteNonQuery();
+        transaction.Commit();
     }
 
     // ---- 名前の履歴（v0.25.0。ユーザー決定 2026-10-29: 古い名前はアプリ内に残す） ----
