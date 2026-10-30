@@ -4,8 +4,8 @@ using System.Windows.Media.Imaging;
 
 namespace MediaShelf.App.Services;
 
-/// <summary>アニメーション GIF の 1 コマ（重ね終えた画面全体）と、次のコマまでの時間。</summary>
-public sealed record GifFrame(BitmapSource Image, TimeSpan Delay);
+/// <summary>動く画像（GIF・WebP）の 1 コマ（重ね終えた画面全体）と、次のコマまでの時間。</summary>
+public sealed record AnimationFrame(BitmapSource Image, TimeSpan Delay);
 
 /// <summary>
 /// アニメーション GIF をコマに分ける（v0.31.0。WPF の Image は GIF を動かさないため）。
@@ -21,7 +21,7 @@ public static class GifFrames
     public static bool IsGif(ReadOnlySpan<byte> bytes) => bytes.Length >= 6 && bytes[0] == 'G' && bytes[1] == 'I' && bytes[2] == 'F' && bytes[3] == '8';
 
     /// <summary>2 コマ以上の GIF ならコマを返す。1 コマ・読めない・大きすぎるときは null（ふつうの画像として出す）。</summary>
-    public static IReadOnlyList<GifFrame>? Decode(byte[] bytes, int maxSide)
+    public static IReadOnlyList<AnimationFrame>? Decode(byte[] bytes, int maxSide)
     {
         if (!IsGif(bytes))
             return null;
@@ -36,7 +36,7 @@ public static class GifFrames
                 return null;
 
             var canvas = new byte[width * height * 4];
-            var frames = new List<GifFrame>(decoder.Frames.Count);
+            var frames = new List<AnimationFrame>(decoder.Frames.Count);
             foreach (var frame in decoder.Frames)
             {
                 var metadata = frame.Metadata as BitmapMetadata;
@@ -70,7 +70,7 @@ public static class GifFrames
                 var image = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgra32, null, canvas, width * 4);
                 image.Freeze();
                 // 速すぎる指定（0・1）はブラウザと同じく 0.1 秒にする
-                frames.Add(new GifFrame(image, TimeSpan.FromMilliseconds(delay < 2 ? 100 : delay * 10)));
+                frames.Add(new AnimationFrame(image, TimeSpan.FromMilliseconds(delay < 2 ? 100 : delay * 10)));
 
                 if (disposal == 2)
                 {

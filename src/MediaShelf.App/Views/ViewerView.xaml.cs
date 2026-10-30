@@ -8,7 +8,7 @@ namespace MediaShelf.App.Views;
 
 /// <summary>
 /// ビューアのマウス操作。ホイール＝ページ送り、Ctrl＋ホイール＝拡大縮小（§5.5 の初期操作）。
-/// 画面に合わせているときは左右のクリックでページを送り、拡大中はドラッグで動かす。
+/// 拡大中はドラッグで動かす。クリックではページを送らない（v0.32.0）。
 /// </summary>
 public partial class ViewerView : UserControl
 {
@@ -121,17 +121,10 @@ public partial class ViewerView : UserControl
         }
     }
 
-    /// <summary>画面に合わせているときは、ページの左半分のクリックで ←、右半分で →（綴じ方向に合わせて送る）。</summary>
-    private void OnPageClick(object sender, MouseButtonEventArgs e)
+    /// <summary>ドラッグを終える。クリックではページを送らない（v0.32.0。2026-10-30 ユーザー希望。送るのはキー・ホイール・ボタン）。</summary>
+    private void OnPageMouseUp(object sender, MouseButtonEventArgs e)
     {
         PageHost.ReleaseMouseCapture();
-        var dragged = _dragged;
         _dragFrom = null;
-        if (dragged || Viewer is not { } viewer || viewer.Zoom > 1)
-            return;
-        if (e.GetPosition(PageHost).X < PageHost.ActualWidth / 2)
-            viewer.Left();
-        else
-            viewer.Right();
     }
 }

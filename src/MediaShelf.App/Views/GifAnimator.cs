@@ -6,23 +6,23 @@ using MediaShelf.App.Services;
 namespace MediaShelf.App.Views;
 
 /// <summary>
-/// Image にアニメーション GIF のコマを付けて動かす（v0.31.0）。Source のバインドはそのまま（最初のコマ）で、その上にコマ送りのアニメーションを重ねる。
+/// Image に動く GIF・WebP（v0.32.0）のコマを付けて動かす（v0.31.0）。Source のバインドはそのまま（最初のコマ）で、その上にコマ送りのアニメーションを重ねる。
 /// コマが null になると止めて Source に戻す。
 /// </summary>
 public static class GifAnimator
 {
     public static readonly DependencyProperty FramesProperty = DependencyProperty.RegisterAttached(
-        "Frames", typeof(IReadOnlyList<GifFrame>), typeof(GifAnimator), new PropertyMetadata(null, OnFramesChanged));
+        "Frames", typeof(IReadOnlyList<AnimationFrame>), typeof(GifAnimator), new PropertyMetadata(null, OnFramesChanged));
 
-    public static IReadOnlyList<GifFrame>? GetFrames(Image image) => (IReadOnlyList<GifFrame>?)image.GetValue(FramesProperty);
+    public static IReadOnlyList<AnimationFrame>? GetFrames(Image image) => (IReadOnlyList<AnimationFrame>?)image.GetValue(FramesProperty);
 
-    public static void SetFrames(Image image, IReadOnlyList<GifFrame>? value) => image.SetValue(FramesProperty, value);
+    public static void SetFrames(Image image, IReadOnlyList<AnimationFrame>? value) => image.SetValue(FramesProperty, value);
 
     private static void OnFramesChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
         if (d is not Image image)
             return;
-        if (e.NewValue is not IReadOnlyList<GifFrame> { Count: > 1 } frames)
+        if (e.NewValue is not IReadOnlyList<AnimationFrame> { Count: > 1 } frames)
         {
             image.BeginAnimation(Image.SourceProperty, null);
             return;

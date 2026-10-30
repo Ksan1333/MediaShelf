@@ -3,7 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:views="clr-namespace:MediaShelf.App.Views"
              Focusable="True" FocusVisualStyle="{x:Null}">
-    <!-- アプリ内のビューア（仮 UI）。上に操作バー、下にページ。ページの左右をクリックするとページを送る -->
+    <!-- アプリ内のビューア（仮 UI）。上に操作バー、下にページ（クリックではページを送らない。v0.32.0） -->
     <UserControl.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
@@ -107,7 +107,7 @@
 
         <ScrollViewer x:Name="PageScroller" Grid.Row="1" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
                       Focusable="False" PreviewMouseWheel="OnPageWheel" SizeChanged="OnViewportChanged">
-            <Grid x:Name="PageHost" Background="Transparent" MouseLeftButtonUp="OnPageClick">
+            <Grid x:Name="PageHost" Background="Transparent" MouseLeftButtonUp="OnPageMouseUp">
                 <!-- 見開きは左右の半分に 1 枚ずつ置き、中央に寄せる（間のすき間は画面上で一定の幅） -->
                     <ItemsControl ItemsSource="{Binding DisplayedPages}" Margin="8">
                         <ItemsControl.LayoutTransform>

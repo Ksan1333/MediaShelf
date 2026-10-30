@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.IO;
 using System.IO.Compression;
 using System.Windows.Media;
@@ -332,6 +333,74 @@ public sealed class ReaderTests : IDisposable
         await viewer.LoadTask;
         Assert.Null(Assert.Single(viewer.DisplayedPages).Frames);
         Assert.NotNull(viewer.DisplayedPages[0].Image);
+    }
+
+    /// <summary>1 コマの WebP（RIFF の中の VP8 / VP8L のチャンク）を並べて、動く WebP を作る。</summary>
+    private static byte[] AnimatedWebp(IReadOnlyList<byte[]> stillWebps, int width, int height, int durationMs)
+    {
+        using var body = new MemoryStream();
+        void Chunk(string id, ReadOnlySpan<byte> payload)
+        {
+            body.Write(System.Text.Encoding.ASCII.GetBytes(id));
+            Span<byte> size = stackalloc byte[4];
+            BinaryPrimitives.WriteUInt32LittleEndian(size, (uint)payload.Length);
+            body.Write(size);
+            body.Write(payload);
+            if (payload.Length % 2 == 1)
+                body.WriteByte(0);
+        }
+        static byte[] U24(int value) => [(byte)value, (byte)(value >> 8), (byte)(value >> 16)];
+
+        Chunk("VP8X", [0x12, 0, 0, 0, .. U24(width - 1), .. U24(height - 1)]); // 動く・透過あり
+        Chunk("ANIM", [0, 0, 0, 0, 0, 0]); // 背景色・繰り返し回数（0 = ずっと）
+        foreach (var still in stillWebps)
+        {
+            // 1 コマの WebP の "RIFF....WEBP" の後ろ（VP8 / VP8L / ALPH のチャンク）をそのまま入れる
+            byte[] frame = [.. U24(0), .. U24(0), .. U24(width - 1), .. U24(height - 1), .. U24(durationMs), 0x02, .. still.AsSpan(12)];
+            Chunk("ANMF", frame);
+        }
+        var bytes = body.ToArray();
+        var output = new byte[12 + bytes.Length];
+        "RIFF"u8.CopyTo(output);
+        BinaryPrimitives.WriteUInt32LittleEndian(output.AsSpan(4), (uint)(4 + bytes.Length));
+        "WEBP"u8.CopyTo(output.AsSpan(8));
+        bytes.CopyTo(output, 12);
+        return output;
+    }
+
+    private static byte[] StillWebp(byte gray, int width = 6, int height = 4)
+    {
+        using var bitmap = new SkiaSharp.SKBitmap(width, height);
+        bitmap.Erase(new SkiaSharp.SKColor(gray, gray, gray));
+        using var data = bitmap.Encode(SkiaSharp.SKEncodedImageFormat.Webp, 100);
+        return data.ToArray();
+    }
+
+    [Fact]
+    public async Task Webp_AnimatedIsSplitIntoFrames_StillOnesAreOrdinaryImages()
+    {
+        var animated = AnimatedWebp([StillWebp(10), StillWebp(120), StillWebp(250)], 6, 4, 80);
+        Assert.True(WebpFrames.IsAnimatedWebp(animated));
+        var frames = WebpFrames.Decode(animated, ViewerViewModel.MaxDecodeSide);
+        Assert.NotNull(frames);
+        Assert.Equal(3, frames.Count);
+        Assert.All(frames, f => Assert.Equal((6, 4), (f.Image.PixelWidth, f.Image.PixelHeight)));
+        Assert.All(frames, f => Assert.Equal(TimeSpan.FromMilliseconds(80), f.Delay));
+        Assert.NotEqual(Pixel(frames[0].Image), Pixel(frames[2].Image)); // コマごとに違う絵
+        Assert.Null(WebpFrames.Decode(StillWebp(10), ViewerViewModel.MaxDecodeSide)); // 動かないものは null
+        Assert.Null(WebpFrames.Decode(animated, maxSide: 3)); // 大きすぎるものは動かさない
+        Assert.Null(WebpFrames.Decode([.. animated.AsSpan(0, 40)], ViewerViewModel.MaxDecodeSide)); // 途中で切れたもの
+
+        using var viewer = new ViewerViewModel("画像", new BytesSource(animated), isBook: false, new ReaderOptions(false, false, true));
+        await viewer.LoadTask;
+        Assert.Equal(3, Assert.Single(viewer.DisplayedPages).Frames?.Count);
+    }
+
+    private static byte Pixel(BitmapSource image)
+    {
+        var pixels = new byte[image.PixelWidth * image.PixelHeight * 4];
+        image.CopyPixels(pixels, image.PixelWidth * 4, 0);
+        return pixels[0];
     }
 
     [Fact]
