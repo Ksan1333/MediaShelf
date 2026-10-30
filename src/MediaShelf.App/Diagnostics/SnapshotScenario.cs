@@ -233,16 +233,13 @@ public static class SnapshotScenario
                 RenderDialog(shell, dialogs, options);
                 return;
             }
+            if (options.Hover is { } hover)
+            {
+                RenderHover(shell, library, hover, options);
+                return;
+            }
             if (options.Open is { } open)
                 OpenViewer(shell, open, options.OpenNext, options.Play, options.Split);
-            if (options.AudioOnly && shell.Player is { IsVideo: true } video0)
-            {
-                video0.ToggleVideoCommand.Execute(null);
-                if (shell.Player is { } audio)
-                    WaitUntil(() => !audio.IsLoading);
-            }
-            if (options.Sleep)
-                shell.SetSleepTimerCommand.Execute(ShellViewModel.SleepOptions.First(o => o.Minutes == 30));
             if (options.Contents is { } file)
                 ShowContents(shell, file);
             else if (options.Play)
@@ -262,6 +259,23 @@ public static class SnapshotScenario
             if (Directory.Exists(temp))
                 Directory.Delete(temp, recursive: true);
         }
+    }
+
+    /// <summary>小さいビューア（v0.29.0）だけを描く。動画は mpv が書き出したコマを *.frame.png に保存する。</summary>
+    private static void RenderHover(ShellViewModel shell, LibraryService library, string hover, SnapshotOptions options)
+    {
+        var work = library.ListWorks().FirstOrDefault(w => w.Title.Contains(hover, StringComparison.Ordinal))
+            ?? throw new InvalidOperationException("--hover の作品がありません: " + hover);
+        Wait(shell.ShowHoverPreviewAsync(work));
+        var preview = shell.HoverPreview ?? throw new InvalidOperationException("小さいビューアを出せませんでした（--page は受信箱・要確認・整理・一括命名）");
+        if (preview.Viewer is { } viewer)
+        {
+            for (var i = 0; i < options.OpenNext; i++)
+                viewer.Next();
+            Wait(viewer.LoadTask);
+        }
+        SnapshotRenderer.RenderToPng(new Views.HoverPreviewView { DataContext = preview }, options.Width, options.Height, options.Scale, options.OutputPath);
+        shell.HideHoverPreview();
     }
 
     /// <summary>

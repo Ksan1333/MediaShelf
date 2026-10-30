@@ -121,11 +121,6 @@
             <!-- 曲の一覧・繰り返し・速度・音量・閉じる -->
             <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
 
-                <!-- スリープタイマーの残り（v0.28.0） -->
-                <TextBlock Margin="0,0,6,0" VerticalAlignment="Center" FontSize="12" Foreground="{StaticResource Accent2Brush}"
-                           Text="{Binding DataContext.SleepTimerText, RelativeSource={RelativeSource AncestorType=views:ShellView}}" />
-                <Button Style="{StaticResource TextButton}" Command="{Binding ToggleVideoCommand}" Content="映像を出す" ToolTip="同じ位置から動画のプレイヤーで再生する"
-                        Visibility="{Binding CanShowVideo, Converter={StaticResource BoolToVisibility}}" />
                 <Button Style="{StaticResource TextButton}" Click="OnTracksClick" Content="曲の一覧" ToolTip="曲を選んで再生する"
                         Visibility="{Binding HasManyItems, Converter={StaticResource BoolToVisibility}}" />
                 <Button Command="{Binding CycleRepeatCommand}" ToolTip="{Binding RepeatText}">
@@ -147,7 +142,6 @@
                 </Button>
                 <Button Style="{StaticResource TextButton}" Command="{Binding CycleSpeedCommand}" Content="{Binding SpeedText}" MinWidth="52"
                         ToolTip="再生速度（押すたびに速く。右クリックで等速）" MouseRightButtonUp="OnSpeedReset" />
-                <Button Style="{StaticResource TextButton}" Click="OnSleepClick" Content="タイマー" ToolTip="スリープタイマー・次の作品へ自動で進む" />
                 <Button Command="{Binding ToggleMuteCommand}" ToolTip="消音" Margin="10,0,0,0">
                     <Button.Style>
                         <Style TargetType="Button" BasedOn="{StaticResource IconButton}">

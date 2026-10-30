@@ -247,32 +247,6 @@ public sealed class PlaybackTests : IDisposable
     }
 
     [Fact]
-    public void Player_StopAtItemEnd_PausesAtTheStartOfTheNextTrack_AndOnlyOnce()
-    {
-        var fake = new FakePlayer();
-        using var player = new PlayerViewModel(fake, "作品", Tracks(3), isVideo: false) { StopAtItemEnd = true };
-        var (stopped, finished) = (0, 0);
-        player.StoppedAtItemEnd += () => stopped++;
-        player.PlaylistFinished += () => finished++;
-
-        fake.Finish();
-        Assert.Equal(1, player.Index);
-        Assert.True(fake.IsPaused); // 次の曲は止めた状態で用意する
-        Assert.Equal((1, 0d), player.ResumePoint);
-        Assert.False(player.StopAtItemEnd);
-        Assert.Equal(1, stopped);
-
-        fake.Finish(); // 1 回だけ: 次は普通に進む
-        Assert.Equal(2, player.Index);
-        Assert.False(fake.IsPaused);
-
-        player.StopAtItemEnd = true;
-        fake.Finish(); // 最後の曲で止めたら、次の作品へは進まない
-        Assert.True(player.IsFinished);
-        Assert.Equal((2, 0), (stopped, finished));
-    }
-
-    [Fact]
     public void Player_ReportsTheEndOfTheWork_AndTheMouseOnTheVideo()
     {
         var fake = new FakePlayer();
@@ -959,61 +933,6 @@ public sealed class PlaybackTests : IDisposable
         shell.ClosePlayerCommand.Execute(null);
     }
 
-    [Fact]
-    public async Task SleepTimer_PausesAfterTheChosenMinutes_AndKeepsThePlayerOpen()
-    {
-        var factory = new CountingFactory(new FakeFactory());
-        var (_, shell, _) = DemoShell(factory);
-        var now = new DateTime(2026, 10, 30, 23, 0, 0);
-        shell.Now = () => now;
-        await shell.OpenCommand.ExecuteAsync(Row(shell, "架空アニメ - 01"));
-        var fake = (FakePlayer)factory.Created[^1].Inner;
-        Assert.False(shell.IsSleepTimerOn);
-
-        shell.SetSleepTimerCommand.Execute(ShellViewModel.SleepOptions.Single(o => o.Minutes == 15));
-        Assert.Equal("スリープ: 残り 15 分", shell.SleepTimerText);
-        Assert.Equal(15, shell.CurrentSleepOption.Minutes);
-        now = now.AddMinutes(14.5);
-        shell.TickSleepTimer();
-        Assert.Equal("スリープ: 残り 1 分", shell.SleepTimerText);
-        Assert.False(fake.IsPaused);
-
-        now = now.AddMinutes(1);
-        shell.TickSleepTimer();
-        Assert.True(fake.IsPaused); // 止めるだけで閉じない（続きからはここから）
-        Assert.NotNull(shell.Player);
-        Assert.False(shell.IsSleepTimerOn);
-        Assert.Equal(0, shell.CurrentSleepOption.Minutes);
-
-        shell.SetSleepTimerCommand.Execute(ShellViewModel.SleepOptions[1]);
-        shell.SetSleepTimerCommand.Execute(ShellViewModel.SleepOptions[0]); // オフ
-        now = now.AddHours(1);
-        fake.SetPaused(false);
-        shell.TickSleepTimer();
-        Assert.False(fake.IsPaused);
-        shell.ClosePlayerCommand.Execute(null);
-    }
-
-    [Fact]
-    public async Task SleepTimer_AtTheEndOfTheItem_CarriesOverToTheNextWork_AndStopsAutoNext()
-    {
-        var factory = new CountingFactory(new FakeFactory());
-        var (_, shell, _) = DemoShell(factory);
-        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "動画");
-        shell.AutoNextWork = true;
-        shell.SetSleepTimerCommand.Execute(ShellViewModel.SleepOptions[^1]);
-        Assert.Equal("スリープ: この曲・話の終わり", shell.SleepTimerText);
-        await shell.OpenCommand.ExecuteAsync(Row(shell, "架空アニメ - 01"));
-        Assert.True(shell.Player!.StopAtItemEnd); // あとから開いた再生にも効く
-
-        ((FakePlayer)factory.Created[^1].Inner).Finish();
-        Assert.True(shell.Player!.IsFinished);
-        Assert.False(shell.IsSleepTimerOn);
-        await Task.Delay(200);
-        Assert.Contains("架空アニメ - 01", shell.Player!.Title); // 止めたので次の作品へ進まない
-        shell.ClosePlayerCommand.Execute(null);
-    }
-
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -1039,35 +958,6 @@ public sealed class PlaybackTests : IDisposable
             Assert.Same(first, shell.Player);
             Assert.True(first.IsFinished);
         }
-        shell.ClosePlayerCommand.Execute(null);
-    }
-
-    [Fact]
-    public async Task AudioOnly_ContinuesTheVideoInTheMiniPlayer_AndShowVideoGoesBack()
-    {
-        var factory = new CountingFactory(new FakeFactory());
-        var (_, shell, _) = DemoShell(factory);
-        await shell.OpenCommand.ExecuteAsync(Row(shell, "架空アニメ - 01"));
-        var video = shell.Player!;
-        var fake = (FakePlayer)factory.Created[^1].Inner;
-        fake.Loaded();
-        fake.SetPosition(12, paused: true);
-        Assert.False(video.CanShowVideo);
-
-        video.ToggleVideoCommand.Execute(null);
-        var audio = shell.Player!;
-        Assert.False(audio.IsVideo);
-        Assert.True(shell.IsMiniPlayerVisible);
-        Assert.False(shell.IsVideoOpen);
-        Assert.True(audio.CanShowVideo);
-        Assert.True(factory.Created[0].IsDisposed); // 二重再生しない
-        var second = (FakePlayer)factory.Created[^1].Inner;
-        Assert.Equal((12d, true), (second.LoadedStart, second.IsPaused)); // 同じ位置・止めたまま
-
-        audio.ToggleVideoCommand.Execute(null);
-        Assert.True(shell.Player!.IsVideo);
-        Assert.True(shell.IsVideoOpen);
-        Assert.Equal(12d, ((FakePlayer)factory.Created[^1].Inner).LoadedStart);
         shell.ClosePlayerCommand.Execute(null);
     }
 
@@ -1102,6 +992,92 @@ public sealed class PlaybackTests : IDisposable
         Assert.False(shell.CanPlay(shell.Works.First(w => w.Work.Kind == MediaKind.Game).Work));
     }
 
+    // ---- 整理の画面の小さいビューア（v0.29.0） ----
+
+    [Fact]
+    public async Task HoverPreview_OnlyOnTheOrganizingPages_PhotosAndMangaCanBeTurned()
+    {
+        var (library, shell, _) = DemoShell(new FakeFactory());
+        library.SetWorkAgeRating(Row(shell, "001").Work, AgeRating.R18);
+        shell.Reload();
+        var (photo, manga, audio) = (Row(shell, "001").Work, Row(shell, "架空のまんが 第1巻").Work, Row(shell, "架空の音声作品").Work);
+
+        await shell.ShowHoverPreviewAsync(manga); // 「すべて」では出さない
+        Assert.Null(shell.HoverPreview);
+
+        foreach (var page in new[] { "受信箱", "要確認", "整理", "一括命名" })
+        {
+            shell.SelectedNav = shell.NavItems.Single(n => n.Label == page);
+            Assert.True(shell.IsHoverPreviewPage, page);
+        }
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "要確認");
+        await shell.ShowHoverPreviewAsync(manga);
+        var preview = Assert.IsType<HoverPreviewViewModel>(shell.HoverPreview);
+        Assert.True(preview.IsPages);
+        Assert.False(preview.Viewer!.IsSpread); // 小さいので見開きにしない
+        await preview.Viewer.LoadTask;
+        Assert.NotNull(preview.Viewer.DisplayedPages[0].Image);
+        preview.NextPageCommand.Execute(null);
+        Assert.Equal(1, preview.Viewer.CurrentPage);
+        Assert.Contains("マンガ", preview.Detail);
+
+        await shell.ShowHoverPreviewAsync(photo);
+        Assert.True(shell.HoverPreview!.IsPages);
+        Assert.Equal(0, shell.HoverPreview.BlurRadius); // マウスを乗せて外す設定（既定）
+        await shell.HoverPreview.Viewer!.LoadTask;
+        Assert.NotNull(shell.HoverPreview.Viewer.DisplayedPages[0].Image);
+
+        await shell.ShowHoverPreviewAsync(audio);
+        Assert.True(shell.HoverPreview!.IsCard); // 音声はサムネイルだけ
+
+        shell.RevealOnHover = false;
+        await shell.ShowHoverPreviewAsync(photo);
+        Assert.True(shell.HoverPreview!.BlurRadius > 0); // R18 はぼかしたまま
+
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "すべて"); // 画面を移ると閉じる
+        Assert.Null(shell.HoverPreview);
+    }
+
+    [Fact]
+    public async Task HoverPreview_Video_PlaysWithoutSound_AndStopsWhenClosed()
+    {
+        var factory = new CountingFactory(new FakeFactory());
+        var (_, shell, _) = DemoShell(factory);
+        var video = Row(shell, "架空アニメ - 01").Work;
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "受信箱");
+
+        await shell.ShowHoverPreviewAsync(video);
+        var preview = shell.HoverPreview!;
+        Assert.True(preview.IsVideo);
+        Assert.Null(preview.Player); // 映像のウィンドウができるまで待つ
+        Assert.Empty(factory.Created);
+
+        preview.StartVideo(42);
+        preview.StartVideo(42); // 2 回目は何もしない
+        var player = Assert.Single(factory.Created);
+        Assert.Equal((42, false), (factory.Options[0].VideoWindow, factory.Options[0].AudioOutput)); // 音は出さない
+        Assert.True(preview.Player!.IsVideo);
+        Assert.Null(shell.Player); // 本体の再生とは別
+
+        shell.HideHoverPreview();
+        Assert.True(player.IsDisposed);
+        Assert.Null(shell.HoverPreview);
+        preview.StartVideo(42); // 閉じた後は作らない
+        Assert.Single(factory.Created);
+    }
+
+    [Fact]
+    public async Task HoverPreview_ALaterHoverWins()
+    {
+        var (_, shell, _) = DemoShell(new FakeFactory());
+        var manga = Row(shell, "架空のまんが 第1巻").Work;
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "要確認");
+        var slow = shell.ShowHoverPreviewAsync(manga);
+        shell.HideHoverPreview(); // 読み込み中に離れた
+        await slow;
+        Assert.Null(shell.HoverPreview);
+    }
+
     // ---- 偽物 ----
 
     private sealed class HeadlessFactory : IMediaPlayerFactory
@@ -1123,9 +1099,11 @@ public sealed class PlaybackTests : IDisposable
     private sealed class CountingFactory(IMediaPlayerFactory inner) : IMediaPlayerFactory
     {
         public List<TrackedPlayer> Created { get; } = [];
+        public List<PlayerOptions> Options { get; } = [];
 
         public IMediaPlayer Create(PlayerOptions options)
         {
+            Options.Add(options);
             var player = new TrackedPlayer(inner.Create(options));
             Created.Add(player);
             return player;

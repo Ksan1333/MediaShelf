@@ -86,12 +86,6 @@ public partial class PlayerView : UserControl
         _overlayHide.Start();
     }
 
-    private void OnSleepClick(object sender, RoutedEventArgs e)
-    {
-        if (SleepMenu.FindShell(this) is { } shell)
-            ShowMenu(sender, SleepMenu.Build(shell));
-    }
-
     /// <summary>映像を描くウィンドウ（ShellView が mpv に渡す）。</summary>
     public VideoHost VideoSurface => Video;
 

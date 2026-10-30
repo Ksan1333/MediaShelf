@@ -499,6 +499,8 @@ public sealed partial class ShellViewModel : ObservableObject
 
     partial void OnSelectedNavChanged(NavItem value)
     {
+        HideHoverPreview();
+        OnPropertyChanged(nameof(IsHoverPreviewPage));
         OnPropertyChanged(nameof(IsFolderMode));
         OnPropertyChanged(nameof(IsGalleryPage));
         OnPropertyChanged(nameof(IsSettingsPage));

@@ -24,6 +24,7 @@ public partial class ShellView : UserControl
                 shell.VideoWindow = handle;
         };
         VideoPlayer.FullScreenRequested += ToggleVideoFullScreen;
+        InitHoverPreview();
         // 並べて表示の動画: 欄の位置・大きさが変わったら、プレイヤーを合わせる
         SplitVideoSlot.LayoutUpdated += (_, _) =>
         {
@@ -49,6 +50,8 @@ public partial class ShellView : UserControl
             return;
         if (e.PropertyName is nameof(ShellViewModel.HasSplitPlayer) or nameof(ShellViewModel.IsVideoOpen))
             UpdateVideoArea();
+        if (e.PropertyName == nameof(ShellViewModel.HoverPreview))
+            OnHoverPreviewChanged(shell);
         if (e.PropertyName == nameof(ShellViewModel.ShowSplitPane) && !shell.ShowSplitPane)
         {
             ListColumn.ClearValue(ColumnDefinition.WidthProperty);

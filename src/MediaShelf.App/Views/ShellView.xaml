@@ -5,7 +5,7 @@
              xmlns:views="clr-namespace:MediaShelf.App.Views"
              xmlns:svc="clr-namespace:MediaShelf.App.Services"
              xmlns:core="clr-namespace:MediaShelf.Core.Model;assembly=MediaShelf.Core"
-             FontSize="14" PreviewKeyDown="OnPreviewKeyDown" PreviewMouseDown="OnPreviewMouseDown">
+             FontSize="14" PreviewKeyDown="OnPreviewKeyDown" PreviewMouseDown="OnPreviewMouseDown" PreviewMouseMove="OnHoverMove" MouseLeave="OnHoverLeave">
     <!-- 仮UI（P1-1c）。画面構成は §4、細部は後日ユーザー指定 -->
     <UserControl.Resources>
         <ResourceDictionary>
@@ -1267,8 +1267,6 @@
                         <StackPanel>
                             <TextBlock Text="再生" Style="{StaticResource SettingsHeading}" />
                             <CheckBox IsChecked="{Binding AutoNextWork}" Content="作品の最後まで再生したら、一覧で次の作品（同じ種類）を続けて再生する" />
-                            <TextBlock Margin="0,10,0,0" FontSize="12" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
-                                       Text="スリープタイマーは、動画のプレイヤー・ミニプレイヤーの「タイマー」から。決めた時間か今の曲・話の終わりで一時停止します（閉じません）。動画の「音だけにする」で、同じ位置から音だけで聞けます。" />
                         </StackPanel>
                     </Border>
 
@@ -2119,5 +2117,10 @@
         <!-- 音声のミニプレイヤー -->
         <views:MiniPlayerView Grid.Row="1" Grid.ColumnSpan="2" DataContext="{Binding Player}"
                               Visibility="{Binding DataContext.IsMiniPlayerVisible, RelativeSource={RelativeSource AncestorType=UserControl, AncestorLevel=1}, Converter={StaticResource BoolToVisibility}}" />
+
+        <!-- 整理の画面で作品にマウスを乗せると出す小さいビューア（v0.29.0）。映像のウィンドウを入れるので透過なし -->
+        <Popup x:Name="HoverPopup" Placement="Top" AllowsTransparency="False" StaysOpen="True" Focusable="False" VerticalOffset="-6">
+            <views:HoverPreviewView x:Name="HoverView" DataContext="{Binding HoverPreview}" />
+        </Popup>
     </Grid>
 </UserControl>

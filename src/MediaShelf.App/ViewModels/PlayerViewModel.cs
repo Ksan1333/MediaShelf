@@ -85,21 +85,8 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
     /// <summary>作品の最後まで再生し終えた（次の作品へ自動で進むとき。v0.28.0）。</summary>
     public event Action? PlaylistFinished;
 
-    /// <summary>スリープタイマー（この曲の終わりまで）で止めた（v0.28.0）。</summary>
-    public event Action? StoppedAtItemEnd;
-
     /// <summary>映像の上でダブルクリックした・マウスを動かした（v0.28.0。UI スレッドで届く）。</summary>
     public event Action<PlayerInput>? Input;
-
-    /// <summary>「音だけにする」「映像を出す」（v0.28.0。同じ曲・位置から、映像を出さずに／出して再生し直す）。</summary>
-    public event Action? VideoToggleRequested;
-
-    /// <summary>今の曲・話の終わりで止める（スリープタイマーの「この曲の終わりまで」。v0.28.0）。止めたら false に戻る。</summary>
-    [ObservableProperty]
-    public partial bool StopAtItemEnd { get; set; }
-
-    /// <summary>動画の作品を音だけで再生している（ミニプレイヤーに「映像を出す」を出す）。</summary>
-    public bool CanShowVideo => !IsVideo && Work?.Work.Kind == Core.Model.MediaKind.Video;
 
     /// <summary>「動画だけ」「一覧と並べる」（v0.27.0）。</summary>
     public event Action? SplitToggleRequested;
@@ -374,16 +361,6 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void ToggleSplit() => SplitToggleRequested?.Invoke();
 
-    [RelayCommand]
-    private void ToggleVideo() => VideoToggleRequested?.Invoke();
-
-    /// <summary>再生していれば止める（スリープタイマー）。</summary>
-    public void Pause()
-    {
-        if (!_player.IsPaused)
-            _player.SetPaused(true);
-    }
-
     /// <summary>止めていれば再生する（並べて表示から「動画だけ」にしたとき）。</summary>
     public void Resume()
     {
@@ -497,20 +474,6 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
         if (end.Reason == PlaybackEndReason.Failed)
         {
             Error = end.Error;
-            return;
-        }
-        if (StopAtItemEnd)
-        {
-            // スリープタイマー: 次の曲は止めた状態で用意しておく（続きからも次の曲の最初になる）
-            StopAtItemEnd = false;
-            if (Index + 1 < Items.Count)
-                Play(Index + 1, 0, paused: true);
-            else
-            {
-                IsFinished = true;
-                Report(0, index: 0);
-            }
-            StoppedAtItemEnd?.Invoke();
             return;
         }
         if (Repeat == RepeatMode.One)

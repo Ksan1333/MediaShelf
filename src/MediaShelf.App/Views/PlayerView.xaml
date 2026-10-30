@@ -99,8 +99,6 @@
                             </Button>
                             <Slider Style="{StaticResource PlayerSlider}" Width="110" Margin="8,0,0,0" Minimum="0" Maximum="100" VerticalAlignment="Center"
                                     Value="{Binding Volume, Mode=TwoWay}" ToolTip="音量（↑ / ↓）" />
-                            <Button Style="{StaticResource TextButton}" Margin="12,0,0,0" Click="OnSleepClick" Content="タイマー" ToolTip="スリープタイマー・次の作品へ自動で進む" />
-                            <Button Style="{StaticResource TextButton}" Command="{Binding ToggleVideoCommand}" Content="音だけにする" ToolTip="映像を出さずに、同じ位置から音だけで聞く（ミニプレイヤーへ）" />
                             <Button Style="{StaticResource IconButton}" Margin="12,0,0,0" Click="OnFullScreenClick" Content="&#xE740;" ToolTip="全画面（F11）" />
                         </StackPanel>
                     </WrapPanel>
@@ -132,8 +130,6 @@
                         <TextBlock Margin="8,0,0,0" Text="{Binding SplitText}" />
                     </StackPanel>
                 </Button>
-                <TextBlock DockPanel.Dock="Right" VerticalAlignment="Center" Foreground="{StaticResource Accent2Brush}" FontSize="13"
-                           Text="{Binding DataContext.SleepTimerText, RelativeSource={RelativeSource AncestorType=views:ShellView}}" />
                 <StackPanel Orientation="Horizontal" Margin="16,0" VerticalAlignment="Center">
                     <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" MaxWidth="560" ToolTip="{Binding Title}" />
                     <TextBlock Margin="14,0,0,0" Text="{Binding ItemText}" Foreground="{StaticResource MutedBrush}" />
