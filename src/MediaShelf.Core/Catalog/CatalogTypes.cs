@@ -105,7 +105,10 @@ public sealed record WorkSummary(
     /// <summary>移動の計画に積んだときの移動先プリセットの ID（§5.10 の 1〜9）。null なら計画にない。</summary>
     public string? PlannedPresetId { get; init; }
 
-    /// <summary>受信箱に出す作品: 受信箱のフォルダーにあり、まだ確認しておらず、移動の計画にも積んでいない（§5.10）。</summary>
+    /// <summary>ゲームを遊んだ時間の合計（v0.37.0。起動したプロセスが動いていた時間）。</summary>
+    public TimeSpan PlayTime { get; init; }
+
+    /// <summary>受信箱に出す作品:受信箱のフォルダーにあり、まだ確認しておらず、移動の計画にも積んでいない（§5.10）。</summary>
     public bool IsInInbox => Policy.Handling == FolderHandling.Inbox && ReviewedAt is null && PlannedPresetId is null;
 }
 

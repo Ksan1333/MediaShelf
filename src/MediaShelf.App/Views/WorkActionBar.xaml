@@ -120,7 +120,7 @@
                                   Visibility="{Binding ActionWork.HasContents, Converter={StaticResource BoolToVisibility}}" />
                         <MenuItem Header="ブラウザで開く" Command="{Binding WorkActionCommand}" CommandParameter="browser"
                                   Visibility="{Binding ActionWork.IsBrowserWork, Converter={StaticResource BoolToVisibility}}" />
-                        <MenuItem Header="起動する EXE を選ぶ…" Command="{Binding WorkActionCommand}" CommandParameter="exe"
+                        <MenuItem Header="起動の設定…" Command="{Binding WorkActionCommand}" CommandParameter="exe"
                                   Visibility="{Binding ActionWork.IsGameFolder, Converter={StaticResource BoolToVisibility}}" />
                         <MenuItem Header="受信箱に戻す（確認済みを外す）" Command="{Binding WorkActionCommand}" CommandParameter="return"
                                   Visibility="{Binding ActionWork.CanReturnToInbox, Converter={StaticResource BoolToVisibility}}" />

@@ -546,6 +546,21 @@ public sealed class CatalogStore(CatalogDatabase database)
         command.ExecuteNonQuery();
     }
 
+    /// <summary>遊んだ時間を足す（v0.37.0）。作品が消えていれば何もしない。</summary>
+    public void AddPlayTime(string workId, TimeSpan played)
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, """
+            INSERT INTO play_time (work_id, total_ms, sessions, updated_at)
+            SELECT $id, $ms, 1, $now WHERE EXISTS (SELECT 1 FROM works WHERE id = $id)
+            ON CONFLICT (work_id) DO UPDATE SET total_ms = total_ms + excluded.total_ms, sessions = sessions + 1, updated_at = excluded.updated_at;
+            """);
+        command.Parameters.AddWithValue("$id", workId);
+        command.Parameters.AddWithValue("$ms", (long)Math.Max(0, played.TotalMilliseconds));
+        command.Parameters.AddWithValue("$now", Utc(DateTime.UtcNow));
+        command.ExecuteNonQuery();
+    }
+
     public void SetFavorite(IReadOnlyCollection<string> workIds, bool favorite)
     {
         using var connection = database.Open();
@@ -1462,7 +1477,8 @@ public sealed class CatalogStore(CatalogDatabase database)
                    w.favorite,
                    w.reviewed_at,
                    w.planned_preset,
-                   (SELECT h.old_name FROM name_history h WHERE h.work_id = w.id ORDER BY h.id DESC LIMIT 1)
+                   (SELECT h.old_name FROM name_history h WHERE h.work_id = w.id ORDER BY h.id DESC LIMIT 1),
+                   (SELECT p.total_ms FROM play_time p WHERE p.work_id = w.id)
             FROM works w JOIN library_roots r ON r.id = w.root_id
             WHERE r.enabled = 1 AND ($ids IS NULL OR w.id IN (SELECT value FROM json_each($ids)));
             """);
@@ -1498,6 +1514,7 @@ public sealed class CatalogStore(CatalogDatabase database)
                 ReviewedAt = reader.IsDBNull(18) ? null : ParseUtc(reader.GetString(18)),
                 PlannedPresetId = reader.IsDBNull(19) ? null : reader.GetString(19),
                 PreviousName = reader.IsDBNull(20) ? null : reader.GetString(20),
+                PlayTime = reader.IsDBNull(21) ? TimeSpan.Zero : TimeSpan.FromMilliseconds(reader.GetInt64(21)),
                 Tags = tags.TryGetValue(id, out var tagList) ? tagList : [],
             });
         }

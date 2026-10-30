@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.IO;
 using CommunityToolkit.Mvvm.Input;
 using MediaShelf.Core.Catalog;
@@ -9,23 +10,59 @@ namespace MediaShelf.App.ViewModels;
 // ゲームの起動（P2-4。§5.8）。ユーザーが「起動」を押したときだけ実行する。走査・一覧の表示では実行しない。
 // 主 EXE は作品ごとに保存する。候補が 1 つなら自動で決め、複数なら選んでもらう（インストーラー等は候補にしない）。
 // Flash（SWF）は同梱の Ruffle で起動する（ADR 0005。2026-10-29 ユーザー希望）。
+// 遊んだ時間（v0.37.0）: 起動したプロセスが終わったら、動いていた時間を足す。MediaShelf を閉じたときは、その時点までを足す。
 public sealed partial class ShellViewModel
 {
     private readonly IGameLauncher? _games;
     private readonly string? _flashPlayer;
 
-    /// <summary>右クリックの「起動する EXE を選ぶ…」。選んで保存するだけで、起動はしない。</summary>
+    /// <summary>起動中のゲーム（作品 ID → 起動した日時）。同じ作品を重ねて起動しない（時間を二重に数えない）。</summary>
+    private readonly ConcurrentDictionary<string, DateTime> _runningGames = new();
+
+    private Task _playTimeSave = Task.CompletedTask;
+
+    /// <summary>遊んだ時間の保存と一覧への反映が済むまで待つ（テスト用）。</summary>
+    public Task WhenPlayTimeSaved() => _playTimeSave;
+
+    /// <summary>右クリックの「起動の設定…」（v0.37.0）。EXE・作業フォルダー・引数を保存するだけで、起動はしない。</summary>
     [RelayCommand]
-    private async Task ChooseGameExeAsync(WorkRow? row)
+    private async Task EditGameSettingsAsync(WorkRow? row)
     {
-        if (TryResolvePath(ref row, out _))
-            await LaunchGameAsync(row, choose: true);
+        if (!TryResolvePath(ref row, out var folder))
+            return;
+        var work = row.Work;
+        var (candidates, saved) = await Task.Run(() => (_library.GameCandidatesOf(work), _library.GetGameSettings(work)));
+        if (candidates.Count == 0)
+        {
+            StatusText = $"「{row.Title}」に起動できる EXE がありません（インストーラー等は起動の候補にしません）";
+            return;
+        }
+        var current = saved is not null && candidates.Contains(saved.ExePath, StringComparer.OrdinalIgnoreCase)
+            ? saved
+            : new GameSettings(saved?.ExePath is { } exe && candidates.Contains(exe, StringComparer.OrdinalIgnoreCase) ? exe
+                : GameCandidates.Automatic(candidates) ?? candidates[0], saved?.Arguments ?? [], saved?.WorkingDirectory);
+        if (_dialogs.EditGameSettings($"「{row.Title}」の起動の設定", candidates, current,
+                settings => GameCandidates.Check(folder, settings, candidates)) is not { } edited)
+            return;
+        if (GameCandidates.Check(folder, edited, candidates) is { } error)
+        {
+            StatusText = error;
+            return;
+        }
+        _library.SaveGameSettings(work, edited);
+        StatusText = $"「{row.Title}」の起動の設定を保存しました（{edited.ExePath}"
+            + (edited.Arguments.Count > 0 ? $"、引数 {edited.Arguments.Count} 個" : "") + "）";
     }
 
-    /// <summary>ゲームを起動する。choose なら主 EXE を選び直して保存するだけ（起動しない）。</summary>
-    private async Task LaunchGameAsync(WorkRow row, bool choose)
+    /// <summary>ゲームを起動する。主 EXE が決まっていなければ候補から選んでもらい、保存してから起動する。</summary>
+    private async Task LaunchGameAsync(WorkRow row)
     {
         var work = row.Work;
+        if (_runningGames.ContainsKey(work.Id))
+        {
+            StatusText = $"「{row.Title}」は起動中です（終わると遊んだ時間を記録します）";
+            return;
+        }
         if (work.Unit != WorkUnit.Folder)
         {
             if (GameCandidates.IsFlash(work.SourcePath) && _library.FullPathOf(work, _roots) is { } swf)
@@ -49,32 +86,28 @@ public sealed partial class ShellViewModel
         }
 
         var settings = saved is not null && candidates.Contains(saved.ExePath, StringComparer.OrdinalIgnoreCase) ? saved : null;
-        if (choose || settings is null)
+        if (settings is null)
         {
-            var exe = (choose ? null : GameCandidates.Automatic(candidates))
+            var exe = GameCandidates.Automatic(candidates)
                 ?? _dialogs.Choose($"「{row.Title}」で起動する EXE",
-                    "起動に使う EXE を選んでください。選んだものはこの作品に保存し、次からはそれを起動します。",
-                    candidates, settings?.ExePath ?? saved?.ExePath, choose ? "保存" : "起動");
+                    "起動に使う EXE を選んでください。選んだものはこの作品に保存し、次からはそれを起動します。"
+                    + "引数や作業フォルダーは右クリックの「起動の設定…」で変えられます。",
+                    candidates, saved?.ExePath, "起動");
             if (exe is null)
                 return;
-            settings = new GameSettings(exe, saved?.Arguments ?? []);
+            settings = new GameSettings(exe, saved?.Arguments ?? [], saved?.WorkingDirectory);
             _library.SaveGameSettings(work, settings);
-            if (choose)
-            {
-                StatusText = $"「{row.Title}」は次から {exe} を起動します";
-                return;
-            }
         }
 
         if (GameCandidates.Resolve(folder, settings, candidates) is not { } launch)
         {
-            StatusText = $"「{row.Title}」の起動の設定が正しくありません。右クリックの「起動する EXE を選ぶ…」で選び直してください";
+            StatusText = $"「{row.Title}」の起動の設定が正しくありません。右クリックの「起動の設定…」で直してください";
             return;
         }
         Launch(row, launch, settings.ExePath);
     }
 
-    /// <summary>起動して結果を出す。SWF は Ruffle に渡す。起動できたら最終利用日を記録する。</summary>
+    /// <summary>起動して結果を出す。SWF は Ruffle に渡す。起動できたら最終利用日を記録し、終わるまでの時間を測る。</summary>
     private void Launch(WorkRow row, GameLaunch launch, string name)
     {
         if (GameCandidates.IsFlash(launch.ExePath))
@@ -86,9 +119,14 @@ public sealed partial class ShellViewModel
             }
             launch = GameCandidates.ForFlash(launch, _flashPlayer);
         }
-        var result = _games!.Launch(launch);
+        var work = row.Work;
+        var ui = SynchronizationContext.Current;
+        _runningGames[work.Id] = DateTime.UtcNow;
+        var result = _games!.Launch(launch, played => OnGameExited(work, played, ui));
         if (result == LaunchResult.Started)
-            SavePlayback(row.Work, 0, 0); // 最後に起動した日時（最終利用日）
+            SavePlayback(work, 0, 0); // 最後に起動した日時（最終利用日）
+        else
+            _runningGames.TryRemove(work.Id, out _);
         StatusText = result switch
         {
             LaunchResult.Started => $"「{row.Title}」を起動しました（{name}）",
@@ -96,5 +134,63 @@ public sealed partial class ShellViewModel
             LaunchResult.ElevationRequired => $"「{row.Title}」は管理者権限が必要です。MediaShelf からは昇格しません。エクスプローラーから起動してください",
             _ => $"「{row.Title}」を起動できませんでした（{name}）",
         };
+    }
+
+    /// <summary>ゲームが終わった（別のスレッドから呼ばれる）。時間を足し、UI のスレッドで一覧に反映する。</summary>
+    private void OnGameExited(WorkSummary work, TimeSpan played, SynchronizationContext? ui)
+    {
+        // MediaShelf を閉じるときに足し終えていれば何もしない
+        if (!_runningGames.TryRemove(work.Id, out _))
+            return;
+        var saved = new TaskCompletionSource();
+        lock (_runningGames)
+            _playTimeSave = _playTimeSave.ContinueWith(_ => saved.Task).Unwrap();
+        Task.Run(() => _library.AddPlayTime(work, played)).ContinueWith(addTask =>
+        {
+            async void Refresh()
+            {
+                try
+                {
+                    if (addTask.IsCompletedSuccessfully)
+                    {
+                        await RefreshWorksAsync(new HashSet<string> { work.Id });
+                        var total = _allWorks.FirstOrDefault(w => w.Id == work.Id)?.PlayTime ?? played;
+                        StatusText = $"「{work.Title}」を終了しました（今回 {PlayTimeText.Format(played)}、合計 {PlayTimeText.Format(total)}）";
+                    }
+                    else
+                        StatusText = $"「{work.Title}」の遊んだ時間を保存できませんでした";
+                }
+                catch (Exception)
+                {
+                    StatusText = $"「{work.Title}」の遊んだ時間を一覧に反映できませんでした";
+                }
+                finally
+                {
+                    saved.SetResult();
+                }
+            }
+            if (ui is null)
+                Refresh();
+            else
+                ui.Post(_ => Refresh(), null);
+        }, TaskScheduler.Default);
+    }
+
+    /// <summary>MediaShelf を閉じるとき: 起動中のゲームは、閉じた時点までの時間を足す（ゲームは終了させない）。</summary>
+    private void RecordRunningGamesForExit()
+    {
+        foreach (var id in _runningGames.Keys)
+        {
+            if (!_runningGames.TryRemove(id, out var started) || _allWorks.FirstOrDefault(w => w.Id == id) is not { } work)
+                continue;
+            try
+            {
+                _library.AddPlayTime(work, DateTime.UtcNow - started);
+            }
+            catch (Exception)
+            {
+                // 終了を止めない（DB に書けなくても閉じる）
+            }
+        }
     }
 }

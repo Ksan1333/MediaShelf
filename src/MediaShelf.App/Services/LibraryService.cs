@@ -349,6 +349,8 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
 
     public void SaveGameSettings(WorkSummary work, GameSettings settings) => store.SaveGameSettings(work.Id, settings);
 
+    public void AddPlayTime(WorkSummary work, TimeSpan played) => store.AddPlayTime(work.Id, played);
+
     public WorkProgress? GetProgress(WorkSummary work) => store.GetProgress(work.Id);
 
     public void SaveProgress(WorkSummary work, int? page, long? positionMs) => store.SaveProgress(work.Id, page, positionMs);

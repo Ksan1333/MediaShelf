@@ -92,7 +92,7 @@ public sealed partial class ShellViewModel
                 await ShowContentsAsync(row);
                 break;
             case "exe":
-                await ChooseGameExeAsync(row);
+                await EditGameSettingsAsync(row);
                 break;
             default:
                 if (action.StartsWith("age:", StringComparison.Ordinal))

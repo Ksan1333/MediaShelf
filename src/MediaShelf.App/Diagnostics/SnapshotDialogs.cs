@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Documents;
 using MediaShelf.App.Services;
 using MediaShelf.App.Views;
+using MediaShelf.Core.Catalog;
 
 namespace MediaShelf.App.Diagnostics;
 
@@ -50,6 +51,13 @@ internal sealed class SnapshotDialogs(string? renameTo) : IDialogService
     public string? Choose(string heading, string message, IReadOnlyList<string> options, string? selected, string confirmText)
     {
         Captured = new ChoiceDialog(heading, message, options, selected, confirmText);
+        return null;
+    }
+
+    public GameSettings? EditGameSettings(string heading, IReadOnlyList<string> candidates, GameSettings current,
+        Func<GameSettings, string?> validate)
+    {
+        Captured = new GameSettingsDialog(heading, candidates, current, validate);
         return null;
     }
 

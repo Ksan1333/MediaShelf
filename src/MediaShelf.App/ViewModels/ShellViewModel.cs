@@ -1100,7 +1100,7 @@ public sealed partial class ShellViewModel : ObservableObject
         else if (CanPlay(row.Work))
             await OpenPlayerAsync(row);
         else if (row.Work.Kind == MediaKind.Game && _games is not null)
-            await LaunchGameAsync(row, choose: false);
+            await LaunchGameAsync(row);
         else
             OpenExternal(row);
     }

@@ -143,7 +143,13 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
     /// <summary>投稿日・発行日（なければ撮影日の日付部分）。</summary>
     public override string DateText => Work.FirstFact(NameFields.Date) ?? Work.FirstFact(NameFields.ShotAt)?.Split('T')[0] ?? "";
 
-    public string Subtitle => (Author.Length > 0 ? $"{Author} · " : $"{UnitLabel} · ") + (EditionText is { Length: > 0 } edition ? $"{edition} · " : "") + SizeText;
+    /// <summary>カードの 2 行目。遊んだことのあるゲームは、フォルダー/ファイル・版数・容量の代わりに遊んだ時間を出す（カードの幅に収める）。</summary>
+    public string Subtitle => Work.PlayTime > TimeSpan.Zero
+        ? string.Join(" · ", new[] { Author, "プレイ " + Games.PlayTimeText.Format(Work.PlayTime).Replace(" ", "") }.Where(s => s.Length > 0))
+        : (Author.Length > 0 ? $"{Author} · " : $"{UnitLabel} · ") + (EditionText is { Length: > 0 } edition ? $"{edition} · " : "") + SizeText;
+
+    /// <summary>ゲームを遊んだ時間（v0.37.0。例「遊んだ時間 3 時間 12 分」）。遊んでいなければ空。</summary>
+    public string PlayTimeText => Work.PlayTime > TimeSpan.Zero ? "遊んだ時間 " + Games.PlayTimeText.Format(Work.PlayTime) : "";
 
     /// <summary>ゲームの版数と体験版/製品版（§5.8・P15。例「v1.2 体験版」）。ゲーム以外は空。</summary>
     public string EditionText => Work.Kind != MediaKind.Game ? "" : string.Join(" ", new[]

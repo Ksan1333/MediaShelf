@@ -159,18 +159,163 @@ public sealed class GameLaunchTests : IDisposable
 
         await shell.OpenCommand.ExecuteAsync(row);
         Assert.Equal(["RPG.exe", "RPG_設定.exe"], dialogs.LastOptions);
+        launcher.Exit(0, TimeSpan.FromMinutes(1));
+        await shell.WhenPlayTimeSaved();
         await shell.OpenCommand.ExecuteAsync(row);
 
-        Assert.Equal(1, dialogs.Asked); // 2 回目は保存した EXE
+        Assert.Equal(1, dialogs.Asked); // 2 回目は保存した EXE（1 回目のプロセスが終わってから）
         Assert.Equal(2, launcher.Launched.Count);
         Assert.All(launcher.Launched, l => Assert.EndsWith(@"架空のRPG 体験版\RPG.exe", l.ExePath));
+    }
 
-        // 「起動する EXE を選ぶ…」は保存するだけで起動しない
-        dialogs.Answer = "RPG_設定.exe";
-        await shell.ChooseGameExeCommand.ExecuteAsync(row);
+    // ---- 起動の設定（v0.37.0） ----
+
+    [Fact]
+    public async Task GameSettingsDialog_SavesExeArgumentsAndWorkingFolder_WithoutLaunching()
+    {
+        var (library, shell, launcher, dialogs) = DemoShell();
+        var row = Row(shell, "架空のRPG");
+        Directory.CreateDirectory(Path.Combine(LibraryService.ResolveWorkPath(row.Work, library.GetRoots())!, "save"));
+        dialogs.Settings = current => current with { ExePath = "RPG_設定.exe", Arguments = ["-window", "名前 に 空白"], WorkingDirectory = "save" };
+
+        await shell.EditGameSettingsCommand.ExecuteAsync(row);
+
+        Assert.Empty(launcher.Launched); // 保存するだけ
+        Assert.Equal(["RPG.exe", "RPG_設定.exe"], dialogs.LastOptions);
+        Assert.Equal("RPG.exe", dialogs.LastCurrent!.ExePath); // 決めていなければ最初の候補
+        var saved = library.GetGameSettings(row.Work)!;
+        Assert.Equal(("RPG_設定.exe", "save"), (saved.ExePath, saved.WorkingDirectory));
+        Assert.Equal(["-window", "名前 に 空白"], saved.Arguments);
+
+        await shell.OpenCommand.ExecuteAsync(row);
+        var launch = Assert.Single(launcher.Launched);
+        Assert.EndsWith(@"架空のRPG 体験版\RPG_設定.exe", launch.ExePath);
+        Assert.EndsWith(@"架空のRPG 体験版\save", launch.WorkingDirectory);
+        Assert.Equal(["-window", "名前 に 空白"], launch.Arguments);
+        Assert.Equal(0, dialogs.Asked); // 設定してあれば EXE を尋ねない
+
+        // 次に開くと、今の設定が入っている
+        dialogs.Settings = null;
+        await shell.EditGameSettingsCommand.ExecuteAsync(row);
+        Assert.Equal(saved.Arguments, dialogs.LastCurrent!.Arguments);
+        Assert.Equal("save", dialogs.LastCurrent.WorkingDirectory);
+    }
+
+    [Fact]
+    public void Check_ExplainsWhatIsWrong()
+    {
+        var folder = _temp.Combine("ゲーム");
+        Directory.CreateDirectory(Path.Combine(folder, "data"));
+        string[] candidates = ["Game.exe"];
+
+        Assert.Null(GameCandidates.Check(folder, new GameSettings("Game.exe", []), candidates));
+        Assert.Null(GameCandidates.Check(folder, new GameSettings("Game.exe", [], "data"), candidates));
+        Assert.Null(GameCandidates.Check(folder, new GameSettings("Game.exe", [], "."), candidates)); // 作品フォルダー自身
+        Assert.Contains("候補", GameCandidates.Check(folder, new GameSettings("Other.exe", []), candidates));
+        Assert.Contains("相対パス", GameCandidates.Check(folder, new GameSettings("Game.exe", [], @"..\外"), candidates));
+        Assert.Contains("相対パス", GameCandidates.Check(folder, new GameSettings("Game.exe", [], @"C:\Windows"), candidates));
+        Assert.Contains("見つかりません", GameCandidates.Check(folder, new GameSettings("Game.exe", [], "ない"), candidates));
+        Assert.Contains("使えない文字", GameCandidates.Check(folder, new GameSettings("Game.exe", ["a\0b"]), candidates));
+
+        // 引数の欄: 1 行に 1 つ、空の行は除く、行の中の空白・引用符はそのまま
+        Assert.Equal(["-a", "b c", "\"d\""], GameCandidates.ArgumentsFromLines("-a\r\nb c\n\n\"d\"\n"));
+        Assert.Empty(GameCandidates.ArgumentsFromLines(""));
+    }
+
+    // ---- 遊んだ時間（v0.37.0） ----
+
+    [Fact]
+    public async Task PlayTime_IsAddedWhenTheGameExits_AndShownOnTheCard()
+    {
+        var (library, shell, launcher, _) = DemoShell();
+        var row = Row(shell, "架空のゲーム");
+        Assert.Equal("", row.PlayTimeText);
+
+        await shell.OpenCommand.ExecuteAsync(row);
+        // 動いている間は重ねて起動しない
+        await shell.OpenCommand.ExecuteAsync(Row(shell, "架空のゲーム"));
+        Assert.Single(launcher.Launched);
+        Assert.Contains("起動中", shell.StatusText);
+
+        launcher.Exit(0, TimeSpan.FromMinutes(90));
+        await shell.WhenPlayTimeSaved();
+        row = Row(shell, "架空のゲーム");
+        Assert.Equal(TimeSpan.FromMinutes(90), row.Work.PlayTime);
+        Assert.Equal("遊んだ時間 1 時間 30 分", row.PlayTimeText);
+        Assert.Equal("プレイ 1時間30分", row.Subtitle); // カードでは短く（版数・容量の代わり）
+        Assert.Contains("今回 1 時間 30 分、合計 1 時間 30 分", shell.StatusText);
+
+        // 2 回目は足していく
+        await shell.OpenCommand.ExecuteAsync(row);
+        launcher.Exit(1, TimeSpan.FromMinutes(15));
+        await shell.WhenPlayTimeSaved();
+        Assert.Equal(TimeSpan.FromMinutes(105), Row(shell, "架空のゲーム").Work.PlayTime);
+        Assert.Equal(TimeSpan.FromMinutes(105), library.ListWorks().Single(w => w.Id == row.Work.Id).PlayTime);
+    }
+
+    [Fact]
+    public async Task ClosingMediaShelf_RecordsTheTimeSoFar_Once()
+    {
+        var (library, shell, launcher, _) = DemoShell();
+        var row = Row(shell, "架空のゲーム");
+        await shell.OpenCommand.ExecuteAsync(row);
+
+        shell.StopPlaybackForExit();
+        launcher.Exit(0, TimeSpan.FromHours(5)); // 閉じたあとに終わっても、もう足さない
+        await shell.WhenPlayTimeSaved();
+
+        Assert.True(library.ListWorks().Single(w => w.Id == row.Work.Id).PlayTime < TimeSpan.FromMinutes(1));
+    }
+
+    [Fact]
+    public async Task FailedLaunch_IsNotCountedAsRunning()
+    {
+        var (_, shell, launcher, _) = DemoShell();
+        launcher.Result = LaunchResult.Failed;
+        await shell.OpenCommand.ExecuteAsync(Row(shell, "架空のゲーム"));
+        launcher.Result = LaunchResult.Started;
+
+        await shell.OpenCommand.ExecuteAsync(Row(shell, "架空のゲーム"));
+
         Assert.Equal(2, launcher.Launched.Count);
-        Assert.Equal("RPG_設定.exe", library.GetGameSettings(row.Work)!.ExePath);
-        Assert.Equal("RPG.exe", dialogs.LastSelected); // 今の EXE を選んだ状態で出す
+        Assert.Contains("起動しました", shell.StatusText);
+    }
+
+    [Fact]
+    public void PlayTimeText_Formats()
+    {
+        Assert.Equal("", PlayTimeText.Format(TimeSpan.Zero));
+        Assert.Equal("1 分未満", PlayTimeText.Format(TimeSpan.FromSeconds(30)));
+        Assert.Equal("45 分", PlayTimeText.Format(TimeSpan.FromMinutes(45.9)));
+        Assert.Equal("26 時間 5 分", PlayTimeText.Format(TimeSpan.FromMinutes(26 * 60 + 5)));
+    }
+
+    [Fact]
+    public void ProcessLauncher_ReportsHowLongTheProcessRan()
+    {
+        // 画面を出さない小さなプロセス（cmd の exit）で、終わったときに 1 回だけ時間が渡ることを確かめる
+        var exe = _temp.Combine("Game.exe");
+        File.WriteAllText(exe, "NOT-A-REAL-EXE");
+        var launcher = new ProcessGameLauncher(_ => Process.Start(new ProcessStartInfo("cmd.exe", "/c exit 0")
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        }));
+        var reported = new List<TimeSpan>();
+        using var done = new ManualResetEventSlim();
+
+        var result = launcher.Launch(new GameLaunch(exe, _temp.Path, []), played =>
+        {
+            lock (reported)
+                reported.Add(played);
+            done.Set();
+        });
+
+        Assert.Equal(LaunchResult.Started, result);
+        Assert.True(done.Wait(TimeSpan.FromSeconds(30)));
+        Thread.Sleep(200);
+        Assert.Single(reported);
+        Assert.True(reported[0] >= TimeSpan.Zero);
     }
 
     [Fact]
@@ -295,12 +440,17 @@ public sealed class GameLaunchTests : IDisposable
     {
         public List<GameLaunch> Launched { get; } = [];
         public LaunchResult Result { get; set; } = LaunchResult.Started;
+        private readonly List<Action<TimeSpan>?> _exits = [];
 
-        public LaunchResult Launch(GameLaunch launch)
+        public LaunchResult Launch(GameLaunch launch, Action<TimeSpan>? exited = null)
         {
             Launched.Add(launch);
+            _exits.Add(Result == LaunchResult.Started ? exited : null);
             return Result;
         }
+
+        /// <summary>index 番目に起動したプロセスが played だけ動いて終わったことにする。</summary>
+        public void Exit(int index, TimeSpan played) => _exits[index]!(played);
     }
 
     private sealed class ChoosingDialogs : IDialogService
@@ -309,6 +459,20 @@ public sealed class GameLaunchTests : IDisposable
         public int Asked { get; private set; }
         public IReadOnlyList<string>? LastOptions { get; private set; }
         public string? LastSelected { get; private set; }
+
+        /// <summary>起動の設定の画面の答え（null ならキャンセル）。</summary>
+        public Func<GameSettings, GameSettings>? Settings { get; set; }
+        public GameSettings? LastCurrent { get; private set; }
+
+        public GameSettings? EditGameSettings(string heading, IReadOnlyList<string> candidates, GameSettings current,
+            Func<GameSettings, string?> validate)
+        {
+            (LastOptions, LastCurrent) = (candidates, current);
+            if (Settings?.Invoke(current) is not { } edited)
+                return null;
+            Assert.Null(validate(edited));
+            return edited;
+        }
 
         public string? Choose(string heading, string message, IReadOnlyList<string> options, string? selected, string confirmText)
         {

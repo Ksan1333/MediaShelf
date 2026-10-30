@@ -1,5 +1,6 @@
-using System.Windows;
+﻿using System.Windows;
 using MediaShelf.App.Views;
+using MediaShelf.Core.Catalog;
 using Microsoft.Win32;
 
 namespace MediaShelf.App.Services;
@@ -39,6 +40,10 @@ public interface IDialogService
 
     /// <summary>一覧から 1 つ選ぶ（ゲームの主 EXE など）。selected を最初に選んでおく。キャンセルは null。</summary>
     string? Choose(string heading, string message, IReadOnlyList<string> options, string? selected, string confirmText) => null;
+
+    /// <summary>ゲームの起動の設定（EXE・作業フォルダー・引数）。validate が理由を返す間は保存できない。キャンセルは null。</summary>
+    GameSettings? EditGameSettings(string heading, IReadOnlyList<string> candidates, GameSettings current,
+        Func<GameSettings, string?> validate) => null;
 }
 
 public sealed class WpfDialogService : IDialogService

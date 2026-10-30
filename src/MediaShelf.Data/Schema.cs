@@ -311,6 +311,16 @@ internal static class Schema
             PRIMARY KEY (work_id, page)
         );
         """,
+
+        // v18: ゲームを遊んだ時間（v0.37.0）。起動したプロセスが動いていた時間を足していく。sessions は数えた回数
+        """
+        CREATE TABLE play_time (
+            work_id    TEXT PRIMARY KEY REFERENCES works(id) ON DELETE CASCADE,
+            total_ms   INTEGER NOT NULL,
+            sessions   INTEGER NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        """,
     ];
 
 }
