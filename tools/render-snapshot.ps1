@@ -10,6 +10,7 @@
 # -Contents ファイル名の一部: -Open で開いた音声の作品の中身の画面を出し、そのファイルを選ぶ（'' なら選ばない）
 # -Play: -Open の音声の作品はメニューが出るだけなので、「続きから再生」を押して再生する（-Contents がなければメニューを閉じる）
 # -Dialog game-exe: ゲームの「起動の設定…」の画面（v0.37.0）
+# -Dialog zip-extract: ZIP のゲームの「展開する…」の確認画面（v0.38.0。ファイルは変えない）
 # -Page 受信箱 -Preview: 受信箱の「大きく表示」（選んだ作品を右に大きく出す）
 # -Page 一括命名 -OneByOne: 一括命名の「1 件ずつ確認」
 # -Multi: 架空ライブラリの 3 作品を選んだ状態（-Dialog tags / delete でまとめた編集・削除の画面）。-Dialog tag-merge|tag-rename-error: タグ画面の統合・名前の変更
@@ -27,7 +28,7 @@ param(
     [switch] $List,
     [string] $Page,
     [string] $Folder,
-    [ValidateSet('rename', 'rename-error', 'delete', 'tags', 'tag-merge', 'tag-rename-error', 'game-exe', 'revert-name')] [string] $Dialog,
+    [ValidateSet('rename', 'rename-error', 'delete', 'tags', 'tag-merge', 'tag-rename-error', 'game-exe', 'zip-extract', 'revert-name')] [string] $Dialog,
     [ValidateSet('name', 'date', 'added', 'modified', 'size', 'kind')] [string] $Sort = 'name',
     [switch] $Descending,
     [switch] $Favorites,

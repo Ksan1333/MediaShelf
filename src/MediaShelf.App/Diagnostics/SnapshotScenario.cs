@@ -138,7 +138,7 @@ public static class SnapshotScenario
             {
                 "rename" => new SnapshotDialogs("星見サークル; 夜明けの記録 完全版"),
                 "rename-error" => new SnapshotDialogs("ABC-123 架空の品番作品 (1)"), // 同じフォルダーにある名前（上書きしない）
-                "delete" or "tags" or "game-exe" or "revert-name" => new SnapshotDialogs(null),
+                "delete" or "tags" or "game-exe" or "zip-extract" or "revert-name" => new SnapshotDialogs(null),
                 "tag-merge" => new SnapshotDialogs("ジャンル:"),
                 "tag-rename-error" => new SnapshotDialogs("原作:東方"), // ほかのタグと同じ名前（統合を案内する）
                 _ => null,
@@ -399,6 +399,7 @@ public static class SnapshotScenario
             "tag-merge" => shell.MergeTagCommand.ExecuteAsync(tag),
             "tag-rename-error" => shell.RenameTagCommand.ExecuteAsync(tag),
             "game-exe" => shell.EditGameSettingsCommand.ExecuteAsync(shell.Works.First(w => w.Title.Contains("架空のRPG", StringComparison.Ordinal))),
+            "zip-extract" => shell.ExtractZipGameCommand.ExecuteAsync(shell.Works.First(w => w.Title.Contains("架空の体験版", StringComparison.Ordinal))),
             "revert-name" => shell.RevertNameCommand.ExecuteAsync(row),
             _ => shell.RenameCommand.ExecuteAsync(row),
         };

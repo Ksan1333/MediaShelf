@@ -9,7 +9,7 @@ namespace MediaShelf.App.Diagnostics;
 /// [--card-size small|medium|large] [--group-by none|kind|folder|root|auto] [--list]
 /// [--page サイドバーの項目名（例: 設定・フォルダー）] [--folder フォルダー画面で開く場所（最初のルートからの相対パス。"." はルートの一番上）]
 /// [--sort name|date|added|modified|size|kind] [--desc]
-/// [--dialog rename|rename-error|delete|tags|tag-merge|tag-rename-error|game-exe（--demo の作品・タグで、右クリックやタグ画面から開く画面を描く）]
+/// [--dialog rename|rename-error|delete|tags|tag-merge|tag-rename-error|game-exe|zip-extract（--demo の作品・タグで、右クリックやタグ画面から開く画面を描く）]
 /// [--multi（--demo の作品を 3 件選んだ状態。--dialog tags / delete と組み合わせると、まとめた編集・削除の画面）]
 /// [--favorites（お気に入りだけ表示）] [--tag タグ名（そのタグを含む作品に絞り込む）]
 /// [--open タイトルの一部（その作品をアプリ内のビューアで開いた画面）] [--open-next N（開いてから N 回ページを送る）] [--contents ファイル名の一部（--open の作品の中身の画面で、そのファイルを選ぶ）] [--play（--open の音声の作品をメニューの「続きから再生」で再生する）] [--preview（受信箱の「大きく表示」）] [--one-by-one（一括命名の「1 件ずつ確認」）]
@@ -54,7 +54,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
     /// <summary>--page の整理の画面で、タイトルにこれを含む作品にマウスを乗せたときの小さいビューアだけを描く（v0.29.0。Popup は画面画像に写らないため）。--open-next でページを送る。</summary>
     public string? Hover { get; init; }
 
-    public static readonly IReadOnlyList<string> Dialogs = ["rename", "rename-error", "delete", "tags", "tag-merge", "tag-rename-error", "game-exe", "revert-name"];
+    public static readonly IReadOnlyList<string> Dialogs = ["rename", "rename-error", "delete", "tags", "tag-merge", "tag-rename-error", "game-exe", "zip-extract", "revert-name"];
 
     /// <summary>引数を解釈する。スナップショット指定がなければ options を null にして true を返す。</summary>
     public static bool TryParse(IReadOnlyList<string> args, out SnapshotOptions? options, out string? error)

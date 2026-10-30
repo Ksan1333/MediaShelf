@@ -42,6 +42,7 @@ public static class JournalRecovery
             "copy" => "バックアップへのコピー",
             "backup-recycle" => "バックアップ側のごみ箱への移動",
             "backup-delete" => "バックアップ側の完全削除",
+            "extract" => "ZIP の展開",
             _ => last.Operation,
         };
         var first = last.Moves.Count > 0 ? Path.GetFileName(last.Moves[0].From) : "";

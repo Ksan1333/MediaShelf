@@ -342,7 +342,7 @@ public sealed class GameLaunchTests : IDisposable
         await shell.OpenCommand.ExecuteAsync(row);
 
         Assert.Empty(launcher.Launched);
-        Assert.Contains("未展開", shell.StatusText);
+        Assert.Contains("ZIP のまま", shell.StatusText); // 展開を確かめる画面で取り消した（v0.38.0）
     }
 
     [Fact]

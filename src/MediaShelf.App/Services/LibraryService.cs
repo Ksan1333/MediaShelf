@@ -52,6 +52,9 @@ public sealed record ContentEntry(string RelativePath, long SizeBytes, string Fu
     public FileCategory Category => FileClassifier.Classify(RelativePath);
 }
 
+/// <summary>ZIP のゲームの展開の結果。Folder は展開してできたゲームの作品（見つからなければ null。ZIP の作品はそのまま）。</summary>
+public sealed record ExtractResult(string? Error, WorkSummary? Folder);
+
 /// <summary>ルート登録・走査・作品一覧・作品のファイル操作をまとめる。UI に依存しない（非GUIテスト可能）。</summary>
 public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, DirectoryWalker walker,
     IRecycleBin? recycleBin = null, OperationJournal? journal = null)
@@ -354,6 +357,58 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
     public WorkProgress? GetProgress(WorkSummary work) => store.GetProgress(work.Id);
 
     public void SaveProgress(WorkSummary work, int? page, long? positionMs) => store.SaveProgress(work.Id, page, positionMs);
+
+    // ---- ZIP のゲームの展開（v0.38.0。§5.8・2026-10-30 ユーザー決定: ZIP の隣に展開し、展開後はフォルダーのゲームとして扱う） ----
+
+    /// <summary>ZIP のままのゲーム（「未展開」と出すもの）。</summary>
+    public static bool IsZipGame(WorkSummary work) =>
+        work.Kind == MediaKind.Game && work.Unit == WorkUnit.File && FileClassifier.Classify(work.SourcePath) == FileCategory.Archive;
+
+    /// <summary>展開の計画を作って確かめる（ファイルは変えない）。</summary>
+    public ExtractPlan PlanExtract(WorkSummary work, IReadOnlyList<RootStatus> roots)
+    {
+        if (!IsZipGame(work))
+            return new ExtractPlan(work.SourcePath, "", [], [], null, "ZIP のゲームではありません");
+        if (FullPathOf(work, roots) is not { } zip)
+            return new ExtractPlan(work.SourcePath, "", [], [], null, "ドライブが接続されていません");
+        long? free = null;
+        try
+        {
+            free = new DriveInfo(Path.GetPathRoot(zip)!).AvailableFreeSpace;
+        }
+        catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException)
+        {
+            // 空きを調べられないドライブは、書き込みの失敗で止める
+        }
+        return ZipExtractor.Plan(zip, free);
+    }
+
+    /// <summary>
+    /// 展開して、ルートを再走査する。展開したフォルダーがゲームとして見つかれば、お気に入り・タグ・手で付けた年齢区分を引き継ぎ、
+    /// ZIP の作品はライブラリから解除する（ZIP のファイルは残す。設定の画面から戻せる）。
+    /// </summary>
+    public ExtractResult ExtractZipGame(WorkSummary work, ExtractPlan plan, IReadOnlyList<RootStatus> roots,
+        IProgress<long>? progress = null, CancellationToken cancellationToken = default)
+    {
+        if (ZipExtractor.Execute(plan, journal, progress, cancellationToken) is { } error)
+            return new ExtractResult(error, null);
+        var root = roots.FirstOrDefault(r => r.Root.Id == work.RootId);
+        if (root?.CurrentPath is null || ScanRoot(root) is null)
+            return new ExtractResult(null, null);
+        var key = CatalogStore.PathKey(Path.GetRelativePath(root.CurrentPath, plan.Destination));
+        var folder = ListWorks().FirstOrDefault(w => w.RootId == work.RootId && w.Kind == MediaKind.Game
+            && CatalogStore.PathKey(w.SourcePath) == key);
+        if (folder is null)
+            return new ExtractResult(null, null);
+        if (work.IsFavorite)
+            store.SetFavorite([folder.Id], true);
+        if (work.Tags.Count > 0)
+            store.SetWorkTags(folder.Id, folder.Tags.Union(work.Tags, StringComparer.OrdinalIgnoreCase).ToList());
+        if (work.AgeRatingIsManual && !folder.AgeRatingIsManual)
+            store.SetAgeRatingManually(folder.Id, work.AgeRating);
+        store.ExcludeWorks([work.Id]);
+        return new ExtractResult(null, ListWorks([folder.Id]).FirstOrDefault() ?? folder);
+    }
 
     // ---- お気に入り・タグ（§5.3） ----
 

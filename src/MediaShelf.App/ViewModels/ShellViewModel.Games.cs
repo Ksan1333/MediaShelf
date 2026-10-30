@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.IO;
 using CommunityToolkit.Mvvm.Input;
+using MediaShelf.App.Services;
 using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Model;
 using MediaShelf.Games;
@@ -54,6 +55,72 @@ public sealed partial class ShellViewModel
             + (edited.Arguments.Count > 0 ? $"、引数 {edited.Arguments.Count} 個" : "") + "）";
     }
 
+    /// <summary>
+    /// 右クリックの「展開する…」（v0.38.0。ZIP のままのゲームを開いたときも）。計画を確かめ、展開先・ファイルの数と大きさを見せて
+    /// 確認してから、ZIP の隣に展開する。展開したフォルダーは再走査でゲームの作品になり、ZIP の作品はライブラリから解除する。起動はしない。
+    /// </summary>
+    [RelayCommand]
+    private async Task ExtractZipGameAsync(WorkRow? row)
+    {
+        row ??= SelectedWork;
+        if (row is null || !LibraryService.IsZipGame(row.Work))
+            return;
+        if (IsScanning)
+        {
+            StatusText = "走査中は展開できません。終わってからもう一度選んでください";
+            return;
+        }
+        var work = row.Work;
+        var plan = await Task.Run(() => _library.PlanExtract(work, _roots));
+        if (plan.Error is { } error)
+        {
+            StatusText = $"「{row.Title}」を展開できません: {error}";
+            return;
+        }
+        var details = new List<string>
+        {
+            "展開先: " + row.LocationLabel + " › " + Path.GetFileName(plan.Destination),
+            $"ファイル {plan.Files.Count:N0} 個・{WorkRow.FormatSize(plan.TotalBytes)}",
+        };
+        if (plan.StrippedFolder is { } stripped)
+            details.Add($"中身がすべて「{stripped}」フォルダーに入っているので、その中身を展開先に置きます");
+        if (!_dialogs.Confirm($"「{row.Title}」を展開しますか？",
+                "ZIP の隣に同じ名前のフォルダーを作って展開します。元の ZIP は変えません（上書きもしません）。"
+                + "展開したあとはフォルダーのゲームとして一覧に出し、ZIP はライブラリから解除します（ファイルは残り、設定の画面から戻せます）。"
+                + "中のファイルは実行しません。",
+                details, "展開"))
+        {
+            StatusText = $"展開しませんでした（「{row.Title}」は ZIP のままです）";
+            return;
+        }
+
+        IsScanning = true;
+        ExtractResult result;
+        try
+        {
+            var total = Math.Max(1, plan.TotalBytes);
+            var progress = new Progress<long>(done => StatusText = $"「{row.Title}」を展開中… {done * 100 / total}%");
+            result = await Task.Run(() => _library.ExtractZipGame(work, plan, _roots, progress));
+        }
+        finally
+        {
+            IsScanning = false;
+        }
+        if (result.Error is { } extractError)
+        {
+            StatusText = $"「{row.Title}」: {extractError}";
+            return;
+        }
+        await ReloadAsync();
+        if (result.Folder is { } folder && Works.FirstOrDefault(w => w.Work.Id == folder.Id) is { } folderRow)
+        {
+            SelectedItem = folderRow;
+            StatusText = $"「{row.Title}」を展開しました。フォルダーのゲーム「{folder.Title}」として起動できます";
+        }
+        else
+            StatusText = $"「{row.Title}」を展開しました（{Path.GetFileName(plan.Destination)}）。一覧にゲームとして見つからないので、ZIP はそのまま残しました";
+    }
+
     /// <summary>ゲームを起動する。主 EXE が決まっていなければ候補から選んでもらい、保存してから起動する。</summary>
     private async Task LaunchGameAsync(WorkRow row)
     {
@@ -70,7 +137,7 @@ public sealed partial class ShellViewModel
             else if (GameCandidates.IsFlash(work.SourcePath))
                 StatusText = $"「{row.Title}」のドライブが接続されていません";
             else
-                StatusText = $"「{row.Title}」は ZIP のままのゲームです（未展開）。展開してから再走査すると起動できます";
+                await ExtractZipGameAsync(row); // 未展開の ZIP は、確かめてから展開する（起動はしない）
             return;
         }
         if (_library.FullPathOf(work, _roots) is not { } folder)

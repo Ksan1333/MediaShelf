@@ -182,11 +182,14 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
     public bool HasTags => Work.Tags.Count > 0;
     public bool IsIconThumbnail => Work.ThumbnailMode == ThumbnailMode.Icon;
 
-    /// <summary>右クリックの先頭の項目（ゲームは「起動」）。</summary>
-    public string OpenMenuText => Work.Kind == MediaKind.Game ? "起動" : "開く";
+    /// <summary>右クリックの先頭の項目（ゲームは「起動」、ZIP のままのゲームは「展開する…」）。</summary>
+    public string OpenMenuText => IsZipGame ? "展開する…" : Work.Kind == MediaKind.Game ? "起動" : "開く";
 
     /// <summary>フォルダーのゲーム（右クリックに「起動する EXE を選ぶ…」を出す）。</summary>
     public bool IsGameFolder => Work.Kind == MediaKind.Game && Work.Unit == WorkUnit.Folder;
+
+    /// <summary>ZIP のままのゲーム（右クリックに「展開する…」を出す。v0.38.0）。</summary>
+    public bool IsZipGame => LibraryService.IsZipGame(Work);
 
     /// <summary>ブラウザで開く形式の作品（右クリックに「ブラウザで開く」を出す）。</summary>
     /// <summary>右クリックの「中身を表示」を出す（音声の作品）。</summary>
@@ -210,8 +213,8 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
         RootState.Missing => "ルートなし",
         _ when Work.Availability == Availability.Missing => "見つからない",
         _ when Work.NeedsReview => "要確認",
-        // ZIP のままのゲームは起動しない（展開は手動。§5.8）
-        _ when Work.Kind == MediaKind.Game && Work.Unit == WorkUnit.File && FileClassifier.Classify(Work.SourcePath) == FileCategory.Archive => "未展開",
+        // ZIP のままのゲームは起動しない（開くと展開を確かめる。v0.38.0）
+        _ when IsZipGame => "未展開",
         _ => "",
     };
 
