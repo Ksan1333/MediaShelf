@@ -379,16 +379,6 @@ public sealed partial class ShellViewModel
             else
                 CloseViewer();
         };
-        viewer.SplitToggleRequested += () =>
-        {
-            if (IsViewerSplit)
-            {
-                IsViewerSplit = false;
-                return;
-            }
-            IsSplitMode = true;
-            IsViewerSplit = true;
-        };
     }
 
     /// <summary>見ている作品を覚え、並べて表示なら一覧でも選ぶ（並べて表示は作り直さない）。</summary>

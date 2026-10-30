@@ -18,6 +18,9 @@ public sealed record PageView(int Index, string Name, ImageSource? Image, string
     /// <summary>動く GIF・WebP（v0.31.0。動かないものは null。Image は最初のコマ）。</summary>
     public AnimatedImage? Animation { get; init; }
 
+    /// <summary>最初のコマの Image を出すか（動かすときは上の動かす専用の Image だけを見せる。透過する GIF で下が透けないように）。</summary>
+    public Visibility StillVisibility => Animation is null ? Visibility.Visible : Visibility.Hidden;
+
     public HorizontalAlignment Align { get; init; } = HorizontalAlignment.Center;
 
     /// <summary>見開きの 2 枚の間のすき間（画面上の px。半分ずつ両側に付ける）。</summary>
@@ -100,19 +103,13 @@ public sealed partial class ViewerViewModel : ObservableObject, IDisposable
     /// <summary>閉じる（Esc・閉じるボタン）。</summary>
     public event Action? CloseRequested;
 
-    /// <summary>「ビューアだけ」と「一覧と並べる」を切り替える。</summary>
-    public event Action? SplitToggleRequested;
-
     /// <summary>一覧の横に並べて出しているとき true（閉じるボタンの文字を変える）。</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CloseText), nameof(SplitText), nameof(SplitToolTip))]
+    [NotifyPropertyChangedFor(nameof(CloseText))]
     public partial bool IsSplit { get; set; }
 
     public string CloseText => IsSplit ? "閉じる" : "一覧に戻る";
 
-    public string SplitText => IsSplit ? "ビューアだけ" : "一覧と並べる";
-
-    public string SplitToolTip => IsSplit ? "ビューアだけを大きく出す（ダブルクリックと同じ）" : "一覧の横に並べて出す";
 
     public ReaderOptions Options => new(IsSpread, IsRightToLeft, CoverAlone, SlideshowSeconds);
 
@@ -352,9 +349,6 @@ public sealed partial class ViewerViewModel : ObservableObject, IDisposable
 
     [RelayCommand]
     private void Close() => CloseRequested?.Invoke();
-
-    [RelayCommand]
-    private void ToggleSplit() => SplitToggleRequested?.Invoke();
 
     /// <summary>page を含む組を出す（一覧で選んだ画像へ移る）。</summary>
     public void ShowPage(int page)

@@ -391,6 +391,34 @@ public sealed class ReaderTests : IDisposable
     }
 
     [Fact]
+    public void Animator_ChangesWhatTheImageShows()
+    {
+        // 2026-10-30 ユーザー指摘（v0.33.0）: 画面の GIF が動かない。描き替えた絵が Image に出ているかを確かめる
+        var shown = StaRunner.Run(() =>
+        {
+            var gif = AnimatedImage.Decode(Gif(3), ViewerViewModel.MaxDecodeSide)!;
+            var image = new System.Windows.Controls.Image { Width = 6, Height = 4, Stretch = Stretch.Fill };
+            MediaShelf.App.Views.ImageAnimator.SetAnimation(image, gif);
+            var pixels = new List<uint>();
+            for (var i = 0; i < 4; i++)
+            {
+                // 画面に描かれる絵（ウィンドウを出さずに描いたもの）で確かめる
+                image.Measure(new System.Windows.Size(6, 4));
+                image.Arrange(new System.Windows.Rect(0, 0, 6, 4));
+                var rendered = new RenderTargetBitmap(6, 4, 96, 96, PixelFormats.Pbgra32);
+                rendered.Render(image);
+                pixels.Add(Pixel(rendered));
+                MediaShelf.App.Views.ImageAnimator.Step(image);
+            }
+            MediaShelf.App.Views.ImageAnimator.SetAnimation(image, null);
+            return (pixels, image.Source);
+        });
+        Assert.Equal(3, shown.pixels.Take(3).Distinct().Count());
+        Assert.Equal(shown.pixels[0], shown.pixels[3]);
+        Assert.Null(shown.Source); // 止めると何も出さない（下の最初のコマの Image が見える）
+    }
+
+    [Fact]
     public void Gif_LongAnimationsArePlayedToo()
     {
         // 2026-10-30 ユーザー指摘: 480×480・135 コマの GIF が動かなかった（全部のコマを先に作ると 119 MB で上限を超えていた）

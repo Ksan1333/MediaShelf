@@ -1,7 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using MediaShelf.App.Services;
@@ -9,9 +8,11 @@ using MediaShelf.App.Services;
 namespace MediaShelf.App.Views;
 
 /// <summary>
-/// Image で動く画像（GIF・WebP）を動かす（v0.31.0、v0.33.0 で 1 コマずつ描く形に）。
-/// Source のバインド（最初のコマ）はそのままにして、その上に 1 枚の WriteableBitmap を重ね、タイマーでコマを描き替える。
-/// 画面から外れると止め、戻ると続きから動かす。Animation が null になると止めて Source に戻す。
+/// 動く画像（GIF・WebP）を Image で動かす（v0.31.0、v0.34.0 で作り直し）。動かす専用の Image（Source をバインドしない）に付け、
+/// 1 枚の WriteableBitmap を Source にしてタイマーでコマを描き替える。画面から外れると止め、戻ると続きから動かす。
+/// Animation が null になると止めて Source を空にする（下に置いた最初のコマの Image が見える）。
+/// v0.33.0 までは Source にアニメーションを重ねていたが、WPF はアニメーションを始めるときに値（WriteableBitmap）を
+/// 凍結した複製に置き換えるので、描き替えても画面は最初のコマのままだった（2026-10-30 ユーザー指摘）。
 /// </summary>
 public static class ImageAnimator
 {
@@ -25,6 +26,9 @@ public static class ImageAnimator
 
     public static void SetAnimation(Image image, AnimatedImage? value) => image.SetValue(AnimationProperty, value);
 
+    /// <summary>次のコマへ進める（タイマーと同じ。テスト用）。</summary>
+    public static void Step(Image image) => (image.GetValue(PlayerProperty) as Player)?.Advance();
+
     private static void OnAnimationChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
         if (d is not Image image)
@@ -34,7 +38,7 @@ public static class ImageAnimator
         if (e.NewValue is AnimatedImage { FrameCount: > 1 } animation)
             image.SetValue(PlayerProperty, new Player(image, animation));
         else
-            image.BeginAnimation(Image.SourceProperty, null);
+            image.ClearValue(Image.SourceProperty);
     }
 
     private sealed class Player : IDisposable
@@ -53,20 +57,19 @@ public static class ImageAnimator
             _cursor = animation.CreateCursor();
             _bitmap = new WriteableBitmap(animation.Width, animation.Height, 96, 96, PixelFormats.Pbgra32, null);
             Show();
-            // Source のバインドを残したまま、描き替える 1 枚を上に重ねる
-            var hold = new ObjectAnimationUsingKeyFrames { Duration = Duration.Forever };
-            hold.KeyFrames.Add(new DiscreteObjectKeyFrame(_bitmap, KeyTime.FromTimeSpan(TimeSpan.Zero)));
-            image.BeginAnimation(Image.SourceProperty, hold);
+            image.Source = _bitmap;
             _timer = new DispatcherTimer(DispatcherPriority.Render, image.Dispatcher) { Interval = animation.Delays[0] };
-            _timer.Tick += OnTick;
+            _timer.Tick += (_, _) => Advance();
             image.Loaded += OnLoaded;
             image.Unloaded += OnUnloaded;
             if (image.IsLoaded)
                 _timer.Start();
         }
 
-        private void OnTick(object? sender, EventArgs e)
+        public void Advance()
         {
+            if (_disposed)
+                return;
             try
             {
                 _cursor.Advance();
@@ -97,7 +100,6 @@ public static class ImageAnimator
             _timer.Stop();
             _image.Loaded -= OnLoaded;
             _image.Unloaded -= OnUnloaded;
-            _image.BeginAnimation(Image.SourceProperty, null);
             _cursor.Dispose();
         }
     }

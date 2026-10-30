@@ -90,13 +90,7 @@
                         <TextBlock Margin="8,0,0,0" Text="{Binding CloseText}" />
                     </StackPanel>
                 </Button>
-                <!-- 並べて表示 ↔ ビューアだけ（v0.23.0） -->
-                <Button DockPanel.Dock="Left" Margin="6,0,0,0" Style="{StaticResource GhostButton}" Command="{Binding ToggleSplitCommand}" ToolTip="{Binding SplitToolTip}">
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE740;" VerticalAlignment="Center" />
-                        <TextBlock Margin="8,0,0,0" Text="{Binding SplitText}" />
-                    </StackPanel>
-                </Button>
+                <!-- 「一覧と並べる」「ビューアだけ」のボタンは v0.34.0 で外した（2026-10-30 ユーザー決定: 不要） -->
                 <StackPanel Orientation="Horizontal" Margin="16,0" VerticalAlignment="Center">
                     <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" MaxWidth="560"
                                ToolTip="{Binding Title}" />
@@ -121,7 +115,10 @@
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
                                 <Grid Margin="{Binding Gap}">
-                                    <Image Source="{Binding Image}" views:ImageAnimator.Animation="{Binding Animation}" Stretch="Uniform" HorizontalAlignment="{Binding Align}" VerticalAlignment="Center"
+                                    <Image Source="{Binding Image}" Visibility="{Binding StillVisibility}" Stretch="Uniform" HorizontalAlignment="{Binding Align}" VerticalAlignment="Center"
+                                           RenderOptions.BitmapScalingMode="HighQuality" />
+                                    <!-- 動く GIF・WebP（v0.34.0。Source はバインドせず ImageAnimator が描き替える） -->
+                                    <Image views:ImageAnimator.Animation="{Binding Animation}" Stretch="Uniform" HorizontalAlignment="{Binding Align}" VerticalAlignment="Center"
                                            RenderOptions.BitmapScalingMode="HighQuality" />
                                                     <!-- 読めないページ: 理由を出す（ほかのページは読める） -->
                                     <Viewbox Stretch="Uniform" HorizontalAlignment="{Binding Align}">
