@@ -108,6 +108,10 @@ public sealed partial class ShellViewModel
             await SetupLibraryAsync();
     }
 
+    /// <summary>ガイドの「画面で試す」（v0.43.0。2026-10-30 ユーザー希望）: エクスプローラーのような練習の画面をモーダルで開く。毎回最初の状態から。</summary>
+    [RelayCommand]
+    private void OpenPractice() => _dialogs.ShowPractice(new GuidePracticeViewModel());
+
     /// <summary>「サンプルで試す」: 架空ライブラリのアプリを別に開く（このアプリとライブラリはそのまま）。</summary>
     [RelayCommand]
     private void TrySample()

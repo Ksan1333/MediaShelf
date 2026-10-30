@@ -2170,10 +2170,23 @@
                                     <Border x:Name="Box" Margin="0,0,0,12" Background="Transparent" CornerRadius="8">
                                         <DockPanel>
                                             <TextBlock x:Name="Mark" DockPanel.Dock="Left" Width="0" Foreground="{StaticResource Accent2Brush}" FontWeight="SemiBold" />
+                                            <Button x:Name="Practice" DockPanel.Dock="Top" Visibility="Collapsed" HorizontalAlignment="Left" Style="{StaticResource PrimaryButton}"
+                                                    Command="{Binding DataContext.OpenPracticeCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    ToolTip="架空のライブラリを、エクスプローラーのような画面で操作する練習（本物のファイルには触れない）">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xEC50;" VerticalAlignment="Center" />
+                                                    <TextBlock Margin="8,0,0,0" Text="{Binding Text}" />
+                                                </StackPanel>
+                                            </Button>
                                             <TextBlock x:Name="Body" Text="{Binding Text}" TextWrapping="Wrap" FontSize="14" LineHeight="23" />
                                         </DockPanel>
                                     </Border>
                                     <DataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding Kind}" Value="Practice">
+                                            <Setter TargetName="Box" Property="Margin" Value="0,2,0,16" />
+                                            <Setter TargetName="Practice" Property="Visibility" Value="Visible" />
+                                            <Setter TargetName="Body" Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
                                         <DataTrigger Binding="{Binding Kind}" Value="Heading">
                                             <Setter TargetName="Box" Property="Margin" Value="0,14,0,8" />
                                             <Setter TargetName="Body" Property="FontSize" Value="17" />

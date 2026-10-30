@@ -1,4 +1,5 @@
 ﻿using System.Windows;
+using MediaShelf.App.ViewModels;
 using MediaShelf.App.Views;
 using MediaShelf.Core.Catalog;
 using Microsoft.Win32;
@@ -47,6 +48,9 @@ public interface IDialogService
 
     /// <summary>初期設定の手伝い（§5.14）。plan が理由を返す間は進めない。キャンセルは null。</summary>
     SetupRequest? SetupLibrary(Func<SetupRequest, SetupPlan> plan) => null;
+
+    /// <summary>ガイドの「画面で試す」（v0.43.0）。閉じるまで待つ。</summary>
+    void ShowPractice(GuidePracticeViewModel practice) { }
 }
 
 public sealed class WpfDialogService : IDialogService
@@ -101,4 +105,7 @@ public sealed class WpfDialogService : IDialogService
         var dialog = new SetupDialog(plan) { Owner = Application.Current?.MainWindow };
         return dialog.ShowDialog() == true ? dialog.Value : null;
     }
+
+    public void ShowPractice(GuidePracticeViewModel practice) =>
+        new PracticeWindow(practice) { Owner = Application.Current?.MainWindow }.ShowDialog();
 }

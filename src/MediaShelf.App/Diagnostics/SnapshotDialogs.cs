@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
 using MediaShelf.App.Services;
+using MediaShelf.App.ViewModels;
 using MediaShelf.App.Views;
 using MediaShelf.Core.Catalog;
 
@@ -67,6 +68,15 @@ internal sealed class SnapshotDialogs(string? renameTo) : IDialogService
         return null;
     }
 
+    /// <summary>「画面で試す」の書き出しで、開く前に進めておく操作（見本の状態を作る）。</summary>
+    public Action<GuidePracticeViewModel>? PreparePractice { get; init; }
+
+    public void ShowPractice(GuidePracticeViewModel practice)
+    {
+        PreparePractice?.Invoke(practice);
+        Captured = new PracticeWindow(practice);
+    }
+
     /// <summary>
     /// ウィンドウの中身を取り出し、ウィンドウの背景・文字の設定を引き継いだ枠に入れて描く。
     /// Windows が描くタイトルバーは含まない。
@@ -82,11 +92,15 @@ internal sealed class SnapshotDialogs(string? renameTo) : IDialogService
             BorderThickness = new Thickness(1),
             Width = dialog.Width,
             Child = content,
+            DataContext = dialog.DataContext, // バインドで描く画面（練習の画面）のため
         };
         host.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/MediaShelf;component/Themes/Theme.xaml", UriKind.Relative) });
         TextElement.SetFontFamily(host, dialog.FontFamily);
         TextElement.SetFontSize(host, dialog.FontSize);
         TextElement.SetForeground(host, dialog.Foreground);
+        // 高さの決まったウィンドウ（練習の画面など）はその高さで描く
+        if (dialog.SizeToContent == SizeToContent.Manual && !double.IsNaN(dialog.Height))
+            host.Height = dialog.Height;
         host.Measure(new Size(dialog.Width, double.PositiveInfinity));
         width = (int)Math.Ceiling(dialog.Width);
         height = (int)Math.Ceiling(host.DesiredSize.Height);

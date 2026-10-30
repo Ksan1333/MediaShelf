@@ -148,7 +148,8 @@ public static class SnapshotScenario
             {
                 "rename" => new SnapshotDialogs("星見サークル; 夜明けの記録 完全版"),
                 "rename-error" => new SnapshotDialogs("ABC-123 架空の品番作品 (1)"), // 同じフォルダーにある名前（上書きしない）
-                "delete" or "tags" or "game-exe" or "zip-extract" or "revert-name" or "setup" => new SnapshotDialogs(null),
+                "delete" or "tags" or "game-exe" or "zip-extract" or "revert-name" or "setup" or "practice" => new SnapshotDialogs(null),
+                "practice-done" => new SnapshotDialogs(null) { PreparePractice = PracticeAllSteps }, // 練習を 6 段とも済ませた見本（v0.43.0）
                 "tag-merge" => new SnapshotDialogs("ジャンル:"),
                 "tag-rename-error" => new SnapshotDialogs("原作:東方"), // ほかのタグと同じ名前（統合を案内する）
                 _ => null,
@@ -399,6 +400,42 @@ public static class SnapshotScenario
         task.GetAwaiter().GetResult();
     }
 
+    /// <summary>すぐ終わる（画面を開くだけの）コマンドを、ほかの確認画面と同じく Task として扱う。</summary>
+    private static Task Run(System.Windows.Input.ICommand command)
+    {
+        command.Execute(null);
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// 練習の 6 段を順に行う（v0.43.0）: 受信箱を開く → 新作を作者のフォルダーへ → 名前を規則どおりに → 要らないファイルをごみ箱へ →
+    /// 30_manga を保管に → 保管の中で名前を変えようとして止められる。
+    /// </summary>
+    public static void PracticeAllSteps(GuidePracticeViewModel p)
+    {
+        PracticeRow Row(string name) => p.Items.First(i => i.Name == name);
+        p.OpenCommand.Execute(Row(GuidePractice.InboxName));
+        var author = p.AllFolders.First(f => f.Node.Path == GuidePractice.AuthorFolder);
+        p.MoveTo(Row(GuidePractice.NewManga), author);
+        p.SelectedItem = Row(GuidePractice.Junk);
+        p.DeleteCommand.Execute(null);
+        p.OpenCommand.Execute(author);
+        p.SelectedItem = Row(GuidePractice.NewManga);
+        p.StartRenameCommand.Execute(null);
+        p.RenameText = GuidePractice.NewMangaRenamed;
+        p.CommitRenameCommand.Execute(null);
+        p.UpCommand.Execute(null);
+        p.UpCommand.Execute(null);
+        p.SelectedItem = Row("30_manga");
+        p.SetHandlingCommand.Execute("keep");
+        p.OpenCommand.Execute(Row("30_manga"));
+        p.OpenCommand.Execute(Row("架空作者 (架空サークル)"));
+        p.SelectedItem = Row("202401 架空のまんが 第1巻.zip");
+        p.StartRenameCommand.Execute(null);
+        p.RenameText = "202401 架空のまんが 1.zip";
+        p.CommitRenameCommand.Execute(null);
+    }
+
     /// <summary>架空ライブラリの作品（付属の字幕があるもの）を右クリックから操作したときの確認画面を描く。</summary>
     private static void RenderDialog(ShellViewModel shell, SnapshotDialogs dialogs, SnapshotOptions options)
     {
@@ -415,6 +452,7 @@ public static class SnapshotScenario
             "zip-extract" => shell.ExtractZipGameCommand.ExecuteAsync(shell.Works.First(w => w.Title.Contains("架空の体験版", StringComparison.Ordinal))),
             "revert-name" => shell.RevertNameCommand.ExecuteAsync(row),
             "setup" => shell.SetupLibraryCommand.ExecuteAsync(null),
+            "practice" or "practice-done" => Run(shell.OpenPracticeCommand),
             _ => shell.RenameCommand.ExecuteAsync(row),
         };
         // 削除は計画を裏で作ってから確認画面を出すので、終わるまでこのスレッドのメッセージを回す

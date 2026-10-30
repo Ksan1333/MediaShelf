@@ -12,6 +12,8 @@ public enum GuideBlockKind
     Good,
     Bad,
     Note,
+    /// <summary>「画面で試す」のボタン（v0.43.0）。Text はボタンの文字。</summary>
+    Practice,
 }
 
 public sealed record GuideBlock(GuideBlockKind Kind, string Text);
@@ -113,6 +115,7 @@ public static class GuideDocument
                 _ when line.StartsWith("○ ", StringComparison.Ordinal) => new(GuideBlockKind.Good, line[2..].Trim()),
                 _ when line.StartsWith("× ", StringComparison.Ordinal) => new(GuideBlockKind.Bad, line[2..].Trim()),
                 _ when line.StartsWith("> ", StringComparison.Ordinal) => new(GuideBlockKind.Note, line[2..].Trim()),
+                _ when line.StartsWith("[試す]", StringComparison.Ordinal) => new(GuideBlockKind.Practice, line[4..].Trim() is { Length: > 0 } label ? label : "画面で試す"),
                 _ => null,
             };
             if (block is null)
