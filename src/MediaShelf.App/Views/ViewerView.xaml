@@ -121,7 +121,7 @@
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
                                 <Grid Margin="{Binding Gap}">
-                                    <Image Source="{Binding Image}" views:GifAnimator.Frames="{Binding Frames}" Stretch="Uniform" HorizontalAlignment="{Binding Align}" VerticalAlignment="Center"
+                                    <Image Source="{Binding Image}" views:ImageAnimator.Animation="{Binding Animation}" Stretch="Uniform" HorizontalAlignment="{Binding Align}" VerticalAlignment="Center"
                                            RenderOptions.BitmapScalingMode="HighQuality" />
                                                     <!-- 読めないページ: 理由を出す（ほかのページは読める） -->
                                     <Viewbox Stretch="Uniform" HorizontalAlignment="{Binding Align}">

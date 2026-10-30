@@ -311,27 +311,41 @@ public sealed class ReaderTests : IDisposable
     }
 
     [Fact]
-    public async Task Gif_AnimatedIsSplitIntoWholeFrames_StillOnesAreOrdinaryImages()
+    public async Task Gif_IsDrawnFrameByFrame_StillOnesAreOrdinaryImages()
     {
-        var frames = GifFrames.Decode(Gif(3), ViewerViewModel.MaxDecodeSide);
-        Assert.NotNull(frames);
-        Assert.Equal(3, frames.Count);
-        Assert.All(frames, f => Assert.Equal((6, 4), (f.Image.PixelWidth, f.Image.PixelHeight)));
-        Assert.All(frames, f => Assert.True(f.Delay >= TimeSpan.FromMilliseconds(20)));
-        Assert.True(frames[0].Image.IsFrozen);
-        Assert.Null(GifFrames.Decode(Gif(1), ViewerViewModel.MaxDecodeSide)); // 1 コマは動かさない
-        Assert.Null(GifFrames.Decode(Png(), ViewerViewModel.MaxDecodeSide));
-        Assert.Null(GifFrames.Decode([(byte)'G', (byte)'I', (byte)'F', (byte)'8', 9, 9, 9], ViewerViewModel.MaxDecodeSide)); // 壊れた GIF
-        Assert.Null(GifFrames.Decode(Gif(2, width: 40), maxSide: 20)); // 大きすぎるものは動かさない
+        var gif = AnimatedImage.Decode(Gif(3), ViewerViewModel.MaxDecodeSide);
+        Assert.IsType<GifAnimation>(gif);
+        Assert.Equal(3, gif.FrameCount);
+        Assert.Equal((6, 4), (gif.Width, gif.Height));
+        Assert.All(gif.Delays, d => Assert.True(d >= TimeSpan.FromMilliseconds(20)));
+        Assert.True(gif.First.IsFrozen);
+        Assert.Equal((6, 4), (gif.First.PixelWidth, gif.First.PixelHeight));
+        using (var cursor = gif.CreateCursor())
+        {
+            var shown = new List<uint> { cursor.Canvas[0] };
+            for (var i = 0; i < 3; i++)
+            {
+                cursor.Advance();
+                shown.Add(cursor.Canvas[0]);
+            }
+            Assert.Equal(3, shown.Take(3).Distinct().Count()); // コマごとに違う絵
+            Assert.Equal(shown[0], shown[3]); // 最後の次は最初に戻る
+            Assert.Equal(0, cursor.Index);
+            Assert.All(shown, c => Assert.Equal(0xFFu, c >> 24)); // 不透明
+        }
+        Assert.Null(AnimatedImage.Decode(Gif(1), ViewerViewModel.MaxDecodeSide)); // 1 コマは動かさない
+        Assert.Null(AnimatedImage.Decode(Png(), ViewerViewModel.MaxDecodeSide));
+        Assert.Null(AnimatedImage.Decode([(byte)'G', (byte)'I', (byte)'F', (byte)'8', 9, 9, 9], ViewerViewModel.MaxDecodeSide)); // 壊れた GIF
+        Assert.Null(AnimatedImage.Decode(Gif(2, width: 40), maxSide: 20)); // 大きすぎるものは動かさない
 
         using var viewer = new ViewerViewModel("画像", new BytesSource(Gif(2), Gif(1)), isBook: false, new ReaderOptions(false, false, true));
         await viewer.LoadTask;
         var page = Assert.Single(viewer.DisplayedPages);
-        Assert.Equal(2, page.Frames?.Count);
-        Assert.Same(page.Frames![0].Image, page.Image); // 動かないときは最初のコマを出す
+        Assert.Equal(2, page.Animation?.FrameCount);
+        Assert.Same(page.Animation!.First, page.Image); // 動かないときは最初のコマを出す
         viewer.Next();
         await viewer.LoadTask;
-        Assert.Null(Assert.Single(viewer.DisplayedPages).Frames);
+        Assert.Null(Assert.Single(viewer.DisplayedPages).Animation);
         Assert.NotNull(viewer.DisplayedPages[0].Image);
     }
 
@@ -377,28 +391,51 @@ public sealed class ReaderTests : IDisposable
     }
 
     [Fact]
-    public async Task Webp_AnimatedIsSplitIntoFrames_StillOnesAreOrdinaryImages()
+    public void Gif_LongAnimationsArePlayedToo()
+    {
+        // 2026-10-30 ユーザー指摘: 480×480・135 コマの GIF が動かなかった（全部のコマを先に作ると 119 MB で上限を超えていた）
+        var gif = AnimatedImage.Decode(Gif(135, width: 480, height: 480), ViewerViewModel.MaxDecodeSide);
+        Assert.NotNull(gif);
+        Assert.Equal(135, gif.FrameCount);
+        using var cursor = gif.CreateCursor();
+        for (var i = 0; i < 135; i++)
+            cursor.Advance();
+        Assert.Equal(0, cursor.Index);
+    }
+
+    [Fact]
+    public async Task Webp_IsDrawnFrameByFrame_StillOnesAreOrdinaryImages()
     {
         var animated = AnimatedWebp([StillWebp(10), StillWebp(120), StillWebp(250)], 6, 4, 80);
-        Assert.True(WebpFrames.IsAnimatedWebp(animated));
-        var frames = WebpFrames.Decode(animated, ViewerViewModel.MaxDecodeSide);
-        Assert.NotNull(frames);
-        Assert.Equal(3, frames.Count);
-        Assert.All(frames, f => Assert.Equal((6, 4), (f.Image.PixelWidth, f.Image.PixelHeight)));
-        Assert.All(frames, f => Assert.Equal(TimeSpan.FromMilliseconds(80), f.Delay));
-        Assert.NotEqual(Pixel(frames[0].Image), Pixel(frames[2].Image)); // コマごとに違う絵
-        Assert.Null(WebpFrames.Decode(StillWebp(10), ViewerViewModel.MaxDecodeSide)); // 動かないものは null
-        Assert.Null(WebpFrames.Decode(animated, maxSide: 3)); // 大きすぎるものは動かさない
-        Assert.Null(WebpFrames.Decode([.. animated.AsSpan(0, 40)], ViewerViewModel.MaxDecodeSide)); // 途中で切れたもの
+        Assert.True(WebpAnimation.IsAnimatedWebp(animated));
+        var webp = AnimatedImage.Decode(animated, ViewerViewModel.MaxDecodeSide);
+        Assert.IsType<WebpAnimation>(webp);
+        Assert.Equal(3, webp.FrameCount);
+        Assert.Equal((6, 4), (webp.First.PixelWidth, webp.First.PixelHeight));
+        Assert.All(webp.Delays, d => Assert.Equal(TimeSpan.FromMilliseconds(80), d));
+        using (var cursor = webp.CreateCursor())
+        {
+            var first = cursor.Canvas[0];
+            Assert.Equal(first, Pixel(webp.First));
+            cursor.Advance();
+            cursor.Advance();
+            Assert.Equal(2, cursor.Index);
+            Assert.NotEqual(first, cursor.Canvas[0]); // コマごとに違う絵
+            cursor.Advance();
+            Assert.Equal((0, first), (cursor.Index, cursor.Canvas[0])); // 最初に戻る
+        }
+        Assert.Null(AnimatedImage.Decode(StillWebp(10), ViewerViewModel.MaxDecodeSide)); // 動かないものは null
+        Assert.Null(AnimatedImage.Decode(animated, maxSide: 3)); // 大きすぎるものは動かさない
+        Assert.Null(AnimatedImage.Decode([.. animated.AsSpan(0, 40)], ViewerViewModel.MaxDecodeSide)); // 途中で切れたもの
 
         using var viewer = new ViewerViewModel("画像", new BytesSource(animated), isBook: false, new ReaderOptions(false, false, true));
         await viewer.LoadTask;
-        Assert.Equal(3, Assert.Single(viewer.DisplayedPages).Frames?.Count);
+        Assert.Equal(3, Assert.Single(viewer.DisplayedPages).Animation?.FrameCount);
     }
 
-    private static byte Pixel(BitmapSource image)
+    private static uint Pixel(BitmapSource image)
     {
-        var pixels = new byte[image.PixelWidth * image.PixelHeight * 4];
+        var pixels = new uint[image.PixelWidth * image.PixelHeight];
         image.CopyPixels(pixels, image.PixelWidth * 4, 0);
         return pixels[0];
     }

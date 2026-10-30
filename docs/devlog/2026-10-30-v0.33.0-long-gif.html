@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2026-10-30 v0.33.0 長い GIF も動かす - MediaShelf 開発ログ</title>
+<link rel="stylesheet" href="devlog.css">
+</head>
+<body>
+<main>
+  <nav class="crumbs"><a href="index.html">開発ログ一覧</a></nav>
+  <h1>v0.33.0 長い GIF も動かす</h1>
+  <p class="meta">2026-10-30</p>
+
+  <section>
+    <h2>目的</h2>
+    <ul>
+      <li>ユーザーが示した GIF が動かない（最初のコマのまま）のを直す。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>問題の判断</h2>
+    <ul>
+      <li><strong>原因:</strong> その GIF は 480×480・135 コマでした。v0.31.0 では全部のコマを画面全体の画像として先に作っていて、約 119 MB になり、上限（96 MB）を超えたので動かさずに最初のコマを出していました。480×480 なら 110 コマ程度で上限に届くので、数秒の GIF でもよく起きていたはずです。</li>
+      <li><strong>直し方:</strong> 上限を上げるのではなく、全部のコマを先に作るのをやめました。表示している画像ごとに画面 1 枚分だけを持ち、タイマーで次のコマを重ねて描き替えます。先に持つのは GIF のコマの部分の色番号（1 画素 1 バイト）だけです。WebP も、ファイルの中身だけを持って前のコマの上に描く形にしました。</li>
+      <li><strong>速さ:</strong> 一時領域にコピーしたその GIF で確かめると、読み込みが約 0.2 秒、135 コマすべての描画が約 0.1 秒（1 コマ 1ms 未満）でした。コピーは確認後に消しました。</li>
+      <li>画面から外れた画像（閉じた小さいビューアなど）は止めます。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>確認方法</h2>
+    <pre>dotnet test MediaShelf.slnx -c Release</pre>
+    <ul>
+      <li>GIF・WebP を 1 コマずつ描けること（コマごとに違う絵、最後の次は最初に戻る）。</li>
+      <li>テストの中で作った 480×480・135 コマの GIF が動くこと。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>状況</h2>
+    <div class="status">
+      <span class="badge done">実装済み</span>
+      <ul>
+        <li>長い GIF・WebP を 1 コマずつ描いて動かす</li>
+      </ul>
+      <span class="badge todo">未実装（このあと順に）</span>
+      <ul>
+        <li>PDF の目次と拡大時の描き直し / ゲーム / 整理・命名 / バックアップ / その他</li>
+      </ul>
+      <span class="badge unverified">未確認</span>
+      <ul>
+        <li>実機の画面での動き（滑らかさ・速さ）。動きは画面画像に写らない</li>
+      </ul>
+    </div>
+  </section>
+
+  <section>
+    <h2>ユーザーに確認してほしいこと</h2>
+    <ol class="asks">
+      <li>動かなかった GIF を開いて、ブラウザと同じ速さで動くか見てください。</li>
+    </ol>
+  </section>
+</main>
+</body>
+</html>

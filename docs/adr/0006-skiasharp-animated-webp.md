@@ -21,8 +21,8 @@
 
 ## 決定
 
-- 動く WebP（VP8X の「動く」の印があるもの）だけを SkiaSharp でコマに分ける（`Services/WebpFrames.cs`）。動かない WebP は、これまでどおり WPF（WIC）で読む。
-- 上限は GIF と同じ（600 コマ、コマ × 画面の大きさが 96 MB まで、長辺 8,192px まで）。超えたもの・読めないもの・部品が読み込めないときは、最初のコマを出す。
+- 動く WebP（VP8X の「動く」の印があるもの）だけを SkiaSharp で読む（`Services/WebpAnimation.cs`。v0.33.0 から、前のコマの上に次のコマを再生しながら描く）。動かない WebP は、これまでどおり WPF（WIC）で読む。
+- 上限は GIF と同じ（v0.33.0 から 10,000 コマ・長辺 8,192px まで。v0.32.0 は 600 コマ・コマ × 画面の大きさ 96 MB まで）。超えたもの・読めないもの・部品が読み込めないときは、最初のコマを出す。
 - 配布物の THIRD-PARTY-NOTICES.txt に SkiaSharp の MIT と、パッケージの THIRD-PARTY-NOTICES.txt の全文を入れる。
 
 ## 結果

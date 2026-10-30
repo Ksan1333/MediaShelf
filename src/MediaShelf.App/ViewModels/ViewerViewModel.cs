@@ -15,8 +15,8 @@ namespace MediaShelf.App.ViewModels;
 /// </summary>
 public sealed record PageView(int Index, string Name, ImageSource? Image, string? Error)
 {
-    /// <summary>アニメーション GIF のコマ（v0.31.0。動かないものは null。Image は最初のコマ）。</summary>
-    public IReadOnlyList<AnimationFrame>? Frames { get; init; }
+    /// <summary>動く GIF・WebP（v0.31.0。動かないものは null。Image は最初のコマ）。</summary>
+    public AnimatedImage? Animation { get; init; }
 
     public HorizontalAlignment Align { get; init; } = HorizontalAlignment.Center;
 
@@ -255,8 +255,8 @@ public sealed partial class ViewerViewModel : ObservableObject, IDisposable
 
     /// <summary>画像のページ。動く GIF・WebP ならコマも付ける。</summary>
     private static PageView DecodePage(int page, string name, byte[] bytes) =>
-        (GifFrames.Decode(bytes, MaxDecodeSide) ?? WebpFrames.Decode(bytes, MaxDecodeSide)) is { } frames
-            ? new PageView(page, name, frames[0].Image, null) { Frames = frames }
+        AnimatedImage.Decode(bytes, MaxDecodeSide) is { } animation
+            ? new PageView(page, name, animation.First, null) { Animation = animation }
             : new PageView(page, name, DecodeImage(bytes), null);
 
     /// <summary>描画済みのページ（PDF）を画像にする。</summary>
