@@ -183,6 +183,47 @@ public sealed class FormatPageTests : IDisposable
         Assert.Contains("サンプルでは初期設定をしません", shell.StatusText);
     }
 
+    /// <summary>v0.48.0（2026-10-30 ユーザー決定）: 標準のライブラリは最初「すべて・動画・マンガ・音声」だけ。ほかは設定で出し入れし、次の起動でも残る。</summary>
+    [Fact]
+    public void LibraryItems_StartFew_AndAreTurnedOnAndOffInTheSettings()
+    {
+        Library();
+        var shell = Shell();
+        shell.Reload();
+        IReadOnlyList<string> Shown(ShellViewModel s) =>
+            s.NavView.Cast<NavItem>().Where(n => n.Section == "ライブラリ").Select(n => n.Label).ToList();
+        Assert.Equal(["すべて", "動画", "マンガ", "音声"], Shown(shell));
+        Assert.Equal(["動画", "マンガ", "音声"], shell.LibraryToggles.Where(t => t.IsShown).Select(t => t.Label));
+
+        shell.LibraryToggles.Single(t => t.Label == "画像").IsShown = true;
+        Assert.Equal(["すべて", "動画", "マンガ", "音声", "画像"], Shown(shell));
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "動画");
+        shell.LibraryToggles.Single(t => t.Label == "動画").IsShown = false;
+        Assert.Equal("すべて", shell.SelectedNav.Label); // 開いていた項目を隠したら「すべて」へ
+        Assert.Equal(["すべて", "マンガ", "音声", "画像"], Shown(shell));
+
+        var again = Shell();
+        Assert.Equal(["すべて", "マンガ", "音声", "画像"], Shown(again));
+        Assert.False(again.LibraryToggles.Single(t => t.Label == "動画").IsShown);
+    }
+
+    /// <summary>v0.48.0（2026-10-30 ユーザー決定）: 形式の項目（ファンなど）は、おまかせのとき親フォルダー（作者）ごとに見出しで分ける。</summary>
+    [Fact]
+    public void FormatItem_IsGroupedByTheParentFolder()
+    {
+        Library();
+        var dialogs = new SidebarDialogs { Next = new SidebarItemRequest("ファン", null, [], FolderFormats.FanPostsId) };
+        var shell = Shell(dialogs);
+        shell.Reload();
+        shell.ColumnCount = 4;
+        shell.GroupBy = GroupBy.Auto;
+        shell.NewSidebarItemCommand.Execute(null);
+
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "ファン");
+
+        Assert.Equal(["架空作者A", "架空作者B"], shell.Rows.OfType<GroupHeaderRow>().Select(h => h.Label));
+    }
+
     private static void Write(string root, string relative)
     {
         var path = Path.Combine(root, relative);

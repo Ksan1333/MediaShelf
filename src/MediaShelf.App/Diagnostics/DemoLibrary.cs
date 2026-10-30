@@ -193,6 +193,13 @@ public static class DemoLibrary
         File(root, FanFolder + @"\架空作者C\2024-09-01_架空の秋の投稿.txt", 200);
         for (var i = 0; i < 2; i++)
             Image(root, FanFolder + $@"\架空作者D\架空の冬の投稿\{i + 1:00}.jpg", 700, 700, 60 + i);
+        // 動画だけが並ぶ作者のフォルダー（v0.48.0: 1 ファイルで 1 投稿）と、日付のない「タイトル_番号」の束
+        File(root, FanFolder + @"\架空作者E\架空の配信 その1.mp4", 20_000);
+        File(root, FanFolder + @"\架空作者E\架空の配信 その2.mp4", 20_000);
+        for (var i = 1; i <= 3; i++)
+            Image(root, FanFolder + $@"\架空作者F\架空の差分_{i}.png", 600, 600, 70 + i);
+        for (var i = 1; i <= 2; i++)
+            Image(root, FanFolder + $@"\架空作者F\架空のラフ_{i}.png", 600, 600, 80 + i);
     }
 
     /// <summary>翻訳の見本（v0.26.0）: 架空の外国語の題の動画（中身は再生しないダミー）。</summary>

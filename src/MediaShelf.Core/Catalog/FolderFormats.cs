@@ -31,9 +31,10 @@ public static partial class FolderFormats
     /// <summary>
     /// ファンサイト（Fantia / FANBOX など）から落とした投稿: 「2024-08-11_タイトル_0」「20230105 タイトル_1」の形
     /// （2026-10-30 ユーザー回答: 投稿はフォルダーに分けるか、ファイル名の最後に番号を付けている）。
+    /// v0.48.0: 日付のない「タイトル_1」の形も束ねる（2026-10-30 ユーザー決定「中身で決める」）。
     /// </summary>
     public static readonly FolderFormat FanPosts = new(FanPostsId, "ファンサイト（投稿ごと）",
-        [$"{DateToken}_{TitleToken}_{NumberToken}", $"{DateToken} {TitleToken}_{NumberToken}"]);
+        [$"{DateToken}_{TitleToken}_{NumberToken}", $"{DateToken} {TitleToken}_{NumberToken}", $"{TitleToken}_{NumberToken}"]);
 
     public static IReadOnlyList<FolderFormat> BuiltIn { get; } = [FanPosts];
 

@@ -34,6 +34,7 @@ public enum BlurStrength { Weak, Medium, Strong }
 /// タグ（v0.40.0）: AutoTags は走査のときに自動でタグを付ける（既定は付ける。2026-10-30 ユーザー決定）。
 /// ガイド（v0.42.0）: GuideSeen ははじめての起動でガイドを出したか（出したら次からは出さない）。
 /// サイドバーの項目（v0.47.0）: SidebarItems は設定で足したサイドバーの項目（名前と絞り方。並びはこの順）。SidebarFormats は v0.46.0 の形式の画面で、読み込むときに SidebarItems へ移す。
+/// 標準のライブラリ（v0.48.0）: LibraryItems はサイドバーに出す標準の項目の名前（「すべて」はいつも出す）。null は既定（動画・マンガ・音声）。
 /// 古い設定ファイルに無い項目は既定値になる。
 /// </summary>
 public sealed record ViewSettings(
@@ -70,7 +71,8 @@ public sealed record ViewSettings(
     bool AutoTags = true,
     bool GuideSeen = false,
     List<SidebarFormat>? SidebarFormats = null,
-    List<SidebarEntry>? SidebarItems = null)
+    List<SidebarEntry>? SidebarItems = null,
+    List<string>? LibraryItems = null)
 {
     /// <summary>
     /// 1: 「おまかせ」のグループを足した版（v0.14.0）。それより前の設定ファイルの「なし」は、

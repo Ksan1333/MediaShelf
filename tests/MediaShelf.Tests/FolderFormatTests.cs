@@ -35,6 +35,7 @@ public sealed class FolderFormatTests : IDisposable
     [InlineData("2024-08-11_下線_の_ある_題_12", "2024-08-11_下線_の_ある_題", "下線_の_ある_題", 12)]
     [InlineData("20230105 新年の架空の絵_3", "20230105 新年の架空の絵", "新年の架空の絵", 3)]
     [InlineData("2023-04-24 026_5", "2023-04-24 026", "026", 5)]
+    [InlineData("架空の差分_3", "架空の差分", "架空の差分", 3)] // v0.48.0: 日付のない形も束ねる
     public void FanPosts_ReadsTheKeyBeforeTheNumber(string stem, string key, string title, int number)
     {
         var templates = FolderFormats.FanPosts.Templates.Select(FolderFormats.Compile).OfType<System.Text.RegularExpressions.Regex>().ToList();
@@ -44,7 +45,7 @@ public sealed class FolderFormatTests : IDisposable
     }
 
     [Theory]
-    [InlineData("架空の絵_1")] // 日付がない
+    [InlineData("架空の絵1")] // 番号の前に区切りがない
     [InlineData("2024-08-11_架空の絵")] // 番号がない
     [InlineData("2024-08-11_架空の絵_abc")]
     public void FanPosts_LeavesOtherNamesAlone(string stem)
@@ -123,6 +124,32 @@ public sealed class FolderFormatTests : IDisposable
         Assert.Contains(works, w => w.SourcePath == @"架空作者\2024-08-11_架空の投稿_0.jpg" && w.Unit == WorkUnit.File);
         Assert.Contains(works, w => w.SourcePath == @"架空作者\2024-08-11_架空の投稿" && w.Unit == WorkUnit.Folder);
         Assert.Contains(works, w => w.SourcePath == @"架空作者\2024-09-01_別の投稿" && w.Unit == WorkUnit.Group);
+    }
+
+    /// <summary>v0.48.0（2026-10-30 ユーザー決定「中身で決める」）: 動画・ZIP だけの作者のフォルダーは 1 ファイル 1 投稿、画像のあるフォルダーは 1 投稿、日付のない「タイトル_番号」も束ねる。</summary>
+    [Fact]
+    public void Detector_DecidesPostsByTheContents()
+    {
+        var root = new ScannedDirectory("", "");
+        var fan = Dir(root, "5_fan");
+        Files(Dir(fan, "架空作者E"), "架空の配信 その1.mp4", "架空の配信 その2.mp4", "架空の配信 その3.mp4");
+        Files(Dir(fan, "架空作者Z"), "架空の本 上.zip", "架空の本 下.zip");
+        Files(Dir(fan, "架空作者P"), "1.jpg", "2.jpg", "おまけ.mp4");
+        var withPosts = Dir(fan, "架空作者F");
+        Files(withPosts, "架空の差分_1.png", "架空の差分_2.png", "架空のラフ_1.png", "架空のラフ_2.png", "架空の動画.mp4");
+        var templates = FolderFormats.FanPosts.Templates.Select(FolderFormats.Compile).OfType<System.Text.RegularExpressions.Regex>().ToList();
+
+        var works = WorkDetector.Detect(root, formatOf: _ => templates).ToDictionary(w => w.SourcePath);
+
+        Assert.All(["その1", "その2", "その3"], n => Assert.Equal(WorkUnit.File, works[$@"5_fan\架空作者E\架空の配信 {n}.mp4"].Unit));
+        Assert.Equal(WorkUnit.File, works[@"5_fan\架空作者Z\架空の本 上.zip"].Unit);
+        Assert.Equal(WorkUnit.File, works[@"5_fan\架空作者Z\架空の本 下.zip"].Unit);
+        var post = works[@"5_fan\架空作者P"];
+        Assert.Equal((WorkUnit.Folder, 3), (post.Unit, post.Assets.Count)); // 画像のあるフォルダーは 1 投稿（動画も入れる）
+        Assert.Equal((WorkUnit.Group, 2), (works[@"5_fan\架空作者F\架空の差分"].Unit, works[@"5_fan\架空作者F\架空の差分"].Assets.Count));
+        Assert.Equal(WorkUnit.Group, works[@"5_fan\架空作者F\架空のラフ"].Unit);
+        Assert.Equal(WorkUnit.File, works[@"5_fan\架空作者F\架空の動画.mp4"].Unit);
+        Assert.Equal(9, works.Count);
     }
 
     [Fact]

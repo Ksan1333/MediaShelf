@@ -109,12 +109,20 @@ public static partial class WorkDetector
     {
         if (dir.Directories.Count > 0 || dir.Files.Count == 0)
             return null;
-        var keys = dir.Files
-            .Select(f => FolderFormats.Match(templates, Path.GetFileNameWithoutExtension(f.Name))?.Key)
-            .OfType<string>()
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .Count();
+        var matches = dir.Files
+            .Select(f => FolderFormats.Match(templates, Path.GetFileNameWithoutExtension(f.Name)))
+            .OfType<FormatMatch>()
+            .ToList();
+        var keys = matches.Select(m => m.Key).Distinct(StringComparer.OrdinalIgnoreCase).Count();
         if (keys >= 2)
+            return null;
+        // 日付の付いた投稿の名前が並ぶのは作者のフォルダー（投稿が 1 件だけでも、フォルダーではなく名前で束ねる。
+        // v0.48.0: 親フォルダー＝作者の見出しで分けるため）
+        if (matches.Any(m => m.Date is not null))
+            return null;
+        // 型に合う名前がなく、画像のない（動画・ZIP・音声・PDF だけの）フォルダーは、1 ファイルを 1 投稿にする
+        // （v0.48.0。2026-10-30 ユーザー決定「中身で決める」: 作者のフォルダーに動画や ZIP が並ぶ形を 1 投稿にまとめない）
+        if (keys == 0 && dir.Files.Count >= 2 && !dir.Files.Any(f => f.Category == FileCategory.Image))
             return null;
         var files = dir.Files.Order(Comparer<ScannedFile>.Create((a, b) => NaturalStringComparer.Instance.Compare(a.Name, b.Name))).ToList();
         var assets = files.Select((f, i) => ToAsset(f, FolderRole(f), i)).ToList();

@@ -19,6 +19,8 @@
     <SolidColorBrush x:Key="BorderBrush" Color="{StaticResource BorderColor}" />
     <SolidColorBrush x:Key="TextBrush" Color="{StaticResource TextColor}" />
     <SolidColorBrush x:Key="MutedBrush" Color="{StaticResource MutedColor}" />
+    <!-- 設定など、地の上で読ませる説明文（v0.48.0。MutedBrush では地と近くて読みにくいとの指摘） -->
+    <SolidColorBrush x:Key="SubtleTextBrush" Color="#FFC9C5D9" />
     <SolidColorBrush x:Key="AccentBrush" Color="{StaticResource AccentColor}" />
     <SolidColorBrush x:Key="AccentSoftBrush" Color="{StaticResource AccentSoftColor}" />
     <SolidColorBrush x:Key="Accent2Brush" Color="{StaticResource Accent2Color}" />
@@ -233,7 +235,7 @@
                             <Setter TargetName="Bd" Property="Background" Value="{StaticResource Surface3Brush}" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
-                            <Setter TargetName="Bd" Property="Opacity" Value="0.4" />
+                            <Setter TargetName="Bd" Property="Opacity" Value="0.6" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>

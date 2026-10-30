@@ -117,6 +117,7 @@ public sealed partial class ShellViewModel : ObservableObject
         ];
         var nav = new ListCollectionView(_nav);
         nav.GroupDescriptions.Add(new PropertyGroupDescription(nameof(NavItem.Section)));
+        nav.Filter = o => o is NavItem item && IsNavShown(item);
         NavView = nav;
         SearchText = "";
         TagSearchText = "";
@@ -149,6 +150,7 @@ public sealed partial class ShellViewModel : ObservableObject
         ClickToPreview = view.ClickToPreview;
         AutoNextWork = view.AutoNextWork;
         AutoTagging = view.AutoTags;
+        LoadLibraryItems(view);
         LoadSidebarItems(view);
         _autoTagsReady = true;
         _namingRules = NamingRules.From(view.NamingTemplates, view.CustomNamingRules);
@@ -345,7 +347,7 @@ public sealed partial class ShellViewModel : ObservableObject
             TranslateTitles: TranslateTitles, TranslationDictionary: TranslationDictionaryText.Length > 0 ? TranslationDictionaryText : null,
             AiKind: AiKind, AiUrl: AiUrl, AiModel: AiModel.Length > 0 ? AiModel : null, AutoNextWork: AutoNextWork,
             ReaderSlideshowSeconds: _readerOptions.SlideshowSeconds, AutoTags: AutoTagging, GuideSeen: _guideSeen,
-            SidebarItems: _sidebarItems.Count > 0 ? [.. _sidebarItems] : null));
+            SidebarItems: _sidebarItems.Count > 0 ? [.. _sidebarItems] : null, LibraryItems: [.. _shownLibrary]));
 
     // ---- 並べ替え（§5.3） ----
 
@@ -688,6 +690,17 @@ public sealed partial class ShellViewModel : ObservableObject
     /// <summary>絞り込み結果をグループ順に並べ替える。グループ内は並べ替えの設定の順のまま（安定な並べ替え）。</summary>
     private void ApplyGrouping()
     {
+        // おまかせで形式の項目（ファンなど）を開いたときは、種類が混ざっていても親フォルダー（作者）ごとに分ける
+        // （v0.48.0。2026-10-30 ユーザー決定: 投稿を親フォルダーごとに見出しで分ける）
+        if (GroupBy == GroupBy.Auto && !IsFolderMode && SelectedNav?.Custom?.FormatId is not null)
+        {
+            _effectiveGroupBy = GroupBy.Folder;
+            foreach (var row in _filtered)
+                row.GroupLabel = AutoGrouping.FolderLabel(row.Work.SourcePath, row.RootName);
+            Works = GroupInOrder(_filtered);
+            Items = [.. Works];
+            return;
+        }
         // おまかせ: 種類が混ざっていれば種類で、1 つの種類ならシリーズ・親フォルダー・ゲームの種類でまとめる
         _effectiveGroupBy = GroupBy == GroupBy.Auto && AutoGrouping.IsMixed(_filtered) ? GroupBy.Kind : GroupBy;
         if (_effectiveGroupBy == GroupBy.Auto && !IsFolderMode)
