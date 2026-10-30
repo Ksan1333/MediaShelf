@@ -32,10 +32,17 @@
 
         <Border Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1" Padding="14,8">
             <DockPanel>
-                <Button DockPanel.Dock="Left" Style="{StaticResource GhostButton}" Command="{Binding CloseCommand}" ToolTip="再生をやめて一覧に戻る（Esc）">
+                <Button DockPanel.Dock="Left" Style="{StaticResource GhostButton}" Command="{Binding CloseCommand}" ToolTip="{Binding CloseToolTip}">
                     <StackPanel Orientation="Horizontal">
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE72B;" VerticalAlignment="Center" />
-                        <TextBlock Margin="8,0,0,0" Text="一覧に戻る" />
+                        <TextBlock Margin="8,0,0,0" Text="{Binding CloseText}" />
+                    </StackPanel>
+                </Button>
+                <!-- 並べて表示（v0.27.0）: 動画だけ ⇔ 一覧と並べる -->
+                <Button DockPanel.Dock="Left" Margin="6,0,0,0" Style="{StaticResource GhostButton}" Command="{Binding ToggleSplitCommand}" ToolTip="{Binding SplitToolTip}">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE740;" VerticalAlignment="Center" />
+                        <TextBlock Margin="8,0,0,0" Text="{Binding SplitText}" />
                     </StackPanel>
                 </Button>
                 <StackPanel Orientation="Horizontal" Margin="16,0" VerticalAlignment="Center">
@@ -70,8 +77,9 @@
                         </Style>
                     </TextBlock.Style>
                 </TextBlock>
-                <DockPanel Margin="0,6,0,0">
-                    <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
+                <!-- 狭いとき（並べて表示。v0.27.0）は折り返す -->
+                <WrapPanel Margin="0,6,0,0">
+                    <StackPanel Orientation="Horizontal" Margin="0,0,24,4">
                         <Button Style="{StaticResource IconButton}" Margin="0" Command="{Binding PreviousItemCommand}" Content="&#xE892;" ToolTip="前の話・先頭へ"
                                 Visibility="{Binding HasManyItems, Converter={StaticResource BoolToVisibility}}" />
                         <Button Style="{StaticResource TextButton}" Command="{Binding SeekBackwardCommand}" Content="−10秒" ToolTip="10 秒戻る（←）" />
@@ -103,7 +111,7 @@
                         <Button Style="{StaticResource TextButton}" Margin="12,0,0,0" Command="{Binding PreviousWorkCommand}" Content="前の作品" ToolTip="一覧で前の作品（Ctrl+←）" />
                         <Button Style="{StaticResource TextButton}" Command="{Binding NextWorkCommand}" Content="次の作品" ToolTip="一覧で次の作品（Ctrl+→）" />
                     </StackPanel>
-                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
                         <Button Style="{StaticResource TextButton}" Click="OnAudioTracksClick" Content="音声" ToolTip="音声トラックを選ぶ"
                                 Visibility="{Binding HasManyAudioTracks, Converter={StaticResource BoolToVisibility}}" />
                         <Button Style="{StaticResource TextButton}" Click="OnSubtitlesClick" Content="字幕" ToolTip="字幕を選ぶ"
@@ -127,8 +135,7 @@
                                 Value="{Binding Volume, Mode=TwoWay}" ToolTip="音量（↑ / ↓）" />
                         <Button Style="{StaticResource IconButton}" Margin="12,0,0,0" Click="OnFullScreenClick" Content="&#xE740;" ToolTip="全画面（F11）" />
                     </StackPanel>
-                    <Grid />
-                </DockPanel>
+                </WrapPanel>
             </StackPanel>
         </Border>
 

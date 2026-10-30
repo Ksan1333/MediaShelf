@@ -49,8 +49,8 @@
             <!-- 作品と再生のボタン -->
             <DockPanel DockPanel.Dock="Top">
                 <Button DockPanel.Dock="Right" VerticalAlignment="Top" Style="{StaticResource GhostButton}" Command="{Binding CloseCommand}"
-                        ToolTip="しまう（Esc）。再生中なら再生バーに戻り、再生は続く">
-                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE70D;" />
+                        ToolTip="{Binding CloseToolTip}">
+                    <TextBlock FontFamily="{StaticResource IconFont}" Text="{Binding CloseGlyph}" />
                 </Button>
                 <Grid Width="80" Height="80" Background="Transparent">
                     <Border CornerRadius="8" Background="{StaticResource AccentGradient}">
@@ -94,7 +94,7 @@
             </DockPanel>
 
             <TextBlock DockPanel.Dock="Bottom" Margin="0,8,0,0" FontSize="12" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
-                       Text="曲をダブルクリックすると、そのフォルダーの曲を順に再生します。画像・テキストは押すと右に表示します。上の取っ手を押し下げると再生バーに戻ります。" />
+                       Text="{Binding HintText}" />
 
             <Grid Margin="0,12,0,0">
                 <Grid.ColumnDefinitions>

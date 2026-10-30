@@ -19,6 +19,7 @@ public static class SnapshotRenderer
         element.Measure(size);
         element.Arrange(new Rect(size));
         element.UpdateLayout();
+        element.UpdateLayout(); // 配置のあとで位置を合わせる要素（並べて表示の動画）があるので、もう一度
 
         var bitmap = new RenderTargetBitmap(
             (int)Math.Round(width * scale), (int)Math.Round(height * scale),

@@ -8,7 +8,13 @@
     <RootNamespace>MediaShelf.App</RootNamespace>
     <!-- Velopack のフックを WPF の起動より先に動かすため、Main を自分で持つ -->
     <StartupObject>MediaShelf.App.Program</StartupObject>
+    <!-- アプリのアイコン（v0.27.0。図形は Assets/AppLogo.xaml、.ico は tools/make-icon.ps1 で書き出す） -->
+    <ApplicationIcon>Assets\MediaShelf.ico</ApplicationIcon>
   </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\MediaShelf.ico" />
+  </ItemGroup>
 
   <ItemGroup>
     <!-- 第三者ソフトウェアの表示。単一ファイルにまとめず exe の隣に置く -->

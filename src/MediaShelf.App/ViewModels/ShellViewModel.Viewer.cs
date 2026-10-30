@@ -12,6 +12,7 @@ namespace MediaShelf.App.ViewModels;
 // マンガは続きから（開いたページを保存）。画像は表示中の一覧の画像を前後に移る。
 // 並べて表示（v0.23.0。2026-10-29 ユーザー希望）: 作品を単クリックすると一覧の右に「並べて表示」の欄を出し、マンガ・画像はそこにビューアを出す
 // （それ以外は作品の情報）。ダブルクリックはビューアだけ（一覧を隠す）。ビューアだけのときは、サイドバーにメディアの一覧を出す。
+// v0.27.0: 動画は並べて表示の欄にプレイヤー、音声は作品の中身（曲の一覧）を出す。動画だけのときもサイドバーにメディアの一覧（動画を含む）。
 public sealed partial class ShellViewModel
 {
     private ReaderOptions _readerOptions = new(true, true, true);
@@ -30,12 +31,12 @@ public sealed partial class ShellViewModel
 
     /// <summary>開いているビューア（なければ null）。</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsViewerOpen), nameof(IsViewerFull), nameof(SplitViewer), nameof(FullViewer), nameof(HasSplitViewer), nameof(ShowDetailPane))]
+    [NotifyPropertyChangedFor(nameof(IsViewerOpen), nameof(IsViewerFull), nameof(SplitViewer), nameof(FullViewer), nameof(HasSplitViewer), nameof(ShowDetailPane), nameof(IsMediaListVisible))]
     public partial ViewerViewModel? Viewer { get; private set; }
 
     /// <summary>ビューアを一覧の横に並べて出しているとき true（false ならビューアだけ）。</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsViewerFull), nameof(SplitViewer), nameof(FullViewer), nameof(HasSplitViewer), nameof(ShowDetailPane))]
+    [NotifyPropertyChangedFor(nameof(IsViewerFull), nameof(SplitViewer), nameof(FullViewer), nameof(HasSplitViewer), nameof(ShowDetailPane), nameof(IsMediaListVisible))]
     public partial bool IsViewerSplit { get; private set; }
 
     public bool IsViewerOpen => Viewer is not null;
@@ -43,7 +44,10 @@ public sealed partial class ShellViewModel
     /// <summary>ビューアだけを出している（サイドバーにメディアの一覧を出す）。</summary>
     public bool IsViewerFull => Viewer is not null && !IsViewerSplit;
 
-    public bool IsNavVisible => !IsViewerFull;
+    /// <summary>サイドバーにメディアの一覧を出す（ビューアだけ・動画だけのとき）。</summary>
+    public bool IsMediaListVisible => IsViewerFull || IsVideoFull;
+
+    public bool IsNavVisible => !IsMediaListVisible;
 
     public ViewerViewModel? SplitViewer => IsViewerSplit ? Viewer : null;
 
@@ -58,8 +62,15 @@ public sealed partial class ShellViewModel
 
     public bool ShowSplitPane => IsSplitMode && IsGalleryPage;
 
-    /// <summary>右の欄に作品の情報を出す: 受信箱の「大きく表示」か、並べて表示でビューアで開けない作品を選んでいるとき。</summary>
-    public bool ShowDetailPane => (ShowInboxPreview && !ShowSplitPane) || (ShowSplitPane && !HasSplitViewer);
+    /// <summary>右の欄に作品の情報を出す: 受信箱の「大きく表示」か、並べて表示でビューア・動画・中身で出せない作品を選んでいるとき。</summary>
+    public bool ShowDetailPane => (ShowInboxPreview && !ShowSplitPane) || (ShowSplitPane && !HasSplitViewer && !HasSplitPlayer && !HasSplitContents);
+
+    /// <summary>並べて表示の欄に出している音声の作品の中身（v0.27.0。まだ再生しない）。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSplitContents), nameof(ShowDetailPane))]
+    public partial WorkContentsViewModel? SplitContents { get; private set; }
+
+    public bool HasSplitContents => SplitContents is not null;
 
     /// <summary>設定: 単クリックで並べて表示に入る（既定は入る）。</summary>
     [ObservableProperty]
@@ -101,15 +112,36 @@ public sealed partial class ShellViewModel
     partial void OnIsSplitModeChanged(bool value)
     {
         if (value)
+        {
             _ = UpdateSplitAsync();
-        else if (IsSplitViewerActive)
+            return;
+        }
+        if (IsSplitViewerActive)
             DisposeViewer();
+        if (IsPlayerSplit)
+            StopPlayer();
+        ++_splitContentsOpen;
+        SplitContents = null;
     }
 
     partial void OnViewerCurrentChanged(WorkRow? value)
     {
         NotifyActionWork();
-        if (!_syncingSelection && value is not null && !ViewerShows(value))
+        if (_syncingSelection || value is null)
+            return;
+        // サイドバーのメディアの一覧で選んだ: 動画は動画だけで再生し、マンガ・画像はビューアだけで開く
+        if (IsSplitVideo(value))
+        {
+            if (_playerWork?.Work.Id != value.Work.Id)
+            {
+                DisposeViewer();
+                _ = OpenPlayerAsync(value);
+            }
+            return;
+        }
+        if (IsVideoOpen)
+            StopPlayer();
+        if (!ViewerShows(value))
             _ = ShowInViewerAsync(value, split: IsViewerSplit);
     }
 
@@ -146,14 +178,38 @@ public sealed partial class ShellViewModel
     [RelayCommand]
     private void CloseSplit() => IsSplitMode = false;
 
-    /// <summary>並べて表示の欄を、選んでいる作品に合わせる（マンガ・画像はビューア、それ以外は作品の情報）。</summary>
+    /// <summary>
+    /// 並べて表示の欄を、選んでいる作品に合わせる（マンガ・画像はビューア、動画はプレイヤー、音声は中身、それ以外は作品の情報）。
+    /// 音声・動画だけで再生中のものは止めない（その間に選んだ動画は作品の情報になる）。
+    /// </summary>
     private Task UpdateSplitAsync()
     {
         if (!IsSplitMode || _syncingSelection)
             return Task.CompletedTask;
-        if (IsViewerFull)
-            return Task.CompletedTask; // ビューアだけのときは一覧の選択が変わっても切り替えない（閉じると並べて表示に戻る）
+        if (IsViewerFull || IsVideoFull)
+            return Task.CompletedTask; // ビューアだけ・動画だけのときは一覧の選択が変わっても切り替えない（閉じると並べて表示に戻る）
         var row = SelectedWork;
+        var video = row is not null && IsSplitVideo(row);
+        var audio = row is not null && HasContents(row.Work) && CanPlay(row.Work) && RootPathOf(row) is not null;
+        if (!audio)
+        {
+            ++_splitContentsOpen;
+            SplitContents = null;
+        }
+        if (!video && IsPlayerSplit)
+            StopPlayer();
+        if (row is not null && (video || audio))
+        {
+            if (IsSplitViewerActive)
+                DisposeViewer();
+            if (audio)
+                return SplitLoadTask = ShowSplitContentsAsync(row);
+            if (Player is not null && !IsPlayerSplit)
+                return Task.CompletedTask; // 音声を聞いている間は止めない（作品の情報を出す）
+            if (IsPlayerSplit && _playerWork?.Work.Id == row.Work.Id)
+                return Task.CompletedTask;
+            return SplitLoadTask = OpenPlayerAsync(row, split: true);
+        }
         if (row is null || !CanOpenInApp(row.Work) || RootPathOf(row) is null)
         {
             if (IsSplitViewerActive)
@@ -331,8 +387,10 @@ public sealed partial class ShellViewModel
         _syncingSelection = true;
         try
         {
-            ViewerItems = IsViewerFull ? Works.Where(r => CanOpenInApp(r.Work) && RootPathOf(r) is not null).ToList() : [];
-            if (IsViewerFull && ViewerCurrent is { } current && !ViewerItems.Contains(current))
+            ViewerItems = IsMediaListVisible ? Works.Where(r => (CanOpenInApp(r.Work) && RootPathOf(r) is not null) || IsSplitVideo(r)).ToList() : [];
+            if (IsVideoFull && _playerWork is { } playing)
+                ViewerCurrent = playing;
+            if (IsMediaListVisible && ViewerCurrent is { } current && !ViewerItems.Contains(current))
                 ViewerItems = [.. ViewerItems, current];
         }
         finally

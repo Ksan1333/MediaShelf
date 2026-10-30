@@ -11,6 +11,7 @@
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="../Themes/Theme.xaml" />
+                <ResourceDictionary Source="../Assets/AppLogo.xaml" />
             </ResourceDictionary.MergedDictionaries>
             <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
 
@@ -602,10 +603,8 @@
         <Border Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,1,0">
             <DockPanel Margin="14,20,14,14">
                 <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="6,0,0,22">
-                    <Border Width="36" Height="36" CornerRadius="10" Background="{StaticResource AccentGradient}">
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8F1;" FontSize="18" Foreground="White"
-                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
-                    </Border>
+                    <!-- アプリのアイコンと同じ図形（Assets/AppLogo.xaml） -->
+                    <Image Width="38" Height="38" Source="{StaticResource AppLogo}" />
                     <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
                         <TextBlock Text="MediaShelf" FontSize="17" FontWeight="Bold" />
                         <TextBlock Text="ローカルメディアの棚" FontSize="11" Foreground="{StaticResource MutedBrush}" />
@@ -659,7 +658,7 @@
                     </ListBox.ItemTemplate>
                 </ListBox>
                 <!-- ビューアだけのとき: サイドバーにメディアの一覧（表示中の一覧でアプリ内で開ける作品）を出す。選ぶとその作品に移る -->
-                <DockPanel Visibility="{Binding IsViewerFull, Converter={StaticResource BoolToVisibility}}">
+                <DockPanel Visibility="{Binding IsMediaListVisible, Converter={StaticResource BoolToVisibility}}">
                     <TextBlock DockPanel.Dock="Top" Margin="6,0,0,8" Text="{Binding ViewerItemsText}" FontSize="11" FontWeight="SemiBold"
                                Foreground="{StaticResource MutedBrush}" />
                     <ListBox x:Name="ViewerItemList" ItemsSource="{Binding ViewerItems}" SelectedItem="{Binding ViewerCurrent}"
@@ -992,6 +991,15 @@
                         BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
                         Visibility="{Binding HasSplitViewer, Converter={StaticResource BoolToVisibility}}" ContextMenuOpening="OnPaneContextMenu">
                     <views:ViewerView x:Name="SplitViewerView" DataContext="{Binding SplitViewer}" />
+                </Border>
+                <!-- 並べて表示の動画（v0.27.0）: 動画のプレイヤーをこの場所に重ねる（映像のウィンドウを使い回すため、プレイヤーは動かさずに位置を合わせる） -->
+                <Border x:Name="SplitVideoSlot" Grid.Column="2" Margin="0,0,16,16" Background="Transparent"
+                        Visibility="{Binding HasSplitPlayer, Converter={StaticResource BoolToVisibility}}" />
+                <!-- 並べて表示の音声（v0.27.0）: 作品の中身（曲の一覧）。押すまで再生しない -->
+                <Border Grid.Column="2" Margin="0,0,16,16" CornerRadius="12" ClipToBounds="True"
+                        Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+                        Visibility="{Binding HasSplitContents, Converter={StaticResource BoolToVisibility}}" ContextMenuOpening="OnPaneContextMenu">
+                    <views:WorkContentsView x:Name="SplitContentsView" DataContext="{Binding SplitContents}" />
                 </Border>
                 <!-- 受信箱の「大きく表示」（§5.10 の 1 件ずつのプレビュー。P3-3。仮 UI）と、並べて表示でビューアで開けない作品: 選んだ作品を右に大きく出す -->
                 <Border Grid.Column="2" Margin="0,0,32,16" CornerRadius="12" Padding="16"
@@ -2094,8 +2102,9 @@
         <views:AudioSheetView Grid.ColumnSpan="2" />
 
         <!-- 動画のプレイヤー。映像のウィンドウを使い回すため、閉じても画面には置いたままにする -->
-        <views:PlayerView x:Name="VideoPlayer" Grid.ColumnSpan="2" DataContext="{Binding Player}"
-                          Visibility="{Binding DataContext.IsVideoOpen, RelativeSource={RelativeSource AncestorType=UserControl, AncestorLevel=1}, Converter={StaticResource BoolToVisibility}}" />
+        <!-- 動画だけのときはサイドバー（メディアの一覧）を残して重ね、並べて表示のときは欄（SplitVideoSlot）の位置に合わせる。全画面ではすべてを覆う -->
+        <views:PlayerView x:Name="VideoPlayer" Grid.Column="1" DataContext="{Binding Player}"
+                          Visibility="{Binding DataContext.ShowVideoPlayer, RelativeSource={RelativeSource AncestorType=UserControl, AncestorLevel=1}, Converter={StaticResource BoolToVisibility}}" />
 
         <!-- 音声のミニプレイヤー -->
         <views:MiniPlayerView Grid.Row="1" Grid.ColumnSpan="2" DataContext="{Binding Player}"

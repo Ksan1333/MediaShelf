@@ -32,7 +32,8 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
     private bool _disposed;
     private double _lastReported = double.NaN;
 
-    public PlayerViewModel(IMediaPlayer player, string title, IReadOnlyList<PlaylistItem> items, bool isVideo, int startIndex = 0, double startSeconds = 0)
+    public PlayerViewModel(IMediaPlayer player, string title, IReadOnlyList<PlaylistItem> items, bool isVideo, int startIndex = 0, double startSeconds = 0,
+        bool startPaused = false)
     {
         _player = player;
         // UI スレッド（WPF のディスパッチャー）で作ったときだけ、知らせをそこへ移す。それ以外（テスト）はその場で処理する
@@ -50,7 +51,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
         player.StateChanged += OnStateChanged;
         player.FileLoaded += () => Post(OnLoaded);
         player.Ended += end => Post(() => OnEnded(end));
-        Play(Math.Clamp(startIndex, 0, items.Count - 1), Math.Max(0, startSeconds));
+        Play(Math.Clamp(startIndex, 0, items.Count - 1), Math.Max(0, startSeconds), startPaused);
     }
 
     /// <summary>作品のタイトル。</summary>
@@ -75,6 +76,22 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
     public event Action<double>? VolumeChanged;
 
     public event Action? CloseRequested;
+
+    /// <summary>「動画だけ」「一覧と並べる」（v0.27.0）。</summary>
+    public event Action? SplitToggleRequested;
+
+    /// <summary>一覧の横に並べて出しているとき true（v0.27.0。false なら動画だけ）。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CloseText), nameof(CloseToolTip), nameof(SplitText), nameof(SplitToolTip))]
+    public partial bool IsSplit { get; set; }
+
+    public string CloseText => IsSplit ? "閉じる" : "一覧に戻る";
+
+    public string CloseToolTip => IsSplit ? "再生をやめて並べて表示を閉じる（Esc）" : "動画だけをやめる（Esc）";
+
+    public string SplitText => IsSplit ? "動画だけ" : "一覧と並べる";
+
+    public string SplitToolTip => IsSplit ? "動画だけを大きく出す（ダブルクリックと同じ）" : "一覧の横に並べて出す";
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ItemText))]
@@ -330,6 +347,16 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void Close() => CloseRequested?.Invoke();
 
+    [RelayCommand]
+    private void ToggleSplit() => SplitToggleRequested?.Invoke();
+
+    /// <summary>止めていれば再生する（並べて表示から「動画だけ」にしたとき）。</summary>
+    public void Resume()
+    {
+        if (_player.IsPaused && !IsFinished)
+            _player.SetPaused(false);
+    }
+
     /// <summary>今のコマを画像に書き出す（画面書き出し・確認用）。</summary>
     public bool SaveFrame(string path) => _player.SaveFrame(path);
 
@@ -343,7 +370,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
 
     // ---- 再生からの知らせ ----
 
-    private void Play(int index, double start)
+    private void Play(int index, double start, bool paused = false)
     {
         if (Items.Count == 0)
             return;
@@ -355,7 +382,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
         Position = start;
         Duration = 0;
         UpdateTime();
-        _player.Load(Items[index].Path, start);
+        _player.Load(Items[index].Path, start, paused);
         Report(start);
     }
 

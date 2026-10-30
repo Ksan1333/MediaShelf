@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Media;
 using MediaShelf.App.ViewModels;
 
 namespace MediaShelf.App.Views;
@@ -22,7 +23,13 @@ public partial class ShellView : UserControl
             if (DataContext is ShellViewModel shell)
                 shell.VideoWindow = handle;
         };
-        VideoPlayer.FullScreenRequested += ToggleFullScreen;
+        VideoPlayer.FullScreenRequested += ToggleVideoFullScreen;
+        // 並べて表示の動画: 欄の位置・大きさが変わったら、プレイヤーを合わせる
+        SplitVideoSlot.LayoutUpdated += (_, _) =>
+        {
+            if (DataContext is ShellViewModel { HasSplitPlayer: true })
+                UpdateVideoArea();
+        };
         DataContextChanged += (_, e) =>
         {
             if (e.NewValue is ShellViewModel shell)
@@ -40,6 +47,8 @@ public partial class ShellView : UserControl
     {
         if (sender is not ShellViewModel shell)
             return;
+        if (e.PropertyName is nameof(ShellViewModel.HasSplitPlayer) or nameof(ShellViewModel.IsVideoOpen))
+            UpdateVideoArea();
         if (e.PropertyName == nameof(ShellViewModel.ShowSplitPane) && !shell.ShowSplitPane)
         {
             ListColumn.ClearValue(ColumnDefinition.WidthProperty);
@@ -66,10 +75,18 @@ public partial class ShellView : UserControl
             e.Handled = true;
             return;
         }
-        if (shell.IsVideoOpen && shell.Player is { } video)
+        if (shell.IsVideoFull && shell.Player is { } video)
         {
             OnPlayerKey(shell, video, key);
-            e.Handled = true; // 動画を開いている間は一覧を操作しない
+            e.Handled = true; // 動画だけのときは一覧を操作しない
+            return;
+        }
+        // 並べて表示の動画（v0.27.0）: プレイヤーにフォーカスがあれば動画のキー。一覧にいても Space で再生 / 一時停止
+        if (shell.HasSplitPlayer && shell.Player is { } splitVideo && Keyboard.FocusedElement is not TextBoxBase
+            && (VideoPlayer.IsKeyboardFocusWithin ? key != Key.Escape : key == Key.Space))
+        {
+            OnPlayerKey(shell, splitVideo, key);
+            e.Handled = true;
             return;
         }
         if (shell.Viewer is { } viewer && !shell.IsViewerSplit)
@@ -223,9 +240,53 @@ public partial class ShellView : UserControl
             _ => null,
         };
         if (key is Key.F11 or Key.F || (key == Key.Escape && IsFullScreen))
-            ToggleFullScreen();
+            ToggleVideoFullScreen();
         else
             command?.Execute(null);
+    }
+
+    /// <summary>動画の全画面: 並べて表示なら、先に動画だけにする。</summary>
+    private void ToggleVideoFullScreen()
+    {
+        if (DataContext is ShellViewModel { HasSplitPlayer: true, Player: { } player } && !IsFullScreen)
+            player.ToggleSplitCommand.Execute(null);
+        ToggleFullScreen();
+    }
+
+    /// <summary>
+    /// 動画のプレイヤーの位置（v0.27.0）。並べて表示なら欄（SplitVideoSlot）にぴったり重ね、動画だけならサイドバーを残して重ね、全画面ならすべてを覆う。
+    /// 映像のウィンドウ（HwndHost）は親を変えると作り直されるので、プレイヤーは動かさずに位置と大きさだけを変える。
+    /// </summary>
+    private void UpdateVideoArea()
+    {
+        if (DataContext is not ShellViewModel shell)
+            return;
+        if (shell.HasSplitPlayer && SplitVideoSlot.ActualWidth > 0 && SplitVideoSlot.ActualHeight > 0 && VisualTreeHelper.GetParent(VideoPlayer) is UIElement root)
+        {
+            var at = SplitVideoSlot.TranslatePoint(new Point(0, 0), root);
+            var margin = new Thickness(Math.Round(at.X), Math.Round(at.Y), 0, 0);
+            var (width, height) = (SplitVideoSlot.ActualWidth, SplitVideoSlot.ActualHeight);
+            if (Grid.GetColumn(VideoPlayer) == 0 && VideoPlayer.Margin == margin && VideoPlayer.Width == width && VideoPlayer.Height == height)
+                return; // 変わっていなければ触らない（触ると配置が繰り返される）
+            Grid.SetColumn(VideoPlayer, 0);
+            Grid.SetColumnSpan(VideoPlayer, 2);
+            VideoPlayer.HorizontalAlignment = HorizontalAlignment.Left;
+            VideoPlayer.VerticalAlignment = VerticalAlignment.Top;
+            VideoPlayer.Margin = margin;
+            VideoPlayer.Width = width;
+            VideoPlayer.Height = height;
+            return;
+        }
+        var full = IsFullScreen;
+        if (VideoPlayer.Margin == default && double.IsNaN(VideoPlayer.Width) && Grid.GetColumn(VideoPlayer) == (full ? 0 : 1))
+            return;
+        VideoPlayer.ClearValue(WidthProperty);
+        VideoPlayer.ClearValue(HeightProperty);
+        VideoPlayer.ClearValue(HorizontalAlignmentProperty);
+        VideoPlayer.ClearValue(VerticalAlignmentProperty);
+        VideoPlayer.Margin = default;
+        Grid.SetColumn(VideoPlayer, full ? 0 : 1);
+        Grid.SetColumnSpan(VideoPlayer, full ? 2 : 1);
     }
 
     private WindowState _restoreState;
@@ -296,6 +357,11 @@ public partial class ShellView : UserControl
     {
         Grid.SetColumn(Viewer, fullScreen ? 0 : 1);
         Grid.SetColumnSpan(Viewer, fullScreen ? 2 : 1);
+        if (!(DataContext is ShellViewModel { HasSplitPlayer: true }))
+        {
+            Grid.SetColumn(VideoPlayer, fullScreen ? 0 : 1);
+            Grid.SetColumnSpan(VideoPlayer, fullScreen ? 2 : 1);
+        }
     }
 
     /// <summary>絞り込みバーのボタン: 左クリックでボタンの下にメニューを開く。</summary>

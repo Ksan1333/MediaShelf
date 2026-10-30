@@ -24,11 +24,16 @@ public sealed partial class ShellViewModel
     /// <summary>シート（中身の画面かミニプレイヤー）を画面の下に出している。</summary>
     public bool IsSheetVisible => IsSheetExpanded || IsMiniPlayerVisible;
 
-    partial void OnContentsChanged(WorkContentsViewModel? value) => OnPropertyChanged(nameof(IsContentsOpen));
+    partial void OnContentsChanged(WorkContentsViewModel? value)
+    {
+        OnPropertyChanged(nameof(IsContentsOpen));
+        OnPropertyChanged(nameof(ShowVideoPlayer));
+    }
 
     partial void OnIsSheetExpandedChanged(bool value)
     {
         OnPropertyChanged(nameof(IsContentsOpen));
+        OnPropertyChanged(nameof(ShowVideoPlayer));
         OnPropertyChanged(nameof(IsSheetVisible));
     }
 
@@ -70,6 +75,34 @@ public sealed partial class ShellViewModel
 
     private async Task<bool> LoadContentsAsync(WorkRow row)
     {
+        if (await BuildContentsAsync(row) is not { } contents)
+            return false;
+        contents.CloseRequested += CloseContents;
+        Contents = contents;
+        MarkPlayingInContents();
+        return true;
+    }
+
+    /// <summary>並べて表示の読み込みの番号（あとから選んだ作品が先に済んだら、古い結果は捨てる）。</summary>
+    private int _splitContentsOpen;
+
+    /// <summary>並べて表示の欄に音声の作品の中身を出す（v0.27.0。まだ再生しない）。</summary>
+    private async Task ShowSplitContentsAsync(WorkRow row)
+    {
+        if (SplitContents?.Work.Work.Id == row.Work.Id)
+            return;
+        var request = ++_splitContentsOpen;
+        var contents = await BuildContentsAsync(row, inPane: true);
+        if (request != _splitContentsOpen || !IsSplitMode)
+            return;
+        if (contents is not null)
+            contents.CloseRequested += CloseSplit;
+        SplitContents = contents;
+        MarkPlayingInContents();
+    }
+
+    private async Task<WorkContentsViewModel?> BuildContentsAsync(WorkRow row, bool inPane = false)
+    {
         var work = row.Work;
         var roots = _roots;
         var (entries, error, progress, playlist) = await Task.Run(() =>
@@ -80,15 +113,12 @@ public sealed partial class ShellViewModel
         if (entries is null)
         {
             StatusText = $"「{row.Title}」の中身を表示できません: {error}";
-            return false;
+            return null;
         }
-        var contents = new WorkContentsViewModel(row, entries) { ResumeText = ResumeText(progress, playlist) };
+        var contents = new WorkContentsViewModel(row, entries) { ResumeText = ResumeText(progress, playlist), IsInPane = inPane };
         contents.PlayRequested += (items, index) => _ = PlayFromContentsAsync(row, items, index);
         contents.PlayWorkRequested += fromStart => _ = OpenPlayerAsync(row, fromStart);
-        contents.CloseRequested += CloseContents;
-        Contents = contents;
-        MarkPlayingInContents();
-        return true;
+        return contents;
     }
 
     /// <summary>シートをしまう（取っ手を押し下げた・×・Esc）。再生中なら再生バーに戻り、再生は続く。</summary>
@@ -128,11 +158,14 @@ public sealed partial class ShellViewModel
 
     private void MarkPlayingInContents()
     {
-        if (Contents is not { } contents)
-            return;
-        var playing = Player is { } player && _playerWork?.Work.Id == contents.Work.Work.Id && player.Items.Count > 0
-            ? player.Items[player.Index].Path
-            : null;
-        contents.MarkCurrent(playing);
+        foreach (var contents in new[] { Contents, SplitContents })
+        {
+            if (contents is null)
+                continue;
+            var playing = Player is { } player && _playerWork?.Work.Id == contents.Work.Work.Id && player.Items.Count > 0
+                ? player.Items[player.Index].Path
+                : null;
+            contents.MarkCurrent(playing);
+        }
     }
 }

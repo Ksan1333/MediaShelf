@@ -138,6 +138,16 @@ public sealed partial class WorkContentsViewModel : ObservableObject
     /// <summary>続きの場所（「02 おやすみ（2 曲目）の 0:05 から」）。なければ null。</summary>
     public string? ResumeText { get; init; }
 
+    /// <summary>並べて表示の欄に出す（v0.27.0）。false なら下から出すシート。</summary>
+    public bool IsInPane { get; init; }
+
+    public string CloseGlyph => IsInPane ? "" : "";
+
+    public string CloseToolTip => IsInPane ? "並べて表示を閉じる（Esc）" : "しまう（Esc）。再生中なら再生バーに戻り、再生は続く";
+
+    public string HintText => "曲をダブルクリックすると、そのフォルダーの曲を順に再生します。画像・テキストは押すと右に表示します。"
+        + (IsInPane ? "再生は画面の下の再生バーで操作します。" : "上の取っ手を押し下げると再生バーに戻ります。");
+
     public bool CanResume => ResumeText is not null;
 
     /// <summary>続きから再生（続きがなければ最初から）。</summary>

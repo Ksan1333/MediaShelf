@@ -269,6 +269,8 @@ public static class SnapshotScenario
             // 単クリック: 一覧の横に並べて表示する
             shell.ClickCommand.Execute(row);
             Wait(shell.SplitLoadTask);
+            if (shell.SplitContents is not null)
+                return; // 音声は欄に中身を出すだけ（v0.27.0）
         }
         else
         {
@@ -284,6 +286,8 @@ public static class SnapshotScenario
         if (shell.Player is { } player)
         {
             WaitUntil(() => !player.IsLoading);
+            if (player.IsPaused)
+                player.TogglePause(); // 並べて表示の動画は止めた状態で開く（v0.27.0）
             if (next > 0)
                 player.Seek(next);
             // 少し再生してから止める（シークした直後に止めると、字幕の文字とコマが更新されない）
