@@ -63,7 +63,9 @@ public static partial class WorkDetector
         {
             MediaKind.Photo or MediaKind.Image => Use(First(AssetRole.Image), ThumbnailMode.Image),
             MediaKind.Manga when First(AssetRole.BookArchive) is { } zip => Use(zip, ThumbnailMode.ZipFirstImage),
-            MediaKind.Manga => Use(First(AssetRole.BookPdf), ThumbnailMode.Shell),
+            MediaKind.Manga when First(AssetRole.BookPdf) is { } pdf => Use(pdf, ThumbnailMode.Shell),
+            // 画像の束・投稿のフォルダー（v0.50.0 からマンガ）は最初の画像
+            MediaKind.Manga => Use(First(AssetRole.Image), ThumbnailMode.Image),
             MediaKind.Video => Use(First(AssetRole.Video), ThumbnailMode.Shell),
             MediaKind.Audio when First(AssetRole.Image) is { } image => Use(image, ThumbnailMode.Image),
             // 音声の ZIP は中のイラスト（なければ種類のアイコン）
@@ -170,14 +172,17 @@ public static partial class WorkDetector
         return grouped;
     }
 
-    /// <summary>投稿の種類: 画像が中心なら画像、動画があれば動画、音声があれば音声、ほか（ZIP・PSD だけなど）は混在。</summary>
+    /// <summary>
+    /// 投稿の種類: 画像が中心ならマンガ（v0.50.0。2026-10-30 ユーザー決定「束をマンガにするだけ」: 番号で束ねた画像はマンガとして読む。v0.49.0 までは画像）、
+    /// 動画があれば動画、音声があれば音声、ほか（ZIP・PSD だけなど）は混在。
+    /// </summary>
     private static MediaKind PostKind(IReadOnlyList<ScannedFile> files)
     {
         var images = files.Count(f => f.Category == FileCategory.Image);
         var video = files.Count(f => f.Category == FileCategory.Video);
         var audio = files.Count(f => f.Category == FileCategory.Audio);
         if (images > 0 && images >= video + audio)
-            return MediaKind.Image;
+            return MediaKind.Manga;
         if (video > 0)
             return MediaKind.Video;
         return audio > 0 ? MediaKind.Audio : MediaKind.Mixed;

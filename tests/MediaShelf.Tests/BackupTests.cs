@@ -354,6 +354,63 @@ public sealed class BackupTests : IDisposable
         }
     }
 
+    /// <summary>
+    /// v0.50.0（2026-10-30 ユーザー決定: 新しいファイルは走査のたびに自動でバックアップへ写す）: アプリを通さずに入れたファイルだけを積み、
+    /// コピー → 照合で写す。未接続なら待ち、同じ大きさのものがあれば写し済み、違えば上書きしない。
+    /// </summary>
+    [Fact]
+    public void Scan_CopiesOnlyNewFilesToTheBackup_WaitsWhileDisconnected_AndNeverOverwrites()
+    {
+        const string NewVideo = @"10_video\架空の新しい動画.mp4";
+        const string SameVideo = @"10_video\架空の写し済みの動画.mp4";
+        const string OtherVideo = @"10_video\架空の別の中身の動画.mp4";
+        File.WriteAllBytes(Primary(NewVideo), [1, 2, 3, 4]);
+        File.WriteAllBytes(Primary(SameVideo), [5, 6, 7]);
+        File.WriteAllBytes(Backup(SameVideo), [5, 6, 7]);
+        File.WriteAllBytes(Primary(OtherVideo), [8, 9]);
+        File.WriteAllBytes(Backup(OtherVideo), [1, 1, 1, 1, 1]);
+        Disconnect();
+
+        var summary = _library.ScanRoot(_library.GetRoots().Single())!;
+
+        Assert.Equal(3, summary.BackupQueued); // 前から知っているファイルは積まない
+        Assert.Equal(new[] { NewVideo, OtherVideo, SameVideo }.Order(StringComparer.Ordinal), _library.GetBackupTasks().Select(t => t.ToPath).Order(StringComparer.Ordinal));
+        Assert.All(_library.GetBackupTasks(), t => Assert.Equal(("copy", _root.Id, _root.Id), (t.Operation, t.FromRootId, t.ToRootId)));
+        Assert.Equal(3, Process().Waiting); // 未接続なら待つ
+        Assert.False(File.Exists(Backup(NewVideo)));
+
+        Reconnect();
+        var result = Process();
+
+        Assert.Equal((2, 1), (result.Done, result.Failed));
+        Assert.Equal([1, 2, 3, 4], File.ReadAllBytes(Backup(NewVideo)));
+        Assert.Equal([1, 1, 1, 1, 1], File.ReadAllBytes(Backup(OtherVideo))); // 上書きしない
+        var failed = Assert.Single(_library.GetBackupTasks());
+        Assert.Equal(OtherVideo, failed.ToPath);
+        Assert.Contains("上書きしません", failed.Error);
+        Assert.True(File.Exists(Primary(NewVideo))); // 保管先はそのまま
+
+        // 次の走査では、もう知っているので積まない
+        Assert.Equal(0, _library.ScanRoot(_library.GetRoots().Single())!.BackupQueued);
+    }
+
+    [Fact]
+    public void FirstScan_DoesNotCopyTheWholeLibrary()
+    {
+        var otherPath = _temp.Combine("E", "別のライブラリ");
+        Directory.CreateDirectory(Path.Combine(otherPath, "10_video"));
+        File.WriteAllBytes(Path.Combine(otherPath, @"10_video\架空の動画.mp4"), [1, 2]);
+        var otherBackup = _temp.Combine("D", "別のライブラリ");
+        Directory.CreateDirectory(otherBackup);
+        var other = _library.AddRoot(otherPath).Root!;
+        Assert.Null(_library.SetBackupPair(other, otherBackup));
+
+        var summary = _library.ScanRoot(_library.GetRoots().Single(r => r.Root.Id == other.Id))!;
+
+        Assert.Equal(0, summary.BackupQueued);
+        Assert.Empty(_library.GetBackupTasks());
+    }
+
     private static void CopyTree(string from, string to)
     {
         Directory.CreateDirectory(to);

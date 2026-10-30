@@ -1091,7 +1091,7 @@ public sealed partial class ShellViewModel : ObservableObject
         try
         {
             var roots = await Task.Run(_library.GetRoots, cancellationToken);
-            int works = 0, added = 0, missing = 0, issues = 0, skipped = 0;
+            int works = 0, added = 0, missing = 0, issues = 0, skipped = 0, backup = 0;
             foreach (var root in roots)
             {
                 var progress = new Progress<int>(count => StatusText = $"「{root.Root.DisplayName}」を走査中… {count:N0} ファイル");
@@ -1105,10 +1105,12 @@ public sealed partial class ShellViewModel : ObservableObject
                 added += summary.Added;
                 missing += summary.Missing;
                 issues += summary.Issues;
+                backup += summary.BackupQueued;
             }
             await ReloadAsync();
             StatusText = $"走査完了: 作品 {works:N0}（新規 {added:N0}、見つからない {missing:N0}）・問題 {issues:N0} 件"
-                + (skipped > 0 ? $"・未接続のルート {skipped} 件は保留" : "");
+                + (skipped > 0 ? $"・未接続のルート {skipped} 件は保留" : "")
+                + (backup > 0 ? $"・新しいファイル {backup:N0} 件をバックアップへ写す予定に積みました" : "");
             await ProcessBackupsAsync();
         }
         catch (OperationCanceledException)

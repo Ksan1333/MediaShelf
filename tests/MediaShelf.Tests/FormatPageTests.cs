@@ -207,6 +207,25 @@ public sealed class FormatPageTests : IDisposable
         Assert.False(again.LibraryToggles.Single(t => t.Label == "動画").IsShown);
     }
 
+    /// <summary>v0.50.0（2026-10-30 ユーザー決定「束をマンガにするだけ」）: 番号で束ねた画像の投稿はマンガになり、番号の順のページとして開く。</summary>
+    [Fact]
+    public void NumberedPost_IsAManga_AndOpensAsPagesInNumberOrder()
+    {
+        var rootPath = _temp.Combine("E", "Library");
+        Write(rootPath, @"5_fan\架空作者A\2024-08-11_架空の投稿_10.jpg");
+        Write(rootPath, @"5_fan\架空作者A\2024-08-11_架空の投稿_2.jpg");
+        Write(rootPath, @"5_fan\架空作者A\2024-08-11_架空の投稿_1.jpg");
+        Library();
+        var post = _library.ListWorks().Single(w => w.SourcePath == @"5_fan\架空作者A\2024-08-11_架空の投稿");
+
+        Assert.Equal((MediaKind.Manga, WorkUnit.Group), (post.Kind, post.Unit));
+        Assert.True(ShellViewModel.CanOpenInApp(post));
+        var (book, error) = _library.OpenBook(post, _library.GetRoots());
+        Assert.Null(error);
+        using (book)
+            Assert.Equal(["0", "1", "2", "10"], book!.Pages.Select(p => Path.GetFileNameWithoutExtension(p).Split('_')[^1]));
+    }
+
     /// <summary>v0.48.0（2026-10-30 ユーザー決定）: 形式の項目（ファンなど）は、おまかせのとき親フォルダー（作者）ごとに見出しで分ける。</summary>
     [Fact]
     public void FormatItem_IsGroupedByTheParentFolder()

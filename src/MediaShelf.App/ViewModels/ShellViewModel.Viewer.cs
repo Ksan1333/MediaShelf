@@ -94,7 +94,8 @@ public sealed partial class ShellViewModel
     /// <summary>アプリ内で開ける作品か（それ以外は既定のアプリで開く）。</summary>
     public static bool CanOpenInApp(WorkSummary work) => work.Kind switch
     {
-        MediaKind.Manga => work.Unit == WorkUnit.Folder || FileClassifier.Classify(work.SourcePath) is FileCategory.Archive or FileCategory.Pdf,
+        // 番号で束ねた投稿（v0.50.0 からマンガ）も中の画像をページとして開く
+        MediaKind.Manga => work.Unit is WorkUnit.Folder or WorkUnit.Group || FileClassifier.Classify(work.SourcePath) is FileCategory.Archive or FileCategory.Pdf,
         // フォルダーの形式で束ねた投稿（v0.44.0）は中の画像をページとして開く
         MediaKind.Image or MediaKind.Photo => IsImageFile(work) || IsImageSet(work),
         _ => false,

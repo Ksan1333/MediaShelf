@@ -112,7 +112,8 @@ public sealed record WorkSummary(
     public bool IsInInbox => Policy.Handling == FolderHandling.Inbox && ReviewedAt is null && PlannedPresetId is null;
 }
 
-public sealed record ScanSummary(string RootId, int Works, int Added, int Missing, int Issues);
+/// <summary>BackupQueued は走査で新しく見つけ、バックアップへ写す予定に積んだファイルの数（v0.50.0）。</summary>
+public sealed record ScanSummary(string RootId, int Works, int Added, int Missing, int Issues, int BackupQueued = 0);
 
 /// <summary>続きから（§5.4〜5.6）。Page は 0 始まり、PositionMs は再生位置。UpdatedAt は最後に開いた日時（UTC）。</summary>
 public sealed record WorkProgress(int? Page, long? PositionMs, DateTime UpdatedAt);

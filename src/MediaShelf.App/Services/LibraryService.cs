@@ -213,10 +213,32 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
             .Where(i => i.Code == ScanIssueCodes.DirectoryUnreadable)
             .Select(i => i.RelativePath)
             .ToList();
+        // バックアップ先のあるルートは、走査の前に知っていたファイルを覚えておく（新しく入ったものだけを写すため）
+        var known = store.GetBackupPairs().Any(p => p.RootId == root.Root.Id) ? store.GetAssetPathKeys(root.Root.Id) : null;
         var summary = store.ApplyScan(root.Root.Id, candidates, tree.Issues, started, unreadable);
         if (AutoTagging)
             ApplyAutoTags(root.Root.Id);
+        if (known is { Count: > 0 })
+            summary = summary with { BackupQueued = EnqueueNewFilesForBackup(root.Root.Id, candidates, known) };
         return summary;
+    }
+
+    /// <summary>
+    /// 走査で新しく見つけたファイル（アプリを通さずに保管先へ入れたもの）を、バックアップへ写す予定に積む
+    /// （v0.50.0。2026-10-30 ユーザー決定: 新しいファイルは走査のたびに自動でバックアップへ写す。つながっていなければ待つ）。
+    /// はじめての走査（known が空）では積まない（ライブラリ全体を写さない）。写すのは反映と同じくコピー → 照合で、上書きしない。
+    /// </summary>
+    private int EnqueueNewFilesForBackup(string rootId, IReadOnlyList<WorkCandidate> candidates, HashSet<string> known)
+    {
+        var fresh = candidates
+            .SelectMany(c => c.Assets)
+            .Select(a => a.RelativePath)
+            .Where(p => !known.Contains(CatalogStore.PathKey(p)))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (fresh.Count > 0)
+            store.EnqueueBackupTasks("copy", fresh.Select(p => (rootId, p, rootId, p)).ToList());
+        return fresh.Count;
     }
 
     /// <summary>走査のときに自動のタグを付ける（v0.40.0。設定で切れる。アプリは設定の値を入れる）。</summary>
@@ -1014,6 +1036,12 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
         }
 
         var target = Path.Combine(toFolder, task.ToPath);
+        // 走査で見つけた新しいファイル（v0.50.0）: バックアップ側に同じ大きさのものがあれば、写し済みとみなす（上書きはしない）
+        if (task.Operation == "copy" && File.Exists(target)
+            && roots.FirstOrDefault(r => r.Root.Id == task.ToRootId) is { State: RootState.Online, CurrentPath: { } copyRoot }
+            && File.Exists(Path.Combine(copyRoot, task.ToPath))
+            && new FileInfo(target).Length == new FileInfo(Path.Combine(copyRoot, task.ToPath)).Length)
+            return ("done", "バックアップ側にもうありました");
         if (File.Exists(target) || Directory.Exists(target))
             return ("failed", $"バックアップ側に「{Path.GetFileName(target)}」が既にあります（上書きしません）");
         var executor = new MoveExecutor(journal!, MoveEnvironment) { AfterFileCopied = AfterFileCopied };

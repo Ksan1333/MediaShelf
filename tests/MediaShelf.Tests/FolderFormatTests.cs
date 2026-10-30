@@ -96,14 +96,14 @@ public sealed class FolderFormatTests : IDisposable
             .ToDictionary(w => w.SourcePath);
 
         var post = works[@"5_fan\架空作者A\2024-08-11_架空の投稿"];
-        Assert.Equal((WorkUnit.Group, MediaKind.Image, WorkDetector.PostGroupReason), (post.Unit, post.Kind, post.Reason));
+        Assert.Equal((WorkUnit.Group, MediaKind.Manga, WorkDetector.PostGroupReason), (post.Unit, post.Kind, post.Reason)); // v0.50.0: 画像の束はマンガ
         Assert.Equal("架空の投稿", post.Title); // 頭の日付は題名に入れない
         Assert.Equal(4, post.Assets.Count); // 番号の付いた 3 つ + 同じ名前の txt
         Assert.Equal(@"5_fan\架空作者A\2024-08-11_架空の投稿_0.jpg", post.ThumbnailPath);
         Assert.Equal(WorkUnit.Group, works[@"5_fan\架空作者A\2024-09-01_次の投稿"].Unit);
         Assert.Equal(WorkUnit.File, works[@"5_fan\架空作者A\メモ.jpg"].Unit); // 型に合わないものはふだんどおり
         var folder = works[@"5_fan\架空作者B\架空の投稿フォルダー"];
-        Assert.Equal((WorkUnit.Folder, MediaKind.Image, 3), (folder.Unit, folder.Kind, folder.Assets.Count));
+        Assert.Equal((WorkUnit.Folder, MediaKind.Manga, 3), (folder.Unit, folder.Kind, folder.Assets.Count));
         // 形式のないフォルダーは 1 枚ずつ
         Assert.True(works.ContainsKey(@"60_picture\2024-08-11_外の絵_0.jpg"));
         Assert.True(works.ContainsKey(@"60_picture\2024-08-11_外の絵_1.jpg"));

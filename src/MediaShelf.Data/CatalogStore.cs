@@ -1427,6 +1427,19 @@ public sealed class CatalogStore(CatalogDatabase database)
 
     // ---- バックアップ連動（§5.12。P4-2） ----
 
+    /// <summary>ルートで今までに見つけたファイル（作品の中身。見つからなくなったものも含む）のパスのキー（v0.50.0: 走査で新しく入ったファイルを知るため）。</summary>
+    public HashSet<string> GetAssetPathKeys(string rootId)
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, "SELECT path_key FROM assets WHERE root_id = $root;");
+        command.Parameters.AddWithValue("$root", rootId);
+        var keys = new HashSet<string>(StringComparer.Ordinal);
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+            keys.Add(reader.GetString(0));
+        return keys;
+    }
+
     /// <summary>ルートのバックアップ先を登録・変更する。</summary>
     public void SetBackupPair(string rootId, VolumeInfo volume, string relativePath)
     {

@@ -154,7 +154,9 @@ public sealed partial class ShellViewModel
         BackupTasks.Clear();
         foreach (var task in data.Tasks)
         {
-            var summary = task.FromRootId == task.ToRootId
+            var summary = task.Operation == "copy"
+                ? $"{Name(task.ToRootId)}: {task.ToPath}  →  バックアップへ写す（走査で見つけた新しいファイル）"
+                : task.FromRootId == task.ToRootId
                 ? $"{Name(task.FromRootId)}: {task.FromPath}  →  {task.ToPath}"
                 : $"{Name(task.FromRootId)}\\{task.FromPath}  →  {Name(task.ToRootId)}\\{task.ToPath}";
             BackupTasks.Add(new BackupTaskRow(task, summary));
