@@ -44,11 +44,27 @@ public sealed class AiTagTests : IDisposable
     {
         var names = AiTagNames.Create(null);
 
-        Assert.True(AiTagNames.BuiltInCount > 300);
+        Assert.True(AiTagNames.BuiltInCount > 9000);
         Assert.Equal("AI:長い髪", names.TagFor("long_hair"));
-        Assert.Equal("AI:女性1人", names.TagFor("1girl"));
-        Assert.Equal("AI:holding umbrella", names.TagFor("holding_umbrella")); // 表にない → 英語のまま、_ は空白
+        Assert.Equal("AI:女性1人", names.TagFor("1girl")); // MediaShelf の表の訳が Gallery の訳（「1人」）より先
+        Assert.Equal("AI:傘を持っている", names.TagFor("holding_umbrella")); // Gallery の表から足した行
+        Assert.Equal("AI:太もも (thick thighs)", names.TagFor("thick_thighs")); // 「太もも」は thighs が使う → 英語を添える
+        Assert.Equal("AI:lace trim", names.TagFor("lace_trim")); // 表にない → 英語のまま、_ は空白
         Assert.Equal("AI:>_<", names.TagFor(">_<")); // 顔文字の _ はそのまま
+    }
+
+    [Fact]
+    public void BuiltInTable_ReadsWithoutWarnings_AndGivesEachTagItsOwnName()
+    {
+        using var stream = typeof(AiTagNames).Assembly.GetManifestResourceStream("MediaShelf.AiTags.ja.txt")!;
+        using var reader = new StreamReader(stream);
+        var (entries, warnings) = AiTagNames.Parse(reader.ReadToEnd());
+
+        Assert.Empty(warnings);
+        Assert.Equal(AiTagNames.BuiltInCount, entries.Count);
+        // 別の英語のタグが同じ「AI:」のタグにまとまらない
+        Assert.Empty(entries.GroupBy(e => MediaShelf.Core.Catalog.TagNames.Key(AiTagNames.Axis + ":" + e.Value))
+            .Where(g => g.Count() > 1).Select(g => g.Key));
     }
 
     [Fact]
