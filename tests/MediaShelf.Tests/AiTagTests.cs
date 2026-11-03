@@ -291,13 +291,41 @@ public sealed class AiTagTests : IDisposable
         Assert.All(rows.Except(targets), r => Assert.DoesNotContain(TagsOf(r.Work.Id), t => t.StartsWith("AI:", StringComparison.Ordinal)));
         Assert.False(shell.IsAiTagging);
 
-        // 手で外したタグは、もう一度付けても戻らない
+        // 手で外したタグは、もう一度指示しても戻らない。v0.54.0: AI のタグを付けた作品は読み直さない（2026-11-04 ユーザー決定）
         var first = targets[0].Work.Id;
         Assert.Null(_library.SetTagsForWorks(_library.ListWorks([first]), ["AI:smile のような何か"], []));
         tagger.Seen.Clear();
         await shell.TagWithAiCommand.ExecuteAsync(shell.Works.Single(w => w.Work.Id == first));
         Assert.Equal(["AI:smile のような何か"], TagsOf(first));
-        Assert.Equal("AI のタグを 0 件付けました", shell.StatusText);
+        Assert.Empty(tagger.Seen);
+        Assert.Equal($"選んだ {targets.Count} 件は、すべて AI のタグを付け済みです（付け直すときは、右クリックの「AI のタグを外す」のあとにもう一度）", shell.StatusText);
+
+        // 付け済みと、まだの作品を一緒に選ぶと、まだの作品だけを読む
+        Assert.Equal(2, _library.RemoveAiTags([targets[1].Work.Id])); // その作品の AI のタグ 2 つ
+        var again = SelectAll(shell, w => ShellViewModel.IsAiTagTarget(w.Work));
+        await shell.TagWithAiCommand.ExecuteAsync(again[0]);
+        Assert.Single(tagger.Seen);
+        Assert.Equal($"AI のタグを 2 件付けました・付け済みの {targets.Count - 1} 件は飛ばしました", shell.StatusText);
+    }
+
+    [Fact]
+    public async Task TagWithAi_ShowsItsProgressInItsOwnSlot_NotInTheMessage()
+    {
+        // v0.54.0: 進み具合は作業ごとの欄に出す（走査と AI の進み具合が 1 つの文を取り合ってちかちかしていた。2026-11-04 ユーザー指摘）
+        ShellViewModel? shell = null;
+        var seen = new List<(string Message, string[] Activities)>();
+        var tagger = new FakeTagger { OnTag = () => seen.Add((shell!.StatusText, shell.Activities.Select(a => a.Text).ToArray())) };
+        shell = Shell(tagger);
+        shell.StatusText = "前の知らせ";
+        var rows = SelectAll(shell, w => ShellViewModel.IsAiTagTarget(w.Work));
+
+        await shell.TagWithAiCommand.ExecuteAsync(rows[0]);
+
+        Assert.Equal(rows.Count, seen.Count);
+        Assert.All(seen, s => Assert.Equal("前の知らせ", s.Message)); // 知らせの欄は書き換えない
+        Assert.All(seen, s => Assert.StartsWith("AI でタグを付けています… ", Assert.Single(s.Activities)));
+        Assert.Empty(shell.Activities); // 終わったら欄を消す
+        Assert.StartsWith("AI のタグを ", shell.StatusText);
     }
 
     [Fact]
@@ -367,10 +395,10 @@ public sealed class AiTagTests : IDisposable
         var shell = Shell(tagger);
         var rows = SelectAll(shell, w => ShellViewModel.IsAiTagTarget(w.Work));
         var statuses = new System.Collections.Concurrent.ConcurrentQueue<string>();
-        shell.PropertyChanged += (_, e) =>
+        shell.Activities.CollectionChanged += (_, e) => // v0.54.0: 進み具合は AI のタグの欄に出る
         {
-            if (e.PropertyName == nameof(ShellViewModel.StatusText))
-                statuses.Enqueue(shell.StatusText);
+            foreach (StatusActivity activity in e.NewItems ?? Array.Empty<StatusActivity>())
+                activity.PropertyChanged += (_, _) => statuses.Enqueue(activity.Text);
         };
         var held = HoldWriteLock();
         var release = Task.Delay(TimeSpan.FromSeconds(6.5)).ContinueWith(_ => held.Dispose(), TaskScheduler.Default); // busy_timeout（5 秒）より長く押さえる
@@ -410,7 +438,7 @@ public sealed class AiTagTests : IDisposable
         Assert.StartsWith("先に設定の「AI で画像にタグ」でモデルを入れてください", shell.StatusText);
         var other = shell.Works.First(w => !ShellViewModel.IsAiTagTarget(w.Work));
         await shell.TagWithAiCommand.ExecuteAsync(other);
-        Assert.Equal("AI でタグを付けられるのは、画像・GIF・写真と、マンガ（表紙）の作品です", shell.StatusText);
+        Assert.Equal("AI でタグを付けられるのは、画像（GIF・写真を含む）と、ドキュメント（表紙）の作品です", shell.StatusText);
     }
 
     /// <summary>

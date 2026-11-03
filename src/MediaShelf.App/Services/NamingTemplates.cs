@@ -181,7 +181,7 @@ public static partial class NamingTemplates
                     ? TranslatedNote(custom.Template, capturedTitle, translatedCapture ?? capturedTitle)
                     : TranslatedNote(custom.Template, values("原題"), values("タイトル")));
         }
-        if (work.Kind is MediaKind.Photo or MediaKind.Image)
+        if (work.Kind is MediaKind.Image)
             return new(work, current, null, [], NamingStatus.Excluded, null, "写真・画像", "写真・画像は名前を変えません");
         if (RuleOf(work) is not { } kind)
             return new(work, current, null, [], NamingStatus.NeedsReview, null, "規則なし", "種類が決まっていません（要確認の作品）");
@@ -471,8 +471,8 @@ public static partial class NamingTemplates
 
     private static bool MediaMatches(string media, WorkSummary work) => media switch
     {
-        "" => work.Kind is not (MediaKind.Photo or MediaKind.Image),
-        "Photo" => work.Kind is MediaKind.Photo or MediaKind.Image,
+        "" => work.Kind != MediaKind.Image,
+        "Photo" => work.Kind is MediaKind.Image,
         "Music" => IsMusicTrack(work),
         _ => Enum.TryParse<MediaKind>(media, out var kind) && work.Kind == kind,
     };

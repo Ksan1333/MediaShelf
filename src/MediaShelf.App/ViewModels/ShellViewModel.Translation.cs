@@ -220,11 +220,12 @@ public sealed partial class ShellViewModel
         using var cancel = _translationCancel = new CancellationTokenSource();
         IsTranslating = true;
         var done = 0;
+        var activity = BeginActivity($"AI で訳しています… 0 / {sources.Count:N0}"); // v0.54.0: 進み具合は訳の欄に出す
         try
         {
             foreach (var source in sources)
             {
-                StatusText = $"AI で訳しています… {done + 1:N0} / {sources.Count:N0}「{source}」";
+                activity.Text = $"AI で訳しています… {done + 1:N0} / {sources.Count:N0}「{source}」";
                 var translated = await ai.TranslateAsync(source, cancel.Token);
                 await Task.Run(() => _library.SetTranslation(source, translated, ai.Engine));
                 remembered[source] = translated;
@@ -243,6 +244,7 @@ public sealed partial class ShellViewModel
         finally
         {
             _translationCancel = null;
+            EndActivity(activity);
             IsTranslating = false;
             RememberedTranslationCount = remembered.Count;
             UpdateTranslator();

@@ -50,7 +50,7 @@ public sealed class LibraryServiceTests : IDisposable
         Assert.Equal(MediaKind.Audio, byTitle["架空の朗読"].Kind);
         Assert.Equal((MediaKind.Game, WorkUnit.Folder), (byTitle["架空のゲーム v1.0"].Kind, byTitle["架空のゲーム v1.0"].Unit));
         Assert.Equal(MediaKind.Game, byTitle["架空の体験版"].Kind);
-        Assert.Equal(5, works.Count(w => w.Kind == MediaKind.Photo)); // CG集の 3 枚 + カメラ 2 枚
+        Assert.Equal(5, works.Count(w => w.Kind == MediaKind.Image)); // CG集の 3 枚 + カメラ 2 枚
         Assert.Equal((MediaKind.Video, WorkUnit.Folder), (byTitle["架空の動画作品"].Kind, byTitle["架空の動画作品"].Unit));
         Assert.Equal(ThumbnailMode.Image, byTitle["架空の旅行記"].ThumbnailMode);
         Assert.True(byTitle["壊れた"].NeedsReview);
@@ -174,7 +174,7 @@ public sealed class LibraryServiceTests : IDisposable
         var shell = new ShellViewModel(_library, new RecordingOpener(opened), new NoDialogs());
         shell.Reload();
 
-        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "マンガ");
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "ドキュメント");
         Assert.Equal(3, shell.Works.Count);
         shell.SearchText = "第2巻";
         var row = Assert.Single(shell.Works);

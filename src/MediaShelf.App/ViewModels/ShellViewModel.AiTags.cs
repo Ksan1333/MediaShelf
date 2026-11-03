@@ -116,7 +116,7 @@ public sealed partial class ShellViewModel
 
     /// <summary>AI でタグを付けられる作品（画像・GIF・写真の 1 枚の作品と、表紙のあるマンガ）。</summary>
     public static bool IsAiTagTarget(WorkSummary work) =>
-        (work.Kind is MediaKind.Image or MediaKind.Photo && work.Unit == WorkUnit.File)
+        (work.Kind is MediaKind.Image && work.Unit == WorkUnit.File)
         || (work.Kind == MediaKind.Manga && work.ThumbnailPath is not null
             && work.ThumbnailMode is ThumbnailMode.Image or ThumbnailMode.ZipFirstImage or ThumbnailMode.Shell);
 
@@ -178,10 +178,22 @@ public sealed partial class ShellViewModel
     [RelayCommand(CanExecute = nameof(CanTagWithAi))]
     private async Task TagWithAiAsync(WorkRow? row)
     {
-        var works = TargetsOf(row).Select(t => t.Work).Where(IsAiTagTarget).ToList();
+        var targets = TargetsOf(row).Select(t => t.Work).Where(IsAiTagTarget).ToList();
+        if (targets.Count == 0)
+        {
+            StatusText = "AI でタグを付けられるのは、画像（GIF・写真を含む）と、ドキュメント（表紙）の作品です";
+            return;
+        }
+        // v0.54.0: AI のタグを付けた作品は読み直さない（2026-11-04 ユーザー決定「すでにAIタグ付けしたものは再度タグ付けしないようにしたい」）。
+        // 付け直すときは「AI のタグを外す」（付けた覚えも消す）のあとにもう一度
+        var tagged = await Task.Run(_library.GetAiTaggedWorkIds);
+        var works = targets.Where(w => !tagged.Contains(w.Id)).ToList();
+        var skipped = targets.Count - works.Count;
         if (works.Count == 0)
         {
-            StatusText = "AI でタグを付けられるのは、画像・GIF・写真と、マンガ（表紙）の作品です";
+            StatusText = targets.Count == 1
+                ? "この作品は AI のタグを付け済みです（付け直すときは、右クリックの「AI のタグを外す」のあとにもう一度）"
+                : $"選んだ {targets.Count:N0} 件は、すべて AI のタグを付け済みです（付け直すときは、右クリックの「AI のタグを外す」のあとにもう一度）";
             return;
         }
         RefreshAiModelState();
@@ -195,19 +207,13 @@ public sealed partial class ShellViewModel
         _aiTagCancel = new CancellationTokenSource();
         var cancel = _aiTagCancel.Token;
         IsAiTagging = true;
-        StatusText = $"AI でタグを付けています… 0 / {works.Count:N0}";
-        // 進み具合は遅れて届くことがあるので、終わりの知らせのあとには書かない
-        var progressGate = new object();
-        var finished = false;
+        // v0.54.0: 進み具合は AI のタグの欄に出す（走査などの進み具合と入れ替わらない）。遅れて届いた進み具合は、欄を消したあとは書かない
+        var activity = BeginActivity($"AI でタグを付けています… 0 / {works.Count:N0}");
         var progress = new Progress<(int Done, bool Waiting)>(state =>
         {
-            lock (progressGate)
-            {
-                if (!finished)
-                    StatusText = state.Waiting
-                        ? $"AI のタグを保存するのを待っています（ライブラリが使用中・走査中など）… {state.Done:N0} / {works.Count:N0}"
-                        : $"AI でタグを付けています… {state.Done:N0} / {works.Count:N0}";
-            }
+            activity.Text = state.Waiting
+                ? $"AI のタグを保存するのを待っています（ライブラリが使用中・走査中など）… {state.Done:N0} / {works.Count:N0}"
+                : $"AI でタグを付けています… {state.Done:N0} / {works.Count:N0}";
         });
         IProgress<(int Done, bool Waiting)> report = progress;
         var (done, added, failed) = (0, 0, 0);
@@ -261,19 +267,17 @@ public sealed partial class ShellViewModel
         }
         finally
         {
+            EndActivity(activity);
             IsAiTagging = false;
             _aiTagCancel.Dispose();
             _aiTagCancel = null;
         }
         var stopped = done < works.Count ? $"（{done:N0} / {works.Count:N0} 件で止めました）" : "";
         var failedText = failed > 0 ? $"・読めない画像 {failed:N0} 件（{firstFailure}）" : "";
-        lock (progressGate)
-        {
-            finished = true;
-            StatusText = error is not null ? $"AI のモデルを読めませんでした: {error}"
-                : saveError is not null ? $"AI のタグを途中で保存できませんでした: {saveError}（それまでに付けたタグは残っています）"
-                : $"AI のタグを {added:N0} 件付けました{failedText}{stopped}";
-        }
+        var skippedText = skipped > 0 ? $"・付け済みの {skipped:N0} 件は飛ばしました" : "";
+        StatusText = error is not null ? $"AI のモデルを読めませんでした: {error}"
+            : saveError is not null ? $"AI のタグを途中で保存できませんでした: {saveError}（それまでに付けたタグは残っています）"
+            : $"AI のタグを {added:N0} 件付けました{failedText}{skippedText}{stopped}";
         await RefreshWorksAsync(works.Select(w => w.Id).ToHashSet());
     }
 

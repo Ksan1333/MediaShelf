@@ -201,7 +201,7 @@ public sealed class NamingTests : IDisposable
     [Fact]
     public void Pictures_AreExcluded()
     {
-        var picture = _library.ListWorks().First(w => w.Kind is MediaKind.Image or MediaKind.Photo);
+        var picture = _library.ListWorks().First(w => w.Kind is MediaKind.Image);
 
         Assert.Equal(NamingStatus.Excluded, NamingTemplates.Propose(picture).Status);
     }
@@ -440,7 +440,7 @@ public sealed class NamingTests : IDisposable
 
         Assert.Equal("先 架空の動画", NamingTemplates.Propose(Fake(@"v\架空の動画.mp4"), rules).ProposedName);
         Assert.Equal("後 別の動画", NamingTemplates.Propose(Fake(@"v\別の動画.mp4"), rules).ProposedName);
-        var photo = NamingTemplates.Propose(Fake(@"p\写真.jpg", MediaKind.Photo), rules);
+        var photo = NamingTemplates.Propose(Fake(@"p\写真.jpg", MediaKind.Image), rules);
         Assert.Equal(NamingStatus.Excluded, photo.Status);
         Assert.Equal("この規則は名前を変えない設定です", photo.Note);
     }

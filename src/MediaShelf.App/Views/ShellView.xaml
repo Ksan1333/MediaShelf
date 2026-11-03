@@ -748,6 +748,21 @@
             <Border DockPanel.Dock="Bottom" Height="36" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0">
                 <StackPanel Orientation="Horizontal" Margin="24,0" VerticalAlignment="Center">
                     <Ellipse Width="7" Height="7" Fill="{StaticResource AccentGradient}" VerticalAlignment="Center" />
+                    <!-- 進んでいる作業（v0.54.0）: 作業ごとに別の欄。ほかの作業の文と入れ替わらないので、ちかちかしない -->
+                    <ItemsControl ItemsSource="{Binding Activities}" VerticalAlignment="Center" Focusable="False">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <StackPanel Orientation="Horizontal" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type vm:StatusActivity}">
+                                <Border Margin="10,0,0,0" Padding="8,2" CornerRadius="6" Background="{StaticResource Surface3Brush}" MaxWidth="420">
+                                    <TextBlock FontSize="12" Foreground="{StaticResource TextBrush}" Text="{Binding Text}" TextTrimming="CharacterEllipsis" />
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
                     <TextBlock Margin="10,0,0,0" FontSize="12" Foreground="{StaticResource MutedBrush}" Text="{Binding StatusText}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                     <!-- AI のタグを付けている間（v0.51.0） -->
                     <Button Margin="12,0,0,0" Style="{StaticResource FilterButton}" Content="中止" Command="{Binding CancelAiTaggingCommand}"
@@ -1278,7 +1293,7 @@
                             </StackPanel.Resources>
                             <TextBlock Text="AI で画像にタグ" Style="{StaticResource SettingsHeading}" />
                             <TextBlock FontSize="13" TextWrapping="Wrap" Foreground="{StaticResource SubtleTextBrush}"
-                                       Text="画像（GIF は 1 コマ目）・写真・マンガ（表紙）を選んで右クリック →「AI でタグを付ける」で、画像に写っているもの（髪・服・背景など）を「AI:長い髪」のようなタグにします。読み取りはこの PC の中だけで行い、画像は外へ送りません。手で外したタグは付け直しません。" />
+                                       Text="画像（GIF は 1 コマ目。写真を含む）・ドキュメント（表紙）を選んで右クリック →「AI でタグを付ける」で、画像に写っているもの（髪・服・背景など）を「AI:長い髪」のようなタグにします。読み取りはこの PC の中だけで行い、画像は外へ送りません。手で外したタグは付け直しません。" />
                             <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
                                 <TextBlock Text="モデル" Width="90" VerticalAlignment="Center" Foreground="{StaticResource SubtleTextBrush}" />
                                 <TextBlock Text="{Binding AiModelStatus}" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="520" />
@@ -1309,27 +1324,41 @@
                         </StackPanel>
                     </Border>
 
+                    <!-- メディア（v0.54.0。docs/design/media-definitions.md §5。仮 UI。細かい UI はユーザーが後日指定） -->
+                    <Border Style="{StaticResource SettingsCard}">
+                        <StackPanel>
+                            <TextBlock Text="メディア" Style="{StaticResource SettingsHeading}" />
+                            <TextBlock FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Margin="0,0,0,10" TextWrapping="Wrap"
+                                       Text="左の一覧の「ライブラリ」に出す分類です。名前・アイコン・並び順を変えられます。チェックを外すと左の一覧に出しません（作品・設定はそのまま。いつでも戻せます）。対象フォルダー・拡張子・まとめ方を選べるのは次の版からです。" />
+                            <ItemsControl ItemsSource="{Binding MediaRows}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type vm:MediaRow}">
+                                        <DockPanel Margin="0,0,0,8">
+                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                                <Button Style="{StaticResource GhostButton}" Content="↑" ToolTip="上へ" IsEnabled="{Binding CanMoveUp}"
+                                                        Command="{Binding DataContext.MoveMediaUpCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                                                <Button Style="{StaticResource GhostButton}" Content="↓" ToolTip="下へ" Margin="6,0,0,0" IsEnabled="{Binding CanMoveDown}"
+                                                        Command="{Binding DataContext.MoveMediaDownCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                                                <Button Style="{StaticResource GhostButton}" Content="変える…" Margin="6,0,0,0"
+                                                        Command="{Binding DataContext.EditMediaCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                                            </StackPanel>
+                                            <CheckBox IsChecked="{Binding IsShown}" VerticalAlignment="Center" ToolTip="左の一覧に出す" />
+                                            <TextBlock Margin="6,0,0,0" FontFamily="{StaticResource IconFont}" Text="{Binding Glyph}" FontSize="16" Width="22" VerticalAlignment="Center" />
+                                            <TextBlock Margin="8,0,0,0" Text="{Binding Name}" FontSize="14" VerticalAlignment="Center" />
+                                            <TextBlock Margin="12,0,0,0" FontSize="12" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center">
+                                                <Run Text="{Binding Origin, Mode=OneWay}" /><Run Text="  ·  開き方: " /><Run Text="{Binding OpenAsText, Mode=OneWay}" />
+                                            </TextBlock>
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+
                     <!-- サイドバーの項目（v0.47.0。2026-10-30 ユーザー決定: 設定から自分で項目を足す。絞り方はフォルダー・種類・形式） -->
                     <Border Style="{StaticResource SettingsCard}">
                         <StackPanel>
                             <TextBlock Text="サイドバーの項目" Style="{StaticResource SettingsHeading}" />
-                            <!-- 標準の項目（v0.48.0。2026-10-30 ユーザー決定: 最初は少なめにし、出し入れを設定で選ぶ） -->
-                            <TextBlock FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Margin="0,0,0,6" TextWrapping="Wrap"
-                                       Text="標準の項目: チェックした項目をサイドバーの「ライブラリ」に出します（「すべて」はいつも出します）。" />
-                            <ItemsControl ItemsSource="{Binding LibraryToggles}" Margin="0,0,0,14">
-                                <ItemsControl.ItemsPanel>
-                                    <ItemsPanelTemplate>
-                                        <WrapPanel />
-                                    </ItemsPanelTemplate>
-                                </ItemsControl.ItemsPanel>
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate DataType="{x:Type vm:LibraryToggle}">
-                                        <CheckBox IsChecked="{Binding IsShown}" Margin="0,4,22,4">
-                                            <TextBlock Text="{Binding Label}" />
-                                        </CheckBox>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
                             <TextBlock FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Margin="0,0,0,10" TextWrapping="Wrap"
                                        Text="サイドバーの「ライブラリ」に、自分で絞った作品の画面を足します。絞り方はフォルダー・媒体の種類・フォルダーの形式で、組み合わせられます（すべてに合う作品を出します）。新しい形式を作ると、その形式の項目も足します。外しても作品・ファイルには触れません。" />
                             <TextBlock FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Margin="0,0,0,8" Text="まだ項目はありません。"

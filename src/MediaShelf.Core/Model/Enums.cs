@@ -8,8 +8,7 @@ public enum MediaKind
     Audio,
     Manga,
     Game,
-    Image,
-    Photo,
+    Image, // v0.54.0: 写真（Photo）はここにまとめた（D3。DB の photo は移行で image にする）
 }
 
 /// <summary>
@@ -72,5 +71,8 @@ public static class EnumText
 {
     public static string ToText<T>(T value) where T : struct, Enum => value.ToString().ToLowerInvariant();
 
-    public static T Parse<T>(string text) where T : struct, Enum => Enum.Parse<T>(text, ignoreCase: true);
+    public static T Parse<T>(string text) where T : struct, Enum =>
+        typeof(T) == typeof(MediaKind) && string.Equals(text, "photo", StringComparison.OrdinalIgnoreCase)
+            ? (T)(object)MediaKind.Image // v0.54.0 より前の写真
+            : Enum.Parse<T>(text, ignoreCase: true);
 }

@@ -356,10 +356,9 @@ public static class KindLabels
     {
         MediaKind.Video => "動画",
         MediaKind.Audio => "音声",
-        MediaKind.Manga => "マンガ",
+        MediaKind.Manga => "ドキュメント", // v0.54.0: D2
         MediaKind.Game => "ゲーム",
         MediaKind.Image => "画像",
-        MediaKind.Photo => "写真",
         _ => "混在",
     };
 }

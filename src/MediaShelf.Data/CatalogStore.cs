@@ -39,6 +39,15 @@ public sealed class CatalogStore(CatalogDatabase database)
         command.Parameters.AddWithValue("$name", displayName);
         command.Parameters.AddWithValue("$now", Utc(DateTime.UtcNow));
         command.ExecuteNonQuery();
+        // v0.54.0: 段階 1 では、足したルートを基本メディアの対象フォルダーにも入れる（今と同じ見え方。対象フォルダーの編集は v0.55.0）
+        using (var media = Command(connection, transaction, """
+            INSERT OR IGNORE INTO media_folders (media_id, root_id, relative_path)
+            SELECT id, $root, '' FROM media_definitions WHERE builtin_key IS NOT NULL;
+            """))
+        {
+            media.Parameters.AddWithValue("$root", id);
+            media.ExecuteNonQuery();
+        }
         transaction.Commit();
         return new RootRecord(id, volume.VolumeId, relativeRoot, displayName, volume.MountPath, null);
     }
@@ -797,6 +806,22 @@ public sealed class CatalogStore(CatalogDatabase database)
         DeleteUnusedTags(connection, transaction);
         transaction.Commit();
         return added;
+    }
+
+    /// <summary>軸（例「AI」）のタグを自動で付けた覚えのある作品（v0.54.0）。手で外したタグの覚えも含む。</summary>
+    public IReadOnlySet<string> GetWorksWithAutoTagsOfAxis(string axis)
+    {
+        var like = (TagNames.Key(axis) + ":").Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
+        using var connection = database.Open();
+        using var command = Command(connection, null, """
+            SELECT DISTINCT work_id FROM auto_tags WHERE tag_key LIKE $like ESCAPE '\';
+            """);
+        command.Parameters.AddWithValue("$like", like);
+        using var reader = command.ExecuteReader();
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        while (reader.Read())
+            ids.Add(reader.GetString(0));
+        return ids;
     }
 
     /// <summary>
@@ -1917,6 +1942,66 @@ public sealed class CatalogStore(CatalogDatabase database)
         command.Parameters.AddWithValue("$mount", volume.MountPath);
         command.Parameters.AddWithValue("$now", Utc(DateTime.UtcNow));
         return (string)command.ExecuteScalar()!;
+    }
+
+    // ---- メディアの定義（v0.54.0。docs/design/media-definitions.md） ----
+
+    /// <summary>メディアの定義を並び順で（対象フォルダーつき）。</summary>
+    public IReadOnlyList<MediaDefinition> GetMediaDefinitions()
+    {
+        using var connection = database.Open();
+        var folders = new Dictionary<string, List<MediaFolder>>(StringComparer.Ordinal);
+        using (var command = Command(connection, null, "SELECT media_id, root_id, relative_path FROM media_folders ORDER BY root_id, relative_path;"))
+        using (var reader = command.ExecuteReader())
+        {
+            while (reader.Read())
+            {
+                if (!folders.TryGetValue(reader.GetString(0), out var list))
+                    folders[reader.GetString(0)] = list = [];
+                list.Add(new MediaFolder(reader.GetString(1), reader.GetString(2)));
+            }
+        }
+        using var select = Command(connection, null, """
+            SELECT id, name, icon, open_as, builtin_key, sort_order, hidden, extensions_json FROM media_definitions ORDER BY sort_order, name;
+            """);
+        using var rows = select.ExecuteReader();
+        var media = new List<MediaDefinition>();
+        while (rows.Read())
+        {
+            var id = rows.GetString(0);
+            var extensions = System.Text.Json.JsonSerializer.Deserialize<List<string>>(rows.GetString(7)) ?? [];
+            media.Add(new MediaDefinition(id, rows.GetString(1), rows.GetString(2), EnumText.Parse<MediaKind>(rows.GetString(3)),
+                rows.IsDBNull(4) ? null : rows.GetString(4), rows.GetInt32(5), rows.GetInt32(6) != 0, extensions,
+                folders.TryGetValue(id, out var list) ? list : []));
+        }
+        return media;
+    }
+
+    /// <summary>名前・アイコン・左の一覧に出すかを変える（名前は空・ほかのメディアと同じは不可。呼ぶ側で確かめる）。</summary>
+    public void UpdateMediaDefinition(string id, string name, string icon, bool hidden)
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, "UPDATE media_definitions SET name = $name, icon = $icon, hidden = $hidden WHERE id = $id;");
+        command.Parameters.AddWithValue("$id", id);
+        command.Parameters.AddWithValue("$name", name);
+        command.Parameters.AddWithValue("$icon", icon);
+        command.Parameters.AddWithValue("$hidden", hidden ? 1 : 0);
+        command.ExecuteNonQuery();
+    }
+
+    /// <summary>左の一覧の並び順（ids の順に 0, 1, 2…）。</summary>
+    public void SetMediaOrder(IReadOnlyList<string> ids)
+    {
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction();
+        using var command = Command(connection, transaction, "UPDATE media_definitions SET sort_order = $order WHERE id = $id;");
+        var (pOrder, pId) = (command.Parameters.Add("$order", SqliteType.Integer), command.Parameters.Add("$id", SqliteType.Text));
+        for (var i = 0; i < ids.Count; i++)
+        {
+            (pOrder.Value, pId.Value) = (i, ids[i]);
+            command.ExecuteNonQuery();
+        }
+        transaction.Commit();
     }
 
     /// <summary>Windows のパスは大文字小文字を区別しないので、照合用のキーを大文字で持つ。</summary>

@@ -255,8 +255,19 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
     /// </summary>
     public int ApplyAiTags(IReadOnlyDictionary<string, IReadOnlyList<string>> tagsByWork) => store.ApplyAutoTags(tagsByWork);
 
+    // ---- メディアの定義（v0.54.0） ----
+
+    public IReadOnlyList<MediaDefinition> GetMediaDefinitions() => store.GetMediaDefinitions();
+
+    public void UpdateMediaDefinition(string id, string name, string icon, bool hidden) => store.UpdateMediaDefinition(id, name, icon, hidden);
+
+    public void SetMediaOrder(IReadOnlyList<string> ids) => store.SetMediaOrder(ids);
+
     /// <summary>「AI:」のタグをまとめて外す（ids が null ならすべての作品）。覚えも消すので、もう一度付ければ付く。</summary>
     public int RemoveAiTags(IReadOnlyCollection<string>? ids = null) => store.RemoveTagsOfAxis(AiTagging.AiTagNames.Axis, ids);
+
+    /// <summary>AI のタグを付けた作品（付けた覚えのある作品。手で外しても残る。「AI のタグを外す」で消える）。v0.54.0</summary>
+    public IReadOnlySet<string> GetAiTaggedWorkIds() => store.GetWorksWithAutoTagsOfAxis(AiTagging.AiTagNames.Axis);
 
     /// <summary>作品の一覧。フォルダー設定（扱い・既定の年齢区分）を受け継いだ結果を付ける。</summary>
     /// <summary>作品の一覧。ids を渡すとその作品だけを読む。</summary>

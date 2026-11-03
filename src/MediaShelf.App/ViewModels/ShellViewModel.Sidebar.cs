@@ -16,11 +16,11 @@ public partial class ShellViewModel
 {
     private readonly List<SidebarEntry> _sidebarItems = [];
 
-    /// <summary>項目の絞り方で選べる媒体の種類（画像は写真も含む）。</summary>
+    /// <summary>項目の絞り方で選べる媒体の種類。</summary>
     public static IReadOnlyList<(MediaKind Kind, string Label)> SidebarKinds { get; } =
     [
         (MediaKind.Video, "動画"),
-        (MediaKind.Manga, "マンガ"),
+        (MediaKind.Manga, "ドキュメント"),
         (MediaKind.Audio, "音声"),
         (MediaKind.Game, "ゲーム"),
         (MediaKind.Image, "画像"),
@@ -35,41 +35,6 @@ public partial class ShellViewModel
     public bool HasNoSidebarItems => _sidebarItems.Count == 0;
 
     public static string NewSidebarId() => Guid.NewGuid().ToString("N");
-
-    // ---- 標準のライブラリ（v0.48.0。2026-10-30 ユーザー決定: 最初は「すべて・動画・マンガ・音声」だけ出し、ほかは設定でオンにする） ----
-
-    /// <summary>設定で出し入れできる標準の項目（「すべて」はいつも出す）。</summary>
-    public static IReadOnlyList<string> LibraryChoices { get; } = ["動画", "アニメ", "マンガ", "音声", "ゲーム", "画像"];
-
-    public static IReadOnlyList<string> DefaultLibraryItems { get; } = ["動画", "マンガ", "音声"];
-
-    private readonly HashSet<string> _shownLibrary = [.. DefaultLibraryItems];
-
-    /// <summary>設定の「標準の項目」のチェック。</summary>
-    public IReadOnlyList<LibraryToggle> LibraryToggles { get; private set; } = [];
-
-    private bool IsNavShown(NavItem item) =>
-        item.IsCustom || item.Section != "ライブラリ" || !LibraryChoices.Contains(item.Label) || _shownLibrary.Contains(item.Label);
-
-    private void LoadLibraryItems(ViewSettings view)
-    {
-        _shownLibrary.Clear();
-        _shownLibrary.UnionWith((view.LibraryItems ?? [.. DefaultLibraryItems]).Where(LibraryChoices.Contains));
-        LibraryToggles = LibraryChoices.Select(label => new LibraryToggle(label, _shownLibrary.Contains(label), SetLibraryItemShown)).ToList();
-        NavView.Refresh();
-    }
-
-    /// <summary>標準の項目を出す・隠す。開いていた項目を隠したら「すべて」に戻す。</summary>
-    public void SetLibraryItemShown(string label, bool shown)
-    {
-        if (!LibraryChoices.Contains(label) || (shown ? !_shownLibrary.Add(label) : !_shownLibrary.Remove(label)))
-            return;
-        NavView.Refresh();
-        if (SelectedNav is { } selected && !IsNavShown(selected))
-            SelectedNav = _nav.First(n => n.Label == "すべて");
-        SaveSettings();
-        StatusText = shown ? $"サイドバーに「{label}」を出しました" : $"サイドバーの「{label}」を隠しました（作品・ファイルには触れません）";
-    }
 
     /// <summary>設定から読む。v0.46.0 の形式の画面（SidebarFormats）は、同じ名前の項目に移す。</summary>
     private void LoadSidebarItems(ViewSettings view)
@@ -102,13 +67,7 @@ public partial class ShellViewModel
     /// <summary>絞り方に合うか（すべての条件に合う作品）。</summary>
     public static Func<WorkSummary, bool> SidebarFilter(SidebarEntry entry)
     {
-        HashSet<MediaKind>? kinds = null;
-        if (entry.Kinds is { Count: > 0 } list)
-        {
-            kinds = [.. list];
-            if (kinds.Contains(MediaKind.Image))
-                kinds.Add(MediaKind.Photo);
-        }
+        HashSet<MediaKind>? kinds = entry.Kinds is { Count: > 0 } list ? [.. list] : null;
         var prefix = entry.Folder is { Length: > 0 } folder ? folder.TrimEnd('\\') + "\\" : "";
         return w =>
             (entry.FormatId is null || w.Policy.FormatId == entry.FormatId)
@@ -117,7 +76,7 @@ public partial class ShellViewModel
                 && (prefix.Length == 0 || w.SourcePath.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))));
     }
 
-    /// <summary>設定どおりに、サイドバーの「画像」のあとへ項目を並べ直す。開いていた項目はそのまま（消えたら「すべて」）。</summary>
+    /// <summary>設定どおりに、サイドバーのメディアのあとへ項目を並べ直す。開いていた項目はそのまま（消えたら「すべて」）。</summary>
     private void ApplySidebarItems()
     {
         if (_nav is null)
@@ -125,7 +84,7 @@ public partial class ShellViewModel
         var selected = SelectedNav;
         foreach (var old in _nav.Where(n => n.IsCustom).ToList())
             _nav.Remove(old);
-        var at = _nav.ToList().FindIndex(n => n.Label == "画像") + 1;
+        var at = MediaInsertIndex();
         foreach (var entry in _sidebarItems)
             _nav.Insert(at++, new NavItem("ライブラリ", entry.Label, "", SidebarFilter(entry), Custom: entry));
         if (selected is { IsCustom: true })
@@ -255,33 +214,6 @@ public partial class ShellViewModel
         var kinds = request.Kinds.Distinct().ToList();
         var entry = new SidebarEntry(editing?.Id ?? NewSidebarId(), label, request.FormatId, rootId, folder, kinds.Count > 0 ? kinds : null);
         return entry.HasCondition ? (entry, null) : (null, "絞り方（フォルダー・種類・形式）を 1 つ以上選んでください");
-    }
-}
-
-/// <summary>設定の「標準の項目」の 1 つ（チェックで出す・隠す）。</summary>
-public sealed partial class LibraryToggle : ObservableObject
-{
-    private readonly Action<string, bool> _changed;
-
-    public LibraryToggle(string label, bool isShown, Action<string, bool> changed)
-    {
-        Label = label;
-        _isShown = isShown;
-        _changed = changed;
-    }
-
-    public string Label { get; }
-
-    private bool _isShown;
-
-    public bool IsShown
-    {
-        get => _isShown;
-        set
-        {
-            if (SetProperty(ref _isShown, value))
-                _changed(Label, value);
-        }
     }
 }
 

@@ -61,7 +61,13 @@ public interface IDialogService
     /// <summary>サイドバーの項目の名前と絞り方（v0.47.0）。validate が理由を返す間は決められない。キャンセルは null。</summary>
     SidebarItemRequest? EditSidebarItem(string heading, SidebarItemRequest initial, IReadOnlyList<FolderFormat> formats,
         Func<SidebarItemRequest, string?> validate) => null;
+
+    /// <summary>メディアの名前とアイコン（v0.54.0）。defaults があれば「既定に戻す」を出す。validate が理由を返す間は決められない。キャンセルは null。</summary>
+    MediaEditRequest? EditMedia(string heading, MediaEditRequest initial, MediaEditRequest? defaults, Func<MediaEditRequest, string?> validate) => null;
 }
+
+/// <summary>メディアの名前とアイコン（MediaIcons のキー）の入力（v0.54.0）。</summary>
+public sealed record MediaEditRequest(string Name, string Icon);
 
 /// <summary>サイドバーの項目の入力（v0.47.0）。FolderPath はフォルダーの場所（なしは null）、Kinds が空なら種類を問わない、FormatId は形式（なしは null）。</summary>
 public sealed record SidebarItemRequest(string Label, string? FolderPath, IReadOnlyList<MediaShelf.Core.Model.MediaKind> Kinds, string? FormatId);
@@ -132,6 +138,12 @@ public sealed class WpfDialogService : IDialogService
         Func<SidebarItemRequest, string?> validate)
     {
         var dialog = new SidebarItemDialog(heading, initial, formats, validate) { Owner = Application.Current?.MainWindow };
+        return dialog.ShowDialog() == true ? dialog.Value : null;
+    }
+
+    public MediaEditRequest? EditMedia(string heading, MediaEditRequest initial, MediaEditRequest? defaults, Func<MediaEditRequest, string?> validate)
+    {
+        var dialog = new MediaDialog(heading, initial, defaults, validate) { Owner = Application.Current?.MainWindow };
         return dialog.ShowDialog() == true ? dialog.Value : null;
     }
 }

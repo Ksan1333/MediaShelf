@@ -164,7 +164,7 @@ public static class SnapshotScenario
             {
                 "rename" => new SnapshotDialogs("星見サークル; 夜明けの記録 完全版"),
                 "rename-error" => new SnapshotDialogs("ABC-123 架空の品番作品 (1)"), // 同じフォルダーにある名前（上書きしない）
-                "delete" or "tags" or "game-exe" or "zip-extract" or "revert-name" or "setup" or "practice" or "practice-structure" or "practice-keep" or "plan-practice" or "sidebar-item" => new SnapshotDialogs(null),
+                "delete" or "tags" or "game-exe" or "zip-extract" or "revert-name" or "setup" or "practice" or "practice-structure" or "practice-keep" or "plan-practice" or "sidebar-item" or "media" => new SnapshotDialogs(null),
                 "practice-done" => new SnapshotDialogs(null) { PreparePractice = PracticeAllSteps }, // 受信箱の練習を 4 段とも済ませた見本（v0.43.0。v0.45.0 から章ごと）
                 "plan-practice-stopped" => new SnapshotDialogs(null) { PreparePlanPractice = p => { foreach (var key in new[] { 1, 2, 3 }) p.PlanCommand.Execute(key); } }, // 3 件を積み、1 件が止められた見本
                 "plan-practice-done" => new SnapshotDialogs(null) { PreparePlanPractice = PlanPracticeAllSteps }, // 整理の練習を 3 段とも済ませた見本（v0.45.0）
@@ -271,6 +271,13 @@ public static class SnapshotScenario
             shell.LoadAllThumbnails();
             if (options.Demo)
                 shell.StatusText = "デモ: 架空のライブラリを表示しています";
+            if (options.Dialog == "activities")
+            {
+                // v0.54.0: 走査と AI のタグが同時に進んでいる見本（作業ごとに別の欄）
+                shell.BeginActivity("「架空のライブラリ」を走査中… 12,345 ファイル");
+                shell.BeginActivity("AI でタグを付けています… 3 / 8");
+                shell.StatusText = "AI のタグを 16 件付けました・付け済みの 4 件は飛ばしました";
+            }
             if (dialogs is not null)
             {
                 RenderDialog(shell, dialogs, options);
@@ -502,6 +509,7 @@ public static class SnapshotScenario
             "practice-structure" => Run(shell.OpenPracticeCommand, "構成"),
             "practice-keep" => Run(shell.OpenPracticeCommand, "保管"),
             "sidebar-item" => Run(shell.NewSidebarItemCommand),
+            "media" => Run(shell.EditMediaCommand, shell.MediaRows[1]), // v0.54.0: メディアの名前とアイコン
             "plan-practice" or "plan-practice-stopped" or "plan-practice-done" => Run(shell.OpenPracticeCommand, "整理"),
             "open-practice" or "open-practice-video" or "open-practice-audio" or "open-practice-manga" or "open-practice-game" or "open-practice-done" => Run(shell.OpenPracticeCommand, "開く"),
             _ => shell.RenameCommand.ExecuteAsync(row),

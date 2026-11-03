@@ -726,7 +726,7 @@ public sealed class ReaderTests : IDisposable
     public async Task Manga_CtrlArrow_OpensTheNextVolume()
     {
         var (_, shell, _) = DemoShell();
-        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "マンガ");
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "ドキュメント");
         await shell.OpenCommand.ExecuteAsync(Row(shell, "第1巻"));
 
         var first = shell.Viewer!;
@@ -810,7 +810,7 @@ public sealed class ReaderTests : IDisposable
     public async Task FullViewer_SidebarListSwitchesTheWork()
     {
         var (_, shell, _) = DemoShell();
-        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "マンガ");
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "ドキュメント");
         await shell.OpenCommand.ExecuteAsync(Row(shell, "第1巻"));
         Assert.True(shell.IsViewerFull);
         var first = shell.Viewer!;

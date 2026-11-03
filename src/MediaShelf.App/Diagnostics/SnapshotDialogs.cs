@@ -102,6 +102,12 @@ internal sealed class SnapshotDialogs(string? renameTo) : IDialogService
         return null;
     }
 
+    public MediaEditRequest? EditMedia(string heading, MediaEditRequest initial, MediaEditRequest? defaults, Func<MediaEditRequest, string?> validate)
+    {
+        Captured = new MediaDialog(heading, initial, defaults, validate);
+        return null;
+    }
+
     /// <summary>
     /// ウィンドウの中身を取り出し、ウィンドウの背景・文字の設定を引き継いだ枠に入れて描く。
     /// Windows が描くタイトルバーは含まない。

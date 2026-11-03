@@ -61,7 +61,7 @@ public static partial class WorkDetector
 
         return work.Kind switch
         {
-            MediaKind.Photo or MediaKind.Image => Use(First(AssetRole.Image), ThumbnailMode.Image),
+            MediaKind.Image => Use(First(AssetRole.Image), ThumbnailMode.Image),
             MediaKind.Manga when First(AssetRole.BookArchive) is { } zip => Use(zip, ThumbnailMode.ZipFirstImage),
             MediaKind.Manga when First(AssetRole.BookPdf) is { } pdf => Use(pdf, ThumbnailMode.Shell),
             // 画像の束・投稿のフォルダー（v0.50.0 からマンガ）は最初の画像
@@ -334,7 +334,7 @@ public static partial class WorkDetector
         foreach (var image in dir.Files.Where(f => f.Category == FileCategory.Image && !consumed.Contains(f)
             && !(music && CoverPattern().IsMatch(Path.GetFileNameWithoutExtension(f.Name)))))
         {
-            output.Add(new WorkCandidate(image.RelativePath, WorkUnit.File, MediaKind.Photo,
+            output.Add(new WorkCandidate(image.RelativePath, WorkUnit.File, MediaKind.Image,
                 Path.GetFileNameWithoutExtension(image.Name), "画像ファイル（1枚単位）", false, [ToAsset(image, AssetRole.Image, 0)]));
         }
     }

@@ -67,7 +67,7 @@ public sealed class WorkDetectorTests
         Assert.Equal(WorkDetector.MusicTrackReason, Single(works, @"music\アルバム\01 a.mp3").Reason);
         Assert.Equal(WorkUnit.File, Single(works, @"music\アルバム\02 b.mp3").Unit);
         Assert.DoesNotContain(works, w => w.SourcePath.EndsWith("cover.jpg", StringComparison.Ordinal));
-        Assert.Equal(MediaKind.Photo, Single(works, @"music\アルバム\写真.jpg").Kind); // ジャケット以外の画像はこれまでどおり
+        Assert.Equal(MediaKind.Image, Single(works, @"music\アルバム\写真.jpg").Kind); // ジャケット以外の画像はこれまでどおり
         Assert.Equal(WorkUnit.Folder, Single(works, @"voice\作品").Unit); // 音楽フォルダーの外は変わらない
     }
 
@@ -284,7 +284,7 @@ public sealed class WorkDetectorTests
             @"pic\旅行\20240101_120000_1.jpg", @"pic\@gif\a.gif"));
 
         Assert.Equal(5, works.Count);
-        Assert.All(works, w => Assert.Equal((MediaKind.Photo, WorkUnit.File), (w.Kind, w.Unit)));
+        Assert.All(works, w => Assert.Equal((MediaKind.Image, WorkUnit.File), (w.Kind, w.Unit)));
     }
 
     [Fact]

@@ -21,8 +21,11 @@ namespace MediaShelf.App.ViewModels;
 /// Section ごとに見出しを付けて表示する（空の Section は見出しなし）。IsFolderBrowser はフォルダー画面（エクスプローラーと同じ操作で行き来する）。
 /// </summary>
 public sealed record NavItem(string Section, string Label, string Glyph, Func<WorkSummary, bool>? Filter, bool IsFolderBrowser = false,
-    string? Description = null, SidebarEntry? Custom = null)
+    string? Description = null, SidebarEntry? Custom = null, MediaDefinition? Media = null)
 {
+    /// <summary>メディアの定義の項目（v0.54.0）。名前は変えられるので、見分けるときは Media.Id を使う。</summary>
+    public bool IsMedia => Media is not null;
+
     /// <summary>設定で足した項目（v0.47.0。v0.46.0 の形式の画面を一般化）: 絞り方に合う作品だけを出す。</summary>
     public bool IsCustom => Custom is not null;
 
@@ -79,7 +82,7 @@ public sealed partial class ShellViewModel : ObservableObject
 
     /// <summary>グループ化の順序（種類はナビゲーションと同じ順）。</summary>
     private static readonly MediaKind[] KindOrder =
-        [MediaKind.Video, MediaKind.Manga, MediaKind.Audio, MediaKind.Game, MediaKind.Image, MediaKind.Photo, MediaKind.Mixed];
+        [MediaKind.Video, MediaKind.Manga, MediaKind.Audio, MediaKind.Game, MediaKind.Image, MediaKind.Mixed];
 
     public ShellViewModel(LibraryService library, IFileOpener opener, IDialogService dialogs,
         ThumbnailService? thumbnails = null, ViewSettingsStore? settings = null, IClipboardService? clipboard = null,
@@ -99,12 +102,7 @@ public sealed partial class ShellViewModel : ObservableObject
         [
             new("", "ホーム", "", null, Description: "続きから・最近追加した作品・お気に入りを並べる予定です（P2 以降）。"),
             new("ライブラリ", "すべて", "", _ => true),
-            new("ライブラリ", "動画", "", w => w.Kind == MediaKind.Video),
-            new("ライブラリ", "アニメ", "", null, Description: "シリーズ・話数ごとにまとめて表示する予定です（P1-4 以降）。"),
-            new("ライブラリ", "マンガ", "", w => w.Kind == MediaKind.Manga),
-            new("ライブラリ", "音声", "", w => w.Kind == MediaKind.Audio),
-            new("ライブラリ", "ゲーム", "", w => w.Kind == MediaKind.Game),
-            new("ライブラリ", "画像", "", w => w.Kind is MediaKind.Image or MediaKind.Photo),
+            // v0.54.0: ここにメディアの定義（動画・ドキュメント・音声・ゲーム・画像…）を DB の並びで入れる（LoadMedia。D1: アニメは無い）
             new("整理", "受信箱", "", w => w.IsInInbox),
             new("整理", "要確認", "", w => w.NeedsReview || w.Kind == MediaKind.Mixed),
             new("整理", "フォルダー", "", _ => true, IsFolderBrowser: true),
@@ -150,7 +148,7 @@ public sealed partial class ShellViewModel : ObservableObject
         ClickToPreview = view.ClickToPreview;
         AutoNextWork = view.AutoNextWork;
         AutoTagging = view.AutoTags;
-        LoadLibraryItems(view);
+        var legacyLibraryItems = LoadMedia(view);
         LoadSidebarItems(view);
         _autoTagsReady = true;
         _namingRules = NamingRules.From(view.NamingTemplates, view.CustomNamingRules);
@@ -167,6 +165,8 @@ public sealed partial class ShellViewModel : ObservableObject
         StatusText = "フォルダーを追加すると作品を読み込みます";
         // 読み込んだ値をそのまま書き戻さないよう、最後に設定する
         _settings = settings;
+        if (legacyLibraryItems)
+            SaveSettings(); // v0.48.0 の LibraryItems は DB の「左の一覧に出す」に移したので消す
     }
 
     private readonly ObservableCollection<NavItem> _nav;
@@ -349,7 +349,7 @@ public sealed partial class ShellViewModel : ObservableObject
             TranslateTitles: TranslateTitles, TranslationDictionary: TranslationDictionaryText.Length > 0 ? TranslationDictionaryText : null,
             AiKind: AiKind, AiUrl: AiUrl, AiModel: AiModel.Length > 0 ? AiModel : null, AutoNextWork: AutoNextWork,
             ReaderSlideshowSeconds: _readerOptions.SlideshowSeconds, AutoTags: AutoTagging, GuideSeen: _guideSeen,
-            SidebarItems: _sidebarItems.Count > 0 ? [.. _sidebarItems] : null, LibraryItems: [.. _shownLibrary],
+            SidebarItems: _sidebarItems.Count > 0 ? [.. _sidebarItems] : null, LibraryItems: null,
             AiTagTranslations: AiTagTranslationText.Length > 0 ? AiTagTranslationText : null,
             PendingRescans: _pendingRescans.Count > 0 ? [.. _pendingRescans] : null));
 
@@ -1102,17 +1102,9 @@ public sealed partial class ShellViewModel : ObservableObject
             int works = 0, added = 0, missing = 0, issues = 0, skipped = 0, backup = 0;
             foreach (var root in roots)
             {
-                // 進み具合は遅れて届くことがあるので、そのルートを走査し終えたあとには書かない（終わりの知らせを消さない）
-                var gate = new object();
-                var rootDone = false;
-                var progress = new Progress<int>(count =>
-                {
-                    lock (gate)
-                    {
-                        if (!rootDone)
-                            StatusText = $"「{root.Root.DisplayName}」を走査中… {count:N0} ファイル";
-                    }
-                });
+                // v0.54.0: 進み具合は走査の欄に出す（AI のタグなどの進み具合と入れ替わらない）。遅れて届いた進み具合は、欄を消したあとは書かない
+                var activity = BeginActivity($"「{root.Root.DisplayName}」を走査中…");
+                var progress = new Progress<int>(count => activity.Text = $"「{root.Root.DisplayName}」を走査中… {count:N0} ファイル");
                 ScanSummary? summary;
                 try
                 {
@@ -1120,8 +1112,7 @@ public sealed partial class ShellViewModel : ObservableObject
                 }
                 finally
                 {
-                    lock (gate)
-                        rootDone = true;
+                    EndActivity(activity);
                 }
                 if (summary is null)
                 {

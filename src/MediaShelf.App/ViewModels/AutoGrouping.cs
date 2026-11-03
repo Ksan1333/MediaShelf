@@ -18,25 +18,25 @@ public static partial class AutoGrouping
     public const string FlashGames = "Flash のゲーム";
     public const string ZipGames = "ZIP のゲーム（未展開）";
 
-    /// <summary>種類が混ざっている（画像と写真は同じ扱い）。混ざっていれば種類でまとめる。</summary>
+    /// <summary>種類が混ざっている。混ざっていれば種類でまとめる。</summary>
     public static bool IsMixed(IReadOnlyCollection<WorkRow> rows) =>
-        rows.Select(r => Family(r.Work.Kind)).Distinct().Skip(1).Any();
+        rows.Select(r => r.Work.Kind).Distinct().Skip(1).Any();
 
     /// <summary>1 つの種類の一覧に、見出しを付ける。</summary>
     public static void Assign(IReadOnlyList<WorkRow> rows)
     {
         var series = rows
-            .Where(r => Family(r.Work.Kind) is not (MediaKind.Photo or MediaKind.Game))
+            .Where(r => r.Work.Kind is not (MediaKind.Image or MediaKind.Game))
             .GroupBy(r => SeriesKey(r.Title), StringComparer.OrdinalIgnoreCase)
             .Where(g => g.Count() >= 2)
             .Select(g => g.Key)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var row in rows)
         {
-            row.GroupLabel = Family(row.Work.Kind) switch
+            row.GroupLabel = row.Work.Kind switch
             {
                 MediaKind.Game => GameGroup(row),
-                MediaKind.Photo => ParentFolder(row),
+                MediaKind.Image => ParentFolder(row),
                 _ when series.Contains(SeriesKey(row.Title)) => SeriesKey(row.Title),
                 _ => ParentFolder(row),
             };
@@ -90,7 +90,6 @@ public static partial class AutoGrouping
         return parent is { Length: > 0 } ? Path.GetFileName(parent) : rootName;
     }
 
-    private static MediaKind Family(MediaKind kind) => kind == MediaKind.Image ? MediaKind.Photo : kind;
 
     // 第3話 / 第2巻 / 3話 / Vol.2 / Ep 5 / #12 / Part2 / (3) / 前編・後編・上・下
     [GeneratedRegex(@"^(?<s>.+?)[\s　]*(?:第\s*\d{1,4}\s*[話巻章回部期集]|\d{1,4}\s*[話巻章回]|(?:vol|ep|episode|part|no)\.?\s*\d{1,4}|[#＃]\s*\d{1,4}|[（(\[]\s*\d{1,4}\s*[)）\]]|前編|後編|[上中下]巻?)$", RegexOptions.IgnoreCase)]

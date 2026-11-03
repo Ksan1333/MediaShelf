@@ -21,7 +21,7 @@ public sealed class ThumbnailServiceTests : IDisposable
     public void Dispose() => _temp.Dispose();
 
     private static WorkSummary Work(string path, ThumbnailMode mode, string id = "w1") =>
-        new(id, "r1", path, WorkUnit.File, MediaKind.Photo, "t", AgeRating.Unrated, false, null, Availability.Online, 1,
+        new(id, "r1", path, WorkUnit.File, MediaKind.Image, "t", AgeRating.Unrated, false, null, Availability.Online, 1,
             new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc), path, mode);
 
     private void WritePng(string relativePath, int width, int height)

@@ -97,7 +97,7 @@ public sealed partial class ShellViewModel
         // 番号で束ねた投稿（v0.50.0 からマンガ）も中の画像をページとして開く
         MediaKind.Manga => work.Unit is WorkUnit.Folder or WorkUnit.Group || FileClassifier.Classify(work.SourcePath) is FileCategory.Archive or FileCategory.Pdf,
         // フォルダーの形式で束ねた投稿（v0.44.0）は中の画像をページとして開く
-        MediaKind.Image or MediaKind.Photo => IsImageFile(work) || IsImageSet(work),
+        MediaKind.Image => IsImageFile(work) || IsImageSet(work),
         _ => false,
     };
 

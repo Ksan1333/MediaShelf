@@ -14,7 +14,7 @@ public static class KindVisuals
         MediaKind.Manga => Color.FromRgb(0xFF, 0xB5, 0x47),
         MediaKind.Audio => Color.FromRgb(0x2E, 0xD3, 0xA0),
         MediaKind.Game => Color.FromRgb(0x8B, 0x6C, 0xFF),
-        MediaKind.Image or MediaKind.Photo => Color.FromRgb(0x33, 0xC6, 0xFF),
+        MediaKind.Image => Color.FromRgb(0x33, 0xC6, 0xFF),
         _ => Color.FromRgb(0x8C, 0x94, 0xA8),
     };
 
@@ -24,7 +24,7 @@ public static class KindVisuals
         MediaKind.Manga => "",
         MediaKind.Audio => "",
         MediaKind.Game => "",
-        MediaKind.Image or MediaKind.Photo => "",
+        MediaKind.Image => "",
         _ => "",
     };
 

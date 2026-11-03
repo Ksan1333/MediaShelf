@@ -939,7 +939,7 @@ public sealed class PlaybackTests : IDisposable
         Assert.NotNull(preview.Viewer.DisplayedPages[0].Image);
         preview.NextPageCommand.Execute(null);
         Assert.Equal(1, preview.Viewer.CurrentPage);
-        Assert.Contains("マンガ", preview.Detail);
+        Assert.Contains("ドキュメント", preview.Detail);
 
         await shell.ShowHoverPreviewAsync(photo);
         Assert.True(shell.HoverPreview!.IsPages);

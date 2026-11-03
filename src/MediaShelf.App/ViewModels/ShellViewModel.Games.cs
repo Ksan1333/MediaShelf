@@ -96,25 +96,16 @@ public sealed partial class ShellViewModel
 
         IsScanning = true;
         ExtractResult result;
-        var finished = false; // 終わったあとに届いた進み具合で、結果の文を上書きしない
-        var gate = new Lock();
+        var activity = BeginActivity($"「{row.Title}」を展開中…"); // v0.54.0: 進み具合は展開の欄に出す（終わったあとに届いた進み具合は書かない）
         try
         {
             var total = Math.Max(1, plan.TotalBytes);
-            var progress = new Progress<long>(done =>
-            {
-                lock (gate)
-                {
-                    if (!finished)
-                        StatusText = $"「{row.Title}」を展開中… {done * 100 / total}%";
-                }
-            });
+            var progress = new Progress<long>(done => activity.Text = $"「{row.Title}」を展開中… {done * 100 / total}%");
             result = await Task.Run(() => _library.ExtractZipGame(work, plan, _roots, progress));
         }
         finally
         {
-            lock (gate)
-                finished = true;
+            EndActivity(activity);
             IsScanning = false;
         }
         if (result.Error is { } extractError)

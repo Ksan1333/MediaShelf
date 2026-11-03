@@ -356,6 +356,39 @@ internal static class Schema
             created_at TEXT NOT NULL
         );
         """,
+
+        // v22: メディアの定義（v0.54.0。docs/design/media-definitions.md §6）。写真（photo）は画像（image）にまとめる（D3）。
+        // 基本メディア 5 つ（D5。アニメは無い D1、マンガはドキュメント D2）を入れ、対象フォルダーに今のルートをすべて入れる（§6.4）。
+        // hidden の初期は v0.48.0 の既定（ゲーム・画像は隠す）。設定の LibraryItems があればアプリが読み替える
+        """
+        UPDATE works SET kind = 'image' WHERE kind = 'photo';
+        CREATE TABLE media_definitions (
+            id              TEXT PRIMARY KEY,
+            name            TEXT NOT NULL UNIQUE,
+            icon            TEXT NOT NULL,
+            open_as         TEXT NOT NULL,
+            builtin_key     TEXT UNIQUE,
+            sort_order      INTEGER NOT NULL,
+            extensions_json TEXT NOT NULL DEFAULT '[]',
+            grouping_json   TEXT,
+            read_ai_prompt  INTEGER NOT NULL DEFAULT 0,
+            hidden          INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE TABLE media_folders (
+            media_id      TEXT NOT NULL REFERENCES media_definitions(id) ON DELETE CASCADE,
+            root_id       TEXT NOT NULL REFERENCES library_roots(id),
+            relative_path TEXT NOT NULL DEFAULT '',
+            PRIMARY KEY (media_id, root_id, relative_path)
+        );
+        INSERT INTO media_definitions (id, name, icon, open_as, builtin_key, sort_order, extensions_json, hidden) VALUES
+            ('video', '動画', 'film', 'video', 'video', 0, '["mp4","mkv","webm","avi","mov","wmv","mpg","mpeg","ts","m2ts","flv","m4v"]', 0),
+            ('document', 'ドキュメント', 'book', 'manga', 'document', 1, '["zip","cbz","pdf"]', 0),
+            ('audio', '音声', 'music', 'audio', 'audio', 2, '["mp3","wav","flac","m4a","ogg","opus","aac","wma","zip"]', 0),
+            ('game', 'ゲーム', 'gamepad', 'game', 'game', 3, '["exe","swf","zip"]', 1),
+            ('image', '画像', 'picture', 'image', 'image', 4, '["jpg","jpeg","png","gif","webp","bmp","heic","heif","avif","tif","tiff"]', 1);
+        INSERT INTO media_folders (media_id, root_id, relative_path)
+            SELECT m.id, r.id, '' FROM media_definitions m CROSS JOIN library_roots r;
+        """,
     ];
 
 }

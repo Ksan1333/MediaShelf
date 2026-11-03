@@ -74,7 +74,7 @@ public sealed class FormatPageTests : IDisposable
         shell.SelectedNav = shell.NavItems.Single(n => n.Label == "作者Aのマンガ");
         Assert.Equal("架空のまんが 第1巻", Assert.Single(shell.Works).Title);
         var row = shell.SidebarItemRows.Single(r => r.Label == "作者Aのマンガ");
-        Assert.Equal(@"フォルダー: Library\30_manga\架空作者A ・ 種類: マンガ", row.ConditionText);
+        Assert.Equal(@"フォルダー: Library\30_manga\架空作者A ・ 種類: ドキュメント", row.ConditionText);
         Assert.False(row.CanMoveDown);
 
         // 種類だけ（フォルダーも形式も問わない）
@@ -181,30 +181,6 @@ public sealed class FormatPageTests : IDisposable
         Assert.Equal("すべて", shell.SelectedNav.Label);
         shell.SetupLibraryCommand.Execute(null);
         Assert.Contains("サンプルでは初期設定をしません", shell.StatusText);
-    }
-
-    /// <summary>v0.48.0（2026-10-30 ユーザー決定）: 標準のライブラリは最初「すべて・動画・マンガ・音声」だけ。ほかは設定で出し入れし、次の起動でも残る。</summary>
-    [Fact]
-    public void LibraryItems_StartFew_AndAreTurnedOnAndOffInTheSettings()
-    {
-        Library();
-        var shell = Shell();
-        shell.Reload();
-        IReadOnlyList<string> Shown(ShellViewModel s) =>
-            s.NavView.Cast<NavItem>().Where(n => n.Section == "ライブラリ").Select(n => n.Label).ToList();
-        Assert.Equal(["すべて", "動画", "マンガ", "音声"], Shown(shell));
-        Assert.Equal(["動画", "マンガ", "音声"], shell.LibraryToggles.Where(t => t.IsShown).Select(t => t.Label));
-
-        shell.LibraryToggles.Single(t => t.Label == "画像").IsShown = true;
-        Assert.Equal(["すべて", "動画", "マンガ", "音声", "画像"], Shown(shell));
-        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "動画");
-        shell.LibraryToggles.Single(t => t.Label == "動画").IsShown = false;
-        Assert.Equal("すべて", shell.SelectedNav.Label); // 開いていた項目を隠したら「すべて」へ
-        Assert.Equal(["すべて", "マンガ", "音声", "画像"], Shown(shell));
-
-        var again = Shell();
-        Assert.Equal(["すべて", "マンガ", "音声", "画像"], Shown(again));
-        Assert.False(again.LibraryToggles.Single(t => t.Label == "動画").IsShown);
     }
 
     /// <summary>v0.50.0（2026-10-30 ユーザー決定「束をマンガにするだけ」）: 番号で束ねた画像の投稿はマンガになり、番号の順のページとして開く。</summary>

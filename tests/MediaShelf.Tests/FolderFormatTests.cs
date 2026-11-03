@@ -166,7 +166,7 @@ public sealed class FolderFormatTests : IDisposable
         Write(rootPath, @"5_fan\架空作者B\架空の投稿フォルダー\b.jpg");
         var root = _library.AddRoot(rootPath).Root!;
         Scan();
-        Assert.Equal(6, _library.ListWorks().Count(w => w.Kind == MediaKind.Photo)); // 形式なし: 画像は 1 枚ずつ
+        Assert.Equal(6, _library.ListWorks().Count(w => w.Kind == MediaKind.Image)); // 形式なし: 画像は 1 枚ずつ
 
         // 形式を付けて走査し直すと、投稿ごとの作品に入れ替わる（1 枚ずつの作品は一覧から外れる）
         _library.SetFolderSetting(new FolderSetting(root.Id, "5_fan", null, null, FormatId: FolderFormats.FanPostsId));

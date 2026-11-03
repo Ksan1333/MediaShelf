@@ -53,7 +53,7 @@ public sealed class GalleryViewTests : IDisposable
         shell.GroupBy = GroupBy.Kind;
 
         var headers = shell.Rows.OfType<GroupHeaderRow>().ToList();
-        Assert.Equal(["動画", "マンガ", "音声", "ゲーム", "写真", "混在"], headers.Select(h => h.Label));
+        Assert.Equal(["動画", "ドキュメント", "音声", "ゲーム", "画像", "混在"], headers.Select(h => h.Label));
         Assert.Equal(shell.Works.Count, headers.Sum(h => h.Count));
         Assert.All(headers, h => Assert.NotNull(h.Kind));
         // 各グループのカードは見出しの直後に、そのグループの作品だけが並ぶ
@@ -121,7 +121,7 @@ public sealed class GalleryViewTests : IDisposable
         Assert.Equal(GroupBy.Auto, shell.GroupBy);
         Assert.Equal("おまかせ", shell.GroupByLabel);
 
-        Assert.Equal(["動画", "マンガ", "音声", "ゲーム", "写真", "混在"], Groups(shell).Select(g => g.Label));
+        Assert.Equal(["動画", "ドキュメント", "音声", "ゲーム", "画像", "混在"], Groups(shell).Select(g => g.Label));
     }
 
     [Fact]
@@ -143,7 +143,7 @@ public sealed class GalleryViewTests : IDisposable
     public void Auto_GroupsSeriesByName_AndTheRestByParentFolder()
     {
         var shell = Shell();
-        Show(shell, "マンガ");
+        Show(shell, "ドキュメント");
         var manga = Groups(shell).ToDictionary(g => g.Label, g => g.Titles);
         Assert.Equal(2, manga["架空のまんが"].Count); // 202401 … 第1巻 / 202402 … 第2巻
         Assert.Contains(manga, g => g.Key == "架空作者 (架空サークル)"); // シリーズでない画集は親フォルダー
