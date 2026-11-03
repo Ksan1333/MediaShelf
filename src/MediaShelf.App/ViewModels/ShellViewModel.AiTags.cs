@@ -265,14 +265,17 @@ public sealed partial class ShellViewModel
 
     /// <summary>
     /// 1 作品を読む。画像・写真はそのファイルを、マンガは表紙（サムネイルと同じ作り方）を一時ファイルにして読み、すぐ消す。
-    /// 表紙を作れないときは IOException（「読めない画像」に数える）。
+    /// SourcePath はルートからの相対パスなので、ルートの今のパスと合わせて読む（v0.53.1）。
+    /// ルートがつながっていない・表紙を作れないときは IOException（「読めない画像」に数える）。
     /// </summary>
     private IReadOnlyList<AiTagScore> TagOne(IImageTagger tagger, WorkSummary work, string? rootPath)
     {
+        if (rootPath is null)
+            throw new IOException("ルートがつながっていません");
         if (work.Kind != MediaKind.Manga)
-            return tagger.Tag(work.SourcePath);
-        if (_thumbnails is null || rootPath is null)
-            throw new IOException("マンガの表紙を読めません（ルートがつながっていません）");
+            return tagger.Tag(Path.Combine(rootPath, work.SourcePath));
+        if (_thumbnails is null)
+            throw new IOException("マンガの表紙を読めません");
         var cover = _thumbnails.RenderCover(work, rootPath, AiCoverWidth)
             ?? throw new IOException("マンガの表紙を作れません");
         var directory = Path.Combine(Path.GetTempPath(), "MediaShelf", "ai-covers");

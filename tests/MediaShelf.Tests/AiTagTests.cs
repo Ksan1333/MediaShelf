@@ -278,7 +278,10 @@ public sealed class AiTagTests : IDisposable
         Assert.Contains(targets, t => t.Work.Kind == MediaShelf.Core.Model.MediaKind.Manga);
         Assert.DoesNotContain(targets, t => t.Work.Kind is MediaShelf.Core.Model.MediaKind.Video or MediaShelf.Core.Model.MediaKind.Audio
             or MediaShelf.Core.Model.MediaKind.Game);
-        var images = targets.Where(t => t.Work.Kind != MediaShelf.Core.Model.MediaKind.Manga).Select(t => t.Work.SourcePath);
+        // 画像はルートと合わせた実在のパスで渡す（v0.53.1: 相対パスのまま渡して読めなかった）
+        Assert.Empty(tagger.Missing);
+        var rootPath = _library.GetRoots().Single().CurrentPath!;
+        var images = targets.Where(t => t.Work.Kind != MediaShelf.Core.Model.MediaKind.Manga).Select(t => Path.Combine(rootPath, t.Work.SourcePath));
         Assert.Equal(images.Order(), tagger.Seen.Where(p => !p.Contains("ai-covers", StringComparison.Ordinal)).Order());
         var covers = tagger.Seen.Where(p => p.Contains("ai-covers", StringComparison.Ordinal)).ToList();
         Assert.Equal(targets.Count(t => t.Work.Kind == MediaShelf.Core.Model.MediaKind.Manga), covers.Count);
@@ -409,10 +412,17 @@ public sealed class AiTagTests : IDisposable
         public bool FailFirst { get; init; }
         public Action? OnTag { get; init; }
 
+        /// <summary>渡されたときに無かったパス（相対パスで渡すと、ここに入る。v0.53.1）。</summary>
+        public List<string> Missing { get; } = [];
+
         public IReadOnlyList<AiTagScore> Tag(string imagePath)
         {
             lock (Seen)
+            {
                 Seen.Add(imagePath);
+                if (!Path.IsPathFullyQualified(imagePath) || !File.Exists(imagePath))
+                    Missing.Add(imagePath);
+            }
             OnTag?.Invoke();
             if (FailFirst && Seen.Count == 1)
                 throw new InvalidDataException("画像を読めません");
