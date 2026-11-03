@@ -51,7 +51,9 @@ public sealed class AiTagTests : IDisposable
         Assert.Equal("AI:太もも (thick thighs)", names.TagFor("thick_thighs")); // 「太もも」は thighs が使う → 英語を添える
         Assert.Equal("AI:レースの縁取り", names.TagFor("lace_trim")); // v0.53.0 で訳した行（Gallery の表にもなかった）
         Assert.Equal("AI:クレイジー・オリー (ホロライブ)", names.TagFor("kureiji_ollie")); // Gallery の誤訳（九十九佐命）を直した
-        Assert.Equal("AI:iori rinko", names.TagFor("iori_rinko")); // 表にない → 英語のまま、_ は空白
+        Assert.Equal("AI:イオリ・リン子 (ガンダムビルドファイターズ)", names.TagFor("iori_rinko")); // 調べて訳したキャラクター
+        Assert.Equal("AI:アーリ (League of Legends)", names.TagFor("ahri_(league_of_legends)")); // Gallery の誤訳（アカリ）を直した
+        Assert.Equal("AI:oozora subaru (work)", names.TagFor("oozora_subaru_(work)")); // 表にない → 英語のまま、_ は空白
         Assert.Equal("AI:>_<", names.TagFor(">_<")); // 顔文字の _ はそのまま
     }
 
