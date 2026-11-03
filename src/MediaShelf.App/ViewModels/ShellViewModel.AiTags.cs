@@ -34,6 +34,12 @@ public sealed partial class ShellViewModel
     /// <summary>モデルのファイル（テストで小さい偽物に替える）。</summary>
     public IReadOnlyList<AiModelFile> AiModelFiles { get; set; } = AiTagModel.Files;
 
+    /// <summary>
+    /// DB が使用中（走査の書き込み中など）のとき、保存を待つ長さ（v0.53.2。テストで短くする）。
+    /// 走査はルート 1 つを 1 回で書くので、大きいルートでは数十秒かかる。
+    /// </summary>
+    public TimeSpan AiSaveWaitLimit { get; set; } = TimeSpan.FromMinutes(5);
+
     private string? AiModelDirectory => _dataDirectory is null ? null : AiTagModel.DirectoryIn(_dataDirectory);
 
     [ObservableProperty]
@@ -203,6 +209,7 @@ public sealed partial class ShellViewModel
         });
         var (done, added, failed) = (0, 0, 0);
         string? error = null;
+        string? saveError = null;
         string? firstFailure = null;
         try
         {
@@ -228,13 +235,13 @@ public sealed partial class ShellViewModel
                     done++;
                     if (pending.Count >= AiTagBatch)
                     {
-                        added += _library.ApplyAiTags(pending);
+                        added += SaveAiTags(pending, cancel);
                         pending.Clear();
                     }
                     ((IProgress<int>)progress).Report(done);
                 }
                 if (pending.Count > 0)
-                    added += _library.ApplyAiTags(pending);
+                    added += SaveAiTags(pending, cancel);
                 return (done, added, failed);
             });
         }
@@ -242,6 +249,11 @@ public sealed partial class ShellViewModel
             or DllNotFoundException or TypeInitializationException or BadImageFormatException)
         {
             error = ex.Message; // モデルを読めない（壊れた・部品がない）
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException ex)
+        {
+            // v0.53.2: DB が使用中のまま待ちきれない・止めた。アプリは落とさず、そこまでに保存したタグは残す
+            saveError = IsDatabaseBusy(ex) ? "ライブラリが使用中（走査中など）のため保存できませんでした" : ex.Message;
         }
         finally
         {
@@ -254,14 +266,37 @@ public sealed partial class ShellViewModel
         lock (progressGate)
         {
             finished = true;
-            StatusText = error is not null
-                ? $"AI のモデルを読めませんでした: {error}"
+            StatusText = error is not null ? $"AI のモデルを読めませんでした: {error}"
+                : saveError is not null ? $"AI のタグを途中で保存できませんでした: {saveError}（それまでに付けたタグは残っています）"
                 : $"AI のタグを {added:N0} 件付けました{failedText}{stopped}";
         }
         await RefreshWorksAsync(works.Select(w => w.Id).ToHashSet());
     }
 
     private bool CanTagWithAi(WorkRow? row) => !IsAiTagging;
+
+    /// <summary>
+    /// 付けたタグを保存する。DB が使用中（走査の書き込み中など）なら、空くまで 1 秒ずつ待ってやりなおす（v0.53.2: 起動時の走査し直しと
+    /// 重なると「database is locked」でアプリが落ちていた）。待ちきれない・止めたときは SqliteException のまま返す。
+    /// </summary>
+    private int SaveAiTags(IReadOnlyDictionary<string, IReadOnlyList<string>> tags, CancellationToken cancel)
+    {
+        var deadline = DateTime.UtcNow + AiSaveWaitLimit;
+        while (true)
+        {
+            try
+            {
+                return _library.ApplyAiTags(tags);
+            }
+            catch (Microsoft.Data.Sqlite.SqliteException ex) when (IsDatabaseBusy(ex) && DateTime.UtcNow < deadline
+                && !cancel.WaitHandle.WaitOne(TimeSpan.FromSeconds(1)))
+            {
+            }
+        }
+    }
+
+    /// <summary>SQLITE_BUSY（5）・SQLITE_LOCKED（6）。</summary>
+    private static bool IsDatabaseBusy(Microsoft.Data.Sqlite.SqliteException ex) => ex.SqliteErrorCode is 5 or 6;
 
     /// <summary>
     /// 1 作品を読む。画像・写真はそのファイルを、マンガは表紙（サムネイルと同じ作り方）を一時ファイルにして読み、すぐ消す。

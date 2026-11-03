@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2026-11-04 v0.53.2 AI でタグを付けている間に落ちるのを直す - MediaShelf 開発ログ</title>
+<link rel="stylesheet" href="devlog.css">
+</head>
+<body>
+<main>
+  <nav class="crumbs"><a href="index.html">開発ログ一覧</a></nav>
+  <h1>v0.53.2 AI でタグを付けている間に落ちるのを直す</h1>
+  <p class="meta">2026-11-04</p>
+
+  <section>
+    <h2>目的</h2>
+    <ul>
+      <li>「なんかAI分析したらクラッシュしたような気がする」（ご指摘）。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>画面画像</h2>
+    <p>画面は変わらないので、今回は載せていません。</p>
+  </section>
+
+  <section>
+    <h2>問題の判断</h2>
+    <ul>
+      <li><strong>落ちたことの確認:</strong> Windows のイベントログに、2026-11-03 23:57 に v0.53.1 が「SQLite Error 5: 'database is locked'」（AI のタグを保存するところ）で終わった記録がありました。起動してから 57 秒後です。</li>
+      <li><strong>原因:</strong> 起動すると、5_fan の「走査し直す」（約 5 万ファイル）が始まります。走査はルート 1 つ分を 1 回でライブラリに書くので、その間はほかの書き込みが待たされます。AI のタグの保存は最大約 35 秒しか待たず、待ちきれなかったときの例外を受け止めていなかったため、アプリごと終わっていました。</li>
+      <li><strong>直し方:</strong> 保存は、ライブラリが空くまで 1 秒ずつ待ってやりなおします（最大 5 分。状態欄の「中止」で止められます）。それでも保存できないときは、落ちずに「AI のタグを途中で保存できませんでした…（それまでに付けたタグは残っています）」と出します。</li>
+      <li><strong>ライブラリ:</strong> 途中で落ちた走査は書き込みが取り消されるので、ライブラリは壊れません。走査し直しの印は残っているので、次の起動でもう一度走査します。</li>
+      <li><strong>今回は直していないこと:</strong> 走査の書き込み中に、ほかの操作（タグの編集など）で書き込んだときも、同じように長く待たされることがあります。落ちる報告は AI のタグだけなので、今回はここだけ直しました。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>確認方法</h2>
+    <pre>dotnet test MediaShelf.slnx -c Release</pre>
+    <ul>
+      <li>テスト用のライブラリを別の接続で押さえて確かめました。
+        <ul>
+          <li>押さえたままのとき: 落ちずに理由を出し、もう一度指示できること（直す前のコードでは、落ちたときと同じ例外でテストが失敗します）。</li>
+          <li>途中で外れたとき: そのまま保存すること。</li>
+        </ul>
+      </li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>状況</h2>
+    <div class="status">
+      <span class="badge done">実装済み</span><ul><li>ライブラリが使用中なら待って保存する・待ちきれなくても落ちない</li></ul>
+      <span class="badge todo">未実装</span><ul><li>走査の書き込みを小分けにして、ほかの操作を待たせない</li></ul>
+      <span class="badge unverified">未確認</span><ul><li>お使いの PC で、起動直後（走査中）に AI のタグを付けたときの動き</li></ul>
+    </div>
+  </section>
+
+  <section>
+    <h2>ユーザーに確認してほしいこと</h2>
+    <ol class="asks">
+      <li>新しい版で AI のタグを付けて、落ちずに「AI のタグを N 件付けました」と出るか（走査中なら、走査が終わるまで進み具合が止まって見えることがあります）。</li>
+    </ol>
+  </section>
+</main>
+</body>
+</html>

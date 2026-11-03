@@ -344,6 +344,53 @@ public sealed class AiTagTests : IDisposable
         Assert.EndsWith($"（1 / {all.Count} 件で止めました）", other.StatusText);
     }
 
+    /// <summary>ほかの接続（走査の代わり）で DB の書き込みを押さえる。Dispose で放す。</summary>
+    private Microsoft.Data.Sqlite.SqliteConnection HoldWriteLock()
+    {
+        var connection = new Microsoft.Data.Sqlite.SqliteConnection(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
+        {
+            DataSource = _temp.Combine("data", "library.db"),
+            Pooling = false,
+        }.ToString());
+        connection.Open();
+        using var begin = connection.CreateCommand();
+        begin.CommandText = "BEGIN IMMEDIATE;";
+        begin.ExecuteNonQuery();
+        return connection;
+    }
+
+    [Fact]
+    public async Task TagWithAi_WaitsWhileTheLibraryIsBusy_ThenSaves()
+    {
+        // v0.53.2: 起動時の走査し直し（大きいルートを 1 回で書く）と重なると「database is locked」でアプリが落ちていた
+        var tagger = new FakeTagger();
+        var shell = Shell(tagger);
+        var rows = SelectAll(shell, w => ShellViewModel.IsAiTagTarget(w.Work));
+        var held = HoldWriteLock();
+        var release = Task.Delay(TimeSpan.FromSeconds(6.5)).ContinueWith(_ => held.Dispose(), TaskScheduler.Default); // busy_timeout（5 秒）より長く押さえる
+
+        await shell.TagWithAiCommand.ExecuteAsync(rows[0]);
+        await release;
+
+        Assert.Equal($"AI のタグを {rows.Count * 2} 件付けました", shell.StatusText);
+        Assert.All(rows, r => Assert.Contains("AI:長い髪", TagsOf(r.Work.Id)));
+    }
+
+    [Fact]
+    public async Task TagWithAi_WhenTheLibraryStaysBusy_ReportsInsteadOfCrashing()
+    {
+        var shell = Shell(new FakeTagger());
+        shell.AiSaveWaitLimit = TimeSpan.Zero;
+        var rows = SelectAll(shell, w => ShellViewModel.IsAiTagTarget(w.Work));
+
+        using (HoldWriteLock())
+            await shell.TagWithAiCommand.ExecuteAsync(rows[0]); // 例外を外へ出さない
+
+        Assert.StartsWith("AI のタグを途中で保存できませんでした: ライブラリが使用中（走査中など）のため", shell.StatusText);
+        Assert.False(shell.IsAiTagging);
+        Assert.True(shell.TagWithAiCommand.CanExecute(rows[0])); // もう一度指示できる
+    }
+
     [Fact]
     public async Task TagWithAi_WithoutTheModel_AsksToInstallIt()
     {
