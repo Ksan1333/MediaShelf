@@ -132,7 +132,7 @@ public static class SnapshotScenario
                     library.ScanRoot(library.GetRoots().Single());
                 }
                 // 自分のメディアの見本（v0.55.0）: 「CG」（絵文字のアイコン）を足し、60_picture を 1 階層目のフォルダーごとにまとめる
-                if (options.Page is "設定" or "CG" || options.Dialog == "media")
+                if (options.Page is "設定" or "CG" || options.Dialog is "media" or "media-builtin")
                 {
                     var grouping = new FolderGrouping(GroupingRules.Folder, 1);
                     library.AddMediaDefinition("CG", "🎨", MediaKind.Image, ["jpg", "png", "zip"], [new MediaFolder(added.Root.Id, "60_picture")], grouping);
@@ -173,7 +173,7 @@ public static class SnapshotScenario
             {
                 "rename" => new SnapshotDialogs("星見サークル; 夜明けの記録 完全版"),
                 "rename-error" => new SnapshotDialogs("ABC-123 架空の品番作品 (1)"), // 同じフォルダーにある名前（上書きしない）
-                "delete" or "tags" or "game-exe" or "zip-extract" or "revert-name" or "setup" or "practice" or "practice-structure" or "practice-keep" or "plan-practice" or "sidebar-item" or "media" => new SnapshotDialogs(null),
+                "delete" or "tags" or "game-exe" or "zip-extract" or "revert-name" or "setup" or "practice" or "practice-structure" or "practice-keep" or "plan-practice" or "media" or "media-builtin" => new SnapshotDialogs(null),
                 "practice-done" => new SnapshotDialogs(null) { PreparePractice = PracticeAllSteps }, // 受信箱の練習を 4 段とも済ませた見本（v0.43.0。v0.45.0 から章ごと）
                 "plan-practice-stopped" => new SnapshotDialogs(null) { PreparePlanPractice = p => { foreach (var key in new[] { 1, 2, 3 }) p.PlanCommand.Execute(key); } }, // 3 件を積み、1 件が止められた見本
                 "plan-practice-done" => new SnapshotDialogs(null) { PreparePlanPractice = PlanPracticeAllSteps }, // 整理の練習を 3 段とも済ませた見本（v0.45.0）
@@ -205,12 +205,6 @@ public static class SnapshotScenario
             shell.FavoritesOnly = options.FavoritesOnly;
             if (options.Tag is { } tag)
                 shell.IncludeTag(tag);
-            // サイドバーの項目の見本（v0.47.0）: ファンサイトの形式と、フォルダー＋種類で絞った項目
-            if (options.Page is "ファン" or "設定" && library.GetRoots().FirstOrDefault() is { } sidebarRoot)
-            {
-                shell.AddSidebarItem(new SidebarEntry(ShellViewModel.NewSidebarId(), "ファン", FormatId: FolderFormats.FanPostsId));
-                shell.AddSidebarItem(new SidebarEntry(ShellViewModel.NewSidebarId(), "マンガの棚", RootId: sidebarRoot.Root.Id, Folder: "30_manga", Kinds: [MediaKind.Manga]));
-            }
             if (options.Page is { } page)
             {
                 shell.SelectedNav = shell.NavItems.FirstOrDefault(n => n.Label == page)
@@ -517,8 +511,8 @@ public static class SnapshotScenario
             "practice" or "practice-done" => Run(shell.OpenPracticeCommand, "受信箱"),
             "practice-structure" => Run(shell.OpenPracticeCommand, "構成"),
             "practice-keep" => Run(shell.OpenPracticeCommand, "保管"),
-            "sidebar-item" => Run(shell.NewSidebarItemCommand),
             "media" => Run(shell.EditMediaCommand, shell.MediaRows.FirstOrDefault(r => r.Name == "CG") ?? shell.MediaRows[1]), // v0.55.0: 自分のメディア（対象フォルダー・拡張子・まとめ方）
+            "media-builtin" => Run(shell.EditMediaCommand, shell.MediaRows.First(r => r.Name == "画像")), // v0.55.1: 基本メディア（開き方は変えられない・まとめ方なし）
             "plan-practice" or "plan-practice-stopped" or "plan-practice-done" => Run(shell.OpenPracticeCommand, "整理"),
             "open-practice" or "open-practice-video" or "open-practice-audio" or "open-practice-manga" or "open-practice-game" or "open-practice-done" => Run(shell.OpenPracticeCommand, "開く"),
             _ => shell.RenameCommand.ExecuteAsync(row),

@@ -95,13 +95,6 @@ internal sealed class SnapshotDialogs(string? renameTo) : IDialogService
         Captured = new OpenPracticeWindow(practice);
     }
 
-    public SidebarItemRequest? EditSidebarItem(string heading, SidebarItemRequest initial, IReadOnlyList<FolderFormat> formats,
-        Func<SidebarItemRequest, string?> validate)
-    {
-        Captured = new SidebarItemDialog(heading, initial, formats, validate);
-        return null;
-    }
-
     public MediaEditRequest? EditMedia(string heading, MediaEditRequest initial, MediaEditRequest? defaults, Func<MediaEditRequest, string?> validate,
         MediaEditOptions? options = null)
     {

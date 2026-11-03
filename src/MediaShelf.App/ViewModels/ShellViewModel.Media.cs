@@ -83,7 +83,6 @@ public partial class ShellViewModel
             _nav.Insert(at++, new NavItem("ライブラリ", media.Name, media.Glyph, matcher.Contains, Media: media));
         }
         RefreshMediaRows();
-        ApplySidebarItems();
         NavView?.Refresh();
         if (selected is { IsMedia: true })
         {
@@ -105,13 +104,6 @@ public partial class ShellViewModel
         1 => "対象: " + DescribeMediaFolder(media.Folders[0]),
         var n => $"対象 {n} フォルダー",
     };
-
-    /// <summary>設定で足した項目を入れる場所（メディアのあと）。</summary>
-    private int MediaInsertIndex()
-    {
-        var last = _nav.ToList().FindLastIndex(n => n.IsMedia);
-        return last >= 0 ? last + 1 : _nav.ToList().FindIndex(n => n.Label == "すべて") + 1;
-    }
 
     private bool IsNavShown(NavItem item) => item.Media is not { Hidden: true };
 

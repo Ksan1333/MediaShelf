@@ -53,12 +53,15 @@ public partial class MediaDialog : Window
         Heading.Text = heading;
         IconBox.ItemsSource = MediaIcons.All;
         OpenAsBox.ItemsSource = OpenAsChoices;
-        OpenAsBox.IsEnabled = options?.CanChooseOpenAs == true;
-        OpenAsHint.Visibility = OpenAsBox.IsEnabled ? Visibility.Collapsed : Visibility.Visible;
         DepthBox.ItemsSource = DepthChoices;
         FolderList.ItemsSource = _folders;
         AddFolderButton.Visibility = options is null ? Visibility.Collapsed : Visibility.Visible;
         Show(initial);
+        // 基本メディアの開き方は変えられないので、札（無効の一覧）ではなく文字で出す（v0.55.1）
+        var canChoose = options?.CanChooseOpenAs == true;
+        OpenAsBox.Visibility = canChoose ? Visibility.Visible : Visibility.Collapsed;
+        OpenAsHint.Visibility = canChoose ? Visibility.Collapsed : Visibility.Visible;
+        OpenAsHint.Text = $"{(OpenAsBox.SelectedItem as Choice<MediaKind>)?.Label}（基本メディアの開き方は変えられません）";
         DefaultsButton.Visibility = defaults is null ? Visibility.Collapsed : Visibility.Visible;
         _loaded = true;
         Refresh();

@@ -214,19 +214,6 @@ public sealed class MediaDefinitionTests : IDisposable
     }
 
     [Fact]
-    public void SidebarItems_StayAfterTheMedia()
-    {
-        Library();
-        var shell = Shell();
-        shell.Reload();
-        shell.AddSidebarItem(new SidebarEntry(ShellViewModel.NewSidebarId(), "架空の棚", Kinds: [MediaKind.Video]));
-        shell.MoveMediaDownCommand.Execute(shell.MediaRows.Single(r => r.Name == "動画"));
-        shell.SetMediaShown(BuiltinMedia.Image, true);
-
-        Assert.Equal(["すべて", "画像", "ドキュメント", "動画", "音声", "架空の棚"], Shown(shell));
-    }
-
-    [Fact]
     public void Icons_AreTheSixteenMediaIcons()
     {
         // D20: メディアらしい 16 個（絵文字は v0.55.0）

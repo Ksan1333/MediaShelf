@@ -18,12 +18,10 @@ public partial class ShellViewModel
 
     partial void OnFolderFormatListChanged(IReadOnlyList<FolderFormat> value)
     {
-        ApplySidebarItems();
         OnPropertyChanged(nameof(FolderFormatRows));
-        OnPropertyChanged(nameof(SidebarItemRows));
     }
 
-    /// <summary>設定の画面の形式の一覧（用意した形式 → 自分で作った形式）。サイドバーへは「サイドバーの項目」で足す（v0.47.0）。</summary>
+    /// <summary>設定の画面の形式の一覧（用意した形式 → 自分で作った形式）。</summary>
     public IReadOnlyList<FolderFormatRow> FolderFormatRows =>
         FolderFormatList.Where(f => f.Id != FolderFormats.NoneId).Select(f => new FolderFormatRow(f)).ToList();
 
@@ -90,14 +88,12 @@ public partial class ShellViewModel
             return;
         }
         FolderFormatList = await Task.Run(_library.GetFolderFormats);
-        // v0.47.0（2026-10-30 ユーザー決定: 新しい形式を作ったら、サイドバーにも足す）
-        var label = AddSidebarItem(new SidebarEntry(NewSidebarId(), format.Name, FormatId: format.Id));
         if (applyToFolder == "folder" && SelectedItem is FolderItem)
         {
             await SetFolderFormatAsync(format.Id);
             return;
         }
-        StatusText = $"形式「{format.Name}」を作り、サイドバーに「{label}」を足しました。フォルダーの右クリックの「形式」から選べます";
+        StatusText = $"形式「{format.Name}」を作りました。フォルダーの右クリックの「形式」から選べます";
     }
 
     /// <summary>設定の画面の「消す」: 自分で作った形式を消す。付けていたフォルダーは形式なしに戻り、走査して反映する。</summary>
@@ -117,7 +113,6 @@ public partial class ShellViewModel
             return;
         MarkRescan((await Task.Run(_library.GetRoots)).Select(r => r.Root.Id));
         await Task.Run(() => _library.DeleteFolderFormat(row.Format));
-        RemoveSidebarItemsOfFormat(row.Format.Id);
         await ReloadAsync();
         await ScanAllCommand.ExecuteAsync(null);
         StatusText = $"形式「{row.Name}」を消しました。走査して反映しました";

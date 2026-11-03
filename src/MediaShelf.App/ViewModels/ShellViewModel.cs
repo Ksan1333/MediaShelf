@@ -21,16 +21,13 @@ namespace MediaShelf.App.ViewModels;
 /// Section ごとに見出しを付けて表示する（空の Section は見出しなし）。IsFolderBrowser はフォルダー画面（エクスプローラーと同じ操作で行き来する）。
 /// </summary>
 public sealed record NavItem(string Section, string Label, string Glyph, Func<WorkSummary, bool>? Filter, bool IsFolderBrowser = false,
-    string? Description = null, SidebarEntry? Custom = null, MediaDefinition? Media = null)
+    string? Description = null, MediaDefinition? Media = null)
 {
     /// <summary>メディアの定義の項目（v0.54.0）。名前は変えられるので、見分けるときは Media.Id を使う。</summary>
     public bool IsMedia => Media is not null;
 
     /// <summary>アイコンが絵文字（D20。v0.55.0）。</summary>
     public bool IsEmojiGlyph => Media?.IsEmojiIcon == true;
-
-    /// <summary>設定で足した項目（v0.47.0。v0.46.0 の形式の画面を一般化）: 絞り方に合う作品だけを出す。</summary>
-    public bool IsCustom => Custom is not null;
 
     /// <summary>作品の一覧を出す画面か（それ以外は設定画面・準備中の画面）。</summary>
     public bool IsGallery => Filter is not null;
@@ -352,7 +349,7 @@ public sealed partial class ShellViewModel : ObservableObject
             TranslateTitles: TranslateTitles, TranslationDictionary: TranslationDictionaryText.Length > 0 ? TranslationDictionaryText : null,
             AiKind: AiKind, AiUrl: AiUrl, AiModel: AiModel.Length > 0 ? AiModel : null, AutoNextWork: AutoNextWork,
             ReaderSlideshowSeconds: _readerOptions.SlideshowSeconds, AutoTags: AutoTagging, GuideSeen: _guideSeen,
-            SidebarItems: _sidebarItems.Count > 0 ? [.. _sidebarItems] : null, LibraryItems: null,
+            SidebarItems: _keptSidebarItems, LibraryItems: null,
             AiTagTranslations: AiTagTranslationText.Length > 0 ? AiTagTranslationText : null,
             PendingRescans: _pendingRescans.Count > 0 ? [.. _pendingRescans] : null));
 
@@ -520,9 +517,7 @@ public sealed partial class ShellViewModel : ObservableObject
             ? _allWorks.Any(w => w.Policy.Handling == FolderHandling.Inbox)
                 ? "受信箱は空です。新しく増えた作品はすべて確認しました。"
                 : "受信箱のフォルダーがありません。フォルダー画面でフォルダーを右クリックし、「扱い › 受信箱」を選んでください。"
-            : SelectedNav is { Custom: { } custom, Filter: { } filter } && !_allWorks.Any(filter)
-                ? $"「{custom.Label}」に合う作品はまだありません（{SidebarConditionText(custom)}）。設定の「サイドバーの項目」で絞り方を変えられます。"
-                : "条件に合う作品はありません。";
+            : "条件に合う作品はありません。";
 
     partial void OnSelectedNavChanged(NavItem value)
     {
@@ -697,17 +692,6 @@ public sealed partial class ShellViewModel : ObservableObject
     /// <summary>絞り込み結果をグループ順に並べ替える。グループ内は並べ替えの設定の順のまま（安定な並べ替え）。</summary>
     private void ApplyGrouping()
     {
-        // おまかせで形式の項目（ファンなど）を開いたときは、種類が混ざっていても親フォルダー（作者）ごとに分ける
-        // （v0.48.0。2026-10-30 ユーザー決定: 投稿を親フォルダーごとに見出しで分ける）
-        if (GroupBy == GroupBy.Auto && !IsFolderMode && SelectedNav?.Custom?.FormatId is not null)
-        {
-            _effectiveGroupBy = GroupBy.Folder;
-            foreach (var row in _filtered)
-                row.GroupLabel = AutoGrouping.FolderLabel(row.Work.SourcePath, row.RootName);
-            Works = GroupInOrder(_filtered);
-            Items = [.. Works];
-            return;
-        }
         // おまかせ: 種類が混ざっていれば種類で、1 つの種類ならシリーズ・親フォルダー・ゲームの種類でまとめる
         _effectiveGroupBy = GroupBy == GroupBy.Auto && AutoGrouping.IsMixed(_filtered) ? GroupBy.Kind : GroupBy;
         if (_effectiveGroupBy == GroupBy.Auto && !IsFolderMode)
@@ -815,7 +799,6 @@ public sealed partial class ShellViewModel : ObservableObject
         }
         RefreshTagFilters();
         BuildPresetRows();
-        OnPropertyChanged(nameof(SidebarItemRows)); // ルートの名前を出すので、ルートを読んだあと
         ApplyFilter();
         UpdateCustomNamingWarnings();
         if (IsPlanPage)
