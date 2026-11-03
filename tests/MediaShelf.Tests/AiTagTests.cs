@@ -54,7 +54,8 @@ public sealed class AiTagTests : IDisposable
         Assert.Equal("AI:イオリ・リン子 (ガンダムビルドファイターズ)", names.TagFor("iori_rinko")); // 調べて訳したキャラクター
         Assert.Equal("AI:アーリ (League of Legends)", names.TagFor("ahri_(league_of_legends)")); // Gallery の誤訳（アカリ）を直した
         Assert.Equal("AI:oozora subaru (work)", names.TagFor("oozora_subaru_(work)")); // 表にない → 英語のまま、_ は空白
-        Assert.Equal("AI:>_<", names.TagFor(">_<")); // 顔文字の _ はそのまま
+        Assert.Equal("AI:困った顔", names.TagFor(">_<")); // v0.53.0 で顔文字にも訳が付いた
+        Assert.Equal("AI:._.", names.TagFor("._.")); // 表にない顔文字の _ はそのまま
     }
 
     [Fact]
