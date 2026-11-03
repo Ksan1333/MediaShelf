@@ -366,6 +366,12 @@ public sealed class AiTagTests : IDisposable
         var tagger = new FakeTagger();
         var shell = Shell(tagger);
         var rows = SelectAll(shell, w => ShellViewModel.IsAiTagTarget(w.Work));
+        var statuses = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        shell.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(ShellViewModel.StatusText))
+                statuses.Enqueue(shell.StatusText);
+        };
         var held = HoldWriteLock();
         var release = Task.Delay(TimeSpan.FromSeconds(6.5)).ContinueWith(_ => held.Dispose(), TaskScheduler.Default); // busy_timeout（5 秒）より長く押さえる
 
@@ -373,6 +379,8 @@ public sealed class AiTagTests : IDisposable
         await release;
 
         Assert.Equal($"AI のタグを {rows.Count * 2} 件付けました", shell.StatusText);
+        // v0.53.3: 待っている間は「1 / 1」のまま止まって見えないよう、待っていると出す
+        Assert.Contains(statuses, s => s.StartsWith("AI のタグを保存するのを待っています（ライブラリが使用中・走査中など）", StringComparison.Ordinal));
         Assert.All(rows, r => Assert.Contains("AI:長い髪", TagsOf(r.Work.Id)));
     }
 

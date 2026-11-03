@@ -282,44 +282,103 @@ public sealed class CatalogStore(CatalogDatabase database)
     /// 判定の規則が変わり、今回の走査でフォルダーの作品の中に入った作品（例: 1 つずつの「A_01.mp3」→ フォルダー全体で 1 作品）。
     /// 逆に、フォルダーの作品が中の 1 つずつの作品に分かれたとき（音楽フォルダーにした など）も、そのフォルダーの作品を外す。
     /// ファイルはあるので「見つからない」にはせず、一覧から外す。お気に入り・タグ・手動で直した値があるものは消さない（従来どおり見つからないにする）。
+    /// v0.53.3: 以前は 1 つの SQL で「今回見えなかった作品 × ルートの全作品」をパスの前方一致で突き合わせていて、
+    /// 数万件のルートでは走査の保存が何十分も終わらず、その間ほかの保存（AI のタグなど）も待たされていた。
+    /// 判定は同じまま、ルートの作品を 1 回読んでメモリの表で調べる（作品数 × フォルダーの深さ）。
     /// </summary>
+    private static List<string> FindAbsorbedWorks(SqliteConnection connection, SqliteTransaction transaction, string rootId, string scanId)
+    {
+        var stale =new List<(string Id, string Key, string Unit)>();
+        var currentKeys = new HashSet<string>(StringComparer.Ordinal);
+        var currentFolders = new HashSet<string>(StringComparer.Ordinal);
+        var currentAncestors = new HashSet<string>(StringComparer.Ordinal); // 今回の作品の上にあるフォルダー（自分は含まない）
+        using (var select = Command(connection, transaction, "SELECT id, path_key, unit, last_scan_id FROM works WHERE root_id = $root;"))
+        {
+            select.Parameters.AddWithValue("$root", rootId);
+            using var reader = select.ExecuteReader();
+            while (reader.Read())
+            {
+                var (id, key, unit) = (reader.GetString(0), reader.GetString(1), reader.GetString(2));
+                if (reader.IsDBNull(3) || reader.GetString(3) != scanId)
+                {
+                    stale.Add((id, key, unit));
+                    continue;
+                }
+                currentKeys.Add(key);
+                if (unit == "folder")
+                    currentFolders.Add(key);
+                for (var i = key.IndexOf('\\'); i >= 0; i = key.IndexOf('\\', i + 1))
+                    currentAncestors.Add(key[..i]);
+            }
+        }
+        if (stale.Count == 0)
+            return [];
+
+        // 束の作品の中身（今回の束の中身と、見えなかった束の中身）
+        var currentGroupFiles = new HashSet<string>(StringComparer.Ordinal);
+        var staleGroupFiles = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        using (var select = Command(connection, transaction, """
+            SELECT w.id, w.last_scan_id, a.path_key FROM works w
+            JOIN work_assets wa ON wa.work_id = w.id
+            JOIN assets a ON a.id = wa.asset_id
+            WHERE w.root_id = $root AND w.unit = 'group';
+            """))
+        {
+            select.Parameters.AddWithValue("$root", rootId);
+            using var reader = select.ExecuteReader();
+            while (reader.Read())
+            {
+                var assetKey = reader.GetString(2);
+                if (!reader.IsDBNull(1) && reader.GetString(1) == scanId)
+                    currentGroupFiles.Add(assetKey);
+                else if (staleGroupFiles.TryGetValue(reader.GetString(0), out var list))
+                    list.Add(assetKey);
+                else
+                    staleGroupFiles[reader.GetString(0)] = [assetKey];
+            }
+        }
+
+        bool InsideCurrentFolder(string key)
+        {
+            for (var i = key.IndexOf('\\'); i >= 0; i = key.IndexOf('\\', i + 1))
+            {
+                if (currentFolders.Contains(key[..i]))
+                    return true;
+            }
+            return false;
+        }
+
+        var absorbed = stale.Where(w =>
+            InsideCurrentFolder(w.Key) // 今回のフォルダーの作品の中に入った
+            || (w.Unit == "folder" && currentAncestors.Contains(w.Key)) // 逆向き（v0.25.0）: フォルダーの作品が中の 1 つずつの作品に分かれた
+            || (w.Unit == "file" && currentGroupFiles.Contains(w.Key)) // ファイルの束（v0.44.0）: 1 つずつだったファイルが束の作品に入った
+            || (w.Unit == "group" && staleGroupFiles.TryGetValue(w.Id, out var files) && files.Any(currentKeys.Contains))) // 逆向き: 束が分かれた
+            .Select(w => w.Id)
+            .ToList();
+        return absorbed;
+    }
+
     private static void RemoveAbsorbedWorks(SqliteConnection connection, SqliteTransaction transaction, string rootId, string scanId)
     {
-        using var command = Command(connection, transaction, """
+        using var delete = Command(connection, transaction, """
             DELETE FROM works
-            WHERE root_id = $root AND (last_scan_id IS NULL OR last_scan_id <> $scan)
-              AND (EXISTS (SELECT 1 FROM works f
-                           WHERE f.root_id = works.root_id AND f.last_scan_id = $scan AND f.unit = 'folder'
-                             AND substr(works.path_key, 1, length(f.path_key) + 1) = f.path_key || '\')
-                   -- 逆向き（v0.25.0）: フォルダーの作品が中の 1 つずつの作品に分かれた（音楽フォルダーにした など）
-                   OR (works.unit = 'folder'
-                       AND EXISTS (SELECT 1 FROM works c
-                                   WHERE c.root_id = works.root_id AND c.last_scan_id = $scan
-                                     AND substr(c.path_key, 1, length(works.path_key) + 1) = works.path_key || '\'))
-                   -- ファイルの束（v0.44.0）: 1 つずつだったファイルが束の作品に入った
-                   OR (works.unit = 'file'
-                       AND EXISTS (SELECT 1 FROM works g
-                                   JOIN work_assets wa ON wa.work_id = g.id
-                                   JOIN assets a ON a.id = wa.asset_id
-                                   WHERE g.root_id = works.root_id AND g.last_scan_id = $scan AND g.unit = 'group'
-                                     AND a.path_key = works.path_key))
-                   -- 逆向き: 束の作品が 1 つずつの作品に分かれた（形式をやめた など）
-                   OR (works.unit = 'group'
-                       AND EXISTS (SELECT 1 FROM work_assets wa
-                                   JOIN assets a ON a.id = wa.asset_id
-                                   JOIN works c ON c.root_id = works.root_id AND c.path_key = a.path_key AND c.last_scan_id = $scan
-                                   WHERE wa.work_id = works.id)))
+            WHERE id = $id
               AND favorite = 0
               AND NOT EXISTS (SELECT 1 FROM work_tags WHERE work_id = works.id)
               AND NOT EXISTS (SELECT 1 FROM field_locks WHERE work_id = works.id)
               AND NOT EXISTS (SELECT 1 FROM game_settings WHERE work_id = works.id)
               AND NOT EXISTS (SELECT 1 FROM work_facts WHERE work_id = works.id AND pattern = 'manual');
-            -- 外した作品の名前の履歴も消す
-            DELETE FROM name_history WHERE NOT EXISTS (SELECT 1 FROM works WHERE works.id = name_history.work_id);
             """);
-        command.Parameters.AddWithValue("$root", rootId);
-        command.Parameters.AddWithValue("$scan", scanId);
-        command.ExecuteNonQuery();
+        var pId = delete.Parameters.Add("$id", SqliteType.Text);
+        foreach (var id in FindAbsorbedWorks(connection, transaction, rootId, scanId))
+        {
+            pId.Value = id;
+            delete.ExecuteNonQuery();
+        }
+        // 外した作品の名前の履歴も消す（ほかの操作で外した作品の分も、従来どおりここでまとめて消す）
+        using var forget = Command(connection, transaction,
+            "DELETE FROM name_history WHERE NOT EXISTS (SELECT 1 FROM works WHERE works.id = name_history.work_id);");
+        forget.ExecuteNonQuery();
     }
 
     private static int MarkUnseenMissing(SqliteConnection connection, SqliteTransaction transaction, string table, string rootId,
@@ -671,14 +730,20 @@ public sealed class CatalogStore(CatalogDatabase database)
     public int ApplyAutoTags(IReadOnlyDictionary<string, IReadOnlyList<string>> tagsByWork)
     {
         using var connection = database.Open();
-        var applied = new HashSet<(string, string)>();
-        using (var read = Command(connection, null, "SELECT work_id, tag_key FROM auto_tags;"))
-        using (var rows = read.ExecuteReader())
-        {
-            while (rows.Read())
-                applied.Add((rows.GetString(0), rows.GetString(1)));
-        }
         using var transaction = connection.BeginTransaction();
+        // v0.53.3: 付けたことのある名前は、その作品の分だけ読む（以前は毎回すべての作品の分を読み、AI のタグが増えるほど遅くなっていた）
+        var applied = new HashSet<(string, string)>();
+        using (var read = Command(connection, transaction, "SELECT tag_key FROM auto_tags WHERE work_id = $work;"))
+        {
+            var pReadWork = read.Parameters.Add("$work", SqliteType.Text);
+            foreach (var workId in tagsByWork.Keys)
+            {
+                pReadWork.Value = workId;
+                using var rows = read.ExecuteReader();
+                while (rows.Read())
+                    applied.Add((workId, rows.GetString(0)));
+            }
+        }
         using var alias = Command(connection, transaction, "SELECT tag_id FROM tag_aliases WHERE alias_key = $key;");
         var pAlias = alias.Parameters.Add("$key", SqliteType.Text);
         using var upsert = Command(connection, transaction, """

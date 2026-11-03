@@ -199,14 +199,17 @@ public sealed partial class ShellViewModel
         // 進み具合は遅れて届くことがあるので、終わりの知らせのあとには書かない
         var progressGate = new object();
         var finished = false;
-        var progress = new Progress<int>(done =>
+        var progress = new Progress<(int Done, bool Waiting)>(state =>
         {
             lock (progressGate)
             {
                 if (!finished)
-                    StatusText = $"AI でタグを付けています… {done:N0} / {works.Count:N0}";
+                    StatusText = state.Waiting
+                        ? $"AI のタグを保存するのを待っています（ライブラリが使用中・走査中など）… {state.Done:N0} / {works.Count:N0}"
+                        : $"AI でタグを付けています… {state.Done:N0} / {works.Count:N0}";
             }
         });
+        IProgress<(int Done, bool Waiting)> report = progress;
         var (done, added, failed) = (0, 0, 0);
         string? error = null;
         string? saveError = null;
@@ -233,15 +236,16 @@ public sealed partial class ShellViewModel
                         firstFailure ??= $"{Path.GetFileName(work.SourcePath)}: {ex.Message}";
                     }
                     done++;
+                    var waitingAt = done; // v0.53.3: 保存を待っている間は、待っていると出す（「1 / 1」のまま止まって見えていた）
                     if (pending.Count >= AiTagBatch)
                     {
-                        added += SaveAiTags(pending, cancel);
+                        added += SaveAiTags(pending, cancel, () => report.Report((waitingAt, true)));
                         pending.Clear();
                     }
-                    ((IProgress<int>)progress).Report(done);
+                    report.Report((done, false));
                 }
                 if (pending.Count > 0)
-                    added += SaveAiTags(pending, cancel);
+                    added += SaveAiTags(pending, cancel, () => report.Report((done, true)));
                 return (done, added, failed);
             });
         }
@@ -279,9 +283,11 @@ public sealed partial class ShellViewModel
     /// 付けたタグを保存する。DB が使用中（走査の書き込み中など）なら、空くまで 1 秒ずつ待ってやりなおす（v0.53.2: 起動時の走査し直しと
     /// 重なると「database is locked」でアプリが落ちていた）。待ちきれない・止めたときは SqliteException のまま返す。
     /// </summary>
-    private int SaveAiTags(IReadOnlyDictionary<string, IReadOnlyList<string>> tags, CancellationToken cancel)
+    private int SaveAiTags(IReadOnlyDictionary<string, IReadOnlyList<string>> tags, CancellationToken cancel, Action? waiting = null)
     {
         var deadline = DateTime.UtcNow + AiSaveWaitLimit;
+        // SQLite は使用中だと中で最大 30 秒ほど待ってから例外にするので、2 秒を超えたら待っていると出す（v0.53.3）
+        using var slow = waiting is null ? null : new Timer(_ => waiting(), null, TimeSpan.FromSeconds(2), Timeout.InfiniteTimeSpan);
         while (true)
         {
             try
@@ -289,9 +295,15 @@ public sealed partial class ShellViewModel
                 return _library.ApplyAiTags(tags);
             }
             catch (Microsoft.Data.Sqlite.SqliteException ex) when (IsDatabaseBusy(ex) && DateTime.UtcNow < deadline
-                && !cancel.WaitHandle.WaitOne(TimeSpan.FromSeconds(1)))
+                && Notify(waiting) && !cancel.WaitHandle.WaitOne(TimeSpan.FromSeconds(1)))
             {
             }
+        }
+
+        static bool Notify(Action? waiting)
+        {
+            waiting?.Invoke();
+            return true;
         }
     }
 

@@ -89,6 +89,56 @@ public sealed class CatalogStoreTests : IDisposable
         Assert.Equal(Availability.Online, works["作品"].Availability);
     }
 
+    private static WorkCandidate Bundle(string path, WorkUnit unit, params string[] files) =>
+        new(path, unit, MediaKind.Manga, path, "束", false,
+            [.. files.Select((f, i) => new CandidateAsset(f, 100, DateTime.UtcNow, AssetRole.Image, i))]);
+
+    [Fact]
+    public void FolderWorkSplitIntoFiles_IsRemoved()
+    {
+        // 逆向き: フォルダーの作品が中の 1 つずつの作品に分かれた（音楽フォルダーにした など）
+        _store.ApplyScan(_rootId, [Bundle("集", WorkUnit.Folder, @"集\a.mp4", @"集\b.mp4"), Bundle("集X", WorkUnit.Folder, @"集X\c.mp4")], [], DateTime.UtcNow);
+
+        _store.ApplyScan(_rootId, [Video(@"集\a.mp4"), Video(@"集\b.mp4")], [], DateTime.UtcNow);
+
+        var works = _store.ListWorks().ToDictionary(w => w.SourcePath);
+        Assert.False(works.ContainsKey("集"));
+        Assert.Equal(Availability.Missing, works["集X"].Availability); // 名前が似ているだけの別の場所
+    }
+
+    [Fact]
+    public void FilesJoinedIntoAGroup_AndGroupSplitBack_AreRemoved()
+    {
+        // ファイルの束（v0.44.0）: 1 つずつだったファイルが束の作品に入った
+        _store.ApplyScan(_rootId, [Video(@"投稿\p1.png"), Video(@"投稿\p2.png"), Video(@"別\q.png")], [], DateTime.UtcNow);
+        _store.ApplyScan(_rootId, [Bundle(@"投稿\束", WorkUnit.Group, @"投稿\p1.png", @"投稿\p2.png"), Video(@"別\q.png")], [], DateTime.UtcNow);
+
+        var works = _store.ListWorks().ToDictionary(w => w.SourcePath);
+        Assert.False(works.ContainsKey(@"投稿\p1.png"));
+        Assert.False(works.ContainsKey(@"投稿\p2.png"));
+        Assert.Equal(Availability.Online, works[@"別\q.png"].Availability);
+
+        // 逆向き: 束の作品が 1 つずつの作品に分かれた（形式をやめた など）
+        _store.ApplyScan(_rootId, [Video(@"投稿\p1.png"), Video(@"投稿\p2.png"), Video(@"別\q.png")], [], DateTime.UtcNow);
+        Assert.DoesNotContain(_store.ListWorks(), w => w.SourcePath == @"投稿\束");
+    }
+
+    [Fact]
+    public void Rescan_OfALargeRootWithManyMissingWorks_IsFast()
+    {
+        // v0.53.3: 外す作品を探す SQL が「見えなかった作品 × ルートの全作品」を突き合わせていて、
+        // 数万件のルートで走査が何十分も終わらず、その間 AI のタグなどの保存も待たされていた
+        var all = Enumerable.Range(0, 20_000).Select(i => Video($@"d{i % 200}\f{i}.mp4")).ToList();
+        _store.ApplyScan(_rootId, all, [], DateTime.UtcNow);
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var summary = _store.ApplyScan(_rootId, all.Take(15_000).ToList(), [], DateTime.UtcNow);
+        watch.Stop();
+
+        Assert.Equal(5_000, summary.Missing);
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(30), $"走査の保存に {watch.Elapsed.TotalSeconds:N1} 秒かかった");
+    }
+
     [Fact]
     public void UnreadableFolder_DoesNotMarkWorksMissing()
     {
