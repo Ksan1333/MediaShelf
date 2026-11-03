@@ -1,23 +1,63 @@
+using System.Collections.ObjectModel;
 using System.Windows;
+using System.Windows.Controls;
 using MediaShelf.App.Services;
+using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Model;
 
 namespace MediaShelf.App.Views;
 
-/// <summary>メディアの名前とアイコン（v0.54.0）。validate が理由を返す間は決められない。</summary>
+/// <summary>
+/// メディアの編集（v0.54.0 名前とアイコン。v0.55.0 開き方・対象フォルダー・拡張子・まとめ方・絵文字のアイコン）。
+/// validate が理由を返す間は決められない。重なりの警告・タグの引き継ぎの確認は決めたあとにアプリが出す。
+/// </summary>
 public partial class MediaDialog : Window
 {
+    public sealed record Choice<T>(T Value, string Label);
+
+    public sealed class FolderEntry(MediaFolder folder, string text)
+    {
+        public MediaFolder Folder { get; } = folder;
+        public string Text { get; } = text;
+    }
+
+    public sealed class ExtensionEntry(string name, bool isChecked)
+    {
+        public string Name { get; } = name;
+        public bool IsChecked { get; set; } = isChecked;
+    }
+
+    private static readonly IReadOnlyList<Choice<MediaKind>> OpenAsChoices =
+    [
+        new(MediaKind.Image, "画像ビューア"), new(MediaKind.Video, "動画プレイヤー"), new(MediaKind.Manga, "読む（ドキュメント）"),
+        new(MediaKind.Audio, "音声プレイヤー"), new(MediaKind.Game, "起動（ゲーム）"),
+    ];
+
+    private static readonly IReadOnlyList<Choice<int>> DepthChoices =
+        [new(FolderGrouping.Leaf, "いちばん下のフォルダーごと"), .. Enumerable.Range(1, 5).Select(n => new Choice<int>(n, $"{n} 階層目"))];
+
     private readonly Func<MediaEditRequest, string?> _validate;
     private readonly MediaEditRequest? _defaults;
-    private readonly bool _loaded;
+    private readonly MediaEditOptions? _options;
+    private readonly ObservableCollection<FolderEntry> _folders = [];
+    private List<ExtensionEntry> _extensions = [];
+    private bool _loaded;
 
-    public MediaDialog(string heading, MediaEditRequest initial, MediaEditRequest? defaults, Func<MediaEditRequest, string?> validate)
+    public MediaDialog(string heading, MediaEditRequest initial, MediaEditRequest? defaults, Func<MediaEditRequest, string?> validate,
+        MediaEditOptions? options = null)
     {
         InitializeComponent();
         _validate = validate;
         _defaults = defaults;
+        _options = options;
         Heading.Text = heading;
         IconBox.ItemsSource = MediaIcons.All;
+        OpenAsBox.ItemsSource = OpenAsChoices;
+        OpenAsBox.IsEnabled = options?.CanChooseOpenAs == true;
+        OpenAsHint.Visibility = OpenAsBox.IsEnabled ? Visibility.Collapsed : Visibility.Visible;
+        DepthBox.ItemsSource = DepthChoices;
+        FolderList.ItemsSource = _folders;
+        AddFolderButton.Visibility = options is null ? Visibility.Collapsed : Visibility.Visible;
         Show(initial);
         DefaultsButton.Visibility = defaults is null ? Visibility.Collapsed : Visibility.Visible;
         _loaded = true;
@@ -25,12 +65,56 @@ public partial class MediaDialog : Window
         Loaded += (_, _) => NameBox.Focus();
     }
 
-    public MediaEditRequest Value => new(NameBox.Text, (IconBox.SelectedItem as MediaIcons.Icon)?.Key ?? "");
+    public MediaEditRequest Value
+    {
+        get
+        {
+            var icon = EmojiBox.Text.Trim() is { Length: > 0 } emoji ? emoji : (IconBox.SelectedItem as MediaIcons.Icon)?.Key ?? "";
+            var others = OtherExtensionsBox.Text.Split([' ', ',', '、', '，', ';', '\t'], StringSplitOptions.RemoveEmptyEntries);
+            var extensions = _extensions.Where(e => e.IsChecked).Select(e => e.Name)
+                .Concat(others.Select(o => MediaExtensions.Normalize(o) ?? o))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            var rules = (FolderCheck.IsChecked == true ? GroupingRules.Folder : GroupingRules.None)
+                | (NumberedCheck.IsChecked == true ? GroupingRules.NumberedNames : GroupingRules.None)
+                | (SiblingsCheck.IsChecked == true ? GroupingRules.ExtensionSiblings : GroupingRules.None);
+            var depth = rules.HasFlag(GroupingRules.Folder) && DepthBox.SelectedItem is Choice<int> d ? d.Value : FolderGrouping.Leaf;
+            return new MediaEditRequest(NameBox.Text, icon,
+                (OpenAsBox.SelectedItem as Choice<MediaKind>)?.Value ?? MediaKind.Image,
+                extensions, _folders.Select(f => f.Folder).ToList(),
+                rules == GroupingRules.None ? null : new FolderGrouping(rules, depth));
+        }
+    }
 
     private void Show(MediaEditRequest value)
     {
+        var wasLoaded = _loaded;
+        _loaded = false;
         NameBox.Text = value.Name;
         IconBox.SelectedItem = MediaIcons.All.FirstOrDefault(i => i.Key == value.Icon);
+        EmojiBox.Text = MediaIcons.IsEmoji(value.Icon) ? value.Icon : "";
+        OpenAsBox.SelectedItem = OpenAsChoices.FirstOrDefault(c => c.Value == value.OpenAs) ?? OpenAsChoices[0];
+        _folders.Clear();
+        foreach (var folder in value.Folders ?? [])
+            _folders.Add(new FolderEntry(folder, _options?.DescribeFolder(folder) ?? folder.RelativePath));
+        ShowExtensions(value.OpenAs, value.Extensions ?? []);
+        var grouping = value.Grouping;
+        FolderCheck.IsChecked = grouping?.Has(GroupingRules.Folder) == true;
+        NumberedCheck.IsChecked = grouping?.Has(GroupingRules.NumberedNames) == true;
+        SiblingsCheck.IsChecked = grouping?.Has(GroupingRules.ExtensionSiblings) == true;
+        DepthBox.SelectedItem = DepthChoices.FirstOrDefault(c => c.Value == (grouping?.Depth ?? FolderGrouping.Leaf)) ?? DepthChoices[0];
+        _loaded = wasLoaded;
+        Refresh();
+    }
+
+    /// <summary>開き方の候補をチェックで並べ、候補にない拡張子は「その他の拡張子」に書く。</summary>
+    private void ShowExtensions(MediaKind openAs, IReadOnlyList<string> selected)
+    {
+        var candidates = MediaExtensions.CandidatesOf(openAs);
+        var chosen = selected.Select(e => MediaExtensions.Normalize(e) ?? e).ToList();
+        _extensions = candidates.Select(c => new ExtensionEntry(c, chosen.Contains(c))).ToList();
+        ExtensionList.ItemsSource = _extensions;
+        OtherExtensionsBox.Text = string.Join(", ", chosen.Where(c => !candidates.Contains(c)));
     }
 
     private void OnChanged(object sender, RoutedEventArgs e)
@@ -39,12 +123,62 @@ public partial class MediaDialog : Window
             Refresh();
     }
 
+    private void OnIconPicked(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loaded && IconBox.SelectedItem is not null && EmojiBox.Text.Length > 0)
+            EmojiBox.Text = "";
+        OnChanged(sender, e);
+    }
+
+    private void OnEmojiChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_loaded && EmojiBox.Text.Trim().Length > 0)
+            IconBox.SelectedItem = null;
+        OnChanged(sender, e);
+    }
+
+    private void OnOpenAsPicked(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_loaded || OpenAsBox.SelectedItem is not Choice<MediaKind> choice)
+            return;
+        // 開き方を変えたら、その開き方の候補をすべてチェックし直す（書いた「その他」は残す）
+        var others = OtherExtensionsBox.Text;
+        ShowExtensions(choice.Value, MediaExtensions.CandidatesOf(choice.Value));
+        OtherExtensionsBox.Text = others;
+        Refresh();
+    }
+
+    private void OnGroupingChanged(object sender, RoutedEventArgs e) => OnChanged(sender, e);
+
+    private void OnAddFolder(object sender, RoutedEventArgs e)
+    {
+        if (_options?.PickFolder() is not { } folder || _folders.Any(f => f.Folder == folder))
+            return;
+        _folders.Add(new FolderEntry(folder, _options.DescribeFolder(folder)));
+        Refresh();
+    }
+
+    private void OnRemoveFolder(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.Tag is MediaFolder folder && _folders.FirstOrDefault(f => f.Folder == folder) is { } entry)
+        {
+            _folders.Remove(entry);
+            Refresh();
+        }
+    }
+
     private void Refresh()
     {
-        var error = _validate(Value);
-        ErrorText.Text = error ?? $"左の一覧に「{Value.Name.Trim()}」と出します";
+        var value = Value;
+        var error = _validate(value);
+        ErrorText.Text = error ?? (value.Folders is { Count: > 0 }
+            ? $"左の一覧に「{value.Name.Trim()}」と出します。まとめ方: {value.Grouping?.Describe() ?? FolderGrouping.Auto.Describe()}"
+            : $"左の一覧に「{value.Name.Trim()}」と出します（対象フォルダーがないので、まだ何も出ません）");
         ErrorText.Foreground = (System.Windows.Media.Brush)FindResource(error is null ? "Accent2Brush" : "DangerBrush");
         OkButton.IsEnabled = error is null;
+        NoFolderText.Visibility = _folders.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        DepthPanel.IsEnabled = FolderCheck.IsChecked == true;
+        DepthPanel.Opacity = DepthPanel.IsEnabled ? 1 : 0.5;
     }
 
     private void OnDefaults(object sender, RoutedEventArgs e)

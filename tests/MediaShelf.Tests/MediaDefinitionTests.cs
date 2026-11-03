@@ -61,9 +61,9 @@ public sealed class MediaDefinitionTests : IDisposable
     {
         Library();
         var media = _library.GetMediaDefinitions();
-        Assert.Equal(["動画", "ドキュメント", "音声", "ゲーム", "画像"], media.Select(m => m.Name)); // D1・D2・D5
-        Assert.Equal([BuiltinMedia.Video, BuiltinMedia.Document, BuiltinMedia.Audio, BuiltinMedia.Game, BuiltinMedia.Image], media.Select(m => m.BuiltinKey));
-        Assert.Equal([MediaKind.Video, MediaKind.Manga, MediaKind.Audio, MediaKind.Game, MediaKind.Image], media.Select(m => m.OpenAs));
+        Assert.Equal(["画像", "動画", "ドキュメント", "音声", "ゲーム"], media.Select(m => m.Name)); // D1・D2・D5。並びは 2026-11-04 ユーザー指定（v0.55.0）
+        Assert.Equal([BuiltinMedia.Image, BuiltinMedia.Video, BuiltinMedia.Document, BuiltinMedia.Audio, BuiltinMedia.Game], media.Select(m => m.BuiltinKey));
+        Assert.Equal([MediaKind.Image, MediaKind.Video, MediaKind.Manga, MediaKind.Audio, MediaKind.Game], media.Select(m => m.OpenAs));
         var rootId = _library.GetRoots().Single().Root.Id;
         Assert.All(media, m => Assert.Equal([new MediaFolder(rootId, "")], m.Folders)); // 足したルートは基本メディアの対象にも入る（§6.4）
 
@@ -133,10 +133,10 @@ public sealed class MediaDefinitionTests : IDisposable
 
         var shell = Shell();
 
-        Assert.Equal(["すべて", "動画", "画像"], Shown(shell));
+        Assert.Equal(["すべて", "画像", "動画"], Shown(shell));
         Assert.Null(new ViewSettingsStore(SettingsPath).Load().LibraryItems);
-        Assert.Equal([false, true, true, true, false], _library.GetMediaDefinitions().Select(m => m.Hidden));
-        Assert.Equal(["すべて", "動画", "画像"], Shown(Shell())); // 次の起動でも同じ
+        Assert.Equal([false, false, true, true, true], _library.GetMediaDefinitions().Select(m => m.Hidden));
+        Assert.Equal(["すべて", "画像", "動画"], Shown(Shell())); // 次の起動でも同じ
     }
 
     [Fact]
@@ -146,18 +146,18 @@ public sealed class MediaDefinitionTests : IDisposable
         var shell = Shell();
         shell.Reload();
         shell.MediaRows.Single(r => r.Name == "画像").IsShown = true;
-        Assert.Equal(["すべて", "動画", "ドキュメント", "音声", "画像"], Shown(shell));
+        Assert.Equal(["すべて", "画像", "動画", "ドキュメント", "音声"], Shown(shell));
 
         shell.SelectedNav = shell.NavItems.Single(n => n.Label == "動画");
         shell.MediaRows.Single(r => r.Name == "動画").IsShown = false;
 
         Assert.Equal("すべて", shell.SelectedNav.Label);
-        Assert.Equal(["すべて", "ドキュメント", "音声", "画像"], Shown(shell));
-        Assert.Equal(["すべて", "ドキュメント", "音声", "画像"], Shown(Shell()));
+        Assert.Equal(["すべて", "画像", "ドキュメント", "音声"], Shown(shell));
+        Assert.Equal(["すべて", "画像", "ドキュメント", "音声"], Shown(Shell()));
     }
 
     [Fact]
-    public void Renaming_KeepsTheWorksTheSettingAndTheOrder()
+    public void Renaming_KeepsTheWorksTheSettingAndTheOrder() => OnUi(async () =>
     {
         // D8: 基本メディアも名前を変えられる（例: ドキュメント → 漫画）
         Library();
@@ -166,7 +166,7 @@ public sealed class MediaDefinitionTests : IDisposable
         shell.Reload();
         shell.SelectedNav = shell.NavItems.Single(n => n.Label == "ドキュメント");
 
-        shell.EditMediaCommand.Execute(shell.MediaRows.Single(r => r.Name == "ドキュメント"));
+        await shell.EditMediaCommand.ExecuteAsync(shell.MediaRows.Single(r => r.Name == "ドキュメント"));
 
         Assert.Equal(("ドキュメント", "book"), (dialogs.LastDefaults!.Name, dialogs.LastDefaults.Icon)); // 「既定に戻す」の値
         Assert.Equal(["すべて", "動画", "漫画", "音声"], Shown(shell));
@@ -178,7 +178,7 @@ public sealed class MediaDefinitionTests : IDisposable
         again.Reload();
         Assert.Equal(["すべて", "動画", "漫画", "音声"], Shown(again));
         Assert.Equal(BuiltinMedia.Document, _library.GetMediaDefinitions().Single(m => m.Name == "漫画").BuiltinKey);
-    }
+    });
 
     [Fact]
     public void Names_MustBeUniqueAndNotEmpty()
@@ -208,7 +208,7 @@ public sealed class MediaDefinitionTests : IDisposable
         shell.MoveMediaUpCommand.Execute(shell.MediaRows.Single(r => r.Name == "音声"));
         shell.MoveMediaDownCommand.Execute(shell.MediaRows.Single(r => r.Name == "動画"));
 
-        Assert.Equal(["音声", "動画", "ドキュメント", "ゲーム", "画像"], shell.MediaRows.Select(r => r.Name));
+        Assert.Equal(["画像", "音声", "動画", "ドキュメント", "ゲーム"], shell.MediaRows.Select(r => r.Name));
         Assert.Equal(["すべて", "音声", "動画", "ドキュメント"], Shown(shell));
         Assert.Equal(["すべて", "音声", "動画", "ドキュメント"], Shown(Shell()));
     }
@@ -220,10 +220,10 @@ public sealed class MediaDefinitionTests : IDisposable
         var shell = Shell();
         shell.Reload();
         shell.AddSidebarItem(new SidebarEntry(ShellViewModel.NewSidebarId(), "架空の棚", Kinds: [MediaKind.Video]));
-        shell.MoveMediaUpCommand.Execute(shell.MediaRows.Single(r => r.Name == "画像"));
+        shell.MoveMediaDownCommand.Execute(shell.MediaRows.Single(r => r.Name == "動画"));
         shell.SetMediaShown(BuiltinMedia.Image, true);
 
-        Assert.Equal(["すべて", "動画", "ドキュメント", "音声", "画像", "架空の棚"], Shown(shell));
+        Assert.Equal(["すべて", "画像", "ドキュメント", "動画", "音声", "架空の棚"], Shown(shell));
     }
 
     [Fact]
@@ -235,6 +235,8 @@ public sealed class MediaDefinitionTests : IDisposable
         Assert.All(MediaIcons.All, i => Assert.InRange(i.Glyph[0], '\uE000', '\uF8FF')); // Segoe Fluent Icons の私用領域の字
         Assert.All(BuiltinMedia.Defaults, d => Assert.True(MediaIcons.IsKnown(d.Icon)));
     }
+
+    private static void OnUi(Func<Task> body) => UiThread.Run(body);
 
     private sealed class NullOpener : IFileOpener
     {
@@ -255,7 +257,8 @@ public sealed class MediaDefinitionTests : IDisposable
 
         public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText) => false;
 
-        public MediaEditRequest? EditMedia(string heading, MediaEditRequest initial, MediaEditRequest? defaults, Func<MediaEditRequest, string?> validate)
+        public MediaEditRequest? EditMedia(string heading, MediaEditRequest initial, MediaEditRequest? defaults, Func<MediaEditRequest, string?> validate,
+            MediaEditOptions? options = null)
         {
             LastDefaults = defaults;
             Assert.Null(Next is null ? null : validate(Next)); // 画面の検査を通る入力だけを渡す

@@ -26,6 +26,9 @@ public sealed record NavItem(string Section, string Label, string Glyph, Func<Wo
     /// <summary>メディアの定義の項目（v0.54.0）。名前は変えられるので、見分けるときは Media.Id を使う。</summary>
     public bool IsMedia => Media is not null;
 
+    /// <summary>アイコンが絵文字（D20。v0.55.0）。</summary>
+    public bool IsEmojiGlyph => Media?.IsEmojiIcon == true;
+
     /// <summary>設定で足した項目（v0.47.0。v0.46.0 の形式の画面を一般化）: 絞り方に合う作品だけを出す。</summary>
     public bool IsCustom => Custom is not null;
 
@@ -102,9 +105,9 @@ public sealed partial class ShellViewModel : ObservableObject
         [
             new("", "ホーム", "", null, Description: "続きから・最近追加した作品・お気に入りを並べる予定です（P2 以降）。"),
             new("ライブラリ", "すべて", "", _ => true),
-            // v0.54.0: ここにメディアの定義（動画・ドキュメント・音声・ゲーム・画像…）を DB の並びで入れる（LoadMedia。D1: アニメは無い）
+            // v0.54.0: ここにメディアの定義（画像・動画・ドキュメント・音声・ゲーム…）を DB の並びで入れる（LoadMedia。D1: アニメは無い）
             new("整理", "受信箱", "", w => w.IsInInbox),
-            new("整理", "要確認", "", w => w.NeedsReview || w.Kind == MediaKind.Mixed),
+            new("整理", "要確認", "", w => w.NeedsReview || w.Kind == MediaKind.Mixed || !IsInAnyMedia(w)),
             new("整理", "フォルダー", "", _ => true, IsFolderBrowser: true),
             new("整理", "整理", "", null),
             new("整理", "一括命名", "", null),
@@ -794,6 +797,7 @@ public sealed partial class ShellViewModel : ObservableObject
         FolderFormatList = data.Formats;
         TagItems = data.Tags.Select(t => new TagItem(t)).ToList();
         _roots = data.Roots;
+        RefreshMediaRows(); // 対象フォルダーの表示はルートの名前を使う
         _allWorks = data.Works;
         _policies = data.Policies;
         _rowCache.Clear();

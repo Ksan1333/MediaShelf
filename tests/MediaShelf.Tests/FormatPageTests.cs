@@ -63,7 +63,7 @@ public sealed class FormatPageTests : IDisposable
         dialogs.Next = new SidebarItemRequest("ファン", null, [], FolderFormats.FanPostsId);
         shell.NewSidebarItemCommand.Execute(null);
         var labels = Labels(shell).ToList();
-        Assert.Equal(labels.IndexOf("画像") + 1, labels.IndexOf("ファン"));
+        Assert.Equal(labels.IndexOf("ゲーム") + 1, labels.IndexOf("ファン")); // メディアのいちばん下（v0.55.0 からゲームが最後）
         shell.SelectedNav = shell.NavItems.Single(n => n.Label == "ファン");
         Assert.Equal(2, shell.Works.Count);
         Assert.All(shell.Works, w => Assert.StartsWith(@"5_fan\", w.Work.SourcePath, StringComparison.Ordinal));

@@ -208,7 +208,8 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
         // 音楽フォルダー（受け継ぐ）の中の音声は、1 曲ずつの作品にする
         var policies = GetFolderPolicies();
         var candidates = WorkDetector.Detect(tree.Root, CreateNameParser(), path => policies.Resolve(root.Root.Id, path).IsMusic,
-            FormatTemplates(root.Root.Id, policies));
+            FormatTemplates(root.Root.Id, policies),
+            path => policies.Resolve(root.Root.Id, path) is { Grouping: { } grouping, GroupingFrom: { } from } ? new GroupingAt(grouping, from) : null);
         var unreadable = tree.Issues
             .Where(i => i.Code == ScanIssueCodes.DirectoryUnreadable)
             .Select(i => i.RelativePath)
@@ -262,6 +263,14 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
     public void UpdateMediaDefinition(string id, string name, string icon, bool hidden) => store.UpdateMediaDefinition(id, name, icon, hidden);
 
     public void SetMediaOrder(IReadOnlyList<string> ids) => store.SetMediaOrder(ids);
+
+    public MediaDefinition AddMediaDefinition(string name, string icon, MediaKind openAs, IReadOnlyList<string> extensions,
+        IReadOnlyList<MediaFolder> folders, FolderGrouping? grouping) => store.AddMediaDefinition(name, icon, openAs, extensions, folders, grouping);
+
+    public void SaveMediaDefinition(string id, string name, string icon, MediaKind openAs, IReadOnlyList<string> extensions,
+        IReadOnlyList<MediaFolder> folders, FolderGrouping? grouping) => store.SaveMediaDefinition(id, name, icon, openAs, extensions, folders, grouping);
+
+    public bool DeleteMediaDefinition(string id) => store.DeleteMediaDefinition(id);
 
     /// <summary>「AI:」のタグをまとめて外す（ids が null ならすべての作品）。覚えも消すので、もう一度付ければ付く。</summary>
     public int RemoveAiTags(IReadOnlyCollection<string>? ids = null) => store.RemoveTagsOfAxis(AiTagging.AiTagNames.Axis, ids);

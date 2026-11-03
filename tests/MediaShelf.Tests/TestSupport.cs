@@ -67,3 +67,27 @@ internal sealed class FakeVolumeCatalog : IVolumeCatalog
         Volumes.Add(new VolumeInfo(volumeId, 1234, "TEST", mountPath.TrimEnd('\\') + "\\"));
     }
 }
+
+/// <summary>
+/// アプリと同じく、画面のスレッド（await のあとも同じスレッドに戻る）で動かす（v0.55.0。FormatPageTests と同じ作り）。
+/// 左の一覧などの CollectionView は、作ったスレッドでしか変えられない。
+/// </summary>
+internal static class UiThread
+{
+    public static void Run(Func<Task> body)
+    {
+        Exception? error = null;
+        var thread = new Thread(() =>
+        {
+            SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext());
+            var frame = new System.Windows.Threading.DispatcherFrame();
+            body().ContinueWith(t => { error = t.Exception?.GetBaseException(); frame.Continue = false; }, TaskScheduler.FromCurrentSynchronizationContext());
+            System.Windows.Threading.Dispatcher.PushFrame(frame);
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+        if (error is not null)
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error).Throw();
+    }
+}

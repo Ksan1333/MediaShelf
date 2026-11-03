@@ -14,12 +14,14 @@ public static partial class WorkDetector
 {
     /// <param name="isMusicFolder">ルートからの相対パスが音楽フォルダー（受け継ぐ）の中か。中の音声は 1 曲ずつの作品にする（v0.25.0）。</param>
     /// <param name="formatOf">ルートからの相対パスに効くフォルダーの形式の名前の型（形式がなければ null。v0.44.0）。</param>
+    /// <param name="groupingOf">ルートからの相対パスに効くまとめ方と、それを付けたフォルダー（なし・おまかせは null。v0.55.0）。</param>
     public static IReadOnlyList<WorkCandidate> Detect(ScannedDirectory root, NameParser? parser = null, Func<string, bool>? isMusicFolder = null,
-        Func<string, IReadOnlyList<Regex>?>? formatOf = null)
+        Func<string, IReadOnlyList<Regex>?>? formatOf = null, Func<string, GroupingAt?>? groupingOf = null)
     {
         parser ??= new NameParser();
         var output = new List<WorkCandidate>();
-        Visit(root, isRoot: true, output, isMusicFolder ?? (_ => false), formatOf ?? (_ => null));
+        var context = new VisitContext(isMusicFolder ?? (_ => false), formatOf ?? (_ => null), groupingOf ?? (_ => null));
+        Visit(root, isRoot: true, output, context);
         return output.Select(WithThumbnail).Select(work => WithNames(work, parser)).ToList();
     }
 
@@ -81,12 +83,18 @@ public static partial class WorkDetector
         };
     }
 
-    private static void Visit(ScannedDirectory dir, bool isRoot, List<WorkCandidate> output, Func<string, bool> isMusicFolder,
-        Func<string, IReadOnlyList<Regex>?> formatOf)
+    private sealed record VisitContext(Func<string, bool> IsMusicFolder, Func<string, IReadOnlyList<Regex>?> FormatOf, Func<string, GroupingAt?> GroupingOf);
+
+    private static void Visit(ScannedDirectory dir, bool isRoot, List<WorkCandidate> output, VisitContext context)
     {
         // ルートと分類用フォルダー（10_video / @inbox 等）は作品にしない。音楽フォルダーの中はフォルダーを作品にまとめない
-        var music = isMusicFolder(dir.RelativePath);
-        var templates = music ? null : formatOf(dir.RelativePath);
+        var music = context.IsMusicFolder(dir.RelativePath);
+        var templates = music ? null : context.FormatOf(dir.RelativePath);
+        if (!music && context.GroupingOf(dir.RelativePath) is { } grouping)
+        {
+            VisitGrouped(dir, grouping, output, context, templates);
+            return;
+        }
         var canBeWork = !isRoot && !music && !CategoryFolderPattern().IsMatch(dir.Name);
         if (canBeWork && (TryFolderWork(dir) ?? (templates is null ? null : TryPostFolder(dir, templates))) is { } work)
         {
@@ -96,7 +104,80 @@ public static partial class WorkDetector
 
         AddFileWorks(dir, output, music, templates);
         foreach (var sub in dir.Directories)
-            Visit(sub, isRoot: false, output, isMusicFolder, formatOf);
+            Visit(sub, isRoot: false, output, context);
+    }
+
+    public const string GroupedFolderReason = "まとめ方: フォルダー 1 つ";
+
+    public const string GroupedLeafReason = "まとめ方: いちばん下のフォルダー";
+
+    public const string GroupedNumberedReason = "まとめ方: 番号だけ違う名前";
+
+    /// <summary>「名前＋番号」の既定の型（まとめ方の「番号だけ違う」で、フォルダーに形式がないとき）。</summary>
+    private static readonly IReadOnlyList<Regex> DefaultNumbered =
+        new[] { $"{FolderFormats.TitleToken}_{FolderFormats.NumberToken}", $"{FolderFormats.TitleToken} {FolderFormats.NumberToken}",
+            $"{FolderFormats.TitleToken}-{FolderFormats.NumberToken}" }
+        .Select(FolderFormats.Compile).OfType<Regex>().ToList();
+
+    /// <summary>
+    /// まとめ方の付いたフォルダーの中（v0.55.0。設計 §6.3。D16・D17）。今の判定（作品フォルダーの見分けなど）は使わず、チェックを上から順に当てる。
+    /// 1. フォルダーが同じ: 付けたフォルダーから Depth 階層目（いちばん下なら、下にフォルダーのないフォルダー）を 1 作品。中のフォルダーの中身も含める。
+    /// 2. 番号だけ違う名前: 形式の名前の型（なければ「名前_番号」など）に合う 2 つ以上のファイルを 1 作品。
+    /// 3. 拡張子だけ違う名前: 主なファイルと、同じ名前の字幕・情報・画像を 1 作品（チェックがなければ 1 つずつ）。
+    /// 4. 残りはファイル 1 つで 1 作品。
+    /// </summary>
+    private static void VisitGrouped(ScannedDirectory dir, GroupingAt at, List<WorkCandidate> output, VisitContext context,
+        IReadOnlyList<Regex>? templates)
+    {
+        var grouping = at.Grouping;
+        var level = Level(dir.RelativePath) - Level(at.From);
+        if (grouping.Has(GroupingRules.Folder) && level >= 1
+            && (grouping.Depth == FolderGrouping.Leaf ? dir.Directories.Count == 0 : level == grouping.Depth))
+        {
+            var files = new List<ScannedFile>();
+            CollectFiles(dir, files);
+            if (files.Count > 0)
+            {
+                files.Sort((a, b) => NaturalStringComparer.Instance.Compare(a.RelativePath, b.RelativePath));
+                var assets = files.Select((f, i) => ToAsset(f, FolderRole(f), i)).ToList();
+                output.Add(new WorkCandidate(dir.RelativePath, WorkUnit.Folder, GroupedKind(files), dir.Name,
+                    grouping.Depth == FolderGrouping.Leaf ? GroupedLeafReason : GroupedFolderReason, false, assets));
+            }
+            return;
+        }
+
+        var consumed = new HashSet<ScannedFile>();
+        if (grouping.Has(GroupingRules.NumberedNames))
+            consumed.UnionWith(AddGroupWorks(dir, output, templates ?? DefaultNumbered, minimum: templates is null ? 2 : 1));
+        AddFileWorks(dir, output, music: false, templates: null, consumed, sidecars: grouping.Has(GroupingRules.ExtensionSiblings));
+        foreach (var sub in dir.Directories)
+            Visit(sub, isRoot: false, output, context);
+    }
+
+    private static int Level(string relativePath)
+    {
+        var trimmed = relativePath.Replace('/', '\\').Trim('\\');
+        return trimmed.Length == 0 ? 0 : trimmed.Count(c => c == '\\') + 1;
+    }
+
+    /// <summary>
+    /// まとめ方で作ったフォルダーの作品の種類（中の主なファイルでいちばん多いもの）。EXE があればゲーム。
+    /// 画像だけのフォルダーは画像（D19。画像ビューアで続けて見る）、ZIP・PDF が多ければドキュメント。
+    /// </summary>
+    private static MediaKind GroupedKind(IReadOnlyList<ScannedFile> files)
+    {
+        if (files.Any(f => f.Category == FileCategory.Executable))
+            return MediaKind.Game;
+        var counts = new (MediaKind Kind, int Count)[]
+        {
+            (MediaKind.Image, files.Count(f => f.Category == FileCategory.Image)),
+            (MediaKind.Video, files.Count(f => f.Category == FileCategory.Video)),
+            (MediaKind.Manga, files.Count(f => f.Category is FileCategory.Archive or FileCategory.Pdf)),
+            (MediaKind.Audio, files.Count(f => f.Category == FileCategory.Audio)),
+            (MediaKind.Game, files.Count(f => f.Category == FileCategory.Flash)),
+        };
+        var best = counts.MaxBy(c => c.Count);
+        return best.Count > 0 ? best.Kind : MediaKind.Mixed;
     }
 
     public const string PostFolderReason = "投稿のフォルダー（フォルダーの形式）";
@@ -135,7 +216,8 @@ public static partial class WorkDetector
     /// 名前の型に合うファイルを、番号を除いた名前（束の名前）ごとに 1 作品にする。束の名前と同じ名前のファイル（説明の txt など）も束に入れる。
     /// 同じフォルダーに束の名前と同じ名前のフォルダー・ファイルがあれば束ねない（パスが重なるため）。束ねたファイルを返す。
     /// </summary>
-    private static IEnumerable<ScannedFile> AddGroupWorks(ScannedDirectory dir, List<WorkCandidate> output, IReadOnlyList<Regex> templates)
+    private static IEnumerable<ScannedFile> AddGroupWorks(ScannedDirectory dir, List<WorkCandidate> output, IReadOnlyList<Regex> templates,
+        int minimum = 1)
     {
         var groups = new Dictionary<string, List<ScannedFile>>(StringComparer.OrdinalIgnoreCase);
         var unmatched = new List<ScannedFile>();
@@ -162,11 +244,12 @@ public static partial class WorkDetector
         var grouped = new List<ScannedFile>();
         foreach (var (key, list) in groups)
         {
-            if (taken.Contains(key))
+            if (taken.Contains(key) || list.Count < minimum)
                 continue;
             list.Sort((a, b) => NaturalStringComparer.Instance.Compare(a.Name, b.Name));
             var assets = list.Select((f, i) => ToAsset(f, FolderRole(f), i)).ToList();
-            output.Add(new WorkCandidate(Path.Combine(dir.RelativePath, key), WorkUnit.Group, PostKind(list), key, PostGroupReason, false, assets));
+            output.Add(new WorkCandidate(Path.Combine(dir.RelativePath, key), WorkUnit.Group, PostKind(list), key,
+                minimum > 1 ? GroupedNumberedReason : PostGroupReason, false, assets));
             grouped.AddRange(list);
         }
         return grouped;
@@ -304,24 +387,25 @@ public static partial class WorkDetector
 
     public const string MusicTrackReason = "音楽フォルダーの曲";
 
-    private static void AddFileWorks(ScannedDirectory dir, List<WorkCandidate> output, bool music, IReadOnlyList<Regex>? templates)
+    private static void AddFileWorks(ScannedDirectory dir, List<WorkCandidate> output, bool music, IReadOnlyList<Regex>? templates,
+        HashSet<ScannedFile>? consumed = null, bool sidecars = true)
     {
-        var consumed = new HashSet<ScannedFile>();
+        consumed ??= [];
         if (templates is not null)
             consumed.UnionWith(AddGroupWorks(dir, output, templates));
         foreach (var primary in dir.Files.Where(f => !consumed.Contains(f)).Where(f => f.Category is FileCategory.Video or FileCategory.Audio or FileCategory.Archive or FileCategory.Pdf or FileCategory.Flash))
         {
             var stem = Path.GetFileNameWithoutExtension(primary.Name);
-            var sidecars = dir.Files
-                .Where(f => f != primary && f.Category is FileCategory.Subtitle or FileCategory.Metadata or FileCategory.Image && IsSidecarOf(f.Name, stem))
+            var siblings = !sidecars ? new List<ScannedFile>() : dir.Files
+                .Where(f => f != primary && !consumed.Contains(f) && f.Category is FileCategory.Subtitle or FileCategory.Metadata or FileCategory.Image && IsSidecarOf(f.Name, stem))
                 .ToList();
-            consumed.UnionWith(sidecars);
+            consumed.UnionWith(siblings);
 
             var (kind, role, reason, needsReview) = ClassifyPrimary(primary);
             if (music && primary.Category == FileCategory.Audio)
                 reason = MusicTrackReason;
             var assets = new List<CandidateAsset> { ToAsset(primary, role, 0) };
-            assets.AddRange(sidecars.Select((f, i) => ToAsset(f, f.Category switch
+            assets.AddRange(siblings.Select((f, i) => ToAsset(f, f.Category switch
             {
                 FileCategory.Subtitle => AssetRole.Subtitle,
                 FileCategory.Metadata => AssetRole.Metadata,
@@ -427,3 +511,5 @@ public static partial class WorkDetector
     [GeneratedRegex(@"^(?:cover|jacket|folder|表紙|ジャケット)", RegexOptions.IgnoreCase)]
     private static partial Regex CoverPattern();
 }
+/// <summary>フォルダーに効くまとめ方と、それを付けたフォルダー（ルートからの相対パス。深さはここから数える。v0.55.0）。</summary>
+public sealed record GroupingAt(FolderGrouping Grouping, string From);

@@ -101,9 +101,9 @@ public sealed class CatalogStore(CatalogDatabase database)
 
         using var upsertWork = Command(connection, transaction, """
             INSERT INTO works (id, root_id, source_path, path_key, unit, kind, title, needs_review, detect_reason,
-                               availability, size_bytes, created_at, updated_at, last_scan_id, thumb_path, thumb_mode)
+                               availability, size_bytes, created_at, updated_at, last_scan_id, thumb_path, thumb_mode, main_ext)
             VALUES ($id, $root, $path, $key, $unit, $kind, $title, $review, $reason, 'online', $size, $now, $now, $scan,
-                    $thumb, $thumbMode)
+                    $thumb, $thumbMode, $ext)
             ON CONFLICT (root_id, path_key) DO UPDATE SET
                 source_path   = excluded.source_path,
                 unit          = excluded.unit,
@@ -121,7 +121,8 @@ public sealed class CatalogStore(CatalogDatabase database)
                                      THEN excluded.updated_at ELSE works.updated_at END,
                 last_scan_id  = excluded.last_scan_id,
                 thumb_path    = excluded.thumb_path,
-                thumb_mode    = excluded.thumb_mode
+                thumb_mode    = excluded.thumb_mode,
+                main_ext      = excluded.main_ext
             RETURNING id;
             """);
         var pWorkId = upsertWork.Parameters.Add("$id", SqliteType.Text);
@@ -138,6 +139,7 @@ public sealed class CatalogStore(CatalogDatabase database)
         upsertWork.Parameters.AddWithValue("$scan", scanId);
         var pThumb = upsertWork.Parameters.Add("$thumb", SqliteType.Text);
         var pThumbMode = upsertWork.Parameters.Add("$thumbMode", SqliteType.Text);
+        var pExt = upsertWork.Parameters.Add("$ext", SqliteType.Text);
 
         using var upsertAsset = Command(connection, transaction, """
             INSERT INTO assets (id, root_id, relative_path, path_key, size_bytes, modified_at, availability, last_scan_id)
@@ -211,6 +213,7 @@ public sealed class CatalogStore(CatalogDatabase database)
             pWorkSize.Value = candidate.SizeBytes;
             pThumb.Value = (object?)candidate.ThumbnailPath ?? DBNull.Value;
             pThumbMode.Value = EnumText.ToText(candidate.ThumbnailMode);
+            pExt.Value = (object?)WorkExtension.Main(candidate.Kind, candidate.Unit, candidate.SourcePath, candidate.Assets) ?? DBNull.Value;
             var workId = (string)upsertWork.ExecuteScalar()!;
 
             pClearWork.Value = workId;
@@ -379,7 +382,9 @@ public sealed class CatalogStore(CatalogDatabase database)
               AND NOT EXISTS (SELECT 1 FROM work_facts WHERE work_id = works.id AND pattern = 'manual');
             """);
         var pId = delete.Parameters.Add("$id", SqliteType.Text);
-        foreach (var id in FindAbsorbedWorks(connection, transaction, rootId, scanId))
+        var absorbed = FindAbsorbedWorks(connection, transaction, rootId, scanId);
+        CarryOverToSuccessors(connection, transaction, absorbed, scanId);
+        foreach (var id in absorbed)
         {
             pId.Value = id;
             delete.ExecuteNonQuery();
@@ -388,6 +393,39 @@ public sealed class CatalogStore(CatalogDatabase database)
         using var forget = Command(connection, transaction,
             "DELETE FROM name_history WHERE NOT EXISTS (SELECT 1 FROM works WHERE works.id = name_history.work_id);");
         forget.ExecuteNonQuery();
+    }
+
+    /// <summary>
+    /// 作品の単位が変わったとき（まとめ方を変えた など。v0.55.0。設計 §6.3 の 5）、外れる作品のタグ・お気に入り・自動のタグの覚えを、
+    /// 同じファイルを持つ今回の作品へ引き継ぐ。フォルダーにまとめたときは中のファイルのタグを合わせ、ファイルに分けたときはフォルダーのタグを各ファイルに付ける。
+    /// 引き継げた作品のタグ・お気に入りは外す（ほかの手で直した値がなければ、このあと一覧から外れる）。
+    /// </summary>
+    private static void CarryOverToSuccessors(SqliteConnection connection, SqliteTransaction transaction, IReadOnlyList<string> absorbed, string scanId)
+    {
+        if (absorbed.Count == 0)
+            return;
+        using var carry = Command(connection, transaction, """
+            CREATE TEMP TABLE IF NOT EXISTS carry_pairs (old_id TEXT NOT NULL, new_id TEXT NOT NULL, PRIMARY KEY (old_id, new_id));
+            DELETE FROM carry_pairs;
+            INSERT OR IGNORE INTO carry_pairs (old_id, new_id)
+                SELECT DISTINCT o.work_id, n.work_id
+                FROM work_assets o
+                JOIN work_assets n ON n.asset_id = o.asset_id AND n.work_id <> o.work_id
+                JOIN works w ON w.id = n.work_id AND w.last_scan_id = $scan
+                WHERE o.work_id IN (SELECT value FROM json_each($ids));
+            INSERT OR IGNORE INTO work_tags (work_id, tag_id, added_at)
+                SELECT p.new_id, t.tag_id, t.added_at FROM carry_pairs p JOIN work_tags t ON t.work_id = p.old_id;
+            INSERT OR IGNORE INTO auto_tags (work_id, tag_key, created_at)
+                SELECT p.new_id, a.tag_key, a.created_at FROM carry_pairs p JOIN auto_tags a ON a.work_id = p.old_id;
+            UPDATE works SET favorite = 1
+                WHERE id IN (SELECT p.new_id FROM carry_pairs p JOIN works o ON o.id = p.old_id WHERE o.favorite = 1);
+            DELETE FROM work_tags WHERE work_id IN (SELECT old_id FROM carry_pairs);
+            UPDATE works SET favorite = 0 WHERE id IN (SELECT old_id FROM carry_pairs);
+            DELETE FROM carry_pairs;
+            """);
+        carry.Parameters.AddWithValue("$scan", scanId);
+        carry.Parameters.AddWithValue("$ids", System.Text.Json.JsonSerializer.Serialize(absorbed));
+        carry.ExecuteNonQuery();
     }
 
     private static int MarkUnseenMissing(SqliteConnection connection, SqliteTransaction transaction, string table, string rootId,
@@ -1005,7 +1043,7 @@ public sealed class CatalogStore(CatalogDatabase database)
     public IReadOnlyList<FolderSetting> GetFolderSettings()
     {
         using var connection = database.Open();
-        using var command = Command(connection, null, "SELECT root_id, relative_path, handling, age_rating, is_music, format_id FROM folder_settings;");
+        using var command = Command(connection, null, "SELECT root_id, relative_path, handling, age_rating, is_music, format_id, grouping FROM folder_settings;");
         using var reader = command.ExecuteReader();
         var settings = new List<FolderSetting>();
         while (reader.Read())
@@ -1016,7 +1054,8 @@ public sealed class CatalogStore(CatalogDatabase database)
                 reader.IsDBNull(2) ? null : EnumText.Parse<FolderHandling>(reader.GetString(2)),
                 reader.IsDBNull(3) ? null : EnumText.Parse<AgeRating>(reader.GetString(3)),
                 reader.IsDBNull(4) ? null : reader.GetInt64(4) != 0,
-                reader.IsDBNull(5) ? null : reader.GetString(5)));
+                reader.IsDBNull(5) ? null : reader.GetString(5),
+                reader.IsDBNull(6) ? null : FolderGrouping.Parse(reader.GetString(6))));
         }
         return settings;
     }
@@ -1029,7 +1068,7 @@ public sealed class CatalogStore(CatalogDatabase database)
         using var connection = database.Open();
         using var command = Command(connection, null, """
             SELECT DISTINCT f.root_id FROM folder_settings f JOIN library_roots r ON r.id = f.root_id
-            WHERE (f.format_id IS NOT NULL OR f.is_music IS NOT NULL) AND (r.last_scan_at IS NULL OR f.updated_at > r.last_scan_at);
+            WHERE (f.format_id IS NOT NULL OR f.is_music IS NOT NULL OR f.grouping IS NOT NULL) AND (r.last_scan_at IS NULL OR f.updated_at > r.last_scan_at);
             """);
         using var reader = command.ExecuteReader();
         var roots = new List<string>();
@@ -1042,15 +1081,15 @@ public sealed class CatalogStore(CatalogDatabase database)
     public void SetFolderSetting(FolderSetting setting)
     {
         using var connection = database.Open();
-        using var command = Command(connection, null, setting is { Handling: null, AgeRating: null, IsMusic: null, FormatId: null }
+        using var command = Command(connection, null, setting.IsEmpty
             ? "DELETE FROM folder_settings WHERE root_id = $root AND path_key = $key;"
             : """
-              INSERT INTO folder_settings (root_id, relative_path, path_key, handling, age_rating, is_music, format_id, updated_at)
-              VALUES ($root, $path, $key, $handling, $age, $music, $format, $now)
+              INSERT INTO folder_settings (root_id, relative_path, path_key, handling, age_rating, is_music, format_id, grouping, updated_at)
+              VALUES ($root, $path, $key, $handling, $age, $music, $format, $grouping, $now)
               ON CONFLICT (root_id, path_key) DO UPDATE SET
                   relative_path = excluded.relative_path, handling = excluded.handling,
                   age_rating = excluded.age_rating, is_music = excluded.is_music, format_id = excluded.format_id,
-                  updated_at = excluded.updated_at;
+                  grouping = excluded.grouping, updated_at = excluded.updated_at;
               """);
         var path = setting.RelativePath.Replace('/', '\\').Trim('\\');
         command.Parameters.AddWithValue("$root", setting.RootId);
@@ -1060,6 +1099,7 @@ public sealed class CatalogStore(CatalogDatabase database)
         command.Parameters.AddWithValue("$age", setting.AgeRating is { } a ? EnumText.ToText(a) : DBNull.Value);
         command.Parameters.AddWithValue("$music", setting.IsMusic is { } m ? (m ? 1 : 0) : DBNull.Value);
         command.Parameters.AddWithValue("$format", (object?)setting.FormatId ?? DBNull.Value);
+        command.Parameters.AddWithValue("$grouping", (object?)setting.Grouping?.ToText() ?? DBNull.Value);
         command.Parameters.AddWithValue("$now", Utc(DateTime.UtcNow));
         command.ExecuteNonQuery();
     }
@@ -1098,7 +1138,7 @@ public sealed class CatalogStore(CatalogDatabase database)
         using var transaction = connection.BeginTransaction();
         using var command = Command(connection, transaction, """
             UPDATE folder_settings SET format_id = NULL WHERE format_id = $id;
-            DELETE FROM folder_settings WHERE handling IS NULL AND age_rating IS NULL AND is_music IS NULL AND format_id IS NULL;
+            DELETE FROM folder_settings WHERE handling IS NULL AND age_rating IS NULL AND is_music IS NULL AND format_id IS NULL AND grouping IS NULL;
             DELETE FROM folder_formats WHERE id = $id;
             """);
         command.Parameters.AddWithValue("$id", formatId);
@@ -1818,7 +1858,8 @@ public sealed class CatalogStore(CatalogDatabase database)
                    w.reviewed_at,
                    w.planned_preset,
                    (SELECT h.old_name FROM name_history h WHERE h.work_id = w.id ORDER BY h.id DESC LIMIT 1),
-                   (SELECT p.total_ms FROM play_time p WHERE p.work_id = w.id)
+                   (SELECT p.total_ms FROM play_time p WHERE p.work_id = w.id),
+                   w.main_ext
             FROM works w JOIN library_roots r ON r.id = w.root_id
             WHERE r.enabled = 1 AND ($ids IS NULL OR w.id IN (SELECT value FROM json_each($ids)));
             """);
@@ -1855,6 +1896,7 @@ public sealed class CatalogStore(CatalogDatabase database)
                 PlannedPresetId = reader.IsDBNull(19) ? null : reader.GetString(19),
                 PreviousName = reader.IsDBNull(20) ? null : reader.GetString(20),
                 PlayTime = reader.IsDBNull(21) ? TimeSpan.Zero : TimeSpan.FromMilliseconds(reader.GetInt64(21)),
+                MainExtension = reader.IsDBNull(22) ? null : reader.GetString(22),
                 Tags = tags.TryGetValue(id, out var tagList) ? tagList : [],
             });
         }
@@ -1962,7 +2004,7 @@ public sealed class CatalogStore(CatalogDatabase database)
             }
         }
         using var select = Command(connection, null, """
-            SELECT id, name, icon, open_as, builtin_key, sort_order, hidden, extensions_json FROM media_definitions ORDER BY sort_order, name;
+            SELECT id, name, icon, open_as, builtin_key, sort_order, hidden, extensions_json, grouping_json FROM media_definitions ORDER BY sort_order, name;
             """);
         using var rows = select.ExecuteReader();
         var media = new List<MediaDefinition>();
@@ -1972,7 +2014,10 @@ public sealed class CatalogStore(CatalogDatabase database)
             var extensions = System.Text.Json.JsonSerializer.Deserialize<List<string>>(rows.GetString(7)) ?? [];
             media.Add(new MediaDefinition(id, rows.GetString(1), rows.GetString(2), EnumText.Parse<MediaKind>(rows.GetString(3)),
                 rows.IsDBNull(4) ? null : rows.GetString(4), rows.GetInt32(5), rows.GetInt32(6) != 0, extensions,
-                folders.TryGetValue(id, out var list) ? list : []));
+                folders.TryGetValue(id, out var list) ? list : [])
+            {
+                Grouping = rows.IsDBNull(8) ? null : FolderGrouping.Parse(rows.GetString(8)),
+            });
         }
         return media;
     }
@@ -1987,6 +2032,86 @@ public sealed class CatalogStore(CatalogDatabase database)
         command.Parameters.AddWithValue("$icon", icon);
         command.Parameters.AddWithValue("$hidden", hidden ? 1 : 0);
         command.ExecuteNonQuery();
+    }
+
+    /// <summary>自分のメディアを足す（v0.55.0。D7。並びはいちばん下）。名前・アイコンは呼ぶ側で確かめる。</summary>
+    public MediaDefinition AddMediaDefinition(string name, string icon, MediaKind openAs, IReadOnlyList<string> extensions,
+        IReadOnlyList<MediaFolder> folders, FolderGrouping? grouping)
+    {
+        var id = NewId();
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction();
+        using (var command = Command(connection, transaction, """
+            INSERT INTO media_definitions (id, name, icon, open_as, builtin_key, sort_order, extensions_json, grouping_json, hidden)
+            VALUES ($id, $name, $icon, $openAs, NULL, (SELECT COALESCE(MAX(sort_order), -1) + 1 FROM media_definitions), $ext, $grouping, 0);
+            """))
+        {
+            command.Parameters.AddWithValue("$id", id);
+            command.Parameters.AddWithValue("$name", name);
+            command.Parameters.AddWithValue("$icon", icon);
+            command.Parameters.AddWithValue("$openAs", EnumText.ToText(openAs));
+            command.Parameters.AddWithValue("$ext", System.Text.Json.JsonSerializer.Serialize(extensions));
+            command.Parameters.AddWithValue("$grouping", (object?)grouping?.ToText() ?? DBNull.Value);
+            command.ExecuteNonQuery();
+        }
+        ReplaceMediaFolders(connection, transaction, id, folders);
+        transaction.Commit();
+        return GetMediaDefinitions().First(m => m.Id == id);
+    }
+
+    /// <summary>
+    /// メディアの中身を変える（v0.55.0。名前・アイコン・開き方・拡張子・まとめ方・対象フォルダー）。基本メディアの開き方は変えない（固定）。
+    /// まとめ方は「このメディアで選んだもの」を覚えるだけで、フォルダーへの書き込みは呼ぶ側（D16。重なりの確認のあと）。
+    /// </summary>
+    public void SaveMediaDefinition(string id, string name, string icon, MediaKind openAs, IReadOnlyList<string> extensions,
+        IReadOnlyList<MediaFolder> folders, FolderGrouping? grouping)
+    {
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction();
+        using (var command = Command(connection, transaction, """
+            UPDATE media_definitions SET name = $name, icon = $icon,
+                open_as = CASE WHEN builtin_key IS NULL THEN $openAs ELSE open_as END,
+                extensions_json = $ext, grouping_json = $grouping
+            WHERE id = $id;
+            """))
+        {
+            command.Parameters.AddWithValue("$id", id);
+            command.Parameters.AddWithValue("$name", name);
+            command.Parameters.AddWithValue("$icon", icon);
+            command.Parameters.AddWithValue("$openAs", EnumText.ToText(openAs));
+            command.Parameters.AddWithValue("$ext", System.Text.Json.JsonSerializer.Serialize(extensions));
+            command.Parameters.AddWithValue("$grouping", (object?)grouping?.ToText() ?? DBNull.Value);
+            command.ExecuteNonQuery();
+        }
+        ReplaceMediaFolders(connection, transaction, id, folders);
+        transaction.Commit();
+    }
+
+    private static void ReplaceMediaFolders(SqliteConnection connection, SqliteTransaction transaction, string id, IReadOnlyList<MediaFolder> folders)
+    {
+        using (var clear = Command(connection, transaction, "DELETE FROM media_folders WHERE media_id = $id;"))
+        {
+            clear.Parameters.AddWithValue("$id", id);
+            clear.ExecuteNonQuery();
+        }
+        using var insert = Command(connection, transaction,
+            "INSERT OR IGNORE INTO media_folders (media_id, root_id, relative_path) VALUES ($id, $root, $path);");
+        insert.Parameters.AddWithValue("$id", id);
+        var (pRoot, pPath) = (insert.Parameters.Add("$root", SqliteType.Text), insert.Parameters.Add("$path", SqliteType.Text));
+        foreach (var folder in folders)
+        {
+            (pRoot.Value, pPath.Value) = (folder.RootId, folder.RelativePath.Replace('/', '\\').Trim('\\'));
+            insert.ExecuteNonQuery();
+        }
+    }
+
+    /// <summary>自分のメディアを消す（v0.55.0。D18: 基本メディアは消せない。作品・ファイル・フォルダーのまとめ方には触れない）。消せたら true。</summary>
+    public bool DeleteMediaDefinition(string id)
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, "DELETE FROM media_definitions WHERE id = $id AND builtin_key IS NULL;");
+        command.Parameters.AddWithValue("$id", id);
+        return command.ExecuteNonQuery() > 0;
     }
 
     /// <summary>左の一覧の並び順（ids の順に 0, 1, 2…）。</summary>

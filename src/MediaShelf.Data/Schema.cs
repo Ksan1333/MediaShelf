@@ -389,6 +389,37 @@ internal static class Schema
         INSERT INTO media_folders (media_id, root_id, relative_path)
             SELECT m.id, r.id, '' FROM media_definitions m CROSS JOIN library_roots r;
         """,
+
+        // v23: メディアの定義の段階 2（v0.55.0）。
+        // - 基本メディアの並びを 画像・動画・ドキュメント・音声・ゲーム にする（2026-11-04 ユーザー指定）。
+        // - フォルダーのまとめ方（D16。FolderGrouping.ToText）。
+        // - 作品の拡張子（WorkExtension と同じ規則で埋める。ファイルの作品はファイル名、フォルダー・束は種類に合う中のファイルでいちばん多いもの）
+        """
+        UPDATE media_definitions SET sort_order = CASE builtin_key
+            WHEN 'image' THEN 0 WHEN 'video' THEN 1 WHEN 'document' THEN 2 WHEN 'audio' THEN 3 WHEN 'game' THEN 4 ELSE sort_order END
+            WHERE builtin_key IS NOT NULL;
+        ALTER TABLE folder_settings ADD COLUMN grouping TEXT;
+        ALTER TABLE works ADD COLUMN main_ext TEXT;
+        UPDATE works SET main_ext = lower(substr(source_path, length(rtrim(source_path, replace(source_path, '.', ''))) + 1))
+            WHERE unit = 'file' AND instr(source_path, '.') > 0;
+        UPDATE works SET main_ext = (
+            SELECT lower(substr(a.relative_path, length(rtrim(a.relative_path, replace(a.relative_path, '.', ''))) + 1)) AS e
+            FROM work_assets wa JOIN assets a ON a.id = wa.asset_id
+            WHERE wa.work_id = works.id AND instr(a.relative_path, '.') > 0 AND wa.role IN (
+                SELECT value FROM json_each(CASE works.kind
+                    WHEN 'game' THEN '["executable"]' WHEN 'audio' THEN '["audiotrack"]' WHEN 'video' THEN '["video"]'
+                    WHEN 'manga' THEN '["bookarchive","bookpdf","image","cover"]' WHEN 'image' THEN '["image","cover"]'
+                    ELSE '["video","audiotrack","bookarchive","bookpdf","image","cover","executable"]' END))
+            GROUP BY e ORDER BY COUNT(*) DESC, e LIMIT 1)
+            WHERE unit <> 'file';
+        UPDATE works SET main_ext = (
+            SELECT lower(substr(a.relative_path, length(rtrim(a.relative_path, replace(a.relative_path, '.', ''))) + 1)) AS e
+            FROM work_assets wa JOIN assets a ON a.id = wa.asset_id
+            WHERE wa.work_id = works.id AND instr(a.relative_path, '.') > 0
+              AND wa.role IN ('video', 'audiotrack', 'bookarchive', 'bookpdf', 'image', 'cover', 'executable')
+            GROUP BY e ORDER BY COUNT(*) DESC, e LIMIT 1)
+            WHERE unit <> 'file' AND main_ext IS NULL;
+        """,
     ];
 
 }

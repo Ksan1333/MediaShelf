@@ -62,12 +62,25 @@ public interface IDialogService
     SidebarItemRequest? EditSidebarItem(string heading, SidebarItemRequest initial, IReadOnlyList<FolderFormat> formats,
         Func<SidebarItemRequest, string?> validate) => null;
 
-    /// <summary>メディアの名前とアイコン（v0.54.0）。defaults があれば「既定に戻す」を出す。validate が理由を返す間は決められない。キャンセルは null。</summary>
-    MediaEditRequest? EditMedia(string heading, MediaEditRequest initial, MediaEditRequest? defaults, Func<MediaEditRequest, string?> validate) => null;
+    /// <summary>
+    /// メディアの編集（v0.54.0 名前とアイコン、v0.55.0 開き方・対象フォルダー・拡張子・まとめ方）。defaults があれば「既定に戻す」を出す。
+    /// validate が理由を返す間は決められない。キャンセルは null。
+    /// </summary>
+    MediaEditRequest? EditMedia(string heading, MediaEditRequest initial, MediaEditRequest? defaults, Func<MediaEditRequest, string?> validate,
+        MediaEditOptions? options = null) => null;
 }
 
-/// <summary>メディアの名前とアイコン（MediaIcons のキー）の入力（v0.54.0）。</summary>
-public sealed record MediaEditRequest(string Name, string Icon);
+/// <summary>
+/// メディアの入力（v0.54.0 名前とアイコン。アイコンは MediaIcons のキーか絵文字 1 文字）。
+/// v0.55.0: 開き方（自分のメディアだけ選べる）、対象フォルダー（0 個なら何も出さない。D13）、拡張子、まとめ方（null はおまかせ）。
+/// </summary>
+public sealed record MediaEditRequest(string Name, string Icon, MediaShelf.Core.Model.MediaKind OpenAs = MediaShelf.Core.Model.MediaKind.Image,
+    IReadOnlyList<string>? Extensions = null, IReadOnlyList<MediaShelf.Core.Model.MediaFolder>? Folders = null,
+    MediaShelf.Core.Catalog.FolderGrouping? Grouping = null);
+
+/// <summary>メディアの編集画面の作り（v0.55.0）。PickFolder はフォルダーを選ぶ（ルートの外・キャンセルは null）、DescribeFolder は画面に出す場所。</summary>
+public sealed record MediaEditOptions(bool CanChooseOpenAs, Func<MediaShelf.Core.Model.MediaFolder?> PickFolder,
+    Func<MediaShelf.Core.Model.MediaFolder, string> DescribeFolder);
 
 /// <summary>サイドバーの項目の入力（v0.47.0）。FolderPath はフォルダーの場所（なしは null）、Kinds が空なら種類を問わない、FormatId は形式（なしは null）。</summary>
 public sealed record SidebarItemRequest(string Label, string? FolderPath, IReadOnlyList<MediaShelf.Core.Model.MediaKind> Kinds, string? FormatId);
@@ -141,9 +154,10 @@ public sealed class WpfDialogService : IDialogService
         return dialog.ShowDialog() == true ? dialog.Value : null;
     }
 
-    public MediaEditRequest? EditMedia(string heading, MediaEditRequest initial, MediaEditRequest? defaults, Func<MediaEditRequest, string?> validate)
+    public MediaEditRequest? EditMedia(string heading, MediaEditRequest initial, MediaEditRequest? defaults, Func<MediaEditRequest, string?> validate,
+        MediaEditOptions? options = null)
     {
-        var dialog = new MediaDialog(heading, initial, defaults, validate) { Owner = Application.Current?.MainWindow };
+        var dialog = new MediaDialog(heading, initial, defaults, validate, options) { Owner = Application.Current?.MainWindow };
         return dialog.ShowDialog() == true ? dialog.Value : null;
     }
 }

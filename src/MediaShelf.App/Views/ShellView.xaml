@@ -682,7 +682,7 @@
                     <ListBox.ItemTemplate>
                         <DataTemplate DataType="{x:Type vm:NavItem}">
                             <StackPanel Orientation="Horizontal">
-                                <TextBlock FontFamily="{StaticResource IconFont}" Text="{Binding Glyph}" FontSize="15" Width="22" VerticalAlignment="Center" />
+                                <TextBlock Style="{StaticResource MediaGlyph}" Text="{Binding Glyph}" FontSize="15" Width="22" VerticalAlignment="Center" />
                                 <TextBlock Margin="10,0,0,0" Text="{Binding Label}" VerticalAlignment="Center" />
                             </StackPanel>
                         </DataTemplate>
@@ -1329,7 +1329,9 @@
                         <StackPanel>
                             <TextBlock Text="メディア" Style="{StaticResource SettingsHeading}" />
                             <TextBlock FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Margin="0,0,0,10" TextWrapping="Wrap"
-                                       Text="左の一覧の「ライブラリ」に出す分類です。名前・アイコン・並び順を変えられます。チェックを外すと左の一覧に出しません（作品・設定はそのまま。いつでも戻せます）。対象フォルダー・拡張子・まとめ方を選べるのは次の版からです。" />
+                                       Text="左の一覧の「ライブラリ」に出す分類です。名前・アイコン・並び順を変えられます。チェックを外すと左の一覧に出しません（作品・設定はそのまま。いつでも戻せます）。「変える…」で対象フォルダー・拡張子・まとめ方を選びます。1 つのファイルが複数のメディアに当てはまれば、どれにも出ます。自分で足したメディアは消せます。" />
+                            <Button Style="{StaticResource GhostButton}" HorizontalAlignment="Left" Margin="0,0,0,10" Content="＋ メディアを足す…"
+                                    Command="{Binding AddMediaCommand}" />
                             <ItemsControl ItemsSource="{Binding MediaRows}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate DataType="{x:Type vm:MediaRow}">
@@ -1341,13 +1343,23 @@
                                                         Command="{Binding DataContext.MoveMediaDownCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
                                                 <Button Style="{StaticResource GhostButton}" Content="変える…" Margin="6,0,0,0"
                                                         Command="{Binding DataContext.EditMediaCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                                                <Button Style="{StaticResource GhostButton}" Content="消す" Margin="6,0,0,0" ToolTip="自分で足したメディアを消す（作品・ファイルはそのまま）"
+                                                        Visibility="{Binding CanDelete, Converter={StaticResource BoolToVisibility}}"
+                                                        Command="{Binding DataContext.DeleteMediaCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
                                             </StackPanel>
-                                            <CheckBox IsChecked="{Binding IsShown}" VerticalAlignment="Center" ToolTip="左の一覧に出す" />
-                                            <TextBlock Margin="6,0,0,0" FontFamily="{StaticResource IconFont}" Text="{Binding Glyph}" FontSize="16" Width="22" VerticalAlignment="Center" />
-                                            <TextBlock Margin="8,0,0,0" Text="{Binding Name}" FontSize="14" VerticalAlignment="Center" />
-                                            <TextBlock Margin="12,0,0,0" FontSize="12" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center">
-                                                <Run Text="{Binding Origin, Mode=OneWay}" /><Run Text="  ·  開き方: " /><Run Text="{Binding OpenAsText, Mode=OneWay}" />
-                                            </TextBlock>
+                                            <StackPanel>
+                                                <StackPanel Orientation="Horizontal">
+                                                <CheckBox IsChecked="{Binding IsShown}" VerticalAlignment="Center" ToolTip="左の一覧に出す" />
+                                                <TextBlock Margin="6,0,0,0" Style="{StaticResource MediaGlyph}" Text="{Binding Glyph}" FontSize="16" Width="22" VerticalAlignment="Center" />
+                                                <TextBlock Margin="8,0,0,0" Text="{Binding Name}" FontSize="14" VerticalAlignment="Center" />
+                                                <TextBlock Margin="12,0,0,0" FontSize="12" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center">
+                                                    <Run Text="{Binding Origin, Mode=OneWay}" /><Run Text="  ·  開き方: " /><Run Text="{Binding OpenAsText, Mode=OneWay}" />
+                                                </TextBlock>
+                                                </StackPanel>
+                                                <TextBlock Margin="28,2,0,0" FontSize="12" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis">
+                                                    <Run Text="{Binding FolderText, Mode=OneWay}" /><Run Text="  ·  まとめ方: " /><Run Text="{Binding GroupingText, Mode=OneWay}" />
+                                                </TextBlock>
+                                            </StackPanel>
                                         </DockPanel>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>

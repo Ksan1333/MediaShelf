@@ -82,10 +82,11 @@ public sealed class CatalogStoreTests : IDisposable
 
         var works = _store.ListWorks().ToDictionary(w => w.SourcePath);
         Assert.False(works.ContainsKey(@"作品\data\a.mp4")); // ファイルはあるので「見つからない」にせず外す
-        Assert.Equal(Availability.Missing, works[@"作品\data\b.mp4"].Availability); // お気に入りは消さない
+        Assert.False(works.ContainsKey(@"作品\data\b.mp4")); // v0.55.0: お気に入りは新しい作品に引き継いで外す（設計 §6.3 の 5）
+        Assert.True(works["作品"].IsFavorite);
         Assert.Equal(Availability.Missing, works[@"作品\data\c.mp4"].Availability); // 手で直した値も消さない
         Assert.Equal(Availability.Missing, works["作品X.mp4"].Availability); // 名前が似ているだけの別の場所
-        Assert.Equal(3, summary.Missing);
+        Assert.Equal(2, summary.Missing);
         Assert.Equal(Availability.Online, works["作品"].Availability);
     }
 
@@ -267,6 +268,6 @@ public sealed class CatalogDatabaseTests : IDisposable
     {
         var database = new CatalogDatabase(_temp.Combine("library.db"));
         database.Migrate();
-        Assert.Equal(22, database.SchemaVersion);
+        Assert.Equal(23, database.SchemaVersion);
     }
 }

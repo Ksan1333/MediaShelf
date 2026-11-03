@@ -65,6 +65,12 @@ public sealed record WorkSummary(
     /// <summary>自動検出値と手動の値（読み取った順）。</summary>
     public IReadOnlyList<NameFact> Facts { get; init; } = [];
 
+    /// <summary>走査で決めた作品の拡張子（v0.55.0。フォルダー・束の作品は中の主なファイルの拡張子。<see cref="WorkExtension"/>）。</summary>
+    public string? MainExtension { get; init; }
+
+    /// <summary>メディアの振り分けに使う拡張子（小文字・点なし）。ファイルの作品はファイル名から。</summary>
+    public string? Extension => MainExtension ?? (Unit == WorkUnit.File ? MediaExtensions.OfPath(SourcePath) : null);
+
     /// <summary>項目の最初の値（作者など）。</summary>
     public string? FirstFact(string field) => Facts.FirstOrDefault(f => f.Field == field)?.Value;
 

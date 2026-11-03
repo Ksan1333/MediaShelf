@@ -131,6 +131,15 @@ public static class SnapshotScenario
                     library.SetFolderSetting(new FolderSetting(added.Root.Id, DemoLibrary.FanFolder, null, null, FormatId: FolderFormats.FanPostsId));
                     library.ScanRoot(library.GetRoots().Single());
                 }
+                // 自分のメディアの見本（v0.55.0）: 「CG」（絵文字のアイコン）を足し、60_picture を 1 階層目のフォルダーごとにまとめる
+                if (options.Page is "設定" or "CG" || options.Dialog == "media")
+                {
+                    var grouping = new FolderGrouping(GroupingRules.Folder, 1);
+                    library.AddMediaDefinition("CG", "🎨", MediaKind.Image, ["jpg", "png", "zip"], [new MediaFolder(added.Root.Id, "60_picture")], grouping);
+                    library.SetFolderSetting((library.GetFolderPolicies().Own(added.Root.Id, "60_picture")
+                        ?? new FolderSetting(added.Root.Id, "60_picture", null, null)) with { Grouping = grouping });
+                    library.ScanRoot(library.GetRoots().Single());
+                }
                 // 名前の履歴の見本（v0.25.0）: 「夜明けの記録」の名前を一度変える
                 if (options.History || options.Dialog == "revert-name")
                 {
@@ -509,7 +518,7 @@ public static class SnapshotScenario
             "practice-structure" => Run(shell.OpenPracticeCommand, "構成"),
             "practice-keep" => Run(shell.OpenPracticeCommand, "保管"),
             "sidebar-item" => Run(shell.NewSidebarItemCommand),
-            "media" => Run(shell.EditMediaCommand, shell.MediaRows[1]), // v0.54.0: メディアの名前とアイコン
+            "media" => Run(shell.EditMediaCommand, shell.MediaRows.FirstOrDefault(r => r.Name == "CG") ?? shell.MediaRows[1]), // v0.55.0: 自分のメディア（対象フォルダー・拡張子・まとめ方）
             "plan-practice" or "plan-practice-stopped" or "plan-practice-done" => Run(shell.OpenPracticeCommand, "整理"),
             "open-practice" or "open-practice-video" or "open-practice-audio" or "open-practice-manga" or "open-practice-game" or "open-practice-done" => Run(shell.OpenPracticeCommand, "開く"),
             _ => shell.RenameCommand.ExecuteAsync(row),

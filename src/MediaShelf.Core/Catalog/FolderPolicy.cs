@@ -19,7 +19,11 @@ public enum FolderHandling
 /// FormatId はフォルダーの形式（v0.44.0。<see cref="FolderFormats"/>。<see cref="FolderFormats.NoneId"/> は親の形式を受け継がない）。
 /// </summary>
 public sealed record FolderSetting(string RootId, string RelativePath, FolderHandling? Handling, AgeRating? AgeRating, bool? IsMusic = null,
-    string? FormatId = null);
+    string? FormatId = null, FolderGrouping? Grouping = null)
+{
+    /// <summary>どの項目も持たない（保存しない）。</summary>
+    public bool IsEmpty => Handling is null && AgeRating is null && IsMusic is null && FormatId is null && Grouping is null;
+}
 
 /// <summary>受け継ぎを解決した結果。*From は値を決めたフォルダー（ルートからの相対パス。既定値なら null）。</summary>
 public sealed record FolderPolicy(FolderHandling Handling, AgeRating AgeRating, string? HandlingFrom, string? AgeRatingFrom)
@@ -31,6 +35,11 @@ public sealed record FolderPolicy(FolderHandling Handling, AgeRating AgeRating, 
     public string? FormatId { get; init; }
 
     public string? FormatFrom { get; init; }
+
+    /// <summary>まとめ方（v0.55.0。受け継ぐ。おまかせ・なしは null）と、それを付けたフォルダー（深さはここから数える）。</summary>
+    public FolderGrouping? Grouping { get; init; }
+
+    public string? GroupingFrom { get; init; }
 
     public static readonly FolderPolicy Default = new(FolderHandling.Organize, AgeRating.Unrated, null, null);
 }
@@ -65,7 +74,8 @@ public sealed class FolderPolicyResolver
         AgeRating? age = null;
         bool? music = null;
         string? format = null;
-        string? handlingFrom = null, ageFrom = null, formatFrom = null;
+        FolderGrouping? grouping = null;
+        string? handlingFrom = null, ageFrom = null, formatFrom = null, groupingFrom = null;
         var key = Key(relativePath);
         while (true)
         {
@@ -78,7 +88,9 @@ public sealed class FolderPolicyResolver
                 music ??= setting.IsMusic;
                 if (format is null && setting.FormatId is { } f)
                     (format, formatFrom) = (f, setting.RelativePath);
-                if (handling is not null && age is not null && music is not null && format is not null)
+                if (grouping is null && setting.Grouping is { } g)
+                    (grouping, groupingFrom) = (g, setting.RelativePath);
+                if (handling is not null && age is not null && music is not null && format is not null && grouping is not null)
                     break;
             }
             if (key.Length == 0)
@@ -90,6 +102,8 @@ public sealed class FolderPolicyResolver
             IsMusic = music ?? false,
             FormatId = format is null or FolderFormats.NoneId ? null : format,
             FormatFrom = format is null or FolderFormats.NoneId ? null : formatFrom,
+            Grouping = grouping is null || grouping.IsAuto ? null : grouping,
+            GroupingFrom = grouping is null || grouping.IsAuto ? null : groupingFrom,
         };
     }
 

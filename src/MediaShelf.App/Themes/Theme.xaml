@@ -42,6 +42,16 @@
     <FontFamily x:Key="IconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
     <FontFamily x:Key="UiFont">Yu Gothic UI, Segoe UI</FontFamily>
 
+    <!-- メディアのアイコン（v0.55.0。D20: 用意した 16 個は Segoe Fluent Icons、絵文字は Segoe UI Emoji で白黒に描く）。IsEmojiGlyph を持つ行で使う -->
+    <Style x:Key="MediaGlyph" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource IconFont}" />
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding IsEmojiGlyph}" Value="True">
+                <Setter Property="FontFamily" Value="Segoe UI Emoji" />
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+
     <!-- ボタン: 主操作（グラデーション） -->
     <Style x:Key="PrimaryButton" TargetType="Button">
         <Setter Property="Foreground" Value="White" />

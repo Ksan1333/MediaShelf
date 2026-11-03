@@ -3,7 +3,7 @@ namespace MediaShelf.Core.Model;
 /// <summary>
 /// メディアの定義（v0.54.0。docs/design/media-definitions.md）。左の一覧の「ライブラリ」に出す分類 1 つ。
 /// OpenAs は開き方（作品の MediaKind）。BuiltinKey は基本メディア（video / document / audio / game / image）で、名前を変えても分かる。
-/// Folders は対象フォルダー（段階 1 では保存だけ。表示はまだ開き方で絞る）。Extensions は初期で ON の拡張子（段階 2 から使う）。
+/// Folders は対象フォルダー（0 個なら何も出さない。D13）、Extensions は表示する拡張子（v0.55.0）。Grouping はこのメディアで選んだまとめ方（対象フォルダーの設定に書く。D16）。
 /// </summary>
 public sealed record MediaDefinition(
     string Id,
@@ -18,7 +18,13 @@ public sealed record MediaDefinition(
 {
     public bool IsBuiltin => BuiltinKey is not null;
 
-    /// <summary>アイコンの字（Segoe Fluent Icons）。知らないキーは「画像」の字。</summary>
+    /// <summary>このメディアで選んだまとめ方（v0.55.0。null はおまかせ）。実際に効くのは対象フォルダーの設定（D16）。</summary>
+    public Catalog.FolderGrouping? Grouping { get; init; }
+
+    /// <summary>アイコンが絵文字（D20）か。絵文字は字そのものを Segoe UI Emoji で描く（白黒）。</summary>
+    public bool IsEmojiIcon => MediaIcons.IsEmoji(Icon);
+
+    /// <summary>アイコンの字（Segoe Fluent Icons。絵文字ならその字）。知らないキーは「画像」の字。</summary>
     public string Glyph => MediaIcons.GlyphOf(Icon);
 }
 
@@ -52,7 +58,18 @@ public static class MediaIcons
 
     public static bool IsKnown(string key) => All.Any(i => i.Key == key);
 
-    public static string GlyphOf(string key) => (All.FirstOrDefault(i => i.Key == key) ?? All[11]).Glyph;
+    public static string GlyphOf(string key) => All.FirstOrDefault(i => i.Key == key)?.Glyph ?? (IsEmoji(key) ? key : All[11].Glyph);
+
+    /// <summary>
+    /// 絵文字のアイコン（D20。Win＋. の絵文字パネルか直接入力で 1 文字）。書記素 1 つで、英数字・記号の ASCII ではないもの。
+    /// 色つきの絵文字は WPF だけでは描けないので白黒で出す（部品は足さない）。
+    /// </summary>
+    public static bool IsEmoji(string? text) =>
+        !string.IsNullOrWhiteSpace(text) && !IsKnown(text) && text.Length <= 16 && text.Any(c => c > 0x7F)
+        && new System.Globalization.StringInfo(text).LengthInTextElements == 1 && !char.IsLetterOrDigit(text, 0);
+
+    /// <summary>選んだアイコンが使えるか（16 個のどれか、絵文字 1 文字）。</summary>
+    public static bool IsValid(string? icon) => icon is not null && (IsKnown(icon) || IsEmoji(icon));
 }
 
 /// <summary>基本メディアの初期値（設計 §4。D1・D2・D3・D5: 動画・ドキュメント・音声・ゲーム・画像。アニメは無い）。</summary>
@@ -67,15 +84,16 @@ public static class BuiltinMedia
     public sealed record Default(string Key, string Name, string Icon, MediaKind OpenAs, bool Hidden, IReadOnlyList<string> Extensions);
 
     /// <summary>
-    /// 並びは左の一覧の初期の並び。Hidden は v0.48.0 の既定（最初は動画・ドキュメント・音声だけ出す）。
+    /// 並びは左の一覧の初期の並び（2026-11-04 ユーザー指定: 画像・動画・ドキュメント・音声・ゲーム。v0.55.0）。
+    /// Hidden は v0.48.0 の既定（最初は動画・ドキュメント・音声だけ出す）。
     /// </summary>
     public static IReadOnlyList<Default> Defaults { get; } =
     [
+        new(Image, "画像", "picture", MediaKind.Image, true, ["jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif", "avif", "tif", "tiff"]),
         new(Video, "動画", "film", MediaKind.Video, false, ["mp4", "mkv", "webm", "avi", "mov", "wmv", "mpg", "mpeg", "ts", "m2ts", "flv", "m4v"]),
         new(Document, "ドキュメント", "book", MediaKind.Manga, false, ["zip", "cbz", "pdf"]),
         new(Audio, "音声", "music", MediaKind.Audio, false, ["mp3", "wav", "flac", "m4a", "ogg", "opus", "aac", "wma", "zip"]),
         new(Game, "ゲーム", "gamepad", MediaKind.Game, true, ["exe", "swf", "zip"]),
-        new(Image, "画像", "picture", MediaKind.Image, true, ["jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif", "avif", "tif", "tiff"]),
     ];
 
     public static Default? Of(string? key) => Defaults.FirstOrDefault(d => d.Key == key);

@@ -1,6 +1,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MediaShelf.App.Services;
+using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Model;
 
 namespace MediaShelf.App.ViewModels;
@@ -9,11 +10,17 @@ namespace MediaShelf.App.ViewModels;
 /// メディアの定義（v0.54.0。docs/design/media-definitions.md §9 の段階 1）。左の一覧の「ライブラリ」を、固定の
 /// 「動画・アニメ・マンガ・音声・ゲーム・画像」から、DB のメディアの定義の並びで作る（D1: アニメは無い、D2: マンガはドキュメント、
 /// D3: 写真は画像）。設定の「メディア」で名前・アイコン・並び順・左の一覧に出すかを変える。
-/// 段階 1 では、作品は開き方（MediaKind）で振り分ける（対象フォルダー・拡張子・まとめ方は v0.55.0）。
+/// v0.55.0（段階 2）: 作品は対象フォルダーと拡張子で振り分ける（MediaMatcher。複数のメディアに出る D12）。自分のメディアを足す・消す、
+/// 対象フォルダー・拡張子・まとめ方（フォルダーに付ける D16）の編集。どのメディアにも入らない作品は「要確認」に出す。
 /// </summary>
 public partial class ShellViewModel
 {
     private IReadOnlyList<MediaDefinition> _media = [];
+
+    private IReadOnlyList<MediaMatcher> _matchers = [];
+
+    /// <summary>どれかのメディア（隠したものも含む）に入る作品か。メディアを読めていなければ true（要確認をあふれさせない）。</summary>
+    private bool IsInAnyMedia(WorkSummary work) => _matchers.Count == 0 || _matchers.Any(m => m.Contains(work));
 
     /// <summary>v0.48.0 の「標準の項目」（設定の LibraryItems）の名前と、基本メディアの対応。</summary>
     private static readonly (string Label, string Key)[] LegacyLibraryItems =
@@ -69,13 +76,13 @@ public partial class ShellViewModel
         foreach (var old in _nav.Where(n => n.IsMedia).ToList())
             _nav.Remove(old);
         var at = _nav.ToList().FindIndex(n => n.Label == "すべて") + 1;
-        foreach (var media in _media)
+        _matchers = _media.Select(m => new MediaMatcher(m)).ToList();
+        foreach (var matcher in _matchers)
         {
-            var kind = media.OpenAs;
-            _nav.Insert(at++, new NavItem("ライブラリ", media.Name, media.Glyph, w => w.Kind == kind, Media: media));
+            var media = matcher.Media;
+            _nav.Insert(at++, new NavItem("ライブラリ", media.Name, media.Glyph, matcher.Contains, Media: media));
         }
-        MediaRows = _media.Select((m, i) => new MediaRow(m, i > 0, i < _media.Count - 1, SetMediaShown)).ToList();
-        OnPropertyChanged(nameof(MediaRows));
+        RefreshMediaRows();
         ApplySidebarItems();
         NavView?.Refresh();
         if (selected is { IsMedia: true })
@@ -84,6 +91,20 @@ public partial class ShellViewModel
             SelectedNav = again is not null && IsNavShown(again) ? again : _nav.First(n => n.Label == "すべて");
         }
     }
+
+    private void RefreshMediaRows()
+    {
+        MediaRows = _media.Select((m, i) => new MediaRow(m, i > 0, i < _media.Count - 1, SetMediaShown) { FolderText = FolderSummary(m) }).ToList();
+        OnPropertyChanged(nameof(MediaRows));
+    }
+
+    /// <summary>設定の行に出す対象フォルダー（D13: 0 個なら何も出ない）。</summary>
+    private string FolderSummary(MediaDefinition media) => media.Folders.Count switch
+    {
+        0 => "対象なし（何も出ません）",
+        1 => "対象: " + DescribeMediaFolder(media.Folders[0]),
+        var n => $"対象 {n} フォルダー",
+    };
 
     /// <summary>設定で足した項目を入れる場所（メディアのあと）。</summary>
     private int MediaInsertIndex()
@@ -122,27 +143,212 @@ public partial class ShellViewModel
         return null;
     }
 
-    /// <summary>設定の行の「変える…」: 名前とアイコン（基本メディアは「既定に戻す」も）。</summary>
+    /// <summary>設定の行の「変える…」: 名前・アイコン・開き方（自分のメディア）・対象フォルダー・拡張子・まとめ方（基本メディアは「既定に戻す」も）。</summary>
     [RelayCommand]
-    private void EditMedia(MediaRow? row)
+    private async Task EditMedia(MediaRow? row)
     {
         if (row is null || _media.FirstOrDefault(m => m.Id == row.Media.Id) is not { } media)
             return;
-        var defaults = BuiltinMedia.Of(media.BuiltinKey) is { } d ? new MediaEditRequest(d.Name, d.Icon) : null;
-        var request = _dialogs.EditMedia($"「{media.Name}」を変える", new MediaEditRequest(media.Name, media.Icon), defaults,
-            r => ValidateMediaEdit(r, media.Id));
-        if (request is null || ValidateMediaEdit(request, media.Id) is not null)
-            return;
-        RenameMedia(media.Id, request.Name, request.Icon);
+        var defaults = BuiltinMedia.Of(media.BuiltinKey) is { } d
+            ? new MediaEditRequest(d.Name, d.Icon, d.OpenAs, d.Extensions, media.Folders, null)
+            : null;
+        var request = _dialogs.EditMedia($"「{media.Name}」を変える", ToRequest(media), defaults,
+            r => ValidateMediaEdit(r, media.Id), MediaEditOptionsFor(media));
+        if (request is not null)
+            await SaveMediaAsync(media.Id, request);
     }
 
-    private string? ValidateMediaEdit(MediaEditRequest request, string id) =>
-        ValidateMediaName(request.Name, id) ?? (MediaIcons.IsKnown(request.Icon) ? null : "アイコンを選んでください");
+    /// <summary>設定の「＋ メディアを足す」（D7。開き方は選べる。初期は画像ビューア・対象フォルダーなし）。</summary>
+    [RelayCommand]
+    private async Task AddMedia()
+    {
+        var initial = new MediaEditRequest(NewMediaName(), "palette", MediaKind.Image, MediaExtensions.CandidatesOf(MediaKind.Image), [], null);
+        var request = _dialogs.EditMedia("メディアを足す", initial, null, r => ValidateMediaEdit(r, null), MediaEditOptionsFor(null));
+        if (request is not null)
+            await SaveMediaAsync(null, request);
+    }
+
+    /// <summary>自分のメディアを消す（D18: 基本メディアは消せない。隠すだけ）。作品・ファイル・フォルダーのまとめ方には触れない。</summary>
+    [RelayCommand]
+    private async Task DeleteMedia(MediaRow? row)
+    {
+        if (row is null || _media.FirstOrDefault(m => m.Id == row.Media.Id) is not { IsBuiltin: false } media)
+            return;
+        if (!_dialogs.Confirm($"「{media.Name}」を消す",
+                "左の一覧からこのメディアを消します。作品・ファイル・タグ・フォルダーのまとめ方はそのままです。",
+                [], "消す"))
+            return;
+        await Task.Run(() => _library.DeleteMediaDefinition(media.Id));
+        ReloadMedia();
+        await ReloadAsync();
+        StatusText = $"「{media.Name}」を消しました（作品・ファイルには触れません）";
+    }
+
+    private string NewMediaName()
+    {
+        for (var i = 1; ; i++)
+        {
+            var name = i == 1 ? "新しいメディア" : $"新しいメディア {i}";
+            if (ValidateMediaName(name, null) is null)
+                return name;
+        }
+    }
+
+    private static MediaEditRequest ToRequest(MediaDefinition media) =>
+        new(media.Name, media.Icon, media.OpenAs, media.Extensions, media.Folders, media.Grouping);
+
+    private MediaEditOptions MediaEditOptionsFor(MediaDefinition? media) =>
+        new(media is not { IsBuiltin: true }, PickMediaFolder, DescribeMediaFolder);
+
+    /// <summary>対象フォルダーを選ぶ（登録したルートの中だけ）。ルートの外なら状態欄に知らせて null。</summary>
+    private MediaFolder? PickMediaFolder()
+    {
+        if (_dialogs.PickFolder("メディアの対象フォルダーを選ぶ") is not { } path)
+            return null;
+        var folder = ToMediaFolder(path);
+        if (folder is null)
+            StatusText = "フォルダーは、登録したライブラリ（ルート）の中から選んでください";
+        return folder;
+    }
+
+    /// <summary>フルパスを（ルート, 相対パス）にする。登録したルートの外なら null。</summary>
+    internal MediaFolder? ToMediaFolder(string path)
+    {
+        var full = System.IO.Path.IsPathFullyQualified(path) ? System.IO.Path.GetFullPath(path).TrimEnd('\\') : null;
+        var root = full is null ? null : _roots.FirstOrDefault(r => r.CurrentPath is { } p
+            && (string.Equals(full, p.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)
+                || full.StartsWith(p.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)));
+        if (root is null)
+            return null;
+        var relative = System.IO.Path.GetRelativePath(root.CurrentPath!, full!);
+        return new MediaFolder(root.Root.Id, relative == "." ? "" : relative);
+    }
+
+    /// <summary>画面に出すフォルダーの場所（ルートの名前＋相対パス。ルート全体は「（全体）」）。</summary>
+    public string DescribeMediaFolder(MediaFolder folder)
+    {
+        var root = _roots.FirstOrDefault(r => r.Root.Id == folder.RootId);
+        var name = root?.Root.DisplayName ?? "（外したライブラリ）";
+        return folder.RelativePath.Length == 0 ? $"{name}（全体）" : $"{name}\\{folder.RelativePath}";
+    }
+
+    private string? ValidateMediaEdit(MediaEditRequest request, string? id) =>
+        ValidateMediaName(request.Name, id)
+        ?? (MediaIcons.IsValid(request.Icon) ? null : "アイコンを選ぶか、絵文字を 1 文字入れてください")
+        ?? ((request.Extensions ?? []).Any(e => MediaExtensions.Normalize(e) is null)
+            ? "拡張子は英数字だけで書いてください（例: zip, cbz）"
+            : null);
+
+    /// <summary>
+    /// メディアを保存する（id が null なら足す。v0.55.0）。まとめ方は対象フォルダーの設定に書く（D16）。
+    /// - 同じフォルダーに、ほかのメディアが違うまとめ方を付けていれば、どちらに合わせるか選ぶ（§5）。
+    /// - まとめ方が変わるフォルダーにタグ・お気に入りのある作品があれば確かめる（新しい作品に引き継ぐ。§6.3 の 5）。
+    /// - まとめ方が変わったら走査して反映する。キャンセルしたら false。
+    /// </summary>
+    public async Task<bool> SaveMediaAsync(string? id, MediaEditRequest request)
+    {
+        var old = id is null ? null : _media.FirstOrDefault(m => m.Id == id);
+        if ((id is not null && old is null) || ValidateMediaEdit(request, id) is not null)
+            return false;
+        var name = request.Name.Trim();
+        // 拡張子・対象フォルダーが null なら変えない（名前とアイコンだけの入力）
+        var extensions = (request.Extensions ?? old?.Extensions ?? []).Select(MediaExtensions.Normalize).OfType<string>().Distinct().ToList();
+        var folders = (request.Folders ?? old?.Folders ?? []).Distinct().ToList();
+        var openAs = old is { IsBuiltin: true } ? old.OpenAs : request.OpenAs;
+        var grouping = request.Folders is null && request.Extensions is null ? old?.Grouping
+            : request.Grouping is { IsAuto: true } ? null : request.Grouping;
+
+        var policies = _library.GetFolderPolicies();
+        // 重なり: このフォルダーに、ほかのメディアが付けた違うまとめ方
+        var conflict = grouping is null ? default : folders
+            .Select(f => (Folder: f, Own: policies.Own(f.RootId, f.RelativePath)?.Grouping))
+            .Where(x => x.Own is { IsAuto: false } own && own != grouping)
+            .Select(x => (x.Folder, x.Own, Other: _media.FirstOrDefault(m => m.Id != id && m.Grouping == x.Own && m.Folders.Contains(x.Folder))))
+            .FirstOrDefault(x => x.Other is not null);
+        var alsoChange = new List<MediaDefinition>();
+        if (conflict is { Other: { } other, Own: { } existing })
+        {
+            var follow = $"「{other.Name}」に合わせる";
+            var change = $"こちらに変える（「{other.Name}」も変わります）";
+            var choice = _dialogs.Choose("まとめ方が重なっています",
+                $"「{DescribeMediaFolder(conflict.Folder)}」は「{other.Name}」で「{existing.Describe()}」になっています。"
+                + "1 つのフォルダーのまとめ方は 1 つです（同じファイルはどのメディアでも同じ作品になります）。",
+                [follow, change], follow, "決める");
+            if (choice is null)
+                return false;
+            if (choice == follow)
+                grouping = existing;
+            else
+                alsoChange.Add(other);
+        }
+
+        // フォルダーに書くまとめ方（null は外す）
+        var writes = new Dictionary<MediaFolder, FolderGrouping?>();
+        foreach (var folder in folders.Concat(alsoChange.SelectMany(m => m.Folders)))
+        {
+            var own = policies.Own(folder.RootId, folder.RelativePath)?.Grouping;
+            if (grouping is not null && own != grouping)
+                writes[folder] = grouping;
+            else if (grouping is null && own is not null && own == old?.Grouping && !ClaimedByOther(folder, own, id))
+                writes[folder] = null; // このメディアで付けたまとめ方をやめる
+        }
+        // 対象から外したフォルダー: このメディアで付けたまとめ方を、ほかのメディアが使っていなければ外す
+        foreach (var folder in (old?.Folders ?? []).Except(folders))
+        {
+            if (old!.Grouping is { } mine && policies.Own(folder.RootId, folder.RelativePath)?.Grouping == mine && !ClaimedByOther(folder, mine, id))
+                writes[folder] = null;
+        }
+
+        if (writes.Count > 0)
+        {
+            var area = new MediaMatcher(new MediaDefinition("", "", "", MediaKind.Mixed, null, 0, false, [], writes.Keys.ToList()));
+            var affected = _allWorks.Where(w => (w.IsFavorite || w.Tags.Count > 0) && area.InFolders(w.RootId, w.SourcePath)).ToList();
+            if (affected.Count > 0 && !_dialogs.Confirm("作品の単位が変わります",
+                    $"タグ・お気に入りがある作品 {affected.Count} 件の単位が変わることがあります（フォルダーの作品 ⇔ 中のファイルの作品）。"
+                    + "タグ・お気に入りは新しい作品に引き継ぎます。変えたあと走査して反映します。",
+                    affected.Take(8).Select(w => w.Title).ToList(), "変える"))
+                return false;
+        }
+
+        await Task.Run(() =>
+        {
+            if (old is null)
+                _library.AddMediaDefinition(name, request.Icon, openAs, extensions, folders, grouping);
+            else
+                _library.SaveMediaDefinition(old.Id, name, request.Icon, openAs, extensions, folders, grouping);
+            foreach (var other in alsoChange)
+                _library.SaveMediaDefinition(other.Id, other.Name, other.Icon, other.OpenAs, other.Extensions, other.Folders, grouping);
+            var current = _library.GetFolderPolicies();
+            foreach (var (folder, value) in writes)
+            {
+                var own = current.Own(folder.RootId, folder.RelativePath) ?? new FolderSetting(folder.RootId, folder.RelativePath, null, null);
+                _library.SetFolderSetting(own with { Grouping = value });
+            }
+        });
+        ReloadMedia();
+        var message = old is null ? $"「{name}」を足しました" : old.Name != name ? $"「{old.Name}」を「{name}」に変えました" : $"「{name}」を変えました";
+        if (writes.Count > 0)
+        {
+            StatusText = message;
+            await ScanAllCommand.ExecuteAsync(null);
+            StatusText = $"{message}。まとめ方を変えたので走査して反映しました";
+        }
+        else
+        {
+            await ReloadAsync();
+            StatusText = folders.Count == 0 ? $"{message}（対象フォルダーがないので、何も出ません）" : message;
+        }
+        return true;
+    }
+
+    /// <summary>ほかのメディアも、このフォルダーに同じまとめ方を付けているか。</summary>
+    private bool ClaimedByOther(MediaFolder folder, FolderGrouping grouping, string? id) =>
+        _media.Any(m => m.Id != id && m.Grouping == grouping && m.Folders.Contains(folder));
 
     /// <summary>名前とアイコンを変える（作品・設定・並び順はそのまま）。</summary>
     public void RenameMedia(string id, string name, string icon)
     {
-        if (_media.FirstOrDefault(m => m.Id == id) is not { } media || ValidateMediaName(name, id) is not null || !MediaIcons.IsKnown(icon))
+        if (_media.FirstOrDefault(m => m.Id == id) is not { } media || ValidateMediaName(name, id) is not null || !MediaIcons.IsValid(icon))
             return;
         _library.UpdateMediaDefinition(id, name.Trim(), icon, media.Hidden);
         ReloadMedia();
@@ -187,11 +393,22 @@ public sealed partial class MediaRow : ObservableObject
 
     public string Glyph => Media.Glyph;
 
+    public bool IsEmojiGlyph => Media.IsEmojiIcon;
+
+    /// <summary>自分のメディアだけ消せる（D18）。</summary>
+    public bool CanDelete => !Media.IsBuiltin;
+
+    /// <summary>対象フォルダー（v0.55.0）。</summary>
+    public string FolderText { get; init; } = "";
+
+    /// <summary>まとめ方（v0.55.0）。</summary>
+    public string GroupingText => Media.Grouping?.Describe() ?? "おまかせ（今の判定）";
+
     public bool CanMoveUp { get; }
 
     public bool CanMoveDown { get; }
 
-    /// <summary>「基本」（アプリが用意したメディア。消せない）か「自分」（v0.55.0 から足せる）。</summary>
+    /// <summary>「基本」（アプリが用意したメディア。消せない）か「自分」（v0.55.0 から足せる・消せる）。</summary>
     public string Origin => Media.IsBuiltin ? "基本" : "自分";
 
     /// <summary>開き方（設計 §3）。</summary>

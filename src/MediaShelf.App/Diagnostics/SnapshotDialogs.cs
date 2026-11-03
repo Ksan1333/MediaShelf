@@ -102,9 +102,10 @@ internal sealed class SnapshotDialogs(string? renameTo) : IDialogService
         return null;
     }
 
-    public MediaEditRequest? EditMedia(string heading, MediaEditRequest initial, MediaEditRequest? defaults, Func<MediaEditRequest, string?> validate)
+    public MediaEditRequest? EditMedia(string heading, MediaEditRequest initial, MediaEditRequest? defaults, Func<MediaEditRequest, string?> validate,
+        MediaEditOptions? options = null)
     {
-        Captured = new MediaDialog(heading, initial, defaults, validate);
+        Captured = new MediaDialog(heading, initial, defaults, validate, options);
         return null;
     }
 
