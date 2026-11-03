@@ -12,6 +12,8 @@ namespace MediaShelf.App.ViewModels;
 // v0.51.0: AI で画像にタグを付ける（2026-10-30 ユーザー決定: Danbooru の AI（WD タガー）をアプリの中で動かす。
 // 選んでから右クリックで指示したときだけ、画像・写真の作品に付ける。「AI:」の分類。モデルは設定のボタンで初回に取ってくる。
 // 翻訳対応表にないタグは英語のまま）。画像は PC の外へ送らない。手で外したタグは付け直さない（自動のタグと同じ覚え方）。
+// v0.53.0: 対象は画像（GIF を含む）・写真・マンガの表紙（2026-11-03 ユーザー決定「AI訳は画像とgifと漫画のサムネのみを対象に行いたい」、
+// 写真も含める）。マンガはサムネイルと同じ作り方の表紙（ZIP の最初の画像・PDF の表紙）を読む。GIF は 1 コマ目を読む。
 public sealed partial class ShellViewModel
 {
     /// <summary>まとめて保存する作品の数（途中で止めても、そこまでのタグは残す）。</summary>
@@ -103,11 +105,16 @@ public sealed partial class ShellViewModel
     private void RefreshAiModelState() =>
         IsAiModelInstalled = AiModelDirectory is { } directory && AiTagModel.IsInstalled(directory, AiModelFiles);
 
-    /// <summary>AI でタグを付けられる作品（画像・写真の 1 枚の作品）。</summary>
-    public static bool IsAiTagTarget(WorkSummary work) =>
-        work.Kind is MediaKind.Image or MediaKind.Photo && work.Unit == WorkUnit.File;
+    /// <summary>マンガの表紙を読む横幅（WD タガーは 448×448 に縮めて読む）。</summary>
+    private const int AiCoverWidth = 448;
 
-    /// <summary>右クリックの「AI でタグを付ける」を出すか（対象に画像・写真があるとき）。</summary>
+    /// <summary>AI でタグを付けられる作品（画像・GIF・写真の 1 枚の作品と、表紙のあるマンガ）。</summary>
+    public static bool IsAiTagTarget(WorkSummary work) =>
+        (work.Kind is MediaKind.Image or MediaKind.Photo && work.Unit == WorkUnit.File)
+        || (work.Kind == MediaKind.Manga && work.ThumbnailPath is not null
+            && work.ThumbnailMode is ThumbnailMode.Image or ThumbnailMode.ZipFirstImage or ThumbnailMode.Shell);
+
+    /// <summary>右クリックの「AI でタグを付ける」を出すか（対象に画像・写真・マンガがあるとき）。</summary>
     public bool CanTagWithAiMenu => TargetsOf(null).Any(t => IsAiTagTarget(t.Work));
 
     public string TagWithAiMenuText =>
@@ -159,7 +166,7 @@ public sealed partial class ShellViewModel
     private void CancelAiModelInstall() => _aiModelCancel?.Cancel();
 
     /// <summary>
-    /// 右クリックの「AI でタグを付ける」。選んだ作品のうち画像・写真に、裏で 1 枚ずつ付ける（状態欄に進み具合と「中止」）。
+    /// 右クリックの「AI でタグを付ける」。選んだ作品のうち画像・写真・マンガ（表紙）に、裏で 1 枚ずつ付ける（状態欄に進み具合と「中止」）。
     /// 一度付けた名前は作品ごとに覚えるので、手で外したタグは付け直さない。
     /// </summary>
     [RelayCommand(CanExecute = nameof(CanTagWithAi))]
@@ -168,7 +175,7 @@ public sealed partial class ShellViewModel
         var works = TargetsOf(row).Select(t => t.Work).Where(IsAiTagTarget).ToList();
         if (works.Count == 0)
         {
-            StatusText = "AI でタグを付けられるのは、画像・写真の作品です";
+            StatusText = "AI でタグを付けられるのは、画像・GIF・写真と、マンガ（表紙）の作品です";
             return;
         }
         RefreshAiModelState();
@@ -178,6 +185,7 @@ public sealed partial class ShellViewModel
             return;
         }
         var names = _aiTagNames ??= AiTagNames.Create(AiTagTranslationText);
+        var rootPaths = works.ToDictionary(w => w.Id, w => RootPathOf(w)); // マンガの表紙を作るのに使う（UI スレッドで読む）
         _aiTagCancel = new CancellationTokenSource();
         var cancel = _aiTagCancel.Token;
         IsAiTagging = true;
@@ -209,7 +217,7 @@ public sealed partial class ShellViewModel
                         break;
                     try
                     {
-                        pending[work.Id] = tagger.Tag(work.SourcePath).Select(t => names.TagFor(t.Name)).ToList();
+                        pending[work.Id] = TagOne(tagger, work, rootPaths[work.Id]).Select(t => names.TagFor(t.Name)).ToList();
                     }
                     catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException
                         or Microsoft.ML.OnnxRuntime.OnnxRuntimeException or ArgumentException or OutOfMemoryException)
@@ -254,6 +262,35 @@ public sealed partial class ShellViewModel
     }
 
     private bool CanTagWithAi(WorkRow? row) => !IsAiTagging;
+
+    /// <summary>
+    /// 1 作品を読む。画像・写真はそのファイルを、マンガは表紙（サムネイルと同じ作り方）を一時ファイルにして読み、すぐ消す。
+    /// 表紙を作れないときは IOException（「読めない画像」に数える）。
+    /// </summary>
+    private IReadOnlyList<AiTagScore> TagOne(IImageTagger tagger, WorkSummary work, string? rootPath)
+    {
+        if (work.Kind != MediaKind.Manga)
+            return tagger.Tag(work.SourcePath);
+        if (_thumbnails is null || rootPath is null)
+            throw new IOException("マンガの表紙を読めません（ルートがつながっていません）");
+        var cover = _thumbnails.RenderCover(work, rootPath, AiCoverWidth)
+            ?? throw new IOException("マンガの表紙を作れません");
+        var directory = Path.Combine(Path.GetTempPath(), "MediaShelf", "ai-covers");
+        Directory.CreateDirectory(directory);
+        var temp = Path.Combine(directory, Guid.NewGuid().ToString("N") + ".png");
+        try
+        {
+            var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
+            encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(cover));
+            using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write))
+                encoder.Save(stream);
+            return tagger.Tag(temp);
+        }
+        finally
+        {
+            try { File.Delete(temp); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+    }
 
     [RelayCommand(CanExecute = nameof(IsAiTagging))]
     private void CancelAiTagging() => _aiTagCancel?.Cancel();

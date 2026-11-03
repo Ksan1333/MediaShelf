@@ -44,11 +44,32 @@ public sealed class AiTagTests : IDisposable
     {
         var names = AiTagNames.Create(null);
 
-        Assert.True(AiTagNames.BuiltInCount > 300);
+        Assert.True(AiTagNames.BuiltInCount > 9000);
         Assert.Equal("AI:長い髪", names.TagFor("long_hair"));
-        Assert.Equal("AI:女性1人", names.TagFor("1girl"));
-        Assert.Equal("AI:holding umbrella", names.TagFor("holding_umbrella")); // 表にない → 英語のまま、_ は空白
-        Assert.Equal("AI:>_<", names.TagFor(">_<")); // 顔文字の _ はそのまま
+        Assert.Equal("AI:女性1人", names.TagFor("1girl")); // MediaShelf の表の訳が Gallery の訳（「1人」）より先
+        Assert.Equal("AI:傘を持っている", names.TagFor("holding_umbrella")); // Gallery の表から足した行
+        Assert.Equal("AI:太もも (thick thighs)", names.TagFor("thick_thighs")); // 「太もも」は thighs が使う → 英語を添える
+        Assert.Equal("AI:レースの縁取り", names.TagFor("lace_trim")); // v0.53.0 で訳した行（Gallery の表にもなかった）
+        Assert.Equal("AI:クレイジー・オリー (ホロライブ)", names.TagFor("kureiji_ollie")); // Gallery の誤訳（九十九佐命）を直した
+        Assert.Equal("AI:イオリ・リン子 (ガンダムビルドファイターズ)", names.TagFor("iori_rinko")); // 調べて訳したキャラクター
+        Assert.Equal("AI:アーリ (League of Legends)", names.TagFor("ahri_(league_of_legends)")); // Gallery の誤訳（アカリ）を直した
+        Assert.Equal("AI:oozora subaru (work)", names.TagFor("oozora_subaru_(work)")); // 表にない → 英語のまま、_ は空白
+        Assert.Equal("AI:困った顔", names.TagFor(">_<")); // v0.53.0 で顔文字にも訳が付いた
+        Assert.Equal("AI:._.", names.TagFor("._.")); // 表にない顔文字の _ はそのまま
+    }
+
+    [Fact]
+    public void BuiltInTable_ReadsWithoutWarnings_AndGivesEachTagItsOwnName()
+    {
+        using var stream = typeof(AiTagNames).Assembly.GetManifestResourceStream("MediaShelf.AiTags.ja.txt")!;
+        using var reader = new StreamReader(stream);
+        var (entries, warnings) = AiTagNames.Parse(reader.ReadToEnd());
+
+        Assert.Empty(warnings);
+        Assert.Equal(AiTagNames.BuiltInCount, entries.Count);
+        // 別の英語のタグが同じ「AI:」のタグにまとまらない
+        Assert.Empty(entries.GroupBy(e => MediaShelf.Core.Catalog.TagNames.Key(AiTagNames.Axis + ":" + e.Value))
+            .Where(g => g.Count() > 1).Select(g => g.Key));
     }
 
     [Fact]
@@ -213,7 +234,8 @@ public sealed class AiTagTests : IDisposable
 
     private ShellViewModel Shell(FakeTagger? tagger = null)
     {
-        var shell = new ShellViewModel(_library, new Opener(), new Dialogs(), dataDirectory: _temp.Combine("data"));
+        var shell = new ShellViewModel(_library, new Opener(), new Dialogs(),
+            thumbnails: new ThumbnailService(_temp.Combine("thumbs"), new CoverShell()), dataDirectory: _temp.Combine("data"));
         if (tagger is not null)
         {
             var model = "偽のモデル"u8.ToArray();
@@ -240,7 +262,7 @@ public sealed class AiTagTests : IDisposable
     private IReadOnlyList<string> TagsOf(string id) => _library.ListWorks([id]).Single().Tags;
 
     [Fact]
-    public async Task TagWithAi_TagsOnlyImagesAndPhotos_UnderAi_AndRemovedTagsStayRemoved()
+    public async Task TagWithAi_TagsImagesPhotosAndMangaCovers_UnderAi_AndRemovedTagsStayRemoved()
     {
         var tagger = new FakeTagger();
         var shell = Shell(tagger);
@@ -252,7 +274,15 @@ public sealed class AiTagTests : IDisposable
 
         await shell.TagWithAiCommand.ExecuteAsync(rows[0]);
 
-        Assert.Equal(targets.Select(t => t.Work.SourcePath).Order(), tagger.Seen.Order());
+        // 画像・写真はそのファイルを、マンガ（ZIP・CBZ・PDF）は表紙を一時ファイルにして読み、読んだら消す（v0.53.0）
+        Assert.Contains(targets, t => t.Work.Kind == MediaShelf.Core.Model.MediaKind.Manga);
+        Assert.DoesNotContain(targets, t => t.Work.Kind is MediaShelf.Core.Model.MediaKind.Video or MediaShelf.Core.Model.MediaKind.Audio
+            or MediaShelf.Core.Model.MediaKind.Game);
+        var images = targets.Where(t => t.Work.Kind != MediaShelf.Core.Model.MediaKind.Manga).Select(t => t.Work.SourcePath);
+        Assert.Equal(images.Order(), tagger.Seen.Where(p => !p.Contains("ai-covers", StringComparison.Ordinal)).Order());
+        var covers = tagger.Seen.Where(p => p.Contains("ai-covers", StringComparison.Ordinal)).ToList();
+        Assert.Equal(targets.Count(t => t.Work.Kind == MediaShelf.Core.Model.MediaKind.Manga), covers.Count);
+        Assert.All(covers, c => Assert.False(File.Exists(c)));
         Assert.Equal($"AI のタグを {targets.Count * 2} 件付けました", shell.StatusText);
         Assert.All(targets, t => Assert.Equal(["AI:smile のような何か", "AI:長い髪"], TagsOf(t.Work.Id).Order(StringComparer.Ordinal)));
         Assert.All(rows.Except(targets), r => Assert.DoesNotContain(TagsOf(r.Work.Id), t => t.StartsWith("AI:", StringComparison.Ordinal)));
@@ -322,7 +352,7 @@ public sealed class AiTagTests : IDisposable
         Assert.StartsWith("先に設定の「AI で画像にタグ」でモデルを入れてください", shell.StatusText);
         var other = shell.Works.First(w => !ShellViewModel.IsAiTagTarget(w.Work));
         await shell.TagWithAiCommand.ExecuteAsync(other);
-        Assert.Equal("AI でタグを付けられるのは、画像・写真の作品です", shell.StatusText);
+        Assert.Equal("AI でタグを付けられるのは、画像・GIF・写真と、マンガ（表紙）の作品です", shell.StatusText);
     }
 
     /// <summary>
@@ -365,6 +395,12 @@ public sealed class AiTagTests : IDisposable
         Assert.DoesNotContain(red, t => t.Name.StartsWith("blue_", StringComparison.Ordinal));
         File.WriteAllLines(Path.Combine(Path.GetDirectoryName(directory)!, "wd-real-tags.txt"),
             [.. tags.Select(t => $"{t.Name} {t.Score:F3}"), "--", .. red.Select(t => $"{t.Name} {t.Score:F3}")]);
+    }
+
+    /// <summary>PDF の表紙（Windows のサムネイル）の代わりに、小さな画像を返す。</summary>
+    private sealed class CoverShell : IShellThumbnailProvider
+    {
+        public RawImage? GetThumbnail(string fullPath, int size, bool iconOnly) => new(8, 8, new byte[8 * 8 * 4]);
     }
 
     private sealed class FakeTagger : IImageTagger

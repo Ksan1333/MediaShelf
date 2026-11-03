@@ -1011,8 +1011,10 @@ public sealed partial class ShellViewModel : ObservableObject
         StatusText = _opener.Open(path) == OpenResult.Opened ? $"「{folder.Title}」を開きました" : $"「{folder.Title}」を開けませんでした";
     }
 
-    private string? RootPathOf(WorkRow row) =>
-        _roots.FirstOrDefault(r => r.Root.Id == row.Work.RootId) is { State: RootState.Online, CurrentPath: { } path } ? path : null;
+    private string? RootPathOf(WorkRow row) => RootPathOf(row.Work);
+
+    private string? RootPathOf(WorkSummary work) =>
+        _roots.FirstOrDefault(r => r.Root.Id == work.RootId) is { State: RootState.Online, CurrentPath: { } path } ? path : null;
 
     /// <summary>表示された項目のサムネイルをバックグラウンドで作る（UI スレッドでデコードしない）。</summary>
     private async Task LoadThumbnailAsync(WorkRow row)

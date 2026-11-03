@@ -37,7 +37,7 @@ public sealed class ThumbnailService(string cacheDirectory, IShellThumbnailProvi
         var image = work.ThumbnailMode switch
         {
             ThumbnailMode.Image => TryDecodeFile(source, Width),
-            ThumbnailMode.ZipFirstImage => TryDecodeZipFirstImage(source),
+            ThumbnailMode.ZipFirstImage => TryDecodeZipFirstImage(source, Width),
             ThumbnailMode.Shell => FromRaw(shell.GetThumbnail(source, Width, iconOnly: false)),
             ThumbnailMode.Icon => FromRaw(shell.GetThumbnail(source, IconSize, iconOnly: true)),
             _ => null,
@@ -45,6 +45,24 @@ public sealed class ThumbnailService(string cacheDirectory, IShellThumbnailProvi
         if (image is not null)
             TrySave(image, cached);
         return image;
+    }
+
+    /// <summary>
+    /// 表紙を指定の横幅で作る（キャッシュしない。v0.53.0: マンガの AI のタグ用）。作り方はサムネイルと同じ
+    /// （ZIP は自然順で最初の画像、PDF は Windows のサムネイル、画像の表紙はそのファイル）。作れなければ null。
+    /// </summary>
+    public BitmapSource? RenderCover(WorkSummary work, string rootPath, int width)
+    {
+        if (work.ThumbnailPath is null)
+            return null;
+        var source = Path.Combine(rootPath, work.ThumbnailPath);
+        return work.ThumbnailMode switch
+        {
+            ThumbnailMode.Image => TryDecodeFile(source, width),
+            ThumbnailMode.ZipFirstImage => TryDecodeZipFirstImage(source, width),
+            ThumbnailMode.Shell => FromRaw(shell.GetThumbnail(source, width, iconOnly: false)),
+            _ => null,
+        };
     }
 
     private static string CacheKey(WorkSummary work)
@@ -66,7 +84,7 @@ public sealed class ThumbnailService(string cacheDirectory, IShellThumbnailProvi
         }
     }
 
-    private static BitmapSource? TryDecodeZipFirstImage(string path)
+    private static BitmapSource? TryDecodeZipFirstImage(string path, int width)
     {
         try
         {
@@ -81,7 +99,7 @@ public sealed class ThumbnailService(string cacheDirectory, IShellThumbnailProvi
             using (var input = entry.Open())
                 input.CopyTo(memory);
             memory.Position = 0;
-            return Decode(memory, Width);
+            return Decode(memory, width);
         }
         catch (Exception ex) when (IsDecodeFailure(ex))
         {

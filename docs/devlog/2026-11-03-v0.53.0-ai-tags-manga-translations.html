@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2026-11-03 v0.53.0 AI のタグをマンガにも・日本語訳を約 1 万行に - MediaShelf 開発ログ</title>
+<link rel="stylesheet" href="devlog.css">
+</head>
+<body>
+<main>
+  <nav class="crumbs"><a href="index.html">開発ログ一覧</a></nav>
+  <h1>v0.53.0 AI のタグをマンガにも・日本語訳を約 1 万行に</h1>
+  <p class="meta">2026-11-03</p>
+
+  <section>
+    <h2>目的</h2>
+    <ul>
+      <li>「AI訳は画像とgifと漫画のサムネのみを対象に行いたい」（ご希望。写真も含める）。</li>
+      <li>AI のタグの日本語訳を増やす（英語のまま出るタグを減らす）。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>画面画像</h2>
+    <p>設定の「AI で画像にタグ」です（架空のデータ。モデルはまだ入れていない状態）。説明の対象が「画像（GIF は 1 コマ目）・写真・マンガ（表紙）」になり、下の「アプリの表」が 401 行から 10,817 行になりました。</p>
+    <img src="img/2026-11-03-v0.53.0-ai-settings.png" alt="設定の AI で画像にタグのカード。対象は画像・写真・マンガ（表紙）、アプリの表 10,817 行" width="1280">
+  </section>
+
+  <section>
+    <h2>問題の判断</h2>
+    <ul>
+      <li><strong>マンガ:</strong> サムネイルと同じ作り方の表紙（ZIP・CBZ は最初の画像、PDF は Windows のサムネイル）を横幅 448 px で作り、一時ファイルにして読み、すぐ消します。元のファイルは変えません。表紙を作れないマンガは「読めない画像」に数えます。</li>
+      <li><strong>訳の表:</strong> WD タガー v3 のタグ 10,857 個のうち、英語のままは 40 個（年号・顔文字と、調べても分からなかったキャラクター 3 個）です。Gallery の表から 8,810 行、足りないものを Claude が訳した 1,609 行です。同じタグは MediaShelf の訳を優先しました（1girl は「女性1人」のまま）。</li>
+      <li><strong>同じ日本語になるタグ:</strong> 別のタグにまとまらないよう「太もも (thick thighs)」のように英語を添えました。</li>
+      <li><strong>テストの直し（取り込み時）:</strong> 表に「&gt;_&lt; = 困った顔」が入ったため、「表にない顔文字は _ を残す」の例を「._.」に替えました。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>確認方法</h2>
+    <pre>dotnet test MediaShelf.slnx -c Release</pre>
+    <ul>
+      <li>668 合格・失敗 0（大きなライブラリのテスト 1 件は前から飛ばしています）。</li>
+      <li>テスト用の一時フォルダーで、画像・写真・マンガ（ZIP・CBZ・PDF）にだけタグが付き、表紙の一時ファイルが残らないこと。</li>
+      <li>アプリの表が警告なしで読め、別の英語のタグが同じ「AI:」のタグにまとまらないこと。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>状況</h2>
+    <div class="status">
+      <span class="badge done">実装済み</span><ul><li>マンガの表紙に AI のタグ</li><li>日本語の訳の表（10,817 行）</li></ul>
+      <span class="badge unverified">未確認</span><ul><li>本物のモデルでお使いのマンガ・GIF に付く名前の見え方</li><li>訳の自然さ（下書き。設定の欄で直せます）</li></ul>
+    </div>
+  </section>
+
+  <section>
+    <h2>ユーザーに確認してほしいこと</h2>
+    <ol class="asks">
+      <li>マンガを選んで右クリック →「AI でタグを付ける」で、表紙に合うタグが付くか。</li>
+      <li>おかしな訳があれば、英語の名前と直したい訳を教えてください（設定の欄に「英語 = 日本語」と書けばすぐ直せます）。</li>
+    </ol>
+  </section>
+</main>
+</body>
+</html>
