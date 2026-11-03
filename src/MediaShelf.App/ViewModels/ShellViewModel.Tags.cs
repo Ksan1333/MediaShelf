@@ -93,7 +93,7 @@ public sealed partial class ShellViewModel
     public bool IsAgeFiltered => !(ShowUnrated && ShowGeneral && ShowR15 && ShowR18);
 
     /// <summary>何か絞り込んでいるか（「絞り込みを解除」を出す）。</summary>
-    public bool HasActiveFilter => FavoritesOnly || IsAgeFiltered || TagFilters.Any(t => t.State != TagFilterState.None);
+    public bool HasActiveFilter => FavoritesOnly || IsAgeFiltered || TagFilters.Any(t => t.State != TagFilterState.None) || HasExtensionFilter;
 
     private void InitFilters()
     {
@@ -124,6 +124,8 @@ public sealed partial class ShellViewModel
     {
         var work = row.Work;
         if (FavoritesOnly && !work.IsFavorite)
+            return false;
+        if (!PassesExtensionFilter(work))
             return false;
         var shown = work.EffectiveAgeRating switch
         {
@@ -208,6 +210,7 @@ public sealed partial class ShellViewModel
         foreach (var tag in TagFilters)
             tag.State = TagFilterState.None;
         FavoritesOnly = false;
+        ClearExtensionFilters();
         ShowUnrated = ShowGeneral = ShowR15 = ShowR18 = true;
         OnFiltersChanged();
     }

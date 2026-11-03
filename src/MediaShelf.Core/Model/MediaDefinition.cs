@@ -21,6 +21,9 @@ public sealed record MediaDefinition(
     /// <summary>このメディアで選んだまとめ方（v0.55.0。null はおまかせ）。実際に効くのは対象フォルダーの設定（D16）。</summary>
     public Catalog.FolderGrouping? Grouping { get; init; }
 
+    /// <summary>AI 生成画像のプロンプトを読む（v0.56.0。D11。開き方が画像のメディアで使う。初期は外す）。</summary>
+    public bool ReadAiPrompt { get; init; }
+
     /// <summary>アイコンが絵文字（D20）か。絵文字は字そのものを Segoe UI Emoji で描く（白黒）。</summary>
     public bool IsEmojiIcon => MediaIcons.IsEmoji(Icon);
 
@@ -81,7 +84,9 @@ public static class BuiltinMedia
     public const string Game = "game";
     public const string Image = "image";
 
-    public sealed record Default(string Key, string Name, string Icon, MediaKind OpenAs, bool Hidden, IReadOnlyList<string> Extensions);
+    /// <summary>Optional は D11 の新しい形式（候補に出すが初期はチェックを外す。v0.56.0）。</summary>
+    public sealed record Default(string Key, string Name, string Icon, MediaKind OpenAs, bool Hidden, IReadOnlyList<string> Extensions,
+        IReadOnlyList<string>? Optional = null);
 
     /// <summary>
     /// 並びは左の一覧の初期の並び（2026-11-04 ユーザー指定: 画像・動画・ドキュメント・音声・ゲーム。v0.55.0）。
@@ -89,11 +94,12 @@ public static class BuiltinMedia
     /// </summary>
     public static IReadOnlyList<Default> Defaults { get; } =
     [
-        new(Image, "画像", "picture", MediaKind.Image, true, ["jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif", "avif", "tif", "tiff"]),
+        new(Image, "画像", "picture", MediaKind.Image, true, ["jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif", "avif", "tif", "tiff"],
+            ["psd", "clip"]),
         new(Video, "動画", "film", MediaKind.Video, false, ["mp4", "mkv", "webm", "avi", "mov", "wmv", "mpg", "mpeg", "ts", "m2ts", "flv", "m4v"]),
-        new(Document, "ドキュメント", "book", MediaKind.Manga, false, ["zip", "cbz", "pdf"]),
+        new(Document, "ドキュメント", "book", MediaKind.Manga, false, ["zip", "cbz", "pdf"], ["rar", "7z", "epub"]),
         new(Audio, "音声", "music", MediaKind.Audio, false, ["mp3", "wav", "flac", "m4a", "ogg", "opus", "aac", "wma", "zip"]),
-        new(Game, "ゲーム", "gamepad", MediaKind.Game, true, ["exe", "swf", "zip"]),
+        new(Game, "ゲーム", "gamepad", MediaKind.Game, true, ["exe", "swf", "zip"], ["html"]),
     ];
 
     public static Default? Of(string? key) => Defaults.FirstOrDefault(d => d.Key == key);

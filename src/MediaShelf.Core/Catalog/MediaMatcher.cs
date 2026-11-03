@@ -38,8 +38,9 @@ public sealed class MediaMatcher
         {
             if (work.Kind != _media.OpenAs)
                 return false;
+            // フォルダー・束の作品は種類だけで入れる。ただし新しい形式（HTML5 ゲームなど。v0.56.0）は拡張子にあるときだけ
             if (work.Unit != WorkUnit.File)
-                return true;
+                return work.Extension is not { } folderExtension || !MediaExtensions.IsExternal(folderExtension) || _extensions.Contains(folderExtension);
         }
         return work.Extension is { } extension && _extensions.Contains(extension);
     }
@@ -72,11 +73,28 @@ public static class MediaExtensions
     }
 
     /// <summary>
-    /// 開き方ごとのチェックの候補（設計 §5。基本メディアの初期の拡張子）。D11 の新しい形式（rar・7z・epub・psd・clip・html）は
-    /// 一覧に出せるようになる v0.56.0 で足す。ほかの拡張子は「その他の拡張子」に書く。
+    /// 開き方ごとのチェックの候補（設計 §5。基本メディアの初期の拡張子のあとに、D11 の新しい形式 rar・7z・epub・psd・clip・html。v0.56.0）。
+    /// ほかの拡張子は「その他の拡張子」に書く。
     /// </summary>
     public static IReadOnlyList<string> CandidatesOf(MediaKind openAs) =>
+        BuiltinMedia.Defaults.Where(d => d.OpenAs == openAs).SelectMany(d => d.Extensions.Concat(d.Optional ?? [])).Distinct().ToList();
+
+    /// <summary>初期の拡張子（候補のうち初期でチェックするもの。新しい形式は外す。D11）。</summary>
+    public static IReadOnlyList<string> DefaultsOf(MediaKind openAs) =>
         BuiltinMedia.Defaults.Where(d => d.OpenAs == openAs).SelectMany(d => d.Extensions).Distinct().ToList();
+
+    /// <summary>
+    /// アプリの中では開けない拡張子（v0.56.0。D14）: 動画・音声・画像・ZIP・PDF・EXE などの決まった種類でないもの（rar・7z・epub・psd・clip・html や、
+    /// 「その他の拡張子」に書いたもの）。メディアの拡張子に入れたときだけ作品にし、既定のアプリで開く（HTML はフォルダーの HTML5 ゲーム）。
+    /// </summary>
+    public static bool IsExternal(string extension) => FileClassifier.Classify("x." + extension) == FileCategory.Other;
+
+    /// <summary>HTML5 ゲーム（index.html のフォルダー）の拡張子。</summary>
+    public static bool IsHtml(string extension) => extension is "html" or "htm";
+
+    /// <summary>作品が、既定のアプリで開く形式のファイル（v0.56.0）か。</summary>
+    public static bool IsExternalFile(WorkSummary work) =>
+        work.Unit == WorkUnit.File && FileClassifier.Classify(work.SourcePath) == FileCategory.Other;
 
     /// <summary>ファイル名の拡張子（小文字・点なし。なければ null）。</summary>
     public static string? OfPath(string path) => Normalize(Path.GetExtension(path));

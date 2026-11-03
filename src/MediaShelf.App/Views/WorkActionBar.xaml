@@ -100,6 +100,14 @@
                     <TextBlock Text="名前の変更" />
                 </StackPanel>
             </Button>
+            <!-- AI 生成画像のプロンプト（v0.56.0。メディアの「AI 生成画像のプロンプトを読む」にチェックしたときだけ） -->
+            <Button Style="{StaticResource BarButton}" CommandParameter="prompt" ToolTip="AI 生成の情報（プロンプト）を見る"
+                    Visibility="{Binding CanShowActionAiPrompt, Converter={StaticResource BoolToVisibility}}">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Style="{StaticResource BarIcon}" Text="&#xE8D2;" />
+                    <TextBlock Text="プロンプト" />
+                </StackPanel>
+            </Button>
             <Button Style="{StaticResource BarButton}" CommandParameter="reveal">
                 <StackPanel Orientation="Horizontal">
                     <TextBlock Style="{StaticResource BarIcon}" Text="&#xE838;" />

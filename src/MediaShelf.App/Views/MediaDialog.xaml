@@ -149,7 +149,7 @@
                     <ListBox x:Name="OpenAsBox" Style="{StaticResource Chips}" SelectionChanged="OnOpenAsPicked" DisplayMemberPath="Label" />
 
                     <TextBlock Style="{StaticResource FieldLabel}" Text="拡張子" />
-                    <TextBlock Style="{StaticResource Hint}" Text="この拡張子の作品を出します（フォルダーの作品は、中でいちばん多いファイルの拡張子）。" />
+                    <TextBlock Style="{StaticResource Hint}" Text="この拡張子の作品を出します（フォルダーの作品は、中でいちばん多いファイルの拡張子）。rar・7z・epub・psd・clip・その他の拡張子は、入れると一覧に出して既定のアプリで開きます（html は index.html のフォルダーを HTML5 ゲームに）。" />
                     <ItemsControl x:Name="ExtensionList" Foreground="{StaticResource TextBrush}">
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate>
@@ -199,6 +199,14 @@
                     <CheckBox x:Name="NumberedCheck" Style="{StaticResource Check}" Content="番号だけ違う名前 → 1 作品（例 タイトル_1・_2）" Click="OnGroupingChanged" />
                     <CheckBox x:Name="SiblingsCheck" Style="{StaticResource Check}" Content="拡張子だけ違う名前 → 1 作品（例 動画と字幕）" Click="OnGroupingChanged" />
                     <TextBlock Style="{StaticResource Hint}" Margin="24,2,0,0" Text="どれにも当たらないファイルは、ファイル 1 つで 1 作品です。" />
+
+                    <!-- AI 生成画像のプロンプト（v0.56.0。D11。開き方が画像のときだけ。初期は外す） -->
+                    <StackPanel x:Name="PromptPanel">
+                        <TextBlock Style="{StaticResource FieldLabel}" Text="画像の情報" />
+                        <CheckBox x:Name="PromptCheck" Style="{StaticResource Check}" Content="AI 生成画像のプロンプトを読む（PNG）" Click="OnChanged" />
+                        <TextBlock Style="{StaticResource Hint}" Margin="24,2,0,0"
+                                   Text="右クリックとビューアの「プロンプト」で、Stable Diffusion WebUI・ComfyUI・NovelAI が画像に書いた情報を見られます。" />
+                    </StackPanel>
                 </StackPanel>
             </Grid>
         </ScrollViewer>

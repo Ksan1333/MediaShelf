@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2026-11-04 v0.56.0 拡張子の絞り込み・新しい形式・AI 生成画像のプロンプト - MediaShelf 開発ログ</title>
+<link rel="stylesheet" href="devlog.css">
+</head>
+<body>
+<main>
+  <nav class="crumbs"><a href="index.html">開発ログ一覧</a></nav>
+  <h1>v0.56.0 拡張子の絞り込み・新しい形式・AI 生成画像のプロンプト</h1>
+  <p class="meta">2026-11-04</p>
+
+  <section>
+    <h2>目的</h2>
+    <p>メディアの定義の段階 3（docs/design/media-definitions.md §9）。次の 3 つです。</p>
+    <ul>
+      <li>一覧の絞り込みに「拡張子」を足す。件数つきのチェックで絞り込む（§7・D10）。</li>
+      <li>新しい形式（rar・7z・epub・psd・clip・html）をメディアの拡張子の候補に足す。初期はチェックなし（D11）。チェックすると一覧に出て、既定のアプリで開く（D14）。</li>
+      <li>AI 生成画像のプロンプトを読む。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>画面画像</h2>
+    <p>どれも架空のデモライブラリ・架空のプロンプトを、ウィンドウを出さずに描いたものです（§7.3）。</p>
+    <figure>
+      <img src="img/2026-11-04-v0.56.0-media-dialog.png" alt="「画像」を変える画面。拡張子に psd（チェックあり）と clip（チェックなし）が並び、右下に「画像の情報」の「AI 生成画像のプロンプトを読む（PNG）」のチェック">
+      <figcaption>「画像」の「変える…」。拡張子の候補に psd・clip が増えました（初期はチェックなし。この画像は psd を入れた見本）。右下の「画像の情報」で、プロンプトを読むかを選びます。</figcaption>
+    </figure>
+    <figure>
+      <img src="img/2026-11-04-v0.56.0-ext-filter.png" alt="画像の一覧。絞り込みバーのタグの右に「拡張子: png」のボタンがあり、紫の枠で強調されている">
+      <figcaption>絞り込みバーに「拡張子」が増えました。押すと「zip（120）」のように拡張子が件数つきで並び、チェックしたものだけが出ます。メニューは画面画像に写らないため、png を選んだあとの状態です。</figcaption>
+    </figure>
+    <figure>
+      <img src="img/2026-11-04-v0.56.0-ai-prompt.png" alt="「架空の生成画像 001」の生成の情報の画面。プロンプト・ネガティブ・設定の欄と、コピーのボタン">
+      <figcaption>PNG を右クリック →「AI 生成の情報を見る…」（ビューアの下の帯の「プロンプト」でも同じ）。プロンプトとネガティブはコピーできます。</figcaption>
+    </figure>
+  </section>
+
+  <section>
+    <h2>問題の判断</h2>
+    <ul>
+      <li><strong>走査の対象:</strong> 新しい形式は、どれかのメディアの拡張子にチェックしたときだけ作品にします。いきなり要確認があふれないようにするためです。チェックを入れる・外すと、すべてのルートを走査し直します。外したときは、ファイルがあるので「見つからない」にはしません。一覧から外すだけです。お気に入り・タグ・手で直した値があるものは残します。</li>
+      <li><strong>種類:</strong> rar・7z・epub はドキュメント、psd・clip は画像になります。その拡張子を入れたメディアの開き方で決まります。サムネイルは Windows のサムネイルです（入っているアプリによっては出ません）。アプリ内のビューアでは開かず、「開く（既定のアプリ）」で開きます。AI のタグの対象にもしません。</li>
+      <li><strong>psd と同じ名前の png:</strong> 動画の場合と同じ扱いにすると、png が psd の付属に吸われて一覧から消えます。書き出した絵として見たいはずなので、psd・clip と同じ名前の画像は 1 枚の項目のまま残します。</li>
+      <li><strong>HTML5 ゲーム:</strong> ゲームに html を入れたときだけ扱います。直下に index.html があるフォルダーを 1 作品（ゲーム）にし、中の画像は 1 枚ずつにしません。「ブラウザで開く」で index.html を既定のブラウザで開きます。アプリ内での起動は次の段階です。走査中に HTML は開きません。</li>
+      <li><strong>バックアップ:</strong> 形式を入れて新しく一覧に出たファイルは、走査ごとのバックアップの予定に積みません。新しく保管先に入れたファイルではないためです。</li>
+      <li><strong>プロンプト:</strong> 読むのは PNG だけです（tEXt・zTXt・iTXt。Stable Diffusion WebUI・ComfyUI・NovelAI の書き方）。設計では「作品の説明欄に出す」という提案でしたが、説明欄がまだないため、右クリックとビューアの帯から開く画面にしました。ファイルは読むだけで変えません。タグにするのは次の段階です。</li>
+      <li><strong>拡張子の絞り込み:</strong> 左の一覧の項目を切り替えると、その項目の拡張子に並べ直してチェックを外します（項目ごとに拡張子が違うため）。複数チェックすると、どれかに合う作品を出します。</li>
+      <li><strong>スキーマ:</strong> プロンプトのチェックの列（read_ai_prompt）は v0.54.0 のときに作ってあったので、DB の版は v23 のままです。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>確認方法</h2>
+    <pre>dotnet test MediaShelf.slnx -c Release</pre>
+    <ul>
+      <li>架空のファイルを一時フォルダーに置いて確かめました。
+        <ul>
+          <li>rar・psd・index.html のフォルダーは、初期は作品にならない。</li>
+          <li>メディアに拡張子を入れると、種類・Windows のサムネイル・理由つきで出る。</li>
+          <li>psd と同じ名前の png は 1 枚の項目のまま残る。</li>
+          <li>外すと一覧から外れ、「見つからない」にならない（お気に入りがあれば残る）。</li>
+        </ul>
+      </li>
+      <li>アプリの画面の操作（ビューモデル）で確かめました。
+        <ul>
+          <li>ドキュメントに rar を入れると走査し直して出てくる。「開く」で既定のアプリに渡る。</li>
+          <li>HTML5 ゲームは index.html をブラウザで開く。</li>
+          <li>拡張子の絞り込みで、件数・絞り込み・解除・項目の切り替えが正しく動く。</li>
+        </ul>
+      </li>
+      <li>PNG の生成の情報は、架空のバイト列で確かめました。
+        <ul>
+          <li>tEXt に書いた WebUI 形式、圧縮した iTXt、ComfyUI の JSON を読める。</li>
+          <li>情報のない PNG と JPEG では何も出さない。</li>
+          <li>チェックしたメディアの PNG だけで出て、コピーできる。</li>
+        </ul>
+      </li>
+      <li>全 713 件のうち 712 件が通りました（1 件は前からスキップ。16 件を足しました）。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>状況</h2>
+    <div class="status">
+      <span class="badge done">実装済み</span><ul><li>拡張子の絞り込み（件数つき）</li><li>rar・7z・epub・psd・clip・html を候補に（初期は外す）。入れると一覧に出て既定のアプリ・ブラウザで開く</li><li>AI 生成画像（PNG）のプロンプトを見る・コピーする</li></ul>
+      <span class="badge todo">未実装</span><ul><li>RAR・7z・EPUB をアプリ内で読む、PSD・CLIP のアプリでのサムネイル、HTML5 ゲームのアプリ内の起動（次の段階。ライブラリとライセンスを ADR で決める）</li><li>プロンプトをタグにする、JPEG・WebP のプロンプト</li></ul>
+      <span class="badge unverified">未確認</span><ul><li>本物の rar・psd・clip・epub の Windows のサムネイル、既定のアプリ・ブラウザで実際に開くこと（画面を操作して確かめられないため）</li><li>お使いの AI 生成画像でプロンプトが読めるか</li><li>拡張子のメニューの見た目（メニューは画面画像に写らない）</li></ul>
+    </div>
+  </section>
+
+  <section>
+    <h2>ユーザーに確認してほしいこと</h2>
+    <ol class="asks">
+      <li>使いたい形式（例: ドキュメントの rar）にチェックして、一覧に出て既定のアプリで開けるか。</li>
+      <li>「画像」の「AI 生成画像のプロンプトを読む」にチェックして、お使いの AI 生成画像で右クリック →「AI 生成の情報を見る…」が読めるか。</li>
+      <li>プロンプトは今の別画面でよいか、詳細の欄に常に出すほうがよいか。</li>
+    </ol>
+  </section>
+</main>
+</body>
+</html>

@@ -188,6 +188,14 @@
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE945;" />
                     </MenuItem.Icon>
                 </MenuItem>
+                <!-- AI 生成画像のプロンプト（v0.56.0）。メディアの「AI 生成画像のプロンプトを読む」にチェックしたときだけ -->
+                <MenuItem Header="AI 生成の情報を見る…" CommandParameter="{Binding}"
+                          Visibility="{Binding PlacementTarget.Tag.CanShowAiPromptMenu, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
+                          Command="{Binding PlacementTarget.Tag.ShowAiPromptCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8D2;" />
+                    </MenuItem.Icon>
+                </MenuItem>
                 <MenuItem Header="AI のタグを外す" CommandParameter="{Binding}"
                           Visibility="{Binding PlacementTarget.Tag.HasAiTagsInTargets, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
                           Command="{Binding PlacementTarget.Tag.RemoveAiTagsCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
@@ -867,6 +875,27 @@
                                                 </DataTemplate>
                                             </Setter.Value>
                                         </Setter>
+                                    </Style>
+                                </ContextMenu.ItemContainerStyle>
+                            </ContextMenu>
+                        </Button.ContextMenu>
+                    </Button>
+                    <!-- 拡張子（v0.56.0。設計 §7。D10）: いま開いている項目の作品の拡張子を件数つきで並べ、チェックしたものだけを出す -->
+                    <Button Style="{StaticResource FilterButton}" Click="OnDropDownClick" Tag="{Binding HasExtensionFilter}" IsEnabled="{Binding HasExtensions}"
+                            ToolTip="チェックした拡張子の作品だけを出します（フォルダーの作品は、中でいちばん多いファイルの拡張子）">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8A5;" VerticalAlignment="Center" />
+                            <TextBlock Margin="6,0,0,0" Text="{Binding ExtensionFilterLabel}" />
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE70D;" FontSize="9" Margin="8,0,0,0" VerticalAlignment="Center" />
+                        </StackPanel>
+                        <Button.ContextMenu>
+                            <ContextMenu Style="{StaticResource DarkContextMenu}" ItemsSource="{Binding ExtensionFilters}" MaxHeight="420">
+                                <ContextMenu.ItemContainerStyle>
+                                    <Style TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}">
+                                        <Setter Property="StaysOpenOnClick" Value="True" />
+                                        <Setter Property="IsCheckable" Value="True" />
+                                        <Setter Property="IsChecked" Value="{Binding IsChecked, Mode=TwoWay}" />
+                                        <Setter Property="Header" Value="{Binding Header}" />
                                     </Style>
                                 </ContextMenu.ItemContainerStyle>
                             </ContextMenu>

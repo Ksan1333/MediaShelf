@@ -79,8 +79,12 @@ public sealed class CatalogStore(CatalogDatabase database)
     /// 手動で編集した項目は上書きしない。見つからなかった作品は削除せず Missing にする。
     /// unreadablePrefixes 以下は読めなかったので Missing にしない。
     /// </summary>
+    /// <param name="presentPaths">
+    /// 今回の走査で見つけたファイル・フォルダー（ルートからの相対パス。v0.56.0）。作品にならなくなったが、まだあるもの
+    /// （メディアの拡張子から外した rar など）は「見つからない」にせず外す（タグ・お気に入りなど手で付けたものがあれば、これまでどおり残す）。
+    /// </param>
     public ScanSummary ApplyScan(string rootId, IReadOnlyList<WorkCandidate> candidates, IReadOnlyList<ScanIssue> issues,
-        DateTime startedUtc, IReadOnlyCollection<string>? unreadablePrefixes = null)
+        DateTime startedUtc, IReadOnlyCollection<string>? unreadablePrefixes = null, IReadOnlyCollection<string>? presentPaths = null)
     {
         var now = Utc(DateTime.UtcNow);
         var scanId = NewId();
@@ -248,6 +252,8 @@ public sealed class CatalogStore(CatalogDatabase database)
         }
 
         RemoveAbsorbedWorks(connection, transaction, rootId, scanId);
+        if (presentPaths is { Count: > 0 })
+            RemoveUnseenPresentWorks(connection, transaction, rootId, scanId, presentPaths);
         var missing = MarkUnseenMissing(connection, transaction, "works", rootId, scanId, now, unreadablePrefixes);
         MarkUnseenMissing(connection, transaction, "assets", rootId, scanId, now, unreadablePrefixes);
 
@@ -368,6 +374,46 @@ public sealed class CatalogStore(CatalogDatabase database)
             .Select(w => w.Id)
             .ToList();
         return absorbed;
+    }
+
+    /// <summary>
+    /// 今回は作品にならなかったが、ファイル・フォルダーはまだある作品を外す（v0.56.0。メディアの拡張子から rar などを外したとき）。
+    /// タグ・お気に入り・手で直した値・ゲームの設定がある作品は残す（このあと「見つからない」になる。これまでと同じ）。
+    /// </summary>
+    private static void RemoveUnseenPresentWorks(SqliteConnection connection, SqliteTransaction transaction, string rootId, string scanId,
+        IReadOnlyCollection<string> presentPaths)
+    {
+        var present = new HashSet<string>(presentPaths.Select(PathKey), StringComparer.Ordinal);
+        var unseen = new List<string>();
+        using (var select = Command(connection, transaction, """
+            SELECT id, source_path FROM works
+            WHERE root_id = $root AND availability <> 'missing' AND (last_scan_id IS NULL OR last_scan_id <> $scan);
+            """))
+        {
+            select.Parameters.AddWithValue("$root", rootId);
+            select.Parameters.AddWithValue("$scan", scanId);
+            using var reader = select.ExecuteReader();
+            while (reader.Read())
+            {
+                if (present.Contains(PathKey(reader.GetString(1))))
+                    unseen.Add(reader.GetString(0));
+            }
+        }
+        using var delete = Command(connection, transaction, """
+            DELETE FROM works
+            WHERE id = $id
+              AND favorite = 0
+              AND NOT EXISTS (SELECT 1 FROM work_tags WHERE work_id = works.id)
+              AND NOT EXISTS (SELECT 1 FROM field_locks WHERE work_id = works.id)
+              AND NOT EXISTS (SELECT 1 FROM game_settings WHERE work_id = works.id)
+              AND NOT EXISTS (SELECT 1 FROM work_facts WHERE work_id = works.id AND pattern = 'manual');
+            """);
+        var pId = delete.Parameters.Add("$id", SqliteType.Text);
+        foreach (var id in unseen)
+        {
+            pId.Value = id;
+            delete.ExecuteNonQuery();
+        }
     }
 
     private static void RemoveAbsorbedWorks(SqliteConnection connection, SqliteTransaction transaction, string rootId, string scanId)
@@ -2004,7 +2050,7 @@ public sealed class CatalogStore(CatalogDatabase database)
             }
         }
         using var select = Command(connection, null, """
-            SELECT id, name, icon, open_as, builtin_key, sort_order, hidden, extensions_json, grouping_json FROM media_definitions ORDER BY sort_order, name;
+            SELECT id, name, icon, open_as, builtin_key, sort_order, hidden, extensions_json, grouping_json, read_ai_prompt FROM media_definitions ORDER BY sort_order, name;
             """);
         using var rows = select.ExecuteReader();
         var media = new List<MediaDefinition>();
@@ -2017,6 +2063,7 @@ public sealed class CatalogStore(CatalogDatabase database)
                 folders.TryGetValue(id, out var list) ? list : [])
             {
                 Grouping = rows.IsDBNull(8) ? null : FolderGrouping.Parse(rows.GetString(8)),
+                ReadAiPrompt = rows.GetInt32(9) != 0,
             });
         }
         return media;
@@ -2036,14 +2083,14 @@ public sealed class CatalogStore(CatalogDatabase database)
 
     /// <summary>自分のメディアを足す（v0.55.0。D7。並びはいちばん下）。名前・アイコンは呼ぶ側で確かめる。</summary>
     public MediaDefinition AddMediaDefinition(string name, string icon, MediaKind openAs, IReadOnlyList<string> extensions,
-        IReadOnlyList<MediaFolder> folders, FolderGrouping? grouping)
+        IReadOnlyList<MediaFolder> folders, FolderGrouping? grouping, bool readAiPrompt = false)
     {
         var id = NewId();
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction();
         using (var command = Command(connection, transaction, """
-            INSERT INTO media_definitions (id, name, icon, open_as, builtin_key, sort_order, extensions_json, grouping_json, hidden)
-            VALUES ($id, $name, $icon, $openAs, NULL, (SELECT COALESCE(MAX(sort_order), -1) + 1 FROM media_definitions), $ext, $grouping, 0);
+            INSERT INTO media_definitions (id, name, icon, open_as, builtin_key, sort_order, extensions_json, grouping_json, hidden, read_ai_prompt)
+            VALUES ($id, $name, $icon, $openAs, NULL, (SELECT COALESCE(MAX(sort_order), -1) + 1 FROM media_definitions), $ext, $grouping, 0, $prompt);
             """))
         {
             command.Parameters.AddWithValue("$id", id);
@@ -2052,6 +2099,7 @@ public sealed class CatalogStore(CatalogDatabase database)
             command.Parameters.AddWithValue("$openAs", EnumText.ToText(openAs));
             command.Parameters.AddWithValue("$ext", System.Text.Json.JsonSerializer.Serialize(extensions));
             command.Parameters.AddWithValue("$grouping", (object?)grouping?.ToText() ?? DBNull.Value);
+            command.Parameters.AddWithValue("$prompt", readAiPrompt ? 1 : 0);
             command.ExecuteNonQuery();
         }
         ReplaceMediaFolders(connection, transaction, id, folders);
@@ -2064,14 +2112,14 @@ public sealed class CatalogStore(CatalogDatabase database)
     /// まとめ方は「このメディアで選んだもの」を覚えるだけで、フォルダーへの書き込みは呼ぶ側（D16。重なりの確認のあと）。
     /// </summary>
     public void SaveMediaDefinition(string id, string name, string icon, MediaKind openAs, IReadOnlyList<string> extensions,
-        IReadOnlyList<MediaFolder> folders, FolderGrouping? grouping)
+        IReadOnlyList<MediaFolder> folders, FolderGrouping? grouping, bool readAiPrompt = false)
     {
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction();
         using (var command = Command(connection, transaction, """
             UPDATE media_definitions SET name = $name, icon = $icon,
                 open_as = CASE WHEN builtin_key IS NULL THEN $openAs ELSE open_as END,
-                extensions_json = $ext, grouping_json = $grouping
+                extensions_json = $ext, grouping_json = $grouping, read_ai_prompt = $prompt
             WHERE id = $id;
             """))
         {
@@ -2081,6 +2129,7 @@ public sealed class CatalogStore(CatalogDatabase database)
             command.Parameters.AddWithValue("$openAs", EnumText.ToText(openAs));
             command.Parameters.AddWithValue("$ext", System.Text.Json.JsonSerializer.Serialize(extensions));
             command.Parameters.AddWithValue("$grouping", (object?)grouping?.ToText() ?? DBNull.Value);
+            command.Parameters.AddWithValue("$prompt", readAiPrompt ? 1 : 0);
             command.ExecuteNonQuery();
         }
         ReplaceMediaFolders(connection, transaction, id, folders);

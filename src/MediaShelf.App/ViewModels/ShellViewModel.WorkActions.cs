@@ -17,6 +17,7 @@ public sealed partial class ShellViewModel
         OnPropertyChanged(nameof(ActionWork));
         OnPropertyChanged(nameof(HasActionWork));
         OnPropertyChanged(nameof(ActionFavoriteText));
+        OnPropertyChanged(nameof(CanShowActionAiPrompt));
     }
 
     public string ActionFavoriteText => ActionWork?.Work.IsFavorite == true ? "お気に入りから外す" : "お気に入り";
@@ -53,6 +54,9 @@ public sealed partial class ShellViewModel
                 break;
             case "browser":
                 OpenInBrowser(row);
+                break;
+            case "prompt":
+                await ShowAiPromptAsync(row);
                 break;
             case "keep":
                 await KeepAsync(row);

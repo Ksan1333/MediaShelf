@@ -65,6 +65,9 @@ public interface IDialogService
     /// </summary>
     MediaEditRequest? EditMedia(string heading, MediaEditRequest initial, MediaEditRequest? defaults, Func<MediaEditRequest, string?> validate,
         MediaEditOptions? options = null) => null;
+
+    /// <summary>AI 生成画像の生成の情報（プロンプト・ネガティブ・設定。v0.56.0）を出す。copy はクリップボードへ写す（写せたら true）。</summary>
+    void ShowAiPrompt(string heading, MediaShelf.Reading.AiPromptInfo info, Func<string, bool> copy) { }
 }
 
 /// <summary>
@@ -73,7 +76,7 @@ public interface IDialogService
 /// </summary>
 public sealed record MediaEditRequest(string Name, string Icon, MediaShelf.Core.Model.MediaKind OpenAs = MediaShelf.Core.Model.MediaKind.Image,
     IReadOnlyList<string>? Extensions = null, IReadOnlyList<MediaShelf.Core.Model.MediaFolder>? Folders = null,
-    MediaShelf.Core.Catalog.FolderGrouping? Grouping = null);
+    MediaShelf.Core.Catalog.FolderGrouping? Grouping = null, bool ReadAiPrompt = false);
 
 /// <summary>メディアの編集画面の作り（v0.55.0）。PickFolder はフォルダーを選ぶ（ルートの外・キャンセルは null）、DescribeFolder は画面に出す場所。</summary>
 public sealed record MediaEditOptions(bool CanChooseOpenAs, Func<MediaShelf.Core.Model.MediaFolder?> PickFolder,
@@ -147,4 +150,7 @@ public sealed class WpfDialogService : IDialogService
         var dialog = new MediaDialog(heading, initial, defaults, validate, options) { Owner = Application.Current?.MainWindow };
         return dialog.ShowDialog() == true ? dialog.Value : null;
     }
+
+    public void ShowAiPrompt(string heading, MediaShelf.Reading.AiPromptInfo info, Func<string, bool> copy) =>
+        new AiPromptDialog(heading, info, copy) { Owner = Application.Current?.MainWindow }.ShowDialog();
 }

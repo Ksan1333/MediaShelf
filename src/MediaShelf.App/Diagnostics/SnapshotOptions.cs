@@ -54,7 +54,10 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
     /// <summary>--page の整理の画面で、タイトルにこれを含む作品にマウスを乗せたときの小さいビューアだけを描く（v0.29.0。Popup は画面画像に写らないため）。--open-next でページを送る。</summary>
     public string? Hover { get; init; }
 
-    public static readonly IReadOnlyList<string> Dialogs = ["rename", "rename-error", "delete", "tags", "tag-merge", "tag-rename-error", "game-exe", "zip-extract", "revert-name", "setup", "practice", "practice-done", "practice-structure", "practice-keep", "plan-practice", "plan-practice-stopped", "plan-practice-done", "open-practice", "open-practice-video", "open-practice-audio", "open-practice-manga", "open-practice-game", "open-practice-done", "media", "media-builtin", "activities"];
+    /// <summary>--page の一覧を、この拡張子だけに絞り込んだ状態で描く（v0.56.0。拡張子の絞り込み）。</summary>
+    public string? Extension { get; init; }
+
+    public static readonly IReadOnlyList<string> Dialogs = ["rename", "rename-error", "delete", "tags", "tag-merge", "tag-rename-error", "game-exe", "zip-extract", "revert-name", "setup", "practice", "practice-done", "practice-structure", "practice-keep", "plan-practice", "plan-practice-stopped", "plan-practice-done", "open-practice", "open-practice-video", "open-practice-audio", "open-practice-manga", "open-practice-game", "open-practice-done", "media", "media-builtin", "activities", "ai-prompt"];
 
     /// <summary>引数を解釈する。スナップショット指定がなければ options を null にして true を返す。</summary>
     public static bool TryParse(IReadOnlyList<string> args, out SnapshotOptions? options, out string? error)
@@ -68,7 +71,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
         var sortBy = SortBy.Name;
         var cardSize = CardSize.Medium;
         var groupBy = GroupBy.None;
-        string? page = null, folder = null, dialog = null, tag = null, open = null, contents = null, hover = null;
+        string? page = null, folder = null, dialog = null, tag = null, open = null, contents = null, hover = null, ext = null;
         var openNext = 0;
 
         for (var i = 0; i < args.Count; i++)
@@ -88,7 +91,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
                 desc |= name == "--desc";
                 continue;
             }
-            if (name is not ("--render-snapshot" or "--size" or "--scale" or "--card-size" or "--group-by" or "--page" or "--folder" or "--dialog" or "--sort" or "--tag" or "--open" or "--open-next" or "--contents" or "--hover"))
+            if (name is not ("--render-snapshot" or "--size" or "--scale" or "--card-size" or "--group-by" or "--page" or "--folder" or "--dialog" or "--sort" or "--tag" or "--open" or "--open-next" or "--contents" or "--hover" or "--ext"))
                 continue;
 
             var value = i + 1 < args.Count ? args[++i] : null;
@@ -105,6 +108,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
                 "--open" => (open = value).Length > 0,
                 "--contents" => (contents = value) is not null,
                 "--hover" => (hover = value).Length > 0,
+                "--ext" => (ext = value).Length > 0,
                 "--open-next" => int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out openNext) && openNext <= 1000,
                 "--sort" => Enum.TryParse(value, ignoreCase: true, out sortBy) && Enum.IsDefined(sortBy),
                 _ => double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out scale) && scale is > 0 and <= 4,
@@ -117,7 +121,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
         }
 
         if (output is not null)
-            options = new SnapshotOptions(Path.GetFullPath(output), width, height, scale, demo) { CardSize = cardSize, GroupBy = groupBy, List = list, Page = page, Folder = folder, Dialog = dialog, SortBy = sortBy, SortDescending = desc, FavoritesOnly = favorites, Tag = tag, Multi = multi, Open = open, OpenNext = openNext, Contents = contents, Play = play, Preview = preview, OneByOne = oneByOne, History = history, Translate = translate, Hover = hover };
+            options = new SnapshotOptions(Path.GetFullPath(output), width, height, scale, demo) { CardSize = cardSize, GroupBy = groupBy, List = list, Page = page, Folder = folder, Dialog = dialog, SortBy = sortBy, SortDescending = desc, FavoritesOnly = favorites, Tag = tag, Multi = multi, Open = open, OpenNext = openNext, Contents = contents, Play = play, Preview = preview, OneByOne = oneByOne, History = history, Translate = translate, Hover = hover, Extension = ext };
         return true;
     }
 

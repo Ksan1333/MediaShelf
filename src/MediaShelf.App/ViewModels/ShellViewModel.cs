@@ -552,6 +552,7 @@ public sealed partial class ShellViewModel : ObservableObject
         }
         if (value.IsNaming)
             _ = RefreshNamingAsync();
+        RefreshExtensionFilters(keepChecks: false); // v0.56.0: 項目を切り替えたら、その項目の拡張子にする
         ApplyFilter();
     }
 
@@ -750,6 +751,7 @@ public sealed partial class ShellViewModel : ObservableObject
             _rowCache.Remove(id);
         TagItems = tags.Select(t => new TagItem(t)).ToList();
         RefreshTagFilters();
+        RefreshExtensionFilters();
         ApplyFilter();
         RestoreSelection(ids);
     }
@@ -764,6 +766,7 @@ public sealed partial class ShellViewModel : ObservableObject
             _rowCache.Remove(id);
         TagItems = tags.Select(t => new TagItem(t)).ToList();
         RefreshTagFilters();
+        RefreshExtensionFilters();
         ApplyFilter();
         OnSelectionChanged();
         SelectNextInInbox(next);
@@ -798,6 +801,7 @@ public sealed partial class ShellViewModel : ObservableObject
             }));
         }
         RefreshTagFilters();
+        RefreshExtensionFilters();
         BuildPresetRows();
         ApplyFilter();
         UpdateCustomNamingWarnings();
@@ -1133,6 +1137,7 @@ public sealed partial class ShellViewModel : ObservableObject
     /// <summary>
     /// 開く: マンガ・画像はアプリ内のビューア（P2-1）、動画はアプリ内のプレイヤー（P2-3）、
     /// 音声は中身のメニュー（まだ再生しない。2026-10-29 ユーザー希望）、ゲームは起動（P2-4）、それ以外は既定のアプリ。
+    /// v0.56.0: 新しい形式（rar・epub・psd など）は既定のアプリ、HTML5 ゲームは既定のブラウザ（D14）。
     /// </summary>
     [RelayCommand]
     private async Task OpenAsync(WorkRow? row)
@@ -1145,6 +1150,8 @@ public sealed partial class ShellViewModel : ObservableObject
             await ShowContentsAsync(row);
         else if (CanPlay(row.Work))
             await OpenPlayerAsync(row);
+        else if (row.Work.Reason == MediaShelf.Scanning.WorkDetector.HtmlGameReason)
+            OpenInBrowser(row); // HTML5 ゲーム（v0.56.0）は index.html を既定のブラウザで開く
         else if (row.Work.Kind == MediaKind.Game && _games is not null)
             await LaunchGameAsync(row);
         else

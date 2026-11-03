@@ -200,10 +200,14 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
     public bool IsIconThumbnail => Work.ThumbnailMode == ThumbnailMode.Icon;
 
     /// <summary>右クリックの先頭の項目（ゲームは「起動」、ZIP のままのゲームは「展開する…」）。</summary>
-    public string OpenMenuText => IsZipGame ? "展開する…" : Work.Kind == MediaKind.Game ? "起動" : "開く";
+    public string OpenMenuText => IsZipGame ? "展開する…" : IsHtmlGame ? "ブラウザで開く" : MediaExtensions.IsExternalFile(Work) ? "開く（既定のアプリ）"
+        : Work.Kind == MediaKind.Game ? "起動" : "開く";
+
+    /// <summary>HTML5 ゲーム（v0.56.0。index.html を既定のブラウザで開く）。</summary>
+    public bool IsHtmlGame => Work.Reason == WorkDetector.HtmlGameReason;
 
     /// <summary>フォルダーのゲーム（右クリックに「起動する EXE を選ぶ…」を出す）。</summary>
-    public bool IsGameFolder => Work.Kind == MediaKind.Game && Work.Unit == WorkUnit.Folder;
+    public bool IsGameFolder => Work.Kind == MediaKind.Game && Work.Unit == WorkUnit.Folder && !IsHtmlGame;
 
     /// <summary>ZIP のままのゲーム（右クリックに「展開する…」を出す。v0.38.0）。</summary>
     public bool IsZipGame => LibraryService.IsZipGame(Work);

@@ -209,19 +209,36 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
         var policies = GetFolderPolicies();
         var candidates = WorkDetector.Detect(tree.Root, CreateNameParser(), path => policies.Resolve(root.Root.Id, path).IsMusic,
             FormatTemplates(root.Root.Id, policies),
-            path => policies.Resolve(root.Root.Id, path) is { Grouping: { } grouping, GroupingFrom: { } from } ? new GroupingAt(grouping, from) : null);
+            path => policies.Resolve(root.Root.Id, path) is { Grouping: { } grouping, GroupingFrom: { } from } ? new GroupingAt(grouping, from) : null,
+            ScanFormats.From(store.GetMediaDefinitions()));
         var unreadable = tree.Issues
             .Where(i => i.Code == ScanIssueCodes.DirectoryUnreadable)
             .Select(i => i.RelativePath)
             .ToList();
         // バックアップ先のあるルートは、走査の前に知っていたファイルを覚えておく（新しく入ったものだけを写すため）
         var known = store.GetBackupPairs().Any(p => p.RootId == root.Root.Id) ? store.GetAssetPathKeys(root.Root.Id) : null;
-        var summary = store.ApplyScan(root.Root.Id, candidates, tree.Issues, started, unreadable);
+        var summary = store.ApplyScan(root.Root.Id, candidates, tree.Issues, started, unreadable, PresentPaths(tree.Root));
         if (AutoTagging)
             ApplyAutoTags(root.Root.Id);
         if (known is { Count: > 0 })
-            summary = summary with { BackupQueued = EnqueueNewFilesForBackup(root.Root.Id, candidates, known) };
+            summary = summary with { BackupQueued = EnqueueNewFilesForBackup(root.Root.Id, candidates.Where(c => !IsNewlyShown(c)).ToList(), known) };
         return summary;
+    }
+
+    /// <summary>走査で見つけたファイル・フォルダーのパス（作品にならなくなったが、まだあるものを見分ける。v0.56.0）。</summary>
+    private static List<string> PresentPaths(ScannedDirectory root)
+    {
+        var paths = new List<string>();
+        var stack = new Stack<ScannedDirectory>([root]);
+        while (stack.TryPop(out var dir))
+        {
+            if (dir.RelativePath.Length > 0)
+                paths.Add(dir.RelativePath);
+            paths.AddRange(dir.Files.Select(f => f.RelativePath));
+            foreach (var sub in dir.Directories)
+                stack.Push(sub);
+        }
+        return paths;
     }
 
     /// <summary>
@@ -241,6 +258,17 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
             store.EnqueueBackupTasks("copy", fresh.Select(p => (rootId, p, rootId, p)).ToList());
         return fresh.Count;
     }
+
+    /// <summary>
+    /// メディアの拡張子に新しく入れた形式（v0.56.0。拡張子の前に点なし。html は HTML5 ゲーム）。この形式で新しく作品になったファイルは、
+    /// 前からライブラリにあったものなので、バックアップへ写す予定に積まない（入れた直後の走査だけ。アプリが入れて、走査のあとで空にする）。
+    /// </summary>
+    public IReadOnlySet<string> NewlyShownExtensions { get; set; } = new HashSet<string>();
+
+    private bool IsNewlyShown(WorkCandidate candidate) =>
+        NewlyShownExtensions.Count > 0
+        && (candidate.Reason == WorkDetector.HtmlGameReason ? NewlyShownExtensions.Contains("html")
+            : candidate.Unit == WorkUnit.File && MediaExtensions.OfPath(candidate.SourcePath) is { } extension && NewlyShownExtensions.Contains(extension));
 
     /// <summary>走査のときに自動のタグを付ける（v0.40.0。設定で切れる。アプリは設定の値を入れる）。</summary>
     public bool AutoTagging { get; set; }
@@ -265,10 +293,12 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
     public void SetMediaOrder(IReadOnlyList<string> ids) => store.SetMediaOrder(ids);
 
     public MediaDefinition AddMediaDefinition(string name, string icon, MediaKind openAs, IReadOnlyList<string> extensions,
-        IReadOnlyList<MediaFolder> folders, FolderGrouping? grouping) => store.AddMediaDefinition(name, icon, openAs, extensions, folders, grouping);
+        IReadOnlyList<MediaFolder> folders, FolderGrouping? grouping, bool readAiPrompt = false) =>
+        store.AddMediaDefinition(name, icon, openAs, extensions, folders, grouping, readAiPrompt);
 
     public void SaveMediaDefinition(string id, string name, string icon, MediaKind openAs, IReadOnlyList<string> extensions,
-        IReadOnlyList<MediaFolder> folders, FolderGrouping? grouping) => store.SaveMediaDefinition(id, name, icon, openAs, extensions, folders, grouping);
+        IReadOnlyList<MediaFolder> folders, FolderGrouping? grouping, bool readAiPrompt = false) =>
+        store.SaveMediaDefinition(id, name, icon, openAs, extensions, folders, grouping, readAiPrompt);
 
     public bool DeleteMediaDefinition(string id) => store.DeleteMediaDefinition(id);
 

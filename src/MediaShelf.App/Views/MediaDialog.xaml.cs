@@ -85,7 +85,8 @@ public partial class MediaDialog : Window
             return new MediaEditRequest(NameBox.Text, icon,
                 (OpenAsBox.SelectedItem as Choice<MediaKind>)?.Value ?? MediaKind.Image,
                 extensions, _folders.Select(f => f.Folder).ToList(),
-                rules == GroupingRules.None ? null : new FolderGrouping(rules, depth));
+                rules == GroupingRules.None ? null : new FolderGrouping(rules, depth),
+                PromptCheck.IsChecked == true && PromptPanel.Visibility == Visibility.Visible);
         }
     }
 
@@ -106,6 +107,8 @@ public partial class MediaDialog : Window
         NumberedCheck.IsChecked = grouping?.Has(GroupingRules.NumberedNames) == true;
         SiblingsCheck.IsChecked = grouping?.Has(GroupingRules.ExtensionSiblings) == true;
         DepthBox.SelectedItem = DepthChoices.FirstOrDefault(c => c.Value == (grouping?.Depth ?? FolderGrouping.Leaf)) ?? DepthChoices[0];
+        PromptCheck.IsChecked = value.ReadAiPrompt;
+        ShowPromptPanel(value.OpenAs);
         _loaded = wasLoaded;
         Refresh();
     }
@@ -144,12 +147,17 @@ public partial class MediaDialog : Window
     {
         if (!_loaded || OpenAsBox.SelectedItem is not Choice<MediaKind> choice)
             return;
-        // 開き方を変えたら、その開き方の候補をすべてチェックし直す（書いた「その他」は残す）
+        // 開き方を変えたら、その開き方の初期の拡張子をチェックし直す（新しい形式は外す。書いた「その他」は残す）
         var others = OtherExtensionsBox.Text;
-        ShowExtensions(choice.Value, MediaExtensions.CandidatesOf(choice.Value));
+        ShowExtensions(choice.Value, MediaExtensions.DefaultsOf(choice.Value));
+        ShowPromptPanel(choice.Value);
         OtherExtensionsBox.Text = others;
         Refresh();
     }
+
+    /// <summary>「AI 生成画像のプロンプトを読む」は開き方が画像のときだけ出す（v0.56.0）。</summary>
+    private void ShowPromptPanel(MediaKind openAs) =>
+        PromptPanel.Visibility = openAs == MediaKind.Image ? Visibility.Visible : Visibility.Collapsed;
 
     private void OnGroupingChanged(object sender, RoutedEventArgs e) => OnChanged(sender, e);
 

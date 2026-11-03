@@ -62,6 +62,9 @@ internal sealed class SnapshotDialogs(string? renameTo) : IDialogService
         return null;
     }
 
+    public void ShowAiPrompt(string heading, MediaShelf.Reading.AiPromptInfo info, Func<string, bool> copy) =>
+        Captured = new AiPromptDialog(heading, info, copy);
+
     public SetupRequest? SetupLibrary(Func<SetupRequest, SetupPlan> plan)
     {
         Captured = new SetupDialog(plan);

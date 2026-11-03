@@ -116,9 +116,10 @@ public sealed partial class ShellViewModel
 
     /// <summary>AI でタグを付けられる作品（画像・GIF・写真の 1 枚の作品と、表紙のあるマンガ）。</summary>
     public static bool IsAiTagTarget(WorkSummary work) =>
-        (work.Kind is MediaKind.Image && work.Unit == WorkUnit.File)
+        (work.Kind is MediaKind.Image && work.Unit == WorkUnit.File && !MediaExtensions.IsExternalFile(work))
         || (work.Kind == MediaKind.Manga && work.ThumbnailPath is not null
-            && work.ThumbnailMode is ThumbnailMode.Image or ThumbnailMode.ZipFirstImage or ThumbnailMode.Shell);
+            && work.ThumbnailMode is ThumbnailMode.Image or ThumbnailMode.ZipFirstImage or ThumbnailMode.Shell
+            && !MediaExtensions.IsExternalFile(work)); // v0.56.0: rar・psd などは Windows のサムネイル（アイコンのこともある）なので読まない
 
     /// <summary>右クリックの「AI でタグを付ける」を出すか（対象に画像・写真・マンガがあるとき）。</summary>
     public bool CanTagWithAiMenu => TargetsOf(null).Any(t => IsAiTagTarget(t.Work));

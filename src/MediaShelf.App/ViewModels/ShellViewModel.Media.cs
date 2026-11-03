@@ -154,7 +154,7 @@ public partial class ShellViewModel
     [RelayCommand]
     private async Task AddMedia()
     {
-        var initial = new MediaEditRequest(NewMediaName(), "palette", MediaKind.Image, MediaExtensions.CandidatesOf(MediaKind.Image), [], null);
+        var initial = new MediaEditRequest(NewMediaName(), "palette", MediaKind.Image, MediaExtensions.DefaultsOf(MediaKind.Image), [], null);
         var request = _dialogs.EditMedia("メディアを足す", initial, null, r => ValidateMediaEdit(r, null), MediaEditOptionsFor(null));
         if (request is not null)
             await SaveMediaAsync(null, request);
@@ -170,8 +170,14 @@ public partial class ShellViewModel
                 "左の一覧からこのメディアを消します。作品・ファイル・タグ・フォルダーのまとめ方はそのままです。",
                 [], "消す"))
             return;
+        var before = ScanFormats.From(_media);
         await Task.Run(() => _library.DeleteMediaDefinition(media.Id));
         ReloadMedia();
+        if (await RescanIfFormatsChangedAsync(before))
+        {
+            StatusText = $"「{media.Name}」を消しました。作品にする形式が変わったので走査して反映しました（ファイルには触れません）";
+            return;
+        }
         await ReloadAsync();
         StatusText = $"「{media.Name}」を消しました（作品・ファイルには触れません）";
     }
@@ -187,7 +193,7 @@ public partial class ShellViewModel
     }
 
     private static MediaEditRequest ToRequest(MediaDefinition media) =>
-        new(media.Name, media.Icon, media.OpenAs, media.Extensions, media.Folders, media.Grouping);
+        new(media.Name, media.Icon, media.OpenAs, media.Extensions, media.Folders, media.Grouping, media.ReadAiPrompt);
 
     private MediaEditOptions MediaEditOptionsFor(MediaDefinition? media) =>
         new(media is not { IsBuiltin: true }, PickMediaFolder, DescribeMediaFolder);
@@ -249,6 +255,8 @@ public partial class ShellViewModel
         var openAs = old is { IsBuiltin: true } ? old.OpenAs : request.OpenAs;
         var grouping = request.Folders is null && request.Extensions is null ? old?.Grouping
             : request.Grouping is { IsAuto: true } ? null : request.Grouping;
+        var readAiPrompt = request.Folders is null && request.Extensions is null ? old?.ReadAiPrompt == true : request.ReadAiPrompt;
+        var formatsBefore = ScanFormats.From(_media);
 
         var policies = _library.GetFolderPolicies();
         // 重なり: このフォルダーに、ほかのメディアが付けた違うまとめ方
@@ -305,11 +313,11 @@ public partial class ShellViewModel
         await Task.Run(() =>
         {
             if (old is null)
-                _library.AddMediaDefinition(name, request.Icon, openAs, extensions, folders, grouping);
+                _library.AddMediaDefinition(name, request.Icon, openAs, extensions, folders, grouping, readAiPrompt);
             else
-                _library.SaveMediaDefinition(old.Id, name, request.Icon, openAs, extensions, folders, grouping);
+                _library.SaveMediaDefinition(old.Id, name, request.Icon, openAs, extensions, folders, grouping, readAiPrompt);
             foreach (var other in alsoChange)
-                _library.SaveMediaDefinition(other.Id, other.Name, other.Icon, other.OpenAs, other.Extensions, other.Folders, grouping);
+                _library.SaveMediaDefinition(other.Id, other.Name, other.Icon, other.OpenAs, other.Extensions, other.Folders, grouping, other.ReadAiPrompt);
             var current = _library.GetFolderPolicies();
             foreach (var (folder, value) in writes)
             {
@@ -322,8 +330,12 @@ public partial class ShellViewModel
         if (writes.Count > 0)
         {
             StatusText = message;
-            await ScanAllCommand.ExecuteAsync(null);
+            await ScanWithFormatsAsync(formatsBefore);
             StatusText = $"{message}。まとめ方を変えたので走査して反映しました";
+        }
+        else if (await RescanIfFormatsChangedAsync(formatsBefore))
+        {
+            StatusText = $"{message}。作品にする形式（rar・epub など）が変わったので走査して反映しました";
         }
         else
         {
@@ -331,6 +343,31 @@ public partial class ShellViewModel
             StatusText = folders.Count == 0 ? $"{message}（対象フォルダーがないので、何も出ません）" : message;
         }
         return true;
+    }
+
+    /// <summary>
+    /// 作品にする新しい形式（メディアの拡張子の rar・epub・html など。v0.56.0）が変わっていれば、すべてのルートを走査して反映する。走査したら true。
+    /// </summary>
+    private async Task<bool> RescanIfFormatsChangedAsync(ScanFormats before)
+    {
+        if (ScanFormats.From(_media).SameAs(before))
+            return false;
+        await ScanWithFormatsAsync(before);
+        return true;
+    }
+
+    /// <summary>走査する。新しく作品にする形式のファイルは、前からあったものなのでバックアップへ写す予定に積まない。</summary>
+    private async Task ScanWithFormatsAsync(ScanFormats before)
+    {
+        _library.NewlyShownExtensions = ScanFormats.From(_media).AddedSince(before);
+        try
+        {
+            await ScanAllCommand.ExecuteAsync(null);
+        }
+        finally
+        {
+            _library.NewlyShownExtensions = new HashSet<string>();
+        }
     }
 
     /// <summary>ほかのメディアも、このフォルダーに同じまとめ方を付けているか。</summary>

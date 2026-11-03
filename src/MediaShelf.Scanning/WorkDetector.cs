@@ -15,12 +15,13 @@ public static partial class WorkDetector
     /// <param name="isMusicFolder">ルートからの相対パスが音楽フォルダー（受け継ぐ）の中か。中の音声は 1 曲ずつの作品にする（v0.25.0）。</param>
     /// <param name="formatOf">ルートからの相対パスに効くフォルダーの形式の名前の型（形式がなければ null。v0.44.0）。</param>
     /// <param name="groupingOf">ルートからの相対パスに効くまとめ方と、それを付けたフォルダー（なし・おまかせは null。v0.55.0）。</param>
+    /// <param name="scanFormats">作品にする新しい形式（メディアの拡張子に入れたものだけ。なしは作らない。v0.56.0）。</param>
     public static IReadOnlyList<WorkCandidate> Detect(ScannedDirectory root, NameParser? parser = null, Func<string, bool>? isMusicFolder = null,
-        Func<string, IReadOnlyList<Regex>?>? formatOf = null, Func<string, GroupingAt?>? groupingOf = null)
+        Func<string, IReadOnlyList<Regex>?>? formatOf = null, Func<string, GroupingAt?>? groupingOf = null, ScanFormats? scanFormats = null)
     {
         parser ??= new NameParser();
         var output = new List<WorkCandidate>();
-        var context = new VisitContext(isMusicFolder ?? (_ => false), formatOf ?? (_ => null), groupingOf ?? (_ => null));
+        var context = new VisitContext(isMusicFolder ?? (_ => false), formatOf ?? (_ => null), groupingOf ?? (_ => null), scanFormats ?? ScanFormats.None);
         Visit(root, isRoot: true, output, context);
         return output.Select(WithThumbnail).Select(work => WithNames(work, parser)).ToList();
     }
@@ -60,6 +61,12 @@ public static partial class WorkDetector
 
         if (First(AssetRole.Cover) is { } cover)
             return Use(cover, ThumbnailMode.Image);
+        // 既定のアプリで開く形式のファイル（v0.56.0）は Windows のサムネイル
+        if (work.Unit == WorkUnit.File && FileClassifier.Classify(work.SourcePath) == FileCategory.Other)
+            return Use(work.Assets.FirstOrDefault(a => a.RelativePath == work.SourcePath), ThumbnailMode.Shell);
+        // HTML5 ゲーム（v0.56.0）は中の画像（なければ HTML のアイコン）
+        if (work.Reason == HtmlGameReason)
+            return First(AssetRole.Image) is { } picture ? Use(picture, ThumbnailMode.Image) : Use(First(AssetRole.Executable), ThumbnailMode.Icon);
 
         return work.Kind switch
         {
@@ -83,7 +90,8 @@ public static partial class WorkDetector
         };
     }
 
-    private sealed record VisitContext(Func<string, bool> IsMusicFolder, Func<string, IReadOnlyList<Regex>?> FormatOf, Func<string, GroupingAt?> GroupingOf);
+    private sealed record VisitContext(Func<string, bool> IsMusicFolder, Func<string, IReadOnlyList<Regex>?> FormatOf, Func<string, GroupingAt?> GroupingOf,
+        ScanFormats Formats);
 
     private static void Visit(ScannedDirectory dir, bool isRoot, List<WorkCandidate> output, VisitContext context)
     {
@@ -96,13 +104,13 @@ public static partial class WorkDetector
             return;
         }
         var canBeWork = !isRoot && !music && !CategoryFolderPattern().IsMatch(dir.Name);
-        if (canBeWork && (TryFolderWork(dir) ?? (templates is null ? null : TryPostFolder(dir, templates))) is { } work)
+        if (canBeWork && (TryFolderWork(dir, context.Formats) ?? (templates is null ? null : TryPostFolder(dir, templates))) is { } work)
         {
             output.Add(work);
             return;
         }
 
-        AddFileWorks(dir, output, music, templates);
+        AddFileWorks(dir, output, music, templates, context.Formats);
         foreach (var sub in dir.Directories)
             Visit(sub, isRoot: false, output, context);
     }
@@ -149,7 +157,7 @@ public static partial class WorkDetector
         var consumed = new HashSet<ScannedFile>();
         if (grouping.Has(GroupingRules.NumberedNames))
             consumed.UnionWith(AddGroupWorks(dir, output, templates ?? DefaultNumbered, minimum: templates is null ? 2 : 1));
-        AddFileWorks(dir, output, music: false, templates: null, consumed, sidecars: grouping.Has(GroupingRules.ExtensionSiblings));
+        AddFileWorks(dir, output, music: false, templates: null, context.Formats, consumed, sidecars: grouping.Has(GroupingRules.ExtensionSiblings));
         foreach (var sub in dir.Directories)
             Visit(sub, isRoot: false, output, context);
     }
@@ -271,7 +279,7 @@ public static partial class WorkDetector
         return audio > 0 ? MediaKind.Audio : MediaKind.Mixed;
     }
 
-    private static WorkCandidate? TryFolderWork(ScannedDirectory dir)
+    private static WorkCandidate? TryFolderWork(ScannedDirectory dir, ScanFormats formats)
     {
         // 「作品名 [RJ…] v1.0\作品名\…」のような外側の包みフォルダーは中を見て判定し、作品は外側にする。
         // 名前が互いに含まれる場合だけ包みとみなす（「voice\作品」の voice を作品にしないため）
@@ -295,6 +303,11 @@ public static partial class WorkDetector
             kind = browserKind;
             reason = BrowserWorkReason;
         }
+        else if (formats.HtmlGames && HasHtmlIndex(inner))
+        {
+            kind = MediaKind.Game;
+            reason = HtmlGameReason;
+        }
         else if (IsFlashFolder(inner))
         {
             kind = MediaKind.Game;
@@ -313,7 +326,9 @@ public static partial class WorkDetector
         var files = new List<ScannedFile>();
         CollectFiles(dir, files);
         files.Sort((a, b) => NaturalStringComparer.Instance.Compare(a.RelativePath, b.RelativePath));
-        var assets = files.Select((f, i) => ToAsset(f, FolderRole(f), i)).ToList();
+        // HTML5 ゲームは index.html を開くもの（主なファイル）にする
+        var index = reason == HtmlGameReason ? inner.Files.First(f => IsHtmlIndex(f.Name)) : null;
+        var assets = files.Select((f, i) => ToAsset(f, f == index ? AssetRole.Executable : FolderRole(f), i)).ToList();
         return new WorkCandidate(dir.RelativePath, WorkUnit.Folder, kind, dir.Name, reason, false, assets);
     }
 
@@ -335,6 +350,19 @@ public static partial class WorkDetector
     public const string AudioZipReason = "音声の ZIP（展開せずに再生）";
 
     public const string FlashFolderReason = "Flash（SWF）のフォルダー";
+
+    public const string HtmlGameReason = "HTML5 ゲーム（index.html のフォルダー）";
+
+    public const string ExternalFileReason = "既定のアプリで開く形式";
+
+    /// <summary>
+    /// index.html（.htm）が直下にあるフォルダーは HTML5 ゲーム 1 作品（v0.56.0。D11。メディアの拡張子に html を入れたときだけ）。
+    /// 走査では HTML を開かない（中身を読まない）。開くときはユーザーの操作で既定のブラウザに渡す。
+    /// </summary>
+    private static bool HasHtmlIndex(ScannedDirectory dir) => dir.Files.Any(f => IsHtmlIndex(f.Name));
+
+    private static bool IsHtmlIndex(string fileName) =>
+        IsBrowserPage(fileName) && Path.GetFileNameWithoutExtension(fileName).Equals("index", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// SWF が直下に 1 つだけで、下のフォルダーにほかの SWF・EXE・動画・音声・ZIP・PDF がない（設定や画像だけの）フォルダーは、Flash のゲーム 1 作品。
@@ -388,20 +416,27 @@ public static partial class WorkDetector
     public const string MusicTrackReason = "音楽フォルダーの曲";
 
     private static void AddFileWorks(ScannedDirectory dir, List<WorkCandidate> output, bool music, IReadOnlyList<Regex>? templates,
-        HashSet<ScannedFile>? consumed = null, bool sidecars = true)
+        ScanFormats formats, HashSet<ScannedFile>? consumed = null, bool sidecars = true)
     {
         consumed ??= [];
         if (templates is not null)
             consumed.UnionWith(AddGroupWorks(dir, output, templates));
-        foreach (var primary in dir.Files.Where(f => !consumed.Contains(f)).Where(f => f.Category is FileCategory.Video or FileCategory.Audio or FileCategory.Archive or FileCategory.Pdf or FileCategory.Flash))
+        foreach (var primary in dir.Files.Where(f => !consumed.Contains(f)).Where(f => f.Category is FileCategory.Video or FileCategory.Audio or FileCategory.Archive or FileCategory.Pdf or FileCategory.Flash
+            || (f.Category == FileCategory.Other && formats.KindOf(f.Name) is not null)))
         {
             var stem = Path.GetFileNameWithoutExtension(primary.Name);
+            // psd・clip（開き方が画像）と同じ名前の画像は書き出した絵なので、付属にせず 1 枚の項目のままにする（v0.56.0）
+            var imageFormat = primary.Category == FileCategory.Other && formats.KindOf(primary.Name) == MediaKind.Image;
             var siblings = !sidecars ? new List<ScannedFile>() : dir.Files
-                .Where(f => f != primary && !consumed.Contains(f) && f.Category is FileCategory.Subtitle or FileCategory.Metadata or FileCategory.Image && IsSidecarOf(f.Name, stem))
+                .Where(f => f != primary && !consumed.Contains(f) && IsSidecarOf(f.Name, stem)
+                    && (f.Category is FileCategory.Subtitle or FileCategory.Metadata || (f.Category == FileCategory.Image && !imageFormat)))
                 .ToList();
             consumed.UnionWith(siblings);
 
-            var (kind, role, reason, needsReview) = ClassifyPrimary(primary);
+            // 既定のアプリで開く形式（v0.56.0。D14）: 種類はその拡張子を入れたメディアの開き方
+            var (kind, role, reason, needsReview) = primary.Category == FileCategory.Other && formats.KindOf(primary.Name) is { } external
+                ? (external, AssetRole.Attachment, $"{ExternalFileReason}（.{MediaExtensions.OfPath(primary.Name)}）", false)
+                : ClassifyPrimary(primary);
             if (music && primary.Category == FileCategory.Audio)
                 reason = MusicTrackReason;
             var assets = new List<CandidateAsset> { ToAsset(primary, role, 0) };

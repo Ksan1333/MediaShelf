@@ -141,6 +141,7 @@ public sealed partial class ShellViewModel
         OnPropertyChanged(nameof(EditTagsMenuText));
         OnPropertyChanged(nameof(TagWithAiMenuText));
         OnPropertyChanged(nameof(CanTagWithAiMenu));
+        OnPropertyChanged(nameof(CanShowAiPromptMenu));
         OnPropertyChanged(nameof(HasAiTagsInTargets));
         OnPropertyChanged(nameof(DeleteMenuText));
         OnPropertyChanged(nameof(CountText));

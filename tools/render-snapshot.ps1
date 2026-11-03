@@ -17,6 +17,7 @@
 # -Multi: 架空ライブラリの 3 作品を選んだ状態（-Dialog tags / delete でまとめた編集・削除の画面）。-Dialog tag-merge|tag-rename-error: タグ画面の統合・名前の変更
 # -Demo -Translate [-Page 設定 | -Page 一括命名]: 架空の外国語の題と翻訳の設定を入れた状態（v0.26.0）
 # -Page 要確認 -Hover タイトルの一部 [-OpenNext N] -Size 416x420: 作品にマウスを乗せたときの小さいビューアだけ（v0.29.0）
+# -Dialog ai-prompt: AI 生成画像の「AI 生成の情報」の画面（架空のプロンプト。v0.56.0）。-Page 画像 -Ext png: 一覧を拡張子で絞り込んだ状態（v0.56.0）
 # 注意: Windows PowerShell 5.1 で日本語を正しく読むため、このファイルは UTF-8（BOM 付き）で保存する。
 param(
     [Parameter(Mandatory)] [string] $OutputPath,
@@ -29,7 +30,7 @@ param(
     [switch] $List,
     [string] $Page,
     [string] $Folder,
-    [ValidateSet('rename', 'rename-error', 'delete', 'tags', 'tag-merge', 'tag-rename-error', 'game-exe', 'zip-extract', 'revert-name', 'setup', 'practice', 'practice-done', 'practice-structure', 'practice-keep', 'plan-practice', 'plan-practice-stopped', 'plan-practice-done', 'open-practice', 'open-practice-video', 'open-practice-audio', 'open-practice-manga', 'open-practice-game', 'open-practice-done', 'media', 'media-builtin', 'activities')] [string] $Dialog,
+    [ValidateSet('rename', 'rename-error', 'delete', 'tags', 'tag-merge', 'tag-rename-error', 'game-exe', 'zip-extract', 'revert-name', 'setup', 'practice', 'practice-done', 'practice-structure', 'practice-keep', 'plan-practice', 'plan-practice-stopped', 'plan-practice-done', 'open-practice', 'open-practice-video', 'open-practice-audio', 'open-practice-manga', 'open-practice-game', 'open-practice-done', 'media', 'media-builtin', 'activities', 'ai-prompt')] [string] $Dialog,
     [ValidateSet('name', 'date', 'added', 'modified', 'size', 'kind')] [string] $Sort = 'name',
     [switch] $Descending,
     [switch] $Favorites,
@@ -43,7 +44,8 @@ param(
     [switch] $OneByOne,
     [switch] $History,
     [switch] $Translate,
-    [string] $Hover
+    [string] $Hover,
+    [string] $Ext
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -70,6 +72,7 @@ if ($OneByOne) { $arguments += '--one-by-one' }
 if ($History) { $arguments += '--history' }
 if ($Translate) { $arguments += '--translate' }
 if ($Hover) { $arguments += @('--hover', "`"$Hover`"") }
+if ($Ext) { $arguments += @('--ext', $Ext) }
 if ($Open) { $arguments += @('--open', "`"$Open`"") }
 if ($OpenNext -gt 0) { $arguments += @('--open-next', $OpenNext) }
 if ($Tag) { $arguments += @('--tag', "`"$Tag`"") }
