@@ -63,6 +63,9 @@ public sealed record ExtractResult(string? Error, WorkSummary? Folder, bool ZipR
 public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, DirectoryWalker walker,
     IRecycleBin? recycleBin = null, OperationJournal? journal = null)
 {
+    /// <summary>ルートの登録を外す（v0.59.0。ファイルには触れない。CatalogStore.RemoveRoot）。</summary>
+    public void RemoveRoot(string rootId) => store.RemoveRoot(rootId);
+
     public AddRootResult AddRoot(string folderPath)
     {
         var fullPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folderPath));

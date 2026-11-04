@@ -72,6 +72,38 @@ public sealed class CatalogStore(CatalogDatabase database)
         return roots;
     }
 
+    /// <summary>
+    /// ルートの登録を外す（v0.59.0）。そのルートの作品と、作品に付けた記録（タグの付け方・お気に入り・続きから・遊んだ時間・しおり・名前の履歴）、
+    /// フォルダーの設定・移動先プリセット・ライブラリから解除した印・バックアップの組と待ち・メディアの対象フォルダー・走査の記録を DB から消す。
+    /// ファイルには触れない。タグそのもの（ほかの作品にも付く）と形式・翻訳は残す。
+    /// </summary>
+    public void RemoveRoot(string rootId)
+    {
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction();
+        using (var command = Command(connection, transaction, """
+            DELETE FROM name_history WHERE work_id IN (SELECT id FROM works WHERE root_id = $root);
+            DELETE FROM work_assets WHERE work_id IN (SELECT id FROM works WHERE root_id = $root)
+                OR asset_id IN (SELECT id FROM assets WHERE root_id = $root);
+            DELETE FROM works WHERE root_id = $root;
+            DELETE FROM assets WHERE root_id = $root;
+            DELETE FROM scan_runs WHERE root_id = $root;
+            DELETE FROM folder_settings WHERE root_id = $root;
+            DELETE FROM move_presets WHERE root_id = $root;
+            DELETE FROM excluded_works WHERE root_id = $root;
+            DELETE FROM backup_pairs WHERE root_id = $root;
+            DELETE FROM backup_queue WHERE from_root = $root OR to_root = $root;
+            DELETE FROM pending_backup_deletions WHERE root_id = $root;
+            DELETE FROM media_folders WHERE root_id = $root;
+            DELETE FROM library_roots WHERE id = $root;
+            """))
+        {
+            command.Parameters.AddWithValue("$root", rootId);
+            command.ExecuteNonQuery();
+        }
+        transaction.Commit();
+    }
+
     // ---- 走査結果の反映 ----
 
     /// <summary>

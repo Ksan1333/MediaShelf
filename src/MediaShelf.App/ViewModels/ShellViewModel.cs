@@ -53,7 +53,7 @@ public sealed record NavItem(string Section, string Label, string Glyph, Func<Wo
 }
 
 /// <summary>設定の「ルート」の 1 行（v0.57.0 からサイドバーには出さない）。Path は今のパス（つながっていなければ空）。</summary>
-public sealed record RootRow(string Name, string Path, int WorkCount, string StateLabel)
+public sealed record RootRow(string Name, string Path, int WorkCount, string StateLabel, string Id = "")
 {
     public string WorkCountText => $"{WorkCount:N0} 作品";
 }
@@ -298,31 +298,26 @@ public sealed partial class ShellViewModel : ObservableObject
 
     public const double CardGap = 16;
 
-    /// <summary>列数（ユーザー指定 2026-10-29: 大 4・中 7・小 11 列）。カードは横いっぱいに広げる。</summary>
-    public static int ColumnsFor(CardSize size) => size switch
-    {
-        CardSize.Small => 11,
-        CardSize.Large => 4,
-        _ => 7,
-    };
-
-    /// <summary>カードの最小幅。窓が狭くてこれより細くなるときだけ列を減らす。</summary>
+    /// <summary>
+    /// カードの基準の幅（v0.59.0）。この幅で並ぶだけ列を作り、余りはカードを少し広げて横いっぱいにする。
+    /// v0.58.0 までは列数を 大 4・中 7・小 11 に決めていたため、最大化するとカードが大きくなりすぎた（2026-11-04 ユーザー指摘「たくさん並べてほしい」）。
+    /// 幅 1000 前後（1280 の窓）では今までと同じくらいの列数になる。
+    /// </summary>
     public static double MinCardWidthFor(CardSize size) => size switch
     {
-        CardSize.Small => 72,
-        CardSize.Large => 160,
-        _ => 110,
+        CardSize.Small => 80,
+        CardSize.Large => 180,
+        _ => 120,
     };
 
-    /// <summary>表示幅から列数とカード幅を決める（決まった列数。狭いときは最小幅を保てるだけに減らす）。</summary>
+    /// <summary>表示幅から列数とカード幅を決める（基準の幅で並ぶだけの列。窓を広げると列が増える）。</summary>
     public void SetCardLayout(double availableWidth)
     {
         if (availableWidth <= 0)
             return;
         _availableWidth = availableWidth;
-        var minWidth = MinCardWidthFor(CardSize);
-        var fit = Math.Max(1, (int)((availableWidth + CardGap) / (minWidth + CardGap)));
-        var columns = Math.Min(ColumnsFor(CardSize), fit);
+        var target = MinCardWidthFor(CardSize);
+        var columns = Math.Max(1, (int)((availableWidth + CardGap) / (target + CardGap)));
         CardWidth = Math.Floor((availableWidth + CardGap) / columns - CardGap);
         ColumnCount = columns;
     }
@@ -516,7 +511,7 @@ public sealed partial class ShellViewModel : ObservableObject
     public partial string StatusText { get; set; }
 
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(AddRootCommand), nameof(RenameCommand), nameof(RevertNameCommand), nameof(DeleteCommand))]
+    [NotifyCanExecuteChangedFor(nameof(AddRootCommand), nameof(RemoveRootCommand), nameof(RenameCommand), nameof(RevertNameCommand), nameof(DeleteCommand))]
     public partial bool IsScanning { get; private set; }
 
     public bool IsEmpty => Items.Count == 0;
@@ -901,7 +896,7 @@ public sealed partial class ShellViewModel : ObservableObject
                 RootState.Offline => "オフライン",
                 RootState.Missing => "見つからない",
                 _ => "",
-            }));
+            }, root.Root.Id));
         }
         OnPropertyChanged(nameof(HasNoRoots));
         RefreshTagFilters();
@@ -1199,6 +1194,35 @@ public sealed partial class ShellViewModel : ObservableObject
     }
 
     private bool CanAddRoot() => !IsScanning;
+
+    /// <summary>
+    /// 設定の「ルート」の「登録を外す…」（v0.59.0。2026-11-04 ユーザー希望「登録したルートを削除したい」）。
+    /// 確かめてから、そのルートの作品とアプリの中の記録を消す。フォルダー・ファイルには触れない（もう一度追加すれば作品は走査で戻る。タグ・お気に入りは戻らない）。
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanAddRoot))]
+    private async Task RemoveRootAsync(RootRow? root)
+    {
+        if (root is null || root.Id.Length == 0)
+            return;
+        var marked = _allWorks.Where(w => w.RootId == root.Id).ToList();
+        var favorites = marked.Count(w => w.IsFavorite);
+        var tagged = marked.Count(w => w.Tags.Count > 0);
+        var details = new List<string>
+        {
+            $"フォルダー: {(root.Path.Length > 0 ? root.Path : root.Name)}",
+            $"アプリから消えるもの: 作品 {marked.Count:N0} 件の登録" + (favorites > 0 ? $"・お気に入り {favorites:N0} 件" : "") + (tagged > 0 ? $"・タグを付けた作品 {tagged:N0} 件" : ""),
+            "続きから・しおり・フォルダーの設定（扱い・年齢区分・形式）・移動先プリセット・バックアップの組も消えます",
+            "フォルダーとファイルはそのまま残ります（消しも動かしもしません）",
+        };
+        if (!_dialogs.Confirm($"「{root.Name}」の登録を外しますか？",
+                "もう一度追加すれば作品は走査で戻りますが、タグ・お気に入り・続きからは戻りません。", details, "登録を外す"))
+            return;
+        await Task.Run(() => _library.RemoveRoot(root.Id));
+        if (_pendingRescans.Remove(root.Id))
+            SaveSettings();
+        await ReloadAsync();
+        StatusText = $"「{root.Name}」の登録を外しました（ファイルはそのままです）";
+    }
 
     [RelayCommand(IncludeCancelCommand = true)]
     private async Task ScanAllAsync(CancellationToken cancellationToken)

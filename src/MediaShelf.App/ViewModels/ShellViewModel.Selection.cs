@@ -37,10 +37,35 @@ public sealed partial class ShellViewModel
     /// <summary>右クリックの操作の対象: row が複数選択の一部なら選択中の作品すべて、そうでなければ row だけ（null なら選択中の作品）。</summary>
     private IReadOnlyList<WorkRow> TargetsOf(WorkRow? row)
     {
+        if (row is null && SelectedItem is GroupCard)
+            return WorksInSelectedGroups();
         row ??= SelectedWork;
         if (row is null)
             return [];
         return row.IsSelected && IsMultiSelected ? SelectedWorks : [row];
+    }
+
+    /// <summary>
+    /// 「フォルダーにまとめる」で選んだグループのカード（複数選択ならすべて）の中の作品（v0.59.0。2026-11-04 ユーザー希望:
+    /// グループのカードの右クリックで、中の作品をまとめてタグ・お気に入りなどに）。
+    /// </summary>
+    private IReadOnlyList<WorkRow> WorksInSelectedGroups()
+    {
+        var labels = Items.OfType<GroupCard>().Where(c => c.IsSelected).Select(c => c.Label).ToHashSet(StringComparer.Ordinal);
+        if (SelectedItem is GroupCard anchor)
+            labels.Add(anchor.Label);
+        return Works.Where(w => labels.Contains(w.GroupLabel)).ToList();
+    }
+
+    /// <summary>グループのカードの右クリックの先頭に出す「「名前」の N 件をまとめて変更」。</summary>
+    public string GroupSelectionText
+    {
+        get
+        {
+            var cards = Items.OfType<GroupCard>().Where(c => c.IsSelected).ToList();
+            var count = WorksInSelectedGroups().Count;
+            return cards.Count > 1 ? $"{cards.Count:N0} グループの {count:N0} 件をまとめて変更" : $"このグループの {count:N0} 件をまとめて変更";
+        }
     }
 
     private void ClearSelectionFlags(GalleryItem? except = null)
@@ -144,6 +169,7 @@ public sealed partial class ShellViewModel
         OnPropertyChanged(nameof(CanShowAiPromptMenu));
         OnPropertyChanged(nameof(HasAiTagsInTargets));
         OnPropertyChanged(nameof(DeleteMenuText));
+        OnPropertyChanged(nameof(GroupSelectionText));
         OnPropertyChanged(nameof(CountText));
         RenameCommand.NotifyCanExecuteChanged();
         RevertNameCommand.NotifyCanExecuteChanged();
@@ -155,6 +181,17 @@ public sealed partial class ShellViewModel
     private void RestoreSelection(IReadOnlyCollection<string> workIds)
     {
         var rows = Works.Where(w => workIds.Contains(w.Work.Id)).ToList();
+        if (Items.Count > 0 && Items[0] is GroupCard)
+        {
+            // v0.59.0: グループのカードからまとめて変えたときは、同じグループのカードを選び直す
+            var labels = rows.Select(r => r.GroupLabel).ToHashSet(StringComparer.Ordinal);
+            var cards = Items.OfType<GroupCard>().Where(c => labels.Contains(c.Label)).ToList();
+            SelectedItem = cards.FirstOrDefault();
+            foreach (var card in cards)
+                card.IsSelected = true;
+            OnSelectionChanged();
+            return;
+        }
         SelectedItem = rows.FirstOrDefault();
         foreach (var row in rows)
             row.IsSelected = true;

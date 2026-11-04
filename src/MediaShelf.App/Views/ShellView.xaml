@@ -223,6 +223,83 @@
                 </MenuItem>
             </ContextMenu>
 
+            <!-- 「フォルダーにまとめる」のグループのカードの右クリック（v0.59.0。2026-11-04 ユーザー希望）。中の作品すべてをまとめて変える。
+                 削除・すぐ移動・名前の変更は、多くの作品をうっかり動かさないよう出さない（中に入って選ぶ） -->
+            <ContextMenu x:Key="GroupMenu" x:Shared="False" Style="{StaticResource DarkContextMenu}">
+                <MenuItem Header="{Binding PlacementTarget.Tag.GroupSelectionText, RelativeSource={RelativeSource AncestorType=ContextMenu}}" IsEnabled="False" />
+                <MenuItem Header="開く（中の作品を見る）" FontWeight="Bold" CommandParameter="{Binding}"
+                          Command="{Binding PlacementTarget.Tag.OpenItemCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8DA;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <Separator />
+                <MenuItem Header="{Binding PlacementTarget.Tag.FavoriteMenuText, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                          Command="{Binding PlacementTarget.Tag.ToggleFavoriteCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE734;" Foreground="{StaticResource Accent2Brush}" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="{Binding PlacementTarget.Tag.EditTagsMenuText, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                          Command="{Binding PlacementTarget.Tag.EditTagsCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8EC;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="{Binding PlacementTarget.Tag.TagWithAiMenuText, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                          Visibility="{Binding PlacementTarget.Tag.CanTagWithAiMenu, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
+                          Command="{Binding PlacementTarget.Tag.TagWithAiCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE945;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="AI のタグを外す"
+                          Visibility="{Binding PlacementTarget.Tag.HasAiTagsInTargets, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
+                          Command="{Binding PlacementTarget.Tag.RemoveAiTagsCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE894;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="年齢区分">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8D7;" />
+                    </MenuItem.Icon>
+                    <MenuItem Header="フォルダーの設定に従う" CommandParameter="inherit"
+                              Command="{Binding PlacementTarget.Tag.SetWorkAgeRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                    <Separator />
+                    <MenuItem Header="未分類" CommandParameter="unrated"
+                              Command="{Binding PlacementTarget.Tag.SetWorkAgeRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                    <MenuItem Header="一般" CommandParameter="general"
+                              Command="{Binding PlacementTarget.Tag.SetWorkAgeRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                    <MenuItem Header="R15" CommandParameter="r15"
+                              Command="{Binding PlacementTarget.Tag.SetWorkAgeRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                    <MenuItem Header="R18" CommandParameter="r18"
+                              Command="{Binding PlacementTarget.Tag.SetWorkAgeRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                </MenuItem>
+                <Separator />
+                <MenuItem Header="移動先を指定（計画に積む）"
+                          ItemsSource="{Binding PlacementTarget.Tag.Presets, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                          Visibility="{Binding PlacementTarget.Tag.HasPresets, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8DE;" />
+                    </MenuItem.Icon>
+                    <MenuItem.ItemContainerStyle>
+                        <Style TargetType="MenuItem" BasedOn="{StaticResource DarkMenuItem}">
+                            <Setter Property="Header" Value="{Binding MenuHeader}" />
+                            <Setter Property="Command" Value="{Binding PlanCommand}" />
+                            <Setter Property="CommandParameter" Value="{Binding}" />
+                            <Setter Property="ToolTip" Value="{Binding FolderText}" />
+                        </Style>
+                    </MenuItem.ItemContainerStyle>
+                </MenuItem>
+                <MenuItem Header="一括命名で確かめる…"
+                          Command="{Binding PlacementTarget.Tag.OpenNamingForWorksCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8AC;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+            </ContextMenu>
+
             <!-- 一括命名の名前の部分（§5.16 の色分け。紫系の濃淡と太さ・下線で分ける） -->
             <DataTemplate x:Key="NameSegmentTemplate" DataType="{x:Type svc:NameSegment}">
                 <TextBlock x:Name="Part" Text="{Binding Text}" Foreground="{StaticResource TextBrush}" />
@@ -357,6 +434,10 @@
                 <Style.Triggers>
                     <DataTrigger Binding="{Binding IsFolder}" Value="True">
                         <Setter Property="ContextMenu" Value="{StaticResource FolderMenu}" />
+                    </DataTrigger>
+                    <!-- v0.59.0: 「フォルダーにまとめる」のグループは、中の作品をまとめて変えるメニュー -->
+                    <DataTrigger Binding="{Binding KindLabel}" Value="グループ">
+                        <Setter Property="ContextMenu" Value="{StaticResource GroupMenu}" />
                     </DataTrigger>
                 </Style.Triggers>
             </Style>
@@ -522,12 +603,18 @@
             <DataTemplate DataType="{x:Type vm:GroupCard}">
                 <Border x:Name="Card" Margin="0,0,16,16" CornerRadius="12" Cursor="Hand"
                         Width="{Binding DataContext.CardWidth, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                        Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
+                        Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+                        Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=UserControl}}" ContextMenu="{StaticResource GroupMenu}">
                     <Border.InputBindings>
                         <MouseBinding Gesture="LeftClick" CommandParameter="{Binding}"
                                       Command="{Binding DataContext.SelectCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                         <MouseBinding Gesture="RightClick" CommandParameter="{Binding}"
                                       Command="{Binding DataContext.ContextSelectCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                        <!-- v0.59.0: 複数のグループをまとめて選ぶ -->
+                        <MouseBinding Gesture="Ctrl+LeftClick" CommandParameter="{Binding}"
+                                      Command="{Binding DataContext.ToggleSelectCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                        <MouseBinding Gesture="Shift+LeftClick" CommandParameter="{Binding}"
+                                      Command="{Binding DataContext.SelectRangeCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                         <MouseBinding Gesture="LeftDoubleClick" CommandParameter="{Binding}"
                                       Command="{Binding DataContext.OpenItemCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                     </Border.InputBindings>
@@ -1300,7 +1387,8 @@
 
             <!-- 設定（仮UI。細部は後日ユーザー指定） -->
             <ScrollViewer VerticalScrollBarVisibility="Auto" Visibility="{Binding IsSettingsPage, Converter={StaticResource BoolToVisibility}}">
-                <StackPanel Margin="32,0,32,24" MaxWidth="860" HorizontalAlignment="Left">
+                <!-- v0.59.0: 最大化しても左に寄らないよう、真ん中に置く（2026-11-04 ユーザー指摘） -->
+                <StackPanel x:Name="SettingsColumn" Margin="32,0,32,24" MaxWidth="960" HorizontalAlignment="Center">
                     <StackPanel.Resources>
                         <Style x:Key="SettingsCard" TargetType="Border">
                             <Setter Property="CornerRadius" Value="12" />
@@ -1334,7 +1422,12 @@
                                                 <ColumnDefinition Width="*" />
                                                 <ColumnDefinition Width="Auto" />
                                                 <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
                                             </Grid.ColumnDefinitions>
+                                            <!-- v0.59.0: 登録を外す（確かめてから。ファイルには触れない） -->
+                                            <Button Grid.Column="5" Margin="12,0,0,0" Padding="10,3" Style="{StaticResource GhostButton}" Content="登録を外す…"
+                                                    ToolTip="ライブラリからこのフォルダーを外します（フォルダー・ファイルはそのまま）" CommandParameter="{Binding}"
+                                                    Command="{Binding DataContext.RemoveRootCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                                             <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8B7;" Foreground="{StaticResource Accent2Brush}" VerticalAlignment="Center" />
                                             <TextBlock Grid.Column="1" Margin="10,0,0,0" Text="{Binding Name}" FontWeight="SemiBold" VerticalAlignment="Center" />
                                             <TextBlock Grid.Column="2" Margin="12,0,0,0" Text="{Binding Path}" FontSize="12" Foreground="{StaticResource MutedBrush}"
@@ -1358,9 +1451,9 @@
                             <TextBlock Text="一覧を右クリックしても変えられます。" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Margin="0,0,0,10" />
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="大きさ" Width="90" VerticalAlignment="Center" Foreground="{StaticResource SubtleTextBrush}" />
-                                <Button Style="{StaticResource GhostButton}" Content="大（4 列）" Command="{Binding SetCardSizeCommand}" CommandParameter="{x:Static svc:CardSize.Large}" />
-                                <Button Style="{StaticResource GhostButton}" Content="中（7 列）" Margin="8,0,0,0" Command="{Binding SetCardSizeCommand}" CommandParameter="{x:Static svc:CardSize.Medium}" />
-                                <Button Style="{StaticResource GhostButton}" Content="小（11 列）" Margin="8,0,0,0" Command="{Binding SetCardSizeCommand}" CommandParameter="{x:Static svc:CardSize.Small}" />
+                                <Button Style="{StaticResource GhostButton}" Content="大" Command="{Binding SetCardSizeCommand}" CommandParameter="{x:Static svc:CardSize.Large}" />
+                                <Button Style="{StaticResource GhostButton}" Content="中" Margin="8,0,0,0" Command="{Binding SetCardSizeCommand}" CommandParameter="{x:Static svc:CardSize.Medium}" />
+                                <Button Style="{StaticResource GhostButton}" Content="小" Margin="8,0,0,0" Command="{Binding SetCardSizeCommand}" CommandParameter="{x:Static svc:CardSize.Small}" />
                                 <Button Style="{StaticResource GhostButton}" Content="詳細（リスト）" Margin="8,0,0,0" Command="{Binding ShowListCommand}" />
                             </StackPanel>
                             <StackPanel Orientation="Horizontal" Margin="0,10,0,0">

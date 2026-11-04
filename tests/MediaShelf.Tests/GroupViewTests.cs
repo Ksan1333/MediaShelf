@@ -2,6 +2,7 @@ using System.IO;
 using MediaShelf.App.Diagnostics;
 using MediaShelf.App.Services;
 using MediaShelf.App.ViewModels;
+using MediaShelf.Core.Model;
 using MediaShelf.Core.Platform;
 using MediaShelf.Data;
 using MediaShelf.Scanning;
@@ -218,6 +219,51 @@ public sealed class GroupViewTests : IDisposable
         Assert.Equal(GroupDisplay.Folders, store.Load().GroupDisplay);
         Assert.Equal(GroupDisplay.Folders, Shell(store).GroupDisplay);
         Assert.Equal("フォルダーにまとめる", shell.GroupDisplayLabel);
+    }
+
+    [Fact]
+    public void GroupCardMenu_ChangesEveryWorkInTheGroup() => UiThread.Run(async () =>
+    {
+        // v0.59.0: グループのカードの右クリックで、中の作品をまとめて変える
+        Demo();
+        var shell = Shell();
+        shell.GroupBy = GroupBy.Kind;
+        shell.GroupDisplay = GroupDisplay.Folders;
+        var audio = shell.Items.Cast<GroupCard>().Single(c => c.Label == "音声");
+
+        shell.ContextSelectCommand.Execute(audio);
+        Assert.Equal($"このグループの {audio.Count} 件をまとめて変更", shell.GroupSelectionText);
+        Assert.Equal($"お気に入りに追加（{audio.Count} 件）", shell.FavoriteMenuText);
+
+        await shell.ToggleFavoriteCommand.ExecuteAsync(null);
+        Assert.All(shell.Works.Where(w => w.KindLabel == "音声"), w => Assert.True(w.Work.IsFavorite));
+        Assert.Equal("音声", Assert.IsType<GroupCard>(shell.SelectedItem).Label); // 同じグループを選び直す
+        Assert.False(shell.IsInGroup);
+
+        // Ctrl+クリックで 2 つのグループを選んで年齢区分
+        shell.ToggleSelectCommand.Execute(shell.Items.Cast<GroupCard>().Single(c => c.Label == "ゲーム"));
+        var targets = shell.Works.Where(w => w.KindLabel is "音声" or "ゲーム").Select(w => w.Work.Id).ToHashSet();
+        var others = _library.ListWorks().Where(w => !targets.Contains(w.Id)).ToDictionary(w => w.Id, w => w.AgeRating);
+        Assert.StartsWith("2 グループの", shell.GroupSelectionText);
+        await shell.SetWorkAgeRatingCommand.ExecuteAsync("r15");
+        Assert.All(_library.ListWorks().Where(w => targets.Contains(w.Id)), w => Assert.Equal(AgeRating.R15, w.AgeRating));
+        Assert.All(_library.ListWorks().Where(w => !targets.Contains(w.Id)), w => Assert.Equal(others[w.Id], w.AgeRating)); // ほかのグループは変えない
+    });
+
+    [Fact]
+    public void Xaml_GroupCardsHaveTheirOwnMenu()
+    {
+        var xaml = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "MediaShelf.App", "Views", "ShellView.xaml"));
+        var menu = xaml[xaml.IndexOf("x:Key=\"GroupMenu\"", StringComparison.Ordinal)..];
+        menu = menu[..menu.IndexOf("</ContextMenu>", StringComparison.Ordinal)];
+        foreach (var command in new[] { "ToggleFavoriteCommand", "EditTagsCommand", "SetWorkAgeRatingCommand", "TagWithAiCommand", "OpenNamingForWorksCommand" })
+            Assert.Contains(command, menu);
+        // 多くの作品をうっかり動かさないよう、削除・すぐ移動・名前の変更は出さない
+        foreach (var command in new[] { "DeleteCommand", "MoveNowCommand", "RenameCommand" })
+            Assert.DoesNotContain(command, menu);
+        var card = xaml[xaml.IndexOf("DataType=\"{x:Type vm:GroupCard}\"", StringComparison.Ordinal)..];
+        Assert.Contains("ContextMenu=\"{StaticResource GroupMenu}\"", card[..800]);
+        Assert.Contains("<DataTrigger Binding=\"{Binding KindLabel}\" Value=\"グループ\">", xaml); // リスト表示でも
     }
 
     [Fact]

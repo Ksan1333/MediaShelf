@@ -118,14 +118,16 @@ public sealed class ThumbnailServiceTests : IDisposable
 public sealed class CardLayoutTests
 {
     [Theory]
-    // 列数は 大 4・中 7・小 11（ユーザー指定）。狭いときだけ最小幅を保てる列数に減らす
+    // v0.59.0: 基準の幅（大 180・中 120・小 80）で並ぶだけ列を作る。広い窓（最大化）ほど列が増える
     [InlineData(CardSize.Medium, 1000, 7, 129)]
-    [InlineData(CardSize.Medium, 1600, 7, 214)]
+    [InlineData(CardSize.Medium, 1600, 11, 130)] // 最大化しても大きくなりすぎない
     [InlineData(CardSize.Medium, 190, 1, 190)]
     [InlineData(CardSize.Medium, 100, 1, 100)]
-    [InlineData(CardSize.Small, 1000, 11, 76)]
+    [InlineData(CardSize.Small, 1000, 10, 85)]
+    [InlineData(CardSize.Small, 1600, 16, 85)]
     [InlineData(CardSize.Small, 500, 5, 87)]
-    [InlineData(CardSize.Large, 1000, 4, 238)]
+    [InlineData(CardSize.Large, 1000, 5, 187)]
+    [InlineData(CardSize.Large, 1600, 8, 186)]
     public void FillsWidth(CardSize size, double width, int columns, double cardWidth)
     {
         var shell = new ShellViewModel(null!, null!, null!) { CardSize = size };
@@ -140,7 +142,7 @@ public sealed class CardLayoutTests
         var shell = new ShellViewModel(null!, null!, null!);
         shell.SetCardLayout(1000);
         shell.CardSize = CardSize.Large;
-        Assert.Equal(4, shell.ColumnCount);
+        Assert.Equal(5, shell.ColumnCount);
     }
 
     [Fact]
