@@ -31,6 +31,10 @@ public partial class ShellViewModel
         var moved = result.Merged.Count(m => _pendingRescans.Remove(m.ChildRootId));
         if (moved > 0)
             SaveSettings();
+        // v0.63.1: まとめ直した・新しく登録したら、メディアの対象フォルダー（DB では新しい登録を指す）を読み直す。
+        // 読み直さないと、覚えている対象フォルダーが消えた登録を指したままになり、次に保存すると対象フォルダーが外れていた
+        if (result.IsNew || result.Merged.Count > 0)
+            ReloadMedia();
         return result;
     }
 

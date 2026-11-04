@@ -188,6 +188,51 @@ public sealed class RegisterFolderTests : IDisposable
         Assert.True(Directory.Exists(backup)); // 写し先のフォルダーには触れない
     });
 
+    /// <summary>2026-11-04 ユーザー指摘「メディアを足すが 8 個以上超えるとできない」。</summary>
+    [Fact]
+    public void ManyMedia_CanBeAdded() => UiThread.Run(async () =>
+    {
+        var shell = Shell(new Dialogs { OnEdit = (initial, _) => initial });
+        string? stuck = null;
+        for (var i = 0; i < 12; i++)
+        {
+            var before = shell.MediaRows.Count;
+            await shell.AddMediaCommand.ExecuteAsync(null);
+            if (shell.MediaRows.Count != before + 1)
+            {
+                stuck = $"{i + 1} 個目で止まった: {shell.StatusText}";
+                break;
+            }
+        }
+        Assert.Null(stuck);
+        Assert.Equal(12, _library.GetMediaDefinitions().Count(m => !m.IsBuiltin));
+    });
+
+    /// <summary>
+    /// 2026-11-04 ユーザー指摘「メディアの内容でフォルダ登録したのになぜか外された。年齢区分で@KXを追加したから外された？」:
+    /// 自分のメディアの対象フォルダーを含む上のフォルダーを R18 で足しても、メディアの対象フォルダーはそのまま（新しい登録の中の場所）。
+    /// </summary>
+    [Fact]
+    public void AddingAnUpperFolderForR18_KeepsTheMediaFolder() => UiThread.Run(async () =>
+    {
+        var dialogs = new Dialogs { Folder = Path.Combine(_top, "90_other") };
+        var shell = Shell(dialogs);
+        dialogs.OnEdit = (initial, options) => initial with { Name = "ファン", Folders = [options!.PickFolder()!], Extensions = ["mp4"] };
+        await shell.AddMediaCommand.ExecuteAsync(null);
+        Assert.Contains(_library.ListWorks(), w => w.Title == "架空のメモ");
+
+        dialogs.Folder = _top;
+        await shell.AddR18FolderCommand.ExecuteAsync(null);
+
+        var root = Assert.Single(_library.GetRoots());
+        var fan = shell.MediaRows.Single(r => r.Name == "ファン");
+        Assert.Equal([new MediaFolder(root.Root.Id, "90_other")], fan.Media.Folders); // 画面が覚えている対象も新しい場所
+        // 開いてそのまま決めても外れない（前は消えた登録を書き戻して外れていた）
+        dialogs.OnEdit = (initial, _) => initial;
+        await shell.EditMediaCommand.ExecuteAsync(fan);
+        Assert.Equal([new MediaFolder(root.Root.Id, "90_other")], _library.GetMediaDefinitions().Single(m => m.Name == "ファン").Folders);
+    });
+
     [Fact]
     public void DifferentMediaOverlap_SharesTheWork_AndCancelLeavesNoRegistration() => UiThread.Run(async () =>
     {
