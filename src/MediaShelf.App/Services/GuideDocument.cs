@@ -53,7 +53,11 @@ public sealed record GuideCell(string Text)
     public bool IsBad => Text.StartsWith('×');
 }
 
-public sealed record GuideChapter(string Title, string Summary, IReadOnlyList<GuideBlock> Blocks);
+public sealed record GuideChapter(string Title, string Summary, IReadOnlyList<GuideBlock> Blocks)
+{
+    /// <summary>章をまとめる部の名前（v0.57.1。文面の「[部] 名前」。なければ空）。</summary>
+    public string Section { get; init; } = "";
+}
 
 /// <summary>
 /// ガイドの文面（§5.14。v0.42.0）。文面はコードと分けた guide.ja.md に書く（書き方はそのファイルの頭）。
@@ -95,6 +99,7 @@ public static class GuideDocument
     {
         var chapters = new List<GuideChapter>();
         string? title = null, summary = null;
+        string section = "", chapterSection = "";
         var blocks = new List<GuideBlock>();
         var paragraph = new StringBuilder();
         var inComment = false;
@@ -110,7 +115,7 @@ public static class GuideDocument
         {
             FlushParagraph();
             if (title is not null)
-                chapters.Add(new GuideChapter(title, summary ?? "", blocks.ToList()));
+                chapters.Add(new GuideChapter(title, summary ?? "", blocks.ToList()) { Section = chapterSection });
             blocks.Clear();
         }
 
@@ -151,7 +156,16 @@ public static class GuideDocument
                 var head = line[2..];
                 var bar = head.IndexOf('|');
                 title = (bar < 0 ? head : head[..bar]).Trim();
+                chapterSection = section;
                 summary = bar < 0 ? "" : head[(bar + 1)..].Trim();
+                continue;
+            }
+            // 部（v0.57.1）: 次の部までの章をまとめる
+            if (line.StartsWith("[部]", StringComparison.Ordinal))
+            {
+                FlushChapter();
+                title = null;
+                section = line["[部]".Length..].Trim();
                 continue;
             }
             if (title is null)

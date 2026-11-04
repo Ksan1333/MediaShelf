@@ -12,6 +12,11 @@ public sealed record GuideChapterRow(int Index, GuideChapter Chapter)
     public string Title => Chapter.Title;
 
     public string Summary => Chapter.Summary;
+
+    /// <summary>部（v0.57.1。章の一覧の見出し）。</summary>
+    public string Section => Chapter.Section;
+
+    public bool HasSection => Section.Length > 0;
 }
 
 // ガイド（§5.14。v0.42.0。2026-10-30 ユーザー決定: ガイド画面・はじめての案内・初期設定の手伝いを全部、サンプルで試せる、文面は下書きを後で直す）。
@@ -41,6 +46,18 @@ public sealed partial class ShellViewModel
     /// <summary>章の一覧（はじめて開いたときに読む）。</summary>
     public IReadOnlyList<GuideChapterRow> GuideChapters =>
         _guideChapters ??= GuideDocument.Load(_dataDirectory).Select((c, i) => new GuideChapterRow(i, c)).ToList();
+
+    /// <summary>章の一覧（部ごとに見出しを付ける。v0.57.1。2026-11-04 ユーザー希望「ガイドが煩雑になってきたのでグルーピング」）。</summary>
+    public System.ComponentModel.ICollectionView GuideChapterView => _guideChapterView ??= GroupBySection(GuideChapters);
+
+    private System.ComponentModel.ICollectionView? _guideChapterView;
+
+    private static System.ComponentModel.ICollectionView GroupBySection(IReadOnlyList<GuideChapterRow> chapters)
+    {
+        var view = new System.Windows.Data.ListCollectionView(chapters.ToList());
+        view.GroupDescriptions.Add(new System.Windows.Data.PropertyGroupDescription(nameof(GuideChapterRow.Section)));
+        return view;
+    }
 
     public IReadOnlyList<GuideBlock> GuideBlocks => SelectedGuideChapter?.Chapter.Blocks ?? [];
 

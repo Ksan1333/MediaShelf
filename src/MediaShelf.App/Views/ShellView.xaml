@@ -2305,8 +2305,24 @@
                                        Visibility="{Binding IsSample, Converter={StaticResource BoolToVisibility}}"
                                        Text="サンプルで開いています。ここで行った操作は、あなたのライブラリに影響しません。" />
                         </StackPanel>
-                        <ListBox Margin="0,12,0,0" ItemsSource="{Binding GuideChapters}" SelectedItem="{Binding SelectedGuideChapter}" Background="Transparent" BorderThickness="0"
+                        <ListBox Margin="0,4,0,0" ItemsSource="{Binding GuideChapterView}" SelectedItem="{Binding SelectedGuideChapter}" Background="Transparent" BorderThickness="0"
                                  Padding="8,0" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                            <!-- 部の見出し（v0.57.1。文面の「[部] 名前」。部のない文面では出さない） -->
+                            <ListBox.GroupStyle>
+                                <GroupStyle>
+                                    <GroupStyle.HeaderTemplate>
+                                        <DataTemplate>
+                                            <TextBlock x:Name="Header" Text="{Binding Name}" Margin="10,14,0,4" FontSize="12" FontWeight="SemiBold"
+                                                       Foreground="{StaticResource Accent2Brush}" />
+                                            <DataTemplate.Triggers>
+                                                <DataTrigger Binding="{Binding Name}" Value="">
+                                                    <Setter TargetName="Header" Property="Visibility" Value="Collapsed" />
+                                                </DataTrigger>
+                                            </DataTemplate.Triggers>
+                                        </DataTemplate>
+                                    </GroupStyle.HeaderTemplate>
+                                </GroupStyle>
+                            </ListBox.GroupStyle>
                             <ListBox.ItemContainerStyle>
                                 <Style TargetType="ListBoxItem">
                                     <Setter Property="FocusVisualStyle" Value="{x:Null}" />
@@ -2314,7 +2330,7 @@
                                     <Setter Property="Template">
                                         <Setter.Value>
                                             <ControlTemplate TargetType="ListBoxItem">
-                                                <Border x:Name="Bd" Margin="0,0,0,2" Padding="10,7" CornerRadius="8" Background="Transparent">
+                                                <Border x:Name="Bd" Margin="0,0,0,2" Padding="10,5" CornerRadius="8" Background="Transparent">
                                                     <ContentPresenter />
                                                 </Border>
                                                 <ControlTemplate.Triggers>
@@ -2332,7 +2348,7 @@
                             </ListBox.ItemContainerStyle>
                             <ListBox.ItemTemplate>
                                 <DataTemplate DataType="{x:Type vm:GuideChapterRow}">
-                                    <DockPanel>
+                                    <DockPanel ToolTip="{Binding Summary}">
                                         <TextBlock DockPanel.Dock="Left" Width="22" Text="{Binding Number}" FontWeight="SemiBold" Foreground="{StaticResource Accent2Brush}" />
                                         <StackPanel>
                                             <TextBlock Text="{Binding Title}" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}" TextTrimming="CharacterEllipsis" />
@@ -2354,6 +2370,8 @@
                 </Border>
                 <ScrollViewer x:Name="GuideScroll" VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="32,24,32,32" MaxWidth="760" HorizontalAlignment="Left">
+                        <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource MutedBrush}" Text="{Binding SelectedGuideChapter.Section}" Margin="0,0,0,4"
+                                   Visibility="{Binding SelectedGuideChapter.HasSection, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}" />
                         <TextBlock FontSize="24" FontWeight="SemiBold" Text="{Binding SelectedGuideChapter.Title}" TextWrapping="Wrap" />
                         <TextBlock Margin="0,4,0,18" FontSize="14" Foreground="{StaticResource Accent2Brush}" Text="{Binding SelectedGuideChapter.Summary}" TextWrapping="Wrap" />
                         <ItemsControl ItemsSource="{Binding GuideBlocks}">

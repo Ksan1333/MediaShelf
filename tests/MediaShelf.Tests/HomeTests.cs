@@ -189,6 +189,49 @@ public sealed class HomeTests : IDisposable
     }
 
     [Fact]
+    public void GuideSections_GroupTheChapters()
+    {
+        // v0.57.1: 「[部] 名前」から次の部までの章をまとめる。部の前の章・部のない文面は空
+        var chapters = GuideDocument.Parse("""
+            # 前
+            本文
+            [部] 一の部
+            部の直後の本文は読まない
+            # 一
+            本文
+            # 二
+            本文
+            [部] 二の部
+            # 三
+            本文
+            """);
+
+        Assert.Equal([("前", ""), ("一", "一の部"), ("二", "一の部"), ("三", "二の部")], chapters.Select(c => (c.Title, c.Section)));
+        Assert.Equal(["本文"], chapters[0].Blocks.Select(b => b.Text)); // 部の見出しで前の章を閉じる
+        Assert.All(GuideDocument.Parse("# 一\n本文"), c => Assert.Equal("", c.Section));
+
+        var guide = GuideDocument.Load(null);
+        Assert.Equal(["はじめる", "見る・分ける", "整理する", "守る", "準備する"], guide.Select(c => c.Section).Distinct());
+        Assert.All(guide, c => Assert.NotEqual("", c.Section));
+        Assert.Equal(["受信箱で仕分ける", "要確認", "フォルダー画面", "整理の画面", "一括命名"], guide.Where(c => c.Section == "整理する").Select(c => c.Title));
+        // 部ごとに続けて並ぶ（見出しが 2 回出ない）
+        Assert.Equal(guide.Select(c => c.Section).Distinct().Count(), guide.Select((c, i) => i == 0 || guide[i - 1].Section != c.Section).Count(b => b));
+    }
+
+    [Fact]
+    public void GuideChapterList_IsGroupedBySection() => UiThread.Run(() =>
+    {
+        var shell = Shell();
+        var groups = shell.GuideChapterView.Groups!.Cast<System.Windows.Data.CollectionViewGroup>().ToList();
+
+        Assert.Equal(["はじめる", "見る・分ける", "整理する", "守る", "準備する"], groups.Select(g => (string)g.Name));
+        Assert.Equal(shell.GuideChapters.Count, groups.Sum(g => g.ItemCount));
+        shell.OpenGuide(6);
+        Assert.Equal(("受信箱で仕分ける", "整理する"), (shell.SelectedGuideChapter!.Title, shell.SelectedGuideChapter.Section));
+        return Task.CompletedTask;
+    });
+
+    [Fact]
     public void Guide_ExplainsMediaAndEveryOrganizingPage()
     {
         var chapters = GuideDocument.Load(null);

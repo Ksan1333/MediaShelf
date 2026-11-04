@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2026-11-04 v0.57.1 ガイドを部にまとめる - MediaShelf 開発ログ</title>
+<link rel="stylesheet" href="devlog.css">
+</head>
+<body>
+<main>
+  <nav class="crumbs"><a href="index.html">開発ログ一覧</a></nav>
+  <h1>v0.57.1 ガイドを部にまとめる</h1>
+  <p class="meta">2026-11-04</p>
+
+  <section>
+    <h2>目的</h2>
+    <ul>
+      <li>ガイドの章が 14 に増えて煩雑になったので、グループに分けてわかりやすくする（ご希望）。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>画面画像</h2>
+    <p>架空のデモライブラリで、ウィンドウを出さずに描いたものです（§7.3）。</p>
+    <figure>
+      <img src="img/2026-11-04-v0.57.1-guide-organize.png" alt="ガイド。左の章の一覧に 紫の見出し「はじめる」「見る・分ける」「整理する」「守る」があり、その下に章が並ぶ。本文の題の上に「整理する」">
+      <figcaption>章の一覧に、部の見出しを付けました。本文の題の上にも部の名前が出ます。</figcaption>
+    </figure>
+    <figure>
+      <img src="img/2026-11-04-v0.57.1-guide-top.png" alt="ガイドの 1 章「はじめに」。一覧の一番上に「はじめる」の見出し">
+      <figcaption>1 章「はじめに」。</figcaption>
+    </figure>
+  </section>
+
+  <section>
+    <h2>問題の判断</h2>
+    <ul>
+      <li><strong>分け方:</strong> 何をするときに読むかで、5 つの部に分けました。部の名前は仮です。
+        <ul>
+          <li>はじめる（1〜4 章）: はじめに・整理の考え方・フォルダー構成・名前の付け方</li>
+          <li>見る・分ける（5・6 章）: メディアで分ける・観る・聴く・読む・遊ぶ</li>
+          <li>整理する（7〜11 章）: 受信箱・要確認・フォルダー画面・整理の画面・一括命名</li>
+          <li>守る（12・13 章）: 保管とぼかし・バックアップと削除</li>
+          <li>準備する（14 章）: 初期設定（最後の「次へ」が初期設定の手伝いなので、最後のまま）</li>
+        </ul>
+      </li>
+      <li><strong>章の並び:</strong> 部ごとに続けて並べるため、「観る・聴く・読む・遊ぶ」を 11 章から 6 章に移しました。番号は部をまたいで通しのままなので、受信箱〜一括命名は 1 つずつ後ろにずれます。</li>
+      <li><strong>見やすさ:</strong> 見出しはサイドバーと同じ形（小さな文字。紫）にしました。章の行を少し詰め、説明は章にマウスを乗せても出るようにしました。</li>
+      <li><strong>書き換えた文面:</strong> 部は文面（guide.ja.md）に「[部] 名前」と書いて決めます。部のない古い文面を置いていても、見出しが出ないだけで読めます。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>確認方法</h2>
+    <pre>dotnet test MediaShelf.slnx -c Release</pre>
+    <ul>
+      <li>「[部]」で章がまとまること。部の前の章と部のない文面は部なしになり、部の直後の本文は読まないこと。</li>
+      <li>同梱のガイドが 5 つの部に続けて並ぶこと。章の一覧が部ごとの見出しになり、章の数が合うこと。</li>
+      <li>全 723 件のうち 722 件が通りました（1 件は前からスキップ。2 件を足し、練習のボタンの章の並びを直しました）。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>状況</h2>
+    <div class="status">
+      <span class="badge done">実装済み</span><ul><li>ガイドの章を 5 つの部にまとめ、見出しを付けた</li></ul>
+      <span class="badge todo">未実装</span><ul><li>部をたたむ・開く（章が増えたら考える）</li></ul>
+      <span class="badge unverified">未確認</span><ul><li>お使いの画面（DPI・高さ）での章の一覧の見え方</li></ul>
+    </div>
+  </section>
+
+  <section>
+    <h2>ユーザーに確認してほしいこと</h2>
+    <ol class="asks">
+      <li>部の分け方と名前（「はじめる」「見る・分ける」「整理する」「守る」「準備する」）でわかりやすいか。</li>
+      <li>部をたたんで開くようにしたほうがよいか。</li>
+    </ol>
+  </section>
+</main>
+</body>
+</html>
