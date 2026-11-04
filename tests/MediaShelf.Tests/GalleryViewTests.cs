@@ -367,7 +367,10 @@ public sealed class GalleryViewTests : IDisposable
         Assert.Equal((false, true, false), (shell.IsGalleryPage, shell.IsGuidePage, shell.IsPlaceholderPage));
         Assert.Equal(0, shell.SelectedGuideChapter?.Index); // 開くと最初の章
 
-        foreach (var nav in shell.NavItems.Where(n => !n.IsGallery && !n.IsSettings && !n.IsTags && !n.IsPlan && !n.IsNaming && !n.IsGuide))
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsHome); // v0.57.0
+        Assert.Equal((false, true, false), (shell.IsGalleryPage, shell.IsHomePage, shell.IsPlaceholderPage));
+
+        foreach (var nav in shell.NavItems.Where(n => !n.IsGallery && !n.IsSettings && !n.IsTags && !n.IsPlan && !n.IsNaming && !n.IsGuide && !n.IsHome))
         {
             shell.SelectedNav = nav;
             Assert.True(shell.IsPlaceholderPage, nav.Label);

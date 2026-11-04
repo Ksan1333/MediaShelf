@@ -651,21 +651,7 @@
                 </StackPanel>
 
                 <TextBlock x:Name="VersionText" DockPanel.Dock="Bottom" Margin="6,10,0,0" FontSize="11" Foreground="{StaticResource MutedBrush}" />
-                <StackPanel DockPanel.Dock="Bottom" Margin="6,12,0,0">
-                    <TextBlock Text="ルート" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource MutedBrush}" />
-                    <ItemsControl ItemsSource="{Binding Roots}" Margin="0,6,0,0">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate DataType="{x:Type vm:RootRow}">
-                                <StackPanel Orientation="Horizontal" Margin="0,3">
-                                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8B7;" FontSize="13"
-                                               Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" />
-                                    <TextBlock Margin="8,0,0,0" Text="{Binding Name}" FontSize="13" TextTrimming="CharacterEllipsis" MaxWidth="120" />
-                                    <TextBlock Margin="6,0,0,0" FontSize="12" Foreground="{StaticResource DangerBrush}" Text="{Binding StateLabel}" />
-                                </StackPanel>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </StackPanel>
+                <!-- ルートの一覧は v0.57.0 から設定の「ルート」だけに出す（サイドバーの項目が隠れるため。2026-11-04 ユーザー指定） -->
 
                 <Grid>
                 <ListBox ItemsSource="{Binding NavView}" Visibility="{Binding IsNavVisible, Converter={StaticResource BoolToVisibility}}" SelectedItem="{Binding SelectedNav}"
@@ -1229,14 +1215,28 @@
                     <Border Style="{StaticResource SettingsCard}">
                         <StackPanel>
                             <TextBlock Text="ルート（登録したフォルダー）" Style="{StaticResource SettingsHeading}" />
+                            <TextBlock Text="ライブラリに登録したフォルダーです（v0.57.0 からサイドバーではなくここに出します）。中のフォルダーはサイドバーの「フォルダー」でたどれます。"
+                                       FontSize="13" Foreground="{StaticResource SubtleTextBrush}" TextWrapping="Wrap" Margin="0,0,0,8" />
+                            <TextBlock Text="まだありません。「フォルダーを追加」で作品のあるフォルダーを選びます。" FontSize="13" Foreground="{StaticResource MutedBrush}"
+                                       Visibility="{Binding HasNoRoots, Converter={StaticResource BoolToVisibility}}" />
                             <ItemsControl ItemsSource="{Binding Roots}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate DataType="{x:Type vm:RootRow}">
-                                        <StackPanel Orientation="Horizontal" Margin="0,4">
+                                        <Grid Margin="0,4">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
                                             <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8B7;" Foreground="{StaticResource Accent2Brush}" VerticalAlignment="Center" />
-                                            <TextBlock Margin="10,0,0,0" Text="{Binding Name}" />
-                                            <TextBlock Margin="10,0,0,0" Text="{Binding StateLabel}" Foreground="{StaticResource DangerBrush}" />
-                                        </StackPanel>
+                                            <TextBlock Grid.Column="1" Margin="10,0,0,0" Text="{Binding Name}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                            <TextBlock Grid.Column="2" Margin="12,0,0,0" Text="{Binding Path}" FontSize="12" Foreground="{StaticResource MutedBrush}"
+                                                       TextTrimming="CharacterEllipsis" ToolTip="{Binding Path}" VerticalAlignment="Center" />
+                                            <TextBlock Grid.Column="3" Margin="12,0,0,0" Text="{Binding WorkCountText}" FontSize="12" Foreground="{StaticResource SubtleTextBrush}" VerticalAlignment="Center" />
+                                            <TextBlock Grid.Column="4" Margin="10,0,0,0" Text="{Binding StateLabel}" Foreground="{StaticResource DangerBrush}" VerticalAlignment="Center" />
+                                        </Grid>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
@@ -2546,6 +2546,75 @@
                     </StackPanel>
                 </ScrollViewer>
             </DockPanel>
+
+            <!-- ホーム（v0.57.0。仮 UI）: 上に数（押すとその画面へ）、下に 続きから・最近追加・お気に入り・最近使った。作品のカードは一覧と同じ（右クリック・ダブルクリックで開く） -->
+            <ScrollViewer x:Name="Home" VerticalScrollBarVisibility="Auto" Visibility="{Binding IsHomePage, Converter={StaticResource BoolToVisibility}}">
+                <StackPanel Margin="32,0,16,24">
+                    <ItemsControl ItemsSource="{Binding HomeStats}" Margin="0,0,0,8" Focusable="False">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type vm:HomeStat}">
+                                <Button Margin="0,0,12,12" Padding="16,10" MinWidth="150" Style="{StaticResource GhostButton}" HorizontalContentAlignment="Left"
+                                        Command="{Binding DataContext.OpenHomeLinkCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding Key}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock FontFamily="{StaticResource IconFont}" Text="{Binding Glyph}" FontSize="20" VerticalAlignment="Center"
+                                                   Foreground="{StaticResource Accent2Brush}" />
+                                        <StackPanel Margin="12,0,0,0">
+                                            <TextBlock Text="{Binding CountText}" FontSize="20" FontWeight="Bold" />
+                                            <TextBlock Text="{Binding Label}" FontSize="12" Foreground="{StaticResource MutedBrush}" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Button>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <!-- まだ作品がないとき -->
+                    <Border CornerRadius="12" Padding="20,16" Margin="0,0,16,16" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+                            Visibility="{Binding IsHomeWelcome, Converter={StaticResource BoolToVisibility}}">
+                        <StackPanel>
+                            <TextBlock Text="ようこそ" FontSize="18" FontWeight="SemiBold" />
+                            <TextBlock Margin="0,6,0,12" TextWrapping="Wrap" Foreground="{StaticResource SubtleTextBrush}"
+                                       Text="作品のあるフォルダーを追加すると、ここに続きから・最近追加した作品・お気に入りが並びます。使い方はガイドで読めます。" />
+                            <StackPanel Orientation="Horizontal">
+                                <Button Style="{StaticResource PrimaryButton}" Content="フォルダーを追加" Command="{Binding AddRootCommand}" />
+                                <Button Style="{StaticResource GhostButton}" Content="ガイドを読む" Margin="10,0,0,0" Command="{Binding OpenHomeLinkCommand}" CommandParameter="ガイド" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                    <ItemsControl ItemsSource="{Binding HomeSections}" Focusable="False">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type vm:HomeSection}">
+                                <StackPanel Margin="0,8,0,8">
+                                    <DockPanel Margin="0,0,16,10">
+                                        <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Padding="10,4" Content="{Binding MoreText}"
+                                                Command="{Binding DataContext.OpenHomeLinkCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding MoreKey}"
+                                                Visibility="{Binding HasMore, Converter={StaticResource BoolToVisibility}}" />
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <TextBlock FontFamily="{StaticResource IconFont}" Text="{Binding Glyph}" FontSize="16" VerticalAlignment="Center"
+                                                       Foreground="{StaticResource Accent2Brush}" />
+                                            <TextBlock Margin="10,0,0,0" Text="{Binding Title}" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <TextBlock Text="{Binding EmptyText}" Margin="0,0,0,8" FontSize="13" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
+                                               Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVisibility}}" />
+                                    <!-- 作品のカードは WorkRow の既定のテンプレート（一覧と同じ） -->
+                                    <ItemsControl ItemsSource="{Binding Works}" Focusable="False">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <WrapPanel />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </ScrollViewer>
 
             <!-- まだ作っていない画面（選べば必ず切り替わり、予定を説明する） -->
             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="520"

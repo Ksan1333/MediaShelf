@@ -47,9 +47,16 @@ public sealed record NavItem(string Section, string Label, string Glyph, Func<Wo
 
     /// <summary>ガイド（§5.14。v0.42.0）。</summary>
     public bool IsGuide => Label == "ガイド";
+
+    /// <summary>ホーム（v0.57.0）。</summary>
+    public bool IsHome => Label == "ホーム";
 }
 
-public sealed record RootRow(string Name, string StateLabel);
+/// <summary>設定の「ルート」の 1 行（v0.57.0 からサイドバーには出さない）。Path は今のパス（つながっていなければ空）。</summary>
+public sealed record RootRow(string Name, string Path, int WorkCount, string StateLabel)
+{
+    public string WorkCountText => $"{WorkCount:N0} 作品";
+}
 
 public sealed partial class ShellViewModel : ObservableObject
 {
@@ -100,7 +107,7 @@ public sealed partial class ShellViewModel : ObservableObject
         // 画面構成は §4。セクション分けはユーザー指定（2026-10-28）
         _nav =
         [
-            new("", "ホーム", "", null, Description: "続きから・最近追加した作品・お気に入りを並べる予定です（P2 以降）。"),
+            new("", "ホーム", "", null), // v0.57.0: 続きから・最近追加・お気に入り・最近使った（ShellViewModel.Home.cs）
             new("ライブラリ", "すべて", "", _ => true),
             // v0.54.0: ここにメディアの定義（画像・動画・ドキュメント・音声・ゲーム…）を DB の並びで入れる（LoadMedia。D1: アニメは無い）
             new("整理", "受信箱", "", w => w.IsInInbox),
@@ -179,6 +186,9 @@ public sealed partial class ShellViewModel : ObservableObject
 
     public ObservableCollection<RootRow> Roots { get; } = [];
 
+    /// <summary>ルートが 1 つもない（設定の「ルート」に案内を出す）。</summary>
+    public bool HasNoRoots => Roots.Count == 0;
+
     [ObservableProperty]
     public partial NavItem SelectedNav { get; set; }
 
@@ -204,7 +214,7 @@ public sealed partial class ShellViewModel : ObservableObject
 
     public bool IsSettingsPage => SelectedNav?.IsSettings == true;
 
-    public bool IsPlaceholderPage => SelectedNav is { IsGallery: false, IsSettings: false, IsTags: false, IsPlan: false, IsNaming: false, IsGuide: false };
+    public bool IsPlaceholderPage => SelectedNav is { IsGallery: false, IsSettings: false, IsTags: false, IsPlan: false, IsNaming: false, IsGuide: false, IsHome: false };
 
     public bool IsTagsPage => SelectedNav?.IsTags == true;
 
@@ -534,6 +544,8 @@ public sealed partial class ShellViewModel : ObservableObject
         OnPropertyChanged(nameof(IsPlanPage));
         OnPropertyChanged(nameof(IsNamingPage));
         OnPropertyChanged(nameof(IsGuidePage));
+        OnPropertyChanged(nameof(IsHomePage));
+        OnPropertyChanged(nameof(IsHomeWelcome));
         OnPropertyChanged(nameof(ShowEmpty));
         OnPropertyChanged(nameof(EmptyMessage));
         if (value.IsGuide && SelectedGuideChapter is null && GuideChapters.Count > 0)
@@ -554,6 +566,8 @@ public sealed partial class ShellViewModel : ObservableObject
             _ = RefreshNamingAsync();
         RefreshExtensionFilters(keepChecks: false); // v0.56.0: 項目を切り替えたら、その項目の拡張子にする
         ApplyFilter();
+        if (value.IsHome)
+            _ = RefreshHomeAsync();
     }
 
     /// <summary>設定画面を開いたときに、パターンの有効/無効を DB から読む（UI スレッドで DB を読まない）。</summary>
@@ -791,15 +805,17 @@ public sealed partial class ShellViewModel : ObservableObject
         if (_location.RootId is { } rootId && _roots.All(r => r.Root.Id != rootId))
             _location = FolderLocation.Top;
         Roots.Clear();
+        var counts = data.Works.GroupBy(w => w.RootId).ToDictionary(g => g.Key, g => g.Count());
         foreach (var root in _roots)
         {
-            Roots.Add(new RootRow(root.Root.DisplayName, root.State switch
+            Roots.Add(new RootRow(root.Root.DisplayName, root.CurrentPath ?? "", counts.GetValueOrDefault(root.Root.Id), root.State switch
             {
                 RootState.Offline => "オフライン",
                 RootState.Missing => "見つからない",
                 _ => "",
             }));
         }
+        OnPropertyChanged(nameof(HasNoRoots));
         RefreshTagFilters();
         RefreshExtensionFilters();
         BuildPresetRows();
@@ -807,10 +823,17 @@ public sealed partial class ShellViewModel : ObservableObject
         UpdateCustomNamingWarnings();
         if (IsPlanPage)
             _ = RefreshPlanAsync();
+        if (IsHomePage)
+            _ = RefreshHomeAsync();
     }
 
     private void ApplyFilter()
     {
+        if (SelectedNav?.IsHome == true)
+        {
+            BuildHome(); // v0.57.0: 作品が変わったら（お気に入り・走査など）ホームも作り直す
+            return;
+        }
         if (SelectedNav?.Filter is not { } filter)
             return;
         var text = SearchKeys.Normalize(SearchText.Trim());

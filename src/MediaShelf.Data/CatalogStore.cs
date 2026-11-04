@@ -604,6 +604,28 @@ public sealed class CatalogStore(CatalogDatabase database)
         return new WorkProgress(reader.IsDBNull(0) ? null : reader.GetInt32(0), reader.IsDBNull(1) ? null : reader.GetInt64(1), ParseUtc(reader.GetString(2)));
     }
 
+    /// <summary>作品を最後に使った記録（v0.57.0。ホーム）。続きからと遊んだ時間の新しいほうを、新しい順に limit 件。</summary>
+    public IReadOnlyList<WorkActivity> ListActivity(int limit)
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, """
+            SELECT id, MAX(page), MAX(position_ms), MAX(used) AS last FROM (
+                SELECT work_id AS id, page, position_ms, updated_at AS used FROM work_progress
+                UNION ALL
+                SELECT work_id, NULL, NULL, updated_at FROM play_time)
+            GROUP BY id ORDER BY last DESC LIMIT $limit;
+            """);
+        command.Parameters.AddWithValue("$limit", limit);
+        using var reader = command.ExecuteReader();
+        var list = new List<WorkActivity>();
+        while (reader.Read())
+        {
+            list.Add(new WorkActivity(reader.GetString(0), reader.IsDBNull(1) ? null : reader.GetInt32(1),
+                reader.IsDBNull(2) ? null : reader.GetInt64(2), ParseUtc(reader.GetString(3))));
+        }
+        return list;
+    }
+
     /// <summary>続きからの位置を保存する（作品が消えていれば何もしない）。</summary>
     public void SaveProgress(string workId, int? page, long? positionMs)
     {

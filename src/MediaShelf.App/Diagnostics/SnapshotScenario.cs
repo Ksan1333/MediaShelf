@@ -169,6 +169,15 @@ public static class SnapshotScenario
                         .Select((w, i) => (w.Id, Tags: (IReadOnlyList<string>)[.. sample.Skip(i % 2).Take(4).Select(names.TagFor)]))
                         .ToDictionary(p => p.Id, p => p.Tags));
                 }
+                // ホームの見本（v0.57.0）: 途中まで観た動画・読んだマンガ・聴いた音声
+                if (options.Page == "ホーム")
+                {
+                    foreach (var (title, resumePage, position) in new[] { ("夜明けの記録", (int?)0, (long?)754_000), ("架空のまんが 第2巻", 12, null), ("架空の音声作品", 2, 95_000) })
+                    {
+                        if (library.ListWorks().FirstOrDefault(w => w.Title.Contains(title, StringComparison.Ordinal)) is { } work)
+                            library.SaveProgress(work, resumePage, position);
+                    }
+                }
                 // 遊んだ時間の見本（v0.37.0）
                 if (library.ListWorks().FirstOrDefault(w => w.Title.Contains("架空のゲーム", StringComparison.Ordinal)) is { } game)
                     library.AddPlayTime(game, TimeSpan.FromMinutes(192));
@@ -225,6 +234,7 @@ public static class SnapshotScenario
                     shell.LoadExcluded();
                     shell.LoadBackups();
                     MaskBackupPaths(shell);
+                    MaskRootPaths(shell);
                     if (options.Demo)
                     {
                         // 自分の規則の見本（v0.25.0）
@@ -253,6 +263,8 @@ public static class SnapshotScenario
                         Wait(shell.CustomNamingMatchTask); // 合う作品の数を出す
                     }
                 }
+                if (shell.IsHomePage)
+                    Wait(shell.WhenHomeLoaded()); // v0.57.0: 使った記録を読み終えるまで
                 if (options.Extension is { } extension)
                     shell.CheckExtension(extension); // v0.56.0: 拡張子の絞り込み
                 if (shell.IsInboxPage && shell.Works.Count > 0)
@@ -431,6 +443,13 @@ public static class SnapshotScenario
     /// バックアップ先は一時フォルダーなので、画面画像に一時フォルダーのパス（利用者のフォルダー名を含む）を写さないよう、
     /// 架空のドライブの表記に差し替える。
     /// </summary>
+    /// <summary>ルートのパス（一時フォルダー。ユーザー名を含む）を架空のパスにする（v0.57.0）。</summary>
+    private static void MaskRootPaths(ShellViewModel shell)
+    {
+        for (var i = 0; i < shell.Roots.Count; i++)
+            shell.Roots[i] = shell.Roots[i] with { Path = @"E:\" + shell.Roots[i].Name };
+    }
+
     private static void MaskBackupPaths(ShellViewModel shell)
     {
         for (var i = 0; i < shell.BackupRoots.Count; i++)

@@ -1,0 +1,224 @@
+using System.IO;
+using System.IO.Compression;
+using MediaShelf.App.Services;
+using MediaShelf.App.ViewModels;
+using MediaShelf.Core.Model;
+using MediaShelf.Core.Platform;
+using MediaShelf.Data;
+using MediaShelf.Scanning;
+
+namespace MediaShelf.Tests;
+
+/// <summary>
+/// v0.57.0: ホーム（続きから・最近追加・お気に入り・最近使った）、設定の「ルート」、ガイドの章（メディア・要確認・フォルダー・一括命名）。
+/// ファイル名はすべて架空。
+/// </summary>
+public sealed class HomeTests : IDisposable
+{
+    private readonly TempDirectory _temp = new();
+    private readonly FakeVolumeCatalog _volumes = new();
+    private readonly LibraryService _library;
+    private readonly string _rootPath;
+
+    public HomeTests()
+    {
+        var database = new CatalogDatabase(_temp.Combine("data", "library.db"));
+        database.Migrate();
+        _library = new LibraryService(new CatalogStore(database), _volumes, new DirectoryWalker(new ZipInspector()));
+        _rootPath = _temp.Combine("E", "Library");
+        _volumes.Set("vol-e", _temp.Combine("E"));
+    }
+
+    public void Dispose() => _temp.Dispose();
+
+    private void Write(string relative)
+    {
+        var path = Path.Combine(_rootPath, relative);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllBytes(path, [1, 2, 3]);
+    }
+
+    private void WriteBookZip(string relative)
+    {
+        var path = Path.Combine(_rootPath, relative);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        using var zip = ZipFile.Open(path, ZipArchiveMode.Create);
+        foreach (var name in new[] { "001.jpg", "002.jpg" })
+        {
+            using var stream = zip.CreateEntry(name).Open();
+            stream.Write([1, 2, 3]);
+        }
+    }
+
+    private void Library()
+    {
+        Write(@"10_video\架空の動画.mp4");
+        Write(@"10_video\架空の見ていない動画.mp4");
+        WriteBookZip(@"30_manga\架空のまんが.zip");
+        Write(@"50_game\架空のゲーム\Game.exe");
+        Write(@"60_picture\架空の絵.png"); // 画像は初期で隠すメディア
+        Directory.CreateDirectory(_rootPath);
+        _library.AddRoot(_rootPath);
+        _library.ScanRoot(Assert.Single(_library.GetRoots()));
+    }
+
+    private MediaShelf.Core.Catalog.WorkSummary Work(string title) => _library.ListWorks().Single(w => w.Title == title);
+
+    private ShellViewModel Shell()
+    {
+        var shell = new ShellViewModel(_library, new NullOpener(), new Dialogs(), settings: new ViewSettingsStore(_temp.Combine("data", "settings.json")));
+        shell.Reload();
+        return shell;
+    }
+
+    private static IReadOnlyList<string> Titles(ShellViewModel shell, string section) =>
+        shell.HomeSections.Single(s => s.Title == section).Works.Select(w => w.Title).Order(StringComparer.Ordinal).ToList();
+
+    [Fact]
+    public void Activity_CombinesResumePositionsAndPlayTime()
+    {
+        Library();
+        var video = Work("架空の動画");
+        var game = Work("架空のゲーム");
+        _library.SaveProgress(video, 0, 60_000);
+        _library.AddPlayTime(game, TimeSpan.FromMinutes(5));
+
+        var activity = _library.ListActivity();
+
+        Assert.Equal(new[] { game.Id, video.Id }.Order(StringComparer.Ordinal), activity.Select(a => a.WorkId).Order(StringComparer.Ordinal));
+        Assert.True(activity.Single(a => a.WorkId == video.Id).IsInProgress);
+        Assert.False(activity.Single(a => a.WorkId == game.Id).IsInProgress); // ゲームは位置がない
+        Assert.Equal(2, _library.ListActivity(limit: 2).Count);
+        Assert.Single(_library.ListActivity(limit: 1));
+    }
+
+    [Fact]
+    public void Home_ShowsResumeRecentFavoritesAndRecentlyUsed() => UiThread.Run(async () =>
+    {
+        Library();
+        _library.SaveProgress(Work("架空の動画"), 0, 754_000);
+        _library.SaveProgress(Work("架空のまんが"), 12, null);
+        _library.AddPlayTime(Work("架空のゲーム"), TimeSpan.FromMinutes(3));
+        _library.SaveProgress(Work("架空の見ていない動画"), 0, 0); // 開いただけ（最初の位置）
+        _library.SetFavorite([Work("架空のまんが")], true);
+        var shell = Shell();
+        shell.SetMediaShown(BuiltinMedia.Game, true); // ゲームは初期で隠すメディア
+
+        shell.ShowHome();
+        await shell.WhenHomeLoaded();
+
+        Assert.True(shell.IsHomePage);
+        Assert.False(shell.IsPlaceholderPage);
+        Assert.Equal(["続きから", "最近追加", "お気に入り", "最近使った"], shell.HomeSections.Select(s => s.Title));
+        Assert.Equal(["架空のまんが", "架空の動画"], Titles(shell, "続きから"));
+        Assert.Equal(["架空のゲーム", "架空の見ていない動画"], Titles(shell, "最近使った")); // 続きからに出したものは重ねない
+        Assert.Equal(["架空のまんが"], Titles(shell, "お気に入り"));
+        // 最近追加: 隠したメディア（画像）だけに入る作品は出さない
+        Assert.Equal(["架空のまんが", "架空のゲーム", "架空の動画", "架空の見ていない動画"], Titles(shell, "最近追加"));
+        Assert.DoesNotContain(shell.HomeSections.SelectMany(s => s.Works), w => w.Title == "架空の絵");
+        Assert.Equal([("作品", 5), ("受信箱", 0), ("要確認", 0), ("お気に入り", 1)], shell.HomeStats.Select(s => (s.Label, s.Count)));
+
+        // カードは一覧と同じ: 右クリックで選び、その作品に操作できる
+        var manga = shell.HomeSections[0].Works.Single(w => w.Title == "架空のまんが");
+        Assert.Contains(manga, shell.Works);
+        shell.ContextSelectCommand.Execute(manga);
+        Assert.Equal([manga], shell.SelectedWorks);
+    });
+
+    [Fact]
+    public void Home_ShowsHiddenMediaWorks_OnceTheMediaIsShown() => UiThread.Run(async () =>
+    {
+        Library();
+        var shell = Shell();
+        shell.SetMediaShown(BuiltinMedia.Image, true);
+        shell.ShowHome();
+        await shell.WhenHomeLoaded();
+
+        Assert.Contains("架空の絵", Titles(shell, "最近追加"));
+    });
+
+    [Fact]
+    public void HomeLinks_OpenThePage_FavoritesOpenAllWorksFilteredToFavorites() => UiThread.Run(async () =>
+    {
+        Library();
+        _library.SetFavorite([Work("架空の動画")], true);
+        var shell = Shell();
+        shell.ShowHome();
+        await shell.WhenHomeLoaded();
+
+        shell.OpenHomeLinkCommand.Execute("favorites");
+        Assert.Equal("すべて", shell.SelectedNav.Label);
+        Assert.True(shell.FavoritesOnly);
+        Assert.Equal(["架空の動画"], shell.Works.Select(w => w.Title));
+
+        shell.OpenHomeLinkCommand.Execute("要確認");
+        Assert.Equal("要確認", shell.SelectedNav.Label);
+    });
+
+    [Fact]
+    public void EmptyLibrary_HomeWelcomes() => UiThread.Run(async () =>
+    {
+        var shell = Shell();
+        shell.ShowHome();
+        await shell.WhenHomeLoaded();
+
+        Assert.True(shell.IsHomeWelcome);
+        Assert.All(shell.HomeSections, s => Assert.True(s.IsEmpty));
+        Assert.True(shell.HasNoRoots);
+    });
+
+    [Fact]
+    public void SettingsRoots_ShowPathAndWorkCount()
+    {
+        Library();
+        var shell = Shell();
+
+        var root = Assert.Single(shell.Roots);
+        Assert.Equal((_rootPath, 5, "5 作品", ""), (root.Path, root.WorkCount, root.WorkCountText, root.StateLabel));
+        Assert.False(shell.HasNoRoots);
+    }
+
+    [Fact]
+    public void Sidebar_NoLongerListsRoots()
+    {
+        var xaml = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "MediaShelf.App", "Views", "ShellView.xaml"));
+        var sidebar = xaml[..xaml.IndexOf("<ListBox ItemsSource=\"{Binding NavView}\"", StringComparison.Ordinal)];
+
+        Assert.DoesNotContain("{Binding Roots}", sidebar); // 設定の「ルート」だけに出す
+        Assert.Contains("{Binding Roots}", xaml);
+    }
+
+    [Fact]
+    public void Guide_ExplainsMediaAndEveryOrganizingPage()
+    {
+        var chapters = GuideDocument.Load(null);
+        var titles = chapters.Select(c => c.Title).ToList();
+
+        foreach (var title in new[] { "メディアで分ける", "受信箱で仕分ける", "要確認", "フォルダー画面", "整理の画面", "一括命名" })
+            Assert.Contains(title, titles);
+        Assert.Equal("初期設定", titles[^1]); // 最後は初期設定の手伝い
+        var media = chapters.Single(c => c.Title == "メディアで分ける");
+        var text = string.Join("\n", media.Blocks.SelectMany(b => b.Rows.SelectMany(r => r.Cells.Select(c => c.Text)).Append(b.Text)));
+        Assert.Contains("＋ メディアを足す…", text);
+        Assert.Contains("左の一覧に出す", text);
+        // v0.55.1 でやめた「サイドバーの項目」は案内しない
+        Assert.DoesNotContain(chapters.SelectMany(c => c.Blocks), b => b.Text.Contains("サイドバーの項目", StringComparison.Ordinal)
+            || b.Rows.Any(r => r.Text.Contains("サイドバーの項目", StringComparison.Ordinal)));
+    }
+
+    private sealed class NullOpener : IFileOpener
+    {
+        public OpenResult Open(string fullPath) => OpenResult.Opened;
+
+        public OpenResult Reveal(string fullPath) => OpenResult.Opened;
+    }
+
+    private sealed class Dialogs : IDialogService
+    {
+        public string? PickFolder(string title) => null;
+
+        public string? PromptRename(string heading, string currentName, string? extension, Func<string, RenamePreview> preview) => null;
+
+        public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText) => true;
+    }
+}

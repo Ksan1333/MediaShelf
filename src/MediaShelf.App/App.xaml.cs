@@ -58,7 +58,8 @@ public partial class App : Application
             shell.StatusText = "サンプル: 架空のライブラリです。受信箱で 1〜9 を押したり、移したり消したりしても、あなたのライブラリには影響しません（閉じると消えます）";
             return;
         }
-        // はじめての起動（ルートがなく、ガイドを見ていない）なら、ガイドを最初の章から出す（§5.14）
+        // 起動したらホームを出す（v0.57.0）。はじめての起動（ルートがなく、ガイドを見ていない）なら、ガイドを最初の章から出す（§5.14）
+        shell.ShowHome();
         shell.ShowGuideOnFirstRun();
         // 待っているバックアップへの反映と、期限が来たバックアップ削除予定を行う（§5.12）
         await shell.ProcessBackupsAsync();

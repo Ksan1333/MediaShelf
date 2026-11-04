@@ -305,6 +305,8 @@ public sealed partial class ShellViewModel
             return;
         var last = _viewerWork ?? (viewer.CurrentPage < _viewerImages.Count ? _viewerImages[viewer.CurrentPage] : null);
         DisposeViewer();
+        if (IsHomePage)
+            _ = RefreshHomeAsync(); // v0.57.0: 続きからを今のページにする
         if (last is not null && Works.Contains(last))
             SelectedItem = last;
     }

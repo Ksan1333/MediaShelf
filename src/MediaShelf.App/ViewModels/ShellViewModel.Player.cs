@@ -209,6 +209,8 @@ public sealed partial class ShellViewModel
     {
         var last = _playerWork;
         StopPlayer();
+        if (IsHomePage)
+            _ = RefreshHomeAsync(); // v0.57.0: 続きからを今の位置にする
         if (last is not null && Works.Contains(last))
             SelectedItem = last;
     }
