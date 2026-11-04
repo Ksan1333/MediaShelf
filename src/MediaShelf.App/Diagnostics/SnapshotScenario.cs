@@ -206,6 +206,7 @@ public static class SnapshotScenario
                 new ThumbnailService(Path.Combine(data, "thumbs"), shellThumbnails), players: new HeadlessPlayers());
             shell.CardSize = options.CardSize;
             shell.GroupBy = options.GroupBy;
+            shell.GroupDisplay = options.GroupDisplay;
             shell.IsGridView = !options.List;
             shell.SortBy = options.SortBy;
             shell.SortDescending = options.SortDescending;
@@ -314,6 +315,11 @@ public static class SnapshotScenario
             // ガイド（v0.42.0）: --open に章の番号（1 から）
             if (shell.IsGuidePage && int.TryParse(options.Open, out var chapter))
                 shell.OpenGuide(chapter - 1);
+            else if (options.Open is { } groupLabel && shell.Items.OfType<GroupCard>().FirstOrDefault(c => c.Label == groupLabel) is { } group)
+            {
+                shell.OpenItemCommand.Execute(group); // v0.58.0: 「フォルダーにまとめる」のグループに入る
+                shell.LoadAllThumbnails();
+            }
             else if (options.Open is { } open)
                 OpenViewer(shell, open, options.OpenNext, options.Play);
             if (options.Contents is { } file)

@@ -51,6 +51,9 @@ public partial class App : Application
         // 再生中に閉じても、続きからの位置を保存する
         MainWindow.Closing += (_, _) => shell.StopPlaybackForExit();
         MainWindow.Show();
+        // 起動したらホームを出す（v0.57.0）。読み込む前に切り替え、重い「すべて」の一覧を作らない（v0.58.0）
+        if (!sample)
+            shell.ShowHome();
         await shell.ReloadAsync();
         if (sample)
         {
@@ -58,8 +61,7 @@ public partial class App : Application
             shell.StatusText = "サンプル: 架空のライブラリです。受信箱で 1〜9 を押したり、移したり消したりしても、あなたのライブラリには影響しません（閉じると消えます）";
             return;
         }
-        // 起動したらホームを出す（v0.57.0）。はじめての起動（ルートがなく、ガイドを見ていない）なら、ガイドを最初の章から出す（§5.14）
-        shell.ShowHome();
+        // はじめての起動（ルートがなく、ガイドを見ていない）なら、ガイドを最初の章から出す（§5.14）
         shell.ShowGuideOnFirstRun();
         // 待っているバックアップへの反映と、期限が来たバックアップ削除予定を行う（§5.12）
         await shell.ProcessBackupsAsync();

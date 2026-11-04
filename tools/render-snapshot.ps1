@@ -18,6 +18,7 @@
 # -Demo -Translate [-Page 設定 | -Page 一括命名]: 架空の外国語の題と翻訳の設定を入れた状態（v0.26.0）
 # -Page 要確認 -Hover タイトルの一部 [-OpenNext N] -Size 416x420: 作品にマウスを乗せたときの小さいビューアだけ（v0.29.0）
 # -Dialog ai-prompt: AI 生成画像の「AI 生成の情報」の画面（架空のプロンプト。v0.56.0）。-Page 画像 -Ext png: 一覧を拡張子で絞り込んだ状態（v0.56.0）
+# -GroupDisplay collapsed|folders: グループの見せ方（v0.58.0）。folders で -Open にグループの名前を渡すと、そのグループに入った状態
 # 注意: Windows PowerShell 5.1 で日本語を正しく読むため、このファイルは UTF-8（BOM 付き）で保存する。
 param(
     [Parameter(Mandatory)] [string] $OutputPath,
@@ -27,6 +28,7 @@ param(
     [switch] $Demo,
     [ValidateSet('small', 'medium', 'large')] [string] $CardSize = 'medium',
     [ValidateSet('none', 'kind', 'folder', 'root', 'auto')] [string] $GroupBy = 'none',
+    [ValidateSet('sections', 'collapsed', 'folders')] [string] $GroupDisplay = 'sections',
     [switch] $List,
     [string] $Page,
     [string] $Folder,
@@ -56,7 +58,7 @@ if ($LASTEXITCODE -ne 0) { throw 'build failed' }
 $exe = Join-Path $root "src\MediaShelf.App\bin\$Configuration\net10.0-windows\MediaShelf.exe"
 $out = [IO.Path]::GetFullPath([IO.Path]::Combine((Get-Location).Path, $OutputPath))
 $arguments = @('--render-snapshot', "`"$out`"", '--size', $Size, '--scale', $Scale)
-$arguments += @('--card-size', $CardSize, '--group-by', $GroupBy)
+$arguments += @('--card-size', $CardSize, '--group-by', $GroupBy, '--group-display', $GroupDisplay)
 if ($Demo) { $arguments += '--demo' }
 if ($List) { $arguments += '--list' }
 if ($Page) { $arguments += @('--page', $Page) }

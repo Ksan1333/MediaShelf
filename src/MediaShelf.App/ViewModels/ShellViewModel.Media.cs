@@ -89,6 +89,8 @@ public partial class ShellViewModel
             var again = _nav.FirstOrDefault(n => n.Media?.Id == selected.Media!.Id);
             SelectedNav = again is not null && IsNavShown(again) ? again : _nav.First(n => n.Label == "すべて");
         }
+        else if (selected is { IsHome: true })
+            BuildHome(); // v0.58.0: 隠した・出したメディアの作品をホームにも反映する
     }
 
     private void RefreshMediaRows()

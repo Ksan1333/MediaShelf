@@ -121,6 +121,9 @@ public partial class ShellView : UserControl
             (ModifierKeys.Alt, Key.Right) when folder => shell.GoForwardCommand,
             (ModifierKeys.Alt, Key.Up) when folder => shell.GoUpCommand,
             (ModifierKeys.None, Key.Back) when folder && !typing => shell.GoUpCommand,
+            // v0.58.0: 「フォルダーにまとめる」でグループに入っているときは、グループの一覧へ戻る
+            (ModifierKeys.Alt, Key.Left or Key.Up) when shell.IsInGroup => shell.CloseGroupCommand,
+            (ModifierKeys.None, Key.Back) when shell.IsInGroup && !typing => shell.CloseGroupCommand,
             (ModifierKeys.None, Key.F2) when !typing && shell.SelectedWork is not null => shell.RenameCommand,
             (ModifierKeys.None, Key.Delete) when !typing && shell.SelectedWork is not null => shell.DeleteCommand,
             (ModifierKeys.Shift, Key.Delete) when !typing && shell.SelectedWork is not null => shell.PermanentDeleteCommand,
@@ -353,5 +356,26 @@ public partial class ShellView : UserControl
     {
         if (DataContext is ShellViewModel shell)
             shell.SetCardLayout(e.NewSize.Width - 32 - 16 - 10);
+    }
+
+    private bool _showMorePending;
+
+    /// <summary>
+    /// 一覧の少しずつの表示（v0.58.0）: 下の端まであと 1 画面ほどになったら、次のカードを足す。
+    /// 足すのはレイアウトが済んでから（スクロールの通知の中で一覧を変えない）。
+    /// </summary>
+    private void OnGalleryScrollChanged(object sender, ScrollChangedEventArgs e)
+    {
+        if (_showMorePending || e.OriginalSource is not ScrollViewer viewer || !ReferenceEquals(viewer.TemplatedParent, sender))
+            return;
+        if (viewer.ScrollableHeight - viewer.VerticalOffset > viewer.ViewportHeight)
+            return;
+        _showMorePending = true;
+        Dispatcher.BeginInvoke(() =>
+        {
+            _showMorePending = false;
+            if (DataContext is ShellViewModel shell && shell.ShowMoreCommand.CanExecute(null))
+                shell.ShowMoreCommand.Execute(null);
+        }, System.Windows.Threading.DispatcherPriority.Background);
     }
 }

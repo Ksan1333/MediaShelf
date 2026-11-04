@@ -518,6 +518,92 @@
                 </DataTemplate.Triggers>
             </DataTemplate>
 
+            <!-- 「フォルダーにまとめる」のグループ（v0.58.0。ダブルクリックで中に入る）。表紙は最初の作品（ぼかしも同じ） -->
+            <DataTemplate DataType="{x:Type vm:GroupCard}">
+                <Border x:Name="Card" Margin="0,0,16,16" CornerRadius="12" Cursor="Hand"
+                        Width="{Binding DataContext.CardWidth, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                        Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
+                    <Border.InputBindings>
+                        <MouseBinding Gesture="LeftClick" CommandParameter="{Binding}"
+                                      Command="{Binding DataContext.SelectCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                        <MouseBinding Gesture="RightClick" CommandParameter="{Binding}"
+                                      Command="{Binding DataContext.ContextSelectCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                        <MouseBinding Gesture="LeftDoubleClick" CommandParameter="{Binding}"
+                                      Command="{Binding DataContext.OpenItemCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                    </Border.InputBindings>
+                    <StackPanel>
+                        <Grid Height="{Binding DataContext.ThumbHeight, RelativeSource={RelativeSource AncestorType=UserControl}}">
+                            <Border CornerRadius="11,11,0,0" Background="{StaticResource Surface2Brush}">
+                                <TextBlock x:Name="Glyph" FontFamily="{StaticResource IconFont}" Text="&#xE8B7;" FontSize="44" Opacity="0.9"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource Accent2Brush}" />
+                            </Border>
+                            <Border x:Name="Photo" CornerRadius="11,11,0,0" Visibility="Collapsed" ClipToBounds="True">
+                                <Border.Background>
+                                    <ImageBrush ImageSource="{Binding Cover.Thumbnail}" Stretch="UniformToFill" />
+                                </Border.Background>
+                                <Border.Effect>
+                                    <BlurEffect Radius="{Binding Cover.BlurRadius}" KernelType="Gaussian" />
+                                </Border.Effect>
+                            </Border>
+                            <Border CornerRadius="11,11,0,0" Background="{StaticResource ThumbShade}" />
+                            <!-- フォルダーの印と件数（右下） -->
+                            <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="8" CornerRadius="8" Padding="8,3"
+                                    Background="#D910121A">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8B7;" FontSize="13" VerticalAlignment="Center"
+                                               Foreground="{StaticResource Accent2Brush}" />
+                                    <TextBlock Text="{Binding Count, StringFormat={}{0:N0}}" Margin="6,0,0,0" FontSize="12" FontWeight="Bold"
+                                               Foreground="White" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Border>
+                            <Border x:Name="KindBadge" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="10" CornerRadius="6" Padding="8,2"
+                                    Background="{Binding Kind, Converter={x:Static views:KindVisuals.Brush}}">
+                                <TextBlock Text="グループ" FontSize="11" FontWeight="Bold" Foreground="#FF10121A" />
+                            </Border>
+                        </Grid>
+                        <StackPanel Margin="10,6,10,8">
+                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}"
+                                       FontSize="{Binding DataContext.CardTitleFontSize, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                            <TextBlock Text="{Binding Subtitle}" Margin="0,1,0,0" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis"
+                                       FontSize="{Binding DataContext.CardSubtitleFontSize, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+                <DataTemplate.Triggers>
+                    <DataTrigger Binding="{Binding Cover.HasThumbnail}" Value="True">
+                        <Setter TargetName="Glyph" Property="Visibility" Value="Collapsed" />
+                        <Setter TargetName="Photo" Property="Visibility" Value="Visible" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding Cover.IsIconThumbnail}" Value="True">
+                        <Setter TargetName="Photo" Property="Visibility" Value="Collapsed" />
+                        <Setter TargetName="Glyph" Property="Visibility" Value="Visible" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding Cover.IsBlurred}" Value="False">
+                        <Setter TargetName="Photo" Property="Effect" Value="{x:Null}" />
+                    </DataTrigger>
+                    <MultiDataTrigger>
+                        <MultiDataTrigger.Conditions>
+                            <Condition Binding="{Binding IsMouseOver, ElementName=Card}" Value="True" />
+                            <Condition Binding="{Binding DataContext.RevealOnHover, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True" />
+                        </MultiDataTrigger.Conditions>
+                        <Setter TargetName="Photo" Property="Effect" Value="{x:Null}" />
+                    </MultiDataTrigger>
+                    <Trigger SourceName="Card" Property="IsMouseOver" Value="True">
+                        <Setter TargetName="Card" Property="Background" Value="{StaticResource Surface2Brush}" />
+                    </Trigger>
+                    <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                        <Setter TargetName="Card" Property="BorderBrush" Value="{StaticResource AccentGradient}" />
+                        <Setter TargetName="Card" Property="Background" Value="{StaticResource Surface2Brush}" />
+                    </DataTrigger>
+                </DataTemplate.Triggers>
+            </DataTemplate>
+
+            <!-- 一覧の最後の「さらに表示」（v0.58.0。下までスクロールしても足す） -->
+            <DataTemplate DataType="{x:Type vm:MoreRow}">
+                <Button Style="{StaticResource GhostButton}" HorizontalAlignment="Center" Margin="0,4,16,20" Padding="20,8"
+                        Content="{Binding Text}" Command="{Binding DataContext.ShowMoreCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+            </DataTemplate>
+
             <!-- グループの見出し（クリックで折りたたみ） -->
             <DataTemplate DataType="{x:Type vm:GroupHeaderRow}">
                 <Border Background="Transparent" Cursor="Hand" Margin="0,6,16,14" Padding="0,4">
@@ -600,7 +686,7 @@
                     <MenuItem.Icon>
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xF168;" />
                     </MenuItem.Icon>
-                    <MenuItem Header="なし" Command="{Binding SetGroupByCommand}" CommandParameter="{x:Static svc:GroupBy.None}"
+                    <MenuItem Header="なし（グループに分けない）" Command="{Binding SetGroupByCommand}" CommandParameter="{x:Static svc:GroupBy.None}"
                               IsChecked="{Binding GroupBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:GroupBy.None}}" />
                     <MenuItem Header="おまかせ（シリーズ・親フォルダー・ゲームの種類）" Command="{Binding SetGroupByCommand}" CommandParameter="{x:Static svc:GroupBy.Auto}"
                               IsChecked="{Binding GroupBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:GroupBy.Auto}}" />
@@ -611,6 +697,14 @@
                               IsChecked="{Binding GroupBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:GroupBy.Folder}}" />
                     <MenuItem Header="ルート" Command="{Binding SetGroupByCommand}" CommandParameter="{x:Static svc:GroupBy.Root}"
                               IsChecked="{Binding GroupBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:GroupBy.Root}}" />
+                    <!-- グループの見せ方（v0.58.0）。「なし」はグループを無視して並べる -->
+                    <Separator />
+                    <MenuItem Header="見出しで分ける" Command="{Binding SetGroupDisplayCommand}" CommandParameter="{x:Static svc:GroupDisplay.Sections}"
+                              IsChecked="{Binding GroupDisplay, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:GroupDisplay.Sections}}" />
+                    <MenuItem Header="見出しを畳んで並べる" Command="{Binding SetGroupDisplayCommand}" CommandParameter="{x:Static svc:GroupDisplay.Collapsed}"
+                              IsChecked="{Binding GroupDisplay, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:GroupDisplay.Collapsed}}" />
+                    <MenuItem Header="フォルダーにまとめる" Command="{Binding SetGroupDisplayCommand}" CommandParameter="{x:Static svc:GroupDisplay.Folders}"
+                              IsChecked="{Binding GroupDisplay, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:GroupDisplay.Folders}}" />
                 </MenuItem>
                 <Separator />
                 <MenuItem Header="再走査" Command="{Binding ScanAllCommand}">
@@ -1022,6 +1116,17 @@
                         </ItemsControl>
                     </DockPanel>
                 </Border>
+                <!-- 「フォルダーにまとめる」でグループに入っているとき（v0.58.0）。フォルダー画面のアドレスバーと同じ場所 -->
+                <Border x:Name="GroupBar" Grid.Row="3" Margin="0,12,0,0" CornerRadius="10" Background="{StaticResource Surface2Brush}"
+                        BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" Padding="4"
+                        Visibility="{Binding IsInGroup, Converter={StaticResource BoolToVisibility}}">
+                    <StackPanel Orientation="Horizontal">
+                        <Button Style="{StaticResource NavButton}" Content="&#xE72B;" ToolTip="グループの一覧へ戻る (Backspace / Alt+←)" Command="{Binding CloseGroupCommand}" />
+                        <Button Style="{StaticResource CrumbButton}" Margin="6,0,0,0" Content="すべてのグループ" Command="{Binding CloseGroupCommand}" />
+                        <TextBlock Text="›" Margin="2,0" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
+                        <TextBlock Text="{Binding OpenGroupLabel}" Margin="6,0" VerticalAlignment="Center" FontWeight="SemiBold" />
+                    </StackPanel>
+                </Border>
             </Grid>
 
             <!-- 選んだ項目の画面（一覧・設定・準備中）。どの項目を選んでもすぐ切り替える -->
@@ -1126,7 +1231,7 @@
                               Visibility="{Binding IsGridView, Converter={StaticResource BoolToVisibility}}"
                               VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
                               VirtualizingPanel.ScrollUnit="Pixel" ScrollViewer.CanContentScroll="True"
-                              SizeChanged="OnCardListSizeChanged">
+                              SizeChanged="OnCardListSizeChanged" ScrollViewer.ScrollChanged="OnGalleryScrollChanged">
                     <ItemsControl.Template>
                         <ControlTemplate TargetType="ItemsControl">
                             <ScrollViewer Focusable="False" CanContentScroll="True" Padding="32,0,16,16" HorizontalScrollBarVisibility="Disabled">
@@ -1145,7 +1250,7 @@
                 <!-- リスト表示 -->
                 <Border Margin="32,0,32,16" CornerRadius="12" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
                         Visibility="{Binding IsListView, Converter={StaticResource BoolToVisibility}}">
-                    <ListView ItemsSource="{Binding ListItems}" SelectedItem="{Binding SelectedItem}" SelectionMode="Extended" SelectionChanged="OnListSelectionChanged" MouseLeftButtonUp="OnListClick" BorderThickness="0" Background="Transparent"
+                    <ListView ItemsSource="{Binding ListItems}" SelectedItem="{Binding SelectedItem}" SelectionMode="Extended" SelectionChanged="OnListSelectionChanged" ScrollViewer.ScrollChanged="OnGalleryScrollChanged" MouseLeftButtonUp="OnListClick" BorderThickness="0" Background="Transparent"
                               Foreground="{StaticResource TextBrush}" ItemContainerStyle="{StaticResource WorkListItem}"
                               VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
                               VirtualizingPanel.IsVirtualizingWhenGrouping="True">
@@ -1265,6 +1370,13 @@
                                 <Button Style="{StaticResource GhostButton}" Content="種類" Margin="8,0,0,0" Command="{Binding SetGroupByCommand}" CommandParameter="{x:Static svc:GroupBy.Kind}" />
                                 <Button Style="{StaticResource GhostButton}" Content="フォルダー" Margin="8,0,0,0" Command="{Binding SetGroupByCommand}" CommandParameter="{x:Static svc:GroupBy.Folder}" />
                                 <Button Style="{StaticResource GhostButton}" Content="ルート" Margin="8,0,0,0" Command="{Binding SetGroupByCommand}" CommandParameter="{x:Static svc:GroupBy.Root}" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                <TextBlock Text="見せ方" Width="90" VerticalAlignment="Center" Foreground="{StaticResource SubtleTextBrush}" />
+                                <Button Style="{StaticResource GhostButton}" Content="見出しで分ける" Command="{Binding SetGroupDisplayCommand}" CommandParameter="{x:Static svc:GroupDisplay.Sections}" />
+                                <Button Style="{StaticResource GhostButton}" Content="見出しを畳んで並べる" Margin="8,0,0,0" Command="{Binding SetGroupDisplayCommand}" CommandParameter="{x:Static svc:GroupDisplay.Collapsed}" />
+                                <Button Style="{StaticResource GhostButton}" Content="フォルダーにまとめる" Margin="8,0,0,0" Command="{Binding SetGroupDisplayCommand}" CommandParameter="{x:Static svc:GroupDisplay.Folders}" />
+                                <TextBlock Text="{Binding GroupDisplayLabel, StringFormat=今: {0}}" Margin="12,0,0,0" VerticalAlignment="Center" FontSize="12" Foreground="{StaticResource MutedBrush}" />
                             </StackPanel>
                             <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
                                 <TextBlock Text="並べ替え" Width="90" VerticalAlignment="Center" Foreground="{StaticResource SubtleTextBrush}" />
@@ -2568,7 +2680,21 @@
             <!-- ホーム（v0.57.0。仮 UI）: 上に数（押すとその画面へ）、下に 続きから・最近追加・お気に入り・最近使った。作品のカードは一覧と同じ（右クリック・ダブルクリックで開く） -->
             <ScrollViewer x:Name="Home" VerticalScrollBarVisibility="Auto" Visibility="{Binding IsHomePage, Converter={StaticResource BoolToVisibility}}">
                 <StackPanel Margin="32,0,16,24">
-                    <ItemsControl ItemsSource="{Binding HomeStats}" Margin="0,0,0,8" Focusable="False">
+                    <DockPanel Margin="0,0,0,8">
+                    <!-- いつでもガイドを開ける（v0.58.0） -->
+                    <Button x:Name="HomeGuide" DockPanel.Dock="Right" VerticalAlignment="Top" Margin="0,0,16,12" Padding="16,10" MinWidth="150"
+                            Style="{StaticResource GhostButton}" HorizontalContentAlignment="Left"
+                            Command="{Binding OpenHomeLinkCommand}" CommandParameter="ガイド" ToolTip="使い方・整理の考え方・初期設定">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE897;" FontSize="20" VerticalAlignment="Center"
+                                       Foreground="{StaticResource Accent2Brush}" />
+                            <StackPanel Margin="12,0,0,0">
+                                <TextBlock Text="ガイドを見る" FontSize="16" FontWeight="Bold" />
+                                <TextBlock Text="使い方・初期設定" FontSize="12" Foreground="{StaticResource MutedBrush}" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Button>
+                    <ItemsControl ItemsSource="{Binding HomeStats}" Focusable="False">
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate>
                                 <WrapPanel />
@@ -2590,13 +2716,14 @@
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
+                    </DockPanel>
                     <!-- まだ作品がないとき -->
                     <Border CornerRadius="12" Padding="20,16" Margin="0,0,16,16" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
                             Visibility="{Binding IsHomeWelcome, Converter={StaticResource BoolToVisibility}}">
                         <StackPanel>
                             <TextBlock Text="ようこそ" FontSize="18" FontWeight="SemiBold" />
                             <TextBlock Margin="0,6,0,12" TextWrapping="Wrap" Foreground="{StaticResource SubtleTextBrush}"
-                                       Text="作品のあるフォルダーを追加すると、ここに続きから・最近追加した作品・お気に入りが並びます。使い方はガイドで読めます。" />
+                                       Text="作品のあるフォルダーを追加すると、ここにお気に入り・続きから・最近使った作品が並びます。使い方はガイドで読めます。" />
                             <StackPanel Orientation="Horizontal">
                                 <Button Style="{StaticResource PrimaryButton}" Content="フォルダーを追加" Command="{Binding AddRootCommand}" />
                                 <Button Style="{StaticResource GhostButton}" Content="ガイドを読む" Margin="10,0,0,0" Command="{Binding OpenHomeLinkCommand}" CommandParameter="ガイド" />

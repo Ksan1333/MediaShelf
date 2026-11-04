@@ -71,7 +71,8 @@ public sealed partial class ShellViewModel : ObservableObject
     private readonly ViewSettingsStore? _settings;
     private readonly IClipboardService _clipboard;
     private readonly string? _dataDirectory;
-    private readonly HashSet<string> _collapsedGroups = [];
+    /// <summary>既定（見出しで分ける＝開く、畳んで並べる＝畳む）から切り替えたグループの見出し。</summary>
+    private readonly HashSet<string> _toggledGroups = [];
     private IReadOnlyList<WorkSummary> _allWorks = [];
     private IReadOnlyList<RootStatus> _roots = [];
     private List<WorkRow> _filtered = [];
@@ -136,6 +137,7 @@ public sealed partial class ShellViewModel : ObservableObject
         _guideSeen = view.GuideSeen; // 下の設定の代入で保存が走る前に読む
         CardSize = view.CardSize;
         GroupBy = view.GroupBy;
+        GroupDisplay = view.GroupDisplay;
         IsGridView = view.IsGridView;
         BlurEnabled = view.BlurEnabled;
         BlurFrom = view.BlurFrom;
@@ -343,7 +345,9 @@ public sealed partial class ShellViewModel : ObservableObject
 
     partial void OnGroupByChanged(GroupBy value)
     {
-        _collapsedGroups.Clear();
+        _toggledGroups.Clear();
+        _openGroup = null;
+        ResetShown();
         ApplyGrouping();
         SaveSettings();
     }
@@ -361,7 +365,7 @@ public sealed partial class ShellViewModel : ObservableObject
             ReaderSlideshowSeconds: _readerOptions.SlideshowSeconds, AutoTags: AutoTagging, GuideSeen: _guideSeen,
             SidebarItems: _keptSidebarItems, LibraryItems: null,
             AiTagTranslations: AiTagTranslationText.Length > 0 ? AiTagTranslationText : null,
-            PendingRescans: _pendingRescans.Count > 0 ? [.. _pendingRescans] : null));
+            PendingRescans: _pendingRescans.Count > 0 ? [.. _pendingRescans] : null, GroupDisplay: GroupDisplay));
 
     // ---- 並べ替え（§5.3） ----
 
@@ -519,6 +523,8 @@ public sealed partial class ShellViewModel : ObservableObject
 
     public string CountText => (IsFolderMode && _folders.Count > 0
         ? $"{_folders.Count:N0} フォルダー・{Works.Count:N0} 件"
+        : _openGroup is not null ? $"{OpenGroupLabel}: {Items.Count:N0} 件（全 {Works.Count:N0} 件）"
+        : Items.Count > 0 && Items[0] is GroupCard ? $"{Items.Count:N0} グループ・{Works.Count:N0} 件"
         : $"{Works.Count:N0} 件") + (IsMultiSelected ? $"（{SelectionCount:N0} 件を選択中）" : "");
 
     public string EmptyMessage => _allWorks.Count == 0
@@ -565,6 +571,8 @@ public sealed partial class ShellViewModel : ObservableObject
         if (value.IsNaming)
             _ = RefreshNamingAsync();
         RefreshExtensionFilters(keepChecks: false); // v0.56.0: 項目を切り替えたら、その項目の拡張子にする
+        _openGroup = null;
+        ResetShown();
         ApplyFilter();
         if (value.IsHome)
             _ = RefreshHomeAsync();
@@ -610,7 +618,11 @@ public sealed partial class ShellViewModel : ObservableObject
             _opener.Open(_dataDirectory);
     }
 
-    partial void OnSearchTextChanged(string value) => ApplyFilter();
+    partial void OnSearchTextChanged(string value)
+    {
+        ResetShown();
+        ApplyFilter();
+    }
 
     partial void OnColumnCountChanged(int value) => BuildRows();
 
@@ -640,16 +652,21 @@ public sealed partial class ShellViewModel : ObservableObject
         BuildListItems();
     }
 
-    /// <summary>リスト表示の項目。20 万件規模では作るのに時間がかかるので、リスト表示のときだけ作る。</summary>
+    /// <summary>
+    /// リスト表示の項目。20 万件規模では作るのに時間がかかるので、リスト表示のときだけ作る。
+    /// v0.58.0: 最初は ShownLimit 件だけ入れ、下までスクロールしたら足す（ShowMore）。
+    /// </summary>
     private void BuildListItems()
     {
         if (IsGridView)
         {
             ListItems = null;
+            _listSource = null;
             return;
         }
-        var list = new ListCollectionView(Items.ToList());
-        if (IsGrouped)
+        _listSource = new ObservableCollection<GalleryItem>(Items.Take(_shownLimit));
+        var list = new ListCollectionView(_listSource);
+        if (IsSectionGrouped)
             list.GroupDescriptions.Add(new PropertyGroupDescription(nameof(WorkRow.GroupLabel)));
         ListItems = list;
     }
@@ -665,6 +682,7 @@ public sealed partial class ShellViewModel : ObservableObject
         if (newValue is not null) newValue.IsSelected = true;
         SelectedWork = newValue as WorkRow;
         OnSelectionChanged();
+        EnsureShown(newValue);
     }
 
     partial void OnSelectedWorkChanged(WorkRow? value)
@@ -675,34 +693,86 @@ public sealed partial class ShellViewModel : ObservableObject
             SelectedItem = null;
     }
 
+    /// <summary>
+    /// カード表示の行を作る。v0.58.0: カードは ShownLimit 枚まで（残りは下までスクロールするか「さらに表示」で足す）。
+    /// 前と同じ行はそのまま残し、変わったところから後ろだけを入れ替える（足したときにスクロールの位置が飛ばない）。
+    /// </summary>
     private void BuildRows()
     {
         var columns = Math.Max(1, ColumnCount);
-        var rows = new List<GalleryRow>((Items.Count + columns - 1) / columns);
-        if (!IsGrouped)
+        var rows = new List<GalleryRow>();
+        var budget = _shownLimit;
+        var total = 0;
+        if (!IsSectionGrouped)
         {
-            AddCardRows(rows, Items, columns);
+            total = Items.Count;
+            AddCardRows(rows, Items, columns, ref budget);
         }
         else
         {
             // Works はグループ順に並んでいるので、同じ見出しは連続している
+            var cut = false;
             foreach (var group in Works.GroupBy(r => r.GroupLabel))
             {
                 var items = group.ToList();
-                var collapsed = _collapsedGroups.Contains(group.Key);
+                var collapsed = IsGroupCollapsed(group.Key);
+                if (!collapsed)
+                    total += items.Count;
+                // 出しきったら、次の開いたグループから後ろ（見出しも）は足したときに出す。畳んだ見出しはカードを使わないので出す
+                cut |= budget <= 0 && !collapsed;
+                if (cut)
+                    continue;
                 rows.Add(new GroupHeaderRow(group.Key, items.Count, collapsed, _effectiveGroupBy == GroupBy.Kind ? items[0].Kind : null));
                 if (!collapsed)
-                    AddCardRows(rows, items, columns);
+                    AddCardRows(rows, items, columns, ref budget);
             }
         }
-        Rows = rows;
+        var shown = _shownLimit - budget;
+        if (total > shown)
+            rows.Add(new MoreRow(total - shown));
+        ReplaceRows(rows);
+        OnPropertyChanged(nameof(HasMoreToShow));
     }
 
-    private static void AddCardRows(List<GalleryRow> rows, IReadOnlyList<GalleryItem> items, int columns)
+    private static void AddCardRows(List<GalleryRow> rows, IReadOnlyList<GalleryItem> items, int columns, ref int budget)
     {
-        for (var i = 0; i < items.Count; i += columns)
-            rows.Add(new CardRow(items.Skip(i).Take(columns).ToArray()));
+        for (var i = 0; i < items.Count && budget > 0; i += columns)
+        {
+            var take = Math.Min(columns, budget);
+            var row = items.Skip(i).Take(take).ToArray();
+            budget -= row.Length;
+            rows.Add(new CardRow(row));
+        }
     }
+
+    /// <summary>前の行と同じところまでは残し、その後ろだけを入れ替える。ほとんど変わったら丸ごと入れ替える。</summary>
+    private void ReplaceRows(List<GalleryRow> next)
+    {
+        if (Rows is not ObservableCollection<GalleryRow> current)
+        {
+            Rows = new ObservableCollection<GalleryRow>(next);
+            return;
+        }
+        var same = 0;
+        while (same < current.Count && same < next.Count && SameRow(current[same], next[same]))
+            same++;
+        if (same == 0 || current.Count - same > 400)
+        {
+            Rows = new ObservableCollection<GalleryRow>(next);
+            return;
+        }
+        for (var i = current.Count - 1; i >= same; i--)
+            current.RemoveAt(i);
+        for (var i = same; i < next.Count; i++)
+            current.Add(next[i]);
+    }
+
+    private static bool SameRow(GalleryRow a, GalleryRow b) => (a, b) switch
+    {
+        (CardRow x, CardRow y) => x.Items.Count == y.Items.Count && x.Items.Zip(y.Items).All(p => ReferenceEquals(p.First, p.Second)),
+        (GroupHeaderRow x, GroupHeaderRow y) => x == y,
+        _ => false,
+    };
 
     /// <summary>絞り込み結果をグループ順に並べ替える。グループ内は並べ替えの設定の順のまま（安定な並べ替え）。</summary>
     private void ApplyGrouping()
@@ -728,7 +798,25 @@ public sealed partial class ShellViewModel : ObservableObject
             GroupBy.Kind => _filtered.OrderBy(r => Array.IndexOf(KindOrder, r.Kind)).ToList(),
             _ => GroupInOrder(_filtered),
         };
-        Items = IsFolderMode ? [.. _folders, .. Works] : [.. Works];
+        if (IsGrouped && GroupDisplay == GroupDisplay.Folders)
+        {
+            // v0.58.0 フォルダーにまとめる: グループを 1 枚のカードにし、ダブルクリックで中に入る
+            if (_openGroup is not null && Works.Any(r => r.GroupLabel == _openGroup))
+                Items = [.. Works.Where(r => r.GroupLabel == _openGroup)];
+            else
+            {
+                _openGroup = null;
+                Items = BuildGroupCards();
+            }
+        }
+        else
+        {
+            _openGroup = null;
+            Items = IsFolderMode ? [.. _folders, .. Works] : [.. Works];
+        }
+        OnPropertyChanged(nameof(IsInGroup));
+        OnPropertyChanged(nameof(OpenGroupLabel));
+        OnPropertyChanged(nameof(CountText));
     }
 
     /// <summary>
@@ -959,6 +1047,7 @@ public sealed partial class ShellViewModel : ObservableObject
     {
         _location = location;
         SelectedItem = null;
+        ResetShown();
         ApplyFilter();
     }
 
@@ -986,6 +1075,11 @@ public sealed partial class ShellViewModel : ObservableObject
     [RelayCommand]
     private void GoUp()
     {
+        if (_openGroup is not null)
+        {
+            CloseGroup();
+            return;
+        }
         if (IsFolderMode && _location.Parent is { } parent)
             NavigateTo(parent);
     }
@@ -1005,6 +1099,8 @@ public sealed partial class ShellViewModel : ObservableObject
         item ??= SelectedItem;
         if (item is FolderItem folder)
             NavigateTo(folder.Location);
+        else if (item is GroupCard card)
+            OpenGroup(card.Label);
         else if (item is WorkRow row)
             await OpenAsync(row);
     }
@@ -1081,8 +1177,8 @@ public sealed partial class ShellViewModel : ObservableObject
     {
         if (header is null)
             return;
-        if (!_collapsedGroups.Add(header.Label))
-            _collapsedGroups.Remove(header.Label);
+        if (!_toggledGroups.Add(header.Label))
+            _toggledGroups.Remove(header.Label);
         BuildRows();
     }
 

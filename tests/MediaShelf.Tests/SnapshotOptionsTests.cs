@@ -58,6 +58,11 @@ public sealed class SnapshotOptionsTests
     {
         Assert.True(SnapshotOptions.TryParse(["--render-snapshot", "out.png", "--card-size", "Large", "--group-by", "folder", "--list"], out var options, out _));
         Assert.Equal((CardSize.Large, GroupBy.Folder, true), (options!.CardSize, options.GroupBy, options.List));
+        Assert.Equal(GroupDisplay.Sections, options.GroupDisplay);
+
+        Assert.True(SnapshotOptions.TryParse(["--render-snapshot", "out.png", "--group-display", "folders"], out var folders, out _));
+        Assert.Equal(GroupDisplay.Folders, folders!.GroupDisplay); // v0.58.0
+        Assert.False(SnapshotOptions.TryParse(["--render-snapshot", "out.png", "--group-display", "9"], out _, out _));
     }
 
     [Fact]

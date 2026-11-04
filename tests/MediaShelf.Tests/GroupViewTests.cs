@@ -1,0 +1,250 @@
+using System.IO;
+using MediaShelf.App.Diagnostics;
+using MediaShelf.App.Services;
+using MediaShelf.App.ViewModels;
+using MediaShelf.Core.Platform;
+using MediaShelf.Data;
+using MediaShelf.Scanning;
+
+namespace MediaShelf.Tests;
+
+/// <summary>v0.58.0: 一覧の少しずつの表示と、グループの見せ方（見出しで分ける・畳んで並べる・フォルダーにまとめる）。ファイル名はすべて架空。</summary>
+public sealed class GroupViewTests : IDisposable
+{
+    private readonly TempDirectory _temp = new();
+    private readonly LibraryService _library;
+    private readonly FakeVolumeCatalog _volumes = new();
+
+    public GroupViewTests()
+    {
+        _volumes.Set("vol-e", _temp.Combine("E"));
+        var database = new CatalogDatabase(_temp.Combine("data", "library.db"));
+        database.Migrate();
+        _library = new LibraryService(new CatalogStore(database), _volumes, new DirectoryWalker(new ZipInspector()));
+    }
+
+    public void Dispose() => _temp.Dispose();
+
+    private void Demo()
+    {
+        _library.AddRoot(DemoLibrary.Create(_temp.Combine("E")));
+        _library.ScanRoot(_library.GetRoots().Single());
+    }
+
+    /// <summary>動画を count 本（3 つのフォルダーに分ける）。</summary>
+    private void Videos(int count)
+    {
+        var root = _temp.Combine("E", "Library");
+        for (var i = 0; i < count; i++)
+        {
+            var path = Path.Combine(root, $"架空の棚{i % 3}", $"架空の動画{i:D4}.mp4");
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllBytes(path, [1, 2, 3]);
+        }
+        _library.AddRoot(root);
+        _library.ScanRoot(_library.GetRoots().Single());
+    }
+
+    private ShellViewModel Shell(ViewSettingsStore? settings = null)
+    {
+        var shell = new ShellViewModel(_library, new NullOpener(), new Dialogs(), settings: settings);
+        shell.Reload();
+        shell.ColumnCount = 4;
+        return shell;
+    }
+
+    private static int CardCount(ShellViewModel shell) => shell.Rows.OfType<CardRow>().Sum(r => r.Items.Count);
+
+    [Fact]
+    public void LargeList_ShowsFirstPage_ThenMoreOnRequest()
+    {
+        Videos(450);
+        var shell = Shell();
+        shell.GroupBy = GroupBy.None;
+
+        Assert.Equal(450, shell.Works.Count);
+        Assert.Equal(ShellViewModel.ShownPageSize, CardCount(shell));
+        Assert.True(shell.HasMoreToShow);
+        Assert.Equal(250, Assert.IsType<MoreRow>(shell.Rows[^1]).Remaining);
+        var firstRow = shell.Rows[0];
+
+        shell.ShowMoreCommand.Execute(null);
+        Assert.Equal(400, CardCount(shell));
+        Assert.Same(firstRow, shell.Rows[0]); // 前の行は残す（スクロールの位置が飛ばない）
+
+        shell.ShowMoreCommand.Execute(null);
+        Assert.Equal(450, CardCount(shell));
+        Assert.False(shell.HasMoreToShow);
+        Assert.DoesNotContain(shell.Rows, r => r is MoreRow);
+    }
+
+    [Fact]
+    public void ShownCount_ResetsOnSearchAndNavigation_ButNotOnRefresh()
+    {
+        Videos(450);
+        var shell = Shell();
+        shell.GroupBy = GroupBy.None;
+        shell.ShowMoreCommand.Execute(null);
+        Assert.Equal(400, CardCount(shell));
+
+        shell.SearchText = "架空の動画";
+        Assert.Equal(ShellViewModel.ShownPageSize, CardCount(shell));
+
+        shell.ShowMoreCommand.Execute(null);
+        shell.SelectedNav = shell.NavItems.First(n => n.Label == "動画");
+        Assert.Equal(ShellViewModel.ShownPageSize, CardCount(shell));
+    }
+
+    [Fact]
+    public void SelectingAnUnshownWork_ShowsUpToIt()
+    {
+        Videos(450);
+        var shell = Shell();
+        shell.GroupBy = GroupBy.None;
+
+        shell.SelectedItem = shell.Items[300];
+
+        Assert.Contains(shell.Rows.OfType<CardRow>(), r => r.Items.Contains(shell.Items[300]));
+    }
+
+    [Fact]
+    public void GroupedList_StopsAtThePage_AndCountsOnlyOpenGroups()
+    {
+        Videos(450);
+        var shell = Shell();
+        shell.GroupBy = GroupBy.Folder; // 3 つのフォルダー × 150 本
+
+        Assert.Equal(ShellViewModel.ShownPageSize, CardCount(shell));
+        Assert.Equal(2, shell.Rows.OfType<GroupHeaderRow>().Count()); // 3 つ目の見出しは足したときに出す
+        Assert.Equal(250, Assert.IsType<MoreRow>(shell.Rows[^1]).Remaining);
+
+        shell.ShowMoreCommand.Execute(null);
+        shell.ShowMoreCommand.Execute(null);
+        Assert.Equal(450, CardCount(shell));
+        Assert.Equal(3, shell.Rows.OfType<GroupHeaderRow>().Count());
+    }
+
+    [Fact]
+    public void CollapsedDisplay_StartsWithEveryGroupClosed_AndOpensOnClick()
+    {
+        Demo();
+        var shell = Shell();
+        shell.GroupBy = GroupBy.Kind;
+
+        shell.GroupDisplay = GroupDisplay.Collapsed;
+
+        var headers = shell.Rows.OfType<GroupHeaderRow>().ToList();
+        Assert.All(headers, h => Assert.True(h.IsCollapsed));
+        Assert.Empty(shell.Rows.OfType<CardRow>());
+        Assert.Equal(shell.Works.Count, headers.Sum(h => h.Count));
+
+        shell.ToggleGroupCommand.Execute(headers[0]);
+        Assert.False(shell.Rows.OfType<GroupHeaderRow>().First().IsCollapsed);
+        Assert.All(shell.Rows.OfType<CardRow>().SelectMany(r => r.Items), w => Assert.Equal(headers[0].Label, w.KindLabel));
+    }
+
+    [Fact]
+    public void FolderDisplay_ShowsGroupCards_OpenAndCloseAGroup()
+    {
+        Demo();
+        var shell = Shell();
+        shell.GroupBy = GroupBy.Kind;
+
+        shell.GroupDisplay = GroupDisplay.Folders;
+
+        var cards = shell.Items.Cast<GroupCard>().ToList();
+        Assert.Equal(["動画", "ドキュメント", "音声", "ゲーム", "画像", "混在"], cards.Select(c => c.Label));
+        Assert.Equal(shell.Works.Count, cards.Sum(c => c.Count));
+        Assert.DoesNotContain(shell.Rows, r => r is GroupHeaderRow);
+        Assert.False(shell.IsInGroup);
+        Assert.StartsWith("6 グループ", shell.CountText);
+
+        var audio = cards.Single(c => c.Label == "音声");
+        shell.OpenItemCommand.Execute(audio);
+        Assert.True(shell.IsInGroup);
+        Assert.Equal("音声", shell.OpenGroupLabel);
+        Assert.Equal(audio.Count, shell.Items.Count);
+        Assert.All(shell.Items, i => Assert.Equal("音声", Assert.IsType<WorkRow>(i).KindLabel));
+
+        // Backspace（グループの一覧へ）: 出てきたグループを選ぶ
+        shell.GoUpCommand.Execute(null);
+        Assert.False(shell.IsInGroup);
+        Assert.Equal("音声", Assert.IsType<GroupCard>(shell.SelectedItem).Label);
+
+        shell.OpenItemCommand.Execute(audio);
+        shell.GroupDisplay = GroupDisplay.Sections; // 見せ方を変えたら出る
+        Assert.False(shell.IsInGroup);
+        Assert.Contains(shell.Rows, r => r is GroupHeaderRow);
+    }
+
+    [Fact]
+    public void FolderDisplay_LeavesTheGroup_WhenTheNavigationChanges()
+    {
+        Demo();
+        var shell = Shell();
+        shell.GroupBy = GroupBy.Kind;
+        shell.GroupDisplay = GroupDisplay.Folders;
+        shell.OpenItemCommand.Execute(shell.Items.Cast<GroupCard>().First());
+
+        shell.SelectedNav = shell.NavItems.First(n => n.Label == "受信箱");
+        shell.SelectedNav = shell.NavItems.First(n => n.Label == "すべて");
+
+        Assert.False(shell.IsInGroup);
+        Assert.All(shell.Items, i => Assert.IsType<GroupCard>(i));
+    }
+
+    [Fact]
+    public void NoGrouping_IgnoresTheDisplayStyle()
+    {
+        Demo();
+        var shell = Shell();
+        shell.GroupDisplay = GroupDisplay.Folders;
+
+        shell.GroupBy = GroupBy.None;
+
+        Assert.All(shell.Items, i => Assert.IsType<WorkRow>(i));
+        Assert.All(shell.Rows, r => Assert.IsType<CardRow>(r));
+    }
+
+    [Fact]
+    public void GroupDisplay_IsSaved()
+    {
+        Demo();
+        var store = new ViewSettingsStore(_temp.Combine("data", "settings.json"));
+        var shell = Shell(store);
+
+        shell.SetGroupDisplayCommand.Execute(GroupDisplay.Folders);
+
+        Assert.Equal(GroupDisplay.Folders, store.Load().GroupDisplay);
+        Assert.Equal(GroupDisplay.Folders, Shell(store).GroupDisplay);
+        Assert.Equal("フォルダーにまとめる", shell.GroupDisplayLabel);
+    }
+
+    [Fact]
+    public void Xaml_OffersTheDisplayStyles_AndLoadsMoreOnScroll()
+    {
+        var xaml = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "MediaShelf.App", "Views", "ShellView.xaml"));
+        foreach (var display in new[] { "Sections", "Collapsed", "Folders" })
+            Assert.Contains($"CommandParameter=\"{{x:Static svc:GroupDisplay.{display}}}\"", xaml);
+        Assert.Contains("DataType=\"{x:Type vm:GroupCard}\"", xaml);
+        Assert.Contains("DataType=\"{x:Type vm:MoreRow}\"", xaml);
+        Assert.Equal(2, xaml.Split("ScrollViewer.ScrollChanged=\"OnGalleryScrollChanged\"").Length - 1); // カードとリスト
+        Assert.Contains("x:Name=\"GroupBar\"", xaml);
+    }
+
+    private sealed class NullOpener : IFileOpener
+    {
+        public OpenResult Open(string fullPath) => OpenResult.Opened;
+
+        public OpenResult Reveal(string fullPath) => OpenResult.Opened;
+    }
+
+    private sealed class Dialogs : IDialogService
+    {
+        public string? PickFolder(string title) => null;
+
+        public string? PromptRename(string heading, string currentName, string? extension, Func<string, RenamePreview> preview) => null;
+
+        public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText) => true;
+    }
+}

@@ -5,7 +5,7 @@ using MediaShelf.Core.Model;
 
 namespace MediaShelf.App.ViewModels;
 
-/// <summary>ホームの 1 段（v0.57.0。仕様 §4: 続きから・最近追加・お気に入り・最近使用）。</summary>
+/// <summary>ホームの 1 段（v0.57.0。仕様 §4: お気に入り・続きから・最近使用。v0.58.0 で最近追加をなくし、お気に入りを一番上に）。</summary>
 public sealed record HomeSection(string Title, string Glyph, string EmptyText, IReadOnlyList<WorkRow> Works, string? MoreText = null, string? MoreKey = null)
 {
     public bool IsEmpty => Works.Count == 0;
@@ -99,12 +99,6 @@ public sealed partial class ShellViewModel
             .Select(p => RowFor(p.Work!))
             .ToList();
         var shown = _allWorks.Where(w => w.Availability != Availability.Missing && IsInShownMedia(w)).ToList();
-        var added = shown
-            .OrderByDescending(w => w.CreatedAt)
-            .ThenBy(w => w.Title, NaturalStringComparer.Instance)
-            .Take(HomeLimit)
-            .Select(RowFor)
-            .ToList();
         var favorites = shown.Where(w => w.IsFavorite).ToList();
         var favoriteRows = favorites
             .OrderBy(w => w.Title, NaturalStringComparer.Instance)
@@ -114,10 +108,9 @@ public sealed partial class ShellViewModel
 
         HomeSections =
         [
-            new("続きから", "", "途中まで観た・聴いた・読んだ作品がここに出ます。", resume),
-            new("最近追加", "", "フォルダーを追加して走査すると、新しく見つけた作品がここに出ます。", added),
             new("お気に入り", "", "作品を右クリック →「お気に入りに追加」で、ここに出ます。", favoriteRows,
                 favorites.Count > HomeLimit ? $"すべて見る（{favorites.Count:N0} 件）" : "すべて見る", "favorites"),
+            new("続きから", "", "途中まで観た・聴いた・読んだ作品がここに出ます。", resume),
             new("最近使った", "", "開いた作品・起動したゲームがここに出ます。", recentUsed),
         ];
         HomeStats =
@@ -129,7 +122,7 @@ public sealed partial class ShellViewModel
         ];
         OnPropertyChanged(nameof(IsHomeWelcome));
 
-        var rows = resume.Concat(added).Concat(favoriteRows).Concat(recentUsed).Distinct().ToList();
+        var rows = favoriteRows.Concat(resume).Concat(recentUsed).Distinct().ToList();
         foreach (var row in rows)
             row.GroupLabel = "";
         _folders = [];

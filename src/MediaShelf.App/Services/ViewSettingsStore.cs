@@ -11,6 +11,9 @@ public enum CardSize { Small, Medium, Large }
 /// <summary>一覧のグループ化の基準。Auto は「おまかせ」（シリーズ・親フォルダー・ゲームの種類。AutoGrouping）。</summary>
 public enum GroupBy { None, Kind, Folder, Root, Auto }
 
+/// <summary>グループの見せ方（v0.58.0）: 見出しで分ける・見出しを畳んで並べる・フォルダーにまとめる（入って中を見る）。</summary>
+public enum GroupDisplay { Sections, Collapsed, Folders }
+
 /// <summary>並べ替えの基準（§5.3。最終利用日はアプリ内で開けるようになってから）。</summary>
 public enum SortBy { Name, Date, Added, Modified, Size, Kind }
 
@@ -35,6 +38,7 @@ public enum BlurStrength { Weak, Medium, Strong }
 /// ガイド（v0.42.0）: GuideSeen ははじめての起動でガイドを出したか（出したら次からは出さない）。
 /// サイドバーの項目（v0.47.0）: SidebarItems は設定で足したサイドバーの項目（名前と絞り方。並びはこの順）。SidebarFormats は v0.46.0 の形式の画面で、読み込むときに SidebarItems へ移す。
 /// 標準のライブラリ（v0.48.0）: LibraryItems はサイドバーに出す標準の項目の名前（「すべて」はいつも出す）。null は既定（動画・マンガ・音声）。
+/// グループの見せ方（v0.58.0）: GroupDisplay（既定は見出しで分ける）。
 /// 古い設定ファイルに無い項目は既定値になる。
 /// </summary>
 public sealed record ViewSettings(
@@ -74,7 +78,8 @@ public sealed record ViewSettings(
     List<SidebarEntry>? SidebarItems = null,
     List<string>? LibraryItems = null,
     string? AiTagTranslations = null,
-    List<string>? PendingRescans = null)
+    List<string>? PendingRescans = null,
+    GroupDisplay GroupDisplay = GroupDisplay.Sections)
 {
     /// <summary>
     /// 1: 「おまかせ」のグループを足した版（v0.14.0）。それより前の設定ファイルの「なし」は、

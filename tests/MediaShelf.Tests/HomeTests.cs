@@ -10,7 +10,7 @@ using MediaShelf.Scanning;
 namespace MediaShelf.Tests;
 
 /// <summary>
-/// v0.57.0: ホーム（続きから・最近追加・お気に入り・最近使った）、設定の「ルート」、ガイドの章（メディア・要確認・フォルダー・一括命名）。
+/// v0.57.0: ホーム（v0.58.0 からお気に入り・続きから・最近使った。最近追加はなくした）、設定の「ルート」、ガイドの章（メディア・要確認・フォルダー・一括命名）。
 /// ファイル名はすべて架空。
 /// </summary>
 public sealed class HomeTests : IDisposable
@@ -109,12 +109,10 @@ public sealed class HomeTests : IDisposable
 
         Assert.True(shell.IsHomePage);
         Assert.False(shell.IsPlaceholderPage);
-        Assert.Equal(["続きから", "最近追加", "お気に入り", "最近使った"], shell.HomeSections.Select(s => s.Title));
+        Assert.Equal(["お気に入り", "続きから", "最近使った"], shell.HomeSections.Select(s => s.Title)); // v0.58.0: お気に入りが一番上、最近追加なし
         Assert.Equal(["架空のまんが", "架空の動画"], Titles(shell, "続きから"));
         Assert.Equal(["架空のゲーム", "架空の見ていない動画"], Titles(shell, "最近使った")); // 続きからに出したものは重ねない
         Assert.Equal(["架空のまんが"], Titles(shell, "お気に入り"));
-        // 最近追加: 隠したメディア（画像）だけに入る作品は出さない
-        Assert.Equal(["架空のまんが", "架空のゲーム", "架空の動画", "架空の見ていない動画"], Titles(shell, "最近追加"));
         Assert.DoesNotContain(shell.HomeSections.SelectMany(s => s.Works), w => w.Title == "架空の絵");
         Assert.Equal([("作品", 5), ("受信箱", 0), ("要確認", 0), ("お気に入り", 1)], shell.HomeStats.Select(s => (s.Label, s.Count)));
 
@@ -129,13 +127,43 @@ public sealed class HomeTests : IDisposable
     public void Home_ShowsHiddenMediaWorks_OnceTheMediaIsShown() => UiThread.Run(async () =>
     {
         Library();
+        _library.SetFavorite([Work("架空の絵")], true);
         var shell = Shell();
-        shell.SetMediaShown(BuiltinMedia.Image, true);
         shell.ShowHome();
         await shell.WhenHomeLoaded();
+        Assert.DoesNotContain("架空の絵", Titles(shell, "お気に入り")); // 画像は初期で隠すメディア
 
-        Assert.Contains("架空の絵", Titles(shell, "最近追加"));
+        shell.SetMediaShown(BuiltinMedia.Image, true);
+        await shell.WhenHomeLoaded();
+
+        Assert.Contains("架空の絵", Titles(shell, "お気に入り"));
     });
+
+    [Fact]
+    public void Startup_OpensHomeBeforeLoading_AndDoesNotBuildAllWorks() => UiThread.Run(async () =>
+    {
+        // v0.58.0: 起動では読み込む前にホームへ切り替え、重い「すべて」の一覧を作らない
+        Library();
+        _library.SetFavorite([Work("架空の動画")], true);
+        var shell = new ShellViewModel(_library, new NullOpener(), new Dialogs(), settings: new ViewSettingsStore(_temp.Combine("data", "settings.json")));
+        shell.ShowHome();
+        await shell.ReloadAsync();
+        await shell.WhenHomeLoaded();
+
+        Assert.True(shell.IsHomePage);
+        Assert.Equal(["架空の動画"], shell.Works.Select(w => w.Title)); // 一覧はホームに出した作品だけ
+        Assert.Equal(["架空の動画"], Titles(shell, "お気に入り"));
+    });
+
+    [Fact]
+    public void HomeXaml_HasGuideButton()
+    {
+        var xaml = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "MediaShelf.App", "Views", "ShellView.xaml"));
+        var home = xaml[xaml.IndexOf("x:Name=\"Home\"", StringComparison.Ordinal)..];
+        var button = home[home.IndexOf("x:Name=\"HomeGuide\"", StringComparison.Ordinal)..];
+        Assert.Contains("CommandParameter=\"ガイド\"", button[..400]);
+        Assert.Contains("ガイドを見る", button[..1200]);
+    }
 
     [Fact]
     public void HomeLinks_OpenThePage_FavoritesOpenAllWorksFilteredToFavorites() => UiThread.Run(async () =>
@@ -153,6 +181,9 @@ public sealed class HomeTests : IDisposable
 
         shell.OpenHomeLinkCommand.Execute("要確認");
         Assert.Equal("要確認", shell.SelectedNav.Label);
+
+        shell.OpenHomeLinkCommand.Execute("ガイド"); // v0.58.0: ホームの「ガイドを見る」
+        Assert.True(shell.IsGuidePage);
     });
 
     [Fact]
@@ -247,6 +278,32 @@ public sealed class HomeTests : IDisposable
         // v0.55.1 でやめた「サイドバーの項目」は案内しない
         Assert.DoesNotContain(chapters.SelectMany(c => c.Blocks), b => b.Text.Contains("サイドバーの項目", StringComparison.Ordinal)
             || b.Rows.Any(r => r.Text.Contains("サイドバーの項目", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public void Guide_ExplainsEachTopicInOnePlace()
+    {
+        // v0.58.0: 同じ説明を 2 か所に書かない（ほかの章は「→ 章」で指す）
+        var chapters = GuideDocument.Load(null);
+        string Text(string title)
+        {
+            var chapter = chapters.Single(c => c.Title == title);
+            return string.Join("\n", chapter.Blocks.SelectMany(b => b.Rows.SelectMany(r => r.Cells.Select(c => c.Text)).Append(b.Text)));
+        }
+        string[] Headings(string title) => [.. chapters.Single(c => c.Title == title).Blocks.Where(b => b.Kind == GuideBlockKind.Heading).Select(b => b.Text)];
+
+        Assert.DoesNotContain("消すとき・バックアップ", Headings("整理の考え方"));
+        Assert.DoesNotContain("ごみ箱", Text("整理の考え方"));
+        Assert.Contains("ごみ箱", Text("バックアップと削除"));
+        Assert.DoesNotContain(Headings("保管とぼかし"), h => h.Contains("形式", StringComparison.Ordinal));
+        Assert.Contains(Headings("メディアで分ける"), h => h.Contains("形式", StringComparison.Ordinal));
+        Assert.DoesNotContain("フォルダーを追加", Text("フォルダー画面"));
+        Assert.Contains("→「保管とぼかし」の章", Text("フォルダー画面"));
+        // グループの見せ方と少しずつの表示
+        var media = Text("メディアで分ける");
+        foreach (var display in new[] { "見出しで分ける", "見出しを畳んで並べる", "フォルダーにまとめる", "さらに表示" })
+            Assert.Contains(display, media);
+        Assert.DoesNotContain("最近追加", Text("はじめに"));
     }
 
     private sealed class NullOpener : IFileOpener

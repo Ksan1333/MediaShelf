@@ -23,6 +23,9 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
 
     public CardSize CardSize { get; init; } = CardSize.Medium;
     public GroupBy GroupBy { get; init; } = GroupBy.None;
+
+    /// <summary>グループの見せ方（v0.58.0）。</summary>
+    public GroupDisplay GroupDisplay { get; init; } = GroupDisplay.Sections;
     public bool List { get; init; }
     public string? Page { get; init; }
     public string? Folder { get; init; }
@@ -71,6 +74,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
         var sortBy = SortBy.Name;
         var cardSize = CardSize.Medium;
         var groupBy = GroupBy.None;
+        var groupDisplay = GroupDisplay.Sections;
         string? page = null, folder = null, dialog = null, tag = null, open = null, contents = null, hover = null, ext = null;
         var openNext = 0;
 
@@ -91,7 +95,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
                 desc |= name == "--desc";
                 continue;
             }
-            if (name is not ("--render-snapshot" or "--size" or "--scale" or "--card-size" or "--group-by" or "--page" or "--folder" or "--dialog" or "--sort" or "--tag" or "--open" or "--open-next" or "--contents" or "--hover" or "--ext"))
+            if (name is not ("--render-snapshot" or "--size" or "--scale" or "--card-size" or "--group-by" or "--group-display" or "--page" or "--folder" or "--dialog" or "--sort" or "--tag" or "--open" or "--open-next" or "--contents" or "--hover" or "--ext"))
                 continue;
 
             var value = i + 1 < args.Count ? args[++i] : null;
@@ -101,6 +105,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
                 "--size" => TryParseSize(value, out width, out height),
                 "--card-size" => Enum.TryParse(value, ignoreCase: true, out cardSize) && Enum.IsDefined(cardSize),
                 "--group-by" => Enum.TryParse(value, ignoreCase: true, out groupBy) && Enum.IsDefined(groupBy),
+                "--group-display" => Enum.TryParse(value, ignoreCase: true, out groupDisplay) && Enum.IsDefined(groupDisplay),
                 "--page" => (page = value).Length > 0,
                 "--folder" => (folder = value) is not null,
                 "--dialog" => Dialogs.Contains(dialog = value),
@@ -121,7 +126,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
         }
 
         if (output is not null)
-            options = new SnapshotOptions(Path.GetFullPath(output), width, height, scale, demo) { CardSize = cardSize, GroupBy = groupBy, List = list, Page = page, Folder = folder, Dialog = dialog, SortBy = sortBy, SortDescending = desc, FavoritesOnly = favorites, Tag = tag, Multi = multi, Open = open, OpenNext = openNext, Contents = contents, Play = play, Preview = preview, OneByOne = oneByOne, History = history, Translate = translate, Hover = hover, Extension = ext };
+            options = new SnapshotOptions(Path.GetFullPath(output), width, height, scale, demo) { CardSize = cardSize, GroupBy = groupBy, GroupDisplay = groupDisplay, List = list, Page = page, Folder = folder, Dialog = dialog, SortBy = sortBy, SortDescending = desc, FavoritesOnly = favorites, Tag = tag, Multi = multi, Open = open, OpenNext = openNext, Contents = contents, Play = play, Preview = preview, OneByOne = oneByOne, History = history, Translate = translate, Hover = hover, Extension = ext };
         return true;
     }
 

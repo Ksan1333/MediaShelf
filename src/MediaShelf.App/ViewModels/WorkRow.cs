@@ -342,6 +342,30 @@ public sealed record GroupHeaderRow(string Label, int Count, bool IsCollapsed, M
     public string CountText => $"{Count:N0}";
 }
 
+/// <summary>一覧の最後の「さらに表示」（v0.58.0）。下までスクロールしても足す。</summary>
+public sealed record MoreRow(int Remaining) : GalleryRow
+{
+    public string Text => $"さらに表示（残り {Remaining:N0} 件）";
+}
+
+/// <summary>
+/// 「フォルダーにまとめる」のグループ 1 つ（v0.58.0）。ダブルクリックで中に入る。
+/// 表紙はグループの最初の作品のサムネイル（ぼかしも作品と同じ）。
+/// </summary>
+public sealed class GroupCard(string label, int count, long sizeBytes, MediaKind? kind, WorkRow cover) : GalleryItem
+{
+    public string Label { get; } = label;
+    public int Count { get; } = count;
+    public MediaKind? Kind { get; } = kind;
+    public WorkRow Cover { get; } = cover;
+    public override string Title => Label.Length > 0 ? Label : "（なし）";
+    public override string KindLabel => "グループ";
+    public override bool IsFolder => true;
+    public override string SizeText => WorkRow.FormatSize(sizeBytes);
+    public override string Reason => $"{Count:N0} 件";
+    public string Subtitle => $"{Count:N0} 件 · {SizeText}";
+}
+
 /// <summary>年齢区分の表示名（§5.9）。</summary>
 public static class AgeLabels
 {
