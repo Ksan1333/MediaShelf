@@ -197,21 +197,58 @@ public sealed class MediaDefinitionTests : IDisposable
     }
 
     [Fact]
-    public void Order_CanBeChanged_AndIsKept()
+    public void Order_CanBeChangedByDragging_AndIsKept()
     {
+        // v0.65.0: ↑↓ をやめ、行をドラッグして落とした隙間へ動かす（0 = 先頭の前、行数 = 最後の後ろ）
         Library();
         var shell = Shell();
         shell.Reload();
-        Assert.False(shell.MediaRows[0].CanMoveUp);
-        Assert.False(shell.MediaRows[^1].CanMoveDown);
+        string Id(string name) => shell.MediaRows.Single(r => r.Name == name).Media.Id;
 
-        shell.MoveMediaUpCommand.Execute(shell.MediaRows.Single(r => r.Name == "音声"));
-        shell.MoveMediaDownCommand.Execute(shell.MediaRows.Single(r => r.Name == "動画"));
-
+        shell.MoveMediaTo(Id("音声"), ShellViewModel.DropIndex(3, 1)); // 音声を 画像 と 動画 の間へ
         Assert.Equal(["画像", "音声", "動画", "ドキュメント", "ゲーム"], shell.MediaRows.Select(r => r.Name));
-        Assert.Equal(["すべて", "音声", "動画", "ドキュメント"], Shown(shell));
-        Assert.Equal(["すべて", "音声", "動画", "ドキュメント"], Shown(Shell()));
+        Assert.Equal("「音声」を 2 番目にしました", shell.StatusText);
+
+        shell.MoveMediaTo(Id("画像"), ShellViewModel.DropIndex(0, 5)); // 画像を最後の後ろへ
+        Assert.Equal(["音声", "動画", "ドキュメント", "ゲーム", "画像"], shell.MediaRows.Select(r => r.Name));
+        shell.MoveMediaTo(Id("動画"), ShellViewModel.DropIndex(1, 2)); // 自分のすぐ後ろの隙間は動かない
+        shell.MoveMediaTo(Id("動画"), 99); // 範囲の外は端へ
+        Assert.Equal(["音声", "ドキュメント", "ゲーム", "画像", "動画"], shell.MediaRows.Select(r => r.Name));
+
+        Assert.Equal(["すべて", "音声", "ドキュメント", "動画"], Shown(shell));
+        Assert.Equal(["すべて", "音声", "ドキュメント", "動画"], Shown(Shell()));
     }
+
+    [Theory]
+    [InlineData(3, 0, 0)]
+    [InlineData(3, 3, 3)]
+    [InlineData(3, 4, 3)]
+    [InlineData(0, 5, 4)]
+    [InlineData(2, 1, 1)]
+    public void DropIndex_SkipsTheGapRightAfterTheRow(int from, int gap, int expected) =>
+        Assert.Equal(expected, ShellViewModel.DropIndex(from, gap));
+
+    [Fact]
+    public void OnlyBuiltinMedia_CanBeHidden_AndOnlyOwnMedia_CanBeDeleted() => OnUi(async () =>
+    {
+        // v0.65.0（2026-11-04 ユーザー決定）: 基本のメディアは消さずに隠す。自分のメディアは隠さずに消す
+        Library();
+        var dialogs = new MediaDialogs { Next = new MediaEditRequest("架空の分類", "palette") };
+        var shell = Shell(dialogs);
+        shell.Reload();
+        await shell.AddMediaCommand.ExecuteAsync(null);
+
+        var builtin = shell.MediaRows.Single(r => r.Name == "動画");
+        var own = shell.MediaRows.Single(r => r.Name == "架空の分類");
+        Assert.True(builtin.CanHide);
+        Assert.False(builtin.CanDelete);
+        Assert.False(own.CanHide);
+        Assert.True(own.CanDelete);
+
+        // 前の版で隠した自分のメディアは、戻せるようにチェックを出す
+        own.IsShown = false;
+        Assert.True(shell.MediaRows.Single(r => r.Name == "架空の分類").CanHide);
+    });
 
     [Fact]
     public void Icons_AreTheSixteenMediaIcons()

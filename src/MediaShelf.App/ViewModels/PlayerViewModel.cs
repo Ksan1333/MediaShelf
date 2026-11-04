@@ -259,6 +259,19 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
         _player.SetSpeed(SpeedSteps[Math.Clamp(current + delta, 0, SpeedSteps.Count - 1)]);
     }
 
+    /// <summary>
+    /// 作品の最後まで再生したら、一覧で次の作品へ進む（v0.65.0: 設定の「再生」カードから再生バーへ移した）。
+    /// 値は画面全体の設定（ShellViewModel.AutoNextWork）と同じにする。
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(AutoNextWorkText))]
+    public partial bool AutoNextWork { get; set; }
+
+    public string AutoNextWorkText => AutoNextWork ? "自動で次の作品へ: 入（最後まで再生したら一覧の次の作品へ）" : "自動で次の作品へ: 切";
+
+    [RelayCommand]
+    private void ToggleAutoNextWork() => AutoNextWork = !AutoNextWork;
+
     [RelayCommand]
     private void CycleRepeat() => Repeat = Repeat switch
     {

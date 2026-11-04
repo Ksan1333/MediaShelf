@@ -39,11 +39,16 @@ public sealed partial class ShellViewModel
     /// <summary>映像を描くウィンドウ（画面の VideoHost が作る）。0 なら映像は出さない（テスト・画面書き出し）。</summary>
     public nint VideoWindow { get; set; }
 
-    /// <summary>設定: 作品の最後まで再生したら次の作品へ進む（既定は進まない）。</summary>
+    /// <summary>作品の最後まで再生したら次の作品へ進む（既定は進まない）。v0.65.0: 変えるのは再生バーの「自動で次へ」（PlayerViewModel.AutoNextWork と同じ値）。</summary>
     [ObservableProperty]
     public partial bool AutoNextWork { get; set; }
 
-    partial void OnAutoNextWorkChanged(bool value) => SaveSettings();
+    partial void OnAutoNextWorkChanged(bool value)
+    {
+        if (Player is { } player)
+            player.AutoNextWork = value;
+        SaveSettings();
+    }
 
     /// <summary>再生中の作品。</summary>
     public WorkRow? PlayingWork => _playerWork;
@@ -134,7 +139,7 @@ public sealed partial class ShellViewModel
             StatusText = $"「{row.Title}」を再生できません: {ex.Message}";
             return false;
         }
-        var player = new PlayerViewModel(media, row.Title, items, isVideo, index, start) { Work = row };
+        var player = new PlayerViewModel(media, row.Title, items, isVideo, index, start) { Work = row, AutoNextWork = AutoNextWork };
         player.PlaylistFinished += () =>
         {
             if (AutoNextWork)
@@ -152,6 +157,11 @@ public sealed partial class ShellViewModel
         {
             if (e.PropertyName == nameof(PlayerViewModel.Index))
                 MarkPlayingInContents();
+            else if (e.PropertyName == nameof(PlayerViewModel.AutoNextWork) && player.AutoNextWork != AutoNextWork)
+            {
+                AutoNextWork = player.AutoNextWork; // 再生バーの「自動で次へ」
+                StatusText = AutoNextWork ? "作品の最後まで再生したら、一覧で次の作品を続けて再生します" : "作品の最後で止めます（次の作品へは進みません）";
+            }
         };
         _playerWork = row;
         _resumeIndex = resumeIndex;

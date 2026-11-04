@@ -29,7 +29,7 @@ public sealed class MediaDialogLookTests
             // 自分のメディア（開き方を選べる）と基本メディア（選べない）。どちらもまとめ方なし = 深さの札は無効
             var request = new MediaEditRequest("架空のメディア", "image", MediaKind.Image, ["jpg", "png"],
                 [new MediaFolder("root", "架空")], FolderGrouping.Auto);
-            var dialog = new MediaDialog("「架空のメディア」を変える", request, null, _ => null, own ? Own : Builtin);
+            var dialog = new MediaDialog("「架空のメディア」の設定", request, null, _ => null, own ? Own : Builtin);
             var bitmap = Render(dialog);
             return (CountWhite(bitmap), bitmap.PixelHeight);
         });

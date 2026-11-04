@@ -95,8 +95,7 @@ public partial class ShellViewModel
 
     private void RefreshMediaRows()
     {
-        MediaRows = _media.Select((m, i) => new MediaRow(m, i > 0, i < _media.Count - 1, SetMediaShown)
-            { FolderText = FolderSummary(m), ViewText = DescribeMediaView(m.Id) }).ToList();
+        MediaRows = _media.Select(m => new MediaRow(m, SetMediaShown) { FolderText = FolderSummary(m) }).ToList();
         OnPropertyChanged(nameof(MediaRows));
     }
 
@@ -138,19 +137,19 @@ public partial class ShellViewModel
         return null;
     }
 
-    /// <summary>設定の行の「変える…」: 名前・アイコン・開き方（自分のメディア）・対象フォルダー・拡張子・まとめ方（基本メディアは「既定に戻す」も）。</summary>
+    /// <summary>設定の行の歯車（v0.64.0 までは「変える…」）: 名前・アイコン・開き方（自分のメディア）・対象フォルダー・拡張子・まとめ方（基本メディアは「既定に戻す」も）。</summary>
     [RelayCommand]
     private async Task EditMedia(MediaRow? row)
     {
         if (row is null || _media.FirstOrDefault(m => m.Id == row.Media.Id) is not { } media)
             return;
         var defaults = BuiltinMedia.Of(media.BuiltinKey) is { } d
-            ? new MediaEditRequest(d.Name, d.Icon, d.OpenAs, d.Extensions, media.Folders, null, View: new MediaViewEdit(null))
+            ? new MediaEditRequest(d.Name, d.Icon, d.OpenAs, d.Extensions, media.Folders, null)
             : null;
         var options = MediaEditOptionsFor(media);
         // 名前の形の行は書き換えるとすぐ使うので、キャンセルしたら開く前の形に戻す（v0.61.0）
         var before = (options.NamingRows ?? []).Select(r => (Row: r, r.Template)).ToList();
-        var request = _dialogs.EditMedia($"「{media.Name}」を変える", ToRequest(media), defaults,
+        var request = _dialogs.EditMedia($"「{media.Name}」の設定", ToRequest(media), defaults,
             r => ValidateMediaEdit(r, media.Id), options);
         if (request is null)
         {
@@ -165,8 +164,7 @@ public partial class ShellViewModel
     [RelayCommand]
     private async Task AddMedia()
     {
-        var initial = new MediaEditRequest(NewMediaName(), "palette", MediaKind.Image, MediaExtensions.DefaultsOf(MediaKind.Image), [], null,
-            View: new MediaViewEdit(null));
+        var initial = new MediaEditRequest(NewMediaName(), "palette", MediaKind.Image, MediaExtensions.DefaultsOf(MediaKind.Image), [], null);
         var request = _dialogs.EditMedia("メディアを足す", initial, null, r => ValidateMediaEdit(r, null), MediaEditOptionsFor(null));
         if (request is not null)
             await SaveMediaAsync(null, request);
@@ -185,7 +183,7 @@ public partial class ShellViewModel
         var before = ScanFormats.From(_media);
         await Task.Run(() => _library.DeleteMediaDefinition(media.Id));
         if (_mediaViews.Remove(media.Id))
-            SaveSettings(); // v0.64.0: このメディアだけの表示も消す
+            SaveSettings(); // v0.64.0: このメディアに覚えた表示も消す
         ReloadMedia();
         if (await RescanIfFormatsChangedAsync(before))
         {
@@ -207,12 +205,11 @@ public partial class ShellViewModel
     }
 
     private MediaEditRequest ToRequest(MediaDefinition media) =>
-        new(media.Name, media.Icon, media.OpenAs, media.Extensions, media.Folders, media.Grouping, media.ReadAiPrompt,
-            View: new MediaViewEdit(MediaViewOf(media.Id)));
+        new(media.Name, media.Icon, media.OpenAs, media.Extensions, media.Folders, media.Grouping, media.ReadAiPrompt);
 
     /// <summary>
     /// 編集画面の作り。名前の形（v0.61.0）は開き方ごと: 基本メディアはそのメディアの形、自分のメディアは同じ開き方の基本メディアと共通の形。
-    /// 足すときは、決めてから「変える…」で選ぶ（開き方がまだ決まらないため）。
+    /// 足すときは、決めてから歯車で選ぶ（開き方がまだ決まらないため）。
     /// </summary>
     private MediaEditOptions MediaEditOptionsFor(MediaDefinition? media)
     {
@@ -222,7 +219,7 @@ public partial class ShellViewModel
             : media.IsBuiltin
                 ? "一括命名で、このメディアの作品に付ける新しい名前の形です。書き換えるとすぐ使います（キャンセルで元に戻します）。"
                 : $"開き方が「{MediaRow.OpenAsLabel(media.OpenAs)}」のメディアと共通の形です。書き換えるとすぐ使います（キャンセルで元に戻します）。";
-        return new(media is not { IsBuiltin: true }, PickMediaFolder, DescribeMediaFolder, rows, note, BackupDescriber(), PickBackupFolder, _commonView);
+        return new(media is not { IsBuiltin: true }, PickMediaFolder, DescribeMediaFolder, rows, note, BackupDescriber(), PickBackupFolder);
     }
 
     /// <summary>
@@ -409,10 +406,6 @@ public partial class ShellViewModel
             }
         });
         ReloadMedia();
-        // v0.64.0: 「表示」タブで決めた一覧の表示（メディアの Id ごとに設定ファイルへ）
-        if (request.View is { } view && (old?.Id ?? _media.FirstOrDefault(m => m.Name == name)?.Id) is { } savedId
-            && MediaViewOf(savedId) != view.Own)
-            SetMediaView(savedId, view.Own);
         var message = old is null ? $"「{name}」を足しました" : old.Name != name ? $"「{old.Name}」を「{name}」に変えました" : $"「{name}」を変えました";
         if (writes.Count > 0)
         {
@@ -471,21 +464,27 @@ public partial class ShellViewModel
         StatusText = media.Name == name.Trim() ? $"「{media.Name}」のアイコンを変えました" : $"「{media.Name}」を「{name.Trim()}」に変えました";
     }
 
-    [RelayCommand]
-    private void MoveMediaUp(MediaRow? row) => MoveMedia(row, -1);
+    /// <summary>
+    /// 並び順を変える（v0.65.0: 設定の行をドラッグして落とした位置。2026-11-04 ユーザー希望「上矢印下矢印ではなくドラッグアンドドロップで」）。
+    /// index は動かしたあとの位置（0 が先頭）。範囲の外は端に寄せる。左の一覧も同じ順になる。
+    /// </summary>
+    /// <summary>落とした隙間（0 = 先頭の前、行数 = 最後の後ろ）から、動かしたあとの位置を求める（自分より後ろの隙間は 1 つ詰まる）。</summary>
+    public static int DropIndex(int from, int gap) => gap > from ? gap - 1 : gap;
 
-    [RelayCommand]
-    private void MoveMediaDown(MediaRow? row) => MoveMedia(row, 1);
-
-    private void MoveMedia(MediaRow? row, int step)
+    public void MoveMediaTo(string id, int index)
     {
         var ids = _media.Select(m => m.Id).ToList();
-        var index = row is null ? -1 : ids.IndexOf(row.Media.Id);
-        if (index < 0 || index + step < 0 || index + step >= ids.Count)
+        var from = ids.IndexOf(id);
+        if (from < 0)
             return;
-        (ids[index], ids[index + step]) = (ids[index + step], ids[index]);
+        index = Math.Clamp(index, 0, ids.Count - 1);
+        if (index == from)
+            return;
+        ids.RemoveAt(from);
+        ids.Insert(index, id);
         _library.SetMediaOrder(ids);
         ReloadMedia();
+        StatusText = $"「{_media.First(m => m.Id == id).Name}」を {index + 1} 番目にしました";
     }
 }
 
@@ -494,11 +493,9 @@ public sealed partial class MediaRow : ObservableObject
 {
     private readonly Action<string, bool> _changed;
 
-    public MediaRow(MediaDefinition media, bool canMoveUp, bool canMoveDown, Action<string, bool> changed)
+    public MediaRow(MediaDefinition media, Action<string, bool> changed)
     {
         Media = media;
-        CanMoveUp = canMoveUp;
-        CanMoveDown = canMoveDown;
         _isShown = !media.Hidden;
         _changed = changed;
     }
@@ -514,18 +511,17 @@ public sealed partial class MediaRow : ObservableObject
     /// <summary>自分のメディアだけ消せる（D18）。</summary>
     public bool CanDelete => !Media.IsBuiltin;
 
+    /// <summary>
+    /// 隠す・出すのチェックを出す（v0.65.0。2026-11-04 ユーザー決定: 基本のメディアは消さずに隠す。自分のメディアは消す）。
+    /// 前の版で隠した自分のメディアは、戻せるようにチェックを出す。
+    /// </summary>
+    public bool CanHide => Media.IsBuiltin || Media.Hidden;
+
     /// <summary>対象フォルダー（v0.55.0）。</summary>
     public string FolderText { get; init; } = "";
 
-    /// <summary>一覧の表示（v0.64.0。「共通」か「このメディアだけ（…）」）。</summary>
-    public string ViewText { get; init; } = "共通";
-
     /// <summary>まとめ方（v0.55.0）。</summary>
     public string GroupingText => Media.Grouping?.Describe() ?? "おまかせ（今の判定）";
-
-    public bool CanMoveUp { get; }
-
-    public bool CanMoveDown { get; }
 
     /// <summary>「基本」（アプリが用意したメディア。消せない）か「自分」（v0.55.0 から足せる・消せる）。</summary>
     public string Origin => Media.IsBuiltin ? "基本" : "自分";

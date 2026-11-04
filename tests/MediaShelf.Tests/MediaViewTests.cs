@@ -11,8 +11,10 @@ using MediaShelf.Scanning;
 namespace MediaShelf.Tests;
 
 /// <summary>
-/// v0.64.0（2026-11-04 ユーザー決定）: メディアごとの一覧の表示（大きさ・並べ替え・グループ・見せ方）をメディアの「表示」タブで決める。
-/// メディアの編集画面はタブ（基本・フォルダー・作品のまとめ方・表示・名前の形）に分ける。ファイル名はすべて架空。
+/// メディアごとの一覧の表示（大きさ・並べ替え・グループ・見せ方）。
+/// v0.64.0 はメディアの「表示」タブで決めていた。v0.65.0（2026-11-04 ユーザー決定）からは、メディアを開いて右クリックで変えると
+/// そのメディアにだけ自動で覚える（選ぶ画面はない）。メディアの編集画面のタブは 基本・フォルダー・作品のまとめ方・名前の形。
+/// 設定はタブ（メディア／受信箱／バックアップと削除／表示／タグ／その他）に分ける。ファイル名はすべて架空。
 /// </summary>
 public sealed class MediaViewTests : IDisposable
 {
@@ -31,8 +33,8 @@ public sealed class MediaViewTests : IDisposable
 
     private string SettingsPath => _temp.Combine("data", "settings.json");
 
-    private ShellViewModel Shell(Dialogs? dialogs = null) =>
-        new(_library, new NullOpener(), dialogs ?? new Dialogs(), settings: new ViewSettingsStore(SettingsPath));
+    private ShellViewModel Shell() =>
+        new(_library, new NullOpener(), new Dialogs(), settings: new ViewSettingsStore(SettingsPath));
 
     private void Library()
     {
@@ -48,111 +50,111 @@ public sealed class MediaViewTests : IDisposable
         _library.ScanRoot(Assert.Single(_library.GetRoots()));
     }
 
-    private static readonly MediaViewSettings AudioView = new(CardSize.Large, true, SortBy.Size, true, GroupBy.None, GroupDisplay.Collapsed);
-
     private static MediaViewSettings Current(ShellViewModel s) => new(s.CardSize, s.IsGridView, s.SortBy, s.SortDescending, s.GroupBy, s.GroupDisplay);
 
     private static NavItem Nav(ShellViewModel shell, string label) => shell.NavItems.Single(n => n.Label == label);
 
     [Fact]
-    public void AMediaWithItsOwnView_UsesIt_AndOtherItemsKeepTheCommonView() => UiThread.Run(async () =>
+    public void ChangingTheViewOfAMedia_IsRememberedForThatMediaOnly() => UiThread.Run(() =>
     {
         Library();
-        var dialogs = new Dialogs { Next = r => r with { View = new MediaViewEdit(AudioView) } };
-        var shell = Shell(dialogs);
+        var shell = Shell();
         shell.Reload();
         var common = Current(shell);
 
-        await shell.EditMediaCommand.ExecuteAsync(shell.MediaRows.Single(r => r.Name == "音声"));
-        Assert.Equal(new MediaViewEdit(null), dialogs.LastInitial!.View); // 初めは共通
-        Assert.Equal(common, dialogs.LastOptions!.CommonView);
-        Assert.Equal("このメディアだけ（大アイコン・容量（降順）・グループなし）", shell.MediaRows.Single(r => r.Name == "音声").ViewText);
-        Assert.Equal("共通", shell.MediaRows.Single(r => r.Name == "動画").ViewText);
-
+        // まだ変えていないメディアは共通の表示で開く
         shell.SelectedNav = Nav(shell, "音声");
-        Assert.Equal(AudioView, Current(shell));
+        Assert.Equal(common, Current(shell));
         Assert.True(shell.UsesMediaView);
+        Assert.Equal("表示は「音声」だけに覚えます", shell.MediaViewNote);
+
+        shell.SetCardSizeCommand.Execute(CardSize.Large); // 右クリックの「大アイコン」
+        shell.SetSortByCommand.Execute(SortBy.Size);
+        shell.SetGroupByCommand.Execute(GroupBy.None);
+        var audio = common with { CardSize = CardSize.Large, SortBy = SortBy.Size, GroupBy = GroupBy.None };
+        Assert.Equal(audio, Current(shell));
         Assert.Equal(2, shell.Works.Count);
 
+        // ほかのメディア・すべては共通のまま
         shell.SelectedNav = Nav(shell, "動画");
         Assert.Equal(common, Current(shell));
-        Assert.False(shell.UsesMediaView);
         shell.SelectedNav = Nav(shell, "すべて");
         Assert.Equal(common, Current(shell));
+        Assert.False(shell.UsesMediaView);
+        Assert.Equal("", shell.MediaViewNote);
         Assert.Equal(3, shell.Works.Count);
+
+        // すべてで変えると共通が変わる（音声は覚えたまま）
+        shell.SetSortByCommand.Execute(SortBy.Added);
+        shell.SelectedNav = Nav(shell, "動画");
+        Assert.Equal(common with { SortBy = SortBy.Added }, Current(shell));
+        shell.SelectedNav = Nav(shell, "音声");
+        Assert.Equal(audio, Current(shell));
+        return Task.CompletedTask;
     });
 
     [Fact]
-    public void RightClickChanges_GoToTheViewInUse_AndAreKept() => UiThread.Run(async () =>
+    public void RememberedViews_AreKeptAfterRestart_AndForgottenWithTheMedia() => UiThread.Run(() =>
     {
         Library();
-        var dialogs = new Dialogs { Next = r => r with { View = new MediaViewEdit(AudioView) } };
-        var shell = Shell(dialogs);
+        var shell = Shell();
         shell.Reload();
-        await shell.EditMediaCommand.ExecuteAsync(shell.MediaRows.Single(r => r.Name == "音声"));
-
         shell.SelectedNav = Nav(shell, "音声");
-        shell.SetCardSizeCommand.Execute(CardSize.Small); // 右クリックの「小アイコン」
-        shell.SetGroupByCommand.Execute(GroupBy.Folder);
+        shell.SetCardSizeCommand.Execute(CardSize.Small);
         shell.SelectedNav = Nav(shell, "すべて");
-        Assert.Equal(CardSize.Medium, shell.CardSize); // 共通は変わらない
-        Assert.Equal(GroupBy.Auto, shell.GroupBy);
-        shell.SetSortByCommand.Execute(SortBy.Added); // 共通を変える
-        shell.SelectedNav = Nav(shell, "音声");
-        var changed = AudioView with { CardSize = CardSize.Small, GroupBy = GroupBy.Folder };
-        Assert.Equal(changed, Current(shell));
+        shell.SetSortByCommand.Execute(SortBy.Added);
 
-        // 次に起動しても同じ（共通の表示は設定ファイルの元の欄のまま）
+        // 共通の表示は設定ファイルの元の欄のまま
         var saved = new ViewSettingsStore(SettingsPath).Load();
         Assert.Equal(new MediaViewSettings(SortBy: SortBy.Added), saved.CommonView);
+        var audioId = shell.MediaRows.Single(r => r.Name == "音声").Media.Id;
+        Assert.Equal(CardSize.Small, saved.MediaViews![audioId].CardSize);
+
         var again = Shell();
         again.Reload();
         Assert.Equal(SortBy.Added, again.SortBy);
         again.SelectedNav = Nav(again, "音声");
-        Assert.Equal(changed, Current(again));
+        Assert.Equal(CardSize.Small, again.CardSize);
+        Assert.Equal(SortBy.Name, again.SortBy); // 音声は変えたときの並べ替え（共通を変える前）のまま
+        return Task.CompletedTask;
     });
 
     [Fact]
-    public void BackToCommon_ForgetsTheOwnView() => UiThread.Run(async () =>
+    public void Dialog_HasNoViewTab()
     {
-        Library();
-        var dialogs = new Dialogs { Next = r => r with { View = new MediaViewEdit(AudioView) } };
-        var shell = Shell(dialogs);
-        shell.Reload();
-        await shell.EditMediaCommand.ExecuteAsync(shell.MediaRows.Single(r => r.Name == "音声"));
-        shell.SelectedNav = Nav(shell, "音声");
-
-        dialogs.Next = r => r with { View = new MediaViewEdit(null) };
-        await shell.EditMediaCommand.ExecuteAsync(shell.MediaRows.Single(r => r.Name == "音声"));
-
-        Assert.Equal(new MediaViewEdit(AudioView), dialogs.LastInitial!.View); // 画面には今の表示を出す
-        Assert.Equal(new MediaViewSettings(), Current(shell)); // 開いたまま共通に戻る
-        Assert.Null(new ViewSettingsStore(SettingsPath).Load().MediaViews);
-    });
-
-    [Fact]
-    public void Dialog_HasTabs_AndReturnsTheChosenView()
-    {
-        var (tabs, common, own) = StaRunner.Run(() =>
+        var tabs = StaRunner.Run(() =>
         {
-            var options = new MediaEditOptions(true, () => null, f => f.RelativePath, CommonView: new MediaViewSettings(CardSize.Small));
-            var request = new MediaEditRequest("架空のメディア", "picture", MediaKind.Image, ["jpg"], [new MediaFolder("root", "")], null,
-                View: new MediaViewEdit(null));
-            var dialog = new MediaDialog("「架空のメディア」を変える", request, null, _ => null, options);
+            var options = new MediaEditOptions(true, () => null, f => f.RelativePath);
+            var request = new MediaEditRequest("架空のメディア", "picture", MediaKind.Image, ["jpg"], [new MediaFolder("root", "")], null);
+            var dialog = new MediaDialog("「架空のメディア」の設定", request, null, _ => null, options);
             var tabBox = (ListBox)dialog.FindName("TabBox");
             var names = tabBox.Items.Cast<MediaDialog.Choice<System.Windows.FrameworkElement>>().Select(i => i.Label).ToList();
-            var commonValue = dialog.Value.View;
-            ((ListBox)dialog.FindName("ViewModeBox")).SelectedIndex = 1; // このメディアだけ → 共通の表示から始める
-            ((ListBox)dialog.FindName("LayoutBox")).SelectedIndex = 3; // 詳細（リスト）
-            ((ListBox)dialog.FindName("GroupByBox")).SelectedIndex = 0; // なし
-            var ownValue = dialog.Value.View;
+            Assert.Null(dialog.FindName("ViewPage"));
             dialog.Close();
-            return (names, commonValue, ownValue);
+            return names;
         });
-        Assert.Equal(["基本", "フォルダー", "作品のまとめ方", "表示"], tabs); // 名前の形は行があるときだけ
-        Assert.Equal(new MediaViewEdit(null), common);
-        Assert.Equal(new MediaViewEdit(new MediaViewSettings(CardSize.Small, false, GroupBy: GroupBy.None)), own);
+        Assert.Equal(["基本", "フォルダー", "作品のまとめ方"], tabs); // 名前の形は行があるときだけ
     }
+
+    [Fact]
+    public void Settings_HaveSixTabs_AndUnknownTabsFallBackToTheFirst()
+    {
+        // v0.65.0（2026-11-04 ユーザー希望「スクロール操作をしなくていいようにタブで設定間を移動したい」）
+        Assert.Equal(["メディア", "受信箱", "バックアップと削除", "表示", "タグ", "その他"], ShellViewModel.SettingsTabs);
+        var shell = Shell();
+        Assert.True(shell.IsSettingsMediaTab);
+        shell.SettingsTab = "タグ";
+        Assert.True(shell.IsSettingsTagTab);
+        Assert.False(shell.IsSettingsMediaTab);
+        shell.SettingsTab = "架空のタブ";
+        Assert.Equal("メディア", shell.SettingsTab);
+        Assert.True(SnapshotOptionsHaveTab("バックアップと削除"));
+        Assert.False(SnapshotOptionsHaveTab("架空のタブ"));
+    }
+
+    private static bool SnapshotOptionsHaveTab(string tab) =>
+        MediaShelf.App.Diagnostics.SnapshotOptions.TryParse(["--render-snapshot", "x.png", "--page", "設定", "--settings-tab", tab], out var options, out _)
+        && options?.SettingsTab == tab;
 
     private sealed class NullOpener : IFileOpener
     {
@@ -163,24 +165,10 @@ public sealed class MediaViewTests : IDisposable
 
     private sealed class Dialogs : IDialogService
     {
-        public Func<MediaEditRequest, MediaEditRequest>? Next { get; set; }
-
-        public MediaEditRequest? LastInitial { get; private set; }
-
-        public MediaEditOptions? LastOptions { get; private set; }
-
         public string? PickFolder(string title) => null;
 
         public string? PromptRename(string heading, string currentName, string? extension, Func<string, RenamePreview> preview) => null;
 
         public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText) => false;
-
-        public MediaEditRequest? EditMedia(string heading, MediaEditRequest initial, MediaEditRequest? defaults, Func<MediaEditRequest, string?> validate,
-            MediaEditOptions? options = null)
-        {
-            LastInitial = initial;
-            LastOptions = options;
-            return Next?.Invoke(initial);
-        }
     }
 }

@@ -77,6 +77,19 @@
                             </StackPanel>
                             <Button Style="{StaticResource TextButton}" Margin="12,0,0,0" Command="{Binding PreviousWorkCommand}" Content="前の作品" ToolTip="一覧で前の作品（Ctrl+←）" />
                             <Button Style="{StaticResource TextButton}" Command="{Binding NextWorkCommand}" Content="次の作品" ToolTip="一覧で次の作品（Ctrl+→）" />
+                            <!-- v0.65.0: 設定の「再生」カードから移した（入のときは紫） -->
+                            <Button Command="{Binding ToggleAutoNextWorkCommand}" Content="自動で次へ" ToolTip="{Binding AutoNextWorkText}">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource TextButton}">
+                                        <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding AutoNextWork}" Value="True">
+                                                <Setter Property="Foreground" Value="{StaticResource Accent2Brush}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
                         </StackPanel>
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
                             <Button Style="{StaticResource TextButton}" Click="OnAudioTracksClick" Content="音声" ToolTip="音声トラックを選ぶ"

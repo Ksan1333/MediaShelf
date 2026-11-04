@@ -6,7 +6,8 @@
         Background="{DynamicResource Surface2Brush}" FontSize="14"
         FontFamily="{DynamicResource UiFont}" Foreground="{DynamicResource TextBrush}">
     <!-- メディアの編集（v0.54.0 名前とアイコン、v0.55.0 開き方・対象フォルダー・拡張子・まとめ方・絵文字、
-         v0.64.0 項目が増えたのでタブに分けた（2026-11-04 ユーザー決定）: 基本・フォルダー・作品のまとめ方・表示・名前の形。
+         v0.64.0 項目が増えたのでタブに分けた（2026-11-04 ユーザー決定）: 基本・フォルダー・作品のまとめ方・名前の形
+         （v0.65.0 で「表示」タブはなくした。一覧の右クリックで変えるとメディアごとに覚える）。
          タブを切り替えても窓の大きさは変えない。仮 UI） -->
     <Window.Resources>
         <ResourceDictionary>
@@ -91,30 +92,6 @@
                 </Setter>
             </Style>
             <!-- タブ（v0.64.0）。選んだタブは明るい文字と紫の下線 -->
-            <Style x:Key="TabItem" TargetType="ListBoxItem">
-                <Setter Property="Foreground" Value="{StaticResource SubtleTextBrush}" />
-                <Setter Property="FocusVisualStyle" Value="{StaticResource AccentFocusVisual}" />
-                <Setter Property="Cursor" Value="Hand" />
-                <Setter Property="Template">
-                    <Setter.Value>
-                        <ControlTemplate TargetType="ListBoxItem">
-                            <Border x:Name="Bd" Margin="0,0,4,0" Padding="14,8" Background="Transparent" BorderBrush="Transparent" BorderThickness="0,0,0,3">
-                                <ContentPresenter />
-                            </Border>
-                            <ControlTemplate.Triggers>
-                                <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
-                                </Trigger>
-                                <Trigger Property="IsSelected" Value="True">
-                                    <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource AccentBrush}" />
-                                    <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
-                                    <Setter Property="FontWeight" Value="SemiBold" />
-                                </Trigger>
-                            </ControlTemplate.Triggers>
-                        </ControlTemplate>
-                    </Setter.Value>
-                </Setter>
-            </Style>
         </ResourceDictionary>
     </Window.Resources>
     <DockPanel>
@@ -134,7 +111,7 @@
             <TextBlock Margin="0,4,0,10" Style="{StaticResource Hint}"
                        Text="左の一覧の「ライブラリ」に出す分類です。名前を変えても作品・設定はそのままです。" />
             <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1">
-                <ListBox x:Name="TabBox" Background="Transparent" BorderThickness="0" ItemContainerStyle="{StaticResource TabItem}"
+                <ListBox x:Name="TabBox" Background="Transparent" BorderThickness="0" ItemContainerStyle="{StaticResource UnderlineTab}"
                          SelectionChanged="OnTabPicked" DisplayMemberPath="Label">
                     <ListBox.Template>
                         <ControlTemplate TargetType="ListBox">
@@ -239,7 +216,7 @@
                 <StackPanel x:Name="GroupingPage" Visibility="Collapsed">
                     <TextBlock Style="{StaticResource FieldLabel}" Text="作品のまとめ方" />
                     <TextBlock Style="{StaticResource Hint}"
-                               Text="ファイルをどう 1 作品にするかです（一覧の見出しで分ける「グループ」は「表示」タブ）。対象フォルダー（下のフォルダーも同じ）に付きます。同じファイルはどのメディアでも同じ作品です。チェックがなければ今の判定（おまかせ）です。" />
+                               Text="ファイルをどう 1 作品にするかです（一覧の見出しで分ける「グループ」は一覧の右クリック）。対象フォルダー（下のフォルダーも同じ）に付きます。同じファイルはどのメディアでも同じ作品です。チェックがなければ今の判定（おまかせ）です。" />
                     <CheckBox x:Name="FolderCheck" Style="{StaticResource Check}" Content="フォルダーごと → フォルダー 1 つを 1 作品" Click="OnGroupingChanged" />
                     <StackPanel x:Name="DepthPanel" Margin="24,0,0,2">
                         <TextBlock Style="{StaticResource Hint}" Text="何階層目のフォルダーを 1 作品にするか（例 CG\作者\作品 で 1 = 作者ごと、2 = 作品ごと）。下のフォルダーの中身はその作品に入れます。" />
@@ -255,27 +232,6 @@
                         <CheckBox x:Name="PromptCheck" Style="{StaticResource Check}" Content="AI 生成画像のプロンプトを読む（PNG）" Click="OnChanged" />
                         <TextBlock Style="{StaticResource Hint}" Margin="24,2,0,0"
                                    Text="右クリックとビューアの「プロンプト」で、Stable Diffusion WebUI・ComfyUI・NovelAI が画像に書いた情報を見られます。" />
-                    </StackPanel>
-                </StackPanel>
-
-                <!-- 表示（v0.64.0）: 一覧の大きさ・並べ替え・グループ。共通か、このメディアだけか -->
-                <StackPanel x:Name="ViewPage" Visibility="Collapsed">
-                    <TextBlock Style="{StaticResource FieldLabel}" Text="一覧の表示" />
-                    <TextBlock Style="{StaticResource Hint}"
-                               Text="このメディアを開いたときの一覧の見た目です。「共通」は、すべて・フォルダーなどと同じ表示です（一覧の右クリックで変えたものが共通にも効きます）。" />
-                    <ListBox x:Name="ViewModeBox" Style="{StaticResource Chips}" SelectionChanged="OnViewModePicked" DisplayMemberPath="Label" />
-                    <StackPanel x:Name="OwnViewPanel">
-                        <TextBlock Style="{StaticResource FieldLabel}" Text="大きさ" />
-                        <ListBox x:Name="LayoutBox" Style="{StaticResource Chips}" SelectionChanged="OnChanged" DisplayMemberPath="Label" />
-                        <TextBlock Style="{StaticResource FieldLabel}" Text="並べ替え" />
-                        <ListBox x:Name="SortBox" Style="{StaticResource Chips}" SelectionChanged="OnChanged" DisplayMemberPath="Label" />
-                        <ListBox x:Name="SortOrderBox" Style="{StaticResource Chips}" SelectionChanged="OnChanged" DisplayMemberPath="Label" />
-                        <TextBlock Style="{StaticResource FieldLabel}" Text="グループで表示" />
-                        <ListBox x:Name="GroupByBox" Style="{StaticResource Chips}" SelectionChanged="OnChanged" DisplayMemberPath="Label" />
-                        <TextBlock Style="{StaticResource FieldLabel}" Text="グループの見せ方" />
-                        <ListBox x:Name="GroupDisplayBox" Style="{StaticResource Chips}" SelectionChanged="OnChanged" DisplayMemberPath="Label" />
-                        <TextBlock Style="{StaticResource Hint}" Margin="0,6,0,0"
-                                   Text="このメディアを開いているときに右クリックで変えると、このメディアの表示が変わります。" />
                     </StackPanel>
                 </StackPanel>
 

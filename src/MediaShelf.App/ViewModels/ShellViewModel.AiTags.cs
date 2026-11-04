@@ -173,7 +173,7 @@ public sealed partial class ShellViewModel
         RefreshAiModelState();
         if (!IsAiModelInstalled || AiModelDirectory is not { } directory)
         {
-            StatusText = $"先に設定の「AI で画像にタグ」でモデルを入れてください（{AiModelSizeText}）";
+            StatusText = $"先に設定の「タグ」タブの「AI で画像にタグ」でモデルを入れてください（{AiModelSizeText}）";
             return;
         }
         var names = _aiTagNames ??= AiTagNames.Create(null);

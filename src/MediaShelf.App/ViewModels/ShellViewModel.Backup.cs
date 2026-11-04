@@ -6,7 +6,7 @@ using MediaShelf.Core.Catalog;
 
 namespace MediaShelf.App.ViewModels;
 
-/// <summary>設定の画面の「写し先」の 1 行（v0.63.0: メディアの対象フォルダーごと。選ぶのはメディアの「変える…」）。</summary>
+/// <summary>設定の画面の「写し先」の 1 行（v0.63.0: メディアの対象フォルダーごと。選ぶのはメディアの歯車）。</summary>
 public sealed class BackupRootRow(BackupPair pair, string name, string backupText, string stateText)
 {
     public BackupPair Pair { get; } = pair;
@@ -164,7 +164,7 @@ public sealed partial class ShellViewModel
         OnPropertyChanged(nameof(HasNoBackupWork));
     }
 
-    /// <summary>写し先が 1 つもない（v0.63.0: 選ぶのはメディアの「変える…」の対象フォルダーごと）。</summary>
+    /// <summary>写し先が 1 つもない（v0.63.0: 選ぶのはメディアの歯車の対象フォルダーごと）。</summary>
     public bool HasNoBackupPairs => BackupRoots.Count == 0;
 
     /// <summary>設定の画面「外す」: 写し先の登録を外す（写し先のファイルには触れない）。</summary>

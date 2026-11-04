@@ -861,9 +861,15 @@ public sealed class PlaybackTests : IDisposable
         var factory = new CountingFactory(new FakeFactory());
         var (_, shell, _) = DemoShell(factory);
         shell.SelectedNav = shell.NavItems.Single(n => n.Label == "動画");
-        shell.AutoNextWork = on;
+        shell.AutoNextWork = false;
         await shell.OpenCommand.ExecuteAsync(Row(shell, "架空アニメ - 01"));
         var first = shell.Player!;
+        Assert.False(first.AutoNextWork);
+        // v0.65.0: 設定の「再生」カードをなくし、再生バーの「自動で次へ」で切り替える（画面全体の設定と同じ値）
+        if (on)
+            first.ToggleAutoNextWorkCommand.Execute(null);
+        Assert.Equal(on, shell.AutoNextWork);
+        Assert.Equal(on, new ViewSettingsStore(_temp.Combine("data", "settings.json")).Load().AutoNextWork);
 
         ((FakePlayer)factory.Created[^1].Inner).Finish();
         if (on)
@@ -871,6 +877,7 @@ public sealed class PlaybackTests : IDisposable
             await WaitUntil(() => !ReferenceEquals(shell.Player, first), "次の作品");
             Assert.Contains("架空アニメ - 02", shell.Player!.Title);
             Assert.False(((FakePlayer)factory.Created[^1].Inner).IsPaused);
+            Assert.True(shell.Player.AutoNextWork); // 次の作品のバーも入のまま
         }
         else
         {
