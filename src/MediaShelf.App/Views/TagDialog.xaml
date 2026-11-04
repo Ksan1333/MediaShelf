@@ -39,9 +39,25 @@
         <DockPanel Margin="0,12,0,0">
             <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="追加" Margin="8,0,0,0" Click="OnAdd" />
             <Border CornerRadius="8" Background="{StaticResource Surface2Brush}" BorderBrush="{StaticResource AccentBrush}" BorderThickness="1">
-                <TextBox x:Name="InputBox" Margin="10,7" Background="Transparent" BorderThickness="0"
-                         Foreground="{StaticResource TextBrush}" CaretBrush="{StaticResource TextBrush}"
-                         SelectionBrush="{StaticResource AccentBrush}" TextChanged="OnInputChanged" KeyDown="OnInputKeyDown" />
+                <Grid>
+                    <!-- v0.60.0: 未入力のときの例（入れ始めると消える） -->
+                    <TextBlock Margin="12,7" IsHitTestVisible="False" Foreground="{StaticResource MutedBrush}" Text="タグを入力（例: ジャンル:SF）">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Text, ElementName=InputBox}" Value="">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                    <TextBox x:Name="InputBox" Margin="10,7" Background="Transparent" BorderThickness="0"
+                             Foreground="{StaticResource TextBrush}" CaretBrush="{StaticResource TextBrush}"
+                             AutomationProperties.Name="追加するタグ"
+                             SelectionBrush="{StaticResource AccentBrush}" TextChanged="OnInputChanged" KeyDown="OnInputKeyDown" />
+                </Grid>
             </Border>
         </DockPanel>
         <TextBlock Margin="0,6,0,0" FontSize="12" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"

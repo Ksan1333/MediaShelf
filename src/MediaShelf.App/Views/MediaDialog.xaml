@@ -47,7 +47,7 @@
             </Style>
             <Style x:Key="ChipItem" TargetType="ListBoxItem">
                 <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
-                <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+                <Setter Property="FocusVisualStyle" Value="{StaticResource AccentFocusVisual}" />
                 <Setter Property="Cursor" Value="Hand" />
                 <Setter Property="Template">
                     <Setter.Value>

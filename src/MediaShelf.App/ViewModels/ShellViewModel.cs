@@ -111,12 +111,12 @@ public sealed partial class ShellViewModel : ObservableObject
             new("", "ホーム", "", null), // v0.57.0: 続きから・最近追加・お気に入り・最近使った（ShellViewModel.Home.cs）
             new("ライブラリ", "すべて", "", _ => true),
             // v0.54.0: ここにメディアの定義（画像・動画・ドキュメント・音声・ゲーム…）を DB の並びで入れる（LoadMedia。D1: アニメは無い）
-            new("整理", "受信箱", "", w => w.IsInInbox),
-            new("整理", "要確認", "", w => w.NeedsReview || w.Kind == MediaKind.Mixed || !IsInAnyMedia(w)),
-            new("整理", "フォルダー", "", _ => true, IsFolderBrowser: true),
-            new("整理", "整理", "", null),
-            new("整理", "一括命名", "", null),
-            new("コレクション", "棚", "", null, Description: "お気に入りや、自分で作った棚（作品のまとまり）を並べる画面です（P1-4 以降）。"),
+            new("仕分け", "受信箱", "", w => w.IsInInbox),
+            new("仕分け", "要確認", "", w => w.NeedsReview || w.Kind == MediaKind.Mixed || !IsInAnyMedia(w)),
+            new("仕分け", "フォルダー", "", _ => true, IsFolderBrowser: true),
+            new("仕分け", "整理", "", null),
+            new("仕分け", "一括命名", "", null),
+            // v0.60.0: 「棚」はまだ使えないので、サイドバーから外した（できたら戻す。P1-4）
             new("コレクション", "タグ", "", null),
             new("アプリ", "ガイド", "", null),
             new("アプリ", "設定", "", null),
@@ -396,6 +396,21 @@ public sealed partial class ShellViewModel : ObservableObject
     [RelayCommand]
     private void SetSortBy(SortBy sortBy) => SortBy = sortBy;
 
+    /// <summary>
+    /// v0.60.0: 詳細（リスト）の列の見出しを押した。違う列ならその列で昇順に、同じ列なら向きを逆にする（エクスプローラーと同じ）。
+    /// </summary>
+    [RelayCommand]
+    private void SortByHeader(SortBy sortBy)
+    {
+        if (SortBy == sortBy)
+        {
+            SortDescending = !SortDescending;
+            return;
+        }
+        SortBy = sortBy;
+        SortDescending = false;
+    }
+
     [RelayCommand]
     private void SortAscending() => SortDescending = false;
 
@@ -533,6 +548,9 @@ public sealed partial class ShellViewModel : ObservableObject
     partial void OnSelectedNavChanged(NavItem value)
     {
         HideHoverPreview();
+        if (value is not { IsHome: true })
+            ClearResumeTexts(); // v0.60.0: 続きからの位置はホームのカードだけに出す
+        OnPropertyChanged(nameof(ViewerItemsText));
         OnPropertyChanged(nameof(IsHoverPreviewPage));
         OnPropertyChanged(nameof(IsFolderMode));
         OnPropertyChanged(nameof(IsGalleryPage));

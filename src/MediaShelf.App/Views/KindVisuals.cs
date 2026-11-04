@@ -8,14 +8,14 @@ namespace MediaShelf.App.Views;
 /// <summary>種類ごとの色・アイコン（Segoe Fluent Icons）。</summary>
 public static class KindVisuals
 {
+    /// <summary>
+    /// 種類の印・アイコンの色。v0.60.0 から赤・橙・緑・水色をやめ、どの種類も同じ淡い灰紫にした
+    /// （ユーザー指定「強調色は紫だけ」。種類は印の文字とアイコンで見分ける）。種類の決まらない作品だけ灰色。
+    /// </summary>
     public static Color ColorOf(MediaKind kind) => kind switch
     {
-        MediaKind.Video => Color.FromRgb(0xFF, 0x5C, 0x7A),
-        MediaKind.Manga => Color.FromRgb(0xFF, 0xB5, 0x47),
-        MediaKind.Audio => Color.FromRgb(0x2E, 0xD3, 0xA0),
-        MediaKind.Game => Color.FromRgb(0x8B, 0x6C, 0xFF),
-        MediaKind.Image => Color.FromRgb(0x33, 0xC6, 0xFF),
-        _ => Color.FromRgb(0x8C, 0x94, 0xA8),
+        MediaKind.Mixed => Color.FromRgb(0x8C, 0x94, 0xA8),
+        _ => Color.FromRgb(0xC9, 0xC5, 0xD9),
     };
 
     public static string GlyphOf(MediaKind kind) => kind switch

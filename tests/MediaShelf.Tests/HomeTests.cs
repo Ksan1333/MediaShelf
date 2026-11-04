@@ -123,6 +123,51 @@ public sealed class HomeTests : IDisposable
         Assert.Equal([manga], shell.SelectedWorks);
     });
 
+    /// <summary>v0.60.0: 続きからのカードに、どこまで進んだかを出す。ホームを離れたら消す（ほかの一覧には出さない）。</summary>
+    [Fact]
+    public void Home_ResumeCards_ShowHowFarYouGot_OnlyOnTheHomePage() => UiThread.Run(async () =>
+    {
+        Library();
+        _library.SaveProgress(Work("架空の動画"), 0, 754_000);
+        _library.SaveProgress(Work("架空のまんが"), 12, null);
+        var shell = Shell();
+
+        shell.ShowHome();
+        await shell.WhenHomeLoaded();
+
+        var resume = shell.HomeSections.Single(s => s.Title == "続きから").Works;
+        Assert.Equal("12:34 から", resume.Single(w => w.Title == "架空の動画").ResumeText);
+        Assert.Equal("13 ページ目 から", resume.Single(w => w.Title == "架空のまんが").ResumeText);
+
+        shell.SelectedNav = shell.NavItems.First(n => n.Label == "すべて");
+        Assert.All(resume, w => Assert.Equal("", w.ResumeText));
+    });
+
+    /// <summary>v0.60.0: 見出し「仕分け」（「整理」の下の「整理」をやめた）。準備中の「棚」は出さない。</summary>
+    [Fact]
+    public void Sidebar_HasNoDuplicateSectionName_AndNoUnfinishedShelf() => UiThread.Run(() =>
+    {
+        var items = Shell().NavItems;
+        Assert.DoesNotContain(items, n => n.Label == "棚");
+        Assert.DoesNotContain(items, n => n.Section == n.Label);
+        Assert.Equal(["受信箱", "要確認", "フォルダー", "整理", "一括命名"], items.Where(n => n.Section == "仕分け").Select(n => n.Label));
+        return Task.CompletedTask;
+    });
+
+    /// <summary>v0.60.0: 詳細（リスト）の見出しを押すとその列で並べ替え、同じ列をもう一度押すと向きが逆になる。</summary>
+    [Fact]
+    public void HeaderClick_SortsByThatColumn_AndTogglesDirection() => UiThread.Run(() =>
+    {
+        var shell = Shell();
+        shell.SortByHeaderCommand.Execute(SortBy.Size);
+        Assert.Equal((SortBy.Size, false), (shell.SortBy, shell.SortDescending));
+        shell.SortByHeaderCommand.Execute(SortBy.Size);
+        Assert.Equal((SortBy.Size, true), (shell.SortBy, shell.SortDescending));
+        shell.SortByHeaderCommand.Execute(SortBy.Name);
+        Assert.Equal((SortBy.Name, false), (shell.SortBy, shell.SortDescending));
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public void Home_ShowsHiddenMediaWorks_OnceTheMediaIsShown() => UiThread.Run(async () =>
     {

@@ -25,6 +25,17 @@ public sealed partial class ShellViewModel
     /// <summary>1 段に並べる作品の数。</summary>
     public const int HomeLimit = 12;
 
+    /// <summary>ホームの「続きから」に出した行（作り直すときに位置の言葉を消す）。</summary>
+    private IReadOnlyList<WorkRow> _resumeRows = [];
+
+    /// <summary>続きからの位置の言葉を消す（ホームを離れたとき・作り直すとき）。</summary>
+    private void ClearResumeTexts()
+    {
+        foreach (var row in _resumeRows)
+            row.ResumeText = "";
+        _resumeRows = [];
+    }
+
     private IReadOnlyList<WorkActivity> _activity = [];
 
     private int _homeLoad;
@@ -88,11 +99,19 @@ public sealed partial class ShellViewModel
             .Where(p => p.Work is not null && IsInShownMedia(p.Work))
             .ToList();
         // 続きから: 途中まで見た動画・音声・本（1 枚の画像・ゲームは「最近使った」だけ）
-        var resume = used
+        var resumePairs = used
             .Where(p => p.Activity.IsInProgress && p.Work!.Kind != MediaKind.Game && !IsImageFile(p.Work))
             .Take(HomeLimit)
-            .Select(p => RowFor(p.Work!))
             .ToList();
+        // v0.60.0: 続きからのカードに、どこまで進んだかを出す（前に出した作品の分は消す）
+        ClearResumeTexts();
+        var resume = resumePairs.Select(p =>
+        {
+            var row = RowFor(p.Work!);
+            row.ResumeText = WorkRow.FormatResume(p.Work!.Kind, p.Activity.Page, p.Activity.PositionMs);
+            return row;
+        }).ToList();
+        _resumeRows = resume;
         var recentUsed = used
             .Where(p => !resume.Any(r => r.Work.Id == p.Work!.Id))
             .Take(HomeLimit)

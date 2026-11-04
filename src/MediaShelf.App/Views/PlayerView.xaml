@@ -12,6 +12,7 @@
             </ResourceDictionary.MergedDictionaries>
             <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
             <Style x:Key="IconButton" TargetType="Button" BasedOn="{StaticResource GhostButton}">
+                <Setter Property="AutomationProperties.Name" Value="{Binding ToolTip, RelativeSource={RelativeSource Self}}" />
                 <Setter Property="FontFamily" Value="{StaticResource IconFont}" />
                 <Setter Property="FontSize" Value="15" />
                 <Setter Property="Padding" Value="10,7" />
@@ -46,7 +47,7 @@
                     <!-- 狭いとき（並べて表示。v0.27.0）は折り返す -->
                     <WrapPanel Margin="0,6,0,0">
                         <StackPanel Orientation="Horizontal" Margin="0,0,24,4">
-                            <Button Style="{StaticResource IconButton}" Margin="0" Command="{Binding PreviousItemCommand}" Content="&#xE892;" ToolTip="前の話・先頭へ"
+                            <Button Style="{StaticResource IconButton}" Margin="0" Command="{Binding PreviousItemCommand}" Content="&#xE892;" ToolTip="この作品の前の話（再生の途中なら先頭へ）"
                                     Visibility="{Binding HasManyItems, Converter={StaticResource BoolToVisibility}}" />
                             <Button Style="{StaticResource TextButton}" Command="{Binding SeekBackwardCommand}" Content="−10秒" ToolTip="10 秒戻る（←）" />
                             <Button Command="{Binding TogglePauseCommand}" ToolTip="再生 / 一時停止（Space）" Width="44">
@@ -65,9 +66,9 @@
                                 </Button.Style>
                             </Button>
                             <Button Style="{StaticResource TextButton}" Command="{Binding SeekForwardCommand}" Content="+10秒" ToolTip="10 秒進む（→）" />
-                            <Button Style="{StaticResource IconButton}" Command="{Binding NextItemCommand}" Content="&#xE893;" ToolTip="次の話"
+                            <Button Style="{StaticResource IconButton}" Command="{Binding NextItemCommand}" Content="&#xE893;" ToolTip="この作品の次の話"
                                     Visibility="{Binding HasManyItems, Converter={StaticResource BoolToVisibility}}" />
-                            <Button Style="{StaticResource TextButton}" Click="OnItemsClick" Content="一覧" ToolTip="作品の中の動画・音声を選んで再生する"
+                            <Button Style="{StaticResource TextButton}" Click="OnItemsClick" Content="話の一覧" ToolTip="この作品の中の動画を選んで再生する"
                                     Visibility="{Binding HasManyItems, Converter={StaticResource BoolToVisibility}}" />
                             <StackPanel Orientation="Horizontal" Margin="12,0,0,0" Visibility="{Binding HasChapters,Converter={StaticResource BoolToVisibility}}">
                                 <Button Style="{StaticResource TextButton}" Command="{Binding PreviousChapterCommand}" Content="前のチャプター" ToolTip="PageUp" />

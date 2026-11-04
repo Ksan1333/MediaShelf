@@ -31,6 +31,7 @@ public partial class ShellView : UserControl
             {
                 shell.PropertyChanged += OnShellChanged;
                 shell.ClickPreviewRequested += OnClickPreview;
+                UpdateSortHeaders(shell);
                 shell.VideoWindow = _videoWindow;
             }
         };
@@ -38,11 +39,63 @@ public partial class ShellView : UserControl
 
     private nint _videoWindow;
 
+    /// <summary>v0.60.0: 詳細（リスト）の見出しと並べ替えの対応。ここにない列（作者・タグなど）は押しても並べ替えない。</summary>
+    private static readonly (string Header, Services.SortBy Sort)[] SortableColumns =
+        [("種類", Services.SortBy.Kind), ("タイトル", Services.SortBy.Name), ("日付", Services.SortBy.Date), ("容量", Services.SortBy.Size)];
+
+    /// <summary>上の「並べ替え」ボタン: 一覧の右クリックと同じメニュー（表示・並べ替え・グループ）をボタンの下に出す。</summary>
+    private void OnViewMenuClick(object sender, RoutedEventArgs e)
+    {
+        if (FindResource("GalleryMenu") is not ContextMenu menu || sender is not Button button)
+            return;
+        menu.PlacementTarget = button;
+        menu.Placement = PlacementMode.Bottom;
+        menu.DataContext = DataContext;
+        menu.Closed += Reset;
+        menu.IsOpen = true;
+
+        // 閉じたら右クリックのときの出し方（マウスの位置）に戻す
+        void Reset(object? s, RoutedEventArgs a)
+        {
+            menu.Closed -= Reset;
+            menu.Placement = PlacementMode.MousePoint;
+            menu.ClearValue(ContextMenu.PlacementTargetProperty);
+        }
+    }
+
+    /// <summary>列の見出しを押した: その列で並べ替える（同じ列なら向きを逆に）。</summary>
+    private void OnGridHeaderClick(object sender, RoutedEventArgs e)
+    {
+        if (e.OriginalSource is not GridViewColumnHeader { Column: { } column } || DataContext is not ShellViewModel shell)
+            return;
+        var name = HeaderName(column);
+        foreach (var (header, sort) in SortableColumns)
+        {
+            if (header == name)
+                shell.SortByHeaderCommand.Execute(sort);
+        }
+    }
+
+    private static string HeaderName(GridViewColumn column) => (column.Header as string ?? "").TrimEnd(' ', '▲', '▼');
+
+    /// <summary>並べ替えている列の見出しに ▲（昇順）／▼（降順）を付ける。</summary>
+    private void UpdateSortHeaders(ShellViewModel shell)
+    {
+        foreach (var column in WorkGrid.Columns)
+        {
+            var name = HeaderName(column);
+            var sorted = SortableColumns.Any(c => c.Header == name && c.Sort == shell.SortBy);
+            column.Header = sorted ? $"{name} {(shell.SortDescending ? "▼" : "▲")}" : name;
+        }
+    }
+
     /// <summary>ビューア・動画のプレイヤーを閉じたら全画面を戻す。</summary>
     private void OnShellChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
         if (sender is not ShellViewModel shell)
             return;
+        if (e.PropertyName is nameof(ShellViewModel.SortBy) or nameof(ShellViewModel.SortDescending))
+            UpdateSortHeaders(shell);
         if (e.PropertyName == nameof(ShellViewModel.IsVideoOpen))
             UpdateVideoArea();
         if (e.PropertyName == nameof(ShellViewModel.SelectedGuideChapter))
@@ -101,6 +154,14 @@ public partial class ShellView : UserControl
             return;
         }
         var typing = Keyboard.FocusedElement is TextBoxBase;
+        // v0.60.0: Ctrl+F で一覧の検索欄へ（タグの画面ではタグの検索欄）
+        if (key == Key.F && Keyboard.Modifiers == ModifierKeys.Control && (shell.IsGalleryPage ? GallerySearchBox : shell.IsTagsPage ? TagSearchBox : null) is { } box)
+        {
+            box.Focus();
+            box.SelectAll();
+            e.Handled = true;
+            return;
+        }
         var folder = shell.IsFolderMode;
         var inbox = shell.IsInboxPage && !typing && shell.SelectedWork is not null;
         // 受信箱の 1〜9（テンキーも）: 移動先プリセットで移動の計画に積む（P3-2）。Shift＋番号ですぐ移す（P4-1。設定で逆にできる）
