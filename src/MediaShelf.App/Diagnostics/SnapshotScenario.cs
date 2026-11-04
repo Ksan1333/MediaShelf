@@ -36,6 +36,8 @@ public static class SnapshotScenario
                 // フォルダー設定の見本（§5.1）: CG 集は R18（ぼかしの見本）、ゲームは保管
                 library.SetFolderSetting(new FolderSetting(added.Root!.Id, @"60_picture\架空のCG集", null, AgeRating.R18));
                 library.SetFolderSetting(new FolderSetting(added.Root.Id, "50_game", FolderHandling.Keep, null));
+                if (options.Page == "設定") // v0.61.0: 設定の「受信箱にするフォルダー」の見本
+                    library.SetFolderSetting(new FolderSetting(added.Root.Id, "70_youtube", FolderHandling.Inbox, null));
                 // 受信箱の見本（§5.10）: 受信箱の画面を描くときだけ、YouTube と動画のフォルダーを受信箱にする
                 if (options.Page is "受信箱" or "整理")
                 {
@@ -188,7 +190,7 @@ public static class SnapshotScenario
             {
                 "rename" => new SnapshotDialogs("星見サークル; 夜明けの記録 完全版"),
                 "rename-error" => new SnapshotDialogs("ABC-123 架空の品番作品 (1)"), // 同じフォルダーにある名前（上書きしない）
-                "delete" or "tags" or "game-exe" or "zip-extract" or "revert-name" or "setup" or "practice" or "practice-structure" or "practice-keep" or "plan-practice" or "media" or "media-builtin" or "ai-prompt" => new SnapshotDialogs(null),
+                "delete" or "tags" or "game-exe" or "zip-extract" or "revert-name" or "setup" or "practice" or "practice-structure" or "practice-keep" or "plan-practice" or "media" or "media-builtin" or "media-video" or "ai-prompt" => new SnapshotDialogs(null),
                 "practice-done" => new SnapshotDialogs(null) { PreparePractice = PracticeAllSteps }, // 受信箱の練習を 4 段とも済ませた見本（v0.43.0。v0.45.0 から章ごと）
                 "plan-practice-stopped" => new SnapshotDialogs(null) { PreparePlanPractice = p => { foreach (var key in new[] { 1, 2, 3 }) p.PlanCommand.Execute(key); } }, // 3 件を積み、1 件が止められた見本
                 "plan-practice-done" => new SnapshotDialogs(null) { PreparePlanPractice = PlanPracticeAllSteps }, // 整理の練習を 3 段とも済ませた見本（v0.45.0）
@@ -295,6 +297,8 @@ public static class SnapshotScenario
             shell.LoadAllThumbnails();
             if (options.Demo)
                 shell.StatusText = "デモ: 架空のライブラリを表示しています";
+            if (options.Dialog == "naming-advanced")
+                shell.ShowNamingAdvanced = true; // v0.61.0: 一括命名の画面の「細かい設定」を開いた見本
             if (options.Dialog == "activities")
             {
                 // v0.54.0: 走査と AI のタグが同時に進んでいる見本（作業ごとに別の欄）
@@ -555,6 +559,7 @@ public static class SnapshotScenario
             "practice-keep" => Run(shell.OpenPracticeCommand, "保管"),
             "media" => Run(shell.EditMediaCommand, shell.MediaRows.FirstOrDefault(r => r.Name == "CG") ?? shell.MediaRows[1]), // v0.55.0: 自分のメディア（対象フォルダー・拡張子・まとめ方）
             "media-builtin" => Run(shell.EditMediaCommand, shell.MediaRows.First(r => r.Name == "画像")), // v0.55.1: 基本メディア（開き方は変えられない・まとめ方なし）
+            "media-video" => Run(shell.EditMediaCommand, shell.MediaRows.First(r => r.Name == "動画")), // v0.61.0: 名前の形（一括命名）
             // v0.56.0: AI 生成画像の生成の情報（架空のプロンプト。本物の画像は読まない）
             "ai-prompt" => ShowSampleAiPrompt(dialogs),
             "plan-practice" or "plan-practice-stopped" or "plan-practice-done" => Run(shell.OpenPracticeCommand, "整理"),

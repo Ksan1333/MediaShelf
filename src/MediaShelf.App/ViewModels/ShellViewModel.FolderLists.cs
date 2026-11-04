@@ -1,0 +1,87 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using MediaShelf.Core.Catalog;
+using MediaShelf.Core.Model;
+
+namespace MediaShelf.App.ViewModels;
+
+/// <summary>設定の「受信箱のフォルダー」「R18 のフォルダー」の 1 行（v0.61.0）。Text は「ルートの名前\相対パス」。</summary>
+public sealed record FolderListRow(MediaFolder Folder, string Text);
+
+/// <summary>
+/// v0.61.0: 設定で、扱いを「受信箱」にするフォルダーと、既定の年齢区分を R18 にするフォルダーを選ぶ。
+/// フォルダー画面の右クリック（扱い・既定の年齢区分）と同じ設定を書く（中のフォルダー・作品が受け継ぐ）。ファイルには触れない。
+/// </summary>
+public partial class ShellViewModel
+{
+    [ObservableProperty]
+    private IReadOnlyList<FolderListRow> _inboxFolderRows = [];
+
+    [ObservableProperty]
+    private IReadOnlyList<FolderListRow> _r18FolderRows = [];
+
+    public bool HasNoInboxFolderRows => InboxFolderRows.Count == 0;
+
+    public bool HasNoR18FolderRows => R18FolderRows.Count == 0;
+
+    partial void OnInboxFolderRowsChanged(IReadOnlyList<FolderListRow> value) => OnPropertyChanged(nameof(HasNoInboxFolderRows));
+
+    partial void OnR18FolderRowsChanged(IReadOnlyList<FolderListRow> value) => OnPropertyChanged(nameof(HasNoR18FolderRows));
+
+    /// <summary>読み込んだフォルダー設定から 2 つの一覧を作る（外したルートのものは出さない）。</summary>
+    private void RefreshFolderListRows()
+    {
+        var known = _roots.Select(r => r.Root.Id).ToHashSet();
+        List<FolderListRow> Rows(Func<FolderSetting, bool> match) => _policies.All
+            .Where(s => known.Contains(s.RootId) && match(s))
+            .Select(s => new MediaFolder(s.RootId, s.RelativePath))
+            .Select(f => new FolderListRow(f, DescribeMediaFolder(f)))
+            .OrderBy(r => r.Text, StringComparer.CurrentCultureIgnoreCase)
+            .ToList();
+        InboxFolderRows = Rows(s => s.Handling == FolderHandling.Inbox);
+        R18FolderRows = Rows(s => s.AgeRating == AgeRating.R18);
+    }
+
+    [RelayCommand]
+    private Task AddInboxFolder() => AddFolderSettingAsync("受信箱にするフォルダーを選ぶ",
+        s => s with { Handling = FolderHandling.Inbox }, "受信箱にしました（中の新しい作品が受信箱に入ります）");
+
+    [RelayCommand]
+    private Task RemoveInboxFolder(FolderListRow? row) => ChangeFolderSettingAsync(row?.Folder,
+        s => s with { Handling = null }, "受信箱をやめました（扱いは親フォルダーに従います）");
+
+    [RelayCommand]
+    private Task AddR18Folder() => AddFolderSettingAsync("R18 にするフォルダーを選ぶ",
+        s => s with { AgeRating = AgeRating.R18 }, "既定の年齢区分を R18 にしました（中の作品に受け継がれます）");
+
+    [RelayCommand]
+    private Task RemoveR18Folder(FolderListRow? row) => ChangeFolderSettingAsync(row?.Folder,
+        s => s with { AgeRating = null }, "既定の年齢区分を親フォルダーに従うようにしました");
+
+    private async Task AddFolderSettingAsync(string title, Func<FolderSetting, FolderSetting> change, string message)
+    {
+        if (_dialogs.PickFolder(title) is not { } path)
+            return;
+        if (ToMediaFolder(path) is not { } folder)
+        {
+            StatusText = "フォルダーは、登録したフォルダー（ルート）の中から選んでください";
+            return;
+        }
+        await ChangeFolderSettingAsync(folder, change, message);
+    }
+
+    /// <summary>フォルダーに直接付けた設定を変えて読み直す（作品ごとに付けた年齢区分はそのまま）。</summary>
+    internal async Task ChangeFolderSettingAsync(MediaFolder? folder, Func<FolderSetting, FolderSetting> change, string message)
+    {
+        if (folder is null)
+            return;
+        await Task.Run(() =>
+        {
+            var own = _library.GetFolderPolicies().Own(folder.RootId, folder.RelativePath)
+                      ?? new FolderSetting(folder.RootId, folder.RelativePath, null, null);
+            _library.SetFolderSetting(change(own));
+        });
+        StatusText = $"「{DescribeMediaFolder(folder)}」: {message}";
+        await ReloadAsync();
+    }
+}

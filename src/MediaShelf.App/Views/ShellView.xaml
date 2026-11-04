@@ -1442,6 +1442,124 @@
                         </Style>
                     </StackPanel.Resources>
 
+                    <!-- メディア（v0.54.0。docs/design/media-definitions.md §5。仮 UI。細かい UI はユーザーが後日指定） -->
+                    <Border Style="{StaticResource SettingsCard}">
+                        <StackPanel>
+                            <TextBlock Text="メディア" Style="{StaticResource SettingsHeading}" />
+                            <TextBlock FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Margin="0,0,0,10" TextWrapping="Wrap"
+                                       Text="左の一覧の「ライブラリ」に出す分類です。名前・アイコン・並び順を変えられます。チェックを外すと左の一覧に出しません（作品・設定はそのまま。いつでも戻せます）。「変える…」で対象フォルダー・拡張子・まとめ方・一括命名の名前の形を選びます。1 つのファイルが複数のメディアに当てはまれば、どれにも出ます。自分で足したメディアは消せます。" />
+                            <Button Style="{StaticResource GhostButton}" HorizontalAlignment="Left" Margin="0,0,0,10" Content="＋ メディアを足す…"
+                                    Command="{Binding AddMediaCommand}" />
+                            <ItemsControl ItemsSource="{Binding MediaRows}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type vm:MediaRow}">
+                                        <DockPanel Margin="0,0,0,8">
+                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                                <Button Style="{StaticResource GhostButton}" Content="↑" ToolTip="上へ" IsEnabled="{Binding CanMoveUp}"
+                                                        Command="{Binding DataContext.MoveMediaUpCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                                                <Button Style="{StaticResource GhostButton}" Content="↓" ToolTip="下へ" Margin="6,0,0,0" IsEnabled="{Binding CanMoveDown}"
+                                                        Command="{Binding DataContext.MoveMediaDownCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                                                <Button Style="{StaticResource GhostButton}" Content="変える…" Margin="6,0,0,0"
+                                                        Command="{Binding DataContext.EditMediaCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                                                <Button Style="{StaticResource GhostButton}" Content="消す" Margin="6,0,0,0" ToolTip="自分で足したメディアを消す（作品・ファイルはそのまま）"
+                                                        Visibility="{Binding CanDelete, Converter={StaticResource BoolToVisibility}}"
+                                                        Command="{Binding DataContext.DeleteMediaCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                                            </StackPanel>
+                                            <StackPanel>
+                                                <StackPanel Orientation="Horizontal">
+                                                <CheckBox IsChecked="{Binding IsShown}" VerticalAlignment="Center" ToolTip="左の一覧に出す" />
+                                                <TextBlock Margin="6,0,0,0" Style="{StaticResource MediaGlyph}" Text="{Binding Glyph}" FontSize="16" Width="22" VerticalAlignment="Center" />
+                                                <TextBlock Margin="8,0,0,0" Text="{Binding Name}" FontSize="14" VerticalAlignment="Center" />
+                                                <TextBlock Margin="12,0,0,0" FontSize="12" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center">
+                                                    <Run Text="{Binding Origin, Mode=OneWay}" /><Run Text="  ·  開き方: " /><Run Text="{Binding OpenAsText, Mode=OneWay}" />
+                                                </TextBlock>
+                                                </StackPanel>
+                                                <TextBlock Margin="28,2,0,0" FontSize="12" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis">
+                                                    <Run Text="{Binding FolderText, Mode=OneWay}" /><Run Text="  ·  まとめ方: " /><Run Text="{Binding GroupingText, Mode=OneWay}" />
+                                                </TextBlock>
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- 受信箱と移動（§5.10。P4-1） -->
+                    <Border Style="{StaticResource SettingsCard}">
+                        <StackPanel>
+                            <TextBlock Text="受信箱と移動" Style="{StaticResource SettingsHeading}" />
+                            <TextBlock FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Margin="0,0,0,10" TextWrapping="Wrap"
+                                       Text="受信箱で番号のキー（1〜9）を押したときの動きです。Shift＋番号はその逆になります。すぐ移すときも、衝突の検査・操作の記録・別ドライブの照合は計画の実行と同じです。" />
+                            <CheckBox IsChecked="{Binding InboxMoveImmediately}" Content="1〜9 で計画に積まずにすぐ移す（Shift＋番号で計画に積む）" />
+                            <CheckBox Margin="0,8,0,0" IsChecked="{Binding ConfirmImmediateMove}" Content="すぐ移すときに確認の画面を出す（問題のある作品があるときは必ず出す）" />
+                            <!-- v0.61.0: 設定でフォルダーを選ぶ（フォルダー画面の右クリックと同じ設定。中のフォルダーも受け継ぐ） -->
+                            <TextBlock Margin="0,14,0,4" Text="受信箱にするフォルダー" FontWeight="SemiBold" />
+                            <TextBlock FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Margin="0,0,0,8" TextWrapping="Wrap" Text="新しく入った作品をここに集めて、受信箱で仕分けます。中のフォルダーも受信箱になります。" />
+                            <ItemsControl ItemsSource="{Binding InboxFolderRows}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type vm:FolderListRow}">
+                                        <DockPanel Margin="0,0,0,6">
+                                            <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="外す" CommandParameter="{Binding}"
+                                                    Command="{Binding DataContext.RemoveInboxFolderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8B7;" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                            <TextBlock Text="{Binding Text}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text}" />
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <TextBlock FontSize="13" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,6" Text="受信箱のフォルダーはまだありません。"
+                                       Visibility="{Binding HasNoInboxFolderRows, Converter={StaticResource BoolToVisibility}}" />
+                            <Button Style="{StaticResource GhostButton}" HorizontalAlignment="Left" Content="＋ フォルダーを足す…" Command="{Binding AddInboxFolderCommand}" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- 年齢区分とぼかし（§5.9） -->
+                    <Border Style="{StaticResource SettingsCard}">
+                        <StackPanel>
+                            <TextBlock Text="年齢区分とぼかし" Style="{StaticResource SettingsHeading}" />
+                            <TextBlock FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Margin="0,0,0,10" TextWrapping="Wrap"
+                                       Text="年齢区分は、フォルダー画面でフォルダーを右クリック →「既定の年齢区分」で付け、中の作品が受け継ぎます。作品ごとには作品を右クリック →「年齢区分」で変えられます。未分類の作品はぼかしません。" />
+                            <!-- v0.61.0: 設定でフォルダーを選ぶ（フォルダー画面の右クリックと同じ設定。中のフォルダーも受け継ぐ） -->
+                            <TextBlock Margin="0,14,0,4" Text="R18 にするフォルダー" FontWeight="SemiBold" />
+                            <TextBlock FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Margin="0,0,0,8" TextWrapping="Wrap" Text="このフォルダーの中の作品は、既定の年齢区分が R18 になります（作品ごとに変えた区分はそのまま）。" />
+                            <ItemsControl ItemsSource="{Binding R18FolderRows}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type vm:FolderListRow}">
+                                        <DockPanel Margin="0,0,0,6">
+                                            <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="外す" CommandParameter="{Binding}"
+                                                    Command="{Binding DataContext.RemoveR18FolderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8B7;" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                            <TextBlock Text="{Binding Text}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text}" />
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <TextBlock FontSize="13" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,6" Text="R18 のフォルダーはまだありません。"
+                                       Visibility="{Binding HasNoR18FolderRows, Converter={StaticResource BoolToVisibility}}" />
+                            <Button Style="{StaticResource GhostButton}" HorizontalAlignment="Left" Content="＋ フォルダーを足す…" Command="{Binding AddR18FolderCommand}" />
+                            <CheckBox IsChecked="{Binding BlurEnabled}" Content="年齢区分に合わせてサムネイルをぼかす" Margin="0,16,0,10" />
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="対象" Width="90" VerticalAlignment="Center" Foreground="{StaticResource SubtleTextBrush}" />
+                                <Button Style="{StaticResource ChoiceButton}" Content="R18" Command="{Binding SetBlurFromCommand}" CommandParameter="{x:Static core:AgeRating.R18}"
+                                        Tag="{Binding BlurFrom, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static core:AgeRating.R18}}" />
+                                <Button Style="{StaticResource ChoiceButton}" Content="R15 以上" Margin="8,0,0,0" Command="{Binding SetBlurFromCommand}" CommandParameter="{x:Static core:AgeRating.R15}"
+                                        Tag="{Binding BlurFrom, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static core:AgeRating.R15}}" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                <TextBlock Text="強さ" Width="90" VerticalAlignment="Center" Foreground="{StaticResource SubtleTextBrush}" />
+                                <Button Style="{StaticResource ChoiceButton}" Content="弱" Command="{Binding SetBlurStrengthCommand}" CommandParameter="{x:Static svc:BlurStrength.Weak}"
+                                        Tag="{Binding BlurStrength, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:BlurStrength.Weak}}" />
+                                <Button Style="{StaticResource ChoiceButton}" Content="中" Margin="8,0,0,0" Command="{Binding SetBlurStrengthCommand}" CommandParameter="{x:Static svc:BlurStrength.Medium}"
+                                        Tag="{Binding BlurStrength, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:BlurStrength.Medium}}" />
+                                <Button Style="{StaticResource ChoiceButton}" Content="強" Margin="8,0,0,0" Command="{Binding SetBlurStrengthCommand}" CommandParameter="{x:Static svc:BlurStrength.Strong}"
+                                        Tag="{Binding BlurStrength, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:BlurStrength.Strong}}" />
+                            </StackPanel>
+                            <CheckBox IsChecked="{Binding RevealOnHover}" Content="マウスを乗せている間は、ぼかしを外す" Margin="0,12,0,0" />
+                            <TextBlock Margin="0,10,0,0" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding BlurLabel}" />
+                        </StackPanel>
+                    </Border>
+
                     <Border Style="{StaticResource SettingsCard}">
                         <StackPanel>
                             <TextBlock Text="登録したフォルダー" Style="{StaticResource SettingsHeading}" />
@@ -1565,16 +1683,6 @@
                     <!-- AI で画像にタグ（v0.51.0。WD タガーを PC の中で動かす。ADR 0007） -->
                     <Border Style="{StaticResource SettingsCard}">
                         <StackPanel>
-                            <StackPanel.Resources>
-                                <Style x:Key="TranslateBox" TargetType="TextBox">
-                                    <Setter Property="Padding" Value="8,5" />
-                                    <Setter Property="Background" Value="{StaticResource Surface3Brush}" />
-                                    <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
-                                    <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
-                                    <Setter Property="CaretBrush" Value="{StaticResource TextBrush}" />
-                                    <Setter Property="SelectionBrush" Value="{StaticResource AccentBrush}" />
-                                </Style>
-                            </StackPanel.Resources>
                             <TextBlock Text="AI で画像にタグ" Style="{StaticResource SettingsHeading}" />
                             <TextBlock FontSize="13" TextWrapping="Wrap" Foreground="{StaticResource SubtleTextBrush}"
                                        Text="画像（GIF は 1 コマ目。写真を含む）・ドキュメント（表紙）を選んで右クリック →「AI でタグを付ける」で、画像に写っているもの（髪・服・背景など）を「AI:長い髪」のようなタグにします。読み取りはこの PC の中だけで行い、画像は外へ送りません。手で外したタグは付け直しません。" />
@@ -1597,57 +1705,6 @@
                             </StackPanel>
                             <TextBlock Margin="90,6,0,0" FontSize="13" TextWrapping="Wrap" Foreground="{StaticResource SubtleTextBrush}"
                                        Text="モデルは Hugging Face の SmilingWolf/wd-vit-tagger-v3（Apache-2.0、版を固定）を、押したときだけ取ってきます。取るのはモデルだけです。" />
-                            <TextBlock Margin="0,14,0,4" Text="日本語の訳（翻訳対応表）" Foreground="{StaticResource SubtleTextBrush}" />
-                            <TextBlock FontSize="13" TextWrapping="Wrap" Foreground="{StaticResource SubtleTextBrush}"
-                                       Text="1 行に「英語 = 日本語」（例: long_hair = ロングヘア）。アプリの表より、ここに書いた行が勝ちます。表にないタグは英語のまま付けます。訳を変えても、もう付いたタグの名前は変わりません。" />
-                            <TextBox Margin="0,8,0,0" Style="{StaticResource TranslateBox}" MinHeight="90" MaxHeight="240" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
-                                     FontFamily="Consolas, Yu Gothic UI" Text="{Binding AiTagTranslationText, UpdateSourceTrigger=PropertyChanged, Delay=400}" />
-                            <TextBlock Margin="0,6,0,0" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding AiTagTranslationSummary}" />
-                            <TextBlock Margin="0,4,0,0" FontSize="13" Foreground="{StaticResource WarningBrush}" Text="{Binding AiTagTranslationWarnings}" TextWrapping="Wrap"
-                                       Visibility="{Binding HasAiTagTranslationWarnings, Converter={StaticResource BoolToVisibility}}" />
-                        </StackPanel>
-                    </Border>
-
-                    <!-- メディア（v0.54.0。docs/design/media-definitions.md §5。仮 UI。細かい UI はユーザーが後日指定） -->
-                    <Border Style="{StaticResource SettingsCard}">
-                        <StackPanel>
-                            <TextBlock Text="メディア" Style="{StaticResource SettingsHeading}" />
-                            <TextBlock FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Margin="0,0,0,10" TextWrapping="Wrap"
-                                       Text="左の一覧の「ライブラリ」に出す分類です。名前・アイコン・並び順を変えられます。チェックを外すと左の一覧に出しません（作品・設定はそのまま。いつでも戻せます）。「変える…」で対象フォルダー・拡張子・まとめ方を選びます。1 つのファイルが複数のメディアに当てはまれば、どれにも出ます。自分で足したメディアは消せます。" />
-                            <Button Style="{StaticResource GhostButton}" HorizontalAlignment="Left" Margin="0,0,0,10" Content="＋ メディアを足す…"
-                                    Command="{Binding AddMediaCommand}" />
-                            <ItemsControl ItemsSource="{Binding MediaRows}">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate DataType="{x:Type vm:MediaRow}">
-                                        <DockPanel Margin="0,0,0,8">
-                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                                                <Button Style="{StaticResource GhostButton}" Content="↑" ToolTip="上へ" IsEnabled="{Binding CanMoveUp}"
-                                                        Command="{Binding DataContext.MoveMediaUpCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
-                                                <Button Style="{StaticResource GhostButton}" Content="↓" ToolTip="下へ" Margin="6,0,0,0" IsEnabled="{Binding CanMoveDown}"
-                                                        Command="{Binding DataContext.MoveMediaDownCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
-                                                <Button Style="{StaticResource GhostButton}" Content="変える…" Margin="6,0,0,0"
-                                                        Command="{Binding DataContext.EditMediaCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
-                                                <Button Style="{StaticResource GhostButton}" Content="消す" Margin="6,0,0,0" ToolTip="自分で足したメディアを消す（作品・ファイルはそのまま）"
-                                                        Visibility="{Binding CanDelete, Converter={StaticResource BoolToVisibility}}"
-                                                        Command="{Binding DataContext.DeleteMediaCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
-                                            </StackPanel>
-                                            <StackPanel>
-                                                <StackPanel Orientation="Horizontal">
-                                                <CheckBox IsChecked="{Binding IsShown}" VerticalAlignment="Center" ToolTip="左の一覧に出す" />
-                                                <TextBlock Margin="6,0,0,0" Style="{StaticResource MediaGlyph}" Text="{Binding Glyph}" FontSize="16" Width="22" VerticalAlignment="Center" />
-                                                <TextBlock Margin="8,0,0,0" Text="{Binding Name}" FontSize="14" VerticalAlignment="Center" />
-                                                <TextBlock Margin="12,0,0,0" FontSize="12" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center">
-                                                    <Run Text="{Binding Origin, Mode=OneWay}" /><Run Text="  ·  開き方: " /><Run Text="{Binding OpenAsText, Mode=OneWay}" />
-                                                </TextBlock>
-                                                </StackPanel>
-                                                <TextBlock Margin="28,2,0,0" FontSize="12" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis">
-                                                    <Run Text="{Binding FolderText, Mode=OneWay}" /><Run Text="  ·  まとめ方: " /><Run Text="{Binding GroupingText, Mode=OneWay}" />
-                                                </TextBlock>
-                                            </StackPanel>
-                                        </DockPanel>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
                         </StackPanel>
                     </Border>
 
@@ -1673,284 +1730,6 @@
                             </ItemsControl>
                             <Button HorizontalAlignment="Left" Style="{StaticResource GhostButton}" Content="新しい形式を作る…" Margin="0,4,0,0"
                                     Command="{Binding CreateFolderFormatCommand}" />
-                        </StackPanel>
-                    </Border>
-
-                    <!-- 年齢区分とぼかし（§5.9） -->
-                    <Border Style="{StaticResource SettingsCard}">
-                        <StackPanel>
-                            <TextBlock Text="年齢区分とぼかし" Style="{StaticResource SettingsHeading}" />
-                            <TextBlock FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Margin="0,0,0,10" TextWrapping="Wrap"
-                                       Text="年齢区分は、フォルダー画面でフォルダーを右クリック →「既定の年齢区分」で付け、中の作品が受け継ぎます。作品ごとには作品を右クリック →「年齢区分」で変えられます。未分類の作品はぼかしません。" />
-                            <CheckBox IsChecked="{Binding BlurEnabled}" Content="年齢区分に合わせてサムネイルをぼかす" Margin="0,0,0,10" />
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="対象" Width="90" VerticalAlignment="Center" Foreground="{StaticResource SubtleTextBrush}" />
-                                <Button Style="{StaticResource ChoiceButton}" Content="R18" Command="{Binding SetBlurFromCommand}" CommandParameter="{x:Static core:AgeRating.R18}"
-                                        Tag="{Binding BlurFrom, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static core:AgeRating.R18}}" />
-                                <Button Style="{StaticResource ChoiceButton}" Content="R15 以上" Margin="8,0,0,0" Command="{Binding SetBlurFromCommand}" CommandParameter="{x:Static core:AgeRating.R15}"
-                                        Tag="{Binding BlurFrom, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static core:AgeRating.R15}}" />
-                            </StackPanel>
-                            <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
-                                <TextBlock Text="強さ" Width="90" VerticalAlignment="Center" Foreground="{StaticResource SubtleTextBrush}" />
-                                <Button Style="{StaticResource ChoiceButton}" Content="弱" Command="{Binding SetBlurStrengthCommand}" CommandParameter="{x:Static svc:BlurStrength.Weak}"
-                                        Tag="{Binding BlurStrength, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:BlurStrength.Weak}}" />
-                                <Button Style="{StaticResource ChoiceButton}" Content="中" Margin="8,0,0,0" Command="{Binding SetBlurStrengthCommand}" CommandParameter="{x:Static svc:BlurStrength.Medium}"
-                                        Tag="{Binding BlurStrength, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:BlurStrength.Medium}}" />
-                                <Button Style="{StaticResource ChoiceButton}" Content="強" Margin="8,0,0,0" Command="{Binding SetBlurStrengthCommand}" CommandParameter="{x:Static svc:BlurStrength.Strong}"
-                                        Tag="{Binding BlurStrength, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:BlurStrength.Strong}}" />
-                            </StackPanel>
-                            <CheckBox IsChecked="{Binding RevealOnHover}" Content="マウスを乗せている間は、ぼかしを外す" Margin="0,12,0,0" />
-                            <TextBlock Margin="0,10,0,0" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding BlurLabel}" />
-                        </StackPanel>
-                    </Border>
-
-                    <!-- 受信箱と移動（§5.10。P4-1） -->
-                    <Border Style="{StaticResource SettingsCard}">
-                        <StackPanel>
-                            <TextBlock Text="受信箱と移動" Style="{StaticResource SettingsHeading}" />
-                            <TextBlock FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Margin="0,0,0,10" TextWrapping="Wrap"
-                                       Text="受信箱で番号のキー（1〜9）を押したときの動きです。Shift＋番号はその逆になります。すぐ移すときも、衝突の検査・操作の記録・別ドライブの照合は計画の実行と同じです。" />
-                            <CheckBox IsChecked="{Binding InboxMoveImmediately}" Content="1〜9 で計画に積まずにすぐ移す（Shift＋番号で計画に積む）" />
-                            <CheckBox Margin="0,8,0,0" IsChecked="{Binding ConfirmImmediateMove}" Content="すぐ移すときに確認の画面を出す（問題のある作品があるときは必ず出す）" />
-                        </StackPanel>
-                    </Border>
-
-                    <!-- 命名規則（§2.4。一括命名の媒体別テンプレート） -->
-                    <Border Style="{StaticResource SettingsCard}">
-                        <StackPanel>
-                            <TextBlock Text="命名規則（一括命名）" Style="{StaticResource SettingsHeading}" />
-                            <TextBlock FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Margin="0,0,0,6" TextWrapping="Wrap"
-                                       Text="一括命名で作る名前の形を媒体ごとに決めます。{作者} などの部分は名前から読み取った値に置き換わります。&lt; &gt; で囲んだところは、中の部分が読み取れないときだけ省きます。囲んでいない部分が読み取れない作品は「要相談」になります。空にすると、その種類は名前を変えません。拡張子は変えません。" />
-                            <TextBlock FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Margin="0,0,0,12" TextWrapping="Wrap"
-                                       Text="{Binding NamingTokenHelp}" />
-                            <ItemsControl ItemsSource="{Binding NamingRuleRows}">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate DataType="{x:Type vm:NamingRuleRow}">
-                                        <Grid Margin="0,0,0,12">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="150" />
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <StackPanel VerticalAlignment="Top" Margin="0,6,12,0">
-                                                <TextBlock Text="{Binding Label}" FontWeight="SemiBold" />
-                                                <TextBlock Text="{Binding Description}" FontSize="11" Foreground="{StaticResource SubtleTextBrush}" TextWrapping="Wrap" />
-                                            </StackPanel>
-                                            <StackPanel Grid.Column="1">
-                                                <Border CornerRadius="8" Background="{StaticResource Surface2Brush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
-                                                    <TextBox Margin="10,6" Background="Transparent" BorderThickness="0" FontFamily="Consolas, Yu Gothic UI"
-                                                             Foreground="{StaticResource TextBrush}" CaretBrush="{StaticResource TextBrush}" SelectionBrush="{StaticResource AccentBrush}"
-                                                             Text="{Binding Template, UpdateSourceTrigger=PropertyChanged, Delay=400}" />
-                                                </Border>
-                                                <TextBlock Margin="2,4,0,0" FontSize="13" Foreground="{StaticResource Accent2Brush}" TextTrimming="CharacterEllipsis">
-                                                    <Run Text="例: " /><Run Text="{Binding Example, Mode=OneWay}" />
-                                                </TextBlock>
-                                                <TextBlock Margin="2,2,0,0" FontSize="13" Foreground="{StaticResource DangerBrush}" TextWrapping="Wrap" Text="{Binding Error}"
-                                                           Visibility="{Binding HasError, Converter={StaticResource BoolToVisibility}}" />
-                                                <TextBlock Margin="2,2,0,0" FontSize="13" Foreground="{StaticResource WarningBrush}" TextWrapping="Wrap" Text="{Binding Warning}"
-                                                           Visibility="{Binding HasWarning, Converter={StaticResource BoolToVisibility}}" />
-                                                <TextBlock Margin="2,2,0,0" FontSize="11" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding DefaultText}" />
-                                            </StackPanel>
-                                            <Button Grid.Column="2" Margin="10,2,0,0" VerticalAlignment="Top" Style="{StaticResource GhostButton}" Content="既定に戻す"
-                                                    Command="{Binding ResetCommand}" />
-                                        </Grid>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-
-                            <!-- 自分の規則（v0.25.0。仮 UI）: 媒体別の規則より先に、上から順に当てはめる -->
-                            <DockPanel Margin="0,10,0,4">
-                                <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="＋ 規則を足す" Command="{Binding AddCustomNamingRuleCommand}" />
-                                <TextBlock Text="自分の規則" FontWeight="SemiBold" VerticalAlignment="Center" />
-                            </DockPanel>
-                            <TextBlock FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Margin="0,0,0,10" TextWrapping="Wrap"
-                                       Text="決まった形でない名前のための規則です。上の媒体別の規則より先に、上から順に当てはめ、最初に合った規則を使います。「今の名前の形」に {作者}_{タイトル} のように書くと、その位置の文字を部分として読みます（{_} は何でもよい部分。空なら形を問いません）。拡張子・フォルダー・名前に含まれる文字で対象を絞れます（空なら問いません）。書き方が正しくない規則は当てはめません。" />
-                            <ItemsControl ItemsSource="{Binding CustomNamingRuleRows}">
-                                <ItemsControl.Resources>
-                                    <Style x:Key="RuleBox" TargetType="TextBox">
-                                        <Setter Property="Margin" Value="0,0,0,6" />
-                                        <Setter Property="Padding" Value="8,5" />
-                                        <Setter Property="Background" Value="{StaticResource Surface3Brush}" />
-                                        <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
-                                        <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
-                                        <Setter Property="CaretBrush" Value="{StaticResource TextBrush}" />
-                                        <Setter Property="SelectionBrush" Value="{StaticResource AccentBrush}" />
-                                        <Setter Property="FontFamily" Value="Consolas, Yu Gothic UI" />
-                                    </Style>
-                                    <Style x:Key="RuleLabel" TargetType="TextBlock">
-                                        <Setter Property="Margin" Value="0,5,10,0" />
-                                        <Setter Property="FontSize" Value="12" />
-                                        <Setter Property="Foreground" Value="{StaticResource SubtleTextBrush}" />
-                                    </Style>
-                                </ItemsControl.Resources>
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate DataType="{x:Type vm:CustomNamingRuleRow}">
-                                        <Border Margin="0,0,0,10" Padding="12,10" CornerRadius="8" Background="{StaticResource Surface2Brush}"
-                                                BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
-                                            <Grid>
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="140" />
-                                                    <ColumnDefinition Width="*" />
-                                                    <ColumnDefinition Width="Auto" />
-                                                </Grid.ColumnDefinitions>
-                                                <Grid.RowDefinitions>
-                                                    <RowDefinition Height="Auto" />
-                                                    <RowDefinition Height="Auto" />
-                                                    <RowDefinition Height="Auto" />
-                                                    <RowDefinition Height="Auto" />
-                                                    <RowDefinition Height="Auto" />
-                                                    <RowDefinition Height="Auto" />
-                                                    <RowDefinition Height="Auto" />
-                                                    <RowDefinition Height="Auto" />
-                                                    <RowDefinition Height="Auto" />
-                                                </Grid.RowDefinitions>
-                                                <TextBlock Style="{StaticResource RuleLabel}" Text="規則の名前" />
-                                                <TextBox Grid.Column="1" Style="{StaticResource RuleBox}" FontFamily="{StaticResource UiFont}"
-                                                         Text="{Binding Name, UpdateSourceTrigger=PropertyChanged, Delay=400}" />
-                                                <StackPanel Grid.Column="2" Grid.RowSpan="2" Margin="10,0,0,0" Orientation="Horizontal" VerticalAlignment="Top">
-                                                    <Button Style="{StaticResource GhostButton}" Content="↑" ToolTip="上へ（先に当てはめる）" CommandParameter="{Binding}"
-                                                            Command="{Binding DataContext.MoveCustomNamingRuleUpCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
-                                                    <Button Margin="4,0,0,0" Style="{StaticResource GhostButton}" Content="↓" ToolTip="下へ" CommandParameter="{Binding}"
-                                                            Command="{Binding DataContext.MoveCustomNamingRuleDownCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
-                                                    <Button Margin="4,0,0,0" Style="{StaticResource GhostButton}" Content="削除" CommandParameter="{Binding}"
-                                                            Command="{Binding DataContext.RemoveCustomNamingRuleCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
-                                                </StackPanel>
-                                                <TextBlock Grid.Row="1" Style="{StaticResource RuleLabel}" Text="対象" />
-                                                <Button Grid.Row="1" Grid.Column="1" Margin="0,0,0,6" HorizontalAlignment="Left" Style="{StaticResource FilterButton}"
-                                                        Click="OnRowDropDownClick">
-                                                    <Button.ContextMenu>
-                                                        <ContextMenu Style="{StaticResource DarkContextMenu}" ItemsSource="{Binding MediaOptions}">
-                                                            <ContextMenu.ItemContainerStyle>
-                                                                <Style TargetType="MenuItem" BasedOn="{StaticResource DarkMenuItem}">
-                                                                    <Setter Property="Header" Value="{Binding Label}" />
-                                                                    <Setter Property="Command" Value="{Binding DataContext.SetMediaCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                                                                    <Setter Property="CommandParameter" Value="{Binding Key}" />
-                                                                </Style>
-                                                            </ContextMenu.ItemContainerStyle>
-                                                        </ContextMenu>
-                                                    </Button.ContextMenu>
-                                                    <TextBlock><Run Text="{Binding MediaLabel, Mode=OneWay}" /><Run Text=" ▾" /></TextBlock>
-                                                </Button>
-                                                <TextBlock Grid.Row="2" Style="{StaticResource RuleLabel}" Text="拡張子" />
-                                                <TextBox Grid.Row="2" Grid.Column="1" Style="{StaticResource RuleBox}" ToolTip="例: mp3 flac（空白・カンマ区切り。空ならすべて）"
-                                                         Text="{Binding Extensions, UpdateSourceTrigger=PropertyChanged, Delay=400}" />
-                                                <TextBlock Grid.Row="3" Style="{StaticResource RuleLabel}" Text="フォルダーに含む" />
-                                                <TextBox Grid.Row="3" Grid.Column="1" Style="{StaticResource RuleBox}" ToolTip="入っているフォルダーのパスに含まれる文字（空なら問わない）"
-                                                         Text="{Binding FolderContains, UpdateSourceTrigger=PropertyChanged, Delay=400}" />
-                                                <TextBlock Grid.Row="4" Style="{StaticResource RuleLabel}" Text="名前に含む" />
-                                                <TextBox Grid.Row="4" Grid.Column="1" Style="{StaticResource RuleBox}" ToolTip="今の名前に含まれる文字（空なら問わない）"
-                                                         Text="{Binding NameContains, UpdateSourceTrigger=PropertyChanged, Delay=400}" />
-                                                <TextBlock Grid.Row="5" Style="{StaticResource RuleLabel}" Text="今の名前の形" />
-                                                <TextBox Grid.Row="5" Grid.Column="1" Style="{StaticResource RuleBox}" ToolTip="例: {作者}_{タイトル}_{_}（空なら形を問わない）"
-                                                         Text="{Binding Pattern, UpdateSourceTrigger=PropertyChanged, Delay=400}" />
-                                                <TextBlock Grid.Row="6" Style="{StaticResource RuleLabel}" Text="新しい名前の形" />
-                                                <TextBox Grid.Row="6" Grid.Column="1" Style="{StaticResource RuleBox}" ToolTip="例: {作者} - {タイトル}（空なら名前を変えない）"
-                                                         Text="{Binding Template, UpdateSourceTrigger=PropertyChanged, Delay=400}" />
-                                                <TextBlock Grid.Row="7" Style="{StaticResource RuleLabel}" Text="試しの名前" />
-                                                <TextBox Grid.Row="7" Grid.Column="1" Style="{StaticResource RuleBox}" ToolTip="ここに今の名前の例を入れると、下に新しい名前が出ます"
-                                                         Text="{Binding Sample, UpdateSourceTrigger=PropertyChanged, Delay=400}" />
-                                                <StackPanel Grid.Row="8" Grid.Column="1">
-                                                    <TextBlock FontSize="13" Foreground="{StaticResource Accent2Brush}" TextTrimming="CharacterEllipsis">
-                                                        <Run Text="→ " /><Run Text="{Binding Trial, Mode=OneWay}" />
-                                                    </TextBlock>
-                                                    <TextBlock Margin="0,2,0,0" FontSize="13" Foreground="{StaticResource DangerBrush}" TextWrapping="Wrap" Text="{Binding Error}"
-                                                               Visibility="{Binding HasError, Converter={StaticResource BoolToVisibility}}" />
-                                                    <TextBlock Margin="0,2,0,0" FontSize="13" Foreground="{StaticResource WarningBrush}" TextWrapping="Wrap" Text="{Binding Warning}"
-                                                               Visibility="{Binding HasWarning, Converter={StaticResource BoolToVisibility}}" />
-                                                    <TextBlock Margin="0,2,0,0" FontSize="11" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding MatchText}" />
-                                                </StackPanel>
-                                            </Grid>
-                                        </Border>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                            <TextBlock FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="自分の規則はまだありません。"
-                                       Visibility="{Binding HasNoCustomNamingRules, Converter={StaticResource BoolToVisibility}}" />
-                        </StackPanel>
-                    </Border>
-
-                    <!-- 翻訳（v0.26.0。仮 UI）: 翻訳辞書と、PC の中のローカル AI（Ollama / LM Studio）。外部の翻訳サービスには送らない -->
-                    <Border Style="{StaticResource SettingsCard}">
-                        <StackPanel>
-                            <StackPanel.Resources>
-                                <Style x:Key="TranslateBox" TargetType="TextBox">
-                                    <Setter Property="Padding" Value="8,5" />
-                                    <Setter Property="Background" Value="{StaticResource Surface3Brush}" />
-                                    <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
-                                    <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
-                                    <Setter Property="CaretBrush" Value="{StaticResource TextBrush}" />
-                                    <Setter Property="SelectionBrush" Value="{StaticResource AccentBrush}" />
-                                </Style>
-                            </StackPanel.Resources>
-                            <TextBlock Text="翻訳（外国語のタイトル）" Style="{StaticResource SettingsHeading}" />
-                            <TextBlock FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Margin="0,0,0,10" TextWrapping="Wrap"
-                                       Text="一括命名で「外国語のタイトルを訳す」を入れると、{タイトル} が訳になります（{原題} は元のタイトル）。まず翻訳辞書で置き換え、残った外国語は、一括命名の「AI で訳す」を押したときだけ、この PC の中で動くローカル AI に送って訳し、覚えます。名前を PC の外には送りません。" />
-                            <TextBlock Text="翻訳辞書" FontWeight="SemiBold" />
-                            <TextBlock FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Margin="0,2,0,6" TextWrapping="Wrap"
-                                       Text="1 行に 1 つ「元 = 訳」（例: Summer Vacation = 夏休み）。大文字・小文字は問わず、長い語から置き換えます。# から後はメモ。" />
-                            <TextBox Style="{StaticResource TranslateBox}" FontFamily="Consolas, Yu Gothic UI" AcceptsReturn="True" TextWrapping="Wrap"
-                                     MinHeight="90" MaxHeight="240" VerticalScrollBarVisibility="Auto"
-                                     Text="{Binding TranslationDictionaryText, UpdateSourceTrigger=PropertyChanged, Delay=600}" />
-                            <TextBlock Margin="0,4,0,0" FontSize="13" Foreground="{StaticResource WarningBrush}" TextWrapping="Wrap" Text="{Binding TranslationDictionaryWarnings}"
-                                       Visibility="{Binding HasTranslationDictionaryWarnings, Converter={StaticResource BoolToVisibility}}" />
-                            <TextBlock Margin="0,4,0,0" FontSize="11" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding TranslationDictionarySummary}" />
-
-                            <TextBlock Margin="0,16,0,0" Text="ローカル AI" FontWeight="SemiBold" />
-                            <TextBlock FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Margin="0,2,0,6" TextWrapping="Wrap"
-                                       Text="Ollama または LM Studio を自分で入れて起動しておきます。つなぎ先はこの PC（localhost / 127.0.0.1）だけです。" />
-                            <WrapPanel>
-                                <Button Style="{StaticResource FilterButton}" Content="Ollama" Command="{Binding SetAiKindCommand}" CommandParameter="Ollama" />
-                                <Button Margin="6,0,0,0" Style="{StaticResource FilterButton}" Content="LM Studio" Command="{Binding SetAiKindCommand}" CommandParameter="LmStudio" />
-                                <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" FontSize="13" Foreground="{StaticResource Accent2Brush}" Text="使う: Ollama"
-                                           Visibility="{Binding IsAiOllama, Converter={StaticResource BoolToVisibility}}" />
-                                <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" FontSize="13" Foreground="{StaticResource Accent2Brush}" Text="使う: LM Studio"
-                                           Visibility="{Binding IsAiLmStudio, Converter={StaticResource BoolToVisibility}}" />
-                            </WrapPanel>
-                            <Grid Margin="0,8,0,0">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="Auto" />
-                                </Grid.RowDefinitions>
-                                <TextBlock Margin="0,5,10,0" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="つなぎ先" />
-                                <TextBox Grid.Column="1" Margin="0,0,0,2" Style="{StaticResource TranslateBox}" FontFamily="Consolas, Yu Gothic UI"
-                                         Text="{Binding AiUrl, UpdateSourceTrigger=PropertyChanged, Delay=600}" />
-                                <TextBlock Grid.Row="1" Grid.Column="1" Margin="0,0,0,6" FontSize="13" Foreground="{StaticResource DangerBrush}" TextWrapping="Wrap" Text="{Binding AiUrlError}"
-                                           Visibility="{Binding HasAiUrlError, Converter={StaticResource BoolToVisibility}}" />
-                                <TextBlock Grid.Row="2" Margin="0,5,10,0" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="モデル" />
-                                <TextBox Grid.Row="2" Grid.Column="1" Margin="0,4,0,0" Style="{StaticResource TranslateBox}" FontFamily="Consolas, Yu Gothic UI"
-                                         Text="{Binding AiModel, UpdateSourceTrigger=PropertyChanged, Delay=600}" />
-                                <Button Grid.Row="2" Grid.Column="2" Margin="8,4,0,0" Style="{StaticResource FilterButton}" Content="一覧 ▾"
-                                        ToolTip="「接続を試す」で読んだモデルから選ぶ" Click="OnDropDownClick">
-                                    <Button.ContextMenu>
-                                        <ContextMenu Style="{StaticResource DarkContextMenu}" ItemsSource="{Binding AiModels}">
-                                            <ContextMenu.ItemContainerStyle>
-                                                <Style TargetType="MenuItem" BasedOn="{StaticResource DarkMenuItem}">
-                                                    <Setter Property="Header" Value="{Binding}" />
-                                                    <Setter Property="Command" Value="{Binding DataContext.SelectAiModelCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                                                    <Setter Property="CommandParameter" Value="{Binding}" />
-                                                </Style>
-                                            </ContextMenu.ItemContainerStyle>
-                                        </ContextMenu>
-                                    </Button.ContextMenu>
-                                </Button>
-                            </Grid>
-                            <WrapPanel Margin="0,10,0,0">
-                                <Button Style="{StaticResource FilterButton}" Content="接続を試す" Command="{Binding TestAiCommand}"
-                                        ToolTip="モデルの一覧を読むだけです（名前は送りません）" />
-                                <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" FontSize="13" TextWrapping="Wrap" Text="{Binding AiStatus}" />
-                            </WrapPanel>
-                            <DockPanel Margin="0,14,0,0">
-                                <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="覚えた訳を消す" Command="{Binding ClearTranslationsCommand}" />
-                                <TextBlock VerticalAlignment="Center" FontSize="13" Foreground="{StaticResource SubtleTextBrush}">
-                                    <Run Text="AI で訳して覚えた訳: " /><Run Text="{Binding RememberedTranslationCount, Mode=OneWay}" /><Run Text=" 件" />
-                                </TextBlock>
-                            </DockPanel>
                         </StackPanel>
                     </Border>
 
@@ -2023,25 +1802,6 @@
                                                 </TextBlock>
                                             </StackPanel>
                                         </DockPanel>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </StackPanel>
-                    </Border>
-
-                    <Border Style="{StaticResource SettingsCard}">
-                        <StackPanel>
-                            <TextBlock Text="パターン辞書（名前から作者・日付・ID などを読み取る規則）" Style="{StaticResource SettingsHeading}" />
-                            <TextBlock Text="チェックを外したパターンは使いません。次の再走査から反映します。" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Margin="0,0,0,8" />
-                            <ItemsControl ItemsSource="{Binding Patterns}">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate DataType="{x:Type vm:PatternToggle}">
-                                        <CheckBox IsChecked="{Binding IsEnabled}" Margin="0,3" Foreground="{StaticResource TextBrush}" VerticalContentAlignment="Center">
-                                            <TextBlock>
-                                                <Run Text="{Binding Id, Mode=OneWay}" FontWeight="SemiBold" /><Run Text="  " /><Run Text="{Binding Name, Mode=OneWay}" />
-                                                <Run Text="  " /><Run Text="{Binding Example, Mode=OneWay}" Foreground="{StaticResource SubtleTextBrush}" FontSize="13" />
-                                            </TextBlock>
-                                        </CheckBox>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
@@ -2396,7 +2156,7 @@
             <ScrollViewer VerticalScrollBarVisibility="Auto" Visibility="{Binding IsNamingPage, Converter={StaticResource BoolToVisibility}}">
                 <StackPanel Margin="32,0,32,24" MaxWidth="1100" HorizontalAlignment="Left">
                     <TextBlock FontSize="12" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
-                               Text="名前をパターン辞書で読み、媒体ごとの規則（マンガは「YYYYMM タイトル」、YouTube は「YYYYMMDD - タイトル [動画ID]」など）に合わせた新しい名前の案を出します。確かめてから実行するまでファイルは変えません。名前から日付・ID・作者などを読み取れないものは「要相談」にして、手で名前を入れます。保管フォルダーの作品は案だけを出します。" />
+                               Text="名前をパターン辞書で読み、メディアごとに決めた名前の形（設定の「メディア」→「変える…」。マンガは「YYYYMM タイトル」など）に合わせた新しい名前の案を出します。確かめてから実行するまでファイルは変えません。名前から日付・ID・作者などを読み取れないものは「要相談」にして、手で名前を入れます。保管フォルダーの作品は案だけを出します。" />
 
                     <WrapPanel Margin="0,14,0,0">
                         <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" Text="{Binding NamingTargetText}" Margin="0,0,10,0" />
@@ -2415,16 +2175,6 @@
                         <Button Style="{StaticResource ChoiceButton}" Margin="6,0,0,0" Content="ゲーム" Command="{Binding SetNamingKindCommand}" CommandParameter="ゲーム"
                                 Tag="{Binding NamingKind, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static core:MediaKind.Game}}" />
                         <Button Style="{StaticResource FilterButton}" Margin="20,0,0,0" Content="{Binding NamingModeText}" Command="{Binding ToggleNamingModeCommand}" />
-                    </WrapPanel>
-                    <!-- 翻訳（v0.26.0。仮 UI）: 訳すときは {タイトル} が訳になる。AI は押したときだけ PC の中のサーバーに送る -->
-                    <WrapPanel Margin="0,10,0,0">
-                        <CheckBox VerticalAlignment="Center" IsChecked="{Binding TranslateTitles}" Content="外国語のタイトルを訳す（翻訳辞書・覚えた AI の訳）" />
-                        <TextBlock VerticalAlignment="Center" Margin="14,0,0,0" FontSize="12" Foreground="{StaticResource MutedBrush}" Text="{Binding PendingTranslationText}" />
-                        <Button Style="{StaticResource FilterButton}" Margin="10,0,0,0" Content="AI で訳す" Command="{Binding TranslateWithAiCommand}"
-                                ToolTip="まだ訳していないタイトルを、設定の「翻訳」のローカル AI（この PC のサーバー）で訳して覚えます"
-                                Visibility="{Binding HasPendingTranslations, Converter={StaticResource BoolToVisibility}}" />
-                        <Button Style="{StaticResource GhostButton}" Margin="6,0,0,0" Content="中止" Command="{Binding CancelTranslationCommand}"
-                                Visibility="{Binding IsTranslating, Converter={StaticResource BoolToVisibility}}" />
                     </WrapPanel>
                     <TextBlock Margin="0,12,0,0" Text="{Binding NamingSummary}" TextWrapping="Wrap" />
                     <TextBlock Margin="0,6,0,0" FontSize="12">
@@ -2556,6 +2306,145 @@
                             </StackPanel>
                         </Border>
                     </StackPanel>
+
+                    <!-- v0.61.0: 名前の形はメディアの「変える…」へ移した。自分の規則とパターン辞書は設定からここ（たたんだ「細かい設定」）へ移した -->
+                    <Border Margin="0,24,0,0" Padding="20,14" CornerRadius="12" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
+                        <StackPanel>
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="{Binding NamingAdvancedButtonText}" Command="{Binding ToggleNamingAdvancedCommand}" />
+                                <StackPanel>
+                                    <TextBlock Text="細かい設定（自分の規則・名前の読み取り）" FontWeight="SemiBold" FontSize="15" />
+                                    <TextBlock Margin="0,4,0,0" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" TextWrapping="Wrap"
+                                               Text="新しい名前の形（動画は「{作者} - {タイトル}」など）は、設定の「メディア」で各メディアの「変える…」から決めます。" />
+                                </StackPanel>
+                            </DockPanel>
+                            <StackPanel Visibility="{Binding ShowNamingAdvanced, Converter={StaticResource BoolToVisibility}}">
+                            <!-- 自分の規則（v0.25.0。仮 UI）: 媒体別の規則より先に、上から順に当てはめる -->
+                            <DockPanel Margin="0,10,0,4">
+                                <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="＋ 規則を足す" Command="{Binding AddCustomNamingRuleCommand}" />
+                                <TextBlock Text="自分の規則" FontWeight="SemiBold" VerticalAlignment="Center" />
+                            </DockPanel>
+                            <TextBlock FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Margin="0,0,0,10" TextWrapping="Wrap"
+                                       Text="決まった形でない名前のための規則です。メディアで決めた名前の形より先に、上から順に当てはめ、最初に合った規則を使います。「今の名前の形」に {作者}_{タイトル} のように書くと、その位置の文字を部分として読みます（{_} は何でもよい部分。空なら形を問いません）。拡張子・フォルダー・名前に含まれる文字で対象を絞れます（空なら問いません）。書き方が正しくない規則は当てはめません。" />
+                            <ItemsControl ItemsSource="{Binding CustomNamingRuleRows}">
+                                <ItemsControl.Resources>
+                                    <Style x:Key="RuleBox" TargetType="TextBox">
+                                        <Setter Property="Margin" Value="0,0,0,6" />
+                                        <Setter Property="Padding" Value="8,5" />
+                                        <Setter Property="Background" Value="{StaticResource Surface3Brush}" />
+                                        <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
+                                        <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+                                        <Setter Property="CaretBrush" Value="{StaticResource TextBrush}" />
+                                        <Setter Property="SelectionBrush" Value="{StaticResource AccentBrush}" />
+                                        <Setter Property="FontFamily" Value="Consolas, Yu Gothic UI" />
+                                    </Style>
+                                    <Style x:Key="RuleLabel" TargetType="TextBlock">
+                                        <Setter Property="Margin" Value="0,5,10,0" />
+                                        <Setter Property="FontSize" Value="12" />
+                                        <Setter Property="Foreground" Value="{StaticResource SubtleTextBrush}" />
+                                    </Style>
+                                </ItemsControl.Resources>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type vm:CustomNamingRuleRow}">
+                                        <Border Margin="0,0,0,10" Padding="12,10" CornerRadius="8" Background="{StaticResource Surface2Brush}"
+                                                BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="140" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <Grid.RowDefinitions>
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                </Grid.RowDefinitions>
+                                                <TextBlock Style="{StaticResource RuleLabel}" Text="規則の名前" />
+                                                <TextBox Grid.Column="1" Style="{StaticResource RuleBox}" FontFamily="{StaticResource UiFont}"
+                                                         Text="{Binding Name, UpdateSourceTrigger=PropertyChanged, Delay=400}" />
+                                                <StackPanel Grid.Column="2" Grid.RowSpan="2" Margin="10,0,0,0" Orientation="Horizontal" VerticalAlignment="Top">
+                                                    <Button Style="{StaticResource GhostButton}" Content="↑" ToolTip="上へ（先に当てはめる）" CommandParameter="{Binding}"
+                                                            Command="{Binding DataContext.MoveCustomNamingRuleUpCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                                    <Button Margin="4,0,0,0" Style="{StaticResource GhostButton}" Content="↓" ToolTip="下へ" CommandParameter="{Binding}"
+                                                            Command="{Binding DataContext.MoveCustomNamingRuleDownCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                                    <Button Margin="4,0,0,0" Style="{StaticResource GhostButton}" Content="削除" CommandParameter="{Binding}"
+                                                            Command="{Binding DataContext.RemoveCustomNamingRuleCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                                </StackPanel>
+                                                <TextBlock Grid.Row="1" Style="{StaticResource RuleLabel}" Text="対象" />
+                                                <Button Grid.Row="1" Grid.Column="1" Margin="0,0,0,6" HorizontalAlignment="Left" Style="{StaticResource FilterButton}"
+                                                        Click="OnRowDropDownClick">
+                                                    <Button.ContextMenu>
+                                                        <ContextMenu Style="{StaticResource DarkContextMenu}" ItemsSource="{Binding MediaOptions}">
+                                                            <ContextMenu.ItemContainerStyle>
+                                                                <Style TargetType="MenuItem" BasedOn="{StaticResource DarkMenuItem}">
+                                                                    <Setter Property="Header" Value="{Binding Label}" />
+                                                                    <Setter Property="Command" Value="{Binding DataContext.SetMediaCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                                                    <Setter Property="CommandParameter" Value="{Binding Key}" />
+                                                                </Style>
+                                                            </ContextMenu.ItemContainerStyle>
+                                                        </ContextMenu>
+                                                    </Button.ContextMenu>
+                                                    <TextBlock><Run Text="{Binding MediaLabel, Mode=OneWay}" /><Run Text=" ▾" /></TextBlock>
+                                                </Button>
+                                                <TextBlock Grid.Row="2" Style="{StaticResource RuleLabel}" Text="拡張子" />
+                                                <TextBox Grid.Row="2" Grid.Column="1" Style="{StaticResource RuleBox}" ToolTip="例: mp3 flac（空白・カンマ区切り。空ならすべて）"
+                                                         Text="{Binding Extensions, UpdateSourceTrigger=PropertyChanged, Delay=400}" />
+                                                <TextBlock Grid.Row="3" Style="{StaticResource RuleLabel}" Text="フォルダーに含む" />
+                                                <TextBox Grid.Row="3" Grid.Column="1" Style="{StaticResource RuleBox}" ToolTip="入っているフォルダーのパスに含まれる文字（空なら問わない）"
+                                                         Text="{Binding FolderContains, UpdateSourceTrigger=PropertyChanged, Delay=400}" />
+                                                <TextBlock Grid.Row="4" Style="{StaticResource RuleLabel}" Text="名前に含む" />
+                                                <TextBox Grid.Row="4" Grid.Column="1" Style="{StaticResource RuleBox}" ToolTip="今の名前に含まれる文字（空なら問わない）"
+                                                         Text="{Binding NameContains, UpdateSourceTrigger=PropertyChanged, Delay=400}" />
+                                                <TextBlock Grid.Row="5" Style="{StaticResource RuleLabel}" Text="今の名前の形" />
+                                                <TextBox Grid.Row="5" Grid.Column="1" Style="{StaticResource RuleBox}" ToolTip="例: {作者}_{タイトル}_{_}（空なら形を問わない）"
+                                                         Text="{Binding Pattern, UpdateSourceTrigger=PropertyChanged, Delay=400}" />
+                                                <TextBlock Grid.Row="6" Style="{StaticResource RuleLabel}" Text="新しい名前の形" />
+                                                <TextBox Grid.Row="6" Grid.Column="1" Style="{StaticResource RuleBox}" ToolTip="例: {作者} - {タイトル}（空なら名前を変えない）"
+                                                         Text="{Binding Template, UpdateSourceTrigger=PropertyChanged, Delay=400}" />
+                                                <TextBlock Grid.Row="7" Style="{StaticResource RuleLabel}" Text="試しの名前" />
+                                                <TextBox Grid.Row="7" Grid.Column="1" Style="{StaticResource RuleBox}" ToolTip="ここに今の名前の例を入れると、下に新しい名前が出ます"
+                                                         Text="{Binding Sample, UpdateSourceTrigger=PropertyChanged, Delay=400}" />
+                                                <StackPanel Grid.Row="8" Grid.Column="1">
+                                                    <TextBlock FontSize="13" Foreground="{StaticResource Accent2Brush}" TextTrimming="CharacterEllipsis">
+                                                        <Run Text="→ " /><Run Text="{Binding Trial, Mode=OneWay}" />
+                                                    </TextBlock>
+                                                    <TextBlock Margin="0,2,0,0" FontSize="13" Foreground="{StaticResource DangerBrush}" TextWrapping="Wrap" Text="{Binding Error}"
+                                                               Visibility="{Binding HasError, Converter={StaticResource BoolToVisibility}}" />
+                                                    <TextBlock Margin="0,2,0,0" FontSize="13" Foreground="{StaticResource WarningBrush}" TextWrapping="Wrap" Text="{Binding Warning}"
+                                                               Visibility="{Binding HasWarning, Converter={StaticResource BoolToVisibility}}" />
+                                                    <TextBlock Margin="0,2,0,0" FontSize="11" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding MatchText}" />
+                                                </StackPanel>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <TextBlock FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="自分の規則はまだありません。"
+                                       Visibility="{Binding HasNoCustomNamingRules, Converter={StaticResource BoolToVisibility}}" />
+
+                            <TextBlock Margin="0,18,0,4" Text="名前の読み取り（パターン辞書）" FontWeight="SemiBold" />
+                            <TextBlock Text="名前から作者・日付・ID などを読み取る規則です。チェックを外したパターンは使いません。次の再走査から反映します。" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Margin="0,0,0,8" TextWrapping="Wrap" />
+                            <ItemsControl ItemsSource="{Binding Patterns}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type vm:PatternToggle}">
+                                        <CheckBox IsChecked="{Binding IsEnabled}" Margin="0,3" Foreground="{StaticResource TextBrush}" VerticalContentAlignment="Center">
+                                            <TextBlock>
+                                                <Run Text="{Binding Id, Mode=OneWay}" FontWeight="SemiBold" /><Run Text="  " /><Run Text="{Binding Name, Mode=OneWay}" />
+                                                <Run Text="  " /><Run Text="{Binding Example, Mode=OneWay}" Foreground="{StaticResource SubtleTextBrush}" FontSize="13" />
+                                            </TextBlock>
+                                        </CheckBox>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
                 </StackPanel>
             </ScrollViewer>
 

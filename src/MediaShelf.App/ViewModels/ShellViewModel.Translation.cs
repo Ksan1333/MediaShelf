@@ -88,7 +88,7 @@ public sealed partial class ShellViewModel
     private void LoadTranslationSettings(ViewSettings view)
     {
         _loadingTranslationSettings = true;
-        TranslateTitles = view.TranslateTitles;
+        TranslateTitles = false; // v0.61.0: 翻訳の設定と一括命名の「訳す」はやめた（前に入れていても訳さない）
         TranslationDictionaryText = view.TranslationDictionary ?? "";
         AiKind = view.AiKind;
         AiUrl = view.AiUrl ?? LocalAiTranslator.DefaultUrl(view.AiKind);

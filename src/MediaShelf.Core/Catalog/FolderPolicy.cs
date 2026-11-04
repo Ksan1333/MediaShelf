@@ -60,6 +60,9 @@ public sealed class FolderPolicyResolver
 
     public static FolderPolicyResolver Empty { get; } = new([]);
 
+    /// <summary>直接付けた設定すべて（設定の「受信箱のフォルダー」「R18 のフォルダー」の一覧に使う。v0.61.0）。</summary>
+    public IEnumerable<FolderSetting> All => _settings.Values;
+
     /// <summary>フォルダーに直接付けた設定（なければ null）。</summary>
     public FolderSetting? Own(string rootId, string relativePath) =>
         _settings.GetValueOrDefault((rootId, Key(relativePath)));

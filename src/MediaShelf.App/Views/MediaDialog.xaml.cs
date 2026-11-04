@@ -63,6 +63,12 @@ public partial class MediaDialog : Window
         OpenAsHint.Visibility = canChoose ? Visibility.Collapsed : Visibility.Visible;
         OpenAsHint.Text = $"{(OpenAsBox.SelectedItem as Choice<MediaKind>)?.Label}（基本メディアの開き方は変えられません）";
         DefaultsButton.Visibility = defaults is null ? Visibility.Collapsed : Visibility.Visible;
+        // 一括命名の名前の形（v0.61.0）。画像・足すときは出さない
+        NamingList.ItemsSource = options?.NamingRows;
+        NamingNote.Text = options?.NamingNote ?? "";
+        NamingHelp.Text = "使える部分: " + ViewModels.ShellViewModel.NamingTokenHelp
+            + "。< > で囲んだところは、中の部分が読み取れないときだけ省きます。空にすると名前を変えません。拡張子は変えません。";
+        NamingPanel.Visibility = options?.NamingRows is { Count: > 0 } ? Visibility.Visible : Visibility.Collapsed;
         _loaded = true;
         Refresh();
         Loaded += (_, _) => NameBox.Focus();

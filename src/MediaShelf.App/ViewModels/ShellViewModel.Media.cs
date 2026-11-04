@@ -146,10 +146,18 @@ public partial class ShellViewModel
         var defaults = BuiltinMedia.Of(media.BuiltinKey) is { } d
             ? new MediaEditRequest(d.Name, d.Icon, d.OpenAs, d.Extensions, media.Folders, null)
             : null;
+        var options = MediaEditOptionsFor(media);
+        // 名前の形の行は書き換えるとすぐ使うので、キャンセルしたら開く前の形に戻す（v0.61.0）
+        var before = (options.NamingRows ?? []).Select(r => (Row: r, r.Template)).ToList();
         var request = _dialogs.EditMedia($"「{media.Name}」を変える", ToRequest(media), defaults,
-            r => ValidateMediaEdit(r, media.Id), MediaEditOptionsFor(media));
-        if (request is not null)
-            await SaveMediaAsync(media.Id, request);
+            r => ValidateMediaEdit(r, media.Id), options);
+        if (request is null)
+        {
+            foreach (var (namingRow, template) in before)
+                namingRow.Template = template;
+            return;
+        }
+        await SaveMediaAsync(media.Id, request);
     }
 
     /// <summary>設定の「＋ メディアを足す」（D7。開き方は選べる。初期は画像ビューア・対象フォルダーなし）。</summary>
@@ -197,8 +205,20 @@ public partial class ShellViewModel
     private static MediaEditRequest ToRequest(MediaDefinition media) =>
         new(media.Name, media.Icon, media.OpenAs, media.Extensions, media.Folders, media.Grouping, media.ReadAiPrompt);
 
-    private MediaEditOptions MediaEditOptionsFor(MediaDefinition? media) =>
-        new(media is not { IsBuiltin: true }, PickMediaFolder, DescribeMediaFolder);
+    /// <summary>
+    /// 編集画面の作り。名前の形（v0.61.0）は開き方ごと: 基本メディアはそのメディアの形、自分のメディアは同じ開き方の基本メディアと共通の形。
+    /// 足すときは、決めてから「変える…」で選ぶ（開き方がまだ決まらないため）。
+    /// </summary>
+    private MediaEditOptions MediaEditOptionsFor(MediaDefinition? media)
+    {
+        var rows = media is null ? [] : NamingRowsFor(media.OpenAs);
+        var note = media is null || rows.Count == 0
+            ? null
+            : media.IsBuiltin
+                ? "一括命名で、このメディアの作品に付ける新しい名前の形です。書き換えるとすぐ使います（キャンセルで元に戻します）。"
+                : $"開き方が「{MediaRow.OpenAsLabel(media.OpenAs)}」のメディアと共通の形です。書き換えるとすぐ使います（キャンセルで元に戻します）。";
+        return new(media is not { IsBuiltin: true }, PickMediaFolder, DescribeMediaFolder, rows, note);
+    }
 
     /// <summary>対象フォルダーを選ぶ（登録したルートの中だけ）。ルートの外なら状態欄に知らせて null。</summary>
     private MediaFolder? PickMediaFolder()
@@ -443,7 +463,9 @@ public sealed partial class MediaRow : ObservableObject
     public string Origin => Media.IsBuiltin ? "基本" : "自分";
 
     /// <summary>開き方（設計 §3）。</summary>
-    public string OpenAsText => Media.OpenAs switch
+    public string OpenAsText => OpenAsLabel(Media.OpenAs);
+
+    public static string OpenAsLabel(MediaKind openAs) => openAs switch
     {
         MediaKind.Video => "動画プレイヤー",
         MediaKind.Manga => "読む（ドキュメント）",

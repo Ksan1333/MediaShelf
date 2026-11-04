@@ -359,7 +359,6 @@ public sealed partial class ShellViewModel : ObservableObject
             AiKind: AiKind, AiUrl: AiUrl, AiModel: AiModel.Length > 0 ? AiModel : null, AutoNextWork: AutoNextWork,
             ReaderSlideshowSeconds: _readerOptions.SlideshowSeconds, AutoTags: AutoTagging, GuideSeen: _guideSeen,
             SidebarItems: _keptSidebarItems, LibraryItems: null,
-            AiTagTranslations: AiTagTranslationText.Length > 0 ? AiTagTranslationText : null,
             PendingRescans: _pendingRescans.Count > 0 ? [.. _pendingRescans] : null, GroupDisplay: GroupDisplay));
 
     // ---- 並べ替え（§5.3） ----
@@ -902,6 +901,7 @@ public sealed partial class ShellViewModel : ObservableObject
         RefreshMediaRows(); // 対象フォルダーの表示はルートの名前を使う
         _allWorks = data.Works;
         _policies = data.Policies;
+        RefreshFolderListRows();
         _rowCache.Clear();
         if (_location.RootId is { } rootId && _roots.All(r => r.Root.Id != rootId))
             _location = FolderLocation.Top;

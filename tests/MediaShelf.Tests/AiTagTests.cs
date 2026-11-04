@@ -350,17 +350,16 @@ public sealed class AiTagTests : IDisposable
     }
 
     [Fact]
-    public async Task TagWithAi_UsesTheUserTranslation_CountsUnreadableImages_AndCanBeStopped()
+    public async Task TagWithAi_UsesTheBuiltInDanbooruTable_CountsUnreadableImages_AndCanBeStopped()
     {
         var tagger = new FakeTagger { FailFirst = true };
         var shell = Shell(tagger);
-        shell.AiTagTranslationText = "long_hair = ロングヘア";
         var rows = SelectAll(shell, w => ShellViewModel.IsAiTagTarget(w.Work));
 
         await shell.TagWithAiCommand.ExecuteAsync(rows[0]);
 
         Assert.Contains("読めない画像 1 件（", shell.StatusText); // 1 枚目の名前と理由も出す
-        Assert.Contains(rows.Skip(1), r => TagsOf(r.Work.Id).Contains("AI:ロングヘア"));
+        Assert.Contains(rows.Skip(1), r => TagsOf(r.Work.Id).Contains("AI:長い髪"));
 
         ShellViewModel? other = null;
         var stopping = new FakeTagger { OnTag = () => other!.CancelAiTaggingCommand.Execute(null) };

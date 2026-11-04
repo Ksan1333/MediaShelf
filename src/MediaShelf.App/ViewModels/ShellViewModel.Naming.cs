@@ -647,3 +647,34 @@ public sealed partial class ShellViewModel
         await ProcessBackupsAsync();
     }
 }
+
+/// <summary>
+/// v0.61.0: 名前の形（媒体別のテンプレート）は設定の「命名規則」ではなく、メディアの「変える…」で決める。
+/// 自分の規則とパターン辞書は、一括命名の画面の「細かい設定」（たたんである）へ移した。
+/// </summary>
+public partial class ShellViewModel
+{
+    /// <summary>一括命名の画面の「細かい設定」を開いているか（初めはたたむ）。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(NamingAdvancedButtonText))]
+    public partial bool ShowNamingAdvanced { get; set; }
+
+    public string NamingAdvancedButtonText => ShowNamingAdvanced ? "たたむ" : "開く";
+
+    [RelayCommand]
+    private void ToggleNamingAdvanced() => ShowNamingAdvanced = !ShowNamingAdvanced;
+
+    /// <summary>開き方ごとの名前の形（動画は YouTube・アニメ・そのほか、音声はフォルダー・RJ の ZIP・単体・音楽）。画像は名前を変えない。</summary>
+    public static IReadOnlyList<NamingRuleKind> NamingKindsOf(MediaKind openAs) => openAs switch
+    {
+        MediaKind.Video => [NamingRuleKind.YouTube, NamingRuleKind.Anime, NamingRuleKind.Video],
+        MediaKind.Manga => [NamingRuleKind.Manga],
+        MediaKind.Audio => [NamingRuleKind.VoiceFolder, NamingRuleKind.VoiceZip, NamingRuleKind.VoiceFile, NamingRuleKind.Music],
+        MediaKind.Game => [NamingRuleKind.Game],
+        _ => [],
+    };
+
+    /// <summary>メディアの編集画面に出す名前の形の行（設定の行と同じもの。書き換えるとすぐ使う）。</summary>
+    public IReadOnlyList<NamingRuleRow> NamingRowsFor(MediaKind openAs) =>
+        [.. NamingKindsOf(openAs).Select(k => NamingRuleRows.First(r => r.Info.Kind == k))];
+}

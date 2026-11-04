@@ -74,39 +74,12 @@ public sealed partial class ShellViewModel
         : AiModelError.Length > 0 ? $"未導入（{AiModelError}）"
         : "未導入";
 
-    /// <summary>設定で書いた訳の行（「英語 = 日本語」）。</summary>
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(AiTagTranslationWarnings), nameof(HasAiTagTranslationWarnings), nameof(AiTagTranslationSummary))]
-    public partial string AiTagTranslationText { get; set; } = "";
-
-    public string AiTagTranslationWarnings =>
-        string.Join("\n", AiTagNames.Parse(AiTagTranslationText).Warnings.Select(w => "⚠ " + w));
-
-    public bool HasAiTagTranslationWarnings => AiTagNames.Parse(AiTagTranslationText).Warnings.Count > 0;
-
-    public string AiTagTranslationSummary =>
-        $"アプリの表: {AiTagNames.BuiltInCount:N0} 行 ／ 自分で書いた行: {AiTagNames.Parse(AiTagTranslationText).Entries.Count:N0} 行";
-
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(TagWithAiCommand), nameof(CancelAiTaggingCommand))]
     public partial bool IsAiTagging { get; private set; }
 
-    private bool _loadingAiTagSettings;
-
-    private void LoadAiTagSettings(ViewSettings view)
-    {
-        _loadingAiTagSettings = true;
-        AiTagTranslationText = view.AiTagTranslations ?? "";
-        _loadingAiTagSettings = false;
-        RefreshAiModelState();
-    }
-
-    partial void OnAiTagTranslationTextChanged(string value)
-    {
-        _aiTagNames = null;
-        if (!_loadingAiTagSettings)
-            SaveSettings();
-    }
+    /// <summary>v0.61.0: 訳はアプリの Danbooru 対応表だけを使う（設定で書く訳の行はやめた。前に保存した行は読まない）。</summary>
+    private void LoadAiTagSettings(ViewSettings view) => RefreshAiModelState();
 
     private void RefreshAiModelState() =>
         IsAiModelInstalled = AiModelDirectory is { } directory && AiTagModel.IsInstalled(directory, AiModelFiles);
@@ -203,7 +176,7 @@ public sealed partial class ShellViewModel
             StatusText = $"先に設定の「AI で画像にタグ」でモデルを入れてください（{AiModelSizeText}）";
             return;
         }
-        var names = _aiTagNames ??= AiTagNames.Create(AiTagTranslationText);
+        var names = _aiTagNames ??= AiTagNames.Create(null);
         var rootPaths = works.ToDictionary(w => w.Id, w => RootPathOf(w)); // マンガの表紙を作るのに使う（UI スレッドで読む）
         _aiTagCancel = new CancellationTokenSource();
         var cancel = _aiTagCancel.Token;
