@@ -217,7 +217,7 @@ public partial class ShellViewModel
             : media.IsBuiltin
                 ? "一括命名で、このメディアの作品に付ける新しい名前の形です。書き換えるとすぐ使います（キャンセルで元に戻します）。"
                 : $"開き方が「{MediaRow.OpenAsLabel(media.OpenAs)}」のメディアと共通の形です。書き換えるとすぐ使います（キャンセルで元に戻します）。";
-        return new(media is not { IsBuiltin: true }, PickMediaFolder, DescribeMediaFolder, rows, note);
+        return new(media is not { IsBuiltin: true }, PickMediaFolder, DescribeMediaFolder, rows, note, BackupDescriber(), PickBackupFolder);
     }
 
     /// <summary>
@@ -277,9 +277,10 @@ public partial class ShellViewModel
     {
         // v0.62.0: 登録の外のフォルダーを登録し、まとめ直した登録・同じメディアの重なりを直す
         var newRoots = new List<RegisterFolderResult>();
+        var mapping = new Dictionary<MediaFolder, MediaFolder>();
         if (request.Folders is { } requested)
         {
-            if (await ResolveMediaFoldersAsync(requested, newRoots) is not { } resolved)
+            if (await ResolveMediaFoldersAsync(requested, newRoots, mapping) is not { } resolved)
                 return false;
             request = request with { Folders = resolved };
             if (newRoots.Count > 0 || requested.Any(IsPendingFolder))
@@ -298,6 +299,17 @@ public partial class ShellViewModel
             if (newRoots.Count > 0)
                 await ReloadAsync();
             return false;
+        }
+        // v0.63.0: 変えた写し先（対象フォルダーごと）を登録する・外す
+        if (request.Backups is { Count: > 0 } backups)
+        {
+            var saveMessage = StatusText;
+            var errors = await ApplyMediaBackupsAsync(backups.ToDictionary(b => mapping.GetValueOrDefault(b.Key, b.Key), b => b.Value));
+            StatusText = errors.Count > 0
+                ? $"{saveMessage}。{string.Join("。", errors)}"
+                : $"{saveMessage}。写し先を変えました（これからの移動・名前の変更・削除・新しいファイルを写し先にも反映します）";
+            if (IsSettingsPage)
+                await LoadBackupsAsync();
         }
         if (newRoots.Count > 0)
         {

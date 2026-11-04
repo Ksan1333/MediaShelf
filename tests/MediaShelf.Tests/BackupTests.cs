@@ -306,7 +306,7 @@ public sealed class BackupTests : IDisposable
         shell.LoadBackups();
 
         var row = Assert.Single(shell.BackupRoots);
-        Assert.True(row.HasPair);
+        Assert.Equal(Path.GetFileName(_rootPath) + "（全体）", row.Name);
         Assert.Contains("接続されていません", row.StateText);
         Assert.Equal(2, shell.BackupTasks.Count);
         Assert.All(shell.BackupTasks, t => Assert.Equal("待機中", t.StateText));
@@ -324,10 +324,9 @@ public sealed class BackupTests : IDisposable
         Assert.Equal(14, _library.BackupDeleteAfterDays);
 
         await shell.RemoveBackupFolderCommand.ExecuteAsync(shell.BackupRoots.Single());
-        Assert.False(shell.BackupRoots.Single().HasPair);
+        Assert.Empty(shell.BackupRoots);
+        Assert.True(shell.HasNoBackupPairs);
         Assert.Equal(1, dialogs.Confirmed);
-        await shell.SetBackupFolderCommand.ExecuteAsync(shell.BackupRoots.Single());
-        Assert.True(shell.BackupRoots.Single().HasPair);
     }
 
     private sealed class Opener : IFileOpener
@@ -409,6 +408,52 @@ public sealed class BackupTests : IDisposable
 
         Assert.Equal(0, summary.BackupQueued);
         Assert.Empty(_library.GetBackupTasks());
+    }
+
+    /// <summary>v0.63.0（2026-11-04 ユーザー決定: 写し先はメディアの対象フォルダーごと）: 中のフォルダーは別の写し先へ写せる。</summary>
+    [Fact]
+    public void PairFor_PicksTheDeepestFolder()
+    {
+        var pairs = new[]
+        {
+            new BackupPair("r", "v", "all", null, ""),
+            new BackupPair("r", "v", "video", null, "10_video"),
+            new BackupPair("s", "v", "other", null, ""),
+        };
+
+        Assert.Equal("video", LibraryService.PairFor(pairs, "r", @"10_VIDEO\a.mp4")!.RelativePath);
+        Assert.Equal("all", LibraryService.PairFor(pairs, "r", @"10_video2\a.mp4")!.RelativePath); // 名前の先頭が同じだけの別フォルダー
+        Assert.Equal("all", LibraryService.PairFor(pairs, "r", @"40_voice\a.mp3")!.RelativePath);
+        Assert.Null(LibraryService.PairFor(pairs, "t", "a.mp4"));
+        Assert.Equal(@"a\b.mp4", LibraryService.PathInPair(pairs[1], @"10_video\a\b.mp4"));
+    }
+
+    [Fact]
+    public void FolderPair_CopiesIntoItsOwnDestination_AndRemovingItKeepsTheOthers()
+    {
+        _library.RemoveBackupPair(_root.Id);
+        var videoBackup = _temp.Combine("D", "動画の写し");
+        Directory.CreateDirectory(videoBackup);
+        Assert.Null(_library.SetBackupPair(_root, "10_video", videoBackup));
+        Assert.Null(_library.SetBackupPair(_root, "", _backupPath));
+        Assert.Equal(2, _library.GetBackupPairs().Count);
+        Directory.CreateDirectory(Path.Combine(videoBackup, "中"));
+        Assert.Contains("の写し先と重なっています", _library.SetBackupPair(_root, "40_voice", Path.Combine(videoBackup, "中"))); // 重なる写し先は断る
+
+        const string NewVideo = @"10_video\架空の新しい動画.mp4";
+        const string NewImage = @"30_image\架空の新しい画像.png";
+        Directory.CreateDirectory(Path.GetDirectoryName(Primary(NewImage))!);
+        File.WriteAllBytes(Primary(NewVideo), [1, 2, 3]);
+        File.WriteAllBytes(Primary(NewImage), [4, 5]);
+        Assert.Equal(2, _library.ScanRoot(_library.GetRoots().Single())!.BackupQueued);
+
+        _library.RemoveBackupPair(_root.Id, "");
+        Assert.Equal(NewVideo, Assert.Single(_library.GetBackupTasks()).ToPath); // 外した写し先の分だけ取り消す
+        Process();
+
+        Assert.Equal([1, 2, 3], File.ReadAllBytes(Path.Combine(videoBackup, "架空の新しい動画.mp4"))); // 対象フォルダーの中の場所で写す
+        Assert.False(File.Exists(Backup(NewVideo)));
+        Assert.False(File.Exists(Backup(NewImage)));
     }
 
     private static void CopyTree(string from, string to)

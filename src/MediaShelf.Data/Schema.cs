@@ -420,6 +420,24 @@ internal static class Schema
             GROUP BY e ORDER BY COUNT(*) DESC, e LIMIT 1)
             WHERE unit <> 'file' AND main_ext IS NULL;
         """,
+
+        // v24: バックアップの写し先を、登録ごとではなく対象フォルダーごとに持つ（v0.63.0。2026-11-04 ユーザー決定: メディアの対象フォルダーごと）。
+        // source_path は登録の中の場所（'' は登録の全体。前の組はすべて全体）。パスは、いちばん長く当てはまる source_path の写し先に写す。
+        """
+        CREATE TABLE backup_pairs_v24 (
+            root_id       TEXT NOT NULL REFERENCES library_roots(id),
+            source_path   TEXT NOT NULL DEFAULT '',
+            source_key    TEXT NOT NULL DEFAULT '',
+            volume_id     TEXT NOT NULL REFERENCES volumes(id),
+            relative_path TEXT NOT NULL,
+            created_at    TEXT NOT NULL,
+            PRIMARY KEY (root_id, source_key)
+        );
+        INSERT INTO backup_pairs_v24 (root_id, volume_id, relative_path, created_at)
+            SELECT root_id, volume_id, relative_path, created_at FROM backup_pairs;
+        DROP TABLE backup_pairs;
+        ALTER TABLE backup_pairs_v24 RENAME TO backup_pairs;
+        """,
     ];
 
 }

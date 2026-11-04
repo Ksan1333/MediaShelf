@@ -99,6 +99,14 @@ public static class SnapshotScenario
                     CopyTree(root, backup);
                     if (library.SetBackupPair(added.Root, backup) is { } pairError)
                         throw new InvalidOperationException(pairError);
+                    // v0.63.0: 動画だけ別の写し先へ（対象フォルダーごと）
+                    if (options.Page == "設定" && Directory.Exists(Path.Combine(root, "10_video")))
+                    {
+                        var videoBackup = Path.Combine(temp, "backup-video", "動画の写し");
+                        Directory.CreateDirectory(videoBackup);
+                        if (library.SetBackupPair(added.Root, "10_video", videoBackup) is { } videoError)
+                            throw new InvalidOperationException(videoError);
+                    }
                     if (options.Page == "整理")
                     {
                         // 名前の変更を 2 件: 1 件はバックアップ側でも同じにでき、1 件はバックアップ側に同じ名前があるので止める（上書きしない）
@@ -464,8 +472,8 @@ public static class SnapshotScenario
     {
         for (var i = 0; i < shell.BackupRoots.Count; i++)
         {
-            if (shell.BackupRoots[i] is { Pair: { } pair } row)
-                shell.BackupRoots[i] = new BackupRootRow(row.Root, pair, @"D:\" + Path.GetFileName(pair.RelativePath), "接続中");
+            if (shell.BackupRoots[i] is { } row)
+                shell.BackupRoots[i] = new BackupRootRow(row.Pair, row.Name, @"D:\" + Path.GetFileName(row.Pair.RelativePath), "接続中");
         }
     }
 

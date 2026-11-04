@@ -169,8 +169,9 @@ public sealed record ExcludedWork(string RootId, string PathKey, string SourcePa
 /// <summary>
 /// バックアップ先（§5.12）。保管先のルート RootId に対応するバックアップのフォルダー。VolumeId はボリューム GUID、
 /// RelativePath はマウント先からの相対パス（ドライブ文字を持たない）。LastMountPath は最後に見えたマウント先。
+/// v0.63.0: SourcePath は登録の中の写す元のフォルダー（"" は登録の全体）。メディアの対象フォルダーごとに写し先を持つ。
 /// </summary>
-public sealed record BackupPair(string RootId, string VolumeId, string RelativePath, string? LastMountPath);
+public sealed record BackupPair(string RootId, string VolumeId, string RelativePath, string? LastMountPath, string SourcePath = "");
 
 /// <summary>
 /// バックアップ側へ反映する操作 1 件（§5.12）。保管先で From → To に移した・名前を変えたので、バックアップ側でも同じにする。

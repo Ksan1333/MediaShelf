@@ -15,10 +15,13 @@ public partial class MediaDialog : Window
 {
     public sealed record Choice<T>(T Value, string Label);
 
-    public sealed class FolderEntry(MediaFolder folder, string text)
+    public sealed class FolderEntry(MediaFolder folder, string text, bool canBackup = false, string backupText = "", bool hasOwnBackup = false)
     {
         public MediaFolder Folder { get; } = folder;
         public string Text { get; } = text;
+        public bool CanBackup { get; } = canBackup;
+        public string BackupText { get; } = backupText;
+        public bool HasOwnBackup { get; } = hasOwnBackup;
     }
 
     public sealed class ExtensionEntry(string name, bool isChecked)
@@ -40,6 +43,7 @@ public partial class MediaDialog : Window
     private readonly MediaEditRequest? _defaults;
     private readonly MediaEditOptions? _options;
     private readonly ObservableCollection<FolderEntry> _folders = [];
+    private readonly Dictionary<MediaFolder, string?> _backups = []; // v0.63.0: 変えた写し先（null は外す）
     private List<ExtensionEntry> _extensions = [];
     private bool _loaded;
 
@@ -92,8 +96,50 @@ public partial class MediaDialog : Window
                 (OpenAsBox.SelectedItem as Choice<MediaKind>)?.Value ?? MediaKind.Image,
                 extensions, _folders.Select(f => f.Folder).ToList(),
                 rules == GroupingRules.None ? null : new FolderGrouping(rules, depth),
-                PromptCheck.IsChecked == true && PromptPanel.Visibility == Visibility.Visible);
+                PromptCheck.IsChecked == true && PromptPanel.Visibility == Visibility.Visible,
+                _backups.Count == 0 ? null : _backups.Where(b => _folders.Any(f => f.Folder == b.Key)).ToDictionary());
         }
+    }
+
+    /// <summary>対象フォルダーの 1 行（写し先は、変えたならその内容、変えていなければ今の写し先）。</summary>
+    private FolderEntry Entry(MediaFolder folder)
+    {
+        var text = _options?.DescribeFolder(folder) ?? folder.RelativePath;
+        if (_options?.DescribeBackup is not { } describe || _options.PickBackupFolder is null)
+            return new FolderEntry(folder, text);
+        if (_backups.TryGetValue(folder, out var changed))
+            return changed is null
+                ? new FolderEntry(folder, text, true, "写しなし（決めると写し先を外します。写し先のファイルはそのまま）")
+                : new FolderEntry(folder, text, true, $"写し先: {changed}（決めると登録します）", true);
+        var info = describe(folder);
+        return new FolderEntry(folder, text, true, info.Text, info.Own);
+    }
+
+    private void ReplaceEntry(MediaFolder folder)
+    {
+        var index = _folders.ToList().FindIndex(f => f.Folder == folder);
+        if (index >= 0)
+            _folders[index] = Entry(folder);
+    }
+
+    private void OnPickBackup(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.Tag is not MediaFolder folder || _options?.PickBackupFolder?.Invoke(folder) is not { } path)
+            return;
+        _backups[folder] = path;
+        ReplaceEntry(folder);
+    }
+
+    private void OnRemoveBackup(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.Tag is not MediaFolder folder)
+            return;
+        // まだ登録していない写し先を選び直しただけなら、選ぶ前に戻す
+        if (_backups.TryGetValue(folder, out var changed) && changed is not null && _options?.DescribeBackup?.Invoke(folder) is { Own: false })
+            _backups.Remove(folder);
+        else
+            _backups[folder] = null;
+        ReplaceEntry(folder);
     }
 
     private void Show(MediaEditRequest value)
@@ -105,8 +151,9 @@ public partial class MediaDialog : Window
         EmojiBox.Text = MediaIcons.IsEmoji(value.Icon) ? value.Icon : "";
         OpenAsBox.SelectedItem = OpenAsChoices.FirstOrDefault(c => c.Value == value.OpenAs) ?? OpenAsChoices[0];
         _folders.Clear();
+        _backups.Clear();
         foreach (var folder in value.Folders ?? [])
-            _folders.Add(new FolderEntry(folder, _options?.DescribeFolder(folder) ?? folder.RelativePath));
+            _folders.Add(Entry(folder));
         ShowExtensions(value.OpenAs, value.Extensions ?? []);
         var grouping = value.Grouping;
         FolderCheck.IsChecked = grouping?.Has(GroupingRules.Folder) == true;
@@ -171,7 +218,7 @@ public partial class MediaDialog : Window
     {
         if (_options?.PickFolder() is not { } folder || _folders.Any(f => f.Folder == folder))
             return;
-        _folders.Add(new FolderEntry(folder, _options.DescribeFolder(folder)));
+        _folders.Add(Entry(folder));
         Refresh();
     }
 

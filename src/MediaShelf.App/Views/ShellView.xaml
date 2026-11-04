@@ -1704,17 +1704,16 @@
                         <StackPanel>
                             <TextBlock Text="バックアップ（同じ構成の写し）" Style="{StaticResource SettingsHeading}" />
                             <TextBlock FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Margin="0,0,0,10" TextWrapping="Wrap"
-                                       Text="ルートごとに、同じ構成で写しを置いているフォルダー（別のドライブなど）を登録します。アプリで移動・名前の変更をすると、バックアップ側でも同じにします。バックアップ側に元がないものは保管先からコピーして照合します。ドライブがつながっていないときは待って、次につないだときに行います。バックアップ側では上書きしません。" />
+                                       Text="写し先（同じ構成で写しを置くフォルダー。別のドライブなど）は、上の「メディア」の「変える…」で、対象フォルダーごとに選びます（動画と音声を別のドライブへ写せます）。アプリで移動・名前の変更をすると、写し先でも同じにします。写し先に元がないものは保管先からコピーして照合します。ドライブがつながっていないときは待って、次につないだときに行います。写し先では上書きしません。" />
+                            <TextBlock FontSize="13" Foreground="{StaticResource WarningBrush}" Margin="0,0,0,8" Text="写し先はまだありません。"
+                                       Visibility="{Binding HasNoBackupPairs, Converter={StaticResource BoolToVisibility}}" />
                             <ItemsControl ItemsSource="{Binding BackupRoots}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate DataType="{x:Type vm:BackupRootRow}">
                                         <DockPanel Margin="0,0,0,8">
                                             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                                                <Button Style="{StaticResource FilterButton}" Content="{Binding SetText}" CommandParameter="{Binding}"
-                                                        Command="{Binding DataContext.SetBackupFolderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
-                                                <Button Margin="8,0,0,0" Style="{StaticResource FilterButton}" Content="外す" CommandParameter="{Binding}"
-                                                        ToolTip="登録だけを外す（バックアップ側のファイルには触れない）"
-                                                        Visibility="{Binding HasPair, Converter={StaticResource BoolToVisibility}}"
+                                                <Button Style="{StaticResource FilterButton}" Content="外す" CommandParameter="{Binding}"
+                                                        ToolTip="登録だけを外す（写し先のファイルには触れない）"
                                                         Command="{Binding DataContext.RemoveBackupFolderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                                             </StackPanel>
                                             <StackPanel>

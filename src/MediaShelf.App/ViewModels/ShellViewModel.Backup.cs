@@ -6,22 +6,16 @@ using MediaShelf.Core.Catalog;
 
 namespace MediaShelf.App.ViewModels;
 
-/// <summary>設定の画面の「バックアップ先」の 1 行（ルートごと）。</summary>
-public sealed class BackupRootRow(RootRecord root, BackupPair? pair, string backupText, string stateText)
+/// <summary>設定の画面の「写し先」の 1 行（v0.63.0: メディアの対象フォルダーごと。選ぶのはメディアの「変える…」）。</summary>
+public sealed class BackupRootRow(BackupPair pair, string name, string backupText, string stateText)
 {
-    public RootRecord Root { get; } = root;
+    public BackupPair Pair { get; } = pair;
 
-    public BackupPair? Pair { get; } = pair;
-
-    public string Name => Root.DisplayName;
+    public string Name { get; } = name;
 
     public string BackupText { get; } = backupText;
 
     public string StateText { get; } = stateText;
-
-    public bool HasPair => Pair is not null;
-
-    public string SetText => Pair is null ? "バックアップ先を選ぶ…" : "変更…";
 }
 
 /// <summary>整理の画面の「バックアップへの反映」の 1 行。</summary>
@@ -143,13 +137,12 @@ public sealed partial class ShellViewModel
         string Name(string rootId) => names.TryGetValue(rootId, out var name) ? name : "（削除したルート）";
 
         BackupRoots.Clear();
-        foreach (var root in data.Roots)
+        foreach (var folder in data.Folders.OrderBy(f => Name(f.Pair.RootId), StringComparer.CurrentCulture).ThenBy(f => f.Pair.SourcePath, StringComparer.CurrentCulture))
         {
-            var folder = data.Folders.FirstOrDefault(f => f.Pair.RootId == root.Root.Id);
-            BackupRoots.Add(folder.Pair is null
-                ? new BackupRootRow(root.Root, null, "未設定", "")
-                : new BackupRootRow(root.Root, folder.Pair, folder.Path ?? folder.Pair.RelativePath, folder.Reason ?? "接続中"));
+            var place = folder.Pair.SourcePath.Length == 0 ? $"{Name(folder.Pair.RootId)}（全体）" : $"{Name(folder.Pair.RootId)}\\{folder.Pair.SourcePath}";
+            BackupRoots.Add(new BackupRootRow(folder.Pair, place, folder.Path ?? folder.Pair.RelativePath, folder.Reason ?? "接続中"));
         }
+        OnPropertyChanged(nameof(HasNoBackupPairs));
 
         BackupTasks.Clear();
         foreach (var task in data.Tasks)
@@ -171,32 +164,21 @@ public sealed partial class ShellViewModel
         OnPropertyChanged(nameof(HasNoBackupWork));
     }
 
-    /// <summary>設定の画面「バックアップ先を選ぶ」: ルートのバックアップ先のフォルダーを選ぶ（同じ構成の写しがあるフォルダー）。</summary>
-    [RelayCommand]
-    private async Task SetBackupFolderAsync(BackupRootRow? row)
-    {
-        if (row is null)
-            return;
-        var folder = _dialogs.PickFolder($"「{row.Name}」のバックアップ先（同じ構成で写しを置いているフォルダー）");
-        if (folder is null)
-            return;
-        var error = await System.Threading.Tasks.Task.Run(() => _library.SetBackupPair(row.Root, folder));
-        StatusText = error ?? $"「{row.Name}」のバックアップ先を登録しました。これからの移動・名前の変更・削除をバックアップ側にも反映します";
-        await LoadBackupsAsync();
-    }
+    /// <summary>写し先が 1 つもない（v0.63.0: 選ぶのはメディアの「変える…」の対象フォルダーごと）。</summary>
+    public bool HasNoBackupPairs => BackupRoots.Count == 0;
 
-    /// <summary>設定の画面「外す」: バックアップ先の登録を外す（バックアップ側のファイルには触れない）。</summary>
+    /// <summary>設定の画面「外す」: 写し先の登録を外す（写し先のファイルには触れない）。</summary>
     [RelayCommand]
     private async Task RemoveBackupFolderAsync(BackupRootRow? row)
     {
-        if (row?.Pair is null)
+        if (row is null)
             return;
-        if (!_dialogs.Confirm("バックアップ先を外す",
-                $"「{row.Name}」のバックアップ先の登録を外します。バックアップ側のファイルはそのまま残ります。まだ反映していない操作と削除予定は取り消します。",
+        if (!_dialogs.Confirm("写し先を外す",
+                $"「{row.Name}」の写し先の登録を外します。写し先のファイルはそのまま残ります。まだ反映していない操作と削除予定は取り消します。",
                 [row.BackupText], "外す"))
             return;
-        await System.Threading.Tasks.Task.Run(() => _library.RemoveBackupPair(row.Root.Id));
-        StatusText = $"「{row.Name}」のバックアップ先を外しました";
+        await System.Threading.Tasks.Task.Run(() => _library.RemoveBackupPair(row.Pair.RootId, row.Pair.SourcePath));
+        StatusText = $"「{row.Name}」の写し先を外しました";
         await LoadBackupsAsync();
     }
 

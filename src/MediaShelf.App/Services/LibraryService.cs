@@ -104,7 +104,7 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
     /// 足したフォルダーを裏で登録する）。
     /// - 登録したフォルダーの中なら、その登録を返す（新しく登録しない）。
     /// - 中に登録したフォルダーがあれば、足したフォルダーを登録し、中の登録をまとめ直す（作品・タグ・お気に入りは同じ作品のまま）。
-    ///   中の登録にバックアップ先があれば、まとめ直さずに断る。
+    ///   中の登録の写し先も、上の登録の中のフォルダーの写し先として移す（v0.63.0）。
     /// addToBuiltinMedia が false なら基本メディアの対象フォルダーに入れない（メディアの対象として足すとき）。
     /// </summary>
     public RegisterFolderResult RegisterFolder(string folderPath, bool addToBuiltinMedia)
@@ -122,8 +122,6 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
             return new RegisterFolderResult(containing, inside == "." ? "" : inside, false, [], null);
         }
         var children = sameVolume.Where(r => IsSameOrUnder(CatalogStore.PathKey(r.RelativeRoot), key)).ToList();
-        if (children.FirstOrDefault(c => store.HasBackupPair(c.Id)) is { } backedUp)
-            return RegisterFolderResult.Fail($"中の「{backedUp.DisplayName}」にバックアップ先があるため、まとめられません（中のフォルダーを足してください）");
         var name = relative.Length == 0 ? volume.MountPath : Path.GetFileName(fullPath);
         var root = store.AddRoot(volume, relative, name, addToBuiltinMedia);
         var merged = new List<RootMerge>();
@@ -307,6 +305,8 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
             .Where(p => !known.Contains(CatalogStore.PathKey(p)))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
+        var pairs = store.GetBackupPairs();
+        fresh = fresh.Where(p => PairFor(pairs, rootId, p) is not null).ToList(); // v0.63.0: 写し先のあるフォルダーの中だけ
         if (fresh.Count > 0)
             store.EnqueueBackupTasks("copy", fresh.Select(p => (rootId, p, rootId, p)).ToList());
         return fresh.Count;
@@ -996,7 +996,10 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
     /// ルートのバックアップ先を登録する。フォルダーはあらかじめ作っておく（アプリは作らない）。
     /// ライブラリのルートや、ほかのルートのバックアップ先と重なるフォルダーは拒否する（二重に操作しないため）。
     /// </summary>
-    public string? SetBackupPair(RootRecord root, string folderPath)
+    public string? SetBackupPair(RootRecord root, string folderPath) => SetBackupPair(root, "", folderPath);
+
+    /// <summary>写し先を登録する（v0.63.0: 登録の中の写す元のフォルダー sourcePath ごと。"" は登録の全体）。</summary>
+    public string? SetBackupPair(RootRecord root, string sourcePath, string folderPath)
     {
         var fullPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folderPath));
         if (!Directory.Exists(fullPath))
@@ -1011,18 +1014,19 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
                 return $"ライブラリのルート「{existing.DisplayName}」と重なっています（バックアップ先はライブラリの外にしてください）";
         }
         var roots = store.GetRoots().ToDictionary(r => r.Id);
-        foreach (var pair in store.GetBackupPairs().Where(p => p.RootId != root.Id && p.VolumeId == volume.VolumeId))
+        var sourceKey = CatalogStore.PathKey(sourcePath);
+        foreach (var pair in store.GetBackupPairs().Where(p => !(p.RootId == root.Id && CatalogStore.PathKey(p.SourcePath) == sourceKey) && p.VolumeId == volume.VolumeId))
         {
             var pairKey = CatalogStore.PathKey(pair.RelativePath);
             if (IsSameOrUnder(key, pairKey) || IsSameOrUnder(pairKey, key))
-                return $"「{(roots.TryGetValue(pair.RootId, out var other) ? other.DisplayName : pair.RootId)}」のバックアップ先と重なっています";
+                return $"「{(roots.TryGetValue(pair.RootId, out var other) ? other.DisplayName : pair.RootId)}{(pair.SourcePath.Length > 0 ? "\\" + pair.SourcePath : "")}」の写し先と重なっています";
         }
-        store.SetBackupPair(root.Id, volume, relative);
+        store.SetBackupPair(root.Id, volume, relative, sourcePath);
         return null;
     }
 
     /// <summary>バックアップ先の登録を外す。バックアップ側のファイルには触れない（待っている反映・削除予定は取り消す）。</summary>
-    public void RemoveBackupPair(string rootId) => store.RemoveBackupPair(rootId);
+    public void RemoveBackupPair(string rootId, string sourcePath = "") => store.RemoveBackupPair(rootId, sourcePath);
 
     /// <summary>バックアップ先の今の場所。未接続・見つからないときは null と理由。</summary>
     public (string? Path, string? Reason) BackupFolderOf(BackupPair pair)
@@ -1057,10 +1061,30 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
     /// <summary>保管先で削除したものを、バックアップ削除予定に登録する（バックアップ先がなければ何もしない）。</summary>
     private void ScheduleBackupDeletion(string rootId, IReadOnlyList<string> paths)
     {
-        if (!store.GetBackupPairs().Any(p => p.RootId == rootId))
+        var pairs = store.GetBackupPairs();
+        var covered = paths.Where(p => PairFor(pairs, rootId, p) is not null).ToList(); // v0.63.0: 写し先のあるフォルダーの中だけ
+        if (covered.Count == 0)
             return;
         var now = UtcNow();
-        store.AddPendingBackupDeletions(rootId, paths, now, now.AddDays(BackupDeleteAfterDays));
+        store.AddPendingBackupDeletions(rootId, covered, now, now.AddDays(BackupDeleteAfterDays));
+    }
+
+    /// <summary>
+    /// 登録の中のパスに当たる写し先（v0.63.0）。写す元のフォルダーのうち、パスを含むいちばん深いもの。なければ null。
+    /// </summary>
+    public static BackupPair? PairFor(IEnumerable<BackupPair> pairs, string rootId, string path)
+    {
+        var key = CatalogStore.PathKey(path);
+        return pairs.Where(p => p.RootId == rootId && IsSameOrUnder(key, CatalogStore.PathKey(p.SourcePath)))
+            .MaxBy(p => p.SourcePath.Length);
+    }
+
+    /// <summary>写し先の中でのパス（写す元のフォルダーからの相対パス）。</summary>
+    public static string PathInPair(BackupPair pair, string path)
+    {
+        var source = pair.SourcePath.Replace('/', '\\').Trim('\\');
+        path = path.Replace('/', '\\').Trim('\\');
+        return source.Length == 0 ? path : path.Length <= source.Length ? "" : path[(source.Length + 1)..];
     }
 
     /// <summary>
@@ -1072,12 +1096,12 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
     {
         if (journal is null)
             return new BackupRunResult(0, 0, 0, 0);
-        var pairs = store.GetBackupPairs().ToDictionary(p => p.RootId);
-        var folders = new Dictionary<string, (string? Path, string? Reason)>();
+        var pairs = store.GetBackupPairs();
+        var folders = new Dictionary<BackupPair, (string? Path, string? Reason)>();
         (string? Path, string? Reason) Folder(BackupPair pair)
         {
-            if (!folders.TryGetValue(pair.RootId, out var folder))
-                folders[pair.RootId] = folder = BackupFolderOf(pair);
+            if (!folders.TryGetValue(pair, out var folder))
+                folders[pair] = folder = BackupFolderOf(pair);
             return folder;
         }
 
@@ -1110,14 +1134,14 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
             cancellationToken.ThrowIfCancellationRequested();
             if (deletion.DueAtUtc > now || (deletion.State == "failed" && !retryFailed))
                 continue;
-            if (!pairs.TryGetValue(deletion.RootId, out var pair))
+            if (PairFor(pairs, deletion.RootId, deletion.RelativePath) is not { } pair)
             {
                 store.SetBackupDeletionState(deletion.Id, "cancelled", "バックアップ先の登録がありません", now);
                 continue;
             }
             if (Folder(pair).Path is not { } folder)
                 continue;
-            var (state, error) = DeleteFromBackup(folder, deletion.RelativePath);
+            var (state, error) = DeleteFromBackup(folder, PathInPair(pair, deletion.RelativePath));
             store.SetBackupDeletionState(deletion.Id, state, error, state == "failed" ? null : now);
             if (state == "done") deleted++;
             else failed++;
@@ -1125,13 +1149,13 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
         return new BackupRunResult(done, waiting, failed, deleted);
     }
 
-    private (string State, string? Error) RunBackupTask(BackupTask task, Dictionary<string, BackupPair> pairs,
+    private (string State, string? Error) RunBackupTask(BackupTask task, IReadOnlyList<BackupPair> pairs,
         Func<BackupPair, (string? Path, string? Reason)> folder, IReadOnlyList<RootStatus> roots, CancellationToken cancellationToken)
     {
         if (!IsSafeRelative(task.FromPath) || !IsSafeRelative(task.ToPath))
             return ("failed", "パスが正しくありません");
-        pairs.TryGetValue(task.FromRootId, out var fromPair);
-        if (!pairs.TryGetValue(task.ToRootId, out var toPair))
+        var fromPair = PairFor(pairs, task.FromRootId, task.FromPath);
+        if (PairFor(pairs, task.ToRootId, task.ToPath) is not { } toPair)
         {
             // バックアップのないルートへ移したので、バックアップ側の元のコピーは削除予定にする（すぐには消さない）
             if (fromPair is not null)
@@ -1152,7 +1176,7 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
                 return ("pending", fromReason);
         }
 
-        var target = Path.Combine(toFolder, task.ToPath);
+        var target = Path.Combine(toFolder, PathInPair(toPair, task.ToPath));
         // 走査で見つけた新しいファイル（v0.50.0）: バックアップ側に同じ大きさのものがあれば、写し済みとみなす（上書きはしない）
         if (task.Operation == "copy" && File.Exists(target)
             && roots.FirstOrDefault(r => r.Root.Id == task.ToRootId) is { State: RootState.Online, CurrentPath: { } copyRoot }
@@ -1162,7 +1186,7 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
         if (File.Exists(target) || Directory.Exists(target))
             return ("failed", $"バックアップ側に「{Path.GetFileName(target)}」が既にあります（上書きしません）");
         var executor = new MoveExecutor(journal!, MoveEnvironment) { AfterFileCopied = AfterFileCopied };
-        var source = fromFolder is null ? null : Path.Combine(fromFolder, task.FromPath);
+        var source = fromFolder is null ? null : Path.Combine(fromFolder, PathInPair(fromPair!, task.FromPath));
         MoveResult result;
         if (source is not null && (File.Exists(source) || Directory.Exists(source)))
             result = executor.Execute([new PlannedMove(source, target)], cancellationToken: cancellationToken);

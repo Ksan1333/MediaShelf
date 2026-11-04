@@ -175,15 +175,28 @@
                 <!-- 右: 対象フォルダー・まとめ方 -->
                 <StackPanel Grid.Row="1" Grid.Column="2">
                     <TextBlock Style="{StaticResource FieldLabel}" Text="対象フォルダー" />
-                    <TextBlock Style="{StaticResource Hint}" Text="下のフォルダーも含みます。どこのフォルダーでも足せます（初めてのフォルダーは「決める」で足して走査します）。1 つもなければ何も出ません。" />
+                    <TextBlock Style="{StaticResource Hint}" Text="下のフォルダーも含みます。どこのフォルダーでも足せます（初めてのフォルダーは「決める」で足して走査します）。1 つもなければ何も出ません。写し先を選ぶと、そのフォルダーの移動・名前の変更・削除・新しいファイルを写し先にも反映します。" />
                     <ItemsControl x:Name="FolderList">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <DockPanel Margin="0,0,0,6">
-                                    <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="外す" Click="OnRemoveFolder" Tag="{Binding Folder}" />
-                                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8B7;" VerticalAlignment="Center" Margin="0,0,8,0" />
-                                    <TextBlock Text="{Binding Text}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                                </DockPanel>
+                                <StackPanel Margin="0,0,0,8">
+                                    <DockPanel>
+                                        <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="外す" Click="OnRemoveFolder" Tag="{Binding Folder}"
+                                                ToolTip="このメディアの対象から外す（フォルダーのファイルには触れない）" />
+                                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8B7;" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                        <TextBlock Text="{Binding Text}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                    </DockPanel>
+                                    <!-- v0.63.0: 写し先（バックアップ）は対象フォルダーごと -->
+                                    <DockPanel Margin="22,2,0,0" Visibility="{Binding CanBackup, Converter={StaticResource BoolToVisibility}}">
+                                        <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="写しを外す" Click="OnRemoveBackup" Tag="{Binding Folder}"
+                                                Margin="6,0,0,0" ToolTip="写し先の登録だけを外す（写し先のファイルには触れない）"
+                                                Visibility="{Binding HasOwnBackup, Converter={StaticResource BoolToVisibility}}" />
+                                        <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="写し先…" Click="OnPickBackup" Tag="{Binding Folder}"
+                                                ToolTip="同じ構成で写しを置くフォルダー（別のドライブなど）を選ぶ" />
+                                        <TextBlock Text="{Binding BackupText}" FontSize="12" Foreground="{StaticResource SubtleTextBrush}" VerticalAlignment="Center"
+                                                   TextTrimming="CharacterEllipsis" ToolTip="{Binding BackupText}" />
+                                    </DockPanel>
+                                </StackPanel>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
