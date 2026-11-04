@@ -512,10 +512,21 @@ public sealed partial class MediaRow : ObservableObject
     public bool CanDelete => !Media.IsBuiltin;
 
     /// <summary>
-    /// 隠す・出すのチェックを出す（v0.65.0。2026-11-04 ユーザー決定: 基本のメディアは消さずに隠す。自分のメディアは消す）。
-    /// 前の版で隠した自分のメディアは、戻せるようにチェックを出す。
+    /// 隠す・出すの目のボタンを出す（v0.65.0。2026-11-04 ユーザー決定: 基本のメディアは消さずに隠す。自分のメディアは消す）。
+    /// 前の版で隠した自分のメディアは、戻せるように目のボタンを出す。
+    /// v0.65.1: チェックが見えにくい（2026-11-04 ユーザー指摘「チェックボックスがちゃんと出ない」）ので目のボタンにし、ごみ箱と同じ場所に置く。
     /// </summary>
     public bool CanHide => Media.IsBuiltin || Media.Hidden;
+
+    /// <summary>行の右の 2 つ目のボタンがごみ箱か（目のボタンを出す行は出さない。どの行もボタンは 2 つで、歯車の位置がそろう）。</summary>
+    public bool ShowsDelete => CanDelete && !CanHide;
+
+    /// <summary>目のボタンの説明。</summary>
+    public string ShownToolTip => IsShown ? "左の一覧に出しています（押すと隠す。作品・設定はそのまま）" : "左の一覧から隠しています（押すと出す）";
+
+    /// <summary>目のボタン: 出す・隠すを切り替える。</summary>
+    [RelayCommand]
+    private void ToggleShown() => IsShown = !IsShown;
 
     /// <summary>対象フォルダー（v0.55.0）。</summary>
     public string FolderText { get; init; } = "";
@@ -546,8 +557,10 @@ public sealed partial class MediaRow : ObservableObject
         get => _isShown;
         set
         {
-            if (SetProperty(ref _isShown, value))
-                _changed(Media.Id, value);
+            if (!SetProperty(ref _isShown, value))
+                return;
+            OnPropertyChanged(nameof(ShownToolTip));
+            _changed(Media.Id, value);
         }
     }
 }

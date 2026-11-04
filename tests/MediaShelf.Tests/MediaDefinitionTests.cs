@@ -242,12 +242,24 @@ public sealed class MediaDefinitionTests : IDisposable
         var own = shell.MediaRows.Single(r => r.Name == "架空の分類");
         Assert.True(builtin.CanHide);
         Assert.False(builtin.CanDelete);
+        Assert.False(builtin.ShowsDelete);
         Assert.False(own.CanHide);
         Assert.True(own.CanDelete);
+        Assert.True(own.ShowsDelete);
 
-        // 前の版で隠した自分のメディアは、戻せるようにチェックを出す
+        // v0.65.1: 目のボタンで隠す・出す
+        builtin.ToggleShownCommand.Execute(null);
+        Assert.False(shell.MediaRows.Single(r => r.Name == "動画").IsShown);
+        Assert.DoesNotContain("動画", Shown(shell));
+        Assert.StartsWith("左の一覧から隠しています", shell.MediaRows.Single(r => r.Name == "動画").ShownToolTip);
+        shell.MediaRows.Single(r => r.Name == "動画").ToggleShownCommand.Execute(null);
+        Assert.Contains("動画", Shown(shell));
+
+        // 前の版で隠した自分のメディアは、戻せるように目のボタンを出す（ごみ箱はその間は出さない。ボタンは 2 つのまま）
         own.IsShown = false;
-        Assert.True(shell.MediaRows.Single(r => r.Name == "架空の分類").CanHide);
+        var hiddenOwn = shell.MediaRows.Single(r => r.Name == "架空の分類");
+        Assert.True(hiddenOwn.CanHide);
+        Assert.False(hiddenOwn.ShowsDelete);
     });
 
     [Fact]

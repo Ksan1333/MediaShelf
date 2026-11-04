@@ -1465,7 +1465,9 @@
                         <Style x:Key="RowIconButton" TargetType="Button" BasedOn="{StaticResource GhostButton}">
                             <Setter Property="FontFamily" Value="{StaticResource IconFont}" />
                             <Setter Property="FontSize" Value="15" />
-                            <Setter Property="Padding" Value="8,6" />
+                            <Setter Property="Padding" Value="0,6" />
+                            <Setter Property="Width" Value="36" />
+                            <Setter Property="HorizontalContentAlignment" Value="Center" />
                             <Setter Property="AutomationProperties.Name" Value="{Binding ToolTip, RelativeSource={RelativeSource Self}}" />
                         </Style>
                     </StackPanel.Resources>
@@ -1478,7 +1480,7 @@
                         <StackPanel>
                             <TextBlock Text="メディア" Style="{StaticResource SettingsHeading}" />
                             <TextBlock FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Margin="0,0,0,10" TextWrapping="Wrap"
-                                       Text="左の一覧の「ライブラリ」に出す分類です。≡ をつかんで並べ替え、歯車で対象フォルダー・作品のまとめ方などを変えます。" />
+                                       Text="左の一覧の「ライブラリ」に出す分類です。≡ をつかんで並べ替え、歯車で対象フォルダー・作品のまとめ方などを変えます。基本のメディアは目のボタンで左の一覧から隠せます。" />
                             <!-- v0.62.0: 「登録したフォルダー」のカードをなくした。対象フォルダーを足すと裏で登録して走査する。すべて再走査はここ -->
                             <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
                                 <Button Style="{StaticResource GhostButton}" Content="＋ メディアを足す…" Command="{Binding AddMediaCommand}" />
@@ -1500,27 +1502,63 @@
                                                             PreviewMouseLeftButtonDown="OnMediaGripDown" PreviewMouseMove="OnMediaGripMove" PreviewMouseLeftButtonUp="OnMediaGripUp">
                                                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE700;" FontSize="14" Foreground="{StaticResource MutedBrush}" />
                                                     </Border>
+                                                    <!-- v0.65.1: どの行もボタンは 2 つ（歯車＋［目（基本のメディア）か ごみ箱（自分のメディア）］）にして、歯車の位置をそろえる。
+                                                         チェックは見えにくかったので目のボタンにした（2026-11-04 ユーザー指摘） -->
                                                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                                                         <Button Style="{StaticResource RowIconButton}" Content="&#xE713;" ToolTip="設定（対象フォルダー・拡張子・作品のまとめ方・名前の形）"
                                                                 Command="{Binding DataContext.EditMediaCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
-                                                        <Button Style="{StaticResource RowIconButton}" Content="&#xE74D;" Margin="6,0,0,0" ToolTip="このメディアを消す（作品・ファイルはそのまま）"
-                                                                Foreground="{StaticResource DangerBrush}"
-                                                                Visibility="{Binding CanDelete, Converter={StaticResource BoolToVisibility}}"
-                                                                Command="{Binding DataContext.DeleteMediaCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                                                        <Grid Width="36" Margin="6,0,0,0">
+                                                            <Button ToolTip="{Binding ShownToolTip}" Command="{Binding ToggleShownCommand}"
+                                                                    Visibility="{Binding CanHide, Converter={StaticResource BoolToVisibility}}">
+                                                                <Button.Style>
+                                                                    <Style TargetType="Button" BasedOn="{StaticResource RowIconButton}">
+                                                                        <Setter Property="Content" Value="&#xE7B3;" />
+                                                                        <Setter Property="Foreground" Value="{StaticResource Accent2Brush}" />
+                                                                        <Style.Triggers>
+                                                                            <DataTrigger Binding="{Binding IsShown}" Value="False">
+                                                                                <Setter Property="Content" Value="&#xED1A;" />
+                                                                                <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                                                                            </DataTrigger>
+                                                                        </Style.Triggers>
+                                                                    </Style>
+                                                                </Button.Style>
+                                                            </Button>
+                                                            <Button Style="{StaticResource RowIconButton}" Content="&#xE74D;" ToolTip="このメディアを消す（作品・ファイルはそのまま）"
+                                                                    Foreground="{StaticResource DangerBrush}"
+                                                                    Visibility="{Binding ShowsDelete, Converter={StaticResource BoolToVisibility}}"
+                                                                    Command="{Binding DataContext.DeleteMediaCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                                                        </Grid>
                                                     </StackPanel>
                                                     <StackPanel>
+                                                        <StackPanel.Style>
+                                                            <Style TargetType="StackPanel">
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding IsShown}" Value="False">
+                                                                        <Setter Property="Opacity" Value="0.55" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </StackPanel.Style>
                                                         <StackPanel Orientation="Horizontal">
-                                                            <Grid Width="22" VerticalAlignment="Center">
-                                                                <CheckBox IsChecked="{Binding IsShown}" VerticalAlignment="Center" ToolTip="左の一覧に出す（外すと隠す。作品・設定はそのまま）"
-                                                                          Visibility="{Binding CanHide, Converter={StaticResource BoolToVisibility}}" />
-                                                            </Grid>
-                                                            <TextBlock Margin="6,0,0,0" Style="{StaticResource MediaGlyph}" Text="{Binding Glyph}" FontSize="16" Width="22" VerticalAlignment="Center" />
+                                                            <TextBlock Style="{StaticResource MediaGlyph}" Text="{Binding Glyph}" FontSize="16" Width="22" VerticalAlignment="Center" />
                                                             <TextBlock Margin="8,0,0,0" Text="{Binding Name}" FontSize="14" VerticalAlignment="Center" />
                                                             <TextBlock Margin="12,0,0,0" FontSize="12" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center">
                                                                 <Run Text="{Binding Origin, Mode=OneWay}" /><Run Text="  ·  開き方: " /><Run Text="{Binding OpenAsText, Mode=OneWay}" />
                                                             </TextBlock>
+                                                            <TextBlock Margin="12,0,0,0" FontSize="12" Text="隠しています" VerticalAlignment="Center" Foreground="{StaticResource WarningBrush}">
+                                                                <TextBlock.Style>
+                                                                    <Style TargetType="TextBlock">
+                                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                                        <Style.Triggers>
+                                                                            <DataTrigger Binding="{Binding IsShown}" Value="False">
+                                                                                <Setter Property="Visibility" Value="Visible" />
+                                                                            </DataTrigger>
+                                                                        </Style.Triggers>
+                                                                    </Style>
+                                                                </TextBlock.Style>
+                                                            </TextBlock>
                                                         </StackPanel>
-                                                        <TextBlock Margin="58,2,0,0" FontSize="12" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis">
+                                                        <TextBlock Margin="30,2,0,0" FontSize="12" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis">
                                                             <Run Text="{Binding FolderText, Mode=OneWay}" /><Run Text="  ·  作品のまとめ方: " /><Run Text="{Binding GroupingText, Mode=OneWay}" />
                                                         </TextBlock>
                                                     </StackPanel>
