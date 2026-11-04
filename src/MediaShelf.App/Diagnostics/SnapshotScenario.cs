@@ -142,7 +142,7 @@ public static class SnapshotScenario
                     library.ScanRoot(library.GetRoots().Single());
                 }
                 // 自分のメディアの見本（v0.55.0）: 「CG」（絵文字のアイコン）を足し、60_picture を 1 階層目のフォルダーごとにまとめる
-                if (options.Page is "設定" or "CG" || options.Dialog is "media" or "media-builtin")
+                if (options.Page is "設定" or "CG" || options.Dialog is "media" or "media-builtin" or "media-folders" or "media-grouping" or "media-view")
                 {
                     var grouping = new FolderGrouping(GroupingRules.Folder, 1);
                     library.AddMediaDefinition("CG", "🎨", MediaKind.Image, ["jpg", "png", "zip"], [new MediaFolder(added.Root.Id, "60_picture")], grouping);
@@ -198,7 +198,7 @@ public static class SnapshotScenario
             {
                 "rename" => new SnapshotDialogs("星見サークル; 夜明けの記録 完全版"),
                 "rename-error" => new SnapshotDialogs("ABC-123 架空の品番作品 (1)"), // 同じフォルダーにある名前（上書きしない）
-                "delete" or "tags" or "game-exe" or "zip-extract" or "revert-name" or "setup" or "practice" or "practice-structure" or "practice-keep" or "plan-practice" or "media" or "media-builtin" or "media-video" or "ai-prompt" => new SnapshotDialogs(null),
+                "delete" or "tags" or "game-exe" or "zip-extract" or "revert-name" or "setup" or "practice" or "practice-structure" or "practice-keep" or "plan-practice" or "media" or "media-builtin" or "media-folders" or "media-grouping" or "media-view" or "media-video" or "ai-prompt" => new SnapshotDialogs(null),
                 "practice-done" => new SnapshotDialogs(null) { PreparePractice = PracticeAllSteps }, // 受信箱の練習を 4 段とも済ませた見本（v0.43.0。v0.45.0 から章ごと）
                 "plan-practice-stopped" => new SnapshotDialogs(null) { PreparePlanPractice = p => { foreach (var key in new[] { 1, 2, 3 }) p.PlanCommand.Execute(key); } }, // 3 件を積み、1 件が止められた見本
                 "plan-practice-done" => new SnapshotDialogs(null) { PreparePlanPractice = PlanPracticeAllSteps }, // 整理の練習を 3 段とも済ませた見本（v0.45.0）
@@ -565,7 +565,7 @@ public static class SnapshotScenario
             "practice" or "practice-done" => Run(shell.OpenPracticeCommand, "受信箱"),
             "practice-structure" => Run(shell.OpenPracticeCommand, "構成"),
             "practice-keep" => Run(shell.OpenPracticeCommand, "保管"),
-            "media" => Run(shell.EditMediaCommand, shell.MediaRows.FirstOrDefault(r => r.Name == "CG") ?? shell.MediaRows[1]), // v0.55.0: 自分のメディア（対象フォルダー・拡張子・まとめ方）
+            "media" or "media-folders" or "media-grouping" or "media-view" => Run(shell.EditMediaCommand, shell.MediaRows.FirstOrDefault(r => r.Name == "CG") ?? shell.MediaRows[1]), // v0.55.0: 自分のメディア（対象フォルダー・拡張子・まとめ方）
             "media-builtin" => Run(shell.EditMediaCommand, shell.MediaRows.First(r => r.Name == "画像")), // v0.55.1: 基本メディア（開き方は変えられない・まとめ方なし）
             "media-video" => Run(shell.EditMediaCommand, shell.MediaRows.First(r => r.Name == "動画")), // v0.61.0: 名前の形（一括命名）
             // v0.56.0: AI 生成画像の生成の情報（架空のプロンプト。本物の画像は読まない）
@@ -581,6 +581,17 @@ public static class SnapshotScenario
         task.GetAwaiter().GetResult();
 
         var dialog = dialogs.Captured ?? throw new InvalidOperationException("確認画面が開かれませんでした: " + shell.StatusText);
+        // v0.64.0: メディアの編集画面のタブ
+        if (dialog is Views.MediaDialog media)
+        {
+            switch (options.Dialog)
+            {
+                case "media-folders": media.SelectTab("フォルダー"); break;
+                case "media-grouping": media.SelectTab("作品のまとめ方"); break;
+                case "media-view": media.SelectTab("表示", ownView: true); break;
+                case "media-video": media.SelectTab("名前の形"); break;
+            }
+        }
         var element = SnapshotDialogs.Render(dialog, out var width, out var height);
         SnapshotRenderer.RenderToPng(element, width, height, options.Scale, options.OutputPath);
     }

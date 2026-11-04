@@ -39,6 +39,8 @@ public enum BlurStrength { Weak, Medium, Strong }
 /// サイドバーの項目（v0.47.0）: SidebarItems は設定で足したサイドバーの項目（名前と絞り方。並びはこの順）。SidebarFormats は v0.46.0 の形式の画面で、読み込むときに SidebarItems へ移す。
 /// 標準のライブラリ（v0.48.0）: LibraryItems はサイドバーに出す標準の項目の名前（「すべて」はいつも出す）。null は既定（動画・マンガ・音声）。
 /// グループの見せ方（v0.58.0）: GroupDisplay（既定は見出しで分ける）。
+/// メディアごとの表示（v0.64.0）: CardSize・IsGridView・SortBy・SortDescending・GroupBy・GroupDisplay は共通の表示で、
+/// MediaViews に入れたメディアはその表示を使う。
 /// 古い設定ファイルに無い項目は既定値になる。
 /// </summary>
 public sealed record ViewSettings(
@@ -79,14 +81,31 @@ public sealed record ViewSettings(
     List<string>? LibraryItems = null,
     string? AiTagTranslations = null,
     List<string>? PendingRescans = null,
-    GroupDisplay GroupDisplay = GroupDisplay.Sections)
+    GroupDisplay GroupDisplay = GroupDisplay.Sections,
+    Dictionary<string, MediaViewSettings>? MediaViews = null)
 {
+    /// <summary>共通の表示（メディアごとの表示を決めていない項目で使う）。</summary>
+    public MediaViewSettings CommonView => new(CardSize, IsGridView, SortBy, SortDescending, GroupBy, GroupDisplay);
+
+
     /// <summary>
     /// 1: 「おまかせ」のグループを足した版（v0.14.0）。それより前の設定ファイルの「なし」は、
     /// ユーザーが選んだものではなく当時の既定なので、1 回だけ「おまかせ」に変える（2026-10-29 ユーザー希望）。
     /// </summary>
     public const int CurrentGroupingVersion = 1;
 }
+
+/// <summary>
+/// 一覧の表示（v0.64.0）。メディアの「表示」タブで、そのメディアだけの表示を決めたときに ViewSettings.MediaViews（メディアの Id → 表示）へ入れる。
+/// 決めていないメディアと、メディア以外の項目（すべて・フォルダーなど）は共通の表示（ViewSettings.CommonView）を使う。
+/// </summary>
+public sealed record MediaViewSettings(
+    CardSize CardSize = CardSize.Medium,
+    bool IsGridView = true,
+    SortBy SortBy = SortBy.Name,
+    bool SortDescending = false,
+    GroupBy GroupBy = GroupBy.Auto,
+    GroupDisplay GroupDisplay = GroupDisplay.Sections);
 
 /// <summary>サイドバーに出すフォルダーの形式（v0.46.0）。</summary>
 public sealed record SidebarFormat(string FormatId, string Label);

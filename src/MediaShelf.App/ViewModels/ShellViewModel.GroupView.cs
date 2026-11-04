@@ -29,8 +29,11 @@ public sealed partial class ShellViewModel
     {
         _toggledGroups.Clear();
         _openGroup = null;
+        if (_applyingView)
+            return; // 項目の切り替え中（このあと一覧を作り直す）
         ResetShown();
         ApplyGrouping();
+        RememberView();
         SaveSettings();
     }
 

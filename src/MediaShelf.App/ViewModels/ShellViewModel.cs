@@ -145,6 +145,7 @@ public sealed partial class ShellViewModel : ObservableObject
         RevealOnHover = view.RevealOnHover;
         SortBy = view.SortBy;
         SortDescending = view.SortDescending;
+        LoadMediaViews(view); // v0.64.0: 上の代入で覚えた途中の値を、読んだ共通の表示で置き換える
         _readerOptions = new ReaderOptions(view.ReaderSpread, view.ReaderRightToLeft, view.ReaderCoverAlone,
             ViewerViewModel.SlideshowChoices.Contains(view.ReaderSlideshowSeconds) ? view.ReaderSlideshowSeconds : 5);
         _playerVolume = Math.Clamp(view.PlayerVolume, 0, 100);
@@ -276,7 +277,9 @@ public sealed partial class ShellViewModel : ObservableObject
         _ => "中アイコン",
     };
 
-    public string GroupByLabel => GroupBy switch
+    public string GroupByLabel => GroupByLabelOf(GroupBy);
+
+    public static string GroupByLabelOf(GroupBy groupBy) => groupBy switch
     {
         GroupBy.Auto => "おまかせ",
         GroupBy.Kind => "種類",
@@ -329,12 +332,14 @@ public sealed partial class ShellViewModel : ObservableObject
     partial void OnIsGridViewChanged(bool value)
     {
         BuildListItems();
+        RememberView();
         SaveSettings();
     }
 
     partial void OnCardSizeChanged(CardSize value)
     {
         SetCardLayout(_availableWidth);
+        RememberView();
         SaveSettings();
     }
 
@@ -342,13 +347,18 @@ public sealed partial class ShellViewModel : ObservableObject
     {
         _toggledGroups.Clear();
         _openGroup = null;
+        if (_applyingView)
+            return; // 項目の切り替え中（このあと一覧を作り直す）
         ResetShown();
         ApplyGrouping();
+        RememberView();
         SaveSettings();
     }
 
+    // v0.64.0: 一覧の表示は共通の表示（_commonView）を書き、メディアだけの表示は MediaViews に書く
     private void SaveSettings() =>
-        _settings?.Save(new ViewSettings(CardSize, GroupBy, IsGridView, BlurEnabled, BlurFrom, BlurStrength, RevealOnHover, SortBy, SortDescending,
+        _settings?.Save(new ViewSettings(_commonView.CardSize, _commonView.GroupBy, _commonView.IsGridView, BlurEnabled, BlurFrom, BlurStrength, RevealOnHover,
+            _commonView.SortBy, _commonView.SortDescending,
             _readerOptions.Spread, _readerOptions.RightToLeft, _readerOptions.CoverAlone, _playerVolume,
             InboxPreview: IsInboxPreview, AllowPermanentDelete: AllowPermanentDelete,
             InboxMoveImmediately: InboxMoveImmediately, ConfirmImmediateMove: ConfirmImmediateMove,
@@ -359,7 +369,8 @@ public sealed partial class ShellViewModel : ObservableObject
             AiKind: AiKind, AiUrl: AiUrl, AiModel: AiModel.Length > 0 ? AiModel : null, AutoNextWork: AutoNextWork,
             ReaderSlideshowSeconds: _readerOptions.SlideshowSeconds, AutoTags: AutoTagging, GuideSeen: _guideSeen,
             SidebarItems: _keptSidebarItems, LibraryItems: null,
-            PendingRescans: _pendingRescans.Count > 0 ? [.. _pendingRescans] : null, GroupDisplay: GroupDisplay));
+            PendingRescans: _pendingRescans.Count > 0 ? [.. _pendingRescans] : null, GroupDisplay: _commonView.GroupDisplay,
+            MediaViews: _mediaViews.Count > 0 ? new(_mediaViews) : null));
 
     // ---- 並べ替え（§5.3） ----
 
@@ -378,11 +389,16 @@ public sealed partial class ShellViewModel : ObservableObject
 
     private void OnSortChanged()
     {
+        if (_applyingView)
+            return; // 項目の切り替え中（このあと一覧を作り直す）
         ApplyFilter();
+        RememberView();
         SaveSettings();
     }
 
-    public string SortLabel => SortBy switch
+    public string SortLabel => SortLabelOf(SortBy) + (SortDescending ? "（降順）" : "（昇順）");
+
+    public static string SortLabelOf(SortBy sortBy) => sortBy switch
     {
         SortBy.Date => "日付（投稿日・発行日）",
         SortBy.Added => "追加日",
@@ -390,7 +406,7 @@ public sealed partial class ShellViewModel : ObservableObject
         SortBy.Size => "容量",
         SortBy.Kind => "種類",
         _ => "名前",
-    } + (SortDescending ? "（降順）" : "（昇順）");
+    };
 
     [RelayCommand]
     private void SetSortBy(SortBy sortBy) => SortBy = sortBy;
@@ -583,6 +599,7 @@ public sealed partial class ShellViewModel : ObservableObject
         if (value.IsNaming)
             _ = RefreshNamingAsync();
         RefreshExtensionFilters(keepChecks: false); // v0.56.0: 項目を切り替えたら、その項目の拡張子にする
+        ApplyViewFor(value); // v0.64.0: メディアだけの表示があれば、その表示にする
         _openGroup = null;
         ResetShown();
         ApplyFilter();

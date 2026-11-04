@@ -39,6 +39,32 @@ public partial class MediaDialog : Window
     private static readonly IReadOnlyList<Choice<int>> DepthChoices =
         [new(FolderGrouping.Leaf, "いちばん下のフォルダーごと"), .. Enumerable.Range(1, 5).Select(n => new Choice<int>(n, $"{n} 階層目"))];
 
+    // v0.64.0: タブと「表示」タブの選択肢
+    private static readonly IReadOnlyList<Choice<bool>> ViewModeChoices = [new(false, "共通の表示を使う"), new(true, "このメディアだけの表示")];
+
+    private static readonly IReadOnlyList<Choice<(CardSize Size, bool Grid)>> LayoutChoices =
+    [
+        new((CardSize.Large, true), "大アイコン"), new((CardSize.Medium, true), "中アイコン"), new((CardSize.Small, true), "小アイコン"),
+        new((CardSize.Medium, false), "詳細（リスト）"),
+    ];
+
+    private static readonly IReadOnlyList<Choice<SortBy>> SortChoices =
+        [.. new[] { SortBy.Name, SortBy.Date, SortBy.Added, SortBy.Modified, SortBy.Size, SortBy.Kind }
+            .Select(s => new Choice<SortBy>(s, ViewModels.ShellViewModel.SortLabelOf(s)))];
+
+    private static readonly IReadOnlyList<Choice<bool>> SortOrderChoices = [new(false, "昇順"), new(true, "降順")];
+
+    private static readonly IReadOnlyList<Choice<GroupBy>> GroupByChoices =
+    [
+        new(GroupBy.None, "なし"), new(GroupBy.Auto, "おまかせ"), new(GroupBy.Kind, "種類"), new(GroupBy.Folder, "フォルダー"),
+        new(GroupBy.Root, "登録したフォルダー"),
+    ];
+
+    private static readonly IReadOnlyList<Choice<GroupDisplay>> GroupDisplayChoices =
+        [new(GroupDisplay.Sections, "見出しで分ける"), new(GroupDisplay.Collapsed, "見出しを畳んで並べる"), new(GroupDisplay.Folders, "フォルダーにまとめる")];
+
+    private readonly List<Choice<FrameworkElement>> _tabs = [];
+
     private readonly Func<MediaEditRequest, string?> _validate;
     private readonly MediaEditRequest? _defaults;
     private readonly MediaEditOptions? _options;
@@ -60,6 +86,22 @@ public partial class MediaDialog : Window
         DepthBox.ItemsSource = DepthChoices;
         FolderList.ItemsSource = _folders;
         AddFolderButton.Visibility = options is null ? Visibility.Collapsed : Visibility.Visible;
+        ViewModeBox.ItemsSource = ViewModeChoices;
+        LayoutBox.ItemsSource = LayoutChoices;
+        SortBox.ItemsSource = SortChoices;
+        SortOrderBox.ItemsSource = SortOrderChoices;
+        GroupByBox.ItemsSource = GroupByChoices;
+        GroupDisplayBox.ItemsSource = GroupDisplayChoices;
+        // v0.64.0: タブ。表示は共通の表示を渡されたときだけ、名前の形は行があるときだけ
+        _tabs.Add(new(BasicPage, "基本"));
+        _tabs.Add(new(FoldersPage, "フォルダー"));
+        _tabs.Add(new(GroupingPage, "作品のまとめ方"));
+        if (options?.CommonView is not null)
+            _tabs.Add(new(ViewPage, "表示"));
+        if (options?.NamingRows is { Count: > 0 })
+            _tabs.Add(new(NamingPage, "名前の形"));
+        TabBox.ItemsSource = _tabs;
+        TabBox.SelectedIndex = 0;
         Show(initial);
         // 基本メディアの開き方は変えられないので、札（無効の一覧）ではなく文字で出す（v0.55.1）
         var canChoose = options?.CanChooseOpenAs == true;
@@ -72,7 +114,6 @@ public partial class MediaDialog : Window
         NamingNote.Text = options?.NamingNote ?? "";
         NamingHelp.Text = "使える部分: " + ViewModels.ShellViewModel.NamingTokenHelp
             + "。< > で囲んだところは、中の部分が読み取れないときだけ省きます。空にすると名前を変えません。拡張子は変えません。";
-        NamingPanel.Visibility = options?.NamingRows is { Count: > 0 } ? Visibility.Visible : Visibility.Collapsed;
         _loaded = true;
         Refresh();
         Loaded += (_, _) => NameBox.Focus();
@@ -97,8 +138,68 @@ public partial class MediaDialog : Window
                 extensions, _folders.Select(f => f.Folder).ToList(),
                 rules == GroupingRules.None ? null : new FolderGrouping(rules, depth),
                 PromptCheck.IsChecked == true && PromptPanel.Visibility == Visibility.Visible,
-                _backups.Count == 0 ? null : _backups.Where(b => _folders.Any(f => f.Folder == b.Key)).ToDictionary());
+                _backups.Count == 0 ? null : _backups.Where(b => _folders.Any(f => f.Folder == b.Key)).ToDictionary(),
+                HasViewTab ? new MediaViewEdit(IsOwnView ? ChosenView : null) : null);
         }
+    }
+
+    /// <summary>「表示」タブ（v0.64.0）があるか。</summary>
+    private bool HasViewTab => _tabs.Any(t => t.Value == ViewPage);
+
+    private bool IsOwnView => (ViewModeBox.SelectedItem as Choice<bool>)?.Value == true;
+
+    /// <summary>「表示」タブで選んでいる表示。</summary>
+    private MediaViewSettings ChosenView
+    {
+        get
+        {
+            var layout = (LayoutBox.SelectedItem as Choice<(CardSize Size, bool Grid)>)?.Value ?? (CardSize.Medium, true);
+            return new MediaViewSettings(layout.Grid ? layout.Size : _listCardSize, layout.Grid,
+                (SortBox.SelectedItem as Choice<SortBy>)?.Value ?? SortBy.Name,
+                (SortOrderBox.SelectedItem as Choice<bool>)?.Value == true,
+                (GroupByBox.SelectedItem as Choice<GroupBy>)?.Value ?? GroupBy.Auto,
+                (GroupDisplayBox.SelectedItem as Choice<GroupDisplay>)?.Value ?? GroupDisplay.Sections);
+        }
+    }
+
+    /// <summary>「表示」タブの選択肢に表示を出す。</summary>
+    private void ShowView(MediaViewSettings view)
+    {
+        // 詳細（リスト）は大きさを問わず 1 つの札（リストに戻したときの大きさは今の大きさのまま）
+        LayoutBox.SelectedItem = view.IsGridView ? LayoutChoices.First(c => c.Value.Grid && c.Value.Size == view.CardSize) : LayoutChoices[^1];
+        _listCardSize = view.CardSize;
+        SortBox.SelectedItem = SortChoices.First(c => c.Value == view.SortBy);
+        SortOrderBox.SelectedItem = SortOrderChoices.First(c => c.Value == view.SortDescending);
+        GroupByBox.SelectedItem = GroupByChoices.FirstOrDefault(c => c.Value == view.GroupBy) ?? GroupByChoices[1];
+        GroupDisplayBox.SelectedItem = GroupDisplayChoices.First(c => c.Value == view.GroupDisplay);
+    }
+
+    /// <summary>詳細（リスト）を選んだときに残すカードの大きさ。</summary>
+    private CardSize _listCardSize = CardSize.Medium;
+
+    private void OnTabPicked(object sender, SelectionChangedEventArgs e)
+    {
+        if (TabBox.SelectedItem is not Choice<FrameworkElement> tab)
+            return;
+        foreach (var page in new FrameworkElement[] { BasicPage, FoldersPage, GroupingPage, ViewPage, NamingPage })
+            page.Visibility = page == tab.Value ? Visibility.Visible : Visibility.Collapsed;
+        PageScroll.ScrollToTop();
+    }
+
+    /// <summary>名前でタブを選ぶ（画面の書き出し用）。「表示」で ownView なら「このメディアだけの表示」にする。</summary>
+    public void SelectTab(string label, bool ownView = false)
+    {
+        TabBox.SelectedItem = _tabs.FirstOrDefault(t => t.Label == label) ?? _tabs[0];
+        if (ownView)
+            ViewModeBox.SelectedItem = ViewModeChoices[1];
+    }
+
+    private void OnViewModePicked(object sender, SelectionChangedEventArgs e)
+    {
+        // 「このメディアだけ」に切り替えたら、共通の表示から始める
+        if (_loaded && IsOwnView && _options?.CommonView is { } common)
+            ShowView(common);
+        OnChanged(sender, e);
     }
 
     /// <summary>対象フォルダーの 1 行（写し先は、変えたならその内容、変えていなければ今の写し先）。</summary>
@@ -162,6 +263,10 @@ public partial class MediaDialog : Window
         DepthBox.SelectedItem = DepthChoices.FirstOrDefault(c => c.Value == (grouping?.Depth ?? FolderGrouping.Leaf)) ?? DepthChoices[0];
         PromptCheck.IsChecked = value.ReadAiPrompt;
         ShowPromptPanel(value.OpenAs);
+        // v0.64.0: 表示（「既定に戻す」では共通の表示に戻す）
+        var own = value.View?.Own;
+        ViewModeBox.SelectedItem = ViewModeChoices[own is null ? 0 : 1];
+        ShowView(own ?? _options?.CommonView ?? new MediaViewSettings());
         _loaded = wasLoaded;
         Refresh();
     }
@@ -236,13 +341,15 @@ public partial class MediaDialog : Window
         var value = Value;
         var error = _validate(value);
         ErrorText.Text = error ?? (value.Folders is { Count: > 0 }
-            ? $"左の一覧に「{value.Name.Trim()}」と出します。まとめ方: {value.Grouping?.Describe() ?? FolderGrouping.Auto.Describe()}"
+            ? $"左の一覧に「{value.Name.Trim()}」と出します。作品のまとめ方: {value.Grouping?.Describe() ?? FolderGrouping.Auto.Describe()}"
             : $"左の一覧に「{value.Name.Trim()}」と出します（対象フォルダーがないので、まだ何も出ません）");
         ErrorText.Foreground = (System.Windows.Media.Brush)FindResource(error is null ? "Accent2Brush" : "DangerBrush");
         OkButton.IsEnabled = error is null;
         NoFolderText.Visibility = _folders.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         DepthPanel.IsEnabled = FolderCheck.IsChecked == true;
         DepthPanel.Opacity = DepthPanel.IsEnabled ? 1 : 0.5;
+        OwnViewPanel.IsEnabled = IsOwnView;
+        OwnViewPanel.Opacity = OwnViewPanel.IsEnabled ? 1 : 0.5;
     }
 
     private void OnDefaults(object sender, RoutedEventArgs e)

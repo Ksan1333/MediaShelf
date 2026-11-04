@@ -77,8 +77,13 @@ public interface IDialogService
 public sealed record MediaEditRequest(string Name, string Icon, MediaShelf.Core.Model.MediaKind OpenAs = MediaShelf.Core.Model.MediaKind.Image,
     IReadOnlyList<string>? Extensions = null, IReadOnlyList<MediaShelf.Core.Model.MediaFolder>? Folders = null,
     MediaShelf.Core.Catalog.FolderGrouping? Grouping = null, bool ReadAiPrompt = false,
-    IReadOnlyDictionary<MediaShelf.Core.Model.MediaFolder, string?>? Backups = null);
+    IReadOnlyDictionary<MediaShelf.Core.Model.MediaFolder, string?>? Backups = null,
+    MediaViewEdit? View = null);
 // Backups（v0.63.0）: 変えた対象フォルダーの写し先（バックアップ先のフルパス。null は外す）。変えていないフォルダーは入れない。
+// View（v0.64.0）: 一覧の表示（null は変えない）。
+
+/// <summary>メディアの「表示」タブの結果（v0.64.0）。Own が null なら共通の表示を使う。</summary>
+public sealed record MediaViewEdit(MediaViewSettings? Own);
 
 /// <summary>対象フォルダーの今の写し先の説明（v0.63.0）。Own はそのフォルダー自身に写し先がある（上のフォルダーの写し先に含まれるだけなら false）。</summary>
 public sealed record MediaBackupInfo(string Text, bool Own);
@@ -90,7 +95,9 @@ public sealed record MediaBackupInfo(string Text, bool Own);
 public sealed record MediaEditOptions(bool CanChooseOpenAs, Func<MediaShelf.Core.Model.MediaFolder?> PickFolder,
     Func<MediaShelf.Core.Model.MediaFolder, string> DescribeFolder,
     IReadOnlyList<ViewModels.NamingRuleRow>? NamingRows = null, string? NamingNote = null,
-    Func<MediaShelf.Core.Model.MediaFolder, MediaBackupInfo>? DescribeBackup = null, Func<MediaShelf.Core.Model.MediaFolder, string?>? PickBackupFolder = null);
+    Func<MediaShelf.Core.Model.MediaFolder, MediaBackupInfo>? DescribeBackup = null, Func<MediaShelf.Core.Model.MediaFolder, string?>? PickBackupFolder = null,
+    MediaViewSettings? CommonView = null);
+// CommonView（v0.64.0）: 共通の表示（「このメディアだけの表示」に切り替えたときの初めの値）。null なら「表示」タブを出さない。
 
 public sealed class WpfDialogService : IDialogService
 {

@@ -748,6 +748,9 @@
 
             <!-- 一覧の右クリックメニュー（エクスプローラーの「表示」「グループで表示」に相当） -->
             <ContextMenu x:Key="GalleryMenu" Style="{StaticResource DarkContextMenu}">
+                <!-- v0.64.0: このメディアだけの表示を使っているときは、変えるとそのメディアの表示が変わる -->
+                <MenuItem Header="このメディアだけの表示を変えます（共通に戻すのはメディアの「表示」）" IsEnabled="False"
+                          Visibility="{Binding UsesMediaView, Converter={StaticResource BoolToVisibility}}" />
                 <MenuItem Header="表示">
                     <MenuItem.Icon>
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xF0E2;" />
@@ -1447,7 +1450,7 @@
                         <StackPanel>
                             <TextBlock Text="メディア" Style="{StaticResource SettingsHeading}" />
                             <TextBlock FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Margin="0,0,0,10" TextWrapping="Wrap"
-                                       Text="左の一覧の「ライブラリ」に出す分類です。名前・アイコン・並び順を変えられます。チェックを外すと左の一覧に出しません（作品・設定はそのまま。いつでも戻せます）。「変える…」で対象フォルダー・拡張子・まとめ方・一括命名の名前の形を選びます。1 つのファイルが複数のメディアに当てはまれば、どれにも出ます。自分で足したメディアは消せます。" />
+                                       Text="左の一覧の「ライブラリ」に出す分類です。名前・アイコン・並び順を変えられます。チェックを外すと左の一覧に出しません（作品・設定はそのまま。いつでも戻せます）。「変える…」で対象フォルダー・拡張子・作品のまとめ方・一覧の表示・一括命名の名前の形を選びます。1 つのファイルが複数のメディアに当てはまれば、どれにも出ます。自分で足したメディアは消せます。" />
                             <!-- v0.62.0: 「登録したフォルダー」のカードをなくした。対象フォルダーを足すと裏で登録して走査する。すべて再走査はここ -->
                             <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
                                 <Button Style="{StaticResource GhostButton}" Content="＋ メディアを足す…" Command="{Binding AddMediaCommand}" />
@@ -1481,7 +1484,7 @@
                                                 </TextBlock>
                                                 </StackPanel>
                                                 <TextBlock Margin="28,2,0,0" FontSize="12" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis">
-                                                    <Run Text="{Binding FolderText, Mode=OneWay}" /><Run Text="  ·  まとめ方: " /><Run Text="{Binding GroupingText, Mode=OneWay}" />
+                                                    <Run Text="{Binding FolderText, Mode=OneWay}" /><Run Text="  ·  作品のまとめ方: " /><Run Text="{Binding GroupingText, Mode=OneWay}" /><Run Text="  ·  表示: " /><Run Text="{Binding ViewText, Mode=OneWay}" />
                                                 </TextBlock>
                                             </StackPanel>
                                         </DockPanel>

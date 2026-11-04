@@ -60,7 +60,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
     /// <summary>--page の一覧を、この拡張子だけに絞り込んだ状態で描く（v0.56.0。拡張子の絞り込み）。</summary>
     public string? Extension { get; init; }
 
-    public static readonly IReadOnlyList<string> Dialogs = ["rename", "rename-error", "delete", "tags", "tag-merge", "tag-rename-error", "game-exe", "zip-extract", "revert-name", "setup", "practice", "practice-done", "practice-structure", "practice-keep", "plan-practice", "plan-practice-stopped", "plan-practice-done", "open-practice", "open-practice-video", "open-practice-audio", "open-practice-manga", "open-practice-game", "open-practice-done", "media", "media-builtin", "media-video", "naming-advanced", "activities", "ai-prompt"];
+    public static readonly IReadOnlyList<string> Dialogs = ["rename", "rename-error", "delete", "tags", "tag-merge", "tag-rename-error", "game-exe", "zip-extract", "revert-name", "setup", "practice", "practice-done", "practice-structure", "practice-keep", "plan-practice", "plan-practice-stopped", "plan-practice-done", "open-practice", "open-practice-video", "open-practice-audio", "open-practice-manga", "open-practice-game", "open-practice-done", "media", "media-builtin", "media-folders", "media-grouping", "media-view", "media-video", "naming-advanced", "activities", "ai-prompt"];
 
     /// <summary>引数を解釈する。スナップショット指定がなければ options を null にして true を返す。</summary>
     public static bool TryParse(IReadOnlyList<string> args, out SnapshotOptions? options, out string? error)

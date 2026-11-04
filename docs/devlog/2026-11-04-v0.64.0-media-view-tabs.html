@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2026-11-04 v0.64.0 メディアごとの表示・編集画面をタブに - MediaShelf 開発ログ</title>
+<link rel="stylesheet" href="devlog.css">
+</head>
+<body>
+<main>
+  <nav class="crumbs"><a href="index.html">開発ログ一覧</a></nav>
+  <h1>v0.64.0 メディアごとの表示・編集画面をタブに</h1>
+  <p class="meta">2026-11-04</p>
+
+  <section>
+    <h2>目的</h2>
+    <ul>
+      <li>「それぞれのメディアの表示形式（グループ化するかとかも選べるといいが、なんかメディア設定が煩雑になってきた・・・）」→ 決定「メディア画面に足す」「タブに分ける」。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>画面画像（架空のデモデータ）</h2>
+    <figure><img src="img/2026-11-04-v0.64.0-media-basic.png" alt="メディアの編集画面の「基本」タブ"><figcaption>「変える…」は 基本／フォルダー／作品のまとめ方／表示（／名前の形）のタブに。前は 2 列の 1 枚でした。</figcaption></figure>
+    <figure><img src="img/2026-11-04-v0.64.0-media-view.png" alt="メディアの編集画面の「表示」タブ"><figcaption>「表示」タブ。「このメディアだけの表示」にすると、大きさ・並べ替え・グループ・見せ方を選べます。</figcaption></figure>
+    <figure><img src="img/2026-11-04-v0.64.0-settings.png" alt="設定のメディアの一覧"><figcaption>設定のメディアの行に「表示: 共通」などを出します。</figcaption></figure>
+  </section>
+
+  <section>
+    <h2>決めたこと・直し方</h2>
+    <ul>
+      <li>「表示」タブで「共通の表示を使う」（既定）か「このメディアだけの表示」を選びます。このメディアだけにすると、そのメディアを開いたときだけその表示になり、すべて・フォルダー・ほかのメディアは共通の表示のままです。</li>
+      <li>一覧の右クリックで表示を変えると、<strong>いま開いている項目が使っている表示</strong>が変わります（このメディアだけの表示を使っているメディアならそのメディアの表示。右クリックの先頭にその旨を出します）。右クリックで変えても見た目が変わらない、ということがないようにするためです。共通に戻すのはメディアの「表示」タブです。</li>
+      <li>「まとめ方」（ファイルをどう 1 作品にするか）は「作品のまとめ方」と書き、一覧の見出しで分ける「グループ」と区別しました。</li>
+      <li>窓は決まった大きさ（760×680）で、タブを切り替えても大きさは変わりません。下の「決める」などはどのタブでも出ます。</li>
+      <li>保存は settings.json（メディアの Id ごと）。DB は変えていません。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>確認方法</h2>
+    <pre>dotnet test MediaShelf.slnx -c Release
+.\tools\render-snapshot.ps1 out.png -Demo -Dialog media-view</pre>
+    <ul>
+      <li>このメディアだけの表示にしたメディアを開くとその表示、ほかの項目は共通の表示になること。右クリックの変更が使っている表示に入り、次の起動にも残ること。共通に戻すと消えること。</li>
+      <li>編集画面のタブの並びと、「表示」タブで選んだ値が返ること。</li>
+      <li>5 つのタブを画像に書き出して見た目を確かめました（白い背景が出ないこと）。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>状況</h2>
+    <div class="status">
+      <span class="badge done">実装済み</span><ul>
+        <li>メディアごとの表示（大きさ・詳細（リスト）・並べ替えと順序・グループ・見せ方）</li>
+        <li>メディアの編集画面のタブ</li>
+      </ul>
+      <span class="badge unverified">未確認</span><ul>
+        <li>実際の窓でのタブの操作感（マウス・キーボード）。画面なしでは確かめられません</li>
+      </ul>
+    </div>
+  </section>
+
+  <section>
+    <h2>確認してほしいこと</h2>
+    <ul>
+      <li>タブの分け方と名前（基本／フォルダー／作品のまとめ方／表示／名前の形）でよいか。</li>
+      <li>右クリックで変えたときに「このメディアだけの表示」が変わる動きでよいか（共通も一緒に変えたい、などがあれば）。</li>
+    </ul>
+  </section>
+</main>
+</body>
+</html>
