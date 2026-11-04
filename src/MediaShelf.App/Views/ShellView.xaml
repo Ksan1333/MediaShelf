@@ -852,7 +852,7 @@
                 <!-- ルートの一覧は v0.57.0 から設定の「ルート」だけに出す（サイドバーの項目が隠れるため。2026-11-04 ユーザー指定） -->
 
                 <Grid>
-                <ListBox ItemsSource="{Binding NavView}" Visibility="{Binding IsNavVisible, Converter={StaticResource BoolToVisibility}}" SelectedItem="{Binding SelectedNav}"
+                <ListBox ItemsSource="{Binding NavView}" Visibility="{Binding IsNavVisible, Converter={StaticResource BoolToVisibility}}" SelectedItem="{Binding SidebarNav}"
                          BorderThickness="0" Background="Transparent" ItemContainerStyle="{StaticResource NavItem}"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                     <!-- セクション見出し（ライブラリ / 仕分け / コレクション / アプリ） -->
@@ -982,10 +982,27 @@
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom">
-                    <TextBlock Text="{Binding SelectedNav.Label}" FontSize="28" FontWeight="Bold" />
+                <StackPanel VerticalAlignment="Bottom">
+                <StackPanel Orientation="Horizontal">
+                    <!-- v0.66.0: タブの画面（要確認・一括命名）でも、見出しは左の一覧の名前（受信箱・整理） -->
+                    <TextBlock Text="{Binding SidebarNav.Label}" FontSize="28" FontWeight="Bold" />
                     <TextBlock Text="{Binding CountText}" Margin="12,0,0,5" VerticalAlignment="Bottom" Foreground="{StaticResource MutedBrush}"
                                Visibility="{Binding IsGalleryPage, Converter={StaticResource BoolToVisibility}}" />
+                </StackPanel>
+                <!-- v0.66.0: 画面の中のタブ（受信箱: 新しく入った作品／要確認、整理: 移動の計画／名前をそろえる）。件数つき -->
+                <ListBox x:Name="PageTabBox" Margin="-14,8,0,0" ItemsSource="{Binding PageTabs}" SelectedItem="{Binding SelectedPageTab}"
+                         Visibility="{Binding HasPageTabs, Converter={StaticResource BoolToVisibility}}"
+                         Background="Transparent" BorderThickness="0" Padding="0" ItemContainerStyle="{StaticResource UnderlineTab}"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="画面の中のタブ">
+                    <ListBox.ItemsPanel>
+                        <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+                    </ListBox.ItemsPanel>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate DataType="{x:Type vm:PageTab}">
+                            <TextBlock Text="{Binding Text}" />
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"
                             Visibility="{Binding IsGalleryPage, Converter={StaticResource BoolToVisibility}}">

@@ -35,7 +35,7 @@ public sealed class MediaDefinitionTests : IDisposable
         new(_library, new NullOpener(), dialogs ?? new MediaDialogs(), settings: new ViewSettingsStore(SettingsPath));
 
     private static IReadOnlyList<string> Shown(ShellViewModel shell) =>
-        shell.NavView.Cast<NavItem>().Where(n => n.Section == "ライブラリ").Select(n => n.Label).ToList();
+        shell.NavView.Cast<NavItem>().Where(n => n.Section == "ライブラリ" && !n.IsFolderBrowser).Select(n => n.Label).ToList();
 
     private void Library()
     {

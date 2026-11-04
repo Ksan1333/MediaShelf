@@ -150,7 +150,60 @@ public sealed class HomeTests : IDisposable
         var items = Shell().NavItems;
         Assert.DoesNotContain(items, n => n.Label == "棚");
         Assert.DoesNotContain(items, n => n.Section == n.Label);
-        Assert.Equal(["受信箱", "要確認", "フォルダー", "整理", "一括命名"], items.Where(n => n.Section == "仕分け").Select(n => n.Label));
+        // v0.66.0: 左の一覧の仕分けは 受信箱 と 整理 の 2 つ（要確認・一括命名はその中のタブ）。フォルダーはライブラリへ
+        var shell = Shell();
+        Assert.Equal(["受信箱", "整理"], shell.NavView.Cast<NavItem>().Where(n => n.Section == "仕分け").Select(n => n.Label));
+        Assert.Equal("フォルダー", shell.NavView.Cast<NavItem>().Last(n => n.Section == "ライブラリ").Label);
+        Assert.Equal(["受信箱", "要確認", "整理", "一括命名"], items.Where(n => n.Section == "仕分け").Select(n => n.Label));
+        return Task.CompletedTask;
+    });
+
+    /// <summary>
+    /// v0.66.0: 要確認は受信箱の、一括命名は整理の中のタブ。タブを選んでも左の一覧と見出しは持ち主のまま。
+    /// 左の一覧の持ち主をもう一度選んでもタブは変えない（一覧の作り直しで選び直されるため）。ホームのリンクからタブも開ける。
+    /// </summary>
+    [Fact]
+    public void ReviewAndNaming_AreTabsInsideInboxAndOrganize() => UiThread.Run(() =>
+    {
+        var shell = Shell();
+        NavItem Nav(string label) => shell.NavItems.Single(n => n.Label == label);
+
+        shell.SelectedNav = Nav("受信箱");
+        Assert.True(shell.HasPageTabs);
+        Assert.Equal(["新しく入った作品", "要確認"], shell.PageTabs.Select(t => t.Text));
+        Assert.Same(Nav("受信箱"), shell.SelectedPageTab!.Nav);
+
+        shell.SelectedPageTab = shell.PageTabs[1];
+        Assert.Equal("要確認", shell.SelectedNav.Label);
+        Assert.Same(Nav("受信箱"), shell.SidebarNav);
+        shell.SidebarNav = Nav("受信箱"); // 同じ持ち主: タブはそのまま
+        Assert.Equal("要確認", shell.SelectedNav.Label);
+
+        shell.SidebarNav = Nav("整理");
+        Assert.True(shell.IsPlanPage);
+        Assert.Equal(["移動の計画", "名前をそろえる（一括命名）"], shell.PageTabs.Select(t => t.Text));
+        shell.SelectedPageTab = shell.PageTabs[1];
+        Assert.True(shell.IsNamingPage);
+        Assert.Same(Nav("整理"), shell.SidebarNav);
+
+        shell.SidebarNav = Nav("すべて");
+        Assert.False(shell.HasPageTabs);
+        Assert.Empty(shell.PageTabs);
+
+        shell.OpenHomeLinkCommand.Execute("要確認");
+        Assert.Equal("要確認", shell.SelectedNav.Label);
+        Assert.Same(Nav("受信箱"), shell.SidebarNav);
+        return Task.CompletedTask;
+    });
+
+    /// <summary>v0.66.0: 受信箱・要確認のタブには件数を出す（作品があるとき）。</summary>
+    [Fact]
+    public void InboxTabs_ShowCounts() => UiThread.Run(() =>
+    {
+        Library();
+        var shell = Shell();
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "受信箱");
+        Assert.Equal(["新しく入った作品  0", "要確認  0"], shell.PageTabs.Select(t => t.Text));
         return Task.CompletedTask;
     });
 

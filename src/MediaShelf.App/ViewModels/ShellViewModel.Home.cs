@@ -162,7 +162,7 @@ public sealed partial class ShellViewModel
             FavoritesOnly = true;
             return;
         }
-        if (_nav.FirstOrDefault(n => n.Label == key) is { } nav && IsNavShown(nav))
+        if (_nav.FirstOrDefault(n => n.Label == key) is { } nav && IsNavReachable(nav))
             SelectedNav = nav;
     }
 }

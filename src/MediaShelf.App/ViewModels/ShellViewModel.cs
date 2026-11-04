@@ -21,8 +21,14 @@ namespace MediaShelf.App.ViewModels;
 /// Section ごとに見出しを付けて表示する（空の Section は見出しなし）。IsFolderBrowser はフォルダー画面（エクスプローラーと同じ操作で行き来する）。
 /// </summary>
 public sealed record NavItem(string Section, string Label, string Glyph, Func<WorkSummary, bool>? Filter, bool IsFolderBrowser = false,
-    string? Description = null, MediaDefinition? Media = null)
+    string? Description = null, MediaDefinition? Media = null, string? Host = null, string? TabLabel = null)
 {
+    /// <summary>
+    /// 左の一覧には出さず、Host（左の一覧の項目の名前）の画面の中のタブとして出す（v0.66.0。要確認は受信箱、一括命名は整理の中）。
+    /// TabLabel はタブに出す名前（なければ Label）。
+    /// </summary>
+    public bool IsTab => Host is not null;
+
     /// <summary>メディアの定義の項目（v0.54.0）。名前は変えられるので、見分けるときは Media.Id を使う。</summary>
     public bool IsMedia => Media is not null;
 
@@ -111,11 +117,13 @@ public sealed partial class ShellViewModel : ObservableObject
             new("", "ホーム", "", null), // v0.57.0: 続きから・最近追加・お気に入り・最近使った（ShellViewModel.Home.cs）
             new("ライブラリ", "すべて", "", _ => true),
             // v0.54.0: ここにメディアの定義（画像・動画・ドキュメント・音声・ゲーム…）を DB の並びで入れる（LoadMedia。D1: アニメは無い）
-            new("仕分け", "受信箱", "", w => w.IsInInbox),
-            new("仕分け", "要確認", "", w => w.NeedsReview || w.Kind == MediaKind.Mixed || !IsInAnyMedia(w)),
-            new("仕分け", "フォルダー", "", _ => true, IsFolderBrowser: true),
-            new("仕分け", "整理", "", null),
-            new("仕分け", "一括命名", "", null),
+            // v0.66.0（2026-11-04 ユーザー希望「仕分けがややこしすぎるので、１個か２個だけにしたい」）: 仕分けは 受信箱 と 整理 の 2 つ。
+            // 要確認は受信箱の、一括命名は整理の中のタブ（Host）。フォルダー画面は見るための画面なのでライブラリへ（メディアの後ろ）
+            new("ライブラリ", "フォルダー", "", _ => true, IsFolderBrowser: true),
+            new("仕分け", "受信箱", "", w => w.IsInInbox, TabLabel: "新しく入った作品"),
+            new("仕分け", "要確認", "", w => w.NeedsReview || w.Kind == MediaKind.Mixed || !IsInAnyMedia(w), Host: "受信箱"),
+            new("仕分け", "整理", "", null, TabLabel: "移動の計画"),
+            new("仕分け", "一括命名", "", null, Host: "整理", TabLabel: "名前をそろえる（一括命名）"),
             // v0.60.0: 「棚」はまだ使えないので、サイドバーから外した（できたら戻す。P1-4）
             new("コレクション", "タグ", "", null),
             new("アプリ", "ガイド", "", null),
@@ -565,6 +573,7 @@ public sealed partial class ShellViewModel : ObservableObject
         HideHoverPreview();
         if (value is not { IsHome: true })
             ClearResumeTexts(); // v0.60.0: 続きからの位置はホームのカードだけに出す
+        RaisePageTabs(); // v0.66.0: 左の一覧の選択（タブなら持ち主）と画面の中のタブ
         OnPropertyChanged(nameof(ViewerItemsText));
         OnPropertyChanged(nameof(IsHoverPreviewPage));
         OnPropertyChanged(nameof(IsFolderMode));
@@ -878,6 +887,7 @@ public sealed partial class ShellViewModel : ObservableObject
         var (updated, tags) = await Task.Run(() => (_library.ListWorks(ids), _library.GetTagInfos()));
         var byId = updated.ToDictionary(w => w.Id);
         _allWorks = _allWorks.Select(w => byId.TryGetValue(w.Id, out var u) ? u : w).ToList();
+        RaisePageTabs(); // v0.66.0: タブの件数
         foreach (var id in ids)
             _rowCache.Remove(id);
         TagItems = tags.Select(t => new TagItem(t)).ToList();
@@ -893,6 +903,7 @@ public sealed partial class ShellViewModel : ObservableObject
         var tags = await Task.Run(_library.GetTagInfos);
         var next = FirstIndexOf(ids);
         _allWorks = _allWorks.Where(w => !ids.Contains(w.Id)).ToList();
+        RaisePageTabs(); // v0.66.0: タブの件数
         foreach (var id in ids)
             _rowCache.Remove(id);
         TagItems = tags.Select(t => new TagItem(t)).ToList();
@@ -917,6 +928,7 @@ public sealed partial class ShellViewModel : ObservableObject
         _roots = data.Roots;
         RefreshMediaRows(); // 対象フォルダーの表示はルートの名前を使う
         _allWorks = data.Works;
+        RaisePageTabs(); // v0.66.0: タブの件数
         _policies = data.Policies;
         RefreshFolderListRows();
         _rowCache.Clear();

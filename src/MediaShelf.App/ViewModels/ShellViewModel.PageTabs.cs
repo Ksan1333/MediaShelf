@@ -1,0 +1,75 @@
+using System.Collections.Generic;
+using System.Linq;
+
+namespace MediaShelf.App.ViewModels;
+
+/// <summary>
+/// 画面の中のタブ（v0.66.0。2026-11-04 ユーザー希望「仕分けがややこしすぎるので、１個か２個だけにしたい」）。
+/// 仕分けは左の一覧では「受信箱」と「整理」の 2 つだけにし、要確認は受信箱の、一括命名は整理の中のタブにする。
+/// タブの項目（NavItem.Host がある）も SelectedNav に入る。左の一覧の選択は SidebarNav（タブなら持ち主の項目）。
+/// </summary>
+public sealed record PageTab(NavItem Nav, string Text);
+
+public partial class ShellViewModel
+{
+    /// <summary>左の一覧で選ばれて見える項目。タブの画面のときは持ち主（受信箱・整理）。</summary>
+    public NavItem SidebarNav
+    {
+        get => HostOf(SelectedNav);
+        set
+        {
+            // 一覧を作り直したとき（項目を隠したなど）に null が来ることがある。タブの中にいるときに持ち主を選び直しても、タブは変えない
+            if (value is null || ReferenceEquals(value, HostOf(SelectedNav)))
+                return;
+            SelectedNav = value;
+        }
+    }
+
+    /// <summary>今の画面のタブ（持ち主＋中のタブ）。タブのない画面では空。</summary>
+    public IReadOnlyList<PageTab> PageTabs
+    {
+        get
+        {
+            var host = HostOf(SelectedNav);
+            var children = _nav.Where(n => n.Host == host.Label).ToList();
+            if (children.Count == 0)
+                return [];
+            return [new PageTab(host, TabText(host)), .. children.Select(c => new PageTab(c, TabText(c)))];
+        }
+    }
+
+    public bool HasPageTabs => PageTabs.Count > 0;
+
+    /// <summary>選んでいるタブ（PageTabs の中の SelectedNav）。</summary>
+    public PageTab? SelectedPageTab
+    {
+        get => PageTabs.FirstOrDefault(t => ReferenceEquals(t.Nav, SelectedNav));
+        set
+        {
+            if (value is not null && !ReferenceEquals(value.Nav, SelectedNav))
+                SelectedNav = value.Nav;
+        }
+    }
+
+    private NavItem HostOf(NavItem item) =>
+        item?.Host is { } host && _nav.FirstOrDefault(n => n.Label == host) is { } owner ? owner : item!;
+
+    private string TabText(NavItem item)
+    {
+        var text = item.TabLabel ?? item.Label;
+        if (item.Filter is { } filter && _allWorks.Count > 0)
+            text += $"  {_allWorks.Count(filter):N0}";
+        return text;
+    }
+
+    /// <summary>左の一覧の項目でも、タブでも、選んで開ける項目か（隠したメディアは開けない）。</summary>
+    private bool IsNavReachable(NavItem item) => item.Media is not { Hidden: true };
+
+    private void RaisePageTabs()
+    {
+        OnPropertyChanged(nameof(SidebarNav));
+        OnPropertyChanged(nameof(PageTabs));
+        OnPropertyChanged(nameof(HasPageTabs));
+        OnPropertyChanged(nameof(SelectedPageTab));
+    }
+}
