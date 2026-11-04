@@ -110,10 +110,10 @@ public sealed class RootRemoveTests : IDisposable
     });
 
     [Fact]
-    public void SettingsXaml_HasRemoveButton_AndCentersTheColumn()
+    public void SettingsXaml_HasNoRootCard_AndCentersTheColumn()
     {
         var xaml = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "MediaShelf.App", "Views", "ShellView.xaml"));
-        Assert.Contains("DataContext.RemoveRootCommand", xaml);
+        Assert.DoesNotContain("DataContext.RemoveRootCommand", xaml); // v0.62.0: 外すのは、使われなくなったときの確認から
         var column = xaml[xaml.IndexOf("x:Name=\"SettingsColumn\"", StringComparison.Ordinal)..];
         Assert.Contains("HorizontalAlignment=\"Center\"", column[..200]);
     }

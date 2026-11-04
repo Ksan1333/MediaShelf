@@ -28,6 +28,18 @@ public sealed record RootStatus(RootRecord Root, RootState State, string? Curren
 
 public sealed record AddRootResult(RootRecord? Root, string? Error);
 
+/// <summary>中の登録を上の登録にまとめ直した記録（v0.62.0）。Prefix は上の登録から見た中の登録の場所。</summary>
+public sealed record RootMerge(string ChildRootId, string Prefix);
+
+/// <summary>
+/// フォルダーを足したときの登録の結果（v0.62.0）。Root は足したフォルダーを含む登録、RelativePath はその中の場所、
+/// IsNew は新しく登録したか（走査が要る）、Merged はまとめ直した中の登録。
+/// </summary>
+public sealed record RegisterFolderResult(RootRecord? Root, string RelativePath, bool IsNew, IReadOnlyList<RootMerge> Merged, string? Error)
+{
+    public static RegisterFolderResult Fail(string error) => new(null, "", false, [], error);
+}
+
 /// <summary>バックアップ側への反映の結果（済んだ・待っている・失敗した反映の数と、バックアップ側で消した数）。</summary>
 public sealed record BackupRunResult(int Done, int Waiting, int Failed, int Deleted);
 
@@ -85,6 +97,44 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
 
         var name = relative.Length == 0 ? volume.MountPath : Path.GetFileName(fullPath);
         return new AddRootResult(store.AddRoot(volume, relative, name), null);
+    }
+
+    /// <summary>
+    /// フォルダーを足したときの登録（v0.62.0。2026-11-04 ユーザー決定: 「登録したフォルダー」は画面に出さず、メディア・受信箱・R18 で
+    /// 足したフォルダーを裏で登録する）。
+    /// - 登録したフォルダーの中なら、その登録を返す（新しく登録しない）。
+    /// - 中に登録したフォルダーがあれば、足したフォルダーを登録し、中の登録をまとめ直す（作品・タグ・お気に入りは同じ作品のまま）。
+    ///   中の登録にバックアップ先があれば、まとめ直さずに断る。
+    /// addToBuiltinMedia が false なら基本メディアの対象フォルダーに入れない（メディアの対象として足すとき）。
+    /// </summary>
+    public RegisterFolderResult RegisterFolder(string folderPath, bool addToBuiltinMedia)
+    {
+        var fullPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folderPath));
+        if (!Directory.Exists(fullPath))
+            return RegisterFolderResult.Fail("フォルダーが見つかりません");
+        if (!volumes.TryLocate(fullPath, out var volume, out var relative))
+            return RegisterFolderResult.Fail("このドライブのフォルダーは足せません（ネットワークドライブ等は未対応）");
+        var key = CatalogStore.PathKey(relative);
+        var sameVolume = store.GetRoots().Where(r => r.VolumeId == volume.VolumeId).ToList();
+        if (sameVolume.FirstOrDefault(r => IsSameOrUnder(key, CatalogStore.PathKey(r.RelativeRoot))) is { } containing)
+        {
+            var inside = Path.GetRelativePath(Path.Combine(volume.MountPath, containing.RelativeRoot), fullPath);
+            return new RegisterFolderResult(containing, inside == "." ? "" : inside, false, [], null);
+        }
+        var children = sameVolume.Where(r => IsSameOrUnder(CatalogStore.PathKey(r.RelativeRoot), key)).ToList();
+        if (children.FirstOrDefault(c => store.HasBackupPair(c.Id)) is { } backedUp)
+            return RegisterFolderResult.Fail($"中の「{backedUp.DisplayName}」にバックアップ先があるため、まとめられません（中のフォルダーを足してください）");
+        var name = relative.Length == 0 ? volume.MountPath : Path.GetFileName(fullPath);
+        var root = store.AddRoot(volume, relative, name, addToBuiltinMedia);
+        var merged = new List<RootMerge>();
+        foreach (var child in children)
+        {
+            var prefix = Path.GetRelativePath(Path.Combine(volume.MountPath, relative), Path.Combine(volume.MountPath, child.RelativeRoot));
+            prefix = prefix == "." ? "" : prefix;
+            store.MergeRootInto(child.Id, root.Id, prefix);
+            merged.Add(new RootMerge(child.Id, prefix));
+        }
+        return new RegisterFolderResult(root, "", true, merged, null);
     }
 
     // ---- 初期設定の手伝い（§5.14。v0.42.0。2026-10-30 ユーザー決定: ガイドの最後に推奨構成 F-A で初期設定する） ----

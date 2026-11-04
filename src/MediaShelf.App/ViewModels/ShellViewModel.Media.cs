@@ -220,15 +220,21 @@ public partial class ShellViewModel
         return new(media is not { IsBuiltin: true }, PickMediaFolder, DescribeMediaFolder, rows, note);
     }
 
-    /// <summary>対象フォルダーを選ぶ（登録したルートの中だけ）。ルートの外なら状態欄に知らせて null。</summary>
+    /// <summary>
+    /// 対象フォルダーを選ぶ。登録の中なら（登録, 相対パス）。v0.62.0: 外なら「まだ登録していない」印を付けて返し、「決める」で登録する。
+    /// </summary>
     private MediaFolder? PickMediaFolder()
     {
         if (_dialogs.PickFolder("メディアの対象フォルダーを選ぶ") is not { } path)
             return null;
-        var folder = ToMediaFolder(path);
-        if (folder is null)
-            StatusText = "フォルダーは、登録したライブラリ（ルート）の中から選んでください";
-        return folder;
+        if (ToMediaFolder(path) is { } folder)
+            return folder;
+        if (!System.IO.Path.IsPathFullyQualified(path) || !System.IO.Directory.Exists(path))
+        {
+            StatusText = "フォルダーが見つかりません";
+            return null;
+        }
+        return new MediaFolder(PendingRootPrefix + System.IO.Path.TrimEndingDirectorySeparator(System.IO.Path.GetFullPath(path)), "");
     }
 
     /// <summary>フルパスを（ルート, 相対パス）にする。登録したルートの外なら null。</summary>
@@ -247,6 +253,8 @@ public partial class ShellViewModel
     /// <summary>画面に出すフォルダーの場所（ルートの名前＋相対パス。ルート全体は「（全体）」）。</summary>
     public string DescribeMediaFolder(MediaFolder folder)
     {
+        if (IsPendingFolder(folder))
+            return $"{folder.RootId[PendingRootPrefix.Length..]}（決めると足して走査します）";
         var root = _roots.FirstOrDefault(r => r.Root.Id == folder.RootId);
         var name = root?.Root.DisplayName ?? "（外したライブラリ）";
         return folder.RelativePath.Length == 0 ? $"{name}（全体）" : $"{name}\\{folder.RelativePath}";
@@ -266,6 +274,42 @@ public partial class ShellViewModel
     /// - まとめ方が変わったら走査して反映する。キャンセルしたら false。
     /// </summary>
     public async Task<bool> SaveMediaAsync(string? id, MediaEditRequest request)
+    {
+        // v0.62.0: 登録の外のフォルダーを登録し、まとめ直した登録・同じメディアの重なりを直す
+        var newRoots = new List<RegisterFolderResult>();
+        if (request.Folders is { } requested)
+        {
+            if (await ResolveMediaFoldersAsync(requested, newRoots) is not { } resolved)
+                return false;
+            request = request with { Folders = resolved };
+            if (newRoots.Count > 0 || requested.Any(IsPendingFolder))
+            {
+                ReloadMedia();
+                await ReloadAsync();
+            }
+        }
+        var before = id is null ? [] : _media.FirstOrDefault(m => m.Id == id)?.Folders.Select(f => f.RootId).ToList() ?? [];
+        var saved = await SaveMediaCoreAsync(id, request);
+        if (!saved)
+        {
+            // やめたら、作品のない新しい登録（まとめ直していないもの）は外す
+            foreach (var root in newRoots.Where(r => r.Merged.Count == 0 && r.Root is not null && IsRootUnused(r.Root.Id)))
+                await Task.Run(() => _library.RemoveRoot(root.Root!.Id));
+            if (newRoots.Count > 0)
+                await ReloadAsync();
+            return false;
+        }
+        if (newRoots.Count > 0)
+        {
+            var message = StatusText;
+            await ScanRootsAsync(newRoots.Select(r => r.Root!.Id));
+            StatusText = $"{message}。足したフォルダーを走査しました";
+        }
+        await OfferRemoveUnusedRootsAsync(before);
+        return true;
+    }
+
+    private async Task<bool> SaveMediaCoreAsync(string? id, MediaEditRequest request)
     {
         var old = id is null ? null : _media.FirstOrDefault(m => m.Id == id);
         if ((id is not null && old is null) || ValidateMediaEdit(request, id) is not null)

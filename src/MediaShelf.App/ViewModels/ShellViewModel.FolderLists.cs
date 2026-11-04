@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using MediaShelf.App.Services;
 using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Model;
 
@@ -62,12 +63,23 @@ public partial class ShellViewModel
     {
         if (_dialogs.PickFolder(title) is not { } path)
             return;
-        if (ToMediaFolder(path) is not { } folder)
+        // v0.62.0: 登録の外なら登録して（基本メディアにも出す）、設定を付けてから走査する
+        var folder = ToMediaFolder(path);
+        RegisterFolderResult? registered = null;
+        if (folder is null)
         {
-            StatusText = "フォルダーは、登録したフォルダー（ルート）の中から選んでください";
-            return;
+            if (await RegisterFolderAsync(path, addToBuiltinMedia: true) is not { Root: { } root } result)
+                return;
+            registered = result;
+            folder = new MediaFolder(root.Id, result.RelativePath);
         }
         await ChangeFolderSettingAsync(folder, change, message);
+        if (registered is { IsNew: true, Root: { } newRoot })
+        {
+            var status = StatusText;
+            await ScanRootsAsync([newRoot.Id]);
+            StatusText = $"{status}。足したフォルダーを走査しました";
+        }
     }
 
     /// <summary>フォルダーに直接付けた設定を変えて読み直す（作品ごとに付けた年齢区分はそのまま）。</summary>
@@ -83,5 +95,6 @@ public partial class ShellViewModel
         });
         StatusText = $"「{DescribeMediaFolder(folder)}」: {message}";
         await ReloadAsync();
+        await OfferRemoveUnusedRootsAsync([folder.RootId]); // v0.62.0: 受信箱・R18 をやめて、どこにも使われなくなった登録
     }
 }

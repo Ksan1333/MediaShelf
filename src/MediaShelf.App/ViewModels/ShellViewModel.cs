@@ -1201,14 +1201,16 @@ public sealed partial class ShellViewModel : ObservableObject
         var folder = _dialogs.PickFolder("ライブラリに追加するフォルダー");
         if (folder is null)
             return;
-        var result = await Task.Run(() => _library.AddRoot(folder));
-        if (result.Error is not null)
+        // v0.62.0: 重なるフォルダーは断らずに 1 つの登録にまとめる（中なら何もしない）。基本メディアにも出す
+        if (await RegisterFolderAsync(folder, addToBuiltinMedia: true) is not { Root: { } root } result)
+            return;
+        if (!result.IsNew)
         {
-            StatusText = result.Error;
+            StatusText = $"「{folder}」はもう足してあります";
             return;
         }
         await ReloadAsync();
-        await ScanAllCommand.ExecuteAsync(null);
+        await ScanRootsAsync([root.Id]);
     }
 
     private bool CanAddRoot() => !IsScanning;
@@ -1222,6 +1224,12 @@ public sealed partial class ShellViewModel : ObservableObject
     {
         if (root is null || root.Id.Length == 0)
             return;
+        await ConfirmAndRemoveRootAsync(root, $"「{root.Name}」の登録を外しますか？", "登録を外す");
+    }
+
+    /// <summary>確かめてから登録を外す（v0.59.0。v0.62.0 から使われなくなったフォルダーの確認にも使う）。外したら true。</summary>
+    private async Task<bool> ConfirmAndRemoveRootAsync(RootRow root, string heading, string confirmText)
+    {
         var marked = _allWorks.Where(w => w.RootId == root.Id).ToList();
         var favorites = marked.Count(w => w.IsFavorite);
         var tagged = marked.Count(w => w.Tags.Count > 0);
@@ -1232,14 +1240,15 @@ public sealed partial class ShellViewModel : ObservableObject
             "続きから・しおり・フォルダーの設定（扱い・年齢区分・形式）・移動先プリセット・バックアップの組も消えます",
             "フォルダーとファイルはそのまま残ります（消しも動かしもしません）",
         };
-        if (!_dialogs.Confirm($"「{root.Name}」の登録を外しますか？",
-                "もう一度追加すれば作品は走査で戻りますが、タグ・お気に入り・続きからは戻りません。", details, "登録を外す"))
-            return;
+        if (!_dialogs.Confirm(heading,
+                "もう一度足せば作品は走査で戻りますが、タグ・お気に入り・続きからは戻りません。", details, confirmText))
+            return false;
         await Task.Run(() => _library.RemoveRoot(root.Id));
         if (_pendingRescans.Remove(root.Id))
             SaveSettings();
         await ReloadAsync();
         StatusText = $"「{root.Name}」の登録を外しました（ファイルはそのままです）";
+        return true;
     }
 
     [RelayCommand(IncludeCancelCommand = true)]

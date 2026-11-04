@@ -260,8 +260,8 @@ public sealed class HomeTests : IDisposable
         var xaml = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "MediaShelf.App", "Views", "ShellView.xaml"));
         var sidebar = xaml[..xaml.IndexOf("<ListBox ItemsSource=\"{Binding NavView}\"", StringComparison.Ordinal)];
 
-        Assert.DoesNotContain("{Binding Roots}", sidebar); // 設定の「ルート」だけに出す
-        Assert.Contains("{Binding Roots}", xaml);
+        Assert.DoesNotContain("{Binding Roots}", sidebar);
+        Assert.DoesNotContain("{Binding Roots}", xaml); // v0.62.0: 設定の「登録したフォルダー」もなくした（足したフォルダーは裏で登録する）
     }
 
     [Fact]

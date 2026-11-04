@@ -22,7 +22,7 @@ public sealed class CatalogStore(CatalogDatabase database)
         return UpsertVolume(connection, null, volume);
     }
 
-    public RootRecord AddRoot(VolumeInfo volume, string relativeRoot, string displayName)
+    public RootRecord AddRoot(VolumeInfo volume, string relativeRoot, string displayName, bool addToBuiltinMedia = true)
     {
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction();
@@ -39,7 +39,9 @@ public sealed class CatalogStore(CatalogDatabase database)
         command.Parameters.AddWithValue("$name", displayName);
         command.Parameters.AddWithValue("$now", Utc(DateTime.UtcNow));
         command.ExecuteNonQuery();
-        // v0.54.0: 段階 1 では、足したルートを基本メディアの対象フォルダーにも入れる（今と同じ見え方。対象フォルダーの編集は v0.55.0）
+        // v0.54.0: 段階 1 では、足したルートを基本メディアの対象フォルダーにも入れる（今と同じ見え方。対象フォルダーの編集は v0.55.0）。
+        // v0.62.0: メディアの対象フォルダーとして足したときは入れない（そのメディアだけに出す）
+        if (addToBuiltinMedia)
         using (var media = Command(connection, transaction, """
             INSERT OR IGNORE INTO media_folders (media_id, root_id, relative_path)
             SELECT id, $root, '' FROM media_definitions WHERE builtin_key IS NOT NULL;
@@ -99,6 +101,72 @@ public sealed class CatalogStore(CatalogDatabase database)
             """))
         {
             command.Parameters.AddWithValue("$root", rootId);
+            command.ExecuteNonQuery();
+        }
+        transaction.Commit();
+    }
+
+    /// <summary>バックアップ先の組があるか（v0.62.0。組のある登録はまとめ直さない）。</summary>
+    public bool HasBackupPair(string rootId)
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, "SELECT COUNT(*) FROM backup_pairs WHERE root_id = $root;");
+        command.Parameters.AddWithValue("$root", rootId);
+        return Convert.ToInt32(command.ExecuteScalar()) > 0;
+    }
+
+    /// <summary>
+    /// 中の登録（child）を、上のフォルダーの登録（parent。足したばかりで作品がない）にまとめ直す（v0.62.0。2026-11-04 ユーザー決定:
+    /// 重なるフォルダーは 1 つの登録にし、作品・タグ・お気に入りを共有する）。作品・ファイルの ID はそのまま、パスの頭に prefix
+    /// （parent から見た child の場所）を付ける。フォルダーの設定・移動先・ライブラリから解除した印・メディアの対象フォルダー・走査の記録も移す。
+    /// ファイルには触れない。
+    /// </summary>
+    public void MergeRootInto(string childId, string parentId, string prefix)
+    {
+        prefix = prefix.Replace('/', '\\').Trim('\\');
+        string Join(string path) => path.Length == 0 ? prefix : prefix.Length == 0 ? path : prefix + "\\" + path;
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction();
+        // (表, パスの列, path_key を持つか)
+        (string Table, string Column, bool HasKey)[] tables =
+        [
+            ("works", "source_path", true), ("assets", "relative_path", true), ("folder_settings", "relative_path", true),
+            ("excluded_works", "source_path", true), ("move_presets", "relative_path", false), ("media_folders", "relative_path", false),
+            ("pending_backup_deletions", "relative_path", false),
+        ];
+        foreach (var (table, column, hasKey) in tables)
+        {
+            var rows = new List<(long RowId, string Path)>();
+            using (var read = Command(connection, transaction, $"SELECT rowid, {column} FROM {table} WHERE root_id = $root;"))
+            {
+                read.Parameters.AddWithValue("$root", childId);
+                using var reader = read.ExecuteReader();
+                while (reader.Read())
+                    rows.Add((reader.GetInt64(0), reader.GetString(1)));
+            }
+            using var update = Command(connection, transaction, hasKey
+                ? $"UPDATE {table} SET root_id = $parent, {column} = $path, path_key = $key WHERE rowid = $row;"
+                : $"UPDATE OR IGNORE {table} SET root_id = $parent, {column} = $path WHERE rowid = $row;");
+            foreach (var (rowId, path) in rows)
+            {
+                var joined = Join(path);
+                update.Parameters.Clear();
+                update.Parameters.AddWithValue("$parent", parentId);
+                update.Parameters.AddWithValue("$path", joined);
+                update.Parameters.AddWithValue("$row", rowId);
+                if (hasKey)
+                    update.Parameters.AddWithValue("$key", PathKey(joined));
+                update.ExecuteNonQuery();
+            }
+        }
+        using (var command = Command(connection, transaction, """
+            UPDATE scan_runs SET root_id = $parent WHERE root_id = $child;
+            DELETE FROM media_folders WHERE root_id = $child;
+            DELETE FROM library_roots WHERE id = $child;
+            """))
+        {
+            command.Parameters.AddWithValue("$parent", parentId);
+            command.Parameters.AddWithValue("$child", childId);
             command.ExecuteNonQuery();
         }
         transaction.Commit();

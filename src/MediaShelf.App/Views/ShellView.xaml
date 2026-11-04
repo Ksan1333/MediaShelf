@@ -1448,8 +1448,14 @@
                             <TextBlock Text="メディア" Style="{StaticResource SettingsHeading}" />
                             <TextBlock FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Margin="0,0,0,10" TextWrapping="Wrap"
                                        Text="左の一覧の「ライブラリ」に出す分類です。名前・アイコン・並び順を変えられます。チェックを外すと左の一覧に出しません（作品・設定はそのまま。いつでも戻せます）。「変える…」で対象フォルダー・拡張子・まとめ方・一括命名の名前の形を選びます。1 つのファイルが複数のメディアに当てはまれば、どれにも出ます。自分で足したメディアは消せます。" />
-                            <Button Style="{StaticResource GhostButton}" HorizontalAlignment="Left" Margin="0,0,0,10" Content="＋ メディアを足す…"
-                                    Command="{Binding AddMediaCommand}" />
+                            <!-- v0.62.0: 「登録したフォルダー」のカードをなくした。対象フォルダーを足すと裏で登録して走査する。すべて再走査はここ -->
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                                <Button Style="{StaticResource GhostButton}" Content="＋ メディアを足す…" Command="{Binding AddMediaCommand}" />
+                                <Button Style="{StaticResource GhostButton}" Content="すべて再走査" Margin="8,0,0,0" Command="{Binding ScanAllCommand}" />
+                            </StackPanel>
+                            <TextBlock FontSize="13" Foreground="{StaticResource WarningBrush}" Margin="0,0,0,10" TextWrapping="Wrap"
+                                       Text="まだフォルダーがありません。各メディアの「変える…」で、対象フォルダーを足してください（足したフォルダーはすぐ走査します）。"
+                                       Visibility="{Binding HasNoRoots, Converter={StaticResource BoolToVisibility}}" />
                             <ItemsControl ItemsSource="{Binding MediaRows}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate DataType="{x:Type vm:MediaRow}">
@@ -1557,46 +1563,6 @@
                             </StackPanel>
                             <CheckBox IsChecked="{Binding RevealOnHover}" Content="マウスを乗せている間は、ぼかしを外す" Margin="0,12,0,0" />
                             <TextBlock Margin="0,10,0,0" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding BlurLabel}" />
-                        </StackPanel>
-                    </Border>
-
-                    <Border Style="{StaticResource SettingsCard}">
-                        <StackPanel>
-                            <TextBlock Text="登録したフォルダー" Style="{StaticResource SettingsHeading}" />
-                            <TextBlock Text="ライブラリに登録したフォルダーです。中のフォルダーはサイドバーの「フォルダー」でたどれます。"
-                                       FontSize="13" Foreground="{StaticResource SubtleTextBrush}" TextWrapping="Wrap" Margin="0,0,0,8" />
-                            <TextBlock Text="まだありません。「フォルダーを追加」で作品のあるフォルダーを選びます。" FontSize="13" Foreground="{StaticResource MutedBrush}"
-                                       Visibility="{Binding HasNoRoots, Converter={StaticResource BoolToVisibility}}" />
-                            <ItemsControl ItemsSource="{Binding Roots}">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate DataType="{x:Type vm:RootRow}">
-                                        <Grid Margin="0,4">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto" />
-                                                <ColumnDefinition Width="Auto" />
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                                <ColumnDefinition Width="Auto" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <!-- v0.59.0: 登録を外す（確かめてから。ファイルには触れない） -->
-                                            <Button Grid.Column="5" Margin="12,0,0,0" Padding="10,3" Style="{StaticResource GhostButton}" Content="登録を外す…"
-                                                    ToolTip="ライブラリからこのフォルダーを外します（フォルダー・ファイルはそのまま）" CommandParameter="{Binding}"
-                                                    Command="{Binding DataContext.RemoveRootCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
-                                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8B7;" Foreground="{StaticResource Accent2Brush}" VerticalAlignment="Center" />
-                                            <TextBlock Grid.Column="1" Margin="10,0,0,0" Text="{Binding Name}" FontWeight="SemiBold" VerticalAlignment="Center" />
-                                            <TextBlock Grid.Column="2" Margin="12,0,0,0" Text="{Binding Path}" FontSize="12" Foreground="{StaticResource MutedBrush}"
-                                                       TextTrimming="CharacterEllipsis" ToolTip="{Binding Path}" VerticalAlignment="Center" />
-                                            <TextBlock Grid.Column="3" Margin="12,0,0,0" Text="{Binding WorkCountText}" FontSize="12" Foreground="{StaticResource SubtleTextBrush}" VerticalAlignment="Center" />
-                                            <TextBlock Grid.Column="4" Margin="10,0,0,0" Text="{Binding StateLabel}" Foreground="{StaticResource DangerBrush}" VerticalAlignment="Center" />
-                                        </Grid>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                            <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
-                                <Button Style="{StaticResource PrimaryButton}" Content="フォルダーを追加" Command="{Binding AddRootCommand}" />
-                                <Button Style="{StaticResource GhostButton}" Content="すべて再走査" Margin="10,0,0,0" Command="{Binding ScanAllCommand}" />
-                            </StackPanel>
                         </StackPanel>
                     </Border>
 

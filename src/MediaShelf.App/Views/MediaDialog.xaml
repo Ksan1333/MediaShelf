@@ -175,7 +175,7 @@
                 <!-- 右: 対象フォルダー・まとめ方 -->
                 <StackPanel Grid.Row="1" Grid.Column="2">
                     <TextBlock Style="{StaticResource FieldLabel}" Text="対象フォルダー" />
-                    <TextBlock Style="{StaticResource Hint}" Text="登録したライブラリの中のフォルダー（下のフォルダーも含みます）。1 つもなければ何も出ません。" />
+                    <TextBlock Style="{StaticResource Hint}" Text="下のフォルダーも含みます。どこのフォルダーでも足せます（初めてのフォルダーは「決める」で足して走査します）。1 つもなければ何も出ません。" />
                     <ItemsControl x:Name="FolderList">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>

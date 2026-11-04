@@ -96,18 +96,6 @@ public sealed class SettingsLayoutTests : IDisposable
     }
 
     [Fact]
-    public async Task FolderOutsideTheLibrary_IsNotSet()
-    {
-        var (shell, dialogs) = Shell();
-        dialogs.Folder = _temp.Combine("E", "外のフォルダー");
-
-        await shell.AddR18FolderCommand.ExecuteAsync(null);
-
-        Assert.Empty(shell.R18FolderRows);
-        Assert.Contains("登録したフォルダー", shell.StatusText);
-    }
-
-    [Fact]
     public void MediaDialog_ShowsTheNameFormatsOfThatMedia_AndCancelRestoresThem() => UiThread.Run(async () =>
     {
         var (shell, dialogs) = Shell();
@@ -151,7 +139,7 @@ public sealed class SettingsLayoutTests : IDisposable
         Assert.True(At("メディア") > 0);
         Assert.True(At("メディア") < At("受信箱と移動"));
         Assert.True(At("受信箱と移動") < At("年齢区分とぼかし"));
-        Assert.True(At("年齢区分とぼかし") < At("登録したフォルダー"));
+        Assert.Equal(-1, At("登録したフォルダー")); // v0.62.0: カードをなくした
         Assert.Equal(-1, At("翻訳（外国語のタイトル）"));
         Assert.Equal(-1, At("命名規則（一括命名）"));
         Assert.DoesNotContain("日本語の訳（翻訳対応表）", shell);
