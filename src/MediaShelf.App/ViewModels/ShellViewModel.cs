@@ -347,6 +347,8 @@ public sealed partial class ShellViewModel : ObservableObject
 
     partial void OnGroupByChanged(GroupBy value)
     {
+        if (!_applyingView)
+            _tagJumpKey = null; // v0.69.1: グループを選び直したら、その通りに分ける
         _toggledGroups.Clear();
         var leftMedia = LeaveGroups();
         if (_applyingView)
@@ -570,6 +572,7 @@ public sealed partial class ShellViewModel : ObservableObject
 
     partial void OnSelectedNavChanged(NavItem value)
     {
+        _tagJumpKey = null; // v0.69.1: 項目を切り替えたら、タグから来た一覧ではなくなる（タグを押したときは、このあとで付け直す）
         HideHoverPreview();
         if (value is not { IsHome: true })
             ClearResumeTexts(); // v0.60.0: 続きからの位置はホームのカードだけに出す
@@ -661,7 +664,7 @@ public sealed partial class ShellViewModel : ObservableObject
 
     partial void OnColumnCountChanged(int value) => BuildRows();
 
-    private bool IsGrouped => GroupBy != GroupBy.None && !IsFolderMode;
+    private bool IsGrouped => GroupBy != GroupBy.None && !IsFolderMode && !IsTagJump;
 
     /// <summary>実際に使っているグループの基準（おまかせで種類が混ざっていれば Kind）。</summary>
     private GroupBy _effectiveGroupBy;
@@ -824,7 +827,17 @@ public sealed partial class ShellViewModel : ObservableObject
             RaiseGroupState();
             return;
         }
-        // おまかせ: 種類が混ざっていれば種類で、1 つの種類ならシリーズ・親フォルダー・ゲームの種類でまとめる
+        if (IsTagJump)
+        {
+            // v0.69.1: タグを押して出した一覧はグループに分けず、並べ替えの順のまま平らに並べる
+            _openGroup = null;
+            _effectiveGroupBy = GroupBy.None;
+            Works = _filtered.ToList();
+            Items = [.. Works];
+            RaiseGroupState();
+            return;
+        }
+        // おまかせ:種類が混ざっていれば種類で、1 つの種類ならシリーズ・親フォルダー・ゲームの種類でまとめる
         _effectiveGroupBy = GroupBy == GroupBy.Auto && AutoGrouping.IsMixed(_filtered) ? GroupBy.Kind : GroupBy;
         if (_effectiveGroupBy == GroupBy.Auto && !IsFolderMode)
             AutoGrouping.Assign(_filtered);

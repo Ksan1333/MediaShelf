@@ -471,6 +471,32 @@ public sealed class TagTests : IDisposable
         Assert.Equal("夜明けの記録", Assert.Single(shell.Works).Title);
         Assert.Equal(["＋ SF"], shell.ActiveTagFilters.Select(t => t.ChipText));
     }
+
+    /// <summary>
+    /// v0.69.1（2026-11-05 ユーザー希望「タグクリックで出したメディアはフォルダ分けしないでほしい」）: 既定（おまかせ＋フォルダーにまとめる）でも、
+    /// タグの画面から出した「すべて」はメディアのカードにせず、作品を平らに並べる。グループを選び直したらその通りに分ける。
+    /// </summary>
+    [Fact]
+    public void TagsPage_ShowWorks_ListsWorksFlat_EvenWithFolderCards()
+    {
+        _library.SetWorkTags(Work("夜明けの記録"), ["SF"]);
+        _library.SetWorkTags(Work("架空の旅行記"), ["SF"]);
+        var shell = Shell();
+        shell.GroupBy = GroupBy.Auto;
+        shell.GroupDisplay = GroupDisplay.Folders;
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "タグ");
+
+        shell.ShowTagWorksCommand.Execute(shell.TagItems.Single(t => t.Name == "SF"));
+
+        Assert.True(shell.IsTagJump);
+        Assert.False(shell.IsInGroup);
+        Assert.Empty(shell.Items.OfType<GroupCard>());
+        Assert.Equal(["夜明けの記録", "架空の旅行記"], shell.Items.OfType<WorkRow>().Select(r => r.Title).Order(StringComparer.Ordinal));
+
+        shell.GroupBy = GroupBy.Kind;
+        Assert.False(shell.IsTagJump);
+        Assert.NotEmpty(shell.Items.OfType<GroupCard>());
+    }
     private sealed class NullOpener : IFileOpener
     {
         public OpenResult Open(string fullPath) => OpenResult.Opened;

@@ -339,8 +339,7 @@ public sealed partial class ShellViewModel
         foreach (var filter in TagFilters)
             filter.State = TagFilterState.None;
         SelectedNav = NavItems.First(n => n.Label == "すべて");
-        IncludeTag(tag.Name);
-        OnFiltersChanged();
+        ShowTagJump(tag.Name); // v0.69.1: メディアのカード・グループに分けず平らに並べる
     }
 
     [RelayCommand]

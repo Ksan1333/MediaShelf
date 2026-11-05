@@ -28,6 +28,8 @@ public sealed partial class ShellViewModel
 
     partial void OnGroupDisplayChanged(GroupDisplay value)
     {
+        if (!_applyingView)
+            _tagJumpKey = null; // v0.69.1: グループの見せ方を選び直したら、その通りに分ける
         _toggledGroups.Clear();
         var leftMedia = LeaveGroups();
         if (_applyingView)
@@ -186,7 +188,28 @@ public sealed partial class ShellViewModel
 
     /// <summary>「すべて」をメディアのカードで並べるか。</summary>
     private bool UsesMediaCards => SelectedNav is { Label: "すべて", IsMedia: false, IsFolderBrowser: false }
-        && GroupBy == GroupBy.Auto && GroupDisplay == GroupDisplay.Folders;
+        && GroupBy == GroupBy.Auto && GroupDisplay == GroupDisplay.Folders && !IsTagJump;
+
+    // ---- タグから来た一覧（v0.69.1。2026-11-05 ユーザー希望「タグクリックで出したメディアはフォルダ分けしないでほしい」）----
+    // 情報の欄のタグ・タグの画面のカードから出した一覧は、グループ（フォルダーにまとめる・見出し・メディアのカード）に分けず平らに並べる。
+    // 項目の切り替え・グループの選び直し・そのタグの絞り込みを外したら、ふだんの見え方に戻る。表示の設定は変えない（覚えない）。
+
+    /// <summary>タグから来た一覧の、そのタグ（キー）。</summary>
+    private string? _tagJumpKey;
+
+    /// <summary>タグから来た一覧を見ている（そのタグで絞り込んだまま）。</summary>
+    public bool IsTagJump => _tagJumpKey is { } key
+        && TagFilters.Any(t => t.Key == key && t.State == TagFilterState.Include);
+
+    /// <summary>タグを押して出した一覧にする（ShowTagGallery・ShowTagWorks。項目を選んだあとで呼ぶ）。</summary>
+    private void ShowTagJump(string tagName)
+    {
+        _tagJumpKey = TagNames.Key(tagName);
+        LeaveGroups();
+        ResetShown();
+        IncludeTag(tagName);
+        OnFiltersChanged();
+    }
 
     private IEnumerable<NavItem> ShownMediaNavs => _nav.Where(n => n.IsMedia && IsNavShown(n));
 

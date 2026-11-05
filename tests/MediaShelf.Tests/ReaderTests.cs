@@ -832,7 +832,47 @@ public sealed class ReaderTests : IDisposable
         Assert.Same(media, shell.SelectedNav);
         Assert.False(shell.IsInGroup);
         Assert.Equal(new[] { first.Work.Id, other.Work.Id }.Order(StringComparer.Ordinal), shell.Works.Select(w => w.Work.Id).Order(StringComparer.Ordinal));
-        Assert.Equal(2, shell.Items.OfType<GroupCard>().Count());
+        // v0.69.1（2026-11-05 ユーザー希望「タグクリックで出したメディアはフォルダ分けしないでほしい」）: フォルダーのカードにせず作品を平らに並べる
+        Assert.True(shell.IsTagJump);
+        Assert.Empty(shell.Items.OfType<GroupCard>());
+        Assert.Equal(shell.Works.Select(w => w.Work.Id).Order(StringComparer.Ordinal),
+            shell.Items.OfType<WorkRow>().Select(w => w.Work.Id).Order(StringComparer.Ordinal));
+        Assert.DoesNotContain(shell.Rows, r => r is GroupHeaderRow);
+        Assert.Equal(GroupDisplay.Folders, shell.GroupDisplay); // 表示の設定は変えない
+
+        // そのタグの絞り込みを外したら、ふだんのフォルダーのカードに戻る
+        shell.RemoveTagFilterCommand.Execute(shell.ActiveTagFilters.Single());
+        Assert.False(shell.IsTagJump);
+        Assert.NotEmpty(shell.Items.OfType<GroupCard>());
+    }
+
+    /// <summary>v0.69.1: 見出しで分ける表示でも、タグから来た一覧には見出しを入れない。項目を切り替えたらふだんに戻る。</summary>
+    [Fact]
+    public async Task ShowTagGallery_WithSectionHeaders_ShowsNoHeaders_UntilTheNavChanges()
+    {
+        var (library, shell, _) = DemoShell();
+        shell.GroupBy = GroupBy.Folder;
+        shell.GroupDisplay = GroupDisplay.Sections;
+        shell.SelectedNav = shell.NavItems.First(n => n.IsMedia);
+        var rows = shell.Works.ToList();
+        var first = rows[0];
+        var other = rows.First(r => r.GroupLabel != first.GroupLabel);
+        library.SetWorkTags(first.Work, ["タグA"]);
+        library.SetWorkTags(other.Work, ["タグA"]);
+        shell.Reload();
+        shell.ShowWorkInfoOnOpen = true;
+        await shell.OpenCommand.ExecuteAsync(shell.Works.First(r => r.Work.Id == first.Work.Id));
+        await shell.WhenWorkInfoLoaded();
+
+        shell.ShowTagGalleryCommand.Execute(shell.WorkInfoTags.Single(t => t.Name == "タグA"));
+
+        Assert.Equal(2, shell.Works.Count);
+        Assert.DoesNotContain(shell.Rows, r => r is GroupHeaderRow);
+
+        // 項目を切り替えたらタグから来た一覧ではなくなる（タグの絞り込みが残っていても見出しで分ける）
+        shell.SelectedNav = shell.NavItems.First(n => n.Label == "すべて");
+        shell.SelectedNav = shell.NavItems.First(n => n.IsMedia);
+        Assert.False(shell.IsTagJump);
     }
 
     /// <summary>v0.67.0: ドライブがつながっていない（ファイルが読めない）ときも、分かることだけ出す。</summary>

@@ -175,8 +175,7 @@ public sealed partial class ShellViewModel
         LeaveGroups(); // v0.69.0: 「すべて」のメディアのカードからも出る
         ResetShown();
         SelectedNav = nav;
-        IncludeTag(tag.Name);
-        OnFiltersChanged();
+        ShowTagJump(tag.Name); // v0.69.1: グループに分けず平らに並べる
         StatusText = $"「{nav.Label}」でタグ「{tag.Name}」の作品を出しています";
     }
 }
