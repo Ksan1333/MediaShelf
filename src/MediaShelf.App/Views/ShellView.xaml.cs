@@ -153,6 +153,21 @@ public partial class ShellView : UserControl
             }
             return;
         }
+        // v0.71.0: 画面のタブ。Ctrl+T 新しいタブ・Ctrl+W 閉じる・Ctrl+Tab 次・Ctrl+Shift+Tab 前（文字を入力中でも効かせる）
+        ICommand? tabCommand = (Keyboard.Modifiers, key) switch
+        {
+            (ModifierKeys.Control, Key.T) => shell.NewTabCommand,
+            (ModifierKeys.Control, Key.W) => shell.CloseTabCommand,
+            (ModifierKeys.Control, Key.Tab) => shell.NextTabCommand,
+            (ModifierKeys.Control | ModifierKeys.Shift, Key.Tab) => shell.PreviousTabCommand,
+            _ => null,
+        };
+        if (tabCommand is not null)
+        {
+            e.Handled = true;
+            tabCommand.Execute(null);
+            return;
+        }
         var typing = Keyboard.FocusedElement is TextBoxBase;
         // v0.60.0: Ctrl+F で一覧の検索欄へ（タグの画面ではタグの検索欄）
         if (key == Key.F && Keyboard.Modifiers == ModifierKeys.Control && (shell.IsGalleryPage ? GallerySearchBox : shell.IsTagsPage ? TagSearchBox : null) is { } box)
@@ -342,6 +357,11 @@ public partial class ShellView : UserControl
     /// <summary>マウスの戻る・進むボタン（フォルダー画面）。</summary>
     private void OnPreviewMouseDown(object sender, MouseButtonEventArgs e)
     {
+        if (e.ChangedButton == MouseButton.Middle && DataContext is ShellViewModel tabs && OnMiddleClick(tabs, e.OriginalSource as DependencyObject))
+        {
+            e.Handled = true;
+            return;
+        }
         if (DataContext is not ShellViewModel { IsFolderMode: true } shell)
             return;
         var command = e.ChangedButton switch
@@ -355,6 +375,37 @@ public partial class ShellView : UserControl
         e.Handled = true;
         command.Execute(null);
     }
+
+    /// <summary>
+    /// 中クリック（v0.71.0。ブラウザーと同じ）: 画面のタブは閉じる、左の一覧の項目・フォルダー・グループのカードは新しいタブで開く。
+    /// クリックした場所から上へたどり、最初に見つかった対象で決める。
+    /// </summary>
+    private static bool OnMiddleClick(ShellViewModel shell, DependencyObject? source)
+    {
+        for (var node = source; node is not null; node = node is Visual or System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(node) : LogicalTreeHelper.GetParent(node))
+        {
+            if (node is not FrameworkElement { DataContext: { } context })
+                continue;
+            switch (context)
+            {
+                case ScreenTab tab:
+                    shell.CloseTabCommand.Execute(tab);
+                    return true;
+                case NavItem nav:
+                    shell.OpenNavInNewTabCommand.Execute(nav);
+                    return true;
+                case FolderItem or GroupCard:
+                    shell.OpenItemInNewTabCommand.Execute(context);
+                    return true;
+                case ShellViewModel:
+                    return false;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>左の一覧の項目の右クリック（v0.71.0）: 項目を選ばない（今のタブを動かさない）。メニューはそのまま開く。</summary>
+    private void OnNavRightButtonDown(object sender, MouseButtonEventArgs e) => e.Handled = true;
 
     /// <summary>リスト表示で Ctrl / Shift による選択が変わったら、件数などを更新する。</summary>
     private void OnListSelectionChanged(object sender, SelectionChangedEventArgs e) =>

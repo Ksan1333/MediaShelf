@@ -10,6 +10,7 @@
 # -Contents ファイル名の一部: -Open で開いた音声の作品の中身の画面を出し、そのファイルを選ぶ（'' なら選ばない）
 # -Play: -Open の音声の作品はメニューが出るだけなので、「続きから再生」を押して再生する（-Contents がなければメニューを閉じる）
 # -Info: -Open で開いたビューア・動画の右に情報の欄を出す（v0.67.0）
+# -Tabs: 画面のタブを 3 つにした状態（2 つ目・3 つ目は「動画」「受信箱」。v0.71.0）
 # -Dialog game-exe: ゲームの「起動の設定…」の画面（v0.37.0）
 # -Dialog zip-extract: ZIP のゲームの「展開する…」の確認画面（v0.38.0。ファイルは変えない）
 # -Dialog media: 設定の「メディア」の「変える…」の画面（v0.54.0）。-Dialog media-builtin: 基本メディア「画像」の「変える…」（v0.55.1）。-Dialog media-folders|media-grouping|media-video: その画面のフォルダー・作品のまとめ方・名前の形のタブ（v0.64.0。表示のタブは v0.65.0 でなくした）。-Dialog activities: 走査と AI のタグが同時に進んでいる状態欄（v0.54.0）
@@ -45,6 +46,7 @@ param(
     [string] $Contents,
     [switch] $Play,
     [switch] $Info,
+    [switch] $Tabs,
     [switch] $Preview,
     [switch] $OneByOne,
     [switch] $History,
@@ -74,6 +76,7 @@ if ($Favorites) { $arguments += '--favorites' }
 if ($Multi) { $arguments += '--multi' }
 if ($Play) { $arguments += '--play' }
 if ($Info) { $arguments += '--info' }
+if ($Tabs) { $arguments += '--tabs' }
 if ($Preview) { $arguments += '--preview' }
 if ($OneByOne) { $arguments += '--one-by-one' }
 if ($History) { $arguments += '--history' }

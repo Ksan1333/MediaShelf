@@ -225,6 +225,14 @@ public static class SnapshotScenario
             shell.FavoritesOnly = options.FavoritesOnly;
             if (options.Tag is { } tag)
                 shell.IncludeTag(tag);
+            if (options.Tabs)
+            {
+                // v0.71.0: 画面のタブの見本。右に「動画」「受信箱」のタブを足し、1 つ目のタブに戻ってから --page を開く
+                var firstTab = shell.ActiveTab;
+                foreach (var label in new[] { "動画", "受信箱" })
+                    shell.OpenNavInNewTabCommand.Execute(shell.NavItems.FirstOrDefault(n => n.Label == label));
+                shell.ActiveTab = firstTab;
+            }
             if (options.Page is { } page)
             {
                 shell.SelectedNav = shell.NavItems.FirstOrDefault(n => n.Label == page)

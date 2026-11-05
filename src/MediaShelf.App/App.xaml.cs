@@ -49,12 +49,18 @@ public partial class App : Application
             Exit += (_, _) => SampleLibrary.Remove(dataDirectory);
         }
         // 再生中に閉じても、続きからの位置を保存する
-        MainWindow.Closing += (_, _) => shell.StopPlaybackForExit();
+        MainWindow.Closing += (_, _) =>
+        {
+            shell.StopPlaybackForExit();
+            shell.SaveTabsForExit(); // v0.71.0: タブの場所を次の起動で開き直す
+        };
         MainWindow.Show();
         // 起動したらホームを出す（v0.57.0）。読み込む前に切り替え、重い「すべて」の一覧を作らない（v0.58.0）
         if (!sample)
             shell.ShowHome();
         await shell.ReloadAsync();
+        if (!sample)
+            shell.RestoreTabs(); // v0.71.0: 前回のタブ（読み込んでから開く。なければホームのまま）
         if (sample)
         {
             await shell.ScanAllCommand.ExecuteAsync(null);

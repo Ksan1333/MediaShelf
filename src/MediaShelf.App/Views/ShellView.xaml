@@ -226,6 +226,12 @@
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8DA;" />
                     </MenuItem.Icon>
                 </MenuItem>
+                <MenuItem Header="新しいタブで開く" CommandParameter="{Binding}"
+                          Command="{Binding PlacementTarget.Tag.OpenItemInNewTabCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8A7;" />
+                    </MenuItem.Icon>
+                </MenuItem>
                 <Separator />
                 <MenuItem Header="{Binding PlacementTarget.Tag.FavoriteMenuText, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                           Command="{Binding PlacementTarget.Tag.ToggleFavoriteCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
@@ -287,12 +293,53 @@
                 </MenuItem>
             </ContextMenu>
 
+            <!-- 画面のタブの右クリック（v0.71.0）。DataContext はタブ、PlacementTarget.Tag は ShellViewModel -->
+            <ContextMenu x:Key="ScreenTabMenu" x:Shared="False" Style="{StaticResource DarkContextMenu}">
+                <MenuItem Header="新しいタブ" InputGestureText="Ctrl+T"
+                          Command="{Binding PlacementTarget.Tag.NewTabCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE710;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="タブを複製" CommandParameter="{Binding}"
+                          Command="{Binding PlacementTarget.Tag.DuplicateTabCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8C8;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <Separator />
+                <MenuItem Header="タブを閉じる" InputGestureText="Ctrl+W" CommandParameter="{Binding}" IsEnabled="{Binding CanClose}"
+                          Command="{Binding PlacementTarget.Tag.CloseTabCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE711;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="ほかのタブを閉じる" CommandParameter="{Binding}" IsEnabled="{Binding CanClose}"
+                          Command="{Binding PlacementTarget.Tag.CloseOtherTabsCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+            </ContextMenu>
+
+            <!-- 左の一覧の項目の右クリック（v0.71.0）。右クリックでは項目を選ばない（今のタブを動かさない。ShellView.xaml.cs） -->
+            <ContextMenu x:Key="NavMenu" x:Shared="False" Style="{StaticResource DarkContextMenu}">
+                <MenuItem Header="新しいタブで開く" CommandParameter="{Binding}"
+                          Command="{Binding PlacementTarget.Tag.OpenNavInNewTabCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8A7;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+            </ContextMenu>
+
             <!-- フォルダーの右クリックメニュー（フォルダー画面） -->
             <ContextMenu x:Key="FolderMenu" x:Shared="False" Style="{StaticResource DarkContextMenu}">
                 <MenuItem Header="開く" FontWeight="Bold" CommandParameter="{Binding}"
                           Command="{Binding PlacementTarget.Tag.OpenItemCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
                     <MenuItem.Icon>
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8B7;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="新しいタブで開く" CommandParameter="{Binding}"
+                          Command="{Binding PlacementTarget.Tag.OpenItemInNewTabCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8A7;" />
                     </MenuItem.Icon>
                 </MenuItem>
                 <MenuItem Header="エクスプローラーで開く" CommandParameter="{Binding}"
@@ -791,8 +838,16 @@
 
                 <Grid>
                 <ListBox ItemsSource="{Binding NavView}" Visibility="{Binding IsNavVisible, Converter={StaticResource BoolToVisibility}}" SelectedItem="{Binding SidebarNav}"
-                         BorderThickness="0" Background="Transparent" ItemContainerStyle="{StaticResource NavItem}"
+                         BorderThickness="0" Background="Transparent"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                    <!-- v0.71.0: 右クリックで「新しいタブで開く」（右クリックでは選ばない）、中クリックでも新しいタブに開く -->
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem" BasedOn="{StaticResource NavItem}">
+                            <Setter Property="Tag" Value="{Binding DataContext, RelativeSource={RelativeSource AncestorType=ListBox}}" />
+                            <Setter Property="ContextMenu" Value="{StaticResource NavMenu}" />
+                            <EventSetter Event="PreviewMouseRightButtonDown" Handler="OnNavRightButtonDown" />
+                        </Style>
+                    </ListBox.ItemContainerStyle>
                     <!-- セクション見出し（ライブラリ / 仕分け / コレクション / アプリ） -->
                     <ListBox.GroupStyle>
                         <GroupStyle>
@@ -910,6 +965,43 @@
                     <Button Margin="12,0,0,0" Style="{StaticResource FilterButton}" Content="中止" Command="{Binding CancelAiTaggingCommand}"
                             Visibility="{Binding IsAiTagging, Converter={StaticResource BoolToVisibility}}" />
                 </StackPanel>
+            </Border>
+
+            <!-- 画面のタブ（v0.71.0。仮 UI）。タブごとに場所を覚える。再生中の音声・動画はどのタブでも共通。
+                 Ctrl+T 新しいタブ・Ctrl+W 閉じる・Ctrl+Tab 次へ。中クリックで閉じる。左の一覧・フォルダー・グループは右クリック／中クリックで新しいタブに開ける -->
+            <Border DockPanel.Dock="Top" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1"
+                    Padding="12,6,12,0">
+                <DockPanel LastChildFill="False">
+                    <ListBox x:Name="ScreenTabBox" DockPanel.Dock="Left" ItemsSource="{Binding ScreenTabs}" SelectedItem="{Binding ActiveTab}"
+                             Background="Transparent" BorderThickness="0" Padding="0" ItemContainerStyle="{StaticResource ScreenTabItem}"
+                             ScrollViewer.HorizontalScrollBarVisibility="Hidden" ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                             AutomationProperties.Name="画面のタブ">
+                        <ListBox.ItemsPanel>
+                            <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+                        </ListBox.ItemsPanel>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate DataType="{x:Type vm:ScreenTab}">
+                                <Grid Background="Transparent" ContextMenu="{StaticResource ScreenTabMenu}"
+                                      Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=ListBox}}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Style="{StaticResource MediaGlyph}" Text="{Binding Glyph}" FontSize="13" Width="18" VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="1" Margin="6,0,0,0" Text="{Binding Title}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                    <Button Grid.Column="2" Style="{StaticResource ChipRemoveButton}" ToolTip="タブを閉じる (Ctrl+W)"
+                                            Command="{Binding DataContext.CloseTabCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}"
+                                            Visibility="{Binding CanClose, Converter={StaticResource BoolToVisibility}}" />
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                    <Button DockPanel.Dock="Left" Margin="4,0,0,4" Style="{StaticResource GhostButton}" Padding="8,4" VerticalAlignment="Center"
+                            Command="{Binding NewTabCommand}" ToolTip="新しいタブ (Ctrl+T)" AutomationProperties.Name="新しいタブ">
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE710;" FontSize="11" />
+                    </Button>
+                </DockPanel>
             </Border>
 
             <!-- 見出し・操作 -->

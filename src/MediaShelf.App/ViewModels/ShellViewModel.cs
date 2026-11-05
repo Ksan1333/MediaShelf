@@ -173,6 +173,7 @@ public sealed partial class ShellViewModel : ObservableObject
         _pendingRescans.UnionWith(view.PendingRescans ?? []);
         CardWidth = MinCardWidthFor(CardSize);
         ColumnCount = 5;
+        InitScreenTabs(view); // v0.71.0: 画面のタブ（前回のタブは RestoreTabs で開く）
         SelectedNav = NavItems.First(n => n.Label == "すべて"); // v0.69.0: フォルダーがホームの下に来たので、名前で選ぶ
         StatusText = "フォルダーを追加すると作品を読み込みます";
         // 読み込んだ値をそのまま書き戻さないよう、最後に設定する
@@ -365,8 +366,13 @@ public sealed partial class ShellViewModel : ObservableObject
     private ViewSettings _keptNamingSettings = new();
 
     // v0.64.0: 一覧の表示は共通の表示（_commonView）を書き、メディアだけの表示は MediaViews に書く
-    private void SaveSettings() =>
-        _settings?.Save(new ViewSettings(_commonView.CardSize, _commonView.GroupBy, _commonView.IsGridView, BlurEnabled, BlurFrom, BlurStrength, RevealOnHover,
+    private void SaveSettings()
+    {
+        if (_settings is null)
+            return;
+        var (tabs, activeTab) = TabsToSave(); // v0.71.0
+        _settings.Save(new ViewSettings(
+            _commonView.CardSize, _commonView.GroupBy, _commonView.IsGridView, BlurEnabled, BlurFrom, BlurStrength, RevealOnHover,
             _commonView.SortBy, _commonView.SortDescending,
             _readerOptions.Spread, _readerOptions.RightToLeft, _readerOptions.CoverAlone, _playerVolume,
             InboxPreview: IsInboxPreview, AllowPermanentDelete: AllowPermanentDelete,
@@ -379,7 +385,9 @@ public sealed partial class ShellViewModel : ObservableObject
             ReaderSlideshowSeconds: _readerOptions.SlideshowSeconds, AutoTags: AutoTagging, GuideSeen: _guideSeen,
             SidebarItems: _keptSidebarItems, LibraryItems: null,
             PendingRescans: _pendingRescans.Count > 0 ? [.. _pendingRescans] : null, GroupDisplay: _commonView.GroupDisplay,
-            MediaViews: _mediaViews.Count > 0 ? new(_mediaViews) : null, ShowWorkInfo: ShowWorkInfoOnOpen));
+            MediaViews: _mediaViews.Count > 0 ? new(_mediaViews) : null, ShowWorkInfo: ShowWorkInfoOnOpen,
+            Tabs: tabs, ActiveTab: activeTab));
+    }
 
     // ---- 並べ替え（§5.3） ----
 
@@ -613,6 +621,7 @@ public sealed partial class ShellViewModel : ObservableObject
         ApplyFilter();
         if (value.IsHome)
             _ = RefreshHomeAsync();
+        UpdateTabTitle(); // v0.71.0
     }
 
     /// <summary>設定画面を開いたときに、パターンの有効/無効を DB から読む（UI スレッドで DB を読まない）。</summary>
@@ -657,6 +666,8 @@ public sealed partial class ShellViewModel : ObservableObject
 
     partial void OnSearchTextChanged(string value)
     {
+        if (_switchingTab)
+            return; // v0.71.0: タブの切り替え（このあとで一覧を作り直す）
         ResetShown();
         ApplyFilter();
     }
@@ -881,6 +892,7 @@ public sealed partial class ShellViewModel : ObservableObject
         OnPropertyChanged(nameof(OpenGroupLabel));
         OnPropertyChanged(nameof(GroupCrumbText));
         OnPropertyChanged(nameof(CountText));
+        UpdateTabTitle(); // v0.71.0: グループに入る・出る
     }
 
     /// <summary>
@@ -1099,6 +1111,7 @@ public sealed partial class ShellViewModel : ObservableObject
         OnPropertyChanged(nameof(CanGoBack));
         OnPropertyChanged(nameof(CanGoForward));
         OnPropertyChanged(nameof(CanGoUp));
+        UpdateTabTitle(); // v0.71.0: フォルダーを移る
     }
 
     /// <summary>フォルダー画面で場所を移る（履歴に積む）。</summary>

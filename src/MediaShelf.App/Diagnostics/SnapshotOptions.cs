@@ -16,6 +16,7 @@ namespace MediaShelf.App.Diagnostics;
 /// [--translate（--demo に架空の外国語の題を足し、翻訳辞書・覚えた AI の訳・一括命名の「訳す」を入れた状態。設定には書き間違いの警告の見本も出す）]
 /// [--settings-tab メディア|受信箱|バックアップと削除|表示|タグ|その他（--page 設定 のタブ。v0.65.0）]
 /// [--history（--demo の「夜明けの記録」の名前を一度変えて選んだ状態。名前の履歴は DB にだけ残る）]
+/// [--tabs（画面のタブを 3 つにした状態。2 つ目・3 つ目は「動画」「受信箱」。v0.71.0）]
 /// </summary>
 public sealed record SnapshotOptions(string OutputPath, int Width, int Height, double Scale, bool Demo = false)
 {
@@ -58,6 +59,9 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
     /// <summary>--info: ビューア・動画の右に情報の欄を出す（v0.67.0）。</summary>
     public bool Info { get; init; }
 
+    /// <summary>--tabs: 画面のタブを足した状態で描く（v0.71.0。今のタブは 1 つ目）。</summary>
+    public bool Tabs { get; init; }
+
     /// <summary>--page の整理の画面で、タイトルにこれを含む作品にマウスを乗せたときの小さいビューアだけを描く（v0.29.0。Popup は画面画像に写らないため）。--open-next でページを送る。</summary>
     public string? Hover { get; init; }
 
@@ -77,7 +81,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
         string? output = null;
         int width = DefaultWidth, height = DefaultHeight;
         double scale = 1.0;
-        bool demo = false, list = false, desc = false, favorites = false, multi = false, play = false, preview = false, oneByOne = false, history = false, translate = false, info = false;
+        bool demo = false, list = false, desc = false, favorites = false, multi = false, play = false, preview = false, oneByOne = false, history = false, translate = false, info = false, tabs = false;
         var sortBy = SortBy.Name;
         var cardSize = CardSize.Medium;
         var groupBy = GroupBy.None;
@@ -88,13 +92,14 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
         for (var i = 0; i < args.Count; i++)
         {
             var name = args[i];
-            if (name is "--demo" or "--list" or "--desc" or "--favorites" or "--multi" or "--play" or "--preview" or "--one-by-one" or "--history" or "--translate" or "--info")
+            if (name is "--demo" or "--list" or "--desc" or "--favorites" or "--multi" or "--play" or "--preview" or "--one-by-one" or "--history" or "--translate" or "--info" or "--tabs")
             {
                 preview |= name == "--preview";
                 oneByOne |= name == "--one-by-one";
                 history |= name == "--history";
                 translate |= name == "--translate";
                 info |= name == "--info";
+                tabs |= name == "--tabs";
                 multi |= name == "--multi";
                 play |= name == "--play";
                 favorites |= name == "--favorites";
@@ -135,7 +140,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
         }
 
         if (output is not null)
-            options = new SnapshotOptions(Path.GetFullPath(output), width, height, scale, demo) { CardSize = cardSize, GroupBy = groupBy, GroupDisplay = groupDisplay, List = list, Page = page, Folder = folder, Dialog = dialog, SortBy = sortBy, SortDescending = desc, FavoritesOnly = favorites, Tag = tag, Multi = multi, Open = open, OpenNext = openNext, Contents = contents, Play = play, Preview = preview, OneByOne = oneByOne, History = history, Translate = translate, Info = info, Hover = hover, Extension = ext, SettingsTab = settingsTab };
+            options = new SnapshotOptions(Path.GetFullPath(output), width, height, scale, demo) { CardSize = cardSize, GroupBy = groupBy, GroupDisplay = groupDisplay, List = list, Page = page, Folder = folder, Dialog = dialog, SortBy = sortBy, SortDescending = desc, FavoritesOnly = favorites, Tag = tag, Multi = multi, Open = open, OpenNext = openNext, Contents = contents, Play = play, Preview = preview, OneByOne = oneByOne, History = history, Translate = translate, Info = info, Tabs = tabs, Hover = hover, Extension = ext, SettingsTab = settingsTab };
         return true;
     }
 

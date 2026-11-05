@@ -43,6 +43,7 @@ public enum BlurStrength { Weak, Medium, Strong }
 /// グループの見せ方（v0.58.0）: GroupDisplay（v0.69.0 から既定はフォルダーにまとめる。前は見出しで分ける）。
 /// メディアごとの表示（v0.64.0）: CardSize・IsGridView・SortBy・SortDescending・GroupBy・GroupDisplay は共通の表示で、
 /// MediaViews に入れたメディアはその表示を使う。
+/// 画面のタブ（v0.71.0）: Tabs は閉じたときのタブ（左から順）、ActiveTab は開いていたタブの番号。次の起動で開き直す。
 /// 古い設定ファイルに無い項目は既定値になる。
 /// </summary>
 public sealed record ViewSettings(
@@ -86,7 +87,9 @@ public sealed record ViewSettings(
     GroupDisplay GroupDisplay = GroupDisplay.Folders,
     Dictionary<string, MediaViewSettings>? MediaViews = null,
     bool ShowWorkInfo = false,
-    int ViewDefaultsVersion = ViewSettings.CurrentViewDefaultsVersion)
+    int ViewDefaultsVersion = ViewSettings.CurrentViewDefaultsVersion,
+    List<ScreenTabState>? Tabs = null,
+    int ActiveTab = 0)
 {
     /// <summary>共通の表示（メディアごとの表示を決めていない項目で使う）。</summary>
     public MediaViewSettings CommonView => new(CardSize, IsGridView, SortBy, SortDescending, GroupBy, GroupDisplay);
@@ -119,6 +122,12 @@ public sealed record MediaViewSettings(
 
 /// <summary>サイドバーに出すフォルダーの形式（v0.46.0）。</summary>
 public sealed record SidebarFormat(string FormatId, string Label);
+
+/// <summary>
+/// 画面のタブ（v0.71.0）の保存の形。Nav は左の一覧の項目の名前、RootId・Path はフォルダー画面の場所（一番上なら null）、
+/// Media・Group は入っているメディアのカード・グループ、Search は検索の文字。戻る・進むの履歴は保存しない。
+/// </summary>
+public sealed record ScreenTabState(string Nav, string? RootId = null, string? Path = null, string? Media = null, string? Group = null, string? Search = null);
 
 /// <summary>
 /// 設定で足したサイドバーの項目（v0.47.0。2026-10-30 ユーザー決定: ファンに限らず、設定から自分で項目を足す。絞り方はフォルダー・媒体の種類・フォルダーの形式）。
