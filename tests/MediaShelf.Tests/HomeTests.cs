@@ -355,7 +355,7 @@ public sealed class HomeTests : IDisposable
 
         Assert.Equal(["はじめる", "見る・分ける", "整理する", "守る", "準備する"], groups.Select(g => (string)g.Name));
         Assert.Equal(shell.GuideChapters.Count, groups.Sum(g => g.ItemCount));
-        shell.OpenGuide(6);
+        shell.OpenGuide(9); // v0.73.0: 章が増えた
         Assert.Equal(("受信箱で仕分ける", "整理する"), (shell.SelectedGuideChapter!.Title, shell.SelectedGuideChapter.Section));
         return Task.CompletedTask;
     });
@@ -373,7 +373,7 @@ public sealed class HomeTests : IDisposable
         var media = chapters.Single(c => c.Title == "メディアで分ける");
         var text = string.Join("\n", media.Blocks.SelectMany(b => b.Rows.SelectMany(r => r.Cells.Select(c => c.Text)).Append(b.Text)));
         Assert.Contains("＋ メディアを足す…", text);
-        Assert.Contains("左の一覧に出す", text);
+        Assert.Contains("左の一覧から隠す", text);
         // v0.55.1 でやめた「サイドバーの項目」は案内しない
         Assert.DoesNotContain(chapters.SelectMany(c => c.Blocks), b => b.Text.Contains("サイドバーの項目", StringComparison.Ordinal)
             || b.Rows.Any(r => r.Text.Contains("サイドバーの項目", StringComparison.Ordinal)));
@@ -395,12 +395,13 @@ public sealed class HomeTests : IDisposable
         Assert.DoesNotContain("ごみ箱", Text("整理の考え方"));
         Assert.Contains("ごみ箱", Text("バックアップと削除"));
         Assert.DoesNotContain(Headings("保管とぼかし"), h => h.Contains("形式", StringComparison.Ordinal));
-        Assert.Contains(Headings("メディアで分ける"), h => h.Contains("形式", StringComparison.Ordinal));
+        Assert.Contains(Headings("作品のまとめ方"), h => h.Contains("形式", StringComparison.Ordinal)); // v0.73.0: まとめ方は自分の章
         Assert.DoesNotContain("フォルダーを追加", Text("フォルダー画面"));
         Assert.Contains("→「保管とぼかし」の章", Text("フォルダー画面"));
-        // グループの見せ方と少しずつの表示
-        var media = Text("メディアで分ける");
-        foreach (var display in new[] { "見出しで分ける", "見出しを畳んで並べる", "フォルダーにまとめる", "さらに表示" })
+        // グループの見せ方と少しずつの表示（v0.73.0: 「一覧のグループ」の章。「見出しを畳んで並べる」は v0.70.0 でなくした）
+        var media = Text("一覧のグループ");
+        Assert.DoesNotContain("見出しを畳んで並べる", media);
+        foreach (var display in new[] { "見出しで分ける", "フォルダーにまとめる", "さらに表示" })
             Assert.Contains(display, media);
         Assert.DoesNotContain("最近追加", Text("はじめに"));
     }

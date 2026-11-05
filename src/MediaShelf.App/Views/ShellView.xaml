@@ -2382,6 +2382,34 @@
             </ScrollViewer>
             <!-- ガイド（§5.14。v0.42.0。仮 UI）: 左に章の一覧、右に本文。「次へ」で順に読み、最後の章から初期設定の手伝いへ。文面は Guide/guide.ja.md -->
             <DockPanel Visibility="{Binding IsGuidePage, Converter={StaticResource BoolToVisibility}}">
+                <DockPanel.Resources>
+                    <!-- 木の 1 行（v0.73.0: 前後の図でも使う。説明が「★」の行 = 1 作品を紫の枠で目立たせる） -->
+                    <DataTemplate x:Key="GuideTreeRow" DataType="{x:Type svc:GuideRow}">
+                        <StackPanel Orientation="Horizontal" Margin="0,2">
+                            <Rectangle Width="{Binding IndentWidth}" />
+                            <Border x:Name="NameBox" Padding="6,2" CornerRadius="5" BorderThickness="1" BorderBrush="Transparent" Background="Transparent">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock x:Name="Icon" FontFamily="{StaticResource IconFont}" Text="&#xE8B7;" FontSize="16" Width="24"
+                                               Foreground="{StaticResource Accent2Brush}" VerticalAlignment="Center" />
+                                    <TextBlock Text="{Binding Text}" FontFamily="Consolas, Yu Gothic UI" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Border>
+                            <TextBlock x:Name="Note" Margin="10,0,0,0" Text="{Binding Note}" FontSize="12" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" />
+                        </StackPanel>
+                        <DataTemplate.Triggers>
+                            <DataTrigger Binding="{Binding IsFile}" Value="True">
+                                <Setter TargetName="Icon" Property="Text" Value="&#xE8A5;" />
+                                <Setter TargetName="Icon" Property="Foreground" Value="{StaticResource MutedBrush}" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding IsMarked}" Value="True">
+                                <Setter TargetName="NameBox" Property="Background" Value="{StaticResource AccentSoftBrush}" />
+                                <Setter TargetName="NameBox" Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+                                <Setter TargetName="Note" Property="Foreground" Value="{StaticResource Accent2Brush}" />
+                                <Setter TargetName="Note" Property="FontWeight" Value="SemiBold" />
+                            </DataTrigger>
+                        </DataTemplate.Triggers>
+                    </DataTemplate>
+                </DockPanel.Resources>
                 <Border DockPanel.Dock="Left" Width="250" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,1,0">
                     <DockPanel>
                         <StackPanel DockPanel.Dock="Bottom" Margin="16,8,16,16">
@@ -2489,20 +2517,126 @@
                                                 </StackPanel>
                                             </Button>
                                             <!-- 図（v0.45.0。2026-10-30 ユーザー希望: 文を減らして図を主に） -->
-                                            <ItemsControl x:Name="TreeFigure" DockPanel.Dock="Top" Visibility="Collapsed" ItemsSource="{Binding Rows}">
+                                            <ItemsControl x:Name="TreeFigure" DockPanel.Dock="Top" Visibility="Collapsed" ItemsSource="{Binding Rows}"
+                                                          ItemTemplate="{StaticResource GuideTreeRow}" />
+                                            <!-- 前後（v0.73.0）: 左に前、右に後の木。間に大きな矢印 -->
+                                            <ItemsControl x:Name="CompareFigure" DockPanel.Dock="Top" Visibility="Collapsed" ItemsSource="{Binding Panels}">
+                                                <ItemsControl.ItemsPanel>
+                                                    <ItemsPanelTemplate>
+                                                        <UniformGrid Rows="1" />
+                                                    </ItemsPanelTemplate>
+                                                </ItemsControl.ItemsPanel>
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate DataType="{x:Type svc:GuideBlock}">
+                                                        <DockPanel>
+                                                            <TextBlock x:Name="Arrow" DockPanel.Dock="Left" Text="➜" FontSize="26" Margin="4,0,10,0" Foreground="{StaticResource Accent2Brush}"
+                                                                       VerticalAlignment="Center" Visibility="Collapsed" />
+                                                            <Border x:Name="Panel" Padding="12,8,12,10" CornerRadius="8" Background="{StaticResource SurfaceBrush}"
+                                                                    BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
+                                                                <StackPanel>
+                                                                    <TextBlock x:Name="PanelTitle" Text="{Binding Text}" FontWeight="SemiBold" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,6" TextWrapping="Wrap" />
+                                                                    <ItemsControl ItemsSource="{Binding Rows}" ItemTemplate="{StaticResource GuideTreeRow}" />
+                                                                </StackPanel>
+                                                            </Border>
+                                                        </DockPanel>
+                                                        <DataTemplate.Triggers>
+                                                            <DataTrigger Binding="{Binding IsAfter}" Value="True">
+                                                                <Setter TargetName="Arrow" Property="Visibility" Value="Visible" />
+                                                                <Setter TargetName="Panel" Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+                                                                <Setter TargetName="PanelTitle" Property="Foreground" Value="{StaticResource Accent2Brush}" />
+                                                            </DataTrigger>
+                                                        </DataTemplate.Triggers>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                            <!-- 画面の見本（v0.73.0）: 窓の枠・場所の帯・カード（表紙 2×2 の見本＋名前＋件数） -->
+                                            <Border x:Name="ScreenFigure" DockPanel.Dock="Top" Visibility="Collapsed" CornerRadius="10" BorderThickness="1"
+                                                    BorderBrush="{StaticResource BorderBrush}" Background="{StaticResource SurfaceBrush}">
+                                                <DockPanel>
+                                                    <Border DockPanel.Dock="Top" Padding="12,7" Background="{StaticResource Surface2Brush}" CornerRadius="10,10,0,0">
+                                                        <StackPanel Orientation="Horizontal">
+                                                            <Ellipse Width="9" Height="9" Fill="{StaticResource Surface3Brush}" Margin="0,0,5,0" />
+                                                            <Ellipse Width="9" Height="9" Fill="{StaticResource Surface3Brush}" Margin="0,0,5,0" />
+                                                            <Ellipse Width="9" Height="9" Fill="{StaticResource Surface3Brush}" Margin="0,0,14,0" />
+                                                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8B7;" FontSize="13" Foreground="{StaticResource Accent2Brush}" VerticalAlignment="Center" />
+                                                            <TextBlock Margin="6,0,0,0" Text="{Binding Text}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                                        </StackPanel>
+                                                    </Border>
+                                                    <ItemsControl Margin="12,12,4,4" ItemsSource="{Binding Rows}">
+                                                        <ItemsControl.ItemsPanel>
+                                                            <ItemsPanelTemplate>
+                                                                <WrapPanel />
+                                                            </ItemsPanelTemplate>
+                                                        </ItemsControl.ItemsPanel>
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate DataType="{x:Type svc:GuideRow}">
+                                                                <Border x:Name="Card" Width="112" Margin="0,0,8,8" Padding="6" CornerRadius="8" BorderThickness="1"
+                                                                        BorderBrush="Transparent" Background="{StaticResource Surface2Brush}">
+                                                                    <StackPanel>
+                                                                        <UniformGrid Rows="2" Columns="2" Height="72">
+                                                                            <Border x:Name="C1" Margin="1" CornerRadius="3" Background="{StaticResource Surface3Brush}" />
+                                                                            <Border Margin="1" CornerRadius="3" Background="{StaticResource Surface3Brush}" />
+                                                                            <Border Margin="1" CornerRadius="3" Background="{StaticResource Surface3Brush}" />
+                                                                            <Border x:Name="C4" Margin="1" CornerRadius="3" Background="{StaticResource Surface3Brush}" />
+                                                                        </UniformGrid>
+                                                                        <TextBlock Margin="0,6,0,0" Text="{Binding Text}" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                                                        <TextBlock Text="{Binding Note}" FontSize="11" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis" />
+                                                                    </StackPanel>
+                                                                </Border>
+                                                                <DataTemplate.Triggers>
+                                                                    <DataTrigger Binding="{Binding IsMarked}" Value="True">
+                                                                        <Setter TargetName="Card" Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+                                                                        <Setter TargetName="Card" Property="Background" Value="{StaticResource AccentSoftBrush}" />
+                                                                        <Setter TargetName="C1" Property="Background" Value="{StaticResource AccentBrush}" />
+                                                                        <Setter TargetName="C4" Property="Background" Value="{StaticResource AccentBrush}" />
+                                                                    </DataTrigger>
+                                                                </DataTemplate.Triggers>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+                                                </DockPanel>
+                                            </Border>
+                                            <!-- キー（v0.73.0）: キーの形の箱とすること -->
+                                            <ItemsControl x:Name="KeysFigure" DockPanel.Dock="Top" Visibility="Collapsed" ItemsSource="{Binding Rows}">
+                                                <ItemsControl.ItemsPanel>
+                                                    <ItemsPanelTemplate>
+                                                        <UniformGrid Columns="2" />
+                                                    </ItemsPanelTemplate>
+                                                </ItemsControl.ItemsPanel>
                                                 <ItemsControl.ItemTemplate>
                                                     <DataTemplate DataType="{x:Type svc:GuideRow}">
-                                                        <StackPanel Orientation="Horizontal" Margin="0,3">
-                                                            <Rectangle Width="{Binding IndentWidth}" />
-                                                            <TextBlock x:Name="Icon" FontFamily="{StaticResource IconFont}" Text="&#xE8B7;" FontSize="16" Width="24"
-                                                                       Foreground="{StaticResource Accent2Brush}" VerticalAlignment="Center" />
-                                                            <TextBlock Text="{Binding Text}" FontFamily="Consolas, Yu Gothic UI" VerticalAlignment="Center" />
-                                                            <TextBlock Margin="14,0,0,0" Text="{Binding Note}" FontSize="12" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" />
+                                                        <StackPanel Orientation="Horizontal" Margin="0,0,12,10">
+                                                            <Border MinWidth="44" Padding="9,4" CornerRadius="6" BorderThickness="1,1,1,3" BorderBrush="{StaticResource AccentBrush}"
+                                                                    Background="{StaticResource Surface2Brush}">
+                                                                <TextBlock Text="{Binding Text}" FontFamily="Consolas, Yu Gothic UI" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                                                            </Border>
+                                                            <TextBlock Margin="10,0,0,0" Text="{Binding Note}" VerticalAlignment="Center" TextWrapping="Wrap" />
                                                         </StackPanel>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                            <!-- 手順（v0.73.0）: 番号の丸を縦の線でつなぐ -->
+                                            <ItemsControl x:Name="StepsFigure" DockPanel.Dock="Top" Visibility="Collapsed" ItemsSource="{Binding Rows}">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate DataType="{x:Type svc:GuideRow}">
+                                                        <Grid>
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="40" />
+                                                                <ColumnDefinition Width="*" />
+                                                            </Grid.ColumnDefinitions>
+                                                            <Rectangle x:Name="Line" Width="2" Margin="0,30,0,0" Fill="{StaticResource AccentBrush}" HorizontalAlignment="Center" />
+                                                            <Border Width="28" Height="28" CornerRadius="14" Background="{StaticResource AccentBrush}" VerticalAlignment="Top" HorizontalAlignment="Center">
+                                                                <TextBlock Text="{Binding Number}" FontWeight="SemiBold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                            </Border>
+                                                            <StackPanel Grid.Column="1" Margin="8,3,0,16">
+                                                                <TextBlock Text="{Binding Text}" FontWeight="SemiBold" FontSize="14" TextWrapping="Wrap" />
+                                                                <TextBlock Margin="0,2,0,0" Text="{Binding Note}" FontSize="12" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
+                                                                           Visibility="{Binding HasNote, Converter={StaticResource BoolToVisibility}}" />
+                                                            </StackPanel>
+                                                        </Grid>
                                                         <DataTemplate.Triggers>
-                                                            <DataTrigger Binding="{Binding IsFile}" Value="True">
-                                                                <Setter TargetName="Icon" Property="Text" Value="&#xE8A5;" />
-                                                                <Setter TargetName="Icon" Property="Foreground" Value="{StaticResource MutedBrush}" />
+                                                            <DataTrigger Binding="{Binding IsLast}" Value="True">
+                                                                <Setter TargetName="Line" Property="Visibility" Value="Hidden" />
                                                             </DataTrigger>
                                                         </DataTemplate.Triggers>
                                                     </DataTemplate>
@@ -2600,6 +2734,28 @@
                                             <Setter TargetName="Box" Property="Padding" Value="16,10" />
                                             <Setter TargetName="Box" Property="Background" Value="{StaticResource SurfaceBrush}" />
                                             <Setter TargetName="TreeFigure" Property="Visibility" Value="Visible" />
+                                            <Setter TargetName="Body" Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding Kind}" Value="Compare">
+                                            <Setter TargetName="Box" Property="Margin" Value="0,4,0,14" />
+                                            <Setter TargetName="CompareFigure" Property="Visibility" Value="Visible" />
+                                            <Setter TargetName="Body" Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding Kind}" Value="Screen">
+                                            <Setter TargetName="Box" Property="Margin" Value="0,4,0,14" />
+                                            <Setter TargetName="ScreenFigure" Property="Visibility" Value="Visible" />
+                                            <Setter TargetName="Body" Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding Kind}" Value="Keys">
+                                            <Setter TargetName="Box" Property="Padding" Value="14,12,14,2" />
+                                            <Setter TargetName="Box" Property="Background" Value="{StaticResource SurfaceBrush}" />
+                                            <Setter TargetName="KeysFigure" Property="Visibility" Value="Visible" />
+                                            <Setter TargetName="Body" Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding Kind}" Value="Steps">
+                                            <Setter TargetName="Box" Property="Padding" Value="8,12,14,0" />
+                                            <Setter TargetName="Box" Property="Background" Value="{StaticResource SurfaceBrush}" />
+                                            <Setter TargetName="StepsFigure" Property="Visibility" Value="Visible" />
                                             <Setter TargetName="Body" Property="Visibility" Value="Collapsed" />
                                         </DataTrigger>
                                         <DataTrigger Binding="{Binding Kind}" Value="Flow">

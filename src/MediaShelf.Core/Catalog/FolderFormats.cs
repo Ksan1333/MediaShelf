@@ -33,8 +33,10 @@ public static partial class FolderFormats
     /// （2026-10-30 ユーザー回答: 投稿はフォルダーに分けるか、ファイル名の最後に番号を付けている）。
     /// v0.48.0: 日付のない「タイトル_1」の形も束ねる（2026-10-30 ユーザー決定「中身で決める」）。
     /// </summary>
+    /// v0.73.0（2026-11-05 ユーザー決定）: 「20230911 題 (3)」の括弧の番号も束ねる（ほかの 2 つの形は <see cref="Match"/> と <see cref="Compile"/> で読む）。
     public static readonly FolderFormat FanPosts = new(FanPostsId, "ファンサイト（投稿ごと）",
-        [$"{DateToken}_{TitleToken}_{NumberToken}", $"{DateToken} {TitleToken}_{NumberToken}", $"{TitleToken}_{NumberToken}"]);
+        [$"{DateToken}_{TitleToken}_{NumberToken}", $"{DateToken} {TitleToken}_{NumberToken}", $"{TitleToken}_{NumberToken}",
+            $"{DateToken} {TitleToken} ({NumberToken})"]);
 
     public static IReadOnlyList<FolderFormat> BuiltIn { get; } = [FanPosts];
 
@@ -44,7 +46,7 @@ public static partial class FolderFormats
     /// </summary>
     public static string? Validate(string template)
     {
-        template = template.Trim();
+        template = WithoutClosingParen(template.Trim(), out _);
         if (template.Length == 0)
             return "名前の型を入力してください";
         var unknown = TokenPattern().Matches(template).Select(m => m.Value)
@@ -69,7 +71,8 @@ public static partial class FolderFormats
         if (Validate(template) is not null)
             return null;
         var pattern = new StringBuilder("^(?<key>");
-        var rest = template.Trim()[..^NumberToken.Length];
+        var core = WithoutClosingParen(template.Trim(), out var closing);
+        var rest = core[..^NumberToken.Length];
         // 番号の直前の区切り（最後の {…} のあとの文字）は束の名前に含めない
         var lastToken = TokenPattern().Matches(rest).Cast<Match>().Last();
         var separator = rest[(lastToken.Index + lastToken.Length)..];
@@ -87,13 +90,43 @@ public static partial class FolderFormats
         }
         pattern.Append(Literal(rest[position..]));
         // v0.52.0: 番号のあとの枝番の英字 1 文字（「F310a_3a」）と、Windows の複製の印（「_0 (1)」）も同じ束にする
-        pattern.Append(')').Append(Literal(separator)).Append(@"(?<number>\d{1,5})[A-Za-z]?(?:[\s　]*\(\d{1,3}\))?$");
+        // v0.73.0: 番号のあとの投稿 ID（「_2 (1021204)」）も複製の印と同じに読み飛ばす。「({番号})」の型は閉じ括弧まで
+        pattern.Append(')').Append(Literal(separator)).Append(@"(?<number>\d{1,5})[A-Za-z]?")
+            .Append(closing is { } close ? Regex.Escape(close.ToString()) : "")
+            .Append(@"(?:[\s　]*\(\d{1,12}\))?$");
         return new Regex(pattern.ToString(), RegexOptions.CultureInvariant);
     }
+
+    /// <summary>「…({番号})」「…（{番号}）」の型は閉じ括弧を外して確かめる（v0.73.0）。閉じ括弧は closing に返す。</summary>
+    private static string WithoutClosingParen(string template, out char? closing)
+    {
+        closing = null;
+        foreach (var (open, close) in new[] { ('(', ')'), ('（', '）') })
+        {
+            if (template.EndsWith(NumberToken + close, StringComparison.Ordinal)
+                && template.Length > NumberToken.Length + 1 && template[^(NumberToken.Length + 2)] == open)
+            {
+                closing = close;
+                return template[..^1];
+            }
+        }
+        return template;
+    }
+
+    /// <summary>
+    /// pixiv から落とした「題_(73963073_p6)」の形（v0.73.0。2026-11-05 ユーザー決定: 同じ ID の p0〜pN を 1 投稿）。
+    /// 「題 (73963073)_6」と読み替えて型に当てる（束の名前に ID を残し、同じ題の別の投稿と混ぜない）。
+    /// </summary>
+    private static string PixivPages(string stem) =>
+        PixivPattern().Match(stem) is { Success: true } m ? $"{m.Groups["pre"].Value.TrimEnd()} ({m.Groups["id"].Value})_{m.Groups["page"].Value}" : stem;
+
+    [GeneratedRegex(@"^(?<pre>.+?)_?\((?<id>\d{5,12})_p(?<page>\d{1,4})\)$")]
+    private static partial Regex PixivPattern();
 
     /// <summary>拡張子を除いた名前を形式の型に当てる（最初に合った型）。合わなければ null。</summary>
     public static FormatMatch? Match(IReadOnlyList<Regex> templates, string stem)
     {
+        stem = PixivPages(stem);
         foreach (var regex in templates)
         {
             var match = regex.Match(stem);
@@ -113,12 +146,16 @@ public static partial class FolderFormats
     /// <summary>束の名前から頭の日付（2024-08-11_ / 20230105 など）を除いた題名。除くと空になるなら束の名前のまま。</summary>
     public static string TitleOf(string key)
     {
-        var title = LeadingDatePattern().Replace(key, "").Trim();
+        var title = TrailingIdPattern().Replace(LeadingDatePattern().Replace(key, ""), "").Trim();
         return title.Length == 0 ? key : title;
     }
 
     [GeneratedRegex(@"^\d{4}[-_.]?\d{2}[-_.]?\d{2}[\s　_\-]+")]
     private static partial Regex LeadingDatePattern();
+
+    // v0.73.0: pixiv の束の名前の末尾の ID（「題 (73963073)」）は題名に出さない
+    [GeneratedRegex(@"[\s　]*\(\d{5,12}\)$")]
+    private static partial Regex TrailingIdPattern();
 
     private static string Literal(string text)
     {

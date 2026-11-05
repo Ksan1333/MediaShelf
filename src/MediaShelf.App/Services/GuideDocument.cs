@@ -22,12 +22,26 @@ public enum GuideBlockKind
     Table,
     /// <summary>図: 名前の組み立て（値と、その下に部分の名前）。</summary>
     NameParts,
+    /// <summary>図: 前と後（v0.73.0）。Panels に木を 2 つ（前・後）。間に矢印。</summary>
+    Compare,
+    /// <summary>図: 一覧の画面の見本（v0.73.0）。Text は場所の名前、Rows はカード（IsMarked は目立たせる）。</summary>
+    Screen,
+    /// <summary>図: キー（v0.73.0）。Rows の Text がキー、Note がすること。</summary>
+    Keys,
+    /// <summary>図: 手順（v0.73.0）。番号の付いた段。Rows の Text が操作、Note が説明。</summary>
+    Steps,
 }
 
 /// <summary>本文の 1 かたまり。図のときは Rows に中身を持つ。</summary>
 public sealed record GuideBlock(GuideBlockKind Kind, string Text, string? Target = null)
 {
     public IReadOnlyList<GuideRow> Rows { get; init; } = [];
+
+    /// <summary>前後の図の木（v0.73.0）。</summary>
+    public IReadOnlyList<GuideBlock> Panels { get; init; } = [];
+
+    /// <summary>前後の図の「後」の木（前に矢印を出す）。</summary>
+    public bool IsAfter { get; init; }
 }
 
 /// <summary>図の 1 行（木の 1 項目・流れの 1 段・表の 1 行・名前の 1 部分）。</summary>
@@ -44,6 +58,12 @@ public sealed record GuideRow(string Text, string Note = "", int Depth = 0, bool
 
     /// <summary>流れの最後の段（矢印を出さない）。</summary>
     public bool IsLast { get; init; }
+
+    /// <summary>目立たせる（木の「★」の行 = 1 作品、画面の「* 」のカード。v0.73.0）。</summary>
+    public bool IsMarked { get; init; }
+
+    /// <summary>手順の番号（1 から）。</summary>
+    public int Number { get; init; }
 }
 
 public sealed record GuideCell(string Text)
@@ -121,6 +141,7 @@ public static class GuideDocument
 
         // 複数行の図（[図:木] / [図:表] から [/図] まで）
         GuideBlockKind? figure = null;
+        var figureHead = "";
         var figureLines = new List<string>();
 
         foreach (var raw in text.Replace("\r\n", "\n").Split('\n'))
@@ -130,7 +151,7 @@ public static class GuideDocument
             {
                 if (line == "[/図]")
                 {
-                    blocks.Add(Figure(kind, figureLines));
+                    blocks.Add(Figure(kind, figureLines, figureHead));
                     figure = null;
                     figureLines.Clear();
                 }
@@ -175,10 +196,11 @@ public static class GuideDocument
                 FlushParagraph();
                 continue;
             }
-            if (line is "[図:木]" or "[図:表]")
+            if (MultiLineFigures.FirstOrDefault(f => line.StartsWith(f.Mark, StringComparison.Ordinal)) is { Mark: not null } multi)
             {
                 FlushParagraph();
-                figure = line == "[図:木]" ? GuideBlockKind.Tree : GuideBlockKind.Table;
+                figure = multi.Kind;
+                figureHead = line[multi.Mark.Length..].Trim();
                 continue;
             }
             GuideBlock? block = line switch
@@ -204,7 +226,7 @@ public static class GuideDocument
             blocks.Add(block);
         }
         if (figure is { } open)
-            blocks.Add(Figure(open, figureLines)); // [/図] を書き忘れても、最後まで図にする
+            blocks.Add(Figure(open, figureLines, figureHead)); // [/図] を書き忘れても、最後まで図にする
         FlushChapter();
         return chapters;
     }
@@ -212,28 +234,86 @@ public static class GuideDocument
     /// <summary>
     /// 木: 1 行 1 項目。行頭の空白 2 つで 1 段深くする。「名前 — 説明」で説明を添える。名前に拡張子（.zip など）があればファイル。
     /// 表: 「|」で区切る。1 行目が見出し。
+    /// 前後（v0.73.0）: 「[図:前後] 前の題 | 後の題」。木を 2 つ、「---」の行で区切る。
+    /// 画面（v0.73.0）: 「[図:画面] 場所」。1 行 1 枚のカード「名前|件数など」。「* 」で始まるカードを目立たせる。
+    /// キー・手順（v0.73.0）: 1 行に「キー|すること」「操作|説明」。
     /// </summary>
-    private static GuideBlock Figure(GuideBlockKind kind, IReadOnlyList<string> lines)
+    private static GuideBlock Figure(GuideBlockKind kind, IReadOnlyList<string> lines, string head = "")
     {
-        if (kind == GuideBlockKind.Table)
+        switch (kind)
         {
-            var rows = lines
-                .Select(l => l.Trim().Trim('|').Split('|').Select(c => new GuideCell(c.Trim())).ToList())
-                .Select((cells, i) => new GuideRow(cells.FirstOrDefault()?.Text ?? "") { Cells = cells, IsHeader = i == 0 })
-                .ToList();
-            return new GuideBlock(kind, "") { Rows = rows };
+            case GuideBlockKind.Table:
+            {
+                var rows = lines
+                    .Select(l => l.Trim().Trim('|').Split('|').Select(c => new GuideCell(c.Trim())).ToList())
+                    .Select((cells, i) => new GuideRow(cells.FirstOrDefault()?.Text ?? "") { Cells = cells, IsHeader = i == 0 })
+                    .ToList();
+                return new GuideBlock(kind, "") { Rows = rows };
+            }
+            case GuideBlockKind.Compare:
+            {
+                var titles = head.Split('|', 2, StringSplitOptions.TrimEntries);
+                var split = lines.Select((l, i) => (l, i)).FirstOrDefault(p => p.l.Trim() == "---").i;
+                var before = split > 0 ? lines.Take(split).ToList() : lines.ToList();
+                var after = split > 0 ? lines.Skip(split + 1).ToList() : [];
+                return new GuideBlock(kind, head)
+                {
+                    Panels =
+                    [
+                        new GuideBlock(GuideBlockKind.Tree, titles.ElementAtOrDefault(0) ?? "") { Rows = TreeRows(before) },
+                        new GuideBlock(GuideBlockKind.Tree, titles.ElementAtOrDefault(1) ?? "") { Rows = TreeRows(after), IsAfter = true },
+                    ],
+                };
+            }
+            case GuideBlockKind.Screen:
+                return new GuideBlock(kind, head)
+                {
+                    Rows = lines.Select(l =>
+                    {
+                        var body = l.Trim();
+                        var marked = body.StartsWith("* ", StringComparison.Ordinal);
+                        var parts = (marked ? body[2..] : body).Split('|', 2, StringSplitOptions.TrimEntries);
+                        return new GuideRow(parts[0], parts.ElementAtOrDefault(1) ?? "") { IsMarked = marked };
+                    }).ToList(),
+                };
+            case GuideBlockKind.Keys:
+            case GuideBlockKind.Steps:
+                return new GuideBlock(kind, head)
+                {
+                    Rows = lines.Select((l, i) =>
+                    {
+                        var parts = l.Trim().Split('|', 2, StringSplitOptions.TrimEntries);
+                        return new GuideRow(parts[0], parts.ElementAtOrDefault(1) ?? "") { Number = i + 1, IsLast = i == lines.Count - 1 };
+                    }).ToList(),
+                };
+            default:
+                return new GuideBlock(kind, "") { Rows = TreeRows(lines) };
         }
+    }
+
+    /// <summary>複数行の図の始まりの印。</summary>
+    private static readonly (string Mark, GuideBlockKind Kind)[] MultiLineFigures =
+    [
+        ("[図:木]", GuideBlockKind.Tree), ("[図:表]", GuideBlockKind.Table), ("[図:前後]", GuideBlockKind.Compare),
+        ("[図:画面]", GuideBlockKind.Screen), ("[図:キー]", GuideBlockKind.Keys), ("[図:手順]", GuideBlockKind.Steps),
+    ];
+
+    /// <summary>木の行。説明が「★」で始まる行は目立たせる（1 作品の印。v0.73.0）。</summary>
+    private static List<GuideRow> TreeRows(IReadOnlyList<string> lines)
+    {
         var indent = lines.Count == 0 ? 0 : lines.Min(l => l.Length - l.TrimStart().Length);
-        var tree = lines.Select(l =>
+        return lines.Select(l =>
         {
             var depth = (l.Length - l.TrimStart().Length - indent) / 2;
             var body = l.Trim();
             var dash = body.IndexOf(" — ", StringComparison.Ordinal);
             var name = dash < 0 ? body : body[..dash].Trim();
             var note = dash < 0 ? "" : body[(dash + 3)..].Trim();
-            return new GuideRow(name, note, Math.Max(0, depth), Path.HasExtension(name) && !name.EndsWith(')'));
+            var marked = note.StartsWith('★');
+            if (marked)
+                note = note[1..].Trim();
+            return new GuideRow(name, note, Math.Max(0, depth), Path.HasExtension(name) && !name.EndsWith(')')) { IsMarked = marked };
         }).ToList();
-        return new GuideBlock(kind, "") { Rows = tree };
     }
 
     /// <summary>流れ: 「→」で区切った段。「題|説明」で説明を添える。</summary>

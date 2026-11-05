@@ -54,6 +54,60 @@ public sealed class GuideTests : IDisposable
     }
 
     [Fact]
+    public void Parse_ReadsTheNewFigures_CompareScreenKeysSteps()
+    {
+        // v0.73.0（2026-11-05 ユーザー希望「ガイドを刷新。ビジュアライズで分かりやすく」）
+        var blocks = Assert.Single(GuideDocument.Parse("""
+            # 図
+            [図:前後] 形式なし | 投稿ごと
+            架空作者
+              2024-03-01_架空の投稿_0.jpg — 1 作品
+            ---
+            架空作者
+              2024-03-01_架空の投稿 — ★ 1 作品
+            [/図]
+            [図:画面] マンガ
+            * 架空作者A|24 件
+            架空作者B › fan|3 件
+            [/図]
+            [図:キー]
+            K|残す
+            Delete|ごみ箱へ
+            [/図]
+            [図:手順]
+            外す|おまかせに
+            付ける
+            [/図]
+            """)).Blocks;
+
+        Assert.Equal([GuideBlockKind.Compare, GuideBlockKind.Screen, GuideBlockKind.Keys, GuideBlockKind.Steps], blocks.Select(b => b.Kind));
+        var compare = blocks[0];
+        Assert.Equal([("形式なし", false), ("投稿ごと", true)], compare.Panels.Select(p => (p.Text, p.IsAfter)));
+        Assert.Equal([("架空作者", "", false), ("2024-03-01_架空の投稿_0.jpg", "1 作品", false)], compare.Panels[0].Rows.Select(r => (r.Text, r.Note, r.IsMarked)));
+        Assert.Equal(("2024-03-01_架空の投稿", "1 作品", true), (compare.Panels[1].Rows[1].Text, compare.Panels[1].Rows[1].Note, compare.Panels[1].Rows[1].IsMarked));
+        Assert.Equal("マンガ", blocks[1].Text);
+        Assert.Equal([("架空作者A", "24 件", true), ("架空作者B › fan", "3 件", false)], blocks[1].Rows.Select(r => (r.Text, r.Note, r.IsMarked)));
+        Assert.Equal([("K", "残す"), ("Delete", "ごみ箱へ")], blocks[2].Rows.Select(r => (r.Text, r.Note)));
+        Assert.Equal([(1, "外す", "おまかせに", false), (2, "付ける", "", true)], blocks[3].Rows.Select(r => (r.Number, r.Text, r.Note, r.IsLast)));
+    }
+
+    [Fact]
+    public void BuiltInGuide_UsesTheNewFigures_AndExplainsGrouping()
+    {
+        var chapters = GuideDocument.Load(null);
+        var blocks = chapters.SelectMany(c => c.Blocks).ToList();
+        foreach (var kind in new[] { GuideBlockKind.Compare, GuideBlockKind.Screen, GuideBlockKind.Keys, GuideBlockKind.Steps })
+            Assert.Contains(blocks, b => b.Kind == kind);
+        Assert.All(blocks.Where(b => b.Kind == GuideBlockKind.Compare), b => Assert.All(b.Panels, p => Assert.True(p.Rows.Count >= 2, b.Text)));
+        Assert.All(blocks.Where(b => b.Kind is GuideBlockKind.Screen or GuideBlockKind.Keys or GuideBlockKind.Steps), b => Assert.True(b.Rows.Count >= 2, b.Text));
+        // 「作品のまとめ方」と「一覧のグループ」を別の章で説明する
+        Assert.Contains(chapters, c => c.Title == "作品のまとめ方");
+        Assert.Contains(chapters, c => c.Title == "一覧のグループ");
+        // 練習のボタンは 5 つ（章ごとに別。v0.45.0）
+        Assert.Equal(["構成", "開く", "受信箱", "整理", "保管"], blocks.Where(b => b.Kind == GuideBlockKind.Practice).Select(b => b.Target));
+    }
+
+    [Fact]
     public void Parse_ReadsKinds_AndJoinsParagraphLines()
     {
         var chapters = GuideDocument.Parse("""

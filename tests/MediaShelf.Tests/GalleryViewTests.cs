@@ -3,6 +3,7 @@ using System.Windows.Data;
 using MediaShelf.App.Diagnostics;
 using MediaShelf.App.Services;
 using MediaShelf.App.ViewModels;
+using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Model;
 using MediaShelf.Core.Platform;
 using MediaShelf.Data;
@@ -191,6 +192,35 @@ public sealed class GalleryViewTests : IDisposable
     [InlineData(@"本編.mkv", "ルート")]
     public void FolderLabel_SkipsEpisodeOnlyFolders(string path, string expected) =>
         Assert.Equal(expected, AutoGrouping.FolderLabel(path, "ルート"));
+
+    [Theory]
+    [InlineData(@"30_manga\架空作者\fan\2023\2023-01-05 架空の投稿", "fan")] // v0.73.0: 年・月だけのフォルダーは 1 つ上
+    [InlineData(@"30_manga\架空作者\fan\2019, 2020\20191010 架空の投稿", "fan")]
+    [InlineData(@"30_manga\架空作者\patreon\2022年8月分\架空の投稿", "patreon")]
+    [InlineData(@"30_manga\架空作者\fan\2023-01\架空の投稿", "fan")]
+    [InlineData(@"30_manga\架空作者\架空の本 2023.zip", "架空作者")]
+    [InlineData(@"30_manga\架空の年鑑 2023\本.zip", "架空の年鑑 2023")] // 年だけでない名前はそのまま
+    public void FolderLabel_SkipsYearAndMonthFolders(string path, string expected) =>
+        Assert.Equal(expected, AutoGrouping.FolderLabel(path, "ルート"));
+
+    [Fact]
+    public void Auto_SeparatesSameNamedFoldersOfDifferentAuthors()
+    {
+        // v0.73.0（2026-11-05 ユーザー相談「マンガをうまくグループ分けできない」）: 作者ごとの「fan」を 1 つの見出しに混ぜない
+        static WorkRow Row(string path, MediaKind kind = MediaKind.Manga) => new(new WorkSummary("w" + path, "r1", path, WorkUnit.Group, kind,
+            Path.GetFileName(path), AgeRating.Unrated, false, null, Availability.Online, 1, DateTime.UtcNow), "ルート", RootState.Online);
+        var rows = new[]
+        {
+            Row(@"30_manga\架空作者A\fan\2023\2023-01-05 架空の投稿"),
+            Row(@"30_manga\架空作者A\fan\2024\2024-02-01 別の架空の投稿"),
+            Row(@"30_manga\架空作者B\fan\20230301 架空の絵"),
+            Row(@"30_manga\架空作者B\a1b2c3.jpg", MediaKind.Image),
+            Row(@"30_manga\架空作者C\架空の本.zip"),
+        };
+        Assert.False(AutoGrouping.IsMixed(rows)); // 画像とマンガは混ざっていない
+        AutoGrouping.Assign(rows);
+        Assert.Equal(["架空作者A › fan", "架空作者A › fan", "架空作者B › fan", "架空作者B", "架空作者C"], rows.Select(r => r.GroupLabel));
+    }
 
     [Fact]
     public void Settings_WithoutGroupingVersion_TurnTheOldDefaultNoneIntoAuto_ButKeepAnExplicitChoice()

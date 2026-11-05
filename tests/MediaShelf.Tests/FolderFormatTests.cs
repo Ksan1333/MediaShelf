@@ -38,6 +38,11 @@ public sealed class FolderFormatTests : IDisposable
     [InlineData("架空の差分_3", "架空の差分", "架空の差分", 3)] // v0.48.0: 日付のない形も束ねる
     [InlineData("架空の札F310a_3a", "架空の札F310a", "架空の札F310a", 3)] // v0.52.0: 番号のあとの枝番の英字
     [InlineData("2021-07-22_架空の無題_0 (1)", "2021-07-22_架空の無題", "架空の無題", 0)] // v0.52.0: Windows の複製の印
+    // v0.73.0（2026-11-05 ユーザー決定）: 括弧の番号・番号のあとの投稿 ID・pixiv の ID とページ
+    [InlineData("20230911 架空の好み (3)", "20230911 架空の好み", "架空の好み", 3)]
+    [InlineData("20200505 架空の差し入れ_2 (1021204)", "20200505 架空の差し入れ", "架空の差し入れ", 2)]
+    [InlineData("2019-03-31 架空の絵_(73963073_p6)", "2019-03-31 架空の絵 (73963073)", "架空の絵 (73963073)", 6)]
+    [InlineData("架空のまとめ_(57616819_p0)", "架空のまとめ (57616819)", "架空のまとめ (57616819)", 0)]
     public void FanPosts_ReadsTheKeyBeforeTheNumber(string stem, string key, string title, int number)
     {
         var templates = FolderFormats.FanPosts.Templates.Select(FolderFormats.Compile).OfType<System.Text.RegularExpressions.Regex>().ToList();
@@ -59,7 +64,9 @@ public sealed class FolderFormatTests : IDisposable
     [Theory]
     [InlineData("{タイトル}_{番号}", null)]
     [InlineData("{日付} {タイトル} p{番号}", null)]
-    [InlineData("{タイトル} ({番号})", "{番号} を最後に 1 つ置いてください（例: {タイトル}_{番号}）")]
+    [InlineData("{タイトル} ({番号})", null)] // v0.73.0: 括弧の番号
+    [InlineData("{タイトル}（{番号}）", null)]
+    [InlineData("{タイトル} {番号})", "{番号} を最後に 1 つ置いてください（例: {タイトル}_{番号}）")]
     [InlineData("{番号}_{タイトル}", "{番号} を最後に 1 つ置いてください（例: {タイトル}_{番号}）")]
     [InlineData("{タイトル}{番号}", "{番号} の前に区切りの文字（_ や 空白 など）を置いてください")]
     [InlineData("_{番号}", "{タイトル} か {日付} を入れてください")]
@@ -110,6 +117,28 @@ public sealed class FolderFormatTests : IDisposable
         Assert.True(works.ContainsKey(@"60_picture\2024-08-11_外の絵_0.jpg"));
         Assert.True(works.ContainsKey(@"60_picture\2024-08-11_外の絵_1.jpg"));
         Assert.Equal(6, works.Count);
+    }
+
+    /// <summary>v0.73.0（2026-11-05 ユーザー決定）: 括弧の番号・番号のあとの投稿 ID・pixiv の ID とページの形も投稿ごとに束ねる。</summary>
+    [Fact]
+    public void Detector_GroupsParenNumbers_PostIds_AndPixivPages()
+    {
+        var root = new ScannedDirectory("", "");
+        var creator = Dir(root, "架空作者");
+        Files(Dir(creator, "patreon"), "20230911 架空の好み (1).png", "20230911 架空の好み (2).png", "20230911 架空の好み (3).png");
+        Files(Dir(creator, "fantia"), "20200505 架空の差し入れ_1 (1021204).jpg", "20200505 架空の差し入れ_2 (1021204).png");
+        Files(Dir(creator, "pixiv"), "2019-03-31 架空の絵_(73963073_p0).jpg", "2019-03-31 架空の絵_(73963073_p1).jpg",
+            "2019-03-31 架空の絵_(73963099_p0).jpg");
+        var templates = FolderFormats.FanPosts.Templates.Select(FolderFormats.Compile).OfType<System.Text.RegularExpressions.Regex>().ToList();
+
+        var works = WorkDetector.Detect(root, formatOf: _ => templates).ToDictionary(w => w.SourcePath);
+
+        Assert.Equal(3, works[@"架空作者\patreon\20230911 架空の好み"].Assets.Count);
+        Assert.Equal(2, works[@"架空作者\fantia\20200505 架空の差し入れ"].Assets.Count);
+        var pixiv = works[@"架空作者\pixiv\2019-03-31 架空の絵 (73963073)"];
+        Assert.Equal((2, "架空の絵"), (pixiv.Assets.Count, pixiv.Title)); // 題名に ID を出さない
+        Assert.Single(works[@"架空作者\pixiv\2019-03-31 架空の絵 (73963099)"].Assets); // 同じ題でも ID が違えば別の投稿
+        Assert.Equal(4, works.Count);
     }
 
     [Fact]

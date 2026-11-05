@@ -19,8 +19,9 @@ public static partial class AutoGrouping
     public const string ZipGames = "ZIP のゲーム（未展開）";
 
     /// <summary>種類が混ざっている。混ざっていれば種類でまとめる。</summary>
+    /// <remarks>v0.73.0: 画像とマンガは混ざっていないとみなす（マンガの作者フォルダーに、投稿の束と 1 枚の画像が並ぶため。どちらも親フォルダーでまとめる）。</remarks>
     public static bool IsMixed(IReadOnlyCollection<WorkRow> rows) =>
-        rows.Select(r => r.Work.Kind).Distinct().Skip(1).Any();
+        rows.Select(r => r.Work.Kind == MediaKind.Image ? MediaKind.Manga : r.Work.Kind).Distinct().Skip(1).Any();
 
     /// <summary>1 つの種類の一覧に、見出しを付ける。</summary>
     public static void Assign(IReadOnlyList<WorkRow> rows)
@@ -31,15 +32,29 @@ public static partial class AutoGrouping
             .Where(g => g.Count() >= 2)
             .Select(g => g.Key)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // v0.73.0: 別の場所の同じ名前のフォルダー（作者ごとの「fan」など）は 1 つにまとめず、上のフォルダーの名前を添えて分ける
+        var folders = rows
+            .Where(r => r.Work.Kind == MediaKind.Image || (r.Work.Kind != MediaKind.Game && !series.Contains(SeriesKey(r.Title))))
+            .Select(r => (Row: r, Path: GroupFolder(r.Work.SourcePath), r.Work.RootId))
+            .ToList();
+        var shared = folders
+            .GroupBy(f => FolderName(f.Path, ""), StringComparer.OrdinalIgnoreCase)
+            .Where(g => g.Select(f => f.RootId + "|" + f.Path).Distinct(StringComparer.OrdinalIgnoreCase).Skip(1).Any())
+            .Select(g => g.Key)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var (row, path, _) in folders)
+        {
+            var name = FolderName(path, row.RootName);
+            row.GroupLabel = shared.Contains(FolderName(path, "")) && Path.GetDirectoryName(path) is { Length: > 0 } upper
+                ? $"{Path.GetFileName(upper)} › {name}"
+                : name;
+        }
         foreach (var row in rows)
         {
-            row.GroupLabel = row.Work.Kind switch
-            {
-                MediaKind.Game => GameGroup(row),
-                MediaKind.Image => ParentFolder(row),
-                _ when series.Contains(SeriesKey(row.Title)) => SeriesKey(row.Title),
-                _ => ParentFolder(row),
-            };
+            if (row.Work.Kind == MediaKind.Game)
+                row.GroupLabel = GameGroup(row);
+            else if (row.Work.Kind != MediaKind.Image && series.Contains(SeriesKey(row.Title)))
+                row.GroupLabel = SeriesKey(row.Title);
         }
     }
 
@@ -78,17 +93,28 @@ public static partial class AutoGrouping
         return key;
     }
 
-    /// <summary>親フォルダーの名前。「1A」「第2話」「Disc1」のような話数だけの名前なら、もう 1 つ上のフォルダー（細かく分けすぎない）。</summary>
-    private static string ParentFolder(WorkRow row) => FolderLabel(row.Work.SourcePath, row.RootName);
+    /// <summary>
+    /// 親フォルダーの名前。「1A」「第2話」「Disc1」のような話数だけの名前や、「2023」「2022年8月分」のような年・月だけの名前なら、
+    /// もう 1 つ上のフォルダー（細かく分けすぎない。年・月は v0.73.0）。
+    /// </summary>
+    public static string FolderLabel(string sourcePath, string rootName) => FolderName(GroupFolder(sourcePath), rootName);
 
-    public static string FolderLabel(string sourcePath, string rootName)
+    /// <summary>見出しにするフォルダー（ルートからの相対パス。ルートの一番上なら空）。</summary>
+    private static string GroupFolder(string sourcePath)
     {
         var parent = Path.GetDirectoryName(sourcePath);
-        while (parent is { Length: > 0 } && EpisodeFolderPattern().IsMatch(Path.GetFileName(parent))
+        while (parent is { Length: > 0 } && Path.GetFileName(parent) is var name
+            && (EpisodeFolderPattern().IsMatch(name) || PeriodFolderPattern().IsMatch(name))
             && Path.GetDirectoryName(parent) is { Length: > 0 } upper)
             parent = upper;
-        return parent is { Length: > 0 } ? Path.GetFileName(parent) : rootName;
+        return parent ?? "";
     }
+
+    private static string FolderName(string folder, string rootName) => folder.Length > 0 ? Path.GetFileName(folder) : rootName;
+
+    // 年・月だけのフォルダー名: 2023 / 2019, 2020 / 2022年 / 2022年8月分 / 2023-01 / 202301
+    [GeneratedRegex(@"^(?:19|20)\d{2}(?:[\s,、・~～\-]+(?:19|20)\d{2})*(?:年(?:\s*\d{1,2}\s*月(?:分)?)?|[-_.]\d{1,2}|\d{2})?$")]
+    private static partial Regex PeriodFolderPattern();
 
 
     // 第3話 / 第2巻 / 3話 / Vol.2 / Ep 5 / #12 / Part2 / (3) / 前編・後編・上・下
