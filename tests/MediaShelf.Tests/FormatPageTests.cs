@@ -11,7 +11,7 @@ namespace MediaShelf.Tests;
 
 /// <summary>
 /// v0.46.0 / v0.47.0: サイドバーの項目（v0.47.0 から設定で自分で足す。絞り方はフォルダー・種類・形式。新しい形式も足す。v0.46.0 は 2026-10-30 ユーザー希望: ファンサイトから落としたものだけを見る画面をサイドバーに。自分の形式も設定から足せるように一般化）と、
-/// ガイドの「初期設定の手伝い」が押しても何も起きなかった不具合。ファイル名はすべて架空。
+/// ガイドの最後のボタンが押しても何も起きなかった不具合（初期設定の手伝いは v0.74.0 でなくした）。ファイル名はすべて架空。
 /// </summary>
 public sealed class FormatPageTests : IDisposable
 {
@@ -100,8 +100,6 @@ public sealed class FormatPageTests : IDisposable
         shell.GuideNextCommand.Execute(null);
 
         Assert.Equal("すべて", shell.SelectedNav.Label);
-        shell.SetupLibraryCommand.Execute(null);
-        Assert.Contains("サンプルでは初期設定をしません", shell.StatusText);
     }
 
     /// <summary>v0.50.0（2026-10-30 ユーザー決定「束をマンガにするだけ」）: 番号で束ねた画像の投稿はマンガになり、番号の順のページとして開く。</summary>

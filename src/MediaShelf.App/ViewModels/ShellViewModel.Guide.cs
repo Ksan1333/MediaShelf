@@ -19,11 +19,10 @@ public sealed record GuideChapterRow(int Index, GuideChapter Chapter)
     public bool HasSection => Section.Length > 0;
 }
 
-// ガイド（§5.14。v0.42.0。2026-10-30 ユーザー決定: ガイド画面・はじめての案内・初期設定の手伝いを全部、サンプルで試せる、文面は下書きを後で直す）。
-// 文面は GuideDocument（guide.ja.md）。章を「次へ」で順に読むと、最後に初期設定の手伝いになる（はじめての案内も同じ画面で行う）。
+// ガイド（§5.14。v0.42.0。2026-10-30 ユーザー決定: ガイド画面・はじめての案内、サンプルで試せる、文面は下書きを後で直す。初期設定の手伝いは v0.74.0 でなくした）。
+// 文面は GuideDocument（guide.ja.md）。章を「次へ」で順に読み、最後はホームへ戻る（はじめての案内も同じ画面で行う）。
 public sealed partial class ShellViewModel
 {
-    private const string SetupFolderNote = "すでにあるフォルダーとファイルはそのまま使い、足りないフォルダーだけ作ります。";
 
     private bool _guideSeen;
 
@@ -67,8 +66,8 @@ public sealed partial class ShellViewModel
 
     public bool IsLastGuideChapter => SelectedGuideChapter is { } chapter && chapter.Index == GuideChapters.Count - 1;
 
-    /// <summary>最後の章では「初期設定の手伝い…」。サンプルでは登録しないので「作品を見る」（v0.46.0。以前は押しても何も起きなかった）。</summary>
-    public string GuideNextText => !IsLastGuideChapter ? "次へ" : IsSample ? "作品を見る" : "初期設定の手伝い…";
+    /// <summary>最後の章では「ホームへ」（v0.74.0。2026-11-05 ユーザー希望で初期設定の手伝いをなくした）。サンプルでは「作品を見る」（v0.46.0）。</summary>
+    public string GuideNextText => !IsLastGuideChapter ? "次へ" : IsSample ? "作品を見る" : "ホームへ";
 
     partial void OnIsSampleChanged(bool value)
     {
@@ -105,7 +104,7 @@ public sealed partial class ShellViewModel
         _guideSeen = true;
         SaveSettings();
         OpenGuide();
-        StatusText = "ようこそ。ガイドを「次へ」で読み進めると、最後にライブラリの初期設定を手伝います（左の一覧から好きな章も読めます）";
+        StatusText = "ようこそ。作品のあるフォルダーは、設定の「メディア」の歯車 →「フォルダー」から足します（ガイドは左の一覧から好きな章を読めます）";
     }
 
     [RelayCommand]
@@ -116,7 +115,7 @@ public sealed partial class ShellViewModel
     }
 
     [RelayCommand]
-    private async Task GuideNextAsync()
+    private void GuideNext()
     {
         if (SelectedGuideChapter is not { } chapter)
             return;
@@ -125,10 +124,7 @@ public sealed partial class ShellViewModel
             SelectedGuideChapter = GuideChapters[chapter.Index + 1];
             return;
         }
-        if (IsSample)
-            SelectedNav = NavItems.First(n => n.Label == "すべて");
-        else
-            await SetupLibraryAsync();
+        SelectedNav = IsSample ? NavItems.First(n => n.Label == "すべて") : NavItems.First(n => n.IsHome);
     }
 
     /// <summary>
@@ -167,66 +163,4 @@ public sealed partial class ShellViewModel
             : "サンプルを別のウィンドウで開いています（架空のライブラリ。閉じると消えます。このウィンドウのライブラリには影響しません）";
     }
 
-    /// <summary>
-    /// 初期設定の手伝い（§5.14）: ライブラリのフォルダー・推奨構成のフォルダー・受信箱・年齢区分の既定・バックアップ先を選び、
-    /// 作るフォルダーを確かめてから、フォルダーを作ってルートを登録し、走査する。
-    /// </summary>
-    [RelayCommand]
-    private async Task SetupLibraryAsync()
-    {
-        // v0.46.0: 走査中・サンプルでも黙って止めない（2026-10-30 ユーザー指摘: 押しても何も起きない。起動したときの走査の間に押すと、何も出ずに終わっていた）
-        if (IsSample)
-        {
-            StatusText = "サンプルでは初期設定をしません（架空のライブラリです）。ふだんのアプリのガイドから行ってください";
-            return;
-        }
-        var request = _dialogs.SetupLibrary(_library.PlanSetup);
-        if (request is null)
-            return;
-        var plan = await Task.Run(() => _library.PlanSetup(request));
-        if (plan.Error is not null)
-        {
-            StatusText = plan.Error;
-            return;
-        }
-        var details = new List<string>();
-        if (plan.Create.Count > 0)
-            details.Add("作るフォルダー: " + string.Join("、", plan.Create));
-        if (plan.Existing.Count > 0)
-            details.Add("そのまま使うフォルダー: " + string.Join("、", plan.Existing));
-        if (request.Inbox)
-            details.Add($"受信箱: {LibrarySetup.InboxFolder}");
-        if (request.DefaultAge != Core.Model.AgeRating.Unrated)
-            details.Add("年齢区分の既定: " + AgeLabel(request.DefaultAge));
-        if (request.BackupPath?.Trim() is { Length: > 0 } backup)
-            details.Add("バックアップ先: " + backup);
-        if (!_dialogs.Confirm("初期設定", $"「{plan.LibraryPath}」をライブラリに登録して走査します。{SetupFolderNote}ファイルの名前と場所は変えません。",
-                details, "登録する"))
-            return;
-        if (IsScanning)
-        {
-            // 走査と同時にはルートを足さない。終わるのを待ってから登録する
-            StatusText = "走査が終わるのを待ってから登録します…";
-            while (IsScanning)
-                await Task.Delay(300);
-        }
-        var result = await Task.Run(() => _library.RunSetup(request));
-        if (result.Error is not null)
-        {
-            StatusText = $"初期設定できませんでした: {result.Error}";
-            return;
-        }
-        await ReloadAsync();
-        await ScanAllCommand.ExecuteAsync(null);
-        StatusText = $"「{result.Root!.DisplayName}」を登録しました（フォルダーを {result.CreatedFolders:N0} 個作りました）"
-            + (result.BackupError is { } backupError ? $"。バックアップ先は登録できませんでした: {backupError}（設定の画面からやりなおせます）" : "");
-    }
-
-    private static string AgeLabel(Core.Model.AgeRating rating) => rating switch
-    {
-        Core.Model.AgeRating.General => "全年齢",
-        Core.Model.AgeRating.R15 => "R15",
-        Core.Model.AgeRating.R18 => "R18",
-        _ => "決めない",
-    };
 }

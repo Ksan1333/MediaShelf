@@ -262,3 +262,18 @@ public sealed partial class ShellViewModel
         return hadMedia;
     }
 }
+
+// ---- いちばん上のフォルダー（v0.74.0。2026-11-05 ユーザー希望「ジャンルや作家フォルダごとにグループ化したい」）----
+// メディアの対象フォルダー（例 マンガ → 30_manga）のすぐ下のフォルダー（作家・ジャンル）ごとにまとめる。中の深さ（fan\2023 など）は問わない。
+public sealed partial class ShellViewModel
+{
+    /// <summary>今見ているメディア（左の一覧のメディア、または「すべて」で入ったメディアのカード）。なければ null。</summary>
+    private MediaShelf.Core.Model.MediaDefinition? CurrentMedia => SelectedNav?.Media
+        ?? (_openMedia is { } id ? ShownMediaNavs.FirstOrDefault(n => n.Media!.Id == id)?.Media : null);
+
+    private string TopFolderLabel(WorkRow row)
+    {
+        var bases = CurrentMedia?.Folders.Where(f => f.RootId == row.Work.RootId).Select(f => f.RelativePath).ToList() ?? [];
+        return AutoGrouping.TopFolderLabel(row.Work.SourcePath, bases, row.RootName);
+    }
+}

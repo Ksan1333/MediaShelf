@@ -110,6 +110,34 @@ public static partial class AutoGrouping
         return parent ?? "";
     }
 
+    /// <summary>
+    /// いちばん上のフォルダー（v0.74.0）: 対象フォルダー（bases のうち作品を含むいちばん深いもの。なければルート）のすぐ下のフォルダーの名前。
+    /// 対象フォルダーの直下にある作品は、対象フォルダー（ルート）の名前。
+    /// </summary>
+    public static string TopFolderLabel(string sourcePath, IReadOnlyCollection<string> bases, string rootName)
+    {
+        var path = sourcePath.Replace('/', '\\').Trim('\\');
+        var baseFolder = bases
+            .Select(b => b.Replace('/', '\\').Trim('\\'))
+            .Where(b => b.Length == 0 || path.StartsWith(b + "\\", StringComparison.OrdinalIgnoreCase))
+            .OrderByDescending(b => b.Length)
+            .FirstOrDefault() ?? "";
+        var rest = baseFolder.Length == 0 ? path : path[(baseFolder.Length + 1)..];
+        var label = baseFolder.Length > 0 ? Path.GetFileName(baseFolder) : rootName;
+        // 「30_manga」のような番号の分類フォルダー（F-A）は飛ばす（ルート全体が対象のメディアでも作家・ジャンルでまとめる）
+        while (rest.IndexOf('\\') is var slash and > 0)
+        {
+            label = rest[..slash];
+            if (!NumberedCategoryPattern().IsMatch(label))
+                return label;
+            rest = rest[(slash + 1)..];
+        }
+        return label;
+    }
+
+    [GeneratedRegex(@"^\d{1,3}_")]
+    private static partial Regex NumberedCategoryPattern();
+
     private static string FolderName(string folder, string rootName) => folder.Length > 0 ? Path.GetFileName(folder) : rootName;
 
     // 年・月だけのフォルダー名: 2023 / 2019, 2020 / 2022年 / 2022年8月分 / 2023-01 / 202301

@@ -46,9 +46,6 @@ public interface IDialogService
     GameSettings? EditGameSettings(string heading, IReadOnlyList<string> candidates, GameSettings current,
         Func<GameSettings, string?> validate) => null;
 
-    /// <summary>初期設定の手伝い（§5.14）。plan が理由を返す間は進めない。キャンセルは null。</summary>
-    SetupRequest? SetupLibrary(Func<SetupRequest, SetupPlan> plan) => null;
-
     /// <summary>ガイドの「画面で試す」（v0.43.0）。閉じるまで待つ。</summary>
     void ShowPractice(GuidePracticeViewModel practice) { }
 
@@ -135,12 +132,6 @@ public sealed class WpfDialogService : IDialogService
         Func<GameSettings, string?> validate)
     {
         var dialog = new GameSettingsDialog(heading, candidates, current, validate) { Owner = Application.Current?.MainWindow };
-        return dialog.ShowDialog() == true ? dialog.Value : null;
-    }
-
-    public SetupRequest? SetupLibrary(Func<SetupRequest, SetupPlan> plan)
-    {
-        var dialog = new SetupDialog(plan) { Owner = Application.Current?.MainWindow };
         return dialog.ShowDialog() == true ? dialog.Value : null;
     }
 

@@ -199,7 +199,7 @@ public static class SnapshotScenario
             {
                 "rename" => new SnapshotDialogs("星見サークル; 夜明けの記録 完全版"),
                 "rename-error" => new SnapshotDialogs("ABC-123 架空の品番作品 (1)"), // 同じフォルダーにある名前（上書きしない）
-                "delete" or "tags" or "game-exe" or "zip-extract" or "setup" or "practice" or "practice-structure" or "practice-keep" or "plan-practice" or "media" or "media-builtin" or "media-folders" or "media-grouping" or "media-video" or "ai-prompt" => new SnapshotDialogs(null),
+                "delete" or "tags" or "game-exe" or "zip-extract" or "practice" or "practice-structure" or "practice-keep" or "plan-practice" or "media" or "media-builtin" or "media-folders" or "media-grouping" or "media-video" or "ai-prompt" => new SnapshotDialogs(null),
                 "practice-done" => new SnapshotDialogs(null) { PreparePractice = PracticeAllSteps }, // 受信箱の練習を 4 段とも済ませた見本（v0.43.0。v0.45.0 から章ごと）
                 "plan-practice-stopped" => new SnapshotDialogs(null) { PreparePlanPractice = p => { foreach (var key in new[] { 1, 2, 3 }) p.PlanCommand.Execute(key); } }, // 3 件を積み、1 件が止められた見本
                 "plan-practice-done" => new SnapshotDialogs(null) { PreparePlanPractice = PlanPracticeAllSteps }, // 整理の練習を 3 段とも済ませた見本（v0.45.0）
@@ -535,7 +535,6 @@ public static class SnapshotScenario
             "tag-rename-error" => shell.RenameTagCommand.ExecuteAsync(tag),
             "game-exe" => shell.EditGameSettingsCommand.ExecuteAsync(shell.Works.First(w => w.Title.Contains("架空のRPG", StringComparison.Ordinal))),
             "zip-extract" => shell.ExtractZipGameCommand.ExecuteAsync(shell.Works.First(w => w.Title.Contains("架空の体験版", StringComparison.Ordinal))),
-            "setup" => shell.SetupLibraryCommand.ExecuteAsync(null),
             "practice" or "practice-done" => Run(shell.OpenPracticeCommand, "受信箱"),
             "practice-structure" => Run(shell.OpenPracticeCommand, "構成"),
             "practice-keep" => Run(shell.OpenPracticeCommand, "保管"),

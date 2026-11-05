@@ -192,70 +192,10 @@ public sealed class GuideTests : IDisposable
     }
 
     [Fact]
-    public void PlanSetup_ChecksTheFolders_AndChangesNothing()
-    {
-        var library = _temp.Combine("E", "Library");
-        Directory.CreateDirectory(Path.Combine(library, "30_manga"));
-        File.WriteAllText(Path.Combine(library, "30_manga", "既存.zip"), "x");
-        SetupRequest Request(string? backup = null, IReadOnlyList<string>? folders = null) =>
-            new(library, folders ?? ["10_video", "30_manga"], true, AgeRating.Unrated, backup);
-
-        var plan = _library.PlanSetup(Request());
-        Assert.Null(plan.Error);
-        Assert.Equal(["10_video", "@inbox"], plan.Create);
-        Assert.Equal(["30_manga"], plan.Existing);
-        Assert.False(Directory.Exists(Path.Combine(library, "10_video"))); // 検査だけでは作らない
-
-        Assert.NotNull(_library.PlanSetup(Request() with { LibraryPath = "" }).Error);
-        Assert.NotNull(_library.PlanSetup(Request() with { LibraryPath = _temp.Combine("E", "ない") }).Error);
-        Assert.NotNull(_library.PlanSetup(Request() with { LibraryPath = "相対パス" }).Error);
-        // 作るフォルダーと同じ名前のファイルがある
-        File.WriteAllText(Path.Combine(library, "90_other"), "x");
-        Assert.NotNull(_library.PlanSetup(Request(folders: ["90_other"])).Error);
-        // バックアップ先がライブラリの中・見つからない
-        Assert.NotNull(_library.PlanSetup(Request(Path.Combine(library, "30_manga"))).Error);
-        Assert.NotNull(_library.PlanSetup(Request(_temp.Combine("D", "ない"))).Error);
-        Directory.CreateDirectory(_temp.Combine("D", "Backup"));
-        Assert.Null(_library.PlanSetup(Request(_temp.Combine("D", "Backup"))).Error);
-    }
-
-    [Fact]
-    public void RunSetup_CreatesOnlyMissingFolders_AndRegistersInboxAgeAndBackup()
-    {
-        var library = _temp.Combine("E", "Library");
-        Directory.CreateDirectory(Path.Combine(library, "30_manga"));
-        var existing = Path.Combine(library, "30_manga", "既存.zip");
-        File.WriteAllText(existing, "そのまま");
-        var backup = _temp.Combine("D", "Backup");
-        Directory.CreateDirectory(backup);
-
-        var result = _library.RunSetup(new SetupRequest(library, [.. LibrarySetup.Recommended.Select(r => r.Folder)], true, AgeRating.R18, backup));
-
-        Assert.Null(result.Error);
-        Assert.Null(result.BackupError);
-        Assert.Equal(LibrarySetup.Recommended.Count, result.CreatedFolders); // 30_manga はあったので作らず、@inbox を作った
-        Assert.All(LibrarySetup.Recommended, r => Assert.True(Directory.Exists(Path.Combine(library, r.Folder))));
-        Assert.True(Directory.Exists(Path.Combine(library, "@inbox")));
-        Assert.Equal("そのまま", File.ReadAllText(existing));
-        Assert.False(Directory.Exists(Path.Combine(backup, "10_video"))); // バックアップ先には作らない
-
-        var root = Assert.Single(_library.GetRoots());
-        var policies = _library.GetFolderPolicies();
-        Assert.Equal(FolderHandling.Inbox, policies.Resolve(root.Root.Id, @"@inbox\新作.mp4").Handling);
-        Assert.Equal(AgeRating.R18, policies.Resolve(root.Root.Id, @"30_manga\既存.zip").AgeRating);
-        Assert.Single(_library.GetBackupPairs());
-
-        // 同じフォルダーで 2 回目は、登録済みのルートと重なるので何もしない
-        Assert.NotNull(_library.RunSetup(new SetupRequest(library, [], false, AgeRating.Unrated, null)).Error);
-    }
-
-    [Fact]
-    public async Task FirstRun_ShowsTheGuideOnce_AndTheLastChapterOpensTheSetup()
+    public void FirstRun_ShowsTheGuideOnce_AndTheLastChapterGoesHome()
     {
         var settings = new ViewSettingsStore(_temp.Combine("data", "settings.json"));
-        var library = _temp.Combine("E", "Library");
-        Directory.CreateDirectory(library);
-        var dialogs = new SetupDialogs(new SetupRequest(library, ["10_video"], true, AgeRating.Unrated, null));
+        var dialogs = new SetupDialogs();
         var shell = TestShell.Flat(new ShellViewModel(_library, new NullOpener(), dialogs, settings: settings));
         shell.Reload();
 
@@ -264,15 +204,13 @@ public sealed class GuideTests : IDisposable
         Assert.Equal(0, shell.SelectedGuideChapter!.Index);
         Assert.False(shell.CanGoGuideBack);
 
-        // 「次へ」で最後の章まで進み、最後の「初期設定の手伝い…」で登録する
+        // v0.74.0（2026-11-05 ユーザー希望で初期設定の手伝いをなくした）: 「次へ」で最後の章まで進み、最後は「ホームへ」
         while (!shell.IsLastGuideChapter)
-            await shell.GuideNextCommand.ExecuteAsync(null);
-        Assert.Equal("初期設定の手伝い…", shell.GuideNextText);
-        await shell.GuideNextCommand.ExecuteAsync(null);
-        Assert.Equal(1, dialogs.SetupCalls);
-        Assert.Contains("作るフォルダー: 10_video、@inbox", dialogs.ConfirmDetails!);
-        Assert.Single(_library.GetRoots());
-        Assert.True(Directory.Exists(Path.Combine(library, "@inbox")));
+            shell.GuideNextCommand.Execute(null);
+        Assert.Equal("ホームへ", shell.GuideNextText);
+        shell.GuideNextCommand.Execute(null);
+        Assert.True(shell.IsHomePage);
+        Assert.Empty(_library.GetRoots()); // 何も登録しない
 
         // 次の起動では出さない（設定に残る）
         var again = TestShell.Flat(new ShellViewModel(_library, new NullOpener(), dialogs, settings: settings));
@@ -286,7 +224,7 @@ public sealed class GuideTests : IDisposable
     {
         Directory.CreateDirectory(_temp.Combine("E", "Library"));
         _library.AddRoot(_temp.Combine("E", "Library"));
-        var shell = TestShell.Flat(new ShellViewModel(_library, new NullOpener(), new SetupDialogs(null), settings: new ViewSettingsStore(_temp.Combine("data", "s.json"))));
+        var shell = TestShell.Flat(new ShellViewModel(_library, new NullOpener(), new SetupDialogs(), settings: new ViewSettingsStore(_temp.Combine("data", "s.json"))));
         shell.Reload();
 
         shell.ShowGuideOnFirstRun();
@@ -295,9 +233,9 @@ public sealed class GuideTests : IDisposable
     }
 
     [Fact]
-    public void TrySample_OpensAnotherApp_AndSampleModeHidesTheSetup()
+    public void TrySample_OpensAnotherApp_AndSampleModeSkipsTheFirstRunGuide()
     {
-        var shell = TestShell.Flat(new ShellViewModel(_library, new NullOpener(), new SetupDialogs(null)));
+        var shell = TestShell.Flat(new ShellViewModel(_library, new NullOpener(), new SetupDialogs()));
         var launched = 0;
         shell.LaunchSample = () => { launched++; return null; };
 
@@ -354,10 +292,8 @@ public sealed class GuideTests : IDisposable
         public OpenResult Reveal(string fullPath) => OpenResult.Opened;
     }
 
-    private sealed class SetupDialogs(SetupRequest? request) : IDialogService
+    private sealed class SetupDialogs : IDialogService
     {
-        public int SetupCalls { get; private set; }
-
         public IReadOnlyList<string>? ConfirmDetails { get; private set; }
 
         public string? PickFolder(string title) => null;
@@ -368,13 +304,6 @@ public sealed class GuideTests : IDisposable
         {
             ConfirmDetails = details;
             return true;
-        }
-
-        public SetupRequest? SetupLibrary(Func<SetupRequest, SetupPlan> plan)
-        {
-            SetupCalls++;
-            Assert.True(request is null || plan(request).IsValid);
-            return request;
         }
     }
 }

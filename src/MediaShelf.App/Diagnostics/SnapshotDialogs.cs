@@ -65,12 +65,6 @@ internal sealed class SnapshotDialogs(string? renameTo) : IDialogService
     public void ShowAiPrompt(string heading, MediaShelf.Reading.AiPromptInfo info, Func<string, bool> copy) =>
         Captured = new AiPromptDialog(heading, info, copy);
 
-    public SetupRequest? SetupLibrary(Func<SetupRequest, SetupPlan> plan)
-    {
-        Captured = new SetupDialog(plan);
-        return null;
-    }
-
     /// <summary>「画面で試す」の書き出しで、開く前に進めておく操作（見本の状態を作る）。</summary>
     public Action<GuidePracticeViewModel>? PreparePractice { get; init; }
 

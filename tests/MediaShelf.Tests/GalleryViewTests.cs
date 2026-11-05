@@ -203,6 +203,27 @@ public sealed class GalleryViewTests : IDisposable
     public void FolderLabel_SkipsYearAndMonthFolders(string path, string expected) =>
         Assert.Equal(expected, AutoGrouping.FolderLabel(path, "ルート"));
 
+    /// <summary>v0.74.0（2026-11-05 ユーザー希望「ジャンルや作家フォルダごとにグループ化したい」）: メディアの対象フォルダーのすぐ下のフォルダーでまとめる。</summary>
+    [Theory]
+    [InlineData(@"30_manga\架空作者 (架空サークル)\架空の本.zip", "架空作者 (架空サークル)")]
+    [InlineData(@"30_manga\架空作者\fan\2023\2023-01-05 架空の投稿", "架空作者")] // 中の深さは問わない
+    [InlineData(@"30_manga\@ジャンル^架空\架空の本.zip", "@ジャンル^架空")]
+    [InlineData(@"30_manga\直下の本.zip", "30_manga")] // 対象フォルダーの直下は対象フォルダーの名前
+    [InlineData(@"30_MANGA\架空作者\本.zip", "架空作者")] // 大文字小文字は区別しない
+    [InlineData(@"10_video\架空の動画.mp4", "10_video")] // 対象フォルダーの外（ルートから数える）
+    public void TopFolder_IsTheFolderRightUnderTheMediaFolder(string path, string expected) =>
+        Assert.Equal(expected, AutoGrouping.TopFolderLabel(path, ["30_manga", "30_manga\\架空作者\\fan\\x"], "ルート"));
+
+    [Fact]
+    public void TopFolder_WithoutMediaFolders_CountsFromTheRoot()
+    {
+        Assert.Equal("架空作者", AutoGrouping.TopFolderLabel(@"30_manga\架空作者\本.zip", [], "ルート")); // 番号の分類フォルダーは飛ばす
+        Assert.Equal("30_manga", AutoGrouping.TopFolderLabel(@"30_manga\本.zip", [], "ルート"));
+        Assert.Equal("@ジャンル^架空", AutoGrouping.TopFolderLabel(@"2_manga\@ジャンル^架空\本.zip", [], "ルート"));
+        Assert.Equal("ルート", AutoGrouping.TopFolderLabel("本.zip", [], "ルート"));
+        Assert.Equal("いちばん上のフォルダー", ShellViewModel.GroupByLabelOf(GroupBy.TopFolder));
+    }
+
     [Fact]
     public void Auto_SeparatesSameNamedFoldersOfDifferentAuthors()
     {

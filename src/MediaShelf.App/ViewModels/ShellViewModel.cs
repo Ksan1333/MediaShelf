@@ -288,6 +288,7 @@ public sealed partial class ShellViewModel : ObservableObject
         GroupBy.Auto => "おまかせ",
         GroupBy.Kind => "種類",
         GroupBy.Folder => "フォルダー",
+        GroupBy.TopFolder => "いちばん上のフォルダー",
         _ => "なし",
     };
 
@@ -859,6 +860,7 @@ public sealed partial class ShellViewModel : ObservableObject
                 {
                     GroupBy.Kind => row.KindLabel,
                     GroupBy.Folder => row.LocationLabel,
+                    GroupBy.TopFolder => TopFolderLabel(row),
                     _ => "",
                 };
         }

@@ -340,9 +340,9 @@ public sealed class HomeTests : IDisposable
         Assert.All(GuideDocument.Parse("# 一\n本文"), c => Assert.Equal("", c.Section));
 
         var guide = GuideDocument.Load(null);
-        Assert.Equal(["はじめる", "見る・分ける", "整理する", "守る", "準備する"], guide.Select(c => c.Section).Distinct());
+        Assert.Equal(["はじめる", "見る", "整理する", "守る"], guide.Select(c => c.Section).Distinct());
         Assert.All(guide, c => Assert.NotEqual("", c.Section));
-        Assert.Equal(["受信箱で仕分ける", "要確認", "フォルダー画面", "整理の画面"], guide.Where(c => c.Section == "整理する").Select(c => c.Title));
+        Assert.Equal(["受信箱", "整理の画面"], guide.Where(c => c.Section == "整理する").Select(c => c.Title));
         // 部ごとに続けて並ぶ（見出しが 2 回出ない）
         Assert.Equal(guide.Select(c => c.Section).Distinct().Count(), guide.Select((c, i) => i == 0 || guide[i - 1].Section != c.Section).Count(b => b));
     }
@@ -353,57 +353,37 @@ public sealed class HomeTests : IDisposable
         var shell = Shell();
         var groups = shell.GuideChapterView.Groups!.Cast<System.Windows.Data.CollectionViewGroup>().ToList();
 
-        Assert.Equal(["はじめる", "見る・分ける", "整理する", "守る", "準備する"], groups.Select(g => (string)g.Name));
+        Assert.Equal(["はじめる", "見る", "整理する", "守る"], groups.Select(g => (string)g.Name));
         Assert.Equal(shell.GuideChapters.Count, groups.Sum(g => g.ItemCount));
-        shell.OpenGuide(9); // v0.73.0: 章が増えた
-        Assert.Equal(("受信箱で仕分ける", "整理する"), (shell.SelectedGuideChapter!.Title, shell.SelectedGuideChapter.Section));
+        shell.OpenGuide(5); // v0.74.0: 8 章に絞った
+        Assert.Equal(("受信箱", "整理する"), (shell.SelectedGuideChapter!.Title, shell.SelectedGuideChapter.Section));
         return Task.CompletedTask;
     });
 
+
+    /// <summary>v0.74.0（2026-11-05 ユーザー希望「ガイドがまだ煩雑」「初期設定の手伝いは消して」）: 8 章・1 章に図 1〜2 つ＋一言。</summary>
     [Fact]
-    public void Guide_ExplainsMediaAndEveryOrganizingPage()
+    public void Guide_IsShort_AndCoversEachPage()
     {
         var chapters = GuideDocument.Load(null);
         var titles = chapters.Select(c => c.Title).ToList();
 
-        foreach (var title in new[] { "メディアで分ける", "受信箱で仕分ける", "要確認", "フォルダー画面", "整理の画面" })
-            Assert.Contains(title, titles);
-        Assert.DoesNotContain("一括命名", titles); // v0.69.0: 一括命名はなくした
-        Assert.Equal("初期設定", titles[^1]); // 最後は初期設定の手伝い
-        var media = chapters.Single(c => c.Title == "メディアで分ける");
-        var text = string.Join("\n", media.Blocks.SelectMany(b => b.Rows.SelectMany(r => r.Cells.Select(c => c.Text)).Append(b.Text)));
-        Assert.Contains("＋ メディアを足す…", text);
-        Assert.Contains("左の一覧から隠す", text);
-        // v0.55.1 でやめた「サイドバーの項目」は案内しない
-        Assert.DoesNotContain(chapters.SelectMany(c => c.Blocks), b => b.Text.Contains("サイドバーの項目", StringComparison.Ordinal)
-            || b.Rows.Any(r => r.Text.Contains("サイドバーの項目", StringComparison.Ordinal)));
-    }
-
-    [Fact]
-    public void Guide_ExplainsEachTopicInOnePlace()
-    {
-        // v0.58.0: 同じ説明を 2 か所に書かない（ほかの章は「→ 章」で指す）
-        var chapters = GuideDocument.Load(null);
-        string Text(string title)
+        Assert.Equal(["はじめに", "フォルダーと名前", "作品のまとめ方", "一覧のグループ", "開く", "受信箱", "整理の画面", "保管とバックアップ"], titles);
+        Assert.DoesNotContain(chapters.SelectMany(c => c.Blocks), b => b.Text.Contains("初期設定", StringComparison.Ordinal));
+        Assert.DoesNotContain(chapters.SelectMany(c => c.Blocks), b => b.Text.Contains("一括命名", StringComparison.Ordinal)
+            || b.Text.Contains("サイドバーの項目", StringComparison.Ordinal) || b.Text.Contains("見出しを畳んで", StringComparison.Ordinal));
+        Assert.All(chapters, c =>
         {
-            var chapter = chapters.Single(c => c.Title == title);
-            return string.Join("\n", chapter.Blocks.SelectMany(b => b.Rows.SelectMany(r => r.Cells.Select(c => c.Text)).Append(b.Text)));
-        }
-        string[] Headings(string title) => [.. chapters.Single(c => c.Title == title).Blocks.Where(b => b.Kind == GuideBlockKind.Heading).Select(b => b.Text)];
-
-        Assert.DoesNotContain("消すとき・バックアップ", Headings("整理の考え方"));
-        Assert.DoesNotContain("ごみ箱", Text("整理の考え方"));
-        Assert.Contains("ごみ箱", Text("バックアップと削除"));
-        Assert.DoesNotContain(Headings("保管とぼかし"), h => h.Contains("形式", StringComparison.Ordinal));
-        Assert.Contains(Headings("作品のまとめ方"), h => h.Contains("形式", StringComparison.Ordinal)); // v0.73.0: まとめ方は自分の章
-        Assert.DoesNotContain("フォルダーを追加", Text("フォルダー画面"));
-        Assert.Contains("→「保管とぼかし」の章", Text("フォルダー画面"));
-        // グループの見せ方と少しずつの表示（v0.73.0: 「一覧のグループ」の章。「見出しを畳んで並べる」は v0.70.0 でなくした）
-        var media = Text("一覧のグループ");
-        Assert.DoesNotContain("見出しを畳んで並べる", media);
-        foreach (var display in new[] { "見出しで分ける", "フォルダーにまとめる", "さらに表示" })
-            Assert.Contains(display, media);
-        Assert.DoesNotContain("最近追加", Text("はじめに"));
+            var figures = c.Blocks.Count(b => b.Rows.Count > 0 || b.Panels.Count > 0);
+            Assert.InRange(figures, 1, 4);
+            Assert.True(c.Blocks.Count(b => b.Kind is GuideBlockKind.Paragraph or GuideBlockKind.Bullet) <= 2, c.Title); // 文は一言
+        });
+        string Text(string title) => string.Join("\n", chapters.Single(c => c.Title == title).Blocks
+            .SelectMany(b => b.Rows.SelectMany(r => r.Cells.Select(x => x.Text).Append(r.Text)).Append(b.Text)));
+        Assert.Contains("＋ フォルダーを足す…", Text("はじめに")); // 初期設定の手伝いの代わりに、フォルダーの足し方
+        Assert.Contains("いちばん上のフォルダー", Text("一覧のグループ"));
+        Assert.Contains("ファンサイト（投稿ごと）", Text("作品のまとめ方"));
+        Assert.Contains("要確認", Text("受信箱"));
     }
 
     private sealed class NullOpener : IFileOpener
