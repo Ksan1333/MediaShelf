@@ -132,12 +132,14 @@ public sealed partial class ShellViewModel
             new("続きから", "", "途中まで観た・聴いた・読んだ作品がここに出ます。", resume),
             new("最近使った", "", "開いた作品・起動したゲームがここに出ます。", recentUsed),
         ];
+        // v0.78.0: 作品とお気に入りの数は、押すと開く「すべて」と同じ数え方（隠したメディアだけの作品は数えない。前はすべて数えていて合わなかった）
+        var inAll = _nav.FirstOrDefault(n => n.Label == "すべて")?.Filter ?? (_ => false);
         HomeStats =
         [
-            new("作品", "", _allWorks.Count, "すべて"),
+            new("作品", "", _allWorks.Count(inAll), "すべて"),
             new("受信箱", "", CountOf(n => n.IsInbox), "受信箱"),
             new("要確認", "", CountOf(n => n.Label == "要確認"), "要確認"),
-            new("お気に入り", "", _allWorks.Count(w => w.IsFavorite), "favorites"),
+            new("お気に入り", "", _allWorks.Count(w => w.IsFavorite && inAll(w)), "favorites"),
         ];
         OnPropertyChanged(nameof(IsHomeWelcome));
 

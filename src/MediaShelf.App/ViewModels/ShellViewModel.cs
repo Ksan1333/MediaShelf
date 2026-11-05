@@ -566,7 +566,7 @@ public sealed partial class ShellViewModel : ObservableObject
     public bool IsEmpty => Items.Count == 0;
 
     public string CountText => (IsFolderMode && _folders.Count > 0
-        ? $"{_folders.Count:N0} フォルダー・{Works.Count:N0} 件"
+        ? Works.Count == 0 ? $"{_folders.Count:N0} フォルダー" : $"{_folders.Count:N0} フォルダー・{Works.Count:N0} 件" // v0.78.0: 作品がない階層では「0 件」を出さない
         : IsInGroup ? $"{OpenGroupLabel}: {Items.Count:N0} 件（全 {Works.Count:N0} 件）"
         : Items.Count > 0 && Items[0] is GroupCard ? $"{Items.Count:N0} グループ・{Works.Count:N0} 件"
         : $"{Works.Count:N0} 件") + (IsMultiSelected ? $"（{SelectionCount:N0} 件を選択中）" : "");
@@ -692,12 +692,20 @@ public sealed partial class ShellViewModel : ObservableObject
         OnSelectionChanged();
     }
 
+    /// <summary>
+    /// v0.78.0（2026-11-06 ユーザー指摘）: カードの左上の種類の札は、一覧に種類が 2 つ以上あるときだけ出す
+    /// （「動画」の一覧の全部のカードに「動画」と出ていた）。
+    /// </summary>
+    [ObservableProperty]
+    public partial bool ShowKindBadges { get; private set; } = true;
+
     partial void OnItemsChanged(IReadOnlyList<GalleryItem> value)
     {
         OnPropertyChanged(nameof(IsEmpty));
         OnPropertyChanged(nameof(ShowEmpty));
         OnPropertyChanged(nameof(EmptyMessage));
         OnPropertyChanged(nameof(CountText));
+        ShowKindBadges = _filtered.Select(r => r.Kind).Distinct().Skip(1).Any();
         BuildRows();
         BuildListItems();
     }

@@ -72,7 +72,7 @@ public sealed partial class GroupingPracticeViewModel : ObservableObject
     public GroupingPracticeViewModel() => Reset();
 
     public IReadOnlyList<GroupingPracticeChoice<string>> Places { get; } =
-        [new(MangaFolder, "マンガ（30_manga）"), new(MusicFolder, "音楽（40_music）")];
+        [new(MangaFolder, "ドキュメント（30_manga）"), new(MusicFolder, "音声（40_music）")]; // v0.78.0: アプリのメディアの名前にそろえた
 
     public IReadOnlyList<GroupingPracticeChoice<int>> Depths { get; } =
         [new(FolderGrouping.Leaf, "いちばん下のフォルダー"), new(1, "1 階層目"), new(2, "2 階層目"), new(3, "3 階層目")];
@@ -89,7 +89,7 @@ public sealed partial class GroupingPracticeViewModel : ObservableObject
         new("② 木を右クリック →「番号だけ違う → 1 作品」（連作の 3 枚が 1 作品に）"),
         new("③ 番号を付けたまま、木を右クリック →「拡張子だけ違う → 1 作品」（短編の PDF と表紙が 1 作品に戻る）"),
         new("④ 木を右クリック →「fan をファンサイト（投稿ごと）にする」（投稿ごとに 1 作品）"),
-        new("⑤ 上の「音楽」を押して、木を右クリック →「アルバムを音楽フォルダーにする」（1 曲ずつに）"),
+        new("⑤ 上の「音声」を押して、木を右クリック →「アルバムを音楽フォルダーにする」（1 曲ずつに）"),
         new("⑥ 一覧を右クリック →「いちばん上のフォルダー」（作家・ジャンルごとのカード）"),
         new("⑦ 一覧を右クリック →「フォルダー」「種類」「なし」でも見る"),
     ];
@@ -250,7 +250,7 @@ public sealed partial class GroupingPracticeViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(IsManga));
         OnPropertyChanged(nameof(IsMusic));
-        Changed(null, value.Value == MusicFolder ? "音楽のフォルダーを見ています（音楽フォルダーを試せます）" : "マンガのフォルダーを見ています");
+        Changed(null, value.Value == MusicFolder ? "音声（40_music）を見ています（音楽フォルダーを試せます）" : "ドキュメント（30_manga）を見ています");
     }
 
     partial void OnByFolderChanged(bool value) => Changed(value ? 0 : null,
@@ -284,7 +284,7 @@ public sealed partial class GroupingPracticeViewModel : ObservableObject
     {
         GroupBy.TopFolder => "いちばん上のフォルダー: 作家・ジャンルのフォルダーごとに 1 枚のカード。中の fan や年のフォルダーの作品も同じカードに入ります（番号の分類フォルダー 30_manga は飛ばす）",
         GroupBy.Folder => "フォルダー: 作品のすぐ上のフォルダーごと（細かく分かれます）",
-        GroupBy.Kind => "種類: 画像・マンガ・音声… ごと",
+        GroupBy.Kind => "種類: 画像・ドキュメント・音声… ごと",
         GroupBy.None => "なし: 分けずに並べます",
         _ => "おまかせ: シリーズ名（巻が 2 つ以上）、ほかは親フォルダーでまとめます",
     });

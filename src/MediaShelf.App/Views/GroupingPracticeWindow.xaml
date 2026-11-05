@@ -37,8 +37,8 @@
             <Border DockPanel.Dock="Top" Padding="16,10" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1">
                 <DockPanel>
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                        <Button Style="{StaticResource FilterButton}" Content="マンガ" Tag="{Binding IsManga}" Command="{Binding PickPlaceCommand}" CommandParameter="{Binding Places[0]}" />
-                        <Button Style="{StaticResource FilterButton}" Content="音楽" Tag="{Binding IsMusic}" Command="{Binding PickPlaceCommand}" CommandParameter="{Binding Places[1]}" />
+                        <Button Style="{StaticResource FilterButton}" Content="ドキュメント" Tag="{Binding IsManga}" Command="{Binding PickPlaceCommand}" CommandParameter="{Binding Places[0]}" />
+                        <Button Style="{StaticResource FilterButton}" Content="音声" Tag="{Binding IsMusic}" Command="{Binding PickPlaceCommand}" CommandParameter="{Binding Places[1]}" />
                         <Button Style="{StaticResource FilterButton}" Content="最初からやり直す" Command="{Binding ResetCommand}" Margin="8,0,0,0" />
                     </StackPanel>
                     <TextBlock VerticalAlignment="Center" Foreground="{StaticResource SubtleTextBrush}" TextWrapping="Wrap">

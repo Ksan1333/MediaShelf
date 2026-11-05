@@ -110,7 +110,7 @@ public sealed class GroupingPracticeTests(ITestOutputHelper output)
         string[] Checked(IEnumerable<GroupingPracticeMenuItem> menu) => menu.Where(i => i.IsChecked).Select(i => i.Label).ToArray();
         void Click(IEnumerable<GroupingPracticeMenuItem> menu, string label) => menu.Single(i => i.Label == label).Run!();
 
-        Assert.Equal(["おまかせ（何も付けない）", "マンガ（30_manga）を見る"], Checked(p.TreeMenu()));
+        Assert.Equal(["おまかせ（何も付けない）", "ドキュメント（30_manga）を見る"], Checked(p.TreeMenu()));
         Assert.Contains(p.TreeMenu(), i => i.Label == "fan をファンサイト（投稿ごと）にする");
 
         // いちばん下のフォルダー・おまかせ（前の版で押せなかったもの）も押せる
@@ -122,7 +122,7 @@ public sealed class GroupingPracticeTests(ITestOutputHelper output)
         Click(p.TreeMenu(), "フォルダーごと（1 階層目）");
         Assert.Equal(1, p.Depth.Value);
         Assert.Contains("架空作者A", Titles(p));
-        Assert.Equal(["フォルダーごと（1 階層目）", "マンガ（30_manga）を見る"], Checked(p.TreeMenu()));
+        Assert.Equal(["フォルダーごと（1 階層目）", "ドキュメント（30_manga）を見る"], Checked(p.TreeMenu()));
         Click(p.TreeMenu(), "フォルダーごと（1 階層目）"); // 同じものをもう一度で外す
         Assert.False(p.ByFolder);
 
@@ -137,10 +137,10 @@ public sealed class GroupingPracticeTests(ITestOutputHelper output)
         Assert.Equal(GroupBy.Auto, p.Group.Value);
         Click(p.CardMenu(), "いちばん上のフォルダー");
         Assert.Equal(["架空作者A", "架空作者B", "@ジャンル^架空"], Labels(p));
-        Assert.Equal(["いちばん上のフォルダー", "マンガ（30_manga）を見る"], Checked(p.CardMenu()));
+        Assert.Equal(["いちばん上のフォルダー", "ドキュメント（30_manga）を見る"], Checked(p.CardMenu()));
         Assert.Equal("グループで表示: いちばん上のフォルダー", p.GroupText);
 
-        Click(p.CardMenu(), "音楽（40_music）を見る");
+        Click(p.CardMenu(), "音声（40_music）を見る");
         Assert.True(p.IsMusic);
         Click(p.TreeMenu(), "アルバムを音楽フォルダーにする");
         Assert.True(p.MusicFolderOn);
@@ -183,6 +183,6 @@ public sealed class GroupingPracticeTests(ITestOutputHelper output)
         Assert.True(result.ByFolder);
         Assert.Equal(GroupBy.Auto, result.Value);
         Assert.True(result.IsDone);
-        Assert.Equal(["フォルダーごと（いちばん下のフォルダー）", "マンガ（30__manga）を見る"], result.checkedLabels); // 「_」は二重にして見えるようにする
+        Assert.Equal(["フォルダーごと（いちばん下のフォルダー）", "ドキュメント（30__manga）を見る"], result.checkedLabels); // 「_」は二重にして見えるようにする
     }
 }
