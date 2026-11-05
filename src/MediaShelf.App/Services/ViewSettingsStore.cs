@@ -42,7 +42,7 @@ public enum BlurStrength { Weak, Medium, Strong }
 /// サイドバーの項目（v0.47.0）: SidebarItems は設定で足したサイドバーの項目（名前と絞り方。並びはこの順）。SidebarFormats は v0.46.0 の形式の画面で、読み込むときに SidebarItems へ移す。
 /// 標準のライブラリ（v0.48.0）: LibraryItems はサイドバーに出す標準の項目の名前（「すべて」はいつも出す）。null は既定（動画・マンガ・音声）。
 /// グループの見せ方（v0.58.0）: GroupDisplay（v0.69.0 から既定はフォルダーにまとめる。前は見出しで分ける）。
-/// メディアごとの表示（v0.64.0）: CardSize・IsGridView・SortBy・SortDescending・GroupBy・GroupDisplay は共通の表示で、
+/// メディアごとの表示（v0.64.0）: CardSize・IsGridView・SortBy・SortDescending・GroupBy・GroupDisplay は共通の表示で（v0.77.0 から CardSize はいつもこれ）、
 /// MediaViews に入れたメディアはその表示を使う。
 /// 画面のタブ（v0.71.0）: Tabs は閉じたときのタブ（左から順）、ActiveTab は開いていたタブの番号。次の起動で開き直す。
 /// 古い設定ファイルに無い項目は既定値になる。

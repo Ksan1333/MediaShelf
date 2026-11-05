@@ -61,12 +61,13 @@ public sealed class MediaViewTests : IDisposable
         var shell = Shell();
         shell.Reload();
         var common = Current(shell);
+        Assert.Equal(CardSize.Medium, common.CardSize);
 
         // まだ変えていないメディアは共通の表示で開く
         shell.SelectedNav = Nav(shell, "音声");
         Assert.Equal(common, Current(shell));
         Assert.True(shell.UsesMediaView);
-        Assert.Equal("表示は「音声」だけに覚えます", shell.MediaViewNote);
+        Assert.Equal("並べ方は「音声」だけに覚えます（大きさは共通）", shell.MediaViewNote);
 
         shell.SetCardSizeCommand.Execute(CardSize.Large); // 右クリックの「大アイコン」
         shell.SetSortByCommand.Execute(SortBy.Size);
@@ -75,7 +76,8 @@ public sealed class MediaViewTests : IDisposable
         Assert.Equal(audio, Current(shell));
         Assert.Equal(2, shell.Works.Count);
 
-        // ほかのメディア・すべては共通のまま
+        // ほかのメディア・すべては共通のまま。ただし大きさはすべての一覧で共通（v0.77.0。2026-11-06 ユーザー希望）
+        common = common with { CardSize = CardSize.Large };
         shell.SelectedNav = Nav(shell, "動画");
         Assert.Equal(common, Current(shell));
         shell.SelectedNav = Nav(shell, "すべて");
@@ -93,6 +95,36 @@ public sealed class MediaViewTests : IDisposable
         return Task.CompletedTask;
     });
 
+    /// <summary>v0.77.0（2026-11-06 ユーザー希望「表示サイズはすべてのギャラリーで共通に」）: 前の版でメディアに覚えた大きさは使わず、共通の大きさで開く。</summary>
+    [Fact]
+    public void CardSize_IsSharedByAllLists_EvenWithAnOldMediaSize() => UiThread.Run(() =>
+    {
+        Library();
+        var first = Shell();
+        first.Reload();
+        var audioId = first.MediaRows.Single(r => r.Name == "音声").Media.Id;
+        var store = new ViewSettingsStore(SettingsPath);
+        store.Save(store.Load() with
+        {
+            CardSize = CardSize.Small,
+            MediaViews = new() { [audioId] = new MediaViewSettings(CardSize: CardSize.Large, SortBy: SortBy.Size) },
+        });
+
+        var shell = Shell();
+        shell.Reload();
+        shell.SelectedNav = Nav(shell, "音声");
+        Assert.Equal(CardSize.Small, shell.CardSize); // 前の版の「大」は使わない
+        Assert.Equal(SortBy.Size, shell.SortBy);      // 並べ替えはメディアごとのまま
+        shell.SetCardSizeCommand.Execute(CardSize.Medium);
+        foreach (var label in new[] { "動画", "すべて", "音声" })
+        {
+            shell.SelectedNav = Nav(shell, label);
+            Assert.Equal(CardSize.Medium, shell.CardSize);
+        }
+        Assert.Equal(CardSize.Medium, new ViewSettingsStore(SettingsPath).Load().CardSize);
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public void RememberedViews_AreKeptAfterRestart_AndForgottenWithTheMedia() => UiThread.Run(() =>
     {
@@ -104,15 +136,16 @@ public sealed class MediaViewTests : IDisposable
         shell.SelectedNav = Nav(shell, "すべて");
         shell.SetSortByCommand.Execute(SortBy.Added);
 
-        // 共通の表示は設定ファイルの元の欄のまま
+        // 共通の表示は設定ファイルの元の欄のまま（大きさは音声で変えても共通。v0.77.0）
         var saved = new ViewSettingsStore(SettingsPath).Load();
-        Assert.Equal(new MediaViewSettings(SortBy: SortBy.Added), saved.CommonView);
+        Assert.Equal(new MediaViewSettings(CardSize: CardSize.Small, SortBy: SortBy.Added), saved.CommonView);
         var audioId = shell.MediaRows.Single(r => r.Name == "音声").Media.Id;
         Assert.Equal(CardSize.Small, saved.MediaViews![audioId].CardSize);
 
         var again = Shell();
         again.Reload();
         Assert.Equal(SortBy.Added, again.SortBy);
+        Assert.Equal(CardSize.Small, again.CardSize); // すべてでも小さいまま
         again.SelectedNav = Nav(again, "音声");
         Assert.Equal(CardSize.Small, again.CardSize);
         Assert.Equal(SortBy.Name, again.SortBy); // 音声は変えたときの並べ替え（共通を変える前）のまま
