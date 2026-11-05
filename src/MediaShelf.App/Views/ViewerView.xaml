@@ -110,7 +110,11 @@
             </DockPanel>
         </Border>
 
-        <ScrollViewer x:Name="PageScroller" Grid.Row="1" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
+        <DockPanel Grid.Row="1">
+            <!-- v0.67.0: 右の「情報」の欄（下の帯の「情報」か I で出す・しまう） -->
+            <views:WorkInfoPanel DockPanel.Dock="Right" DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=views:ShellView}}"
+                                 Visibility="{Binding IsWorkInfoVisible, Converter={StaticResource BoolToVisibility}}" />
+        <ScrollViewer x:Name="PageScroller" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
                       Focusable="False" PreviewMouseWheel="OnPageWheel" SizeChanged="OnViewportChanged">
             <Grid x:Name="PageHost" Background="Transparent" MouseLeftButtonUp="OnPageMouseUp">
                 <!-- 見開きは左右の半分に 1 枚ずつ置き、中央に寄せる（間のすき間は画面上で一定の幅） -->
@@ -157,6 +161,7 @@
                     </ItemsControl>
             </Grid>
         </ScrollViewer>
+        </DockPanel>
 
         <!-- 右クリックメニューと同じ操作（v0.24.0） -->
         <views:WorkActionBar Grid.Row="2" DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=views:ShellView}}" />

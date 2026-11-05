@@ -18,6 +18,7 @@ public sealed partial class ShellViewModel
         OnPropertyChanged(nameof(HasActionWork));
         OnPropertyChanged(nameof(ActionFavoriteText));
         OnPropertyChanged(nameof(CanShowActionAiPrompt));
+        RefreshWorkInfo(); // v0.67.0: 情報の欄
     }
 
     public string ActionFavoriteText => ActionWork?.Work.IsFavorite == true ? "お気に入りから外す" : "お気に入り";

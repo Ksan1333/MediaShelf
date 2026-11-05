@@ -207,7 +207,7 @@ public partial class ShellView : UserControl
     /// <summary>
     /// ビューアのキー操作。←/→ は綴じ方向に合わせて送る（右綴じでは ← が次）、Ctrl+←/→ は前後の巻。
     /// Space・PageDown・↓ で次、PageUp・↑・Backspace で前、Home/End で最初/最後、Ctrl+ホイール・Ctrl+＋/－で拡大縮小、
-    /// Ctrl+0 で画面に合わせる、R で回転、S でスライドショー、B でしおり（マンガ）、F11 で全画面、Esc で全画面を戻す／閉じる。
+    /// Ctrl+0 で画面に合わせる、R で回転、S でスライドショー、B でしおり（マンガ）、I で情報の欄、F11 で全画面、Esc で全画面を戻す／閉じる。
     /// </summary>
     private void OnViewerKey(ShellViewModel shell, ViewerViewModel viewer, Key key)
     {
@@ -215,6 +215,7 @@ public partial class ShellView : UserControl
         {
             Key.Escape when IsFullScreen => null,
             Key.Escape => shell.CloseViewerCommand,
+            Key.I when Keyboard.Modifiers == ModifierKeys.None => shell.ToggleWorkInfoCommand, // v0.67.0: 情報の欄
             _ => ViewerCommand(viewer, key),
         };
         if (key == Key.F11 || (key == Key.Escape && IsFullScreen))
@@ -264,7 +265,7 @@ public partial class ShellView : UserControl
 
     /// <summary>
     /// 動画のプレイヤーのキー操作。Space・K で再生/一時停止、←/→ で 10 秒戻る/進む、↑/↓ で音量、M で消音、
-    /// [ / ] で速度、PageUp/PageDown でチャプター、Ctrl+←/→ で前後の作品、F・F11 で全画面、Esc で全画面を戻す／閉じる。
+    /// [ / ] で速度、PageUp/PageDown でチャプター、I で情報の欄、Ctrl+←/→ で前後の作品、F・F11 で全画面、Esc で全画面を戻す／閉じる。
     /// </summary>
     private void OnPlayerKey(ShellViewModel shell, PlayerViewModel player, Key key)
     {
@@ -281,6 +282,7 @@ public partial class ShellView : UserControl
             Key.Up => player.VolumeUpCommand,
             Key.Down => player.VolumeDownCommand,
             Key.M => player.ToggleMuteCommand,
+            Key.I when !ctrl => shell.ToggleWorkInfoCommand, // v0.67.0: 情報の欄
             Key.OemOpenBrackets => player.SlowerCommand,
             Key.OemCloseBrackets => player.FasterCommand,
             Key.PageUp => player.PreviousChapterCommand,

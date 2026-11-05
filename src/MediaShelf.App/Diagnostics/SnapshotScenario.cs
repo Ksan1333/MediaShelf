@@ -336,6 +336,11 @@ public static class SnapshotScenario
             }
             else if (options.Open is { } open)
                 OpenViewer(shell, open, options.OpenNext, options.Play);
+            if (options.Info)
+            {
+                shell.ShowWorkInfo = true; // v0.67.0: 情報の欄
+                Wait(shell.WhenWorkInfoLoaded());
+            }
             if (options.Contents is { } file)
                 ShowContents(shell, file);
             else if (options.Play)

@@ -23,6 +23,9 @@ public sealed record PageView(int Index, string Name, ImageSource? Image, string
 
     public HorizontalAlignment Align { get; init; } = HorizontalAlignment.Center;
 
+    /// <summary>元の画像の大きさ（v0.67.0。情報の欄に出す。縮めてデコードしても元の大きさ。PDF のように描いたページは null）。</summary>
+    public (int Width, int Height)? PixelSize { get; init; }
+
     /// <summary>見開きの 2 枚の間のすき間（画面上の px。半分ずつ両側に付ける）。</summary>
     public const double SpreadGap = 12;
 
@@ -249,8 +252,23 @@ public sealed partial class ViewerViewModel : ObservableObject, IDisposable
     /// <summary>画像のページ。動く GIF・WebP ならコマも付ける。</summary>
     private static PageView DecodePage(int page, string name, byte[] bytes) =>
         AnimatedImage.Decode(bytes, MaxDecodeSide) is { } animation
-            ? new PageView(page, name, animation.First, null) { Animation = animation }
-            : new PageView(page, name, DecodeImage(bytes), null);
+            ? new PageView(page, name, animation.First, null) { Animation = animation, PixelSize = ProbeSize(bytes) }
+            : new PageView(page, name, DecodeImage(bytes), null) { PixelSize = ProbeSize(bytes) };
+
+    /// <summary>画像の元の大きさ（見出しだけ読む。読めなければ null）。</summary>
+    private static (int, int)? ProbeSize(byte[] bytes)
+    {
+        try
+        {
+            using var probe = new MemoryStream(bytes, writable: false);
+            var frame = BitmapFrame.Create(probe, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None);
+            return (frame.PixelWidth, frame.PixelHeight);
+        }
+        catch (Exception e) when (e is NotSupportedException or FileFormatException or ArgumentException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
 
     /// <summary>描画済みのページ（PDF）を画像にする。</summary>
     public static BitmapSource ToImage(PageBitmap page)

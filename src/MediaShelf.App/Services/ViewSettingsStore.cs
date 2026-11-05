@@ -82,7 +82,8 @@ public sealed record ViewSettings(
     string? AiTagTranslations = null,
     List<string>? PendingRescans = null,
     GroupDisplay GroupDisplay = GroupDisplay.Sections,
-    Dictionary<string, MediaViewSettings>? MediaViews = null)
+    Dictionary<string, MediaViewSettings>? MediaViews = null,
+    bool ShowWorkInfo = false)
 {
     /// <summary>共通の表示（メディアごとの表示を決めていない項目で使う）。</summary>
     public MediaViewSettings CommonView => new(CardSize, IsGridView, SortBy, SortDescending, GroupBy, GroupDisplay);

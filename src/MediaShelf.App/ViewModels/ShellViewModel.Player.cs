@@ -155,6 +155,8 @@ public sealed partial class ShellViewModel
         player.CloseRequested += ClosePlayer;
         player.PropertyChanged += (_, e) =>
         {
+            if (e.PropertyName is nameof(PlayerViewModel.Duration) or nameof(PlayerViewModel.ItemTitle))
+                RefreshPartInfo(); // v0.67.0: 情報の欄の長さ・再生中のファイル
             if (e.PropertyName == nameof(PlayerViewModel.Index))
                 MarkPlayingInContents();
             else if (e.PropertyName == nameof(PlayerViewModel.AutoNextWork) && player.AutoNextWork != AutoNextWork)

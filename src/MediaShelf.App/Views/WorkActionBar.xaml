@@ -25,6 +25,14 @@
     <Border Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="14,6"
             Visibility="{Binding HasActionWork, Converter={StaticResource BoolToVisibility}}">
         <WrapPanel>
+            <!-- v0.67.0: 右に情報の欄（ファイル名・容量・日時・タグ…）を出す・しまう。出しているときは紫 -->
+            <Button Style="{StaticResource FilterButton}" Margin="0,0,10,0" Padding="10,5" Command="{Binding ToggleWorkInfoCommand}" Tag="{Binding ShowWorkInfo}"
+                    ToolTip="ファイル名・場所・容量・作成日時・タグなどを右に出す（I）">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Style="{StaticResource BarIcon}" Text="&#xE946;" />
+                    <TextBlock Text="情報" />
+                </StackPanel>
+            </Button>
             <Button Style="{StaticResource BarButton}" CommandParameter="favorite">
                 <StackPanel Orientation="Horizontal">
                     <TextBlock Style="{StaticResource BarIcon}" Text="&#xE734;" />

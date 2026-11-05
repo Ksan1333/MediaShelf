@@ -40,7 +40,7 @@ public partial class PlayerView : UserControl
                 return;
             field = value;
             var visibility = value ? Visibility.Collapsed : Visibility.Visible;
-            Header.Visibility = Bar.Visibility = ActionBar.Visibility = visibility;
+            Header.Visibility = Bar.Visibility = ActionBar.Visibility = InfoHost.Visibility = visibility;
             if (!value)
                 HideOverlay(force: true);
         }

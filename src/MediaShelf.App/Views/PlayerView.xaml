@@ -147,7 +147,14 @@
         </Border>
 
         <!-- 映像（mpv が描く）。ウィンドウは画面に置いたまま使い回す -->
-        <views:VideoHost x:Name="Video" Grid.Row="1" />
+        <DockPanel Grid.Row="1">
+            <!-- v0.67.0: 右の「情報」の欄。映像のウィンドウの上には描けないので、映像の横に並べる。全画面では InfoHost ごと隠す -->
+            <Border x:Name="InfoHost" DockPanel.Dock="Right">
+                <views:WorkInfoPanel DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=views:ShellView}}"
+                                     Visibility="{Binding IsWorkInfoVisible, Converter={StaticResource BoolToVisibility}}" />
+            </Border>
+            <views:VideoHost x:Name="Video" />
+        </DockPanel>
 
         <!-- 操作バー（全画面では隠し、マウスを動かすと映像の上に重ねて出す。v0.28.0） -->
         <ContentControl x:Name="Bar" Grid.Row="2" Content="{Binding}" ContentTemplate="{StaticResource ControlBar}" Focusable="False" />

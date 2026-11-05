@@ -695,6 +695,77 @@ public sealed class ReaderTests : IDisposable
 
     private static WorkRow Row(ShellViewModel shell, string title) => shell.Works.First(w => w.Title.Contains(title, StringComparison.Ordinal));
 
+    // ---- 情報の欄（v0.67.0） ----
+
+    /// <summary>
+    /// v0.67.0（2026-11-04 ユーザー希望「ビュワーを開いたときにファイルの情報も見れるように（タグとかファイル名とかサイズとか作成日時とか）」）:
+    /// 情報の欄にファイル名・場所・種類・容量・作成/更新日時・作者・タグ、今のページのファイル名と画像の大きさを出す。出しているかは覚える。
+    /// </summary>
+    [Fact]
+    public async Task WorkInfo_ShowsTheFileNameSizeDatesTagsAndThePage_AndIsRemembered()
+    {
+        var (library, shell, settings) = DemoShell();
+        var work = Row(shell, "架空のまんが 第1巻").Work;
+        library.SetWorkTags(work, ["ジャンル:SF"]);
+        shell.Reload();
+        var row = Row(shell, "架空のまんが 第1巻");
+        var path = library.FullPathOf(row.Work, library.GetRoots())!;
+        File.SetCreationTime(path, new DateTime(2024, 1, 2, 3, 4, 0));
+        File.SetLastWriteTime(path, new DateTime(2024, 5, 6, 7, 8, 0));
+
+        await shell.OpenCommand.ExecuteAsync(row);
+        var viewer = Assert.IsType<ViewerViewModel>(shell.Viewer);
+        await viewer.LoadTask;
+        Assert.False(shell.IsWorkInfoVisible); // 既定はしまっている
+        Assert.Empty(shell.WorkInfoRows);
+
+        shell.ToggleWorkInfoCommand.Execute(null);
+        await shell.WhenWorkInfoLoaded();
+        Assert.True(shell.IsWorkInfoVisible);
+        var info = shell.WorkInfoRows.ToDictionary(r => r.Label, r => r.Value);
+        Assert.Equal("202401 架空のまんが 第1巻.zip", info["ファイル名"]);
+        Assert.Equal(row.LocationLabel, info["場所"]);
+        Assert.DoesNotContain(Path.GetPathRoot(path)!, info["場所"]); // 実際のパスは出さない（ルートの名前から）
+        Assert.Equal("ドキュメント・ファイル・ZIP", info["種類"]);
+        Assert.Contains($"{row.Work.SizeBytes:N0} バイト", info["容量"]);
+        Assert.Equal("2024/01/02 03:04", info["作成日時"]);
+        Assert.Equal("2024/05/06 07:08", info["更新日時"]);
+        Assert.Equal("架空作者", info["作者"]);
+        Assert.Equal(["ジャンル:SF"], shell.WorkInfoTags);
+        var page = shell.PartInfoRows.ToDictionary(r => r.Label, r => r.Value);
+        Assert.Equal("1 / 3", page["ページ"]);
+        Assert.Equal("001.png", page["ページのファイル"]);
+        Assert.Equal("360 × 500 px", page["画像の大きさ"]);
+
+        viewer.Next(); // ページを送ると、ページの行も変わる
+        await viewer.LoadTask;
+        Assert.Contains(shell.PartInfoRows, r => r.Value == "002.png");
+
+        // 閉じて開き直しても、出したまま（設定に覚える）
+        shell.CloseViewerCommand.Execute(null);
+        Assert.False(shell.IsWorkInfoVisible); // 見ている作品がなければ出さない
+        var again = new ShellViewModel(library, new NullOpener(), new NullDialogs(), settings: new ViewSettingsStore(settings));
+        again.Reload();
+        Assert.True(again.ShowWorkInfo);
+        again.ToggleWorkInfoCommand.Execute(null);
+        Assert.False(again.ShowWorkInfo);
+        Assert.Empty(again.WorkInfoRows);
+    }
+
+    /// <summary>v0.67.0: ドライブがつながっていない（ファイルが読めない）ときも、分かることだけ出す。</summary>
+    [Fact]
+    public void WorkInfo_WithoutTheFile_ShowsWhatIsKnown()
+    {
+        var (_, shell, _) = DemoShell();
+        var row = Row(shell, "夜明けの記録");
+        var rows = WorkInfo.Build(row, null, null).ToDictionary(r => r.Label, r => r.Value);
+        Assert.Equal("星見サークル; 夜明けの記録.mp4", rows["ファイル名"]);
+        Assert.Equal("ドライブがつながっていないので読めません", rows["日時"]);
+        Assert.False(rows.ContainsKey("作成日時"));
+        Assert.Null(WorkInfo.ReadStamp(_temp.Combine("ない.mp4")));
+        Assert.Null(WorkInfo.ReadStamp(null));
+    }
+
     [Fact]
     public async Task Manga_OpensInApp_AndResumesFromTheLastPage()
     {

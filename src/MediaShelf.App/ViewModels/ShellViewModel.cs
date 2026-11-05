@@ -164,6 +164,7 @@ public sealed partial class ShellViewModel : ObservableObject
         BackupDeleteAfterDays = BackupDayOptions.Contains(view.BackupDeleteAfterDays) ? view.BackupDeleteAfterDays : 7;
         BackupPermanentDelete = view.BackupPermanentDelete;
         ClickToPreview = view.ClickToPreview;
+        ShowWorkInfo = view.ShowWorkInfo;
         AutoNextWork = view.AutoNextWork;
         AutoTagging = view.AutoTags;
         var legacyLibraryItems = LoadMedia(view);
@@ -378,7 +379,7 @@ public sealed partial class ShellViewModel : ObservableObject
             ReaderSlideshowSeconds: _readerOptions.SlideshowSeconds, AutoTags: AutoTagging, GuideSeen: _guideSeen,
             SidebarItems: _keptSidebarItems, LibraryItems: null,
             PendingRescans: _pendingRescans.Count > 0 ? [.. _pendingRescans] : null, GroupDisplay: _commonView.GroupDisplay,
-            MediaViews: _mediaViews.Count > 0 ? new(_mediaViews) : null));
+            MediaViews: _mediaViews.Count > 0 ? new(_mediaViews) : null, ShowWorkInfo: ShowWorkInfo));
 
     // ---- 並べ替え（§5.3） ----
 
