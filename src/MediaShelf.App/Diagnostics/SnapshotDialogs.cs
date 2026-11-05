@@ -96,10 +96,16 @@ internal sealed class SnapshotDialogs(string? renameTo) : IDialogService
     /// <summary>まとめ方の練習（v0.75.0）の書き出しで、開く前に進めておく操作。</summary>
     public Action<GroupingPracticeViewModel>? PrepareGroupingPractice { get; init; }
 
+    /// <summary>v0.76.0: まとめ方の練習で、右クリックのメニュー（"tree" / "cards"）を開いたように描く。</summary>
+    public string? GroupingMenuPreview { get; init; }
+
     public void ShowGroupingPractice(GroupingPracticeViewModel practice)
     {
         PrepareGroupingPractice?.Invoke(practice);
-        Captured = new GroupingPracticeWindow(practice);
+        var window = new GroupingPracticeWindow(practice);
+        if (GroupingMenuPreview is { } menu)
+            window.ShowMenuPreview(menu == "cards");
+        Captured = window;
     }
 
     public MediaEditRequest? EditMedia(string heading, MediaEditRequest initial, MediaEditRequest? defaults, Func<MediaEditRequest, string?> validate,

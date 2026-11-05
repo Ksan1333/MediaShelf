@@ -217,6 +217,13 @@ public static class SnapshotScenario
                 {
                     PrepareGroupingPractice = p => { p.Numbered = true; p.Siblings = true; p.FanFormat = true; p.Group = p.GroupChoices.Single(c => c.Value == GroupBy.TopFolder); },
                 },
+                // v0.76.0: 木の右クリック（番号を付けたところ）と、一覧の右クリック（いちばん上のフォルダー）の見本
+                "grouping-practice-menu" => new SnapshotDialogs(null) { PrepareGroupingPractice = p => p.Numbered = true, GroupingMenuPreview = "tree" },
+                "grouping-practice-cards" => new SnapshotDialogs(null)
+                {
+                    PrepareGroupingPractice = p => p.Group = p.GroupChoices.Single(c => c.Value == GroupBy.TopFolder),
+                    GroupingMenuPreview = "cards",
+                },
                 "open-practice-video" => new SnapshotDialogs(null) { PrepareOpenPractice = p => { p.OpenCommand.Execute(p.Works[0]); p.Tick(30); p.SeekForwardCommand.Execute(null); } }, // 動画を開いて 10 秒進めた見本（v0.49.0）
                 "open-practice-audio" => new SnapshotDialogs(null) { PrepareOpenPractice = p => { p.OpenCommand.Execute(p.Works[1]); p.SelectedVersion = "wav"; p.PlayTrackCommand.Execute(p.Tracks[1]); } },
                 "open-practice-manga" => new SnapshotDialogs(null) { PrepareOpenPractice = p => { p.OpenCommand.Execute(p.Works[2]); for (var i = 0; i < 4; i++) p.NextPageCommand.Execute(null); p.ToggleBookmarkCommand.Execute(null); } },
@@ -558,7 +565,7 @@ public static class SnapshotScenario
             "ai-prompt" => ShowSampleAiPrompt(dialogs),
             "plan-practice" or "plan-practice-stopped" or "plan-practice-done" => Run(shell.OpenPracticeCommand, "整理"),
             "open-practice" or "open-practice-video" or "open-practice-audio" or "open-practice-manga" or "open-practice-game" or "open-practice-done" => Run(shell.OpenPracticeCommand, "開く"),
-            "grouping-practice" or "grouping-practice-top" => Run(shell.OpenPracticeCommand, "まとめ方"),
+            "grouping-practice" or "grouping-practice-top" or "grouping-practice-menu" or "grouping-practice-cards" => Run(shell.OpenPracticeCommand, "まとめ方"),
             "backup-sync" => shell.SyncAllBackupsCommand.ExecuteAsync(null), // v0.75.0: 写し先を揃える確認（--page 整理 で写し先を作る）
             _ => shell.RenameCommand.ExecuteAsync(row),
         };

@@ -42,10 +42,19 @@ public sealed partial class GroupingPracticeStep(string text) : ObservableObject
 /// <summary>練習で選べるもの（値と見出し）。</summary>
 public sealed record GroupingPracticeChoice<T>(T Value, string Label);
 
+/// <summary>練習の右クリックの 1 項目（v0.76.0）。Run が null なら区切り線。</summary>
+public sealed record GroupingPracticeMenuItem(string Label, bool IsChecked, Action? Run)
+{
+    public bool IsSeparator => Run is null;
+
+    public static GroupingPracticeMenuItem Separator { get; } = new("", false, null);
+}
+
 /// <summary>
 /// ガイド「作品のまとめ方」「一覧のグループ」の練習（v0.75.0。2026-11-05 ユーザー希望: 全部のまとめ方を実際に試して、どうまとまるのかを見せる。グループも）。
 /// 架空のフォルダーの木（メモリの中だけ。ファイルには触れない）に、本番と同じ作品の判定（WorkDetector）とグループの付け方（AutoGrouping）を当てる。
 /// 木のファイルの横の番号が、入った作品の番号。右の結果のカードは「グループで表示」の分け方。
+/// v0.76.0（2026-11-06 ユーザー指摘「押せない札がある」「ごちゃごちゃ」）: 左の欄をやめて 2 列にし、木の右クリックでまとめ方、一覧の右クリックでグループを変える。
 /// </summary>
 public sealed partial class GroupingPracticeViewModel : ObservableObject
 {
@@ -66,7 +75,7 @@ public sealed partial class GroupingPracticeViewModel : ObservableObject
         [new(MangaFolder, "マンガ（30_manga）"), new(MusicFolder, "音楽（40_music）")];
 
     public IReadOnlyList<GroupingPracticeChoice<int>> Depths { get; } =
-        [new(FolderGrouping.Leaf, "いちばん下のフォルダーごと"), new(1, "1 階層目"), new(2, "2 階層目"), new(3, "3 階層目")];
+        [new(FolderGrouping.Leaf, "いちばん下のフォルダー"), new(1, "1 階層目"), new(2, "2 階層目"), new(3, "3 階層目")];
 
     public IReadOnlyList<GroupingPracticeChoice<GroupBy>> GroupChoices { get; } =
     [
@@ -76,13 +85,13 @@ public sealed partial class GroupingPracticeViewModel : ObservableObject
 
     public IReadOnlyList<GroupingPracticeStep> Steps { get; } =
     [
-        new("①「フォルダーごと」を付ける（画集が 1 作品に。深さも変えてみる）"),
-        new("②「番号の名前をまとめる」を付ける（連作の 3 枚が 1 作品に）"),
-        new("③「番号」を付けたまま「同じ名前の別の拡張子」も付ける（短編の PDF と表紙が 1 作品に戻る）"),
-        new("④ fan に形式「ファンサイト（投稿ごと）」を付ける（投稿ごとに 1 作品）"),
-        new("⑤ 音楽を見て「音楽フォルダーにする」（アルバムが 1 曲ずつに）"),
-        new("⑥ グループを「いちばん上のフォルダー」にする（作家・ジャンルごとのカード）"),
-        new("⑦ グループを「フォルダー」「種類」「なし」でも見る"),
+        new("① 木を右クリック →「フォルダーごと」（画集が 1 作品に。深さも変えてみる）"),
+        new("② 木を右クリック →「番号だけ違う → 1 作品」（連作の 3 枚が 1 作品に）"),
+        new("③ 番号を付けたまま、木を右クリック →「拡張子だけ違う → 1 作品」（短編の PDF と表紙が 1 作品に戻る）"),
+        new("④ 木を右クリック →「fan をファンサイト（投稿ごと）にする」（投稿ごとに 1 作品）"),
+        new("⑤ 上の「音楽」を押して、木を右クリック →「アルバムを音楽フォルダーにする」（1 曲ずつに）"),
+        new("⑥ 一覧を右クリック →「いちばん上のフォルダー」（作家・ジャンルごとのカード）"),
+        new("⑦ 一覧を右クリック →「フォルダー」「種類」「なし」でも見る"),
     ];
 
     [ObservableProperty]
@@ -141,6 +150,60 @@ public sealed partial class GroupingPracticeViewModel : ObservableObject
 
     public bool AllDone => Steps.All(s => s.IsDone);
 
+    /// <summary>下に出す「次にやること」（全部済んだら空）。</summary>
+    public string NextStep => Steps.FirstOrDefault(s => !s.IsDone) is { } step ? "次: " + step.Text : "";
+
+    public string StepProgress => $"やってみよう {Steps.Count(s => s.IsDone)} / {Steps.Count}";
+
+    public string GroupText => "グループで表示: " + Group.Label;
+
+    /// <summary>木の右クリック（作品のまとめ方・形式・音楽フォルダー）。</summary>
+    public IReadOnlyList<GroupingPracticeMenuItem> TreeMenu()
+    {
+        var items = new List<GroupingPracticeMenuItem> { new("おまかせ（何も付けない）", Grouping is null, UseAuto) };
+        foreach (var depth in Depths)
+            items.Add(new($"フォルダーごと（{depth.Label}）", ByFolder && Depth == depth, () => PickDepth(depth)));
+        items.Add(new("番号だけ違う → 1 作品", Numbered, () => Numbered = !Numbered));
+        items.Add(new("拡張子だけ違う → 1 作品", Siblings, () => Siblings = !Siblings));
+        items.Add(GroupingPracticeMenuItem.Separator);
+        items.Add(IsManga
+            ? new("fan をファンサイト（投稿ごと）にする", FanFormat, () => FanFormat = !FanFormat)
+            : new("アルバムを音楽フォルダーにする", MusicFolderOn, () => MusicFolderOn = !MusicFolderOn));
+        return [.. items, .. CommonMenu()];
+    }
+
+    /// <summary>一覧の右クリック（グループで表示）。</summary>
+    public IReadOnlyList<GroupingPracticeMenuItem> CardMenu() =>
+        [.. GroupChoices.Select(c => new GroupingPracticeMenuItem(c.Label, Group == c, () => Group = c)), .. CommonMenu()];
+
+    private IEnumerable<GroupingPracticeMenuItem> CommonMenu() =>
+    [
+        GroupingPracticeMenuItem.Separator,
+        .. Places.Select(p => new GroupingPracticeMenuItem(p.Label + "を見る", Place == p, () => Place = p)),
+        new("最初からやり直す", false, Reset),
+    ];
+
+    /// <summary>フォルダーごとの深さを選ぶ（同じ深さをもう一度選ぶと外す）。</summary>
+    private void PickDepth(GroupingPracticeChoice<int> depth)
+    {
+        if (ByFolder && Depth == depth)
+        {
+            ByFolder = false;
+            return;
+        }
+        Depth = depth; // フォルダーごとが外れているあいだは何も起きない
+        ByFolder = true;
+    }
+
+    /// <summary>まとめ方のチェックを全部外す（おまかせ）。</summary>
+    private void UseAuto()
+    {
+        _resetting = true;
+        ByFolder = Numbered = Siblings = false;
+        _resetting = false;
+        Changed(null, "おまかせ: ZIP・PDF は 1 つずつ、画像は 1 枚ずつ、アルバムのフォルダーは 1 作品");
+    }
+
     /// <summary>今のチェックのまとめ方（チェックなしはおまかせ = null）。</summary>
     private FolderGrouping? Grouping
     {
@@ -165,8 +228,8 @@ public sealed partial class GroupingPracticeViewModel : ObservableObject
             step.IsDone = false;
         _resetting = false;
         Recompute();
-        Message = "左のチェックを付けたり外したりすると、まん中の木（番号 = 入った作品）と右のカードがすぐ変わります。ファイルには触れません。";
-        OnPropertyChanged(nameof(AllDone));
+        Message = "左の木を右クリックすると作品のまとめ方、右の一覧を右クリックするとグループを変えられます。番号 = 入った作品です。ファイルには触れません。";
+        StepsChanged();
     }
 
     [RelayCommand]
@@ -235,7 +298,14 @@ public sealed partial class GroupingPracticeViewModel : ObservableObject
             Steps[index].IsDone = true;
         var counts = $"（{Summary}）";
         Message = AllDone ? $"{message}{counts}。全部試せました。本番はメディアの歯車の「作品のまとめ方」と、一覧の右クリックの「グループで表示」です" : message + counts;
+        StepsChanged();
+    }
+
+    private void StepsChanged()
+    {
         OnPropertyChanged(nameof(AllDone));
+        OnPropertyChanged(nameof(NextStep));
+        OnPropertyChanged(nameof(StepProgress));
     }
 
     /// <summary>本番と同じ判定とグループの付け方で、木と結果を作り直す。</summary>
@@ -293,6 +363,7 @@ public sealed partial class GroupingPracticeViewModel : ObservableObject
             .ToList();
         Summary = $"作品 {works.Count} 件・カード {Groups.Count} 枚";
         OnPropertyChanged(nameof(SettingText));
+        OnPropertyChanged(nameof(GroupText));
     }
 
     private static bool IsUnder(string path, string folder) =>

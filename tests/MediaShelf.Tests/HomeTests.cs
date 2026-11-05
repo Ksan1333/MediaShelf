@@ -355,20 +355,20 @@ public sealed class HomeTests : IDisposable
 
         Assert.Equal(["はじめる", "見る", "整理する", "守る"], groups.Select(g => (string)g.Name));
         Assert.Equal(shell.GuideChapters.Count, groups.Sum(g => g.ItemCount));
-        shell.OpenGuide(5); // v0.74.0: 8 章に絞った
+        shell.OpenGuide(4); // v0.74.0: 8 章に絞った（v0.76.0 で 7 章）
         Assert.Equal(("受信箱", "整理する"), (shell.SelectedGuideChapter!.Title, shell.SelectedGuideChapter.Section));
         return Task.CompletedTask;
     });
 
 
-    /// <summary>v0.74.0（2026-11-05 ユーザー希望「ガイドがまだ煩雑」「初期設定の手伝いは消して」）: 8 章・1 章に図 1〜2 つ＋一言。</summary>
+    /// <summary>v0.74.0（2026-11-05 ユーザー希望「ガイドがまだ煩雑」「初期設定の手伝いは消して」）: 8 章・1 章に図 1〜2 つ＋一言（v0.76.0 で 7 章）。</summary>
     [Fact]
     public void Guide_IsShort_AndCoversEachPage()
     {
         var chapters = GuideDocument.Load(null);
         var titles = chapters.Select(c => c.Title).ToList();
 
-        Assert.Equal(["はじめに", "フォルダーと名前", "作品のまとめ方", "一覧のグループ", "開く", "受信箱", "整理の画面", "保管とバックアップ"], titles);
+        Assert.Equal(["はじめに", "フォルダーと名前", "作品のまとめ方とグループ", "開く", "受信箱", "整理の画面", "保管とバックアップ"], titles);
         Assert.DoesNotContain(chapters.SelectMany(c => c.Blocks), b => b.Text.Contains("初期設定", StringComparison.Ordinal));
         Assert.DoesNotContain(chapters.SelectMany(c => c.Blocks), b => b.Text.Contains("一括命名", StringComparison.Ordinal)
             || b.Text.Contains("サイドバーの項目", StringComparison.Ordinal) || b.Text.Contains("見出しを畳んで", StringComparison.Ordinal));
@@ -381,8 +381,8 @@ public sealed class HomeTests : IDisposable
         string Text(string title) => string.Join("\n", chapters.Single(c => c.Title == title).Blocks
             .SelectMany(b => b.Rows.SelectMany(r => r.Cells.Select(x => x.Text).Append(r.Text)).Append(b.Text)));
         Assert.Contains("＋ フォルダーを足す…", Text("はじめに")); // 初期設定の手伝いの代わりに、フォルダーの足し方
-        Assert.Contains("いちばん上のフォルダー", Text("一覧のグループ"));
-        Assert.Contains("ファンサイト（投稿ごと）", Text("作品のまとめ方"));
+        Assert.Contains("いちばん上のフォルダー", Text("作品のまとめ方とグループ"));
+        Assert.Contains("ファンサイト（投稿ごと）", Text("作品のまとめ方とグループ"));
         Assert.Contains("要確認", Text("受信箱"));
     }
 

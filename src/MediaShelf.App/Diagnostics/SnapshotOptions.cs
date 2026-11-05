@@ -71,7 +71,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
     /// <summary>--page 設定 で開く設定のタブ（v0.65.0。メディア・受信箱・バックアップと削除・表示・タグ・その他）。</summary>
     public string? SettingsTab { get; init; }
 
-    public static readonly IReadOnlyList<string> Dialogs = ["rename", "rename-error", "delete", "tags", "tag-merge", "tag-rename-error", "game-exe", "zip-extract", "practice", "practice-done", "practice-structure", "practice-keep", "plan-practice", "plan-practice-stopped", "plan-practice-done", "open-practice", "open-practice-video", "open-practice-audio", "open-practice-manga", "open-practice-game", "open-practice-done", "grouping-practice", "grouping-practice-top", "backup-sync", "media", "media-builtin", "media-folders", "media-grouping", "media-video", "naming-advanced", "activities", "ai-prompt"];
+    public static readonly IReadOnlyList<string> Dialogs = ["rename", "rename-error", "delete", "tags", "tag-merge", "tag-rename-error", "game-exe", "zip-extract", "practice", "practice-done", "practice-structure", "practice-keep", "plan-practice", "plan-practice-stopped", "plan-practice-done", "open-practice", "open-practice-video", "open-practice-audio", "open-practice-manga", "open-practice-game", "open-practice-done", "grouping-practice", "grouping-practice-top", "grouping-practice-menu", "grouping-practice-cards", "backup-sync", "media", "media-builtin", "media-folders", "media-grouping", "media-video", "naming-advanced", "activities", "ai-prompt"];
 
     /// <summary>引数を解釈する。スナップショット指定がなければ options を null にして true を返す。</summary>
     public static bool TryParse(IReadOnlyList<string> args, out SnapshotOptions? options, out string? error)

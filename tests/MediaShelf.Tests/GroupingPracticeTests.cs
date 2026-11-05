@@ -1,5 +1,6 @@
 using MediaShelf.App.Services;
 using MediaShelf.App.ViewModels;
+using MediaShelf.Core.Catalog;
 using Xunit.Abstractions;
 
 namespace MediaShelf.Tests;
@@ -96,8 +97,92 @@ public sealed class GroupingPracticeTests(ITestOutputHelper output)
     [Fact]
     public void Practice_IsOpenedFromTheGuide()
     {
+        // v0.76.0: 3・4 章を 1 章にまとめた（練習のボタンも 1 つ）
         var guide = GuideDocument.Load(null);
-        Assert.Contains(guide.Single(c => c.Title == "作品のまとめ方").Blocks, b => b.Kind == GuideBlockKind.Practice && b.Target == "まとめ方");
-        Assert.Contains(guide.Single(c => c.Title == "一覧のグループ").Blocks, b => b.Kind == GuideBlockKind.Practice && b.Target == "まとめ方");
+        Assert.Single(guide.Single(c => c.Title == "作品のまとめ方とグループ").Blocks, b => b.Kind == GuideBlockKind.Practice && b.Target == "まとめ方");
+    }
+
+    /// <summary>v0.76.0（2026-11-06 ユーザー指摘「押せない札がある」）: 操作は右クリック。木はまとめ方、一覧はグループ。いま付いているものに印。</summary>
+    [Fact]
+    public void Menus_ChangeTheRules_AndMarkWhatIsOn()
+    {
+        var p = new GroupingPracticeViewModel();
+        string[] Checked(IEnumerable<GroupingPracticeMenuItem> menu) => menu.Where(i => i.IsChecked).Select(i => i.Label).ToArray();
+        void Click(IEnumerable<GroupingPracticeMenuItem> menu, string label) => menu.Single(i => i.Label == label).Run!();
+
+        Assert.Equal(["おまかせ（何も付けない）", "マンガ（30_manga）を見る"], Checked(p.TreeMenu()));
+        Assert.Contains(p.TreeMenu(), i => i.Label == "fan をファンサイト（投稿ごと）にする");
+
+        // いちばん下のフォルダー・おまかせ（前の版で押せなかったもの）も押せる
+        Click(p.TreeMenu(), "フォルダーごと（いちばん下のフォルダー）");
+        Assert.True(p.ByFolder);
+        Assert.Equal(FolderGrouping.Leaf, p.Depth.Value);
+        Assert.True(p.Steps[0].IsDone);
+        Assert.Contains("架空の画集", Titles(p));
+        Click(p.TreeMenu(), "フォルダーごと（1 階層目）");
+        Assert.Equal(1, p.Depth.Value);
+        Assert.Contains("架空作者A", Titles(p));
+        Assert.Equal(["フォルダーごと（1 階層目）", "マンガ（30_manga）を見る"], Checked(p.TreeMenu()));
+        Click(p.TreeMenu(), "フォルダーごと（1 階層目）"); // 同じものをもう一度で外す
+        Assert.False(p.ByFolder);
+
+        Click(p.TreeMenu(), "番号だけ違う → 1 作品");
+        Click(p.TreeMenu(), "拡張子だけ違う → 1 作品");
+        Assert.True(p.Numbered && p.Siblings);
+        Click(p.TreeMenu(), "おまかせ（何も付けない）");
+        Assert.False(p.Numbered || p.Siblings || p.ByFolder);
+        Assert.StartsWith("おまかせ", p.Message);
+
+        Click(p.CardMenu(), "おまかせ");
+        Assert.Equal(GroupBy.Auto, p.Group.Value);
+        Click(p.CardMenu(), "いちばん上のフォルダー");
+        Assert.Equal(["架空作者A", "架空作者B", "@ジャンル^架空"], Labels(p));
+        Assert.Equal(["いちばん上のフォルダー", "マンガ（30_manga）を見る"], Checked(p.CardMenu()));
+        Assert.Equal("グループで表示: いちばん上のフォルダー", p.GroupText);
+
+        Click(p.CardMenu(), "音楽（40_music）を見る");
+        Assert.True(p.IsMusic);
+        Click(p.TreeMenu(), "アルバムを音楽フォルダーにする");
+        Assert.True(p.MusicFolderOn);
+        Assert.StartsWith("次: ", p.NextStep);
+        Assert.Contains("/ 7", p.StepProgress);
+
+        Click(p.TreeMenu(), "最初からやり直す");
+        Assert.True(p.IsManga);
+        Assert.Equal("やってみよう 0 / 7", p.StepProgress);
+    }
+
+    /// <summary>練習の画面の右クリック: 実際の MenuItem を押すと変わる（ListBoxItem の札は Focusable=False で押せなかった）。</summary>
+    [Fact]
+    public void Window_RightClickMenus_AreClickable()
+    {
+        var result = StaRunner.Run(() =>
+        {
+            var p = new GroupingPracticeViewModel();
+            var window = new MediaShelf.App.Views.GroupingPracticeWindow(p);
+            var tree = (System.Windows.Controls.Border)window.FindName("TreePane");
+            var cards = (System.Windows.Controls.Border)window.FindName("CardPane");
+            Assert.NotNull(tree.ContextMenu);
+            Assert.NotNull(cards.ContextMenu);
+
+            void Press(System.Windows.Controls.ContextMenu menu, IReadOnlyList<GroupingPracticeMenuItem> items, string label)
+            {
+                MediaShelf.App.Views.GroupingPracticeWindow.Fill(menu, items);
+                var entry = menu.Items.OfType<System.Windows.Controls.MenuItem>().Single(m => ((string)m.Header).Replace("__", "_", StringComparison.Ordinal) == label);
+                entry.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.MenuItem.ClickEvent));
+            }
+
+            Press(tree.ContextMenu, p.TreeMenu(), "フォルダーごと（いちばん下のフォルダー）");
+            Press(cards.ContextMenu, p.CardMenu(), "フォルダー");
+            Press(cards.ContextMenu, p.CardMenu(), "おまかせ");
+            MediaShelf.App.Views.GroupingPracticeWindow.Fill(tree.ContextMenu, p.TreeMenu());
+            var checkedLabels = tree.ContextMenu.Items.OfType<System.Windows.Controls.MenuItem>().Where(m => m.IsChecked).Select(m => (string)m.Header).ToArray();
+            window.Close();
+            return (p.ByFolder, p.Group.Value, p.Steps[6].IsDone, checkedLabels);
+        });
+        Assert.True(result.ByFolder);
+        Assert.Equal(GroupBy.Auto, result.Value);
+        Assert.True(result.IsDone);
+        Assert.Equal(["フォルダーごと（いちばん下のフォルダー）", "マンガ（30__manga）を見る"], result.checkedLabels); // 「_」は二重にして見えるようにする
     }
 }
