@@ -1745,6 +1745,9 @@
                                        Foreground="{StaticResource SubtleTextBrush}" Margin="0,0,0,10" />
                             <CheckBox IsChecked="{Binding ClickToPreview}"
                                       Content="作品を単クリックすると、作品の上に小さいビューアを出す（ダブルクリックで大きく開く）" />
+                            <!-- v0.68.0: 開いたときに情報の欄を出すか（2026-11-05 ユーザー希望） -->
+                            <CheckBox IsChecked="{Binding ShowWorkInfoOnOpen}" Margin="0,8,0,0"
+                                      Content="ビューア・動画を開いたら、右に情報の欄を出す（開いている間は「情報」・I で出し入れ）" />
                         </StackPanel>
                     </Border>
 
@@ -1812,7 +1815,7 @@
                         <StackPanel>
                             <TextBlock Text="AI で画像にタグ" Style="{StaticResource SettingsHeading}" />
                             <TextBlock FontSize="13" TextWrapping="Wrap" Foreground="{StaticResource SubtleTextBrush}"
-                                       Text="画像（GIF は 1 コマ目。写真を含む）・ドキュメント（表紙）を選んで右クリック →「AI でタグを付ける」で、画像に写っているもの（髪・服・背景など）を「AI:長い髪」のようなタグにします。読み取りはこの PC の中だけで行い、画像は外へ送りません。手で外したタグは付け直しません。" />
+                                       Text="画像（GIF は 1 コマ目。写真を含む）・ドキュメント（表紙）を選んで右クリック →「AI でタグを付ける」で、画像に写っているもの（髪・服・背景など）を「長い髪」のようなタグにします（信頼率が 60% を超えるものだけ。ビューアの情報の欄に信頼率を出します）。読み取りはこの PC の中だけで行い、画像は外へ送りません。手で外したタグは付け直しません。" />
                             <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
                                 <TextBlock Text="モデル" Width="90" VerticalAlignment="Center" Foreground="{StaticResource SubtleTextBrush}" />
                                 <TextBlock Text="{Binding AiModelStatus}" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="520" />

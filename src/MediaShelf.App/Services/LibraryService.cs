@@ -333,9 +333,12 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
             .ToDictionary(w => w.Id, w => AutoTags.For(w)));
 
     /// <summary>
-    /// AI が読み取ったタグを付ける（v0.51.0）。自動のタグと同じく作品ごとに覚え、手で外したものは付け直さない。付けた数を返す。
+    /// AI が読み取ったタグを付ける（v0.51.0。v0.68.0 から「AI:」なし・信頼率つき）。作品ごとに覚え、手で外したものは付け直さない。付けた数を返す。
     /// </summary>
-    public int ApplyAiTags(IReadOnlyDictionary<string, IReadOnlyList<string>> tagsByWork) => store.ApplyAutoTags(tagsByWork);
+    public int ApplyAiTags(IReadOnlyDictionary<string, IReadOnlyList<(string Name, double Score)>> tagsByWork) => store.ApplyAiTags(tagsByWork);
+
+    /// <summary>作品の AI のタグの信頼率（タグのキー → 0〜1。前の版で付けた分は null）。v0.68.0</summary>
+    public IReadOnlyDictionary<string, double?> GetAiTagScores(string workId) => store.GetAiTagScores(workId);
 
     // ---- メディアの定義（v0.54.0） ----
 
@@ -355,11 +358,11 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
 
     public bool DeleteMediaDefinition(string id) => store.DeleteMediaDefinition(id);
 
-    /// <summary>「AI:」のタグをまとめて外す（ids が null ならすべての作品）。覚えも消すので、もう一度付ければ付く。</summary>
-    public int RemoveAiTags(IReadOnlyCollection<string>? ids = null) => store.RemoveTagsOfAxis(AiTagging.AiTagNames.Axis, ids);
+    /// <summary>AI が足したタグをまとめて外す（ids が null ならすべての作品）。覚えも消すので、もう一度付ければ付く。</summary>
+    public int RemoveAiTags(IReadOnlyCollection<string>? ids = null) => store.RemoveAiTags(ids);
 
     /// <summary>AI のタグを付けた作品（付けた覚えのある作品。手で外しても残る。「AI のタグを外す」で消える）。v0.54.0</summary>
-    public IReadOnlySet<string> GetAiTaggedWorkIds() => store.GetWorksWithAutoTagsOfAxis(AiTagging.AiTagNames.Axis);
+    public IReadOnlySet<string> GetAiTaggedWorkIds() => store.GetAiTaggedWorkIds();
 
     /// <summary>作品の一覧。フォルダー設定（扱い・既定の年齢区分）を受け継いだ結果を付ける。</summary>
     /// <summary>作品の一覧。ids を渡すとその作品だけを読む。</summary>

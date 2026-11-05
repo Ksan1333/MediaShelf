@@ -31,16 +31,43 @@
                     <TextBlock Text="{Binding ActionWork.Title}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,12" />
                     <ItemsControl ItemsSource="{Binding WorkInfoRows}" ItemTemplate="{StaticResource InfoRowTemplate}" Focusable="False" />
                     <StackPanel Visibility="{Binding HasWorkInfoTags, Converter={StaticResource BoolToVisibility}}">
-                        <TextBlock Text="タグ" FontSize="12" Foreground="{StaticResource MutedBrush}" />
-                        <ItemsControl ItemsSource="{Binding WorkInfoTags}" Margin="0,2,0,10" Focusable="False">
+                        <TextBlock Text="タグ（押すと、そのタグの作品を一覧に出す）" FontSize="12" Foreground="{StaticResource MutedBrush}" />
+                        <ItemsControl x:Name="TagList" ItemsSource="{Binding WorkInfoTags}" Margin="0,4,0,10" Focusable="False">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
                             </ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <Border Style="{StaticResource TagChip}" Padding="10,3" Background="{StaticResource Surface2Brush}" BorderBrush="{StaticResource BorderBrush}">
-                                        <TextBlock Text="{Binding}" />
-                                    </Border>
+                                <!-- v0.68.0: 押すとそのタグのギャラリーへ。AI のタグは背景が信頼率のメーター（紫の帯の長さ）で、右に % -->
+                                <DataTemplate DataType="{x:Type vm:WorkInfoTag}">
+                                    <Button Command="{Binding DataContext.ShowTagGalleryCommand, ElementName=TagList}" CommandParameter="{Binding}"
+                                            ToolTip="{Binding ToolTip}" Cursor="Hand" Margin="0,0,6,6" Focusable="False" AutomationProperties.Name="{Binding Name}">
+                                        <Button.Template>
+                                            <ControlTemplate TargetType="Button">
+                                                <Border x:Name="Chip" CornerRadius="10" BorderThickness="1" ClipToBounds="True"
+                                                        Background="{StaticResource Surface2Brush}" BorderBrush="{StaticResource BorderBrush}">
+                                                    <Grid>
+                                                        <Border CornerRadius="9" Background="{StaticResource AccentSoftBrush}" HorizontalAlignment="Stretch"
+                                                                RenderTransformOrigin="0,0.5">
+                                                            <Border.RenderTransform>
+                                                                <ScaleTransform ScaleX="{Binding Meter}" />
+                                                            </Border.RenderTransform>
+                                                        </Border>
+                                                        <StackPanel Orientation="Horizontal" Margin="10,3">
+                                                            <TextBlock Text="{Binding Name}" Foreground="{StaticResource TextBrush}" />
+                                                            <TextBlock Text="{Binding ScoreText}" Margin="6,0,0,0" FontSize="11" VerticalAlignment="Center"
+                                                                       Foreground="{StaticResource SubtleTextBrush}"
+                                                                       Visibility="{Binding HasScore, Converter={StaticResource BoolToVisibility}}" />
+                                                        </StackPanel>
+                                                    </Grid>
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="Chip" Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Button.Template>
+                                    </Button>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>

@@ -438,6 +438,44 @@ internal static class Schema
         DROP TABLE backup_pairs;
         ALTER TABLE backup_pairs_v24 RENAME TO backup_pairs;
         """,
+
+        // v25: AI のタグから「AI:」をなくし、AI が付けたことと信頼率（score。0〜1）を別に持つ（v0.68.0。2026-11-05 ユーザー決定
+        // 「名前から消す」「信頼率が60%以下のものは出さない」）。tag_key は TagNames.Key（「AI:」なし）。
+        // added は AI が作品にタグを足したか（同じ名前のタグを前から付けていたら 0。「AI のタグを外す」で外さない）。
+        // 前の版の「AI:」のタグは名前から「AI:」を外し、同じ名前（か別名）のタグがあればそちらへまとめる。信頼率は分からないので NULL
+        """
+        CREATE TABLE ai_tags (
+            work_id    TEXT NOT NULL REFERENCES works(id) ON DELETE CASCADE,
+            tag_key    TEXT NOT NULL,
+            score      REAL,
+            added      INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT NOT NULL,
+            PRIMARY KEY (work_id, tag_key)
+        );
+        CREATE TEMP TABLE ai_merge AS
+            SELECT t.id AS ai_id, substr(t.name_key, 4) AS plain_key,
+                   COALESCE((SELECT p.id FROM tags p WHERE p.name_key = substr(t.name_key, 4)),
+                            (SELECT a.tag_id FROM tag_aliases a WHERE a.alias_key = substr(t.name_key, 4))) AS target_id
+            FROM tags t WHERE substr(t.name_key, 1, 3) = 'ai:';
+        INSERT OR IGNORE INTO ai_tags (work_id, tag_key, score, added, created_at)
+            SELECT a.work_id, COALESCE((SELECT p.name_key FROM ai_merge m JOIN tags p ON p.id = m.target_id WHERE m.plain_key = substr(a.tag_key, 4)),
+                                       substr(a.tag_key, 4)), NULL, 1, a.created_at
+            FROM auto_tags a WHERE substr(a.tag_key, 1, 3) = 'ai:';
+        DELETE FROM auto_tags WHERE substr(tag_key, 1, 3) = 'ai:';
+        UPDATE ai_tags SET added = 0 WHERE EXISTS (
+            SELECT 1 FROM work_tags wt JOIN tags p ON p.id = wt.tag_id
+            WHERE wt.work_id = ai_tags.work_id AND p.name_key = ai_tags.tag_key AND substr(p.name_key, 1, 3) <> 'ai:');
+        INSERT OR IGNORE INTO work_tags (work_id, tag_id, added_at)
+            SELECT wt.work_id, m.target_id, wt.added_at FROM work_tags wt JOIN ai_merge m ON m.ai_id = wt.tag_id WHERE m.target_id IS NOT NULL;
+        UPDATE tag_aliases SET tag_id = (SELECT m.target_id FROM ai_merge m WHERE m.ai_id = tag_aliases.tag_id)
+            WHERE tag_id IN (SELECT ai_id FROM ai_merge WHERE target_id IS NOT NULL);
+        DELETE FROM work_tags WHERE tag_id IN (SELECT ai_id FROM ai_merge WHERE target_id IS NOT NULL);
+        DELETE FROM tags WHERE id IN (SELECT ai_id FROM ai_merge WHERE target_id IS NOT NULL);
+        UPDATE tags SET name = substr(name, 4), name_key = substr(name_key, 4) WHERE substr(name_key, 1, 3) = 'ai:';
+        UPDATE OR IGNORE tag_move_rules SET tag_key = substr(tag_key, 4), tag_name = substr(tag_name, 4) WHERE substr(tag_key, 1, 3) = 'ai:';
+        DELETE FROM tag_move_rules WHERE substr(tag_key, 1, 3) = 'ai:';
+        DROP TABLE ai_merge;
+        """,
     ];
 
 }

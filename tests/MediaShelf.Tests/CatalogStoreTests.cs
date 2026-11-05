@@ -268,6 +268,6 @@ public sealed class CatalogDatabaseTests : IDisposable
     {
         var database = new CatalogDatabase(_temp.Combine("library.db"));
         database.Migrate();
-        Assert.Equal(24, database.SchemaVersion);
+        Assert.Equal(25, database.SchemaVersion);
     }
 }

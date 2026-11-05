@@ -82,6 +82,9 @@ public sealed record WorkSummary(
     /// <summary>ユーザーが付けたタグ（名前順）。名前から読み取ったタグ候補は Facts の tag にある。</summary>
     public IReadOnlyList<string> Tags { get; init; } = [];
 
+    /// <summary>AI が足したタグが付いているか（v0.68.0。右クリックの「AI のタグを外す」を出すのに使う）。</summary>
+    public bool HasAiTags { get; init; }
+
     /// <summary>名前から読み取ったタグ候補のうち、まだ付けていないもの。</summary>
     public IEnumerable<string> TagCandidates =>
         Facts.Where(f => f.Field == NameFields.Tag).Select(f => f.Value)

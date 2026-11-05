@@ -731,7 +731,7 @@ public sealed class ReaderTests : IDisposable
         Assert.Equal("2024/01/02 03:04", info["作成日時"]);
         Assert.Equal("2024/05/06 07:08", info["更新日時"]);
         Assert.Equal("架空作者", info["作者"]);
-        Assert.Equal(["ジャンル:SF"], shell.WorkInfoTags);
+        Assert.Equal([new WorkInfoTag("ジャンル:SF", null)], shell.WorkInfoTags);
         var page = shell.PartInfoRows.ToDictionary(r => r.Label, r => r.Value);
         Assert.Equal("1 / 3", page["ページ"]);
         Assert.Equal("001.png", page["ページのファイル"]);
@@ -741,15 +741,66 @@ public sealed class ReaderTests : IDisposable
         await viewer.LoadTask;
         Assert.Contains(shell.PartInfoRows, r => r.Value == "002.png");
 
-        // 閉じて開き直しても、出したまま（設定に覚える）
+        // v0.68.0: 開いている間の出し入れは、その場だけ（設定は変えない）。次に開くと、また設定どおりしまっている
         shell.CloseViewerCommand.Execute(null);
         Assert.False(shell.IsWorkInfoVisible); // 見ている作品がなければ出さない
+        Assert.False(shell.ShowWorkInfoOnOpen);
+        await shell.OpenCommand.ExecuteAsync(Row(shell, "架空のまんが 第1巻"));
+        Assert.False(shell.IsWorkInfoVisible);
+        shell.CloseViewerCommand.Execute(null);
+
+        // 設定「開いたら情報の欄を出す」を入れると、開くたびに出す（次の起動にも残る）
+        shell.ShowWorkInfoOnOpen = true;
         var again = new ShellViewModel(library, new NullOpener(), new NullDialogs(), settings: new ViewSettingsStore(settings));
         again.Reload();
-        Assert.True(again.ShowWorkInfo);
-        again.ToggleWorkInfoCommand.Execute(null);
-        Assert.False(again.ShowWorkInfo);
+        Assert.True(again.ShowWorkInfoOnOpen);
+        await again.OpenCommand.ExecuteAsync(Row(again, "架空のまんが 第1巻"));
+        await again.WhenWorkInfoLoaded();
+        Assert.True(again.IsWorkInfoVisible);
+        Assert.NotEmpty(again.WorkInfoRows);
+        again.ToggleWorkInfoCommand.Execute(null); // その場でしまえる
+        Assert.False(again.IsWorkInfoVisible);
         Assert.Empty(again.WorkInfoRows);
+        Assert.True(again.ShowWorkInfoOnOpen);
+        again.CloseViewerCommand.Execute(null);
+        await again.OpenCommand.ExecuteAsync(Row(again, "架空のまんが 第2巻"));
+        Assert.True(again.IsWorkInfoVisible); // 開き直すと、また出す
+    }
+
+    /// <summary>
+    /// v0.68.0（2026-11-05 ユーザー希望「タグをクリックしたらそのタグのギャラリーに飛ばしたい（同一メディアのすべてを対象）」、
+    /// 「タグの背景色を信頼度でメーター」）: AI のタグは信頼率つきで前に並び、押すとビューアを閉じて、見ていた作品のメディアをそのタグだけで絞り込む。
+    /// </summary>
+    [Fact]
+    public async Task WorkInfo_TagsCarryTheAiScore_AndClickingOneShowsThatTagInTheWorksMedia()
+    {
+        var (library, shell, _) = DemoShell();
+        var first = Row(shell, "架空のまんが 第1巻").Work;
+        var second = Row(shell, "架空のまんが 第2巻").Work;
+        library.SetWorkTags(first, ["自分のタグ"]);
+        library.ApplyAiTags(new Dictionary<string, IReadOnlyList<(string Name, double Score)>>
+        {
+            [first.Id] = [("長い髪", 0.913), ("笑顔", 0.62)],
+            [second.Id] = [("長い髪", 0.8)],
+        });
+        shell.Reload();
+        shell.ShowWorkInfoOnOpen = true;
+        shell.SearchText = "第1巻"; // 検索の絞り込みは、タグを押すと外れる
+        await shell.OpenCommand.ExecuteAsync(Row(shell, "架空のまんが 第1巻"));
+        await shell.WhenWorkInfoLoaded();
+
+        Assert.Equal([("長い髪", "91%"), ("笑顔", "62%"), ("自分のタグ", "")], shell.WorkInfoTags.Select(t => (t.Name, t.ScoreText)));
+        Assert.Equal(0.913, shell.WorkInfoTags[0].Meter, 3);
+        Assert.False(shell.WorkInfoTags[2].HasScore);
+
+        shell.ShowTagGalleryCommand.Execute(shell.WorkInfoTags[0]);
+
+        Assert.Null(shell.Viewer);
+        Assert.Equal("", shell.SearchText);
+        var nav = Assert.IsType<NavItem>(shell.SelectedNav);
+        Assert.True(nav.Filter!(first));
+        Assert.Equal(["長い髪"], shell.ActiveTagFilters.Select(t => t.Name));
+        Assert.Equal(new[] { first.Id, second.Id }.Order(StringComparer.Ordinal), shell.Works.Select(w => w.Work.Id).Order(StringComparer.Ordinal));
     }
 
     /// <summary>v0.67.0: ドライブがつながっていない（ファイルが読めない）ときも、分かることだけ出す。</summary>

@@ -10,7 +10,7 @@ using MediaShelf.Core.Model;
 namespace MediaShelf.App.ViewModels;
 
 // v0.51.0: AI で画像にタグを付ける（2026-10-30 ユーザー決定: Danbooru の AI（WD タガー）をアプリの中で動かす。
-// 選んでから右クリックで指示したときだけ、画像・写真の作品に付ける。「AI:」の分類。モデルは設定のボタンで初回に取ってくる。
+// 選んでから右クリックで指示したときだけ、画像・写真の作品に付ける。v0.68.0 から「AI:」は付けず、信頼率を ai_tags に残す。モデルは設定のボタンで初回に取ってくる。
 // 翻訳対応表にないタグは英語のまま）。画像は PC の外へ送らない。手で外したタグは付け直さない（自動のタグと同じ覚え方）。
 // v0.53.0: 対象は画像（GIF を含む）・写真・マンガの表紙（2026-11-03 ユーザー決定「AI訳は画像とgifと漫画のサムネのみを対象に行いたい」、
 // 写真も含める）。マンガはサムネイルと同じ作り方の表紙（ZIP の最初の画像・PDF の表紙）を読む。GIF は 1 コマ目を読む。
@@ -100,10 +100,8 @@ public sealed partial class ShellViewModel
     public string TagWithAiMenuText =>
         TargetsOf(null).Count(t => IsAiTagTarget(t.Work)) is > 1 and var count ? $"AI でタグを付ける（{count:N0} 件）" : "AI でタグを付ける";
 
-    /// <summary>右クリックの「AI のタグを外す」を出すか（対象に「AI:」のタグがあるとき）。</summary>
-    public bool HasAiTagsInTargets => TargetsOf(null).Any(t => t.Work.Tags.Any(IsAiTag));
-
-    private static bool IsAiTag(string tag) => string.Equals(TagNames.Axis(tag), AiTagNames.Axis, StringComparison.OrdinalIgnoreCase);
+    /// <summary>右クリックの「AI のタグを外す」を出すか（対象に AI が足したタグがあるとき）。</summary>
+    public bool HasAiTagsInTargets => TargetsOf(null).Any(t => t.Work.HasAiTags);
 
     /// <summary>設定の「モデルを入れる」。Hugging Face から版を固定して取り、SHA-256 で確かめる。</summary>
     [RelayCommand(CanExecute = nameof(CanInstallAiModel))]
@@ -199,7 +197,7 @@ public sealed partial class ShellViewModel
             (done, added, failed) = await Task.Run(() =>
             {
                 using var tagger = AiTaggerFactory(directory);
-                var pending = new Dictionary<string, IReadOnlyList<string>>();
+                var pending = new Dictionary<string, IReadOnlyList<(string Name, double Score)>>();
                 var (done, added, failed) = (0, 0, 0);
                 foreach (var work in works)
                 {
@@ -207,7 +205,9 @@ public sealed partial class ShellViewModel
                         break;
                     try
                     {
-                        pending[work.Id] = TagOne(tagger, work, rootPaths[work.Id]).Select(t => names.TagFor(t.Name)).ToList();
+                        // v0.68.0: 信頼率が 60% 以下のタグは付けない。信頼率も残す
+                        pending[work.Id] = TagOne(tagger, work, rootPaths[work.Id]).Where(t => t.Score > AiTagNames.MinScore)
+                            .Select(t => (names.TagFor(t.Name), (double)t.Score)).ToList();
                     }
                     catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException
                         or Microsoft.ML.OnnxRuntime.OnnxRuntimeException or ArgumentException or OutOfMemoryException)
@@ -261,7 +261,7 @@ public sealed partial class ShellViewModel
     /// 付けたタグを保存する。DB が使用中（走査の書き込み中など）なら、空くまで 1 秒ずつ待ってやりなおす（v0.53.2: 起動時の走査し直しと
     /// 重なると「database is locked」でアプリが落ちていた）。待ちきれない・止めたときは SqliteException のまま返す。
     /// </summary>
-    private int SaveAiTags(IReadOnlyDictionary<string, IReadOnlyList<string>> tags, CancellationToken cancel, Action? waiting = null)
+    private int SaveAiTags(IReadOnlyDictionary<string, IReadOnlyList<(string Name, double Score)>> tags, CancellationToken cancel, Action? waiting = null)
     {
         var deadline = DateTime.UtcNow + AiSaveWaitLimit;
         // SQLite は使用中だと中で最大 30 秒ほど待ってから例外にするので、2 秒を超えたら待っていると出す（v0.53.3）
@@ -323,11 +323,11 @@ public sealed partial class ShellViewModel
     [RelayCommand(CanExecute = nameof(IsAiTagging))]
     private void CancelAiTagging() => _aiTagCancel?.Cancel();
 
-    /// <summary>右クリックの「AI のタグを外す」（選んだ作品の「AI:」のタグをまとめて外す）。もう一度 AI で付ければ付く。</summary>
+    /// <summary>右クリックの「AI のタグを外す」（選んだ作品の、AI が足したタグをまとめて外す）。もう一度 AI で付ければ付く。</summary>
     [RelayCommand]
     private async Task RemoveAiTagsAsync(WorkRow? row)
     {
-        var ids = TargetsOf(row).Where(t => t.Work.Tags.Any(IsAiTag)).Select(t => t.Work.Id).ToHashSet();
+        var ids = TargetsOf(row).Where(t => t.Work.HasAiTags).Select(t => t.Work.Id).ToHashSet();
         if (ids.Count == 0)
             return;
         var removed = await Task.Run(() => _library.RemoveAiTags(ids));
@@ -339,8 +339,8 @@ public sealed partial class ShellViewModel
     [RelayCommand]
     private async Task RemoveAllAiTagsAsync()
     {
-        if (!_dialogs.Confirm("AI のタグをすべて外す", "すべての作品から「AI:」のタグを外します。ファイルには触れません。",
-                ["自分で付けたタグ・自動のタグはそのままです。", "もう一度「AI でタグを付ける」を選べば、また付けます。"], "すべて外す"))
+        if (!_dialogs.Confirm("AI のタグをすべて外す", "すべての作品から、AI が付けたタグを外します。ファイルには触れません。",
+                ["自分で付けたタグ・自動のタグはそのままです（AI と同じ名前のタグを前から付けていた作品も、そのまま残します）。", "もう一度「AI でタグを付ける」を選べば、また付けます。"], "すべて外す"))
             return;
         var removed = await Task.Run(() => _library.RemoveAiTags());
         StatusText = removed > 0 ? $"AI のタグを {removed:N0} 件外しました" : "AI のタグは付いていませんでした";

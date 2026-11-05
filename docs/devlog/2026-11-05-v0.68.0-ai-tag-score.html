@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2026-11-05 v0.68.0 AI タグの「AI:」をなくし信頼率を残す - MediaShelf 開発ログ</title>
+<link rel="stylesheet" href="devlog.css">
+</head>
+<body>
+<main>
+  <nav class="crumbs"><a href="index.html">開発ログ一覧</a></nav>
+  <h1>v0.68.0 AI タグの「AI:」をなくし信頼率を残す</h1>
+  <p class="meta">2026-11-05</p>
+
+  <section>
+    <h2>目的</h2>
+    <ul>
+      <li>「タグでAI:が付いてるの見にくいのでなくしてほしい」→ 名前から消す（ご回答）。</li>
+      <li>「AIタグの一致度も保存できないですか？」→ 保存し、60% 以下は付けない。タグの背景を信頼率のメーターに（ご回答）。</li>
+      <li>「情報はビュワーを開いたら絶対表示するかそうでないかは選べるようにしたい（設定）」。</li>
+      <li>「タグをクリックしたらそのタグのギャラリーに飛ばしたい（同一メディアのすべてを対象）」。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>画面画像（架空のデモデータ。アプリ自身の書き出し）</h2>
+    <figure><img src="img/2026-11-05-v0.68.0-image-info.png" alt="画像のビューアの情報の欄。タグに信頼率のメーター"><figcaption>情報の欄のタグ。「人物なし 97%」「風景 66%」のように、札の背景の紫の帯が信頼率の分だけ伸びます。押すとそのタグのギャラリーへ。</figcaption></figure>
+    <figure><img src="img/2026-11-05-v0.68.0-settings-view.png" alt="設定の表示タブ"><figcaption>設定の「表示」に「ビューア・動画を開いたら、右に情報の欄を出す」。</figcaption></figure>
+    <figure><img src="img/2026-11-05-v0.68.0-tag-page.png" alt="タグの画面"><figcaption>タグの画面。AI のタグも「屋外」「空」のように、ふつうのタグとして並びます。</figcaption></figure>
+  </section>
+
+  <section>
+    <h2>変えたこと</h2>
+    <ul>
+      <li>AI のタグは「長い髪」のように付け、AI が付けたことと信頼率は別の記録に残します。自分で付けた同じ名前のタグとは 1 つになります。</li>
+      <li>前の版の「AI:長い髪」は、起動したときに「長い髪」へ付け替えます（同じ名前のタグや別名があれば、そちらへまとめます）。前の版で付けたタグの信頼率は分からないので、% は出ません。</li>
+      <li>信頼率が 60% を超えるタグだけを付けます（前は 35% 以上）。</li>
+      <li>「AI のタグを外す」は、AI が足したタグだけを外します。前から自分で付けていた同じ名前のタグは残ります。</li>
+      <li>情報の欄は、設定で「開いたら出す」を選びます。開いている間の「情報」・I での出し入れは、その場だけです。</li>
+      <li>タグを押すと、ビューア・動画を閉じ、見ていた作品のメディア（例: 画像）をそのタグだけで絞り込みます。検索・お気に入り・拡張子の絞り込みは外します。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>確認をお願いしたいこと</h2>
+    <ul>
+      <li>メーターの見え方（濃さ・色）。いまは紫の薄い帯です。</li>
+      <li>前の版で付けた AI のタグは、信頼率が分からず 35〜60% のものも残っています。付け直したいときは、右クリックの「AI のタグを外す」のあとにもう一度「AI でタグを付ける」です。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>状況</h2>
+    <div class="status">
+      <span class="badge done">実装済み</span><ul>
+        <li>「AI:」をなくす・前の版の付け替え、信頼率の保存と 60% の線、メーター、情報の欄の設定、タグからギャラリーへ</li>
+      </ul>
+      <span class="badge todo">未実装</span><ul>
+        <li>タグの編集画面で信頼率を見せること、画面のタブ（設定を覚えやすくする 3 段階目）</li>
+      </ul>
+      <span class="badge unverified">未確認</span><ul>
+        <li>実際の DB での付け替え（架空の DB では確かめました）、実際のマウスでタグを押したときの感触</li>
+      </ul>
+    </div>
+  </section>
+</main>
+</body>
+</html>

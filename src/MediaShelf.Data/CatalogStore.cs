@@ -609,6 +609,8 @@ public sealed class CatalogStore(CatalogDatabase database)
                 SELECT p.new_id, t.tag_id, t.added_at FROM carry_pairs p JOIN work_tags t ON t.work_id = p.old_id;
             INSERT OR IGNORE INTO auto_tags (work_id, tag_key, created_at)
                 SELECT p.new_id, a.tag_key, a.created_at FROM carry_pairs p JOIN auto_tags a ON a.work_id = p.old_id;
+            INSERT OR IGNORE INTO ai_tags (work_id, tag_key, score, added, created_at)
+                SELECT p.new_id, a.tag_key, a.score, a.added, a.created_at FROM carry_pairs p JOIN ai_tags a ON a.work_id = p.old_id;
             UPDATE works SET favorite = 1
                 WHERE id IN (SELECT p.new_id FROM carry_pairs p JOIN works o ON o.id = p.old_id WHERE o.favorite = 1);
             DELETE FROM work_tags WHERE work_id IN (SELECT old_id FROM carry_pairs);
@@ -1060,15 +1062,89 @@ public sealed class CatalogStore(CatalogDatabase database)
         return added;
     }
 
-    /// <summary>軸（例「AI」）のタグを自動で付けた覚えのある作品（v0.54.0）。手で外したタグの覚えも含む。</summary>
-    public IReadOnlySet<string> GetWorksWithAutoTagsOfAxis(string axis)
+    /// <summary>
+    /// AI のタグを付ける（v0.68.0。「AI:」は付けない。ai_tags に信頼率と、足したかを残す）。作品ごとに、まだ AI が付けたことのない
+    /// 名前だけを付ける（手で外したタグは付け直さない）。同じ名前のタグが前から付いていれば足さず、信頼率だけを残す。別名は統合先のタグにする。
+    /// 作品に足した数を返す。
+    /// </summary>
+    public int ApplyAiTags(IReadOnlyDictionary<string, IReadOnlyList<(string Name, double Score)>> tagsByWork)
     {
-        var like = (TagNames.Key(axis) + ":").Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
         using var connection = database.Open();
-        using var command = Command(connection, null, """
-            SELECT DISTINCT work_id FROM auto_tags WHERE tag_key LIKE $like ESCAPE '\';
+        using var transaction = connection.BeginTransaction();
+        var applied = new HashSet<(string, string)>();
+        using (var read = Command(connection, transaction, "SELECT tag_key FROM ai_tags WHERE work_id = $work;"))
+        {
+            var pReadWork = read.Parameters.Add("$work", SqliteType.Text);
+            foreach (var workId in tagsByWork.Keys)
+            {
+                pReadWork.Value = workId;
+                using var rows = read.ExecuteReader();
+                while (rows.Read())
+                    applied.Add((workId, rows.GetString(0)));
+            }
+        }
+        using var alias = Command(connection, transaction, "SELECT t.id, t.name_key FROM tag_aliases a JOIN tags t ON t.id = a.tag_id WHERE a.alias_key = $key;");
+        var pAlias = alias.Parameters.Add("$key", SqliteType.Text);
+        using var upsert = Command(connection, transaction, """
+            INSERT INTO tags (id, name, name_key, created_at) VALUES ($id, $name, $key, $now)
+            ON CONFLICT (name_key) DO UPDATE SET name_key = excluded.name_key
+            RETURNING id;
             """);
-        command.Parameters.AddWithValue("$like", like);
+        var (pId, pName, pKey) = (upsert.Parameters.Add("$id", SqliteType.Text), upsert.Parameters.Add("$name", SqliteType.Text), upsert.Parameters.Add("$key", SqliteType.Text));
+        var now = Utc(DateTime.UtcNow);
+        upsert.Parameters.AddWithValue("$now", now);
+        using var link = Command(connection, transaction, """
+            INSERT OR IGNORE INTO work_tags (work_id, tag_id, added_at)
+            SELECT $work, $tag, $now WHERE EXISTS (SELECT 1 FROM works WHERE id = $work);
+            """);
+        var (pWork, pTag) = (link.Parameters.Add("$work", SqliteType.Text), link.Parameters.Add("$tag", SqliteType.Text));
+        link.Parameters.AddWithValue("$now", now);
+        using var remember = Command(connection, transaction, """
+            INSERT OR IGNORE INTO ai_tags (work_id, tag_key, score, added, created_at)
+            SELECT $work, $key, $score, $added, $now WHERE EXISTS (SELECT 1 FROM works WHERE id = $work);
+            """);
+        var (pRememberWork, pRememberKey, pScore, pAdded) = (remember.Parameters.Add("$work", SqliteType.Text), remember.Parameters.Add("$key", SqliteType.Text),
+            remember.Parameters.Add("$score", SqliteType.Real), remember.Parameters.Add("$added", SqliteType.Integer));
+        remember.Parameters.AddWithValue("$now", now);
+
+        var tagIds = new Dictionary<string, (string Id, string Key)>(StringComparer.Ordinal);
+        var added = 0;
+        foreach (var (workId, tags) in tagsByWork)
+        {
+            foreach (var (name, score) in tags.Select(t => (Name: TagNames.Clean(t.Name), t.Score)).Where(t => t.Name.Length > 0).DistinctBy(t => TagNames.Key(t.Name)))
+            {
+                var key = TagNames.Key(name);
+                if (!tagIds.TryGetValue(key, out var tag))
+                {
+                    pAlias.Value = key;
+                    using (var aliased = alias.ExecuteReader())
+                        tag = aliased.Read() ? (aliased.GetString(0), aliased.GetString(1)) : default;
+                    if (tag.Id is null)
+                    {
+                        (pId.Value, pName.Value, pKey.Value) = (NewId(), name, key);
+                        tag = ((string)upsert.ExecuteScalar()!, key);
+                    }
+                    tagIds[key] = tag;
+                }
+                if (!applied.Add((workId, tag.Key)))
+                    continue;
+                (pWork.Value, pTag.Value) = (workId, tag.Id);
+                var linked = link.ExecuteNonQuery();
+                added += linked;
+                (pRememberWork.Value, pRememberKey.Value, pScore.Value, pAdded.Value) = (workId, tag.Key, score, linked);
+                remember.ExecuteNonQuery();
+            }
+        }
+        DeleteUnusedTags(connection, transaction);
+        transaction.Commit();
+        return added;
+    }
+
+    /// <summary>AI のタグを付けた覚えのある作品（v0.54.0。v0.68.0 から ai_tags）。手で外したタグの覚えも含む。</summary>
+    public IReadOnlySet<string> GetAiTaggedWorkIds()
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, "SELECT DISTINCT work_id FROM ai_tags;");
         using var reader = command.ExecuteReader();
         var ids = new HashSet<string>(StringComparer.Ordinal);
         while (reader.Read())
@@ -1076,26 +1152,39 @@ public sealed class CatalogStore(CatalogDatabase database)
         return ids;
     }
 
-    /// <summary>
-    /// 軸（例「AI」）のタグを作品からまとめて外す（v0.51.0）。workIds が null ならすべての作品。
-    /// 自動で付けた覚え（auto_tags）も消すので、あとでもう一度付けるよう指示すれば付け直す。外した数を返す。
-    /// </summary>
-    public int RemoveTagsOfAxis(string axis, IReadOnlyCollection<string>? workIds = null)
+    /// <summary>作品の AI のタグの信頼率（タグのキー → 0〜1。前の版で付けた分は null）。AI が付けて今も付いているタグだけ。</summary>
+    public IReadOnlyDictionary<string, double?> GetAiTagScores(string workId)
     {
-        var prefix = TagNames.Key(axis) + ":";
-        var like = prefix.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
+        using var connection = database.Open();
+        using var command = Command(connection, null, """
+            SELECT a.tag_key, a.score FROM ai_tags a
+            WHERE a.work_id = $work AND EXISTS (SELECT 1 FROM work_tags wt JOIN tags t ON t.id = wt.tag_id WHERE wt.work_id = a.work_id AND t.name_key = a.tag_key);
+            """);
+        command.Parameters.AddWithValue("$work", workId);
+        using var reader = command.ExecuteReader();
+        var scores = new Dictionary<string, double?>(StringComparer.Ordinal);
+        while (reader.Read())
+            scores[reader.GetString(0)] = reader.IsDBNull(1) ? null : reader.GetDouble(1);
+        return scores;
+    }
+
+    /// <summary>
+    /// AI が足したタグを作品からまとめて外す（v0.51.0。v0.68.0 から ai_tags で見分ける）。workIds が null ならすべての作品。
+    /// 前から自分で付けていた同じ名前のタグは外さない。付けた覚えも消すので、あとでもう一度付けるよう指示すれば付け直す。外した数を返す。
+    /// </summary>
+    public int RemoveAiTags(IReadOnlyCollection<string>? workIds = null)
+    {
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction();
         using var unlink = Command(connection, transaction, """
             DELETE FROM work_tags WHERE ($all OR work_id = $work)
-                AND tag_id IN (SELECT id FROM tags WHERE name_key LIKE $like ESCAPE '\');
+                AND EXISTS (SELECT 1 FROM ai_tags a JOIN tags t ON t.name_key = a.tag_key
+                            WHERE a.work_id = work_tags.work_id AND t.id = work_tags.tag_id AND a.added = 1);
             """);
-        using var forget = Command(connection, transaction,
-            "DELETE FROM auto_tags WHERE ($all OR work_id = $work) AND tag_key LIKE $like ESCAPE '\\';");
+        using var forget = Command(connection, transaction, "DELETE FROM ai_tags WHERE ($all OR work_id = $work);");
         var removed = 0;
         foreach (var command in new[] { unlink, forget })
         {
-            command.Parameters.AddWithValue("$like", like);
             command.Parameters.AddWithValue("$all", workIds is null);
             command.Parameters.Add("$work", SqliteType.Text).Value = "";
         }
@@ -1172,6 +1261,15 @@ public sealed class CatalogStore(CatalogDatabase database)
             rules.Parameters.AddWithValue("$id", tagId);
             rules.ExecuteNonQuery();
         }
+        // v0.68.0: AI の信頼率の記録も新しいキーへ
+        using (var ai = Command(connection, transaction, """
+            UPDATE OR REPLACE ai_tags SET tag_key = $key WHERE tag_key = (SELECT name_key FROM tags WHERE id = $id);
+            """))
+        {
+            ai.Parameters.AddWithValue("$key", TagNames.Key(name));
+            ai.Parameters.AddWithValue("$id", tagId);
+            ai.ExecuteNonQuery();
+        }
         using (var update = Command(connection, transaction, "UPDATE tags SET name = $name, name_key = $key WHERE id = $id;"))
         {
             update.Parameters.AddWithValue("$name", name);
@@ -1202,6 +1300,9 @@ public sealed class CatalogStore(CatalogDatabase database)
             WHERE tag_key = (SELECT name_key FROM tags WHERE id = $source);
             """,
             "DELETE FROM tag_move_rules WHERE tag_key = (SELECT name_key FROM tags WHERE id = $source);",
+            // v0.68.0: AI の信頼率の記録も target のキーへ（target にもあればそちらを残す）
+            "UPDATE OR IGNORE ai_tags SET tag_key = (SELECT name_key FROM tags WHERE id = $target) WHERE tag_key = (SELECT name_key FROM tags WHERE id = $source);",
+            "DELETE FROM ai_tags WHERE tag_key = (SELECT name_key FROM tags WHERE id = $source);",
             "DELETE FROM tags WHERE id = $source;",
         })
         {
@@ -2135,7 +2236,9 @@ public sealed class CatalogStore(CatalogDatabase database)
                    w.planned_preset,
                    (SELECT h.old_name FROM name_history h WHERE h.work_id = w.id ORDER BY h.id DESC LIMIT 1),
                    (SELECT p.total_ms FROM play_time p WHERE p.work_id = w.id),
-                   w.main_ext
+                   w.main_ext,
+                   EXISTS (SELECT 1 FROM ai_tags a JOIN tags t ON t.name_key = a.tag_key JOIN work_tags wt ON wt.tag_id = t.id AND wt.work_id = a.work_id
+                           WHERE a.work_id = w.id AND a.added = 1)
             FROM works w JOIN library_roots r ON r.id = w.root_id
             WHERE r.enabled = 1 AND ($ids IS NULL OR w.id IN (SELECT value FROM json_each($ids)));
             """);
@@ -2173,6 +2276,7 @@ public sealed class CatalogStore(CatalogDatabase database)
                 PreviousName = reader.IsDBNull(20) ? null : reader.GetString(20),
                 PlayTime = reader.IsDBNull(21) ? TimeSpan.Zero : TimeSpan.FromMilliseconds(reader.GetInt64(21)),
                 MainExtension = reader.IsDBNull(22) ? null : reader.GetString(22),
+                HasAiTags = reader.GetInt64(23) != 0,
                 Tags = tags.TryGetValue(id, out var tagList) ? tagList : [],
             });
         }

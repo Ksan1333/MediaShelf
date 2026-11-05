@@ -45,17 +45,17 @@ public sealed class AiTagTests : IDisposable
         var names = AiTagNames.Create(null);
 
         Assert.True(AiTagNames.BuiltInCount > 9000);
-        Assert.Equal("AI:長い髪", names.TagFor("long_hair"));
-        Assert.Equal("AI:女性1人", names.TagFor("1girl")); // MediaShelf の表の訳が Gallery の訳（「1人」）より先
-        Assert.Equal("AI:傘を持っている", names.TagFor("holding_umbrella")); // Gallery の表から足した行
-        Assert.Equal("AI:太もも (thick thighs)", names.TagFor("thick_thighs")); // 「太もも」は thighs が使う → 英語を添える
-        Assert.Equal("AI:レースの縁取り", names.TagFor("lace_trim")); // v0.53.0 で訳した行（Gallery の表にもなかった）
-        Assert.Equal("AI:クレイジー・オリー (ホロライブ)", names.TagFor("kureiji_ollie")); // Gallery の誤訳（九十九佐命）を直した
-        Assert.Equal("AI:イオリ・リン子 (ガンダムビルドファイターズ)", names.TagFor("iori_rinko")); // 調べて訳したキャラクター
-        Assert.Equal("AI:アーリ (League of Legends)", names.TagFor("ahri_(league_of_legends)")); // Gallery の誤訳（アカリ）を直した
-        Assert.Equal("AI:oozora subaru (work)", names.TagFor("oozora_subaru_(work)")); // 表にない → 英語のまま、_ は空白
-        Assert.Equal("AI:困った顔", names.TagFor(">_<")); // v0.53.0 で顔文字にも訳が付いた
-        Assert.Equal("AI:._.", names.TagFor("._.")); // 表にない顔文字の _ はそのまま
+        Assert.Equal("長い髪", names.TagFor("long_hair"));
+        Assert.Equal("女性1人", names.TagFor("1girl")); // MediaShelf の表の訳が Gallery の訳（「1人」）より先
+        Assert.Equal("傘を持っている", names.TagFor("holding_umbrella")); // Gallery の表から足した行
+        Assert.Equal("太もも (thick thighs)", names.TagFor("thick_thighs")); // 「太もも」は thighs が使う → 英語を添える
+        Assert.Equal("レースの縁取り", names.TagFor("lace_trim")); // v0.53.0 で訳した行（Gallery の表にもなかった）
+        Assert.Equal("クレイジー・オリー (ホロライブ)", names.TagFor("kureiji_ollie")); // Gallery の誤訳（九十九佐命）を直した
+        Assert.Equal("イオリ・リン子 (ガンダムビルドファイターズ)", names.TagFor("iori_rinko")); // 調べて訳したキャラクター
+        Assert.Equal("アーリ (League of Legends)", names.TagFor("ahri_(league_of_legends)")); // Gallery の誤訳（アカリ）を直した
+        Assert.Equal("oozora subaru (work)", names.TagFor("oozora_subaru_(work)")); // 表にない → 英語のまま、_ は空白
+        Assert.Equal("困った顔", names.TagFor(">_<")); // v0.53.0 で顔文字にも訳が付いた
+        Assert.Equal("._.", names.TagFor("._.")); // 表にない顔文字の _ はそのまま
     }
 
     [Fact]
@@ -78,10 +78,10 @@ public sealed class AiTagTests : IDisposable
         var names = AiTagNames.Create("# メモ\nlong_hair = ロングヘア\nholding umbrella = 傘を持つ\n\n訳だけ\n=_= = 細目");
         var (entries, warnings) = AiTagNames.Parse("long_hair = ロングヘア\n訳だけ\nsmile =");
 
-        Assert.Equal("AI:ロングヘア", names.TagFor("long_hair"));
-        Assert.Equal("AI:傘を持つ", names.TagFor("holding_umbrella"));
-        Assert.Equal("AI:細目", names.TagFor("=_="));
-        Assert.Equal("AI:笑顔", names.TagFor("smile")); // ほかはアプリの表のまま
+        Assert.Equal("ロングヘア", names.TagFor("long_hair"));
+        Assert.Equal("傘を持つ", names.TagFor("holding_umbrella"));
+        Assert.Equal("細目", names.TagFor("=_="));
+        Assert.Equal("笑顔", names.TagFor("smile")); // ほかはアプリの表のまま
         Assert.Single(entries);
         Assert.Equal(["2 行目: 「英語 = 日本語」の形で書いてください", "3 行目: 「英語 = 日本語」の形で書いてください"], warnings);
     }
@@ -287,16 +287,16 @@ public sealed class AiTagTests : IDisposable
         Assert.Equal(targets.Count(t => t.Work.Kind == MediaShelf.Core.Model.MediaKind.Manga), covers.Count);
         Assert.All(covers, c => Assert.False(File.Exists(c)));
         Assert.Equal($"AI のタグを {targets.Count * 2} 件付けました", shell.StatusText);
-        Assert.All(targets, t => Assert.Equal(["AI:smile のような何か", "AI:長い髪"], TagsOf(t.Work.Id).Order(StringComparer.Ordinal)));
-        Assert.All(rows.Except(targets), r => Assert.DoesNotContain(TagsOf(r.Work.Id), t => t.StartsWith("AI:", StringComparison.Ordinal)));
+        Assert.All(targets, t => Assert.Equal(["smile のような何か", "長い髪"], TagsOf(t.Work.Id).Order(StringComparer.Ordinal)));
+        Assert.All(rows.Except(targets), r => Assert.DoesNotContain("長い髪", TagsOf(r.Work.Id))); // 対象でない作品には付けない
         Assert.False(shell.IsAiTagging);
 
         // 手で外したタグは、もう一度指示しても戻らない。v0.54.0: AI のタグを付けた作品は読み直さない（2026-11-04 ユーザー決定）
         var first = targets[0].Work.Id;
-        Assert.Null(_library.SetTagsForWorks(_library.ListWorks([first]), ["AI:smile のような何か"], []));
+        Assert.Null(_library.SetTagsForWorks(_library.ListWorks([first]), ["smile のような何か"], []));
         tagger.Seen.Clear();
         await shell.TagWithAiCommand.ExecuteAsync(shell.Works.Single(w => w.Work.Id == first));
-        Assert.Equal(["AI:smile のような何か"], TagsOf(first));
+        Assert.Equal(["smile のような何か"], TagsOf(first));
         Assert.Empty(tagger.Seen);
         Assert.Equal($"選んだ {targets.Count} 件は、すべて AI のタグを付け済みです（付け直すときは、右クリックの「AI のタグを外す」のあとにもう一度）", shell.StatusText);
 
@@ -306,6 +306,83 @@ public sealed class AiTagTests : IDisposable
         await shell.TagWithAiCommand.ExecuteAsync(again[0]);
         Assert.Single(tagger.Seen);
         Assert.Equal($"AI のタグを 2 件付けました・付け済みの {targets.Count - 1} 件は飛ばしました", shell.StatusText);
+    }
+
+    /// <summary>
+    /// v0.68.0（2026-11-05 ユーザー決定「AI: は名前から消す」「信頼率が60%以下のものは出さない」）: 信頼率を残し、60% 以下は付けない。
+    /// 自分で前から付けていた同じ名前のタグは 1 つにまとまり、「AI のタグを外す」でも外さない。名前を変えても信頼率は付いてくる。
+    /// </summary>
+    [Fact]
+    public async Task TagWithAi_KeepsTheScore_SkipsSixtyPercentAndBelow_AndLeavesYourOwnSameNamedTag()
+    {
+        var shell = Shell(new FakeTagger());
+        var row = shell.Works.First(w => ShellViewModel.IsAiTagTarget(w.Work));
+        var id = row.Work.Id;
+        Assert.Null(_library.SetTagsForWorks(_library.ListWorks([id]), ["長い髪"], [])); // 先に自分で付けていた
+        await shell.TagWithAiCommand.ExecuteAsync(shell.Works.Single(w => w.Work.Id == id));
+
+        Assert.Equal(["smile のような何か", "長い髪"], TagsOf(id).Order(StringComparer.Ordinal)); // 「ちょうど60%」は付かない
+        var scores = _library.GetAiTagScores(id);
+        Assert.Equal(0.9, scores["長い髪"]!.Value, 3);
+        Assert.Equal(0.7, scores["smile のような何か"]!.Value, 3);
+        Assert.True(_library.ListWorks([id]).Single().HasAiTags);
+
+        var tag = _library.GetTagInfos().Single(t => t.Name == "smile のような何か");
+        Assert.Null(_library.RenameTag(tag, "ほほえみ"));
+        Assert.Equal(0.7, _library.GetAiTagScores(id)["ほほえみ"]!.Value, 3);
+
+        Assert.Equal(1, _library.RemoveAiTags([id])); // AI が足した「ほほえみ」だけ
+        Assert.Equal(["長い髪"], TagsOf(id));
+        Assert.Empty(_library.GetAiTagScores(id));
+        Assert.False(_library.ListWorks([id]).Single().HasAiTags);
+    }
+
+    /// <summary>v0.68.0: 前の版の「AI:長い髪」は「長い髪」になり、自分の同じ名前のタグ・別名へまとまる。付けた覚え・整理の規則も付け替える。</summary>
+    [Fact]
+    public void Migrating_RemovesTheAiPrefix_AndMergesIntoSameNamedTags()
+    {
+        var path = _temp.Combine("old", "library.db");
+        var old = new CatalogDatabase(path, Schema.Migrations.Take(24).ToList());
+        old.Migrate();
+        using (var connection = old.Open())
+        using (var command = connection.CreateCommand())
+        {
+            command.CommandText = """
+                INSERT INTO volumes (id, volume_guid, serial, label, last_mount, last_seen_at) VALUES ('v1', 'g1', 1, 'X', 'X:\', '2026-01-01');
+                INSERT INTO library_roots (id, volume_id, relative_root, root_key, display_name, created_at) VALUES ('r1', 'v1', 'lib', 'LIB', 'lib', '2026-01-01');
+                INSERT INTO works (id, root_id, source_path, path_key, unit, kind, title, created_at, updated_at)
+                    VALUES ('w1', 'r1', 'a.png', 'A', 'file', 'image', 'a', '2026-01-01', '2026-01-01'),
+                           ('w2', 'r1', 'b.png', 'B', 'file', 'image', 'b', '2026-01-01', '2026-01-01');
+                INSERT INTO tags (id, name, name_key, created_at) VALUES
+                    ('t1', 'AI:長い髪', 'ai:長い髪', '2026-01-01'), ('t2', '長い髪', '長い髪', '2026-01-01'),
+                    ('t3', 'AI:空', 'ai:空', '2026-01-01'), ('t4', 'AI:笑顔', 'ai:笑顔', '2026-01-01'), ('t5', 'スマイル', 'スマイル', '2026-01-01');
+                INSERT INTO tag_aliases (alias_key, alias, tag_id, created_at) VALUES ('笑顔', '笑顔', 't5', '2026-01-01');
+                INSERT INTO work_tags (work_id, tag_id, added_at) VALUES
+                    ('w1', 't1', '2026-01-01'), ('w1', 't2', '2026-01-01'), ('w2', 't1', '2026-01-01'), ('w2', 't3', '2026-01-01'), ('w2', 't4', '2026-01-01');
+                INSERT INTO auto_tags (work_id, tag_key, created_at) VALUES
+                    ('w1', 'ai:長い髪', '2026-01-01'), ('w2', 'ai:長い髪', '2026-01-01'), ('w2', 'ai:空', '2026-01-01'), ('w2', 'ai:笑顔', '2026-01-01'),
+                    ('w2', '自動のタグ', '2026-01-01');
+                """;
+            command.ExecuteNonQuery();
+        }
+
+        var migrated = new CatalogDatabase(path);
+        migrated.Migrate();
+
+        var store = new CatalogStore(migrated);
+        var works = store.ListWorks().ToDictionary(w => w.Id);
+        Assert.Equal(["長い髪"], works["w1"].Tags);
+        Assert.Equal(["スマイル", "空", "長い髪"], works["w2"].Tags.Order(StringComparer.Ordinal));
+        Assert.DoesNotContain(store.GetTagInfos(), t => t.Name.StartsWith("AI:", StringComparison.Ordinal));
+        Assert.False(works["w1"].HasAiTags); // 自分で付けていた「長い髪」は AI が足したものではない
+        Assert.True(works["w2"].HasAiTags);
+        Assert.Equal(["w1", "w2"], store.GetAiTaggedWorkIds().Order(StringComparer.Ordinal));
+        Assert.Equal(["スマイル", "空", "長い髪"], store.GetAiTagScores("w2").Keys.Order(StringComparer.Ordinal));
+        Assert.All(store.GetAiTagScores("w2").Values, Assert.Null); // 前の版の信頼率は分からない
+        Assert.Equal(3, store.RemoveAiTags(["w2"])); // w2 の AI のタグ 3 つ
+        Assert.Equal(["長い髪"], store.ListWorks(["w1"]).Single().Tags); // w1 の自分のタグは残る
+        store.RemoveAiTags();
+        Assert.Equal(["長い髪"], store.ListWorks(["w1"]).Single().Tags);
     }
 
     [Fact]
@@ -359,7 +436,7 @@ public sealed class AiTagTests : IDisposable
         await shell.TagWithAiCommand.ExecuteAsync(rows[0]);
 
         Assert.Contains("読めない画像 1 件（", shell.StatusText); // 1 枚目の名前と理由も出す
-        Assert.Contains(rows.Skip(1), r => TagsOf(r.Work.Id).Contains("AI:長い髪"));
+        Assert.Contains(rows.Skip(1), r => TagsOf(r.Work.Id).Contains("長い髪"));
 
         ShellViewModel? other = null;
         var stopping = new FakeTagger { OnTag = () => other!.CancelAiTaggingCommand.Execute(null) };
@@ -408,7 +485,7 @@ public sealed class AiTagTests : IDisposable
         Assert.Equal($"AI のタグを {rows.Count * 2} 件付けました", shell.StatusText);
         // v0.53.3: 待っている間は「1 / 1」のまま止まって見えないよう、待っていると出す
         Assert.Contains(statuses, s => s.StartsWith("AI のタグを保存するのを待っています（ライブラリが使用中・走査中など）", StringComparison.Ordinal));
-        Assert.All(rows, r => Assert.Contains("AI:長い髪", TagsOf(r.Work.Id)));
+        Assert.All(rows, r => Assert.Contains("長い髪", TagsOf(r.Work.Id)));
     }
 
     [Fact]
@@ -508,7 +585,7 @@ public sealed class AiTagTests : IDisposable
             OnTag?.Invoke();
             if (FailFirst && Seen.Count == 1)
                 throw new InvalidDataException("画像を読めません");
-            return [new("long_hair", 0.9f), new("smile_のような何か", 0.5f)];
+            return [new("long_hair", 0.9f), new("smile_のような何か", 0.7f), new("ちょうど60%", 0.6f)]; // v0.68.0: 60% 以下は付けない
         }
 
         public void Dispose() { }

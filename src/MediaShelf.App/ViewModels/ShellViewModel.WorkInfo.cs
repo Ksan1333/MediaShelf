@@ -1,25 +1,45 @@
 using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using MediaShelf.Core.Catalog;
 
 namespace MediaShelf.App.ViewModels;
 
+/// <summary>
+/// 情報の欄のタグの札（v0.68.0）。Score は AI が付けたタグの信頼率（0〜1。自分で付けたタグ・前の版で AI が付けたタグは null）。
+/// 札の背景は信頼率のメーター（2026-11-05 ユーザー希望「タグの背景色を信頼度でメーター」）。
+/// </summary>
+public sealed record WorkInfoTag(string Name, double? Score)
+{
+    public bool HasScore => Score is not null;
+
+    /// <summary>メーターの長さ（0〜1）。</summary>
+    public double Meter => Score ?? 0;
+
+    public string ScoreText => Score is { } score ? $"{Math.Round(score * 100):0}%" : "";
+
+    public string ToolTip => (Score is not null ? $"AI の信頼率 {ScoreText}。" : "") + "押すと、このタグの作品をメディアの一覧に出す";
+}
+
 // ビューア・動画の「情報」の欄（v0.67.0。2026-11-04 ユーザー希望「ビュワーを開いたときにファイルの情報も見れるようにしてほしい
 // （タグとかファイル名とかサイズとか作成日時とかそのほかも）」）。見ている作品（ActionWork）の情報を右に出す。
-// 下の操作の帯の「情報」か I キーで出す・しまう。出しているかは覚えておく（settings.json の ShowWorkInfo）。
+// 下の操作の帯の「情報」か I キーで出す・しまう。
+// v0.68.0: 開いたときに出すかは設定で選ぶ（2026-11-05 ユーザー希望「ビュワーを開いたら絶対表示するかそうでないかは選べるようにしたい」。
+// settings.json の ShowWorkInfo）。開いている間の「情報」・I は、その場だけ（設定は変えない）。タグを押すと、そのタグのギャラリーへ。
 public sealed partial class ShellViewModel
 {
-    /// <summary>情報の欄を出す（ビューア・動画を開いているとき）。</summary>
+    /// <summary>設定「ビューア・動画を開いたら情報の欄を出す」（v0.68.0）。</summary>
+    [ObservableProperty]
+    public partial bool ShowWorkInfoOnOpen { get; set; }
+
+    partial void OnShowWorkInfoOnOpenChanged(bool value) => SaveSettings();
+
+    /// <summary>情報の欄を出しているか（今開いているビューア・動画で。開くたびに設定の値から始める）。</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsWorkInfoVisible))]
     public partial bool ShowWorkInfo { get; set; }
 
-    partial void OnShowWorkInfoChanged(bool value)
-    {
-        SaveSettings();
-        if (value)
-            RefreshWorkInfo();
-    }
+    partial void OnShowWorkInfoChanged(bool value) => RefreshWorkInfo();
 
     public bool IsWorkInfoVisible => ShowWorkInfo && HasActionWork;
 
@@ -34,8 +54,10 @@ public sealed partial class ShellViewModel
 
     public bool HasPartInfo => PartInfoRows.Count > 0;
 
-    /// <summary>作品のタグ（情報の欄に札で出す）。</summary>
-    public IReadOnlyList<string> WorkInfoTags => ActionWork?.Work.Tags ?? [];
+    /// <summary>作品のタグ（情報の欄に札で出す。AI のタグは信頼率つき。信頼率は裏で読む）。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasWorkInfoTags))]
+    public partial IReadOnlyList<WorkInfoTag> WorkInfoTags { get; private set; } = [];
 
     public bool HasWorkInfoTags => WorkInfoTags.Count > 0;
 
@@ -43,34 +65,51 @@ public sealed partial class ShellViewModel
     private void ToggleWorkInfo() => ShowWorkInfo = !ShowWorkInfo;
 
     private int _workInfoLoad;
+    private bool _workInfoWasOpen;
     private Task _workInfoTask = Task.CompletedTask;
 
     /// <summary>情報の読み込みが終わるまで待つ（テスト用）。</summary>
     public Task WhenWorkInfoLoaded() => _workInfoTask;
 
-    /// <summary>見ている作品が変わった・作品の値（タグなど）が変わったときに作り直す。ファイルの日時は裏のスレッドで読む。</summary>
+    /// <summary>見ている作品が変わった・作品の値（タグなど）が変わったときに作り直す。ファイルの日時と信頼率は裏のスレッドで読む。</summary>
     private void RefreshWorkInfo()
     {
+        var open = ActionWork is not null;
+        if (open && !_workInfoWasOpen)
+        {
+            _workInfoWasOpen = true;
+            if (ShowWorkInfo != ShowWorkInfoOnOpen)
+            {
+                ShowWorkInfo = ShowWorkInfoOnOpen; // OnShowWorkInfoChanged から作り直す
+                return;
+            }
+        }
+        _workInfoWasOpen = open;
         OnPropertyChanged(nameof(IsWorkInfoVisible));
-        OnPropertyChanged(nameof(WorkInfoTags));
-        OnPropertyChanged(nameof(HasWorkInfoTags));
         RefreshPartInfo();
         var load = ++_workInfoLoad;
         if (!ShowWorkInfo || ActionWork is not { } row)
         {
             WorkInfoRows = [];
+            WorkInfoTags = [];
             return;
         }
         var fullPath = _library.FullPathOf(row.Work, _roots);
         WorkInfoRows = WorkInfo.Build(row, fullPath, null); // 日時は読めたら足す
-        _workInfoTask = LoadStampAsync(row, fullPath, load);
+        WorkInfoTags = [.. row.Work.Tags.Select(t => new WorkInfoTag(t, null))];
+        _workInfoTask = LoadWorkInfoAsync(row, fullPath, load);
     }
 
-    private async Task LoadStampAsync(WorkRow row, string? fullPath, int load)
+    private async Task LoadWorkInfoAsync(WorkRow row, string? fullPath, int load)
     {
-        var stamp = await Task.Run(() => WorkInfo.ReadStamp(fullPath));
-        if (load == _workInfoLoad)
-            WorkInfoRows = WorkInfo.Build(row, fullPath, stamp);
+        var (stamp, scores) = await Task.Run(() => (WorkInfo.ReadStamp(fullPath), _library.GetAiTagScores(row.Work.Id)));
+        if (load != _workInfoLoad)
+            return;
+        WorkInfoRows = WorkInfo.Build(row, fullPath, stamp);
+        // AI のタグは信頼率の高い順に前へ、ほかのタグは名前順のまま後ろへ
+        WorkInfoTags = [.. row.Work.Tags
+            .Select(t => new WorkInfoTag(t, scores.TryGetValue(TagNames.Key(t), out var score) ? score : null))
+            .OrderByDescending(t => t.Score ?? -1)];
     }
 
     /// <summary>ページ（ビューア）か再生中のファイル（動画）の行。</summary>
@@ -107,5 +146,34 @@ public sealed partial class ShellViewModel
     {
         if (e.PropertyName is nameof(ViewerViewModel.DisplayedPages) or nameof(ViewerViewModel.PageText))
             RefreshPartInfo();
+    }
+
+    /// <summary>
+    /// 情報の欄のタグを押したとき（v0.68.0。2026-11-05 ユーザー希望「タグをクリックしたらそのタグのギャラリーに飛ばしたい（同一メディアのすべてを対象）」）。
+    /// ビューア・動画を閉じ、見ていた作品のメディア（今開いているメディアに入っていればそれ、なければ作品が入る最初のメディア、どれにもなければ「すべて」）を開いて、
+    /// そのタグだけで絞り込む。検索・お気に入り・拡張子・ほかのタグの絞り込みは外す（メディアのすべてが対象）。
+    /// </summary>
+    [RelayCommand]
+    private void ShowTagGallery(WorkInfoTag? tag)
+    {
+        if (tag is null || ActionWork is not { } row)
+            return;
+        var work = row.Work;
+        var nav = SelectedNav is { IsMedia: true, Filter: { } current } && current(work) ? SelectedNav
+            : NavItems.FirstOrDefault(n => n.IsMedia && n.Filter?.Invoke(work) == true)
+            ?? NavItems.First(n => n.Label == "すべて");
+        if (IsVideoOpen)
+            ClosePlayer();
+        if (Viewer is not null)
+            CloseViewerCommand.Execute(null);
+        SearchText = "";
+        foreach (var filter in TagFilters)
+            filter.State = TagFilterState.None;
+        FavoritesOnly = false;
+        ClearExtensionFilters();
+        SelectedNav = nav;
+        IncludeTag(tag.Name);
+        OnFiltersChanged();
+        StatusText = $"「{nav.Label}」でタグ「{tag.Name}」の作品を出しています";
     }
 }

@@ -171,12 +171,13 @@ public static class SnapshotScenario
                 if (options.Page == "タグ")
                     library.ApplyAutoTags();
                 // AI のタグの見本（v0.51.0）: 画像・写真に、AI が読み取った形のタグ（本物のモデルは動かさない。表にない 1 つは英語のまま）
-                if (options.Page is "タグ" or "画像" || options.Tag?.StartsWith("AI:", StringComparison.Ordinal) == true)
+                // v0.68.0: 「AI:」は付けない。信頼率つき。--info でも付ける（情報の欄のメーター）
+                if (options.Page is "タグ" or "画像" || options.Tag is not null || options.Info)
                 {
                     var names = AiTagging.AiTagNames.Create(null);
-                    string[] sample = ["no_humans", "outdoors", "sky", "scenery", "red_theme"];
+                    (string Name, double Score)[] sample = [("no_humans", 0.97), ("outdoors", 0.88), ("sky", 0.74), ("scenery", 0.66), ("red_theme", 0.92)];
                     library.ApplyAiTags(library.ListWorks().Where(ShellViewModel.IsAiTagTarget)
-                        .Select((w, i) => (w.Id, Tags: (IReadOnlyList<string>)[.. sample.Skip(i % 2).Take(4).Select(names.TagFor)]))
+                        .Select((w, i) => (w.Id, Tags: (IReadOnlyList<(string, double)>)[.. sample.Skip(i % 2).Take(4).Select(s => (names.TagFor(s.Name), s.Score))]))
                         .ToDictionary(p => p.Id, p => p.Tags));
                 }
                 // ホームの見本（v0.57.0）: 途中まで観た動画・読んだマンガ・聴いた音声

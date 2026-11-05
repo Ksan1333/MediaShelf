@@ -9,8 +9,17 @@ namespace MediaShelf.App.AiTagging;
 /// </summary>
 public sealed class AiTagNames
 {
-    /// <summary>AI のタグの軸（「AI:長い髪」）。</summary>
+    /// <summary>
+    /// 前の版（v0.51.0〜v0.67.0）の AI のタグの軸（「AI:長い髪」）。v0.68.0 から名前には付けない（2026-11-05 ユーザー決定「見にくいのでなくしてほしい」）。
+    /// 表の訳が使える名前かを確かめるのにだけ使う。
+    /// </summary>
     public const string Axis = "AI";
+
+    /// <summary>
+    /// これより高い信頼率のタグだけを付ける（v0.68.0。2026-11-05 ユーザー決定「信頼率が60%以下のものは出さない」）。
+    /// キャラクターは WdTagger.CharacterThreshold（0.85）のまま。
+    /// </summary>
+    public const float MinScore = 0.60f;
 
     private const string ResourceName = "MediaShelf.AiTags.ja.txt";
 
@@ -45,8 +54,8 @@ public sealed class AiTagNames
         return new(entries);
     }
 
-    /// <summary>付けるタグの名前（「AI:長い髪」、表にないものは「AI:long hair」）。</summary>
-    public string TagFor(string danbooruName) => Axis + ":" + Translate(danbooruName);
+    /// <summary>付けるタグの名前（「長い髪」、表にないものは「long hair」。v0.68.0 から「AI:」は付けない）。</summary>
+    public string TagFor(string danbooruName) => Translate(danbooruName);
 
     /// <summary>訳（表にないものは英語のまま、_ は空白に）。</summary>
     public string Translate(string danbooruName) =>
