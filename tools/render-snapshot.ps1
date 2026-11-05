@@ -1,7 +1,7 @@
 ﻿# アプリの画面をウィンドウ表示なしで PNG に書き出す（仕様 §7.3）。
 # 例: .\tools\render-snapshot.ps1 docs\devlog\img\2026-10-28-p0-shell.png -Size 1280x800 -Scale 1.0 [-Demo]
 # -Demo: 一時フォルダーに架空ライブラリを作って走査し、その一覧を描く（ユーザーの DB には触れない）
-# -CardSize small|medium|large / -GroupBy none|kind|folder|root|auto / -List: 表示設定を指定して描く
+# -CardSize small|medium|large / -GroupBy none|kind|folder|auto / -List: 表示設定を指定して描く
 # -Page 設定 / -Page フォルダー -Folder 40_voice: サイドバーの項目（とフォルダー画面の場所）を指定して描く
 # -Sort size -Descending: 並べ替えを指定して描く（name|date|added|modified|size|kind）
 # -Demo -Dialog rename|rename-error|delete|tags: 右クリックの名前の変更・削除・タグの編集で出る画面だけを描く（ファイルは変えない）
@@ -20,7 +20,7 @@
 # -Demo -Translate [-Page 設定 | -Page 一括命名]: 架空の外国語の題と翻訳の設定を入れた状態（v0.26.0）
 # -Page 要確認 -Hover タイトルの一部 [-OpenNext N] -Size 416x420: 作品にマウスを乗せたときの小さいビューアだけ（v0.29.0）
 # -Dialog ai-prompt: AI 生成画像の「AI 生成の情報」の画面（架空のプロンプト。v0.56.0）。-Page 画像 -Ext png: 一覧を拡張子で絞り込んだ状態（v0.56.0）
-# -GroupDisplay collapsed|folders: グループの見せ方（v0.58.0）。folders で -Open にグループの名前を渡すと、そのグループに入った状態
+# -GroupDisplay folders: グループの見せ方（v0.58.0）。folders で -Open にグループの名前を渡すと、そのグループに入った状態
 # 注意: Windows PowerShell 5.1 で日本語を正しく読むため、このファイルは UTF-8（BOM 付き）で保存する。
 param(
     [Parameter(Mandatory)] [string] $OutputPath,
@@ -29,12 +29,12 @@ param(
     [string] $Configuration = 'Release',
     [switch] $Demo,
     [ValidateSet('small', 'medium', 'large')] [string] $CardSize = 'medium',
-    [ValidateSet('none', 'kind', 'folder', 'root', 'auto')] [string] $GroupBy = 'none',
-    [ValidateSet('sections', 'collapsed', 'folders')] [string] $GroupDisplay = 'sections',
+    [ValidateSet('none', 'kind', 'folder', 'auto')] [string] $GroupBy = 'none',
+    [ValidateSet('sections', 'folders')] [string] $GroupDisplay = 'sections',
     [switch] $List,
     [string] $Page,
     [string] $Folder,
-    [ValidateSet('rename', 'rename-error', 'delete', 'tags', 'tag-merge', 'tag-rename-error', 'game-exe', 'zip-extract', 'revert-name', 'setup', 'practice', 'practice-done', 'practice-structure', 'practice-keep', 'plan-practice', 'plan-practice-stopped', 'plan-practice-done', 'open-practice', 'open-practice-video', 'open-practice-audio', 'open-practice-manga', 'open-practice-game', 'open-practice-done', 'media', 'media-builtin', 'media-folders', 'media-grouping', 'media-video', 'activities', 'ai-prompt')] [string] $Dialog,
+    [ValidateSet('rename', 'rename-error', 'delete', 'tags', 'tag-merge', 'tag-rename-error', 'game-exe', 'zip-extract', 'setup', 'practice', 'practice-done', 'practice-structure', 'practice-keep', 'plan-practice', 'plan-practice-stopped', 'plan-practice-done', 'open-practice', 'open-practice-video', 'open-practice-audio', 'open-practice-manga', 'open-practice-game', 'open-practice-done', 'media', 'media-builtin', 'media-folders', 'media-grouping', 'media-video', 'activities', 'ai-prompt')] [string] $Dialog,
     [ValidateSet('name', 'date', 'added', 'modified', 'size', 'kind')] [string] $Sort = 'name',
     [switch] $Descending,
     [switch] $Favorites,

@@ -68,10 +68,6 @@ public sealed partial class ShellViewModel
             case "unplan":
                 await RemoveFromPlanAsync(row);
                 break;
-            case "revert-name":
-                CloseViewed();
-                await RevertNameAsync(row);
-                break;
             case "rename":
                 CloseViewed();
                 await RenameAsync(row);

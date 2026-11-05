@@ -65,7 +65,6 @@ public static class WorkInfo
         if (work.IsFavorite)
             rows.Add(new("お気に入り", "★"));
         Add(rows, "判定", row.Reason);
-        Add(rows, "前の名前", row.PreviousName ?? "");
         return rows;
     }
 

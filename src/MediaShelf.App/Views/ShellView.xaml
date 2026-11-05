@@ -138,13 +138,6 @@
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8AC;" />
                     </MenuItem.Icon>
                 </MenuItem>
-                <MenuItem Header="前の名前に戻す" CommandParameter="{Binding}" ToolTip="{Binding PreviousNameText}"
-                          Visibility="{Binding HasPreviousName, Converter={StaticResource BoolToVisibility}}"
-                          Command="{Binding PlacementTarget.Tag.RevertNameCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                    <MenuItem.Icon>
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7A7;" />
-                    </MenuItem.Icon>
-                </MenuItem>
                 <MenuItem Header="{Binding PlacementTarget.Tag.DeleteMenuText, RelativeSource={RelativeSource AncestorType=ContextMenu}}" InputGestureText="Delete" CommandParameter="{Binding}"
                           Command="{Binding PlacementTarget.Tag.DeleteCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
                     <MenuItem.Icon>
@@ -748,14 +741,10 @@
                               IsChecked="{Binding GroupBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:GroupBy.Kind}}" />
                     <MenuItem Header="フォルダー" Command="{Binding SetGroupByCommand}" CommandParameter="{x:Static svc:GroupBy.Folder}"
                               IsChecked="{Binding GroupBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:GroupBy.Folder}}" />
-                    <MenuItem Header="登録したフォルダー" Command="{Binding SetGroupByCommand}" CommandParameter="{x:Static svc:GroupBy.Root}"
-                              IsChecked="{Binding GroupBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:GroupBy.Root}}" />
                     <!-- グループの見せ方（v0.58.0）。「なし」はグループを無視して並べる -->
                     <Separator />
                     <MenuItem Header="見出しで分ける" Command="{Binding SetGroupDisplayCommand}" CommandParameter="{x:Static svc:GroupDisplay.Sections}"
                               IsChecked="{Binding GroupDisplay, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:GroupDisplay.Sections}}" />
-                    <MenuItem Header="見出しを畳んで並べる" Command="{Binding SetGroupDisplayCommand}" CommandParameter="{x:Static svc:GroupDisplay.Collapsed}"
-                              IsChecked="{Binding GroupDisplay, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:GroupDisplay.Collapsed}}" />
                     <MenuItem Header="フォルダーにまとめる" Command="{Binding SetGroupDisplayCommand}" CommandParameter="{x:Static svc:GroupDisplay.Folders}"
                               IsChecked="{Binding GroupDisplay, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:GroupDisplay.Folders}}" />
                 </MenuItem>
@@ -1285,7 +1274,7 @@
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
                                     <Grid.RowDefinitions>
-                                        <RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition />
+                                        <RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition />
                                     </Grid.RowDefinitions>
                                     <TextBlock Grid.Row="0" Text="作者" Visibility="{Binding Visibility, ElementName=PaneAuthor}" Foreground="{StaticResource MutedBrush}" />
                                     <TextBlock x:Name="PaneAuthor" Style="{StaticResource CollapseWhenEmpty}" Grid.Row="0" Grid.Column="1" Text="{Binding Author}" TextWrapping="Wrap" />
@@ -1301,15 +1290,6 @@
                                     <TextBlock x:Name="PaneTags" Style="{StaticResource CollapseWhenEmpty}" Grid.Row="4" Grid.Column="1" Text="{Binding TagsText}" TextWrapping="Wrap" Margin="0,4,0,0" />
                                     <TextBlock Grid.Row="5" Text="判定" Foreground="{StaticResource MutedBrush}" Margin="0,4,0,0" />
                                     <TextBlock Grid.Row="5" Grid.Column="1" Text="{Binding Reason}" TextWrapping="Wrap" Margin="0,4,0,0" />
-                                    <!-- 名前の履歴（v0.25.0）: アプリで名前を変えた作品だけ、最後に変える前の名前と「戻す」を出す -->
-                                    <TextBlock Grid.Row="6" Text="前の名前" Foreground="{StaticResource MutedBrush}" Margin="0,4,0,0"
-                                               Visibility="{Binding HasPreviousName, Converter={StaticResource BoolToVisibility}}" />
-                                    <DockPanel Grid.Row="6" Grid.Column="1" Margin="0,4,0,0" Visibility="{Binding HasPreviousName, Converter={StaticResource BoolToVisibility}}">
-                                        <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="8,2" VerticalAlignment="Top" Style="{StaticResource GhostButton}" Content="戻す"
-                                                ToolTip="前の名前に戻す（確認してから）" CommandParameter="{Binding}"
-                                                Command="{Binding DataContext.RevertNameCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
-                                        <TextBlock Text="{Binding PreviousName}" TextWrapping="Wrap" />
-                                    </DockPanel>
                                 </Grid>
                                 <TextBlock Margin="0,14,0,0" FontSize="12" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
                                            Text="Enter かダブルクリックで開く。K 残す・Del ごみ箱へ・1〜9 移動先・T タグ・R 年齢区分・→ 次へ" />
@@ -1376,7 +1356,6 @@
                                 <GridViewColumn Header="状態" Width="66" DisplayMemberBinding="{Binding StateLabel}" />
                                 <GridViewColumn Header="年齢区分" Width="130" DisplayMemberBinding="{Binding AgeLabel}" />
                                 <GridViewColumn Header="扱い" Width="55" DisplayMemberBinding="{Binding HandlingLabel}" />
-                                <GridViewColumn Header="判定根拠" Width="230" DisplayMemberBinding="{Binding Reason}" />
                             </GridView>
                         </ListView.View>
                     </ListView>

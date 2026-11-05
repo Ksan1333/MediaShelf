@@ -37,11 +37,11 @@ public sealed class SnapshotOptionsTests
     }
 
     [Fact]
-    public void ParsesHistory_AndTheRevertDialog()
+    public void ParsesHistory_AndTheRevertDialogIsGone()
     {
-        Assert.True(SnapshotOptions.TryParse(["--render-snapshot", "out.png", "--demo", "--history", "--dialog", "revert-name"], out var options, out _));
+        Assert.True(SnapshotOptions.TryParse(["--render-snapshot", "out.png", "--demo", "--history"], out var options, out _));
         Assert.True(options!.History);
-        Assert.Equal("revert-name", options.Dialog);
+        Assert.DoesNotContain("revert-name", SnapshotOptions.Dialogs); // v0.70.0 でなくした
     }
 
     [Fact]

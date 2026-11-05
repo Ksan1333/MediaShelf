@@ -9,9 +9,11 @@ namespace MediaShelf.App.Services;
 public enum CardSize { Small, Medium, Large }
 
 /// <summary>一覧のグループ化の基準。Auto は「おまかせ」（シリーズ・親フォルダー・ゲームの種類。AutoGrouping）。</summary>
+/// <remarks>Root（登録したフォルダー）は v0.70.0 でなくした。古い設定ファイルを読めるように値だけ残し、読み込み時に Auto へ置き換える。</remarks>
 public enum GroupBy { None, Kind, Folder, Root, Auto }
 
-/// <summary>グループの見せ方（v0.58.0）: 見出しで分ける・見出しを畳んで並べる・フォルダーにまとめる（入って中を見る）。</summary>
+/// <summary>グループの見せ方（v0.58.0）: 見出しで分ける・フォルダーにまとめる（入って中を見る）。</summary>
+/// <remarks>Collapsed（見出しを畳んで並べる）は v0.70.0 でなくした。値だけ残し、読み込み時に Sections へ置き換える。</remarks>
 public enum GroupDisplay { Sections, Collapsed, Folders }
 
 /// <summary>並べ替えの基準（§5.3。最終利用日はアプリ内で開けるようになってから）。</summary>
@@ -158,13 +160,25 @@ public sealed class ViewSettingsStore(string path)
                     ViewDefaultsVersion = ViewSettings.CurrentViewDefaultsVersion,
                 };
             }
-            return settings;
+            return WithoutRemovedViews(settings);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
             return new();
         }
     }
+
+    /// <summary>v0.70.0 でなくしたグループ「登録したフォルダー」・見せ方「見出しを畳んで並べる」を、残っている選択肢へ置き換える。</summary>
+    public static ViewSettings WithoutRemovedViews(ViewSettings settings) => settings with
+    {
+        GroupBy = Supported(settings.GroupBy),
+        GroupDisplay = Supported(settings.GroupDisplay),
+        MediaViews = settings.MediaViews?.ToDictionary(p => p.Key, p => p.Value with { GroupBy = Supported(p.Value.GroupBy), GroupDisplay = Supported(p.Value.GroupDisplay) }),
+    };
+
+    public static GroupBy Supported(GroupBy value) => value == GroupBy.Root ? GroupBy.Auto : value;
+
+    public static GroupDisplay Supported(GroupDisplay value) => value == GroupDisplay.Collapsed ? GroupDisplay.Sections : value;
 
     /// <summary>一時ファイルに書いてから置き換える（書き込み途中で壊さない）。失敗しても例外にしない。</summary>
     public void Save(ViewSettings settings)

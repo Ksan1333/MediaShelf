@@ -1310,15 +1310,6 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
 
     public int ClearTranslations() => store.ClearTranslations();
 
-    /// <summary>「前の名前に戻す」: 最後に変える前の名前へ、名前の変更と同じ手順で戻す（戻したことも履歴に残る）。失敗したら理由を返す。</summary>
-    public string? RevertName(WorkSummary work, IReadOnlyList<RootStatus> roots)
-    {
-        if (work.PreviousName is not { } previous)
-            return "名前を変えたことがありません";
-        var name = work.Unit == WorkUnit.File ? Path.GetFileNameWithoutExtension(previous) : previous;
-        return ApplyName(work, roots, name);
-    }
-
     /// <summary>ごみ箱へ移す計画。ごみ箱が使えないドライブでは理由を返す。</summary>
     public DeletePlan PlanDelete(WorkSummary work, IReadOnlyList<RootStatus> roots)
     {

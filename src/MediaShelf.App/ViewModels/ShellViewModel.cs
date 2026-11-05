@@ -75,7 +75,7 @@ public sealed partial class ShellViewModel : ObservableObject
     private readonly ViewSettingsStore? _settings;
     private readonly IClipboardService _clipboard;
     private readonly string? _dataDirectory;
-    /// <summary>既定（見出しで分ける＝開く、畳んで並べる＝畳む）から切り替えたグループの見出し。</summary>
+    /// <summary>見出しを押して畳んだグループ。</summary>
     private readonly HashSet<string> _toggledGroups = [];
     private IReadOnlyList<WorkSummary> _allWorks = [];
     private IReadOnlyList<RootStatus> _roots = [];
@@ -286,7 +286,6 @@ public sealed partial class ShellViewModel : ObservableObject
         GroupBy.Auto => "おまかせ",
         GroupBy.Kind => "種類",
         GroupBy.Folder => "フォルダー",
-        GroupBy.Root => "ルート",
         _ => "なし",
     };
 
@@ -551,7 +550,7 @@ public sealed partial class ShellViewModel : ObservableObject
     public partial string StatusText { get; set; }
 
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(AddRootCommand), nameof(RemoveRootCommand), nameof(RenameCommand), nameof(RevertNameCommand), nameof(DeleteCommand))]
+    [NotifyCanExecuteChangedFor(nameof(AddRootCommand), nameof(RemoveRootCommand), nameof(RenameCommand), nameof(DeleteCommand))]
     public partial bool IsScanning { get; private set; }
 
     public bool IsEmpty => Items.Count == 0;
@@ -847,7 +846,6 @@ public sealed partial class ShellViewModel : ObservableObject
                 row.GroupLabel = _effectiveGroupBy switch
                 {
                     GroupBy.Kind => row.KindLabel,
-                    GroupBy.Root => row.RootName,
                     GroupBy.Folder => row.LocationLabel,
                     _ => "",
                 };
@@ -1241,7 +1239,7 @@ public sealed partial class ShellViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void SetGroupBy(GroupBy groupBy) => GroupBy = groupBy;
+    private void SetGroupBy(GroupBy groupBy) => GroupBy = ViewSettingsStore.Supported(groupBy);
 
     /// <summary>グループ見出しのクリックで折りたたむ／開く。</summary>
     [RelayCommand]
@@ -1488,46 +1486,6 @@ public sealed partial class ShellViewModel : ObservableObject
             return plan.IsValid ? _library.Rename(work, plan) : plan.Error;
         });
         StatusText = error ?? $"名前を「{name}」に変更しました";
-        await ReloadAsync();
-        SelectedWork = Works.FirstOrDefault(w => w.Work.Id == work.Id);
-        if (error is null)
-            await ProcessBackupsAsync();
-    }
-
-    /// <summary>
-    /// 右クリック・詳細の「前の名前に戻す」（v0.25.0）。アプリで最後に変える前の名前へ、名前の変更と同じ手順で戻す。
-    /// 計画を見せて確認してから行う。戻したことも履歴に残る（もう一度押すと戻す前の名前になる）。
-    /// </summary>
-    [RelayCommand(CanExecute = nameof(CanEditFiles))]
-    private async Task RevertNameAsync(WorkRow? row)
-    {
-        row ??= SelectedWork;
-        if (row is null)
-            return;
-        if (row.Work.PreviousName is not { } previous)
-        {
-            StatusText = $"「{row.Title}」はアプリで名前を変えたことがありません";
-            return;
-        }
-        if (row.Work.IsKept)
-        {
-            StatusText = $"「{row.Title}」は保管フォルダーの作品なので、名前を変更しません";
-            return;
-        }
-        var work = row.Work;
-        var roots = _roots;
-        var plan = _library.PlanRename(work, roots, work.Unit == WorkUnit.File ? Path.GetFileNameWithoutExtension(previous) : previous);
-        if (!plan.IsValid)
-        {
-            StatusText = $"「{row.Title}」を前の名前に戻せません: {plan.Error}";
-            return;
-        }
-        if (!_dialogs.Confirm("前の名前に戻す", $"「{Path.GetFileName(work.SourcePath)}」を前の名前「{previous}」に戻します。",
-                [.. plan.Moves.Select(m => $"{Path.GetFileName(m.From)}  →  {Path.GetFileName(m.To)}")], "戻す"))
-            return;
-
-        var error = await Task.Run(() => _library.RevertName(work, roots));
-        StatusText = error ?? $"前の名前「{previous}」に戻しました";
         await ReloadAsync();
         SelectedWork = Works.FirstOrDefault(w => w.Work.Id == work.Id);
         if (error is null)

@@ -131,12 +131,6 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
     public MediaKind Kind => Work.Kind;
     public override string KindLabel => NamingTemplates.IsMusicTrack(Work) ? "音楽" : KindLabels.For(Work.Kind);
 
-    /// <summary>アプリで最後に名前を変える前の名前（v0.25.0。変えたことがなければ null）。</summary>
-    public string? PreviousName => Work.PreviousName;
-
-    public bool HasPreviousName => Work.PreviousName is not null;
-
-    public string PreviousNameText => Work.PreviousName is { } previous ? $"前の名前: {previous}" : "";
     public string UnitLabel => Work.Unit switch { WorkUnit.Folder => "フォルダー", WorkUnit.Group => "ファイルの束", _ => "ファイル" };
     public string RootName { get; } = rootName;
     public override string SizeText => FormatSize(Work.SizeBytes);

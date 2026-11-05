@@ -212,11 +212,11 @@ public sealed class GalleryViewTests : IDisposable
         shell.ShowListCommand.Execute(null);
         Assert.Empty(((ListCollectionView)shell.ListItems!).GroupDescriptions);
 
-        shell.GroupBy = GroupBy.Root;
+        shell.GroupBy = GroupBy.Kind;
 
         var list = (ListCollectionView)shell.ListItems!;
         Assert.Equal(shell.Works.Count, list.Count);
-        Assert.Single(list.Groups!);
+        Assert.Equal(shell.Works.Select(w => w.KindLabel).Distinct().Count(), list.Groups!.Count);
     }
 
     [Fact]

@@ -308,39 +308,24 @@ public sealed class NamingTests : IDisposable
     }
 
     [Fact]
-    public async Task NameHistory_IsKept_AndTheOldNameCanBeRestored()
+    public void NameHistory_IsStillRecorded_WhenRenamed()
     {
+        // v0.70.0: 「前の名前に戻す」はなくしたが、名前を変えた記録は DB に残す（画面には出さない）
         var work = _library.ListWorks().Single(w => w.SourcePath == @"10_video\星見サークル; 夜明けの記録.mp4");
-        Assert.Null(work.PreviousName);
         Assert.Null(_library.ApplyName(work, _library.GetRoots(), "星見サークル - 夜明けの記録"));
 
         var renamed = _library.ListWorks().Single(w => w.Id == work.Id);
         Assert.Equal("星見サークル; 夜明けの記録.mp4", renamed.PreviousName);
         Assert.Equal("星見サークル - 夜明けの記録.mp4", Assert.Single(_library.GetNameHistory(renamed)).NewName);
-
-        var dialogs = new Dialogs();
-        var shell = TestShell.Flat(new ShellViewModel(_library, new Opener(), dialogs));
-        shell.Reload();
-        var row = shell.Works.Single(w => w.Work.Id == work.Id);
-        Assert.True(row.HasPreviousName);
-        await shell.RevertNameCommand.ExecuteAsync(row);
-
-        Assert.Equal(1, dialogs.Confirmed);
-        Assert.True(File.Exists(Full(@"10_video\星見サークル; 夜明けの記録.mp4")));
-        Assert.True(File.Exists(Full(@"10_video\星見サークル; 夜明けの記録.ja.srt"))); // 付属ファイルも戻す
-        Assert.False(File.Exists(Full(@"10_video\星見サークル - 夜明けの記録.mp4")));
-        var reverted = _library.ListWorks().Single(w => w.Id == work.Id);
-        Assert.Equal(2, _library.GetNameHistory(reverted).Count);
-        Assert.Equal("星見サークル - 夜明けの記録.mp4", reverted.PreviousName); // もう一度押すと戻す前の名前になる
         Assert.Contains(_journal.ReadAll(), e => e.Operation == "rename" && e.State == "done");
     }
 
     [Fact]
-    public void RevertName_WithoutHistory_SaysSo()
+    public void RevertName_IsGone()
     {
-        var work = _library.ListWorks().Single(w => w.SourcePath == @"10_video\星見サークル; 夜明けの記録.mp4");
-
-        Assert.Equal("名前を変えたことがありません", _library.RevertName(work, _library.GetRoots()));
+        Assert.Null(typeof(ShellViewModel).GetProperty("RevertNameCommand"));
+        Assert.Null(typeof(LibraryService).GetMethod("RevertName"));
+        Assert.Null(typeof(WorkRow).GetProperty("PreviousName"));
     }
 
     private sealed class Opener : IFileOpener

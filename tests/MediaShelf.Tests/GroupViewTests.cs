@@ -128,22 +128,38 @@ public sealed class GroupViewTests : IDisposable
     }
 
     [Fact]
-    public void CollapsedDisplay_StartsWithEveryGroupClosed_AndOpensOnClick()
+    public void RemovedChoices_AreReplacedWhenLoadingOldSettings()
+    {
+        // v0.70.0: 「登録したフォルダー」と「見出しを畳んで並べる」をなくした。古い設定ファイルは読めて、残っている選択肢になる
+        var path = Path.Combine(Path.GetTempPath(), "mediashelf-test-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            File.WriteAllText(path, """
+                { "GroupingVersion": 1, "ViewDefaultsVersion": 1, "GroupBy": "Root", "GroupDisplay": "Collapsed", "CardSize": "Large",
+                  "MediaViews": { "動画": { "CardSize": "Small", "IsGridView": true, "SortBy": "Name", "SortDescending": false, "GroupBy": "Root", "GroupDisplay": "Collapsed" } } }
+                """);
+            var settings = new ViewSettingsStore(path).Load();
+            Assert.Equal(GroupBy.Auto, settings.GroupBy);
+            Assert.Equal(GroupDisplay.Sections, settings.GroupDisplay);
+            Assert.Equal(GroupBy.Auto, settings.MediaViews!["動画"].GroupBy);
+            Assert.Equal(GroupDisplay.Sections, settings.MediaViews["動画"].GroupDisplay);
+            Assert.Equal(CardSize.Large, settings.CardSize); // ほかの設定は消えない
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void RemovedChoices_CannotBePicked()
     {
         Demo();
         var shell = Shell();
-        shell.GroupBy = GroupBy.Kind;
-
-        shell.GroupDisplay = GroupDisplay.Collapsed;
-
-        var headers = shell.Rows.OfType<GroupHeaderRow>().ToList();
-        Assert.All(headers, h => Assert.True(h.IsCollapsed));
-        Assert.Empty(shell.Rows.OfType<CardRow>());
-        Assert.Equal(shell.Works.Count, headers.Sum(h => h.Count));
-
-        shell.ToggleGroupCommand.Execute(headers[0]);
-        Assert.False(shell.Rows.OfType<GroupHeaderRow>().First().IsCollapsed);
-        Assert.All(shell.Rows.OfType<CardRow>().SelectMany(r => r.Items), w => Assert.Equal(headers[0].Label, w.KindLabel));
+        shell.SetGroupByCommand.Execute(GroupBy.Root);
+        Assert.Equal(GroupBy.Auto, shell.GroupBy);
+        shell.SetGroupDisplayCommand.Execute(GroupDisplay.Collapsed);
+        Assert.Equal(GroupDisplay.Sections, shell.GroupDisplay);
     }
 
     [Fact]
@@ -272,8 +288,12 @@ public sealed class GroupViewTests : IDisposable
     public void Xaml_OffersTheDisplayStyles_AndLoadsMoreOnScroll()
     {
         var xaml = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "MediaShelf.App", "Views", "ShellView.xaml"));
-        foreach (var display in new[] { "Sections", "Collapsed", "Folders" })
+        foreach (var display in new[] { "Sections", "Folders" })
             Assert.Contains($"CommandParameter=\"{{x:Static svc:GroupDisplay.{display}}}\"", xaml);
+        Assert.DoesNotContain("GroupDisplay.Collapsed", xaml); // v0.70.0 でなくした
+        Assert.DoesNotContain("GroupBy.Root", xaml);
+        Assert.DoesNotContain("Header=\"判定根拠\"", xaml);
+        Assert.DoesNotContain("前の名前", xaml);
         Assert.Contains("DataType=\"{x:Type vm:GroupCard}\"", xaml);
         Assert.Contains("DataType=\"{x:Type vm:MoreRow}\"", xaml);
         Assert.Equal(2, xaml.Split("ScrollViewer.ScrollChanged=\"OnGalleryScrollChanged\"").Length - 1); // カードとリスト
