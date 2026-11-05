@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MediaShelf.App.Services;
 using MediaShelf.Core.Catalog;
+using MediaShelf.Organizing;
 
 namespace MediaShelf.App.ViewModels;
 
@@ -212,6 +213,118 @@ public sealed partial class ShellViewModel
         }
         if (IsPlanPage || IsSettingsPage)
             await LoadBackupsAsync();
+    }
+
+    /// <summary>確認の画面に出す、1 つの種類の行の上限（多いと読めないので、残りは件数だけ）。</summary>
+    private const int SyncListLimit = 40;
+
+    /// <summary>整理の画面「写し先をすべて揃える…」（v0.75.0）。</summary>
+    [RelayCommand]
+    private Task SyncAllBackupsAsync() => SyncBackupsAsync(_library.GetBackupPairs());
+
+    /// <summary>
+    /// 写し先を写す元と同じ構成にする（v0.75.0。2026-11-05 ユーザー希望「バックアップを実行して同じファイル構成にできるように」）。
+    /// 待っている反映を先に行い → 比べて（裏で）→ 確認の画面 → 写す・削除予定にする。中身が違うものは写さずに知らせる。
+    /// </summary>
+    public async Task SyncBackupsAsync(IReadOnlyList<BackupPair> pairs)
+    {
+        if (pairs.Count == 0)
+        {
+            StatusText = "写し先がありません。設定の「メディア」の歯車 →「フォルダー」の「写し先…」で選べます";
+            return;
+        }
+        if (_backupRunning)
+        {
+            StatusText = "バックアップの反映中です。終わってからもう一度押してください";
+            return;
+        }
+        await ProcessBackupsAsync();
+        _backupRunning = true;
+        try
+        {
+            StatusText = "写す元と写し先を比べています…";
+            var roots = _library.GetRoots();
+            var names = roots.ToDictionary(r => r.Root.Id, r => r.Root.DisplayName);
+            string Place(BackupPair pair) => (names.TryGetValue(pair.RootId, out var name) ? name : "（削除したルート）")
+                + (pair.SourcePath.Length > 0 ? "\\" + pair.SourcePath : "（全体）");
+            var previews = await System.Threading.Tasks.Task.Run(() => pairs.Select(p => _library.PlanBackupSync(p, roots)).ToList());
+
+            var ready = previews.Where(p => p.Plan is not null).ToList();
+            var details = new List<string>();
+            foreach (var preview in previews)
+            {
+                if (preview.Plan is not { } plan)
+                {
+                    details.Add($"■ {Place(preview.Pair)}: 揃えられません（{preview.Error}）");
+                    continue;
+                }
+                details.Add($"■ {Place(preview.Pair)} → {preview.BackupFolder}");
+                details.Add($"　写す {plan.CopyFiles:N0} 件（{MoveExecutor.FormatBytes(plan.CopyBytes)}）・"
+                    + $"削除予定 {plan.ExtraFiles:N0} 件・中身が違う {plan.Different.Count:N0} 件・同じ {plan.SameFiles:N0} 件");
+                if (preview.FreeBytes is { } free && free < plan.CopyBytes)
+                    details.Add($"　× 写し先の空きが足りません（空き {MoveExecutor.FormatBytes(free)}）。入りきらないものは写せません");
+                AddLines(details, plan.Copies.Select(c => $"　＋ {c.Path}{(c.IsDirectory ? $"\\（フォルダーごと {c.Files:N0} 件）" : "")}"));
+                AddLines(details, plan.Extras.Select(e => $"　－ {e.Path}{(e.IsDirectory ? $"\\（{e.Files:N0} 件）" : "")}　… 写し先にだけある → {BackupDeleteAfterDays} 日後にごみ箱へ"));
+                AddLines(details, plan.Different.Select(d => $"　≠ {d}　… 大きさか更新日時が違う → 写しません"));
+                AddLines(details, plan.Unreadable.Select(u => $"　？ {u}　… 読めないので比べていません"));
+            }
+
+            if (ready.All(p => p.Plan!.IsInSync))
+            {
+                var differentCount = ready.Sum(p => p.Plan!.Different.Count);
+                StatusText = ready.Count == 0
+                    ? "写し先を揃えられませんでした（" + string.Join("・", previews.Select(p => p.Error).Distinct()) + "）"
+                    : differentCount == 0
+                    ? "写し先は写す元と同じ構成です"
+                    : $"写し先は揃っています。ただし中身が違うファイルが {differentCount:N0} 件あります（写していません）";
+                if (differentCount > 0 || ready.Count < previews.Count)
+                    _dialogs.Confirm("写し先を揃える", "写すもの・消すものはありません。", details, "閉じる");
+                return;
+            }
+            if (!_dialogs.Confirm("写し先を揃える",
+                    "写し先を写す元と同じ構成にします。足りないものはコピーして照合してから置きます（上書きしません）。"
+                    + $"写し先にだけあるものは削除予定にし、{BackupDeleteAfterDays} 日後にごみ箱へ移します（整理の画面で取り消せます）。"
+                    + "中身が違うものは写しません。",
+                    details, "揃える"))
+            {
+                StatusText = "写し先を揃えるのをやめました";
+                return;
+            }
+
+            int copied = 0, failed = 0, scheduled = 0;
+            var errors = new List<string>();
+            var total = ready.Sum(p => p.Plan!.Copies.Count);
+            var finished = 0;
+            foreach (var preview in ready)
+            {
+                var offset = finished;
+                var progress = new Progress<int>(n => StatusText = $"写し先へ写しています… {offset + n:N0} / {total:N0}");
+                var result = await System.Threading.Tasks.Task.Run(() => _library.RunBackupSync(preview, progress));
+                finished += preview.Plan!.Copies.Count;
+                copied += result.Copied;
+                failed += result.Failed;
+                scheduled += result.Scheduled;
+                errors.AddRange(result.Errors);
+            }
+            var different = ready.Sum(p => p.Plan!.Different.Count);
+            StatusText = $"写し先を揃えました: 写した {copied:N0} 件・削除予定 {scheduled:N0} 件"
+                + (different > 0 ? $"・中身が違うので写さなかった {different:N0} 件" : "")
+                + (failed > 0 ? $"・写せなかった {failed:N0} 件（{errors.FirstOrDefault()}）" : "");
+        }
+        finally
+        {
+            _backupRunning = false;
+        }
+        if (IsPlanPage || IsSettingsPage)
+            await LoadBackupsAsync();
+    }
+
+    private static void AddLines(List<string> details, IEnumerable<string> lines)
+    {
+        var list = lines.ToList();
+        details.AddRange(list.Take(SyncListLimit));
+        if (list.Count > SyncListLimit)
+            details.Add($"　… ほか {list.Count - SyncListLimit:N0} 件");
     }
 
     /// <summary>整理の画面: 失敗した反映を一覧から外す（バックアップ側は手で直したとき）。</summary>

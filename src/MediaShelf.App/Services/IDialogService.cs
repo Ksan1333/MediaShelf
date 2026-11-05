@@ -55,6 +55,9 @@ public interface IDialogService
     /// <summary>ガイド 7 章「観る・聴く・読む・遊ぶ」の練習（v0.49.0）。閉じるまで待つ。</summary>
     void ShowOpenPractice(OpenPracticeViewModel practice) { }
 
+    /// <summary>ガイド「作品のまとめ方」「一覧のグループ」の練習（v0.75.0）。閉じるまで待つ。</summary>
+    void ShowGroupingPractice(GroupingPracticeViewModel practice) { }
+
 
     /// <summary>
     /// メディアの編集（v0.54.0 名前とアイコン、v0.55.0 開き方・対象フォルダー・拡張子・まとめ方）。defaults があれば「既定に戻す」を出す。
@@ -74,7 +77,8 @@ public interface IDialogService
 public sealed record MediaEditRequest(string Name, string Icon, MediaShelf.Core.Model.MediaKind OpenAs = MediaShelf.Core.Model.MediaKind.Image,
     IReadOnlyList<string>? Extensions = null, IReadOnlyList<MediaShelf.Core.Model.MediaFolder>? Folders = null,
     MediaShelf.Core.Catalog.FolderGrouping? Grouping = null, bool ReadAiPrompt = false,
-    IReadOnlyDictionary<MediaShelf.Core.Model.MediaFolder, string?>? Backups = null);
+    IReadOnlyDictionary<MediaShelf.Core.Model.MediaFolder, string?>? Backups = null,
+    IReadOnlyList<MediaShelf.Core.Model.MediaFolder>? SyncBackups = null);
 // Backups（v0.63.0）: 変えた対象フォルダーの写し先（バックアップ先のフルパス。null は外す）。変えていないフォルダーは入れない。
 // v0.64.0 の View（一覧の表示）は v0.65.0 でなくした（右クリックで変えるとメディアごとに覚える）。
 
@@ -143,6 +147,9 @@ public sealed class WpfDialogService : IDialogService
 
     public void ShowOpenPractice(OpenPracticeViewModel practice) =>
         new OpenPracticeWindow(practice) { Owner = Application.Current?.MainWindow }.ShowDialog();
+
+    public void ShowGroupingPractice(GroupingPracticeViewModel practice) =>
+        new GroupingPracticeWindow(practice) { Owner = Application.Current?.MainWindow }.ShowDialog();
 
     public MediaEditRequest? EditMedia(string heading, MediaEditRequest initial, MediaEditRequest? defaults, Func<MediaEditRequest, string?> validate,
         MediaEditOptions? options = null)

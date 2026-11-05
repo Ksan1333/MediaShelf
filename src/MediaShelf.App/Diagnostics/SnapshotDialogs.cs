@@ -29,7 +29,8 @@ internal sealed class SnapshotDialogs(string? renameTo) : IDialogService
 
     public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText)
     {
-        Captured = new ConfirmDialog(heading, message, details, confirmText);
+        // v0.75.0: 写し先を揃える確認の一時フォルダー（ユーザー名を含む）を架空のドライブにする
+        Captured = new ConfirmDialog(heading, message, details.Select(MaskBackupPath).ToList(), confirmText);
         return false;
     }
 
@@ -92,6 +93,15 @@ internal sealed class SnapshotDialogs(string? renameTo) : IDialogService
         Captured = new OpenPracticeWindow(practice);
     }
 
+    /// <summary>まとめ方の練習（v0.75.0）の書き出しで、開く前に進めておく操作。</summary>
+    public Action<GroupingPracticeViewModel>? PrepareGroupingPractice { get; init; }
+
+    public void ShowGroupingPractice(GroupingPracticeViewModel practice)
+    {
+        PrepareGroupingPractice?.Invoke(practice);
+        Captured = new GroupingPracticeWindow(practice);
+    }
+
     public MediaEditRequest? EditMedia(string heading, MediaEditRequest initial, MediaEditRequest? defaults, Func<MediaEditRequest, string?> validate,
         MediaEditOptions? options = null)
     {
@@ -103,7 +113,7 @@ internal sealed class SnapshotDialogs(string? renameTo) : IDialogService
     }
 
     private static string MaskBackupPath(string text) =>
-        System.Text.RegularExpressions.Regex.Replace(text, @"[A-Za-z]:\\[^（」]*?\\backup(-video)?\\", @"D:\");
+        System.Text.RegularExpressions.Regex.Replace(text, @"[A-Za-z]:\\[^（」\s]*?\\backup(-video)?\\", @"D:\");
 
     /// <summary>
     /// ウィンドウの中身を取り出し、ウィンドウの背景・文字の設定を引き継いだ枠に入れて描く。

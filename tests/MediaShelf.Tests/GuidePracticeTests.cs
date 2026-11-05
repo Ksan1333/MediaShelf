@@ -240,7 +240,7 @@ public sealed class GuidePracticeTests
         var chapters = GuideDocument.Load(null);
         // v0.45.0: 章ごとに別の練習（同じ練習を何度も開かない）
         var withPractice = chapters.SelectMany(c => c.Blocks.Where(b => b.Kind == GuideBlockKind.Practice).Select(b => (c.Title, b.Target))).ToList();
-        Assert.Equal([("フォルダーと名前", "構成"), ("開く", "開く"), ("受信箱", "受信箱"), ("整理の画面", "整理"), ("保管とバックアップ", "保管")], withPractice); // v0.57.1: 部ごとに並べ替えた
+        Assert.Equal([("フォルダーと名前", "構成"), ("作品のまとめ方", "まとめ方"), ("一覧のグループ", "まとめ方"), ("開く", "開く"), ("受信箱", "受信箱"), ("整理の画面", "整理"), ("保管とバックアップ", "保管")], withPractice); // v0.57.1: 部ごとに並べ替えた
         Assert.Equal("画面で試す", Assert.Single(GuideDocument.Parse("# 章\n[試す]")).Blocks.Single().Text);
 
         using var temp = new TempDirectory();

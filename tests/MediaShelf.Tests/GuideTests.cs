@@ -103,8 +103,8 @@ public sealed class GuideTests : IDisposable
         // 「作品のまとめ方」と「一覧のグループ」を別の章で説明する
         Assert.Contains(chapters, c => c.Title == "作品のまとめ方");
         Assert.Contains(chapters, c => c.Title == "一覧のグループ");
-        // 練習のボタンは 5 つ（章ごとに別。v0.45.0）
-        Assert.Equal(["構成", "開く", "受信箱", "整理", "保管"], blocks.Where(b => b.Kind == GuideBlockKind.Practice).Select(b => b.Target));
+        // 練習のボタン（章ごとに別。v0.45.0。v0.75.0 でまとめ方とグループの練習を足した）
+        Assert.Equal(["構成", "まとめ方", "まとめ方", "開く", "受信箱", "整理", "保管"], blocks.Where(b => b.Kind == GuideBlockKind.Practice).Select(b => b.Target));
     }
 
     [Fact]

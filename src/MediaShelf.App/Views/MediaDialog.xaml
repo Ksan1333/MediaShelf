@@ -199,6 +199,10 @@
                                         <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="写しを外す" Click="OnRemoveBackup" Tag="{Binding Folder}"
                                                 Margin="6,0,0,0" ToolTip="写し先の登録だけを外す（写し先のファイルには触れない）"
                                                 Visibility="{Binding HasOwnBackup, Converter={StaticResource BoolToVisibility}}" />
+                                        <!-- v0.75.0: 決めたあとに写し先を元と同じ構成にする -->
+                                        <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="{Binding SyncText}" Click="OnSyncBackup" Tag="{Binding Folder}"
+                                                Margin="6,0,0,0" ToolTip="決めたあとで、写し先を元と同じ構成にする（足りないものを写し、写し先にだけあるものは削除予定。中身を確かめてから）"
+                                                Visibility="{Binding HasOwnBackup, Converter={StaticResource BoolToVisibility}}" />
                                         <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="写し先…" Click="OnPickBackup" Tag="{Binding Folder}"
                                                 ToolTip="同じ構成で写しを置くフォルダー（別のドライブなど）を選ぶ" />
                                         <TextBlock Text="{Binding BackupText}" FontSize="12" Foreground="{StaticResource SubtleTextBrush}" VerticalAlignment="Center"

@@ -43,6 +43,12 @@ public sealed record RegisterFolderResult(RootRecord? Root, string RelativePath,
 /// <summary>バックアップ側への反映の結果（済んだ・待っている・失敗した反映の数と、バックアップ側で消した数）。</summary>
 public sealed record BackupRunResult(int Done, int Waiting, int Failed, int Deleted);
 
+/// <summary>写し先を揃える計画（v0.75.0）。Error があれば揃えられない（未接続など）。</summary>
+public sealed record BackupSyncPreview(BackupPair Pair, string? SourceFolder, string? BackupFolder, string? Error, BackupSyncPlan? Plan, long? FreeBytes);
+
+/// <summary>写し先を揃えた結果（写したファイルの数・写せなかった数・削除予定にした数）。</summary>
+public sealed record BackupSyncResult(int Copied, int Failed, int Scheduled, IReadOnlyList<string> Errors);
+
 /// <summary>再生する 1 つのファイル。Title は作品の中での名前（フォルダーの作品では「mp3 / 01 はじまり」など）。</summary>
 public sealed record PlaylistItem(string Path, string Title)
 {
@@ -1153,6 +1159,86 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
             recycleError = "ごみ箱へ移せませんでした";
         journal.Append(new JournalEntry(id, UtcNow(), "backup-recycle", recycleError is null ? "done" : "failed", moves, recycleError));
         return recycleError is null ? ("done", null) : ("failed", recycleError);
+    }
+
+    /// <summary>
+    /// 写し先を同じ構成にする計画（v0.75.0。2026-11-05 ユーザー決定: 写し先にだけあるものは削除予定〔N 日後〕、中身が違うものは写さずに知らせる）。
+    /// ファイルは変えない。中に別の写し先を持つフォルダーは、そちらに任せて比べない。
+    /// </summary>
+    public BackupSyncPreview PlanBackupSync(BackupPair pair, IReadOnlyList<RootStatus> roots, CancellationToken cancellationToken = default)
+    {
+        if (roots.FirstOrDefault(r => r.Root.Id == pair.RootId) is not { State: RootState.Online, CurrentPath: { } rootPath })
+            return new BackupSyncPreview(pair, null, null, "写す元のドライブが接続されていません", null, null);
+        var source = pair.SourcePath.Length == 0 ? rootPath : Path.Combine(rootPath, pair.SourcePath);
+        if (!Directory.Exists(source))
+            return new BackupSyncPreview(pair, source, null, "写す元のフォルダーが見つかりません", null, null);
+        var (backup, reason) = BackupFolderOf(pair);
+        if (backup is null)
+            return new BackupSyncPreview(pair, source, null, reason, null, null);
+        var sourceKey = CatalogStore.PathKey(pair.SourcePath);
+        var excluded = store.GetBackupPairs()
+            .Where(p => p.RootId == pair.RootId && CatalogStore.PathKey(p.SourcePath) != sourceKey
+                        && IsSameOrUnder(CatalogStore.PathKey(p.SourcePath), sourceKey))
+            .Select(p => PathInPair(pair, p.SourcePath))
+            .ToList();
+        var plan = BackupSync.Plan(source, backup, excluded, cancellationToken);
+        // もう削除予定にしてあるものは、数えなおさない
+        var pending = store.GetPendingBackupDeletions()
+            .Where(d => d.RootId == pair.RootId)
+            .Select(d => CatalogStore.PathKey(d.RelativePath))
+            .ToHashSet();
+        plan = plan with { Extras = plan.Extras.Where(e => !pending.Contains(CatalogStore.PathKey(RootPathInPair(pair, e.Path)))).ToList() };
+        return new BackupSyncPreview(pair, source, backup, null, plan, MoveEnvironment.FreeSpace(backup));
+    }
+
+    /// <summary>
+    /// 計画どおりに揃える: 足りないものをコピー＋照合で写し（上書きしない）、写し先にだけあるものを削除予定にする。
+    /// 元にまたあるものの削除予定は取り消す（消したあとで戻したものを、写し先から消さない）。
+    /// </summary>
+    public BackupSyncResult RunBackupSync(BackupSyncPreview preview, IProgress<int>? progress = null, CancellationToken cancellationToken = default)
+    {
+        if (journal is null || preview.Plan is not { } plan || preview.SourceFolder is not { } source || preview.BackupFolder is not { } backup)
+            return new BackupSyncResult(0, 0, 0, [preview.Error ?? "揃えられません"]);
+        var pair = preview.Pair;
+        var executor = new MoveExecutor(journal, MoveEnvironment) { AfterFileCopied = AfterFileCopied };
+        int copied = 0, failed = 0, done = 0;
+        var errors = new List<string>();
+        foreach (var copy in plan.Copies)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var result = executor.Copy([new PlannedMove(Path.Combine(source, copy.Path), Path.Combine(backup, copy.Path))],
+                cancellationToken: cancellationToken);
+            if (result.Succeeded)
+                copied += copy.Files;
+            else
+            {
+                failed += copy.Files;
+                errors.Add($"{copy.Path}: {result.Error}");
+            }
+            progress?.Report(++done);
+        }
+
+        var now = UtcNow();
+        var pairs = store.GetBackupPairs();
+        var pairKey = (pair.RootId, CatalogStore.PathKey(pair.SourcePath));
+        foreach (var deletion in store.GetPendingBackupDeletions().Where(d => d.RootId == pair.RootId
+                     && PairFor(pairs, pair.RootId, d.RelativePath) is { } owner && (owner.RootId, CatalogStore.PathKey(owner.SourcePath)) == pairKey))
+        {
+            var path = Path.Combine(source, PathInPair(pair, deletion.RelativePath));
+            if (IsSafeRelative(deletion.RelativePath) && (File.Exists(path) || Directory.Exists(path)))
+                store.SetBackupDeletionState(deletion.Id, "cancelled", "元にあるので取り消しました（写し先を揃えたとき）", now);
+        }
+        var extras = plan.Extras.Select(e => RootPathInPair(pair, e.Path)).ToList();
+        if (extras.Count > 0)
+            store.AddPendingBackupDeletions(pair.RootId, extras, now, now.AddDays(BackupDeleteAfterDays));
+        return new BackupSyncResult(copied, failed, extras.Count, errors);
+    }
+
+    /// <summary>写し先の中のパスを、登録の中のパス（ルートからの相対パス）に戻す。</summary>
+    private static string RootPathInPair(BackupPair pair, string pathInPair)
+    {
+        var sourcePath = pair.SourcePath.Replace('/', '\\').Trim('\\');
+        return sourcePath.Length == 0 ? pathInPair : sourcePath + "\\" + pathInPair;
     }
 
     /// <summary>ルートからの相対パスとして安全か（空・絶対パス・「..」はバックアップ先の外やルートそのものを指すので扱わない）。</summary>

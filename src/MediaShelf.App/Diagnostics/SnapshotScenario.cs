@@ -121,6 +121,14 @@ public static class SnapshotScenario
                         File.WriteAllText(Path.Combine(backup, @"40_voice\単体\架空の朗読 完全版.mp3"), "バックアップ側にだけある別のもの");
                         Rename("架空の朗読", "架空の朗読 完全版");
                         library.ProcessBackups(library.GetRoots());
+                        // v0.75.0: 写し先を揃える見本: 写し先に足りないもの・写し先にだけあるもの・中身が違うもの
+                        if (options.Dialog == "backup-sync")
+                        {
+                            File.WriteAllText(Path.Combine(root, @"10_video\架空の新しい動画.mp4"), "架空");
+                            Directory.CreateDirectory(Path.Combine(backup, "古いフォルダー"));
+                            File.WriteAllText(Path.Combine(backup, @"古いフォルダー\架空の古い画像.png"), "架空");
+                            File.AppendAllText(Path.Combine(backup, @"10_video\星見サークル; 夜明けの記録.ja.srt"), "違う中身");
+                        }
                         // 削除予定の見本: 一時フォルダーの架空の作品を消すと、バックアップ側のコピーが 7 日後の削除予定に入る
                         var broken = library.ListWorks().First(w => w.SourcePath.EndsWith("壊れた.zip", StringComparison.Ordinal));
                         if (library.PermanentDelete(broken, library.PlanPermanentDelete(broken, library.GetRoots())) is { } deleteError)
@@ -203,7 +211,12 @@ public static class SnapshotScenario
                 "practice-done" => new SnapshotDialogs(null) { PreparePractice = PracticeAllSteps }, // 受信箱の練習を 4 段とも済ませた見本（v0.43.0。v0.45.0 から章ごと）
                 "plan-practice-stopped" => new SnapshotDialogs(null) { PreparePlanPractice = p => { foreach (var key in new[] { 1, 2, 3 }) p.PlanCommand.Execute(key); } }, // 3 件を積み、1 件が止められた見本
                 "plan-practice-done" => new SnapshotDialogs(null) { PreparePlanPractice = PlanPracticeAllSteps }, // 整理の練習を 3 段とも済ませた見本（v0.45.0）
-                "open-practice" => new SnapshotDialogs(null),
+                "open-practice" or "grouping-practice" or "backup-sync" => new SnapshotDialogs(null),
+                // v0.75.0: まとめ方の練習で、番号・拡張子・形式を付けて「いちばん上のフォルダー」で並べた見本
+                "grouping-practice-top" => new SnapshotDialogs(null)
+                {
+                    PrepareGroupingPractice = p => { p.Numbered = true; p.Siblings = true; p.FanFormat = true; p.Group = p.GroupChoices.Single(c => c.Value == GroupBy.TopFolder); },
+                },
                 "open-practice-video" => new SnapshotDialogs(null) { PrepareOpenPractice = p => { p.OpenCommand.Execute(p.Works[0]); p.Tick(30); p.SeekForwardCommand.Execute(null); } }, // 動画を開いて 10 秒進めた見本（v0.49.0）
                 "open-practice-audio" => new SnapshotDialogs(null) { PrepareOpenPractice = p => { p.OpenCommand.Execute(p.Works[1]); p.SelectedVersion = "wav"; p.PlayTrackCommand.Execute(p.Tracks[1]); } },
                 "open-practice-manga" => new SnapshotDialogs(null) { PrepareOpenPractice = p => { p.OpenCommand.Execute(p.Works[2]); for (var i = 0; i < 4; i++) p.NextPageCommand.Execute(null); p.ToggleBookmarkCommand.Execute(null); } },
@@ -545,6 +558,8 @@ public static class SnapshotScenario
             "ai-prompt" => ShowSampleAiPrompt(dialogs),
             "plan-practice" or "plan-practice-stopped" or "plan-practice-done" => Run(shell.OpenPracticeCommand, "整理"),
             "open-practice" or "open-practice-video" or "open-practice-audio" or "open-practice-manga" or "open-practice-game" or "open-practice-done" => Run(shell.OpenPracticeCommand, "開く"),
+            "grouping-practice" or "grouping-practice-top" => Run(shell.OpenPracticeCommand, "まとめ方"),
+            "backup-sync" => shell.SyncAllBackupsCommand.ExecuteAsync(null), // v0.75.0: 写し先を揃える確認（--page 整理 で写し先を作る）
             _ => shell.RenameCommand.ExecuteAsync(row),
         };
         // 削除は計画を裏で作ってから確認画面を出すので、終わるまでこのスレッドのメッセージを回す
@@ -561,7 +576,7 @@ public static class SnapshotScenario
             {
                 case "media-folders": media.SelectTab("フォルダー"); break;
                 case "media-grouping": media.SelectTab("作品のまとめ方"); break;
-                case "media-video": media.SelectTab("名前の形"); break;
+                case "media-video": media.SelectTab("フォルダー"); break; // v0.75.0: 名前の形はなくしたので、写し先（揃える）のあるフォルダーを見せる
             }
         }
         var element = SnapshotDialogs.Render(dialog, out var width, out var height);

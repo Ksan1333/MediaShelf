@@ -2328,6 +2328,10 @@
                     <DockPanel Margin="0,24,0,8">
                         <Button DockPanel.Dock="Right" Style="{StaticResource FilterButton}" Content="今すぐ反映" Command="{Binding ProcessBackupsNowCommand}"
                                 ToolTip="待っている反映と、期限が来た削除を行う（失敗したものも試し直す）" />
+                        <!-- v0.75.0: 写し先を写す元と同じ構成にする（確認の画面で中身を見てから） -->
+                        <Button DockPanel.Dock="Right" Style="{StaticResource FilterButton}" Content="写し先をすべて揃える…" Margin="0,0,6,0"
+                                Command="{Binding SyncAllBackupsCommand}"
+                                ToolTip="写し先を写す元と同じ構成にする。足りないものを写し、写し先にだけあるものは削除予定にする（中身が違うものは写さない）" />
                         <TextBlock FontSize="16" FontWeight="SemiBold" Text="バックアップ" VerticalAlignment="Center" />
                     </DockPanel>
                     <TextBlock Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"

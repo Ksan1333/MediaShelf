@@ -308,6 +308,18 @@ public partial class ShellViewModel
             await ScanRootsAsync(newRoots.Select(r => r.Root!.Id));
             StatusText = $"{message}。足したフォルダーを走査しました";
         }
+        // v0.75.0: 「揃える」を押した写し先を、元と同じ構成にする（確認の画面を出す）
+        if (request.SyncBackups is { Count: > 0 } syncs)
+        {
+            var pairs = _library.GetBackupPairs();
+            var chosen = syncs.Select(s => mapping.GetValueOrDefault(s, s))
+                .Select(f => pairs.FirstOrDefault(p => p.RootId == f.RootId
+                    && Data.CatalogStore.PathKey(p.SourcePath) == Data.CatalogStore.PathKey(f.RelativePath)))
+                .OfType<BackupPair>()
+                .Distinct()
+                .ToList();
+            await SyncBackupsAsync(chosen);
+        }
         await OfferRemoveUnusedRootsAsync(before);
         return true;
     }
