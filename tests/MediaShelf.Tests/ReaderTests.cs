@@ -803,6 +803,38 @@ public sealed class ReaderTests : IDisposable
         Assert.Equal(new[] { first.Id, second.Id }.Order(StringComparer.Ordinal), shell.Works.Select(w => w.Work.Id).Order(StringComparer.Ordinal));
     }
 
+    /// <summary>
+    /// v0.68.1（2026-11-05 ユーザー報告「フォルダーA内の画像しかヒットしない」）: フォルダーにまとめたグループの中から開いても、
+    /// タグを押したらグループから出て、同じメディアの別のフォルダーの作品も出す。
+    /// </summary>
+    [Fact]
+    public async Task ShowTagGallery_FromInsideAGroup_LeavesTheGroupAndShowsTheWholeMedia()
+    {
+        var (library, shell, _) = DemoShell();
+        shell.GroupBy = GroupBy.Folder;
+        shell.GroupDisplay = GroupDisplay.Folders;
+        shell.SelectedNav = shell.NavItems.First(n => n.IsMedia);
+        var media = shell.SelectedNav;
+        var rows = shell.Works.ToList();
+        var first = rows[0];
+        var other = rows.First(r => r.GroupLabel != first.GroupLabel); // 同じメディアの別のフォルダー
+        library.SetWorkTags(first.Work, ["タグA"]);
+        library.SetWorkTags(other.Work, ["タグA"]);
+        shell.Reload();
+        shell.OpenItemCommand.Execute(shell.Items.OfType<GroupCard>().First(c => c.Label == first.GroupLabel));
+        Assert.True(shell.IsInGroup);
+        shell.ShowWorkInfoOnOpen = true;
+        await shell.OpenCommand.ExecuteAsync(shell.Works.First(r => r.Work.Id == first.Work.Id));
+        await shell.WhenWorkInfoLoaded();
+
+        shell.ShowTagGalleryCommand.Execute(shell.WorkInfoTags.Single(t => t.Name == "タグA"));
+
+        Assert.Same(media, shell.SelectedNav);
+        Assert.False(shell.IsInGroup);
+        Assert.Equal(new[] { first.Work.Id, other.Work.Id }.Order(StringComparer.Ordinal), shell.Works.Select(w => w.Work.Id).Order(StringComparer.Ordinal));
+        Assert.Equal(2, shell.Items.OfType<GroupCard>().Count());
+    }
+
     /// <summary>v0.67.0: ドライブがつながっていない（ファイルが読めない）ときも、分かることだけ出す。</summary>
     [Fact]
     public void WorkInfo_WithoutTheFile_ShowsWhatIsKnown()

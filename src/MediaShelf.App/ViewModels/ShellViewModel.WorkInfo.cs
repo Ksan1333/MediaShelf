@@ -171,6 +171,9 @@ public sealed partial class ShellViewModel
             filter.State = TagFilterState.None;
         FavoritesOnly = false;
         ClearExtensionFilters();
+        // 同じメディアのまま「フォルダーにまとめる」のグループの中にいると、そのグループだけに絞られてしまう。メディア全体を出す
+        _openGroup = null;
+        ResetShown();
         SelectedNav = nav;
         IncludeTag(tag.Name);
         OnFiltersChanged();
