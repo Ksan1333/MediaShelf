@@ -24,6 +24,7 @@ public partial class ShellView : UserControl
                 shell.VideoWindow = handle;
         };
         VideoPlayer.FullScreenRequested += ToggleFullScreen;
+        VideoPlayer.WorkMenuRequested += () => OpenViewedWorkMenu(VideoPlayer, overVideo: true); // v0.72.0
         InitHoverPreview();
         DataContextChanged += (_, e) =>
         {
@@ -403,6 +404,52 @@ public partial class ShellView : UserControl
         }
         return false;
     }
+
+    /// <summary>
+    /// ビューア（画像・マンガ）の右クリック（v0.72.0）: 見ている作品の操作のメニューを出す。
+    /// ボタン・入力欄・下の操作の帯・情報の欄・スクロールバーの上では出さない（それぞれの操作を優先する）。
+    /// </summary>
+    private void OnViewerRightClick(object sender, MouseButtonEventArgs e)
+    {
+        for (var node = e.OriginalSource as DependencyObject; node is not null && !ReferenceEquals(node, sender); node = ParentOf(node))
+        {
+            if (node is ButtonBase or TextBoxBase or ScrollBar or WorkActionBar or WorkInfoPanel)
+                return;
+        }
+        e.Handled = true;
+        OpenViewedWorkMenu(Viewer, overVideo: false);
+    }
+
+    private static DependencyObject? ParentOf(DependencyObject node) =>
+        node is Visual or System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(node) : LogicalTreeHelper.GetParent(node);
+
+    /// <summary>
+    /// 見ている作品（ビューア・動画）の操作のメニューを開く（v0.72.0）。動画の映像は mpv のウィンドウなので、
+    /// WPF のマウスの位置ではなく、カーソルの画面上の位置から開く場所を決める。
+    /// </summary>
+    private void OpenViewedWorkMenu(FrameworkElement target, bool overVideo)
+    {
+        if (DataContext is not ShellViewModel { HasActionWork: true } shell)
+            return;
+        var menu = (ContextMenu)FindResource("ViewedWorkMenu");
+        menu.DataContext = shell;
+        menu.PlacementTarget = target;
+        menu.Placement = PlacementMode.MousePoint;
+        if (overVideo && GetCursorPos(out var cursor) && PresentationSource.FromVisual(target) is not null)
+        {
+            var point = target.PointFromScreen(new Point(cursor.X, cursor.Y));
+            menu.Placement = PlacementMode.RelativePoint;
+            (menu.HorizontalOffset, menu.VerticalOffset) = (point.X, point.Y);
+        }
+        menu.IsOpen = true;
+    }
+
+    /// <summary>
+    /// 画面のタブの帯の幅が変わったら、タブの並びの幅を「帯 − 左右の余白 − ＋ボタン」までにする（v0.72.0）。
+    /// その幅に入らないとき、TabStripPanel が全部のタブを同じ幅に縮める。
+    /// </summary>
+    private void OnTabStripSizeChanged(object sender, SizeChangedEventArgs e) =>
+        ScreenTabBox.MaxWidth = Math.Max(0, e.NewSize.Width - ScreenTabStrip.Padding.Left - ScreenTabStrip.Padding.Right - 48);
 
     /// <summary>左の一覧の項目の右クリック（v0.71.0）: 項目を選ばない（今のタブを動かさない）。メニューはそのまま開く。</summary>
     private void OnNavRightButtonDown(object sender, MouseButtonEventArgs e) => e.Handled = true;

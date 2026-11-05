@@ -378,7 +378,7 @@ public sealed record MoreRow(int Remaining) : GalleryRow
 
 /// <summary>
 /// 「フォルダーにまとめる」のグループ 1 つ（v0.58.0）。ダブルクリックで中に入る。
-/// 表紙はグループの最初の作品のサムネイル（ぼかしも作品と同じ）。
+/// 表紙はグループの最初の作品のサムネイル（ぼかしも作品と同じ）。v0.72.0: 2 件以上なら最初の 4 件を 2×2 に並べる。
 /// </summary>
 public sealed class GroupCard(string label, int count, long sizeBytes, MediaKind? kind, WorkRow cover) : GalleryItem
 {
@@ -386,6 +386,9 @@ public sealed class GroupCard(string label, int count, long sizeBytes, MediaKind
     public int Count { get; } = count;
     public MediaKind? Kind { get; } = kind;
     public WorkRow Cover { get; } = cover;
+    /// <summary>表紙に並べる作品（v0.72.0。最初の 4 件まで）。2 件以上なら 2×2 に並べる。</summary>
+    public IReadOnlyList<WorkRow> Covers { get; init; } = [cover];
+    public bool IsMosaic => Covers.Count >= 2;
     /// <summary>「すべて」のメディアのカード（v0.69.0）ならメディアの Id（その他は空）。グループのカードなら null。</summary>
     public string? MediaId { get; init; }
     public bool IsMediaCard => MediaId is not null;

@@ -471,7 +471,7 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ListBoxItem">
-                    <Border x:Name="Bd" Margin="0,0,2,0" MinWidth="96" MaxWidth="220" Height="34" Padding="12,0,6,0"
+                    <Border x:Name="Bd" Margin="0,0,2,0" Height="34" Padding="10,0,4,0" ClipToBounds="True"
                             CornerRadius="8,8,0,0" Background="Transparent" BorderBrush="Transparent" BorderThickness="0,2,0,0">
                         <ContentPresenter VerticalAlignment="Center" />
                     </Border>

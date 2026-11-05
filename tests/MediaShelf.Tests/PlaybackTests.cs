@@ -111,6 +111,8 @@ public sealed class PlaybackTests : IDisposable
 
         player.PressKey("MBTN_LEFT_DBL");
         await WaitUntil(() => inputs.Contains(PlayerInput.DoubleClick), "ダブルクリック");
+        player.PressKey("MBTN_RIGHT"); // v0.72.0: 右クリックで作品の操作のメニュー
+        await WaitUntil(() => inputs.Contains(PlayerInput.RightClick), "右クリック");
         player.PressKey("MOUSE_MOVE");
         player.PressKey("MOUSE_MOVE");
         await WaitUntil(() => inputs.Contains(PlayerInput.MouseMove), "マウスの移動");
@@ -408,6 +410,7 @@ public sealed class PlaybackTests : IDisposable
         var shell = TestShell.Flat(new ShellViewModel(library, opener ?? new NullOpener(), new NullDialogs(),
             settings: new ViewSettingsStore(_temp.Combine("data", "settings.json")), players: factory));
         shell.Reload();
+        TestShell.ShowAllMedia(shell);
         return (library, shell, factory);
     }
 

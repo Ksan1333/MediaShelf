@@ -104,4 +104,15 @@ internal static class TestShell
             shell.GroupDisplay = MediaShelf.App.Services.GroupDisplay.Sections;
         return shell;
     }
+
+    /// <summary>
+    /// v0.72.0 から「すべて」は、隠したメディア（既定で画像・ゲーム）だけに入る作品を出さない。
+    /// すべての作品を並べて確かめるテストは、読み込んだあとに隠したメディアを出しておく。
+    /// </summary>
+    public static MediaShelf.App.ViewModels.ShellViewModel ShowAllMedia(MediaShelf.App.ViewModels.ShellViewModel shell)
+    {
+        foreach (var row in shell.MediaRows.Where(r => r.Media.Hidden).ToList())
+            shell.SetMediaShown(row.Media.Id, true);
+        return shell;
+    }
 }

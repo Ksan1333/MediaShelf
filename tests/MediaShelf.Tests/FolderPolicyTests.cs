@@ -213,6 +213,7 @@ public sealed class FolderPolicyTests : IDisposable
         var dialogs = new NullDialogs { ConfirmResult = true };
         var shell = TestShell.Flat(new ShellViewModel(_library, new NullOpener(), dialogs));
         shell.Reload();
+        TestShell.ShowAllMedia(shell);
         var kept = shell.Works.Single(w => w.Title == "夜明けの記録");
         var others = shell.Works.Where(w => !w.Work.IsKept).Take(2).ToList();
         shell.SelectCommand.Execute(others[0]);

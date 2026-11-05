@@ -171,6 +171,7 @@ public sealed class ZipExtractTests : IDisposable
         var shell = TestShell.Flat(new ShellViewModel(library, new NullOpener(), dialogs,
             settings: new ViewSettingsStore(_temp.Combine("data", "settings.json")), games: new NeverLauncher()));
         shell.Reload();
+        TestShell.ShowAllMedia(shell);
         return (library, shell, dialogs, journal);
     }
 
@@ -185,6 +186,7 @@ public sealed class ZipExtractTests : IDisposable
         library.SetFavorite([row.Work], true);
         Assert.Null(library.SetWorkTags(row.Work, ["お試し"]));
         shell.Reload();
+        TestShell.ShowAllMedia(shell);
         row = Row(shell, "架空の体験版");
         var zip = LibraryService.ResolveWorkPath(row.Work, library.GetRoots())!;
         dialogs.Answer = true;
@@ -223,6 +225,7 @@ public sealed class ZipExtractTests : IDisposable
         var rootId = library.GetRoots().Single().Root.Id;
         library.SetFolderSetting(new MediaShelf.Core.Catalog.FolderSetting(rootId, "50_game", MediaShelf.Core.Catalog.FolderHandling.Keep, null));
         shell.Reload();
+        TestShell.ShowAllMedia(shell);
         var row = Row(shell, "架空の体験版");
         var zip = LibraryService.ResolveWorkPath(row.Work, library.GetRoots())!;
         var before = Hash(zip);

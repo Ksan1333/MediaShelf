@@ -52,6 +52,7 @@ public sealed class GroupViewTests : IDisposable
         if (settings is null)
             TestShell.Flat(shell); // 設定を保存するテストは、既定のまま（Flat は設定を書くため）
         shell.Reload();
+        TestShell.ShowAllMedia(shell);
         shell.ColumnCount = 4;
         return shell;
     }
@@ -450,5 +451,50 @@ public sealed class GroupViewTests : IDisposable
         Assert.Contains("<WrapPanel />", page); // 横長の行ではなくカード
         Assert.Contains("Cover.Thumbnail", page);
         Assert.Contains("ShowTagWorksCommand", page);
+    }
+
+    // ---- v0.72.0（2026-11-05 ユーザー希望）: 「すべて」に隠したメディアを出さない、グループの表紙は 4 件まで並べる ----
+
+    [Fact]
+    public void All_LeavesOutWorksOnlyInHiddenMedia_AndOtherIsOnlyWorksInNoMedia()
+    {
+        Demo();
+        var shell = new ShellViewModel(_library, new NullOpener(), new Dialogs()); // 既定（画像・ゲームは隠す）
+        shell.Reload();
+        Assert.Contains(shell.MediaRows, r => r.Media.Hidden);
+
+        Assert.DoesNotContain(shell.Works, w => w.Kind is MediaKind.Game or MediaKind.Image);
+        var mediaNavs = shell.NavItems.Where(n => n.IsMedia).ToList(); // 隠したメディアも
+        var inNoMedia = shell.Works.Count(w => !mediaNavs.Any(n => n.Filter!(w.Work)));
+        var other = shell.Items.Cast<GroupCard>().SingleOrDefault(c => c.Label == ShellViewModel.OtherMediaLabel);
+        Assert.Equal(inNoMedia, other?.Count ?? 0);
+        var shown = shell.Works.Count;
+
+        TestShell.ShowAllMedia(shell); // 出すと「すべて」にも並ぶ
+        Assert.True(shell.Works.Count > shown);
+        Assert.Contains(shell.Works, w => w.Kind == MediaKind.Game);
+    }
+
+    [Fact]
+    public void NavItems_KeepTheirIcons()
+    {
+        var shell = Shell();
+        Assert.Equal("", shell.NavItems.Single(n => n.Label == "すべて").Glyph); // v0.72.0 で一度消した
+        Assert.All(shell.NavItems.Where(n => n.Host is null), n => Assert.NotEqual("", n.Glyph));
+    }
+
+    [Fact]
+    public void GroupCards_ShowUpToFourCovers()
+    {
+        Videos(15); // 3 つのフォルダー × 5 本
+        var shell = Shell();
+        shell.GroupBy = GroupBy.Folder;
+        shell.GroupDisplay = GroupDisplay.Folders;
+
+        var card = shell.Items.Cast<GroupCard>().First();
+        Assert.Equal(4, card.Covers.Count);
+        Assert.True(card.IsMosaic);
+        Assert.Same(card.Cover, card.Covers[0]);
+        Assert.False(new GroupCard("1 件", 1, 0, null, card.Cover).IsMosaic); // 1 件なら今までどおり 1 枚の表紙
     }
 }

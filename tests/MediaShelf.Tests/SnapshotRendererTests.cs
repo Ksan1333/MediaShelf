@@ -78,13 +78,28 @@ public sealed class SnapshotRendererTests : IDisposable
         });
         var (onePixels, threePixels) = StaRunner.Run(() => (Pixels(one), Pixels(three)));
 
-        // 2 つ目・3 つ目のタブの場所（帯の中、1 つ目のタブより右）: 3 つのときだけ文字が描かれる
-        int Colors(uint[] pixels) => Enumerable.Range(4, 34).SelectMany(y => Enumerable.Range(420, 160).Select(x => pixels[y * 1280 + x])).Distinct().Count();
+        // 2 つ目・3 つ目のタブの場所（帯の中、1 つ目のタブと＋より右。v0.72.0 からタブは 220px）: 3 つのときだけ文字が描かれる
+        int Colors(uint[] pixels) => Enumerable.Range(4, 34).SelectMany(y => Enumerable.Range(520, 380).Select(x => pixels[y * 1280 + x])).Distinct().Count();
         Assert.True(Colors(threePixels) > Colors(onePixels) + 5, $"{Colors(onePixels)} → {Colors(threePixels)}");
         // 今のタブ（左端）の上の線は紫（#7C5CFF）
         static bool IsAccent(uint p) => (p & 0xFFFFFF) == 0x7C5CFF;
         Assert.Contains(Enumerable.Range(0, 12).SelectMany(y => Enumerable.Range(260, 60).Select(x => threePixels[y * 1280 + x])), IsAccent);
-        Assert.DoesNotContain(Enumerable.Range(0, 12).SelectMany(y => Enumerable.Range(420, 160).Select(x => threePixels[y * 1280 + x])), IsAccent);
+        Assert.DoesNotContain(Enumerable.Range(0, 12).SelectMany(y => Enumerable.Range(520, 380).Select(x => threePixels[y * 1280 + x])), IsAccent);
+    }
+
+    /// <summary>v0.72.0: 見出しを詰め、検索と絞り込みを 1 行にしたので、カードが前より上（y=175 あたり）から始まる。「その他」のカードの場所で確かめる。</summary>
+    [Fact]
+    public void Cards_StartRightBelowTheFilterRow()
+    {
+        var path = Path.Combine(_tempDir, "all.png");
+        StaRunner.Run(() =>
+        {
+            SnapshotScenario.Run(new SnapshotOptions(path, 1280, 800, 1.0, Demo: true) { Page = "すべて", GroupBy = MediaShelf.App.Services.GroupBy.Auto, GroupDisplay = MediaShelf.App.Services.GroupDisplay.Folders });
+            return 0;
+        });
+        var pixels = StaRunner.Run(() => Pixels(path));
+        const uint background = 0x0F0E16;
+        Assert.NotEqual(background, pixels[175 * 1280 + 760] & 0xFFFFFF); // 前の版はここが何もない背景（カードは y=218 から）
     }
 
     private static uint[] Pixels(string path)

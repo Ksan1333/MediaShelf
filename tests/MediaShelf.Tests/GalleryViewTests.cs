@@ -35,6 +35,7 @@ public sealed class GalleryViewTests : IDisposable
         if (settings is null)
             TestShell.Flat(shell); // 設定を保存するテストは、既定のまま（Flat は設定を書くため）
         shell.Reload();
+        TestShell.ShowAllMedia(shell);
         return shell;
     }
 

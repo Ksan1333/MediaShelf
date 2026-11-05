@@ -253,6 +253,7 @@ public sealed class MpvPlayer : IMediaPlayer
     [
         ("MBTN_LEFT_DBL", "double-click"),
         ("MOUSE_MOVE", "mouse-move"),
+        ("MBTN_RIGHT", "right-click"), // v0.72.0
     ];
 
     private void OnMessage(LibMpv.EventClientMessage message)
@@ -265,6 +266,9 @@ public sealed class MpvPlayer : IMediaPlayer
         {
             case "double-click":
                 Raise(Input, PlayerInput.DoubleClick);
+                break;
+            case "right-click":
+                Raise(Input, PlayerInput.RightClick);
                 break;
             case "mouse-move":
                 // 動かしている間ずっと届くので、0.2 秒に 1 回へ間引く

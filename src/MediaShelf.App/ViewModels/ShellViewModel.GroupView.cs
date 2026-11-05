@@ -126,7 +126,7 @@ public sealed partial class ShellViewModel
         {
             var items = group.ToList();
             cards.Add(new GroupCard(group.Key, items.Count, items.Sum(r => r.Work.SizeBytes),
-                _effectiveGroupBy == GroupBy.Kind ? items[0].Kind : null, items[0]));
+                _effectiveGroupBy == GroupBy.Kind ? items[0].Kind : null, items[0]) { Covers = [.. items.Take(4)] });
         }
         return cards;
     }
@@ -234,7 +234,7 @@ public sealed partial class ShellViewModel
         void Add(string id, string label, List<WorkRow> rows)
         {
             if (rows.Count > 0)
-                cards.Add(new GroupCard(label, rows.Count, rows.Sum(r => r.Work.SizeBytes), null, rows[0]) { MediaId = id });
+                cards.Add(new GroupCard(label, rows.Count, rows.Sum(r => r.Work.SizeBytes), null, rows[0]) { MediaId = id, Covers = [.. rows.Take(4)] });
         }
         var navs = ShownMediaNavs.ToList();
         foreach (var nav in navs)

@@ -293,6 +293,99 @@
                 </MenuItem>
             </ContextMenu>
 
+            <!-- ビューア・マンガ・動画の右クリック（v0.72.0。2026-11-05 ユーザー希望「右クリックメニューをギャラリーのとこでも」）。
+                 下の操作の帯（WorkActionBar）と同じ操作を、見ている作品（ActionWork）に行う。DataContext は ShellViewModel（開くときに渡す） -->
+            <ContextMenu x:Key="ViewedWorkMenu" x:Shared="False" Style="{StaticResource DarkContextMenu}">
+                <MenuItem Header="{Binding ActionWork.Title}" IsEnabled="False" />
+                <Separator />
+                <MenuItem Header="{Binding ActionFavoriteText}" Command="{Binding WorkActionCommand}" CommandParameter="favorite">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE734;" Foreground="{StaticResource Accent2Brush}" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="タグを編集…" Command="{Binding WorkActionCommand}" CommandParameter="tags">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8EC;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="年齢区分">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8D7;" />
+                    </MenuItem.Icon>
+                    <MenuItem Header="{Binding ActionWork.InheritedAgeText}" IsChecked="{Binding ActionWork.IsAgeInherited, Mode=OneWay}"
+                              Command="{Binding WorkActionCommand}" CommandParameter="age:inherit" />
+                    <Separator />
+                    <MenuItem Header="未分類" IsChecked="{Binding ActionWork.IsAgeUnrated, Mode=OneWay}" Command="{Binding WorkActionCommand}" CommandParameter="age:unrated" />
+                    <MenuItem Header="一般" IsChecked="{Binding ActionWork.IsAgeGeneral, Mode=OneWay}" Command="{Binding WorkActionCommand}" CommandParameter="age:general" />
+                    <MenuItem Header="R15" IsChecked="{Binding ActionWork.IsAgeR15, Mode=OneWay}" Command="{Binding WorkActionCommand}" CommandParameter="age:r15" />
+                    <MenuItem Header="R18" IsChecked="{Binding ActionWork.IsAgeR18, Mode=OneWay}" Command="{Binding WorkActionCommand}" CommandParameter="age:r18" />
+                </MenuItem>
+                <MenuItem Header="移動先を指定（計画に積む）" ItemsSource="{Binding Presets}"
+                          Visibility="{Binding HasPresets, Converter={StaticResource BoolToVisibility}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8DE;" />
+                    </MenuItem.Icon>
+                    <MenuItem.ItemContainerStyle>
+                        <Style TargetType="MenuItem" BasedOn="{StaticResource DarkMenuItem}">
+                            <Setter Property="Header" Value="{Binding MenuHeader}" />
+                            <Setter Property="Command" Value="{Binding DataContext.ActionPlanMoveCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                            <Setter Property="CommandParameter" Value="{Binding}" />
+                            <Setter Property="ToolTip" Value="{Binding FolderText}" />
+                        </Style>
+                    </MenuItem.ItemContainerStyle>
+                </MenuItem>
+                <MenuItem Header="すぐ移動（閉じてから移す）" ItemsSource="{Binding Presets}"
+                          Visibility="{Binding HasPresets, Converter={StaticResource BoolToVisibility}}">
+                    <MenuItem.ItemContainerStyle>
+                        <Style TargetType="MenuItem" BasedOn="{StaticResource DarkMenuItem}">
+                            <Setter Property="Header" Value="{Binding MenuHeader}" />
+                            <Setter Property="Command" Value="{Binding DataContext.ActionMoveNowCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                            <Setter Property="CommandParameter" Value="{Binding}" />
+                            <Setter Property="ToolTip" Value="{Binding FolderText}" />
+                        </Style>
+                    </MenuItem.ItemContainerStyle>
+                </MenuItem>
+                <MenuItem Header="移動の計画から外す" Command="{Binding WorkActionCommand}" CommandParameter="unplan"
+                          Visibility="{Binding ActionWork.IsPlanned, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}" />
+                <MenuItem Header="残す（確認済みにする）" Command="{Binding WorkActionCommand}" CommandParameter="keep"
+                          Visibility="{Binding ActionWork.IsInInbox, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE73E;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="受信箱に戻す（確認済みを外す）" Command="{Binding WorkActionCommand}" CommandParameter="return"
+                          Visibility="{Binding ActionWork.CanReturnToInbox, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}" />
+                <MenuItem Header="AI 生成の情報（プロンプト）" Command="{Binding WorkActionCommand}" CommandParameter="prompt"
+                          Visibility="{Binding CanShowActionAiPrompt, Converter={StaticResource BoolToVisibility}}" />
+                <Separator />
+                <MenuItem Header="名前の変更…（閉じてから）" Command="{Binding WorkActionCommand}" CommandParameter="rename">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8AC;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="場所を開く" Command="{Binding WorkActionCommand}" CommandParameter="reveal">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE838;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="既定のアプリで開く" Command="{Binding WorkActionCommand}" CommandParameter="external" />
+                <MenuItem Header="中身を表示" Command="{Binding WorkActionCommand}" CommandParameter="contents"
+                          Visibility="{Binding ActionWork.HasContents, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}" />
+                <MenuItem Header="ブラウザで開く" Command="{Binding WorkActionCommand}" CommandParameter="browser"
+                          Visibility="{Binding ActionWork.IsBrowserWork, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}" />
+                <MenuItem Header="パスをコピー" Command="{Binding WorkActionCommand}" CommandParameter="copy-path" />
+                <MenuItem Header="タイトルをコピー" Command="{Binding WorkActionCommand}" CommandParameter="copy-title" />
+                <Separator />
+                <MenuItem Header="ごみ箱へ…（閉じてから）" Command="{Binding WorkActionCommand}" CommandParameter="delete">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Foreground="{StaticResource DangerBrush}" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="完全に削除…" Command="{Binding WorkActionCommand}" CommandParameter="permanent"
+                          Visibility="{Binding AllowPermanentDelete, Converter={StaticResource BoolToVisibility}}" />
+                <MenuItem Header="ライブラリから解除（ファイルは残す）" Command="{Binding WorkActionCommand}" CommandParameter="exclude" />
+            </ContextMenu>
+
             <!-- 画面のタブの右クリック（v0.71.0）。DataContext はタブ、PlacementTarget.Tag は ShellViewModel -->
             <ContextMenu x:Key="ScreenTabMenu" x:Shared="False" Style="{StaticResource DarkContextMenu}">
                 <MenuItem Header="新しいタブ" InputGestureText="Ctrl+T"
@@ -635,6 +728,51 @@
                                     <BlurEffect Radius="{Binding Cover.BlurRadius}" KernelType="Gaussian" />
                                 </Border.Effect>
                             </Border>
+                            <!-- v0.72.0: 2 件以上のグループは、最初の 4 件を 2×2 に並べる（中身で見分けられるように） -->
+                            <ItemsControl x:Name="Mosaic" Visibility="Collapsed" Margin="6" ItemsSource="{Binding Covers}" Focusable="False">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate><UniformGrid Columns="2" Rows="2" /></ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type vm:WorkRow}">
+                                        <Grid Margin="2">
+                                            <Border CornerRadius="6" Background="{Binding Kind, Converter={x:Static views:KindVisuals.Placeholder}}">
+                                                <TextBlock FontFamily="{StaticResource IconFont}" FontSize="18" Opacity="0.85"
+                                                           HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                           Foreground="{Binding Kind, Converter={x:Static views:KindVisuals.Brush}}"
+                                                           Text="{Binding Kind, Converter={x:Static views:KindVisuals.Glyph}}" />
+                                            </Border>
+                                            <Border x:Name="Tile" CornerRadius="6" Visibility="Collapsed" ClipToBounds="True">
+                                                <Border.Background>
+                                                    <ImageBrush ImageSource="{Binding Thumbnail}" Stretch="UniformToFill" />
+                                                </Border.Background>
+                                                <Border.Effect>
+                                                    <BlurEffect Radius="{Binding BlurRadius}" KernelType="Gaussian" />
+                                                </Border.Effect>
+                                            </Border>
+                                        </Grid>
+                                        <DataTemplate.Triggers>
+                                            <MultiDataTrigger>
+                                                <MultiDataTrigger.Conditions>
+                                                    <Condition Binding="{Binding HasThumbnail}" Value="True" />
+                                                    <Condition Binding="{Binding IsIconThumbnail}" Value="False" />
+                                                </MultiDataTrigger.Conditions>
+                                                <Setter TargetName="Tile" Property="Visibility" Value="Visible" />
+                                            </MultiDataTrigger>
+                                            <DataTrigger Binding="{Binding IsBlurred}" Value="False">
+                                                <Setter TargetName="Tile" Property="Effect" Value="{x:Null}" />
+                                            </DataTrigger>
+                                            <MultiDataTrigger>
+                                                <MultiDataTrigger.Conditions>
+                                                    <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ItemsControl}}" Value="True" />
+                                                    <Condition Binding="{Binding DataContext.RevealOnHover, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True" />
+                                                </MultiDataTrigger.Conditions>
+                                                <Setter TargetName="Tile" Property="Effect" Value="{x:Null}" />
+                                            </MultiDataTrigger>
+                                        </DataTemplate.Triggers>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
                             <Border CornerRadius="11,11,0,0" Background="{StaticResource ThumbShade}" />
                             <!-- フォルダーの印と件数（右下） -->
                             <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="8" CornerRadius="8" Padding="8,3"
@@ -646,10 +784,7 @@
                                                Foreground="White" VerticalAlignment="Center" />
                                 </StackPanel>
                             </Border>
-                            <Border x:Name="KindBadge" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="10" CornerRadius="6" Padding="8,2"
-                                    Background="{Binding Kind, Converter={x:Static views:KindVisuals.Brush}}">
-                                <TextBlock Text="{Binding KindLabel}" FontSize="11" FontWeight="Bold" Foreground="#FF10121A" />
-                            </Border>
+                            <!-- v0.72.0: 左上の「グループ」「メディア」の札はなくした（右下のフォルダーの印と件数で分かる） -->
                         </Grid>
                         <StackPanel Margin="10,6,10,8">
                             <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}"
@@ -670,6 +805,11 @@
                     </DataTrigger>
                     <DataTrigger Binding="{Binding Cover.IsBlurred}" Value="False">
                         <Setter TargetName="Photo" Property="Effect" Value="{x:Null}" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding IsMosaic}" Value="True">
+                        <Setter TargetName="Mosaic" Property="Visibility" Value="Visible" />
+                        <Setter TargetName="Photo" Property="Visibility" Value="Collapsed" />
+                        <Setter TargetName="Glyph" Property="Visibility" Value="Collapsed" />
                     </DataTrigger>
                     <MultiDataTrigger>
                         <MultiDataTrigger.Conditions>
@@ -796,14 +936,10 @@
                               IsChecked="{Binding GroupDisplay, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:GroupDisplay.Folders}}" />
                 </MenuItem>
                 <Separator />
+                <!-- v0.72.0: 見出しの「再走査」「フォルダーを追加」のボタンはなくした（2026-11-05 ユーザー希望）。走査し直すのはここと設定の「すべて再走査」。フォルダーは設定のメディアの歯車から足す -->
                 <MenuItem Header="再走査" Command="{Binding ScanAllCommand}">
                     <MenuItem.Icon>
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE72C;" />
-                    </MenuItem.Icon>
-                </MenuItem>
-                <MenuItem Header="フォルダーを追加" Command="{Binding AddRootCommand}">
-                    <MenuItem.Icon>
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE710;" />
                     </MenuItem.Icon>
                 </MenuItem>
             </ContextMenu>
@@ -969,15 +1105,15 @@
 
             <!-- 画面のタブ（v0.71.0。仮 UI）。タブごとに場所を覚える。再生中の音声・動画はどのタブでも共通。
                  Ctrl+T 新しいタブ・Ctrl+W 閉じる・Ctrl+Tab 次へ。中クリックで閉じる。左の一覧・フォルダー・グループは右クリック／中クリックで新しいタブに開ける -->
-            <Border DockPanel.Dock="Top" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1"
+            <Border x:Name="ScreenTabStrip" SizeChanged="OnTabStripSizeChanged" DockPanel.Dock="Top" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1"
                     Padding="12,6,12,0">
                 <DockPanel LastChildFill="False">
                     <ListBox x:Name="ScreenTabBox" DockPanel.Dock="Left" ItemsSource="{Binding ScreenTabs}" SelectedItem="{Binding ActiveTab}"
                              Background="Transparent" BorderThickness="0" Padding="0" ItemContainerStyle="{StaticResource ScreenTabItem}"
-                             ScrollViewer.HorizontalScrollBarVisibility="Hidden" ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled"
                              AutomationProperties.Name="画面のタブ">
                         <ListBox.ItemsPanel>
-                            <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+                            <ItemsPanelTemplate><views:TabStripPanel ClipToBounds="True" /></ItemsPanelTemplate>
                         </ListBox.ItemsPanel>
                         <ListBox.ItemTemplate>
                             <DataTemplate DataType="{x:Type vm:ScreenTab}">
@@ -1005,7 +1141,7 @@
             </Border>
 
             <!-- 見出し・操作 -->
-            <Grid DockPanel.Dock="Top" Margin="32,26,32,18">
+            <Grid DockPanel.Dock="Top" Margin="32,14,32,12">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
@@ -1015,8 +1151,8 @@
                 <StackPanel VerticalAlignment="Bottom">
                 <StackPanel Orientation="Horizontal">
                     <!-- v0.66.0: タブの画面（要確認）でも、見出しは左の一覧の名前（受信箱） -->
-                    <TextBlock Text="{Binding SidebarNav.Label}" FontSize="28" FontWeight="Bold" />
-                    <TextBlock Text="{Binding CountText}" Margin="12,0,0,5" VerticalAlignment="Bottom" Foreground="{StaticResource MutedBrush}"
+                    <TextBlock Text="{Binding SidebarNav.Label}" FontSize="22" FontWeight="Bold" /><!-- v0.72.0: 28→22（タブ・左の一覧と同じ名前なので控えめに） -->
+                    <TextBlock Text="{Binding CountText}" Margin="10,0,0,3" VerticalAlignment="Bottom" Foreground="{StaticResource MutedBrush}"
                                Visibility="{Binding IsGalleryPage, Converter={StaticResource BoolToVisibility}}" />
                 </StackPanel>
                 <!-- v0.66.0: 画面の中のタブ（受信箱: 新しく入った作品／要確認、整理: 移動の計画／名前をそろえる）。件数つき -->
@@ -1053,12 +1189,6 @@
                             <TextBlock Margin="6,0,0,0" FontFamily="{StaticResource IconFont}" FontSize="10" Text="&#xE70D;" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
-                    <Button Style="{StaticResource GhostButton}" Margin="10,0,0,0" Command="{Binding ScanAllCommand}">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE72C;" VerticalAlignment="Center" />
-                            <TextBlock Margin="8,0,0,0" Text="再走査" />
-                        </StackPanel>
-                    </Button>
                     <Button Style="{StaticResource GhostButton}" Margin="10,0,0,0" Command="{Binding ScanAllCancelCommand}"
                             Visibility="{Binding IsScanning, Converter={StaticResource BoolToVisibility}}">
                         <StackPanel Orientation="Horizontal">
@@ -1066,20 +1196,13 @@
                             <TextBlock Margin="8,0,0,0" Text="中止" />
                         </StackPanel>
                     </Button>
-                    <Button Style="{StaticResource PrimaryButton}" Margin="10,0,0,0" Command="{Binding AddRootCommand}">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE710;" VerticalAlignment="Center" />
-                            <TextBlock Margin="8,0,0,0" Text="フォルダーを追加" />
-                        </StackPanel>
-                    </Button>
                 </StackPanel>
-                <TextBox x:Name="GallerySearchBox" Grid.Row="1" Margin="0,16,0,0" Width="440" HorizontalAlignment="Left" Style="{StaticResource SearchBox}"
-                         Visibility="{Binding IsGalleryPage, Converter={StaticResource BoolToVisibility}}"
-                         Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged, Delay=200}" />
-
                 <!-- 絞り込みバー（§5.3）: お気に入り・年齢区分・タグ（含む／除く）。ボタンを押すと下にメニューを開く -->
-                <WrapPanel Grid.Row="2" Margin="0,10,0,0" Orientation="Horizontal"
+                <!-- v0.72.0: 検索欄も同じ行に並べる（一覧を上から始める） -->
+                <WrapPanel Grid.Row="1" Margin="0,12,0,0" Orientation="Horizontal"
                            Visibility="{Binding IsGalleryPage, Converter={StaticResource BoolToVisibility}}">
+                    <TextBox x:Name="GallerySearchBox" Width="284" Margin="0,0,10,0" VerticalAlignment="Center" Style="{StaticResource SearchBox}"
+                             Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged, Delay=200}" />
                     <Button Style="{StaticResource FilterButton}" Command="{Binding ToggleFavoritesOnlyCommand}" Tag="{Binding FavoritesOnly}">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE735;" Foreground="{StaticResource Accent2Brush}" VerticalAlignment="Center" />
@@ -2639,7 +2762,7 @@
 
 
         <!-- アプリ内のビューア（マンガ・画像）。ビューアだけのときは一覧の上に重ねる（サイドバーにはメディアの一覧。全画面のときはサイドバーも覆う） -->
-        <views:ViewerView x:Name="Viewer" Grid.Column="1" DataContext="{Binding FullViewer}"
+        <views:ViewerView x:Name="Viewer" Grid.Column="1" DataContext="{Binding FullViewer}" MouseRightButtonUp="OnViewerRightClick"
                           Visibility="{Binding DataContext.IsViewerFull, RelativeSource={RelativeSource AncestorType=UserControl, AncestorLevel=1}, Converter={StaticResource BoolToVisibility}}" />
 
         <!-- 音声のシート（作品の中身）。下のミニプレイヤーの上から引き出す。表示・非表示はシートが決める -->

@@ -175,6 +175,14 @@ public sealed class ScreenTabTests : IDisposable
         Assert.True(shell.SelectedNav.IsHome);
     }
 
+    [Theory]
+    [InlineData(1000, 3, 220)] // 入るうちは 220px
+    [InlineData(600, 5, 120)] // 入らなければ同じ幅に縮める
+    [InlineData(200, 10, 56)] // 56px より細くはしない
+    [InlineData(double.PositiveInfinity, 2, 220)]
+    public void TabStrip_ShrinksAllTabsEqually(double available, int count, double expected) =>
+        Assert.Equal(expected, MediaShelf.App.Views.TabStripPanel.TabWidth(available, count, 56, 220));
+
     [Fact]
     public void OldSettingsWithoutTabs_KeepHome()
     {

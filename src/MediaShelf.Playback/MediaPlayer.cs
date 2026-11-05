@@ -44,6 +44,9 @@ public enum PlayerInput
 {
     DoubleClick,
     MouseMove,
+
+    /// <summary>右クリック（v0.72.0。作品の操作のメニューを出す）。</summary>
+    RightClick,
 }
 
 /// <summary>再生部品を使えない・開けないときの理由（利用者に見せる文）。</summary>

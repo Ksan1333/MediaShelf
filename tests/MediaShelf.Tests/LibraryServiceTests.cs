@@ -91,6 +91,7 @@ public sealed class LibraryServiceTests : IDisposable
         _library.ScanRoot(_library.GetRoots().Single());
         var shell = TestShell.Flat(new ShellViewModel(_library, new RecordingOpener([]), new NoDialogs()));
         shell.Reload();
+        TestShell.ShowAllMedia(shell);
 
         shell.SearchText = "架空作者";
         Assert.Equal(3, shell.Works.Count);

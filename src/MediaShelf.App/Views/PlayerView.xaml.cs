@@ -51,6 +51,8 @@ public partial class PlayerView : UserControl
     {
         if (input == PlayerInput.DoubleClick)
             FullScreenRequested?.Invoke();
+        else if (input == PlayerInput.RightClick)
+            WorkMenuRequested?.Invoke(); // v0.72.0: 作品の操作のメニュー（ShellView が開く）
         else if (IsImmersive)
             ShowOverlay();
     }
@@ -88,6 +90,9 @@ public partial class PlayerView : UserControl
 
     /// <summary>映像を描くウィンドウ（ShellView が mpv に渡す）。</summary>
     public VideoHost VideoSurface => Video;
+
+    /// <summary>映像の上で右クリック（v0.72.0。メニューを開くのは ShellView）。</summary>
+    public event Action? WorkMenuRequested;
 
     /// <summary>全画面ボタン（全画面にするのは ShellView）。</summary>
     public event Action? FullScreenRequested;

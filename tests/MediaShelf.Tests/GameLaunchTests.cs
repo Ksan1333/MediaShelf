@@ -122,6 +122,7 @@ public sealed class GameLaunchTests : IDisposable
         var shell = TestShell.Flat(new ShellViewModel(library, new NullOpener(), dialogs,
             settings: new ViewSettingsStore(_temp.Combine("data", "settings.json")), games: launcher, flashPlayer: _ruffle));
         shell.Reload();
+        TestShell.ShowAllMedia(shell);
         return (library, shell, launcher, dialogs);
     }
 

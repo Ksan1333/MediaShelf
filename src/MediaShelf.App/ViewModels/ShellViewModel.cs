@@ -115,7 +115,8 @@ public sealed partial class ShellViewModel : ObservableObject
             new("", "ホーム", "", null), // v0.57.0: 続きから・最近追加・お気に入り・最近使った（ShellViewModel.Home.cs）
             // v0.69.0（2026-11-05 ユーザー希望「サイドバーのフォルダをホームと同じセクションに」）: フォルダー画面はホームの下（見出しなし）
             new("", "フォルダー", "", _ => true, IsFolderBrowser: true),
-            new("ライブラリ", "すべて", "", _ => true),
+            // v0.72.0（2026-11-05 ユーザー回答「隠したメディアは出さない」）: 隠したメディアだけに入る作品は出さない（ホームと同じ）。どのメディアにもない作品は出す（「その他」）
+            new("ライブラリ", "すべて", "", w => IsInShownMedia(w) || !IsInAnyMedia(w)),
             // v0.54.0: ここにメディアの定義（画像・動画・ドキュメント・音声・ゲーム…）を DB の並びで入れる（LoadMedia。D1: アニメは無い）
             // v0.66.0（2026-11-04 ユーザー希望「仕分けがややこしすぎるので、１個か２個だけにしたい」）: 仕分けは 受信箱 と 整理 の 2 つ。
             // 要確認は受信箱の中のタブ（Host）。v0.69.0（2026-11-05 ユーザー希望「一括命名機能は削除」）: 一括命名はなくした
@@ -570,7 +571,7 @@ public sealed partial class ShellViewModel : ObservableObject
         : $"{Works.Count:N0} 件") + (IsMultiSelected ? $"（{SelectionCount:N0} 件を選択中）" : "");
 
     public string EmptyMessage => _allWorks.Count == 0
-        ? "まだ作品が登録されていません。「フォルダーを追加」から登録してください。"
+        ? "まだ作品が登録されていません。ホームの「フォルダーを追加」か、設定の「メディア」の歯車から登録してください。"
         : IsInboxPage
             ? _allWorks.Any(w => w.Policy.Handling == FolderHandling.Inbox)
                 ? "受信箱は空です。新しく増えた作品はすべて確認しました。"
