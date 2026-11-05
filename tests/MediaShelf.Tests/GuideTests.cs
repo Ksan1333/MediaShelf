@@ -202,7 +202,7 @@ public sealed class GuideTests : IDisposable
         var library = _temp.Combine("E", "Library");
         Directory.CreateDirectory(library);
         var dialogs = new SetupDialogs(new SetupRequest(library, ["10_video"], true, AgeRating.Unrated, null));
-        var shell = new ShellViewModel(_library, new NullOpener(), dialogs, settings: settings);
+        var shell = TestShell.Flat(new ShellViewModel(_library, new NullOpener(), dialogs, settings: settings));
         shell.Reload();
 
         shell.ShowGuideOnFirstRun();
@@ -221,7 +221,7 @@ public sealed class GuideTests : IDisposable
         Assert.True(Directory.Exists(Path.Combine(library, "@inbox")));
 
         // 次の起動では出さない（設定に残る）
-        var again = new ShellViewModel(_library, new NullOpener(), dialogs, settings: settings);
+        var again = TestShell.Flat(new ShellViewModel(_library, new NullOpener(), dialogs, settings: settings));
         again.Reload();
         again.ShowGuideOnFirstRun();
         Assert.False(again.IsGuidePage);
@@ -232,7 +232,7 @@ public sealed class GuideTests : IDisposable
     {
         Directory.CreateDirectory(_temp.Combine("E", "Library"));
         _library.AddRoot(_temp.Combine("E", "Library"));
-        var shell = new ShellViewModel(_library, new NullOpener(), new SetupDialogs(null), settings: new ViewSettingsStore(_temp.Combine("data", "s.json")));
+        var shell = TestShell.Flat(new ShellViewModel(_library, new NullOpener(), new SetupDialogs(null), settings: new ViewSettingsStore(_temp.Combine("data", "s.json"))));
         shell.Reload();
 
         shell.ShowGuideOnFirstRun();
@@ -243,7 +243,7 @@ public sealed class GuideTests : IDisposable
     [Fact]
     public void TrySample_OpensAnotherApp_AndSampleModeHidesTheSetup()
     {
-        var shell = new ShellViewModel(_library, new NullOpener(), new SetupDialogs(null));
+        var shell = TestShell.Flat(new ShellViewModel(_library, new NullOpener(), new SetupDialogs(null)));
         var launched = 0;
         shell.LaunchSample = () => { launched++; return null; };
 

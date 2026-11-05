@@ -405,8 +405,8 @@ public sealed class PlaybackTests : IDisposable
         library.AddRoot(DemoLibrary.Create(_temp.Combine("E")));
         library.ScanRoot(library.GetRoots().Single());
         var factory = new CountingFactory(inner ?? new HeadlessFactory());
-        var shell = new ShellViewModel(library, opener ?? new NullOpener(), new NullDialogs(),
-            settings: new ViewSettingsStore(_temp.Combine("data", "settings.json")), players: factory);
+        var shell = TestShell.Flat(new ShellViewModel(library, opener ?? new NullOpener(), new NullDialogs(),
+            settings: new ViewSettingsStore(_temp.Combine("data", "settings.json")), players: factory));
         shell.Reload();
         return (library, shell, factory);
     }
@@ -932,7 +932,7 @@ public sealed class PlaybackTests : IDisposable
         await shell.ShowHoverPreviewAsync(manga); // 「すべて」では出さない
         Assert.Null(shell.HoverPreview);
 
-        foreach (var page in new[] { "受信箱", "要確認", "整理", "一括命名" })
+        foreach (var page in new[] { "受信箱", "要確認", "整理" })
         {
             shell.SelectedNav = shell.NavItems.Single(n => n.Label == page);
             Assert.True(shell.IsHoverPreviewPage, page);

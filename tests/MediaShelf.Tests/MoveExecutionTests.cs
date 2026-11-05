@@ -79,7 +79,7 @@ public sealed class MoveExecutionTests : IDisposable
         var (work, _) = Plan(VideoPath, "20_anime");
         _library.SetWorkTags(work, ["ジャンル:SF"]);
         var before = _library.ListWorks().Count;
-        var shell = new ShellViewModel(_library, new Opener(), new Dialogs { ConfirmResult = true });
+        var shell = TestShell.Flat(new ShellViewModel(_library, new Opener(), new Dialogs { ConfirmResult = true }));
         shell.Reload();
         shell.SelectedNav = shell.NavItems.Single(n => n.IsPlan);
         shell.LoadPlan();
@@ -308,7 +308,7 @@ public sealed class MoveExecutionTests : IDisposable
         _library.SetFolderSetting(new FolderSetting(_rootId, "10_video", FolderHandling.Inbox, null));
         _library.AddMovePreset(_rootId, "20_anime", "アニメ", SubfolderRule.None);
         var dialogs = new Dialogs { ConfirmResult = true };
-        var shell = new ShellViewModel(_library, new Opener(), dialogs);
+        var shell = TestShell.Flat(new ShellViewModel(_library, new Opener(), dialogs));
         shell.Reload();
         shell.SelectedNav = shell.NavItems.Single(n => n.IsInbox);
         var video = shell.Works.Single(w => w.Work.SourcePath == VideoPath);
@@ -336,7 +336,7 @@ public sealed class MoveExecutionTests : IDisposable
     {
         _library.AddMovePreset(_rootId, "20_anime", "アニメ", SubfolderRule.None);
         var dialogs = new Dialogs { ConfirmResult = false };
-        var shell = new ShellViewModel(_library, new Opener(), dialogs) { ConfirmImmediateMove = false };
+        var shell = TestShell.Flat(new ShellViewModel(_library, new Opener(), dialogs) { ConfirmImmediateMove = false });
         shell.Reload();
         shell.SelectedItem = shell.Works.Single(w => w.Work.SourcePath == VideoPath);
 

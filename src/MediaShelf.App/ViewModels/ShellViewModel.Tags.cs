@@ -277,15 +277,32 @@ public sealed partial class ShellViewModel
 
     /// <summary>タグの管理画面の一覧（作品数の多い順）。</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(VisibleTagItems), nameof(TagCountText))]
+    [NotifyPropertyChangedFor(nameof(VisibleTagItems), nameof(TagCountText), nameof(HasMoreTags))]
     public partial IReadOnlyList<TagItem> TagItems { get; private set; }
 
     /// <summary>タグの管理画面の検索（名前と別名）。</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(VisibleTagItems))]
+    [NotifyPropertyChangedFor(nameof(VisibleTagItems), nameof(HasMoreTags))]
     public partial string TagSearchText { get; set; }
 
-    public IReadOnlyList<TagItem> VisibleTagItems
+    partial void OnTagSearchTextChanged(string value) => _tagShownLimit = ShownPageSize;
+
+    /// <summary>v0.69.0: カードは絵を読むので、作品の一覧と同じく 200 枚ずつ並べる。</summary>
+    private int _tagShownLimit = ShownPageSize;
+
+    public IReadOnlyList<TagItem> VisibleTagItems => MatchingTagItems.Take(_tagShownLimit).ToList();
+
+    public bool HasMoreTags => MatchingTagItems.Count > _tagShownLimit;
+
+    [RelayCommand]
+    private void ShowMoreTags()
+    {
+        _tagShownLimit += ShownPageSize;
+        OnPropertyChanged(nameof(VisibleTagItems));
+        OnPropertyChanged(nameof(HasMoreTags));
+    }
+
+    private IReadOnlyList<TagItem> MatchingTagItems
     {
         get
         {
@@ -297,6 +314,21 @@ public sealed partial class ShellViewModel
     }
 
     public string TagCountText => $"{TagItems.Count:N0} 個";
+
+    /// <summary>
+    /// v0.69.0（2026-11-05 ユーザー希望「タグはブロックフォルダとして出してほしい」、決定「代表の画像＋名前＋件数」）: タグの画面はフォルダーのカード。
+    /// カードの絵は、そのタグが付いた最初の作品（一覧の並び）。年齢区分のぼかしは作品のカードと同じ。
+    /// </summary>
+    private List<TagItem> MakeTagItems(IEnumerable<TagInfo> tags)
+    {
+        var covers = new Dictionary<string, WorkSummary>(StringComparer.Ordinal);
+        foreach (var work in _allWorks)
+        {
+            foreach (var tag in work.Tags)
+                covers.TryAdd(TagNames.Key(tag), work);
+        }
+        return tags.Select(t => new TagItem(t) { Cover = covers.TryGetValue(TagNames.Key(t.Name), out var work) ? RowFor(work) : null }).ToList();
+    }
 
     /// <summary>タグの「作品を見る」: すべての作品をそのタグで絞り込んで出す（ほかのタグの指定は外す）。</summary>
     [RelayCommand]
@@ -394,8 +426,14 @@ public sealed partial class ShellViewModel
 /// <summary>タグの管理画面の 1 行。</summary>
 public sealed record TagItem(TagInfo Info)
 {
+    /// <summary>カードの絵にする作品（v0.69.0。そのタグの作品がなければ null）。</summary>
+    public WorkRow? Cover { get; init; }
+
     public string Name => Info.Name;
     public string CountText => $"{Info.Count:N0} 件";
     public bool HasAliases => Info.Aliases.Count > 0;
     public string AliasText => HasAliases ? "別名: " + string.Join("、", Info.Aliases) : "";
+
+    /// <summary>カードの 2 行目（v0.69.0）: 件数と別名。</summary>
+    public string CardSubtitle => HasAliases ? $"{CountText} · {AliasText}" : CountText;
 }

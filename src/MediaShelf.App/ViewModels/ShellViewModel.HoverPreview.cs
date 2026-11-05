@@ -6,7 +6,7 @@ using MediaShelf.Reading;
 
 namespace MediaShelf.App.ViewModels;
 
-// 整理の画面での小さいビューア（v0.29.0。2026-10-30 ユーザー希望）: 受信箱・要確認・整理・一括命名で作品にマウスを乗せると、
+// 整理の画面での小さいビューア（v0.29.0。2026-10-30 ユーザー希望）: 受信箱・要確認・整理で作品にマウスを乗せると、
 // その上に小さいビューアを出す（画面は ShellView が出し入れする）。読み込みは裏で行い、あとから別の作品に乗せたら古い結果は捨てる。
 public sealed partial class ShellViewModel
 {
@@ -15,7 +15,7 @@ public sealed partial class ShellViewModel
     public partial HoverPreviewViewModel? HoverPreview { get; private set; }
 
     /// <summary>マウスを乗せただけで小さいビューアを出す画面か（整理の画面）。</summary>
-    public bool IsHoverPreviewPage => IsInboxPage || IsPlanPage || IsNamingPage || SelectedNav?.Label == "要確認";
+    public bool IsHoverPreviewPage => IsInboxPage || IsPlanPage || SelectedNav?.Label == "要確認";
 
     /// <summary>出している小さいビューアをこの画面で出したままにできるか（整理の画面か、一覧で単クリックで出したとき）。</summary>
     public bool CanKeepHoverPreview => IsHoverPreviewPage || (ClickToPreview && IsGalleryPage);

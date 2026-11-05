@@ -234,46 +234,6 @@
                                    Text="右クリックとビューアの「プロンプト」で、Stable Diffusion WebUI・ComfyUI・NovelAI が画像に書いた情報を見られます。" />
                     </StackPanel>
                 </StackPanel>
-
-                <!-- 名前の形（一括命名。v0.61.0。書き換えるとすぐ使い、キャンセルで戻す） -->
-                <StackPanel x:Name="NamingPage" Visibility="Collapsed">
-                    <TextBlock Style="{StaticResource FieldLabel}" Text="名前の形（一括命名）" />
-                    <TextBlock x:Name="NamingNote" Style="{StaticResource Hint}" />
-                    <TextBlock x:Name="NamingHelp" Style="{StaticResource Hint}" />
-                    <ItemsControl x:Name="NamingList">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <Grid Margin="0,4,0,8">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="150" />
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel Margin="0,6,12,0">
-                                        <TextBlock Text="{Binding Label}" FontWeight="SemiBold" FontSize="13" />
-                                        <TextBlock Text="{Binding Description}" FontSize="11" Foreground="{StaticResource SubtleTextBrush}" TextWrapping="Wrap" />
-                                    </StackPanel>
-                                    <StackPanel Grid.Column="1">
-                                        <Border Style="{StaticResource FieldBox}">
-                                            <TextBox Style="{StaticResource Field}" FontFamily="Consolas, Yu Gothic UI"
-                                                     Text="{Binding Template, UpdateSourceTrigger=PropertyChanged, Delay=400}" />
-                                        </Border>
-                                        <TextBlock Margin="2,4,0,0" FontSize="12" Foreground="{StaticResource Accent2Brush}" TextTrimming="CharacterEllipsis">
-                                            <Run Text="例: " /><Run Text="{Binding Example, Mode=OneWay}" />
-                                        </TextBlock>
-                                        <TextBlock Margin="2,2,0,0" FontSize="12" Foreground="{StaticResource DangerBrush}" TextWrapping="Wrap" Text="{Binding Error}"
-                                                   Visibility="{Binding HasError, Converter={StaticResource BoolToVisibility}}" />
-                                        <TextBlock Margin="2,2,0,0" FontSize="12" Foreground="{StaticResource WarningBrush}" TextWrapping="Wrap" Text="{Binding Warning}"
-                                                   Visibility="{Binding HasWarning, Converter={StaticResource BoolToVisibility}}" />
-                                        <TextBlock Margin="2,2,0,0" FontSize="11" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding DefaultText}" />
-                                    </StackPanel>
-                                    <Button Grid.Column="2" Margin="10,2,0,0" VerticalAlignment="Top" Style="{StaticResource GhostButton}" Content="既定に戻す"
-                                            Command="{Binding ResetCommand}" />
-                                </Grid>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </StackPanel>
             </Grid>
         </ScrollViewer>
     </DockPanel>

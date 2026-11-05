@@ -234,8 +234,8 @@ public sealed class AiTagTests : IDisposable
 
     private ShellViewModel Shell(FakeTagger? tagger = null)
     {
-        var shell = new ShellViewModel(_library, new Opener(), new Dialogs(),
-            thumbnails: new ThumbnailService(_temp.Combine("thumbs"), new CoverShell()), dataDirectory: _temp.Combine("data"));
+        var shell = TestShell.Flat(new ShellViewModel(_library, new Opener(), new Dialogs(),
+            thumbnails: new ThumbnailService(_temp.Combine("thumbs"), new CoverShell()), dataDirectory: _temp.Combine("data")));
         if (tagger is not null)
         {
             var model = "偽のモデル"u8.ToArray();

@@ -86,11 +86,9 @@ public sealed record MediaBackupInfo(string Text, bool Own);
 
 /// <summary>
 /// メディアの編集画面の作り（v0.55.0）。PickFolder はフォルダーを選ぶ（ルートの外・キャンセルは null）、DescribeFolder は画面に出す場所。
-/// NamingRows は一括命名の名前の形（v0.61.0。書き換えるとすぐ使い、キャンセルしたら呼び出し側が戻す）、NamingNote はその説明。
 /// </summary>
 public sealed record MediaEditOptions(bool CanChooseOpenAs, Func<MediaShelf.Core.Model.MediaFolder?> PickFolder,
     Func<MediaShelf.Core.Model.MediaFolder, string> DescribeFolder,
-    IReadOnlyList<ViewModels.NamingRuleRow>? NamingRows = null, string? NamingNote = null,
     Func<MediaShelf.Core.Model.MediaFolder, MediaBackupInfo>? DescribeBackup = null, Func<MediaShelf.Core.Model.MediaFolder, string?>? PickBackupFolder = null);
 
 public sealed class WpfDialogService : IDialogService

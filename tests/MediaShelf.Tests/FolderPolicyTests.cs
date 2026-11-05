@@ -140,7 +140,7 @@ public sealed class FolderPolicyTests : IDisposable
 
     private ShellViewModel Shell(ViewSettingsStore? settings = null)
     {
-        var shell = new ShellViewModel(_library, new NullOpener(), new NullDialogs(), settings: settings);
+        var shell = TestShell.Flat(new ShellViewModel(_library, new NullOpener(), new NullDialogs(), settings: settings));
         shell.Reload();
         return shell;
     }
@@ -196,7 +196,7 @@ public sealed class FolderPolicyTests : IDisposable
     {
         Set("10_video", FolderHandling.Keep, null);
         var dialogs = new NullDialogs();
-        var shell = new ShellViewModel(_library, new NullOpener(), dialogs);
+        var shell = TestShell.Flat(new ShellViewModel(_library, new NullOpener(), dialogs));
         shell.Reload();
         shell.SelectedWork = shell.Works.Single(w => w.Title == "夜明けの記録");
 
@@ -211,7 +211,7 @@ public sealed class FolderPolicyTests : IDisposable
     {
         Set("10_video", FolderHandling.Keep, null);
         var dialogs = new NullDialogs { ConfirmResult = true };
-        var shell = new ShellViewModel(_library, new NullOpener(), dialogs);
+        var shell = TestShell.Flat(new ShellViewModel(_library, new NullOpener(), dialogs));
         shell.Reload();
         var kept = shell.Works.Single(w => w.Title == "夜明けの記録");
         var others = shell.Works.Where(w => !w.Work.IsKept).Take(2).ToList();
@@ -242,7 +242,7 @@ public sealed class FolderPolicyTests : IDisposable
     public void MultiDelete_OnlyKeptWorks_IsDisabled()
     {
         Set("", FolderHandling.Keep, null);
-        var shell = new ShellViewModel(_library, new NullOpener(), new NullDialogs());
+        var shell = TestShell.Flat(new ShellViewModel(_library, new NullOpener(), new NullDialogs()));
         shell.Reload();
         shell.SelectCommand.Execute(shell.Works[0]);
         shell.ToggleSelectCommand.Execute(shell.Works[1]);

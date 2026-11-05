@@ -174,162 +174,11 @@ public sealed class NamingTests : IDisposable
     }
 
     [Fact]
-    public void SettingsRow_SavesValidTemplates_AndRefreshesTheProposals()
-    {
-        var settings = new ViewSettingsStore(_temp.Combine("data", "settings.json"));
-        var shell = new ShellViewModel(_library, new Opener(), new Dialogs(), settings: settings);
-        shell.Reload();
-        var row = shell.NamingRuleRows.Single(r => r.Info.Kind == NamingRuleKind.Video);
-
-        row.Template = "{作者}: {タイトル}"; // 使えない文字
-        Assert.True(row.HasError);
-        Assert.Null(settings.Load().NamingTemplates);
-
-        row.Template = "{タイトル} - {作者}";
-        Assert.False(row.HasError);
-        Assert.Equal("架空のタイトル - 架空作者", row.Example);
-        Assert.Equal("{タイトル} - {作者}", settings.Load().NamingTemplates!["Video"]);
-        shell.LoadNaming();
-        Assert.Contains(shell.NamingRows, r => r.TargetName == "夜明けの記録 - 星見サークル");
-
-        row.ResetCommand.Execute(null);
-        Assert.True(row.IsDefault);
-        Assert.Null(settings.Load().NamingTemplates);
-        Assert.Equal("{作者} - {タイトル}", new ShellViewModel(_library, new Opener(), new Dialogs(), settings: settings).NamingRuleRows.Single(r => r.Info.Kind == NamingRuleKind.Video).Template);
-    }
-
-    [Fact]
     public void Pictures_AreExcluded()
     {
         var picture = _library.ListWorks().First(w => w.Kind is MediaKind.Image);
 
         Assert.Equal(NamingStatus.Excluded, NamingTemplates.Propose(picture).Status);
-    }
-
-    [Fact]
-    public async Task List_AppliesTheCheckedProposals_WithTheSubtitle_AndDropsThemFromTheList()
-    {
-        var dialogs = new Dialogs();
-        var shell = Shell(dialogs);
-        Assert.True(shell.IsNamingPage);
-        Assert.Contains("規則どおり", shell.NamingSummary);
-        var video = shell.NamingRows.Single(r => r.CurrentName == "星見サークル; 夜明けの記録");
-        foreach (var other in shell.NamingRows.Where(r => r != video))
-            other.IsChecked = false;
-
-        await shell.ApplyCheckedNamingCommand.ExecuteAsync(null);
-
-        Assert.True(File.Exists(Full(@"10_video\星見サークル - 夜明けの記録.mp4")));
-        Assert.True(File.Exists(Full(@"10_video\星見サークル - 夜明けの記録.ja.srt")));
-        Assert.False(File.Exists(Full(@"10_video\星見サークル; 夜明けの記録.mp4")));
-        Assert.Equal(1, dialogs.Confirmed);
-        Assert.DoesNotContain(shell.NamingRows, r => r.Work.Id == video.Work.Id); // 規則どおりになった
-        Assert.True(File.Exists(Full(@"50_game\架空のRPG 体験版\RPG.exe"))); // チェックしていないものは変えない
-        Assert.Contains(_journal.ReadAll(), e => e.Operation == "rename" && e.State == "done");
-    }
-
-    [Fact]
-    public async Task List_ReviewRow_CanBeNamedByHand()
-    {
-        var dialogs = new Dialogs { Prompt = "架空作者 - 架空の品番作品" };
-        var shell = Shell(dialogs);
-        foreach (var row in shell.NamingRows)
-            row.IsChecked = false;
-        var review = shell.NamingReviewRows.Single(r => r.CurrentName == "ABC-123 架空の品番作品 (1)");
-        Assert.False(review.HasTarget);
-
-        shell.EditNamingCommand.Execute(review);
-        Assert.True(review.IsChecked);
-        await shell.ApplyCheckedNamingCommand.ExecuteAsync(null);
-
-        Assert.True(File.Exists(Full(@"10_video\架空作者 - 架空の品番作品.mp4")));
-    }
-
-    [Fact]
-    public async Task OneByOne_OkSkipAndEdit()
-    {
-        var dialogs = new Dialogs { Prompt = "手で決めた名前" };
-        var shell = Shell(dialogs);
-        shell.IsNamingOneByOne = true;
-        var total = shell.NamingRows.Count + shell.NamingReviewRows.Count;
-        Assert.Equal($"1 / {total}", shell.NamingProgressText);
-
-        var first = shell.CurrentNaming!;
-        shell.NamingSkipCommand.Execute(null);
-        Assert.True(File.Exists(Path.Combine(_rootPath, first.Work.SourcePath))); // スキップは変えない
-        var second = shell.CurrentNaming!;
-        await shell.NamingOkCommand.ExecuteAsync(null);
-        Assert.False(File.Exists(Path.Combine(_rootPath, second.Work.SourcePath)));
-        Assert.Equal($"3 / {total}", shell.NamingProgressText);
-
-        var third = shell.CurrentNaming!;
-        await shell.NamingEditCommand.ExecuteAsync(null);
-        var parent = Path.GetDirectoryName(third.Work.SourcePath)!;
-        Assert.True(Path.Exists(Path.Combine(_rootPath, parent, "手で決めた名前" + third.Extension)));
-    }
-
-    [Fact]
-    public async Task KeptFolders_OnlyShowProposals()
-    {
-        _library.SetFolderSetting(new FolderSetting(_rootId, "50_game", FolderHandling.Keep, null));
-        var shell = Shell(new Dialogs());
-        var game = shell.NamingRows.Single(r => r.CurrentName == "架空のRPG 体験版");
-        Assert.True(game.IsKept);
-        Assert.False(game.IsChecked);
-        Assert.Contains("保管", game.StatusText);
-        game.IsChecked = true; // 画面ではチェックできないが、付いていても実行しない
-        foreach (var row in shell.NamingRows.Where(r => r != game))
-            row.IsChecked = false;
-
-        Assert.False(shell.ApplyCheckedNamingCommand.CanExecute(null));
-        shell.IsNamingOneByOne = true;
-        while (shell.CurrentNaming is { } current && current != game)
-            shell.NamingSkipCommand.Execute(null);
-        await shell.NamingOkCommand.ExecuteAsync(null);
-
-        Assert.True(Directory.Exists(Full(@"50_game\架空のRPG 体験版")));
-    }
-
-    [Fact]
-    public async Task Targets_FolderAndSelection_AndKind()
-    {
-        var shell = Shell(new Dialogs());
-        shell.SelectedNav = shell.NavItems.Single(n => n.IsFolderBrowser);
-        var folder = new FolderItem(new FolderLocation(_rootId, "50_game"), "50_game", 0, 0);
-
-        shell.OpenNamingForFolderCommand.Execute(folder);
-        await shell.NamingLoadTask;
-
-        Assert.Equal("対象: フォルダー「50_game」", shell.NamingTargetText);
-        Assert.All(shell.NamingRows.Concat(shell.NamingReviewRows), r => Assert.StartsWith(@"50_game\", r.Work.SourcePath));
-
-        shell.SetNamingKindCommand.Execute("マンガ");
-        await shell.NamingLoadTask;
-        Assert.Empty(shell.NamingRows);
-
-        shell.NamingKind = null;
-        shell.SelectedNav = shell.NavItems.First(n => n.IsGallery);
-        shell.OpenNamingForWorksCommand.Execute(shell.Works.Single(w => w.Work.SourcePath == @"10_video\星見サークル; 夜明けの記録.mp4"));
-        await shell.NamingLoadTask;
-        Assert.Equal("対象: 「夜明けの記録」", shell.NamingTargetText);
-        Assert.Single(shell.NamingRows);
-    }
-
-    [Fact]
-    public async Task Rename_IsMirroredOnTheBackup()
-    {
-        var backup = _temp.Combine("D", "写し");
-        Directory.CreateDirectory(Path.Combine(backup, "10_video"));
-        File.Copy(Full(@"10_video\星見サークル; 夜明けの記録.mp4"), Path.Combine(backup, @"10_video\星見サークル; 夜明けの記録.mp4"));
-        _volumes.Set("vol-d", _temp.Combine("D"));
-        Assert.Null(_library.SetBackupPair(_library.GetRoots().Single().Root, backup));
-        var shell = Shell(new Dialogs());
-        foreach (var row in shell.NamingRows.Where(r => r.CurrentName != "星見サークル; 夜明けの記録"))
-            row.IsChecked = false;
-
-        await shell.ApplyCheckedNamingCommand.ExecuteAsync(null);
-
-        Assert.True(File.Exists(Path.Combine(backup, @"10_video\星見サークル - 夜明けの記録.mp4")));
     }
 
     // ---- v0.25.0: 音楽フォルダー・自分の規則・名前の履歴 ----
@@ -459,39 +308,6 @@ public sealed class NamingTests : IDisposable
     }
 
     [Fact]
-    public void CustomRuleRows_AreSaved_Reordered_AndRestored()
-    {
-        var settings = new ViewSettingsStore(_temp.Combine("data", "settings.json"));
-        var shell = new ShellViewModel(_library, new Opener(), new Dialogs(), settings: settings);
-        shell.Reload();
-        Assert.True(shell.HasNoCustomNamingRules);
-
-        shell.AddCustomNamingRuleCommand.Execute(null);
-        shell.AddCustomNamingRuleCommand.Execute(null);
-        var (first, second) = (shell.CustomNamingRuleRows[0], shell.CustomNamingRuleRows[1]);
-        Assert.True(first.HasError); // 足したばかりの空の規則は、ほかの規則を邪魔しない
-        second.Media = "Video";
-        second.Pattern = "{作者}; {タイトル}";
-        second.Template = "{タイトル}（{作者}）";
-        second.Sample = "架空作者; 架空の題";
-        Assert.False(second.HasError);
-        Assert.Equal("架空の題（架空作者）", second.Trial);
-        Assert.Equal("動画", second.MediaLabel);
-        shell.MoveCustomNamingRuleUpCommand.Execute(second);
-
-        var saved = settings.Load().CustomNamingRules!;
-        Assert.Equal(["規則 2", "規則 1"], saved.Select(r => r.Name));
-        Assert.Equal("{作者}; {タイトル}", saved[0].Pattern);
-        shell.LoadNaming();
-        Assert.Contains(shell.NamingRows, r => r.TargetName == "夜明けの記録（星見サークル）");
-
-        var restored = new ShellViewModel(_library, new Opener(), new Dialogs(), settings: settings);
-        Assert.Equal(["規則 2", "規則 1"], restored.CustomNamingRuleRows.Select(r => r.Name));
-        restored.RemoveCustomNamingRuleCommand.Execute(restored.CustomNamingRuleRows[1]);
-        Assert.Equal(["規則 2"], settings.Load().CustomNamingRules!.Select(r => r.Name));
-    }
-
-    [Fact]
     public async Task NameHistory_IsKept_AndTheOldNameCanBeRestored()
     {
         var work = _library.ListWorks().Single(w => w.SourcePath == @"10_video\星見サークル; 夜明けの記録.mp4");
@@ -503,7 +319,7 @@ public sealed class NamingTests : IDisposable
         Assert.Equal("星見サークル - 夜明けの記録.mp4", Assert.Single(_library.GetNameHistory(renamed)).NewName);
 
         var dialogs = new Dialogs();
-        var shell = new ShellViewModel(_library, new Opener(), dialogs);
+        var shell = TestShell.Flat(new ShellViewModel(_library, new Opener(), dialogs));
         shell.Reload();
         var row = shell.Works.Single(w => w.Work.Id == work.Id);
         Assert.True(row.HasPreviousName);
@@ -525,15 +341,6 @@ public sealed class NamingTests : IDisposable
         var work = _library.ListWorks().Single(w => w.SourcePath == @"10_video\星見サークル; 夜明けの記録.mp4");
 
         Assert.Equal("名前を変えたことがありません", _library.RevertName(work, _library.GetRoots()));
-    }
-
-    private ShellViewModel Shell(Dialogs dialogs)
-    {
-        var shell = new ShellViewModel(_library, new Opener(), dialogs);
-        shell.Reload();
-        shell.SelectedNav = shell.NavItems.Single(n => n.IsNaming);
-        shell.NamingLoadTask.GetAwaiter().GetResult();
-        return shell;
     }
 
     private sealed class Opener : IFileOpener

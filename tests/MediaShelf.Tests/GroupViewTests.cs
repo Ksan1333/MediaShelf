@@ -49,6 +49,8 @@ public sealed class GroupViewTests : IDisposable
     private ShellViewModel Shell(ViewSettingsStore? settings = null)
     {
         var shell = new ShellViewModel(_library, new NullOpener(), new Dialogs(), settings: settings);
+        if (settings is null)
+            TestShell.Flat(shell); // 設定を保存するテストは、既定のまま（Flat は設定を書くため）
         shell.Reload();
         shell.ColumnCount = 4;
         return shell;
@@ -256,7 +258,7 @@ public sealed class GroupViewTests : IDisposable
         var xaml = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "MediaShelf.App", "Views", "ShellView.xaml"));
         var menu = xaml[xaml.IndexOf("x:Key=\"GroupMenu\"", StringComparison.Ordinal)..];
         menu = menu[..menu.IndexOf("</ContextMenu>", StringComparison.Ordinal)];
-        foreach (var command in new[] { "ToggleFavoriteCommand", "EditTagsCommand", "SetWorkAgeRatingCommand", "TagWithAiCommand", "OpenNamingForWorksCommand" })
+        foreach (var command in new[] { "ToggleFavoriteCommand", "EditTagsCommand", "SetWorkAgeRatingCommand", "TagWithAiCommand" })
             Assert.Contains(command, menu);
         // 多くの作品をうっかり動かさないよう、削除・すぐ移動・名前の変更は出さない
         foreach (var command in new[] { "DeleteCommand", "MoveNowCommand", "RenameCommand" })
@@ -292,5 +294,141 @@ public sealed class GroupViewTests : IDisposable
         public string? PromptRename(string heading, string currentName, string? extension, Func<string, RenamePreview> preview) => null;
 
         public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText) => true;
+    }
+
+    // ---- v0.69.0（2026-11-05 ユーザー希望）: 既定は「おまかせ」＋「フォルダーにまとめる」、「すべて」はメディアのカード、タグはカード ----
+
+    [Fact]
+    public void Defaults_AreAutoAndFolders_AndAllShowsOneCardPerMedia()
+    {
+        Demo();
+        var shell = new ShellViewModel(_library, new NullOpener(), new Dialogs()); // 既定のまま
+        shell.Reload();
+
+        Assert.Equal((GroupBy.Auto, GroupDisplay.Folders), (shell.GroupBy, shell.GroupDisplay));
+        Assert.Equal("すべて", shell.SelectedNav.Label);
+        var cards = shell.Items.Cast<GroupCard>().ToList();
+        Assert.All(cards, c => Assert.True(c.IsMediaCard));
+        var mediaNames = shell.NavView.Cast<NavItem>().Where(n => n.IsMedia).Select(n => n.Label).ToList();
+        Assert.Equal(mediaNames.Where(name => cards.Any(c => c.Label == name)), cards.Where(c => c.Label != ShellViewModel.OtherMediaLabel).Select(c => c.Label));
+        Assert.Equal("メディア", cards[0].KindLabel);
+        // カードの数は、そのメディアの画面の作品の数と同じ
+        foreach (var card in cards.Where(c => c.Label != ShellViewModel.OtherMediaLabel))
+        {
+            var media = shell.NavItems.Single(n => n.IsMedia && n.Label == card.Label);
+            Assert.Equal(shell.Works.Count(r => media.Filter!(r.Work)), card.Count);
+        }
+    }
+
+    [Fact]
+    public void AllMediaCard_OpensLikeTheMediaPage_ThenAGroup_AndBackspaceGoesBackOneLevelAtATime()
+    {
+        Demo();
+        var shell = new ShellViewModel(_library, new NullOpener(), new Dialogs());
+        shell.Reload();
+        var video = shell.Items.Cast<GroupCard>().First(c => c.Label == "動画");
+
+        shell.OpenItemCommand.Execute(video);
+
+        Assert.True(shell.IsInGroup);
+        Assert.Equal("動画", shell.OpenGroupLabel);
+        Assert.Equal("すべて", shell.GroupCrumbText);
+        Assert.Equal(video.Count, shell.Works.Count);
+        // メディアの画面と同じ: おまかせでまとめたカード
+        var mediaNav = shell.NavItems.Single(n => n.IsMedia && n.Label == "動画");
+        var groups = shell.Items.Cast<GroupCard>().ToList();
+        Assert.All(groups, g => Assert.False(g.IsMediaCard));
+        shell.OpenItemCommand.Execute(groups[0]);
+        Assert.Equal($"動画 › {groups[0].Title}", shell.OpenGroupLabel);
+        Assert.All(shell.Items, i => Assert.True(i is WorkRow row && mediaNav.Filter!(row.Work)));
+
+        shell.GoUpCommand.Execute(null);
+        Assert.Equal("動画", shell.OpenGroupLabel);
+        Assert.Equal(groups[0].Label, ((GroupCard)shell.SelectedItem!).Label);
+        shell.GoUpCommand.Execute(null);
+        Assert.False(shell.IsInGroup);
+        Assert.Equal("動画", ((GroupCard)shell.SelectedItem!).Label);
+
+        // 別の項目へ移ったら、カードからも出る
+        shell.OpenItemCommand.Execute(shell.Items.Cast<GroupCard>().First(c => c.Label == "動画"));
+        shell.SelectedNav = shell.NavItems.First(n => n.Label == "受信箱");
+        shell.SelectedNav = shell.NavItems.First(n => n.Label == "すべて");
+        Assert.False(shell.IsInGroup);
+        Assert.All(shell.Items, i => Assert.True(((GroupCard)i).IsMediaCard));
+    }
+
+    [Fact]
+    public void AllMediaCards_OnlyWithAutoAndFolders()
+    {
+        Demo();
+        var shell = new ShellViewModel(_library, new NullOpener(), new Dialogs());
+        shell.Reload();
+        shell.OpenItemCommand.Execute(shell.Items.Cast<GroupCard>().First());
+
+        shell.GroupBy = GroupBy.Kind; // 種類でまとめる: メディアのカードから出て、種類のカード
+
+        Assert.False(shell.IsInGroup);
+        Assert.All(shell.Items, i => Assert.False(((GroupCard)i).IsMediaCard));
+        shell.GroupBy = GroupBy.Auto;
+        shell.GroupDisplay = GroupDisplay.Sections; // 見出しで分ける: 作品が並ぶ
+        Assert.All(shell.Items, i => Assert.IsType<WorkRow>(i));
+    }
+
+    [Fact]
+    public void MediaCardMenu_ChangesEveryWorkInThatMedia() => UiThread.Run(async () =>
+    {
+        Demo();
+        var shell = new ShellViewModel(_library, new NullOpener(), new Dialogs());
+        shell.Reload();
+        var video = shell.Items.Cast<GroupCard>().First(c => c.Label == "動画");
+        shell.ContextSelectCommand.Execute(video);
+        Assert.Equal($"このグループの {video.Count} 件をまとめて変更", shell.GroupSelectionText);
+
+        await shell.ToggleFavoriteCommand.ExecuteAsync(null);
+
+        var mediaNav = shell.NavItems.Single(n => n.IsMedia && n.Label == "動画");
+        var all = _library.ListWorks();
+        Assert.All(all.Where(mediaNav.Filter!), w => Assert.True(w.IsFavorite));
+        Assert.All(all.Where(w => !mediaNav.Filter!(w)), w => Assert.False(w.IsFavorite));
+        Assert.Equal("動画", Assert.IsType<GroupCard>(shell.SelectedItem).Label); // 同じメディアのカードを選び直す
+    });
+
+    [Fact]
+    public void OldSettings_AreSetToAutoAndFolders_Once_ThenAChoiceIsKept()
+    {
+        var path = _temp.WriteFile(@"data\settings.json",
+            """{ "GroupingVersion": 1, "GroupBy": "Kind", "GroupDisplay": "Sections", "MediaViews": { "m1": { "GroupBy": "Folder", "GroupDisplay": "Collapsed", "CardSize": "Large" } } }""");
+        var store = new ViewSettingsStore(path);
+
+        var loaded = store.Load();
+
+        Assert.Equal((GroupBy.Auto, GroupDisplay.Folders), (loaded.GroupBy, loaded.GroupDisplay));
+        Assert.Equal((GroupBy.Auto, GroupDisplay.Folders, CardSize.Large), (loaded.MediaViews!["m1"].GroupBy, loaded.MediaViews["m1"].GroupDisplay, loaded.MediaViews["m1"].CardSize));
+        store.Save(loaded with { GroupDisplay = GroupDisplay.Sections });
+        Assert.Equal(GroupDisplay.Sections, store.Load().GroupDisplay); // 一度そろえたあとの変更は覚える
+    }
+
+    [Fact]
+    public void TagPage_ShowsCardsWithACoverWork_AndPagesThem()
+    {
+        Demo();
+        var shell = Shell();
+        var works = _library.ListWorks();
+        _library.SetWorkTags(works[0], ["表紙のタグ"]);
+        _library.SetWorkTags(works[1], ["表紙のタグ"]);
+        shell.Reload();
+
+        var tag = shell.TagItems.Single(t => t.Name == "表紙のタグ");
+        Assert.NotNull(tag.Cover);
+        Assert.Contains(tag.Cover!.Work.Id, new[] { works[0].Id, works[1].Id });
+        Assert.Equal("2 件", tag.CardSubtitle);
+        Assert.False(shell.HasMoreTags);
+
+        var xaml = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "MediaShelf.App", "Views", "ShellView.xaml"));
+        var page = xaml[xaml.IndexOf("ItemsSource=\"{Binding VisibleTagItems}\"", StringComparison.Ordinal)..];
+        page = page[..page.IndexOf("</ScrollViewer>", StringComparison.Ordinal)];
+        Assert.Contains("<WrapPanel />", page); // 横長の行ではなくカード
+        Assert.Contains("Cover.Thumbnail", page);
+        Assert.Contains("ShowTagWorksCommand", page);
     }
 }

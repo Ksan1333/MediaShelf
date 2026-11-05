@@ -82,7 +82,7 @@ public sealed class MediaStage2Tests : IDisposable
 
     private ShellViewModel Shell(IDialogService? dialogs = null)
     {
-        var shell = new ShellViewModel(_library, new NullOpener(), dialogs ?? new Dialogs(), settings: new ViewSettingsStore(_temp.Combine("data", "settings.json")));
+        var shell = TestShell.Flat(new ShellViewModel(_library, new NullOpener(), dialogs ?? new Dialogs(), settings: new ViewSettingsStore(_temp.Combine("data", "settings.json"))));
         shell.Reload();
         return shell;
     }

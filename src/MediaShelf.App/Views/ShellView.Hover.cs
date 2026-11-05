@@ -9,7 +9,7 @@ using MediaShelf.Core.Catalog;
 
 namespace MediaShelf.App.Views;
 
-// 整理の画面の小さいビューア（v0.29.0）: 受信箱・要確認・整理・一括命名で作品に少しの間マウスを乗せると、作品の上に出す。
+// 整理の画面の小さいビューア（v0.29.0）: 受信箱・要確認・整理で作品に少しの間マウスを乗せると、作品の上に出す。
 // マウスを小さいビューアへ移しても閉じない（シークバー・ページめくりを使える）。作品からも小さいビューアからも離れたら閉じる。
 // 映像は mpv の別のウィンドウなので WPF のマウスの出入りでは分からない。カーソルの位置で確かめる。
 public partial class ShellView
@@ -128,7 +128,6 @@ public partial class ShellView
     {
         WorkRow row => row.Work,
         PlanRow plan => plan.Work,
-        NamingRow naming => naming.Work,
         _ => null,
     };
 

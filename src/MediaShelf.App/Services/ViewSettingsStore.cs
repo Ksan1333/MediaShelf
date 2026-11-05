@@ -38,7 +38,7 @@ public enum BlurStrength { Weak, Medium, Strong }
 /// ガイド（v0.42.0）: GuideSeen ははじめての起動でガイドを出したか（出したら次からは出さない）。
 /// サイドバーの項目（v0.47.0）: SidebarItems は設定で足したサイドバーの項目（名前と絞り方。並びはこの順）。SidebarFormats は v0.46.0 の形式の画面で、読み込むときに SidebarItems へ移す。
 /// 標準のライブラリ（v0.48.0）: LibraryItems はサイドバーに出す標準の項目の名前（「すべて」はいつも出す）。null は既定（動画・マンガ・音声）。
-/// グループの見せ方（v0.58.0）: GroupDisplay（既定は見出しで分ける）。
+/// グループの見せ方（v0.58.0）: GroupDisplay（v0.69.0 から既定はフォルダーにまとめる。前は見出しで分ける）。
 /// メディアごとの表示（v0.64.0）: CardSize・IsGridView・SortBy・SortDescending・GroupBy・GroupDisplay は共通の表示で、
 /// MediaViews に入れたメディアはその表示を使う。
 /// 古い設定ファイルに無い項目は既定値になる。
@@ -81,9 +81,10 @@ public sealed record ViewSettings(
     List<string>? LibraryItems = null,
     string? AiTagTranslations = null,
     List<string>? PendingRescans = null,
-    GroupDisplay GroupDisplay = GroupDisplay.Sections,
+    GroupDisplay GroupDisplay = GroupDisplay.Folders,
     Dictionary<string, MediaViewSettings>? MediaViews = null,
-    bool ShowWorkInfo = false)
+    bool ShowWorkInfo = false,
+    int ViewDefaultsVersion = ViewSettings.CurrentViewDefaultsVersion)
 {
     /// <summary>共通の表示（メディアごとの表示を決めていない項目で使う）。</summary>
     public MediaViewSettings CommonView => new(CardSize, IsGridView, SortBy, SortDescending, GroupBy, GroupDisplay);
@@ -94,6 +95,12 @@ public sealed record ViewSettings(
     /// ユーザーが選んだものではなく当時の既定なので、1 回だけ「おまかせ」に変える（2026-10-29 ユーザー希望）。
     /// </summary>
     public const int CurrentGroupingVersion = 1;
+
+    /// <summary>
+    /// 2: 既定の表示を「おまかせ」＋「フォルダーにまとめる」にした版（v0.69.0）。それより前の設定ファイルは、
+    /// 共通の表示とメディアごとの表示のグループを 1 回だけこの既定にそろえる（2026-11-05 ユーザー決定「今回だけ全部そろえる」）。
+    /// </summary>
+    public const int CurrentViewDefaultsVersion = 2;
 }
 
 /// <summary>
@@ -106,7 +113,7 @@ public sealed record MediaViewSettings(
     SortBy SortBy = SortBy.Name,
     bool SortDescending = false,
     GroupBy GroupBy = GroupBy.Auto,
-    GroupDisplay GroupDisplay = GroupDisplay.Sections);
+    GroupDisplay GroupDisplay = GroupDisplay.Folders);
 
 /// <summary>サイドバーに出すフォルダーの形式（v0.46.0）。</summary>
 public sealed record SidebarFormat(string FormatId, string Label);
@@ -140,6 +147,17 @@ public sealed class ViewSettingsStore(string path)
             // 古い設定ファイル（GroupingVersion がない）の「なし」は当時の既定なので「おまかせ」にする
             if (!text.Contains($"\"{nameof(ViewSettings.GroupingVersion)}\"", StringComparison.Ordinal))
                 settings = settings with { GroupBy = settings.GroupBy == GroupBy.None ? GroupBy.Auto : settings.GroupBy };
+            // v0.69.0: 前の版の設定ファイルは、グループを 1 回だけ「おまかせ」＋「フォルダーにまとめる」にそろえる（そのあと変えた分は覚える）
+            if (!text.Contains($"\"{nameof(ViewSettings.ViewDefaultsVersion)}\"", StringComparison.Ordinal))
+            {
+                settings = settings with
+                {
+                    GroupBy = GroupBy.Auto,
+                    GroupDisplay = GroupDisplay.Folders,
+                    MediaViews = settings.MediaViews?.ToDictionary(p => p.Key, p => p.Value with { GroupBy = GroupBy.Auto, GroupDisplay = GroupDisplay.Folders }),
+                    ViewDefaultsVersion = ViewSettings.CurrentViewDefaultsVersion,
+                };
+            }
             return settings;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)

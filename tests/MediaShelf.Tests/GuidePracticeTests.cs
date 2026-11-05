@@ -247,8 +247,8 @@ public sealed class GuidePracticeTests
         var database = new CatalogDatabase(temp.Combine("library.db"));
         database.Migrate();
         var dialogs = new PracticeDialogs();
-        var shell = new ShellViewModel(new LibraryService(new CatalogStore(database), new FakeVolumeCatalog(), new DirectoryWalker(new ZipInspector())),
-            new NullOpener(), dialogs);
+        var shell = TestShell.Flat(new ShellViewModel(new LibraryService(new CatalogStore(database), new FakeVolumeCatalog(), new DirectoryWalker(new ZipInspector())),
+            new NullOpener(), dialogs));
 
         shell.OpenPracticeCommand.Execute(null);
         shell.OpenPracticeCommand.Execute("受信箱");

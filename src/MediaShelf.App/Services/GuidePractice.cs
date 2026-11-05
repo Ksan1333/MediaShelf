@@ -127,7 +127,7 @@ public sealed class GuidePractice
             p => p.Find(AuthorFolder)?.Children.Any(c => c.Name.Contains("第3巻", StringComparison.Ordinal)) == true),
         new($"名前を「{NewMangaRenamed}」にする",
             "移したファイルを選んで F2（右クリックの「名前の変更」）を押し、頭に年月「202403 」を付けます。",
-            "アプリでは、「整理」の「名前をそろえる（一括命名）」のタブで、規則と違う名前をまとめて直せます。",
+            "アプリでも、作品を右クリックの「名前の変更」（F2）で直せます。前の名前は覚えていて、「前の名前に戻す」で戻せます。",
             p => p.Find(AuthorFolder + "\\" + NewMangaRenamed) is not null),
         new($"要らない「{Junk}」をごみ箱へ",
             "「@inbox」の中のファイルを選んで Delete を押します（右クリックの「ごみ箱へ」でも）。",

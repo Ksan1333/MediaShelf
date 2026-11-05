@@ -66,7 +66,7 @@ public sealed class HomeTests : IDisposable
 
     private ShellViewModel Shell()
     {
-        var shell = new ShellViewModel(_library, new NullOpener(), new Dialogs(), settings: new ViewSettingsStore(_temp.Combine("data", "settings.json")));
+        var shell = TestShell.Flat(new ShellViewModel(_library, new NullOpener(), new Dialogs(), settings: new ViewSettingsStore(_temp.Combine("data", "settings.json"))));
         shell.Reload();
         return shell;
     }
@@ -150,16 +150,18 @@ public sealed class HomeTests : IDisposable
         var items = Shell().NavItems;
         Assert.DoesNotContain(items, n => n.Label == "棚");
         Assert.DoesNotContain(items, n => n.Section == n.Label);
-        // v0.66.0: 左の一覧の仕分けは 受信箱 と 整理 の 2 つ（要確認・一括命名はその中のタブ）。フォルダーはライブラリへ
+        // v0.66.0: 左の一覧の仕分けは 受信箱 と 整理 の 2 つ（要確認はその中のタブ）。v0.69.0: 一括命名はなくし、フォルダーはホームの下（見出しなし）
         var shell = Shell();
         Assert.Equal(["受信箱", "整理"], shell.NavView.Cast<NavItem>().Where(n => n.Section == "仕分け").Select(n => n.Label));
-        Assert.Equal("フォルダー", shell.NavView.Cast<NavItem>().Last(n => n.Section == "ライブラリ").Label);
-        Assert.Equal(["受信箱", "要確認", "整理", "一括命名"], items.Where(n => n.Section == "仕分け").Select(n => n.Label));
+        Assert.Equal(["ホーム", "フォルダー"], shell.NavView.Cast<NavItem>().Where(n => n.Section == "").Select(n => n.Label));
+        Assert.Equal("すべて", shell.NavView.Cast<NavItem>().First(n => n.Section == "ライブラリ").Label);
+        Assert.Equal(["受信箱", "要確認", "整理"], items.Where(n => n.Section == "仕分け").Select(n => n.Label));
+        Assert.DoesNotContain(items, n => n.Label == "一括命名");
         return Task.CompletedTask;
     });
 
     /// <summary>
-    /// v0.66.0: 要確認は受信箱の、一括命名は整理の中のタブ。タブを選んでも左の一覧と見出しは持ち主のまま。
+    /// v0.66.0: 要確認は受信箱の中のタブ（v0.69.0: 一括命名はなくした）。タブを選んでも左の一覧と見出しは持ち主のまま。
     /// 左の一覧の持ち主をもう一度選んでもタブは変えない（一覧の作り直しで選び直されるため）。ホームのリンクからタブも開ける。
     /// </summary>
     [Fact]
@@ -181,9 +183,7 @@ public sealed class HomeTests : IDisposable
 
         shell.SidebarNav = Nav("整理");
         Assert.True(shell.IsPlanPage);
-        Assert.Equal(["移動の計画", "名前をそろえる（一括命名）"], shell.PageTabs.Select(t => t.Text));
-        shell.SelectedPageTab = shell.PageTabs[1];
-        Assert.True(shell.IsNamingPage);
+        Assert.False(shell.HasPageTabs); // v0.69.0: 一括命名をなくしたので、整理にはタブがない
         Assert.Same(Nav("整理"), shell.SidebarNav);
 
         shell.SidebarNav = Nav("すべて");
@@ -243,7 +243,7 @@ public sealed class HomeTests : IDisposable
         // v0.58.0: 起動では読み込む前にホームへ切り替え、重い「すべて」の一覧を作らない
         Library();
         _library.SetFavorite([Work("架空の動画")], true);
-        var shell = new ShellViewModel(_library, new NullOpener(), new Dialogs(), settings: new ViewSettingsStore(_temp.Combine("data", "settings.json")));
+        var shell = TestShell.Flat(new ShellViewModel(_library, new NullOpener(), new Dialogs(), settings: new ViewSettingsStore(_temp.Combine("data", "settings.json"))));
         shell.ShowHome();
         await shell.ReloadAsync();
         await shell.WhenHomeLoaded();
@@ -342,7 +342,7 @@ public sealed class HomeTests : IDisposable
         var guide = GuideDocument.Load(null);
         Assert.Equal(["はじめる", "見る・分ける", "整理する", "守る", "準備する"], guide.Select(c => c.Section).Distinct());
         Assert.All(guide, c => Assert.NotEqual("", c.Section));
-        Assert.Equal(["受信箱で仕分ける", "要確認", "フォルダー画面", "整理の画面", "一括命名"], guide.Where(c => c.Section == "整理する").Select(c => c.Title));
+        Assert.Equal(["受信箱で仕分ける", "要確認", "フォルダー画面", "整理の画面"], guide.Where(c => c.Section == "整理する").Select(c => c.Title));
         // 部ごとに続けて並ぶ（見出しが 2 回出ない）
         Assert.Equal(guide.Select(c => c.Section).Distinct().Count(), guide.Select((c, i) => i == 0 || guide[i - 1].Section != c.Section).Count(b => b));
     }
@@ -366,8 +366,9 @@ public sealed class HomeTests : IDisposable
         var chapters = GuideDocument.Load(null);
         var titles = chapters.Select(c => c.Title).ToList();
 
-        foreach (var title in new[] { "メディアで分ける", "受信箱で仕分ける", "要確認", "フォルダー画面", "整理の画面", "一括命名" })
+        foreach (var title in new[] { "メディアで分ける", "受信箱で仕分ける", "要確認", "フォルダー画面", "整理の画面" })
             Assert.Contains(title, titles);
+        Assert.DoesNotContain("一括命名", titles); // v0.69.0: 一括命名はなくした
         Assert.Equal("初期設定", titles[^1]); // 最後は初期設定の手伝い
         var media = chapters.Single(c => c.Title == "メディアで分ける");
         var text = string.Join("\n", media.Blocks.SelectMany(b => b.Rows.SelectMany(r => r.Cells.Select(c => c.Text)).Append(b.Text)));

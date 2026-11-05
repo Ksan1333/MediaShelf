@@ -32,6 +32,8 @@ public sealed class GalleryViewTests : IDisposable
     private ShellViewModel Shell(ViewSettingsStore? settings = null)
     {
         var shell = new ShellViewModel(_library, new NullOpener(), new NullDialogs(), settings: settings);
+        if (settings is null)
+            TestShell.Flat(shell); // 設定を保存するテストは、既定のまま（Flat は設定を書くため）
         shell.Reload();
         return shell;
     }
@@ -194,7 +196,7 @@ public sealed class GalleryViewTests : IDisposable
     {
         var old = _temp.WriteFile(@"data\old.json", """{ "GroupBy": "None" }""");
         Assert.Equal(GroupBy.Auto, new ViewSettingsStore(old).Load().GroupBy);
-        var oldKind = _temp.WriteFile(@"data\old-kind.json", """{ "GroupBy": "Kind" }""");
+        var oldKind = _temp.WriteFile(@"data\old-kind.json", """{ "GroupBy": "Kind", "ViewDefaultsVersion": 2 }""");
         Assert.Equal(GroupBy.Kind, new ViewSettingsStore(oldKind).Load().GroupBy);
 
         var path = _temp.Combine("data", "settings.json");
@@ -253,7 +255,7 @@ public sealed class GalleryViewTests : IDisposable
         var second = Shell(store);
 
         Assert.Equal((CardSize.Large, GroupBy.Folder, true), (second.CardSize, second.GroupBy, second.IsGridView));
-        Assert.Contains(second.Rows, r => r is GroupHeaderRow);
+        Assert.All(second.Items, i => Assert.IsType<GroupCard>(i)); // v0.69.0: 既定は「フォルダーにまとめる」
     }
 
     [Fact]
@@ -360,9 +362,6 @@ public sealed class GalleryViewTests : IDisposable
         shell.SelectedNav = shell.NavItems.Single(n => n.IsPlan);
         Assert.Equal((false, true, false), (shell.IsGalleryPage, shell.IsPlanPage, shell.IsPlaceholderPage));
 
-        shell.SelectedNav = shell.NavItems.Single(n => n.IsNaming);
-        Assert.Equal((false, true, false), (shell.IsGalleryPage, shell.IsNamingPage, shell.IsPlaceholderPage));
-
         shell.SelectedNav = shell.NavItems.Single(n => n.IsGuide);
         Assert.Equal((false, true, false), (shell.IsGalleryPage, shell.IsGuidePage, shell.IsPlaceholderPage));
         Assert.Equal(0, shell.SelectedGuideChapter?.Index); // 開くと最初の章
@@ -370,7 +369,7 @@ public sealed class GalleryViewTests : IDisposable
         shell.SelectedNav = shell.NavItems.Single(n => n.IsHome); // v0.57.0
         Assert.Equal((false, true, false), (shell.IsGalleryPage, shell.IsHomePage, shell.IsPlaceholderPage));
 
-        foreach (var nav in shell.NavItems.Where(n => !n.IsGallery && !n.IsSettings && !n.IsTags && !n.IsPlan && !n.IsNaming && !n.IsGuide && !n.IsHome))
+        foreach (var nav in shell.NavItems.Where(n => !n.IsGallery && !n.IsSettings && !n.IsTags && !n.IsPlan && !n.IsGuide && !n.IsHome))
         {
             shell.SelectedNav = nav;
             Assert.True(shell.IsPlaceholderPage, nav.Label);

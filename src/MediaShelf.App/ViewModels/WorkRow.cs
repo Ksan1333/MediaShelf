@@ -392,8 +392,11 @@ public sealed class GroupCard(string label, int count, long sizeBytes, MediaKind
     public int Count { get; } = count;
     public MediaKind? Kind { get; } = kind;
     public WorkRow Cover { get; } = cover;
+    /// <summary>「すべて」のメディアのカード（v0.69.0）ならメディアの Id（その他は空）。グループのカードなら null。</summary>
+    public string? MediaId { get; init; }
+    public bool IsMediaCard => MediaId is not null;
     public override string Title => Label.Length > 0 ? Label : "（なし）";
-    public override string KindLabel => "グループ";
+    public override string KindLabel => IsMediaCard ? "メディア" : "グループ"; // v0.69.0: 「すべて」のメディアのカードは「メディア」
     public override bool IsFolder => true;
     public override string SizeText => WorkRow.FormatSize(sizeBytes);
     public override string Reason => $"{Count:N0} 件";

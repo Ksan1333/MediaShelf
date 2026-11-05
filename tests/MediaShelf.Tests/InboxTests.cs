@@ -35,7 +35,7 @@ public sealed class InboxTests : IDisposable
 
     private ShellViewModel Shell(Dialogs? dialogs = null, Opener? opener = null)
     {
-        var shell = new ShellViewModel(_library, opener ?? new Opener(), dialogs ?? new Dialogs());
+        var shell = TestShell.Flat(new ShellViewModel(_library, opener ?? new Opener(), dialogs ?? new Dialogs()));
         shell.Reload();
         return shell;
     }

@@ -188,91 +188,6 @@ public sealed class TranslationTests : IDisposable
     }
 
     [Fact]
-    public async Task NamingPage_TranslatesWithTheDictionary_ThenWithTheLocalAi()
-    {
-        var settings = new ViewSettingsStore(_temp.Combine("data", "settings.json"));
-        var server = new FakeServer(request => request.RequestUri!.AbsolutePath == "/api/chat"
-            ? """{"message":{"content":"静かな森"}}""" : null);
-        var shell = new ShellViewModel(_library, new Opener(), new Dialogs(), settings: settings)
-        {
-            AiTranslatorFactory = (kind, url, model) => new LocalAiTranslator(new HttpClient(server), kind, url, model),
-        };
-        shell.Reload();
-        shell.SelectedNav = shell.NavItems.Single(n => n.IsNaming);
-        await shell.NamingLoadTask;
-        Assert.False(shell.HasPendingTranslations);
-
-        shell.TranslateTitles = true;
-        shell.TranslationDictionaryText = "Morning Light = 朝の光";
-        await shell.NamingLoadTask;
-        Assert.Contains(shell.NamingRows, r => r.TargetName == "Star Circle - 朝の光");
-        Assert.Equal(1, shell.PendingTranslationCount); // Silent Forest
-        Assert.False(shell.TranslateWithAiCommand.CanExecute(null) && shell.AiModel.Length > 0);
-
-        shell.AiModel = "qwen3:8b";
-        await shell.TranslateWithAiCommand.ExecuteAsync(null);
-        await shell.NamingLoadTask;
-
-        Assert.Contains(shell.NamingRows, r => r.TargetName == "Star Circle - 静かな森");
-        Assert.Equal(0, shell.PendingTranslationCount);
-        Assert.Equal(1, shell.RememberedTranslationCount);
-        Assert.Equal("静かな森", _library.GetTranslations()["Silent Forest"]);
-        Assert.Single(server.Bodies); // 辞書で訳せたものは送らない
-        Assert.DoesNotContain("Morning", server.Bodies.Single());
-
-        var saved = settings.Load();
-        Assert.True(saved.TranslateTitles);
-        Assert.Equal("Morning Light = 朝の光", saved.TranslationDictionary);
-        Assert.Equal("qwen3:8b", saved.AiModel);
-
-        // 覚えた訳を消すと、また訳していないものになる
-        await shell.ClearTranslationsCommand.ExecuteAsync(null);
-        await shell.NamingLoadTask;
-        Assert.Empty(_library.GetTranslations());
-        Assert.Equal(1, shell.PendingTranslationCount);
-    }
-
-    [Fact]
-    public async Task NamingPage_AiFailure_StopsAndSaysWhy()
-    {
-        var shell = new ShellViewModel(_library, new Opener(), new Dialogs())
-        {
-            AiTranslatorFactory = (kind, url, model) => new LocalAiTranslator(new HttpClient(new FakeServer(_ => throw new HttpRequestException("refused"))), kind, url, model),
-        };
-        shell.Reload();
-        shell.SelectedNav = shell.NavItems.Single(n => n.IsNaming);
-        await shell.NamingLoadTask;
-        shell.TranslateTitles = true;
-        await shell.NamingLoadTask;
-        Assert.Equal(2, shell.PendingTranslationCount);
-
-        shell.AiModel = "m";
-        await shell.TranslateWithAiCommand.ExecuteAsync(null);
-
-        Assert.StartsWith("AI の翻訳を止めました（0 件は訳しました）", shell.StatusText);
-        Assert.False(shell.IsTranslating);
-        Assert.Empty(_library.GetTranslations());
-    }
-
-    [Fact]
-    public void AiKind_SwitchesTheDefaultUrl_ButKeepsAnEditedOne()
-    {
-        var shell = new ShellViewModel(_library, new Opener(), new Dialogs());
-        Assert.Equal("http://localhost:11434", shell.AiUrl);
-
-        shell.SetAiKindCommand.Execute("LmStudio");
-        Assert.Equal("http://localhost:1234", shell.AiUrl);
-        Assert.True(shell.IsAiLmStudio);
-
-        shell.AiUrl = "http://127.0.0.1:5000";
-        shell.SetAiKindCommand.Execute("Ollama");
-        Assert.Equal("http://127.0.0.1:5000", shell.AiUrl);
-
-        shell.AiUrl = "http://192.168.0.2:11434";
-        Assert.True(shell.HasAiUrlError);
-    }
-
-    [Fact]
     public void Translations_AreStoredInTheCatalog()
     {
         _library.SetTranslation("Silent Forest", "静かな森", "Ollama: m");
@@ -328,29 +243,6 @@ public sealed class TranslationTests : IDisposable
         Assert.Contains(warnings, w => w.Contains("「*」は要りません", StringComparison.Ordinal));
         Assert.Contains(warnings, w => w.Contains("{作者}）を、新しい名前の形で使っていません", StringComparison.Ordinal));
         Assert.Contains(NamingTemplates.WarnCustom(new("全角", "Video", Template: "｛タイトル｝ {作者}"), []), w => w.StartsWith("新しい名前の形: 全角", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public async Task CustomRuleRows_ShowWarningsAndMatchCounts()
-    {
-        var shell = new ShellViewModel(_library, new Opener(), new Dialogs(), settings: new ViewSettingsStore(_temp.Combine("data", "settings.json")));
-        shell.Reload();
-        shell.AddCustomNamingRuleCommand.Execute(null);
-        var row = shell.CustomNamingRuleRows.Single();
-        row.Media = "Video";
-        row.NameContains = "Star Circle";
-        row.Template = "{タイトル}";
-        await shell.CustomNamingMatchTask;
-        Assert.Equal("今のライブラリでこの規則で決まる作品: 2 件", row.MatchText);
-        Assert.False(row.HasWarning);
-
-        row.NameContains = "存在しない名前";
-        await shell.CustomNamingMatchTask;
-        Assert.True(row.HasWarning);
-        Assert.Contains("この規則で決まる作品はありません", row.Warning);
-
-        shell.NamingRuleRows.Single(r => r.Info.Kind == NamingRuleKind.Video).Template = "作者 - {タイトル}";
-        Assert.True(shell.NamingRuleRows.Single(r => r.Info.Kind == NamingRuleKind.Video).HasWarning);
     }
 
     // ---- 同じ名前になる案 ----

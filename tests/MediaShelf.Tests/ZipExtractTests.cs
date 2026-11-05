@@ -168,8 +168,8 @@ public sealed class ZipExtractTests : IDisposable
         library.AddRoot(DemoLibrary.Create(_temp.Combine("E")));
         library.ScanRoot(library.GetRoots().Single());
         var dialogs = new ConfirmingDialogs();
-        var shell = new ShellViewModel(library, new NullOpener(), dialogs,
-            settings: new ViewSettingsStore(_temp.Combine("data", "settings.json")), games: new NeverLauncher());
+        var shell = TestShell.Flat(new ShellViewModel(library, new NullOpener(), dialogs,
+            settings: new ViewSettingsStore(_temp.Combine("data", "settings.json")), games: new NeverLauncher()));
         shell.Reload();
         return (library, shell, dialogs, journal);
     }

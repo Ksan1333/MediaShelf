@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MediaShelf.App.Services;
+using MediaShelf.Core.Catalog;
 
 namespace MediaShelf.App.ViewModels;
 
@@ -28,11 +29,14 @@ public sealed partial class ShellViewModel
     partial void OnGroupDisplayChanged(GroupDisplay value)
     {
         _toggledGroups.Clear();
-        _openGroup = null;
+        var leftMedia = LeaveGroups();
         if (_applyingView)
             return; // 項目の切り替え中（このあと一覧を作り直す）
         ResetShown();
-        ApplyGrouping();
+        if (leftMedia || UsesMediaCards)
+            ApplyFilter(); // v0.69.0: メディアのカードから出た・入れるようになった
+        else
+            ApplyGrouping();
         RememberView();
         SaveSettings();
     }
@@ -54,9 +58,15 @@ public sealed partial class ShellViewModel
     private bool IsGroupCollapsed(string label) => (GroupDisplay == GroupDisplay.Collapsed) != _toggledGroups.Contains(label);
 
     /// <summary>まとめたグループの中を見ている。</summary>
-    public bool IsInGroup => _openGroup is not null;
+    public bool IsInGroup => _openGroup is not null || _openMedia is not null;
 
-    public string OpenGroupLabel => _openGroup is { Length: > 0 } label ? label : _openGroup is null ? "" : "（なし）";
+    public string OpenGroupLabel => _openMedia is null ? GroupName(_openGroup)
+        : _openGroup is null ? OpenMediaLabel : $"{OpenMediaLabel} › {GroupName(_openGroup)}";
+
+    private static string GroupName(string? group) => group is { Length: > 0 } label ? label : group is null ? "" : "（なし）";
+
+    /// <summary>グループの帯の「戻る先」の名前（v0.69.0: 「すべて」のメディアのカードの中なら「すべて」）。</summary>
+    public string GroupCrumbText => _openMedia is not null && _openGroup is null ? "すべて" : "すべてのグループ";
 
     /// <summary>まだ並べていないカードがある。</summary>
     public bool HasMoreToShow => Rows.Count > 0 && Rows[^1] is MoreRow;
@@ -133,6 +143,20 @@ public sealed partial class ShellViewModel
     [RelayCommand]
     private void CloseGroup()
     {
+        if (_openGroup is null && _openMedia is { } media)
+        {
+            // v0.69.0: 「すべて」のメディアのカードから出る
+            _openMedia = null;
+            ResetShown();
+            SelectedItem = null;
+            ApplyFilter();
+            if (Items.OfType<GroupCard>().FirstOrDefault(c => c.MediaId == media) is { } mediaCard)
+            {
+                EnsureShown(mediaCard);
+                SelectedItem = mediaCard;
+            }
+            return;
+        }
         if (_openGroup is not { } label)
             return;
         _openGroup = null;
@@ -144,5 +168,75 @@ public sealed partial class ShellViewModel
             EnsureShown(card);
             SelectedItem = card;
         }
+    }
+
+    // ---- 「すべて」のメディアのカード（v0.69.0。2026-11-05 ユーザー希望「すべて画面では、ライブラリのメディア分類と同等のを出してほしい」）----
+    // おまかせ＋フォルダーにまとめるのとき、「すべて」は左の一覧のメディア（隠したものは除く）ごとに 1 枚のカードにする。
+    // 2 つのメディアに入る作品は両方のカードに数える。どのメディアにもない作品は「その他」。
+    // カードに入ると、そのメディアの画面と同じ見え方（おまかせでフォルダーなどのカード）になり、さらにその中へ入れる。
+
+    /// <summary>どの（隠していない）メディアにもない作品のカードの Id。</summary>
+    public const string OtherMediaId = "";
+
+    /// <summary>「その他」のカードの名前。</summary>
+    public const string OtherMediaLabel = "その他";
+
+    /// <summary>「すべて」で入っているメディアのカード（Id。入っていなければ null）。</summary>
+    private string? _openMedia;
+
+    /// <summary>「すべて」をメディアのカードで並べるか。</summary>
+    private bool UsesMediaCards => SelectedNav is { Label: "すべて", IsMedia: false, IsFolderBrowser: false }
+        && GroupBy == GroupBy.Auto && GroupDisplay == GroupDisplay.Folders;
+
+    private IEnumerable<NavItem> ShownMediaNavs => _nav.Where(n => n.IsMedia && IsNavShown(n));
+
+    /// <summary>入っているメディアのカードの絞り方（入っていなければ null）。</summary>
+    private Func<WorkSummary, bool>? OpenMediaFilter => _openMedia is { } id ? MediaCardFilter(id) : null;
+
+    /// <summary>メディアのカード（Id）に入る作品か。</summary>
+    private Func<WorkSummary, bool> MediaCardFilter(string mediaId) => mediaId == OtherMediaId
+        ? w => !IsInShownMedia(w)
+        : ShownMediaNavs.FirstOrDefault(n => n.Media!.Id == mediaId)?.Filter ?? (_ => false);
+
+    private string OpenMediaLabel => _openMedia switch
+    {
+        null => "",
+        OtherMediaId => OtherMediaLabel,
+        var id => ShownMediaNavs.FirstOrDefault(n => n.Media!.Id == id)?.Label ?? "",
+    };
+
+    /// <summary>メディアごとに 1 枚のカードを作る（左の一覧の順。作品のないメディアは出さない）。</summary>
+    private List<GalleryItem> BuildMediaCards()
+    {
+        var cards = new List<GalleryItem>();
+        void Add(string id, string label, List<WorkRow> rows)
+        {
+            if (rows.Count > 0)
+                cards.Add(new GroupCard(label, rows.Count, rows.Sum(r => r.Work.SizeBytes), null, rows[0]) { MediaId = id });
+        }
+        var navs = ShownMediaNavs.ToList();
+        foreach (var nav in navs)
+            Add(nav.Media!.Id, nav.Label, Works.Where(r => nav.Filter!(r.Work)).ToList());
+        Add(OtherMediaId, OtherMediaLabel, Works.Where(r => !navs.Any(n => n.Filter!(r.Work))).ToList());
+        return cards;
+    }
+
+    /// <summary>メディアのカードに入る（ダブルクリック・Enter）。</summary>
+    private void OpenMediaCard(string mediaId)
+    {
+        _openMedia = mediaId;
+        _openGroup = null;
+        ResetShown();
+        SelectedItem = null;
+        ApplyFilter();
+    }
+
+    /// <summary>グループ・メディアのカードから出たことにする（項目・グループの切り替え）。メディアから出たら絞り込みが変わる。</summary>
+    private bool LeaveGroups()
+    {
+        var hadMedia = _openMedia is not null;
+        _openGroup = null;
+        _openMedia = null;
+        return hadMedia;
     }
 }

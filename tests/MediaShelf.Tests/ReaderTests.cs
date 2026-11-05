@@ -664,7 +664,7 @@ public sealed class ReaderTests : IDisposable
         await shell.WhenProgressSaved();
         Assert.Equal([1], library.GetBookmarks(row.Work));
 
-        var again = new ShellViewModel(library, new NullOpener(), new NullDialogs(), settings: new ViewSettingsStore(settings));
+        var again = TestShell.Flat(new ShellViewModel(library, new NullOpener(), new NullDialogs(), settings: new ViewSettingsStore(settings)));
         again.Reload();
         await again.OpenCommand.ExecuteAsync(Row(again, "架空のまんが 第1巻"));
         Assert.Equal([1], again.Viewer!.Bookmarks);
@@ -688,7 +688,7 @@ public sealed class ReaderTests : IDisposable
         library.AddRoot(DemoLibrary.Create(_temp.Combine("E")));
         library.ScanRoot(library.GetRoots().Single());
         var settings = _temp.Combine("data", "settings.json");
-        var shell = new ShellViewModel(library, new NullOpener(), new NullDialogs(), settings: new ViewSettingsStore(settings));
+        var shell = TestShell.Flat(new ShellViewModel(library, new NullOpener(), new NullDialogs(), settings: new ViewSettingsStore(settings)));
         shell.Reload();
         return (library, shell, settings);
     }
@@ -751,7 +751,7 @@ public sealed class ReaderTests : IDisposable
 
         // 設定「開いたら情報の欄を出す」を入れると、開くたびに出す（次の起動にも残る）
         shell.ShowWorkInfoOnOpen = true;
-        var again = new ShellViewModel(library, new NullOpener(), new NullDialogs(), settings: new ViewSettingsStore(settings));
+        var again = TestShell.Flat(new ShellViewModel(library, new NullOpener(), new NullDialogs(), settings: new ViewSettingsStore(settings)));
         again.Reload();
         Assert.True(again.ShowWorkInfoOnOpen);
         await again.OpenCommand.ExecuteAsync(Row(again, "架空のまんが 第1巻"));
@@ -901,7 +901,7 @@ public sealed class ReaderTests : IDisposable
         shell.Viewer.IsSpread = false;
         shell.CloseViewerCommand.Execute(null);
 
-        var again = new ShellViewModel(library, new NullOpener(), new NullDialogs(), settings: new ViewSettingsStore(settings));
+        var again = TestShell.Flat(new ShellViewModel(library, new NullOpener(), new NullDialogs(), settings: new ViewSettingsStore(settings)));
         again.Reload();
         await again.OpenCommand.ExecuteAsync(Row(again, "第1巻"));
 
@@ -991,7 +991,7 @@ public sealed class ReaderTests : IDisposable
 
         Assert.Empty(asked); // 小さいビューアを頼まない
         Assert.Null(shell.Viewer);
-        var again = new ShellViewModel(library, new NullOpener(), new NullDialogs(), settings: new ViewSettingsStore(settings));
+        var again = TestShell.Flat(new ShellViewModel(library, new NullOpener(), new NullDialogs(), settings: new ViewSettingsStore(settings)));
         Assert.False(again.ClickToPreview);
     }
 

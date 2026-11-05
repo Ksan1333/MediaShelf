@@ -46,7 +46,7 @@ public sealed class SettingsLayoutTests : IDisposable
         _library.AddRoot(_rootPath);
         _library.ScanRoot(Assert.Single(_library.GetRoots()));
         var dialogs = new Dialogs();
-        var shell = new ShellViewModel(_library, new NullOpener(), dialogs, settings: new ViewSettingsStore(_temp.Combine("data", "settings.json")));
+        var shell = TestShell.Flat(new ShellViewModel(_library, new NullOpener(), dialogs, settings: new ViewSettingsStore(_temp.Combine("data", "settings.json"))));
         shell.Reload();
         return (shell, dialogs);
     }
@@ -96,42 +96,6 @@ public sealed class SettingsLayoutTests : IDisposable
     }
 
     [Fact]
-    public void MediaDialog_ShowsTheNameFormatsOfThatMedia_AndCancelRestoresThem() => UiThread.Run(async () =>
-    {
-        var (shell, dialogs) = Shell();
-        dialogs.OnEdit = options =>
-        {
-            Assert.Equal([NamingRuleKind.YouTube, NamingRuleKind.Anime, NamingRuleKind.Video], options!.NamingRows!.Select(r => r.Info.Kind));
-            options.NamingRows!.Single(r => r.Info.Kind == NamingRuleKind.Video).Template = "{タイトル}";
-            return null; // キャンセル
-        };
-        await shell.EditMediaCommand.ExecuteAsync(shell.MediaRows.Single(r => r.Name == "動画"));
-
-        Assert.Equal("{作者} - {タイトル}", shell.NamingRuleRows.Single(r => r.Info.Kind == NamingRuleKind.Video).Template);
-
-        dialogs.OnEdit = options =>
-        {
-            Assert.Equal([NamingRuleKind.Game], options!.NamingRows!.Select(r => r.Info.Kind));
-            options.NamingRows![0].Template = "{タイトル}";
-            return new MediaEditRequest("ゲーム", "gamepad", MediaKind.Game);
-        };
-        await shell.EditMediaCommand.ExecuteAsync(shell.MediaRows.Single(r => r.Name == "ゲーム"));
-
-        Assert.Equal("{タイトル}", shell.NamingRuleRows.Single(r => r.Info.Kind == NamingRuleKind.Game).Template);
-        Assert.Empty(ShellViewModel.NamingKindsOf(MediaKind.Image)); // 画像は名前を変えない
-    });
-
-    [Fact]
-    public void NamingAdvanced_IsFoldedUntilOpened()
-    {
-        var (shell, _) = Shell();
-        Assert.False(shell.ShowNamingAdvanced);
-        shell.ToggleNamingAdvancedCommand.Execute(null);
-        Assert.True(shell.ShowNamingAdvanced);
-        Assert.Equal("たたむ", shell.NamingAdvancedButtonText);
-    }
-
-    [Fact]
     public void Xaml_PutsMediaFirst_AndDropsTranslationAndNamingCards()
     {
         var shell = Xaml("Views", "ShellView.xaml");
@@ -145,9 +109,9 @@ public sealed class SettingsLayoutTests : IDisposable
         Assert.DoesNotContain("日本語の訳（翻訳対応表）", shell);
         Assert.DoesNotContain("TranslateTitles", shell);
         Assert.DoesNotContain("パターン辞書（名前から作者・日付・ID などを読み取る規則）\" Style", shell); // 一括命名の画面へ移した
-        Assert.Contains("ItemsSource=\"{Binding CustomNamingRuleRows}\"", shell);
+        Assert.DoesNotContain("CustomNamingRuleRows", shell); // v0.69.0: 一括命名をなくした
         Assert.Contains("ItemsSource=\"{Binding Patterns}\"", shell);
-        Assert.Contains("x:Name=\"NamingList\"", Xaml("Views", "MediaDialog.xaml"));
+        Assert.DoesNotContain("x:Name=\"NamingList\"", Xaml("Views", "MediaDialog.xaml")); // v0.69.0: 名前の形もなくした
     }
 
     private sealed class NullOpener : IFileOpener

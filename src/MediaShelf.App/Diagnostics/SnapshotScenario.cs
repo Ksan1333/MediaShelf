@@ -222,13 +222,6 @@ public static class SnapshotScenario
             shell.SortBy = options.SortBy;
             shell.SortDescending = options.SortDescending;
             shell.Reload();
-            if (options.Translate)
-            {
-                // 翻訳の設定の見本: 辞書（書き間違いの行を 1 つ含む）、Ollama のモデル、訳す
-                shell.TranslateTitles = true;
-                shell.TranslationDictionaryText = "# 作品名をそろえる\nMorning Light = 朝の光\nPaper Moon 紙の月";
-                shell.AiModel = "架空のモデル";
-            }
             shell.FavoritesOnly = options.FavoritesOnly;
             if (options.Tag is { } tag)
                 shell.IncludeTag(tag);
@@ -249,33 +242,6 @@ public static class SnapshotScenario
                     shell.LoadBackups();
                     MaskBackupPaths(shell);
                     MaskRootPaths(shell);
-                    if (options.Demo)
-                    {
-                        // 自分の規則の見本（v0.25.0）
-                        shell.AddCustomNamingRuleCommand.Execute(null);
-                        var rule = shell.CustomNamingRuleRows[^1];
-                        rule.Name = "録画の番組";
-                        rule.Media = "Video";
-                        rule.Extensions = "ts mp4";
-                        rule.Pattern = "{作者}_{タイトル}_{_}";
-                        rule.Template = "{作者} - {タイトル}";
-                        rule.Sample = "架空局_架空の番組_20240105";
-                        if (options.Translate)
-                        {
-                            // 書き間違いの警告の見本（v0.26.0）: 上の規則に隠れる規則と、{ } の囲み忘れ
-                            shell.AddCustomNamingRuleCommand.Execute(null);
-                            var hidden = shell.CustomNamingRuleRows[^1];
-                            hidden.Name = "録画の番組（mp4）";
-                            hidden.Media = "Video";
-                            hidden.Extensions = "mp4";
-                            hidden.Pattern = "{作者}_{タイトル}_{_}";
-                            hidden.Template = "作者 - {タイトル}";
-                            hidden.Sample = "架空局_架空の番組_20240105";
-                            shell.NamingRuleRows.First(r => r.Info.Kind == NamingRuleKind.Video).Template = "{作者}  -  {タイトル} (体験版";
-                            shell.NamingRuleRows.First(r => r.Info.Kind == NamingRuleKind.Anime).Template = "｛シリーズ｝ - {話数}";
-                        }
-                        Wait(shell.CustomNamingMatchTask); // 合う作品の数を出す
-                    }
                 }
                 if (shell.IsHomePage)
                     Wait(shell.WhenHomeLoaded()); // v0.57.0: 使った記録を読み終えるまで
@@ -287,11 +253,6 @@ public static class SnapshotScenario
                 {
                     shell.LoadPlan();
                     shell.LoadBackups();
-                }
-                if (shell.IsNamingPage)
-                {
-                    shell.IsNamingOneByOne = options.OneByOne;
-                    shell.LoadNaming();
                 }
             }
             if (options.History)
@@ -308,8 +269,6 @@ public static class SnapshotScenario
             shell.LoadAllThumbnails();
             if (options.Demo)
                 shell.StatusText = "デモ: 架空のライブラリを表示しています";
-            if (options.Dialog == "naming-advanced")
-                shell.ShowNamingAdvanced = true; // v0.61.0: 一括命名の画面の「細かい設定」を開いた見本
             if (options.Dialog == "activities")
             {
                 // v0.54.0: 走査と AI のタグが同時に進んでいる見本（作業ごとに別の欄）
@@ -575,7 +534,7 @@ public static class SnapshotScenario
             "practice-keep" => Run(shell.OpenPracticeCommand, "保管"),
             "media" or "media-folders" or "media-grouping" => Run(shell.EditMediaCommand, shell.MediaRows.FirstOrDefault(r => r.Name == "CG") ?? shell.MediaRows[1]), // v0.55.0: 自分のメディア（対象フォルダー・拡張子・まとめ方）
             "media-builtin" => Run(shell.EditMediaCommand, shell.MediaRows.First(r => r.Name == "画像")), // v0.55.1: 基本メディア（開き方は変えられない・まとめ方なし）
-            "media-video" => Run(shell.EditMediaCommand, shell.MediaRows.First(r => r.Name == "動画")), // v0.61.0: 名前の形（一括命名）
+            "media-video" => Run(shell.EditMediaCommand, shell.MediaRows.First(r => r.Name == "動画")), // v0.61.0（v0.69.0 で名前の形はなくした）
             // v0.56.0: AI 生成画像の生成の情報（架空のプロンプト。本物の画像は読まない）
             "ai-prompt" => ShowSampleAiPrompt(dialogs),
             "plan-practice" or "plan-practice-stopped" or "plan-practice-done" => Run(shell.OpenPracticeCommand, "整理"),

@@ -32,7 +32,7 @@ public sealed class TagTests : IDisposable
 
     private ShellViewModel Shell(IDialogService? dialogs = null)
     {
-        var shell = new ShellViewModel(_library, new NullOpener(), dialogs ?? new TagDialogs(null));
+        var shell = TestShell.Flat(new ShellViewModel(_library, new NullOpener(), dialogs ?? new TagDialogs(null)));
         shell.Reload();
         return shell;
     }

@@ -301,7 +301,7 @@ public sealed class BackupTests : IDisposable
         var other = Work(@"10_video\ABC-123 架空の品番作品 (1).mp4");
         Assert.Null(_library.Delete(other, _library.PlanDelete(other, _library.GetRoots())));
         var dialogs = new Dialogs { Folder = _backupPath };
-        var shell = new ShellViewModel(_library, new Opener(), dialogs);
+        var shell = TestShell.Flat(new ShellViewModel(_library, new Opener(), dialogs));
         shell.Reload();
         shell.LoadBackups();
 

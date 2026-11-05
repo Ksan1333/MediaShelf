@@ -63,12 +63,10 @@ public partial class MediaDialog : Window
         DepthBox.ItemsSource = DepthChoices;
         FolderList.ItemsSource = _folders;
         AddFolderButton.Visibility = options is null ? Visibility.Collapsed : Visibility.Visible;
-        // v0.64.0: タブ。名前の形は行があるときだけ
+        // v0.64.0: タブ（v0.69.0: 一括命名をなくしたので「名前の形」はなくした）
         _tabs.Add(new(BasicPage, "基本"));
         _tabs.Add(new(FoldersPage, "フォルダー"));
         _tabs.Add(new(GroupingPage, "作品のまとめ方"));
-        if (options?.NamingRows is { Count: > 0 })
-            _tabs.Add(new(NamingPage, "名前の形"));
         TabBox.ItemsSource = _tabs;
         TabBox.SelectedIndex = 0;
         Show(initial);
@@ -78,11 +76,6 @@ public partial class MediaDialog : Window
         OpenAsHint.Visibility = canChoose ? Visibility.Collapsed : Visibility.Visible;
         OpenAsHint.Text = $"{(OpenAsBox.SelectedItem as Choice<MediaKind>)?.Label}（基本メディアの開き方は変えられません）";
         DefaultsButton.Visibility = defaults is null ? Visibility.Collapsed : Visibility.Visible;
-        // 一括命名の名前の形（v0.61.0）。画像・足すときは出さない
-        NamingList.ItemsSource = options?.NamingRows;
-        NamingNote.Text = options?.NamingNote ?? "";
-        NamingHelp.Text = "使える部分: " + ViewModels.ShellViewModel.NamingTokenHelp
-            + "。< > で囲んだところは、中の部分が読み取れないときだけ省きます。空にすると名前を変えません。拡張子は変えません。";
         _loaded = true;
         Refresh();
         Loaded += (_, _) => NameBox.Focus();
@@ -115,7 +108,7 @@ public partial class MediaDialog : Window
     {
         if (TabBox.SelectedItem is not Choice<FrameworkElement> tab)
             return;
-        foreach (var page in new FrameworkElement[] { BasicPage, FoldersPage, GroupingPage, NamingPage })
+        foreach (var page in new FrameworkElement[] { BasicPage, FoldersPage, GroupingPage })
             page.Visibility = page == tab.Value ? Visibility.Visible : Visibility.Collapsed;
         PageScroll.ScrollToTop();
     }

@@ -51,9 +51,16 @@ public sealed partial class ShellViewModel
     /// </summary>
     private IReadOnlyList<WorkRow> WorksInSelectedGroups()
     {
-        var labels = Items.OfType<GroupCard>().Where(c => c.IsSelected).Select(c => c.Label).ToHashSet(StringComparer.Ordinal);
-        if (SelectedItem is GroupCard anchor)
-            labels.Add(anchor.Label);
+        var selected = Items.OfType<GroupCard>().Where(c => c.IsSelected).ToList();
+        if (SelectedItem is GroupCard anchor && !selected.Contains(anchor))
+            selected.Add(anchor);
+        if (selected.Any(c => c.IsMediaCard))
+        {
+            // v0.69.0: 「すべて」のメディアのカード（2 つのメディアに入る作品は 1 回だけ）
+            var filters = selected.Where(c => c.IsMediaCard).Select(c => MediaCardFilter(c.MediaId!)).ToList();
+            return Works.Where(w => filters.Any(f => f(w.Work))).ToList();
+        }
+        var labels = selected.Select(c => c.Label).ToHashSet(StringComparer.Ordinal);
         return Works.Where(w => labels.Contains(w.GroupLabel)).ToList();
     }
 
@@ -181,6 +188,16 @@ public sealed partial class ShellViewModel
     private void RestoreSelection(IReadOnlyCollection<string> workIds)
     {
         var rows = Works.Where(w => workIds.Contains(w.Work.Id)).ToList();
+        if (Items.Count > 0 && Items[0] is GroupCard { IsMediaCard: true })
+        {
+            // v0.69.0: メディアのカードからまとめて変えたときは、その作品が入るメディアのカードを選び直す
+            var mediaCards = Items.OfType<GroupCard>().Where(c => rows.Any(r => MediaCardFilter(c.MediaId!)(r.Work))).ToList();
+            SelectedItem = mediaCards.FirstOrDefault();
+            foreach (var card in mediaCards)
+                card.IsSelected = true;
+            OnSelectionChanged();
+            return;
+        }
         if (Items.Count > 0 && Items[0] is GroupCard)
         {
             // v0.59.0: グループのカードからまとめて変えたときは、同じグループのカードを選び直す

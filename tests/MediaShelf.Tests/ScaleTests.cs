@@ -171,7 +171,7 @@ public sealed class ScaleTests(ITestOutputHelper output) : IDisposable
         Measure($"年齢区分のまとめた変更（{rated.Count:N0} 件）", () => library.SetWorkAgeRatings(rated, AgeRating.R18));
 
         // 一覧の操作（UI スレッド）
-        var shell = new ShellViewModel(library, new NullOpener(), new NullDialogs());
+        var shell = TestShell.Flat(new ShellViewModel(library, new NullOpener(), new NullDialogs()));
         Measure("画面の読み込み（DB の読み込み＋一覧の作成）", shell.Reload);
         Assert.Equal(works.Count, shell.Works.Count);
         var memory = GC.GetTotalMemory(forceFullCollection: true);

@@ -24,7 +24,7 @@ public sealed partial class ShellViewModel
     public string ActionFavoriteText => ActionWork?.Work.IsFavorite == true ? "お気に入りから外す" : "お気に入り";
 
     /// <summary>
-    /// 帯のボタン。action は favorite / tags / rename / naming / reveal / external / delete / permanent / exclude / keep / return /
+    /// 帯のボタン。action は favorite / tags / rename / reveal / external / delete / permanent / exclude / keep / return /
     /// unplan / copy-path / copy-title / contents / browser / exe、年齢区分は age:inherit などで指定する。
     /// </summary>
     [RelayCommand]
@@ -67,10 +67,6 @@ public sealed partial class ShellViewModel
                 break;
             case "unplan":
                 await RemoveFromPlanAsync(row);
-                break;
-            case "naming":
-                CloseViewed();
-                OpenNamingForWorks(row);
                 break;
             case "revert-name":
                 CloseViewed();

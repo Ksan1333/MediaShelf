@@ -48,8 +48,6 @@ public sealed record NavItem(string Section, string Label, string Glyph, Func<Wo
     /// <summary>整理の画面（P3-2: 移動先プリセットと移動の計画のプレビュー）。</summary>
     public bool IsPlan => Label == "整理";
 
-    /// <summary>一括命名画面（P4-3。§5.16）。</summary>
-    public bool IsNaming => Label == "一括命名";
 
     /// <summary>ガイド（§5.14。v0.42.0）。</summary>
     public bool IsGuide => Label == "ガイド";
@@ -115,15 +113,15 @@ public sealed partial class ShellViewModel : ObservableObject
         _nav =
         [
             new("", "ホーム", "", null), // v0.57.0: 続きから・最近追加・お気に入り・最近使った（ShellViewModel.Home.cs）
+            // v0.69.0（2026-11-05 ユーザー希望「サイドバーのフォルダをホームと同じセクションに」）: フォルダー画面はホームの下（見出しなし）
+            new("", "フォルダー", "", _ => true, IsFolderBrowser: true),
             new("ライブラリ", "すべて", "", _ => true),
             // v0.54.0: ここにメディアの定義（画像・動画・ドキュメント・音声・ゲーム…）を DB の並びで入れる（LoadMedia。D1: アニメは無い）
             // v0.66.0（2026-11-04 ユーザー希望「仕分けがややこしすぎるので、１個か２個だけにしたい」）: 仕分けは 受信箱 と 整理 の 2 つ。
-            // 要確認は受信箱の、一括命名は整理の中のタブ（Host）。フォルダー画面は見るための画面なのでライブラリへ（メディアの後ろ）
-            new("ライブラリ", "フォルダー", "", _ => true, IsFolderBrowser: true),
+            // 要確認は受信箱の中のタブ（Host）。v0.69.0（2026-11-05 ユーザー希望「一括命名機能は削除」）: 一括命名はなくした
             new("仕分け", "受信箱", "", w => w.IsInInbox, TabLabel: "新しく入った作品"),
             new("仕分け", "要確認", "", w => w.NeedsReview || w.Kind == MediaKind.Mixed || !IsInAnyMedia(w), Host: "受信箱"),
             new("仕分け", "整理", "", null, TabLabel: "移動の計画"),
-            new("仕分け", "一括命名", "", null, Host: "整理", TabLabel: "名前をそろえる（一括命名）"),
             // v0.60.0: 「棚」はまだ使えないので、サイドバーから外した（できたら戻す。P1-4）
             new("コレクション", "タグ", "", null),
             new("アプリ", "ガイド", "", null),
@@ -170,17 +168,12 @@ public sealed partial class ShellViewModel : ObservableObject
         var legacyLibraryItems = LoadMedia(view);
         LoadSidebarItems(view);
         _autoTagsReady = true;
-        _namingRules = NamingRules.From(view.NamingTemplates, view.CustomNamingRules);
-        foreach (var rule in _namingRules.Custom)
-            CustomNamingRuleRows.Add(new(rule, OnCustomNamingChanged));
-        LoadTranslationSettings(view);
+        _keptNamingSettings = view; // v0.69.0: 一括命名はなくしたが、前に決めた名前の規則・翻訳の設定は消さずに書き戻す
         LoadAiTagSettings(view);
         _pendingRescans.UnionWith(view.PendingRescans ?? []);
-        UpdateCustomNamingWarnings();
-        NamingRuleRows = [.. NamingTemplates.Rules.Select(r => new NamingRuleRow(r, _namingRules[r.Kind], SetNamingTemplate))];
         CardWidth = MinCardWidthFor(CardSize);
         ColumnCount = 5;
-        SelectedNav = NavItems.First(n => n.IsGallery);
+        SelectedNav = NavItems.First(n => n.Label == "すべて"); // v0.69.0: フォルダーがホームの下に来たので、名前で選ぶ
         StatusText = "フォルダーを追加すると作品を読み込みます";
         // 読み込んだ値をそのまま書き戻さないよう、最後に設定する
         _settings = settings;
@@ -226,7 +219,7 @@ public sealed partial class ShellViewModel : ObservableObject
 
     public bool IsSettingsPage => SelectedNav?.IsSettings == true;
 
-    public bool IsPlaceholderPage => SelectedNav is { IsGallery: false, IsSettings: false, IsTags: false, IsPlan: false, IsNaming: false, IsGuide: false, IsHome: false };
+    public bool IsPlaceholderPage => SelectedNav is { IsGallery: false, IsSettings: false, IsTags: false, IsPlan: false, IsGuide: false, IsHome: false };
 
     public bool IsTagsPage => SelectedNav?.IsTags == true;
 
@@ -355,14 +348,20 @@ public sealed partial class ShellViewModel : ObservableObject
     partial void OnGroupByChanged(GroupBy value)
     {
         _toggledGroups.Clear();
-        _openGroup = null;
+        var leftMedia = LeaveGroups();
         if (_applyingView)
             return; // 項目の切り替え中（このあと一覧を作り直す）
         ResetShown();
-        ApplyGrouping();
+        if (leftMedia || UsesMediaCards)
+            ApplyFilter(); // v0.69.0: メディアのカードから出た・入れるようになった
+        else
+            ApplyGrouping();
         RememberView();
         SaveSettings();
     }
+
+    /// <summary>v0.69.0: 一括命名をなくしたあとも、前の名前の規則・翻訳の設定を消さないために持っておく（使わない）。</summary>
+    private ViewSettings _keptNamingSettings = new();
 
     // v0.64.0: 一覧の表示は共通の表示（_commonView）を書き、メディアだけの表示は MediaViews に書く
     private void SaveSettings() =>
@@ -372,10 +371,10 @@ public sealed partial class ShellViewModel : ObservableObject
             InboxPreview: IsInboxPreview, AllowPermanentDelete: AllowPermanentDelete,
             InboxMoveImmediately: InboxMoveImmediately, ConfirmImmediateMove: ConfirmImmediateMove,
             BackupDeleteAfterDays: BackupDeleteAfterDays, BackupPermanentDelete: BackupPermanentDelete,
-            NamingTemplates: _namingRules.ToSaved() is { Count: > 0 } naming ? naming : null, ClickToPreview: ClickToPreview,
-            CustomNamingRules: _namingRules.Custom is { Count: > 0 } custom ? [.. custom] : null,
-            TranslateTitles: TranslateTitles, TranslationDictionary: TranslationDictionaryText.Length > 0 ? TranslationDictionaryText : null,
-            AiKind: AiKind, AiUrl: AiUrl, AiModel: AiModel.Length > 0 ? AiModel : null, AutoNextWork: AutoNextWork,
+            NamingTemplates: _keptNamingSettings.NamingTemplates, ClickToPreview: ClickToPreview,
+            CustomNamingRules: _keptNamingSettings.CustomNamingRules,
+            TranslateTitles: false, TranslationDictionary: _keptNamingSettings.TranslationDictionary,
+            AiKind: _keptNamingSettings.AiKind, AiUrl: _keptNamingSettings.AiUrl, AiModel: _keptNamingSettings.AiModel, AutoNextWork: AutoNextWork,
             ReaderSlideshowSeconds: _readerOptions.SlideshowSeconds, AutoTags: AutoTagging, GuideSeen: _guideSeen,
             SidebarItems: _keptSidebarItems, LibraryItems: null,
             PendingRescans: _pendingRescans.Count > 0 ? [.. _pendingRescans] : null, GroupDisplay: _commonView.GroupDisplay,
@@ -557,7 +556,7 @@ public sealed partial class ShellViewModel : ObservableObject
 
     public string CountText => (IsFolderMode && _folders.Count > 0
         ? $"{_folders.Count:N0} フォルダー・{Works.Count:N0} 件"
-        : _openGroup is not null ? $"{OpenGroupLabel}: {Items.Count:N0} 件（全 {Works.Count:N0} 件）"
+        : IsInGroup ? $"{OpenGroupLabel}: {Items.Count:N0} 件（全 {Works.Count:N0} 件）"
         : Items.Count > 0 && Items[0] is GroupCard ? $"{Items.Count:N0} グループ・{Works.Count:N0} 件"
         : $"{Works.Count:N0} 件") + (IsMultiSelected ? $"（{SelectionCount:N0} 件を選択中）" : "");
 
@@ -586,7 +585,6 @@ public sealed partial class ShellViewModel : ObservableObject
         OnPropertyChanged(nameof(ShowInboxPreview));
         OnPropertyChanged(nameof(ShowDetailPane));
         OnPropertyChanged(nameof(IsPlanPage));
-        OnPropertyChanged(nameof(IsNamingPage));
         OnPropertyChanged(nameof(IsGuidePage));
         OnPropertyChanged(nameof(IsHomePage));
         OnPropertyChanged(nameof(IsHomeWelcome));
@@ -606,11 +604,9 @@ public sealed partial class ShellViewModel : ObservableObject
             _ = LoadInterruptedAsync();
             _ = LoadBackupsAsync();
         }
-        if (value.IsNaming)
-            _ = RefreshNamingAsync();
         RefreshExtensionFilters(keepChecks: false); // v0.56.0: 項目を切り替えたら、その項目の拡張子にする
         ApplyViewFor(value); // v0.64.0: メディアだけの表示があれば、その表示にする
-        _openGroup = null;
+        LeaveGroups(); // v0.69.0: 「すべて」のメディアのカードからも出る
         ResetShown();
         ApplyFilter();
         if (value.IsHome)
@@ -816,6 +812,18 @@ public sealed partial class ShellViewModel : ObservableObject
     /// <summary>絞り込み結果をグループ順に並べ替える。グループ内は並べ替えの設定の順のまま（安定な並べ替え）。</summary>
     private void ApplyGrouping()
     {
+        if (!UsesMediaCards)
+            _openMedia = null;
+        if (UsesMediaCards && _openMedia is null)
+        {
+            // v0.69.0: 「すべて」の一番上はメディアのカード
+            _openGroup = null;
+            _effectiveGroupBy = GroupBy.Auto;
+            Works = _filtered.ToList();
+            Items = BuildMediaCards();
+            RaiseGroupState();
+            return;
+        }
         // おまかせ: 種類が混ざっていれば種類で、1 つの種類ならシリーズ・親フォルダー・ゲームの種類でまとめる
         _effectiveGroupBy = GroupBy == GroupBy.Auto && AutoGrouping.IsMixed(_filtered) ? GroupBy.Kind : GroupBy;
         if (_effectiveGroupBy == GroupBy.Auto && !IsFolderMode)
@@ -853,8 +861,14 @@ public sealed partial class ShellViewModel : ObservableObject
             _openGroup = null;
             Items = IsFolderMode ? [.. _folders, .. Works] : [.. Works];
         }
+        RaiseGroupState();
+    }
+
+    private void RaiseGroupState()
+    {
         OnPropertyChanged(nameof(IsInGroup));
         OnPropertyChanged(nameof(OpenGroupLabel));
+        OnPropertyChanged(nameof(GroupCrumbText));
         OnPropertyChanged(nameof(CountText));
     }
 
@@ -891,7 +905,7 @@ public sealed partial class ShellViewModel : ObservableObject
         RaisePageTabs(); // v0.66.0: タブの件数
         foreach (var id in ids)
             _rowCache.Remove(id);
-        TagItems = tags.Select(t => new TagItem(t)).ToList();
+        TagItems = MakeTagItems(tags);
         RefreshTagFilters();
         RefreshExtensionFilters();
         ApplyFilter();
@@ -907,7 +921,7 @@ public sealed partial class ShellViewModel : ObservableObject
         RaisePageTabs(); // v0.66.0: タブの件数
         foreach (var id in ids)
             _rowCache.Remove(id);
-        TagItems = tags.Select(t => new TagItem(t)).ToList();
+        TagItems = MakeTagItems(tags);
         RefreshTagFilters();
         RefreshExtensionFilters();
         ApplyFilter();
@@ -925,7 +939,6 @@ public sealed partial class ShellViewModel : ObservableObject
     {
         _presets = data.Presets;
         FolderFormatList = data.Formats;
-        TagItems = data.Tags.Select(t => new TagItem(t)).ToList();
         _roots = data.Roots;
         RefreshMediaRows(); // 対象フォルダーの表示はルートの名前を使う
         _allWorks = data.Works;
@@ -933,6 +946,7 @@ public sealed partial class ShellViewModel : ObservableObject
         _policies = data.Policies;
         RefreshFolderListRows();
         _rowCache.Clear();
+        TagItems = MakeTagItems(data.Tags); // v0.69.0: 代表の作品（カードの絵）を選ぶので、作品と一覧の行を作り直してから
         if (_location.RootId is { } rootId && _roots.All(r => r.Root.Id != rootId))
             _location = FolderLocation.Top;
         Roots.Clear();
@@ -951,7 +965,6 @@ public sealed partial class ShellViewModel : ObservableObject
         RefreshExtensionFilters();
         BuildPresetRows();
         ApplyFilter();
-        UpdateCustomNamingWarnings();
         if (IsPlanPage)
             _ = RefreshPlanAsync();
         if (IsHomePage)
@@ -970,6 +983,7 @@ public sealed partial class ShellViewModel : ObservableObject
         var text = SearchKeys.Normalize(SearchText.Trim());
         var matched = _allWorks
             .Where(filter)
+            .Where(OpenMediaFilter is { } inMedia && UsesMediaCards ? inMedia : _ => true) // v0.69.0: 「すべて」で入ったメディアのカード
             .Select(RowFor)
             .Where(row => (text.Length == 0 || row.MatchesKey(text)) && PassesFilters(row));
         if (IsFolderMode)
@@ -1118,7 +1132,7 @@ public sealed partial class ShellViewModel : ObservableObject
     [RelayCommand]
     private void GoUp()
     {
-        if (_openGroup is not null)
+        if (IsInGroup)
         {
             CloseGroup();
             return;
@@ -1142,6 +1156,8 @@ public sealed partial class ShellViewModel : ObservableObject
         item ??= SelectedItem;
         if (item is FolderItem folder)
             NavigateTo(folder.Location);
+        else if (item is GroupCard { MediaId: { } mediaId })
+            OpenMediaCard(mediaId); // v0.69.0: 「すべて」のメディアのカード
         else if (item is GroupCard card)
             OpenGroup(card.Label);
         else if (item is WorkRow row)

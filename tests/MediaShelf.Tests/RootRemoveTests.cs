@@ -92,7 +92,7 @@ public sealed class RootRemoveTests : IDisposable
     public void SettingsRemoveRoot_ConfirmsFirst() => UiThread.Run(async () =>
     {
         var dialogs = new Dialogs { Answer = false };
-        var shell = new ShellViewModel(_library, new NullOpener(), dialogs);
+        var shell = TestShell.Flat(new ShellViewModel(_library, new NullOpener(), dialogs));
         shell.Reload();
         var row = shell.Roots.Single(r => r.Name == "架空の棚A");
         Assert.Equal(RootId("架空の棚A"), row.Id);

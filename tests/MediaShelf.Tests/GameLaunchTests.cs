@@ -119,8 +119,8 @@ public sealed class GameLaunchTests : IDisposable
         library.ScanRoot(library.GetRoots().Single());
         var launcher = new FakeLauncher();
         var dialogs = new ChoosingDialogs();
-        var shell = new ShellViewModel(library, new NullOpener(), dialogs,
-            settings: new ViewSettingsStore(_temp.Combine("data", "settings.json")), games: launcher, flashPlayer: _ruffle);
+        var shell = TestShell.Flat(new ShellViewModel(library, new NullOpener(), dialogs,
+            settings: new ViewSettingsStore(_temp.Combine("data", "settings.json")), games: launcher, flashPlayer: _ruffle));
         shell.Reload();
         return (library, shell, launcher, dialogs);
     }

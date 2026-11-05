@@ -89,7 +89,7 @@ public sealed class LibraryServiceTests : IDisposable
         _volumes.Set("vol-e", _temp.Combine("E"));
         _library.AddRoot(DemoLibrary.Create(_temp.Combine("E")));
         _library.ScanRoot(_library.GetRoots().Single());
-        var shell = new ShellViewModel(_library, new RecordingOpener([]), new NoDialogs());
+        var shell = TestShell.Flat(new ShellViewModel(_library, new RecordingOpener([]), new NoDialogs()));
         shell.Reload();
 
         shell.SearchText = "架空作者";
@@ -171,7 +171,7 @@ public sealed class LibraryServiceTests : IDisposable
         _library.AddRoot(DemoLibrary.Create(_temp.Combine("E")));
         _library.ScanRoot(_library.GetRoots().Single());
         var opened = new List<string>();
-        var shell = new ShellViewModel(_library, new RecordingOpener(opened), new NoDialogs());
+        var shell = TestShell.Flat(new ShellViewModel(_library, new RecordingOpener(opened), new NoDialogs()));
         shell.Reload();
 
         shell.SelectedNav = shell.NavItems.Single(n => n.Label == "ドキュメント");
@@ -191,7 +191,7 @@ public sealed class LibraryServiceTests : IDisposable
         _library.ScanRoot(_library.GetRoots().Single());
         var opened = new List<string>();
         var clipboard = new RecordingClipboard();
-        var shell = new ShellViewModel(_library, new RecordingOpener(opened), new NoDialogs(), clipboard: clipboard);
+        var shell = TestShell.Flat(new ShellViewModel(_library, new RecordingOpener(opened), new NoDialogs(), clipboard: clipboard));
         shell.Reload();
         var row = shell.Works.Single(w => w.Title == "架空の音声作品");
         var path = Path.Combine(_temp.Combine("E", DemoLibrary.RootName), row.Work.SourcePath);
@@ -213,7 +213,7 @@ public sealed class LibraryServiceTests : IDisposable
         _library.ScanRoot(_library.GetRoots().Single());
         _volumes.Volumes.Clear();
         var clipboard = new RecordingClipboard();
-        var shell = new ShellViewModel(_library, new RecordingOpener([]), new NoDialogs(), clipboard: clipboard);
+        var shell = TestShell.Flat(new ShellViewModel(_library, new RecordingOpener([]), new NoDialogs(), clipboard: clipboard));
         shell.Reload();
 
         shell.CopyPathCommand.Execute(shell.Works[0]);
@@ -272,7 +272,7 @@ public sealed class LibraryServiceTests : IDisposable
     {
         ScanSingleVideo();
         var dialogs = new ScriptedDialogs { NewName = "新しい題", ConfirmResult = true };
-        var shell = new ShellViewModel(_library, new RecordingOpener([]), dialogs);
+        var shell = TestShell.Flat(new ShellViewModel(_library, new RecordingOpener([]), dialogs));
         shell.Reload();
 
         await shell.RenameCommand.ExecuteAsync(shell.Works[0]);
@@ -292,7 +292,7 @@ public sealed class LibraryServiceTests : IDisposable
     public async Task WorkMenu_DeleteCancelled_KeepsFiles()
     {
         ScanSingleVideo();
-        var shell = new ShellViewModel(_library, new RecordingOpener([]), new ScriptedDialogs { ConfirmResult = false });
+        var shell = TestShell.Flat(new ShellViewModel(_library, new RecordingOpener([]), new ScriptedDialogs { ConfirmResult = false }));
         shell.Reload();
 
         await shell.DeleteCommand.ExecuteAsync(shell.Works[0]);

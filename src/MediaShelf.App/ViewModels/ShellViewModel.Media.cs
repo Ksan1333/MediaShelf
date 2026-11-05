@@ -147,16 +147,10 @@ public partial class ShellViewModel
             ? new MediaEditRequest(d.Name, d.Icon, d.OpenAs, d.Extensions, media.Folders, null)
             : null;
         var options = MediaEditOptionsFor(media);
-        // 名前の形の行は書き換えるとすぐ使うので、キャンセルしたら開く前の形に戻す（v0.61.0）
-        var before = (options.NamingRows ?? []).Select(r => (Row: r, r.Template)).ToList();
         var request = _dialogs.EditMedia($"「{media.Name}」の設定", ToRequest(media), defaults,
             r => ValidateMediaEdit(r, media.Id), options);
         if (request is null)
-        {
-            foreach (var (namingRow, template) in before)
-                namingRow.Template = template;
             return;
-        }
         await SaveMediaAsync(media.Id, request);
     }
 
@@ -208,18 +202,11 @@ public partial class ShellViewModel
         new(media.Name, media.Icon, media.OpenAs, media.Extensions, media.Folders, media.Grouping, media.ReadAiPrompt);
 
     /// <summary>
-    /// 編集画面の作り。名前の形（v0.61.0）は開き方ごと: 基本メディアはそのメディアの形、自分のメディアは同じ開き方の基本メディアと共通の形。
-    /// 足すときは、決めてから歯車で選ぶ（開き方がまだ決まらないため）。
+    /// 編集画面の作り（v0.69.0: 一括命名をなくしたので、名前の形の行は出さない）。
     /// </summary>
     private MediaEditOptions MediaEditOptionsFor(MediaDefinition? media)
     {
-        var rows = media is null ? [] : NamingRowsFor(media.OpenAs);
-        var note = media is null || rows.Count == 0
-            ? null
-            : media.IsBuiltin
-                ? "一括命名で、このメディアの作品に付ける新しい名前の形です。書き換えるとすぐ使います（キャンセルで元に戻します）。"
-                : $"開き方が「{MediaRow.OpenAsLabel(media.OpenAs)}」のメディアと共通の形です。書き換えるとすぐ使います（キャンセルで元に戻します）。";
-        return new(media is not { IsBuiltin: true }, PickMediaFolder, DescribeMediaFolder, rows, note, BackupDescriber(), PickBackupFolder);
+        return new(media is not { IsBuiltin: true }, PickMediaFolder, DescribeMediaFolder, BackupDescriber(), PickBackupFolder);
     }
 
     /// <summary>

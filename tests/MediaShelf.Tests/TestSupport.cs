@@ -91,3 +91,17 @@ internal static class UiThread
             System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error).Throw();
     }
 }
+
+/// <summary>
+/// v0.69.0 で一覧の既定が「フォルダーにまとめる」（「すべて」はメディアのカード）になった。
+/// 並び方を確かめるのでないテストは、前の既定（見出しで分ける。作品がそのまま並ぶ）で作る。
+/// </summary>
+internal static class TestShell
+{
+    public static MediaShelf.App.ViewModels.ShellViewModel Flat(MediaShelf.App.ViewModels.ShellViewModel shell)
+    {
+        if (shell.GroupDisplay == MediaShelf.App.Services.GroupDisplay.Folders)
+            shell.GroupDisplay = MediaShelf.App.Services.GroupDisplay.Sections;
+        return shell;
+    }
+}

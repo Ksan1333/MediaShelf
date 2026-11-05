@@ -48,7 +48,7 @@ public sealed class CleanupTests : IDisposable
 
     private ShellViewModel Shell(Dialogs? dialogs = null)
     {
-        var shell = new ShellViewModel(_library, new Opener(), dialogs ?? new Dialogs());
+        var shell = TestShell.Flat(new ShellViewModel(_library, new Opener(), dialogs ?? new Dialogs()));
         shell.Reload();
         return shell;
     }

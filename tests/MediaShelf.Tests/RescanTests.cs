@@ -52,7 +52,7 @@ public sealed class RescanTests : IDisposable
 
     private ShellViewModel Shell()
     {
-        var shell = new ShellViewModel(_library, new Opener(), new Dialogs(), settings: Settings);
+        var shell = TestShell.Flat(new ShellViewModel(_library, new Opener(), new Dialogs(), settings: Settings));
         shell.Reload();
         return shell;
     }

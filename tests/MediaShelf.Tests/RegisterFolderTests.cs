@@ -45,7 +45,7 @@ public sealed class RegisterFolderTests : IDisposable
 
     private ShellViewModel Shell(Dialogs dialogs)
     {
-        var shell = new ShellViewModel(_library, new NullOpener(), dialogs, settings: new ViewSettingsStore(_temp.Combine("data", "settings.json")));
+        var shell = TestShell.Flat(new ShellViewModel(_library, new NullOpener(), dialogs, settings: new ViewSettingsStore(_temp.Combine("data", "settings.json"))));
         shell.Reload();
         return shell;
     }

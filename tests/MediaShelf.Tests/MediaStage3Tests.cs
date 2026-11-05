@@ -70,8 +70,8 @@ public sealed class MediaStage3Tests : IDisposable
 
     private ShellViewModel Shell(Opener? opener = null, Dialogs? dialogs = null, Clipboard? clipboard = null)
     {
-        var shell = new ShellViewModel(_library, opener ?? new Opener(), dialogs ?? new Dialogs(),
-            settings: new ViewSettingsStore(_temp.Combine("data", "settings.json")), clipboard: clipboard);
+        var shell = TestShell.Flat(new ShellViewModel(_library, opener ?? new Opener(), dialogs ?? new Dialogs(),
+            settings: new ViewSettingsStore(_temp.Combine("data", "settings.json")), clipboard: clipboard));
         shell.Reload();
         return shell;
     }

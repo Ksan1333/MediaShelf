@@ -139,7 +139,7 @@ public sealed class CardLayoutTests
     [Fact]
     public void ChangingCardSize_RelayoutsAtLastWidth()
     {
-        var shell = new ShellViewModel(null!, null!, null!);
+        var shell = TestShell.Flat(new ShellViewModel(null!, null!, null!));
         shell.SetCardLayout(1000);
         shell.CardSize = CardSize.Large;
         Assert.Equal(5, shell.ColumnCount);
@@ -148,7 +148,7 @@ public sealed class CardLayoutTests
     [Fact]
     public void CardText_ShrinksWithCardSize()
     {
-        var shell = new ShellViewModel(null!, null!, null!);
+        var shell = TestShell.Flat(new ShellViewModel(null!, null!, null!));
         var changed = new List<string?>();
         shell.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
 
