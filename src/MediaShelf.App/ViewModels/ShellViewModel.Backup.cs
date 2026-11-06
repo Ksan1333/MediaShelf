@@ -113,8 +113,12 @@ public sealed partial class ShellViewModel
         // あとから始めた読み込みが先に済んだら、古い結果では上書きしない
         var load = Interlocked.Increment(ref _backupsLoad);
         var data = await System.Threading.Tasks.Task.Run(ReadBackups);
+        var mirrors = await System.Threading.Tasks.Task.Run(ReadMirrors);
         if (load == Volatile.Read(ref _backupsLoad))
+        {
             FillBackups(data);
+            FillMirrors(mirrors);
+        }
     }
 
     private int _backupsLoad;
@@ -124,6 +128,7 @@ public sealed partial class ShellViewModel
     {
         Interlocked.Increment(ref _backupsLoad);
         FillBackups(ReadBackups());
+        FillMirrors(ReadMirrors());
     }
 
     private (IReadOnlyList<RootStatus>, IReadOnlyList<BackupPair>, IReadOnlyList<(BackupPair, string?, string?)>, IReadOnlyList<BackupTask>,

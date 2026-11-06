@@ -53,11 +53,12 @@ internal sealed class FakeVolumeCatalog : IVolumeCatalog
 
     public bool TryLocate(string fullPath, [NotNullWhen(true)] out VolumeInfo? volume, out string relativePath)
     {
+        var probe = fullPath.TrimEnd('\\') + "\\"; // マウント先そのもの（ドライブのいちばん上）も、本物と同じく見つける
         volume = Volumes
-            .Where(v => fullPath.StartsWith(v.MountPath, StringComparison.OrdinalIgnoreCase))
+            .Where(v => probe.StartsWith(v.MountPath, StringComparison.OrdinalIgnoreCase))
             .OrderByDescending(v => v.MountPath.Length)
             .FirstOrDefault();
-        relativePath = volume is null ? "" : fullPath[volume.MountPath.Length..].Trim('\\');
+        relativePath = volume is null ? "" : probe[volume.MountPath.Length..].Trim('\\');
         return volume is not null;
     }
 

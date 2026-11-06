@@ -117,6 +117,15 @@ public static class SnapshotScenario
                         File.WriteAllText(Path.Combine(backup, @"40_voice\単体\架空の朗読 完全版.mp3"), "バックアップ側にだけある別のもの");
                         Rename("架空の朗読", "架空の朗読 完全版");
                         library.ProcessBackups(library.GetRoots());
+                        // v1.2.0: 完全バックアップの見本（ライブラリの外の架空のフォルダー → 架空の写し先。要らないもの・中身が違うものを置く）
+                        var mirrorSource = Directory.CreateDirectory(Path.Combine(temp, "mirror", "架空のゲームのセーブ")).FullName;
+                        var mirrorTarget = Directory.CreateDirectory(Path.Combine(temp, "mirror-backup", "セーブの写し")).FullName;
+                        File.WriteAllText(Path.Combine(mirrorSource, "slot1.sav"), "架空のセーブ 1");
+                        File.WriteAllText(Path.Combine(mirrorSource, "slot2.sav"), "架空のセーブ 2（新しい）");
+                        File.WriteAllText(Path.Combine(mirrorTarget, "slot2.sav"), "古い");
+                        File.WriteAllText(Path.Combine(mirrorTarget, "消したセーブ.sav"), "写し元にはもうない");
+                        if (library.AddMirrorPair(mirrorSource, mirrorTarget) is { } mirrorError)
+                            throw new InvalidOperationException(mirrorError);
                         // v0.75.0: 写し先を揃える見本: 写し先に足りないもの・写し先にだけあるもの・中身が違うもの
                         if (options.Dialog == "backup-sync")
                         {
@@ -207,7 +216,7 @@ public static class SnapshotScenario
                 "practice-done" => new SnapshotDialogs(null) { PreparePractice = PracticeAllSteps }, // 受信箱の練習を 4 段とも済ませた見本（v0.43.0。v0.45.0 から章ごと）
                 "plan-practice-stopped" => new SnapshotDialogs(null) { PrepareDestinationPractice = p => { p.MoveCommand.Execute(p.Presets[0]); p.Query = "架空作者"; } }, // v1.0.1: ▾ で 1 件移し、最近使った先が出て、探す欄に言葉を入れた見本
                 "plan-practice-done" => new SnapshotDialogs(null) { PrepareDestinationPractice = DestinationPracticeAllSteps }, // 入れる先の練習を 4 段とも済ませた見本（v1.0.1）
-                "open-practice" or "grouping-practice" or "backup-sync" => new SnapshotDialogs(null),
+                "open-practice" or "grouping-practice" or "backup-sync" or "mirror" => new SnapshotDialogs(null),
                 // v0.75.0: まとめ方の練習で、番号・拡張子・形式を付けて「いちばん上のフォルダー」で並べた見本
                 "grouping-practice-top" => new SnapshotDialogs(null)
                 {
@@ -578,6 +587,7 @@ public static class SnapshotScenario
             "open-practice" or "open-practice-video" or "open-practice-audio" or "open-practice-manga" or "open-practice-game" or "open-practice-done" => Run(shell.OpenPracticeCommand, "開く"),
             "grouping-practice" or "grouping-practice-top" or "grouping-practice-menu" or "grouping-practice-cards" => Run(shell.OpenPracticeCommand, "まとめ方"),
             "backup-sync" => shell.SyncAllBackupsCommand.ExecuteAsync(null), // v0.75.0: 写し先を揃える確認（--page 整理 で写し先を作る）
+            "mirror" => shell.RunAllMirrorsCommand.ExecuteAsync(null), // v1.2.0: 完全バックアップの確認（--page バックアップ で組を作る）
             _ => shell.RenameCommand.ExecuteAsync(row),
         };
         // 削除は計画を裏で作ってから確認画面を出すので、終わるまでこのスレッドのメッセージを回す

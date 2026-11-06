@@ -2167,6 +2167,44 @@
                         </StackPanel>
                     </Border>
 
+                    <!-- v1.2.0: 完全バックアップ（指定したフォルダーを指定したフォルダーへ。写し元にないものはごみ箱へ・中身が違うものは置き換える。押したときだけ） -->
+                    <DockPanel Margin="0,24,0,4">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource FilterButton}" Content="すべて行う…" Command="{Binding RunAllMirrorsCommand}"
+                                ToolTip="すべての完全バックアップを行う（一覧を確かめてから）" />
+                        <Button DockPanel.Dock="Right" Style="{StaticResource FilterButton}" Content="＋ 完全バックアップを足す…" Margin="0,0,6,0"
+                                Command="{Binding AddMirrorCommand}" ToolTip="写し元と写し先のフォルダーを選ぶ（ライブラリの外のフォルダーでもよい）" />
+                        <TextBlock FontSize="16" FontWeight="SemiBold" Text="完全バックアップ" VerticalAlignment="Center" />
+                    </DockPanel>
+                    <TextBlock Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,8"
+                               Text="写し先を写し元とまったく同じにします（写し元にないものは写し先のごみ箱へ、中身が違うものは置き換え）。行うのは押したときだけです。" />
+                    <TextBlock Foreground="{StaticResource MutedBrush}" Visibility="{Binding HasNoMirrors, Converter={StaticResource BoolToVisibility}}"
+                               Text="完全バックアップはまだありません。" />
+                    <ItemsControl ItemsSource="{Binding Mirrors}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type vm:MirrorRow}">
+                                <Border Margin="0,0,0,8" CornerRadius="10" Padding="14,10"
+                                        Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
+                                    <DockPanel>
+                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Button Style="{StaticResource FilterButton}" Content="行う…" CommandParameter="{Binding}"
+                                                    ToolTip="この完全バックアップを行う（一覧を確かめてから）"
+                                                    Command="{Binding DataContext.RunMirrorCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                            <Button Margin="6,0,0,0" Style="{StaticResource FilterButton}" Content="外す" CommandParameter="{Binding}"
+                                                    ToolTip="組だけを外す（どちらのファイルにも触れない）"
+                                                    Command="{Binding DataContext.RemoveMirrorCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                        </StackPanel>
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock FontSize="13" Foreground="{StaticResource SubtleTextBrush}" TextTrimming="CharacterEllipsis">
+                                                <Run Text="{Binding StateText, Mode=OneWay}" /><Run Text="  ·  " /><Run Text="{Binding SourceText, Mode=OneWay}" /><Run Text="  →  " /><Run Text="{Binding TargetText, Mode=OneWay}" />
+                                            </TextBlock>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
                     <!-- バックアップへの反映と削除予定（§5.12。P4-2） -->
                     <DockPanel Margin="0,24,0,8">
                         <Button DockPanel.Dock="Right" Style="{StaticResource FilterButton}" Content="今すぐ反映" Command="{Binding ProcessBackupsNowCommand}"
@@ -2684,7 +2722,7 @@
                     <!-- v1.1.0（2026-11-06 ユーザー希望「一括バックアップを押しやすい場所に」）: すべての写し先を揃える（確認の画面で中身を見てから） -->
                     <Button x:Name="HomeBackup" Padding="16,8" MinWidth="170"
                             Style="{StaticResource GhostButton}" HorizontalContentAlignment="Left"
-                            Command="{Binding SyncAllBackupsCommand}" ToolTip="すべての写し先を写す元と同じ構成にする（確認してから写す）">
+                            Command="{Binding BackupEverythingCommand}" ToolTip="すべての写し先を揃え、完全バックアップをすべて行う（それぞれ確認してから）">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE895;" FontSize="20" VerticalAlignment="Center"
                                        Foreground="{StaticResource Accent2Brush}" />

@@ -49,6 +49,12 @@ public sealed record BackupSyncPreview(BackupPair Pair, string? SourceFolder, st
 /// <summary>写し先を揃えた結果（写したファイルの数・写せなかった数・削除予定にした数）。</summary>
 public sealed record BackupSyncResult(int Copied, int Failed, int Scheduled, IReadOnlyList<string> Errors);
 
+/// <summary>完全バックアップの計画（v1.2.0）。行えないときは Error。</summary>
+public sealed record MirrorPreview(MirrorPair Pair, string? SourceFolder, string? TargetFolder, string? Error, BackupSyncPlan? Plan, long? FreeBytes);
+
+/// <summary>完全バックアップの結果。Copied は写したファイルの数、Replaced は置き換えた数、Recycled はごみ箱へ移した数。</summary>
+public sealed record MirrorResult(int Copied, int Replaced, int Recycled, int Failed, IReadOnlyList<string> Errors);
+
 /// <summary>再生する 1 つのファイル。Title は作品の中での名前（フォルダーの作品では「mp3 / 01 はじまり」など）。</summary>
 public sealed record PlaylistItem(string Path, string Title)
 {
@@ -1125,6 +1131,169 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
         if (extras.Count > 0)
             store.AddPendingBackupDeletions(pair.RootId, extras, now, now.AddDays(BackupDeleteAfterDays));
         return new BackupSyncResult(copied, failed, extras.Count, errors);
+    }
+
+    // ---- 完全バックアップ（v1.2.0。2026-11-06 ユーザー決定: どのフォルダーでも・押したときだけ・要らないものはすぐごみ箱へ・中身が違うものは置き換える） ----
+
+    public IReadOnlyList<MirrorPair> GetMirrorPairs() => store.GetMirrorPairs();
+
+    public void RemoveMirrorPair(string id) => store.RemoveMirrorPair(id);
+
+    /// <summary>
+    /// 完全バックアップの組を足す。失敗したら理由を返す。写し先はライブラリのルート・写し先（メディアの歯車）・ほかの完全バックアップと
+    /// 重ならないこと（写し先の中身を消すので、ほかの仕組みが扱う場所は選ばせない）。写し先にドライブのいちばん上は選べない。
+    /// </summary>
+    public string? AddMirrorPair(string sourceFolder, string targetFolder)
+    {
+        var source = Path.TrimEndingDirectorySeparator(Path.GetFullPath(sourceFolder));
+        var target = Path.TrimEndingDirectorySeparator(Path.GetFullPath(targetFolder));
+        if (!Directory.Exists(source))
+            return "写し元のフォルダーが見つかりません";
+        if (!Directory.Exists(target))
+            return "写し先のフォルダーが見つかりません";
+        if (!volumes.TryLocate(source, out var sourceVolume, out var sourceRelative))
+            return "写し元のドライブは選べません（ネットワークドライブ等は未対応）";
+        if (!volumes.TryLocate(target, out var targetVolume, out var targetRelative))
+            return "写し先のドライブは選べません（ネットワークドライブ等は未対応）";
+        var sourceKey = CatalogStore.PathKey(sourceRelative);
+        var targetKey = CatalogStore.PathKey(targetRelative);
+        if (targetKey.Length == 0)
+            return "写し先にドライブのいちばん上は選べません（中にフォルダーを作って選んでください）";
+        bool Overlaps(string volumeA, string keyA, string volumeB, string keyB) =>
+            string.Equals(volumeA, volumeB, StringComparison.OrdinalIgnoreCase) && (IsSameOrUnder(keyA, keyB) || IsSameOrUnder(keyB, keyA));
+        if (Overlaps(sourceVolume.VolumeId, sourceKey, targetVolume.VolumeId, targetKey))
+            return "写し元と写し先が同じか、片方がもう片方の中にあります";
+        foreach (var root in store.GetRoots())
+        {
+            if (Overlaps(targetVolume.VolumeId, targetKey, root.VolumeId, CatalogStore.PathKey(root.RelativeRoot)))
+                return $"写し先がライブラリのフォルダー「{root.DisplayName}」と重なっています（写し先はライブラリの外にしてください）";
+        }
+        foreach (var pair in store.GetBackupPairs())
+        {
+            if (Overlaps(targetVolume.VolumeId, targetKey, pair.VolumeId, CatalogStore.PathKey(pair.RelativePath)))
+                return "写し先が、メディアの歯車で決めた写し先と重なっています";
+        }
+        foreach (var mirror in store.GetMirrorPairs())
+        {
+            if (Overlaps(targetVolume.VolumeId, targetKey, mirror.TargetVolumeId, CatalogStore.PathKey(mirror.TargetPath)))
+                return "写し先が、ほかの完全バックアップの写し先と重なっています";
+            if (Overlaps(targetVolume.VolumeId, targetKey, mirror.SourceVolumeId, CatalogStore.PathKey(mirror.SourcePath)))
+                return "写し先が、ほかの完全バックアップの写し元と重なっています";
+            if (Overlaps(sourceVolume.VolumeId, sourceKey, mirror.TargetVolumeId, CatalogStore.PathKey(mirror.TargetPath)))
+                return "写し元が、ほかの完全バックアップの写し先と重なっています";
+        }
+        store.AddMirrorPair(sourceVolume, sourceRelative, targetVolume, targetRelative);
+        return null;
+    }
+
+    /// <summary>ボリューム＋相対パスの今の場所。未接続・見つからないときは null と理由（what は「写し元」「写し先」）。</summary>
+    public (string? Path, string? Reason) MirrorFolderOf(string volumeId, string relativePath, string what)
+    {
+        var volume = volumes.GetMountedVolumes().FirstOrDefault(v => string.Equals(v.VolumeId, volumeId, StringComparison.OrdinalIgnoreCase));
+        if (volume is null)
+            return (null, $"{what}のドライブが接続されていません");
+        var path = relativePath.Length == 0 ? volume.MountPath : Path.Combine(volume.MountPath, relativePath);
+        return Directory.Exists(path) ? (Path.TrimEndingDirectorySeparator(path), null) : (null, $"{what}のフォルダーが見つかりません");
+    }
+
+    /// <summary>完全バックアップの計画（ファイルは変えない。UI スレッドの外で呼ぶ）。</summary>
+    public MirrorPreview PlanMirror(MirrorPair pair, CancellationToken cancellationToken = default)
+    {
+        var (source, sourceReason) = MirrorFolderOf(pair.SourceVolumeId, pair.SourcePath, "写し元");
+        if (source is null)
+            return new MirrorPreview(pair, null, null, sourceReason, null, null);
+        var (target, targetReason) = MirrorFolderOf(pair.TargetVolumeId, pair.TargetPath, "写し先");
+        if (target is null)
+            return new MirrorPreview(pair, source, null, targetReason, null, null);
+        var plan = BackupSync.Plan(source, target, [], cancellationToken);
+        // 写し元が空（つなぎ忘れ・中身を移した直後など）のまま写し先を全部消さないように、止めて知らせる
+        if (plan.Copies.Count == 0 && plan.Different.Count == 0 && plan.SameFiles == 0 && plan.Extras.Count > 0)
+            return new MirrorPreview(pair, source, target, "写し元のフォルダーが空です（写し先を消しすぎないよう行いません）", null, null);
+        if (plan.Unreadable.Contains("（写す元のフォルダー）"))
+            return new MirrorPreview(pair, source, target, "写し元のフォルダーが読めません", null, null);
+        return new MirrorPreview(pair, source, target, null, plan, MoveEnvironment.FreeSpace(target));
+    }
+
+    /// <summary>
+    /// 計画どおりに写し先を写し元と同じにする。順に: 写し先にだけあるものをごみ箱へ（空きを作る）→ 中身が違うものは写し先の古い方を
+    /// ごみ箱へ移してからコピー＋照合 → 足りないものをコピー＋照合。ごみ箱が使えないドライブでは消さずに失敗にする（完全削除はしない）。
+    /// </summary>
+    public MirrorResult RunMirror(MirrorPreview preview, IProgress<int>? progress = null, CancellationToken cancellationToken = default)
+    {
+        if (journal is null || preview.Plan is not { } plan || preview.SourceFolder is not { } source || preview.TargetFolder is not { } target)
+            return new MirrorResult(0, 0, 0, 0, [preview.Error ?? "行えません"]);
+        var executor = new MoveExecutor(journal, MoveEnvironment) { AfterFileCopied = AfterFileCopied };
+        int copied = 0, replaced = 0, recycled = 0, failed = 0, done = 0;
+        var errors = new List<string>();
+        void Fail(string path, string? error)
+        {
+            failed++;
+            errors.Add($"{path}: {error}");
+        }
+
+        foreach (var extra in plan.Extras)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!IsSafeRelative(extra.Path))
+                Fail(extra.Path, "パスが正しくありません");
+            else if (RecycleInBackup(Path.Combine(target, extra.Path)) is { } error)
+                Fail(extra.Path, error);
+            else
+                recycled += Math.Max(1, extra.Files);
+            progress?.Report(++done);
+        }
+        foreach (var different in plan.Different)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var path = different.TrimEnd('\\');
+            progress?.Report(++done);
+            if (!IsSafeRelative(path))
+            {
+                Fail(path, "パスが正しくありません");
+                continue;
+            }
+            if (RecycleInBackup(Path.Combine(target, path)) is { } error)
+            {
+                Fail(path, error);
+                continue;
+            }
+            var result = executor.Copy([new PlannedMove(Path.Combine(source, path), Path.Combine(target, path))], cancellationToken: cancellationToken);
+            if (result.Succeeded)
+                replaced++;
+            else
+                Fail(path, result.Error + "（写し先の古い方はごみ箱にあります）");
+        }
+        foreach (var copy in plan.Copies)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var result = executor.Copy([new PlannedMove(Path.Combine(source, copy.Path), Path.Combine(target, copy.Path))],
+                cancellationToken: cancellationToken);
+            if (result.Succeeded)
+                copied += copy.Files;
+            else
+                Fail(copy.Path, result.Error);
+            progress?.Report(++done);
+        }
+        return new MirrorResult(copied, replaced, recycled, failed, errors);
+    }
+
+    /// <summary>写し先のファイル・フォルダーをごみ箱へ移す（ジャーナルの操作 backup-recycle）。失敗したら理由を返す。</summary>
+    private string? RecycleInBackup(string full)
+    {
+        if (!File.Exists(full) && !Directory.Exists(full))
+            return null;
+        if (recycleBin is null)
+            return "ごみ箱が使えません";
+        if (recycleBin.CheckAvailable(full) is { } unavailable)
+            return $"{unavailable}（消さずに残しました）";
+        var id = Guid.NewGuid().ToString("D");
+        var moves = new List<PlannedMove> { new(full, "") };
+        journal!.Append(new JournalEntry(id, UtcNow(), "backup-recycle", "planned", moves));
+        var error = recycleBin.MoveToRecycleBin([full]);
+        if (error is null && (File.Exists(full) || Directory.Exists(full)))
+            error = "ごみ箱へ移せませんでした";
+        journal.Append(new JournalEntry(id, UtcNow(), "backup-recycle", error is null ? "done" : "failed", moves, error));
+        return error;
     }
 
     /// <summary>写し先の中のパスを、登録の中のパス（ルートからの相対パス）に戻す。</summary>

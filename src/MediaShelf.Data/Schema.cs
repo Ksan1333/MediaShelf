@@ -485,6 +485,19 @@ internal static class Schema
         ALTER TABLE works DROP COLUMN planned_preset;
         ALTER TABLE works DROP COLUMN planned_at;
         """,
+
+        // v27: 完全バックアップの組（v1.2.0。2026-11-06 ユーザー希望「指定したフォルダを指定したフォルダへ完全バックアップ」）。
+        // 写し元・写し先ともボリューム＋相対パス（ドライブ文字は持たない）。ライブラリの登録とは別（ルートを外しても残る）
+        """
+        CREATE TABLE mirror_pairs (
+            id               TEXT PRIMARY KEY,
+            source_volume_id TEXT NOT NULL REFERENCES volumes(id),
+            source_path      TEXT NOT NULL,
+            target_volume_id TEXT NOT NULL REFERENCES volumes(id),
+            target_path      TEXT NOT NULL,
+            created_at       TEXT NOT NULL
+        );
+        """,
     ];
 
 }

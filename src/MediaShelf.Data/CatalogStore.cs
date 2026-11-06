@@ -1876,6 +1876,56 @@ public sealed class CatalogStore(CatalogDatabase database)
         return pairs;
     }
 
+    // ---- 完全バックアップの組（v1.2.0） ----
+
+    /// <summary>完全バックアップの組を足す。ID を返す。</summary>
+    public string AddMirrorPair(VolumeInfo sourceVolume, string sourcePath, VolumeInfo targetVolume, string targetPath)
+    {
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction();
+        var source = UpsertVolume(connection, transaction, sourceVolume);
+        var target = UpsertVolume(connection, transaction, targetVolume);
+        var id = NewId();
+        using var command = Command(connection, transaction, """
+            INSERT INTO mirror_pairs (id, source_volume_id, source_path, target_volume_id, target_path, created_at)
+            VALUES ($id, $source, $sourcePath, $target, $targetPath, $now);
+            """);
+        command.Parameters.AddWithValue("$id", id);
+        command.Parameters.AddWithValue("$source", source);
+        command.Parameters.AddWithValue("$sourcePath", sourcePath.Replace('/', '\\').Trim('\\'));
+        command.Parameters.AddWithValue("$target", target);
+        command.Parameters.AddWithValue("$targetPath", targetPath.Replace('/', '\\').Trim('\\'));
+        command.Parameters.AddWithValue("$now", Utc(DateTime.UtcNow));
+        command.ExecuteNonQuery();
+        transaction.Commit();
+        return id;
+    }
+
+    /// <summary>完全バックアップの組を外す（どちらのフォルダーにも触れない）。</summary>
+    public void RemoveMirrorPair(string id)
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, "DELETE FROM mirror_pairs WHERE id = $id;");
+        command.Parameters.AddWithValue("$id", id);
+        command.ExecuteNonQuery();
+    }
+
+    public IReadOnlyList<MirrorPair> GetMirrorPairs()
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, """
+            SELECT m.id, s.volume_guid, m.source_path, s.last_mount, t.volume_guid, m.target_path, t.last_mount
+            FROM mirror_pairs m JOIN volumes s ON s.id = m.source_volume_id JOIN volumes t ON t.id = m.target_volume_id
+            ORDER BY m.created_at, m.rowid;
+            """);
+        using var reader = command.ExecuteReader();
+        var pairs = new List<MirrorPair>();
+        while (reader.Read())
+            pairs.Add(new MirrorPair(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.IsDBNull(3) ? null : reader.GetString(3),
+                reader.GetString(4), reader.GetString(5), reader.IsDBNull(6) ? null : reader.GetString(6)));
+        return pairs;
+    }
+
     /// <summary>バックアップ側へ反映する操作を、この順に積む（作品 1 件の本体と付属ファイル）。</summary>
     public void EnqueueBackupTasks(string operation, IReadOnlyList<(string FromRoot, string FromPath, string ToRoot, string ToPath)> tasks)
     {

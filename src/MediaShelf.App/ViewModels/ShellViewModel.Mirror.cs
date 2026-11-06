@@ -1,0 +1,216 @@
+using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.Input;
+using MediaShelf.App.Services;
+using MediaShelf.Core.Catalog;
+using MediaShelf.Organizing;
+
+namespace MediaShelf.App.ViewModels;
+
+/// <summary>バックアップの画面の「完全バックアップ」の 1 行。</summary>
+public sealed class MirrorRow(MirrorPair pair, string sourceText, string targetText, string stateText)
+{
+    public MirrorPair Pair { get; } = pair;
+
+    public string SourceText { get; } = sourceText;
+
+    public string TargetText { get; } = targetText;
+
+    public string StateText { get; } = stateText;
+
+    /// <summary>1 行目: フォルダーの名前だけ（「架空のセーブ → セーブの写し」）。</summary>
+    public string Title => $"{NameOf(SourceText)}  →  {NameOf(TargetText)}";
+
+    private static string NameOf(string path) => System.IO.Path.GetFileName(System.IO.Path.TrimEndingDirectorySeparator(path)) is { Length: > 0 } name ? name : path;
+}
+
+// 完全バックアップ（v1.2.0。2026-11-06 ユーザー希望「指定したフォルダを指定したフォルダへ完全バックアップ（要らないファイルがあったら削除する）」。
+// 決定: どのフォルダーでも・押したときだけ（毎回確認の画面）・要らないものはすぐごみ箱へ・中身が違うものは写し元で置き換える）。
+public sealed partial class ShellViewModel
+{
+    /// <summary>バックアップの画面: 完全バックアップの組。</summary>
+    public ObservableCollection<MirrorRow> Mirrors { get; } = [];
+
+    public bool HasNoMirrors => Mirrors.Count == 0;
+
+    private IReadOnlyList<MirrorRow> ReadMirrors() =>
+        _library.GetMirrorPairs().Select(p =>
+        {
+            var (source, sourceReason) = _library.MirrorFolderOf(p.SourceVolumeId, p.SourcePath, "写し元");
+            var (target, targetReason) = _library.MirrorFolderOf(p.TargetVolumeId, p.TargetPath, "写し先");
+            string Last(string? mount, string path) => mount is null ? path : path.Length == 0 ? mount : System.IO.Path.Combine(mount, path);
+            return new MirrorRow(p, source ?? Last(p.SourceLastMount, p.SourcePath), target ?? Last(p.TargetLastMount, p.TargetPath),
+                sourceReason ?? targetReason ?? "接続中");
+        }).ToList();
+
+    private void FillMirrors(IReadOnlyList<MirrorRow> rows)
+    {
+        Mirrors.Clear();
+        foreach (var row in rows)
+            Mirrors.Add(row);
+        OnPropertyChanged(nameof(HasNoMirrors));
+    }
+
+    /// <summary>「＋ 完全バックアップを足す…」: 写し元 → 写し先を選び、何をするかを確かめてから登録する（まだ写さない）。</summary>
+    [RelayCommand]
+    private async Task AddMirrorAsync()
+    {
+        if (_dialogs.PickFolder("完全バックアップ: 写し元のフォルダーを選ぶ") is not { } source)
+            return;
+        if (_dialogs.PickFolder("完全バックアップ: 写し先のフォルダーを選ぶ（中身は写し元と同じにされます）") is not { } target)
+            return;
+        if (!_dialogs.Confirm("完全バックアップを足す",
+                "写し先を写し元とまったく同じにします。行うたびに、写し元にないものは写し先のごみ箱へ移し、中身が違うものは写し元のもので置き換えます。"
+                + "行うのはボタンを押したときだけで、毎回 先に一覧を見せます。",
+                [$"写し元: {source}", $"写し先: {target}"], "足す"))
+            return;
+        var error = await Task.Run(() => _library.AddMirrorPair(source, target));
+        StatusText = error ?? "完全バックアップを足しました。「行う…」かホームの「すべてバックアップ」で写します";
+        await LoadBackupsAsync();
+    }
+
+    /// <summary>行の「外す」: 組を外す（どちらのフォルダーにも触れない）。</summary>
+    [RelayCommand]
+    private async Task RemoveMirrorAsync(MirrorRow? row)
+    {
+        if (row is null)
+            return;
+        if (!_dialogs.Confirm("完全バックアップを外す", "この組を外します。写し元・写し先のファイルはそのまま残ります。",
+                [$"{row.SourceText}  →  {row.TargetText}"], "外す"))
+            return;
+        await Task.Run(() => _library.RemoveMirrorPair(row.Pair.Id));
+        StatusText = "完全バックアップを外しました";
+        await LoadBackupsAsync();
+    }
+
+    /// <summary>行の「行う…」。</summary>
+    [RelayCommand]
+    private Task RunMirrorAsync(MirrorRow? row) => row is null ? Task.CompletedTask : RunMirrorsAsync([row.Pair]);
+
+    /// <summary>「完全バックアップをすべて行う…」。</summary>
+    [RelayCommand]
+    private Task RunAllMirrorsAsync() => RunMirrorsAsync(_library.GetMirrorPairs());
+
+    /// <summary>ホームの「すべてバックアップ」（v1.2.0 から）: 写し先をすべて揃えてから、完全バックアップをすべて行う。それぞれ確認の画面を出す。</summary>
+    [RelayCommand]
+    private async Task BackupEverythingAsync()
+    {
+        var pairs = _library.GetBackupPairs();
+        var mirrors = _library.GetMirrorPairs();
+        if (pairs.Count == 0 && mirrors.Count == 0)
+        {
+            StatusText = "写し先・完全バックアップがありません。写し先はメディアの歯車、完全バックアップは左の「バックアップ」の画面で足せます";
+            return;
+        }
+        var text = "";
+        if (pairs.Count > 0)
+        {
+            await SyncBackupsAsync(pairs);
+            text = StatusText;
+        }
+        if (mirrors.Count > 0)
+        {
+            await RunMirrorsAsync(mirrors);
+            if (text.Length > 0)
+                StatusText = $"{text}。{StatusText}";
+        }
+    }
+
+    /// <summary>完全バックアップを行う: 比べる（裏で）→ 確認の画面（写す・置き換える・ごみ箱へ）→ 行う。</summary>
+    public async Task RunMirrorsAsync(IReadOnlyList<MirrorPair> pairs)
+    {
+        if (pairs.Count == 0)
+        {
+            StatusText = "完全バックアップがありません。左の「バックアップ」の画面の「＋ 完全バックアップを足す…」で足せます";
+            return;
+        }
+        if (_backupRunning)
+        {
+            StatusText = "バックアップの反映中です。終わってからもう一度押してください";
+            return;
+        }
+        _backupRunning = true;
+        try
+        {
+            StatusText = "写し元と写し先を比べています…";
+            var previews = await Task.Run(() => pairs.Select(p => _library.PlanMirror(p)).ToList());
+            var ready = previews.Where(p => p.Plan is not null).ToList();
+            var details = new List<string>();
+            foreach (var preview in previews)
+            {
+                var place = $"{preview.SourceFolder ?? preview.Pair.SourcePath} → {preview.TargetFolder ?? preview.Pair.TargetPath}";
+                if (preview.Plan is not { } plan)
+                {
+                    details.Add($"■ {place}: 行えません（{preview.Error}）");
+                    continue;
+                }
+                details.Add($"■ {place}");
+                var differentBytes = plan.Different.Sum(d => SizeOf(System.IO.Path.Combine(preview.SourceFolder!, d.TrimEnd('\\'))));
+                details.Add($"　写す {plan.CopyFiles:N0} 件（{MoveExecutor.FormatBytes(plan.CopyBytes)}）・置き換える {plan.Different.Count:N0} 件・"
+                    + $"ごみ箱へ {plan.ExtraFiles:N0} 件・同じ {plan.SameFiles:N0} 件");
+                if (preview.FreeBytes is { } free && free < plan.CopyBytes + differentBytes)
+                    details.Add($"　× 写し先の空きが足りないかもしれません（空き {MoveExecutor.FormatBytes(free)}）");
+                AddLines(details, plan.Copies.Select(c => $"　＋ {c.Path}{(c.IsDirectory ? $"\\（フォルダーごと {c.Files:N0} 件）" : "")}"));
+                AddLines(details, plan.Different.Select(d => $"　⇄ {d}　… 中身が違う → 写し先の古い方をごみ箱へ移して写し元のもので置き換える"));
+                AddLines(details, plan.Extras.Select(e => $"　－ {e.Path}{(e.IsDirectory ? $"\\（{e.Files:N0} 件）" : "")}　… 写し元にない → 写し先のごみ箱へ"));
+                AddLines(details, plan.Unreadable.Select(u => $"　？ {u}　… 読めないので比べていません（消しません）"));
+            }
+
+            if (ready.All(p => p.Plan!.IsInSync && p.Plan.Different.Count == 0))
+            {
+                StatusText = ready.Count == 0
+                    ? "完全バックアップを行えませんでした（" + string.Join("・", previews.Select(p => p.Error).Distinct()) + "）"
+                    : ready.Count < previews.Count
+                    ? "完全バックアップ: 行えた分は同じでした（" + string.Join("・", previews.Where(p => p.Plan is null).Select(p => p.Error).Distinct()) + "）"
+                    : "完全バックアップ: 写し先は写し元と同じです";
+                if (ready.Count < previews.Count)
+                    _dialogs.Confirm("完全バックアップ", "写すもの・消すものはありません。", details, "閉じる");
+                return;
+            }
+            if (!_dialogs.Confirm("完全バックアップ",
+                    "写し先を写し元と同じにします。足りないものはコピーして照合してから置きます。"
+                    + "中身が違うものは写し先の古い方をごみ箱へ移してから写し元のもので置き換え、写し元にないものは写し先のごみ箱へ移します（ごみ箱から戻せます）。",
+                    details, "行う"))
+            {
+                StatusText = "完全バックアップをやめました";
+                return;
+            }
+
+            int copied = 0, replaced = 0, recycled = 0, failed = 0;
+            var errors = new List<string>();
+            var total = ready.Sum(p => p.Plan!.Copies.Count + p.Plan.Different.Count + p.Plan.Extras.Count);
+            var finished = 0;
+            foreach (var preview in ready)
+            {
+                var offset = finished;
+                var progress = new Progress<int>(n => StatusText = $"完全バックアップ中… {offset + n:N0} / {total:N0}");
+                var result = await Task.Run(() => _library.RunMirror(preview, progress));
+                finished += preview.Plan!.Copies.Count + preview.Plan.Different.Count + preview.Plan.Extras.Count;
+                copied += result.Copied;
+                replaced += result.Replaced;
+                recycled += result.Recycled;
+                failed += result.Failed;
+                errors.AddRange(result.Errors);
+            }
+            StatusText = $"完全バックアップ: 写した {copied:N0} 件・置き換えた {replaced:N0} 件・ごみ箱へ {recycled:N0} 件"
+                + (failed > 0 ? $"・できなかった {failed:N0} 件（{errors.FirstOrDefault()}）" : "");
+        }
+        finally
+        {
+            _backupRunning = false;
+        }
+        if (IsBackupPage || IsSettingsPage)
+            await LoadBackupsAsync();
+    }
+
+    private static long SizeOf(string path)
+    {
+        try
+        {
+            return System.IO.File.Exists(path) ? new System.IO.FileInfo(path).Length : 0;
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+        {
+            return 0;
+        }
+    }
+}
