@@ -1,0 +1,174 @@
+using System.Diagnostics;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using MediaShelf.App.Services;
+using MediaShelf.Organizing;
+
+namespace MediaShelf.App.ViewModels;
+
+/// <summary>
+/// バックアップの進み具合の欄（v1.3.0。2026-11-06 ユーザー希望「バックアップの進捗が分かるようにしたい」。仮 UI）。
+/// バックアップの画面の上と、画面下の状態欄（作業の欄）に出す。
+/// </summary>
+public sealed partial class BackupProgressView(string title) : ObservableObject
+{
+    /// <summary>何をしているか（「完全バックアップ」「写し先を揃える」「バックアップへ反映」）。</summary>
+    [ObservableProperty]
+    public partial string Title { get; set; } = title;
+
+    /// <summary>0〜100。比べている間など、まだ分からないときは IsIndeterminate。</summary>
+    [ObservableProperty]
+    public partial double Percent { get; set; }
+
+    [ObservableProperty]
+    public partial bool IsIndeterminate { get; set; } = true;
+
+    /// <summary>「1.2 GB / 5.0 GB ・ 120 / 500 件」。</summary>
+    [ObservableProperty]
+    public partial string Detail { get; set; } = "";
+
+    /// <summary>いま扱っているもの。</summary>
+    [ObservableProperty]
+    public partial string Current { get; set; } = "";
+
+    /// <summary>「45 MB/秒 ・ 残り 約 2 分」。</summary>
+    [ObservableProperty]
+    public partial string Speed { get; set; } = "";
+
+    /// <summary>中止を押したあと。</summary>
+    [ObservableProperty]
+    public partial bool IsCancelling { get; set; }
+}
+
+public sealed partial class ShellViewModel
+{
+    /// <summary>進んでいるバックアップ（なければ null）。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsBackupInProgress))]
+    public partial BackupProgressView? BackupProgress { get; private set; }
+
+    public bool IsBackupInProgress => BackupProgress is not null;
+
+    private CancellationTokenSource? _backupCancel;
+
+    private StatusActivity? _backupActivity;
+
+    private readonly Stopwatch _backupWatch = new();
+
+    /// <summary>進み具合の欄を出す（比べている間は「…」だけ）。返す中止の合図は EndBackupProgress まで使える。</summary>
+    /// <summary>phase が null なら、まだ欄を出さない（反映: 何かするときだけ、最初の報告で出す）。</summary>
+    private CancellationToken BeginBackupProgress(string title, string? phase)
+    {
+        _backupCancel?.Dispose();
+        _backupCancel = new CancellationTokenSource();
+        if (phase is not null)
+            ShowBackupPanel(title, phase);
+        return _backupCancel.Token;
+    }
+
+    private BackupProgressView ShowBackupPanel(string title, string phase)
+    {
+        if (BackupProgress is not { } view)
+            BackupProgress = view = new BackupProgressView(title);
+        view.Title = title;
+        view.Current = phase;
+        view.IsIndeterminate = true;
+        _backupActivity ??= BeginActivity($"{title}: {phase}");
+        _backupActivity.Text = $"{title}: {phase}";
+        _backupActivity.Percent = null;
+        return view;
+    }
+
+    /// <summary>何件目の写し先かを足して、全体の進み具合に直す（写し先が 2 つ以上のとき）。</summary>
+    private static IProgress<BackupCopyProgress> Offset(IProgress<BackupCopyProgress> target, int files, long bytes, int totalFiles, long totalBytes) =>
+        new Relay(p => target.Report(new BackupCopyProgress(files + p.DoneFiles, totalFiles, bytes + p.DoneBytes, totalBytes, p.Current)));
+
+    private sealed class Relay(Action<BackupCopyProgress> report) : IProgress<BackupCopyProgress>
+    {
+        public void Report(BackupCopyProgress value) => report(value);
+    }
+
+    /// <summary>写し始めるとき（速さを測り直す）。進み具合を受け取る IProgress を返す（UI スレッドで書き換える）。</summary>
+    private IProgress<BackupCopyProgress> BackupProgressReporter(string title)
+    {
+        _backupWatch.Restart();
+        if (BackupProgress is { } view)
+            view.Title = title;
+        return new Progress<BackupCopyProgress>(p => ShowBackupProgress(title, p));
+    }
+
+    private void ShowBackupProgress(string title, BackupCopyProgress p)
+    {
+        if (_backupCancel is null)
+            return; // 終わったあとに届いた報告
+        var view = BackupProgress ?? ShowBackupPanel(title, "");
+        if (view.IsCancelling)
+            return; // 「中止しています…」のまま
+        var bytesKnown = p.TotalBytes > 0;
+        var ratio = bytesKnown ? (double)p.DoneBytes / p.TotalBytes : p.TotalFiles > 0 ? (double)p.DoneFiles / p.TotalFiles : 0;
+        ratio = Math.Clamp(ratio, 0, 1);
+        view.IsIndeterminate = false;
+        view.Percent = ratio * 100;
+        view.Detail = (bytesKnown ? $"{MoveExecutor.FormatBytes(p.DoneBytes)} / {MoveExecutor.FormatBytes(p.TotalBytes)} ・ " : "")
+            + $"{p.DoneFiles:N0} / {p.TotalFiles:N0} 件";
+        if (p.Current is { } current)
+            view.Current = current;
+        view.Speed = SpeedText(p);
+        if (_backupActivity is { } activity)
+        {
+            activity.Text = $"{title} {ratio * 100:0}%（{p.DoneFiles:N0} / {p.TotalFiles:N0} 件）";
+            activity.Percent = ratio * 100;
+        }
+    }
+
+    /// <summary>大きさの分かる写しでは、2 秒たってから速さと残り時間を出す。</summary>
+    private string SpeedText(BackupCopyProgress p)
+    {
+        var seconds = _backupWatch.Elapsed.TotalSeconds;
+        if (p.TotalBytes <= 0 || seconds < 2 || p.DoneBytes <= 0)
+            return "";
+        var perSecond = p.DoneBytes / seconds;
+        var left = (p.TotalBytes - p.DoneBytes) / perSecond;
+        return $"{MoveExecutor.FormatBytes((long)perSecond)}/秒 ・ 残り {RemainingText(left)}";
+    }
+
+    public static string RemainingText(double seconds) => seconds switch
+    {
+        < 1 => "まもなく",
+        < 60 => $"約 {Math.Ceiling(seconds):0} 秒",
+        < 3600 => $"約 {Math.Ceiling(seconds / 60):0} 分",
+        _ => $"約 {Math.Floor(seconds / 3600):0} 時間 {Math.Ceiling(seconds % 3600 / 60):0} 分",
+    };
+
+    private void EndBackupProgress()
+    {
+        if (_backupActivity is { } activity)
+            EndActivity(activity);
+        _backupActivity = null;
+        BackupProgress = null;
+        _backupWatch.Reset();
+        _backupCancel?.Dispose();
+        _backupCancel = null;
+    }
+
+    /// <summary>画面の書き出し（§7.3）だけで使う: 架空の完全バックアップの途中の状態を出す（ファイルは写さない）。</summary>
+    internal Task ShowBackupProgressSample()
+    {
+        BeginBackupProgress("完全バックアップ", "写し元と写し先を比べています…");
+        ShowBackupProgress("完全バックアップ", new BackupCopyProgress(132, 480, 1_610_612_736, 4_831_838_208, @"架空のゲームのセーブ\slot12.sav"));
+        if (BackupProgress is { } view)
+            view.Speed = $"{MoveExecutor.FormatBytes(48_234_496)}/秒 ・ 残り {RemainingText(67)}";
+        return Task.CompletedTask;
+    }
+
+    /// <summary>「中止」: いま写しているものを片付けて止める（写し終えたものはそのまま）。</summary>
+    [RelayCommand]
+    private void CancelBackup()
+    {
+        if (_backupCancel is null || BackupProgress is not { } view)
+            return;
+        view.IsCancelling = true;
+        view.Current = "中止しています…（いま写しているものを片付けています）";
+        _backupCancel.Cancel();
+    }
+}

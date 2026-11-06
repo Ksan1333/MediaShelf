@@ -206,17 +206,22 @@ public sealed partial class ShellViewModel
         _backupRunning = true;
         try
         {
-            var result = await System.Threading.Tasks.Task.Run(() => _library.ProcessBackups(_library.GetRoots(), retryFailed));
-            if (always || result.Done + result.Deleted + result.Failed > 0)
+            // v1.3.0: 反映するものがあるときだけ、進み具合（件数）の欄を出す
+            var cancel = BeginBackupProgress("バックアップへ反映", null);
+            var progress = BackupProgressReporter("バックアップへ反映");
+            var result = await System.Threading.Tasks.Task.Run(() => _library.ProcessBackups(_library.GetRoots(), retryFailed, cancel, progress));
+            if (always || result.Cancelled || result.Done + result.Deleted + result.Failed > 0)
             {
                 var text = $"バックアップ: 反映 {result.Done:N0} 件・削除 {result.Deleted:N0} 件"
                     + (result.Waiting > 0 ? $"・未接続で待機 {result.Waiting:N0} 件" : "")
-                    + (result.Failed > 0 ? $"・失敗 {result.Failed:N0} 件（バックアップの画面で理由を見られます）" : "");
+                    + (result.Failed > 0 ? $"・失敗 {result.Failed:N0} 件（バックアップの画面で理由を見られます）" : "")
+                    + (result.Cancelled ? "・中止しました（残りは次の反映で行います）" : "");
                 StatusText = always || string.IsNullOrEmpty(StatusText) ? text : $"{StatusText}。{text}";
             }
         }
         finally
         {
+            EndBackupProgress();
             _backupRunning = false;
         }
         if (IsBackupPage || IsSettingsPage)
@@ -254,7 +259,8 @@ public sealed partial class ShellViewModel
         _backupRunning = true;
         try
         {
-            StatusText = before + "写す元と写し先を比べています…";
+            var cancel = BeginBackupProgress("写し先を揃える", "写す元と写し先を比べています…");
+            StatusText = before.TrimEnd('。');
             var roots = _library.GetRoots();
             var names = roots.ToDictionary(r => r.Root.Id, r => r.Root.DisplayName);
             string Place(BackupPair pair) => (names.TryGetValue(pair.RootId, out var name) ? name : "（削除したルート）")
@@ -305,6 +311,7 @@ public sealed partial class ShellViewModel
                     _dialogs.Confirm("写し先を揃える", "写すもの・消すものはありません。", details, "閉じる");
                 return;
             }
+            if (confirm && BackupProgress is { } waitingView) waitingView.Current = "確認の画面で一覧を確かめてください";
             if (confirm && !_dialogs.Confirm("写し先を揃える",
                     "写し先を写す元と同じ構成にします。足りないものはコピーして照合してから置きます（上書きしません）。"
                     + $"写し先にだけあるものは削除予定にし、{BackupDeleteAfterDays} 日後にごみ箱へ移します（バックアップの画面で取り消せます）。"
@@ -317,26 +324,37 @@ public sealed partial class ShellViewModel
 
             int copied = 0, failed = 0, scheduled = 0;
             var errors = new List<string>();
-            var total = ready.Sum(p => p.Plan!.Copies.Count);
-            var finished = 0;
+            var cancelled = false;
+            var totalFiles = ready.Sum(p => p.Plan!.CopyFiles);
+            var totalBytes = ready.Sum(p => p.Plan!.CopyBytes);
+            int doneFiles = 0;
+            long doneBytes = 0;
+            var reporter = BackupProgressReporter("写し先を揃える");
             foreach (var preview in ready)
             {
-                var offset = finished;
-                var progress = new Progress<int>(n => StatusText = $"{before}写し先へ写しています… {offset + n:N0} / {total:N0}");
-                var result = await System.Threading.Tasks.Task.Run(() => _library.RunBackupSync(preview, progress));
-                finished += preview.Plan!.Copies.Count;
+                if (cancel.IsCancellationRequested)
+                {
+                    cancelled = true;
+                    break;
+                }
+                var progress = Offset(reporter, doneFiles, doneBytes, totalFiles, totalBytes);
+                var result = await System.Threading.Tasks.Task.Run(() => _library.RunBackupSync(preview, progress, cancel));
+                doneFiles += preview.Plan!.CopyFiles;
+                doneBytes += preview.Plan.CopyBytes;
                 copied += result.Copied;
                 failed += result.Failed;
                 scheduled += result.Scheduled;
                 errors.AddRange(result.Errors);
+                cancelled |= result.Cancelled;
             }
             var different = ready.Sum(p => p.Plan!.Different.Count);
-            StatusText = $"{before}写し先を揃えました: 写した {copied:N0} 件・削除予定 {scheduled:N0} 件"
+            StatusText = $"{before}写し先を揃え{(cancelled ? "るのを中止しました" : "ました")}: 写した {copied:N0} 件・削除予定 {scheduled:N0} 件"
                 + (different > 0 ? $"・中身が違うので写さなかった {different:N0} 件" : "")
                 + (failed > 0 ? $"・写せなかった {failed:N0} 件（{errors.FirstOrDefault()}）" : "");
         }
         finally
         {
+            EndBackupProgress();
             _backupRunning = false;
         }
         if (IsBackupPage || IsSettingsPage)

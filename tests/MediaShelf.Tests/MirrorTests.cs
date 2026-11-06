@@ -226,6 +226,106 @@ public sealed class MirrorTests : IDisposable
         Assert.StartsWith("完全バックアップを足せませんでした: 写し先にドライブのいちばん上", shell.StatusText);
     }
 
+    /// <summary>同じスレッドで受け取る進み具合（Progress は別のスレッドに送るので、テストでは順番が崩れる）。</summary>
+    private sealed class Collect : IProgress<BackupCopyProgress>
+    {
+        public List<BackupCopyProgress> Reports { get; } = [];
+
+        public Action<BackupCopyProgress>? OnReport { get; init; }
+
+        public void Report(BackupCopyProgress value)
+        {
+            Reports.Add(value);
+            OnReport?.Invoke(value);
+        }
+    }
+
+    /// <summary>
+    /// v1.3.0（2026-11-06 ユーザー希望「バックアップの進捗が分かるようにしたい」）: 完全バックアップは、ファイルの数と大きさで進み具合を報告する
+    /// （ごみ箱へ移すものは大きさ 0）。最後は全部済んだ数と大きさ。大きさは減らない。
+    /// </summary>
+    [Fact]
+    public void Run_ReportsFilesAndBytesUntilEverythingIsDone()
+    {
+        Write(Path.Combine(_source, "a.sav"), new byte[300_000]);
+        Write(Path.Combine(_source, @"中\b.sav"), new byte[5]);
+        Write(Path.Combine(_source, "変わった.sav"), [1, 2, 3]);
+        Write(Path.Combine(_target, "変わった.sav"), [9]);
+        Write(Path.Combine(_target, "要らない.sav"), [9]);
+        Assert.Null(_library.AddMirrorPair(_source, _target));
+        var collect = new Collect();
+
+        var result = _library.RunMirror(Plan(), collect);
+
+        Assert.False(result.Cancelled);
+        var last = collect.Reports[^1];
+        Assert.Equal((4, 4, 300_008L, 300_008L, (string?)null), (last.DoneFiles, last.TotalFiles, last.DoneBytes, last.TotalBytes, last.Current));
+        Assert.Contains(collect.Reports, r => r.Current == "要らない.sav");
+        Assert.Contains(collect.Reports, r => r.Current == "a.sav" && r.DoneBytes > 0 && r.DoneBytes < 300_008); // 1 つのファイルの途中も
+        Assert.True(collect.Reports.Zip(collect.Reports.Skip(1)).All(p => p.First.DoneBytes <= p.Second.DoneBytes));
+    }
+
+    /// <summary>v1.3.0: 中止すると、いま写しているものを片付けて止める。写し終えたものは残し、途中のコピーは残さない。</summary>
+    [Fact]
+    public void Run_StopsWhenCancelled_LeavingNoPartialCopies()
+    {
+        Write(Path.Combine(_source, "1.sav"), [1]);
+        Write(Path.Combine(_source, "2.sav"), new byte[2_000_000]);
+        Write(Path.Combine(_source, "3.sav"), [3]);
+        Assert.Null(_library.AddMirrorPair(_source, _target));
+        using var cancel = new CancellationTokenSource();
+        var collect = new Collect { OnReport = p => { if (p.Current == "2.sav" && p.DoneBytes > 1) cancel.Cancel(); } };
+
+        var result = _library.RunMirror(Plan(), collect, cancel.Token);
+
+        Assert.True(result.Cancelled);
+        Assert.Equal((1, 0), (result.Copied, result.Failed)); // 中止は失敗に数えない
+        Assert.True(File.Exists(Path.Combine(_target, "1.sav")));
+        Assert.False(File.Exists(Path.Combine(_target, "2.sav")));
+        Assert.False(File.Exists(Path.Combine(_target, "3.sav")));
+        Assert.Empty(Directory.GetFiles(_target, "*" + MoveExecutor.PartialSuffix));
+        Assert.True(File.Exists(Path.Combine(_source, "2.sav")));
+    }
+
+    /// <summary>v1.3.0: 画面: 行っている間は進み具合の欄を出し、終わったら消す。確認のあとで中止すると「中止しました」。</summary>
+    [Fact]
+    public async Task Shell_ShowsProgressWhileRunning_AndCanBeCancelled()
+    {
+        Write(Path.Combine(_source, "a.sav"), [1]);
+        Assert.Null(_library.AddMirrorPair(_source, _target));
+        ShellViewModel? shell = null;
+        BackupProgressView? seen = null;
+        var dialogs = new Dialogs
+        {
+            ConfirmResults = new Queue<bool>([true]),
+            OnConfirm = () =>
+            {
+                seen = shell!.BackupProgress;
+                shell.CancelBackupCommand.Execute(null);
+            },
+        };
+        shell = TestShell.Flat(new ShellViewModel(_library, new Opener(), dialogs));
+        shell.Reload();
+
+        await shell.RunAllMirrorsCommand.ExecuteAsync(null);
+
+        Assert.NotNull(seen); // 確認の画面の間も欄は出ている
+        Assert.Equal("完全バックアップ", seen!.Title);
+        Assert.True(seen.IsCancelling);
+        Assert.Null(shell.BackupProgress); // 終わったら消す
+        Assert.False(shell.IsBackupInProgress);
+        Assert.DoesNotContain(shell.Activities, a => a.Text.Contains("完全バックアップ", StringComparison.Ordinal));
+        Assert.StartsWith("完全バックアップを中止しました: 写した 0 件", shell.StatusText);
+        Assert.False(File.Exists(Path.Combine(_target, "a.sav")));
+    }
+
+    [Theory]
+    [InlineData(0.4, "まもなく")]
+    [InlineData(42.2, "約 43 秒")]
+    [InlineData(125, "約 3 分")]
+    [InlineData(3_900, "約 1 時間 5 分")]
+    public void RemainingText_RoundsUp(double seconds, string expected) => Assert.Equal(expected, ShellViewModel.RemainingText(seconds));
+
     private sealed class Opener : IFileOpener
     {
         public OpenResult Open(string fullPath) => OpenResult.Opened;
@@ -239,6 +339,8 @@ public sealed class MirrorTests : IDisposable
 
         public Queue<bool> ConfirmResults { get; init; } = new();
 
+        public Action? OnConfirm { get; init; }
+
         public int Confirmed { get; private set; }
 
         public IReadOnlyList<string> LastDetails { get; private set; } = [];
@@ -250,6 +352,7 @@ public sealed class MirrorTests : IDisposable
         public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText)
         {
             Confirmed++;
+            OnConfirm?.Invoke();
             LastDetails = details;
             return ConfirmResults.TryDequeue(out var result) && result;
         }

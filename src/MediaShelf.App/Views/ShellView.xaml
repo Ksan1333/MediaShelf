@@ -1018,7 +1018,13 @@
                         <ItemsControl.ItemTemplate>
                             <DataTemplate DataType="{x:Type vm:StatusActivity}">
                                 <Border Margin="10,0,0,0" Padding="8,2" CornerRadius="6" Background="{StaticResource Surface3Brush}" MaxWidth="420">
-                                    <TextBlock FontSize="12" Foreground="{StaticResource TextBrush}" Text="{Binding Text}" TextTrimming="CharacterEllipsis" />
+                                    <StackPanel Orientation="Horizontal">
+                                        <!-- v1.3.0: 進み具合の分かる作業（バックアップ）は小さなバーも出す -->
+                                        <ProgressBar Width="80" Height="4" Margin="0,0,8,0" VerticalAlignment="Center" Style="{StaticResource ThinProgressBar}"
+                                                     Value="{Binding Percent, Mode=OneWay, TargetNullValue=0}"
+                                                     Visibility="{Binding HasPercent, Converter={StaticResource BoolToVisibility}}" />
+                                        <TextBlock FontSize="12" Foreground="{StaticResource TextBrush}" Text="{Binding Text}" TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
                                 </Border>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
@@ -1027,6 +1033,9 @@
                     <!-- AI のタグを付けている間（v0.51.0） -->
                     <Button Margin="12,0,0,0" Style="{StaticResource FilterButton}" Content="中止" Command="{Binding CancelAiTaggingCommand}"
                             Visibility="{Binding IsAiTagging, Converter={StaticResource BoolToVisibility}}" />
+                    <!-- v1.3.0: バックアップを止める（どの画面からでも） -->
+                    <Button Margin="12,0,0,0" Style="{StaticResource FilterButton}" Content="バックアップを中止" Command="{Binding CancelBackupCommand}"
+                            Visibility="{Binding IsBackupInProgress, Converter={StaticResource BoolToVisibility}}" />
                 </StackPanel>
             </Border>
 
@@ -2136,6 +2145,31 @@
                     <TextBlock FontSize="12" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
                                Text="新しいファイル・移したファイルをバックアップへ写します。写し先にだけ残ったものは削除予定に入れ、期限が来たら写し先のごみ箱へ移します。"
                                ToolTip="バックアップ先は、設定の「メディア」の歯車で選びます。同じ名前のファイルは上書きしません。" />
+
+                    <!-- v1.3.0（2026-11-06 ユーザー希望「バックアップの進捗が分かるようにしたい」。仮 UI）: 進んでいるバックアップ -->
+                    <Border x:Name="BackupProgressPanel" Margin="0,16,0,0" CornerRadius="10" Padding="16,12" Background="{StaticResource Surface2Brush}"
+                            BorderBrush="{StaticResource AccentBrush}" BorderThickness="1"
+                            DataContext="{Binding BackupProgress}"
+                            Visibility="{Binding DataContext.IsBackupInProgress, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToVisibility}}">
+                        <StackPanel>
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Style="{StaticResource FilterButton}" Content="中止" VerticalAlignment="Top"
+                                        ToolTip="いま写しているものを片付けて止める（写し終えたものはそのまま）"
+                                        Command="{Binding DataContext.CancelBackupCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                <TextBlock FontSize="15" FontWeight="SemiBold">
+                                    <Run Text="{Binding Title, Mode=OneWay}" /><Run Text="  " /><Run Foreground="{StaticResource Accent2Brush}"
+                                        Text="{Binding Percent, Mode=OneWay, StringFormat={}{0:0}%}" />
+                                </TextBlock>
+                            </DockPanel>
+                            <ProgressBar Margin="0,10,0,8" Style="{StaticResource ThinProgressBar}" Value="{Binding Percent, Mode=OneWay}"
+                                         IsIndeterminate="{Binding IsIndeterminate, Mode=OneWay}" />
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Right" FontSize="12" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding Speed}" />
+                                <TextBlock FontSize="12" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding Detail}" />
+                            </DockPanel>
+                            <TextBlock Margin="0,4,0,0" FontSize="12" Foreground="{StaticResource MutedBrush}" Text="{Binding Current}" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                    </Border>
 
                     <!-- 中断した操作（§5.11: 復旧できるもの・手で確かめるものを出す） -->
                     <Border Margin="0,16,0,0" CornerRadius="10" Padding="14,10" Background="{StaticResource Surface2Brush}"

@@ -396,6 +396,81 @@ public sealed class BackupTests : IDisposable
         Assert.Contains("へ移しました", shell.StatusText);
     }
 
+    private sealed class Collect : IProgress<BackupCopyProgress>
+    {
+        public List<BackupCopyProgress> Reports { get; } = [];
+
+        public Action<BackupCopyProgress>? OnReport { get; init; }
+
+        public void Report(BackupCopyProgress value)
+        {
+            Reports.Add(value);
+            OnReport?.Invoke(value);
+        }
+    }
+
+    /// <summary>
+    /// v1.3.0（2026-11-06 ユーザー希望「バックアップの進捗が分かるようにしたい」）: 揃えるは写すファイルの数と大きさで報告し、
+    /// 中止すると写し終えたものだけ残して、削除予定は作らない。
+    /// </summary>
+    [Fact]
+    public void Sync_ReportsProgress_AndCancellingSchedulesNoDeletions()
+    {
+        File.WriteAllBytes(Primary(@"10_video\架空の足りない 1.mp4"), new byte[1000]);
+        File.WriteAllBytes(Primary(@"10_video\架空の足りない 2.mp4"), new byte[2000]);
+        File.WriteAllBytes(Backup("写し先にだけある.txt"), [1]);
+        var collect = new Collect();
+
+        var preview = PlanSync();
+        var result = _library.RunBackupSync(preview, collect);
+
+        var last = collect.Reports[^1];
+        Assert.Equal((2, 2, 3000L, 3000L), (last.DoneFiles, last.TotalFiles, last.DoneBytes, last.TotalBytes));
+        Assert.False(result.Cancelled);
+
+        // もう一度、足りないものを作って、1 つ目を写したところで中止
+        File.Delete(Backup(@"10_video\架空の足りない 1.mp4"));
+        File.Delete(Backup(@"10_video\架空の足りない 2.mp4"));
+        foreach (var deletion in _library.GetPendingBackupDeletions())
+            _library.CancelBackupDeletion(deletion);
+        using var cancel = new CancellationTokenSource();
+        var stopping = new Collect { OnReport = p => { if (p.DoneFiles == 1) cancel.Cancel(); } };
+
+        var stopped = _library.RunBackupSync(PlanSync(), stopping, cancel.Token);
+
+        Assert.True(stopped.Cancelled);
+        Assert.Equal((1, 0, 0), (stopped.Copied, stopped.Failed, stopped.Scheduled));
+        Assert.True(File.Exists(Backup(@"10_video\架空の足りない 1.mp4")));
+        Assert.False(File.Exists(Backup(@"10_video\架空の足りない 2.mp4")));
+        Assert.DoesNotContain(_library.GetPendingBackupDeletions(), d => d.State == "pending");
+    }
+
+    /// <summary>v1.3.0: 反映は件数で報告する。中止したら残りは待ったまま（失敗にしない）で、次の反映で行う。</summary>
+    [Fact]
+    public void Process_ReportsCount_AndCancelledTasksStayPending()
+    {
+        MoveVideoTo20Anime();
+        using var cancel = new CancellationTokenSource();
+        cancel.Cancel();
+
+        var stopped = _library.ProcessBackups(_library.GetRoots(), cancellationToken: cancel.Token);
+
+        Assert.True(stopped.Cancelled);
+        Assert.Equal(2, _library.GetBackupTasks().Count(t => t.State == "pending"));
+
+        var collect = new Collect();
+        var result = _library.ProcessBackups(_library.GetRoots(), progress: collect);
+
+        Assert.Equal(2, result.Done);
+        Assert.Equal((2, 2), (collect.Reports[^1].DoneFiles, collect.Reports[^1].TotalFiles));
+        Assert.True(File.Exists(Backup(MovedVideo)));
+
+        // 何もないときは報告しない（画面に欄を出さない）
+        var none = new Collect();
+        _library.ProcessBackups(_library.GetRoots(), progress: none);
+        Assert.Empty(none.Reports);
+    }
+
     private sealed class Opener : IFileOpener
     {
         public OpenResult Open(string fullPath) => OpenResult.Opened;

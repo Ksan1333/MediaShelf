@@ -46,4 +46,19 @@ public sealed partial class StatusActivity(string text) : ObservableObject
                 SetProperty(ref _text, value);
         }
     }
+
+    private double? _percent;
+
+    /// <summary>0〜100 の進み具合（v1.3.0。バーを出す）。分からない作業は null。</summary>
+    public double? Percent
+    {
+        get => _percent;
+        set
+        {
+            if (!IsDone && SetProperty(ref _percent, value))
+                OnPropertyChanged(nameof(HasPercent));
+        }
+    }
+
+    public bool HasPercent => _percent is not null;
 }

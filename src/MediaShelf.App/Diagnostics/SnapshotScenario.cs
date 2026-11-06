@@ -124,7 +124,7 @@ public static class SnapshotScenario
                         File.WriteAllText(Path.Combine(mirrorSource, "slot2.sav"), "架空のセーブ 2（新しい）");
                         File.WriteAllText(Path.Combine(mirrorTarget, "slot2.sav"), "古い");
                         File.WriteAllText(Path.Combine(mirrorTarget, "消したセーブ.sav"), "写し元にはもうない");
-                        if (library.AddMirrorPair(mirrorSource, mirrorTarget) is { } mirrorError)
+                        if (options.Dialog != "backup-progress" && library.AddMirrorPair(mirrorSource, mirrorTarget) is { } mirrorError) // v1.3.0: 進み具合の見本では作らない（場所に利用者名が入る）
                             throw new InvalidOperationException(mirrorError);
                         // v0.75.0: 写し先を揃える見本: 写し先に足りないもの・写し先にだけあるもの・中身が違うもの
                         if (options.Dialog == "backup-sync")
@@ -315,6 +315,8 @@ public static class SnapshotScenario
             shell.LoadAllThumbnails();
             if (options.Demo)
                 shell.StatusText = "デモ: 架空のライブラリを表示しています";
+            if (options.Dialog == "backup-progress")
+                shell.ShowBackupProgressSample(); // v1.3.0: 完全バックアップの途中の見本（ファイルは写さない）
             if (options.Dialog == "activities")
             {
                 // v0.54.0: 走査と AI のタグが同時に進んでいる見本（作業ごとに別の欄）

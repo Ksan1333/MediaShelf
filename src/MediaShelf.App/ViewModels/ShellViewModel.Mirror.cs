@@ -134,7 +134,8 @@ public sealed partial class ShellViewModel
         _backupRunning = true;
         try
         {
-            StatusText = "写し元と写し先を比べています…";
+            var cancel = BeginBackupProgress("完全バックアップ", "写し元と写し先を比べています…");
+            StatusText = "";
             var previews = await Task.Run(() => pairs.Select(p => _library.PlanMirror(p)).ToList());
             var ready = previews.Where(p => p.Plan is not null).ToList();
             var details = new List<string>();
@@ -169,6 +170,7 @@ public sealed partial class ShellViewModel
                     _dialogs.Confirm("完全バックアップ", "写すもの・消すものはありません。", details, "閉じる");
                 return;
             }
+            if (BackupProgress is { } waitingView) waitingView.Current = "確認の画面で一覧を確かめてください";
             if (!_dialogs.Confirm("完全バックアップ",
                     "写し先を写し元と同じにします。足りないものはコピーして照合してから置きます。"
                     + "中身が違うものは写し先の古い方をごみ箱へ移してから写し元のもので置き換え、写し元にないものは写し先のごみ箱へ移します（ごみ箱から戻せます）。",
@@ -180,25 +182,41 @@ public sealed partial class ShellViewModel
 
             int copied = 0, replaced = 0, recycled = 0, failed = 0;
             var errors = new List<string>();
-            var total = ready.Sum(p => p.Plan!.Copies.Count + p.Plan.Different.Count + p.Plan.Extras.Count);
-            var finished = 0;
+            var cancelled = false;
+            // 置き換えるものの大きさは写し元のファイルの大きさ（RunMirror と同じ数え方）
+            long DifferentBytes(MirrorPreview p) => p.Plan!.Different.Sum(d => SizeOf(System.IO.Path.Combine(p.SourceFolder!, d.TrimEnd('\\'))));
+            int Files(MirrorPreview p) => p.Plan!.ExtraFiles + p.Plan.Different.Count + p.Plan.CopyFiles;
+            long Bytes(MirrorPreview p) => p.Plan!.CopyBytes + DifferentBytes(p);
+            var sizes = ready.ToDictionary(p => p, p => (Files: Files(p), Bytes: Bytes(p)));
+            var totalFiles = sizes.Values.Sum(s => s.Files);
+            var totalBytes = sizes.Values.Sum(s => s.Bytes);
+            int doneFiles = 0;
+            long doneBytes = 0;
+            var reporter = BackupProgressReporter("完全バックアップ");
             foreach (var preview in ready)
             {
-                var offset = finished;
-                var progress = new Progress<int>(n => StatusText = $"完全バックアップ中… {offset + n:N0} / {total:N0}");
-                var result = await Task.Run(() => _library.RunMirror(preview, progress));
-                finished += preview.Plan!.Copies.Count + preview.Plan.Different.Count + preview.Plan.Extras.Count;
+                if (cancel.IsCancellationRequested)
+                {
+                    cancelled = true;
+                    break;
+                }
+                var progress = Offset(reporter, doneFiles, doneBytes, totalFiles, totalBytes);
+                var result = await Task.Run(() => _library.RunMirror(preview, progress, cancel));
+                doneFiles += sizes[preview].Files;
+                doneBytes += sizes[preview].Bytes;
                 copied += result.Copied;
                 replaced += result.Replaced;
                 recycled += result.Recycled;
                 failed += result.Failed;
                 errors.AddRange(result.Errors);
+                cancelled |= result.Cancelled;
             }
-            StatusText = $"完全バックアップ: 写した {copied:N0} 件・置き換えた {replaced:N0} 件・ごみ箱へ {recycled:N0} 件"
+            StatusText = $"完全バックアップ{(cancelled ? "を中止しました" : "")}: 写した {copied:N0} 件・置き換えた {replaced:N0} 件・ごみ箱へ {recycled:N0} 件"
                 + (failed > 0 ? $"・できなかった {failed:N0} 件（{errors.FirstOrDefault()}）" : "");
         }
         finally
         {
+            EndBackupProgress();
             _backupRunning = false;
         }
         if (IsBackupPage || IsSettingsPage)
