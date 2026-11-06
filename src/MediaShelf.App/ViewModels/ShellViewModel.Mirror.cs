@@ -64,7 +64,10 @@ public sealed partial class ShellViewModel
                 [$"写し元: {source}", $"写し先: {target}"], "足す"))
             return;
         var error = await Task.Run(() => _library.AddMirrorPair(source, target));
-        StatusText = error ?? "完全バックアップを足しました。「行う…」かホームの「すべてバックアップ」で写します";
+        StatusText = error is null ? "完全バックアップを足しました。「行う…」かホームの「すべてバックアップ」で写します" : $"完全バックアップを足せませんでした: {error}";
+        // v1.2.1: 状態欄だけでは気づかないので、足せなかった理由は画面に出す
+        if (error is not null)
+            _dialogs.Confirm("完全バックアップを足せません", error, [$"写し元: {source}", $"写し先: {target}"], "閉じる");
         await LoadBackupsAsync();
     }
 

@@ -1168,10 +1168,24 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
             if (Overlaps(targetVolume.VolumeId, targetKey, root.VolumeId, CatalogStore.PathKey(root.RelativeRoot)))
                 return $"写し先がライブラリのフォルダー「{root.DisplayName}」と重なっています（写し先はライブラリの外にしてください）";
         }
+        // v1.2.1: メディアの歯車の写し先と重なってもよいのは、同じ並びのとき（例: E:\作品 → D:\作品 と、E:\作品\アニメ → D:\作品\アニメ）。
+        // どちらも写し先を写し元と同じ形にするだけなのでぶつからない。並びが食い違うと、完全バックアップがその写し先の中身を消すので断る
+        var roots = store.GetRoots().ToDictionary(r => r.Id);
         foreach (var pair in store.GetBackupPairs())
         {
-            if (Overlaps(targetVolume.VolumeId, targetKey, pair.VolumeId, CatalogStore.PathKey(pair.RelativePath)))
+            var pairTarget = CatalogStore.PathKey(pair.RelativePath);
+            if (!Overlaps(targetVolume.VolumeId, targetKey, pair.VolumeId, pairTarget))
+                continue;
+            if (!roots.TryGetValue(pair.RootId, out var pairRoot))
                 return "写し先が、メディアの歯車で決めた写し先と重なっています";
+            var pairSource = CatalogStore.PathKey(Path.Combine(pairRoot.RelativeRoot, pair.SourcePath));
+            var sameVolume = string.Equals(pairRoot.VolumeId, sourceVolume.VolumeId, StringComparison.OrdinalIgnoreCase);
+            var consistent = sameVolume && (IsSameOrUnder(pairTarget, targetKey)
+                ? pairSource == JoinKey(sourceKey, Below(pairTarget, targetKey))   // 歯車の写し先が完全バックアップの写し先の中
+                : sourceKey == JoinKey(pairSource, Below(targetKey, pairTarget))); // 完全バックアップの写し先が歯車の写し先の中
+            if (!consistent)
+                return $"写し先が、メディアの歯車で決めた写し先（{pair.RelativePath}）と重なっていて、並びが写し元と合いません"
+                    + "（そのまま行うと、その写し先の中身を消してしまいます）";
         }
         foreach (var mirror in store.GetMirrorPairs())
         {
@@ -1185,6 +1199,12 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
         store.AddMirrorPair(sourceVolume, sourceRelative, targetVolume, targetRelative);
         return null;
     }
+
+    /// <summary>key が parentKey の中（か同じ）のとき、parentKey からの残り（同じなら ""）。</summary>
+    private static string Below(string key, string parentKey) =>
+        parentKey.Length == 0 ? key : key.Length <= parentKey.Length ? "" : key[(parentKey.Length + 1)..];
+
+    private static string JoinKey(string a, string b) => a.Length == 0 ? b : b.Length == 0 ? a : a + "\\" + b;
 
     /// <summary>ボリューム＋相対パスの今の場所。未接続・見つからないときは null と理由（what は「写し元」「写し先」）。</summary>
     public (string? Path, string? Reason) MirrorFolderOf(string volumeId, string relativePath, string what)

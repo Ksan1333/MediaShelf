@@ -79,6 +79,37 @@ public sealed class MirrorTests : IDisposable
         Assert.True(Directory.Exists(_target)); // 外してもファイルには触れない
     }
 
+    /// <summary>
+    /// v1.2.1（2026-11-06 ユーザー「完全バックアップが足せない」）: メディアの歯車の写し先（D:\写し\架空の棚\1_anime）と同じ並びで重なる
+    /// 完全バックアップ（E:\架空の棚 → D:\写し\架空の棚）は足せる。並びが食い違う重なり（→ D:\写し）は、その写し先を消してしまうので断る。
+    /// </summary>
+    [Fact]
+    public void Add_AllowsOverlapWithAMediaBackupOnlyWhenTheLayoutMatches()
+    {
+        var library = Directory.CreateDirectory(_temp.Combine("E", "架空の棚")).FullName;
+        Directory.CreateDirectory(Path.Combine(library, "1_anime"));
+        var root = _library.AddRoot(library).Root!;
+        var animeBackup = Directory.CreateDirectory(_temp.Combine("D", "写し", "架空の棚", "1_anime")).FullName;
+        Assert.Null(_library.SetBackupPair(root, "1_anime", animeBackup));
+
+        Assert.StartsWith("写し先が、メディアの歯車で決めた写し先", _library.AddMirrorPair(library, _temp.Combine("D", "写し")));
+        Assert.StartsWith("写し先が、メディアの歯車で決めた写し先",
+            _library.AddMirrorPair(_source, Path.GetDirectoryName(animeBackup)!)); // 写し元が違うフォルダー
+        Assert.Empty(_library.GetMirrorPairs());
+
+        Assert.Null(_library.AddMirrorPair(library, Path.GetDirectoryName(animeBackup)!));
+        Assert.Single(_library.GetMirrorPairs());
+
+        // 歯車の写し先の中へ、同じ並びで（E:\架空の棚\1_anime\中 → D:\写し\架空の棚\1_anime\中）
+        var inner = Directory.CreateDirectory(Path.Combine(library, @"1_anime\中")).FullName;
+        var innerBackup = Directory.CreateDirectory(Path.Combine(animeBackup, "中")).FullName;
+        Assert.StartsWith("写し先が、ほかの完全バックアップの写し先", _library.AddMirrorPair(inner, innerBackup));
+        _library.RemoveMirrorPair(_library.GetMirrorPairs().Single().Id);
+        Assert.Null(_library.AddMirrorPair(inner, innerBackup));
+        var other = Directory.CreateDirectory(Path.Combine(animeBackup, "別")).FullName;
+        Assert.StartsWith("写し先が、メディアの歯車で決めた写し先", _library.AddMirrorPair(_source, other)); // 歯車の写し先の中へ、違う写し元から
+    }
+
     [Fact]
     public void Run_MakesTheTargetExactlyTheSource_RecyclingExtrasAndReplacingDifferentFiles()
     {
@@ -177,6 +208,22 @@ public sealed class MirrorTests : IDisposable
         await shell.BackupEverythingCommand.ExecuteAsync(null);
         Assert.Equal(confirmed, dialogs.Confirmed); // 同じなら確認を出さない
         Assert.Equal("完全バックアップ: 写し先は写し元と同じです", shell.StatusText);
+    }
+
+    /// <summary>v1.2.1: 足せなかった理由は、状態欄だけでなく画面に出す。</summary>
+    [Fact]
+    public async Task Shell_ShowsWhyAMirrorCannotBeAdded()
+    {
+        var dialogs = new Dialogs(_source, _temp.Combine("D")) { ConfirmResults = new Queue<bool>([true, true]) };
+        var shell = TestShell.Flat(new ShellViewModel(_library, new Opener(), dialogs));
+        shell.Reload();
+
+        await shell.AddMirrorCommand.ExecuteAsync(null);
+
+        Assert.Empty(_library.GetMirrorPairs());
+        Assert.Equal(2, dialogs.Confirmed); // 足す前の確認と、足せなかった理由
+        Assert.Contains(dialogs.LastDetails, d => d.StartsWith("写し先: ", StringComparison.Ordinal));
+        Assert.StartsWith("完全バックアップを足せませんでした: 写し先にドライブのいちばん上", shell.StatusText);
     }
 
     private sealed class Opener : IFileOpener
