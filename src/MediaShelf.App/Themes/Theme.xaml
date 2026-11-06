@@ -623,7 +623,11 @@
                                PopupAnimation="Fade">
                             <Border CornerRadius="10" Background="{StaticResource Surface2Brush}" BorderBrush="{StaticResource BorderBrush}"
                                     BorderThickness="1" Padding="4" MinWidth="180">
-                                <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle" />
+                                <!-- v1.4.0: 項目が多くて画面からはみ出すときは、中をスクロールして選べるようにする（高さは画面の作業領域まで） -->
+                                <ScrollViewer Focusable="False" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                              MaxHeight="{Binding Source={x:Static SystemParameters.WorkArea}, Path=Height}">
+                                    <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle" />
+                                </ScrollViewer>
                             </Border>
                         </Popup>
                     </Grid>
@@ -674,7 +678,10 @@
                 <ControlTemplate TargetType="ContextMenu">
                     <Border CornerRadius="10" Background="{StaticResource Surface2Brush}" BorderBrush="{StaticResource BorderBrush}"
                             BorderThickness="1" Padding="4" MinWidth="200">
-                        <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle" Grid.IsSharedSizeScope="True" />
+                        <ScrollViewer Focusable="False" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                      MaxHeight="{Binding Source={x:Static SystemParameters.WorkArea}, Path=Height}">
+                            <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle" Grid.IsSharedSizeScope="True" />
+                        </ScrollViewer>
                     </Border>
                 </ControlTemplate>
             </Setter.Value>

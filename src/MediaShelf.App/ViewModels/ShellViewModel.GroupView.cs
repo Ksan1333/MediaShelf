@@ -61,6 +61,12 @@ public sealed partial class ShellViewModel
     /// <summary>まとめたグループの中を見ている。</summary>
     public bool IsInGroup => _openGroup is not null || _openMedia is not null;
 
+    /// <summary>
+    /// 今見ている一覧の作品（v1.4.0。2026-11-07 ユーザー希望「ビュワーを開いたら全ファイルが一覧に出ちゃうので、その時のフォルダのファイルのみ」）。
+    /// フォルダーにまとめたグループに入っていれば、そのグループの作品だけ。ビューアの一覧・画像の前後・次の巻・次の話・仕分けたあとの次に使う。
+    /// </summary>
+    private IReadOnlyList<WorkRow> ShownWorks => _openGroup is { } group ? Works.Where(r => r.GroupLabel == group).ToList() : Works;
+
     /// <summary>グループの帯（← すべてのグループ › 名前）を出すか。作品の一覧の画面だけ（v1.0.2: 設定・タグなどの画面に出ていた）。</summary>
     public bool ShowGroupBar => IsInGroup && IsGalleryPage;
 

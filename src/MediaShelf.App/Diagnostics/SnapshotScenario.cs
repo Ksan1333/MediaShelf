@@ -45,6 +45,9 @@ public static class SnapshotScenario
                     {
                         library.SetFolderSetting(new FolderSetting(added.Root.Id, "70_youtube", FolderHandling.Inbox, null));
                         library.SetFolderSetting(new FolderSetting(added.Root.Id, "10_video", FolderHandling.Inbox, null));
+                        // v1.4.0: 受信箱でビューアを開いた画面の見本（--open）。写真のフォルダーも受信箱にする
+                        if (options.Open is not null)
+                            library.SetFolderSetting(new FolderSetting(added.Root.Id, @"60_picture\@camera", FolderHandling.Inbox, null));
                         // v0.81.0: 入れる先の見本。基本メディアの対象フォルダーを 動画 = 20_anime・ドキュメント = 30_manga・音声 = 40_voice にし、
                         // 中のフォルダー（最近使った先・探した先の見本）を作る
                         foreach (var (id, folder) in new[] { (BuiltinMedia.Video, "20_anime"), (BuiltinMedia.Document, "30_manga"), (BuiltinMedia.Audio, "40_voice") })

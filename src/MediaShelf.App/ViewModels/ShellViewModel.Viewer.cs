@@ -225,7 +225,7 @@ public sealed partial class ShellViewModel
         ++_viewerOpen;
         _viewerLoadingId = null;
         DisposeViewer();
-        var rows = Works.Where(r => IsImageFile(r.Work) && RootPathOf(r) is not null).ToList();
+        var rows = ShownWorks.Where(r => IsImageFile(r.Work) && RootPathOf(r) is not null).ToList();
         var index = rows.IndexOf(row);
         if (index < 0)
         {
@@ -276,7 +276,7 @@ public sealed partial class ShellViewModel
         _syncingSelection = true;
         try
         {
-            ViewerItems = IsMediaListVisible ? Works.Where(r => (CanOpenInApp(r.Work) && RootPathOf(r) is not null) || IsInAppVideo(r)).ToList() : [];
+            ViewerItems = IsMediaListVisible ? ViewableRows() : [];
             if (IsVideoFull && _playerWork is { } playing)
                 ViewerCurrent = playing;
             if (IsMediaListVisible && ViewerCurrent is { } current && !ViewerItems.Contains(current))
@@ -298,7 +298,7 @@ public sealed partial class ShellViewModel
     {
         if (_viewerWork is not { } current)
             return;
-        var books = Works.Where(r => r.Work.Kind == MediaKind.Manga && CanOpenInApp(r.Work)).ToList();
+        var books = ShownWorks.Where(r => r.Work.Kind == MediaKind.Manga && CanOpenInApp(r.Work)).ToList();
         var index = books.FindIndex(r => r.Work.Id == current.Work.Id) + delta;
         if (index < 0 || index >= books.Count)
         {

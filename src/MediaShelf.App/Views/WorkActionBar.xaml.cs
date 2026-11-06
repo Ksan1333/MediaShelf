@@ -19,6 +19,19 @@ public partial class WorkActionBar : UserControl
         menu.IsOpen = true;
     }
 
+    /// <summary>
+    /// 受信箱で開いたときの入れる先の「動画 ▾」（v1.4.0）: そのメディアのフォルダーのメニューをボタンの上に出す。
+    /// メニューの DataContext はボタンのまとまり（MoveDestination）のまま。
+    /// </summary>
+    private void OnDestinationGroupClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { ContextMenu: { } menu } button)
+            return;
+        menu.PlacementTarget = button;
+        menu.Placement = PlacementMode.Top;
+        menu.IsOpen = true;
+    }
+
     /// <summary>「入れる先」の中のフォルダーを、開いたときに裏で読む（v0.79.0）。</summary>
     private void OnDestinationSubmenuOpened(object sender, RoutedEventArgs e)
     {

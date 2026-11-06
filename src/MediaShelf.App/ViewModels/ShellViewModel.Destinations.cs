@@ -196,6 +196,14 @@ public sealed partial class ShellViewModel
     [ObservableProperty]
     public partial IReadOnlyList<MoveDestination> ActionDestinationMenu { get; private set; } = [];
 
+    /// <summary>ビューア・プレイヤーの仕分けの帯（受信箱で開いたとき。v1.4.0）の最近使った先（見ている作品を移す）。</summary>
+    [ObservableProperty]
+    public partial IReadOnlyList<MoveDestination> ActionRecentDestinations { get; private set; } = [];
+
+    /// <summary>ビューア・プレイヤーの仕分けの帯のメディアのまとまり（「動画 ▾」。見ている作品を移す）。</summary>
+    [ObservableProperty]
+    public partial IReadOnlyList<MoveDestination> ActionDestinationGroups { get; private set; } = [];
+
     /// <summary>入れる先を名前で探す欄。</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowNoDestinationResults))]
@@ -239,7 +247,9 @@ public sealed partial class ShellViewModel
         RecentDestinations = MakeRecents(Destinations, MoveToCommand);
         DestinationMenu = [.. RecentDestinations, .. DestinationGroups];
         var actionTops = MakeTops(ActionMoveToCommand);
-        ActionDestinationMenu = [.. MakeRecents(actionTops, ActionMoveToCommand), .. MakeGroups(actionTops, ActionMoveToCommand)];
+        ActionRecentDestinations = MakeRecents(actionTops, ActionMoveToCommand);
+        ActionDestinationGroups = MakeGroups(actionTops, ActionMoveToCommand);
+        ActionDestinationMenu = [.. ActionRecentDestinations, .. ActionDestinationGroups];
     }
 
     private List<MoveDestination> MakeTops(ICommand command)
@@ -424,8 +434,10 @@ public sealed partial class ShellViewModel
         if (destination.IsNewFolder && (newFolder = AskNewFolder(destination)) is null)
             return;
         FocusViewedWork(row);
-        CloseViewed();
+        // v1.4.0: 移したあとはビューアを開いたまま、同じ位置の次の作品を出す（ビューアでも続けて仕分けられる）
+        var reopen = CloseViewedForChange(row);
         await MoveTargetsAsync([row], destination, newFolder);
+        await ReopenViewedAsync(reopen, row);
     }
 
     /// <summary>「新しいフォルダーを作って入れる…」: 作るフォルダーの名前を聞く（キャンセルは null）。同じ名前のフォルダーがあればその中へ入れる。</summary>

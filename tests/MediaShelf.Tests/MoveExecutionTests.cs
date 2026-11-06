@@ -531,6 +531,101 @@ public sealed class MoveExecutionTests : IDisposable
         Assert.Same(shell.MoveToCommand, here.Command);
         Assert.Equal("アニメ: 20__anime", item.Header); // _ をアクセスキーにしない
     });
+
+    /// <summary>
+    /// v1.4.0（2026-11-07 ユーザー指摘「移動先のとこが画面外に出るとその画面外のものが選べない」）:
+    /// 右クリックメニューとその下の段は、高さが足りないと中がスクロールし、最後の項目までたどれる。
+    /// </summary>
+    [Fact]
+    public void LongMenus_ScrollInsteadOfRunningOffTheScreen() => UiThread.Run(async () =>
+    {
+        _ = new System.Windows.Controls.ContextMenu(); // WPF の部品を先に作る（pack:// の読み込みを使えるようにする）
+        var theme = new System.Windows.ResourceDictionary { Source = new Uri("pack://application:,,,/MediaShelf;component/Themes/Theme.xaml") };
+        System.Windows.Controls.ScrollViewer Measure(System.Windows.Controls.Control control)
+        {
+            control.Measure(new System.Windows.Size(400, 300));
+            control.Arrange(new System.Windows.Rect(0, 0, 400, 300));
+            control.UpdateLayout();
+            return FindScroller(control) ?? throw new Xunit.Sdk.XunitException("ScrollViewer がありません");
+        }
+
+        var menu = new System.Windows.Controls.ContextMenu { Style = (System.Windows.Style)theme["DarkContextMenu"] };
+        for (var i = 0; i < 80; i++)
+            menu.Items.Add(new System.Windows.Controls.MenuItem { Header = $"フォルダー {i}" });
+        menu.MaxHeight = 300; // 画面の高さの代わり
+        var scroller = Measure(menu);
+        Assert.True(scroller.ScrollableHeight > 0);
+        scroller.ScrollToEnd();
+        scroller.UpdateLayout();
+        Assert.Equal(scroller.ScrollableHeight, scroller.VerticalOffset);
+
+        var item = new System.Windows.Controls.MenuItem { Style = (System.Windows.Style)theme["DarkMenuItem"] };
+        item.ApplyTemplate();
+        var popup = (System.Windows.Controls.Primitives.Popup)item.Template.FindName("PART_Popup", item);
+        var sub = Assert.IsType<System.Windows.Controls.ScrollViewer>(((System.Windows.Controls.Border)popup.Child).Child);
+        Assert.Equal(System.Windows.SystemParameters.WorkArea.Height, sub.MaxHeight);
+        Assert.Equal(System.Windows.Controls.ScrollBarVisibility.Auto, sub.VerticalScrollBarVisibility);
+        await Task.CompletedTask;
+    });
+
+    private static System.Windows.Controls.ScrollViewer? FindScroller(System.Windows.DependencyObject parent)
+    {
+        for (var i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = System.Windows.Media.VisualTreeHelper.GetChild(parent, i);
+            if (child is System.Windows.Controls.ScrollViewer found)
+                return found;
+            if (FindScroller(child) is { } deeper)
+                return deeper;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// v1.4.0（2026-11-07 ユーザー希望）: 受信箱でフォルダーにまとめたグループに入ってビューアを開くと、一覧はそのグループの作品だけ。
+    /// ビューアの入れる先で移すと、開いたまま同じ位置の次の作品を出す。
+    /// </summary>
+    [Fact]
+    public async Task InboxViewer_ListsOnlyTheOpenGroup_AndMovingShowsTheNext()
+    {
+        _library.SetFolderSetting(new FolderSetting(_rootId, "60_picture", FolderHandling.Inbox, null));
+        Directory.CreateDirectory(Full("80_sorted"));
+        _library.AddMediaDefinition("保存先", "image", MediaKind.Image, ["jpg", "png"], [new MediaFolder(_rootId, "80_sorted")], null);
+        var shell = new ShellViewModel(_library, new Opener(), new Dialogs());
+        shell.Reload();
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsInbox);
+        shell.GroupBy = GroupBy.Folder;
+        shell.GroupDisplay = GroupDisplay.Folders;
+        var cards = shell.Items.Cast<GroupCard>().ToList();
+        Assert.True(cards.Count >= 2, string.Join(" / ", shell.Works.Select(w => w.Work.SourcePath)));
+        var camera = cards.FirstOrDefault(c => c.Label.Contains("camera", StringComparison.Ordinal)) ?? throw new Xunit.Sdk.XunitException(string.Join(" / ", cards.Select(c => c.Label)));
+        shell.OpenItemCommand.Execute(camera);
+        var inGroup = shell.Items.Cast<WorkRow>().ToList();
+        Assert.Equal(2, inGroup.Count);
+
+        await shell.OpenItemCommand.ExecuteAsync(inGroup[0]);
+
+        Assert.True(shell.IsViewerOpen);
+        Assert.Equal(inGroup.Select(r => r.Work.Id), shell.ViewerItems.Select(r => r.Work.Id)); // ほかのグループ（CG 集）は出さない
+        Assert.Equal(2, shell.Viewer!.PageCount);
+
+        MoveDestination Here() => shell.ActionDestinationGroups.Single(g => g.Header == "保存先").Children.Single().Children.Single(c => c.IsHere);
+        var here = Here();
+        Assert.Same(shell.ActionMoveToCommand, here.Command);
+        await shell.ActionMoveToCommand.ExecuteAsync(here);
+
+        Assert.True(File.Exists(Full(@"80_sorted\" + Path.GetFileName(inGroup[0].Work.SourcePath))));
+        Assert.True(shell.IsViewerOpen); // 開いたまま
+        Assert.Equal(inGroup[1].Work.Id, shell.ViewerCurrent!.Work.Id); // 同じ位置の次の作品
+        Assert.Equal([inGroup[1].Work.Id], shell.ViewerItems.Select(r => r.Work.Id));
+        Assert.Contains("移しました", shell.StatusText); // 結果の文は開き直しで消さない
+
+        // 最後の 1 件を移すとグループが空になるので、一覧に戻る
+        await shell.ActionMoveToCommand.ExecuteAsync(Here());
+        Assert.False(shell.IsViewerOpen);
+        Assert.False(shell.IsInGroup);
+    }
+
     private sealed class FakeMoveEnvironment : IMoveEnvironment
     {
         public bool Same { get; set; } = true;

@@ -1069,12 +1069,16 @@ public sealed class ReaderTests : IDisposable
     {
         var (_, shell, _) = DemoShell();
         await shell.OpenCommand.ExecuteAsync(Row(shell, "第1巻"));
+        var before = shell.Viewer;
 
         await shell.WorkActionCommand.ExecuteAsync("delete"); // 確認の画面で「いいえ」（NullDialogs）
 
-        Assert.Null(shell.Viewer); // ファイルを開いたままにしない
+        // ファイルを開いたままにしないよう一度閉じる。v1.4.0: 消さなかったときは同じ作品を開き直す（一覧に戻さない）
+        Assert.NotNull(shell.Viewer);
+        Assert.NotSame(before, shell.Viewer);
         Assert.Contains(shell.Works, w => w.Title.Contains("第1巻", StringComparison.Ordinal));
-        Assert.False(shell.HasActionWork);
+        Assert.Contains("第1巻", shell.ActionWork!.Title, StringComparison.Ordinal);
+        shell.CloseViewerCommand.Execute(null);
     }
 
     [Fact]

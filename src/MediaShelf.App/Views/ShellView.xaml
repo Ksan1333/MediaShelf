@@ -275,8 +275,8 @@
                     <MenuItem Header="R15" IsChecked="{Binding ActionWork.IsAgeR15, Mode=OneWay}" Command="{Binding WorkActionCommand}" CommandParameter="age:r15" />
                     <MenuItem Header="R18" IsChecked="{Binding ActionWork.IsAgeR18, Mode=OneWay}" Command="{Binding WorkActionCommand}" CommandParameter="age:r18" />
                 </MenuItem>
-                <!-- v0.79.0: 入れる先（閉じてからすぐ移す）。移動の計画・残すはなくした -->
-                <MenuItem Header="入れる先（閉じてから移す）" ItemContainerStyle="{StaticResource DestinationMenuItem}" ItemsSource="{Binding ActionDestinationMenu}"
+                <!-- v0.79.0: 入れる先。v1.4.0: 移したら開いたまま次の作品を出す -->
+                <MenuItem Header="入れる先" ItemContainerStyle="{StaticResource DestinationMenuItem}" ItemsSource="{Binding ActionDestinationMenu}"
                           Visibility="{Binding HasDestinations, Converter={StaticResource BoolToVisibility}}">
                     <MenuItem.Icon>
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8DE;" />

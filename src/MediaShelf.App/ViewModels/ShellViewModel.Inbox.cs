@@ -35,20 +35,22 @@ public sealed partial class ShellViewModel
     /// <summary>外す作品のうち、一覧で最初の位置（外したあとに同じ位置の作品を選ぶため）。</summary>
     private int FirstIndexOf(IReadOnlySet<string> ids)
     {
-        for (var i = 0; i < Works.Count; i++)
+        var works = ShownWorks;
+        for (var i = 0; i < works.Count; i++)
         {
-            if (ids.Contains(Works[i].Work.Id))
+            if (ids.Contains(works[i].Work.Id))
                 return i;
         }
         return -1;
     }
 
-    /// <summary>受信箱で作品を外した（残す・ごみ箱へ）あと、同じ位置の作品を選んで続けて仕分けられるようにする。</summary>
+    /// <summary>受信箱で作品を外した（残す・ごみ箱へ）あと、同じ位置の作品を選んで続けて仕分けられるようにする（v1.4.0: 入っているグループの中で）。</summary>
     private void SelectNextInInbox(int index)
     {
-        if (!IsInboxPage || index < 0 || Works.Count == 0)
+        var works = ShownWorks;
+        if (!IsInboxPage || index < 0 || works.Count == 0)
             return;
-        SelectedItem = Works[Math.Min(index, Works.Count - 1)];
+        SelectedItem = works[Math.Min(index, works.Count - 1)];
         OnSelectionChanged();
     }
 

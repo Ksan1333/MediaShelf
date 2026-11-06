@@ -68,9 +68,13 @@ public sealed partial class ShellViewModel
                 await RenameAsync(row);
                 break;
             case "delete":
-                CloseViewed();
+            {
+                // v1.4.0: ごみ箱へ移したら、ビューアを開いたまま同じ位置の次の作品を出す（受信箱で続けて仕分けられる）
+                var reopen = CloseViewedForChange(row);
                 await DeleteAsync(row);
+                await ReopenViewedAsync(reopen, row);
                 break;
+            }
             case "permanent":
                 CloseViewed();
                 await PermanentDeleteAsync(row);
@@ -94,6 +98,48 @@ public sealed partial class ShellViewModel
         RebindViewedRows();
     }
 
+
+    /// <summary>ビューア・プレイヤーで前後に移れる作品（サイドバーの一覧と同じ。入っているグループの中だけ）。</summary>
+    private List<WorkRow> ViewableRows() =>
+        ShownWorks.Where(r => (CanOpenInApp(r.Work) && RootPathOf(r) is not null) || IsInAppVideo(r)).ToList();
+
+    /// <summary>あとで開き直すときの位置（見ていた一覧での位置と、入っていたグループ）。</summary>
+    private readonly record struct ViewedPlace(int Index, string? Group);
+
+    /// <summary>
+    /// 見ている作品を移す・ごみ箱へ移す前（v1.4.0）: 開き直す位置を覚えてから閉じる（ファイルを開いたままにしない）。
+    /// 何も開いていなければ Index は -1（開き直さない）。
+    /// </summary>
+    private ViewedPlace CloseViewedForChange(WorkRow row)
+    {
+        var viewing = IsViewerOpen || IsVideoOpen;
+        var place = new ViewedPlace(viewing ? ViewableRows().FindIndex(r => r.Work.Id == row.Work.Id) : -1, _openGroup);
+        CloseViewed();
+        return place;
+    }
+
+    /// <summary>
+    /// 移した・ごみ箱へ移したあと（v1.4.0。2026-11-07 ユーザー希望「ビュワーでも整理操作を出来るように」）: ビューアを開き直す。
+    /// 作品がまだ一覧にあれば（移せなかった・同じ一覧の中へ移した）その作品を、なければ同じ位置の次の作品を開く。
+    /// 入っていたグループが空になって出たとき・開ける作品がないときは、一覧に戻ったままにする。状態欄は移した結果のまま。
+    /// </summary>
+    private async Task ReopenViewedAsync(ViewedPlace place, WorkRow changed)
+    {
+        if (place.Index < 0 || (place.Group is not null && _openGroup != place.Group))
+            return;
+        var rows = ViewableRows();
+        if (rows.Count == 0)
+            return;
+        var next = rows.FirstOrDefault(r => r.Work.Id == changed.Work.Id) ?? rows[Math.Min(place.Index, rows.Count - 1)];
+        var status = StatusText;
+        if (Items.Contains(next))
+            FocusViewedWork(next);
+        if (IsInAppVideo(next))
+            await OpenPlayerAsync(next);
+        else
+            await OpenViewerAsync(next);
+        StatusText = status;
+    }
 
     /// <summary>見ている作品だけを一覧で選ぶ（年齢区分・移動先は選択中の作品が対象なので、複数選択に広げない）。</summary>
     private void FocusViewedWork(WorkRow row)

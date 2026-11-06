@@ -203,7 +203,7 @@ public sealed partial class ShellViewModel
         if (_playerWork is not { } current)
             return;
         var kind = current.Work.Kind;
-        var works = Works.Where(r => r.Work.Kind == kind && CanPlay(r.Work)).ToList();
+        var works = ShownWorks.Where(r => r.Work.Kind == kind && CanPlay(r.Work)).ToList();
         var index = works.FindIndex(r => r.Work.Id == current.Work.Id) + delta;
         if (index < 0 || index >= works.Count)
         {
