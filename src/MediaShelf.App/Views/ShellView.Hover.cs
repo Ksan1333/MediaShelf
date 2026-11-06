@@ -127,7 +127,6 @@ public partial class ShellView
     private static WorkSummary? WorkOf(object? item) => item switch
     {
         WorkRow row => row.Work,
-        PlanRow plan => plan.Work,
         _ => null,
     };
 

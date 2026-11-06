@@ -163,26 +163,6 @@ public sealed class CleanupTests : IDisposable
     }
 
     [Fact]
-    public async Task InboxR_ChoosesTheAgeRating_ForTheSelectedWorks()
-    {
-        _library.SetFolderSetting(new FolderSetting(_rootId, "40_voice", FolderHandling.Inbox, null));
-        var dialogs = new Dialogs { Choice = "R18" };
-        var shell = Shell(dialogs);
-        shell.SelectedNav = shell.NavItems.Single(n => n.IsInbox);
-        var row = Select(shell, "架空の朗読");
-
-        await shell.ChooseAgeRatingCommand.ExecuteAsync(null);
-
-        var work = _library.ListWorks().Single(w => w.Id == row.Work.Id);
-        Assert.Equal(AgeRating.R18, work.AgeRating);
-        Assert.True(work.AgeRatingIsManual);
-
-        dialogs.Choice = "フォルダーに従う";
-        await shell.ChooseAgeRatingCommand.ExecuteAsync(null);
-        Assert.False(_library.ListWorks().Single(w => w.Id == row.Work.Id).AgeRatingIsManual);
-    }
-
-    [Fact]
     public void InboxPreview_ShowsOnlyOnTheInboxPage()
     {
         var shell = Shell();
@@ -193,34 +173,6 @@ public sealed class CleanupTests : IDisposable
 
         shell.SelectedNav = shell.NavItems.Single(n => n.IsInbox);
         Assert.True(shell.ShowInboxPreview);
-    }
-
-    [Fact]
-    public async Task PlanRow_EditAuthor_FixesTheMissingAuthor_AndSurvivesARescan()
-    {
-        var preset = _library.AddMovePreset(_rootId, "30_manga", "マンガ", SubfolderRule.Author)!;
-        var work = _library.ListWorks().Single(w => w.SourcePath == @"10_video\ABC-123 架空の品番作品 (1).mp4");
-        _library.SetPlannedMove([work], preset);
-        var dialogs = new Dialogs { Text = "新しい作者 (新しいサークル)" };
-        var shell = Shell(dialogs);
-        shell.SelectedNav = shell.NavItems.Single(n => n.IsPlan);
-        shell.LoadPlan();
-        var row = Assert.Single(shell.PlanRows);
-        Assert.False(row.IsValid);
-        Assert.True(row.CanEditAuthor);
-
-        await shell.EditAuthorCommand.ExecuteAsync(row);
-
-        Assert.Contains("架空作者 (架空サークル)", dialogs.Suggestions); // ほかの作品の作者を候補に出す
-        Assert.Equal("フォルダー名に使えません: 次の文字は使えません: \\ / : * ? \" < > |", dialogs.Validate!("作者/名"));
-        Assert.Null(dialogs.Validate("作者だけ"));
-        var fixedRow = Assert.Single(shell.PlanRows);
-        Assert.True(fixedRow.IsValid, fixedRow.StateText);
-        Assert.EndsWith(@"30_manga\新しい作者 (新しいサークル)\ABC-123 架空の品番作品 (1).mp4", fixedRow.ToText);
-
-        Rescan();
-        var rescanned = _library.ListWorks().Single(w => w.Id == work.Id);
-        Assert.Equal("新しい作者 (新しいサークル)", LibraryService.SubfolderName(rescanned, SubfolderRule.Author));
     }
 
     [Theory]

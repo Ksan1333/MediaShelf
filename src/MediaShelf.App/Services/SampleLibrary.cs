@@ -52,9 +52,6 @@ public static class SampleLibrary
         library.SetFolderSetting(new FolderSetting(record.Id, "70_youtube", FolderHandling.Inbox, null));
         library.SetFolderSetting(new FolderSetting(record.Id, "50_game", FolderHandling.Keep, null));
         library.SetFolderSetting(new FolderSetting(record.Id, @"60_picture\架空のCG集", null, AgeRating.R18));
-        library.AddMovePreset(record.Id, "20_anime", "アニメ", SubfolderRule.None);
-        library.AddMovePreset(record.Id, "30_manga", "マンガ", SubfolderRule.Author);
-        library.AddMovePreset(record.Id, "90_other", "その他", SubfolderRule.None);
         return data;
     }
 

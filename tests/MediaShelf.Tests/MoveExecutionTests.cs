@@ -73,18 +73,33 @@ public sealed class MoveExecutionTests : IDisposable
 
     private string[] States(string operation) => [.. _journal.ReadAll().Where(e => e.Operation == operation).Select(e => e.State)];
 
-    [Fact]
-    public async Task ExecutePlan_SameVolume_MovesTheWorkAndItsSubtitle_KeepingTheIdTagsAndNoDuplicates()
+    /// <summary>メディア「アニメ」に 20_anime を登録して、受信箱（10_video）の画面を出す。</summary>
+    private ShellViewModel InboxShell(Dialogs dialogs)
     {
-        var (work, _) = Plan(VideoPath, "20_anime");
+        _library.SetFolderSetting(new FolderSetting(_rootId, "10_video", FolderHandling.Inbox, null));
+        _library.AddMediaDefinition("アニメ", "tv", MediaKind.Video, ["mp4", "mkv"], [new MediaFolder(_rootId, "20_anime")], null);
+        var shell = TestShell.Flat(new ShellViewModel(_library, new Opener(), dialogs));
+        shell.Reload();
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsInbox);
+        return shell;
+    }
+
+    private static MoveDestination Anime(ShellViewModel shell) => shell.Destinations.Single(d => d.Header == "アニメ: 20_anime");
+
+    [Fact]
+    public async Task InboxDestination_MovesAtOnce_WithoutConfirmation_KeepingTheIdTagsAndNoDuplicates()
+    {
+        var work = Work(VideoPath);
         _library.SetWorkTags(work, ["ジャンル:SF"]);
         var before = _library.ListWorks().Count;
-        var shell = TestShell.Flat(new ShellViewModel(_library, new Opener(), new Dialogs { ConfirmResult = true }));
-        shell.Reload();
-        shell.SelectedNav = shell.NavItems.Single(n => n.IsPlan);
-        shell.LoadPlan();
+        var dialogs = new Dialogs { ConfirmResult = false };
+        var shell = InboxShell(dialogs);
+        shell.SelectedItem = shell.Works.Single(w => w.Work.SourcePath == VideoPath);
 
-        await shell.ExecutePlanCommand.ExecuteAsync(null);
+        await shell.MoveToCommand.ExecuteAsync(Anime(shell));
+
+        Assert.Equal(0, dialogs.Confirmed); // 確認なしですぐ移す（2026-11-06 ユーザー決定）
+        Assert.DoesNotContain(shell.Works, w => w.Work.Id == work.Id); // 受信箱から外れた
 
         Assert.False(File.Exists(Full(VideoPath)));
         Assert.False(File.Exists(Full(SubtitlePath)));
@@ -95,8 +110,7 @@ public sealed class MoveExecutionTests : IDisposable
         Assert.Null(moved.PlannedPresetId);
         Assert.Equal(["ジャンル:SF"], moved.Tags);
         Assert.Equal(["planned", "done"], States("move"));
-        Assert.Empty(shell.PlanRows);
-        Assert.Contains("1 件を移動しました", shell.StatusText);
+        Assert.Contains("へ移しました", shell.StatusText);
 
         Rescan();
         Assert.Equal(before, _library.ListWorks().Count); // 再走査で重複しない
@@ -302,50 +316,118 @@ public sealed class MoveExecutionTests : IDisposable
         Assert.Equal(2, _library.FindInterrupted().Count);
     }
 
+
     [Fact]
-    public async Task InboxShiftNumber_MovesImmediately_AndPlainNumberOnlyPlans()
+    public async Task InboxDestination_SubfolderMenu_ListsFolders_AndMovesIntoTheChosenOne()
     {
-        _library.SetFolderSetting(new FolderSetting(_rootId, "10_video", FolderHandling.Inbox, null));
-        _library.AddMovePreset(_rootId, "20_anime", "アニメ", SubfolderRule.None);
-        var dialogs = new Dialogs { ConfirmResult = true };
-        var shell = TestShell.Flat(new ShellViewModel(_library, new Opener(), dialogs));
-        shell.Reload();
-        shell.SelectedNav = shell.NavItems.Single(n => n.IsInbox);
+        Directory.CreateDirectory(Full(@"20_anime\作品A"));
+        Directory.CreateDirectory(Full(@"20_anime\.hidden"));
+        File.SetAttributes(Full(@"20_anime\.hidden"), FileAttributes.Directory | FileAttributes.Hidden);
+        var existing = Directory.GetDirectories(Full("20_anime")).Select(d => Path.GetFileName(d)).Where(n => n is not ("作品A" or ".hidden")).ToList();
+        var shell = InboxShell(new Dialogs());
+        var anime = Anime(shell);
+        Assert.True(anime.Children[0].IsHere);
+        Assert.True(anime.Children[1].IsPlaceholder); // 開くまで読まない
+
+        await anime.EnsureLoadedAsync();
+
+        Assert.Equal("ここに入れる", anime.Children[0].Header);
+        // 隠しフォルダーは出さない。名前は自然な順
+        Assert.Equal([.. existing.Append("作品A").Order(NaturalStringComparer.Instance)], anime.Children.Where(c => !c.IsHere).Select(c => c.Header));
+        var sub = anime.Children.Single(c => c.Header == "作品A");
+        Assert.EndsWith(@"20_anime\作品A", sub.FolderText);
+        await sub.EnsureLoadedAsync();
+        var here = sub.Children.Single(c => c.IsHere);
+        Assert.Equal(@"20_anime\作品A", here.RelativePath);
+
+        shell.SelectedItem = shell.Works.Single(w => w.Work.SourcePath == VideoPath);
+        await shell.MoveToCommand.ExecuteAsync(here);
+
+        Assert.True(File.Exists(Full(@"20_anime\作品A\星見サークル; 夜明けの記録.mp4")));
+        Assert.True(File.Exists(Full(@"20_anime\作品A\星見サークル; 夜明けの記録.ja.srt")));
+    }
+
+    [Fact]
+    public async Task InboxDestination_NeverOverwrites_AndKeepsTheWorkInTheInbox()
+    {
+        Directory.CreateDirectory(Full("20_anime"));
+        File.WriteAllText(Full(@"20_anime\星見サークル; 夜明けの記録.mp4"), "先にある");
+        var shell = InboxShell(new Dialogs());
         var video = shell.Works.Single(w => w.Work.SourcePath == VideoPath);
         shell.SelectedItem = video;
 
-        shell.PresetKey(1, shift: true);
-        Assert.Null(shell.PlanMoveCommand.ExecutionTask);
-        await shell.MoveNowCommand.ExecutionTask!;
-        Assert.DoesNotContain(shell.Works, w => w.Work.Id == video.Work.Id);
+        await shell.MoveToCommand.ExecuteAsync(Anime(shell));
 
-        Assert.True(File.Exists(Full(@"20_anime\星見サークル; 夜明けの記録.mp4")));
-        Assert.Equal(1, dialogs.Confirmed);
-        Assert.Contains("1 件を移動しました", shell.StatusText); // 受信箱から外れた（上で待った）
-
-        var other = shell.Works.First();
-        shell.SelectedItem = other;
-        shell.PresetKey(1, shift: false);
-        await shell.PlanMoveCommand.ExecutionTask!;
-        Assert.NotNull(_library.ListWorks().Single(w => w.Id == other.Work.Id).PlannedPresetId);
-        Assert.True(File.Exists(Full(other.Work.SourcePath))); // 計画に積んだだけ
+        Assert.True(File.Exists(Full(VideoPath)));
+        Assert.Equal("先にある", File.ReadAllText(Full(@"20_anime\星見サークル; 夜明けの記録.mp4")));
+        Assert.Contains(shell.Works, w => w.Work.Id == video.Work.Id);
+        Assert.Contains("移せませんでした", shell.StatusText);
     }
 
     [Fact]
-    public async Task MoveNow_WithoutConfirmation_WhenTheSettingIsOff()
+    public void Destinations_SkipInboxFolders_HiddenMedia_AndDuplicates()
     {
-        _library.AddMovePreset(_rootId, "20_anime", "アニメ", SubfolderRule.None);
-        var dialogs = new Dialogs { ConfirmResult = false };
-        var shell = TestShell.Flat(new ShellViewModel(_library, new Opener(), dialogs) { ConfirmImmediateMove = false });
+        _library.SetFolderSetting(new FolderSetting(_rootId, "10_video", FolderHandling.Inbox, null));
+        _library.AddMediaDefinition("受信", "tv", MediaKind.Video, ["mp4"], [new MediaFolder(_rootId, "10_video")], null);
+        _library.AddMediaDefinition("アニメ", "tv", MediaKind.Video, ["mp4"], [new MediaFolder(_rootId, "20_anime")], null);
+        _library.AddMediaDefinition("アニメ2", "tv", MediaKind.Video, ["mkv"], [new MediaFolder(_rootId, "20_anime")], null);
+        var hidden = _library.AddMediaDefinition("隠す", "tv", MediaKind.Video, ["mp4"], [new MediaFolder(_rootId, "30_manga")], null);
+        _library.UpdateMediaDefinition(hidden.Id, hidden.Name, hidden.Icon, true);
+        var shell = TestShell.Flat(new ShellViewModel(_library, new Opener(), new Dialogs()));
         shell.Reload();
-        shell.SelectedItem = shell.Works.Single(w => w.Work.SourcePath == VideoPath);
 
-        await shell.MoveNowCommand.ExecuteAsync(1);
-
-        Assert.Equal(0, dialogs.Confirmed);
-        Assert.True(File.Exists(Full(@"20_anime\星見サークル; 夜明けの記録.mp4")));
+        Assert.Contains(shell.Destinations, d => d.Header == "アニメ: 20_anime");
+        Assert.DoesNotContain(shell.Destinations, d => d.Header.StartsWith("アニメ2", StringComparison.Ordinal)); // 同じフォルダーは 1 つ
+        Assert.DoesNotContain(shell.Destinations, d => d.Header.StartsWith("受信", StringComparison.Ordinal)); // 受信箱のフォルダーは入れる先にしない
+        Assert.DoesNotContain(shell.Destinations, d => d.Header.StartsWith("隠す", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public async Task InboxDelete_GoesToTheRecycleBinWithoutConfirmation()
+    {
+        var dialogs = new Dialogs { ConfirmResult = false };
+        var shell = InboxShell(dialogs);
+        var video = shell.Works.Single(w => w.Work.SourcePath == VideoPath);
+        shell.SelectedItem = video;
+
+        await shell.DeleteCommand.ExecuteAsync(null);
+
+        Assert.Equal(0, dialogs.Confirmed);
+        Assert.DoesNotContain(shell.Works, w => w.Work.Id == video.Work.Id);
+    }
+
+    [Fact]
+    public void PlannedMovesFromOlderVersions_ReturnToTheInbox()
+    {
+        _library.SetFolderSetting(new FolderSetting(_rootId, "10_video", FolderHandling.Inbox, null));
+        Plan(VideoPath, "20_anime");
+        var shell = TestShell.Flat(new ShellViewModel(_library, new Opener(), new Dialogs()));
+        shell.Reload();
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsInbox);
+
+        Assert.Contains(shell.Works, w => w.Work.SourcePath == VideoPath);
+        Assert.All(_library.ListWorks(), w => Assert.Null(w.PlannedPresetId));
+    }
+
+    [Fact]
+    public void DestinationMenu_PassesItsStyleToTheNextLevel_AndOnlyHereCanBePressed() => UiThread.Run(async () =>
+    {
+        Directory.CreateDirectory(Full(@"20_anime\作品A"));
+        var shell = InboxShell(new Dialogs());
+        var theme = new System.Windows.ResourceDictionary { Source = new Uri("pack://application:,,,/MediaShelf;component/Themes/Theme.xaml") };
+        var style = (System.Windows.Style)theme["DestinationMenuItem"];
+        var item = new System.Windows.Controls.MenuItem { Style = style, DataContext = Anime(shell) };
+
+        ShellViewModel.OpenDestinationSubmenu(item);
+        await Anime(shell).EnsureLoadedAsync();
+
+        Assert.Same(style, item.ItemContainerStyle); // 中の階層も同じ書式（「ここに入れる」だけ押せる）
+        Assert.Null(item.Command); // フォルダーの行は押しても移さない（中を開くだけ）
+        var here = new System.Windows.Controls.MenuItem { Style = style, DataContext = Anime(shell).Children[0] };
+        await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
+        Assert.Same(shell.MoveToCommand, here.Command);
+        Assert.Equal("アニメ: 20__anime", item.Header); // _ をアクセスキーにしない
+    });
     private sealed class FakeMoveEnvironment : IMoveEnvironment
     {
         public bool Same { get; set; } = true;

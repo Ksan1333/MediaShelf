@@ -44,14 +44,6 @@ public sealed class MovePlanTests : IDisposable
         return shell;
     }
 
-    private static void ShowInbox(ShellViewModel shell) => shell.SelectedNav = shell.NavItems.Single(n => n.IsInbox);
-
-    private static void ShowPlan(ShellViewModel shell)
-    {
-        shell.SelectedNav = shell.NavItems.Single(n => n.IsPlan);
-        shell.LoadPlan();
-    }
-
     private void MakeInbox(string path) => _library.SetFolderSetting(new FolderSetting(_rootId, path, FolderHandling.Inbox, null));
 
     private MovePreset Preset(string path, SubfolderRule rule = SubfolderRule.None) =>
@@ -63,28 +55,6 @@ public sealed class MovePlanTests : IDisposable
 
     private MovePreview PreviewOf(WorkSummary work, MovePreset preset) =>
         _library.PreviewPlan([work with { PlannedPresetId = preset.Id }], _library.GetMovePresets(), _library.GetRoots()).Single();
-
-    [Fact]
-    public async Task FolderMenu_MakesPresets_WithTheChosenSubfolder_AndTheNextFreeKey()
-    {
-        var dialogs = new Dialogs { Choice = "作者・サークルごとのフォルダーに入れる" };
-        var shell = Shell(dialogs);
-        shell.SelectedNav = shell.NavItems.Single(n => n.IsFolderBrowser);
-        shell.OpenItemCommand.Execute(shell.Items.OfType<FolderItem>().Single());
-
-        await shell.AddMovePresetCommand.ExecuteAsync(shell.Items.OfType<FolderItem>().Single(f => f.Title == "30_manga"));
-        dialogs.Choice = "小分けしない（移動先の直下に入れる）";
-        await shell.AddMovePresetCommand.ExecuteAsync(shell.Items.OfType<FolderItem>().Single(f => f.Title == "20_anime"));
-        await shell.AddMovePresetCommand.ExecuteAsync(shell.Items.OfType<FolderItem>().Single(f => f.Title == "20_anime"));
-
-        Assert.Equal(["1 30_manga", "2 20_anime"], shell.Presets.Select(p => p.Label));
-        Assert.Equal(SubfolderRule.Author, shell.Presets[0].Preset.Subfolder);
-        Assert.Equal("作者・サークルごと", shell.Presets[0].SubfolderText);
-        Assert.Equal(SubfolderRule.None, shell.Presets[1].Preset.Subfolder);
-        Assert.EndsWith("\\30_manga", shell.Presets[0].FolderText);
-        Assert.Contains("すでに移動先プリセット 2", shell.StatusText); // 同じフォルダーは 2 つ作らない
-        Assert.Equal(2, dialogs.Chosen);
-    }
 
     [Fact]
     public void Presets_AreLimitedToNine_AndKeysCanBeSwapped()
@@ -100,75 +70,6 @@ public sealed class MovePlanTests : IDisposable
         // 外すと番号が空き、次に作るプリセットがその番号を使う
         _library.DeleteMovePreset(_library.GetMovePresets()[1]);
         Assert.Equal(2, _library.AddMovePreset(_rootId, "new", "new", SubfolderRule.None)!.Key);
-    }
-
-    [Fact]
-    public async Task NumberKey_InTheInbox_PlansTheMove_LeavesTheInbox_SelectsTheNext_WithoutTouchingFiles()
-    {
-        MakeInbox("10_video");
-        Preset("20_anime");
-        var files = AllFiles();
-        var shell = Shell();
-        ShowInbox(shell);
-        var first = shell.Works[0];
-        var second = shell.Works[1];
-        shell.SelectCommand.Execute(first);
-
-        await shell.PlanMoveCommand.ExecuteAsync(1);
-
-        Assert.DoesNotContain(shell.Works, w => w.Work.Id == first.Work.Id);
-        Assert.Equal(second.Work.Id, ((WorkRow)shell.SelectedItem!).Work.Id);
-        Assert.Contains("1 20_anime", shell.StatusText);
-        Assert.Equal(files, AllFiles());
-        Assert.Equal("計画 1 件", shell.Presets.Single().PlannedText);
-
-        ShowPlan(shell);
-        var row = Assert.Single(shell.PlanRows);
-        Assert.Equal(first.Title, row.Title);
-        Assert.True(row.IsValid, row.StateText);
-        Assert.Equal(Path.Combine(first.RootName, "20_anime", Path.GetFileName(first.Work.SourcePath)), row.ToText); // ルート名＼相対パス
-        Assert.Contains("移動できる 1 件", shell.PlanSummary);
-
-        // 計画から外すと受信箱に戻る
-        await shell.RemoveFromPlanCommand.ExecuteAsync(row);
-        Assert.Empty(shell.PlanRows);
-        ShowInbox(shell);
-        Assert.Contains(shell.Works, w => w.Work.Id == first.Work.Id);
-        Assert.Equal(files, AllFiles());
-    }
-
-    [Fact]
-    public async Task PlanMove_WithMultipleSelected_PlansThemAll()
-    {
-        MakeInbox("10_video");
-        Preset("20_anime");
-        var shell = Shell();
-        ShowInbox(shell);
-        var count = shell.Works.Count;
-        shell.SelectAllCommand.Execute(null);
-
-        await shell.PlanMoveCommand.ExecuteAsync(shell.Presets.Single());
-
-        Assert.Empty(shell.Works);
-        Assert.Contains($"{count} 件", shell.StatusText);
-    }
-
-    [Fact]
-    public async Task PlanMove_RefusesGames_AndUnknownNumbers()
-    {
-        MakeInbox("50_game");
-        Preset("20_anime");
-        var shell = Shell();
-        ShowInbox(shell);
-        var count = shell.Works.Count;
-        shell.SelectCommand.Execute(shell.Works[0]);
-
-        await shell.PlanMoveCommand.ExecuteAsync(1);
-        Assert.Contains("ゲームは整理の移動の対象外", shell.StatusText);
-        Assert.Equal(count, shell.Works.Count);
-
-        await shell.PlanMoveCommand.ExecuteAsync(5);
-        Assert.Contains("移動先プリセット 5 はありません", shell.StatusText);
     }
 
     [Fact]
@@ -237,46 +138,6 @@ public sealed class MovePlanTests : IDisposable
         var dest = _temp.Combine("dest");
         Assert.True(MovePlanner.Plan(_temp.Combine("other"), "same.mp4", WorkUnit.File, [], dest, null, claimed).IsValid);
         Assert.Contains("重なります", MovePlanner.Plan(_temp.Combine("other2"), "same.mp4", WorkUnit.File, [], dest, null, claimed).Error);
-    }
-
-    [Fact]
-    public async Task DeletingAPreset_ReturnsItsPlannedWorksToTheInbox()
-    {
-        MakeInbox("10_video");
-        Preset("20_anime");
-        var shell = Shell(new Dialogs { ConfirmResult = true });
-        ShowInbox(shell);
-        var count = shell.Works.Count;
-        shell.SelectCommand.Execute(shell.Works[0]);
-        await shell.PlanMoveCommand.ExecuteAsync(1);
-        Assert.Equal(count - 1, shell.Works.Count);
-
-        ShowPlan(shell);
-        await shell.DeleteMovePresetCommand.ExecuteAsync(shell.Presets.Single());
-
-        Assert.Empty(shell.Presets);
-        ShowInbox(shell);
-        Assert.Equal(count, shell.Works.Count);
-        Assert.Null(_library.ListWorks().FirstOrDefault(w => w.PlannedPresetId is not null));
-    }
-
-    [Fact]
-    public async Task ContextMenu_RemovesFromThePlan()
-    {
-        MakeInbox("10_video");
-        Preset("20_anime");
-        var shell = Shell();
-        ShowInbox(shell);
-        var first = shell.Works[0];
-        shell.SelectCommand.Execute(first);
-        await shell.PlanMoveCommand.ExecuteAsync(1);
-
-        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "すべて");
-        var planned = shell.Works.Single(w => w.Work.Id == first.Work.Id);
-        Assert.True(planned.IsPlanned);
-        await shell.RemoveFromPlanCommand.ExecuteAsync(planned);
-
-        Assert.False(shell.Works.Single(w => w.Work.Id == first.Work.Id).IsPlanned);
     }
 
     private sealed class Opener : IFileOpener

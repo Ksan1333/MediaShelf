@@ -935,7 +935,7 @@ public sealed class PlaybackTests : IDisposable
         await shell.ShowHoverPreviewAsync(manga); // 「すべて」では出さない
         Assert.Null(shell.HoverPreview);
 
-        foreach (var page in new[] { "受信箱", "要確認", "整理" })
+        foreach (var page in new[] { "受信箱", "要確認" }) // v0.79.0: 整理の画面はなくした
         {
             shell.SelectedNav = shell.NavItems.Single(n => n.Label == page);
             Assert.True(shell.IsHoverPreviewPage, page);

@@ -729,48 +729,9 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
     public void SetPlannedMove(IReadOnlyCollection<WorkSummary> works, MovePreset? preset) =>
         store.SetPlannedMove(works.Select(w => w.Id).ToList(), preset?.Id);
 
-    // ---- タグで整理する規則（v0.41.0。2026-10-30 ユーザー決定: タグ → フォルダーの規則。合う作品は移動の計画に積む） ----
-
-    public IReadOnlyList<TagMoveRule> GetTagMoveRules() => store.GetTagMoveRules();
-
-    /// <summary>「タグ → プリセット」の規則を足す（同じタグの規則があれば移動先を差し替える）。</summary>
-    public TagMoveRule SetTagMoveRule(string tagName, MovePreset preset) => store.SetTagMoveRule(tagName, preset.Id);
-
-    public void DeleteTagMoveRule(TagMoveRule rule) => store.DeleteTagMoveRule(rule.Id);
-
-    /// <summary>
-    /// 規則に合う作品と移動先（ファイルは見ない）。計画に積んである作品、積めない作品（保管フォルダー・ゲーム）、
-    /// すでにそのプリセットのフォルダーの中にある作品は除く。2 つ以上の規則が合えば先に作った規則にする。
-    /// </summary>
-    public IReadOnlyList<(WorkSummary Work, MovePreset Preset)> MatchTagMoveRules(IReadOnlyList<WorkSummary> works,
-        IReadOnlyList<TagMoveRule> rules, IReadOnlyList<MovePreset> presets)
-    {
-        var ordered = rules.Select(r => (Key: TagNames.Key(r.TagName), Preset: presets.FirstOrDefault(p => p.Id == r.PresetId)))
-            .Where(r => r.Preset is not null).ToList();
-        var matches = new List<(WorkSummary, MovePreset)>();
-        if (ordered.Count == 0)
-            return matches;
-        foreach (var work in works)
-        {
-            if (work.PlannedPresetId is not null || work.Tags.Count == 0)
-                continue;
-            var keys = work.Tags.Select(TagNames.Key).ToHashSet(StringComparer.Ordinal);
-            if (ordered.FirstOrDefault(r => keys.Contains(r.Key)).Preset is not { } preset
-                || IsInsidePreset(work, preset) || MoveBlockReason(work) is not null)
-                continue;
-            matches.Add((work, preset));
-        }
-        return matches;
-    }
-
-    /// <summary>作品がすでにプリセットのフォルダーの中（小分けのフォルダーを含む）にあるか。</summary>
-    private static bool IsInsidePreset(WorkSummary work, MovePreset preset) =>
-        work.RootId == preset.RootId
-        && (preset.RelativePath.Length == 0 || work.SourcePath.StartsWith(preset.RelativePath + "\\", StringComparison.OrdinalIgnoreCase));
-
     /// <summary>移動の計画に積めない理由（保管フォルダーの作品・ゲーム）。積めるなら null。</summary>
     public string? MoveBlockReason(WorkSummary work) =>
-        KeptReason(work) ?? (work.Kind == MediaKind.Game ? "ゲームは整理の移動の対象外です（§5.8）" : null);
+        KeptReason(work) ?? (work.Kind == MediaKind.Game ? "ゲームはアプリで移しません（§5.8）" : null);
 
     /// <summary>
     /// 小分けのフォルダー名。作者は「作者 (サークル)」（F-A）、片方だけならその名前。シリーズは話数・巻数を除いたタイトル。
@@ -881,6 +842,32 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
             return new MoveResult(null, $"移動しましたが、DB の更新に失敗しました（再走査で反映されます）: {ex.Message}");
         }
         return result;
+    }
+
+    /// <summary>入れる先（v0.79.0）を表す仮のプリセットの ID（DB には書かない）。</summary>
+    private const string DestinationPresetId = "__destination";
+
+    /// <summary>
+    /// 作品を入れる先のフォルダー（ルートと相対パス）の直下へすぐ移す（v0.79.0 の受信箱の「入れる先」）。
+    /// 検査・ジャーナル・照合・DB の付け替えは計画の実行（<see cref="ExecuteMove"/>）と同じ。上書きはしない。
+    /// </summary>
+    public MoveResult MoveWorkTo(WorkSummary work, string rootId, string relativePath, IReadOnlyList<RootStatus> roots,
+        bool busy = false, IProgress<long>? progress = null, CancellationToken cancellationToken = default)
+    {
+        var name = relativePath.Length == 0 ? rootId : Path.GetFileName(relativePath);
+        var preset = new MovePreset(DestinationPresetId, 0, name, rootId, relativePath, SubfolderRule.None);
+        return ExecuteMove(work with { PlannedPresetId = DestinationPresetId }, [preset], roots, busy, progress, cancellationToken);
+    }
+
+    /// <summary>
+    /// v0.79.0 で移動の計画をやめたので、前の版で計画に積んだ作品を外す（受信箱に戻る）。外した件数。
+    /// </summary>
+    public int ClearPlannedMoves()
+    {
+        var planned = store.ListWorks().Where(w => w.PlannedPresetId is not null).Select(w => w.Id).ToList();
+        if (planned.Count > 0)
+            store.SetPlannedMove(planned, null);
+        return planned.Count;
     }
 
     /// <summary>中断した操作（ジャーナルが途中で終わっているもの）。</summary>

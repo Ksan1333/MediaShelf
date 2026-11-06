@@ -129,13 +129,14 @@ public sealed partial class ShellViewModel
 
     /// <summary>
     /// ガイドの「画面で試す」（v0.43.0。2026-10-30 ユーザー希望）: 練習の画面をモーダルで開く。毎回最初の状態から。
-    /// v0.45.0 から章ごとに別の練習（target: 構成 / 受信箱 / 整理 / 開く / 保管 / まとめ方。なしは受信箱。開くは v0.49.0、まとめ方は v0.75.0）。
+    /// v0.45.0 から章ごとに別の練習（target: 構成 / 受信箱 / 入れる先 / 開く / 保管 / まとめ方。なしは受信箱。開くは v0.49.0、まとめ方は v0.75.0）。
     /// </summary>
     [RelayCommand]
     private void OpenPractice(string? target)
     {
         switch (target)
         {
+            case "入れる先": // v0.79.0: 前の「整理」の練習（移動の計画）を、入れる先ですぐ移す練習にした
             case "整理":
                 _dialogs.ShowPlanPractice(new PlanPracticeViewModel());
                 break;

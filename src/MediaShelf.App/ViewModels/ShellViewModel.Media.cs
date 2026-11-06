@@ -83,6 +83,7 @@ public partial class ShellViewModel
             _nav.Insert(at++, new NavItem("ライブラリ", media.Name, media.Glyph, matcher.Contains, Media: media));
         }
         RefreshMediaRows();
+        BuildDestinations(); // v0.79.0: 受信箱の入れる先はメディアの対象フォルダー
         NavView?.Refresh();
         if (selected is { IsMedia: true })
         {

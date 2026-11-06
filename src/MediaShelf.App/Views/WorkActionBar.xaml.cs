@@ -18,4 +18,11 @@ public partial class WorkActionBar : UserControl
         menu.Placement = PlacementMode.Top;
         menu.IsOpen = true;
     }
+
+    /// <summary>「入れる先」の中のフォルダーを、開いたときに裏で読む（v0.79.0）。</summary>
+    private void OnDestinationSubmenuOpened(object sender, RoutedEventArgs e)
+    {
+        if (e.OriginalSource is MenuItem item)
+            ViewModels.ShellViewModel.OpenDestinationSubmenu(item);
+    }
 }

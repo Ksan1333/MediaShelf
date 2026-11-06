@@ -63,43 +63,15 @@
                 </StackPanel>
             </Button>
             <Button Style="{StaticResource BarButton}" Command="{x:Null}" Click="OnDropDownClick"
-                    Visibility="{Binding HasPresets, Converter={StaticResource BoolToVisibility}}">
+                    Visibility="{Binding HasDestinations, Converter={StaticResource BoolToVisibility}}" ToolTip="入れる先へ移す（ビューアを閉じてからすぐ移す）">
                 <Button.ContextMenu>
-                    <ContextMenu Style="{StaticResource DarkContextMenu}">
-                        <MenuItem Header="移動先を指定（計画に積む）" ItemsSource="{Binding Presets}">
-                            <MenuItem.ItemContainerStyle>
-                                <Style TargetType="MenuItem" BasedOn="{StaticResource DarkMenuItem}">
-                                    <Setter Property="Header" Value="{Binding MenuHeader}" />
-                                    <Setter Property="Command" Value="{Binding DataContext.ActionPlanMoveCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                                    <Setter Property="CommandParameter" Value="{Binding}" />
-                                    <Setter Property="ToolTip" Value="{Binding FolderText}" />
-                                </Style>
-                            </MenuItem.ItemContainerStyle>
-                        </MenuItem>
-                        <MenuItem Header="すぐ移動（ビューアを閉じて移す）" ItemsSource="{Binding Presets}">
-                            <MenuItem.ItemContainerStyle>
-                                <Style TargetType="MenuItem" BasedOn="{StaticResource DarkMenuItem}">
-                                    <Setter Property="Header" Value="{Binding MenuHeader}" />
-                                    <Setter Property="Command" Value="{Binding DataContext.ActionMoveNowCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                                    <Setter Property="CommandParameter" Value="{Binding}" />
-                                    <Setter Property="ToolTip" Value="{Binding FolderText}" />
-                                </Style>
-                            </MenuItem.ItemContainerStyle>
-                        </MenuItem>
-                        <MenuItem Header="移動の計画から外す" Command="{Binding WorkActionCommand}" CommandParameter="unplan"
-                                  Visibility="{Binding ActionWork.IsPlanned, Converter={StaticResource BoolToVisibility}}" />
-                    </ContextMenu>
+                    <!-- v0.79.0: 入れる先（メディアに登録したフォルダー。中のフォルダーへたどれる）。移動の計画・残すはなくした -->
+                    <ContextMenu Style="{StaticResource DarkContextMenu}" ItemsSource="{Binding ActionDestinations}"
+                                 ItemContainerStyle="{StaticResource DestinationMenuItem}" MenuItem.SubmenuOpened="OnDestinationSubmenuOpened" />
                 </Button.ContextMenu>
                 <StackPanel Orientation="Horizontal">
                     <TextBlock Style="{StaticResource BarIcon}" Text="&#xE8DE;" />
-                    <TextBlock Text="移動先 ▾" />
-                </StackPanel>
-            </Button>
-            <Button Style="{StaticResource BarButton}" CommandParameter="keep" ToolTip="確認済みにする（受信箱から外す）"
-                    Visibility="{Binding ActionWork.IsInInbox, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}">
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock Style="{StaticResource BarIcon}" Text="&#xE73E;" />
-                    <TextBlock Text="残す" />
+                    <TextBlock Text="入れる先 ▾" />
                 </StackPanel>
             </Button>
             <Button Style="{StaticResource BarButton}" CommandParameter="rename" ToolTip="名前の変更（ビューアを閉じてから行う）">

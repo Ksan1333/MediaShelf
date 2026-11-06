@@ -647,6 +647,22 @@
         </Setter>
     </Style>
 
+    <!-- 「入れる先」のメニューの 1 行（v0.79.0。DataContext は MoveDestination）。中のフォルダーは開いたときに読む
+         （メニューに MenuItem.SubmenuOpened を付けて ShellViewModel.OpenDestinationSubmenu を呼ぶ。中の階層にも同じ書式を渡す）。「ここに入れる」だけが押せる（すぐ移す） -->
+    <Style x:Key="DestinationMenuItem" TargetType="MenuItem" BasedOn="{StaticResource DarkMenuItem}">
+        <Setter Property="Header" Value="{Binding MenuHeader}" />
+        <Setter Property="ItemsSource" Value="{Binding Children}" />
+        <Setter Property="IsEnabled" Value="{Binding IsEnabled}" />
+        <Setter Property="ToolTip" Value="{Binding FolderText}" />
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding IsHere}" Value="True">
+                <Setter Property="Command" Value="{Binding Command}" />
+                <Setter Property="CommandParameter" Value="{Binding}" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+
     <Style x:Key="DarkContextMenu" TargetType="ContextMenu">
         <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
         <Setter Property="FontFamily" Value="{StaticResource UiFont}" />

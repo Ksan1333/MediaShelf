@@ -156,6 +156,42 @@ public sealed partial class ShellViewModel
             StatusText = "AI でタグを付けられるのは、画像（GIF・写真を含む）と、ドキュメント（表紙）の作品です";
             return;
         }
+        await RunAiTaggingAsync(targets, automatic: false);
+    }
+
+    /// <summary>
+    /// 設定: 登録した作品（走査で新しく見つけた画像・ドキュメント）に、すぐ AI でタグを付ける（v0.79.0。2026-11-06 ユーザー希望。既定は付けない）。
+    /// モデルを入れていなければ何もしない。
+    /// </summary>
+    [ObservableProperty]
+    public partial bool AiTagOnRegister { get; set; }
+
+    partial void OnAiTagOnRegisterChanged(bool value) => SaveSettings();
+
+    /// <summary>走査のあとに始めた自動の AI のタグ付け（テストで待つ）。</summary>
+    private Task _registeredAiTagging = Task.CompletedTask;
+
+    public Task RegisteredAiTagging => _registeredAiTagging;
+
+    /// <summary>走査のあと: 新しく登録した作品のうち、AI でタグを付けられるものに付ける（設定が入っていて、モデルがあるとき）。</summary>
+    private async Task TagRegisteredWithAiAsync(IReadOnlySet<string> before)
+    {
+        if (!AiTagOnRegister || IsAiTagging)
+            return;
+        var added = _allWorks.Where(w => !before.Contains(w.Id) && IsAiTagTarget(w)).ToList();
+        if (added.Count == 0)
+            return;
+        RefreshAiModelState();
+        if (!IsAiModelInstalled)
+            return;
+        await RunAiTaggingAsync(added, automatic: true);
+    }
+
+    /// <summary>
+    /// AI でタグを付ける本体。automatic は登録したときの自動（付け済みでも・モデルがなくても何も言わない。状態欄は「登録した作品に」）。
+    /// </summary>
+    private async Task RunAiTaggingAsync(IReadOnlyList<WorkSummary> targets, bool automatic)
+    {
         // v0.54.0: AI のタグを付けた作品は読み直さない（2026-11-04 ユーザー決定「すでにAIタグ付けしたものは再度タグ付けしないようにしたい」）。
         // 付け直すときは「AI のタグを外す」（付けた覚えも消す）のあとにもう一度
         var tagged = await Task.Run(_library.GetAiTaggedWorkIds);
@@ -163,6 +199,8 @@ public sealed partial class ShellViewModel
         var skipped = targets.Count - works.Count;
         if (works.Count == 0)
         {
+            if (automatic)
+                return;
             StatusText = targets.Count == 1
                 ? "この作品は AI のタグを付け済みです（付け直すときは、右クリックの「AI のタグを外す」のあとにもう一度）"
                 : $"選んだ {targets.Count:N0} 件は、すべて AI のタグを付け済みです（付け直すときは、右クリックの「AI のタグを外す」のあとにもう一度）";
@@ -171,9 +209,12 @@ public sealed partial class ShellViewModel
         RefreshAiModelState();
         if (!IsAiModelInstalled || AiModelDirectory is not { } directory)
         {
-            StatusText = $"先に設定の「タグ」タブの「AI で画像にタグ」でモデルを入れてください（{AiModelSizeText}）";
+            if (!automatic)
+                StatusText = $"先に設定の「タグ」タブの「AI で画像にタグ」でモデルを入れてください（{AiModelSizeText}）";
             return;
         }
+        if (IsAiTagging)
+            return;
         var names = _aiTagNames ??= AiTagNames.Create(null);
         var rootPaths = works.ToDictionary(w => w.Id, w => RootPathOf(w)); // マンガの表紙を作るのに使う（UI スレッドで読む）
         _aiTagCancel = new CancellationTokenSource();
@@ -251,7 +292,7 @@ public sealed partial class ShellViewModel
         var skippedText = skipped > 0 ? $"・付け済みの {skipped:N0} 件は飛ばしました" : "";
         StatusText = error is not null ? $"AI のモデルを読めませんでした: {error}"
             : saveError is not null ? $"AI のタグを途中で保存できませんでした: {saveError}（それまでに付けたタグは残っています）"
-            : $"AI のタグを {added:N0} 件付けました{failedText}{skippedText}{stopped}";
+            : (automatic ? $"登録した {works.Count:N0} 件に " : "") + $"AI のタグを {added:N0} 件付けました{failedText}{skippedText}{stopped}";
         await RefreshWorksAsync(works.Select(w => w.Id).ToHashSet());
     }
 

@@ -29,7 +29,7 @@ public enum BlurStrength { Weak, Medium, Strong }
 /// マンガの読み方（§5.5）の既定: 右綴じの見開き、表紙は 1 ページだけで表示する。
 /// 再生（§5.4 / §5.6）: 音量（0〜100）を次の再生にも使う。
 /// 受信箱（§5.10）: InboxPreview は 1 件ずつ大きく見るプレビュー。削除（§5.13）: AllowPermanentDelete はアプリ内の完全削除（既定は許可しない）。
-/// 移動（§5.10）: InboxMoveImmediately は受信箱の 1〜9 ですぐ移す（既定は計画に積む）、ConfirmImmediateMove はすぐ移すときに確認する。
+/// 移動（§5.10）: InboxMoveImmediately・ConfirmImmediateMove は v0.78.0 までの 1〜9 の移し方（v0.79.0 から読まない。入れる先は確認なしですぐ移す）。
 /// 命名（§2.4）: NamingTemplates は既定値から変えた媒体別のテンプレート（種類の名前 → テンプレート）。
 /// 自分の規則（v0.25.0）: CustomNamingRules は媒体別の規則より先に当てはめる規則（上から順）。
 /// 翻訳（v0.26.0）: TranslateTitles は一括命名で外国語のタイトルを訳す、TranslationDictionary は翻訳辞書（1 行ずつ「元 = 訳」）、
@@ -45,6 +45,7 @@ public enum BlurStrength { Weak, Medium, Strong }
 /// メディアごとの表示（v0.64.0）: CardSize・IsGridView・SortBy・SortDescending・GroupBy・GroupDisplay は共通の表示で（v0.77.0 から CardSize はいつもこれ）、
 /// MediaViews に入れたメディアはその表示を使う。
 /// 画面のタブ（v0.71.0）: Tabs は閉じたときのタブ（左から順）、ActiveTab は開いていたタブの番号。次の起動で開き直す。
+/// AI のタグ（v0.79.0）: AiTagOnRegister は登録した（走査で新しく見つけた）画像・ドキュメントに AI でタグを付ける（既定は付けない。モデルが要る）。
 /// 古い設定ファイルに無い項目は既定値になる。
 /// </summary>
 public sealed record ViewSettings(
@@ -90,7 +91,8 @@ public sealed record ViewSettings(
     bool ShowWorkInfo = false,
     int ViewDefaultsVersion = ViewSettings.CurrentViewDefaultsVersion,
     List<ScreenTabState>? Tabs = null,
-    int ActiveTab = 0)
+    int ActiveTab = 0,
+    bool AiTagOnRegister = false)
 {
     /// <summary>共通の表示（メディアごとの表示を決めていない項目で使う）。</summary>
     public MediaViewSettings CommonView => new(CardSize, IsGridView, SortBy, SortDescending, GroupBy, GroupDisplay);

@@ -24,8 +24,8 @@ public sealed partial class ShellViewModel
     public string ActionFavoriteText => ActionWork?.Work.IsFavorite == true ? "お気に入りから外す" : "お気に入り";
 
     /// <summary>
-    /// 帯のボタン。action は favorite / tags / rename / reveal / external / delete / permanent / exclude / keep / return /
-    /// unplan / copy-path / copy-title / contents / browser / exe、年齢区分は age:inherit などで指定する。
+    /// 帯のボタン。action は favorite / tags / rename / reveal / external / delete / permanent / exclude / return /
+    /// copy-path / copy-title / contents / browser / exe、年齢区分は age:inherit などで指定する。入れる先は ActionMoveToCommand。
     /// </summary>
     [RelayCommand]
     private async Task WorkActionAsync(string? action)
@@ -59,15 +59,10 @@ public sealed partial class ShellViewModel
             case "prompt":
                 await ShowAiPromptAsync(row);
                 break;
-            case "keep":
-                await KeepAsync(row);
-                break;
             case "return":
                 await ReturnToInboxAsync(row);
                 break;
-            case "unplan":
-                await RemoveFromPlanAsync(row);
-                break;
+
             case "rename":
                 CloseViewed();
                 await RenameAsync(row);
@@ -99,27 +94,6 @@ public sealed partial class ShellViewModel
         RebindViewedRows();
     }
 
-    /// <summary>帯の「移動先」（計画に積む）。</summary>
-    [RelayCommand]
-    private async Task ActionPlanMoveAsync(MovePresetRow? preset)
-    {
-        if (preset is null || ActionWork is not { } row)
-            return;
-        FocusViewedWork(row);
-        await PlanMoveAsync(preset);
-        RebindViewedRows();
-    }
-
-    /// <summary>帯の「すぐ移動」。ファイルを動かすので、先にビューア・プレイヤーを閉じる。</summary>
-    [RelayCommand]
-    private async Task ActionMoveNowAsync(MovePresetRow? preset)
-    {
-        if (preset is null || ActionWork is not { } row)
-            return;
-        FocusViewedWork(row);
-        CloseViewed();
-        await MoveNowAsync(preset);
-    }
 
     /// <summary>見ている作品だけを一覧で選ぶ（年齢区分・移動先は選択中の作品が対象なので、複数選択に広げない）。</summary>
     private void FocusViewedWork(WorkRow row)

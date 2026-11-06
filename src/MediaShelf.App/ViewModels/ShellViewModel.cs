@@ -45,8 +45,8 @@ public sealed record NavItem(string Section, string Label, string Glyph, Func<Wo
     /// <summary>受信箱（§5.10）: 受信箱のフォルダーの、まだ確認していない作品。</summary>
     public bool IsInbox => Label == "受信箱";
 
-    /// <summary>整理の画面（P3-2: 移動先プリセットと移動の計画のプレビュー）。</summary>
-    public bool IsPlan => Label == "整理";
+    /// <summary>バックアップの画面（v0.79.0: 整理の画面をやめ、バックアップへの反映・削除予定・中断した操作だけをここに出す）。</summary>
+    public bool IsBackup => Label == "バックアップ";
 
 
     /// <summary>ガイド（§5.14。v0.42.0）。</summary>
@@ -115,14 +115,14 @@ public sealed partial class ShellViewModel : ObservableObject
             new("", "ホーム", "", null), // v0.57.0: 続きから・最近追加・お気に入り・最近使った（ShellViewModel.Home.cs）
             // v0.69.0（2026-11-05 ユーザー希望「サイドバーのフォルダをホームと同じセクションに」）: フォルダー画面はホームの下（見出しなし）
             new("", "フォルダー", "", _ => true, IsFolderBrowser: true),
+            // v0.79.0（2026-11-06 ユーザー指定「[ホーム、フォルダ、受信箱、バックアップ] ライブラリ[すべて、メディア…] コレクション[タグ] アプリ[ガイド、設定]」）:
+            // 仕分けの見出しと整理の画面（移動の計画・タグの規則）はなくした。受信箱とバックアップはホームの下（見出しなし）。要確認は受信箱の中のタブ（Host）
+            new("", "受信箱", "", w => w.IsInInbox, TabLabel: "新しく入った作品"),
+            new("", "要確認", "", w => w.NeedsReview || w.Kind == MediaKind.Mixed || !IsInAnyMedia(w), Host: "受信箱"),
+            new("", "バックアップ", "", null),
             // v0.72.0（2026-11-05 ユーザー回答「隠したメディアは出さない」）: 隠したメディアだけに入る作品は出さない（ホームと同じ）。どのメディアにもない作品は出す（「その他」）
             new("ライブラリ", "すべて", "", w => IsInShownMedia(w) || !IsInAnyMedia(w)),
             // v0.54.0: ここにメディアの定義（画像・動画・ドキュメント・音声・ゲーム…）を DB の並びで入れる（LoadMedia。D1: アニメは無い）
-            // v0.66.0（2026-11-04 ユーザー希望「仕分けがややこしすぎるので、１個か２個だけにしたい」）: 仕分けは 受信箱 と 整理 の 2 つ。
-            // 要確認は受信箱の中のタブ（Host）。v0.69.0（2026-11-05 ユーザー希望「一括命名機能は削除」）: 一括命名はなくした
-            new("仕分け", "受信箱", "", w => w.IsInInbox, TabLabel: "新しく入った作品"),
-            new("仕分け", "要確認", "", w => w.NeedsReview || w.Kind == MediaKind.Mixed || !IsInAnyMedia(w), Host: "受信箱"),
-            new("仕分け", "整理", "", null, TabLabel: "移動の計画"),
             // v0.60.0: 「棚」はまだ使えないので、サイドバーから外した（できたら戻す。P1-4）
             new("コレクション", "タグ", "", null),
             new("アプリ", "ガイド", "", null),
@@ -158,14 +158,13 @@ public sealed partial class ShellViewModel : ObservableObject
         _playerVolume = Math.Clamp(view.PlayerVolume, 0, 100);
         IsInboxPreview = view.InboxPreview;
         AllowPermanentDelete = view.AllowPermanentDelete;
-        InboxMoveImmediately = view.InboxMoveImmediately;
-        ConfirmImmediateMove = view.ConfirmImmediateMove;
         BackupDeleteAfterDays = BackupDayOptions.Contains(view.BackupDeleteAfterDays) ? view.BackupDeleteAfterDays : 7;
         BackupPermanentDelete = view.BackupPermanentDelete;
         ClickToPreview = view.ClickToPreview;
         ShowWorkInfoOnOpen = view.ShowWorkInfo;
         AutoNextWork = view.AutoNextWork;
         AutoTagging = view.AutoTags;
+        AiTagOnRegister = view.AiTagOnRegister;
         var legacyLibraryItems = LoadMedia(view);
         LoadSidebarItems(view);
         _autoTagsReady = true;
@@ -221,7 +220,7 @@ public sealed partial class ShellViewModel : ObservableObject
 
     public bool IsSettingsPage => SelectedNav?.IsSettings == true;
 
-    public bool IsPlaceholderPage => SelectedNav is { IsGallery: false, IsSettings: false, IsTags: false, IsPlan: false, IsGuide: false, IsHome: false };
+    public bool IsPlaceholderPage => SelectedNav is { IsGallery: false, IsSettings: false, IsTags: false, IsBackup: false, IsGuide: false, IsHome: false };
 
     public bool IsTagsPage => SelectedNav?.IsTags == true;
 
@@ -378,7 +377,6 @@ public sealed partial class ShellViewModel : ObservableObject
             _commonView.SortBy, _commonView.SortDescending,
             _readerOptions.Spread, _readerOptions.RightToLeft, _readerOptions.CoverAlone, _playerVolume,
             InboxPreview: IsInboxPreview, AllowPermanentDelete: AllowPermanentDelete,
-            InboxMoveImmediately: InboxMoveImmediately, ConfirmImmediateMove: ConfirmImmediateMove,
             BackupDeleteAfterDays: BackupDeleteAfterDays, BackupPermanentDelete: BackupPermanentDelete,
             NamingTemplates: _keptNamingSettings.NamingTemplates, ClickToPreview: ClickToPreview,
             CustomNamingRules: _keptNamingSettings.CustomNamingRules,
@@ -388,7 +386,7 @@ public sealed partial class ShellViewModel : ObservableObject
             SidebarItems: _keptSidebarItems, LibraryItems: null,
             PendingRescans: _pendingRescans.Count > 0 ? [.. _pendingRescans] : null, GroupDisplay: _commonView.GroupDisplay,
             MediaViews: _mediaViews.Count > 0 ? new(_mediaViews) : null, ShowWorkInfo: ShowWorkInfoOnOpen,
-            Tabs: tabs, ActiveTab: activeTab));
+            Tabs: tabs, ActiveTab: activeTab, AiTagOnRegister: AiTagOnRegister));
     }
 
     // ---- 並べ替え（§5.3） ----
@@ -596,7 +594,7 @@ public sealed partial class ShellViewModel : ObservableObject
         OnPropertyChanged(nameof(IsInboxPage));
         OnPropertyChanged(nameof(ShowInboxPreview));
         OnPropertyChanged(nameof(ShowDetailPane));
-        OnPropertyChanged(nameof(IsPlanPage));
+        OnPropertyChanged(nameof(IsBackupPage));
         OnPropertyChanged(nameof(IsGuidePage));
         OnPropertyChanged(nameof(IsHomePage));
         OnPropertyChanged(nameof(IsHomeWelcome));
@@ -610,9 +608,8 @@ public sealed partial class ShellViewModel : ObservableObject
             _ = LoadExcludedAsync();
             _ = LoadBackupsAsync();
         }
-        if (value.IsPlan)
+        if (value.IsBackup)
         {
-            _ = RefreshPlanAsync();
             _ = LoadInterruptedAsync();
             _ = LoadBackupsAsync();
         }
@@ -963,15 +960,16 @@ public sealed partial class ShellViewModel : ObservableObject
         SelectNextInInbox(next);
     }
 
-    private (IReadOnlyList<RootStatus>, IReadOnlyList<WorkSummary>, FolderPolicyResolver, IReadOnlyList<TagInfo>, IReadOnlyList<MovePreset>,
-        IReadOnlyList<FolderFormat>) LoadSnapshot() =>
-        (_library.GetRoots(), _library.ListWorks(), _library.GetFolderPolicies(), _library.GetTagInfos(), _library.GetMovePresets(),
-            _library.GetFolderFormats());
+    private (IReadOnlyList<RootStatus>, IReadOnlyList<WorkSummary>, FolderPolicyResolver, IReadOnlyList<TagInfo>,
+        IReadOnlyList<FolderFormat>) LoadSnapshot()
+    {
+        _library.ClearPlannedMoves(); // v0.79.0: 移動の計画はやめたので、前の版で積んだ作品は受信箱に戻す
+        return (_library.GetRoots(), _library.ListWorks(), _library.GetFolderPolicies(), _library.GetTagInfos(), _library.GetFolderFormats());
+    }
 
     private void Apply((IReadOnlyList<RootStatus> Roots, IReadOnlyList<WorkSummary> Works, FolderPolicyResolver Policies, IReadOnlyList<TagInfo> Tags,
-        IReadOnlyList<MovePreset> Presets, IReadOnlyList<FolderFormat> Formats) data)
+        IReadOnlyList<FolderFormat> Formats) data)
     {
-        _presets = data.Presets;
         FolderFormatList = data.Formats;
         _roots = data.Roots;
         RefreshMediaRows(); // 対象フォルダーの表示はルートの名前を使う
@@ -997,10 +995,8 @@ public sealed partial class ShellViewModel : ObservableObject
         OnPropertyChanged(nameof(HasNoRoots));
         RefreshTagFilters();
         RefreshExtensionFilters();
-        BuildPresetRows();
+        BuildDestinations(); // v0.79.0: 受信箱の入れる先（ルートの名前・フォルダーの扱いを使う）
         ApplyFilter();
-        if (IsPlanPage)
-            _ = RefreshPlanAsync();
         if (IsHomePage)
             _ = RefreshHomeAsync();
     }
@@ -1341,6 +1337,8 @@ public sealed partial class ShellViewModel : ObservableObject
             var only = _scanOnly;
             _scanOnly = null;
             var roots = (await Task.Run(_library.GetRoots, cancellationToken)).Where(r => only is null || only.Contains(r.Root.Id)).ToList();
+            // v0.79.0: 走査の前からあった作品（新しく登録した作品だけに AI のタグを付けるため。一覧を読む前の走査でも DB から数える）
+            var before = AiTagOnRegister ? await Task.Run(() => _library.ListWorks().Select(w => w.Id).ToHashSet(), cancellationToken) : null;
             int works = 0, added = 0, missing = 0, issues = 0, skipped = 0, backup = 0;
             foreach (var root in roots)
             {
@@ -1374,6 +1372,8 @@ public sealed partial class ShellViewModel : ObservableObject
                 + (skipped > 0 ? $"・未接続のルート {skipped} 件は保留" : "")
                 + (backup > 0 ? $"・新しいファイル {backup:N0} 件をバックアップへ写す予定に積みました" : "");
             await ProcessBackupsAsync();
+            if (before is not null && added > 0)
+                _registeredAiTagging = TagRegisteredWithAiAsync(before); // 裏で付ける（走査は待たない。進み具合は AI のタグの欄）
         }
         catch (OperationCanceledException)
         {
@@ -1567,7 +1567,8 @@ public sealed partial class ShellViewModel : ObservableObject
             details = [.. ready.SelectMany(p => p.Plan.Paths), .. skipped.Select(p => $"（移動しない）{p.Row.Title}: {p.Plan.Error}")];
         }
         message += "元に戻すときは、ごみ箱から復元してください。";
-        if (!_dialogs.Confirm("ごみ箱へ移動", message, details, "ごみ箱へ移動"))
+        // v0.79.0（2026-11-06 ユーザー決定「即時反映」）: 受信箱ではごみ箱へ確認なしで移す（ごみ箱から戻せる）
+        if (!IsInboxPage && !_dialogs.Confirm("ごみ箱へ移動", message, details, "ごみ箱へ移動"))
             return;
 
         var results = await Task.Run(() => ready.Select(p => (p.Row, Error: _library.Delete(p.Row.Work, p.Plan))).ToList());

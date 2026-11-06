@@ -565,6 +565,38 @@ public sealed class AiTagTests : IDisposable
         public RawImage? GetThumbnail(string fullPath, int size, bool iconOnly) => new(8, 8, new byte[8 * 8 * 4]);
     }
 
+
+    /// <summary>v0.79.0（2026-11-06 ユーザー希望）: 設定を入れると、走査で新しく登録した画像だけに AI のタグを付ける。切っていれば付けない。</summary>
+    [Fact]
+    public async Task AiTagOnRegister_TagsOnlyNewlyRegisteredImages_WhenTheSettingIsOn()
+    {
+        var tagger = new FakeTagger();
+        var shell = Shell(tagger);
+        var root = _library.GetRoots().Single().CurrentPath!;
+        var picture = Directory.GetFiles(root, "*.png", SearchOption.AllDirectories).First();
+
+        // 切っているとき: 新しい画像があっても付けない
+        File.Copy(picture, Path.Combine(Path.GetDirectoryName(picture)!, "新しい画像1.png"));
+        await shell.ScanAllCommand.ExecuteAsync(null);
+        await shell.RegisteredAiTagging;
+        Assert.Empty(tagger.Seen);
+
+        shell.AiTagOnRegister = true;
+        var added = Path.Combine(Path.GetDirectoryName(picture)!, "新しい画像2.png");
+        File.Copy(picture, added);
+        await shell.ScanAllCommand.ExecuteAsync(null);
+        await shell.RegisteredAiTagging;
+
+        Assert.Equal([added], tagger.Seen); // 前からあった作品（新しい画像1 を含む）は読まない
+        var work = _library.ListWorks().Single(w => w.SourcePath.EndsWith("新しい画像2.png", StringComparison.Ordinal));
+        Assert.Contains("長い髪", work.Tags);
+        Assert.Contains("登録した 1 件に AI のタグを", shell.StatusText);
+
+        // 新しい作品がない走査では動かない
+        await shell.ScanAllCommand.ExecuteAsync(null);
+        await shell.RegisteredAiTagging;
+        Assert.Single(tagger.Seen);
+    }
     private sealed class FakeTagger : IImageTagger
     {
         public List<string> Seen { get; } = [];

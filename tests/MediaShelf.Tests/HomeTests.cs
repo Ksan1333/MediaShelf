@@ -151,12 +151,16 @@ public sealed class HomeTests : IDisposable
         var items = Shell().NavItems;
         Assert.DoesNotContain(items, n => n.Label == "棚");
         Assert.DoesNotContain(items, n => n.Section == n.Label);
-        // v0.66.0: 左の一覧の仕分けは 受信箱 と 整理 の 2 つ（要確認はその中のタブ）。v0.69.0: 一括命名はなくし、フォルダーはホームの下（見出しなし）
+        // v0.79.0（2026-11-06 ユーザー指定）: [ホーム、フォルダー、受信箱、バックアップ] ライブラリ[すべて、メディア…] コレクション[タグ] アプリ[ガイド、設定]。
+        // 見出し「仕分け」と整理の画面はなくした（要確認は受信箱の中のタブ）
         var shell = Shell();
-        Assert.Equal(["受信箱", "整理"], shell.NavView.Cast<NavItem>().Where(n => n.Section == "仕分け").Select(n => n.Label));
-        Assert.Equal(["ホーム", "フォルダー"], shell.NavView.Cast<NavItem>().Where(n => n.Section == "").Select(n => n.Label));
-        Assert.Equal("すべて", shell.NavView.Cast<NavItem>().First(n => n.Section == "ライブラリ").Label);
-        Assert.Equal(["受信箱", "要確認", "整理"], items.Where(n => n.Section == "仕分け").Select(n => n.Label));
+        var shown = shell.NavView.Cast<NavItem>().ToList();
+        Assert.Equal(["ホーム", "フォルダー", "受信箱", "バックアップ"], shown.Where(n => n.Section == "").Select(n => n.Label));
+        Assert.Equal("すべて", shown.First(n => n.Section == "ライブラリ").Label);
+        Assert.Equal(["タグ"], shown.Where(n => n.Section == "コレクション").Select(n => n.Label));
+        Assert.Equal(["ガイド", "設定"], shown.Where(n => n.Section == "アプリ").Select(n => n.Label));
+        Assert.Equal(["", "ライブラリ", "コレクション", "アプリ"], shown.Select(n => n.Section).Distinct());
+        Assert.DoesNotContain(items, n => n.Section == "仕分け" || n.Label == "整理");
         Assert.DoesNotContain(items, n => n.Label == "一括命名");
         return Task.CompletedTask;
     });
@@ -182,10 +186,10 @@ public sealed class HomeTests : IDisposable
         shell.SidebarNav = Nav("受信箱"); // 同じ持ち主: タブはそのまま
         Assert.Equal("要確認", shell.SelectedNav.Label);
 
-        shell.SidebarNav = Nav("整理");
-        Assert.True(shell.IsPlanPage);
-        Assert.False(shell.HasPageTabs); // v0.69.0: 一括命名をなくしたので、整理にはタブがない
-        Assert.Same(Nav("整理"), shell.SidebarNav);
+        shell.SidebarNav = Nav("バックアップ");
+        Assert.True(shell.IsBackupPage);
+        Assert.False(shell.HasPageTabs); // v0.79.0: 整理の画面はなくし、バックアップの画面にした（タブはない）
+        Assert.Same(Nav("バックアップ"), shell.SidebarNav);
 
         shell.SidebarNav = Nav("すべて");
         Assert.False(shell.HasPageTabs);
@@ -343,7 +347,7 @@ public sealed class HomeTests : IDisposable
         var guide = GuideDocument.Load(null);
         Assert.Equal(["はじめる", "見る", "整理する", "守る"], guide.Select(c => c.Section).Distinct());
         Assert.All(guide, c => Assert.NotEqual("", c.Section));
-        Assert.Equal(["受信箱", "整理の画面"], guide.Where(c => c.Section == "整理する").Select(c => c.Title));
+        Assert.Equal(["受信箱"], guide.Where(c => c.Section == "整理する").Select(c => c.Title));
         // 部ごとに続けて並ぶ（見出しが 2 回出ない）
         Assert.Equal(guide.Select(c => c.Section).Distinct().Count(), guide.Select((c, i) => i == 0 || guide[i - 1].Section != c.Section).Count(b => b));
     }
@@ -369,7 +373,7 @@ public sealed class HomeTests : IDisposable
         var chapters = GuideDocument.Load(null);
         var titles = chapters.Select(c => c.Title).ToList();
 
-        Assert.Equal(["はじめに", "フォルダーと名前", "作品のまとめ方とグループ", "開く", "受信箱", "整理の画面", "保管とバックアップ"], titles);
+        Assert.Equal(["はじめに", "フォルダーと名前", "作品のまとめ方とグループ", "開く", "受信箱", "保管とバックアップ"], titles);
         Assert.DoesNotContain(chapters.SelectMany(c => c.Blocks), b => b.Text.Contains("初期設定", StringComparison.Ordinal));
         Assert.DoesNotContain(chapters.SelectMany(c => c.Blocks), b => b.Text.Contains("一括命名", StringComparison.Ordinal)
             || b.Text.Contains("サイドバーの項目", StringComparison.Ordinal) || b.Text.Contains("見出しを畳んで", StringComparison.Ordinal));

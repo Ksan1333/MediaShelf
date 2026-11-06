@@ -19,12 +19,10 @@ public sealed class ExcludedRow(ExcludedWork excluded, string rootName)
     public string DateText => Excluded.ExcludedAtUtc.ToLocalTime().ToString("yyyy/MM/dd HH:mm");
 }
 
-// P3-3: 受信箱の R（年齢区分）・1 件ずつ大きく見るプレビュー、完全削除（設定で許可したときだけ）、
-// 「ライブラリから解除」（ファイルは残す）、整理の画面の計画の行から作者・サークルを入れる（2026-10-29 ユーザー決定: a）。
+// P3-3: 受信箱の 1 件ずつ大きく見るプレビュー、完全削除（設定で許可したときだけ）、
+// 「ライブラリから解除」（ファイルは残す）。v0.79.0 で受信箱の年齢区分（R）と、計画の行の作者の入力はなくした。
 public sealed partial class ShellViewModel
 {
-    private static readonly string[] AgeOptions = ["フォルダーに従う", "未分類", "一般", "R15", "R18"];
-    private static readonly string?[] AgeValues = ["inherit", "unrated", "general", "r15", "r18"];
 
     /// <summary>受信箱: 選んだ作品を右に大きく出す（1 件ずつ確認する表示）。</summary>
     [ObservableProperty]
@@ -56,23 +54,6 @@ public sealed partial class ShellViewModel
 
     [RelayCommand]
     private void ToggleInboxPreview() => IsInboxPreview = !IsInboxPreview;
-
-    /// <summary>受信箱の R: 年齢区分を選んで付ける（複数選択中はまとめて）。</summary>
-    [RelayCommand]
-    private async Task ChooseAgeRatingAsync()
-    {
-        var targets = TargetsOf(null);
-        if (targets.Count == 0)
-            return;
-        var first = targets[0].Work;
-        var current = !first.AgeRatingIsManual ? AgeOptions[0] : AgeLabels.For(first.AgeRating);
-        var label = targets.Count > 1 ? $"{targets.Count:N0} 件" : $"「{targets[0].Title}」";
-        var choice = _dialogs.Choose($"{label}の年齢区分", "選んだ年齢区分は再走査でも消えません。「フォルダーに従う」で、フォルダーの既定に戻します。",
-            AgeOptions, AgeOptions.Contains(current) ? current : AgeOptions[0], "決定");
-        if (choice is null)
-            return;
-        await SetWorkAgeRatingAsync(AgeValues[Array.IndexOf(AgeOptions, choice)]);
-    }
 
     /// <summary>
     /// 右クリックの「完全に削除…」（Shift+Delete）。設定で許可したときだけ使える。ごみ箱を通さないので元に戻せない。
@@ -169,49 +150,5 @@ public sealed partial class ShellViewModel
             ExcludedWorks.Add(new ExcludedRow(excluded, _roots.FirstOrDefault(r => r.Root.Id == excluded.RootId)?.Root.DisplayName ?? "?"));
         OnPropertyChanged(nameof(HasExcludedWorks));
         OnPropertyChanged(nameof(HasNoExcludedWorks));
-    }
-
-    /// <summary>
-    /// 整理の画面の計画の行「作者を入力…」: 「作者 (サークル)」の形で入れる（F-A のフォルダー名と同じ）。
-    /// 入れた値は再走査でも消えない。入れたあと計画を作り直す。
-    /// </summary>
-    [RelayCommand]
-    private async Task EditAuthorAsync(PlanRow? row)
-    {
-        if (row is null)
-            return;
-        var work = row.Work;
-        var author = work.FirstFact(NameFields.Author)?.Trim() ?? "";
-        var circle = work.FirstFact(NameFields.Circle)?.Trim() ?? "";
-        var initial = (author, circle) switch
-        {
-            ({ Length: > 0 }, { Length: > 0 }) => $"{author} ({circle})",
-            ({ Length: > 0 }, _) => author,
-            (_, { Length: > 0 }) => circle,
-            _ => "",
-        };
-        var suggestions = _allWorks
-            .Select(w => LibraryService.SubfolderName(w, SubfolderRule.Author))
-            .OfType<string>()
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .Order(NaturalStringComparer.Instance)
-            .ToList();
-        var text = _dialogs.PromptText($"「{row.Title}」の作者・サークル",
-            "「作者 (サークル)」の形で入力します（サークルがなければ作者だけ）。移動先のフォルダー名になります。入れた値は再走査でも消えません。",
-            initial, "決定", suggestions, input =>
-            {
-                var (a, c) = LibraryService.ParseAuthorText(input);
-                if (a.Length == 0 && c is null)
-                    return "作者かサークルを入力してください";
-                var name = c is null ? a : $"{a} ({c})";
-                return Organizing.WorkFileOperations.ValidateName(name) is { } error ? $"フォルダー名に使えません: {error}" : null;
-            });
-        if (text is null)
-            return;
-        var (newAuthor, newCircle) = LibraryService.ParseAuthorText(text);
-        await Task.Run(() => _library.SetAuthor(work, newAuthor, newCircle));
-        StatusText = $"「{row.Title}」の作者・サークルを「{text.Trim()}」にしました";
-        await RefreshWorksAsync(new HashSet<string> { work.Id });
-        await RefreshPlanAsync();
     }
 }

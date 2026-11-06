@@ -11,7 +11,7 @@ using MediaShelf.Scanning;
 
 namespace MediaShelf.Tests;
 
-/// <summary>受信箱（§5.10。P3-1）: フォルダー設定で受信箱にしたフォルダーの未確認の作品を、残す・ごみ箱へ・次へで仕分ける。</summary>
+/// <summary>受信箱（§5.10。P3-1）: フォルダー設定で受信箱にしたフォルダーの未確認の作品（v0.79.0 から入れる先・ごみ箱へで仕分ける）。</summary>
 public sealed class InboxTests : IDisposable
 {
     private readonly TempDirectory _temp = new();
@@ -73,24 +73,16 @@ public sealed class InboxTests : IDisposable
     }
 
     [Fact]
-    public async Task Keep_MarksReviewed_WithoutTouchingFiles_SelectsTheNext_AndCanBeUndone()
+    public async Task KeptInOlderVersions_StayOutOfTheInbox_AndCanBeReturned()
     {
         MakeInbox("40_voice");
         var shell = Shell();
         ShowInbox(shell);
-        var files = Directory.GetFiles(_temp.Combine("E"), "*", SearchOption.AllDirectories).Order().ToList();
         var first = shell.Works[0];
-        var second = shell.Works[1];
-        shell.SelectCommand.Execute(first);
-
-        await shell.KeepCommand.ExecuteAsync(null);
-
+        // v0.78.0 までの「残す」（確認済みの印）。v0.79.0 で残すはなくしたが、前の印はそのまま
+        _library.SetReviewed([first.Work], DateTime.UtcNow);
+        await shell.ReloadAsync();
         Assert.DoesNotContain(shell.Works, w => w.Work.Id == first.Work.Id);
-        Assert.Equal(second.Work.Id, ((WorkRow)shell.SelectedItem!).Work.Id); // 同じ位置の次の作品を選ぶ
-        Assert.Contains("確認済み", shell.StatusText);
-        Assert.Equal(files, Directory.GetFiles(_temp.Combine("E"), "*", SearchOption.AllDirectories).Order()); // ファイルは動かさない
-        var reviewed = _library.ListWorks().Single(w => w.Id == first.Work.Id);
-        Assert.NotNull(reviewed.ReviewedAt);
 
         // 再走査しても確認済みのまま
         _library.ScanRoot(_library.GetRoots().Single());
@@ -104,21 +96,6 @@ public sealed class InboxTests : IDisposable
         await shell.ReturnToInboxCommand.ExecuteAsync(back);
         ShowInbox(shell);
         Assert.Contains(shell.Works, w => w.Work.Id == first.Work.Id);
-    }
-
-    [Fact]
-    public async Task Keep_WithMultipleSelected_KeepsThemAll_AndEmptiesTheInbox()
-    {
-        MakeInbox("40_voice");
-        var shell = Shell();
-        ShowInbox(shell);
-        shell.SelectAllCommand.Execute(null);
-
-        await shell.KeepCommand.ExecuteAsync(shell.Works[0]);
-
-        Assert.Empty(shell.Works);
-        Assert.Contains("4 件", shell.StatusText);
-        Assert.Equal("受信箱は空です。新しく増えた作品はすべて確認しました。", shell.EmptyMessage);
     }
 
     [Fact]
@@ -136,21 +113,6 @@ public sealed class InboxTests : IDisposable
         Assert.NotEmpty(_recycleBin.Recycled);
         Assert.DoesNotContain(shell.Works, w => w.Work.Id == first.Work.Id);
         Assert.Equal(second.Work.Id, ((WorkRow)shell.SelectedItem!).Work.Id);
-    }
-
-    [Fact]
-    public void SkipToNext_SelectsTheNextWork_AndStopsAtTheEnd()
-    {
-        MakeInbox("40_voice");
-        var shell = Shell();
-        ShowInbox(shell);
-        shell.SelectCommand.Execute(shell.Works[^2]);
-
-        shell.SkipToNextCommand.Execute(null);
-        Assert.Same(shell.Works[^1], shell.SelectedItem);
-        shell.SkipToNextCommand.Execute(null);
-        Assert.Same(shell.Works[^1], shell.SelectedItem);
-        Assert.Equal("受信箱の最後の作品です", shell.StatusText);
     }
 
     [Fact]

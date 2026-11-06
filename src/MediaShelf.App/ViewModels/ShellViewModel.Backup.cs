@@ -104,6 +104,9 @@ public sealed partial class ShellViewModel
 
     public bool HasNoBackupWork => !HasBackupWork;
 
+    /// <summary>バックアップの画面（v0.79.0。前の整理の画面のバックアップと中断した操作）。</summary>
+    public bool IsBackupPage => SelectedNav?.IsBackup == true;
+
     /// <summary>設定の画面・整理の画面を開いたときに読む。</summary>
     private async Task LoadBackupsAsync()
     {
@@ -211,7 +214,7 @@ public sealed partial class ShellViewModel
         {
             _backupRunning = false;
         }
-        if (IsPlanPage || IsSettingsPage)
+        if (IsBackupPage || IsSettingsPage)
             await LoadBackupsAsync();
     }
 
@@ -315,7 +318,7 @@ public sealed partial class ShellViewModel
         {
             _backupRunning = false;
         }
-        if (IsPlanPage || IsSettingsPage)
+        if (IsBackupPage || IsSettingsPage)
             await LoadBackupsAsync();
     }
 

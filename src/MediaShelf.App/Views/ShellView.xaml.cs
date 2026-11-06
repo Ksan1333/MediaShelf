@@ -180,20 +180,11 @@ public partial class ShellView : UserControl
         }
         var folder = shell.IsFolderMode;
         var inbox = shell.IsInboxPage && !typing && shell.SelectedWork is not null;
-        // 受信箱の 1〜9（テンキーも）: 移動先プリセットで移動の計画に積む（P3-2）。Shift＋番号ですぐ移す（P4-1。設定で逆にできる）
-        if (inbox && Keyboard.Modifiers is ModifierKeys.None or ModifierKeys.Shift && PresetNumber(key) is { } number)
-        {
-            e.Handled = true;
-            shell.PresetKey(number, Keyboard.Modifiers == ModifierKeys.Shift);
-            return;
-        }
         ICommand? command = (Keyboard.Modifiers, key) switch
         {
-            // 受信箱（§5.10）: K 残す・→ 次へ・T タグ・R 年齢区分（Del ごみ箱へは下の共通の操作。Shift+Delete の完全削除は設定で許可したときだけ）
-            (ModifierKeys.None, Key.K) when inbox => shell.KeepCommand,
-            (ModifierKeys.None, Key.Right) when inbox => shell.SkipToNextCommand,
+            // 受信箱（§5.10）: T タグ（Del ごみ箱へは下の共通の操作。Shift+Delete の完全削除は設定で許可したときだけ）。
+            // v0.79.0: K 残す・→ 次へ・R 年齢区分・1〜9 の移動先はなくした（入れる先はボタンか右クリックで選ぶ。番号は付けない）
             (ModifierKeys.None, Key.T) when inbox => shell.EditTagsCommand,
-            (ModifierKeys.None, Key.R) when inbox => shell.ChooseAgeRatingCommand,
             (ModifierKeys.Alt, Key.Left) when folder => shell.GoBackCommand,
             (ModifierKeys.Alt, Key.Right) when folder => shell.GoForwardCommand,
             (ModifierKeys.Alt, Key.Up) when folder => shell.GoUpCommand,
@@ -213,12 +204,19 @@ public partial class ShellView : UserControl
         command.Execute(null);
     }
 
-    private static int? PresetNumber(Key key) => key switch
+    /// <summary>「入れる先」のメニューを開いたとき: 中のフォルダーを裏で読む（v0.79.0）。</summary>
+    private void DestinationSubmenuOpened(object sender, RoutedEventArgs e)
     {
-        >= Key.D1 and <= Key.D9 => key - Key.D0,
-        >= Key.NumPad1 and <= Key.NumPad9 => key - Key.NumPad0,
-        _ => null,
-    };
+        if (e.OriginalSource is MenuItem item)
+            ShellViewModel.OpenDestinationSubmenu(item);
+    }
+
+    /// <summary>受信箱の帯の入れる先のボタンの右クリック: 中のフォルダーを選ぶメニューを、その入れる先で開く。</summary>
+    private void DestinationButtonContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: MoveDestination destination })
+            ShellViewModel.LoadDestination(destination);
+    }
 
     /// <summary>
     /// ビューアのキー操作。←/→ は綴じ方向に合わせて送る（右綴じでは ← が次）、Ctrl+←/→ は前後の巻。

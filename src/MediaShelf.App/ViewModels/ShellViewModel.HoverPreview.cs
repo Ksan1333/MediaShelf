@@ -15,7 +15,7 @@ public sealed partial class ShellViewModel
     public partial HoverPreviewViewModel? HoverPreview { get; private set; }
 
     /// <summary>マウスを乗せただけで小さいビューアを出す画面か（整理の画面）。</summary>
-    public bool IsHoverPreviewPage => IsInboxPage || IsPlanPage || SelectedNav?.Label == "要確認";
+    public bool IsHoverPreviewPage => IsInboxPage || SelectedNav?.Label == "要確認";
 
     /// <summary>出している小さいビューアをこの画面で出したままにできるか（整理の画面か、一覧で単クリックで出したとき）。</summary>
     public bool CanKeepHoverPreview => IsHoverPreviewPage || (ClickToPreview && IsGalleryPage);

@@ -39,22 +39,15 @@ public static class SnapshotScenario
                 if (options.Page == "設定") // v0.61.0: 設定の「受信箱にするフォルダー」の見本
                     library.SetFolderSetting(new FolderSetting(added.Root.Id, "70_youtube", FolderHandling.Inbox, null));
                 // 受信箱の見本（§5.10）: 受信箱の画面を描くときだけ、YouTube と動画のフォルダーを受信箱にする
-                if (options.Page is "受信箱" or "整理")
+                if (options.Page is "受信箱" or "バックアップ")
                 {
-                    library.SetFolderSetting(new FolderSetting(added.Root.Id, "70_youtube", FolderHandling.Inbox, null));
-                    library.SetFolderSetting(new FolderSetting(added.Root.Id, "10_video", FolderHandling.Inbox, null));
-                    // 移動先プリセットの見本（§5.10。P3-2）
-                    var anime = library.AddMovePreset(added.Root.Id, "20_anime", "アニメ", SubfolderRule.None)!;
-                    var manga = library.AddMovePreset(added.Root.Id, "30_manga", "マンガ・作者", SubfolderRule.Author)!;
-                    var youtube = library.AddMovePreset(added.Root.Id, @"70_youtube\27 旅行", "YouTube 旅行", SubfolderRule.None)!;
-                    if (options.Page == "整理")
+                    if (options.Page == "受信箱")
                     {
-                        // 計画の見本: 移動できるもの（付属ファイルつき）と、作者が未入力で止まるもの
-                        var works = library.ListWorks();
-                        WorkSummary Find(string title) => works.First(w => w.Title.Contains(title, StringComparison.Ordinal));
-                        library.SetPlannedMove([Find("夜明けの記録")], anime);
-                        library.SetPlannedMove([Find("架空の品番作品")], manga);
-                        library.SetPlannedMove([Find("架空の弾幕")], youtube);
+                        library.SetFolderSetting(new FolderSetting(added.Root.Id, "70_youtube", FolderHandling.Inbox, null));
+                        library.SetFolderSetting(new FolderSetting(added.Root.Id, "10_video", FolderHandling.Inbox, null));
+                    }
+                    if (options.Page == "バックアップ")
+                    {
                         // 中断した操作の見本（P4-1）: 別ドライブへのコピーの途中で止まり、途中のコピーが残っている
                         var from = Path.Combine(root, @"70_youtube\27 旅行\20240105 - 架空の旅行記 [abcDEF12345].mp4");
                         var to = Path.Combine(root, @"20_anime\20240105 - 架空の旅行記 [abcDEF12345].mp4");
@@ -82,18 +75,12 @@ public static class SnapshotScenario
                 }
                 // 表記の違う「SF」を「ジャンル:SF」に統合した見本（別名が残る）
                 library.MergeTag(library.GetTagInfos().Single(t => t.Name == "SF"), "ジャンル:SF");
-                // タグで整理する規則の見本（v0.41.0）
-                if (options.Page == "整理")
-                {
-                    var presets = library.GetMovePresets();
-                    library.SetTagMoveRule("ジャンル:ほのぼの", presets.Single(p => p.Name == "アニメ"));
-                    library.SetTagMoveRule("ジャンル:SF", presets.Single(p => p.Name == "マンガ・作者"));
-                }
+
                 // 「ライブラリから解除」の見本（§5.13。P3-3）: 壊れた ZIP を一覧から外す（ファイルは残す）
                 if (options.Page == "設定")
                     library.ExcludeWorks(library.ListWorks().Where(w => w.SourcePath.EndsWith("壊れた.zip", StringComparison.Ordinal)).ToList());
                 // バックアップ連動の見本（§5.12。P4-2）: 架空ライブラリの写しを一時フォルダーに作り、バックアップ先にする
-                if (options.Page is "設定" or "整理")
+                if (options.Page is "設定" or "バックアップ")
                 {
                     var backup = Path.Combine(temp, "backup", Path.GetFileName(root));
                     CopyTree(root, backup);
@@ -107,7 +94,7 @@ public static class SnapshotScenario
                         if (library.SetBackupPair(added.Root, "10_video", videoBackup) is { } videoError)
                             throw new InvalidOperationException(videoError);
                     }
-                    if (options.Page == "整理")
+                    if (options.Page == "バックアップ")
                     {
                         // 名前の変更を 2 件: 1 件はバックアップ側でも同じにでき、1 件はバックアップ側に同じ名前があるので止める（上書きしない）
                         void Rename(string title, string name)
@@ -209,7 +196,7 @@ public static class SnapshotScenario
                 "rename-error" => new SnapshotDialogs("ABC-123 架空の品番作品 (1)"), // 同じフォルダーにある名前（上書きしない）
                 "delete" or "tags" or "game-exe" or "zip-extract" or "practice" or "practice-structure" or "practice-keep" or "plan-practice" or "media" or "media-builtin" or "media-folders" or "media-grouping" or "media-video" or "ai-prompt" => new SnapshotDialogs(null),
                 "practice-done" => new SnapshotDialogs(null) { PreparePractice = PracticeAllSteps }, // 受信箱の練習を 4 段とも済ませた見本（v0.43.0。v0.45.0 から章ごと）
-                "plan-practice-stopped" => new SnapshotDialogs(null) { PreparePlanPractice = p => { foreach (var key in new[] { 1, 2, 3 }) p.PlanCommand.Execute(key); } }, // 3 件を積み、1 件が止められた見本
+                "plan-practice-stopped" => new SnapshotDialogs(null) { PreparePlanPractice = p => { p.MoveCommand.Execute(p.Presets[0]); p.MoveCommand.Execute(p.Presets[1]); p.MoveCommand.Execute(p.Presets[2]); } }, // 2 件を移し、1 件が同じ名前で止まった見本
                 "plan-practice-done" => new SnapshotDialogs(null) { PreparePlanPractice = PlanPracticeAllSteps }, // 整理の練習を 3 段とも済ませた見本（v0.45.0）
                 "open-practice" or "grouping-practice" or "backup-sync" => new SnapshotDialogs(null),
                 // v0.75.0: まとめ方の練習で、番号・拡張子・形式を付けて「いちばん上のフォルダー」で並べた見本
@@ -277,9 +264,9 @@ public static class SnapshotScenario
                     shell.CheckExtension(extension); // v0.56.0: 拡張子の絞り込み
                 if (shell.IsInboxPage && shell.Works.Count > 0)
                     shell.SelectCommand.Execute(shell.Works[0]); // 受信箱は 1 件ずつ仕分けるので、最初の作品を選んだ状態
-                if (shell.IsPlanPage)
+                if (shell.IsBackupPage)
                 {
-                    shell.LoadPlan();
+                    shell.LoadInterrupted();
                     shell.LoadBackups();
                 }
             }
@@ -506,13 +493,13 @@ public static class SnapshotScenario
         p.CommitRenameCommand.Execute(null);
     }
 
-    /// <summary>整理の練習の 3 段を順に行う（v0.45.0）: 3 件を計画に積む → 止められた行を外す → 実行。</summary>
+    /// <summary>入れる先の練習の 3 段を順に行う（v0.79.0）: 2 件を移す → 同じ名前で止まる → ごみ箱へ。</summary>
     public static void PlanPracticeAllSteps(PlanPracticeViewModel p)
     {
-        foreach (var key in new[] { 1, 2, 3 })
-            p.PlanCommand.Execute(key);
-        p.RemoveCommand.Execute(p.Planned.First(i => i.HasError));
-        p.ExecuteCommand.Execute(null);
+        p.MoveCommand.Execute(p.Presets[0]);
+        p.MoveCommand.Execute(p.Presets[1]);
+        p.MoveCommand.Execute(p.Presets[2]);
+        p.DeleteCommand.Execute(null);
     }
 
     /// <summary>開く練習の 5 段を順に行う（v0.49.0）: 動画を進める → 閉じて続きから → 音声の 2 曲目 → マンガの 5 ページ目にしおり → 起動の確認。</summary>
@@ -563,7 +550,7 @@ public static class SnapshotScenario
             "media-video" => Run(shell.EditMediaCommand, shell.MediaRows.First(r => r.Name == "動画")), // v0.61.0（v0.69.0 で名前の形はなくした）
             // v0.56.0: AI 生成画像の生成の情報（架空のプロンプト。本物の画像は読まない）
             "ai-prompt" => ShowSampleAiPrompt(dialogs),
-            "plan-practice" or "plan-practice-stopped" or "plan-practice-done" => Run(shell.OpenPracticeCommand, "整理"),
+            "plan-practice" or "plan-practice-stopped" or "plan-practice-done" => Run(shell.OpenPracticeCommand, "入れる先"),
             "open-practice" or "open-practice-video" or "open-practice-audio" or "open-practice-manga" or "open-practice-game" or "open-practice-done" => Run(shell.OpenPracticeCommand, "開く"),
             "grouping-practice" or "grouping-practice-top" or "grouping-practice-menu" or "grouping-practice-cards" => Run(shell.OpenPracticeCommand, "まとめ方"),
             "backup-sync" => shell.SyncAllBackupsCommand.ExecuteAsync(null), // v0.75.0: 写し先を揃える確認（--page 整理 で写し先を作る）

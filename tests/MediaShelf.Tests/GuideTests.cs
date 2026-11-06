@@ -38,7 +38,7 @@ public sealed class GuideTests : IDisposable
     {
         var chapters = GuideDocument.Load(null);
 
-        Assert.True(chapters.Count >= 7); // v0.76.0: まとめ方とグループを 1 章にした
+        Assert.True(chapters.Count >= 6); // v0.76.0: まとめ方とグループを 1 章にした。v0.79.0: 整理の画面の章を受信箱へまとめた
         Assert.Equal("はじめに", chapters[0].Title);
         Assert.All(chapters, c => Assert.NotEmpty(c.Blocks));
         Assert.Contains(chapters, c => c.Blocks.Any(b => b.Kind == GuideBlockKind.Bad));
@@ -103,7 +103,7 @@ public sealed class GuideTests : IDisposable
         // 「作品のまとめ方」と「一覧のグループ」を 1 章で説明する（v0.76.0。2026-11-06 ユーザー希望で 3・4 章をまとめた）
         Assert.Contains(chapters, c => c.Title == "作品のまとめ方とグループ");
         // 練習のボタン（章ごとに別。v0.45.0。v0.75.0 でまとめ方とグループの練習を足した）
-        Assert.Equal(["構成", "まとめ方", "開く", "受信箱", "整理", "保管"], blocks.Where(b => b.Kind == GuideBlockKind.Practice).Select(b => b.Target));
+        Assert.Equal(["構成", "まとめ方", "開く", "受信箱", "入れる先", "保管"], blocks.Where(b => b.Kind == GuideBlockKind.Practice).Select(b => b.Target));
     }
 
     [Fact]

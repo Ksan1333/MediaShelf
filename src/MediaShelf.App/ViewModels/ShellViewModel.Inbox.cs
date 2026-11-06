@@ -4,29 +4,12 @@ using MediaShelf.Core.Platform;
 
 namespace MediaShelf.App.ViewModels;
 
-// 受信箱（§5.10。P3-1）。フォルダー設定で「受信箱」にしたフォルダーの、まだ確認していない作品を並べ、
-// 1 件ずつ 残す（K）・ごみ箱へ（Del）・次へ（→）と続けて仕分ける。
-// 「残す」は確認済みの印を付けるだけで、ファイルは動かさない（2026-10-29 ユーザー決定。フォルダーへの仕分けは P4 の移動で行う）。
+// 受信箱（§5.10。P3-1）。フォルダー設定で「受信箱」にしたフォルダーの、まだ確認していない作品を並べる。
+// v0.79.0（2026-11-06 ユーザー決定）: 「残す」「次へ」「年齢区分」はなくし、選んだ作品を「入れる先」（メディアに登録したフォルダー）へすぐ移すか、
+// ごみ箱へ移す（どちらも確認なしで一覧からすぐ外れる）。前の版で「残す」にした作品は、右クリックの「受信箱に戻す」で戻せる。
 public sealed partial class ShellViewModel
 {
     public bool IsInboxPage => SelectedNav?.IsInbox == true;
-
-    /// <summary>「残す」（K）: 確認済みにして受信箱から外し、次の作品を選ぶ。複数選択中は選択中の作品すべて。</summary>
-    [RelayCommand]
-    private async Task KeepAsync(WorkRow? row)
-    {
-        var targets = TargetsOf(row).Where(t => t.Work.IsInInbox).ToList();
-        if (targets.Count == 0)
-            return;
-        var next = FirstIndexOf(targets.Select(t => t.Work.Id).ToHashSet());
-        var works = targets.Select(t => t.Work).ToList();
-        await Task.Run(() => _library.SetReviewed(works, DateTime.UtcNow));
-        StatusText = targets.Count > 1
-            ? $"{targets.Count:N0} 件を確認済みにしました（ファイルはそのままです）"
-            : $"「{targets[0].Title}」を確認済みにしました（ファイルはそのままです）";
-        await RefreshWorksAsync(works.Select(w => w.Id).ToHashSet());
-        SelectNextInInbox(next);
-    }
 
     /// <summary>右クリックの「受信箱に戻す」: 確認済みの印を外す（受信箱のフォルダーの作品だけ）。</summary>
     [RelayCommand]
@@ -39,22 +22,6 @@ public sealed partial class ShellViewModel
         await Task.Run(() => _library.SetReviewed(works, null));
         StatusText = targets.Count > 1 ? $"{targets.Count:N0} 件を受信箱に戻しました" : $"「{targets[0].Title}」を受信箱に戻しました";
         await RefreshWorksAsync(works.Select(w => w.Id).ToHashSet());
-    }
-
-    /// <summary>「次へ」（→）: 今の作品はそのままにして、次の作品を選ぶ。</summary>
-    [RelayCommand]
-    private void SkipToNext()
-    {
-        var works = Works;
-        if (works.Count == 0)
-            return;
-        var index = SelectedItem is WorkRow current ? IndexOf(works, current) : -1;
-        if (index + 1 >= works.Count)
-        {
-            StatusText = "受信箱の最後の作品です";
-            return;
-        }
-        SelectedItem = works[index + 1];
     }
 
     /// <summary>「ごみ箱を開く」（§5.13）: エクスプローラーでごみ箱を出す。完全削除はユーザーがそこで行う。</summary>

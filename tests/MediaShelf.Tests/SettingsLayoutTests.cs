@@ -101,8 +101,8 @@ public sealed class SettingsLayoutTests : IDisposable
         var shell = Xaml("Views", "ShellView.xaml");
         int At(string heading) => shell.IndexOf($"<TextBlock Text=\"{heading}\" Style=\"{{StaticResource SettingsHeading}}\" />", StringComparison.Ordinal);
         Assert.True(At("メディア") > 0);
-        Assert.True(At("メディア") < At("受信箱と移動"));
-        Assert.True(At("受信箱と移動") < At("年齢区分とぼかし"));
+        Assert.True(At("メディア") < At("受信箱")); // v0.79.0: 「受信箱と移動」は「受信箱」に
+        Assert.True(At("受信箱") < At("年齢区分とぼかし"));
         Assert.Equal(-1, At("登録したフォルダー")); // v0.62.0: カードをなくした
         Assert.Equal(-1, At("翻訳（外国語のタイトル）"));
         Assert.Equal(-1, At("命名規則（一括命名）"));

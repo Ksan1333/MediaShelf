@@ -411,8 +411,8 @@ public sealed class GalleryViewTests : IDisposable
         shell.SelectedNav = shell.NavItems.Single(n => n.Label == "設定");
         Assert.Equal((false, true, false, false), (shell.IsGalleryPage, shell.IsSettingsPage, shell.IsPlaceholderPage, shell.ShowEmpty));
 
-        shell.SelectedNav = shell.NavItems.Single(n => n.IsPlan);
-        Assert.Equal((false, true, false), (shell.IsGalleryPage, shell.IsPlanPage, shell.IsPlaceholderPage));
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsBackup);
+        Assert.Equal((false, true, false), (shell.IsGalleryPage, shell.IsBackupPage, shell.IsPlaceholderPage));
 
         shell.SelectedNav = shell.NavItems.Single(n => n.IsGuide);
         Assert.Equal((false, true, false), (shell.IsGalleryPage, shell.IsGuidePage, shell.IsPlaceholderPage));
@@ -421,7 +421,7 @@ public sealed class GalleryViewTests : IDisposable
         shell.SelectedNav = shell.NavItems.Single(n => n.IsHome); // v0.57.0
         Assert.Equal((false, true, false), (shell.IsGalleryPage, shell.IsHomePage, shell.IsPlaceholderPage));
 
-        foreach (var nav in shell.NavItems.Where(n => !n.IsGallery && !n.IsSettings && !n.IsTags && !n.IsPlan && !n.IsGuide && !n.IsHome))
+        foreach (var nav in shell.NavItems.Where(n => !n.IsGallery && !n.IsSettings && !n.IsTags && !n.IsBackup && !n.IsGuide && !n.IsHome))
         {
             shell.SelectedNav = nav;
             Assert.True(shell.IsPlaceholderPage, nav.Label);
