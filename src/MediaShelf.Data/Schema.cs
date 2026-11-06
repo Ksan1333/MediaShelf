@@ -476,6 +476,15 @@ internal static class Schema
         DELETE FROM tag_move_rules WHERE substr(tag_key, 1, 3) = 'ai:';
         DROP TABLE ai_merge;
         """,
+
+        // v26: 移動先プリセット・移動の計画・タグの規則をなくす（v0.79.0 で使わなくなり、v0.81.0 で消す。2026-11-06 ユーザー「消したいです」）。
+        // 計画に積んだままの作品は列ごと消えるので受信箱に戻る（ファイルは動かさない）
+        """
+        DROP TABLE IF EXISTS tag_move_rules;
+        DROP TABLE IF EXISTS move_presets;
+        ALTER TABLE works DROP COLUMN planned_preset;
+        ALTER TABLE works DROP COLUMN planned_at;
+        """,
     ];
 
 }

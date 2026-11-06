@@ -61,9 +61,7 @@ public sealed class BackupTests : IDisposable
 
     private void MoveVideoTo20Anime()
     {
-        var preset = _library.AddMovePreset(_root.Id, "20_anime", "アニメ", SubfolderRule.None)!;
-        _library.SetPlannedMove([Work(VideoPath)], preset);
-        var result = _library.ExecuteMove(Work(VideoPath), _library.GetMovePresets(), _library.GetRoots());
+        var result = _library.MoveWorkTo(Work(VideoPath), _root.Id, "20_anime", _library.GetRoots());
         Assert.True(result.Succeeded, result.Error);
     }
 

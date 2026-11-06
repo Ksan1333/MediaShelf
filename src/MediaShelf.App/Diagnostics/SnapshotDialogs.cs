@@ -76,12 +76,12 @@ internal sealed class SnapshotDialogs(string? renameTo) : IDialogService
     }
 
     /// <summary>整理の練習の書き出しで、開く前に進めておく操作。</summary>
-    public Action<PlanPracticeViewModel>? PreparePlanPractice { get; init; }
+    public Action<DestinationPracticeViewModel>? PrepareDestinationPractice { get; init; }
 
-    public void ShowPlanPractice(PlanPracticeViewModel practice)
+    public void ShowDestinationPractice(DestinationPracticeViewModel practice)
     {
-        PreparePlanPractice?.Invoke(practice);
-        Captured = new PlanPracticeWindow(practice);
+        PrepareDestinationPractice?.Invoke(practice);
+        Captured = new DestinationPracticeWindow(practice);
     }
 
     /// <summary>開く練習（v0.49.0）の書き出しで、開く前に進めておく操作。</summary>

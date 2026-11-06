@@ -575,15 +575,15 @@ public sealed class AiTagTests : IDisposable
         var root = _library.GetRoots().Single().CurrentPath!;
         var picture = Directory.GetFiles(root, "*.png", SearchOption.AllDirectories).First();
 
-        Assert.True(shell.AiTagOnRegister); // v0.80.0: 既定は付ける（2026-11-06 ユーザー希望「最初から入れてほしい」）
-        shell.AiTagOnRegister = false;
+        Assert.True(shell.AiTagWhenRegistered); // v0.80.0: 既定は付ける（2026-11-06 ユーザー希望「最初から入れてほしい」）
+        shell.AiTagWhenRegistered = false;
         // 切っているとき: 新しい画像があっても付けない
         File.Copy(picture, Path.Combine(Path.GetDirectoryName(picture)!, "新しい画像1.png"));
         await shell.ScanAllCommand.ExecuteAsync(null);
         await shell.RegisteredAiTagging;
         Assert.Empty(tagger.Seen);
 
-        shell.AiTagOnRegister = true;
+        shell.AiTagWhenRegistered = true;
         var added = Path.Combine(Path.GetDirectoryName(picture)!, "新しい画像2.png");
         File.Copy(picture, added);
         await shell.ScanAllCommand.ExecuteAsync(null);
@@ -599,7 +599,7 @@ public sealed class AiTagTests : IDisposable
         await shell.RegisteredAiTagging;
         Assert.Single(tagger.Seen);
     }
-    /// <summary>v0.80.0: 登録したときの AI のタグは既定で付ける。v0.79.0 で保存した「切」（AiTagOnRegister）は引き継がない。</summary>
+    /// <summary>v0.80.0: 登録したときの AI のタグは既定で付ける。v0.79.0 で保存した「切」（AiTagWhenRegistered）は引き継がない。</summary>
     [Fact]
     public void AiTagWhenRegistered_IsOnByDefault_AndIgnoresTheOffSavedByV079()
     {
@@ -607,7 +607,7 @@ public sealed class AiTagTests : IDisposable
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         try
         {
-            File.WriteAllText(path, "{\"AiTagOnRegister\": false}");
+            File.WriteAllText(path, "{\"AiTagOnRegister\": false, \"InboxMoveImmediately\": true}");
             Assert.True(new ViewSettingsStore(path).Load().AiTagWhenRegistered);
             Assert.True(new ViewSettings().AiTagWhenRegistered);
             new ViewSettingsStore(path).Save(new ViewSettings(AiTagWhenRegistered: false));

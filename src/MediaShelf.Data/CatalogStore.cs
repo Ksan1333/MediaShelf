@@ -91,7 +91,6 @@ public sealed class CatalogStore(CatalogDatabase database)
             DELETE FROM assets WHERE root_id = $root;
             DELETE FROM scan_runs WHERE root_id = $root;
             DELETE FROM folder_settings WHERE root_id = $root;
-            DELETE FROM move_presets WHERE root_id = $root;
             DELETE FROM excluded_works WHERE root_id = $root;
             DELETE FROM backup_pairs WHERE root_id = $root;
             DELETE FROM backup_queue WHERE from_root = $root OR to_root = $root;
@@ -131,7 +130,7 @@ public sealed class CatalogStore(CatalogDatabase database)
         (string Table, string Column, bool HasKey)[] tables =
         [
             ("works", "source_path", true), ("assets", "relative_path", true), ("folder_settings", "relative_path", true),
-            ("excluded_works", "source_path", true), ("move_presets", "relative_path", false), ("media_folders", "relative_path", false),
+            ("excluded_works", "source_path", true), ("media_folders", "relative_path", false),
             ("pending_backup_deletions", "relative_path", false),
         ];
         foreach (var (table, column, hasKey) in tables)
@@ -1250,17 +1249,6 @@ public sealed class CatalogStore(CatalogDatabase database)
             unalias.Parameters.AddWithValue("$id", tagId);
             unalias.ExecuteNonQuery();
         }
-        // タグで整理する規則も新しい名前に付け替える（UPDATE tags より先に、古いキーで探す）
-        using (var rules = Command(connection, transaction, """
-            UPDATE OR REPLACE tag_move_rules SET tag_name = $name, tag_key = $key
-            WHERE tag_key = (SELECT name_key FROM tags WHERE id = $id);
-            """))
-        {
-            rules.Parameters.AddWithValue("$name", name);
-            rules.Parameters.AddWithValue("$key", TagNames.Key(name));
-            rules.Parameters.AddWithValue("$id", tagId);
-            rules.ExecuteNonQuery();
-        }
         // v0.68.0: AI の信頼率の記録も新しいキーへ
         using (var ai = Command(connection, transaction, """
             UPDATE OR REPLACE ai_tags SET tag_key = $key WHERE tag_key = (SELECT name_key FROM tags WHERE id = $id);
@@ -1294,12 +1282,6 @@ public sealed class CatalogStore(CatalogDatabase database)
             "INSERT OR IGNORE INTO work_tags (work_id, tag_id, added_at) SELECT work_id, $target, added_at FROM work_tags WHERE tag_id = $source;",
             "UPDATE tag_aliases SET tag_id = $target WHERE tag_id = $source;",
             "INSERT OR REPLACE INTO tag_aliases (alias_key, alias, tag_id, created_at) SELECT name_key, name, $target, $now FROM tags WHERE id = $source;",
-            // source の規則は target の規則にする（target にすでに規則があればそちらを残す）
-            """
-            UPDATE OR IGNORE tag_move_rules SET tag_key = (SELECT name_key FROM tags WHERE id = $target), tag_name = (SELECT name FROM tags WHERE id = $target)
-            WHERE tag_key = (SELECT name_key FROM tags WHERE id = $source);
-            """,
-            "DELETE FROM tag_move_rules WHERE tag_key = (SELECT name_key FROM tags WHERE id = $source);",
             // v0.68.0: AI の信頼率の記録も target のキーへ（target にもあればそちらを残す）
             "UPDATE OR IGNORE ai_tags SET tag_key = (SELECT name_key FROM tags WHERE id = $target) WHERE tag_key = (SELECT name_key FROM tags WHERE id = $source);",
             "DELETE FROM ai_tags WHERE tag_key = (SELECT name_key FROM tags WHERE id = $source);",
@@ -1525,157 +1507,6 @@ public sealed class CatalogStore(CatalogDatabase database)
         using var connection = database.Open();
         using var command = Command(connection, null, "DELETE FROM translations;");
         return command.ExecuteNonQuery();
-    }
-
-    // ---- 移動先プリセットと移動の計画（§5.10。P3-2） ----
-
-    /// <summary>移動先プリセット（キーの順）。</summary>
-    public IReadOnlyList<MovePreset> GetMovePresets()
-    {
-        using var connection = database.Open();
-        using var command = Command(connection, null,
-            "SELECT id, key, name, root_id, relative_path, subfolder FROM move_presets ORDER BY key, created_at;");
-        using var reader = command.ExecuteReader();
-        var presets = new List<MovePreset>();
-        while (reader.Read())
-        {
-            presets.Add(new MovePreset(reader.GetString(0), reader.GetInt32(1), reader.GetString(2), reader.GetString(3),
-                reader.GetString(4), EnumText.Parse<SubfolderRule>(reader.GetString(5))));
-        }
-        return presets;
-    }
-
-    /// <summary>移動先プリセットを足す。キーは空いている最も小さい番号（1〜9）。9 個とも使っていれば null。</summary>
-    public MovePreset? AddMovePreset(string rootId, string relativePath, string name, SubfolderRule subfolder)
-    {
-        using var connection = database.Open();
-        using var transaction = connection.BeginTransaction();
-        var used = new HashSet<int>();
-        using (var keys = Command(connection, transaction, "SELECT key FROM move_presets;"))
-        using (var reader = keys.ExecuteReader())
-        {
-            while (reader.Read())
-                used.Add(reader.GetInt32(0));
-        }
-        var key = Enumerable.Range(1, 9).FirstOrDefault(k => !used.Contains(k));
-        if (key == 0)
-            return null;
-        var preset = new MovePreset(NewId(), key, name, rootId, relativePath.Replace('/', '\\').Trim('\\'), subfolder);
-        using (var command = Command(connection, transaction, """
-            INSERT INTO move_presets (id, key, name, root_id, relative_path, subfolder, created_at)
-            VALUES ($id, $key, $name, $root, $path, $sub, $now);
-            """))
-        {
-            command.Parameters.AddWithValue("$id", preset.Id);
-            command.Parameters.AddWithValue("$key", preset.Key);
-            command.Parameters.AddWithValue("$name", preset.Name);
-            command.Parameters.AddWithValue("$root", preset.RootId);
-            command.Parameters.AddWithValue("$path", preset.RelativePath);
-            command.Parameters.AddWithValue("$sub", EnumText.ToText(subfolder));
-            command.Parameters.AddWithValue("$now", Utc(DateTime.UtcNow));
-            command.ExecuteNonQuery();
-        }
-        transaction.Commit();
-        return preset;
-    }
-
-    /// <summary>名前と小分けを変える。</summary>
-    public void UpdateMovePreset(string presetId, string name, SubfolderRule subfolder)
-    {
-        using var connection = database.Open();
-        using var command = Command(connection, null, "UPDATE move_presets SET name = $name, subfolder = $sub WHERE id = $id;");
-        command.Parameters.AddWithValue("$id", presetId);
-        command.Parameters.AddWithValue("$name", name);
-        command.Parameters.AddWithValue("$sub", EnumText.ToText(subfolder));
-        command.ExecuteNonQuery();
-    }
-
-    /// <summary>キー（1〜9）を変える。その番号を使っているプリセットがあれば、番号を入れ替える。</summary>
-    public void SetMovePresetKey(string presetId, int key)
-    {
-        if (key is < 1 or > 9)
-            throw new ArgumentOutOfRangeException(nameof(key));
-        using var connection = database.Open();
-        using var transaction = connection.BeginTransaction();
-        using var command = Command(connection, transaction, """
-            UPDATE move_presets SET key = (SELECT key FROM move_presets WHERE id = $id) WHERE key = $key AND id <> $id;
-            UPDATE move_presets SET key = $key WHERE id = $id;
-            """);
-        command.Parameters.AddWithValue("$id", presetId);
-        command.Parameters.AddWithValue("$key", key);
-        command.ExecuteNonQuery();
-        transaction.Commit();
-    }
-
-    /// <summary>プリセットを消す。そのプリセットで計画に積んでいた作品は計画から外す（受信箱に戻る）。</summary>
-    public void DeleteMovePreset(string presetId)
-    {
-        using var connection = database.Open();
-        using var transaction = connection.BeginTransaction();
-        using var command = Command(connection, transaction, """
-            UPDATE works SET planned_preset = NULL, planned_at = NULL WHERE planned_preset = $id;
-            DELETE FROM move_presets WHERE id = $id;
-            """);
-        command.Parameters.AddWithValue("$id", presetId);
-        command.ExecuteNonQuery();
-        transaction.Commit();
-    }
-
-    // ---- タグで整理する規則（v0.41.0） ----
-
-    /// <summary>タグで整理する規則（作った順）。</summary>
-    public IReadOnlyList<TagMoveRule> GetTagMoveRules()
-    {
-        using var connection = database.Open();
-        using var command = Command(connection, null, "SELECT id, tag_name, preset_id FROM tag_move_rules ORDER BY created_at, tag_name;");
-        using var reader = command.ExecuteReader();
-        var rules = new List<TagMoveRule>();
-        while (reader.Read())
-            rules.Add(new TagMoveRule(reader.GetString(0), reader.GetString(1), reader.GetString(2)));
-        return rules;
-    }
-
-    /// <summary>規則を足す。同じタグの規則があれば移動先を差し替える。</summary>
-    public TagMoveRule SetTagMoveRule(string tagName, string presetId)
-    {
-        var name = TagNames.Clean(tagName);
-        using var connection = database.Open();
-        using var command = Command(connection, null, """
-            INSERT INTO tag_move_rules (id, tag_key, tag_name, preset_id, created_at) VALUES ($id, $key, $name, $preset, $now)
-            ON CONFLICT(tag_key) DO UPDATE SET tag_name = excluded.tag_name, preset_id = excluded.preset_id
-            RETURNING id;
-            """);
-        command.Parameters.AddWithValue("$id", NewId());
-        command.Parameters.AddWithValue("$key", TagNames.Key(name));
-        command.Parameters.AddWithValue("$name", name);
-        command.Parameters.AddWithValue("$preset", presetId);
-        command.Parameters.AddWithValue("$now", Utc(DateTime.UtcNow));
-        return new TagMoveRule((string)command.ExecuteScalar()!, name, presetId);
-    }
-
-    public void DeleteTagMoveRule(string ruleId)
-    {
-        using var connection = database.Open();
-        using var command = Command(connection, null, "DELETE FROM tag_move_rules WHERE id = $id;");
-        command.Parameters.AddWithValue("$id", ruleId);
-        command.ExecuteNonQuery();
-    }
-
-    /// <summary>作品を移動の計画に積む（presetId が null なら計画から外す）。ファイルは変えない。</summary>
-    public void SetPlannedMove(IReadOnlyCollection<string> workIds, string? presetId)
-    {
-        using var connection = database.Open();
-        using var transaction = connection.BeginTransaction();
-        using var command = Command(connection, transaction, "UPDATE works SET planned_preset = $preset, planned_at = $at WHERE id = $id;");
-        command.Parameters.AddWithValue("$preset", (object?)presetId ?? DBNull.Value);
-        command.Parameters.AddWithValue("$at", presetId is null ? DBNull.Value : Utc(DateTime.UtcNow));
-        var pId = command.Parameters.Add("$id", SqliteType.Text);
-        foreach (var id in workIds)
-        {
-            pId.Value = id;
-            command.ExecuteNonQuery();
-        }
-        transaction.Commit();
     }
 
     // ---- アプリでのファイル操作の反映 ----
@@ -2233,7 +2064,6 @@ public sealed class CatalogStore(CatalogDatabase database)
                    w.modified_at,
                    w.favorite,
                    w.reviewed_at,
-                   w.planned_preset,
                    (SELECT h.old_name FROM name_history h WHERE h.work_id = w.id ORDER BY h.id DESC LIMIT 1),
                    (SELECT p.total_ms FROM play_time p WHERE p.work_id = w.id),
                    w.main_ext,
@@ -2272,11 +2102,10 @@ public sealed class CatalogStore(CatalogDatabase database)
                 ModifiedAt = reader.IsDBNull(16) ? null : ParseUtc(reader.GetString(16)),
                 IsFavorite = reader.GetInt64(17) != 0,
                 ReviewedAt = reader.IsDBNull(18) ? null : ParseUtc(reader.GetString(18)),
-                PlannedPresetId = reader.IsDBNull(19) ? null : reader.GetString(19),
-                PreviousName = reader.IsDBNull(20) ? null : reader.GetString(20),
-                PlayTime = reader.IsDBNull(21) ? TimeSpan.Zero : TimeSpan.FromMilliseconds(reader.GetInt64(21)),
-                MainExtension = reader.IsDBNull(22) ? null : reader.GetString(22),
-                HasAiTags = reader.GetInt64(23) != 0,
+                PreviousName = reader.IsDBNull(19) ? null : reader.GetString(19),
+                PlayTime = reader.IsDBNull(20) ? TimeSpan.Zero : TimeSpan.FromMilliseconds(reader.GetInt64(20)),
+                MainExtension = reader.IsDBNull(21) ? null : reader.GetString(21),
+                HasAiTags = reader.GetInt64(22) != 0,
                 Tags = tags.TryGetValue(id, out var tagList) ? tagList : [],
             });
         }

@@ -197,17 +197,6 @@ public sealed class CleanupTests : IDisposable
         Assert.True(shell.ShowInboxPreview);
     }
 
-    [Theory]
-    [InlineData("作者 (サークル)", "作者", "サークル")]
-    [InlineData("作者だけ", "作者だけ", null)]
-    [InlineData("  前後の空白  ", "前後の空白", null)]
-    [InlineData("名前 (別名) (サークル)", "名前 (別名)", "サークル")]
-    [InlineData("括弧(なし)", "括弧(なし)", null)]
-    public void ParseAuthorText_SplitsAuthorAndCircle(string text, string author, string? circle)
-    {
-        Assert.Equal((author, circle), LibraryService.ParseAuthorText(text));
-    }
-
     private sealed class Opener : IFileOpener
     {
         public OpenResult Open(string fullPath) => OpenResult.Opened;

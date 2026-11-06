@@ -15,6 +15,7 @@ namespace MediaShelf.App.Diagnostics;
 /// [--open タイトルの一部（その作品をアプリ内のビューアで開いた画面）] [--open-next N（開いてから N 回ページを送る）] [--contents ファイル名の一部（--open の作品の中身の画面で、そのファイルを選ぶ）] [--play（--open の音声の作品をメニューの「続きから再生」で再生する）] [--preview（受信箱の「大きく表示」）] [--one-by-one（一括命名の「1 件ずつ確認」）]
 /// [--translate（--demo に架空の外国語の題を足し、翻訳辞書・覚えた AI の訳・一括命名の「訳す」を入れた状態。設定には書き間違いの警告の見本も出す）]
 /// [--settings-tab メディア|受信箱|バックアップと削除|表示|タグ|その他（--page 設定 のタブ。v0.65.0）]
+/// [--destination-search 言葉（--page 受信箱 の「入れる先を探す」に入れた状態。v0.81.0）]
 /// [--history（--demo の「夜明けの記録」の名前を一度変えて選んだ状態。名前の履歴は DB にだけ残る）]
 /// [--tabs（画面のタブを 3 つにした状態。2 つ目・3 つ目は「動画」「受信箱」。v0.71.0）]
 /// </summary>
@@ -74,6 +75,9 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
     /// <summary>--page 設定 で開く設定のタブ（v0.65.0。メディア・受信箱・バックアップと削除・表示・タグ・その他）。</summary>
     public string? SettingsTab { get; init; }
 
+    /// <summary>--destination-search: 受信箱の「入れる先を探す」に言葉を入れた状態で描く（v0.81.0）。</summary>
+    public string? DestinationSearch { get; init; }
+
     public static readonly IReadOnlyList<string> Dialogs = ["rename", "rename-error", "delete", "tags", "tag-merge", "tag-rename-error", "game-exe", "zip-extract", "practice", "practice-done", "practice-structure", "practice-keep", "plan-practice", "plan-practice-stopped", "plan-practice-done", "open-practice", "open-practice-video", "open-practice-audio", "open-practice-manga", "open-practice-game", "open-practice-done", "grouping-practice", "grouping-practice-top", "grouping-practice-menu", "grouping-practice-cards", "backup-sync", "media", "media-builtin", "media-folders", "media-grouping", "media-video", "naming-advanced", "activities", "ai-prompt"];
 
     /// <summary>引数を解釈する。スナップショット指定がなければ options を null にして true を返す。</summary>
@@ -89,7 +93,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
         var cardSize = CardSize.Medium;
         var groupBy = GroupBy.None;
         var groupDisplay = GroupDisplay.Sections;
-        string? page = null, folder = null, dialog = null, tag = null, open = null, contents = null, hover = null, ext = null, settingsTab = null;
+        string? page = null, folder = null, dialog = null, tag = null, open = null, contents = null, hover = null, ext = null, settingsTab = null, destinationSearch = null;
         var openNext = 0;
 
         for (var i = 0; i < args.Count; i++)
@@ -112,7 +116,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
                 desc |= name == "--desc";
                 continue;
             }
-            if (name is not ("--render-snapshot" or "--size" or "--scale" or "--card-size" or "--group-by" or "--group-display" or "--page" or "--folder" or "--dialog" or "--sort" or "--tag" or "--open" or "--open-next" or "--contents" or "--hover" or "--ext" or "--settings-tab"))
+            if (name is not ("--render-snapshot" or "--size" or "--scale" or "--card-size" or "--group-by" or "--group-display" or "--page" or "--folder" or "--dialog" or "--sort" or "--tag" or "--open" or "--open-next" or "--contents" or "--hover" or "--ext" or "--settings-tab" or "--destination-search"))
                 continue;
 
             var value = i + 1 < args.Count ? args[++i] : null;
@@ -132,6 +136,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
                 "--hover" => (hover = value).Length > 0,
                 "--ext" => (ext = value).Length > 0,
                 "--settings-tab" => ViewModels.ShellViewModel.SettingsTabs.Contains(settingsTab = value),
+                "--destination-search" => (destinationSearch = value).Length > 0,
                 "--open-next" => int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out openNext) && openNext <= 1000,
                 "--sort" => Enum.TryParse(value, ignoreCase: true, out sortBy) && Enum.IsDefined(sortBy),
                 _ => double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out scale) && scale is > 0 and <= 4,
@@ -144,7 +149,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
         }
 
         if (output is not null)
-            options = new SnapshotOptions(Path.GetFullPath(output), width, height, scale, demo) { CardSize = cardSize, GroupBy = groupBy, GroupDisplay = groupDisplay, List = list, Page = page, Folder = folder, Dialog = dialog, SortBy = sortBy, SortDescending = desc, FavoritesOnly = favorites, Tag = tag, Multi = multi, Open = open, OpenNext = openNext, Contents = contents, Play = play, Preview = preview, OneByOne = oneByOne, History = history, Translate = translate, Info = info, Tabs = tabs, InGroup = inGroup, Hover = hover, Extension = ext, SettingsTab = settingsTab };
+            options = new SnapshotOptions(Path.GetFullPath(output), width, height, scale, demo) { CardSize = cardSize, GroupBy = groupBy, GroupDisplay = groupDisplay, List = list, Page = page, Folder = folder, Dialog = dialog, SortBy = sortBy, SortDescending = desc, FavoritesOnly = favorites, Tag = tag, Multi = multi, Open = open, OpenNext = openNext, Contents = contents, Play = play, Preview = preview, OneByOne = oneByOne, History = history, Translate = translate, Info = info, Tabs = tabs, InGroup = inGroup, Hover = hover, Extension = ext, SettingsTab = settingsTab, DestinationSearch = destinationSearch };
         return true;
     }
 

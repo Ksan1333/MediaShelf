@@ -39,8 +39,11 @@ public sealed partial class ShellViewModel
     private HashSet<string> BusyWorkIds() =>
         new[] { _playerWork?.Work.Id, _viewerWork?.Work.Id }.OfType<string>().ToHashSet();
 
-    /// <summary>作品を順に入れる先へ移し、結果を状態欄に出してから一覧を読み直す。skipped は移さなかった（保管・ゲーム）件数。</summary>
-    private async Task RunMovesAsync(IReadOnlyList<WorkSummary> works, MoveDestination destination, int nextIndex, int skipped)
+    /// <summary>
+    /// 作品を順に入れる先へ移し、結果を状態欄に出してから一覧を読み直す。skipped は移さなかった（保管・ゲーム）件数。
+    /// newFolder は「新しいフォルダーを作って入れる」の名前（入れる先の中に作る）。1 件でも移せたら、最近使った先に覚える。
+    /// </summary>
+    private async Task RunMovesAsync(IReadOnlyList<WorkSummary> works, MoveDestination destination, int nextIndex, int skipped, string? newFolder = null)
     {
         IsExecuting = true;
         var roots = _roots;
@@ -59,7 +62,7 @@ public sealed partial class ShellViewModel
                     var label = $"移動中 {i + 1:N0} / {works.Count:N0}: {work.Title}";
                     ((IProgress<string>)status).Report(label);
                     var bytes = new Progress<long>(done => ((IProgress<string>)status).Report($"{label}（{MoveExecutor.FormatBytes(done)}）"));
-                    results.Add((work, _library.MoveWorkTo(work, destination.RootId, destination.RelativePath, roots, busy.Contains(work.Id), bytes)));
+                    results.Add((work, _library.MoveWorkTo(work, destination.RootId, destination.RelativePath, roots, busy.Contains(work.Id), bytes, default, newFolder)));
                 }
             });
         }
@@ -71,7 +74,7 @@ public sealed partial class ShellViewModel
         var moved = results.Where(r => r.Result.Succeeded).ToList();
         var failed = results.Where(r => !r.Result.Succeeded).ToList();
         var notes = results.Select(r => r.Result.Leftover).OfType<string>().ToList();
-        var where = $"「{destination.FolderText}」";
+        var where = newFolder is null ? $"「{destination.FolderText}」" : $"「{destination.FolderText}\\{newFolder}」";
         var text = moved.Count switch
         {
             0 => "",
@@ -89,6 +92,13 @@ public sealed partial class ShellViewModel
         if (notes.Count > 0)
             text += $"。注意: {notes[0]}";
         StatusText = text;
+        if (moved.Count > 0)
+        {
+            var path = newFolder is null ? destination.RelativePath : destination.RelativePath.Length == 0 ? newFolder : destination.RelativePath + "\\" + newFolder;
+            if (newFolder is not null)
+                _destinationIndex = null; // 作ったフォルダーを探せるように読み直す
+            RememberDestination(destination.RootId, path);
+        }
         await AfterMovesAsync(nextIndex);
     }
 

@@ -120,8 +120,32 @@ public sealed class SnapshotRendererTests : IDisposable
         });
         var (a, b) = StaRunner.Run(() => (Pixels(outside), Pixels(inside)));
         int Diff(int top, int bottom) => Enumerable.Range(top, bottom - top).Sum(y => Enumerable.Range(264, 980).Count(x => a[y * 1280 + x] != b[y * 1280 + x]));
-        Assert.Equal(0, Diff(200, 240));
-        Assert.True(Diff(255, 290) > 200, "グループの帯が受信箱の帯の下に出ていない");
+        // v0.81.0: 受信箱の帯は 2 段（操作と探す欄・入れる先。y=200〜280）になり、グループの帯はその下（y=295〜330）
+        Assert.Equal(0, Diff(200, 280));
+        Assert.True(Diff(295, 330) > 200, "グループの帯が受信箱の帯の下に出ていない");
+    }
+
+    /// <summary>
+    /// v0.81.0（2026-11-06 ユーザー回答「名前で検索して選ぶ」）: 「入れる先を探す」に言葉を入れると、帯の 3 段目（y=285〜310）に見つかった先が描かれる。
+    /// 入れる先の段（最近使った先・メディアの ▾。y=245〜275）は探す前と同じ。
+    /// </summary>
+    [Fact]
+    public void DestinationSearch_DrawsTheFoundFoldersBelowTheDestinations()
+    {
+        var plain = Path.Combine(_tempDir, "inbox.png");
+        var search = Path.Combine(_tempDir, "inbox-search.png");
+        StaRunner.Run(() =>
+        {
+            var options = new SnapshotOptions(plain, 1280, 800, 1.0, Demo: true) { Page = "受信箱" };
+            SnapshotScenario.Run(options);
+            SnapshotScenario.Run(options with { OutputPath = search, DestinationSearch = "秋の" });
+            return 0;
+        });
+        var (a, b) = StaRunner.Run(() => (Pixels(plain), Pixels(search)));
+        int Diff(int top, int bottom, int left, int right) => Enumerable.Range(top, bottom - top).Sum(y => Enumerable.Range(left, right - left).Count(x => a[y * 1280 + x] != b[y * 1280 + x]));
+        Assert.Equal(0, Diff(246, 272, 264, 1240));
+        Assert.True(Diff(285, 310, 264, 1240) > 500, "見つかった先が描かれていない");
+        Assert.True(Diff(205, 240, 880, 1100) > 20, "探す欄に言葉が描かれていない");
     }
 
     private static uint[] Pixels(string path)

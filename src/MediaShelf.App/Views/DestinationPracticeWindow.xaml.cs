@@ -5,9 +5,9 @@ using MediaShelf.App.ViewModels;
 namespace MediaShelf.App.Views;
 
 /// <summary>ガイド「受信箱」の練習（v0.79.0）。入れる先のボタンですぐ移し、Delete でごみ箱へ（受信箱と同じ）。</summary>
-public partial class PlanPracticeWindow : Window
+public partial class DestinationPracticeWindow : Window
 {
-    public PlanPracticeWindow(PlanPracticeViewModel practice)
+    public DestinationPracticeWindow(DestinationPracticeViewModel practice)
     {
         InitializeComponent();
         DataContext = practice;

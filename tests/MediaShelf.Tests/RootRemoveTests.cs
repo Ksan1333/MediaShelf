@@ -66,14 +66,13 @@ public sealed class RootRemoveTests : IDisposable
         Assert.Null(_library.SetWorkTags(video, ["架空のタグ"]));
         _library.SaveProgress(video, null, 60_000);
         _library.SetFolderSetting(new FolderSetting(a, "10_video", FolderHandling.Keep, AgeRating.R18));
-        Assert.NotNull(_library.AddMovePreset(a, "10_video", "架空の移動先", SubfolderRule.None));
         Assert.True(Count("SELECT COUNT(*) FROM media_folders WHERE root_id = $root", a) > 0);
 
         _library.RemoveRoot(a);
 
         Assert.Equal(["架空の棚B"], _library.GetRoots().Select(r => r.Root.DisplayName));
         Assert.Equal(["架空の動画B"], _library.ListWorks().Select(w => w.Title));
-        foreach (var table in new[] { "works", "assets", "scan_runs", "folder_settings", "move_presets", "excluded_works", "backup_pairs", "pending_backup_deletions", "media_folders" })
+        foreach (var table in new[] { "works", "assets", "scan_runs", "folder_settings", "excluded_works", "backup_pairs", "pending_backup_deletions", "media_folders" })
             Assert.Equal(0, Count($"SELECT COUNT(*) FROM {table} WHERE root_id = $root", a));
         Assert.Equal(0, Count("SELECT COUNT(*) FROM library_roots WHERE id = $root", a));
         Assert.Equal(0, Count("SELECT COUNT(*) FROM work_progress WHERE work_id NOT IN (SELECT id FROM works) AND $root = $root", a));

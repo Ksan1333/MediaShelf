@@ -69,7 +69,7 @@
                 </MenuItem>
                 <!-- v0.79.0（2026-11-06 ユーザー決定）: 入れる先 = メディアに登録したフォルダー。中のフォルダーへ階層でたどれ、押すと確認なしですぐ移す -->
                 <MenuItem Header="入れる先" ItemContainerStyle="{StaticResource DestinationMenuItem}"
-                          ItemsSource="{Binding PlacementTarget.Tag.Destinations, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                          ItemsSource="{Binding PlacementTarget.Tag.DestinationMenu, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                           Visibility="{Binding PlacementTarget.Tag.HasDestinations, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}">
                     <MenuItem.Icon>
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8DE;" />
@@ -240,7 +240,7 @@
                 </MenuItem>
                 <Separator />
                 <MenuItem Header="入れる先" ItemContainerStyle="{StaticResource DestinationMenuItem}"
-                          ItemsSource="{Binding PlacementTarget.Tag.Destinations, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                          ItemsSource="{Binding PlacementTarget.Tag.DestinationMenu, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                           Visibility="{Binding PlacementTarget.Tag.HasDestinations, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}">
                     <MenuItem.Icon>
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8DE;" />
@@ -276,7 +276,7 @@
                     <MenuItem Header="R18" IsChecked="{Binding ActionWork.IsAgeR18, Mode=OneWay}" Command="{Binding WorkActionCommand}" CommandParameter="age:r18" />
                 </MenuItem>
                 <!-- v0.79.0: 入れる先（閉じてからすぐ移す）。移動の計画・残すはなくした -->
-                <MenuItem Header="入れる先（閉じてから移す）" ItemContainerStyle="{StaticResource DestinationMenuItem}" ItemsSource="{Binding ActionDestinations}"
+                <MenuItem Header="入れる先（閉じてから移す）" ItemContainerStyle="{StaticResource DestinationMenuItem}" ItemsSource="{Binding ActionDestinationMenu}"
                           Visibility="{Binding HasDestinations, Converter={StaticResource BoolToVisibility}}">
                     <MenuItem.Icon>
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8DE;" />
@@ -1242,61 +1242,124 @@
                 <Border x:Name="InboxBand" Grid.Row="3" Margin="0,12,0,0" CornerRadius="10" Background="{StaticResource Surface2Brush}"
                         BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" Padding="10,6"
                         Visibility="{Binding IsInboxPage, Converter={StaticResource BoolToVisibility}}">
-                    <!-- v0.78.0（2026-11-06 ユーザー指摘「ごちゃごちゃ」）: 操作・説明・移動先の 3 段を 1 段にまとめた（狭いと折り返す）。説明はマウスを乗せると出す -->
-                    <DockPanel>
-                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
-                            <Button Style="{StaticResource FilterButton}" Command="{Binding ToggleInboxPreviewCommand}" Content="{Binding InboxPreviewText}"
-                                    ToolTip="選んだ作品を右に大きく出して、1 件ずつ確認する" />
-                            <Button Style="{StaticResource GhostButton}" Command="{Binding OpenRecycleBinCommand}"
-                                    ToolTip="ごみ箱を開く（エクスプローラー。完全に消すときはごみ箱で行う）" AutomationProperties.Name="ごみ箱を開く">
-                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" VerticalAlignment="Center" />
-                            </Button>
-                        </StackPanel>
-                        <WrapPanel VerticalAlignment="Center">
-                            <!-- 入れる先（メディアに登録したフォルダー）。押すとすぐ移す。右クリックで中のフォルダーを選ぶ。見出しと札は折り返すときも離さない -->
-                            <WrapPanel Margin="0,2,0,2">
-                                <TextBlock VerticalAlignment="Center" FontSize="12" Foreground="{StaticResource MutedBrush}" Text="入れる先"
-                                           ToolTip="押すと、選んだ作品をそのフォルダーへすぐ移します（上書きしません）。右クリックで中のフォルダーを選べます" />
-                                <TextBlock Margin="8,0,0,0" VerticalAlignment="Center" FontSize="12" Foreground="{StaticResource MutedBrush}"
-                                           Visibility="{Binding HasNoDestinations, Converter={StaticResource BoolToVisibility}}"
-                                           Text="まだありません（設定の「メディア」でフォルダーを登録すると出ます）" />
-                                <ItemsControl Margin="8,0,0,0" ItemsSource="{Binding Destinations}" VerticalAlignment="Center">
-                                    <ItemsControl.ItemsPanel>
-                                        <ItemsPanelTemplate>
-                                            <WrapPanel />
-                                        </ItemsPanelTemplate>
-                                    </ItemsControl.ItemsPanel>
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate DataType="{x:Type vm:MoveDestination}">
-                                            <Button Margin="0,0,6,0" Style="{StaticResource FilterButton}" Command="{Binding Command}" CommandParameter="{Binding}"
-                                                    ContextMenuOpening="DestinationButtonContextMenuOpening">
-                                                <Button.ToolTip>
-                                                    <TextBlock>
-                                                        <Run Text="{Binding FolderText, Mode=OneWay}" /><Run Text=" へ移す（右クリックで中のフォルダー）" />
-                                                    </TextBlock>
-                                                </Button.ToolTip>
-                                                <Button.ContextMenu>
-                                                    <ContextMenu Style="{StaticResource DarkContextMenu}" ItemsSource="{Binding Children}" MenuItem.SubmenuOpened="DestinationSubmenuOpened"
-                                                                 ItemContainerStyle="{StaticResource DestinationMenuItem}" />
-                                                </Button.ContextMenu>
-                                                <TextBlock Text="{Binding Header}" VerticalAlignment="Center" />
-                                            </Button>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
+                    <!-- v0.81.0（2026-11-06 ユーザー回答）: 1 段目 = 操作と「入れる先を探す」、2 段目 = 入れる先（最近使った先 → メディアごとの「動画 ▾」）、
+                         探しているときは 3 段目に探した先。説明はマウスを乗せると出す -->
+                    <StackPanel>
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                <!-- 名前で探す（入れる先の中のフォルダーも。Enter でいちばん上へ移す・Esc で消す） -->
+                                <TextBox x:Name="DestinationSearchBox" Width="220" Margin="0,0,8,0" VerticalAlignment="Center" Style="{StaticResource SearchBox}" Tag="入れる先を探す"
+                                         Visibility="{Binding HasDestinations, Converter={StaticResource BoolToVisibility}}"
+                                         Text="{Binding DestinationQuery, UpdateSourceTrigger=PropertyChanged, Delay=150}"
+                                         ToolTip="入れる先の中のフォルダーを名前で探します（Enter でいちばん上へ移す・Esc で消す）">
+                                    <TextBox.InputBindings>
+                                        <KeyBinding Key="Enter" Command="{Binding MoveToFirstResultCommand}" />
+                                        <KeyBinding Key="Escape" Command="{Binding ClearDestinationQueryCommand}" />
+                                    </TextBox.InputBindings>
+                                </TextBox>
+                                <Button Style="{StaticResource FilterButton}" Command="{Binding ToggleInboxPreviewCommand}" Content="{Binding InboxPreviewText}"
+                                        ToolTip="選んだ作品を右に大きく出して、1 件ずつ確認する" />
+                                <Button Style="{StaticResource GhostButton}" Command="{Binding OpenRecycleBinCommand}"
+                                        ToolTip="ごみ箱を開く（エクスプローラー。完全に消すときはごみ箱で行う）" AutomationProperties.Name="ごみ箱を開く">
+                                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" VerticalAlignment="Center" />
+                                </Button>
+                            </StackPanel>
+                            <WrapPanel VerticalAlignment="Center">
+                                <Button Style="{StaticResource GhostButton}" Command="{Binding DeleteCommand}" ToolTip="ごみ箱へ移す（確認なし。ごみ箱から戻せます）">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Foreground="{StaticResource DangerBrush}" VerticalAlignment="Center" />
+                                        <TextBlock Margin="8,0,0,0" Text="ごみ箱へ（Del）" />
+                                    </StackPanel>
+                                </Button>
+                                <Button Margin="8,0,0,0" Style="{StaticResource GhostButton}" Command="{Binding EditTagsCommand}" Content="タグ（T）" />
+                                <!-- v0.80.0（2026-11-06 ユーザー希望「分類の時の年齢制限は復活」）: 年齢区分（R）を戻した -->
+                                <Button Margin="8,0,0,0" Style="{StaticResource GhostButton}" Command="{Binding ChooseAgeRatingCommand}" Content="年齢区分（R）" />
                             </WrapPanel>
-                            <Border Margin="6,4,12,4" Width="1" Background="{StaticResource BorderBrush}" />
-                            <Button Style="{StaticResource GhostButton}" Command="{Binding DeleteCommand}" ToolTip="ごみ箱へ移す（確認なし。ごみ箱から戻せます）">
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Foreground="{StaticResource DangerBrush}" VerticalAlignment="Center" />
-                                    <TextBlock Margin="8,0,0,0" Text="ごみ箱へ（Del）" />
-                                </StackPanel>
-                            </Button>
-                            <Button Margin="8,0,0,0" Style="{StaticResource GhostButton}" Command="{Binding EditTagsCommand}" Content="タグ（T）" />
-                            <!-- v0.80.0（2026-11-06 ユーザー希望「分類の時の年齢制限は復活」）: 年齢区分（R）を戻した -->
-                            <Button Margin="8,0,0,0" Style="{StaticResource GhostButton}" Command="{Binding ChooseAgeRatingCommand}" Content="年齢区分（R）" />
+                        </DockPanel>
+                        <!-- 入れる先。見出しと札は折り返すときも離さない -->
+                        <WrapPanel Margin="0,6,0,0">
+                            <TextBlock Margin="2,0,0,0" VerticalAlignment="Center" FontSize="12" Foreground="{StaticResource MutedBrush}" Text="入れる先"
+                                       ToolTip="押すと、選んだ作品をそのフォルダーへすぐ移します（上書きしません）。メディアの ▾ で中のフォルダー・新しいフォルダーを選べます" />
+                            <TextBlock Margin="8,0,0,0" VerticalAlignment="Center" FontSize="12" Foreground="{StaticResource MutedBrush}"
+                                       Visibility="{Binding HasNoDestinations, Converter={StaticResource BoolToVisibility}}"
+                                       Text="まだありません（設定の「メディア」でフォルダーを登録すると出ます）" />
+                            <!-- 最近使った先（押すとすぐ移す） -->
+                            <ItemsControl Margin="8,0,0,0" ItemsSource="{Binding RecentDestinations}" VerticalAlignment="Center">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <WrapPanel />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type vm:MoveDestination}">
+                                        <Button Margin="0,0,6,0" Style="{StaticResource FilterButton}" Command="{Binding Command}" CommandParameter="{Binding}">
+                                            <Button.ToolTip>
+                                                <TextBlock>
+                                                    <Run Text="最近使った先: " /><Run Text="{Binding FolderText, Mode=OneWay}" /><Run Text=" へすぐ移す" />
+                                                </TextBlock>
+                                            </Button.ToolTip>
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE81C;" FontSize="11" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" />
+                                                <TextBlock Margin="6,0,0,0" Text="{Binding Header}" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <Border Margin="0,4,8,4" Width="1" Background="{StaticResource BorderBrush}"
+                                    Visibility="{Binding HasRecentDestinations, Converter={StaticResource BoolToVisibility}}" />
+                            <!-- メディアごとのまとまり（押すとメニュー: フォルダー › ここに入れる・新しいフォルダー・中のフォルダー） -->
+                            <ItemsControl ItemsSource="{Binding DestinationGroups}" VerticalAlignment="Center">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <WrapPanel />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type vm:MoveDestination}">
+                                        <Button Margin="0,0,6,0" Style="{StaticResource FilterButton}" Click="DestinationGroupClick">
+                                            <Button.ToolTip>
+                                                <TextBlock>
+                                                    <Run Text="{Binding Header, Mode=OneWay}" /><Run Text="のフォルダーへ移す（中のフォルダー・新しいフォルダーも選べる）" />
+                                                </TextBlock>
+                                            </Button.ToolTip>
+                                            <Button.ContextMenu>
+                                                <ContextMenu Style="{StaticResource DarkContextMenu}" ItemsSource="{Binding Children}" MenuItem.SubmenuOpened="DestinationSubmenuOpened"
+                                                             ItemContainerStyle="{StaticResource DestinationMenuItem}" />
+                                            </Button.ContextMenu>
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="{Binding Header}" VerticalAlignment="Center" />
+                                                <TextBlock Margin="6,0,0,0" FontFamily="{StaticResource IconFont}" Text="&#xE70D;" FontSize="10" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
                         </WrapPanel>
-                    </DockPanel>
+                        <!-- 探した先（押すとすぐ移す） -->
+                        <TextBlock Margin="2,6,0,2" FontSize="12" Foreground="{StaticResource MutedBrush}" Text="見つかりません（入れる先から 3 階層下までを探します）"
+                                   Visibility="{Binding ShowNoDestinationResults, Converter={StaticResource BoolToVisibility}}" />
+                        <WrapPanel Margin="0,6,0,0" Visibility="{Binding HasDestinationResults, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock Margin="2,0,8,0" VerticalAlignment="Center" FontSize="12" Foreground="{StaticResource MutedBrush}" Text="見つかった先" />
+                            <ItemsControl ItemsSource="{Binding DestinationResults}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <WrapPanel />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type vm:MoveDestination}">
+                                        <Button Margin="0,0,6,4" Style="{StaticResource FilterButton}" Command="{Binding Command}" CommandParameter="{Binding}" ToolTip="{Binding FolderText}">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8B7;" FontSize="11" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" />
+                                                <TextBlock Margin="6,0,0,0" Text="{Binding Header}" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </WrapPanel>
+                    </StackPanel>
                 </Border>
 
                 <Border Grid.Row="3" Margin="0,12,0,0" CornerRadius="10" Background="{StaticResource Surface2Brush}"
@@ -1877,7 +1940,7 @@
                             <TextBlock FontSize="13" TextWrapping="Wrap" Foreground="{StaticResource SubtleTextBrush}"
                                        Text="画像（GIF は 1 コマ目。写真を含む）・ドキュメント（表紙）を選んで右クリック →「AI でタグを付ける」で、画像に写っているもの（髪・服・背景など）を「長い髪」のようなタグにします（信頼率が 60% を超えるものだけ。ビューアの情報の欄に信頼率を出します）。読み取りはこの PC の中だけで行い、画像は外へ送りません。手で外したタグは付け直しません。" />
                             <!-- v0.79.0（2026-11-06 ユーザー希望「登録するときに自動でAIを走らせて付ける。設定でONOFF」） -->
-                            <CheckBox Margin="0,12,0,0" IsChecked="{Binding AiTagOnRegister}"
+                            <CheckBox Margin="0,12,0,0" IsChecked="{Binding AiTagWhenRegistered}"
                                       Content="登録したとき（走査で新しく見つけたとき）に、画像・ドキュメントへ自動で AI のタグを付ける" />
                             <TextBlock Margin="24,2,0,0" FontSize="13" TextWrapping="Wrap" Foreground="{StaticResource SubtleTextBrush}"
                                        Text="モデルを入れたときだけ動きます。裏で 1 件ずつ付けるので、たくさん登録したときは時間がかかります（状態欄の「中止」で止められます）。" />

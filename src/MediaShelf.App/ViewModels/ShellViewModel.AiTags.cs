@@ -164,9 +164,9 @@ public sealed partial class ShellViewModel
     /// モデルを入れていなければ何もしない。
     /// </summary>
     [ObservableProperty]
-    public partial bool AiTagOnRegister { get; set; }
+    public partial bool AiTagWhenRegistered { get; set; }
 
-    partial void OnAiTagOnRegisterChanged(bool value) => SaveSettings();
+    partial void OnAiTagWhenRegisteredChanged(bool value) => SaveSettings();
 
     /// <summary>走査のあとに始めた自動の AI のタグ付け（テストで待つ）。</summary>
     private Task _registeredAiTagging = Task.CompletedTask;
@@ -176,7 +176,7 @@ public sealed partial class ShellViewModel
     /// <summary>走査のあと: 新しく登録した作品のうち、AI でタグを付けられるものに付ける（設定が入っていて、モデルがあるとき）。</summary>
     private async Task TagRegisteredWithAiAsync(IReadOnlySet<string> before)
     {
-        if (!AiTagOnRegister || IsAiTagging)
+        if (!AiTagWhenRegistered || IsAiTagging)
             return;
         var added = _allWorks.Where(w => !before.Contains(w.Id) && IsAiTagTarget(w)).ToList();
         if (added.Count == 0)

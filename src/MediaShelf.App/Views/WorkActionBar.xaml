@@ -66,7 +66,7 @@
                     Visibility="{Binding HasDestinations, Converter={StaticResource BoolToVisibility}}" ToolTip="入れる先へ移す（ビューアを閉じてからすぐ移す）">
                 <Button.ContextMenu>
                     <!-- v0.79.0: 入れる先（メディアに登録したフォルダー。中のフォルダーへたどれる）。移動の計画・残すはなくした -->
-                    <ContextMenu Style="{StaticResource DarkContextMenu}" ItemsSource="{Binding ActionDestinations}"
+                    <ContextMenu Style="{StaticResource DarkContextMenu}" ItemsSource="{Binding ActionDestinationMenu}"
                                  ItemContainerStyle="{StaticResource DestinationMenuItem}" MenuItem.SubmenuOpened="OnDestinationSubmenuOpened" />
                 </Button.ContextMenu>
                 <StackPanel Orientation="Horizontal">

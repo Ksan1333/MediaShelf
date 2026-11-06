@@ -213,10 +213,14 @@ public partial class ShellView : UserControl
     }
 
     /// <summary>受信箱の帯の入れる先のボタンの右クリック: 中のフォルダーを選ぶメニューを、その入れる先で開く。</summary>
-    private void DestinationButtonContextMenuOpening(object sender, ContextMenuEventArgs e)
+    /// <summary>受信箱の帯の「動画 ▾」（v0.81.0）: 押すと、そのメディアのフォルダーのメニューを下に出す（右クリックでも出る）。</summary>
+    private void DestinationGroupClick(object sender, RoutedEventArgs e)
     {
-        if (sender is FrameworkElement { DataContext: MoveDestination destination })
-            ShellViewModel.LoadDestination(destination);
+        if (sender is not Button { ContextMenu: { } menu } button)
+            return;
+        menu.PlacementTarget = button;
+        menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+        menu.IsOpen = true;
     }
 
     /// <summary>

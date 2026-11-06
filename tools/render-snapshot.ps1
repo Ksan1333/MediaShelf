@@ -16,6 +16,7 @@
 # -Dialog zip-extract: ZIP のゲームの「展開する…」の確認画面（v0.38.0。ファイルは変えない）
 # -Dialog media: 設定の「メディア」の「変える…」の画面（v0.54.0）。-Dialog media-builtin: 基本メディア「画像」の「変える…」（v0.55.1）。-Dialog media-folders|media-grouping|media-video: その画面のフォルダー・作品のまとめ方・名前の形のタブ（v0.64.0。表示のタブは v0.65.0 でなくした）。-Dialog activities: 走査と AI のタグが同時に進んでいる状態欄（v0.54.0）
 # -Page 設定 -SettingsTab メディア|受信箱|バックアップと削除|表示|タグ|その他: 設定のタブ（v0.65.0）
+# -Page 受信箱 -DestinationSearch 言葉: 受信箱の「入れる先を探す」に言葉を入れた状態（v0.81.0）
 # -Page 受信箱 -Preview: 受信箱の「大きく表示」（選んだ作品を右に大きく出す）
 # -Page 一括命名 -OneByOne: 一括命名の「1 件ずつ確認」
 # -Multi: 架空ライブラリの 3 作品を選んだ状態（-Dialog tags / delete でまとめた編集・削除の画面）。-Dialog tag-merge|tag-rename-error: タグ画面の統合・名前の変更
@@ -55,7 +56,8 @@ param(
     [switch] $Translate,
     [string] $Hover,
     [string] $Ext,
-    [ValidateSet('', 'メディア', '受信箱', 'バックアップと削除', '表示', 'タグ', 'その他')] [string] $SettingsTab = ''
+    [ValidateSet('', 'メディア', '受信箱', 'バックアップと削除', '表示', 'タグ', 'その他')] [string] $SettingsTab = '',
+    [string] $DestinationSearch = ''
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -87,6 +89,7 @@ if ($Translate) { $arguments += '--translate' }
 if ($Hover) { $arguments += @('--hover', "`"$Hover`"") }
 if ($Ext) { $arguments += @('--ext', $Ext) }
 if ($SettingsTab) { $arguments += @('--settings-tab', $SettingsTab) }
+if ($DestinationSearch) { $arguments += @('--destination-search', $DestinationSearch) }
 if ($Open) { $arguments += @('--open', "`"$Open`"") }
 if ($OpenNext -gt 0) { $arguments += @('--open-next', $OpenNext) }
 if ($Tag) { $arguments += @('--tag', "`"$Tag`"") }

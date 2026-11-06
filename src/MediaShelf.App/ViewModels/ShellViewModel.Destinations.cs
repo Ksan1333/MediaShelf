@@ -6,86 +6,139 @@ using CommunityToolkit.Mvvm.Input;
 using MediaShelf.App.Services;
 using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Model;
+using MediaShelf.Organizing;
 
 namespace MediaShelf.App.ViewModels;
 
+/// <summary>入れる先の項目の種類（v0.81.0）。</summary>
+public enum DestinationKind
+{
+    /// <summary>フォルダー（メニューを開くと「ここに入れる」「新しいフォルダーを作って入れる…」と中のフォルダー）。</summary>
+    Folder,
+    /// <summary>「ここに入れる」（押すとそのフォルダーへ移す）。</summary>
+    Here,
+    /// <summary>「新しいフォルダーを作って入れる…」（名前を聞いて、そのフォルダーの中に作って移す）。</summary>
+    NewFolder,
+    /// <summary>読み込み中の目印（押せない）。</summary>
+    Placeholder,
+    /// <summary>メディアのまとまり（「動画 ▾」。中はそのメディアのフォルダー）。</summary>
+    Group,
+    /// <summary>最近使った入れる先（押すとすぐ移す）。</summary>
+    Recent,
+    /// <summary>名前で探した入れる先（押すとすぐ移す）。</summary>
+    Found,
+}
+
 /// <summary>
-/// 「入れる先」の 1 つ（v0.79.0）。一番上はメディアに登録したフォルダー（「ドキュメント: マンガ」）で、右クリックのメニューでは
-/// 中のフォルダーへ階層でたどれる。中のフォルダーはメニューを開いたときに裏で読む（UI スレッドでフォルダーを読まない）。
-/// IsHere の項目は「ここに入れる」（押すとこのフォルダーへすぐ移す）。IsPlaceholder は読み込み中の目印（押せない）。
+/// 「入れる先」の 1 つ（v0.79.0。v0.81.0 でメディアごとのまとまり・最近使った先・探した先・新しいフォルダーを足した）。
+/// フォルダーの項目は、メニューを開いたときに中のフォルダーを裏で読む（UI スレッドでフォルダーを読まない）。
+/// 押せるのは IsAction の項目（ここに入れる・新しいフォルダー・最近・探した先）だけ。
 /// </summary>
 public sealed partial class MoveDestination : ObservableObject
 {
     private readonly Func<string, string?>? _fullPathOf;
     private Task? _loading;
 
-    private MoveDestination(string header, string rootId, string relativePath, string folderText, ICommand command,
-        Func<string, string?>? fullPathOf, bool isHere, bool isPlaceholder)
+    private MoveDestination(DestinationKind kind, string header, string rootId, string relativePath, string folderText, string pathText,
+        ICommand command, Func<string, string?>? fullPathOf)
     {
+        Kind = kind;
         Header = header;
         RootId = rootId;
         RelativePath = relativePath;
         FolderText = folderText;
+        PathText = pathText;
         Command = command;
         _fullPathOf = fullPathOf;
-        IsHere = isHere;
-        IsPlaceholder = isPlaceholder;
-        if (!isHere && !isPlaceholder)
+        if (kind == DestinationKind.Folder)
         {
             Children.Add(Here());
-            Children.Add(new MoveDestination("読み込み中…", rootId, relativePath, folderText, command, null, false, true));
+            Children.Add(NewFolderItem());
+            Children.Add(Make(DestinationKind.Placeholder, "読み込み中…"));
         }
     }
 
     /// <summary>一番上の入れる先（メディアの対象フォルダー）。fullPathOf はルートからの相対パスを今のフルパスにする（つながっていなければ null）。</summary>
     public static MoveDestination Top(string header, string rootId, string relativePath, string folderText, ICommand command,
         Func<string, string?> fullPathOf) =>
-        new(header, rootId, relativePath, folderText, command, fullPathOf, false, false);
+        new(DestinationKind.Folder, header, rootId, relativePath, folderText, header, command, fullPathOf);
 
-    /// <summary>メニューに出す名前。</summary>
+    /// <summary>メディアのまとまり（「動画 ▾」）。中はそのメディアのフォルダー（Top）。</summary>
+    public static MoveDestination Group(string mediaName, IEnumerable<MoveDestination> folders, ICommand command)
+    {
+        var group = new MoveDestination(DestinationKind.Group, mediaName, "", "", mediaName, mediaName, command, null);
+        foreach (var folder in folders)
+            group.Children.Add(folder);
+        return group;
+    }
+
+    /// <summary>押すとすぐ移す 1 つの入れる先（最近使った先・探した先）。pathText は「ドキュメント: マンガ › 作者A」の形。</summary>
+    public static MoveDestination Leaf(DestinationKind kind, string pathText, string rootId, string relativePath, string folderText, ICommand command) =>
+        new(kind, pathText, rootId, relativePath, folderText, pathText, command, null);
+
+    public DestinationKind Kind { get; }
+
+    /// <summary>メニュー・ボタンに出す名前。</summary>
     public string Header { get; }
 
     /// <summary>メニューの名前（_ をアクセスキーにしない）。</summary>
-    public string MenuHeader => Header.Replace("_", "__", StringComparison.Ordinal);
+    public string MenuHeader => (Kind == DestinationKind.Recent ? "最近: " : "") + Header.Replace("_", "__", StringComparison.Ordinal);
 
     public string RootId { get; }
 
     /// <summary>ルートからの相対パス（空はルートそのもの）。</summary>
     public string RelativePath { get; }
 
-    /// <summary>「ルート名＼相対パス」（ボタンの説明に出す）。</summary>
+    /// <summary>「ルート名＼相対パス」（説明に出す）。</summary>
     public string FolderText { get; }
+
+    /// <summary>「メディア: フォルダー › 中のフォルダー」（最近・探した先の表示）。</summary>
+    public string PathText { get; }
 
     /// <summary>押すと移す（ShellViewModel.MoveToCommand か ActionMoveToCommand。parameter はこの項目）。</summary>
     public ICommand Command { get; }
 
-    public bool IsHere { get; }
+    public bool IsHere => Kind == DestinationKind.Here;
 
-    public bool IsPlaceholder { get; }
+    public bool IsNewFolder => Kind == DestinationKind.NewFolder;
+
+    public bool IsPlaceholder => Kind == DestinationKind.Placeholder;
+
+    /// <summary>押すと移す項目（メニューで Command を付ける）。</summary>
+    public bool IsAction => Kind is DestinationKind.Here or DestinationKind.NewFolder or DestinationKind.Recent or DestinationKind.Found;
 
     public bool IsEnabled => !IsPlaceholder;
 
-    /// <summary>メニューの中身（「ここに入れる」と中のフォルダー）。</summary>
+    /// <summary>移す先になれる（押せる項目と、フォルダーそのもの）。まとまり・読み込み中は移す先にならない。</summary>
+    public bool CanMoveHere => IsAction || Kind == DestinationKind.Folder;
+
+    /// <summary>メニューの中身（フォルダー: 「ここに入れる」「新しいフォルダー…」と中のフォルダー。まとまり: フォルダー）。</summary>
     public ObservableCollection<MoveDestination> Children { get; } = [];
 
-    private MoveDestination Here() =>
-        new("ここに入れる", RootId, RelativePath, FolderText, Command, null, true, false);
+    private MoveDestination Make(DestinationKind kind, string header) =>
+        new(kind, header, RootId, RelativePath, FolderText, PathText, Command, null);
+
+    private MoveDestination Here() => Make(DestinationKind.Here, "ここに入れる");
+
+    private MoveDestination NewFolderItem() => Make(DestinationKind.NewFolder, "新しいフォルダーを作って入れる…");
 
     /// <summary>中のフォルダーを裏で読んで、メニューに足す（一度だけ）。隠し・システム・リンクのフォルダーは出さない。</summary>
     public Task EnsureLoadedAsync() => _loading ??= LoadAsync();
 
     private async Task LoadAsync()
     {
-        if (IsHere || IsPlaceholder)
+        if (Kind != DestinationKind.Folder)
             return;
         var full = _fullPathOf?.Invoke(RelativePath);
         var names = full is null ? [] : await Task.Run(() => ListFolders(full));
         Children.Clear();
         Children.Add(Here());
+        Children.Add(NewFolderItem());
         foreach (var name in names)
         {
             var relative = RelativePath.Length == 0 ? name : RelativePath + "\\" + name;
-            Children.Add(new MoveDestination(name, RootId, relative, FolderText + "\\" + name, Command, _fullPathOf, false, false));
+            Children.Add(new MoveDestination(DestinationKind.Folder, name, RootId, relative, FolderText + "\\" + name,
+                PathText + " › " + name, Command, _fullPathOf));
         }
     }
 
@@ -106,32 +159,90 @@ public sealed partial class MoveDestination : ObservableObject
     }
 }
 
-// 受信箱の「入れる先」（v0.79.0。2026-11-06 ユーザー決定）: 移動先プリセット・移動の計画・タグの規則・整理の画面をやめ、
-// メディアに登録したフォルダー（とその中のフォルダー）を選ぶと、確認なしですぐ移す。番号のキーは付けない。
-// 移し方は前と同じ（上書きしない・別ドライブはコピーして SHA-256 で照合してから元を消す・ジャーナルに残す。§5.11）。
+// 受信箱の「入れる先」（v0.79.0。2026-11-06 ユーザー決定）: メディアに登録したフォルダー（とその中のフォルダー）を選ぶと、確認なしですぐ移す。番号のキーは付けない。
+// v0.81.0（2026-11-06 ユーザー回答）: 帯はメディアごとの「動画 ▾」にまとめ、最近使った先を先頭に出し、名前で探せるようにし、
+// 「新しいフォルダーを作って入れる…」を足した。移し方は前と同じ（上書きしない・別ドライブはコピーして SHA-256 で照合してから元を消す・ジャーナル。§5.11）。
 public sealed partial class ShellViewModel
 {
-    /// <summary>入れる先（選んでいる作品を移す）。メディアの並び → 対象フォルダーの並び。同じフォルダーは 1 つだけ。</summary>
+    /// <summary>最近使った入れる先の数。</summary>
+    public const int RecentDestinationLimit = 5;
+
+    /// <summary>探した先を出す数。</summary>
+    public const int DestinationResultLimit = 8;
+
+    /// <summary>探すときに読むフォルダーの深さ（入れる先から何階層下まで）と数の上限。</summary>
+    private const int DestinationSearchDepth = 3;
+    private const int DestinationSearchLimit = 5000;
+
+    /// <summary>入れる先（メディアに登録したフォルダー。メディアの並び → 対象フォルダーの並び。同じフォルダーは 1 つだけ）。</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasDestinations), nameof(HasNoDestinations))]
     public partial IReadOnlyList<MoveDestination> Destinations { get; private set; } = [];
 
+    /// <summary>受信箱の帯のメディアのまとまり（「動画 ▾」）。</summary>
+    [ObservableProperty]
+    public partial IReadOnlyList<MoveDestination> DestinationGroups { get; private set; } = [];
+
+    /// <summary>受信箱の帯の最近使った先（新しい順）。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasRecentDestinations))]
+    public partial IReadOnlyList<MoveDestination> RecentDestinations { get; private set; } = [];
+
+    /// <summary>作品・グループの右クリックの「入れる先」（最近使った先 → メディアのまとまり）。</summary>
+    [ObservableProperty]
+    public partial IReadOnlyList<MoveDestination> DestinationMenu { get; private set; } = [];
+
     /// <summary>ビューア・プレイヤーの右クリックの入れる先（見ている作品を移す）。</summary>
     [ObservableProperty]
-    public partial IReadOnlyList<MoveDestination> ActionDestinations { get; private set; } = [];
+    public partial IReadOnlyList<MoveDestination> ActionDestinationMenu { get; private set; } = [];
+
+    /// <summary>入れる先を名前で探す欄。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowNoDestinationResults))]
+    public partial string DestinationQuery { get; set; } = "";
+
+    /// <summary>探した先（最大 8 件）。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasDestinationResults), nameof(ShowNoDestinationResults))]
+    public partial IReadOnlyList<MoveDestination> DestinationResults { get; private set; } = [];
 
     public bool HasDestinations => Destinations.Count > 0;
 
     public bool HasNoDestinations => Destinations.Count == 0;
 
+    public bool HasRecentDestinations => RecentDestinations.Count > 0;
+
+    public bool HasDestinationResults => DestinationResults.Count > 0;
+
+    /// <summary>探したが見つからない（「見つかりません」を出す）。</summary>
+    public bool ShowNoDestinationResults => DestinationResults.Count == 0 && DestinationQuery.Trim().Length > 0 && _destinationIndex is { IsCompleted: true };
+
+    /// <summary>最近使った入れる先（ルートと相対パス。新しい順。settings.json の RecentDestinations）。</summary>
+    private List<RecentDestinationState> _recentDestinations = [];
+
+    /// <summary>探すときに使う、入れる先の中のフォルダーの一覧（作り直すまで使い回す）。</summary>
+    private Task<IReadOnlyList<(string RootId, string RelativePath, string FolderText, string PathText)>>? _destinationIndex;
+
     /// <summary>メディア・ルート・フォルダー設定が変わったら作り直す（中のフォルダーは開いたときに読み直す）。</summary>
     private void BuildDestinations()
     {
-        Destinations = MakeDestinations(MoveToCommand);
-        ActionDestinations = MakeDestinations(ActionMoveToCommand);
+        Destinations = MakeTops(MoveToCommand);
+        DestinationGroups = MakeGroups(Destinations, MoveToCommand);
+        _destinationIndex = null;
+        BuildRecentDestinations();
+        UpdateDestinationResults();
     }
 
-    private List<MoveDestination> MakeDestinations(ICommand command)
+    /// <summary>最近使った先と右クリックのメニューを作り直す（入れる先が消えた先は出さない）。</summary>
+    private void BuildRecentDestinations()
+    {
+        RecentDestinations = MakeRecents(Destinations, MoveToCommand);
+        DestinationMenu = [.. RecentDestinations, .. DestinationGroups];
+        var actionTops = MakeTops(ActionMoveToCommand);
+        ActionDestinationMenu = [.. MakeRecents(actionTops, ActionMoveToCommand), .. MakeGroups(actionTops, ActionMoveToCommand)];
+    }
+
+    private List<MoveDestination> MakeTops(ICommand command)
     {
         var list = new List<MoveDestination>();
         var seen = new HashSet<(string, string)>();
@@ -157,15 +268,133 @@ public sealed partial class ShellViewModel
         return list;
     }
 
-    /// <summary>メニューを開いたとき（ShellView のコードから）: 中のフォルダーを読む。</summary>
-    public static void LoadDestination(object? item)
+    /// <summary>メディアごとのまとまり（メディアの名前は Top の「メディア: 」の前）。</summary>
+    private static List<MoveDestination> MakeGroups(IReadOnlyList<MoveDestination> tops, ICommand command) =>
+        tops.GroupBy(t => t.Header[..t.Header.IndexOf(": ", StringComparison.Ordinal)])
+            .Select(g => MoveDestination.Group(g.Key, g, command))
+            .ToList();
+
+    private List<MoveDestination> MakeRecents(IReadOnlyList<MoveDestination> tops, ICommand command) =>
+        _recentDestinations
+            .Select(r => DescribeDestination(tops, r.RootId, r.Path) is { } d
+                ? MoveDestination.Leaf(DestinationKind.Recent, d.PathText, r.RootId, r.Path, d.FolderText, command) : null)
+            .OfType<MoveDestination>()
+            .ToList();
+
+    /// <summary>ルートと相対パスを「メディア: フォルダー › 中のフォルダー」にする。どの入れる先の中でもなければ null。</summary>
+    private static (string PathText, string FolderText)? DescribeDestination(IReadOnlyList<MoveDestination> tops, string rootId, string path)
     {
-        if (item is MoveDestination destination)
-            _ = destination.EnsureLoadedAsync();
+        var top = tops
+            .Where(t => t.RootId == rootId && (t.RelativePath.Length == 0
+                || string.Equals(path, t.RelativePath, StringComparison.OrdinalIgnoreCase)
+                || path.StartsWith(t.RelativePath + "\\", StringComparison.OrdinalIgnoreCase)))
+            .MaxBy(t => t.RelativePath.Length);
+        if (top is null)
+            return null;
+        var rest = top.RelativePath.Length == 0 ? path : path.Length > top.RelativePath.Length ? path[(top.RelativePath.Length + 1)..] : "";
+        return rest.Length == 0
+            ? (top.Header, top.FolderText)
+            : (top.Header + " › " + rest.Replace("\\", " › ", StringComparison.Ordinal), top.FolderText + "\\" + rest);
     }
 
+    /// <summary>移したあと: 最近使った先の先頭にする（同じ先は 1 つ。5 つまで）。</summary>
+    private void RememberDestination(string rootId, string path)
+    {
+        _recentDestinations.RemoveAll(r => r.RootId == rootId && string.Equals(r.Path, path, StringComparison.OrdinalIgnoreCase));
+        _recentDestinations.Insert(0, new RecentDestinationState(rootId, path));
+        if (_recentDestinations.Count > RecentDestinationLimit)
+            _recentDestinations.RemoveRange(RecentDestinationLimit, _recentDestinations.Count - RecentDestinationLimit);
+        BuildRecentDestinations();
+        SaveSettings();
+    }
+
+    /// <summary>画面の書き出し用: 最近使った先を 1 つ足す（ファイルは動かさない）。</summary>
+    internal void SeedRecentDestination(string rootId, string path) => RememberDestination(rootId, path);
+
+    partial void OnDestinationQueryChanged(string value)
+    {
+        if (value.Trim().Length > 0)
+            _ = SearchDestinationsAsync();
+        else
+            UpdateDestinationResults();
+    }
+
+    /// <summary>探す欄に文字があるとき: 入れる先の中のフォルダーを（初めてなら裏で読んでから）名前で絞る。</summary>
+    public async Task SearchDestinationsAsync()
+    {
+        if (_destinationIndex is null)
+        {
+            var tops = Destinations.Select(t => (t.RootId, t.RelativePath, t.FolderText, t.PathText,
+                Full: _roots.FirstOrDefault(r => r.Root.Id == t.RootId) is { State: RootState.Online, CurrentPath: { } path } ? Path.Combine(path, t.RelativePath) : null)).ToList();
+            _destinationIndex = Task.Run(() => IndexDestinations(tops));
+        }
+        await _destinationIndex;
+        UpdateDestinationResults();
+    }
+
+    private static IReadOnlyList<(string, string, string, string)> IndexDestinations(
+        IReadOnlyList<(string RootId, string RelativePath, string FolderText, string PathText, string? Full)> tops)
+    {
+        // 同じフォルダーが 2 つの入れる先（ルート全体と、その中のフォルダー）の中にあれば、近いほう（深い入れる先）の名前で 1 つだけ出す
+        var list = new List<(string, string, string, string)>();
+        var seen = new HashSet<(string, string)>();
+        foreach (var top in tops.OrderByDescending(t => t.RelativePath.Length))
+        {
+            if (!seen.Add((top.RootId, top.RelativePath.ToUpperInvariant())))
+                continue;
+            list.Add((top.RootId, top.RelativePath, top.FolderText, top.PathText));
+            if (top.Full is null)
+                continue;
+            var queue = new Queue<(string Full, string Relative, string FolderText, string PathText, int Depth)>();
+            queue.Enqueue((top.Full, top.RelativePath, top.FolderText, top.PathText, 0));
+            while (queue.Count > 0 && list.Count < DestinationSearchLimit)
+            {
+                var (full, relative, folderText, pathText, depth) = queue.Dequeue();
+                if (depth >= DestinationSearchDepth)
+                    continue;
+                foreach (var name in MoveDestination.ListFolders(full))
+                {
+                    var child = (Full: Path.Combine(full, name), Relative: relative.Length == 0 ? name : relative + "\\" + name,
+                        FolderText: folderText + "\\" + name, PathText: pathText + " › " + name, Depth: depth + 1);
+                    if (!seen.Add((top.RootId, child.Relative.ToUpperInvariant())))
+                        continue; // 深い入れる先で読んだフォルダー（その中も読んである）
+                    list.Add((top.RootId, child.Relative, child.FolderText, child.PathText));
+                    queue.Enqueue(child);
+                }
+            }
+        }
+        return list;
+    }
+
+    /// <summary>探す欄の言葉（空白で区切るとすべてを含むもの）で絞る。フォルダー名が言葉で始まるものを先に出す。</summary>
+    private void UpdateDestinationResults()
+    {
+        var words = DestinationQuery.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        if (words.Length == 0 || _destinationIndex is not { IsCompletedSuccessfully: true } index)
+        {
+            DestinationResults = [];
+            return;
+        }
+        DestinationResults = index.Result
+            .Where(e => words.All(w => e.PathText.Contains(w, StringComparison.OrdinalIgnoreCase)))
+            .OrderBy(e => Path.GetFileName(e.RelativePath).StartsWith(words[^1], StringComparison.OrdinalIgnoreCase) ? 0 : 1)
+            .ThenBy(e => e.PathText.Length)
+            .Take(DestinationResultLimit)
+            .Select(e => MoveDestination.Leaf(DestinationKind.Found, e.PathText, e.RootId, e.RelativePath, e.FolderText, MoveToCommand))
+            .ToList();
+    }
+
+    /// <summary>探す欄で Enter: いちばん上の先へ移す。</summary>
+    [RelayCommand]
+    private Task MoveToFirstResultAsync() =>
+        DestinationResults.FirstOrDefault() is { } first ? MoveToAsync(first) : Task.CompletedTask;
+
+    /// <summary>探す欄で Esc: 言葉を消す。</summary>
+    [RelayCommand]
+    private void ClearDestinationQuery() => DestinationQuery = "";
+
     /// <summary>
-    /// 入れる先のメニューの 1 段を開いたとき: 中の階層の行にも同じ書式（「ここに入れる」だけ押せる）を渡し、中のフォルダーを読む。
+    /// 入れる先のメニューの 1 段を開いたとき: 中の階層の行にも同じ書式（押せる項目だけ押せる）を渡し、中のフォルダーを読む。
     /// 書式は開いた行の書式をそのまま使う（深さに決まりがないので、XAML の書式からは自分を指せない）。
     /// </summary>
     public static void OpenDestinationSubmenu(System.Windows.Controls.MenuItem item)
@@ -178,27 +407,38 @@ public sealed partial class ShellViewModel
     }
 
     /// <summary>
-    /// 入れる先へすぐ移す（受信箱の帯のボタン・右クリックの「入れる先」）。対象は選んでいる作品（複数選択ならすべて）。
+    /// 入れる先へすぐ移す（受信箱の帯・右クリックの「入れる先」・最近・探した先）。対象は選んでいる作品（複数選択ならすべて）。
     /// 保管フォルダーの作品とゲームは移さない。移せた作品は一覧から外れ、同じ位置の次の作品が選ばれる。
     /// </summary>
     [RelayCommand]
     private Task MoveToAsync(MoveDestination? destination) =>
-        destination is null || destination.IsPlaceholder ? Task.CompletedTask : MoveTargetsAsync(TargetsOf(null), destination);
+        destination is null || !destination.CanMoveHere ? Task.CompletedTask : MoveTargetsAsync(TargetsOf(null), destination);
 
     /// <summary>ビューア・プレイヤーの右クリックの「入れる先」。ファイルを動かすので、先にビューア・プレイヤーを閉じる。</summary>
     [RelayCommand]
     private async Task ActionMoveToAsync(MoveDestination? destination)
     {
-        if (destination is null || destination.IsPlaceholder || ActionWork is not { } row)
+        if (destination is null || !destination.CanMoveHere || ActionWork is not { } row)
+            return;
+        string? newFolder = null;
+        if (destination.IsNewFolder && (newFolder = AskNewFolder(destination)) is null)
             return;
         FocusViewedWork(row);
         CloseViewed();
-        await MoveTargetsAsync([row], destination);
+        await MoveTargetsAsync([row], destination, newFolder);
     }
 
-    private async Task MoveTargetsAsync(IReadOnlyList<WorkRow> targets, MoveDestination destination)
+    /// <summary>「新しいフォルダーを作って入れる…」: 作るフォルダーの名前を聞く（キャンセルは null）。同じ名前のフォルダーがあればその中へ入れる。</summary>
+    private string? AskNewFolder(MoveDestination destination) =>
+        _dialogs.PromptText("新しいフォルダーを作って入れる",
+            $"「{destination.FolderText}」の中に作るフォルダーの名前（同じ名前のフォルダーがあれば、その中へ入れます）",
+            "", "作って移す", [], name => name.Trim().Length == 0 ? "名前を入れてください" : WorkFileOperations.ValidateName(name.Trim()))?.Trim();
+
+    private async Task MoveTargetsAsync(IReadOnlyList<WorkRow> targets, MoveDestination destination, string? newFolder = null)
     {
         if (targets.Count == 0 || IsExecuting)
+            return;
+        if (destination.IsNewFolder && newFolder is null && (newFolder = AskNewFolder(destination)) is null)
             return;
         var blocked = await Task.Run(() => targets.Select(t => _library.MoveBlockReason(t.Work)).ToList());
         var allowed = targets.Where((_, i) => blocked[i] is null).Select(t => t.Work).ToList();
@@ -208,6 +448,8 @@ public sealed partial class ShellViewModel
             return;
         }
         var next = FirstIndexOf(allowed.Select(w => w.Id).ToHashSet());
-        await RunMovesAsync(allowed, destination, next, targets.Count - allowed.Count);
+        await RunMovesAsync(allowed, destination, next, targets.Count - allowed.Count, newFolder);
+        if (destination.Kind == DestinationKind.Found)
+            DestinationQuery = "";
     }
 }

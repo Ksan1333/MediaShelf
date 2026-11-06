@@ -111,14 +111,11 @@ public sealed record WorkSummary(
     /// <summary>受信箱の「残す」で確認した日時（UTC）。null なら未確認。</summary>
     public DateTime? ReviewedAt { get; init; }
 
-    /// <summary>移動の計画に積んだときの移動先プリセットの ID（§5.10 の 1〜9）。null なら計画にない。</summary>
-    public string? PlannedPresetId { get; init; }
-
     /// <summary>ゲームを遊んだ時間の合計（v0.37.0。起動したプロセスが動いていた時間）。</summary>
     public TimeSpan PlayTime { get; init; }
 
-    /// <summary>受信箱に出す作品:受信箱のフォルダーにあり、まだ確認しておらず、移動の計画にも積んでいない（§5.10）。</summary>
-    public bool IsInInbox => Policy.Handling == FolderHandling.Inbox && ReviewedAt is null && PlannedPresetId is null;
+    /// <summary>受信箱に出す作品: 受信箱のフォルダーにあり、まだ確認していない（§5.10。前の版で「残す」にした作品は出さない）。</summary>
+    public bool IsInInbox => Policy.Handling == FolderHandling.Inbox && ReviewedAt is null;
 }
 
 /// <summary>BackupQueued は走査で新しく見つけ、バックアップへ写す予定に積んだファイルの数（v0.50.0）。</summary>
@@ -142,29 +139,6 @@ public sealed record WorkActivity(string WorkId, int? Page, long? PositionMs, Da
 /// 引数は配列のまま持つ（シェルの文字列にしない）。
 /// </summary>
 public sealed record GameSettings(string ExePath, IReadOnlyList<string> Arguments, string? WorkingDirectory = null);
-
-/// <summary>移動先プリセットの小分け（2026-10-29 ユーザー決定: プリセットごとに選ぶ）。F-A の「{作者・シリーズ}\作品」。</summary>
-public enum SubfolderRule
-{
-    /// <summary>移動先のフォルダーの直下に入れる。</summary>
-    None,
-    /// <summary>「作者 (サークル)」のフォルダーを作って入れる。</summary>
-    Author,
-    /// <summary>シリーズ名（話数・巻数を除いた名前）のフォルダーを作って入れる。</summary>
-    Series,
-}
-
-/// <summary>
-/// 移動先プリセット（§5.10。受信箱の 1〜9 のキー）。フォルダー画面の右クリックで作る（2026-10-29 ユーザー決定）。
-/// RelativePath は RootId のルートからの相対パス（ドライブ文字を持たない）。
-/// </summary>
-public sealed record MovePreset(string Id, int Key, string Name, string RootId, string RelativePath, SubfolderRule Subfolder);
-
-/// <summary>
-/// タグで整理する規則（v0.41.0。2026-10-30 ユーザー決定: タグ → フォルダーの規則。合う作品は移動の計画に積む）。
-/// TagName のタグが付いた作品を、移動先プリセット PresetId のフォルダーへ移す計画に積む。タグ 1 つに規則は 1 つ。
-/// </summary>
-public sealed record TagMoveRule(string Id, string TagName, string PresetId);
 
 /// <summary>「ライブラリから解除」した作品（ファイルは残っている。再走査でも取り込まない）。</summary>
 public sealed record ExcludedWork(string RootId, string PathKey, string SourcePath, string Title, DateTime ExcludedAtUtc);

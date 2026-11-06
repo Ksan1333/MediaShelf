@@ -45,6 +45,15 @@ public static class SnapshotScenario
                     {
                         library.SetFolderSetting(new FolderSetting(added.Root.Id, "70_youtube", FolderHandling.Inbox, null));
                         library.SetFolderSetting(new FolderSetting(added.Root.Id, "10_video", FolderHandling.Inbox, null));
+                        // v0.81.0: 入れる先の見本。基本メディアの対象フォルダーを 動画 = 20_anime・ドキュメント = 30_manga・音声 = 40_voice にし、
+                        // 中のフォルダー（最近使った先・探した先の見本）を作る
+                        foreach (var (id, folder) in new[] { (BuiltinMedia.Video, "20_anime"), (BuiltinMedia.Document, "30_manga"), (BuiltinMedia.Audio, "40_voice") })
+                        {
+                            var media = library.GetMediaDefinitions().Single(m => m.Id == id);
+                            library.SaveMediaDefinition(media.Id, media.Name, media.Icon, media.OpenAs, media.Extensions, [new MediaFolder(added.Root.Id, folder)], null);
+                        }
+                        Directory.CreateDirectory(Path.Combine(root, @"20_anime\架空の監督\秋の架空作品"));
+                        Directory.CreateDirectory(Path.Combine(root, @"30_manga\架空作者 (架空サークル)\秋の短編集"));
                     }
                     if (options.Page == "バックアップ")
                     {
@@ -196,8 +205,8 @@ public static class SnapshotScenario
                 "rename-error" => new SnapshotDialogs("ABC-123 架空の品番作品 (1)"), // 同じフォルダーにある名前（上書きしない）
                 "delete" or "tags" or "game-exe" or "zip-extract" or "practice" or "practice-structure" or "practice-keep" or "plan-practice" or "media" or "media-builtin" or "media-folders" or "media-grouping" or "media-video" or "ai-prompt" => new SnapshotDialogs(null),
                 "practice-done" => new SnapshotDialogs(null) { PreparePractice = PracticeAllSteps }, // 受信箱の練習を 4 段とも済ませた見本（v0.43.0。v0.45.0 から章ごと）
-                "plan-practice-stopped" => new SnapshotDialogs(null) { PreparePlanPractice = p => { p.MoveCommand.Execute(p.Presets[0]); p.MoveCommand.Execute(p.Presets[1]); p.MoveCommand.Execute(p.Presets[2]); } }, // 2 件を移し、1 件が同じ名前で止まった見本
-                "plan-practice-done" => new SnapshotDialogs(null) { PreparePlanPractice = PlanPracticeAllSteps }, // 整理の練習を 3 段とも済ませた見本（v0.45.0）
+                "plan-practice-stopped" => new SnapshotDialogs(null) { PrepareDestinationPractice = p => { p.MoveCommand.Execute(p.Presets[0]); p.MoveCommand.Execute(p.Presets[1]); p.MoveCommand.Execute(p.Presets[2]); } }, // 2 件を移し、1 件が同じ名前で止まった見本
+                "plan-practice-done" => new SnapshotDialogs(null) { PrepareDestinationPractice = DestinationPracticeAllSteps }, // 整理の練習を 3 段とも済ませた見本（v0.45.0）
                 "open-practice" or "grouping-practice" or "backup-sync" => new SnapshotDialogs(null),
                 // v0.75.0: まとめ方の練習で、番号・拡張子・形式を付けて「いちばん上のフォルダー」で並べた見本
                 "grouping-practice-top" => new SnapshotDialogs(null)
@@ -264,6 +273,17 @@ public static class SnapshotScenario
                     shell.CheckExtension(extension); // v0.56.0: 拡張子の絞り込み
                 if (options.InGroup && shell.Items.OfType<GroupCard>().FirstOrDefault() is { } group)
                     shell.OpenItemCommand.Execute(group); // v0.80.0: グループに入った状態（受信箱の入れる先が消えないかの確認）
+                if (shell.IsInboxPage && library.GetRoots().FirstOrDefault() is { } inboxRoot)
+                {
+                    // v0.81.0: 最近使った先の見本と、入れる先を探した状態
+                    shell.SeedRecentDestination(inboxRoot.Root.Id, @"30_manga\架空作者 (架空サークル)");
+                    shell.SeedRecentDestination(inboxRoot.Root.Id, @"20_anime\架空の監督");
+                    if (options.DestinationSearch is { } query)
+                    {
+                        shell.DestinationQuery = query;
+                        Wait(shell.SearchDestinationsAsync());
+                    }
+                }
                 if (shell.IsInboxPage && shell.Works.Count > 0)
                     shell.SelectCommand.Execute(shell.Works[0]); // 受信箱は 1 件ずつ仕分けるので、最初の作品を選んだ状態
                 if (shell.IsBackupPage)
@@ -496,7 +516,7 @@ public static class SnapshotScenario
     }
 
     /// <summary>入れる先の練習の 3 段を順に行う（v0.79.0）: 2 件を移す → 同じ名前で止まる → ごみ箱へ。</summary>
-    public static void PlanPracticeAllSteps(PlanPracticeViewModel p)
+    public static void DestinationPracticeAllSteps(DestinationPracticeViewModel p)
     {
         p.MoveCommand.Execute(p.Presets[0]);
         p.MoveCommand.Execute(p.Presets[1]);

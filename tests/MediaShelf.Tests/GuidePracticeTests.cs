@@ -116,9 +116,9 @@ public sealed class GuidePracticeTests
 
 
     [Fact]
-    public void PlanPractice_MovesAtOnce_StopsTheConflict_AndTrashesIt()
+    public void DestinationPractice_MovesAtOnce_StopsTheConflict_AndTrashesIt()
     {
-        var p = new PlanPracticeViewModel();
+        var p = new DestinationPracticeViewModel();
         Assert.Equal("0 / 3", p.ProgressText);
         Assert.Equal(3, p.Inbox.Count);
         Assert.True(p.Steps[0].IsCurrent);
@@ -132,7 +132,7 @@ public sealed class GuidePracticeTests
 
         // 同じ名前があると止まって受信箱に残る（上書きしない）
         p.MoveCommand.Execute(p.Presets[2]);
-        Assert.Equal(PlanPracticeViewModel.Conflict, Assert.Single(p.Inbox).Name);
+        Assert.Equal(DestinationPracticeViewModel.Conflict, Assert.Single(p.Inbox).Name);
         Assert.Contains("上書きしません", p.Message);
         Assert.True(p.MessageIsError);
         Assert.True(p.Steps[1].IsDone);
@@ -261,9 +261,9 @@ public sealed class GuidePracticeTests
             practice.OpenCommand.Execute(practice.Items.First(i => i.Name == GuidePractice.InboxName));
         }
 
-        public List<PlanPracticeViewModel> PlanShown { get; } = [];
+        public List<DestinationPracticeViewModel> PlanShown { get; } = [];
 
-        public void ShowPlanPractice(PlanPracticeViewModel practice) => PlanShown.Add(practice);
+        public void ShowDestinationPractice(DestinationPracticeViewModel practice) => PlanShown.Add(practice);
 
         public List<OpenPracticeViewModel> OpenShown { get; } = [];
 

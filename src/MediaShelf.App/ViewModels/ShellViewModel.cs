@@ -164,7 +164,8 @@ public sealed partial class ShellViewModel : ObservableObject
         ShowWorkInfoOnOpen = view.ShowWorkInfo;
         AutoNextWork = view.AutoNextWork;
         AutoTagging = view.AutoTags;
-        AiTagOnRegister = view.AiTagWhenRegistered;
+        AiTagWhenRegistered = view.AiTagWhenRegistered;
+        _recentDestinations = [.. view.RecentDestinations ?? []];
         var legacyLibraryItems = LoadMedia(view);
         LoadSidebarItems(view);
         _autoTagsReady = true;
@@ -386,7 +387,7 @@ public sealed partial class ShellViewModel : ObservableObject
             SidebarItems: _keptSidebarItems, LibraryItems: null,
             PendingRescans: _pendingRescans.Count > 0 ? [.. _pendingRescans] : null, GroupDisplay: _commonView.GroupDisplay,
             MediaViews: _mediaViews.Count > 0 ? new(_mediaViews) : null, ShowWorkInfo: ShowWorkInfoOnOpen,
-            Tabs: tabs, ActiveTab: activeTab, AiTagWhenRegistered: AiTagOnRegister));
+            Tabs: tabs, ActiveTab: activeTab, AiTagWhenRegistered: AiTagWhenRegistered, RecentDestinations: [.. _recentDestinations]));
     }
 
     // ---- 並べ替え（§5.3） ----
@@ -963,7 +964,6 @@ public sealed partial class ShellViewModel : ObservableObject
     private (IReadOnlyList<RootStatus>, IReadOnlyList<WorkSummary>, FolderPolicyResolver, IReadOnlyList<TagInfo>,
         IReadOnlyList<FolderFormat>) LoadSnapshot()
     {
-        _library.ClearPlannedMoves(); // v0.79.0: 移動の計画はやめたので、前の版で積んだ作品は受信箱に戻す
         return (_library.GetRoots(), _library.ListWorks(), _library.GetFolderPolicies(), _library.GetTagInfos(), _library.GetFolderFormats());
     }
 
@@ -1338,7 +1338,7 @@ public sealed partial class ShellViewModel : ObservableObject
             _scanOnly = null;
             var roots = (await Task.Run(_library.GetRoots, cancellationToken)).Where(r => only is null || only.Contains(r.Root.Id)).ToList();
             // v0.79.0: 走査の前からあった作品（新しく登録した作品だけに AI のタグを付けるため。一覧を読む前の走査でも DB から数える）
-            var before = AiTagOnRegister ? await Task.Run(() => _library.ListWorks().Select(w => w.Id).ToHashSet(), cancellationToken) : null;
+            var before = AiTagWhenRegistered ? await Task.Run(() => _library.ListWorks().Select(w => w.Id).ToHashSet(), cancellationToken) : null;
             int works = 0, added = 0, missing = 0, issues = 0, skipped = 0, backup = 0;
             foreach (var root in roots)
             {

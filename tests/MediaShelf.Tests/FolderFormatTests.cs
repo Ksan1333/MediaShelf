@@ -223,13 +223,10 @@ public sealed class FolderFormatTests : IDisposable
         Assert.Equal("改めた投稿", group.Title);
 
         // 移動: 束のファイルだけを移す
-        var preset = _library.AddMovePreset(root.Id, @"5_fan\架空作者B", "架空作者B", SubfolderRule.None)!;
-        _library.SetPlannedMove([group], preset);
-        group = _library.ListWorks().Single(w => w.Id == group.Id);
-        var preview = Assert.Single(_library.PreviewPlan([group], [preset], roots));
+        var preview = _library.PreviewMoveTo(group, root.Id, @"5_fan\架空作者B", roots);
         Assert.True(preview.IsValid, preview.Error);
         Assert.Equal(3, preview.Moves.Count);
-        Assert.Null(_library.ExecuteMove(group, [preset], roots).Error);
+        Assert.Null(_library.MoveWorkTo(group, root.Id, @"5_fan\架空作者B", roots).Error);
         Assert.True(File.Exists(Path.Combine(rootPath, @"5_fan\架空作者B\2024-08-11_改めた投稿_0.jpg")));
         Assert.True(File.Exists(Path.Combine(rootPath, @"5_fan\架空作者A\2024-09-01_次の投稿_1.jpg")));
         group = _library.ListWorks().Single(w => w.Id == group.Id);

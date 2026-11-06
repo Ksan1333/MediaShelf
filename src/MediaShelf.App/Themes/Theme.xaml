@@ -655,7 +655,8 @@
         <Setter Property="IsEnabled" Value="{Binding IsEnabled}" />
         <Setter Property="ToolTip" Value="{Binding FolderText}" />
         <Style.Triggers>
-            <DataTrigger Binding="{Binding IsHere}" Value="True">
+            <!-- v0.81.0: 押せるのは ここに入れる・新しいフォルダー・最近・探した先 -->
+            <DataTrigger Binding="{Binding IsAction}" Value="True">
                 <Setter Property="Command" Value="{Binding Command}" />
                 <Setter Property="CommandParameter" Value="{Binding}" />
                 <Setter Property="FontWeight" Value="SemiBold" />

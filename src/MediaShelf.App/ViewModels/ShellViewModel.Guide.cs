@@ -138,7 +138,7 @@ public sealed partial class ShellViewModel
         {
             case "入れる先": // v0.79.0: 前の「整理」の練習（移動の計画）を、入れる先ですぐ移す練習にした
             case "整理":
-                _dialogs.ShowPlanPractice(new PlanPracticeViewModel());
+                _dialogs.ShowDestinationPractice(new DestinationPracticeViewModel());
                 break;
             case "開く":
                 _dialogs.ShowOpenPractice(new OpenPracticeViewModel());

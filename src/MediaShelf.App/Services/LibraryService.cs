@@ -709,112 +709,45 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
         return root is { State: RootState.Online, CurrentPath: { } path } ? Path.Combine(path, ContainerOf(work)) : null;
     }
 
-    // ---- 移動先プリセットと移動の計画（§5.10。P3-2: 計画に積んでプレビューするまで。実際の移動は P4） ----
+    // ---- 入れる先へ移す（§5.10 / §5.11。v0.79.0 の受信箱の「入れる先」。v0.81.0 で移動先プリセット・移動の計画を消した） ----
 
-    public IReadOnlyList<MovePreset> GetMovePresets() => store.GetMovePresets();
-
-    /// <summary>フォルダーを移動先プリセットにする。9 個とも使っていれば null。</summary>
-    public MovePreset? AddMovePreset(string rootId, string relativePath, string name, SubfolderRule subfolder) =>
-        store.AddMovePreset(rootId, relativePath, name, subfolder);
-
-    public void UpdateMovePreset(MovePreset preset, string name, SubfolderRule subfolder) => store.UpdateMovePreset(preset.Id, name, subfolder);
-
-    /// <summary>キーを変える（その番号のプリセットとは入れ替える）。</summary>
-    public void SetMovePresetKey(MovePreset preset, int key) => store.SetMovePresetKey(preset.Id, key);
-
-    /// <summary>プリセットを消す（そのプリセットで計画に積んだ作品は計画から外れる）。</summary>
-    public void DeleteMovePreset(MovePreset preset) => store.DeleteMovePreset(preset.Id);
-
-    /// <summary>計画に積む（preset が null なら外す）。ファイルは変えない。</summary>
-    public void SetPlannedMove(IReadOnlyCollection<WorkSummary> works, MovePreset? preset) =>
-        store.SetPlannedMove(works.Select(w => w.Id).ToList(), preset?.Id);
-
-    /// <summary>移動の計画に積めない理由（保管フォルダーの作品・ゲーム）。積めるなら null。</summary>
+    /// <summary>移せない理由（保管フォルダーの作品・ゲーム）。移せるなら null。</summary>
     public string? MoveBlockReason(WorkSummary work) =>
         KeptReason(work) ?? (work.Kind == MediaKind.Game ? "ゲームはアプリで移しません（§5.8）" : null);
 
     /// <summary>
-    /// 小分けのフォルダー名。作者は「作者 (サークル)」（F-A）、片方だけならその名前。シリーズは話数・巻数を除いたタイトル。
-    /// 値がなければ null（プレビューで「未入力」として止める）。
+    /// 入れる先へ移すときの移し方を作って検査する（§5.11 ①②。ファイルは変えない）。newFolder は「新しいフォルダーを作って入れる」の名前
+    /// （入れる先の中に作る。名前に使えない文字は止める）。
     /// </summary>
-    public static string? SubfolderName(WorkSummary work, SubfolderRule rule)
+    public MovePreview PreviewMoveTo(WorkSummary work, string rootId, string relativePath, IReadOnlyList<RootStatus> roots, string? newFolder = null)
     {
-        switch (rule)
-        {
-            case SubfolderRule.Author:
-                var author = work.FirstFact(NameFields.Author)?.Trim();
-                var circle = work.FirstFact(NameFields.Circle)?.Trim();
-                return (author, circle) switch
-                {
-                    ({ Length: > 0 } a, { Length: > 0 } c) when !string.Equals(a, c, StringComparison.OrdinalIgnoreCase) => $"{a} ({c})",
-                    ({ Length: > 0 } a, _) => a,
-                    (_, { Length: > 0 } c) => c,
-                    _ => null,
-                };
-            case SubfolderRule.Series:
-                return AutoGrouping.SeriesKey(work.Title) is { Length: > 0 } series ? series : null;
-            default:
-                return null;
-        }
-    }
-
-    /// <summary>プリセットの移動先のフォルダーのフルパス（ドライブが接続されていなければ null）。</summary>
-    public static string? PresetFolderOf(MovePreset preset, IReadOnlyList<RootStatus> roots)
-    {
-        var root = roots.FirstOrDefault(r => r.Root.Id == preset.RootId);
-        return root is { State: RootState.Online, CurrentPath: { } path } ? Path.Combine(path, preset.RelativePath) : null;
-    }
-
-    /// <summary>
-    /// 計画に積んだ作品の移動先を作って検査する（§5.11 ①②。ファイルは変えない）。works の順に、同じ移動先の重なりも調べる。
-    /// </summary>
-    public IReadOnlyList<MovePreview> PreviewPlan(IReadOnlyList<WorkSummary> works, IReadOnlyList<MovePreset> presets, IReadOnlyList<RootStatus> roots)
-    {
-        var claimed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var previews = new List<MovePreview>(works.Count);
-        foreach (var work in works)
-        {
-            var preset = presets.FirstOrDefault(p => p.Id == work.PlannedPresetId);
-            previews.Add(PreviewOne(work, preset, roots, claimed));
-        }
-        return previews;
-    }
-
-    private MovePreview PreviewOne(WorkSummary work, MovePreset? preset, IReadOnlyList<RootStatus> roots, HashSet<string> claimed)
-    {
-        if (preset is null)
-            return MovePreview.Invalid("移動先プリセットがありません");
         if (MoveBlockReason(work) is { } blocked)
             return MovePreview.Invalid(blocked);
-        string? subfolder = null;
-        if (preset.Subfolder != SubfolderRule.None && (subfolder = SubfolderName(work, preset.Subfolder)) is null)
-            return MovePreview.Invalid(preset.Subfolder == SubfolderRule.Author
-                ? "作者・サークルが未入力です（入力すると移動先のフォルダーが決まります）"
-                : "シリーズ名がわかりません");
-        return MovePlanner.Plan(RootPathOf(work, roots), work.SourcePath, work.Unit, AssetPaths(work),
-            PresetFolderOf(preset, roots), subfolder, claimed);
+        var root = roots.FirstOrDefault(r => r.Root.Id == rootId);
+        var folder = root is { State: RootState.Online, CurrentPath: { } path } ? Path.Combine(path, relativePath) : null;
+        return MovePlanner.Plan(RootPathOf(work, roots), work.SourcePath, work.Unit, AssetPaths(work), folder, newFolder,
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase));
     }
 
-    /// <summary>移動の実行に使う部品（テストで空き容量・同じドライブかを差し替える）。</summary>
+    /// <summary>移す処理の部品（テストで空き容量・同じドライブかを差し替える）。</summary>
     public IMoveEnvironment MoveEnvironment { get; init; } = FileSystemMoveEnvironment.Instance;
 
     /// <summary>テスト用: 別ドライブへのコピーで 1 ファイルを書き終えるたびに呼ぶ。</summary>
     public Action<string>? AfterFileCopied { get; init; }
 
     /// <summary>
-    /// 計画の 1 件を実行する（§5.11 ③〜⑥）。直前に計画を作り直して検査し（保管・ゲーム・未入力・衝突・ドライブ）、
-    /// 実行して、成功したら DB を移動先のルート・パスに付け替えて計画から外す（作品 ID・タグ・手動の値は保つ）。
-    /// busy は再生中・表示中の作品（延期する。ほかのプロセスは終了させない）。結果の Error が null なら成功。
+    /// 作品を入れる先のフォルダー（ルートと相対パス。newFolder があればその中に作るフォルダー）へすぐ移す（§5.11 ③〜⑥）。
+    /// 直前に検査し（保管・ゲーム・衝突・ドライブ）、ジャーナルに残して移し、成功したら DB を移動先のルート・パスに付け替える
+    /// （作品 ID・タグ・手動の値は保つ）。上書きはしない。busy は再生中・表示中の作品（延期する）。結果の Error が null なら成功。
     /// </summary>
-    public MoveResult ExecuteMove(WorkSummary work, IReadOnlyList<MovePreset> presets, IReadOnlyList<RootStatus> roots,
-        bool busy = false, IProgress<long>? progress = null, CancellationToken cancellationToken = default)
+    public MoveResult MoveWorkTo(WorkSummary work, string rootId, string relativePath, IReadOnlyList<RootStatus> roots,
+        bool busy = false, IProgress<long>? progress = null, CancellationToken cancellationToken = default, string? newFolder = null)
     {
         if (journal is null)
             return new MoveResult("ファイル操作の記録先が設定されていません");
         if (busy)
             return new MoveResult("再生中・表示中のため延期しました（閉じてからもう一度実行してください）");
-        var preset = presets.FirstOrDefault(p => p.Id == work.PlannedPresetId);
-        var preview = PreviewOne(work, preset, roots, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+        var preview = PreviewMoveTo(work, rootId, relativePath, roots, newFolder);
         if (!preview.IsValid)
             return new MoveResult(preview.Error);
         var executor = new MoveExecutor(journal, MoveEnvironment) { AfterFileCopied = AfterFileCopied };
@@ -823,7 +756,7 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
             return result;
 
         var sourceRoot = RootPathOf(work, roots)!;
-        var targetRoot = roots.First(r => r.Root.Id == preset!.RootId).CurrentPath!;
+        var targetRoot = roots.First(r => r.Root.Id == rootId).CurrentPath!;
         var moves = preview.Moves.Select(m => (Path.GetRelativePath(sourceRoot, m.From), Path.GetRelativePath(targetRoot, m.To))).ToList();
         // ファイルの束は束の名前のファイルが無いので、移した先のフォルダーと束の名前から作る
         var newSource = work.Unit == WorkUnit.Group
@@ -833,41 +766,14 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
         var title = work.Unit == WorkUnit.Group ? FolderFormats.TitleOf(Path.GetFileName(newSource)) : parsed.Title;
         try
         {
-            store.RelocateWork(work.Id, WithGroupPath(work, moves, newSource), title, parsed.Facts, preset!.RootId);
-            store.SetPlannedMove([work.Id], null);
-            EnqueueBackup(work.RootId, preset.RootId, moves);
+            store.RelocateWork(work.Id, WithGroupPath(work, moves, newSource), title, parsed.Facts, rootId);
+            EnqueueBackup(work.RootId, rootId, moves);
         }
         catch (Exception ex) when (ex is SqliteException or InvalidOperationException)
         {
             return new MoveResult(null, $"移動しましたが、DB の更新に失敗しました（再走査で反映されます）: {ex.Message}");
         }
         return result;
-    }
-
-    /// <summary>入れる先（v0.79.0）を表す仮のプリセットの ID（DB には書かない）。</summary>
-    private const string DestinationPresetId = "__destination";
-
-    /// <summary>
-    /// 作品を入れる先のフォルダー（ルートと相対パス）の直下へすぐ移す（v0.79.0 の受信箱の「入れる先」）。
-    /// 検査・ジャーナル・照合・DB の付け替えは計画の実行（<see cref="ExecuteMove"/>）と同じ。上書きはしない。
-    /// </summary>
-    public MoveResult MoveWorkTo(WorkSummary work, string rootId, string relativePath, IReadOnlyList<RootStatus> roots,
-        bool busy = false, IProgress<long>? progress = null, CancellationToken cancellationToken = default)
-    {
-        var name = relativePath.Length == 0 ? rootId : Path.GetFileName(relativePath);
-        var preset = new MovePreset(DestinationPresetId, 0, name, rootId, relativePath, SubfolderRule.None);
-        return ExecuteMove(work with { PlannedPresetId = DestinationPresetId }, [preset], roots, busy, progress, cancellationToken);
-    }
-
-    /// <summary>
-    /// v0.79.0 で移動の計画をやめたので、前の版で計画に積んだ作品を外す（受信箱に戻る）。外した件数。
-    /// </summary>
-    public int ClearPlannedMoves()
-    {
-        var planned = store.ListWorks().Where(w => w.PlannedPresetId is not null).Select(w => w.Id).ToList();
-        if (planned.Count > 0)
-            store.SetPlannedMove(planned, null);
-        return planned.Count;
     }
 
     /// <summary>中断した操作（ジャーナルが途中で終わっているもの）。</summary>
@@ -1366,18 +1272,7 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
     /// <summary>解除を取り消す。次の走査でまた取り込まれる。</summary>
     public void RestoreExcludedWork(ExcludedWork excluded) => store.RestoreExcludedWork(excluded.RootId, excluded.PathKey);
 
-    // ---- 作者・サークルの入力（整理の画面の計画の行。P3-3） ----
-
-    /// <summary>
-    /// 「作者 (サークル)」の形の入力を作者とサークルに分ける（F-A のフォルダー名と同じ形）。括弧がなければ作者だけ。
-    /// </summary>
-    public static (string Author, string? Circle) ParseAuthorText(string text)
-    {
-        text = text.Trim();
-        if (text.EndsWith(')') && text.LastIndexOf(" (", StringComparison.Ordinal) is var open and > 0)
-            return (text[..open].Trim(), text[(open + 2)..^1].Trim() is { Length: > 0 } circle ? circle : null);
-        return (text, null);
-    }
+    // ---- 作者・サークルの入力 ----
 
     /// <summary>作者・サークルを手動で入れる（再走査で自動の値に戻さない）。circle が null ならサークルは空にする。</summary>
     public void SetAuthor(WorkSummary work, string author, string? circle)

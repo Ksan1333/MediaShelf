@@ -20,7 +20,7 @@ public sealed record MovePreview(string? To, IReadOnlyList<PlannedMove> Moves, b
 public static class MovePlanner
 {
     /// <summary>
-    /// 作品 1 件の移動を計画する。destFolder は移動先プリセットのフォルダーのフルパス、subfolder は小分けのフォルダー名（小分けしないなら null）。
+    /// 作品 1 件の移動を計画する。destFolder は入れる先のフォルダーのフルパス、subfolder はその中に作るフォルダーの名前（作らないなら null。v0.81.0 の「新しいフォルダーを作って入れる」）。
     /// claimed は計画のほかの作品の移動先（大文字小文字を区別しない集合）。問題がなければ、この作品の移動先を加える。
     /// </summary>
     public static MovePreview Plan(string? sourceRoot, string sourcePath, WorkUnit unit, IEnumerable<string> assetPaths,
@@ -31,7 +31,7 @@ public static class MovePlanner
         if (destFolder is null)
             return MovePreview.Invalid("移動先のドライブが接続されていません");
         if (subfolder is not null && WorkFileOperations.ValidateName(subfolder) is { } nameError)
-            return MovePreview.Invalid($"小分けのフォルダー名「{subfolder}」: {nameError}");
+            return MovePreview.Invalid($"新しいフォルダーの名前「{subfolder}」: {nameError}");
 
         var folder = subfolder is null ? destFolder : Path.Combine(destFolder, subfolder);
         var from = Path.Combine(sourceRoot, sourcePath);

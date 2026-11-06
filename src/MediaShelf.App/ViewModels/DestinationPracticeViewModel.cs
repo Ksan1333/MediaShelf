@@ -4,13 +4,13 @@ using CommunityToolkit.Mvvm.Input;
 namespace MediaShelf.App.ViewModels;
 
 /// <summary>練習の入れる先（メディアの名前・フォルダー）。</summary>
-public sealed record PlanPracticePreset(string Name, string Folder)
+public sealed record DestinationPracticePreset(string Name, string Folder)
 {
     public string Label => $"{Name}: {System.IO.Path.GetFileName(Folder)}";
 }
 
 /// <summary>練習の作品（受信箱にある架空の作品）。</summary>
-public sealed partial class PlanPracticeItem(string name, string kind) : ObservableObject
+public sealed partial class DestinationPracticeItem(string name, string kind) : ObservableObject
 {
     public string Name { get; } = name;
     public string Kind { get; } = kind;
@@ -18,7 +18,7 @@ public sealed partial class PlanPracticeItem(string name, string kind) : Observa
     /// <summary>移した先（移していなければ null）。</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsMoved), nameof(ToText), nameof(StateText))]
-    public partial PlanPracticePreset? MovedTo { get; set; }
+    public partial DestinationPracticePreset? MovedTo { get; set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(StateText))]
@@ -34,14 +34,14 @@ public sealed partial class PlanPracticeItem(string name, string kind) : Observa
 /// 受信箱の作品を選んで「入れる先」を押すとすぐ移る。移動先に同じ名前があれば移さない（上書きしない）ので、その作品はごみ箱へ移す。
 /// ファイルには触れない（メモリの中だけ）。
 /// </summary>
-public sealed partial class PlanPracticeViewModel : ObservableObject
+public sealed partial class DestinationPracticeViewModel : ObservableObject
 {
     /// <summary>入れる先にすでにある名前（「上書きしません」と止める見本）。</summary>
     public const string Conflict = "架空の旅行記.mp4";
 
-    public PlanPracticeViewModel() => Reset();
+    public DestinationPracticeViewModel() => Reset();
 
-    public IReadOnlyList<PlanPracticePreset> Presets { get; } =
+    public IReadOnlyList<DestinationPracticePreset> Presets { get; } =
     [
         new("動画", @"20_anime"),
         new("ドキュメント", @"30_manga"),
@@ -49,10 +49,10 @@ public sealed partial class PlanPracticeViewModel : ObservableObject
     ];
 
     [ObservableProperty]
-    public partial IReadOnlyList<PlanPracticeItem> Items { get; private set; } = [];
+    public partial IReadOnlyList<DestinationPracticeItem> Items { get; private set; } = [];
 
     [ObservableProperty]
-    public partial PlanPracticeItem? SelectedItem { get; set; }
+    public partial DestinationPracticeItem? SelectedItem { get; set; }
 
     [ObservableProperty]
     public partial IReadOnlyList<PracticeStep> Steps { get; private set; } = [];
@@ -70,16 +70,16 @@ public sealed partial class PlanPracticeViewModel : ObservableObject
     public partial bool IsComplete { get; private set; }
 
     /// <summary>受信箱に残っている（まだ移していない・ごみ箱へ移していない）作品。</summary>
-    public IReadOnlyList<PlanPracticeItem> Inbox => Items.Where(i => !i.IsMoved && !i.IsTrashed).ToList();
+    public IReadOnlyList<DestinationPracticeItem> Inbox => Items.Where(i => !i.IsMoved && !i.IsTrashed).ToList();
 
     /// <summary>移した・ごみ箱へ移した作品。</summary>
-    public IReadOnlyList<PlanPracticeItem> Moved => Items.Where(i => i.IsMoved || i.IsTrashed).ToList();
+    public IReadOnlyList<DestinationPracticeItem> Moved => Items.Where(i => i.IsMoved || i.IsTrashed).ToList();
 
     private bool _stopped;
 
     /// <summary>入れる先を押す: 選んでいる作品をすぐ移す（同じ名前があれば移さない）。</summary>
     [RelayCommand]
-    private void Move(PlanPracticePreset? preset)
+    private void Move(DestinationPracticePreset? preset)
     {
         var item = SelectedItem ?? Inbox.FirstOrDefault();
         if (preset is null || item is null || item.IsMoved || item.IsTrashed)

@@ -268,6 +268,22 @@ public sealed class CatalogDatabaseTests : IDisposable
     {
         var database = new CatalogDatabase(_temp.Combine("library.db"));
         database.Migrate();
-        Assert.Equal(25, database.SchemaVersion);
+        Assert.Equal(26, database.SchemaVersion);
+    }
+
+    /// <summary>v0.81.0: v25 の DB（移動先プリセット・計画・タグの規則があった）を移すと、表と列が消える。</summary>
+    [Fact]
+    public void Migrate_V26_DropsMovePresetsPlansAndTagRules()
+    {
+        var path = _temp.Combine("old.db");
+        new CatalogDatabase(path, Schema.Migrations.Take(25).ToList()).Migrate();
+        using (var old = new CatalogDatabase(path, Schema.Migrations.Take(25).ToList()).Open())
+            Assert.Equal(1L, CatalogDatabase.Scalar(old, "SELECT COUNT(*) FROM pragma_table_info('works') WHERE name = 'planned_preset';"));
+
+        var database = new CatalogDatabase(path);
+        database.Migrate();
+        using var connection = database.Open();
+        Assert.Equal(0L, CatalogDatabase.Scalar(connection, "SELECT COUNT(*) FROM sqlite_master WHERE name IN ('move_presets', 'tag_move_rules');"));
+        Assert.Equal(0L, CatalogDatabase.Scalar(connection, "SELECT COUNT(*) FROM pragma_table_info('works') WHERE name IN ('planned_preset', 'planned_at');"));
     }
 }

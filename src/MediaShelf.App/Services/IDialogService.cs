@@ -50,7 +50,7 @@ public interface IDialogService
     void ShowPractice(GuidePracticeViewModel practice) { }
 
     /// <summary>ガイド 6 章「整理の画面」の練習（v0.45.0）。閉じるまで待つ。</summary>
-    void ShowPlanPractice(PlanPracticeViewModel practice) { }
+    void ShowDestinationPractice(DestinationPracticeViewModel practice) { }
 
     /// <summary>ガイド 7 章「観る・聴く・読む・遊ぶ」の練習（v0.49.0）。閉じるまで待つ。</summary>
     void ShowOpenPractice(OpenPracticeViewModel practice) { }
@@ -142,8 +142,8 @@ public sealed class WpfDialogService : IDialogService
     public void ShowPractice(GuidePracticeViewModel practice) =>
         new PracticeWindow(practice) { Owner = Application.Current?.MainWindow }.ShowDialog();
 
-    public void ShowPlanPractice(PlanPracticeViewModel practice) =>
-        new PlanPracticeWindow(practice) { Owner = Application.Current?.MainWindow }.ShowDialog();
+    public void ShowDestinationPractice(DestinationPracticeViewModel practice) =>
+        new DestinationPracticeWindow(practice) { Owner = Application.Current?.MainWindow }.ShowDialog();
 
     public void ShowOpenPractice(OpenPracticeViewModel practice) =>
         new OpenPracticeWindow(practice) { Owner = Application.Current?.MainWindow }.ShowDialog();

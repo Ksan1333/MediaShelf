@@ -58,15 +58,17 @@ public sealed class MoveExecutionTests : IDisposable
 
     private WorkSummary Work(string sourcePath) => _library.ListWorks().Single(w => w.SourcePath == sourcePath);
 
-    private (WorkSummary Work, MovePreset Preset) Plan(string sourcePath, string presetPath, SubfolderRule rule = SubfolderRule.None)
+    private (string Folder, string? NewFolder) _target = ("", null);
+
+    /// <summary>移す作品と入れる先を決める（v0.81.0 から計画はないので、次の Execute で使う入れる先を覚えるだけ）。</summary>
+    private (WorkSummary Work, string Folder) Plan(string sourcePath, string folder, string? newFolder = null)
     {
-        var preset = _library.AddMovePreset(_rootId, presetPath, Path.GetFileName(presetPath), rule)!;
-        _library.SetPlannedMove([Work(sourcePath)], preset);
-        return (Work(sourcePath), preset);
+        _target = (folder, newFolder);
+        return (Work(sourcePath), folder);
     }
 
     private MoveResult Execute(WorkSummary work, bool busy = false, CancellationToken cancellationToken = default) =>
-        _library.ExecuteMove(work, _library.GetMovePresets(), _library.GetRoots(), busy, null, cancellationToken);
+        _library.MoveWorkTo(work, _rootId, _target.Folder, _library.GetRoots(), busy, null, cancellationToken, _target.NewFolder);
 
     private string[] PartialFiles() =>
         Directory.GetFileSystemEntries(_rootPath, "*" + MoveExecutor.PartialSuffix, SearchOption.AllDirectories);
@@ -74,11 +76,12 @@ public sealed class MoveExecutionTests : IDisposable
     private string[] States(string operation) => [.. _journal.ReadAll().Where(e => e.Operation == operation).Select(e => e.State)];
 
     /// <summary>メディア「アニメ」に 20_anime を登録して、受信箱（10_video）の画面を出す。</summary>
-    private ShellViewModel InboxShell(Dialogs dialogs)
+    private ShellViewModel InboxShell(Dialogs dialogs, ViewSettingsStore? settings = null)
     {
         _library.SetFolderSetting(new FolderSetting(_rootId, "10_video", FolderHandling.Inbox, null));
-        _library.AddMediaDefinition("アニメ", "tv", MediaKind.Video, ["mp4", "mkv"], [new MediaFolder(_rootId, "20_anime")], null);
-        var shell = TestShell.Flat(new ShellViewModel(_library, new Opener(), dialogs));
+        if (!_library.GetMediaDefinitions().Any(m => m.Name == "アニメ"))
+            _library.AddMediaDefinition("アニメ", "tv", MediaKind.Video, ["mp4", "mkv"], [new MediaFolder(_rootId, "20_anime")], null);
+        var shell = TestShell.Flat(new ShellViewModel(_library, new Opener(), dialogs, settings: settings));
         shell.Reload();
         shell.SelectedNav = shell.NavItems.Single(n => n.IsInbox);
         return shell;
@@ -107,7 +110,6 @@ public sealed class MoveExecutionTests : IDisposable
         Assert.True(File.Exists(Full(@"20_anime\星見サークル; 夜明けの記録.ja.srt")));
         var moved = _library.ListWorks().Single(w => w.Id == work.Id);
         Assert.Equal(@"20_anime\星見サークル; 夜明けの記録.mp4", moved.SourcePath);
-        Assert.Null(moved.PlannedPresetId);
         Assert.Equal(["ジャンル:SF"], moved.Tags);
         Assert.Equal(["planned", "done"], States("move"));
         Assert.Contains("へ移しました", shell.StatusText);
@@ -118,12 +120,11 @@ public sealed class MoveExecutionTests : IDisposable
     }
 
     [Fact]
-    public void Execute_MakesTheAuthorFolder()
+    public void Execute_MakesTheNewFolder()
     {
-        var (work, _) = Plan(@"10_video\ABC-123 架空の品番作品 (1).mp4", "30_manga", SubfolderRule.Author);
-        _library.SetAuthor(work, "新しい作者", "新しいサークル");
+        var (work, _) = Plan(@"10_video\ABC-123 架空の品番作品 (1).mp4", "30_manga", "新しい作者 (新しいサークル)");
 
-        var result = Execute(Work(work.SourcePath));
+        var result = Execute(work);
 
         Assert.True(result.Succeeded, result.Error);
         Assert.True(File.Exists(Full(@"30_manga\新しい作者 (新しいサークル)\ABC-123 架空の品番作品 (1).mp4")));
@@ -177,7 +178,6 @@ public sealed class MoveExecutionTests : IDisposable
         Assert.True(File.Exists(Full(SubtitlePath)));
         Assert.False(File.Exists(Full(@"20_anime\星見サークル; 夜明けの記録.mp4")));
         Assert.Empty(PartialFiles());
-        Assert.NotNull(Work(VideoPath).PlannedPresetId); // 計画に残る
         Assert.Equal(["planned", "failed"], States("copy-move"));
     }
 
@@ -327,13 +327,14 @@ public sealed class MoveExecutionTests : IDisposable
         var shell = InboxShell(new Dialogs());
         var anime = Anime(shell);
         Assert.True(anime.Children[0].IsHere);
-        Assert.True(anime.Children[1].IsPlaceholder); // 開くまで読まない
+        Assert.True(anime.Children[1].IsNewFolder); // v0.81.0
+        Assert.True(anime.Children[2].IsPlaceholder); // 開くまで読まない
 
         await anime.EnsureLoadedAsync();
 
         Assert.Equal("ここに入れる", anime.Children[0].Header);
         // 隠しフォルダーは出さない。名前は自然な順
-        Assert.Equal([.. existing.Append("作品A").Order(NaturalStringComparer.Instance)], anime.Children.Where(c => !c.IsHere).Select(c => c.Header));
+        Assert.Equal([.. existing.Append("作品A").Order(NaturalStringComparer.Instance)], anime.Children.Where(c => !c.IsHere && !c.IsNewFolder).Select(c => c.Header));
         var sub = anime.Children.Single(c => c.Header == "作品A");
         Assert.EndsWith(@"20_anime\作品A", sub.FolderText);
         await sub.EnsureLoadedAsync();
@@ -382,6 +383,121 @@ public sealed class MoveExecutionTests : IDisposable
         Assert.DoesNotContain(shell.Destinations, d => d.Header.StartsWith("隠す", StringComparison.Ordinal));
     }
 
+    /// <summary>v0.81.0（2026-11-06 ユーザー回答「メディアごとに▾」）: 帯はメディアごとのまとまり。中はそのメディアのフォルダー。</summary>
+    [Fact]
+    public void DestinationGroups_AreOnePerMedia_WithTheirFolders()
+    {
+        _library.AddMediaDefinition("まんが", "book", MediaKind.Manga, ["zip"], [new MediaFolder(_rootId, "30_manga"), new MediaFolder(_rootId, "90_other")], null);
+        var shell = InboxShell(new Dialogs());
+
+        var manga = shell.DestinationGroups.Single(g => g.Header == "まんが");
+        Assert.Equal(DestinationKind.Group, manga.Kind);
+        Assert.Equal(["まんが: 30_manga", "まんが: 90_other"], manga.Children.Select(c => c.Header));
+        Assert.Contains(shell.DestinationGroups, g => g.Header == "アニメ" && g.Children.Single().Header == "アニメ: 20_anime");
+        Assert.False(manga.CanMoveHere); // まとまりは押しても移さない
+        Assert.Equal(shell.DestinationGroups, shell.DestinationMenu); // 最近使った先がまだないとき
+    }
+
+    /// <summary>v0.81.0（「最近使った先を帯に出す」）: 移した先（中のフォルダーも）を新しい順に 5 つまで覚え、次の起動でも出す。押すとすぐ移す。</summary>
+    [Fact]
+    public async Task RecentDestinations_RememberTheFoldersUsed_AndMoveAtOnce()
+    {
+        Directory.CreateDirectory(Full(@"20_anime\作品A"));
+        var settings = new ViewSettingsStore(_temp.Combine("data", "settings.json"));
+        var shell = InboxShell(new Dialogs(), settings);
+        Assert.Empty(shell.RecentDestinations);
+        var anime = Anime(shell);
+        await anime.EnsureLoadedAsync();
+        var sub = anime.Children.Single(c => c.Header == "作品A");
+        shell.SelectedItem = shell.Works.Single(w => w.Work.SourcePath == VideoPath);
+
+        await shell.MoveToCommand.ExecuteAsync(sub.Children.First(c => c.IsHere));
+
+        var recent = Assert.Single(shell.RecentDestinations);
+        Assert.Equal("アニメ: 20_anime › 作品A", recent.Header);
+        Assert.Equal("最近: アニメ: 20__anime › 作品A", recent.MenuHeader);
+        Assert.Equal(DestinationKind.Recent, shell.DestinationMenu[0].Kind);
+
+        // 次の起動でも出る。押すとすぐ移す
+        var again = InboxShell(new Dialogs(), settings);
+        var next = again.Works.First(w => w.Work.SourcePath.StartsWith(@"10_video\", StringComparison.Ordinal) && w.Work.Kind == MediaKind.Video);
+        again.SelectedItem = next;
+        await again.MoveToCommand.ExecuteAsync(Assert.Single(again.RecentDestinations));
+        Assert.True(File.Exists(Full(Path.Combine(@"20_anime\作品A", Path.GetFileName(next.Work.SourcePath)))));
+
+        // 6 つ目を入れると古いものから消える
+        for (var i = 0; i < 6; i++)
+        {
+            Directory.CreateDirectory(Full($@"20_anime\f{i}"));
+            File.WriteAllText(Full($@"10_video\追加{i}.mp4"), "x");
+        }
+        Rescan();
+        var many = InboxShell(new Dialogs(), settings);
+        for (var i = 0; i < 6; i++)
+        {
+            await Anime(many).EnsureLoadedAsync(); // 移すたびに入れる先を作り直す（中は開いたときに読む）
+            var folder = Anime(many).Children.Single(c => c.Header == $"f{i}");
+            many.SelectedItem = many.Works.Single(w => w.Work.SourcePath == $@"10_video\追加{i}.mp4");
+            await many.MoveToCommand.ExecuteAsync(folder);
+        }
+        Assert.Equal(ShellViewModel.RecentDestinationLimit, many.RecentDestinations.Count);
+        Assert.Equal(["アニメ: 20_anime › f5", "アニメ: 20_anime › f4", "アニメ: 20_anime › f3", "アニメ: 20_anime › f2", "アニメ: 20_anime › f1"],
+            many.RecentDestinations.Select(r => r.Header));
+    }
+
+    /// <summary>v0.81.0（「名前で検索して選ぶ」）: 入れる先の中のフォルダーまで名前で探せ、Enter でいちばん上の先へ移す。移したら欄を消す。</summary>
+    [Fact]
+    public async Task DestinationSearch_FindsNestedFolders_AndEnterMovesToTheFirst()
+    {
+        Directory.CreateDirectory(Full(@"20_anime\架空の監督\秋の架空作品"));
+        Directory.CreateDirectory(Full(@"20_anime\別の作品"));
+        var shell = InboxShell(new Dialogs());
+        shell.SelectedItem = shell.Works.Single(w => w.Work.SourcePath == VideoPath);
+
+        shell.DestinationQuery = "秋の";
+        await shell.SearchDestinationsAsync();
+
+        var found = Assert.Single(shell.DestinationResults);
+        Assert.Equal("アニメ: 20_anime › 架空の監督 › 秋の架空作品", found.Header);
+        Assert.Equal(DestinationKind.Found, found.Kind);
+
+        shell.DestinationQuery = "架空 秋"; // 空白で区切るとすべてを含むもの
+        await shell.SearchDestinationsAsync();
+        Assert.Single(shell.DestinationResults);
+
+        shell.DestinationQuery = "見つからない名前";
+        await shell.SearchDestinationsAsync();
+        Assert.True(shell.ShowNoDestinationResults);
+
+        shell.DestinationQuery = "秋の";
+        await shell.SearchDestinationsAsync();
+        await shell.MoveToFirstResultCommand.ExecuteAsync(null);
+        Assert.True(File.Exists(Full(@"20_anime\架空の監督\秋の架空作品\星見サークル; 夜明けの記録.mp4")));
+        Assert.Equal("", shell.DestinationQuery);
+        Assert.Empty(shell.DestinationResults);
+    }
+
+    /// <summary>v0.81.0（「新しいフォルダーを作って入れる」）: 名前を聞いて、入れる先の中に作って移す。使えない名前は止め、キャンセルなら移さない。</summary>
+    [Fact]
+    public async Task NewFolder_AsksForAName_CreatesItInsideTheDestination_AndMoves()
+    {
+        var dialogs = new Dialogs { NewFolderName = null };
+        var shell = InboxShell(dialogs);
+        shell.SelectedItem = shell.Works.Single(w => w.Work.SourcePath == VideoPath);
+        var newFolder = Anime(shell).Children.Single(c => c.IsNewFolder);
+
+        await shell.MoveToCommand.ExecuteAsync(newFolder); // キャンセル
+        Assert.True(File.Exists(Full(VideoPath)));
+        Assert.NotNull(dialogs.LastValidation); // 「a:b」は使えない名前として止める
+
+        dialogs.NewFolderName = " 架空の新しい監督 ";
+        await shell.MoveToCommand.ExecuteAsync(newFolder);
+        Assert.True(File.Exists(Full(@"20_anime\架空の新しい監督\星見サークル; 夜明けの記録.mp4")));
+        Assert.True(File.Exists(Full(@"20_anime\架空の新しい監督\星見サークル; 夜明けの記録.ja.srt")));
+        Assert.Equal("アニメ: 20_anime › 架空の新しい監督", Assert.Single(shell.RecentDestinations).Header);
+        Assert.Contains(@"20_anime\架空の新しい監督」へ移しました", shell.StatusText);
+    }
+
     [Fact]
     public async Task InboxDelete_GoesToTheRecycleBinWithoutConfirmation()
     {
@@ -394,19 +510,6 @@ public sealed class MoveExecutionTests : IDisposable
 
         Assert.Equal(0, dialogs.Confirmed);
         Assert.DoesNotContain(shell.Works, w => w.Work.Id == video.Work.Id);
-    }
-
-    [Fact]
-    public void PlannedMovesFromOlderVersions_ReturnToTheInbox()
-    {
-        _library.SetFolderSetting(new FolderSetting(_rootId, "10_video", FolderHandling.Inbox, null));
-        Plan(VideoPath, "20_anime");
-        var shell = TestShell.Flat(new ShellViewModel(_library, new Opener(), new Dialogs()));
-        shell.Reload();
-        shell.SelectedNav = shell.NavItems.Single(n => n.IsInbox);
-
-        Assert.Contains(shell.Works, w => w.Work.SourcePath == VideoPath);
-        Assert.All(_library.ListWorks(), w => Assert.Null(w.PlannedPresetId));
     }
 
     [Fact]
@@ -460,6 +563,18 @@ public sealed class MoveExecutionTests : IDisposable
         {
             Confirmed++;
             return ConfirmResult;
+        }
+
+        /// <summary>「新しいフォルダーを作って入れる」で入れる名前（null はキャンセル）。</summary>
+        public string? NewFolderName { get; set; }
+
+        public string? LastValidation { get; private set; }
+
+        public string? PromptText(string heading, string message, string initial, string confirmText,
+            IReadOnlyList<string> suggestions, Func<string, string?> validate)
+        {
+            LastValidation = validate("a:b");
+            return NewFolderName;
         }
     }
 }
