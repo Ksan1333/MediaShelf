@@ -276,6 +276,39 @@ public sealed class GuideTests : IDisposable
         }
     }
 
+    /// <summary>v1.0.1: サンプルの受信箱では、ガイドのとおり「動画 ▾」「ドキュメント ▾」「音声 ▾」の入れる先を試せる（受信箱のフォルダーは入れる先に出ない）。</summary>
+    [Fact]
+    public void SampleLibrary_InboxHasMediaDestinations() => UiThread.Run(async () =>
+    {
+        LibraryService? library = null;
+        var data = SampleLibrary.Create(dir => library = new LibraryService(new CatalogStore(Migrated(dir)), _volumes, new DirectoryWalker(new ZipInspector())));
+        try
+        {
+            library!.ScanRoot(library.GetRoots().Single());
+            var shell = TestShell.Flat(new ShellViewModel(library, new NullOpener(), new SetupDialogs(), settings: new ViewSettingsStore(Path.Combine(data, "settings.json"))));
+            shell.Reload();
+            shell.SelectedNav = shell.NavItems.Single(n => n.IsInbox);
+            Assert.NotEmpty(shell.Works);
+            Assert.Equal(["動画", "ドキュメント", "音声"], shell.DestinationGroups.Select(g => g.Header));
+            var video = shell.DestinationGroups[0];
+            Assert.Equal(["動画: 20_anime"], video.Children.Select(c => c.Header));
+            await Task.CompletedTask;
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            SampleLibrary.Remove(data);
+        }
+
+        CatalogDatabase Migrated(string dir)
+        {
+            _volumes.Set("vol-sample", Path.GetDirectoryName(dir)!);
+            var database = new CatalogDatabase(Path.Combine(dir, "library.db"));
+            database.Migrate();
+            return database;
+        }
+    });
+
     /// <summary>実際のアプリの画面の差し替え口に、書き出し用の側にしかない項目がないこと（v0.37.0 の「起動の設定…」が開かなかった）。</summary>
     [Fact]
     public void WpfDialogService_ImplementsEveryDialog()

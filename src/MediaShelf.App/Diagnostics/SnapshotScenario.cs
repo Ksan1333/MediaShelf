@@ -205,8 +205,8 @@ public static class SnapshotScenario
                 "rename-error" => new SnapshotDialogs("ABC-123 架空の品番作品 (1)"), // 同じフォルダーにある名前（上書きしない）
                 "delete" or "tags" or "game-exe" or "zip-extract" or "practice" or "practice-structure" or "practice-keep" or "plan-practice" or "media" or "media-builtin" or "media-folders" or "media-grouping" or "media-video" or "ai-prompt" => new SnapshotDialogs(null),
                 "practice-done" => new SnapshotDialogs(null) { PreparePractice = PracticeAllSteps }, // 受信箱の練習を 4 段とも済ませた見本（v0.43.0。v0.45.0 から章ごと）
-                "plan-practice-stopped" => new SnapshotDialogs(null) { PrepareDestinationPractice = p => { p.MoveCommand.Execute(p.Presets[0]); p.MoveCommand.Execute(p.Presets[1]); p.MoveCommand.Execute(p.Presets[2]); } }, // 2 件を移し、1 件が同じ名前で止まった見本
-                "plan-practice-done" => new SnapshotDialogs(null) { PrepareDestinationPractice = DestinationPracticeAllSteps }, // 整理の練習を 3 段とも済ませた見本（v0.45.0）
+                "plan-practice-stopped" => new SnapshotDialogs(null) { PrepareDestinationPractice = p => { p.MoveCommand.Execute(p.Presets[0]); p.Query = "架空作者"; } }, // v1.0.1: ▾ で 1 件移し、最近使った先が出て、探す欄に言葉を入れた見本
+                "plan-practice-done" => new SnapshotDialogs(null) { PrepareDestinationPractice = DestinationPracticeAllSteps }, // 入れる先の練習を 4 段とも済ませた見本（v1.0.1）
                 "open-practice" or "grouping-practice" or "backup-sync" => new SnapshotDialogs(null),
                 // v0.75.0: まとめ方の練習で、番号・拡張子・形式を付けて「いちばん上のフォルダー」で並べた見本
                 "grouping-practice-top" => new SnapshotDialogs(null)
@@ -515,12 +515,14 @@ public static class SnapshotScenario
         p.CommitRenameCommand.Execute(null);
     }
 
-    /// <summary>入れる先の練習の 3 段を順に行う（v0.79.0）: 2 件を移す → 同じ名前で止まる → ごみ箱へ。</summary>
+    /// <summary>入れる先の練習の 4 段を順に行う（v1.0.1）: ▾ で移す → 最近使った先で移す → 探して移す → 同じ名前で止まる → ごみ箱へ。</summary>
     public static void DestinationPracticeAllSteps(DestinationPracticeViewModel p)
     {
         p.MoveCommand.Execute(p.Presets[0]);
-        p.MoveCommand.Execute(p.Presets[1]);
-        p.MoveCommand.Execute(p.Presets[2]);
+        p.MoveRecentCommand.Execute(p.Recents[0]);
+        p.Query = "架空作者";
+        p.MoveToFirstResultCommand.Execute(null);
+        p.MoveCommand.Execute(p.Presets[0]);
         p.DeleteCommand.Execute(null);
     }
 

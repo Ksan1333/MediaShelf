@@ -115,42 +115,86 @@ public sealed class GuidePracticeTests
     }
 
 
+    /// <summary>v1.0.1: 入れる先の練習は受信箱の帯（v0.81.0）と同じく、メディアの ▾・最近使った先・探す で移す。</summary>
     [Fact]
-    public void DestinationPractice_MovesAtOnce_StopsTheConflict_AndTrashesIt()
+    public void DestinationPractice_MenuRecentSearch_StopsTheConflict_AndTrashesIt()
     {
         var p = new DestinationPracticeViewModel();
-        Assert.Equal("0 / 3", p.ProgressText);
-        Assert.Equal(3, p.Inbox.Count);
+        Assert.Equal("0 / 4", p.ProgressText);
+        Assert.Equal(4, p.Inbox.Count);
         Assert.True(p.Steps[0].IsCurrent);
+        Assert.Equal(["動画 ▾", "ドキュメント ▾"], p.Groups.Select(g => g.Header));
+        var video = p.Groups[0];
+        Assert.Equal(["20_anime", "70_youtube"], video.Tops.Select(t => t.Leaf));
+        Assert.Equal(["動画: 20_anime › 架空の監督"], video.ChildrenOf(video.Tops.First()).Select(c => c.Label));
+        Assert.Empty(p.Recents);
 
-        // 入れる先を押すとすぐ移る（選んでいる作品 → 次の作品へ進む）
-        p.MoveCommand.Execute(p.Presets[0]);
+        // ▾ のメニューで押すとすぐ移り、最近使った先に出る
+        p.MoveCommand.Execute(video.Tops.First());
         Assert.Equal(@"20_anime\架空アニメ - 03.mkv", Assert.Single(p.Moved).ToText);
         Assert.Equal("✓ 移しました", p.Moved[0].StateText);
-        p.MoveCommand.Execute(p.Presets[1]);
+        Assert.Equal("動画: 20_anime", Assert.Single(p.Recents).Label);
         Assert.True(p.Steps[0].IsDone);
+        Assert.False(p.Steps[1].IsDone);
+
+        // 最近使った先で 1 回で移す
+        p.MoveRecentCommand.Execute(p.Recents[0]);
+        Assert.Equal(@"20_anime\架空アニメ - 04.mkv", p.Moved[1].ToText);
+        Assert.Single(p.Recents); // 同じ先は 1 つ
+        Assert.True(p.Steps[1].IsDone);
+
+        // 探す: 言葉をすべて含む先。見つからなければ「見つかりません」。Enter でいちばん上へ移して欄を消す
+        p.Query = "存在しない";
+        Assert.True(p.ShowNoResults);
+        p.Query = "ドキュメント 架空作者";
+        Assert.Equal("ドキュメント: 30_manga › 架空作者 (架空サークル)", Assert.Single(p.Results).Label);
+        p.MoveToFirstResultCommand.Execute(null);
+        Assert.Equal(@"30_manga\架空作者 (架空サークル)\架空のまんが 第3巻.zip", p.Moved[2].ToText);
+        Assert.Equal("", p.Query);
+        Assert.Empty(p.Results);
+        Assert.Equal("ドキュメント: 30_manga › 架空作者 (架空サークル)", p.Recents[0].Label); // 新しい順
+        Assert.True(p.Steps[2].IsDone);
 
         // 同じ名前があると止まって受信箱に残る（上書きしない）
-        p.MoveCommand.Execute(p.Presets[2]);
+        p.MoveCommand.Execute(p.Presets[0]);
         Assert.Equal(DestinationPracticeViewModel.Conflict, Assert.Single(p.Inbox).Name);
         Assert.Contains("上書きしません", p.Message);
         Assert.True(p.MessageIsError);
-        Assert.True(p.Steps[1].IsDone);
+        Assert.False(p.Steps[3].IsDone);
 
         // ごみ箱へ（確認なし）
         p.DeleteCommand.Execute(null);
         Assert.Empty(p.Inbox);
         Assert.True(p.IsComplete);
-        Assert.Equal("3 / 3", p.ProgressText);
+        Assert.Equal("4 / 4", p.ProgressText);
 
         // 受信箱が空なら押しても何もしない
         p.MoveCommand.Execute(p.Presets[0]);
         Assert.True(p.MessageIsError);
 
         p.ResetCommand.Execute(null);
-        Assert.Equal("0 / 3", p.ProgressText);
-        Assert.Equal(3, p.Inbox.Count);
+        Assert.Equal("0 / 4", p.ProgressText);
+        Assert.Equal(4, p.Inbox.Count);
+        Assert.Empty(p.Recents);
     }
+
+    /// <summary>v1.0.1: 練習の「動画 ▾」のメニューは フォルダー ›（ここに入れる・中のフォルダー）で、押すと移す。</summary>
+    [Fact]
+    public void DestinationPracticeWindow_GroupMenu_ListsFoldersAndMoves() => UiThread.Run(() =>
+    {
+        var p = new DestinationPracticeViewModel();
+        var window = new MediaShelf.App.Views.DestinationPracticeWindow(p);
+        var menu = window.BuildMenu(p.Groups[0]);
+        var tops = menu.Items.Cast<System.Windows.Controls.MenuItem>().ToList();
+        Assert.Equal(["20__anime", "70__youtube"], tops.Select(t => (string)t.Header));
+        var anime = tops[0].Items.Cast<System.Windows.Controls.MenuItem>().ToList();
+        Assert.Equal(["ここに入れる", "架空の監督"], anime.Select(i => (string)i.Header));
+        anime[1].Command.Execute(anime[1].CommandParameter);
+        Assert.Equal(@"20_anime\架空の監督\架空アニメ - 03.mkv", Assert.Single(p.Moved).ToText);
+        window.Close();
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public void Practice_FollowsTheAppRules()
     {
@@ -230,7 +274,7 @@ public sealed class GuidePracticeTests
         shell.OpenPracticeCommand.Execute("開く");
 
         Assert.Equal([PracticeTopic.Inbox, PracticeTopic.Inbox, PracticeTopic.Structure, PracticeTopic.Keep], dialogs.Shown.Select(s => s.Topic));
-        Assert.Equal("0 / 3", Assert.Single(dialogs.PlanShown).ProgressText);
+        Assert.Equal("0 / 4", Assert.Single(dialogs.PlanShown).ProgressText);
         Assert.Equal("0 / 5", Assert.Single(dialogs.OpenShown).ProgressText); // v0.49.0: 7 章の練習
         Assert.NotSame(dialogs.Shown[0], dialogs.Shown[1]); // 毎回最初の状態から
         Assert.Equal("1 / 4", dialogs.Shown[0].ProgressText); // 前の練習の進み具合は次の練習に持ち越さない（ShowPractice の中で 0 から始まるのを確かめた）

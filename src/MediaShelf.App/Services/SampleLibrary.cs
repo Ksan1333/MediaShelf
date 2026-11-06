@@ -36,7 +36,7 @@ public static class SampleLibrary
 
     /// <summary>
     /// 新しいサンプルの領域を作り、データ領域のパスを返す。前のサンプルの残り（使っていないもの）は先に消す。
-    /// 受信箱・移動先プリセット・保管・R18 の見本の設定も入れる（走査は呼び出し側で行う）。
+    /// 受信箱・入れる先（メディアのフォルダー）・保管・R18 の見本の設定も入れる（走査は呼び出し側で行う）。
     /// </summary>
     public static string Create(Func<string, LibraryService> createLibrary)
     {
@@ -52,8 +52,23 @@ public static class SampleLibrary
         library.SetFolderSetting(new FolderSetting(record.Id, "70_youtube", FolderHandling.Inbox, null));
         library.SetFolderSetting(new FolderSetting(record.Id, "50_game", FolderHandling.Keep, null));
         library.SetFolderSetting(new FolderSetting(record.Id, @"60_picture\架空のCG集", null, AgeRating.R18));
+        // v1.0.1: 受信箱の「入れる先」を試せるよう、基本メディアの対象フォルダーを媒体のフォルダーにする
+        // （動画 = 10_video・20_anime・70_youtube［受信箱のフォルダーは入れる先に出ない］、ドキュメント = 30_manga、音声 = 40_voice）
+        foreach (var (id, folders) in SampleMediaFolders)
+        {
+            var media = library.GetMediaDefinitions().Single(m => m.Id == id);
+            library.SaveMediaDefinition(media.Id, media.Name, media.Icon, media.OpenAs, media.Extensions, folders.Select(f => new MediaFolder(record.Id, f)).ToList(), null);
+        }
         return data;
     }
+
+    /// <summary>サンプルで基本メディアに入れる対象フォルダー（v1.0.1）。</summary>
+    public static readonly IReadOnlyList<(string MediaId, string[] Folders)> SampleMediaFolders =
+    [
+        (BuiltinMedia.Video, ["10_video", "20_anime", "70_youtube"]),
+        (BuiltinMedia.Document, ["30_manga"]),
+        (BuiltinMedia.Audio, ["40_voice"]),
+    ];
 
     /// <summary>サンプルの領域を消す（データ領域の 1 つ上。BaseDirectory の下にあるときだけ）。消せなければ false。</summary>
     public static bool Remove(string dataDirectory)

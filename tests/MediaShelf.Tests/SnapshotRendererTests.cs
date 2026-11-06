@@ -126,6 +126,30 @@ public sealed class SnapshotRendererTests : IDisposable
     }
 
     /// <summary>
+    /// v1.0.1: ガイドの入れる先の練習は受信箱の帯と同じ部品。1 件移すと「最近使った先」の段が増えて（メディアの ▾ の段は y=562〜592 へ下がる）、
+    /// 探す欄に言葉を入れると下の段（y=598〜628）に見つかった先が出る。上の見出し（y=0〜60）は変わらない。
+    /// </summary>
+    [Fact]
+    public void DestinationPractice_DrawsRecentsAndFoundFolders()
+    {
+        var plain = Path.Combine(_tempDir, "practice.png");
+        var used = Path.Combine(_tempDir, "practice-used.png");
+        StaRunner.Run(() =>
+        {
+            var options = new SnapshotOptions(plain, 1180, 700, 1.0, Demo: true) { Dialog = "plan-practice" };
+            SnapshotScenario.Run(options);
+            SnapshotScenario.Run(options with { OutputPath = used, Dialog = "plan-practice-stopped" });
+            return 0;
+        });
+        var (a, b) = StaRunner.Run(() => (Pixels(plain), Pixels(used)));
+        int Diff(int left, int right, int top, int bottom) =>
+            Enumerable.Range(top, bottom - top).Sum(y => Enumerable.Range(left, right - left).Count(x => a[y * 1180 + x] != b[y * 1180 + x]));
+        Assert.Equal(0, Diff(0, 420, 0, 60));
+        Assert.True(Diff(70, 190, 562, 592) > 200, "最近使った先の段が増えていない");
+        Assert.True(Diff(20, 420, 598, 628) > 200, "見つかった先が描かれていない");
+    }
+
+    /// <summary>
     /// v0.81.0（2026-11-06 ユーザー回答「名前で検索して選ぶ」）: 「入れる先を探す」に言葉を入れると、帯の 3 段目（y=285〜310）に見つかった先が描かれる。
     /// 入れる先の段（最近使った先・メディアの ▾。y=245〜275）は探す前と同じ。
     /// </summary>

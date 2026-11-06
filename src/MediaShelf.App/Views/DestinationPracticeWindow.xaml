@@ -113,27 +113,72 @@
             <DockPanel Grid.Column="0">
                 <TextBlock DockPanel.Dock="Top" Style="{StaticResource ColumnHeading}" Text="① 受信箱" />
                 <TextBlock DockPanel.Dock="Top" Style="{StaticResource ColumnNote}" Text="作品を選んで、入れる先を押すとすぐ移る（確認なし）" />
+                <!-- v1.0.1: 受信箱の帯（v0.81.0）と同じ並び。1 段目 = ごみ箱へ・入れる先を探す、2 段目 = 最近使った先（あるときだけ）、3 段目 = メディアの ▾、4 段目 = 見つかった先。欄が狭いので最近使った先は別の段 -->
                 <StackPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
-                    <TextBlock Margin="0,0,0,6" FontSize="12" Foreground="{StaticResource MutedBrush}" Text="入れる先（メディアに登録したフォルダー）" />
-                    <ItemsControl ItemsSource="{Binding Presets}">
-                        <ItemsControl.ItemsPanel>
-                            <ItemsPanelTemplate>
-                                <WrapPanel />
-                            </ItemsPanelTemplate>
-                        </ItemsControl.ItemsPanel>
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate DataType="{x:Type vm:DestinationPracticePreset}">
-                                <Button Margin="0,0,6,6" Style="{StaticResource FilterButton}" Content="{Binding Label}"
-                                        Command="{Binding DataContext.MoveCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" />
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                    <Button Margin="0,4,0,0" HorizontalAlignment="Left" Style="{StaticResource GhostButton}" Command="{Binding DeleteCommand}">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Foreground="{StaticResource DangerBrush}" VerticalAlignment="Center" />
-                            <TextBlock Margin="8,0,0,0" Text="ごみ箱へ（Del）" />
-                        </StackPanel>
-                    </Button>
+                    <DockPanel Margin="0,0,0,8">
+                        <Button DockPanel.Dock="Left" Style="{StaticResource GhostButton}" Command="{Binding DeleteCommand}">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Foreground="{StaticResource DangerBrush}" VerticalAlignment="Center" />
+                                <TextBlock Margin="8,0,0,0" Text="ごみ箱へ（Del）" />
+                            </StackPanel>
+                        </Button>
+                        <TextBox x:Name="SearchBox" Width="220" HorizontalAlignment="Right" VerticalAlignment="Center" Style="{StaticResource SearchBox}" Tag="入れる先を探す"
+                                 Text="{Binding Query, UpdateSourceTrigger=PropertyChanged}" ToolTip="入れる先の中のフォルダーを名前で探します（Enter でいちばん上へ移す・Esc で消す）">
+                            <TextBox.InputBindings>
+                                <KeyBinding Key="Enter" Command="{Binding MoveToFirstResultCommand}" />
+                                <KeyBinding Key="Escape" Command="{Binding ClearQueryCommand}" />
+                            </TextBox.InputBindings>
+                        </TextBox>
+                    </DockPanel>
+                    <WrapPanel Visibility="{Binding HasRecents, Converter={StaticResource BoolToVisibility}}">
+                        <TextBlock Margin="0,0,10,6" VerticalAlignment="Center" FontSize="12" Foreground="{StaticResource MutedBrush}" Text="最近使った先" />
+                        <ItemsControl ItemsSource="{Binding Recents}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="{x:Type vm:DestinationPracticePreset}">
+                                    <Button Margin="0,0,6,6" Style="{StaticResource FilterButton}" Content="{Binding Label}" ToolTip="最近使った先"
+                                            Command="{Binding DataContext.MoveRecentCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </WrapPanel>
+                    <WrapPanel>
+                        <TextBlock Margin="0,0,10,6" VerticalAlignment="Center" FontSize="12" Foreground="{StaticResource MutedBrush}" Text="入れる先" />
+                        <ItemsControl ItemsSource="{Binding Groups}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="{x:Type vm:DestinationPracticeGroup}">
+                                    <Button Margin="0,0,6,6" Style="{StaticResource FilterButton}" Content="{Binding Header}" Click="GroupClick" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </WrapPanel>
+                    <TextBlock Margin="0,2,0,0" FontSize="12" Foreground="{StaticResource MutedBrush}" Text="見つかりません"
+                               Visibility="{Binding ShowNoResults, Converter={StaticResource BoolToVisibility}}" />
+                    <WrapPanel Visibility="{Binding HasResults, Converter={StaticResource BoolToVisibility}}">
+                        <TextBlock Margin="0,0,10,6" VerticalAlignment="Center" FontSize="12" Foreground="{StaticResource MutedBrush}" Text="見つかった先" />
+                        <ItemsControl ItemsSource="{Binding Results}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="{x:Type vm:DestinationPracticePreset}">
+                                    <Button Margin="0,0,6,6" Style="{StaticResource FilterButton}" Content="{Binding Label}"
+                                            Command="{Binding DataContext.MoveFoundCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </WrapPanel>
                 </StackPanel>
                 <ListBox x:Name="InboxList" ItemsSource="{Binding Inbox}" SelectedItem="{Binding SelectedItem}" Background="{StaticResource SurfaceBrush}" BorderThickness="0" Padding="4" ItemContainerStyle="{StaticResource ChoiceItem}">
                     <ListBox.ItemTemplate>
