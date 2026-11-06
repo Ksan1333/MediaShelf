@@ -1397,7 +1397,7 @@
                 <!-- 「フォルダーにまとめる」でグループに入っているとき（v0.58.0）。フォルダー画面のアドレスバーと同じ場所 -->
                 <Border x:Name="GroupBar" Grid.Row="4" Margin="0,12,0,0" CornerRadius="10" Background="{StaticResource Surface2Brush}"
                         BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" Padding="4"
-                        Visibility="{Binding IsInGroup, Converter={StaticResource BoolToVisibility}}">
+                        Visibility="{Binding ShowGroupBar, Converter={StaticResource BoolToVisibility}}">
                     <StackPanel Orientation="Horizontal">
                         <Button Style="{StaticResource NavButton}" Content="&#xE72B;" ToolTip="グループの一覧へ戻る (Backspace / Alt+←)" Command="{Binding CloseGroupCommand}" />
                         <Button Style="{StaticResource CrumbButton}" Margin="6,0,0,0" Content="{Binding GroupCrumbText}" Command="{Binding CloseGroupCommand}" />
@@ -1568,28 +1568,22 @@
             </Grid>
 
             <!-- 設定（仮UI。細部は後日ユーザー指定）
-                 v0.65.0: スクロールしなくて済むよう、タブ（メディア／受信箱／バックアップと削除／表示／タグ／その他）に分けた（2026-11-04 ユーザー希望） -->
-            <DockPanel Visibility="{Binding IsSettingsPage, Converter={StaticResource BoolToVisibility}}">
-                <ListBox x:Name="SettingsTabBox" DockPanel.Dock="Top" Margin="32,0,32,14" MaxWidth="960"
-                         Background="Transparent" BorderThickness="0" ItemContainerStyle="{StaticResource UnderlineTab}"
-                         ItemsSource="{Binding Source={x:Static vm:ShellViewModel.SettingsTabs}}" SelectedItem="{Binding SettingsTab, Mode=TwoWay}"
-                         SelectionChanged="OnSettingsTabChanged">
-                    <ListBox.Template>
-                        <ControlTemplate TargetType="ListBox">
-                            <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1">
-                                <ItemsPresenter />
-                            </Border>
-                        </ControlTemplate>
-                    </ListBox.Template>
-                    <ListBox.ItemsPanel>
-                        <ItemsPanelTemplate>
-                            <StackPanel Orientation="Horizontal" />
-                        </ItemsPanelTemplate>
-                    </ListBox.ItemsPanel>
-                </ListBox>
-            <ScrollViewer x:Name="SettingsScroll" VerticalScrollBarVisibility="Auto">
-                <!-- v0.59.0: 最大化しても左に寄らないよう、真ん中に置く（2026-11-04 ユーザー指摘）。v0.65.0: 幅はタブの帯にそろえる -->
-                <StackPanel x:Name="SettingsColumn" Margin="32,0,32,24" MaxWidth="960" Width="{Binding ActualWidth, ElementName=SettingsTabBox}" HorizontalAlignment="Center">
+                 v0.65.0: タブに分けた。v1.0.2: タブをやめて 1 ページにし、左に目次（2026-11-06 ユーザー選択「1 ページにする」「説明は 1 行に短く」）。
+                 目次を押すとその節へスクロールし、スクロールすると目次の印がいま見ている節に動く。最大化したときは目次と本文を真ん中に置く -->
+            <Grid Visibility="{Binding IsSettingsPage, Converter={StaticResource BoolToVisibility}}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="22*" MaxWidth="1000" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <ListBox x:Name="SettingsToc" Grid.Column="1" Width="168" Margin="24,4,8,0" VerticalAlignment="Top"
+                         Background="Transparent" BorderThickness="0" ItemContainerStyle="{StaticResource SettingsTocItem}"
+                         ItemsSource="{Binding Source={x:Static vm:ShellViewModel.SettingsSections}}" SelectedItem="{Binding SettingsSection, Mode=TwoWay}"
+                         SelectionChanged="OnSettingsTocChanged" AutomationProperties.Name="設定の目次" />
+            <ScrollViewer x:Name="SettingsScroll" Grid.Column="2" VerticalScrollBarVisibility="Auto" ScrollChanged="OnSettingsScrolled"
+                          PreviewMouseWheel="OnSettingsUserScroll" PreviewMouseDown="OnSettingsUserScroll" PreviewKeyDown="OnSettingsUserScroll">
+                <StackPanel x:Name="SettingsColumn" Margin="16,0,24,24" HorizontalAlignment="Center" MaxWidth="960" LayoutUpdated="OnSettingsLayoutUpdated">
                     <StackPanel.Resources>
                         <Style x:Key="SettingsCard" TargetType="Border">
                             <Setter Property="CornerRadius" Value="12" />
@@ -1598,6 +1592,18 @@
                             <Setter Property="BorderThickness" Value="1" />
                             <Setter Property="Padding" Value="20,16" />
                             <Setter Property="Margin" Value="0,0,0,14" />
+                        </Style>
+                        <Style x:Key="SettingsSectionLabel" TargetType="TextBlock">
+                            <Setter Property="FontSize" Value="13" />
+                            <Setter Property="FontWeight" Value="SemiBold" />
+                            <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                            <Setter Property="Margin" Value="4,10,0,8" />
+                        </Style>
+                        <Style x:Key="SettingsNote" TargetType="TextBlock">
+                            <Setter Property="FontSize" Value="13" />
+                            <Setter Property="Foreground" Value="{StaticResource SubtleTextBrush}" />
+                            <Setter Property="TextWrapping" Value="Wrap" />
+                            <Setter Property="Margin" Value="0,0,0,10" />
                         </Style>
                         <Style x:Key="SettingsHeading" TargetType="TextBlock">
                             <Setter Property="FontSize" Value="16" />
@@ -1615,14 +1621,14 @@
                     </StackPanel.Resources>
 
                     <!-- ===== メディア ===== -->
-                    <StackPanel Visibility="{Binding IsSettingsMediaTab, Converter={StaticResource BoolToVisibility}}">
+                    <StackPanel x:Name="SettingsSectionMedia">
+                    <TextBlock Text="メディア" Style="{StaticResource SettingsSectionLabel}" />
                     <!-- メディア（v0.54.0。docs/design/media-definitions.md §5。仮 UI。細かい UI はユーザーが後日指定）
                          v0.65.0: ↑↓ をやめて取っ手（≡）のドラッグで並べ替え、「変える…」を歯車に。基本のメディアは隠す（消せない）、自分のメディアは消す -->
                     <Border Style="{StaticResource SettingsCard}">
                         <StackPanel>
-                            <TextBlock Text="メディア" Style="{StaticResource SettingsHeading}" />
-                            <TextBlock FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Margin="0,0,0,10" TextWrapping="Wrap"
-                                       Text="左の一覧の「ライブラリ」に出す分類です。≡ をつかんで並べ替え、歯車で対象フォルダー・作品のまとめ方などを変えます。基本のメディアは目のボタンで左の一覧から隠せます。" />
+                            <TextBlock Text="メディアの一覧" Style="{StaticResource SettingsHeading}" />
+                            <TextBlock Style="{StaticResource SettingsNote}" Text="左の一覧に出す分類です。≡ で並べ替え、歯車で対象フォルダーなどを変え、目のボタンで隠します。" />
                             <!-- v0.62.0: 「登録したフォルダー」のカードをなくした。対象フォルダーを足すと裏で登録して走査する。すべて再走査はここ -->
                             <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
                                 <Button Style="{StaticResource GhostButton}" Content="＋ メディアを足す…" Command="{Binding AddMediaCommand}" />
@@ -1730,8 +1736,7 @@
                                         Command="{Binding CreateFolderFormatCommand}" />
                                 <TextBlock Text="フォルダーの形式" Style="{StaticResource SettingsHeading}" />
                             </DockPanel>
-                            <TextBlock FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Margin="0,0,0,10" TextWrapping="Wrap"
-                                       Text="フォルダー画面でフォルダーを右クリック →「形式」で選ぶと、中の作品のまとめ方が変わります（例: ファンサイトの投稿ごとに 1 作品。ファイルには触れません）。" />
+                            <TextBlock Style="{StaticResource SettingsNote}" Text="フォルダーを右クリック →「形式」で、中の作品のまとめ方を変えます（例: 投稿ごとに 1 作品）。" />
                             <ItemsControl ItemsSource="{Binding FolderFormatRows}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate DataType="{x:Type vm:FolderFormatRow}">
@@ -1751,16 +1756,14 @@
                     </StackPanel>
 
                     <!-- ===== 受信箱 ===== -->
-                    <StackPanel Visibility="{Binding IsSettingsInboxTab, Converter={StaticResource BoolToVisibility}}">
+                    <StackPanel x:Name="SettingsSectionInbox">
+                    <TextBlock Text="受信箱" Style="{StaticResource SettingsSectionLabel}" />
                     <!-- 受信箱（§5.10）。v0.79.0: 1〜9 の移し方の設定はなくした（入れる先は確認なしですぐ移す） -->
                     <Border Style="{StaticResource SettingsCard}">
                         <StackPanel>
-                            <TextBlock Text="受信箱" Style="{StaticResource SettingsHeading}" />
-                            <TextBlock FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Margin="0,0,0,10" TextWrapping="Wrap"
-                                       Text="受信箱の作品は、上の「入れる先」（メディアに登録したフォルダー）を押すとすぐ移ります。同じ名前のファイルは上書きせず、別のドライブへはコピーして照合してから元を消します。" />
                             <!-- v0.61.0: 設定でフォルダーを選ぶ（フォルダー画面の右クリックと同じ設定。中のフォルダーも受け継ぐ） -->
-                            <TextBlock Margin="0,4,0,4" Text="受信箱にするフォルダー" FontWeight="SemiBold" />
-                            <TextBlock FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Margin="0,0,0,8" TextWrapping="Wrap" Text="新しく入った作品をここに集めて、受信箱で仕分けます。中のフォルダーも受信箱になります。" />
+                            <TextBlock Text="受信箱にするフォルダー" Style="{StaticResource SettingsHeading}" />
+                            <TextBlock Style="{StaticResource SettingsNote}" Text="中の新しい作品が受信箱に出て、入れる先へすぐ移せます（中のフォルダーも受信箱）。" />
                             <ItemsControl ItemsSource="{Binding InboxFolderRows}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate DataType="{x:Type vm:FolderListRow}">
@@ -1781,91 +1784,14 @@
 
                     </StackPanel>
 
-                    <!-- ===== バックアップと削除 ===== -->
-                    <StackPanel Visibility="{Binding IsSettingsBackupTab, Converter={StaticResource BoolToVisibility}}">
-                    <!-- バックアップ（D:）連動（§5.12。P4-2） -->
-                    <Border Style="{StaticResource SettingsCard}">
-                        <StackPanel>
-                            <TextBlock Text="バックアップ（同じ構成の写し）" Style="{StaticResource SettingsHeading}" />
-                            <TextBlock FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Margin="0,0,0,10" TextWrapping="Wrap"
-                                       Text="写し先（同じ構成の写しを置く別のドライブなど）は、「メディア」タブの歯車で対象フォルダーごとに選びます。アプリで移動・改名すると写し先も同じにし、ないものはコピーして照合します。つながっていないドライブは次につないだときに行います。写し先では上書きしません。" />
-                            <TextBlock FontSize="13" Foreground="{StaticResource WarningBrush}" Margin="0,0,0,8" Text="写し先はまだありません。"
-                                       Visibility="{Binding HasNoBackupPairs, Converter={StaticResource BoolToVisibility}}" />
-                            <ItemsControl ItemsSource="{Binding BackupRoots}">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate DataType="{x:Type vm:BackupRootRow}">
-                                        <DockPanel Margin="0,0,0,8">
-                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                                                <Button Style="{StaticResource FilterButton}" Content="外す" CommandParameter="{Binding}"
-                                                        ToolTip="登録だけを外す（写し先のファイルには触れない）"
-                                                        Command="{Binding DataContext.RemoveBackupFolderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
-                                            </StackPanel>
-                                            <StackPanel>
-                                                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
-                                                <TextBlock FontSize="13" Foreground="{StaticResource SubtleTextBrush}" TextTrimming="CharacterEllipsis">
-                                                    <Run Text="→ " /><Run Text="{Binding BackupText, Mode=OneWay}" /><Run Text="  " /><Run Text="{Binding StateText, Mode=OneWay}" />
-                                                </TextBlock>
-                                            </StackPanel>
-                                        </DockPanel>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                            <TextBlock Margin="0,12,0,6" Text="保管先で削除したもの" FontWeight="SemiBold" />
-                            <TextBlock FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Margin="0,0,0,8" TextWrapping="Wrap"
-                                       Text="バックアップ側のコピーはすぐには消さず「バックアップ削除予定」に入れ、期限が来たらバックアップ側のごみ箱へ移します。左の「バックアップ」の画面から取り消せます。" />
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="消すまで" Width="90" VerticalAlignment="Center" Foreground="{StaticResource SubtleTextBrush}" />
-                                <Button Style="{StaticResource GhostButton}" Content="1 日" Command="{Binding SetBackupDaysCommand}" CommandParameter="1" />
-                                <Button Style="{StaticResource GhostButton}" Content="3 日" Margin="8,0,0,0" Command="{Binding SetBackupDaysCommand}" CommandParameter="3" />
-                                <Button Style="{StaticResource GhostButton}" Content="7 日" Margin="8,0,0,0" Command="{Binding SetBackupDaysCommand}" CommandParameter="7" />
-                                <Button Style="{StaticResource GhostButton}" Content="14 日" Margin="8,0,0,0" Command="{Binding SetBackupDaysCommand}" CommandParameter="14" />
-                                <Button Style="{StaticResource GhostButton}" Content="30 日" Margin="8,0,0,0" Command="{Binding SetBackupDaysCommand}" CommandParameter="30" />
-                                <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding BackupDaysLabel}" />
-                            </StackPanel>
-                            <CheckBox Margin="0,10,0,0" IsChecked="{Binding BackupPermanentDelete}"
-                                      Content="期限が来たら、バックアップ側ではごみ箱を通さずに完全に削除する（元に戻せません）" />
-                        </StackPanel>
-                    </Border>
-
-                    <!-- 削除（§5.13。P3-3） -->
-                    <Border Style="{StaticResource SettingsCard}">
-                        <StackPanel>
-                            <TextBlock Text="削除とライブラリから解除" Style="{StaticResource SettingsHeading}" />
-                            <TextBlock FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Margin="0,0,0,10" TextWrapping="Wrap"
-                                       Text="アプリの「削除」は、そのドライブのごみ箱へ移します。ごみ箱がないドライブ（ネットワーク等）では削除しません。完全に消すときは、受信箱の「ごみ箱を開く」から Windows のごみ箱で行います。" />
-                            <CheckBox IsChecked="{Binding AllowPermanentDelete}" Content="アプリ内の完全削除を許可する（右クリック「完全に削除…」・Shift+Delete。元に戻せません）" />
-                            <TextBlock Margin="0,16,0,6" Text="ライブラリから解除した作品（ファイルは残っています。再走査しても一覧に出しません）" FontWeight="SemiBold" />
-                            <TextBlock FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="ありません。作品を右クリック →「ライブラリから解除」で一覧から外せます。"
-                                       Visibility="{Binding HasNoExcludedWorks, Converter={StaticResource BoolToVisibility}}" />
-                            <ItemsControl ItemsSource="{Binding ExcludedWorks}">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate DataType="{x:Type vm:ExcludedRow}">
-                                        <DockPanel Margin="0,0,0,6">
-                                            <Button DockPanel.Dock="Right" Style="{StaticResource FilterButton}" Content="ライブラリに戻す" CommandParameter="{Binding}"
-                                                    ToolTip="次の走査で、また作品として取り込みます"
-                                                    Command="{Binding DataContext.RestoreExcludedCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
-                                            <StackPanel>
-                                                <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
-                                                <TextBlock FontSize="13" Foreground="{StaticResource SubtleTextBrush}" TextTrimming="CharacterEllipsis">
-                                                    <Run Text="{Binding PathText, Mode=OneWay}" /><Run Text="  ·  " /><Run Text="{Binding DateText, Mode=OneWay}" />
-                                                </TextBlock>
-                                            </StackPanel>
-                                        </DockPanel>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </StackPanel>
-                    </Border>
-                    </StackPanel>
-
                     <!-- ===== 表示 ===== -->
-                    <StackPanel Visibility="{Binding IsSettingsViewTab, Converter={StaticResource BoolToVisibility}}">
+                    <StackPanel x:Name="SettingsSectionView">
+                    <TextBlock Text="表示" Style="{StaticResource SettingsSectionLabel}" />
                     <!-- 一覧（v0.65.0: 大きさ・グループ・並べ替えのカードはなくした。一覧の右クリックで変えると、メディアならそのメディアに、ほかは共通に覚える） -->
                     <Border Style="{StaticResource SettingsCard}">
                         <StackPanel>
                             <TextBlock Text="一覧" Style="{StaticResource SettingsHeading}" />
-                            <TextBlock Text="大きさ・並べ替え・グループは、一覧を右クリックして変えます。メディアを開いて変えると、そのメディアだけに覚えます。" FontSize="13" TextWrapping="Wrap"
-                                       Foreground="{StaticResource SubtleTextBrush}" Margin="0,0,0,10" />
+                            <TextBlock Style="{StaticResource SettingsNote}" Text="大きさ・並べ替え・グループは、一覧の右クリックで変えます。" />
                             <CheckBox IsChecked="{Binding ClickToPreview}"
                                       Content="作品を単クリックすると、作品の上に小さいビューアを出す（ダブルクリックで大きく開く）" />
                             <!-- v0.68.0: 開いたときに情報の欄を出すか（2026-11-05 ユーザー希望） -->
@@ -1878,11 +1804,9 @@
                     <Border Style="{StaticResource SettingsCard}">
                         <StackPanel>
                             <TextBlock Text="年齢区分とぼかし" Style="{StaticResource SettingsHeading}" />
-                            <TextBlock FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Margin="0,0,0,10" TextWrapping="Wrap"
-                                       Text="年齢区分は、フォルダー画面でフォルダーを右クリック →「既定の年齢区分」で付け、中の作品が受け継ぎます。作品ごとには作品を右クリック →「年齢区分」で変えられます。未分類の作品はぼかしません。" />
+                            <TextBlock Style="{StaticResource SettingsNote}" Text="フォルダー・作品の右クリック →「年齢区分」でも付けられます。未分類はぼかしません。" />
                             <!-- v0.61.0: 設定でフォルダーを選ぶ（フォルダー画面の右クリックと同じ設定。中のフォルダーも受け継ぐ） -->
-                            <TextBlock Margin="0,14,0,4" Text="R18 にするフォルダー" FontWeight="SemiBold" />
-                            <TextBlock FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Margin="0,0,0,8" TextWrapping="Wrap" Text="このフォルダーの中の作品は、既定の年齢区分が R18 になります（作品ごとに変えた区分はそのまま）。" />
+                            <TextBlock Margin="0,4,0,4" Text="R18 にするフォルダー（中の作品の既定が R18 になります）" FontWeight="SemiBold" />
                             <ItemsControl ItemsSource="{Binding R18FolderRows}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate DataType="{x:Type vm:FolderListRow}">
@@ -1922,14 +1846,14 @@
                     </StackPanel>
 
                     <!-- ===== タグ ===== -->
-                    <StackPanel Visibility="{Binding IsSettingsTagTab, Converter={StaticResource BoolToVisibility}}">
+                    <StackPanel x:Name="SettingsSectionTag">
+                    <TextBlock Text="タグ" Style="{StaticResource SettingsSectionLabel}" />
                     <!-- タグ（v0.40.0） -->
                     <Border Style="{StaticResource SettingsCard}">
                         <StackPanel>
-                            <TextBlock Text="タグ" Style="{StaticResource SettingsHeading}" />
+                            <TextBlock Text="自動のタグ" Style="{StaticResource SettingsHeading}" />
                             <CheckBox IsChecked="{Binding AutoTagging}" Content="走査のときに、作者・サークル・シリーズ・親フォルダー・名前の【】[] から自動でタグを付ける" />
-                            <TextBlock Margin="0,6,0,0" FontSize="13" TextWrapping="Wrap" Foreground="{StaticResource SubtleTextBrush}"
-                                       Text="一度自動で付けたタグは、手で外したり名前を変えたりしても付け直しません。入れたときは、今の作品にもすぐ付けます。" />
+                            <TextBlock Margin="24,2,0,0" FontSize="13" TextWrapping="Wrap" Foreground="{StaticResource SubtleTextBrush}" Text="手で外した自動のタグは付け直しません。" />
                         </StackPanel>
                     </Border>
 
@@ -1938,12 +1862,11 @@
                         <StackPanel>
                             <TextBlock Text="AI で画像にタグ" Style="{StaticResource SettingsHeading}" />
                             <TextBlock FontSize="13" TextWrapping="Wrap" Foreground="{StaticResource SubtleTextBrush}"
-                                       Text="画像（GIF は 1 コマ目。写真を含む）・ドキュメント（表紙）を選んで右クリック →「AI でタグを付ける」で、画像に写っているもの（髪・服・背景など）を「長い髪」のようなタグにします（信頼率が 60% を超えるものだけ。ビューアの情報の欄に信頼率を出します）。読み取りはこの PC の中だけで行い、画像は外へ送りません。手で外したタグは付け直しません。" />
+                                       Text="画像・ドキュメントを右クリック →「AI でタグを付ける」。読み取りはこの PC の中だけで、画像は外へ送りません。" />
                             <!-- v0.79.0（2026-11-06 ユーザー希望「登録するときに自動でAIを走らせて付ける。設定でONOFF」） -->
                             <CheckBox Margin="0,12,0,0" IsChecked="{Binding AiTagWhenRegistered}"
                                       Content="登録したとき（走査で新しく見つけたとき）に、画像・ドキュメントへ自動で AI のタグを付ける" />
-                            <TextBlock Margin="24,2,0,0" FontSize="13" TextWrapping="Wrap" Foreground="{StaticResource SubtleTextBrush}"
-                                       Text="モデルを入れたときだけ動きます。裏で 1 件ずつ付けるので、たくさん登録したときは時間がかかります（状態欄の「中止」で止められます）。" />
+                            <TextBlock Margin="24,2,0,0" FontSize="13" TextWrapping="Wrap" Foreground="{StaticResource SubtleTextBrush}" Text="モデルを入れたときだけ、裏で 1 件ずつ付けます。" />
                             <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
                                 <TextBlock Text="モデル" Width="90" VerticalAlignment="Center" Foreground="{StaticResource SubtleTextBrush}" />
                                 <TextBlock Text="{Binding AiModelStatus}" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="520" />
@@ -1962,23 +1885,106 @@
                                 <Button Style="{StaticResource GhostButton}" Margin="8,0,0,0" Content="AI のタグをすべて外す" Command="{Binding RemoveAllAiTagsCommand}" />
                             </StackPanel>
                             <TextBlock Margin="90,6,0,0" FontSize="13" TextWrapping="Wrap" Foreground="{StaticResource SubtleTextBrush}"
-                                       Text="モデルは Hugging Face の SmilingWolf/wd-vit-tagger-v3（Apache-2.0、版を固定）を、押したときだけ取ってきます。取るのはモデルだけです。" />
+                                       Text="Hugging Face の SmilingWolf/wd-vit-tagger-v3（Apache-2.0）を、押したときだけ取ってきます。" />
+                        </StackPanel>
+                    </Border>
+                    </StackPanel>
+
+                    <!-- ===== バックアップと削除 ===== -->
+                    <StackPanel x:Name="SettingsSectionBackup">
+                    <TextBlock Text="バックアップと削除" Style="{StaticResource SettingsSectionLabel}" />
+                    <!-- バックアップ（D:）連動（§5.12。P4-2） -->
+                    <Border Style="{StaticResource SettingsCard}">
+                        <StackPanel>
+                            <TextBlock Text="バックアップ（同じ構成の写し）" Style="{StaticResource SettingsHeading}" />
+                            <TextBlock Style="{StaticResource SettingsNote}" Text="写し先はメディアの歯車で選びます。アプリで移す・名前を変えると写し先も揃えます（上書きはしません）。" />
+                            <TextBlock FontSize="13" Foreground="{StaticResource WarningBrush}" Margin="0,0,0,8" Text="写し先はまだありません。"
+                                       Visibility="{Binding HasNoBackupPairs, Converter={StaticResource BoolToVisibility}}" />
+                            <ItemsControl ItemsSource="{Binding BackupRoots}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type vm:BackupRootRow}">
+                                        <DockPanel Margin="0,0,0,8">
+                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Button Style="{StaticResource FilterButton}" Content="外す" CommandParameter="{Binding}"
+                                                        ToolTip="登録だけを外す（写し先のファイルには触れない）"
+                                                        Command="{Binding DataContext.RemoveBackupFolderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                            </StackPanel>
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock FontSize="13" Foreground="{StaticResource SubtleTextBrush}" TextTrimming="CharacterEllipsis">
+                                                    <Run Text="→ " /><Run Text="{Binding BackupText, Mode=OneWay}" /><Run Text="  " /><Run Text="{Binding StateText, Mode=OneWay}" />
+                                                </TextBlock>
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <TextBlock Margin="0,12,0,6" Text="保管先で削除したもの" FontWeight="SemiBold" />
+                            <TextBlock Style="{StaticResource SettingsNote}" Text="写し先のコピーはすぐ消さず、期限まで削除予定に置きます（バックアップの画面で取り消せます）。" />
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="消すまで" Width="90" VerticalAlignment="Center" Foreground="{StaticResource SubtleTextBrush}" />
+                                <Button Style="{StaticResource GhostButton}" Content="1 日" Command="{Binding SetBackupDaysCommand}" CommandParameter="1" />
+                                <Button Style="{StaticResource GhostButton}" Content="3 日" Margin="8,0,0,0" Command="{Binding SetBackupDaysCommand}" CommandParameter="3" />
+                                <Button Style="{StaticResource GhostButton}" Content="7 日" Margin="8,0,0,0" Command="{Binding SetBackupDaysCommand}" CommandParameter="7" />
+                                <Button Style="{StaticResource GhostButton}" Content="14 日" Margin="8,0,0,0" Command="{Binding SetBackupDaysCommand}" CommandParameter="14" />
+                                <Button Style="{StaticResource GhostButton}" Content="30 日" Margin="8,0,0,0" Command="{Binding SetBackupDaysCommand}" CommandParameter="30" />
+                                <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding BackupDaysLabel}" />
+                            </StackPanel>
+                            <CheckBox Margin="0,10,0,0" IsChecked="{Binding BackupPermanentDelete}"
+                                      Content="期限が来たら、バックアップ側ではごみ箱を通さずに完全に削除する（元に戻せません）" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- 削除（§5.13。P3-3） -->
+                    <Border Style="{StaticResource SettingsCard}">
+                        <StackPanel>
+                            <TextBlock Text="削除とライブラリから解除" Style="{StaticResource SettingsHeading}" />
+                            <TextBlock Style="{StaticResource SettingsNote}" Text="削除はそのドライブのごみ箱へ移します（ごみ箱のないドライブでは削除しません）。" />
+                            <CheckBox IsChecked="{Binding AllowPermanentDelete}" Content="アプリ内の完全削除を許可する（右クリック「完全に削除…」・Shift+Delete。元に戻せません）" />
+                            <TextBlock Margin="0,16,0,6" Text="ライブラリから解除した作品（ファイルは残っています。再走査しても一覧に出しません）" FontWeight="SemiBold" />
+                            <TextBlock FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="ありません。作品を右クリック →「ライブラリから解除」で一覧から外せます。"
+                                       Visibility="{Binding HasNoExcludedWorks, Converter={StaticResource BoolToVisibility}}" />
+                            <ItemsControl ItemsSource="{Binding ExcludedWorks}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type vm:ExcludedRow}">
+                                        <DockPanel Margin="0,0,0,6">
+                                            <Button DockPanel.Dock="Right" Style="{StaticResource FilterButton}" Content="ライブラリに戻す" CommandParameter="{Binding}"
+                                                    ToolTip="次の走査で、また作品として取り込みます"
+                                                    Command="{Binding DataContext.RestoreExcludedCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock FontSize="13" Foreground="{StaticResource SubtleTextBrush}" TextTrimming="CharacterEllipsis">
+                                                    <Run Text="{Binding PathText, Mode=OneWay}" /><Run Text="  ·  " /><Run Text="{Binding DateText, Mode=OneWay}" />
+                                                </TextBlock>
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
                         </StackPanel>
                     </Border>
                     </StackPanel>
 
                     <!-- ===== その他 ===== -->
-                    <StackPanel Visibility="{Binding IsSettingsOtherTab, Converter={StaticResource BoolToVisibility}}">
+                    <StackPanel x:Name="SettingsSectionOther">
+                    <TextBlock Text="その他" Style="{StaticResource SettingsSectionLabel}" />
                     <!-- v0.69.0: 一括命名の画面の「細かい設定」にあったパターン辞書を、設定の「その他」へ移した（走査で作者・ID を読むのに使う） -->
                     <Border Style="{StaticResource SettingsCard}">
                         <StackPanel>
                             <TextBlock Text="名前の読み取り（パターン辞書）" Style="{StaticResource SettingsHeading}" />
-                            <TextBlock Text="名前から作者・日付・ID などを読み取る規則です。チェックを外したパターンは使いません。次の再走査から反映します。" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Margin="0,0,0,8" TextWrapping="Wrap" />
+                            <TextBlock Style="{StaticResource SettingsNote}" Text="名前から作者・日付・ID を読む規則です。外したものは次の再走査から使いません。" />
                             <ItemsControl ItemsSource="{Binding Patterns}">
+                                <!-- v1.0.2: 1 ページにしたので 2 列で並べて短くする -->
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <UniformGrid Columns="2" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate DataType="{x:Type vm:PatternToggle}">
-                                        <CheckBox IsChecked="{Binding IsEnabled}" Margin="0,3" Foreground="{StaticResource TextBrush}" VerticalContentAlignment="Center">
-                                            <TextBlock>
+                                        <CheckBox IsChecked="{Binding IsEnabled}" Margin="0,3,12,3" Foreground="{StaticResource TextBrush}" VerticalContentAlignment="Center"
+                                                  ToolTip="{Binding Example}">
+                                            <TextBlock TextTrimming="CharacterEllipsis">
                                                 <Run Text="{Binding Id, Mode=OneWay}" FontWeight="SemiBold" /><Run Text="  " /><Run Text="{Binding Name, Mode=OneWay}" />
                                                 <Run Text="  " /><Run Text="{Binding Example, Mode=OneWay}" Foreground="{StaticResource SubtleTextBrush}" FontSize="13" />
                                             </TextBlock>
@@ -1991,8 +1997,7 @@
                     <Border Style="{StaticResource SettingsCard}">
                         <StackPanel>
                             <TextBlock Text="データとバージョン" Style="{StaticResource SettingsHeading}" />
-                            <TextBlock TextWrapping="Wrap" Foreground="{StaticResource SubtleTextBrush}" FontSize="13"
-                                       Text="ライブラリの DB・表示設定・サムネイル・ファイル操作の記録はここに保存します（元のファイルは変えません）。" />
+                            <TextBlock Style="{StaticResource SettingsNote}" Text="DB・設定・サムネイル・操作の記録の場所です（元のファイルは変えません）。" />
                             <TextBlock Margin="0,8,0,0" Text="{Binding DataDirectory}" TextWrapping="Wrap" />
                             <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
                                 <Button Style="{StaticResource GhostButton}" Content="データのフォルダーを開く" Command="{Binding OpenDataDirectoryCommand}" />
@@ -2003,7 +2008,7 @@
                     </StackPanel>
                 </StackPanel>
             </ScrollViewer>
-            </DockPanel>
+            </Grid>
 
             <!-- タグの管理画面（§5.3）: 名前の変更・統合（別名）・削除・そのタグの作品を見る -->
             <DockPanel Margin="32,0,32,16" Visibility="{Binding IsTagsPage, Converter={StaticResource BoolToVisibility}}">

@@ -14,7 +14,7 @@ namespace MediaShelf.Tests;
 /// メディアごとの一覧の表示（大きさ・並べ替え・グループ・見せ方）。
 /// v0.64.0 はメディアの「表示」タブで決めていた。v0.65.0（2026-11-04 ユーザー決定）からは、メディアを開いて右クリックで変えると
 /// そのメディアにだけ自動で覚える（選ぶ画面はない）。メディアの編集画面のタブは 基本・フォルダー・作品のまとめ方・名前の形。
-/// 設定はタブ（メディア／受信箱／バックアップと削除／表示／タグ／その他）に分ける。ファイル名はすべて架空。
+/// 設定は 1 ページで左に目次（メディア／受信箱／表示／タグ／バックアップと削除／その他。v1.0.2）。ファイル名はすべて架空。
 /// </summary>
 public sealed class MediaViewTests : IDisposable
 {
@@ -170,19 +170,23 @@ public sealed class MediaViewTests : IDisposable
     }
 
     [Fact]
-    public void Settings_HaveSixTabs_AndUnknownTabsFallBackToTheFirst()
+    public void Settings_AreOnePage_WithSixSections_AndUnknownSectionsFallBackToTheFirst()
     {
-        // v0.65.0（2026-11-04 ユーザー希望「スクロール操作をしなくていいようにタブで設定間を移動したい」）
-        Assert.Equal(["メディア", "受信箱", "バックアップと削除", "表示", "タグ", "その他"], ShellViewModel.SettingsTabs);
+        // v0.65.0 はタブ。v1.0.2（2026-11-06 ユーザー選択「1 ページにする」）: 左の目次で節へスクロールする
+        Assert.Equal(["メディア", "受信箱", "表示", "タグ", "バックアップと削除", "その他"], ShellViewModel.SettingsSections);
         var shell = Shell();
-        Assert.True(shell.IsSettingsMediaTab);
-        shell.SettingsTab = "タグ";
-        Assert.True(shell.IsSettingsTagTab);
-        Assert.False(shell.IsSettingsMediaTab);
-        shell.SettingsTab = "架空のタブ";
-        Assert.Equal("メディア", shell.SettingsTab);
+        Assert.Equal("メディア", shell.SettingsSection);
+        shell.SettingsSection = "タグ";
+        Assert.Equal("タグ", shell.SettingsSection);
+        shell.SettingsSection = "架空の節";
+        Assert.Equal("メディア", shell.SettingsSection);
         Assert.True(SnapshotOptionsHaveTab("バックアップと削除"));
-        Assert.False(SnapshotOptionsHaveTab("架空のタブ"));
+        Assert.False(SnapshotOptionsHaveTab("架空の節"));
+        // どの節も同じページにある（見える・見えないを切り替えない）
+        var xaml = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "MediaShelf.App", "Views", "ShellView.xaml"));
+        Assert.DoesNotContain("IsSettingsMediaTab", xaml);
+        foreach (var name in new[] { "Media", "Inbox", "View", "Tag", "Backup", "Other" })
+            Assert.Contains($"x:Name=\"SettingsSection{name}\"", xaml);
     }
 
     private static bool SnapshotOptionsHaveTab(string tab) =>

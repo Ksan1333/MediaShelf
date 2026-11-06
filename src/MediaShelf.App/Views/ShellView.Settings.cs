@@ -6,7 +6,7 @@ using MediaShelf.App.ViewModels;
 
 namespace MediaShelf.App.Views;
 
-// 設定の画面（v0.65.0）。タブの切り替えと、メディアの行をドラッグして並べ替える（v0.65.0。2026-11-04 ユーザー希望「上矢印下矢印ではなくドラッグアンドドロップで並び替え出来るようにしたい」）。
+// 設定の画面（v0.65.0）。目次（v1.0.2。前はタブ）と、メディアの行をドラッグして並べ替える（v0.65.0。2026-11-04 ユーザー希望「上矢印下矢印ではなくドラッグアンドドロップで並び替え出来るようにしたい」）。
 // 取っ手（≡）をつかんで動かし、落とす位置に紫の線を出す。
 public partial class ShellView
 {
@@ -114,6 +114,82 @@ public partial class ShellView
         return false;
     }
 
-    /// <summary>設定のタブを替えたら、上から見せる（v0.65.0）。</summary>
-    private void OnSettingsTabChanged(object sender, SelectionChangedEventArgs e) => SettingsScroll?.ScrollToTop();
+    // ---- 設定の目次（v1.0.2。タブをやめて 1 ページ）
+
+    /// <summary>スクロールに合わせて目次の印を動かしている間（そのときは節へスクロールしない）。</summary>
+    private bool _syncingSettingsToc;
+
+    /// <summary>目次で選んだ節。中身の配置が落ち着くまで、その節の頭に合わせ続ける（ユーザーがスクロールしたらやめる）。</summary>
+    private string? _settingsSettleSection;
+
+    private FrameworkElement? SettingsSectionElement(string? section) => section switch
+    {
+        "メディア" => SettingsSectionMedia,
+        "受信箱" => SettingsSectionInbox,
+        "表示" => SettingsSectionView,
+        "タグ" => SettingsSectionTag,
+        "バックアップと削除" => SettingsSectionBackup,
+        "その他" => SettingsSectionOther,
+        _ => null,
+    };
+
+    /// <summary>目次で選んだ（またはほかから節が変わった）: その節の頭へスクロールする。</summary>
+    private void OnSettingsTocChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_syncingSettingsToc || SettingsToc.SelectedItem is not string section)
+            return;
+        _settingsSettleSection = section;
+        SettleSettingsScroll();
+    }
+
+    /// <summary>選んだ節の頭のスクロール位置（いちばん下より先には行かない）。まだ配置されていなければ null。</summary>
+    private double? SettingsSectionOffset(string section)
+    {
+        if (SettingsSectionElement(section) is not { ActualHeight: > 0 } element || SettingsScroll.ViewportHeight <= 0)
+            return null;
+        if (section == ShellViewModel.SettingsSections[0])
+            return 0;
+        var top = element.TransformToAncestor(SettingsColumn).Transform(new Point(0, 0)).Y;
+        return Math.Max(0, Math.Min(top, SettingsColumn.ActualHeight + SettingsColumn.Margin.Bottom - SettingsScroll.ViewportHeight));
+    }
+
+    private void SettleSettingsScroll()
+    {
+        if (_settingsSettleSection is { } section && SettingsSectionOffset(section) is { } offset && Math.Abs(offset - SettingsScroll.VerticalOffset) >= 1)
+            SettingsScroll.ScrollToVerticalOffset(offset);
+    }
+
+    private void OnSettingsLayoutUpdated(object? sender, EventArgs e) => SettleSettingsScroll();
+
+    /// <summary>ユーザーが自分でスクロールし始めた（ホイール・つまみ・キー）: 選んだ節に合わせるのをやめる。</summary>
+    private void OnSettingsUserScroll(object sender, RoutedEventArgs e) => _settingsSettleSection = null;
+
+    /// <summary>スクロールしたら、見えている節を目次で選ぶ（いちばん下まで来たら最後の節）。</summary>
+    private void OnSettingsScrolled(object sender, ScrollChangedEventArgs e)
+    {
+        // 中身の大きさが変わっただけ（VerticalChange が 0）のときは何もしない
+        if (e.VerticalChange == 0 || DataContext is not ShellViewModel shell)
+            return;
+        // 目次で選んだ節へ合わせている間は、選んだ節のまま（ユーザーがホイール・つまみ・キーで動かしたら OnSettingsUserScroll でやめる）
+        if (_settingsSettleSection is not null)
+            return;
+        var current = ShellViewModel.SettingsSections[0];
+        if (SettingsScroll.ScrollableHeight > 0 && SettingsScroll.VerticalOffset >= SettingsScroll.ScrollableHeight - 1)
+            current = ShellViewModel.SettingsSections[^1];
+        else
+        {
+            foreach (var section in ShellViewModel.SettingsSections)
+            {
+                if (SettingsSectionElement(section) is not { ActualHeight: > 0 } element)
+                    continue;
+                if (element.TransformToAncestor(SettingsColumn).Transform(new Point(0, 0)).Y <= SettingsScroll.VerticalOffset + 40)
+                    current = section;
+            }
+        }
+        if (shell.SettingsSection == current)
+            return;
+        _syncingSettingsToc = true;
+        try { shell.SettingsSection = current; }
+        finally { _syncingSettingsToc = false; }
+    }
 }

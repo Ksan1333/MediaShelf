@@ -61,6 +61,9 @@ public sealed partial class ShellViewModel
     /// <summary>まとめたグループの中を見ている。</summary>
     public bool IsInGroup => _openGroup is not null || _openMedia is not null;
 
+    /// <summary>グループの帯（← すべてのグループ › 名前）を出すか。作品の一覧の画面だけ（v1.0.2: 設定・タグなどの画面に出ていた）。</summary>
+    public bool ShowGroupBar => IsInGroup && IsGalleryPage;
+
     public string OpenGroupLabel => _openMedia is null ? GroupName(_openGroup)
         : _openGroup is null ? OpenMediaLabel : $"{OpenMediaLabel} › {GroupName(_openGroup)}";
 

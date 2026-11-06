@@ -191,6 +191,18 @@ public sealed class GroupViewTests : IDisposable
         Assert.False(shell.IsInGroup);
         Assert.Equal("音声", Assert.IsType<GroupCard>(shell.SelectedItem).Label);
 
+        // v1.0.2（2026-11-06 ユーザー指摘「設定画面で←全てのグループ>動画が表示されている、タグでも出てる」）:
+        // グループの帯は作品の一覧の画面だけ。設定・タグの画面へ移ると出さず、戻ればまた出す
+        shell.OpenItemCommand.Execute(audio);
+        Assert.True(shell.ShowGroupBar);
+        var list = shell.SelectedNav;
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsSettings);
+        Assert.False(shell.ShowGroupBar);
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsTags);
+        Assert.False(shell.ShowGroupBar);
+        shell.SelectedNav = list;
+        Assert.Equal(shell.IsInGroup, shell.ShowGroupBar);
+
         shell.OpenItemCommand.Execute(audio);
         shell.GroupDisplay = GroupDisplay.Sections; // 見せ方を変えたら出る
         Assert.False(shell.IsInGroup);

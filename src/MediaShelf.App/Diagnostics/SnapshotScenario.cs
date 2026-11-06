@@ -258,7 +258,7 @@ public static class SnapshotScenario
                     shell.NavigateTo(new FolderLocation(first.Root.Id, folder.Trim('\\') is "." ? "" : folder.Trim('\\'))); // "." はルートの一番上
                 shell.IsInboxPreview = options.Preview;
                 if (options.SettingsTab is { } settingsTab)
-                    shell.SettingsTab = settingsTab;
+                    shell.SettingsSection = settingsTab;
                 if (shell.IsSettingsPage)
                 {
                     shell.AllowPermanentDelete = options.Demo;

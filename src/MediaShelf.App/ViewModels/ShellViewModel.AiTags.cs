@@ -210,7 +210,7 @@ public sealed partial class ShellViewModel
         if (!IsAiModelInstalled || AiModelDirectory is not { } directory)
         {
             if (!automatic)
-                StatusText = $"先に設定の「タグ」タブの「AI で画像にタグ」でモデルを入れてください（{AiModelSizeText}）";
+                StatusText = $"先に設定の「タグ」の「AI で画像にタグ」でモデルを入れてください（{AiModelSizeText}）";
             return;
         }
         if (IsAiTagging)

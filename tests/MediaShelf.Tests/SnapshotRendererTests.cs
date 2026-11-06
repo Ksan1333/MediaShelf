@@ -126,6 +126,31 @@ public sealed class SnapshotRendererTests : IDisposable
     }
 
     /// <summary>
+    /// v1.0.2（2026-11-06 ユーザー選択「1 ページにする」）: 設定は左に目次、右に全部の節。目次で「表示」を選ぶと、
+    /// 右の頭（y=100〜260）が「表示」の節に替わり、目次の印（メディアの行 y=105〜135・表示の行 y=178〜212）も動く。サイドバー（x&lt;230）は同じ。
+    /// </summary>
+    [Fact]
+    public void Settings_TocScrollsToTheChosenSection()
+    {
+        var media = Path.Combine(_tempDir, "settings-media.png");
+        var view = Path.Combine(_tempDir, "settings-view.png");
+        StaRunner.Run(() =>
+        {
+            var options = new SnapshotOptions(media, 1280, 800, 1.0, Demo: true) { Page = "設定", SettingsTab = "メディア" };
+            SnapshotScenario.Run(options);
+            SnapshotScenario.Run(options with { OutputPath = view, SettingsTab = "表示" });
+            return 0;
+        });
+        var (a, b) = StaRunner.Run(() => (Pixels(media), Pixels(view)));
+        int Diff(int left, int right, int top, int bottom) =>
+            Enumerable.Range(top, bottom - top).Sum(y => Enumerable.Range(left, right - left).Count(x => a[y * 1280 + x] != b[y * 1280 + x]));
+        Assert.Equal(0, Diff(0, 230, 80, 560));
+        Assert.True(Diff(480, 1210, 100, 260) > 2000, "右の頭が「表示」の節に替わっていない");
+        Assert.True(Diff(292, 458, 105, 135) > 200, "目次のメディアの印が外れていない");
+        Assert.True(Diff(292, 458, 178, 212) > 200, "目次の表示に印が付いていない");
+    }
+
+    /// <summary>
     /// v1.0.1: ガイドの入れる先の練習は受信箱の帯と同じ部品。1 件移すと「最近使った先」の段が増えて（メディアの ▾ の段は y=562〜592 へ下がる）、
     /// 探す欄に言葉を入れると下の段（y=598〜628）に見つかった先が出る。上の見出し（y=0〜60）は変わらない。
     /// </summary>

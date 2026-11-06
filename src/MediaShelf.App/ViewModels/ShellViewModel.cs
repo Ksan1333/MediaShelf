@@ -589,6 +589,7 @@ public sealed partial class ShellViewModel : ObservableObject
         OnPropertyChanged(nameof(IsHoverPreviewPage));
         OnPropertyChanged(nameof(IsFolderMode));
         OnPropertyChanged(nameof(IsGalleryPage));
+        OnPropertyChanged(nameof(ShowGroupBar));
         OnPropertyChanged(nameof(IsSettingsPage));
         OnPropertyChanged(nameof(IsPlaceholderPage));
         OnPropertyChanged(nameof(IsTagsPage));
@@ -898,6 +899,7 @@ public sealed partial class ShellViewModel : ObservableObject
     private void RaiseGroupState()
     {
         OnPropertyChanged(nameof(IsInGroup));
+        OnPropertyChanged(nameof(ShowGroupBar));
         OnPropertyChanged(nameof(OpenGroupLabel));
         OnPropertyChanged(nameof(GroupCrumbText));
         OnPropertyChanged(nameof(CountText));
