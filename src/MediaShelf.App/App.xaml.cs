@@ -64,7 +64,7 @@ public partial class App : Application
         if (sample)
         {
             await shell.ScanAllCommand.ExecuteAsync(null);
-            shell.StatusText = "サンプル: 架空のライブラリです。受信箱で 1〜9 を押したり、移したり消したりしても、あなたのライブラリには影響しません（閉じると消えます）";
+            shell.StatusText = "サンプル: 架空のライブラリです。受信箱で入れる先へ移したり、消したりしても、あなたのライブラリには影響しません（閉じると消えます）";
             return;
         }
         // はじめての起動（ルートがなく、ガイドを見ていない）なら、ガイドを最初の章から出す（§5.14）

@@ -206,7 +206,7 @@ public sealed partial class ShellViewModel
             {
                 var text = $"バックアップ: 反映 {result.Done:N0} 件・削除 {result.Deleted:N0} 件"
                     + (result.Waiting > 0 ? $"・未接続で待機 {result.Waiting:N0} 件" : "")
-                    + (result.Failed > 0 ? $"・失敗 {result.Failed:N0} 件（整理の画面で理由を見られます）" : "");
+                    + (result.Failed > 0 ? $"・失敗 {result.Failed:N0} 件（バックアップの画面で理由を見られます）" : "");
                 StatusText = always || string.IsNullOrEmpty(StatusText) ? text : $"{StatusText}。{text}";
             }
         }
@@ -286,7 +286,7 @@ public sealed partial class ShellViewModel
             }
             if (!_dialogs.Confirm("写し先を揃える",
                     "写し先を写す元と同じ構成にします。足りないものはコピーして照合してから置きます（上書きしません）。"
-                    + $"写し先にだけあるものは削除予定にし、{BackupDeleteAfterDays} 日後にごみ箱へ移します（整理の画面で取り消せます）。"
+                    + $"写し先にだけあるものは削除予定にし、{BackupDeleteAfterDays} 日後にごみ箱へ移します（バックアップの画面で取り消せます）。"
                     + "中身が違うものは写しません。",
                     details, "揃える"))
             {

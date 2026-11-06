@@ -108,6 +108,22 @@ public sealed class RootRemoveTests : IDisposable
         Assert.Contains("登録を外しました", shell.StatusText);
     });
 
+    /// <summary>v1.0.0: 外したフォルダーの中の「最近使った入れる先」も忘れる（ほかのフォルダーの分は残す）。</summary>
+    [Fact]
+    public void RemoveRoot_ForgetsItsRecentDestinations() => UiThread.Run(async () =>
+    {
+        var path = _temp.Combine("data", "settings.json");
+        var shell = TestShell.Flat(new ShellViewModel(_library, new NullOpener(), new Dialogs { Answer = true }, settings: new ViewSettingsStore(path)));
+        shell.Reload();
+        shell.SeedRecentDestination(RootId("架空の棚A"), "中A");
+        shell.SeedRecentDestination(RootId("架空の棚B"), "中B");
+
+        await shell.RemoveRootCommand.ExecuteAsync(shell.Roots.Single(r => r.Name == "架空の棚A"));
+
+        var saved = new ViewSettingsStore(path).Load().RecentDestinations!;
+        Assert.Equal([(RootId("架空の棚B"), "中B")], saved.Select(r => (r.RootId, r.Path)));
+    });
+
     [Fact]
     public void SettingsXaml_HasNoRootCard_AndCentersTheColumn()
     {

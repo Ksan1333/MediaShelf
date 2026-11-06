@@ -1314,14 +1314,15 @@ public sealed partial class ShellViewModel : ObservableObject
         {
             $"フォルダー: {(root.Path.Length > 0 ? root.Path : root.Name)}",
             $"アプリから消えるもの: 作品 {marked.Count:N0} 件の登録" + (favorites > 0 ? $"・お気に入り {favorites:N0} 件" : "") + (tagged > 0 ? $"・タグを付けた作品 {tagged:N0} 件" : ""),
-            "続きから・しおり・フォルダーの設定（扱い・年齢区分・形式）・移動先プリセット・バックアップの組も消えます",
+            "続きから・しおり・フォルダーの設定（扱い・年齢区分・形式）・最近使った入れる先・バックアップの組も消えます",
             "フォルダーとファイルはそのまま残ります（消しも動かしもしません）",
         };
         if (!_dialogs.Confirm(heading,
                 "もう一度足せば作品は走査で戻りますが、タグ・お気に入り・続きからは戻りません。", details, confirmText))
             return false;
         await Task.Run(() => _library.RemoveRoot(root.Id));
-        if (_pendingRescans.Remove(root.Id))
+        // v0.81.0 から: 最近使った入れる先のうち、このフォルダーの中のものも忘れる
+        if (_pendingRescans.Remove(root.Id) | _recentDestinations.RemoveAll(r => r.RootId == root.Id) > 0)
             SaveSettings();
         await ReloadAsync();
         StatusText = $"「{root.Name}」の登録を外しました（ファイルはそのままです）";

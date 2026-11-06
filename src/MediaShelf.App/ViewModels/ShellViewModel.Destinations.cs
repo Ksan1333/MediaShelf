@@ -309,7 +309,7 @@ public sealed partial class ShellViewModel
     }
 
     /// <summary>画面の書き出し用: 最近使った先を 1 つ足す（ファイルは動かさない）。</summary>
-    internal void SeedRecentDestination(string rootId, string path) => RememberDestination(rootId, path);
+    public void SeedRecentDestination(string rootId, string path) => RememberDestination(rootId, path);
 
     partial void OnDestinationQueryChanged(string value)
     {
