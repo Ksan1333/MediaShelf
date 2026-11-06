@@ -293,7 +293,7 @@ public sealed class GroupViewTests : IDisposable
         foreach (var command in new[] { "DeleteCommand", "MoveNowCommand", "RenameCommand" })
             Assert.DoesNotContain(command, menu);
         var card = xaml[xaml.IndexOf("DataType=\"{x:Type vm:GroupCard}\"", StringComparison.Ordinal)..];
-        Assert.Contains("ContextMenu=\"{StaticResource GroupMenu}\"", card[..800]);
+        Assert.Contains("views:LazyMenu.Key=\"GroupMenu\"", card[..800]); // v1.4.2: 右クリックしたときに作る（LazyMenu）
         Assert.Contains("<DataTrigger Binding=\"{Binding KindLabel}\" Value=\"グループ\">", xaml); // リスト表示でも
     }
 

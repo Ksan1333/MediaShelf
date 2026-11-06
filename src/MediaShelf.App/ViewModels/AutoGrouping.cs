@@ -24,18 +24,19 @@ public static partial class AutoGrouping
         rows.Select(r => r.Work.Kind == MediaKind.Image ? MediaKind.Manga : r.Work.Kind).Distinct().Skip(1).Any();
 
     /// <summary>1 つの種類の一覧に、見出しを付ける。</summary>
+    /// <remarks>v1.4.2: シリーズの名前と見出しのフォルダーは行ごとに 1 度だけ求めて覚える（WorkRow.SeriesKey / GroupFolder。正規表現が重く、6,500 件で約 220ms かかっていた）。</remarks>
     public static void Assign(IReadOnlyList<WorkRow> rows)
     {
         var series = rows
             .Where(r => r.Work.Kind is not (MediaKind.Image or MediaKind.Game))
-            .GroupBy(r => SeriesKey(r.Title), StringComparer.OrdinalIgnoreCase)
+            .GroupBy(r => r.SeriesKey, StringComparer.OrdinalIgnoreCase)
             .Where(g => g.Count() >= 2)
             .Select(g => g.Key)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         // v0.73.0: 別の場所の同じ名前のフォルダー（作者ごとの「fan」など）は 1 つにまとめず、上のフォルダーの名前を添えて分ける
         var folders = rows
-            .Where(r => r.Work.Kind == MediaKind.Image || (r.Work.Kind != MediaKind.Game && !series.Contains(SeriesKey(r.Title))))
-            .Select(r => (Row: r, Path: GroupFolder(r.Work.SourcePath), r.Work.RootId))
+            .Where(r => r.Work.Kind == MediaKind.Image || (r.Work.Kind != MediaKind.Game && !series.Contains(r.SeriesKey)))
+            .Select(r => (Row: r, Path: r.GroupFolder, r.Work.RootId))
             .ToList();
         var shared = folders
             .GroupBy(f => FolderName(f.Path, ""), StringComparer.OrdinalIgnoreCase)
@@ -53,8 +54,8 @@ public static partial class AutoGrouping
         {
             if (row.Work.Kind == MediaKind.Game)
                 row.GroupLabel = GameGroup(row);
-            else if (row.Work.Kind != MediaKind.Image && series.Contains(SeriesKey(row.Title)))
-                row.GroupLabel = SeriesKey(row.Title);
+            else if (row.Work.Kind != MediaKind.Image && series.Contains(row.SeriesKey))
+                row.GroupLabel = row.SeriesKey;
         }
     }
 
@@ -100,7 +101,7 @@ public static partial class AutoGrouping
     public static string FolderLabel(string sourcePath, string rootName) => FolderName(GroupFolder(sourcePath), rootName);
 
     /// <summary>見出しにするフォルダー（ルートからの相対パス。ルートの一番上なら空）。</summary>
-    private static string GroupFolder(string sourcePath)
+    internal static string GroupFolder(string sourcePath)
     {
         var parent = Path.GetDirectoryName(sourcePath);
         while (parent is { Length: > 0 } && Path.GetFileName(parent) is var name

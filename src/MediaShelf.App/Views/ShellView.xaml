@@ -14,6 +14,8 @@
                 <ResourceDictionary Source="../Assets/AppLogo.xaml" />
             </ResourceDictionary.MergedDictionaries>
             <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
+            <!-- v1.4.2: カードのテンプレートから画面の ViewModel を読む中継（祖先をたどらない。ShellProxy.cs） -->
+            <views:ShellProxy x:Key="Shell" Data="{Binding}" />
 
             <!-- 作品の右クリックメニュー。DataContext は作品（WorkRow）、PlacementTarget.Tag は ShellViewModel。
                  元ファイルを変える操作（改名・移動・削除）は整理の流れ（プレビュー → 検証）で後日入れる -->
@@ -435,7 +437,7 @@
                           Command="{Binding PlacementTarget.Tag.CreateFolderFormatCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
             </ContextMenu>
 
-            <!-- リストの行: 作品とフォルダーで右クリックメニューを分ける -->
+            <!-- リストの行: 作品とフォルダーで右クリックメニューを分ける（スタイルの値は 1 つを使い回すので、カードと違って行ごとには作らない） -->
             <Style x:Key="WorkListItem" TargetType="ListViewItem" BasedOn="{StaticResource DarkListItem}">
                 <Setter Property="Tag" Value="{Binding DataContext, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                 <Setter Property="ContextMenu" Value="{StaticResource WorkMenu}" />
@@ -455,25 +457,25 @@
             <!-- カード 1 枚 -->
             <DataTemplate DataType="{x:Type vm:WorkRow}">
                 <Border x:Name="Card" Margin="0,0,16,16" CornerRadius="12" Cursor="Hand"
-                        Width="{Binding DataContext.CardWidth, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                        Width="{Binding Data.CardWidth, Source={StaticResource Shell}}"
                         Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
-                        Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=UserControl}}" ContextMenu="{StaticResource WorkMenu}">
+                        Tag="{Binding Data, Source={StaticResource Shell}}" views:LazyMenu.Key="WorkMenu">
                     <Border.InputBindings>
                         <MouseBinding Gesture="LeftClick" CommandParameter="{Binding}"
-                                      Command="{Binding DataContext.ClickCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                      Command="{Binding Data.ClickCommand, Source={StaticResource Shell}}" />
                         <!-- エクスプローラーと同じく、右クリックでも選ぶ -->
                         <MouseBinding Gesture="RightClick" CommandParameter="{Binding}"
-                                      Command="{Binding DataContext.ContextSelectCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                      Command="{Binding Data.ContextSelectCommand, Source={StaticResource Shell}}" />
                         <!-- 複数選択: Ctrl+クリックで追加・外す、Shift+クリックで範囲 -->
                         <MouseBinding Gesture="Ctrl+LeftClick" CommandParameter="{Binding}"
-                                      Command="{Binding DataContext.ToggleSelectCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                      Command="{Binding Data.ToggleSelectCommand, Source={StaticResource Shell}}" />
                         <MouseBinding Gesture="Shift+LeftClick" CommandParameter="{Binding}"
-                                      Command="{Binding DataContext.SelectRangeCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                      Command="{Binding Data.SelectRangeCommand, Source={StaticResource Shell}}" />
                         <MouseBinding Gesture="LeftDoubleClick" CommandParameter="{Binding}"
-                                      Command="{Binding DataContext.OpenItemCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                      Command="{Binding Data.OpenItemCommand, Source={StaticResource Shell}}" />
                     </Border.InputBindings>
                     <StackPanel>
-                        <Grid Height="{Binding DataContext.ThumbHeight, RelativeSource={RelativeSource AncestorType=UserControl}}">
+                        <Grid Height="{Binding Data.ThumbHeight, Source={StaticResource Shell}}">
                             <Border CornerRadius="11,11,0,0" Background="{Binding Kind, Converter={x:Static views:KindVisuals.Placeholder}}">
                                 <TextBlock x:Name="Glyph" FontFamily="{StaticResource IconFont}" FontSize="40" Opacity="0.85"
                                            HorizontalAlignment="Center" VerticalAlignment="Center"
@@ -498,7 +500,7 @@
                             <Border CornerRadius="11,11,0,0" Background="{StaticResource ThumbShade}" />
                             <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="10" CornerRadius="6" Padding="8,2"
                                     Background="{Binding Kind, Converter={x:Static views:KindVisuals.Brush}}"
-                                    Visibility="{Binding DataContext.ShowKindBadges, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToVisibility}}">
+                                    Visibility="{Binding Data.ShowKindBadges, Source={StaticResource Shell}, Converter={StaticResource BoolToVisibility}}">
                                 <TextBlock Text="{Binding KindLabel}" FontSize="11" FontWeight="Bold" Foreground="#FF10121A" />
                             </Border>
                             <!-- 状態は右下（小アイコンで種類のラベルと重ならないように） -->
@@ -524,19 +526,19 @@
                         <!-- ファイル名の欄（小さめ・1 行。大きさはカードの大中小に合わせる） -->
                         <StackPanel Margin="10,6,10,8">
                             <TextBlock Text="{Binding Title}" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}"
-                                       FontSize="{Binding DataContext.CardTitleFontSize, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                       FontSize="{Binding Data.CardTitleFontSize, Source={StaticResource Shell}}"
                                        TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}" />
                             <TextBlock Text="{Binding Subtitle}" Margin="0,1,0,0" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis"
-                                       FontSize="{Binding DataContext.CardSubtitleFontSize, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                       FontSize="{Binding Data.CardSubtitleFontSize, Source={StaticResource Shell}}" />
                             <!-- v0.60.0: ホームの「続きから」で、どこまで進んだか -->
                             <TextBlock Text="{Binding ResumeText}" Margin="0,2,0,0" Foreground="{StaticResource Accent2Brush}" TextTrimming="CharacterEllipsis"
                                        Style="{StaticResource CollapseWhenEmpty}"
-                                       FontSize="{Binding DataContext.CardSubtitleFontSize, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                       FontSize="{Binding Data.CardSubtitleFontSize, Source={StaticResource Shell}}" />
                             <!-- v0.60.0: 要確認の作品は、なぜ確認が要るか（判定根拠）を出す。v0.78.0: 2 行まで折り返す（1 行では理由が切れて読めなかった） -->
                             <TextBlock Text="{Binding ReviewReason}" Margin="0,2,0,0" Foreground="{StaticResource WarningBrush}" TextTrimming="CharacterEllipsis"
                                        TextWrapping="Wrap" MaxHeight="31"
                                        ToolTip="{Binding ReviewReason}" Style="{StaticResource CollapseWhenEmpty}"
-                                       FontSize="{Binding DataContext.CardSubtitleFontSize, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                       FontSize="{Binding Data.CardSubtitleFontSize, Source={StaticResource Shell}}" />
                         </StackPanel>
                     </StackPanel>
                 </Border>
@@ -560,7 +562,7 @@
                     <MultiDataTrigger>
                         <MultiDataTrigger.Conditions>
                             <Condition Binding="{Binding IsMouseOver, ElementName=Card}" Value="True" />
-                            <Condition Binding="{Binding DataContext.RevealOnHover, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True" />
+                            <Condition Binding="{Binding Data.RevealOnHover, Source={StaticResource Shell}}" Value="True" />
                         </MultiDataTrigger.Conditions>
                         <Setter TargetName="Photo" Property="Effect" Value="{x:Null}" />
                         <Setter TargetName="Icon" Property="Effect" Value="{x:Null}" />
@@ -578,33 +580,33 @@
             <!-- フォルダー画面のフォルダー（ダブルクリックで中に入る） -->
             <DataTemplate DataType="{x:Type vm:FolderItem}">
                 <Border x:Name="Card" Margin="0,0,16,16" CornerRadius="12" Cursor="Hand"
-                        Width="{Binding DataContext.CardWidth, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                        Width="{Binding Data.CardWidth, Source={StaticResource Shell}}"
                         Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
-                        Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=UserControl}}" ContextMenu="{StaticResource FolderMenu}">
+                        Tag="{Binding Data, Source={StaticResource Shell}}" views:LazyMenu.Key="FolderMenu">
                     <Border.InputBindings>
                         <MouseBinding Gesture="LeftClick" CommandParameter="{Binding}"
-                                      Command="{Binding DataContext.SelectCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                      Command="{Binding Data.SelectCommand, Source={StaticResource Shell}}" />
                         <MouseBinding Gesture="RightClick" CommandParameter="{Binding}"
-                                      Command="{Binding DataContext.ContextSelectCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                      Command="{Binding Data.ContextSelectCommand, Source={StaticResource Shell}}" />
                         <!-- 複数選択: Ctrl+クリックで追加・外す、Shift+クリックで範囲 -->
                         <MouseBinding Gesture="Ctrl+LeftClick" CommandParameter="{Binding}"
-                                      Command="{Binding DataContext.ToggleSelectCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                      Command="{Binding Data.ToggleSelectCommand, Source={StaticResource Shell}}" />
                         <MouseBinding Gesture="Shift+LeftClick" CommandParameter="{Binding}"
-                                      Command="{Binding DataContext.SelectRangeCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                      Command="{Binding Data.SelectRangeCommand, Source={StaticResource Shell}}" />
                         <MouseBinding Gesture="LeftDoubleClick" CommandParameter="{Binding}"
-                                      Command="{Binding DataContext.OpenItemCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                      Command="{Binding Data.OpenItemCommand, Source={StaticResource Shell}}" />
                     </Border.InputBindings>
                     <StackPanel>
-                        <Border Height="{Binding DataContext.ThumbHeight, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                        <Border Height="{Binding Data.ThumbHeight, Source={StaticResource Shell}}"
                                 CornerRadius="11,11,0,0" Background="{StaticResource Surface2Brush}">
                             <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8B7;" FontSize="44" Opacity="0.9"
                                        HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource Accent2Brush}" />
                         </Border>
                         <StackPanel Margin="10,6,10,8">
                             <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}"
-                                       FontSize="{Binding DataContext.CardTitleFontSize, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                       FontSize="{Binding Data.CardTitleFontSize, Source={StaticResource Shell}}" />
                             <TextBlock Text="{Binding Subtitle}" Margin="0,1,0,0" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis"
-                                       FontSize="{Binding DataContext.CardSubtitleFontSize, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                       FontSize="{Binding Data.CardSubtitleFontSize, Source={StaticResource Shell}}" />
                         </StackPanel>
                     </StackPanel>
                 </Border>
@@ -622,24 +624,24 @@
             <!-- 「フォルダーにまとめる」のグループ（v0.58.0。ダブルクリックで中に入る）。表紙は最初の作品（ぼかしも同じ） -->
             <DataTemplate DataType="{x:Type vm:GroupCard}">
                 <Border x:Name="Card" Margin="0,0,16,16" CornerRadius="12" Cursor="Hand"
-                        Width="{Binding DataContext.CardWidth, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                        Width="{Binding Data.CardWidth, Source={StaticResource Shell}}"
                         Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
-                        Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=UserControl}}" ContextMenu="{StaticResource GroupMenu}">
+                        Tag="{Binding Data, Source={StaticResource Shell}}" views:LazyMenu.Key="GroupMenu">
                     <Border.InputBindings>
                         <MouseBinding Gesture="LeftClick" CommandParameter="{Binding}"
-                                      Command="{Binding DataContext.SelectCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                      Command="{Binding Data.SelectCommand, Source={StaticResource Shell}}" />
                         <MouseBinding Gesture="RightClick" CommandParameter="{Binding}"
-                                      Command="{Binding DataContext.ContextSelectCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                      Command="{Binding Data.ContextSelectCommand, Source={StaticResource Shell}}" />
                         <!-- v0.59.0: 複数のグループをまとめて選ぶ -->
                         <MouseBinding Gesture="Ctrl+LeftClick" CommandParameter="{Binding}"
-                                      Command="{Binding DataContext.ToggleSelectCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                      Command="{Binding Data.ToggleSelectCommand, Source={StaticResource Shell}}" />
                         <MouseBinding Gesture="Shift+LeftClick" CommandParameter="{Binding}"
-                                      Command="{Binding DataContext.SelectRangeCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                      Command="{Binding Data.SelectRangeCommand, Source={StaticResource Shell}}" />
                         <MouseBinding Gesture="LeftDoubleClick" CommandParameter="{Binding}"
-                                      Command="{Binding DataContext.OpenItemCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                      Command="{Binding Data.OpenItemCommand, Source={StaticResource Shell}}" />
                     </Border.InputBindings>
                     <StackPanel>
-                        <Grid Height="{Binding DataContext.ThumbHeight, RelativeSource={RelativeSource AncestorType=UserControl}}">
+                        <Grid Height="{Binding Data.ThumbHeight, Source={StaticResource Shell}}">
                             <Border CornerRadius="11,11,0,0" Background="{StaticResource Surface2Brush}">
                                 <TextBlock x:Name="Glyph" FontFamily="{StaticResource IconFont}" Text="&#xE8B7;" FontSize="44" Opacity="0.9"
                                            HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource Accent2Brush}" />
@@ -652,51 +654,9 @@
                                     <BlurEffect Radius="{Binding Cover.BlurRadius}" KernelType="Gaussian" />
                                 </Border.Effect>
                             </Border>
-                            <!-- v0.72.0: 2 件以上のグループは、最初の 4 件を 2×2 に並べる（中身で見分けられるように） -->
-                            <ItemsControl x:Name="Mosaic" Visibility="Collapsed" Margin="6" ItemsSource="{Binding Covers}" Focusable="False">
-                                <ItemsControl.ItemsPanel>
-                                    <ItemsPanelTemplate><UniformGrid Columns="2" Rows="2" /></ItemsPanelTemplate>
-                                </ItemsControl.ItemsPanel>
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate DataType="{x:Type vm:WorkRow}">
-                                        <Grid Margin="2">
-                                            <Border CornerRadius="6" Background="{Binding Kind, Converter={x:Static views:KindVisuals.Placeholder}}">
-                                                <TextBlock FontFamily="{StaticResource IconFont}" FontSize="18" Opacity="0.85"
-                                                           HorizontalAlignment="Center" VerticalAlignment="Center"
-                                                           Foreground="{Binding Kind, Converter={x:Static views:KindVisuals.Brush}}"
-                                                           Text="{Binding Kind, Converter={x:Static views:KindVisuals.Glyph}}" />
-                                            </Border>
-                                            <Border x:Name="Tile" CornerRadius="6" Visibility="Collapsed" ClipToBounds="True">
-                                                <Border.Background>
-                                                    <ImageBrush ImageSource="{Binding Thumbnail}" Stretch="UniformToFill" />
-                                                </Border.Background>
-                                                <Border.Effect>
-                                                    <BlurEffect Radius="{Binding BlurRadius}" KernelType="Gaussian" />
-                                                </Border.Effect>
-                                            </Border>
-                                        </Grid>
-                                        <DataTemplate.Triggers>
-                                            <MultiDataTrigger>
-                                                <MultiDataTrigger.Conditions>
-                                                    <Condition Binding="{Binding HasThumbnail}" Value="True" />
-                                                    <Condition Binding="{Binding IsIconThumbnail}" Value="False" />
-                                                </MultiDataTrigger.Conditions>
-                                                <Setter TargetName="Tile" Property="Visibility" Value="Visible" />
-                                            </MultiDataTrigger>
-                                            <DataTrigger Binding="{Binding IsBlurred}" Value="False">
-                                                <Setter TargetName="Tile" Property="Effect" Value="{x:Null}" />
-                                            </DataTrigger>
-                                            <MultiDataTrigger>
-                                                <MultiDataTrigger.Conditions>
-                                                    <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ItemsControl}}" Value="True" />
-                                                    <Condition Binding="{Binding DataContext.RevealOnHover, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True" />
-                                                </MultiDataTrigger.Conditions>
-                                                <Setter TargetName="Tile" Property="Effect" Value="{x:Null}" />
-                                            </MultiDataTrigger>
-                                        </DataTemplate.Triggers>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
+                            <!-- v0.72.0: 2 件以上のグループは、最初の 4 件を 2×2 に並べる（中身で見分けられるように）。v1.4.2: 軽い部品にした（CoverMosaic.cs） -->
+                            <views:CoverMosaic x:Name="Mosaic" Visibility="Collapsed" Margin="6" Covers="{Binding Covers}"
+                                               RevealOnHover="{Binding Data.RevealOnHover, Source={StaticResource Shell}}" />
                             <Border CornerRadius="11,11,0,0" Background="{StaticResource ThumbShade}" />
                             <!-- フォルダーの印と件数（右下） -->
                             <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="8" CornerRadius="8" Padding="8,3"
@@ -712,9 +672,9 @@
                         </Grid>
                         <StackPanel Margin="10,6,10,8">
                             <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}"
-                                       FontSize="{Binding DataContext.CardTitleFontSize, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                       FontSize="{Binding Data.CardTitleFontSize, Source={StaticResource Shell}}" />
                             <TextBlock Text="{Binding Subtitle}" Margin="0,1,0,0" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis"
-                                       FontSize="{Binding DataContext.CardSubtitleFontSize, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                       FontSize="{Binding Data.CardSubtitleFontSize, Source={StaticResource Shell}}" />
                         </StackPanel>
                     </StackPanel>
                 </Border>
@@ -738,7 +698,7 @@
                     <MultiDataTrigger>
                         <MultiDataTrigger.Conditions>
                             <Condition Binding="{Binding IsMouseOver, ElementName=Card}" Value="True" />
-                            <Condition Binding="{Binding DataContext.RevealOnHover, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True" />
+                            <Condition Binding="{Binding Data.RevealOnHover, Source={StaticResource Shell}}" Value="True" />
                         </MultiDataTrigger.Conditions>
                         <Setter TargetName="Photo" Property="Effect" Value="{x:Null}" />
                     </MultiDataTrigger>
@@ -755,7 +715,7 @@
             <!-- 一覧の最後の「さらに表示」（v0.58.0。下までスクロールしても足す） -->
             <DataTemplate DataType="{x:Type vm:MoreRow}">
                 <Button Style="{StaticResource GhostButton}" HorizontalAlignment="Center" Margin="0,4,16,20" Padding="20,8"
-                        Content="{Binding Text}" Command="{Binding DataContext.ShowMoreCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                        Content="{Binding Text}" Command="{Binding Data.ShowMoreCommand, Source={StaticResource Shell}}" />
             </DataTemplate>
 
             <!-- グループの見出し（クリックで折りたたみ） -->
@@ -763,7 +723,7 @@
                 <Border Background="Transparent" Cursor="Hand" Margin="0,6,16,14" Padding="0,4">
                     <Border.InputBindings>
                         <MouseBinding Gesture="LeftClick" CommandParameter="{Binding}"
-                                      Command="{Binding DataContext.ToggleGroupCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                      Command="{Binding Data.ToggleGroupCommand, Source={StaticResource Shell}}" />
                     </Border.InputBindings>
                     <DockPanel>
                         <TextBlock x:Name="Chevron" FontFamily="{StaticResource IconFont}" Text="&#xE70D;" FontSize="11" Width="20"

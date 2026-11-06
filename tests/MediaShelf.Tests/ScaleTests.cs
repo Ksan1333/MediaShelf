@@ -226,6 +226,107 @@ public sealed class ScaleTests(ITestOutputHelper output) : IDisposable
         Note("再走査・ドライブ文字の変更: 作品の追加 0、作品 ID・タグ・お気に入り・年齢区分を保持");
     }
 
+    /// <summary>
+    /// v1.4.2（2026-11-07 ユーザー「移動時の動作がもっさりしてる」）: 受信箱で 1 件ずつ入れる先へ移すときの時間（UI スレッドで待つ分）。
+    /// 移したあとに一覧の全部を作り直さないことも確かめる（ほかの作品の行・サムネイルを使い回す）。
+    /// </summary>
+    [ScaleFact]
+    public void LargeLibrary_InboxMove_IsQuick_AndKeepsOtherRows()
+    {
+        var files = FileCount;
+        Generate(_temp.Combine("E", "lib"), files);
+        var volumes = new FakeVolumeCatalog();
+        volumes.Set("vol-x", _temp.Combine("E"));
+        var database = new CatalogDatabase(_temp.Combine("data", "library.db"));
+        database.Migrate();
+        var library = new LibraryService(new CatalogStore(database), volumes, new DirectoryWalker(new ZipInspector()),
+            new FakeRecycleBin(), new MediaShelf.Organizing.OperationJournal(_temp.Combine("data", "journal", "operations.jsonl")));
+        var rootId = library.AddRoot(_temp.Combine("E", "lib")).Root!.Id;
+        library.ScanRoot(library.GetRoots().Single());
+        library.SetFolderSetting(new FolderSetting(rootId, "60_picture", FolderHandling.Inbox, null));
+        Directory.CreateDirectory(_temp.Combine("E", "lib", "80_sorted"));
+        library.AddMediaDefinition("保存先", "image", MediaKind.Image, ["jpg"], [new MediaFolder(rootId, "80_sorted")], null);
+        var shell = TestShell.Flat(new ShellViewModel(library, new NullOpener(), new NullDialogs()));
+        shell.Reload();
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsInbox);
+        Note($"受信箱: {shell.Works.Count:N0} 件（ライブラリ {library.ListWorks().Count:N0} 件）");
+        var here = shell.Destinations.Single(d => d.Header.StartsWith("保存先", StringComparison.Ordinal));
+        here.EnsureLoadedAsync().GetAwaiter().GetResult();
+        var target = here.Children.Single(c => c.IsHere);
+        for (var i = 0; i < 3; i++)
+        {
+            var other = shell.Works[5];
+            shell.SelectedItem = shell.Works[0];
+            Measure($"受信箱で 1 件移す（{i + 1} 回目）", () => shell.MoveToCommand.ExecuteAsync(target).GetAwaiter().GetResult(), UiBudgetMs);
+            Assert.Same(other, shell.Works.First(w => w.Work.Id == other.Work.Id)); // ほかの作品の行は作り直さない
+        }
+    }
+
+    /// <summary>
+    /// v1.4.2（2026-11-07 ユーザー「画面の要素の表示が遅い」）: 画面（ShellView）をウィンドウを出さずに並べ、左の一覧の切り替えなどで
+    /// 並べ直し（Measure・Arrange・UpdateLayout）にかかる時間を測る。描いた結果は見ない（時間だけ）。
+    /// </summary>
+    [ScaleFact]
+    public void LargeLibrary_ScreenLayout_Timings() => UiThread.Run(async () =>
+    {
+        Generate(_temp.Combine("E", "lib"), FileCount);
+        var volumes = new FakeVolumeCatalog();
+        volumes.Set("vol-x", _temp.Combine("E"));
+        var database = new CatalogDatabase(_temp.Combine("data", "library.db"));
+        database.Migrate();
+        var library = new LibraryService(new CatalogStore(database), volumes, new DirectoryWalker(new ZipInspector()));
+        var rootId = library.AddRoot(_temp.Combine("E", "lib")).Root!.Id;
+        library.ScanRoot(library.GetRoots().Single());
+        library.SetFolderSetting(new FolderSetting(rootId, "60_picture", FolderHandling.Inbox, null));
+        var shell = new ShellViewModel(library, new NullOpener(), new NullDialogs());
+        shell.Reload();
+        var view = new MediaShelf.App.Views.ShellView { DataContext = shell };
+        void Layout()
+        {
+            var sw = Stopwatch.StartNew();
+            view.Measure(new System.Windows.Size(1280, 800));
+            var m = sw.ElapsedMilliseconds;
+            view.Arrange(new System.Windows.Rect(0, 0, 1280, 800));
+            view.UpdateLayout();
+            var a = sw.ElapsedMilliseconds;
+            System.Windows.Threading.Dispatcher.CurrentDispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ContextIdle);
+            var d = sw.ElapsedMilliseconds;
+            view.UpdateLayout();
+            Note($"    measure {m} / arrange {a - m} / 待ち {d - a} / 再 {sw.ElapsedMilliseconds - d}・カードの数 {CountCards(view)}");
+        }
+        Measure("最初の並べ（ホーム）", Layout);
+        void Step(string label, Action change)
+        {
+            Measure(label + "（中の処理）", change);
+            Measure(label + "（並べ直し）", Layout);
+        }
+        foreach (var label in new[] { "すべて", "動画", "音声", "画像", "すべて" })
+            Step($"左の一覧「{label}」", () => shell.SelectedNav = shell.NavItems.First(n => n.Label == label));
+        Step("受信箱", () => shell.SelectedNav = shell.NavItems.Single(n => n.IsInbox));
+        Step("設定", () => shell.SelectedNav = shell.NavItems.Single(n => n.IsSettings));
+        Step("すべてに戻る", () => shell.SelectedNav = shell.NavItems.First(n => n.Label == "すべて"));
+        if (shell.Items.OfType<GroupCard>().FirstOrDefault() is { } card)
+            Step("メディアのカードに入る", () => shell.OpenItemCommand.Execute(card));
+        Step("お気に入りのみ", () => shell.FavoritesOnly = true);
+        Step("お気に入りを外す", () => shell.FavoritesOnly = false);
+        Step("1 件を選ぶ", () => shell.SelectCommand.Execute(shell.Works[3]));
+        Note($"件数: {shell.Works.Count:N0}・項目 {shell.Items.Count:N0}・行 {shell.Rows.Count:N0}");
+        await Task.CompletedTask;
+    });
+
+    private static int CountCards(System.Windows.DependencyObject parent)
+    {
+        var n = 0;
+        for (var i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = System.Windows.Media.VisualTreeHelper.GetChild(parent, i);
+            if (child is System.Windows.FrameworkElement { DataContext: GalleryItem } fe && fe is System.Windows.Controls.ContentPresenter)
+                n++;
+            n += CountCards(child);
+        }
+        return n;
+    }
+
     private static void AssertKept(LibraryService library, HashSet<string> ids, List<WorkSummary> tagged,
         List<WorkSummary> favorites, List<WorkSummary> rated)
     {

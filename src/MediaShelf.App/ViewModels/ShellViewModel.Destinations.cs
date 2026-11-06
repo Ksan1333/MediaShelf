@@ -125,6 +125,18 @@ public sealed partial class MoveDestination : ObservableObject
     /// <summary>中のフォルダーを裏で読んで、メニューに足す（一度だけ）。隠し・システム・リンクのフォルダーは出さない。</summary>
     public Task EnsureLoadedAsync() => _loading ??= LoadAsync();
 
+    /// <summary>読んだ中のフォルダーを忘れる（v1.4.2: 移したあと。次にメニューを開いたときに読み直す）。</summary>
+    public void Forget()
+    {
+        if (Kind != DestinationKind.Folder || _loading is null)
+            return;
+        _loading = null;
+        Children.Clear();
+        Children.Add(Here());
+        Children.Add(NewFolderItem());
+        Children.Add(Make(DestinationKind.Placeholder, "読み込み中…"));
+    }
+
     private async Task LoadAsync()
     {
         if (Kind != DestinationKind.Folder)

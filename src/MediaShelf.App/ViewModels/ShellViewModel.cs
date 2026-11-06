@@ -860,6 +860,7 @@ public sealed partial class ShellViewModel : ObservableObject
         _effectiveGroupBy = GroupBy == GroupBy.Auto && AutoGrouping.IsMixed(_filtered) ? GroupBy.Kind : GroupBy;
         if (_effectiveGroupBy == GroupBy.Auto && !IsFolderMode)
             AutoGrouping.Assign(_filtered);
+
         else
         {
             foreach (var row in _filtered)
@@ -979,6 +980,10 @@ public sealed partial class ShellViewModel : ObservableObject
         RaisePageTabs(); // v0.66.0: タブの件数
         _policies = data.Policies;
         RefreshFolderListRows();
+        // v1.4.2: 読み込み済みのサムネイルは、同じ作品（場所と大きさが同じ）の新しい行に引き継ぐ（全部を読み直してもカードがちらつかない）
+        _thumbnailCarry = _rowCache.Values
+            .Where(r => r.LoadedThumbnail is not null)
+            .ToDictionary(r => r.Work.Id, r => (r.Work, r.LoadedThumbnail!));
         _rowCache.Clear();
         TagItems = MakeTagItems(data.Tags); // v0.69.0: 代表の作品（カードの絵）を選ぶので、作品と一覧の行を作り直してから
         if (_location.RootId is { } rootId && _roots.All(r => r.Root.Id != rootId))
@@ -1039,9 +1044,15 @@ public sealed partial class ShellViewModel : ObservableObject
         var root = _roots.FirstOrDefault(r => r.Root.Id == work.RootId);
         row = root is null ? new WorkRow(work, "?", RootState.Offline) : new WorkRow(work, root.Root.DisplayName, root.State, request);
         (row.IsBlurred, row.BlurRadius) = (ShouldBlur(work), BlurRadius);
+        if (_thumbnailCarry.Remove(work.Id, out var carried) && carried.Work.RootId == work.RootId
+            && carried.Work.SourcePath == work.SourcePath && carried.Work.SizeBytes == work.SizeBytes)
+            row.SetThumbnail(carried.Image);
         _rowCache[work.Id] = row;
         return row;
     }
+
+    /// <summary>全部を読み直す前に読み込んであったサムネイル（作品の Id ごと。RowFor で新しい行に渡したら消す）。</summary>
+    private Dictionary<string, (WorkSummary Work, System.Windows.Media.ImageSource Image)> _thumbnailCarry = [];
 
     /// <summary>
     /// フォルダー画面: 今の場所の直下にある作品と、作品を含むサブフォルダーを並べる（エクスプローラーと同じく、フォルダーが先）。

@@ -128,6 +128,15 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
 
     public WorkSummary Work { get; } = work;
     public override string Title => Work.Title;
+
+    private string? _seriesKey;
+    private string? _groupFolder;
+
+    /// <summary>おまかせのシリーズの名前（v1.4.2: 作品は変わらないので 1 度だけ求める）。</summary>
+    internal string SeriesKey => _seriesKey ??= AutoGrouping.SeriesKey(Title);
+
+    /// <summary>おまかせの見出しにするフォルダー（v1.4.2: 1 度だけ求める）。</summary>
+    internal string GroupFolder => _groupFolder ??= AutoGrouping.GroupFolder(Work.SourcePath);
     public MediaKind Kind => Work.Kind;
     public override string KindLabel => NamingTemplates.IsMusicTrack(Work) ? "音楽" : KindLabels.For(Work.Kind);
 
@@ -318,6 +327,9 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
     }
 
     public bool HasThumbnail => _thumbnail is not null;
+
+    /// <summary>読み込み済みのサムネイル（まだ読んでいない・なければ null。読み込みは頼まない）。</summary>
+    internal ImageSource? LoadedThumbnail => _thumbnail;
 
     /// <summary>読み込み結果を設定する（null は「サムネイルなし」で、再依頼しない）。</summary>
     public void SetThumbnail(ImageSource? image)
