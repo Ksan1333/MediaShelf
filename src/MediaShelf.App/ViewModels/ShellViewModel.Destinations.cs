@@ -436,8 +436,15 @@ public sealed partial class ShellViewModel
         FocusViewedWork(row);
         // v1.4.0: 移したあとはビューアを開いたまま、同じ位置の次の作品を出す（ビューアでも続けて仕分けられる）
         var reopen = CloseViewedForChange(row);
-        await MoveTargetsAsync([row], destination, newFolder);
-        await ReopenViewedAsync(reopen, row);
+        // v1.4.1: 一覧を読み直したらすぐ開き直す（写し先を揃えるのを待たない）。移さずに終わったときもここで開き直す
+        var reopened = false;
+        await MoveTargetsAsync([row], destination, newFolder, () =>
+        {
+            reopened = true;
+            return ReopenViewedAsync(reopen, row);
+        });
+        if (!reopened)
+            await ReopenViewedAsync(reopen, row);
     }
 
     /// <summary>「新しいフォルダーを作って入れる…」: 作るフォルダーの名前を聞く（キャンセルは null）。同じ名前のフォルダーがあればその中へ入れる。</summary>
@@ -446,7 +453,7 @@ public sealed partial class ShellViewModel
             $"「{destination.FolderText}」の中に作るフォルダーの名前（同じ名前のフォルダーがあれば、その中へ入れます）",
             "", "作って移す", [], name => name.Trim().Length == 0 ? "名前を入れてください" : WorkFileOperations.ValidateName(name.Trim()))?.Trim();
 
-    private async Task MoveTargetsAsync(IReadOnlyList<WorkRow> targets, MoveDestination destination, string? newFolder = null)
+    private async Task MoveTargetsAsync(IReadOnlyList<WorkRow> targets, MoveDestination destination, string? newFolder = null, Func<Task>? afterReload = null)
     {
         if (targets.Count == 0 || IsExecuting)
             return;
@@ -460,7 +467,7 @@ public sealed partial class ShellViewModel
             return;
         }
         var next = FirstIndexOf(allowed.Select(w => w.Id).ToHashSet());
-        await RunMovesAsync(allowed, destination, next, targets.Count - allowed.Count, newFolder);
+        await RunMovesAsync(allowed, destination, next, targets.Count - allowed.Count, newFolder, afterReload);
         if (destination.Kind == DestinationKind.Found)
             DestinationQuery = "";
     }

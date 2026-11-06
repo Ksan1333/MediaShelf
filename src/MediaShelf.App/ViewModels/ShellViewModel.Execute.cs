@@ -43,7 +43,8 @@ public sealed partial class ShellViewModel
     /// 作品を順に入れる先へ移し、結果を状態欄に出してから一覧を読み直す。skipped は移さなかった（保管・ゲーム）件数。
     /// newFolder は「新しいフォルダーを作って入れる」の名前（入れる先の中に作る）。1 件でも移せたら、最近使った先に覚える。
     /// </summary>
-    private async Task RunMovesAsync(IReadOnlyList<WorkSummary> works, MoveDestination destination, int nextIndex, int skipped, string? newFolder = null)
+    private async Task RunMovesAsync(IReadOnlyList<WorkSummary> works, MoveDestination destination, int nextIndex, int skipped, string? newFolder = null,
+        Func<Task>? afterReload = null)
     {
         IsExecuting = true;
         var roots = _roots;
@@ -105,13 +106,16 @@ public sealed partial class ShellViewModel
         var places = moved.Select(m => (m.Work.RootId, ParentOf(m.Work.SourcePath)))
             .Append((destination.RootId, destinationPath))
             .ToList();
-        await AfterMovesAsync(nextIndex, moved.Count > 0 ? places : []);
+        await AfterMovesAsync(nextIndex, moved.Count > 0 ? places : [], afterReload);
     }
 
-    private async Task AfterMovesAsync(int nextIndex, IReadOnlyList<(string RootId, string Path)> places)
+    /// <summary>移したあと: 一覧を読み直して次を選ぶ → afterReload（ビューアを開き直す。v1.4.1: 写し先を揃えるのを待たない）→ 写し先を揃える。</summary>
+    private async Task AfterMovesAsync(int nextIndex, IReadOnlyList<(string RootId, string Path)> places, Func<Task>? afterReload)
     {
         await ReloadAsync();
         SelectNextInInbox(nextIndex);
+        if (afterReload is not null)
+            await afterReload();
         await LoadInterruptedAsync();
         await AfterOrganizeBackupAsync(places);
     }

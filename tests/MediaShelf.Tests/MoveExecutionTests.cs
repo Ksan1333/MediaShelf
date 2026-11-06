@@ -620,10 +620,52 @@ public sealed class MoveExecutionTests : IDisposable
         Assert.Equal([inGroup[1].Work.Id], shell.ViewerItems.Select(r => r.Work.Id));
         Assert.Contains("移しました", shell.StatusText); // 結果の文は開き直しで消さない
 
-        // 最後の 1 件を移すとグループが空になるので、一覧に戻る
+        // v1.4.1（2026-11-07 ユーザー指摘「入れる先に入れたらビュワーから出てしまう」）:
+        // グループの最後の 1 件を移したら、一覧の次の作品（CG 集）を、そのグループに入り直して開く
         await shell.ActionMoveToCommand.ExecuteAsync(Here());
-        Assert.False(shell.IsViewerOpen);
-        Assert.False(shell.IsInGroup);
+        Assert.True(shell.IsViewerOpen);
+        Assert.Contains("CG集", shell.ViewerCurrent!.Work.SourcePath, StringComparison.Ordinal);
+        Assert.True(shell.IsInGroup);
+        Assert.Equal(shell.ViewerCurrent.GroupLabel, shell.OpenGroupLabel);
+
+        // 開ける作品が受信箱に 1 つもなくなったら一覧に戻る
+        while (shell.IsViewerOpen)
+            await shell.ActionMoveToCommand.ExecuteAsync(Here());
+        Assert.DoesNotContain(shell.Works, w => w.Work.SourcePath.StartsWith("60_picture", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// v1.4.1: おまかせのシリーズ（2 つ以上の同じ名前）は、1 つ移すとグループの名前が変わる（残りは親フォルダーのグループへ）。
+    /// それでもビューアは閉じず、残りの巻をそのグループに入り直して開く。
+    /// </summary>
+    [Fact]
+    public async Task InboxViewer_AutoSeriesGroupChangesItsName_StillOpensTheNextVolume()
+    {
+        _library.SetFolderSetting(new FolderSetting(_rootId, "30_manga", FolderHandling.Inbox, null));
+        Directory.CreateDirectory(Full("80_sorted"));
+        _library.AddMediaDefinition("保存先", "book", MediaKind.Manga, ["zip", "cbz"], [new MediaFolder(_rootId, "80_sorted")], null);
+        var shell = new ShellViewModel(_library, new Opener(), new Dialogs());
+        shell.Reload();
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsInbox);
+        shell.GroupBy = GroupBy.Auto;
+        shell.GroupDisplay = GroupDisplay.Folders;
+        var series = shell.Items.Cast<GroupCard>().FirstOrDefault(c => c.Label == "架空のまんが")
+            ?? throw new Xunit.Sdk.XunitException(string.Join(" / ", shell.Items.OfType<GroupCard>().Select(c => c.Label)));
+        shell.OpenItemCommand.Execute(series);
+        var volumes = shell.Items.Cast<WorkRow>().ToList();
+        Assert.Equal(2, volumes.Count);
+        await shell.OpenItemCommand.ExecuteAsync(volumes[0]);
+        Assert.True(shell.IsViewerOpen);
+
+        var here = shell.ActionDestinationGroups.Single(g => g.Header == "保存先").Children.Single().Children.Single(c => c.IsHere);
+        await shell.ActionMoveToCommand.ExecuteAsync(here);
+
+        Assert.True(File.Exists(Full(@"80_sorted\" + Path.GetFileName(volumes[0].Work.SourcePath))));
+        Assert.True(shell.IsViewerOpen); // ビューアから出ない
+        Assert.Equal(volumes[1].Work.Id, shell.ViewerCurrent!.Work.Id);
+        Assert.True(shell.IsInGroup);
+        Assert.NotEqual("架空のまんが", shell.OpenGroupLabel); // シリーズでなくなった
+        Assert.Contains(shell.ViewerItems, r => r.Work.Id == volumes[1].Work.Id);
     }
 
     private sealed class FakeMoveEnvironment : IMoveEnvironment

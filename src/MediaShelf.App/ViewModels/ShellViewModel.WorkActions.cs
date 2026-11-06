@@ -1,4 +1,5 @@
 using CommunityToolkit.Mvvm.Input;
+using MediaShelf.App.Services;
 
 namespace MediaShelf.App.ViewModels;
 
@@ -103,34 +104,46 @@ public sealed partial class ShellViewModel
     private List<WorkRow> ViewableRows() =>
         ShownWorks.Where(r => (CanOpenInApp(r.Work) && RootPathOf(r) is not null) || IsInAppVideo(r)).ToList();
 
-    /// <summary>あとで開き直すときの位置（見ていた一覧での位置と、入っていたグループ）。</summary>
-    private readonly record struct ViewedPlace(int Index, string? Group);
+    /// <summary>
+    /// あとで開き直すときの手がかり: 見ていた作品の Id、入っていたグループ、そのときの開ける作品の並び
+    /// （グループの中 = Siblings、一覧全体 = All。どちらも Id）。何も開いていなければ Viewing は false。
+    /// </summary>
+    private readonly record struct ViewedPlace(bool Viewing, string WorkId, string? Group, IReadOnlyList<string> Siblings, IReadOnlyList<string> All);
+
+    /// <summary>一覧全体（グループに関係なく）で開ける作品。</summary>
+    private List<WorkRow> AllViewableRows() =>
+        Works.Where(r => (CanOpenInApp(r.Work) && RootPathOf(r) is not null) || IsInAppVideo(r)).ToList();
 
     /// <summary>
-    /// 見ている作品を移す・ごみ箱へ移す前（v1.4.0）: 開き直す位置を覚えてから閉じる（ファイルを開いたままにしない）。
-    /// 何も開いていなければ Index は -1（開き直さない）。
+    /// 見ている作品を移す・ごみ箱へ移す前（v1.4.0）: 開き直す手がかりを覚えてから閉じる（ファイルを開いたままにしない）。
     /// </summary>
     private ViewedPlace CloseViewedForChange(WorkRow row)
     {
         var viewing = IsViewerOpen || IsVideoOpen;
-        var place = new ViewedPlace(viewing ? ViewableRows().FindIndex(r => r.Work.Id == row.Work.Id) : -1, _openGroup);
+        var place = new ViewedPlace(viewing, row.Work.Id, _openGroup,
+            viewing ? [.. ViewableRows().Select(r => r.Work.Id)] : [],
+            viewing ? [.. AllViewableRows().Select(r => r.Work.Id)] : []);
         CloseViewed();
         return place;
     }
 
     /// <summary>
-    /// 移した・ごみ箱へ移したあと（v1.4.0。2026-11-07 ユーザー希望「ビュワーでも整理操作を出来るように」）: ビューアを開き直す。
-    /// 作品がまだ一覧にあれば（移せなかった・同じ一覧の中へ移した）その作品を、なければ同じ位置の次の作品を開く。
-    /// 入っていたグループが空になって出たとき・開ける作品がないときは、一覧に戻ったままにする。状態欄は移した結果のまま。
+    /// 移した・ごみ箱へ移したあと（v1.4.0。v1.4.1: 2026-11-07 ユーザー指摘「入れる先に入れたらビュワーから出てしまうので、次のメディアを自動で開いてほしい」）:
+    /// ビューアを開き直す。作品がまだ一覧にあれば（移せなかった・同じ一覧の中へ移した）その作品を開く。
+    /// なければ、見ていたグループの中で次（なければ前）の作品、グループに残りがなければ一覧全体で次（なければ前）の作品を開く。
+    /// おまかせのシリーズは 2 つ以上でまとまるので、移すとグループの名前が変わることがある。そのときは開く作品のグループに入り直す。
+    /// 開ける作品が 1 つもなければ一覧に戻ったまま。状態欄は移した結果のまま。
     /// </summary>
     private async Task ReopenViewedAsync(ViewedPlace place, WorkRow changed)
     {
-        if (place.Index < 0 || (place.Group is not null && _openGroup != place.Group))
+        if (!place.Viewing)
             return;
-        var rows = ViewableRows();
-        if (rows.Count == 0)
+        var byId = AllViewableRows().ToDictionary(r => r.Work.Id);
+        var next = Pick(place.WorkId, [place.WorkId]) ?? Pick(place.WorkId, place.Siblings) ?? Pick(place.WorkId, place.All);
+        if (next is null)
             return;
-        var next = rows.FirstOrDefault(r => r.Work.Id == changed.Work.Id) ?? rows[Math.Min(place.Index, rows.Count - 1)];
+        if (place.Group is not null && IsGrouped && GroupDisplay == GroupDisplay.Folders && _openGroup != next.GroupLabel)
+            OpenGroup(next.GroupLabel); // グループの名前が変わった・空になった: 開く作品のグループに入り直す
         var status = StatusText;
         if (Items.Contains(next))
             FocusViewedWork(next);
@@ -139,6 +152,23 @@ public sealed partial class ShellViewModel
         else
             await OpenViewerAsync(next);
         StatusText = status;
+
+        // order の中で id の次から後ろへ、なければ前へ向かって、まだ一覧にある作品を探す（id が order になければ先頭から）
+        WorkRow? Pick(string id, IReadOnlyList<string> order)
+        {
+            var at = order.ToList().IndexOf(id);
+            for (var i = at + 1; i < order.Count; i++)
+            {
+                if (byId.TryGetValue(order[i], out var row))
+                    return row;
+            }
+            for (var i = Math.Min(at, order.Count - 1); i >= 0; i--)
+            {
+                if (byId.TryGetValue(order[i], out var row))
+                    return row;
+            }
+            return null;
+        }
     }
 
     /// <summary>見ている作品だけを一覧で選ぶ（年齢区分・移動先は選択中の作品が対象なので、複数選択に広げない）。</summary>
