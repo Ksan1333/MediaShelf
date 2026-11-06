@@ -164,7 +164,7 @@ public sealed partial class ShellViewModel : ObservableObject
         ShowWorkInfoOnOpen = view.ShowWorkInfo;
         AutoNextWork = view.AutoNextWork;
         AutoTagging = view.AutoTags;
-        AiTagOnRegister = view.AiTagOnRegister;
+        AiTagOnRegister = view.AiTagWhenRegistered;
         var legacyLibraryItems = LoadMedia(view);
         LoadSidebarItems(view);
         _autoTagsReady = true;
@@ -386,7 +386,7 @@ public sealed partial class ShellViewModel : ObservableObject
             SidebarItems: _keptSidebarItems, LibraryItems: null,
             PendingRescans: _pendingRescans.Count > 0 ? [.. _pendingRescans] : null, GroupDisplay: _commonView.GroupDisplay,
             MediaViews: _mediaViews.Count > 0 ? new(_mediaViews) : null, ShowWorkInfo: ShowWorkInfoOnOpen,
-            Tabs: tabs, ActiveTab: activeTab, AiTagOnRegister: AiTagOnRegister));
+            Tabs: tabs, ActiveTab: activeTab, AiTagWhenRegistered: AiTagOnRegister));
     }
 
     // ---- 並べ替え（§5.3） ----

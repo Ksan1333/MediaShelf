@@ -19,10 +19,12 @@ public sealed class ExcludedRow(ExcludedWork excluded, string rootName)
     public string DateText => Excluded.ExcludedAtUtc.ToLocalTime().ToString("yyyy/MM/dd HH:mm");
 }
 
-// P3-3: 受信箱の 1 件ずつ大きく見るプレビュー、完全削除（設定で許可したときだけ）、
-// 「ライブラリから解除」（ファイルは残す）。v0.79.0 で受信箱の年齢区分（R）と、計画の行の作者の入力はなくした。
+// P3-3: 受信箱の R（年齢区分）・1 件ずつ大きく見るプレビュー、完全削除（設定で許可したときだけ）、
+// 「ライブラリから解除」（ファイルは残す）。v0.79.0 で計画の行の作者の入力はなくした（年齢区分は v0.79.0 で外し、v0.80.0 でユーザー希望により戻した）。
 public sealed partial class ShellViewModel
 {
+    private static readonly string[] AgeOptions = ["フォルダーに従う", "未分類", "一般", "R15", "R18"];
+    private static readonly string?[] AgeValues = ["inherit", "unrated", "general", "r15", "r18"];
 
     /// <summary>受信箱: 選んだ作品を右に大きく出す（1 件ずつ確認する表示）。</summary>
     [ObservableProperty]
@@ -54,6 +56,23 @@ public sealed partial class ShellViewModel
 
     [RelayCommand]
     private void ToggleInboxPreview() => IsInboxPreview = !IsInboxPreview;
+
+    /// <summary>受信箱の R: 年齢区分を選んで付ける（複数選択中はまとめて）。</summary>
+    [RelayCommand]
+    private async Task ChooseAgeRatingAsync()
+    {
+        var targets = TargetsOf(null);
+        if (targets.Count == 0)
+            return;
+        var first = targets[0].Work;
+        var current = !first.AgeRatingIsManual ? AgeOptions[0] : AgeLabels.For(first.AgeRating);
+        var label = targets.Count > 1 ? $"{targets.Count:N0} 件" : $"「{targets[0].Title}」";
+        var choice = _dialogs.Choose($"{label}の年齢区分", "選んだ年齢区分は再走査でも消えません。「フォルダーに従う」で、フォルダーの既定に戻します。",
+            AgeOptions, AgeOptions.Contains(current) ? current : AgeOptions[0], "決定");
+        if (choice is null)
+            return;
+        await SetWorkAgeRatingAsync(AgeValues[Array.IndexOf(AgeOptions, choice)]);
+    }
 
     /// <summary>
     /// 右クリックの「完全に削除…」（Shift+Delete）。設定で許可したときだけ使える。ごみ箱を通さないので元に戻せない。

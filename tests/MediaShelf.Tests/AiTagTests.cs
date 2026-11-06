@@ -575,6 +575,8 @@ public sealed class AiTagTests : IDisposable
         var root = _library.GetRoots().Single().CurrentPath!;
         var picture = Directory.GetFiles(root, "*.png", SearchOption.AllDirectories).First();
 
+        Assert.True(shell.AiTagOnRegister); // v0.80.0: 既定は付ける（2026-11-06 ユーザー希望「最初から入れてほしい」）
+        shell.AiTagOnRegister = false;
         // 切っているとき: 新しい画像があっても付けない
         File.Copy(picture, Path.Combine(Path.GetDirectoryName(picture)!, "新しい画像1.png"));
         await shell.ScanAllCommand.ExecuteAsync(null);
@@ -597,6 +599,26 @@ public sealed class AiTagTests : IDisposable
         await shell.RegisteredAiTagging;
         Assert.Single(tagger.Seen);
     }
+    /// <summary>v0.80.0: 登録したときの AI のタグは既定で付ける。v0.79.0 で保存した「切」（AiTagOnRegister）は引き継がない。</summary>
+    [Fact]
+    public void AiTagWhenRegistered_IsOnByDefault_AndIgnoresTheOffSavedByV079()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "MediaShelf.Tests", Guid.NewGuid().ToString("N"), "settings.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        try
+        {
+            File.WriteAllText(path, "{\"AiTagOnRegister\": false}");
+            Assert.True(new ViewSettingsStore(path).Load().AiTagWhenRegistered);
+            Assert.True(new ViewSettings().AiTagWhenRegistered);
+            new ViewSettingsStore(path).Save(new ViewSettings(AiTagWhenRegistered: false));
+            Assert.False(new ViewSettingsStore(path).Load().AiTagWhenRegistered);
+        }
+        finally
+        {
+            Directory.Delete(Path.GetDirectoryName(path)!, recursive: true);
+        }
+    }
+
     private sealed class FakeTagger : IImageTagger
     {
         public List<string> Seen { get; } = [];

@@ -102,6 +102,28 @@ public sealed class SnapshotRendererTests : IDisposable
         Assert.NotEqual(background, pixels[175 * 1280 + 760] & 0xFFFFFF); // 前の版はここが何もない背景（カードは y=218 から）
     }
 
+    /// <summary>
+    /// v0.80.0（2026-11-06 ユーザー指摘「受信箱でフォルダに入ると、入れる先の表示が消える」）: グループの帯が受信箱の帯と同じ行にあり、上に重なって隠していた。
+    /// グループに入っても受信箱の帯（y=200〜240）は入る前と同じに描かれ、グループの帯はその下（y=255〜290）に出る。
+    /// </summary>
+    [Fact]
+    public void InboxBand_StaysVisible_WhenAGroupIsOpen()
+    {
+        var outside = Path.Combine(_tempDir, "inbox.png");
+        var inside = Path.Combine(_tempDir, "inbox-group.png");
+        StaRunner.Run(() =>
+        {
+            var options = new SnapshotOptions(outside, 1280, 800, 1.0, Demo: true) { Page = "受信箱", GroupBy = MediaShelf.App.Services.GroupBy.Auto, GroupDisplay = MediaShelf.App.Services.GroupDisplay.Folders };
+            SnapshotScenario.Run(options);
+            SnapshotScenario.Run(options with { OutputPath = inside, InGroup = true });
+            return 0;
+        });
+        var (a, b) = StaRunner.Run(() => (Pixels(outside), Pixels(inside)));
+        int Diff(int top, int bottom) => Enumerable.Range(top, bottom - top).Sum(y => Enumerable.Range(264, 980).Count(x => a[y * 1280 + x] != b[y * 1280 + x]));
+        Assert.Equal(0, Diff(200, 240));
+        Assert.True(Diff(255, 290) > 200, "グループの帯が受信箱の帯の下に出ていない");
+    }
+
     private static uint[] Pixels(string path)
     {
         using var stream = File.OpenRead(path);

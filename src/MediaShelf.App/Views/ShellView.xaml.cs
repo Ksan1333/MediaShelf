@@ -183,8 +183,9 @@ public partial class ShellView : UserControl
         ICommand? command = (Keyboard.Modifiers, key) switch
         {
             // 受信箱（§5.10）: T タグ（Del ごみ箱へは下の共通の操作。Shift+Delete の完全削除は設定で許可したときだけ）。
-            // v0.79.0: K 残す・→ 次へ・R 年齢区分・1〜9 の移動先はなくした（入れる先はボタンか右クリックで選ぶ。番号は付けない）
+            // v0.79.0: K 残す・→ 次へ・1〜9 の移動先はなくした（入れる先はボタンか右クリックで選ぶ。番号は付けない）。R 年齢区分は v0.80.0 で戻した
             (ModifierKeys.None, Key.T) when inbox => shell.EditTagsCommand,
+            (ModifierKeys.None, Key.R) when inbox => shell.ChooseAgeRatingCommand,
             (ModifierKeys.Alt, Key.Left) when folder => shell.GoBackCommand,
             (ModifierKeys.Alt, Key.Right) when folder => shell.GoForwardCommand,
             (ModifierKeys.Alt, Key.Up) when folder => shell.GoUpCommand,

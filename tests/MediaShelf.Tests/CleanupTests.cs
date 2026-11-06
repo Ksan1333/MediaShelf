@@ -162,6 +162,28 @@ public sealed class CleanupTests : IDisposable
         public void Dispose() => Inner.Dispose();
     }
 
+    // v0.80.0: 受信箱の年齢区分（R）を戻した（2026-11-06 ユーザー希望）
+    [Fact]
+    public async Task InboxR_ChoosesTheAgeRating_ForTheSelectedWorks()
+    {
+        _library.SetFolderSetting(new FolderSetting(_rootId, "40_voice", FolderHandling.Inbox, null));
+        var dialogs = new Dialogs { Choice = "R18" };
+        var shell = Shell(dialogs);
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsInbox);
+        var row = Select(shell, "架空の朗読");
+
+        await shell.ChooseAgeRatingCommand.ExecuteAsync(null);
+
+        var work = _library.ListWorks().Single(w => w.Id == row.Work.Id);
+        Assert.Equal(AgeRating.R18, work.AgeRating);
+        Assert.True(work.AgeRatingIsManual);
+
+        dialogs.Choice = "フォルダーに従う";
+        await shell.ChooseAgeRatingCommand.ExecuteAsync(null);
+        Assert.False(_library.ListWorks().Single(w => w.Id == row.Work.Id).AgeRatingIsManual);
+    }
+
+
     [Fact]
     public void InboxPreview_ShowsOnlyOnTheInboxPage()
     {

@@ -1074,6 +1074,8 @@
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
+                    <!-- v0.80.0: グループの帯は受信箱の帯の下（同じ行だと受信箱の入れる先を隠していた） -->
+                    <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
                 <StackPanel VerticalAlignment="Bottom">
                 <StackPanel Orientation="Horizontal">
@@ -1237,7 +1239,7 @@
 
                 <!-- フォルダー画面のアドレスバー（エクスプローラーと同じく 戻る・進む・上へ ＋ パンくず） -->
                 <!-- 受信箱の操作（§5.10。仮 UI）。v0.79.0: 選んだ作品を「入れる先」へすぐ移すか、ごみ箱へ移す（確認なし。一覧からすぐ外れる） -->
-                <Border Grid.Row="3" Margin="0,12,0,0" CornerRadius="10" Background="{StaticResource Surface2Brush}"
+                <Border x:Name="InboxBand" Grid.Row="3" Margin="0,12,0,0" CornerRadius="10" Background="{StaticResource Surface2Brush}"
                         BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" Padding="10,6"
                         Visibility="{Binding IsInboxPage, Converter={StaticResource BoolToVisibility}}">
                     <!-- v0.78.0（2026-11-06 ユーザー指摘「ごちゃごちゃ」）: 操作・説明・移動先の 3 段を 1 段にまとめた（狭いと折り返す）。説明はマウスを乗せると出す -->
@@ -1291,6 +1293,8 @@
                                 </StackPanel>
                             </Button>
                             <Button Margin="8,0,0,0" Style="{StaticResource GhostButton}" Command="{Binding EditTagsCommand}" Content="タグ（T）" />
+                            <!-- v0.80.0（2026-11-06 ユーザー希望「分類の時の年齢制限は復活」）: 年齢区分（R）を戻した -->
+                            <Button Margin="8,0,0,0" Style="{StaticResource GhostButton}" Command="{Binding ChooseAgeRatingCommand}" Content="年齢区分（R）" />
                         </WrapPanel>
                     </DockPanel>
                 </Border>
@@ -1328,7 +1332,7 @@
                     </DockPanel>
                 </Border>
                 <!-- 「フォルダーにまとめる」でグループに入っているとき（v0.58.0）。フォルダー画面のアドレスバーと同じ場所 -->
-                <Border x:Name="GroupBar" Grid.Row="3" Margin="0,12,0,0" CornerRadius="10" Background="{StaticResource Surface2Brush}"
+                <Border x:Name="GroupBar" Grid.Row="4" Margin="0,12,0,0" CornerRadius="10" Background="{StaticResource Surface2Brush}"
                         BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" Padding="4"
                         Visibility="{Binding IsInGroup, Converter={StaticResource BoolToVisibility}}">
                     <StackPanel Orientation="Horizontal">
@@ -1422,7 +1426,7 @@
                                     <TextBlock Grid.Row="5" Grid.Column="1" Text="{Binding Reason}" TextWrapping="Wrap" Margin="0,4,0,0" />
                                 </Grid>
                                 <TextBlock Margin="0,14,0,0" FontSize="12" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
-                                           Text="Enter かダブルクリックで開く。上の「入れる先」ですぐ移す・Del ごみ箱へ・T タグ" />
+                                           Text="Enter かダブルクリックで開く。上の「入れる先」ですぐ移す・Del ごみ箱へ・T タグ・R 年齢区分" />
                             </StackPanel>
                         </ScrollViewer>
                     </Grid>

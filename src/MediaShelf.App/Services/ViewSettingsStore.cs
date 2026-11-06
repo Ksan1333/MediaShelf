@@ -45,7 +45,8 @@ public enum BlurStrength { Weak, Medium, Strong }
 /// メディアごとの表示（v0.64.0）: CardSize・IsGridView・SortBy・SortDescending・GroupBy・GroupDisplay は共通の表示で（v0.77.0 から CardSize はいつもこれ）、
 /// MediaViews に入れたメディアはその表示を使う。
 /// 画面のタブ（v0.71.0）: Tabs は閉じたときのタブ（左から順）、ActiveTab は開いていたタブの番号。次の起動で開き直す。
-/// AI のタグ（v0.79.0）: AiTagOnRegister は登録した（走査で新しく見つけた）画像・ドキュメントに AI でタグを付ける（既定は付けない。モデルが要る）。
+/// AI のタグ（v0.79.0）: AiTagWhenRegistered は登録した（走査で新しく見つけた）画像・ドキュメントに AI でタグを付ける（v0.80.0 から既定は付ける。2026-11-06 ユーザー希望「最初から入れてほしい」。モデルが要る）。
+/// v0.79.0 の AiTagOnRegister（既定は付けない）は読まない（v0.79.0 で保存した「切」を引き継がず、v0.80.0 で一度入れ直すため）。
 /// 古い設定ファイルに無い項目は既定値になる。
 /// </summary>
 public sealed record ViewSettings(
@@ -92,7 +93,8 @@ public sealed record ViewSettings(
     int ViewDefaultsVersion = ViewSettings.CurrentViewDefaultsVersion,
     List<ScreenTabState>? Tabs = null,
     int ActiveTab = 0,
-    bool AiTagOnRegister = false)
+    bool AiTagOnRegister = false,
+    bool AiTagWhenRegistered = true)
 {
     /// <summary>共通の表示（メディアごとの表示を決めていない項目で使う）。</summary>
     public MediaViewSettings CommonView => new(CardSize, IsGridView, SortBy, SortDescending, GroupBy, GroupDisplay);

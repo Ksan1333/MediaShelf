@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2026-11-06 v0.80.0 受信箱の年齢区分・グループでも入れる先・AI のタグを既定で入 - MediaShelf 開発ログ</title>
+<link rel="stylesheet" href="devlog.css">
+</head>
+<body>
+<main>
+  <nav class="crumbs"><a href="index.html">開発ログ一覧</a></nav>
+  <h1>v0.80.0 受信箱の年齢区分・グループでも入れる先・AI のタグを既定で入</h1>
+  <p class="meta">2026-11-06</p>
+
+  <section>
+    <h2>目的</h2>
+    <p>v0.79.0 へのご回答「1.は最初から入れてほしい」「2.分類の時の年齢制限は復活」「受信箱でフォルダに入ると、入れる先の表示が消えるので、残すようにしてほしい」に合わせたもの。</p>
+  </section>
+
+  <section>
+    <h2>変えたこと</h2>
+    <ol>
+      <li>登録したときの AI のタグを最初から入れた状態にしました。v0.79.0 で保存された「切」は引き継がず、入れ直しています（設定 › タグで切れます）。モデルが入っていないあいだは何もしません。</li>
+      <li>受信箱の「年齢区分（R）」を戻しました（ボタンと R キー。複数選択でまとめて）。</li>
+      <li>グループ（フォルダー）に入ったとき、グループの帯が受信箱の帯の上に重なって隠していました。グループの帯をその下に出すようにしました。</li>
+    </ol>
+    <figure>
+      <img src="img/2026-11-06-v0.80.0-inbox-group.png" alt="受信箱で 10_video のグループに入った画面。入れる先・ごみ箱へ・タグ・年齢区分の帯の下に、すべてのグループ › 10_video の帯">
+      <figcaption>受信箱でグループに入った状態（入れる先の帯が残り、その下にグループの帯）。</figcaption>
+    </figure>
+    <figure>
+      <img src="img/2026-11-06-v0.80.0-settings-tag.png" alt="設定のタグ。登録したときに自動で AI のタグを付けるにチェック">
+      <figcaption>設定 › タグ（最初から入）。</figcaption>
+    </figure>
+  </section>
+
+  <section>
+    <h2>確認</h2>
+    <ul>
+      <li>実装済み: 年齢区分の付け外し、AI のタグの既定と v0.79.0 の設定を引き継がないこと、グループに入っても受信箱の帯が同じ画素で描かれること（直す前の配置では 5,823 画素が違って失敗するのを確かめました）をテストしました。画像は架空のデータを、アプリが画面を出さずに描いたものです。</li>
+      <li>未確認: 実際の画面でのマウス操作の感触。</li>
+    </ul>
+  </section>
+</main>
+</body>
+</html>

@@ -262,6 +262,8 @@ public static class SnapshotScenario
                     Wait(shell.WhenHomeLoaded()); // v0.57.0: 使った記録を読み終えるまで
                 if (options.Extension is { } extension)
                     shell.CheckExtension(extension); // v0.56.0: 拡張子の絞り込み
+                if (options.InGroup && shell.Items.OfType<GroupCard>().FirstOrDefault() is { } group)
+                    shell.OpenItemCommand.Execute(group); // v0.80.0: グループに入った状態（受信箱の入れる先が消えないかの確認）
                 if (shell.IsInboxPage && shell.Works.Count > 0)
                     shell.SelectCommand.Execute(shell.Works[0]); // 受信箱は 1 件ずつ仕分けるので、最初の作品を選んだ状態
                 if (shell.IsBackupPage)
