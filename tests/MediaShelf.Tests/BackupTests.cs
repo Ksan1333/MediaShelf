@@ -4,6 +4,7 @@ using MediaShelf.App.Services;
 using MediaShelf.App.ViewModels;
 using MediaShelf.Core.Platform;
 using MediaShelf.Core.Catalog;
+using MediaShelf.Core.Model;
 using MediaShelf.Data;
 using MediaShelf.Organizing;
 using MediaShelf.Scanning;
@@ -349,6 +350,50 @@ public sealed class BackupTests : IDisposable
         await shell.SyncAllBackupsCommand.ExecuteAsync(null);
         Assert.Equal(1, dialogs.Confirmed);
         Assert.Equal("写し先は写す元と同じ構成です", shell.StatusText);
+    }
+
+    /// <summary>
+    /// v1.1.0（2026-11-06 ユーザー決定「整理のたびに揃える」）: 受信箱から入れる先へ移すと、移した分の反映に続けて、
+    /// 触れた場所の写し先を確認なしで揃える（足りないものを写し、写し先にだけあるものは削除予定）。揃っていれば何も足さない。
+    /// </summary>
+    [Fact]
+    public async Task Shell_MoveFromInbox_SyncsTheTouchedBackupWithoutConfirming()
+    {
+        const string Missing = @"20_anime\架空の写していない動画.mp4";
+        File.WriteAllBytes(Primary(Missing), [1, 2, 3]);
+        File.WriteAllBytes(Backup(@"20_anime\写し先にだけある.txt"), [1]);
+        _library.SetFolderSetting(new FolderSetting(_root.Id, "10_video", FolderHandling.Inbox, null));
+        _library.AddMediaDefinition("アニメ", "tv", MediaKind.Video, ["mp4", "mkv"], [new MediaFolder(_root.Id, "20_anime")], null);
+        var dialogs = new Dialogs();
+        var shell = TestShell.Flat(new ShellViewModel(_library, new Opener(), dialogs));
+        shell.Reload();
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsInbox);
+        shell.SelectedItem = shell.Works.Single(w => w.Work.SourcePath == VideoPath);
+
+        await shell.MoveToCommand.ExecuteAsync(shell.Destinations.Single(d => d.Header == "アニメ: 20_anime"));
+
+        Assert.Equal(0, dialogs.Confirmed); // 確認の画面は出さない
+        Assert.True(File.Exists(Backup(MovedVideo))); // 移した分の反映
+        Assert.False(File.Exists(Backup(VideoPath)));
+        Assert.Equal([1, 2, 3], File.ReadAllBytes(Backup(Missing))); // 揃えて写した
+        var deletion = Assert.Single(_library.GetPendingBackupDeletions());
+        Assert.Equal(@"20_anime\写し先にだけある.txt", deletion.RelativePath);
+        Assert.True(File.Exists(Backup(@"20_anime\写し先にだけある.txt"))); // すぐには消さない
+        Assert.StartsWith("「夜明けの記録」を「", shell.StatusText); // 移した結果の文に続けて書く
+        Assert.Contains("写し先を揃えました: 写した 1 件・削除予定 1 件", shell.StatusText);
+
+        // もう揃っていれば、移した結果の文だけ
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsInbox);
+        File.WriteAllBytes(Primary(@"10_video\架空の次の動画.mp4"), [4, 5]);
+        File.WriteAllBytes(Backup(@"10_video\架空の次の動画.mp4"), [4, 5]);
+        _library.ScanRoot(_library.GetRoots().Single());
+        shell.Reload();
+        shell.SelectedItem = shell.Works.Single(w => w.Work.SourcePath == @"10_video\架空の次の動画.mp4");
+        await shell.MoveToCommand.ExecuteAsync(shell.Destinations.Single(d => d.Header == "アニメ: 20_anime"));
+        Assert.Equal(0, dialogs.Confirmed);
+        Assert.True(File.Exists(Backup(@"20_anime\架空の次の動画.mp4")));
+        Assert.DoesNotContain("写し先", shell.StatusText);
+        Assert.Contains("へ移しました", shell.StatusText);
     }
 
     private sealed class Opener : IFileOpener

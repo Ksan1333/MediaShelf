@@ -229,23 +229,27 @@ public sealed partial class ShellViewModel
     /// 写し先を写す元と同じ構成にする（v0.75.0。2026-11-05 ユーザー希望「バックアップを実行して同じファイル構成にできるように」）。
     /// 待っている反映を先に行い → 比べて（裏で）→ 確認の画面 → 写す・削除予定にする。中身が違うものは写さずに知らせる。
     /// </summary>
-    public async Task SyncBackupsAsync(IReadOnlyList<BackupPair> pairs)
+    public async Task SyncBackupsAsync(IReadOnlyList<BackupPair> pairs, bool confirm = true)
     {
         if (pairs.Count == 0)
         {
-            StatusText = "写し先がありません。設定の「メディア」の歯車 →「フォルダー」の「写し先…」で選べます";
+            if (confirm)
+                StatusText = "写し先がありません。設定の「メディア」の歯車 →「フォルダー」の「写し先…」で選べます";
             return;
         }
         if (_backupRunning)
         {
-            StatusText = "バックアップの反映中です。終わってからもう一度押してください";
+            if (confirm)
+                StatusText = "バックアップの反映中です。終わってからもう一度押してください";
             return;
         }
         await ProcessBackupsAsync();
+        // 整理のあと（confirm = false）は、整理の結果の文に続けて書く
+        var before = confirm || string.IsNullOrEmpty(StatusText) ? "" : StatusText + "。";
         _backupRunning = true;
         try
         {
-            StatusText = "写す元と写し先を比べています…";
+            StatusText = before + "写す元と写し先を比べています…";
             var roots = _library.GetRoots();
             var names = roots.ToDictionary(r => r.Root.Id, r => r.Root.DisplayName);
             string Place(BackupPair pair) => (names.TryGetValue(pair.RootId, out var name) ? name : "（削除したルート）")
@@ -272,7 +276,19 @@ public sealed partial class ShellViewModel
                 AddLines(details, plan.Unreadable.Select(u => $"　？ {u}　… 読めないので比べていません"));
             }
 
-            if (ready.All(p => p.Plan!.IsInSync))
+            if (!confirm)
+            {
+                // 整理のあと: 未接続の写し先は反映の待ちに任せて黙って飛ばす。揃っていれば整理の結果の文に戻す
+                var autoDifferent = ready.Sum(p => p.Plan!.Different.Count);
+                if (ready.All(p => p.Plan!.IsInSync))
+                {
+                    StatusText = autoDifferent == 0
+                        ? before.TrimEnd('。')
+                        : $"{before}写し先に中身が違うファイルが {autoDifferent:N0} 件あります（写していません。ホームの「すべてバックアップ」で一覧を見られます）";
+                    return;
+                }
+            }
+            else if (ready.All(p => p.Plan!.IsInSync))
             {
                 var differentCount = ready.Sum(p => p.Plan!.Different.Count);
                 StatusText = ready.Count == 0
@@ -284,7 +300,7 @@ public sealed partial class ShellViewModel
                     _dialogs.Confirm("写し先を揃える", "写すもの・消すものはありません。", details, "閉じる");
                 return;
             }
-            if (!_dialogs.Confirm("写し先を揃える",
+            if (confirm && !_dialogs.Confirm("写し先を揃える",
                     "写し先を写す元と同じ構成にします。足りないものはコピーして照合してから置きます（上書きしません）。"
                     + $"写し先にだけあるものは削除予定にし、{BackupDeleteAfterDays} 日後にごみ箱へ移します（バックアップの画面で取り消せます）。"
                     + "中身が違うものは写しません。",
@@ -301,7 +317,7 @@ public sealed partial class ShellViewModel
             foreach (var preview in ready)
             {
                 var offset = finished;
-                var progress = new Progress<int>(n => StatusText = $"写し先へ写しています… {offset + n:N0} / {total:N0}");
+                var progress = new Progress<int>(n => StatusText = $"{before}写し先へ写しています… {offset + n:N0} / {total:N0}");
                 var result = await System.Threading.Tasks.Task.Run(() => _library.RunBackupSync(preview, progress));
                 finished += preview.Plan!.Copies.Count;
                 copied += result.Copied;
@@ -310,7 +326,7 @@ public sealed partial class ShellViewModel
                 errors.AddRange(result.Errors);
             }
             var different = ready.Sum(p => p.Plan!.Different.Count);
-            StatusText = $"写し先を揃えました: 写した {copied:N0} 件・削除予定 {scheduled:N0} 件"
+            StatusText = $"{before}写し先を揃えました: 写した {copied:N0} 件・削除予定 {scheduled:N0} 件"
                 + (different > 0 ? $"・中身が違うので写さなかった {different:N0} 件" : "")
                 + (failed > 0 ? $"・写せなかった {failed:N0} 件（{errors.FirstOrDefault()}）" : "");
         }
@@ -321,6 +337,49 @@ public sealed partial class ShellViewModel
         if (IsBackupPage || IsSettingsPage)
             await LoadBackupsAsync();
     }
+
+    private readonly HashSet<BackupPair> _autoSyncPairs = [];
+
+    private bool _autoSyncRunning;
+
+    /// <summary>
+    /// 整理のあと（入れる先へ移した・名前を変えた・ZIP のゲームを展開した）に、触れた場所の写し先を確認なしで揃える
+    /// （v1.1.0。2026-11-06 ユーザー決定「整理のたびに揃える」）。places は（登録, ルートからの相対パス）。
+    /// 写し先のない場所だけなら、待っている反映だけを行う。ほかの反映・揃える中なら、終わるのを待ってから行う。
+    /// </summary>
+    public async Task AfterOrganizeBackupAsync(IEnumerable<(string RootId, string Path)> places)
+    {
+        var pairs = _library.GetBackupPairs();
+        var touched = places.Select(p => LibraryService.PairFor(pairs, p.RootId, p.Path)).OfType<BackupPair>().Distinct().ToList();
+        if (touched.Count == 0)
+        {
+            await ProcessBackupsAsync();
+            return;
+        }
+        foreach (var pair in touched)
+            _autoSyncPairs.Add(pair);
+        if (_autoSyncRunning)
+            return; // 動いている方が続けて行う
+        _autoSyncRunning = true;
+        try
+        {
+            while (_autoSyncPairs.Count > 0)
+            {
+                while (_backupRunning)
+                    await System.Threading.Tasks.Task.Delay(200);
+                var batch = _autoSyncPairs.ToList();
+                _autoSyncPairs.Clear();
+                await SyncBackupsAsync(batch, confirm: false);
+            }
+        }
+        finally
+        {
+            _autoSyncRunning = false;
+        }
+    }
+
+    /// <summary>ルートからの相対パスの親フォルダー（ルートの直下なら ""）。</summary>
+    private static string ParentOf(string path) => System.IO.Path.GetDirectoryName(path.Replace('/', '\\').TrimEnd('\\')) ?? "";
 
     private static void AddLines(List<string> details, IEnumerable<string> lines)
     {

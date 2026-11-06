@@ -2667,8 +2667,9 @@
             <ScrollViewer x:Name="Home" VerticalScrollBarVisibility="Auto" Visibility="{Binding IsHomePage, Converter={StaticResource BoolToVisibility}}">
                 <StackPanel Margin="32,0,16,24">
                     <DockPanel Margin="0,0,0,8">
-                    <!-- いつでもガイドを開ける（v0.58.0） -->
-                    <Button x:Name="HomeGuide" DockPanel.Dock="Right" VerticalAlignment="Top" Margin="0,0,16,12" Padding="16,10" MinWidth="150"
+                    <!-- いつでもガイドを開ける（v0.58.0）。v1.1.0 から下に「すべてバックアップ」（縦に並べて数のカードを 1 段に） -->
+                    <StackPanel DockPanel.Dock="Right" VerticalAlignment="Top" Margin="0,0,16,12">
+                    <Button x:Name="HomeGuide" Margin="0,0,0,6" Padding="16,8" MinWidth="170"
                             Style="{StaticResource GhostButton}" HorizontalContentAlignment="Left"
                             Command="{Binding OpenHomeLinkCommand}" CommandParameter="ガイド" ToolTip="使い方・整理の考え方">
                         <StackPanel Orientation="Horizontal">
@@ -2680,6 +2681,20 @@
                             </StackPanel>
                         </StackPanel>
                     </Button>
+                    <!-- v1.1.0（2026-11-06 ユーザー希望「一括バックアップを押しやすい場所に」）: すべての写し先を揃える（確認の画面で中身を見てから） -->
+                    <Button x:Name="HomeBackup" Padding="16,8" MinWidth="170"
+                            Style="{StaticResource GhostButton}" HorizontalContentAlignment="Left"
+                            Command="{Binding SyncAllBackupsCommand}" ToolTip="すべての写し先を写す元と同じ構成にする（確認してから写す）">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE895;" FontSize="20" VerticalAlignment="Center"
+                                       Foreground="{StaticResource Accent2Brush}" />
+                            <StackPanel Margin="12,0,0,0">
+                                <TextBlock Text="すべてバックアップ" FontSize="16" FontWeight="Bold" />
+                                <TextBlock Text="写し先をすべて揃える" FontSize="12" Foreground="{StaticResource MutedBrush}" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Button>
+                    </StackPanel>
                     <ItemsControl ItemsSource="{Binding HomeStats}" Focusable="False">
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate>

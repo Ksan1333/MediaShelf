@@ -122,6 +122,7 @@ public sealed partial class ShellViewModel
         }
         else
             StatusText = $"「{row.Title}」を展開しました（{Path.GetFileName(plan.Destination)}）。一覧にゲームとして見つからないので、ZIP はそのまま残しました";
+        await AfterOrganizeBackupAsync([(work.RootId, ParentOf(work.SourcePath))]); // v1.1.0: 展開したフォルダーを写し先へ
     }
 
     /// <summary>ゲームを起動する。主 EXE が決まっていなければ候補から選んでもらい、保存してから起動する。</summary>

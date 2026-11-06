@@ -1516,7 +1516,7 @@ public sealed partial class ShellViewModel : ObservableObject
         await ReloadAsync();
         SelectedWork = Works.FirstOrDefault(w => w.Work.Id == work.Id);
         if (error is null)
-            await ProcessBackupsAsync();
+            await AfterOrganizeBackupAsync([(work.RootId, ParentOf(work.SourcePath))]); // v1.1.0: 名前を変えたフォルダーの写し先を揃える
     }
 
     /// <summary>

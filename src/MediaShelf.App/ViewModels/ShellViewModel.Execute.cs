@@ -99,15 +99,21 @@ public sealed partial class ShellViewModel
                 _destinationIndex = null; // 作ったフォルダーを探せるように読み直す
             RememberDestination(destination.RootId, path);
         }
-        await AfterMovesAsync(nextIndex);
+        // v1.1.0: 移した元（の親フォルダー）と入れた先の写し先を揃える
+        var destinationPath = newFolder is null ? destination.RelativePath
+            : destination.RelativePath.Length == 0 ? newFolder : destination.RelativePath + "\\" + newFolder;
+        var places = moved.Select(m => (m.Work.RootId, ParentOf(m.Work.SourcePath)))
+            .Append((destination.RootId, destinationPath))
+            .ToList();
+        await AfterMovesAsync(nextIndex, moved.Count > 0 ? places : []);
     }
 
-    private async Task AfterMovesAsync(int nextIndex)
+    private async Task AfterMovesAsync(int nextIndex, IReadOnlyList<(string RootId, string Path)> places)
     {
         await ReloadAsync();
         SelectNextInInbox(nextIndex);
         await LoadInterruptedAsync();
-        await ProcessBackupsAsync();
+        await AfterOrganizeBackupAsync(places);
     }
 
     private async Task LoadInterruptedAsync() => FillInterrupted(await Task.Run(_library.FindInterrupted));
