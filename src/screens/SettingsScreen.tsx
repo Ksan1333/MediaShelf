@@ -1,6 +1,6 @@
 // 設定画面: 接続先（ComfyUI・LLM）、表示、焼成の既定値、品質ゲート、窯の温度のしきい値。
 import { useEffect, useState } from "react";
-import { api, applyTheme, thermalDefaults, type CrackStatus, type LlmProvider, type Settings, type Theme, type ThermalConfig } from "../lib/api";
+import { api, applyTheme, thermalDefaults, type CrackStatus, type WorkflowInfo, type LlmProvider, type Settings, type Theme, type ThermalConfig } from "../lib/api";
 
 interface Props {
   settings: Settings;
@@ -44,6 +44,33 @@ export function SettingsScreen({ settings, onSaved }: Props) {
   const [trainResult, setTrainResult] = useState<string | null>(null);
   const [upscaleModels, setUpscaleModels] = useState<string[] | null>(null);
   const [defaultExportDir, setDefaultExportDir] = useState("");
+  const [workflows, setWorkflows] = useState<WorkflowInfo[]>([]);
+  const [wfName, setWfName] = useState("");
+  const [wfJson, setWfJson] = useState("");
+  const [wfMessage, setWfMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    api.listWorkflows().then(setWorkflows).catch(() => {});
+  }, []);
+
+  async function importWorkflow() {
+    setWfMessage(null);
+    try {
+      const info = await api.importWorkflow(wfName, wfJson);
+      setWfMessage(`「${info.name}」を読み込みました${info.notes.length ? `。${info.notes.join("。")}` : ""}`);
+      setWfName("");
+      setWfJson("");
+      setWorkflows(await api.listWorkflows());
+    } catch (e) {
+      setWfMessage(String(e));
+    }
+  }
+
+  async function onWorkflowFile(file: File | undefined) {
+    if (!file) return;
+    setWfJson(await file.text());
+    if (!wfName.trim()) setWfName(file.name.replace(/\.json$/i, ""));
+  }
 
   useEffect(() => {
     api.exportDir().then(setDefaultExportDir).catch(() => {});
@@ -374,6 +401,57 @@ export function SettingsScreen({ settings, onSaved }: Props) {
           <p className="muted" style={{ margin: 0 }}>
             タグを見て判定するため、指の本数のような細かな破綻は見逃すことがあります。棄却された画像は窯出しで確認し、誤りは直してください。直すほど精度が上がります。
           </p>
+        </section>
+
+        <section className="card">
+          <h2>ワークフロー</h2>
+          <p className="muted" style={{ margin: 0 }}>
+            ComfyUI で組んだワークフローを、メニューの「Export (API)」で JSON に保存して読み込みます。本文・シード・ステップ数などは、Kiln
+            が見つけたノード（KSampler・CLIPTextEncode・EmptyLatentImage・CheckpointLoaderSimple・SaveImage）に差し込みます。
+          </p>
+          <div className="field">
+            <label htmlFor="wf-file">JSON ファイル</label>
+            <input id="wf-file" type="file" accept=".json,application/json" onChange={(e) => onWorkflowFile(e.target.files?.[0])} />
+          </div>
+          <div className="field">
+            <label htmlFor="wf-name">名前</label>
+            <input id="wf-name" className="input" placeholder="例: 高解像度補助つき" value={wfName} onChange={(e) => setWfName(e.target.value)} />
+          </div>
+          <div>
+            <button type="button" className="btn primary" onClick={importWorkflow} disabled={!wfName.trim() || !wfJson.trim()}>
+              読み込む
+            </button>
+          </div>
+          {wfMessage && <span className="muted">{wfMessage}</span>}
+          {workflows.length > 0 && (
+            <ul style={{ margin: 0, paddingLeft: 0, listStyle: "none", display: "grid", gap: 8 }}>
+              {workflows.map((w) => (
+                <li key={w.id} style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "flex-start" }}>
+                  <div style={{ display: "grid", gap: 2 }}>
+                    <strong style={{ fontSize: 14 }}>{w.name}</strong>
+                    {w.error && <span className="error" style={{ margin: 0 }}>{w.error}</span>}
+                    {w.notes.map((n) => (
+                      <span key={n} className="muted" style={{ fontSize: 13 }}>
+                        {n}
+                      </span>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() =>
+                      api
+                        .deleteWorkflow(w.id)
+                        .then(() => api.listWorkflows().then(setWorkflows))
+                        .catch((e) => setWfMessage(String(e)))
+                    }
+                  >
+                    消す
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
         </section>
 
         <section className="card">

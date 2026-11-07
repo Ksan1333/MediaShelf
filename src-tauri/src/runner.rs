@@ -96,6 +96,9 @@ pub struct RunRequest {
     /// 指定すると毎回このシードで焼く（「同じ設定で再生成」用）
     #[serde(default)]
     pub fixed_seed: Option<u64>,
+    /// 読み込んだ自作ワークフローの id（None なら同梱の標準 txt2img）
+    #[serde(default)]
+    pub workflow_id: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -153,6 +156,7 @@ fn update(
 /// 焼成を始め、実行ループを裏で動かす。戻り値は run_id。
 pub fn start(app: AppHandle, req: RunRequest) -> Result<i64, String> {
     let state = app.state::<AppState>();
+    let wf = load_workflow(&app, req.workflow_id)?;
     if state.running.swap(true, Ordering::SeqCst) {
         return Err("すでに焼成中です".into());
     }
@@ -178,7 +182,7 @@ pub fn start(app: AppHandle, req: RunRequest) -> Result<i64, String> {
 
     let handle = app.clone();
     tauri::async_runtime::spawn(async move {
-        drive(handle.clone(), req, run, run_id).await;
+        drive(handle.clone(), req, wf, run, run_id).await;
         handle
             .state::<AppState>()
             .running
@@ -201,7 +205,13 @@ pub(crate) async fn fire(
     let result = client
         .run_to_completion(&graph, Duration::from_millis(800), Duration::from_secs(900))
         .await?;
-    let bytes = client.fetch_image(&result.images[0]).await?;
+    // プレビュー（一時ファイル）より、保存ノードの出力を優先する
+    let image = result
+        .images
+        .iter()
+        .find(|i| i.kind == "output")
+        .unwrap_or(&result.images[0]);
+    let bytes = client.fetch_image(image).await?;
     Ok((bytes, result.tags))
 }
 
@@ -263,9 +273,26 @@ pub(crate) fn spawn_heat_watch(
     });
 }
 
-async fn drive(app: AppHandle, req: RunRequest, mut run: TargetRun, run_id: i64) {
+/// 焼成に使うワークフロー。id がなければ同梱の標準 txt2img。
+pub(crate) fn load_workflow(app: &AppHandle, id: Option<i64>) -> Result<Workflow, String> {
+    let Some(id) = id else {
+        return Ok(Workflow::default_txt2img());
+    };
+    let json = app
+        .state::<AppState>()
+        .store
+        .lock()
+        .unwrap()
+        .workflow_json(id)
+        .map_err(|e| e.to_string())?
+        .ok_or("選んだワークフローが見つかりません。設定画面で読み込み直してください")?;
+    let wf = Workflow::from_api_json(&json).map_err(|e| e.to_string())?;
+    wf.check().map_err(|e| e.to_string())?;
+    Ok(wf)
+}
+
+async fn drive(app: AppHandle, req: RunRequest, wf: Workflow, mut run: TargetRun, run_id: i64) {
     let client = ComfyClient::new(&req.base_url, "kiln");
-    let wf = Workflow::default_txt2img();
     let (settings, wildcard_lists, crack_model) = {
         let state = app.state::<AppState>();
         let store = state.store.lock().unwrap();

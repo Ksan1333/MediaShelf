@@ -15,6 +15,14 @@ pub enum WorkflowError {
     InvalidJson(String),
     #[error("API 形式のワークフローではありません（ノードの一覧が見つかりません）")]
     NotApiFormat,
+    #[error(
+        "画面用（UI 形式）のワークフローです。ComfyUI の「Export (API)」で保存した JSON を使ってください"
+    )]
+    UiFormat,
+    #[error(
+        "画像を保存するノード（SaveImage）が見つかりません。Kiln は保存された画像を受け取ります"
+    )]
+    NoSave,
     #[error("サンプラー（KSampler）のノードが見つかりません")]
     NoSampler,
     #[error("{0} につながるテキスト入力（CLIPTextEncode）が見つかりません")]
@@ -177,6 +185,10 @@ impl Workflow {
     pub fn from_api_json(text: &str) -> Result<Self, WorkflowError> {
         let value: Value =
             serde_json::from_str(text).map_err(|e| WorkflowError::InvalidJson(e.to_string()))?;
+        // 画面用の形式は nodes と links の配列を持つ
+        if value.get("nodes").is_some_and(Value::is_array) && value.get("links").is_some() {
+            return Err(WorkflowError::UiFormat);
+        }
         let graph = value
             .as_object()
             .cloned()
@@ -195,6 +207,34 @@ impl Workflow {
 
     pub fn slots(&self) -> &SlotMap {
         &self.slots
+    }
+
+    /// Kiln で焼けるかを確かめ、差し込めない設定があれば知らせる文を返す。
+    pub fn check(&self) -> Result<Vec<String>, WorkflowError> {
+        if self.slots.save.is_none() {
+            return Err(WorkflowError::NoSave);
+        }
+        let mut notes = Vec::new();
+        if self.slots.latent.is_none() {
+            notes.push(
+                "EmptyLatentImage がないため、解像度はワークフローに書かれた値のままになります"
+                    .to_string(),
+            );
+        }
+        if self.slots.checkpoint.is_none() {
+            notes.push("CheckpointLoaderSimple がないため、モデルと LoRA は差し込めません（ワークフローのまま）".to_string());
+        }
+        let saves = self
+            .graph
+            .values()
+            .filter(|n| class_of(n) == Some("SaveImage"))
+            .count();
+        if saves > 1 {
+            notes.push(format!(
+                "SaveImage が {saves} 個あります。ノードIDの最も小さいものの画像を使います"
+            ));
+        }
+        Ok(notes)
     }
 
     /// パラメータを差し込んだ、投入用のグラフを返す（元のワークフローは変更しない）。
@@ -325,6 +365,36 @@ fn detect_slots(graph: &Map<String, Value>) -> Result<SlotMap, WorkflowError> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn checks_imported_workflows() {
+        use super::*;
+        assert!(Workflow::default_txt2img().check().unwrap().is_empty());
+
+        let ui = r#"{"nodes": [{"id": 3, "type": "KSampler"}], "links": [], "version": 0.4}"#;
+        assert_eq!(
+            Workflow::from_api_json(ui).unwrap_err(),
+            WorkflowError::UiFormat
+        );
+
+        // 保存ノードなし
+        let mut g: Value = serde_json::from_str(DEFAULT_TXT2IMG).unwrap();
+        g.as_object_mut().unwrap().remove("9");
+        let wf = Workflow::from_api_json(&g.to_string()).unwrap();
+        assert_eq!(wf.check(), Err(WorkflowError::NoSave));
+
+        // 解像度・モデルを差し込めない形（latent とローダーを別のクラスに）
+        let mut g: Value = serde_json::from_str(DEFAULT_TXT2IMG).unwrap();
+        g["5"]["class_type"] = "SDXLEmptyLatentSizePicker+".into();
+        g["4"]["class_type"] = "UNETLoader".into();
+        let extra = g["9"].clone();
+        g.as_object_mut().unwrap().insert("20".into(), extra);
+        let notes = Workflow::from_api_json(&g.to_string())
+            .unwrap()
+            .check()
+            .unwrap();
+        assert_eq!(notes.len(), 3, "{notes:?}");
+    }
+
     #[test]
     fn upscale_graph_links_load_model_and_save() {
         let g = super::upscale_graph("kiln/0001.png", "4x-UltraSharp.pth", "kiln/up");
@@ -466,7 +536,7 @@ mod tests {
         // UI形式（nodes 配列を持つ）は API 形式ではない
         assert_eq!(
             Workflow::from_api_json(r#"{"nodes": [], "links": []}"#).unwrap_err(),
-            WorkflowError::NotApiFormat
+            WorkflowError::UiFormat
         );
         let no_sampler = r#"{"1": {"class_type": "CLIPTextEncode", "inputs": {}}}"#;
         assert_eq!(

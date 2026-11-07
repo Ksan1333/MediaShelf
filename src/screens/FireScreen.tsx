@@ -1,5 +1,5 @@
 // 焼成画面: 本文を書く → 品質タグとネガティブを補う → 目標枚数そろうまで焼く。
-// ローカルLLMによる本文づくりとモデル・設定の自動選択は次の段階で追加する。
+// 本文はローカル LLM に考えてもらったり、改善案・バリエーションを出してもらったりできる。
 import { useEffect, useState } from "react";
 import {
   api,
@@ -17,11 +17,13 @@ import {
   type FirePreset,
   type GenParams,
   type LoraSpec,
+  type WorkflowInfo,
   type XyBase,
   type Placeholders,
   type RunUpdate,
 } from "../lib/api";
 import { Fuse, Pot, type PotState } from "../components/kiln";
+import { RevisePanel } from "../components/RevisePanel";
 
 const ORIENTATIONS: { value: Orientation; label: string }[] = [
   { value: "portrait", label: "縦長" },
@@ -76,6 +78,23 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
   const [loraBase, setLoraBase] = useState<Record<string, string>>({});
   const [ckptBase, setCkptBase] = useState<Record<string, string>>({});
   const [warnings, setWarnings] = useState<CheckWarning[]>([]);
+  // 直近の焼成で棄却された理由（改善案の手がかり）
+  const [issues, setIssues] = useState<string[]>([]);
+  const [workflows, setWorkflows] = useState<WorkflowInfo[]>([]);
+  const [workflowId, setWorkflowId] = useState<number | null>(null);
+  const reloadWorkflows = () =>
+    api
+      .listWorkflows()
+      .then((list) => {
+        const usable = list.filter((w) => !w.error);
+        setWorkflows(usable);
+        setWorkflowId((cur) => (cur !== null && usable.some((w) => w.id === cur) ? cur : null));
+      })
+      .catch(() => {});
+  useEffect(() => {
+    reloadWorkflows();
+  }, []);
+  const workflow = workflows.find((w) => w.id === workflowId) ?? null;
   const [body, setBody] = useState("1girl, holding umbrella, train station, night, rain, reflections, cinematic lighting");
   const [baseModel, setBaseModel] = useState<BaseModel>("illustrious");
   const [orientation, setOrientation] = useState<Orientation>("portrait");
@@ -271,6 +290,10 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
       setUpdate(u);
       if (u.last) {
         setPots((p) => [...p, u.last!.verdict]);
+        if (u.last.verdict !== "fired") {
+          const reasons = u.last.reasons;
+          setIssues((cur) => [...cur, ...reasons.filter((r) => !cur.includes(r))].slice(-8));
+        }
         if (u.last.verdict === "fired") setLatest(fileUrl(u.last.path));
       } else if (u.phase === "firing" && u.message) {
         setPots((p) => [...p, "cracked"]); // 生成自体の失敗
@@ -305,7 +328,7 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
     // 試し焼きではすべてのマスを同じシードで焼く。固定シードがなければここで1つ決める
     const seed = fixedSeed ?? Math.floor(Math.random() * 2 ** 32);
     const params = currentParams(seed);
-    if (params) onTryOut({ params, variables });
+    if (params) onTryOut({ params, variables, workflowId, workflowName: workflow?.name ?? null });
   }
 
   async function start() {
@@ -314,6 +337,7 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
     setError(null);
     setNotice(null);
     setPots([]);
+    setIssues([]);
     setLatest(null);
     setUpdate(null);
     try {
@@ -327,6 +351,7 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
         thermal: null,
         variables,
         fixedSeed,
+        workflowId,
       });
       setRunning(true);
     } catch (e) {
@@ -416,6 +441,7 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
               )}
               {saved && <span style={{ color: "var(--good)", fontSize: 14 }}>{saved}</span>}
             </div>
+            <RevisePanel body={body} baseModel={baseModel} issues={issues} disabled={running} onUse={setBody} />
           </section>
 
           <section className="card">
@@ -497,6 +523,30 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
                   ))}
                 </select>
               </div>
+            </div>
+            <div className="field">
+              <label htmlFor="workflow">ワークフロー</label>
+              <select
+                id="workflow"
+                className="select"
+                value={workflowId ?? ""}
+                onFocus={reloadWorkflows}
+                onChange={(e) => setWorkflowId(e.target.value ? Number(e.target.value) : null)}
+                disabled={running}
+              >
+                <option value="">標準（txt2img）</option>
+                {workflows.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.name}
+                  </option>
+                ))}
+              </select>
+              {workflow?.notes.map((n) => (
+                <span key={n} className="muted">
+                  {n}
+                </span>
+              ))}
+              {workflows.length === 0 && <span className="muted">自作のワークフローは設定画面で読み込めます。</span>}
             </div>
             <div className="field">
               <label htmlFor="ckpt">モデル</label>

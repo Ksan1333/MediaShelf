@@ -463,6 +463,30 @@ async fn llm_draft(
         .map_err(|e| e.to_string())
 }
 
+/// 今の本文の改善案またはバリエーションを LLM に出してもらう。焼成中は断る。
+#[tauri::command]
+async fn llm_revise(
+    state: State<'_, AppState>,
+    req: llm::ReviseRequest,
+    base_model: BaseModel,
+) -> Result<Vec<Draft>, String> {
+    if state.running.load(Ordering::SeqCst) {
+        return Err(
+            "焼成中は VRAM を空けるため、LLM を使えません。焼成が終わってから試してください".into(),
+        );
+    }
+    let cfg = state
+        .store
+        .lock()
+        .unwrap()
+        .settings()
+        .map_err(|e| e.to_string())?
+        .llm;
+    llm::revise(&cfg, base_model, &req)
+        .await
+        .map_err(|e| e.to_string())
+}
+
 /// 指定した接続先で使える LLM モデルの一覧（設定画面用）。
 #[tauri::command]
 async fn llm_models(config: LlmConfig) -> Result<Vec<String>, String> {
@@ -553,6 +577,79 @@ fn xy_cell_params(plan: XyPlan, xi: usize, yi: usize) -> Result<GenParams, Strin
         .ok_or_else(|| "そのマスはありません".into())
 }
 
+/// 読み込んだ自作ワークフロー。`notes` は差し込めない設定の知らせ、`error` は焼けない理由。
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WorkflowInfo {
+    id: i64,
+    name: String,
+    created_at: i64,
+    notes: Vec<String>,
+    error: Option<String>,
+}
+
+fn workflow_info(id: i64, name: String, json: &str, created_at: i64) -> WorkflowInfo {
+    let checked = kiln_core::workflow::Workflow::from_api_json(json).and_then(|w| w.check());
+    let (notes, error) = match checked {
+        Ok(n) => (n, None),
+        Err(e) => (Vec::new(), Some(e.to_string())),
+    };
+    WorkflowInfo {
+        id,
+        name,
+        created_at,
+        notes,
+        error,
+    }
+}
+
+/// 自作ワークフロー（ComfyUI の「Export (API)」の JSON）を確かめて保存する。焼けないものは保存しない。
+#[tauri::command]
+fn import_workflow(
+    state: State<'_, AppState>,
+    name: String,
+    json: String,
+) -> Result<WorkflowInfo, String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("名前を入れてください".into());
+    }
+    let wf = kiln_core::workflow::Workflow::from_api_json(&json).map_err(|e| e.to_string())?;
+    wf.check().map_err(|e| e.to_string())?;
+    let now = runner::now_secs();
+    let id = state
+        .store
+        .lock()
+        .unwrap()
+        .save_workflow(name, &json, now)
+        .map_err(|e| e.to_string())?;
+    Ok(workflow_info(id, name.to_string(), &json, now))
+}
+
+#[tauri::command]
+fn list_workflows(state: State<'_, AppState>) -> Result<Vec<WorkflowInfo>, String> {
+    let rows = state
+        .store
+        .lock()
+        .unwrap()
+        .workflows()
+        .map_err(|e| e.to_string())?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, name, json, at)| workflow_info(id, name, &json, at))
+        .collect())
+}
+
+#[tauri::command]
+fn delete_workflow(state: State<'_, AppState>, id: i64) -> Result<bool, String> {
+    state
+        .store
+        .lock()
+        .unwrap()
+        .delete_workflow(id)
+        .map_err(|e| e.to_string())
+}
+
 /// 試し焼きの記録（新しい順）。
 #[tauri::command]
 fn list_xy(state: State<'_, AppState>) -> Result<Vec<XyRecord>, String> {
@@ -628,6 +725,7 @@ pub fn run() {
             list_wildcards,
             save_wildcard,
             llm_draft,
+            llm_revise,
             llm_models,
             image_summary,
             tagger_models,
@@ -654,7 +752,10 @@ pub fn run() {
             delete_xy,
             sampler_options,
             xy_values,
-            xy_cell_params
+            xy_cell_params,
+            import_workflow,
+            list_workflows,
+            delete_workflow
         ])
         .run(tauri::generate_context!())
         .expect("Kiln の起動に失敗しました");

@@ -52,6 +52,18 @@ export interface RunRequest {
   thermal: ThermalConfig | null;
   variables: Record<string, string>;
   fixedSeed: number | null;
+  /** 自作ワークフローの id（null なら標準） */
+  workflowId: number | null;
+}
+
+export interface WorkflowInfo {
+  id: number;
+  name: string;
+  createdAt: number;
+  /** 差し込めない設定の知らせ */
+  notes: string[];
+  /** 焼けない理由（壊れている場合） */
+  error: string | null;
 }
 
 export type Theme = "dark" | "light" | "system";
@@ -172,6 +184,8 @@ export interface XyUpdate {
 export interface XyBase {
   params: GenParams;
   variables: Record<string, string>;
+  workflowId: number | null;
+  workflowName: string | null;
 }
 
 export interface TrendGroup {
@@ -242,6 +256,16 @@ export interface Draft {
   note: string | null;
 }
 
+export type ReviseMode = "improve" | "variations";
+
+export interface ReviseRequest {
+  mode: ReviseMode;
+  body: string;
+  instruction: string;
+  issues: string[];
+  count: number;
+}
+
 export interface Placeholders {
   variables: string[];
   wildcards: string[];
@@ -300,6 +324,11 @@ export interface ImageRecord {
   createdAt: number;
   tags: string[];
   upscaled: string | null;
+  steps: number | null;
+  cfg: number | null;
+  sampler: string | null;
+  scheduler: string | null;
+  loras: string[];
 }
 
 export interface Counts {
@@ -343,6 +372,7 @@ export const api = {
   listWildcards: () => call<Wildcard[]>("list_wildcards"),
   saveWildcard: (name: string, items: string[]) => call<void>("save_wildcard", { name, items }),
   llmDraft: (request: string, baseModel: BaseModel) => call<Draft>("llm_draft", { request, baseModel }),
+  llmRevise: (req: ReviseRequest, baseModel: BaseModel) => call<Draft[]>("llm_revise", { req, baseModel }),
   llmModels: (config: LlmConfig) => call<string[]>("llm_models", { config }),
   imageSummary: (id: number) => call<Summary>("image_summary", { id }),
   taggerModels: (baseUrl: string) => call<string[]>("tagger_models", { baseUrl }),
@@ -365,8 +395,11 @@ export const api = {
   exportImages: (ids: number[], options: ExportOptions | null = null) => call<ExportResult>("export_images", { ids, options }),
   exportDir: () => call<string>("export_dir"),
   trends: (threshold: number) => call<Trends>("trends", { threshold }),
-  startXy: (baseUrl: string, plan: XyPlan, variables: Record<string, string>) =>
-    call<number>("start_xy", { req: { baseUrl, plan, variables } }),
+  startXy: (baseUrl: string, plan: XyPlan, variables: Record<string, string>, workflowId: number | null) =>
+    call<number>("start_xy", { req: { baseUrl, plan, variables, workflowId } }),
+  importWorkflow: (name: string, json: string) => call<WorkflowInfo>("import_workflow", { name, json }),
+  listWorkflows: () => call<WorkflowInfo[]>("list_workflows"),
+  deleteWorkflow: (id: number) => call<boolean>("delete_workflow", { id }),
   xyValues: (axis: { kind: AxisKindName; index?: number }, text: string) => call<string[]>("xy_values", { axis, text }),
   xyCellParams: (plan: XyPlan, xi: number, yi: number) => call<GenParams>("xy_cell_params", { plan, xi, yi }),
   listXy: () => call<XyRecord[]>("list_xy"),

@@ -3,6 +3,7 @@
 // 後処理（アップスケール・書き出し）と、★の高い画像の傾向もここから。
 import { useCallback, useEffect, useState } from "react";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
+import { ComparePanel } from "../components/ComparePanel";
 import { TrendsPanel } from "../components/TrendsPanel";
 import {
   api,
@@ -157,6 +158,13 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
   const [exported, setExported] = useState<ExportResult | null>(null);
   const [upscaling, setUpscaling] = useState(false);
   const [showUpscaled, setShowUpscaled] = useState(true);
+  // 比べる候補（最大2枚）と、比較を表示しているか
+  const [picked, setPicked] = useState<ImageRecord[]>([]);
+  const [comparing, setComparing] = useState(false);
+
+  function togglePick(img: ImageRecord) {
+    setPicked((cur) => (cur.some((p) => p.id === img.id) ? cur.filter((p) => p.id !== img.id) : [...cur, img].slice(-2)));
+  }
 
   useEffect(() => setExportOptions(settings.export), [settings.export]);
 
@@ -296,8 +304,24 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
         </section>
       )}
 
+      {tab !== "trends" && picked.length > 0 && !comparing && (
+        <section className="card" style={{ flexDirection: "row", alignItems: "center", gap: 12, flexWrap: "wrap" }} role="status">
+          <span>
+            比べる画像: {picked.length} / 2 枚{picked.length < 2 && "（もう1枚選んで「比べる」を押してください）"}
+          </span>
+          <button type="button" className="btn primary" disabled={picked.length < 2} onClick={() => setComparing(true)}>
+            並べて比べる
+          </button>
+          <button type="button" className="btn" onClick={() => setPicked([])}>
+            選び直す
+          </button>
+        </section>
+      )}
+
       {tab === "trends" ? (
         <TrendsPanel onUse={onRegenerate} />
+      ) : comparing && picked.length === 2 ? (
+        <ComparePanel a={picked[0]} b={picked[1]} onClose={() => setComparing(false)} />
       ) : (
         <div className="columns">
           <div className="col-main">
@@ -403,6 +427,9 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
                   </button>
                   <button type="button" className="btn" onClick={() => exportIds([selected.id])} disabled={exporting}>
                     この画像を書き出す
+                  </button>
+                  <button type="button" className="btn" aria-pressed={picked.some((p) => p.id === selected.id)} onClick={() => togglePick(selected)}>
+                    {picked.some((p) => p.id === selected.id) ? "比べる候補から外す" : "比べる"}
                   </button>
                 </div>
                 {selected.verdict === "fired" ? (

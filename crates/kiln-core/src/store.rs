@@ -16,7 +16,7 @@ pub type Result<T> = std::result::Result<T, StoreError>;
 
 use crate::{prompt::BaseModel, settings::Settings};
 
-const SCHEMA_VERSION: i64 = 5;
+const SCHEMA_VERSION: i64 = 6;
 
 /// レシピ帳の1件（保存したプロンプト）。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -86,6 +86,13 @@ pub struct ImageRecord {
     pub tags: Vec<String>,
     /// アップスケールした画像のパス（していなければ None）
     pub upscaled: Option<String>,
+    /// サンプリングの設定（スキーマ v5 より前に焼いた画像では None）
+    pub steps: Option<u32>,
+    pub cfg: Option<f32>,
+    pub sampler: Option<String>,
+    pub scheduler: Option<String>,
+    /// 使った LoRA の名前
+    pub loras: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -239,6 +246,17 @@ impl Store {
             self.conn
                 .execute_batch("ALTER TABLE images ADD COLUMN tags TEXT;")?;
         }
+        if version < 6 {
+            // 読み込んだ自作ワークフロー（API 形式の JSON）
+            self.conn.execute_batch(
+                "CREATE TABLE IF NOT EXISTS workflows (
+                   id INTEGER PRIMARY KEY,
+                   name TEXT NOT NULL UNIQUE,
+                   json TEXT NOT NULL,
+                   created_at INTEGER NOT NULL
+                 );",
+            )?;
+        }
         if version < 5 {
             // 傾向分析のためのサンプリング設定、アップスケール結果、試し焼き（X/Y 比較）
             self.conn.execute_batch(
@@ -344,7 +362,8 @@ impl Store {
         offset: u32,
     ) -> Result<Vec<ImageRecord>> {
         let sql = format!(
-            "SELECT id, run_id, path, verdict, reasons, seed, positive, negative, checkpoint, width, height, rating, created_at, tags, upscaled
+            "SELECT id, run_id, path, verdict, reasons, seed, positive, negative, checkpoint, width, height, rating, created_at, tags, upscaled,
+                    steps, cfg, sampler, scheduler, loras
              FROM images WHERE {cond} ORDER BY created_at DESC, id DESC LIMIT ?1 OFFSET ?2"
         );
         let mut stmt = self.conn.prepare(&sql)?;
@@ -370,6 +389,14 @@ impl Store {
                     .and_then(|t| serde_json::from_str(&t).ok())
                     .unwrap_or_default(),
                 upscaled: r.get(14)?,
+                steps: r.get(15)?,
+                cfg: r.get::<_, Option<f64>>(16)?.map(|c| c as f32),
+                sampler: r.get(17)?,
+                scheduler: r.get(18)?,
+                loras: r
+                    .get::<_, Option<String>>(19)?
+                    .and_then(|t| serde_json::from_str(&t).ok())
+                    .unwrap_or_default(),
             })
         })?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
@@ -618,6 +645,48 @@ impl Store {
             == 1)
     }
 
+    // ---- 自作ワークフロー ----
+
+    /// ワークフローを保存する。同じ名前があれば中身を置き換える。保存した id を返す。
+    /// 中身が正しいかは呼び出し側で確かめておく。
+    pub fn save_workflow(&self, name: &str, json: &str, now: i64) -> Result<i64> {
+        self.conn.execute(
+            "INSERT INTO workflows (name, json, created_at) VALUES (?1, ?2, ?3)
+             ON CONFLICT(name) DO UPDATE SET json = excluded.json, created_at = excluded.created_at",
+            params![name.trim(), json, now],
+        )?;
+        Ok(self.conn.query_row(
+            "SELECT id FROM workflows WHERE name = ?1",
+            [name.trim()],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// (id, 名前, JSON, 保存日時) の一覧（名前順）。
+    pub fn workflows(&self) -> Result<Vec<(i64, String, String, i64)>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id, name, json, created_at FROM workflows ORDER BY name")?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    pub fn workflow_json(&self, id: i64) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row("SELECT json FROM workflows WHERE id = ?1", [id], |r| {
+                r.get(0)
+            })
+            .optional()?)
+    }
+
+    pub fn delete_workflow(&self, id: i64) -> Result<bool> {
+        Ok(self
+            .conn
+            .execute("DELETE FROM workflows WHERE id = ?1", [id])?
+            == 1)
+    }
+
     pub fn run_status(&self, id: i64) -> Result<Option<String>> {
         Ok(self
             .conn
@@ -841,6 +910,12 @@ mod tests {
         s.add_image(&img("b.png", "cracked", &failed, 2)).unwrap();
         s.set_rating(id, 5).unwrap();
         assert!(s.set_upscaled(id, "a-up.png").unwrap());
+        let rec = s.image(id).unwrap().unwrap();
+        assert_eq!(
+            (rec.steps, rec.cfg, rec.sampler.as_deref()),
+            (Some(28), Some(5.5), Some("euler"))
+        );
+        assert_eq!(rec.loras, loras);
         assert_eq!(
             s.image(id).unwrap().unwrap().upscaled.as_deref(),
             Some("a-up.png")
@@ -854,6 +929,23 @@ mod tests {
         );
         assert_eq!(rows[0].loras, loras);
         assert_eq!(s.images_by_ids(&[999, id]).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn stores_workflows_by_name() {
+        let s = Store::open_in_memory().unwrap();
+        let a = s.save_workflow(" hires ", "{\"1\":{}}", 1).unwrap();
+        let b = s.save_workflow("hires", "{\"2\":{}}", 2).unwrap();
+        assert_eq!(a, b, "同じ名前は上書き");
+        s.save_workflow("anime", "{}", 3).unwrap();
+        let list = s.workflows().unwrap();
+        assert_eq!(
+            list.iter().map(|w| w.1.as_str()).collect::<Vec<_>>(),
+            ["anime", "hires"]
+        );
+        assert_eq!(s.workflow_json(a).unwrap().as_deref(), Some("{\"2\":{}}"));
+        assert!(s.delete_workflow(a).unwrap());
+        assert!(s.workflow_json(a).unwrap().is_none());
     }
 
     #[test]

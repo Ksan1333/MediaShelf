@@ -260,7 +260,7 @@ export function TryOutScreen({ baseUrl, connected, base, onSend, onOpenFire }: P
       y: y ? { kind: y.kind, index: y.kind === "lora_strength" ? y.index : undefined, values: ys.values } : null,
     };
     try {
-      const id = await api.startXy(baseUrl, plan, base.variables);
+      const id = await api.startXy(baseUrl, plan, base.variables, base.workflowId);
       setCurrent({ id, plan, status: "running", createdAt: Date.now() / 1000, cells: [] });
       setProgress({ xyId: id, phase: "firing", done: 0, total: cellCount, cell: null, message: null });
       setRunning(true);
@@ -399,6 +399,7 @@ export function TryOutScreen({ baseUrl, connected, base, onSend, onOpenFire }: P
                   {base.params.checkpoint ?? "モデル未指定"}・{base.params.sampler_name} / {base.params.scheduler}・{base.params.steps} ステップ・CFG {base.params.cfg}・
                   {base.params.width}×{base.params.height}
                   {loras.length > 0 && `・LoRA ${loras.join(", ")}`}
+                  {`・ワークフロー ${base.workflowName ?? "標準"}`}
                 </p>
                 <p className="code" style={{ maxHeight: 96, overflow: "auto" }}>
                   {base.params.positive}

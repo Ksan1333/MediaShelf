@@ -128,3 +128,48 @@ async fn unreachable_server_is_reported() {
         Err(LlmError::Unreachable(_))
     ));
 }
+
+#[tokio::test]
+async fn revise_returns_several_cleaned_options() {
+    let content = json!({"items": [
+        {"body": "1girl, holding umbrella, rain, night, train station", "note": "傘を前に出しました"},
+        {"body": "best quality, 1girl, umbrella, rain, neon lights", "note": "ネオンを足しました"}
+    ]})
+    .to_string();
+    let (url, mut seen) =
+        spawn(json!({"message": {"role": "assistant", "content": content}})).await;
+    let cfg = LlmConfig {
+        base_url: url,
+        model: "qwen3:8b".into(),
+        ..Default::default()
+    };
+    let req = llm::ReviseRequest {
+        mode: llm::ReviseMode::Improve,
+        body: "1girl, rain, umbrella".into(),
+        instruction: String::new(),
+        issues: vec!["指示したタグが出ていません: umbrella".into()],
+        count: 2,
+    };
+    let out = llm::revise(&cfg, BaseModel::Illustrious, &req)
+        .await
+        .unwrap();
+    assert_eq!(out.len(), 2);
+    assert_eq!(out[1].body, "1girl, umbrella, rain, neon lights");
+    let sent = seen.recv().await.unwrap();
+    assert!(
+        sent["messages"][1]["content"]
+            .as_str()
+            .unwrap()
+            .contains("umbrella")
+    );
+
+    let empty = llm::ReviseRequest {
+        body: "  ".into(),
+        ..req
+    };
+    assert!(
+        llm::revise(&cfg, BaseModel::Illustrious, &empty)
+            .await
+            .is_err()
+    );
+}

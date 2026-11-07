@@ -33,6 +33,9 @@ pub struct XyRequest {
     /// テンプレート変数 `{名前}` の値
     #[serde(default)]
     pub variables: HashMap<String, String>,
+    /// 読み込んだ自作ワークフローの id（None なら標準）
+    #[serde(default)]
+    pub workflow_id: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -63,6 +66,7 @@ pub fn start(app: AppHandle, req: XyRequest) -> Result<i64, String> {
     // 先に全マスを作ってみて、誤りがあれば焼き始めない
     let cells = plan.cells().map_err(|e| e.to_string())?;
 
+    let wf = runner::load_workflow(&app, req.workflow_id)?;
     let state = app.state::<AppState>();
     if state.running.swap(true, Ordering::SeqCst) {
         return Err("すでに焼成中です".into());
@@ -78,7 +82,7 @@ pub fn start(app: AppHandle, req: XyRequest) -> Result<i64, String> {
 
     let handle = app.clone();
     tauri::async_runtime::spawn(async move {
-        drive(handle.clone(), req.base_url, cells, xy_id).await;
+        drive(handle.clone(), req.base_url, wf, cells, xy_id).await;
         handle
             .state::<AppState>()
             .running
@@ -87,9 +91,14 @@ pub fn start(app: AppHandle, req: XyRequest) -> Result<i64, String> {
     Ok(xy_id)
 }
 
-async fn drive(app: AppHandle, base_url: String, cells: Vec<kiln_core::xy::Cell>, xy_id: i64) {
+async fn drive(
+    app: AppHandle,
+    base_url: String,
+    wf: Workflow,
+    cells: Vec<kiln_core::xy::Cell>,
+    xy_id: i64,
+) {
     let client = ComfyClient::new(&base_url, "kiln");
-    let wf = Workflow::default_txt2img();
     let total = cells.len();
     let emit =
         |phase: &'static str, done: usize, cell: Option<XyCellUpdate>, message: Option<String>| {

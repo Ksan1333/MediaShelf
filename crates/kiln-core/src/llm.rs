@@ -77,9 +77,14 @@ pub fn system_prompt(base: BaseModel) -> String {
 }
 
 pub fn build_request(cfg: &LlmConfig, base: BaseModel, request: &str) -> Value {
+    build_chat(cfg, &system_prompt(base), request, 0.7)
+}
+
+/// 指示文と依頼から、プロバイダーに合わせたチャットのリクエストを作る。
+pub fn build_chat(cfg: &LlmConfig, system: &str, user: &str, temperature: f32) -> Value {
     let messages = json!([
-        {"role": "system", "content": system_prompt(base)},
-        {"role": "user", "content": request},
+        {"role": "system", "content": system},
+        {"role": "user", "content": user},
     ]);
     match cfg.provider {
         LlmProvider::Ollama => json!({
@@ -88,12 +93,12 @@ pub fn build_request(cfg: &LlmConfig, base: BaseModel, request: &str) -> Value {
             "stream": false,
             "format": "json",
             "keep_alive": if cfg.unload_after { "0" } else { "5m" },
-            "options": {"temperature": 0.7},
+            "options": {"temperature": temperature},
         }),
         LlmProvider::OpenAiCompatible => json!({
             "model": cfg.model,
             "messages": messages,
-            "temperature": 0.7,
+            "temperature": temperature,
             "stream": false,
         }),
     }
@@ -202,6 +207,12 @@ fn url(cfg: &LlmConfig, path: &str) -> String {
 
 /// 依頼文から本文の下書きを作る。
 pub async fn draft(cfg: &LlmConfig, base: BaseModel, request: &str) -> Result<Draft, LlmError> {
+    let content = chat(cfg, build_request(cfg, base, request)).await?;
+    parse_draft(&content, base)
+}
+
+/// LLM に送って、応答の文章を返す。
+async fn chat(cfg: &LlmConfig, payload: Value) -> Result<String, LlmError> {
     if cfg.model.trim().is_empty() {
         return Err(LlmError::NoModel);
     }
@@ -211,7 +222,7 @@ pub async fn draft(cfg: &LlmConfig, base: BaseModel, request: &str) -> Result<Dr
     };
     let res = client()
         .post(url(cfg, path))
-        .json(&build_request(cfg, base, request))
+        .json(&payload)
         .send()
         .await
         .map_err(|e| LlmError::Unreachable(e.to_string()))?;
@@ -227,9 +238,167 @@ pub async fn draft(cfg: &LlmConfig, base: BaseModel, request: &str) -> Result<Dr
             .unwrap_or_else(|| status.to_string());
         return Err(LlmError::BadResponse(msg));
     }
-    let content = extract_content(cfg.provider, &body)
-        .ok_or_else(|| LlmError::BadResponse("応答に文章がありません".into()))?;
-    parse_draft(&content, base)
+    extract_content(cfg.provider, &body)
+        .ok_or_else(|| LlmError::BadResponse("応答に文章がありません".into()))
+}
+
+// ---- 改善案とバリエーション ----
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReviseMode {
+    /// 指示が画像に出やすくなるよう、本文を直す
+    Improve,
+    /// 主題は保ったまま、構図・服装・背景などを変えた案を出す
+    Variations,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviseRequest {
+    pub mode: ReviseMode,
+    /// 今の本文（品質タグを除いたもの）
+    pub body: String,
+    /// 利用者の要望（例: 「もっと夜っぽく」）。空でもよい
+    #[serde(default)]
+    pub instruction: String,
+    /// 直近の焼成で棄却された理由（例: 「指示したタグが出ていません: umbrella」）
+    #[serde(default)]
+    pub issues: Vec<String>,
+    /// 出してほしい案の数（1〜5）
+    #[serde(default = "default_count")]
+    pub count: u8,
+}
+
+fn default_count() -> u8 {
+    3
+}
+
+/// 改善案・バリエーションの指示文。
+pub fn revise_system_prompt(base: BaseModel, mode: ReviseMode, count: u8) -> String {
+    let format = if base.uses_tags() {
+        "Each prompt is comma-separated Danbooru-style tags in English (lowercase, spaces instead of underscores), 10 to 30 tags."
+    } else {
+        "Each prompt is one or two natural English sentences, concrete and visual."
+    };
+    let task = match mode {
+        ReviseMode::Improve => {
+            "Improve the given image prompt so the image generator follows it more reliably. \
+             Keep the subject and intent. Make important elements explicit and early, remove contradictions and vague words, \
+             and if problems from previous attempts are listed, fix their likely causes \
+             (for example a missing object should be stated more clearly or moved earlier)."
+        }
+        ReviseMode::Variations => {
+            "Write variations of the given image prompt. Keep the main subject and character the same, \
+             but change other things such as pose, outfit, setting, time of day, lighting or camera angle. Each variation must differ clearly."
+        }
+    };
+    format!(
+        "You help a user write prompts for an image generation model.\n{task}\n{format}\n\
+         Do NOT include quality tags (masterpiece, best quality, score_9 and similar) and do NOT write a negative prompt.\n\
+         Give exactly {count} different options.\n\
+         Reply with JSON only: {{\"items\": [{{\"body\": \"<prompt>\", \"note\": \"<one short sentence in Japanese: what you changed>\"}}]}}"
+    )
+}
+
+/// 依頼の中身（LLM への user メッセージ）。
+pub fn revise_user_message(req: &ReviseRequest) -> String {
+    let mut msg = format!("Current prompt:\n{}\n", req.body.trim());
+    if !req.instruction.trim().is_empty() {
+        msg.push_str(&format!(
+            "\nWhat the user wants (may be Japanese):\n{}\n",
+            req.instruction.trim()
+        ));
+    }
+    if !req.issues.is_empty() {
+        msg.push_str("\nProblems in recent images (may be Japanese):\n");
+        for i in req.issues.iter().take(8) {
+            msg.push_str(&format!("- {i}\n"));
+        }
+    }
+    msg
+}
+
+pub fn build_revise_request(cfg: &LlmConfig, base: BaseModel, req: &ReviseRequest) -> Value {
+    let count = req.count.clamp(1, 5);
+    // バリエーションは幅を出したいので、少し高めにする
+    let temperature = match req.mode {
+        ReviseMode::Improve => 0.5,
+        ReviseMode::Variations => 0.9,
+    };
+    build_chat(
+        cfg,
+        &revise_system_prompt(base, req.mode, count),
+        &revise_user_message(req),
+        temperature,
+    )
+}
+
+/// 改善案の応答から案を取り出す。壊れた案は捨て、今の本文と同じ案や重複も除く。
+pub fn parse_revisions(
+    content: &str,
+    base: BaseModel,
+    current: &str,
+) -> Result<Vec<Draft>, LlmError> {
+    let start = content
+        .find('{')
+        .ok_or_else(|| LlmError::BadResponse("JSON がありません".into()))?;
+    let end = content
+        .rfind('}')
+        .filter(|&e| e > start)
+        .ok_or_else(|| LlmError::BadResponse("JSON が閉じていません".into()))?;
+    let v: Value = serde_json::from_str(&content[start..=end])
+        .map_err(|e| LlmError::BadResponse(e.to_string()))?;
+    // {"items": [...]} のほか、配列を別の名前で返すモデルもあるので、最初に見つかった配列を使う
+    let items = v
+        .get("items")
+        .and_then(Value::as_array)
+        .or_else(|| {
+            v.as_object()
+                .and_then(|o| o.values().find_map(Value::as_array))
+        })
+        .ok_or_else(|| LlmError::BadResponse("案の一覧がありません".into()))?;
+    let key = |s: &str| {
+        let mut t: Vec<String> = s
+            .split(',')
+            .map(normalize_tag)
+            .filter(|t| !t.is_empty())
+            .collect();
+        t.sort();
+        t.join(",")
+    };
+    let mut seen = vec![key(current)];
+    let mut out = Vec::new();
+    for item in items {
+        let text = match item {
+            Value::String(s) => json!({ "body": s }).to_string(),
+            other => other.to_string(),
+        };
+        if let Ok(d) = parse_draft(&text, base) {
+            let k = key(&d.body);
+            if !seen.contains(&k) {
+                seen.push(k);
+                out.push(d);
+            }
+        }
+    }
+    if out.is_empty() {
+        return Err(LlmError::BadResponse("使える案がありませんでした".into()));
+    }
+    Ok(out)
+}
+
+/// 今の本文の改善案、またはバリエーションを出す。
+pub async fn revise(
+    cfg: &LlmConfig,
+    base: BaseModel,
+    req: &ReviseRequest,
+) -> Result<Vec<Draft>, LlmError> {
+    if req.body.trim().is_empty() {
+        return Err(LlmError::BadResponse("本文が空です".into()));
+    }
+    let content = chat(cfg, build_revise_request(cfg, base, req)).await?;
+    parse_revisions(&content, base, &req.body)
 }
 
 /// 使えるモデルの一覧。
@@ -263,6 +432,83 @@ pub async fn list_models(cfg: &LlmConfig) -> Result<Vec<String>, LlmError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn revise_prompt_includes_instruction_and_issues() {
+        let req = ReviseRequest {
+            mode: ReviseMode::Improve,
+            body: "1girl, rain".into(),
+            instruction: "もっと夜っぽく".into(),
+            issues: vec!["指示したタグが出ていません: umbrella".into()],
+            count: 9,
+        };
+        let cfg = LlmConfig {
+            model: "m".into(),
+            ..Default::default()
+        };
+        let r = build_revise_request(&cfg, BaseModel::Illustrious, &req);
+        let system = r["messages"][0]["content"].as_str().unwrap();
+        assert!(system.contains("exactly 5"), "案の数は 5 までに抑える");
+        assert!(system.contains("fix their likely causes"));
+        let user = r["messages"][1]["content"].as_str().unwrap();
+        assert!(
+            user.contains("1girl, rain")
+                && user.contains("もっと夜っぽく")
+                && user.contains("umbrella")
+        );
+        assert_eq!(r["options"]["temperature"], 0.5);
+
+        let v = ReviseRequest {
+            mode: ReviseMode::Variations,
+            instruction: String::new(),
+            issues: vec![],
+            ..req
+        };
+        let r = build_revise_request(&cfg, BaseModel::Flux, &v);
+        assert!(
+            r["messages"][0]["content"]
+                .as_str()
+                .unwrap()
+                .contains("natural English sentences")
+        );
+        assert!(
+            !r["messages"][1]["content"]
+                .as_str()
+                .unwrap()
+                .contains("Problems")
+        );
+    }
+
+    #[test]
+    fn parses_revisions_dropping_duplicates_and_quality_tags() {
+        let content = r#"Sure! {"items": [
+            {"body": "masterpiece, 1girl, holding umbrella, rain, night", "note": "傘を前に"},
+            {"body": "rain, 1girl"},
+            {"body": "night, 1girl, rain, holding umbrella"},
+            {"oops": 1},
+            "1girl, umbrella, sunset"
+        ]}"#;
+        let out = parse_revisions(content, BaseModel::Illustrious, "1girl, rain").unwrap();
+        let bodies: Vec<&str> = out.iter().map(|d| d.body.as_str()).collect();
+        assert_eq!(
+            bodies,
+            [
+                "1girl, holding umbrella, rain, night",
+                "1girl, umbrella, sunset"
+            ]
+        );
+        assert_eq!(out[0].note.as_deref(), Some("傘を前に"));
+
+        let other_key = r#"{"variations": [{"body": "1girl, beach"}]}"#;
+        assert_eq!(
+            parse_revisions(other_key, BaseModel::Illustrious, "1girl")
+                .unwrap()
+                .len(),
+            1
+        );
+        assert!(parse_revisions(r#"{"items": []}"#, BaseModel::Illustrious, "x").is_err());
+        assert!(parse_revisions("no json", BaseModel::Illustrious, "x").is_err());
+    }
 
     #[test]
     fn system_prompt_depends_on_base_model() {
