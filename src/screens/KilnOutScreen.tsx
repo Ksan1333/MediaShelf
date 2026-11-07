@@ -5,6 +5,7 @@ import { PageHeader } from "../components/PageHeader";
 import { useCallback, useEffect, useState } from "react";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { ComparePanel } from "../components/ComparePanel";
+import { ImageViewer } from "../components/ImageViewer";
 import { TrendsPanel } from "../components/TrendsPanel";
 import {
   api,
@@ -273,6 +274,22 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
     }
   }
 
+  /** 画像を大きく開く（モーダル）。前後へ移るときもこれを使う */
+  function open(img: ImageRecord) {
+    setSelected(img);
+    setShowUpscaled(true);
+    setCopied(false);
+  }
+  const [copied, setCopied] = useState(false);
+  async function copyPrompt(text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+    } catch (e) {
+      setError(`コピーできませんでした: ${String(e)}`);
+    }
+  }
+
   const targets = images.filter((i) => i.rating >= minRating);
   const detailPath = selected ? (showUpscaled && selected.upscaled ? selected.upscaled : selected.path) : "";
 
@@ -382,12 +399,9 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
                     key={img.id}
                     type="button"
                     className="tile"
-                    aria-pressed={selected?.id === img.id}
                     aria-label={`${VERDICT_LABEL[img.verdict]}の画像を開く`}
-                    onClick={() => {
-                      setSelected(img);
-                      setShowUpscaled(true);
-                    }}
+                    aria-haspopup="dialog"
+                    onClick={() => open(img)}
                   >
                     <img src={fileUrl(img.path)} alt="" loading="lazy" />
                     <span className={`badge ${img.verdict}`}>{VERDICT_LABEL[img.verdict]}</span>
@@ -405,58 +419,74 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
           </div>
 
           {selected && (
-            <aside className="col-side">
-              <section className="card">
-                <img className="detail-img" src={fileUrl(detailPath)} alt="選んだ画像" />
-                {selected.upscaled && (
-                  <div className="segmented" role="group" aria-label="表示する画像" style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))" }}>
-                    <button type="button" aria-pressed={!showUpscaled} onClick={() => setShowUpscaled(false)}>
-                      元の画像
+            <ImageViewer images={images} current={selected} src={detailPath} onSelect={open} onClose={() => setSelected(null)}>
+              <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", paddingRight: 48 }}>
+                <span className={`badge ${selected.verdict}`} style={{ position: "static" }}>
+                  {VERDICT_LABEL[selected.verdict]}
+                </span>
+                <div className="stars" role="group" aria-label="評価">
+                  {[1, 2, 3, 4, 5].map((n) => (
+                    <button key={n} type="button" className={n <= selected.rating ? "on" : ""} aria-label={`星${n}`} onClick={() => rate(selected, n)}>
+                      ★
                     </button>
-                    <button type="button" aria-pressed={showUpscaled} onClick={() => setShowUpscaled(true)}>
-                      アップスケール後
-                    </button>
-                  </div>
-                )}
-                <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-                  <span className={`badge ${selected.verdict}`} style={{ position: "static" }}>
-                    {VERDICT_LABEL[selected.verdict]}
-                  </span>
-                  <div className="stars" role="group" aria-label="評価">
-                    {[1, 2, 3, 4, 5].map((n) => (
-                      <button key={n} type="button" className={n <= selected.rating ? "on" : ""} aria-label={`星${n}`} onClick={() => rate(selected, n)}>
-                        ★
-                      </button>
-                    ))}
-                  </div>
+                  ))}
                 </div>
-                {selected.reasons.length > 0 && (
-                  <ul style={{ margin: 0, paddingLeft: 20 }} className="muted">
-                    {selected.reasons.map((r) => (
-                      <li key={r}>{r}</li>
-                    ))}
-                  </ul>
-                )}
-                {selected.review && (
-                  <div className="card" style={{ background: "var(--panel-2)", padding: 14, gap: 6 }}>
-                    <strong style={{ fontSize: 14 }}>
-                      LLM のレビュー: {"★".repeat(selected.review.score)}
-                      {"☆".repeat(5 - selected.review.score)}・{selected.review.follows ? "指示どおり" : "指示と違う"}
-                    </strong>
-                    {selected.review.note && <span className="muted">{selected.review.note}</span>}
-                    {selected.review.issues.length > 0 && (
-                      <ul style={{ margin: 0, paddingLeft: 20, fontSize: 14 }}>
-                        {selected.review.issues.map((i) => (
-                          <li key={i}>{i}</li>
-                        ))}
-                      </ul>
-                    )}
-                    <span className="muted" style={{ fontSize: 12 }}>
-                      LLM の見立てです。見落としや思い込みがあるので、判定は画像を見てご自分で決めてください。
-                    </span>
-                  </div>
-                )}
+              </div>
+              {selected.upscaled && (
+                <div className="segmented" role="group" aria-label="表示する画像" style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))" }}>
+                  <button type="button" aria-pressed={!showUpscaled} onClick={() => setShowUpscaled(false)}>
+                    元の画像
+                  </button>
+                  <button type="button" aria-pressed={showUpscaled} onClick={() => setShowUpscaled(true)}>
+                    アップスケール後
+                  </button>
+                </div>
+              )}
+              {selected.reasons.length > 0 && (
+                <ul style={{ margin: 0, paddingLeft: 20 }} className="muted">
+                  {selected.reasons.map((r) => (
+                    <li key={r}>{r}</li>
+                  ))}
+                </ul>
+              )}
+              {selected.review && (
+                <div className="card" style={{ background: "var(--panel-2)", padding: 14, gap: 6 }}>
+                  <strong style={{ fontSize: 14 }}>
+                    LLM のレビュー: {"★".repeat(selected.review.score)}
+                    {"☆".repeat(5 - selected.review.score)}・{selected.review.follows ? "指示どおり" : "指示と違う"}
+                  </strong>
+                  {selected.review.note && <span className="muted">{selected.review.note}</span>}
+                  {selected.review.issues.length > 0 && (
+                    <ul style={{ margin: 0, paddingLeft: 20, fontSize: 14 }}>
+                      {selected.review.issues.map((i) => (
+                        <li key={i}>{i}</li>
+                      ))}
+                    </ul>
+                  )}
+                  <span className="muted" style={{ fontSize: 12 }}>
+                    LLM の見立てです。見落としや思い込みがあるので、判定は画像を見てご自分で決めてください。
+                  </span>
+                </div>
+              )}
+
+              <div className="viewer-section">
+                <div className="viewer-section-head">
+                  <h3>プロンプト</h3>
+                  <button type="button" className="btn" style={{ minHeight: 34, padding: "0 12px", fontSize: 13 }} onClick={() => copyPrompt(selected.positive)}>
+                    {copied ? "コピーしました" : "コピー"}
+                  </button>
+                </div>
                 <p className="code">{selected.positive}</p>
+                {selected.negative && (
+                  <details>
+                    <summary className="muted" style={{ cursor: "pointer" }}>
+                      ネガティブ
+                    </summary>
+                    <p className="code" style={{ marginTop: 8, color: "var(--sub)" }}>
+                      {selected.negative}
+                    </p>
+                  </details>
+                )}
                 {selected.tags.length > 0 && (
                   <details>
                     <summary className="muted" style={{ cursor: "pointer" }}>
@@ -467,9 +497,38 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
                     </p>
                   </details>
                 )}
-                <p className="muted" style={{ margin: 0 }}>
-                  シード {selected.seed ?? "不明"}・{selected.width}×{selected.height}・{selected.checkpoint ?? "モデル不明"}
-                </p>
+              </div>
+
+              <div className="viewer-section">
+                <h3>生成情報</h3>
+                <dl className="viewer-info">
+                  <dt>モデル</dt>
+                  <dd>{selected.checkpoint ?? "不明"}</dd>
+                  {selected.loras.length > 0 && (
+                    <>
+                      <dt>LoRA</dt>
+                      <dd>{selected.loras.join(", ")}</dd>
+                    </>
+                  )}
+                  <dt>大きさ</dt>
+                  <dd>
+                    {selected.width} × {selected.height}
+                  </dd>
+                  <dt>シード</dt>
+                  <dd>{selected.seed ?? "不明"}</dd>
+                  <dt>ステップ・CFG</dt>
+                  <dd>
+                    {selected.steps ?? "—"}・{selected.cfg ?? "—"}
+                  </dd>
+                  <dt>サンプラー</dt>
+                  <dd>{[selected.sampler, selected.scheduler].filter(Boolean).join("・") || "不明"}</dd>
+                  <dt>焼いた日時</dt>
+                  <dd>{new Date(selected.createdAt * 1000).toLocaleString("ja-JP")}</dd>
+                </dl>
+              </div>
+
+              <div className="viewer-section">
+                <h3>操作</h3>
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                   <button type="button" className="btn primary flame-btn" onClick={() => regenerate(selected, true)}>
                     同じ設定で再生成
@@ -483,13 +542,13 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
                     {upscaling ? "アップスケール中…" : `アップスケール（×${settings.upscale_factor}）${selected.upscaled ? "をやり直す" : ""}`}
                   </button>
                   <button type="button" className="btn" onClick={() => exportIds([selected.id])} disabled={exporting}>
-                    この画像を書き出す
+                    書き出す
                   </button>
                   <button type="button" className="btn" onClick={() => review(selected)} disabled={reviewing || !settings.vision_model}>
                     {reviewing ? "見てもらっています…" : selected.review ? "LLM にもう一度見てもらう" : "LLM に見てもらう"}
                   </button>
                   <button type="button" className="btn" aria-pressed={picked.some((p) => p.id === selected.id)} onClick={() => togglePick(selected)}>
-                    {picked.some((p) => p.id === selected.id) ? "比べる候補から外す" : "比べる"}
+                    {picked.some((p) => p.id === selected.id) ? "比べる候補から外す" : "比べる候補にする"}
                   </button>
                 </div>
                 {selected.verdict === "fired" ? (
@@ -501,8 +560,13 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
                     焼き上がりに戻す（誤判定）
                   </button>
                 )}
-              </section>
-            </aside>
+                {error && (
+                  <p className="error" role="alert">
+                    {error}
+                  </p>
+                )}
+              </div>
+            </ImageViewer>
           )}
         </div>
       )}
