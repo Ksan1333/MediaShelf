@@ -1,6 +1,6 @@
 // 設定画面: 接続先（ComfyUI・LLM）、表示、焼成の既定値、品質ゲート、窯の温度のしきい値。
 import { PageHeader } from "../components/PageHeader";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BackupPanel } from "../components/BackupPanel";
 import { DoctorPanel } from "../components/DoctorPanel";
 import { PathField } from "../components/PathField";
@@ -197,7 +197,7 @@ export function SettingsScreen({ settings, onSaved, tab, onTab }: Props) {
     }
   }
 
-  // テーマは押したらすぐ反映し、その場で保存する（「保存」を待たない）。
+  // テーマは押したらすぐ反映し、その場で保存する（自動保存を待たない）。
   // ほかの欄の保存していない変更は巻き込まないよう、保存済みの設定にテーマだけを足して保存する
   async function changeTheme(theme: Theme) {
     applyTheme(theme);
@@ -211,40 +211,47 @@ export function SettingsScreen({ settings, onSaved, tab, onTab }: Props) {
     }
   }
 
-  async function save() {
+  // 変えたら自動で保存する（保存ボタンはない）。打っている途中で何度も保存しないよう、手が止まってから保存する
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  const pendingRef = useRef(false);
+  async function save(snapshot: Settings) {
+    pendingRef.current = false;
     try {
-      await api.saveSettings(draft);
-      applyTheme(draft.theme);
-      onSaved(draft);
-      setDirty(false);
+      await api.saveSettings(snapshot);
+      onSaved(snapshot);
+      // 保存している間にさらに変えていたら、まだ保存済みにしない（次の自動保存に任せる）
+      if (draftRef.current === snapshot) setDirty(false);
       setMessage({ ok: true, text: "保存しました" });
     } catch (e) {
-      setMessage({ ok: false, text: String(e) });
+      setMessage({ ok: false, text: `保存できませんでした: ${String(e)}` });
     }
   }
+  useEffect(() => {
+    if (!dirty) return;
+    pendingRef.current = true;
+    const timer = setTimeout(() => save(draft), 700);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draft, dirty]);
+  // 待っている間に設定画面を離れても、変えた内容は保存する
+  useEffect(
+    () => () => {
+      if (pendingRef.current) save(draftRef.current);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
 
   return (
     <>
       <PageHeader
         title="設定"
-        note="接続・判定・保存先"
+        note="変えるとすぐ保存されます"
         actions={
-          <>
-            {message ? (
-              <span role="status" style={{ color: message.ok ? "var(--good)" : "var(--bad)", fontSize: 14 }}>
-                {message.text}
-              </span>
-            ) : (
-              dirty && (
-                <span role="status" style={{ color: "var(--warn)", fontSize: 14 }}>
-                  保存していない変更があります
-                </span>
-              )
-            )}
-            <button type="button" className="btn primary flame-btn" onClick={save}>
-              保存
-            </button>
-          </>
+          <span role="status" style={{ color: message && !message.ok ? "var(--bad)" : "var(--sub)", fontSize: 14 }}>
+            {message && !message.ok ? message.text : dirty ? "保存しています…" : message?.text}
+          </span>
         }
       />
 
@@ -299,7 +306,7 @@ export function SettingsScreen({ settings, onSaved, tab, onTab }: Props) {
             <section className="card">
               <h2>ComfyUI の起動</h2>
               <p className="muted" style={{ margin: 0 }}>
-                空のままなら、インストール先から ComfyUI を探して起動します（ポータブル版は同梱の Python で main.py を直接起動し、ブラウザは開きません）。ComfyUI Desktop（アプリ版）は、起動するものにアプリの場所を入れてください。変えたあとは「保存」してから起動してください。
+                空のままなら、インストール先から ComfyUI を探して起動します（ポータブル版は同梱の Python で main.py を直接起動し、ブラウザは開きません）。ComfyUI Desktop（アプリ版）は、起動するものにアプリの場所を入れてください。変えた内容はすぐ保存されるので、そのまま起動できます。
               </p>
               <PathField
                 id="launch-cmd"
