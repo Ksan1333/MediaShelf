@@ -1,0 +1,55 @@
+# Kiln
+
+ローカルで動く ComfyUI を「窯」に見立てた、画像生成AIの出力支援デスクトップアプリ。
+プロンプト作成から焼成（生成）、品質チェック、整理、モデル調達までを1つにまとめる。
+
+- 依頼文から本文を作り、品質タグとネガティブプロンプトはベースモデル別のルールで確実に補う
+- 「焼き上がり」が目標枚数そろうまで自動で焼き続け、破綻した画像は除外する
+  - 焼き上がり＝採用、ひび割れ＝破綻で棄却、素焼き＝指示不足で棄却
+- GPU が熱くなりすぎたら自動で一時停止し、冷えたら再開する
+- Civitai からモデルを探して、ComfyUI の正しいフォルダへ自動で配置する
+
+> 個人利用が前提。生成は ComfyUI に任せ、Kiln 自体は推論を行わない。外部通信は Civitai のみ。
+
+## 状況
+
+| 段階 | 内容 | 状態 |
+| --- | --- | --- |
+| P0 技術検証 | ComfyUI で1枚焼いて取り込む | 実装済み（実機の ComfyUI での確認待ち） |
+| P1 MVP | レシピ帳、窯出し、LLM支援、目標枚数モード、品質ゲート、窯の温度 | 未着手（中核ロジックの一部は実装・テスト済み） |
+| P2 調達と量産 | Civitai 連携、X/Y比較、後処理 | 未着手 |
+| P3 品質向上 | 改善提案、設定チェック、再現・比較 | 未着手 |
+| P4 拡張 | Vision LLM レビュー、傾向分析 | 未着手 |
+
+作業の記録は [docs/devlog](docs/devlog) に、仕様の要点は [docs/spec.md](docs/spec.md) にある。
+
+## 構成
+
+```
+crates/kiln-core/   中核ロジック（UIに依存しない。単体テストあり）
+  workflow.rs       ComfyUI ワークフローのスロット検出と値の差し込み
+  comfy.rs          ComfyUI との通信（投入・完了待ち・画像取得・中断）
+  metadata.rs       PNG に埋め込まれた生成情報の読み取り
+  prompt.rs         品質タグとネガティブの補完、推奨解像度
+  gate.rs           品質ゲート（焼き上がり / ひび割れ / 素焼き）
+  run.rs            目標枚数モードの進行管理
+  thermal.rs        温度による一時停止・再開
+src-tauri/          デスクトップアプリ（Tauri 2）。画面から呼ぶコマンド
+src/                画面（React + TypeScript）
+docs/               仕様の要点、デザイン方針、devlog
+```
+
+## 動かし方（Windows）
+
+前提: Node.js 22 以上、Rust（stable）、[Tauri の前提ソフト](https://v2.tauri.app/start/prerequisites/)、起動済みの ComfyUI（`127.0.0.1:8188`）。
+
+```powershell
+npm install
+npm run tauri dev
+```
+
+テスト:
+
+```powershell
+cargo test -p kiln-core
+```

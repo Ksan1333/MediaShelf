@@ -1,0 +1,19 @@
+//! Kiln の中核ロジック。
+//!
+//! UI（Tauri）に依存しない処理をここに集め、単体でテストできるようにしている。
+//!
+//! - [`workflow`]: ComfyUI の API 形式ワークフローの読み込み、スロット検出、値の差し込み
+//! - [`comfy`]: ComfyUI サーバーとの通信（投入、履歴、画像取得、中断）
+//! - [`metadata`]: PNG に埋め込まれた生成情報の読み取り
+//! - [`prompt`]: ベースモデル別の品質タグとネガティブプロンプトの補完
+//! - [`gate`]: 品質ゲート（焼き上がり / ひび割れ / 素焼き の判定）
+//! - [`run`]: 目標枚数モードの進行管理
+//! - [`thermal`]: 温度による一時停止・再開の判断
+
+pub mod comfy;
+pub mod gate;
+pub mod metadata;
+pub mod prompt;
+pub mod run;
+pub mod thermal;
+pub mod workflow;

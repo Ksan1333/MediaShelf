@@ -1,0 +1,186 @@
+//! 偽の ComfyUI サーバーを立てて、投入 → 完了待ち → 画像取得 → メタデータ読み取りを通しで確かめる。
+
+use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering},
+};
+use std::time::Duration;
+
+use kiln_core::{
+    comfy::{ComfyClient, ComfyError},
+    metadata,
+    workflow::{GenParams, Workflow},
+};
+use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpListener;
+use tokio::sync::Mutex;
+
+#[derive(Default)]
+struct FakeState {
+    /// 履歴を何回目の問い合わせで「完了」にするか
+    ready_after: usize,
+    history_calls: AtomicUsize,
+    last_prompt: Mutex<Option<Value>>,
+    fail: bool,
+}
+
+fn png_with_prompt(prompt: &Value) -> Vec<u8> {
+    fn crc32(data: &[u8]) -> u32 {
+        let mut crc = 0xFFFF_FFFFu32;
+        for &b in data {
+            crc ^= b as u32;
+            for _ in 0..8 {
+                crc = if crc & 1 != 0 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
+            }
+        }
+        !crc
+    }
+    let mut out = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+    let mut push = |kind: &[u8], data: &[u8]| {
+        out.extend((data.len() as u32).to_be_bytes());
+        let mut body = kind.to_vec();
+        body.extend(data);
+        out.extend(&body);
+        out.extend(crc32(&body).to_be_bytes());
+    };
+    push(b"IHDR", &[0, 0, 0, 1, 0, 0, 0, 1, 8, 2, 0, 0, 0]);
+    let mut text = b"prompt\0".to_vec();
+    text.extend(prompt.to_string().as_bytes());
+    push(b"tEXt", &text);
+    push(b"IEND", &[]);
+    out
+}
+
+async fn respond(stream: &mut tokio::net::TcpStream, status: &str, ctype: &str, body: &[u8]) {
+    let head = format!(
+        "HTTP/1.1 {status}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    stream.write_all(head.as_bytes()).await.unwrap();
+    stream.write_all(body).await.unwrap();
+}
+
+async fn spawn_fake(state: Arc<FakeState>) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        loop {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let state = state.clone();
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 1 << 20];
+                let mut len = 0;
+                // ヘッダーと本文を読み切る
+                loop {
+                    let n = stream.read(&mut buf[len..]).await.unwrap();
+                    len += n;
+                    let text = String::from_utf8_lossy(&buf[..len]);
+                    if let Some(end) = text.find("\r\n\r\n") {
+                        let cl = text
+                            .lines()
+                            .find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse::<usize>().unwrap()))
+                            .unwrap_or(0);
+                        if len >= end + 4 + cl || n == 0 {
+                            break;
+                        }
+                    } else if n == 0 {
+                        break;
+                    }
+                }
+                let req = String::from_utf8_lossy(&buf[..len]).to_string();
+                let line = req.lines().next().unwrap_or("");
+                let body = req.split("\r\n\r\n").nth(1).unwrap_or("");
+
+                if line.starts_with("POST /prompt") {
+                    let v: Value = serde_json::from_str(body).unwrap();
+                    if v["prompt"]["4"]["inputs"]["ckpt_name"] == "missing.safetensors" {
+                        let err = json!({"error": {"message": "Value not in list: ckpt_name"}});
+                        return respond(&mut stream, "400 Bad Request", "application/json", err.to_string().as_bytes()).await;
+                    }
+                    *state.last_prompt.lock().await = Some(v["prompt"].clone());
+                    let ok = json!({"prompt_id": "p-1", "number": 0, "node_errors": {}});
+                    respond(&mut stream, "200 OK", "application/json", ok.to_string().as_bytes()).await;
+                } else if line.starts_with("GET /history/p-1") {
+                    let n = state.history_calls.fetch_add(1, Ordering::SeqCst) + 1;
+                    let body = if n < state.ready_after {
+                        json!({})
+                    } else if state.fail {
+                        json!({"p-1": {"status": {"status_str": "error", "messages": [["execution_error", {"exception_message": "CUDA out of memory"}]]}, "outputs": {}}})
+                    } else {
+                        json!({"p-1": {"status": {"status_str": "success", "completed": true}, "outputs": {"9": {"images": [{"filename": "kiln_00001_.png", "subfolder": "", "type": "output"}]}}}})
+                    };
+                    respond(&mut stream, "200 OK", "application/json", body.to_string().as_bytes()).await;
+                } else if line.starts_with("GET /view?filename=kiln_00001_.png") {
+                    let prompt = state.last_prompt.lock().await.clone().unwrap();
+                    respond(&mut stream, "200 OK", "image/png", &png_with_prompt(&prompt)).await;
+                } else if line.starts_with("GET /system_stats") {
+                    let s = json!({"system": {"comfyui_version": "0.3.60"}, "devices": [{"name": "cuda:0 test", "vram_total": 16, "vram_free": 8}]});
+                    respond(&mut stream, "200 OK", "application/json", s.to_string().as_bytes()).await;
+                } else {
+                    respond(&mut stream, "404 Not Found", "text/plain", b"not found").await;
+                }
+            });
+        }
+    });
+    format!("http://{addr}")
+}
+
+fn params() -> GenParams {
+    GenParams { positive: "1girl, rain".into(), negative: "lowres".into(), seed: 1234, ..Default::default() }
+}
+
+#[tokio::test]
+async fn fires_one_image_end_to_end() {
+    let state = Arc::new(FakeState { ready_after: 3, ..Default::default() });
+    let client = ComfyClient::new(spawn_fake(state.clone()).await, "kiln-test");
+
+    let stats = client.system_stats().await.unwrap();
+    assert_eq!(stats.devices[0].name, "cuda:0 test");
+
+    let graph = Workflow::default_txt2img().apply(&params());
+    let id = client.queue_prompt(&graph).await.unwrap();
+    assert_eq!(id, "p-1");
+
+    let images = client.wait_for_images(&id, Duration::from_millis(10), Duration::from_secs(5)).await.unwrap();
+    assert_eq!(state.history_calls.load(Ordering::SeqCst), 3, "完了するまで問い合わせを続ける");
+
+    let bytes = client.fetch_image(&images[0]).await.unwrap();
+    let meta = metadata::extract(&bytes).unwrap();
+    let summary = metadata::summarize_comfy(meta.comfy_prompt.as_ref().unwrap()).unwrap();
+    assert_eq!(summary.seed, Some(1234));
+    assert_eq!(summary.positive.as_deref(), Some("1girl, rain"));
+}
+
+#[tokio::test]
+async fn reports_rejection_and_execution_errors() {
+    let state = Arc::new(FakeState { ready_after: 1, fail: true, ..Default::default() });
+    let client = ComfyClient::new(spawn_fake(state).await, "kiln-test");
+
+    let bad = Workflow::default_txt2img()
+        .apply(&GenParams { checkpoint: Some("missing.safetensors".into()), ..params() });
+    match client.queue_prompt(&bad).await {
+        Err(ComfyError::Rejected(msg)) => assert!(msg.contains("ckpt_name")),
+        other => panic!("投入は拒否されるはず: {other:?}"),
+    }
+
+    let id = client.queue_prompt(&Workflow::default_txt2img().apply(&params())).await.unwrap();
+    match client.wait_for_images(&id, Duration::from_millis(10), Duration::from_secs(5)).await {
+        Err(ComfyError::ExecutionFailed(msg)) => assert_eq!(msg, "CUDA out of memory"),
+        other => panic!("実行エラーになるはず: {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn times_out_and_reports_unreachable() {
+    let state = Arc::new(FakeState { ready_after: usize::MAX, ..Default::default() });
+    let client = ComfyClient::new(spawn_fake(state).await, "kiln-test");
+    let id = client.queue_prompt(&Workflow::default_txt2img().apply(&params())).await.unwrap();
+    assert!(matches!(
+        client.wait_for_images(&id, Duration::from_millis(10), Duration::from_millis(50)).await,
+        Err(ComfyError::Timeout(_))
+    ));
+
+    let nowhere = ComfyClient::new("http://127.0.0.1:1", "kiln-test");
+    assert!(matches!(nowhere.system_stats().await, Err(ComfyError::Unreachable(_))));
+}

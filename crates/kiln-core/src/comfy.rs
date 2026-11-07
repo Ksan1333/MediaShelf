@@ -1,0 +1,303 @@
+//! ComfyUI サーバーとの通信。
+//!
+//! 使うエンドポイント: `POST /prompt`、`GET /history/{id}`、`GET /view`、
+//! `GET /system_stats`、`POST /interrupt`。
+//! 待ち受けは 127.0.0.1 を前提とし、認証は扱わない。
+
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+pub enum ComfyError {
+    #[error("ComfyUI に接続できません（{0}）。起動しているか、接続先を確認してください")]
+    Unreachable(String),
+    #[error("ComfyUI が投入を受け付けませんでした: {0}")]
+    Rejected(String),
+    #[error("ComfyUI の応答を読めませんでした: {0}")]
+    BadResponse(String),
+    #[error("生成が失敗しました: {0}")]
+    ExecutionFailed(String),
+    #[error("{0} 秒待っても生成が終わりませんでした")]
+    Timeout(u64),
+    #[error("生成結果に画像がありません")]
+    NoImage,
+}
+
+/// `/view` で取得するための画像の場所。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ImageRef {
+    pub filename: String,
+    #[serde(default)]
+    pub subfolder: String,
+    #[serde(rename = "type", default = "default_image_type")]
+    pub kind: String,
+}
+
+fn default_image_type() -> String {
+    "output".into()
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum JobState {
+    Running,
+    Success(Vec<ImageRef>),
+    Failed(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GpuInfo {
+    pub name: String,
+    pub vram_total: u64,
+    pub vram_free: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SystemStats {
+    pub comfyui_version: Option<String>,
+    pub devices: Vec<GpuInfo>,
+}
+
+/// `/history/{id}` の応答から、ジョブの状態を読み取る。
+/// まだ履歴に載っていなければ `Running`。
+pub fn parse_history(prompt_id: &str, body: &Value) -> JobState {
+    let Some(entry) = body.get(prompt_id) else {
+        return JobState::Running;
+    };
+    let status = entry.get("status");
+    let status_str = status.and_then(|s| s.get("status_str")).and_then(Value::as_str);
+    if status_str == Some("error") {
+        let msg = status
+            .and_then(|s| s.get("messages"))
+            .and_then(Value::as_array)
+            .and_then(|msgs| {
+                msgs.iter().find_map(|m| {
+                    let arr = m.as_array()?;
+                    if arr.first()?.as_str()? == "execution_error" {
+                        arr.get(1)?.get("exception_message")?.as_str().map(str::to_string)
+                    } else {
+                        None
+                    }
+                })
+            })
+            .unwrap_or_else(|| "原因不明のエラー".into());
+        return JobState::Failed(msg);
+    }
+    let mut images = Vec::new();
+    if let Some(outputs) = entry.get("outputs").and_then(Value::as_object) {
+        // ノードIDの順に並べて、結果の順序を安定させる
+        let mut ids: Vec<&String> = outputs.keys().collect();
+        ids.sort_by_key(|id| id.parse::<u64>().unwrap_or(u64::MAX));
+        for id in ids {
+            if let Some(list) = outputs[id].get("images").and_then(Value::as_array) {
+                images.extend(
+                    list.iter()
+                        .filter_map(|v| serde_json::from_value::<ImageRef>(v.clone()).ok())
+                        .filter(|img| img.kind == "output"),
+                );
+            }
+        }
+    }
+    JobState::Success(images)
+}
+
+/// `/system_stats` の応答を読み取る。
+pub fn parse_system_stats(body: &Value) -> Result<SystemStats, ComfyError> {
+    let devices = body
+        .get("devices")
+        .and_then(Value::as_array)
+        .ok_or_else(|| ComfyError::BadResponse("devices がありません".into()))?
+        .iter()
+        .map(|d| GpuInfo {
+            name: d.get("name").and_then(Value::as_str).unwrap_or("").to_string(),
+            vram_total: d.get("vram_total").and_then(Value::as_u64).unwrap_or(0),
+            vram_free: d.get("vram_free").and_then(Value::as_u64).unwrap_or(0),
+        })
+        .collect();
+    let comfyui_version = body
+        .get("system")
+        .and_then(|s| s.get("comfyui_version"))
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    Ok(SystemStats { comfyui_version, devices })
+}
+
+#[derive(Debug, Clone)]
+pub struct ComfyClient {
+    base: String,
+    client_id: String,
+    http: reqwest::Client,
+}
+
+impl ComfyClient {
+    /// `base` は `http://127.0.0.1:8188` のような接続先。
+    pub fn new(base: impl Into<String>, client_id: impl Into<String>) -> Self {
+        let base = base.into().trim_end_matches('/').to_string();
+        let http = reqwest::Client::builder()
+            .no_proxy() // ローカルの ComfyUI へはプロキシを通さない
+            .timeout(Duration::from_secs(30))
+            .build()
+            .expect("HTTP クライアントの初期化");
+        Self { base, client_id: client_id.into(), http }
+    }
+
+    fn url(&self, path: &str) -> String {
+        format!("{}{}", self.base, path)
+    }
+
+    async fn get_json(&self, path: &str) -> Result<Value, ComfyError> {
+        let res = self
+            .http
+            .get(self.url(path))
+            .send()
+            .await
+            .map_err(|e| ComfyError::Unreachable(e.to_string()))?;
+        res.json().await.map_err(|e| ComfyError::BadResponse(e.to_string()))
+    }
+
+    pub async fn system_stats(&self) -> Result<SystemStats, ComfyError> {
+        parse_system_stats(&self.get_json("/system_stats").await?)
+    }
+
+    /// ワークフローを投入し、prompt_id を返す。
+    pub async fn queue_prompt(&self, prompt: &Value) -> Result<String, ComfyError> {
+        let res = self
+            .http
+            .post(self.url("/prompt"))
+            .json(&json!({ "prompt": prompt, "client_id": self.client_id }))
+            .send()
+            .await
+            .map_err(|e| ComfyError::Unreachable(e.to_string()))?;
+        let ok = res.status().is_success();
+        let body: Value = res.json().await.map_err(|e| ComfyError::BadResponse(e.to_string()))?;
+        if !ok {
+            let msg = body
+                .get("error")
+                .and_then(|e| e.get("message"))
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .unwrap_or_else(|| body.to_string());
+            return Err(ComfyError::Rejected(msg));
+        }
+        body.get("prompt_id")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .ok_or_else(|| ComfyError::BadResponse("prompt_id がありません".into()))
+    }
+
+    pub async fn job_state(&self, prompt_id: &str) -> Result<JobState, ComfyError> {
+        let body = self.get_json(&format!("/history/{prompt_id}")).await?;
+        Ok(parse_history(prompt_id, &body))
+    }
+
+    /// 生成が終わるまで待ち、出力画像の一覧を返す。
+    pub async fn wait_for_images(
+        &self,
+        prompt_id: &str,
+        poll: Duration,
+        timeout: Duration,
+    ) -> Result<Vec<ImageRef>, ComfyError> {
+        let started = Instant::now();
+        loop {
+            match self.job_state(prompt_id).await? {
+                JobState::Success(images) if images.is_empty() => return Err(ComfyError::NoImage),
+                JobState::Success(images) => return Ok(images),
+                JobState::Failed(msg) => return Err(ComfyError::ExecutionFailed(msg)),
+                JobState::Running => {}
+            }
+            if started.elapsed() >= timeout {
+                return Err(ComfyError::Timeout(timeout.as_secs()));
+            }
+            tokio::time::sleep(poll).await;
+        }
+    }
+
+    /// 画像のバイト列を取得する。
+    pub async fn fetch_image(&self, img: &ImageRef) -> Result<Vec<u8>, ComfyError> {
+        let res = self
+            .http
+            .get(self.url("/view"))
+            .query(&[("filename", &img.filename), ("subfolder", &img.subfolder), ("type", &img.kind)])
+            .send()
+            .await
+            .map_err(|e| ComfyError::Unreachable(e.to_string()))?;
+        if !res.status().is_success() {
+            return Err(ComfyError::BadResponse(format!("/view が {} を返しました", res.status())));
+        }
+        Ok(res.bytes().await.map_err(|e| ComfyError::BadResponse(e.to_string()))?.to_vec())
+    }
+
+    /// 実行中の生成を中断する（緊急停止用）。
+    pub async fn interrupt(&self) -> Result<(), ComfyError> {
+        self.http
+            .post(self.url("/interrupt"))
+            .send()
+            .await
+            .map_err(|e| ComfyError::Unreachable(e.to_string()))?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn history_not_yet_listed_is_running() {
+        assert_eq!(parse_history("abc", &json!({})), JobState::Running);
+    }
+
+    #[test]
+    fn history_success_collects_output_images() {
+        let body = json!({
+            "abc": {
+                "status": {"status_str": "success", "completed": true, "messages": []},
+                "outputs": {
+                    "12": {"images": [{"filename": "preview.png", "subfolder": "", "type": "temp"}]},
+                    "9": {"images": [{"filename": "kiln_00001_.png", "subfolder": "", "type": "output"}]}
+                }
+            }
+        });
+        let JobState::Success(images) = parse_history("abc", &body) else { panic!() };
+        assert_eq!(images.len(), 1, "プレビュー（temp）は含めない");
+        assert_eq!(images[0].filename, "kiln_00001_.png");
+    }
+
+    #[test]
+    fn history_error_reports_exception_message() {
+        let body = json!({
+            "abc": {
+                "status": {
+                    "status_str": "error",
+                    "completed": false,
+                    "messages": [
+                        ["execution_start", {"prompt_id": "abc"}],
+                        ["execution_error", {"exception_message": "CUDA out of memory"}]
+                    ]
+                },
+                "outputs": {}
+            }
+        });
+        assert_eq!(parse_history("abc", &body), JobState::Failed("CUDA out of memory".into()));
+    }
+
+    #[test]
+    fn system_stats_reads_devices() {
+        let body = json!({
+            "system": {"comfyui_version": "0.3.60"},
+            "devices": [{"name": "cuda:0 NVIDIA GeForce RTX", "vram_total": 17171480576u64, "vram_free": 9000000000u64}]
+        });
+        let s = parse_system_stats(&body).unwrap();
+        assert_eq!(s.comfyui_version.as_deref(), Some("0.3.60"));
+        assert_eq!(s.devices[0].vram_total, 17171480576);
+        assert!(parse_system_stats(&json!({})).is_err());
+    }
+
+    #[test]
+    fn client_trims_trailing_slash() {
+        let c = ComfyClient::new("http://127.0.0.1:8188/", "kiln");
+        assert_eq!(c.url("/prompt"), "http://127.0.0.1:8188/prompt");
+    }
+}
