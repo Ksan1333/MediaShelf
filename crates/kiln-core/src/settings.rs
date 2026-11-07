@@ -151,9 +151,18 @@ pub fn default_negative_presets() -> Vec<NegativePreset> {
 
 impl Settings {
     /// ComfyUI の models フォルダ。インストール先が未設定なら None。
+    /// ポータブル版の外側のフォルダ（ComfyUI_windows_portable）を選んだときは、中の ComfyUI/models を使う
     pub fn models_root(&self) -> Option<std::path::PathBuf> {
         let dir = self.comfy_dir.trim();
-        (!dir.is_empty()).then(|| std::path::Path::new(dir).join("models"))
+        if dir.is_empty() {
+            return None;
+        }
+        let dir = std::path::Path::new(dir);
+        let inner = dir.join("ComfyUI").join("models");
+        if !dir.join("models").is_dir() && inner.is_dir() {
+            return Some(inner);
+        }
+        Some(dir.join("models"))
     }
 }
 
@@ -322,5 +331,24 @@ mod tests {
             ..Default::default()
         };
         assert!(bad_gate.validate().is_err());
+    }
+    #[test]
+    fn finds_models_inside_the_portable_folder() {
+        let root = std::env::temp_dir().join(format!("kiln-models-root-{}", std::process::id()));
+        let inner = root.join("ComfyUI").join("models");
+        std::fs::create_dir_all(&inner).unwrap();
+        let s = super::Settings {
+            comfy_dir: root.display().to_string(),
+            ..Default::default()
+        };
+        // 外側のフォルダ（ComfyUI_windows_portable）を選んでも、中の ComfyUI/models を使う
+        assert_eq!(s.models_root(), Some(inner.clone()));
+        // ComfyUI フォルダそのものを選んだときは、そのまま
+        let s = super::Settings {
+            comfy_dir: root.join("ComfyUI").display().to_string(),
+            ..Default::default()
+        };
+        assert_eq!(s.models_root(), Some(inner));
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

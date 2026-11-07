@@ -73,6 +73,12 @@ pub fn split_args(s: &str) -> Vec<String> {
     out
 }
 
+/// main.py を、出力を1行ずつ書き出す設定で動かす Python のコード（`python -c` に渡す。続く引数は main.py の場所とその引数）。
+/// ComfyUI は出力を自前の仕組み（LogInterceptor）で包み直し、そのとき元の出力の「1行ずつ書き出すか」を引き継ぐ。
+/// 出力がファイルだと1行ずつにならず、8KB たまるまで書き出されないため、Kiln の画面で起動が途中で止まって見える。
+/// 先に1行ずつにしておけば、包み直したあとも1行ずつ書き出される。
+pub const LINE_BUFFERED_MAIN: &str = "import os,runpy,sys;sys.stdout.reconfigure(line_buffering=True);sys.stderr.reconfigure(line_buffering=True);sys.argv=sys.argv[1:];sys.path.insert(0,os.path.dirname(os.path.abspath(sys.argv[0])));runpy.run_path(sys.argv[0],run_name='__main__')";
+
 /// ComfyUI のフォルダから、起動に使うものを推測する。見つからなければ None。
 /// - ポータブル版: 同梱の `python_embeded/python.exe` で `ComfyUI/main.py` を直接起動する。
 ///   バッチファイル（run_nvidia_gpu.bat）は追加の引数を渡せず、ブラウザも開いてしまうため、見つからないときだけ使う
@@ -86,6 +92,8 @@ pub fn guess(comfy_dir: &Path) -> Option<LaunchPlan> {
                 program: python.display().to_string(),
                 args: vec![
                     "-s".into(),
+                    "-c".into(),
+                    LINE_BUFFERED_MAIN.into(),
                     main.display().to_string(),
                     "--windows-standalone-build".into(),
                     // Kiln から起動するときは、ブラウザで ComfyUI の画面を開かない
@@ -125,7 +133,7 @@ pub fn guess(comfy_dir: &Path) -> Option<LaunchPlan> {
             .unwrap_or_else(|| "python".into());
         return Some(LaunchPlan {
             program: python,
-            args: vec!["main.py".into()],
+            args: vec!["-c".into(), LINE_BUFFERED_MAIN.into(), "main.py".into()],
             workdir: comfy_dir.to_path_buf(),
         });
     }
@@ -296,7 +304,8 @@ mod tests {
         let p = guess(&comfy).unwrap();
         assert!(p.program.ends_with("python.exe"));
         assert!(p.args.contains(&"--disable-auto-launch".to_string()));
-        assert!(p.args[1].ends_with("main.py"));
+        assert_eq!(p.args[1], "-c");
+        assert!(p.args[3].ends_with("main.py"));
         assert_eq!(p.workdir, portable);
         let planned = plan(
             &LaunchConfig {
@@ -318,7 +327,7 @@ mod tests {
         std::fs::write(manual.join("venv").join("bin").join("python"), "").unwrap();
         let p = guess(&manual).unwrap();
         assert!(p.program.ends_with("python"));
-        assert_eq!(p.args, ["main.py"]);
+        assert_eq!(p.args, ["-c", LINE_BUFFERED_MAIN, "main.py"]);
 
         assert!(guess(&temp("empty")).is_none());
         for d in [portable, manual] {
@@ -342,7 +351,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             p.args,
-            ["main.py", "--lowvram"],
+            ["-c", LINE_BUFFERED_MAIN, "main.py", "--lowvram"],
             "推測したコマンドに引数を足す"
         );
 
