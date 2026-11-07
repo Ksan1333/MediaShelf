@@ -448,6 +448,12 @@ fn hf_has_token() -> bool {
     materials::token_of(materials::HF_TOKEN).is_some()
 }
 
+/// ComfyUI がモデルの一覧を読み直すようにする（一覧を読む前に呼ぶ）。
+#[tauri::command]
+fn refresh_model_dirs(app: AppHandle) {
+    materials::refresh_model_dirs(&app);
+}
+
 #[tauri::command]
 fn local_models(app: AppHandle) -> Result<Vec<LocalModel>, String> {
     materials::local_models(&app)
@@ -1234,6 +1240,7 @@ pub fn run() {
             hf_clear_token,
             hf_has_token,
             local_models,
+            refresh_model_dirs,
             identify_model,
             list_loras,
             export_training_data,

@@ -201,6 +201,7 @@ export default function App() {
               setXyBase(base);
               setScreen("tryout");
             }}
+            active={screen === "fire"}
           />
         </div>
         {screen === "recipes" && (

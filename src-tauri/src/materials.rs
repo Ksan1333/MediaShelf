@@ -204,6 +204,8 @@ pub fn start_download(app: AppHandle, req: DownloadRequest) -> Result<String, St
                 let msg = models::write_sidecar(&dest, &sidecar)
                     .err()
                     .map(|e| format!("付随情報を保存できませんでした: {e}"));
+                // 置いたモデルが ComfyUI の一覧にすぐ出るように
+                refresh_model_dirs(&app);
                 finish(&app, &base, "done", msg);
             }
             Err(CivitaiError::Cancelled) => finish(
@@ -359,6 +361,8 @@ pub fn hf_download(app: AppHandle, req: HfDownloadRequest) -> Result<String, Str
                 let msg = models::write_sidecar(&dest, &sidecar)
                     .err()
                     .map(|e| format!("付随情報を保存できませんでした: {e}"));
+                // 置いたモデルが ComfyUI の一覧にすぐ出るように
+                refresh_model_dirs(&app);
                 finish(&app, &base, "done", msg);
             }
             Err(HfError::Cancelled) => finish(
@@ -383,6 +387,13 @@ pub fn cancel_download(app: &AppHandle, key: &str) {
         .get(key)
     {
         flag.store(true, Ordering::SeqCst);
+    }
+}
+
+/// ComfyUI がモデルの一覧を読み直すよう、モデルのフォルダの更新日時を今にする（exFAT のドライブへの備え）。
+pub fn refresh_model_dirs(app: &AppHandle) {
+    if let Some(root) = settings(app).models_root() {
+        models::touch_model_dirs(&root);
     }
 }
 

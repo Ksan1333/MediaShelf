@@ -324,6 +324,12 @@ textarea {
   font-weight: 700;
 }
 
+.btn.small {
+  min-height: 0;
+  padding: 3px 10px;
+  font-size: 12px;
+}
+
 .btn.big {
   min-height: 52px;
   font-size: 17px;

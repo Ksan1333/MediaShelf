@@ -541,6 +541,7 @@ export const api = {
   hfClearToken: () => call<void>("hf_clear_token"),
   hfHasToken: () => call<boolean>("hf_has_token"),
   localModels: () => call<LocalModel[]>("local_models"),
+  refreshModelDirs: () => call<void>("refresh_model_dirs"),
   identifyModel: (path: string) => call<Sidecar | null>("identify_model", { path }),
   listLoras: (baseUrl: string) => call<string[]>("list_loras", { baseUrl }),
   exportTrainingData: () => call<string>("export_training_data"),

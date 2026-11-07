@@ -1,7 +1,7 @@
 // 焼成画面: 本文を書く → 品質タグとネガティブを補う → 目標枚数そろうまで焼く。
 // 本文はローカル LLM に考えてもらったり、改善案・バリエーションを出してもらったりできる。
 import { PageHeader } from "../components/PageHeader";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   api,
   BASE_MODELS,
@@ -67,9 +67,11 @@ interface Props {
   negativePresets: NegativePreset[];
   /** 「試し焼きへ」が押されたとき（今の設定を渡す） */
   onTryOut: (base: XyBase) => void;
+  /** この画面が表示されているか（表示されるたびにモデルの一覧を読み直す） */
+  active: boolean;
 }
 
-export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, incoming, negativePresets, onTryOut }: Props) {
+export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, incoming, negativePresets, onTryOut, active }: Props) {
   const [presetNames, setPresetNames] = useState<string[]>([]);
   const [characters, setCharacters] = useState<Character[]>([]);
   const extraNegative = negativePresets
@@ -266,11 +268,23 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
     }
   }
 
-  // 窯に火が入ったら、置かれている LoRA と、そのトリガー語（付随情報）を取る
-  useEffect(() => {
+  // 置かれているモデル・LoRA と、その付随情報（トリガー語・ベースモデル）を読み直す。
+  // 先に ComfyUI が一覧を読み直すようにしておく（exFAT のドライブでは、そうしないと新しいモデルが出てこない）
+  const [reloadingModels, setReloadingModels] = useState(false);
+  const refreshModels = useCallback(async () => {
     if (!connected) return;
-    api.listLoras(baseUrl).then(setAvailableLoras).catch(() => setAvailableLoras([]));
-    api
+    setReloadingModels(true);
+    await api.refreshModelDirs().catch(() => {});
+    await Promise.all([
+      api
+        .listCheckpoints(baseUrl)
+        .then((list) => {
+          setCheckpoints(list);
+          setCheckpoint((cur) => (cur && list.includes(cur) ? cur : (list[0] ?? "")));
+        })
+        .catch(() => setCheckpoints([])),
+      api.listLoras(baseUrl).then(setAvailableLoras).catch(() => setAvailableLoras([])),
+      api
       .localModels()
       .then((list) => {
         const map: Record<string, string[]> = {};
@@ -289,8 +303,15 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
         setLoraBase(lb);
         setCkptBase(cb);
       })
-      .catch(() => {});
+      .catch(() => {}),
+    ]);
+    setReloadingModels(false);
   }, [connected, baseUrl]);
+
+  // つないだとき、この画面を開いたときに読み直す（ほかの画面でモデルを入れたあとでも出るように）
+  useEffect(() => {
+    if (active) refreshModels();
+  }, [active, refreshModels]);
 
   // 設定が変わるたびに、焼成前のチェックをやり直す
   useEffect(() => {
@@ -323,18 +344,6 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
         if (b.length) setSchedulers(b);
       })
       .catch(() => {});
-  }, [connected, baseUrl]);
-
-  // 窯に火が入ったら、置かれているモデルの一覧を取る
-  useEffect(() => {
-    if (!connected) return;
-    api
-      .listCheckpoints(baseUrl)
-      .then((list) => {
-        setCheckpoints(list);
-        setCheckpoint((cur) => (cur && list.includes(cur) ? cur : (list[0] ?? "")));
-      })
-      .catch(() => setCheckpoints([]));
   }, [connected, baseUrl]);
 
   // 実行ループからの通知を受け取る
@@ -661,7 +670,18 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
           <section className="card">
             <h2>焼く</h2>
             <div className="field">
-              <label htmlFor="ckpt">モデル</label>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                <label htmlFor="ckpt">モデル</label>
+                <button
+                  type="button"
+                  className="btn small"
+                  onClick={refreshModels}
+                  disabled={!connected || reloadingModels}
+                  title="ComfyUI の models フォルダを読み直します（新しく入れたモデル・LoRA を出す）"
+                >
+                  {reloadingModels ? "読み直しています…" : "↻ モデルを読み直す"}
+                </button>
+              </div>
               {checkpoints.length > 0 ? (
                 <select id="ckpt" className="select" value={checkpoint} onChange={(e) => setCheckpoint(e.target.value)} disabled={running}>
                   {checkpoints.map((c) => (

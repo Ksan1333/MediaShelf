@@ -132,6 +132,37 @@ pub struct LocalModel {
 
 const MODEL_EXTS: [&str; 5] = ["safetensors", "ckpt", "pt", "pth", "bin"];
 
+/// モデルのフォルダ（checkpoints・loras など）の更新日時を今にする。戻り値は更新できたフォルダの数。
+///
+/// ComfyUI はフォルダの更新日時が変わったときだけファイルの一覧を読み直す。
+/// exFAT のドライブでは、ファイルを足してもフォルダの更新日時が変わらないため、ComfyUI を再起動するまで新しいモデルが出てこない。
+/// 一覧を読む前にこれを呼べば、ComfyUI が読み直す。ファイルの中身には触れない。
+pub fn touch_model_dirs(models_root: &Path) -> usize {
+    LOCAL_FOLDERS
+        .iter()
+        .map(|(_, dir)| models_root.join(dir))
+        .filter(|p| p.is_dir())
+        .filter(|p| touch_dir(p).is_ok())
+        .count()
+}
+
+fn touch_dir(dir: &Path) -> std::io::Result<()> {
+    #[cfg(windows)]
+    let f = {
+        use std::os::windows::fs::OpenOptionsExt;
+        // フォルダを開くには FILE_FLAG_BACKUP_SEMANTICS、日時を変えるには FILE_WRITE_ATTRIBUTES が要る
+        const FILE_WRITE_ATTRIBUTES: u32 = 0x0100;
+        const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+        std::fs::OpenOptions::new()
+            .access_mode(FILE_WRITE_ATTRIBUTES)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+            .open(dir)?
+    };
+    #[cfg(not(windows))]
+    let f = std::fs::File::open(dir)?;
+    f.set_modified(std::time::SystemTime::now())
+}
+
 /// `models_root` 以下の手持ちのモデルを種類ごとに集める（サブフォルダも含む）。
 pub fn scan_models(models_root: &Path) -> Vec<LocalModel> {
     let mut out = Vec::new();
@@ -179,6 +210,32 @@ pub fn scan_models(models_root: &Path) -> Vec<LocalModel> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn touches_model_folders() {
+        let root = std::env::temp_dir().join(format!("kiln-touch-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("checkpoints")).unwrap();
+        std::fs::create_dir_all(root.join("loras")).unwrap();
+        let old = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+        super::touch_dir(&root.join("checkpoints")).unwrap();
+        // いったん古い日時にしてから、今に戻るかを見る
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            let f = std::fs::OpenOptions::new()
+                .access_mode(0x0100)
+                .custom_flags(0x0200_0000)
+                .open(root.join("checkpoints"))
+                .unwrap();
+            f.set_modified(old).unwrap();
+        }
+        #[cfg(not(windows))]
+        std::fs::File::open(root.join("checkpoints")).unwrap().set_modified(old).unwrap();
+        assert_eq!(super::touch_model_dirs(&root), 2, "あるフォルダだけ");
+        let m = std::fs::metadata(root.join("checkpoints")).unwrap().modified().unwrap();
+        assert!(m > old + std::time::Duration::from_secs(60));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn resolves_names_written_with_either_separator() {
         use super::resolve_name;
