@@ -1,7 +1,17 @@
-// 焼成画面（P0）: 本文を書く → 品質タグとネガティブを補う → ComfyUI で1枚焼く。
-// ローカルLLMによる本文づくり・自動設定・目標枚数モードは P1 以降で追加する。
+// 焼成画面: 本文を書く → 品質タグとネガティブを補う → 目標枚数そろうまで焼く。
+// ローカルLLMによる本文づくりとモデル・設定の自動選択は次の段階で追加する。
 import { useEffect, useState } from "react";
-import { api, randomSeed, type BaseModel, type Composed, type FiredImage, type Orientation } from "../lib/api";
+import {
+  api,
+  fileUrl,
+  onEvent,
+  VERDICT_LABEL,
+  type BaseModel,
+  type Composed,
+  type GatePreset,
+  type Orientation,
+  type RunUpdate,
+} from "../lib/api";
 import { Fuse, Pot, type PotState } from "../components/kiln";
 
 const BASE_MODELS: { value: BaseModel; label: string }[] = [
@@ -18,68 +28,120 @@ const ORIENTATIONS: { value: Orientation; label: string }[] = [
   { value: "square", label: "正方形" },
 ];
 
+const GATES: { value: GatePreset; label: string }[] = [
+  { value: "strict", label: "厳しめ" },
+  { value: "standard", label: "標準" },
+  { value: "lenient", label: "ゆるめ" },
+];
+
+const PHASE_TEXT: Record<RunUpdate["phase"], string> = {
+  firing: "焼成中",
+  paused: "冷却待ち",
+  done: "焼き上がりがそろいました",
+  gave_up: "試行の上限に達しました",
+  cancelled: "中止しました",
+  error: "止まりました",
+};
+
 interface Props {
   baseUrl: string;
+  connected: boolean;
 }
 
-export function FireScreen({ baseUrl }: Props) {
+export function FireScreen({ baseUrl, connected }: Props) {
   const [body, setBody] = useState("1girl, holding umbrella, train station, night, rain, reflections, cinematic lighting");
   const [baseModel, setBaseModel] = useState<BaseModel>("illustrious");
   const [orientation, setOrientation] = useState<Orientation>("portrait");
+  const [checkpoints, setCheckpoints] = useState<string[]>([]);
   const [checkpoint, setCheckpoint] = useState("");
   const [steps, setSteps] = useState(28);
   const [cfg, setCfg] = useState(5.5);
+  const [target, setTarget] = useState(4);
+  const [maxAttempts, setMaxAttempts] = useState(20);
+  const [gate, setGate] = useState<GatePreset>("standard");
   const [composed, setComposed] = useState<Composed | null>(null);
   const [size, setSize] = useState<[number, number]>([832, 1216]);
-  const [firing, setFiring] = useState(false);
-  const [result, setResult] = useState<FiredImage | null>(null);
-  const [history, setHistory] = useState<PotState[]>([]);
+  const [running, setRunning] = useState(false);
+  const [update, setUpdate] = useState<RunUpdate | null>(null);
+  const [pots, setPots] = useState<PotState[]>([]);
+  const [latest, setLatest] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   // 本文やモデルが変わったら、補完結果と推奨解像度を更新する
   useEffect(() => {
     let alive = true;
-    api
-      .composePrompt(body, baseModel)
-      .then((c) => alive && setComposed(c))
-      .catch(() => alive && setComposed(null));
-    api
-      .recommendedSize(baseModel, orientation)
-      .then((s) => alive && setSize(s))
-      .catch(() => {});
+    api.composePrompt(body, baseModel).then((c) => alive && setComposed(c)).catch(() => alive && setComposed(null));
+    api.recommendedSize(baseModel, orientation).then((s) => alive && setSize(s)).catch(() => {});
     return () => {
       alive = false;
     };
   }, [body, baseModel, orientation]);
 
-  async function fire() {
+  // 窯に火が入ったら、置かれているモデルの一覧を取る
+  useEffect(() => {
+    if (!connected) return;
+    api
+      .listCheckpoints(baseUrl)
+      .then((list) => {
+        setCheckpoints(list);
+        setCheckpoint((cur) => (cur && list.includes(cur) ? cur : (list[0] ?? "")));
+      })
+      .catch(() => setCheckpoints([]));
+  }, [connected, baseUrl]);
+
+  // 実行ループからの通知を受け取る
+  useEffect(() => {
+    api.isRunning().then(setRunning).catch(() => {});
+    return onEvent<RunUpdate>("run-update", (u) => {
+      setUpdate(u);
+      if (u.last) {
+        setPots((p) => [...p, u.last!.verdict]);
+        if (u.last.verdict === "fired") setLatest(fileUrl(u.last.path));
+      } else if (u.phase === "firing" && u.message) {
+        setPots((p) => [...p, "cracked"]); // 生成自体の失敗
+      }
+      const finished = !["firing", "paused"].includes(u.phase);
+      setRunning(!finished);
+      if (u.phase === "error") setError(u.message);
+    });
+  }, []);
+
+  async function start() {
     if (!composed) return;
-    setFiring(true);
     setError(null);
+    setPots([]);
+    setLatest(null);
+    setUpdate(null);
     try {
-      const img = await api.fireOnce(baseUrl, {
-        positive: composed.positive,
-        negative: composed.negative,
-        seed: randomSeed(),
-        steps,
-        cfg,
-        sampler_name: "euler_ancestral",
-        scheduler: "normal",
-        width: size[0],
-        height: size[1],
-        checkpoint: checkpoint.trim() || null,
-        filename_prefix: "kiln",
+      await api.startRun({
+        baseUrl,
+        params: {
+          positive: composed.positive,
+          negative: composed.negative,
+          seed: 0,
+          steps,
+          cfg,
+          sampler_name: "euler_ancestral",
+          scheduler: "normal",
+          width: size[0],
+          height: size[1],
+          checkpoint: checkpoint.trim() || null,
+          filename_prefix: "kiln",
+        },
+        target,
+        maxAttempts,
+        gate,
+        keyTags: [],
+        thermal: null,
       });
-      setResult(img);
-      // P0 では品質ゲートを通さないため、取得できた画像は「焼き上がり」として並べる
-      setHistory((h) => [...h, "fired"]);
+      setRunning(true);
     } catch (e) {
       setError(String(e));
-      setHistory((h) => [...h, "cracked"]);
-    } finally {
-      setFiring(false);
     }
   }
+
+  const fired = update?.fired ?? 0;
+  const rejected = (update?.cracked ?? 0) + (update?.bisque ?? 0);
 
   return (
     <>
@@ -90,7 +152,7 @@ export function FireScreen({ baseUrl }: Props) {
             <label htmlFor="body" style={{ fontWeight: 700 }}>
               何を焼きますか？
             </label>
-            <textarea id="body" className="textarea" rows={3} value={body} onChange={(e) => setBody(e.target.value)} />
+            <textarea id="body" className="textarea" rows={3} value={body} onChange={(e) => setBody(e.target.value)} disabled={running} />
             <p className="muted" style={{ margin: 0 }}>
               今はタグを直接書きます。日本語の依頼からローカルLLMで本文を作る機能は次の段階で入ります。
             </p>
@@ -102,9 +164,7 @@ export function FireScreen({ baseUrl }: Props) {
               <>
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
                   <span className="muted">ポジティブ</span>
-                  {composed.added_quality.length > 0 && (
-                    <span className="chip accent">自動追加: 品質タグ {composed.added_quality.length}</span>
-                  )}
+                  {composed.added_quality.length > 0 && <span className="chip accent">自動追加: 品質タグ {composed.added_quality.length}</span>}
                 </div>
                 <p className="code">
                   {composed.added_quality.length > 0 && <span className="added">{composed.added_quality.join(", ")}, </span>}
@@ -127,13 +187,10 @@ export function FireScreen({ baseUrl }: Props) {
             )}
           </section>
 
-          {result && (
+          {latest && (
             <section className="card">
-              <h2>窯出し</h2>
-              <img className="result-img" src={result.dataUrl} alt="焼き上がった画像" />
-              <p className="muted" style={{ margin: 0 }}>
-                シード {result.summary?.seed ?? "不明"}・{result.summary?.width}×{result.summary?.height}・保存先 {result.path}
-              </p>
+              <h2>最新の焼き上がり</h2>
+              <img className="result-img" src={latest} alt="最新の焼き上がり" />
             </section>
           )}
         </div>
@@ -144,7 +201,7 @@ export function FireScreen({ baseUrl }: Props) {
             <div className="grid-2">
               <div className="field">
                 <label htmlFor="base">ベースモデル</label>
-                <select id="base" className="select" value={baseModel} onChange={(e) => setBaseModel(e.target.value as BaseModel)}>
+                <select id="base" className="select" value={baseModel} onChange={(e) => setBaseModel(e.target.value as BaseModel)} disabled={running}>
                   {BASE_MODELS.map((b) => (
                     <option key={b.value} value={b.value}>
                       {b.label}
@@ -154,7 +211,7 @@ export function FireScreen({ baseUrl }: Props) {
               </div>
               <div className="field">
                 <label htmlFor="orient">構図</label>
-                <select id="orient" className="select" value={orientation} onChange={(e) => setOrientation(e.target.value as Orientation)}>
+                <select id="orient" className="select" value={orientation} onChange={(e) => setOrientation(e.target.value as Orientation)} disabled={running}>
                   {ORIENTATIONS.map((o) => (
                     <option key={o.value} value={o.value}>
                       {o.label}
@@ -164,40 +221,109 @@ export function FireScreen({ baseUrl }: Props) {
               </div>
             </div>
             <div className="field">
-              <label htmlFor="ckpt">モデルのファイル名（空ならワークフローの既定）</label>
-              <input id="ckpt" className="input" value={checkpoint} placeholder="例: anime-xl-v3.safetensors" onChange={(e) => setCheckpoint(e.target.value)} />
+              <label htmlFor="ckpt">モデル</label>
+              {checkpoints.length > 0 ? (
+                <select id="ckpt" className="select" value={checkpoint} onChange={(e) => setCheckpoint(e.target.value)} disabled={running}>
+                  {checkpoints.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input id="ckpt" className="input" value={checkpoint} placeholder="例: anime-xl-v3.safetensors" onChange={(e) => setCheckpoint(e.target.value)} disabled={running} />
+              )}
             </div>
             <div className="grid-2">
               <div className="field">
                 <label htmlFor="steps">ステップ数</label>
-                <input id="steps" className="input" type="number" min={1} max={150} value={steps} onChange={(e) => setSteps(Number(e.target.value))} />
+                <input id="steps" className="input" type="number" min={1} max={150} value={steps} onChange={(e) => setSteps(Number(e.target.value))} disabled={running} />
               </div>
               <div className="field">
                 <label htmlFor="cfg">CFG</label>
-                <input id="cfg" className="input" type="number" min={1} max={20} step={0.5} value={cfg} onChange={(e) => setCfg(Number(e.target.value))} />
+                <input id="cfg" className="input" type="number" min={1} max={20} step={0.5} value={cfg} onChange={(e) => setCfg(Number(e.target.value))} disabled={running} />
               </div>
             </div>
             <p className="muted" style={{ margin: 0 }}>
               解像度 {size[0]} × {size[1]}（ベースモデルと構図から自動）
             </p>
-            <button type="button" className="btn primary big flame-btn" onClick={fire} disabled={firing || !composed}>
-              {firing ? "焼成中…" : "火を入れる（生成開始）"}
-            </button>
-            {error && <p className="error" role="alert">{error}</p>}
           </section>
 
           <section className="card">
-            <h2>{firing ? "焼成中" : "窯の中"}</h2>
-            {firing && <Fuse value={null} max={1} label="焼成の進み具合" />}
+            <h2>目標枚数</h2>
+            <div className="grid-2">
+              <div className="field">
+                <label htmlFor="target">焼き上がりの枚数</label>
+                <input
+                  id="target"
+                  className="input"
+                  type="number"
+                  min={1}
+                  max={500}
+                  value={target}
+                  onChange={(e) => {
+                    const n = Math.max(1, Number(e.target.value));
+                    setTarget(n);
+                    setMaxAttempts(n * 5);
+                  }}
+                  disabled={running}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="max">試行の上限</label>
+                <input id="max" className="input" type="number" min={target} value={maxAttempts} onChange={(e) => setMaxAttempts(Number(e.target.value))} disabled={running} />
+              </div>
+            </div>
+            <div className="field">
+              <span style={{ fontSize: 13, color: "var(--sub)" }}>品質ゲート</span>
+              <div role="group" aria-label="品質ゲートの厳しさ" className="segmented">
+                {GATES.map((g) => (
+                  <button key={g.value} type="button" aria-pressed={gate === g.value} onClick={() => setGate(g.value)} disabled={running}>
+                    {g.label}
+                  </button>
+                ))}
+              </div>
+              <span className="muted">今の判定は「真っ黒・単色の画像」の除外のみ。タグ判定と破綻判定は次の段階で入ります。</span>
+            </div>
+            {running ? (
+              <button type="button" className="btn big" onClick={() => api.cancelRun(baseUrl)}>
+                火を止める（中止）
+              </button>
+            ) : (
+              <button type="button" className="btn primary big flame-btn" onClick={start} disabled={!composed || !connected}>
+                火を入れる（生成開始）
+              </button>
+            )}
+            {!connected && <span className="muted">ComfyUI に接続すると焼成できます。</span>}
+            {error && (
+              <p className="error" role="alert">
+                {error}
+              </p>
+            )}
+          </section>
+
+          <section className="card">
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
+              <h2>{update ? PHASE_TEXT[update.phase] : "窯の中"}</h2>
+              {update && (
+                <span style={{ fontSize: 22, fontWeight: 700 }}>
+                  {fired} <span className="muted">/ {update.target}枚</span>
+                </span>
+              )}
+            </div>
+            {update && <Fuse value={fired} max={update.target} label="焼き上がりの枚数（導火線）" />}
             <div style={{ display: "flex", flexWrap: "wrap", gap: 6, minHeight: 34 }}>
-              {history.map((s, i) => (
+              {pots.map((s, i) => (
                 <Pot key={i} state={s} />
               ))}
-              {firing && <Pot state="firing" />}
+              {running && update?.phase === "firing" && <Pot state="firing" />}
             </div>
             <p className="muted" style={{ margin: 0 }}>
-              {history.length === 0 && !firing ? "まだ何も焼いていません。" : `試行 ${history.length + (firing ? 1 : 0)}回`}
+              {update
+                ? `試行 ${fired + rejected} / 上限 ${update.maxAttempts}・棄却 ${rejected}（${VERDICT_LABEL.cracked} ${update.cracked}、${VERDICT_LABEL.bisque} ${update.bisque}）`
+                : "まだ何も焼いていません。"}
             </p>
+            {update?.phase === "paused" && update.message && <p className="muted" style={{ margin: 0, color: "var(--warn)" }}>{update.message}</p>}
           </section>
         </div>
       </div>

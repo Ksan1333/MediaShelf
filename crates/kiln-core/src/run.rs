@@ -116,6 +116,7 @@ fn reason_key(r: &Reason) -> &'static str {
         Reason::PartCheck { .. } => "部位チェック不合格",
         Reason::KeyTagMissing { .. } => "重要タグの欠落",
         Reason::LowMatch { .. } => "タグ一致率不足",
+        Reason::Failed { .. } => "生成の失敗",
     }
 }
 

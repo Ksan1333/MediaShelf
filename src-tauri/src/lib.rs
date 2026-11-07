@@ -1,22 +1,45 @@
 //! Kiln のアプリ本体。画面（React）から呼ばれるコマンドを定義する。
-//! 処理の中身は `kiln-core` にあり、ここでは受け渡しだけを行う。
+//! 処理の中身は `kiln-core` にあり、ここでは受け渡しと実行の管理だけを行う。
 
-use std::time::Duration;
+mod gpu;
+mod runner;
 
-use base64::Engine;
+use std::{
+    path::PathBuf,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+};
+
 use kiln_core::{
     comfy::{ComfyClient, SystemStats},
-    metadata::{self, Summary},
     prompt::{self, BaseModel, Composed, Orientation},
-    workflow::{GenParams, Workflow},
+    store::{Counts, ImageFilter, ImageRecord, Store},
 };
-use serde::{Deserialize, Serialize};
-use tauri::Manager;
+use tauri::{AppHandle, Manager, State};
+
+use gpu::{GpuMonitor, GpuReading};
+use runner::RunRequest;
+
+pub struct AppState {
+    pub store: Mutex<Store>,
+    pub gpu: Mutex<GpuMonitor>,
+    pub cancel: Arc<AtomicBool>,
+    pub running: AtomicBool,
+    pub images_dir: PathBuf,
+}
 
 /// ComfyUI に接続できるか確認し、GPU の情報を返す。
 #[tauri::command]
 async fn comfy_status(base_url: String) -> Result<SystemStats, String> {
     ComfyClient::new(base_url, "kiln").system_stats().await.map_err(|e| e.to_string())
+}
+
+/// ComfyUI に置かれているチェックポイントの一覧。
+#[tauri::command]
+async fn list_checkpoints(base_url: String) -> Result<Vec<String>, String> {
+    ComfyClient::new(base_url, "kiln").list_checkpoints().await.map_err(|e| e.to_string())
 }
 
 /// 本文に品質タグとネガティブプロンプトを補う。
@@ -31,66 +54,86 @@ fn recommended_size(base_model: BaseModel, orientation: Orientation) -> (u32, u3
     base_model.resolution(orientation)
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct FireRequest {
-    base_url: String,
-    params: GenParams,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct FiredImage {
-    prompt_id: String,
-    path: String,
-    data_url: String,
-    summary: Option<Summary>,
-}
-
-/// 1枚焼く: 投入 → 完了待ち → 画像取得 → 保存 → メタデータ読み取り。
+/// 目標枚数モードで焼成を始める。
 #[tauri::command]
-async fn fire_once(app: tauri::AppHandle, req: FireRequest) -> Result<FiredImage, String> {
-    let client = ComfyClient::new(&req.base_url, "kiln");
-    let graph = Workflow::default_txt2img().apply(&req.params);
-    let prompt_id = client.queue_prompt(&graph).await.map_err(|e| e.to_string())?;
-    let images = client
-        .wait_for_images(&prompt_id, Duration::from_millis(800), Duration::from_secs(900))
-        .await
-        .map_err(|e| e.to_string())?;
-    let first = &images[0];
-    let bytes = client.fetch_image(first).await.map_err(|e| e.to_string())?;
-
-    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("fired");
-    std::fs::create_dir_all(&dir).map_err(|e| format!("保存先を作れません: {e}"))?;
-    let path = dir.join(&first.filename);
-    std::fs::write(&path, &bytes).map_err(|e| format!("画像を保存できません: {e}"))?;
-
-    let summary = metadata::extract(&bytes)
-        .ok()
-        .and_then(|m| m.comfy_prompt)
-        .and_then(|p| metadata::summarize_comfy(&p));
-    let data_url =
-        format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(&bytes));
-
-    Ok(FiredImage { prompt_id, path: path.display().to_string(), data_url, summary })
+fn start_run(app: AppHandle, req: RunRequest) -> Result<i64, String> {
+    runner::start(app, req)
 }
 
-/// 実行中の生成を中断する。
+/// 焼成を中止する。実行中の1枚も中断する。
 #[tauri::command]
-async fn comfy_interrupt(base_url: String) -> Result<(), String> {
-    ComfyClient::new(base_url, "kiln").interrupt().await.map_err(|e| e.to_string())
+async fn cancel_run(state: State<'_, AppState>, base_url: String) -> Result<(), String> {
+    state.cancel.store(true, Ordering::SeqCst);
+    let _ = ComfyClient::new(base_url, "kiln").interrupt().await;
+    Ok(())
+}
+
+#[tauri::command]
+fn is_running(state: State<'_, AppState>) -> bool {
+    state.running.load(Ordering::SeqCst)
+}
+
+#[tauri::command]
+fn list_images(state: State<'_, AppState>, filter: ImageFilter, limit: u32, offset: u32) -> Result<Vec<ImageRecord>, String> {
+    state.store.lock().unwrap().list_images(filter, limit.min(500), offset).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn image_counts(state: State<'_, AppState>) -> Result<Counts, String> {
+    state.store.lock().unwrap().counts().map_err(|e| e.to_string())
+}
+
+/// 判定を手動で直す（誤判定の訂正）。
+#[tauri::command]
+fn set_image_verdict(state: State<'_, AppState>, id: i64, verdict: String) -> Result<bool, String> {
+    if !["fired", "cracked", "bisque"].contains(&verdict.as_str()) {
+        return Err("判定の値が正しくありません".into());
+    }
+    state.store.lock().unwrap().set_verdict(id, &verdict).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn set_image_rating(state: State<'_, AppState>, id: i64, rating: u8) -> Result<bool, String> {
+    state.store.lock().unwrap().set_rating(id, rating).map_err(|e| e.to_string())
+}
+
+/// GPU の現在値。NVIDIA 以外や取得できない環境では null。
+#[tauri::command]
+fn gpu_status(state: State<'_, AppState>) -> Option<GpuReading> {
+    state.gpu.lock().unwrap().read()
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            let data_dir = app.path().app_data_dir()?;
+            let images_dir = data_dir.join("images");
+            std::fs::create_dir_all(&images_dir)?;
+            let store = Store::open(&data_dir.join("kiln.db"))?;
+            app.manage(AppState {
+                store: Mutex::new(store),
+                gpu: Mutex::new(GpuMonitor::new()),
+                cancel: Arc::new(AtomicBool::new(false)),
+                running: AtomicBool::new(false),
+                images_dir,
+            });
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             comfy_status,
+            list_checkpoints,
             compose_prompt,
             recommended_size,
-            fire_once,
-            comfy_interrupt
+            start_run,
+            cancel_run,
+            is_running,
+            list_images,
+            image_counts,
+            set_image_verdict,
+            set_image_rating,
+            gpu_status
         ])
         .run(tauri::generate_context!())
         .expect("Kiln の起動に失敗しました");

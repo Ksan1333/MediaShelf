@@ -55,6 +55,8 @@ pub enum Reason {
     PartCheck { detail: String },
     KeyTagMissing { tag: String },
     LowMatch { rate: f32, min: f32 },
+    /// ComfyUI での生成自体が失敗した（メモリ不足など）
+    Failed { detail: String },
 }
 
 impl Reason {
@@ -67,6 +69,7 @@ impl Reason {
             Reason::LowMatch { rate, min } => {
                 format!("タグ一致率 {:.0}%（基準 {:.0}%）", rate * 100.0, min * 100.0)
             }
+            Reason::Failed { detail } => format!("生成に失敗: {detail}"),
         }
     }
 }
@@ -111,18 +114,58 @@ pub fn tag_match_rate(prompt: &str, detected: &[(String, f32)], confidence: f32)
     Some(hit as f32 / wanted.len() as f32)
 }
 
-/// 画素（RGB または RGBA）の輝度の標準偏差。
+/// 画素の輝度の標準偏差。`channels` は 1（グレー）、2（グレー+α）、3（RGB）、4（RGBA）。
 pub fn luminance_std(pixels: &[u8], channels: usize) -> f32 {
-    if channels < 3 || pixels.len() < channels {
+    if channels == 0 || pixels.len() < channels {
         return 0.0;
     }
     let lum: Vec<f32> = pixels
         .chunks_exact(channels)
-        .map(|p| 0.299 * p[0] as f32 + 0.587 * p[1] as f32 + 0.114 * p[2] as f32)
+        .map(|p| {
+            if channels >= 3 {
+                0.299 * p[0] as f32 + 0.587 * p[1] as f32 + 0.114 * p[2] as f32
+            } else {
+                p[0] as f32
+            }
+        })
         .collect();
     let n = lum.len() as f32;
     let mean = lum.iter().sum::<f32>() / n;
     (lum.iter().map(|l| (l - mean).powi(2)).sum::<f32>() / n).sqrt()
+}
+
+/// PNG を復号して輝度の標準偏差を求める（技術チェック用）。読めなければ None。
+pub fn png_luminance_std(bytes: &[u8]) -> Option<f32> {
+    let mut decoder = png::Decoder::new(bytes);
+    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+    let mut reader = decoder.read_info().ok()?;
+    let mut buf = vec![0; reader.output_buffer_size()];
+    let info = reader.next_frame(&mut buf).ok()?;
+    let channels = match info.color_type {
+        png::ColorType::Grayscale => 1,
+        png::ColorType::GrayscaleAlpha => 2,
+        png::ColorType::Rgb => 3,
+        png::ColorType::Rgba => 4,
+        png::ColorType::Indexed => return None, // EXPAND で RGB(A) になるため通常は来ない
+    };
+    Some(luminance_std(&buf[..info.buffer_size()], channels))
+}
+
+/// 判定結果の種類を保存用の文字列にする。
+pub fn verdict_kind(v: &Verdict) -> &'static str {
+    match v {
+        Verdict::Fired { .. } => "fired",
+        Verdict::Cracked { .. } => "cracked",
+        Verdict::Bisque { .. } => "bisque",
+    }
+}
+
+/// 判定理由を画面に出す文言の一覧にする。
+pub fn verdict_reasons(v: &Verdict) -> Vec<String> {
+    match v {
+        Verdict::Fired { .. } => Vec::new(),
+        Verdict::Cracked { reasons } | Verdict::Bisque { reasons } => reasons.iter().map(Reason::label).collect(),
+    }
 }
 
 /// 判定する。ひび割れ（破綻）を素焼き（指示不足）より優先する。
@@ -248,6 +291,32 @@ mod tests {
         assert_eq!(luminance_std(&black, 4), 0.0);
         let stripes: Vec<u8> = (0..100).flat_map(|i| if i % 2 == 0 { [0, 0, 0] } else { [255, 255, 255] }).collect();
         assert!(luminance_std(&stripes, 3) > 100.0);
+    }
+
+    fn encode_png(width: u32, height: u32, color: png::ColorType, data: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        {
+            let mut enc = png::Encoder::new(&mut out, width, height);
+            enc.set_color(color);
+            enc.set_depth(png::BitDepth::Eight);
+            enc.write_header().unwrap().write_image_data(data).unwrap();
+        }
+        out
+    }
+
+    #[test]
+    fn png_luminance_detects_black_and_textured_images() {
+        let black = encode_png(8, 8, png::ColorType::Rgb, &[0u8; 8 * 8 * 3]);
+        assert_eq!(png_luminance_std(&black), Some(0.0));
+        let checker: Vec<u8> = (0..64).map(|i| if (i / 8 + i % 8) % 2 == 0 { 0 } else { 255 }).collect();
+        let gray = encode_png(8, 8, png::ColorType::Grayscale, &checker);
+        assert!(png_luminance_std(&gray).unwrap() > 100.0);
+        assert_eq!(png_luminance_std(b"not a png"), None);
+
+        let ev = Evidence { luminance_std: png_luminance_std(&black), ..Default::default() };
+        let v = evaluate("1girl", &[], &ev, &GateConfig::default());
+        assert_eq!(verdict_kind(&v), "cracked");
+        assert_eq!(verdict_reasons(&v), vec!["真っ黒・単色に近い画像".to_string()]);
     }
 
     #[test]

@@ -124,6 +124,33 @@ pub fn parse_system_stats(body: &Value) -> Result<SystemStats, ComfyError> {
     Ok(SystemStats { comfyui_version, devices })
 }
 
+/// `/object_info/CheckpointLoaderSimple` の応答から、選べるモデル名の一覧を取り出す。
+/// 古い形式 `[[名前...]]` と新しい形式 `["COMBO", {"options": [名前...]}]` の両方に対応する。
+pub fn parse_checkpoint_list(body: &Value) -> Vec<String> {
+    let Some(spec) = body
+        .get("CheckpointLoaderSimple")
+        .and_then(|n| n.get("input"))
+        .and_then(|i| i.get("required"))
+        .and_then(|r| r.get("ckpt_name"))
+        .and_then(Value::as_array)
+    else {
+        return Vec::new();
+    };
+    let list = match spec.first() {
+        Some(Value::Array(names)) => names.clone(),
+        Some(Value::String(s)) if s == "COMBO" => spec
+            .get(1)
+            .and_then(|o| o.get("options"))
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default(),
+        _ => Vec::new(),
+    };
+    let mut names: Vec<String> = list.into_iter().filter_map(|v| v.as_str().map(str::to_string)).collect();
+    names.sort_by_key(|n| n.to_lowercase());
+    names
+}
+
 #[derive(Debug, Clone)]
 pub struct ComfyClient {
     base: String,
@@ -159,6 +186,11 @@ impl ComfyClient {
 
     pub async fn system_stats(&self) -> Result<SystemStats, ComfyError> {
         parse_system_stats(&self.get_json("/system_stats").await?)
+    }
+
+    /// ComfyUI に置かれているチェックポイントの一覧。
+    pub async fn list_checkpoints(&self) -> Result<Vec<String>, ComfyError> {
+        Ok(parse_checkpoint_list(&self.get_json("/object_info/CheckpointLoaderSimple").await?))
     }
 
     /// ワークフローを投入し、prompt_id を返す。
@@ -293,6 +325,15 @@ mod tests {
         assert_eq!(s.comfyui_version.as_deref(), Some("0.3.60"));
         assert_eq!(s.devices[0].vram_total, 17171480576);
         assert!(parse_system_stats(&json!({})).is_err());
+    }
+
+    #[test]
+    fn checkpoint_list_supports_both_formats() {
+        let old = json!({"CheckpointLoaderSimple": {"input": {"required": {"ckpt_name": [["b.safetensors", "A.safetensors"]]}}}});
+        assert_eq!(parse_checkpoint_list(&old), vec!["A.safetensors", "b.safetensors"]);
+        let new = json!({"CheckpointLoaderSimple": {"input": {"required": {"ckpt_name": ["COMBO", {"options": ["x.safetensors"]}]}}}});
+        assert_eq!(parse_checkpoint_list(&new), vec!["x.safetensors"]);
+        assert!(parse_checkpoint_list(&json!({})).is_empty());
     }
 
     #[test]

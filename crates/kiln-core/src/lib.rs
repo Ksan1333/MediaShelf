@@ -15,5 +15,6 @@ pub mod gate;
 pub mod metadata;
 pub mod prompt;
 pub mod run;
+pub mod store;
 pub mod thermal;
 pub mod workflow;
