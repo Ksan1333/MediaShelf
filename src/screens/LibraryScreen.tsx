@@ -1,4 +1,5 @@
 // レシピ帳: 保存したプロンプトの検索・作成・編集・削除と、ワイルドカードの候補の管理。
+import { PageHeader } from "../components/PageHeader";
 import { useCallback, useEffect, useState } from "react";
 import { CharactersPanel } from "../components/CharactersPanel";
 import { api, BASE_MODELS, type Character, type Recipe, type RecipeInput, type Wildcard } from "../lib/api";
@@ -14,6 +15,7 @@ const EMPTY: RecipeInput = { name: "", body: "", baseModel: "illustrious", tags:
 
 export function LibraryScreen({ onUse, onUseCharacter }: Props) {
   const [view, setView] = useState<"recipes" | "characters">("recipes");
+  const [newCharacter, setNewCharacter] = useState(0);
   const [query, setQuery] = useState("");
   const [recipes, setRecipes] = useState<Recipe[]>([]);
   const [editing, setEditing] = useState<{ id: number | null; input: RecipeInput } | null>(null);
@@ -75,31 +77,38 @@ export function LibraryScreen({ onUse, onUseCharacter }: Props) {
   if (view === "characters") {
     return (
       <>
-        <h1 className="page-title">
-          レシピ帳<small>キャラクターシート</small>
-        </h1>
+        <PageHeader
+          title="レシピ帳"
+          note="キャラクターシート"
+          actions={
+            <button type="button" className="btn primary flame-btn" onClick={() => setNewCharacter((n) => n + 1)}>
+              キャラクターを作る
+            </button>
+          }
+        />
         {tabs}
-        <CharactersPanel onUse={onUseCharacter} />
+        <CharactersPanel onUse={onUseCharacter} createNonce={newCharacter} />
       </>
     );
   }
 
   return (
     <>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-        <h1 className="page-title">
-          レシピ帳<small>保存したプロンプト</small>
-        </h1>
-        <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-          <label htmlFor="q" className="visually-hidden">
-            レシピを検索
-          </label>
-          <input id="q" className="input" type="search" placeholder="名前・本文・タグで検索" value={query} onChange={(e) => setQuery(e.target.value)} style={{ width: 260 }} />
-          <button type="button" className="btn primary flame-btn" onClick={() => setEditing({ id: null, input: EMPTY })}>
-            新規作成
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        title="レシピ帳"
+        note="保存したプロンプト"
+        actions={
+          <>
+            <label htmlFor="q" className="visually-hidden">
+              レシピを検索
+            </label>
+            <input id="q" className="input" type="search" placeholder="名前・本文・タグで検索" value={query} onChange={(e) => setQuery(e.target.value)} style={{ width: 260 }} />
+            <button type="button" className="btn primary flame-btn" onClick={() => setEditing({ id: null, input: EMPTY })}>
+              レシピを作る
+            </button>
+          </>
+        }
+      />
       {tabs}
       {error && <p className="error">{error}</p>}
 

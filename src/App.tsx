@@ -11,14 +11,14 @@ import { api, applyTheme, DEFAULT_SETTINGS, inTauri, onEvent, type DownloadUpdat
 
 type ScreenId = "fire" | "tryout" | "recipes" | "kilnout" | "materials" | "heat" | "settings";
 
-const SCREENS: { id: ScreenId; label: string; note: string; phase: string }[] = [
-  { id: "fire", label: "焼成", note: "", phase: "" },
-  { id: "tryout", label: "試し焼き", note: "", phase: "" },
-  { id: "recipes", label: "レシピ帳", note: "", phase: "" },
-  { id: "kilnout", label: "窯出し", note: "", phase: "" },
-  { id: "materials", label: "素材", note: "", phase: "" },
-  { id: "heat", label: "窯の温度", note: "", phase: "" },
-  { id: "settings", label: "設定", note: "", phase: "" },
+const SCREENS: { id: ScreenId; label: string }[] = [
+  { id: "fire", label: "焼成" },
+  { id: "tryout", label: "試し焼き" },
+  { id: "recipes", label: "レシピ帳" },
+  { id: "kilnout", label: "窯出し" },
+  { id: "materials", label: "素材" },
+  { id: "heat", label: "窯の温度" },
+  { id: "settings", label: "設定" },
 ];
 
 const HEAT_COLORS = ["#7C2D12", "#B4501C", "#F08A4B", "#FBBF24", "#FDE68A"];
@@ -120,7 +120,6 @@ export default function App() {
     return () => clearInterval(timer);
   }, []);
 
-  const current = SCREENS.find((s) => s.id === screen)!;
   // 40°C で0段、95°C で5段
   const lit = gpu ? Math.max(0, Math.min(5, Math.round(((gpu.tempC - 40) / 55) * 5))) : 0;
 
@@ -215,20 +214,6 @@ export default function App() {
         )}
         {screen === "heat" && <HeatScreen />}
         {screen === "settings" && <SettingsScreen settings={settings} onSaved={setSettings} />}
-        {current.phase && (
-          <>
-            <h1 className="page-title">
-              {current.label}
-              <small>{current.note}</small>
-            </h1>
-            <section className="card">
-              <h2>準備中</h2>
-              <p className="muted" style={{ margin: 0 }}>
-                この画面は {current.phase} で作ります。デザイン案はキャンバス「Kiln デザイン」を参照してください。
-              </p>
-            </section>
-          </>
-        )}
       </main>
     </div>
   );

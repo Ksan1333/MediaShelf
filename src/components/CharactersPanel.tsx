@@ -4,7 +4,7 @@ import { api, BASE_MODELS, type Character, type CharacterInput, type LoraSpec } 
 
 const EMPTY: CharacterInput = { name: "", baseModel: "illustrious", tags: "", loras: [], checkpoint: null, note: "" };
 
-export function CharactersPanel({ onUse }: { onUse: (c: Character) => void }) {
+export function CharactersPanel({ onUse, createNonce }: { onUse: (c: Character) => void; createNonce: number }) {
   const [list, setList] = useState<Character[]>([]);
   const [editing, setEditing] = useState<{ id: number | null; input: CharacterInput } | null>(null);
   const [loraText, setLoraText] = useState("");
@@ -14,6 +14,11 @@ export function CharactersPanel({ onUse }: { onUse: (c: Character) => void }) {
     api.listCharacters().then(setList).catch((e) => setError(String(e)));
   }, []);
   useEffect(reload, [reload]);
+  // 見出しの「キャラクターを作る」が押されたら、空の編集欄を開く
+  useEffect(() => {
+    if (createNonce > 0) edit(null, EMPTY);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [createNonce]);
 
   function edit(id: number | null, input: CharacterInput) {
     setEditing({ id, input });
@@ -58,11 +63,6 @@ export function CharactersPanel({ onUse }: { onUse: (c: Character) => void }) {
     <div className="columns">
       <div className="col-main">
         {error && <p className="error">{error}</p>}
-        <div>
-          <button type="button" className="btn primary flame-btn" onClick={() => edit(null, EMPTY)}>
-            キャラクターを作る
-          </button>
-        </div>
         {list.length === 0 ? (
           <section className="card">
             <h2>まだありません</h2>

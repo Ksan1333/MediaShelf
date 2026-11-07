@@ -1,5 +1,6 @@
 // 窯の温度画面: GPU の現在値、直近の温度の推移、停止のしきい値。
 // しきい値の変更と保存は設定画面（次の段階）で行う。今は GPU の減速温度から決めた既定値を表示する。
+import { PageHeader } from "../components/PageHeader";
 import { useEffect, useState } from "react";
 import { api, inTauri, onEvent, thermalDefaults, type GpuReading, type HeatUpdate } from "../lib/api";
 
@@ -54,9 +55,7 @@ export function HeatScreen() {
 
   return (
     <>
-      <h1 className="page-title">
-        窯の温度<small>GPU の温度と負荷</small>
-      </h1>
+      <PageHeader title="窯の温度" note="GPU の温度と負荷" />
 
       {!available ? (
         <section className="card">

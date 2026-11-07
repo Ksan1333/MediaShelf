@@ -364,7 +364,7 @@ async fn drive(app: AppHandle, mut req: RunRequest, wf: Workflow, mut run: Targe
     let positive_template = template::fill_variables(&req.params.positive, &req.variables);
     let dir: PathBuf = app
         .state::<AppState>()
-        .images_dir
+        .images_dir()
         .join(format!("run-{run_id}"));
     let emit = |u: RunUpdate| {
         let _ = app.emit("run-update", u);

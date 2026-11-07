@@ -9,6 +9,7 @@ mod materials;
 mod postproc;
 mod queue;
 mod runner;
+mod workdir;
 mod xyrun;
 
 use std::{
@@ -42,12 +43,24 @@ use tauri::{AppHandle, Manager, State};
 use gpu::{GpuMonitor, GpuReading};
 use runner::RunRequest;
 
+impl AppState {
+    pub fn work_dir(&self) -> PathBuf {
+        self.work_dir.read().unwrap().clone()
+    }
+
+    /// 焼いた画像の置き場（作業フォルダの images）
+    pub fn images_dir(&self) -> PathBuf {
+        self.work_dir().join("images")
+    }
+}
+
 pub struct AppState {
     pub store: Mutex<Store>,
     pub gpu: Mutex<GpuMonitor>,
     pub cancel: Arc<AtomicBool>,
     pub running: AtomicBool,
-    pub images_dir: PathBuf,
+    /// 作業フォルダ（画像・書き出し・バックアップの置き場の親）。設定で変えられる
+    pub work_dir: std::sync::RwLock<PathBuf>,
     pub data_dir: PathBuf,
     pub downloads: materials::Downloads,
     pub comfy: comfyproc::ComfyProcess,
@@ -213,14 +226,12 @@ fn get_settings(state: State<'_, AppState>) -> Result<Settings, String> {
 }
 
 #[tauri::command]
-fn save_settings(state: State<'_, AppState>, settings: Settings) -> Result<(), String> {
+fn save_settings(state: State<'_, AppState>, mut settings: Settings) -> Result<(), String> {
     settings.validate()?;
-    state
-        .store
-        .lock()
-        .unwrap()
-        .save_settings(&settings)
-        .map_err(|e| e.to_string())
+    let store = state.store.lock().unwrap();
+    // 作業フォルダは画像を移す処理（set_work_dir）でだけ変える。画面の古い値で上書きしない
+    settings.work_dir = store.settings().map_err(|e| e.to_string())?.work_dir;
+    store.save_settings(&settings).map_err(|e| e.to_string())
 }
 
 // ---- レシピ帳 ----
@@ -392,7 +403,7 @@ async fn list_loras(base_url: String) -> Result<Vec<String>, String> {
 /// 判定の記録を CSV で書き出す（破綻判定を学習させるためのデータ）。書き出したファイルのパスを返す。
 #[tauri::command]
 fn export_training_data(state: State<'_, AppState>) -> Result<String, String> {
-    let dir = state.data_dir.join("exports");
+    let dir = state.work_dir().join("exports");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let path = dir.join(format!("kiln-training-{}.csv", runner::now_secs()));
     let n = state
@@ -738,7 +749,7 @@ fn delete_xy(state: State<'_, AppState>, id: i64) -> Result<bool, String> {
         .delete_xy(id)
         .map_err(|e| e.to_string())?;
     // 画像はアプリのデータフォルダの中の、この試し焼き専用のフォルダだけを消す
-    let dir = state.images_dir.join(format!("xy-{id}"));
+    let dir = state.images_dir().join(format!("xy-{id}"));
     if dir.is_dir() {
         std::fs::remove_dir_all(&dir).map_err(|e| format!("画像を消せません: {e}"))?;
     }
@@ -804,7 +815,7 @@ fn backup_root(state: &AppState) -> Result<PathBuf, String> {
         .map_err(|e| e.to_string())?
         .backup_dir;
     Ok(if dir.trim().is_empty() {
-        kiln_core::backup::default_root(&state.data_dir)
+        kiln_core::backup::default_root(&state.work_dir())
     } else {
         PathBuf::from(dir.trim())
     })
@@ -845,7 +856,7 @@ async fn backup_create(
         let store = state.store.lock().unwrap();
         kiln_core::backup::create(
             &store,
-            &state.images_dir,
+            &state.images_dir(),
             &root,
             include_images,
             runner::now_secs(),
@@ -875,7 +886,7 @@ async fn backup_restore(
             let mut store = state.store.lock().unwrap();
             kiln_core::backup::restore(
                 &mut store,
-                &state.images_dir,
+                &state.images_dir(),
                 &root,
                 std::path::Path::new(&dir),
                 runner::now_secs(),
@@ -1045,24 +1056,48 @@ async fn run_doctor(app: AppHandle) -> Vec<doctor::Check> {
     doctor::run(&app).await
 }
 
+/// 作業フォルダ（今の場所と、アプリのデータフォルダの既定の場所）。
+#[tauri::command]
+fn work_dir_info(state: State<'_, AppState>) -> (String, String) {
+    (
+        state.work_dir().display().to_string(),
+        state.data_dir.display().to_string(),
+    )
+}
+
+/// 作業フォルダを変える。`move_images` なら、これまでの画像も移して記録の場所を付け替える。
+#[tauri::command]
+async fn set_work_dir(
+    app: AppHandle,
+    path: String,
+    move_images: bool,
+) -> Result<workdir::Changed, String> {
+    tauri::async_runtime::spawn_blocking(move || workdir::change(&app, &path, move_images))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
-            let images_dir = data_dir.join("images");
-            std::fs::create_dir_all(&images_dir)?;
             let store = Store::open(&data_dir.join("kiln.db"))?;
             let _ = store.close_stale_xy();
             let _ = store.close_stale_queue();
             let settings = store.settings().unwrap_or_default();
+            // 作業フォルダ（設定が空か、使えなければアプリのデータフォルダ）
+            let work_dir = workdir::resolve(&settings.work_dir, &data_dir);
+            std::fs::create_dir_all(work_dir.join("images"))?;
+            workdir::allow_assets(app.handle(), &work_dir);
             app.manage(AppState {
                 store: Mutex::new(store),
                 gpu: Mutex::new(GpuMonitor::new()),
                 cancel: Arc::new(AtomicBool::new(false)),
                 running: AtomicBool::new(false),
-                images_dir,
+                work_dir: std::sync::RwLock::new(work_dir),
                 data_dir,
                 downloads: materials::Downloads::new(),
                 comfy: comfyproc::ComfyProcess::new(),
@@ -1162,7 +1197,9 @@ pub fn run() {
             save_character,
             delete_character,
             prepend_tags,
-            run_doctor
+            run_doctor,
+            work_dir_info,
+            set_work_dir
         ])
         .build(tauri::generate_context!())
         .expect("Kiln の起動に失敗しました")

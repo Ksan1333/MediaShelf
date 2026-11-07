@@ -147,6 +147,7 @@ export interface Settings {
   launch: LaunchConfig;
   vision_model: string;
   backup_dir: string;
+  work_dir: string;
   negative_presets: NegativePreset[];
 }
 
@@ -530,6 +531,9 @@ export const api = {
   moveQueued: (id: number, up: boolean) => call<boolean>("move_queued", { id, up }),
   clearFinishedQueue: () => call<number>("clear_finished_queue"),
   setQueuePaused: (paused: boolean) => call<void>("set_queue_paused", { paused }),
+  workDirInfo: () => call<[string, string]>("work_dir_info"),
+  setWorkDir: (path: string, moveImages: boolean) =>
+    call<{ workDir: string; moved: number; left: number; pathsRebased: number }>("set_work_dir", { path, moveImages }),
   runDoctor: () => call<DoctorCheck[]>("run_doctor"),
   diskUsage: () => call<DiskUsage>("disk_usage"),
   cleanRejected: (days: number, apply: boolean) =>
@@ -565,6 +569,7 @@ export const DEFAULT_SETTINGS: Settings = {
   launch: { command: "", args: "", workdir: "", auto_start: false, stop_on_exit: true },
   vision_model: "",
   backup_dir: "",
+  work_dir: "",
   // kiln-core の default_negative_presets と同じ
   negative_presets: [
     { name: "文字・透かしを避ける", tags: "text, watermark, signature, logo, username, artist name" },

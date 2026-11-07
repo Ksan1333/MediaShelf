@@ -102,6 +102,8 @@ pub struct Settings {
     pub backup_dir: String,
     /// 焼成画面で選んで足せる、ネガティブのまとまり
     pub negative_presets: Vec<NegativePreset>,
+    /// 作業フォルダ（画像・書き出し・バックアップの置き場）。空ならアプリのデータフォルダ
+    pub work_dir: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -180,6 +182,7 @@ impl Default for Settings {
             vision_model: String::new(),
             backup_dir: String::new(),
             negative_presets: default_negative_presets(),
+            work_dir: String::new(),
         }
     }
 }

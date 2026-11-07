@@ -60,19 +60,19 @@ pub async fn run(app: &AppHandle) -> Vec<Check> {
     let mut out = Vec::new();
 
     // 保存先
-    let probe = state.images_dir.join(".kiln-write-test");
+    let probe = state.images_dir().join(".kiln-write-test");
     out.push(
         match std::fs::write(&probe, b"ok").and_then(|_| std::fs::remove_file(&probe)) {
             Ok(()) => check(
                 "画像の保存先",
                 Level::Ok,
-                state.images_dir.display().to_string(),
+                state.images_dir().display().to_string(),
                 "",
             ),
             Err(e) => check(
                 "画像の保存先",
                 Level::Ng,
-                format!("{} に書き込めません: {e}", state.images_dir.display()),
+                format!("{} に書き込めません: {e}", state.images_dir().display()),
                 "ウイルス対策ソフトや、フォルダのアクセス許可を確認してください",
             ),
         },

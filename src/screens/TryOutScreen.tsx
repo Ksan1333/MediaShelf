@@ -1,5 +1,6 @@
 // 試し焼き画面（X/Y 比較）: 焼成画面の設定を土台に、1〜2 個の設定を変えながら総当たりで焼いて並べる。
 // 軸以外の設定（シードを含む）はすべてのマスで同じにするので、違いは軸の値だけから生まれる。
+import { PageHeader } from "../components/PageHeader";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   api,
@@ -302,9 +303,7 @@ export function TryOutScreen({ baseUrl, connected, base, onSend, onOpenFire }: P
 
   return (
     <>
-      <h1 className="page-title">
-        試し焼き<small>設定を変えて見比べる</small>
-      </h1>
+      <PageHeader title="試し焼き" note="設定を変えて見比べる" />
       {error && (
         <p className="error" role="alert">
           {error}

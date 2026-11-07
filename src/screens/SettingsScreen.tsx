@@ -1,7 +1,10 @@
 // 設定画面: 接続先（ComfyUI・LLM）、表示、焼成の既定値、品質ゲート、窯の温度のしきい値。
+import { PageHeader } from "../components/PageHeader";
 import { useEffect, useState } from "react";
 import { BackupPanel } from "../components/BackupPanel";
 import { DoctorPanel } from "../components/DoctorPanel";
+import { PathField } from "../components/PathField";
+import { WorkDirPanel } from "../components/WorkDirPanel";
 import { DiskPanel } from "../components/DiskPanel";
 import { ComfyProcessPanel } from "../components/ComfyProcessPanel";
 import { api, applyTheme, thermalDefaults, type CrackStatus, type WorkflowInfo, type LlmProvider, type Settings, type Theme, type ThermalConfig } from "../lib/api";
@@ -187,23 +190,31 @@ export function SettingsScreen({ settings, onSaved }: Props) {
 
   return (
     <>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-        <h1 className="page-title">設定</h1>
-        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-          {message && (
-            <span role="status" style={{ color: message.ok ? "var(--good)" : "var(--bad)", fontSize: 14 }}>
-              {message.text}
-            </span>
-          )}
-          <button type="button" className="btn primary flame-btn" onClick={save}>
-            保存
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        title="設定"
+        note="接続・判定・保存先"
+        actions={
+          <>
+            {message && (
+              <span role="status" style={{ color: message.ok ? "var(--good)" : "var(--bad)", fontSize: 14 }}>
+                {message.text}
+              </span>
+            )}
+            <button type="button" className="btn primary flame-btn" onClick={save}>
+              保存
+            </button>
+          </>
+        }
+      />
 
-      <section className="card" style={{ marginBottom: 16 }}>
+      <section className="card">
         <h2>動作の確認</h2>
         <DoctorPanel />
+      </section>
+
+      <section className="card">
+        <h2>作業フォルダ</h2>
+        <WorkDirPanel />
       </section>
 
       <div className="settings-grid">
@@ -216,10 +227,13 @@ export function SettingsScreen({ settings, onSaved }: Props) {
           <p className="muted" style={{ margin: 0 }}>
             127.0.0.1 のままにしてください。ComfyUI には認証がないため、LAN に公開しない前提です。
           </p>
-          <div className="field">
-            <label htmlFor="comfy-dir">インストール先（models フォルダを含むフォルダ）</label>
-            <input id="comfy-dir" className="input" placeholder="例: D:\AI\ComfyUI" value={draft.comfy_dir} onChange={(e) => set("comfy_dir", e.target.value)} />
-          </div>
+          <PathField
+            id="comfy-dir"
+            label="インストール先（models フォルダを含むフォルダ）"
+            placeholder="例: D:\AI\ComfyUI"
+            value={draft.comfy_dir}
+            onChange={(v) => set("comfy_dir", v)}
+          />
           <label style={{ display: "flex", gap: 10, alignItems: "center", fontSize: 14 }}>
             <input type="checkbox" checked={draft.models_by_base} onChange={(e) => set("models_by_base", e.target.checked)} style={{ width: 20, height: 20 }} />
             ダウンロードした素材をベースモデル別のフォルダに分ける（例: loras/Illustrious）
@@ -231,25 +245,26 @@ export function SettingsScreen({ settings, onSaved }: Props) {
           <p className="muted" style={{ margin: 0 }}>
             空のままなら、インストール先から ComfyUI を探して起動します（ポータブル版は同梱の Python で main.py を直接起動し、ブラウザは開きません）。ComfyUI Desktop（アプリ版）は、起動するものにアプリの場所を入れてください。変えたあとは「保存」してから起動してください。
           </p>
-          <div className="field">
-            <label htmlFor="launch-cmd">起動するもの（空なら自動）</label>
-            <input
-              id="launch-cmd"
-              className="input"
-              placeholder="例: D:\AI\ComfyUI_windows_portable\run_nvidia_gpu.bat"
-              value={draft.launch.command}
-              onChange={(e) => set("launch", { ...draft.launch, command: e.target.value })}
-            />
-          </div>
+          <PathField
+            id="launch-cmd"
+            label="起動するもの（空なら自動）"
+            kind="file"
+            filters={[{ name: "起動できるもの", extensions: ["exe", "bat", "cmd", "ps1"] }]}
+            placeholder="例: D:\AI\ComfyUI_windows_portable\python_embeded\python.exe"
+            value={draft.launch.command}
+            onChange={(v) => set("launch", { ...draft.launch, command: v })}
+          />
           <div className="grid-2">
             <div className="field">
               <label htmlFor="launch-args">追加の引数</label>
               <input id="launch-args" className="input" placeholder="例: --lowvram" value={draft.launch.args} onChange={(e) => set("launch", { ...draft.launch, args: e.target.value })} />
             </div>
-            <div className="field">
-              <label htmlFor="launch-dir">作業フォルダ（空なら自動）</label>
-              <input id="launch-dir" className="input" value={draft.launch.workdir} onChange={(e) => set("launch", { ...draft.launch, workdir: e.target.value })} />
-            </div>
+            <PathField
+              id="launch-dir"
+              label="起動するときのフォルダ（空なら自動）"
+              value={draft.launch.workdir}
+              onChange={(v) => set("launch", { ...draft.launch, workdir: v })}
+            />
           </div>
           <label style={{ display: "flex", gap: 10, alignItems: "center", fontSize: 14 }}>
             <input type="checkbox" checked={draft.launch.auto_start} onChange={(e) => set("launch", { ...draft.launch, auto_start: e.target.checked })} style={{ width: 20, height: 20 }} />
@@ -580,10 +595,13 @@ export function SettingsScreen({ settings, onSaved }: Props) {
           )}
           <NumberField id="up-factor" label="倍率（元の大きさ基準。1〜8）" value={draft.upscale_factor} step={0.5} min={1} max={8} onChange={(v) => set("upscale_factor", v)} />
           <span className="muted">4 倍のモデルで 2 倍にしたいときは、拡大したあとに縮めてそろえます。生成情報は元の画像のものを引き継ぎます。</span>
-          <div className="field">
-            <label htmlFor="ex-dir">書き出し先のフォルダ</label>
-            <input id="ex-dir" className="input" placeholder={defaultExportDir || "空ならアプリのデータフォルダの exports"} value={draft.export_dir} onChange={(e) => set("export_dir", e.target.value)} />
-          </div>
+          <PathField
+            id="ex-dir"
+            label="書き出し先のフォルダ（空なら作業フォルダの exports）"
+            placeholder={defaultExportDir}
+            value={draft.export_dir}
+            onChange={(v) => set("export_dir", v)}
+          />
           <span className="muted">形式や大きさは、窯出しの「まとめて書き出す」で選びます。</span>
         </section>
 
@@ -594,10 +612,13 @@ export function SettingsScreen({ settings, onSaved }: Props) {
 
         <section className="card">
           <h2>バックアップと復元</h2>
-          <div className="field">
-            <label htmlFor="backup-dir">置き場のフォルダ（空ならアプリのデータフォルダの backups）</label>
-            <input id="backup-dir" className="input" placeholder="例: D:\Backup\Kiln" value={draft.backup_dir} onChange={(e) => set("backup_dir", e.target.value)} />
-          </div>
+          <PathField
+            id="backup-dir"
+            label="置き場のフォルダ（空なら作業フォルダの backups）"
+            placeholder="例: D:\Backup\Kiln"
+            value={draft.backup_dir}
+            onChange={(v) => set("backup_dir", v)}
+          />
           <BackupPanel
             onRestored={() =>
               api

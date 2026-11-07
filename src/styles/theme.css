@@ -81,11 +81,15 @@ textarea {
 /* ---- レイアウト ---- */
 .app {
   display: flex;
-  min-height: 100%;
+  height: 100vh;
+  overflow: hidden;
 }
 
+/* サイドバーは画面の高さに固定し、ページの長さに関係なく同じ位置に出す。スクロールするのは右側だけ */
 .sidebar {
   flex: 0 0 216px;
+  height: 100vh;
+  overflow-y: auto;
   background: var(--panel);
   padding: 20px 12px;
   display: flex;
@@ -97,7 +101,7 @@ textarea {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 4px 8px 20px;
+  padding: 4px 14px 20px;
   font-size: 20px;
   font-weight: 700;
 }
@@ -145,6 +149,8 @@ textarea {
 .main {
   flex: 1;
   min-width: 0;
+  height: 100vh;
+  overflow-y: auto;
   padding: 28px 32px;
   display: flex;
   flex-direction: column;
@@ -155,6 +161,22 @@ textarea {
   margin: 0;
   font-size: 26px;
   font-weight: 700;
+}
+
+.page-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  min-height: 44px;
+}
+
+.page-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
 }
 
 .page-title small {

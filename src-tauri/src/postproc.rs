@@ -136,7 +136,7 @@ pub struct ExportResult {
 
 pub fn export_dir(app: &AppHandle, configured: &str) -> PathBuf {
     if configured.trim().is_empty() {
-        app.state::<AppState>().data_dir.join("exports")
+        app.state::<AppState>().work_dir().join("exports")
     } else {
         PathBuf::from(configured.trim())
     }

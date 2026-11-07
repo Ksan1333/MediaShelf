@@ -132,7 +132,7 @@ async fn drive(
     };
     let dir = app
         .state::<AppState>()
-        .images_dir
+        .images_dir()
         .join(format!("xy-{xy_id}"));
     if let Err(e) = std::fs::create_dir_all(&dir) {
         emit("error", 0, None, Some(format!("保存先を作れません: {e}")));

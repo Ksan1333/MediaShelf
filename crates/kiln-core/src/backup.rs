@@ -81,6 +81,40 @@ pub fn copy_tree(src: &Path, dst: &Path, overwrite: bool) -> std::io::Result<(u3
     Ok((files, bytes))
 }
 
+/// `src` の中身を `dst` へ移す（サブフォルダも）。同じドライブなら名前の付け替え、違えば写してから消す。
+/// `dst` に同じ名前があるものは移さずに残し、その一覧を返す。空になったフォルダは消す。
+pub fn move_tree(src: &Path, dst: &Path) -> std::io::Result<(u32, Vec<PathBuf>)> {
+    let mut moved = 0;
+    let mut skipped = Vec::new();
+    if !src.is_dir() {
+        return Ok((0, skipped));
+    }
+    std::fs::create_dir_all(dst)?;
+    for entry in std::fs::read_dir(src)? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        let to = dst.join(entry.file_name());
+        if kind.is_dir() {
+            let (m, s) = move_tree(&entry.path(), &to)?;
+            moved += m;
+            skipped.extend(s);
+        } else if kind.is_file() {
+            if to.exists() {
+                skipped.push(entry.path());
+                continue;
+            }
+            if std::fs::rename(entry.path(), &to).is_err() {
+                std::fs::copy(entry.path(), &to)?;
+                std::fs::remove_file(entry.path())?;
+            }
+            moved += 1;
+        }
+    }
+    // 空になっていれば消す（残したものがあれば消えない）
+    let _ = std::fs::remove_dir(src);
+    Ok((moved, skipped))
+}
+
 /// バックアップを `root` の下に作る。`stamp` はフォルダ名に付ける日時（例: 20261107-143000）。
 pub fn create(
     store: &Store,
@@ -340,6 +374,32 @@ mod tests {
         for d in [a, b] {
             std::fs::remove_dir_all(d).unwrap();
         }
+    }
+
+    #[test]
+    fn moves_trees_without_overwriting() {
+        let d = temp("move");
+        let src = d.join("old");
+        let dst = d.join("new");
+        std::fs::create_dir_all(src.join("run-1")).unwrap();
+        std::fs::create_dir_all(dst.join("run-1")).unwrap();
+        std::fs::write(src.join("run-1").join("a.png"), b"a").unwrap();
+        std::fs::write(src.join("run-1").join("b.png"), b"old b").unwrap();
+        std::fs::write(dst.join("run-1").join("b.png"), b"new b").unwrap();
+        let (moved, skipped) = move_tree(&src, &dst).unwrap();
+        assert_eq!(moved, 1);
+        assert_eq!(skipped, vec![src.join("run-1").join("b.png")]);
+        assert_eq!(
+            std::fs::read(dst.join("run-1").join("b.png")).unwrap(),
+            b"new b",
+            "上書きしない"
+        );
+        assert!(dst.join("run-1").join("a.png").is_file());
+        assert!(
+            src.join("run-1").join("b.png").is_file(),
+            "移せなかったものは元に残る"
+        );
+        std::fs::remove_dir_all(d).unwrap();
     }
 
     #[test]

@@ -45,7 +45,7 @@ pub fn usage(app: &AppHandle) -> Result<Usage, String> {
     );
     let upscaled = disk::files_size(files.iter().filter_map(|f| f.2.as_deref()));
     let mut tryout = Bucket::default();
-    if let Ok(rd) = std::fs::read_dir(&state.images_dir) {
+    if let Ok(rd) = std::fs::read_dir(&state.images_dir()) {
         for e in rd.flatten() {
             if e.file_name().to_string_lossy().starts_with("xy-") {
                 let b = disk::dir_size(&e.path());
@@ -56,7 +56,7 @@ pub fn usage(app: &AppHandle) -> Result<Usage, String> {
     }
     let exports = disk::dir_size(&crate::postproc::export_dir(app, &settings.export_dir));
     let backups = disk::dir_size(&if settings.backup_dir.trim().is_empty() {
-        kiln_core::backup::default_root(&state.data_dir)
+        kiln_core::backup::default_root(&state.work_dir())
     } else {
         settings.backup_dir.trim().into()
     });
@@ -67,8 +67,8 @@ pub fn usage(app: &AppHandle) -> Result<Usage, String> {
         tryout,
         exports,
         backups,
-        images_total: disk::dir_size(&state.images_dir),
-        images_dir: state.images_dir.display().to_string(),
+        images_total: disk::dir_size(&state.images_dir()),
+        images_dir: state.images_dir().display().to_string(),
     })
 }
 
@@ -106,7 +106,7 @@ pub fn clean_rejected(app: &AppHandle, days: u32, apply: bool) -> Result<Cleanup
         // 画像フォルダの外のファイルには触れない
         let inside = paths
             .iter()
-            .all(|p| Path::new(p).starts_with(&state.images_dir));
+            .all(|p| Path::new(p).starts_with(&state.images_dir()));
         if !inside {
             out.failed.push(format!(
                 "画像フォルダの外にあるため残しました: {}",

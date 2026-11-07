@@ -1,4 +1,5 @@
 // 素材画面: 手持ちのモデル・LoRA の一覧と照合、Civitai での検索・ダウンロード・自動配置。
+import { PageHeader } from "../components/PageHeader";
 import { useCallback, useEffect, useState } from "react";
 import {
   api,
@@ -113,9 +114,7 @@ export function MaterialsScreen({ downloads, hasComfyDir, onUse, onOpenSettings 
 
   return (
     <>
-      <h1 className="page-title">
-        素材<small>モデル・LoRA</small>
-      </h1>
+      <PageHeader title="素材" note="モデル・LoRA" />
       <div className="tabs" role="tablist" aria-label="素材の表示">
         <button type="button" role="tab" aria-selected={tab === "local"} onClick={() => setTab("local")}>
           手持ち {local.length > 0 ? local.length : ""}

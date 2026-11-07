@@ -1,6 +1,7 @@
 // 窯出し画面: 焼いた画像を「焼き上がり」と「ひび割れ・素焼き」に分けて一覧する。
 // 誤判定は手で直せる（直した結果は破綻判定の学習データになる）。
 // 後処理（アップスケール・書き出し）と、★の高い画像の傾向もここから。
+import { PageHeader } from "../components/PageHeader";
 import { useCallback, useEffect, useState } from "react";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { ComparePanel } from "../components/ComparePanel";
@@ -277,11 +278,18 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
 
   return (
     <>
-      <h1 className="page-title">
-        窯出し<small>焼き上がった画像</small>
-      </h1>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 12, flexWrap: "wrap" }}>
-        <div className="tabs" role="tablist" aria-label="表示する画像">
+      <PageHeader
+        title="窯出し"
+        note="焼き上がった画像"
+        actions={
+          tab !== "trends" && (
+            <button type="button" className="btn" aria-expanded={exportOpen} onClick={() => setExportOpen((v) => !v)} disabled={images.length === 0}>
+              まとめて書き出す
+            </button>
+          )
+        }
+      />
+      <div className="tabs" role="tablist" aria-label="表示する画像">
           {TABS.map((t) => (
             <button
               key={t.value}
@@ -293,15 +301,9 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
                 setSelected(null);
               }}
             >
-              {t.label(counts)}
-            </button>
-          ))}
-        </div>
-        {tab !== "trends" && (
-          <button type="button" className="btn" aria-expanded={exportOpen} onClick={() => setExportOpen((v) => !v)} disabled={images.length === 0}>
-            まとめて書き出す
+            {t.label(counts)}
           </button>
-        )}
+        ))}
       </div>
       {error && (
         <p className="error" role="alert">

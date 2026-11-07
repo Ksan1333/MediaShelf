@@ -1,5 +1,6 @@
 // 焼成画面: 本文を書く → 品質タグとネガティブを補う → 目標枚数そろうまで焼く。
 // 本文はローカル LLM に考えてもらったり、改善案・バリエーションを出してもらったりできる。
+import { PageHeader } from "../components/PageHeader";
 import { useEffect, useState } from "react";
 import {
   api,
@@ -454,7 +455,7 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
 
   return (
     <>
-      <h1 className="page-title">焼成</h1>
+      <PageHeader title="焼成" note="本文を整えて焼く" />
       <div className="columns">
         <div className="col-main">
           <section className="card">
