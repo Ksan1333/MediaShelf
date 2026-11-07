@@ -9,12 +9,19 @@
 //! - [`gate`]: 品質ゲート（焼き上がり / ひび割れ / 素焼き の判定）
 //! - [`run`]: 目標枚数モードの進行管理
 //! - [`thermal`]: 温度による一時停止・再開の判断
+//! - [`template`]: テンプレート変数とワイルドカードの展開
+//! - [`llm`]: ローカル LLM による本文づくり
+//! - [`settings`]: アプリの設定
+//! - [`store`]: 保存（SQLite）
 
 pub mod comfy;
 pub mod gate;
+pub mod llm;
 pub mod metadata;
 pub mod prompt;
 pub mod run;
+pub mod settings;
 pub mod store;
+pub mod template;
 pub mod thermal;
 pub mod workflow;

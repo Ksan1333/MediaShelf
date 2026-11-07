@@ -44,6 +44,72 @@ export interface RunRequest {
   gate: GatePreset;
   keyTags: string[];
   thermal: ThermalConfig | null;
+  variables: Record<string, string>;
+}
+
+export type Theme = "dark" | "light" | "system";
+export type LlmProvider = "ollama" | "open_ai_compatible";
+
+export interface LlmConfig {
+  provider: LlmProvider;
+  base_url: string;
+  model: string;
+  unload_after: boolean;
+}
+
+export interface GateConfig {
+  min_match_rate: number;
+  tag_confidence: number;
+  max_broken_score: number;
+  min_luminance_std: number;
+}
+
+/** kiln-core の Settings と同じ形（snake_case）。 */
+export interface Settings {
+  comfy_url: string;
+  theme: Theme;
+  llm: LlmConfig;
+  thermal: ThermalConfig | null;
+  gate: GateConfig;
+  default_target: number;
+  attempts_factor: number;
+}
+
+export interface Recipe {
+  id: number;
+  name: string;
+  body: string;
+  baseModel: BaseModel;
+  tags: string[];
+  note: string;
+  rating: number;
+  uses: number;
+  updatedAt: number;
+}
+
+export interface RecipeInput {
+  name: string;
+  body: string;
+  baseModel: BaseModel;
+  tags: string[];
+  note: string;
+  rating: number;
+}
+
+export interface Wildcard {
+  name: string;
+  items: string[];
+}
+
+export interface Draft {
+  body: string;
+  note: string | null;
+}
+
+export interface Placeholders {
+  variables: string[];
+  wildcards: string[];
+  missing: string[];
 }
 
 export interface RunUpdate {
@@ -129,7 +195,42 @@ export const api = {
   setImageVerdict: (id: number, verdict: Verdict) => call<boolean>("set_image_verdict", { id, verdict }),
   setImageRating: (id: number, rating: number) => call<boolean>("set_image_rating", { id, rating }),
   gpuStatus: () => call<GpuReading | null>("gpu_status"),
+  getSettings: () => call<Settings>("get_settings"),
+  saveSettings: (settings: Settings) => call<void>("save_settings", { settings }),
+  listRecipes: (query = "") => call<Recipe[]>("list_recipes", { query }),
+  saveRecipe: (id: number | null, recipe: RecipeInput) => call<number>("save_recipe", { id, recipe }),
+  deleteRecipe: (id: number) => call<boolean>("delete_recipe", { id }),
+  useRecipe: (id: number) => call<void>("use_recipe", { id }),
+  findPlaceholders: (text: string) => call<Placeholders>("find_placeholders", { text }),
+  listWildcards: () => call<Wildcard[]>("list_wildcards"),
+  saveWildcard: (name: string, items: string[]) => call<void>("save_wildcard", { name, items }),
+  llmDraft: (request: string, baseModel: BaseModel) => call<Draft>("llm_draft", { request, baseModel }),
+  llmModels: (config: LlmConfig) => call<string[]>("llm_models", { config }),
 };
+
+export const DEFAULT_SETTINGS: Settings = {
+  comfy_url: "http://127.0.0.1:8188",
+  theme: "dark",
+  llm: { provider: "ollama", base_url: "http://127.0.0.1:11434", model: "", unload_after: true },
+  thermal: null,
+  gate: { min_match_rate: 0.6, tag_confidence: 0.35, max_broken_score: 0.4, min_luminance_std: 4 },
+  default_target: 4,
+  attempts_factor: 5,
+};
+
+export const BASE_MODELS: { value: BaseModel; label: string }[] = [
+  { value: "illustrious", label: "Illustrious系" },
+  { value: "pony", label: "Pony系" },
+  { value: "sdxl", label: "SDXL" },
+  { value: "flux", label: "Flux系" },
+  { value: "sd15", label: "SD 1.5" },
+];
+
+/** 画面のテーマを反映する（system のときは OS の設定に合わせる）。 */
+export function applyTheme(theme: Theme) {
+  const dark = theme === "dark" || (theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+}
 
 /** Rust 側からの通知を受け取る。ブラウザ表示では何もしない。 */
 export function onEvent<T>(name: "run-update" | "heat-update", handler: (payload: T) => void): () => void {

@@ -1,0 +1,197 @@
+// 設定画面: 接続先（ComfyUI・LLM）、表示、焼成の既定値、品質ゲート、窯の温度のしきい値。
+import { useEffect, useState } from "react";
+import { api, applyTheme, thermalDefaults, type LlmProvider, type Settings, type Theme, type ThermalConfig } from "../lib/api";
+
+interface Props {
+  settings: Settings;
+  onSaved: (s: Settings) => void;
+}
+
+const THEMES: { value: Theme; label: string }[] = [
+  { value: "dark", label: "ダーク" },
+  { value: "light", label: "ライト" },
+  { value: "system", label: "OSに合わせる" },
+];
+
+function NumberField(props: { id: string; label: string; value: number; step?: number; min?: number; max?: number; onChange: (v: number) => void }) {
+  return (
+    <div className="field">
+      <label htmlFor={props.id}>{props.label}</label>
+      <input
+        id={props.id}
+        className="input"
+        type="number"
+        value={props.value}
+        step={props.step ?? 1}
+        min={props.min}
+        max={props.max}
+        onChange={(e) => props.onChange(Number(e.target.value))}
+      />
+    </div>
+  );
+}
+
+export function SettingsScreen({ settings, onSaved }: Props) {
+  const [draft, setDraft] = useState<Settings>(settings);
+  const [models, setModels] = useState<string[]>([]);
+  const [modelError, setModelError] = useState<string | null>(null);
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+
+  useEffect(() => setDraft(settings), [settings]);
+
+  const set = <K extends keyof Settings>(key: K, value: Settings[K]) => {
+    setDraft((d) => ({ ...d, [key]: value }));
+    setMessage(null);
+  };
+  const setLlm = (patch: Partial<Settings["llm"]>) => set("llm", { ...draft.llm, ...patch });
+  const setGate = (patch: Partial<Settings["gate"]>) => set("gate", { ...draft.gate, ...patch });
+  const thermal: ThermalConfig = draft.thermal ?? thermalDefaults(null);
+  const setThermal = (patch: Partial<ThermalConfig>) => set("thermal", { ...thermal, ...patch });
+
+  async function loadModels() {
+    setModelError(null);
+    try {
+      const list = await api.llmModels(draft.llm);
+      setModels(list);
+      if (list.length > 0 && !list.includes(draft.llm.model)) setLlm({ model: list[0] });
+    } catch (e) {
+      setModels([]);
+      setModelError(String(e));
+    }
+  }
+
+  async function save() {
+    try {
+      await api.saveSettings(draft);
+      applyTheme(draft.theme);
+      onSaved(draft);
+      setMessage({ ok: true, text: "保存しました" });
+    } catch (e) {
+      setMessage({ ok: false, text: String(e) });
+    }
+  }
+
+  return (
+    <>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+        <h1 className="page-title">設定</h1>
+        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+          {message && (
+            <span role="status" style={{ color: message.ok ? "var(--good)" : "var(--bad)", fontSize: 14 }}>
+              {message.text}
+            </span>
+          )}
+          <button type="button" className="btn primary flame-btn" onClick={save}>
+            保存
+          </button>
+        </div>
+      </div>
+
+      <div className="settings-grid">
+        <section className="card">
+          <h2>ComfyUI</h2>
+          <div className="field">
+            <label htmlFor="comfy">接続先</label>
+            <input id="comfy" className="input" value={draft.comfy_url} onChange={(e) => set("comfy_url", e.target.value)} />
+          </div>
+          <p className="muted" style={{ margin: 0 }}>
+            127.0.0.1 のままにしてください。ComfyUI には認証がないため、LAN に公開しない前提です。
+          </p>
+        </section>
+
+        <section className="card">
+          <h2>ローカル LLM</h2>
+          <div className="grid-2">
+            <div className="field">
+              <label htmlFor="provider">種類</label>
+              <select id="provider" className="select" value={draft.llm.provider} onChange={(e) => setLlm({ provider: e.target.value as LlmProvider })}>
+                <option value="ollama">Ollama</option>
+                <option value="open_ai_compatible">LM Studio など（OpenAI 互換）</option>
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="llm-url">接続先</label>
+              <input id="llm-url" className="input" value={draft.llm.base_url} onChange={(e) => setLlm({ base_url: e.target.value })} />
+            </div>
+          </div>
+          <div className="field">
+            <label htmlFor="llm-model">モデル</label>
+            <div style={{ display: "flex", gap: 8 }}>
+              {models.length > 0 ? (
+                <select id="llm-model" className="select" style={{ flex: 1 }} value={draft.llm.model} onChange={(e) => setLlm({ model: e.target.value })}>
+                  {models.map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input id="llm-model" className="input" style={{ flex: 1 }} value={draft.llm.model} placeholder="例: qwen3:8b" onChange={(e) => setLlm({ model: e.target.value })} />
+              )}
+              <button type="button" className="btn" onClick={loadModels}>
+                一覧を取得
+              </button>
+            </div>
+            {modelError && <span style={{ color: "var(--bad)", fontSize: 13 }}>{modelError}</span>}
+          </div>
+          <label style={{ display: "flex", gap: 10, alignItems: "flex-start", fontSize: 14 }}>
+            <input type="checkbox" checked={draft.llm.unload_after} onChange={(e) => setLlm({ unload_after: e.target.checked })} style={{ width: 20, height: 20 }} />
+            応答後すぐにモデルを VRAM から降ろす（画像生成に VRAM を譲る。Ollama のみ）
+          </label>
+        </section>
+
+        <section className="card">
+          <h2>焼成の既定値と品質ゲート</h2>
+          <div className="grid-2">
+            <NumberField id="target" label="焼き上がりの枚数" value={draft.default_target} min={1} onChange={(v) => set("default_target", v)} />
+            <NumberField id="factor" label="試行の上限（目標の何倍か）" value={draft.attempts_factor} min={1} onChange={(v) => set("attempts_factor", v)} />
+            <NumberField
+              id="match"
+              label="タグ一致率の基準（%）"
+              value={Math.round(draft.gate.min_match_rate * 100)}
+              min={0}
+              max={100}
+              onChange={(v) => setGate({ min_match_rate: v / 100 })}
+            />
+            <NumberField id="broken" label="破綻スコアの上限（0〜1）" value={draft.gate.max_broken_score} step={0.05} min={0} max={1} onChange={(v) => setGate({ max_broken_score: v })} />
+          </div>
+          <p className="muted" style={{ margin: 0 }}>
+            焼成画面の「標準」はこの値を使い、「厳しめ」「ゆるめ」はここから一定量ずらします。タグ一致率と破綻スコアは、判定機能が入ってから効きます。
+          </p>
+        </section>
+
+        <section className="card">
+          <h2>窯の温度（°C）</h2>
+          <label style={{ display: "flex", gap: 10, alignItems: "center", fontSize: 14 }}>
+            <input type="checkbox" checked={draft.thermal === null} onChange={(e) => set("thermal", e.target.checked ? null : thermalDefaults(null))} style={{ width: 20, height: 20 }} />
+            GPU の減速温度から自動で決める（おすすめ）
+          </label>
+          {draft.thermal && (
+            <div className="grid-2">
+              <NumberField id="warn" label="警告（通知のみ）" value={thermal.warn_c} onChange={(v) => setThermal({ warn_c: v })} />
+              <NumberField id="pause" label="一時停止" value={thermal.pause_c} onChange={(v) => setThermal({ pause_c: v })} />
+              <NumberField id="resume" label="再開（この温度以下）" value={thermal.resume_c} onChange={(v) => setThermal({ resume_c: v })} />
+              <NumberField id="cool" label="再開までの冷却時間（秒）" value={thermal.cooldown_secs} min={0} onChange={(v) => setThermal({ cooldown_secs: v })} />
+              <NumberField id="kill" label="緊急停止（実行中も中断）" value={thermal.emergency_c} onChange={(v) => setThermal({ emergency_c: v })} />
+            </div>
+          )}
+          <p className="muted" style={{ margin: 0 }}>
+            再開 ＜ 警告 ≦ 一時停止 ＜ 緊急停止 の順にしてください。停止と再開に差があるほど、止まったり動いたりを繰り返しにくくなります。
+          </p>
+        </section>
+
+        <section className="card">
+          <h2>表示</h2>
+          <span className="muted">テーマ</span>
+          <div role="group" aria-label="テーマ" className="segmented">
+            {THEMES.map((t) => (
+              <button key={t.value} type="button" aria-pressed={draft.theme === t.value} onClick={() => set("theme", t.value)}>
+                {t.label}
+              </button>
+            ))}
+          </div>
+        </section>
+      </div>
+    </>
+  );
+}

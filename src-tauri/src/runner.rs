@@ -4,6 +4,7 @@
 //! 別のタスクで GPU 温度を見張り、熱くなれば投入を止め、危険な温度なら実行中の生成も中断する。
 
 use std::{
+    collections::HashMap,
     path::PathBuf,
     sync::{
         Arc, Mutex,
@@ -17,6 +18,7 @@ use kiln_core::{
     gate::{self, Evidence, GateConfig, Reason, Verdict},
     run::{RunStatus, TargetRun},
     store::{Counts, NewImage},
+    template,
     thermal::{ThermalAction, ThermalConfig, ThermalGuard, ThermalState},
     workflow::{GenParams, Workflow},
 };
@@ -39,12 +41,34 @@ pub enum GatePreset {
 }
 
 impl GatePreset {
-    fn config(self) -> GateConfig {
+    /// 「標準」は設定画面の基準値をそのまま使い、厳しめ・ゆるめはそこから一定量ずらす。
+    fn config(self, base: &GateConfig) -> GateConfig {
+        let clamp = |v: f32| v.clamp(0.0, 1.0);
         match self {
-            GatePreset::Strict => GateConfig::strict(),
-            GatePreset::Standard => GateConfig::default(),
-            GatePreset::Lenient => GateConfig::lenient(),
+            GatePreset::Standard => base.clone(),
+            GatePreset::Strict => GateConfig {
+                min_match_rate: clamp(base.min_match_rate + 0.1),
+                max_broken_score: clamp(base.max_broken_score - 0.1),
+                ..base.clone()
+            },
+            GatePreset::Lenient => GateConfig {
+                min_match_rate: clamp(base.min_match_rate - 0.1),
+                max_broken_score: clamp(base.max_broken_score + 0.15),
+                ..base.clone()
+            },
         }
+    }
+}
+
+/// ワイルドカード用の乱数（splitmix64）。シードから決まるので再現できる。
+fn rng(seed: u64) -> impl FnMut() -> u64 {
+    let mut s = seed;
+    move || {
+        s = s.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = s;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
     }
 }
 
@@ -60,7 +84,11 @@ pub struct RunRequest {
     pub gate: GatePreset,
     #[serde(default)]
     pub key_tags: Vec<String>,
+    /// None のときは設定画面の値、それもなければ GPU の減速温度から決める
     pub thermal: Option<ThermalConfig>,
+    /// テンプレート変数 `{名前}` の値
+    #[serde(default)]
+    pub variables: HashMap<String, String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -141,8 +169,8 @@ async fn fire(client: &ComfyClient, wf: &Workflow, params: &GenParams) -> Result
     client.fetch_image(&images[0]).await
 }
 
-fn thermal_config(app: &AppHandle, req: &RunRequest) -> ThermalConfig {
-    if let Some(cfg) = req.thermal.clone().filter(|c| c.validate().is_ok()) {
+fn thermal_config(app: &AppHandle, req: &RunRequest, saved: Option<ThermalConfig>) -> ThermalConfig {
+    if let Some(cfg) = req.thermal.clone().or(saved).filter(|c| c.validate().is_ok()) {
         return cfg;
     }
     let slowdown = app.state::<AppState>().gpu.lock().unwrap().read().and_then(|r| r.slowdown_c);
@@ -173,7 +201,16 @@ fn spawn_heat_watch(app: AppHandle, client: ComfyClient, guard: Arc<Mutex<Therma
 async fn drive(app: AppHandle, req: RunRequest, mut run: TargetRun, run_id: i64) {
     let client = ComfyClient::new(&req.base_url, "kiln");
     let wf = Workflow::default_txt2img();
-    let gate_cfg = req.gate.config();
+    let (settings, wildcard_lists) = {
+        let state = app.state::<AppState>();
+        let store = state.store.lock().unwrap();
+        let lists: HashMap<String, Vec<String>> =
+            store.wildcards().unwrap_or_default().into_iter().map(|w| (w.name, w.items)).collect();
+        (store.settings().unwrap_or_default(), lists)
+    };
+    let gate_cfg = req.gate.config(&settings.gate);
+    // 変数は焼成の最初に1回だけ埋める
+    let positive_template = template::fill_variables(&req.params.positive, &req.variables);
     let dir: PathBuf = app.state::<AppState>().images_dir.join(format!("run-{run_id}"));
     let emit = |u: RunUpdate| {
         let _ = app.emit("run-update", u);
@@ -183,7 +220,7 @@ async fn drive(app: AppHandle, req: RunRequest, mut run: TargetRun, run_id: i64)
         return;
     }
 
-    let cfg = thermal_config(&app, &req);
+    let cfg = thermal_config(&app, &req, settings.thermal.clone());
     let guard = Arc::new(Mutex::new(ThermalGuard::new(cfg.clone()).unwrap_or_else(|_| {
         ThermalGuard::new(ThermalConfig::default()).expect("既定値は常に正しい")
     })));
@@ -210,6 +247,8 @@ async fn drive(app: AppHandle, req: RunRequest, mut run: TargetRun, run_id: i64)
         let mut params = req.params.clone();
         params.seed = run.next_seed();
         params.filename_prefix = format!("kiln/run-{run_id}");
+        // ワイルドカードは1枚ごとに選び直す（判定にも展開後の本文を使う）
+        params.positive = template::expand_wildcards(&positive_template, &wildcard_lists, &mut rng(params.seed));
 
         match fire(&client, &wf, &params).await {
             Ok(bytes) => {

@@ -3,27 +3,51 @@ import { KilnIcon } from "./components/kiln";
 import { FireScreen } from "./screens/FireScreen";
 import { HeatScreen } from "./screens/HeatScreen";
 import { KilnOutScreen } from "./screens/KilnOutScreen";
-import { api, inTauri, type GpuReading } from "./lib/api";
+import { LibraryScreen } from "./screens/LibraryScreen";
+import { SettingsScreen } from "./screens/SettingsScreen";
+import { api, applyTheme, DEFAULT_SETTINGS, inTauri, type GpuReading, type Recipe, type Settings } from "./lib/api";
 
 type ScreenId = "fire" | "recipes" | "kilnout" | "materials" | "heat" | "settings";
 
 const SCREENS: { id: ScreenId; label: string; note: string; phase: string }[] = [
   { id: "fire", label: "焼成", note: "", phase: "" },
-  { id: "recipes", label: "レシピ帳", note: "保存したプロンプト", phase: "P1 の後半" },
-  { id: "kilnout", label: "窯出し", note: "焼き上がった画像", phase: "" },
+  { id: "recipes", label: "レシピ帳", note: "", phase: "" },
+  { id: "kilnout", label: "窯出し", note: "", phase: "" },
   { id: "materials", label: "素材", note: "モデル・LoRA", phase: "P2" },
-  { id: "heat", label: "窯の温度", note: "GPU の温度と負荷", phase: "" },
-  { id: "settings", label: "設定", note: "接続先・品質ゲート・テーマ", phase: "P1 の後半" },
+  { id: "heat", label: "窯の温度", note: "", phase: "" },
+  { id: "settings", label: "設定", note: "", phase: "" },
 ];
 
-const DEFAULT_COMFY = "http://127.0.0.1:8188";
 const HEAT_COLORS = ["#7C2D12", "#B4501C", "#F08A4B", "#FBBF24", "#FDE68A"];
 
 export default function App() {
   const [screen, setScreen] = useState<ScreenId>("fire");
-  const [baseUrl, setBaseUrl] = useState(DEFAULT_COMFY);
+  const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [connection, setConnection] = useState<"checking" | "ok" | "ng" | "browser">("checking");
   const [gpu, setGpu] = useState<GpuReading | null>(null);
+  const [incoming, setIncoming] = useState<{ recipe: Recipe; nonce: number } | null>(null);
+  const baseUrl = settings.comfy_url;
+
+  // 保存済みの設定を読み込み、テーマを反映する
+  useEffect(() => {
+    applyTheme(DEFAULT_SETTINGS.theme);
+    api
+      .getSettings()
+      .then((s) => {
+        setSettings(s);
+        applyTheme(s.theme);
+      })
+      .catch(() => {});
+  }, []);
+
+  // 「OSに合わせる」のときは OS 側の切り替えにも追従する
+  useEffect(() => {
+    if (settings.theme !== "system") return;
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const onChange = () => applyTheme("system");
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, [settings.theme]);
 
   useEffect(() => {
     if (!inTauri()) {
@@ -73,9 +97,7 @@ export default function App() {
         <button type="button" className="heat" style={{ border: "none", textAlign: "left", cursor: "pointer" }} onClick={() => setScreen("heat")}>
           <div className="muted">窯の温度（GPU）</div>
           <div style={{ fontSize: 18, fontWeight: 700 }}>{gpu ? `${gpu.tempC.toFixed(0)}°C` : "—"}</div>
-          <div className="muted">
-            ComfyUI: {{ checking: "確認中…", ok: "接続中", ng: "未接続", browser: "ブラウザ表示" }[connection]}
-          </div>
+          <div className="muted">ComfyUI: {{ checking: "確認中…", ok: "接続中", ng: "未接続", browser: "ブラウザ表示" }[connection]}</div>
           <div className="heat-bar" aria-hidden="true">
             {HEAT_COLORS.map((c, i) => (
               <span key={c} style={i < lit ? { background: c } : undefined} />
@@ -85,21 +107,41 @@ export default function App() {
       </nav>
 
       <main className="main">
-        {connection === "ng" && (
+        {connection === "ng" && screen !== "settings" && (
           <div className="card" role="status">
             <h2>ComfyUI に接続できません</h2>
             <p className="muted" style={{ margin: 0 }}>
-              ComfyUI を起動してから、接続先を確認してください。
+              ComfyUI（{baseUrl}）を起動してください。接続先が違う場合は設定画面で直せます。
             </p>
-            <div className="field" style={{ maxWidth: 420 }}>
-              <label htmlFor="url">接続先</label>
-              <input id="url" className="input" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} />
+            <div>
+              <button type="button" className="btn" onClick={() => setScreen("settings")}>
+                設定を開く
+              </button>
             </div>
           </div>
         )}
-        {screen === "fire" && <FireScreen baseUrl={baseUrl} connected={connection === "ok"} />}
+
+        {/* 焼成画面は裏で進行を受け取り続けるため、ほかの画面を開いている間も残しておく */}
+        <div style={{ display: screen === "fire" ? "contents" : "none" }}>
+          <FireScreen
+            baseUrl={baseUrl}
+            connected={connection === "ok"}
+            defaultTarget={settings.default_target}
+            attemptsFactor={settings.attempts_factor}
+            incoming={incoming}
+          />
+        </div>
+        {screen === "recipes" && (
+          <LibraryScreen
+            onUse={(recipe) => {
+              setIncoming({ recipe, nonce: Date.now() });
+              setScreen("fire");
+            }}
+          />
+        )}
         {screen === "kilnout" && <KilnOutScreen />}
         {screen === "heat" && <HeatScreen />}
+        {screen === "settings" && <SettingsScreen settings={settings} onSaved={setSettings} />}
         {current.phase && (
           <>
             <h1 className="page-title">

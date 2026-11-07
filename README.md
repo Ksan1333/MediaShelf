@@ -16,8 +16,9 @@
 | 段階 | 内容 | 状態 |
 | --- | --- | --- |
 | P0 技術検証 | ComfyUI で1枚焼いて取り込む | 実装済み（実機の ComfyUI での確認待ち） |
-| P1 MVP | 目標枚数モード、品質ゲート（技術チェック）、窯出し、窯の温度 | 前半を実装済み（実機確認待ち） |
-|  | 設定、レシピ帳、LLM支援、タグ判定 | 未着手 |
+| P1 MVP | 目標枚数モード、品質ゲート（技術チェック）、窯出し、窯の温度 | 実装済み（実機確認待ち） |
+|  | 設定、レシピ帳、テンプレート変数・ワイルドカード、LLM支援 | 実装済み（実機確認待ち） |
+|  | タグ判定（素焼きの判定） | 未着手 |
 | P2 調達と量産 | Civitai 連携、X/Y比較、後処理 | 未着手 |
 | P3 品質向上 | 改善提案、設定チェック、再現・比較 | 未着手 |
 | P4 拡張 | Vision LLM レビュー、傾向分析 | 未着手 |
@@ -36,6 +37,9 @@ crates/kiln-core/   中核ロジック（UIに依存しない。単体テスト�
   run.rs            目標枚数モードの進行管理
   thermal.rs        温度による一時停止・再開
   store.rs          保存（SQLite）
+  settings.rs       アプリの設定
+  template.rs       テンプレート変数とワイルドカード
+  llm.rs            ローカル LLM（Ollama / OpenAI 互換）による本文づくり
 src-tauri/          デスクトップアプリ（Tauri 2）。画面から呼ぶコマンド
   runner.rs         目標枚数モードの実行ループと温度の見張り
   gpu.rs            NVIDIA GPU の温度・負荷（NVML）
@@ -45,7 +49,7 @@ docs/               仕様の要点、デザイン方針、devlog
 
 ## 動かし方（Windows）
 
-前提: Node.js 22 以上、Rust（stable）、[Tauri の前提ソフト](https://v2.tauri.app/start/prerequisites/)、起動済みの ComfyUI（`127.0.0.1:8188`）。
+前提: Node.js 22 以上、Rust（stable）、[Tauri の前提ソフト](https://v2.tauri.app/start/prerequisites/)、起動済みの ComfyUI（`127.0.0.1:8188`）。本文づくりを使う場合は Ollama か LM Studio。
 
 ```powershell
 npm install

@@ -12,7 +12,53 @@ pub enum StoreError {
 
 pub type Result<T> = std::result::Result<T, StoreError>;
 
-const SCHEMA_VERSION: i64 = 1;
+use crate::{prompt::BaseModel, settings::Settings};
+
+const SCHEMA_VERSION: i64 = 2;
+
+/// レシピ帳の1件（保存したプロンプト）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Recipe {
+    pub id: i64,
+    pub name: String,
+    /// 本文（品質タグを除いたもの）。`{変数}` や `__ワイルドカード__` を含んでよい
+    pub body: String,
+    pub base_model: BaseModel,
+    pub tags: Vec<String>,
+    pub note: String,
+    pub rating: u8,
+    pub uses: u32,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecipeInput {
+    pub name: String,
+    pub body: String,
+    pub base_model: BaseModel,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub note: String,
+    #[serde(default)]
+    pub rating: u8,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Wildcard {
+    pub name: String,
+    pub items: Vec<String>,
+}
+
+fn base_to_str(b: BaseModel) -> String {
+    serde_json::to_value(b).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default()
+}
+
+fn base_from_str(s: &str) -> BaseModel {
+    serde_json::from_value(serde_json::Value::String(s.to_string())).unwrap_or(BaseModel::Sdxl)
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -117,6 +163,25 @@ impl Store {
                  COMMIT;",
             )?;
         }
+        if version < 2 {
+            self.conn.execute_batch(
+                "BEGIN;
+                 CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+                 CREATE TABLE recipes (
+                   id INTEGER PRIMARY KEY,
+                   name TEXT NOT NULL,
+                   body TEXT NOT NULL,
+                   base_model TEXT NOT NULL,
+                   tags TEXT NOT NULL DEFAULT '[]',
+                   note TEXT NOT NULL DEFAULT '',
+                   rating INTEGER NOT NULL DEFAULT 0,
+                   uses INTEGER NOT NULL DEFAULT 0,
+                   updated_at INTEGER NOT NULL
+                 );
+                 CREATE TABLE wildcards (name TEXT PRIMARY KEY, items TEXT NOT NULL);
+                 COMMIT;",
+            )?;
+        }
         self.conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         Ok(())
     }
@@ -214,6 +279,115 @@ impl Store {
             .query_row("SELECT status FROM runs WHERE id = ?1", [id], |r| r.get(0))
             .optional()?)
     }
+
+    // ---- 設定 ----
+
+    /// 保存済みの設定。なければ既定値。読めない項目は既定値で補う。
+    pub fn settings(&self) -> Result<Settings> {
+        let raw: Option<String> = self
+            .conn
+            .query_row("SELECT value FROM settings WHERE key = 'app'", [], |r| r.get(0))
+            .optional()?;
+        Ok(raw.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default())
+    }
+
+    pub fn save_settings(&self, s: &Settings) -> Result<()> {
+        let json = serde_json::to_string(s).unwrap_or_else(|_| "{}".into());
+        self.conn.execute(
+            "INSERT INTO settings (key, value) VALUES ('app', ?1) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            [json],
+        )?;
+        Ok(())
+    }
+
+    // ---- レシピ帳 ----
+
+    /// 新規作成（id が None）または更新。保存した id を返す。
+    pub fn save_recipe(&self, id: Option<i64>, r: &RecipeInput, now: i64) -> Result<i64> {
+        let tags = serde_json::to_string(&r.tags).unwrap_or_else(|_| "[]".into());
+        match id {
+            Some(id) => {
+                self.conn.execute(
+                    "UPDATE recipes SET name = ?2, body = ?3, base_model = ?4, tags = ?5, note = ?6, rating = ?7, updated_at = ?8 WHERE id = ?1",
+                    params![id, r.name, r.body, base_to_str(r.base_model), tags, r.note, r.rating.min(5), now],
+                )?;
+                Ok(id)
+            }
+            None => {
+                self.conn.execute(
+                    "INSERT INTO recipes (name, body, base_model, tags, note, rating, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                    params![r.name, r.body, base_to_str(r.base_model), tags, r.note, r.rating.min(5), now],
+                )?;
+                Ok(self.conn.last_insert_rowid())
+            }
+        }
+    }
+
+    pub fn delete_recipe(&self, id: i64) -> Result<bool> {
+        Ok(self.conn.execute("DELETE FROM recipes WHERE id = ?1", [id])? == 1)
+    }
+
+    /// 名前・本文・タグ・メモに `query` を含むレシピ（空なら全件）。新しく更新した順。
+    pub fn list_recipes(&self, query: &str) -> Result<Vec<Recipe>> {
+        let like = format!("%{}%", query.trim().replace('%', "\\%").replace('_', "\\_"));
+        let mut stmt = self.conn.prepare(
+            "SELECT id, name, body, base_model, tags, note, rating, uses, updated_at FROM recipes
+             WHERE name LIKE ?1 ESCAPE '\\' OR body LIKE ?1 ESCAPE '\\' OR tags LIKE ?1 ESCAPE '\\' OR note LIKE ?1 ESCAPE '\\'
+             ORDER BY updated_at DESC, id DESC",
+        )?;
+        let rows = stmt.query_map([like], |r| {
+            let base: String = r.get(3)?;
+            let tags: String = r.get(4)?;
+            Ok(Recipe {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                body: r.get(2)?,
+                base_model: base_from_str(&base),
+                tags: serde_json::from_str(&tags).unwrap_or_default(),
+                note: r.get(5)?,
+                rating: r.get(6)?,
+                uses: r.get(7)?,
+                updated_at: r.get(8)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// 使った回数を増やし、並び順の先頭に出す。
+    pub fn mark_recipe_used(&self, id: i64, now: i64) -> Result<()> {
+        self.conn.execute("UPDATE recipes SET uses = uses + 1, updated_at = ?2 WHERE id = ?1", params![id, now])?;
+        Ok(())
+    }
+
+    // ---- ワイルドカード ----
+
+    pub fn wildcards(&self) -> Result<Vec<Wildcard>> {
+        let mut stmt = self.conn.prepare("SELECT name, items FROM wildcards ORDER BY name")?;
+        let rows = stmt.query_map([], |r| {
+            let items: String = r.get(1)?;
+            Ok(Wildcard { name: r.get(0)?, items: serde_json::from_str(&items).unwrap_or_default() })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// 候補を保存する（空行と重複は除く）。候補が空なら削除する。
+    pub fn save_wildcard(&self, name: &str, items: &[String]) -> Result<()> {
+        let mut clean: Vec<String> = Vec::new();
+        for i in items.iter().map(|s| s.trim()).filter(|s| !s.is_empty()) {
+            if !clean.iter().any(|c| c == i) {
+                clean.push(i.to_string());
+            }
+        }
+        if clean.is_empty() {
+            self.conn.execute("DELETE FROM wildcards WHERE name = ?1", [name])?;
+        } else {
+            self.conn.execute(
+                "INSERT INTO wildcards (name, items) VALUES (?1, ?2) ON CONFLICT(name) DO UPDATE SET items = excluded.items",
+                params![name, serde_json::to_string(&clean).unwrap_or_else(|_| "[]".into())],
+            )?;
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -276,6 +450,55 @@ mod tests {
         s.finish_run(id, "done", Counts { fired: 10, cracked: 3, bisque: 2 }, 200).unwrap();
         assert_eq!(s.run_status(id).unwrap().as_deref(), Some("done"));
         assert_eq!(s.run_status(999).unwrap(), None);
+    }
+
+    #[test]
+    fn settings_round_trip() {
+        let s = Store::open_in_memory().unwrap();
+        assert_eq!(s.settings().unwrap(), Settings::default());
+        let mut cfg = Settings::default();
+        cfg.llm.model = "qwen3:8b".into();
+        cfg.default_target = 10;
+        s.save_settings(&cfg).unwrap();
+        s.save_settings(&cfg).unwrap(); // 2回目は上書き
+        assert_eq!(s.settings().unwrap(), cfg);
+    }
+
+    #[test]
+    fn recipes_crud_and_search() {
+        let s = Store::open_in_memory().unwrap();
+        let input = |name: &str, body: &str| RecipeInput {
+            name: name.into(),
+            body: body.into(),
+            base_model: BaseModel::Illustrious,
+            tags: vec!["キャラ".into()],
+            note: String::new(),
+            rating: 9,
+        };
+        let a = s.save_recipe(None, &input("雨の駅", "1girl, rain, {髪型}"), 1).unwrap();
+        let b = s.save_recipe(None, &input("夕焼け_屋上", "1girl, sunset"), 2).unwrap();
+        assert_eq!(s.list_recipes("").unwrap().iter().map(|r| r.id).collect::<Vec<_>>(), vec![b, a]);
+        assert_eq!(s.list_recipes("rain").unwrap()[0].name, "雨の駅");
+        assert_eq!(s.list_recipes("キャラ").unwrap().len(), 2);
+        assert_eq!(s.list_recipes("_").unwrap().len(), 1, "_ はワイルドカードとして扱わない");
+
+        s.mark_recipe_used(a, 3).unwrap();
+        let first = &s.list_recipes("").unwrap()[0];
+        assert_eq!((first.id, first.uses, first.rating, first.base_model), (a, 1, 5, BaseModel::Illustrious));
+
+        s.save_recipe(Some(a), &input("雨の駅（改）", "1girl"), 4).unwrap();
+        assert_eq!(s.list_recipes("改").unwrap().len(), 1);
+        assert!(s.delete_recipe(a).unwrap());
+        assert!(!s.delete_recipe(a).unwrap());
+    }
+
+    #[test]
+    fn wildcards_are_cleaned_and_removed_when_empty() {
+        let s = Store::open_in_memory().unwrap();
+        s.save_wildcard("expression", &[" smile ".into(), "".into(), "smile".into(), "crying".into()]).unwrap();
+        assert_eq!(s.wildcards().unwrap(), vec![Wildcard { name: "expression".into(), items: vec!["smile".into(), "crying".into()] }]);
+        s.save_wildcard("expression", &[]).unwrap();
+        assert!(s.wildcards().unwrap().is_empty());
     }
 
     #[test]

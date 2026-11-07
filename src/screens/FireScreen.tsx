@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import {
   api,
+  BASE_MODELS,
   fileUrl,
   onEvent,
   VERDICT_LABEL,
@@ -10,17 +11,11 @@ import {
   type Composed,
   type GatePreset,
   type Orientation,
+  type Placeholders,
+  type Recipe,
   type RunUpdate,
 } from "../lib/api";
 import { Fuse, Pot, type PotState } from "../components/kiln";
-
-const BASE_MODELS: { value: BaseModel; label: string }[] = [
-  { value: "illustrious", label: "Illustrious系" },
-  { value: "pony", label: "Pony系" },
-  { value: "sdxl", label: "SDXL" },
-  { value: "flux", label: "Flux系" },
-  { value: "sd15", label: "SD 1.5" },
-];
 
 const ORIENTATIONS: { value: Orientation; label: string }[] = [
   { value: "portrait", label: "縦長" },
@@ -46,9 +41,20 @@ const PHASE_TEXT: Record<RunUpdate["phase"], string> = {
 interface Props {
   baseUrl: string;
   connected: boolean;
+  defaultTarget: number;
+  attemptsFactor: number;
+  /** レシピ帳から渡されたレシピ（nonce が変わるたびに読み込む） */
+  incoming: { recipe: Recipe; nonce: number } | null;
 }
 
-export function FireScreen({ baseUrl, connected }: Props) {
+export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, incoming }: Props) {
+  const [request, setRequest] = useState("");
+  const [drafting, setDrafting] = useState(false);
+  const [draftNote, setDraftNote] = useState<string | null>(null);
+  const [placeholders, setPlaceholders] = useState<Placeholders>({ variables: [], wildcards: [], missing: [] });
+  const [variables, setVariables] = useState<Record<string, string>>({});
+  const [saveName, setSaveName] = useState<string | null>(null);
+  const [saved, setSaved] = useState<string | null>(null);
   const [body, setBody] = useState("1girl, holding umbrella, train station, night, rain, reflections, cinematic lighting");
   const [baseModel, setBaseModel] = useState<BaseModel>("illustrious");
   const [orientation, setOrientation] = useState<Orientation>("portrait");
@@ -76,6 +82,54 @@ export function FireScreen({ baseUrl, connected }: Props) {
       alive = false;
     };
   }, [body, baseModel, orientation]);
+
+  // 設定画面の既定値を反映する
+  useEffect(() => {
+    if (running) return;
+    setTarget(defaultTarget);
+    setMaxAttempts(defaultTarget * attemptsFactor);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [defaultTarget, attemptsFactor]);
+
+  // レシピ帳から「このレシピで焼く」が押されたら読み込む
+  useEffect(() => {
+    if (!incoming) return;
+    setBody(incoming.recipe.body);
+    setBaseModel(incoming.recipe.baseModel);
+    setDraftNote(null);
+    api.useRecipe(incoming.recipe.id).catch(() => {});
+  }, [incoming]);
+
+  // 本文に含まれる {変数} と __ワイルドカード__ を調べる
+  useEffect(() => {
+    api.findPlaceholders(body).then(setPlaceholders).catch(() => {});
+  }, [body]);
+
+  async function draft() {
+    if (!request.trim()) return;
+    setDrafting(true);
+    setError(null);
+    try {
+      const d = await api.llmDraft(request, baseModel);
+      setBody(d.body);
+      setDraftNote(d.note);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setDrafting(false);
+    }
+  }
+
+  async function saveRecipe() {
+    if (!saveName?.trim()) return;
+    try {
+      await api.saveRecipe(null, { name: saveName.trim(), body, baseModel, tags: [], note: request.trim(), rating: 0 });
+      setSaved(`レシピ帳に「${saveName.trim()}」を保存しました`);
+      setSaveName(null);
+    } catch (e) {
+      setError(String(e));
+    }
+  }
 
   // 窯に火が入ったら、置かれているモデルの一覧を取る
   useEffect(() => {
@@ -133,6 +187,7 @@ export function FireScreen({ baseUrl, connected }: Props) {
         gate,
         keyTags: [],
         thermal: null,
+        variables,
       });
       setRunning(true);
     } catch (e) {
@@ -149,13 +204,79 @@ export function FireScreen({ baseUrl, connected }: Props) {
       <div className="columns">
         <div className="col-main">
           <section className="card">
-            <label htmlFor="body" style={{ fontWeight: 700 }}>
+            <label htmlFor="request" style={{ fontWeight: 700 }}>
               何を焼きますか？
             </label>
+            <textarea
+              id="request"
+              className="textarea"
+              rows={2}
+              placeholder="例: 雨の夜の駅で、傘を差して電車を待つ女性。映画のワンシーンのような雰囲気で。"
+              value={request}
+              onChange={(e) => setRequest(e.target.value)}
+              disabled={running || drafting}
+            />
+            <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+              <button type="button" className="btn primary flame-btn" onClick={draft} disabled={running || drafting || !request.trim()}>
+                {drafting ? "本文を考えています…" : "本文を考える（ローカルLLM）"}
+              </button>
+              <span className="muted">品質タグとネガティブは、LLM ではなくルールで付けます。</span>
+            </div>
+            {draftNote && <p className="muted" style={{ margin: 0 }}>LLM のメモ: {draftNote}</p>}
+          </section>
+
+          <section className="card">
+            <label htmlFor="body" style={{ fontWeight: 700 }}>
+              本文
+            </label>
             <textarea id="body" className="textarea" rows={3} value={body} onChange={(e) => setBody(e.target.value)} disabled={running} />
-            <p className="muted" style={{ margin: 0 }}>
-              今はタグを直接書きます。日本語の依頼からローカルLLMで本文を作る機能は次の段階で入ります。
-            </p>
+            {placeholders.variables.length > 0 && (
+              <div className="grid-2">
+                {placeholders.variables.map((v) => (
+                  <div key={v} className="field">
+                    <label htmlFor={`var-${v}`}>{`{${v}}`} の値</label>
+                    <input
+                      id={`var-${v}`}
+                      className="input"
+                      value={variables[v] ?? ""}
+                      onChange={(e) => setVariables((cur) => ({ ...cur, [v]: e.target.value }))}
+                      disabled={running}
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
+            {placeholders.wildcards.length > 0 && (
+              <p className="muted" style={{ margin: 0 }}>
+                1枚ごとに選び直す: {placeholders.wildcards.map((w) => `__${w}__`).join("、")}
+                {placeholders.missing.length > 0 && (
+                  <span style={{ color: "var(--warn)" }}>
+                    （候補が未登録: {placeholders.missing.join("、")}。レシピ帳で登録してください）
+                  </span>
+                )}
+              </p>
+            )}
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+              {saveName === null ? (
+                <button type="button" className="btn" onClick={() => { setSaveName(""); setSaved(null); }} disabled={!body.trim()}>
+                  レシピ帳に保存
+                </button>
+              ) : (
+                <>
+                  <label htmlFor="save-name" className="visually-hidden">
+                    レシピの名前
+                  </label>
+                  <input id="save-name" className="input" placeholder="レシピの名前" value={saveName} onChange={(e) => setSaveName(e.target.value)} />
+                  <button type="button" className="btn primary" onClick={saveRecipe} disabled={!saveName.trim()}>
+                    保存
+                  </button>
+                  <button type="button" className="btn" onClick={() => setSaveName(null)}>
+                    やめる
+                  </button>
+                </>
+              )}
+              {saved && <span style={{ color: "var(--good)", fontSize: 14 }}>{saved}</span>}
+            </div>
           </section>
 
           <section className="card">

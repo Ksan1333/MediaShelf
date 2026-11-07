@@ -14,8 +14,11 @@ use std::{
 
 use kiln_core::{
     comfy::{ComfyClient, SystemStats},
+    llm::{self, Draft, LlmConfig},
     prompt::{self, BaseModel, Composed, Orientation},
-    store::{Counts, ImageFilter, ImageRecord, Store},
+    settings::Settings,
+    store::{Counts, ImageFilter, ImageRecord, Recipe, RecipeInput, Store, Wildcard},
+    template,
 };
 use tauri::{AppHandle, Manager, State};
 
@@ -103,6 +106,94 @@ fn gpu_status(state: State<'_, AppState>) -> Option<GpuReading> {
     state.gpu.lock().unwrap().read()
 }
 
+// ---- 設定 ----
+
+#[tauri::command]
+fn get_settings(state: State<'_, AppState>) -> Result<Settings, String> {
+    state.store.lock().unwrap().settings().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn save_settings(state: State<'_, AppState>, settings: Settings) -> Result<(), String> {
+    settings.validate()?;
+    state.store.lock().unwrap().save_settings(&settings).map_err(|e| e.to_string())
+}
+
+// ---- レシピ帳 ----
+
+#[tauri::command]
+fn list_recipes(state: State<'_, AppState>, query: String) -> Result<Vec<Recipe>, String> {
+    state.store.lock().unwrap().list_recipes(&query).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn save_recipe(state: State<'_, AppState>, id: Option<i64>, recipe: RecipeInput) -> Result<i64, String> {
+    if recipe.name.trim().is_empty() || recipe.body.trim().is_empty() {
+        return Err("名前と本文を入れてください".into());
+    }
+    state.store.lock().unwrap().save_recipe(id, &recipe, runner::now_secs()).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn delete_recipe(state: State<'_, AppState>, id: i64) -> Result<bool, String> {
+    state.store.lock().unwrap().delete_recipe(id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn use_recipe(state: State<'_, AppState>, id: i64) -> Result<(), String> {
+    state.store.lock().unwrap().mark_recipe_used(id, runner::now_secs()).map_err(|e| e.to_string())
+}
+
+// ---- テンプレート変数・ワイルドカード ----
+
+#[derive(serde::Serialize)]
+struct Placeholders {
+    variables: Vec<String>,
+    wildcards: Vec<String>,
+    /// 候補が登録されていないワイルドカード
+    missing: Vec<String>,
+}
+
+#[tauri::command]
+fn find_placeholders(state: State<'_, AppState>, text: String) -> Result<Placeholders, String> {
+    let known: Vec<String> = state.store.lock().unwrap().wildcards().map_err(|e| e.to_string())?.into_iter().map(|w| w.name).collect();
+    let wildcards = template::wildcards(&text);
+    let missing = wildcards.iter().filter(|w| !known.contains(w)).cloned().collect();
+    Ok(Placeholders { variables: template::variables(&text), wildcards, missing })
+}
+
+#[tauri::command]
+fn list_wildcards(state: State<'_, AppState>) -> Result<Vec<Wildcard>, String> {
+    state.store.lock().unwrap().wildcards().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn save_wildcard(state: State<'_, AppState>, name: String, items: Vec<String>) -> Result<(), String> {
+    let name = name.trim().trim_matches('_').to_string();
+    if name.is_empty() || name.contains([' ', ',']) {
+        return Err("ワイルドカード名には空白やカンマを使えません".into());
+    }
+    state.store.lock().unwrap().save_wildcard(&name, &items).map_err(|e| e.to_string())
+}
+
+// ---- ローカル LLM ----
+
+/// 依頼文から本文の下書きを作る。焼成中は VRAM を取り合うので断る。
+#[tauri::command]
+async fn llm_draft(state: State<'_, AppState>, request: String, base_model: BaseModel) -> Result<Draft, String> {
+    if state.running.load(Ordering::SeqCst) {
+        return Err("焼成中は VRAM を空けるため、LLM を使えません。焼成が終わってから試してください".into());
+    }
+    let cfg = state.store.lock().unwrap().settings().map_err(|e| e.to_string())?.llm;
+    llm::draft(&cfg, base_model, &request).await.map_err(|e| e.to_string())
+}
+
+/// 指定した接続先で使える LLM モデルの一覧（設定画面用）。
+#[tauri::command]
+async fn llm_models(config: LlmConfig) -> Result<Vec<String>, String> {
+    llm::list_models(&config).await.map_err(|e| e.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -133,7 +224,18 @@ pub fn run() {
             image_counts,
             set_image_verdict,
             set_image_rating,
-            gpu_status
+            gpu_status,
+            get_settings,
+            save_settings,
+            list_recipes,
+            save_recipe,
+            delete_recipe,
+            use_recipe,
+            find_placeholders,
+            list_wildcards,
+            save_wildcard,
+            llm_draft,
+            llm_models
         ])
         .run(tauri::generate_context!())
         .expect("Kiln の起動に失敗しました");
