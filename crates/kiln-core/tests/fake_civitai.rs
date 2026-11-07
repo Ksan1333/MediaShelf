@@ -20,7 +20,10 @@ fn payload() -> Vec<u8> {
 /// メモリ上で計算する（テストを並行に走らせても一時ファイルを取り合わない）。
 fn sha_of(bytes: &[u8]) -> String {
     use sha2::{Digest, Sha256};
-    Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 /// `last_query` に検索のクエリ文字列を残す。`ignore_range` なら続きからの取得に応じない。
@@ -54,16 +57,27 @@ async fn spawn(ignore_range: bool) -> (String, Arc<tokio::sync::Mutex<String>>) 
                 let range: Option<usize> = lower
                     .lines()
                     .find_map(|l| l.strip_prefix("range: bytes="))
-                    .and_then(|r| r.trim_end_matches('-').trim_end_matches("-\r").trim().trim_end_matches('-').parse().ok());
+                    .and_then(|r| {
+                        r.trim_end_matches('-')
+                            .trim_end_matches("-\r")
+                            .trim()
+                            .trim_end_matches('-')
+                            .parse()
+                            .ok()
+                    });
 
-                let (status, ctype, body): (&str, &str, Vec<u8>) = if line.starts_with("GET /api/v1/models?") {
+                let (status, ctype, body): (&str, &str, Vec<u8>) = if line
+                    .starts_with("GET /api/v1/models?")
+                {
                     *lq.lock().await = line.split(' ').nth(1).unwrap_or("").to_string();
                     let b = json!({"items": [{"id": 1, "name": "Rain", "type": "LORA", "modelVersions": [{"id": 2, "baseModel": "Illustrious",
                         "files": [{"id": 3, "name": "rain.safetensors", "metadata": {"format": "SafeTensor"}, "primary": true,
                                    "hashes": {"SHA256": good_hash.to_uppercase()}, "downloadUrl": "/files/rain.safetensors"}]}]}],
                         "metadata": {}});
                     ("200 OK", "application/json", b.to_string().into_bytes())
-                } else if line.starts_with(&format!("GET /api/v1/model-versions/by-hash/{good_hash}")) {
+                } else if line
+                    .starts_with(&format!("GET /api/v1/model-versions/by-hash/{good_hash}"))
+                {
                     let b = json!({"id": 2, "modelId": 1, "name": "v1", "baseModel": "Illustrious", "trainedWords": ["rain"],
                                    "model": {"name": "Rain", "type": "LORA"}, "files": []});
                     ("200 OK", "application/json", b.to_string().into_bytes())
@@ -73,14 +87,21 @@ async fn spawn(ignore_range: bool) -> (String, Arc<tokio::sync::Mutex<String>>) 
                     if !authed {
                         ("401 Unauthorized", "text/plain", b"no".to_vec())
                     } else if let (Some(from), false) = (range, ignore_range) {
-                        ("206 Partial Content", "application/octet-stream", data[from..].to_vec())
+                        (
+                            "206 Partial Content",
+                            "application/octet-stream",
+                            data[from..].to_vec(),
+                        )
                     } else {
                         ("200 OK", "application/octet-stream", data)
                     }
                 } else {
                     ("404 Not Found", "text/plain", b"not found".to_vec())
                 };
-                let head = format!("HTTP/1.1 {status}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+                let head = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
                 let _ = stream.write_all(head.as_bytes()).await;
                 let _ = stream.write_all(&body).await;
             });
@@ -101,12 +122,26 @@ async fn search_sends_filters() {
     let (base, last) = spawn(false).await;
     let c = CivitaiClient::new(&base, None);
     let page = c
-        .search(&SearchQuery { query: "rain".into(), kind: "LORA".into(), base_model: "Illustrious".into(), ..Default::default() })
+        .search(&SearchQuery {
+            query: "rain".into(),
+            kind: "LORA".into(),
+            base_model: "Illustrious".into(),
+            ..Default::default()
+        })
         .await
         .unwrap();
-    assert_eq!(page.items[0].versions[0].main_file().unwrap().name, "rain.safetensors");
+    assert_eq!(
+        page.items[0].versions[0].main_file().unwrap().name,
+        "rain.safetensors"
+    );
     let q = last.lock().await.clone();
-    for part in ["query=rain", "types=LORA", "baseModels=Illustrious", "nsfw=false", "sort=Most+Downloaded"] {
+    for part in [
+        "query=rain",
+        "types=LORA",
+        "baseModels=Illustrious",
+        "nsfw=false",
+        "sort=Most+Downloaded",
+    ] {
         assert!(q.contains(part), "{q} に {part} がない");
     }
 }
@@ -124,20 +159,43 @@ async fn downloads_verifies_and_places_with_sidecar() {
     let dest = dir.join(sanitize_name(&file.name));
     let mut last = (0, None);
     let digest = c
-        .download(&format!("{base}{}", file.download_url), &dest, file.sha256.as_deref(), |a, b| last = (a, b), || false)
+        .download(
+            &format!("{base}{}", file.download_url),
+            &dest,
+            file.sha256.as_deref(),
+            |a, b| last = (a, b),
+            || false,
+        )
         .await
         .unwrap();
     assert_eq!(std::fs::read(&dest).unwrap(), payload());
     assert_eq!(last, (200_000, Some(200_000)));
-    assert_eq!(dest, root.join("loras").join("Illustrious").join("rain.safetensors"));
+    assert_eq!(
+        dest,
+        root.join("loras")
+            .join("Illustrious")
+            .join("rain.safetensors")
+    );
     assert!(!part_path(&dest).exists());
 
-    write_sidecar(&dest, &Sidecar { model_id: model.id, sha256: digest.clone(), trained_words: version.trained_words.clone(), ..Default::default() }).unwrap();
+    write_sidecar(
+        &dest,
+        &Sidecar {
+            model_id: model.id,
+            sha256: digest.clone(),
+            trained_words: version.trained_words.clone(),
+            ..Default::default()
+        },
+    )
+    .unwrap();
     assert_eq!(read_sidecar(&dest).unwrap().sha256, digest);
 
     // ハッシュから照合できる
     let (ver, model_id, name, kind) = c.by_hash(&digest).await.unwrap().unwrap();
-    assert_eq!((ver.id, model_id, name.as_str(), kind.as_str()), (2, 1, "Rain", "LORA"));
+    assert_eq!(
+        (ver.id, model_id, name.as_str(), kind.as_str()),
+        (2, 1, "Rain", "LORA")
+    );
     assert!(c.by_hash("0000").await.unwrap().is_none());
     std::fs::remove_dir_all(&root).ok();
 }
@@ -152,8 +210,20 @@ async fn resumes_from_partial_file() {
         // 途中まで落ちている状態を作る
         std::fs::write(part_path(&dest), &payload()[..50_000]).unwrap();
         let expected = sha_of(&payload());
-        c.download(&format!("{base}/files/m"), &dest, Some(&expected), |_, _| {}, || false).await.unwrap();
-        assert_eq!(std::fs::read(&dest).unwrap(), payload(), "ignore_range={ignore_range}");
+        c.download(
+            &format!("{base}/files/m"),
+            &dest,
+            Some(&expected),
+            |_, _| {},
+            || false,
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            std::fs::read(&dest).unwrap(),
+            payload(),
+            "ignore_range={ignore_range}"
+        );
         std::fs::remove_dir_all(&root).ok();
     }
 }
@@ -165,15 +235,39 @@ async fn hash_mismatch_auth_and_cancel() {
     let dest = root.join("m.safetensors");
 
     let c = CivitaiClient::new(&base, Some("test-token".into()));
-    let r = c.download(&format!("{base}/files/m"), &dest, Some("deadbeef"), |_, _| {}, || false).await;
+    let r = c
+        .download(
+            &format!("{base}/files/m"),
+            &dest,
+            Some("deadbeef"),
+            |_, _| {},
+            || false,
+        )
+        .await;
     assert!(matches!(r, Err(CivitaiError::HashMismatch)));
-    assert!(!dest.exists() && !part_path(&dest).exists(), "壊れたファイルは残さない");
+    assert!(
+        !dest.exists() && !part_path(&dest).exists(),
+        "壊れたファイルは残さない"
+    );
 
     let wrong = CivitaiClient::new(&base, Some("wrong".into()));
-    assert!(matches!(wrong.download(&format!("{base}/files/m"), &dest, None, |_, _| {}, || false).await, Err(CivitaiError::Denied(401))));
+    assert!(matches!(
+        wrong
+            .download(&format!("{base}/files/m"), &dest, None, |_, _| {}, || false)
+            .await,
+        Err(CivitaiError::Denied(401))
+    ));
 
     let stop = AtomicBool::new(true);
-    let r = c.download(&format!("{base}/files/m"), &dest, None, |_, _| {}, || stop.load(Ordering::SeqCst)).await;
+    let r = c
+        .download(
+            &format!("{base}/files/m"),
+            &dest,
+            None,
+            |_, _| {},
+            || stop.load(Ordering::SeqCst),
+        )
+        .await;
     assert!(matches!(r, Err(CivitaiError::Cancelled)));
     assert!(!dest.exists());
     std::fs::remove_dir_all(&root).ok();

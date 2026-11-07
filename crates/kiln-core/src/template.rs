@@ -46,7 +46,11 @@ pub fn fill_variables(text: &str, values: &HashMap<String, String>) -> String {
     let mut out = String::with_capacity(text.len());
     let mut last = 0;
     for (s, e, name) in scan_braces(text) {
-        if let Some(v) = values.get(&name).map(|v| v.trim()).filter(|v| !v.is_empty()) {
+        if let Some(v) = values
+            .get(&name)
+            .map(|v| v.trim())
+            .filter(|v| !v.is_empty())
+        {
             out.push_str(&text[last..s]);
             out.push_str(v);
             last = e;
@@ -88,7 +92,11 @@ pub fn wildcards(text: &str) -> Vec<String> {
 
 /// ワイルドカードを候補からランダムに選んで置き換える。候補のないものはそのまま残す。
 /// `next` は乱数（再現できるよう呼び出し側が渡す）。
-pub fn expand_wildcards(text: &str, lists: &HashMap<String, Vec<String>>, next: &mut impl FnMut() -> u64) -> String {
+pub fn expand_wildcards(
+    text: &str,
+    lists: &HashMap<String, Vec<String>>,
+    next: &mut impl FnMut() -> u64,
+) -> String {
     let mut out = String::with_capacity(text.len());
     let mut last = 0;
     for (s, e, name) in scan_wildcards(text) {
@@ -112,13 +120,19 @@ mod tests {
         assert_eq!(variables(t), vec!["髪型", "服装"]);
         let mut v = HashMap::new();
         v.insert("髪型".to_string(), "long hair".to_string());
-        assert_eq!(fill_variables(t, &v), "1girl, long hair, {服装}, rain, long hair");
+        assert_eq!(
+            fill_variables(t, &v),
+            "1girl, long hair, {服装}, rain, long hair"
+        );
     }
 
     #[test]
     fn ignores_weight_syntax_and_empty_braces() {
         assert!(variables("(tag:1.2), {}, {a,b}").is_empty());
-        assert_eq!(fill_variables("{ x }", &HashMap::from([("x".into(), " y ".into())])), "y");
+        assert_eq!(
+            fill_variables("{ x }", &HashMap::from([("x".into(), " y ".into())])),
+            "y"
+        );
     }
 
     #[test]
@@ -130,13 +144,20 @@ mod tests {
 
     #[test]
     fn expands_wildcards_with_given_rng() {
-        let lists = HashMap::from([("expression".to_string(), vec!["smile".to_string(), "crying".to_string()])]);
+        let lists = HashMap::from([(
+            "expression".to_string(),
+            vec!["smile".to_string(), "crying".to_string()],
+        )]);
         let mut n = 0u64;
         let mut next = || {
             n += 1;
             n
         };
-        let out = expand_wildcards("1girl, __expression__, __pose__, __expression__", &lists, &mut next);
+        let out = expand_wildcards(
+            "1girl, __expression__, __pose__, __expression__",
+            &lists,
+            &mut next,
+        );
         assert_eq!(out, "1girl, crying, __pose__, smile");
     }
 }

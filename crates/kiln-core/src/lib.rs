@@ -14,10 +14,11 @@
 //! - [`settings`]: アプリの設定
 //! - [`store`]: 保存（SQLite）
 
-pub mod civitai;
 pub mod check;
+pub mod civitai;
 pub mod comfy;
 pub mod crack;
+pub mod export;
 pub mod gate;
 pub mod llm;
 pub mod metadata;
@@ -28,4 +29,6 @@ pub mod settings;
 pub mod store;
 pub mod template;
 pub mod thermal;
+pub mod trend;
 pub mod workflow;
+pub mod xy;

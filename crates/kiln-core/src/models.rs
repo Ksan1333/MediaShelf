@@ -32,10 +32,20 @@ pub fn sanitize_name(raw: &str) -> String {
     let base = raw.rsplit(['/', '\\']).next().unwrap_or("");
     let cleaned: String = base
         .chars()
-        .map(|c| if c.is_control() || "<>:\"/\\|?*".contains(c) { '_' } else { c })
+        .map(|c| {
+            if c.is_control() || "<>:\"/\\|?*".contains(c) {
+                '_'
+            } else {
+                c
+            }
+        })
         .collect();
     let trimmed = cleaned.trim().trim_matches('.').trim();
-    if trimmed.is_empty() { "model".to_string() } else { trimmed.to_string() }
+    if trimmed.is_empty() {
+        "model".to_string()
+    } else {
+        trimmed.to_string()
+    }
 }
 
 /// ベースモデル名をサブフォルダ名にする（例: "SDXL 1.0" → "SDXL_1.0"）。
@@ -44,7 +54,12 @@ pub fn base_folder(base_model: &str) -> String {
 }
 
 /// 配置先のフォルダ。種類が扱えなければ None。
-pub fn destination_dir(models_root: &Path, kind: &str, base_model: &str, by_base: bool) -> Option<PathBuf> {
+pub fn destination_dir(
+    models_root: &Path,
+    kind: &str,
+    base_model: &str,
+    by_base: bool,
+) -> Option<PathBuf> {
     let mut dir = models_root.join(folder_for(kind)?);
     if by_base && !base_model.trim().is_empty() {
         dir = dir.join(base_folder(base_model));
@@ -81,7 +96,10 @@ pub fn read_sidecar(model_file: &Path) -> Option<Sidecar> {
 }
 
 pub fn write_sidecar(model_file: &Path, s: &Sidecar) -> std::io::Result<()> {
-    std::fs::write(sidecar_path(model_file), serde_json::to_string_pretty(s).unwrap_or_default())
+    std::fs::write(
+        sidecar_path(model_file),
+        serde_json::to_string_pretty(s).unwrap_or_default(),
+    )
 }
 
 /// 手持ちのモデル1件。
@@ -105,18 +123,28 @@ pub fn scan_models(models_root: &Path) -> Vec<LocalModel> {
         let dir = models_root.join(folder);
         let mut stack = vec![dir.clone()];
         while let Some(d) = stack.pop() {
-            let Ok(entries) = std::fs::read_dir(&d) else { continue };
+            let Ok(entries) = std::fs::read_dir(&d) else {
+                continue;
+            };
             for e in entries.flatten() {
                 let p = e.path();
                 if p.is_dir() {
                     stack.push(p);
                     continue;
                 }
-                let ext = p.extension().and_then(|x| x.to_str()).unwrap_or("").to_ascii_lowercase();
+                let ext = p
+                    .extension()
+                    .and_then(|x| x.to_str())
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
                 if !MODEL_EXTS.contains(&ext.as_str()) {
                     continue;
                 }
-                let rel = p.strip_prefix(&dir).unwrap_or(&p).to_string_lossy().replace('\\', "/");
+                let rel = p
+                    .strip_prefix(&dir)
+                    .unwrap_or(&p)
+                    .to_string_lossy()
+                    .replace('\\', "/");
                 out.push(LocalModel {
                     kind: kind.to_string(),
                     name: rel,
@@ -127,7 +155,9 @@ pub fn scan_models(models_root: &Path) -> Vec<LocalModel> {
             }
         }
     }
-    out.sort_by(|a, b| (a.kind.as_str(), a.name.to_lowercase()).cmp(&(b.kind.as_str(), b.name.to_lowercase())));
+    out.sort_by(|a, b| {
+        (a.kind.as_str(), a.name.to_lowercase()).cmp(&(b.kind.as_str(), b.name.to_lowercase()))
+    });
     out
 }
 
@@ -156,8 +186,14 @@ mod tests {
     #[test]
     fn destination_uses_base_subfolder_when_asked() {
         let root = Path::new("/comfy/models");
-        assert_eq!(destination_dir(root, "LORA", "Illustrious", true).unwrap(), root.join("loras").join("Illustrious"));
-        assert_eq!(destination_dir(root, "Checkpoint", "Pony", false).unwrap(), root.join("checkpoints"));
+        assert_eq!(
+            destination_dir(root, "LORA", "Illustrious", true).unwrap(),
+            root.join("loras").join("Illustrious")
+        );
+        assert_eq!(
+            destination_dir(root, "Checkpoint", "Pony", false).unwrap(),
+            root.join("checkpoints")
+        );
         assert_eq!(destination_dir(root, "Other", "x", true), None);
     }
 
@@ -171,13 +207,26 @@ mod tests {
         let lora = lora_dir.join("rain.safetensors");
         std::fs::write(&lora, b"1").unwrap();
         std::fs::write(lora_dir.join("notes.txt"), b"x").unwrap();
-        write_sidecar(&lora, &Sidecar { trained_words: vec!["rain".into()], ..Default::default() }).unwrap();
+        write_sidecar(
+            &lora,
+            &Sidecar {
+                trained_words: vec!["rain".into()],
+                ..Default::default()
+            },
+        )
+        .unwrap();
 
         let list = scan_models(&root);
         assert_eq!(list.len(), 2, "モデル以外のファイルは含めない");
-        assert_eq!((list[0].kind.as_str(), list[0].name.as_str(), list[0].size), ("Checkpoint", "b.safetensors", 5));
+        assert_eq!(
+            (list[0].kind.as_str(), list[0].name.as_str(), list[0].size),
+            ("Checkpoint", "b.safetensors", 5)
+        );
         assert_eq!(list[1].name, "Illustrious/rain.safetensors");
-        assert_eq!(list[1].sidecar.as_ref().unwrap().trained_words, vec!["rain"]);
+        assert_eq!(
+            list[1].sidecar.as_ref().unwrap().trained_words,
+            vec!["rain"]
+        );
         std::fs::remove_dir_all(&root).ok();
     }
 }

@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{gate::GateConfig, llm::LlmConfig, thermal::ThermalConfig};
+use crate::{export::ExportOptions, gate::GateConfig, llm::LlmConfig, thermal::ThermalConfig};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
@@ -26,7 +26,12 @@ pub struct TaggerSettings {
 
 impl Default for TaggerSettings {
     fn default() -> Self {
-        Self { enabled: true, model: String::new(), threshold: 0.35, character_threshold: 0.85 }
+        Self {
+            enabled: true,
+            model: String::new(),
+            threshold: 0.35,
+            character_threshold: 0.85,
+        }
     }
 }
 
@@ -39,7 +44,13 @@ impl TaggerSettings {
         if !self.model.is_empty() && available.contains(&self.model) {
             return Some(self.model.clone());
         }
-        let prefer = ["eva02-large-tagger-v3", "vit-large-tagger-v3", "swinv2-tagger-v3", "vit-tagger-v3", "moat-tagger-v2"];
+        let prefer = [
+            "eva02-large-tagger-v3",
+            "vit-large-tagger-v3",
+            "swinv2-tagger-v3",
+            "vit-tagger-v3",
+            "moat-tagger-v2",
+        ];
         prefer
             .iter()
             .find_map(|p| available.iter().find(|m| m.contains(p)))
@@ -72,6 +83,14 @@ pub struct Settings {
     pub defect_tags: Vec<String>,
     /// 学習済みの破綻スコアを判定に使う
     pub use_crack_model: bool,
+    /// 書き出しの設定
+    pub export: ExportOptions,
+    /// 書き出し先のフォルダ（空ならアプリのデータフォルダの exports）
+    pub export_dir: String,
+    /// アップスケールに使うモデル（ComfyUI の upscale_models。空なら一覧の先頭）
+    pub upscale_model: String,
+    /// アップスケールの倍率（元の大きさ基準）
+    pub upscale_factor: f32,
 }
 
 impl Settings {
@@ -97,8 +116,15 @@ impl Default for Settings {
             models_by_base: true,
             civitai_base: "https://civitai.com".into(),
             allow_pickle: false,
-            defect_tags: crate::crack::DEFAULT_DEFECT_TAGS.iter().map(|s| s.to_string()).collect(),
+            defect_tags: crate::crack::DEFAULT_DEFECT_TAGS
+                .iter()
+                .map(|s| s.to_string())
+                .collect(),
             use_crack_model: true,
+            export: ExportOptions::default(),
+            export_dir: String::new(),
+            upscale_model: String::new(),
+            upscale_factor: 2.0,
         }
     }
 }
@@ -106,19 +132,34 @@ impl Default for Settings {
 impl Settings {
     /// 保存前の確認。問題があれば利用者向けの文言を返す。
     pub fn validate(&self) -> Result<(), String> {
-        for (name, url) in [("ComfyUI", &self.comfy_url), ("LLM", &self.llm.base_url), ("Civitai", &self.civitai_base)] {
+        self.export.validate().map_err(|e| e.to_string())?;
+        if !(1.0..=8.0).contains(&self.upscale_factor) {
+            return Err("アップスケールの倍率は 1〜8 倍で指定してください".into());
+        }
+        for (name, url) in [
+            ("ComfyUI", &self.comfy_url),
+            ("LLM", &self.llm.base_url),
+            ("Civitai", &self.civitai_base),
+        ] {
             if !(url.starts_with("http://") || url.starts_with("https://")) {
-                return Err(format!("{name} の接続先は http:// か https:// で始めてください"));
+                return Err(format!(
+                    "{name} の接続先は http:// か https:// で始めてください"
+                ));
             }
         }
         if let Some(t) = &self.thermal {
             t.validate().map_err(|e| e.to_string())?;
         }
         let g = &self.gate;
-        if !(0.0..=1.0).contains(&g.min_match_rate) || !(0.0..=1.0).contains(&g.max_broken_score) || !(0.0..=1.0).contains(&g.tag_confidence) {
+        if !(0.0..=1.0).contains(&g.min_match_rate)
+            || !(0.0..=1.0).contains(&g.max_broken_score)
+            || !(0.0..=1.0).contains(&g.tag_confidence)
+        {
             return Err("品質ゲートの基準値は 0〜1 の範囲で指定してください".into());
         }
-        if !(0.0..=1.0).contains(&self.tagger.threshold) || !(0.0..=1.0).contains(&self.tagger.character_threshold) {
+        if !(0.0..=1.0).contains(&self.tagger.threshold)
+            || !(0.0..=1.0).contains(&self.tagger.character_threshold)
+        {
             return Err("タグ判定のしきい値は 0〜1 の範囲で指定してください".into());
         }
         if self.default_target == 0 || self.attempts_factor == 0 {
@@ -135,7 +176,8 @@ mod tests {
     #[test]
     fn defaults_are_valid_and_partial_json_fills_defaults() {
         assert!(Settings::default().validate().is_ok());
-        let s: Settings = serde_json::from_str(r#"{"theme": "light", "llm": {"model": "qwen3:8b"}}"#).unwrap();
+        let s: Settings =
+            serde_json::from_str(r#"{"theme": "light", "llm": {"model": "qwen3:8b"}}"#).unwrap();
         assert_eq!(s.theme, Theme::Light);
         assert_eq!(s.llm.model, "qwen3:8b");
         assert_eq!(s.llm.base_url, "http://127.0.0.1:11434");
@@ -145,24 +187,51 @@ mod tests {
     #[test]
     fn picks_tagger_model() {
         let t = TaggerSettings::default();
-        let available = vec!["wd-v1-4-moat-tagger-v2".to_string(), "wd-eva02-large-tagger-v3".to_string()];
-        assert_eq!(t.pick_model(&available).as_deref(), Some("wd-eva02-large-tagger-v3"));
-        let chosen = TaggerSettings { model: "wd-v1-4-moat-tagger-v2".into(), ..Default::default() };
-        assert_eq!(chosen.pick_model(&available).as_deref(), Some("wd-v1-4-moat-tagger-v2"));
-        assert_eq!(t.pick_model(&["custom".to_string()]).as_deref(), Some("custom"));
+        let available = vec![
+            "wd-v1-4-moat-tagger-v2".to_string(),
+            "wd-eva02-large-tagger-v3".to_string(),
+        ];
+        assert_eq!(
+            t.pick_model(&available).as_deref(),
+            Some("wd-eva02-large-tagger-v3")
+        );
+        let chosen = TaggerSettings {
+            model: "wd-v1-4-moat-tagger-v2".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            chosen.pick_model(&available).as_deref(),
+            Some("wd-v1-4-moat-tagger-v2")
+        );
+        assert_eq!(
+            t.pick_model(&["custom".to_string()]).as_deref(),
+            Some("custom")
+        );
         assert_eq!(t.pick_model(&[]), None);
     }
 
     #[test]
     fn rejects_bad_values() {
-        let bad_url = Settings { comfy_url: "127.0.0.1:8188".into(), ..Default::default() };
+        let bad_url = Settings {
+            comfy_url: "127.0.0.1:8188".into(),
+            ..Default::default()
+        };
         assert!(bad_url.validate().unwrap_err().contains("ComfyUI"));
         let bad_thermal = Settings {
-            thermal: Some(ThermalConfig { resume_c: 95.0, ..Default::default() }),
+            thermal: Some(ThermalConfig {
+                resume_c: 95.0,
+                ..Default::default()
+            }),
             ..Default::default()
         };
         assert!(bad_thermal.validate().is_err());
-        let bad_gate = Settings { gate: GateConfig { min_match_rate: 1.5, ..Default::default() }, ..Default::default() };
+        let bad_gate = Settings {
+            gate: GateConfig {
+                min_match_rate: 1.5,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
         assert!(bad_gate.validate().is_err());
     }
 }

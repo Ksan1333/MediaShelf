@@ -84,7 +84,9 @@ pub struct GenMetadata {
 
 impl GenMetadata {
     pub fn is_empty(&self) -> bool {
-        self.comfy_prompt.is_none() && self.comfy_workflow.is_none() && self.a1111_parameters.is_none()
+        self.comfy_prompt.is_none()
+            && self.comfy_workflow.is_none()
+            && self.a1111_parameters.is_none()
     }
 }
 
@@ -142,12 +144,17 @@ pub fn summarize_comfy(prompt: &Value) -> Option<Summary> {
             let mut ids: Vec<&String> = prompt.as_object()?.keys().collect();
             ids.sort();
             ids.into_iter()
-                .filter(|id| prompt[*id].get("class_type").and_then(Value::as_str) == Some("LoraLoader"))
+                .filter(|id| {
+                    prompt[*id].get("class_type").and_then(Value::as_str) == Some("LoraLoader")
+                })
                 .filter_map(|id| {
                     let inputs = prompt[id].get("inputs")?;
                     Some(crate::workflow::LoraSpec {
                         name: inputs.get("lora_name")?.as_str()?.to_string(),
-                        strength: inputs.get("strength_model").and_then(Value::as_f64).unwrap_or(1.0) as f32,
+                        strength: inputs
+                            .get("strength_model")
+                            .and_then(Value::as_f64)
+                            .unwrap_or(1.0) as f32,
                     })
                 })
                 .collect()
@@ -162,7 +169,11 @@ pub(crate) fn crc32(data: &[u8]) -> u32 {
     for &b in data {
         crc ^= b as u32;
         for _ in 0..8 {
-            crc = if crc & 1 != 0 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
+            crc = if crc & 1 != 0 {
+                (crc >> 1) ^ 0xEDB8_8320
+            } else {
+                crc >> 1
+            };
         }
     }
     !crc
@@ -205,7 +216,10 @@ mod tests {
 
     #[test]
     fn rejects_non_png() {
-        assert_eq!(read_text_chunks(b"GIF89a....").unwrap_err(), MetaError::NotPng);
+        assert_eq!(
+            read_text_chunks(b"GIF89a....").unwrap_err(),
+            MetaError::NotPng
+        );
     }
 
     #[test]
@@ -231,11 +245,20 @@ mod tests {
     fn summary_lists_loras() {
         use crate::workflow::LoraSpec;
         let graph = Workflow::default_txt2img().apply(&GenParams {
-            loras: vec![LoraSpec { name: "rain.safetensors".into(), strength: 0.5 }],
+            loras: vec![LoraSpec {
+                name: "rain.safetensors".into(),
+                strength: 0.5,
+            }],
             ..Default::default()
         });
         let s = summarize_comfy(&graph).unwrap();
-        assert_eq!(s.loras, vec![LoraSpec { name: "rain.safetensors".into(), strength: 0.5 }]);
+        assert_eq!(
+            s.loras,
+            vec![LoraSpec {
+                name: "rain.safetensors".into(),
+                strength: 0.5
+            }]
+        );
     }
 
     #[test]
@@ -251,7 +274,10 @@ mod tests {
     #[test]
     fn truncated_png_is_an_error() {
         let png = test_png(&[(b"tEXt", text_chunk("prompt", "{}"))]);
-        assert_eq!(read_text_chunks(&png[..png.len() - 20]).unwrap_err(), MetaError::Truncated);
+        assert_eq!(
+            read_text_chunks(&png[..png.len() - 20]).unwrap_err(),
+            MetaError::Truncated
+        );
     }
 
     #[test]

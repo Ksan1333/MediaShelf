@@ -22,11 +22,15 @@ pub enum CivitaiError {
     BadResponse(String),
     #[error("ダウンロードには Civitai の API トークンが必要です。設定画面で登録してください")]
     NeedToken,
-    #[error("Civitai がダウンロードを拒否しました（{0}）。トークンや、モデルのダウンロード条件を確認してください")]
+    #[error(
+        "Civitai がダウンロードを拒否しました（{0}）。トークンや、モデルのダウンロード条件を確認してください"
+    )]
     Denied(u16),
     #[error("ファイルの書き込みに失敗しました: {0}")]
     Io(#[from] std::io::Error),
-    #[error("ダウンロードしたファイルのハッシュが一致しません（破損の可能性があるため削除しました）")]
+    #[error(
+        "ダウンロードしたファイルのハッシュが一致しません（破損の可能性があるため削除しました）"
+    )]
     HashMismatch,
     #[error("ダウンロードを中止しました")]
     Cancelled,
@@ -48,7 +52,8 @@ pub struct CivitaiFile {
 impl CivitaiFile {
     /// 任意のコードを実行されない形式か（.safetensors）。
     pub fn is_safe(&self) -> bool {
-        self.format.eq_ignore_ascii_case("SafeTensor") || self.name.to_ascii_lowercase().ends_with(".safetensors")
+        self.format.eq_ignore_ascii_case("SafeTensor")
+            || self.name.to_ascii_lowercase().ends_with(".safetensors")
     }
 }
 
@@ -113,7 +118,11 @@ fn s(v: &Value, k: &str) -> String {
 /// `allowCommercialUse` は配列（新しい形式）か文字列（古い形式）で来る。
 fn parse_commercial(v: Option<&Value>) -> Option<bool> {
     match v? {
-        Value::Array(a) => Some(a.iter().filter_map(Value::as_str).any(|x| x == "Image" || x == "Sell" || x == "Rent")),
+        Value::Array(a) => Some(
+            a.iter()
+                .filter_map(Value::as_str)
+                .any(|x| x == "Image" || x == "Sell" || x == "Rent"),
+        ),
         Value::String(x) => Some(x != "None"),
         Value::Bool(b) => Some(*b),
         _ => None,
@@ -125,8 +134,15 @@ fn parse_file(f: &Value) -> Option<CivitaiFile> {
         id: f.get("id")?.as_u64()?,
         name: s(f, "name"),
         size_kb: f.get("sizeKB").and_then(Value::as_f64).unwrap_or(0.0),
-        format: f.get("metadata").map(|m| s(m, "format")).unwrap_or_default(),
-        sha256: f.get("hashes").and_then(|h| h.get("SHA256")).and_then(Value::as_str).map(str::to_ascii_lowercase),
+        format: f
+            .get("metadata")
+            .map(|m| s(m, "format"))
+            .unwrap_or_default(),
+        sha256: f
+            .get("hashes")
+            .and_then(|h| h.get("SHA256"))
+            .and_then(Value::as_str)
+            .map(str::to_ascii_lowercase),
         download_url: s(f, "downloadUrl"),
         primary: f.get("primary").and_then(Value::as_bool).unwrap_or(false),
     })
@@ -140,14 +156,27 @@ pub fn parse_version(v: &Value) -> Option<CivitaiVersion> {
         trained_words: v
             .get("trainedWords")
             .and_then(Value::as_array)
-            .map(|a| a.iter().filter_map(Value::as_str).map(|w| w.trim().to_string()).filter(|w| !w.is_empty()).collect())
+            .map(|a| {
+                a.iter()
+                    .filter_map(Value::as_str)
+                    .map(|w| w.trim().to_string())
+                    .filter(|w| !w.is_empty())
+                    .collect()
+            })
             .unwrap_or_default(),
-        files: v.get("files").and_then(Value::as_array).map(|a| a.iter().filter_map(parse_file).collect()).unwrap_or_default(),
+        files: v
+            .get("files")
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(parse_file).collect())
+            .unwrap_or_default(),
         // 画像（動画でないもの）の最初の1枚をプレビューにする
         preview_url: v
             .get("images")
             .and_then(Value::as_array)
-            .and_then(|a| a.iter().find(|i| i.get("type").and_then(Value::as_str).unwrap_or("image") == "image"))
+            .and_then(|a| {
+                a.iter()
+                    .find(|i| i.get("type").and_then(Value::as_str).unwrap_or("image") == "image")
+            })
             .map(|i| s(i, "url"))
             .filter(|u| !u.is_empty()),
     })
@@ -159,10 +188,21 @@ pub fn parse_model(m: &Value) -> Option<CivitaiModel> {
         name: s(m, "name"),
         kind: s(m, "type"),
         nsfw: m.get("nsfw").and_then(Value::as_bool).unwrap_or(false),
-        creator: m.get("creator").map(|c| s(c, "username")).filter(|u| !u.is_empty()),
-        downloads: m.get("stats").and_then(|st| st.get("downloadCount")).and_then(Value::as_u64).unwrap_or(0),
+        creator: m
+            .get("creator")
+            .map(|c| s(c, "username"))
+            .filter(|u| !u.is_empty()),
+        downloads: m
+            .get("stats")
+            .and_then(|st| st.get("downloadCount"))
+            .and_then(Value::as_u64)
+            .unwrap_or(0),
         commercial_ok: parse_commercial(m.get("allowCommercialUse")),
-        versions: m.get("modelVersions").and_then(Value::as_array).map(|a| a.iter().filter_map(parse_version).collect()).unwrap_or_default(),
+        versions: m
+            .get("modelVersions")
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(parse_version).collect())
+            .unwrap_or_default(),
     })
 }
 
@@ -177,7 +217,11 @@ pub fn parse_search(body: &Value) -> Result<SearchPage, CivitaiError> {
     let next_cursor = body
         .get("metadata")
         .and_then(|m| m.get("nextCursor"))
-        .and_then(|c| c.as_str().map(str::to_string).or_else(|| c.as_u64().map(|n| n.to_string())));
+        .and_then(|c| {
+            c.as_str()
+                .map(str::to_string)
+                .or_else(|| c.as_u64().map(|n| n.to_string()))
+        });
     Ok(SearchPage { items, next_cursor })
 }
 
@@ -209,7 +253,11 @@ impl CivitaiClient {
             .connect_timeout(Duration::from_secs(20))
             .build()
             .expect("HTTP クライアントの初期化");
-        Self { base: base.into().trim_end_matches('/').to_string(), token: token.filter(|t| !t.trim().is_empty()), http }
+        Self {
+            base: base.into().trim_end_matches('/').to_string(),
+            token: token.filter(|t| !t.trim().is_empty()),
+            http,
+        }
     }
 
     fn auth(&self, req: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
@@ -221,18 +269,29 @@ impl CivitaiClient {
 
     async fn get_json(&self, path: &str, query: &[(&str, String)]) -> Result<Value, CivitaiError> {
         let res = self
-            .auth(self.http.get(format!("{}{}", self.base, path)).query(query).timeout(Duration::from_secs(30)))
+            .auth(
+                self.http
+                    .get(format!("{}{}", self.base, path))
+                    .query(query)
+                    .timeout(Duration::from_secs(30)),
+            )
             .send()
             .await
             .map_err(|e| CivitaiError::Unreachable(e.to_string()))?;
         if !res.status().is_success() {
-            return Err(CivitaiError::BadResponse(format!("{} を返しました", res.status())));
+            return Err(CivitaiError::BadResponse(format!(
+                "{} を返しました",
+                res.status()
+            )));
         }
-        res.json().await.map_err(|e| CivitaiError::BadResponse(e.to_string()))
+        res.json()
+            .await
+            .map_err(|e| CivitaiError::BadResponse(e.to_string()))
     }
 
     pub async fn search(&self, q: &SearchQuery) -> Result<SearchPage, CivitaiError> {
-        let mut params: Vec<(&str, String)> = vec![("limit", "20".into()), ("nsfw", q.nsfw.to_string())];
+        let mut params: Vec<(&str, String)> =
+            vec![("limit", "20".into()), ("nsfw", q.nsfw.to_string())];
         if !q.query.trim().is_empty() {
             params.push(("query", q.query.trim().to_string()));
         }
@@ -242,7 +301,14 @@ impl CivitaiClient {
         if !q.base_model.is_empty() {
             params.push(("baseModels", q.base_model.clone()));
         }
-        params.push(("sort", if q.sort.is_empty() { "Most Downloaded".into() } else { q.sort.clone() }));
+        params.push((
+            "sort",
+            if q.sort.is_empty() {
+                "Most Downloaded".into()
+            } else {
+                q.sort.clone()
+            },
+        ));
         if let Some(c) = &q.cursor {
             params.push(("cursor", c.clone()));
         }
@@ -250,9 +316,19 @@ impl CivitaiClient {
     }
 
     /// SHA256 から、そのファイルが Civitai のどのモデルか調べる。見つからなければ None。
-    pub async fn by_hash(&self, sha256: &str) -> Result<Option<(CivitaiVersion, u64, String, String)>, CivitaiError> {
+    pub async fn by_hash(
+        &self,
+        sha256: &str,
+    ) -> Result<Option<(CivitaiVersion, u64, String, String)>, CivitaiError> {
         let res = self
-            .auth(self.http.get(format!("{}/api/v1/model-versions/by-hash/{}", self.base, sha256)).timeout(Duration::from_secs(30)))
+            .auth(
+                self.http
+                    .get(format!(
+                        "{}/api/v1/model-versions/by-hash/{}",
+                        self.base, sha256
+                    ))
+                    .timeout(Duration::from_secs(30)),
+            )
             .send()
             .await
             .map_err(|e| CivitaiError::Unreachable(e.to_string()))?;
@@ -260,9 +336,15 @@ impl CivitaiClient {
             return Ok(None);
         }
         if !res.status().is_success() {
-            return Err(CivitaiError::BadResponse(format!("{} を返しました", res.status())));
+            return Err(CivitaiError::BadResponse(format!(
+                "{} を返しました",
+                res.status()
+            )));
         }
-        let v: Value = res.json().await.map_err(|e| CivitaiError::BadResponse(e.to_string()))?;
+        let v: Value = res
+            .json()
+            .await
+            .map_err(|e| CivitaiError::BadResponse(e.to_string()))?;
         let model_id = v.get("modelId").and_then(Value::as_u64).unwrap_or(0);
         let model = v.get("model").cloned().unwrap_or(Value::Null);
         Ok(parse_version(&v).map(|ver| (ver, model_id, s(&model, "name"), s(&model, "type"))))
@@ -308,7 +390,10 @@ impl CivitaiClient {
         if have > 0 {
             req = req.header(reqwest::header::RANGE, format!("bytes={have}-"));
         }
-        let mut res = req.send().await.map_err(|e| CivitaiError::Unreachable(e.to_string()))?;
+        let mut res = req
+            .send()
+            .await
+            .map_err(|e| CivitaiError::Unreachable(e.to_string()))?;
         let status = res.status().as_u16();
         if status == 401 || status == 403 {
             return Err(CivitaiError::Denied(status));
@@ -322,9 +407,18 @@ impl CivitaiClient {
             hasher = Sha256::new();
         }
         let total = res.content_length().map(|n| n + have);
-        let mut file = std::fs::OpenOptions::new().create(true).write(true).append(have > 0).truncate(have == 0).open(&part)?;
+        let mut file = std::fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .append(have > 0)
+            .truncate(have == 0)
+            .open(&part)?;
         progress(have, total);
-        while let Some(chunk) = res.chunk().await.map_err(|e| CivitaiError::Unreachable(e.to_string()))? {
+        while let Some(chunk) = res
+            .chunk()
+            .await
+            .map_err(|e| CivitaiError::Unreachable(e.to_string()))?
+        {
             if cancelled() {
                 return Err(CivitaiError::Cancelled);
             }
@@ -410,13 +504,23 @@ mod tests {
         let page = parse_search(&sample()).unwrap();
         assert_eq!(page.next_cursor.as_deref(), Some("1|2"));
         let m = &page.items[0];
-        assert_eq!((m.id, m.kind.as_str(), m.downloads, m.creator.as_deref()), (101, "LORA", 12400, Some("maker")));
+        assert_eq!(
+            (m.id, m.kind.as_str(), m.downloads, m.creator.as_deref()),
+            (101, "LORA", 12400, Some("maker"))
+        );
         assert_eq!(m.license_label(), "商用利用可");
         let v = &m.versions[0];
         assert_eq!(v.trained_words, vec!["rain light"]);
-        assert_eq!(v.preview_url.as_deref(), Some("https://example/a.jpeg"), "動画はプレビューにしない");
+        assert_eq!(
+            v.preview_url.as_deref(),
+            Some("https://example/a.jpeg"),
+            "動画はプレビューにしない"
+        );
         let f = v.main_file().unwrap();
-        assert_eq!((f.id, f.sha256.as_deref(), f.is_safe()), (2, Some("abcdef"), true));
+        assert_eq!(
+            (f.id, f.sha256.as_deref(), f.is_safe()),
+            (2, Some("abcdef"), true)
+        );
         assert!(!v.files[0].is_safe());
         assert!(parse_search(&json!({})).is_err());
     }
@@ -434,14 +538,25 @@ mod tests {
     fn file_hash_matches_known_value() {
         let p = std::env::temp_dir().join(format!("kiln-hash-{}", std::process::id()));
         std::fs::write(&p, b"abc").unwrap();
-        assert_eq!(file_sha256(&p).unwrap(), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        assert_eq!(
+            file_sha256(&p).unwrap(),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
         std::fs::remove_file(&p).ok();
     }
 
     #[tokio::test]
     async fn download_requires_token() {
         let c = CivitaiClient::new("http://127.0.0.1:1", None);
-        let r = c.download("http://127.0.0.1:1/x", Path::new("/tmp/x"), None, |_, _| {}, || false).await;
+        let r = c
+            .download(
+                "http://127.0.0.1:1/x",
+                Path::new("/tmp/x"),
+                None,
+                |_, _| {},
+                || false,
+            )
+            .await;
         assert!(matches!(r, Err(CivitaiError::NeedToken)));
     }
 }

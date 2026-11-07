@@ -42,6 +42,19 @@ export function SettingsScreen({ settings, onSaved }: Props) {
   const [exported, setExported] = useState<string | null>(null);
   const [crack, setCrack] = useState<CrackStatus | null>(null);
   const [trainResult, setTrainResult] = useState<string | null>(null);
+  const [upscaleModels, setUpscaleModels] = useState<string[] | null>(null);
+  const [defaultExportDir, setDefaultExportDir] = useState("");
+
+  useEffect(() => {
+    api.exportDir().then(setDefaultExportDir).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    api
+      .upscaleModels(settings.comfy_url)
+      .then(setUpscaleModels)
+      .catch(() => setUpscaleModels(null));
+  }, [settings.comfy_url]);
 
   useEffect(() => {
     api.crackModelStatus().then(setCrack).catch(() => setCrack(null));
@@ -361,6 +374,37 @@ export function SettingsScreen({ settings, onSaved }: Props) {
           <p className="muted" style={{ margin: 0 }}>
             タグを見て判定するため、指の本数のような細かな破綻は見逃すことがあります。棄却された画像は窯出しで確認し、誤りは直してください。直すほど精度が上がります。
           </p>
+        </section>
+
+        <section className="card">
+          <h2>後処理（アップスケール・書き出し）</h2>
+          <div className="field">
+            <label htmlFor="up-model">アップスケールモデル</label>
+            {upscaleModels && upscaleModels.length > 0 ? (
+              <select id="up-model" className="select" value={draft.upscale_model} onChange={(e) => set("upscale_model", e.target.value)}>
+                <option value="">一覧の先頭を使う</option>
+                {upscaleModels.map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input id="up-model" className="input" placeholder="例: 4x-UltraSharp.pth" value={draft.upscale_model} onChange={(e) => set("upscale_model", e.target.value)} />
+            )}
+          </div>
+          {upscaleModels !== null && upscaleModels.length === 0 && (
+            <p className="muted" style={{ margin: 0 }}>
+              ComfyUI の models/upscale_models にモデルがありません。素材画面で「アップスケーラー」を探して入れられます。
+            </p>
+          )}
+          <NumberField id="up-factor" label="倍率（元の大きさ基準。1〜8）" value={draft.upscale_factor} step={0.5} min={1} max={8} onChange={(v) => set("upscale_factor", v)} />
+          <span className="muted">4 倍のモデルで 2 倍にしたいときは、拡大したあとに縮めてそろえます。生成情報は元の画像のものを引き継ぎます。</span>
+          <div className="field">
+            <label htmlFor="ex-dir">書き出し先のフォルダ</label>
+            <input id="ex-dir" className="input" placeholder={defaultExportDir || "空ならアプリのデータフォルダの exports"} value={draft.export_dir} onChange={(e) => set("export_dir", e.target.value)} />
+          </div>
+          <span className="muted">形式や大きさは、窯出しの「まとめて書き出す」で選びます。</span>
         </section>
 
         <section className="card">

@@ -29,7 +29,10 @@ use tauri::{AppHandle, Emitter, Manager};
 use crate::{AppState, gpu::GpuReading};
 
 pub fn now_secs() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
 }
 
 #[derive(Debug, Clone, Copy, Default, Deserialize)]
@@ -62,7 +65,7 @@ impl GatePreset {
 }
 
 /// ワイルドカード用の乱数（splitmix64）。シードから決まるので再現できる。
-fn rng(seed: u64) -> impl FnMut() -> u64 {
+pub(crate) fn rng(seed: u64) -> impl FnMut() -> u64 {
     let mut s = seed;
     move || {
         s = s.wrapping_add(0x9E37_79B9_7F4A_7C15);
@@ -127,7 +130,13 @@ pub struct HeatUpdate {
     pub config: ThermalConfig,
 }
 
-fn update(run_id: i64, run: &TargetRun, phase: &'static str, last: Option<LastImage>, message: Option<String>) -> RunUpdate {
+fn update(
+    run_id: i64,
+    run: &TargetRun,
+    phase: &'static str,
+    last: Option<LastImage>,
+    message: Option<String>,
+) -> RunUpdate {
     RunUpdate {
         run_id,
         phase,
@@ -149,9 +158,17 @@ pub fn start(app: AppHandle, req: RunRequest) -> Result<i64, String> {
     }
     state.cancel.store(false, Ordering::SeqCst);
 
-    let seed0 = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(1);
+    let seed0 = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(1);
     let run = TargetRun::new(req.target, req.max_attempts, seed0);
-    let run_id = match state.store.lock().unwrap().create_run(&req.params.positive, run.target, run.max_attempts, now_secs()) {
+    let run_id = match state.store.lock().unwrap().create_run(
+        &req.params.positive,
+        run.target,
+        run.max_attempts,
+        now_secs(),
+    ) {
         Ok(id) => id,
         Err(e) => {
             state.running.store(false, Ordering::SeqCst);
@@ -162,13 +179,16 @@ pub fn start(app: AppHandle, req: RunRequest) -> Result<i64, String> {
     let handle = app.clone();
     tauri::async_runtime::spawn(async move {
         drive(handle.clone(), req, run, run_id).await;
-        handle.state::<AppState>().running.store(false, Ordering::SeqCst);
+        handle
+            .state::<AppState>()
+            .running
+            .store(false, Ordering::SeqCst);
     });
     Ok(run_id)
 }
 
 /// 1枚焼いて、画像のバイト列とタガーの出力（タガーを使った場合）を返す。
-async fn fire(
+pub(crate) async fn fire(
     client: &ComfyClient,
     wf: &Workflow,
     params: &GenParams,
@@ -178,21 +198,42 @@ async fn fire(
         Some(t) => wf.apply_with_tagger(params, t),
         None => wf.apply(params),
     };
-    let result = client.run_to_completion(&graph, Duration::from_millis(800), Duration::from_secs(900)).await?;
+    let result = client
+        .run_to_completion(&graph, Duration::from_millis(800), Duration::from_secs(900))
+        .await?;
     let bytes = client.fetch_image(&result.images[0]).await?;
     Ok((bytes, result.tags))
 }
 
-fn thermal_config(app: &AppHandle, req: &RunRequest, saved: Option<ThermalConfig>) -> ThermalConfig {
-    if let Some(cfg) = req.thermal.clone().or(saved).filter(|c| c.validate().is_ok()) {
+pub(crate) fn thermal_config(
+    app: &AppHandle,
+    requested: Option<ThermalConfig>,
+    saved: Option<ThermalConfig>,
+) -> ThermalConfig {
+    if let Some(cfg) = requested.or(saved).filter(|c| c.validate().is_ok()) {
         return cfg;
     }
-    let slowdown = app.state::<AppState>().gpu.lock().unwrap().read().and_then(|r| r.slowdown_c);
-    slowdown.map(ThermalConfig::from_slowdown).filter(|c| c.validate().is_ok()).unwrap_or_default()
+    let slowdown = app
+        .state::<AppState>()
+        .gpu
+        .lock()
+        .unwrap()
+        .read()
+        .and_then(|r| r.slowdown_c);
+    slowdown
+        .map(ThermalConfig::from_slowdown)
+        .filter(|c| c.validate().is_ok())
+        .unwrap_or_default()
 }
 
 /// GPU の温度を2秒ごとに見張る。
-fn spawn_heat_watch(app: AppHandle, client: ComfyClient, guard: Arc<Mutex<ThermalGuard>>, cfg: ThermalConfig, stop: Arc<AtomicBool>) {
+pub(crate) fn spawn_heat_watch(
+    app: AppHandle,
+    client: ComfyClient,
+    guard: Arc<Mutex<ThermalGuard>>,
+    cfg: ThermalConfig,
+    stop: Arc<AtomicBool>,
+) {
     tauri::async_runtime::spawn(async move {
         let started = Instant::now();
         while !stop.load(Ordering::SeqCst) {
@@ -200,12 +241,22 @@ fn spawn_heat_watch(app: AppHandle, client: ComfyClient, guard: Arc<Mutex<Therma
             if let Some(reading) = reading {
                 let (action, state) = {
                     let mut g = guard.lock().unwrap();
-                    (g.observe(reading.temp_c, started.elapsed().as_secs()), g.state())
+                    (
+                        g.observe(reading.temp_c, started.elapsed().as_secs()),
+                        g.state(),
+                    )
                 };
                 if action == ThermalAction::Interrupt {
                     let _ = client.interrupt().await;
                 }
-                let _ = app.emit("heat-update", HeatUpdate { reading, state, config: cfg.clone() });
+                let _ = app.emit(
+                    "heat-update",
+                    HeatUpdate {
+                        reading,
+                        state,
+                        config: cfg.clone(),
+                    },
+                );
             }
             tokio::time::sleep(Duration::from_secs(2)).await;
         }
@@ -218,20 +269,37 @@ async fn drive(app: AppHandle, req: RunRequest, mut run: TargetRun, run_id: i64)
     let (settings, wildcard_lists, crack_model) = {
         let state = app.state::<AppState>();
         let store = state.store.lock().unwrap();
-        let lists: HashMap<String, Vec<String>> =
-            store.wildcards().unwrap_or_default().into_iter().map(|w| (w.name, w.items)).collect();
-        (store.settings().unwrap_or_default(), lists, store.crack_model().ok().flatten())
+        let lists: HashMap<String, Vec<String>> = store
+            .wildcards()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|w| (w.name, w.items))
+            .collect();
+        (
+            store.settings().unwrap_or_default(),
+            lists,
+            store.crack_model().ok().flatten(),
+        )
     };
     let crack_model = crack_model.filter(|_| settings.use_crack_model);
     let gate_cfg = req.gate.config(&settings.gate);
     // 変数は焼成の最初に1回だけ埋める
     let positive_template = template::fill_variables(&req.params.positive, &req.variables);
-    let dir: PathBuf = app.state::<AppState>().images_dir.join(format!("run-{run_id}"));
+    let dir: PathBuf = app
+        .state::<AppState>()
+        .images_dir
+        .join(format!("run-{run_id}"));
     let emit = |u: RunUpdate| {
         let _ = app.emit("run-update", u);
     };
     if let Err(e) = std::fs::create_dir_all(&dir) {
-        emit(update(run_id, &run, "error", None, Some(format!("保存先を作れません: {e}"))));
+        emit(update(
+            run_id,
+            &run,
+            "error",
+            None,
+            Some(format!("保存先を作れません: {e}")),
+        ));
         return;
     }
 
@@ -259,12 +327,18 @@ async fn drive(app: AppHandle, req: RunRequest, mut run: TargetRun, run_id: i64)
         None
     };
 
-    let cfg = thermal_config(&app, &req, settings.thermal.clone());
-    let guard = Arc::new(Mutex::new(ThermalGuard::new(cfg.clone()).unwrap_or_else(|_| {
-        ThermalGuard::new(ThermalConfig::default()).expect("既定値は常に正しい")
-    })));
+    let cfg = thermal_config(&app, req.thermal.clone(), settings.thermal.clone());
+    let guard = Arc::new(Mutex::new(ThermalGuard::new(cfg.clone()).unwrap_or_else(
+        |_| ThermalGuard::new(ThermalConfig::default()).expect("既定値は常に正しい"),
+    )));
     let stop = Arc::new(AtomicBool::new(false));
-    spawn_heat_watch(app.clone(), client.clone(), guard.clone(), cfg, stop.clone());
+    spawn_heat_watch(
+        app.clone(),
+        client.clone(),
+        guard.clone(),
+        cfg,
+        stop.clone(),
+    );
 
     let mut error_message = None;
     let final_phase: &'static str = loop {
@@ -277,7 +351,13 @@ async fn drive(app: AppHandle, req: RunRequest, mut run: TargetRun, run_id: i64)
             RunStatus::Running => {}
         }
         if guard.lock().unwrap().is_blocked() {
-            emit(update(run_id, &run, "paused", None, Some("窯が熱くなったため、冷めるのを待っています".into())));
+            emit(update(
+                run_id,
+                &run,
+                "paused",
+                None,
+                Some("窯が熱くなったため、冷めるのを待っています".into()),
+            ));
             tokio::time::sleep(Duration::from_secs(3)).await;
             continue;
         }
@@ -288,16 +368,22 @@ async fn drive(app: AppHandle, req: RunRequest, mut run: TargetRun, run_id: i64)
         params.seed = req.fixed_seed.unwrap_or(seed);
         params.filename_prefix = format!("kiln/run-{run_id}");
         // ワイルドカードは1枚ごとに選び直す（判定にも展開後の本文を使う）
-        params.positive = template::expand_wildcards(&positive_template, &wildcard_lists, &mut rng(params.seed));
+        params.positive =
+            template::expand_wildcards(&positive_template, &wildcard_lists, &mut rng(params.seed));
 
         match fire(&client, &wf, &params, tagger.as_ref()).await {
             Ok((bytes, tags)) => {
                 // 破綻を示すタグが出ていれば、それだけでひび割れにする
-                let defects = tags.as_deref().map(|t| crack::defect_tags_found(t, &settings.defect_tags)).unwrap_or_default();
+                let defects = tags
+                    .as_deref()
+                    .map(|t| crack::defect_tags_found(t, &settings.defect_tags))
+                    .unwrap_or_default();
                 let ev = Evidence {
                     luminance_std: gate::png_luminance_std(&bytes),
                     // タガーの出力はしきい値を超えたタグだけなので、確信度は 1.0 として扱う
-                    detected_tags: tags.clone().map(|t| t.into_iter().map(|tag| (tag, 1.0)).collect()),
+                    detected_tags: tags
+                        .clone()
+                        .map(|t| t.into_iter().map(|tag| (tag, 1.0)).collect()),
                     broken_score: match (&crack_model, &tags) {
                         (Some(m), Some(t)) => Some(m.score(t)),
                         _ => None,
@@ -318,26 +404,42 @@ async fn drive(app: AppHandle, req: RunRequest, mut run: TargetRun, run_id: i64)
                     break "error";
                 }
                 let path_str = path.display().to_string();
-                let id = app.state::<AppState>().store.lock().unwrap().add_image(&NewImage {
-                    run_id: Some(run_id),
-                    path: &path_str,
-                    verdict: kind,
-                    reasons: &reasons,
-                    seed: Some(params.seed),
-                    positive: &params.positive,
-                    negative: &params.negative,
-                    checkpoint: params.checkpoint.as_deref(),
-                    width: params.width,
-                    height: params.height,
-                    created_at: now_secs(),
-                    tags: tags.as_deref(),
-                });
+                let lora_names: Vec<String> = params.loras.iter().map(|l| l.name.clone()).collect();
+                let id = app
+                    .state::<AppState>()
+                    .store
+                    .lock()
+                    .unwrap()
+                    .add_image(&NewImage {
+                        run_id: Some(run_id),
+                        path: &path_str,
+                        verdict: kind,
+                        reasons: &reasons,
+                        seed: Some(params.seed),
+                        positive: &params.positive,
+                        negative: &params.negative,
+                        checkpoint: params.checkpoint.as_deref(),
+                        width: params.width,
+                        height: params.height,
+                        created_at: now_secs(),
+                        tags: tags.as_deref(),
+                        steps: Some(params.steps),
+                        cfg: Some(params.cfg),
+                        sampler: Some(&params.sampler_name),
+                        scheduler: Some(&params.scheduler),
+                        loras: &lora_names,
+                    });
                 match id {
                     Ok(id) => emit(update(
                         run_id,
                         &run,
                         "firing",
-                        Some(LastImage { id, path: path_str, verdict: kind.into(), reasons }),
+                        Some(LastImage {
+                            id,
+                            path: path_str,
+                            verdict: kind.into(),
+                            reasons,
+                        }),
                         None,
                     )),
                     Err(e) => {
@@ -356,7 +458,11 @@ async fn drive(app: AppHandle, req: RunRequest, mut run: TargetRun, run_id: i64)
                 if guard.lock().unwrap().is_blocked() {
                     continue;
                 }
-                let v = Verdict::Cracked { reasons: vec![Reason::Failed { detail: e.to_string() }] };
+                let v = Verdict::Cracked {
+                    reasons: vec![Reason::Failed {
+                        detail: e.to_string(),
+                    }],
+                };
                 run.record(&v);
                 emit(update(run_id, &run, "firing", None, Some(e.to_string())));
             }
@@ -364,7 +470,16 @@ async fn drive(app: AppHandle, req: RunRequest, mut run: TargetRun, run_id: i64)
     };
 
     stop.store(true, Ordering::SeqCst);
-    let counts = Counts { fired: run.fired, cracked: run.cracked, bisque: run.bisque };
-    let _ = app.state::<AppState>().store.lock().unwrap().finish_run(run_id, final_phase, counts, now_secs());
+    let counts = Counts {
+        fired: run.fired,
+        cracked: run.cracked,
+        bisque: run.bisque,
+    };
+    let _ = app.state::<AppState>().store.lock().unwrap().finish_run(
+        run_id,
+        final_phase,
+        counts,
+        now_secs(),
+    );
     emit(update(run_id, &run, final_phase, None, error_message));
 }

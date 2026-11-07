@@ -87,7 +87,9 @@ impl BaseModel {
 pub fn normalize_tag(raw: &str) -> String {
     let mut t = raw.trim();
     // (tag:1.2) や ((tag)) の括弧と重みを外す
-    t = t.trim_start_matches(['(', '[']).trim_end_matches([')', ']']);
+    t = t
+        .trim_start_matches(['(', '['])
+        .trim_end_matches([')', ']']);
     if let Some((head, tail)) = t.rsplit_once(':') {
         if tail.trim().parse::<f32>().is_ok() {
             t = head;
@@ -149,7 +151,12 @@ pub fn compose(body: &str, base: BaseModel, extra_negative: &[&str]) -> Composed
         }
     }
 
-    Composed { positive, negative: negative.join(", "), added_quality, removed_from_negative: removed }
+    Composed {
+        positive,
+        negative: negative.join(", "),
+        added_quality,
+        removed_from_negative: removed,
+    }
 }
 
 #[cfg(test)]
@@ -173,7 +180,10 @@ mod tests {
     #[test]
     fn adds_quality_tags_for_illustrious() {
         let c = compose("1girl, rain, night", BaseModel::Illustrious, &[]);
-        assert_eq!(c.positive, "masterpiece, best quality, very aesthetic, 1girl, rain, night");
+        assert_eq!(
+            c.positive,
+            "masterpiece, best quality, very aesthetic, 1girl, rain, night"
+        );
         assert_eq!(c.added_quality.len(), 3);
         assert!(c.negative.starts_with("lowres, bad anatomy"));
     }
@@ -210,13 +220,22 @@ mod tests {
 
     #[test]
     fn resolutions_follow_orientation() {
-        assert_eq!(BaseModel::Illustrious.resolution(Orientation::Portrait), (832, 1216));
-        assert_eq!(BaseModel::Sdxl.resolution(Orientation::Landscape), (1216, 832));
+        assert_eq!(
+            BaseModel::Illustrious.resolution(Orientation::Portrait),
+            (832, 1216)
+        );
+        assert_eq!(
+            BaseModel::Sdxl.resolution(Orientation::Landscape),
+            (1216, 832)
+        );
         assert_eq!(BaseModel::Sd15.resolution(Orientation::Square), (512, 512));
     }
 
     #[test]
     fn empty_body_still_gets_quality() {
-        assert_eq!(compose("  ", BaseModel::Sdxl, &[]).positive, "masterpiece, best quality");
+        assert_eq!(
+            compose("  ", BaseModel::Sdxl, &[]).positive,
+            "masterpiece, best quality"
+        );
     }
 }

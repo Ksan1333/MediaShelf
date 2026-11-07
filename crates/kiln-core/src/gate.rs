@@ -23,16 +23,29 @@ pub struct GateConfig {
 
 impl Default for GateConfig {
     fn default() -> Self {
-        Self { min_match_rate: 0.6, tag_confidence: 0.35, max_broken_score: 0.4, min_luminance_std: 4.0 }
+        Self {
+            min_match_rate: 0.6,
+            tag_confidence: 0.35,
+            max_broken_score: 0.4,
+            min_luminance_std: 4.0,
+        }
     }
 }
 
 impl GateConfig {
     pub fn strict() -> Self {
-        Self { min_match_rate: 0.7, max_broken_score: 0.3, ..Self::default() }
+        Self {
+            min_match_rate: 0.7,
+            max_broken_score: 0.3,
+            ..Self::default()
+        }
     }
     pub fn lenient() -> Self {
-        Self { min_match_rate: 0.5, max_broken_score: 0.55, ..Self::default() }
+        Self {
+            min_match_rate: 0.5,
+            max_broken_score: 0.55,
+            ..Self::default()
+        }
     }
 }
 
@@ -50,13 +63,27 @@ pub struct Evidence {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Reason {
-    Blank { luminance_std: f32 },
-    BrokenScore { score: f32, max: f32 },
-    PartCheck { detail: String },
-    KeyTagMissing { tag: String },
-    LowMatch { rate: f32, min: f32 },
+    Blank {
+        luminance_std: f32,
+    },
+    BrokenScore {
+        score: f32,
+        max: f32,
+    },
+    PartCheck {
+        detail: String,
+    },
+    KeyTagMissing {
+        tag: String,
+    },
+    LowMatch {
+        rate: f32,
+        min: f32,
+    },
     /// ComfyUI での生成自体が失敗した（メモリ不足など）
-    Failed { detail: String },
+    Failed {
+        detail: String,
+    },
 }
 
 impl Reason {
@@ -67,7 +94,11 @@ impl Reason {
             Reason::PartCheck { detail } => detail.clone(),
             Reason::KeyTagMissing { tag } => format!("重要タグ「{tag}」が見つからない"),
             Reason::LowMatch { rate, min } => {
-                format!("タグ一致率 {:.0}%（基準 {:.0}%）", rate * 100.0, min * 100.0)
+                format!(
+                    "タグ一致率 {:.0}%（基準 {:.0}%）",
+                    rate * 100.0,
+                    min * 100.0
+                )
             }
             Reason::Failed { detail } => format!("生成に失敗: {detail}"),
         }
@@ -101,7 +132,10 @@ fn is_ignored(tag: &str) -> bool {
 
 /// プロンプトのタグのうち、画像から検出された割合。比べられるタグがなければ None。
 pub fn tag_match_rate(prompt: &str, detected: &[(String, f32)], confidence: f32) -> Option<f32> {
-    let wanted: Vec<String> = split_tags(prompt).into_iter().filter(|t| !is_ignored(t)).collect();
+    let wanted: Vec<String> = split_tags(prompt)
+        .into_iter()
+        .filter(|t| !is_ignored(t))
+        .collect();
     if wanted.is_empty() {
         return None;
     }
@@ -164,7 +198,9 @@ pub fn verdict_kind(v: &Verdict) -> &'static str {
 pub fn verdict_reasons(v: &Verdict) -> Vec<String> {
     match v {
         Verdict::Fired { .. } => Vec::new(),
-        Verdict::Cracked { reasons } | Verdict::Bisque { reasons } => reasons.iter().map(Reason::label).collect(),
+        Verdict::Cracked { reasons } | Verdict::Bisque { reasons } => {
+            reasons.iter().map(Reason::label).collect()
+        }
     }
 }
 
@@ -178,10 +214,17 @@ pub fn evaluate(prompt: &str, key_tags: &[String], ev: &Evidence, cfg: &GateConf
     }
     if let Some(score) = ev.broken_score {
         if score > cfg.max_broken_score {
-            cracked.push(Reason::BrokenScore { score, max: cfg.max_broken_score });
+            cracked.push(Reason::BrokenScore {
+                score,
+                max: cfg.max_broken_score,
+            });
         }
     }
-    cracked.extend(ev.part_failures.iter().map(|d| Reason::PartCheck { detail: d.clone() }));
+    cracked.extend(
+        ev.part_failures
+            .iter()
+            .map(|d| Reason::PartCheck { detail: d.clone() }),
+    );
     if !cracked.is_empty() {
         return Verdict::Cracked { reasons: cracked };
     }
@@ -203,7 +246,10 @@ pub fn evaluate(prompt: &str, key_tags: &[String], ev: &Evidence, cfg: &GateConf
         rate = tag_match_rate(prompt, detected, cfg.tag_confidence);
         if let Some(r) = rate {
             if r < cfg.min_match_rate {
-                bisque.push(Reason::LowMatch { rate: r, min: cfg.min_match_rate });
+                bisque.push(Reason::LowMatch {
+                    rate: r,
+                    min: cfg.min_match_rate,
+                });
             }
         }
     }
@@ -225,23 +271,42 @@ mod tests {
 
     #[test]
     fn match_rate_ignores_quality_tags_and_low_confidence() {
-        let detected = tags(&[("1girl", 0.9), ("umbrella", 0.8), ("rain", 0.2), ("night", 0.6)]).unwrap();
+        let detected = tags(&[
+            ("1girl", 0.9),
+            ("umbrella", 0.8),
+            ("rain", 0.2),
+            ("night", 0.6),
+        ])
+        .unwrap();
         // 対象は 1girl, umbrella, rain, night, train station の5つ。rain は確信度不足
         assert_eq!(tag_match_rate(PROMPT, &detected, 0.35), Some(3.0 / 5.0));
-        assert_eq!(tag_match_rate("masterpiece, best quality", &detected, 0.35), None);
+        assert_eq!(
+            tag_match_rate("masterpiece, best quality", &detected, 0.35),
+            None
+        );
     }
 
     #[test]
     fn good_image_is_fired() {
         let ev = Evidence {
             luminance_std: Some(52.0),
-            detected_tags: tags(&[("1girl", 0.9), ("umbrella", 0.8), ("rain", 0.7), ("night", 0.6)]),
+            detected_tags: tags(&[
+                ("1girl", 0.9),
+                ("umbrella", 0.8),
+                ("rain", 0.7),
+                ("night", 0.6),
+            ]),
             broken_score: Some(0.12),
             ..Default::default()
         };
         let v = evaluate(PROMPT, &[], &ev, &GateConfig::default());
         assert!(v.accepted());
-        assert_eq!(v, Verdict::Fired { match_rate: Some(0.8) });
+        assert_eq!(
+            v,
+            Verdict::Fired {
+                match_rate: Some(0.8)
+            }
+        );
     }
 
     #[test]
@@ -252,7 +317,8 @@ mod tests {
             broken_score: Some(0.7),
             ..Default::default()
         };
-        let Verdict::Cracked { reasons } = evaluate(PROMPT, &[], &ev, &GateConfig::default()) else {
+        let Verdict::Cracked { reasons } = evaluate(PROMPT, &[], &ev, &GateConfig::default())
+        else {
             panic!("ひび割れになるはず")
         };
         assert_eq!(reasons.len(), 2);
@@ -261,13 +327,24 @@ mod tests {
 
     #[test]
     fn missing_key_tag_or_low_match_is_bisque() {
-        let ev = Evidence { detected_tags: tags(&[("1girl", 0.9), ("rain", 0.8)]), ..Default::default() };
-        let Verdict::Bisque { reasons } =
-            evaluate(PROMPT, &["umbrella".to_string()], &ev, &GateConfig::default())
-        else {
+        let ev = Evidence {
+            detected_tags: tags(&[("1girl", 0.9), ("rain", 0.8)]),
+            ..Default::default()
+        };
+        let Verdict::Bisque { reasons } = evaluate(
+            PROMPT,
+            &["umbrella".to_string()],
+            &ev,
+            &GateConfig::default(),
+        ) else {
             panic!("素焼きになるはず")
         };
-        assert_eq!(reasons[0], Reason::KeyTagMissing { tag: "umbrella".into() });
+        assert_eq!(
+            reasons[0],
+            Reason::KeyTagMissing {
+                tag: "umbrella".into()
+            }
+        );
         assert!(matches!(reasons[1], Reason::LowMatch { .. }));
     }
 
@@ -281,15 +358,29 @@ mod tests {
 
     #[test]
     fn part_failures_crack() {
-        let ev = Evidence { part_failures: vec!["顔の検出信頼度が低い".into()], ..Default::default() };
-        assert!(matches!(evaluate(PROMPT, &[], &ev, &GateConfig::default()), Verdict::Cracked { .. }));
+        let ev = Evidence {
+            part_failures: vec!["顔の検出信頼度が低い".into()],
+            ..Default::default()
+        };
+        assert!(matches!(
+            evaluate(PROMPT, &[], &ev, &GateConfig::default()),
+            Verdict::Cracked { .. }
+        ));
     }
 
     #[test]
     fn luminance_std_detects_flat_images() {
         let black = vec![0u8; 4 * 100];
         assert_eq!(luminance_std(&black, 4), 0.0);
-        let stripes: Vec<u8> = (0..100).flat_map(|i| if i % 2 == 0 { [0, 0, 0] } else { [255, 255, 255] }).collect();
+        let stripes: Vec<u8> = (0..100)
+            .flat_map(|i| {
+                if i % 2 == 0 {
+                    [0, 0, 0]
+                } else {
+                    [255, 255, 255]
+                }
+            })
+            .collect();
         assert!(luminance_std(&stripes, 3) > 100.0);
     }
 
@@ -308,15 +399,23 @@ mod tests {
     fn png_luminance_detects_black_and_textured_images() {
         let black = encode_png(8, 8, png::ColorType::Rgb, &[0u8; 8 * 8 * 3]);
         assert_eq!(png_luminance_std(&black), Some(0.0));
-        let checker: Vec<u8> = (0..64).map(|i| if (i / 8 + i % 8) % 2 == 0 { 0 } else { 255 }).collect();
+        let checker: Vec<u8> = (0..64)
+            .map(|i| if (i / 8 + i % 8) % 2 == 0 { 0 } else { 255 })
+            .collect();
         let gray = encode_png(8, 8, png::ColorType::Grayscale, &checker);
         assert!(png_luminance_std(&gray).unwrap() > 100.0);
         assert_eq!(png_luminance_std(b"not a png"), None);
 
-        let ev = Evidence { luminance_std: png_luminance_std(&black), ..Default::default() };
+        let ev = Evidence {
+            luminance_std: png_luminance_std(&black),
+            ..Default::default()
+        };
         let v = evaluate("1girl", &[], &ev, &GateConfig::default());
         assert_eq!(verdict_kind(&v), "cracked");
-        assert_eq!(verdict_reasons(&v), vec!["真っ黒・単色に近い画像".to_string()]);
+        assert_eq!(
+            verdict_reasons(&v),
+            vec!["真っ黒・単色に近い画像".to_string()]
+        );
     }
 
     #[test]

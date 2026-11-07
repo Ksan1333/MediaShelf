@@ -106,7 +106,15 @@ fn is_quality_tag(tag: &str) -> bool {
             .iter()
             .flat_map(|b| b.quality_tags())
             .any(|q| normalize_tag(q) == t)
-        || ["high quality", "highres", "absurdres", "8k", "4k", "ultra detailed"].contains(&t.as_str())
+        || [
+            "high quality",
+            "highres",
+            "absurdres",
+            "8k",
+            "4k",
+            "ultra detailed",
+        ]
+        .contains(&t.as_str())
 }
 
 /// LLM の出力（JSON を含む文字列）から本文を取り出して整える。
@@ -115,14 +123,19 @@ pub fn parse_draft(content: &str, base: BaseModel) -> Result<Draft, LlmError> {
     let end = content.rfind('}');
     let (body, note) = match (start, end) {
         (Some(s), Some(e)) if e > s => {
-            let v: Value = serde_json::from_str(&content[s..=e]).map_err(|e| LlmError::BadResponse(e.to_string()))?;
+            let v: Value = serde_json::from_str(&content[s..=e])
+                .map_err(|e| LlmError::BadResponse(e.to_string()))?;
             let body = v
                 .get("body")
                 .or_else(|| v.get("prompt"))
                 .and_then(Value::as_str)
                 .ok_or_else(|| LlmError::BadResponse("body がありません".into()))?
                 .to_string();
-            let note = v.get("note").and_then(Value::as_str).map(str::to_string).filter(|n| !n.trim().is_empty());
+            let note = v
+                .get("note")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .filter(|n| !n.trim().is_empty());
             (body, note)
         }
         // JSON で返さなかった場合は、全体を本文として扱う
@@ -133,7 +146,12 @@ pub fn parse_draft(content: &str, base: BaseModel) -> Result<Draft, LlmError> {
         let mut seen: Vec<String> = Vec::new();
         let tags: Vec<String> = body
             .split([',', '\n'])
-            .map(|t| t.trim().trim_matches(['"', '.', '-', '*']).trim().replace('_', " "))
+            .map(|t| {
+                t.trim()
+                    .trim_matches(['"', '.', '-', '*'])
+                    .trim()
+                    .replace('_', " ")
+            })
             .filter(|t| !t.is_empty() && !is_quality_tag(t))
             .filter(|t| {
                 let n = normalize_tag(t);
@@ -155,7 +173,11 @@ pub fn parse_draft(content: &str, base: BaseModel) -> Result<Draft, LlmError> {
 /// 応答の本体から LLM の文章を取り出す。
 pub fn extract_content(provider: LlmProvider, body: &Value) -> Option<String> {
     match provider {
-        LlmProvider::Ollama => body.get("message")?.get("content")?.as_str().map(str::to_string),
+        LlmProvider::Ollama => body
+            .get("message")?
+            .get("content")?
+            .as_str()
+            .map(str::to_string),
         LlmProvider::OpenAiCompatible => body
             .get("choices")?
             .get(0)?
@@ -194,12 +216,19 @@ pub async fn draft(cfg: &LlmConfig, base: BaseModel, request: &str) -> Result<Dr
         .await
         .map_err(|e| LlmError::Unreachable(e.to_string()))?;
     let status = res.status();
-    let body: Value = res.json().await.map_err(|e| LlmError::BadResponse(e.to_string()))?;
+    let body: Value = res
+        .json()
+        .await
+        .map_err(|e| LlmError::BadResponse(e.to_string()))?;
     if !status.is_success() {
-        let msg = body.get("error").map(|e| e.to_string()).unwrap_or_else(|| status.to_string());
+        let msg = body
+            .get("error")
+            .map(|e| e.to_string())
+            .unwrap_or_else(|| status.to_string());
         return Err(LlmError::BadResponse(msg));
     }
-    let content = extract_content(cfg.provider, &body).ok_or_else(|| LlmError::BadResponse("応答に文章がありません".into()))?;
+    let content = extract_content(cfg.provider, &body)
+        .ok_or_else(|| LlmError::BadResponse("応答に文章がありません".into()))?;
     parse_draft(&content, base)
 }
 
@@ -223,7 +252,11 @@ pub async fn list_models(cfg: &LlmConfig) -> Result<Vec<String>, LlmError> {
     };
     Ok(list
         .and_then(Value::as_array)
-        .map(|a| a.iter().filter_map(|m| m.get(key)?.as_str().map(str::to_string)).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(|m| m.get(key)?.as_str().map(str::to_string))
+                .collect()
+        })
         .unwrap_or_default())
 }
 
@@ -239,13 +272,23 @@ mod tests {
 
     #[test]
     fn ollama_request_asks_for_json_and_unloads() {
-        let cfg = LlmConfig { model: "qwen3:8b".into(), ..Default::default() };
+        let cfg = LlmConfig {
+            model: "qwen3:8b".into(),
+            ..Default::default()
+        };
         let r = build_request(&cfg, BaseModel::Illustrious, "雨の駅");
         assert_eq!(r["format"], "json");
         assert_eq!(r["keep_alive"], "0");
         assert_eq!(r["messages"][1]["content"], "雨の駅");
-        let lm = LlmConfig { provider: LlmProvider::OpenAiCompatible, ..cfg };
-        assert!(build_request(&lm, BaseModel::Sdxl, "x").get("format").is_none());
+        let lm = LlmConfig {
+            provider: LlmProvider::OpenAiCompatible,
+            ..cfg
+        };
+        assert!(
+            build_request(&lm, BaseModel::Sdxl, "x")
+                .get("format")
+                .is_none()
+        );
     }
 
     #[test]
@@ -258,27 +301,47 @@ mod tests {
 
     #[test]
     fn accepts_plain_text_and_prompt_key() {
-        assert_eq!(parse_draft("1girl, rain", BaseModel::Sdxl).unwrap().body, "1girl, rain");
         assert_eq!(
-            parse_draft(r#"{"prompt": "A cabin in fog."}"#, BaseModel::Flux).unwrap().body,
+            parse_draft("1girl, rain", BaseModel::Sdxl).unwrap().body,
+            "1girl, rain"
+        );
+        assert_eq!(
+            parse_draft(r#"{"prompt": "A cabin in fog."}"#, BaseModel::Flux)
+                .unwrap()
+                .body,
             "A cabin in fog."
         );
-        assert!(parse_draft(r#"{"body": "masterpiece, best quality"}"#, BaseModel::Illustrious).is_err());
+        assert!(
+            parse_draft(
+                r#"{"body": "masterpiece, best quality"}"#,
+                BaseModel::Illustrious
+            )
+            .is_err()
+        );
         assert!(parse_draft(r#"{"other": 1}"#, BaseModel::Sdxl).is_err());
     }
 
     #[test]
     fn extracts_content_for_both_providers() {
         let o = json!({"message": {"role": "assistant", "content": "{}"}});
-        assert_eq!(extract_content(LlmProvider::Ollama, &o).as_deref(), Some("{}"));
+        assert_eq!(
+            extract_content(LlmProvider::Ollama, &o).as_deref(),
+            Some("{}")
+        );
         let a = json!({"choices": [{"message": {"content": "hi"}}]});
-        assert_eq!(extract_content(LlmProvider::OpenAiCompatible, &a).as_deref(), Some("hi"));
+        assert_eq!(
+            extract_content(LlmProvider::OpenAiCompatible, &a).as_deref(),
+            Some("hi")
+        );
         assert_eq!(extract_content(LlmProvider::Ollama, &a), None);
     }
 
     #[tokio::test]
     async fn missing_model_is_reported_before_calling() {
         let cfg = LlmConfig::default();
-        assert!(matches!(draft(&cfg, BaseModel::Sdxl, "x").await, Err(LlmError::NoModel)));
+        assert!(matches!(
+            draft(&cfg, BaseModel::Sdxl, "x").await,
+            Err(LlmError::NoModel)
+        ));
     }
 }

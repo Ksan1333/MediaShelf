@@ -125,13 +125,25 @@ mod tests {
     use super::*;
 
     fn fired() -> Verdict {
-        Verdict::Fired { match_rate: Some(0.9) }
+        Verdict::Fired {
+            match_rate: Some(0.9),
+        }
     }
     fn cracked() -> Verdict {
-        Verdict::Cracked { reasons: vec![Reason::BrokenScore { score: 0.6, max: 0.4 }] }
+        Verdict::Cracked {
+            reasons: vec![Reason::BrokenScore {
+                score: 0.6,
+                max: 0.4,
+            }],
+        }
     }
     fn bisque() -> Verdict {
-        Verdict::Bisque { reasons: vec![Reason::LowMatch { rate: 0.4, min: 0.6 }] }
+        Verdict::Bisque {
+            reasons: vec![Reason::LowMatch {
+                rate: 0.4,
+                min: 0.6,
+            }],
+        }
     }
 
     #[test]

@@ -26,7 +26,9 @@ pub struct GpuMonitor {
 
 impl GpuMonitor {
     pub fn new() -> Self {
-        Self { nvml: Nvml::init().ok() }
+        Self {
+            nvml: Nvml::init().ok(),
+        }
     }
 
     pub fn available(&self) -> bool {
@@ -44,7 +46,10 @@ impl GpuMonitor {
             vram_used: mem.used,
             vram_total: mem.total,
             power_w: dev.power_usage().ok().map(|mw| mw as f32 / 1000.0),
-            slowdown_c: dev.temperature_threshold(TemperatureThreshold::Slowdown).ok().map(|t| t as f32),
+            slowdown_c: dev
+                .temperature_threshold(TemperatureThreshold::Slowdown)
+                .ok()
+                .map(|t| t as f32),
         })
     }
 }

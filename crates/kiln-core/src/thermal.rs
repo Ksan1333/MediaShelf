@@ -17,7 +17,13 @@ pub struct ThermalConfig {
 
 impl Default for ThermalConfig {
     fn default() -> Self {
-        Self { warn_c: 83.0, pause_c: 87.0, resume_c: 75.0, cooldown_secs: 180, emergency_c: 92.0 }
+        Self {
+            warn_c: 83.0,
+            pause_c: 87.0,
+            resume_c: 75.0,
+            cooldown_secs: 180,
+            emergency_c: 92.0,
+        }
     }
 }
 
@@ -29,7 +35,10 @@ pub enum ThermalConfigError {
 
 impl ThermalConfig {
     pub fn validate(&self) -> Result<(), ThermalConfigError> {
-        if self.resume_c < self.warn_c && self.warn_c <= self.pause_c && self.pause_c < self.emergency_c {
+        if self.resume_c < self.warn_c
+            && self.warn_c <= self.pause_c
+            && self.pause_c < self.emergency_c
+        {
             Ok(())
         } else {
             Err(ThermalConfigError::BadOrder)
@@ -81,7 +90,10 @@ pub struct ThermalGuard {
 impl ThermalGuard {
     pub fn new(cfg: ThermalConfig) -> Result<Self, ThermalConfigError> {
         cfg.validate()?;
-        Ok(Self { cfg, state: ThermalState::Normal })
+        Ok(Self {
+            cfg,
+            state: ThermalState::Normal,
+        })
     }
 
     pub fn state(&self) -> ThermalState {
@@ -90,7 +102,10 @@ impl ThermalGuard {
 
     /// 生成の投入を止めるべき状態か。
     pub fn is_blocked(&self) -> bool {
-        matches!(self.state, ThermalState::Paused { .. } | ThermalState::Emergency { .. })
+        matches!(
+            self.state,
+            ThermalState::Paused { .. } | ThermalState::Emergency { .. }
+        )
     }
 
     /// 温度を1回観測する。`now_secs` は単調に増える秒数。
@@ -99,12 +114,20 @@ impl ThermalGuard {
         if temp_c >= c.emergency_c {
             let was_emergency = matches!(self.state, ThermalState::Emergency { .. });
             self.state = ThermalState::Emergency { cool_since: None };
-            return if was_emergency { ThermalAction::None } else { ThermalAction::Interrupt };
+            return if was_emergency {
+                ThermalAction::None
+            } else {
+                ThermalAction::Interrupt
+            };
         }
         match self.state {
             ThermalState::Paused { cool_since } | ThermalState::Emergency { cool_since } => {
                 let emergency = matches!(self.state, ThermalState::Emergency { .. });
-                let cool_since = if temp_c <= c.resume_c { Some(cool_since.unwrap_or(now_secs)) } else { None };
+                let cool_since = if temp_c <= c.resume_c {
+                    Some(cool_since.unwrap_or(now_secs))
+                } else {
+                    None
+                };
                 if let Some(since) = cool_since {
                     if now_secs.saturating_sub(since) >= c.cooldown_secs {
                         self.state = ThermalState::Normal;
@@ -125,7 +148,11 @@ impl ThermalGuard {
                 } else if temp_c >= c.warn_c {
                     let first = self.state == ThermalState::Normal;
                     self.state = ThermalState::Warning;
-                    if first { ThermalAction::Notify } else { ThermalAction::None }
+                    if first {
+                        ThermalAction::Notify
+                    } else {
+                        ThermalAction::None
+                    }
                 } else {
                     self.state = ThermalState::Normal;
                     ThermalAction::None
@@ -157,9 +184,17 @@ mod tests {
     fn resumes_only_after_cooldown_below_resume_temp() {
         let mut g = guard();
         g.observe(88.0, 0);
-        assert_eq!(g.observe(80.0, 10), ThermalAction::None, "75°C より上では再開しない");
+        assert_eq!(
+            g.observe(80.0, 10),
+            ThermalAction::None,
+            "75°C より上では再開しない"
+        );
         assert_eq!(g.observe(75.0, 20), ThermalAction::None);
-        assert_eq!(g.observe(74.0, 100), ThermalAction::None, "冷却時間が足りない");
+        assert_eq!(
+            g.observe(74.0, 100),
+            ThermalAction::None,
+            "冷却時間が足りない"
+        );
         assert_eq!(g.observe(74.0, 200), ThermalAction::Resume);
         assert!(!g.is_blocked());
     }
@@ -179,7 +214,11 @@ mod tests {
         let mut g = guard();
         assert_eq!(g.observe(93.0, 0), ThermalAction::Interrupt);
         assert_eq!(g.observe(94.0, 1), ThermalAction::None);
-        assert_eq!(g.observe(88.0, 2), ThermalAction::None, "緊急停止中は下がっても再開しない");
+        assert_eq!(
+            g.observe(88.0, 2),
+            ThermalAction::None,
+            "緊急停止中は下がっても再開しない"
+        );
         assert!(g.is_blocked());
         g.observe(70.0, 10);
         assert_eq!(g.observe(70.0, 190), ThermalAction::Resume);
@@ -187,8 +226,14 @@ mod tests {
 
     #[test]
     fn validates_threshold_order() {
-        let bad = ThermalConfig { resume_c: 90.0, ..Default::default() };
-        assert_eq!(ThermalGuard::new(bad).unwrap_err(), ThermalConfigError::BadOrder);
+        let bad = ThermalConfig {
+            resume_c: 90.0,
+            ..Default::default()
+        };
+        assert_eq!(
+            ThermalGuard::new(bad).unwrap_err(),
+            ThermalConfigError::BadOrder
+        );
         assert!(ThermalConfig::from_slowdown(92.0).validate().is_ok());
     }
 }

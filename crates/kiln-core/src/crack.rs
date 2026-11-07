@@ -47,8 +47,14 @@ pub fn defect_tags_found(tags: &[String], defect_list: &[String]) -> Vec<String>
 
 #[derive(Debug, Error, PartialEq)]
 pub enum TrainError {
-    #[error("学習には、焼き上がりとひび割れがそれぞれ {need} 件以上必要です（今は焼き上がり {fired} 件、ひび割れ {cracked} 件）")]
-    NotEnough { need: usize, fired: usize, cracked: usize },
+    #[error(
+        "学習には、焼き上がりとひび割れがそれぞれ {need} 件以上必要です（今は焼き上がり {fired} 件、ひび割れ {cracked} 件）"
+    )]
+    NotEnough {
+        need: usize,
+        fired: usize,
+        cracked: usize,
+    },
 }
 
 /// タグから破綻のしやすさ（0〜1）を出すモデル。
@@ -101,16 +107,27 @@ impl CrackModel {
 
     /// 破綻スコア（0〜1、高いほど破綻しやすい）。
     pub fn score(&self, tags: &[String]) -> f32 {
-        let z: f32 = self.bias + self.features(tags).iter().map(|&i| self.weights[i]).sum::<f32>();
+        let z: f32 = self.bias
+            + self
+                .features(tags)
+                .iter()
+                .map(|&i| self.weights[i])
+                .sum::<f32>();
         sigmoid(z)
     }
 
     /// `samples` は (推定タグ, ひび割れか)。5件に1件を検証用に取り分けて正解率を測ったあと、全件で学習し直す。
-    pub fn train(samples: &[(Vec<String>, bool)]) -> Result<(CrackModel, TrainSummary), TrainError> {
+    pub fn train(
+        samples: &[(Vec<String>, bool)],
+    ) -> Result<(CrackModel, TrainSummary), TrainError> {
         let cracked = samples.iter().filter(|(_, c)| *c).count();
         let fired = samples.len() - cracked;
         if cracked < MIN_PER_CLASS || fired < MIN_PER_CLASS {
-            return Err(TrainError::NotEnough { need: MIN_PER_CLASS, fired, cracked });
+            return Err(TrainError::NotEnough {
+                need: MIN_PER_CLASS,
+                fired,
+                cracked,
+            });
         }
 
         // 語彙: 3回以上出てきたタグ（多すぎると過学習するため最大 2000）
@@ -130,12 +147,25 @@ impl CrackModel {
         vocab.sort();
 
         let fit = |rows: &[&(Vec<String>, bool)]| -> CrackModel {
-            let mut m = CrackModel { vocab: vocab.clone(), weights: vec![0.0; vocab.len()], bias: 0.0, trained_on: rows.len(), holdout_accuracy: 0.0, holdout_size: 0 };
-            let feats: Vec<(Vec<usize>, f32)> = rows.iter().map(|(t, c)| (m.features(t), if *c { 1.0 } else { 0.0 })).collect();
+            let mut m = CrackModel {
+                vocab: vocab.clone(),
+                weights: vec![0.0; vocab.len()],
+                bias: 0.0,
+                trained_on: rows.len(),
+                holdout_accuracy: 0.0,
+                holdout_size: 0,
+            };
+            let feats: Vec<(Vec<usize>, f32)> = rows
+                .iter()
+                .map(|(t, c)| (m.features(t), if *c { 1.0 } else { 0.0 }))
+                .collect();
             // 件数の少ない側に重みを付けて、偏りを補う
             let pos = feats.iter().filter(|f| f.1 > 0.5).count().max(1) as f32;
             let neg = feats.iter().filter(|f| f.1 < 0.5).count().max(1) as f32;
-            let (wp, wn) = (feats.len() as f32 / (2.0 * pos), feats.len() as f32 / (2.0 * neg));
+            let (wp, wn) = (
+                feats.len() as f32 / (2.0 * pos),
+                feats.len() as f32 / (2.0 * neg),
+            );
             let (lr, l2, epochs) = (0.1f32, 0.01f32, 200);
             for _ in 0..epochs {
                 for (x, y) in &feats {
@@ -151,19 +181,34 @@ impl CrackModel {
             m
         };
 
-        let (train_rows, test_rows): (Vec<_>, Vec<_>) = samples.iter().enumerate().partition(|(i, _)| i % 5 != 4);
-        let train_rows: Vec<&(Vec<String>, bool)> = train_rows.into_iter().map(|(_, s)| s).collect();
+        let (train_rows, test_rows): (Vec<_>, Vec<_>) =
+            samples.iter().enumerate().partition(|(i, _)| i % 5 != 4);
+        let train_rows: Vec<&(Vec<String>, bool)> =
+            train_rows.into_iter().map(|(_, s)| s).collect();
         let test_rows: Vec<&(Vec<String>, bool)> = test_rows.into_iter().map(|(_, s)| s).collect();
         let probe = fit(&train_rows);
-        let correct = test_rows.iter().filter(|(t, c)| (probe.score(t) >= 0.5) == *c).count();
-        let accuracy = if test_rows.is_empty() { 0.0 } else { correct as f32 / test_rows.len() as f32 };
+        let correct = test_rows
+            .iter()
+            .filter(|(t, c)| (probe.score(t) >= 0.5) == *c)
+            .count();
+        let accuracy = if test_rows.is_empty() {
+            0.0
+        } else {
+            correct as f32 / test_rows.len() as f32
+        };
 
         let all: Vec<&(Vec<String>, bool)> = samples.iter().collect();
         let mut model = fit(&all);
         model.holdout_accuracy = accuracy;
         model.holdout_size = test_rows.len();
 
-        let mut ranked: Vec<(usize, f32)> = model.weights.iter().copied().enumerate().filter(|(_, w)| *w > 0.0).collect();
+        let mut ranked: Vec<(usize, f32)> = model
+            .weights
+            .iter()
+            .copied()
+            .enumerate()
+            .filter(|(_, w)| *w > 0.0)
+            .collect();
         ranked.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
         let summary = TrainSummary {
             samples: samples.len(),
@@ -172,7 +217,11 @@ impl CrackModel {
             vocab: model.vocab.len(),
             holdout_accuracy: accuracy,
             holdout_size: test_rows.len(),
-            top_risky_tags: ranked.into_iter().take(10).map(|(i, _)| model.vocab[i].clone()).collect(),
+            top_risky_tags: ranked
+                .into_iter()
+                .take(10)
+                .map(|(i, _)| model.vocab[i].clone())
+                .collect(),
         };
         Ok((model, summary))
     }
@@ -183,21 +232,35 @@ mod tests {
     use super::*;
 
     fn tags(s: &str) -> Vec<String> {
-        s.split(',').map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).collect()
+        s.split(',')
+            .map(|t| t.trim().to_string())
+            .filter(|t| !t.is_empty())
+            .collect()
     }
 
     #[test]
     fn finds_defect_tags() {
         let list: Vec<String> = DEFAULT_DEFECT_TAGS.iter().map(|s| s.to_string()).collect();
-        let found = defect_tags_found(&tags("1girl, extra_digits, Bad Hands, umbrella, bad hands"), &list);
+        let found = defect_tags_found(
+            &tags("1girl, extra_digits, Bad Hands, umbrella, bad hands"),
+            &list,
+        );
         assert_eq!(found, vec!["extra digits", "bad hands"]);
         assert!(defect_tags_found(&tags("1girl, umbrella"), &list).is_empty());
     }
 
     #[test]
     fn refuses_to_train_on_too_little_data() {
-        let samples: Vec<(Vec<String>, bool)> = (0..10).map(|i| (tags("1girl"), i % 2 == 0)).collect();
-        assert_eq!(CrackModel::train(&samples).unwrap_err(), TrainError::NotEnough { need: 20, fired: 5, cracked: 5 });
+        let samples: Vec<(Vec<String>, bool)> =
+            (0..10).map(|i| (tags("1girl"), i % 2 == 0)).collect();
+        assert_eq!(
+            CrackModel::train(&samples).unwrap_err(),
+            TrainError::NotEnough {
+                need: 20,
+                fired: 5,
+                cracked: 5
+            }
+        );
     }
 
     #[test]
@@ -206,7 +269,11 @@ mod tests {
         let mut samples = Vec::new();
         for i in 0..120 {
             let cracked = i % 3 == 0;
-            let base = if i % 2 == 0 { "1girl, solo, rain" } else { "1girl, solo, night" };
+            let base = if i % 2 == 0 {
+                "1girl, solo, rain"
+            } else {
+                "1girl, solo, night"
+            };
             let t = if cracked {
                 format!("{base}, holding, multiple views")
             } else if i % 7 == 0 {
@@ -218,7 +285,11 @@ mod tests {
         }
         let (model, summary) = CrackModel::train(&samples).unwrap();
         assert_eq!((summary.fired, summary.cracked), (80, 40));
-        assert!(summary.holdout_accuracy >= 0.9, "正解率 {}", summary.holdout_accuracy);
+        assert!(
+            summary.holdout_accuracy >= 0.9,
+            "正解率 {}",
+            summary.holdout_accuracy
+        );
         assert_eq!(summary.top_risky_tags[0], "multiple views");
         assert!(model.score(&tags("1girl, solo, holding, multiple views")) > 0.8);
         assert!(model.score(&tags("1girl, solo, rain")) < 0.3);

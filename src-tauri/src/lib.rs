@@ -3,7 +3,9 @@
 
 mod gpu;
 mod materials;
+mod postproc;
 mod runner;
+mod xyrun;
 
 use std::{
     path::PathBuf,
@@ -16,15 +18,20 @@ use std::{
 use kiln_core::{
     check::{self, PreflightInput, Warning as CheckWarning},
     civitai::{SearchPage, SearchQuery},
-    crack::{CrackModel, TrainSummary},
     comfy::{ComfyClient, SystemStats},
-    models::{LocalModel, Sidecar},
+    crack::{CrackModel, TrainSummary},
+    export::ExportOptions,
     llm::{self, Draft, LlmConfig},
     metadata::{self, Summary},
+    models::{LocalModel, Sidecar},
     prompt::{self, BaseModel, Composed, Orientation},
     settings::Settings,
+    store::XyRecord,
     store::{Counts, ImageFilter, ImageRecord, Recipe, RecipeInput, Store, Wildcard},
     template,
+    trend::{self, Trends},
+    workflow::GenParams,
+    xy::{self, AxisKind, XyPlan},
 };
 use tauri::{AppHandle, Manager, State};
 
@@ -44,13 +51,19 @@ pub struct AppState {
 /// ComfyUI に接続できるか確認し、GPU の情報を返す。
 #[tauri::command]
 async fn comfy_status(base_url: String) -> Result<SystemStats, String> {
-    ComfyClient::new(base_url, "kiln").system_stats().await.map_err(|e| e.to_string())
+    ComfyClient::new(base_url, "kiln")
+        .system_stats()
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// ComfyUI に置かれているチェックポイントの一覧。
 #[tauri::command]
 async fn list_checkpoints(base_url: String) -> Result<Vec<String>, String> {
-    ComfyClient::new(base_url, "kiln").list_checkpoints().await.map_err(|e| e.to_string())
+    ComfyClient::new(base_url, "kiln")
+        .list_checkpoints()
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// 本文に品質タグとネガティブプロンプトを補う。
@@ -85,13 +98,28 @@ fn is_running(state: State<'_, AppState>) -> bool {
 }
 
 #[tauri::command]
-fn list_images(state: State<'_, AppState>, filter: ImageFilter, limit: u32, offset: u32) -> Result<Vec<ImageRecord>, String> {
-    state.store.lock().unwrap().list_images(filter, limit.min(500), offset).map_err(|e| e.to_string())
+fn list_images(
+    state: State<'_, AppState>,
+    filter: ImageFilter,
+    limit: u32,
+    offset: u32,
+) -> Result<Vec<ImageRecord>, String> {
+    state
+        .store
+        .lock()
+        .unwrap()
+        .list_images(filter, limit.min(500), offset)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 fn image_counts(state: State<'_, AppState>) -> Result<Counts, String> {
-    state.store.lock().unwrap().counts().map_err(|e| e.to_string())
+    state
+        .store
+        .lock()
+        .unwrap()
+        .counts()
+        .map_err(|e| e.to_string())
 }
 
 /// 判定を手動で直す（誤判定の訂正）。
@@ -100,13 +128,24 @@ fn set_image_verdict(state: State<'_, AppState>, id: i64, verdict: String) -> Re
     if !["fired", "cracked", "bisque"].contains(&verdict.as_str()) {
         return Err("判定の値が正しくありません".into());
     }
-    state.store.lock().unwrap().set_verdict(id, &verdict).map_err(|e| e.to_string())
+    state
+        .store
+        .lock()
+        .unwrap()
+        .set_verdict(id, &verdict)
+        .map_err(|e| e.to_string())
 }
 
 /// 画像に埋め込まれた生成設定（再生成に使う）。ステップ数・CFG・サンプラーは DB にないため画像から読む。
 #[tauri::command]
 fn image_summary(state: State<'_, AppState>, id: i64) -> Result<Summary, String> {
-    let img = state.store.lock().unwrap().image(id).map_err(|e| e.to_string())?.ok_or("画像が見つかりません")?;
+    let img = state
+        .store
+        .lock()
+        .unwrap()
+        .image(id)
+        .map_err(|e| e.to_string())?
+        .ok_or("画像が見つかりません")?;
     let bytes = std::fs::read(&img.path).map_err(|e| format!("画像を読めません: {e}"))?;
     let summary = metadata::extract(&bytes)
         .ok()
@@ -126,12 +165,20 @@ fn image_summary(state: State<'_, AppState>, id: i64) -> Result<Summary, String>
 /// ComfyUI に入っている WD14 Tagger のモデル一覧（ノードがなければ空）。
 #[tauri::command]
 async fn tagger_models(base_url: String) -> Result<Vec<String>, String> {
-    ComfyClient::new(base_url, "kiln").tagger_models().await.map_err(|e| e.to_string())
+    ComfyClient::new(base_url, "kiln")
+        .tagger_models()
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 fn set_image_rating(state: State<'_, AppState>, id: i64, rating: u8) -> Result<bool, String> {
-    state.store.lock().unwrap().set_rating(id, rating).map_err(|e| e.to_string())
+    state
+        .store
+        .lock()
+        .unwrap()
+        .set_rating(id, rating)
+        .map_err(|e| e.to_string())
 }
 
 /// GPU の現在値。NVIDIA 以外や取得できない環境では null。
@@ -144,38 +191,72 @@ fn gpu_status(state: State<'_, AppState>) -> Option<GpuReading> {
 
 #[tauri::command]
 fn get_settings(state: State<'_, AppState>) -> Result<Settings, String> {
-    state.store.lock().unwrap().settings().map_err(|e| e.to_string())
+    state
+        .store
+        .lock()
+        .unwrap()
+        .settings()
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 fn save_settings(state: State<'_, AppState>, settings: Settings) -> Result<(), String> {
     settings.validate()?;
-    state.store.lock().unwrap().save_settings(&settings).map_err(|e| e.to_string())
+    state
+        .store
+        .lock()
+        .unwrap()
+        .save_settings(&settings)
+        .map_err(|e| e.to_string())
 }
 
 // ---- レシピ帳 ----
 
 #[tauri::command]
 fn list_recipes(state: State<'_, AppState>, query: String) -> Result<Vec<Recipe>, String> {
-    state.store.lock().unwrap().list_recipes(&query).map_err(|e| e.to_string())
+    state
+        .store
+        .lock()
+        .unwrap()
+        .list_recipes(&query)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn save_recipe(state: State<'_, AppState>, id: Option<i64>, recipe: RecipeInput) -> Result<i64, String> {
+fn save_recipe(
+    state: State<'_, AppState>,
+    id: Option<i64>,
+    recipe: RecipeInput,
+) -> Result<i64, String> {
     if recipe.name.trim().is_empty() || recipe.body.trim().is_empty() {
         return Err("名前と本文を入れてください".into());
     }
-    state.store.lock().unwrap().save_recipe(id, &recipe, runner::now_secs()).map_err(|e| e.to_string())
+    state
+        .store
+        .lock()
+        .unwrap()
+        .save_recipe(id, &recipe, runner::now_secs())
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 fn delete_recipe(state: State<'_, AppState>, id: i64) -> Result<bool, String> {
-    state.store.lock().unwrap().delete_recipe(id).map_err(|e| e.to_string())
+    state
+        .store
+        .lock()
+        .unwrap()
+        .delete_recipe(id)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 fn use_recipe(state: State<'_, AppState>, id: i64) -> Result<(), String> {
-    state.store.lock().unwrap().mark_recipe_used(id, runner::now_secs()).map_err(|e| e.to_string())
+    state
+        .store
+        .lock()
+        .unwrap()
+        .mark_recipe_used(id, runner::now_secs())
+        .map_err(|e| e.to_string())
 }
 
 // ---- テンプレート変数・ワイルドカード ----
@@ -190,24 +271,54 @@ struct Placeholders {
 
 #[tauri::command]
 fn find_placeholders(state: State<'_, AppState>, text: String) -> Result<Placeholders, String> {
-    let known: Vec<String> = state.store.lock().unwrap().wildcards().map_err(|e| e.to_string())?.into_iter().map(|w| w.name).collect();
+    let known: Vec<String> = state
+        .store
+        .lock()
+        .unwrap()
+        .wildcards()
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .map(|w| w.name)
+        .collect();
     let wildcards = template::wildcards(&text);
-    let missing = wildcards.iter().filter(|w| !known.contains(w)).cloned().collect();
-    Ok(Placeholders { variables: template::variables(&text), wildcards, missing })
+    let missing = wildcards
+        .iter()
+        .filter(|w| !known.contains(w))
+        .cloned()
+        .collect();
+    Ok(Placeholders {
+        variables: template::variables(&text),
+        wildcards,
+        missing,
+    })
 }
 
 #[tauri::command]
 fn list_wildcards(state: State<'_, AppState>) -> Result<Vec<Wildcard>, String> {
-    state.store.lock().unwrap().wildcards().map_err(|e| e.to_string())
+    state
+        .store
+        .lock()
+        .unwrap()
+        .wildcards()
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn save_wildcard(state: State<'_, AppState>, name: String, items: Vec<String>) -> Result<(), String> {
+fn save_wildcard(
+    state: State<'_, AppState>,
+    name: String,
+    items: Vec<String>,
+) -> Result<(), String> {
     let name = name.trim().trim_matches('_').to_string();
     if name.is_empty() || name.contains([' ', ',']) {
         return Err("ワイルドカード名には空白やカンマを使えません".into());
     }
-    state.store.lock().unwrap().save_wildcard(&name, &items).map_err(|e| e.to_string())
+    state
+        .store
+        .lock()
+        .unwrap()
+        .save_wildcard(&name, &items)
+        .map_err(|e| e.to_string())
 }
 
 // ---- 素材（Civitai・手持ち） ----
@@ -259,7 +370,10 @@ async fn identify_model(app: AppHandle, path: String) -> Result<Option<Sidecar>,
 /// ComfyUI に置かれている LoRA の一覧。
 #[tauri::command]
 async fn list_loras(base_url: String) -> Result<Vec<String>, String> {
-    ComfyClient::new(base_url, "kiln").list_loras().await.map_err(|e| e.to_string())
+    ComfyClient::new(base_url, "kiln")
+        .list_loras()
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// 判定の記録を CSV で書き出す（破綻判定を学習させるためのデータ）。書き出したファイルのパスを返す。
@@ -268,7 +382,12 @@ fn export_training_data(state: State<'_, AppState>) -> Result<String, String> {
     let dir = state.data_dir.join("exports");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let path = dir.join(format!("kiln-training-{}.csv", runner::now_secs()));
-    let n = state.store.lock().unwrap().export_training_csv(&path).map_err(|e| e.to_string())?;
+    let n = state
+        .store
+        .lock()
+        .unwrap()
+        .export_training_csv(&path)
+        .map_err(|e| e.to_string())?;
     Ok(format!("{}（{n}件）", path.display()))
 }
 
@@ -322,18 +441,147 @@ fn preflight(input: PreflightInput) -> Vec<CheckWarning> {
 
 /// 依頼文から本文の下書きを作る。焼成中は VRAM を取り合うので断る。
 #[tauri::command]
-async fn llm_draft(state: State<'_, AppState>, request: String, base_model: BaseModel) -> Result<Draft, String> {
+async fn llm_draft(
+    state: State<'_, AppState>,
+    request: String,
+    base_model: BaseModel,
+) -> Result<Draft, String> {
     if state.running.load(Ordering::SeqCst) {
-        return Err("焼成中は VRAM を空けるため、LLM を使えません。焼成が終わってから試してください".into());
+        return Err(
+            "焼成中は VRAM を空けるため、LLM を使えません。焼成が終わってから試してください".into(),
+        );
     }
-    let cfg = state.store.lock().unwrap().settings().map_err(|e| e.to_string())?.llm;
-    llm::draft(&cfg, base_model, &request).await.map_err(|e| e.to_string())
+    let cfg = state
+        .store
+        .lock()
+        .unwrap()
+        .settings()
+        .map_err(|e| e.to_string())?
+        .llm;
+    llm::draft(&cfg, base_model, &request)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// 指定した接続先で使える LLM モデルの一覧（設定画面用）。
 #[tauri::command]
 async fn llm_models(config: LlmConfig) -> Result<Vec<String>, String> {
     llm::list_models(&config).await.map_err(|e| e.to_string())
+}
+
+/// 画像をアップスケールする（ComfyUI のアップスケールモデルを使う）。
+#[tauri::command]
+async fn upscale_image(app: AppHandle, base_url: String, id: i64) -> Result<ImageRecord, String> {
+    postproc::upscale(&app, &base_url, id).await
+}
+
+/// KSampler で選べるサンプラーとスケジューラー。
+#[tauri::command]
+async fn sampler_options(base_url: String) -> Result<(Vec<String>, Vec<String>), String> {
+    ComfyClient::new(base_url, "kiln")
+        .sampler_options()
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// ComfyUI に置かれているアップスケールモデルの一覧。
+#[tauri::command]
+async fn upscale_models(base_url: String) -> Result<Vec<String>, String> {
+    ComfyClient::new(base_url, "kiln")
+        .list_upscale_models()
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// 画像を書き出す。`options` を省略すると設定画面の値を使う。
+#[tauri::command]
+async fn export_images(
+    app: AppHandle,
+    ids: Vec<i64>,
+    options: Option<ExportOptions>,
+) -> Result<postproc::ExportResult, String> {
+    postproc::export_images(&app, ids, options).await
+}
+
+/// 書き出し先のフォルダ（設定が空なら既定の場所）。
+#[tauri::command]
+fn export_dir(app: AppHandle, state: State<'_, AppState>) -> Result<String, String> {
+    let configured = state
+        .store
+        .lock()
+        .unwrap()
+        .settings()
+        .map_err(|e| e.to_string())?
+        .export_dir;
+    Ok(postproc::export_dir(&app, &configured)
+        .display()
+        .to_string())
+}
+
+/// ★が `threshold` 以上の画像に共通する設定とタグ。
+#[tauri::command]
+fn trends(state: State<'_, AppState>, threshold: u8) -> Result<Trends, String> {
+    let rows = state
+        .store
+        .lock()
+        .unwrap()
+        .trend_rows()
+        .map_err(|e| e.to_string())?;
+    Ok(trend::analyze(&rows, threshold))
+}
+
+/// 試し焼き（X/Y 比較）を始める。
+#[tauri::command]
+fn start_xy(app: AppHandle, req: xyrun::XyRequest) -> Result<i64, String> {
+    xyrun::start(app, req)
+}
+
+/// 軸の値の入力欄を値の一覧にする（範囲の書き方も展開する）。
+#[tauri::command]
+fn xy_values(axis: AxisKind, text: String) -> Result<Vec<String>, String> {
+    xy::parse_values(&axis, &text).map_err(|e| e.to_string())
+}
+
+/// 試し焼きの1マスの設定（焼成画面へ送るため）。
+#[tauri::command]
+fn xy_cell_params(plan: XyPlan, xi: usize, yi: usize) -> Result<GenParams, String> {
+    plan.cells()
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .find(|c| c.xi == xi && c.yi == yi)
+        .map(|c| c.params)
+        .ok_or_else(|| "そのマスはありません".into())
+}
+
+/// 試し焼きの記録（新しい順）。
+#[tauri::command]
+fn list_xy(state: State<'_, AppState>) -> Result<Vec<XyRecord>, String> {
+    state
+        .store
+        .lock()
+        .unwrap()
+        .list_xy(30)
+        .map_err(|e| e.to_string())
+}
+
+/// 試し焼きの記録と画像を消す。
+#[tauri::command]
+fn delete_xy(state: State<'_, AppState>, id: i64) -> Result<bool, String> {
+    if state.running.load(Ordering::SeqCst) {
+        return Err("焼成中は消せません".into());
+    }
+    let deleted = state
+        .store
+        .lock()
+        .unwrap()
+        .delete_xy(id)
+        .map_err(|e| e.to_string())?;
+    // 画像はアプリのデータフォルダの中の、この試し焼き専用のフォルダだけを消す
+    let dir = state.images_dir.join(format!("xy-{id}"));
+    if dir.is_dir() {
+        std::fs::remove_dir_all(&dir).map_err(|e| format!("画像を消せません: {e}"))?;
+    }
+    Ok(deleted)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -345,6 +593,7 @@ pub fn run() {
             let images_dir = data_dir.join("images");
             std::fs::create_dir_all(&images_dir)?;
             let store = Store::open(&data_dir.join("kiln.db"))?;
+            let _ = store.close_stale_xy();
             app.manage(AppState {
                 store: Mutex::new(store),
                 gpu: Mutex::new(GpuMonitor::new()),
@@ -394,7 +643,18 @@ pub fn run() {
             export_training_data,
             train_crack_model,
             crack_model_status,
-            preflight
+            preflight,
+            upscale_image,
+            upscale_models,
+            export_images,
+            export_dir,
+            trends,
+            start_xy,
+            list_xy,
+            delete_xy,
+            sampler_options,
+            xy_values,
+            xy_cell_params
         ])
         .run(tauri::generate_context!())
         .expect("Kiln の起動に失敗しました");

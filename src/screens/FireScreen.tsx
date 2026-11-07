@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import {
   api,
   BASE_MODELS,
+  FALLBACK_SAMPLERS,
+  FALLBACK_SCHEDULERS,
   fileUrl,
   onEvent,
   VERDICT_LABEL,
@@ -13,7 +15,9 @@ import {
   type Orientation,
   type CheckWarning,
   type FirePreset,
+  type GenParams,
   type LoraSpec,
+  type XyBase,
   type Placeholders,
   type RunUpdate,
 } from "../lib/api";
@@ -48,9 +52,11 @@ interface Props {
   attemptsFactor: number;
   /** レシピ帳や窯出しから渡された内容（nonce が変わるたびに読み込む） */
   incoming: { preset: FirePreset; nonce: number } | null;
+  /** 「試し焼きへ」が押されたとき（今の設定を渡す） */
+  onTryOut: (base: XyBase) => void;
 }
 
-export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, incoming }: Props) {
+export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, incoming, onTryOut }: Props) {
   const [request, setRequest] = useState("");
   const [drafting, setDrafting] = useState(false);
   const [draftNote, setDraftNote] = useState<string | null>(null);
@@ -77,6 +83,10 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
   const [checkpoint, setCheckpoint] = useState("");
   const [steps, setSteps] = useState(28);
   const [cfg, setCfg] = useState(5.5);
+  const [sampler, setSampler] = useState("euler_ancestral");
+  const [scheduler, setScheduler] = useState("normal");
+  const [samplers, setSamplers] = useState<string[]>(FALLBACK_SAMPLERS);
+  const [schedulers, setSchedulers] = useState<string[]>(FALLBACK_SCHEDULERS);
   const [target, setTarget] = useState(4);
   const [maxAttempts, setMaxAttempts] = useState(20);
   const [gate, setGate] = useState<GatePreset>("standard");
@@ -121,6 +131,8 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
     if (p.checkpoint) setCheckpoint(p.checkpoint);
     if (p.steps) setSteps(p.steps);
     if (p.cfg) setCfg(p.cfg);
+    if (p.sampler) setSampler(p.sampler);
+    if (p.scheduler) setScheduler(p.scheduler);
     setSizeOverride(p.size ?? null);
     setFixedSeed(p.seed ?? null);
     if (p.seed != null) {
@@ -224,6 +236,18 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
     return () => clearTimeout(timer);
   }, [baseModel, checkpoint, ckptBase, composed, body, size, sizeOverride, steps, cfg, loras, loraBase, triggerWords]);
 
+  // ComfyUI で選べるサンプラーとスケジューラー
+  useEffect(() => {
+    if (!connected) return;
+    api
+      .samplerOptions(baseUrl)
+      .then(([a, b]) => {
+        if (a.length) setSamplers(a);
+        if (b.length) setSchedulers(b);
+      })
+      .catch(() => {});
+  }, [connected, baseUrl]);
+
   // 窯に火が入ったら、置かれているモデルの一覧を取る
   useEffect(() => {
     if (!connected) return;
@@ -257,31 +281,45 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
     });
   }, []);
 
+  /** 今の画面の設定を、焼成に渡す形にする（シードは呼び出し側で決める）。 */
+  function currentParams(seed: number): GenParams | null {
+    if (!composed) return null;
+    const [width, height] = sizeOverride ?? size;
+    return {
+      positive: composed.positive,
+      negative: composed.negative,
+      seed,
+      steps,
+      cfg,
+      sampler_name: sampler,
+      scheduler,
+      width,
+      height,
+      checkpoint: checkpoint.trim() || null,
+      filename_prefix: "kiln",
+      loras,
+    };
+  }
+
+  function tryOut() {
+    // 試し焼きではすべてのマスを同じシードで焼く。固定シードがなければここで1つ決める
+    const seed = fixedSeed ?? Math.floor(Math.random() * 2 ** 32);
+    const params = currentParams(seed);
+    if (params) onTryOut({ params, variables });
+  }
+
   async function start() {
-    if (!composed) return;
+    const params = currentParams(0);
+    if (!params) return;
     setError(null);
     setNotice(null);
     setPots([]);
     setLatest(null);
     setUpdate(null);
-    const [width, height] = sizeOverride ?? size;
     try {
       await api.startRun({
         baseUrl,
-        params: {
-          positive: composed.positive,
-          negative: composed.negative,
-          seed: 0,
-          steps,
-          cfg,
-          sampler_name: "euler_ancestral",
-          scheduler: "normal",
-          width,
-          height,
-          checkpoint: checkpoint.trim() || null,
-          filename_prefix: "kiln",
-          loras,
-        },
+        params,
         target,
         maxAttempts,
         gate,
@@ -535,6 +573,26 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
                 <label htmlFor="cfg">CFG</label>
                 <input id="cfg" className="input" type="number" min={1} max={20} step={0.5} value={cfg} onChange={(e) => setCfg(Number(e.target.value))} disabled={running} />
               </div>
+              <div className="field">
+                <label htmlFor="sampler">サンプラー</label>
+                <select id="sampler" className="select" value={sampler} onChange={(e) => setSampler(e.target.value)} disabled={running}>
+                  {(samplers.includes(sampler) ? samplers : [sampler, ...samplers]).map((s) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="scheduler">スケジューラー</label>
+                <select id="scheduler" className="select" value={scheduler} onChange={(e) => setScheduler(e.target.value)} disabled={running}>
+                  {(schedulers.includes(scheduler) ? schedulers : [scheduler, ...schedulers]).map((s) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
             <p className="muted" style={{ margin: 0 }}>
               {sizeOverride
@@ -608,9 +666,14 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
                 火を止める（中止）
               </button>
             ) : (
-              <button type="button" className="btn primary big flame-btn" onClick={start} disabled={!composed || !connected}>
-                火を入れる（生成開始）
-              </button>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <button type="button" className="btn primary big flame-btn" onClick={start} disabled={!composed || !connected}>
+                  火を入れる（生成開始）
+                </button>
+                <button type="button" className="btn big" onClick={tryOut} disabled={!composed}>
+                  この設定で試し焼き
+                </button>
+              </div>
             )}
             {!connected && <span className="muted">ComfyUI に接続すると焼成できます。</span>}
             {error && (

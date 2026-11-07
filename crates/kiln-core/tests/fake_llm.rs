@@ -18,7 +18,11 @@ async fn read_request(stream: &mut tokio::net::TcpStream) -> String {
         if let Some(end) = text.find("\r\n\r\n") {
             let cl = text
                 .lines()
-                .find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse::<usize>().unwrap()))
+                .find_map(|l| {
+                    l.to_ascii_lowercase()
+                        .strip_prefix("content-length:")
+                        .map(|v| v.trim().parse::<usize>().unwrap())
+                })
                 .unwrap_or(0);
             if len >= end + 4 + cl || n == 0 {
                 return text;
@@ -51,7 +55,10 @@ async fn spawn(reply: Value) -> (String, tokio::sync::mpsc::Receiver<Value>) {
                 reply.clone()
             };
             let body = out.to_string();
-            let head = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
             stream.write_all(head.as_bytes()).await.unwrap();
             stream.write_all(body.as_bytes()).await.unwrap();
         }
@@ -62,11 +69,21 @@ async fn spawn(reply: Value) -> (String, tokio::sync::mpsc::Receiver<Value>) {
 #[tokio::test]
 async fn ollama_draft_end_to_end() {
     let content = json!({"body": "best quality, 1girl, holding umbrella, train station, night, rain", "note": "雨の夜の駅"}).to_string();
-    let (url, mut seen) = spawn(json!({"message": {"role": "assistant", "content": content}})).await;
-    let cfg = LlmConfig { base_url: url, model: "qwen3:8b".into(), ..Default::default() };
+    let (url, mut seen) =
+        spawn(json!({"message": {"role": "assistant", "content": content}})).await;
+    let cfg = LlmConfig {
+        base_url: url,
+        model: "qwen3:8b".into(),
+        ..Default::default()
+    };
 
-    let d = llm::draft(&cfg, BaseModel::Illustrious, "雨の夜の駅で傘を差す女性").await.unwrap();
-    assert_eq!(d.body, "1girl, holding umbrella, train station, night, rain");
+    let d = llm::draft(&cfg, BaseModel::Illustrious, "雨の夜の駅で傘を差す女性")
+        .await
+        .unwrap();
+    assert_eq!(
+        d.body,
+        "1girl, holding umbrella, train station, night, rain"
+    );
     assert_eq!(d.note.as_deref(), Some("雨の夜の駅"));
 
     let sent = seen.recv().await.unwrap();
@@ -74,19 +91,40 @@ async fn ollama_draft_end_to_end() {
     assert_eq!(sent["format"], "json");
     assert_eq!(sent["messages"][1]["content"], "雨の夜の駅で傘を差す女性");
 
-    assert_eq!(llm::list_models(&cfg).await.unwrap(), vec!["qwen3:8b", "gemma3:4b"]);
+    assert_eq!(
+        llm::list_models(&cfg).await.unwrap(),
+        vec!["qwen3:8b", "gemma3:4b"]
+    );
 }
 
 #[tokio::test]
 async fn openai_compatible_draft_and_models() {
     let (url, _seen) = spawn(json!({"choices": [{"message": {"content": "{\"body\": \"A cabin in a misty forest.\"}"}}]})).await;
-    let cfg = LlmConfig { provider: LlmProvider::OpenAiCompatible, base_url: url, model: "local-model".into(), unload_after: false };
-    assert_eq!(llm::draft(&cfg, BaseModel::Flux, "霧の森の小屋").await.unwrap().body, "A cabin in a misty forest.");
+    let cfg = LlmConfig {
+        provider: LlmProvider::OpenAiCompatible,
+        base_url: url,
+        model: "local-model".into(),
+        unload_after: false,
+    };
+    assert_eq!(
+        llm::draft(&cfg, BaseModel::Flux, "霧の森の小屋")
+            .await
+            .unwrap()
+            .body,
+        "A cabin in a misty forest."
+    );
     assert_eq!(llm::list_models(&cfg).await.unwrap(), vec!["local-model"]);
 }
 
 #[tokio::test]
 async fn unreachable_server_is_reported() {
-    let cfg = LlmConfig { base_url: "http://127.0.0.1:1".into(), model: "x".into(), ..Default::default() };
-    assert!(matches!(llm::draft(&cfg, BaseModel::Sdxl, "x").await, Err(LlmError::Unreachable(_))));
+    let cfg = LlmConfig {
+        base_url: "http://127.0.0.1:1".into(),
+        model: "x".into(),
+        ..Default::default()
+    };
+    assert!(matches!(
+        llm::draft(&cfg, BaseModel::Sdxl, "x").await,
+        Err(LlmError::Unreachable(_))
+    ));
 }

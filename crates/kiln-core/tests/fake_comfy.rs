@@ -31,7 +31,11 @@ fn png_with_prompt(prompt: &Value) -> Vec<u8> {
         for &b in data {
             crc ^= b as u32;
             for _ in 0..8 {
-                crc = if crc & 1 != 0 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
+                crc = if crc & 1 != 0 {
+                    (crc >> 1) ^ 0xEDB8_8320
+                } else {
+                    crc >> 1
+                };
             }
         }
         !crc
@@ -79,7 +83,11 @@ async fn spawn_fake(state: Arc<FakeState>) -> String {
                     if let Some(end) = text.find("\r\n\r\n") {
                         let cl = text
                             .lines()
-                            .find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse::<usize>().unwrap()))
+                            .find_map(|l| {
+                                l.to_ascii_lowercase()
+                                    .strip_prefix("content-length:")
+                                    .map(|v| v.trim().parse::<usize>().unwrap())
+                            })
                             .unwrap_or(0);
                         if len >= end + 4 + cl || n == 0 {
                             break;
@@ -96,11 +104,23 @@ async fn spawn_fake(state: Arc<FakeState>) -> String {
                     let v: Value = serde_json::from_str(body).unwrap();
                     if v["prompt"]["4"]["inputs"]["ckpt_name"] == "missing.safetensors" {
                         let err = json!({"error": {"message": "Value not in list: ckpt_name"}});
-                        return respond(&mut stream, "400 Bad Request", "application/json", err.to_string().as_bytes()).await;
+                        return respond(
+                            &mut stream,
+                            "400 Bad Request",
+                            "application/json",
+                            err.to_string().as_bytes(),
+                        )
+                        .await;
                     }
                     *state.last_prompt.lock().await = Some(v["prompt"].clone());
                     let ok = json!({"prompt_id": "p-1", "number": 0, "node_errors": {}});
-                    respond(&mut stream, "200 OK", "application/json", ok.to_string().as_bytes()).await;
+                    respond(
+                        &mut stream,
+                        "200 OK",
+                        "application/json",
+                        ok.to_string().as_bytes(),
+                    )
+                    .await;
                 } else if line.starts_with("GET /history/p-1") {
                     let n = state.history_calls.fetch_add(1, Ordering::SeqCst) + 1;
                     let body = if n < state.ready_after {
@@ -113,16 +133,67 @@ async fn spawn_fake(state: Arc<FakeState>) -> String {
                             "kiln_tagger": {"tags": ["1girl, umbrella, rain, solo"]}
                         }}})
                     };
-                    respond(&mut stream, "200 OK", "application/json", body.to_string().as_bytes()).await;
+                    respond(
+                        &mut stream,
+                        "200 OK",
+                        "application/json",
+                        body.to_string().as_bytes(),
+                    )
+                    .await;
                 } else if line.starts_with("GET /view?filename=kiln_00001_.png") {
                     let prompt = state.last_prompt.lock().await.clone().unwrap();
-                    respond(&mut stream, "200 OK", "image/png", &png_with_prompt(&prompt)).await;
+                    respond(
+                        &mut stream,
+                        "200 OK",
+                        "image/png",
+                        &png_with_prompt(&prompt),
+                    )
+                    .await;
                 } else if line.starts_with("GET /object_info/WD14Tagger%7Cpysssss") {
                     let s = json!({"WD14Tagger|pysssss": {"input": {"required": {"model": [["wd-eva02-large-tagger-v3"]]}}}});
-                    respond(&mut stream, "200 OK", "application/json", s.to_string().as_bytes()).await;
+                    respond(
+                        &mut stream,
+                        "200 OK",
+                        "application/json",
+                        s.to_string().as_bytes(),
+                    )
+                    .await;
+                } else if line.starts_with("POST /upload/image") {
+                    // フォームの項目がそろっていることを確かめてから受け付ける
+                    let ok = req.contains("name=\"image\"; filename=\"0001.png\"")
+                        && req.contains("name=\"overwrite\"")
+                        && req.contains("kiln-up");
+                    if ok {
+                        let s =
+                            json!({"name": "0001.png", "subfolder": "kiln-up", "type": "input"});
+                        respond(
+                            &mut stream,
+                            "200 OK",
+                            "application/json",
+                            s.to_string().as_bytes(),
+                        )
+                        .await;
+                    } else {
+                        respond(&mut stream, "400 Bad Request", "text/plain", b"bad form").await;
+                    }
+                } else if line.starts_with("GET /object_info/UpscaleModelLoader") {
+                    let s = json!({"UpscaleModelLoader": {"input": {"required": {"model_name": [["4x-UltraSharp.pth", "RealESRGAN_x2.pth"]]}}}});
+                    respond(
+                        &mut stream,
+                        "200 OK",
+                        "application/json",
+                        s.to_string().as_bytes(),
+                    )
+                    .await;
                 } else if line.starts_with("GET /system_stats") {
                     let s = json!({"system": {"comfyui_version": "0.3.60"}, "devices": [{"name": "cuda:0 test", "vram_total": 16, "vram_free": 8}]});
-                    respond(&mut stream, "200 OK", "application/json", s.to_string().as_bytes()).await;
+                    respond(
+                        &mut stream,
+                        "200 OK",
+                        "application/json",
+                        s.to_string().as_bytes(),
+                    )
+                    .await;
                 } else {
                     respond(&mut stream, "404 Not Found", "text/plain", b"not found").await;
                 }
@@ -133,12 +204,20 @@ async fn spawn_fake(state: Arc<FakeState>) -> String {
 }
 
 fn params() -> GenParams {
-    GenParams { positive: "1girl, rain".into(), negative: "lowres".into(), seed: 1234, ..Default::default() }
+    GenParams {
+        positive: "1girl, rain".into(),
+        negative: "lowres".into(),
+        seed: 1234,
+        ..Default::default()
+    }
 }
 
 #[tokio::test]
 async fn fires_one_image_end_to_end() {
-    let state = Arc::new(FakeState { ready_after: 3, ..Default::default() });
+    let state = Arc::new(FakeState {
+        ready_after: 3,
+        ..Default::default()
+    });
     let client = ComfyClient::new(spawn_fake(state.clone()).await, "kiln-test");
 
     let stats = client.system_stats().await.unwrap();
@@ -148,8 +227,15 @@ async fn fires_one_image_end_to_end() {
     let id = client.queue_prompt(&graph).await.unwrap();
     assert_eq!(id, "p-1");
 
-    let images = client.wait_for_images(&id, Duration::from_millis(10), Duration::from_secs(5)).await.unwrap();
-    assert_eq!(state.history_calls.load(Ordering::SeqCst), 3, "完了するまで問い合わせを続ける");
+    let images = client
+        .wait_for_images(&id, Duration::from_millis(10), Duration::from_secs(5))
+        .await
+        .unwrap();
+    assert_eq!(
+        state.history_calls.load(Ordering::SeqCst),
+        3,
+        "完了するまで問い合わせを続ける"
+    );
 
     let bytes = client.fetch_image(&images[0]).await.unwrap();
     let meta = metadata::extract(&bytes).unwrap();
@@ -164,44 +250,86 @@ async fn tagger_output_feeds_the_quality_gate() {
         gate::{self, Evidence, GateConfig},
         workflow::{TAGGER_NODE_ID, TaggerOptions},
     };
-    let state = Arc::new(FakeState { ready_after: 1, ..Default::default() });
+    let state = Arc::new(FakeState {
+        ready_after: 1,
+        ..Default::default()
+    });
     let client = ComfyClient::new(spawn_fake(state.clone()).await, "kiln-test");
 
     let models = client.tagger_models().await.unwrap();
     assert_eq!(models, vec!["wd-eva02-large-tagger-v3"]);
 
-    let p = GenParams { positive: "masterpiece, 1girl, umbrella, rain, night".into(), ..params() };
-    let t = TaggerOptions { model: models[0].clone(), threshold: 0.35, character_threshold: 0.85 };
+    let p = GenParams {
+        positive: "masterpiece, 1girl, umbrella, rain, night".into(),
+        ..params()
+    };
+    let t = TaggerOptions {
+        model: models[0].clone(),
+        threshold: 0.35,
+        character_threshold: 0.85,
+    };
     let graph = Workflow::default_txt2img().apply_with_tagger(&p, &t);
-    let result = client.run_to_completion(&graph, Duration::from_millis(10), Duration::from_secs(5)).await.unwrap();
+    let result = client
+        .run_to_completion(&graph, Duration::from_millis(10), Duration::from_secs(5))
+        .await
+        .unwrap();
     let tags = result.tags.unwrap();
     assert_eq!(tags, vec!["1girl", "umbrella", "rain", "solo"]);
     // 投入したグラフにタガーが入っていた
-    assert!(state.last_prompt.lock().await.as_ref().unwrap().get(TAGGER_NODE_ID).is_some());
+    assert!(
+        state
+            .last_prompt
+            .lock()
+            .await
+            .as_ref()
+            .unwrap()
+            .get(TAGGER_NODE_ID)
+            .is_some()
+    );
 
     // 1girl, umbrella, rain, night のうち3つが見つかった（75%）→ 基準 60% を超えるので焼き上がり
-    let ev = Evidence { detected_tags: Some(tags.into_iter().map(|t| (t, 1.0)).collect()), ..Default::default() };
+    let ev = Evidence {
+        detected_tags: Some(tags.into_iter().map(|t| (t, 1.0)).collect()),
+        ..Default::default()
+    };
     let v = gate::evaluate(&p.positive, &[], &ev, &GateConfig::default());
     assert_eq!(gate::verdict_kind(&v), "fired");
     // 重要タグ night が見つからなければ素焼き
-    let v = gate::evaluate(&p.positive, &["night".to_string()], &ev, &GateConfig::default());
+    let v = gate::evaluate(
+        &p.positive,
+        &["night".to_string()],
+        &ev,
+        &GateConfig::default(),
+    );
     assert_eq!(gate::verdict_kind(&v), "bisque");
 }
 
 #[tokio::test]
 async fn reports_rejection_and_execution_errors() {
-    let state = Arc::new(FakeState { ready_after: 1, fail: true, ..Default::default() });
+    let state = Arc::new(FakeState {
+        ready_after: 1,
+        fail: true,
+        ..Default::default()
+    });
     let client = ComfyClient::new(spawn_fake(state).await, "kiln-test");
 
-    let bad = Workflow::default_txt2img()
-        .apply(&GenParams { checkpoint: Some("missing.safetensors".into()), ..params() });
+    let bad = Workflow::default_txt2img().apply(&GenParams {
+        checkpoint: Some("missing.safetensors".into()),
+        ..params()
+    });
     match client.queue_prompt(&bad).await {
         Err(ComfyError::Rejected(msg)) => assert!(msg.contains("ckpt_name")),
         other => panic!("投入は拒否されるはず: {other:?}"),
     }
 
-    let id = client.queue_prompt(&Workflow::default_txt2img().apply(&params())).await.unwrap();
-    match client.wait_for_images(&id, Duration::from_millis(10), Duration::from_secs(5)).await {
+    let id = client
+        .queue_prompt(&Workflow::default_txt2img().apply(&params()))
+        .await
+        .unwrap();
+    match client
+        .wait_for_images(&id, Duration::from_millis(10), Duration::from_secs(5))
+        .await
+    {
         Err(ComfyError::ExecutionFailed(msg)) => assert_eq!(msg, "CUDA out of memory"),
         other => panic!("実行エラーになるはず: {other:?}"),
     }
@@ -209,14 +337,40 @@ async fn reports_rejection_and_execution_errors() {
 
 #[tokio::test]
 async fn times_out_and_reports_unreachable() {
-    let state = Arc::new(FakeState { ready_after: usize::MAX, ..Default::default() });
+    let state = Arc::new(FakeState {
+        ready_after: usize::MAX,
+        ..Default::default()
+    });
     let client = ComfyClient::new(spawn_fake(state).await, "kiln-test");
-    let id = client.queue_prompt(&Workflow::default_txt2img().apply(&params())).await.unwrap();
+    let id = client
+        .queue_prompt(&Workflow::default_txt2img().apply(&params()))
+        .await
+        .unwrap();
     assert!(matches!(
-        client.wait_for_images(&id, Duration::from_millis(10), Duration::from_millis(50)).await,
+        client
+            .wait_for_images(&id, Duration::from_millis(10), Duration::from_millis(50))
+            .await,
         Err(ComfyError::Timeout(_))
     ));
 
     let nowhere = ComfyClient::new("http://127.0.0.1:1", "kiln-test");
-    assert!(matches!(nowhere.system_stats().await, Err(ComfyError::Unreachable(_))));
+    assert!(matches!(
+        nowhere.system_stats().await,
+        Err(ComfyError::Unreachable(_))
+    ));
+}
+
+#[tokio::test]
+async fn uploads_an_image_and_lists_upscale_models() {
+    let state = Arc::new(FakeState::default());
+    let client = ComfyClient::new(spawn_fake(state).await, "kiln-test");
+    let models = client.list_upscale_models().await.unwrap();
+    assert_eq!(models, vec!["4x-UltraSharp.pth", "RealESRGAN_x2.pth"]);
+    let name = client
+        .upload_image(b"\x89PNG fake".to_vec(), "0001.png", "kiln-up")
+        .await
+        .unwrap();
+    assert_eq!(name, "kiln-up/0001.png");
+    let graph = kiln_core::workflow::upscale_graph(&name, &models[0], "kiln/up");
+    assert_eq!(graph["1"]["inputs"]["image"], "kiln-up/0001.png");
 }

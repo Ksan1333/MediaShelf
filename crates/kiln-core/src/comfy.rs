@@ -67,7 +67,9 @@ pub fn parse_history(prompt_id: &str, body: &Value) -> JobState {
         return JobState::Running;
     };
     let status = entry.get("status");
-    let status_str = status.and_then(|s| s.get("status_str")).and_then(Value::as_str);
+    let status_str = status
+        .and_then(|s| s.get("status_str"))
+        .and_then(Value::as_str);
     if status_str == Some("error") {
         let msg = status
             .and_then(|s| s.get("messages"))
@@ -76,7 +78,10 @@ pub fn parse_history(prompt_id: &str, body: &Value) -> JobState {
                 msgs.iter().find_map(|m| {
                     let arr = m.as_array()?;
                     if arr.first()?.as_str()? == "execution_error" {
-                        arr.get(1)?.get("exception_message")?.as_str().map(str::to_string)
+                        arr.get(1)?
+                            .get("exception_message")?
+                            .as_str()
+                            .map(str::to_string)
                     } else {
                         None
                     }
@@ -111,7 +116,11 @@ pub fn parse_system_stats(body: &Value) -> Result<SystemStats, ComfyError> {
         .ok_or_else(|| ComfyError::BadResponse("devices がありません".into()))?
         .iter()
         .map(|d| GpuInfo {
-            name: d.get("name").and_then(Value::as_str).unwrap_or("").to_string(),
+            name: d
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string(),
             vram_total: d.get("vram_total").and_then(Value::as_u64).unwrap_or(0),
             vram_free: d.get("vram_free").and_then(Value::as_u64).unwrap_or(0),
         })
@@ -121,7 +130,10 @@ pub fn parse_system_stats(body: &Value) -> Result<SystemStats, ComfyError> {
         .and_then(|s| s.get("comfyui_version"))
         .and_then(Value::as_str)
         .map(str::to_string);
-    Ok(SystemStats { comfyui_version, devices })
+    Ok(SystemStats {
+        comfyui_version,
+        devices,
+    })
 }
 
 /// `/object_info/CheckpointLoaderSimple` の応答から、選べるモデル名の一覧を取り出す。
@@ -152,14 +164,22 @@ pub fn parse_combo_options(body: &Value, class: &str, input: &str) -> Vec<String
             .unwrap_or_default(),
         _ => Vec::new(),
     };
-    let mut names: Vec<String> = list.into_iter().filter_map(|v| v.as_str().map(str::to_string)).collect();
+    let mut names: Vec<String> = list
+        .into_iter()
+        .filter_map(|v| v.as_str().map(str::to_string))
+        .collect();
     names.sort_by_key(|n| n.to_lowercase());
     names
 }
 
 /// 履歴から、タガーノードが出したタグの一覧を取り出す。タガーの出力がなければ None。
 pub fn parse_tagger_tags(prompt_id: &str, body: &Value, node_id: &str) -> Option<Vec<String>> {
-    let list = body.get(prompt_id)?.get("outputs")?.get(node_id)?.get("tags")?.as_array()?;
+    let list = body
+        .get(prompt_id)?
+        .get("outputs")?
+        .get(node_id)?
+        .get("tags")?
+        .as_array()?;
     let mut tags: Vec<String> = Vec::new();
     for text in list.iter().filter_map(Value::as_str) {
         for t in text.split(',').map(str::trim).filter(|t| !t.is_empty()) {
@@ -172,6 +192,18 @@ pub fn parse_tagger_tags(prompt_id: &str, body: &Value, node_id: &str) -> Option
 }
 
 /// 生成の結果（画像とタガーの出力）。
+/// `/upload/image` の応答から、LoadImage に渡す名前（`subfolder/name`）を作る。
+pub fn parse_upload(body: &Value) -> Result<String, ComfyError> {
+    let name = body
+        .get("name")
+        .and_then(Value::as_str)
+        .ok_or_else(|| ComfyError::BadResponse("アップロードの応答に name がありません".into()))?;
+    match body.get("subfolder").and_then(Value::as_str) {
+        Some(sub) if !sub.is_empty() => Ok(format!("{sub}/{name}")),
+        _ => Ok(name.to_string()),
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct JobResult {
     pub prompt_id: String,
@@ -195,7 +227,11 @@ impl ComfyClient {
             .timeout(Duration::from_secs(30))
             .build()
             .expect("HTTP クライアントの初期化");
-        Self { base, client_id: client_id.into(), http }
+        Self {
+            base,
+            client_id: client_id.into(),
+            http,
+        }
     }
 
     fn url(&self, path: &str) -> String {
@@ -209,7 +245,9 @@ impl ComfyClient {
             .send()
             .await
             .map_err(|e| ComfyError::Unreachable(e.to_string()))?;
-        res.json().await.map_err(|e| ComfyError::BadResponse(e.to_string()))
+        res.json()
+            .await
+            .map_err(|e| ComfyError::BadResponse(e.to_string()))
     }
 
     pub async fn system_stats(&self) -> Result<SystemStats, ComfyError> {
@@ -218,23 +256,90 @@ impl ComfyClient {
 
     /// ComfyUI に置かれているチェックポイントの一覧。
     pub async fn list_checkpoints(&self) -> Result<Vec<String>, ComfyError> {
-        Ok(parse_checkpoint_list(&self.get_json("/object_info/CheckpointLoaderSimple").await?))
+        Ok(parse_checkpoint_list(
+            &self.get_json("/object_info/CheckpointLoaderSimple").await?,
+        ))
     }
 
     /// ComfyUI に置かれている LoRA の一覧（loras フォルダからの相対パス）。
     pub async fn list_loras(&self) -> Result<Vec<String>, ComfyError> {
-        Ok(parse_combo_options(&self.get_json("/object_info/LoraLoader").await?, "LoraLoader", "lora_name"))
+        Ok(parse_combo_options(
+            &self.get_json("/object_info/LoraLoader").await?,
+            "LoraLoader",
+            "lora_name",
+        ))
     }
 
     /// WD14 Tagger ノードで使えるモデルの一覧。ノードが入っていなければ空。
     pub async fn tagger_models(&self) -> Result<Vec<String>, ComfyError> {
         let class = crate::workflow::TAGGER_CLASS;
-        let body = self.get_json(&format!("/object_info/{}", class.replace('|', "%7C"))).await?;
+        let body = self
+            .get_json(&format!("/object_info/{}", class.replace('|', "%7C")))
+            .await?;
         Ok(parse_combo_options(&body, class, "model"))
     }
 
+    /// KSampler で選べるサンプラーとスケジューラー。
+    pub async fn sampler_options(&self) -> Result<(Vec<String>, Vec<String>), ComfyError> {
+        let body = self.get_json("/object_info/KSampler").await?;
+        Ok((
+            parse_combo_options(&body, "KSampler", "sampler_name"),
+            parse_combo_options(&body, "KSampler", "scheduler"),
+        ))
+    }
+
+    /// ComfyUI に置かれているアップスケールモデルの一覧。
+    pub async fn list_upscale_models(&self) -> Result<Vec<String>, ComfyError> {
+        Ok(parse_combo_options(
+            &self.get_json("/object_info/UpscaleModelLoader").await?,
+            "UpscaleModelLoader",
+            "model_name",
+        ))
+    }
+
+    /// 画像を ComfyUI の input フォルダ（`subfolder` の下）に上げ、LoadImage に渡す名前を返す。
+    pub async fn upload_image(
+        &self,
+        bytes: Vec<u8>,
+        filename: &str,
+        subfolder: &str,
+    ) -> Result<String, ComfyError> {
+        let part = reqwest::multipart::Part::bytes(bytes)
+            .file_name(filename.to_string())
+            .mime_str("image/png")
+            .map_err(|e| ComfyError::BadResponse(e.to_string()))?;
+        let form = reqwest::multipart::Form::new()
+            .part("image", part)
+            .text("subfolder", subfolder.to_string())
+            .text("type", "input")
+            .text("overwrite", "true");
+        let res = self
+            .http
+            .post(self.url("/upload/image"))
+            .multipart(form)
+            .send()
+            .await
+            .map_err(|e| ComfyError::Unreachable(e.to_string()))?;
+        if !res.status().is_success() {
+            return Err(ComfyError::Rejected(format!(
+                "画像のアップロードが拒否されました（{}）",
+                res.status()
+            )));
+        }
+        let body: Value = res
+            .json()
+            .await
+            .map_err(|e| ComfyError::BadResponse(e.to_string()))?;
+        parse_upload(&body)
+    }
+
     /// 投入して完了まで待ち、画像とタガーの出力をまとめて返す。
-    pub async fn run_to_completion(&self, prompt: &Value, poll: Duration, timeout: Duration) -> Result<JobResult, ComfyError> {
+    pub async fn run_to_completion(
+        &self,
+        prompt: &Value,
+        poll: Duration,
+        timeout: Duration,
+    ) -> Result<JobResult, ComfyError> {
         let prompt_id = self.queue_prompt(prompt).await?;
         let images = self.wait_for_images(&prompt_id, poll, timeout).await?;
         let tags = if prompt.get(crate::workflow::TAGGER_NODE_ID).is_some() {
@@ -243,7 +348,11 @@ impl ComfyClient {
         } else {
             None
         };
-        Ok(JobResult { prompt_id, images, tags })
+        Ok(JobResult {
+            prompt_id,
+            images,
+            tags,
+        })
     }
 
     /// ワークフローを投入し、prompt_id を返す。
@@ -256,7 +365,10 @@ impl ComfyClient {
             .await
             .map_err(|e| ComfyError::Unreachable(e.to_string()))?;
         let ok = res.status().is_success();
-        let body: Value = res.json().await.map_err(|e| ComfyError::BadResponse(e.to_string()))?;
+        let body: Value = res
+            .json()
+            .await
+            .map_err(|e| ComfyError::BadResponse(e.to_string()))?;
         if !ok {
             let msg = body
                 .get("error")
@@ -304,14 +416,25 @@ impl ComfyClient {
         let res = self
             .http
             .get(self.url("/view"))
-            .query(&[("filename", &img.filename), ("subfolder", &img.subfolder), ("type", &img.kind)])
+            .query(&[
+                ("filename", &img.filename),
+                ("subfolder", &img.subfolder),
+                ("type", &img.kind),
+            ])
             .send()
             .await
             .map_err(|e| ComfyError::Unreachable(e.to_string()))?;
         if !res.status().is_success() {
-            return Err(ComfyError::BadResponse(format!("/view が {} を返しました", res.status())));
+            return Err(ComfyError::BadResponse(format!(
+                "/view が {} を返しました",
+                res.status()
+            )));
         }
-        Ok(res.bytes().await.map_err(|e| ComfyError::BadResponse(e.to_string()))?.to_vec())
+        Ok(res
+            .bytes()
+            .await
+            .map_err(|e| ComfyError::BadResponse(e.to_string()))?
+            .to_vec())
     }
 
     /// 実行中の生成を中断する（緊急停止用）。
@@ -345,7 +468,9 @@ mod tests {
                 }
             }
         });
-        let JobState::Success(images) = parse_history("abc", &body) else { panic!() };
+        let JobState::Success(images) = parse_history("abc", &body) else {
+            panic!()
+        };
         assert_eq!(images.len(), 1, "プレビュー（temp）は含めない");
         assert_eq!(images[0].filename, "kiln_00001_.png");
     }
@@ -365,7 +490,10 @@ mod tests {
                 "outputs": {}
             }
         });
-        assert_eq!(parse_history("abc", &body), JobState::Failed("CUDA out of memory".into()));
+        assert_eq!(
+            parse_history("abc", &body),
+            JobState::Failed("CUDA out of memory".into())
+        );
     }
 
     #[test]
@@ -383,7 +511,10 @@ mod tests {
     #[test]
     fn checkpoint_list_supports_both_formats() {
         let old = json!({"CheckpointLoaderSimple": {"input": {"required": {"ckpt_name": [["b.safetensors", "A.safetensors"]]}}}});
-        assert_eq!(parse_checkpoint_list(&old), vec!["A.safetensors", "b.safetensors"]);
+        assert_eq!(
+            parse_checkpoint_list(&old),
+            vec!["A.safetensors", "b.safetensors"]
+        );
         let new = json!({"CheckpointLoaderSimple": {"input": {"required": {"ckpt_name": ["COMBO", {"options": ["x.safetensors"]}]}}}});
         assert_eq!(parse_checkpoint_list(&new), vec!["x.safetensors"]);
         assert!(parse_checkpoint_list(&json!({})).is_empty());
@@ -396,9 +527,15 @@ mod tests {
             parse_tagger_tags("p", &body, "kiln_tagger").unwrap(),
             vec!["1girl", "umbrella", "rain", "night"]
         );
-        assert_eq!(parse_tagger_tags("p", &json!({"p": {"outputs": {}}}), "kiln_tagger"), None);
+        assert_eq!(
+            parse_tagger_tags("p", &json!({"p": {"outputs": {}}}), "kiln_tagger"),
+            None
+        );
         let tagger = json!({"WD14Tagger|pysssss": {"input": {"required": {"model": [["wd-v1-4-moat-tagger-v2", "wd-eva02-large-tagger-v3"]]}}}});
-        assert_eq!(parse_combo_options(&tagger, "WD14Tagger|pysssss", "model").len(), 2);
+        assert_eq!(
+            parse_combo_options(&tagger, "WD14Tagger|pysssss", "model").len(),
+            2
+        );
     }
 
     #[test]

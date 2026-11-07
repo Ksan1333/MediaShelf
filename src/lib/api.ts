@@ -94,6 +94,121 @@ export interface Settings {
   allow_pickle: boolean;
   defect_tags: string[];
   use_crack_model: boolean;
+  export: ExportOptions;
+  export_dir: string;
+  upscale_model: string;
+  upscale_factor: number;
+}
+
+export type ExportFormat = "png" | "jpeg" | "webp";
+
+/** kiln-core の ExportOptions と同じ形（snake_case）。 */
+export interface ExportOptions {
+  format: ExportFormat;
+  jpeg_quality: number;
+  /** 長辺の画素数（0 ならそのまま） */
+  long_edge: number;
+  keep_metadata: boolean;
+  prefer_upscaled: boolean;
+}
+
+export interface ExportResult {
+  dir: string;
+  written: string[];
+  failed: string[];
+}
+
+export type AxisKindName =
+  | "seed"
+  | "steps"
+  | "cfg"
+  | "sampler"
+  | "scheduler"
+  | "checkpoint"
+  | "prompt_sr"
+  | "lora_strength"
+  | "width"
+  | "height";
+
+/** kiln-core の xy::Axis（kind と index は同じ階層に並ぶ）。 */
+export interface Axis {
+  kind: AxisKindName;
+  /** lora_strength のときだけ使う（0 から） */
+  index?: number;
+  values: string[];
+}
+
+export interface XyPlan {
+  base: GenParams;
+  x: Axis;
+  y: Axis | null;
+}
+
+export interface XyCellRecord {
+  xi: number;
+  yi: number;
+  path: string | null;
+  error: string | null;
+}
+
+export interface XyRecord {
+  id: number;
+  plan: XyPlan;
+  status: "running" | "done" | "cancelled" | "error";
+  createdAt: number;
+  cells: XyCellRecord[];
+}
+
+export interface XyUpdate {
+  xyId: number;
+  phase: "firing" | "paused" | "done" | "cancelled" | "error";
+  done: number;
+  total: number;
+  cell: XyCellRecord | null;
+  message: string | null;
+}
+
+/** 試し焼き画面に渡す、焼成画面の今の設定。 */
+export interface XyBase {
+  params: GenParams;
+  variables: Record<string, string>;
+}
+
+export interface TrendGroup {
+  key: string;
+  count: number;
+  fired: number;
+  high: number;
+  avgRating: number | null;
+}
+
+export interface NumStat {
+  allMedian: number | null;
+  highMedian: number | null;
+  highMin: number | null;
+  highMax: number | null;
+}
+
+export interface Trends {
+  threshold: number;
+  total: number;
+  rated: number;
+  high: number;
+  checkpoints: TrendGroup[];
+  samplers: TrendGroup[];
+  sizes: TrendGroup[];
+  loras: TrendGroup[];
+  steps: NumStat;
+  cfg: NumStat;
+  likedTags: { tag: string; high: number; all: number; lift: number }[];
+  suggestion: {
+    checkpoint: string | null;
+    sampler: string | null;
+    scheduler: string | null;
+    steps: number | null;
+    cfg: number | null;
+    size: [number, number] | null;
+  } | null;
 }
 
 export interface Recipe {
@@ -184,6 +299,7 @@ export interface ImageRecord {
   rating: number;
   createdAt: number;
   tags: string[];
+  upscaled: string | null;
 }
 
 export interface Counts {
@@ -243,6 +359,18 @@ export const api = {
   trainCrackModel: () => call<TrainSummary>("train_crack_model"),
   crackModelStatus: () => call<CrackStatus | null>("crack_model_status"),
   preflight: (input: PreflightInput) => call<CheckWarning[]>("preflight", { input }),
+  samplerOptions: (baseUrl: string) => call<[string[], string[]]>("sampler_options", { baseUrl }),
+  upscaleModels: (baseUrl: string) => call<string[]>("upscale_models", { baseUrl }),
+  upscaleImage: (baseUrl: string, id: number) => call<ImageRecord>("upscale_image", { baseUrl, id }),
+  exportImages: (ids: number[], options: ExportOptions | null = null) => call<ExportResult>("export_images", { ids, options }),
+  exportDir: () => call<string>("export_dir"),
+  trends: (threshold: number) => call<Trends>("trends", { threshold }),
+  startXy: (baseUrl: string, plan: XyPlan, variables: Record<string, string>) =>
+    call<number>("start_xy", { req: { baseUrl, plan, variables } }),
+  xyValues: (axis: { kind: AxisKindName; index?: number }, text: string) => call<string[]>("xy_values", { axis, text }),
+  xyCellParams: (plan: XyPlan, xi: number, yi: number) => call<GenParams>("xy_cell_params", { plan, xi, yi }),
+  listXy: () => call<XyRecord[]>("list_xy"),
+  deleteXy: (id: number) => call<boolean>("delete_xy", { id }),
 };
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -260,7 +388,15 @@ export const DEFAULT_SETTINGS: Settings = {
   allow_pickle: false,
   defect_tags: [],
   use_crack_model: true,
+  export: { format: "png", jpeg_quality: 92, long_edge: 0, keep_metadata: false, prefer_upscaled: true },
+  export_dir: "",
+  upscale_model: "",
+  upscale_factor: 2,
 };
+
+/** ComfyUI に問い合わせられないときのサンプラー・スケジューラーの候補。 */
+export const FALLBACK_SAMPLERS = ["euler", "euler_ancestral", "dpmpp_2m", "dpmpp_2m_sde", "dpmpp_sde", "dpmpp_3m_sde", "uni_pc", "ddim"];
+export const FALLBACK_SCHEDULERS = ["normal", "karras", "exponential", "sgm_uniform", "simple", "beta"];
 
 export const BASE_MODELS: { value: BaseModel; label: string }[] = [
   { value: "illustrious", label: "Illustrious系" },
@@ -277,7 +413,7 @@ export function applyTheme(theme: Theme) {
 }
 
 /** Rust 側からの通知を受け取る。ブラウザ表示では何もしない。 */
-export function onEvent<T>(name: "run-update" | "heat-update" | "download-update", handler: (payload: T) => void): () => void {
+export function onEvent<T>(name: "run-update" | "heat-update" | "download-update" | "xy-update", handler: (payload: T) => void): () => void {
   if (!inTauri()) return () => {};
   let unlisten: UnlistenFn | null = null;
   let cancelled = false;
@@ -318,6 +454,8 @@ export interface FirePreset {
   size?: [number, number];
   steps?: number | null;
   cfg?: number | null;
+  sampler?: string | null;
+  scheduler?: string | null;
   recipeId?: number;
   /** 指定すると LoRA をこの内容に置き換える（再生成用） */
   loras?: LoraSpec[];

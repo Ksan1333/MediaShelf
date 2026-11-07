@@ -128,7 +128,11 @@ fn insert_loras(g: &mut Map<String, Value>, ckpt: &str, loras: &[LoraSpec]) {
         prev = id;
     }
     for (id, key, slot) in targets {
-        if let Some(inputs) = g.get_mut(&id).and_then(|n| n.get_mut("inputs")).and_then(Value::as_object_mut) {
+        if let Some(inputs) = g
+            .get_mut(&id)
+            .and_then(|n| n.get_mut("inputs"))
+            .and_then(Value::as_object_mut)
+        {
             inputs.insert(key, serde_json::json!([prev, slot]));
         }
     }
@@ -173,7 +177,10 @@ impl Workflow {
     pub fn from_api_json(text: &str) -> Result<Self, WorkflowError> {
         let value: Value =
             serde_json::from_str(text).map_err(|e| WorkflowError::InvalidJson(e.to_string()))?;
-        let graph = value.as_object().cloned().ok_or(WorkflowError::NotApiFormat)?;
+        let graph = value
+            .as_object()
+            .cloned()
+            .ok_or(WorkflowError::NotApiFormat)?;
         if graph.is_empty() || !graph.values().all(|n| class_of(n).is_some()) {
             return Err(WorkflowError::NotApiFormat);
         }
@@ -207,7 +214,12 @@ impl Workflow {
         set(&s.positive, "text", p.positive.clone().into());
         set(&s.negative, "text", p.negative.clone().into());
 
-        let seed_key = match s.sampler.as_ref().and_then(|id| self.graph.get(id)).and_then(class_of) {
+        let seed_key = match s
+            .sampler
+            .as_ref()
+            .and_then(|id| self.graph.get(id))
+            .and_then(class_of)
+        {
             Some("KSamplerAdvanced") => "noise_seed",
             _ => "seed",
         };
@@ -232,7 +244,9 @@ impl Workflow {
     pub fn decoded_image_link(&self) -> Option<Value> {
         let save = self.graph.get(self.slots.save.as_ref()?)?;
         let link = save.get("inputs")?.get("images")?;
-        link.as_array().filter(|a| a.len() == 2).map(|_| link.clone())
+        link.as_array()
+            .filter(|a| a.len() == 2)
+            .map(|_| link.clone())
     }
 
     /// パラメータを差し込み、さらにタガーノードをつないだグラフを返す。
@@ -260,6 +274,17 @@ impl Workflow {
     }
 }
 
+/// アップスケール用のグラフ。ComfyUI の input フォルダに上げた画像を、アップスケールモデルで拡大して保存する。
+/// 倍率はモデル次第（4x など）なので、目的の倍率へのそろえは受け取った側で行う。
+pub fn upscale_graph(input_image: &str, model: &str, filename_prefix: &str) -> Value {
+    serde_json::json!({
+        "1": { "class_type": "LoadImage", "inputs": { "image": input_image } },
+        "2": { "class_type": "UpscaleModelLoader", "inputs": { "model_name": model } },
+        "3": { "class_type": "ImageUpscaleWithModel", "inputs": { "upscale_model": ["2", 0], "image": ["1", 0] } },
+        "4": { "class_type": "SaveImage", "inputs": { "images": ["3", 0], "filename_prefix": filename_prefix } }
+    })
+}
+
 fn detect_slots(graph: &Map<String, Value>) -> Result<SlotMap, WorkflowError> {
     let mut slots = SlotMap::default();
 
@@ -273,7 +298,9 @@ fn detect_slots(graph: &Map<String, Value>) -> Result<SlotMap, WorkflowError> {
             Some(c) if SAMPLERS.contains(&c) && slots.sampler.is_none() => {
                 slots.sampler = Some((*id).clone())
             }
-            Some("EmptyLatentImage") if slots.latent.is_none() => slots.latent = Some((*id).clone()),
+            Some("EmptyLatentImage") if slots.latent.is_none() => {
+                slots.latent = Some((*id).clone())
+            }
             Some("CheckpointLoaderSimple") if slots.checkpoint.is_none() => {
                 slots.checkpoint = Some((*id).clone())
             }
@@ -298,6 +325,15 @@ fn detect_slots(graph: &Map<String, Value>) -> Result<SlotMap, WorkflowError> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn upscale_graph_links_load_model_and_save() {
+        let g = super::upscale_graph("kiln/0001.png", "4x-UltraSharp.pth", "kiln/up");
+        assert_eq!(g["1"]["inputs"]["image"], "kiln/0001.png");
+        assert_eq!(g["2"]["inputs"]["model_name"], "4x-UltraSharp.pth");
+        assert_eq!(g["3"]["inputs"]["image"], serde_json::json!(["1", 0]));
+        assert_eq!(g["4"]["inputs"]["images"], serde_json::json!(["3", 0]));
+    }
+
     use super::*;
 
     #[test]
@@ -339,7 +375,11 @@ mod tests {
     #[test]
     fn adds_tagger_connected_to_decoded_image() {
         let wf = Workflow::default_txt2img();
-        let t = TaggerOptions { model: "wd-eva02-large-tagger-v3".into(), threshold: 0.35, character_threshold: 0.85 };
+        let t = TaggerOptions {
+            model: "wd-eva02-large-tagger-v3".into(),
+            threshold: 0.35,
+            character_threshold: 0.85,
+        };
         let g = wf.apply_with_tagger(&GenParams::default(), &t);
         let node = &g[TAGGER_NODE_ID];
         assert_eq!(node["class_type"], TAGGER_CLASS);
@@ -354,20 +394,44 @@ mod tests {
         let wf = Workflow::default_txt2img();
         let p = GenParams {
             loras: vec![
-                LoraSpec { name: "Illustrious/rain-light.safetensors".into(), strength: 0.6 },
-                LoraSpec { name: "style.safetensors".into(), strength: 0.8 },
+                LoraSpec {
+                    name: "Illustrious/rain-light.safetensors".into(),
+                    strength: 0.6,
+                },
+                LoraSpec {
+                    name: "style.safetensors".into(),
+                    strength: 0.8,
+                },
             ],
             ..Default::default()
         };
         let g = wf.apply(&p);
-        assert_eq!(g["kiln_lora_0"]["inputs"]["model"], serde_json::json!(["4", 0]));
-        assert_eq!(g["kiln_lora_0"]["inputs"]["clip"], serde_json::json!(["4", 1]));
-        assert_eq!(g["kiln_lora_1"]["inputs"]["model"], serde_json::json!(["kiln_lora_0", 0]));
+        assert_eq!(
+            g["kiln_lora_0"]["inputs"]["model"],
+            serde_json::json!(["4", 0])
+        );
+        assert_eq!(
+            g["kiln_lora_0"]["inputs"]["clip"],
+            serde_json::json!(["4", 1])
+        );
+        assert_eq!(
+            g["kiln_lora_1"]["inputs"]["model"],
+            serde_json::json!(["kiln_lora_0", 0])
+        );
         assert_eq!(g["kiln_lora_1"]["inputs"]["strength_clip"], 0.8f32 as f64);
         // サンプラーとテキスト入力は最後の LoRA から受け取る
-        assert_eq!(g["3"]["inputs"]["model"], serde_json::json!(["kiln_lora_1", 0]));
-        assert_eq!(g["6"]["inputs"]["clip"], serde_json::json!(["kiln_lora_1", 1]));
-        assert_eq!(g["7"]["inputs"]["clip"], serde_json::json!(["kiln_lora_1", 1]));
+        assert_eq!(
+            g["3"]["inputs"]["model"],
+            serde_json::json!(["kiln_lora_1", 0])
+        );
+        assert_eq!(
+            g["6"]["inputs"]["clip"],
+            serde_json::json!(["kiln_lora_1", 1])
+        );
+        assert_eq!(
+            g["7"]["inputs"]["clip"],
+            serde_json::json!(["kiln_lora_1", 1])
+        );
         // VAE はチェックポイントのまま
         assert_eq!(g["8"]["inputs"]["vae"], serde_json::json!(["4", 2]));
         // メタデータの要約も壊れない
@@ -389,7 +453,10 @@ mod tests {
             "3": {"class_type": "CLIPTextEncode", "inputs": {"text": ""}}
         }"#;
         let wf = Workflow::from_api_json(text).unwrap();
-        let g = wf.apply(&GenParams { seed: 7, ..Default::default() });
+        let g = wf.apply(&GenParams {
+            seed: 7,
+            ..Default::default()
+        });
         assert_eq!(g["1"]["inputs"]["noise_seed"], 7);
         assert!(g["1"]["inputs"].get("seed").is_none());
     }
@@ -402,7 +469,10 @@ mod tests {
             WorkflowError::NotApiFormat
         );
         let no_sampler = r#"{"1": {"class_type": "CLIPTextEncode", "inputs": {}}}"#;
-        assert_eq!(Workflow::from_api_json(no_sampler).unwrap_err(), WorkflowError::NoSampler);
+        assert_eq!(
+            Workflow::from_api_json(no_sampler).unwrap_err(),
+            WorkflowError::NoSampler
+        );
         let bad_link = r#"{"1": {"class_type": "KSampler", "inputs": {"positive": ["9", 0], "negative": ["9", 0]}}}"#;
         assert_eq!(
             Workflow::from_api_json(bad_link).unwrap_err(),

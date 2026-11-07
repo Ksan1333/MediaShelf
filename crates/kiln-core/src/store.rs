@@ -16,7 +16,7 @@ pub type Result<T> = std::result::Result<T, StoreError>;
 
 use crate::{prompt::BaseModel, settings::Settings};
 
-const SCHEMA_VERSION: i64 = 4;
+const SCHEMA_VERSION: i64 = 5;
 
 /// レシピ帳の1件（保存したプロンプト）。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -55,7 +55,10 @@ pub struct Wildcard {
 }
 
 fn base_to_str(b: BaseModel) -> String {
-    serde_json::to_value(b).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default()
+    serde_json::to_value(b)
+        .ok()
+        .and_then(|v| v.as_str().map(str::to_string))
+        .unwrap_or_default()
 }
 
 fn base_from_str(s: &str) -> BaseModel {
@@ -81,6 +84,8 @@ pub struct ImageRecord {
     pub created_at: i64,
     /// タガーが推定したタグ（タグ判定を使っていなければ空）
     pub tags: Vec<String>,
+    /// アップスケールした画像のパス（していなければ None）
+    pub upscaled: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -97,6 +102,33 @@ pub struct NewImage<'a> {
     pub height: u32,
     pub created_at: i64,
     pub tags: Option<&'a [String]>,
+    pub steps: Option<u32>,
+    pub cfg: Option<f32>,
+    pub sampler: Option<&'a str>,
+    pub scheduler: Option<&'a str>,
+    /// 使った LoRA の名前
+    pub loras: &'a [String],
+}
+
+/// 試し焼き（X/Y 比較）の1回分。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct XyRecord {
+    pub id: i64,
+    pub plan: crate::xy::XyPlan,
+    /// running / done / cancelled / error
+    pub status: String,
+    pub created_at: i64,
+    pub cells: Vec<XyCellRecord>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct XyCellRecord {
+    pub xi: usize,
+    pub yi: usize,
+    pub path: Option<String>,
+    pub error: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -121,19 +153,25 @@ pub struct Store {
 
 impl Store {
     pub fn open(path: &std::path::Path) -> Result<Self> {
-        let s = Self { conn: Connection::open(path)? };
+        let s = Self {
+            conn: Connection::open(path)?,
+        };
         s.migrate()?;
         Ok(s)
     }
 
     pub fn open_in_memory() -> Result<Self> {
-        let s = Self { conn: Connection::open_in_memory()? };
+        let s = Self {
+            conn: Connection::open_in_memory()?,
+        };
         s.migrate()?;
         Ok(s)
     }
 
     fn migrate(&self) -> Result<()> {
-        let version: i64 = self.conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        let version: i64 = self
+            .conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))?;
         if version < 1 {
             self.conn.execute_batch(
                 "BEGIN;
@@ -198,13 +236,48 @@ impl Store {
         }
         if version < 4 {
             // タガーが推定したタグ。破綻スコアの学習と、あとからの検索に使う
-            self.conn.execute_batch("ALTER TABLE images ADD COLUMN tags TEXT;")?;
+            self.conn
+                .execute_batch("ALTER TABLE images ADD COLUMN tags TEXT;")?;
         }
-        self.conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+        if version < 5 {
+            // 傾向分析のためのサンプリング設定、アップスケール結果、試し焼き（X/Y 比較）
+            self.conn.execute_batch(
+                "BEGIN;
+                 ALTER TABLE images ADD COLUMN steps INTEGER;
+                 ALTER TABLE images ADD COLUMN cfg REAL;
+                 ALTER TABLE images ADD COLUMN sampler TEXT;
+                 ALTER TABLE images ADD COLUMN scheduler TEXT;
+                 ALTER TABLE images ADD COLUMN loras TEXT;
+                 ALTER TABLE images ADD COLUMN upscaled TEXT;
+                 CREATE TABLE xy_runs (
+                   id INTEGER PRIMARY KEY,
+                   plan TEXT NOT NULL,
+                   status TEXT NOT NULL DEFAULT 'running',
+                   created_at INTEGER NOT NULL
+                 );
+                 CREATE TABLE xy_cells (
+                   xy_id INTEGER NOT NULL REFERENCES xy_runs(id) ON DELETE CASCADE,
+                   xi INTEGER NOT NULL,
+                   yi INTEGER NOT NULL,
+                   path TEXT,
+                   error TEXT,
+                   PRIMARY KEY (xy_id, xi, yi)
+                 );
+                 COMMIT;",
+            )?;
+        }
+        self.conn
+            .pragma_update(None, "user_version", SCHEMA_VERSION)?;
         Ok(())
     }
 
-    pub fn create_run(&self, prompt: &str, target: u32, max_attempts: u32, now: i64) -> Result<i64> {
+    pub fn create_run(
+        &self,
+        prompt: &str,
+        target: u32,
+        max_attempts: u32,
+        now: i64,
+    ) -> Result<i64> {
         self.conn.execute(
             "INSERT INTO runs (prompt, target, max_attempts, created_at) VALUES (?1, ?2, ?3, ?4)",
             params![prompt, target, max_attempts, now],
@@ -222,8 +295,9 @@ impl Store {
 
     pub fn add_image(&self, img: &NewImage) -> Result<i64> {
         self.conn.execute(
-            "INSERT INTO images (run_id, path, verdict, reasons, seed, positive, negative, checkpoint, width, height, created_at, auto_verdict, tags)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?3, ?12)",
+            "INSERT INTO images (run_id, path, verdict, reasons, seed, positive, negative, checkpoint, width, height, created_at, auto_verdict, tags,
+                                 steps, cfg, sampler, scheduler, loras)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?3, ?12, ?13, ?14, ?15, ?16, ?17)",
             params![
                 img.run_id,
                 img.path,
@@ -236,13 +310,23 @@ impl Store {
                 img.width,
                 img.height,
                 img.created_at,
-                img.tags.map(|t| serde_json::to_string(t).unwrap_or_else(|_| "[]".into()))
+                img.tags.map(|t| serde_json::to_string(t).unwrap_or_else(|_| "[]".into())),
+                img.steps,
+                img.cfg.map(f64::from),
+                img.sampler,
+                img.scheduler,
+                serde_json::to_string(img.loras).unwrap_or_else(|_| "[]".into())
             ],
         )?;
         Ok(self.conn.last_insert_rowid())
     }
 
-    pub fn list_images(&self, filter: ImageFilter, limit: u32, offset: u32) -> Result<Vec<ImageRecord>> {
+    pub fn list_images(
+        &self,
+        filter: ImageFilter,
+        limit: u32,
+        offset: u32,
+    ) -> Result<Vec<ImageRecord>> {
         let cond = match filter {
             ImageFilter::All => "?3 = ?3",
             ImageFilter::Fired => "verdict = 'fired' AND ?3 = ?3",
@@ -252,9 +336,15 @@ impl Store {
     }
 
     /// `cond` は固定の SQL 片（利用者の入力を入れない）。`?3` に `arg` が入る。
-    fn list_images_where(&self, cond: &str, arg: i64, limit: u32, offset: u32) -> Result<Vec<ImageRecord>> {
+    fn list_images_where(
+        &self,
+        cond: &str,
+        arg: i64,
+        limit: u32,
+        offset: u32,
+    ) -> Result<Vec<ImageRecord>> {
         let sql = format!(
-            "SELECT id, run_id, path, verdict, reasons, seed, positive, negative, checkpoint, width, height, rating, created_at, tags
+            "SELECT id, run_id, path, verdict, reasons, seed, positive, negative, checkpoint, width, height, rating, created_at, tags, upscaled
              FROM images WHERE {cond} ORDER BY created_at DESC, id DESC LIMIT ?1 OFFSET ?2"
         );
         let mut stmt = self.conn.prepare(&sql)?;
@@ -275,7 +365,11 @@ impl Store {
                 height: r.get(10)?,
                 rating: r.get(11)?,
                 created_at: r.get(12)?,
-                tags: r.get::<_, Option<String>>(13)?.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default(),
+                tags: r
+                    .get::<_, Option<String>>(13)?
+                    .and_then(|t| serde_json::from_str(&t).ok())
+                    .unwrap_or_default(),
+                upscaled: r.get(14)?,
             })
         })?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
@@ -285,13 +379,20 @@ impl Store {
     /// 列: path, auto_verdict（ゲートの判定）, verdict（最終判定）, corrected（手で直したか）, rating, reasons
     pub fn export_training_csv(&self, out: &std::path::Path) -> Result<usize> {
         fn esc(s: &str) -> String {
-            if s.contains([',', '"', '\n']) { format!("\"{}\"", s.replace('"', "\"\"")) } else { s.to_string() }
+            if s.contains([',', '"', '\n']) {
+                format!("\"{}\"", s.replace('"', "\"\""))
+            } else {
+                s.to_string()
+            }
         }
         let mut stmt = self.conn.prepare(
             "SELECT path, COALESCE(auto_verdict, verdict), verdict, rating, reasons FROM images ORDER BY id",
         )?;
-        let rows: Vec<(String, String, String, u8, String)> =
-            stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?.collect::<std::result::Result<_, _>>()?;
+        let rows: Vec<(String, String, String, u8, String)> = stmt
+            .query_map([], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+            })?
+            .collect::<std::result::Result<_, _>>()?;
         let mut csv = String::from("path,auto_verdict,verdict,corrected,rating,reasons\n");
         for (path, auto, fin, rating, reasons) in &rows {
             let reasons: Vec<String> = serde_json::from_str(reasons).unwrap_or_default();
@@ -311,24 +412,210 @@ impl Store {
 
     /// 1件の画像。
     pub fn image(&self, id: i64) -> Result<Option<ImageRecord>> {
-        Ok(self.list_images_where("id = ?3", id, 1, 0)?.into_iter().next())
+        Ok(self
+            .list_images_where("id = ?3", id, 1, 0)?
+            .into_iter()
+            .next())
     }
 
     pub fn counts(&self) -> Result<Counts> {
         let count = |v: &str| -> Result<u32> {
-            Ok(self.conn.query_row("SELECT COUNT(*) FROM images WHERE verdict = ?1", [v], |r| r.get(0))?)
+            Ok(self
+                .conn
+                .query_row("SELECT COUNT(*) FROM images WHERE verdict = ?1", [v], |r| {
+                    r.get(0)
+                })?)
         };
-        Ok(Counts { fired: count("fired")?, cracked: count("cracked")?, bisque: count("bisque")? })
+        Ok(Counts {
+            fired: count("fired")?,
+            cracked: count("cracked")?,
+            bisque: count("bisque")?,
+        })
     }
 
     /// ★評価（0〜5）を付ける。存在しない画像なら false。
     pub fn set_rating(&self, id: i64, rating: u8) -> Result<bool> {
-        Ok(self.conn.execute("UPDATE images SET rating = ?2 WHERE id = ?1", params![id, rating.min(5)])? == 1)
+        Ok(self.conn.execute(
+            "UPDATE images SET rating = ?2 WHERE id = ?1",
+            params![id, rating.min(5)],
+        )? == 1)
     }
 
     /// 棄却を採用に戻す（または逆）。誤判定の訂正は将来の学習データになる。
     pub fn set_verdict(&self, id: i64, verdict: &str) -> Result<bool> {
-        Ok(self.conn.execute("UPDATE images SET verdict = ?2 WHERE id = ?1", params![id, verdict])? == 1)
+        Ok(self.conn.execute(
+            "UPDATE images SET verdict = ?2 WHERE id = ?1",
+            params![id, verdict],
+        )? == 1)
+    }
+
+    /// アップスケールした画像のパスを記録する。
+    pub fn set_upscaled(&self, id: i64, path: &str) -> Result<bool> {
+        Ok(self.conn.execute(
+            "UPDATE images SET upscaled = ?2 WHERE id = ?1",
+            params![id, path],
+        )? == 1)
+    }
+
+    /// 指定した id の画像（存在するものだけ、指定の順）。
+    pub fn images_by_ids(&self, ids: &[i64]) -> Result<Vec<ImageRecord>> {
+        let mut out = Vec::with_capacity(ids.len());
+        for &id in ids {
+            if let Some(img) = self.image(id)? {
+                out.push(img);
+            }
+        }
+        Ok(out)
+    }
+
+    // ---- 傾向分析 ----
+
+    /// 傾向分析に使う全画像の情報。「生成に失敗」したもの（画像がない）は除く。
+    pub fn trend_rows(&self) -> Result<Vec<crate::trend::TrendRow>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT verdict, rating, checkpoint, sampler, scheduler, steps, cfg, width, height, positive, loras, reasons FROM images ORDER BY id",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            let reasons: String = r.get(11)?;
+            Ok((
+                crate::trend::TrendRow {
+                    verdict: r.get(0)?,
+                    rating: r.get(1)?,
+                    checkpoint: r.get(2)?,
+                    sampler: r.get(3)?,
+                    scheduler: r.get(4)?,
+                    steps: r.get(5)?,
+                    cfg: r.get::<_, Option<f64>>(6)?.map(|c| c as f32),
+                    width: r.get(7)?,
+                    height: r.get(8)?,
+                    positive: r.get(9)?,
+                    loras: r
+                        .get::<_, Option<String>>(10)?
+                        .and_then(|t| serde_json::from_str(&t).ok())
+                        .unwrap_or_default(),
+                },
+                reasons,
+            ))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (row, reasons) = row?;
+            if !reasons.contains("生成に失敗") {
+                out.push(row);
+            }
+        }
+        Ok(out)
+    }
+
+    // ---- 試し焼き（X/Y 比較） ----
+
+    pub fn create_xy(&self, plan: &crate::xy::XyPlan, now: i64) -> Result<i64> {
+        self.conn.execute(
+            "INSERT INTO xy_runs (plan, created_at) VALUES (?1, ?2)",
+            params![
+                serde_json::to_string(plan).unwrap_or_else(|_| "{}".into()),
+                now
+            ],
+        )?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    pub fn add_xy_cell(
+        &self,
+        xy_id: i64,
+        xi: usize,
+        yi: usize,
+        path: Option<&str>,
+        error: Option<&str>,
+    ) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO xy_cells (xy_id, xi, yi, path, error) VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(xy_id, xi, yi) DO UPDATE SET path = excluded.path, error = excluded.error",
+            params![xy_id, xi as i64, yi as i64, path, error],
+        )?;
+        Ok(())
+    }
+
+    pub fn finish_xy(&self, xy_id: i64, status: &str) -> Result<()> {
+        self.conn.execute(
+            "UPDATE xy_runs SET status = ?2 WHERE id = ?1",
+            params![xy_id, status],
+        )?;
+        Ok(())
+    }
+
+    /// 試し焼きの記録（新しい順、`limit` 件まで）。
+    pub fn list_xy(&self, limit: u32) -> Result<Vec<XyRecord>> {
+        let ids: Vec<i64> = {
+            let mut stmt = self
+                .conn
+                .prepare("SELECT id FROM xy_runs ORDER BY id DESC LIMIT ?1")?;
+            stmt.query_map([limit], |r| r.get(0))?
+                .collect::<std::result::Result<_, _>>()?
+        };
+        let mut out = Vec::new();
+        for id in ids {
+            if let Some(x) = self.xy(id)? {
+                out.push(x);
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn xy(&self, id: i64) -> Result<Option<XyRecord>> {
+        let head: Option<(String, String, i64)> = self
+            .conn
+            .query_row(
+                "SELECT plan, status, created_at FROM xy_runs WHERE id = ?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?;
+        let Some((plan, status, created_at)) = head else {
+            return Ok(None);
+        };
+        // 計画が読めない（古い形式など）ものは表示しない
+        let Ok(plan) = serde_json::from_str(&plan) else {
+            return Ok(None);
+        };
+        let mut stmt = self
+            .conn
+            .prepare("SELECT xi, yi, path, error FROM xy_cells WHERE xy_id = ?1 ORDER BY yi, xi")?;
+        let cells = stmt
+            .query_map([id], |r| {
+                Ok(XyCellRecord {
+                    xi: r.get::<_, i64>(0)? as usize,
+                    yi: r.get::<_, i64>(1)? as usize,
+                    path: r.get(2)?,
+                    error: r.get(3)?,
+                })
+            })?
+            .collect::<std::result::Result<_, _>>()?;
+        Ok(Some(XyRecord {
+            id,
+            plan,
+            status,
+            created_at,
+            cells,
+        }))
+    }
+
+    /// 前回の終了時に焼成中のまま残った試し焼きを「中止」にする（起動時に呼ぶ）。
+    pub fn close_stale_xy(&self) -> Result<usize> {
+        Ok(self.conn.execute(
+            "UPDATE xy_runs SET status = 'cancelled' WHERE status = 'running'",
+            [],
+        )?)
+    }
+
+    /// 試し焼きの記録を消す。画像ファイルの削除は呼び出し側で行う。
+    pub fn delete_xy(&self, id: i64) -> Result<bool> {
+        self.conn
+            .execute("DELETE FROM xy_cells WHERE xy_id = ?1", [id])?;
+        Ok(self
+            .conn
+            .execute("DELETE FROM xy_runs WHERE id = ?1", [id])?
+            == 1)
     }
 
     pub fn run_status(&self, id: i64) -> Result<Option<String>> {
@@ -346,7 +633,13 @@ impl Store {
         let mut stmt = self.conn.prepare(
             "SELECT tags, verdict, reasons FROM images WHERE tags IS NOT NULL AND verdict IN ('fired', 'cracked') ORDER BY id",
         )?;
-        let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))?;
+        let rows = stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })?;
         let mut out = Vec::new();
         for row in rows {
             let (tags, verdict, reasons) = row?;
@@ -364,7 +657,11 @@ impl Store {
     pub fn crack_model(&self) -> Result<Option<crate::crack::CrackModel>> {
         let raw: Option<String> = self
             .conn
-            .query_row("SELECT value FROM settings WHERE key = 'crack_model'", [], |r| r.get(0))
+            .query_row(
+                "SELECT value FROM settings WHERE key = 'crack_model'",
+                [],
+                |r| r.get(0),
+            )
             .optional()?;
         Ok(raw.and_then(|s| serde_json::from_str(&s).ok()))
     }
@@ -383,9 +680,13 @@ impl Store {
     pub fn settings(&self) -> Result<Settings> {
         let raw: Option<String> = self
             .conn
-            .query_row("SELECT value FROM settings WHERE key = 'app'", [], |r| r.get(0))
+            .query_row("SELECT value FROM settings WHERE key = 'app'", [], |r| {
+                r.get(0)
+            })
             .optional()?;
-        Ok(raw.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default())
+        Ok(raw
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default())
     }
 
     pub fn save_settings(&self, s: &Settings) -> Result<()> {
@@ -421,7 +722,10 @@ impl Store {
     }
 
     pub fn delete_recipe(&self, id: i64) -> Result<bool> {
-        Ok(self.conn.execute("DELETE FROM recipes WHERE id = ?1", [id])? == 1)
+        Ok(self
+            .conn
+            .execute("DELETE FROM recipes WHERE id = ?1", [id])?
+            == 1)
     }
 
     /// 名前・本文・タグ・メモに `query` を含むレシピ（空なら全件）。新しく更新した順。
@@ -452,17 +756,25 @@ impl Store {
 
     /// 使った回数を増やし、並び順の先頭に出す。
     pub fn mark_recipe_used(&self, id: i64, now: i64) -> Result<()> {
-        self.conn.execute("UPDATE recipes SET uses = uses + 1, updated_at = ?2 WHERE id = ?1", params![id, now])?;
+        self.conn.execute(
+            "UPDATE recipes SET uses = uses + 1, updated_at = ?2 WHERE id = ?1",
+            params![id, now],
+        )?;
         Ok(())
     }
 
     // ---- ワイルドカード ----
 
     pub fn wildcards(&self) -> Result<Vec<Wildcard>> {
-        let mut stmt = self.conn.prepare("SELECT name, items FROM wildcards ORDER BY name")?;
+        let mut stmt = self
+            .conn
+            .prepare("SELECT name, items FROM wildcards ORDER BY name")?;
         let rows = stmt.query_map([], |r| {
             let items: String = r.get(1)?;
-            Ok(Wildcard { name: r.get(0)?, items: serde_json::from_str(&items).unwrap_or_default() })
+            Ok(Wildcard {
+                name: r.get(0)?,
+                items: serde_json::from_str(&items).unwrap_or_default(),
+            })
         })?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
@@ -476,7 +788,8 @@ impl Store {
             }
         }
         if clean.is_empty() {
-            self.conn.execute("DELETE FROM wildcards WHERE name = ?1", [name])?;
+            self.conn
+                .execute("DELETE FROM wildcards WHERE name = ?1", [name])?;
         } else {
             self.conn.execute(
                 "INSERT INTO wildcards (name, items) VALUES (?1, ?2) ON CONFLICT(name) DO UPDATE SET items = excluded.items",
@@ -505,7 +818,74 @@ mod tests {
             height: 1216,
             created_at: at,
             tags: None,
+            steps: Some(28),
+            cfg: Some(5.5),
+            sampler: Some("euler"),
+            scheduler: Some("normal"),
+            loras: &[],
         }
+    }
+
+    #[test]
+    fn records_sampling_upscale_and_trend_rows() {
+        let s = Store::open_in_memory().unwrap();
+        let none: Vec<String> = vec![];
+        let failed = vec!["生成に失敗: timeout".to_string()];
+        let loras = vec!["style.safetensors".to_string()];
+        let id = s
+            .add_image(&NewImage {
+                loras: &loras,
+                ..img("a.png", "fired", &none, 1)
+            })
+            .unwrap();
+        s.add_image(&img("b.png", "cracked", &failed, 2)).unwrap();
+        s.set_rating(id, 5).unwrap();
+        assert!(s.set_upscaled(id, "a-up.png").unwrap());
+        assert_eq!(
+            s.image(id).unwrap().unwrap().upscaled.as_deref(),
+            Some("a-up.png")
+        );
+
+        let rows = s.trend_rows().unwrap();
+        assert_eq!(rows.len(), 1, "生成に失敗したものは除く");
+        assert_eq!(
+            (rows[0].steps, rows[0].cfg, rows[0].rating),
+            (Some(28), Some(5.5), 5)
+        );
+        assert_eq!(rows[0].loras, loras);
+        assert_eq!(s.images_by_ids(&[999, id]).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn stores_xy_runs_and_cells() {
+        use crate::xy::{Axis, AxisKind, XyPlan};
+        let s = Store::open_in_memory().unwrap();
+        let plan = XyPlan {
+            base: Default::default(),
+            x: Axis {
+                kind: AxisKind::LoraStrength { index: 0 },
+                values: vec!["0.5".into(), "1".into()],
+            },
+            y: None,
+        };
+        let id = s.create_xy(&plan, 10).unwrap();
+        s.add_xy_cell(id, 1, 0, None, Some("timeout")).unwrap();
+        s.add_xy_cell(id, 0, 0, Some("x0.png"), None).unwrap();
+        s.add_xy_cell(id, 1, 0, Some("x1.png"), None).unwrap(); // やり直しは上書き
+        assert_eq!(s.close_stale_xy().unwrap(), 1);
+        assert_eq!(s.xy(id).unwrap().unwrap().status, "cancelled");
+        s.finish_xy(id, "done").unwrap();
+        let x = s.xy(id).unwrap().unwrap();
+        assert_eq!(x.plan, plan);
+        assert_eq!(x.status, "done");
+        assert_eq!(x.cells.len(), 2);
+        assert_eq!(
+            (x.cells[1].path.as_deref(), x.cells[1].error.as_deref()),
+            (Some("x1.png"), None)
+        );
+        assert_eq!(s.list_xy(10).unwrap().len(), 1);
+        assert!(s.delete_xy(id).unwrap());
+        assert!(s.xy(id).unwrap().is_none());
     }
 
     #[test]
@@ -522,10 +902,20 @@ mod tests {
         assert_eq!(fired[0].seed, Some(9_007_199_254_740_000));
 
         let rejected = s.list_images(ImageFilter::Rejected, 50, 0).unwrap();
-        assert_eq!(rejected.iter().map(|r| r.path.as_str()).collect::<Vec<_>>(), vec!["c.png", "b.png"]);
+        assert_eq!(
+            rejected.iter().map(|r| r.path.as_str()).collect::<Vec<_>>(),
+            vec!["c.png", "b.png"]
+        );
         assert_eq!(rejected[1].reasons, why);
 
-        assert_eq!(s.counts().unwrap(), Counts { fired: 1, cracked: 1, bisque: 1 });
+        assert_eq!(
+            s.counts().unwrap(),
+            Counts {
+                fired: 1,
+                cracked: 1,
+                bisque: 1
+            }
+        );
         let one = s.image(rejected[1].id).unwrap().unwrap();
         assert_eq!(one.path, "b.png");
         assert_eq!(s.image(999).unwrap(), None);
@@ -554,9 +944,15 @@ mod tests {
         assert_eq!(s.export_training_csv(&out).unwrap(), 2);
         let text = std::fs::read_to_string(&out).unwrap();
         let lines: Vec<&str> = text.lines().collect();
-        assert_eq!(lines[0], "path,auto_verdict,verdict,corrected,rating,reasons");
+        assert_eq!(
+            lines[0],
+            "path,auto_verdict,verdict,corrected,rating,reasons"
+        );
         assert_eq!(lines[1], "a.png,fired,fired,0,0,");
-        assert_eq!(lines[2], "\"b,2.png\",cracked,fired,1,0,\"破綻スコア 0.60, 上限\"");
+        assert_eq!(
+            lines[2],
+            "\"b,2.png\",cracked,fired,1,0,\"破綻スコア 0.60, 上限\""
+        );
         std::fs::remove_file(&out).ok();
     }
 
@@ -579,7 +975,10 @@ mod tests {
         let mut e = img("e.png", "bisque", &[], 5);
         e.tags = Some(&t);
         s.add_image(&e).unwrap();
-        assert_eq!(s.training_samples().unwrap(), vec![(t.clone(), false), (t.clone(), true)]);
+        assert_eq!(
+            s.training_samples().unwrap(),
+            vec![(t.clone(), false), (t.clone(), true)]
+        );
         assert_eq!(s.image(b_id).unwrap().unwrap().tags, t);
         assert_eq!(s.crack_model().unwrap(), None);
     }
@@ -589,7 +988,17 @@ mod tests {
         let s = Store::open_in_memory().unwrap();
         let id = s.create_run("1girl", 10, 50, 100).unwrap();
         assert_eq!(s.run_status(id).unwrap().as_deref(), Some("running"));
-        s.finish_run(id, "done", Counts { fired: 10, cracked: 3, bisque: 2 }, 200).unwrap();
+        s.finish_run(
+            id,
+            "done",
+            Counts {
+                fired: 10,
+                cracked: 3,
+                bisque: 2,
+            },
+            200,
+        )
+        .unwrap();
         assert_eq!(s.run_status(id).unwrap().as_deref(), Some("done"));
         assert_eq!(s.run_status(999).unwrap(), None);
     }
@@ -617,18 +1026,37 @@ mod tests {
             note: String::new(),
             rating: 9,
         };
-        let a = s.save_recipe(None, &input("雨の駅", "1girl, rain, {髪型}"), 1).unwrap();
-        let b = s.save_recipe(None, &input("夕焼け_屋上", "1girl, sunset"), 2).unwrap();
-        assert_eq!(s.list_recipes("").unwrap().iter().map(|r| r.id).collect::<Vec<_>>(), vec![b, a]);
+        let a = s
+            .save_recipe(None, &input("雨の駅", "1girl, rain, {髪型}"), 1)
+            .unwrap();
+        let b = s
+            .save_recipe(None, &input("夕焼け_屋上", "1girl, sunset"), 2)
+            .unwrap();
+        assert_eq!(
+            s.list_recipes("")
+                .unwrap()
+                .iter()
+                .map(|r| r.id)
+                .collect::<Vec<_>>(),
+            vec![b, a]
+        );
         assert_eq!(s.list_recipes("rain").unwrap()[0].name, "雨の駅");
         assert_eq!(s.list_recipes("キャラ").unwrap().len(), 2);
-        assert_eq!(s.list_recipes("_").unwrap().len(), 1, "_ はワイルドカードとして扱わない");
+        assert_eq!(
+            s.list_recipes("_").unwrap().len(),
+            1,
+            "_ はワイルドカードとして扱わない"
+        );
 
         s.mark_recipe_used(a, 3).unwrap();
         let first = &s.list_recipes("").unwrap()[0];
-        assert_eq!((first.id, first.uses, first.rating, first.base_model), (a, 1, 5, BaseModel::Illustrious));
+        assert_eq!(
+            (first.id, first.uses, first.rating, first.base_model),
+            (a, 1, 5, BaseModel::Illustrious)
+        );
 
-        s.save_recipe(Some(a), &input("雨の駅（改）", "1girl"), 4).unwrap();
+        s.save_recipe(Some(a), &input("雨の駅（改）", "1girl"), 4)
+            .unwrap();
         assert_eq!(s.list_recipes("改").unwrap().len(), 1);
         assert!(s.delete_recipe(a).unwrap());
         assert!(!s.delete_recipe(a).unwrap());
@@ -637,8 +1065,18 @@ mod tests {
     #[test]
     fn wildcards_are_cleaned_and_removed_when_empty() {
         let s = Store::open_in_memory().unwrap();
-        s.save_wildcard("expression", &[" smile ".into(), "".into(), "smile".into(), "crying".into()]).unwrap();
-        assert_eq!(s.wildcards().unwrap(), vec![Wildcard { name: "expression".into(), items: vec!["smile".into(), "crying".into()] }]);
+        s.save_wildcard(
+            "expression",
+            &[" smile ".into(), "".into(), "smile".into(), "crying".into()],
+        )
+        .unwrap();
+        assert_eq!(
+            s.wildcards().unwrap(),
+            vec![Wildcard {
+                name: "expression".into(),
+                items: vec!["smile".into(), "crying".into()]
+            }]
+        );
         s.save_wildcard("expression", &[]).unwrap();
         assert!(s.wildcards().unwrap().is_empty());
     }

@@ -1,30 +1,169 @@
 // 窯出し画面: 焼いた画像を「焼き上がり」と「ひび割れ・素焼き」に分けて一覧する。
-// 誤判定は手で直せる（直した結果は将来、破綻判定の学習データに使う）。
+// 誤判定は手で直せる（直した結果は破綻判定の学習データになる）。
+// 後処理（アップスケール・書き出し）と、★の高い画像の傾向もここから。
 import { useCallback, useEffect, useState } from "react";
-import { api, fileUrl, onEvent, VERDICT_LABEL, type Counts, type FirePreset, type ImageFilter, type ImageRecord, type Verdict } from "../lib/api";
+import { revealItemInDir } from "@tauri-apps/plugin-opener";
+import { TrendsPanel } from "../components/TrendsPanel";
+import {
+  api,
+  fileUrl,
+  onEvent,
+  VERDICT_LABEL,
+  type Counts,
+  type ExportFormat,
+  type ExportOptions,
+  type ExportResult,
+  type FirePreset,
+  type ImageFilter,
+  type ImageRecord,
+  type Settings,
+  type Verdict,
+} from "../lib/api";
 
 interface Props {
-  /** 「同じ設定で再生成」「シードだけ変える」が押されたとき */
+  baseUrl: string;
+  connected: boolean;
+  settings: Settings;
+  onSettingsSaved: (s: Settings) => void;
+  /** 「同じ設定で再生成」「シードだけ変える」「傾向の設定を使う」が押されたとき */
   onRegenerate: (preset: FirePreset) => void;
 }
 
-const TABS: { value: ImageFilter; label: (c: Counts) => string }[] = [
+type Tab = ImageFilter | "trends";
+
+const TABS: { value: Tab; label: (c: Counts) => string }[] = [
   { value: "fired", label: (c) => `焼き上がり ${c.fired}` },
   { value: "rejected", label: (c) => `ひび割れ・素焼き ${c.cracked + c.bisque}` },
   { value: "all", label: (c) => `すべて ${c.fired + c.cracked + c.bisque}` },
+  { value: "trends", label: () => "傾向" },
 ];
 
-export function KilnOutScreen({ onRegenerate }: Props) {
-  const [filter, setFilter] = useState<ImageFilter>("fired");
+const FORMATS: { value: ExportFormat; label: string }[] = [
+  { value: "png", label: "PNG" },
+  { value: "jpeg", label: "JPEG" },
+  { value: "webp", label: "WebP（可逆）" },
+];
+
+function ExportPanel({
+  options,
+  onChange,
+  count,
+  minRating,
+  onMinRating,
+  busy,
+  onExport,
+  onClose,
+}: {
+  options: ExportOptions;
+  onChange: (o: ExportOptions) => void;
+  count: number;
+  minRating: number;
+  onMinRating: (n: number) => void;
+  busy: boolean;
+  onExport: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <section className="card" aria-label="書き出しの設定">
+      <h2>書き出し</h2>
+      <div className="grid-2">
+        <div className="field">
+          <label htmlFor="ex-format">形式</label>
+          <select id="ex-format" className="select" value={options.format} onChange={(e) => onChange({ ...options, format: e.target.value as ExportFormat })}>
+            {FORMATS.map((f) => (
+              <option key={f.value} value={f.value}>
+                {f.label}
+              </option>
+            ))}
+          </select>
+        </div>
+        {options.format === "jpeg" && (
+          <div className="field">
+            <label htmlFor="ex-quality">JPEG の品質（1〜100）</label>
+            <input
+              id="ex-quality"
+              className="input"
+              type="number"
+              min={1}
+              max={100}
+              value={options.jpeg_quality}
+              onChange={(e) => onChange({ ...options, jpeg_quality: Math.min(100, Math.max(1, Number(e.target.value) || 92)) })}
+            />
+          </div>
+        )}
+        <div className="field">
+          <label htmlFor="ex-edge">長辺（画素。0 ならそのまま）</label>
+          <input
+            id="ex-edge"
+            className="input"
+            type="number"
+            min={0}
+            max={16384}
+            step={64}
+            value={options.long_edge}
+            onChange={(e) => onChange({ ...options, long_edge: Math.min(16384, Math.max(0, Math.floor(Number(e.target.value) || 0))) })}
+          />
+        </div>
+        <div className="field">
+          <label htmlFor="ex-min">対象</label>
+          <select id="ex-min" className="select" value={minRating} onChange={(e) => onMinRating(Number(e.target.value))}>
+            <option value={0}>表示中のすべて</option>
+            {[3, 4, 5].map((n) => (
+              <option key={n} value={n}>
+                ★{n}以上
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+      <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
+        <input
+          type="checkbox"
+          checked={options.keep_metadata && options.format === "png"}
+          disabled={options.format !== "png"}
+          onChange={(e) => onChange({ ...options, keep_metadata: e.target.checked })}
+        />
+        生成情報（プロンプト・シードなど）を残す
+      </label>
+      <span className="muted" style={{ marginTop: -8 }}>
+        {options.format === "png" ? "外すと、画像だけを書き出します。人に渡すときは外すのがおすすめです。" : "JPEG と WebP では生成情報は残りません。"}
+      </span>
+      <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
+        <input type="checkbox" checked={options.prefer_upscaled} onChange={(e) => onChange({ ...options, prefer_upscaled: e.target.checked })} />
+        アップスケール済みの画像があればそちらを使う
+      </label>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <button type="button" className="btn primary flame-btn" disabled={busy || count === 0} onClick={onExport}>
+          {busy ? "書き出し中…" : `${count} 枚を書き出す`}
+        </button>
+        <button type="button" className="btn" onClick={onClose}>
+          閉じる
+        </button>
+      </div>
+    </section>
+  );
+}
+
+export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, onRegenerate }: Props) {
+  const [tab, setTab] = useState<Tab>("fired");
   const [images, setImages] = useState<ImageRecord[]>([]);
   const [counts, setCounts] = useState<Counts>({ fired: 0, cracked: 0, bisque: 0 });
   const [selected, setSelected] = useState<ImageRecord | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exportOptions, setExportOptions] = useState<ExportOptions>(settings.export);
+  const [minRating, setMinRating] = useState(0);
+  const [exporting, setExporting] = useState(false);
+  const [exported, setExported] = useState<ExportResult | null>(null);
+  const [upscaling, setUpscaling] = useState(false);
+  const [showUpscaled, setShowUpscaled] = useState(true);
+
+  useEffect(() => setExportOptions(settings.export), [settings.export]);
 
   const reload = useCallback(() => {
-    api.listImages(filter).then(setImages).catch((e) => setError(String(e)));
+    if (tab !== "trends") api.listImages(tab).then(setImages).catch((e) => setError(String(e)));
     api.imageCounts().then(setCounts).catch(() => {});
-  }, [filter]);
+  }, [tab]);
 
   useEffect(reload, [reload]);
   // 焼成中に新しい画像が出たら一覧を更新する
@@ -47,6 +186,7 @@ export function KilnOutScreen({ onRegenerate }: Props) {
         size: s.width && s.height ? [s.width, s.height] : [img.width, img.height],
         steps: s.steps,
         cfg: s.cfg,
+        sampler: s.sampler,
         loras: s.loras ?? [],
       });
     } catch (e) {
@@ -61,115 +201,224 @@ export function KilnOutScreen({ onRegenerate }: Props) {
     reload();
   }
 
+  async function upscale(img: ImageRecord) {
+    setUpscaling(true);
+    setError(null);
+    try {
+      const updated = await api.upscaleImage(baseUrl, img.id);
+      setSelected(updated);
+      setShowUpscaled(true);
+      reload();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setUpscaling(false);
+    }
+  }
+
+  async function exportIds(ids: number[]) {
+    setExporting(true);
+    setError(null);
+    setExported(null);
+    try {
+      // 選んだ書き出し設定は次回のために残す
+      if (JSON.stringify(exportOptions) !== JSON.stringify(settings.export)) {
+        const next = { ...settings, export: exportOptions };
+        await api.saveSettings(next);
+        onSettingsSaved(next);
+      }
+      setExported(await api.exportImages(ids, exportOptions));
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  const targets = images.filter((i) => i.rating >= minRating);
+  const detailPath = selected ? (showUpscaled && selected.upscaled ? selected.upscaled : selected.path) : "";
+
   return (
     <>
       <h1 className="page-title">
         窯出し<small>焼き上がった画像</small>
       </h1>
-      <div className="tabs" role="tablist" aria-label="表示する画像">
-        {TABS.map((t) => (
-          <button
-            key={t.value}
-            type="button"
-            role="tab"
-            aria-selected={filter === t.value}
-            onClick={() => {
-              setFilter(t.value);
-              setSelected(null);
-            }}
-          >
-            {t.label(counts)}
-          </button>
-        ))}
-      </div>
-      {error && <p className="error">{error}</p>}
-
-      <div className="columns">
-        <div className="col-main">
-          {images.length === 0 ? (
-            <section className="card">
-              <h2>窯は空です</h2>
-              <p className="muted" style={{ margin: 0 }}>
-                焼成画面で火を入れると、焼いた画像がここに並びます。
-              </p>
-            </section>
-          ) : (
-            <div className="tile-grid">
-              {images.map((img) => (
-                <button
-                  key={img.id}
-                  type="button"
-                  className="tile"
-                  aria-pressed={selected?.id === img.id}
-                  aria-label={`${VERDICT_LABEL[img.verdict]}の画像を開く`}
-                  onClick={() => setSelected(img)}
-                >
-                  <img src={fileUrl(img.path)} alt="" loading="lazy" />
-                  <span className={`badge ${img.verdict}`}>{VERDICT_LABEL[img.verdict]}</span>
-                </button>
-              ))}
-            </div>
-          )}
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 12, flexWrap: "wrap" }}>
+        <div className="tabs" role="tablist" aria-label="表示する画像">
+          {TABS.map((t) => (
+            <button
+              key={t.value}
+              type="button"
+              role="tab"
+              aria-selected={tab === t.value}
+              onClick={() => {
+                setTab(t.value);
+                setSelected(null);
+              }}
+            >
+              {t.label(counts)}
+            </button>
+          ))}
         </div>
-
-        {selected && (
-          <aside className="col-side">
-            <section className="card">
-              <img className="detail-img" src={fileUrl(selected.path)} alt="選んだ画像" />
-              <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-                <span className={`badge ${selected.verdict}`} style={{ position: "static" }}>
-                  {VERDICT_LABEL[selected.verdict]}
-                </span>
-                <div className="stars" role="group" aria-label="評価">
-                  {[1, 2, 3, 4, 5].map((n) => (
-                    <button key={n} type="button" className={n <= selected.rating ? "on" : ""} aria-label={`星${n}`} onClick={() => rate(selected, n)}>
-                      ★
-                    </button>
-                  ))}
-                </div>
-              </div>
-              {selected.reasons.length > 0 && (
-                <ul style={{ margin: 0, paddingLeft: 20 }} className="muted">
-                  {selected.reasons.map((r) => (
-                    <li key={r}>{r}</li>
-                  ))}
-                </ul>
-              )}
-              <p className="code">{selected.positive}</p>
-              {selected.tags.length > 0 && (
-                <details>
-                  <summary className="muted" style={{ cursor: "pointer" }}>
-                    タガーが推定したタグ（{selected.tags.length}）
-                  </summary>
-                  <p className="code" style={{ marginTop: 8 }}>
-                    {selected.tags.join(", ")}
-                  </p>
-                </details>
-              )}
-              <p className="muted" style={{ margin: 0 }}>
-                シード {selected.seed ?? "不明"}・{selected.width}×{selected.height}・{selected.checkpoint ?? "モデル不明"}
-              </p>
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                <button type="button" className="btn primary flame-btn" onClick={() => regenerate(selected, true)}>
-                  同じ設定で再生成
-                </button>
-                <button type="button" className="btn" onClick={() => regenerate(selected, false)}>
-                  シードだけ変える
-                </button>
-              </div>
-              {selected.verdict === "fired" ? (
-                <button type="button" className="btn" onClick={() => changeVerdict(selected, "cracked")}>
-                  ひび割れとして棄却する
-                </button>
-              ) : (
-                <button type="button" className="btn primary" onClick={() => changeVerdict(selected, "fired")}>
-                  焼き上がりに戻す（誤判定）
-                </button>
-              )}
-            </section>
-          </aside>
+        {tab !== "trends" && (
+          <button type="button" className="btn" aria-expanded={exportOpen} onClick={() => setExportOpen((v) => !v)} disabled={images.length === 0}>
+            まとめて書き出す
+          </button>
         )}
       </div>
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+      {exported && (
+        <section className="card" role="status">
+          <p style={{ margin: 0 }}>
+            {exported.written.length} 枚を書き出しました: <span className="code">{exported.dir}</span>
+          </p>
+          {exported.failed.length > 0 && (
+            <ul className="error" style={{ margin: 0, paddingLeft: 20 }}>
+              {exported.failed.map((f) => (
+                <li key={f}>{f}</li>
+              ))}
+            </ul>
+          )}
+          <div style={{ display: "flex", gap: 8 }}>
+            {exported.written[0] && (
+              <button type="button" className="btn" onClick={() => revealItemInDir(exported.written[0]).catch((e) => setError(String(e)))}>
+                フォルダを開く
+              </button>
+            )}
+            <button type="button" className="btn" onClick={() => setExported(null)}>
+              閉じる
+            </button>
+          </div>
+        </section>
+      )}
+
+      {tab === "trends" ? (
+        <TrendsPanel onUse={onRegenerate} />
+      ) : (
+        <div className="columns">
+          <div className="col-main">
+            {exportOpen && (
+              <ExportPanel
+                options={exportOptions}
+                onChange={setExportOptions}
+                count={targets.length}
+                minRating={minRating}
+                onMinRating={setMinRating}
+                busy={exporting}
+                onExport={() => exportIds(targets.map((i) => i.id))}
+                onClose={() => setExportOpen(false)}
+              />
+            )}
+            {images.length === 0 ? (
+              <section className="card">
+                <h2>窯は空です</h2>
+                <p className="muted" style={{ margin: 0 }}>
+                  焼成画面で火を入れると、焼いた画像がここに並びます。
+                </p>
+              </section>
+            ) : (
+              <div className="tile-grid">
+                {images.map((img) => (
+                  <button
+                    key={img.id}
+                    type="button"
+                    className="tile"
+                    aria-pressed={selected?.id === img.id}
+                    aria-label={`${VERDICT_LABEL[img.verdict]}の画像を開く`}
+                    onClick={() => {
+                      setSelected(img);
+                      setShowUpscaled(true);
+                    }}
+                  >
+                    <img src={fileUrl(img.path)} alt="" loading="lazy" />
+                    <span className={`badge ${img.verdict}`}>{VERDICT_LABEL[img.verdict]}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {selected && (
+            <aside className="col-side">
+              <section className="card">
+                <img className="detail-img" src={fileUrl(detailPath)} alt="選んだ画像" />
+                {selected.upscaled && (
+                  <div className="segmented" role="group" aria-label="表示する画像" style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))" }}>
+                    <button type="button" aria-pressed={!showUpscaled} onClick={() => setShowUpscaled(false)}>
+                      元の画像
+                    </button>
+                    <button type="button" aria-pressed={showUpscaled} onClick={() => setShowUpscaled(true)}>
+                      アップスケール後
+                    </button>
+                  </div>
+                )}
+                <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+                  <span className={`badge ${selected.verdict}`} style={{ position: "static" }}>
+                    {VERDICT_LABEL[selected.verdict]}
+                  </span>
+                  <div className="stars" role="group" aria-label="評価">
+                    {[1, 2, 3, 4, 5].map((n) => (
+                      <button key={n} type="button" className={n <= selected.rating ? "on" : ""} aria-label={`星${n}`} onClick={() => rate(selected, n)}>
+                        ★
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                {selected.reasons.length > 0 && (
+                  <ul style={{ margin: 0, paddingLeft: 20 }} className="muted">
+                    {selected.reasons.map((r) => (
+                      <li key={r}>{r}</li>
+                    ))}
+                  </ul>
+                )}
+                <p className="code">{selected.positive}</p>
+                {selected.tags.length > 0 && (
+                  <details>
+                    <summary className="muted" style={{ cursor: "pointer" }}>
+                      タガーが推定したタグ（{selected.tags.length}）
+                    </summary>
+                    <p className="code" style={{ marginTop: 8 }}>
+                      {selected.tags.join(", ")}
+                    </p>
+                  </details>
+                )}
+                <p className="muted" style={{ margin: 0 }}>
+                  シード {selected.seed ?? "不明"}・{selected.width}×{selected.height}・{selected.checkpoint ?? "モデル不明"}
+                </p>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  <button type="button" className="btn primary flame-btn" onClick={() => regenerate(selected, true)}>
+                    同じ設定で再生成
+                  </button>
+                  <button type="button" className="btn" onClick={() => regenerate(selected, false)}>
+                    シードだけ変える
+                  </button>
+                </div>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  <button type="button" className="btn" onClick={() => upscale(selected)} disabled={upscaling || !connected}>
+                    {upscaling ? "アップスケール中…" : `アップスケール（×${settings.upscale_factor}）${selected.upscaled ? "をやり直す" : ""}`}
+                  </button>
+                  <button type="button" className="btn" onClick={() => exportIds([selected.id])} disabled={exporting}>
+                    この画像を書き出す
+                  </button>
+                </div>
+                {selected.verdict === "fired" ? (
+                  <button type="button" className="btn" onClick={() => changeVerdict(selected, "cracked")}>
+                    ひび割れとして棄却する
+                  </button>
+                ) : (
+                  <button type="button" className="btn primary" onClick={() => changeVerdict(selected, "fired")}>
+                    焼き上がりに戻す（誤判定）
+                  </button>
+                )}
+              </section>
+            </aside>
+          )}
+        </div>
+      )}
     </>
   );
 }
