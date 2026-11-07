@@ -1,11 +1,17 @@
 name: Windows インストーラー
 
-# 手動（Actions の「Run workflow」）か、v から始まるタグを push したときに作る。
+# main への push、手動（Actions の「Run workflow」）、v から始まるタグの push のたびに作る。
 # タグのときは GitHub のリリース（下書き）にも添付する。
 on:
   workflow_dispatch:
   push:
+    branches: [main]
     tags: ["v*"]
+
+# 続けて push したときは、古い実行を止めて最新だけ作る
+concurrency:
+  group: installer-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: write
