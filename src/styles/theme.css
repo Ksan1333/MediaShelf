@@ -212,6 +212,10 @@ textarea {
   min-width: 0;
 }
 
+.stack.wide {
+  max-width: 1280px;
+}
+
 .col-main {
   flex: 3 1 520px;
   min-width: 0;
@@ -923,52 +927,83 @@ textarea {
   font-size: 30px;
 }
 
-/* ---- 炎のボタン（平面の炎がボタンの上に立つ） ---- */
+/* ---- 炎のボタン ----
+ * 決まった幅の炎の舌をボタンの幅だけ並べる（幅の広いボタンでも、炎が横に引き伸ばされない）。
+ * 外側の赤い炎と内側の黄色い炎を、違う速さで揺らして重ねる。
+ */
 .flame-btn {
   position: relative;
   isolation: isolate;
+  transition: box-shadow 0.2s ease-out;
 }
 
 .flame-btn::before,
 .flame-btn::after {
   content: "";
   position: absolute;
-  bottom: 100%;
+  bottom: calc(100% - 6px);
   height: 0;
   z-index: -1;
   pointer-events: none;
-  clip-path: polygon(0% 100%, 8% 55%, 18% 80%, 30% 25%, 42% 70%, 50% 0%, 58% 70%, 70% 25%, 82% 80%, 92% 55%, 100% 100%);
   transform-origin: 50% 100%;
-  transition: height 0.2s ease-out;
+  transition: height 0.25s ease-out;
+  -webkit-mask-repeat: repeat-x;
+  mask-repeat: repeat-x;
+  -webkit-mask-position: center bottom;
+  mask-position: center bottom;
 }
 
 .flame-btn::before {
-  left: 6%;
-  right: 6%;
-  background: #f0601e;
+  left: 3%;
+  right: 3%;
+  background: linear-gradient(to top, #c2410c, #f0601e 45%, #ff8a3d 80%, #ffb15c);
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 66 40' preserveAspectRatio='none'%3E%3Cpath d='M11 40C5 40 1 35 1 29C1 21 8 16 10 6C13 14 21 19 21 29C21 35 17 40 11 40Z'/%3E%3Cpath d='M33 40C26 40 22 34 22 27C22 17 30 12 33 0C36 12 44 17 44 27C44 34 40 40 33 40Z'/%3E%3Cpath d='M55 40C49 40 45 35 45 29C45 22 51 17 53 10C56 17 65 21 65 29C65 35 61 40 55 40Z'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 66 40' preserveAspectRatio='none'%3E%3Cpath d='M11 40C5 40 1 35 1 29C1 21 8 16 10 6C13 14 21 19 21 29C21 35 17 40 11 40Z'/%3E%3Cpath d='M33 40C26 40 22 34 22 27C22 17 30 12 33 0C36 12 44 17 44 27C44 34 40 40 33 40Z'/%3E%3Cpath d='M55 40C49 40 45 35 45 29C45 22 51 17 53 10C56 17 65 21 65 29C65 35 61 40 55 40Z'/%3E%3C/svg%3E");
+  -webkit-mask-size: 66px 100%;
+  mask-size: 66px 100%;
 }
 
 .flame-btn::after {
-  left: 22%;
-  right: 22%;
-  background: #ffc861;
+  left: 6%;
+  right: 6%;
+  background: linear-gradient(to top, #ffb347, #ffd27a 50%, #fff1b8);
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40' preserveAspectRatio='none'%3E%3Cpath d='M10 40C5 40 2 36 2 31C2 24 8 20 10 10C12 20 18 24 18 31C18 36 15 40 10 40Z'/%3E%3Cpath d='M30 40C25 40 22 36 22 32C22 26 27 23 29 16C31 23 38 26 38 32C38 36 35 40 30 40Z'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40' preserveAspectRatio='none'%3E%3Cpath d='M10 40C5 40 2 36 2 31C2 24 8 20 10 10C12 20 18 24 18 31C18 36 15 40 10 40Z'/%3E%3Cpath d='M30 40C25 40 22 36 22 32C22 26 27 23 29 16C31 23 38 26 38 32C38 36 35 40 30 40Z'/%3E%3C/svg%3E");
+  -webkit-mask-size: 40px 100%;
+  mask-size: 40px 100%;
+}
+
+.flame-btn:not(:disabled):hover,
+.flame-btn:not(:disabled):focus-visible {
+  box-shadow: 0 -8px 28px -6px rgb(240 96 30 / 0.65);
 }
 
 .flame-btn:not(:disabled):hover::before,
 .flame-btn:not(:disabled):focus-visible::before {
-  height: 20px;
-  animation: flame 0.24s steps(2) infinite alternate;
+  height: 34px;
+  animation: flame-outer 0.9s ease-in-out infinite;
 }
 
 .flame-btn:not(:disabled):hover::after,
 .flame-btn:not(:disabled):focus-visible::after {
-  height: 12px;
-  animation: flame 0.18s steps(2) infinite alternate-reverse;
+  height: 22px;
+  animation: flame-inner 0.65s ease-in-out infinite;
 }
 
-@keyframes flame {
-  from { transform: scaleY(0.8); }
-  to { transform: scaleY(1.1); }
+/* 背が伸び縮みしながら、根元を軸に左右へ揺れる */
+@keyframes flame-outer {
+  0% { transform: scaleY(0.9) skewX(0deg); }
+  25% { transform: scaleY(1.08) skewX(-3deg); }
+  50% { transform: scaleY(0.95) skewX(2deg); }
+  75% { transform: scaleY(1.12) skewX(-1deg); }
+  100% { transform: scaleY(0.9) skewX(0deg); }
+}
+
+@keyframes flame-inner {
+  0% { transform: scaleY(1) skewX(1deg); }
+  30% { transform: scaleY(0.82) skewX(3deg); }
+  60% { transform: scaleY(1.15) skewX(-2deg); }
+  100% { transform: scaleY(1) skewX(1deg); }
 }
 
 /* ---- 導火線と器 ---- */
@@ -986,16 +1021,21 @@ textarea {
 .fire path {
   transform-box: fill-box;
   transform-origin: 50% 100%;
-  animation: fire 0.22s steps(2) infinite alternate;
+  animation: flame-outer 0.8s ease-in-out infinite;
 }
 
 .fire path:nth-child(2) {
-  animation-delay: 0.11s;
+  animation-duration: 0.65s;
+  animation-delay: -0.3s;
 }
 
-@keyframes fire {
-  from { transform: scaleY(0.7); }
-  to { transform: scaleY(1.1); }
+.fire path:nth-child(3) {
+  animation-duration: 0.9s;
+  animation-delay: -0.5s;
+}
+
+.fire path:nth-child(4) {
+  animation: flame-inner 0.5s ease-in-out infinite;
 }
 
 .result-img {
@@ -1242,4 +1282,226 @@ textarea {
   min-height: 36px;
   width: 100%;
   font-size: 13px;
+}
+
+/* ---- 焼成画面 ---- */
+.fire-top {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+  gap: 20px;
+  align-items: start;
+}
+
+.fire-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  /* 炎が立つぶんの余白 */
+  padding-top: 18px;
+}
+
+.fire-actions > .btn.big {
+  flex: 1 1 360px;
+}
+
+.fire-actions > .error {
+  flex-basis: 100%;
+}
+
+/* カードの中の小さな折りたたみ（本文の道具） */
+.subfold {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+
+.subfold > summary {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-height: 36px;
+  cursor: pointer;
+  font-weight: 700;
+  font-size: 14px;
+}
+
+.subfold > summary .muted {
+  font-weight: 400;
+  font-size: 13px;
+}
+
+.subfold-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 8px;
+}
+
+/* 「そのほかの設定」の中の区切り */
+.fold-body > .sub {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.fold-body > .sub:first-child {
+  padding-top: 0;
+  border-top: none;
+}
+
+.fold-body > .sub > h3 {
+  margin: 0;
+  font-size: 15px;
+}
+
+/* 中に入れた予約の一覧は、カードの枠をはずして馴染ませる */
+.fold-body > .sub > .card {
+  padding: 0;
+  border: none;
+  background: none;
+  box-shadow: none;
+}
+
+/* ---- 器（カーソルを合わせると焼き上がりが浮かぶ） ---- */
+.pot {
+  position: relative;
+  display: inline-flex;
+  border-radius: 8px;
+}
+
+.pot.has-image {
+  cursor: zoom-in;
+}
+
+.pot.has-image:hover,
+.pot.has-image:focus-visible {
+  background: var(--panel-2);
+}
+
+.pot-peek {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 260px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.35);
+  font-size: 12px;
+  color: var(--sub);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(4px);
+  transition: opacity 0.12s ease-out, transform 0.12s ease-out, visibility 0.12s;
+  pointer-events: none;
+}
+
+.pot-peek.left {
+  left: 0;
+}
+
+.pot-peek.right {
+  right: 0;
+}
+
+.pot-peek img {
+  display: block;
+  width: 100%;
+  border-radius: 8px;
+}
+
+.pot.has-image:hover .pot-peek,
+.pot.has-image:focus-visible .pot-peek {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+}
+
+/* ---- レシピを選ぶモーダル ---- */
+.picker {
+  width: min(720px, 94vw);
+  max-height: 86vh;
+  padding: 20px;
+  border: none;
+  border-radius: 16px;
+  background: var(--panel);
+  color: var(--text);
+}
+
+.picker[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.picker::backdrop {
+  background: rgb(0 0 0 / 0.6);
+}
+
+.picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.picker-head h2 {
+  margin: 0;
+}
+
+.picker-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.picker-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
+  color: var(--text);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+
+.picker-item:hover,
+.picker-item:focus-visible {
+  border-color: var(--accent);
+}
+
+.picker-item-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.picker-item-body {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 13px;
+  color: var(--sub);
+  overflow-wrap: anywhere;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pot-peek {
+    transition: none;
+  }
 }

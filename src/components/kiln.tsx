@@ -1,4 +1,5 @@
 // Kiln らしさを出す小さな部品: ロゴ、導火線、器。
+import { useState } from "react";
 
 export function KilnIcon({ size = 32 }: { size?: number }) {
   return (
@@ -51,23 +52,55 @@ const POT: Record<PotState, { label: string; body: string; glaze: string; crack:
   firing: { label: "焼成中", body: "#B86A49", glaze: "#E8925F", crack: "none" },
 };
 
-/** 1回の試行を器で表す。焼成中は下で炎が揺れる。 */
-export function Pot({ state }: { state: PotState }) {
+/** 器の SVG。焼成中は下で炎が揺れる。 */
+function PotSvg({ state, size }: { state: PotState; size: number }) {
   const p = POT[state];
   return (
-    <span role="img" aria-label={p.label} title={p.label} style={{ display: "inline-flex" }}>
-      <svg width="30" height="34" viewBox="0 0 48 54" aria-hidden="true">
-        <path d="M18 4 H30 V8 C30 12 40 16 40 28 C40 40 32 46 24 46 C16 46 8 40 8 28 C8 16 18 12 18 8 Z" fill={p.body} />
-        <path d="M18 4 H30 V8 C30 12 40 16 40 28 H8 C8 16 18 12 18 8 Z" fill={p.glaze} />
-        <path d="M20 30 L24 36 L22 42 M30 22 L27 29 L31 34" stroke={p.crack} strokeWidth="2" fill="none" strokeLinecap="round" strokeLinejoin="round" />
-        {state === "firing" && (
-          <g className="fire" fill="#F0601E">
-            <path d="M13 54 L17 46 L21 54 Z" />
-            <path d="M21 54 L25 44 L29 54 Z" />
-            <path d="M29 54 L33 46 L37 54 Z" />
-          </g>
-        )}
-      </svg>
+    <svg width={size} height={Math.round((size * 54) / 48)} viewBox="0 0 48 54" aria-hidden="true">
+      <path d="M18 4 H30 V8 C30 12 40 16 40 28 C40 40 32 46 24 46 C16 46 8 40 8 28 C8 16 18 12 18 8 Z" fill={p.body} />
+      <path d="M18 4 H30 V8 C30 12 40 16 40 28 H8 C8 16 18 12 18 8 Z" fill={p.glaze} />
+      <path d="M20 30 L24 36 L22 42 M30 22 L27 29 L31 34" stroke={p.crack} strokeWidth="2" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+      {state === "firing" && (
+        <g className="fire">
+          <path d="M15 54 C11 51 12 47 15 43 C16 46 19 48 18 51 C18 53 17 54 15 54 Z" fill="#F0601E" />
+          <path d="M24 54 C19 51 20 45 24 40 C25 44 29 47 28 51 C27.5 53 26 54 24 54 Z" fill="#F0601E" />
+          <path d="M33 54 C30 52 30 48 33 44 C34 47 37 49 36 51.5 C35.5 53 34.5 54 33 54 Z" fill="#F0601E" />
+          <path d="M24 54 C21.5 52.5 22 49 24 46 C25 48.5 26.5 50 26 52 C25.7 53.3 25 54 24 54 Z" fill="#FFC861" />
+        </g>
+      )}
+    </svg>
+  );
+}
+
+/**
+ * 1回の試行を器で表す。`image` があれば、カーソルを合わせるか Tab で選ぶと、焼き上がった画像が浮かぶ。
+ */
+export function Pot({ state, image, size = 30 }: { state: PotState; image?: string | null; size?: number }) {
+  const p = POT[state];
+  // 画面の右半分にある器は、画像を左へ広げる（はみ出さないように）
+  const [side, setSide] = useState<"left" | "right">("left");
+  const place = (el: HTMLElement) => setSide(el.getBoundingClientRect().left > window.innerWidth / 2 ? "right" : "left");
+  if (!image) {
+    return (
+      <span role="img" aria-label={p.label} title={p.label} className="pot">
+        <PotSvg state={state} size={size} />
+      </span>
+    );
+  }
+  return (
+    <span
+      className="pot has-image"
+      tabIndex={0}
+      role="img"
+      aria-label={`${p.label}（カーソルを合わせると画像が見えます）`}
+      onPointerEnter={(e) => place(e.currentTarget)}
+      onFocus={(e) => place(e.currentTarget)}
+    >
+      <PotSvg state={state} size={size} />
+      <span className={`pot-peek ${side}`} aria-hidden="true">
+        <img src={image} alt="" loading="lazy" />
+        <span>{p.label}</span>
+      </span>
     </span>
   );
 }
