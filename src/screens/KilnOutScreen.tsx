@@ -136,6 +136,16 @@ export function KilnOutScreen({ onRegenerate }: Props) {
                 </ul>
               )}
               <p className="code">{selected.positive}</p>
+              {selected.tags.length > 0 && (
+                <details>
+                  <summary className="muted" style={{ cursor: "pointer" }}>
+                    タガーが推定したタグ（{selected.tags.length}）
+                  </summary>
+                  <p className="code" style={{ marginTop: 8 }}>
+                    {selected.tags.join(", ")}
+                  </p>
+                </details>
+              )}
               <p className="muted" style={{ margin: 0 }}>
                 シード {selected.seed ?? "不明"}・{selected.width}×{selected.height}・{selected.checkpoint ?? "モデル不明"}
               </p>

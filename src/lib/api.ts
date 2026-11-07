@@ -92,6 +92,8 @@ export interface Settings {
   models_by_base: boolean;
   civitai_base: string;
   allow_pickle: boolean;
+  defect_tags: string[];
+  use_crack_model: boolean;
 }
 
 export interface Recipe {
@@ -181,6 +183,7 @@ export interface ImageRecord {
   height: number;
   rating: number;
   createdAt: number;
+  tags: string[];
 }
 
 export interface Counts {
@@ -237,6 +240,9 @@ export const api = {
   identifyModel: (path: string) => call<Sidecar | null>("identify_model", { path }),
   listLoras: (baseUrl: string) => call<string[]>("list_loras", { baseUrl }),
   exportTrainingData: () => call<string>("export_training_data"),
+  trainCrackModel: () => call<TrainSummary>("train_crack_model"),
+  crackModelStatus: () => call<CrackStatus | null>("crack_model_status"),
+  preflight: (input: PreflightInput) => call<CheckWarning[]>("preflight", { input }),
 };
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -252,6 +258,8 @@ export const DEFAULT_SETTINGS: Settings = {
   models_by_base: true,
   civitai_base: "https://civitai.com",
   allow_pickle: false,
+  defect_tags: [],
+  use_crack_model: true,
 };
 
 export const BASE_MODELS: { value: BaseModel; label: string }[] = [
@@ -416,3 +424,40 @@ export function mainFile(v: CivitaiVersion): CivitaiFile | undefined {
 
 export const formatBytes = (n: number): string =>
   n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)} GB` : n >= 1024 ** 2 ? `${(n / 1024 ** 2).toFixed(0)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
+
+// ---- 品質 ----
+
+export interface TrainSummary {
+  samples: number;
+  fired: number;
+  cracked: number;
+  vocab: number;
+  holdoutAccuracy: number;
+  holdoutSize: number;
+  topRiskyTags: string[];
+}
+
+export interface CrackStatus {
+  trainedOn: number;
+  holdoutAccuracy: number;
+  holdoutSize: number;
+  availableFired: number;
+  availableCracked: number;
+  minPerClass: number;
+}
+
+export interface PreflightInput {
+  baseModel: BaseModel;
+  checkpointBase: string | null;
+  positive: string;
+  width: number;
+  height: number;
+  steps: number;
+  cfg: number;
+  loras: { name: string; baseModel: string | null; triggerWords: string[] }[];
+}
+
+export interface CheckWarning {
+  level: "info" | "warn";
+  message: string;
+}

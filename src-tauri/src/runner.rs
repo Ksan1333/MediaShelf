@@ -15,6 +15,7 @@ use std::{
 
 use kiln_core::{
     comfy::{ComfyClient, ComfyError},
+    crack,
     gate::{self, Evidence, GateConfig, Reason, Verdict},
     run::{RunStatus, TargetRun},
     store::{Counts, NewImage},
@@ -214,13 +215,14 @@ fn spawn_heat_watch(app: AppHandle, client: ComfyClient, guard: Arc<Mutex<Therma
 async fn drive(app: AppHandle, req: RunRequest, mut run: TargetRun, run_id: i64) {
     let client = ComfyClient::new(&req.base_url, "kiln");
     let wf = Workflow::default_txt2img();
-    let (settings, wildcard_lists) = {
+    let (settings, wildcard_lists, crack_model) = {
         let state = app.state::<AppState>();
         let store = state.store.lock().unwrap();
         let lists: HashMap<String, Vec<String>> =
             store.wildcards().unwrap_or_default().into_iter().map(|w| (w.name, w.items)).collect();
-        (store.settings().unwrap_or_default(), lists)
+        (store.settings().unwrap_or_default(), lists, store.crack_model().ok().flatten())
     };
+    let crack_model = crack_model.filter(|_| settings.use_crack_model);
     let gate_cfg = req.gate.config(&settings.gate);
     // 変数は焼成の最初に1回だけ埋める
     let positive_template = template::fill_variables(&req.params.positive, &req.variables);
@@ -290,11 +292,21 @@ async fn drive(app: AppHandle, req: RunRequest, mut run: TargetRun, run_id: i64)
 
         match fire(&client, &wf, &params, tagger.as_ref()).await {
             Ok((bytes, tags)) => {
+                // 破綻を示すタグが出ていれば、それだけでひび割れにする
+                let defects = tags.as_deref().map(|t| crack::defect_tags_found(t, &settings.defect_tags)).unwrap_or_default();
                 let ev = Evidence {
                     luminance_std: gate::png_luminance_std(&bytes),
                     // タガーの出力はしきい値を超えたタグだけなので、確信度は 1.0 として扱う
-                    detected_tags: tags.map(|t| t.into_iter().map(|tag| (tag, 1.0)).collect()),
-                    ..Default::default()
+                    detected_tags: tags.clone().map(|t| t.into_iter().map(|tag| (tag, 1.0)).collect()),
+                    broken_score: match (&crack_model, &tags) {
+                        (Some(m), Some(t)) => Some(m.score(t)),
+                        _ => None,
+                    },
+                    part_failures: if defects.is_empty() {
+                        Vec::new()
+                    } else {
+                        vec![format!("破綻を示すタグを検出: {}", defects.join(", "))]
+                    },
                 };
                 let verdict = gate::evaluate(&params.positive, &req.key_tags, &ev, &gate_cfg);
                 run.record(&verdict);
@@ -318,6 +330,7 @@ async fn drive(app: AppHandle, req: RunRequest, mut run: TargetRun, run_id: i64)
                     width: params.width,
                     height: params.height,
                     created_at: now_secs(),
+                    tags: tags.as_deref(),
                 });
                 match id {
                     Ok(id) => emit(update(

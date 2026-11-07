@@ -1,6 +1,6 @@
 // 設定画面: 接続先（ComfyUI・LLM）、表示、焼成の既定値、品質ゲート、窯の温度のしきい値。
 import { useEffect, useState } from "react";
-import { api, applyTheme, thermalDefaults, type LlmProvider, type Settings, type Theme, type ThermalConfig } from "../lib/api";
+import { api, applyTheme, thermalDefaults, type CrackStatus, type LlmProvider, type Settings, type Theme, type ThermalConfig } from "../lib/api";
 
 interface Props {
   settings: Settings;
@@ -40,6 +40,25 @@ export function SettingsScreen({ settings, onSaved }: Props) {
   const [tokenInput, setTokenInput] = useState("");
   const [tokenMessage, setTokenMessage] = useState<string | null>(null);
   const [exported, setExported] = useState<string | null>(null);
+  const [crack, setCrack] = useState<CrackStatus | null>(null);
+  const [trainResult, setTrainResult] = useState<string | null>(null);
+
+  useEffect(() => {
+    api.crackModelStatus().then(setCrack).catch(() => setCrack(null));
+  }, []);
+
+  async function train() {
+    try {
+      const r = await api.trainCrackModel();
+      setTrainResult(
+        `学習しました（${r.samples}件: 焼き上がり ${r.fired}・ひび割れ ${r.cracked}）。検証用 ${r.holdoutSize}件での正解率 ${Math.round(r.holdoutAccuracy * 100)}%。` +
+          (r.topRiskyTags.length ? ` 破綻と結びつきの強いタグ: ${r.topRiskyTags.slice(0, 5).join(", ")}` : ""),
+      );
+      setCrack(await api.crackModelStatus());
+    } catch (e) {
+      setTrainResult(String(e));
+    }
+  }
 
   useEffect(() => {
     api.civitaiHasToken().then(setHasToken).catch(() => setHasToken(null));
@@ -308,6 +327,39 @@ export function SettingsScreen({ settings, onSaved }: Props) {
           </div>
           <p className="muted" style={{ margin: 0 }}>
             タガーは画風・光・構図の語（cinematic lighting など）をほとんど推定しないため、そうした語が多い本文では一致率が低めに出ます。棄却が多すぎるときは基準を下げてください。
+          </p>
+        </section>
+
+        <section className="card">
+          <h2>ひび割れ（破綻）の判定</h2>
+          <div className="field">
+            <label htmlFor="defects">これらのタグが推定されたら、ひび割れにする（カンマ区切り）</label>
+            <textarea
+              id="defects"
+              className="textarea"
+              rows={3}
+              value={draft.defect_tags.join(", ")}
+              onChange={(e) => set("defect_tags", e.target.value.split(",").map((t) => t.trim()).filter(Boolean))}
+            />
+          </div>
+          <label style={{ display: "flex", gap: 10, alignItems: "center", fontSize: 14 }}>
+            <input type="checkbox" checked={draft.use_crack_model} onChange={(e) => set("use_crack_model", e.target.checked)} style={{ width: 20, height: 20 }} />
+            学習した破綻スコアを判定に使う
+          </label>
+          <p className="muted" style={{ margin: 0 }}>
+            破綻スコアは、窯出しで付けた最終判定（焼き上がり / ひび割れ）と推定タグから学習します。
+            {crack &&
+              ` 今使えるデータ: 焼き上がり ${crack.availableFired}件・ひび割れ ${crack.availableCracked}件（それぞれ ${crack.minPerClass}件以上で学習できます）。` +
+                (crack.trainedOn > 0 ? ` 学習済み: ${crack.trainedOn}件、正解率 ${Math.round(crack.holdoutAccuracy * 100)}%（検証 ${crack.holdoutSize}件）。` : " まだ学習していません。")}
+          </p>
+          <div>
+            <button type="button" className="btn" onClick={train}>
+              破綻スコアを学習する
+            </button>
+          </div>
+          {trainResult && <span className="muted">{trainResult}</span>}
+          <p className="muted" style={{ margin: 0 }}>
+            タグを見て判定するため、指の本数のような細かな破綻は見逃すことがあります。棄却された画像は窯出しで確認し、誤りは直してください。直すほど精度が上がります。
           </p>
         </section>
 

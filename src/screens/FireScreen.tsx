@@ -11,6 +11,7 @@ import {
   type Composed,
   type GatePreset,
   type Orientation,
+  type CheckWarning,
   type FirePreset,
   type LoraSpec,
   type Placeholders,
@@ -65,6 +66,10 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
   const [availableLoras, setAvailableLoras] = useState<string[]>([]);
   const [loraToAdd, setLoraToAdd] = useState("");
   const [triggerWords, setTriggerWords] = useState<Record<string, string[]>>({});
+  // 付随情報から分かるベースモデル（LoRA 名・チェックポイント名 → ベースモデル）
+  const [loraBase, setLoraBase] = useState<Record<string, string>>({});
+  const [ckptBase, setCkptBase] = useState<Record<string, string>>({});
+  const [warnings, setWarnings] = useState<CheckWarning[]>([]);
   const [body, setBody] = useState("1girl, holding umbrella, train station, night, rain, reflections, cinematic lighting");
   const [baseModel, setBaseModel] = useState<BaseModel>("illustrious");
   const [orientation, setOrientation] = useState<Orientation>("portrait");
@@ -180,11 +185,44 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
       .localModels()
       .then((list) => {
         const map: Record<string, string[]> = {};
-        for (const m of list) if (m.kind === "LORA" && m.sidecar) map[m.name] = m.sidecar.trainedWords;
+        const lb: Record<string, string> = {};
+        const cb: Record<string, string> = {};
+        for (const m of list) {
+          if (!m.sidecar) continue;
+          if (m.kind === "LORA") {
+            map[m.name] = m.sidecar.trainedWords;
+            if (m.sidecar.baseModel) lb[m.name] = m.sidecar.baseModel;
+          } else if (m.kind === "Checkpoint" && m.sidecar.baseModel) {
+            cb[m.name] = m.sidecar.baseModel;
+          }
+        }
         setTriggerWords(map);
+        setLoraBase(lb);
+        setCkptBase(cb);
       })
       .catch(() => {});
   }, [connected, baseUrl]);
+
+  // 設定が変わるたびに、焼成前のチェックをやり直す
+  useEffect(() => {
+    const [width, height] = sizeOverride ?? size;
+    const timer = setTimeout(() => {
+      api
+        .preflight({
+          baseModel,
+          checkpointBase: ckptBase[checkpoint] ?? null,
+          positive: composed?.positive ?? body,
+          width,
+          height,
+          steps,
+          cfg,
+          loras: loras.map((l) => ({ name: l.name, baseModel: loraBase[l.name] ?? null, triggerWords: triggerWords[l.name] ?? [] })),
+        })
+        .then(setWarnings)
+        .catch(() => setWarnings([]));
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [baseModel, checkpoint, ckptBase, composed, body, size, sizeOverride, steps, cfg, loras, loraBase, triggerWords]);
 
   // 窯に火が入ったら、置かれているモデルの一覧を取る
   useEffect(() => {
@@ -555,6 +593,16 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
               <label htmlFor="keytags">外れたら素焼きにするタグ（カンマ区切り）</label>
               <input id="keytags" className="input" placeholder="例: umbrella, silver hair" value={keyTags} onChange={(e) => setKeyTags(e.target.value)} disabled={running} />
             </div>
+            {warnings.length > 0 && (
+              <div role="status" aria-label="焼成前のチェック" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                {warnings.map((w) => (
+                  <p key={w.message} style={{ margin: 0, fontSize: 13, lineHeight: 1.6, color: w.level === "warn" ? "var(--warn)" : "var(--sub)" }}>
+                    {w.level === "warn" ? "注意: " : "参考: "}
+                    {w.message}
+                  </p>
+                ))}
+              </div>
+            )}
             {running ? (
               <button type="button" className="btn big" onClick={() => api.cancelRun(baseUrl)}>
                 火を止める（中止）

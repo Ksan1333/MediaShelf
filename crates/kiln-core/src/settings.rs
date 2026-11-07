@@ -68,6 +68,10 @@ pub struct Settings {
     pub civitai_base: String,
     /// .ckpt / .pt など、任意のコードを実行されうる形式のダウンロードを許可する
     pub allow_pickle: bool,
+    /// タガーがこれらのタグを出したら、ひび割れ（破綻）にする
+    pub defect_tags: Vec<String>,
+    /// 学習済みの破綻スコアを判定に使う
+    pub use_crack_model: bool,
 }
 
 impl Settings {
@@ -93,6 +97,8 @@ impl Default for Settings {
             models_by_base: true,
             civitai_base: "https://civitai.com".into(),
             allow_pickle: false,
+            defect_tags: crate::crack::DEFAULT_DEFECT_TAGS.iter().map(|s| s.to_string()).collect(),
+            use_crack_model: true,
         }
     }
 }

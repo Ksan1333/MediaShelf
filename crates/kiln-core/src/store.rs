@@ -16,7 +16,7 @@ pub type Result<T> = std::result::Result<T, StoreError>;
 
 use crate::{prompt::BaseModel, settings::Settings};
 
-const SCHEMA_VERSION: i64 = 3;
+const SCHEMA_VERSION: i64 = 4;
 
 /// レシピ帳の1件（保存したプロンプト）。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -79,6 +79,8 @@ pub struct ImageRecord {
     pub height: u32,
     pub rating: u8,
     pub created_at: i64,
+    /// タガーが推定したタグ（タグ判定を使っていなければ空）
+    pub tags: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -94,6 +96,7 @@ pub struct NewImage<'a> {
     pub width: u32,
     pub height: u32,
     pub created_at: i64,
+    pub tags: Option<&'a [String]>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -193,6 +196,10 @@ impl Store {
                  COMMIT;",
             )?;
         }
+        if version < 4 {
+            // タガーが推定したタグ。破綻スコアの学習と、あとからの検索に使う
+            self.conn.execute_batch("ALTER TABLE images ADD COLUMN tags TEXT;")?;
+        }
         self.conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         Ok(())
     }
@@ -215,8 +222,8 @@ impl Store {
 
     pub fn add_image(&self, img: &NewImage) -> Result<i64> {
         self.conn.execute(
-            "INSERT INTO images (run_id, path, verdict, reasons, seed, positive, negative, checkpoint, width, height, created_at, auto_verdict)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?3)",
+            "INSERT INTO images (run_id, path, verdict, reasons, seed, positive, negative, checkpoint, width, height, created_at, auto_verdict, tags)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?3, ?12)",
             params![
                 img.run_id,
                 img.path,
@@ -228,7 +235,8 @@ impl Store {
                 img.checkpoint,
                 img.width,
                 img.height,
-                img.created_at
+                img.created_at,
+                img.tags.map(|t| serde_json::to_string(t).unwrap_or_else(|_| "[]".into()))
             ],
         )?;
         Ok(self.conn.last_insert_rowid())
@@ -246,7 +254,7 @@ impl Store {
     /// `cond` は固定の SQL 片（利用者の入力を入れない）。`?3` に `arg` が入る。
     fn list_images_where(&self, cond: &str, arg: i64, limit: u32, offset: u32) -> Result<Vec<ImageRecord>> {
         let sql = format!(
-            "SELECT id, run_id, path, verdict, reasons, seed, positive, negative, checkpoint, width, height, rating, created_at
+            "SELECT id, run_id, path, verdict, reasons, seed, positive, negative, checkpoint, width, height, rating, created_at, tags
              FROM images WHERE {cond} ORDER BY created_at DESC, id DESC LIMIT ?1 OFFSET ?2"
         );
         let mut stmt = self.conn.prepare(&sql)?;
@@ -267,6 +275,7 @@ impl Store {
                 height: r.get(10)?,
                 rating: r.get(11)?,
                 created_at: r.get(12)?,
+                tags: r.get::<_, Option<String>>(13)?.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default(),
             })
         })?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
@@ -327,6 +336,45 @@ impl Store {
             .conn
             .query_row("SELECT status FROM runs WHERE id = ?1", [id], |r| r.get(0))
             .optional()?)
+    }
+
+    // ---- 破綻スコアの学習 ----
+
+    /// 学習用のサンプル: (推定タグ, ひび割れか)。タグがあり、最終判定が焼き上がりかひび割れのものだけ。
+    /// 「生成に失敗」で棄却したもの（画像自体の問題ではない）は除く。
+    pub fn training_samples(&self) -> Result<Vec<(Vec<String>, bool)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT tags, verdict, reasons FROM images WHERE tags IS NOT NULL AND verdict IN ('fired', 'cracked') ORDER BY id",
+        )?;
+        let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (tags, verdict, reasons) = row?;
+            if reasons.contains("生成に失敗") {
+                continue;
+            }
+            if let Ok(tags) = serde_json::from_str::<Vec<String>>(&tags) {
+                out.push((tags, verdict == "cracked"));
+            }
+        }
+        Ok(out)
+    }
+
+    /// 学習済みの破綻スコアのモデル（なければ None）。
+    pub fn crack_model(&self) -> Result<Option<crate::crack::CrackModel>> {
+        let raw: Option<String> = self
+            .conn
+            .query_row("SELECT value FROM settings WHERE key = 'crack_model'", [], |r| r.get(0))
+            .optional()?;
+        Ok(raw.and_then(|s| serde_json::from_str(&s).ok()))
+    }
+
+    pub fn save_crack_model(&self, m: &crate::crack::CrackModel) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO settings (key, value) VALUES ('crack_model', ?1) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            [serde_json::to_string(m).unwrap_or_else(|_| "null".into())],
+        )?;
+        Ok(())
     }
 
     // ---- 設定 ----
@@ -456,6 +504,7 @@ mod tests {
             width: 832,
             height: 1216,
             created_at: at,
+            tags: None,
         }
     }
 
@@ -509,6 +558,30 @@ mod tests {
         assert_eq!(lines[1], "a.png,fired,fired,0,0,");
         assert_eq!(lines[2], "\"b,2.png\",cracked,fired,1,0,\"破綻スコア 0.60, 上限\"");
         std::fs::remove_file(&out).ok();
+    }
+
+    #[test]
+    fn training_samples_use_final_verdict_and_skip_failures() {
+        let s = Store::open_in_memory().unwrap();
+        let t = vec!["1girl".to_string(), "holding".to_string()];
+        let failed = vec!["生成に失敗: CUDA out of memory".to_string()];
+        let mut a = img("a.png", "fired", &[], 1);
+        a.tags = Some(&t);
+        s.add_image(&a).unwrap();
+        let mut b = img("b.png", "fired", &[], 2);
+        b.tags = Some(&t);
+        let b_id = s.add_image(&b).unwrap();
+        s.set_verdict(b_id, "cracked").unwrap(); // 手で訂正
+        let mut c = img("c.png", "cracked", &failed, 3);
+        c.tags = Some(&t);
+        s.add_image(&c).unwrap();
+        s.add_image(&img("d.png", "fired", &[], 4)).unwrap(); // タグなし
+        let mut e = img("e.png", "bisque", &[], 5);
+        e.tags = Some(&t);
+        s.add_image(&e).unwrap();
+        assert_eq!(s.training_samples().unwrap(), vec![(t.clone(), false), (t.clone(), true)]);
+        assert_eq!(s.image(b_id).unwrap().unwrap().tags, t);
+        assert_eq!(s.crack_model().unwrap(), None);
     }
 
     #[test]

@@ -14,7 +14,9 @@ use std::{
 };
 
 use kiln_core::{
+    check::{self, PreflightInput, Warning as CheckWarning},
     civitai::{SearchPage, SearchQuery},
+    crack::{CrackModel, TrainSummary},
     comfy::{ComfyClient, SystemStats},
     models::{LocalModel, Sidecar},
     llm::{self, Draft, LlmConfig},
@@ -270,6 +272,52 @@ fn export_training_data(state: State<'_, AppState>) -> Result<String, String> {
     Ok(format!("{}（{n}件）", path.display()))
 }
 
+// ---- 品質: 破綻スコアの学習と焼成前チェック ----
+
+/// 窯出しでの最終判定から破綻スコアを学習し、保存する。
+#[tauri::command]
+fn train_crack_model(state: State<'_, AppState>) -> Result<TrainSummary, String> {
+    let store = state.store.lock().unwrap();
+    let samples = store.training_samples().map_err(|e| e.to_string())?;
+    let (model, summary) = CrackModel::train(&samples).map_err(|e| e.to_string())?;
+    store.save_crack_model(&model).map_err(|e| e.to_string())?;
+    Ok(summary)
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CrackStatus {
+    trained_on: usize,
+    holdout_accuracy: f32,
+    holdout_size: usize,
+    /// 今学習に使えるサンプル数（焼き上がり, ひび割れ）
+    available_fired: usize,
+    available_cracked: usize,
+    min_per_class: usize,
+}
+
+#[tauri::command]
+fn crack_model_status(state: State<'_, AppState>) -> Result<Option<CrackStatus>, String> {
+    let store = state.store.lock().unwrap();
+    let samples = store.training_samples().map_err(|e| e.to_string())?;
+    let cracked = samples.iter().filter(|(_, c)| *c).count();
+    let model = store.crack_model().map_err(|e| e.to_string())?;
+    Ok(Some(CrackStatus {
+        trained_on: model.as_ref().map(|m| m.trained_on).unwrap_or(0),
+        holdout_accuracy: model.as_ref().map(|m| m.holdout_accuracy).unwrap_or(0.0),
+        holdout_size: model.as_ref().map(|m| m.holdout_size).unwrap_or(0),
+        available_fired: samples.len() - cracked,
+        available_cracked: cracked,
+        min_per_class: kiln_core::crack::MIN_PER_CLASS,
+    }))
+}
+
+/// 焼成前の設定チェック。
+#[tauri::command]
+fn preflight(input: PreflightInput) -> Vec<CheckWarning> {
+    check::preflight(&input)
+}
+
 // ---- ローカル LLM ----
 
 /// 依頼文から本文の下書きを作る。焼成中は VRAM を取り合うので断る。
@@ -343,7 +391,10 @@ pub fn run() {
             local_models,
             identify_model,
             list_loras,
-            export_training_data
+            export_training_data,
+            train_crack_model,
+            crack_model_status,
+            preflight
         ])
         .run(tauri::generate_context!())
         .expect("Kiln の起動に失敗しました");
