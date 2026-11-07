@@ -47,6 +47,16 @@ pub struct GenParams {
     /// None のときはワークフローに書かれたモデルをそのまま使う。
     pub checkpoint: Option<String>,
     pub filename_prefix: String,
+    /// 使う LoRA（上から順に重ねる）
+    #[serde(default)]
+    pub loras: Vec<LoraSpec>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LoraSpec {
+    /// ComfyUI の loras フォルダからの相対パス
+    pub name: String,
+    pub strength: f32,
 }
 
 impl Default for GenParams {
@@ -63,6 +73,63 @@ impl Default for GenParams {
             height: 1216,
             checkpoint: None,
             filename_prefix: "kiln".into(),
+            loras: Vec::new(),
+        }
+    }
+}
+
+/// `[node, slot]` 形式の接続か。
+fn is_link_to(v: &Value, node: &str, slot: u64) -> bool {
+    v.as_array().is_some_and(|a| {
+        a.len() == 2
+            && a[1].as_u64() == Some(slot)
+            && match &a[0] {
+                Value::String(s) => s == node,
+                Value::Number(n) => n.to_string() == node,
+                _ => false,
+            }
+    })
+}
+
+/// チェックポイントの出力（model と clip）を使っている入力を、LoRA を通した出力につなぎ替える。
+fn insert_loras(g: &mut Map<String, Value>, ckpt: &str, loras: &[LoraSpec]) {
+    if loras.is_empty() {
+        return;
+    }
+    // 先に、つなぎ替える入力（ノードID, 入力名, スロット）を集める
+    let mut targets: Vec<(String, String, u64)> = Vec::new();
+    for (id, node) in g.iter() {
+        if let Some(inputs) = node.get("inputs").and_then(Value::as_object) {
+            for (key, v) in inputs {
+                for slot in [0u64, 1] {
+                    if is_link_to(v, ckpt, slot) {
+                        targets.push((id.clone(), key.clone(), slot));
+                    }
+                }
+            }
+        }
+    }
+    let mut prev = ckpt.to_string();
+    for (i, lora) in loras.iter().enumerate() {
+        let id = format!("kiln_lora_{i}");
+        g.insert(
+            id.clone(),
+            serde_json::json!({
+                "class_type": "LoraLoader",
+                "inputs": {
+                    "model": [prev, 0],
+                    "clip": [prev, 1],
+                    "lora_name": lora.name,
+                    "strength_model": lora.strength,
+                    "strength_clip": lora.strength
+                }
+            }),
+        );
+        prev = id;
+    }
+    for (id, key, slot) in targets {
+        if let Some(inputs) = g.get_mut(&id).and_then(|n| n.get_mut("inputs")).and_then(Value::as_object_mut) {
+            inputs.insert(key, serde_json::json!([prev, slot]));
         }
     }
 }
@@ -155,6 +222,9 @@ impl Workflow {
             set(&s.checkpoint, "ckpt_name", ckpt.clone().into());
         }
         set(&s.save, "filename_prefix", p.filename_prefix.clone().into());
+        if let Some(ckpt) = &s.checkpoint {
+            insert_loras(&mut g, ckpt, &p.loras);
+        }
         Value::Object(g)
     }
 
@@ -277,6 +347,31 @@ mod tests {
         assert_eq!(node["inputs"]["model"], "wd-eva02-large-tagger-v3");
         // 元の保存ノードはそのまま
         assert_eq!(g["9"]["inputs"]["images"], serde_json::json!(["8", 0]));
+    }
+
+    #[test]
+    fn chains_loras_between_checkpoint_and_users() {
+        let wf = Workflow::default_txt2img();
+        let p = GenParams {
+            loras: vec![
+                LoraSpec { name: "Illustrious/rain-light.safetensors".into(), strength: 0.6 },
+                LoraSpec { name: "style.safetensors".into(), strength: 0.8 },
+            ],
+            ..Default::default()
+        };
+        let g = wf.apply(&p);
+        assert_eq!(g["kiln_lora_0"]["inputs"]["model"], serde_json::json!(["4", 0]));
+        assert_eq!(g["kiln_lora_0"]["inputs"]["clip"], serde_json::json!(["4", 1]));
+        assert_eq!(g["kiln_lora_1"]["inputs"]["model"], serde_json::json!(["kiln_lora_0", 0]));
+        assert_eq!(g["kiln_lora_1"]["inputs"]["strength_clip"], 0.8f32 as f64);
+        // サンプラーとテキスト入力は最後の LoRA から受け取る
+        assert_eq!(g["3"]["inputs"]["model"], serde_json::json!(["kiln_lora_1", 0]));
+        assert_eq!(g["6"]["inputs"]["clip"], serde_json::json!(["kiln_lora_1", 1]));
+        assert_eq!(g["7"]["inputs"]["clip"], serde_json::json!(["kiln_lora_1", 1]));
+        // VAE はチェックポイントのまま
+        assert_eq!(g["8"]["inputs"]["vae"], serde_json::json!(["4", 2]));
+        // メタデータの要約も壊れない
+        assert!(Workflow::from_api_json(&g.to_string()).is_ok());
     }
 
     #[test]

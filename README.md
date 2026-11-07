@@ -19,7 +19,8 @@
 | P1 MVP | 目標枚数モード、品質ゲート（技術チェック）、窯出し、窯の温度 | 実装済み（実機確認待ち） |
 |  | 設定、レシピ帳、テンプレート変数・ワイルドカード、LLM支援 | 実装済み（実機確認待ち） |
 |  | タグ判定（素焼きの判定）、窯出しからの再生成 | 実装済み（実機確認待ち。タグ判定には ComfyUI-WD14-Tagger が必要） |
-| P2 調達と量産 | Civitai 連携、X/Y比較、後処理 | 未着手 |
+| P2 調達と量産 | Civitai 連携（検索・ダウンロード・自動配置・照合）、LoRA | 実装済み（実機確認待ち） |
+|  | X/Y比較、後処理 | 未着手 |
 | P3 品質向上 | 改善提案、設定チェック、再現・比較 | 未着手 |
 | P4 拡張 | Vision LLM レビュー、傾向分析 | 未着手 |
 
@@ -40,9 +41,12 @@ crates/kiln-core/   中核ロジック（UIに依存しない。単体テスト�
   settings.rs       アプリの設定
   template.rs       テンプレート変数とワイルドカード
   llm.rs            ローカル LLM（Ollama / OpenAI 互換）による本文づくり
+  civitai.rs        Civitai の検索・照合・ダウンロード（再開・SHA256 検証）
+  models.rs         ComfyUI のモデルフォルダ（配置先・手持ちの一覧・付随情報）
 src-tauri/          デスクトップアプリ（Tauri 2）。画面から呼ぶコマンド
   runner.rs         目標枚数モードの実行ループと温度の見張り
   gpu.rs            NVIDIA GPU の温度・負荷（NVML）
+  materials.rs      素材のダウンロード管理と API トークンの保存（OS の資格情報ストア）
 src/                画面（React + TypeScript）
 docs/               仕様の要点、デザイン方針、devlog
 ```

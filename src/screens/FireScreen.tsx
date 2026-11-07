@@ -12,6 +12,7 @@ import {
   type GatePreset,
   type Orientation,
   type FirePreset,
+  type LoraSpec,
   type Placeholders,
   type RunUpdate,
 } from "../lib/api";
@@ -60,6 +61,10 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
   const [fixedSeed, setFixedSeed] = useState<number | null>(null);
   const [sizeOverride, setSizeOverride] = useState<[number, number] | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [loras, setLoras] = useState<LoraSpec[]>([]);
+  const [availableLoras, setAvailableLoras] = useState<string[]>([]);
+  const [loraToAdd, setLoraToAdd] = useState("");
+  const [triggerWords, setTriggerWords] = useState<Record<string, string[]>>({});
   const [body, setBody] = useState("1girl, holding umbrella, train station, night, rain, reflections, cinematic lighting");
   const [baseModel, setBaseModel] = useState<BaseModel>("illustrious");
   const [orientation, setOrientation] = useState<Orientation>("portrait");
@@ -100,7 +105,13 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
   useEffect(() => {
     if (!incoming) return;
     const p = incoming.preset;
-    setBody(p.body);
+    if (p.addLora) {
+      // 素材画面から LoRA を1つ足す（ほかの設定はそのまま）
+      addLora(p.addLora.name, p.addLora.triggerWords);
+      return;
+    }
+    if (p.body !== undefined) setBody(p.body);
+    if (p.loras) setLoras(p.loras);
     if (p.baseModel) setBaseModel(p.baseModel);
     if (p.checkpoint) setCheckpoint(p.checkpoint);
     if (p.steps) setSteps(p.steps);
@@ -114,7 +125,21 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
     }
     setDraftNote(null);
     if (p.recipeId != null) api.useRecipe(p.recipeId).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [incoming]);
+
+  /** LoRA を足し、トリガー語が本文になければ足す。 */
+  function addLora(name: string, words?: string[]) {
+    if (!name) return;
+    setLoras((cur) => (cur.some((l) => l.name === name) ? cur : [...cur, { name, strength: 0.8 }]));
+    const triggers = (words ?? triggerWords[name] ?? []).filter(Boolean);
+    if (triggers.length > 0) {
+      setBody((b) => {
+        const missing = triggers.filter((t) => !b.toLowerCase().includes(t.toLowerCase()));
+        return missing.length === 0 ? b : `${missing.join(", ")}, ${b}`;
+      });
+    }
+  }
 
   // 本文に含まれる {変数} と __ワイルドカード__ を調べる
   useEffect(() => {
@@ -146,6 +171,20 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
       setError(String(e));
     }
   }
+
+  // 窯に火が入ったら、置かれている LoRA と、そのトリガー語（付随情報）を取る
+  useEffect(() => {
+    if (!connected) return;
+    api.listLoras(baseUrl).then(setAvailableLoras).catch(() => setAvailableLoras([]));
+    api
+      .localModels()
+      .then((list) => {
+        const map: Record<string, string[]> = {};
+        for (const m of list) if (m.kind === "LORA" && m.sidecar) map[m.name] = m.sidecar.trainedWords;
+        setTriggerWords(map);
+      })
+      .catch(() => {});
+  }, [connected, baseUrl]);
 
   // 窯に火が入ったら、置かれているモデルの一覧を取る
   useEffect(() => {
@@ -203,6 +242,7 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
           height,
           checkpoint: checkpoint.trim() || null,
           filename_prefix: "kiln",
+          loras,
         },
         target,
         maxAttempts,
@@ -395,6 +435,58 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
               ) : (
                 <input id="ckpt" className="input" value={checkpoint} placeholder="例: anime-xl-v3.safetensors" onChange={(e) => setCheckpoint(e.target.value)} disabled={running} />
               )}
+            </div>
+            <div className="field">
+              <label htmlFor="lora-add">LoRA</label>
+              {loras.map((l, i) => (
+                <div key={l.name} style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                  <span style={{ flex: 1, fontSize: 14, overflowWrap: "anywhere" }}>{l.name}</span>
+                  <label htmlFor={`lora-w-${i}`} className="visually-hidden">
+                    {l.name} の強さ
+                  </label>
+                  <input
+                    id={`lora-w-${i}`}
+                    className="input"
+                    type="number"
+                    step={0.05}
+                    min={-2}
+                    max={2}
+                    value={l.strength}
+                    style={{ width: 84 }}
+                    onChange={(e) => setLoras((cur) => cur.map((x, j) => (j === i ? { ...x, strength: Number(e.target.value) } : x)))}
+                    disabled={running}
+                  />
+                  <button type="button" className="btn" style={{ minHeight: 40 }} aria-label={`${l.name} を外す`} onClick={() => setLoras((cur) => cur.filter((_, j) => j !== i))} disabled={running}>
+                    外す
+                  </button>
+                </div>
+              ))}
+              <div style={{ display: "flex", gap: 8 }}>
+                {availableLoras.length > 0 ? (
+                  <select id="lora-add" className="select" style={{ flex: 1, minWidth: 0 }} value={loraToAdd} onChange={(e) => setLoraToAdd(e.target.value)} disabled={running}>
+                    <option value="">選んでください</option>
+                    {availableLoras.filter((n) => !loras.some((l) => l.name === n)).map((n) => (
+                      <option key={n} value={n}>
+                        {n}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input id="lora-add" className="input" style={{ flex: 1 }} placeholder="LoRA のファイル名" value={loraToAdd} onChange={(e) => setLoraToAdd(e.target.value)} disabled={running} />
+                )}
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => {
+                    addLora(loraToAdd.trim());
+                    setLoraToAdd("");
+                  }}
+                  disabled={running || !loraToAdd.trim()}
+                >
+                  追加
+                </button>
+              </div>
+              <span className="muted">付随情報にトリガー語があれば、本文に自動で足します。</span>
             </div>
             <div className="grid-2">
               <div className="field">

@@ -34,6 +34,12 @@ export interface GenParams {
   height: number;
   checkpoint: string | null;
   filename_prefix: string;
+  loras?: LoraSpec[];
+}
+
+export interface LoraSpec {
+  name: string;
+  strength: number;
 }
 
 export interface RunRequest {
@@ -82,6 +88,10 @@ export interface Settings {
   tagger: TaggerSettings;
   default_target: number;
   attempts_factor: number;
+  comfy_dir: string;
+  models_by_base: boolean;
+  civitai_base: string;
+  allow_pickle: boolean;
 }
 
 export interface Recipe {
@@ -217,6 +227,16 @@ export const api = {
   llmModels: (config: LlmConfig) => call<string[]>("llm_models", { config }),
   imageSummary: (id: number) => call<Summary>("image_summary", { id }),
   taggerModels: (baseUrl: string) => call<string[]>("tagger_models", { baseUrl }),
+  civitaiSearch: (query: SearchQuery) => call<SearchPage>("civitai_search", { query }),
+  civitaiDownload: (model: CivitaiModel, versionId: number) => call<string>("civitai_download", { req: { model, versionId } }),
+  civitaiCancel: (key: string) => call<void>("civitai_cancel", { key }),
+  civitaiSetToken: (token: string) => call<void>("civitai_set_token", { token }),
+  civitaiClearToken: () => call<void>("civitai_clear_token"),
+  civitaiHasToken: () => call<boolean>("civitai_has_token"),
+  localModels: () => call<LocalModel[]>("local_models"),
+  identifyModel: (path: string) => call<Sidecar | null>("identify_model", { path }),
+  listLoras: (baseUrl: string) => call<string[]>("list_loras", { baseUrl }),
+  exportTrainingData: () => call<string>("export_training_data"),
 };
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -228,6 +248,10 @@ export const DEFAULT_SETTINGS: Settings = {
   tagger: { enabled: true, model: "", threshold: 0.35, character_threshold: 0.85 },
   default_target: 4,
   attempts_factor: 5,
+  comfy_dir: "",
+  models_by_base: true,
+  civitai_base: "https://civitai.com",
+  allow_pickle: false,
 };
 
 export const BASE_MODELS: { value: BaseModel; label: string }[] = [
@@ -245,7 +269,7 @@ export function applyTheme(theme: Theme) {
 }
 
 /** Rust 側からの通知を受け取る。ブラウザ表示では何もしない。 */
-export function onEvent<T>(name: "run-update" | "heat-update", handler: (payload: T) => void): () => void {
+export function onEvent<T>(name: "run-update" | "heat-update" | "download-update", handler: (payload: T) => void): () => void {
   if (!inTauri()) return () => {};
   let unlisten: UnlistenFn | null = null;
   let cancelled = false;
@@ -277,7 +301,8 @@ export const VERDICT_LABEL: Record<Verdict, string> = {
 
 /** 焼成画面に読み込む内容（レシピ帳や窯出しから渡す）。指定のない項目は今の値のまま。 */
 export interface FirePreset {
-  body: string;
+  /** 指定がなければ本文は変えない */
+  body?: string;
   baseModel?: BaseModel;
   checkpoint?: string | null;
   /** 指定するとこのシードで焼く（同じ設定で再生成） */
@@ -286,6 +311,10 @@ export interface FirePreset {
   steps?: number | null;
   cfg?: number | null;
   recipeId?: number;
+  /** 指定すると LoRA をこの内容に置き換える（再生成用） */
+  loras?: LoraSpec[];
+  /** LoRA を1つ足す（素材画面から）。トリガー語は本文に足す */
+  addLora?: { name: string; triggerWords: string[] };
 }
 
 /** 画像に埋め込まれた生成設定（kiln-core の metadata::Summary）。 */
@@ -299,4 +328,91 @@ export interface Summary {
   checkpoint: string | null;
   width: number | null;
   height: number | null;
+  loras: LoraSpec[];
 }
+
+// ---- 素材（Civitai・手持ち） ----
+
+export interface CivitaiFile {
+  id: number;
+  name: string;
+  sizeKb: number;
+  format: string;
+  sha256: string | null;
+  downloadUrl: string;
+  primary: boolean;
+}
+
+export interface CivitaiVersion {
+  id: number;
+  name: string;
+  baseModel: string;
+  trainedWords: string[];
+  files: CivitaiFile[];
+  previewUrl: string | null;
+}
+
+export interface CivitaiModel {
+  id: number;
+  name: string;
+  kind: string;
+  nsfw: boolean;
+  creator: string | null;
+  downloads: number;
+  commercialOk: boolean | null;
+  versions: CivitaiVersion[];
+}
+
+export interface SearchPage {
+  items: CivitaiModel[];
+  nextCursor: string | null;
+}
+
+export interface SearchQuery {
+  query: string;
+  kind: string;
+  baseModel: string;
+  sort: string;
+  cursor: string | null;
+  nsfw: boolean;
+}
+
+export interface DownloadUpdate {
+  key: string;
+  name: string;
+  state: "waiting" | "downloading" | "done" | "error" | "cancelled";
+  received: number;
+  total: number | null;
+  dest: string;
+  message: string | null;
+}
+
+export interface Sidecar {
+  modelId: number;
+  versionId: number;
+  modelName: string;
+  versionName: string;
+  kind: string;
+  baseModel: string;
+  trainedWords: string[];
+  sha256: string;
+  license: string;
+  url: string;
+  previewUrl: string | null;
+}
+
+export interface LocalModel {
+  kind: string;
+  name: string;
+  path: string;
+  size: number;
+  sidecar: Sidecar | null;
+}
+
+/** 本体ファイル（primary を優先し、なければ safetensors、なければ先頭）。kiln-core と同じ選び方。 */
+export function mainFile(v: CivitaiVersion): CivitaiFile | undefined {
+  return v.files.find((f) => f.primary) ?? v.files.find((f) => f.name.toLowerCase().endsWith(".safetensors")) ?? v.files[0];
+}
+
+export const formatBytes = (n: number): string =>
+  n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)} GB` : n >= 1024 ** 2 ? `${(n / 1024 ** 2).toFixed(0)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;

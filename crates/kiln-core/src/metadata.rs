@@ -113,6 +113,9 @@ pub struct Summary {
     pub checkpoint: Option<String>,
     pub width: Option<u64>,
     pub height: Option<u64>,
+    /// 使われていた LoRA（再生成で同じものを使うため）
+    #[serde(default)]
+    pub loras: Vec<crate::workflow::LoraSpec>,
 }
 
 /// ComfyUI の `prompt`（API 形式）から要約を作る。主要ノードが見つからなければ None。
@@ -135,6 +138,20 @@ pub fn summarize_comfy(prompt: &Value) -> Option<Summary> {
         checkpoint: input(&s.checkpoint, "ckpt_name").and_then(|v| v.as_str().map(str::to_string)),
         width: input(&s.latent, "width").and_then(|v| v.as_u64()),
         height: input(&s.latent, "height").and_then(|v| v.as_u64()),
+        loras: {
+            let mut ids: Vec<&String> = prompt.as_object()?.keys().collect();
+            ids.sort();
+            ids.into_iter()
+                .filter(|id| prompt[*id].get("class_type").and_then(Value::as_str) == Some("LoraLoader"))
+                .filter_map(|id| {
+                    let inputs = prompt[id].get("inputs")?;
+                    Some(crate::workflow::LoraSpec {
+                        name: inputs.get("lora_name")?.as_str()?.to_string(),
+                        strength: inputs.get("strength_model").and_then(Value::as_f64).unwrap_or(1.0) as f32,
+                    })
+                })
+                .collect()
+        },
     })
 }
 
@@ -207,6 +224,18 @@ mod tests {
         assert_eq!(s.seed, Some(2847193650));
         assert_eq!(s.checkpoint.as_deref(), Some("anime-xl-v3.safetensors"));
         assert_eq!((s.width, s.height), (Some(832), Some(1216)));
+        assert!(s.loras.is_empty());
+    }
+
+    #[test]
+    fn summary_lists_loras() {
+        use crate::workflow::LoraSpec;
+        let graph = Workflow::default_txt2img().apply(&GenParams {
+            loras: vec![LoraSpec { name: "rain.safetensors".into(), strength: 0.5 }],
+            ..Default::default()
+        });
+        let s = summarize_comfy(&graph).unwrap();
+        assert_eq!(s.loras, vec![LoraSpec { name: "rain.safetensors".into(), strength: 0.5 }]);
     }
 
     #[test]

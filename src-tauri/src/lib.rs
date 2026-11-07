@@ -2,6 +2,7 @@
 //! 処理の中身は `kiln-core` にあり、ここでは受け渡しと実行の管理だけを行う。
 
 mod gpu;
+mod materials;
 mod runner;
 
 use std::{
@@ -13,7 +14,9 @@ use std::{
 };
 
 use kiln_core::{
+    civitai::{SearchPage, SearchQuery},
     comfy::{ComfyClient, SystemStats},
+    models::{LocalModel, Sidecar},
     llm::{self, Draft, LlmConfig},
     metadata::{self, Summary},
     prompt::{self, BaseModel, Composed, Orientation},
@@ -32,6 +35,8 @@ pub struct AppState {
     pub cancel: Arc<AtomicBool>,
     pub running: AtomicBool,
     pub images_dir: PathBuf,
+    pub data_dir: PathBuf,
+    pub downloads: materials::Downloads,
 }
 
 /// ComfyUI に接続できるか確認し、GPU の情報を返す。
@@ -203,6 +208,68 @@ fn save_wildcard(state: State<'_, AppState>, name: String, items: Vec<String>) -
     state.store.lock().unwrap().save_wildcard(&name, &items).map_err(|e| e.to_string())
 }
 
+// ---- 素材（Civitai・手持ち） ----
+
+#[tauri::command]
+async fn civitai_search(app: AppHandle, query: SearchQuery) -> Result<SearchPage, String> {
+    materials::search(&app, query).await
+}
+
+#[tauri::command]
+fn civitai_download(app: AppHandle, req: materials::DownloadRequest) -> Result<String, String> {
+    materials::start_download(app, req)
+}
+
+#[tauri::command]
+fn civitai_cancel(app: AppHandle, key: String) {
+    materials::cancel_download(&app, &key);
+}
+
+/// トークンは OS の資格情報ストアに保存する（画面にもログにも出さない）。
+#[tauri::command]
+fn civitai_set_token(token: String) -> Result<(), String> {
+    if token.trim().is_empty() {
+        return Err("トークンが空です".into());
+    }
+    materials::set_token(&token)
+}
+
+#[tauri::command]
+fn civitai_clear_token() -> Result<(), String> {
+    materials::clear_token()
+}
+
+#[tauri::command]
+fn civitai_has_token() -> bool {
+    materials::token().is_some()
+}
+
+#[tauri::command]
+fn local_models(app: AppHandle) -> Result<Vec<LocalModel>, String> {
+    materials::local_models(&app)
+}
+
+#[tauri::command]
+async fn identify_model(app: AppHandle, path: String) -> Result<Option<Sidecar>, String> {
+    materials::identify(&app, path).await
+}
+
+/// ComfyUI に置かれている LoRA の一覧。
+#[tauri::command]
+async fn list_loras(base_url: String) -> Result<Vec<String>, String> {
+    ComfyClient::new(base_url, "kiln").list_loras().await.map_err(|e| e.to_string())
+}
+
+/// 判定の記録を CSV で書き出す（破綻判定を学習させるためのデータ）。書き出したファイルのパスを返す。
+#[tauri::command]
+fn export_training_data(state: State<'_, AppState>) -> Result<String, String> {
+    let dir = state.data_dir.join("exports");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path = dir.join(format!("kiln-training-{}.csv", runner::now_secs()));
+    let n = state.store.lock().unwrap().export_training_csv(&path).map_err(|e| e.to_string())?;
+    Ok(format!("{}（{n}件）", path.display()))
+}
+
 // ---- ローカル LLM ----
 
 /// 依頼文から本文の下書きを作る。焼成中は VRAM を取り合うので断る。
@@ -236,6 +303,8 @@ pub fn run() {
                 cancel: Arc::new(AtomicBool::new(false)),
                 running: AtomicBool::new(false),
                 images_dir,
+                data_dir,
+                downloads: materials::Downloads::new(),
             });
             Ok(())
         })
@@ -264,7 +333,17 @@ pub fn run() {
             llm_draft,
             llm_models,
             image_summary,
-            tagger_models
+            tagger_models,
+            civitai_search,
+            civitai_download,
+            civitai_cancel,
+            civitai_set_token,
+            civitai_clear_token,
+            civitai_has_token,
+            local_models,
+            identify_model,
+            list_loras,
+            export_training_data
         ])
         .run(tauri::generate_context!())
         .expect("Kiln の起動に失敗しました");

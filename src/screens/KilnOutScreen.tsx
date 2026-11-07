@@ -47,6 +47,7 @@ export function KilnOutScreen({ onRegenerate }: Props) {
         size: s.width && s.height ? [s.width, s.height] : [img.width, img.height],
         steps: s.steps,
         cfg: s.cfg,
+        loras: s.loras ?? [],
       });
     } catch (e) {
       setError(String(e));

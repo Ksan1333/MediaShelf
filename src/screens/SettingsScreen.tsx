@@ -36,6 +36,43 @@ export function SettingsScreen({ settings, onSaved }: Props) {
   const [models, setModels] = useState<string[]>([]);
   const [taggerModels, setTaggerModels] = useState<string[] | null>(null);
   const [taggerError, setTaggerError] = useState<string | null>(null);
+  const [hasToken, setHasToken] = useState<boolean | null>(null);
+  const [tokenInput, setTokenInput] = useState("");
+  const [tokenMessage, setTokenMessage] = useState<string | null>(null);
+  const [exported, setExported] = useState<string | null>(null);
+
+  useEffect(() => {
+    api.civitaiHasToken().then(setHasToken).catch(() => setHasToken(null));
+  }, []);
+
+  async function saveToken() {
+    try {
+      await api.civitaiSetToken(tokenInput);
+      setTokenInput("");
+      setHasToken(true);
+      setTokenMessage("保存しました");
+    } catch (e) {
+      setTokenMessage(String(e));
+    }
+  }
+
+  async function clearToken() {
+    try {
+      await api.civitaiClearToken();
+      setHasToken(false);
+      setTokenMessage("削除しました");
+    } catch (e) {
+      setTokenMessage(String(e));
+    }
+  }
+
+  async function exportTraining() {
+    try {
+      setExported(`書き出しました: ${await api.exportTrainingData()}`);
+    } catch (e) {
+      setExported(String(e));
+    }
+  }
   const [modelError, setModelError] = useState<string | null>(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -111,6 +148,50 @@ export function SettingsScreen({ settings, onSaved }: Props) {
           <p className="muted" style={{ margin: 0 }}>
             127.0.0.1 のままにしてください。ComfyUI には認証がないため、LAN に公開しない前提です。
           </p>
+          <div className="field">
+            <label htmlFor="comfy-dir">インストール先（models フォルダを含むフォルダ）</label>
+            <input id="comfy-dir" className="input" placeholder="例: D:\AI\ComfyUI" value={draft.comfy_dir} onChange={(e) => set("comfy_dir", e.target.value)} />
+          </div>
+          <label style={{ display: "flex", gap: 10, alignItems: "center", fontSize: 14 }}>
+            <input type="checkbox" checked={draft.models_by_base} onChange={(e) => set("models_by_base", e.target.checked)} style={{ width: 20, height: 20 }} />
+            ダウンロードした素材をベースモデル別のフォルダに分ける（例: loras/Illustrious）
+          </label>
+        </section>
+
+        <section className="card">
+          <h2>Civitai</h2>
+          <div className="field">
+            <label htmlFor="token">API トークン（ダウンロードに必要）</label>
+            <div style={{ display: "flex", gap: 8 }}>
+              <input
+                id="token"
+                className="input"
+                type="password"
+                autoComplete="off"
+                style={{ flex: 1 }}
+                placeholder={hasToken ? "保存済み（変更する場合のみ入力）" : "civitai.com のアカウント設定で発行したトークン"}
+                value={tokenInput}
+                onChange={(e) => setTokenInput(e.target.value)}
+              />
+              <button type="button" className="btn" onClick={saveToken} disabled={!tokenInput.trim()}>
+                保存
+              </button>
+              {hasToken && (
+                <button type="button" className="btn" onClick={clearToken}>
+                  削除
+                </button>
+              )}
+            </div>
+            <span className="muted">
+              {hasToken === null ? "" : hasToken ? "保存済み。" : "未登録。"}
+              トークンは Windows の資格情報マネージャーに保存し、設定ファイルには書きません。
+              {tokenMessage && ` ${tokenMessage}`}
+            </span>
+          </div>
+          <label style={{ display: "flex", gap: 10, alignItems: "flex-start", fontSize: 14 }}>
+            <input type="checkbox" checked={draft.allow_pickle} onChange={(e) => set("allow_pickle", e.target.checked)} style={{ width: 20, height: 20 }} />
+            .safetensors 以外（.ckpt / .pt）のダウンロードも許可する（任意のコードを実行される恐れがあるため非推奨）
+          </label>
         </section>
 
         <section className="card">
@@ -170,8 +251,15 @@ export function SettingsScreen({ settings, onSaved }: Props) {
             <NumberField id="broken" label="破綻スコアの上限（0〜1）" value={draft.gate.max_broken_score} step={0.05} min={0} max={1} onChange={(v) => setGate({ max_broken_score: v })} />
           </div>
           <p className="muted" style={{ margin: 0 }}>
-            焼成画面の「標準」はこの値を使い、「厳しめ」「ゆるめ」はここから一定量ずらします。タグ一致率と破綻スコアは、判定機能が入ってから効きます。
+            焼成画面の「標準」はこの値を使い、「厳しめ」「ゆるめ」はここから一定量ずらします。破綻スコアは、破綻判定が入ってから効きます。
           </p>
+          <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+            <button type="button" className="btn" onClick={exportTraining}>
+              判定の記録を書き出す（CSV）
+            </button>
+            <span className="muted">窯出しで直した判定は、破綻判定を学習させるデータになります。</span>
+          </div>
+          {exported && <span className="muted" style={{ overflowWrap: "anywhere" }}>{exported}</span>}
         </section>
 
         <section className="card">

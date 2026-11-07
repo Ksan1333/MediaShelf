@@ -1,0 +1,352 @@
+// 素材画面: 手持ちのモデル・LoRA の一覧と照合、Civitai での検索・ダウンロード・自動配置。
+import { useCallback, useEffect, useState } from "react";
+import {
+  api,
+  formatBytes,
+  mainFile,
+  type CivitaiModel,
+  type DownloadUpdate,
+  type FirePreset,
+  type LocalModel,
+  type SearchQuery,
+} from "../lib/api";
+
+interface Props {
+  downloads: DownloadUpdate[];
+  hasComfyDir: boolean;
+  onUse: (preset: FirePreset) => void;
+  onOpenSettings: () => void;
+}
+
+const KINDS = [
+  { value: "", label: "すべて" },
+  { value: "Checkpoint", label: "Checkpoint" },
+  { value: "LORA", label: "LoRA" },
+  { value: "TextualInversion", label: "Embedding" },
+  { value: "VAE", label: "VAE" },
+  { value: "Upscaler", label: "Upscaler" },
+];
+const BASES = ["", "Illustrious", "Pony", "SDXL 1.0", "Flux.1 D", "SD 1.5"];
+const SORTS = [
+  { value: "Most Downloaded", label: "ダウンロード数" },
+  { value: "Highest Rated", label: "評価" },
+  { value: "Newest", label: "新しい順" },
+];
+
+export function MaterialsScreen({ downloads, hasComfyDir, onUse, onOpenSettings }: Props) {
+  const [tab, setTab] = useState<"local" | "civitai">("civitai");
+  const [query, setQuery] = useState<SearchQuery>({ query: "", kind: "LORA", baseModel: "Illustrious", sort: "Most Downloaded", cursor: null, nsfw: false });
+  const [results, setResults] = useState<CivitaiModel[]>([]);
+  const [next, setNext] = useState<string | null>(null);
+  const [versionOf, setVersionOf] = useState<Record<number, number>>({});
+  const [searching, setSearching] = useState(false);
+  const [local, setLocal] = useState<LocalModel[]>([]);
+  const [identifying, setIdentifying] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function search(cursor: string | null) {
+    setSearching(true);
+    setError(null);
+    try {
+      const page = await api.civitaiSearch({ ...query, cursor });
+      setResults((cur) => (cursor ? [...cur, ...page.items] : page.items));
+      setNext(page.nextCursor);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setSearching(false);
+    }
+  }
+
+  const loadLocal = useCallback(() => {
+    api
+      .localModels()
+      .then((l) => {
+        setLocal(l);
+        setError(null);
+      })
+      .catch((e) => setError(String(e)));
+  }, []);
+
+  useEffect(() => {
+    if (tab === "local" && hasComfyDir) loadLocal();
+  }, [tab, hasComfyDir, loadLocal]);
+
+  // ダウンロードが終わったら手持ちを読み直す
+  const doneCount = downloads.filter((d) => d.state === "done").length;
+  useEffect(() => {
+    if (tab === "local" && hasComfyDir && doneCount > 0) loadLocal();
+  }, [doneCount, tab, hasComfyDir, loadLocal]);
+
+  async function download(m: CivitaiModel) {
+    const vid = versionOf[m.id] ?? m.versions[0]?.id;
+    if (vid == null) return;
+    setError(null);
+    try {
+      await api.civitaiDownload(m, vid);
+    } catch (e) {
+      setError(String(e));
+    }
+  }
+
+  async function identify(m: LocalModel) {
+    setIdentifying(m.path);
+    setError(null);
+    try {
+      const found = await api.identifyModel(m.path);
+      if (!found) setError(`「${m.name}」は Civitai で見つかりませんでした`);
+      loadLocal();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setIdentifying(null);
+    }
+  }
+
+  function use(m: LocalModel) {
+    if (m.kind === "Checkpoint") onUse({ checkpoint: m.name });
+    else if (m.kind === "LORA") onUse({ addLora: { name: m.name, triggerWords: m.sidecar?.trainedWords ?? [] } });
+  }
+
+  const set = (p: Partial<SearchQuery>) => setQuery((q) => ({ ...q, ...p }));
+  const active = downloads.filter((d) => d.state === "waiting" || d.state === "downloading");
+
+  return (
+    <>
+      <h1 className="page-title">
+        素材<small>モデル・LoRA</small>
+      </h1>
+      <div className="tabs" role="tablist" aria-label="素材の表示">
+        <button type="button" role="tab" aria-selected={tab === "local"} onClick={() => setTab("local")}>
+          手持ち {local.length > 0 ? local.length : ""}
+        </button>
+        <button type="button" role="tab" aria-selected={tab === "civitai"} onClick={() => setTab("civitai")}>
+          Civitaiで探す
+        </button>
+      </div>
+
+      {!hasComfyDir && (
+        <section className="card">
+          <h2>ComfyUI のインストール先が未設定です</h2>
+          <p className="muted" style={{ margin: 0 }}>
+            手持ちの一覧とダウンロードした素材の自動配置には、ComfyUI のフォルダ（models を含むフォルダ）の指定が必要です。
+          </p>
+          <div>
+            <button type="button" className="btn" onClick={onOpenSettings}>
+              設定を開く
+            </button>
+          </div>
+        </section>
+      )}
+      {error && <p className="error">{error}</p>}
+
+      <div className="columns">
+        <div className="col-main">
+          {tab === "civitai" ? (
+            <>
+              <form
+                className="card"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  search(null);
+                }}
+              >
+                <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end" }}>
+                  <div className="field" style={{ flex: "1 1 220px" }}>
+                    <label htmlFor="cq">キーワード</label>
+                    <input id="cq" className="input" type="search" value={query.query} onChange={(e) => set({ query: e.target.value })} />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="ck">種類</label>
+                    <select id="ck" className="select" value={query.kind} onChange={(e) => set({ kind: e.target.value })}>
+                      {KINDS.map((k) => (
+                        <option key={k.value} value={k.value}>
+                          {k.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="field">
+                    <label htmlFor="cb">ベース</label>
+                    <select id="cb" className="select" value={query.baseModel} onChange={(e) => set({ baseModel: e.target.value })}>
+                      {BASES.map((b) => (
+                        <option key={b} value={b}>
+                          {b || "すべて"}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="field">
+                    <label htmlFor="cs">並び順</label>
+                    <select id="cs" className="select" value={query.sort} onChange={(e) => set({ sort: e.target.value })}>
+                      {SORTS.map((s) => (
+                        <option key={s.value} value={s.value}>
+                          {s.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <button type="submit" className="btn primary" disabled={searching}>
+                    {searching ? "検索中…" : "検索"}
+                  </button>
+                </div>
+              </form>
+
+              <div className="tile-grid" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(230px, 1fr))" }}>
+                {results.map((m) => {
+                  const v = m.versions.find((x) => x.id === versionOf[m.id]) ?? m.versions[0];
+                  const f = v ? mainFile(v) : undefined;
+                  const safe = f ? f.format === "SafeTensor" || f.name.toLowerCase().endsWith(".safetensors") : false;
+                  return (
+                    <article key={m.id} className="card" style={{ padding: 0, overflow: "hidden", gap: 0 }}>
+                      {v?.previewUrl ? (
+                        <img src={v.previewUrl} alt="" loading="lazy" style={{ width: "100%", aspectRatio: "4 / 3", objectFit: "cover", display: "block" }} />
+                      ) : (
+                        <div style={{ aspectRatio: "4 / 3", background: "var(--panel-2)" }} aria-hidden="true" />
+                      )}
+                      <div style={{ padding: 14, display: "flex", flexDirection: "column", gap: 8 }}>
+                        <h2 style={{ fontSize: 15 }}>{m.name}</h2>
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                          <span className="chip">{m.kind}</span>
+                          {v && <span className="chip">{v.baseModel}</span>}
+                          <span className="chip" style={{ color: m.commercialOk ? "var(--good)" : "var(--warn)" }}>
+                            {m.commercialOk === null ? "商用利用は要確認" : m.commercialOk ? "商用利用可" : "商用利用不可"}
+                          </span>
+                          {!safe && f && <span className="chip" style={{ color: "var(--bad)" }}>safetensors 以外</span>}
+                        </div>
+                        <span className="muted">
+                          DL {m.downloads.toLocaleString()}
+                          {f ? `・${formatBytes(f.sizeKb * 1024)}` : ""}
+                          {m.creator ? `・${m.creator}` : ""}
+                        </span>
+                        {m.versions.length > 1 && (
+                          <select
+                            aria-label="バージョン"
+                            className="select"
+                            value={v?.id}
+                            onChange={(e) => setVersionOf((cur) => ({ ...cur, [m.id]: Number(e.target.value) }))}
+                          >
+                            {m.versions.map((x) => (
+                              <option key={x.id} value={x.id}>
+                                {x.name}（{x.baseModel}）
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                        {v && v.trainedWords.length > 0 && <span className="muted">トリガー語: {v.trainedWords.join(", ")}</span>}
+                        <button type="button" className="btn primary" onClick={() => download(m)} disabled={!hasComfyDir || !f}>
+                          ダウンロードして配置
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+              {next && (
+                <button type="button" className="btn" onClick={() => search(next)} disabled={searching}>
+                  さらに読み込む
+                </button>
+              )}
+              {results.length === 0 && !searching && <p className="muted">条件を選んで検索してください。</p>}
+            </>
+          ) : (
+            <section className="card">
+              {local.length === 0 ? (
+                <p className="muted" style={{ margin: 0 }}>
+                  {hasComfyDir ? "モデルが見つかりません。" : "ComfyUI のインストール先を設定すると表示されます。"}
+                </p>
+              ) : (
+                <div style={{ overflowX: "auto" }}>
+                  <table className="table">
+                    <thead>
+                      <tr>
+                        <th>種類</th>
+                        <th>名前</th>
+                        <th>大きさ</th>
+                        <th>Civitai の情報</th>
+                        <th></th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {local.map((m) => (
+                        <tr key={m.path}>
+                          <td>{m.kind}</td>
+                          <td style={{ overflowWrap: "anywhere" }}>{m.name}</td>
+                          <td>{formatBytes(m.size)}</td>
+                          <td>
+                            {m.sidecar ? (
+                              <span>
+                                {m.sidecar.modelName}（{m.sidecar.baseModel}）
+                                {m.sidecar.trainedWords.length > 0 && <span className="muted"> トリガー: {m.sidecar.trainedWords.join(", ")}</span>}
+                              </span>
+                            ) : (
+                              <button type="button" className="btn" style={{ minHeight: 36 }} onClick={() => identify(m)} disabled={identifying !== null}>
+                                {identifying === m.path ? "照合中…" : "照合する"}
+                              </button>
+                            )}
+                          </td>
+                          <td>
+                            {(m.kind === "Checkpoint" || m.kind === "LORA") && (
+                              <button type="button" className="btn" style={{ minHeight: 36 }} onClick={() => use(m)}>
+                                この素材で焼く
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              <p className="muted" style={{ margin: 0 }}>
+                「照合する」はファイルのハッシュを計算して Civitai で探します。大きなファイルは数十秒かかります。
+              </p>
+            </section>
+          )}
+        </div>
+
+        <aside className="col-side">
+          <section className="card" aria-label="ダウンロード">
+            <h2>ダウンロード {active.length > 0 ? `（${active.length}件 進行中）` : ""}</h2>
+            {downloads.length === 0 && <p className="muted" style={{ margin: 0 }}>まだありません。同時に2件まで進めます。</p>}
+            {downloads.map((d) => {
+              const pct = d.total ? Math.round((d.received / d.total) * 100) : 0;
+              const color = d.state === "done" ? "var(--good)" : d.state === "error" ? "var(--bad)" : "var(--accent)";
+              const label = { waiting: "順番待ち", downloading: `${pct}%`, done: "配置済み", error: "失敗", cancelled: "中止" }[d.state];
+              return (
+                <div key={d.key} style={{ display: "flex", flexDirection: "column", gap: 6, paddingTop: 10, borderTop: "1px solid var(--line)" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 14 }}>
+                    <strong style={{ overflowWrap: "anywhere" }}>{d.name}</strong>
+                    <span style={{ color, whiteSpace: "nowrap" }}>{label}</span>
+                  </div>
+                  <div
+                    role="progressbar"
+                    aria-label={`${d.name}の進捗`}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={d.state === "done" ? 100 : pct}
+                    style={{ height: 8, borderRadius: 999, background: "var(--bg)", overflow: "hidden" }}
+                  >
+                    <div style={{ width: `${d.state === "done" ? 100 : pct}%`, height: "100%", background: color }} />
+                  </div>
+                  <span className="muted" style={{ fontFamily: "ui-monospace, Consolas, monospace", overflowWrap: "anywhere" }}>
+                    {d.dest}
+                  </span>
+                  {d.message && <span style={{ fontSize: 13, color: d.state === "error" ? "var(--bad)" : "var(--sub)" }}>{d.message}</span>}
+                  {(d.state === "waiting" || d.state === "downloading") && (
+                    <button type="button" className="btn" style={{ minHeight: 36 }} onClick={() => api.civitaiCancel(d.key)}>
+                      中止
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+            <p className="muted" style={{ margin: 0 }}>
+              SHA256 を照合してから配置します。配置後は ComfyUI のモデル一覧に自動で出ます。
+            </p>
+          </section>
+        </aside>
+      </div>
+    </>
+  );
+}

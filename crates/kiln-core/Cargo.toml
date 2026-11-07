@@ -13,6 +13,7 @@ tokio.workspace = true
 reqwest.workspace = true
 png = "0.17"
 rusqlite = { version = "0.32", features = ["bundled"] }
+sha2 = "0.10"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["net", "io-util", "macros", "rt-multi-thread", "time", "sync"] }

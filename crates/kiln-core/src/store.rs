@@ -8,13 +8,15 @@ use thiserror::Error;
 pub enum StoreError {
     #[error("データベースの操作に失敗しました: {0}")]
     Sql(#[from] rusqlite::Error),
+    #[error("ファイルを書き出せませんでした: {0}")]
+    Io(#[from] std::io::Error),
 }
 
 pub type Result<T> = std::result::Result<T, StoreError>;
 
 use crate::{prompt::BaseModel, settings::Settings};
 
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMA_VERSION: i64 = 3;
 
 /// レシピ帳の1件（保存したプロンプト）。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -182,6 +184,15 @@ impl Store {
                  COMMIT;",
             )?;
         }
+        if version < 3 {
+            // 品質ゲートが最初に出した判定。手で直した結果との違いが、破綻判定の学習データになる
+            self.conn.execute_batch(
+                "BEGIN;
+                 ALTER TABLE images ADD COLUMN auto_verdict TEXT;
+                 UPDATE images SET auto_verdict = verdict;
+                 COMMIT;",
+            )?;
+        }
         self.conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         Ok(())
     }
@@ -204,8 +215,8 @@ impl Store {
 
     pub fn add_image(&self, img: &NewImage) -> Result<i64> {
         self.conn.execute(
-            "INSERT INTO images (run_id, path, verdict, reasons, seed, positive, negative, checkpoint, width, height, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            "INSERT INTO images (run_id, path, verdict, reasons, seed, positive, negative, checkpoint, width, height, created_at, auto_verdict)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?3)",
             params![
                 img.run_id,
                 img.path,
@@ -259,6 +270,34 @@ impl Store {
             })
         })?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// 判定の記録を CSV で書き出す（破綻判定を学習させるためのデータ）。書き出した件数を返す。
+    /// 列: path, auto_verdict（ゲートの判定）, verdict（最終判定）, corrected（手で直したか）, rating, reasons
+    pub fn export_training_csv(&self, out: &std::path::Path) -> Result<usize> {
+        fn esc(s: &str) -> String {
+            if s.contains([',', '"', '\n']) { format!("\"{}\"", s.replace('"', "\"\"")) } else { s.to_string() }
+        }
+        let mut stmt = self.conn.prepare(
+            "SELECT path, COALESCE(auto_verdict, verdict), verdict, rating, reasons FROM images ORDER BY id",
+        )?;
+        let rows: Vec<(String, String, String, u8, String)> =
+            stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?.collect::<std::result::Result<_, _>>()?;
+        let mut csv = String::from("path,auto_verdict,verdict,corrected,rating,reasons\n");
+        for (path, auto, fin, rating, reasons) in &rows {
+            let reasons: Vec<String> = serde_json::from_str(reasons).unwrap_or_default();
+            csv.push_str(&format!(
+                "{},{},{},{},{},{}\n",
+                esc(path),
+                auto,
+                fin,
+                if auto != fin { 1 } else { 0 },
+                rating,
+                esc(&reasons.join(" / "))
+            ));
+        }
+        std::fs::write(out, csv)?;
+        Ok(rows.len())
     }
 
     /// 1件の画像。
@@ -453,6 +492,23 @@ mod tests {
         let r = &s.list_images(ImageFilter::Fired, 10, 0).unwrap()[0];
         assert_eq!((r.rating, r.verdict.as_str()), (5, "fired"));
         assert!(!s.set_rating(999, 3).unwrap());
+    }
+
+    #[test]
+    fn exports_corrections_as_csv() {
+        let s = Store::open_in_memory().unwrap();
+        let why = vec!["破綻スコア 0.60, 上限".to_string()];
+        s.add_image(&img("a.png", "fired", &[], 1)).unwrap();
+        let b = s.add_image(&img("b,2.png", "cracked", &why, 2)).unwrap();
+        s.set_verdict(b, "fired").unwrap(); // 誤判定を訂正
+        let out = std::env::temp_dir().join(format!("kiln-train-{}.csv", std::process::id()));
+        assert_eq!(s.export_training_csv(&out).unwrap(), 2);
+        let text = std::fs::read_to_string(&out).unwrap();
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines[0], "path,auto_verdict,verdict,corrected,rating,reasons");
+        assert_eq!(lines[1], "a.png,fired,fired,0,0,");
+        assert_eq!(lines[2], "\"b,2.png\",cracked,fired,1,0,\"破綻スコア 0.60, 上限\"");
+        std::fs::remove_file(&out).ok();
     }
 
     #[test]

@@ -353,6 +353,28 @@ textarea {
   gap: 16px;
 }
 
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+  min-width: 560px;
+}
+
+.table th {
+  text-align: left;
+  color: var(--sub);
+  font-weight: 500;
+  font-size: 13px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.table td {
+  padding: 10px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: middle;
+}
+
 /* ---- タブ ---- */
 .tabs {
   display: flex;

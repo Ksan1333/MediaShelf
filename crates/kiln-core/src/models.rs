@@ -1,0 +1,183 @@
+//! ComfyUI のモデルフォルダの扱い: 種類ごとの配置先、ファイル名の無害化、手持ちの一覧、付随情報（サイドカー）。
+
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+/// Kiln が扱うモデルの種類と、ComfyUI の `models/` 以下のフォルダ名。
+pub fn folder_for(kind: &str) -> Option<&'static str> {
+    match kind.to_ascii_lowercase().as_str() {
+        "checkpoint" => Some("checkpoints"),
+        "lora" | "locon" | "dora" | "lycoris" => Some("loras"),
+        "textualinversion" | "embedding" => Some("embeddings"),
+        "vae" => Some("vae"),
+        "controlnet" => Some("controlnet"),
+        "upscaler" => Some("upscale_models"),
+        _ => None,
+    }
+}
+
+/// 手持ちの一覧で見るフォルダ（表示名, フォルダ名）。
+pub const LOCAL_FOLDERS: [(&str, &str); 6] = [
+    ("Checkpoint", "checkpoints"),
+    ("LORA", "loras"),
+    ("TextualInversion", "embeddings"),
+    ("VAE", "vae"),
+    ("Controlnet", "controlnet"),
+    ("Upscaler", "upscale_models"),
+];
+
+/// ファイル名やフォルダ名に使えない文字を置き換え、親フォルダへの移動（..）を防ぐ。
+pub fn sanitize_name(raw: &str) -> String {
+    let base = raw.rsplit(['/', '\\']).next().unwrap_or("");
+    let cleaned: String = base
+        .chars()
+        .map(|c| if c.is_control() || "<>:\"/\\|?*".contains(c) { '_' } else { c })
+        .collect();
+    let trimmed = cleaned.trim().trim_matches('.').trim();
+    if trimmed.is_empty() { "model".to_string() } else { trimmed.to_string() }
+}
+
+/// ベースモデル名をサブフォルダ名にする（例: "SDXL 1.0" → "SDXL_1.0"）。
+pub fn base_folder(base_model: &str) -> String {
+    sanitize_name(&base_model.replace(' ', "_"))
+}
+
+/// 配置先のフォルダ。種類が扱えなければ None。
+pub fn destination_dir(models_root: &Path, kind: &str, base_model: &str, by_base: bool) -> Option<PathBuf> {
+    let mut dir = models_root.join(folder_for(kind)?);
+    if by_base && !base_model.trim().is_empty() {
+        dir = dir.join(base_folder(base_model));
+    }
+    Some(dir)
+}
+
+/// ダウンロードしたモデルと一緒に保存する付随情報（`<ファイル名>.civitai.json`）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Sidecar {
+    pub model_id: u64,
+    pub version_id: u64,
+    pub model_name: String,
+    pub version_name: String,
+    pub kind: String,
+    pub base_model: String,
+    pub trained_words: Vec<String>,
+    pub sha256: String,
+    /// 例: 「商用利用可」「商用利用不可」
+    pub license: String,
+    pub url: String,
+    pub preview_url: Option<String>,
+}
+
+pub fn sidecar_path(model_file: &Path) -> PathBuf {
+    let mut name = model_file.file_name().unwrap_or_default().to_os_string();
+    name.push(".civitai.json");
+    model_file.with_file_name(name)
+}
+
+pub fn read_sidecar(model_file: &Path) -> Option<Sidecar> {
+    serde_json::from_str(&std::fs::read_to_string(sidecar_path(model_file)).ok()?).ok()
+}
+
+pub fn write_sidecar(model_file: &Path, s: &Sidecar) -> std::io::Result<()> {
+    std::fs::write(sidecar_path(model_file), serde_json::to_string_pretty(s).unwrap_or_default())
+}
+
+/// 手持ちのモデル1件。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalModel {
+    pub kind: String,
+    /// ComfyUI で指定するときの名前（種類のフォルダからの相対パス、区切りは /）
+    pub name: String,
+    pub path: String,
+    pub size: u64,
+    pub sidecar: Option<Sidecar>,
+}
+
+const MODEL_EXTS: [&str; 5] = ["safetensors", "ckpt", "pt", "pth", "bin"];
+
+/// `models_root` 以下の手持ちのモデルを種類ごとに集める（サブフォルダも含む）。
+pub fn scan_models(models_root: &Path) -> Vec<LocalModel> {
+    let mut out = Vec::new();
+    for (kind, folder) in LOCAL_FOLDERS {
+        let dir = models_root.join(folder);
+        let mut stack = vec![dir.clone()];
+        while let Some(d) = stack.pop() {
+            let Ok(entries) = std::fs::read_dir(&d) else { continue };
+            for e in entries.flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    stack.push(p);
+                    continue;
+                }
+                let ext = p.extension().and_then(|x| x.to_str()).unwrap_or("").to_ascii_lowercase();
+                if !MODEL_EXTS.contains(&ext.as_str()) {
+                    continue;
+                }
+                let rel = p.strip_prefix(&dir).unwrap_or(&p).to_string_lossy().replace('\\', "/");
+                out.push(LocalModel {
+                    kind: kind.to_string(),
+                    name: rel,
+                    path: p.display().to_string(),
+                    size: e.metadata().map(|m| m.len()).unwrap_or(0),
+                    sidecar: read_sidecar(&p),
+                });
+            }
+        }
+    }
+    out.sort_by(|a, b| (a.kind.as_str(), a.name.to_lowercase()).cmp(&(b.kind.as_str(), b.name.to_lowercase())));
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn maps_kinds_to_comfy_folders() {
+        assert_eq!(folder_for("Checkpoint"), Some("checkpoints"));
+        assert_eq!(folder_for("LORA"), Some("loras"));
+        assert_eq!(folder_for("LoCon"), Some("loras"));
+        assert_eq!(folder_for("TextualInversion"), Some("embeddings"));
+        assert_eq!(folder_for("Upscaler"), Some("upscale_models"));
+        assert_eq!(folder_for("Workflows"), None);
+    }
+
+    #[test]
+    fn sanitizes_names_and_blocks_traversal() {
+        assert_eq!(sanitize_name("../../evil.safetensors"), "evil.safetensors");
+        assert_eq!(sanitize_name("C:\\x\\a?b*.safetensors"), "a_b_.safetensors");
+        assert_eq!(sanitize_name(".."), "model");
+        assert_eq!(base_folder("SDXL 1.0"), "SDXL_1.0");
+    }
+
+    #[test]
+    fn destination_uses_base_subfolder_when_asked() {
+        let root = Path::new("/comfy/models");
+        assert_eq!(destination_dir(root, "LORA", "Illustrious", true).unwrap(), root.join("loras").join("Illustrious"));
+        assert_eq!(destination_dir(root, "Checkpoint", "Pony", false).unwrap(), root.join("checkpoints"));
+        assert_eq!(destination_dir(root, "Other", "x", true), None);
+    }
+
+    #[test]
+    fn scans_models_with_sidecars() {
+        let root = std::env::temp_dir().join(format!("kiln-models-{}", std::process::id()));
+        let lora_dir = root.join("loras").join("Illustrious");
+        std::fs::create_dir_all(&lora_dir).unwrap();
+        std::fs::create_dir_all(root.join("checkpoints")).unwrap();
+        std::fs::write(root.join("checkpoints").join("b.safetensors"), b"12345").unwrap();
+        let lora = lora_dir.join("rain.safetensors");
+        std::fs::write(&lora, b"1").unwrap();
+        std::fs::write(lora_dir.join("notes.txt"), b"x").unwrap();
+        write_sidecar(&lora, &Sidecar { trained_words: vec!["rain".into()], ..Default::default() }).unwrap();
+
+        let list = scan_models(&root);
+        assert_eq!(list.len(), 2, "モデル以外のファイルは含めない");
+        assert_eq!((list[0].kind.as_str(), list[0].name.as_str(), list[0].size), ("Checkpoint", "b.safetensors", 5));
+        assert_eq!(list[1].name, "Illustrious/rain.safetensors");
+        assert_eq!(list[1].sidecar.as_ref().unwrap().trained_words, vec!["rain"]);
+        std::fs::remove_dir_all(&root).ok();
+    }
+}

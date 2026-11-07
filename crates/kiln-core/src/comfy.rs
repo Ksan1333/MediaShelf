@@ -221,6 +221,11 @@ impl ComfyClient {
         Ok(parse_checkpoint_list(&self.get_json("/object_info/CheckpointLoaderSimple").await?))
     }
 
+    /// ComfyUI に置かれている LoRA の一覧（loras フォルダからの相対パス）。
+    pub async fn list_loras(&self) -> Result<Vec<String>, ComfyError> {
+        Ok(parse_combo_options(&self.get_json("/object_info/LoraLoader").await?, "LoraLoader", "lora_name"))
+    }
+
     /// WD14 Tagger ノードで使えるモデルの一覧。ノードが入っていなければ空。
     pub async fn tagger_models(&self) -> Result<Vec<String>, ComfyError> {
         let class = crate::workflow::TAGGER_CLASS;

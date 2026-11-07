@@ -61,6 +61,21 @@ pub struct Settings {
     pub default_target: u32,
     /// 試行の上限 = 目標枚数 × この値
     pub attempts_factor: u32,
+    /// ComfyUI のインストール先（`models` フォルダを含むフォルダ）。空なら素材の配置は使えない
+    pub comfy_dir: String,
+    /// 配置先にベースモデル別のサブフォルダ（例: loras/Illustrious）を作る
+    pub models_by_base: bool,
+    pub civitai_base: String,
+    /// .ckpt / .pt など、任意のコードを実行されうる形式のダウンロードを許可する
+    pub allow_pickle: bool,
+}
+
+impl Settings {
+    /// ComfyUI の models フォルダ。インストール先が未設定なら None。
+    pub fn models_root(&self) -> Option<std::path::PathBuf> {
+        let dir = self.comfy_dir.trim();
+        (!dir.is_empty()).then(|| std::path::Path::new(dir).join("models"))
+    }
 }
 
 impl Default for Settings {
@@ -74,6 +89,10 @@ impl Default for Settings {
             tagger: TaggerSettings::default(),
             default_target: 4,
             attempts_factor: 5,
+            comfy_dir: String::new(),
+            models_by_base: true,
+            civitai_base: "https://civitai.com".into(),
+            allow_pickle: false,
         }
     }
 }
@@ -81,7 +100,7 @@ impl Default for Settings {
 impl Settings {
     /// 保存前の確認。問題があれば利用者向けの文言を返す。
     pub fn validate(&self) -> Result<(), String> {
-        for (name, url) in [("ComfyUI", &self.comfy_url), ("LLM", &self.llm.base_url)] {
+        for (name, url) in [("ComfyUI", &self.comfy_url), ("LLM", &self.llm.base_url), ("Civitai", &self.civitai_base)] {
             if !(url.starts_with("http://") || url.starts_with("https://")) {
                 return Err(format!("{name} の接続先は http:// か https:// で始めてください"));
             }
