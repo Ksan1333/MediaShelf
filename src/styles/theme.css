@@ -374,6 +374,71 @@ textarea {
   white-space: nowrap;
 }
 
+/* 折りたためるカード（Fold） */
+.card.fold {
+  display: block;
+  padding: 0;
+}
+
+.fold > summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 0 20px;
+  list-style: none;
+  cursor: pointer;
+  border-radius: 16px;
+}
+
+.fold > summary::-webkit-details-marker {
+  display: none;
+}
+
+.fold > summary:hover .fold-title {
+  color: var(--accent);
+}
+
+.fold-title {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.fold-summary {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+  font-size: 13px;
+  color: var(--sub);
+}
+
+.fold-chevron {
+  flex: 0 0 auto;
+  margin-left: auto;
+  color: var(--sub);
+  transition: transform 0.15s ease-out;
+}
+
+.fold[open] > summary .fold-chevron {
+  transform: rotate(180deg);
+}
+
+.fold-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 0 20px 20px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fold-chevron {
+    transition: none;
+  }
+}
+
 /* 設定画面: 上に分類のタブ、中身は1列 */
 .settings-tabs {
   display: flex;

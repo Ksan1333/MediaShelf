@@ -27,6 +27,7 @@ import {
   type RunUpdate,
 } from "../lib/api";
 import { Fuse, Pot, type PotState } from "../components/kiln";
+import { Fold } from "../components/Fold";
 import { QueuePanel } from "../components/QueuePanel";
 import { RevisePanel } from "../components/RevisePanel";
 
@@ -458,14 +459,19 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
   const fired = update?.fired ?? 0;
   const rejected = (update?.cracked ?? 0) + (update?.bisque ?? 0);
 
+  const ckptLabel = checkpoint ? checkpoint.replace(/\.(safetensors|ckpt)$/i, "").split(/[\\/]/).pop() : "未選択";
+  const [w, h] = sizeOverride ?? size;
+
   return (
     <>
-      <PageHeader title="焼成" note="本文を整えて焼く" />
+      <PageHeader title="焼成" note="依頼文から本文を作って焼く" />
       <div className="columns">
         <div className="col-main">
+          {/* 1. 何を焼くか（依頼文 → 本文） */}
           <section className="card">
-            <label htmlFor="request" style={{ fontWeight: 700 }}>
-              何を焼きますか？
+            <h2>何を焼きますか？</h2>
+            <label htmlFor="request" className="visually-hidden">
+              依頼文
             </label>
             <textarea
               id="request"
@@ -477,27 +483,26 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
               disabled={running || drafting}
             />
             <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-              <button type="button" className="btn primary flame-btn" onClick={draft} disabled={running || drafting || !request.trim()}>
+              <button type="button" className="btn primary" onClick={draft} disabled={running || drafting || !request.trim()}>
                 {drafting ? "本文を考えています…" : "本文を考える（ローカルLLM）"}
               </button>
-              <span className="muted">品質タグとネガティブは、LLM ではなくルールで付けます。</span>
+              {draftNote && <span className="muted">LLM のメモ: {draftNote}</span>}
             </div>
-            {draftNote && <p className="muted" style={{ margin: 0 }}>LLM のメモ: {draftNote}</p>}
-          </section>
 
-          <section className="card">
-            <label htmlFor="body" style={{ fontWeight: 700 }}>
-              本文
-            </label>
-            <textarea
-              id="body"
-              className="textarea"
-              rows={3}
-              placeholder="上の「本文を考える」で依頼文から作るか、ここに直接書きます（例: 1girl, holding umbrella, train station, night, rain）"
-              value={body}
-              onChange={(e) => setBody(e.target.value)}
-              disabled={running}
-            />
+            <div className="field" style={{ marginTop: 4 }}>
+              <label htmlFor="body" style={{ fontWeight: 700, fontSize: 14, color: "var(--text)" }}>
+                本文（このとおりに焼きます）
+              </label>
+              <textarea
+                id="body"
+                className="textarea"
+                rows={3}
+                placeholder="上の「本文を考える」で依頼文から作るか、ここに直接書きます（例: 1girl, holding umbrella, train station, night, rain）"
+                value={body}
+                onChange={(e) => setBody(e.target.value)}
+                disabled={running}
+              />
+            </div>
             {notDrafted && (
               <p role="status" style={{ margin: 0, color: "var(--warn)", fontSize: 14 }}>
                 {body.trim()
@@ -523,7 +528,7 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
             )}
             {placeholders.wildcards.length > 0 && (
               <p className="muted" style={{ margin: 0 }}>
-                1枚ごとに選び直す: {placeholders.wildcards.map((w) => `__${w}__`).join("、")}
+                1枚ごとに選び直す: {placeholders.wildcards.map((x) => `__${x}__`).join("、")}
                 {placeholders.missing.length > 0 && (
                   <span style={{ color: "var(--warn)" }}>
                     （候補が未登録: {placeholders.missing.join("、")}。レシピ帳で登録してください）
@@ -531,27 +536,14 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
                 )}
               </p>
             )}
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-              {saveName === null ? (
-                <button type="button" className="btn" onClick={() => { setSaveName(""); setSaved(null); }} disabled={!body.trim()}>
-                  レシピ帳に保存
-                </button>
-              ) : (
-                <>
-                  <label htmlFor="save-name" className="visually-hidden">
-                    レシピの名前
-                  </label>
-                  <input id="save-name" className="input" placeholder="レシピの名前" value={saveName} onChange={(e) => setSaveName(e.target.value)} />
-                  <button type="button" className="btn primary" onClick={saveRecipe} disabled={!saveName.trim()}>
-                    保存
-                  </button>
-                  <button type="button" className="btn" onClick={() => setSaveName(null)}>
-                    やめる
-                  </button>
-                </>
-              )}
-              {saved && <span style={{ color: "var(--good)", fontSize: 14 }}>{saved}</span>}
-            </div>
+          </section>
+
+          {/* 本文を手直しする道具 */}
+          <Fold
+            id="fire.tools"
+            title="本文の道具"
+            summary={[presetNames.length > 0 ? `ネガティブ +${presetNames.length}` : "", "キャラクター・改善案・保存"].filter(Boolean).join("・")}
+          >
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
               <label htmlFor="use-character" className="muted">
                 キャラクター
@@ -599,17 +591,42 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
                 })}
               </div>
             )}
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+              {saveName === null ? (
+                <button type="button" className="btn" onClick={() => { setSaveName(""); setSaved(null); }} disabled={!body.trim()}>
+                  レシピ帳に保存
+                </button>
+              ) : (
+                <>
+                  <label htmlFor="save-name" className="visually-hidden">
+                    レシピの名前
+                  </label>
+                  <input id="save-name" className="input" style={{ flex: "1 1 180px" }} placeholder="レシピの名前" value={saveName} onChange={(e) => setSaveName(e.target.value)} />
+                  <button type="button" className="btn primary" onClick={saveRecipe} disabled={!saveName.trim()}>
+                    保存
+                  </button>
+                  <button type="button" className="btn" onClick={() => setSaveName(null)}>
+                    やめる
+                  </button>
+                </>
+              )}
+              {saved && <span style={{ color: "var(--good)", fontSize: 14 }}>{saved}</span>}
+            </div>
             <RevisePanel body={body} baseModel={baseModel} issues={issues} disabled={running} onUse={setBody} />
-          </section>
+          </Fold>
 
-          <section className="card">
-            <h2>できあがったプロンプト</h2>
+          {/* 実際に送るプロンプト */}
+          <Fold
+            id="fire.composed"
+            title="できあがったプロンプト"
+            summary={composed ? `品質タグ +${composed.added_quality.length}${composed.negative ? "・ネガティブあり" : ""}` : undefined}
+          >
+            <p className="muted" style={{ margin: 0 }}>
+              品質タグとネガティブは、LLM ではなくベースモデルごとのルールで付けます。
+            </p>
             {composed ? (
               <>
-                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-                  <span className="muted">ポジティブ</span>
-                  {composed.added_quality.length > 0 && <span className="chip accent">自動追加: 品質タグ {composed.added_quality.length}</span>}
-                </div>
+                <span className="muted">ポジティブ</span>
                 <p className="code">
                   {composed.added_quality.length > 0 && <span className="added">{composed.added_quality.join(", ")}, </span>}
                   {composed.positive.slice(composed.added_quality.length ? composed.added_quality.join(", ").length + 2 : 0)}
@@ -629,7 +646,7 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
                 Kilnアプリの中で開くと、ここに補完結果が表示されます。
               </p>
             )}
-          </section>
+          </Fold>
 
           {latest && (
             <section className="card">
@@ -640,8 +657,23 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
         </div>
 
         <div className="col-side">
+          {/* 2. 焼く（ふだん触るものだけ） */}
           <section className="card">
-            <h2>設定</h2>
+            <h2>焼く</h2>
+            <div className="field">
+              <label htmlFor="ckpt">モデル</label>
+              {checkpoints.length > 0 ? (
+                <select id="ckpt" className="select" value={checkpoint} onChange={(e) => setCheckpoint(e.target.value)} disabled={running}>
+                  {checkpoints.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input id="ckpt" className="input" value={checkpoint} placeholder="例: anime-xl-v3.safetensors" onChange={(e) => setCheckpoint(e.target.value)} disabled={running} />
+              )}
+            </div>
             <div className="grid-2">
               <div className="field">
                 <label htmlFor="base">ベースモデル</label>
@@ -681,97 +713,164 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
                   ))}
                 </select>
               </div>
+              <div className="field">
+                <label htmlFor="target">焼き上がりの枚数</label>
+                <input
+                  id="target"
+                  className="input"
+                  type="number"
+                  min={1}
+                  max={500}
+                  value={target}
+                  onChange={(e) => {
+                    const n = Math.max(1, Number(e.target.value));
+                    setTarget(n);
+                    setMaxAttempts(n * 5);
+                  }}
+                  disabled={running}
+                />
+              </div>
             </div>
             <div className="field">
-              <label htmlFor="workflow">ワークフロー</label>
-              <select
-                id="workflow"
-                className="select"
-                value={workflowId ?? ""}
-                onFocus={reloadWorkflows}
-                onChange={(e) => setWorkflowId(e.target.value ? Number(e.target.value) : null)}
-                disabled={running}
-              >
-                <option value="">標準（txt2img）</option>
-                {workflows.map((w) => (
-                  <option key={w.id} value={w.id}>
-                    {w.name}
-                  </option>
+              <span style={{ fontSize: 13, color: "var(--sub)" }}>品質ゲート（破綻や指示どおりでない画像を除く厳しさ）</span>
+              <div role="group" aria-label="品質ゲートの厳しさ" className="segmented">
+                {GATES.map((g) => (
+                  <button key={g.value} type="button" aria-pressed={gate === g.value} onClick={() => setGate(g.value)} disabled={running}>
+                    {g.label}
+                  </button>
                 ))}
-              </select>
-              {workflow?.notes.map((n) => (
-                <span key={n} className="muted">
-                  {n}
-                </span>
-              ))}
-              {workflows.length === 0 && <span className="muted">自作のワークフローは設定画面で読み込めます。</span>}
+              </div>
             </div>
-            <div className="field">
-              <label htmlFor="ckpt">モデル</label>
-              {checkpoints.length > 0 ? (
-                <select id="ckpt" className="select" value={checkpoint} onChange={(e) => setCheckpoint(e.target.value)} disabled={running}>
-                  {checkpoints.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
+            {warnings.length > 0 && (
+              <div role="status" aria-label="焼成前のチェック" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                {warnings.map((x) => (
+                  <p key={x.message} style={{ margin: 0, fontSize: 13, lineHeight: 1.6, color: x.level === "warn" ? "var(--warn)" : "var(--sub)" }}>
+                    {x.level === "warn" ? "注意: " : "参考: "}
+                    {x.message}
+                  </p>
+                ))}
+              </div>
+            )}
+            {running ? (
+              <button type="button" className="btn big" onClick={() => api.cancelRun(baseUrl)}>
+                火を止める（中止）
+              </button>
+            ) : (
+              <>
+                <button type="button" className="btn primary big flame-btn" onClick={start} disabled={!composed || !connected || !body.trim()}>
+                  火を入れる（生成開始）
+                </button>
+                <button type="button" className="btn" onClick={tryOut} disabled={!composed || !body.trim()}>
+                  この設定で試し焼き（X/Y 比較）
+                </button>
+              </>
+            )}
+            {!connected && <span className="muted">ComfyUI に接続すると焼成できます。</span>}
+            {!body.trim() && connected && !running && <span className="muted">本文を入れると焼けます。</span>}
+            {error && (
+              <p className="error" role="alert">
+                {error}
+              </p>
+            )}
+          </section>
+
+          {/* 進み具合 */}
+          <section className="card">
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
+              <h2>{update ? PHASE_TEXT[update.phase] : "窯の中"}</h2>
+              {update && (
+                <span style={{ fontSize: 22, fontWeight: 700 }}>
+                  {fired} <span className="muted">/ {update.target}枚</span>
+                </span>
+              )}
+            </div>
+            {update && <Fuse value={fired} max={update.target} label="焼き上がりの枚数（導火線）" />}
+            {(pots.length > 0 || running) && (
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 6, minHeight: 34 }}>
+                {pots.map((s, i) => (
+                  <Pot key={i} state={s} />
+                ))}
+                {running && update?.phase === "firing" && <Pot state="firing" />}
+              </div>
+            )}
+            <p className="muted" style={{ margin: 0 }}>
+              {update
+                ? `試行 ${fired + rejected} / 上限 ${update.maxAttempts}・棄却 ${rejected}（${VERDICT_LABEL.cracked} ${update.cracked}、${VERDICT_LABEL.bisque} ${update.bisque}）`
+                : "まだ何も焼いていません。"}
+            </p>
+            {update?.phase === "paused" && update.message && <p className="muted" style={{ margin: 0, color: "var(--warn)" }}>{update.message}</p>}
+            {notice && <p className="muted" style={{ margin: 0, color: "var(--warn)" }}>{notice}</p>}
+          </section>
+
+          {/* ここから下は、必要なときだけ開く */}
+          <Fold id="fire.lora" title="LoRA" summary={loras.length > 0 ? `${loras.length} 個` : "なし"}>
+            {loras.map((l, i) => (
+              <div key={l.name} style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                <span style={{ flex: 1, fontSize: 14, overflowWrap: "anywhere" }}>{l.name}</span>
+                <label htmlFor={`lora-w-${i}`} className="visually-hidden">
+                  {l.name} の強さ
+                </label>
+                <input
+                  id={`lora-w-${i}`}
+                  className="input"
+                  type="number"
+                  step={0.05}
+                  min={-2}
+                  max={2}
+                  value={l.strength}
+                  style={{ width: 84 }}
+                  onChange={(e) => setLoras((cur) => cur.map((x, j) => (j === i ? { ...x, strength: Number(e.target.value) } : x)))}
+                  disabled={running}
+                />
+                <button type="button" className="btn" style={{ minHeight: 40 }} aria-label={`${l.name} を外す`} onClick={() => setLoras((cur) => cur.filter((_, j) => j !== i))} disabled={running}>
+                  外す
+                </button>
+              </div>
+            ))}
+            <div style={{ display: "flex", gap: 8 }}>
+              <label htmlFor="lora-add" className="visually-hidden">
+                足す LoRA
+              </label>
+              {availableLoras.length > 0 ? (
+                <select id="lora-add" className="select" style={{ flex: 1, minWidth: 0 }} value={loraToAdd} onChange={(e) => setLoraToAdd(e.target.value)} disabled={running}>
+                  <option value="">選んでください</option>
+                  {availableLoras.filter((n) => !loras.some((l) => l.name === n)).map((n) => (
+                    <option key={n} value={n}>
+                      {n}
                     </option>
                   ))}
                 </select>
               ) : (
-                <input id="ckpt" className="input" value={checkpoint} placeholder="例: anime-xl-v3.safetensors" onChange={(e) => setCheckpoint(e.target.value)} disabled={running} />
+                <input id="lora-add" className="input" style={{ flex: 1, minWidth: 0 }} placeholder="LoRA のファイル名" value={loraToAdd} onChange={(e) => setLoraToAdd(e.target.value)} disabled={running} />
               )}
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  addLora(loraToAdd.trim());
+                  setLoraToAdd("");
+                }}
+                disabled={running || !loraToAdd.trim()}
+              >
+                追加
+              </button>
             </div>
-            <div className="field">
-              <label htmlFor="lora-add">LoRA</label>
-              {loras.map((l, i) => (
-                <div key={l.name} style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                  <span style={{ flex: 1, fontSize: 14, overflowWrap: "anywhere" }}>{l.name}</span>
-                  <label htmlFor={`lora-w-${i}`} className="visually-hidden">
-                    {l.name} の強さ
-                  </label>
-                  <input
-                    id={`lora-w-${i}`}
-                    className="input"
-                    type="number"
-                    step={0.05}
-                    min={-2}
-                    max={2}
-                    value={l.strength}
-                    style={{ width: 84 }}
-                    onChange={(e) => setLoras((cur) => cur.map((x, j) => (j === i ? { ...x, strength: Number(e.target.value) } : x)))}
-                    disabled={running}
-                  />
-                  <button type="button" className="btn" style={{ minHeight: 40 }} aria-label={`${l.name} を外す`} onClick={() => setLoras((cur) => cur.filter((_, j) => j !== i))} disabled={running}>
-                    外す
-                  </button>
-                </div>
-              ))}
-              <div style={{ display: "flex", gap: 8 }}>
-                {availableLoras.length > 0 ? (
-                  <select id="lora-add" className="select" style={{ flex: 1, minWidth: 0 }} value={loraToAdd} onChange={(e) => setLoraToAdd(e.target.value)} disabled={running}>
-                    <option value="">選んでください</option>
-                    {availableLoras.filter((n) => !loras.some((l) => l.name === n)).map((n) => (
-                      <option key={n} value={n}>
-                        {n}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <input id="lora-add" className="input" style={{ flex: 1 }} placeholder="LoRA のファイル名" value={loraToAdd} onChange={(e) => setLoraToAdd(e.target.value)} disabled={running} />
-                )}
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => {
-                    addLora(loraToAdd.trim());
-                    setLoraToAdd("");
-                  }}
-                  disabled={running || !loraToAdd.trim()}
-                >
-                  追加
-                </button>
-              </div>
-              <span className="muted">付随情報にトリガー語があれば、本文に自動で足します。</span>
+            <span className="muted">付随情報にトリガー語があれば、本文に自動で足します。</span>
+          </Fold>
+
+          <Fold id="fire.detail" title="詳しい設定" summary={`${steps} ステップ・CFG ${cfg}・${w}×${h}${fixedSeed !== null ? "・シード固定" : ""}`}>
+            <div>
+              <button type="button" className="btn" onClick={autoSet} disabled={running}>
+                {ckptLabel} に合わせて自動で設定
+              </button>
             </div>
+            {autoReasons.length > 0 && (
+              <ul className="muted" style={{ margin: 0, paddingLeft: 20, fontSize: 13 }}>
+                {autoReasons.map((r) => (
+                  <li key={r}>{r}</li>
+                ))}
+              </ul>
+            )}
             <div className="grid-2">
               <div className="field">
                 <label htmlFor="steps">ステップ数</label>
@@ -802,24 +901,8 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
                 </select>
               </div>
             </div>
-            <div style={{ display: "grid", gap: 6 }}>
-              <div>
-                <button type="button" className="btn" onClick={autoSet} disabled={running}>
-                  モデルに合わせて自動で設定
-                </button>
-              </div>
-              {autoReasons.length > 0 && (
-                <ul className="muted" style={{ margin: 0, paddingLeft: 20, fontSize: 13 }}>
-                  {autoReasons.map((r) => (
-                    <li key={r}>{r}</li>
-                  ))}
-                </ul>
-              )}
-            </div>
             <p className="muted" style={{ margin: 0 }}>
-              {sizeOverride
-                ? `解像度 ${sizeOverride[0]} × ${sizeOverride[1]}（元の画像と同じ）`
-                : `解像度 ${size[0]} × ${size[1]}（ベースモデルと構図から自動）`}
+              {sizeOverride ? `解像度 ${w} × ${h}（元の画像と同じ）` : `解像度 ${w} × ${h}（ベースモデルと構図から自動）`}
             </p>
             {fixedSeed !== null && (
               <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
@@ -829,77 +912,50 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
                 </button>
               </div>
             )}
-          </section>
-
-          <section className="card">
-            <h2>目標枚数</h2>
-            <div className="grid-2">
-              <div className="field">
-                <label htmlFor="target">焼き上がりの枚数</label>
-                <input
-                  id="target"
-                  className="input"
-                  type="number"
-                  min={1}
-                  max={500}
-                  value={target}
-                  onChange={(e) => {
-                    const n = Math.max(1, Number(e.target.value));
-                    setTarget(n);
-                    setMaxAttempts(n * 5);
-                  }}
-                  disabled={running}
-                />
-              </div>
-              <div className="field">
-                <label htmlFor="max">試行の上限</label>
-                <input id="max" className="input" type="number" min={target} value={maxAttempts} onChange={(e) => setMaxAttempts(Number(e.target.value))} disabled={running} />
-              </div>
-            </div>
             <div className="field">
-              <span style={{ fontSize: 13, color: "var(--sub)" }}>品質ゲート</span>
-              <div role="group" aria-label="品質ゲートの厳しさ" className="segmented">
-                {GATES.map((g) => (
-                  <button key={g.value} type="button" aria-pressed={gate === g.value} onClick={() => setGate(g.value)} disabled={running}>
-                    {g.label}
-                  </button>
+              <label htmlFor="workflow">ワークフロー</label>
+              <select
+                id="workflow"
+                className="select"
+                value={workflowId ?? ""}
+                onFocus={reloadWorkflows}
+                onChange={(e) => setWorkflowId(e.target.value ? Number(e.target.value) : null)}
+                disabled={running}
+              >
+                <option value="">標準（txt2img）</option>
+                {workflows.map((x) => (
+                  <option key={x.id} value={x.id}>
+                    {x.name}
+                  </option>
                 ))}
-              </div>
-              <span className="muted">
-                真っ黒・単色はひび割れ、指示したタグが出ていなければ素焼きにします（タグ判定には ComfyUI の WD14 Tagger ノードが必要）。
-              </span>
+              </select>
+              {workflow?.notes.map((n) => (
+                <span key={n} className="muted">
+                  {n}
+                </span>
+              ))}
+              {workflows.length === 0 && <span className="muted">自作のワークフローは設定画面で読み込めます。</span>}
+            </div>
+          </Fold>
+
+          <Fold id="fire.judge" title="判定" summary={`上限 ${maxAttempts} 回${keyTags.trim() ? "・必須タグあり" : ""}`}>
+            <div className="field">
+              <label htmlFor="max">試行の上限（ここまで焼いてもそろわなければ止める）</label>
+              <input id="max" className="input" type="number" min={target} value={maxAttempts} onChange={(e) => setMaxAttempts(Number(e.target.value))} disabled={running} />
             </div>
             <div className="field">
               <label htmlFor="keytags">外れたら素焼きにするタグ（カンマ区切り）</label>
               <input id="keytags" className="input" placeholder="例: umbrella, silver hair" value={keyTags} onChange={(e) => setKeyTags(e.target.value)} disabled={running} />
             </div>
-            {warnings.length > 0 && (
-              <div role="status" aria-label="焼成前のチェック" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                {warnings.map((w) => (
-                  <p key={w.message} style={{ margin: 0, fontSize: 13, lineHeight: 1.6, color: w.level === "warn" ? "var(--warn)" : "var(--sub)" }}>
-                    {w.level === "warn" ? "注意: " : "参考: "}
-                    {w.message}
-                  </p>
-                ))}
-              </div>
-            )}
-            {running ? (
-              <button type="button" className="btn big" onClick={() => api.cancelRun(baseUrl)}>
-                火を止める（中止）
-              </button>
-            ) : (
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                <button type="button" className="btn primary big flame-btn" onClick={start} disabled={!composed || !connected || !body.trim()}>
-                  火を入れる（生成開始）
-                </button>
-                <button type="button" className="btn big" onClick={tryOut} disabled={!composed || !body.trim()}>
-                  この設定で試し焼き
-                </button>
-              </div>
-            )}
+            <span className="muted">
+              真っ黒・単色はひび割れ、指示したタグが出ていなければ素焼きにします（タグ判定には ComfyUI の WD14 Tagger ノードが必要）。
+            </span>
+          </Fold>
+
+          <Fold id="fire.queue" title="予約（キュー）" summary={queued ? "予約あり" : "あとで焼く"}>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}>
               <div className="field" style={{ flex: 1, minWidth: 180 }}>
-                <label htmlFor="queue-at">予約の開始時刻（空なら順番が来しだい）</label>
+                <label htmlFor="queue-at">開始時刻（空なら順番が来しだい）</label>
                 <input id="queue-at" className="input" type="datetime-local" value={queueAt} onChange={(e) => setQueueAt(e.target.value)} />
               </div>
               <button type="button" className="btn" onClick={enqueue} disabled={!composed || !body.trim()}>
@@ -907,38 +963,7 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
               </button>
             </div>
             {queued && <span className="muted">{queued}</span>}
-            {!connected && <span className="muted">ComfyUI に接続すると焼成できます。</span>}
-            {error && (
-              <p className="error" role="alert">
-                {error}
-              </p>
-            )}
-          </section>
-
-          <section className="card">
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
-              <h2>{update ? PHASE_TEXT[update.phase] : "窯の中"}</h2>
-              {update && (
-                <span style={{ fontSize: 22, fontWeight: 700 }}>
-                  {fired} <span className="muted">/ {update.target}枚</span>
-                </span>
-              )}
-            </div>
-            {update && <Fuse value={fired} max={update.target} label="焼き上がりの枚数（導火線）" />}
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 6, minHeight: 34 }}>
-              {pots.map((s, i) => (
-                <Pot key={i} state={s} />
-              ))}
-              {running && update?.phase === "firing" && <Pot state="firing" />}
-            </div>
-            <p className="muted" style={{ margin: 0 }}>
-              {update
-                ? `試行 ${fired + rejected} / 上限 ${update.maxAttempts}・棄却 ${rejected}（${VERDICT_LABEL.cracked} ${update.cracked}、${VERDICT_LABEL.bisque} ${update.bisque}）`
-                : "まだ何も焼いていません。"}
-            </p>
-            {update?.phase === "paused" && update.message && <p className="muted" style={{ margin: 0, color: "var(--warn)" }}>{update.message}</p>}
-            {notice && <p className="muted" style={{ margin: 0, color: "var(--warn)" }}>{notice}</p>}
-          </section>
+          </Fold>
           <QueuePanel refreshKey={queueKey} />
         </div>
       </div>
