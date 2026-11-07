@@ -56,6 +56,22 @@ export interface RunRequest {
   workflowId: number | null;
 }
 
+export interface DiskBucket {
+  files: number;
+  bytes: number;
+}
+
+export interface DiskUsage {
+  fired: DiskBucket;
+  rejected: DiskBucket;
+  upscaled: DiskBucket;
+  tryout: DiskBucket;
+  exports: DiskBucket;
+  backups: DiskBucket;
+  imagesTotal: DiskBucket;
+  imagesDir: string;
+}
+
 export interface QueueItem {
   id: number;
   label: string;
@@ -124,7 +140,26 @@ export interface Settings {
   launch: LaunchConfig;
   vision_model: string;
   backup_dir: string;
+  negative_presets: NegativePreset[];
 }
+
+export interface NegativePreset {
+  name: string;
+  tags: string;
+}
+
+export interface Character {
+  id: number;
+  name: string;
+  baseModel: BaseModel;
+  tags: string;
+  loras: LoraSpec[];
+  checkpoint: string | null;
+  note: string;
+  updatedAt: number;
+}
+
+export type CharacterInput = Omit<Character, "id" | "updatedAt">;
 
 export interface BackupManifest {
   app: string;
@@ -419,7 +454,12 @@ function call<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
 export const api = {
   comfyStatus: (baseUrl: string) => call<SystemStats>("comfy_status", { baseUrl }),
   listCheckpoints: (baseUrl: string) => call<string[]>("list_checkpoints", { baseUrl }),
-  composePrompt: (body: string, baseModel: BaseModel) => call<Composed>("compose_prompt", { body, baseModel }),
+  composePrompt: (body: string, baseModel: BaseModel, extraNegative: string[] = []) =>
+    call<Composed>("compose_prompt", { body, baseModel, extraNegative }),
+  listCharacters: () => call<Character[]>("list_characters"),
+  saveCharacter: (id: number | null, character: CharacterInput) => call<number>("save_character", { id, character }),
+  deleteCharacter: (id: number) => call<boolean>("delete_character", { id }),
+  prependTags: (body: string, tags: string) => call<string>("prepend_tags", { body, tags }),
   recommendedSize: (baseModel: BaseModel, orientation: Orientation) =>
     call<[number, number]>("recommended_size", { baseModel, orientation }),
   startRun: (req: RunRequest) => call<number>("start_run", { req }),
@@ -483,6 +523,9 @@ export const api = {
   moveQueued: (id: number, up: boolean) => call<boolean>("move_queued", { id, up }),
   clearFinishedQueue: () => call<number>("clear_finished_queue"),
   setQueuePaused: (paused: boolean) => call<void>("set_queue_paused", { paused }),
+  diskUsage: () => call<DiskUsage>("disk_usage"),
+  cleanRejected: (days: number, apply: boolean) =>
+    call<{ images: number; files: number; bytes: number; failed: string[] }>("clean_rejected", { days, apply }),
   importWorkflow: (name: string, json: string) => call<WorkflowInfo>("import_workflow", { name, json }),
   listWorkflows: () => call<WorkflowInfo[]>("list_workflows"),
   deleteWorkflow: (id: number) => call<boolean>("delete_workflow", { id }),
@@ -514,6 +557,13 @@ export const DEFAULT_SETTINGS: Settings = {
   launch: { command: "", args: "", workdir: "", auto_start: false, stop_on_exit: true },
   vision_model: "",
   backup_dir: "",
+  // kiln-core の default_negative_presets と同じ
+  negative_presets: [
+    { name: "文字・透かしを避ける", tags: "text, watermark, signature, logo, username, artist name" },
+    { name: "手と体の破綻を強めに避ける", tags: "bad hands, extra fingers, missing fingers, fused fingers, bad anatomy, extra limbs, deformed" },
+    { name: "写実寄りを避ける", tags: "photorealistic, realistic, photo, 3d" },
+    { name: "イラスト寄りを避ける", tags: "anime, cartoon, illustration, drawing, painting" },
+  ],
 };
 
 /** フォルダ名に使う、今の日時（例: 20261107-143000）。 */
@@ -587,6 +637,8 @@ export interface FirePreset {
   recipeId?: number;
   /** 指定すると LoRA をこの内容に置き換える（再生成用） */
   loras?: LoraSpec[];
+  /** キャラクターシートを使う（見た目のタグを本文の先頭に、LoRA を足す） */
+  character?: Character;
   /** LoRA を1つ足す（素材画面から）。トリガー語は本文に足す */
   addLora?: { name: string; triggerWords: string[] };
 }

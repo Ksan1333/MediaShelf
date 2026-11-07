@@ -1,6 +1,7 @@
 // 設定画面: 接続先（ComfyUI・LLM）、表示、焼成の既定値、品質ゲート、窯の温度のしきい値。
 import { useEffect, useState } from "react";
 import { BackupPanel } from "../components/BackupPanel";
+import { DiskPanel } from "../components/DiskPanel";
 import { ComfyProcessPanel } from "../components/ComfyProcessPanel";
 import { api, applyTheme, thermalDefaults, type CrackStatus, type WorkflowInfo, type LlmProvider, type Settings, type Theme, type ThermalConfig } from "../lib/api";
 
@@ -459,6 +460,46 @@ export function SettingsScreen({ settings, onSaved }: Props) {
         </section>
 
         <section className="card">
+          <h2>ネガティブのプリセット</h2>
+          <p className="muted" style={{ margin: 0 }}>
+            焼成画面で選ぶと、ベースモデルの既定のネガティブに足します。本文に入っているタグは、矛盾しないよう自動で外します。
+          </p>
+          {draft.negative_presets.map((p, i) => (
+            <div key={i} style={{ display: "grid", gap: 6, borderTop: i ? "1px solid var(--line)" : undefined, paddingTop: i ? 10 : 0 }}>
+              <div style={{ display: "flex", gap: 8 }}>
+                <label htmlFor={`np-name-${i}`} className="visually-hidden">
+                  プリセットの名前
+                </label>
+                <input
+                  id={`np-name-${i}`}
+                  className="input"
+                  value={p.name}
+                  onChange={(e) => set("negative_presets", draft.negative_presets.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))}
+                />
+                <button type="button" className="btn" onClick={() => set("negative_presets", draft.negative_presets.filter((_, j) => j !== i))}>
+                  消す
+                </button>
+              </div>
+              <label htmlFor={`np-tags-${i}`} className="visually-hidden">
+                タグ
+              </label>
+              <textarea
+                id={`np-tags-${i}`}
+                className="textarea"
+                rows={2}
+                value={p.tags}
+                onChange={(e) => set("negative_presets", draft.negative_presets.map((x, j) => (j === i ? { ...x, tags: e.target.value } : x)))}
+              />
+            </div>
+          ))}
+          <div>
+            <button type="button" className="btn" onClick={() => set("negative_presets", [...draft.negative_presets, { name: "新しいプリセット", tags: "" }])}>
+              プリセットを足す
+            </button>
+          </div>
+        </section>
+
+        <section className="card">
           <h2>ワークフロー</h2>
           <p className="muted" style={{ margin: 0 }}>
             ComfyUI で組んだワークフローを、メニューの「Export (API)」で JSON に保存して読み込みます。本文・シード・ステップ数などは、Kiln
@@ -538,6 +579,11 @@ export function SettingsScreen({ settings, onSaved }: Props) {
             <input id="ex-dir" className="input" placeholder={defaultExportDir || "空ならアプリのデータフォルダの exports"} value={draft.export_dir} onChange={(e) => set("export_dir", e.target.value)} />
           </div>
           <span className="muted">形式や大きさは、窯出しの「まとめて書き出す」で選びます。</span>
+        </section>
+
+        <section className="card">
+          <h2>ディスク</h2>
+          <DiskPanel />
         </section>
 
         <section className="card">

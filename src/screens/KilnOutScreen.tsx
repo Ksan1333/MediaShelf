@@ -32,6 +32,9 @@ interface Props {
 
 type Tab = ImageFilter | "trends";
 
+/** 一度に読み込む枚数 */
+const PAGE = 120;
+
 const TABS: { value: Tab; label: (c: Counts) => string }[] = [
   { value: "fired", label: (c) => `焼き上がり ${c.fired}` },
   { value: "rejected", label: (c) => `ひび割れ・素焼き ${c.cracked + c.bisque}` },
@@ -181,10 +184,23 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
 
   useEffect(() => setExportOptions(settings.export), [settings.export]);
 
+  const [hasMore, setHasMore] = useState(false);
+  const [shown, setShown] = useState(PAGE);
+
+  // タブを変えたら最初のページから
+  useEffect(() => setShown(PAGE), [tab]);
+
   const reload = useCallback(() => {
-    if (tab !== "trends") api.listImages(tab).then(setImages).catch((e) => setError(String(e)));
+    if (tab !== "trends")
+      api
+        .listImages(tab, shown + 1)
+        .then((list) => {
+          setHasMore(list.length > shown);
+          setImages(list.slice(0, shown));
+        })
+        .catch((e) => setError(String(e)));
     api.imageCounts().then(setCounts).catch(() => {});
-  }, [tab]);
+  }, [tab, shown]);
 
   useEffect(reload, [reload]);
   // 焼成中に新しい画像が出たら一覧を更新する
@@ -375,6 +391,13 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
                     <span className={`badge ${img.verdict}`}>{VERDICT_LABEL[img.verdict]}</span>
                   </button>
                 ))}
+              </div>
+            )}
+            {hasMore && (
+              <div style={{ display: "flex", justifyContent: "center" }}>
+                <button type="button" className="btn" onClick={() => setShown((n) => n + PAGE)}>
+                  さらに {PAGE} 枚読み込む（{images.length} 枚表示中）
+                </button>
               </div>
             )}
           </div>

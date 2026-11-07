@@ -83,6 +83,29 @@ impl BaseModel {
     }
 }
 
+/// `tags` のうち本文にまだないものを、本文の先頭に足す（キャラクターシートを使うとき）。
+/// 本文がタグでなく文章（Flux など）でも、先頭に足すだけなので壊れない。
+pub fn prepend_tags(body: &str, tags: &str) -> String {
+    let present: Vec<String> = split_tags(body);
+    let mut add: Vec<String> = Vec::new();
+    for t in tags
+        .split([',', '\n'])
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+    {
+        let n = normalize_tag(t);
+        if !present.contains(&n) && !add.iter().any(|a| normalize_tag(a) == n) {
+            add.push(t.to_string());
+        }
+    }
+    let body = body.trim().trim_matches(',').trim();
+    match (add.is_empty(), body.is_empty()) {
+        (true, _) => body.to_string(),
+        (false, true) => add.join(", "),
+        (false, false) => format!("{}, {}", add.join(", "), body),
+    }
+}
+
 /// タグを比較用の形にそろえる（小文字、アンダースコアを空白に、重み表記を外す）。
 pub fn normalize_tag(raw: &str) -> String {
     let mut t = raw.trim();
@@ -161,6 +184,20 @@ pub fn compose(body: &str, base: BaseModel, extra_negative: &[&str]) -> Composed
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn prepends_only_missing_character_tags() {
+        use super::prepend_tags;
+        assert_eq!(
+            prepend_tags(
+                "1girl, rain, Silver_Hair",
+                "1girl, silver hair, red eyes, red eyes"
+            ),
+            "red eyes, 1girl, rain, Silver_Hair"
+        );
+        assert_eq!(prepend_tags("", "1girl, red eyes"), "1girl, red eyes");
+        assert_eq!(prepend_tags("1girl, rain", " , "), "1girl, rain");
+    }
+
     use super::*;
 
     #[test]

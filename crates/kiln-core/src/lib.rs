@@ -20,6 +20,7 @@ pub mod check;
 pub mod civitai;
 pub mod comfy;
 pub mod crack;
+pub mod disk;
 pub mod export;
 pub mod gate;
 pub mod launch;

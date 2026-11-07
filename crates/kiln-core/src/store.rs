@@ -16,7 +16,7 @@ pub type Result<T> = std::result::Result<T, StoreError>;
 
 use crate::{prompt::BaseModel, settings::Settings};
 
-const SCHEMA_VERSION: i64 = 8;
+const SCHEMA_VERSION: i64 = 9;
 
 /// レシピ帳の1件（保存したプロンプト）。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -117,6 +117,36 @@ pub struct NewImage<'a> {
     pub scheduler: Option<&'a str>,
     /// 使った LoRA の名前
     pub loras: &'a [String],
+}
+
+/// キャラクターシート: 同じキャラクターを焼くときに毎回使う見た目のタグと LoRA。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Character {
+    pub id: i64,
+    pub name: String,
+    pub base_model: BaseModel,
+    /// 見た目のタグ（髪・目・服など）。本文の先頭に足す
+    pub tags: String,
+    pub loras: Vec<crate::workflow::LoraSpec>,
+    /// 決まったモデルがあれば
+    pub checkpoint: Option<String>,
+    pub note: String,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CharacterInput {
+    pub name: String,
+    pub base_model: BaseModel,
+    pub tags: String,
+    #[serde(default)]
+    pub loras: Vec<crate::workflow::LoraSpec>,
+    #[serde(default)]
+    pub checkpoint: Option<String>,
+    #[serde(default)]
+    pub note: String,
 }
 
 /// 焼成キューの1件。
@@ -307,6 +337,24 @@ impl Store {
             self.conn
                 .execute_batch("ALTER TABLE images ADD COLUMN review TEXT;")?;
         }
+        if version < 9 {
+            // ファイルを消した画像（記録は破綻判定の学習と傾向分析のために残す）と、キャラクターシート
+            self.conn.execute_batch(
+                "BEGIN;
+                 ALTER TABLE images ADD COLUMN file_deleted INTEGER NOT NULL DEFAULT 0;
+                 CREATE TABLE characters (
+                   id INTEGER PRIMARY KEY,
+                   name TEXT NOT NULL,
+                   base_model TEXT NOT NULL,
+                   tags TEXT NOT NULL,
+                   loras TEXT NOT NULL DEFAULT '[]',
+                   checkpoint TEXT,
+                   note TEXT NOT NULL DEFAULT '',
+                   updated_at INTEGER NOT NULL
+                 );
+                 COMMIT;",
+            )?;
+        }
         if version < 8 {
             // 焼成キュー（予約焼成を含む）。request は焼成の依頼（JSON）をそのまま持つ
             self.conn.execute_batch(
@@ -386,9 +434,11 @@ impl Store {
         offset: u32,
     ) -> Result<Vec<ImageRecord>> {
         let cond = match filter {
-            ImageFilter::All => "?3 = ?3",
-            ImageFilter::Fired => "verdict = 'fired' AND ?3 = ?3",
-            ImageFilter::Rejected => "verdict IN ('cracked', 'bisque') AND ?3 = ?3",
+            ImageFilter::All => "file_deleted = 0 AND ?3 = ?3",
+            ImageFilter::Fired => "file_deleted = 0 AND verdict = 'fired' AND ?3 = ?3",
+            ImageFilter::Rejected => {
+                "file_deleted = 0 AND verdict IN ('cracked', 'bisque') AND ?3 = ?3"
+            }
         };
         self.list_images_where(cond, 0, limit, offset)
     }
@@ -490,11 +540,11 @@ impl Store {
 
     pub fn counts(&self) -> Result<Counts> {
         let count = |v: &str| -> Result<u32> {
-            Ok(self
-                .conn
-                .query_row("SELECT COUNT(*) FROM images WHERE verdict = ?1", [v], |r| {
-                    r.get(0)
-                })?)
+            Ok(self.conn.query_row(
+                "SELECT COUNT(*) FROM images WHERE verdict = ?1 AND file_deleted = 0",
+                [v],
+                |r| r.get(0),
+            )?)
         };
         Ok(Counts {
             fired: count("fired")?,
@@ -737,6 +787,97 @@ impl Store {
             .conn
             .execute("DELETE FROM workflows WHERE id = ?1", [id])?
             == 1)
+    }
+
+    // ---- キャラクターシート ----
+
+    /// 新規作成（id が None）または更新。保存した id を返す。
+    pub fn save_character(&self, id: Option<i64>, c: &CharacterInput, now: i64) -> Result<i64> {
+        let loras = serde_json::to_string(&c.loras).unwrap_or_else(|_| "[]".into());
+        let ckpt = c
+            .checkpoint
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        match id {
+            Some(id) => {
+                self.conn.execute(
+                    "UPDATE characters SET name = ?2, base_model = ?3, tags = ?4, loras = ?5, checkpoint = ?6, note = ?7, updated_at = ?8 WHERE id = ?1",
+                    params![id, c.name.trim(), base_to_str(c.base_model), c.tags.trim(), loras, ckpt, c.note, now],
+                )?;
+                Ok(id)
+            }
+            None => {
+                self.conn.execute(
+                    "INSERT INTO characters (name, base_model, tags, loras, checkpoint, note, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                    params![c.name.trim(), base_to_str(c.base_model), c.tags.trim(), loras, ckpt, c.note, now],
+                )?;
+                Ok(self.conn.last_insert_rowid())
+            }
+        }
+    }
+
+    /// 名前順のキャラクターシート。
+    pub fn characters(&self) -> Result<Vec<Character>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, name, base_model, tags, loras, checkpoint, note, updated_at FROM characters ORDER BY name, id",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            let base: String = r.get(2)?;
+            let loras: String = r.get(4)?;
+            Ok(Character {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                base_model: base_from_str(&base),
+                tags: r.get(3)?,
+                loras: serde_json::from_str(&loras).unwrap_or_default(),
+                checkpoint: r.get(5)?,
+                note: r.get(6)?,
+                updated_at: r.get(7)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    pub fn delete_character(&self, id: i64) -> Result<bool> {
+        Ok(self
+            .conn
+            .execute("DELETE FROM characters WHERE id = ?1", [id])?
+            == 1)
+    }
+
+    // ---- ディスク管理 ----
+
+    /// ファイルが残っている画像の (判定, パス, アップスケール後のパス)。
+    pub fn image_files(&self) -> Result<Vec<(String, String, Option<String>)>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT verdict, path, upscaled FROM images WHERE file_deleted = 0")?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// 片付けてよい棄却画像: ひび割れ・素焼きで、★が付いておらず、`before`（UNIX 秒）より前に焼いたもの。
+    /// (id, パス, アップスケール後のパス)
+    pub fn deletable_rejected(&self, before: i64) -> Result<Vec<(i64, String, Option<String>)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, path, upscaled FROM images
+             WHERE file_deleted = 0 AND verdict IN ('cracked', 'bisque') AND rating = 0 AND created_at < ?1 ORDER BY id",
+        )?;
+        let rows = stmt.query_map([before], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// ファイルを消した印を付ける（一覧には出さないが、学習と傾向分析には残す）。
+    pub fn mark_files_deleted(&self, ids: &[i64]) -> Result<usize> {
+        let mut n = 0;
+        for id in ids {
+            n += self.conn.execute(
+                "UPDATE images SET file_deleted = 1, upscaled = NULL WHERE id = ?1",
+                [id],
+            )?;
+        }
+        Ok(n)
     }
 
     // ---- 焼成キュー ----
@@ -1227,6 +1368,79 @@ mod tests {
         assert_eq!(s.close_stale_queue().unwrap(), 1);
         assert_eq!(s.clear_finished_queue().unwrap(), 2);
         assert!(s.queue(10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn hides_deleted_files_but_keeps_training_data() {
+        let s = Store::open_in_memory().unwrap();
+        let none: Vec<String> = vec![];
+        let tags = vec!["bad hands".to_string()];
+        let old = s
+            .add_image(&NewImage {
+                tags: Some(&tags),
+                ..img("old.png", "cracked", &none, 10)
+            })
+            .unwrap();
+        let rated = s
+            .add_image(&img("rated.png", "cracked", &none, 10))
+            .unwrap();
+        s.set_rating(rated, 3).unwrap();
+        s.add_image(&img("new.png", "bisque", &none, 500)).unwrap();
+        s.add_image(&img("fired.png", "fired", &none, 10)).unwrap();
+
+        let cands = s.deletable_rejected(100).unwrap();
+        assert_eq!(
+            cands.iter().map(|c| c.1.as_str()).collect::<Vec<_>>(),
+            ["old.png"],
+            "★付き・新しい・焼き上がりは残す"
+        );
+        assert_eq!(s.mark_files_deleted(&[old]).unwrap(), 1);
+        assert_eq!(s.counts().unwrap().cracked, 1);
+        assert_eq!(
+            s.list_images(ImageFilter::Rejected, 10, 0).unwrap().len(),
+            2
+        );
+        assert_eq!(s.image_files().unwrap().len(), 3);
+        assert_eq!(s.training_samples().unwrap().len(), 1, "記録は学習に残る");
+    }
+
+    #[test]
+    fn stores_character_sheets() {
+        use crate::workflow::LoraSpec;
+        let s = Store::open_in_memory().unwrap();
+        let input = CharacterInput {
+            name: " ミナ ".into(),
+            base_model: BaseModel::Illustrious,
+            tags: "1girl, silver hair, red eyes ".into(),
+            loras: vec![LoraSpec {
+                name: "mina.safetensors".into(),
+                strength: 0.8,
+            }],
+            checkpoint: Some("  ".into()),
+            note: String::new(),
+        };
+        let id = s.save_character(None, &input, 1).unwrap();
+        let c = &s.characters().unwrap()[0];
+        assert_eq!(
+            (c.name.as_str(), c.tags.as_str(), c.checkpoint.clone()),
+            ("ミナ", "1girl, silver hair, red eyes", None)
+        );
+        assert_eq!(c.loras[0].strength, 0.8);
+        s.save_character(
+            Some(id),
+            &CharacterInput {
+                checkpoint: Some("a.safetensors".into()),
+                ..input
+            },
+            2,
+        )
+        .unwrap();
+        assert_eq!(
+            s.characters().unwrap()[0].checkpoint.as_deref(),
+            Some("a.safetensors")
+        );
+        assert!(s.delete_character(id).unwrap());
+        assert!(s.characters().unwrap().is_empty());
     }
 
     #[test]

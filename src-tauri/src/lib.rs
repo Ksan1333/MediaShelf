@@ -2,6 +2,7 @@
 //! 処理の中身は `kiln-core` にあり、ここでは受け渡しと実行の管理だけを行う。
 
 mod comfyproc;
+mod disk;
 mod gpu;
 mod materials;
 mod postproc;
@@ -73,8 +74,14 @@ async fn list_checkpoints(base_url: String) -> Result<Vec<String>, String> {
 
 /// 本文に品質タグとネガティブプロンプトを補う。
 #[tauri::command]
-fn compose_prompt(body: String, base_model: BaseModel) -> Composed {
-    prompt::compose(&body, base_model, &[])
+fn compose_prompt(
+    body: String,
+    base_model: BaseModel,
+    extra_negative: Option<Vec<String>>,
+) -> Composed {
+    let extra: Vec<String> = extra_negative.unwrap_or_default();
+    let refs: Vec<&str> = extra.iter().map(String::as_str).collect();
+    prompt::compose(&body, base_model, &refs)
 }
 
 /// ベースモデルと構図に合う推奨解像度。
@@ -969,6 +976,68 @@ fn set_queue_paused(state: State<'_, AppState>, paused: bool) {
     state.queue_paused.store(paused, Ordering::SeqCst);
 }
 
+// ---- ディスク管理 ----
+
+#[tauri::command]
+async fn disk_usage(app: AppHandle) -> Result<disk::Usage, String> {
+    tauri::async_runtime::spawn_blocking(move || disk::usage(&app))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// 棄却した画像（★なし、`days` 日より前）をごみ箱へ移す。`apply` が false なら数えるだけ。
+#[tauri::command]
+async fn clean_rejected(app: AppHandle, days: u32, apply: bool) -> Result<disk::Cleanup, String> {
+    tauri::async_runtime::spawn_blocking(move || disk::clean_rejected(&app, days, apply))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+// ---- キャラクターシート ----
+
+#[tauri::command]
+fn list_characters(state: State<'_, AppState>) -> Result<Vec<kiln_core::store::Character>, String> {
+    state
+        .store
+        .lock()
+        .unwrap()
+        .characters()
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn save_character(
+    state: State<'_, AppState>,
+    id: Option<i64>,
+    character: kiln_core::store::CharacterInput,
+) -> Result<i64, String> {
+    if character.name.trim().is_empty() {
+        return Err("名前を入れてください".into());
+    }
+    state
+        .store
+        .lock()
+        .unwrap()
+        .save_character(id, &character, runner::now_secs())
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn delete_character(state: State<'_, AppState>, id: i64) -> Result<bool, String> {
+    state
+        .store
+        .lock()
+        .unwrap()
+        .delete_character(id)
+        .map_err(|e| e.to_string())
+}
+
+/// 本文に、まだないタグだけを先頭に足す（キャラクターシートを使うとき）。
+#[tauri::command]
+fn prepend_tags(body: String, tags: String) -> String {
+    prompt::prepend_tags(&body, &tags)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -1079,7 +1148,13 @@ pub fn run() {
             cancel_queued,
             move_queued,
             clear_finished_queue,
-            set_queue_paused
+            set_queue_paused,
+            disk_usage,
+            clean_rejected,
+            list_characters,
+            save_character,
+            delete_character,
+            prepend_tags
         ])
         .build(tauri::generate_context!())
         .expect("Kiln の起動に失敗しました")

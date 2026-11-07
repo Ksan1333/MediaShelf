@@ -191,6 +191,7 @@ export default function App() {
             defaultTarget={settings.default_target}
             attemptsFactor={settings.attempts_factor}
             incoming={incoming}
+            negativePresets={settings.negative_presets}
             onTryOut={(base) => {
               setXyBase(base);
               setScreen("tryout");
@@ -198,7 +199,10 @@ export default function App() {
           />
         </div>
         {screen === "recipes" && (
-          <LibraryScreen onUse={(recipe) => sendToFire({ body: recipe.body, baseModel: recipe.baseModel, recipeId: recipe.id })} />
+          <LibraryScreen
+            onUse={(recipe) => sendToFire({ body: recipe.body, baseModel: recipe.baseModel, recipeId: recipe.id })}
+            onUseCharacter={(character) => sendToFire({ character })}
+          />
         )}
         {screen === "tryout" && (
           <TryOutScreen baseUrl={baseUrl} connected={connection === "ok"} base={xyBase} onSend={sendToFire} onOpenFire={() => setScreen("fire")} />

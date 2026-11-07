@@ -100,6 +100,48 @@ pub struct Settings {
     pub vision_model: String,
     /// バックアップの置き場（空ならアプリのデータフォルダの backups）
     pub backup_dir: String,
+    /// 焼成画面で選んで足せる、ネガティブのまとまり
+    pub negative_presets: Vec<NegativePreset>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NegativePreset {
+    pub name: String,
+    /// カンマ区切りのタグ
+    pub tags: String,
+}
+
+impl NegativePreset {
+    pub fn tag_list(&self) -> Vec<String> {
+        self.tags
+            .split([',', '\n'])
+            .map(|t| t.trim().to_string())
+            .filter(|t| !t.is_empty())
+            .collect()
+    }
+}
+
+/// 最初から入っているネガティブのプリセット。
+pub fn default_negative_presets() -> Vec<NegativePreset> {
+    let p = |name: &str, tags: &str| NegativePreset {
+        name: name.into(),
+        tags: tags.into(),
+    };
+    vec![
+        p(
+            "文字・透かしを避ける",
+            "text, watermark, signature, logo, username, artist name",
+        ),
+        p(
+            "手と体の破綻を強めに避ける",
+            "bad hands, extra fingers, missing fingers, fused fingers, bad anatomy, extra limbs, deformed",
+        ),
+        p("写実寄りを避ける", "photorealistic, realistic, photo, 3d"),
+        p(
+            "イラスト寄りを避ける",
+            "anime, cartoon, illustration, drawing, painting",
+        ),
+    ]
 }
 
 impl Settings {
@@ -137,6 +179,7 @@ impl Default for Settings {
             launch: LaunchConfig::default(),
             vision_model: String::new(),
             backup_dir: String::new(),
+            negative_presets: default_negative_presets(),
         }
     }
 }
@@ -145,6 +188,19 @@ impl Settings {
     /// 保存前の確認。問題があれば利用者向けの文言を返す。
     pub fn validate(&self) -> Result<(), String> {
         self.export.validate().map_err(|e| e.to_string())?;
+        let mut names: Vec<&str> = Vec::new();
+        for p in &self.negative_presets {
+            let n = p.name.trim();
+            if n.is_empty() {
+                return Err("ネガティブのプリセットに名前のないものがあります".into());
+            }
+            if names.contains(&n) {
+                return Err(format!(
+                    "ネガティブのプリセットの名前「{n}」が重なっています"
+                ));
+            }
+            names.push(n);
+        }
         if !(1.0..=8.0).contains(&self.upscale_factor) {
             return Err("アップスケールの倍率は 1〜8 倍で指定してください".into());
         }
@@ -183,6 +239,19 @@ impl Settings {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn checks_negative_presets() {
+        let mut s = super::Settings::default();
+        assert_eq!(s.negative_presets.len(), 4);
+        assert_eq!(s.negative_presets[0].tag_list()[0], "text");
+        assert!(s.validate().is_ok());
+        s.negative_presets.push(s.negative_presets[0].clone());
+        assert!(s.validate().unwrap_err().contains("重なって"));
+        s.negative_presets.pop();
+        s.negative_presets[1].name = " ".into();
+        assert!(s.validate().is_err());
+    }
+
     use super::*;
 
     #[test]

@@ -16,7 +16,9 @@ import {
   type CheckWarning,
   type FirePreset,
   type GenParams,
+  type Character,
   type LoraSpec,
+  type NegativePreset,
   type WorkflowInfo,
   type XyBase,
   type Placeholders,
@@ -56,11 +58,19 @@ interface Props {
   attemptsFactor: number;
   /** レシピ帳や窯出しから渡された内容（nonce が変わるたびに読み込む） */
   incoming: { preset: FirePreset; nonce: number } | null;
+  /** 設定画面のネガティブのプリセット */
+  negativePresets: NegativePreset[];
   /** 「試し焼きへ」が押されたとき（今の設定を渡す） */
   onTryOut: (base: XyBase) => void;
 }
 
-export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, incoming, onTryOut }: Props) {
+export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, incoming, negativePresets, onTryOut }: Props) {
+  const [presetNames, setPresetNames] = useState<string[]>([]);
+  const [characters, setCharacters] = useState<Character[]>([]);
+  const extraNegative = negativePresets
+    .filter((p) => presetNames.includes(p.name))
+    .flatMap((p) => p.tags.split(/[,\n]/).map((t) => t.trim()).filter(Boolean));
+  const extraKey = extraNegative.join(",");
   const [request, setRequest] = useState("");
   const [drafting, setDrafting] = useState(false);
   const [draftNote, setDraftNote] = useState<string | null>(null);
@@ -137,12 +147,15 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
   // 本文やモデルが変わったら、補完結果と推奨解像度を更新する
   useEffect(() => {
     let alive = true;
-    api.composePrompt(body, baseModel).then((c) => alive && setComposed(c)).catch(() => alive && setComposed(null));
+    api
+      .composePrompt(body, baseModel, extraKey ? extraKey.split(",") : [])
+      .then((c) => alive && setComposed(c))
+      .catch(() => alive && setComposed(null));
     api.recommendedSize(baseModel, orientation).then((s) => alive && setSize(s)).catch(() => {});
     return () => {
       alive = false;
     };
-  }, [body, baseModel, orientation]);
+  }, [body, baseModel, orientation, extraKey]);
 
   // 設定画面の既定値を反映する
   useEffect(() => {
@@ -156,6 +169,10 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
   useEffect(() => {
     if (!incoming) return;
     const p = incoming.preset;
+    if (p.character) {
+      applyCharacter(p.character);
+      return;
+    }
     if (p.addLora) {
       // 素材画面から LoRA を1つ足す（ほかの設定はそのまま）
       addLora(p.addLora.name, p.addLora.triggerWords);
@@ -180,6 +197,19 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
     if (p.recipeId != null) api.useRecipe(p.recipeId).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [incoming]);
+
+  /** キャラクターシートを使う: 見た目のタグを本文の先頭に、LoRA とモデルを足す。 */
+  async function applyCharacter(c: Character) {
+    try {
+      setBody(await api.prependTags(body, c.tags));
+    } catch {
+      setBody((b) => (b.trim() ? `${c.tags}, ${b}` : c.tags));
+    }
+    setBaseModel(c.baseModel);
+    if (c.checkpoint) setCheckpoint(c.checkpoint);
+    setLoras((cur) => [...cur.filter((l) => !c.loras.some((x) => x.name === l.name)), ...c.loras]);
+    setNotice(`キャラクター「${c.name}」を使いました`);
+  }
 
   /** LoRA を足し、トリガー語が本文になければ足す。 */
   function addLora(name: string, words?: string[]) {
@@ -496,6 +526,53 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
               )}
               {saved && <span style={{ color: "var(--good)", fontSize: 14 }}>{saved}</span>}
             </div>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+              <label htmlFor="use-character" className="muted">
+                キャラクター
+              </label>
+              <select
+                id="use-character"
+                className="select"
+                style={{ width: "auto", minWidth: 180 }}
+                value=""
+                onFocus={() => api.listCharacters().then(setCharacters).catch(() => {})}
+                onChange={(e) => {
+                  const c = characters.find((x) => x.id === Number(e.target.value));
+                  if (c) applyCharacter(c);
+                }}
+                disabled={running}
+              >
+                <option value="">{characters.length ? "選んで本文に足す…" : "レシピ帳で作れます"}</option>
+                {characters.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {negativePresets.length > 0 && (
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }} role="group" aria-label="ネガティブに足すもの">
+                <span className="muted">ネガティブに足す:</span>
+                {negativePresets.map((p) => {
+                  const on = presetNames.includes(p.name);
+                  return (
+                    <button
+                      key={p.name}
+                      type="button"
+                      className="chip"
+                      aria-pressed={on}
+                      title={p.tags}
+                      style={{ cursor: "pointer", border: on ? "1px solid var(--accent)" : "1px solid transparent", color: on ? "var(--accent)" : undefined }}
+                      onClick={() => setPresetNames((cur) => (on ? cur.filter((n) => n !== p.name) : [...cur, p.name]))}
+                      disabled={running}
+                    >
+                      {on ? "✓ " : ""}
+                      {p.name}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
             <RevisePanel body={body} baseModel={baseModel} issues={issues} disabled={running} onUse={setBody} />
           </section>
 

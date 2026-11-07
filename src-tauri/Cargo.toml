@@ -28,5 +28,6 @@ base64.workspace = true
 kiln-core = { path = "../crates/kiln-core" }
 nvml-wrapper = "0.13.0"
 keyring = { version = "3", features = ["windows-native", "apple-native", "linux-native"] }
+trash = "5"
 
 

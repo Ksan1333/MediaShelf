@@ -1,15 +1,19 @@
 // レシピ帳: 保存したプロンプトの検索・作成・編集・削除と、ワイルドカードの候補の管理。
 import { useCallback, useEffect, useState } from "react";
-import { api, BASE_MODELS, type Recipe, type RecipeInput, type Wildcard } from "../lib/api";
+import { CharactersPanel } from "../components/CharactersPanel";
+import { api, BASE_MODELS, type Character, type Recipe, type RecipeInput, type Wildcard } from "../lib/api";
 
 interface Props {
   /** 「このレシピで焼く」が押されたとき */
   onUse: (recipe: Recipe) => void;
+  /** キャラクターシートの「焼成で使う」が押されたとき */
+  onUseCharacter: (c: Character) => void;
 }
 
 const EMPTY: RecipeInput = { name: "", body: "", baseModel: "illustrious", tags: [], note: "", rating: 0 };
 
-export function LibraryScreen({ onUse }: Props) {
+export function LibraryScreen({ onUse, onUseCharacter }: Props) {
+  const [view, setView] = useState<"recipes" | "characters">("recipes");
   const [query, setQuery] = useState("");
   const [recipes, setRecipes] = useState<Recipe[]>([]);
   const [editing, setEditing] = useState<{ id: number | null; input: RecipeInput } | null>(null);
@@ -57,6 +61,29 @@ export function LibraryScreen({ onUse }: Props) {
 
   const patch = (p: Partial<RecipeInput>) => editing && setEditing({ ...editing, input: { ...editing.input, ...p } });
 
+  const tabs = (
+    <div className="tabs" role="tablist" aria-label="レシピ帳の中身">
+      <button type="button" role="tab" aria-selected={view === "recipes"} onClick={() => setView("recipes")}>
+        レシピ
+      </button>
+      <button type="button" role="tab" aria-selected={view === "characters"} onClick={() => setView("characters")}>
+        キャラクター
+      </button>
+    </div>
+  );
+
+  if (view === "characters") {
+    return (
+      <>
+        <h1 className="page-title">
+          レシピ帳<small>キャラクターシート</small>
+        </h1>
+        {tabs}
+        <CharactersPanel onUse={onUseCharacter} />
+      </>
+    );
+  }
+
   return (
     <>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
@@ -73,6 +100,7 @@ export function LibraryScreen({ onUse }: Props) {
           </button>
         </div>
       </div>
+      {tabs}
       {error && <p className="error">{error}</p>}
 
       <div className="columns">
