@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2026-11-07 v1.4.3 アイコンを 2 段の棚に作り直す - MediaShelf 開発ログ</title>
+<link rel="stylesheet" href="devlog.css">
+</head>
+<body>
+<main>
+  <nav class="crumbs"><a href="index.html">開発ログ一覧</a></nav>
+  <h1>v1.4.3 アイコンを 2 段の棚に作り直す</h1>
+  <p class="meta">2026-11-07 ・ v1.4.3 のコミット</p>
+
+  <section>
+    <h2>目的</h2>
+    <p>Android の PixVault を MediaShelf の子アプリ「MediaShelf Pocket」にするのに合わせ、親子で揃ったアイコンにする。ユーザーが 3 つの案から「2 段の棚（MediaShelf）と 1 段の棚（Pocket）」を選んだ。紫基調は続ける。</p>
+  </section>
+
+  <section>
+    <h2>画面画像</h2>
+    <div class="compare">
+      <figure><img src="img/2026-11-07-v1.4.3-icon-before.png" alt="修正前のアイコン（256・64・48・32・24・16px）"><figcaption>修正前（v0.27.0〜v1.4.2）</figcaption></figure>
+      <figure><img src="img/2026-11-07-v1.4.3-icon-after.png" alt="修正後のアイコン（256・64・48・32・24・16px）"><figcaption>修正後（v1.4.3）</figcaption></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>何が問題と判断したか</h2>
+    <p>子アプリのアイコンを並べたときに、親子の関係と見分けやすさの両方が要る。前のアイコン（1 段の棚・グラデーション）のままでは、子アプリに 1 段の棚を使うと区別がつかない。</p>
+  </section>
+
+  <section>
+    <h2>どう直したか</h2>
+    <ul>
+      <li><code>Assets/AppLogo.xaml</code> を 2 段の棚にした。上の段に本 3 冊（1 冊は立てかけ）、下の段に横長の箱と本 2 冊。</li>
+      <li>背景を単色の紫（#6A48F5、テーマの紫）にした。子アプリは明るい紫（#9A5CF2）の 1 段の棚で、濃淡と大小で見分ける。</li>
+      <li><code>MediaShelf.ico</code>（16・20・24・32・40・48・64・96・128・256px、PNG の項目）を書き出し直した。今回は Linux 上で作業したため、<code>tools/make-icon.ps1</code> と同じ形式（PNG の項目を並べた .ico）を同じ座標の SVG から書き出した。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>確認方法</h2>
+    <pre>.\tools\make-icon.ps1 -PreviewPath out\icon-preview.png
+dotnet build MediaShelf.slnx -c Release
+dotnet test  MediaShelf.slnx -c Release</pre>
+  </section>
+
+  <section>
+    <h2>状況</h2>
+    <div class="status">
+      <span class="badge done">実装済み</span><ul><li>AppLogo.xaml・MediaShelf.ico・版数 1.4.3・CHANGELOG・仕様書 v1.4.3</li></ul>
+      <span class="badge todo">未実装</span><ul><li>仕様書の HTML（<code>tools/spec-html.ps1</code>）と配布物（<code>tools/release.ps1</code>）は Windows で実行する</li></ul>
+      <span class="badge unverified">未確認</span><ul><li>Windows でのビルド・テスト、WPF での AppLogo.xaml の描画、タスクバーでの見え方</li></ul>
+    </div>
+  </section>
+
+  <section>
+    <h2>ユーザーに確認してほしいこと</h2>
+    <ol class="asks">
+      <li><code>tools/make-icon.ps1</code> を実行し、WPF で描いた .ico と差がないか（差があれば WPF 側の .ico をコミットする）</li>
+      <li>タスクバー（16〜24px）で 2 段の棚が読めるか</li>
+    </ol>
+  </section>
+</main>
+</body>
+</html>
