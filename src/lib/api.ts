@@ -56,6 +56,17 @@ export interface RunRequest {
   workflowId: number | null;
 }
 
+export interface QueueItem {
+  id: number;
+  label: string;
+  target: number;
+  status: string;
+  scheduledAt: number | null;
+  runId: number | null;
+  message: string | null;
+  createdAt: number;
+}
+
 export interface WorkflowInfo {
   id: number;
   name: string;
@@ -295,6 +306,17 @@ export interface Draft {
   note: string | null;
 }
 
+export interface Recommendation {
+  baseModel: BaseModel;
+  width: number;
+  height: number;
+  steps: number;
+  cfg: number;
+  sampler: string;
+  scheduler: string;
+  reasons: string[];
+}
+
 export type ReviseMode = "improve" | "variations";
 
 export interface ReviseRequest {
@@ -442,6 +464,8 @@ export const api = {
   upscaleImage: (baseUrl: string, id: number) => call<ImageRecord>("upscale_image", { baseUrl, id }),
   exportImages: (ids: number[], options: ExportOptions | null = null) => call<ExportResult>("export_images", { ids, options }),
   exportDir: () => call<string>("export_dir"),
+  autoSettings: (input: { baseModel: BaseModel; orientation: Orientation; checkpoint: string; checkpointBase: string | null }) =>
+    call<Recommendation>("auto_settings", { input }),
   trends: (threshold: number) => call<Trends>("trends", { threshold }),
   startXy: (baseUrl: string, plan: XyPlan, variables: Record<string, string>, workflowId: number | null) =>
     call<number>("start_xy", { req: { baseUrl, plan, variables, workflowId } }),
@@ -453,6 +477,12 @@ export const api = {
   backupList: () => call<BackupEntry[]>("backup_list"),
   backupCreate: (includeImages: boolean) => call<BackupEntry>("backup_create", { includeImages, stamp: stampNow() }),
   backupRestore: (dir: string) => call<RestoreResult>("backup_restore", { dir, stamp: stampNow() }),
+  enqueueRun: (req: RunRequest, label: string, scheduledAt: number | null) => call<number>("enqueue_run", { req, label, scheduledAt }),
+  listQueue: () => call<{ paused: boolean; items: QueueItem[] }>("list_queue"),
+  cancelQueued: (id: number) => call<boolean>("cancel_queued", { id }),
+  moveQueued: (id: number, up: boolean) => call<boolean>("move_queued", { id, up }),
+  clearFinishedQueue: () => call<number>("clear_finished_queue"),
+  setQueuePaused: (paused: boolean) => call<void>("set_queue_paused", { paused }),
   importWorkflow: (name: string, json: string) => call<WorkflowInfo>("import_workflow", { name, json }),
   listWorkflows: () => call<WorkflowInfo[]>("list_workflows"),
   deleteWorkflow: (id: number) => call<boolean>("delete_workflow", { id }),
@@ -511,7 +541,7 @@ export function applyTheme(theme: Theme) {
 }
 
 /** Rust 側からの通知を受け取る。ブラウザ表示では何もしない。 */
-export function onEvent<T>(name: "run-update" | "heat-update" | "download-update" | "xy-update" | "comfy-process", handler: (payload: T) => void): () => void {
+export function onEvent<T>(name: "run-update" | "heat-update" | "download-update" | "xy-update" | "comfy-process" | "queue-update", handler: (payload: T) => void): () => void {
   if (!inTauri()) return () => {};
   let unlisten: UnlistenFn | null = null;
   let cancelled = false;

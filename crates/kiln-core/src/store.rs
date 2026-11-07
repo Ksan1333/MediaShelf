@@ -16,7 +16,7 @@ pub type Result<T> = std::result::Result<T, StoreError>;
 
 use crate::{prompt::BaseModel, settings::Settings};
 
-const SCHEMA_VERSION: i64 = 7;
+const SCHEMA_VERSION: i64 = 8;
 
 /// レシピ帳の1件（保存したプロンプト）。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -117,6 +117,22 @@ pub struct NewImage<'a> {
     pub scheduler: Option<&'a str>,
     /// 使った LoRA の名前
     pub loras: &'a [String],
+}
+
+/// 焼成キューの1件。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QueueItem {
+    pub id: i64,
+    pub label: String,
+    pub target: u32,
+    /// pending（待ち）/ running / done / gave_up / cancelled / error
+    pub status: String,
+    /// この時刻（UNIX 秒）より前には始めない。None なら順番が来しだい
+    pub scheduled_at: Option<i64>,
+    pub run_id: Option<i64>,
+    pub message: Option<String>,
+    pub created_at: i64,
 }
 
 /// 試し焼き（X/Y 比較）の1回分。
@@ -290,6 +306,23 @@ impl Store {
             // 画像を読める LLM によるレビュー
             self.conn
                 .execute_batch("ALTER TABLE images ADD COLUMN review TEXT;")?;
+        }
+        if version < 8 {
+            // 焼成キュー（予約焼成を含む）。request は焼成の依頼（JSON）をそのまま持つ
+            self.conn.execute_batch(
+                "CREATE TABLE queue (
+                   id INTEGER PRIMARY KEY,
+                   position INTEGER NOT NULL,
+                   label TEXT NOT NULL,
+                   target INTEGER NOT NULL,
+                   request TEXT NOT NULL,
+                   status TEXT NOT NULL DEFAULT 'pending',
+                   scheduled_at INTEGER,
+                   run_id INTEGER,
+                   message TEXT,
+                   created_at INTEGER NOT NULL
+                 );",
+            )?;
         }
         self.conn
             .pragma_update(None, "user_version", SCHEMA_VERSION)?;
@@ -706,6 +739,153 @@ impl Store {
             == 1)
     }
 
+    // ---- 焼成キュー ----
+
+    /// キューの最後に足す。
+    pub fn enqueue(
+        &self,
+        label: &str,
+        target: u32,
+        request: &str,
+        scheduled_at: Option<i64>,
+        now: i64,
+    ) -> Result<i64> {
+        let pos: i64 = self.conn.query_row(
+            "SELECT COALESCE(MAX(position), 0) + 1 FROM queue",
+            [],
+            |r| r.get(0),
+        )?;
+        self.conn.execute(
+            "INSERT INTO queue (position, label, target, request, scheduled_at, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![pos, label, target, request, scheduled_at, now],
+        )?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    /// 焼成中・待ちのものを順番に、終わったものを新しい順に `finished` 件まで。
+    pub fn queue(&self, finished: u32) -> Result<Vec<QueueItem>> {
+        let map = |r: &rusqlite::Row| -> rusqlite::Result<QueueItem> {
+            Ok(QueueItem {
+                id: r.get(0)?,
+                label: r.get(1)?,
+                target: r.get(2)?,
+                status: r.get(3)?,
+                scheduled_at: r.get(4)?,
+                run_id: r.get(5)?,
+                message: r.get(6)?,
+                created_at: r.get(7)?,
+            })
+        };
+        let cols = "id, label, target, status, scheduled_at, run_id, message, created_at";
+        let mut out: Vec<QueueItem> = self
+            .conn
+            .prepare(&format!("SELECT {cols} FROM queue WHERE status IN ('running', 'pending') ORDER BY status = 'pending', position"))?
+            .query_map([], map)?
+            .collect::<std::result::Result<_, _>>()?;
+        let done: Vec<QueueItem> = self
+            .conn
+            .prepare(&format!("SELECT {cols} FROM queue WHERE status NOT IN ('running', 'pending') ORDER BY id DESC LIMIT ?1"))?
+            .query_map([finished], map)?
+            .collect::<std::result::Result<_, _>>()?;
+        out.extend(done);
+        Ok(out)
+    }
+
+    /// 今始めてよい、先頭の待ち（id と依頼）。
+    pub fn next_due(&self, now: i64) -> Result<Option<(i64, String)>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT id, request FROM queue WHERE status = 'pending' AND (scheduled_at IS NULL OR scheduled_at <= ?1)
+                 ORDER BY position LIMIT 1",
+                [now],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?)
+    }
+
+    pub fn mark_queue_running(&self, id: i64, run_id: i64) -> Result<()> {
+        self.conn.execute(
+            "UPDATE queue SET status = 'running', run_id = ?2 WHERE id = ?1",
+            params![id, run_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn finish_queue(&self, id: i64, status: &str, message: Option<&str>) -> Result<()> {
+        self.conn.execute(
+            "UPDATE queue SET status = ?2, message = ?3 WHERE id = ?1",
+            params![id, status, message],
+        )?;
+        Ok(())
+    }
+
+    /// 焼成中のもの: (キューの id, 焼成の id)
+    pub fn queue_running(&self) -> Result<Vec<(i64, i64)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, run_id FROM queue WHERE status = 'running' AND run_id IS NOT NULL",
+        )?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// 待ちのものを取り消す（焼成中・終わったものは取り消せない）。
+    pub fn cancel_queued(&self, id: i64) -> Result<bool> {
+        Ok(self.conn.execute(
+            "DELETE FROM queue WHERE id = ?1 AND status = 'pending'",
+            [id],
+        )? == 1)
+    }
+
+    /// 待ちのものの順番を1つ前（`up`）か後ろへ動かす。動かせなければ false。
+    pub fn move_queued(&self, id: i64, up: bool) -> Result<bool> {
+        let pos: Option<i64> = self
+            .conn
+            .query_row(
+                "SELECT position FROM queue WHERE id = ?1 AND status = 'pending'",
+                [id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(pos) = pos else { return Ok(false) };
+        let sql = if up {
+            "SELECT id, position FROM queue WHERE status = 'pending' AND position < ?1 ORDER BY position DESC LIMIT 1"
+        } else {
+            "SELECT id, position FROM queue WHERE status = 'pending' AND position > ?1 ORDER BY position LIMIT 1"
+        };
+        let other: Option<(i64, i64)> = self
+            .conn
+            .query_row(sql, [pos], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional()?;
+        let Some((other_id, other_pos)) = other else {
+            return Ok(false);
+        };
+        self.conn.execute(
+            "UPDATE queue SET position = ?2 WHERE id = ?1",
+            params![id, other_pos],
+        )?;
+        self.conn.execute(
+            "UPDATE queue SET position = ?2 WHERE id = ?1",
+            params![other_id, pos],
+        )?;
+        Ok(true)
+    }
+
+    pub fn clear_finished_queue(&self) -> Result<usize> {
+        Ok(self.conn.execute(
+            "DELETE FROM queue WHERE status NOT IN ('pending', 'running')",
+            [],
+        )?)
+    }
+
+    /// 前回の終了時に焼成中のまま残ったものを「中断」にする（起動時に呼ぶ）。
+    pub fn close_stale_queue(&self) -> Result<usize> {
+        Ok(self.conn.execute(
+            "UPDATE queue SET status = 'cancelled', message = 'Kiln の終了で中断しました' WHERE status = 'running'",
+            [],
+        )?)
+    }
+
     // ---- バックアップと復元 ----
 
     pub fn schema_version() -> i64 {
@@ -1009,6 +1189,44 @@ mod tests {
         );
         assert_eq!(rows[0].loras, loras);
         assert_eq!(s.images_by_ids(&[999, id]).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn runs_the_queue_in_order_and_on_time() {
+        let s = Store::open_in_memory().unwrap();
+        let a = s.enqueue("A", 4, "{\"a\":1}", None, 1).unwrap();
+        let b = s.enqueue("B", 2, "{}", Some(500), 2).unwrap();
+        let c = s.enqueue("C", 1, "{}", None, 3).unwrap();
+        assert_eq!(
+            s.next_due(100).unwrap().unwrap(),
+            (a, "{\"a\":1}".to_string())
+        );
+
+        // C を前へ: A, C, B
+        assert!(s.move_queued(c, true).unwrap());
+        assert!(
+            !s.move_queued(a, true).unwrap(),
+            "先頭はそれ以上前に行けない"
+        );
+        s.mark_queue_running(a, 77).unwrap();
+        assert_eq!(s.queue_running().unwrap(), vec![(a, 77)]);
+        assert_eq!(s.next_due(100).unwrap().unwrap().0, c);
+        assert!(!s.cancel_queued(a).unwrap(), "焼成中は取り消せない");
+
+        s.finish_queue(a, "done", None).unwrap();
+        assert!(s.cancel_queued(c).unwrap());
+        assert!(s.next_due(100).unwrap().is_none(), "B は 500 秒まで待つ");
+        assert_eq!(s.next_due(500).unwrap().unwrap().0, b);
+
+        let list = s.queue(10).unwrap();
+        assert_eq!(
+            list.iter().map(|q| q.label.as_str()).collect::<Vec<_>>(),
+            ["B", "A"]
+        );
+        s.mark_queue_running(b, 78).unwrap();
+        assert_eq!(s.close_stale_queue().unwrap(), 1);
+        assert_eq!(s.clear_finished_queue().unwrap(), 2);
+        assert!(s.queue(10).unwrap().is_empty());
     }
 
     #[test]

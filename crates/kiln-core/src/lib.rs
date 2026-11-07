@@ -14,6 +14,7 @@
 //! - [`settings`]: アプリの設定
 //! - [`store`]: 保存（SQLite）
 
+pub mod autoset;
 pub mod backup;
 pub mod check;
 pub mod civitai;

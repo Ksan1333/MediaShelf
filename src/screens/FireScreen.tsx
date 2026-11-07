@@ -20,9 +20,11 @@ import {
   type WorkflowInfo,
   type XyBase,
   type Placeholders,
+  type RunRequest,
   type RunUpdate,
 } from "../lib/api";
 import { Fuse, Pot, type PotState } from "../components/kiln";
+import { QueuePanel } from "../components/QueuePanel";
 import { RevisePanel } from "../components/RevisePanel";
 
 const ORIENTATIONS: { value: Orientation; label: string }[] = [
@@ -94,6 +96,21 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
   useEffect(() => {
     reloadWorkflows();
   }, []);
+  const [autoReasons, setAutoReasons] = useState<string[]>([]);
+  async function autoSet() {
+    try {
+      const r = await api.autoSettings({ baseModel, orientation, checkpoint: checkpoint.trim(), checkpointBase: ckptBase[checkpoint] ?? null });
+      setBaseModel(r.baseModel);
+      setSteps(r.steps);
+      setCfg(r.cfg);
+      setSampler(r.sampler);
+      setScheduler(r.scheduler);
+      setSizeOverride(null);
+      setAutoReasons(r.reasons);
+    } catch (e) {
+      setError(String(e));
+    }
+  }
   const workflow = workflows.find((w) => w.id === workflowId) ?? null;
   const [body, setBody] = useState("1girl, holding umbrella, train station, night, rain, reflections, cinematic lighting");
   const [baseModel, setBaseModel] = useState<BaseModel>("illustrious");
@@ -287,7 +304,15 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
         setNotice(u.message);
         return;
       }
-      setUpdate(u);
+      // キューから別の焼成が始まったら、窯の中の表示をやり直す
+      setUpdate((prev) => {
+        if (prev && prev.runId !== u.runId) {
+          setPots([]);
+          setIssues([]);
+          setLatest(null);
+        }
+        return u;
+      });
       if (u.last) {
         setPots((p) => [...p, u.last!.verdict]);
         if (u.last.verdict !== "fired") {
@@ -331,9 +356,50 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
     if (params) onTryOut({ params, variables, workflowId, workflowName: workflow?.name ?? null });
   }
 
-  async function start() {
+  /** 今の画面の設定から焼成の依頼を作る。 */
+  function buildRequest(): RunRequest | null {
     const params = currentParams(0);
-    if (!params) return;
+    if (!params) return null;
+    return {
+      baseUrl,
+      params,
+      target,
+      maxAttempts,
+      gate,
+      keyTags: keyTags.split(",").map((t) => t.trim()).filter(Boolean),
+      thermal: null,
+      variables,
+      fixedSeed,
+      workflowId,
+    };
+  }
+
+  const [queueAt, setQueueAt] = useState("");
+  const [queueKey, setQueueKey] = useState(0);
+  const [queued, setQueued] = useState<string | null>(null);
+
+  async function enqueue() {
+    const req = buildRequest();
+    if (!req) return;
+    setError(null);
+    setQueued(null);
+    const at = queueAt ? Math.floor(new Date(queueAt).getTime() / 1000) : null;
+    if (at !== null && Number.isNaN(at)) {
+      setError("開始時刻を読めません");
+      return;
+    }
+    try {
+      await api.enqueueRun(req, body.trim().slice(0, 60), at);
+      setQueued(at ? `${new Date(at * 1000).toLocaleString("ja-JP")} から焼くよう予約しました` : "キューに入れました。窯が空きしだい焼きます");
+      setQueueKey((k) => k + 1);
+    } catch (e) {
+      setError(String(e));
+    }
+  }
+
+  async function start() {
+    const req = buildRequest();
+    if (!req) return;
     setError(null);
     setNotice(null);
     setPots([]);
@@ -341,18 +407,7 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
     setLatest(null);
     setUpdate(null);
     try {
-      await api.startRun({
-        baseUrl,
-        params,
-        target,
-        maxAttempts,
-        gate,
-        keyTags: keyTags.split(",").map((t) => t.trim()).filter(Boolean),
-        thermal: null,
-        variables,
-        fixedSeed,
-        workflowId,
-      });
+      await api.startRun(req);
       setRunning(true);
     } catch (e) {
       setError(String(e));
@@ -644,6 +699,20 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
                 </select>
               </div>
             </div>
+            <div style={{ display: "grid", gap: 6 }}>
+              <div>
+                <button type="button" className="btn" onClick={autoSet} disabled={running}>
+                  モデルに合わせて自動で設定
+                </button>
+              </div>
+              {autoReasons.length > 0 && (
+                <ul className="muted" style={{ margin: 0, paddingLeft: 20, fontSize: 13 }}>
+                  {autoReasons.map((r) => (
+                    <li key={r}>{r}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
             <p className="muted" style={{ margin: 0 }}>
               {sizeOverride
                 ? `解像度 ${sizeOverride[0]} × ${sizeOverride[1]}（元の画像と同じ）`
@@ -725,6 +794,16 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
                 </button>
               </div>
             )}
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}>
+              <div className="field" style={{ flex: 1, minWidth: 180 }}>
+                <label htmlFor="queue-at">予約の開始時刻（空なら順番が来しだい）</label>
+                <input id="queue-at" className="input" type="datetime-local" value={queueAt} onChange={(e) => setQueueAt(e.target.value)} />
+              </div>
+              <button type="button" className="btn" onClick={enqueue} disabled={!composed}>
+                キューに入れる
+              </button>
+            </div>
+            {queued && <span className="muted">{queued}</span>}
             {!connected && <span className="muted">ComfyUI に接続すると焼成できます。</span>}
             {error && (
               <p className="error" role="alert">
@@ -757,6 +836,7 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
             {update?.phase === "paused" && update.message && <p className="muted" style={{ margin: 0, color: "var(--warn)" }}>{update.message}</p>}
             {notice && <p className="muted" style={{ margin: 0, color: "var(--warn)" }}>{notice}</p>}
           </section>
+          <QueuePanel refreshKey={queueKey} />
         </div>
       </div>
     </>

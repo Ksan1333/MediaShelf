@@ -5,6 +5,7 @@ mod comfyproc;
 mod gpu;
 mod materials;
 mod postproc;
+mod queue;
 mod runner;
 mod xyrun;
 
@@ -48,6 +49,8 @@ pub struct AppState {
     pub data_dir: PathBuf,
     pub downloads: materials::Downloads,
     pub comfy: comfyproc::ComfyProcess,
+    /// 焼成キューを止めているか
+    pub queue_paused: AtomicBool,
 }
 
 /// ComfyUI に接続できるか確認し、GPU の情報を返す。
@@ -580,6 +583,21 @@ fn export_dir(app: AppHandle, state: State<'_, AppState>) -> Result<String, Stri
         .to_string())
 }
 
+/// モデルに合わせた設定の提案（ベースモデルの定番、モデル名、自分の★の高い記録から）。
+#[tauri::command]
+fn auto_settings(
+    state: State<'_, AppState>,
+    input: kiln_core::autoset::AutoInput,
+) -> Result<kiln_core::autoset::Recommendation, String> {
+    let rows = state
+        .store
+        .lock()
+        .unwrap()
+        .trend_rows()
+        .map_err(|e| e.to_string())?;
+    Ok(kiln_core::autoset::recommend(&input, &rows))
+}
+
 /// ★が `threshold` 以上の画像に共通する設定とタグ。
 #[tauri::command]
 fn trends(state: State<'_, AppState>, threshold: u8) -> Result<Trends, String> {
@@ -864,6 +882,93 @@ async fn backup_restore(
     .map_err(|e| e.to_string())?
 }
 
+// ---- 焼成キュー ----
+
+/// 焼成をキューに入れる。`scheduled_at`（UNIX 秒）を指定すると、その時刻まで始めない。
+#[tauri::command]
+fn enqueue_run(
+    state: State<'_, AppState>,
+    req: serde_json::Value,
+    label: String,
+    scheduled_at: Option<i64>,
+) -> Result<i64, String> {
+    // 中身が焼成の依頼として読めるかを、入れる前に確かめる
+    let parsed: RunRequest = serde_json::from_value(req.clone())
+        .map_err(|e| format!("焼成の依頼として読めません: {e}"))?;
+    if parsed.target == 0 {
+        return Err("焼き上がりの枚数は1以上にしてください".into());
+    }
+    let label: String = label.trim().chars().take(80).collect();
+    state
+        .store
+        .lock()
+        .unwrap()
+        .enqueue(
+            &label,
+            parsed.target,
+            &req.to_string(),
+            scheduled_at,
+            runner::now_secs(),
+        )
+        .map_err(|e| e.to_string())
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct QueueView {
+    paused: bool,
+    items: Vec<kiln_core::store::QueueItem>,
+}
+
+#[tauri::command]
+fn list_queue(state: State<'_, AppState>) -> Result<QueueView, String> {
+    let items = state
+        .store
+        .lock()
+        .unwrap()
+        .queue(10)
+        .map_err(|e| e.to_string())?;
+    Ok(QueueView {
+        paused: state.queue_paused.load(Ordering::SeqCst),
+        items,
+    })
+}
+
+#[tauri::command]
+fn cancel_queued(state: State<'_, AppState>, id: i64) -> Result<bool, String> {
+    state
+        .store
+        .lock()
+        .unwrap()
+        .cancel_queued(id)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn move_queued(state: State<'_, AppState>, id: i64, up: bool) -> Result<bool, String> {
+    state
+        .store
+        .lock()
+        .unwrap()
+        .move_queued(id, up)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn clear_finished_queue(state: State<'_, AppState>) -> Result<usize, String> {
+    state
+        .store
+        .lock()
+        .unwrap()
+        .clear_finished_queue()
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn set_queue_paused(state: State<'_, AppState>, paused: bool) {
+    state.queue_paused.store(paused, Ordering::SeqCst);
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -874,6 +979,7 @@ pub fn run() {
             std::fs::create_dir_all(&images_dir)?;
             let store = Store::open(&data_dir.join("kiln.db"))?;
             let _ = store.close_stale_xy();
+            let _ = store.close_stale_queue();
             let settings = store.settings().unwrap_or_default();
             app.manage(AppState {
                 store: Mutex::new(store),
@@ -884,7 +990,9 @@ pub fn run() {
                 data_dir,
                 downloads: materials::Downloads::new(),
                 comfy: comfyproc::ComfyProcess::new(),
+                queue_paused: AtomicBool::new(false),
             });
+            queue::spawn(app.handle().clone());
             // 設定されていれば ComfyUI も起動する（すでに動いていれば何もしない）
             if settings.launch.auto_start {
                 let handle = app.handle().clone();
@@ -948,6 +1056,7 @@ pub fn run() {
             export_images,
             export_dir,
             trends,
+            auto_settings,
             start_xy,
             list_xy,
             delete_xy,
@@ -964,7 +1073,13 @@ pub fn run() {
             backup_location,
             backup_list,
             backup_create,
-            backup_restore
+            backup_restore,
+            enqueue_run,
+            list_queue,
+            cancel_queued,
+            move_queued,
+            clear_finished_queue,
+            set_queue_paused
         ])
         .build(tauri::generate_context!())
         .expect("Kiln の起動に失敗しました")
