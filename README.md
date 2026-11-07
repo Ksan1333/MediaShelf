@@ -18,7 +18,7 @@
 | P0 技術検証 | ComfyUI で1枚焼いて取り込む | 実装済み（実機の ComfyUI での確認待ち） |
 | P1 MVP | 目標枚数モード、品質ゲート（技術チェック）、窯出し、窯の温度 | 実装済み（実機確認待ち） |
 |  | 設定、レシピ帳、テンプレート変数・ワイルドカード、LLM支援 | 実装済み（実機確認待ち） |
-|  | タグ判定（素焼きの判定） | 未着手 |
+|  | タグ判定（素焼きの判定）、窯出しからの再生成 | 実装済み（実機確認待ち。タグ判定には ComfyUI-WD14-Tagger が必要） |
 | P2 調達と量産 | Civitai 連携、X/Y比較、後処理 | 未着手 |
 | P3 品質向上 | 改善提案、設定チェック、再現・比較 | 未着手 |
 | P4 拡張 | Vision LLM レビュー、傾向分析 | 未着手 |
@@ -49,7 +49,7 @@ docs/               仕様の要点、デザイン方針、devlog
 
 ## 動かし方（Windows）
 
-前提: Node.js 22 以上、Rust（stable）、[Tauri の前提ソフト](https://v2.tauri.app/start/prerequisites/)、起動済みの ComfyUI（`127.0.0.1:8188`）。本文づくりを使う場合は Ollama か LM Studio。
+前提: Node.js 22 以上、Rust（stable）、[Tauri の前提ソフト](https://v2.tauri.app/start/prerequisites/)、起動済みの ComfyUI（`127.0.0.1:8188`）。本文づくりを使う場合は Ollama か LM Studio。タグ判定を使う場合は ComfyUI に [ComfyUI-WD14-Tagger](https://github.com/pythongosssss/ComfyUI-WD14-Tagger) を入れておく。
 
 ```powershell
 npm install

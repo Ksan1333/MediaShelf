@@ -13,6 +13,41 @@ pub enum Theme {
     System,
 }
 
+/// タグ判定（素焼きの判定）の設定。ComfyUI に WD14 Tagger ノードが入っているときだけ働く。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TaggerSettings {
+    pub enabled: bool,
+    /// 空なら、使えるモデルから自動で選ぶ
+    pub model: String,
+    pub threshold: f32,
+    pub character_threshold: f32,
+}
+
+impl Default for TaggerSettings {
+    fn default() -> Self {
+        Self { enabled: true, model: String::new(), threshold: 0.35, character_threshold: 0.85 }
+    }
+}
+
+impl TaggerSettings {
+    /// 使えるモデルの中から使うものを決める。指定があればそれ、なければ新しい v3 系を優先する。
+    pub fn pick_model(&self, available: &[String]) -> Option<String> {
+        if available.is_empty() {
+            return None;
+        }
+        if !self.model.is_empty() && available.contains(&self.model) {
+            return Some(self.model.clone());
+        }
+        let prefer = ["eva02-large-tagger-v3", "vit-large-tagger-v3", "swinv2-tagger-v3", "vit-tagger-v3", "moat-tagger-v2"];
+        prefer
+            .iter()
+            .find_map(|p| available.iter().find(|m| m.contains(p)))
+            .or_else(|| available.first())
+            .cloned()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -22,6 +57,7 @@ pub struct Settings {
     /// None のときは GPU の減速温度から自動で決める
     pub thermal: Option<ThermalConfig>,
     pub gate: GateConfig,
+    pub tagger: TaggerSettings,
     pub default_target: u32,
     /// 試行の上限 = 目標枚数 × この値
     pub attempts_factor: u32,
@@ -35,6 +71,7 @@ impl Default for Settings {
             llm: LlmConfig::default(),
             thermal: None,
             gate: GateConfig::default(),
+            tagger: TaggerSettings::default(),
             default_target: 4,
             attempts_factor: 5,
         }
@@ -56,6 +93,9 @@ impl Settings {
         if !(0.0..=1.0).contains(&g.min_match_rate) || !(0.0..=1.0).contains(&g.max_broken_score) || !(0.0..=1.0).contains(&g.tag_confidence) {
             return Err("品質ゲートの基準値は 0〜1 の範囲で指定してください".into());
         }
+        if !(0.0..=1.0).contains(&self.tagger.threshold) || !(0.0..=1.0).contains(&self.tagger.character_threshold) {
+            return Err("タグ判定のしきい値は 0〜1 の範囲で指定してください".into());
+        }
         if self.default_target == 0 || self.attempts_factor == 0 {
             return Err("目標枚数と試行の倍率は 1 以上にしてください".into());
         }
@@ -75,6 +115,17 @@ mod tests {
         assert_eq!(s.llm.model, "qwen3:8b");
         assert_eq!(s.llm.base_url, "http://127.0.0.1:11434");
         assert_eq!(s.comfy_url, "http://127.0.0.1:8188");
+    }
+
+    #[test]
+    fn picks_tagger_model() {
+        let t = TaggerSettings::default();
+        let available = vec!["wd-v1-4-moat-tagger-v2".to_string(), "wd-eva02-large-tagger-v3".to_string()];
+        assert_eq!(t.pick_model(&available).as_deref(), Some("wd-eva02-large-tagger-v3"));
+        let chosen = TaggerSettings { model: "wd-v1-4-moat-tagger-v2".into(), ..Default::default() };
+        assert_eq!(chosen.pick_model(&available).as_deref(), Some("wd-v1-4-moat-tagger-v2"));
+        assert_eq!(t.pick_model(&["custom".to_string()]).as_deref(), Some("custom"));
+        assert_eq!(t.pick_model(&[]), None);
     }
 
     #[test]

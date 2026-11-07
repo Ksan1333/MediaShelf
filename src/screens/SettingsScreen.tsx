@@ -34,6 +34,8 @@ function NumberField(props: { id: string; label: string; value: number; step?: n
 export function SettingsScreen({ settings, onSaved }: Props) {
   const [draft, setDraft] = useState<Settings>(settings);
   const [models, setModels] = useState<string[]>([]);
+  const [taggerModels, setTaggerModels] = useState<string[] | null>(null);
+  const [taggerError, setTaggerError] = useState<string | null>(null);
   const [modelError, setModelError] = useState<string | null>(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -47,6 +49,18 @@ export function SettingsScreen({ settings, onSaved }: Props) {
   const setGate = (patch: Partial<Settings["gate"]>) => set("gate", { ...draft.gate, ...patch });
   const thermal: ThermalConfig = draft.thermal ?? thermalDefaults(null);
   const setThermal = (patch: Partial<ThermalConfig>) => set("thermal", { ...thermal, ...patch });
+
+  const setTagger = (patch: Partial<Settings["tagger"]>) => set("tagger", { ...draft.tagger, ...patch });
+
+  async function loadTaggerModels() {
+    setTaggerError(null);
+    try {
+      setTaggerModels(await api.taggerModels(draft.comfy_url));
+    } catch (e) {
+      setTaggerModels(null);
+      setTaggerError(String(e));
+    }
+  }
 
   async function loadModels() {
     setModelError(null);
@@ -157,6 +171,55 @@ export function SettingsScreen({ settings, onSaved }: Props) {
           </div>
           <p className="muted" style={{ margin: 0 }}>
             焼成画面の「標準」はこの値を使い、「厳しめ」「ゆるめ」はここから一定量ずらします。タグ一致率と破綻スコアは、判定機能が入ってから効きます。
+          </p>
+        </section>
+
+        <section className="card">
+          <h2>タグ判定（素焼きの判定）</h2>
+          <label style={{ display: "flex", gap: 10, alignItems: "center", fontSize: 14 }}>
+            <input type="checkbox" checked={draft.tagger.enabled} onChange={(e) => setTagger({ enabled: e.target.checked })} style={{ width: 20, height: 20 }} />
+            焼くたびにタグを推定し、指示との一致率を判定する
+          </label>
+          <div className="field">
+            <label htmlFor="tagger-model">タガーのモデル</label>
+            <div style={{ display: "flex", gap: 8 }}>
+              {taggerModels && taggerModels.length > 0 ? (
+                <select id="tagger-model" className="select" style={{ flex: 1 }} value={draft.tagger.model} onChange={(e) => setTagger({ model: e.target.value })}>
+                  <option value="">自動で選ぶ（v3 系を優先）</option>
+                  {taggerModels.map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input id="tagger-model" className="input" style={{ flex: 1 }} value={draft.tagger.model} placeholder="空なら自動で選ぶ" onChange={(e) => setTagger({ model: e.target.value })} />
+              )}
+              <button type="button" className="btn" onClick={loadTaggerModels}>
+                一覧を取得
+              </button>
+            </div>
+            {taggerModels && taggerModels.length === 0 && (
+              <span style={{ color: "var(--warn)", fontSize: 13 }}>
+                ComfyUI に WD14 Tagger ノード（ComfyUI-WD14-Tagger）が入っていません。ComfyUI Manager から追加してください。
+              </span>
+            )}
+            {taggerError && <span style={{ color: "var(--bad)", fontSize: 13 }}>{taggerError}</span>}
+          </div>
+          <div className="grid-2">
+            <NumberField id="tag-th" label="タグとみなす確信度（0〜1）" value={draft.tagger.threshold} step={0.05} min={0} max={1} onChange={(v) => setTagger({ threshold: v })} />
+            <NumberField
+              id="tag-ch"
+              label="キャラクター名の確信度（0〜1）"
+              value={draft.tagger.character_threshold}
+              step={0.05}
+              min={0}
+              max={1}
+              onChange={(v) => setTagger({ character_threshold: v })}
+            />
+          </div>
+          <p className="muted" style={{ margin: 0 }}>
+            タガーは画風・光・構図の語（cinematic lighting など）をほとんど推定しないため、そうした語が多い本文では一致率が低めに出ます。棄却が多すぎるときは基準を下げてください。
           </p>
         </section>
 

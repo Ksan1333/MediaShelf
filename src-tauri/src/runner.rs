@@ -20,7 +20,7 @@ use kiln_core::{
     store::{Counts, NewImage},
     template,
     thermal::{ThermalAction, ThermalConfig, ThermalGuard, ThermalState},
-    workflow::{GenParams, Workflow},
+    workflow::{GenParams, TaggerOptions, Workflow},
 };
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
@@ -89,6 +89,9 @@ pub struct RunRequest {
     /// テンプレート変数 `{名前}` の値
     #[serde(default)]
     pub variables: HashMap<String, String>,
+    /// 指定すると毎回このシードで焼く（「同じ設定で再生成」用）
+    #[serde(default)]
+    pub fixed_seed: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -104,7 +107,7 @@ pub struct LastImage {
 #[serde(rename_all = "camelCase")]
 pub struct RunUpdate {
     pub run_id: i64,
-    /// firing / paused / done / gave_up / cancelled / error
+    /// firing / paused / notice（お知らせのみ） / done / gave_up / cancelled / error
     pub phase: &'static str,
     pub fired: u32,
     pub cracked: u32,
@@ -163,10 +166,20 @@ pub fn start(app: AppHandle, req: RunRequest) -> Result<i64, String> {
     Ok(run_id)
 }
 
-async fn fire(client: &ComfyClient, wf: &Workflow, params: &GenParams) -> Result<Vec<u8>, ComfyError> {
-    let id = client.queue_prompt(&wf.apply(params)).await?;
-    let images = client.wait_for_images(&id, Duration::from_millis(800), Duration::from_secs(900)).await?;
-    client.fetch_image(&images[0]).await
+/// 1枚焼いて、画像のバイト列とタガーの出力（タガーを使った場合）を返す。
+async fn fire(
+    client: &ComfyClient,
+    wf: &Workflow,
+    params: &GenParams,
+    tagger: Option<&TaggerOptions>,
+) -> Result<(Vec<u8>, Option<Vec<String>>), ComfyError> {
+    let graph = match tagger {
+        Some(t) => wf.apply_with_tagger(params, t),
+        None => wf.apply(params),
+    };
+    let result = client.run_to_completion(&graph, Duration::from_millis(800), Duration::from_secs(900)).await?;
+    let bytes = client.fetch_image(&result.images[0]).await?;
+    Ok((bytes, result.tags))
 }
 
 fn thermal_config(app: &AppHandle, req: &RunRequest, saved: Option<ThermalConfig>) -> ThermalConfig {
@@ -220,6 +233,30 @@ async fn drive(app: AppHandle, req: RunRequest, mut run: TargetRun, run_id: i64)
         return;
     }
 
+    // タグ判定: ComfyUI に WD14 Tagger ノードがあるときだけ使う
+    let tagger: Option<TaggerOptions> = if settings.tagger.enabled {
+        let available = client.tagger_models().await.unwrap_or_default();
+        match settings.tagger.pick_model(&available) {
+            Some(model) => Some(TaggerOptions {
+                model,
+                threshold: settings.tagger.threshold,
+                character_threshold: settings.tagger.character_threshold,
+            }),
+            None => {
+                emit(update(
+                    run_id,
+                    &run,
+                    "notice",
+                    None,
+                    Some("ComfyUI に WD14 Tagger ノードが見つからないため、タグ判定（素焼き）なしで焼きます".into()),
+                ));
+                None
+            }
+        }
+    } else {
+        None
+    };
+
     let cfg = thermal_config(&app, &req, settings.thermal.clone());
     let guard = Arc::new(Mutex::new(ThermalGuard::new(cfg.clone()).unwrap_or_else(|_| {
         ThermalGuard::new(ThermalConfig::default()).expect("既定値は常に正しい")
@@ -245,14 +282,20 @@ async fn drive(app: AppHandle, req: RunRequest, mut run: TargetRun, run_id: i64)
 
         emit(update(run_id, &run, "firing", None, None));
         let mut params = req.params.clone();
-        params.seed = run.next_seed();
+        let seed = run.next_seed();
+        params.seed = req.fixed_seed.unwrap_or(seed);
         params.filename_prefix = format!("kiln/run-{run_id}");
         // ワイルドカードは1枚ごとに選び直す（判定にも展開後の本文を使う）
         params.positive = template::expand_wildcards(&positive_template, &wildcard_lists, &mut rng(params.seed));
 
-        match fire(&client, &wf, &params).await {
-            Ok(bytes) => {
-                let ev = Evidence { luminance_std: gate::png_luminance_std(&bytes), ..Default::default() };
+        match fire(&client, &wf, &params, tagger.as_ref()).await {
+            Ok((bytes, tags)) => {
+                let ev = Evidence {
+                    luminance_std: gate::png_luminance_std(&bytes),
+                    // タガーの出力はしきい値を超えたタグだけなので、確信度は 1.0 として扱う
+                    detected_tags: tags.map(|t| t.into_iter().map(|tag| (tag, 1.0)).collect()),
+                    ..Default::default()
+                };
                 let verdict = gate::evaluate(&params.positive, &req.key_tags, &ev, &gate_cfg);
                 run.record(&verdict);
                 let kind = gate::verdict_kind(&verdict);

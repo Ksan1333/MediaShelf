@@ -225,16 +225,21 @@ impl Store {
 
     pub fn list_images(&self, filter: ImageFilter, limit: u32, offset: u32) -> Result<Vec<ImageRecord>> {
         let cond = match filter {
-            ImageFilter::All => "1",
-            ImageFilter::Fired => "verdict = 'fired'",
-            ImageFilter::Rejected => "verdict IN ('cracked', 'bisque')",
+            ImageFilter::All => "?3 = ?3",
+            ImageFilter::Fired => "verdict = 'fired' AND ?3 = ?3",
+            ImageFilter::Rejected => "verdict IN ('cracked', 'bisque') AND ?3 = ?3",
         };
+        self.list_images_where(cond, 0, limit, offset)
+    }
+
+    /// `cond` は固定の SQL 片（利用者の入力を入れない）。`?3` に `arg` が入る。
+    fn list_images_where(&self, cond: &str, arg: i64, limit: u32, offset: u32) -> Result<Vec<ImageRecord>> {
         let sql = format!(
             "SELECT id, run_id, path, verdict, reasons, seed, positive, negative, checkpoint, width, height, rating, created_at
              FROM images WHERE {cond} ORDER BY created_at DESC, id DESC LIMIT ?1 OFFSET ?2"
         );
         let mut stmt = self.conn.prepare(&sql)?;
-        let rows = stmt.query_map(params![limit, offset], |r| {
+        let rows = stmt.query_map(params![limit, offset, arg], |r| {
             let reasons: String = r.get(4)?;
             let seed: Option<i64> = r.get(5)?;
             Ok(ImageRecord {
@@ -254,6 +259,11 @@ impl Store {
             })
         })?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// 1件の画像。
+    pub fn image(&self, id: i64) -> Result<Option<ImageRecord>> {
+        Ok(self.list_images_where("id = ?3", id, 1, 0)?.into_iter().next())
     }
 
     pub fn counts(&self) -> Result<Counts> {
@@ -428,6 +438,9 @@ mod tests {
         assert_eq!(rejected[1].reasons, why);
 
         assert_eq!(s.counts().unwrap(), Counts { fired: 1, cracked: 1, bisque: 1 });
+        let one = s.image(rejected[1].id).unwrap().unwrap();
+        assert_eq!(one.path, "b.png");
+        assert_eq!(s.image(999).unwrap(), None);
         assert_eq!(s.list_images(ImageFilter::All, 2, 1).unwrap().len(), 2);
     }
 

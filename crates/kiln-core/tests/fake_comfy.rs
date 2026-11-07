@@ -108,12 +108,18 @@ async fn spawn_fake(state: Arc<FakeState>) -> String {
                     } else if state.fail {
                         json!({"p-1": {"status": {"status_str": "error", "messages": [["execution_error", {"exception_message": "CUDA out of memory"}]]}, "outputs": {}}})
                     } else {
-                        json!({"p-1": {"status": {"status_str": "success", "completed": true}, "outputs": {"9": {"images": [{"filename": "kiln_00001_.png", "subfolder": "", "type": "output"}]}}}})
+                        json!({"p-1": {"status": {"status_str": "success", "completed": true}, "outputs": {
+                            "9": {"images": [{"filename": "kiln_00001_.png", "subfolder": "", "type": "output"}]},
+                            "kiln_tagger": {"tags": ["1girl, umbrella, rain, solo"]}
+                        }}})
                     };
                     respond(&mut stream, "200 OK", "application/json", body.to_string().as_bytes()).await;
                 } else if line.starts_with("GET /view?filename=kiln_00001_.png") {
                     let prompt = state.last_prompt.lock().await.clone().unwrap();
                     respond(&mut stream, "200 OK", "image/png", &png_with_prompt(&prompt)).await;
+                } else if line.starts_with("GET /object_info/WD14Tagger%7Cpysssss") {
+                    let s = json!({"WD14Tagger|pysssss": {"input": {"required": {"model": [["wd-eva02-large-tagger-v3"]]}}}});
+                    respond(&mut stream, "200 OK", "application/json", s.to_string().as_bytes()).await;
                 } else if line.starts_with("GET /system_stats") {
                     let s = json!({"system": {"comfyui_version": "0.3.60"}, "devices": [{"name": "cuda:0 test", "vram_total": 16, "vram_free": 8}]});
                     respond(&mut stream, "200 OK", "application/json", s.to_string().as_bytes()).await;
@@ -150,6 +156,36 @@ async fn fires_one_image_end_to_end() {
     let summary = metadata::summarize_comfy(meta.comfy_prompt.as_ref().unwrap()).unwrap();
     assert_eq!(summary.seed, Some(1234));
     assert_eq!(summary.positive.as_deref(), Some("1girl, rain"));
+}
+
+#[tokio::test]
+async fn tagger_output_feeds_the_quality_gate() {
+    use kiln_core::{
+        gate::{self, Evidence, GateConfig},
+        workflow::{TAGGER_NODE_ID, TaggerOptions},
+    };
+    let state = Arc::new(FakeState { ready_after: 1, ..Default::default() });
+    let client = ComfyClient::new(spawn_fake(state.clone()).await, "kiln-test");
+
+    let models = client.tagger_models().await.unwrap();
+    assert_eq!(models, vec!["wd-eva02-large-tagger-v3"]);
+
+    let p = GenParams { positive: "masterpiece, 1girl, umbrella, rain, night".into(), ..params() };
+    let t = TaggerOptions { model: models[0].clone(), threshold: 0.35, character_threshold: 0.85 };
+    let graph = Workflow::default_txt2img().apply_with_tagger(&p, &t);
+    let result = client.run_to_completion(&graph, Duration::from_millis(10), Duration::from_secs(5)).await.unwrap();
+    let tags = result.tags.unwrap();
+    assert_eq!(tags, vec!["1girl", "umbrella", "rain", "solo"]);
+    // 投入したグラフにタガーが入っていた
+    assert!(state.last_prompt.lock().await.as_ref().unwrap().get(TAGGER_NODE_ID).is_some());
+
+    // 1girl, umbrella, rain, night のうち3つが見つかった（75%）→ 基準 60% を超えるので焼き上がり
+    let ev = Evidence { detected_tags: Some(tags.into_iter().map(|t| (t, 1.0)).collect()), ..Default::default() };
+    let v = gate::evaluate(&p.positive, &[], &ev, &GateConfig::default());
+    assert_eq!(gate::verdict_kind(&v), "fired");
+    // 重要タグ night が見つからなければ素焼き
+    let v = gate::evaluate(&p.positive, &["night".to_string()], &ev, &GateConfig::default());
+    assert_eq!(gate::verdict_kind(&v), "bisque");
 }
 
 #[tokio::test]

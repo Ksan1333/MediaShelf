@@ -15,6 +15,7 @@ use std::{
 use kiln_core::{
     comfy::{ComfyClient, SystemStats},
     llm::{self, Draft, LlmConfig},
+    metadata::{self, Summary},
     prompt::{self, BaseModel, Composed, Orientation},
     settings::Settings,
     store::{Counts, ImageFilter, ImageRecord, Recipe, RecipeInput, Store, Wildcard},
@@ -93,6 +94,32 @@ fn set_image_verdict(state: State<'_, AppState>, id: i64, verdict: String) -> Re
         return Err("判定の値が正しくありません".into());
     }
     state.store.lock().unwrap().set_verdict(id, &verdict).map_err(|e| e.to_string())
+}
+
+/// 画像に埋め込まれた生成設定（再生成に使う）。ステップ数・CFG・サンプラーは DB にないため画像から読む。
+#[tauri::command]
+fn image_summary(state: State<'_, AppState>, id: i64) -> Result<Summary, String> {
+    let img = state.store.lock().unwrap().image(id).map_err(|e| e.to_string())?.ok_or("画像が見つかりません")?;
+    let bytes = std::fs::read(&img.path).map_err(|e| format!("画像を読めません: {e}"))?;
+    let summary = metadata::extract(&bytes)
+        .ok()
+        .and_then(|m| m.comfy_prompt)
+        .and_then(|p| metadata::summarize_comfy(&p));
+    // 画像から読めなくても、DB にある分で補う
+    let mut s = summary.unwrap_or_default();
+    s.positive = s.positive.or(Some(img.positive));
+    s.negative = s.negative.or(Some(img.negative));
+    s.seed = s.seed.or(img.seed);
+    s.checkpoint = s.checkpoint.or(img.checkpoint);
+    s.width = s.width.or(Some(img.width as u64));
+    s.height = s.height.or(Some(img.height as u64));
+    Ok(s)
+}
+
+/// ComfyUI に入っている WD14 Tagger のモデル一覧（ノードがなければ空）。
+#[tauri::command]
+async fn tagger_models(base_url: String) -> Result<Vec<String>, String> {
+    ComfyClient::new(base_url, "kiln").tagger_models().await.map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -235,7 +262,9 @@ pub fn run() {
             list_wildcards,
             save_wildcard,
             llm_draft,
-            llm_models
+            llm_models,
+            image_summary,
+            tagger_models
         ])
         .run(tauri::generate_context!())
         .expect("Kiln の起動に失敗しました");

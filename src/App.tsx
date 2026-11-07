@@ -5,7 +5,7 @@ import { HeatScreen } from "./screens/HeatScreen";
 import { KilnOutScreen } from "./screens/KilnOutScreen";
 import { LibraryScreen } from "./screens/LibraryScreen";
 import { SettingsScreen } from "./screens/SettingsScreen";
-import { api, applyTheme, DEFAULT_SETTINGS, inTauri, type GpuReading, type Recipe, type Settings } from "./lib/api";
+import { api, applyTheme, DEFAULT_SETTINGS, inTauri, type FirePreset, type GpuReading, type Settings } from "./lib/api";
 
 type ScreenId = "fire" | "recipes" | "kilnout" | "materials" | "heat" | "settings";
 
@@ -25,7 +25,11 @@ export default function App() {
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [connection, setConnection] = useState<"checking" | "ok" | "ng" | "browser">("checking");
   const [gpu, setGpu] = useState<GpuReading | null>(null);
-  const [incoming, setIncoming] = useState<{ recipe: Recipe; nonce: number } | null>(null);
+  const [incoming, setIncoming] = useState<{ preset: FirePreset; nonce: number } | null>(null);
+  const sendToFire = (preset: FirePreset) => {
+    setIncoming({ preset, nonce: Date.now() });
+    setScreen("fire");
+  };
   const baseUrl = settings.comfy_url;
 
   // 保存済みの設定を読み込み、テーマを反映する
@@ -132,14 +136,9 @@ export default function App() {
           />
         </div>
         {screen === "recipes" && (
-          <LibraryScreen
-            onUse={(recipe) => {
-              setIncoming({ recipe, nonce: Date.now() });
-              setScreen("fire");
-            }}
-          />
+          <LibraryScreen onUse={(recipe) => sendToFire({ body: recipe.body, baseModel: recipe.baseModel, recipeId: recipe.id })} />
         )}
-        {screen === "kilnout" && <KilnOutScreen />}
+        {screen === "kilnout" && <KilnOutScreen onRegenerate={sendToFire} />}
         {screen === "heat" && <HeatScreen />}
         {screen === "settings" && <SettingsScreen settings={settings} onSaved={setSettings} />}
         {current.phase && (

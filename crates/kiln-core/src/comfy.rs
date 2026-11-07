@@ -125,13 +125,19 @@ pub fn parse_system_stats(body: &Value) -> Result<SystemStats, ComfyError> {
 }
 
 /// `/object_info/CheckpointLoaderSimple` の応答から、選べるモデル名の一覧を取り出す。
-/// 古い形式 `[[名前...]]` と新しい形式 `["COMBO", {"options": [名前...]}]` の両方に対応する。
 pub fn parse_checkpoint_list(body: &Value) -> Vec<String> {
+    parse_combo_options(body, "CheckpointLoaderSimple", "ckpt_name")
+}
+
+/// `/object_info/{class}` の応答から、選択式の入力 `input` の選択肢を取り出す（名前順）。
+/// 古い形式 `[[名前...]]` と新しい形式 `["COMBO", {"options": [名前...]}]` の両方に対応する。
+/// ノードが入っていなければ空になる。
+pub fn parse_combo_options(body: &Value, class: &str, input: &str) -> Vec<String> {
     let Some(spec) = body
-        .get("CheckpointLoaderSimple")
+        .get(class)
         .and_then(|n| n.get("input"))
         .and_then(|i| i.get("required"))
-        .and_then(|r| r.get("ckpt_name"))
+        .and_then(|r| r.get(input))
         .and_then(Value::as_array)
     else {
         return Vec::new();
@@ -149,6 +155,28 @@ pub fn parse_checkpoint_list(body: &Value) -> Vec<String> {
     let mut names: Vec<String> = list.into_iter().filter_map(|v| v.as_str().map(str::to_string)).collect();
     names.sort_by_key(|n| n.to_lowercase());
     names
+}
+
+/// 履歴から、タガーノードが出したタグの一覧を取り出す。タガーの出力がなければ None。
+pub fn parse_tagger_tags(prompt_id: &str, body: &Value, node_id: &str) -> Option<Vec<String>> {
+    let list = body.get(prompt_id)?.get("outputs")?.get(node_id)?.get("tags")?.as_array()?;
+    let mut tags: Vec<String> = Vec::new();
+    for text in list.iter().filter_map(Value::as_str) {
+        for t in text.split(',').map(str::trim).filter(|t| !t.is_empty()) {
+            if !tags.iter().any(|x| x == t) {
+                tags.push(t.to_string());
+            }
+        }
+    }
+    Some(tags)
+}
+
+/// 生成の結果（画像とタガーの出力）。
+#[derive(Debug, Clone, PartialEq)]
+pub struct JobResult {
+    pub prompt_id: String,
+    pub images: Vec<ImageRef>,
+    pub tags: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone)]
@@ -191,6 +219,26 @@ impl ComfyClient {
     /// ComfyUI に置かれているチェックポイントの一覧。
     pub async fn list_checkpoints(&self) -> Result<Vec<String>, ComfyError> {
         Ok(parse_checkpoint_list(&self.get_json("/object_info/CheckpointLoaderSimple").await?))
+    }
+
+    /// WD14 Tagger ノードで使えるモデルの一覧。ノードが入っていなければ空。
+    pub async fn tagger_models(&self) -> Result<Vec<String>, ComfyError> {
+        let class = crate::workflow::TAGGER_CLASS;
+        let body = self.get_json(&format!("/object_info/{}", class.replace('|', "%7C"))).await?;
+        Ok(parse_combo_options(&body, class, "model"))
+    }
+
+    /// 投入して完了まで待ち、画像とタガーの出力をまとめて返す。
+    pub async fn run_to_completion(&self, prompt: &Value, poll: Duration, timeout: Duration) -> Result<JobResult, ComfyError> {
+        let prompt_id = self.queue_prompt(prompt).await?;
+        let images = self.wait_for_images(&prompt_id, poll, timeout).await?;
+        let tags = if prompt.get(crate::workflow::TAGGER_NODE_ID).is_some() {
+            let body = self.get_json(&format!("/history/{prompt_id}")).await?;
+            parse_tagger_tags(&prompt_id, &body, crate::workflow::TAGGER_NODE_ID)
+        } else {
+            None
+        };
+        Ok(JobResult { prompt_id, images, tags })
     }
 
     /// ワークフローを投入し、prompt_id を返す。
@@ -334,6 +382,18 @@ mod tests {
         let new = json!({"CheckpointLoaderSimple": {"input": {"required": {"ckpt_name": ["COMBO", {"options": ["x.safetensors"]}]}}}});
         assert_eq!(parse_checkpoint_list(&new), vec!["x.safetensors"]);
         assert!(parse_checkpoint_list(&json!({})).is_empty());
+    }
+
+    #[test]
+    fn tagger_tags_are_split_and_deduplicated() {
+        let body = json!({"p": {"outputs": {"kiln_tagger": {"tags": ["1girl, umbrella, rain", "rain, night"]}}}});
+        assert_eq!(
+            parse_tagger_tags("p", &body, "kiln_tagger").unwrap(),
+            vec!["1girl", "umbrella", "rain", "night"]
+        );
+        assert_eq!(parse_tagger_tags("p", &json!({"p": {"outputs": {}}}), "kiln_tagger"), None);
+        let tagger = json!({"WD14Tagger|pysssss": {"input": {"required": {"model": [["wd-v1-4-moat-tagger-v2", "wd-eva02-large-tagger-v3"]]}}}});
+        assert_eq!(parse_combo_options(&tagger, "WD14Tagger|pysssss", "model").len(), 2);
     }
 
     #[test]

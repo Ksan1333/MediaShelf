@@ -67,6 +67,18 @@ impl Default for GenParams {
     }
 }
 
+/// タグ判定に使う ComfyUI のノード（ComfyUI-WD14-Tagger）。
+pub const TAGGER_CLASS: &str = "WD14Tagger|pysssss";
+/// Kiln が差し込むタガーノードのID（既存のIDと重ならない名前にする）。
+pub const TAGGER_NODE_ID: &str = "kiln_tagger";
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TaggerOptions {
+    pub model: String,
+    pub threshold: f32,
+    pub character_threshold: f32,
+}
+
 #[derive(Debug, Clone)]
 pub struct Workflow {
     graph: Map<String, Value>,
@@ -145,6 +157,37 @@ impl Workflow {
         set(&s.save, "filename_prefix", p.filename_prefix.clone().into());
         Value::Object(g)
     }
+
+    /// 保存ノードに入る画像（VAE デコード結果）への接続。タガーにも同じ画像を渡すために使う。
+    pub fn decoded_image_link(&self) -> Option<Value> {
+        let save = self.graph.get(self.slots.save.as_ref()?)?;
+        let link = save.get("inputs")?.get("images")?;
+        link.as_array().filter(|a| a.len() == 2).map(|_| link.clone())
+    }
+
+    /// パラメータを差し込み、さらにタガーノードをつないだグラフを返す。
+    /// 保存ノードが見つからない場合はタガーなしのグラフになる。
+    pub fn apply_with_tagger(&self, p: &GenParams, t: &TaggerOptions) -> Value {
+        let mut g = self.apply(p);
+        if let (Some(link), Some(obj)) = (self.decoded_image_link(), g.as_object_mut()) {
+            obj.insert(
+                TAGGER_NODE_ID.to_string(),
+                serde_json::json!({
+                    "class_type": TAGGER_CLASS,
+                    "inputs": {
+                        "image": link,
+                        "model": t.model,
+                        "threshold": t.threshold,
+                        "character_threshold": t.character_threshold,
+                        "replace_underscore": true,
+                        "trailing_comma": false,
+                        "exclude_tags": ""
+                    }
+                }),
+            );
+        }
+        g
+    }
 }
 
 fn detect_slots(graph: &Map<String, Value>) -> Result<SlotMap, WorkflowError> {
@@ -221,6 +264,19 @@ mod tests {
         assert_eq!(g["3"]["inputs"]["positive"][0], "6");
         // 元のワークフローは空のまま
         assert_eq!(wf.graph["6"]["inputs"]["text"], "");
+    }
+
+    #[test]
+    fn adds_tagger_connected_to_decoded_image() {
+        let wf = Workflow::default_txt2img();
+        let t = TaggerOptions { model: "wd-eva02-large-tagger-v3".into(), threshold: 0.35, character_threshold: 0.85 };
+        let g = wf.apply_with_tagger(&GenParams::default(), &t);
+        let node = &g[TAGGER_NODE_ID];
+        assert_eq!(node["class_type"], TAGGER_CLASS);
+        assert_eq!(node["inputs"]["image"], serde_json::json!(["8", 0]));
+        assert_eq!(node["inputs"]["model"], "wd-eva02-large-tagger-v3");
+        // 元の保存ノードはそのまま
+        assert_eq!(g["9"]["inputs"]["images"], serde_json::json!(["8", 0]));
     }
 
     #[test]

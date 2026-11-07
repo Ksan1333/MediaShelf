@@ -1,7 +1,12 @@
 // 窯出し画面: 焼いた画像を「焼き上がり」と「ひび割れ・素焼き」に分けて一覧する。
 // 誤判定は手で直せる（直した結果は将来、破綻判定の学習データに使う）。
 import { useCallback, useEffect, useState } from "react";
-import { api, fileUrl, onEvent, VERDICT_LABEL, type Counts, type ImageFilter, type ImageRecord, type Verdict } from "../lib/api";
+import { api, fileUrl, onEvent, VERDICT_LABEL, type Counts, type FirePreset, type ImageFilter, type ImageRecord, type Verdict } from "../lib/api";
+
+interface Props {
+  /** 「同じ設定で再生成」「シードだけ変える」が押されたとき */
+  onRegenerate: (preset: FirePreset) => void;
+}
 
 const TABS: { value: ImageFilter; label: (c: Counts) => string }[] = [
   { value: "fired", label: (c) => `焼き上がり ${c.fired}` },
@@ -9,7 +14,7 @@ const TABS: { value: ImageFilter; label: (c: Counts) => string }[] = [
   { value: "all", label: (c) => `すべて ${c.fired + c.cracked + c.bisque}` },
 ];
 
-export function KilnOutScreen() {
+export function KilnOutScreen({ onRegenerate }: Props) {
   const [filter, setFilter] = useState<ImageFilter>("fired");
   const [images, setImages] = useState<ImageRecord[]>([]);
   const [counts, setCounts] = useState<Counts>({ fired: 0, cracked: 0, bisque: 0 });
@@ -29,6 +34,23 @@ export function KilnOutScreen() {
     await api.setImageVerdict(img.id, verdict);
     setSelected({ ...img, verdict });
     reload();
+  }
+
+  /** 画像に埋め込まれた設定を読み、焼成画面へ渡す。keepSeed が false ならシードは毎回新しくする。 */
+  async function regenerate(img: ImageRecord, keepSeed: boolean) {
+    try {
+      const s = await api.imageSummary(img.id);
+      onRegenerate({
+        body: s.positive ?? img.positive,
+        checkpoint: s.checkpoint,
+        seed: keepSeed ? (s.seed ?? img.seed) : null,
+        size: s.width && s.height ? [s.width, s.height] : [img.width, img.height],
+        steps: s.steps,
+        cfg: s.cfg,
+      });
+    } catch (e) {
+      setError(String(e));
+    }
   }
 
   async function rate(img: ImageRecord, rating: number) {
@@ -116,6 +138,14 @@ export function KilnOutScreen() {
               <p className="muted" style={{ margin: 0 }}>
                 シード {selected.seed ?? "不明"}・{selected.width}×{selected.height}・{selected.checkpoint ?? "モデル不明"}
               </p>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <button type="button" className="btn primary flame-btn" onClick={() => regenerate(selected, true)}>
+                  同じ設定で再生成
+                </button>
+                <button type="button" className="btn" onClick={() => regenerate(selected, false)}>
+                  シードだけ変える
+                </button>
+              </div>
               {selected.verdict === "fired" ? (
                 <button type="button" className="btn" onClick={() => changeVerdict(selected, "cracked")}>
                   ひび割れとして棄却する

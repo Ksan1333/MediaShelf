@@ -11,8 +11,8 @@ import {
   type Composed,
   type GatePreset,
   type Orientation,
+  type FirePreset,
   type Placeholders,
-  type Recipe,
   type RunUpdate,
 } from "../lib/api";
 import { Fuse, Pot, type PotState } from "../components/kiln";
@@ -32,6 +32,7 @@ const GATES: { value: GatePreset; label: string }[] = [
 const PHASE_TEXT: Record<RunUpdate["phase"], string> = {
   firing: "焼成中",
   paused: "冷却待ち",
+  notice: "焼成中",
   done: "焼き上がりがそろいました",
   gave_up: "試行の上限に達しました",
   cancelled: "中止しました",
@@ -43,8 +44,8 @@ interface Props {
   connected: boolean;
   defaultTarget: number;
   attemptsFactor: number;
-  /** レシピ帳から渡されたレシピ（nonce が変わるたびに読み込む） */
-  incoming: { recipe: Recipe; nonce: number } | null;
+  /** レシピ帳や窯出しから渡された内容（nonce が変わるたびに読み込む） */
+  incoming: { preset: FirePreset; nonce: number } | null;
 }
 
 export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, incoming }: Props) {
@@ -55,6 +56,10 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
   const [variables, setVariables] = useState<Record<string, string>>({});
   const [saveName, setSaveName] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
+  const [keyTags, setKeyTags] = useState("");
+  const [fixedSeed, setFixedSeed] = useState<number | null>(null);
+  const [sizeOverride, setSizeOverride] = useState<[number, number] | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [body, setBody] = useState("1girl, holding umbrella, train station, night, rain, reflections, cinematic lighting");
   const [baseModel, setBaseModel] = useState<BaseModel>("illustrious");
   const [orientation, setOrientation] = useState<Orientation>("portrait");
@@ -91,13 +96,24 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [defaultTarget, attemptsFactor]);
 
-  // レシピ帳から「このレシピで焼く」が押されたら読み込む
+  // レシピ帳・窯出しから渡された内容を読み込む
   useEffect(() => {
     if (!incoming) return;
-    setBody(incoming.recipe.body);
-    setBaseModel(incoming.recipe.baseModel);
+    const p = incoming.preset;
+    setBody(p.body);
+    if (p.baseModel) setBaseModel(p.baseModel);
+    if (p.checkpoint) setCheckpoint(p.checkpoint);
+    if (p.steps) setSteps(p.steps);
+    if (p.cfg) setCfg(p.cfg);
+    setSizeOverride(p.size ?? null);
+    setFixedSeed(p.seed ?? null);
+    if (p.seed != null) {
+      // 同じ設定で再生成するときは1枚だけ焼く
+      setTarget(1);
+      setMaxAttempts(1);
+    }
     setDraftNote(null);
-    api.useRecipe(incoming.recipe.id).catch(() => {});
+    if (p.recipeId != null) api.useRecipe(p.recipeId).catch(() => {});
   }, [incoming]);
 
   // 本文に含まれる {変数} と __ワイルドカード__ を調べる
@@ -147,6 +163,10 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
   useEffect(() => {
     api.isRunning().then(setRunning).catch(() => {});
     return onEvent<RunUpdate>("run-update", (u) => {
+      if (u.phase === "notice") {
+        setNotice(u.message);
+        return;
+      }
       setUpdate(u);
       if (u.last) {
         setPots((p) => [...p, u.last!.verdict]);
@@ -163,9 +183,11 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
   async function start() {
     if (!composed) return;
     setError(null);
+    setNotice(null);
     setPots([]);
     setLatest(null);
     setUpdate(null);
+    const [width, height] = sizeOverride ?? size;
     try {
       await api.startRun({
         baseUrl,
@@ -177,17 +199,18 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
           cfg,
           sampler_name: "euler_ancestral",
           scheduler: "normal",
-          width: size[0],
-          height: size[1],
+          width,
+          height,
           checkpoint: checkpoint.trim() || null,
           filename_prefix: "kiln",
         },
         target,
         maxAttempts,
         gate,
-        keyTags: [],
+        keyTags: keyTags.split(",").map((t) => t.trim()).filter(Boolean),
         thermal: null,
         variables,
+        fixedSeed,
       });
       setRunning(true);
     } catch (e) {
@@ -322,7 +345,16 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
             <div className="grid-2">
               <div className="field">
                 <label htmlFor="base">ベースモデル</label>
-                <select id="base" className="select" value={baseModel} onChange={(e) => setBaseModel(e.target.value as BaseModel)} disabled={running}>
+                <select
+                  id="base"
+                  className="select"
+                  value={baseModel}
+                  onChange={(e) => {
+                    setBaseModel(e.target.value as BaseModel);
+                    setSizeOverride(null);
+                  }}
+                  disabled={running}
+                >
                   {BASE_MODELS.map((b) => (
                     <option key={b.value} value={b.value}>
                       {b.label}
@@ -332,7 +364,16 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
               </div>
               <div className="field">
                 <label htmlFor="orient">構図</label>
-                <select id="orient" className="select" value={orientation} onChange={(e) => setOrientation(e.target.value as Orientation)} disabled={running}>
+                <select
+                  id="orient"
+                  className="select"
+                  value={orientation}
+                  onChange={(e) => {
+                    setOrientation(e.target.value as Orientation);
+                    setSizeOverride(null);
+                  }}
+                  disabled={running}
+                >
                   {ORIENTATIONS.map((o) => (
                     <option key={o.value} value={o.value}>
                       {o.label}
@@ -366,8 +407,18 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
               </div>
             </div>
             <p className="muted" style={{ margin: 0 }}>
-              解像度 {size[0]} × {size[1]}（ベースモデルと構図から自動）
+              {sizeOverride
+                ? `解像度 ${sizeOverride[0]} × ${sizeOverride[1]}（元の画像と同じ）`
+                : `解像度 ${size[0]} × ${size[1]}（ベースモデルと構図から自動）`}
             </p>
+            {fixedSeed !== null && (
+              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                <span className="chip accent">シード固定 {fixedSeed}</span>
+                <button type="button" className="btn" style={{ minHeight: 36 }} onClick={() => setFixedSeed(null)} disabled={running}>
+                  固定をやめる
+                </button>
+              </div>
+            )}
           </section>
 
           <section className="card">
@@ -404,7 +455,13 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
                   </button>
                 ))}
               </div>
-              <span className="muted">今の判定は「真っ黒・単色の画像」の除外のみ。タグ判定と破綻判定は次の段階で入ります。</span>
+              <span className="muted">
+                真っ黒・単色はひび割れ、指示したタグが出ていなければ素焼きにします（タグ判定には ComfyUI の WD14 Tagger ノードが必要）。
+              </span>
+            </div>
+            <div className="field">
+              <label htmlFor="keytags">外れたら素焼きにするタグ（カンマ区切り）</label>
+              <input id="keytags" className="input" placeholder="例: umbrella, silver hair" value={keyTags} onChange={(e) => setKeyTags(e.target.value)} disabled={running} />
             </div>
             {running ? (
               <button type="button" className="btn big" onClick={() => api.cancelRun(baseUrl)}>
@@ -445,6 +502,7 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
                 : "まだ何も焼いていません。"}
             </p>
             {update?.phase === "paused" && update.message && <p className="muted" style={{ margin: 0, color: "var(--warn)" }}>{update.message}</p>}
+            {notice && <p className="muted" style={{ margin: 0, color: "var(--warn)" }}>{notice}</p>}
           </section>
         </div>
       </div>

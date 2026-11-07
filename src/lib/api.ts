@@ -7,7 +7,7 @@ export type Orientation = "portrait" | "landscape" | "square";
 export type GatePreset = "strict" | "standard" | "lenient";
 export type Verdict = "fired" | "cracked" | "bisque";
 export type ImageFilter = "all" | "fired" | "rejected";
-export type RunPhase = "firing" | "paused" | "done" | "gave_up" | "cancelled" | "error";
+export type RunPhase = "firing" | "paused" | "notice" | "done" | "gave_up" | "cancelled" | "error";
 
 export interface SystemStats {
   comfyui_version: string | null;
@@ -45,6 +45,7 @@ export interface RunRequest {
   keyTags: string[];
   thermal: ThermalConfig | null;
   variables: Record<string, string>;
+  fixedSeed: number | null;
 }
 
 export type Theme = "dark" | "light" | "system";
@@ -55,6 +56,13 @@ export interface LlmConfig {
   base_url: string;
   model: string;
   unload_after: boolean;
+}
+
+export interface TaggerSettings {
+  enabled: boolean;
+  model: string;
+  threshold: number;
+  character_threshold: number;
 }
 
 export interface GateConfig {
@@ -71,6 +79,7 @@ export interface Settings {
   llm: LlmConfig;
   thermal: ThermalConfig | null;
   gate: GateConfig;
+  tagger: TaggerSettings;
   default_target: number;
   attempts_factor: number;
 }
@@ -206,6 +215,8 @@ export const api = {
   saveWildcard: (name: string, items: string[]) => call<void>("save_wildcard", { name, items }),
   llmDraft: (request: string, baseModel: BaseModel) => call<Draft>("llm_draft", { request, baseModel }),
   llmModels: (config: LlmConfig) => call<string[]>("llm_models", { config }),
+  imageSummary: (id: number) => call<Summary>("image_summary", { id }),
+  taggerModels: (baseUrl: string) => call<string[]>("tagger_models", { baseUrl }),
 };
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -214,6 +225,7 @@ export const DEFAULT_SETTINGS: Settings = {
   llm: { provider: "ollama", base_url: "http://127.0.0.1:11434", model: "", unload_after: true },
   thermal: null,
   gate: { min_match_rate: 0.6, tag_confidence: 0.35, max_broken_score: 0.4, min_luminance_std: 4 },
+  tagger: { enabled: true, model: "", threshold: 0.35, character_threshold: 0.85 },
   default_target: 4,
   attempts_factor: 5,
 };
@@ -262,3 +274,29 @@ export const VERDICT_LABEL: Record<Verdict, string> = {
   cracked: "ひび割れ",
   bisque: "素焼き",
 };
+
+/** 焼成画面に読み込む内容（レシピ帳や窯出しから渡す）。指定のない項目は今の値のまま。 */
+export interface FirePreset {
+  body: string;
+  baseModel?: BaseModel;
+  checkpoint?: string | null;
+  /** 指定するとこのシードで焼く（同じ設定で再生成） */
+  seed?: number | null;
+  size?: [number, number];
+  steps?: number | null;
+  cfg?: number | null;
+  recipeId?: number;
+}
+
+/** 画像に埋め込まれた生成設定（kiln-core の metadata::Summary）。 */
+export interface Summary {
+  positive: string | null;
+  negative: string | null;
+  seed: number | null;
+  steps: number | null;
+  cfg: number | null;
+  sampler: string | null;
+  checkpoint: string | null;
+  width: number | null;
+  height: number | null;
+}
