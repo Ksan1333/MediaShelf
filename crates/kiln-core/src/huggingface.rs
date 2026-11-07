@@ -167,7 +167,8 @@ pub fn guess_base(id: &str, tags: &[String]) -> String {
         "Pony".into()
     } else if has("flux") || name.contains("flux") || base_of("flux") {
         "Flux.1 D".into()
-    } else if has("stable-diffusion-xl") || name.contains("sdxl") || base_of("stable-diffusion-xl") {
+    } else if has("stable-diffusion-xl") || name.contains("sdxl") || base_of("stable-diffusion-xl")
+    {
         "SDXL 1.0".into()
     } else if has("stable-diffusion") || base_of("stable-diffusion-v1-5") {
         "SD 1.5".into()
@@ -183,7 +184,11 @@ fn str_of(v: &Value, key: &str) -> String {
 fn tags_of(v: &Value) -> Vec<String> {
     v.get("tags")
         .and_then(Value::as_array)
-        .map(|a| a.iter().filter_map(|t| t.as_str().map(String::from)).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(|t| t.as_str().map(String::from))
+                .collect()
+        })
         .unwrap_or_default()
 }
 
@@ -264,8 +269,12 @@ pub fn parse_repo(v: &Value) -> Result<HfRepo, HfError> {
 fn next_link(header: Option<&str>) -> Option<String> {
     header?.split(',').find_map(|part| {
         let (url, rel) = part.split_once(';')?;
-        rel.contains("rel=\"next\"")
-            .then(|| url.trim().trim_start_matches('<').trim_end_matches('>').to_string())
+        rel.contains("rel=\"next\"").then(|| {
+            url.trim()
+                .trim_start_matches('<')
+                .trim_end_matches('>')
+                .to_string()
+        })
     })
 }
 
@@ -311,7 +320,11 @@ impl HfClient {
                     p.append_pair("limit", "20");
                     p.append_pair(
                         "sort",
-                        if q.sort.is_empty() { "downloads" } else { &q.sort },
+                        if q.sort.is_empty() {
+                            "downloads"
+                        } else {
+                            &q.sort
+                        },
                     );
                     p.append_pair("direction", "-1");
                     if !q.query.trim().is_empty() {
@@ -336,7 +349,10 @@ impl HfClient {
             .await
             .map_err(|e| HfError::Unreachable(e.to_string()))?;
         if !res.status().is_success() {
-            return Err(HfError::BadResponse(format!("{} を返しました", res.status())));
+            return Err(HfError::BadResponse(format!(
+                "{} を返しました",
+                res.status()
+            )));
         }
         let next_cursor = next_link(
             res.headers()
@@ -464,14 +480,23 @@ mod tests {
     fn guesses_the_base_model() {
         let t = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         assert_eq!(
-            guess_base("cagliostrolab/animagine-xl-4.0", &t(&["stable-diffusion-xl"])),
+            guess_base(
+                "cagliostrolab/animagine-xl-4.0",
+                &t(&["stable-diffusion-xl"])
+            ),
             "SDXL 1.0"
         );
         assert_eq!(
-            guess_base("OnomaAIResearch/Illustrious-xl-early-release-v0", &t(&["stable-diffusion-xl"])),
+            guess_base(
+                "OnomaAIResearch/Illustrious-xl-early-release-v0",
+                &t(&["stable-diffusion-xl"])
+            ),
             "Illustrious"
         );
-        assert_eq!(guess_base("black-forest-labs/FLUX.1-dev", &t(&["flux"])), "Flux.1 D");
+        assert_eq!(
+            guess_base("black-forest-labs/FLUX.1-dev", &t(&["flux"])),
+            "Flux.1 D"
+        );
         assert_eq!(guess_base("x/y", &t(&["stable-diffusion"])), "SD 1.5");
         assert_eq!(guess_base("x/upscaler", &t(&[])), "");
     }
@@ -513,7 +538,9 @@ mod tests {
     #[test]
     fn reads_the_next_page_link() {
         assert_eq!(
-            next_link(Some("<https://huggingface.co/api/models?cursor=abc>; rel=\"next\"")),
+            next_link(Some(
+                "<https://huggingface.co/api/models?cursor=abc>; rel=\"next\""
+            )),
             Some("https://huggingface.co/api/models?cursor=abc".into())
         );
         assert_eq!(next_link(None), None);

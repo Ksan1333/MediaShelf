@@ -374,6 +374,66 @@ textarea {
   white-space: nowrap;
 }
 
+/* 窯出しの絞り込みと日ごとの区切り */
+.filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-end;
+}
+
+.filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.filter-chip {
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  font-size: 13px;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.filter-chip:hover {
+  border-color: var(--accent);
+}
+
+.filter-chip.on {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.filter-count {
+  color: var(--sub);
+  font-size: 12px;
+}
+
+.day-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.day-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin: 4px 0 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.day-head .muted {
+  font-size: 13px;
+  font-weight: 400;
+}
+
 /* 画像を大きく見るモーダル（ImageViewer） */
 .viewer {
   width: min(1480px, 96vw);

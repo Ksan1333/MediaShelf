@@ -5,11 +5,14 @@ import { PageHeader } from "../components/PageHeader";
 import { useCallback, useEffect, useState } from "react";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { ComparePanel } from "../components/ComparePanel";
+import { ImageFilterBar } from "../components/ImageFilterBar";
 import { ImageViewer } from "../components/ImageViewer";
 import { TrendsPanel } from "../components/TrendsPanel";
 import {
   api,
+  dayLabel,
   fileUrl,
+  localDay,
   onEvent,
   VERDICT_LABEL,
   type Counts,
@@ -17,6 +20,7 @@ import {
   type ExportOptions,
   type ExportResult,
   type FirePreset,
+  type ImageFacets,
   type ImageFilter,
   type ImageRecord,
   type Settings,
@@ -189,20 +193,38 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
   const [hasMore, setHasMore] = useState(false);
   const [shown, setShown] = useState(PAGE);
 
-  // タブを変えたら最初のページから
-  useEffect(() => setShown(PAGE), [tab]);
+  // 絞り込み（タグはすべて含むもの、日はこの PC の時刻で）
+  const [tagFilter, setTagFilter] = useState<string[]>([]);
+  const [day, setDay] = useState<string | null>(null);
+  const [facets, setFacets] = useState<ImageFacets | null>(null);
+  const tagKey = tagFilter.join("\n");
+
+  // タブや絞り込みを変えたら最初のページから
+  useEffect(() => setShown(PAGE), [tab, tagKey, day]);
 
   const reload = useCallback(() => {
-    if (tab !== "trends")
+    if (tab !== "trends") {
+      const query = { filter: tab, tags: tagKey ? tagKey.split("\n") : [], day };
       api
-        .listImages(tab, shown + 1)
+        .queryImages(query, shown + 1)
         .then((list) => {
           setHasMore(list.length > shown);
           setImages(list.slice(0, shown));
         })
         .catch((e) => setError(String(e)));
+      api.imageFacets(query).then(setFacets).catch(() => setFacets(null));
+    }
     api.imageCounts().then(setCounts).catch(() => {});
-  }, [tab, shown]);
+  }, [tab, shown, tagKey, day]);
+
+  // 一覧を日ごとに区切る（新しい順のまま）
+  const groups: { day: string; items: ImageRecord[] }[] = [];
+  for (const img of images) {
+    const d = localDay(img.createdAt);
+    const last = groups[groups.length - 1];
+    if (last && last.day === d) last.items.push(img);
+    else groups.push({ day: d, items: [img] });
+  }
 
   useEffect(reload, [reload]);
   // 焼成中に新しい画像が出たら一覧を更新する
@@ -385,29 +407,49 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
                 onClose={() => setExportOpen(false)}
               />
             )}
+            {(images.length > 0 || tagFilter.length > 0 || day !== null) && (
+              <ImageFilterBar facets={facets} tags={tagFilter} day={day} onTags={setTagFilter} onDay={setDay} />
+            )}
             {images.length === 0 ? (
-              <section className="card">
-                <h2>窯は空です</h2>
-                <p className="muted" style={{ margin: 0 }}>
-                  焼成画面で火を入れると、焼いた画像がここに並びます。
-                </p>
-              </section>
+              tagFilter.length > 0 || day !== null ? (
+                <section className="card">
+                  <h2>当てはまる画像がありません</h2>
+                  <p className="muted" style={{ margin: 0 }}>
+                    タグを減らすか、日を「すべての日」にしてください。
+                  </p>
+                </section>
+              ) : (
+                <section className="card">
+                  <h2>窯は空です</h2>
+                  <p className="muted" style={{ margin: 0 }}>
+                    焼成画面で火を入れると、焼いた画像がここに並びます。
+                  </p>
+                </section>
+              )
             ) : (
-              <div className="tile-grid">
-                {images.map((img) => (
-                  <button
-                    key={img.id}
-                    type="button"
-                    className="tile"
-                    aria-label={`${VERDICT_LABEL[img.verdict]}の画像を開く`}
-                    aria-haspopup="dialog"
-                    onClick={() => open(img)}
-                  >
-                    <img src={fileUrl(img.path)} alt="" loading="lazy" />
-                    <span className={`badge ${img.verdict}`}>{VERDICT_LABEL[img.verdict]}</span>
-                  </button>
-                ))}
-              </div>
+              groups.map((g) => (
+                <section key={g.day} className="day-group" aria-label={dayLabel(g.day)}>
+                  <h2 className="day-head">
+                    {dayLabel(g.day)}
+                    <span className="muted">{g.items.length}枚</span>
+                  </h2>
+                  <div className="tile-grid">
+                    {g.items.map((img) => (
+                      <button
+                        key={img.id}
+                        type="button"
+                        className="tile"
+                        aria-label={`${VERDICT_LABEL[img.verdict]}の画像を開く`}
+                        aria-haspopup="dialog"
+                        onClick={() => open(img)}
+                      >
+                        <img src={fileUrl(img.path)} alt="" loading="lazy" />
+                        <span className={`badge ${img.verdict}`}>{VERDICT_LABEL[img.verdict]}</span>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              ))
             )}
             {hasMore && (
               <div style={{ display: "flex", justifyContent: "center" }}>

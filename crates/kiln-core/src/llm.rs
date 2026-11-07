@@ -104,7 +104,7 @@ pub fn build_chat(cfg: &LlmConfig, system: &str, user: &str, temperature: f32) -
     }
 }
 
-fn is_quality_tag(tag: &str) -> bool {
+pub(crate) fn is_quality_tag(tag: &str) -> bool {
     let t = normalize_tag(tag);
     t.starts_with("score ")
         || [BaseModel::Pony, BaseModel::Illustrious, BaseModel::Sdxl]

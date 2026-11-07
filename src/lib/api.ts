@@ -7,6 +7,36 @@ export type Orientation = "portrait" | "landscape" | "square";
 export type GatePreset = "strict" | "standard" | "lenient";
 export type Verdict = "fired" | "cracked" | "bisque";
 export type ImageFilter = "all" | "fired" | "rejected";
+
+/** 窯出しの絞り込み: 判定、タグ（すべて含むもの）、焼いた日（"YYYY-MM-DD"、この PC の時刻）。 */
+export interface ImageQuery {
+  filter: ImageFilter;
+  tags: string[];
+  day: string | null;
+}
+
+export interface ImageFacets {
+  tags: { tag: string; count: number }[];
+  days: { day: string; count: number }[];
+}
+
+/** Unix 時刻（秒）を、この PC の時刻の "YYYY-MM-DD" にする。 */
+export function localDay(unixSecs: number): string {
+  const d = new Date(unixSecs * 1000);
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+/** "YYYY-MM-DD" を「11月7日（土）」のように。今年でなければ年も付ける。 */
+export function dayLabel(day: string): string {
+  const [y, m, d] = day.split("-").map(Number);
+  const date = new Date(y, m - 1, d);
+  const week = "日月火水木金土"[date.getDay()];
+  const today = localDay(Date.now() / 1000);
+  const yesterday = localDay(Date.now() / 1000 - 86400);
+  const base = `${y === new Date().getFullYear() ? "" : `${y}年`}${m}月${d}日（${week}）`;
+  return day === today ? `今日・${base}` : day === yesterday ? `昨日・${base}` : base;
+}
 export type RunPhase = "firing" | "paused" | "notice" | "done" | "gave_up" | "cancelled" | "error";
 
 export interface SystemStats {
@@ -477,6 +507,8 @@ export const api = {
   isRunning: () => call<boolean>("is_running"),
   listImages: (filter: ImageFilter, limit = 200, offset = 0) =>
     call<ImageRecord[]>("list_images", { filter, limit, offset }),
+  queryImages: (query: ImageQuery, limit = 200, offset = 0) => call<ImageRecord[]>("query_images", { query, limit, offset }),
+  imageFacets: (query: ImageQuery) => call<ImageFacets>("image_facets", { query }),
   imageCounts: () => call<Counts>("image_counts"),
   setImageVerdict: (id: number, verdict: Verdict) => call<boolean>("set_image_verdict", { id, verdict }),
   setImageRating: (id: number, rating: number) => call<boolean>("set_image_rating", { id, rating }),

@@ -187,12 +187,84 @@ pub struct XyCellRecord {
     pub error: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum ImageFilter {
+    #[default]
     All,
     Fired,
     Rejected,
+}
+
+impl ImageFilter {
+    /// 判定で絞る SQL 片（固定の文字列。利用者の入力は入れない）。
+    fn sql(self) -> &'static str {
+        match self {
+            ImageFilter::All => "file_deleted = 0",
+            ImageFilter::Fired => "file_deleted = 0 AND verdict = 'fired'",
+            ImageFilter::Rejected => "file_deleted = 0 AND verdict IN ('cracked', 'bisque')",
+        }
+    }
+}
+
+/// 窯出しの絞り込み: 判定、タグ（すべて含むもの）、焼いた日（この PC の時刻で "YYYY-MM-DD"）。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ImageQuery {
+    pub filter: ImageFilter,
+    pub tags: Vec<String>,
+    pub day: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TagCount {
+    pub tag: String,
+    pub count: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DayCount {
+    /// "YYYY-MM-DD"（この PC の時刻）
+    pub day: String,
+    pub count: u32,
+}
+
+/// 絞り込みの候補: 今の条件で多いタグと、画像のある日。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImageFacets {
+    /// 今の条件（判定・日・選んだタグ）の画像に多いタグ。選んだタグは除く。多い順
+    pub tags: Vec<TagCount>,
+    /// 今の条件（判定・選んだタグ）の画像がある日。新しい順
+    pub days: Vec<DayCount>,
+}
+
+/// 画像のタグ: 焼いたときのプロンプトのタグと、タガーが推定したタグ。品質タグ（masterpiece など）は除く。
+pub fn image_tag_set(positive: &str, tagger: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for t in crate::prompt::split_tags(positive)
+        .into_iter()
+        .chain(tagger.iter().map(|t| crate::prompt::normalize_tag(t)))
+    {
+        if !t.is_empty() && !crate::llm::is_quality_tag(&t) && !out.contains(&t) {
+            out.push(t);
+        }
+    }
+    out
+}
+
+/// "YYYY-MM-DD" の形か（SQL に渡す前に確かめる）。
+fn valid_day(d: &str) -> bool {
+    d.len() == 10
+        && d.chars().enumerate().all(|(i, c)| {
+            if i == 4 || i == 7 {
+                c == '-'
+            } else {
+                c.is_ascii_digit()
+            }
+        })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -447,7 +519,7 @@ impl Store {
     fn list_images_where(
         &self,
         cond: &str,
-        arg: i64,
+        arg: impl rusqlite::ToSql,
         limit: u32,
         offset: u32,
     ) -> Result<Vec<ImageRecord>> {
@@ -493,6 +565,101 @@ impl Store {
             })
         })?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// 絞り込んだ画像（新しい順）。タグは焼いたときのプロンプトとタガーのタグから探し、選んだタグをすべて含むものだけ。
+    pub fn query_images(
+        &self,
+        q: &ImageQuery,
+        limit: u32,
+        offset: u32,
+    ) -> Result<Vec<ImageRecord>> {
+        let day = q.day.as_deref().filter(|d| valid_day(d));
+        let cond = if day.is_some() {
+            format!(
+                "{} AND date(created_at, 'unixepoch', 'localtime') = ?3",
+                q.filter.sql()
+            )
+        } else {
+            format!("{} AND ?3 = ?3", q.filter.sql())
+        };
+        let want: Vec<String> = q
+            .tags
+            .iter()
+            .map(|t| crate::prompt::normalize_tag(t))
+            .filter(|t| !t.is_empty())
+            .collect();
+        if want.is_empty() {
+            return self.list_images_where(&cond, day.unwrap_or(""), limit, offset);
+        }
+        // タグはプロンプトの文字列から読むため、条件に合うものを読んでから絞る
+        let all = self.list_images_where(&cond, day.unwrap_or(""), u32::MAX, 0)?;
+        Ok(all
+            .into_iter()
+            .filter(|img| {
+                let have = image_tag_set(&img.positive, &img.tags);
+                want.iter().all(|w| have.contains(w))
+            })
+            .skip(offset as usize)
+            .take(limit as usize)
+            .collect())
+    }
+
+    /// 絞り込みの候補（多いタグと、画像のある日）。タグは上位 `max_tags` 件まで。
+    pub fn image_facets(&self, q: &ImageQuery, max_tags: usize) -> Result<ImageFacets> {
+        let sql = format!(
+            "SELECT positive, tags, date(created_at, 'unixepoch', 'localtime') FROM images WHERE {}",
+            q.filter.sql()
+        );
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows: Vec<(Vec<String>, String)> = stmt
+            .query_map([], |r| {
+                let positive: String = r.get(0)?;
+                let tagger: Vec<String> = r
+                    .get::<_, Option<String>>(1)?
+                    .and_then(|t| serde_json::from_str(&t).ok())
+                    .unwrap_or_default();
+                Ok((
+                    image_tag_set(&positive, &tagger),
+                    r.get::<_, Option<String>>(2)?.unwrap_or_default(),
+                ))
+            })?
+            .collect::<std::result::Result<_, _>>()?;
+        let want: Vec<String> = q
+            .tags
+            .iter()
+            .map(|t| crate::prompt::normalize_tag(t))
+            .filter(|t| !t.is_empty())
+            .collect();
+        let day = q.day.as_deref().filter(|d| valid_day(d));
+
+        let mut tag_counts: std::collections::HashMap<String, u32> =
+            std::collections::HashMap::new();
+        let mut day_counts: std::collections::BTreeMap<String, u32> =
+            std::collections::BTreeMap::new();
+        for (tags, d) in &rows {
+            if !want.iter().all(|w| tags.contains(w)) {
+                continue;
+            }
+            *day_counts.entry(d.clone()).or_default() += 1;
+            if day.is_none_or(|x| x == d) {
+                for t in tags.iter().filter(|t| !want.contains(t)) {
+                    *tag_counts.entry(t.clone()).or_default() += 1;
+                }
+            }
+        }
+        let mut tags: Vec<TagCount> = tag_counts
+            .into_iter()
+            .map(|(tag, count)| TagCount { tag, count })
+            .collect();
+        tags.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.tag.cmp(&b.tag)));
+        tags.truncate(max_tags);
+        let days = day_counts
+            .into_iter()
+            .rev()
+            .map(|(day, count)| DayCount { day, count })
+            .collect();
+        Ok(ImageFacets { tags, days })
     }
 
     /// 判定の記録を CSV で書き出す（破綻判定を学習させるためのデータ）。書き出した件数を返す。
@@ -1350,6 +1517,128 @@ mod tests {
         );
         assert_eq!(rows[0].loras, loras);
         assert_eq!(s.images_by_ids(&[999, id]).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn filters_images_by_tags_and_day() {
+        let s = Store::open_in_memory().unwrap();
+        let none: Vec<String> = vec![];
+        let tagger = vec!["umbrella".to_string()];
+        // 2026-11-06 12:00 と 2026-11-07 12:00（この PC の時刻で日付を分けるため、日の真ん中にする）
+        let day1 = local_noon(2026, 11, 6);
+        let day2 = local_noon(2026, 11, 7);
+        s.add_image(&NewImage {
+            positive: "masterpiece, 1girl, (green hair:1.2), night",
+            ..img("a.png", "fired", &none, day1)
+        })
+        .unwrap();
+        s.add_image(&NewImage {
+            positive: "1girl, Green_Hair, rain",
+            tags: Some(&tagger),
+            ..img("b.png", "fired", &none, day2)
+        })
+        .unwrap();
+        s.add_image(&NewImage {
+            positive: "1boy, rain",
+            ..img("c.png", "cracked", &none, day2)
+        })
+        .unwrap();
+
+        let q = |tags: &[&str], day: Option<&str>, filter: ImageFilter| ImageQuery {
+            filter,
+            tags: tags.iter().map(|t| t.to_string()).collect(),
+            day: day.map(String::from),
+        };
+        let paths = |v: Vec<ImageRecord>| v.into_iter().map(|i| i.path).collect::<Vec<_>>();
+        // 重みや _ の書き方の違いはそろえて比べる。品質タグは数えない
+        assert_eq!(
+            paths(
+                s.query_images(&q(&["green hair"], None, ImageFilter::Fired), 10, 0)
+                    .unwrap()
+            ),
+            ["b.png", "a.png"]
+        );
+        assert_eq!(
+            paths(
+                s.query_images(&q(&["green hair", "rain"], None, ImageFilter::All), 10, 0)
+                    .unwrap()
+            ),
+            ["b.png"]
+        );
+        // タガーのタグでも探せる
+        assert_eq!(
+            paths(
+                s.query_images(&q(&["umbrella"], None, ImageFilter::All), 10, 0)
+                    .unwrap()
+            ),
+            ["b.png"]
+        );
+        assert_eq!(
+            paths(
+                s.query_images(&q(&[], Some("2026-11-07"), ImageFilter::All), 10, 0)
+                    .unwrap()
+            ),
+            ["c.png", "b.png"]
+        );
+        assert_eq!(
+            paths(
+                s.query_images(
+                    &q(&["rain"], Some("2026-11-07"), ImageFilter::Rejected),
+                    10,
+                    0
+                )
+                .unwrap()
+            ),
+            ["c.png"]
+        );
+        // おかしな日付は無視する
+        assert_eq!(
+            s.query_images(&q(&[], Some("x' OR 1=1 --"), ImageFilter::All), 10, 0)
+                .unwrap()
+                .len(),
+            3
+        );
+
+        let f = s
+            .image_facets(&q(&["1girl"], None, ImageFilter::All), 10)
+            .unwrap();
+        assert_eq!(
+            f.days
+                .iter()
+                .map(|d| (d.day.as_str(), d.count))
+                .collect::<Vec<_>>(),
+            [("2026-11-07", 1), ("2026-11-06", 1)]
+        );
+        assert_eq!(
+            f.tags[0],
+            TagCount {
+                tag: "green hair".into(),
+                count: 2
+            }
+        );
+        assert!(
+            !f.tags
+                .iter()
+                .any(|t| t.tag == "masterpiece" || t.tag == "1girl"),
+            "品質タグと選んだタグは候補に出さない"
+        );
+        let f = s
+            .image_facets(&q(&[], Some("2026-11-06"), ImageFilter::All), 10)
+            .unwrap();
+        assert_eq!(f.days.len(), 2, "日の候補は、日で絞る前の数");
+        assert!(f.tags.iter().all(|t| t.count == 1) && f.tags.iter().any(|t| t.tag == "night"));
+    }
+
+    /// この PC の時刻で、その日の正午の Unix 時刻（SQLite の localtime と同じ日付になる）。
+    fn local_noon(y: i32, m: u32, d: u32) -> i64 {
+        let s = Store::open_in_memory().unwrap();
+        s.conn
+            .query_row(
+                "SELECT CAST(strftime('%s', ?1, 'utc') AS INTEGER)",
+                [format!("{y:04}-{m:02}-{d:02} 12:00:00")],
+                |r| r.get(0),
+            )
+            .unwrap()
     }
 
     #[test]

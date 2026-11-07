@@ -138,6 +138,36 @@ fn list_images(
         .map_err(|e| e.to_string())
 }
 
+/// 窯出しの絞り込み（タグ・日付）。
+#[tauri::command]
+fn query_images(
+    state: State<'_, AppState>,
+    query: kiln_core::store::ImageQuery,
+    limit: u32,
+    offset: u32,
+) -> Result<Vec<ImageRecord>, String> {
+    state
+        .store
+        .lock()
+        .unwrap()
+        .query_images(&query, limit.min(500), offset)
+        .map_err(|e| e.to_string())
+}
+
+/// 絞り込みの候補（多いタグと、画像のある日）。
+#[tauri::command]
+fn image_facets(
+    state: State<'_, AppState>,
+    query: kiln_core::store::ImageQuery,
+) -> Result<kiln_core::store::ImageFacets, String> {
+    state
+        .store
+        .lock()
+        .unwrap()
+        .image_facets(&query, 40)
+        .map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 fn image_counts(state: State<'_, AppState>) -> Result<Counts, String> {
     state
@@ -1170,6 +1200,8 @@ pub fn run() {
             cancel_run,
             is_running,
             list_images,
+            query_images,
+            image_facets,
             image_counts,
             set_image_verdict,
             set_image_rating,
