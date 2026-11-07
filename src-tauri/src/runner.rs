@@ -475,7 +475,12 @@ async fn drive(app: AppHandle, mut req: RunRequest, wf: Workflow, mut run: Targe
                 run.record(&verdict);
                 let kind = gate::verdict_kind(&verdict);
                 let reasons = gate::verdict_reasons(&verdict);
-                let path = dir.join(format!("{:04}-{kind}.png", run.attempts()));
+                // 復元などで同じ番号のフォルダが既にあっても、別の画像を上書きしない
+                let path = kiln_core::export::unique_path(
+                    &dir,
+                    &format!("{:04}-{kind}", run.attempts()),
+                    "png",
+                );
                 if let Err(e) = std::fs::write(&path, &bytes) {
                     error_message = Some(format!("画像を保存できません: {e}"));
                     break "error";

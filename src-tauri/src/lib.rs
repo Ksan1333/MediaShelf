@@ -766,7 +766,9 @@ fn comfy_start(app: AppHandle, state: State<'_, AppState>) -> Result<String, Str
         .settings()
         .map_err(|e| e.to_string())?;
     let plan = kiln_core::launch::plan(&settings.launch, &settings.comfy_dir)?;
-    state.comfy.start(&app, &plan)?;
+    state
+        .comfy
+        .start(&app, &plan, &state.data_dir.join("comfyui.log"))?;
     Ok(plan.program)
 }
 
@@ -1092,6 +1094,7 @@ pub fn run() {
             let work_dir = workdir::resolve(&settings.work_dir, &data_dir);
             std::fs::create_dir_all(work_dir.join("images"))?;
             workdir::allow_assets(app.handle(), &work_dir);
+            workdir::allow_recorded(app.handle(), &store.image_roots().unwrap_or_default());
             app.manage(AppState {
                 store: Mutex::new(store),
                 gpu: Mutex::new(GpuMonitor::new()),
@@ -1113,7 +1116,7 @@ pub fn run() {
                     }
                     let state = handle.state::<AppState>();
                     let result = kiln_core::launch::plan(&settings.launch, &settings.comfy_dir)
-                        .and_then(|plan| state.comfy.start(&handle, &plan));
+                        .and_then(|plan| state.comfy.start(&handle, &plan, &state.data_dir.join("comfyui.log")));
                     if let Err(message) = result {
                         let _ = tauri::Emitter::emit(&handle, "comfy-process", serde_json::json!({ "state": "crashed", "code": null, "reason": message, "pid": null, "command": null, "log": [] }));
                     }

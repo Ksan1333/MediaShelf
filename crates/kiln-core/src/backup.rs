@@ -236,10 +236,17 @@ pub fn restore(
         &format!("{stamp}-before-restore"),
     )?;
     store.restore_from(&from.join(DB_FILE))?;
+    // 画像は、今の画像と混ざらないよう専用のフォルダ（images/restored-日時）に戻す。
+    // 今の画像フォルダにも同じ番号の焼成（run-3 など）があり得るため、同じ場所に戻すと別の画像を指してしまう
+    let target = if manifest.includes_images {
+        images_dir.join(format!("restored-{stamp}"))
+    } else {
+        images_dir.to_path_buf()
+    };
     let paths_rebased =
-        store.rebase_image_paths(&manifest.images_dir, &images_dir.display().to_string())?;
+        store.rebase_image_paths(&manifest.images_dir, &target.display().to_string())?;
     let (images_copied, _) = if manifest.includes_images {
-        copy_tree(&from.join(IMAGES_DIR), images_dir, false)?
+        copy_tree(&from.join(IMAGES_DIR), &target, false)?
     } else {
         (0, 0)
     };
@@ -360,6 +367,7 @@ mod tests {
         assert_eq!(
             img[0].path,
             images_b
+                .join("restored-20261107-150000")
                 .join("run-1")
                 .join("0001-fired.png")
                 .display()

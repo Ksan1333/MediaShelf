@@ -29,6 +29,16 @@ pub fn allow_assets(app: &AppHandle, work_dir: &Path) {
         .allow_directory(work_dir.join("images"), true);
 }
 
+/// 記録にある画像の置き場もすべて表示を許可する（作業フォルダを変えて、画像を移さなかった場合のため）。
+/// 許可するのは images フォルダ（その下に run-N などがあるもの）だけ。
+pub fn allow_recorded(app: &AppHandle, roots: &[PathBuf]) {
+    for r in roots {
+        if r.file_name().is_some_and(|n| n == "images") && r.is_dir() {
+            let _ = app.asset_protocol_scope().allow_directory(r, true);
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Changed {

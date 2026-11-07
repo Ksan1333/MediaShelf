@@ -16,6 +16,7 @@ pub type Result<T> = std::result::Result<T, StoreError>;
 
 use crate::{prompt::BaseModel, settings::Settings};
 
+/// 最新のスキーマの版（MIGRATIONS の最後の番号）
 const SCHEMA_VERSION: i64 = 9;
 
 /// レシピ帳の1件（保存したプロンプト）。
@@ -202,6 +203,135 @@ pub struct Counts {
     pub bisque: u32,
 }
 
+/// スキーマの変更。番号の順に当て、1つずつ（変更とバージョンの書き換えを同じトランザクションで）確定させる。
+/// 途中で失敗しても、次の起動ではその続きからやり直せる（同じ列を二重に足そうとして起動できなくなることがない）。
+const MIGRATIONS: &[(i64, &str)] = &[
+    // v1: 画像と焼成の記録
+    (
+        1,
+        "CREATE TABLE runs (
+    id INTEGER PRIMARY KEY,
+    prompt TEXT NOT NULL,
+    target INTEGER NOT NULL,
+    max_attempts INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'running',
+    fired INTEGER NOT NULL DEFAULT 0,
+    cracked INTEGER NOT NULL DEFAULT 0,
+    bisque INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    finished_at INTEGER
+    );
+    CREATE TABLE images (
+    id INTEGER PRIMARY KEY,
+    run_id INTEGER REFERENCES runs(id),
+    path TEXT NOT NULL UNIQUE,
+    verdict TEXT NOT NULL,
+    reasons TEXT NOT NULL DEFAULT '[]',
+    seed INTEGER,
+    positive TEXT NOT NULL DEFAULT '',
+    negative TEXT NOT NULL DEFAULT '',
+    checkpoint TEXT,
+    width INTEGER NOT NULL DEFAULT 0,
+    height INTEGER NOT NULL DEFAULT 0,
+    rating INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+    );
+    CREATE INDEX images_verdict ON images(verdict, created_at);",
+    ),
+    // v2: 設定・レシピ帳・ワイルドカード
+    (
+        2,
+        "CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE TABLE recipes (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    body TEXT NOT NULL,
+    base_model TEXT NOT NULL,
+    tags TEXT NOT NULL DEFAULT '[]',
+    note TEXT NOT NULL DEFAULT '',
+    rating INTEGER NOT NULL DEFAULT 0,
+    uses INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL
+    );
+    CREATE TABLE wildcards (name TEXT PRIMARY KEY, items TEXT NOT NULL);",
+    ),
+    // v3: 品質ゲートが最初に出した判定。手で直した結果との違いが、破綻判定の学習データになる
+    (
+        3,
+        "ALTER TABLE images ADD COLUMN auto_verdict TEXT;
+    UPDATE images SET auto_verdict = verdict;",
+    ),
+    // v4: タガーが推定したタグ。破綻スコアの学習と、あとからの検索に使う
+    (4, "ALTER TABLE images ADD COLUMN tags TEXT;"),
+    // v5: 傾向分析のためのサンプリング設定、アップスケール結果、試し焼き（X/Y 比較）
+    (
+        5,
+        "ALTER TABLE images ADD COLUMN steps INTEGER;
+    ALTER TABLE images ADD COLUMN cfg REAL;
+    ALTER TABLE images ADD COLUMN sampler TEXT;
+    ALTER TABLE images ADD COLUMN scheduler TEXT;
+    ALTER TABLE images ADD COLUMN loras TEXT;
+    ALTER TABLE images ADD COLUMN upscaled TEXT;
+    CREATE TABLE xy_runs (
+    id INTEGER PRIMARY KEY,
+    plan TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'running',
+    created_at INTEGER NOT NULL
+    );
+    CREATE TABLE xy_cells (
+    xy_id INTEGER NOT NULL REFERENCES xy_runs(id) ON DELETE CASCADE,
+    xi INTEGER NOT NULL,
+    yi INTEGER NOT NULL,
+    path TEXT,
+    error TEXT,
+    PRIMARY KEY (xy_id, xi, yi)
+    );",
+    ),
+    // v6: 読み込んだ自作ワークフロー（API 形式の JSON）
+    (
+        6,
+        "CREATE TABLE IF NOT EXISTS workflows (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE,
+    json TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+    );",
+    ),
+    // v7: 画像を読める LLM によるレビュー
+    (7, "ALTER TABLE images ADD COLUMN review TEXT;"),
+    // v8: 焼成キュー（予約焼成を含む）。request は焼成の依頼（JSON）をそのまま持つ
+    (
+        8,
+        "CREATE TABLE queue (
+    id INTEGER PRIMARY KEY,
+    position INTEGER NOT NULL,
+    label TEXT NOT NULL,
+    target INTEGER NOT NULL,
+    request TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    scheduled_at INTEGER,
+    run_id INTEGER,
+    message TEXT,
+    created_at INTEGER NOT NULL
+    );",
+    ),
+    // v9: ファイルを消した画像（記録は破綻判定の学習と傾向分析のために残す）と、キャラクターシート
+    (
+        9,
+        "ALTER TABLE images ADD COLUMN file_deleted INTEGER NOT NULL DEFAULT 0;
+    CREATE TABLE characters (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    base_model TEXT NOT NULL,
+    tags TEXT NOT NULL,
+    loras TEXT NOT NULL DEFAULT '[]',
+    checkpoint TEXT,
+    note TEXT NOT NULL DEFAULT '',
+    updated_at INTEGER NOT NULL
+    );",
+    ),
+];
+
 pub struct Store {
     conn: Connection,
 }
@@ -224,156 +354,26 @@ impl Store {
     }
 
     fn migrate(&self) -> Result<()> {
+        self.migrate_to(SCHEMA_VERSION)
+    }
+
+    /// `target` 版まで当てる（テストで途中の版の DB を作るためにも使う）。
+    fn migrate_to(&self, target: i64) -> Result<()> {
         let version: i64 = self
             .conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))?;
-        if version < 1 {
-            self.conn.execute_batch(
-                "BEGIN;
-                 CREATE TABLE runs (
-                   id INTEGER PRIMARY KEY,
-                   prompt TEXT NOT NULL,
-                   target INTEGER NOT NULL,
-                   max_attempts INTEGER NOT NULL,
-                   status TEXT NOT NULL DEFAULT 'running',
-                   fired INTEGER NOT NULL DEFAULT 0,
-                   cracked INTEGER NOT NULL DEFAULT 0,
-                   bisque INTEGER NOT NULL DEFAULT 0,
-                   created_at INTEGER NOT NULL,
-                   finished_at INTEGER
-                 );
-                 CREATE TABLE images (
-                   id INTEGER PRIMARY KEY,
-                   run_id INTEGER REFERENCES runs(id),
-                   path TEXT NOT NULL UNIQUE,
-                   verdict TEXT NOT NULL,
-                   reasons TEXT NOT NULL DEFAULT '[]',
-                   seed INTEGER,
-                   positive TEXT NOT NULL DEFAULT '',
-                   negative TEXT NOT NULL DEFAULT '',
-                   checkpoint TEXT,
-                   width INTEGER NOT NULL DEFAULT 0,
-                   height INTEGER NOT NULL DEFAULT 0,
-                   rating INTEGER NOT NULL DEFAULT 0,
-                   created_at INTEGER NOT NULL
-                 );
-                 CREATE INDEX images_verdict ON images(verdict, created_at);
-                 COMMIT;",
-            )?;
-        }
-        if version < 2 {
-            self.conn.execute_batch(
-                "BEGIN;
-                 CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-                 CREATE TABLE recipes (
-                   id INTEGER PRIMARY KEY,
-                   name TEXT NOT NULL,
-                   body TEXT NOT NULL,
-                   base_model TEXT NOT NULL,
-                   tags TEXT NOT NULL DEFAULT '[]',
-                   note TEXT NOT NULL DEFAULT '',
-                   rating INTEGER NOT NULL DEFAULT 0,
-                   uses INTEGER NOT NULL DEFAULT 0,
-                   updated_at INTEGER NOT NULL
-                 );
-                 CREATE TABLE wildcards (name TEXT PRIMARY KEY, items TEXT NOT NULL);
-                 COMMIT;",
-            )?;
-        }
-        if version < 3 {
-            // 品質ゲートが最初に出した判定。手で直した結果との違いが、破綻判定の学習データになる
-            self.conn.execute_batch(
-                "BEGIN;
-                 ALTER TABLE images ADD COLUMN auto_verdict TEXT;
-                 UPDATE images SET auto_verdict = verdict;
-                 COMMIT;",
-            )?;
-        }
-        if version < 4 {
-            // タガーが推定したタグ。破綻スコアの学習と、あとからの検索に使う
+        for (v, sql) in MIGRATIONS
+            .iter()
+            .filter(|(v, _)| *v > version && *v <= target)
+        {
             self.conn
-                .execute_batch("ALTER TABLE images ADD COLUMN tags TEXT;")?;
+                .execute_batch(&format!(
+                    "BEGIN;\n{sql}\nPRAGMA user_version = {v};\nCOMMIT;"
+                ))
+                .inspect_err(|_| {
+                    let _ = self.conn.execute_batch("ROLLBACK;");
+                })?;
         }
-        if version < 6 {
-            // 読み込んだ自作ワークフロー（API 形式の JSON）
-            self.conn.execute_batch(
-                "CREATE TABLE IF NOT EXISTS workflows (
-                   id INTEGER PRIMARY KEY,
-                   name TEXT NOT NULL UNIQUE,
-                   json TEXT NOT NULL,
-                   created_at INTEGER NOT NULL
-                 );",
-            )?;
-        }
-        if version < 5 {
-            // 傾向分析のためのサンプリング設定、アップスケール結果、試し焼き（X/Y 比較）
-            self.conn.execute_batch(
-                "BEGIN;
-                 ALTER TABLE images ADD COLUMN steps INTEGER;
-                 ALTER TABLE images ADD COLUMN cfg REAL;
-                 ALTER TABLE images ADD COLUMN sampler TEXT;
-                 ALTER TABLE images ADD COLUMN scheduler TEXT;
-                 ALTER TABLE images ADD COLUMN loras TEXT;
-                 ALTER TABLE images ADD COLUMN upscaled TEXT;
-                 CREATE TABLE xy_runs (
-                   id INTEGER PRIMARY KEY,
-                   plan TEXT NOT NULL,
-                   status TEXT NOT NULL DEFAULT 'running',
-                   created_at INTEGER NOT NULL
-                 );
-                 CREATE TABLE xy_cells (
-                   xy_id INTEGER NOT NULL REFERENCES xy_runs(id) ON DELETE CASCADE,
-                   xi INTEGER NOT NULL,
-                   yi INTEGER NOT NULL,
-                   path TEXT,
-                   error TEXT,
-                   PRIMARY KEY (xy_id, xi, yi)
-                 );
-                 COMMIT;",
-            )?;
-        }
-        if version < 7 {
-            // 画像を読める LLM によるレビュー
-            self.conn
-                .execute_batch("ALTER TABLE images ADD COLUMN review TEXT;")?;
-        }
-        if version < 9 {
-            // ファイルを消した画像（記録は破綻判定の学習と傾向分析のために残す）と、キャラクターシート
-            self.conn.execute_batch(
-                "BEGIN;
-                 ALTER TABLE images ADD COLUMN file_deleted INTEGER NOT NULL DEFAULT 0;
-                 CREATE TABLE characters (
-                   id INTEGER PRIMARY KEY,
-                   name TEXT NOT NULL,
-                   base_model TEXT NOT NULL,
-                   tags TEXT NOT NULL,
-                   loras TEXT NOT NULL DEFAULT '[]',
-                   checkpoint TEXT,
-                   note TEXT NOT NULL DEFAULT '',
-                   updated_at INTEGER NOT NULL
-                 );
-                 COMMIT;",
-            )?;
-        }
-        if version < 8 {
-            // 焼成キュー（予約焼成を含む）。request は焼成の依頼（JSON）をそのまま持つ
-            self.conn.execute_batch(
-                "CREATE TABLE queue (
-                   id INTEGER PRIMARY KEY,
-                   position INTEGER NOT NULL,
-                   label TEXT NOT NULL,
-                   target INTEGER NOT NULL,
-                   request TEXT NOT NULL,
-                   status TEXT NOT NULL DEFAULT 'pending',
-                   scheduled_at INTEGER,
-                   run_id INTEGER,
-                   message TEXT,
-                   created_at INTEGER NOT NULL
-                 );",
-            )?;
-        }
-        self.conn
-            .pragma_update(None, "user_version", SCHEMA_VERSION)?;
         Ok(())
     }
 
@@ -855,6 +855,26 @@ impl Store {
             .prepare("SELECT verdict, path, upscaled FROM images WHERE file_deleted = 0")?;
         let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// 記録にある画像が置かれているフォルダ（images フォルダ）の一覧。
+    /// 作業フォルダを変えて画像を移さなかったとき、前の場所の画像も表示できるようにするために使う。
+    pub fn image_roots(&self) -> Result<Vec<std::path::PathBuf>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT path FROM images WHERE file_deleted = 0
+             UNION SELECT upscaled FROM images WHERE upscaled IS NOT NULL AND file_deleted = 0
+             UNION SELECT path FROM xy_cells WHERE path IS NOT NULL",
+        )?;
+        let mut roots: Vec<std::path::PathBuf> = Vec::new();
+        for p in stmt.query_map([], |r| r.get::<_, String>(0))? {
+            // 画像は images/run-1/0001.png や images/xy-2/x0-y0.png に置くので、2つ上が images フォルダ
+            if let Some(root) = std::path::Path::new(&p?).parent().and_then(|d| d.parent()) {
+                if !roots.iter().any(|r| r == root) {
+                    roots.push(root.to_path_buf());
+                }
+            }
+        }
+        Ok(roots)
     }
 
     /// 片付けてよい棄却画像: ひび割れ・素焼きで、★が付いておらず、`before`（UNIX 秒）より前に焼いたもの。
@@ -1371,6 +1391,21 @@ mod tests {
     }
 
     #[test]
+    fn lists_folders_that_hold_images() {
+        let s = Store::open_in_memory().unwrap();
+        let none: Vec<String> = vec![];
+        s.add_image(&img("/a/images/run-1/1.png", "fired", &none, 1))
+            .unwrap();
+        s.add_image(&img("/a/images/run-2/1.png", "fired", &none, 1))
+            .unwrap();
+        s.add_image(&img("/b/images/run-3/1.png", "fired", &none, 1))
+            .unwrap();
+        let roots = s.image_roots().unwrap();
+        assert_eq!(roots.len(), 2);
+        assert!(roots.contains(&std::path::PathBuf::from("/a/images")));
+    }
+
+    #[test]
     fn hides_deleted_files_but_keeps_training_data() {
         let s = Store::open_in_memory().unwrap();
         let none: Vec<String> = vec![];
@@ -1441,6 +1476,38 @@ mod tests {
         );
         assert!(s.delete_character(id).unwrap());
         assert!(s.characters().unwrap().is_empty());
+    }
+
+    #[test]
+    fn upgrades_from_every_older_version() {
+        assert_eq!(MIGRATIONS.last().unwrap().0, SCHEMA_VERSION);
+        assert!(
+            MIGRATIONS.windows(2).all(|w| w[1].0 == w[0].0 + 1),
+            "番号は 1 ずつ"
+        );
+        let dir = std::env::temp_dir().join(format!("kiln-migrate-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for from in 0..SCHEMA_VERSION {
+            let path = dir.join(format!("v{from}.db"));
+            let _ = std::fs::remove_file(&path);
+            {
+                let old = Store {
+                    conn: Connection::open(&path).unwrap(),
+                };
+                old.migrate_to(from).unwrap();
+            }
+            let s = Store::open(&path).unwrap();
+            let v: i64 = s
+                .conn
+                .query_row("PRAGMA user_version", [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(v, SCHEMA_VERSION, "v{from} から");
+            s.add_image(&img("a.png", "fired", &[], 1)).unwrap();
+            // もう一度開いても何もしない
+            drop(s);
+            Store::open(&path).unwrap();
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

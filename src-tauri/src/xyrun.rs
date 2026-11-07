@@ -201,7 +201,11 @@ async fn drive(
         let result = runner::fire(&client, &wf, &params, None).await;
         let (path, error) = match result {
             Ok((bytes, _)) => {
-                let path = dir.join(format!("x{}-y{}.png", cell.xi, cell.yi));
+                let path = kiln_core::export::unique_path(
+                    &dir,
+                    &format!("x{}-y{}", cell.xi, cell.yi),
+                    "png",
+                );
                 match std::fs::write(&path, &bytes) {
                     Ok(()) => (Some(path.display().to_string()), None),
                     Err(e) => {

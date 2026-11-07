@@ -40,6 +40,12 @@ function NumberField(props: { id: string; label: string; value: number; step?: n
 
 export function SettingsScreen({ settings, onSaved }: Props) {
   const [draft, setDraft] = useState<Settings>(settings);
+  // 手で変えたか。変えていなければ、外で更新された設定（読み込みの完了、窯出しでの書き出し設定の保存など）に追従する
+  const [dirty, setDirty] = useState(false);
+  useEffect(() => {
+    if (!dirty) setDraft(settings);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settings]);
   const [models, setModels] = useState<string[]>([]);
   const [taggerModels, setTaggerModels] = useState<string[] | null>(null);
   const [taggerError, setTaggerError] = useState<string | null>(null);
@@ -146,6 +152,7 @@ export function SettingsScreen({ settings, onSaved }: Props) {
 
   const set = <K extends keyof Settings>(key: K, value: Settings[K]) => {
     setDraft((d) => ({ ...d, [key]: value }));
+    setDirty(true);
     setMessage(null);
   };
   const setLlm = (patch: Partial<Settings["llm"]>) => set("llm", { ...draft.llm, ...patch });
@@ -182,6 +189,7 @@ export function SettingsScreen({ settings, onSaved }: Props) {
       await api.saveSettings(draft);
       applyTheme(draft.theme);
       onSaved(draft);
+      setDirty(false);
       setMessage({ ok: true, text: "保存しました" });
     } catch (e) {
       setMessage({ ok: false, text: String(e) });

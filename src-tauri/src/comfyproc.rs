@@ -3,7 +3,8 @@
 //! Kiln の外で起動された ComfyUI には手を出さない（止めることもしない）。
 
 use std::{
-    io::{BufRead, BufReader, Read},
+    io::Read,
+    path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::{Arc, Mutex},
     thread,
@@ -85,16 +86,25 @@ impl ComfyProcess {
         )
     }
 
-    pub fn start(&self, app: &AppHandle, plan: &LaunchPlan) -> Result<(), String> {
+    /// 起動する。出力は `log_path` のファイルに書かせ、それを読んで保持する。
+    /// パイプにしないのは、Kiln を閉じても止めない設定のとき、読み手のいなくなった ComfyUI が出力のたびに失敗しないようにするため。
+    pub fn start(&self, app: &AppHandle, plan: &LaunchPlan, log_path: &Path) -> Result<(), String> {
         let mut inner = self.inner.lock().unwrap();
         if inner.child.is_some() {
             return Err("ComfyUI はすでに Kiln から起動しています".into());
         }
+        let log = std::fs::File::create(log_path).map_err(|e| {
+            format!(
+                "ComfyUI の出力の保存先を作れません（{}）: {e}",
+                log_path.display()
+            )
+        })?;
+        let log_err = log.try_clone().map_err(|e| e.to_string())?;
         let mut cmd = Command::new(&plan.program);
         cmd.args(&plan.args)
             .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
+            .stdout(Stdio::from(log))
+            .stderr(Stdio::from(log_err))
             // 出力をためずにすぐ流し、文字化けを防ぐ
             .env("PYTHONUNBUFFERED", "1")
             .env("PYTHONIOENCODING", "utf-8");
@@ -107,25 +117,11 @@ impl ComfyProcess {
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             cmd.creation_flags(CREATE_NO_WINDOW);
         }
-        let mut child = cmd
+        let child = cmd
             .spawn()
             .map_err(|e| format!("ComfyUI を起動できません（{}）: {e}", plan.program))?;
         self.log.lock().unwrap().clear();
-        for pipe in [
-            child
-                .stdout
-                .take()
-                .map(|p| Box::new(p) as Box<dyn Read + Send>),
-            child
-                .stderr
-                .take()
-                .map(|p| Box::new(p) as Box<dyn Read + Send>),
-        ]
-        .into_iter()
-        .flatten()
-        {
-            self.spawn_reader(app.clone(), pipe);
-        }
+        self.spawn_tail(app.clone(), log_path.to_path_buf());
         inner.command = Some(
             std::iter::once(plan.program.clone())
                 .chain(plan.args.iter().cloned())
@@ -140,32 +136,49 @@ impl ComfyProcess {
         Ok(())
     }
 
-    /// 出力を1行ずつ読み、受け付け開始の行が出たら「起動中」から「動作中」にする。
-    fn spawn_reader(&self, app: AppHandle, pipe: Box<dyn Read + Send>) {
+    /// 出力のファイルを追いかけて1行ずつ読み、受け付け開始の行が出たら「起動中」から「動作中」にする。
+    /// プロセスが終わり、残りを読み切ったら終える。
+    fn spawn_tail(&self, app: AppHandle, path: PathBuf) {
         let this = self.clone();
         thread::spawn(move || {
-            let mut reader = BufReader::new(pipe);
-            let mut buf = Vec::new();
+            let Ok(mut file) = std::fs::File::open(&path) else {
+                return;
+            };
+            let mut pending: Vec<u8> = Vec::new();
+            let mut chunk = [0u8; 8192];
             loop {
-                buf.clear();
-                match reader.read_until(b'\n', &mut buf) {
-                    Ok(0) | Err(_) => break,
-                    Ok(_) => {
-                        let line = String::from_utf8_lossy(&buf);
-                        let line = line.trim_end_matches(['\n', '\r']);
-                        this.log.lock().unwrap().push(line);
-                        if READY_MARKERS.iter().any(|m| line.contains(m)) {
-                            let mut inner = this.inner.lock().unwrap();
-                            if inner.state == ProcState::Starting {
-                                inner.state = ProcState::Running;
-                                drop(inner);
-                                let _ = app.emit("comfy-process", this.status_brief());
-                            }
+                let n = file.read(&mut chunk).unwrap_or(0);
+                if n == 0 {
+                    // 新しい出力がない。プロセスが終わっていれば、最後の行を出して終える
+                    if this.inner.lock().unwrap().child.is_none() {
+                        if !pending.is_empty() {
+                            this.on_line(&app, &String::from_utf8_lossy(&pending));
                         }
+                        break;
                     }
+                    thread::sleep(Duration::from_millis(300));
+                    continue;
+                }
+                pending.extend_from_slice(&chunk[..n]);
+                while let Some(i) = pending.iter().position(|&b| b == b'\n') {
+                    let line: Vec<u8> = pending.drain(..=i).collect();
+                    let text = String::from_utf8_lossy(&line);
+                    this.on_line(&app, text.trim_end_matches(['\n', '\r']));
                 }
             }
         });
+    }
+
+    fn on_line(&self, app: &AppHandle, line: &str) {
+        self.log.lock().unwrap().push(line);
+        if READY_MARKERS.iter().any(|m| line.contains(m)) {
+            let mut inner = self.inner.lock().unwrap();
+            if inner.state == ProcState::Starting {
+                inner.state = ProcState::Running;
+                drop(inner);
+                let _ = app.emit("comfy-process", self.status_brief());
+            }
+        }
     }
 
     /// プロセスの終了を見張る。止める操作をしていないのに終わったら「落ちた」として知らせる。
@@ -188,7 +201,7 @@ impl ComfyProcess {
                             ProcState::Stopped
                         } else {
                             // 出力を読み切るのを少し待ってから理由を探す
-                            thread::sleep(Duration::from_millis(300));
+                            thread::sleep(Duration::from_millis(900));
                             let reason = launch::diagnose(&this.log.lock().unwrap().lines());
                             ProcState::Crashed {
                                 code: status.code(),
