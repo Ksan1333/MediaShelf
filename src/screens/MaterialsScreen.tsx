@@ -1,4 +1,5 @@
-// 素材画面: 手持ちのモデル・LoRA の一覧と照合、Civitai での検索・ダウンロード・自動配置。
+// 素材画面: 手持ちのモデル・LoRA の一覧と照合、Civitai と Hugging Face での検索・ダウンロード・自動配置。
+import { HfPanel } from "../components/HfPanel";
 import { PageHeader } from "../components/PageHeader";
 import { useCallback, useEffect, useState } from "react";
 import {
@@ -35,7 +36,7 @@ const SORTS = [
 ];
 
 export function MaterialsScreen({ downloads, hasComfyDir, onUse, onOpenSettings }: Props) {
-  const [tab, setTab] = useState<"local" | "civitai">("civitai");
+  const [tab, setTab] = useState<"local" | "civitai" | "hf">("civitai");
   const [query, setQuery] = useState<SearchQuery>({ query: "", kind: "LORA", baseModel: "Illustrious", sort: "Most Downloaded", cursor: null, nsfw: false });
   const [results, setResults] = useState<CivitaiModel[]>([]);
   const [next, setNext] = useState<string | null>(null);
@@ -122,6 +123,9 @@ export function MaterialsScreen({ downloads, hasComfyDir, onUse, onOpenSettings 
         <button type="button" role="tab" aria-selected={tab === "civitai"} onClick={() => setTab("civitai")}>
           Civitaiで探す
         </button>
+        <button type="button" role="tab" aria-selected={tab === "hf"} onClick={() => setTab("hf")}>
+          Hugging Faceで探す
+        </button>
       </div>
 
       {!hasComfyDir && (
@@ -141,7 +145,9 @@ export function MaterialsScreen({ downloads, hasComfyDir, onUse, onOpenSettings 
 
       <div className="columns">
         <div className="col-main">
-          {tab === "civitai" ? (
+          {tab === "hf" ? (
+            <HfPanel hasComfyDir={hasComfyDir} />
+          ) : tab === "civitai" ? (
             <>
               <form
                 className="card"
@@ -262,7 +268,7 @@ export function MaterialsScreen({ downloads, hasComfyDir, onUse, onOpenSettings 
                         <th>種類</th>
                         <th>名前</th>
                         <th>大きさ</th>
-                        <th>Civitai の情報</th>
+                        <th>出どころ</th>
                         <th></th>
                       </tr>
                     </thead>
@@ -298,7 +304,7 @@ export function MaterialsScreen({ downloads, hasComfyDir, onUse, onOpenSettings 
                 </div>
               )}
               <p className="muted" style={{ margin: 0 }}>
-                「照合する」はファイルのハッシュを計算して Civitai で探します。大きなファイルは数十秒かかります。
+                「照合する」はファイルのハッシュを計算して Civitai で探します（Hugging Face から入れたものは、入れたときの情報を表示します）。大きなファイルは数十秒かかります。
               </p>
             </section>
           )}

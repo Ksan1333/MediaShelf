@@ -1,4 +1,4 @@
-//! 素材（モデル・LoRA）: Civitai の検索とダウンロード、手持ちの一覧と照合、API トークンの保存。
+//! 素材（モデル・LoRA）: Civitai と Hugging Face の検索とダウンロード、手持ちの一覧と照合、トークンの保存。
 //!
 //! トークンは DB や設定ファイルではなく、OS の資格情報ストア（Windows 資格情報マネージャーなど）に保存する。
 
@@ -14,6 +14,7 @@ use std::{
 
 use kiln_core::{
     civitai::{self, CivitaiClient, CivitaiError, CivitaiModel, SearchPage, SearchQuery},
+    huggingface::{HfClient, HfError, HfRepo, HfSearchPage, HfSearchQuery},
     models::{self, LocalModel, Sidecar},
     settings::Settings,
 };
@@ -24,32 +25,47 @@ use tokio::sync::Semaphore;
 use crate::AppState;
 
 const KEYRING_SERVICE: &str = "Kiln";
-const KEYRING_USER: &str = "civitai-api-token";
+/// 資格情報ストアでの名前（Civitai の API トークン / Hugging Face のトークン）。
+pub const CIVITAI_TOKEN: &str = "civitai-api-token";
+pub const HF_TOKEN: &str = "huggingface-token";
 
-fn entry() -> Result<keyring::Entry, String> {
-    keyring::Entry::new(KEYRING_SERVICE, KEYRING_USER)
+fn entry(user: &str) -> Result<keyring::Entry, String> {
+    keyring::Entry::new(KEYRING_SERVICE, user)
         .map_err(|e| format!("資格情報ストアを使えません: {e}"))
 }
 
-pub fn token() -> Option<String> {
-    entry()
+pub fn token_of(user: &str) -> Option<String> {
+    entry(user)
         .ok()?
         .get_password()
         .ok()
         .filter(|t| !t.trim().is_empty())
 }
 
-pub fn set_token(token: &str) -> Result<(), String> {
-    entry()?
+pub fn set_token_of(user: &str, token: &str) -> Result<(), String> {
+    entry(user)?
         .set_password(token.trim())
         .map_err(|e| format!("トークンを保存できません: {e}"))
 }
 
-pub fn clear_token() -> Result<(), String> {
-    match entry()?.delete_credential() {
+pub fn clear_token_of(user: &str) -> Result<(), String> {
+    match entry(user)?.delete_credential() {
         Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
         Err(e) => Err(format!("トークンを削除できません: {e}")),
     }
+}
+
+/// Civitai の API トークン。
+pub fn token() -> Option<String> {
+    token_of(CIVITAI_TOKEN)
+}
+
+pub fn set_token(token: &str) -> Result<(), String> {
+    set_token_of(CIVITAI_TOKEN, token)
+}
+
+pub fn clear_token() -> Result<(), String> {
+    clear_token_of(CIVITAI_TOKEN)
 }
 
 /// ダウンロードの管理（同時に2件まで、1件ずつ中止できる）。
@@ -141,16 +157,6 @@ pub fn start_download(app: AppHandle, req: DownloadRequest) -> Result<String, St
     let tok = token().ok_or(CivitaiError::NeedToken.to_string())?;
 
     let key = format!("{}-{}", version.id, file.id);
-    let cancel = Arc::new(AtomicBool::new(false));
-    {
-        let state = app.state::<AppState>();
-        let mut map = state.downloads.cancels.lock().unwrap();
-        if map.contains_key(&key) {
-            return Err("このファイルはダウンロード中です".into());
-        }
-        map.insert(key.clone(), cancel.clone());
-    }
-
     let limit = app.state::<AppState>().downloads.limit.clone();
     let name = format!("{}（{}）", req.model.name, version.name);
     let base = DownloadUpdate {
@@ -162,39 +168,22 @@ pub fn start_download(app: AppHandle, req: DownloadRequest) -> Result<String, St
         dest: dest.display().to_string(),
         message: None,
     };
-    let _ = app.emit("download-update", base.clone());
+    let cancel = register(&app, &base)?;
 
     tauri::async_runtime::spawn(async move {
         let _permit = limit.acquire_owned().await;
         let client = CivitaiClient::new(s.civitai_base.clone(), Some(tok));
-        let mut last_emit = Instant::now();
-        let progress_app = app.clone();
-        let progress_base = base.clone();
         let result = client
             .download(
                 &file.download_url,
                 &dest,
                 file.sha256.as_deref(),
-                |received, total| {
-                    // 通知は 0.3 秒に1回まで
-                    if last_emit.elapsed().as_millis() >= 300 || Some(received) == total {
-                        last_emit = Instant::now();
-                        let _ = progress_app.emit(
-                            "download-update",
-                            DownloadUpdate {
-                                state: "downloading",
-                                received,
-                                total,
-                                ..progress_base.clone()
-                            },
-                        );
-                    }
-                },
+                progress_emitter(app.clone(), base.clone()),
                 || cancel.load(Ordering::SeqCst),
             )
             .await;
 
-        let update = match result {
+        match result {
             Ok(digest) => {
                 let sidecar = Sidecar {
                     model_id: req.model.id,
@@ -215,30 +204,171 @@ pub fn start_download(app: AppHandle, req: DownloadRequest) -> Result<String, St
                 let msg = models::write_sidecar(&dest, &sidecar)
                     .err()
                     .map(|e| format!("付随情報を保存できませんでした: {e}"));
-                DownloadUpdate {
-                    state: "done",
-                    message: msg,
-                    ..base.clone()
-                }
+                finish(&app, &base, "done", msg);
             }
-            Err(CivitaiError::Cancelled) => DownloadUpdate {
-                state: "cancelled",
-                message: Some("中止しました（途中から再開できます）".into()),
-                ..base.clone()
-            },
-            Err(e) => DownloadUpdate {
-                state: "error",
-                message: Some(e.to_string()),
-                ..base.clone()
-            },
-        };
-        let _ = app.emit("download-update", update);
-        app.state::<AppState>()
-            .downloads
-            .cancels
-            .lock()
-            .unwrap()
-            .remove(&base.key);
+            Err(CivitaiError::Cancelled) => finish(
+                &app,
+                &base,
+                "cancelled",
+                Some("中止しました（途中から再開できます）".into()),
+            ),
+            Err(e) => finish(&app, &base, "error", Some(e.to_string())),
+        }
+    });
+    Ok(key)
+}
+
+/// ダウンロードを受け付ける（中止の印を登録し、「順番待ち」を知らせる）。同じものがダウンロード中ならエラー。
+fn register(app: &AppHandle, base: &DownloadUpdate) -> Result<Arc<AtomicBool>, String> {
+    let cancel = Arc::new(AtomicBool::new(false));
+    {
+        let state = app.state::<AppState>();
+        let mut map = state.downloads.cancels.lock().unwrap();
+        if map.contains_key(&base.key) {
+            return Err("このファイルはダウンロード中です".into());
+        }
+        map.insert(base.key.clone(), cancel.clone());
+    }
+    let _ = app.emit("download-update", base.clone());
+    Ok(cancel)
+}
+
+/// 進み具合を画面に知らせる（0.3 秒に1回まで）。
+fn progress_emitter(app: AppHandle, base: DownloadUpdate) -> impl FnMut(u64, Option<u64>) {
+    let mut last_emit = Instant::now();
+    move |received, total| {
+        if last_emit.elapsed().as_millis() >= 300 || Some(received) == total {
+            last_emit = Instant::now();
+            let _ = app.emit(
+                "download-update",
+                DownloadUpdate {
+                    state: "downloading",
+                    received,
+                    total,
+                    ..base.clone()
+                },
+            );
+        }
+    }
+}
+
+/// 終わりを知らせ、中止の印を片付ける。
+fn finish(app: &AppHandle, base: &DownloadUpdate, state: &'static str, message: Option<String>) {
+    let _ = app.emit(
+        "download-update",
+        DownloadUpdate {
+            state,
+            message,
+            ..base.clone()
+        },
+    );
+    app.state::<AppState>()
+        .downloads
+        .cancels
+        .lock()
+        .unwrap()
+        .remove(&base.key);
+}
+
+// ---- Hugging Face ----
+
+const HF_BASE: &str = "https://huggingface.co";
+
+fn hf_client() -> HfClient {
+    HfClient::new(HF_BASE, token_of(HF_TOKEN))
+}
+
+pub async fn hf_search(q: HfSearchQuery) -> Result<HfSearchPage, String> {
+    hf_client().search(&q).await.map_err(|e| e.to_string())
+}
+
+pub async fn hf_repo(id: String) -> Result<HfRepo, String> {
+    hf_client().repo(&id).await.map_err(|e| e.to_string())
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HfDownloadRequest {
+    pub repo: String,
+    pub path: String,
+    /// 配置先の種類（"Checkpoint" / "LORA" / "VAE" / "Upscaler" など）
+    pub kind: String,
+    pub base_model: String,
+    pub sha256: Option<String>,
+    pub license: Option<String>,
+}
+
+/// Hugging Face のファイルをダウンロードして、ComfyUI の models 以下に置く。戻り値は中止に使うキー。
+pub fn hf_download(app: AppHandle, req: HfDownloadRequest) -> Result<String, String> {
+    let s = settings(&app);
+    let root = s
+        .models_root()
+        .ok_or("設定画面で ComfyUI のインストール先を指定してください")?;
+    if !req.path.to_ascii_lowercase().ends_with(".safetensors") && !s.allow_pickle {
+        return Err(format!(
+            "「{}」は .safetensors 以外の形式です。任意のコードを実行される恐れがあるため、既定ではダウンロードしません（設定で許可できます）",
+            req.path
+        ));
+    }
+    let dir = models::destination_dir(&root, &req.kind, &req.base_model, s.models_by_base)
+        .ok_or_else(|| format!("{} の配置先はまだ対応していません", req.kind))?;
+    let dest: PathBuf = dir.join(models::sanitize_name(&req.path));
+    if dest.exists() {
+        return Err(format!("すでに配置済みです: {}", dest.display()));
+    }
+    let client = hf_client();
+    // 名前の誤りは、ダウンロードを始める前に知らせる
+    client.file_url(&req.repo, &req.path).map_err(|e| e.to_string())?;
+
+    let base = DownloadUpdate {
+        key: format!("hf:{}/{}", req.repo, req.path),
+        name: format!("{}（{}）", req.repo, req.path),
+        state: "waiting",
+        received: 0,
+        total: None,
+        dest: dest.display().to_string(),
+        message: None,
+    };
+    let cancel = register(&app, &base)?;
+    let limit = app.state::<AppState>().downloads.limit.clone();
+    let key = base.key.clone();
+    tauri::async_runtime::spawn(async move {
+        let _permit = limit.acquire_owned().await;
+        let result = client
+            .download(
+                &req.repo,
+                &req.path,
+                &dest,
+                req.sha256.as_deref(),
+                progress_emitter(app.clone(), base.clone()),
+                || cancel.load(Ordering::SeqCst),
+            )
+            .await;
+        match result {
+            Ok(digest) => {
+                let sidecar = Sidecar {
+                    model_name: req.repo.clone(),
+                    version_name: req.path.clone(),
+                    kind: req.kind.clone(),
+                    base_model: req.base_model.clone(),
+                    sha256: digest,
+                    license: req.license.clone().unwrap_or_default(),
+                    url: format!("{HF_BASE}/{}", req.repo),
+                    ..Default::default()
+                };
+                let msg = models::write_sidecar(&dest, &sidecar)
+                    .err()
+                    .map(|e| format!("付随情報を保存できませんでした: {e}"));
+                finish(&app, &base, "done", msg);
+            }
+            Err(HfError::Cancelled) => finish(
+                &app,
+                &base,
+                "cancelled",
+                Some("中止しました（途中から再開できます）".into()),
+            ),
+            Err(e) => finish(&app, &base, "error", Some(e.to_string())),
+        }
     });
     Ok(key)
 }

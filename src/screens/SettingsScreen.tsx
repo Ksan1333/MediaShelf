@@ -130,7 +130,31 @@ export function SettingsScreen({ settings, onSaved, tab, onTab }: Props) {
 
   useEffect(() => {
     api.civitaiHasToken().then(setHasToken).catch(() => setHasToken(null));
+    api.hfHasToken().then(setHfHasToken).catch(() => setHfHasToken(null));
   }, []);
+
+  const [hfHasToken, setHfHasToken] = useState<boolean | null>(null);
+  const [hfTokenInput, setHfTokenInput] = useState("");
+  const [hfTokenMessage, setHfTokenMessage] = useState<string | null>(null);
+  async function saveHfToken() {
+    try {
+      await api.hfSetToken(hfTokenInput);
+      setHfTokenInput("");
+      setHfHasToken(true);
+      setHfTokenMessage("保存しました");
+    } catch (e) {
+      setHfTokenMessage(String(e));
+    }
+  }
+  async function clearHfToken() {
+    try {
+      await api.hfClearToken();
+      setHfHasToken(false);
+      setHfTokenMessage("削除しました");
+    } catch (e) {
+      setHfTokenMessage(String(e));
+    }
+  }
 
   async function saveToken() {
     try {
@@ -372,6 +396,39 @@ export function SettingsScreen({ settings, onSaved, tab, onTab }: Props) {
                 <input type="checkbox" checked={draft.allow_pickle} onChange={(e) => set("allow_pickle", e.target.checked)} style={{ width: 20, height: 20 }} />
                 .safetensors 以外（.ckpt / .pt）のダウンロードも許可する（任意のコードを実行される恐れがあるため非推奨）
               </label>
+              <span className="muted">この設定は Hugging Face からのダウンロードにも効きます。</span>
+            </section>
+
+            <section className="card">
+              <h2>Hugging Face</h2>
+              <div className="field">
+                <label htmlFor="hf-token">トークン（利用条件への同意が要るモデルと、非公開のモデルに必要）</label>
+                <div style={{ display: "flex", gap: 8 }}>
+                  <input
+                    id="hf-token"
+                    className="input"
+                    type="password"
+                    autoComplete="off"
+                    style={{ flex: 1, minWidth: 0 }}
+                    placeholder={hfHasToken ? "保存済み（変更する場合のみ入力）" : "huggingface.co の Settings → Access Tokens で発行（Read で十分）"}
+                    value={hfTokenInput}
+                    onChange={(e) => setHfTokenInput(e.target.value)}
+                  />
+                  <button type="button" className="btn" onClick={saveHfToken} disabled={!hfTokenInput.trim()}>
+                    保存
+                  </button>
+                  {hfHasToken && (
+                    <button type="button" className="btn" onClick={clearHfToken}>
+                      削除
+                    </button>
+                  )}
+                </div>
+                <span className="muted">
+                  {hfHasToken === null ? "" : hfHasToken ? "保存済み。" : "未登録（公開のモデルはなくてもダウンロードできます）。"}
+                  トークンは Windows の資格情報マネージャーに保存し、設定ファイルには書きません。
+                  {hfTokenMessage && ` ${hfTokenMessage}`}
+                </span>
+              </div>
             </section>
 
             <section className="card">

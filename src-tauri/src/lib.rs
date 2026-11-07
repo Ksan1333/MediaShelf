@@ -381,6 +381,43 @@ fn civitai_has_token() -> bool {
     materials::token().is_some()
 }
 
+// ---- 素材（Hugging Face） ----
+
+#[tauri::command]
+async fn hf_search(
+    query: kiln_core::huggingface::HfSearchQuery,
+) -> Result<kiln_core::huggingface::HfSearchPage, String> {
+    materials::hf_search(query).await
+}
+
+#[tauri::command]
+async fn hf_repo(id: String) -> Result<kiln_core::huggingface::HfRepo, String> {
+    materials::hf_repo(id).await
+}
+
+#[tauri::command]
+fn hf_download(app: AppHandle, req: materials::HfDownloadRequest) -> Result<String, String> {
+    materials::hf_download(app, req)
+}
+
+#[tauri::command]
+fn hf_set_token(token: String) -> Result<(), String> {
+    if token.trim().is_empty() {
+        return Err("トークンが空です".into());
+    }
+    materials::set_token_of(materials::HF_TOKEN, &token)
+}
+
+#[tauri::command]
+fn hf_clear_token() -> Result<(), String> {
+    materials::clear_token_of(materials::HF_TOKEN)
+}
+
+#[tauri::command]
+fn hf_has_token() -> bool {
+    materials::token_of(materials::HF_TOKEN).is_some()
+}
+
 #[tauri::command]
 fn local_models(app: AppHandle) -> Result<Vec<LocalModel>, String> {
     materials::local_models(&app)
@@ -1158,6 +1195,12 @@ pub fn run() {
             civitai_set_token,
             civitai_clear_token,
             civitai_has_token,
+            hf_search,
+            hf_repo,
+            hf_download,
+            hf_set_token,
+            hf_clear_token,
+            hf_has_token,
             local_models,
             identify_model,
             list_loras,

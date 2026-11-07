@@ -3,16 +3,14 @@
 //! 閲覧はトークンなしでも使えるが、ダウンロードには API トークンが必要。
 //! トークンの保存は呼び出し側（OS の資格情報ストア）が受け持ち、ここでは受け取るだけ。
 
-use std::{
-    io::{Read, Write},
-    path::{Path, PathBuf},
-    time::Duration,
-};
+use std::{path::Path, time::Duration};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 use thiserror::Error;
+
+use crate::download::{self, FetchError};
+pub use crate::download::{file_sha256, part_path};
 
 #[derive(Debug, Error)]
 pub enum CivitaiError {
@@ -350,121 +348,37 @@ impl CivitaiClient {
         Ok(parse_version(&v).map(|ver| (ver, model_id, s(&model, "name"), s(&model, "type"))))
     }
 
-    /// ファイルを `dest` にダウンロードする。
-    ///
-    /// - 途中のデータは `<dest>.part` に置き、次回は続きから取得する
-    /// - `expected_sha256` があれば照合し、一致しなければ削除してエラー
-    /// - `progress(受信済み, 全体)` を適宜呼ぶ。`cancelled()` が true になったら中断（`.part` は残す）
+    /// ファイルを `dest` にダウンロードする（中断からの再開・SHA256 の照合は [`crate::download::fetch_to_file`]）。
     pub async fn download(
         &self,
         url: &str,
         dest: &Path,
         expected_sha256: Option<&str>,
-        mut progress: impl FnMut(u64, Option<u64>),
+        progress: impl FnMut(u64, Option<u64>),
         cancelled: impl Fn() -> bool,
     ) -> Result<String, CivitaiError> {
-        if self.token.is_none() {
+        let Some(token) = self.token.as_deref() else {
             return Err(CivitaiError::NeedToken);
-        }
-        if let Some(parent) = dest.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        let part = part_path(dest);
-        let mut hasher = Sha256::new();
-        let mut have = 0u64;
-        if part.exists() {
-            // 既にある分をハッシュに含めてから続きを取る
-            let mut f = std::fs::File::open(&part)?;
-            let mut buf = vec![0u8; 1 << 20];
-            loop {
-                let n = f.read(&mut buf)?;
-                if n == 0 {
-                    break;
-                }
-                hasher.update(&buf[..n]);
-                have += n as u64;
-            }
-        }
-
-        let mut req = self.auth(self.http.get(url));
-        if have > 0 {
-            req = req.header(reqwest::header::RANGE, format!("bytes={have}-"));
-        }
-        let mut res = req
-            .send()
-            .await
-            .map_err(|e| CivitaiError::Unreachable(e.to_string()))?;
-        let status = res.status().as_u16();
-        if status == 401 || status == 403 {
-            return Err(CivitaiError::Denied(status));
-        }
-        if !(200..300).contains(&status) {
-            return Err(CivitaiError::BadResponse(format!("{status} を返しました")));
-        }
-        // サーバーが続きからの取得に応じなかった（200）場合は最初からやり直す
-        if have > 0 && status != 206 {
-            have = 0;
-            hasher = Sha256::new();
-        }
-        let total = res.content_length().map(|n| n + have);
-        let mut file = std::fs::OpenOptions::new()
-            .create(true)
-            .write(true)
-            .append(have > 0)
-            .truncate(have == 0)
-            .open(&part)?;
-        progress(have, total);
-        while let Some(chunk) = res
-            .chunk()
-            .await
-            .map_err(|e| CivitaiError::Unreachable(e.to_string()))?
-        {
-            if cancelled() {
-                return Err(CivitaiError::Cancelled);
-            }
-            file.write_all(&chunk)?;
-            hasher.update(&chunk);
-            have += chunk.len() as u64;
-            progress(have, total);
-        }
-        file.flush()?;
-        drop(file);
-
-        let digest = to_hex(&hasher.finalize());
-        if let Some(expected) = expected_sha256 {
-            if !digest.eq_ignore_ascii_case(expected) {
-                let _ = std::fs::remove_file(&part);
-                return Err(CivitaiError::HashMismatch);
-            }
-        }
-        std::fs::rename(&part, dest)?;
-        Ok(digest)
+        };
+        download::fetch_to_file(
+            &self.http,
+            url,
+            Some(token),
+            dest,
+            expected_sha256,
+            progress,
+            cancelled,
+        )
+        .await
+        .map_err(|e| match e {
+            FetchError::Unreachable(m) => CivitaiError::Unreachable(m),
+            FetchError::Status(s @ (401 | 403)) => CivitaiError::Denied(s),
+            FetchError::Status(s) => CivitaiError::BadResponse(format!("{s} を返しました")),
+            FetchError::Io(e) => CivitaiError::Io(e),
+            FetchError::HashMismatch => CivitaiError::HashMismatch,
+            FetchError::Cancelled => CivitaiError::Cancelled,
+        })
     }
-}
-
-pub fn part_path(dest: &Path) -> PathBuf {
-    let mut name = dest.file_name().unwrap_or_default().to_os_string();
-    name.push(".part");
-    dest.with_file_name(name)
-}
-
-fn to_hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
-
-/// ファイルの SHA256（手持ちのモデルの照合用）。
-pub fn file_sha256(path: &Path) -> std::io::Result<String> {
-    let mut f = std::fs::File::open(path)?;
-    let mut hasher = Sha256::new();
-    let mut buf = vec![0u8; 1 << 20];
-    loop {
-        let n = f.read(&mut buf)?;
-        if n == 0 {
-            break;
-        }
-        hasher.update(&buf[..n]);
-    }
-    Ok(to_hex(&hasher.finalize()))
 }
 
 #[cfg(test)]

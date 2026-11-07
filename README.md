@@ -7,9 +7,9 @@
 - 「焼き上がり」が目標枚数そろうまで自動で焼き続け、破綻した画像は除外する
   - 焼き上がり＝採用、ひび割れ＝破綻で棄却、素焼き＝指示不足で棄却
 - GPU が熱くなりすぎたら自動で一時停止し、冷えたら再開する
-- Civitai からモデルを探して、ComfyUI の正しいフォルダへ自動で配置する
+- Civitai と Hugging Face からモデルを探して、ComfyUI の正しいフォルダへ自動で配置する
 
-> 個人利用が前提。生成は ComfyUI に任せ、Kiln 自体は推論を行わない。外部通信は Civitai のみ。
+> 個人利用が前提。生成は ComfyUI に任せ、Kiln 自体は推論を行わない。外部通信は Civitai と Hugging Face のみ。
 
 ## 状況
 
@@ -45,7 +45,9 @@ crates/kiln-core/   中核ロジック（UIに依存しない。単体テスト�
   settings.rs       アプリの設定
   template.rs       テンプレート変数とワイルドカード
   llm.rs            ローカル LLM（Ollama / OpenAI 互換）による本文づくり
-  civitai.rs        Civitai の検索・照合・ダウンロード（再開・SHA256 検証）
+  civitai.rs        Civitai の検索・照合・ダウンロード
+  huggingface.rs    Hugging Face の検索・ファイルの一覧・ダウンロード
+  download.rs       ダウンロードの共通部分（再開・SHA256 検証・中止）
   models.rs         ComfyUI のモデルフォルダ（配置先・手持ちの一覧・付随情報）
   crack.rs          ひび割れの判定材料（破綻タグ、タグから学習する破綻スコア）
   check.rs          焼成前の設定チェック

@@ -502,6 +502,12 @@ export const api = {
   civitaiSetToken: (token: string) => call<void>("civitai_set_token", { token }),
   civitaiClearToken: () => call<void>("civitai_clear_token"),
   civitaiHasToken: () => call<boolean>("civitai_has_token"),
+  hfSearch: (query: HfSearchQuery) => call<HfSearchPage>("hf_search", { query }),
+  hfRepo: (id: string) => call<HfRepo>("hf_repo", { id }),
+  hfDownload: (req: HfDownloadRequest) => call<string>("hf_download", { req }),
+  hfSetToken: (token: string) => call<void>("hf_set_token", { token }),
+  hfClearToken: () => call<void>("hf_clear_token"),
+  hfHasToken: () => call<boolean>("hf_has_token"),
   localModels: () => call<LocalModel[]>("local_models"),
   identifyModel: (path: string) => call<Sidecar | null>("identify_model", { path }),
   listLoras: (baseUrl: string) => call<string[]>("list_loras", { baseUrl }),
@@ -742,6 +748,64 @@ export interface Sidecar {
   license: string;
   url: string;
   previewUrl: string | null;
+}
+
+// ---- 素材（Hugging Face） ----
+
+export interface HfModel {
+  id: string;
+  downloads: number;
+  likes: number;
+  gated: boolean;
+  license: string | null;
+  baseModel: string;
+  tags: string[];
+}
+
+export interface HfFile {
+  path: string;
+  size: number;
+  sha256: string | null;
+}
+
+export interface HfRepo {
+  model: HfModel;
+  files: HfFile[];
+}
+
+export interface HfSearchQuery {
+  query: string;
+  kind: string;
+  sort: string;
+  cursor: string | null;
+}
+
+export interface HfSearchPage {
+  items: HfModel[];
+  nextCursor: string | null;
+}
+
+export interface HfDownloadRequest {
+  repo: string;
+  path: string;
+  kind: string;
+  baseModel: string;
+  sha256: string | null;
+  license: string | null;
+}
+
+/** "持ち主/名前" や huggingface.co の URL から、リポジトリ名と（あれば）ファイルの場所を取り出す。kiln-core と同じ読み方。 */
+export function parseHfRef(input: string): { repo: string; file: string | null } | null {
+  let s = input.trim().replace(/\/+$/, "");
+  s = s.replace(/^(https?:\/\/)?huggingface\.co\//, "").split(/[?#]/)[0];
+  const parts = s.split("/");
+  if (parts.length < 2) return null;
+  const ok = (x: string) => /^[A-Za-z0-9._-]+$/.test(x) && x !== "." && x !== "..";
+  const [owner, name, kind, , ...rest] = parts;
+  if (!ok(owner) || !ok(name)) return null;
+  if (parts.length === 2) return { repo: `${owner}/${name}`, file: null };
+  const file = (kind === "blob" || kind === "resolve") && rest.length > 0 ? rest.join("/") : null;
+  return { repo: `${owner}/${name}`, file };
 }
 
 export interface LocalModel {
