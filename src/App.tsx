@@ -5,7 +5,7 @@ import { HeatScreen } from "./screens/HeatScreen";
 import { KilnOutScreen } from "./screens/KilnOutScreen";
 import { LibraryScreen } from "./screens/LibraryScreen";
 import { MaterialsScreen } from "./screens/MaterialsScreen";
-import { SettingsScreen } from "./screens/SettingsScreen";
+import { SettingsScreen, type SettingsTab } from "./screens/SettingsScreen";
 import { TryOutScreen } from "./screens/TryOutScreen";
 import { api, applyTheme, DEFAULT_SETTINGS, inTauri, onEvent, type DownloadUpdate, type FirePreset, type GpuReading, type ProcStatus, type Settings, type XyBase } from "./lib/api";
 
@@ -25,6 +25,12 @@ const HEAT_COLORS = ["#7C2D12", "#B4501C", "#F08A4B", "#FBBF24", "#FDE68A"];
 
 export default function App() {
   const [screen, setScreen] = useState<ScreenId>("fire");
+  // 設定画面のタブ。ほかの画面へ行って戻っても、同じタブを開く
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>("doctor");
+  const openSettings = (tab: SettingsTab) => {
+    setSettingsTab(tab);
+    setScreen("settings");
+  };
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [connection, setConnection] = useState<"checking" | "ok" | "ng" | "browser">("checking");
   const [gpu, setGpu] = useState<GpuReading | null>(null);
@@ -156,7 +162,7 @@ export default function App() {
               <button type="button" className="btn primary" onClick={startComfy} disabled={starting}>
                 もう一度起動する
               </button>
-              <button type="button" className="btn" onClick={() => setScreen("settings")}>
+              <button type="button" className="btn" onClick={() => openSettings("connect")}>
                 出力を見る（設定）
               </button>
               <button type="button" className="btn" onClick={() => setCrash(null)}>
@@ -175,7 +181,7 @@ export default function App() {
               <button type="button" className="btn primary flame-btn" onClick={startComfy} disabled={starting || procState === "starting"}>
                 {starting || procState === "starting" ? "起動しています…（モデルの読み込みに数十秒かかります）" : "ComfyUI を起動する"}
               </button>
-              <button type="button" className="btn" onClick={() => setScreen("settings")}>
+              <button type="button" className="btn" onClick={() => openSettings("doctor")}>
                 設定と動作の確認を開く
               </button>
             </div>
@@ -210,10 +216,10 @@ export default function App() {
           <KilnOutScreen baseUrl={baseUrl} connected={connection === "ok"} settings={settings} onSettingsSaved={setSettings} onRegenerate={sendToFire} />
         )}
         {screen === "materials" && (
-          <MaterialsScreen downloads={downloads} hasComfyDir={settings.comfy_dir.trim() !== ""} onUse={sendToFire} onOpenSettings={() => setScreen("settings")} />
+          <MaterialsScreen downloads={downloads} hasComfyDir={settings.comfy_dir.trim() !== ""} onUse={sendToFire} onOpenSettings={() => openSettings("connect")} />
         )}
         {screen === "heat" && <HeatScreen />}
-        {screen === "settings" && <SettingsScreen settings={settings} onSaved={setSettings} />}
+        {screen === "settings" && <SettingsScreen settings={settings} onSaved={setSettings} tab={settingsTab} onTab={setSettingsTab} />}
       </main>
     </div>
   );

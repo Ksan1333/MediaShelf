@@ -50,8 +50,9 @@ html,
 body,
 #root {
   height: 100%;
-  /* スクロールするのは右側（.main）だけ。ページ全体はスクロールさせない */
-  overflow: hidden;
+  /* スクロールするのは右側（.main）だけ。ページ全体はスクロールさせない。
+     hidden だとフォーカスの移動などでプログラムからスクロールされてしまうため clip にする */
+  overflow: clip;
 }
 
 body {
@@ -84,7 +85,7 @@ textarea {
 .app {
   display: flex;
   height: 100vh;
-  overflow: hidden;
+  overflow: clip;
 }
 
 /* サイドバーは画面の高さに固定し、ページの長さに関係なく同じ位置に出す。スクロールするのは右側だけ */
@@ -92,7 +93,10 @@ textarea {
   position: relative;
   flex: 0 0 216px;
   height: 100vh;
+  /* サイドバーは動かさない。窓がとても低いときだけホイールで届くよう、スクロールバーは出さずに残す */
   overflow-y: auto;
+  scrollbar-width: none;
+  overscroll-behavior: contain;
   background: var(--panel);
   padding: 20px 12px;
   display: flex;
@@ -370,11 +374,71 @@ textarea {
   white-space: nowrap;
 }
 
-.settings-grid {
+/* 設定画面: 上に分類のタブ、中身は1列 */
+.settings-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--panel);
+  overflow-x: auto;
+  scrollbar-width: thin;
+  flex-shrink: 0;
+}
+
+.settings-tabs button {
+  flex: 0 0 auto;
+  min-height: 40px;
+  padding: 0 16px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--sub);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.settings-tabs button[aria-selected="true"] {
+  background: var(--panel-2);
+  color: var(--text);
+  font-weight: 700;
+}
+
+.settings-body {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
   gap: 16px;
-  align-items: start;
+  width: 100%;
+  max-width: 860px;
+}
+
+/* 場所の欄: 入力と、エクスプローラーで選ぶアイコンのボタン */
+.path-row {
+  display: flex;
+  gap: 8px;
+}
+
+.icon-btn {
+  flex: 0 0 44px;
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: none;
+  border-radius: 10px;
+  background: var(--panel-2);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.icon-btn:hover:not(:disabled) {
+  color: var(--accent);
+}
+
+.icon-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .recipe-grid {
@@ -607,11 +671,9 @@ textarea {
 }
 
 @media (max-width: 720px) {
-  .app {
-    flex-direction: column;
-  }
+  /* 狭くてもサイドバーは左に固定したまま、幅だけ詰める */
   .sidebar {
-    flex-basis: auto;
+    flex-basis: 168px;
   }
   .main {
     padding: 20px 16px;
@@ -739,7 +801,7 @@ textarea {
 }
 
 /* グリッドの中身が長くても、列の幅を押し広げない */
-.settings-grid > *,
+.settings-body > *,
 .columns > *,
 .grid-2 > * {
   min-width: 0;

@@ -9,9 +9,24 @@ import { DiskPanel } from "../components/DiskPanel";
 import { ComfyProcessPanel } from "../components/ComfyProcessPanel";
 import { api, applyTheme, thermalDefaults, type CrackStatus, type WorkflowInfo, type LlmProvider, type Settings, type Theme, type ThermalConfig } from "../lib/api";
 
+/** 設定の分類。上のタブで切り替え、中身は1列に並べる */
+export type SettingsTab = "doctor" | "connect" | "judge" | "workflow" | "storage" | "heat" | "display";
+
+const TABS: { id: SettingsTab; label: string }[] = [
+  { id: "doctor", label: "動作の確認" },
+  { id: "connect", label: "接続" },
+  { id: "judge", label: "焼成と判定" },
+  { id: "workflow", label: "ワークフローと後処理" },
+  { id: "storage", label: "保存先とデータ" },
+  { id: "heat", label: "窯の温度" },
+  { id: "display", label: "表示" },
+];
+
 interface Props {
   settings: Settings;
   onSaved: (s: Settings) => void;
+  tab: SettingsTab;
+  onTab: (t: SettingsTab) => void;
 }
 
 const THEMES: { value: Theme; label: string }[] = [
@@ -38,7 +53,7 @@ function NumberField(props: { id: string; label: string; value: number; step?: n
   );
 }
 
-export function SettingsScreen({ settings, onSaved }: Props) {
+export function SettingsScreen({ settings, onSaved, tab, onTab }: Props) {
   const [draft, setDraft] = useState<Settings>(settings);
   // 手で変えたか。変えていなければ、外で更新された設定（読み込みの完了、窯出しでの書き出し設定の保存など）に追従する
   const [dirty, setDirty] = useState(false);
@@ -148,8 +163,6 @@ export function SettingsScreen({ settings, onSaved }: Props) {
   const [modelError, setModelError] = useState<string | null>(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
-  useEffect(() => setDraft(settings), [settings]);
-
   const set = <K extends keyof Settings>(key: K, value: Settings[K]) => {
     setDraft((d) => ({ ...d, [key]: value }));
     setDirty(true);
@@ -184,6 +197,20 @@ export function SettingsScreen({ settings, onSaved }: Props) {
     }
   }
 
+  // テーマは押したらすぐ反映し、その場で保存する（「保存」を待たない）。
+  // ほかの欄の保存していない変更は巻き込まないよう、保存済みの設定にテーマだけを足して保存する
+  async function changeTheme(theme: Theme) {
+    applyTheme(theme);
+    setDraft((d) => ({ ...d, theme }));
+    const next = { ...settings, theme };
+    try {
+      await api.saveSettings(next);
+      onSaved(next);
+    } catch (e) {
+      setMessage({ ok: false, text: `テーマを保存できませんでした: ${String(e)}` });
+    }
+  }
+
   async function save() {
     try {
       await api.saveSettings(draft);
@@ -203,10 +230,16 @@ export function SettingsScreen({ settings, onSaved }: Props) {
         note="接続・判定・保存先"
         actions={
           <>
-            {message && (
+            {message ? (
               <span role="status" style={{ color: message.ok ? "var(--good)" : "var(--bad)", fontSize: 14 }}>
                 {message.text}
               </span>
+            ) : (
+              dirty && (
+                <span role="status" style={{ color: "var(--warn)", fontSize: 14 }}>
+                  保存していない変更があります
+                </span>
+              )
             )}
             <button type="button" className="btn primary flame-btn" onClick={save}>
               保存
@@ -215,471 +248,507 @@ export function SettingsScreen({ settings, onSaved }: Props) {
         }
       />
 
-      <section className="card">
-        <h2>動作の確認</h2>
-        <DoctorPanel />
-      </section>
+      <div role="tablist" aria-label="設定の分類" className="settings-tabs">
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            role="tab"
+            id={`settings-tab-${t.id}`}
+            aria-selected={tab === t.id}
+            aria-controls="settings-panel"
+            onClick={() => onTab(t.id)}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
 
-      <section className="card">
-        <h2>作業フォルダ</h2>
-        <WorkDirPanel />
-      </section>
+      <div className="settings-body" role="tabpanel" id="settings-panel" aria-labelledby={`settings-tab-${tab}`}>
+        {tab === "doctor" && (
+          <section className="card">
+            <h2>動作の確認</h2>
+            <DoctorPanel />
+          </section>
+        )}
 
-      <div className="settings-grid">
-        <section className="card">
-          <h2>ComfyUI</h2>
-          <div className="field">
-            <label htmlFor="comfy">接続先</label>
-            <input id="comfy" className="input" value={draft.comfy_url} onChange={(e) => set("comfy_url", e.target.value)} />
-          </div>
-          <p className="muted" style={{ margin: 0 }}>
-            127.0.0.1 のままにしてください。ComfyUI には認証がないため、LAN に公開しない前提です。
-          </p>
-          <PathField
-            id="comfy-dir"
-            label="インストール先（models フォルダを含むフォルダ）"
-            placeholder="例: D:\AI\ComfyUI"
-            value={draft.comfy_dir}
-            onChange={(v) => set("comfy_dir", v)}
-          />
-          <label style={{ display: "flex", gap: 10, alignItems: "center", fontSize: 14 }}>
-            <input type="checkbox" checked={draft.models_by_base} onChange={(e) => set("models_by_base", e.target.checked)} style={{ width: 20, height: 20 }} />
-            ダウンロードした素材をベースモデル別のフォルダに分ける（例: loras/Illustrious）
-          </label>
-        </section>
-
-        <section className="card">
-          <h2>ComfyUI の起動</h2>
-          <p className="muted" style={{ margin: 0 }}>
-            空のままなら、インストール先から ComfyUI を探して起動します（ポータブル版は同梱の Python で main.py を直接起動し、ブラウザは開きません）。ComfyUI Desktop（アプリ版）は、起動するものにアプリの場所を入れてください。変えたあとは「保存」してから起動してください。
-          </p>
-          <PathField
-            id="launch-cmd"
-            label="起動するもの（空なら自動）"
-            kind="file"
-            filters={[{ name: "起動できるもの", extensions: ["exe", "bat", "cmd", "ps1"] }]}
-            placeholder="例: D:\AI\ComfyUI_windows_portable\python_embeded\python.exe"
-            value={draft.launch.command}
-            onChange={(v) => set("launch", { ...draft.launch, command: v })}
-          />
-          <div className="grid-2">
-            <div className="field">
-              <label htmlFor="launch-args">追加の引数</label>
-              <input id="launch-args" className="input" placeholder="例: --lowvram" value={draft.launch.args} onChange={(e) => set("launch", { ...draft.launch, args: e.target.value })} />
-            </div>
-            <PathField
-              id="launch-dir"
-              label="起動するときのフォルダ（空なら自動）"
-              value={draft.launch.workdir}
-              onChange={(v) => set("launch", { ...draft.launch, workdir: v })}
-            />
-          </div>
-          <label style={{ display: "flex", gap: 10, alignItems: "center", fontSize: 14 }}>
-            <input type="checkbox" checked={draft.launch.auto_start} onChange={(e) => set("launch", { ...draft.launch, auto_start: e.target.checked })} style={{ width: 20, height: 20 }} />
-            Kiln の起動時に ComfyUI も起動する（すでに動いていれば何もしない）
-          </label>
-          <label style={{ display: "flex", gap: 10, alignItems: "center", fontSize: 14 }}>
-            <input type="checkbox" checked={draft.launch.stop_on_exit} onChange={(e) => set("launch", { ...draft.launch, stop_on_exit: e.target.checked })} style={{ width: 20, height: 20 }} />
-            Kiln を閉じるとき、Kiln から起動した ComfyUI を止める
-          </label>
-          <ComfyProcessPanel />
-        </section>
-
-        <section className="card">
-          <h2>Civitai</h2>
-          <div className="field">
-            <label htmlFor="token">API トークン（ダウンロードに必要）</label>
-            <div style={{ display: "flex", gap: 8 }}>
-              <input
-                id="token"
-                className="input"
-                type="password"
-                autoComplete="off"
-                style={{ flex: 1 }}
-                placeholder={hasToken ? "保存済み（変更する場合のみ入力）" : "civitai.com のアカウント設定で発行したトークン"}
-                value={tokenInput}
-                onChange={(e) => setTokenInput(e.target.value)}
+        {tab === "connect" && (
+          <>
+            <section className="card">
+              <h2>ComfyUI</h2>
+              <div className="field">
+                <label htmlFor="comfy">接続先</label>
+                <input id="comfy" className="input" value={draft.comfy_url} onChange={(e) => set("comfy_url", e.target.value)} />
+              </div>
+              <p className="muted" style={{ margin: 0 }}>
+                127.0.0.1 のままにしてください。ComfyUI には認証がないため、LAN に公開しない前提です。
+              </p>
+              <PathField
+                id="comfy-dir"
+                label="インストール先（models フォルダを含むフォルダ）"
+                placeholder="例: D:\AI\ComfyUI"
+                value={draft.comfy_dir}
+                onChange={(v) => set("comfy_dir", v)}
               />
-              <button type="button" className="btn" onClick={saveToken} disabled={!tokenInput.trim()}>
-                保存
-              </button>
-              {hasToken && (
-                <button type="button" className="btn" onClick={clearToken}>
-                  削除
-                </button>
-              )}
-            </div>
-            <span className="muted">
-              {hasToken === null ? "" : hasToken ? "保存済み。" : "未登録。"}
-              トークンは Windows の資格情報マネージャーに保存し、設定ファイルには書きません。
-              {tokenMessage && ` ${tokenMessage}`}
-            </span>
-          </div>
-          <label style={{ display: "flex", gap: 10, alignItems: "flex-start", fontSize: 14 }}>
-            <input type="checkbox" checked={draft.allow_pickle} onChange={(e) => set("allow_pickle", e.target.checked)} style={{ width: 20, height: 20 }} />
-            .safetensors 以外（.ckpt / .pt）のダウンロードも許可する（任意のコードを実行される恐れがあるため非推奨）
-          </label>
-        </section>
+              <label style={{ display: "flex", gap: 10, alignItems: "center", fontSize: 14 }}>
+                <input type="checkbox" checked={draft.models_by_base} onChange={(e) => set("models_by_base", e.target.checked)} style={{ width: 20, height: 20 }} />
+                ダウンロードした素材をベースモデル別のフォルダに分ける（例: loras/Illustrious）
+              </label>
+            </section>
 
-        <section className="card">
-          <h2>ローカル LLM</h2>
-          <div className="grid-2">
-            <div className="field">
-              <label htmlFor="provider">種類</label>
-              <select id="provider" className="select" value={draft.llm.provider} onChange={(e) => setLlm({ provider: e.target.value as LlmProvider })}>
-                <option value="ollama">Ollama</option>
-                <option value="open_ai_compatible">LM Studio など（OpenAI 互換）</option>
-              </select>
-            </div>
-            <div className="field">
-              <label htmlFor="llm-url">接続先</label>
-              <input id="llm-url" className="input" value={draft.llm.base_url} onChange={(e) => setLlm({ base_url: e.target.value })} />
-            </div>
-          </div>
-          <div className="field">
-            <label htmlFor="llm-model">モデル</label>
-            <div style={{ display: "flex", gap: 8 }}>
-              {models.length > 0 ? (
-                <select id="llm-model" className="select" style={{ flex: 1 }} value={draft.llm.model} onChange={(e) => setLlm({ model: e.target.value })}>
-                  {models.map((m) => (
-                    <option key={m} value={m}>
-                      {m}
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <input id="llm-model" className="input" style={{ flex: 1 }} value={draft.llm.model} placeholder="例: qwen3:8b" onChange={(e) => setLlm({ model: e.target.value })} />
-              )}
-              <button type="button" className="btn" onClick={loadModels}>
-                一覧を取得
-              </button>
-            </div>
-            {modelError && <span style={{ color: "var(--bad)", fontSize: 13 }}>{modelError}</span>}
-          </div>
-          <label style={{ display: "flex", gap: 10, alignItems: "flex-start", fontSize: 14 }}>
-            <input type="checkbox" checked={draft.llm.unload_after} onChange={(e) => setLlm({ unload_after: e.target.checked })} style={{ width: 20, height: 20 }} />
-            応答後すぐにモデルを VRAM から降ろす（画像生成に VRAM を譲る。Ollama のみ）
-          </label>
-          <div className="field">
-            <label htmlFor="vision-model">画像レビューに使うモデル（画像を読めるもの。空なら使わない）</label>
-            <input
-              id="vision-model"
-              className="input"
-              list="llm-model-list"
-              placeholder="例: qwen2.5vl:7b、gemma3:12b"
-              value={draft.vision_model}
-              onChange={(e) => set("vision_model", e.target.value)}
-            />
-            <datalist id="llm-model-list">
-              {models.map((m) => (
-                <option key={m} value={m} />
-              ))}
-            </datalist>
-          </div>
-          <span className="muted">窯出しの「LLM に見てもらう」で使います。接続先は上と同じです。</span>
-        </section>
+            <section className="card">
+              <h2>ComfyUI の起動</h2>
+              <p className="muted" style={{ margin: 0 }}>
+                空のままなら、インストール先から ComfyUI を探して起動します（ポータブル版は同梱の Python で main.py を直接起動し、ブラウザは開きません）。ComfyUI Desktop（アプリ版）は、起動するものにアプリの場所を入れてください。変えたあとは「保存」してから起動してください。
+              </p>
+              <PathField
+                id="launch-cmd"
+                label="起動するもの（空なら自動）"
+                kind="file"
+                filters={[{ name: "起動できるもの", extensions: ["exe", "bat", "cmd", "ps1"] }]}
+                placeholder="例: D:\AI\ComfyUI_windows_portable\python_embeded\python.exe"
+                value={draft.launch.command}
+                onChange={(v) => set("launch", { ...draft.launch, command: v })}
+              />
+              <PathField
+                id="launch-dir"
+                label="起動するときのフォルダ（空なら自動）"
+                value={draft.launch.workdir}
+                onChange={(v) => set("launch", { ...draft.launch, workdir: v })}
+              />
+              <div className="field">
+                <label htmlFor="launch-args">追加の引数</label>
+                <input id="launch-args" className="input" placeholder="例: --lowvram" value={draft.launch.args} onChange={(e) => set("launch", { ...draft.launch, args: e.target.value })} />
+              </div>
+              <label style={{ display: "flex", gap: 10, alignItems: "center", fontSize: 14 }}>
+                <input type="checkbox" checked={draft.launch.auto_start} onChange={(e) => set("launch", { ...draft.launch, auto_start: e.target.checked })} style={{ width: 20, height: 20 }} />
+                Kiln の起動時に ComfyUI も起動する（すでに動いていれば何もしない）
+              </label>
+              <label style={{ display: "flex", gap: 10, alignItems: "center", fontSize: 14 }}>
+                <input type="checkbox" checked={draft.launch.stop_on_exit} onChange={(e) => set("launch", { ...draft.launch, stop_on_exit: e.target.checked })} style={{ width: 20, height: 20 }} />
+                Kiln を閉じるとき、Kiln から起動した ComfyUI を止める
+              </label>
+              <ComfyProcessPanel />
+            </section>
 
-        <section className="card">
-          <h2>焼成の既定値と品質ゲート</h2>
-          <div className="grid-2">
-            <NumberField id="target" label="焼き上がりの枚数" value={draft.default_target} min={1} onChange={(v) => set("default_target", v)} />
-            <NumberField id="factor" label="試行の上限（目標の何倍か）" value={draft.attempts_factor} min={1} onChange={(v) => set("attempts_factor", v)} />
-            <NumberField
-              id="match"
-              label="タグ一致率の基準（%）"
-              value={Math.round(draft.gate.min_match_rate * 100)}
-              min={0}
-              max={100}
-              onChange={(v) => setGate({ min_match_rate: v / 100 })}
-            />
-            <NumberField id="broken" label="破綻スコアの上限（0〜1）" value={draft.gate.max_broken_score} step={0.05} min={0} max={1} onChange={(v) => setGate({ max_broken_score: v })} />
-          </div>
-          <p className="muted" style={{ margin: 0 }}>
-            焼成画面の「標準」はこの値を使い、「厳しめ」「ゆるめ」はここから一定量ずらします。破綻スコアは、破綻判定が入ってから効きます。
-          </p>
-          <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-            <button type="button" className="btn" onClick={exportTraining}>
-              判定の記録を書き出す（CSV）
-            </button>
-            <span className="muted">窯出しで直した判定は、破綻判定を学習させるデータになります。</span>
-          </div>
-          {exported && <span className="muted" style={{ overflowWrap: "anywhere" }}>{exported}</span>}
-        </section>
+            <section className="card">
+              <h2>Civitai</h2>
+              <div className="field">
+                <label htmlFor="token">API トークン（ダウンロードに必要）</label>
+                <div style={{ display: "flex", gap: 8 }}>
+                  <input
+                    id="token"
+                    className="input"
+                    type="password"
+                    autoComplete="off"
+                    style={{ flex: 1 }}
+                    placeholder={hasToken ? "保存済み（変更する場合のみ入力）" : "civitai.com のアカウント設定で発行したトークン"}
+                    value={tokenInput}
+                    onChange={(e) => setTokenInput(e.target.value)}
+                  />
+                  <button type="button" className="btn" onClick={saveToken} disabled={!tokenInput.trim()}>
+                    保存
+                  </button>
+                  {hasToken && (
+                    <button type="button" className="btn" onClick={clearToken}>
+                      削除
+                    </button>
+                  )}
+                </div>
+                <span className="muted">
+                  {hasToken === null ? "" : hasToken ? "保存済み。" : "未登録。"}
+                  トークンは Windows の資格情報マネージャーに保存し、設定ファイルには書きません。
+                  {tokenMessage && ` ${tokenMessage}`}
+                </span>
+              </div>
+              <label style={{ display: "flex", gap: 10, alignItems: "flex-start", fontSize: 14 }}>
+                <input type="checkbox" checked={draft.allow_pickle} onChange={(e) => set("allow_pickle", e.target.checked)} style={{ width: 20, height: 20 }} />
+                .safetensors 以外（.ckpt / .pt）のダウンロードも許可する（任意のコードを実行される恐れがあるため非推奨）
+              </label>
+            </section>
 
-        <section className="card">
-          <h2>タグ判定（素焼きの判定）</h2>
-          <label style={{ display: "flex", gap: 10, alignItems: "center", fontSize: 14 }}>
-            <input type="checkbox" checked={draft.tagger.enabled} onChange={(e) => setTagger({ enabled: e.target.checked })} style={{ width: 20, height: 20 }} />
-            焼くたびにタグを推定し、指示との一致率を判定する
-          </label>
-          <div className="field">
-            <label htmlFor="tagger-model">タガーのモデル</label>
-            <div style={{ display: "flex", gap: 8 }}>
-              {taggerModels && taggerModels.length > 0 ? (
-                <select id="tagger-model" className="select" style={{ flex: 1 }} value={draft.tagger.model} onChange={(e) => setTagger({ model: e.target.value })}>
-                  <option value="">自動で選ぶ（v3 系を優先）</option>
-                  {taggerModels.map((m) => (
-                    <option key={m} value={m}>
-                      {m}
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <input id="tagger-model" className="input" style={{ flex: 1 }} value={draft.tagger.model} placeholder="空なら自動で選ぶ" onChange={(e) => setTagger({ model: e.target.value })} />
-              )}
-              <button type="button" className="btn" onClick={loadTaggerModels}>
-                一覧を取得
-              </button>
-            </div>
-            {taggerModels && taggerModels.length === 0 && (
-              <span style={{ color: "var(--warn)", fontSize: 13 }}>
-                ComfyUI に WD14 Tagger ノード（ComfyUI-WD14-Tagger）が入っていません。ComfyUI Manager から追加してください。
-              </span>
-            )}
-            {taggerError && <span style={{ color: "var(--bad)", fontSize: 13 }}>{taggerError}</span>}
-          </div>
-          <div className="grid-2">
-            <NumberField id="tag-th" label="タグとみなす確信度（0〜1）" value={draft.tagger.threshold} step={0.05} min={0} max={1} onChange={(v) => setTagger({ threshold: v })} />
-            <NumberField
-              id="tag-ch"
-              label="キャラクター名の確信度（0〜1）"
-              value={draft.tagger.character_threshold}
-              step={0.05}
-              min={0}
-              max={1}
-              onChange={(v) => setTagger({ character_threshold: v })}
-            />
-          </div>
-          <p className="muted" style={{ margin: 0 }}>
-            タガーは画風・光・構図の語（cinematic lighting など）をほとんど推定しないため、そうした語が多い本文では一致率が低めに出ます。棄却が多すぎるときは基準を下げてください。
-          </p>
-        </section>
-
-        <section className="card">
-          <h2>ひび割れ（破綻）の判定</h2>
-          <div className="field">
-            <label htmlFor="defects">これらのタグが推定されたら、ひび割れにする（カンマ区切り）</label>
-            <textarea
-              id="defects"
-              className="textarea"
-              rows={3}
-              value={draft.defect_tags.join(", ")}
-              onChange={(e) => set("defect_tags", e.target.value.split(",").map((t) => t.trim()).filter(Boolean))}
-            />
-          </div>
-          <label style={{ display: "flex", gap: 10, alignItems: "center", fontSize: 14 }}>
-            <input type="checkbox" checked={draft.use_crack_model} onChange={(e) => set("use_crack_model", e.target.checked)} style={{ width: 20, height: 20 }} />
-            学習した破綻スコアを判定に使う
-          </label>
-          <p className="muted" style={{ margin: 0 }}>
-            破綻スコアは、窯出しで付けた最終判定（焼き上がり / ひび割れ）と推定タグから学習します。
-            {crack &&
-              ` 今使えるデータ: 焼き上がり ${crack.availableFired}件・ひび割れ ${crack.availableCracked}件（それぞれ ${crack.minPerClass}件以上で学習できます）。` +
-                (crack.trainedOn > 0 ? ` 学習済み: ${crack.trainedOn}件、正解率 ${Math.round(crack.holdoutAccuracy * 100)}%（検証 ${crack.holdoutSize}件）。` : " まだ学習していません。")}
-          </p>
-          <div>
-            <button type="button" className="btn" onClick={train}>
-              破綻スコアを学習する
-            </button>
-          </div>
-          {trainResult && <span className="muted">{trainResult}</span>}
-          <p className="muted" style={{ margin: 0 }}>
-            タグを見て判定するため、指の本数のような細かな破綻は見逃すことがあります。棄却された画像は窯出しで確認し、誤りは直してください。直すほど精度が上がります。
-          </p>
-        </section>
-
-        <section className="card">
-          <h2>ネガティブのプリセット</h2>
-          <p className="muted" style={{ margin: 0 }}>
-            焼成画面で選ぶと、ベースモデルの既定のネガティブに足します。本文に入っているタグは、矛盾しないよう自動で外します。
-          </p>
-          {draft.negative_presets.map((p, i) => (
-            <div key={i} style={{ display: "grid", gap: 6, borderTop: i ? "1px solid var(--line)" : undefined, paddingTop: i ? 10 : 0 }}>
-              <div style={{ display: "flex", gap: 8 }}>
-                <label htmlFor={`np-name-${i}`} className="visually-hidden">
-                  プリセットの名前
-                </label>
+            <section className="card">
+              <h2>ローカル LLM</h2>
+              <div className="grid-2">
+                <div className="field">
+                  <label htmlFor="provider">種類</label>
+                  <select id="provider" className="select" value={draft.llm.provider} onChange={(e) => setLlm({ provider: e.target.value as LlmProvider })}>
+                    <option value="ollama">Ollama</option>
+                    <option value="open_ai_compatible">LM Studio など（OpenAI 互換）</option>
+                  </select>
+                </div>
+                <div className="field">
+                  <label htmlFor="llm-url">接続先</label>
+                  <input id="llm-url" className="input" value={draft.llm.base_url} onChange={(e) => setLlm({ base_url: e.target.value })} />
+                </div>
+              </div>
+              <div className="field">
+                <label htmlFor="llm-model">モデル</label>
+                <div style={{ display: "flex", gap: 8 }}>
+                  {models.length > 0 ? (
+                    <select id="llm-model" className="select" style={{ flex: 1 }} value={draft.llm.model} onChange={(e) => setLlm({ model: e.target.value })}>
+                      {models.map((m) => (
+                        <option key={m} value={m}>
+                          {m}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input id="llm-model" className="input" style={{ flex: 1 }} value={draft.llm.model} placeholder="例: qwen3:8b" onChange={(e) => setLlm({ model: e.target.value })} />
+                  )}
+                  <button type="button" className="btn" onClick={loadModels}>
+                    一覧を取得
+                  </button>
+                </div>
+                {modelError && <span style={{ color: "var(--bad)", fontSize: 13 }}>{modelError}</span>}
+              </div>
+              <label style={{ display: "flex", gap: 10, alignItems: "flex-start", fontSize: 14 }}>
+                <input type="checkbox" checked={draft.llm.unload_after} onChange={(e) => setLlm({ unload_after: e.target.checked })} style={{ width: 20, height: 20 }} />
+                応答後すぐにモデルを VRAM から降ろす（画像生成に VRAM を譲る。Ollama のみ）
+              </label>
+              <div className="field">
+                <label htmlFor="vision-model">画像レビューに使うモデル（画像を読めるもの。空なら使わない）</label>
                 <input
-                  id={`np-name-${i}`}
+                  id="vision-model"
                   className="input"
-                  value={p.name}
-                  onChange={(e) => set("negative_presets", draft.negative_presets.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))}
+                  list="llm-model-list"
+                  placeholder="例: qwen2.5vl:7b、gemma3:12b"
+                  value={draft.vision_model}
+                  onChange={(e) => set("vision_model", e.target.value)}
                 />
-                <button type="button" className="btn" onClick={() => set("negative_presets", draft.negative_presets.filter((_, j) => j !== i))}>
-                  消す
+                <datalist id="llm-model-list">
+                  {models.map((m) => (
+                    <option key={m} value={m} />
+                  ))}
+                </datalist>
+              </div>
+              <span className="muted">窯出しの「LLM に見てもらう」で使います。接続先は上と同じです。</span>
+            </section>
+          </>
+        )}
+
+        {tab === "judge" && (
+          <>
+            <section className="card">
+              <h2>焼成の既定値と品質ゲート</h2>
+              <div className="grid-2">
+                <NumberField id="target" label="焼き上がりの枚数" value={draft.default_target} min={1} onChange={(v) => set("default_target", v)} />
+                <NumberField id="factor" label="試行の上限（目標の何倍か）" value={draft.attempts_factor} min={1} onChange={(v) => set("attempts_factor", v)} />
+                <NumberField
+                  id="match"
+                  label="タグ一致率の基準（%）"
+                  value={Math.round(draft.gate.min_match_rate * 100)}
+                  min={0}
+                  max={100}
+                  onChange={(v) => setGate({ min_match_rate: v / 100 })}
+                />
+                <NumberField id="broken" label="破綻スコアの上限（0〜1）" value={draft.gate.max_broken_score} step={0.05} min={0} max={1} onChange={(v) => setGate({ max_broken_score: v })} />
+              </div>
+              <p className="muted" style={{ margin: 0 }}>
+                焼成画面の「標準」はこの値を使い、「厳しめ」「ゆるめ」はここから一定量ずらします。破綻スコアは、破綻判定が入ってから効きます。
+              </p>
+              <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+                <button type="button" className="btn" onClick={exportTraining}>
+                  判定の記録を書き出す（CSV）
+                </button>
+                <span className="muted">窯出しで直した判定は、破綻判定を学習させるデータになります。</span>
+              </div>
+              {exported && <span className="muted" style={{ overflowWrap: "anywhere" }}>{exported}</span>}
+            </section>
+
+            <section className="card">
+              <h2>タグ判定（素焼きの判定）</h2>
+              <label style={{ display: "flex", gap: 10, alignItems: "center", fontSize: 14 }}>
+                <input type="checkbox" checked={draft.tagger.enabled} onChange={(e) => setTagger({ enabled: e.target.checked })} style={{ width: 20, height: 20 }} />
+                焼くたびにタグを推定し、指示との一致率を判定する
+              </label>
+              <div className="field">
+                <label htmlFor="tagger-model">タガーのモデル</label>
+                <div style={{ display: "flex", gap: 8 }}>
+                  {taggerModels && taggerModels.length > 0 ? (
+                    <select id="tagger-model" className="select" style={{ flex: 1 }} value={draft.tagger.model} onChange={(e) => setTagger({ model: e.target.value })}>
+                      <option value="">自動で選ぶ（v3 系を優先）</option>
+                      {taggerModels.map((m) => (
+                        <option key={m} value={m}>
+                          {m}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input id="tagger-model" className="input" style={{ flex: 1 }} value={draft.tagger.model} placeholder="空なら自動で選ぶ" onChange={(e) => setTagger({ model: e.target.value })} />
+                  )}
+                  <button type="button" className="btn" onClick={loadTaggerModels}>
+                    一覧を取得
+                  </button>
+                </div>
+                {taggerModels && taggerModels.length === 0 && (
+                  <span style={{ color: "var(--warn)", fontSize: 13 }}>
+                    ComfyUI に WD14 Tagger ノード（ComfyUI-WD14-Tagger）が入っていません。ComfyUI Manager から追加してください。
+                  </span>
+                )}
+                {taggerError && <span style={{ color: "var(--bad)", fontSize: 13 }}>{taggerError}</span>}
+              </div>
+              <div className="grid-2">
+                <NumberField id="tag-th" label="タグとみなす確信度（0〜1）" value={draft.tagger.threshold} step={0.05} min={0} max={1} onChange={(v) => setTagger({ threshold: v })} />
+                <NumberField
+                  id="tag-ch"
+                  label="キャラクター名の確信度（0〜1）"
+                  value={draft.tagger.character_threshold}
+                  step={0.05}
+                  min={0}
+                  max={1}
+                  onChange={(v) => setTagger({ character_threshold: v })}
+                />
+              </div>
+              <p className="muted" style={{ margin: 0 }}>
+                タガーは画風・光・構図の語（cinematic lighting など）をほとんど推定しないため、そうした語が多い本文では一致率が低めに出ます。棄却が多すぎるときは基準を下げてください。
+              </p>
+            </section>
+
+            <section className="card">
+              <h2>ひび割れ（破綻）の判定</h2>
+              <div className="field">
+                <label htmlFor="defects">これらのタグが推定されたら、ひび割れにする（カンマ区切り）</label>
+                <textarea
+                  id="defects"
+                  className="textarea"
+                  rows={3}
+                  value={draft.defect_tags.join(", ")}
+                  onChange={(e) => set("defect_tags", e.target.value.split(",").map((t) => t.trim()).filter(Boolean))}
+                />
+              </div>
+              <label style={{ display: "flex", gap: 10, alignItems: "center", fontSize: 14 }}>
+                <input type="checkbox" checked={draft.use_crack_model} onChange={(e) => set("use_crack_model", e.target.checked)} style={{ width: 20, height: 20 }} />
+                学習した破綻スコアを判定に使う
+              </label>
+              <p className="muted" style={{ margin: 0 }}>
+                破綻スコアは、窯出しで付けた最終判定（焼き上がり / ひび割れ）と推定タグから学習します。
+                {crack &&
+                  ` 今使えるデータ: 焼き上がり ${crack.availableFired}件・ひび割れ ${crack.availableCracked}件（それぞれ ${crack.minPerClass}件以上で学習できます）。` +
+                    (crack.trainedOn > 0 ? ` 学習済み: ${crack.trainedOn}件、正解率 ${Math.round(crack.holdoutAccuracy * 100)}%（検証 ${crack.holdoutSize}件）。` : " まだ学習していません。")}
+              </p>
+              <div>
+                <button type="button" className="btn" onClick={train}>
+                  破綻スコアを学習する
                 </button>
               </div>
-              <label htmlFor={`np-tags-${i}`} className="visually-hidden">
-                タグ
-              </label>
-              <textarea
-                id={`np-tags-${i}`}
-                className="textarea"
-                rows={2}
-                value={p.tags}
-                onChange={(e) => set("negative_presets", draft.negative_presets.map((x, j) => (j === i ? { ...x, tags: e.target.value } : x)))}
-              />
-            </div>
-          ))}
-          <div>
-            <button type="button" className="btn" onClick={() => set("negative_presets", [...draft.negative_presets, { name: "新しいプリセット", tags: "" }])}>
-              プリセットを足す
-            </button>
-          </div>
-        </section>
+              {trainResult && <span className="muted">{trainResult}</span>}
+              <p className="muted" style={{ margin: 0 }}>
+                タグを見て判定するため、指の本数のような細かな破綻は見逃すことがあります。棄却された画像は窯出しで確認し、誤りは直してください。直すほど精度が上がります。
+              </p>
+            </section>
 
-        <section className="card">
-          <h2>ワークフロー</h2>
-          <p className="muted" style={{ margin: 0 }}>
-            ComfyUI で組んだワークフローを、メニューの「Export (API)」で JSON に保存して読み込みます。本文・シード・ステップ数などは、Kiln
-            が見つけたノード（KSampler・CLIPTextEncode・EmptyLatentImage・CheckpointLoaderSimple・SaveImage）に差し込みます。
-          </p>
-          <div className="field">
-            <label htmlFor="wf-file">JSON ファイル</label>
-            <input id="wf-file" type="file" accept=".json,application/json" onChange={(e) => onWorkflowFile(e.target.files?.[0])} />
-          </div>
-          <div className="field">
-            <label htmlFor="wf-name">名前</label>
-            <input id="wf-name" className="input" placeholder="例: 高解像度補助つき" value={wfName} onChange={(e) => setWfName(e.target.value)} />
-          </div>
-          <div>
-            <button type="button" className="btn primary" onClick={importWorkflow} disabled={!wfName.trim() || !wfJson.trim()}>
-              読み込む
-            </button>
-          </div>
-          {wfMessage && <span className="muted">{wfMessage}</span>}
-          {workflows.length > 0 && (
-            <ul style={{ margin: 0, paddingLeft: 0, listStyle: "none", display: "grid", gap: 8 }}>
-              {workflows.map((w) => (
-                <li key={w.id} style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "flex-start" }}>
-                  <div style={{ display: "grid", gap: 2 }}>
-                    <strong style={{ fontSize: 14 }}>{w.name}</strong>
-                    {w.error && <span className="error" style={{ margin: 0 }}>{w.error}</span>}
-                    {w.notes.map((n) => (
-                      <span key={n} className="muted" style={{ fontSize: 13 }}>
-                        {n}
-                      </span>
-                    ))}
+            <section className="card">
+              <h2>ネガティブのプリセット</h2>
+              <p className="muted" style={{ margin: 0 }}>
+                焼成画面で選ぶと、ベースモデルの既定のネガティブに足します。本文に入っているタグは、矛盾しないよう自動で外します。
+              </p>
+              {draft.negative_presets.map((p, i) => (
+                <div key={i} style={{ display: "grid", gap: 6, borderTop: i ? "1px solid var(--line)" : undefined, paddingTop: i ? 10 : 0 }}>
+                  <div style={{ display: "flex", gap: 8 }}>
+                    <label htmlFor={`np-name-${i}`} className="visually-hidden">
+                      プリセットの名前
+                    </label>
+                    <input
+                      id={`np-name-${i}`}
+                      className="input"
+                      value={p.name}
+                      onChange={(e) => set("negative_presets", draft.negative_presets.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))}
+                    />
+                    <button type="button" className="btn" onClick={() => set("negative_presets", draft.negative_presets.filter((_, j) => j !== i))}>
+                      消す
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    className="btn"
-                    onClick={() =>
-                      api
-                        .deleteWorkflow(w.id)
-                        .then(() => api.listWorkflows().then(setWorkflows))
-                        .catch((e) => setWfMessage(String(e)))
-                    }
-                  >
-                    消す
-                  </button>
-                </li>
+                  <label htmlFor={`np-tags-${i}`} className="visually-hidden">
+                    タグ
+                  </label>
+                  <textarea
+                    id={`np-tags-${i}`}
+                    className="textarea"
+                    rows={2}
+                    value={p.tags}
+                    onChange={(e) => set("negative_presets", draft.negative_presets.map((x, j) => (j === i ? { ...x, tags: e.target.value } : x)))}
+                  />
+                </div>
               ))}
-            </ul>
-          )}
-        </section>
+              <div>
+                <button type="button" className="btn" onClick={() => set("negative_presets", [...draft.negative_presets, { name: "新しいプリセット", tags: "" }])}>
+                  プリセットを足す
+                </button>
+              </div>
+            </section>
+          </>
+        )}
 
-        <section className="card">
-          <h2>後処理（アップスケール・書き出し）</h2>
-          <div className="field">
-            <label htmlFor="up-model">アップスケールモデル</label>
-            {upscaleModels && upscaleModels.length > 0 ? (
-              <select id="up-model" className="select" value={draft.upscale_model} onChange={(e) => set("upscale_model", e.target.value)}>
-                <option value="">一覧の先頭を使う</option>
-                {upscaleModels.map((m) => (
-                  <option key={m} value={m}>
-                    {m}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <input id="up-model" className="input" placeholder="例: 4x-UltraSharp.pth" value={draft.upscale_model} onChange={(e) => set("upscale_model", e.target.value)} />
+        {tab === "workflow" && (
+          <>
+            <section className="card">
+              <h2>ワークフロー</h2>
+              <p className="muted" style={{ margin: 0 }}>
+                ComfyUI で組んだワークフローを、メニューの「Export (API)」で JSON に保存して読み込みます。本文・シード・ステップ数などは、Kiln
+                が見つけたノード（KSampler・CLIPTextEncode・EmptyLatentImage・CheckpointLoaderSimple・SaveImage）に差し込みます。
+              </p>
+              <div className="field">
+                <label htmlFor="wf-file">JSON ファイル</label>
+                <input id="wf-file" type="file" accept=".json,application/json" onChange={(e) => onWorkflowFile(e.target.files?.[0])} />
+              </div>
+              <div className="field">
+                <label htmlFor="wf-name">名前</label>
+                <input id="wf-name" className="input" placeholder="例: 高解像度補助つき" value={wfName} onChange={(e) => setWfName(e.target.value)} />
+              </div>
+              <div>
+                <button type="button" className="btn primary" onClick={importWorkflow} disabled={!wfName.trim() || !wfJson.trim()}>
+                  読み込む
+                </button>
+              </div>
+              {wfMessage && <span className="muted">{wfMessage}</span>}
+              {workflows.length > 0 && (
+                <ul style={{ margin: 0, paddingLeft: 0, listStyle: "none", display: "grid", gap: 8 }}>
+                  {workflows.map((w) => (
+                    <li key={w.id} style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "flex-start" }}>
+                      <div style={{ display: "grid", gap: 2 }}>
+                        <strong style={{ fontSize: 14 }}>{w.name}</strong>
+                        {w.error && <span className="error" style={{ margin: 0 }}>{w.error}</span>}
+                        {w.notes.map((n) => (
+                          <span key={n} className="muted" style={{ fontSize: 13 }}>
+                            {n}
+                          </span>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() =>
+                          api
+                            .deleteWorkflow(w.id)
+                            .then(() => api.listWorkflows().then(setWorkflows))
+                            .catch((e) => setWfMessage(String(e)))
+                        }
+                      >
+                        消す
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+
+            <section className="card">
+              <h2>後処理（アップスケール・書き出し）</h2>
+              <div className="field">
+                <label htmlFor="up-model">アップスケールモデル</label>
+                {upscaleModels && upscaleModels.length > 0 ? (
+                  <select id="up-model" className="select" value={draft.upscale_model} onChange={(e) => set("upscale_model", e.target.value)}>
+                    <option value="">一覧の先頭を使う</option>
+                    {upscaleModels.map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input id="up-model" className="input" placeholder="例: 4x-UltraSharp.pth" value={draft.upscale_model} onChange={(e) => set("upscale_model", e.target.value)} />
+                )}
+              </div>
+              {upscaleModels !== null && upscaleModels.length === 0 && (
+                <p className="muted" style={{ margin: 0 }}>
+                  ComfyUI の models/upscale_models にモデルがありません。素材画面で「アップスケーラー」を探して入れられます。
+                </p>
+              )}
+              <NumberField id="up-factor" label="倍率（元の大きさ基準。1〜8）" value={draft.upscale_factor} step={0.5} min={1} max={8} onChange={(v) => set("upscale_factor", v)} />
+              <span className="muted">4 倍のモデルで 2 倍にしたいときは、拡大したあとに縮めてそろえます。生成情報は元の画像のものを引き継ぎます。</span>
+              <PathField
+                id="ex-dir"
+                label="書き出し先のフォルダ（空なら作業フォルダの exports）"
+                placeholder={defaultExportDir}
+                value={draft.export_dir}
+                onChange={(v) => set("export_dir", v)}
+              />
+              <span className="muted">形式や大きさは、窯出しの「まとめて書き出す」で選びます。</span>
+            </section>
+          </>
+        )}
+
+        {tab === "storage" && (
+          <>
+            <section className="card">
+              <h2>作業フォルダ</h2>
+              <WorkDirPanel />
+            </section>
+
+            <section className="card">
+              <h2>バックアップと復元</h2>
+              <PathField
+                id="backup-dir"
+                label="置き場のフォルダ（空なら作業フォルダの backups）"
+                placeholder="例: D:\Backup\Kiln"
+                value={draft.backup_dir}
+                onChange={(v) => set("backup_dir", v)}
+              />
+              <BackupPanel
+                onRestored={() =>
+                  api
+                    .getSettings()
+                    .then((s) => {
+                      setDraft(s);
+                      onSaved(s);
+                      applyTheme(s.theme);
+                    })
+                    .catch(() => {})
+                }
+              />
+            </section>
+
+            <section className="card">
+              <h2>ディスク</h2>
+              <DiskPanel />
+            </section>
+          </>
+        )}
+
+        {tab === "heat" && (
+          <section className="card">
+            <h2>窯の温度（°C）</h2>
+            <label style={{ display: "flex", gap: 10, alignItems: "center", fontSize: 14 }}>
+              <input type="checkbox" checked={draft.thermal === null} onChange={(e) => set("thermal", e.target.checked ? null : thermalDefaults(null))} style={{ width: 20, height: 20 }} />
+              GPU の減速温度から自動で決める（おすすめ）
+            </label>
+            {draft.thermal && (
+              <div className="grid-2">
+                <NumberField id="warn" label="警告（通知のみ）" value={thermal.warn_c} onChange={(v) => setThermal({ warn_c: v })} />
+                <NumberField id="pause" label="一時停止" value={thermal.pause_c} onChange={(v) => setThermal({ pause_c: v })} />
+                <NumberField id="resume" label="再開（この温度以下）" value={thermal.resume_c} onChange={(v) => setThermal({ resume_c: v })} />
+                <NumberField id="cool" label="再開までの冷却時間（秒）" value={thermal.cooldown_secs} min={0} onChange={(v) => setThermal({ cooldown_secs: v })} />
+                <NumberField id="kill" label="緊急停止（実行中も中断）" value={thermal.emergency_c} onChange={(v) => setThermal({ emergency_c: v })} />
+              </div>
             )}
-          </div>
-          {upscaleModels !== null && upscaleModels.length === 0 && (
             <p className="muted" style={{ margin: 0 }}>
-              ComfyUI の models/upscale_models にモデルがありません。素材画面で「アップスケーラー」を探して入れられます。
+              再開 ＜ 警告 ≦ 一時停止 ＜ 緊急停止 の順にしてください。停止と再開に差があるほど、止まったり動いたりを繰り返しにくくなります。
             </p>
-          )}
-          <NumberField id="up-factor" label="倍率（元の大きさ基準。1〜8）" value={draft.upscale_factor} step={0.5} min={1} max={8} onChange={(v) => set("upscale_factor", v)} />
-          <span className="muted">4 倍のモデルで 2 倍にしたいときは、拡大したあとに縮めてそろえます。生成情報は元の画像のものを引き継ぎます。</span>
-          <PathField
-            id="ex-dir"
-            label="書き出し先のフォルダ（空なら作業フォルダの exports）"
-            placeholder={defaultExportDir}
-            value={draft.export_dir}
-            onChange={(v) => set("export_dir", v)}
-          />
-          <span className="muted">形式や大きさは、窯出しの「まとめて書き出す」で選びます。</span>
-        </section>
-
-        <section className="card">
-          <h2>ディスク</h2>
-          <DiskPanel />
-        </section>
-
-        <section className="card">
-          <h2>バックアップと復元</h2>
-          <PathField
-            id="backup-dir"
-            label="置き場のフォルダ（空なら作業フォルダの backups）"
-            placeholder="例: D:\Backup\Kiln"
-            value={draft.backup_dir}
-            onChange={(v) => set("backup_dir", v)}
-          />
-          <BackupPanel
-            onRestored={() =>
-              api
-                .getSettings()
-                .then((s) => {
-                  setDraft(s);
-                  onSaved(s);
-                  applyTheme(s.theme);
-                })
-                .catch(() => {})
-            }
-          />
-        </section>
-
-        <section className="card">
-          <h2>窯の温度（°C）</h2>
-          <label style={{ display: "flex", gap: 10, alignItems: "center", fontSize: 14 }}>
-            <input type="checkbox" checked={draft.thermal === null} onChange={(e) => set("thermal", e.target.checked ? null : thermalDefaults(null))} style={{ width: 20, height: 20 }} />
-            GPU の減速温度から自動で決める（おすすめ）
-          </label>
-          {draft.thermal && (
+            <h3 style={{ margin: "8px 0 0", fontSize: 14 }}>温度を読めないときの休憩</h3>
+            <p className="muted" style={{ margin: 0 }}>
+              NVIDIA 以外の GPU などで温度を読めないときは、温度の代わりに時間で区切って休みます。休む時間を 0 にすると休みません。
+            </p>
             <div className="grid-2">
-              <NumberField id="warn" label="警告（通知のみ）" value={thermal.warn_c} onChange={(v) => setThermal({ warn_c: v })} />
-              <NumberField id="pause" label="一時停止" value={thermal.pause_c} onChange={(v) => setThermal({ pause_c: v })} />
-              <NumberField id="resume" label="再開（この温度以下）" value={thermal.resume_c} onChange={(v) => setThermal({ resume_c: v })} />
-              <NumberField id="cool" label="再開までの冷却時間（秒）" value={thermal.cooldown_secs} min={0} onChange={(v) => setThermal({ cooldown_secs: v })} />
-              <NumberField id="kill" label="緊急停止（実行中も中断）" value={thermal.emergency_c} onChange={(v) => setThermal({ emergency_c: v })} />
+              <NumberField id="blind-work" label="焼き続ける時間（分）" value={draft.blind_work_minutes} min={1} onChange={(v) => set("blind_work_minutes", Math.max(1, Math.round(v)))} />
+              <NumberField id="blind-rest" label="休む時間（分）" value={draft.blind_rest_minutes} min={0} onChange={(v) => set("blind_rest_minutes", Math.max(0, Math.round(v)))} />
             </div>
-          )}
-          <p className="muted" style={{ margin: 0 }}>
-            再開 ＜ 警告 ≦ 一時停止 ＜ 緊急停止 の順にしてください。停止と再開に差があるほど、止まったり動いたりを繰り返しにくくなります。
-          </p>
-          <h3 style={{ margin: "8px 0 0", fontSize: 14 }}>温度を読めないときの休憩</h3>
-          <p className="muted" style={{ margin: 0 }}>
-            NVIDIA 以外の GPU などで温度を読めないときは、温度の代わりに時間で区切って休みます。休む時間を 0 にすると休みません。
-          </p>
-          <div className="grid-2">
-            <NumberField id="blind-work" label="焼き続ける時間（分）" value={draft.blind_work_minutes} min={1} onChange={(v) => set("blind_work_minutes", Math.max(1, Math.round(v)))} />
-            <NumberField id="blind-rest" label="休む時間（分）" value={draft.blind_rest_minutes} min={0} onChange={(v) => set("blind_rest_minutes", Math.max(0, Math.round(v)))} />
-          </div>
-        </section>
+          </section>
+        )}
 
-        <section className="card">
-          <h2>表示</h2>
-          <span className="muted">テーマ</span>
-          <div role="group" aria-label="テーマ" className="segmented">
-            {THEMES.map((t) => (
-              <button key={t.value} type="button" aria-pressed={draft.theme === t.value} onClick={() => set("theme", t.value)}>
-                {t.label}
-              </button>
-            ))}
-          </div>
-        </section>
+        {tab === "display" && (
+          <section className="card">
+            <h2>表示</h2>
+            <span className="muted">テーマ</span>
+            <div role="group" aria-label="テーマ" className="segmented">
+              {THEMES.map((t) => (
+                <button key={t.value} type="button" aria-pressed={draft.theme === t.value} onClick={() => changeTheme(t.value)}>
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
       </div>
     </>
   );

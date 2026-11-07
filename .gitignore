@@ -28,3 +28,6 @@ target
 
 # build
 dist
+
+# ローカルで作った exe（npm run build:exe のあとに置く）
+/kiln.exe
