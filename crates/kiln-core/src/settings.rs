@@ -2,7 +2,10 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{export::ExportOptions, gate::GateConfig, llm::LlmConfig, thermal::ThermalConfig};
+use crate::{
+    export::ExportOptions, gate::GateConfig, launch::LaunchConfig, llm::LlmConfig,
+    thermal::ThermalConfig,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
@@ -91,6 +94,12 @@ pub struct Settings {
     pub upscale_model: String,
     /// アップスケールの倍率（元の大きさ基準）
     pub upscale_factor: f32,
+    /// ComfyUI の起動設定
+    pub launch: LaunchConfig,
+    /// 画像レビューに使う、画像を読める LLM（空なら使わない。接続先は llm と同じ）
+    pub vision_model: String,
+    /// バックアップの置き場（空ならアプリのデータフォルダの backups）
+    pub backup_dir: String,
 }
 
 impl Settings {
@@ -125,6 +134,9 @@ impl Default for Settings {
             export_dir: String::new(),
             upscale_model: String::new(),
             upscale_factor: 2.0,
+            launch: LaunchConfig::default(),
+            vision_model: String::new(),
+            backup_dir: String::new(),
         }
     }
 }

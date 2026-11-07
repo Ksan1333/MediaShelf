@@ -1,6 +1,7 @@
 //! Kiln のアプリ本体。画面（React）から呼ばれるコマンドを定義する。
 //! 処理の中身は `kiln-core` にあり、ここでは受け渡しと実行の管理だけを行う。
 
+mod comfyproc;
 mod gpu;
 mod materials;
 mod postproc;
@@ -46,6 +47,7 @@ pub struct AppState {
     pub images_dir: PathBuf,
     pub data_dir: PathBuf,
     pub downloads: materials::Downloads,
+    pub comfy: comfyproc::ComfyProcess,
 }
 
 /// ComfyUI に接続できるか確認し、GPU の情報を返す。
@@ -487,6 +489,42 @@ async fn llm_revise(
         .map_err(|e| e.to_string())
 }
 
+/// 画像を、画像を読める LLM に見てもらい、結果を記録する。焼成中は断る。
+#[tauri::command]
+async fn vision_review(state: State<'_, AppState>, id: i64) -> Result<ImageRecord, String> {
+    if state.running.load(Ordering::SeqCst) {
+        return Err(
+            "焼成中は VRAM を空けるため、LLM を使えません。焼成が終わってから試してください".into(),
+        );
+    }
+    let (img, settings) = {
+        let store = state.store.lock().unwrap();
+        (
+            store
+                .image(id)
+                .map_err(|e| e.to_string())?
+                .ok_or("画像が見つかりません")?,
+            store.settings().map_err(|e| e.to_string())?,
+        )
+    };
+    if settings.vision_model.trim().is_empty() {
+        return Err(
+            "画像を読める LLM が設定されていません。設定画面の「ローカル LLM」で選んでください"
+                .into(),
+        );
+    }
+    let png = std::fs::read(&img.path).map_err(|e| format!("画像を読めません: {e}"))?;
+    let review = llm::review(&settings.llm, &settings.vision_model, &img.positive, &png)
+        .await
+        .map_err(|e| e.to_string())?;
+    let store = state.store.lock().unwrap();
+    store.set_review(id, &review).map_err(|e| e.to_string())?;
+    store
+        .image(id)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "画像が見つかりません".into())
+}
+
 /// 指定した接続先で使える LLM モデルの一覧（設定画面用）。
 #[tauri::command]
 async fn llm_models(config: LlmConfig) -> Result<Vec<String>, String> {
@@ -681,6 +719,151 @@ fn delete_xy(state: State<'_, AppState>, id: i64) -> Result<bool, String> {
     Ok(deleted)
 }
 
+/// 設定どおりに ComfyUI を起動する。
+#[tauri::command]
+fn comfy_start(app: AppHandle, state: State<'_, AppState>) -> Result<String, String> {
+    let settings = state
+        .store
+        .lock()
+        .unwrap()
+        .settings()
+        .map_err(|e| e.to_string())?;
+    let plan = kiln_core::launch::plan(&settings.launch, &settings.comfy_dir)?;
+    state.comfy.start(&app, &plan)?;
+    Ok(plan.program)
+}
+
+/// Kiln から起動した ComfyUI を止める。焼成中は止めない。
+#[tauri::command]
+fn comfy_stop(state: State<'_, AppState>) -> Result<(), String> {
+    if state.running.load(Ordering::SeqCst) {
+        return Err("焼成中は ComfyUI を止められません。先に焼成を中止してください".into());
+    }
+    state.comfy.stop()
+}
+
+/// Kiln から起動した ComfyUI の状態と出力の末尾。
+#[tauri::command]
+fn comfy_process(state: State<'_, AppState>) -> comfyproc::ProcStatus {
+    state.comfy.status()
+}
+
+/// 起動するコマンドの見込み（設定画面の確認用）。
+#[tauri::command]
+fn comfy_launch_plan(state: State<'_, AppState>) -> Result<String, String> {
+    let settings = state
+        .store
+        .lock()
+        .unwrap()
+        .settings()
+        .map_err(|e| e.to_string())?;
+    let p = kiln_core::launch::plan(&settings.launch, &settings.comfy_dir)?;
+    Ok(format!(
+        "{} {}（作業フォルダ: {}）",
+        p.program,
+        p.args.join(" "),
+        p.workdir.display()
+    )
+    .replace(" （", "（"))
+}
+
+// ---- バックアップ ----
+
+fn backup_root(state: &AppState) -> Result<PathBuf, String> {
+    let dir = state
+        .store
+        .lock()
+        .unwrap()
+        .settings()
+        .map_err(|e| e.to_string())?
+        .backup_dir;
+    Ok(if dir.trim().is_empty() {
+        kiln_core::backup::default_root(&state.data_dir)
+    } else {
+        PathBuf::from(dir.trim())
+    })
+}
+
+/// 画面から渡す日時（フォルダ名に使う）。数字とハイフンだけを受け付ける。
+fn check_stamp(stamp: &str) -> Result<(), String> {
+    if stamp.is_empty()
+        || stamp.len() > 32
+        || !stamp.chars().all(|c| c.is_ascii_digit() || c == '-')
+    {
+        return Err("日時の形式が正しくありません".into());
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn backup_location(state: State<'_, AppState>) -> Result<String, String> {
+    Ok(backup_root(&state)?.display().to_string())
+}
+
+#[tauri::command]
+fn backup_list(state: State<'_, AppState>) -> Result<Vec<kiln_core::backup::BackupEntry>, String> {
+    Ok(kiln_core::backup::list(&backup_root(&state)?))
+}
+
+/// バックアップを作る。画像を含めると時間がかかるので、裏で行う。
+#[tauri::command]
+async fn backup_create(
+    app: AppHandle,
+    include_images: bool,
+    stamp: String,
+) -> Result<kiln_core::backup::BackupEntry, String> {
+    check_stamp(&stamp)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let root = backup_root(&state)?;
+        let store = state.store.lock().unwrap();
+        kiln_core::backup::create(
+            &store,
+            &state.images_dir,
+            &root,
+            include_images,
+            runner::now_secs(),
+            &stamp,
+        )
+        .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// バックアップから復元する。焼成中は断る。先に今のデータを自動でバックアップする。
+#[tauri::command]
+async fn backup_restore(
+    app: AppHandle,
+    dir: String,
+    stamp: String,
+) -> Result<kiln_core::backup::RestoreResult, String> {
+    check_stamp(&stamp)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        if state.running.swap(true, Ordering::SeqCst) {
+            return Err("焼成中は復元できません".into());
+        }
+        let result = (|| {
+            let root = backup_root(&state)?;
+            let mut store = state.store.lock().unwrap();
+            kiln_core::backup::restore(
+                &mut store,
+                &state.images_dir,
+                &root,
+                std::path::Path::new(&dir),
+                runner::now_secs(),
+                &stamp,
+            )
+            .map_err(|e| e.to_string())
+        })();
+        state.running.store(false, Ordering::SeqCst);
+        result
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -691,6 +874,7 @@ pub fn run() {
             std::fs::create_dir_all(&images_dir)?;
             let store = Store::open(&data_dir.join("kiln.db"))?;
             let _ = store.close_stale_xy();
+            let settings = store.settings().unwrap_or_default();
             app.manage(AppState {
                 store: Mutex::new(store),
                 gpu: Mutex::new(GpuMonitor::new()),
@@ -699,7 +883,23 @@ pub fn run() {
                 images_dir,
                 data_dir,
                 downloads: materials::Downloads::new(),
+                comfy: comfyproc::ComfyProcess::new(),
             });
+            // 設定されていれば ComfyUI も起動する（すでに動いていれば何もしない）
+            if settings.launch.auto_start {
+                let handle = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    if ComfyClient::new(&settings.comfy_url, "kiln").system_stats().await.is_ok() {
+                        return;
+                    }
+                    let state = handle.state::<AppState>();
+                    let result = kiln_core::launch::plan(&settings.launch, &settings.comfy_dir)
+                        .and_then(|plan| state.comfy.start(&handle, &plan));
+                    if let Err(message) = result {
+                        let _ = tauri::Emitter::emit(&handle, "comfy-process", serde_json::json!({ "state": "crashed", "code": null, "reason": message, "pid": null, "command": null, "log": [] }));
+                    }
+                });
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -726,6 +926,7 @@ pub fn run() {
             save_wildcard,
             llm_draft,
             llm_revise,
+            vision_review,
             llm_models,
             image_summary,
             tagger_models,
@@ -755,8 +956,26 @@ pub fn run() {
             xy_cell_params,
             import_workflow,
             list_workflows,
-            delete_workflow
+            delete_workflow,
+            comfy_start,
+            comfy_stop,
+            comfy_process,
+            comfy_launch_plan,
+            backup_location,
+            backup_list,
+            backup_create,
+            backup_restore
         ])
-        .run(tauri::generate_context!())
-        .expect("Kiln の起動に失敗しました");
+        .build(tauri::generate_context!())
+        .expect("Kiln の起動に失敗しました")
+        .run(|app, event| {
+            // 終了するとき、Kiln が起動した ComfyUI を止める（設定で止めないこともできる）
+            if let tauri::RunEvent::Exit = event {
+                let state = app.state::<AppState>();
+                let stop = state.store.lock().map(|s| s.settings().unwrap_or_default().launch.stop_on_exit).unwrap_or(true);
+                if stop && state.comfy.is_ours_alive() {
+                    let _ = state.comfy.stop();
+                }
+            }
+        });
 }

@@ -7,7 +7,7 @@ import { LibraryScreen } from "./screens/LibraryScreen";
 import { MaterialsScreen } from "./screens/MaterialsScreen";
 import { SettingsScreen } from "./screens/SettingsScreen";
 import { TryOutScreen } from "./screens/TryOutScreen";
-import { api, applyTheme, DEFAULT_SETTINGS, inTauri, onEvent, type DownloadUpdate, type FirePreset, type GpuReading, type Settings, type XyBase } from "./lib/api";
+import { api, applyTheme, DEFAULT_SETTINGS, inTauri, onEvent, type DownloadUpdate, type FirePreset, type GpuReading, type ProcStatus, type Settings, type XyBase } from "./lib/api";
 
 type ScreenId = "fire" | "tryout" | "recipes" | "kilnout" | "materials" | "heat" | "settings";
 
@@ -33,6 +33,30 @@ export default function App() {
     setIncoming({ preset, nonce: Date.now() });
     setScreen("fire");
   };
+  const [crash, setCrash] = useState<string | null>(null);
+  const [starting, setStarting] = useState(false);
+  const [procState, setProcState] = useState<ProcStatus["state"]>("stopped");
+  // Kiln から起動した ComfyUI が落ちたら知らせる
+  useEffect(
+    () =>
+      onEvent<ProcStatus>("comfy-process", (p) => {
+        setProcState(p.state);
+        if (p.state === "crashed") setCrash(p.reason ?? `終了コード ${p.code ?? "不明"}`);
+        else if (p.state === "starting" || p.state === "running") setCrash(null);
+      }),
+    [],
+  );
+  async function startComfy() {
+    setStarting(true);
+    try {
+      await api.comfyStart();
+      setCrash(null);
+    } catch (e) {
+      setCrash(String(e));
+    } finally {
+      setStarting(false);
+    }
+  }
   const [xyBase, setXyBase] = useState<XyBase | null>(null);
   const [downloads, setDownloads] = useState<DownloadUpdate[]>([]);
   const baseUrl = settings.comfy_url;
@@ -125,13 +149,33 @@ export default function App() {
       </nav>
 
       <main className="main">
-        {connection === "ng" && screen !== "settings" && (
+        {crash && (
+          <div className="card" role="alert">
+            <h2>ComfyUI が止まりました</h2>
+            <p className="muted" style={{ margin: 0 }}>{crash}</p>
+            <div style={{ display: "flex", gap: 8 }}>
+              <button type="button" className="btn primary" onClick={startComfy} disabled={starting}>
+                もう一度起動する
+              </button>
+              <button type="button" className="btn" onClick={() => setScreen("settings")}>
+                出力を見る（設定）
+              </button>
+              <button type="button" className="btn" onClick={() => setCrash(null)}>
+                閉じる
+              </button>
+            </div>
+          </div>
+        )}
+        {connection === "ng" && !crash && screen !== "settings" && (
           <div className="card" role="status">
             <h2>ComfyUI に接続できません</h2>
             <p className="muted" style={{ margin: 0 }}>
-              ComfyUI（{baseUrl}）を起動してください。接続先が違う場合は設定画面で直せます。
+              ComfyUI（{baseUrl}）が動いていません。Kiln から起動するか、ご自分で起動してください。接続先が違う場合は設定画面で直せます。
             </p>
-            <div>
+            <div style={{ display: "flex", gap: 8 }}>
+              <button type="button" className="btn primary flame-btn" onClick={startComfy} disabled={starting || procState === "starting"}>
+                {starting || procState === "starting" ? "起動しています…（モデルの読み込みに数十秒かかります）" : "ComfyUI を起動する"}
+              </button>
               <button type="button" className="btn" onClick={() => setScreen("settings")}>
                 設定を開く
               </button>

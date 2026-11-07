@@ -157,6 +157,19 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
   const [exporting, setExporting] = useState(false);
   const [exported, setExported] = useState<ExportResult | null>(null);
   const [upscaling, setUpscaling] = useState(false);
+  const [reviewing, setReviewing] = useState(false);
+
+  async function review(img: ImageRecord) {
+    setReviewing(true);
+    setError(null);
+    try {
+      setSelected(await api.visionReview(img.id));
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setReviewing(false);
+    }
+  }
   const [showUpscaled, setShowUpscaled] = useState(true);
   // 比べる候補（最大2枚）と、比較を表示しているか
   const [picked, setPicked] = useState<ImageRecord[]>([]);
@@ -399,6 +412,25 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
                     ))}
                   </ul>
                 )}
+                {selected.review && (
+                  <div className="card" style={{ background: "var(--panel-2)", padding: 14, gap: 6 }}>
+                    <strong style={{ fontSize: 14 }}>
+                      LLM のレビュー: {"★".repeat(selected.review.score)}
+                      {"☆".repeat(5 - selected.review.score)}・{selected.review.follows ? "指示どおり" : "指示と違う"}
+                    </strong>
+                    {selected.review.note && <span className="muted">{selected.review.note}</span>}
+                    {selected.review.issues.length > 0 && (
+                      <ul style={{ margin: 0, paddingLeft: 20, fontSize: 14 }}>
+                        {selected.review.issues.map((i) => (
+                          <li key={i}>{i}</li>
+                        ))}
+                      </ul>
+                    )}
+                    <span className="muted" style={{ fontSize: 12 }}>
+                      LLM の見立てです。見落としや思い込みがあるので、判定は画像を見てご自分で決めてください。
+                    </span>
+                  </div>
+                )}
                 <p className="code">{selected.positive}</p>
                 {selected.tags.length > 0 && (
                   <details>
@@ -427,6 +459,9 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
                   </button>
                   <button type="button" className="btn" onClick={() => exportIds([selected.id])} disabled={exporting}>
                     この画像を書き出す
+                  </button>
+                  <button type="button" className="btn" onClick={() => review(selected)} disabled={reviewing || !settings.vision_model}>
+                    {reviewing ? "見てもらっています…" : selected.review ? "LLM にもう一度見てもらう" : "LLM に見てもらう"}
                   </button>
                   <button type="button" className="btn" aria-pressed={picked.some((p) => p.id === selected.id)} onClick={() => togglePick(selected)}>
                     {picked.some((p) => p.id === selected.id) ? "比べる候補から外す" : "比べる"}

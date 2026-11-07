@@ -110,7 +110,46 @@ export interface Settings {
   export_dir: string;
   upscale_model: string;
   upscale_factor: number;
+  launch: LaunchConfig;
+  vision_model: string;
+  backup_dir: string;
 }
+
+export interface BackupManifest {
+  app: string;
+  schemaVersion: number;
+  createdAt: number;
+  imagesDir: string;
+  includesImages: boolean;
+  imageCount: number;
+  imageFiles: number;
+  bytes: number;
+}
+
+export interface BackupEntry {
+  dir: string;
+  manifest: BackupManifest;
+}
+
+export interface RestoreResult {
+  safetyBackup: string;
+  imagesCopied: number;
+  pathsRebased: number;
+}
+
+export interface LaunchConfig {
+  command: string;
+  args: string;
+  workdir: string;
+  auto_start: boolean;
+  stop_on_exit: boolean;
+}
+
+/** Kiln から起動した ComfyUI の状態。 */
+export type ProcStatus = (
+  | { state: "stopped" | "starting" | "running" | "stopping" }
+  | { state: "crashed"; code: number | null; reason: string | null }
+) & { pid: number | null; command: string | null; log: string[] };
 
 export type ExportFormat = "png" | "jpeg" | "webp";
 
@@ -329,6 +368,14 @@ export interface ImageRecord {
   sampler: string | null;
   scheduler: string | null;
   loras: string[];
+  review: Review | null;
+}
+
+export interface Review {
+  score: number;
+  follows: boolean;
+  issues: string[];
+  note: string;
 }
 
 export interface Counts {
@@ -373,6 +420,7 @@ export const api = {
   saveWildcard: (name: string, items: string[]) => call<void>("save_wildcard", { name, items }),
   llmDraft: (request: string, baseModel: BaseModel) => call<Draft>("llm_draft", { request, baseModel }),
   llmRevise: (req: ReviseRequest, baseModel: BaseModel) => call<Draft[]>("llm_revise", { req, baseModel }),
+  visionReview: (id: number) => call<ImageRecord>("vision_review", { id }),
   llmModels: (config: LlmConfig) => call<string[]>("llm_models", { config }),
   imageSummary: (id: number) => call<Summary>("image_summary", { id }),
   taggerModels: (baseUrl: string) => call<string[]>("tagger_models", { baseUrl }),
@@ -397,6 +445,14 @@ export const api = {
   trends: (threshold: number) => call<Trends>("trends", { threshold }),
   startXy: (baseUrl: string, plan: XyPlan, variables: Record<string, string>, workflowId: number | null) =>
     call<number>("start_xy", { req: { baseUrl, plan, variables, workflowId } }),
+  comfyStart: () => call<string>("comfy_start"),
+  comfyStop: () => call<void>("comfy_stop"),
+  comfyProcess: () => call<ProcStatus>("comfy_process"),
+  comfyLaunchPlan: () => call<string>("comfy_launch_plan"),
+  backupLocation: () => call<string>("backup_location"),
+  backupList: () => call<BackupEntry[]>("backup_list"),
+  backupCreate: (includeImages: boolean) => call<BackupEntry>("backup_create", { includeImages, stamp: stampNow() }),
+  backupRestore: (dir: string) => call<RestoreResult>("backup_restore", { dir, stamp: stampNow() }),
   importWorkflow: (name: string, json: string) => call<WorkflowInfo>("import_workflow", { name, json }),
   listWorkflows: () => call<WorkflowInfo[]>("list_workflows"),
   deleteWorkflow: (id: number) => call<boolean>("delete_workflow", { id }),
@@ -425,7 +481,16 @@ export const DEFAULT_SETTINGS: Settings = {
   export_dir: "",
   upscale_model: "",
   upscale_factor: 2,
+  launch: { command: "", args: "", workdir: "", auto_start: false, stop_on_exit: true },
+  vision_model: "",
+  backup_dir: "",
 };
+
+/** フォルダ名に使う、今の日時（例: 20261107-143000）。 */
+export function stampNow(d = new Date()): string {
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+}
 
 /** ComfyUI に問い合わせられないときのサンプラー・スケジューラーの候補。 */
 export const FALLBACK_SAMPLERS = ["euler", "euler_ancestral", "dpmpp_2m", "dpmpp_2m_sde", "dpmpp_sde", "dpmpp_3m_sde", "uni_pc", "ddim"];
@@ -446,7 +511,7 @@ export function applyTheme(theme: Theme) {
 }
 
 /** Rust 側からの通知を受け取る。ブラウザ表示では何もしない。 */
-export function onEvent<T>(name: "run-update" | "heat-update" | "download-update" | "xy-update", handler: (payload: T) => void): () => void {
+export function onEvent<T>(name: "run-update" | "heat-update" | "download-update" | "xy-update" | "comfy-process", handler: (payload: T) => void): () => void {
   if (!inTauri()) return () => {};
   let unlisten: UnlistenFn | null = null;
   let cancelled = false;

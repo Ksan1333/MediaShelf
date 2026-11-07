@@ -388,6 +388,136 @@ pub fn parse_revisions(
     Ok(out)
 }
 
+// ---- 画像のレビュー（画像を読める LLM） ----
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Review {
+    /// 指示どおりか・破綻がないかを合わせた 1〜5 の評価
+    pub score: u8,
+    /// 指示（本文）に沿っているか
+    pub follows: bool,
+    /// 見つけた問題（日本語、短く）
+    pub issues: Vec<String>,
+    /// ひとこと（日本語）
+    pub note: String,
+}
+
+pub fn review_system_prompt() -> String {
+    "You review images made by an image generation model.\n\
+     Compare the image with the prompt that was used. Check whether the important elements of the prompt are present, \
+     and look for defects: broken hands or fingers, extra or missing limbs, distorted faces or eyes, melted objects, \
+     unreadable garbage text, and obvious artifacts.\n\
+     Reply with JSON only: {\"score\": <1-5, 5 is best>, \"follows\": <true if the main elements are present>, \
+     \"issues\": [\"<each problem as a short Japanese phrase>\"], \"note\": \"<one short Japanese sentence>\"}.\n\
+     If there are no problems, use an empty list for issues. Do not invent problems you cannot see."
+        .to_string()
+}
+
+/// 画像（PNG を base64 にしたもの）と本文から、レビューのリクエストを作る。
+pub fn build_review_request(cfg: &LlmConfig, model: &str, prompt: &str, image_b64: &str) -> Value {
+    let text = format!("Prompt used for this image:\n{}", prompt.trim());
+    match cfg.provider {
+        LlmProvider::Ollama => json!({
+            "model": model,
+            "messages": [
+                {"role": "system", "content": review_system_prompt()},
+                {"role": "user", "content": text, "images": [image_b64]},
+            ],
+            "stream": false,
+            "format": "json",
+            "keep_alive": if cfg.unload_after { "0" } else { "5m" },
+            "options": {"temperature": 0.2},
+        }),
+        LlmProvider::OpenAiCompatible => json!({
+            "model": model,
+            "messages": [
+                {"role": "system", "content": review_system_prompt()},
+                {"role": "user", "content": [
+                    {"type": "text", "text": text},
+                    {"type": "image_url", "image_url": {"url": format!("data:image/png;base64,{image_b64}")}},
+                ]},
+            ],
+            "temperature": 0.2,
+            "stream": false,
+        }),
+    }
+}
+
+/// レビューの応答を読む。点数は 1〜5 に収め、空の問題は捨てる。
+pub fn parse_review(content: &str) -> Result<Review, LlmError> {
+    let start = content
+        .find('{')
+        .ok_or_else(|| LlmError::BadResponse("JSON がありません".into()))?;
+    let end = content
+        .rfind('}')
+        .filter(|&e| e > start)
+        .ok_or_else(|| LlmError::BadResponse("JSON が閉じていません".into()))?;
+    let v: Value = serde_json::from_str(&content[start..=end])
+        .map_err(|e| LlmError::BadResponse(e.to_string()))?;
+    let score = v
+        .get("score")
+        .and_then(|s| {
+            s.as_f64()
+                .or_else(|| s.as_str().and_then(|t| t.trim().parse().ok()))
+        })
+        .ok_or_else(|| LlmError::BadResponse("score がありません".into()))?;
+    let issues: Vec<String> = match v.get("issues") {
+        Some(Value::Array(a)) => a
+            .iter()
+            .filter_map(Value::as_str)
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .take(10)
+            .collect(),
+        Some(Value::String(s)) if !s.trim().is_empty() => vec![s.trim().to_string()],
+        _ => Vec::new(),
+    };
+    Ok(Review {
+        score: score.round().clamp(1.0, 5.0) as u8,
+        follows: v
+            .get("follows")
+            .and_then(Value::as_bool)
+            .unwrap_or(issues.is_empty()),
+        issues,
+        note: v
+            .get("note")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string(),
+    })
+}
+
+/// 画像を LLM に見てもらう。`png` は送る前に長辺 768 画素に縮める（速さと VRAM のため）。
+pub async fn review(
+    cfg: &LlmConfig,
+    model: &str,
+    prompt: &str,
+    png: &[u8],
+) -> Result<Review, LlmError> {
+    if model.trim().is_empty() {
+        return Err(LlmError::NoModel);
+    }
+    let small = shrink_for_review(png).map_err(|e| LlmError::BadResponse(e.to_string()))?;
+    use base64::Engine as _;
+    let b64 = base64::engine::general_purpose::STANDARD.encode(small);
+    let mut cfg = cfg.clone();
+    cfg.model = model.to_string();
+    let content = chat(&cfg, build_review_request(&cfg, model, prompt, &b64)).await?;
+    parse_review(&content)
+}
+
+/// レビューに送る大きさ（長辺 768 画素）の PNG にする。生成情報は送らない。
+pub fn shrink_for_review(png: &[u8]) -> Result<Vec<u8>, crate::export::ExportError> {
+    let img = crate::export::decode(png)?;
+    let (w, h) = crate::export::fit_long_edge(
+        img.width(),
+        img.height(),
+        img.width().max(img.height()).min(768),
+    );
+    crate::export::encode_png(&crate::export::resize(img, w, h), &[])
+}
+
 /// 今の本文の改善案、またはバリエーションを出す。
 pub async fn revise(
     cfg: &LlmConfig,
@@ -508,6 +638,56 @@ mod tests {
         );
         assert!(parse_revisions(r#"{"items": []}"#, BaseModel::Illustrious, "x").is_err());
         assert!(parse_revisions("no json", BaseModel::Illustrious, "x").is_err());
+    }
+
+    #[test]
+    fn builds_review_requests_with_the_image() {
+        let ollama = LlmConfig {
+            model: "text".into(),
+            ..Default::default()
+        };
+        let r = build_review_request(&ollama, "qwen2.5vl:7b", "1girl, rain", "QUJD");
+        assert_eq!(r["model"], "qwen2.5vl:7b");
+        assert_eq!(r["messages"][1]["images"][0], "QUJD");
+        let oa = LlmConfig {
+            provider: LlmProvider::OpenAiCompatible,
+            ..ollama
+        };
+        let r = build_review_request(&oa, "vl", "1girl", "QUJD");
+        assert_eq!(
+            r["messages"][1]["content"][1]["image_url"]["url"],
+            "data:image/png;base64,QUJD"
+        );
+    }
+
+    #[test]
+    fn parses_reviews_leniently() {
+        let r = parse_review(r#"{"score": 4.6, "follows": true, "issues": ["左手の指が6本", ""], "note": "ほぼ指示どおり"}"#).unwrap();
+        assert_eq!((r.score, r.follows, r.issues.len()), (5, true, 1));
+        let r = parse_review(r#"ok {"score": "0", "issues": "傘がない"}"#).unwrap();
+        assert_eq!(
+            (r.score, r.follows, r.issues[0].as_str()),
+            (1, false, "傘がない")
+        );
+        assert!(parse_review(r#"{"note": "x"}"#).is_err());
+    }
+
+    #[test]
+    fn shrinks_images_before_sending() {
+        let big = crate::export::encode_png(
+            &image::DynamicImage::new_rgb8(1600, 800),
+            &[("prompt".into(), "secret".into())],
+        )
+        .unwrap();
+        let small = shrink_for_review(&big).unwrap();
+        let img = crate::export::decode(&small).unwrap();
+        assert_eq!((img.width(), img.height()), (768, 384));
+        assert!(
+            crate::metadata::read_text_chunks(&small)
+                .unwrap()
+                .is_empty(),
+            "生成情報は送らない"
+        );
     }
 
     #[test]

@@ -173,3 +173,39 @@ async fn revise_returns_several_cleaned_options() {
             .is_err()
     );
 }
+
+#[tokio::test]
+async fn reviews_an_image_with_a_vision_model() {
+    let content =
+        json!({"score": 3, "follows": false, "issues": ["傘がない"], "note": "雨は出ている"})
+            .to_string();
+    let (url, mut seen) =
+        spawn(json!({"message": {"role": "assistant", "content": content}})).await;
+    let cfg = LlmConfig {
+        base_url: url,
+        model: "text-model".into(),
+        ..Default::default()
+    };
+    let png = kiln_core::export::encode_png(&image::DynamicImage::new_rgb8(32, 48), &[]).unwrap();
+    let r = llm::review(&cfg, "qwen2.5vl:7b", "1girl, umbrella, rain", &png)
+        .await
+        .unwrap();
+    assert_eq!((r.score, r.follows), (3, false));
+    assert_eq!(r.issues, ["傘がない"]);
+    let sent = seen.recv().await.unwrap();
+    assert_eq!(
+        sent["model"], "qwen2.5vl:7b",
+        "本文づくりとは別のモデルを使う"
+    );
+    assert!(
+        !sent["messages"][1]["images"][0]
+            .as_str()
+            .unwrap()
+            .is_empty()
+    );
+
+    assert!(matches!(
+        llm::review(&cfg, " ", "x", &png).await,
+        Err(LlmError::NoModel)
+    ));
+}

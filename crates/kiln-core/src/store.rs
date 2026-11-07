@@ -16,7 +16,7 @@ pub type Result<T> = std::result::Result<T, StoreError>;
 
 use crate::{prompt::BaseModel, settings::Settings};
 
-const SCHEMA_VERSION: i64 = 6;
+const SCHEMA_VERSION: i64 = 7;
 
 /// レシピ帳の1件（保存したプロンプト）。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -93,6 +93,8 @@ pub struct ImageRecord {
     pub scheduler: Option<String>,
     /// 使った LoRA の名前
     pub loras: Vec<String>,
+    /// 画像を読める LLM によるレビュー（していなければ None）
+    pub review: Option<crate::llm::Review>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -284,6 +286,11 @@ impl Store {
                  COMMIT;",
             )?;
         }
+        if version < 7 {
+            // 画像を読める LLM によるレビュー
+            self.conn
+                .execute_batch("ALTER TABLE images ADD COLUMN review TEXT;")?;
+        }
         self.conn
             .pragma_update(None, "user_version", SCHEMA_VERSION)?;
         Ok(())
@@ -363,7 +370,7 @@ impl Store {
     ) -> Result<Vec<ImageRecord>> {
         let sql = format!(
             "SELECT id, run_id, path, verdict, reasons, seed, positive, negative, checkpoint, width, height, rating, created_at, tags, upscaled,
-                    steps, cfg, sampler, scheduler, loras
+                    steps, cfg, sampler, scheduler, loras, review
              FROM images WHERE {cond} ORDER BY created_at DESC, id DESC LIMIT ?1 OFFSET ?2"
         );
         let mut stmt = self.conn.prepare(&sql)?;
@@ -397,6 +404,9 @@ impl Store {
                     .get::<_, Option<String>>(19)?
                     .and_then(|t| serde_json::from_str(&t).ok())
                     .unwrap_or_default(),
+                review: r
+                    .get::<_, Option<String>>(20)?
+                    .and_then(|t| serde_json::from_str(&t).ok()),
             })
         })?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
@@ -481,6 +491,15 @@ impl Store {
         Ok(self.conn.execute(
             "UPDATE images SET upscaled = ?2 WHERE id = ?1",
             params![id, path],
+        )? == 1)
+    }
+
+    /// LLM のレビュー結果を記録する。
+    pub fn set_review(&self, id: i64, review: &crate::llm::Review) -> Result<bool> {
+        let json = serde_json::to_string(review).unwrap_or_else(|_| "null".into());
+        Ok(self.conn.execute(
+            "UPDATE images SET review = ?2 WHERE id = ?1",
+            params![id, json],
         )? == 1)
     }
 
@@ -685,6 +704,58 @@ impl Store {
             .conn
             .execute("DELETE FROM workflows WHERE id = ?1", [id])?
             == 1)
+    }
+
+    // ---- バックアップと復元 ----
+
+    pub fn schema_version() -> i64 {
+        SCHEMA_VERSION
+    }
+
+    /// 開いたままの DB を、使われていない領域を詰めた1ファイルとして書き出す。
+    pub fn backup_to(&self, path: &std::path::Path) -> Result<()> {
+        self.conn
+            .execute("VACUUM INTO ?1", [path.display().to_string()])?;
+        Ok(())
+    }
+
+    /// 別の DB ファイルの中身で、開いている DB を置き換える。古い形式なら最新に直す。
+    pub fn restore_from(&mut self, path: &std::path::Path) -> Result<()> {
+        self.conn.restore(
+            rusqlite::DatabaseName::Main,
+            path,
+            None::<fn(rusqlite::backup::Progress)>,
+        )?;
+        self.migrate()
+    }
+
+    /// 画像のパスの先頭（画像フォルダの場所）を置き換える。別の PC やフォルダへ復元したとき用。
+    /// 置き換えた行の数を返す。
+    pub fn rebase_image_paths(&self, old_prefix: &str, new_prefix: &str) -> Result<usize> {
+        if old_prefix.is_empty() || old_prefix == new_prefix {
+            return Ok(0);
+        }
+        let mut n = 0;
+        for (table, column) in [
+            ("images", "path"),
+            ("images", "upscaled"),
+            ("xy_cells", "path"),
+        ] {
+            n += self.conn.execute(
+                &format!(
+                    "UPDATE {table} SET {column} = ?2 || substr({column}, length(?1) + 1)
+                     WHERE {column} IS NOT NULL AND substr({column}, 1, length(?1)) = ?1"
+                ),
+                params![old_prefix, new_prefix],
+            )?;
+        }
+        Ok(n)
+    }
+
+    pub fn image_count(&self) -> Result<u32> {
+        Ok(self
+            .conn
+            .query_row("SELECT COUNT(*) FROM images", [], |r| r.get(0))?)
     }
 
     pub fn run_status(&self, id: i64) -> Result<Option<String>> {
@@ -916,6 +987,15 @@ mod tests {
             (Some(28), Some(5.5), Some("euler"))
         );
         assert_eq!(rec.loras, loras);
+        assert!(rec.review.is_none());
+        let review = crate::llm::Review {
+            score: 4,
+            follows: true,
+            issues: vec![],
+            note: "よい".into(),
+        };
+        assert!(s.set_review(id, &review).unwrap());
+        assert_eq!(s.image(id).unwrap().unwrap().review, Some(review));
         assert_eq!(
             s.image(id).unwrap().unwrap().upscaled.as_deref(),
             Some("a-up.png")

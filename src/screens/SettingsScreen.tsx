@@ -1,5 +1,7 @@
 // 設定画面: 接続先（ComfyUI・LLM）、表示、焼成の既定値、品質ゲート、窯の温度のしきい値。
 import { useEffect, useState } from "react";
+import { BackupPanel } from "../components/BackupPanel";
+import { ComfyProcessPanel } from "../components/ComfyProcessPanel";
 import { api, applyTheme, thermalDefaults, type CrackStatus, type WorkflowInfo, type LlmProvider, type Settings, type Theme, type ThermalConfig } from "../lib/api";
 
 interface Props {
@@ -218,6 +220,42 @@ export function SettingsScreen({ settings, onSaved }: Props) {
         </section>
 
         <section className="card">
+          <h2>ComfyUI の起動</h2>
+          <p className="muted" style={{ margin: 0 }}>
+            空のままなら、インストール先から run_nvidia_gpu.bat（ポータブル版）か main.py を探して起動します。変えたあとは「保存」してから起動してください。
+          </p>
+          <div className="field">
+            <label htmlFor="launch-cmd">起動するもの（空なら自動）</label>
+            <input
+              id="launch-cmd"
+              className="input"
+              placeholder="例: D:\AI\ComfyUI_windows_portable\run_nvidia_gpu.bat"
+              value={draft.launch.command}
+              onChange={(e) => set("launch", { ...draft.launch, command: e.target.value })}
+            />
+          </div>
+          <div className="grid-2">
+            <div className="field">
+              <label htmlFor="launch-args">追加の引数</label>
+              <input id="launch-args" className="input" placeholder="例: --lowvram" value={draft.launch.args} onChange={(e) => set("launch", { ...draft.launch, args: e.target.value })} />
+            </div>
+            <div className="field">
+              <label htmlFor="launch-dir">作業フォルダ（空なら自動）</label>
+              <input id="launch-dir" className="input" value={draft.launch.workdir} onChange={(e) => set("launch", { ...draft.launch, workdir: e.target.value })} />
+            </div>
+          </div>
+          <label style={{ display: "flex", gap: 10, alignItems: "center", fontSize: 14 }}>
+            <input type="checkbox" checked={draft.launch.auto_start} onChange={(e) => set("launch", { ...draft.launch, auto_start: e.target.checked })} style={{ width: 20, height: 20 }} />
+            Kiln の起動時に ComfyUI も起動する（すでに動いていれば何もしない）
+          </label>
+          <label style={{ display: "flex", gap: 10, alignItems: "center", fontSize: 14 }}>
+            <input type="checkbox" checked={draft.launch.stop_on_exit} onChange={(e) => set("launch", { ...draft.launch, stop_on_exit: e.target.checked })} style={{ width: 20, height: 20 }} />
+            Kiln を閉じるとき、Kiln から起動した ComfyUI を止める
+          </label>
+          <ComfyProcessPanel />
+        </section>
+
+        <section className="card">
           <h2>Civitai</h2>
           <div className="field">
             <label htmlFor="token">API トークン（ダウンロードに必要）</label>
@@ -292,6 +330,23 @@ export function SettingsScreen({ settings, onSaved }: Props) {
             <input type="checkbox" checked={draft.llm.unload_after} onChange={(e) => setLlm({ unload_after: e.target.checked })} style={{ width: 20, height: 20 }} />
             応答後すぐにモデルを VRAM から降ろす（画像生成に VRAM を譲る。Ollama のみ）
           </label>
+          <div className="field">
+            <label htmlFor="vision-model">画像レビューに使うモデル（画像を読めるもの。空なら使わない）</label>
+            <input
+              id="vision-model"
+              className="input"
+              list="llm-model-list"
+              placeholder="例: qwen2.5vl:7b、gemma3:12b"
+              value={draft.vision_model}
+              onChange={(e) => set("vision_model", e.target.value)}
+            />
+            <datalist id="llm-model-list">
+              {models.map((m) => (
+                <option key={m} value={m} />
+              ))}
+            </datalist>
+          </div>
+          <span className="muted">窯出しの「LLM に見てもらう」で使います。接続先は上と同じです。</span>
         </section>
 
         <section className="card">
@@ -483,6 +538,26 @@ export function SettingsScreen({ settings, onSaved }: Props) {
             <input id="ex-dir" className="input" placeholder={defaultExportDir || "空ならアプリのデータフォルダの exports"} value={draft.export_dir} onChange={(e) => set("export_dir", e.target.value)} />
           </div>
           <span className="muted">形式や大きさは、窯出しの「まとめて書き出す」で選びます。</span>
+        </section>
+
+        <section className="card">
+          <h2>バックアップと復元</h2>
+          <div className="field">
+            <label htmlFor="backup-dir">置き場のフォルダ（空ならアプリのデータフォルダの backups）</label>
+            <input id="backup-dir" className="input" placeholder="例: D:\Backup\Kiln" value={draft.backup_dir} onChange={(e) => set("backup_dir", e.target.value)} />
+          </div>
+          <BackupPanel
+            onRestored={() =>
+              api
+                .getSettings()
+                .then((s) => {
+                  setDraft(s);
+                  onSaved(s);
+                  applyTheme(s.theme);
+                })
+                .catch(() => {})
+            }
+          />
         </section>
 
         <section className="card">
