@@ -29,6 +29,9 @@ import { Fuse, Pot, type PotState } from "../components/kiln";
 import { QueuePanel } from "../components/QueuePanel";
 import { RevisePanel } from "../components/RevisePanel";
 
+/** モデル名を比べるための形（区切りを / に、小文字に）。kiln-core の models::name_key と同じ。 */
+const nameKey = (s: string) => s.trim().replace(/\\/g, "/").toLowerCase();
+
 const ORIENTATIONS: { value: Orientation; label: string }[] = [
   { value: "portrait", label: "縦長" },
   { value: "landscape", label: "横長" },
@@ -109,7 +112,7 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
   const [autoReasons, setAutoReasons] = useState<string[]>([]);
   async function autoSet() {
     try {
-      const r = await api.autoSettings({ baseModel, orientation, checkpoint: checkpoint.trim(), checkpointBase: ckptBase[checkpoint] ?? null });
+      const r = await api.autoSettings({ baseModel, orientation, checkpoint: checkpoint.trim(), checkpointBase: ckptBase[nameKey(checkpoint)] ?? null });
       setBaseModel(r.baseModel);
       setSteps(r.steps);
       setCfg(r.cfg);
@@ -212,10 +215,12 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
   }
 
   /** LoRA を足し、トリガー語が本文になければ足す。 */
-  function addLora(name: string, words?: string[]) {
-    if (!name) return;
-    setLoras((cur) => (cur.some((l) => l.name === name) ? cur : [...cur, { name, strength: 0.8 }]));
-    const triggers = (words ?? triggerWords[name] ?? []).filter(Boolean);
+  function addLora(raw: string, words?: string[]) {
+    if (!raw) return;
+    // ComfyUI の一覧の書き方（Windows では \ 区切り）に合わせる
+    const name = availableLoras.find((a) => nameKey(a) === nameKey(raw)) ?? raw;
+    setLoras((cur) => (cur.some((l) => nameKey(l.name) === nameKey(name)) ? cur : [...cur, { name, strength: 0.8 }]));
+    const triggers = (words ?? triggerWords[nameKey(name)] ?? []).filter(Boolean);
     if (triggers.length > 0) {
       setBody((b) => {
         const missing = triggers.filter((t) => !b.toLowerCase().includes(t.toLowerCase()));
@@ -268,10 +273,10 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
         for (const m of list) {
           if (!m.sidecar) continue;
           if (m.kind === "LORA") {
-            map[m.name] = m.sidecar.trainedWords;
-            if (m.sidecar.baseModel) lb[m.name] = m.sidecar.baseModel;
+            map[nameKey(m.name)] = m.sidecar.trainedWords;
+            if (m.sidecar.baseModel) lb[nameKey(m.name)] = m.sidecar.baseModel;
           } else if (m.kind === "Checkpoint" && m.sidecar.baseModel) {
-            cb[m.name] = m.sidecar.baseModel;
+            cb[nameKey(m.name)] = m.sidecar.baseModel;
           }
         }
         setTriggerWords(map);
@@ -288,13 +293,13 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
       api
         .preflight({
           baseModel,
-          checkpointBase: ckptBase[checkpoint] ?? null,
+          checkpointBase: ckptBase[nameKey(checkpoint)] ?? null,
           positive: composed?.positive ?? body,
           width,
           height,
           steps,
           cfg,
-          loras: loras.map((l) => ({ name: l.name, baseModel: loraBase[l.name] ?? null, triggerWords: triggerWords[l.name] ?? [] })),
+          loras: loras.map((l) => ({ name: l.name, baseModel: loraBase[nameKey(l.name)] ?? null, triggerWords: triggerWords[nameKey(l.name)] ?? [] })),
         })
         .then(setWarnings)
         .catch(() => setWarnings([]));

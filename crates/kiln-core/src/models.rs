@@ -48,6 +48,22 @@ pub fn sanitize_name(raw: &str) -> String {
     }
 }
 
+/// モデル名を比べるための形（区切りを / に、小文字に）。
+pub fn name_key(name: &str) -> String {
+    name.trim().replace('\\', "/").to_lowercase()
+}
+
+/// `name` を、ComfyUI が返した一覧の書き方に合わせる。
+/// Windows の ComfyUI はサブフォルダを `\` で区切るので、Kiln が `/` で持っている名前はそのままでは通らない。
+/// 一覧にない名前は None（ComfyUI に入っていない）。
+pub fn resolve_name(name: &str, available: &[String]) -> Option<String> {
+    if available.iter().any(|a| a == name) {
+        return Some(name.to_string());
+    }
+    let key = name_key(name);
+    available.iter().find(|a| name_key(a) == key).cloned()
+}
+
 /// ベースモデル名をサブフォルダ名にする（例: "SDXL 1.0" → "SDXL_1.0"）。
 pub fn base_folder(base_model: &str) -> String {
     sanitize_name(&base_model.replace(' ', "_"))
@@ -163,6 +179,33 @@ pub fn scan_models(models_root: &Path) -> Vec<LocalModel> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn resolves_names_written_with_either_separator() {
+        use super::resolve_name;
+        let win = vec![
+            "Illustrious\\mina.safetensors".to_string(),
+            "base.safetensors".to_string(),
+        ];
+        assert_eq!(
+            resolve_name("Illustrious/mina.safetensors", &win).as_deref(),
+            Some("Illustrious\\mina.safetensors")
+        );
+        assert_eq!(
+            resolve_name("illustrious/MINA.safetensors", &win).as_deref(),
+            Some("Illustrious\\mina.safetensors")
+        );
+        assert_eq!(
+            resolve_name("base.safetensors", &win).as_deref(),
+            Some("base.safetensors")
+        );
+        assert_eq!(resolve_name("missing.safetensors", &win), None);
+        let unix = vec!["Illustrious/mina.safetensors".to_string()];
+        assert_eq!(
+            resolve_name("Illustrious\\mina.safetensors", &unix).as_deref(),
+            Some("Illustrious/mina.safetensors")
+        );
+    }
+
     use super::*;
 
     #[test]

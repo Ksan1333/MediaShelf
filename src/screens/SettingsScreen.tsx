@@ -229,7 +229,7 @@ export function SettingsScreen({ settings, onSaved }: Props) {
         <section className="card">
           <h2>ComfyUI の起動</h2>
           <p className="muted" style={{ margin: 0 }}>
-            空のままなら、インストール先から run_nvidia_gpu.bat（ポータブル版）か main.py を探して起動します。変えたあとは「保存」してから起動してください。
+            空のままなら、インストール先から ComfyUI を探して起動します（ポータブル版は同梱の Python で main.py を直接起動し、ブラウザは開きません）。ComfyUI Desktop（アプリ版）は、起動するものにアプリの場所を入れてください。変えたあとは「保存」してから起動してください。
           </p>
           <div className="field">
             <label htmlFor="launch-cmd">起動するもの（空なら自動）</label>

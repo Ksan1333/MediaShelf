@@ -74,9 +74,27 @@ pub fn split_args(s: &str) -> Vec<String> {
 }
 
 /// ComfyUI のフォルダから、起動に使うものを推測する。見つからなければ None。
-/// - ポータブル版: `run_nvidia_gpu.bat`（ComfyUI_windows_portable の直下）
+/// - ポータブル版: 同梱の `python_embeded/python.exe` で `ComfyUI/main.py` を直接起動する。
+///   バッチファイル（run_nvidia_gpu.bat）は追加の引数を渡せず、ブラウザも開いてしまうため、見つからないときだけ使う
 /// - 手動インストール: `main.py` を `python` で起動（venv があればその python）
 pub fn guess(comfy_dir: &Path) -> Option<LaunchPlan> {
+    for root in [Some(comfy_dir), comfy_dir.parent()].into_iter().flatten() {
+        let python = root.join("python_embeded").join("python.exe");
+        let main = root.join("ComfyUI").join("main.py");
+        if python.is_file() && main.is_file() {
+            return Some(LaunchPlan {
+                program: python.display().to_string(),
+                args: vec![
+                    "-s".into(),
+                    main.display().to_string(),
+                    "--windows-standalone-build".into(),
+                    // Kiln から起動するときは、ブラウザで ComfyUI の画面を開かない
+                    "--disable-auto-launch".into(),
+                ],
+                workdir: root.to_path_buf(),
+            });
+        }
+    }
     for bat in [
         "run_nvidia_gpu.bat",
         "run_nvidia_gpu_fast_fp16_accumulation.bat",
@@ -270,6 +288,29 @@ mod tests {
         let p = guess(&comfy).unwrap();
         assert!(p.program.ends_with("run_nvidia_gpu.bat"));
         assert_eq!(p.workdir, portable);
+
+        // 同梱の python があれば、バッチファイルではなく直接起動する
+        std::fs::create_dir_all(portable.join("python_embeded")).unwrap();
+        std::fs::write(portable.join("python_embeded").join("python.exe"), "").unwrap();
+        std::fs::write(comfy.join("main.py"), "").unwrap();
+        let p = guess(&comfy).unwrap();
+        assert!(p.program.ends_with("python.exe"));
+        assert!(p.args.contains(&"--disable-auto-launch".to_string()));
+        assert!(p.args[1].ends_with("main.py"));
+        assert_eq!(p.workdir, portable);
+        let planned = plan(
+            &LaunchConfig {
+                args: "--lowvram".into(),
+                ..Default::default()
+            },
+            &comfy.display().to_string(),
+        )
+        .unwrap();
+        assert_eq!(
+            planned.args.last().map(String::as_str),
+            Some("--lowvram"),
+            "追加の引数が渡る"
+        );
 
         let manual = temp("manual");
         std::fs::write(manual.join("main.py"), "").unwrap();

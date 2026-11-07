@@ -273,6 +273,38 @@ pub(crate) fn spawn_heat_watch(
     });
 }
 
+/// モデルと LoRA の名前を、ComfyUI の一覧の書き方（Windows では `\` 区切り）に合わせる。
+/// 一覧にないものがあれば、焼き始める前に理由を返す。一覧を取れないときは名前をそのまま使う。
+pub(crate) struct ModelNames {
+    checkpoints: Option<Vec<String>>,
+    loras: Option<Vec<String>>,
+}
+
+impl ModelNames {
+    pub(crate) async fn fetch(client: &ComfyClient) -> Self {
+        let (c, l) = tokio::join!(client.list_checkpoints(), client.list_loras());
+        Self {
+            checkpoints: c.ok().filter(|v| !v.is_empty()),
+            loras: l.ok(),
+        }
+    }
+
+    pub(crate) fn resolve(&self, p: &mut GenParams) -> Result<(), String> {
+        use kiln_core::models::resolve_name;
+        if let (Some(ckpt), Some(list)) = (p.checkpoint.as_mut(), &self.checkpoints) {
+            *ckpt = resolve_name(ckpt, list)
+                .ok_or_else(|| format!("モデル「{ckpt}」が ComfyUI に見つかりません"))?;
+        }
+        if let Some(list) = &self.loras {
+            for l in &mut p.loras {
+                l.name = resolve_name(&l.name, list)
+                    .ok_or_else(|| format!("LoRA「{}」が ComfyUI に見つかりません", l.name))?;
+            }
+        }
+        Ok(())
+    }
+}
+
 /// 焼成に使うワークフロー。id がなければ同梱の標準 txt2img。
 pub(crate) fn load_workflow(app: &AppHandle, id: Option<i64>) -> Result<Workflow, String> {
     let Some(id) = id else {
@@ -291,8 +323,26 @@ pub(crate) fn load_workflow(app: &AppHandle, id: Option<i64>) -> Result<Workflow
     Ok(wf)
 }
 
-async fn drive(app: AppHandle, req: RunRequest, wf: Workflow, mut run: TargetRun, run_id: i64) {
+async fn drive(app: AppHandle, mut req: RunRequest, wf: Workflow, mut run: TargetRun, run_id: i64) {
     let client = ComfyClient::new(&req.base_url, "kiln");
+    // 名前の書き方を ComfyUI に合わせる（見つからなければ、何度も拒否される前にここで止める）
+    if let Err(message) = ModelNames::fetch(&client).await.resolve(&mut req.params) {
+        let _ = app.state::<AppState>().store.lock().unwrap().finish_run(
+            run_id,
+            "error",
+            Counts {
+                fired: 0,
+                cracked: 0,
+                bisque: 0,
+            },
+            now_secs(),
+        );
+        let _ = app.emit(
+            "run-update",
+            update(run_id, &run, "error", None, Some(message)),
+        );
+        return;
+    }
     let (settings, wildcard_lists, crack_model) = {
         let state = app.state::<AppState>();
         let store = state.store.lock().unwrap();

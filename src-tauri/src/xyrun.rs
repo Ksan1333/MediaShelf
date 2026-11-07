@@ -100,6 +100,11 @@ async fn drive(
 ) {
     let client = ComfyClient::new(&base_url, "kiln");
     let total = cells.len();
+    let names = runner::ModelNames::fetch(&client).await;
+    let mut cells = cells;
+    let resolved: Result<(), String> = cells
+        .iter_mut()
+        .try_for_each(|c| names.resolve(&mut c.params));
     let emit =
         |phase: &'static str, done: usize, cell: Option<XyCellUpdate>, message: Option<String>| {
             let _ = app.emit(
@@ -131,6 +136,17 @@ async fn drive(
         .join(format!("xy-{xy_id}"));
     if let Err(e) = std::fs::create_dir_all(&dir) {
         emit("error", 0, None, Some(format!("保存先を作れません: {e}")));
+        let _ = app
+            .state::<AppState>()
+            .store
+            .lock()
+            .unwrap()
+            .finish_xy(xy_id, "error");
+        return;
+    }
+
+    if let Err(message) = resolved {
+        emit("error", 0, None, Some(message));
         let _ = app
             .state::<AppState>()
             .store

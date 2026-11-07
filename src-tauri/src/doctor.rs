@@ -33,13 +33,25 @@ pub struct Check {
     pub fix: String,
 }
 
-fn check(label: &'static str, level: Level, detail: impl Into<String>, fix: impl Into<String>) -> Check {
-    Check { label, level, detail: detail.into(), fix: fix.into() }
+fn check(
+    label: &'static str,
+    level: Level,
+    detail: impl Into<String>,
+    fix: impl Into<String>,
+) -> Check {
+    Check {
+        label,
+        level,
+        detail: detail.into(),
+        fix: fix.into(),
+    }
 }
 
 /// 時間を区切って待つ。間に合わなければ Err。
 async fn within<T>(secs: u64, f: impl Future<Output = T>) -> Result<T, String> {
-    tokio::time::timeout(Duration::from_secs(secs), f).await.map_err(|_| format!("{secs} 秒待っても応答がありません"))
+    tokio::time::timeout(Duration::from_secs(secs), f)
+        .await
+        .map_err(|_| format!("{secs} 秒待っても応答がありません"))
 }
 
 pub async fn run(app: &AppHandle) -> Vec<Check> {
@@ -49,15 +61,22 @@ pub async fn run(app: &AppHandle) -> Vec<Check> {
 
     // 保存先
     let probe = state.images_dir.join(".kiln-write-test");
-    out.push(match std::fs::write(&probe, b"ok").and_then(|_| std::fs::remove_file(&probe)) {
-        Ok(()) => check("画像の保存先", Level::Ok, state.images_dir.display().to_string(), ""),
-        Err(e) => check(
-            "画像の保存先",
-            Level::Ng,
-            format!("{} に書き込めません: {e}", state.images_dir.display()),
-            "ウイルス対策ソフトや、フォルダのアクセス許可を確認してください",
-        ),
-    });
+    out.push(
+        match std::fs::write(&probe, b"ok").and_then(|_| std::fs::remove_file(&probe)) {
+            Ok(()) => check(
+                "画像の保存先",
+                Level::Ok,
+                state.images_dir.display().to_string(),
+                "",
+            ),
+            Err(e) => check(
+                "画像の保存先",
+                Level::Ng,
+                format!("{} に書き込めません: {e}", state.images_dir.display()),
+                "ウイルス対策ソフトや、フォルダのアクセス許可を確認してください",
+            ),
+        },
+    );
 
     // GPU
     let gpu = state.gpu.lock().unwrap().read();
@@ -95,7 +114,9 @@ pub async fn run(app: &AppHandle) -> Vec<Check> {
 
     // ComfyUI の接続
     let client = ComfyClient::new(&settings.comfy_url, "kiln");
-    let stats = within(8, client.system_stats()).await.and_then(|r| r.map_err(|e| e.to_string()));
+    let stats = within(8, client.system_stats())
+        .await
+        .and_then(|r| r.map_err(|e| e.to_string()));
     let connected = stats.is_ok();
     out.push(match &stats {
         Ok(s) => check(
@@ -112,7 +133,7 @@ pub async fn run(app: &AppHandle) -> Vec<Check> {
             "ComfyUI に接続",
             Level::Ng,
             format!("{}: {e}", settings.comfy_url),
-            "ComfyUI を起動してください（設定画面の「ComfyUI の起動」からも起動できます）。接続先が 127.0.0.1:8188 以外なら設定を直してください",
+            "ComfyUI を起動してください（設定画面の「ComfyUI の起動」からも起動できます）。ComfyUI Desktop（アプリ版）は 127.0.0.1:8000 で動くので、接続先をそちらに直してください",
         ),
     });
 
@@ -124,18 +145,38 @@ pub async fn run(app: &AppHandle) -> Vec<Check> {
             within(8, client.list_upscale_models()),
         );
         out.push(match ckpts.and_then(|r| r.map_err(|e| e.to_string())) {
-            Ok(list) if !list.is_empty() => check("チェックポイント", Level::Ok, format!("{} 個（例: {}）", list.len(), list[0]), ""),
+            Ok(list) if !list.is_empty() => check(
+                "チェックポイント",
+                Level::Ok,
+                format!("{} 個（例: {}）", list.len(), list[0]),
+                "",
+            ),
             Ok(_) => check(
                 "チェックポイント",
                 Level::Ng,
                 "ComfyUI にモデルが1つもありません",
                 "models/checkpoints にモデルを置くか、素材画面で Civitai から入れてください",
             ),
-            Err(e) => check("チェックポイント", Level::Ng, e, "ComfyUI の画面でエラーが出ていないか確認してください"),
+            Err(e) => check(
+                "チェックポイント",
+                Level::Ng,
+                e,
+                "ComfyUI の画面でエラーが出ていないか確認してください",
+            ),
         });
         out.push(match samplers.and_then(|r| r.map_err(|e| e.to_string())) {
-            Ok((s, _)) if !s.is_empty() => check("KSampler ノード", Level::Ok, format!("サンプラー {} 種類", s.len()), ""),
-            Ok(_) | Err(_) => check("KSampler ノード", Level::Ng, "KSampler の情報を読めません", "ComfyUI を最新に更新してください"),
+            Ok((s, _)) if !s.is_empty() => check(
+                "KSampler ノード",
+                Level::Ok,
+                format!("サンプラー {} 種類", s.len()),
+                "",
+            ),
+            Ok(_) | Err(_) => check(
+                "KSampler ノード",
+                Level::Ng,
+                "KSampler の情報を読めません",
+                "ComfyUI を最新に更新してください",
+            ),
         });
         out.push(match tagger.and_then(|r| r.map_err(|e| e.to_string())) {
             Ok(m) if !m.is_empty() => {
@@ -159,13 +200,25 @@ pub async fn run(app: &AppHandle) -> Vec<Check> {
             ),
         });
     } else {
-        for label in ["チェックポイント", "KSampler ノード", "タグ判定（WD14 Tagger）", "アップスケールモデル"] {
-            out.push(check(label, Level::Skip, "ComfyUI に接続できないため確かめていません", ""));
+        for label in [
+            "チェックポイント",
+            "KSampler ノード",
+            "タグ判定（WD14 Tagger）",
+            "アップスケールモデル",
+        ] {
+            out.push(check(
+                label,
+                Level::Skip,
+                "ComfyUI に接続できないため確かめていません",
+                "",
+            ));
         }
     }
 
     // ローカル LLM（任意）
-    let models = within(6, llm::list_models(&settings.llm)).await.and_then(|r| r.map_err(|e| e.to_string()));
+    let models = within(6, llm::list_models(&settings.llm))
+        .await
+        .and_then(|r| r.map_err(|e| e.to_string()));
     out.push(match &models {
         Ok(list) if settings.llm.model.trim().is_empty() => check(
             "ローカル LLM",
@@ -188,9 +241,17 @@ pub async fn run(app: &AppHandle) -> Vec<Check> {
         ),
     });
     if !settings.vision_model.trim().is_empty() {
-        let found = models.as_ref().map(|l| l.iter().any(|m| m == &settings.vision_model)).unwrap_or(false);
+        let found = models
+            .as_ref()
+            .map(|l| l.iter().any(|m| m == &settings.vision_model))
+            .unwrap_or(false);
         out.push(if found {
-            check("画像レビュー用の LLM", Level::Ok, settings.vision_model.clone(), "")
+            check(
+                "画像レビュー用の LLM",
+                Level::Ok,
+                settings.vision_model.clone(),
+                "",
+            )
         } else {
             check(
                 "画像レビュー用の LLM",
