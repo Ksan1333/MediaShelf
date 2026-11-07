@@ -3,6 +3,7 @@
 
 mod comfyproc;
 mod disk;
+mod doctor;
 mod gpu;
 mod materials;
 mod postproc;
@@ -1038,6 +1039,12 @@ fn prepend_tags(body: String, tags: String) -> String {
     prompt::prepend_tags(&body, &tags)
 }
 
+/// 動作の確認（自己診断）。
+#[tauri::command]
+async fn run_doctor(app: AppHandle) -> Vec<doctor::Check> {
+    doctor::run(&app).await
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -1154,7 +1161,8 @@ pub fn run() {
             list_characters,
             save_character,
             delete_character,
-            prepend_tags
+            prepend_tags,
+            run_doctor
         ])
         .build(tauri::generate_context!())
         .expect("Kiln の起動に失敗しました")

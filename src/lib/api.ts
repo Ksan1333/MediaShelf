@@ -56,6 +56,13 @@ export interface RunRequest {
   workflowId: number | null;
 }
 
+export interface DoctorCheck {
+  label: string;
+  level: "ok" | "warn" | "ng" | "skip";
+  detail: string;
+  fix: string;
+}
+
 export interface DiskBucket {
   files: number;
   bytes: number;
@@ -523,6 +530,7 @@ export const api = {
   moveQueued: (id: number, up: boolean) => call<boolean>("move_queued", { id, up }),
   clearFinishedQueue: () => call<number>("clear_finished_queue"),
   setQueuePaused: (paused: boolean) => call<void>("set_queue_paused", { paused }),
+  runDoctor: () => call<DoctorCheck[]>("run_doctor"),
   diskUsage: () => call<DiskUsage>("disk_usage"),
   cleanRejected: (days: number, apply: boolean) =>
     call<{ images: number; files: number; bytes: number; failed: string[] }>("clean_rejected", { days, apply }),

@@ -1,6 +1,7 @@
 // 設定画面: 接続先（ComfyUI・LLM）、表示、焼成の既定値、品質ゲート、窯の温度のしきい値。
 import { useEffect, useState } from "react";
 import { BackupPanel } from "../components/BackupPanel";
+import { DoctorPanel } from "../components/DoctorPanel";
 import { DiskPanel } from "../components/DiskPanel";
 import { ComfyProcessPanel } from "../components/ComfyProcessPanel";
 import { api, applyTheme, thermalDefaults, type CrackStatus, type WorkflowInfo, type LlmProvider, type Settings, type Theme, type ThermalConfig } from "../lib/api";
@@ -199,6 +200,11 @@ export function SettingsScreen({ settings, onSaved }: Props) {
           </button>
         </div>
       </div>
+
+      <section className="card" style={{ marginBottom: 16 }}>
+        <h2>動作の確認</h2>
+        <DoctorPanel />
+      </section>
 
       <div className="settings-grid">
         <section className="card">

@@ -177,7 +177,7 @@ export default function App() {
                 {starting || procState === "starting" ? "起動しています…（モデルの読み込みに数十秒かかります）" : "ComfyUI を起動する"}
               </button>
               <button type="button" className="btn" onClick={() => setScreen("settings")}>
-                設定を開く
+                設定と動作の確認を開く
               </button>
             </div>
           </div>

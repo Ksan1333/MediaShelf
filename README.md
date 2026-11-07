@@ -65,9 +65,22 @@ src-tauri/          デスクトップアプリ（Tauri 2）。画面から呼�
   comfyproc.rs      Kiln から起動した ComfyUI のプロセス管理
   queue.rs          焼成キュー（予約焼成）の見張り役
   disk.rs           ディスク管理（使用量、棄却画像をごみ箱へ）
+  doctor.rs         動作の確認（自己診断）
 src/                画面（React + TypeScript）
 docs/               仕様の要点、デザイン方針、devlog
 ```
+
+## 試し方（インストーラー）
+
+Rust や Node.js を入れずに試すなら、GitHub の Actions で作ったインストーラーを使う。
+
+1. リポジトリの **Actions** → **Windows インストーラー** を開く（まだ作っていなければ **Run workflow** で作る。10 分ほど）
+2. いちばん上の実行を開き、下の **Artifacts** から `Kiln-windows-setup` をダウンロードして展開する
+3. `Kiln_*_x64-setup.exe` を実行する（自分のユーザーにだけ入る。管理者権限はいらない）
+   - 署名していないため「Windows によって PC が保護されました」と出る。**詳細情報** → **実行** で進める
+4. Kiln を開き、**設定** → **動作の確認** で足りないものを確かめる。結果は「結果をコピー」で貼り付けられる
+
+おすすめの順番: ComfyUI のインストール先を設定 → Kiln から ComfyUI を起動 → 目標 1 枚で焼成 → 窯出しで確認。
 
 ## 動かし方（Windows）
 
