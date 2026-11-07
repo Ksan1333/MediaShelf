@@ -126,7 +126,10 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
     }
   }
   const workflow = workflows.find((w) => w.id === workflowId) ?? null;
-  const [body, setBody] = useState("1girl, holding umbrella, train station, night, rain, reflections, cinematic lighting");
+  // 本文は空から始める（見本が入っていると、依頼文を書いても見本のまま焼いてしまう）
+  const [body, setBody] = useState("");
+  // 最後に本文を考えてもらったときの依頼文。今の依頼文と違えば、依頼文はまだ本文に反映されていない
+  const [draftedFrom, setDraftedFrom] = useState("");
   const [baseModel, setBaseModel] = useState<BaseModel>("illustrious");
   const [orientation, setOrientation] = useState<Orientation>("portrait");
   const [checkpoints, setCheckpoints] = useState<string[]>([]);
@@ -242,6 +245,7 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
     try {
       const d = await api.llmDraft(request, baseModel);
       setBody(d.body);
+      setDraftedFrom(request.trim());
       setDraftNote(d.note);
     } catch (e) {
       setError(String(e));
@@ -450,6 +454,7 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
     }
   }
 
+  const notDrafted = request.trim() !== "" && request.trim() !== draftedFrom;
   const fired = update?.fired ?? 0;
   const rejected = (update?.cracked ?? 0) + (update?.bisque ?? 0);
 
@@ -484,7 +489,22 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
             <label htmlFor="body" style={{ fontWeight: 700 }}>
               本文
             </label>
-            <textarea id="body" className="textarea" rows={3} value={body} onChange={(e) => setBody(e.target.value)} disabled={running} />
+            <textarea
+              id="body"
+              className="textarea"
+              rows={3}
+              placeholder="上の「本文を考える」で依頼文から作るか、ここに直接書きます（例: 1girl, holding umbrella, train station, night, rain）"
+              value={body}
+              onChange={(e) => setBody(e.target.value)}
+              disabled={running}
+            />
+            {notDrafted && (
+              <p role="status" style={{ margin: 0, color: "var(--warn)", fontSize: 14 }}>
+                {body.trim()
+                  ? "依頼文はまだ本文に反映されていません。焼くのはこの本文です。依頼文どおりにするなら「本文を考える」を押してください。"
+                  : "依頼文はまだ本文になっていません。「本文を考える」を押してください。"}
+              </p>
+            )}
             {placeholders.variables.length > 0 && (
               <div className="grid-2">
                 {placeholders.variables.map((v) => (
@@ -869,10 +889,10 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
               </button>
             ) : (
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                <button type="button" className="btn primary big flame-btn" onClick={start} disabled={!composed || !connected}>
+                <button type="button" className="btn primary big flame-btn" onClick={start} disabled={!composed || !connected || !body.trim()}>
                   火を入れる（生成開始）
                 </button>
-                <button type="button" className="btn big" onClick={tryOut} disabled={!composed}>
+                <button type="button" className="btn big" onClick={tryOut} disabled={!composed || !body.trim()}>
                   この設定で試し焼き
                 </button>
               </div>
@@ -882,7 +902,7 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
                 <label htmlFor="queue-at">予約の開始時刻（空なら順番が来しだい）</label>
                 <input id="queue-at" className="input" type="datetime-local" value={queueAt} onChange={(e) => setQueueAt(e.target.value)} />
               </div>
-              <button type="button" className="btn" onClick={enqueue} disabled={!composed}>
+              <button type="button" className="btn" onClick={enqueue} disabled={!composed || !body.trim()}>
                 キューに入れる
               </button>
             </div>
