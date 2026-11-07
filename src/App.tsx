@@ -141,6 +141,19 @@ export default function App() {
             {s.label}
           </button>
         ))}
+        {connection === "ng" && !crash && (
+          <div className="side-conn" role="status">
+            <strong>ComfyUI に接続できません</strong>
+            <span className="muted">{baseUrl} が動いていません。</span>
+            <button type="button" className="btn primary flame-btn" onClick={startComfy} disabled={starting || procState === "starting"}>
+              {starting || procState === "starting" ? "起動しています…" : "ComfyUI を起動する"}
+            </button>
+            {(starting || procState === "starting") && <span className="muted">モデルの読み込みに数十秒かかります。</span>}
+            <button type="button" className="btn" onClick={() => openSettings("doctor")}>
+              動作の確認
+            </button>
+          </div>
+        )}
         <button type="button" className="heat" style={{ border: "none", textAlign: "left", cursor: "pointer" }} onClick={() => setScreen("heat")}>
           <div className="muted">窯の温度（GPU）</div>
           <div style={{ fontSize: 18, fontWeight: 700 }}>{gpu ? `${gpu.tempC.toFixed(0)}°C` : "—"}</div>
@@ -167,22 +180,6 @@ export default function App() {
               </button>
               <button type="button" className="btn" onClick={() => setCrash(null)}>
                 閉じる
-              </button>
-            </div>
-          </div>
-        )}
-        {connection === "ng" && !crash && screen !== "settings" && (
-          <div className="card" role="status">
-            <h2>ComfyUI に接続できません</h2>
-            <p className="muted" style={{ margin: 0 }}>
-              ComfyUI（{baseUrl}）が動いていません。Kiln から起動するか、ご自分で起動してください。接続先が違う場合は設定画面で直せます。
-            </p>
-            <div style={{ display: "flex", gap: 8 }}>
-              <button type="button" className="btn primary flame-btn" onClick={startComfy} disabled={starting || procState === "starting"}>
-                {starting || procState === "starting" ? "起動しています…（モデルの読み込みに数十秒かかります）" : "ComfyUI を起動する"}
-              </button>
-              <button type="button" className="btn" onClick={() => openSettings("doctor")}>
-                設定と動作の確認を開く
               </button>
             </div>
           </div>

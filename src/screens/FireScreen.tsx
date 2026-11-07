@@ -474,8 +474,7 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
   return (
     <>
       <PageHeader title="焼成" note="依頼文から本文を作って焼く" />
-      <div className="columns">
-        <div className="col-main">
+      <div className="stack">
           {/* 1. 何を焼くか（依頼文 → 本文） */}
           <section className="card">
             <h2>何を焼きますか？</h2>
@@ -547,125 +546,6 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
             )}
           </section>
 
-          {/* 本文を手直しする道具 */}
-          <Fold
-            id="fire.tools"
-            title="本文の道具"
-            summary={[presetNames.length > 0 ? `ネガティブ +${presetNames.length}` : "", "キャラクター・改善案・保存"].filter(Boolean).join("・")}
-          >
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-              <label htmlFor="use-character" className="muted">
-                キャラクター
-              </label>
-              <select
-                id="use-character"
-                className="select"
-                style={{ width: "auto", minWidth: 180 }}
-                value=""
-                onFocus={() => api.listCharacters().then(setCharacters).catch(() => {})}
-                onChange={(e) => {
-                  const c = characters.find((x) => x.id === Number(e.target.value));
-                  if (c) applyCharacter(c);
-                }}
-                disabled={running}
-              >
-                <option value="">{characters.length ? "選んで本文に足す…" : "レシピ帳で作れます"}</option>
-                {characters.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            {negativePresets.length > 0 && (
-              <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }} role="group" aria-label="ネガティブに足すもの">
-                <span className="muted">ネガティブに足す:</span>
-                {negativePresets.map((p) => {
-                  const on = presetNames.includes(p.name);
-                  return (
-                    <button
-                      key={p.name}
-                      type="button"
-                      className="chip"
-                      aria-pressed={on}
-                      title={p.tags}
-                      style={{ cursor: "pointer", border: on ? "1px solid var(--accent)" : "1px solid transparent", color: on ? "var(--accent)" : undefined }}
-                      onClick={() => setPresetNames((cur) => (on ? cur.filter((n) => n !== p.name) : [...cur, p.name]))}
-                      disabled={running}
-                    >
-                      {on ? "✓ " : ""}
-                      {p.name}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-              {saveName === null ? (
-                <button type="button" className="btn" onClick={() => { setSaveName(""); setSaved(null); }} disabled={!body.trim()}>
-                  レシピ帳に保存
-                </button>
-              ) : (
-                <>
-                  <label htmlFor="save-name" className="visually-hidden">
-                    レシピの名前
-                  </label>
-                  <input id="save-name" className="input" style={{ flex: "1 1 180px" }} placeholder="レシピの名前" value={saveName} onChange={(e) => setSaveName(e.target.value)} />
-                  <button type="button" className="btn primary" onClick={saveRecipe} disabled={!saveName.trim()}>
-                    保存
-                  </button>
-                  <button type="button" className="btn" onClick={() => setSaveName(null)}>
-                    やめる
-                  </button>
-                </>
-              )}
-              {saved && <span style={{ color: "var(--good)", fontSize: 14 }}>{saved}</span>}
-            </div>
-            <RevisePanel body={body} baseModel={baseModel} issues={issues} disabled={running} onUse={setBody} />
-          </Fold>
-
-          {/* 実際に送るプロンプト */}
-          <Fold
-            id="fire.composed"
-            title="できあがったプロンプト"
-            summary={composed ? `品質タグ +${composed.added_quality.length}${composed.negative ? "・ネガティブあり" : ""}` : undefined}
-          >
-            <p className="muted" style={{ margin: 0 }}>
-              品質タグとネガティブは、LLM ではなくベースモデルごとのルールで付けます。
-            </p>
-            {composed ? (
-              <>
-                <span className="muted">ポジティブ</span>
-                <p className="code">
-                  {composed.added_quality.length > 0 && <span className="added">{composed.added_quality.join(", ")}, </span>}
-                  {composed.positive.slice(composed.added_quality.length ? composed.added_quality.join(", ").length + 2 : 0)}
-                </p>
-                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-                  <span className="muted">ネガティブ</span>
-                  {composed.removed_from_negative.length > 0 && (
-                    <span className="chip">本文と矛盾するため除外: {composed.removed_from_negative.join(", ")}</span>
-                  )}
-                </div>
-                <p className="code" style={{ color: "var(--sub)" }}>
-                  {composed.negative || "（このモデルではネガティブを使いません）"}
-                </p>
-              </>
-            ) : (
-              <p className="muted" style={{ margin: 0 }}>
-                Kilnアプリの中で開くと、ここに補完結果が表示されます。
-              </p>
-            )}
-          </Fold>
-
-          {latest && (
-            <section className="card">
-              <h2>最新の焼き上がり</h2>
-              <img className="result-img" src={latest} alt="最新の焼き上がり" />
-            </section>
-          )}
-        </div>
-
-        <div className="col-side">
           {/* 2. 焼く（ふだん触るものだけ） */}
           <section className="card">
             <h2>焼く</h2>
@@ -821,6 +701,125 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
             {update?.phase === "paused" && update.message && <p className="muted" style={{ margin: 0, color: "var(--warn)" }}>{update.message}</p>}
             {notice && <p className="muted" style={{ margin: 0, color: "var(--warn)" }}>{notice}</p>}
           </section>
+
+          {latest && (
+            <section className="card">
+              <h2>最新の焼き上がり</h2>
+              <img className="result-img" src={latest} alt="最新の焼き上がり" />
+            </section>
+          )}
+
+
+          {/* 本文を手直しする道具 */}
+          <Fold
+            id="fire.tools"
+            title="本文の道具"
+            summary={[presetNames.length > 0 ? `ネガティブ +${presetNames.length}` : "", "キャラクター・改善案・保存"].filter(Boolean).join("・")}
+          >
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+              <label htmlFor="use-character" className="muted">
+                キャラクター
+              </label>
+              <select
+                id="use-character"
+                className="select"
+                style={{ width: "auto", minWidth: 180 }}
+                value=""
+                onFocus={() => api.listCharacters().then(setCharacters).catch(() => {})}
+                onChange={(e) => {
+                  const c = characters.find((x) => x.id === Number(e.target.value));
+                  if (c) applyCharacter(c);
+                }}
+                disabled={running}
+              >
+                <option value="">{characters.length ? "選んで本文に足す…" : "レシピ帳で作れます"}</option>
+                {characters.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {negativePresets.length > 0 && (
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }} role="group" aria-label="ネガティブに足すもの">
+                <span className="muted">ネガティブに足す:</span>
+                {negativePresets.map((p) => {
+                  const on = presetNames.includes(p.name);
+                  return (
+                    <button
+                      key={p.name}
+                      type="button"
+                      className="chip"
+                      aria-pressed={on}
+                      title={p.tags}
+                      style={{ cursor: "pointer", border: on ? "1px solid var(--accent)" : "1px solid transparent", color: on ? "var(--accent)" : undefined }}
+                      onClick={() => setPresetNames((cur) => (on ? cur.filter((n) => n !== p.name) : [...cur, p.name]))}
+                      disabled={running}
+                    >
+                      {on ? "✓ " : ""}
+                      {p.name}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+              {saveName === null ? (
+                <button type="button" className="btn" onClick={() => { setSaveName(""); setSaved(null); }} disabled={!body.trim()}>
+                  レシピ帳に保存
+                </button>
+              ) : (
+                <>
+                  <label htmlFor="save-name" className="visually-hidden">
+                    レシピの名前
+                  </label>
+                  <input id="save-name" className="input" style={{ flex: "1 1 180px" }} placeholder="レシピの名前" value={saveName} onChange={(e) => setSaveName(e.target.value)} />
+                  <button type="button" className="btn primary" onClick={saveRecipe} disabled={!saveName.trim()}>
+                    保存
+                  </button>
+                  <button type="button" className="btn" onClick={() => setSaveName(null)}>
+                    やめる
+                  </button>
+                </>
+              )}
+              {saved && <span style={{ color: "var(--good)", fontSize: 14 }}>{saved}</span>}
+            </div>
+            <RevisePanel body={body} baseModel={baseModel} issues={issues} disabled={running} onUse={setBody} />
+          </Fold>
+
+
+          {/* 実際に送るプロンプト */}
+          <Fold
+            id="fire.composed"
+            title="できあがったプロンプト"
+            summary={composed ? `品質タグ +${composed.added_quality.length}${composed.negative ? "・ネガティブあり" : ""}` : undefined}
+          >
+            <p className="muted" style={{ margin: 0 }}>
+              品質タグとネガティブは、LLM ではなくベースモデルごとのルールで付けます。
+            </p>
+            {composed ? (
+              <>
+                <span className="muted">ポジティブ</span>
+                <p className="code">
+                  {composed.added_quality.length > 0 && <span className="added">{composed.added_quality.join(", ")}, </span>}
+                  {composed.positive.slice(composed.added_quality.length ? composed.added_quality.join(", ").length + 2 : 0)}
+                </p>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                  <span className="muted">ネガティブ</span>
+                  {composed.removed_from_negative.length > 0 && (
+                    <span className="chip">本文と矛盾するため除外: {composed.removed_from_negative.join(", ")}</span>
+                  )}
+                </div>
+                <p className="code" style={{ color: "var(--sub)" }}>
+                  {composed.negative || "（このモデルではネガティブを使いません）"}
+                </p>
+              </>
+            ) : (
+              <p className="muted" style={{ margin: 0 }}>
+                Kilnアプリの中で開くと、ここに補完結果が表示されます。
+              </p>
+            )}
+          </Fold>
 
           {/* ここから下は、必要なときだけ開く */}
           <Fold id="fire.lora" title="LoRA" summary={loras.length > 0 ? `${loras.length} 個` : "なし"}>
@@ -985,7 +984,6 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
             {queued && <span className="muted">{queued}</span>}
           </Fold>
           <QueuePanel refreshKey={queueKey} />
-        </div>
       </div>
     </>
   );

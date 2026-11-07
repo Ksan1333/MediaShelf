@@ -35,6 +35,24 @@ const SORTS = [
   { value: "Newest", label: "新しい順" },
 ];
 
+const KIND_LABEL: Record<string, string> = {
+  Checkpoint: "モデル（Checkpoint）",
+  LORA: "LoRA",
+  VAE: "VAE",
+  TextualInversion: "Embedding",
+  Upscaler: "アップスケーラー",
+  Controlnet: "ControlNet",
+};
+
+/** 種類ごとにまとめる（Checkpoint・LoRA を先に） */
+function groupByKind(list: LocalModel[]): [string, LocalModel[]][] {
+  const order = Object.keys(KIND_LABEL);
+  const map = new Map<string, LocalModel[]>();
+  for (const m of list) map.set(m.kind, [...(map.get(m.kind) ?? []), m]);
+  const rank = (k: string) => (order.indexOf(k) < 0 ? order.length : order.indexOf(k));
+  return [...map.entries()].sort((x, y) => rank(x[0]) - rank(y[0]));
+}
+
 export function MaterialsScreen({ downloads, hasComfyDir, onUse, onOpenSettings }: Props) {
   const [tab, setTab] = useState<"local" | "civitai" | "hf">("civitai");
   const [query, setQuery] = useState<SearchQuery>({ query: "", kind: "LORA", baseModel: "Illustrious", sort: "Most Downloaded", cursor: null, nsfw: false });
@@ -261,46 +279,52 @@ export function MaterialsScreen({ downloads, hasComfyDir, onUse, onOpenSettings 
                   {hasComfyDir ? "モデルが見つかりません。" : "ComfyUI のインストール先を設定すると表示されます。"}
                 </p>
               ) : (
-                <div style={{ overflowX: "auto" }}>
-                  <table className="table">
-                    <thead>
-                      <tr>
-                        <th>種類</th>
-                        <th>名前</th>
-                        <th>大きさ</th>
-                        <th>出どころ</th>
-                        <th></th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {local.map((m) => (
-                        <tr key={m.path}>
-                          <td>{m.kind}</td>
-                          <td style={{ overflowWrap: "anywhere" }}>{m.name}</td>
-                          <td>{formatBytes(m.size)}</td>
-                          <td>
-                            {m.sidecar ? (
-                              <span>
-                                {m.sidecar.modelName}（{m.sidecar.baseModel}）
-                                {m.sidecar.trainedWords.length > 0 && <span className="muted"> トリガー: {m.sidecar.trainedWords.join(", ")}</span>}
-                              </span>
-                            ) : (
-                              <button type="button" className="btn" style={{ minHeight: 36 }} onClick={() => identify(m)} disabled={identifying !== null}>
-                                {identifying === m.path ? "照合中…" : "照合する"}
-                              </button>
-                            )}
-                          </td>
-                          <td>
-                            {(m.kind === "Checkpoint" || m.kind === "LORA") && (
-                              <button type="button" className="btn" style={{ minHeight: 36 }} onClick={() => use(m)}>
-                                この素材で焼く
-                              </button>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                <div className="model-groups">
+                  {groupByKind(local).map(([kind, items]) => (
+                    <section key={kind} aria-label={kind}>
+                      <h3 className="model-group-head">
+                        {KIND_LABEL[kind] ?? kind}
+                        <span className="muted">{items.length}</span>
+                      </h3>
+                      <ul className="model-list">
+                        {items.map((m) => {
+                          const parts = m.name.split(/[\\/]/);
+                          const file = parts.pop() ?? m.name;
+                          const folder = parts.join(" / ");
+                          return (
+                            <li key={m.path} className="model-row">
+                              <div className="model-info">
+                                <div className="model-name" title={m.name}>
+                                  {file}
+                                </div>
+                                <div className="model-meta">
+                                  {folder && <span>{folder}</span>}
+                                  <span>{formatBytes(m.size)}</span>
+                                  {m.sidecar && <span className="chip">{m.sidecar.baseModel}</span>}
+                                  {m.sidecar && <span>出どころ: {m.sidecar.modelName}</span>}
+                                </div>
+                                {m.sidecar && m.sidecar.trainedWords.length > 0 && (
+                                  <div className="model-meta">トリガー語: {m.sidecar.trainedWords.join(", ")}</div>
+                                )}
+                              </div>
+                              <div className="model-actions">
+                                {!m.sidecar && (
+                                  <button type="button" className="btn" onClick={() => identify(m)} disabled={identifying !== null}>
+                                    {identifying === m.path ? "照合中…" : "照合する"}
+                                  </button>
+                                )}
+                                {(m.kind === "Checkpoint" || m.kind === "LORA") && (
+                                  <button type="button" className="btn" onClick={() => use(m)}>
+                                    この素材で焼く
+                                  </button>
+                                )}
+                              </div>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </section>
+                  ))}
                 </div>
               )}
               <p className="muted" style={{ margin: 0 }}>
