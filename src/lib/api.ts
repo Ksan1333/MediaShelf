@@ -148,6 +148,8 @@ export interface Settings {
   vision_model: string;
   backup_dir: string;
   work_dir: string;
+  blind_work_minutes: number;
+  blind_rest_minutes: number;
   negative_presets: NegativePreset[];
 }
 
@@ -570,6 +572,8 @@ export const DEFAULT_SETTINGS: Settings = {
   vision_model: "",
   backup_dir: "",
   work_dir: "",
+  blind_work_minutes: 20,
+  blind_rest_minutes: 3,
   // kiln-core の default_negative_presets と同じ
   negative_presets: [
     { name: "文字・透かしを避ける", tags: "text, watermark, signature, logo, username, artist name" },

@@ -246,8 +246,22 @@ pub(crate) fn spawn_heat_watch(
 ) {
     tauri::async_runtime::spawn(async move {
         let started = Instant::now();
+        let settings = app
+            .state::<AppState>()
+            .store
+            .lock()
+            .unwrap()
+            .settings()
+            .unwrap_or_default();
+        let mut rest = kiln_core::thermal::RestSchedule::new(
+            u64::from(settings.blind_work_minutes) * 60,
+            u64::from(settings.blind_rest_minutes) * 60,
+        );
         while !stop.load(Ordering::SeqCst) {
             let reading = app.state::<AppState>().gpu.lock().unwrap().read();
+            // 温度を読めないときは、時間で区切って休む
+            let resting = reading.is_none() && rest.observe(started.elapsed().as_secs());
+            guard.lock().unwrap().set_resting(resting);
             if let Some(reading) = reading {
                 let (action, state) = {
                     let mut g = guard.lock().unwrap();
@@ -382,12 +396,13 @@ async fn drive(app: AppHandle, mut req: RunRequest, wf: Workflow, mut run: Targe
 
     // タグ判定: ComfyUI に WD14 Tagger ノードがあるときだけ使う
     let tagger: Option<TaggerOptions> = if settings.tagger.enabled {
-        let available = client.tagger_models().await.unwrap_or_default();
+        let (available, declared) = client.tagger_spec().await.unwrap_or_default();
         match settings.tagger.pick_model(&available) {
             Some(model) => Some(TaggerOptions {
                 model,
                 threshold: settings.tagger.threshold,
                 character_threshold: settings.tagger.character_threshold,
+                declared,
             }),
             None => {
                 emit(update(
@@ -428,13 +443,8 @@ async fn drive(app: AppHandle, mut req: RunRequest, wf: Workflow, mut run: Targe
             RunStatus::Running => {}
         }
         if guard.lock().unwrap().is_blocked() {
-            emit(update(
-                run_id,
-                &run,
-                "paused",
-                None,
-                Some("窯が熱くなったため、冷めるのを待っています".into()),
-            ));
+            let message = guard.lock().unwrap().blocked_message();
+            emit(update(run_id, &run, "paused", None, Some(message.into())));
             tokio::time::sleep(Duration::from_secs(3)).await;
             continue;
         }

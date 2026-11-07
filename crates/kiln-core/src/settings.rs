@@ -104,6 +104,9 @@ pub struct Settings {
     pub negative_presets: Vec<NegativePreset>,
     /// 作業フォルダ（画像・書き出し・バックアップの置き場）。空ならアプリのデータフォルダ
     pub work_dir: String,
+    /// GPU の温度を読めないときの休憩（焼き続ける分数・休む分数。休む分数が 0 なら休まない）
+    pub blind_work_minutes: u32,
+    pub blind_rest_minutes: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -183,6 +186,8 @@ impl Default for Settings {
             backup_dir: String::new(),
             negative_presets: default_negative_presets(),
             work_dir: String::new(),
+            blind_work_minutes: 20,
+            blind_rest_minutes: 3,
         }
     }
 }

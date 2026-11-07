@@ -156,6 +156,49 @@ pub struct TaggerOptions {
     pub model: String,
     pub threshold: f32,
     pub character_threshold: f32,
+    /// ComfyUI に入っているタガーノードの入力の一覧。分かっていれば、それに合わせて入力を組み立てる
+    /// （知らない入力は既定値で埋め、ノードにない入力は送らない）。空なら決め打ちの入力を送る
+    #[serde(default)]
+    pub declared: Vec<crate::comfy::NodeInput>,
+}
+
+impl TaggerOptions {
+    /// タガーノードに渡す入力。
+    fn inputs(&self, image: Value) -> Map<String, Value> {
+        let ours = |name: &str| -> Option<Value> {
+            Some(match name {
+                "image" => image.clone(),
+                "model" => Value::from(self.model.clone()),
+                "threshold" => Value::from(self.threshold),
+                "character_threshold" => Value::from(self.character_threshold),
+                "replace_underscore" => Value::Bool(true),
+                "trailing_comma" => Value::Bool(false),
+                "exclude_tags" => Value::from(""),
+                _ => return None,
+            })
+        };
+        let mut m = Map::new();
+        if self.declared.is_empty() {
+            for k in [
+                "image",
+                "model",
+                "threshold",
+                "character_threshold",
+                "replace_underscore",
+                "trailing_comma",
+                "exclude_tags",
+            ] {
+                m.insert(k.into(), ours(k).expect("上の一覧はすべて分かる"));
+            }
+            return m;
+        }
+        for input in &self.declared {
+            if let Some(v) = ours(&input.name).or_else(|| input.default.clone()) {
+                m.insert(input.name.clone(), v);
+            }
+        }
+        m
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -296,18 +339,7 @@ impl Workflow {
         if let (Some(link), Some(obj)) = (self.decoded_image_link(), g.as_object_mut()) {
             obj.insert(
                 TAGGER_NODE_ID.to_string(),
-                serde_json::json!({
-                    "class_type": TAGGER_CLASS,
-                    "inputs": {
-                        "image": link,
-                        "model": t.model,
-                        "threshold": t.threshold,
-                        "character_threshold": t.character_threshold,
-                        "replace_underscore": true,
-                        "trailing_comma": false,
-                        "exclude_tags": ""
-                    }
-                }),
+                serde_json::json!({ "class_type": TAGGER_CLASS, "inputs": t.inputs(link) }),
             );
         }
         g
@@ -443,12 +475,55 @@ mod tests {
     }
 
     #[test]
+    fn builds_tagger_inputs_from_the_installed_node() {
+        use crate::comfy::{NodeInput, parse_node_inputs};
+        // 版の違うタガー: trailing_comma がなく、知らない入力 tag_limit がある
+        let info = serde_json::json!({ TAGGER_CLASS: { "input": {
+            "required": {
+                "image": ["IMAGE"],
+                "model": [["wd-v1-4-moat-tagger-v2", "wd-eva02-large-tagger-v3"]],
+                "threshold": ["FLOAT", {"default": 0.35}],
+                "character_threshold": ["FLOAT", {"default": 0.85}],
+                "replace_underscore": ["BOOLEAN", {"default": false}],
+                "tag_limit": ["INT", {"default": 50}],
+                "mode": ["COMBO", {"options": ["fast", "slow"]}]
+            },
+            "optional": { "exclude_tags": ["STRING", {"default": ""}] }
+        }}});
+        let declared = parse_node_inputs(&info, TAGGER_CLASS);
+        assert_eq!(declared.len(), 8);
+        assert!(declared.contains(&NodeInput {
+            name: "image".into(),
+            required: true,
+            default: None
+        }));
+        let t = TaggerOptions {
+            model: "wd-eva02-large-tagger-v3".into(),
+            threshold: 0.4,
+            character_threshold: 0.9,
+            declared,
+        };
+        let g = Workflow::default_txt2img().apply_with_tagger(&GenParams::default(), &t);
+        let inputs = g[TAGGER_NODE_ID]["inputs"].as_object().unwrap();
+        assert_eq!(inputs["model"], "wd-eva02-large-tagger-v3");
+        assert_eq!(inputs["replace_underscore"], true, "Kiln が決める値");
+        assert_eq!(inputs["tag_limit"], 50, "知らない入力は既定値で埋める");
+        assert_eq!(inputs["mode"], "fast");
+        assert!(
+            !inputs.contains_key("trailing_comma"),
+            "ノードにない入力は送らない"
+        );
+        assert_eq!(inputs["image"], serde_json::json!(["8", 0]));
+    }
+
+    #[test]
     fn adds_tagger_connected_to_decoded_image() {
         let wf = Workflow::default_txt2img();
         let t = TaggerOptions {
             model: "wd-eva02-large-tagger-v3".into(),
             threshold: 0.35,
             character_threshold: 0.85,
+            declared: Vec::new(),
         };
         let g = wf.apply_with_tagger(&GenParams::default(), &t);
         let node = &g[TAGGER_NODE_ID];

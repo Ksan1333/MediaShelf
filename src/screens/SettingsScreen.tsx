@@ -659,6 +659,14 @@ export function SettingsScreen({ settings, onSaved }: Props) {
           <p className="muted" style={{ margin: 0 }}>
             再開 ＜ 警告 ≦ 一時停止 ＜ 緊急停止 の順にしてください。停止と再開に差があるほど、止まったり動いたりを繰り返しにくくなります。
           </p>
+          <h3 style={{ margin: "8px 0 0", fontSize: 14 }}>温度を読めないときの休憩</h3>
+          <p className="muted" style={{ margin: 0 }}>
+            NVIDIA 以外の GPU などで温度を読めないときは、温度の代わりに時間で区切って休みます。休む時間を 0 にすると休みません。
+          </p>
+          <div className="grid-2">
+            <NumberField id="blind-work" label="焼き続ける時間（分）" value={draft.blind_work_minutes} min={1} onChange={(v) => set("blind_work_minutes", Math.max(1, Math.round(v)))} />
+            <NumberField id="blind-rest" label="休む時間（分）" value={draft.blind_rest_minutes} min={0} onChange={(v) => set("blind_rest_minutes", Math.max(0, Math.round(v)))} />
+          </div>
         </section>
 
         <section className="card">

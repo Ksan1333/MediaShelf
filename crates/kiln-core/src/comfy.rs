@@ -172,6 +172,61 @@ pub fn parse_combo_options(body: &Value, class: &str, input: &str) -> Vec<String
     names
 }
 
+/// ノードの入力1つ分（`/object_info` から読んだもの）。
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct NodeInput {
+    pub name: String,
+    pub required: bool,
+    /// 既定値（数値・文字・真偽の既定値、選択肢なら先頭）。ノードどうしをつなぐ入力（IMAGE など）は None
+    pub default: Option<Value>,
+}
+
+/// `/object_info/{class}` の応答から、ノードの入力の一覧を読む（required → optional の順）。
+pub fn parse_node_inputs(body: &Value, class: &str) -> Vec<NodeInput> {
+    let mut out = Vec::new();
+    let Some(input) = body.get(class).and_then(|n| n.get("input")) else {
+        return out;
+    };
+    for (section, required) in [("required", true), ("optional", false)] {
+        let Some(map) = input.get(section).and_then(Value::as_object) else {
+            continue;
+        };
+        for (name, spec) in map {
+            let spec = spec.as_array();
+            let kind = spec.and_then(|s| s.first());
+            let opts = spec.and_then(|s| s.get(1));
+            let default = match kind {
+                // 古い形式の選択肢: [["a", "b"], {...}]
+                Some(Value::Array(list)) => list.first().cloned(),
+                Some(Value::String(t)) if t == "COMBO" => {
+                    opts.and_then(|o| o.get("default").cloned()).or_else(|| {
+                        opts.and_then(|o| o.get("options"))
+                            .and_then(Value::as_array)
+                            .and_then(|l| l.first().cloned())
+                    })
+                }
+                Some(Value::String(t))
+                    if matches!(t.as_str(), "INT" | "FLOAT" | "STRING" | "BOOLEAN") =>
+                {
+                    opts.and_then(|o| o.get("default").cloned())
+                        .or(match t.as_str() {
+                            "STRING" => Some(Value::String(String::new())),
+                            "BOOLEAN" => Some(Value::Bool(false)),
+                            _ => Some(Value::from(0)),
+                        })
+                }
+                _ => None,
+            };
+            out.push(NodeInput {
+                name: name.clone(),
+                required,
+                default,
+            });
+        }
+    }
+    out
+}
+
 /// 履歴から、タガーノードが出したタグの一覧を取り出す。タガーの出力がなければ None。
 pub fn parse_tagger_tags(prompt_id: &str, body: &Value, node_id: &str) -> Option<Vec<String>> {
     let list = body
@@ -272,11 +327,19 @@ impl ComfyClient {
 
     /// WD14 Tagger ノードで使えるモデルの一覧。ノードが入っていなければ空。
     pub async fn tagger_models(&self) -> Result<Vec<String>, ComfyError> {
+        Ok(self.tagger_spec().await?.0)
+    }
+
+    /// タガーノードのモデルの一覧と、入力の一覧（版によって入力の名前や数が違うため）。
+    pub async fn tagger_spec(&self) -> Result<(Vec<String>, Vec<NodeInput>), ComfyError> {
         let class = crate::workflow::TAGGER_CLASS;
         let body = self
             .get_json(&format!("/object_info/{}", class.replace('|', "%7C")))
             .await?;
-        Ok(parse_combo_options(&body, class, "model"))
+        Ok((
+            parse_combo_options(&body, class, "model"),
+            parse_node_inputs(&body, class),
+        ))
     }
 
     /// KSampler で選べるサンプラーとスケジューラー。

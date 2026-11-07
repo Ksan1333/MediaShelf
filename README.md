@@ -82,6 +82,15 @@ Rust や Node.js を入れずに試すなら、GitHub の Actions で作った�
 
 おすすめの順番: ComfyUI のインストール先を設定 → Kiln から ComfyUI を起動 → 目標 1 枚で焼成 → 窯出しで確認。
 
+## exe で動かす
+
+インストールせずに使うなら、exe 単体を使う。
+
+- **Actions から**: 「Windows インストーラー」の実行の Artifacts にある `Kiln-windows-exe` を展開した `kiln.exe` を、好きな場所に置いて実行する
+- **自分でビルド**: 下の前提ソフトを入れたうえで `npm install` → `npm run build:exe`。`target\release\kiln.exe` ができる（初回は 10 分ほど）
+
+exe は1ファイルで動く（画面も中に入っている）。設定と記録はアプリのデータフォルダ（`%APPDATA%\com.ksan1333.kiln`）に、画像は作業フォルダに置く。
+
 ## 動かし方（Windows）
 
 前提: Node.js 22 以上、Rust（stable）、[Tauri の前提ソフト](https://v2.tauri.app/start/prerequisites/)、起動済みの ComfyUI（`127.0.0.1:8188`）。本文づくりを使う場合は Ollama か LM Studio。タグ判定を使う場合は ComfyUI に [ComfyUI-WD14-Tagger](https://github.com/pythongosssss/ComfyUI-WD14-Tagger) を入れておく。

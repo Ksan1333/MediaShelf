@@ -181,12 +181,8 @@ async fn drive(
             break "done";
         };
         if guard.lock().unwrap().is_blocked() {
-            emit(
-                "paused",
-                done,
-                None,
-                Some("窯が熱くなったため、冷めるのを待っています".into()),
-            );
+            let message = guard.lock().unwrap().blocked_message();
+            emit("paused", done, None, Some(message.into()));
             tokio::time::sleep(Duration::from_secs(3)).await;
             continue;
         }

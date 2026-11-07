@@ -85,6 +85,49 @@ pub enum ThermalAction {
 pub struct ThermalGuard {
     cfg: ThermalConfig,
     state: ThermalState,
+    /// 温度を読めないときの休憩中か（温度による判断とは別に止める）
+    resting: bool,
+}
+
+/// 温度を読めない GPU のための休憩: `work_secs` 焼き続けたら `rest_secs` 休む。
+/// 温度で守れないぶん、時間で区切って熱をためにくくする。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RestSchedule {
+    pub work_secs: u64,
+    pub rest_secs: u64,
+    /// 今の焼く時間（または休憩）が始まった時刻
+    #[serde(skip)]
+    since: u64,
+    #[serde(skip)]
+    resting: bool,
+}
+
+impl RestSchedule {
+    pub fn new(work_secs: u64, rest_secs: u64) -> Self {
+        Self {
+            work_secs: work_secs.max(60),
+            rest_secs,
+            since: 0,
+            resting: false,
+        }
+    }
+
+    /// 経過時間（秒）を渡すと、今は休憩中かを返す。
+    pub fn observe(&mut self, now: u64) -> bool {
+        if self.rest_secs == 0 {
+            return false;
+        }
+        let limit = if self.resting {
+            self.rest_secs
+        } else {
+            self.work_secs
+        };
+        if now.saturating_sub(self.since) >= limit {
+            self.resting = !self.resting;
+            self.since = now;
+        }
+        self.resting
+    }
 }
 
 impl ThermalGuard {
@@ -93,6 +136,7 @@ impl ThermalGuard {
         Ok(Self {
             cfg,
             state: ThermalState::Normal,
+            resting: false,
         })
     }
 
@@ -102,10 +146,34 @@ impl ThermalGuard {
 
     /// 生成の投入を止めるべき状態か。
     pub fn is_blocked(&self) -> bool {
-        matches!(
-            self.state,
-            ThermalState::Paused { .. } | ThermalState::Emergency { .. }
-        )
+        self.resting
+            || matches!(
+                self.state,
+                ThermalState::Paused { .. } | ThermalState::Emergency { .. }
+            )
+    }
+
+    /// 温度を読めないときの休憩の状態を伝える。
+    pub fn set_resting(&mut self, resting: bool) {
+        self.resting = resting;
+    }
+
+    pub fn is_resting(&self) -> bool {
+        self.resting
+    }
+
+    /// 止まっている理由（画面に出す）。
+    pub fn blocked_message(&self) -> &'static str {
+        if self.resting
+            && !matches!(
+                self.state,
+                ThermalState::Paused { .. } | ThermalState::Emergency { .. }
+            )
+        {
+            "GPU の温度を読めないため、決めた間隔で休憩しています"
+        } else {
+            "窯が熱くなったため、冷めるのを待っています"
+        }
     }
 
     /// 温度を1回観測する。`now_secs` は単調に増える秒数。
@@ -164,6 +232,25 @@ impl ThermalGuard {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn rests_on_a_schedule_when_temperature_is_unknown() {
+        let mut r = super::RestSchedule::new(600, 120);
+        assert!(!r.observe(0));
+        assert!(!r.observe(599));
+        assert!(r.observe(600), "10 分焼いたら休む");
+        assert!(r.observe(719));
+        assert!(!r.observe(720), "2 分休んだら再開");
+        assert!(!r.observe(1319));
+        assert!(r.observe(1320));
+        let mut off = super::RestSchedule::new(600, 0);
+        assert!(!off.observe(10_000), "休憩 0 分なら止めない");
+
+        let mut g = super::ThermalGuard::new(super::ThermalConfig::default()).unwrap();
+        g.set_resting(true);
+        assert!(g.is_blocked());
+        assert!(g.blocked_message().contains("休憩"));
+    }
+
     use super::*;
 
     fn guard() -> ThermalGuard {

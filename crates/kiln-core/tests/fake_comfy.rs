@@ -267,6 +267,7 @@ async fn tagger_output_feeds_the_quality_gate() {
         model: models[0].clone(),
         threshold: 0.35,
         character_threshold: 0.85,
+        declared: Vec::new(),
     };
     let graph = Workflow::default_txt2img().apply_with_tagger(&p, &t);
     let result = client

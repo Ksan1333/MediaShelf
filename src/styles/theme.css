@@ -50,6 +50,8 @@ html,
 body,
 #root {
   height: 100%;
+  /* スクロールするのは右側（.main）だけ。ページ全体はスクロールさせない */
+  overflow: hidden;
 }
 
 body {
@@ -87,6 +89,7 @@ textarea {
 
 /* サイドバーは画面の高さに固定し、ページの長さに関係なく同じ位置に出す。スクロールするのは右側だけ */
 .sidebar {
+  position: relative;
   flex: 0 0 216px;
   height: 100vh;
   overflow-y: auto;
@@ -147,6 +150,8 @@ textarea {
 }
 
 .main {
+  /* 中の絶対配置（visually-hidden など）の基準をここにして、ページの外へはみ出させない */
+  position: relative;
   flex: 1;
   min-width: 0;
   height: 100vh;
@@ -357,6 +362,9 @@ textarea {
   position: absolute;
   width: 1px;
   height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
   overflow: hidden;
   clip: rect(0 0 0 0);
   white-space: nowrap;
@@ -379,7 +387,10 @@ textarea {
   width: 100%;
   border-collapse: collapse;
   font-size: 14px;
-  min-width: 560px;
+}
+
+.table td {
+  overflow-wrap: anywhere;
 }
 
 .table th {
@@ -725,4 +736,11 @@ textarea {
   width: 2px;
   margin-left: -1px;
   background: var(--accent);
+}
+
+/* グリッドの中身が長くても、列の幅を押し広げない */
+.settings-grid > *,
+.columns > *,
+.grid-2 > * {
+  min-width: 0;
 }
