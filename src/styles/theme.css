@@ -1289,7 +1289,89 @@ textarea {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
   gap: 20px;
-  align-items: start;
+  align-items: stretch;
+}
+
+.body-field {
+  flex: 1;
+}
+
+.body-field > .textarea {
+  flex: 1;
+  min-height: 96px;
+}
+
+/* 手順の番号つき見出し */
+.step-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.step {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.step-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  margin-top: 8px;
+}
+
+.step-head .step-title {
+  margin: 0;
+}
+
+.mode-tabs {
+  flex: 0 1 420px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  background: var(--panel);
+}
+
+.mode-tabs button[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+/* 本番の焼成: 枚数と品質ゲートを1行に */
+.fire-opts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+  align-items: flex-end;
+}
+
+.fire-count {
+  flex: 0 0 140px;
+}
+
+.fire-gate {
+  flex: 1 1 320px;
+}
+
+/* 試し焼き */
+.tryout {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.tryout-axes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 16px 24px;
 }
 
 .fire-actions {
@@ -1298,7 +1380,7 @@ textarea {
   align-items: center;
   gap: 10px 14px;
   /* 炎が立つぶんの余白 */
-  padding-top: 18px;
+  padding-top: 26px;
 }
 
 .fire-actions > .btn.big {
@@ -1317,12 +1399,38 @@ textarea {
 
 .subfold > summary {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 10px;
   min-height: 36px;
   cursor: pointer;
   font-weight: 700;
   font-size: 14px;
+  list-style: none;
+}
+
+.subfold > summary::-webkit-details-marker {
+  display: none;
+}
+
+.subfold > summary::after {
+  content: "";
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  margin: 0 4px 3px auto;
+  border-right: 2px solid var(--sub);
+  border-bottom: 2px solid var(--sub);
+  transform: rotate(45deg);
+  transition: transform 0.15s ease-out;
+}
+
+.subfold[open] > summary::after {
+  margin-bottom: -3px;
+  transform: rotate(-135deg);
+}
+
+.subfold > summary:hover {
+  color: var(--accent);
 }
 
 .subfold > summary .muted {
@@ -1504,4 +1612,30 @@ textarea {
   .pot-peek {
     transition: none;
   }
+}
+
+/* 焼き方のカードの下: 細かい設定の今の値 */
+.settings-glance {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: auto 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+
+.settings-glance > div {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: 8px;
+}
+
+.settings-glance dt {
+  color: var(--sub);
+}
+
+.settings-glance dd {
+  margin: 0;
+  overflow-wrap: anywhere;
 }

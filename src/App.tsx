@@ -6,14 +6,12 @@ import { KilnOutScreen } from "./screens/KilnOutScreen";
 import { LibraryScreen } from "./screens/LibraryScreen";
 import { MaterialsScreen } from "./screens/MaterialsScreen";
 import { SettingsScreen, type SettingsTab } from "./screens/SettingsScreen";
-import { TryOutScreen } from "./screens/TryOutScreen";
-import { api, applyTheme, DEFAULT_SETTINGS, inTauri, onEvent, type DownloadUpdate, type FirePreset, type GpuReading, type ProcStatus, type Settings, type XyBase } from "./lib/api";
+import { api, applyTheme, DEFAULT_SETTINGS, inTauri, onEvent, type DownloadUpdate, type FirePreset, type GpuReading, type ProcStatus, type Settings } from "./lib/api";
 
-type ScreenId = "fire" | "tryout" | "recipes" | "kilnout" | "materials" | "heat" | "settings";
+type ScreenId = "fire" | "recipes" | "kilnout" | "materials" | "heat" | "settings";
 
 const SCREENS: { id: ScreenId; label: string }[] = [
   { id: "fire", label: "焼成" },
-  { id: "tryout", label: "試し焼き" },
   { id: "recipes", label: "レシピ帳" },
   { id: "kilnout", label: "窯出し" },
   { id: "materials", label: "素材" },
@@ -63,7 +61,6 @@ export default function App() {
       setStarting(false);
     }
   }
-  const [xyBase, setXyBase] = useState<XyBase | null>(null);
   const [downloads, setDownloads] = useState<DownloadUpdate[]>([]);
   const baseUrl = settings.comfy_url;
 
@@ -194,10 +191,6 @@ export default function App() {
             attemptsFactor={settings.attempts_factor}
             incoming={incoming}
             negativePresets={settings.negative_presets}
-            onTryOut={(base) => {
-              setXyBase(base);
-              setScreen("tryout");
-            }}
             active={screen === "fire"}
           />
         </div>
@@ -206,9 +199,6 @@ export default function App() {
             onUse={(recipe) => sendToFire({ body: recipe.body, baseModel: recipe.baseModel, recipeId: recipe.id })}
             onUseCharacter={(character) => sendToFire({ character })}
           />
-        )}
-        {screen === "tryout" && (
-          <TryOutScreen baseUrl={baseUrl} connected={connection === "ok"} base={xyBase} onSend={sendToFire} onOpenFire={() => setScreen("fire")} />
         )}
         {screen === "kilnout" && (
           <KilnOutScreen baseUrl={baseUrl} connected={connection === "ok"} settings={settings} onSettingsSaved={setSettings} onRegenerate={sendToFire} />

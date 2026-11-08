@@ -31,6 +31,7 @@ import { Fuse, Pot, type PotState } from "../components/kiln";
 import { Fold } from "../components/Fold";
 import { QueuePanel } from "../components/QueuePanel";
 import { RecipePicker } from "../components/RecipePicker";
+import { TryOutPanel } from "../components/TryOutPanel";
 import { RevisePanel } from "../components/RevisePanel";
 
 /** モデル名を比べるための形（区切りを / に、小文字に）。kiln-core の models::name_key と同じ。 */
@@ -67,13 +68,11 @@ interface Props {
   incoming: { preset: FirePreset; nonce: number } | null;
   /** 設定画面のネガティブのプリセット */
   negativePresets: NegativePreset[];
-  /** 「試し焼きへ」が押されたとき（今の設定を渡す） */
-  onTryOut: (base: XyBase) => void;
   /** この画面が表示されているか（表示されるたびにモデルの一覧を読み直す） */
   active: boolean;
 }
 
-export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, incoming, negativePresets, onTryOut, active }: Props) {
+export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, incoming, negativePresets, active }: Props) {
   const [presetNames, setPresetNames] = useState<string[]>([]);
   const [characters, setCharacters] = useState<Character[]>([]);
   const extraNegative = negativePresets
@@ -179,7 +178,12 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
   // レシピ帳・窯出しから渡された内容を読み込む
   useEffect(() => {
     if (!incoming) return;
-    const p = incoming.preset;
+    setMode("fire");
+    applyPreset(incoming.preset);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [incoming]);
+
+  function applyPreset(p: FirePreset) {
     if (p.character) {
       applyCharacter(p.character);
       return;
@@ -206,8 +210,7 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
     }
     setDraftNote(null);
     if (p.recipeId != null) api.useRecipe(p.recipeId).catch(() => {});
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [incoming]);
+  }
 
   /** キャラクターシートを使う: 見た目のタグを本文の先頭に、LoRA とモデルを足す。 */
   async function applyCharacter(c: Character) {
@@ -398,12 +401,12 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
     };
   }
 
-  function tryOut() {
-    // 試し焼きではすべてのマスを同じシードで焼く。固定シードがなければここで1つ決める
-    const seed = fixedSeed ?? Math.floor(Math.random() * 2 ** 32);
-    const params = currentParams(seed);
-    if (params) onTryOut({ params, variables, workflowId, workflowName: workflow?.name ?? null });
-  }
+  // 焼き方: 本番（品質ゲートを通して枚数をそろえる）か、試し焼き（設定を変えて並べる）か
+  const [mode, setMode] = useState<"fire" | "tryout">("fire");
+  // 試し焼きは全マスを同じシードで焼く。固定シードがなければ、画面を開いたときに1つ決めておく
+  const [tryoutSeed] = useState(() => Math.floor(Math.random() * 2 ** 32));
+  const tryParams = body.trim() ? currentParams(fixedSeed ?? tryoutSeed) : null;
+  const tryBase: XyBase | null = tryParams ? { params: tryParams, variables, workflowId, workflowName: workflow?.name ?? null } : null;
 
   /** 今の画面の設定から焼成の依頼を作る。 */
   function buildRequest(): RunRequest | null {
@@ -497,7 +500,7 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
         <div className="fire-top">
           {/* 1. 何を焼くか（依頼文 → 本文） */}
           <section className="card">
-            <h2>何を焼きますか？</h2>
+            <h2 className="step-title"><span className="step">1</span>何を焼きますか？</h2>
             <label htmlFor="request" className="visually-hidden">
               依頼文
             </label>
@@ -520,7 +523,7 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
               {draftNote && <span className="muted">LLM のメモ: {draftNote}</span>}
             </div>
 
-            <div className="field" style={{ marginTop: 4 }}>
+            <div className="field body-field">
               <label htmlFor="body" style={{ fontWeight: 700, fontSize: 14, color: "var(--text)" }}>
                 本文（このとおりに焼きます）
               </label>
@@ -650,7 +653,7 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
 
           {/* 2. 焼く（ふだん触るものだけ） */}
           <section className="card">
-            <h2>焼く</h2>
+            <h2 className="step-title"><span className="step">2</span>焼き方</h2>
             <div className="field">
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
                 <label htmlFor="ckpt">モデル</label>
@@ -717,33 +720,6 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
                   ))}
                 </select>
               </div>
-              <div className="field">
-                <label htmlFor="target">焼き上がりの枚数</label>
-                <input
-                  id="target"
-                  className="input"
-                  type="number"
-                  min={1}
-                  max={500}
-                  value={target}
-                  onChange={(e) => {
-                    const n = Math.max(1, Number(e.target.value));
-                    setTarget(n);
-                    setMaxAttempts(n * 5);
-                  }}
-                  disabled={running}
-                />
-              </div>
-            </div>
-            <div className="field">
-              <span style={{ fontSize: 13, color: "var(--sub)" }}>品質ゲート（破綻や指示どおりでない画像を除く厳しさ）</span>
-              <div role="group" aria-label="品質ゲートの厳しさ" className="segmented">
-                {GATES.map((g) => (
-                  <button key={g.value} type="button" aria-pressed={gate === g.value} onClick={() => setGate(g.value)} disabled={running}>
-                    {g.label}
-                  </button>
-                ))}
-              </div>
             </div>
             {warnings.length > 0 && (
               <div role="status" aria-label="焼成前のチェック" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
@@ -755,62 +731,130 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
                 ))}
               </div>
             )}
-          </section>
-        </div>
-
-        {/* 3. 火を入れる */}
-        <div className="fire-actions">
-            {running ? (
-              <button type="button" className="btn big" onClick={() => api.cancelRun(baseUrl)}>
-                火を止める（中止）
-              </button>
-            ) : (
-              <>
-                <button type="button" className="btn primary big flame-btn" onClick={start} disabled={!composed || !connected || !body.trim()}>
-                  火を入れる（生成開始）
-                </button>
-                <button type="button" className="btn" onClick={tryOut} disabled={!composed || !body.trim()}>
-                  この設定で試し焼き（X/Y 比較）
-                </button>
-              </>
-            )}
-            {!connected && <span className="muted">ComfyUI に接続すると焼成できます。</span>}
-            {!body.trim() && connected && !running && <span className="muted">本文を入れると焼けます。</span>}
-            {error && (
-              <p className="error" role="alert">
-                {error}
-              </p>
-            )}
-        </div>
-
-          {/* 進み具合 */}
-          <section className="card">
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
-              <h2>{update ? PHASE_TEXT[update.phase] : "窯の中"}</h2>
-              {update && (
-                <span style={{ fontSize: 22, fontWeight: 700 }}>
-                  {fired} <span className="muted">/ {update.target}枚</span>
-                </span>
-              )}
-            </div>
-            {update && <Fuse value={fired} max={update.target} label="焼き上がりの枚数（導火線）" />}
-            {(pots.length > 0 || running) && (
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 6, minHeight: 34 }}>
-                {pots.map((x, i) => (
-                  <Pot key={i} state={x.state} image={x.image} size={40} />
-                ))}
-                {running && update?.phase === "firing" && <Pot state="firing" size={40} />}
+            {/* 細かい設定の今の値（変えるときは下の「そのほかの設定」） */}
+            <dl className="settings-glance">
+              <div>
+                <dt>詳しい設定</dt>
+                <dd>
+                  {steps} ステップ・CFG {cfg}・{sampler}・{w}×{h}
+                  {fixedSeed !== null && "・シード固定"}
+                </dd>
               </div>
-            )}
-            {pots.some((x) => x.image) && <span className="muted">器にカーソルを合わせると、焼き上がった画像が見えます（窯出しでまとめて見られます）。</span>}
-            <p className="muted" style={{ margin: 0 }}>
-              {update
-                ? `試行 ${fired + rejected} / 上限 ${update.maxAttempts}・棄却 ${rejected}（${VERDICT_LABEL.cracked} ${update.cracked}、${VERDICT_LABEL.bisque} ${update.bisque}）`
-                : "まだ何も焼いていません。"}
-            </p>
-            {update?.phase === "paused" && update.message && <p className="muted" style={{ margin: 0, color: "var(--warn)" }}>{update.message}</p>}
-            {notice && <p className="muted" style={{ margin: 0, color: "var(--warn)" }}>{notice}</p>}
+              <div>
+                <dt>LoRA</dt>
+                <dd>{loras.length > 0 ? loras.map((l) => `${l.name.split(/[\\/]/).pop()?.replace(/\.safetensors$/i, "")} ${l.strength}`).join("、") : "なし"}</dd>
+              </div>
+              {workflow && (
+                <div>
+                  <dt>ワークフロー</dt>
+                  <dd>{workflow.name}</dd>
+                </div>
+              )}
+            </dl>
           </section>
+        </div>
+
+        {/* 3. 焼く（本番か、試し焼きか） */}
+        <div className="step-head">
+          <h2 className="step-title"><span className="step">3</span>焼く</h2>
+          <div role="tablist" aria-label="焼き方" className="segmented mode-tabs">
+            <button type="button" role="tab" aria-selected={mode === "fire"} aria-pressed={mode === "fire"} onClick={() => setMode("fire")}>
+              本番で焼く
+            </button>
+            <button type="button" role="tab" aria-selected={mode === "tryout"} aria-pressed={mode === "tryout"} onClick={() => setMode("tryout")}>
+              試し焼きで見比べる
+            </button>
+          </div>
+        </div>
+
+        {mode === "fire" ? (
+          <>
+            <section className="card">
+              <div className="fire-opts">
+                  <div className="field fire-count">
+                    <label htmlFor="target">焼き上がりの枚数</label>
+                    <input
+                      id="target"
+                      className="input"
+                      type="number"
+                      min={1}
+                      max={500}
+                      value={target}
+                      onChange={(e) => {
+                        const n = Math.max(1, Number(e.target.value));
+                        setTarget(n);
+                        setMaxAttempts(n * 5);
+                      }}
+                      disabled={running}
+                    />
+                  </div>
+                <div className="field fire-gate">
+                  <span style={{ fontSize: 13, color: "var(--sub)" }}>品質ゲート（破綻や指示どおりでない画像を除く厳しさ）</span>
+                  <div role="group" aria-label="品質ゲートの厳しさ" className="segmented">
+                    {GATES.map((g) => (
+                      <button key={g.value} type="button" aria-pressed={gate === g.value} onClick={() => setGate(g.value)} disabled={running}>
+                        {g.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+              <div className="fire-actions">
+                {running ? (
+                  <button type="button" className="btn big" onClick={() => api.cancelRun(baseUrl)}>
+                    火を止める（中止）
+                  </button>
+                ) : (
+                  <button type="button" className="btn primary big flame-btn" onClick={start} disabled={!composed || !connected || !body.trim()}>
+                    火を入れる（{target} 枚焼く）
+                  </button>
+                )}
+              </div>
+              {!connected && <span className="muted">ComfyUI に接続すると焼けます。</span>}
+              {!body.trim() && connected && !running && <span className="muted">本文を入れると焼けます。</span>}
+              {error && (
+                <p className="error" role="alert">
+                  {error}
+                </p>
+              )}
+            </section>
+
+            {(update || running || pots.length > 0 || notice) && (
+              <section className="card" aria-label="窯の中">
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
+                  <h2>{update ? PHASE_TEXT[update.phase] : "窯の中"}</h2>
+                  {update && (
+                    <span style={{ fontSize: 22, fontWeight: 700 }}>
+                      {fired} <span className="muted">/ {update.target}枚</span>
+                    </span>
+                  )}
+                </div>
+                {update && <Fuse value={fired} max={update.target} label="焼き上がりの枚数（導火線）" />}
+                {(pots.length > 0 || running) && (
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 6, minHeight: 34 }}>
+                    {pots.map((x, i) => (
+                      <Pot key={i} state={x.state} image={x.image} size={40} />
+                    ))}
+                    {running && update?.phase === "firing" && <Pot state="firing" size={40} />}
+                  </div>
+                )}
+                {pots.some((x) => x.image) && <span className="muted">器にカーソルを合わせると、焼き上がった画像が見えます（窯出しでまとめて見られます）。</span>}
+                <p className="muted" style={{ margin: 0 }}>
+                  {update
+                    ? `試行 ${fired + rejected} / 上限 ${update.maxAttempts}・棄却 ${rejected}（${VERDICT_LABEL.cracked} ${update.cracked}、${VERDICT_LABEL.bisque} ${update.bisque}）`
+                    : "まだ何も焼いていません。"}
+                </p>
+                {update?.phase === "paused" && update.message && <p className="muted" style={{ margin: 0, color: "var(--warn)" }}>{update.message}</p>}
+                {notice && <p className="muted" style={{ margin: 0, color: "var(--warn)" }}>{notice}</p>}
+              </section>
+            )}
+          </>
+        ) : (
+          <TryOutPanel baseUrl={baseUrl} connected={connected} base={tryBase} onSend={(p) => {
+            setMode("fire");
+            applyPreset(p);
+          }} />
+        )}
 
         {/* 4. そのほか（ふだんは閉じておく） */}
         <Fold id="fire.more" title="そのほかの設定" summary={moreSummary}>

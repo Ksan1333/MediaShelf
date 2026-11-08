@@ -1,6 +1,5 @@
-// 試し焼き画面（X/Y 比較）: 焼成画面の設定を土台に、1〜2 個の設定を変えながら総当たりで焼いて並べる。
+// 試し焼き（X/Y 比較）: 焼成画面の設定を土台に、1〜2 個の設定を変えながら総当たりで焼いて並べる。焼成画面の中に出す。
 // 軸以外の設定（シードを含む）はすべてのマスで同じにするので、違いは軸の値だけから生まれる。
-import { PageHeader } from "../components/PageHeader";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   api,
@@ -48,10 +47,10 @@ interface AxisDraft {
 interface Props {
   baseUrl: string;
   connected: boolean;
-  /** 焼成画面から渡された今の設定 */
+  /** 焼成画面の今の設定（本文が空なら null） */
   base: XyBase | null;
+  /** マスの設定を本番の焼成へ */
   onSend: (preset: FirePreset) => void;
-  onOpenFire: () => void;
 }
 
 /** 軸の入力欄。値の一覧（範囲は展開済み）と誤りを返す。 */
@@ -185,8 +184,8 @@ function AxisEditor({
   );
 }
 
-export function TryOutScreen({ baseUrl, connected, base, onSend, onOpenFire }: Props) {
-  const [seed, setSeed] = useState<number>(base?.params.seed ?? 0);
+export function TryOutPanel({ baseUrl, connected, base, onSend }: Props) {
+  const [seed, setSeed] = useState<number>(() => base?.params.seed ?? Math.floor(Math.random() * 2 ** 32));
   const [x, setX] = useState<AxisDraft | null>({ kind: "cfg", index: 0, text: "" });
   const [y, setY] = useState<AxisDraft | null>(null);
   const [history, setHistory] = useState<XyRecord[]>([]);
@@ -202,10 +201,11 @@ export function TryOutScreen({ baseUrl, connected, base, onSend, onOpenFire }: P
   const loras = (base?.params.loras ?? []).map((l) => l.name);
   const cellCount = xs.values.length * (y ? ys.values.length : 1);
 
-  // 焼成画面から新しい設定が来たら、シードもそれに合わせる
+  // 焼成画面でシードを固定したら、それに合わせる（設定を変えるたびには変えない）
+  const baseSeed = base?.params.seed;
   useEffect(() => {
-    if (base) setSeed(base.params.seed);
-  }, [base]);
+    if (baseSeed !== undefined) setSeed(baseSeed);
+  }, [baseSeed]);
 
   const reload = useCallback(() => {
     api.listXy().then(setHistory).catch(() => {});
@@ -302,174 +302,141 @@ export function TryOutScreen({ baseUrl, connected, base, onSend, onOpenFire }: P
   const canStart = !!base && !!x && xs.values.length > 0 && !xs.error && (!y || (ys.values.length > 0 && !ys.error)) && cellCount <= MAX_CELLS;
 
   return (
-    <>
-      <PageHeader title="試し焼き" note="設定を変えて見比べる" />
+    <div className="tryout">
+      <section className="card">
+        <h2>変える設定</h2>
+        <p className="muted" style={{ margin: 0 }}>
+          上の「何を焼きますか？」と「焼き方」を土台に、ここで選んだ設定だけを変えて総当たりで焼き、表に並べます。品質ゲートは通しません。
+        </p>
+        <div className="tryout-axes">
+          <AxisEditor title="X 軸（横）" draft={x} onChange={setX} loras={loras} suggestions={suggestions} values={xs.values} error={xs.error} disabled={running} />
+          <AxisEditor
+            title="Y 軸（縦）"
+            draft={y}
+            onChange={setY}
+            optional
+            loras={loras}
+            suggestions={suggestions}
+            values={ys.values}
+            error={ys.error}
+            disabled={running}
+          />
+        </div>
+        <div className="field" style={{ maxWidth: 360 }}>
+          <label htmlFor="xy-seed">シード（全マス共通）</label>
+          <div style={{ display: "flex", gap: 8 }}>
+            <input
+              id="xy-seed"
+              className="input"
+              type="number"
+              min={0}
+              value={seed}
+              disabled={running}
+              onChange={(e) => setSeed(Math.max(0, Math.floor(Number(e.target.value) || 0)))}
+            />
+            <button type="button" className="btn" disabled={running} onClick={() => setSeed(Math.floor(Math.random() * 2 ** 32))}>
+              変える
+            </button>
+          </div>
+        </div>
+        <p className={cellCount > MAX_CELLS ? "error" : "muted"} style={{ margin: 0 }}>
+          {cellCount > MAX_CELLS
+            ? `${cellCount} マスになります。${MAX_CELLS} マス以下にしてください。`
+            : cellCount === 0
+              ? "値を入れると、焼くマスの数がここに出ます。"
+              : `${cellCount} マス焼きます。`}
+        </p>
+        <div className="fire-actions">
+        {running ? (
+          <button type="button" className="btn big" onClick={() => api.cancelRun(baseUrl)}>
+            火を止める（中止）
+          </button>
+        ) : (
+          <button type="button" className="btn primary big flame-btn" onClick={start} disabled={!canStart || !connected}>
+            試し焼きを始める{cellCount > 0 && cellCount <= MAX_CELLS ? `（${cellCount} マス）` : ""}
+          </button>
+        )}
+        {!connected ? (
+          <span className="muted fire-hint">ComfyUI に接続すると焼けます。</span>
+        ) : (
+          !base && <span className="muted fire-hint">本文を入れると焼けます。</span>
+        )}
+        </div>
+      </section>
       {error && (
         <p className="error" role="alert">
           {error}
         </p>
       )}
 
-      <div className="columns">
-        <div className="col-main">
-          {current ? (
-            <XyGrid record={current} progress={progress} selected={selected} onSelect={setSelected} />
+      {current && <XyGrid record={current} progress={progress} selected={selected} onSelect={setSelected} />}
+
+      {current && selected?.path && (
+        <section className="card">
+          <img className="detail-img" src={fileUrl(selected.path)} alt="選んだマスの画像" />
+          <p className="muted" style={{ margin: 0 }}>
+            {axisLabel(current.plan.x.kind)} {current.plan.x.values[selected.xi]}
+            {current.plan.y && ` ・ ${axisLabel(current.plan.y.kind)} ${current.plan.y.values[selected.yi]}`}
+          </p>
+          <div>
+            <button type="button" className="btn primary" onClick={() => sendCell(current, selected)}>
+              この設定を本番の焼成に使う
+            </button>
+          </div>
+        </section>
+      )}
+
+      <details className="card fold">
+        <summary>
+          <span className="fold-title">試し焼きの記録</span>
+          <span className="fold-summary">{history.length > 0 ? `${history.length} 件` : "まだありません"}</span>
+          <svg className="fold-chevron" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="m6 9 6 6 6-6" />
+          </svg>
+        </summary>
+        <div className="fold-body">
+          {history.length === 0 ? (
+            <p className="muted" style={{ margin: 0 }}>
+              まだありません。
+            </p>
           ) : (
-            <section className="card">
-              <h2>まだ並べていません</h2>
-              <p className="muted" style={{ margin: 0 }}>
-                右で変える設定と値を決めて焼くと、ここに表で並びます。過去の試し焼きは下の記録から開けます。
-              </p>
-            </section>
-          )}
-
-          {current && selected?.path && (
-            <section className="card">
-              <img className="detail-img" src={fileUrl(selected.path)} alt="選んだマスの画像" />
-              <p className="muted" style={{ margin: 0 }}>
-                {axisLabel(current.plan.x.kind)} {current.plan.x.values[selected.xi]}
-                {current.plan.y && ` ・ ${axisLabel(current.plan.y.kind)} ${current.plan.y.values[selected.yi]}`}
-              </p>
-              <div>
-                <button type="button" className="btn primary flame-btn" onClick={() => sendCell(current, selected)}>
-                  この設定で焼成へ
-                </button>
-              </div>
-            </section>
-          )}
-
-          <section className="card">
-            <h2>試し焼きの記録</h2>
-            {history.length === 0 ? (
-              <p className="muted" style={{ margin: 0 }}>
-                まだありません。
-              </p>
-            ) : (
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th scope="col">変えた設定</th>
-                    <th scope="col">マス</th>
-                    <th scope="col">状態</th>
-                    <th scope="col">
-                      <span className="visually-hidden">操作</span>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {history.map((h) => (
-                    <tr key={h.id}>
-                      <td>
-                        {axisLabel(h.plan.x.kind)}
-                        {h.plan.y && ` × ${axisLabel(h.plan.y.kind)}`}
-                      </td>
-                      <td>{h.plan.x.values.length * (h.plan.y?.values.length ?? 1)}</td>
-                      <td>{STATUS[h.status]}</td>
-                      <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
-                        <button
-                          type="button"
-                          className="btn"
-                          onClick={() => {
-                            setCurrent(h);
-                            setSelected(null);
-                            setProgress(null);
-                          }}
-                        >
-                          開く
-                        </button>{" "}
-                        <button type="button" className="btn" onClick={() => remove(h)} disabled={running}>
-                          消す
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </section>
-        </div>
-
-        <aside className="col-side">
-          <section className="card">
-            <h2>土台の設定</h2>
-            {base ? (
-              <>
-                <p className="muted" style={{ margin: 0 }}>
-                  {base.params.checkpoint ?? "モデル未指定"}・{base.params.sampler_name} / {base.params.scheduler}・{base.params.steps} ステップ・CFG {base.params.cfg}・
-                  {base.params.width}×{base.params.height}
-                  {loras.length > 0 && `・LoRA ${loras.join(", ")}`}
-                  {`・ワークフロー ${base.workflowName ?? "標準"}`}
-                </p>
-                <p className="code" style={{ maxHeight: 96, overflow: "auto" }}>
-                  {base.params.positive}
-                </p>
-                <div className="field">
-                  <label htmlFor="xy-seed">シード（全マス共通）</label>
-                  <div style={{ display: "flex", gap: 8 }}>
-                    <input
-                      id="xy-seed"
-                      className="input"
-                      type="number"
-                      min={0}
-                      value={seed}
-                      disabled={running}
-                      onChange={(e) => setSeed(Math.max(0, Math.floor(Number(e.target.value) || 0)))}
-                    />
-                    <button type="button" className="btn" disabled={running} onClick={() => setSeed(Math.floor(Math.random() * 2 ** 32))}>
-                      変える
+            <ul className="model-list">
+              {history.map((h) => (
+                <li key={h.id} className="model-row">
+                  <div className="model-info">
+                    <div className="model-name">
+                      {axisLabel(h.plan.x.kind)}
+                      {h.plan.y && ` × ${axisLabel(h.plan.y.kind)}`}
+                    </div>
+                    <div className="model-meta">
+                      <span>{h.plan.x.values.length * (h.plan.y?.values.length ?? 1)} マス</span>
+                      <span>{STATUS[h.status]}</span>
+                      <span>{new Date(h.createdAt * 1000).toLocaleString("ja-JP")}</span>
+                    </div>
+                  </div>
+                  <div className="model-actions">
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() => {
+                        setCurrent(h);
+                        setSelected(null);
+                        setProgress(null);
+                      }}
+                    >
+                      開く
+                    </button>
+                    <button type="button" className="btn" onClick={() => remove(h)} disabled={running}>
+                      消す
                     </button>
                   </div>
-                </div>
-              </>
-            ) : (
-              <>
-                <p className="muted" style={{ margin: 0 }}>
-                  焼成画面で本文やモデルを整え、「この設定で試し焼き」を押すと、その設定がここに入ります。
-                </p>
-                <div>
-                  <button type="button" className="btn" onClick={onOpenFire}>
-                    焼成画面を開く
-                  </button>
-                </div>
-              </>
-            )}
-          </section>
-
-          <section className="card">
-            <h2>変える設定</h2>
-            <AxisEditor title="X 軸（横）" draft={x} onChange={setX} loras={loras} suggestions={suggestions} values={xs.values} error={xs.error} disabled={running} />
-            <AxisEditor
-              title="Y 軸（縦）"
-              draft={y}
-              onChange={setY}
-              optional
-              loras={loras}
-              suggestions={suggestions}
-              values={ys.values}
-              error={ys.error}
-              disabled={running}
-            />
-            <p className={cellCount > MAX_CELLS ? "error" : "muted"} style={{ margin: 0 }}>
-              {cellCount > MAX_CELLS
-                ? `${cellCount} マスになります。${MAX_CELLS} マス以下にしてください。`
-                : cellCount === 0
-                  ? "値を入れると、焼くマスの数がここに出ます。"
-                  : `${cellCount} マス焼きます。品質ゲートは通さず、すべて並べます。`}
-            </p>
-            {running ? (
-              <button type="button" className="btn big" onClick={() => api.cancelRun(baseUrl)}>
-                火を止める（中止）
-              </button>
-            ) : (
-              <button type="button" className="btn primary big flame-btn" onClick={start} disabled={!canStart || !connected}>
-                試し焼きを始める
-              </button>
-            )}
-            {!connected && <span className="muted">ComfyUI に接続すると焼けます。</span>}
-          </section>
-        </aside>
-      </div>
-    </>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </details>
+    </div>
   );
 }
 
