@@ -35,6 +35,30 @@ const SORTS = [
   { value: "Newest", label: "新しい順" },
 ];
 
+/** おすすめの探し方。押すとその条件で検索する */
+const PICKS: { label: string; note: string; q: Omit<SearchQuery, "cursor"> }[] = [
+  {
+    label: "NSFW対応モデル（Illustrious）",
+    note: "裸も出せる人気の Checkpoint",
+    q: { query: "", kind: "Checkpoint", baseModel: "Illustrious", sort: "Most Downloaded", nsfw: true },
+  },
+  {
+    label: "NSFW対応モデル（Pony）",
+    note: "Pony 系の人気 Checkpoint",
+    q: { query: "", kind: "Checkpoint", baseModel: "Pony", sort: "Most Downloaded", nsfw: true },
+  },
+  {
+    label: "NSFW の LoRA（Illustrious）",
+    note: "体型・ポーズなどを足す LoRA",
+    q: { query: "", kind: "LORA", baseModel: "Illustrious", sort: "Most Downloaded", nsfw: true },
+  },
+  {
+    label: "評価の高いモデル（全年齢）",
+    note: "NSFW を含めない",
+    q: { query: "", kind: "Checkpoint", baseModel: "Illustrious", sort: "Highest Rated", nsfw: false },
+  },
+];
+
 const KIND_LABEL: Record<string, string> = {
   Checkpoint: "モデル（Checkpoint）",
   LORA: "LoRA",
@@ -64,11 +88,11 @@ export function MaterialsScreen({ downloads, hasComfyDir, onUse, onOpenSettings 
   const [identifying, setIdentifying] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  async function search(cursor: string | null) {
+  async function search(cursor: string | null, q: SearchQuery = query) {
     setSearching(true);
     setError(null);
     try {
-      const page = await api.civitaiSearch({ ...query, cursor });
+      const page = await api.civitaiSearch({ ...q, cursor });
       setResults((cur) => (cursor ? [...cur, ...page.items] : page.items));
       setNext(page.nextCursor);
     } catch (e) {
@@ -209,9 +233,34 @@ export function MaterialsScreen({ downloads, hasComfyDir, onUse, onOpenSettings 
                       ))}
                     </select>
                   </div>
+                  <label style={{ display: "flex", alignItems: "center", gap: 6, minHeight: 40 }}>
+                    <input type="checkbox" checked={query.nsfw} onChange={(e) => set({ nsfw: e.target.checked })} />
+                    NSFW も含める
+                  </label>
                   <button type="submit" className="btn primary" disabled={searching}>
                     {searching ? "検索中…" : "検索"}
                   </button>
+                </div>
+                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                  <span className="muted">おすすめ</span>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    {PICKS.map((p) => (
+                      <button
+                        key={p.label}
+                        type="button"
+                        className="btn"
+                        title={p.note}
+                        disabled={searching}
+                        onClick={() => {
+                          const q = { ...p.q, cursor: null };
+                          setQuery(q);
+                          search(null, q);
+                        }}
+                      >
+                        {p.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </form>
 
@@ -230,6 +279,7 @@ export function MaterialsScreen({ downloads, hasComfyDir, onUse, onOpenSettings 
                       <div style={{ padding: 14, display: "flex", flexDirection: "column", gap: 8 }}>
                         <h2 style={{ fontSize: 15 }}>{m.name}</h2>
                         <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                          {m.nsfw && <span className="chip" style={{ color: "var(--bad)" }}>NSFW</span>}
                           <span className="chip">{m.kind}</span>
                           {v && <span className="chip">{v.baseModel}</span>}
                           <span className="chip" style={{ color: m.commercialOk ? "var(--good)" : "var(--warn)" }}>
