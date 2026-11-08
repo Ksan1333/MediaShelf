@@ -47,6 +47,12 @@ public enum PlayerInput
 
     /// <summary>右クリック（v0.72.0。作品の操作のメニューを出す）。</summary>
     RightClick,
+
+    /// <summary>ホイールを上へ（2026-11-08。戻す）。</summary>
+    WheelUp,
+
+    /// <summary>ホイールを下へ（2026-11-08。進める）。</summary>
+    WheelDown,
 }
 
 /// <summary>再生部品を使えない・開けないときの理由（利用者に見せる文）。</summary>

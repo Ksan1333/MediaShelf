@@ -113,6 +113,10 @@ public sealed class PlaybackTests : IDisposable
         await WaitUntil(() => inputs.Contains(PlayerInput.DoubleClick), "ダブルクリック");
         player.PressKey("MBTN_RIGHT"); // v0.72.0: 右クリックで作品の操作のメニュー
         await WaitUntil(() => inputs.Contains(PlayerInput.RightClick), "右クリック");
+        player.PressKey("WHEEL_UP"); // 2026-11-08: ホイールで戻す・進める
+        await WaitUntil(() => inputs.Contains(PlayerInput.WheelUp), "ホイールを上へ");
+        player.PressKey("WHEEL_DOWN");
+        await WaitUntil(() => inputs.Contains(PlayerInput.WheelDown), "ホイールを下へ");
         player.PressKey("MOUSE_MOVE");
         player.PressKey("MOUSE_MOVE");
         await WaitUntil(() => inputs.Contains(PlayerInput.MouseMove), "マウスの移動");
@@ -789,6 +793,58 @@ public sealed class PlaybackTests : IDisposable
 
         fake.SetPosition(41); // 離したあとはまた再生に合わせて動く
         Assert.Equal(41, player.SeekPosition);
+    }
+
+    /// <summary>2026-11-08 ユーザー希望「動画上でスクロールしたら動画が進んだり戻ったりしてほしい」。</summary>
+    [Fact]
+    public void Wheel_SeeksByTenSeconds_CountsQuickNotches_AndStopsBeforeTheEnd()
+    {
+        var fake = new FakePlayer();
+        using var player = new PlayerViewModel(fake, "作品", Tracks(2), isVideo: true);
+        fake.Loaded(); // 60 秒
+        fake.SetPosition(20);
+
+        player.SeekByWheel(1);
+        Assert.Equal(30, fake.SeekedTo);
+
+        fake.SetPosition(20); // シークの結果がまだ届いていない
+        player.SeekByWheel(1);
+        Assert.Equal(40, fake.SeekedTo); // 目盛りを失わない
+
+        player.SeekByWheel(-3);
+        Assert.Equal(10, fake.SeekedTo);
+        player.SeekByWheel(-3);
+        Assert.Equal(0, fake.SeekedTo); // 先頭で止まる
+
+        player.SeekByWheel(100);
+        Assert.Equal(59, fake.SeekedTo); // 回しすぎて次の話へ移らない
+        Assert.Equal(0, player.Index);
+        player.SeekByWheel(1);
+        Assert.Equal(59, fake.SeekedTo);
+    }
+
+    /// <summary>下の帯はお気に入り・名前の変更・削除・その他だけ。ほかの操作はその他のメニューにある。</summary>
+    [Fact]
+    public void ActionBar_ShowsFourButtons_AndTheRestIsInTheMoreMenu()
+    {
+        UiThread.Run(() =>
+        {
+            var bar = new MediaShelf.App.Views.WorkActionBar();
+            var main = (System.Windows.Controls.WrapPanel)bar.FindName("MainActions");
+            var parameters = main.Children.OfType<System.Windows.Controls.Button>().Select(b => b.CommandParameter as string).ToList();
+            Assert.Equal(["favorite", "rename", "delete", null], parameters);
+            Assert.Same(bar.FindResource("BarDangerButton"), main.Children.OfType<System.Windows.Controls.Button>().ElementAt(2).Style); // 削除は赤
+
+            var more = (System.Windows.Controls.Button)bar.FindName("MoreButton");
+            var items = more.ContextMenu!.Items.OfType<System.Windows.Controls.MenuItem>().ToList();
+            Assert.Contains(items, i => (i.Header as string) == "情報");
+            Assert.Contains(items, i => (i.CommandParameter as string) == "tags");
+            Assert.Contains(items, i => (i.Header as string) == "年齢区分");
+            Assert.Contains(items, i => (i.Header as string) == "入れる先");
+            foreach (var action in new[] { "prompt", "reveal", "external", "contents", "browser", "exe", "return", "copy-path", "copy-title", "permanent", "exclude" })
+                Assert.Contains(items, i => (i.CommandParameter as string) == action);
+            return Task.CompletedTask;
+        });
     }
 
     [Fact]

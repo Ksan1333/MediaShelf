@@ -26,6 +26,38 @@ public partial class PlayerView : UserControl
             if (_player is not null)
                 _player.Input += OnInput;
         };
+        Loaded += (_, _) => (_window = PresentationSource.FromVisual(this) as System.Windows.Interop.HwndSource)?.AddHook(OnWindowMessage);
+        Unloaded += (_, _) =>
+        {
+            _window?.RemoveHook(OnWindowMessage);
+            _window = null;
+        };
+    }
+
+    private const int WM_MOUSEWHEEL = 0x020A;
+    private const int WheelDelta = 120;
+    private System.Windows.Interop.HwndSource? _window;
+    private int _wheelRemainder;
+
+    /// <summary>
+    /// ホイールの知らせは、Windows の設定によってマウスの下の映像のウィンドウ（mpv が OnInput へ知らせる）か、キーボードの入っているアプリのウィンドウのどちらかに届く。
+    /// 後者のときはここで受ける。映像は別のウィンドウなので WPF の MouseWheel では受けられない。
+    /// </summary>
+    private nint OnWindowMessage(nint hwnd, int msg, nint wParam, nint lParam, ref bool handled)
+    {
+        if (msg != WM_MOUSEWHEEL || _player is not { IsVideo: true } player || !Video.IsVisible)
+            return 0;
+        var at = Video.PointFromScreen(new Point((short)(lParam.ToInt64() & 0xFFFF), (short)((lParam.ToInt64() >> 16) & 0xFFFF)));
+        if (at.X < 0 || at.Y < 0 || at.X >= Video.ActualWidth || at.Y >= Video.ActualHeight)
+            return 0;
+        _wheelRemainder += (short)((wParam.ToInt64() >> 16) & 0xFFFF);
+        var notches = _wheelRemainder / WheelDelta; // タッチパッドは細かく届くので、1 目盛り分たまってから動かす
+        _wheelRemainder %= WheelDelta;
+        player.SeekByWheel(-notches); // 下へ回すと進む（ビューアのページ送りと同じ向き）
+        if (IsImmersive)
+            ShowOverlay();
+        handled = true;
+        return 0;
     }
 
     /// <summary>
@@ -53,8 +85,14 @@ public partial class PlayerView : UserControl
             FullScreenRequested?.Invoke();
         else if (input == PlayerInput.RightClick)
             WorkMenuRequested?.Invoke(); // v0.72.0: 作品の操作のメニュー（ShellView が開く）
-        else if (IsImmersive)
-            ShowOverlay();
+        else
+        {
+            // 下へ回すと進む（ビューアのページ送りと同じ向き）
+            if (input is PlayerInput.WheelUp or PlayerInput.WheelDown)
+                _player?.SeekByWheel(input == PlayerInput.WheelDown ? 1 : -1);
+            if (IsImmersive)
+                ShowOverlay();
+        }
     }
 
     private void ShowOverlay()

@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2026-11-08 v1.6.0 下の帯を 4 つのボタンにし、ホイールで動画を送る - MediaShelf 開発ログ</title>
+<link rel="stylesheet" href="devlog.css">
+</head>
+<body>
+<main>
+  <nav class="crumbs"><a href="index.html">開発ログ一覧</a></nav>
+  <h1>v1.6.0 下の帯を 4 つのボタンにし、ホイールで動画を送る</h1>
+  <p class="meta">2026-11-08 ・ タグ <code>v1.6.0</code></p>
+
+  <section>
+    <h2>目的</h2>
+    <p>ユーザーの要望: 「ビュワーのメニューを変えたい。お気に入り、名前変更、削除(赤色)、他はその他に入れる。動画上でスクロールしたら動画が進んだり戻ったりしてほしい。」</p>
+  </section>
+
+  <section>
+    <h2>画面画像</h2>
+    <figure><img src="img/2026-11-08-v1.6.0-bar.png" alt="動画の画面の下の帯"><figcaption>下の帯: お気に入り・名前の変更・削除（赤）・その他（画面書き出しでは映像は描かれない）</figcaption></figure>
+  </section>
+
+  <section>
+    <h2>何が問題と判断したか</h2>
+    <ul>
+      <li>帯のボタンが 9 個あり、よく使う操作が埋もれていた。削除も見分けにくかった。</li>
+      <li>映像は mpv の別ウィンドウなので、WPF の MouseWheel では受けられない。</li>
+      <li>シークの結果が届く前に続けて回すと、今の位置から数え直すので目盛りが失われる。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>どう直したか</h2>
+    <ul>
+      <li><code>WorkActionBar</code>: ボタンを 4 つにし、ほかは「その他」のメニューへ移した。受信箱の入れる先の段は変えていない。</li>
+      <li><code>MpvPlayer</code>: WHEEL_UP / WHEEL_DOWN をアプリへ知らせる。</li>
+      <li><code>PlayerView</code>: Windows の設定によってはホイールの知らせがアプリのウィンドウへ届くので、ウィンドウのメッセージも受け、位置が映像の上なら同じ操作にする。</li>
+      <li><code>PlayerViewModel.SeekByWheel</code>: 1 目盛り 10 秒。続けて回している間は前の行き先から数え、終わりの 1 秒前で止める。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>確認方法</h2>
+    <pre>dotnet test MediaShelf.slnx -c Release
+.\tools\render-snapshot.ps1 out\bar.png -Demo -Open "架空アニメ - 01" -OpenNext 1</pre>
+  </section>
+
+  <section>
+    <h2>状況</h2>
+    <div class="status">
+      <span class="badge done">実装済み</span><ul><li>上の変更すべて。テスト 872 件合格（スキップ 3 件）</li></ul>
+      <span class="badge todo">未実装</span><ul><li>右クリックのメニューは変えていない</li></ul>
+      <span class="badge unverified">未確認</span><ul>
+        <li>実際のマウスのホイールでの動作（テストは mpv へキーを送る形とシークの計算まで）</li>
+        <li>「その他」のメニューを開いた見た目（構成はテストで確認）</li>
+      </ul>
+    </div>
+  </section>
+
+  <section>
+    <h2>ユーザーに確認してほしいこと</h2>
+    <ol class="asks">
+      <li>映像の上でホイールが効くか。向き（下で進む）と 1 目盛り 10 秒でよいか</li>
+      <li>受信箱の入れる先の段を残したままでよいか</li>
+    </ol>
+  </section>
+</main>
+</body>
+</html>

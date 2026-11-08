@@ -255,6 +255,32 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ISc
     }
 
     /// <summary>チャプターの一覧などから、その位置へ移る。</summary>
+    /// <summary>続けて回したとみなす間（ミリ秒）。</summary>
+    private const long WheelKeepMs = 800;
+
+    private double? _wheelTarget;
+    private long _lastWheel;
+
+    /// <summary>
+    /// 映像の上のホイール（2026-11-08 ユーザー希望「動画上でスクロールしたら動画が進んだり戻ったりしてほしい」）: 1 目盛り 10 秒。notches は正で進む。
+    /// シークの結果が届く前に続けて回しても目盛りを失わないよう、続けて回している間は前の行き先から数える。
+    /// 回しすぎて次の話へ移らないよう、終わりの 1 秒前で止める。
+    /// </summary>
+    public void SeekByWheel(int notches)
+    {
+        if (notches == 0 || Duration <= 0 || _scrub is not null)
+            return;
+        var now = Environment.TickCount64;
+        var from = _wheelTarget is { } target && now - _lastWheel < WheelKeepMs ? target : Position;
+        _lastWheel = now;
+        var last = Math.Max(Duration - 1, 0);
+        var next = Math.Clamp(from + (notches * SeekStep), 0, last);
+        if (notches > 0 && next <= Position)
+            return; // もう終わりの近く: 巻き戻さない
+        _wheelTarget = next;
+        Seek(next);
+    }
+
     [RelayCommand]
     private void SeekTo(double seconds) => Seek(seconds);
 
