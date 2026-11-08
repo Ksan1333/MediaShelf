@@ -192,6 +192,8 @@ export default function App() {
             incoming={incoming}
             negativePresets={settings.negative_presets}
             active={screen === "fire"}
+            onStartComfy={startComfy}
+            comfyStarting={starting || procState === "starting"}
           />
         </div>
         {screen === "recipes" && (

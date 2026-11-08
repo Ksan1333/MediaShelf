@@ -70,9 +70,13 @@ interface Props {
   negativePresets: NegativePreset[];
   /** この画面が表示されているか（表示されるたびにモデルの一覧を読み直す） */
   active: boolean;
+  /** ComfyUI を起動する（つながっていないときに使う） */
+  onStartComfy: () => void;
+  /** ComfyUI を起動しているところか */
+  comfyStarting: boolean;
 }
 
-export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, incoming, negativePresets, active }: Props) {
+export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, incoming, negativePresets, active, onStartComfy, comfyStarting }: Props) {
   const [presetNames, setPresetNames] = useState<string[]>([]);
   const [characters, setCharacters] = useState<Character[]>([]);
   const extraNegative = negativePresets
@@ -667,7 +671,14 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
                   {reloadingModels ? "読み直しています…" : "↻ モデルを読み直す"}
                 </button>
               </div>
-              {checkpoints.length > 0 ? (
+              {!connected ? (
+                <div className="conn-hint" role="status">
+                  <span>ComfyUI につながっていないので、モデルを選べません。起動すると一覧が出ます。</span>
+                  <button type="button" className="btn primary" onClick={onStartComfy} disabled={comfyStarting}>
+                    {comfyStarting ? "起動しています…（数十秒）" : "ComfyUI を起動する"}
+                  </button>
+                </div>
+              ) : checkpoints.length > 0 ? (
                 <select id="ckpt" className="select" value={checkpoint} onChange={(e) => setCheckpoint(e.target.value)} disabled={running}>
                   {!checkpoint && <option value="">選んでください</option>}
                   {checkpoint && !checkpoints.includes(checkpoint) && <option value={checkpoint}>{checkpoint}（ComfyUI に見つかりません）</option>}
