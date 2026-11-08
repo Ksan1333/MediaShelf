@@ -834,6 +834,7 @@ public sealed class PlaybackTests : IDisposable
             var parameters = main.Children.OfType<System.Windows.Controls.Button>().Select(b => b.CommandParameter as string).ToList();
             Assert.Equal(["favorite", "rename", "delete", null], parameters);
             Assert.Same(bar.FindResource("BarDangerButton"), main.Children.OfType<System.Windows.Controls.Button>().ElementAt(2).Style); // 削除は赤
+            Assert.Equal(System.Windows.HorizontalAlignment.Center, main.HorizontalAlignment); // 中央ぞろえ
 
             var more = (System.Windows.Controls.Button)bar.FindName("MoreButton");
             var items = more.ContextMenu!.Items.OfType<System.Windows.Controls.MenuItem>().ToList();

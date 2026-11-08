@@ -12,14 +12,14 @@
             </ResourceDictionary.MergedDictionaries>
             <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
             <Style x:Key="BarButton" TargetType="Button" BasedOn="{StaticResource GhostButton}">
-                <Setter Property="Margin" Value="0,0,6,4" />
+                <Setter Property="Margin" Value="3,0,3,4" />
                 <Setter Property="Padding" Value="12,0" />
                 <Setter Property="Height" Value="34" />
                 <Setter Property="FontSize" Value="13" />
                 <Setter Property="Command" Value="{Binding WorkActionCommand}" />
             </Style>
             <Style x:Key="BarDangerButton" TargetType="Button" BasedOn="{StaticResource DangerButton}">
-                <Setter Property="Margin" Value="0,0,6,4" />
+                <Setter Property="Margin" Value="3,0,3,4" />
                 <Setter Property="Padding" Value="12,0" />
                 <Setter Property="Height" Value="34" />
                 <Setter Property="FontSize" Value="13" />
@@ -143,8 +143,8 @@
             </StackPanel>
             </ScrollViewer>
         </DockPanel>
-        <!-- 2026-11-08 ユーザー希望「お気に入り、名前変更、削除（赤色）、他はその他に入れる」 -->
-        <WrapPanel x:Name="MainActions">
+        <!-- 2026-11-08 ユーザー希望「お気に入り、名前変更、削除（赤色）、他はその他に入れる」「ボトムバーは中央ぞろえにしてほしい」 -->
+        <WrapPanel x:Name="MainActions" HorizontalAlignment="Center">
             <Button Style="{StaticResource BarButton}" CommandParameter="favorite" ToolTip="お気に入りに入れる・外す">
                 <StackPanel Orientation="Horizontal">
                     <TextBlock Style="{StaticResource BarIcon}" Text="&#xE734;" />
