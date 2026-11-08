@@ -433,30 +433,48 @@ public sealed partial class ShellViewModel
     /// 保管フォルダーの作品とゲームは移さない。移せた作品は一覧から外れ、同じ位置の次の作品が選ばれる。
     /// </summary>
     [RelayCommand]
-    private Task MoveToAsync(MoveDestination? destination) =>
-        destination is null || !destination.CanMoveHere ? Task.CompletedTask : MoveTargetsAsync(TargetsOf(null), destination);
+    private Task MoveToAsync(MoveDestination? destination)
+    {
+        if (destination is null || !destination.CanMoveHere)
+            return Task.CompletedTask;
+        // ビューア・動画の帯の「探した先」もこのコマンド（見ている作品・左の一覧で選んだ作品を移す）
+        return IsMediaListVisible ? ActionMoveToAsync(destination) : MoveTargetsAsync(TargetsOf(null), destination);
+    }
 
-    /// <summary>ビューア・プレイヤーの右クリックの「入れる先」。ファイルを動かすので、先にビューア・プレイヤーを閉じる。</summary>
-    [RelayCommand]
+    /// <summary>
+    /// ビューア・プレイヤーの「入れる先」（帯・右クリック）。相手は ActionTargets。
+    /// 2026-11-08 ユーザー希望「ビュワーにいたまま」: 見ている作品を移すときは、先に次の作品を開いてから裏で移す（閉じない）。続けて押すと順に移す。
+    /// 保管フォルダーの作品とゲームは移せないので、その作品を見ているときは次へ進まない。
+    /// </summary>
+    [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task ActionMoveToAsync(MoveDestination? destination)
     {
-        if (destination is null || !destination.CanMoveHere || ActionWork is not { } row)
+        var targets = ActionTargets;
+        if (destination is null || !destination.CanMoveHere || targets.Count == 0)
             return;
         string? newFolder = null;
         if (destination.IsNewFolder && (newFolder = AskNewFolder(destination)) is null)
             return;
-        FocusViewedWork(row);
-        // v1.4.0: 移したあとはビューアを開いたまま、同じ位置の次の作品を出す（ビューアでも続けて仕分けられる）
-        var reopen = CloseViewedForChange(row);
-        // v1.4.1: 一覧を読み直したらすぐ開き直す（写し先を揃えるのを待たない）。移さずに終わったときもここで開き直す
-        var reopened = false;
-        await MoveTargetsAsync([row], destination, newFolder, () =>
+        var free = ClaimViewedTargets(targets);
+        if (free.Count == 0)
+            return;
+        List<string?> blocked;
+        try
         {
-            reopened = true;
-            return ReopenViewedAsync(reopen, row);
-        });
-        if (!reopened)
-            await ReopenViewedAsync(reopen, row);
+            blocked = await Task.Run(() => free.Select(t => _library.MoveBlockReason(t.Work)).ToList());
+        }
+        finally
+        {
+            ReleaseViewedTargets(free);
+        }
+        var movable = free.Where((_, i) => blocked[i] is null).ToList();
+        if (movable.Count == 0)
+        {
+            StatusText = blocked.First(b => b is not null)!;
+            return;
+        }
+        await ChangeViewedAsync(movable, settle => MoveTargetsAsync(free, destination, newFolder, settle));
+        RebindViewedRows();
     }
 
     /// <summary>「新しいフォルダーを作って入れる…」: 作るフォルダーの名前を聞く（キャンセルは null）。同じ名前のフォルダーがあればその中へ入れる。</summary>

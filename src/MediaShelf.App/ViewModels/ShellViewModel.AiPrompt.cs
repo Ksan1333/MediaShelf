@@ -21,7 +21,7 @@ public sealed partial class ShellViewModel
     public bool CanShowAiPromptMenu => TargetsOf(null) is [{ } only] && CanShowAiPrompt(only.Work);
 
     /// <summary>ビューアの帯の「プロンプト」を出すか（見ている作品が読める作品のとき）。</summary>
-    public bool CanShowActionAiPrompt => ActionWork is { } row && CanShowAiPrompt(row.Work);
+    public bool CanShowActionAiPrompt => ActionSingle is { } row && CanShowAiPrompt(row.Work);
 
     /// <summary>作品の生成情報（プロンプト・ネガティブ・設定）を読んで画面に出す。ファイルは読むだけで変えない。</summary>
     [RelayCommand]

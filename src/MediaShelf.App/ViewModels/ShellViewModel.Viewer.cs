@@ -37,7 +37,7 @@ public sealed partial class ShellViewModel
     public bool IsViewerFull => Viewer is not null;
 
     /// <summary>サイドバーにメディアの一覧を出す（ビューアだけ・動画だけのとき）。</summary>
-    public bool IsMediaListVisible => IsViewerFull || IsVideoFull;
+    public bool IsMediaListVisible => IsViewerFull || IsVideoFull || IsViewedHolding;
 
     public bool IsNavVisible => !IsMediaListVisible;
 
@@ -67,12 +67,44 @@ public sealed partial class ShellViewModel
     [ObservableProperty]
     public partial System.Windows.Data.ListCollectionView? ViewerItemsView { get; private set; }
 
+    /// <summary>左の一覧の中身（作り直さずに差分だけ変える。スクロールの位置が飛ばない）。</summary>
+    private System.Collections.ObjectModel.ObservableCollection<WorkRow> _viewerItemRows = [];
+
     partial void OnViewerItemsChanged(IReadOnlyList<WorkRow> value)
     {
         OnPropertyChanged(nameof(ViewerItemsText));
-        var view = new System.Windows.Data.ListCollectionView(value.ToList());
-        view.GroupDescriptions.Add(new System.Windows.Data.PropertyGroupDescription(nameof(WorkRow.KindLabel)));
-        ViewerItemsView = view;
+        // 一覧の見え方は作ったスレッドでしか変えられない（テストは続きが別のスレッドで動く）
+        if (ViewerItemsView is { } view && view.CheckAccess())
+        {
+            SyncViewerItemRows(value);
+            return;
+        }
+        _viewerItemRows = new(value);
+        var created = new System.Windows.Data.ListCollectionView(_viewerItemRows);
+        created.GroupDescriptions.Add(new System.Windows.Data.PropertyGroupDescription(nameof(WorkRow.KindLabel)));
+        ViewerItemsView = created;
+    }
+
+    /// <summary>今の行を value の並びに揃える（なくなった行を除いてから、足りない行を入れ、順を直す）。</summary>
+    private void SyncViewerItemRows(IReadOnlyList<WorkRow> value)
+    {
+        var rows = _viewerItemRows;
+        var keep = value.ToHashSet();
+        for (var i = rows.Count - 1; i >= 0; i--)
+        {
+            if (!keep.Contains(rows[i]))
+                rows.RemoveAt(i);
+        }
+        for (var i = 0; i < value.Count; i++)
+        {
+            if (i < rows.Count && ReferenceEquals(rows[i], value[i]))
+                continue;
+            var at = rows.IndexOf(value[i]);
+            if (at >= 0)
+                rows.Move(at, i);
+            else
+                rows.Insert(i, value[i]);
+        }
     }
 
     partial void OnViewerChanged(ViewerViewModel? value)
@@ -87,19 +119,32 @@ public sealed partial class ShellViewModel
         if (_syncingSelection || value is null)
             return;
         // サイドバーのメディアの一覧で選んだ: 動画は動画だけで再生し、マンガ・画像はビューアだけで開く
+        // （前の作品は読み込めてから切り替える。途中で一覧の画面が見えない。あとから選んだほうを残す）
         if (IsInAppVideo(value))
         {
             if (_playerWork?.Work.Id != value.Work.Id)
             {
-                DisposeViewer();
+                ++_viewerOpen;
+                _viewerLoadingId = null;
                 _ = OpenPlayerAsync(value);
             }
             return;
         }
         if (IsVideoOpen)
-            StopPlayer();
+            ++_playerOpen;
         if (!ViewerShows(value))
             _ = OpenViewerAsync(value);
+    }
+
+    /// <summary>
+    /// 見ている作品を入れ替える間（閉じてすぐ開く）: 左の一覧を空にして作り直さない。入れ替えの最後に EndViewedSwap で一覧を揃える。
+    /// </summary>
+    private void BeginViewedSwap() => _viewedSwaps++;
+
+    private void EndViewedSwap()
+    {
+        _viewedSwaps--;
+        UpdateViewerItems();
     }
 
     /// <summary>アプリ内で開ける作品か（それ以外は既定のアプリで開く）。</summary>
@@ -195,9 +240,14 @@ public sealed partial class ShellViewModel
         if (source is null)
         {
             StatusText = $"「{row.Title}」をアプリ内で開けません: {error}";
+            UpdateViewerItems(); // 左の一覧の選択を、見ている作品へ戻す
             return;
         }
-        DisposeViewer(); // 次の巻は読み込めてから切り替える（一覧に戻らない）
+        BeginViewedSwap();
+        // 次の巻は読み込めてから切り替える（一覧に戻らない）
+        if (IsVideoOpen)
+            StopPlayer();
+        DisposeViewer();
         var start = Math.Clamp(progress?.Page ?? 0, 0, source.Pages.Count - 1);
         var viewer = new ViewerViewModel(row.Title, source, isBook: true, _readerOptions, start);
         viewer.PageChanged += page => SaveProgress(work, page);
@@ -213,6 +263,7 @@ public sealed partial class ShellViewModel
         _viewerWork = row;
         Viewer = viewer;
         SetViewerCurrent(row);
+        EndViewedSwap();
         SaveProgress(work, viewer.CurrentPage); // 最後に開いた日時も残す
         StatusText = start > 0
             ? $"「{row.Title}」を {start + 1} ページ目から開きました（続きから）"
@@ -224,8 +275,11 @@ public sealed partial class ShellViewModel
     {
         ++_viewerOpen;
         _viewerLoadingId = null;
+        BeginViewedSwap();
+        if (IsVideoOpen)
+            StopPlayer();
         DisposeViewer();
-        var rows = ShownWorks.Where(r => IsImageFile(r.Work) && RootPathOf(r) is not null).ToList();
+        var rows = ShownWorks.Where(r => IsImageFile(r.Work) && RootPathOf(r) is not null && !_leaving.Contains(r.Work.Id)).ToList();
         var index = rows.IndexOf(row);
         if (index < 0)
         {
@@ -249,6 +303,7 @@ public sealed partial class ShellViewModel
         _viewerImages = rows;
         Viewer = viewer;
         SetViewerCurrent(row);
+        EndViewedSwap();
         StatusText = $"「{row.Title}」を開きました（{index + 1} / {rows.Count}）";
     }
 
@@ -271,21 +326,37 @@ public sealed partial class ShellViewModel
         }
     }
 
+    /// <summary>今見ている作品の行（読み直しのあとの新しい行）。何も開いていなければ null。</summary>
+    private WorkRow? ViewedRow()
+    {
+        if (IsVideoFull)
+            return _playerWork;
+        if (Viewer is not { } viewer)
+            return null;
+        return _viewerWork ?? (viewer.CurrentPage < _viewerImages.Count ? _viewerImages[viewer.CurrentPage] : null);
+    }
+
     private void UpdateViewerItems()
     {
+        if (_viewedSwaps > 0)
+            return;
         _syncingSelection = true;
         try
         {
-            ViewerItems = IsMediaListVisible ? ViewableRows() : [];
-            if (IsVideoFull && _playerWork is { } playing)
-                ViewerCurrent = playing;
-            if (IsMediaListVisible && ViewerCurrent is { } current && !ViewerItems.Contains(current))
-                ViewerItems = [.. ViewerItems, current];
+            var viewed = ViewedRow();
+            List<WorkRow> items = IsMediaListVisible ? ViewableRows() : [];
+            if (IsMediaListVisible && viewed is not null && !items.Contains(viewed))
+                items.Add(viewed);
+            // 行を先に揃えてから選ぶ（一覧にない行は選べない。一覧から外した行の選択は一覧が null に戻す）
+            ViewerItems = items;
+            if (viewed is not null)
+                ViewerCurrent = viewed;
         }
         finally
         {
             _syncingSelection = false;
         }
+        SyncPickMarks();
         if (_thumbnails is not null)
         {
             foreach (var row in ViewerItems.Where(r => r.Thumbnail is null).Take(200))
@@ -293,16 +364,17 @@ public sealed partial class ShellViewModel
         }
     }
 
-    /// <summary>Ctrl+← / → : 一覧で前後にあるマンガを開く。</summary>
+    /// <summary>Ctrl+← / → : 一覧で前後にある同じ種類の作品（マンガ・画像の投稿）を開く。</summary>
     private async Task OpenVolumeAsync(int delta)
     {
         if (_viewerWork is not { } current)
             return;
-        var books = ShownWorks.Where(r => r.Work.Kind == MediaKind.Manga && CanOpenInApp(r.Work)).ToList();
-        var index = books.FindIndex(r => r.Work.Id == current.Work.Id) + delta;
-        if (index < 0 || index >= books.Count)
+        var books = ViewableRows().Where(r => r.Work.Kind == current.Work.Kind && CanOpenInApp(r.Work)).ToList();
+        var at = books.FindIndex(r => r.Work.Id == current.Work.Id);
+        var index = at + delta;
+        if (at < 0 || index < 0 || index >= books.Count)
         {
-            StatusText = delta > 0 ? "一覧の最後のマンガです" : "一覧の最初のマンガです";
+            StatusText = delta > 0 ? "一覧の最後の作品です" : "一覧の最初の作品です";
             return;
         }
         await OpenViewerAsync(books[index]);

@@ -127,18 +127,37 @@ public sealed partial class ShellViewModel
     private bool StartPlayer(WorkRow row, IReadOnlyList<PlaylistItem> items, int index, double start, Func<int, int?> resumeIndex)
     {
         var work = row.Work;
-        StopPlayer(); // 二重再生しない
         var isVideo = work.Kind == MediaKind.Video;
-        IMediaPlayer media;
+        BeginViewedSwap();
         try
         {
-            media = _players!.Create(new PlayerOptions(isVideo ? VideoWindow : 0, VideoEnabled: isVideo, Volume: _playerVolume));
+            StopPlayer(); // 二重再生しない
+            IMediaPlayer media;
+            try
+            {
+                media = _players!.Create(new PlayerOptions(isVideo ? VideoWindow : 0, VideoEnabled: isVideo, Volume: _playerVolume));
+            }
+            catch (PlaybackException ex)
+            {
+                StatusText = $"「{row.Title}」を再生できません: {ex.Message}";
+                return false;
+            }
+            if (isVideo)
+                DisposeViewer(); // 読み込めてから切り替える（ビューアから動画へ移るときに一覧が見えない）
+            StartPlayerCore(row, media, items, index, start, isVideo, resumeIndex);
         }
-        catch (PlaybackException ex)
+        finally
         {
-            StatusText = $"「{row.Title}」を再生できません: {ex.Message}";
-            return false;
+            EndViewedSwap();
         }
+        SaveResume(work, resumeIndex(index), start); // 最後に開いた日時も残す
+        MarkPlayingInContents();
+        return true;
+    }
+
+    private void StartPlayerCore(WorkRow row, IMediaPlayer media, IReadOnlyList<PlaylistItem> items, int index, double start, bool isVideo, Func<int, int?> resumeIndex)
+    {
+        var work = row.Work;
         var player = new PlayerViewModel(media, row.Title, items, isVideo, index, start) { Work = row, AutoNextWork = AutoNextWork };
         player.PlaylistFinished += () =>
         {
@@ -168,9 +187,6 @@ public sealed partial class ShellViewModel
         _playerWork = row;
         _resumeIndex = resumeIndex;
         Player = player;
-        SaveResume(work, resumeIndex(index), start); // 最後に開いた日時も残す
-        MarkPlayingInContents();
-        return true;
     }
 
     private Func<int, int?> _resumeIndex = i => i;

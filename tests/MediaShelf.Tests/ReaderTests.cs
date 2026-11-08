@@ -1065,7 +1065,7 @@ public sealed class ReaderTests : IDisposable
     }
 
     [Fact]
-    public async Task ActionBar_Delete_ClosesTheViewerFirst()
+    public async Task ActionBar_DeleteCancelled_KeepsTheViewerAsItIs()
     {
         var (_, shell, _) = DemoShell();
         await shell.OpenCommand.ExecuteAsync(Row(shell, "第1巻"));
@@ -1073,12 +1073,36 @@ public sealed class ReaderTests : IDisposable
 
         await shell.WorkActionCommand.ExecuteAsync("delete"); // 確認の画面で「いいえ」（NullDialogs）
 
-        // ファイルを開いたままにしないよう一度閉じる。v1.4.0: 消さなかったときは同じ作品を開き直す（一覧に戻さない）
-        Assert.NotNull(shell.Viewer);
-        Assert.NotSame(before, shell.Viewer);
+        // 2026-11-08 ユーザー希望「ビュワーにいたまま」: 確認の間も閉じない（読み直さない）
+        Assert.Same(before, shell.Viewer);
         Assert.Contains(shell.Works, w => w.Title.Contains("第1巻", StringComparison.Ordinal));
         Assert.Contains("第1巻", shell.ActionWork!.Title, StringComparison.Ordinal);
         shell.CloseViewerCommand.Execute(null);
+    }
+
+    /// <summary>2026-11-08 ユーザー指摘「送りボタンが押しづらい」: 画面の左右の矢印は綴じ方向に合わせる。ページのスライダーで飛べる。</summary>
+    [Fact]
+    public async Task PageButtons_FollowTheBinding_AndTheSliderJumps()
+    {
+        using var viewer = new ViewerViewModel("本", new FakeBook(5), isBook: true, new ReaderOptions(Spread: false, RightToLeft: true, CoverAlone: false));
+        await viewer.LoadTask;
+
+        // 右綴じの 1 ページ目: 左の矢印が「次」、右の矢印は戻れない
+        Assert.True(viewer.CanGoLeft);
+        Assert.False(viewer.CanGoRight);
+        Assert.Contains("次", viewer.LeftText, StringComparison.Ordinal);
+        Assert.True(viewer.HasManyPages);
+        Assert.Equal(4, viewer.PageMaximum);
+
+        viewer.PagePosition = 3;
+        await viewer.LoadTask;
+        Assert.Equal(3, viewer.CurrentPage);
+        Assert.Equal(3, viewer.PagePosition);
+        Assert.True(viewer.CanGoRight);
+
+        viewer.IsRightToLeft = false;
+        Assert.Contains("前", viewer.LeftText, StringComparison.Ordinal);
+        Assert.Contains("次", viewer.RightText, StringComparison.Ordinal);
     }
 
     [Fact]

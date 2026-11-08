@@ -668,6 +668,402 @@ public sealed class MoveExecutionTests : IDisposable
         Assert.Contains(shell.ViewerItems, r => r.Work.Id == volumes[1].Work.Id);
     }
 
+    /// <summary>
+    /// 2026-11-08 ユーザー指摘「名前を変更したときにすぐ反映されない。再走査しろと言われる」:
+    /// どの種類の作品でも、名前を変えたら走査しなくても新しい名前になり、続けて変えることもでき、走査しても増減しない。
+    /// </summary>
+    [Fact]
+    public void Rename_EveryKindOfWork_IsReflectedWithoutRescanning()
+    {
+        var problems = new List<string>();
+        var number = 0;
+        foreach (var id in _library.ListWorks().Select(w => w.Id).ToList())
+        {
+            var work = _library.ListWorks().Single(w => w.Id == id);
+            var roots = _library.GetRoots();
+            foreach (var round in new[] { 1, 2 })
+            {
+                var name = $"改名{++number}";
+                var plan = _library.PlanRename(work, roots, name);
+                if (!plan.IsValid)
+                {
+                    problems.Add($"{work.Unit} {work.SourcePath} ({round} 回目の計画): {plan.Error}");
+                    break;
+                }
+                if (_library.Rename(work, plan) is { } error)
+                {
+                    problems.Add($"{work.Unit} {work.SourcePath} ({round} 回目): {error}");
+                    break;
+                }
+                var renamed = _library.ListWorks().SingleOrDefault(w => w.Id == id);
+                if (renamed is null)
+                {
+                    problems.Add($"{work.Unit} {work.SourcePath} ({round} 回目): 作品がなくなった");
+                    break;
+                }
+                if (!renamed.SourcePath.Contains(name, StringComparison.Ordinal) || !renamed.Title.Contains(name, StringComparison.Ordinal))
+                    problems.Add($"{work.Unit} {work.SourcePath} ({round} 回目): 反映されない path={renamed.SourcePath} title={renamed.Title}");
+                work = renamed;
+            }
+        }
+        Assert.True(problems.Count == 0, string.Join("\n", problems));
+    }
+
+    /// <summary>走査が読み終えてから DB に書くまでの間に呼ぶ（走査の途中で操作したのと同じ）。</summary>
+    private sealed class OnFirstReport(Action action) : IProgress<int>
+    {
+        private bool _done;
+
+        public void Report(int value)
+        {
+            if (_done)
+                return;
+            _done = true;
+            action();
+        }
+    }
+
+    /// <summary>走査の途中で名前を変えても、古い名前の作品が戻らない（戻ると「見つかりません。再走査してください」になる）。</summary>
+    [Fact]
+    public void Rename_DuringAScan_IsNotUndoneByTheScan()
+    {
+        const string Before = @"10_video\ABC-123 架空の品番作品 (1).mp4";
+        var work = Work(Before);
+        var progress = new OnFirstReport(() =>
+        {
+            var plan = _library.PlanRename(work, _library.GetRoots(), "走査中に変えた名前");
+            Assert.Null(_library.Rename(work, plan));
+        });
+
+        var summary = _library.ScanRoot(_library.GetRoots().Single(), progress);
+
+        Assert.NotNull(summary);
+        var works = _library.ListWorks();
+        Assert.DoesNotContain(works, w => w.SourcePath == Before);
+        var renamed = Assert.Single(works, w => w.Id == work.Id);
+        Assert.Equal(@"10_video\走査中に変えた名前.mp4", renamed.SourcePath);
+        Assert.True(File.Exists(Full(renamed.SourcePath)));
+        Assert.Equal(0, summary.Missing);
+    }
+
+    /// <summary>走査の途中で移しても・消しても、元の場所の作品が戻らない。</summary>
+    [Fact]
+    public void MoveAndDelete_DuringAScan_AreNotUndoneByTheScan()
+    {
+        const string Moved = @"10_video\ABC-123 架空の品番作品 (1).mp4";
+        const string Deleted = @"20_anime\架空アニメ\架空アニメ - 01.mkv";
+        var moved = Work(Moved);
+        var deleted = Work(Deleted);
+        Directory.CreateDirectory(Full("80_sorted"));
+        var progress = new OnFirstReport(() =>
+        {
+            var roots = _library.GetRoots();
+            Assert.True(_library.MoveWorkTo(moved, _rootId, "80_sorted", roots, false, null, default).Succeeded);
+            Assert.Null(_library.Delete(deleted, _library.PlanDelete(deleted, roots)));
+        });
+
+        _library.ScanRoot(_library.GetRoots().Single(), progress);
+
+        var works = _library.ListWorks();
+        Assert.DoesNotContain(works, w => w.SourcePath == Moved);
+        Assert.DoesNotContain(works, w => w.SourcePath == Deleted);
+        Assert.Equal(@"80_sorted\ABC-123 架空の品番作品 (1).mp4", works.Single(w => w.Id == moved.Id).SourcePath);
+    }
+
+    /// <summary>読み直しが重なっても、あとから始めたほうの内容が残る（古い一覧に戻らない）。</summary>
+    [Fact]
+    public async Task Rename_WhileAnOlderReloadIsRunning_IsNotOverwritten()
+    {
+        var shell = TestShell.Flat(new ShellViewModel(_library, new Opener(), new Dialogs { RenameTo = "改名の結果" }));
+        shell.Reload();
+        TestShell.ShowAllMedia(shell);
+        var name = "改名の結果";
+        for (var i = 0; i < 12; i++)
+        {
+            var row = shell.Works.First(w => w.Work.SourcePath.StartsWith(@"10_video\", StringComparison.Ordinal));
+            var older = shell.ReloadAsync(); // 変える前の内容を読んでいる読み直し
+            var plan = _library.PlanRename(row.Work, _library.GetRoots(), name + i);
+            Assert.Null(_library.Rename(row.Work, plan));
+            await shell.ReloadAsync();
+            await older;
+            Assert.Contains(shell.Works, w => w.Work.Id == row.Work.Id && w.Work.SourcePath.Contains(name + i, StringComparison.Ordinal));
+        }
+    }
+
+    // ---- ビューアにいたまま整理する（2026-11-08 ユーザー希望）----
+
+    /// <summary>受信箱の画像を、グループに分けず開いた画面（入れる先は「保存先」）。</summary>
+    private async Task<(ShellViewModel Shell, MoveDestination Here, List<WorkRow> Rows)> ViewerInInbox(Dialogs? dialogs = null)
+    {
+        _library.SetFolderSetting(new FolderSetting(_rootId, "60_picture", FolderHandling.Inbox, null));
+        Directory.CreateDirectory(Full("80_sorted"));
+        _library.AddMediaDefinition("保存先", "image", MediaKind.Image, ["jpg", "png"], [new MediaFolder(_rootId, "80_sorted")], null);
+        var shell = TestShell.Flat(new ShellViewModel(_library, new Opener(), dialogs ?? new Dialogs()));
+        shell.Reload();
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsInbox);
+        var rows = shell.Works.Where(w => ShellViewModel.CanOpenInApp(w.Work)).ToList();
+        Assert.True(rows.Count >= 4, string.Join(" / ", rows.Select(r => r.Work.SourcePath)));
+        await shell.OpenItemCommand.ExecuteAsync(rows[0]);
+        Assert.True(shell.IsViewerOpen);
+        var here = shell.ActionDestinationGroups.Single(g => g.Header == "保存先").Children.Single().Children.Single(c => c.IsHere);
+        return (shell, here, rows);
+    }
+
+    private string Sorted(WorkRow row) => Full(@"80_sorted\" + Path.GetFileName(row.Work.SourcePath));
+
+    private WorkRow ListRow(ShellViewModel shell, WorkRow row) => shell.ViewerItems.Single(r => r.Work.Id == row.Work.Id);
+
+    /// <summary>ファイルを動かしている最中には、もう次の作品が出ている（一覧へ戻らない）。</summary>
+    [Fact]
+    public async Task Viewer_MovingTheViewedWork_ShowsTheNextBeforeTheFileMoves()
+    {
+        _environment.Same = false; // コピーの途中を見る
+        ShellViewModel? shell = null;
+        (bool Open, bool ListVisible, string? Current)? during = null;
+        _library = CreateLibrary(_ => during ??= (shell!.IsViewerOpen, shell.IsMediaListVisible, shell.ViewerCurrent?.Work.Id));
+        var opened = await ViewerInInbox();
+        shell = opened.Shell;
+
+        await shell.ActionMoveToCommand.ExecuteAsync(opened.Here);
+
+        Assert.True(File.Exists(Sorted(opened.Rows[0])));
+        Assert.NotNull(during);
+        Assert.True(during!.Value.Open);
+        Assert.True(during.Value.ListVisible);
+        Assert.Equal(opened.Rows[1].Work.Id, during.Value.Current);
+        Assert.True(shell.IsViewerOpen);
+        Assert.Equal(opened.Rows[1].Work.Id, shell.ViewerCurrent!.Work.Id);
+        Assert.DoesNotContain(shell.ViewerItems, r => r.Work.Id == opened.Rows[0].Work.Id);
+    }
+
+    /// <summary>すばやく 2 回押しても、同じ作品を 2 回移そうとして失敗しない。</summary>
+    [Fact]
+    public async Task Viewer_PressingMoveTwiceQuickly_DoesNotMoveTheSameWorkTwice()
+    {
+        var (shell, here, rows) = await ViewerInInbox();
+
+        var first = shell.ActionMoveToCommand.ExecuteAsync(here);
+        var second = shell.ActionMoveToCommand.ExecuteAsync(here);
+        await Task.WhenAll(first, second);
+
+        Assert.True(File.Exists(Sorted(rows[0])));
+        Assert.DoesNotContain("移せません", shell.StatusText, StringComparison.Ordinal);
+        Assert.True(shell.IsViewerOpen);
+    }
+
+    /// <summary>続けて順に押すと、押した分だけ移って次へ進む。</summary>
+    [Fact]
+    public async Task Viewer_MovingOneAfterAnother_MovesEachInOrder()
+    {
+        var (shell, here, rows) = await ViewerInInbox();
+
+        var first = shell.ActionMoveToCommand.ExecuteAsync(here);
+        await WaitFor(() => shell.ViewerCurrent?.Work.Id == rows[1].Work.Id); // 次の作品が出たらすぐ押す（前の移動は終わっていなくてよい）
+        var second = shell.ActionMoveToCommand.ExecuteAsync(here);
+        await Task.WhenAll(first, second);
+
+        Assert.True(File.Exists(Sorted(rows[0])));
+        Assert.True(File.Exists(Sorted(rows[1])));
+        Assert.Equal(rows[2].Work.Id, shell.ViewerCurrent!.Work.Id);
+    }
+
+    private static async Task WaitFor(Func<bool> condition)
+    {
+        var deadline = Environment.TickCount64 + 10_000;
+        while (!condition())
+        {
+            Assert.True(Environment.TickCount64 < deadline, "時間内に終わりませんでした");
+            await Task.Delay(5);
+        }
+    }
+
+    /// <summary>左の一覧で選ぶと帯の相手が変わる。見ている作品は変わらず、選んだ作品だけに操作する。</summary>
+    [Fact]
+    public async Task Viewer_PickedWorks_AreTheTargets_AndTheViewedWorkStays()
+    {
+        var (shell, here, rows) = await ViewerInInbox();
+        var pagesBefore = shell.Viewer!.PageCount;
+        var viewedId = shell.ViewerCurrent!.Work.Id;
+
+        shell.TogglePickCommand.Execute(ListRow(shell, rows[1]));
+        shell.TogglePickCommand.Execute(ListRow(shell, rows[2]));
+
+        Assert.True(shell.HasPicks);
+        Assert.Equal(2, shell.PickCount);
+        Assert.False(shell.IsActionSingle); // 名前の変更など 1 件だけの操作は隠す
+        Assert.Equal("2 件を選択中", shell.ActionTargetText);
+        Assert.True(ListRow(shell, rows[1]).IsPicked);
+        Assert.Equal(viewedId, shell.ViewerCurrent!.Work.Id);
+
+        await shell.WorkActionCommand.ExecuteAsync("favorite");
+        Assert.True(_library.ListWorks().Single(w => w.Id == rows[1].Work.Id).IsFavorite);
+        Assert.True(_library.ListWorks().Single(w => w.Id == rows[2].Work.Id).IsFavorite);
+        Assert.False(_library.ListWorks().Single(w => w.Id == viewedId).IsFavorite);
+        Assert.True(shell.HasPicks); // 続けて操作できるよう選択は残す
+
+        await shell.ActionMoveToCommand.ExecuteAsync(here);
+
+        Assert.True(File.Exists(Sorted(rows[1])));
+        Assert.True(File.Exists(Sorted(rows[2])));
+        Assert.False(File.Exists(Sorted(rows[0])));
+        Assert.False(shell.HasPicks);
+        // 見ている画像はそのまま。前後の画像の並びからは、移した画像が消える（並びは見ている画像のまま作り直す）
+        Assert.Equal(pagesBefore - 2, shell.Viewer!.PageCount);
+        Assert.Equal(viewedId, shell.ViewerCurrent!.Work.Id);
+        Assert.DoesNotContain(shell.ViewerItems, r => r.Work.Id == rows[1].Work.Id);
+        Assert.Equal(rows[0].Work.Id, shell.ActionWork!.Work.Id);
+    }
+
+    /// <summary>見ている作品も選んで移すと、残った作品の中の次を出す。</summary>
+    [Fact]
+    public async Task Viewer_MovingPicksIncludingTheViewedWork_ShowsARemainingWork()
+    {
+        var (shell, here, rows) = await ViewerInInbox();
+
+        shell.TogglePickCommand.Execute(ListRow(shell, rows[0]));
+        shell.TogglePickCommand.Execute(ListRow(shell, rows[1]));
+        await shell.ActionMoveToCommand.ExecuteAsync(here);
+
+        Assert.True(File.Exists(Sorted(rows[0])));
+        Assert.True(File.Exists(Sorted(rows[1])));
+        Assert.True(shell.IsViewerOpen);
+        Assert.Equal(rows[2].Work.Id, shell.ViewerCurrent!.Work.Id);
+    }
+
+    [Fact]
+    public async Task Viewer_ShiftRange_AllAndClear()
+    {
+        var (shell, _, rows) = await ViewerInInbox();
+
+        shell.TogglePickCommand.Execute(ListRow(shell, rows[1]));
+        shell.PickRangeCommand.Execute(ListRow(shell, rows[3]));
+        Assert.Equal(3, shell.PickCount);
+        Assert.False(ListRow(shell, rows[0]).IsPicked);
+
+        shell.PickAllCommand.Execute(null);
+        Assert.Equal(shell.ViewerItems.Count, shell.PickCount);
+
+        shell.ClearPicksCommand.Execute(null);
+        Assert.False(shell.HasPicks);
+        Assert.All(shell.ViewerItems, r => Assert.False(r.IsPicked));
+        Assert.Equal(shell.ViewerCurrent!.Title, shell.ActionTargetText); // 相手は見ている作品に戻る
+    }
+
+    /// <summary>右クリック: 選択の外の作品ならその作品だけ、選択の中なら選択のまま。見ている作品なら選択はいらない。</summary>
+    [Fact]
+    public async Task Viewer_RightClickInTheList_ChoosesTheTarget()
+    {
+        var (shell, _, rows) = await ViewerInInbox();
+        var viewedId = shell.ViewerCurrent!.Work.Id;
+
+        shell.PickForMenu(ListRow(shell, rows[2]));
+        Assert.Equal(rows[2].Work.Id, shell.ActionSingle!.Work.Id);
+        Assert.Equal(viewedId, shell.ViewerCurrent!.Work.Id);
+
+        shell.TogglePickCommand.Execute(ListRow(shell, rows[3]));
+        shell.PickForMenu(ListRow(shell, rows[3]));
+        Assert.Equal(2, shell.PickCount);
+
+        shell.PickForMenu(ListRow(shell, rows[0])); // 見ている作品
+        Assert.False(shell.HasPicks);
+        Assert.Equal(viewedId, shell.ActionSingle!.Work.Id);
+    }
+
+    /// <summary>
+    /// 本物の ListBox を画面と同じようにつないで確かめる: 見ている行が一覧から消えると ListBox は選択を空にして書き戻すが、それでビューアを閉じたり別の作品へ飛んだりしない。
+    /// 一覧で作品を押すと、その作品へ切り替わる。
+    /// </summary>
+    [Fact]
+    public void Viewer_WithARealListBox_FollowsTheNextWork_AndClickingSwitches()
+    {
+        UiThread.Run(async () =>
+        {
+            var (shell, here, rows) = await ViewerInInbox();
+            var list = new System.Windows.Controls.ListBox { DataContext = shell };
+            list.SetBinding(System.Windows.Controls.ItemsControl.ItemsSourceProperty, nameof(ShellViewModel.ViewerItemsView));
+            list.SetBinding(System.Windows.Controls.Primitives.Selector.SelectedItemProperty,
+                new System.Windows.Data.Binding(nameof(ShellViewModel.ViewerCurrent)) { Mode = System.Windows.Data.BindingMode.TwoWay });
+            Assert.Equal(rows[0].Work.Id, ((WorkRow)list.SelectedItem).Work.Id);
+
+            await shell.ActionMoveToCommand.ExecuteAsync(here);
+
+            Assert.True(File.Exists(Sorted(rows[0])));
+            Assert.True(shell.IsViewerOpen);
+            Assert.Equal(rows[1].Work.Id, shell.ViewerCurrent!.Work.Id);
+            Assert.Same(shell.ViewerCurrent, list.SelectedItem);
+            Assert.Equal(shell.ViewerItems.Count, list.Items.Count);
+
+            // 選んで移しても、見ている作品の選択は外れない
+            shell.TogglePickCommand.Execute(ListRow(shell, rows[3]));
+            await shell.ActionMoveToCommand.ExecuteAsync(here);
+            Assert.True(File.Exists(Sorted(rows[3])));
+            Assert.Equal(rows[1].Work.Id, ((WorkRow)list.SelectedItem).Work.Id);
+
+            // 一覧で押す
+            list.SelectedItem = ListRow(shell, rows[2]);
+            await WaitFor(() => shell.ActionWork?.Work.Id == rows[2].Work.Id && shell.IsViewerOpen);
+            Assert.Equal(rows[2].Work.Id, ((WorkRow)list.SelectedItem).Work.Id);
+        });
+    }
+
+    /// <summary>消すときも閉じない。受信箱は確認なし。</summary>
+    [Fact]
+    public async Task Viewer_DeleteInTheInbox_ShowsTheNextWithoutClosing()
+    {
+        var (shell, _, rows) = await ViewerInInbox();
+        var path = Full(rows[0].Work.SourcePath);
+
+        await shell.WorkActionCommand.ExecuteAsync("delete");
+
+        Assert.False(File.Exists(path));
+        Assert.True(shell.IsViewerOpen);
+        Assert.Equal(rows[1].Work.Id, shell.ViewerCurrent!.Work.Id);
+        Assert.False(shell.IsViewedHolding);
+    }
+
+    /// <summary>名前を変えても同じ作品を出したまま。キャンセルなら何も変えない。</summary>
+    [Fact]
+    public async Task Viewer_Rename_KeepsShowingTheSameWork()
+    {
+        var dialogs = new Dialogs();
+        var (shell, _, rows) = await ViewerInInbox(dialogs);
+        var viewer = shell.Viewer;
+
+        await shell.WorkActionCommand.ExecuteAsync("rename"); // キャンセル
+        Assert.Same(viewer, shell.Viewer);
+
+        dialogs.RenameTo = "新しい名前";
+        var holds = new List<bool>();
+        shell.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(ShellViewModel.IsMediaListVisible))
+                holds.Add(shell.IsMediaListVisible);
+        };
+        await shell.WorkActionCommand.ExecuteAsync("rename");
+
+        Assert.True(shell.IsViewerOpen);
+        Assert.False(shell.IsViewedHolding);
+        Assert.Equal(rows[0].Work.Id, shell.ViewerCurrent!.Work.Id);
+        Assert.Contains("新しい名前", shell.ViewerCurrent.Work.SourcePath, StringComparison.Ordinal);
+        Assert.DoesNotContain(false, holds); // 途中で一覧の画面に戻らない
+    }
+
+    /// <summary>左の一覧で別の作品の名前を変えても、見ている作品は読み直さない。</summary>
+    [Fact]
+    public async Task Viewer_RenameAPickedWork_DoesNotReopenTheViewed()
+    {
+        var dialogs = new Dialogs { RenameTo = "別の名前" };
+        var (shell, _, rows) = await ViewerInInbox(dialogs);
+        var viewedId = shell.ViewerCurrent!.Work.Id;
+
+        shell.TogglePickCommand.Execute(ListRow(shell, rows[2]));
+        await shell.WorkActionCommand.ExecuteAsync("rename");
+
+        Assert.True(_library.ListWorks().Single(w => w.Id == rows[2].Work.Id).SourcePath.Contains("別の名前", StringComparison.Ordinal));
+        Assert.Equal(viewedId, shell.ViewerCurrent!.Work.Id);
+        Assert.True(shell.IsViewerOpen);
+    }
+
     private sealed class FakeMoveEnvironment : IMoveEnvironment
     {
         public bool Same { get; set; } = true;
@@ -694,7 +1090,10 @@ public sealed class MoveExecutionTests : IDisposable
 
         public string? PickFolder(string title) => null;
 
-        public string? PromptRename(string heading, string currentName, string? extension, Func<string, RenamePreview> preview) => null;
+        /// <summary>名前の変更で入れる名前（null はキャンセル）。</summary>
+        public string? RenameTo { get; set; }
+
+        public string? PromptRename(string heading, string currentName, string? extension, Func<string, RenamePreview> preview) => RenameTo;
 
         public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText)
         {

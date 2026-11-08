@@ -924,9 +924,30 @@ public sealed partial class ShellViewModel : ObservableObject
     }
 
     /// <summary>同期で読み込む（画面書き出し用）。通常は ReloadAsync を使う。</summary>
-    public void Reload() => Apply(LoadSnapshot());
+    public void Reload()
+    {
+        Interlocked.Increment(ref _worksVersion);
+        Apply(LoadSnapshot());
+    }
 
-    public async Task ReloadAsync() => Apply(await Task.Run(LoadSnapshot));
+    /// <summary>
+    /// 全部を読み直す。読んでいる間に別の読み直し・作品の差し替えが始まったら、読んだ内容は古いので読み直す
+    /// （2026-11-08: 名前を変える前に始めた読み直しがあとから終わると、古い名前の一覧に戻り「見つかりません。再走査してください」になっていた）。
+    /// </summary>
+    public async Task ReloadAsync()
+    {
+        var version = Interlocked.Increment(ref _worksVersion);
+        var data = await Task.Run(LoadSnapshot);
+        while (version != Volatile.Read(ref _worksVersion))
+        {
+            version = Volatile.Read(ref _worksVersion);
+            data = await Task.Run(LoadSnapshot);
+        }
+        Apply(data);
+    }
+
+    /// <summary>一覧の作品を読み直す・差し替えるたびに増やす（読んでいる途中の読み直しに、内容が古くなったと知らせる）。</summary>
+    private int _worksVersion;
 
     /// <summary>
     /// 変えた作品（お気に入り・タグ・年齢区分）だけを DB から読み直して一覧に反映し、同じ作品を選び直す。
@@ -935,6 +956,7 @@ public sealed partial class ShellViewModel : ObservableObject
     private async Task RefreshWorksAsync(IReadOnlyCollection<string> ids)
     {
         var (updated, tags) = await Task.Run(() => (_library.ListWorks(ids), _library.GetTagInfos()));
+        Interlocked.Increment(ref _worksVersion);
         var byId = updated.ToDictionary(w => w.Id);
         _allWorks = _allWorks.Select(w => byId.TryGetValue(w.Id, out var u) ? u : w).ToList();
         RaisePageTabs(); // v0.66.0: タブの件数
@@ -952,6 +974,7 @@ public sealed partial class ShellViewModel : ObservableObject
     {
         var tags = await Task.Run(_library.GetTagInfos);
         var next = FirstIndexOf(ids);
+        Interlocked.Increment(ref _worksVersion);
         _allWorks = _allWorks.Where(w => !ids.Contains(w.Id)).ToList();
         RaisePageTabs(); // v0.66.0: タブの件数
         foreach (var id in ids)
@@ -1494,19 +1517,24 @@ public sealed partial class ShellViewModel : ObservableObject
     private async Task RenameAsync(WorkRow? row)
     {
         row ??= SelectedWork;
-        if (row is null)
-            return;
+        if (row is not null && AskRename(row) is { } name)
+            await ApplyRenameAsync(row, name);
+    }
+
+    /// <summary>新しい名前を聞く（保管フォルダーの作品は聞かない。キャンセルは null）。</summary>
+    private string? AskRename(WorkRow row)
+    {
         if (row.Work.IsKept)
         {
             StatusText = $"「{row.Title}」は保管フォルダーの作品なので、名前を変更しません";
-            return;
+            return null;
         }
         var work = row.Work;
         var roots = _roots;
         // フォルダーとファイルの束（v0.44.0）は拡張子なし。束は番号の前の名前を変え、番号と拡張子はそのまま
         var isFile = work.Unit == WorkUnit.File;
         var current = isFile ? Path.GetFileNameWithoutExtension(work.SourcePath) : Path.GetFileName(work.SourcePath);
-        var name = _dialogs.PromptRename($"「{row.Title}」の名前を変更", current, isFile ? Path.GetExtension(work.SourcePath) : null,
+        return _dialogs.PromptRename($"「{row.Title}」の名前を変更", current, isFile ? Path.GetExtension(work.SourcePath) : null,
             input =>
             {
                 if (input == current)
@@ -1515,9 +1543,13 @@ public sealed partial class ShellViewModel : ObservableObject
                 return new RenamePreview(preview.Error,
                     preview.Moves.Select(m => $"{Path.GetFileName(m.From)}  →  {Path.GetFileName(m.To)}").ToList());
             });
-        if (name is null)
-            return;
+    }
 
+    /// <summary>名前を変える。afterReload は一覧を読み直した直後に呼ぶ（ビューアを開き直す。写し先を揃えるのを待たない）。</summary>
+    private async Task ApplyRenameAsync(WorkRow row, string name, Func<Task>? afterReload = null)
+    {
+        var work = row.Work;
+        var roots = _roots;
         var error = await Task.Run(() =>
         {
             var plan = _library.PlanRename(work, roots, name);
@@ -1526,6 +1558,8 @@ public sealed partial class ShellViewModel : ObservableObject
         StatusText = error ?? $"名前を「{name}」に変更しました";
         await ReloadAsync();
         SelectedWork = Works.FirstOrDefault(w => w.Work.Id == work.Id);
+        if (afterReload is not null)
+            await afterReload();
         if (error is null)
             await AfterOrganizeBackupAsync([(work.RootId, ParentOf(work.SourcePath))]); // v1.1.0: 名前を変えたフォルダーの写し先を揃える
     }
@@ -1537,9 +1571,15 @@ public sealed partial class ShellViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanDelete))]
     private async Task DeleteAsync(WorkRow? row)
     {
-        var targets = TargetsOf(row);
+        if (await PrepareDeleteAsync(TargetsOf(row)) is { } change)
+            await change.Run();
+    }
+
+    /// <summary>削除の計画を作って確認する（取り消した・消せる作品がないときは null）。ファイルを変えるのは Run。</summary>
+    private async Task<PreparedChange?> PrepareDeleteAsync(IReadOnlyList<WorkRow> targets)
+    {
         if (targets.Count == 0)
-            return;
+            return null;
         var single = targets.Count == 1 ? targets[0] : null;
         var candidates = targets.Where(t => !t.Work.IsKept).ToList();
         if (candidates.Count == 0)
@@ -1547,7 +1587,7 @@ public sealed partial class ShellViewModel : ObservableObject
             StatusText = single is not null
                 ? $"「{single.Title}」は保管フォルダーの作品なので、削除しません"
                 : "選んだ作品はすべて保管フォルダーの作品なので、削除しません";
-            return;
+            return null;
         }
         var roots = _roots;
         var plans = await Task.Run(() => candidates.Select(r => (Row: r, Plan: _library.PlanDelete(r.Work, roots))).ToList());
@@ -1558,7 +1598,7 @@ public sealed partial class ShellViewModel : ObservableObject
             StatusText = single is not null
                 ? $"「{single.Title}」は削除できません: {skipped[0].Plan.Error}"
                 : $"削除できる作品がありません（「{skipped[0].Row.Title}」: {skipped[0].Plan.Error}）";
-            return;
+            return null;
         }
 
         var items = ready.Sum(p => p.Plan.Paths.Count);
@@ -1583,22 +1623,25 @@ public sealed partial class ShellViewModel : ObservableObject
         message += "元に戻すときは、ごみ箱から復元してください。";
         // v0.79.0（2026-11-06 ユーザー決定「即時反映」）: 受信箱ではごみ箱へ確認なしで移す（ごみ箱から戻せる）
         if (!IsInboxPage && !_dialogs.Confirm("ごみ箱へ移動", message, details, "ごみ箱へ移動"))
-            return;
+            return null;
 
-        var results = await Task.Run(() => ready.Select(p => (p.Row, Error: _library.Delete(p.Row.Work, p.Plan))).ToList());
-        var failed = results.Where(r => r.Error is not null).ToList();
-        var removed = results.Where(r => r.Error is null).Select(r => r.Row).ToList();
-        StatusText = single is not null
-            ? failed.FirstOrDefault().Error ?? $"「{single.Title}」をごみ箱へ移動しました"
-            : failed.Count == 0
-                ? $"{removed.Count:N0} 件をごみ箱へ移動しました"
-                : $"{removed.Count:N0} 件をごみ箱へ移動しました。{failed.Count:N0} 件は移動できませんでした（「{failed[0].Row.Title}」: {failed[0].Error}）";
-        if (SelectedWork is { } selected && removed.Contains(selected))
-            SelectedWork = null;
-        if (failed.Count > 0)
-            await ReloadAsync();
-        else
-            await RemoveWorksAsync(removed.Select(r => r.Work.Id).ToHashSet());
+        return new PreparedChange([.. ready.Select(p => p.Row)], async () =>
+        {
+            var results = await Task.Run(() => ready.Select(p => (p.Row, Error: _library.Delete(p.Row.Work, p.Plan))).ToList());
+            var failed = results.Where(r => r.Error is not null).ToList();
+            var removed = results.Where(r => r.Error is null).Select(r => r.Row).ToList();
+            StatusText = single is not null
+                ? failed.FirstOrDefault().Error ?? $"「{single.Title}」をごみ箱へ移動しました"
+                : failed.Count == 0
+                    ? $"{removed.Count:N0} 件をごみ箱へ移動しました"
+                    : $"{removed.Count:N0} 件をごみ箱へ移動しました。{failed.Count:N0} 件は移動できませんでした（「{failed[0].Row.Title}」: {failed[0].Error}）";
+            if (SelectedWork is { } selected && removed.Contains(selected))
+                SelectedWork = null;
+            if (failed.Count > 0)
+                await ReloadAsync();
+            else
+                await RemoveWorksAsync(removed.Select(r => r.Work.Id).ToHashSet());
+        });
     }
 
     /// <summary>名前の変更: 走査中・保管フォルダーの作品・複数選択中は使えない（右クリックの項目を淡色にする）。</summary>

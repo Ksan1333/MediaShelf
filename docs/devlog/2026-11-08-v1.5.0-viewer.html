@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2026-11-08 v1.5.0 ビューアの操作を作り直し、閉じずに整理する - MediaShelf 開発ログ</title>
+<link rel="stylesheet" href="devlog.css">
+</head>
+<body>
+<main>
+  <nav class="crumbs"><a href="index.html">開発ログ一覧</a></nav>
+  <h1>v1.5.0 ビューアの操作を作り直し、閉じずに整理する</h1>
+  <p class="meta">2026-11-08 ・ タグ <code>v1.5.0</code></p>
+
+  <section>
+    <h2>目的</h2>
+    <p>ユーザーの要望: 「PC版MediaShelfのビュワー画面を直してほしい。とくに再生ボタンや送りボタン、シークバーが推しづらい。また、整理の時のビュワーの操作もしづらいのと、整理のときに何か操作をするとビュワーが閉じてその操作が実行されるので、ビュワーにいたまま行ってほしい。また、ビュワーの一覧空も捜査したい（一括操作とかも）」</p>
+    <p>続けての指摘: 「名前を変更したときにすぐ反映されない。再捜査しろと言われる」</p>
+  </section>
+
+  <section>
+    <h2>画面画像</h2>
+    <figure><img src="img/2026-11-08-v1.5.0-video.png" alt="動画のプレイヤー"><figcaption>動画: 大きな再生ボタンを中央に置いた操作の段（画面書き出しでは映像は描かれない）</figcaption></figure>
+    <figure><img src="img/2026-11-08-v1.5.0-manga.png" alt="マンガのビューア"><figcaption>マンガ: ページのスライダーと送りボタンを足した</figcaption></figure>
+    <figure><img src="img/2026-11-08-v1.5.0-picks.png" alt="左の一覧で 3 件を選んだ受信箱のビューア"><figcaption>受信箱: 左の一覧で 3 件を選び、下の帯で一括操作する</figcaption></figure>
+  </section>
+
+  <section>
+    <h2>何が問題と判断したか</h2>
+    <ul>
+      <li>シークバー: 再生の知らせでドラッグ中のつまみが引き戻される。線を押してもドラッグへ続かない。線が 4px で押せる範囲も 18px しかない。</li>
+      <li>画像・マンガのビューアには送りボタンがそもそもなかった。</li>
+      <li>整理: 操作のたびにビューアを閉じて開き直していた。名前の変更・完全に削除・解除は閉じたままになっていた。続けて押すと実行中の操作に捨てられていた。</li>
+      <li>名前の変更: 走査はフォルダーを読んでから DB に書く。その間に名前を変えると、古い一覧を書き戻して古い名前の作品が戻る（テストで再現）。走査の書き込みと重なると DB が使用中で失敗し、「再走査で反映されます」と出る。読み直しの順序も保証されず、古い読み直しがあとから終わると古い一覧に戻る。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>どう直したか</h2>
+    <ul>
+      <li><code>SliderPress</code>: 線のどこを押してもそのままドラッグでき、離すまでマウスを捕まえる。ドラッグの間は再生の位置でつまみを上書きしない。</li>
+      <li><code>TransportPanel</code>: 再生ボタンの組を本当の中央に置く。幅が足りなければ 2 段にする。</li>
+      <li><code>ShellViewModel.ViewedOrganize</code>: 先に次の作品へ切り替えてから裏でファイルを動かす。続けて押した操作は順に行う。名前の変更はファイルを放す間だけ幕で隠して、同じ作品の同じ位置で開き直す。</li>
+      <li>左の一覧の選択（見ている作品とは別に持つ）。下の帯と右クリックは <code>ActionTargets</code> を相手にする。</li>
+      <li><code>LibraryService</code>: 走査の読み始めから書き込みまでの間にファイルを変えたら読み直す。走査の書き込みとファイルの操作は同時に行わない。DB が使用中なら待ってやり直す。</li>
+      <li><code>ReloadAsync</code>: 読んでいる間に一覧が変わったら読み直し、古い内容で上書きしない。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>確認方法</h2>
+    <pre>dotnet test MediaShelf.slnx -c Release
+.\tools\render-snapshot.ps1 out\video.png -Demo -Open "架空アニメ - 01" -OpenNext 1
+.\tools\render-snapshot.ps1 out\picks.png -Demo -Page 受信箱 -Multi -Open 20240101</pre>
+    <p>走査との重なりは <code>Rename_DuringAScan_IsNotUndoneByTheScan</code> と <code>MoveAndDelete_DuringAScan_AreNotUndoneByTheScan</code> で、直す前に失敗することを確かめた。</p>
+  </section>
+
+  <section>
+    <h2>状況</h2>
+    <div class="status">
+      <span class="badge done">実装済み</span><ul><li>上の変更すべて。テスト 870 件合格（スキップ 3 件）</li></ul>
+      <span class="badge todo">未実装</span><ul><li>「中身を表示」は別の画面なので、ビューアを閉じるまま</li></ul>
+      <span class="badge unverified">未確認</span><ul>
+        <li>実際のマウスでの操作（シークバーのドラッグ、丸・Ctrl・Shift の選択、右クリック）</li>
+        <li>実データで名前の変更の不具合が直ったか（ユーザーの環境でどの原因に当たっていたかは特定していない）</li>
+        <li>DB が使用中のときのやり直し（テストなし）</li>
+      </ul>
+    </div>
+  </section>
+
+  <section>
+    <h2>ユーザーに確認してほしいこと</h2>
+    <ol class="asks">
+      <li>シークバーと再生ボタンの押しやすさ</li>
+      <li>名前を変えたらすぐ反映されるか。まだ「再走査してください」と出るなら、そのときの文面と、どの画面で変えたか</li>
+    </ol>
+  </section>
+</main>
+</body>
+</html>

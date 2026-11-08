@@ -127,6 +127,33 @@ public partial class PlayerView : UserControl
             ShowMenu(sender, TrackMenu.Build(player));
     }
 
+    private void OnSpeedClick(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is PlayerViewModel player)
+            ShowMenu(sender, PlayerViewModel.SpeedSteps.Select(s => Item(s.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "x",
+                Math.Abs(s - player.Speed) < 0.01, player.SetSpeedCommand, s)));
+    }
+
+    /// <summary>シークバーを指している位置の時刻を、その上に出す（ドラッグの間も）。</summary>
+    private void OnSeekHover(object sender, MouseEventArgs e)
+    {
+        if (sender is not Slider slider || slider.Template?.FindName("PART_Track", slider) is not Track track || DataContext is not PlayerViewModel { Duration: > 0 })
+            return;
+        var point = e.GetPosition(slider);
+        SeekTipText.Text = PlayerViewModel.Clock(track.ValueFromPoint(e.GetPosition(track)));
+        SeekTipBody.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        SeekTip.PlacementTarget = slider;
+        SeekTip.HorizontalOffset = point.X - (SeekTipBody.DesiredSize.Width / 2);
+        SeekTip.VerticalOffset = -SeekTipBody.DesiredSize.Height - 2;
+        SeekTip.IsOpen = true;
+    }
+
+    private void OnSeekLeave(object sender, MouseEventArgs e)
+    {
+        if (sender is not Slider { IsMouseCaptured: true })
+            SeekTip.IsOpen = false;
+    }
+
     private static MenuItem Item(string header, bool isChecked, ICommand command, object? parameter) =>
         new() { Header = header, IsCheckable = false, IsChecked = isChecked, Command = command, CommandParameter = parameter };
 

@@ -105,14 +105,13 @@ public partial class ShellView : UserControl
             OnHoverPreviewChanged(shell);
         if (!IsFullScreen)
             return;
-        if (e.PropertyName == nameof(ShellViewModel.IsViewerOpen) && !shell.IsViewerOpen)
-            ToggleFullScreen();
-        else if (e.PropertyName == nameof(ShellViewModel.IsVideoOpen) && !shell.IsVideoOpen)
+        if (e.PropertyName is nameof(ShellViewModel.IsViewerOpen) or nameof(ShellViewModel.IsVideoOpen) or nameof(ShellViewModel.IsViewedHolding)
+            && !shell.IsMediaListVisible)
         {
-            // 次の話へ移るときは閉じてすぐ開くので、少し待ってもまだ閉じていたら戻す（全画面のまま次の話へ進む。v0.28.0）
+            // 次の話・次の作品へ移るときは閉じてすぐ開くので、少し待ってもまだ閉じていたら戻す（全画面のまま次へ進む。v0.28.0）
             Dispatcher.BeginInvoke(() =>
             {
-                if (IsFullScreen && !shell.IsVideoOpen && !shell.IsViewerOpen)
+                if (IsFullScreen && !shell.IsMediaListVisible)
                     ToggleFullScreen();
             }, System.Windows.Threading.DispatcherPriority.Background);
         }
@@ -131,6 +130,21 @@ public partial class ShellView : UserControl
         {
             e.Handled = true;
             return;
+        }
+        if (shell.IsViewedHolding)
+        {
+            e.Handled = true; // 名前を変えている間: 後ろの一覧を操作しない
+            return;
+        }
+        if (shell.IsMediaListVisible)
+        {
+            if (Keyboard.FocusedElement is TextBoxBase)
+                return; // 帯の「入れる先を探す」に入力中
+            if (OnViewedOrganizeKey(shell, key, e.IsRepeat))
+            {
+                e.Handled = true;
+                return;
+            }
         }
         if (shell.IsVideoFull && shell.Player is { } video)
         {
@@ -221,6 +235,28 @@ public partial class ShellView : UserControl
         menu.PlacementTarget = button;
         menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
         menu.IsOpen = true;
+    }
+
+    /// <summary>
+    /// ビューア・動画の画面のまま整理するキー（2026-11-08）: Delete ごみ箱へ・Shift+Delete 完全に削除・F2 名前の変更・T タグ・Ctrl+A 左の一覧をすべて選ぶ・Esc 選択を解除。
+    /// 相手は下の帯と同じ（左の一覧で選んだ作品、なければ見ている作品）。押しっぱなしで続けて消さない。
+    /// </summary>
+    private static bool OnViewedOrganizeKey(ShellViewModel shell, Key key, bool isRepeat)
+    {
+        (ICommand Command, object? Parameter)? action = (Keyboard.Modifiers, key) switch
+        {
+            (ModifierKeys.None, Key.Escape) when shell.HasPicks => (shell.ClearPicksCommand, null),
+            (ModifierKeys.Control, Key.A) => (shell.PickAllCommand, null),
+            (ModifierKeys.None, Key.Delete) when !isRepeat => (shell.WorkActionCommand, "delete"),
+            (ModifierKeys.Shift, Key.Delete) when !isRepeat && shell.AllowPermanentDelete => (shell.WorkActionCommand, "permanent"),
+            (ModifierKeys.None, Key.F2) when !isRepeat && shell.IsActionSingle => (shell.WorkActionCommand, "rename"),
+            (ModifierKeys.None, Key.T) when !isRepeat => (shell.WorkActionCommand, "tags"),
+            _ => null,
+        };
+        if (action is not { } chosen)
+            return false;
+        chosen.Command.Execute(chosen.Parameter);
+        return true;
     }
 
     /// <summary>
@@ -416,7 +452,7 @@ public partial class ShellView : UserControl
     {
         for (var node = e.OriginalSource as DependencyObject; node is not null && !ReferenceEquals(node, sender); node = ParentOf(node))
         {
-            if (node is ButtonBase or TextBoxBase or ScrollBar or WorkActionBar or WorkInfoPanel)
+            if (node is ButtonBase or TextBoxBase or ScrollBar or Slider or TransportPanel or WorkActionBar or WorkInfoPanel)
                 return;
         }
         e.Handled = true;
@@ -476,6 +512,52 @@ public partial class ShellView : UserControl
             ViewerItemList.ScrollIntoView(item);
     }
 
+    /// <summary>
+    /// サイドバーの一覧を押した: 丸を押した・Ctrl は見ている作品を変えずに選ぶ、Shift は範囲で選ぶ。
+    /// ふつうに押すと選択を解除してその作品を開く（一覧の選択のふつうの動き）。
+    /// </summary>
+    private void OnViewerItemPress(object sender, MouseButtonEventArgs e)
+    {
+        if (DataContext is not ShellViewModel shell || ViewerRowAt(e.OriginalSource as DependencyObject, out var onMark) is not { } row)
+            return;
+        var modifiers = Keyboard.Modifiers;
+        if (modifiers.HasFlag(ModifierKeys.Shift))
+            shell.PickRangeCommand.Execute(row);
+        else if (onMark || modifiers.HasFlag(ModifierKeys.Control))
+            shell.TogglePickCommand.Execute(row);
+        else
+        {
+            if (shell.HasPicks)
+                shell.ClearPicksCommand.Execute(null);
+            return;
+        }
+        e.Handled = true;
+    }
+
+    /// <summary>サイドバーの一覧の右クリック: その作品（選択に入っていれば選んだ作品すべて）の操作のメニューを出す。見ている作品は変えない。</summary>
+    private void OnViewerItemRightClick(object sender, MouseButtonEventArgs e)
+    {
+        if (DataContext is not ShellViewModel shell || ViewerRowAt(e.OriginalSource as DependencyObject, out _) is not { } row)
+            return;
+        e.Handled = true;
+        shell.PickForMenu(row);
+        OpenViewedWorkMenu(ViewerItemList, overVideo: false);
+    }
+
+    /// <summary>サイドバーの一覧で source の行（丸の上なら onMark）。</summary>
+    private static WorkRow? ViewerRowAt(DependencyObject? source, out bool onMark)
+    {
+        onMark = false;
+        for (var node = source; node is not null; node = ParentOf(node))
+        {
+            if (node is FrameworkElement { Name: "PickMark" })
+                onMark = true;
+            if (node is ListBoxItem { DataContext: WorkRow row })
+                return row;
+        }
+        return null;
+    }
+
     /// <summary>全画面ではビューアがサイドバーも覆う（全画面でないときはサイドバーにメディアの一覧を出す）。</summary>
     private void SetViewerArea(bool fullScreen)
     {
@@ -484,6 +566,8 @@ public partial class ShellView : UserControl
         Grid.SetColumnSpan(Viewer, fullScreen ? 2 : 1);
         Grid.SetColumn(VideoPlayer, fullScreen ? 0 : 1);
         Grid.SetColumnSpan(VideoPlayer, fullScreen ? 2 : 1);
+        Grid.SetColumn(ViewedCurtain, fullScreen ? 0 : 1);
+        Grid.SetColumnSpan(ViewedCurtain, fullScreen ? 2 : 1);
     }
 
     /// <summary>絞り込みバーのボタン: 左クリックでボタンの下にメニューを開く。</summary>

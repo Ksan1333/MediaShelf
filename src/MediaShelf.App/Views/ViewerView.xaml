@@ -10,12 +10,47 @@
                 <ResourceDictionary Source="../Themes/Theme.xaml" />
             </ResourceDictionary.MergedDictionaries>
             <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
+            <Style x:Key="PageEdgeButton" TargetType="Button">
+                <Setter Property="AutomationProperties.Name" Value="{Binding ToolTip, RelativeSource={RelativeSource Self}}" />
+                <Setter Property="Width" Value="60" />
+                <Setter Property="Height" Value="120" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+                <Setter Property="Foreground" Value="White" />
+                <Setter Property="FontFamily" Value="{StaticResource IconFont}" />
+                <Setter Property="FontSize" Value="24" />
+                <Setter Property="Cursor" Value="Hand" />
+                <Setter Property="Focusable" Value="False" />
+                <Setter Property="Opacity" Value="0" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="Bd" CornerRadius="12" Background="#99000000">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Bd" Property="Background" Value="#CC6A48F5" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding IsMouseOver, ElementName=PageArea}" Value="True">
+                        <Setter Property="Opacity" Value="1" />
+                    </DataTrigger>
+                    <Trigger Property="IsEnabled" Value="False">
+                        <Setter Property="Visibility" Value="Hidden" />
+                    </Trigger>
+                </Style.Triggers>
+            </Style>
         </ResourceDictionary>
     </UserControl.Resources>
     <Grid Background="#FF0B0A10">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
@@ -31,25 +66,6 @@
                         <Button Style="{StaticResource FilterButton}" Margin="6,0,0,0" Tag="{Binding IsRightToLeft}" Command="{Binding ToggleDirectionCommand}"
                                 Content="{Binding DirectionText}" ToolTip="右綴じ（右から左へ読む）/ 左綴じ" />
                     </StackPanel>
-                    <Button Style="{StaticResource GhostButton}" Margin="14,0,0,0" Command="{Binding ZoomOutCommand}" ToolTip="縮小（Ctrl+ホイール）"
-                            FontFamily="{StaticResource IconFont}" Content="&#xE71F;" />
-                    <Button Style="{StaticResource GhostButton}" Margin="4,0,0,0" Command="{Binding ResetZoomCommand}" ToolTip="画面に合わせる（Ctrl+0）"
-                            Content="{Binding Zoom}" ContentStringFormat="{}{0:P0}" MinWidth="64" />
-                    <Button Style="{StaticResource GhostButton}" Margin="4,0,0,0" Command="{Binding ZoomInCommand}" ToolTip="拡大（Ctrl+ホイール）"
-                            FontFamily="{StaticResource IconFont}" Content="&#xE8A3;" />
-                    <Button Style="{StaticResource GhostButton}" Margin="4,0,0,0" Command="{Binding RotateCommand}" ToolTip="回転して表示（R。元のファイルは変えない）"
-                            FontFamily="{StaticResource IconFont}" Content="&#xE7AD;" />
-                    <!-- スライドショー（v0.31.0。右クリックで間隔） -->
-                    <Button Style="{StaticResource FilterButton}" Margin="14,0,0,0" Tag="{Binding IsSlideshow}" Command="{Binding ToggleSlideshowCommand}"
-                            FontFamily="{StaticResource IconFont}" Content="&#xE786;" ToolTip="{Binding SlideshowText}" ToolTipService.ShowOnDisabled="True">
-                        <Button.ContextMenu>
-                            <ContextMenu Style="{StaticResource DarkContextMenu}">
-                                <MenuItem Header="3 秒ごと" Command="{Binding SetSlideshowSecondsCommand}" CommandParameter="3" />
-                                <MenuItem Header="5 秒ごと" Command="{Binding SetSlideshowSecondsCommand}" CommandParameter="5" />
-                                <MenuItem Header="10 秒ごと" Command="{Binding SetSlideshowSecondsCommand}" CommandParameter="10" />
-                            </ContextMenu>
-                        </Button.ContextMenu>
-                    </Button>
                     <!-- しおり（マンガだけ。v0.31.0） -->
                     <StackPanel Orientation="Horizontal" Margin="6,0,0,0" Visibility="{Binding IsBook, Converter={StaticResource BoolToVisibility}}">
                         <Button Style="{StaticResource FilterButton}" Tag="{Binding IsBookmarked}" Command="{Binding ToggleBookmarkCommand}"
@@ -114,8 +130,9 @@
             <!-- v0.67.0: 右の「情報」の欄（下の帯の「情報」か I で出す・しまう） -->
             <views:WorkInfoPanel DockPanel.Dock="Right" DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=views:ShellView}}"
                                  Visibility="{Binding IsWorkInfoVisible, Converter={StaticResource BoolToVisibility}}" />
+        <Grid x:Name="PageArea" PreviewMouseWheel="OnPageWheel">
         <ScrollViewer x:Name="PageScroller" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
-                      Focusable="False" PreviewMouseWheel="OnPageWheel" SizeChanged="OnViewportChanged">
+                      Focusable="False" SizeChanged="OnViewportChanged">
             <Grid x:Name="PageHost" Background="Transparent" MouseLeftButtonUp="OnPageMouseUp">
                 <!-- 見開きは左右の半分に 1 枚ずつ置き、中央に寄せる（間のすき間は画面上で一定の幅） -->
                     <ItemsControl ItemsSource="{Binding DisplayedPages}" Margin="8">
@@ -161,9 +178,75 @@
                     </ItemsControl>
             </Grid>
         </ScrollViewer>
+            <!-- 絵の左右の端の大きい送りのボタン（マウスが絵の上にあるときだけ見せる。クリックでの送りはこのボタンだけ） -->
+            <Button Style="{StaticResource PageEdgeButton}" HorizontalAlignment="Left" Margin="10,0,0,0" Command="{Binding LeftCommand}" IsEnabled="{Binding CanGoLeft}"
+                    Content="&#xE76B;" ToolTip="{Binding LeftText}" />
+            <Button Style="{StaticResource PageEdgeButton}" HorizontalAlignment="Right" Margin="0,0,10,0" Command="{Binding RightCommand}" IsEnabled="{Binding CanGoRight}"
+                    Content="&#xE76C;" ToolTip="{Binding RightText}" />
+        </Grid>
         </DockPanel>
 
+        <!-- 送り（2026-11-08 ユーザー指摘「再生ボタンや送りボタン、シークバーが押しづらい」）。動画の操作バーと同じ形。ズームなどは上の帯から移した -->
+        <Border Grid.Row="2" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="16,4,16,10">
+            <StackPanel>
+                <DockPanel Visibility="{Binding HasManyPages, Converter={StaticResource BoolToVisibility}}">
+                    <TextBlock DockPanel.Dock="Right" Margin="12,0,0,0" Text="{Binding PageText}" FontSize="13" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
+                    <Slider Style="{StaticResource PlayerSlider}" Minimum="0" Maximum="{Binding PageMaximum}" Value="{Binding PagePosition, Mode=TwoWay}"
+                            IsDirectionReversed="{Binding IsRightToLeft}" VerticalAlignment="Center" ToolTip="ページの位置（押した位置へ移る。ドラッグで続けて送る）" />
+                </DockPanel>
+                <views:TransportPanel Margin="0,2,0,0">
+                    <!-- 左: 前後の作品（画像は左右の矢印が前後の画像なので、本のときだけ） -->
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Visibility="{Binding IsBook, Converter={StaticResource BoolToVisibility}}">
+                        <Button Style="{StaticResource ZoneButton}" Command="{Binding VolumeLeftCommand}" ToolTip="一覧で左の作品へ（Ctrl+←。綴じ方向に合わせる）">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE892;" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                <TextBlock Text="作品" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource ZoneButton}" Command="{Binding VolumeRightCommand}" ToolTip="一覧で右の作品へ（Ctrl+→。綴じ方向に合わせる）">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="作品" VerticalAlignment="Center" />
+                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE893;" VerticalAlignment="Center" Margin="6,0,0,0" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                    <!-- 中央: 送りとスライドショー（v0.31.0。右クリックで間隔） -->
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Style="{StaticResource TransportIconButton}" Command="{Binding LeftCommand}" IsEnabled="{Binding CanGoLeft}" MinWidth="64" Content="&#xE76B;" ToolTip="{Binding LeftText}" />
+                        <Button Command="{Binding ToggleSlideshowCommand}" ToolTip="{Binding SlideshowText}" ToolTipService.ShowOnDisabled="True">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource TransportPlayButton}">
+                                    <Setter Property="Content" Value="&#xE768;" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsSlideshow}" Value="True">
+                                            <Setter Property="Content" Value="&#xE769;" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                            <Button.ContextMenu>
+                                <ContextMenu Style="{StaticResource DarkContextMenu}">
+                                    <MenuItem Header="3 秒ごと" Command="{Binding SetSlideshowSecondsCommand}" CommandParameter="3" />
+                                    <MenuItem Header="5 秒ごと" Command="{Binding SetSlideshowSecondsCommand}" CommandParameter="5" />
+                                    <MenuItem Header="10 秒ごと" Command="{Binding SetSlideshowSecondsCommand}" CommandParameter="10" />
+                                </ContextMenu>
+                            </Button.ContextMenu>
+                        </Button>
+                        <Button Style="{StaticResource TransportIconButton}" Command="{Binding RightCommand}" IsEnabled="{Binding CanGoRight}" MinWidth="64" Content="&#xE76C;" ToolTip="{Binding RightText}" />
+                    </StackPanel>
+                    <!-- 右: 見え方 -->
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Style="{StaticResource ZoneIconButton}" Margin="0,0,2,0" Command="{Binding ZoomOutCommand}" ToolTip="縮小（Ctrl+ホイール）" Content="&#xE71F;" />
+                        <Button Style="{StaticResource ZoneButton}" Margin="0,0,2,0" Command="{Binding ResetZoomCommand}" ToolTip="画面に合わせる（Ctrl+0）"
+                                Content="{Binding Zoom}" ContentStringFormat="{}{0:P0}" MinWidth="64" />
+                        <Button Style="{StaticResource ZoneIconButton}" Command="{Binding ZoomInCommand}" ToolTip="拡大（Ctrl+ホイール）" Content="&#xE8A3;" />
+                        <Button Style="{StaticResource ZoneIconButton}" Margin="0" Command="{Binding RotateCommand}" ToolTip="回転して表示（R。元のファイルは変えない）" Content="&#xE7AD;" />
+                    </StackPanel>
+                </views:TransportPanel>
+            </StackPanel>
+        </Border>
+
         <!-- 右クリックメニューと同じ操作（v0.24.0） -->
-        <views:WorkActionBar Grid.Row="2" DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=views:ShellView}}" />
+        <views:WorkActionBar Grid.Row="3" DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=views:ShellView}}" />
     </Grid>
 </UserControl>

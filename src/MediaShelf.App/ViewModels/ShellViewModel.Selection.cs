@@ -37,6 +37,8 @@ public sealed partial class ShellViewModel
     /// <summary>右クリックの操作の対象: row が複数選択の一部なら選択中の作品すべて、そうでなければ row だけ（null なら選択中の作品）。</summary>
     private IReadOnlyList<WorkRow> TargetsOf(WorkRow? row)
     {
+        if (_targetsOverride is { } viewedTargets)
+            return viewedTargets; // ビューアの帯・左の一覧からの操作（ShellViewModel.ViewedOrganize）
         if (row is null && SelectedItem is GroupCard)
             return WorksInSelectedGroups();
         row ??= SelectedWork;

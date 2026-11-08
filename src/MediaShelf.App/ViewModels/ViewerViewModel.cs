@@ -141,11 +141,53 @@ public sealed partial class ViewerViewModel : ObservableObject, IDisposable
 
     public string DirectionText => IsRightToLeft ? "右綴じ" : "左綴じ";
 
+    // ---- 下の送りの操作（2026-11-08 ユーザー指摘「送りボタン、シークバーが押しづらい」。それまでビューアには送りのボタンがなかった） ----
+
+    private bool CanGoNext => SpreadIndex < _spreads.Count - 1;
+
+    private bool CanGoPrevious => SpreadIndex > 0;
+
+    /// <summary>左の矢印で送れるか（右綴じでは次のページ）。</summary>
+    public bool CanGoLeft => IsRightToLeft ? CanGoNext : CanGoPrevious;
+
+    /// <summary>右の矢印で送れるか（右綴じでは前のページ）。</summary>
+    public bool CanGoRight => IsRightToLeft ? CanGoPrevious : CanGoNext;
+
+    public string LeftText => IsRightToLeft ? "次のページ（←）" : "前のページ（←）";
+
+    public string RightText => IsRightToLeft ? "前のページ（→）" : "次のページ（→）";
+
+    public bool HasManyPages => PageCount > 1;
+
+    /// <summary>ページのスライダーの最大（0 から数える）。</summary>
+    public double PageMaximum => Math.Max(1, PageCount - 1);
+
+    /// <summary>ページのスライダー。動かすとそのページの組を出す。</summary>
+    public double PagePosition
+    {
+        get => CurrentPage;
+        set
+        {
+            var page = (int)Math.Round(value);
+            if (_spreads.Count > 0 && !_spreads[SpreadIndex].Contains(page))
+                ShowPage(page);
+        }
+    }
+
+    /// <summary>作り直したビューアに、前のビューアで出していた絵を出しておく（読み終えるまで画面が暗くならない）。</summary>
+    public void KeepShowing(IReadOnlyList<PageView> pages)
+    {
+        if (DisplayedPages.Count == 0)
+            DisplayedPages = pages;
+    }
+
     partial void OnIsSpreadChanged(bool value) => OnOptionsChanged();
 
     partial void OnIsRightToLeftChanged(bool value)
     {
         OnPropertyChanged(nameof(DirectionText));
+        OnPropertyChanged(nameof(LeftText));
+        OnPropertyChanged(nameof(RightText));
         OnOptionsChanged();
     }
 
@@ -182,6 +224,9 @@ public sealed partial class ViewerViewModel : ObservableObject, IDisposable
         };
         Title = IsBook || pages.Length == 0 ? _bookTitle : _source.Pages[pages[0]];
         OnPropertyChanged(nameof(IsBookmarked));
+        OnPropertyChanged(nameof(CanGoLeft));
+        OnPropertyChanged(nameof(CanGoRight));
+        OnPropertyChanged(nameof(PagePosition));
         var version = ++_version;
         LoadTask = ShowAsync(pages, version);
         if (notify && changed)

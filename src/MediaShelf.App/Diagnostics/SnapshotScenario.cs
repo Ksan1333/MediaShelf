@@ -309,9 +309,9 @@ public static class SnapshotScenario
                 // 名前を変えた作品を選ぶ（v0.70.0 から前の名前は画面に出さない）
                 shell.SelectedItem = shell.Works.First(w => w.Work.SourcePath.EndsWith("夜明けの記録.mp4", StringComparison.Ordinal));
             }
-            if (options.Multi)
+            if (options.Multi && options.Open is null)
             {
-                // 架空ライブラリの 3 作品を Ctrl+クリックで選んだ状態
+                // 架空ライブラリの 3 作品を Ctrl+クリックで選んだ状態（--open のときはビューアの左の一覧で選ぶ）
                 foreach (var title in new[] { "夜明けの記録", "架空の音声作品", "架空のまんが 第2巻" })
                     shell.ToggleSelectCommand.Execute(shell.Works.First(w => w.Title.Contains(title, StringComparison.Ordinal)));
             }
@@ -347,6 +347,8 @@ public static class SnapshotScenario
             }
             else if (options.Open is { } open)
                 OpenViewer(shell, open, options.OpenNext, options.Play);
+            if (options.Multi && shell.IsMediaListVisible)
+                shell.SeedPicks(3); // ビューアの左の一覧で 3 件を選んだ状態（下の帯が選んだ作品を相手にする）
             if (options.Info)
             {
                 shell.ShowWorkInfo = true; // v0.67.0: 情報の欄

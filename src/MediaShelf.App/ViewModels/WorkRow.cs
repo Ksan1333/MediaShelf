@@ -126,6 +126,10 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
     private ImageSource? _thumbnail;
     private bool _thumbnailRequested;
 
+    /// <summary>ビューアの左の一覧で選んでいる（見ている作品とは別。一括操作の相手）。</summary>
+    [CommunityToolkit.Mvvm.ComponentModel.ObservableProperty]
+    public partial bool IsPicked { get; set; }
+
     public WorkSummary Work { get; } = work;
     public override string Title => Work.Title;
 

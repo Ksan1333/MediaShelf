@@ -143,6 +143,7 @@ public sealed partial class ShellViewModel
             await ReloadAsync();
             return;
         }
+        Interlocked.Increment(ref _worksVersion);
         var byId = updated.ToDictionary(w => w.Id);
         _allWorks = _allWorks.Select(w => byId.TryGetValue(w.Id, out var u) ? u : w).ToList();
         foreach (var id in ids)

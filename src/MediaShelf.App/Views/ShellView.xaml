@@ -253,7 +253,7 @@
             <!-- ビューア・マンガ・動画の右クリック（v0.72.0。2026-11-05 ユーザー希望「右クリックメニューをギャラリーのとこでも」）。
                  下の操作の帯（WorkActionBar）と同じ操作を、見ている作品（ActionWork）に行う。DataContext は ShellViewModel（開くときに渡す） -->
             <ContextMenu x:Key="ViewedWorkMenu" x:Shared="False" Style="{StaticResource DarkContextMenu}" MenuItem.SubmenuOpened="DestinationSubmenuOpened">
-                <MenuItem Header="{Binding ActionWork.Title}" IsEnabled="False" />
+                <MenuItem Header="{Binding ActionTargetText}" IsEnabled="False" />
                 <Separator />
                 <MenuItem Header="{Binding ActionFavoriteText}" Command="{Binding WorkActionCommand}" CommandParameter="favorite">
                     <MenuItem.Icon>
@@ -269,15 +269,15 @@
                     <MenuItem.Icon>
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8D7;" />
                     </MenuItem.Icon>
-                    <MenuItem Header="{Binding ActionWork.InheritedAgeText}" IsChecked="{Binding ActionWork.IsAgeInherited, Mode=OneWay}"
+                    <MenuItem Header="{Binding ActionSingle.InheritedAgeText, FallbackValue=フォルダーに従う}" IsChecked="{Binding ActionSingle.IsAgeInherited, Mode=OneWay, FallbackValue=False}"
                               Command="{Binding WorkActionCommand}" CommandParameter="age:inherit" />
                     <Separator />
-                    <MenuItem Header="未分類" IsChecked="{Binding ActionWork.IsAgeUnrated, Mode=OneWay}" Command="{Binding WorkActionCommand}" CommandParameter="age:unrated" />
-                    <MenuItem Header="一般" IsChecked="{Binding ActionWork.IsAgeGeneral, Mode=OneWay}" Command="{Binding WorkActionCommand}" CommandParameter="age:general" />
-                    <MenuItem Header="R15" IsChecked="{Binding ActionWork.IsAgeR15, Mode=OneWay}" Command="{Binding WorkActionCommand}" CommandParameter="age:r15" />
-                    <MenuItem Header="R18" IsChecked="{Binding ActionWork.IsAgeR18, Mode=OneWay}" Command="{Binding WorkActionCommand}" CommandParameter="age:r18" />
+                    <MenuItem Header="未分類" IsChecked="{Binding ActionSingle.IsAgeUnrated, Mode=OneWay, FallbackValue=False}" Command="{Binding WorkActionCommand}" CommandParameter="age:unrated" />
+                    <MenuItem Header="一般" IsChecked="{Binding ActionSingle.IsAgeGeneral, Mode=OneWay, FallbackValue=False}" Command="{Binding WorkActionCommand}" CommandParameter="age:general" />
+                    <MenuItem Header="R15" IsChecked="{Binding ActionSingle.IsAgeR15, Mode=OneWay, FallbackValue=False}" Command="{Binding WorkActionCommand}" CommandParameter="age:r15" />
+                    <MenuItem Header="R18" IsChecked="{Binding ActionSingle.IsAgeR18, Mode=OneWay, FallbackValue=False}" Command="{Binding WorkActionCommand}" CommandParameter="age:r18" />
                 </MenuItem>
-                <!-- v0.79.0: 入れる先。v1.4.0: 移したら開いたまま次の作品を出す -->
+                <!-- v0.79.0: 入れる先。2026-11-08: 閉じずに、先に次の作品を出してから裏で移す -->
                 <MenuItem Header="入れる先" ItemContainerStyle="{StaticResource DestinationMenuItem}" ItemsSource="{Binding ActionDestinationMenu}"
                           Visibility="{Binding HasDestinations, Converter={StaticResource BoolToVisibility}}">
                     <MenuItem.Icon>
@@ -285,29 +285,34 @@
                     </MenuItem.Icon>
                 </MenuItem>
                 <MenuItem Header="受信箱に戻す（確認済みを外す）" Command="{Binding WorkActionCommand}" CommandParameter="return"
-                          Visibility="{Binding ActionWork.CanReturnToInbox, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}" />
+                          Visibility="{Binding ActionSingle.CanReturnToInbox, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}" />
                 <MenuItem Header="AI 生成の情報（プロンプト）" Command="{Binding WorkActionCommand}" CommandParameter="prompt"
                           Visibility="{Binding CanShowActionAiPrompt, Converter={StaticResource BoolToVisibility}}" />
                 <Separator />
-                <MenuItem Header="名前の変更…（閉じてから）" Command="{Binding WorkActionCommand}" CommandParameter="rename">
+                <MenuItem Header="名前の変更…" InputGestureText="F2" Command="{Binding WorkActionCommand}" CommandParameter="rename"
+                          Visibility="{Binding IsActionSingle, Converter={StaticResource BoolToVisibility}}">
                     <MenuItem.Icon>
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8AC;" />
                     </MenuItem.Icon>
                 </MenuItem>
-                <MenuItem Header="場所を開く" Command="{Binding WorkActionCommand}" CommandParameter="reveal">
+                <MenuItem Header="場所を開く" Command="{Binding WorkActionCommand}" CommandParameter="reveal"
+                          Visibility="{Binding IsActionSingle, Converter={StaticResource BoolToVisibility}}">
                     <MenuItem.Icon>
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE838;" />
                     </MenuItem.Icon>
                 </MenuItem>
-                <MenuItem Header="既定のアプリで開く" Command="{Binding WorkActionCommand}" CommandParameter="external" />
-                <MenuItem Header="中身を表示" Command="{Binding WorkActionCommand}" CommandParameter="contents"
-                          Visibility="{Binding ActionWork.HasContents, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}" />
+                <MenuItem Header="既定のアプリで開く" Command="{Binding WorkActionCommand}" CommandParameter="external"
+                          Visibility="{Binding IsActionSingle, Converter={StaticResource BoolToVisibility}}" />
+                <MenuItem Header="中身を表示（ビューアを閉じる）" Command="{Binding WorkActionCommand}" CommandParameter="contents"
+                          Visibility="{Binding ActionSingle.HasContents, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}" />
                 <MenuItem Header="ブラウザで開く" Command="{Binding WorkActionCommand}" CommandParameter="browser"
-                          Visibility="{Binding ActionWork.IsBrowserWork, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}" />
-                <MenuItem Header="パスをコピー" Command="{Binding WorkActionCommand}" CommandParameter="copy-path" />
-                <MenuItem Header="タイトルをコピー" Command="{Binding WorkActionCommand}" CommandParameter="copy-title" />
+                          Visibility="{Binding ActionSingle.IsBrowserWork, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}" />
+                <MenuItem Header="パスをコピー" Command="{Binding WorkActionCommand}" CommandParameter="copy-path"
+                          Visibility="{Binding IsActionSingle, Converter={StaticResource BoolToVisibility}}" />
+                <MenuItem Header="タイトルをコピー" Command="{Binding WorkActionCommand}" CommandParameter="copy-title"
+                          Visibility="{Binding IsActionSingle, Converter={StaticResource BoolToVisibility}}" />
                 <Separator />
-                <MenuItem Header="ごみ箱へ…（閉じてから）" Command="{Binding WorkActionCommand}" CommandParameter="delete">
+                <MenuItem Header="ごみ箱へ…" InputGestureText="Delete" Command="{Binding WorkActionCommand}" CommandParameter="delete">
                     <MenuItem.Icon>
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Foreground="{StaticResource DangerBrush}" />
                     </MenuItem.Icon>
@@ -898,12 +903,21 @@
                 </ListBox>
                 <!-- ビューアだけのとき: サイドバーにメディアの一覧（表示中の一覧でアプリ内で開ける作品）を出す。選ぶとその作品に移る -->
                 <DockPanel Visibility="{Binding IsMediaListVisible, Converter={StaticResource BoolToVisibility}}">
-                    <TextBlock DockPanel.Dock="Top" Margin="6,0,0,8" Text="{Binding ViewerItemsText}" FontSize="11" FontWeight="SemiBold"
-                               Foreground="{StaticResource MutedBrush}" />
+                    <TextBlock DockPanel.Dock="Top" Margin="6,0,0,4" Text="{Binding ViewerItemsText}" FontSize="11" FontWeight="SemiBold"
+                               Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis" ToolTip="{Binding ViewerItemsText}" />
+                    <!-- 2026-11-08 ユーザー希望「ビュワーの一覧からも操作したい（一括操作とかも）」: 左の丸・Ctrl・Shift で選び、下の帯・右クリックで選んだ作品に操作する -->
+                    <DockPanel DockPanel.Dock="Top" Margin="6,0,0,6">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Padding="8,3" FontSize="12" Command="{Binding ClearPicksCommand}" Content="解除" ToolTip="選択を解除（Esc）"
+                                Visibility="{Binding HasPicks, Converter={StaticResource BoolToVisibility}}" />
+                        <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Margin="0,0,4,0" Padding="8,3" FontSize="12" Command="{Binding PickAllCommand}" Content="すべて選択" ToolTip="一覧の作品をすべて選ぶ（Ctrl+A）" />
+                        <TextBlock VerticalAlignment="Center" FontSize="12" Foreground="{StaticResource Accent2Brush}" Text="{Binding PickText}"
+                                   Visibility="{Binding HasPicks, Converter={StaticResource BoolToVisibility}}" />
+                    </DockPanel>
                     <!-- v0.60.0: 種類の見出しで分ける（ViewerItemsView） -->
                     <ListBox x:Name="ViewerItemList" ItemsSource="{Binding ViewerItemsView}" SelectedItem="{Binding ViewerCurrent}"
                              BorderThickness="0" Background="Transparent" ItemContainerStyle="{StaticResource NavItem}"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="OnViewerItemSelected"
+                             PreviewMouseLeftButtonDown="OnViewerItemPress" MouseRightButtonUp="OnViewerItemRightClick"
                              VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
                              VirtualizingPanel.IsVirtualizingWhenGrouping="True">
                         <ListBox.GroupStyle>
@@ -949,9 +963,47 @@
                                                 </Style>
                                             </Image.Style>
                                         </Image>
+                                        <!-- 選択の丸（押すと、見ている作品を変えずに選ぶ。OnViewerItemPress）。選んだか、マウスが行の上にあるときに出す -->
+                                        <Border x:Name="PickMark" Width="24" Height="24" HorizontalAlignment="Left" VerticalAlignment="Top" Background="Transparent" ToolTip="選ぶ（Ctrl+クリック）">
+                                            <Border Width="18" Height="18" Margin="2,2,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" CornerRadius="9" BorderThickness="1.5">
+                                                <Border.Style>
+                                                    <Style TargetType="Border">
+                                                        <Setter Property="Background" Value="#99000000" />
+                                                        <Setter Property="BorderBrush" Value="White" />
+                                                        <Setter Property="Opacity" Value="0" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                                                                <Setter Property="Opacity" Value="1" />
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding DataContext.HasPicks, RelativeSource={RelativeSource AncestorType=ListBox}}" Value="True">
+                                                                <Setter Property="Opacity" Value="1" />
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding IsPicked}" Value="True">
+                                                                <Setter Property="Opacity" Value="1" />
+                                                                <Setter Property="Background" Value="{StaticResource AccentBrush}" />
+                                                                <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Border.Style>
+                                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE73E;" FontSize="10" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                           Visibility="{Binding IsPicked, Converter={StaticResource BoolToVisibility}}" />
+                                            </Border>
+                                        </Border>
                                     </Grid>
                                     <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
-                                        <TextBlock Text="{Binding Title}" FontSize="13" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="{Binding Title}" FontSize="13" TextTrimming="CharacterEllipsis">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsPicked}" Value="True">
+                                                            <Setter Property="Foreground" Value="{StaticResource Accent2Brush}" />
+                                                            <Setter Property="FontWeight" Value="SemiBold" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
                                     </StackPanel>
                                 </DockPanel>
                             </DataTemplate>
@@ -2817,6 +2869,12 @@
         <!-- 動画はサイドバー（メディアの一覧）を残して重ねる。全画面ではすべてを覆う -->
         <views:PlayerView x:Name="VideoPlayer" Grid.Column="1" DataContext="{Binding Player}"
                           Visibility="{Binding DataContext.ShowVideoPlayer, RelativeSource={RelativeSource AncestorType=UserControl, AncestorLevel=1}, Converter={StaticResource BoolToVisibility}}" />
+
+        <!-- 名前の変更の間（ファイルを放して開き直すまで）: 一覧の画面を見せない -->
+        <Border x:Name="ViewedCurtain" Grid.Column="1" Background="#FF0B0A10"
+                Visibility="{Binding IsViewedHolding, Converter={StaticResource BoolToVisibility}}">
+            <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" Text="名前を変更しています…" />
+        </Border>
 
         <!-- 音声のミニプレイヤー -->
         <views:MiniPlayerView Grid.Row="1" Grid.ColumnSpan="2" DataContext="{Binding Player}"

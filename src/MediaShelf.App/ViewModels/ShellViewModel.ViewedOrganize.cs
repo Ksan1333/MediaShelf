@@ -1,0 +1,382 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using MediaShelf.App.Services;
+
+namespace MediaShelf.App.ViewModels;
+
+// ビューア・動画の画面のまま整理する（2026-11-08 ユーザー「整理のときに何か操作をするとビュワーが閉じてその操作が実行されるので、ビュワーにいたまま行ってほしい。
+// ビュワーの一覧からも操作したい（一括操作とかも）」）。
+//
+// 作品を移す・消すとき: 先に次の作品へ切り替えて（開いていたファイルはここで放す）、それから裏でファイルを動かす。一覧には戻らない。
+// 次の作品がなければ（一覧が空になる）そのときだけ一覧に戻る。続けて押した操作は順に行う（押した分だけ次の作品へ進む）。
+// 名前を変えるときは同じ作品を見続けるので、ファイルを放す間だけ幕（IsViewedHolding）で隠して開き直す。
+//
+// 左の一覧の複数選択（Ctrl / Shift / チェック）: 選んだ作品（Picks）があれば、下の帯と右クリックの操作の相手は選んだ作品になる。
+// 見ている作品（ViewerCurrent）とは別に持つので、選んでも見ている作品は変わらない。
+public sealed partial class ShellViewModel
+{
+    /// <summary>左の一覧で選んでいる作品（Id。行は読み直しで作り直されるので Id で持つ）。</summary>
+    private readonly HashSet<string> _picked = [];
+
+    /// <summary>これから移す・消す作品（裏で動かしている間、一覧と「次の作品」から除く）。</summary>
+    private readonly HashSet<string> _leaving = [];
+
+    private string? _pickAnchor;
+    private Task _viewedChanges = Task.CompletedTask;
+    private IReadOnlyList<WorkRow>? _targetsOverride;
+    private int _viewedSwaps;
+
+    /// <summary>名前の変更の間、見ている画面を幕で隠す（ファイルを放してから開き直すまで）。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsMediaListVisible), nameof(IsNavVisible))]
+    public partial bool IsViewedHolding { get; private set; }
+
+    partial void OnIsViewedHoldingChanged(bool value)
+    {
+        if (!value)
+            UpdateViewerItems(); // 開き直せなかったときは、左の一覧をふだんの一覧へ戻す
+    }
+
+    /// <summary>左の一覧で選んでいる件数。</summary>
+    public int PickCount => _picked.Count;
+
+    public bool HasPicks => _picked.Count > 0;
+
+    /// <summary>下の帯・右クリックの操作の相手（選んだ作品があればそれ、なければ見ている作品）。並びは左の一覧と同じ。</summary>
+    public IReadOnlyList<WorkRow> ActionTargets =>
+        _picked.Count > 0 ? ViewerDisplayOrder().Where(r => _picked.Contains(r.Work.Id)).ToList()
+        : ActionWork is { } viewed ? [viewed] : [];
+
+    /// <summary>操作の相手が 1 件のとき、その作品（名前の変更・場所を開くなど 1 件だけの操作に使う）。</summary>
+    public WorkRow? ActionSingle => ActionTargets is { Count: 1 } targets ? targets[0] : null;
+
+    public bool IsActionSingle => ActionSingle is not null;
+
+    /// <summary>帯の先頭・右クリックの先頭に出す操作の相手。</summary>
+    public string ActionTargetText => _picked.Count switch
+    {
+        0 => ActionWork?.Title ?? "",
+        1 => ActionSingle?.Title ?? "",
+        var count => $"{count:N0} 件を選択中",
+    };
+
+    /// <summary>左の一覧の見出しの「3 件を選択中」。</summary>
+    public string PickText => $"{_picked.Count:N0} 件を選択中";
+
+    /// <summary>左の一覧は種類の見出しで分けて出す（ListCollectionView のグループと同じ、初めに出た種類の順）。</summary>
+    private IEnumerable<WorkRow> ViewerDisplayOrder() => ViewerItems.GroupBy(r => r.KindLabel).SelectMany(g => g);
+
+    private void NotifyActionTargets()
+    {
+        OnPropertyChanged(nameof(PickCount));
+        OnPropertyChanged(nameof(HasPicks));
+        OnPropertyChanged(nameof(PickText));
+        OnPropertyChanged(nameof(ActionTargets));
+        OnPropertyChanged(nameof(ActionSingle));
+        OnPropertyChanged(nameof(IsActionSingle));
+        OnPropertyChanged(nameof(ActionTargetText));
+        OnPropertyChanged(nameof(ActionFavoriteText));
+        OnPropertyChanged(nameof(CanShowActionAiPrompt));
+    }
+
+    /// <summary>Ctrl+クリック・チェック: 見ている作品を変えずに、選択に足す・外す。</summary>
+    [RelayCommand]
+    private void TogglePick(WorkRow? row)
+    {
+        if (row is null)
+            return;
+        if (!_picked.Remove(row.Work.Id))
+            _picked.Add(row.Work.Id);
+        _pickAnchor = row.Work.Id;
+        SyncPickMarks();
+    }
+
+    /// <summary>Shift+クリック: 起点（最後に選んだ作品、なければ見ている作品）からその作品までを選ぶ。</summary>
+    [RelayCommand]
+    private void PickRange(WorkRow? row)
+    {
+        if (row is null)
+            return;
+        var order = ViewerDisplayOrder().ToList();
+        var anchorId = _pickAnchor ?? ActionWork?.Work.Id;
+        var from = order.FindIndex(r => r.Work.Id == anchorId);
+        var to = order.FindIndex(r => r.Work.Id == row.Work.Id);
+        if (to < 0)
+            return;
+        if (from < 0)
+            from = to;
+        _picked.Clear();
+        for (var i = Math.Min(from, to); i <= Math.Max(from, to); i++)
+            _picked.Add(order[i].Work.Id);
+        SyncPickMarks();
+    }
+
+    /// <summary>Ctrl+A・「すべて選択」。</summary>
+    [RelayCommand]
+    private void PickAll()
+    {
+        _picked.UnionWith(ViewerItems.Select(r => r.Work.Id));
+        SyncPickMarks();
+    }
+
+    [RelayCommand]
+    private void ClearPicks()
+    {
+        _picked.Clear();
+        _pickAnchor = null;
+        SyncPickMarks();
+    }
+
+    /// <summary>左の一覧の右クリック: 選択に入っていない作品なら、その作品だけを相手にする（エクスプローラーと同じ）。見ている作品なら選択はいらない。</summary>
+    public void PickForMenu(WorkRow row)
+    {
+        if (_picked.Contains(row.Work.Id))
+            return;
+        _picked.Clear();
+        if (row.Work.Id != ActionWork?.Work.Id)
+            _picked.Add(row.Work.Id);
+        _pickAnchor = row.Work.Id;
+        SyncPickMarks();
+    }
+
+    /// <summary>画面の書き出し用: 左の一覧の先頭から count 件を選ぶ。</summary>
+    public void SeedPicks(int count)
+    {
+        _picked.UnionWith(ViewerDisplayOrder().Take(count).Select(r => r.Work.Id));
+        SyncPickMarks();
+    }
+
+    /// <summary>行の印を選択に合わせる（一覧にない作品は選択から外す）。</summary>
+    private void SyncPickMarks()
+    {
+        _picked.IntersectWith(ViewerItems.Select(r => r.Work.Id));
+        foreach (var row in ViewerItems)
+            row.IsPicked = _picked.Contains(row.Work.Id);
+        NotifyActionTargets();
+    }
+
+    /// <summary>操作の相手を決めて、右クリックと同じ手順を呼ぶ（手順の中の TargetsOf が相手を読むのは最初の await より前）。</summary>
+    private Task WithTargets(IReadOnlyList<WorkRow> targets, Func<Task> run)
+    {
+        _targetsOverride = targets;
+        try
+        {
+            return run();
+        }
+        finally
+        {
+            _targetsOverride = null;
+        }
+    }
+
+    /// <summary>確認まで済んだ、作品を移す・消す手順（Rows が相手。Run でファイルを変える）。</summary>
+    private sealed record PreparedChange(IReadOnlyList<WorkRow> Rows, Func<Task> Run);
+
+    /// <summary>消す・移す前の下調べをしている作品（すばやく 2 回押しても、同じ作品に 2 回行わない）。</summary>
+    private readonly HashSet<string> _preparing = [];
+
+    /// <summary>下調べに入る作品を取る（もう移している・調べている作品は除く）。終わったら ReleaseViewedTargets で返す。</summary>
+    private List<WorkRow> ClaimViewedTargets(IReadOnlyList<WorkRow> targets)
+    {
+        var free = targets.Where(r => !_leaving.Contains(r.Work.Id) && !_preparing.Contains(r.Work.Id)).ToList();
+        _preparing.UnionWith(free.Select(r => r.Work.Id));
+        return free;
+    }
+
+    private void ReleaseViewedTargets(IReadOnlyList<WorkRow> targets) => _preparing.ExceptWith(targets.Select(r => r.Work.Id));
+
+    /// <summary>下調べと確認（prepare）を済ませてから、ビューアを出したまま行う。</summary>
+    private async Task PrepareAndRunViewedChangeAsync(IReadOnlyList<WorkRow> targets, Func<IReadOnlyList<WorkRow>, Task<PreparedChange?>> prepare)
+    {
+        var free = ClaimViewedTargets(targets);
+        if (free.Count == 0)
+            return;
+        PreparedChange? change;
+        try
+        {
+            change = await prepare(free);
+        }
+        finally
+        {
+            ReleaseViewedTargets(free);
+        }
+        await RunViewedChangeAsync(change);
+    }
+
+    /// <summary>ビューアを出したまま、確認まで済んだ手順を行う。</summary>
+    private Task RunViewedChangeAsync(PreparedChange? change) =>
+        change is null ? Task.CompletedTask : ChangeViewedAsync(change.Rows, _ => change.Run());
+
+    /// <summary>
+    /// rows を一覧から外す変更を、ビューアを出したまま行う。見ている作品が rows にあれば先に次の作品を開き、前の変更が終わるのを待ってから apply を呼ぶ。
+    /// apply には「一覧を直した直後に呼ぶ」手続きを渡す（写し先を揃えるのを待たずに次の変更へ進める）。
+    /// </summary>
+    private async Task ChangeViewedAsync(IReadOnlyList<WorkRow> rows, Func<Func<Task>, Task> apply)
+    {
+        var ids = rows.Select(r => r.Work.Id).ToHashSet();
+        var wasInGroup = _openGroup is not null;
+        _leaving.UnionWith(ids);
+        _picked.ExceptWith(ids);
+        var previous = _viewedChanges;
+        var released = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _viewedChanges = released.Task;
+        var settled = false;
+        Task Settle()
+        {
+            if (!settled)
+            {
+                settled = true;
+                SettleViewed(ids, wasInGroup);
+                released.TrySetResult();
+            }
+            return Task.CompletedTask;
+        }
+        try
+        {
+            await LeaveViewedAsync(ids);
+            UpdateViewerItems();
+            await previous;
+            await apply(Settle);
+        }
+        finally
+        {
+            await Settle();
+        }
+    }
+
+    /// <summary>見ている作品が ids にあれば、次の作品へ切り替える（開けなければその次。どれも開けなければ閉じる）。切り替えるとファイルは放される。</summary>
+    private async Task LeaveViewedAsync(IReadOnlySet<string> ids)
+    {
+        if (ActionWork is not { } viewed || !ids.Contains(viewed.Work.Id))
+            return;
+        var status = StatusText;
+        foreach (var next in NextViewedCandidates(viewed.Work.Id).Take(5))
+        {
+            await OpenViewedAsync(next);
+            if (ActionWork?.Work.Id == next.Work.Id)
+            {
+                StatusText = status;
+                return;
+            }
+        }
+        CloseViewed();
+    }
+
+    /// <summary>見ている作品の次（なければ前）の作品を、グループの中 → 一覧全体の順に挙げる。</summary>
+    private IEnumerable<WorkRow> NextViewedCandidates(string id)
+    {
+        var seen = new HashSet<string>();
+        foreach (var order in new[] { OpenableRows(ShownWorks), OpenableRows(Works) })
+        {
+            var at = order.FindIndex(r => r.Work.Id == id);
+            var forward = order.Skip(at + 1);
+            var backward = Enumerable.Range(0, Math.Max(at, 0)).Reverse().Select(i => order[i]);
+            foreach (var row in forward.Concat(backward))
+            {
+                if (!_leaving.Contains(row.Work.Id) && seen.Add(row.Work.Id))
+                    yield return row;
+            }
+        }
+    }
+
+    /// <summary>row を開く（入っているグループと違えば、そのグループに入り直す）。</summary>
+    private async Task OpenViewedAsync(WorkRow row)
+    {
+        EnterGroupOf(row);
+        FocusViewedWork(row);
+        if (IsInAppVideo(row))
+            await OpenPlayerAsync(row);
+        else
+            await OpenViewerAsync(row);
+    }
+
+    /// <summary>
+    /// フォルダーにまとめて入っているときに、row のグループへ入り直す。
+    /// おまかせのシリーズは移すと名前が変わり、読み直しでグループから出てしまうので、入っていたかどうか（wasInGroup）も渡せる。
+    /// </summary>
+    private void EnterGroupOf(WorkRow row, bool wasInGroup = false)
+    {
+        if ((_openGroup is not null || wasInGroup) && IsGrouped && GroupDisplay == GroupDisplay.Folders && _openGroup != row.GroupLabel)
+            OpenGroup(row.GroupLabel);
+    }
+
+    /// <summary>
+    /// 一覧を直したあと: 外した印を消し、見ている作品の行を新しいものに差し替える。
+    /// 画像は前後の画像のパスを持っているので、外した画像が並びに残っていれば、見ている画像のまま並びを作り直す。
+    /// </summary>
+    private void SettleViewed(IReadOnlySet<string> ids, bool wasInGroup)
+    {
+        _leaving.ExceptWith(ids);
+        if (!IsMediaListVisible)
+            return;
+        if (ActionWork?.Work.Id is { } viewedId && Works.FirstOrDefault(w => w.Work.Id == viewedId) is { } fresh)
+        {
+            EnterGroupOf(fresh, wasInGroup);
+            FocusViewedWork(fresh);
+        }
+        RefreshImageList(ids);
+        RebindViewedRows();
+    }
+
+    /// <summary>画像のビューアの並びに ids の画像があれば、見ている画像のまま作り直す。</summary>
+    private void RefreshImageList(IReadOnlySet<string> ids)
+    {
+        if (Viewer is not { } viewer || _viewerWork is not null || !_viewerImages.Any(r => ids.Contains(r.Work.Id)))
+            return;
+        var page = viewer.CurrentPage;
+        if (page >= _viewerImages.Count)
+            return;
+        var current = _viewerImages[page].Work.Id;
+        if (ids.Contains(current) || Works.FirstOrDefault(w => w.Work.Id == current) is not { } row)
+            return;
+        var pages = viewer.DisplayedPages;
+        var status = StatusText;
+        OpenImages(row);
+        Viewer?.KeepShowing(pages);
+        StatusText = status;
+    }
+
+    /// <summary>名前の変更（1 件）: 入力はビューアの上で聞く。見ている作品なら、ファイルを放す間だけ幕で隠し、同じ作品を同じ位置で開き直す。</summary>
+    private async Task RenameViewedAsync(WorkRow row)
+    {
+        if (AskRename(row) is not { } name)
+            return;
+        await _viewedChanges;
+        var ids = new HashSet<string> { row.Work.Id };
+        var wasInGroup = _openGroup is not null;
+        if (ActionWork?.Work.Id != row.Work.Id)
+        {
+            await ApplyRenameAsync(row, name, () =>
+            {
+                SettleViewed(ids, wasInGroup);
+                return Task.CompletedTask;
+            });
+            return;
+        }
+        IsViewedHolding = true;
+        try
+        {
+            CloseViewed();
+            await _progressSave; // 続きからの位置を残してから開き直す
+            await ApplyRenameAsync(row, name, async () =>
+            {
+                await ReopenRenamedAsync(row.Work.Id, wasInGroup);
+                IsViewedHolding = false;
+            });
+        }
+        finally
+        {
+            IsViewedHolding = false;
+        }
+    }
+
+    private async Task ReopenRenamedAsync(string id, bool wasInGroup)
+    {
+        if (Works.FirstOrDefault(w => w.Work.Id == id) is not { } row)
+            return;
+        var status = StatusText;
+        EnterGroupOf(row, wasInGroup);
+        await OpenViewedAsync(row);
+        StatusText = status;
+    }
+}

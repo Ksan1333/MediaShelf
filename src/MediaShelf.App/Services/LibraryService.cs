@@ -174,8 +174,73 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
         if (root.State != RootState.Online || root.CurrentPath is null)
             return null;
 
+        // 2026-11-08 ユーザー指摘「名前を変更したときにすぐ反映されない。再走査しろと言われる」: 読み終えてから DB に書くまでの間に名前を変える・移す・消すと、
+        // 古い一覧を書き戻して古い名前の作品が戻っていた。その間にファイルを変えたら読み直す。何度も重なったら、最後は読む間も変更を待ってもらう
+        for (var attempt = 0; attempt < ScanRereads; attempt++)
+        {
+            var seen = Volatile.Read(ref _fileChanges);
+            var read = ReadForScan(root, progress, cancellationToken);
+            lock (_fileChangeGate)
+            {
+                if (seen == Volatile.Read(ref _fileChanges))
+                    return ApplyScanRead(root, read);
+            }
+        }
+        lock (_fileChangeGate)
+            return ApplyScanRead(root, ReadForScan(root, progress, cancellationToken));
+    }
+
+    /// <summary>走査で読み直してよい回数（超えたら読む間も名前の変更・移動・削除を待ってもらう）。</summary>
+    private const int ScanRereads = 3;
+
+    /// <summary>作品のファイルを変える操作と、走査の DB への書き込みを重ねない。</summary>
+    private readonly Lock _fileChangeGate = new();
+
+    /// <summary>作品のファイルを変えた回数（走査の読み始めと比べる）。</summary>
+    private long _fileChanges;
+
+    /// <summary>作品のファイルを変える操作を行う。走査の書き込みの間は待つので、DB が使用中で失敗しない。</summary>
+    private T ChangingFiles<T>(Func<T> change)
+    {
+        lock (_fileChangeGate)
+        {
+            try
+            {
+                return change();
+            }
+            finally
+            {
+                Interlocked.Increment(ref _fileChanges);
+            }
+        }
+    }
+
+    /// <summary>
+    /// ファイルを変えたあとの DB の更新。ここで失敗するとファイルと DB が食い違うので、DB が使用中（AI のタグの保存など）なら空くまで待ってやりなおす。
+    /// SQLite は 1 回で 30 秒ほど待つ。
+    /// </summary>
+    private static void RetryWhileBusy(Action update)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                update();
+                return;
+            }
+            catch (SqliteException ex) when (ex.SqliteErrorCode is 5 or 6 && attempt < 3)
+            {
+            }
+        }
+    }
+
+    private sealed record ScanRead(DateTime Started, ScanTree Tree, IReadOnlyList<WorkCandidate> Candidates, List<string> Unreadable);
+
+    /// <summary>走査の前半: フォルダーを読んで作品を見つける（DB は変えない）。</summary>
+    private ScanRead ReadForScan(RootStatus root, IProgress<int>? progress, CancellationToken cancellationToken)
+    {
         var started = DateTime.UtcNow;
-        var tree = walker.Walk(root.CurrentPath, progress, cancellationToken);
+        var tree = walker.Walk(root.CurrentPath!, progress, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         // 音楽フォルダー（受け継ぐ）の中の音声は、1 曲ずつの作品にする
         var policies = GetFolderPolicies();
@@ -187,13 +252,19 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
             .Where(i => i.Code == ScanIssueCodes.DirectoryUnreadable)
             .Select(i => i.RelativePath)
             .ToList();
+        return new ScanRead(started, tree, candidates, unreadable);
+    }
+
+    /// <summary>走査の後半: 読んだ結果を DB に書く。</summary>
+    private ScanSummary ApplyScanRead(RootStatus root, ScanRead read)
+    {
         // バックアップ先のあるルートは、走査の前に知っていたファイルを覚えておく（新しく入ったものだけを写すため）
         var known = store.GetBackupPairs().Any(p => p.RootId == root.Root.Id) ? store.GetAssetPathKeys(root.Root.Id) : null;
-        var summary = store.ApplyScan(root.Root.Id, candidates, tree.Issues, started, unreadable, PresentPaths(tree.Root));
+        var summary = store.ApplyScan(root.Root.Id, read.Candidates, read.Tree.Issues, read.Started, read.Unreadable, PresentPaths(read.Tree.Root));
         if (AutoTagging)
             ApplyAutoTags(root.Root.Id);
         if (known is { Count: > 0 })
-            summary = summary with { BackupQueued = EnqueueNewFilesForBackup(root.Root.Id, candidates.Where(c => !IsNewlyShown(c)).ToList(), known) };
+            summary = summary with { BackupQueued = EnqueueNewFilesForBackup(root.Root.Id, read.Candidates.Where(c => !IsNewlyShown(c)).ToList(), known) };
         return summary;
     }
 
@@ -747,7 +818,11 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
     /// （作品 ID・タグ・手動の値は保つ）。上書きはしない。busy は再生中・表示中の作品（延期する）。結果の Error が null なら成功。
     /// </summary>
     public MoveResult MoveWorkTo(WorkSummary work, string rootId, string relativePath, IReadOnlyList<RootStatus> roots,
-        bool busy = false, IProgress<long>? progress = null, CancellationToken cancellationToken = default, string? newFolder = null)
+        bool busy = false, IProgress<long>? progress = null, CancellationToken cancellationToken = default, string? newFolder = null) =>
+        ChangingFiles(() => MoveWorkToCore(work, rootId, relativePath, roots, busy, progress, newFolder, cancellationToken));
+
+    private MoveResult MoveWorkToCore(WorkSummary work, string rootId, string relativePath, IReadOnlyList<RootStatus> roots,
+        bool busy, IProgress<long>? progress, string? newFolder, CancellationToken cancellationToken)
     {
         if (journal is null)
             return new MoveResult("ファイル操作の記録先が設定されていません");
@@ -772,8 +847,8 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
         var title = work.Unit == WorkUnit.Group ? FolderFormats.TitleOf(Path.GetFileName(newSource)) : parsed.Title;
         try
         {
-            store.RelocateWork(work.Id, WithGroupPath(work, moves, newSource), title, parsed.Facts, rootId);
-            EnqueueBackup(work.RootId, rootId, moves);
+            RetryWhileBusy(() => store.RelocateWork(work.Id, WithGroupPath(work, moves, newSource), title, parsed.Facts, rootId));
+            RetryWhileBusy(() => EnqueueBackup(work.RootId, rootId, moves));
         }
         catch (Exception ex) when (ex is SqliteException or InvalidOperationException)
         {
@@ -1368,7 +1443,9 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
             : RenamePlan.Invalid("ドライブが接続されていません");
 
     /// <summary>計画どおりに名前を変え、DB に反映する（作品 ID・手動の値は保つ）。失敗したら理由を返す。</summary>
-    public string? Rename(WorkSummary work, RenamePlan plan)
+    public string? Rename(WorkSummary work, RenamePlan plan) => ChangingFiles(() => RenameCore(work, plan));
+
+    private string? RenameCore(WorkSummary work, RenamePlan plan)
     {
         if (journal is null)
             return "ファイル操作の記録先が設定されていません";
@@ -1381,9 +1458,9 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
         try
         {
             var moves = plan.Moves.Select(m => (m.From, m.To)).ToList();
-            store.RelocateWork(work.Id, WithGroupPath(work, moves, plan.ToSourcePath), title, parsed.Facts);
-            store.AddNameHistory(work.Id, Path.GetFileName(work.SourcePath), Path.GetFileName(plan.ToSourcePath));
-            EnqueueBackup(work.RootId, work.RootId, moves);
+            RetryWhileBusy(() => store.RelocateWork(work.Id, WithGroupPath(work, moves, plan.ToSourcePath), title, parsed.Facts));
+            RetryWhileBusy(() => store.AddNameHistory(work.Id, Path.GetFileName(work.SourcePath), Path.GetFileName(plan.ToSourcePath)));
+            RetryWhileBusy(() => EnqueueBackup(work.RootId, work.RootId, moves));
         }
         catch (Exception ex) when (ex is SqliteException or InvalidOperationException)
         {
@@ -1431,7 +1508,9 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
     }
 
     /// <summary>ごみ箱へ移し、作品を一覧から除く。失敗したら理由を返す。</summary>
-    public string? Delete(WorkSummary work, DeletePlan plan)
+    public string? Delete(WorkSummary work, DeletePlan plan) => ChangingFiles(() => DeleteCore(work, plan));
+
+    private string? DeleteCore(WorkSummary work, DeletePlan plan)
     {
         if (recycleBin is null || journal is null)
             return "ごみ箱が使えません";
@@ -1441,8 +1520,8 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
             return error;
         try
         {
-            store.RemoveWork(work.Id);
-            ScheduleBackupDeletion(work.RootId, plan.Paths);
+            RetryWhileBusy(() => store.RemoveWork(work.Id));
+            RetryWhileBusy(() => ScheduleBackupDeletion(work.RootId, plan.Paths));
         }
         catch (SqliteException ex)
         {
@@ -1462,7 +1541,9 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
     }
 
     /// <summary>完全に削除し、作品を一覧から除く。失敗したら理由を返す。</summary>
-    public string? PermanentDelete(WorkSummary work, DeletePlan plan)
+    public string? PermanentDelete(WorkSummary work, DeletePlan plan) => ChangingFiles(() => PermanentDeleteCore(work, plan));
+
+    private string? PermanentDeleteCore(WorkSummary work, DeletePlan plan)
     {
         if (journal is null)
             return "ファイル操作の記録先が設定されていません";
@@ -1472,8 +1553,8 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
             return error;
         try
         {
-            store.RemoveWork(work.Id);
-            ScheduleBackupDeletion(work.RootId, plan.Paths);
+            RetryWhileBusy(() => store.RemoveWork(work.Id));
+            RetryWhileBusy(() => ScheduleBackupDeletion(work.RootId, plan.Paths));
         }
         catch (SqliteException ex)
         {

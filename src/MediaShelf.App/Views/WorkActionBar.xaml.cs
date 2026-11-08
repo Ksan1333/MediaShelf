@@ -32,6 +32,28 @@ public partial class WorkActionBar : UserControl
         menu.IsOpen = true;
     }
 
+    /// <summary>探す欄: Enter でいちばん上の先へ移し、Esc で言葉を消す。どちらもキー操作をビューアへ戻す（Space や矢印で続けて見られるように）。</summary>
+    private void OnDestinationSearchKey(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key is not (System.Windows.Input.Key.Enter or System.Windows.Input.Key.Escape) || DataContext is not ViewModels.ShellViewModel shell)
+            return;
+        // 打ってすぐ Enter を押しても、遅らせている文字の反映を待たずに探す
+        System.Windows.Data.BindingOperations.GetBindingExpression(DestinationSearch, TextBox.TextProperty)?.UpdateSource();
+        if (e.Key == System.Windows.Input.Key.Enter)
+            shell.MoveToFirstResultCommand.Execute(null);
+        else
+            shell.ClearDestinationQueryCommand.Execute(null);
+        e.Handled = true;
+        for (DependencyObject? node = this; node is not null; node = System.Windows.Media.VisualTreeHelper.GetParent(node))
+        {
+            if (node is ViewerView or PlayerView)
+            {
+                ((UIElement)node).Focus();
+                return;
+            }
+        }
+    }
+
     /// <summary>「入れる先」の中のフォルダーを、開いたときに裏で読む（v0.79.0）。</summary>
     private void OnDestinationSubmenuOpened(object sender, RoutedEventArgs e)
     {

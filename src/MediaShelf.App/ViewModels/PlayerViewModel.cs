@@ -7,6 +7,14 @@ using MediaShelf.Playback;
 
 namespace MediaShelf.App.ViewModels;
 
+/// <summary>ドラッグの間、再生の位置の知らせでスライダーを動かさないでほしい相手（シークバー。Views.SliderPress が呼ぶ）。</summary>
+public interface IScrubTarget
+{
+    void BeginScrub();
+
+    void EndScrub();
+}
+
 /// <summary>音声の繰り返し（§5.6）。</summary>
 public enum RepeatMode { Off, All, One }
 
@@ -16,7 +24,7 @@ public enum RepeatMode { Off, All, One }
 /// 続きから: 再生中は 5 秒ごと・一時停止・曲の切り替えで位置を知らせる（ProgressChanged）。最後まで再生したら先頭を知らせる。
 /// 最後まで再生したら、次の曲（話）へ進む。次の作品へは自動では進まない（§5.4 自動連続再生は既定で無効。v0.28.0 から設定で選べる: PlaylistFinished）。
 /// </summary>
-public sealed partial class PlayerViewModel : ObservableObject, IDisposable
+public sealed partial class PlayerViewModel : ObservableObject, IDisposable, IScrubTarget
 {
     public static readonly IReadOnlyList<double> SpeedSteps = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
     public const double SeekStep = 10;
@@ -31,6 +39,9 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
     private bool _syncing;
     private bool _disposed;
     private double _lastReported = double.NaN;
+    private const long ScrubSeekInterval = 120;
+    private double? _scrub;
+    private long _lastScrubSeek;
 
     public PlayerViewModel(IMediaPlayer player, string title, IReadOnlyList<PlaylistItem> items, bool isVideo, int startIndex = 0, double startSeconds = 0,
         bool startPaused = false)
@@ -126,18 +137,54 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     public partial string TimeText { get; private set; }
 
-    /// <summary>位置のスライダー。動かすとその位置へ移る。</summary>
+    /// <summary>位置のスライダー。動かすとその位置へ移る。ドラッグの間は、つまみの位置を再生の位置で上書きしない。</summary>
     public double SeekPosition
     {
-        get => Position;
+        get => _scrub ?? Position;
         set
         {
-            if (!_syncing && Math.Abs(value - Position) > 0.25)
+            if (_syncing)
+                return;
+            if (_scrub is not null)
+            {
+                _scrub = value;
+                UpdateTime();
+                // ドラッグの間は映像も追わせるが、シークは間引く（押しっぱなしで動かしても再生側を詰まらせない）
+                var now = Environment.TickCount64;
+                if (now - _lastScrubSeek >= ScrubSeekInterval)
+                {
+                    _lastScrubSeek = now;
+                    Seek(value);
+                }
+                return;
+            }
+            if (Math.Abs(value - Position) > 0.25)
                 Seek(value);
         }
     }
 
     public double SeekMaximum => Math.Max(Duration, 0.001);
+
+    /// <summary>シークバーのドラッグの始まり（2026-11-08 ユーザー指摘「シークバーが押しづらい」: 再生の知らせでつまみが引き戻されていた）。</summary>
+    public void BeginScrub()
+    {
+        _scrub = Position;
+        _lastScrubSeek = 0;
+    }
+
+    /// <summary>シークバーのドラッグの終わり: 離した位置へ移り、再生の知らせが届くまでもその位置を出す。</summary>
+    public void EndScrub()
+    {
+        if (_scrub is not { } target)
+            return;
+        _scrub = null;
+        Seek(target);
+        if (Position != target)
+            Position = target;
+        else
+            OnPropertyChanged(nameof(SeekPosition));
+        UpdateTime();
+    }
 
     /// <summary>音量（0〜100）。スライダーで変えると再生にも反映する。</summary>
     [ObservableProperty]
@@ -242,6 +289,10 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
 
     [RelayCommand]
     private void ResetSpeed() => _player.SetSpeed(1);
+
+    /// <summary>速度のメニューから選ぶ。</summary>
+    [RelayCommand]
+    private void SetSpeed(double speed) => _player.SetSpeed(speed);
 
     /// <summary>押すたびに 1 段速くし、いちばん速いときは等速に戻す（ミニプレイヤーの速度ボタン）。</summary>
     [RelayCommand]
@@ -499,7 +550,11 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
         ProgressChanged?.Invoke(index ?? Index, seconds);
     }
 
-    private void UpdateTime() => TimeText = Duration > 0 ? $"{Clock(Position)} / {Clock(Duration)}" : Clock(Position);
+    private void UpdateTime()
+    {
+        var shown = _scrub ?? Position;
+        TimeText = Duration > 0 ? $"{Clock(shown)} / {Clock(Duration)}" : Clock(shown);
+    }
 
     /// <summary>「1:05」「1:02:03」。</summary>
     public static string Clock(double seconds)

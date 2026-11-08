@@ -81,13 +81,20 @@ public sealed partial class ShellViewModel
     [RelayCommand(CanExecute = nameof(CanPermanentDelete))]
     private async Task PermanentDeleteAsync(WorkRow? row)
     {
+        if (await PreparePermanentDeleteAsync(TargetsOf(row)) is { } change)
+            await change.Run();
+    }
+
+    /// <summary>完全削除の計画を作って確認する（取り消した・消せる作品がないときは null）。ファイルを変えるのは Run。</summary>
+    private async Task<PreparedChange?> PreparePermanentDeleteAsync(IReadOnlyList<WorkRow> requested)
+    {
         if (!AllowPermanentDelete)
-            return;
-        var targets = TargetsOf(row).Where(t => !t.Work.IsKept).ToList();
+            return null;
+        var targets = requested.Where(t => !t.Work.IsKept).ToList();
         if (targets.Count == 0)
         {
             StatusText = "保管フォルダーの作品は削除しません";
-            return;
+            return null;
         }
         var roots = _roots;
         var plans = await Task.Run(() => targets.Select(r => (Row: r, Plan: _library.PlanPermanentDelete(r.Work, roots))).ToList());
@@ -95,7 +102,7 @@ public sealed partial class ShellViewModel
         if (ready.Count == 0)
         {
             StatusText = $"削除できる作品がありません（「{plans[0].Row.Title}」: {plans[0].Plan.Error}）";
-            return;
+            return null;
         }
         var items = ready.Sum(p => p.Plan.Paths.Count);
         var size = WorkRow.FormatSize(ready.Sum(p => p.Plan.TotalBytes));
@@ -106,20 +113,23 @@ public sealed partial class ShellViewModel
             message += $"削除できない {skipped.Count:N0} 件は除きます。";
         if (!_dialogs.Confirm("完全に削除", message, [.. ready.SelectMany(p => p.Plan.Paths), .. skipped.Select(p => $"（削除しない）{p.Row.Title}: {p.Plan.Error}")],
                 "完全に削除"))
-            return;
+            return null;
 
-        var results = await Task.Run(() => ready.Select(p => (p.Row, Error: _library.PermanentDelete(p.Row.Work, p.Plan))).ToList());
-        var failed = results.Where(r => r.Error is not null).ToList();
-        var removed = results.Where(r => r.Error is null).Select(r => r.Row).ToList();
-        StatusText = failed.Count == 0
-            ? $"{removed.Count:N0} 件を完全に削除しました"
-            : $"{removed.Count:N0} 件を完全に削除しました。{failed.Count:N0} 件は削除できませんでした（「{failed[0].Row.Title}」: {failed[0].Error}）";
-        if (SelectedWork is { } selected && removed.Contains(selected))
-            SelectedWork = null;
-        if (failed.Count > 0)
-            await ReloadAsync();
-        else
-            await RemoveWorksAsync(removed.Select(r => r.Work.Id).ToHashSet());
+        return new PreparedChange([.. ready.Select(p => p.Row)], async () =>
+        {
+            var results = await Task.Run(() => ready.Select(p => (p.Row, Error: _library.PermanentDelete(p.Row.Work, p.Plan))).ToList());
+            var failed = results.Where(r => r.Error is not null).ToList();
+            var removed = results.Where(r => r.Error is null).Select(r => r.Row).ToList();
+            StatusText = failed.Count == 0
+                ? $"{removed.Count:N0} 件を完全に削除しました"
+                : $"{removed.Count:N0} 件を完全に削除しました。{failed.Count:N0} 件は削除できませんでした（「{failed[0].Row.Title}」: {failed[0].Error}）";
+            if (SelectedWork is { } selected && removed.Contains(selected))
+                SelectedWork = null;
+            if (failed.Count > 0)
+                await ReloadAsync();
+            else
+                await RemoveWorksAsync(removed.Select(r => r.Work.Id).ToHashSet());
+        });
     }
 
     private bool CanPermanentDelete(WorkRow? row) => AllowPermanentDelete && !IsScanning && TargetsOf(row).Any(t => !t.Work.IsKept);
@@ -128,22 +138,31 @@ public sealed partial class ShellViewModel
     [RelayCommand]
     private async Task ExcludeFromLibraryAsync(WorkRow? row)
     {
-        var targets = TargetsOf(row);
+        if (PrepareExclude(TargetsOf(row)) is { } change)
+            await change.Run();
+    }
+
+    /// <summary>ライブラリからの解除を確認する（取り消したら null）。</summary>
+    private PreparedChange? PrepareExclude(IReadOnlyList<WorkRow> targets)
+    {
         if (targets.Count == 0)
-            return;
+            return null;
         var label = targets.Count > 1 ? $"{targets.Count:N0} 件の作品" : $"「{targets[0].Title}」";
         if (!_dialogs.Confirm("ライブラリから解除", $"{label}をライブラリから外します。ファイルは消えません。再走査しても一覧に出しません。" +
                 "付けたタグ・お気に入り・続きの位置は消えます。設定の画面の「ライブラリから解除した作品」から戻せます。", [], "解除"))
-            return;
-        var next = FirstIndexOf(targets.Select(t => t.Work.Id).ToHashSet());
-        var works = targets.Select(t => t.Work).ToList();
-        await Task.Run(() => _library.ExcludeWorks(works));
-        StatusText = $"{label}をライブラリから解除しました（ファイルはそのままです）";
-        if (SelectedWork is { } selected && targets.Contains(selected))
-            SelectedWork = null;
-        await RemoveWorksAsync(works.Select(w => w.Id).ToHashSet());
-        SelectNextInInbox(next);
-        await LoadExcludedAsync();
+            return null;
+        return new PreparedChange(targets, async () =>
+        {
+            var next = FirstIndexOf(targets.Select(t => t.Work.Id).ToHashSet());
+            var works = targets.Select(t => t.Work).ToList();
+            await Task.Run(() => _library.ExcludeWorks(works));
+            StatusText = $"{label}をライブラリから解除しました（ファイルはそのままです）";
+            if (SelectedWork is { } selected && targets.Contains(selected))
+                SelectedWork = null;
+            await RemoveWorksAsync(works.Select(w => w.Id).ToHashSet());
+            SelectNextInInbox(next);
+            await LoadExcludedAsync();
+        });
     }
 
     /// <summary>設定の画面: 解除を取り消す（次の走査でまた取り込む）。</summary>

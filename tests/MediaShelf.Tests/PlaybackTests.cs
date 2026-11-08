@@ -748,20 +748,61 @@ public sealed class PlaybackTests : IDisposable
         Assert.Equal(expected, PlaylistOrder.PreferMp3(paths));
 
     [Fact]
-    public async Task ActionBar_OnTheVideo_ActsOnThePlayingWork_AndClosesBeforeRenaming()
+    public async Task ActionBar_OnTheVideo_ActsOnThePlayingWork_AndStaysOpen()
     {
         var (library, shell, _) = DemoShell(new FakeFactory());
         var row = Row(shell, "架空アニメ - 01");
         await shell.OpenCommand.ExecuteAsync(row);
         Assert.True(shell.IsVideoOpen);
         Assert.Equal(row.Work.Id, shell.ActionWork!.Work.Id);
+        var player = shell.Player;
 
         await shell.WorkActionCommand.ExecuteAsync("favorite");
         Assert.True(library.ListWorks().Single(w => w.Id == row.Work.Id).IsFavorite);
         Assert.True(shell.IsVideoOpen);
 
-        await shell.WorkActionCommand.ExecuteAsync("rename"); // 名前の入力はキャンセル
-        Assert.False(shell.IsVideoOpen); // ファイルを開いたまま名前を変えない
+        // 2026-11-08: 名前の入力をキャンセルしたら、再生は止めない（名前を聞く前に閉じない）
+        await shell.WorkActionCommand.ExecuteAsync("rename");
+        Assert.True(shell.IsVideoOpen);
+        Assert.Same(player, shell.Player);
+    }
+
+    /// <summary>2026-11-08 ユーザー指摘「シークバーが押しづらい」: ドラッグの間はつまみを再生の位置で引き戻さず、離した位置へ移る。</summary>
+    [Fact]
+    public void SeekBar_WhileDragging_IsNotPulledBackByPlayback_AndSeeksToTheReleasedPosition()
+    {
+        var fake = new FakePlayer();
+        using var player = new PlayerViewModel(fake, "作品", Tracks(1), isVideo: true);
+        fake.Loaded();
+        fake.SetPosition(5);
+
+        player.BeginScrub();
+        player.SeekPosition = 30;
+        fake.SetPosition(6); // 再生の知らせがドラッグの途中で届く
+        Assert.Equal(30, player.SeekPosition);
+        Assert.Contains("0:30", player.TimeText, StringComparison.Ordinal); // 時間もつまみの位置を出す
+
+        player.SeekPosition = 40;
+        player.EndScrub();
+        Assert.Equal(40, fake.SeekedTo);
+        Assert.Equal(40, player.SeekPosition);
+
+        fake.SetPosition(41); // 離したあとはまた再生に合わせて動く
+        Assert.Equal(41, player.SeekPosition);
+    }
+
+    [Fact]
+    public void SeekBar_DraggingWithoutMoving_StaysAtThePlayingPosition()
+    {
+        var fake = new FakePlayer();
+        using var player = new PlayerViewModel(fake, "作品", Tracks(1), isVideo: true);
+        fake.Loaded();
+        fake.SetPosition(12);
+
+        player.BeginScrub();
+        player.EndScrub();
+
+        Assert.Equal(12, player.SeekPosition);
     }
 
     // ---- 動画だけ（v0.27.0。並べて表示は v0.35.0 で外した）----

@@ -103,7 +103,7 @@
                            Foreground="{StaticResource MutedBrush}" />
                 <Slider Style="{StaticResource PlayerSlider}" Margin="8,0,0,0" VerticalAlignment="Center" Focusable="False" Minimum="0"
                         Maximum="{Binding Player.SeekMaximum, FallbackValue=1}" Value="{Binding Player.SeekPosition, Mode=TwoWay, FallbackValue=0}"
-                        ToolTip="再生位置（音は出しません）" />
+                        views:SliderPress.ScrubTarget="{Binding Player}" ToolTip="再生位置（音は出しません）" />
             </DockPanel>
 
             <TextBlock Margin="2,6,2,0" Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
