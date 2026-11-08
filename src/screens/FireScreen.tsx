@@ -768,14 +768,17 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
         {/* 3. 焼く（本番か、試し焼きか） */}
         <div className="step-head">
           <h2 className="step-title"><span className="step">3</span>焼く</h2>
-          <div role="tablist" aria-label="焼き方" className="segmented mode-tabs">
-            <button type="button" role="tab" aria-selected={mode === "fire"} aria-pressed={mode === "fire"} onClick={() => setMode("fire")}>
-              本番で焼く
-            </button>
-            <button type="button" role="tab" aria-selected={mode === "tryout"} aria-pressed={mode === "tryout"} onClick={() => setMode("tryout")}>
-              試し焼きで見比べる
-            </button>
-          </div>
+        </div>
+
+        <div className="tabbed">
+        {/* ブラウザのタブのように、下のカードとつなげて見せる */}
+        <div role="tablist" aria-label="焼き方" className="chrome-tabs">
+          <button type="button" role="tab" aria-selected={mode === "fire"} onClick={() => setMode("fire")}>
+            本番で焼く
+          </button>
+          <button type="button" role="tab" aria-selected={mode === "tryout"} onClick={() => setMode("tryout")}>
+            試し焼きで見比べる
+          </button>
         </div>
 
         {mode === "fire" ? (
@@ -866,6 +869,7 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
             applyPreset(p);
           }} />
         )}
+        </div>
 
         {/* 4. そのほか（ふだんは閉じておく） */}
         <Fold id="fire.more" title="そのほかの設定" summary={moreSummary}>

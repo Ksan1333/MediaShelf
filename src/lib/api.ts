@@ -609,7 +609,7 @@ export const DEFAULT_SETTINGS: Settings = {
   export_dir: "",
   upscale_model: "",
   upscale_factor: 2,
-  launch: { command: "", args: "", workdir: "", auto_start: false, stop_on_exit: true },
+  launch: { command: "", args: "", workdir: "", auto_start: true, stop_on_exit: true },
   vision_model: "",
   backup_dir: "",
   work_dir: "",

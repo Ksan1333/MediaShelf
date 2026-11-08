@@ -29,7 +29,7 @@ impl Default for LaunchConfig {
             command: String::new(),
             args: String::new(),
             workdir: String::new(),
-            auto_start: false,
+            auto_start: true,
             stop_on_exit: true,
         }
     }
