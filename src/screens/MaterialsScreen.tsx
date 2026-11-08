@@ -36,26 +36,31 @@ const SORTS = [
 ];
 
 /** おすすめの探し方。押すとその条件で検索する */
-const PICKS: { label: string; note: string; q: Omit<SearchQuery, "cursor"> }[] = [
+const PICKS: { label: string; note: string; q: Omit<SearchQuery, "cursor" | "nsfw"> }[] = [
   {
     label: "NSFW対応モデル（Illustrious）",
     note: "裸も出せる人気の Checkpoint",
-    q: { query: "", kind: "Checkpoint", baseModel: "Illustrious", sort: "Most Downloaded", nsfw: true },
+    q: { query: "", kind: "Checkpoint", baseModel: "Illustrious", sort: "Most Downloaded" },
   },
   {
     label: "NSFW対応モデル（Pony）",
     note: "Pony 系の人気 Checkpoint",
-    q: { query: "", kind: "Checkpoint", baseModel: "Pony", sort: "Most Downloaded", nsfw: true },
+    q: { query: "", kind: "Checkpoint", baseModel: "Pony", sort: "Most Downloaded" },
+  },
+  {
+    label: "NSFW対応モデル（SDXL・写実）",
+    note: "Lustify など写真寄りの Checkpoint",
+    q: { query: "", kind: "Checkpoint", baseModel: "SDXL 1.0", sort: "Most Downloaded" },
   },
   {
     label: "NSFW の LoRA（Illustrious）",
     note: "体型・ポーズなどを足す LoRA",
-    q: { query: "", kind: "LORA", baseModel: "Illustrious", sort: "Most Downloaded", nsfw: true },
+    q: { query: "", kind: "LORA", baseModel: "Illustrious", sort: "Most Downloaded" },
   },
   {
-    label: "評価の高いモデル（全年齢）",
-    note: "NSFW を含めない",
-    q: { query: "", kind: "Checkpoint", baseModel: "Illustrious", sort: "Highest Rated", nsfw: false },
+    label: "評価の高いモデル（Illustrious）",
+    note: "評価順の Checkpoint",
+    q: { query: "", kind: "Checkpoint", baseModel: "Illustrious", sort: "Highest Rated" },
   },
 ];
 
@@ -79,7 +84,7 @@ function groupByKind(list: LocalModel[]): [string, LocalModel[]][] {
 
 export function MaterialsScreen({ downloads, hasComfyDir, onUse, onOpenSettings }: Props) {
   const [tab, setTab] = useState<"local" | "civitai" | "hf">("civitai");
-  const [query, setQuery] = useState<SearchQuery>({ query: "", kind: "LORA", baseModel: "Illustrious", sort: "Most Downloaded", cursor: null, nsfw: false });
+  const [query, setQuery] = useState<SearchQuery>({ query: "", kind: "LORA", baseModel: "Illustrious", sort: "Most Downloaded", cursor: null, nsfw: true });
   const [results, setResults] = useState<CivitaiModel[]>([]);
   const [next, setNext] = useState<string | null>(null);
   const [versionOf, setVersionOf] = useState<Record<number, number>>({});
@@ -252,7 +257,7 @@ export function MaterialsScreen({ downloads, hasComfyDir, onUse, onOpenSettings 
                         title={p.note}
                         disabled={searching}
                         onClick={() => {
-                          const q = { ...p.q, cursor: null };
+                          const q = { ...p.q, cursor: null, nsfw: query.nsfw };
                           setQuery(q);
                           search(null, q);
                         }}
