@@ -52,6 +52,9 @@ pub struct GpuInfo {
     pub name: String,
     pub vram_total: u64,
     pub vram_free: u64,
+    /// ComfyUI（PyTorch）がすでに確保している量。読み込んだモデルもこの中にある
+    #[serde(default)]
+    pub torch_vram_total: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -123,6 +126,7 @@ pub fn parse_system_stats(body: &Value) -> Result<SystemStats, ComfyError> {
                 .to_string(),
             vram_total: d.get("vram_total").and_then(Value::as_u64).unwrap_or(0),
             vram_free: d.get("vram_free").and_then(Value::as_u64).unwrap_or(0),
+            torch_vram_total: d.get("torch_vram_total").and_then(Value::as_u64).unwrap_or(0),
         })
         .collect();
     let comfyui_version = body
@@ -568,6 +572,7 @@ mod tests {
         let s = parse_system_stats(&body).unwrap();
         assert_eq!(s.comfyui_version.as_deref(), Some("0.3.60"));
         assert_eq!(s.devices[0].vram_total, 17171480576);
+        assert_eq!(s.devices[0].torch_vram_total, 0);
         assert!(parse_system_stats(&json!({})).is_err());
     }
 

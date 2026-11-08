@@ -236,6 +236,15 @@ pub(crate) fn thermal_config(
         .unwrap_or_default()
 }
 
+/// GPU のメモリが足りなければ、待つ理由を返す（ComfyUI に GPU の様子を聞く。聞けなければ待たない）。
+pub(crate) async fn vram_wait(client: &ComfyClient, need_gb: f32) -> Option<String> {
+    if need_gb <= 0.0 {
+        return None;
+    }
+    let usable = client.system_stats().await.ok().and_then(|s| kiln_core::vram::usable_bytes(&s));
+    kiln_core::vram::wait_reason(usable, need_gb)
+}
+
 /// GPU の温度を2秒ごとに見張る。
 pub(crate) fn spawn_heat_watch(
     app: AppHandle,
@@ -445,6 +454,12 @@ async fn drive(app: AppHandle, mut req: RunRequest, wf: Workflow, mut run: Targe
         if guard.lock().unwrap().is_blocked() {
             let message = guard.lock().unwrap().blocked_message();
             emit(update(run_id, &run, "paused", None, Some(message.into())));
+            tokio::time::sleep(Duration::from_secs(3)).await;
+            continue;
+        }
+        // ほかのアプリが GPU を使っていてメモリが足りない間は、焼かずに待つ
+        if let Some(message) = vram_wait(&client, settings.min_vram_gb).await {
+            emit(update(run_id, &run, "paused", None, Some(message)));
             tokio::time::sleep(Duration::from_secs(3)).await;
             continue;
         }

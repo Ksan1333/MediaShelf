@@ -107,6 +107,9 @@ pub struct Settings {
     /// GPU の温度を読めないときの休憩（焼き続ける分数・休む分数。休む分数が 0 なら休まない）
     pub blind_work_minutes: u32,
     pub blind_rest_minutes: u32,
+    /// 焼き始めるのに要る GPU のメモリ（GB）。ComfyUI が使える量（空き＋ComfyUI が確保済みの分）が
+    /// これに届かない間は待つ（ほかのアプリと GPU を分け合うため）。0 なら確かめない
+    pub min_vram_gb: f32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -197,6 +200,7 @@ impl Default for Settings {
             work_dir: String::new(),
             blind_work_minutes: 20,
             blind_rest_minutes: 3,
+            min_vram_gb: 6.0,
         }
     }
 }
@@ -205,6 +209,9 @@ impl Settings {
     /// 保存前の確認。問題があれば利用者向けの文言を返す。
     pub fn validate(&self) -> Result<(), String> {
         self.export.validate().map_err(|e| e.to_string())?;
+        if !(0.0..=96.0).contains(&self.min_vram_gb) {
+            return Err("焼き始めるのに要る GPU のメモリは 0〜96GB にしてください".into());
+        }
         let mut names: Vec<&str> = Vec::new();
         for p in &self.negative_presets {
             let n = p.name.trim();

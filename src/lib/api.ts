@@ -180,6 +180,8 @@ export interface Settings {
   work_dir: string;
   blind_work_minutes: number;
   blind_rest_minutes: number;
+  /** 焼き始めるのに要る GPU のメモリ（GB）。0 なら確かめない */
+  min_vram_gb: number;
   negative_presets: NegativePreset[];
 }
 
@@ -613,6 +615,7 @@ export const DEFAULT_SETTINGS: Settings = {
   work_dir: "",
   blind_work_minutes: 20,
   blind_rest_minutes: 3,
+  min_vram_gb: 6,
   // kiln-core の default_negative_presets と同じ
   negative_presets: [
     { name: "文字・透かしを避ける", tags: "text, watermark, signature, logo, username, artist name" },

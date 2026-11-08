@@ -186,6 +186,11 @@ async fn drive(
             tokio::time::sleep(Duration::from_secs(3)).await;
             continue;
         }
+        if let Some(message) = runner::vram_wait(&client, settings.min_vram_gb).await {
+            emit("paused", done, None, Some(message));
+            tokio::time::sleep(Duration::from_secs(3)).await;
+            continue;
+        }
         emit("firing", done, None, None);
 
         let mut params = cell.params.clone();
