@@ -41,12 +41,32 @@ type Tab = ImageFilter | "trends";
 /** 一度に読み込む枚数 */
 const PAGE = 120;
 
-const TABS: { value: Tab; label: (c: Counts) => string }[] = [
-  { value: "fired", label: (c) => `焼き上がり ${c.fired}` },
-  { value: "rejected", label: (c) => `ひび割れ・素焼き ${c.cracked + c.bisque}` },
-  { value: "all", label: (c) => `すべて ${c.fired + c.cracked + c.bisque}` },
-  { value: "trends", label: () => "傾向" },
+const TABS: { value: Tab; label: string; count?: (c: Counts) => number }[] = [
+  { value: "fired", label: "焼き上がり", count: (c) => c.fired },
+  { value: "rejected", label: "ひび割れ・素焼き", count: (c) => c.cracked + c.bisque },
+  { value: "all", label: "すべて", count: (c) => c.fired + c.cracked + c.bisque },
+  { value: "trends", label: "傾向" },
 ];
+
+/** 一覧の画像の大きさ（覚えておく） */
+type Density = "s" | "m" | "l";
+const DENSITIES: { value: Density; label: string }[] = [
+  { value: "s", label: "小" },
+  { value: "m", label: "中" },
+  { value: "l", label: "大" },
+];
+const DENSITY_KEY = "kiln.out.density";
+function loadDensity(): Density {
+  try {
+    const v = localStorage.getItem(DENSITY_KEY);
+    return v === "s" || v === "l" ? v : "m";
+  } catch {
+    return "m";
+  }
+}
+
+/** モデル名を短く（フォルダと拡張子を外す） */
+const shortModel = (p: string | null) => (p ? p.replace(/\.(safetensors|ckpt)$/i, "").split(/[\\/]/).pop() ?? p : "");
 
 const FORMATS: { value: ExportFormat; label: string }[] = [
   { value: "png", label: "PNG" },
@@ -180,6 +200,15 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
     }
   }
   const [showUpscaled, setShowUpscaled] = useState(true);
+  const [density, setDensityState] = useState<Density>(loadDensity);
+  function setDensity(d: Density) {
+    setDensityState(d);
+    try {
+      localStorage.setItem(DENSITY_KEY, d);
+    } catch {
+      // 覚えられなくても表示は変わる
+    }
+  }
   // 比べる候補（最大2枚）と、比較を表示しているか
   const [picked, setPicked] = useState<ImageRecord[]>([]);
   const [comparing, setComparing] = useState(false);
@@ -328,7 +357,8 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
           )
         }
       />
-      <div className="tabs" role="tablist" aria-label="表示する画像">
+      <div className="out-toolbar">
+        <div className="pill-tabs" role="tablist" aria-label="表示する画像">
           {TABS.map((t) => (
             <button
               key={t.value}
@@ -340,9 +370,27 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
                 setSelected(null);
               }}
             >
-            {t.label(counts)}
-          </button>
-        ))}
+              {t.label}
+              {t.count && <span className="pill-count">{t.count(counts).toLocaleString()}</span>}
+            </button>
+          ))}
+        </div>
+        {tab !== "trends" && (
+          <div className="out-tools">
+            {counts.fired + counts.cracked + counts.bisque > 0 && (
+              <span className="muted out-rate">
+                合格率 {Math.round((counts.fired / (counts.fired + counts.cracked + counts.bisque)) * 100)}%
+              </span>
+            )}
+            <div className="density" role="group" aria-label="画像の大きさ">
+              {DENSITIES.map((d) => (
+                <button key={d.value} type="button" aria-pressed={density === d.value} onClick={() => setDensity(d.value)}>
+                  {d.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
       {error && (
         <p className="error" role="alert">
@@ -427,29 +475,59 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
                 </section>
               )
             ) : (
-              groups.map((g) => (
-                <section key={g.day} className="day-group" aria-label={dayLabel(g.day)}>
-                  <h2 className="day-head">
-                    {dayLabel(g.day)}
-                    <span className="muted">{g.items.length}枚</span>
-                  </h2>
-                  <div className="tile-grid">
-                    {g.items.map((img) => (
-                      <button
-                        key={img.id}
-                        type="button"
-                        className="tile"
-                        aria-label={`${VERDICT_LABEL[img.verdict]}の画像を開く`}
-                        aria-haspopup="dialog"
-                        onClick={() => open(img)}
-                      >
-                        <img src={fileUrl(img.path)} alt="" loading="lazy" />
-                        <span className={`badge ${img.verdict}`}>{VERDICT_LABEL[img.verdict]}</span>
-                      </button>
-                    ))}
-                  </div>
-                </section>
-              ))
+              groups.map((g) => {
+                const rated = g.items.filter((i) => i.rating > 0).length;
+                return (
+                  <section key={g.day} className="day-group" aria-label={dayLabel(g.day)}>
+                    <h2 className="day-head">
+                      {dayLabel(g.day)}
+                      <span className="day-count">{g.items.length}枚</span>
+                      {rated > 0 && <span className="day-count">★ {rated}</span>}
+                    </h2>
+                    <div className={`tile-grid density-${density}`}>
+                      {g.items.map((img) => {
+                        const isPicked = picked.some((p) => p.id === img.id);
+                        return (
+                          <div key={img.id} className={`tile${isPicked ? " picked" : ""}`}>
+                            <button
+                              type="button"
+                              className="tile-open"
+                              aria-label={`${VERDICT_LABEL[img.verdict]}の画像を開く`}
+                              aria-haspopup="dialog"
+                              onClick={() => open(img)}
+                            >
+                              <img src={fileUrl(img.path)} alt="" loading="lazy" />
+                            </button>
+                            {img.verdict !== "fired" && <span className={`badge ${img.verdict}`}>{VERDICT_LABEL[img.verdict]}</span>}
+                            {img.upscaled && (
+                              <span className="tile-hd" title="アップスケール済み">
+                                HD
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              className="tile-pick"
+                              aria-pressed={isPicked}
+                              aria-label={isPicked ? "比べる候補から外す" : "比べる候補にする"}
+                              title={isPicked ? "比べる候補から外す" : "比べる候補にする"}
+                              onClick={() => togglePick(img)}
+                            >
+                              ✓
+                            </button>
+                            <div className="tile-meta" aria-hidden="true">
+                              {img.rating > 0 && <span className="tile-stars">{"★".repeat(img.rating)}</span>}
+                              <span className="tile-info">
+                                {img.width}×{img.height}
+                                {img.checkpoint ? `・${shortModel(img.checkpoint)}` : ""}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </section>
+                );
+              })
             )}
             {hasMore && (
               <div style={{ display: "flex", justifyContent: "center" }}>

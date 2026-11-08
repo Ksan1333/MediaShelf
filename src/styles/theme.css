@@ -440,18 +440,42 @@ textarea {
   gap: 10px;
 }
 
+/* 日ごとの見出し: スクロールしても上に残る */
 .day-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
   display: flex;
-  align-items: baseline;
-  gap: 10px;
+  align-items: center;
+  gap: 8px;
   margin: 4px 0 0;
-  font-size: 16px;
+  padding: 8px 0;
+  background: var(--bg);
+  font-size: 15px;
   font-weight: 700;
 }
 
-.day-head .muted {
-  font-size: 13px;
-  font-weight: 400;
+.day-head::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  margin-left: 4px;
+  background: var(--line);
+}
+
+.day-count {
+  padding: 1px 9px;
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--sub);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+/* 絞り込みの帯は軽く */
+.filter-bar {
+  padding: 14px 16px;
+  gap: 10px;
 }
 
 /* 画像を大きく見るモーダル（ImageViewer） */
@@ -789,10 +813,244 @@ textarea {
   cursor: not-allowed;
 }
 
+/* ---- レシピ帳 ---- */
 .recipe-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
   gap: 16px;
+}
+
+.lib-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.lib-search {
+  flex: 1 1 260px;
+}
+
+.lib-toolbar .select {
+  flex: 0 0 auto;
+  width: auto;
+}
+
+/* ベースモデルごとの色（カードの上の線と印） */
+.recipe-card {
+  --base: var(--accent);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px 18px 14px;
+  border-radius: 16px;
+  background: var(--panel);
+  overflow: hidden;
+  transition: transform 0.18s ease;
+}
+
+.recipe-card::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 3px;
+  background: var(--base);
+}
+
+.recipe-card:hover {
+  transform: translateY(-2px);
+}
+
+.recipe-card.base-illustrious { --base: #f08a4b; }
+.recipe-card.base-pony { --base: #c084fc; }
+.recipe-card.base-sdxl { --base: #60a5fa; }
+.recipe-card.base-flux { --base: #34d399; }
+.recipe-card.base-sd15 { --base: #a8a29e; }
+
+/* 明るいテーマでは、文字として読める濃さに */
+:root[data-theme="light"] .recipe-card.base-illustrious { --base: #b4501c; }
+:root[data-theme="light"] .recipe-card.base-pony { --base: #7e22ce; }
+:root[data-theme="light"] .recipe-card.base-sdxl { --base: #1d4ed8; }
+:root[data-theme="light"] .recipe-card.base-flux { --base: #047857; }
+:root[data-theme="light"] .recipe-card.base-sd15 { --base: #57534e; }
+
+.recipe-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.base-badge {
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--base) 16%, transparent);
+  color: var(--base);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.recipe-stars {
+  color: var(--warn);
+  font-size: 13px;
+  letter-spacing: 1px;
+}
+
+.recipe-stars .off {
+  color: var(--line);
+}
+
+.recipe-name {
+  margin: 0;
+  font-size: 17px;
+  line-height: 1.35;
+}
+
+.recipe-note {
+  margin: -4px 0 0;
+  color: var(--sub);
+  font-size: 13px;
+}
+
+/* 本文は4行まで見せる */
+.recipe-body {
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  margin: 0;
+  padding: 10px 12px;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--sub);
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.recipe-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.recipe-tags .filter-chip {
+  min-height: 26px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.recipe-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.recipe-meta {
+  color: var(--sub);
+  font-size: 12px;
+}
+
+.recipe-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.btn.danger-text {
+  color: var(--bad);
+}
+
+.lib-empty {
+  align-items: flex-start;
+}
+
+/* レシピのダイアログ */
+.recipe-dialog {
+  width: min(640px, 94vw);
+}
+
+.recipe-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* ワイルドカード */
+.wc-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wc-item {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 8px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: var(--panel-2);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.wc-item:hover,
+.wc-item[aria-pressed="true"] {
+  border-color: var(--accent);
+}
+
+.wc-name {
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.wc-count {
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--sub);
+  font-size: 12px;
+}
+
+.wc-preview {
+  grid-column: 1 / -1;
+  overflow: hidden;
+  color: var(--sub);
+  font-size: 12px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.wc-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .recipe-card {
+    transition: none;
+  }
+
+  .recipe-card:hover {
+    transform: none;
+  }
 }
 
 .table {
@@ -850,15 +1108,48 @@ textarea {
   gap: 12px;
 }
 
+/* 画像の大きさ（小・中・大） */
+.tile-grid.density-s {
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: 8px;
+}
+
+.tile-grid.density-m {
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: 12px;
+}
+
+.tile-grid.density-l {
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 16px;
+}
+
 .tile {
   position: relative;
   aspect-ratio: 2 / 3;
-  padding: 0;
-  border: none;
-  border-radius: 999px 999px 10px 10px;
+  border-radius: 14px;
   overflow: hidden;
   background: var(--panel-2);
-  cursor: pointer;
+  transition: transform 0.18s ease;
+}
+
+.tile:hover {
+  transform: translateY(-2px);
+}
+
+.tile-open {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: zoom-in;
+}
+
+.tile-open:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: -3px;
 }
 
 .tile img {
@@ -866,11 +1157,232 @@ textarea {
   height: 100%;
   object-fit: cover;
   display: block;
+  transition: transform 0.3s ease;
 }
 
-.tile[aria-pressed="true"] {
+.tile:hover img {
+  transform: scale(1.04);
+}
+
+.tile.picked {
   outline: 3px solid var(--accent);
   outline-offset: 2px;
+}
+
+/* 判定（焼き上がり以外のときだけ）: 左上 */
+.tile .badge {
+  top: 8px;
+  bottom: auto;
+  pointer-events: none;
+}
+
+.tile-hd {
+  position: absolute;
+  top: 8px;
+  right: 44px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgb(0 0 0 / 0.55);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  pointer-events: none;
+}
+
+/* 比べる候補にする: 右上。ふだんは隠し、マウスを乗せるか選んでいると出る */
+.tile-pick {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 2px solid rgb(255 255 255 / 0.85);
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.35);
+  color: transparent;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s ease, background 0.15s ease;
+}
+
+.tile:hover .tile-pick,
+.tile-pick:focus-visible,
+.tile-pick[aria-pressed="true"] {
+  opacity: 1;
+}
+
+.tile-pick:hover {
+  color: rgb(255 255 255 / 0.8);
+}
+
+.tile-pick[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+/* 下の情報: ★はいつも、大きさとモデルはマウスを乗せたときに */
+.tile-meta {
+  position: absolute;
+  inset: auto 0 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 28px 10px 8px;
+  background: linear-gradient(to top, rgb(0 0 0 / 0.72), transparent);
+  color: #fff;
+  pointer-events: none;
+}
+
+.tile-meta:not(:has(.tile-stars)) {
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.tile:hover .tile-meta {
+  opacity: 1;
+}
+
+.tile-stars {
+  color: #fcd34d;
+  font-size: 12px;
+  letter-spacing: 1px;
+}
+
+.tile-info {
+  max-height: 0;
+  overflow: hidden;
+  font-size: 11px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  opacity: 0.85;
+  transition: max-height 0.18s ease;
+}
+
+.tile:hover .tile-info {
+  max-height: 16px;
+}
+
+.density-s .tile-info,
+.density-s .tile-hd {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tile,
+  .tile img,
+  .tile-pick,
+  .tile-meta,
+  .tile-info {
+    transition: none;
+  }
+
+  .tile:hover,
+  .tile:hover img {
+    transform: none;
+  }
+}
+
+/* 窯出しの上の帯: ピル型のタブと、画像の大きさ */
+.out-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+
+.pill-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--panel);
+}
+
+.pill-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 0 16px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--sub);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.pill-tabs button:hover:not([aria-selected="true"]) {
+  color: var(--text);
+  background: var(--panel-2);
+}
+
+.pill-tabs button[aria-selected="true"] {
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 700;
+}
+
+.pill-count {
+  min-width: 22px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--panel-2);
+  color: var(--sub);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.pill-tabs button[aria-selected="true"] .pill-count {
+  background: rgb(0 0 0 / 0.18);
+  color: inherit;
+}
+
+.out-tools {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.out-rate {
+  font-size: 13px;
+}
+
+.density {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--panel);
+}
+
+.density button {
+  min-width: 34px;
+  min-height: 32px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--sub);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.density button[aria-pressed="true"] {
+  background: var(--panel-2);
+  color: var(--text);
+  font-weight: 700;
 }
 
 .badge {
