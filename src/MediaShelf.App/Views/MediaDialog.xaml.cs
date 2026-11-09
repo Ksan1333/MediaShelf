@@ -15,17 +15,10 @@ public partial class MediaDialog : Window
 {
     public sealed record Choice<T>(T Value, string Label);
 
-    public sealed class FolderEntry(MediaFolder folder, string text, bool canBackup = false, string backupText = "", bool hasOwnBackup = false,
-        bool isSyncing = false)
+    public sealed class FolderEntry(MediaFolder folder, string text)
     {
         public MediaFolder Folder { get; } = folder;
         public string Text { get; } = text;
-        public bool CanBackup { get; } = canBackup;
-        public string BackupText { get; } = backupText;
-        public bool HasOwnBackup { get; } = hasOwnBackup;
-        /// <summary>決めたあとにバックアップ先を揃える（v0.75.0）。</summary>
-        public bool IsSyncing { get; } = isSyncing;
-        public string SyncText => IsSyncing ? "揃えない" : "揃える";
     }
 
     public sealed class ExtensionEntry(string name, bool isChecked)
@@ -50,8 +43,6 @@ public partial class MediaDialog : Window
     private readonly MediaEditRequest? _defaults;
     private readonly MediaEditOptions? _options;
     private readonly ObservableCollection<FolderEntry> _folders = [];
-    private readonly Dictionary<MediaFolder, string?> _backups = []; // v0.63.0: 変えたバックアップ先（null は外す）
-    private readonly HashSet<MediaFolder> _syncs = []; // v0.75.0: 決めたあとに揃えるバックアップ先
     private List<ExtensionEntry> _extensions = [];
     private bool _loaded;
 
@@ -104,9 +95,7 @@ public partial class MediaDialog : Window
                 (OpenAsBox.SelectedItem as Choice<MediaKind>)?.Value ?? MediaKind.Image,
                 extensions, _folders.Select(f => f.Folder).ToList(),
                 rules == GroupingRules.None ? null : new FolderGrouping(rules, depth),
-                PromptCheck.IsChecked == true && PromptPanel.Visibility == Visibility.Visible,
-                _backups.Count == 0 ? null : _backups.Where(b => _folders.Any(f => f.Folder == b.Key)).ToDictionary(),
-                _folders.Where(f => f.IsSyncing).Select(f => f.Folder).ToList() is { Count: > 0 } syncs ? syncs : null);
+                PromptCheck.IsChecked == true && PromptPanel.Visibility == Visibility.Visible);
         }
     }
 
@@ -122,59 +111,8 @@ public partial class MediaDialog : Window
     /// <summary>名前でタブを選ぶ（画面の書き出し用）。</summary>
     public void SelectTab(string label) => TabBox.SelectedItem = _tabs.FirstOrDefault(t => t.Label == label) ?? _tabs[0];
 
-    /// <summary>対象フォルダーの 1 行（バックアップ先は、変えたならその内容、変えていなければ今のバックアップ先）。</summary>
-    private FolderEntry Entry(MediaFolder folder)
-    {
-        var text = _options?.DescribeFolder(folder) ?? folder.RelativePath;
-        if (_options?.DescribeBackup is not { } describe || _options.PickBackupFolder is null)
-            return new FolderEntry(folder, text);
-        var syncing = _syncs.Contains(folder);
-        var syncNote = syncing ? "。決めたあとで、元と同じ構成に揃えます（中身を確かめてから）" : "";
-        if (_backups.TryGetValue(folder, out var changed))
-            return changed is null
-                ? new FolderEntry(folder, text, true, "写しなし（決めるとバックアップ先を外します。バックアップ先のファイルはそのまま）")
-                : new FolderEntry(folder, text, true, $"バックアップ先: {changed}（決めると登録します）{syncNote}", true, syncing);
-        var info = describe(folder);
-        return new FolderEntry(folder, text, true, info.Own ? info.Text + syncNote : info.Text, info.Own, syncing && info.Own);
-    }
-
-    private void ReplaceEntry(MediaFolder folder)
-    {
-        var index = _folders.ToList().FindIndex(f => f.Folder == folder);
-        if (index >= 0)
-            _folders[index] = Entry(folder);
-    }
-
-    private void OnPickBackup(object sender, RoutedEventArgs e)
-    {
-        if ((sender as FrameworkElement)?.Tag is not MediaFolder folder || _options?.PickBackupFolder?.Invoke(folder) is not { } path)
-            return;
-        _backups[folder] = path;
-        ReplaceEntry(folder);
-    }
-
-    /// <summary>「揃える」: 決めたあとに、バックアップ先を元と同じ構成にする（もう一度押すとやめる。v0.75.0）。</summary>
-    private void OnSyncBackup(object sender, RoutedEventArgs e)
-    {
-        if ((sender as FrameworkElement)?.Tag is not MediaFolder folder)
-            return;
-        if (!_syncs.Remove(folder))
-            _syncs.Add(folder);
-        ReplaceEntry(folder);
-    }
-
-    private void OnRemoveBackup(object sender, RoutedEventArgs e)
-    {
-        if ((sender as FrameworkElement)?.Tag is not MediaFolder folder)
-            return;
-        _syncs.Remove(folder);
-        // まだ登録していないバックアップ先を選び直しただけなら、選ぶ前に戻す
-        if (_backups.TryGetValue(folder, out var changed) && changed is not null && _options?.DescribeBackup?.Invoke(folder) is { Own: false })
-            _backups.Remove(folder);
-        else
-            _backups[folder] = null;
-        ReplaceEntry(folder);
-    }
+    /// <summary>対象フォルダーの 1 行。</summary>
+    private FolderEntry Entry(MediaFolder folder) => new(folder, _options?.DescribeFolder(folder) ?? folder.RelativePath);
 
     private void Show(MediaEditRequest value)
     {
@@ -185,8 +123,6 @@ public partial class MediaDialog : Window
         EmojiBox.Text = MediaIcons.IsEmoji(value.Icon) ? value.Icon : "";
         OpenAsBox.SelectedItem = OpenAsChoices.FirstOrDefault(c => c.Value == value.OpenAs) ?? OpenAsChoices[0];
         _folders.Clear();
-        _backups.Clear();
-        _syncs.Clear();
         foreach (var folder in value.Folders ?? [])
             _folders.Add(Entry(folder));
         ShowExtensions(value.OpenAs, value.Extensions ?? []);

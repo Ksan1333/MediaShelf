@@ -29,7 +29,7 @@ internal sealed class SnapshotDialogs(string? renameTo) : IDialogService
 
     public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText)
     {
-        // v0.75.0: バックアップ先を揃える確認の一時フォルダー（ユーザー名を含む）を架空のドライブにする
+        // 完全バックアップの確認の一時フォルダー（ユーザー名を含む）を架空のドライブにする
         Captured = new ConfirmDialog(heading, message, details.Select(MaskBackupPath).ToList(), confirmText);
         return false;
     }
@@ -111,15 +111,12 @@ internal sealed class SnapshotDialogs(string? renameTo) : IDialogService
     public MediaEditRequest? EditMedia(string heading, MediaEditRequest initial, MediaEditRequest? defaults, Func<MediaEditRequest, string?> validate,
         MediaEditOptions? options = null)
     {
-        // v0.63.0: バックアップ先の一時フォルダー（ユーザー名を含む）を架空のドライブにする
-        if (options?.DescribeBackup is { } describe)
-            options = options with { DescribeBackup = f => describe(f) is var info ? info with { Text = MaskBackupPath(info.Text) } : info };
         Captured = new MediaDialog(heading, initial, defaults, validate, options);
         return null;
     }
 
     private static string MaskBackupPath(string text) =>
-        System.Text.RegularExpressions.Regex.Replace(text, @"[A-Za-z]:\\[^（」\s]*?\\backup(-video)?\\", @"D:\");
+        System.Text.RegularExpressions.Regex.Replace(text, @"[A-Za-z]:\\[^（」\s]*?\\mirror(-backup)?\\", @"D:\");
 
     /// <summary>
     /// ウィンドウの中身を取り出し、ウィンドウの背景・文字の設定を引き継いだ枠に入れて描く。

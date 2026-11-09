@@ -57,8 +57,7 @@ public partial class ShellViewModel
     /// まとめ直した登録を指すフォルダーを新しい登録の中の場所に直し、同じメディアで重なるフォルダーを上にまとめる。
     /// newRoots に新しく登録したものを足す。失敗したら null。
     /// </summary>
-    private async Task<IReadOnlyList<MediaFolder>?> ResolveMediaFoldersAsync(IReadOnlyList<MediaFolder> folders, List<RegisterFolderResult> newRoots,
-        Dictionary<MediaFolder, MediaFolder>? mapping = null)
+    private async Task<IReadOnlyList<MediaFolder>?> ResolveMediaFoldersAsync(IReadOnlyList<MediaFolder> folders, List<RegisterFolderResult> newRoots)
     {
         var merges = new Dictionary<string, RootMerge>();
         var parents = new Dictionary<string, string>(); // 中の登録 → 上の登録
@@ -83,8 +82,6 @@ public partial class ShellViewModel
                 folder = new MediaFolder(parents[folder.RootId], JoinPath(merge.Prefix, folder.RelativePath));
             return folder;
         }
-        foreach (var folder in folders)
-            mapping?.TryAdd(folder, Map(pending.GetValueOrDefault(folder, folder))); // v0.63.0: バックアップ先を、登録したあとの場所へ移すため
         return NormalizeMediaFolders(folders.Select(f => Map(pending.GetValueOrDefault(f, f))));
     }
 

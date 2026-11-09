@@ -159,8 +159,6 @@ public sealed partial class ShellViewModel : ObservableObject
         _playerVolume = Math.Clamp(view.PlayerVolume, 0, 100);
         IsInboxPreview = view.InboxPreview;
         AllowPermanentDelete = view.AllowPermanentDelete;
-        BackupDeleteAfterDays = BackupDayOptions.Contains(view.BackupDeleteAfterDays) ? view.BackupDeleteAfterDays : 7;
-        BackupPermanentDelete = view.BackupPermanentDelete;
         ClickToPreview = view.ClickToPreview;
         ShowWorkInfoOnOpen = view.ShowWorkInfo;
         AutoNextWork = view.AutoNextWork;
@@ -379,7 +377,6 @@ public sealed partial class ShellViewModel : ObservableObject
             _commonView.SortBy, _commonView.SortDescending,
             _readerOptions.Spread, _readerOptions.RightToLeft, _readerOptions.CoverAlone, _playerVolume,
             InboxPreview: IsInboxPreview, AllowPermanentDelete: AllowPermanentDelete,
-            BackupDeleteAfterDays: BackupDeleteAfterDays, BackupPermanentDelete: BackupPermanentDelete,
             NamingTemplates: _keptNamingSettings.NamingTemplates, ClickToPreview: ClickToPreview,
             CustomNamingRules: _keptNamingSettings.CustomNamingRules,
             TranslateTitles: false, TranslationDictionary: _keptNamingSettings.TranslationDictionary,
@@ -1355,7 +1352,7 @@ public sealed partial class ShellViewModel : ObservableObject
         {
             $"フォルダー: {(root.Path.Length > 0 ? root.Path : root.Name)}",
             $"アプリから消えるもの: 作品 {marked.Count:N0} 件の登録" + (favorites > 0 ? $"・お気に入り {favorites:N0} 件" : "") + (tagged > 0 ? $"・タグを付けた作品 {tagged:N0} 件" : ""),
-            "続きから・しおり・フォルダーの設定（扱い・年齢区分・形式）・最近使った入れる先・バックアップの組も消えます",
+            "続きから・しおり・フォルダーの設定（扱い・年齢区分・形式）・最近使った入れる先も消えます",
             "フォルダーとファイルはそのまま残ります（消しも動かしもしません）",
         };
         if (!_dialogs.Confirm(heading,
@@ -1381,7 +1378,7 @@ public sealed partial class ShellViewModel : ObservableObject
             var roots = (await Task.Run(_library.GetRoots, cancellationToken)).Where(r => only is null || only.Contains(r.Root.Id)).ToList();
             // v0.79.0: 走査の前からあった作品（新しく登録した作品だけに AI のタグを付けるため。一覧を読む前の走査でも DB から数える）
             var before = AiTagWhenRegistered ? await Task.Run(() => _library.ListWorks().Select(w => w.Id).ToHashSet(), cancellationToken) : null;
-            int works = 0, added = 0, missing = 0, issues = 0, skipped = 0, backup = 0;
+            int works = 0, added = 0, missing = 0, issues = 0, skipped = 0;
             foreach (var root in roots)
             {
                 // v0.54.0: 進み具合は走査の欄に出す（AI のタグなどの進み具合と入れ替わらない）。遅れて届いた進み具合は、欄を消したあとは書かない
@@ -1407,13 +1404,10 @@ public sealed partial class ShellViewModel : ObservableObject
                 added += summary.Added;
                 missing += summary.Missing;
                 issues += summary.Issues;
-                backup += summary.BackupQueued;
             }
             await ReloadAsync();
             StatusText = $"走査完了: 作品 {works:N0}（新規 {added:N0}、見つからない {missing:N0}）・問題 {issues:N0} 件"
-                + (skipped > 0 ? $"・未接続のルート {skipped} 件は保留" : "")
-                + (backup > 0 ? $"・新しいファイル {backup:N0} 件をバックアップへ写す予定に積みました" : "");
-            await ProcessBackupsAsync();
+                + (skipped > 0 ? $"・未接続のルート {skipped} 件は保留" : "");
             if (before is not null && added > 0)
                 _registeredAiTagging = TagRegisteredWithAiAsync(before); // 裏で付ける（走査は待たない。進み具合は AI のタグの欄）
         }
@@ -1550,7 +1544,7 @@ public sealed partial class ShellViewModel : ObservableObject
             });
     }
 
-    /// <summary>名前を変える。afterReload は一覧を読み直した直後に呼ぶ（ビューアを開き直す。バックアップ先を揃えるのを待たない）。</summary>
+    /// <summary>名前を変える。afterReload は一覧を読み直した直後に呼ぶ（ビューアを開き直す）。</summary>
     private async Task ApplyRenameAsync(WorkRow row, string name, Func<Task>? afterReload = null)
     {
         var work = row.Work;
@@ -1565,8 +1559,6 @@ public sealed partial class ShellViewModel : ObservableObject
         SelectedWork = Works.FirstOrDefault(w => w.Work.Id == work.Id);
         if (afterReload is not null)
             await afterReload();
-        if (error is null)
-            await AfterOrganizeBackupAsync([(work.RootId, ParentOf(work.SourcePath))]); // v1.1.0: 名前を変えたフォルダーのバックアップ先を揃える
     }
 
     /// <summary>

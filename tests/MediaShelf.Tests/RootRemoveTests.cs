@@ -72,7 +72,7 @@ public sealed class RootRemoveTests : IDisposable
 
         Assert.Equal(["架空の棚B"], _library.GetRoots().Select(r => r.Root.DisplayName));
         Assert.Equal(["架空の動画B"], _library.ListWorks().Select(w => w.Title));
-        foreach (var table in new[] { "works", "assets", "scan_runs", "folder_settings", "excluded_works", "backup_pairs", "pending_backup_deletions", "media_folders" })
+        foreach (var table in new[] { "works", "assets", "scan_runs", "folder_settings", "excluded_works", "media_folders" })
             Assert.Equal(0, Count($"SELECT COUNT(*) FROM {table} WHERE root_id = $root", a));
         Assert.Equal(0, Count("SELECT COUNT(*) FROM library_roots WHERE id = $root", a));
         Assert.Equal(0, Count("SELECT COUNT(*) FROM work_progress WHERE work_id NOT IN (SELECT id FROM works) AND $root = $root", a));

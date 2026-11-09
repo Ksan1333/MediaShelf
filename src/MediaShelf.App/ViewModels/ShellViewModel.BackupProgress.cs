@@ -12,7 +12,7 @@ namespace MediaShelf.App.ViewModels;
 /// </summary>
 public sealed partial class BackupProgressView(string title) : ObservableObject
 {
-    /// <summary>何をしているか（「完全バックアップ」「バックアップ先を揃える」「バックアップへ反映」）。</summary>
+    /// <summary>何をしているか（「完全バックアップ」「中身の照合」）。</summary>
     [ObservableProperty]
     public partial string Title { get; set; } = title;
 
@@ -56,13 +56,11 @@ public sealed partial class ShellViewModel
     private readonly Stopwatch _backupWatch = new();
 
     /// <summary>進み具合の欄を出す（比べている間は「…」だけ）。返す中止の合図は EndBackupProgress まで使える。</summary>
-    /// <summary>phase が null なら、まだ欄を出さない（反映: 何かするときだけ、最初の報告で出す）。</summary>
-    private CancellationToken BeginBackupProgress(string title, string? phase)
+    private CancellationToken BeginBackupProgress(string title, string phase)
     {
         _backupCancel?.Dispose();
         _backupCancel = new CancellationTokenSource();
-        if (phase is not null)
-            ShowBackupPanel(title, phase);
+        ShowBackupPanel(title, phase);
         return _backupCancel.Token;
     }
 
@@ -168,7 +166,7 @@ public sealed partial class ShellViewModel
         if (_backupCancel is null || BackupProgress is not { } view)
             return;
         view.IsCancelling = true;
-        view.Current = "中止しています…（いま写しているものを片付けています）";
+        view.Current = "中止しています…（いま扱っているものを片付けています）";
         _backupCancel.Cancel();
     }
 }

@@ -95,21 +95,6 @@ public sealed class RegisterFolderTests : IDisposable
     }
 
     [Fact]
-    public void RegisterFolder_MovesTheBackupOfTheInnerFolder()
-    {
-        var video = _library.AddRoot(Path.Combine(_top, "10_video")).Root!;
-        Directory.CreateDirectory(_temp.Combine("D", "写し"));
-        _volumes.Set("vol-d", _temp.Combine("D"));
-        Assert.Null(_library.SetBackupPair(video, _temp.Combine("D", "写し")));
-
-        var result = _library.RegisterFolder(_top, addToBuiltinMedia: true);
-
-        Assert.Null(result.Error); // v0.63.0: バックアップ先は、上の登録の中のフォルダーのバックアップ先として移す
-        var pair = Assert.Single(_library.GetBackupPairs());
-        Assert.Equal((result.Root!.Id, "10_video"), (pair.RootId, pair.SourcePath));
-    }
-
-    [Fact]
     public void SameMediaOverlap_IsMergedIntoTheUpperFolder() =>
         Assert.Equal([new MediaFolder("r", "10_video"), new MediaFolder("s", "")],
             ShellViewModel.NormalizeMediaFolders([new("r", "10_video"), new("r", @"10_video\架空"), new("s", ""), new("s", "x"), new("r", "10_VIDEO")]));
@@ -147,45 +132,6 @@ public sealed class RegisterFolderTests : IDisposable
         Assert.Equal([new MediaFolder(root.Root.Id, "")], _library.GetMediaDefinitions().Single(m => m.Id == BuiltinMedia.Audio).Folders);
         Assert.Empty(_library.GetMediaDefinitions().Single(m => m.Id == BuiltinMedia.Video).Folders); // ほかのメディアには入れない
         Assert.Contains(_library.ListWorks(), w => w.Title == "架空の音声");
-    });
-
-    /// <summary>v0.63.0: バックアップ先はメディアの「変える…」で対象フォルダーごとに選ぶ。まだ登録していないフォルダーでも、登録したあとの場所に付ける。</summary>
-    [Fact]
-    public void MediaDialog_ChoosesABackupPerTargetFolder() => UiThread.Run(async () =>
-    {
-        var backup = _temp.Combine("D", "音声の写し");
-        Directory.CreateDirectory(backup);
-        _volumes.Set("vol-d", _temp.Combine("D"));
-        var dialogs = new Dialogs { Folder = Path.Combine(_top, "40_voice") };
-        var shell = Shell(dialogs);
-        dialogs.OnEdit = (initial, options) =>
-        {
-            var picked = options!.PickFolder()!;
-            Assert.Equal(new MediaBackupInfo("写しなし", false), options.DescribeBackup!(picked));
-            dialogs.Folder = backup;
-            var path = options.PickBackupFolder!(picked);
-            return initial with { Folders = [picked], Backups = new Dictionary<MediaFolder, string?> { [picked] = path } };
-        };
-
-        await shell.EditMediaCommand.ExecuteAsync(shell.MediaRows.Single(r => r.Name == "音声"));
-
-        var root = Assert.Single(_library.GetRoots());
-        var pair = Assert.Single(_library.GetBackupPairs());
-        Assert.Equal((root.Root.Id, "", "音声の写し"), (pair.RootId, pair.SourcePath, pair.RelativePath));
-        Assert.Contains("バックアップ先を変えました", shell.StatusText);
-
-        // 次に開くと今のバックアップ先を出し、外せる
-        dialogs.OnEdit = (initial, options) =>
-        {
-            var folder = Assert.Single(initial.Folders!);
-            var info = options!.DescribeBackup!(folder);
-            Assert.True(info.Own);
-            Assert.Contains("音声の写し", info.Text);
-            return initial with { Backups = new Dictionary<MediaFolder, string?> { [folder] = null } };
-        };
-        await shell.EditMediaCommand.ExecuteAsync(shell.MediaRows.Single(r => r.Name == "音声"));
-        Assert.Empty(_library.GetBackupPairs());
-        Assert.True(Directory.Exists(backup)); // バックアップ先のフォルダーには触れない
     });
 
     /// <summary>2026-11-04 ユーザー指摘「メディアを足すが 8 個以上超えるとできない」。</summary>

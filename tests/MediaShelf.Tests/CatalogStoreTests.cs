@@ -268,7 +268,7 @@ public sealed class CatalogDatabaseTests : IDisposable
     {
         var database = new CatalogDatabase(_temp.Combine("library.db"));
         database.Migrate();
-        Assert.Equal(28, database.SchemaVersion);
+        Assert.Equal(29, database.SchemaVersion);
     }
 
     /// <summary>v0.81.0: v25 の DB（移動先プリセット・計画・タグの規則があった）を移すと、表と列が消える。</summary>

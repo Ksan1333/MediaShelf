@@ -14,7 +14,7 @@ namespace MediaShelf.App.Diagnostics;
 /// [--favorites（お気に入りだけ表示）] [--tag タグ名（そのタグを含む作品に絞り込む）]
 /// [--open タイトルの一部（その作品をアプリ内のビューアで開いた画面）] [--open-next N（開いてから N 回ページを送る）] [--contents ファイル名の一部（--open の作品の中身の画面で、そのファイルを選ぶ）] [--play（--open の音声の作品をメニューの「続きから再生」で再生する）] [--preview（受信箱の「大きく表示」）] [--one-by-one（一括命名の「1 件ずつ確認」）]
 /// [--translate（--demo に架空の外国語の題を足し、翻訳辞書・覚えた AI の訳・一括命名の「訳す」を入れた状態。設定には書き間違いの警告の見本も出す）]
-/// [--settings-tab メディア|受信箱|表示|タグ|バックアップと削除|その他（--page 設定 の節までスクロール。v0.65.0 はタブ、v1.0.2 から 1 ページ）]
+/// [--settings-tab メディア|受信箱|表示|タグ|削除|その他（--page 設定 の節までスクロール。v0.65.0 はタブ、v1.0.2 から 1 ページ）]
 /// [--destination-search 言葉（--page 受信箱 の「入れる先を探す」に入れた状態。v0.81.0）]
 /// [--history（--demo の「夜明けの記録」の名前を一度変えて選んだ状態。名前の履歴は DB にだけ残る）]
 /// [--tabs（画面のタブを 3 つにした状態。2 つ目・3 つ目は「動画」「受信箱」。v0.71.0）]
@@ -72,13 +72,13 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
     /// <summary>--page の一覧を、この拡張子だけに絞り込んだ状態で描く（v0.56.0。拡張子の絞り込み）。</summary>
     public string? Extension { get; init; }
 
-    /// <summary>--page 設定 で開く設定のタブ（v0.65.0。メディア・受信箱・バックアップと削除・表示・タグ・その他）。</summary>
+    /// <summary>--page 設定 で開く設定のタブ（v0.65.0。メディア・受信箱・削除・表示・タグ・その他）。</summary>
     public string? SettingsTab { get; init; }
 
     /// <summary>--destination-search: 受信箱の「入れる先を探す」に言葉を入れた状態で描く（v0.81.0）。</summary>
     public string? DestinationSearch { get; init; }
 
-    public static readonly IReadOnlyList<string> Dialogs = ["rename", "rename-error", "delete", "tags", "tag-merge", "tag-rename-error", "game-exe", "zip-extract", "practice", "practice-done", "practice-structure", "practice-keep", "plan-practice", "plan-practice-stopped", "plan-practice-done", "open-practice", "open-practice-video", "open-practice-audio", "open-practice-manga", "open-practice-game", "open-practice-done", "grouping-practice", "grouping-practice-top", "grouping-practice-menu", "grouping-practice-cards", "backup-sync", "mirror", "backup-progress", "media", "media-builtin", "media-folders", "media-grouping", "media-video", "naming-advanced", "activities", "ai-prompt"];
+    public static readonly IReadOnlyList<string> Dialogs = ["rename", "rename-error", "delete", "tags", "tag-merge", "tag-rename-error", "game-exe", "zip-extract", "practice", "practice-done", "practice-structure", "practice-keep", "plan-practice", "plan-practice-stopped", "plan-practice-done", "open-practice", "open-practice-video", "open-practice-audio", "open-practice-manga", "open-practice-game", "open-practice-done", "grouping-practice", "grouping-practice-top", "grouping-practice-menu", "grouping-practice-cards", "mirror", "backup-progress", "media", "media-builtin", "media-folders", "media-grouping", "media-video", "naming-advanced", "activities", "ai-prompt"];
 
     /// <summary>引数を解釈する。スナップショット指定がなければ options を null にして true を返す。</summary>
     public static bool TryParse(IReadOnlyList<string> args, out SnapshotOptions? options, out string? error)

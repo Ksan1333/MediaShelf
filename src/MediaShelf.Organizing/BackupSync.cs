@@ -8,12 +8,7 @@ public sealed record BackupSyncCopy(string Path, bool IsDirectory, int Files, lo
 /// <summary>バックアップ先にだけあるもの（元では消した・移したもの）。</summary>
 public sealed record BackupSyncExtra(string Path, bool IsDirectory, int Files);
 
-/// <summary>
-/// バックアップ先をバックアップ元と同じ構成にする計画（v0.75.0。2026-11-05 ユーザー決定）。
-/// - 足りないもの: コピー＋照合で写す（上書きしない）。
-/// - バックアップ先にだけあるもの: 削除予定にする（期限が来たらごみ箱へ。すぐには消さない）。
-/// - 同じ場所に同じ名前があるのに大きさ・更新日時が違うもの: 写さずに知らせる。
-/// </summary>
+/// <summary>バックアップ先をバックアップ元と同じにする計画。Different は同じ場所に同じ名前があるのに大きさ・更新日時が違うもの。</summary>
 public sealed record BackupSyncPlan(
     IReadOnlyList<BackupSyncCopy> Copies,
     IReadOnlyList<BackupSyncExtra> Extras,
@@ -36,26 +31,22 @@ public static class BackupSync
     /// <summary>更新日時の差をこの秒数までは同じとみなす（FAT・exFAT は 2 秒単位）。</summary>
     private static readonly TimeSpan TimeTolerance = TimeSpan.FromSeconds(2);
 
+    /// <summary>大きさと更新日時で同じと見てよいか（中身は読まない。中身まで確かめるのは ContentVerifier）。</summary>
+    public static bool LooksSame((long Length, DateTime WrittenUtc) a, (long Length, DateTime WrittenUtc) b) =>
+        a.Length == b.Length && (a.WrittenUtc - b.WrittenUtc).Duration() <= TimeTolerance;
+
     /// <summary>
-    /// 比べる。excluded はバックアップ元のフォルダーからの相対パスで、比べないフォルダー（中に別のバックアップ先を持つフォルダー）。
+    /// 比べる。sameFiles を渡すと、同じと見たファイル（相対パスと大きさ）をそこへ足す（中身の照合で読む分）。
     /// システムのファイル・フォルダー（ごみ箱・desktop.ini など）、リンク（ジャンクション）、途中のコピー（.mediashelf-partial）はどちら側も扱わない。
     /// </summary>
-    public static BackupSyncPlan Plan(string sourceFolder, string backupFolder, IReadOnlyCollection<string> excluded,
-        CancellationToken cancellationToken = default)
+    public static BackupSyncPlan Plan(string sourceFolder, string backupFolder, CancellationToken cancellationToken = default,
+        ICollection<(string Path, long Bytes)>? sameFiles = null)
     {
-        var excludedKeys = excluded.Select(Key).Where(k => k.Length > 0).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var copies = new List<BackupSyncCopy>();
         var extras = new List<BackupSyncExtra>();
         var different = new List<string>();
         var unreadable = new List<string>();
         var same = 0;
-
-        bool IsExcluded(string relative) => excludedKeys.Contains(Key(relative));
-        bool HasExcludedInside(string relative)
-        {
-            var prefix = Key(relative) + "\\";
-            return excludedKeys.Any(k => k.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
-        }
 
         void Compare(string relative)
         {
@@ -70,7 +61,7 @@ public static class BackupSync
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 unreadable.Add(relative.Length == 0 ? "（バックアップ元のフォルダー）" : relative);
-                return; // 読めないフォルダーは、バックアップ先の側も消す予定にしない
+                return; // 読めないフォルダーは、バックアップ先の側も消す対象にしない
             }
             try
             {
@@ -85,15 +76,13 @@ public static class BackupSync
             foreach (var (name, entry) in sourceEntries.OrderBy(e => e.Key, StringComparer.OrdinalIgnoreCase))
             {
                 var path = Join(relative, name);
-                if (IsExcluded(path))
-                    continue;
                 backupEntries.TryGetValue(name, out var existing);
                 if (entry is DirectoryInfo directory)
                 {
                     if (existing is FileInfo)
                         different.Add(path + "\\");
-                    else if (existing is DirectoryInfo || HasExcludedInside(path))
-                        Compare(path); // 中に比べないフォルダーがあるときは、まるごとは写さずに中へ
+                    else if (existing is DirectoryInfo)
+                        Compare(path);
                     else if (Measure(directory, cancellationToken) is { } size)
                         copies.Add(new BackupSyncCopy(path, true, size.Files, size.Bytes));
                     else
@@ -103,9 +92,11 @@ public static class BackupSync
                 {
                     if (existing is null)
                         copies.Add(new BackupSyncCopy(path, false, 1, file.Length));
-                    else if (existing is FileInfo copy && copy.Length == file.Length
-                             && (copy.LastWriteTimeUtc - file.LastWriteTimeUtc).Duration() <= TimeTolerance)
+                    else if (existing is FileInfo copy && LooksSame((copy.Length, copy.LastWriteTimeUtc), (file.Length, file.LastWriteTimeUtc)))
+                    {
                         same++;
+                        sameFiles?.Add((path, file.Length));
+                    }
                     else
                         different.Add(path);
                 }
@@ -114,7 +105,7 @@ public static class BackupSync
             foreach (var (name, entry) in backupEntries.OrderBy(e => e.Key, StringComparer.OrdinalIgnoreCase))
             {
                 var path = Join(relative, name);
-                if (sourceEntries.ContainsKey(name) || IsExcluded(path) || HasExcludedInside(path))
+                if (sourceEntries.ContainsKey(name))
                     continue;
                 extras.Add(entry is DirectoryInfo directory
                     ? new BackupSyncExtra(path, true, Measure(directory, cancellationToken)?.Files ?? 0)
@@ -175,8 +166,6 @@ public static class BackupSync
             return null;
         }
     }
-
-    private static string Key(string path) => path.Replace('/', '\\').Trim('\\');
 
     private static string Join(string relative, string name) => relative.Length == 0 ? name : relative + "\\" + name;
 

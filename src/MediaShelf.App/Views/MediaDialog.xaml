@@ -194,20 +194,6 @@
                                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8B7;" VerticalAlignment="Center" Margin="0,0,8,0" />
                                         <TextBlock Text="{Binding Text}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                                     </DockPanel>
-                                    <!-- v0.63.0: バックアップ先（バックアップ）は対象フォルダーごと -->
-                                    <DockPanel Margin="22,2,0,0" Visibility="{Binding CanBackup, Converter={StaticResource BoolToVisibility}}">
-                                        <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="写しを外す" Click="OnRemoveBackup" Tag="{Binding Folder}"
-                                                Margin="6,0,0,0" ToolTip="バックアップ先の登録だけを外す（バックアップ先のファイルには触れない）"
-                                                Visibility="{Binding HasOwnBackup, Converter={StaticResource BoolToVisibility}}" />
-                                        <!-- v0.75.0: 決めたあとにバックアップ先を元と同じ構成にする -->
-                                        <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="{Binding SyncText}" Click="OnSyncBackup" Tag="{Binding Folder}"
-                                                Margin="6,0,0,0" ToolTip="決めたあとで、バックアップ先を元と同じ構成にする（足りないものを写し、バックアップ先にだけあるものは削除予定。中身を確かめてから）"
-                                                Visibility="{Binding HasOwnBackup, Converter={StaticResource BoolToVisibility}}" />
-                                        <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="バックアップ先…" Click="OnPickBackup" Tag="{Binding Folder}"
-                                                ToolTip="同じ構成で写しを置くフォルダー（別のドライブなど）を選ぶ" />
-                                        <TextBlock Text="{Binding BackupText}" FontSize="12" Foreground="{StaticResource SubtleTextBrush}" VerticalAlignment="Center"
-                                                   TextTrimming="CharacterEllipsis" ToolTip="{Binding BackupText}" />
-                                    </DockPanel>
                                 </StackPanel>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>

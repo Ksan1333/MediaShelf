@@ -209,7 +209,7 @@ public partial class ShellViewModel
     /// </summary>
     private MediaEditOptions MediaEditOptionsFor(MediaDefinition? media)
     {
-        return new(media is not { IsBuiltin: true }, PickMediaFolder, DescribeMediaFolder, BackupDescriber(), PickBackupFolder);
+        return new(media is not { IsBuiltin: true }, PickMediaFolder, DescribeMediaFolder);
     }
 
     /// <summary>
@@ -269,10 +269,9 @@ public partial class ShellViewModel
     {
         // v0.62.0: 登録の外のフォルダーを登録し、まとめ直した登録・同じメディアの重なりを直す
         var newRoots = new List<RegisterFolderResult>();
-        var mapping = new Dictionary<MediaFolder, MediaFolder>();
         if (request.Folders is { } requested)
         {
-            if (await ResolveMediaFoldersAsync(requested, newRoots, mapping) is not { } resolved)
+            if (await ResolveMediaFoldersAsync(requested, newRoots) is not { } resolved)
                 return false;
             request = request with { Folders = resolved };
             if (newRoots.Count > 0 || requested.Any(IsPendingFolder))
@@ -292,34 +291,11 @@ public partial class ShellViewModel
                 await ReloadAsync();
             return false;
         }
-        // v0.63.0: 変えたバックアップ先（対象フォルダーごと）を登録する・外す
-        if (request.Backups is { Count: > 0 } backups)
-        {
-            var saveMessage = StatusText;
-            var errors = await ApplyMediaBackupsAsync(backups.ToDictionary(b => mapping.GetValueOrDefault(b.Key, b.Key), b => b.Value));
-            StatusText = errors.Count > 0
-                ? $"{saveMessage}。{string.Join("。", errors)}"
-                : $"{saveMessage}。バックアップ先を変えました（これからの移動・名前の変更・削除・新しいファイルをバックアップ先にも反映します）";
-            if (IsSettingsPage)
-                await LoadBackupsAsync();
-        }
         if (newRoots.Count > 0)
         {
             var message = StatusText;
             await ScanRootsAsync(newRoots.Select(r => r.Root!.Id));
             StatusText = $"{message}。足したフォルダーを走査しました";
-        }
-        // v0.75.0: 「揃える」を押したバックアップ先を、元と同じ構成にする（確認の画面を出す）
-        if (request.SyncBackups is { Count: > 0 } syncs)
-        {
-            var pairs = _library.GetBackupPairs();
-            var chosen = syncs.Select(s => mapping.GetValueOrDefault(s, s))
-                .Select(f => pairs.FirstOrDefault(p => p.RootId == f.RootId
-                    && Data.CatalogStore.PathKey(p.SourcePath) == Data.CatalogStore.PathKey(f.RelativePath)))
-                .OfType<BackupPair>()
-                .Distinct()
-                .ToList();
-            await SyncBackupsAsync(chosen);
         }
         await OfferRemoveUnusedRootsAsync(before);
         return true;
@@ -412,7 +388,7 @@ public partial class ShellViewModel
         if (writes.Count > 0)
         {
             StatusText = message;
-            await ScanWithFormatsAsync(formatsBefore);
+            await ScanAllCommand.ExecuteAsync(null);
             StatusText = $"{message}。まとめ方を変えたので走査して反映しました";
         }
         else if (await RescanIfFormatsChangedAsync(formatsBefore))
@@ -434,22 +410,8 @@ public partial class ShellViewModel
     {
         if (ScanFormats.From(_media).SameAs(before))
             return false;
-        await ScanWithFormatsAsync(before);
+        await ScanAllCommand.ExecuteAsync(null);
         return true;
-    }
-
-    /// <summary>走査する。新しく作品にする形式のファイルは、前からあったものなのでバックアップへ写す予定に積まない。</summary>
-    private async Task ScanWithFormatsAsync(ScanFormats before)
-    {
-        _library.NewlyShownExtensions = ScanFormats.From(_media).AddedSince(before);
-        try
-        {
-            await ScanAllCommand.ExecuteAsync(null);
-        }
-        finally
-        {
-            _library.NewlyShownExtensions = new HashSet<string>();
-        }
     }
 
     /// <summary>ほかのメディアも、このフォルダーに同じまとめ方を付けているか。</summary>

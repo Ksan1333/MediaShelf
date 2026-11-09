@@ -128,7 +128,7 @@ public partial class ShellView
         "受信箱" => SettingsSectionInbox,
         "表示" => SettingsSectionView,
         "タグ" => SettingsSectionTag,
-        "バックアップと削除" => SettingsSectionBackup,
+        "削除" => SettingsSectionDelete,
         "その他" => SettingsSectionOther,
         _ => null,
     };

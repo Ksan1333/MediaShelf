@@ -100,25 +100,17 @@ public sealed partial class ShellViewModel
                 _destinationIndex = null; // 作ったフォルダーを探せるように読み直す
             RememberDestination(destination.RootId, path);
         }
-        // v1.1.0: 移した元（の親フォルダー）と入れた先のバックアップ先を揃える
-        var destinationPath = newFolder is null ? destination.RelativePath
-            : destination.RelativePath.Length == 0 ? newFolder : destination.RelativePath + "\\" + newFolder;
-        var places = moved.Select(m => (m.Work.RootId, ParentOf(m.Work.SourcePath)))
-            .Append((destination.RootId, destinationPath))
-            .ToList();
-        await AfterMovesAsync(nextIndex, moved.Count > 0 ? places : [], afterReload, [.. moved.Select(m => m.Work)], failed.Count > 0);
+        await AfterMovesAsync(nextIndex, afterReload, [.. moved.Select(m => m.Work)], failed.Count > 0);
     }
 
-    /// <summary>移したあと: 一覧を直して次を選ぶ → afterReload（ビューアを開き直す。v1.4.1: バックアップ先を揃えるのを待たない）→ バックアップ先を揃える。</summary>
-    private async Task AfterMovesAsync(int nextIndex, IReadOnlyList<(string RootId, string Path)> places, Func<Task>? afterReload,
-        IReadOnlyList<WorkSummary> moved, bool anyFailed)
+    /// <summary>移したあと: 一覧を直して次を選ぶ → afterReload（ビューアを開き直す）。</summary>
+    private async Task AfterMovesAsync(int nextIndex, Func<Task>? afterReload, IReadOnlyList<WorkSummary> moved, bool anyFailed)
     {
         await RefreshMovedWorksAsync(moved, anyFailed);
         SelectNextInInbox(nextIndex);
         if (afterReload is not null)
             await afterReload();
         await LoadInterruptedAsync();
-        await AfterOrganizeBackupAsync(places);
     }
 
     /// <summary>

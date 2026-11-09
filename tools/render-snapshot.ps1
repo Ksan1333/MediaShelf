@@ -15,7 +15,7 @@
 # -Dialog game-exe: ゲームの「起動の設定…」の画面（v0.37.0）
 # -Dialog zip-extract: ZIP のゲームの「展開する…」の確認画面（v0.38.0。ファイルは変えない）
 # -Dialog media: 設定の「メディア」の「変える…」の画面（v0.54.0）。-Dialog media-builtin: 基本メディア「画像」の「変える…」（v0.55.1）。-Dialog media-folders|media-grouping|media-video: その画面のフォルダー・作品のまとめ方・名前の形のタブ（v0.64.0。表示のタブは v0.65.0 でなくした）。-Dialog activities: 走査と AI のタグが同時に進んでいる状態欄（v0.54.0）
-# -Page 設定 -SettingsTab メディア|受信箱|表示|タグ|バックアップと削除|その他: 設定のその節までスクロールした状態（v0.65.0 はタブ。v1.0.2 から 1 ページ）
+# -Page 設定 -SettingsTab メディア|受信箱|表示|タグ|削除|その他: 設定のその節までスクロールした状態（v0.65.0 はタブ。v1.0.2 から 1 ページ）
 # -Page 受信箱 -DestinationSearch 言葉: 受信箱の「入れる先を探す」に言葉を入れた状態（v0.81.0）
 # -Page 受信箱 -Preview: 受信箱の「大きく表示」（選んだ作品を右に大きく出す）
 # -Page 一括命名 -OneByOne: 一括命名の「1 件ずつ確認」
@@ -37,7 +37,7 @@ param(
     [switch] $List,
     [string] $Page,
     [string] $Folder,
-    [ValidateSet('rename', 'rename-error', 'delete', 'tags', 'tag-merge', 'tag-rename-error', 'game-exe', 'zip-extract', 'practice', 'practice-done', 'practice-structure', 'practice-keep', 'plan-practice', 'plan-practice-stopped', 'plan-practice-done', 'open-practice', 'open-practice-video', 'open-practice-audio', 'open-practice-manga', 'open-practice-game', 'open-practice-done', 'grouping-practice', 'grouping-practice-top', 'grouping-practice-menu', 'grouping-practice-cards', 'backup-sync', 'mirror', 'backup-progress', 'media', 'media-builtin', 'media-folders', 'media-grouping', 'media-video', 'activities', 'ai-prompt')] [string] $Dialog,
+    [ValidateSet('rename', 'rename-error', 'delete', 'tags', 'tag-merge', 'tag-rename-error', 'game-exe', 'zip-extract', 'practice', 'practice-done', 'practice-structure', 'practice-keep', 'plan-practice', 'plan-practice-stopped', 'plan-practice-done', 'open-practice', 'open-practice-video', 'open-practice-audio', 'open-practice-manga', 'open-practice-game', 'open-practice-done', 'grouping-practice', 'grouping-practice-top', 'grouping-practice-menu', 'grouping-practice-cards', 'mirror', 'backup-progress', 'media', 'media-builtin', 'media-folders', 'media-grouping', 'media-video', 'activities', 'ai-prompt')] [string] $Dialog,
     [ValidateSet('name', 'date', 'added', 'modified', 'size', 'kind')] [string] $Sort = 'name',
     [switch] $Descending,
     [switch] $Favorites,
@@ -56,7 +56,7 @@ param(
     [switch] $Translate,
     [string] $Hover,
     [string] $Ext,
-    [ValidateSet('', 'メディア', '受信箱', 'バックアップと削除', '表示', 'タグ', 'その他')] [string] $SettingsTab = '',
+    [ValidateSet('', 'メディア', '受信箱', '削除', '表示', 'タグ', 'その他')] [string] $SettingsTab = '',
     [string] $DestinationSearch = ''
 )
 $ErrorActionPreference = 'Stop'

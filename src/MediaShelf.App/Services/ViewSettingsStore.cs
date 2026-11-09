@@ -65,8 +65,6 @@ public sealed record ViewSettings(
     int GroupingVersion = ViewSettings.CurrentGroupingVersion,
     bool InboxPreview = false,
     bool AllowPermanentDelete = false,
-    int BackupDeleteAfterDays = 7,
-    bool BackupPermanentDelete = false,
     Dictionary<string, string>? NamingTemplates = null,
     bool ClickToPreview = false,
     List<CustomNamingRule>? CustomNamingRules = null,

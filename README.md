@@ -36,7 +36,7 @@ dotnet test  MediaShelf.slnx -c Release
 | `MediaShelf.Playback` | 動画・音声（libmpv） |
 | `MediaShelf.Reading` | ZIP/PDF/画像 |
 | `MediaShelf.Games` | ゲーム起動 |
-| `MediaShelf.Organizing` | 整理計画・ジャーナル・バックアップ連動 |
+| `MediaShelf.Organizing` | 整理計画・ジャーナル・完全バックアップの比較と中身の照合 |
 | `MediaShelf.Platform` | Windows API アダプター |
 | `MediaShelf.App` | WPF |
 | `MediaShelf.Tests` | xUnit |

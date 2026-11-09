@@ -92,9 +92,6 @@ public sealed class CatalogStore(CatalogDatabase database)
             DELETE FROM scan_runs WHERE root_id = $root;
             DELETE FROM folder_settings WHERE root_id = $root;
             DELETE FROM excluded_works WHERE root_id = $root;
-            DELETE FROM backup_pairs WHERE root_id = $root;
-            DELETE FROM backup_queue WHERE from_root = $root OR to_root = $root;
-            DELETE FROM pending_backup_deletions WHERE root_id = $root;
             DELETE FROM media_folders WHERE root_id = $root;
             DELETE FROM library_roots WHERE id = $root;
             """))
@@ -103,15 +100,6 @@ public sealed class CatalogStore(CatalogDatabase database)
             command.ExecuteNonQuery();
         }
         transaction.Commit();
-    }
-
-    /// <summary>バックアップ先の組があるか（v0.62.0。組のある登録はまとめ直さない）。</summary>
-    public bool HasBackupPair(string rootId)
-    {
-        using var connection = database.Open();
-        using var command = Command(connection, null, "SELECT COUNT(*) FROM backup_pairs WHERE root_id = $root;");
-        command.Parameters.AddWithValue("$root", rootId);
-        return Convert.ToInt32(command.ExecuteScalar()) > 0;
     }
 
     /// <summary>
@@ -131,7 +119,6 @@ public sealed class CatalogStore(CatalogDatabase database)
         [
             ("works", "source_path", true), ("assets", "relative_path", true), ("folder_settings", "relative_path", true),
             ("excluded_works", "source_path", true), ("media_folders", "relative_path", false),
-            ("pending_backup_deletions", "relative_path", false),
         ];
         foreach (var (table, column, hasKey) in tables)
         {
@@ -155,52 +142,6 @@ public sealed class CatalogStore(CatalogDatabase database)
                 update.Parameters.AddWithValue("$row", rowId);
                 if (hasKey)
                     update.Parameters.AddWithValue("$key", PathKey(joined));
-                update.ExecuteNonQuery();
-            }
-        }
-        // v0.63.0: バックアップ先（バックアップ元のフォルダーごと）と、待っている反映も移す
-        var pairs = new List<(long RowId, string Source)>();
-        using (var read = Command(connection, transaction, "SELECT rowid, source_path FROM backup_pairs WHERE root_id = $root;"))
-        {
-            read.Parameters.AddWithValue("$root", childId);
-            using var reader = read.ExecuteReader();
-            while (reader.Read())
-                pairs.Add((reader.GetInt64(0), reader.GetString(1)));
-        }
-        using (var update = Command(connection, transaction,
-            "UPDATE backup_pairs SET root_id = $parent, source_path = $path, source_key = $key WHERE rowid = $row;"))
-        {
-            foreach (var (rowId, source) in pairs)
-            {
-                var joined = Join(source);
-                update.Parameters.Clear();
-                update.Parameters.AddWithValue("$parent", parentId);
-                update.Parameters.AddWithValue("$path", joined);
-                update.Parameters.AddWithValue("$key", PathKey(joined));
-                update.Parameters.AddWithValue("$row", rowId);
-                update.ExecuteNonQuery();
-            }
-        }
-        var queued = new List<(string Id, string FromRoot, string FromPath, string ToRoot, string ToPath)>();
-        using (var read = Command(connection, transaction,
-            "SELECT id, from_root, from_path, to_root, to_path FROM backup_queue WHERE from_root = $root OR to_root = $root;"))
-        {
-            read.Parameters.AddWithValue("$root", childId);
-            using var reader = read.ExecuteReader();
-            while (reader.Read())
-                queued.Add((reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetString(4)));
-        }
-        using (var update = Command(connection, transaction,
-            "UPDATE backup_queue SET from_root = $fromRoot, from_path = $fromPath, to_root = $toRoot, to_path = $toPath WHERE id = $id;"))
-        {
-            foreach (var task in queued)
-            {
-                update.Parameters.Clear();
-                update.Parameters.AddWithValue("$id", task.Id);
-                update.Parameters.AddWithValue("$fromRoot", task.FromRoot == childId ? parentId : task.FromRoot);
-                update.Parameters.AddWithValue("$fromPath", task.FromRoot == childId ? Join(task.FromPath) : task.FromPath);
-                update.Parameters.AddWithValue("$toRoot", task.ToRoot == childId ? parentId : task.ToRoot);
-                update.Parameters.AddWithValue("$toPath", task.ToRoot == childId ? Join(task.ToPath) : task.ToPath);
                 update.ExecuteNonQuery();
             }
         }
@@ -1753,185 +1694,107 @@ public sealed class CatalogStore(CatalogDatabase database)
         command.ExecuteNonQuery();
     }
 
-    // ---- バックアップ連動（§5.12。P4-2） ----
-
-    /// <summary>ルートで今までに見つけたファイル（作品の中身。見つからなくなったものも含む）のパスのキー（v0.50.0: 走査で新しく入ったファイルを知るため）。</summary>
-    public HashSet<string> GetAssetPathKeys(string rootId)
-    {
-        using var connection = database.Open();
-        using var command = Command(connection, null, "SELECT path_key FROM assets WHERE root_id = $root;");
-        command.Parameters.AddWithValue("$root", rootId);
-        var keys = new HashSet<string>(StringComparer.Ordinal);
-        using var reader = command.ExecuteReader();
-        while (reader.Read())
-            keys.Add(reader.GetString(0));
-        return keys;
-    }
-
-    /// <summary>バックアップ先を登録・変更する（v0.63.0: 登録の中のバックアップ元のフォルダー sourcePath ごと。"" は登録の全体）。</summary>
-    public void SetBackupPair(string rootId, VolumeInfo volume, string relativePath, string sourcePath = "")
-    {
-        sourcePath = sourcePath.Replace('/', '\\').Trim('\\');
-        using var connection = database.Open();
-        using var transaction = connection.BeginTransaction();
-        var volumeId = UpsertVolume(connection, transaction, volume);
-        using var command = Command(connection, transaction, """
-            INSERT INTO backup_pairs (root_id, source_path, source_key, volume_id, relative_path, created_at)
-            VALUES ($root, $source, $key, $volume, $relative, $now)
-            ON CONFLICT (root_id, source_key) DO UPDATE SET
-                last_run_at = CASE WHEN volume_id = excluded.volume_id AND relative_path = excluded.relative_path THEN last_run_at END,
-                last_run_state = CASE WHEN volume_id = excluded.volume_id AND relative_path = excluded.relative_path THEN last_run_state END,
-                volume_id = excluded.volume_id, relative_path = excluded.relative_path,
-                source_path = excluded.source_path;
-            """); // バックアップ先を変えたら、前の先への実行の記録は引き継がない
-        command.Parameters.AddWithValue("$root", rootId);
-        command.Parameters.AddWithValue("$source", sourcePath);
-        command.Parameters.AddWithValue("$key", PathKey(sourcePath));
-        command.Parameters.AddWithValue("$volume", volumeId);
-        command.Parameters.AddWithValue("$relative", relativePath);
-        command.Parameters.AddWithValue("$now", Utc(DateTime.UtcNow));
-        command.ExecuteNonQuery();
-        transaction.Commit();
-    }
-
-    /// <summary>
-    /// バックアップ先の登録を外す（バックアップ先のファイルには触れない）。v0.63.0: バックアップ元のフォルダーごと。その下で、ほかのバックアップ先に
-    /// 当たらなくなる待っている反映を取り消し、削除予定も取り消す。
-    /// </summary>
-    public void RemoveBackupPair(string rootId, string sourcePath = "")
-    {
-        var sourceKey = PathKey(sourcePath);
-        if (!GetBackupPairs().Any(p => p.RootId == rootId && PathKey(p.SourcePath) == sourceKey))
-            return; // バックアップ先がなければ何も取り消さない（上のバックアップ先の反映は残す）
-        var others = GetBackupPairs().Where(p => p.RootId == rootId && PathKey(p.SourcePath) != sourceKey).Select(p => PathKey(p.SourcePath)).ToList();
-        bool Lost(string path)
-        {
-            var key = PathKey(path);
-            bool Under(string prefix) => prefix.Length == 0 || key == prefix || key.StartsWith(prefix + "\\", StringComparison.Ordinal);
-            // このバックアップ先に当たっていて（ほかに、もっと長く当たるバックアップ先がない）
-            return Under(sourceKey) && !others.Any(o => o.Length > sourceKey.Length && Under(o));
-        }
-        using var connection = database.Open();
-        using var transaction = connection.BeginTransaction();
-        var tasks = new List<string>();
-        using (var read = Command(connection, transaction, "SELECT id, from_root, from_path, to_root, to_path FROM backup_queue WHERE from_root = $root OR to_root = $root;"))
-        {
-            read.Parameters.AddWithValue("$root", rootId);
-            using var reader = read.ExecuteReader();
-            while (reader.Read())
-            {
-                if ((reader.GetString(1) == rootId && Lost(reader.GetString(2))) || (reader.GetString(3) == rootId && Lost(reader.GetString(4))))
-                    tasks.Add(reader.GetString(0));
-            }
-        }
-        var deletions = new List<string>();
-        using (var read = Command(connection, transaction,
-            "SELECT id, relative_path FROM pending_backup_deletions WHERE root_id = $root AND state IN ('pending', 'failed');"))
-        {
-            read.Parameters.AddWithValue("$root", rootId);
-            using var reader = read.ExecuteReader();
-            while (reader.Read())
-            {
-                if (Lost(reader.GetString(1)))
-                    deletions.Add(reader.GetString(0));
-            }
-        }
-        using (var command = Command(connection, transaction, "DELETE FROM backup_pairs WHERE root_id = $root AND source_key = $key;"))
-        {
-            command.Parameters.AddWithValue("$root", rootId);
-            command.Parameters.AddWithValue("$key", sourceKey);
-            command.ExecuteNonQuery();
-        }
-        using (var command = Command(connection, transaction, "DELETE FROM backup_queue WHERE id = $id;"))
-        {
-            var id = command.Parameters.Add("$id", SqliteType.Text);
-            foreach (var task in tasks)
-            {
-                id.Value = task;
-                command.ExecuteNonQuery();
-            }
-        }
-        using (var command = Command(connection, transaction, "UPDATE pending_backup_deletions SET state = 'cancelled', finished_at = $now WHERE id = $id;"))
-        {
-            command.Parameters.AddWithValue("$now", Utc(DateTime.UtcNow));
-            var id = command.Parameters.Add("$id", SqliteType.Text);
-            foreach (var deletion in deletions)
-            {
-                id.Value = deletion;
-                command.ExecuteNonQuery();
-            }
-        }
-        transaction.Commit();
-    }
-
-    public IReadOnlyList<BackupPair> GetBackupPairs()
-    {
-        using var connection = database.Open();
-        using var command = Command(connection, null, """
-            SELECT b.root_id, v.volume_guid, b.relative_path, v.last_mount, b.source_path
-            FROM backup_pairs b JOIN volumes v ON v.id = b.volume_id ORDER BY b.created_at;
-            """);
-        using var reader = command.ExecuteReader();
-        var pairs = new List<BackupPair>();
-        while (reader.Read())
-            pairs.Add(new BackupPair(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.IsDBNull(3) ? null : reader.GetString(3),
-                reader.GetString(4)));
-        return pairs;
-    }
-
-    /// <summary>自動のバックアップ（揃える）を実行した記録を残す。</summary>
-    public void RecordBackupRun(string rootId, string sourcePath, string state, DateTime atUtc)
-    {
-        using var connection = database.Open();
-        using var command = Command(connection, null,
-            "UPDATE backup_pairs SET last_run_at = $at, last_run_state = $state WHERE root_id = $root AND source_key = $key;");
-        command.Parameters.AddWithValue("$at", Utc(atUtc));
-        command.Parameters.AddWithValue("$state", state);
-        command.Parameters.AddWithValue("$root", rootId);
-        command.Parameters.AddWithValue("$key", PathKey(sourcePath));
-        command.ExecuteNonQuery();
-    }
-
-    /// <summary>
-    /// 待っている作業（移した・名前を変えた・新しいファイル）を 1 件行ったことを残す。
-    /// 前の実行が中止・一部失敗のときは書き換えない（1 件済んだだけで、残りが済んだとは言えないので、次に揃えるまで残す）。
-    /// </summary>
-    public void RecordBackupWork(string rootId, string sourcePath, DateTime atUtc)
-    {
-        using var connection = database.Open();
-        using var command = Command(connection, null, """
-            UPDATE backup_pairs SET last_run_at = $at, last_run_state = $done
-            WHERE root_id = $root AND source_key = $key AND (last_run_state IS NULL OR last_run_state = $done);
-            """);
-        command.Parameters.AddWithValue("$at", Utc(atUtc));
-        command.Parameters.AddWithValue("$done", BackupRun.Done);
-        command.Parameters.AddWithValue("$root", rootId);
-        command.Parameters.AddWithValue("$key", PathKey(sourcePath));
-        command.ExecuteNonQuery();
-    }
-
-    /// <summary>自動のバックアップの最後の実行（キーは登録と PathKey。実行の記録がないものは入らない）。</summary>
-    public IReadOnlyDictionary<(string RootId, string SourceKey), BackupRun> GetBackupRuns()
-    {
-        using var connection = database.Open();
-        using var command = Command(connection, null,
-            "SELECT root_id, source_key, last_run_at, last_run_state FROM backup_pairs WHERE last_run_at IS NOT NULL AND last_run_state IS NOT NULL;");
-        using var reader = command.ExecuteReader();
-        var runs = new Dictionary<(string, string), BackupRun>();
-        while (reader.Read())
-            runs[(reader.GetString(0), reader.GetString(1))] = new BackupRun(ParseUtc(reader.GetString(2)), reader.GetString(3));
-        return runs;
-    }
-
     /// <summary>完全バックアップを実行した記録を残す。</summary>
-    public void RecordMirrorRun(string id, string state, DateTime atUtc)
+    public void RecordMirrorRun(string id, string state, DateTime atUtc, string? detail = null)
     {
         using var connection = database.Open();
-        using var command = Command(connection, null, "UPDATE mirror_pairs SET last_run_at = $at, last_run_state = $state WHERE id = $id;");
+        using var command = Command(connection, null, "UPDATE mirror_pairs SET last_run_at = $at, last_run_state = $state, last_run_detail = $detail WHERE id = $id;");
         command.Parameters.AddWithValue("$at", Utc(atUtc));
         command.Parameters.AddWithValue("$state", state);
+        command.Parameters.AddWithValue("$detail", (object?)detail ?? DBNull.Value);
         command.Parameters.AddWithValue("$id", id);
         command.ExecuteNonQuery();
+    }
+
+    // ---- 中身の照合（2026-11-10 ユーザー希望「壊れたファイルに気づかないは直してください」） ----
+
+    /// <summary>最初から照合する: 前の結果を消し、途中の印を付ける。</summary>
+    public void BeginMirrorVerify(string id)
+    {
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction();
+        using var command = Command(connection, transaction, """
+            DELETE FROM mirror_verify_problems WHERE pair_id = $id;
+            UPDATE mirror_pairs SET verify_cursor = '' WHERE id = $id;
+            """);
+        command.Parameters.AddWithValue("$id", id);
+        command.ExecuteNonQuery();
+        transaction.Commit();
+    }
+
+    /// <summary>ここまで照合した（続きはこのパスの次から）。</summary>
+    public void AdvanceMirrorVerify(string id, string path)
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, "UPDATE mirror_pairs SET verify_cursor = $path WHERE id = $id;");
+        command.Parameters.AddWithValue("$path", path);
+        command.Parameters.AddWithValue("$id", id);
+        command.ExecuteNonQuery();
+    }
+
+    /// <summary>照合を終えた記録を残す。中止なら途中の印は残し、次は続きから行う。</summary>
+    public void FinishMirrorVerify(string id, string state, DateTime atUtc, string? detail)
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, state == BackupRun.Cancelled
+            ? "UPDATE mirror_pairs SET last_verify_at = $at, last_verify_state = $state, last_verify_detail = $detail WHERE id = $id;"
+            : "UPDATE mirror_pairs SET last_verify_at = $at, last_verify_state = $state, last_verify_detail = $detail, verify_cursor = NULL WHERE id = $id;");
+        command.Parameters.AddWithValue("$at", Utc(atUtc));
+        command.Parameters.AddWithValue("$state", state);
+        command.Parameters.AddWithValue("$detail", (object?)detail ?? DBNull.Value);
+        command.Parameters.AddWithValue("$id", id);
+        command.ExecuteNonQuery();
+    }
+
+    /// <summary>照合の記録（キーは組の ID。照合したことのない組は入らない）。</summary>
+    public IReadOnlyDictionary<string, MirrorVerification> GetMirrorVerifications()
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, """
+            SELECT id, last_verify_at, last_verify_state, last_verify_detail, verify_cursor FROM mirror_pairs
+            WHERE last_verify_at IS NOT NULL OR verify_cursor IS NOT NULL;
+            """);
+        using var reader = command.ExecuteReader();
+        var records = new Dictionary<string, MirrorVerification>();
+        while (reader.Read())
+            records[reader.GetString(0)] = new MirrorVerification(reader.IsDBNull(1) ? null : ParseUtc(reader.GetString(1)), reader.IsDBNull(2) ? null : reader.GetString(2),
+                reader.IsDBNull(3) ? null : reader.GetString(3), reader.IsDBNull(4) ? null : reader.GetString(4));
+        return records;
+    }
+
+    public void AddMirrorVerifyProblem(string id, string path, string kind, string? detail, DateTime atUtc)
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, """
+            INSERT INTO mirror_verify_problems (pair_id, path, kind, detail, found_at) VALUES ($id, $path, $kind, $detail, $at)
+            ON CONFLICT (pair_id, path) DO UPDATE SET kind = excluded.kind, detail = excluded.detail, found_at = excluded.found_at;
+            """);
+        command.Parameters.AddWithValue("$id", id);
+        command.Parameters.AddWithValue("$path", path);
+        command.Parameters.AddWithValue("$kind", kind);
+        command.Parameters.AddWithValue("$detail", (object?)detail ?? DBNull.Value);
+        command.Parameters.AddWithValue("$at", Utc(atUtc));
+        command.ExecuteNonQuery();
+    }
+
+    public void RemoveMirrorVerifyProblem(string id, string path)
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, "DELETE FROM mirror_verify_problems WHERE pair_id = $id AND path = $path;");
+        command.Parameters.AddWithValue("$id", id);
+        command.Parameters.AddWithValue("$path", path);
+        command.ExecuteNonQuery();
+    }
+
+    public IReadOnlyList<MirrorVerifyProblem> GetMirrorVerifyProblems()
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, "SELECT pair_id, path, kind, detail, found_at FROM mirror_verify_problems ORDER BY found_at, path;");
+        using var reader = command.ExecuteReader();
+        var problems = new List<MirrorVerifyProblem>();
+        while (reader.Read())
+            problems.Add(new MirrorVerifyProblem(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.IsDBNull(3) ? null : reader.GetString(3), ParseUtc(reader.GetString(4))));
+        return problems;
     }
 
     /// <summary>完全バックアップの最後の実行（キーは組の ID。実行の記録がないものは入らない）。</summary>
@@ -1939,11 +1802,11 @@ public sealed class CatalogStore(CatalogDatabase database)
     {
         using var connection = database.Open();
         using var command = Command(connection, null,
-            "SELECT id, last_run_at, last_run_state FROM mirror_pairs WHERE last_run_at IS NOT NULL AND last_run_state IS NOT NULL;");
+            "SELECT id, last_run_at, last_run_state, last_run_detail FROM mirror_pairs WHERE last_run_at IS NOT NULL AND last_run_state IS NOT NULL;");
         using var reader = command.ExecuteReader();
         var runs = new Dictionary<string, BackupRun>();
         while (reader.Read())
-            runs[reader.GetString(0)] = new BackupRun(ParseUtc(reader.GetString(1)), reader.GetString(2));
+            runs[reader.GetString(0)] = new BackupRun(ParseUtc(reader.GetString(1)), reader.GetString(2), reader.IsDBNull(3) ? null : reader.GetString(3));
         return runs;
     }
 
@@ -1976,7 +1839,10 @@ public sealed class CatalogStore(CatalogDatabase database)
     public void RemoveMirrorPair(string id)
     {
         using var connection = database.Open();
-        using var command = Command(connection, null, "DELETE FROM mirror_pairs WHERE id = $id;");
+        using var command = Command(connection, null, """
+            DELETE FROM mirror_verify_problems WHERE pair_id = $id;
+            DELETE FROM mirror_pairs WHERE id = $id;
+            """);
         command.Parameters.AddWithValue("$id", id);
         command.ExecuteNonQuery();
     }
@@ -1995,122 +1861,6 @@ public sealed class CatalogStore(CatalogDatabase database)
             pairs.Add(new MirrorPair(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.IsDBNull(3) ? null : reader.GetString(3),
                 reader.GetString(4), reader.GetString(5), reader.IsDBNull(6) ? null : reader.GetString(6)));
         return pairs;
-    }
-
-    /// <summary>バックアップ先へ反映する操作を、この順に積む（作品 1 件の本体と付属ファイル）。</summary>
-    public void EnqueueBackupTasks(string operation, IReadOnlyList<(string FromRoot, string FromPath, string ToRoot, string ToPath)> tasks)
-    {
-        if (tasks.Count == 0)
-            return;
-        using var connection = database.Open();
-        using var transaction = connection.BeginTransaction();
-        long seq;
-        using (var max = Command(connection, transaction, "SELECT COALESCE(MAX(seq), 0) FROM backup_queue;"))
-            seq = (long)max.ExecuteScalar()!;
-        using var command = Command(connection, transaction, """
-            INSERT INTO backup_queue (id, seq, op, from_root, from_path, to_root, to_path, created_at)
-            VALUES ($id, $seq, $op, $fromRoot, $fromPath, $toRoot, $toPath, $now);
-            """);
-        var pId = command.Parameters.Add("$id", SqliteType.Text);
-        var pSeq = command.Parameters.Add("$seq", SqliteType.Integer);
-        command.Parameters.AddWithValue("$op", operation);
-        var pFromRoot = command.Parameters.Add("$fromRoot", SqliteType.Text);
-        var pFromPath = command.Parameters.Add("$fromPath", SqliteType.Text);
-        var pToRoot = command.Parameters.Add("$toRoot", SqliteType.Text);
-        var pToPath = command.Parameters.Add("$toPath", SqliteType.Text);
-        command.Parameters.AddWithValue("$now", Utc(DateTime.UtcNow));
-        foreach (var task in tasks)
-        {
-            pId.Value = NewId();
-            pSeq.Value = ++seq;
-            pFromRoot.Value = task.FromRoot;
-            pFromPath.Value = task.FromPath;
-            pToRoot.Value = task.ToRoot;
-            pToPath.Value = task.ToPath;
-            command.ExecuteNonQuery();
-        }
-        transaction.Commit();
-    }
-
-    /// <summary>待っている・失敗した反映（積んだ順）。</summary>
-    public IReadOnlyList<BackupTask> GetBackupTasks()
-    {
-        using var connection = database.Open();
-        using var command = Command(connection, null,
-            "SELECT id, seq, op, from_root, from_path, to_root, to_path, state, error, created_at FROM backup_queue ORDER BY seq;");
-        using var reader = command.ExecuteReader();
-        var tasks = new List<BackupTask>();
-        while (reader.Read())
-        {
-            tasks.Add(new BackupTask(reader.GetString(0), reader.GetInt64(1), reader.GetString(2), reader.GetString(3), reader.GetString(4),
-                reader.GetString(5), reader.GetString(6), reader.GetString(7), reader.IsDBNull(8) ? null : reader.GetString(8), ParseUtc(reader.GetString(9))));
-        }
-        return tasks;
-    }
-
-    /// <summary>反映の状態を変える。state が done なら一覧から消す。</summary>
-    public void SetBackupTaskState(string id, string state, string? error)
-    {
-        using var connection = database.Open();
-        using var command = Command(connection, null, state == "done"
-            ? "DELETE FROM backup_queue WHERE id = $id;"
-            : "UPDATE backup_queue SET state = $state, error = $error WHERE id = $id;");
-        command.Parameters.AddWithValue("$id", id);
-        command.Parameters.AddWithValue("$state", state);
-        command.Parameters.AddWithValue("$error", (object?)error ?? DBNull.Value);
-        command.ExecuteNonQuery();
-    }
-
-    /// <summary>バックアップ削除予定に登録する（paths はルートからの相対パス）。</summary>
-    public void AddPendingBackupDeletions(string rootId, IReadOnlyList<string> paths, DateTime deletedAtUtc, DateTime dueAtUtc)
-    {
-        using var connection = database.Open();
-        using var transaction = connection.BeginTransaction();
-        using var command = Command(connection, transaction,
-            "INSERT INTO pending_backup_deletions (id, root_id, relative_path, deleted_at, due_at) VALUES ($id, $root, $path, $deleted, $due);");
-        var pId = command.Parameters.Add("$id", SqliteType.Text);
-        command.Parameters.AddWithValue("$root", rootId);
-        var pPath = command.Parameters.Add("$path", SqliteType.Text);
-        command.Parameters.AddWithValue("$deleted", Utc(deletedAtUtc));
-        command.Parameters.AddWithValue("$due", Utc(dueAtUtc));
-        foreach (var path in paths)
-        {
-            pId.Value = NewId();
-            pPath.Value = path;
-            command.ExecuteNonQuery();
-        }
-        transaction.Commit();
-    }
-
-    /// <summary>バックアップ削除予定（予定日の順）。includeFinished なら済んだもの・取り消したものも返す。</summary>
-    public IReadOnlyList<PendingBackupDeletion> GetPendingBackupDeletions(bool includeFinished = false)
-    {
-        using var connection = database.Open();
-        using var command = Command(connection, null,
-            "SELECT id, root_id, relative_path, deleted_at, due_at, state, error, finished_at FROM pending_backup_deletions"
-            + (includeFinished ? "" : " WHERE state IN ('pending', 'failed')") + " ORDER BY due_at, relative_path;");
-        using var reader = command.ExecuteReader();
-        var list = new List<PendingBackupDeletion>();
-        while (reader.Read())
-        {
-            list.Add(new PendingBackupDeletion(reader.GetString(0), reader.GetString(1), reader.GetString(2), ParseUtc(reader.GetString(3)),
-                ParseUtc(reader.GetString(4)), reader.GetString(5), reader.IsDBNull(6) ? null : reader.GetString(6),
-                reader.IsDBNull(7) ? null : ParseUtc(reader.GetString(7))));
-        }
-        return list;
-    }
-
-    /// <summary>削除予定の状態を変える（done / failed / cancelled）。</summary>
-    public void SetBackupDeletionState(string id, string state, string? error, DateTime? finishedAtUtc)
-    {
-        using var connection = database.Open();
-        using var command = Command(connection, null,
-            "UPDATE pending_backup_deletions SET state = $state, error = $error, finished_at = $finished WHERE id = $id;");
-        command.Parameters.AddWithValue("$id", id);
-        command.Parameters.AddWithValue("$state", state);
-        command.Parameters.AddWithValue("$error", (object?)error ?? DBNull.Value);
-        command.Parameters.AddWithValue("$finished", finishedAtUtc is { } at ? Utc(at) : DBNull.Value);
-        command.ExecuteNonQuery();
     }
 
     // ---- パターン辞書の設定 ----

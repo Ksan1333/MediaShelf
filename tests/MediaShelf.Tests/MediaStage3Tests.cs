@@ -120,7 +120,6 @@ public sealed class MediaStage3Tests : IDisposable
         Assert.Null(formats.KindOf("架空.7z")); // 入れていない
         Assert.True(formats.HtmlGames);
         Assert.False(formats.SameAs(ScanFormats.None));
-        Assert.Equal(["epub", "html", "mobi", "psd", "rar"], formats.AddedSince(ScanFormats.None).Order(StringComparer.Ordinal));
         Assert.True(ScanFormats.From([document]).SameAs(ScanFormats.From([document])));
     }
 

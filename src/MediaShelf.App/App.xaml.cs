@@ -69,8 +69,6 @@ public partial class App : Application
         }
         // はじめての起動（ルートがなく、ガイドを見ていない）なら、ガイドを最初の章から出す（§5.14）
         shell.ShowGuideOnFirstRun();
-        // 待っているバックアップへの反映と、期限が来たバックアップ削除予定を行う（§5.12）
-        await shell.ProcessBackupsAsync();
         // 形式・音楽フォルダーを変えたあと走査し終えていないルートを走査する（v0.52.0）
         await shell.ResumePendingRescansAsync();
         // 自動のタグ（v0.40.0）: 前の版で取り込んだ作品にも付ける。一度付けた名前は付け直さない

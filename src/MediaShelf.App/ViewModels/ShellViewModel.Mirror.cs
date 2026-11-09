@@ -7,13 +7,25 @@ using MediaShelf.Organizing;
 namespace MediaShelf.App.ViewModels;
 
 /// <summary>バックアップの画面の「完全バックアップ」の 1 行。</summary>
-public sealed class MirrorRow(MirrorPair pair, string sourceText, string targetText, string stateText, BackupRun? lastRun = null)
+public sealed class MirrorRow(MirrorPair pair, string sourceText, string targetText, string stateText, BackupRun? lastRun = null,
+    MirrorVerification? verification = null, int problems = 0)
 {
     public MirrorPair Pair { get; } = pair;
 
     public BackupRun? LastRun { get; } = lastRun;
 
+    public MirrorVerification? Verification { get; } = verification;
+
+    public int Problems { get; } = problems;
+
     public string LastRunText { get; } = ShellViewModel.DescribeRun(lastRun, DateTime.UtcNow);
+
+    public string VerifyText { get; } = ShellViewModel.DescribeVerify(verification, problems, DateTime.UtcNow);
+
+    /// <summary>照合が途中（最初からやり直す項目を出す）。</summary>
+    public bool CanRestartVerify => Verification?.IsPaused == true;
+
+    public string VerifyMenuText => CanRestartVerify ? "中身の照合を続ける…" : "中身を照合…";
 
     public string SourceText { get; } = sourceText;
 
@@ -38,24 +50,37 @@ public sealed partial class ShellViewModel
 
     public bool HasNoMirrors => Mirrors.Count == 0;
 
-    private IReadOnlyList<MirrorRow> ReadMirrors()
+    private (IReadOnlyList<MirrorRow> Rows, IReadOnlyList<MirrorVerifyProblem> Problems) ReadMirrors()
     {
         var runs = _library.GetMirrorRuns();
-        return _library.GetMirrorPairs().Select(p =>
+        var verifications = _library.GetMirrorVerifications();
+        var problems = _library.GetMirrorVerifyProblems();
+        var counts = problems.GroupBy(p => p.PairId).ToDictionary(g => g.Key, g => g.Count());
+        var rows = _library.GetMirrorPairs().Select(p =>
         {
             var (source, sourceReason) = _library.MirrorFolderOf(p.SourceVolumeId, p.SourcePath, "バックアップ元");
             var (target, targetReason) = _library.MirrorFolderOf(p.TargetVolumeId, p.TargetPath, "バックアップ先");
             string Last(string? mount, string path) => mount is null ? path : path.Length == 0 ? mount : System.IO.Path.Combine(mount, path);
             return new MirrorRow(p, source ?? Last(p.SourceLastMount, p.SourcePath), target ?? Last(p.TargetLastMount, p.TargetPath),
-                sourceReason ?? targetReason ?? "接続中", runs.GetValueOrDefault(p.Id));
+                sourceReason ?? targetReason ?? "接続中", runs.GetValueOrDefault(p.Id), verifications.GetValueOrDefault(p.Id), counts.GetValueOrDefault(p.Id));
         }).ToList();
+        return (rows, problems);
     }
 
-    private void FillMirrors(IReadOnlyList<MirrorRow> rows)
+    private void FillMirrors((IReadOnlyList<MirrorRow> Rows, IReadOnlyList<MirrorVerifyProblem> Problems) data)
     {
         Mirrors.Clear();
-        foreach (var row in rows)
+        foreach (var row in data.Rows)
             Mirrors.Add(row);
+        MirrorProblems.Clear();
+        var pairs = data.Rows.ToDictionary(r => r.Pair.Id);
+        foreach (var problem in data.Problems.Take(ProblemListLimit))
+        {
+            if (pairs.TryGetValue(problem.PairId, out var row))
+                MirrorProblems.Add(new MirrorProblemRow(problem, row.Title, System.IO.Path.Combine(row.SourceText, problem.Path), System.IO.Path.Combine(row.TargetText, problem.Path)));
+        }
+        MirrorProblemCount = data.Problems.Count;
+        OnPropertyChanged(nameof(MirrorProblemCount));
         OnPropertyChanged(nameof(HasNoMirrors));
         RaiseBackupState();
     }
@@ -99,34 +124,9 @@ public sealed partial class ShellViewModel
     [RelayCommand]
     private Task RunMirrorAsync(MirrorRow? row) => row is null ? Task.CompletedTask : RunMirrorsAsync([row.Pair]);
 
-    /// <summary>「完全バックアップをすべて行う…」。</summary>
+    /// <summary>ホームとバックアップの画面の「すべてバックアップ」: 完全バックアップをすべて行う（一覧を確かめてから）。</summary>
     [RelayCommand]
-    private Task RunAllMirrorsAsync() => RunMirrorsAsync(_library.GetMirrorPairs());
-
-    /// <summary>ホームの「すべてバックアップ」（v1.2.0 から）: バックアップ先をすべて揃えてから、完全バックアップをすべて行う。それぞれ確認の画面を出す。</summary>
-    [RelayCommand]
-    private async Task BackupEverythingAsync()
-    {
-        var pairs = _library.GetBackupPairs();
-        var mirrors = _library.GetMirrorPairs();
-        if (pairs.Count == 0 && mirrors.Count == 0)
-        {
-            StatusText = "バックアップ先・完全バックアップがありません。バックアップ先はメディアの歯車、完全バックアップは左の「バックアップ」の画面で足せます";
-            return;
-        }
-        var text = "";
-        if (pairs.Count > 0)
-        {
-            await SyncBackupsAsync(pairs);
-            text = StatusText;
-        }
-        if (mirrors.Count > 0)
-        {
-            await RunMirrorsAsync(mirrors);
-            if (text.Length > 0)
-                StatusText = $"{text}。{StatusText}";
-        }
-    }
+    private Task BackupEverythingAsync() => RunMirrorsAsync(_library.GetMirrorPairs());
 
     /// <summary>完全バックアップを行う: 比べる（裏で）→ 確認の画面（写す・置き換える・ごみ箱へ）→ 行う。</summary>
     public async Task RunMirrorsAsync(IReadOnlyList<MirrorPair> pairs)
@@ -138,7 +138,7 @@ public sealed partial class ShellViewModel
         }
         if (_backupRunning)
         {
-            StatusText = "バックアップの反映中です。終わってからもう一度押してください";
+            StatusText = "バックアップの実行中です。終わってからもう一度押してください";
             return;
         }
         _backupRunning = true;
@@ -172,15 +172,19 @@ public sealed partial class ShellViewModel
             if (ready.All(p => p.Plan!.IsInSync && p.Plan.Different.Count == 0))
             {
                 // 比べて変えるものがなかったときも実行として残す（このあと読み直さずに戻るので、ここで画面の日時を新しくする）
-                await Task.Run(() => _library.RecordMirrorChecked(ready.Select(p => p.Pair)));
+                await Task.Run(() => _library.RecordMirrorChecked(ready));
                 if (IsBackupPage || IsSettingsPage)
                     await LoadBackupsAsync();
+                // 読めないものがあれば、その中は比べていないので「同じ」とは言わない
+                var unreadableCount = ready.Sum(p => p.Plan!.Unreadable.Count);
                 StatusText = ready.Count == 0
                     ? "完全バックアップを行えませんでした（" + string.Join("・", previews.Select(p => p.Error).Distinct()) + "）"
+                    : unreadableCount > 0
+                    ? $"完全バックアップ: 読めないものが {unreadableCount:N0} 件あり、その中は比べていません（ほかは同じです）"
                     : ready.Count < previews.Count
                     ? "完全バックアップ: 行えた分は同じでした（" + string.Join("・", previews.Where(p => p.Plan is null).Select(p => p.Error).Distinct()) + "）"
                     : "完全バックアップ: バックアップ先はバックアップ元と同じです";
-                if (ready.Count < previews.Count)
+                if (ready.Count < previews.Count || unreadableCount > 0)
                     _dialogs.Confirm("完全バックアップ", "写すもの・消すものはありません。", details, "閉じる");
                 return;
             }
@@ -226,7 +230,8 @@ public sealed partial class ShellViewModel
                 cancelled |= result.Cancelled;
             }
             StatusText = $"完全バックアップ{(cancelled ? "を中止しました" : "")}: 写した {copied:N0} 件・置き換えた {replaced:N0} 件・ごみ箱へ {recycled:N0} 件"
-                + (failed > 0 ? $"・できなかった {failed:N0} 件（{errors.FirstOrDefault()}）" : "");
+                + (failed > 0 ? $"・できなかった {failed:N0} 件（{errors.FirstOrDefault()}）" : "")
+                + (ready.Sum(p => p.Plan!.Unreadable.Count) is > 0 and var unreadable ? $"・読めないので比べていない {unreadable:N0} 件" : "");
         }
         finally
         {

@@ -118,8 +118,7 @@ public sealed record WorkSummary(
     public bool IsInInbox => Policy.Handling == FolderHandling.Inbox && ReviewedAt is null;
 }
 
-/// <summary>BackupQueued は走査で新しく見つけ、バックアップへ写す予定に積んだファイルの数（v0.50.0）。</summary>
-public sealed record ScanSummary(string RootId, int Works, int Added, int Missing, int Issues, int BackupQueued = 0);
+public sealed record ScanSummary(string RootId, int Works, int Added, int Missing, int Issues);
 
 /// <summary>続きから（§5.4〜5.6）。Page は 0 始まり、PositionMs は再生位置。UpdatedAt は最後に開いた日時（UTC）。</summary>
 public sealed record WorkProgress(int? Page, long? PositionMs, DateTime UpdatedAt);
@@ -144,13 +143,6 @@ public sealed record GameSettings(string ExePath, IReadOnlyList<string> Argument
 public sealed record ExcludedWork(string RootId, string PathKey, string SourcePath, string Title, DateTime ExcludedAtUtc);
 
 /// <summary>
-/// バックアップ先（§5.12）。保管先のルート RootId に対応するバックアップのフォルダー。VolumeId はボリューム GUID、
-/// RelativePath はマウント先からの相対パス（ドライブ文字を持たない）。LastMountPath は最後に見えたマウント先。
-/// v0.63.0: SourcePath は登録の中のバックアップ元のフォルダー（"" は登録の全体）。メディアの対象フォルダーごとにバックアップ先を持つ。
-/// </summary>
-public sealed record BackupPair(string RootId, string VolumeId, string RelativePath, string? LastMountPath, string SourcePath = "");
-
-/// <summary>
 /// 完全バックアップの組（v1.2.0。2026-11-06 ユーザー希望「指定したフォルダを指定したフォルダへ完全バックアップ（要らないファイルは削除）」）。
 /// ライブラリに登録していないフォルダーでもよい。バックアップ先をバックアップ元と同じにする（バックアップ元にないものはごみ箱へ、中身が違うものは置き換える）。
 /// どちらもボリューム GUID ＋マウント先からの相対パスで覚える（ドライブ文字を持たない）。LastMount は最後に見えたマウント先。
@@ -160,9 +152,9 @@ public sealed record MirrorPair(string Id, string SourceVolumeId, string SourceP
 
 /// <summary>
 /// バックアップを最後に実行した記録。State は done・partial（一部できなかった）・cancelled（中止）。
-/// BackupPair・MirrorPair は辞書のキーに使うので、実行のたびに変わるこの記録は別に持つ。
+/// MirrorPair とは別に持つ（実行のたびに変わるので）。Detail は一部できなかったときの内訳。
 /// </summary>
-public sealed record BackupRun(DateTime AtUtc, string State)
+public sealed record BackupRun(DateTime AtUtc, string State, string? Detail = null)
 {
     public const string Done = "done";
     public const string Partial = "partial";
@@ -170,18 +162,24 @@ public sealed record BackupRun(DateTime AtUtc, string State)
 }
 
 /// <summary>
-/// バックアップ先へ反映する操作 1 件（§5.12）。保管先で From → To に移した・名前を変えたので、バックアップ先でも同じにする。
-/// パスはそれぞれのルートからの相対パス。State は pending（未接続などで待っている）か failed（理由は Error）。済んだものは消す。
+/// 中身の照合の記録。AtUtc・State・Detail は最後に止めた・終えたときのもの（State は BackupRun と同じ。partial は照合していないものがある）。
+/// Cursor があれば途中で、次はそのパスの次から行う（"" は始めたばかり）。
 /// </summary>
-public sealed record BackupTask(string Id, long Seq, string Operation, string FromRootId, string FromPath, string ToRootId, string ToPath,
-    string State, string? Error, DateTime CreatedAtUtc);
+public sealed record MirrorVerification(DateTime? AtUtc, string? State, string? Detail, string? Cursor)
+{
+    public bool IsPaused => Cursor is not null;
+}
 
 /// <summary>
-/// バックアップ削除予定（§5.12）。保管先で削除したもののバックアップ先のコピー。DueAtUtc 以降にバックアップ先のごみ箱へ移す。
-/// State は pending / failed / done / cancelled。
+/// 中身の照合で見つけた問題。大きさも更新日時も同じなのに中身が違う、または読めないファイル。Path はバックアップ元・バックアップ先からの相対パス。
+/// どちらが正しいかは分からないので、アプリは直さない。
 /// </summary>
-public sealed record PendingBackupDeletion(string Id, string RootId, string RelativePath, DateTime DeletedAtUtc, DateTime DueAtUtc,
-    string State, string? Error, DateTime? FinishedAtUtc);
+public sealed record MirrorVerifyProblem(string PairId, string Path, string Kind, string? Detail, DateTime FoundAtUtc)
+{
+    public const string Different = "different";
+    public const string SourceUnreadable = "source";
+    public const string TargetUnreadable = "target";
+}
 
 /// <summary>タグの管理画面の 1 行。Aliases は統合して別名になった名前。</summary>
 public sealed record TagInfo(string Id, string Name, int Count, IReadOnlyList<string> Aliases);

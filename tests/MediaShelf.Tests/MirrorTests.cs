@@ -80,37 +80,6 @@ public sealed class MirrorTests : IDisposable
         Assert.True(Directory.Exists(_target)); // 外してもファイルには触れない
     }
 
-    /// <summary>
-    /// v1.2.1（2026-11-06 ユーザー「完全バックアップが足せない」）: メディアの歯車のバックアップ先（D:\写し\架空の棚\1_anime）と同じ並びで重なる
-    /// 完全バックアップ（E:\架空の棚 → D:\写し\架空の棚）は足せる。並びが食い違う重なり（→ D:\写し）は、そのバックアップ先を消してしまうので断る。
-    /// </summary>
-    [Fact]
-    public void Add_AllowsOverlapWithAMediaBackupOnlyWhenTheLayoutMatches()
-    {
-        var library = Directory.CreateDirectory(_temp.Combine("E", "架空の棚")).FullName;
-        Directory.CreateDirectory(Path.Combine(library, "1_anime"));
-        var root = _library.AddRoot(library).Root!;
-        var animeBackup = Directory.CreateDirectory(_temp.Combine("D", "写し", "架空の棚", "1_anime")).FullName;
-        Assert.Null(_library.SetBackupPair(root, "1_anime", animeBackup));
-
-        Assert.StartsWith("バックアップ先が、メディアの歯車で決めたバックアップ先", _library.AddMirrorPair(library, _temp.Combine("D", "写し")));
-        Assert.StartsWith("バックアップ先が、メディアの歯車で決めたバックアップ先",
-            _library.AddMirrorPair(_source, Path.GetDirectoryName(animeBackup)!)); // バックアップ元が違うフォルダー
-        Assert.Empty(_library.GetMirrorPairs());
-
-        Assert.Null(_library.AddMirrorPair(library, Path.GetDirectoryName(animeBackup)!));
-        Assert.Single(_library.GetMirrorPairs());
-
-        // 歯車のバックアップ先の中へ、同じ並びで（E:\架空の棚\1_anime\中 → D:\写し\架空の棚\1_anime\中）
-        var inner = Directory.CreateDirectory(Path.Combine(library, @"1_anime\中")).FullName;
-        var innerBackup = Directory.CreateDirectory(Path.Combine(animeBackup, "中")).FullName;
-        Assert.StartsWith("バックアップ先が、ほかの完全バックアップのバックアップ先", _library.AddMirrorPair(inner, innerBackup));
-        _library.RemoveMirrorPair(_library.GetMirrorPairs().Single().Id);
-        Assert.Null(_library.AddMirrorPair(inner, innerBackup));
-        var other = Directory.CreateDirectory(Path.Combine(animeBackup, "別")).FullName;
-        Assert.StartsWith("バックアップ先が、メディアの歯車で決めたバックアップ先", _library.AddMirrorPair(_source, other)); // 歯車のバックアップ先の中へ、違うバックアップ元から
-    }
-
     [Fact]
     public void Run_MakesTheTargetExactlyTheSource_RecyclingExtrasAndReplacingDifferentFiles()
     {
@@ -308,7 +277,7 @@ public sealed class MirrorTests : IDisposable
         shell = TestShell.Flat(new ShellViewModel(_library, new Opener(), dialogs));
         shell.Reload();
 
-        await shell.RunAllMirrorsCommand.ExecuteAsync(null);
+        await shell.BackupEverythingCommand.ExecuteAsync(null);
 
         Assert.NotNull(seen); // 確認の画面の間も欄は出ている
         Assert.Equal("完全バックアップ", seen!.Title);
@@ -329,9 +298,247 @@ public sealed class MirrorTests : IDisposable
 
     private sealed class Opener : IFileOpener
     {
+        public List<string> Revealed { get; } = [];
+
         public OpenResult Open(string fullPath) => OpenResult.Opened;
 
-        public OpenResult Reveal(string fullPath) => OpenResult.Opened;
+        public OpenResult Reveal(string fullPath)
+        {
+            Revealed.Add(fullPath);
+            return OpenResult.Opened;
+        }
+    }
+
+    /// <summary>両方に置く（更新日時を揃えるので、実行では「同じ」に見える）。</summary>
+    private void WriteBoth(string relative, byte[] source, byte[] target)
+    {
+        var (a, b) = (Path.Combine(_source, relative), Path.Combine(_target, relative));
+        Write(a, source);
+        Write(b, target);
+        File.SetLastWriteTimeUtc(b, File.GetLastWriteTimeUtc(a));
+    }
+
+    private MirrorVerifyPreview PlanVerify(bool restart = false) => _library.PlanMirrorVerify(_library.GetMirrorPairs().Single(), restart);
+
+    private MirrorVerification? Verification() => _library.GetMirrorVerifications().GetValueOrDefault(_library.GetMirrorPairs().Single().Id);
+
+    /// <summary>
+    /// 2026-11-10 ユーザー希望「壊れたファイルに気づかないは直してください」: 大きさも更新日時も同じなのに中身が違うファイルは、実行では「同じ」に見える。
+    /// 照合なら見つかる。ファイルは変えない（どちらが正しいか分からないので直さない）。
+    /// </summary>
+    [Fact]
+    public void Verify_FindsDamageTheNormalRunCannotSee_AndChangesNothing()
+    {
+        WriteBoth("正常.sav", [1, 2, 3], [1, 2, 3]);
+        var big = new byte[9 * 1024 * 1024]; // 読む単位より後ろだけ違う
+        var damagedBig = (byte[])big.Clone();
+        damagedBig[^1] = 1;
+        WriteBoth(@"中\壊れた.sav", big, damagedBig);
+        WriteBoth("空.sav", [], []);
+        Write(Path.Combine(_source, "足りない.sav"), [9]);
+        Assert.Null(_library.AddMirrorPair(_source, _target));
+        var before = Tree(_target);
+
+        Assert.Empty(Plan().Plan!.Different); // 実行では違いが見えない
+        var preview = PlanVerify();
+        Assert.Equal(3, preview.Files.Count);
+        Assert.Equal(1, preview.NotCompared);
+        var result = _library.RunMirrorVerify(preview);
+
+        Assert.Equal((3, 1, 1), (result.Checked, result.Problems, result.TotalProblems));
+        var problem = Assert.Single(_library.GetMirrorVerifyProblems());
+        Assert.Equal((@"中\壊れた.sav", MirrorVerifyProblem.Different), (problem.Path, problem.Kind));
+        Assert.Equal(before, Tree(_target));
+        Assert.False(Verification()!.IsPaused);
+
+        // 揃っていないものを残したので「問題なし」とは言わない
+        Assert.Equal(BackupRun.Partial, Verification()!.State);
+        Assert.Contains("揃っていない 1 件", ShellViewModel.DescribeVerify(Verification(), 1, DateTime.UtcNow));
+        Assert.Contains("合わない 1 件", ShellViewModel.DescribeVerify(Verification(), 1, DateTime.UtcNow));
+
+        _library.RemoveMirrorPair(_library.GetMirrorPairs().Single().Id); // 組を外すと問題も消える
+        Assert.Empty(_library.GetMirrorVerifyProblems());
+    }
+
+    [Fact]
+    public void Verify_SaysNoProblemsOnlyWhenEverythingWasCompared()
+    {
+        WriteBoth("a.sav", [1], [1]);
+        Assert.Null(_library.AddMirrorPair(_source, _target));
+        Assert.Equal("中身の照合: まだしていません", ShellViewModel.DescribeVerify(null, 0, DateTime.UtcNow));
+
+        _library.RunMirrorVerify(PlanVerify());
+
+        Assert.Equal(BackupRun.Done, Verification()!.State);
+        Assert.EndsWith("（たった今・問題なし）", ShellViewModel.DescribeVerify(Verification(), 0, DateTime.UtcNow));
+    }
+
+    /// <summary>何時間もかかるので、中止したら次は続きから。見つけた問題は残る。最初からやり直すと消える。</summary>
+    [Fact]
+    public void Verify_ContinuesWhereItStopped_AndCanRestart()
+    {
+        WriteBoth("a.sav", [1], [2]);
+        WriteBoth("b.sav", [3], [3]);
+        WriteBoth("c.sav", [4], [4]);
+        Assert.Null(_library.AddMirrorPair(_source, _target));
+        using var cancel = new CancellationTokenSource();
+        var collect = new Collect { OnReport = p => { if (p.Current == "b.sav") cancel.Cancel(); } };
+
+        var stopped = _library.RunMirrorVerify(PlanVerify(), collect, cancel.Token);
+
+        Assert.True(stopped.Cancelled);
+        Assert.Equal(1, stopped.Checked);
+        Assert.True(Verification()!.IsPaused);
+        Assert.Contains("途中です", ShellViewModel.DescribeVerify(Verification(), 1, DateTime.UtcNow));
+        Assert.Contains("合わない 1 件", ShellViewModel.DescribeVerify(Verification(), 1, DateTime.UtcNow));
+
+        var rest = PlanVerify();
+        Assert.True(rest.Resuming);
+        Assert.Equal(["b.sav", "c.sav"], rest.Files.Select(f => f.Path));
+        var finished = _library.RunMirrorVerify(rest);
+        Assert.Equal((2, 0, 1), (finished.Checked, finished.Problems, finished.TotalProblems));
+        Assert.False(Verification()!.IsPaused);
+
+        // 終わったら次は最初から。やり直すと前の結果を消して見つけ直す
+        Assert.False(PlanVerify().Resuming);
+        File.WriteAllBytes(Path.Combine(_target, "a.sav"), [1]);
+        File.SetLastWriteTimeUtc(Path.Combine(_target, "a.sav"), File.GetLastWriteTimeUtc(Path.Combine(_source, "a.sav")));
+        _library.RunMirrorVerify(PlanVerify());
+        Assert.Empty(_library.GetMirrorVerifyProblems());
+
+        using var again = new CancellationTokenSource();
+        collect = new Collect { OnReport = p => { if (p.Current == "b.sav") again.Cancel(); } };
+        _library.RunMirrorVerify(PlanVerify(), collect, again.Token);
+        Assert.True(Verification()!.IsPaused);
+        var restart = PlanVerify(restart: true);
+        Assert.False(restart.Resuming);
+        Assert.Equal(3, restart.Files.Count);
+    }
+
+    /// <summary>読めないファイルは、どちら側かを問題として残す（別のアプリが開いている場合も同じ）。</summary>
+    [Fact]
+    public void Verify_ReportsWhichSideCouldNotBeRead()
+    {
+        WriteBoth("開いている.sav", [1], [1]);
+        Assert.Null(_library.AddMirrorPair(_source, _target));
+        var preview = PlanVerify();
+        using (new FileStream(Path.Combine(_target, "開いている.sav"), FileMode.Open, FileAccess.Read, FileShare.None))
+            _library.RunMirrorVerify(preview);
+
+        var problem = Assert.Single(_library.GetMirrorVerifyProblems());
+        Assert.Equal(MirrorVerifyProblem.TargetUnreadable, problem.Kind);
+        Assert.False(string.IsNullOrEmpty(problem.Detail));
+    }
+
+    /// <summary>比べる前に変わった・消えたファイルは、壊れたのではないので問題にしない（照合していないことは記録に残す）。</summary>
+    [Fact]
+    public void Verify_DoesNotCallAChangedFileDamaged()
+    {
+        WriteBoth("変わる.sav", [1], [1]);
+        WriteBoth("消える.sav", [2], [2]);
+        Assert.Null(_library.AddMirrorPair(_source, _target));
+        var preview = PlanVerify();
+        File.WriteAllBytes(Path.Combine(_source, "変わる.sav"), [1, 2, 3]);
+        File.Delete(Path.Combine(_target, "消える.sav"));
+
+        var result = _library.RunMirrorVerify(preview);
+
+        Assert.Equal((0, 2), (result.Problems, result.Changed));
+        Assert.Empty(_library.GetMirrorVerifyProblems());
+        Assert.Equal(BackupRun.Partial, Verification()!.State);
+        Assert.Contains("照合中に変わった 2 件", Verification()!.Detail);
+    }
+
+    /// <summary>途中でドライブが外れたら、残りを全部「問題」にせずに止める。つなぎ直せば続きから。</summary>
+    [Fact]
+    public void Verify_StopsWhenTheDriveGoesAway()
+    {
+        WriteBoth("a.sav", [1], [1]);
+        WriteBoth("b.sav", [2], [2]);
+        Assert.Null(_library.AddMirrorPair(_source, _target));
+        var preview = PlanVerify();
+        Directory.Move(_target, _target + "-外した");
+
+        var result = _library.RunMirrorVerify(preview);
+
+        Assert.Equal("バックアップ先のドライブが見つからなくなりました", result.Stopped);
+        Assert.Empty(_library.GetMirrorVerifyProblems());
+        Assert.True(Verification()!.IsPaused);
+
+        Directory.Move(_target + "-外した", _target);
+        var finished = _library.RunMirrorVerify(PlanVerify());
+        Assert.Equal((2, 0), (finished.Checked, finished.Problems));
+    }
+
+    /// <summary>画面: 確認してから照合し、合わないものを一覧に出す。場所を開ける。「確認した」で外れる。状態の札も変わる。</summary>
+    [Fact]
+    public async Task Shell_VerifiesAfterConfirming_AndListsProblems()
+    {
+        WriteBoth(@"中\壊れた.sav", [1], [2]);
+        Assert.Null(_library.AddMirrorPair(_source, _target));
+        var dialogs = new Dialogs { ConfirmResults = new Queue<bool>([false, true]) };
+        var opener = new Opener();
+        var shell = TestShell.Flat(new ShellViewModel(_library, opener, dialogs));
+        shell.Reload();
+        shell.LoadBackups();
+        var row = Assert.Single(shell.Mirrors);
+        Assert.Equal("中身を照合…", row.VerifyMenuText);
+
+        await shell.VerifyMirrorCommand.ExecuteAsync(row);
+        Assert.Equal("中身の照合をやめました", shell.StatusText);
+        Assert.Null(Verification()); // やめたら記録しない
+        Assert.Contains(dialogs.LastDetails, d => d.Contains("照合する 1 件", StringComparison.Ordinal));
+
+        await shell.VerifyMirrorCommand.ExecuteAsync(row);
+        shell.LoadBackups();
+        Assert.Contains("合わないファイルが 1 件", shell.StatusText);
+        Assert.Null(shell.BackupProgress);
+        var problem = Assert.Single(shell.MirrorProblems);
+        Assert.Equal("中身が違う", problem.KindText);
+        Assert.Equal(1, shell.Mirrors.Single().Problems);
+        Assert.True(shell.BackupNeedsAttention);
+        Assert.Equal("中身が合わないファイルが 1 件あります", shell.BackupStateTitle);
+
+        shell.RevealMirrorProblemTargetCommand.Execute(problem);
+        shell.RevealMirrorProblemSourceCommand.Execute(problem);
+        Assert.Equal([Path.Combine(_target, @"中\壊れた.sav"), Path.Combine(_source, @"中\壊れた.sav")], opener.Revealed);
+
+        await shell.DismissMirrorProblemCommand.ExecuteAsync(problem);
+        shell.LoadBackups();
+        Assert.Empty(shell.MirrorProblems);
+        Assert.False(shell.HasMirrorProblems);
+        Assert.Equal([1], File.ReadAllBytes(Path.Combine(_source, @"中\壊れた.sav"))); // どちらも変えない
+        Assert.Equal([2], File.ReadAllBytes(Path.Combine(_target, @"中\壊れた.sav")));
+    }
+
+    /// <summary>2026-11-10 ユーザー決定: 読めないものがあった実行を「できた」と記録しない。内訳も残す。</summary>
+    [Fact]
+    public void Run_RecordsPartial_WhenSomethingCouldNotBeRead()
+    {
+        Write(Path.Combine(_source, "a.sav"), [1]);
+        Assert.Null(_library.AddMirrorPair(_source, _target));
+        BackupRun? Run() => _library.GetMirrorRuns().GetValueOrDefault(_library.GetMirrorPairs().Single().Id);
+        var preview = Plan();
+        var unreadable = preview with { Plan = preview.Plan! with { Unreadable = ["読めないフォルダー"] } };
+
+        _library.RunMirror(unreadable);
+        Assert.Equal((BackupRun.Partial, "読めない 1 件"), (Run()?.State, Run()?.Detail));
+        Assert.Contains("一部できませんでした: 読めない 1 件", ShellViewModel.DescribeRun(Run(), DateTime.UtcNow));
+
+        _library.RecordMirrorChecked([unreadable]);
+        Assert.Equal(BackupRun.Partial, Run()?.State);
+        _library.RecordMirrorChecked([Plan()]);
+        Assert.Equal(BackupRun.Done, Run()?.State);
+        Assert.Null(Run()?.Detail);
+
+        // 消せなかったものがあるときも内訳を残す
+        using var temp = new MirrorTests(new FakeRecycleBin { Unavailable = "ごみ箱がありません" });
+        Write(Path.Combine(temp._target, "要らない.sav"), [1]);
+        Write(Path.Combine(temp._source, "a.sav"), [1]);
+        Assert.Null(temp._library.AddMirrorPair(temp._source, temp._target));
+        temp._library.RunMirror(temp.Plan());
+        var run = temp._library.GetMirrorRuns().Values.Single();
+        Assert.Equal((BackupRun.Partial, "できなかった 1 件"), (run.State, run.Detail));
     }
 
     /// <summary>2026-11-09: やめたら残さない。行うと残る。比べて変えるものがなくても残る。一部できなかった・中止は結果も残す。</summary>
@@ -345,18 +552,18 @@ public sealed class MirrorTests : IDisposable
         shell.Reload();
         BackupRun? Run() => _library.GetMirrorRuns().GetValueOrDefault(_library.GetMirrorPairs().Single().Id);
 
-        await shell.RunAllMirrorsCommand.ExecuteAsync(null);
+        await shell.BackupEverythingCommand.ExecuteAsync(null);
         Assert.Equal(1, dialogs.Confirmed);
         Assert.Null(Run());
 
-        await shell.RunAllMirrorsCommand.ExecuteAsync(null);
+        await shell.BackupEverythingCommand.ExecuteAsync(null);
         Assert.Equal(2, dialogs.Confirmed);
         Assert.Equal(BackupRun.Done, Run()?.State);
 
         _library.RemoveMirrorPair(_library.GetMirrorPairs().Single().Id);
         Assert.Null(_library.AddMirrorPair(_source, _target));
         Assert.Null(Run());
-        await shell.RunAllMirrorsCommand.ExecuteAsync(null);
+        await shell.BackupEverythingCommand.ExecuteAsync(null);
         Assert.Equal(2, dialogs.Confirmed); // 同じなので確認は出ない
         Assert.Equal("完全バックアップ: バックアップ先はバックアップ元と同じです", shell.StatusText);
         Assert.Equal(BackupRun.Done, Run()?.State);

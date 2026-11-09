@@ -507,6 +507,28 @@ internal static class Schema
         ALTER TABLE mirror_pairs ADD COLUMN last_run_at TEXT;
         ALTER TABLE mirror_pairs ADD COLUMN last_run_state TEXT;
         """,
+
+        // v29（2026-11-10 ユーザー決定「自動バックアップ機能は削除しましょう」「壊れたファイルに気づかないは直してください」）:
+        // 自動バックアップの組・待っている反映・削除予定をなくす（バックアップ先のファイルには触れない）。
+        // last_run_detail は一部できなかったときの内訳。verify_cursor は中身の照合の途中の印（'' は始めたばかり。NULL は途中でない）
+        """
+        DROP TABLE IF EXISTS pending_backup_deletions;
+        DROP TABLE IF EXISTS backup_queue;
+        DROP TABLE IF EXISTS backup_pairs;
+        ALTER TABLE mirror_pairs ADD COLUMN last_run_detail TEXT;
+        ALTER TABLE mirror_pairs ADD COLUMN verify_cursor TEXT;
+        ALTER TABLE mirror_pairs ADD COLUMN last_verify_at TEXT;
+        ALTER TABLE mirror_pairs ADD COLUMN last_verify_state TEXT;
+        ALTER TABLE mirror_pairs ADD COLUMN last_verify_detail TEXT;
+        CREATE TABLE mirror_verify_problems (
+            pair_id  TEXT NOT NULL REFERENCES mirror_pairs(id) ON DELETE CASCADE,
+            path     TEXT NOT NULL,
+            kind     TEXT NOT NULL,
+            detail   TEXT,
+            found_at TEXT NOT NULL,
+            PRIMARY KEY (pair_id, path)
+        );
+        """,
     ];
 
 }

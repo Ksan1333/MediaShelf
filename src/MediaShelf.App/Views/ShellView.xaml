@@ -1955,51 +1955,9 @@
                     </Border>
                     </StackPanel>
 
-                    <!-- ===== バックアップと削除 ===== -->
-                    <StackPanel x:Name="SettingsSectionBackup">
-                    <TextBlock Text="バックアップと削除" Style="{StaticResource SettingsSectionLabel}" />
-                    <!-- バックアップ（D:）連動（§5.12。P4-2） -->
-                    <TextBlock Text="自動でバックアップするフォルダー" Style="{StaticResource SettingsHeading}" />
-                    <TextBlock Style="{StaticResource SettingsNote}" Margin="4,0,0,8" Text="バックアップ先はメディアの歯車で選びます。アプリで移す・名前を変えるとバックアップ先も揃えます（上書きはしません）。" />
-                    <Border Style="{StaticResource SettingsCard}">
-                        <StackPanel>
-                            <TextBlock FontSize="13" Foreground="{StaticResource WarningBrush}" Margin="0,0,0,8" Text="バックアップ先はまだありません。"
-                                       Visibility="{Binding HasNoBackupPairs, Converter={StaticResource BoolToVisibility}}" />
-                            <ItemsControl ItemsSource="{Binding BackupRoots}">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate DataType="{x:Type vm:BackupRootRow}">
-                                        <DockPanel Margin="0,0,0,8">
-                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                                                <Button Style="{StaticResource FilterButton}" Content="外す" CommandParameter="{Binding}"
-                                                        ToolTip="登録だけを外す（バックアップ先のファイルには触れない）"
-                                                        Command="{Binding DataContext.RemoveBackupFolderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
-                                            </StackPanel>
-                                            <StackPanel>
-                                                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
-                                                <TextBlock FontSize="13" Foreground="{StaticResource SubtleTextBrush}" TextTrimming="CharacterEllipsis">
-                                                    <Run Text="→ " /><Run Text="{Binding BackupText, Mode=OneWay}" /><Run Text="  " /><Run Text="{Binding StateText, Mode=OneWay}" />
-                                                </TextBlock>
-                                            </StackPanel>
-                                        </DockPanel>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                            <TextBlock Margin="0,12,0,6" Text="保管先で削除したもの" FontWeight="SemiBold" />
-                            <TextBlock Style="{StaticResource SettingsNote}" Text="バックアップ先のコピーはすぐ消さず、期限まで削除予定に置きます（バックアップの画面で取り消せます）。" />
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="消すまで" Width="90" VerticalAlignment="Center" Foreground="{StaticResource SubtleTextBrush}" />
-                                <Button Style="{StaticResource GhostButton}" Content="1 日" Command="{Binding SetBackupDaysCommand}" CommandParameter="1" />
-                                <Button Style="{StaticResource GhostButton}" Content="3 日" Margin="8,0,0,0" Command="{Binding SetBackupDaysCommand}" CommandParameter="3" />
-                                <Button Style="{StaticResource GhostButton}" Content="7 日" Margin="8,0,0,0" Command="{Binding SetBackupDaysCommand}" CommandParameter="7" />
-                                <Button Style="{StaticResource GhostButton}" Content="14 日" Margin="8,0,0,0" Command="{Binding SetBackupDaysCommand}" CommandParameter="14" />
-                                <Button Style="{StaticResource GhostButton}" Content="30 日" Margin="8,0,0,0" Command="{Binding SetBackupDaysCommand}" CommandParameter="30" />
-                                <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding BackupDaysLabel}" />
-                            </StackPanel>
-                            <CheckBox Margin="0,10,0,0" IsChecked="{Binding BackupPermanentDelete}"
-                                      Content="期限が来たら、バックアップ先ではごみ箱を通さずに完全に削除する（元に戻せません）" />
-                        </StackPanel>
-                    </Border>
-
+                    <!-- ===== 削除 ===== -->
+                    <StackPanel x:Name="SettingsSectionDelete">
+                    <TextBlock Text="削除" Style="{StaticResource SettingsSectionLabel}" />
                     <!-- 削除（§5.13。P3-3） -->
                     <TextBlock Text="削除とライブラリから解除" Style="{StaticResource SettingsHeading}" />
                     <TextBlock Style="{StaticResource SettingsNote}" Margin="4,0,0,8" Text="削除はそのドライブのごみ箱へ移します（ごみ箱のないドライブでは削除しません）。" />
@@ -2227,11 +2185,8 @@
                     <Border x:Name="BackupStatusCard" Margin="0,8,0,0" CornerRadius="16" Padding="18,16" Background="{StaticResource SurfaceBrush}">
                         <DockPanel>
                             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
-                                <Button Style="{StaticResource FilterButton}" Content="試し直す" Margin="0,0,8,0" Command="{Binding ProcessBackupsNowCommand}"
-                                        ToolTip="失敗した作業と、待っている作業をもう一度行う"
-                                        Visibility="{Binding HasBackupFailures, Converter={StaticResource BoolToVisibility}}" />
                                 <Button x:Name="BackupAllButton" Style="{StaticResource PrimaryButton}" Padding="18,9" Content="すべてバックアップ…" Command="{Binding BackupEverythingCommand}"
-                                        ToolTip="自動の分と完全バックアップを順に比べ、一覧を確かめてから行う（それぞれ確認の画面が出ます）" />
+                                        ToolTip="完全バックアップをすべて比べ、一覧を確かめてから行う" />
                             </StackPanel>
                             <Border DockPanel.Dock="Left" Width="44" Height="44" Margin="0,0,14,0" VerticalAlignment="Center">
                                 <Border.Style>
@@ -2324,64 +2279,14 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- 自動: メディアのフォルダーごとのバックアップ先 -->
-                    <DockPanel Margin="0,24,0,0">
-                        <Button DockPanel.Dock="Right" Style="{StaticResource FilterButton}" Content="バックアップ先を選ぶ…" Command="{Binding OpenBackupSettingsCommand}"
-                                ToolTip="設定の「メディア」を開きます。歯車 →「フォルダー」の「バックアップ先…」で選びます" />
-                        <TextBlock Style="{StaticResource BackupHeading}" Text="自動でバックアップ" />
-                    </DockPanel>
-                    <TextBlock Style="{StaticResource BackupNote}"
-                               Text="ファイルを移す・名前を変えると、同じフォルダーのバックアップ先も自動で揃えます。同じ名前で中身が違うものは上書きしません。行を右クリックで「今すぐ揃える」「外す」。" />
-                    <Border Style="{StaticResource BackupCard}">
-                        <StackPanel>
-                            <TextBlock Margin="0,6" Foreground="{StaticResource SubtleTextBrush}" Text="まだありません。「バックアップ先を選ぶ…」から決められます。" TextWrapping="Wrap"
-                                       Visibility="{Binding HasNoBackupPairs, Converter={StaticResource BoolToVisibility}}" />
-                            <ItemsControl ItemsSource="{Binding BackupRoots}" Focusable="False">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate DataType="{x:Type vm:BackupRootRow}">
-                                        <DockPanel Background="Transparent" Margin="0,6">
-                                            <DockPanel.ContextMenu>
-                                                <ContextMenu Style="{StaticResource DarkContextMenu}">
-                                                    <MenuItem Header="今すぐ揃える…" CommandParameter="{Binding}" Command="{Binding Data.SyncBackupPairCommand, Source={StaticResource Shell}}" />
-                                                    <MenuItem Header="自動の分をすべて揃える…" Command="{Binding Data.SyncAllBackupsCommand, Source={StaticResource Shell}}" />
-                                                    <Separator />
-                                                    <MenuItem Header="外す…" CommandParameter="{Binding}" Command="{Binding Data.RemoveBackupFolderCommand, Source={StaticResource Shell}}" />
-                                                </ContextMenu>
-                                            </DockPanel.ContextMenu>
-                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
-                                                <Ellipse x:Name="Dot" Width="8" Height="8" Fill="{StaticResource WarningBrush}" VerticalAlignment="Center" Margin="0,0,6,0" />
-                                                <TextBlock FontSize="12" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding StateText}" VerticalAlignment="Center" />
-                                            </StackPanel>
-                                            <StackPanel>
-                                                <TextBlock FontWeight="SemiBold" Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}" />
-                                                <TextBlock Margin="0,2,0,0" FontSize="12" Foreground="{StaticResource SubtleTextBrush}" TextTrimming="CharacterEllipsis" ToolTip="{Binding BackupText}">
-                                                    <Run Text="→  " /><Run Text="{Binding BackupText, Mode=OneWay}" />
-                                                </TextBlock>
-                                                <TextBlock Margin="0,2,0,0" FontSize="12" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding LastRunText}" TextTrimming="CharacterEllipsis" />
-                                            </StackPanel>
-                                        </DockPanel>
-                                        <DataTemplate.Triggers>
-                                            <DataTrigger Binding="{Binding IsConnected}" Value="True">
-                                                <Setter TargetName="Dot" Property="Fill" Value="{StaticResource AccentBrush}" />
-                                            </DataTrigger>
-                                        </DataTemplate.Triggers>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </StackPanel>
-                    </Border>
-
                     <!-- v1.2.0: 完全バックアップ（どのフォルダーでも。押したときだけ。毎回確認の画面） -->
                     <DockPanel Margin="0,24,0,0">
                         <Button DockPanel.Dock="Right" Style="{StaticResource FilterButton}" Content="＋ 足す…"
                                 Command="{Binding AddMirrorCommand}" ToolTip="バックアップ元とバックアップ先のフォルダーを選ぶ（ライブラリの外のフォルダーでもよい）" />
-                        <Button DockPanel.Dock="Right" Style="{StaticResource FilterButton}" Content="すべて実行…" Margin="0,0,6,0" Command="{Binding RunAllMirrorsCommand}"
-                                ToolTip="完全バックアップをすべて行う（一覧を確かめてから）"
-                                Visibility="{Binding HasManyMirrors, Converter={StaticResource BoolToVisibility}}" />
                         <TextBlock Style="{StaticResource BackupHeading}" Text="完全バックアップ" />
                     </DockPanel>
                     <TextBlock Style="{StaticResource BackupNote}"
-                               Text="バックアップ先をバックアップ元とまったく同じにします。元にないものは先のごみ箱へ移し、中身が違うものは元のもので置き換えます。行うのは押したときだけで、先に一覧を見せます。" />
+                               Text="バックアップ先をバックアップ元とまったく同じにします。元にないものは先のごみ箱へ移し、大きさや更新日時が違うものは元のもので置き換えます。行うのは押したときだけで、先に一覧を見せます。壊れていないか確かめるときは、行を右クリック →「中身を照合…」。" />
                     <Border Style="{StaticResource BackupCard}">
                         <StackPanel>
                             <TextBlock Margin="0,6" Foreground="{StaticResource SubtleTextBrush}" Text="まだありません。「＋ 足す…」でフォルダーの組を決められます。" TextWrapping="Wrap"
@@ -2393,6 +2298,9 @@
                                             <DockPanel.ContextMenu>
                                                 <ContextMenu Style="{StaticResource DarkContextMenu}">
                                                     <MenuItem Header="実行…" CommandParameter="{Binding}" Command="{Binding Data.RunMirrorCommand, Source={StaticResource Shell}}" />
+                                                    <MenuItem Header="{Binding VerifyMenuText}" CommandParameter="{Binding}" Command="{Binding Data.VerifyMirrorCommand, Source={StaticResource Shell}}" />
+                                                    <MenuItem Header="中身を最初から照合…" CommandParameter="{Binding}" Command="{Binding Data.RestartVerifyMirrorCommand, Source={StaticResource Shell}}"
+                                                              Visibility="{Binding CanRestartVerify, Converter={StaticResource BoolToVisibility}}" />
                                                     <Separator />
                                                     <MenuItem Header="外す…" CommandParameter="{Binding}" Command="{Binding Data.RemoveMirrorCommand, Source={StaticResource Shell}}" />
                                                 </ContextMenu>
@@ -2410,7 +2318,8 @@
                                                     </TextBlock.ToolTip>
                                                     <Run Text="{Binding StateText, Mode=OneWay}" /><Run Text="  ·  " /><Run Text="{Binding SourceText, Mode=OneWay}" /><Run Text="  →  " /><Run Text="{Binding TargetText, Mode=OneWay}" />
                                                 </TextBlock>
-                                                <TextBlock Margin="0,2,0,0" FontSize="12" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding LastRunText}" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Margin="0,2,0,0" FontSize="12" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding LastRunText}" TextTrimming="CharacterEllipsis" ToolTip="{Binding LastRunText}" />
+                                                <TextBlock Margin="0,2,0,0" FontSize="12" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding VerifyText}" TextTrimming="CharacterEllipsis" ToolTip="{Binding VerifyText}" />
                                             </StackPanel>
                                         </DockPanel>
                                     </DataTemplate>
@@ -2419,60 +2328,31 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- 未完了の作業（待っている・失敗した。§5.12。あるときだけ） -->
-                    <StackPanel Visibility="{Binding HasBackupTasks, Converter={StaticResource BoolToVisibility}}">
-                        <DockPanel Margin="0,24,0,8">
-                            <Button DockPanel.Dock="Right" Style="{StaticResource FilterButton}" Content="今すぐ実行" Command="{Binding ProcessBackupsNowCommand}" Visibility="{Binding HasBackupWaiting, Converter={StaticResource BoolToVisibility}}"
-                                    ToolTip="待っている作業を今すぐ行う（失敗したものも試し直す）。ふだんは起動時・走査のあとに自動で行います" />
-                            <TextBlock Style="{StaticResource BackupHeading}" Text="{Binding BackupTasksHeading}" />
-                        </DockPanel>
+                    <!-- 2026-11-10: 中身の照合で見つけた問題（あるときだけ）。どちらが正しいかは分からないので、確かめる場所を開けるようにする -->
+                    <StackPanel x:Name="MirrorProblemSection" Visibility="{Binding HasMirrorProblems, Converter={StaticResource BoolToVisibility}}">
+                        <TextBlock Margin="4,24,12,0" Style="{StaticResource BackupHeading}" Text="{Binding MirrorProblemsHeading}" />
+                        <TextBlock Style="{StaticResource BackupNote}" Text="{Binding MirrorProblemsNote}" />
                         <Border Style="{StaticResource BackupCard}">
-                            <ItemsControl ItemsSource="{Binding BackupTasks}" Focusable="False">
+                            <ItemsControl ItemsSource="{Binding MirrorProblems}" Focusable="False">
                                 <ItemsControl.ItemTemplate>
-                                    <DataTemplate DataType="{x:Type vm:BackupTaskRow}">
-                                        <DockPanel Margin="0,6">
-                                            <Button DockPanel.Dock="Right" Margin="16,0,0,0" VerticalAlignment="Center" Style="{StaticResource FilterButton}" Content="一覧から外す"
-                                                    CommandParameter="{Binding}" ToolTip="バックアップ先を手で直したときに（バックアップ先は変えない）"
-                                                    Visibility="{Binding IsFailed, Converter={StaticResource BoolToVisibility}}"
-                                                    Command="{Binding DataContext.DiscardBackupTaskCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                    <DataTemplate DataType="{x:Type vm:MirrorProblemRow}">
+                                        <DockPanel Background="Transparent" Margin="0,6">
+                                            <DockPanel.ContextMenu>
+                                                <ContextMenu Style="{StaticResource DarkContextMenu}">
+                                                    <MenuItem Header="バックアップ元の場所を開く" CommandParameter="{Binding}" Command="{Binding Data.RevealMirrorProblemSourceCommand, Source={StaticResource Shell}}" />
+                                                    <MenuItem Header="バックアップ先の場所を開く" CommandParameter="{Binding}" Command="{Binding Data.RevealMirrorProblemTargetCommand, Source={StaticResource Shell}}" />
+                                                    <Separator />
+                                                    <MenuItem Header="確認した" CommandParameter="{Binding}" Command="{Binding Data.DismissMirrorProblemCommand, Source={StaticResource Shell}}" />
+                                                </ContextMenu>
+                                            </DockPanel.ContextMenu>
+                                            <Button DockPanel.Dock="Right" Margin="16,0,0,0" VerticalAlignment="Center" Style="{StaticResource FilterButton}" Content="確認した" CommandParameter="{Binding}"
+                                                    ToolTip="一覧から外す（ファイルには触れない）。場所を開くときは行を右クリック"
+                                                    Command="{Binding DataContext.DismissMirrorProblemCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                                             <StackPanel>
-                                                <TextBlock TextTrimming="CharacterEllipsis" ToolTip="{Binding Summary}">
-                                                    <Run x:Name="State" Text="{Binding StateText, Mode=OneWay}" Foreground="{StaticResource Accent2Brush}" /><Run Text="  " /><Run Text="{Binding Summary, Mode=OneWay}" />
+                                                <TextBlock TextTrimming="CharacterEllipsis" ToolTip="{Binding PathText}">
+                                                    <Run Text="{Binding KindText, Mode=OneWay}" Foreground="{StaticResource DangerBrush}" /><Run Text="  " /><Run Text="{Binding PathText, Mode=OneWay}" />
                                                 </TextBlock>
-                                                <TextBlock Margin="0,2,0,0" FontSize="12" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding Detail}" TextWrapping="Wrap" />
-                                            </StackPanel>
-                                        </DockPanel>
-                                        <DataTemplate.Triggers>
-                                            <DataTrigger Binding="{Binding IsFailed}" Value="True">
-                                                <Setter TargetName="State" Property="Foreground" Value="{StaticResource DangerBrush}" />
-                                            </DataTrigger>
-                                        </DataTemplate.Triggers>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </Border>
-                    </StackPanel>
-
-                    <!-- 消す予定（あるときだけ。件数が多くなるので一覧は既定で閉じる） -->
-                    <StackPanel Visibility="{Binding HasBackupDeletions, Converter={StaticResource BoolToVisibility}}">
-                        <DockPanel Margin="0,24,0,0">
-                            <Button DockPanel.Dock="Right" Style="{StaticResource FilterButton}" Content="{Binding BackupDeletionsToggleText}" Command="{Binding ToggleBackupDeletionsCommand}" />
-                            <TextBlock Style="{StaticResource BackupHeading}" Text="{Binding BackupDeletionsHeading}" />
-                        </DockPanel>
-                        <TextBlock Style="{StaticResource BackupNote}" Text="{Binding BackupDeletionsNote}" />
-                        <Border x:Name="BackupDeletionList" Style="{StaticResource BackupCard}" Visibility="{Binding IsBackupDeletionsOpen, Converter={StaticResource BoolToVisibility}}">
-                            <ItemsControl ItemsSource="{Binding BackupDeletions}" Focusable="False">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate DataType="{x:Type vm:BackupDeletionRow}">
-                                        <DockPanel Margin="0,6">
-                                            <Button DockPanel.Dock="Right" Margin="16,0,0,0" VerticalAlignment="Center" Style="{StaticResource FilterButton}" Content="取り消す"
-                                                    CommandParameter="{Binding}" ToolTip="バックアップ先のコピーを残す"
-                                                    Command="{Binding DataContext.CancelBackupDeletionCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
-                                            <StackPanel>
-                                                <TextBlock Text="{Binding PathText}" TextTrimming="CharacterEllipsis" ToolTip="{Binding PathText}" />
-                                                <TextBlock Margin="0,2,0,0" FontSize="12" Foreground="{StaticResource SubtleTextBrush}" TextWrapping="Wrap">
-                                                    <Run Text="{Binding DueText, Mode=OneWay}" /><Run Text="にバックアップ先のごみ箱へ  ·  " /><Run Text="{Binding Detail, Mode=OneWay}" />
-                                                </TextBlock>
+                                                <TextBlock Margin="0,2,0,0" FontSize="12" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding DetailText}" TextTrimming="CharacterEllipsis" ToolTip="{Binding DetailText}" />
                                             </StackPanel>
                                         </DockPanel>
                                     </DataTemplate>
@@ -2935,10 +2815,10 @@
                             </StackPanel>
                         </StackPanel>
                     </Button>
-                    <!-- v1.1.0（2026-11-06 ユーザー希望「一括バックアップを押しやすい場所に」）: すべてのバックアップ先を揃える（確認の画面で中身を見てから） -->
+                    <!-- v1.1.0（2026-11-06 ユーザー希望「一括バックアップを押しやすい場所に」）: 完全バックアップをすべて行う（確認の画面で中身を見てから） -->
                     <Button x:Name="HomeBackup" Padding="12,8" MinWidth="170" Background="{StaticResource SurfaceBrush}"
                             Style="{StaticResource GhostButton}" HorizontalContentAlignment="Left"
-                            Command="{Binding BackupEverythingCommand}" ToolTip="すべてのバックアップ先を揃え、完全バックアップをすべて行う（それぞれ確認してから）">
+                            Command="{Binding BackupEverythingCommand}" ToolTip="完全バックアップをすべて行う（一覧を確かめてから）">
                         <StackPanel Orientation="Horizontal">
                             <Border Style="{StaticResource NavTile}" Width="34" Height="34" CornerRadius="10" Background="{Binding Converter={x:Static views:NavTiles.Brush}, ConverterParameter=バックアップ, Source={x:Null}}">
                                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE895;" FontSize="18" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />

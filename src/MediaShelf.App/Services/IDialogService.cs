@@ -76,21 +76,15 @@ public interface IDialogService
 /// </summary>
 public sealed record MediaEditRequest(string Name, string Icon, MediaShelf.Core.Model.MediaKind OpenAs = MediaShelf.Core.Model.MediaKind.Image,
     IReadOnlyList<string>? Extensions = null, IReadOnlyList<MediaShelf.Core.Model.MediaFolder>? Folders = null,
-    MediaShelf.Core.Catalog.FolderGrouping? Grouping = null, bool ReadAiPrompt = false,
-    IReadOnlyDictionary<MediaShelf.Core.Model.MediaFolder, string?>? Backups = null,
-    IReadOnlyList<MediaShelf.Core.Model.MediaFolder>? SyncBackups = null);
-// Backups（v0.63.0）: 変えた対象フォルダーのバックアップ先（バックアップ先のフルパス。null は外す）。変えていないフォルダーは入れない。
+    MediaShelf.Core.Catalog.FolderGrouping? Grouping = null, bool ReadAiPrompt = false);
 // v0.64.0 の View（一覧の表示）は v0.65.0 でなくした（右クリックで変えるとメディアごとに覚える）。
 
-/// <summary>対象フォルダーの今のバックアップ先の説明（v0.63.0）。Own はそのフォルダー自身にバックアップ先がある（上のフォルダーのバックアップ先に含まれるだけなら false）。</summary>
-public sealed record MediaBackupInfo(string Text, bool Own);
 
 /// <summary>
 /// メディアの編集画面の作り（v0.55.0）。PickFolder はフォルダーを選ぶ（ルートの外・キャンセルは null）、DescribeFolder は画面に出す場所。
 /// </summary>
 public sealed record MediaEditOptions(bool CanChooseOpenAs, Func<MediaShelf.Core.Model.MediaFolder?> PickFolder,
-    Func<MediaShelf.Core.Model.MediaFolder, string> DescribeFolder,
-    Func<MediaShelf.Core.Model.MediaFolder, MediaBackupInfo>? DescribeBackup = null, Func<MediaShelf.Core.Model.MediaFolder, string?>? PickBackupFolder = null);
+    Func<MediaShelf.Core.Model.MediaFolder, string> DescribeFolder);
 
 public sealed class WpfDialogService : IDialogService
 {

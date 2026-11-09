@@ -26,25 +26,24 @@ public sealed class BackupPageTests : IDisposable
     [Fact]
     public void State_ShowsWhatNeedsHandlingFirst()
     {
-        Assert.Equal("バックアップ先がまだありません", ShellViewModel.DescribeBackup(0, 0, 0, 0, 0).Title);
-        Assert.True(ShellViewModel.DescribeBackup(0, 0, 0, 0, 0).NeedsAttention);
+        var none = ShellViewModel.DescribeBackup(0, 0, 0, 0);
+        Assert.Equal("バックアップ先がまだありません", none.Title);
+        Assert.True(none.NeedsAttention);
 
-        // 失敗 → つながっていない → 待っている の順
-        Assert.Equal("2 件を処理できませんでした", ShellViewModel.DescribeBackup(1, 1, 2, 5, 3).Title);
-        Assert.Equal("3 件のバックアップ先がつながっていません", ShellViewModel.DescribeBackup(1, 1, 0, 5, 3).Title);
-
-        var waiting = ShellViewModel.DescribeBackup(1, 0, 0, 5, 0);
-        Assert.Equal("5 件が順番を待っています", waiting.Title);
-        Assert.False(waiting.NeedsAttention);
+        // 中身が合わない → つながっていない → 前回 一部できなかった の順
+        Assert.Equal("中身が合わないファイルが 2 件あります", ShellViewModel.DescribeBackup(3, 2, 1, 1).Title);
+        Assert.Equal("1 組のドライブがつながっていません", ShellViewModel.DescribeBackup(3, 0, 1, 1).Title);
+        var partial = ShellViewModel.DescribeBackup(3, 0, 0, 1);
+        Assert.Equal("1 組は前回 一部できませんでした", partial.Title);
+        Assert.True(partial.NeedsAttention);
     }
 
     /// <summary>中身を比べるまで「揃っている」とは言えない（嘘の安心をさせない）。</summary>
     [Fact]
     public void State_DoesNotClaimEverythingIsBackedUp()
     {
-        var idle = ShellViewModel.DescribeBackup(6, 3, 0, 0, 0);
-        Assert.Equal("待っている作業はありません", idle.Title);
-        Assert.Contains("自動 6 フォルダー・完全バックアップ 3 組", idle.Detail);
+        var idle = ShellViewModel.DescribeBackup(3, 0, 0, 0);
+        Assert.Equal("完全バックアップ 3 組を登録しています", idle.Title);
         Assert.False(idle.NeedsAttention);
         Assert.DoesNotContain("揃っています", idle.Title + idle.Detail);
     }
@@ -84,14 +83,14 @@ public sealed class BackupPageTests : IDisposable
         foreach (var file in files)
         {
             var text = File.ReadAllText(file);
-            foreach (var old in new[] { "写し先", "写し元", "写す元", "バックアップ側", "今すぐ反映" })
+            foreach (var old in new[] { "写し先", "写し元", "写す元", "バックアップ側", "今すぐ反映", "自動でバックアップ", "消す予定" })
                 Assert.False(text.Contains(old, StringComparison.Ordinal), $"{Path.GetFileName(file)} に「{old}」");
         }
     }
 
-    /// <summary>先頭のカードに、状態の札（失敗があるので黄色）と「すべてバックアップ」（強調色）が描かれる。消す予定の一覧は閉じている。</summary>
+    /// <summary>先頭のカードに状態の札（合わないファイルがあるので黄色）と「すべてバックアップ」（強調色）。行に実行と照合の記録。下に合わないファイルの一覧。</summary>
     [Fact]
-    public void Page_DrawsTheStateAndTheOneMainButton_WithDeletionsClosed()
+    public void Page_DrawsTheStateTheRunRecordsAndTheProblemList()
     {
         var path = Path.Combine(_tempDir, "backup.png");
         Directory.CreateDirectory(_tempDir);
@@ -111,15 +110,22 @@ public sealed class BackupPageTests : IDisposable
         Assert.True(Count(282, 326, 124, 168, 0xFFD60A) > 500, "状態の札が黄色でない");
         Assert.True(Count(1075, 1220, 128, 164, 0x0A84FF) > 2000, "すべてバックアップのボタンが描かれていない");
 
-        // 最後の実行: 先頭のカードの 3 行目・自動の行の 3 行目・完全バックアップの行の 3 行目に文字が描かれる
         int TextPixels(int top, int bottom) =>
             Enumerable.Range(top, bottom - top).Sum(y => Enumerable.Range(280, 240).Count(x => ((pixels[y * 1280 + x] >> 8) & 0xFF) > 0x70));
         Assert.True(TextPixels(174, 188) > 150, "先頭のカードに最後の実行が描かれていない");
-        Assert.True(TextPixels(450, 463) > 150, "自動の行に最後の実行が描かれていない");
-        Assert.True(TextPixels(624, 637) > 150, "完全バックアップの行に最後の実行が描かれていない");
+        Assert.True(TextPixels(MirrorRunLine, MirrorRunLine + 13) > 150, "完全バックアップの行に最後の実行が描かれていない");
+        Assert.True(TextPixels(MirrorVerifyLine, MirrorVerifyLine + 13) > 150, "完全バックアップの行に中身の照合が描かれていない");
+        var red = Enumerable.Range(ProblemTop, 20).Sum(y => Enumerable.Range(264, 960).Count(x => ((pixels[y * 1280 + x] >> 16) & 0xFF) > 0xB0 && ((pixels[y * 1280 + x] >> 8) & 0xFF) < 0x70));
+        Assert.True(red > 50, $"合わないファイルの種類が赤で描かれていない（{red}）");
 
-        // 閉じた「消す予定」のあとには何も描かれない（縦に余っている下の方は地の色だけ）
+        // 一覧のあとには何も描かれない（縦に余っている下の方は地の色だけ）
         var lastDrawn = Enumerable.Range(0, 1350).Reverse().First(y => Enumerable.Range(264, 960).Any(x => (pixels[y * 1280 + x] & 0xFFFFFF) != 0));
-        Assert.True(lastDrawn < 880, $"下の端が y={lastDrawn}（一覧が開いている）");
+        Assert.True(lastDrawn < ProblemTop + 60, $"下の端が y={lastDrawn}（余計なものが描かれている）");
     }
+
+    private const int MirrorRunLine = 468;
+
+    private const int MirrorVerifyLine = 486;
+
+    private const int ProblemTop = 628;
 }

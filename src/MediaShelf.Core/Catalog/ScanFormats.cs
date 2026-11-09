@@ -36,13 +36,4 @@ public sealed record ScanFormats(IReadOnlyDictionary<string, MediaKind> Files, b
     public bool SameAs(ScanFormats other) =>
         HtmlGames == other.HtmlGames && Files.Count == other.Files.Count
         && Files.All(f => other.Files.TryGetValue(f.Key, out var kind) && kind == f.Value);
-
-    /// <summary>other にはなく、こちらで新しく作品にする拡張子（バックアップへ写す予定に積まないため）。</summary>
-    public IReadOnlySet<string> AddedSince(ScanFormats other)
-    {
-        var added = new HashSet<string>(Files.Keys.Where(k => !other.Files.ContainsKey(k)), StringComparer.Ordinal);
-        if (HtmlGames && !other.HtmlGames)
-            added.Add("html");
-        return added;
-    }
 }

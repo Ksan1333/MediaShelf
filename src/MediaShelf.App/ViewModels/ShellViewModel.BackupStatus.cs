@@ -1,5 +1,3 @@
-using CommunityToolkit.Mvvm.ComponentModel;
-using CommunityToolkit.Mvvm.Input;
 using MediaShelf.Core.Catalog;
 
 namespace MediaShelf.App.ViewModels;
@@ -8,28 +6,25 @@ namespace MediaShelf.App.ViewModels;
 public sealed record BackupState(string Title, string Detail, bool NeedsAttention);
 
 // v1.8.0（2026-11-09 ユーザー指摘「バックアップの UIUX がわかりにくすぎる」）: 画面の先頭で今の状態と次にすることが分かるようにした。
-// 中身を比べるまで「揃っている」とは言えないので、分かっていること（待っている作業・失敗・つながっていない先）だけを書く。
+// 中身を比べるまで「揃っている」とは言えないので、分かっていることだけを書く。
 public sealed partial class ShellViewModel
 {
-    /// <summary>登録の数と作業の数から、画面の先頭の文を決める。先に手当てが要るものから出す。</summary>
-    public static BackupState DescribeBackup(int pairs, int mirrors, int failed, int waiting, int offline)
+    /// <summary>登録の数と問題の数から、画面の先頭の文を決める。先に手当てが要るものから出す。</summary>
+    public static BackupState DescribeBackup(int mirrors, int problems, int offline, int partial)
     {
-        if (pairs + mirrors == 0)
-            return new("バックアップ先がまだありません", "下の「自動でバックアップ」か「完全バックアップ」から、バックアップ先を決めてください。", true);
-        if (failed > 0)
-            return new($"{failed:N0} 件を処理できませんでした", "下の一覧で理由を確かめて、「試し直す」を押してください。", true);
+        if (mirrors == 0)
+            return new("バックアップ先がまだありません", "下の「＋ 足す…」で、バックアップ元とバックアップ先を決めてください。", true);
+        if (problems > 0)
+            return new($"中身が合わないファイルが {problems:N0} 件あります", "下の一覧で確かめてください。どちらが正しいかはアプリには分からないので、自動では直しません。", true);
         if (offline > 0)
-            return new($"{offline:N0} 件のバックアップ先がつながっていません", "ドライブをつないでください。つなぐまで、その分の作業は待っています。", true);
-        var counts = (pairs > 0 ? $"自動 {pairs:N0} フォルダー" : "") + (pairs > 0 && mirrors > 0 ? "・" : "") + (mirrors > 0 ? $"完全バックアップ {mirrors:N0} 組" : "");
-        return waiting > 0
-            ? new($"{waiting:N0} 件が順番を待っています", $"自動で行います（{counts}）。", false)
-            : new("待っている作業はありません", $"{counts} を登録しています。全体を確かめるときは「すべてバックアップ」を押してください。", false);
+            return new($"{offline:N0} 組のドライブがつながっていません", "つなぐまで、その組は行えません。", true);
+        if (partial > 0)
+            return new($"{partial:N0} 組は前回 一部できませんでした", "下の行で内訳を確かめて、もう一度「実行…」を押してください。", true);
+        return new($"完全バックアップ {mirrors:N0} 組を登録しています", "行うのは押したときだけです。全体を確かめるときは「すべてバックアップ」を押してください。", false);
     }
 
-    private BackupState CurrentBackupState => DescribeBackup(BackupRoots.Count, Mirrors.Count,
-        BackupTasks.Count(t => t.IsFailed) + BackupDeletions.Count(d => d.IsFailed),
-        BackupTasks.Count(t => !t.IsFailed),
-        BackupRoots.Count(r => !r.IsConnected) + Mirrors.Count(m => !m.IsConnected));
+    private BackupState CurrentBackupState => DescribeBackup(Mirrors.Count, MirrorProblemCount, Mirrors.Count(m => !m.IsConnected),
+        Mirrors.Count(m => m.LastRun?.State == BackupRun.Partial));
 
     public string BackupStateTitle => CurrentBackupState.Title;
 
@@ -44,11 +39,27 @@ public sealed partial class ShellViewModel
             return "実行の記録はまだありません";
         var result = run.State switch
         {
-            BackupRun.Partial => "・一部できませんでした",
+            BackupRun.Partial => "・一部できませんでした" + (run.Detail is { } detail ? $": {detail}" : ""),
             BackupRun.Cancelled => "・中止しました",
             _ => "",
         };
         return $"最後の実行: {run.AtUtc.ToLocalTime():yyyy/MM/dd HH:mm}（{Ago(nowUtc - run.AtUtc)}{result}）";
+    }
+
+    /// <summary>1 つの組の中身の照合。すべて読み比べて何もなかったときだけ「問題なし」と言う。</summary>
+    public static string DescribeVerify(MirrorVerification? verification, int problems, DateTime nowUtc)
+    {
+        var found = problems > 0 ? $"・合わない {problems:N0} 件" : "";
+        if (verification is null)
+            return "中身の照合: まだしていません";
+        if (verification.IsPaused)
+            return $"中身の照合: 途中です（次は続きから行います{found}）";
+        if (verification.AtUtc is not { } at)
+            return "中身の照合: まだしていません";
+        var result = verification.State == BackupRun.Partial
+            ? $"{found}・照合していないものあり: {verification.Detail}"
+            : problems > 0 ? found : "・問題なし";
+        return $"中身の照合: {at.ToLocalTime():yyyy/MM/dd HH:mm}（{Ago(nowUtc - at)}{result}）";
     }
 
     /// <summary>画面の先頭の文: いちばん新しい実行と、記録のない組の数。組がなければ空。</summary>
@@ -67,66 +78,16 @@ public sealed partial class ShellViewModel
         : elapsed.TotalDays < 1 ? $"{(int)elapsed.TotalHours} 時間前"
         : $"{(int)elapsed.TotalDays:N0} 日前";
 
-    public string BackupLastRunText => DescribeLastRun(BackupRoots.Select(r => r.LastRun).Concat(Mirrors.Select(m => m.LastRun)).ToList(), DateTime.UtcNow);
+    public string BackupLastRunText => DescribeLastRun(Mirrors.Select(m => m.LastRun).ToList(), DateTime.UtcNow);
 
-    public bool HasBackupLastRunText => BackupRoots.Count + Mirrors.Count > 0;
-
-    public bool HasBackupFailures => BackupTasks.Any(t => t.IsFailed) || BackupDeletions.Any(d => d.IsFailed);
-
-    public bool HasBackupWaiting => BackupTasks.Any(t => !t.IsFailed);
-
-    public bool HasManyMirrors => Mirrors.Count > 1;
-
-    public bool HasBackupRoots => BackupRoots.Count > 0;
-
-    public string BackupTasksHeading => $"未完了の作業（{BackupTasks.Count:N0} 件）";
-
-    public string BackupDeletionsHeading => $"消す予定（{BackupDeletions.Count:N0} 件）";
-
-    /// <summary>消す予定の説明。いつ消えるかを、一覧を開かなくても分かるようにする。</summary>
-    public string BackupDeletionsNote
-    {
-        get
-        {
-            if (BackupDeletions.Count == 0)
-                return "";
-            var next = BackupDeletions.Min(d => d.Deletion.DueAtUtc).ToLocalTime();
-            var failed = BackupDeletions.Count(d => d.IsFailed);
-            return $"元のフォルダーから消したもののコピーです。いちばん早いものは {next:yyyy/MM/dd} 以降にバックアップ先のごみ箱へ移します。"
-                + (failed > 0 ? $"うち {failed:N0} 件は失敗しています。" : "")
-                + "残したいものは一覧で取り消せます。";
-        }
-    }
-
-    /// <summary>消す予定の一覧を開いているか（件数が多くなるので、既定は閉じておく）。</summary>
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(BackupDeletionsToggleText))]
-    public partial bool IsBackupDeletionsOpen { get; set; }
-
-    public string BackupDeletionsToggleText => IsBackupDeletionsOpen ? "一覧を閉じる" : "一覧を見る";
-
-    [RelayCommand]
-    private void ToggleBackupDeletions() => IsBackupDeletionsOpen = !IsBackupDeletionsOpen;
-
-    /// <summary>自動の行の右クリック「今すぐ揃える…」。</summary>
-    [RelayCommand]
-    private Task SyncBackupPairAsync(BackupRootRow? row) => row is null ? Task.CompletedTask : SyncBackupsAsync([row.Pair]);
-
-    /// <summary>「バックアップ先を選ぶ…」: 選ぶ場所（設定のメディアの歯車）を開く。</summary>
-    [RelayCommand]
-    private void OpenBackupSettings()
-    {
-        SelectedNav = _nav.First(n => n.Label == "設定");
-        SettingsSection = "メディア";
-        StatusText = "メディアの歯車 →「フォルダー」の「バックアップ先…」で選びます";
-    }
+    public bool HasBackupLastRunText => Mirrors.Count > 0;
 
     private void RaiseBackupState()
     {
         foreach (var name in new[]
                  {
-                     nameof(BackupStateTitle), nameof(BackupStateDetail), nameof(BackupNeedsAttention), nameof(BackupLastRunText), nameof(HasBackupLastRunText), nameof(HasBackupFailures), nameof(HasBackupWaiting), nameof(HasManyMirrors),
-                     nameof(HasBackupRoots), nameof(BackupTasksHeading), nameof(BackupDeletionsHeading), nameof(BackupDeletionsNote),
+                     nameof(BackupStateTitle), nameof(BackupStateDetail), nameof(BackupNeedsAttention), nameof(BackupLastRunText), nameof(HasBackupLastRunText),
+                     nameof(HasMirrorProblems), nameof(MirrorProblemsHeading), nameof(MirrorProblemsNote),
                  })
             OnPropertyChanged(name);
     }
