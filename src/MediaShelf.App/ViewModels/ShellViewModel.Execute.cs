@@ -163,11 +163,17 @@ public sealed partial class ShellViewModel
     /// <summary>同期で読む（画面書き出し・テスト用）。</summary>
     public void LoadInterrupted() => FillInterrupted(_library.FindInterrupted());
 
+    private readonly object _interruptedFill = new();
+
     private void FillInterrupted(IReadOnlyList<InterruptedOperation> list)
     {
-        Interrupted.Clear();
-        foreach (var operation in list)
-            Interrupted.Add(new InterruptedRow(operation));
+        // 画面のスレッドがないとき（テスト・画面書き出し）は、非同期の読み込みの続きが別のスレッドで動く。消して足す間に割り込まれると行が重なる
+        lock (_interruptedFill)
+        {
+            Interrupted.Clear();
+            foreach (var operation in list)
+                Interrupted.Add(new InterruptedRow(operation));
+        }
         OnPropertyChanged(nameof(HasInterrupted));
     }
 
