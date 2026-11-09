@@ -730,6 +730,80 @@ public sealed class BackupTests : IDisposable
         Assert.Equal(["バックアップ先のドライブが接続されていません"], _library.RunBackupSync(preview).Errors);
     }
 
+    private BackupRun? LastRun => _library.GetBackupRuns().GetValueOrDefault((_root.Id, ""));
+
+    /// <summary>2026-11-09 ユーザー希望「バックアップをいつ実行したかわかるようにしてほしい」: 揃えると日時と結果が残り、中止のあとに作業を 1 件済ませても中止のまま。</summary>
+    [Fact]
+    public void Sync_RecordsWhenItRan_AndACancelStaysUntilTheNextFullRun()
+    {
+        Assert.Null(LastRun);
+        File.WriteAllBytes(Primary(@"10_video\架空の足りない動画.mp4"), [1, 2, 3]);
+
+        using var cancel = new CancellationTokenSource();
+        cancel.Cancel();
+        _library.RunBackupSync(PlanSync(), cancellationToken: cancel.Token);
+        var cancelledAt = _now;
+        Assert.Equal(new BackupRun(cancelledAt, BackupRun.Cancelled), LastRun);
+
+        _now = _now.AddHours(1);
+        MoveVideoTo20Anime();
+        Assert.True(Process().Done > 0);
+        Assert.Equal(new BackupRun(cancelledAt, BackupRun.Cancelled), LastRun);
+
+        _now = _now.AddHours(1);
+        _library.RunBackupSync(PlanSync());
+        Assert.Equal(new BackupRun(_now, BackupRun.Done), LastRun);
+
+        // 待っている作業を行っても新しくなる（走査で見つけたファイルや移動は、自動のバックアップの実行そのもの）
+        _now = _now.AddHours(1);
+        var other = Work(@"10_video\ABC-123 架空の品番作品 (1).mp4");
+        Assert.True(_library.MoveWorkTo(other, _root.Id, "20_anime", _library.GetRoots()).Succeeded);
+        Process();
+        Assert.Equal(new BackupRun(_now, BackupRun.Done), LastRun);
+    }
+
+    /// <summary>接続していなくて行えなかったときは、実行した記録を残さない。</summary>
+    [Fact]
+    public void Sync_RecordsNothing_WhenItCouldNotRun()
+    {
+        Disconnect();
+        _library.RunBackupSync(PlanSync());
+        Assert.Null(LastRun);
+    }
+
+    /// <summary>同じバックアップ先を選び直しても記録は残り、別の先に変えると前の記録は引き継がない。</summary>
+    [Fact]
+    public void ChangingTheBackupFolder_ClearsTheRecord()
+    {
+        _library.RunBackupSync(PlanSync());
+        Assert.NotNull(LastRun);
+
+        Assert.Null(_library.SetBackupPair(_root, _backupPath));
+        Assert.NotNull(LastRun);
+
+        Assert.Null(_library.SetBackupPair(_root, Directory.CreateDirectory(_temp.Combine("D", "別の先")).FullName));
+        Assert.Null(LastRun);
+    }
+
+    /// <summary>比べて写すものがなくても実行として残り、画面の行と先頭に出る。</summary>
+    [Fact]
+    public async Task Shell_RecordsARunThatFoundNothingToCopy_AndShowsIt()
+    {
+        var shell = TestShell.Flat(new ShellViewModel(_library, new Opener(), new Dialogs()));
+        shell.Reload();
+        shell.LoadBackups();
+        Assert.Equal("実行の記録はまだありません", shell.BackupLastRunText);
+        Assert.Equal("実行の記録はまだありません", shell.BackupRoots.Single().LastRunText);
+
+        await shell.SyncAllBackupsCommand.ExecuteAsync(null);
+
+        Assert.Equal("バックアップ先はバックアップ元と同じ構成です", shell.StatusText);
+        Assert.Equal(new BackupRun(_now, BackupRun.Done), LastRun);
+        shell.LoadBackups();
+        Assert.StartsWith($"最後の実行: {_now.ToLocalTime():yyyy/MM/dd HH:mm}", shell.BackupRoots.Single().LastRunText);
+        Assert.Equal(shell.BackupRoots.Single().LastRunText, shell.BackupLastRunText);
+    }
+
     private static void CopyTree(string from, string to)
     {
         Directory.CreateDirectory(to);

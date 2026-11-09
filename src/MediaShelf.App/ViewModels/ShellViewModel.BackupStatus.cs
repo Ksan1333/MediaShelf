@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using MediaShelf.Core.Catalog;
 
 namespace MediaShelf.App.ViewModels;
 
@@ -35,6 +36,40 @@ public sealed partial class ShellViewModel
     public string BackupStateDetail => CurrentBackupState.Detail;
 
     public bool BackupNeedsAttention => CurrentBackupState.NeedsAttention;
+
+    /// <summary>1 つの組の最後の実行（2026-11-09 ユーザー希望「バックアップをいつ実行したかわかるようにしてほしい」）。</summary>
+    public static string DescribeRun(BackupRun? run, DateTime nowUtc)
+    {
+        if (run is null)
+            return "実行の記録はまだありません";
+        var result = run.State switch
+        {
+            BackupRun.Partial => "・一部できませんでした",
+            BackupRun.Cancelled => "・中止しました",
+            _ => "",
+        };
+        return $"最後の実行: {run.AtUtc.ToLocalTime():yyyy/MM/dd HH:mm}（{Ago(nowUtc - run.AtUtc)}{result}）";
+    }
+
+    /// <summary>画面の先頭の文: いちばん新しい実行と、記録のない組の数。組がなければ空。</summary>
+    public static string DescribeLastRun(IReadOnlyList<BackupRun?> runs, DateTime nowUtc)
+    {
+        if (runs.Count == 0)
+            return "";
+        var latest = runs.OfType<BackupRun>().MaxBy(r => r.AtUtc);
+        var without = runs.Count(r => r is null);
+        return DescribeRun(latest, nowUtc) + (latest is not null && without > 0 ? $"　記録のないもの {without:N0} 件" : "");
+    }
+
+    private static string Ago(TimeSpan elapsed) =>
+        elapsed.TotalMinutes < 1 ? "たった今"
+        : elapsed.TotalHours < 1 ? $"{(int)elapsed.TotalMinutes} 分前"
+        : elapsed.TotalDays < 1 ? $"{(int)elapsed.TotalHours} 時間前"
+        : $"{(int)elapsed.TotalDays:N0} 日前";
+
+    public string BackupLastRunText => DescribeLastRun(BackupRoots.Select(r => r.LastRun).Concat(Mirrors.Select(m => m.LastRun)).ToList(), DateTime.UtcNow);
+
+    public bool HasBackupLastRunText => BackupRoots.Count + Mirrors.Count > 0;
 
     public bool HasBackupFailures => BackupTasks.Any(t => t.IsFailed) || BackupDeletions.Any(d => d.IsFailed);
 
@@ -90,7 +125,7 @@ public sealed partial class ShellViewModel
     {
         foreach (var name in new[]
                  {
-                     nameof(BackupStateTitle), nameof(BackupStateDetail), nameof(BackupNeedsAttention), nameof(HasBackupFailures), nameof(HasBackupWaiting), nameof(HasManyMirrors),
+                     nameof(BackupStateTitle), nameof(BackupStateDetail), nameof(BackupNeedsAttention), nameof(BackupLastRunText), nameof(HasBackupLastRunText), nameof(HasBackupFailures), nameof(HasBackupWaiting), nameof(HasManyMirrors),
                      nameof(HasBackupRoots), nameof(BackupTasksHeading), nameof(BackupDeletionsHeading), nameof(BackupDeletionsNote),
                  })
             OnPropertyChanged(name);

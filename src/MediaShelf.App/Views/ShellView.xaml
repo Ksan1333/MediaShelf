@@ -2263,6 +2263,8 @@
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock x:Name="BackupStateTitleText" FontSize="18" FontWeight="SemiBold" Text="{Binding BackupStateTitle}" TextWrapping="Wrap" />
                                 <TextBlock Margin="0,3,0,0" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding BackupStateDetail}" TextWrapping="Wrap" />
+                                <TextBlock x:Name="BackupLastRun" Margin="0,3,0,0" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding BackupLastRunText}" TextWrapping="Wrap"
+                                           Visibility="{Binding HasBackupLastRunText, Converter={StaticResource BoolToVisibility}}" />
                             </StackPanel>
                         </DockPanel>
                     </Border>
@@ -2355,6 +2357,7 @@
                                                 <TextBlock Margin="0,2,0,0" FontSize="12" Foreground="{StaticResource SubtleTextBrush}" TextTrimming="CharacterEllipsis" ToolTip="{Binding BackupText}">
                                                     <Run Text="→  " /><Run Text="{Binding BackupText, Mode=OneWay}" />
                                                 </TextBlock>
+                                                <TextBlock Margin="0,2,0,0" FontSize="12" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding LastRunText}" TextTrimming="CharacterEllipsis" />
                                             </StackPanel>
                                         </DockPanel>
                                         <DataTemplate.Triggers>
@@ -2407,6 +2410,7 @@
                                                     </TextBlock.ToolTip>
                                                     <Run Text="{Binding StateText, Mode=OneWay}" /><Run Text="  ·  " /><Run Text="{Binding SourceText, Mode=OneWay}" /><Run Text="  →  " /><Run Text="{Binding TargetText, Mode=OneWay}" />
                                                 </TextBlock>
+                                                <TextBlock Margin="0,2,0,0" FontSize="12" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding LastRunText}" TextTrimming="CharacterEllipsis" />
                                             </StackPanel>
                                         </DockPanel>
                                     </DataTemplate>

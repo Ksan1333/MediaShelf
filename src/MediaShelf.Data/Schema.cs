@@ -498,6 +498,15 @@ internal static class Schema
             created_at       TEXT NOT NULL
         );
         """,
+
+        // v28: バックアップを最後に実行した日時と結果（2026-11-09 ユーザー希望「バックアップをいつ実行したかわかるようにしてほしい」）。
+        // last_run_state は done / partial（一部できなかった）/ cancelled（中止）。これより前の実行は分からないので NULL のまま
+        """
+        ALTER TABLE backup_pairs ADD COLUMN last_run_at TEXT;
+        ALTER TABLE backup_pairs ADD COLUMN last_run_state TEXT;
+        ALTER TABLE mirror_pairs ADD COLUMN last_run_at TEXT;
+        ALTER TABLE mirror_pairs ADD COLUMN last_run_state TEXT;
+        """,
     ];
 
 }

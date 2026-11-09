@@ -2,6 +2,7 @@ using System.IO;
 using MediaShelf.App.Diagnostics;
 using MediaShelf.App.Services;
 using MediaShelf.App.ViewModels;
+using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Platform;
 using MediaShelf.Data;
 using MediaShelf.Organizing;
@@ -331,6 +332,43 @@ public sealed class MirrorTests : IDisposable
         public OpenResult Open(string fullPath) => OpenResult.Opened;
 
         public OpenResult Reveal(string fullPath) => OpenResult.Opened;
+    }
+
+    /// <summary>2026-11-09: やめたら残さない。行うと残る。比べて変えるものがなくても残る。一部できなかった・中止は結果も残す。</summary>
+    [Fact]
+    public async Task Run_RecordsWhenItRan_ButNotWhenDeclined()
+    {
+        Write(Path.Combine(_source, "セーブ.sav"), [1]);
+        Assert.Null(_library.AddMirrorPair(_source, _target));
+        var dialogs = new Dialogs { ConfirmResults = new Queue<bool>([false, true]) };
+        var shell = TestShell.Flat(new ShellViewModel(_library, new Opener(), dialogs));
+        shell.Reload();
+        BackupRun? Run() => _library.GetMirrorRuns().GetValueOrDefault(_library.GetMirrorPairs().Single().Id);
+
+        await shell.RunAllMirrorsCommand.ExecuteAsync(null);
+        Assert.Equal(1, dialogs.Confirmed);
+        Assert.Null(Run());
+
+        await shell.RunAllMirrorsCommand.ExecuteAsync(null);
+        Assert.Equal(2, dialogs.Confirmed);
+        Assert.Equal(BackupRun.Done, Run()?.State);
+
+        _library.RemoveMirrorPair(_library.GetMirrorPairs().Single().Id);
+        Assert.Null(_library.AddMirrorPair(_source, _target));
+        Assert.Null(Run());
+        await shell.RunAllMirrorsCommand.ExecuteAsync(null);
+        Assert.Equal(2, dialogs.Confirmed); // 同じなので確認は出ない
+        Assert.Equal("完全バックアップ: バックアップ先はバックアップ元と同じです", shell.StatusText);
+        Assert.Equal(BackupRun.Done, Run()?.State);
+
+        File.WriteAllBytes(Path.Combine(_source, "セーブ2.sav"), [2]);
+        using var cancel = new CancellationTokenSource();
+        cancel.Cancel();
+        _library.RunMirror(Plan(), cancellationToken: cancel.Token);
+        Assert.Equal(BackupRun.Cancelled, Run()?.State);
+
+        shell.LoadBackups();
+        Assert.Contains("中止しました", shell.Mirrors.Single().LastRunText);
     }
 
     private sealed class Dialogs(params string[] folders) : IDialogService

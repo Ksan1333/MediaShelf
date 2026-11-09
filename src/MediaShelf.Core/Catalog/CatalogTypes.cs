@@ -159,6 +159,17 @@ public sealed record MirrorPair(string Id, string SourceVolumeId, string SourceP
     string TargetVolumeId, string TargetPath, string? TargetLastMount);
 
 /// <summary>
+/// バックアップを最後に実行した記録。State は done・partial（一部できなかった）・cancelled（中止）。
+/// BackupPair・MirrorPair は辞書のキーに使うので、実行のたびに変わるこの記録は別に持つ。
+/// </summary>
+public sealed record BackupRun(DateTime AtUtc, string State)
+{
+    public const string Done = "done";
+    public const string Partial = "partial";
+    public const string Cancelled = "cancelled";
+}
+
+/// <summary>
 /// バックアップ先へ反映する操作 1 件（§5.12）。保管先で From → To に移した・名前を変えたので、バックアップ先でも同じにする。
 /// パスはそれぞれのルートからの相対パス。State は pending（未接続などで待っている）か failed（理由は Error）。済んだものは消す。
 /// </summary>

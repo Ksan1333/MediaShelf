@@ -3,6 +3,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using MediaShelf.App.Diagnostics;
 using MediaShelf.App.ViewModels;
+using MediaShelf.Core.Catalog;
 
 namespace MediaShelf.Tests;
 
@@ -48,6 +49,31 @@ public sealed class BackupPageTests : IDisposable
         Assert.DoesNotContain("揃っています", idle.Title + idle.Detail);
     }
 
+    /// <summary>2026-11-09 ユーザー希望「バックアップをいつ実行したかわかるようにしてほしい」。</summary>
+    [Fact]
+    public void LastRun_SaysWhenAndHowItEnded()
+    {
+        var now = new DateTime(2026, 11, 9, 12, 0, 0, DateTimeKind.Utc);
+        string Local(DateTime at) => at.ToLocalTime().ToString("yyyy/MM/dd HH:mm");
+        BackupRun Run(TimeSpan ago, string state = BackupRun.Done) => new(now - ago, state);
+
+        Assert.Equal("実行の記録はまだありません", ShellViewModel.DescribeRun(null, now));
+        Assert.Equal($"最後の実行: {Local(now)}（たった今）", ShellViewModel.DescribeRun(Run(TimeSpan.Zero), now));
+        Assert.EndsWith("（5 分前）", ShellViewModel.DescribeRun(Run(TimeSpan.FromMinutes(5)), now));
+        Assert.EndsWith("（3 時間前）", ShellViewModel.DescribeRun(Run(TimeSpan.FromHours(3)), now));
+        Assert.EndsWith("（2 日前）", ShellViewModel.DescribeRun(Run(TimeSpan.FromDays(2)), now));
+        Assert.EndsWith("（1 時間前・一部できませんでした）", ShellViewModel.DescribeRun(Run(TimeSpan.FromHours(1), BackupRun.Partial), now));
+        Assert.EndsWith("（1 時間前・中止しました）", ShellViewModel.DescribeRun(Run(TimeSpan.FromHours(1), BackupRun.Cancelled), now));
+
+        // 先頭: いちばん新しい実行。古い組や記録のない組が隠れないよう、記録のない数も出す
+        Assert.Equal("", ShellViewModel.DescribeLastRun([], now));
+        Assert.Equal("実行の記録はまだありません", ShellViewModel.DescribeLastRun([null, null], now));
+        var old = Run(TimeSpan.FromDays(30));
+        var recent = Run(TimeSpan.FromHours(3));
+        Assert.Equal($"最後の実行: {Local(recent.AtUtc)}（3 時間前）", ShellViewModel.DescribeLastRun([old, recent], now));
+        Assert.EndsWith("（3 時間前）　記録のないもの 2 件", ShellViewModel.DescribeLastRun([null, recent, null, old], now));
+    }
+
     /// <summary>同じものを「写し先」「写し元」「写す元」「バックアップ側」と呼び分けない。</summary>
     [Fact]
     public void OldNames_AreGoneFromTheApp()
@@ -84,6 +110,13 @@ public sealed class BackupPageTests : IDisposable
 
         Assert.True(Count(282, 326, 124, 168, 0xFFD60A) > 500, "状態の札が黄色でない");
         Assert.True(Count(1075, 1220, 128, 164, 0x0A84FF) > 2000, "すべてバックアップのボタンが描かれていない");
+
+        // 最後の実行: 先頭のカードの 3 行目・自動の行の 3 行目・完全バックアップの行の 3 行目に文字が描かれる
+        int TextPixels(int top, int bottom) =>
+            Enumerable.Range(top, bottom - top).Sum(y => Enumerable.Range(280, 240).Count(x => ((pixels[y * 1280 + x] >> 8) & 0xFF) > 0x70));
+        Assert.True(TextPixels(174, 188) > 150, "先頭のカードに最後の実行が描かれていない");
+        Assert.True(TextPixels(450, 463) > 150, "自動の行に最後の実行が描かれていない");
+        Assert.True(TextPixels(624, 637) > 150, "完全バックアップの行に最後の実行が描かれていない");
 
         // 閉じた「消す予定」のあとには何も描かれない（縦に余っている下の方は地の色だけ）
         var lastDrawn = Enumerable.Range(0, 1350).Reverse().First(y => Enumerable.Range(264, 960).Any(x => (pixels[y * 1280 + x] & 0xFFFFFF) != 0));

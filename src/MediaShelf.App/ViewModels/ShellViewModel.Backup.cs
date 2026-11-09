@@ -8,9 +8,13 @@ using MediaShelf.Organizing;
 namespace MediaShelf.App.ViewModels;
 
 /// <summary>設定の画面の「バックアップ先」の 1 行（v0.63.0: メディアの対象フォルダーごと。選ぶのはメディアの歯車）。</summary>
-public sealed class BackupRootRow(BackupPair pair, string name, string backupText, string stateText)
+public sealed class BackupRootRow(BackupPair pair, string name, string backupText, string stateText, BackupRun? lastRun = null)
 {
     public BackupPair Pair { get; } = pair;
+
+    public BackupRun? LastRun { get; } = lastRun;
+
+    public string LastRunText { get; } = ShellViewModel.DescribeRun(lastRun, DateTime.UtcNow);
 
     public string Name { get; } = name;
 
@@ -136,15 +140,15 @@ public sealed partial class ShellViewModel
     }
 
     private (IReadOnlyList<RootStatus>, IReadOnlyList<BackupPair>, IReadOnlyList<(BackupPair, string?, string?)>, IReadOnlyList<BackupTask>,
-        IReadOnlyList<PendingBackupDeletion>) ReadBackups()
+        IReadOnlyList<PendingBackupDeletion>, IReadOnlyDictionary<(string RootId, string SourceKey), BackupRun>) ReadBackups()
     {
         var pairs = _library.GetBackupPairs();
         return (_library.GetRoots(), pairs, pairs.Select(p => { var (path, reason) = _library.BackupFolderOf(p); return (p, path, reason); }).ToList(),
-            _library.GetBackupTasks(), _library.GetPendingBackupDeletions());
+            _library.GetBackupTasks(), _library.GetPendingBackupDeletions(), _library.GetBackupRuns());
     }
 
     private void FillBackups((IReadOnlyList<RootStatus> Roots, IReadOnlyList<BackupPair> Pairs, IReadOnlyList<(BackupPair Pair, string? Path, string? Reason)> Folders,
-        IReadOnlyList<BackupTask> Tasks, IReadOnlyList<PendingBackupDeletion> Deletions) data)
+        IReadOnlyList<BackupTask> Tasks, IReadOnlyList<PendingBackupDeletion> Deletions, IReadOnlyDictionary<(string RootId, string SourceKey), BackupRun> Runs) data)
     {
         var names = data.Roots.ToDictionary(r => r.Root.Id, r => r.Root.DisplayName);
         string Name(string rootId) => names.TryGetValue(rootId, out var name) ? name : "（削除したルート）";
@@ -153,7 +157,8 @@ public sealed partial class ShellViewModel
         foreach (var folder in data.Folders.OrderBy(f => Name(f.Pair.RootId), StringComparer.CurrentCulture).ThenBy(f => f.Pair.SourcePath, StringComparer.CurrentCulture))
         {
             var place = folder.Pair.SourcePath.Length == 0 ? $"{Name(folder.Pair.RootId)}（全体）" : $"{Name(folder.Pair.RootId)}\\{folder.Pair.SourcePath}";
-            BackupRoots.Add(new BackupRootRow(folder.Pair, place, folder.Path ?? folder.Pair.RelativePath, folder.Reason ?? "接続中"));
+            BackupRoots.Add(new BackupRootRow(folder.Pair, place, folder.Path ?? folder.Pair.RelativePath, folder.Reason ?? "接続中",
+                data.Runs.GetValueOrDefault((folder.Pair.RootId, Data.CatalogStore.PathKey(folder.Pair.SourcePath)))));
         }
         OnPropertyChanged(nameof(HasNoBackupPairs));
 
@@ -298,6 +303,7 @@ public sealed partial class ShellViewModel
                 var autoDifferent = ready.Sum(p => p.Plan!.Different.Count);
                 if (ready.All(p => p.Plan!.IsInSync))
                 {
+                    await RecordBackupCheckedAsync(ready);
                     StatusText = autoDifferent == 0
                         ? before.TrimEnd('。')
                         : $"{before}バックアップ先に中身が違うファイルが {autoDifferent:N0} 件あります（写していません。ホームの「すべてバックアップ」で一覧を見られます）";
@@ -306,6 +312,7 @@ public sealed partial class ShellViewModel
             }
             else if (ready.All(p => p.Plan!.IsInSync))
             {
+                await RecordBackupCheckedAsync(ready);
                 var differentCount = ready.Sum(p => p.Plan!.Different.Count);
                 StatusText = ready.Count == 0
                     ? "バックアップ先を揃えられませんでした（" + string.Join("・", previews.Select(p => p.Error).Distinct()) + "）"
@@ -362,6 +369,14 @@ public sealed partial class ShellViewModel
             EndBackupProgress();
             _backupRunning = false;
         }
+        if (IsBackupPage || IsSettingsPage)
+            await LoadBackupsAsync();
+    }
+
+    /// <summary>比べて写すものがなかったときも実行として残し、画面の日時を新しくする（このあと呼び出し元は読み直さずに戻る）。</summary>
+    private async Task RecordBackupCheckedAsync(IReadOnlyList<BackupSyncPreview> ready)
+    {
+        await System.Threading.Tasks.Task.Run(() => _library.RecordBackupChecked(ready.Select(p => p.Pair)));
         if (IsBackupPage || IsSettingsPage)
             await LoadBackupsAsync();
     }

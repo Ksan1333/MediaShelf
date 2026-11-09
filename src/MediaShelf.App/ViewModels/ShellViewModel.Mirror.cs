@@ -7,9 +7,13 @@ using MediaShelf.Organizing;
 namespace MediaShelf.App.ViewModels;
 
 /// <summary>バックアップの画面の「完全バックアップ」の 1 行。</summary>
-public sealed class MirrorRow(MirrorPair pair, string sourceText, string targetText, string stateText)
+public sealed class MirrorRow(MirrorPair pair, string sourceText, string targetText, string stateText, BackupRun? lastRun = null)
 {
     public MirrorPair Pair { get; } = pair;
+
+    public BackupRun? LastRun { get; } = lastRun;
+
+    public string LastRunText { get; } = ShellViewModel.DescribeRun(lastRun, DateTime.UtcNow);
 
     public string SourceText { get; } = sourceText;
 
@@ -34,15 +38,18 @@ public sealed partial class ShellViewModel
 
     public bool HasNoMirrors => Mirrors.Count == 0;
 
-    private IReadOnlyList<MirrorRow> ReadMirrors() =>
-        _library.GetMirrorPairs().Select(p =>
+    private IReadOnlyList<MirrorRow> ReadMirrors()
+    {
+        var runs = _library.GetMirrorRuns();
+        return _library.GetMirrorPairs().Select(p =>
         {
             var (source, sourceReason) = _library.MirrorFolderOf(p.SourceVolumeId, p.SourcePath, "バックアップ元");
             var (target, targetReason) = _library.MirrorFolderOf(p.TargetVolumeId, p.TargetPath, "バックアップ先");
             string Last(string? mount, string path) => mount is null ? path : path.Length == 0 ? mount : System.IO.Path.Combine(mount, path);
             return new MirrorRow(p, source ?? Last(p.SourceLastMount, p.SourcePath), target ?? Last(p.TargetLastMount, p.TargetPath),
-                sourceReason ?? targetReason ?? "接続中");
+                sourceReason ?? targetReason ?? "接続中", runs.GetValueOrDefault(p.Id));
         }).ToList();
+    }
 
     private void FillMirrors(IReadOnlyList<MirrorRow> rows)
     {
@@ -164,6 +171,10 @@ public sealed partial class ShellViewModel
 
             if (ready.All(p => p.Plan!.IsInSync && p.Plan.Different.Count == 0))
             {
+                // 比べて変えるものがなかったときも実行として残す（このあと読み直さずに戻るので、ここで画面の日時を新しくする）
+                await Task.Run(() => _library.RecordMirrorChecked(ready.Select(p => p.Pair)));
+                if (IsBackupPage || IsSettingsPage)
+                    await LoadBackupsAsync();
                 StatusText = ready.Count == 0
                     ? "完全バックアップを行えませんでした（" + string.Join("・", previews.Select(p => p.Error).Distinct()) + "）"
                     : ready.Count < previews.Count

@@ -1019,7 +1019,11 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
             meter.Finish(1, 0);
             switch (state)
             {
-                case "done": done++; break;
+                case "done":
+                    done++;
+                    if (PairFor(pairs, task.ToRootId, task.ToPath) is { } worked)
+                        store.RecordBackupWork(worked.RootId, worked.SourcePath, UtcNow());
+                    break;
                 case "failed": failed++; break;
                 default:
                     waiting++;
@@ -1044,7 +1048,11 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
                 continue;
             var (state, error) = DeleteFromBackup(folder, PathInPair(pair, deletion.RelativePath));
             store.SetBackupDeletionState(deletion.Id, state, error, state == "failed" ? null : now);
-            if (state == "done") deleted++;
+            if (state == "done")
+            {
+                deleted++;
+                store.RecordBackupWork(pair.RootId, pair.SourcePath, UtcNow());
+            }
             else failed++;
         }
         return new BackupRunResult(done, waiting, failed, deleted);
@@ -1186,12 +1194,17 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
         var executor = new MoveExecutor(journal, MoveEnvironment) { AfterFileCopied = AfterFileCopied };
         int copied = 0, failed = 0;
         var errors = new List<string>();
+        BackupSyncResult Stopped()
+        {
+            store.RecordBackupRun(pair.RootId, pair.SourcePath, BackupRun.Cancelled, UtcNow());
+            return new BackupSyncResult(copied, failed, 0, errors, Cancelled: true);
+        }
         var meter = new CopyMeter(progress, plan.CopyFiles, plan.CopyBytes);
         foreach (var copy in plan.Copies)
         {
             // v1.3.0: 中止したら、いま写しているものを片付けて止める（写し終えたものはそのまま。削除予定は作らない）
             if (cancellationToken.IsCancellationRequested)
-                return new BackupSyncResult(copied, failed, 0, errors, Cancelled: true);
+                return Stopped();
             var result = executor.Copy([new PlannedMove(Path.Combine(source, copy.Path), Path.Combine(backup, copy.Path))],
                 meter.Bytes(copy.Path), cancellationToken);
             if (result.Succeeded)
@@ -1204,7 +1217,7 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
             meter.Finish(copy.Files, copy.Bytes);
         }
         if (cancellationToken.IsCancellationRequested)
-            return new BackupSyncResult(copied, failed, 0, errors, Cancelled: true);
+            return Stopped();
 
         var now = UtcNow();
         var pairs = store.GetBackupPairs();
@@ -1219,12 +1232,31 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
         var extras = plan.Extras.Select(e => RootPathInPair(pair, e.Path)).ToList();
         if (extras.Count > 0)
             store.AddPendingBackupDeletions(pair.RootId, extras, now, now.AddDays(BackupDeleteAfterDays));
+        store.RecordBackupRun(pair.RootId, pair.SourcePath, failed > 0 ? BackupRun.Partial : BackupRun.Done, UtcNow());
         return new BackupSyncResult(copied, failed, extras.Count, errors);
+    }
+
+    public IReadOnlyDictionary<(string RootId, string SourceKey), BackupRun> GetBackupRuns() => store.GetBackupRuns();
+
+    /// <summary>比べた結果、写すものがなかった（比べたので、実行した記録を残す）。</summary>
+    public void RecordBackupChecked(IEnumerable<BackupPair> pairs)
+    {
+        foreach (var pair in pairs)
+            store.RecordBackupRun(pair.RootId, pair.SourcePath, BackupRun.Done, UtcNow());
     }
 
     // ---- 完全バックアップ（v1.2.0。2026-11-06 ユーザー決定: どのフォルダーでも・押したときだけ・要らないものはすぐごみ箱へ・中身が違うものは置き換える） ----
 
     public IReadOnlyList<MirrorPair> GetMirrorPairs() => store.GetMirrorPairs();
+
+    public IReadOnlyDictionary<string, BackupRun> GetMirrorRuns() => store.GetMirrorRuns();
+
+    /// <summary>比べた結果、変えるものがなかった（比べたので、実行した記録を残す）。</summary>
+    public void RecordMirrorChecked(IEnumerable<MirrorPair> pairs)
+    {
+        foreach (var pair in pairs)
+            store.RecordMirrorRun(pair.Id, BackupRun.Done, UtcNow());
+    }
 
     public void RemoveMirrorPair(string id) => store.RemoveMirrorPair(id);
 
@@ -1339,7 +1371,11 @@ public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, D
             failed++;
             errors.Add($"{path}: {error}");
         }
-        MirrorResult Result(bool cancelled = false) => new(copied, replaced, recycled, failed, errors, cancelled);
+        MirrorResult Result(bool cancelled = false)
+        {
+            store.RecordMirrorRun(preview.Pair.Id, cancelled ? BackupRun.Cancelled : failed > 0 ? BackupRun.Partial : BackupRun.Done, UtcNow());
+            return new(copied, replaced, recycled, failed, errors, cancelled);
+        }
 
         // v1.3.0: 進み具合はファイルの数と大きさ（ごみ箱へ移すものは大きさ 0）。中止したら、いまのものを片付けて止める
         var differentBytes = plan.Different.Select(d => (Path: d.TrimEnd('\\'), Bytes: SizeOfFile(Path.Combine(source, d.TrimEnd('\\'))))).ToList();

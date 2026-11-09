@@ -302,6 +302,8 @@ public static class SnapshotScenario
                 {
                     shell.LoadInterrupted();
                     shell.LoadBackups();
+                    MaskBackupPaths(shell);
+                    MaskMirrorPaths(shell);
                 }
             }
             if (options.History)
@@ -493,7 +495,16 @@ public static class SnapshotScenario
         for (var i = 0; i < shell.BackupRoots.Count; i++)
         {
             if (shell.BackupRoots[i] is { } row)
-                shell.BackupRoots[i] = new BackupRootRow(row.Pair, row.Name, @"D:\" + Path.GetFileName(row.Pair.RelativePath), "接続中");
+                shell.BackupRoots[i] = new BackupRootRow(row.Pair, row.Name, @"D:\" + Path.GetFileName(row.Pair.RelativePath), "接続中", row.LastRun);
+        }
+    }
+
+    private static void MaskMirrorPaths(ShellViewModel shell)
+    {
+        for (var i = 0; i < shell.Mirrors.Count; i++)
+        {
+            var row = shell.Mirrors[i];
+            shell.Mirrors[i] = new MirrorRow(row.Pair, @"E:\" + Path.GetFileName(row.SourceText), @"D:\" + Path.GetFileName(row.TargetText), row.StateText, row.LastRun);
         }
     }
 

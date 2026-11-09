@@ -1778,9 +1778,12 @@ public sealed class CatalogStore(CatalogDatabase database)
         using var command = Command(connection, transaction, """
             INSERT INTO backup_pairs (root_id, source_path, source_key, volume_id, relative_path, created_at)
             VALUES ($root, $source, $key, $volume, $relative, $now)
-            ON CONFLICT (root_id, source_key) DO UPDATE SET volume_id = excluded.volume_id, relative_path = excluded.relative_path,
+            ON CONFLICT (root_id, source_key) DO UPDATE SET
+                last_run_at = CASE WHEN volume_id = excluded.volume_id AND relative_path = excluded.relative_path THEN last_run_at END,
+                last_run_state = CASE WHEN volume_id = excluded.volume_id AND relative_path = excluded.relative_path THEN last_run_state END,
+                volume_id = excluded.volume_id, relative_path = excluded.relative_path,
                 source_path = excluded.source_path;
-            """);
+            """); // バックアップ先を変えたら、前の先への実行の記録は引き継がない
         command.Parameters.AddWithValue("$root", rootId);
         command.Parameters.AddWithValue("$source", sourcePath);
         command.Parameters.AddWithValue("$key", PathKey(sourcePath));
@@ -1874,6 +1877,74 @@ public sealed class CatalogStore(CatalogDatabase database)
             pairs.Add(new BackupPair(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.IsDBNull(3) ? null : reader.GetString(3),
                 reader.GetString(4)));
         return pairs;
+    }
+
+    /// <summary>自動のバックアップ（揃える）を実行した記録を残す。</summary>
+    public void RecordBackupRun(string rootId, string sourcePath, string state, DateTime atUtc)
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null,
+            "UPDATE backup_pairs SET last_run_at = $at, last_run_state = $state WHERE root_id = $root AND source_key = $key;");
+        command.Parameters.AddWithValue("$at", Utc(atUtc));
+        command.Parameters.AddWithValue("$state", state);
+        command.Parameters.AddWithValue("$root", rootId);
+        command.Parameters.AddWithValue("$key", PathKey(sourcePath));
+        command.ExecuteNonQuery();
+    }
+
+    /// <summary>
+    /// 待っている作業（移した・名前を変えた・新しいファイル）を 1 件行ったことを残す。
+    /// 前の実行が中止・一部失敗のときは書き換えない（1 件済んだだけで、残りが済んだとは言えないので、次に揃えるまで残す）。
+    /// </summary>
+    public void RecordBackupWork(string rootId, string sourcePath, DateTime atUtc)
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, """
+            UPDATE backup_pairs SET last_run_at = $at, last_run_state = $done
+            WHERE root_id = $root AND source_key = $key AND (last_run_state IS NULL OR last_run_state = $done);
+            """);
+        command.Parameters.AddWithValue("$at", Utc(atUtc));
+        command.Parameters.AddWithValue("$done", BackupRun.Done);
+        command.Parameters.AddWithValue("$root", rootId);
+        command.Parameters.AddWithValue("$key", PathKey(sourcePath));
+        command.ExecuteNonQuery();
+    }
+
+    /// <summary>自動のバックアップの最後の実行（キーは登録と PathKey。実行の記録がないものは入らない）。</summary>
+    public IReadOnlyDictionary<(string RootId, string SourceKey), BackupRun> GetBackupRuns()
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null,
+            "SELECT root_id, source_key, last_run_at, last_run_state FROM backup_pairs WHERE last_run_at IS NOT NULL AND last_run_state IS NOT NULL;");
+        using var reader = command.ExecuteReader();
+        var runs = new Dictionary<(string, string), BackupRun>();
+        while (reader.Read())
+            runs[(reader.GetString(0), reader.GetString(1))] = new BackupRun(ParseUtc(reader.GetString(2)), reader.GetString(3));
+        return runs;
+    }
+
+    /// <summary>完全バックアップを実行した記録を残す。</summary>
+    public void RecordMirrorRun(string id, string state, DateTime atUtc)
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, "UPDATE mirror_pairs SET last_run_at = $at, last_run_state = $state WHERE id = $id;");
+        command.Parameters.AddWithValue("$at", Utc(atUtc));
+        command.Parameters.AddWithValue("$state", state);
+        command.Parameters.AddWithValue("$id", id);
+        command.ExecuteNonQuery();
+    }
+
+    /// <summary>完全バックアップの最後の実行（キーは組の ID。実行の記録がないものは入らない）。</summary>
+    public IReadOnlyDictionary<string, BackupRun> GetMirrorRuns()
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null,
+            "SELECT id, last_run_at, last_run_state FROM mirror_pairs WHERE last_run_at IS NOT NULL AND last_run_state IS NOT NULL;");
+        using var reader = command.ExecuteReader();
+        var runs = new Dictionary<string, BackupRun>();
+        while (reader.Read())
+            runs[reader.GetString(0)] = new BackupRun(ParseUtc(reader.GetString(1)), reader.GetString(2));
+        return runs;
     }
 
     // ---- 完全バックアップの組（v1.2.0） ----

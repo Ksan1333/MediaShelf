@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2026-11-09 バックアップの最後の実行を出す - MediaShelf 開発ログ</title>
+<link rel="stylesheet" href="devlog.css">
+</head>
+<body>
+<main>
+  <nav class="crumbs"><a href="index.html">開発ログ一覧</a></nav>
+  <h1>バックアップの最後の実行を出す</h1>
+  <p class="meta">2026-11-09 ・ 版上げなし（CHANGELOG の Unreleased）</p>
+
+  <section>
+    <h2>目的</h2>
+    <p>ユーザーの要望: 「バックアップをいつ実行したかわかるようにしてほしい」</p>
+  </section>
+
+  <section>
+    <h2>画面画像</h2>
+    <p>画像は架空のサンプルライブラリ。</p>
+    <figure><img src="img/2026-11-09-backup-last-run.png" alt="バックアップの画面"><figcaption>先頭のカードと各行の 3 行目に最後の実行が出る</figcaption></figure>
+  </section>
+
+  <section>
+    <h2>何が問題と判断したか</h2>
+    <ul>
+      <li>実行の日時をどこにも残しておらず、結果は状態欄に一時的に出るだけだった。</li>
+      <li>全体の日時だけでは、長く実行していない組が隠れる。組ごとの日時も要る。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>どう直したか</h2>
+    <ul>
+      <li>DB を v28 にして、<code>backup_pairs</code> と <code>mirror_pairs</code> に <code>last_run_at</code>・<code>last_run_state</code>（done / partial / cancelled）を足した。</li>
+      <li><code>BackupPair</code> と <code>MirrorPair</code> は辞書のキーに使うので、実行のたびに変わる記録は持たせず、<code>BackupRun</code> として別に読む。</li>
+      <li>記録するのは、揃える・完全バックアップを行ったとき、比べて写すものがなかったとき、待っている作業が 1 件済んだとき。</li>
+      <li>記録しないのは、確認の画面でやめたとき、つながっていなくて行えなかったとき。</li>
+      <li>待っている作業が済んでも、中止・一部失敗の記録は書き換えない。1 件済んだだけで残りが済んだとは言えないため。</li>
+      <li>バックアップ先を別の場所に変えると記録を消す。</li>
+      <li>画面の書き出しで、バックアップの画面の一時フォルダーのパスを架空のドライブの表記に差し替えるようにした（画像に利用者のフォルダー名を写さないため）。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>確認方法</h2>
+    <pre>dotnet test MediaShelf.slnx -c Release
+.\tools\render-snapshot.ps1 out\backup.png -Size 1280x900 -Scale 1.0 -Demo -Page バックアップ</pre>
+    <p><code>BackupTests.Sync_RecordsWhenItRan_AndACancelStaysUntilTheNextFullRun</code>、<code>MirrorTests.Run_RecordsWhenItRan_ButNotWhenDeclined</code>、<code>BackupPageTests.LastRun_SaysWhenAndHowItEnded</code>。<code>BackupPageTests.Page_DrawsTheStateAndTheOneMainButton_WithDeletionsClosed</code> で、3 か所に文字の画素が描かれることも見ている。</p>
+  </section>
+
+  <section>
+    <h2>状況</h2>
+    <div class="status">
+      <span class="badge done">実装済み</span><ul><li>上の変更すべて。テスト 899 件合格（スキップ 3 件）。架空のライブラリの画面画像で表示を確認</li></ul>
+      <span class="badge todo">未実装</span><ul><li>実行の履歴の一覧（残るのは組ごとの最後の 1 回だけ）。ホームの「すべてバックアップ」への日時の表示</li></ul>
+      <span class="badge unverified">未確認</span><ul><li>ユーザーの実際のライブラリと外付けドライブでの動作</li></ul>
+    </div>
+  </section>
+
+  <section>
+    <h2>ユーザーに確認してほしいこと</h2>
+    <ol class="asks">
+      <li>最後の 1 回の日時で足りるか。過去の実行の履歴も見たいか</li>
+    </ol>
+  </section>
+</main>
+</body>
+</html>
