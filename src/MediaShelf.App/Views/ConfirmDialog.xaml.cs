@@ -11,7 +11,7 @@ public partial class ConfirmDialog : Window
         Message.Text = message;
         DetailList.ItemsSource = details;
         OkButton.Content = confirmText;
-        // v0.60.0: 消す・外す操作は赤いボタンにして、紫の普通の操作と見分ける
+        // v0.60.0: 消す・外す操作は赤いボタンにして、強調色の普通の操作と見分ける
         if (IsDestructive(confirmText))
             OkButton.Style = (Style)FindResource("DangerButton");
     }

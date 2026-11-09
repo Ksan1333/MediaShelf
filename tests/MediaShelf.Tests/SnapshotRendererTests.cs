@@ -64,7 +64,7 @@ public sealed class SnapshotRendererTests : IDisposable
         Assert.True(new FileInfo(path).Length > 1000);
     }
 
-    /// <summary>v0.71.0: 画面のタブの帯を描く。足したタブの名前が描かれ、今のタブの上に紫の線が出る。</summary>
+    /// <summary>v0.71.0: 画面のタブの帯を描く。足したタブの名前が描かれ、今のタブだけ地が明るい（v1.7.0 から Pocket に合わせて上の線をやめた）。</summary>
     [Fact]
     public void ScreenTabs_AreDrawnAboveTheHeader()
     {
@@ -81,10 +81,10 @@ public sealed class SnapshotRendererTests : IDisposable
         // 2 つ目・3 つ目のタブの場所（帯の中、1 つ目のタブと＋より右。v0.72.0 からタブは 220px）: 3 つのときだけ文字が描かれる
         int Colors(uint[] pixels) => Enumerable.Range(4, 34).SelectMany(y => Enumerable.Range(520, 380).Select(x => pixels[y * 1280 + x])).Distinct().Count();
         Assert.True(Colors(threePixels) > Colors(onePixels) + 5, $"{Colors(onePixels)} → {Colors(threePixels)}");
-        // 今のタブ（左端）の上の線は紫（#7C5CFF）
-        static bool IsAccent(uint p) => (p & 0xFFFFFF) == 0x7C5CFF;
-        Assert.Contains(Enumerable.Range(0, 12).SelectMany(y => Enumerable.Range(260, 60).Select(x => threePixels[y * 1280 + x])), IsAccent);
-        Assert.DoesNotContain(Enumerable.Range(0, 12).SelectMany(y => Enumerable.Range(520, 380).Select(x => threePixels[y * 1280 + x])), IsAccent);
+        // 今のタブ（左端）の地は #2C2C2E。ほかのタブの場所にはこの地がない
+        static bool IsActiveTab(uint p) => (p & 0xFFFFFF) == 0x2C2C2E;
+        Assert.Contains(Enumerable.Range(0, 44).SelectMany(y => Enumerable.Range(260, 60).Select(x => threePixels[y * 1280 + x])), IsActiveTab);
+        Assert.DoesNotContain(Enumerable.Range(0, 44).SelectMany(y => Enumerable.Range(520, 380).Select(x => threePixels[y * 1280 + x])), IsActiveTab);
     }
 
     /// <summary>v0.72.0: 見出しを詰め、検索と絞り込みを 1 行にしたので、カードが前より上（y=175 あたり）から始まる。「その他」のカードの場所で確かめる。</summary>
@@ -98,7 +98,7 @@ public sealed class SnapshotRendererTests : IDisposable
             return 0;
         });
         var pixels = StaRunner.Run(() => Pixels(path));
-        const uint background = 0x0F0E16;
+        const uint background = 0x000000;
         Assert.NotEqual(background, pixels[175 * 1280 + 760] & 0xFFFFFF); // 前の版はここが何もない背景（カードは y=218 から）
     }
 
@@ -146,8 +146,8 @@ public sealed class SnapshotRendererTests : IDisposable
             Enumerable.Range(top, bottom - top).Sum(y => Enumerable.Range(left, right - left).Count(x => a[y * 1280 + x] != b[y * 1280 + x]));
         Assert.Equal(0, Diff(0, 230, 80, 560));
         Assert.True(Diff(480, 1210, 100, 260) > 2000, "右の頭が「表示」の節に替わっていない");
-        Assert.True(Diff(292, 458, 105, 135) > 200, "目次のメディアの印が外れていない");
-        Assert.True(Diff(292, 458, 178, 212) > 200, "目次の表示に印が付いていない");
+        Assert.True(Diff(265, 431, 105, 135) > 200, "目次のメディアの印が外れていない");
+        Assert.True(Diff(265, 431, 178, 212) > 200, "目次の表示に印が付いていない");
     }
 
     /// <summary>
@@ -192,9 +192,9 @@ public sealed class SnapshotRendererTests : IDisposable
         });
         var (a, b) = StaRunner.Run(() => (Pixels(plain), Pixels(search)));
         int Diff(int top, int bottom, int left, int right) => Enumerable.Range(top, bottom - top).Sum(y => Enumerable.Range(left, right - left).Count(x => a[y * 1280 + x] != b[y * 1280 + x]));
-        Assert.Equal(0, Diff(246, 272, 264, 1240));
-        Assert.True(Diff(285, 310, 264, 1240) > 500, "見つかった先が描かれていない");
-        Assert.True(Diff(205, 240, 880, 1100) > 20, "探す欄に言葉が描かれていない");
+        Assert.Equal(0, Diff(237, 265, 280, 1225)); // 帯が伸びて左右の角丸は動くので除く
+        Assert.True(Diff(272, 300, 264, 1240) > 500, "見つかった先が描かれていない");
+        Assert.True(Diff(198, 230, 925, 1145) > 20, "探す欄に言葉が描かれていない");
     }
 
     private static uint[] Pixels(string path)

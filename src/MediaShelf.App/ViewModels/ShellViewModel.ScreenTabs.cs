@@ -28,6 +28,10 @@ public sealed partial class ScreenTab : ObservableObject
     [ObservableProperty]
     public partial string Glyph { get; set; } = "";
 
+    /// <summary>札の色を決めるもの（v1.7.0。左の一覧の項目。Views/NavTiles）。</summary>
+    [ObservableProperty]
+    public partial object? TileKey { get; set; }
+
     /// <summary>ツールチップ（「すべて › 動画 › フォルダー名」など）。</summary>
     [ObservableProperty]
     public partial string Path { get; set; } = "";
@@ -199,6 +203,7 @@ public sealed partial class ShellViewModel
         }
         _activeTab.Title = title;
         _activeTab.Glyph = host.Glyph;
+        _activeTab.TileKey = host;
         _activeTab.Path = path;
     }
 
@@ -211,6 +216,7 @@ public sealed partial class ShellViewModel
             : null;
         tab.Title = last ?? label;
         tab.Glyph = nav?.Glyph ?? "";
+        tab.TileKey = nav;
         tab.Path = last is null ? label : $"{label} › {last}";
     }
 

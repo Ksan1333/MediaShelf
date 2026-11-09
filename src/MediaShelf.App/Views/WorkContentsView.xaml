@@ -53,7 +53,7 @@
                     <TextBlock FontFamily="{StaticResource IconFont}" Text="{Binding CloseGlyph}" />
                 </Button>
                 <Grid Width="80" Height="80" Background="Transparent">
-                    <Border CornerRadius="8" Background="{StaticResource AccentGradient}">
+                    <Border CornerRadius="8" Background="{StaticResource AccentBrush}">
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8D6;" FontSize="26" Foreground="White"
                                    HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>

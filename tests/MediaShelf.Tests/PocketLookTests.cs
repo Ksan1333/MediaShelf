@@ -1,0 +1,196 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using MediaShelf.App.Diagnostics;
+using MediaShelf.App.Views;
+using MediaShelf.Core.Model;
+
+namespace MediaShelf.Tests;
+
+/// <summary>
+/// v1.7.0（2026-11-09 ユーザー希望「UI を Pocket 版に寄せて」。強調色は Pocket と同じ青、左の一覧は色付きの札）。
+/// 色の値と、描いた画素で確かめる。
+/// </summary>
+public sealed class PocketLookTests : IDisposable
+{
+    private readonly string _tempDir = Path.Combine(Path.GetTempPath(), "MediaShelf.Tests", Guid.NewGuid().ToString("N"));
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_tempDir))
+            Directory.Delete(_tempDir, recursive: true);
+    }
+
+    private static string Source(params string[] path) =>
+        File.ReadAllText(Path.Combine([AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "MediaShelf.App", .. path]));
+
+    private static Dictionary<string, Color> ThemeColors() => StaRunner.Run(() =>
+    {
+        // このクラスだけを実行しても pack: の URI が読めるように、先に WPF の Application の初期化を走らせる（順序に頼らない）
+        System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(typeof(Application).TypeHandle);
+        var theme = new ResourceDictionary { Source = new Uri("pack://application:,,,/MediaShelf;component/Themes/Theme.xaml") };
+        return theme.Keys.OfType<string>()
+            .Where(k => theme[k] is SolidColorBrush)
+            .ToDictionary(k => k, k => ((SolidColorBrush)theme[k]).Color);
+    });
+
+    private static double Luminance(Color c)
+    {
+        static double Channel(byte v)
+        {
+            var s = v / 255.0;
+            return s <= 0.03928 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4);
+        }
+        return 0.2126 * Channel(c.R) + 0.7152 * Channel(c.G) + 0.0722 * Channel(c.B);
+    }
+
+    private static double Contrast(Color a, Color b)
+    {
+        var (x, y) = (Luminance(a), Luminance(b));
+        return (Math.Max(x, y) + 0.05) / (Math.Min(x, y) + 0.05);
+    }
+
+    [Fact]
+    public void Theme_UsesPocketDarkColors()
+    {
+        var colors = ThemeColors();
+        Assert.Equal(Color.FromRgb(0x00, 0x00, 0x00), colors["BgBrush"]);
+        Assert.Equal(Color.FromRgb(0x1C, 0x1C, 0x1E), colors["SurfaceBrush"]);
+        Assert.Equal(Color.FromRgb(0x2C, 0x2C, 0x2E), colors["Surface2Brush"]);
+        Assert.Equal(Color.FromRgb(0x0A, 0x84, 0xFF), colors["AccentBrush"]);
+        Assert.Equal(Color.FromRgb(0xFF, 0x45, 0x3A), colors["DangerBrush"]);
+    }
+
+    /// <summary>Pocket の ThemeContrastTest と同じ基準（本文 4.5、控えめな文字 3）。ユーザーは 2 度「地と文字が近くて見にくい」と指摘している。</summary>
+    [Theory]
+    [InlineData("TextBrush", 4.5)]
+    [InlineData("SubtleTextBrush", 4.5)]
+    [InlineData("MutedBrush", 3.0)]
+    public void Text_IsReadableOnEverySurface(string text, double minimum)
+    {
+        var colors = ThemeColors();
+        foreach (var surface in new[] { "BgBrush", "TopBarBrush", "SurfaceBrush", "Surface2Brush" })
+        {
+            var ratio = Contrast(colors[text], colors[surface]);
+            Assert.True(ratio >= minimum, $"{text} on {surface}: {ratio:F2}");
+        }
+    }
+
+    [Fact]
+    public void SelectedText_IsReadableOnTheSoftAccent()
+    {
+        var colors = ThemeColors();
+        var ratio = Contrast(colors["Accent2Brush"], colors["AccentSoftBrush"]);
+        Assert.True(ratio >= 4.5, $"{ratio:F2}");
+    }
+
+    /// <summary>紫の値が残っていない（アプリのアイコンの紫だけは親子で揃えた色なので残す）。</summary>
+    [Fact]
+    public void NoOldPurpleIsLeft()
+    {
+        var root = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "MediaShelf.App");
+        var files = Directory.EnumerateFiles(root, "*.xaml", SearchOption.AllDirectories)
+            .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}") && !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}") && !f.EndsWith("AppLogo.xaml"));
+        foreach (var file in files)
+        {
+            var text = File.ReadAllText(file);
+            foreach (var old in new[] { "7C5CFF", "C27BFF", "6A48F5", "0B0A10", "10121A", "AccentGradient", "ThumbShade" })
+                Assert.DoesNotContain(old, text);
+        }
+    }
+
+    [Fact]
+    public void Tiles_MatchPocketForTheSameScreens()
+    {
+        var (home, folder, settings) = (NavTiles.ColorOfScreen("ホーム"), NavTiles.ColorOfScreen("フォルダー"), NavTiles.ColorOfScreen("設定"));
+        Assert.Equal(Color.FromRgb(0x0A, 0x84, 0xFF), home);
+        Assert.Equal(Color.FromRgb(0xFF, 0x9F, 0x0A), folder);
+        Assert.Equal(Color.FromRgb(0x63, 0x63, 0x66), settings);
+    }
+
+    /// <summary>基本メディアは名前を変えても同じ色。自分のメディアは名前を変えても色が変わらない。</summary>
+    [Fact]
+    public void MediaTile_DoesNotChangeWithTheName()
+    {
+        static MediaDefinition Media(string id, string name, string icon, string? builtin) =>
+            new(id, name, icon, MediaKind.Video, builtin, 0, false, [], []);
+
+        Assert.Equal(Color.FromRgb(0xFF, 0x37, 0x5F), NavTiles.ColorOfMedia(Media("a", "動画", "video", BuiltinMedia.Video)));
+        Assert.Equal(Color.FromRgb(0xFF, 0x37, 0x5F), NavTiles.ColorOfMedia(Media("a", "アニメ", "video", BuiltinMedia.Video)));
+        Assert.Equal(Color.FromRgb(0x30, 0xB8, 0x58), NavTiles.ColorOfMedia(Media("b", "マンガ", "book", BuiltinMedia.Document)));
+        Assert.Equal(NavTiles.ColorOfMedia(Media("c", "CG", "🎨", null)), NavTiles.ColorOfMedia(Media("c", "絵", "🎨", null)));
+    }
+
+    /// <summary>左の一覧に色の札が描かれる（ホーム=青の札は y=84〜110、フォルダー=橙の札は y=122〜148。x=22〜48）。</summary>
+    [Fact]
+    public void Sidebar_DrawsColoredTiles()
+    {
+        var pixels = Render(new SnapshotOptions(Path.Combine(_tempDir, "side.png"), 1280, 800, 1.0, Demo: true) { Page = "すべて" });
+        bool Any(int top, int bottom, Func<int, int, int, bool> match) =>
+            Enumerable.Range(top, bottom - top).Any(y => Enumerable.Range(22, 26).Any(x =>
+            {
+                var p = pixels[y * 1280 + x];
+                return match((int)(p >> 16 & 255), (int)(p >> 8 & 255), (int)(p & 255));
+            }));
+        Assert.True(Any(84, 110, (r, g, b) => r < 40 && g is > 110 and < 170 && b > 230), "ホームの札が青でない");
+        Assert.True(Any(122, 148, (r, g, b) => r > 240 && g is > 140 and < 190 && b < 80), "フォルダーの札が橙でない");
+    }
+
+    /// <summary>選んだカードには右上に強調色の丸と太い枠が出る（前は 1px の枠だけ）。3 件選ぶと、選んだカード（3 枚目）だけ強調色が増える。</summary>
+    [Fact]
+    public void SelectedCard_ShowsAMarkAndAThickFrame()
+    {
+        var pixels = Render(new SnapshotOptions(Path.Combine(_tempDir, "multi.png"), 1280, 800, 1.0, Demo: true) { Page = "すべて", Multi = true });
+        int Accent(int left, int right) => Enumerable.Range(155, 95).Sum(y => Enumerable.Range(left, right - left).Count(x => (pixels[y * 1280 + x] & 0xFFFFFF) == 0x0A84FF));
+        Assert.True(Accent(550, 678) > 400, $"選んだカード: {Accent(550, 678)}");
+        Assert.Equal(0, Accent(264, 392));
+    }
+
+    /// <summary>
+    /// 要確認の理由がカードに出るのは受信箱の「要確認」だけ。「すべて」では 1 枚だけ背が伸びて、同じ行のカードの下が空いていた。
+    /// </summary>
+    [Fact]
+    public void ReviewReason_IsOnlyOnTheReviewPage()
+    {
+        static bool Yellow(uint p) => (p >> 16 & 255) > 180 && (p >> 8 & 255) > 150 && (p & 255) < 110;
+        var all = Render(new SnapshotOptions(Path.Combine(_tempDir, "all.png"), 1280, 800, 1.0, Demo: true) { Page = "すべて" });
+        var review = Render(new SnapshotOptions(Path.Combine(_tempDir, "review.png"), 1280, 800, 1.0, Demo: true) { Page = "要確認" });
+        // カードの文字の欄（すべて: y=255〜300、要確認: y=290〜355）
+        int Count(uint[] pixels, int top, int bottom) => Enumerable.Range(top, bottom - top).Sum(y => Enumerable.Range(264, 980).Count(x => Yellow(pixels[y * 1280 + x])));
+        Assert.Equal(0, Count(all, 255, 300));
+        Assert.True(Count(review, 290, 355) > 50, "要確認の画面に理由が描かれていない");
+    }
+
+    /// <summary>「ごみ箱へ」と同じ絵の「ごみ箱を開く」を帯に並べない（一覧の右クリックへ移した）。</summary>
+    [Fact]
+    public void OpenRecycleBin_MovedToTheGalleryMenu()
+    {
+        var shell = Source("Views", "ShellView.xaml");
+        Assert.Contains("<MenuItem Header=\"ごみ箱を開く\" Command=\"{Binding OpenRecycleBinCommand}\"", shell);
+        Assert.DoesNotContain("AutomationProperties.Name=\"ごみ箱を開く\"", shell);
+    }
+
+    /// <summary>狭いウィンドウ（960 幅）でも検索と絞り込みが 1 行に収まり、カードの始まりが広いときと同じ（y=155）。</summary>
+    [Fact]
+    public void FilterRow_StaysOnOneLine_InANarrowWindow()
+    {
+        var pixels = Render(new SnapshotOptions(Path.Combine(_tempDir, "narrow.png"), 960, 600, 1.0, Demo: true) { Page = "すべて" });
+        Assert.NotEqual(0u, pixels[175 * 960 + 300] & 0xFFFFFF);
+    }
+
+    private static uint[] Render(SnapshotOptions options)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(options.OutputPath)!);
+        return StaRunner.Run(() =>
+        {
+            SnapshotScenario.Run(options);
+            using var stream = File.OpenRead(options.OutputPath);
+            var frame = BitmapDecoder.Create(stream, BitmapCreateOptions.None, BitmapCacheOption.OnLoad).Frames[0];
+            var converted = new FormatConvertedBitmap(frame, PixelFormats.Bgra32, null, 0);
+            var pixels = new uint[converted.PixelWidth * converted.PixelHeight];
+            converted.CopyPixels(pixels, converted.PixelWidth * 4, 0);
+            return pixels;
+        });
+    }
+}

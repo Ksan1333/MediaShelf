@@ -173,7 +173,7 @@
                 <TreeView.Resources>
                     <SolidColorBrush x:Key="{x:Static SystemColors.HighlightBrushKey}" Color="Transparent" />
                     <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightBrushKey}" Color="Transparent" />
-                    <SolidColorBrush x:Key="{x:Static SystemColors.HighlightTextBrushKey}" Color="#FFEFEDF7" />
+                    <SolidColorBrush x:Key="{x:Static SystemColors.HighlightTextBrushKey}" Color="#FFFFFFFF" />
                     <HierarchicalDataTemplate DataType="{x:Type vm:PracticeRow}" ItemsSource="{Binding Folders}">
                         <Border x:Name="Row" Padding="6,3" CornerRadius="6" Background="Transparent">
                             <StackPanel Orientation="Horizontal">

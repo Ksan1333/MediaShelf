@@ -9,13 +9,13 @@ namespace MediaShelf.App.Views;
 public static class KindVisuals
 {
     /// <summary>
-    /// 種類の印・アイコンの色。v0.60.0 から赤・橙・緑・水色をやめ、どの種類も同じ淡い灰紫にした
-    /// （ユーザー指定「強調色は紫だけ」。種類は印の文字とアイコンで見分ける）。種類の決まらない作品だけ灰色。
+    /// カードのアイコンの色。v0.60.0 から種類ごとの色をやめ、どの種類も同じ淡い灰色（v1.7.0 で Pocket の灰色に揃えた）。
+    /// 種類は札の文字とアイコンで見分ける。種類の決まらない作品だけ濃い灰色。色の札は左の一覧だけ（NavTiles）。
     /// </summary>
     public static Color ColorOf(MediaKind kind) => kind switch
     {
-        MediaKind.Mixed => Color.FromRgb(0x8C, 0x94, 0xA8),
-        _ => Color.FromRgb(0xC9, 0xC5, 0xD9),
+        MediaKind.Mixed => Color.FromRgb(0x8E, 0x8E, 0x93),
+        _ => Color.FromRgb(0xC7, 0xC7, 0xCC),
     };
 
     public static string GlyphOf(MediaKind kind) => kind switch
@@ -36,7 +36,7 @@ public static class KindVisuals
         var color = ColorOf(kind);
         return Frozen(new LinearGradientBrush(
             Color.FromArgb(0x66, color.R, color.G, color.B),
-            Color.FromRgb(0x1F, 0x1C, 0x2A),
+            Color.FromRgb(0x2C, 0x2C, 0x2E),
             new System.Windows.Point(0, 0),
             new System.Windows.Point(1, 1)));
     });

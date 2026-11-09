@@ -23,7 +23,7 @@
             </Style>
         </ResourceDictionary>
     </UserControl.Resources>
-    <Border Background="{StaticResource Surface2Brush}" BorderBrush="{StaticResource AccentBrush}" BorderThickness="0,2,0,0" Padding="16,8"
+    <Border Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="16,8"
             TextElement.FontFamily="{StaticResource UiFont}" TextElement.Foreground="{StaticResource TextBrush}">
         <Grid>
             <Grid.ColumnDefinitions>
@@ -36,7 +36,7 @@
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                 <!-- 作品のサムネイル（なければ音符）。年齢区分のぼかしは一覧のカードと同じ（設定によりマウスを乗せると外す） -->
                 <Grid x:Name="Art" Width="48" Height="48" Background="Transparent">
-                    <Border CornerRadius="8" Background="{StaticResource AccentGradient}">
+                    <Border CornerRadius="8" Background="{StaticResource AccentBrush}">
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8D6;" FontSize="18" Foreground="White"
                                    HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
@@ -141,7 +141,7 @@
                         </Style>
                     </Button.Style>
                 </Button>
-                <!-- v0.65.0: 設定の「再生」カードから移した（入のときは紫） -->
+                <!-- v0.65.0: 設定の「再生」カードから移した（入のときは強調色） -->
                 <Button Command="{Binding ToggleAutoNextWorkCommand}" Content="自動で次へ" ToolTip="{Binding AutoNextWorkText}">
                     <Button.Style>
                         <Style TargetType="Button" BasedOn="{StaticResource TextButton}">

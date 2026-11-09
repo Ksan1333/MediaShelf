@@ -36,7 +36,7 @@
     <Border Width="400" Background="{StaticResource Surface2Brush}" BorderBrush="{StaticResource AccentBrush}" BorderThickness="1" Padding="8"
             TextElement.FontFamily="{StaticResource UiFont}" TextElement.Foreground="{StaticResource TextBrush}">
         <StackPanel>
-            <Grid Background="#FF0B0A10" ClipToBounds="True" MouseWheel="OnMediaWheel">
+            <Grid Background="#FF000000" ClipToBounds="True" MouseWheel="OnMediaWheel">
                 <Grid.Style>
                     <Style TargetType="Grid">
                         <Setter Property="Height" Value="216" />

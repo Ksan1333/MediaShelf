@@ -5,6 +5,62 @@
       子アプリ MediaShelf Pocket（Android）は同じ形の 1 段の棚を明るい紫（#9A5CF2）で描き、大小で親子を表す。
       アプリ内のロゴと、tools/make-icon.ps1 が書き出す .ico の両方がこの図形を使う（256 の升目。色はテーマの紫と同じ値をここに直に書く）。
     -->
+    <!-- 棚の図形（256 の升目。背景なし） -->
+    <DrawingGroup x:Key="AppLogoShelves">
+            <!-- 上の段: 1 冊目（高い） -->
+            <GeometryDrawing Brush="#FFFFFFFF">
+                <GeometryDrawing.Geometry>
+                    <RectangleGeometry Rect="58,52,30,72" RadiusX="8" RadiusY="8" />
+                </GeometryDrawing.Geometry>
+            </GeometryDrawing>
+            <!-- 上の段: 2 冊目（少し低く、薄く） -->
+            <GeometryDrawing Brush="#D9FFFFFF">
+                <GeometryDrawing.Geometry>
+                    <RectangleGeometry Rect="98,66,30,58" RadiusX="8" RadiusY="8" />
+                </GeometryDrawing.Geometry>
+            </GeometryDrawing>
+            <!-- 上の段: 3 冊目（立てかけ） -->
+            <GeometryDrawing Brush="#FFFFFFFF">
+                <GeometryDrawing.Geometry>
+                    <RectangleGeometry Rect="148,58,30,66" RadiusX="8" RadiusY="8">
+                        <RectangleGeometry.Transform>
+                            <RotateTransform Angle="-12" CenterX="178" CenterY="124" />
+                        </RectangleGeometry.Transform>
+                    </RectangleGeometry>
+                </GeometryDrawing.Geometry>
+            </GeometryDrawing>
+            <!-- 上の棚板 -->
+            <GeometryDrawing Brush="#FFFFFFFF">
+                <GeometryDrawing.Geometry>
+                    <RectangleGeometry Rect="44,126,168,13" RadiusX="6.5" RadiusY="6.5" />
+                </GeometryDrawing.Geometry>
+            </GeometryDrawing>
+            <!-- 下の段: 横長の箱（ゲーム・ディスク） -->
+            <GeometryDrawing Brush="#D9FFFFFF">
+                <GeometryDrawing.Geometry>
+                    <RectangleGeometry Rect="58,154,62,50" RadiusX="8" RadiusY="8" />
+                </GeometryDrawing.Geometry>
+            </GeometryDrawing>
+            <!-- 下の段: 高い 1 冊 -->
+            <GeometryDrawing Brush="#FFFFFFFF">
+                <GeometryDrawing.Geometry>
+                    <RectangleGeometry Rect="132,148,30,56" RadiusX="8" RadiusY="8" />
+                </GeometryDrawing.Geometry>
+            </GeometryDrawing>
+            <!-- 下の段: 低い 1 冊 -->
+            <GeometryDrawing Brush="#D9FFFFFF">
+                <GeometryDrawing.Geometry>
+                    <RectangleGeometry Rect="172,162,28,42" RadiusX="8" RadiusY="8" />
+                </GeometryDrawing.Geometry>
+            </GeometryDrawing>
+            <!-- 下の棚板 -->
+            <GeometryDrawing Brush="#FFFFFFFF">
+                <GeometryDrawing.Geometry>
+                    <RectangleGeometry Rect="44,206,168,13" RadiusX="6.5" RadiusY="6.5" />
+                </GeometryDrawing.Geometry>
+            </GeometryDrawing>
+    </DrawingGroup>
+
     <DrawingImage x:Key="AppLogo">
         <DrawingImage.Drawing>
             <DrawingGroup>
@@ -15,58 +71,17 @@
                         <RectangleGeometry Rect="8,8,240,240" RadiusX="58" RadiusY="58" />
                     </GeometryDrawing.Geometry>
                 </GeometryDrawing>
-                <!-- 上の段: 1 冊目（高い） -->
-                <GeometryDrawing Brush="#FFFFFFFF">
-                    <GeometryDrawing.Geometry>
-                        <RectangleGeometry Rect="58,52,30,72" RadiusX="8" RadiusY="8" />
-                    </GeometryDrawing.Geometry>
-                </GeometryDrawing>
-                <!-- 上の段: 2 冊目（少し低く、薄く） -->
-                <GeometryDrawing Brush="#D9FFFFFF">
-                    <GeometryDrawing.Geometry>
-                        <RectangleGeometry Rect="98,66,30,58" RadiusX="8" RadiusY="8" />
-                    </GeometryDrawing.Geometry>
-                </GeometryDrawing>
-                <!-- 上の段: 3 冊目（立てかけ） -->
-                <GeometryDrawing Brush="#FFFFFFFF">
-                    <GeometryDrawing.Geometry>
-                        <RectangleGeometry Rect="148,58,30,66" RadiusX="8" RadiusY="8">
-                            <RectangleGeometry.Transform>
-                                <RotateTransform Angle="-12" CenterX="178" CenterY="124" />
-                            </RectangleGeometry.Transform>
-                        </RectangleGeometry>
-                    </GeometryDrawing.Geometry>
-                </GeometryDrawing>
-                <!-- 上の棚板 -->
-                <GeometryDrawing Brush="#FFFFFFFF">
-                    <GeometryDrawing.Geometry>
-                        <RectangleGeometry Rect="44,126,168,13" RadiusX="6.5" RadiusY="6.5" />
-                    </GeometryDrawing.Geometry>
-                </GeometryDrawing>
-                <!-- 下の段: 横長の箱（ゲーム・ディスク） -->
-                <GeometryDrawing Brush="#D9FFFFFF">
-                    <GeometryDrawing.Geometry>
-                        <RectangleGeometry Rect="58,154,62,50" RadiusX="8" RadiusY="8" />
-                    </GeometryDrawing.Geometry>
-                </GeometryDrawing>
-                <!-- 下の段: 高い 1 冊 -->
-                <GeometryDrawing Brush="#FFFFFFFF">
-                    <GeometryDrawing.Geometry>
-                        <RectangleGeometry Rect="132,148,30,56" RadiusX="8" RadiusY="8" />
-                    </GeometryDrawing.Geometry>
-                </GeometryDrawing>
-                <!-- 下の段: 低い 1 冊 -->
-                <GeometryDrawing Brush="#D9FFFFFF">
-                    <GeometryDrawing.Geometry>
-                        <RectangleGeometry Rect="172,162,28,42" RadiusX="8" RadiusY="8" />
-                    </GeometryDrawing.Geometry>
-                </GeometryDrawing>
-                <!-- 下の棚板 -->
-                <GeometryDrawing Brush="#FFFFFFFF">
-                    <GeometryDrawing.Geometry>
-                        <RectangleGeometry Rect="44,206,168,13" RadiusX="6.5" RadiusY="6.5" />
-                    </GeometryDrawing.Geometry>
-                </GeometryDrawing>
+                <StaticResource ResourceKey="AppLogoShelves" />
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+    <!-- 棚だけ（v1.7.0。サイドバーの見出しカードの中。升目はアイコンと同じ） -->
+    <DrawingImage x:Key="AppLogoGlyph">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Geometry="M0,0 H256 V256 H0 Z" Brush="Transparent" />
+                <StaticResource ResourceKey="AppLogoShelves" />
             </DrawingGroup>
         </DrawingImage.Drawing>
     </DrawingImage>

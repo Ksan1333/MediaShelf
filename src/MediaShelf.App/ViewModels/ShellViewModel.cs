@@ -698,6 +698,9 @@ public sealed partial class ShellViewModel : ObservableObject
     [ObservableProperty]
     public partial bool ShowKindBadges { get; private set; } = true;
 
+    /// <summary>v1.7.0: 要確認の理由をカードに出すか。受信箱の「要確認」だけ（ほかの一覧では 1 枚だけ背が伸びるので、札のツールチップにする）。</summary>
+    public bool ShowReviewReasons => SelectedNav?.Label == "要確認";
+
     partial void OnItemsChanged(IReadOnlyList<GalleryItem> value)
     {
         OnPropertyChanged(nameof(IsEmpty));
@@ -705,6 +708,7 @@ public sealed partial class ShellViewModel : ObservableObject
         OnPropertyChanged(nameof(EmptyMessage));
         OnPropertyChanged(nameof(CountText));
         ShowKindBadges = _filtered.Select(r => r.Kind).Distinct().Skip(1).Any();
+        OnPropertyChanged(nameof(ShowReviewReasons));
         BuildRows();
         BuildListItems();
     }

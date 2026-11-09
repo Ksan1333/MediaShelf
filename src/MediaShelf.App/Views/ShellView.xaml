@@ -461,9 +461,9 @@
 
             <!-- カード 1 枚 -->
             <DataTemplate DataType="{x:Type vm:WorkRow}">
-                <Border x:Name="Card" Margin="0,0,16,16" CornerRadius="12" Cursor="Hand"
+                <Border x:Name="Card" Margin="0,0,16,16" CornerRadius="14" Cursor="Hand"
                         Width="{Binding Data.CardWidth, Source={StaticResource Shell}}"
-                        Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+                        Background="Transparent"
                         Tag="{Binding Data, Source={StaticResource Shell}}" views:LazyMenu.Key="WorkMenu">
                     <Border.InputBindings>
                         <MouseBinding Gesture="LeftClick" CommandParameter="{Binding}"
@@ -481,14 +481,14 @@
                     </Border.InputBindings>
                     <StackPanel>
                         <Grid Height="{Binding Data.ThumbHeight, Source={StaticResource Shell}}">
-                            <Border CornerRadius="11,11,0,0" Background="{Binding Kind, Converter={x:Static views:KindVisuals.Placeholder}}">
+                            <Border CornerRadius="12" Background="{Binding Kind, Converter={x:Static views:KindVisuals.Placeholder}}">
                                 <TextBlock x:Name="Glyph" FontFamily="{StaticResource IconFont}" FontSize="40" Opacity="0.85"
                                            HorizontalAlignment="Center" VerticalAlignment="Center"
                                            Foreground="{Binding Kind, Converter={x:Static views:KindVisuals.Brush}}"
                                            Text="{Binding Kind, Converter={x:Static views:KindVisuals.Glyph}}" />
                             </Border>
                             <!-- ぼかし（§5.9）: ぼかさない作品・マウスを乗せたときは Effect を外す（下の Triggers） -->
-                            <Border x:Name="Photo" CornerRadius="11,11,0,0" Visibility="Collapsed" ClipToBounds="True">
+                            <Border x:Name="Photo" CornerRadius="12" Visibility="Collapsed" ClipToBounds="True">
                                 <Border.Background>
                                     <ImageBrush ImageSource="{Binding Thumbnail}" Stretch="UniformToFill" />
                                 </Border.Background>
@@ -502,34 +502,39 @@
                                     <BlurEffect Radius="{Binding BlurRadius}" KernelType="Gaussian" />
                                 </Image.Effect>
                             </Image>
-                            <Border CornerRadius="11,11,0,0" Background="{StaticResource ThumbShade}" />
-                            <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="10" CornerRadius="6" Padding="8,2"
-                                    Background="{Binding Kind, Converter={x:Static views:KindVisuals.Brush}}"
+                            <Border x:Name="Frame" CornerRadius="12" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" IsHitTestVisible="False" />
+                            <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="6" Style="{StaticResource ThumbBadge}"
                                     Visibility="{Binding Data.ShowKindBadges, Source={StaticResource Shell}, Converter={StaticResource BoolToVisibility}}">
-                                <TextBlock Text="{Binding KindLabel}" FontSize="11" FontWeight="Bold" Foreground="#FF10121A" />
+                                <TextBlock Text="{Binding KindLabel}" FontSize="11" FontWeight="Medium" Foreground="White" />
                             </Border>
-                            <!-- 状態は右下（小アイコンで種類のラベルと重ならないように） -->
-                            <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="8" CornerRadius="6" Padding="8,2"
-                                    Background="{StaticResource WarningBrush}"
+                            <!-- 状態は右下（小アイコンで種類のラベルと重ならないように）。v1.7.0: 理由はマウスを乗せると出す（受信箱の「要確認」ではカードにも 2 行で出す） -->
+                            <Border x:Name="StateBadge" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="6" CornerRadius="9" Padding="7,2"
+                                    Background="{StaticResource WarningBrush}" ToolTip="{Binding ReviewReason}"
                                     Visibility="{Binding HasState, Converter={StaticResource BoolToVisibility}}">
-                                <TextBlock Text="{Binding StateLabel}" FontSize="11" FontWeight="Bold" Foreground="#FF10121A" />
+                                <TextBlock Text="{Binding StateLabel}" FontSize="11" FontWeight="SemiBold" Foreground="Black" />
                             </Border>
                             <!-- お気に入りは左下に星 -->
-                            <Border HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="8" CornerRadius="11" Width="22" Height="22"
-                                    Background="#B310121A" ToolTip="お気に入り"
+                            <Border HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="6" CornerRadius="11" Width="22" Height="22"
+                                    Background="{StaticResource BadgeBrush}" ToolTip="お気に入り"
                                     Visibility="{Binding IsFavorite, Converter={StaticResource BoolToVisibility}}">
                                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE735;" FontSize="12"
-                                           HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource Accent2Brush}" />
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource FavoriteBrush}" />
                             </Border>
-                            <!-- ぼかしている作品は、右上に年齢区分を出す -->
-                            <Border HorizontalAlignment="Right" VerticalAlignment="Top" Margin="8" CornerRadius="6" Padding="6,2"
-                                    Background="{StaticResource AccentBrush}"
-                                    Visibility="{Binding IsBlurred, Converter={StaticResource BoolToVisibility}}">
-                                <TextBlock Text="{Binding AgeShortLabel}" FontSize="11" FontWeight="Bold" Foreground="White" />
-                            </Border>
+                            <!-- 右上: ぼかしている作品の年齢区分と、選んだ印（Pocket の SelectionMark。前は 1px の枠だけで、選んだか分かりにくかった） -->
+                            <StackPanel HorizontalAlignment="Right" VerticalAlignment="Top" Margin="6" Orientation="Horizontal">
+                                <Border CornerRadius="9" Padding="7,2" VerticalAlignment="Center" Background="{StaticResource AccentBrush}"
+                                        Visibility="{Binding IsBlurred, Converter={StaticResource BoolToVisibility}}">
+                                    <TextBlock Text="{Binding AgeShortLabel}" FontSize="11" FontWeight="SemiBold" Foreground="White" />
+                                </Border>
+                                <Border x:Name="SelectionMark" Width="22" Height="22" Margin="4,0,0,0" CornerRadius="11" Background="{StaticResource AccentBrush}"
+                                        BorderBrush="White" BorderThickness="1.5" Visibility="Collapsed">
+                                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE73E;" FontSize="11" Foreground="White"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                            </StackPanel>
                         </Grid>
                         <!-- ファイル名の欄（小さめ・1 行。大きさはカードの大中小に合わせる） -->
-                        <StackPanel Margin="10,6,10,8">
+                        <StackPanel Margin="4,6,4,6">
                             <TextBlock Text="{Binding Title}" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}"
                                        FontSize="{Binding Data.CardTitleFontSize, Source={StaticResource Shell}}"
                                        TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}" />
@@ -539,8 +544,9 @@
                             <TextBlock Text="{Binding ResumeText}" Margin="0,2,0,0" Foreground="{StaticResource Accent2Brush}" TextTrimming="CharacterEllipsis"
                                        Style="{StaticResource CollapseWhenEmpty}"
                                        FontSize="{Binding Data.CardSubtitleFontSize, Source={StaticResource Shell}}" />
-                            <!-- v0.60.0: 要確認の作品は、なぜ確認が要るか（判定根拠）を出す。v0.78.0: 2 行まで折り返す（1 行では理由が切れて読めなかった） -->
-                            <TextBlock Text="{Binding ReviewReason}" Margin="0,2,0,0" Foreground="{StaticResource WarningBrush}" TextTrimming="CharacterEllipsis"
+                            <!-- v0.60.0: 要確認の作品は、なぜ確認が要るか（判定根拠）を出す。v0.78.0: 2 行まで折り返す（1 行では理由が切れて読めなかった）。
+                                 v1.7.0: カードに出すのは受信箱の「要確認」だけ（ほかの一覧では 1 枚だけ背が伸びて、同じ行のカードの下が空いていた）。ほかは札にマウスを乗せると出す -->
+                            <TextBlock x:Name="ReviewReasonText" Text="{Binding ReviewReason}" Margin="0,2,0,0" Foreground="{StaticResource WarningBrush}" TextTrimming="CharacterEllipsis"
                                        TextWrapping="Wrap" MaxHeight="31"
                                        ToolTip="{Binding ReviewReason}" Style="{StaticResource CollapseWhenEmpty}"
                                        FontSize="{Binding Data.CardSubtitleFontSize, Source={StaticResource Shell}}" />
@@ -548,6 +554,15 @@
                     </StackPanel>
                 </Border>
                 <DataTemplate.Triggers>
+                    <DataTrigger Binding="{Binding Data.ShowReviewReasons, Source={StaticResource Shell}}" Value="False">
+                        <Setter TargetName="ReviewReasonText" Property="Visibility" Value="Collapsed" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding ReviewReason}" Value="">
+                        <Setter TargetName="StateBadge" Property="ToolTip" Value="{x:Null}" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                        <Setter TargetName="SelectionMark" Property="Visibility" Value="Visible" />
+                    </DataTrigger>
                     <DataTrigger Binding="{Binding HasThumbnail}" Value="True">
                         <Setter TargetName="Glyph" Property="Visibility" Value="Collapsed" />
                         <Setter TargetName="Photo" Property="Visibility" Value="Visible" />
@@ -573,20 +588,21 @@
                         <Setter TargetName="Icon" Property="Effect" Value="{x:Null}" />
                     </MultiDataTrigger>
                     <Trigger SourceName="Card" Property="IsMouseOver" Value="True">
-                        <Setter TargetName="Card" Property="Background" Value="{StaticResource Surface2Brush}" />
+                        <Setter TargetName="Card" Property="Background" Value="{StaticResource SurfaceBrush}" />
                     </Trigger>
                     <DataTrigger Binding="{Binding IsSelected}" Value="True">
-                        <Setter TargetName="Card" Property="BorderBrush" Value="{StaticResource AccentGradient}" />
-                        <Setter TargetName="Card" Property="Background" Value="{StaticResource Surface2Brush}" />
+                        <Setter TargetName="Frame" Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+                        <Setter TargetName="Frame" Property="BorderThickness" Value="2.5" />
+                        <Setter TargetName="Card" Property="Background" Value="{StaticResource SurfaceBrush}" />
                     </DataTrigger>
                 </DataTemplate.Triggers>
             </DataTemplate>
 
             <!-- フォルダー画面のフォルダー（ダブルクリックで中に入る） -->
             <DataTemplate DataType="{x:Type vm:FolderItem}">
-                <Border x:Name="Card" Margin="0,0,16,16" CornerRadius="12" Cursor="Hand"
+                <Border x:Name="Card" Margin="0,0,16,16" CornerRadius="14" Cursor="Hand"
                         Width="{Binding Data.CardWidth, Source={StaticResource Shell}}"
-                        Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+                        Background="Transparent"
                         Tag="{Binding Data, Source={StaticResource Shell}}" views:LazyMenu.Key="FolderMenu">
                     <Border.InputBindings>
                         <MouseBinding Gesture="LeftClick" CommandParameter="{Binding}"
@@ -602,12 +618,12 @@
                                       Command="{Binding Data.OpenItemCommand, Source={StaticResource Shell}}" />
                     </Border.InputBindings>
                     <StackPanel>
-                        <Border Height="{Binding Data.ThumbHeight, Source={StaticResource Shell}}"
-                                CornerRadius="11,11,0,0" Background="{StaticResource Surface2Brush}">
-                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8B7;" FontSize="44" Opacity="0.9"
-                                       HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource Accent2Brush}" />
+                        <Border x:Name="Frame" Height="{Binding Data.ThumbHeight, Source={StaticResource Shell}}"
+                                CornerRadius="12" Background="{StaticResource Surface2Brush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8B7;" FontSize="44"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource FolderBrush}" />
                         </Border>
-                        <StackPanel Margin="10,6,10,8">
+                        <StackPanel Margin="4,6,4,6">
                             <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}"
                                        FontSize="{Binding Data.CardTitleFontSize, Source={StaticResource Shell}}" />
                             <TextBlock Text="{Binding Subtitle}" Margin="0,1,0,0" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis"
@@ -617,20 +633,21 @@
                 </Border>
                 <DataTemplate.Triggers>
                     <Trigger SourceName="Card" Property="IsMouseOver" Value="True">
-                        <Setter TargetName="Card" Property="Background" Value="{StaticResource Surface2Brush}" />
+                        <Setter TargetName="Card" Property="Background" Value="{StaticResource SurfaceBrush}" />
                     </Trigger>
                     <DataTrigger Binding="{Binding IsSelected}" Value="True">
-                        <Setter TargetName="Card" Property="BorderBrush" Value="{StaticResource AccentGradient}" />
-                        <Setter TargetName="Card" Property="Background" Value="{StaticResource Surface2Brush}" />
+                        <Setter TargetName="Frame" Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+                        <Setter TargetName="Frame" Property="BorderThickness" Value="2.5" />
+                        <Setter TargetName="Card" Property="Background" Value="{StaticResource SurfaceBrush}" />
                     </DataTrigger>
                 </DataTemplate.Triggers>
             </DataTemplate>
 
             <!-- 「フォルダーにまとめる」のグループ（v0.58.0。ダブルクリックで中に入る）。表紙は最初の作品（ぼかしも同じ） -->
             <DataTemplate DataType="{x:Type vm:GroupCard}">
-                <Border x:Name="Card" Margin="0,0,16,16" CornerRadius="12" Cursor="Hand"
+                <Border x:Name="Card" Margin="0,0,16,16" CornerRadius="14" Cursor="Hand"
                         Width="{Binding Data.CardWidth, Source={StaticResource Shell}}"
-                        Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+                        Background="Transparent"
                         Tag="{Binding Data, Source={StaticResource Shell}}" views:LazyMenu.Key="GroupMenu">
                     <Border.InputBindings>
                         <MouseBinding Gesture="LeftClick" CommandParameter="{Binding}"
@@ -647,11 +664,11 @@
                     </Border.InputBindings>
                     <StackPanel>
                         <Grid Height="{Binding Data.ThumbHeight, Source={StaticResource Shell}}">
-                            <Border CornerRadius="11,11,0,0" Background="{StaticResource Surface2Brush}">
-                                <TextBlock x:Name="Glyph" FontFamily="{StaticResource IconFont}" Text="&#xE8B7;" FontSize="44" Opacity="0.9"
-                                           HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource Accent2Brush}" />
+                            <Border CornerRadius="12" Background="{StaticResource Surface2Brush}">
+                                <TextBlock x:Name="Glyph" FontFamily="{StaticResource IconFont}" Text="&#xE8B7;" FontSize="44"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource FolderBrush}" />
                             </Border>
-                            <Border x:Name="Photo" CornerRadius="11,11,0,0" Visibility="Collapsed" ClipToBounds="True">
+                            <Border x:Name="Photo" CornerRadius="12" Visibility="Collapsed" ClipToBounds="True">
                                 <Border.Background>
                                     <ImageBrush ImageSource="{Binding Cover.Thumbnail}" Stretch="UniformToFill" />
                                 </Border.Background>
@@ -662,20 +679,19 @@
                             <!-- v0.72.0: 2 件以上のグループは、最初の 4 件を 2×2 に並べる（中身で見分けられるように）。v1.4.2: 軽い部品にした（CoverMosaic.cs） -->
                             <views:CoverMosaic x:Name="Mosaic" Visibility="Collapsed" Margin="6" Covers="{Binding Covers}"
                                                RevealOnHover="{Binding Data.RevealOnHover, Source={StaticResource Shell}}" />
-                            <Border CornerRadius="11,11,0,0" Background="{StaticResource ThumbShade}" />
+                            <Border x:Name="Frame" CornerRadius="12" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" IsHitTestVisible="False" />
                             <!-- フォルダーの印と件数（右下） -->
-                            <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="8" CornerRadius="8" Padding="8,3"
-                                    Background="#D910121A">
+                            <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="6" Style="{StaticResource ThumbBadge}">
                                 <StackPanel Orientation="Horizontal">
-                                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8B7;" FontSize="13" VerticalAlignment="Center"
-                                               Foreground="{StaticResource Accent2Brush}" />
-                                    <TextBlock Text="{Binding Count, StringFormat={}{0:N0}}" Margin="6,0,0,0" FontSize="12" FontWeight="Bold"
+                                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8B7;" FontSize="12" VerticalAlignment="Center"
+                                               Foreground="White" />
+                                    <TextBlock Text="{Binding Count, StringFormat={}{0:N0}}" Margin="4,0,0,0" FontSize="11" FontWeight="Medium"
                                                Foreground="White" VerticalAlignment="Center" />
                                 </StackPanel>
                             </Border>
                             <!-- v0.72.0: 左上の「グループ」「メディア」の札はなくした（右下のフォルダーの印と件数で分かる） -->
                         </Grid>
-                        <StackPanel Margin="10,6,10,8">
+                        <StackPanel Margin="4,6,4,6">
                             <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}"
                                        FontSize="{Binding Data.CardTitleFontSize, Source={StaticResource Shell}}" />
                             <TextBlock Text="{Binding Subtitle}" Margin="0,1,0,0" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis"
@@ -708,11 +724,12 @@
                         <Setter TargetName="Photo" Property="Effect" Value="{x:Null}" />
                     </MultiDataTrigger>
                     <Trigger SourceName="Card" Property="IsMouseOver" Value="True">
-                        <Setter TargetName="Card" Property="Background" Value="{StaticResource Surface2Brush}" />
+                        <Setter TargetName="Card" Property="Background" Value="{StaticResource SurfaceBrush}" />
                     </Trigger>
                     <DataTrigger Binding="{Binding IsSelected}" Value="True">
-                        <Setter TargetName="Card" Property="BorderBrush" Value="{StaticResource AccentGradient}" />
-                        <Setter TargetName="Card" Property="Background" Value="{StaticResource Surface2Brush}" />
+                        <Setter TargetName="Frame" Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+                        <Setter TargetName="Frame" Property="BorderThickness" Value="2.5" />
+                        <Setter TargetName="Card" Property="Background" Value="{StaticResource SurfaceBrush}" />
                     </DataTrigger>
                 </DataTemplate.Triggers>
             </DataTemplate>
@@ -834,6 +851,12 @@
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE72C;" />
                     </MenuItem.Icon>
                 </MenuItem>
+                <!-- v1.7.0: 受信箱の帯から移した（「ごみ箱へ」と同じ絵のボタンが並んでいて紛らわしかった） -->
+                <MenuItem Header="ごみ箱を開く" Command="{Binding OpenRecycleBinCommand}" ToolTip="エクスプローラーのごみ箱を開く（完全に消すときはごみ箱で行う）">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" />
+                    </MenuItem.Icon>
+                </MenuItem>
             </ContextMenu>
         </ResourceDictionary>
     </UserControl.Resources>
@@ -850,18 +873,36 @@
         </Grid.RowDefinitions>
 
         <!-- サイドバー -->
-        <Border Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,1,0">
-            <DockPanel Margin="14,20,14,14">
-                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="6,0,0,22">
-                    <!-- アプリのアイコンと同じ図形（Assets/AppLogo.xaml） -->
-                    <Image Width="38" Height="38" Source="{StaticResource AppLogo}" />
-                    <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
-                        <TextBlock Text="MediaShelf" FontSize="17" FontWeight="Bold" />
-                        <TextBlock Text="ローカルメディアの棚" FontSize="11" Foreground="{StaticResource MutedBrush}" />
+        <!-- v1.7.0: Pocket のサイドメニューと同じく、右の角を丸め、上から強調色が少しにじむ地。上にアプリの見出しカード -->
+        <Border CornerRadius="0,20,20,0" Background="{StaticResource SurfaceBrush}">
+            <Border CornerRadius="0,20,20,0">
+                <Border.Background>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                        <GradientStop Offset="0" Color="#1A0A84FF" />
+                        <GradientStop Offset="0.35" Color="#000A84FF" />
+                    </LinearGradientBrush>
+                </Border.Background>
+            <DockPanel Margin="10,12,10,10">
+                <Border DockPanel.Dock="Top" CornerRadius="18" Margin="0,0,0,6" Padding="10">
+                    <Border.Background>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                            <GradientStop Offset="0" Color="#FF3D9DFF" />
+                            <GradientStop Offset="1" Color="#FF386EF1" />
+                        </LinearGradientBrush>
+                    </Border.Background>
+                    <StackPanel Orientation="Horizontal">
+                        <!-- 棚の図形はアプリのアイコンと同じ（Assets/AppLogo.xaml） -->
+                        <Border Width="38" Height="38" CornerRadius="12" Background="#3DFFFFFF">
+                            <Image Source="{StaticResource AppLogoGlyph}" />
+                        </Border>
+                        <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
+                            <TextBlock Text="MediaShelf" FontSize="17" FontWeight="Bold" Foreground="White" />
+                            <TextBlock Text="ローカルメディアの棚" FontSize="11" Foreground="#D9FFFFFF" />
+                        </StackPanel>
                     </StackPanel>
-                </StackPanel>
+                </Border>
 
-                <TextBlock x:Name="VersionText" DockPanel.Dock="Bottom" Margin="6,10,0,0" FontSize="11" Foreground="{StaticResource MutedBrush}" />
+                <TextBlock x:Name="VersionText" DockPanel.Dock="Bottom" Margin="12,8,0,0" FontSize="11" Foreground="{StaticResource MutedBrush}" />
                 <!-- ルートの一覧は v0.57.0 から設定の「ルート」だけに出す（サイドバーの項目が隠れるため。2026-11-04 ユーザー指定） -->
 
                 <Grid>
@@ -881,7 +922,7 @@
                         <GroupStyle>
                             <GroupStyle.HeaderTemplate>
                                 <DataTemplate>
-                                    <TextBlock x:Name="Header" Text="{Binding Name}" Margin="12,12,0,3" FontSize="11" FontWeight="SemiBold"
+                                    <TextBlock x:Name="Header" Text="{Binding Name}" Margin="12,12,0,4" FontSize="12" FontWeight="Bold"
                                                Foreground="{StaticResource MutedBrush}" />
                                     <DataTemplate.Triggers>
                                         <DataTrigger Binding="{Binding Name}" Value="">
@@ -895,27 +936,41 @@
                     <ListBox.ItemTemplate>
                         <DataTemplate DataType="{x:Type vm:NavItem}">
                             <StackPanel Orientation="Horizontal">
-                                <TextBlock Style="{StaticResource MediaGlyph}" Text="{Binding Glyph}" FontSize="15" Width="22" VerticalAlignment="Center" />
-                                <TextBlock Margin="10,0,0,0" Text="{Binding Label}" VerticalAlignment="Center" />
+                                <Border Style="{StaticResource NavTile}" Background="{Binding Converter={x:Static views:NavTiles.Brush}}">
+                                    <TextBlock Style="{StaticResource NavTileGlyph}" Text="{Binding Glyph}" />
+                                </Border>
+                                <TextBlock Margin="10,0,0,0" Text="{Binding Label}" FontWeight="Medium" VerticalAlignment="Center" />
                             </StackPanel>
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>
                 <!-- ビューアだけのとき: サイドバーにメディアの一覧（表示中の一覧でアプリ内で開ける作品）を出す。選ぶとその作品に移る -->
                 <DockPanel Visibility="{Binding IsMediaListVisible, Converter={StaticResource BoolToVisibility}}">
-                    <TextBlock DockPanel.Dock="Top" Margin="6,0,0,4" Text="{Binding ViewerItemsText}" FontSize="11" FontWeight="SemiBold"
-                               Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis" ToolTip="{Binding ViewerItemsText}" />
-                    <!-- 2026-11-08 ユーザー希望「ビュワーの一覧からも操作したい（一括操作とかも）」: 左の丸・Ctrl・Shift で選び、下の帯・右クリックで選んだ作品に操作する -->
+                    <!-- 2026-11-08 ユーザー希望「ビュワーの一覧からも操作したい（一括操作とかも）」: 左の丸・Ctrl・Shift で選び、下の帯・右クリックで選んだ作品に操作する。
+                         v1.7.0: 見出しと「すべて選択」を 1 行にして、一覧を広くした -->
                     <DockPanel DockPanel.Dock="Top" Margin="6,0,0,6">
                         <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Padding="8,3" FontSize="12" Command="{Binding ClearPicksCommand}" Content="解除" ToolTip="選択を解除（Esc）"
                                 Visibility="{Binding HasPicks, Converter={StaticResource BoolToVisibility}}" />
                         <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Margin="0,0,4,0" Padding="8,3" FontSize="12" Command="{Binding PickAllCommand}" Content="すべて選択" ToolTip="一覧の作品をすべて選ぶ（Ctrl+A）" />
-                        <TextBlock VerticalAlignment="Center" FontSize="12" Foreground="{StaticResource Accent2Brush}" Text="{Binding PickText}"
-                                   Visibility="{Binding HasPicks, Converter={StaticResource BoolToVisibility}}" />
+                        <Grid VerticalAlignment="Center">
+                            <TextBlock Text="{Binding ViewerItemsText}" FontSize="12" FontWeight="Bold" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis" ToolTip="{Binding ViewerItemsText}">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding HasPicks}" Value="True">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                            <TextBlock FontSize="12" Foreground="{StaticResource Accent2Brush}" Text="{Binding PickText}" TextTrimming="CharacterEllipsis"
+                                       Visibility="{Binding HasPicks, Converter={StaticResource BoolToVisibility}}" />
+                        </Grid>
                     </DockPanel>
                     <!-- v0.60.0: 種類の見出しで分ける（ViewerItemsView） -->
                     <ListBox x:Name="ViewerItemList" ItemsSource="{Binding ViewerItemsView}" SelectedItem="{Binding ViewerCurrent}"
-                             BorderThickness="0" Background="Transparent" ItemContainerStyle="{StaticResource NavItem}"
+                             BorderThickness="0" Background="Transparent" ItemContainerStyle="{StaticResource ViewerListItem}"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="OnViewerItemSelected"
                              PreviewMouseLeftButtonDown="OnViewerItemPress" MouseRightButtonUp="OnViewerItemRightClick"
                              VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
@@ -968,7 +1023,7 @@
                                             <Border Width="18" Height="18" Margin="2,2,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" CornerRadius="9" BorderThickness="1.5">
                                                 <Border.Style>
                                                     <Style TargetType="Border">
-                                                        <Setter Property="Background" Value="#99000000" />
+                                                        <Setter Property="Background" Value="{StaticResource BadgeBrush}" />
                                                         <Setter Property="BorderBrush" Value="White" />
                                                         <Setter Property="Opacity" Value="0" />
                                                         <Style.Triggers>
@@ -1012,14 +1067,15 @@
                 </DockPanel>
                 </Grid>
             </DockPanel>
+            </Border>
         </Border>
 
         <!-- メイン -->
         <DockPanel Grid.Column="1">
             <!-- 状態表示 -->
-            <Border DockPanel.Dock="Bottom" Height="36" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0">
+            <Border DockPanel.Dock="Bottom" Height="36" Background="{StaticResource TopBarBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0">
                 <StackPanel Orientation="Horizontal" Margin="24,0" VerticalAlignment="Center">
-                    <Ellipse Width="7" Height="7" Fill="{StaticResource AccentGradient}" VerticalAlignment="Center" />
+                    <Ellipse Width="7" Height="7" Fill="{StaticResource AccentBrush}" VerticalAlignment="Center" />
                     <!-- 進んでいる作業（v0.54.0）: 作業ごとに別の欄。ほかの作業の文と入れ替わらないので、ちかちかしない -->
                     <ItemsControl ItemsSource="{Binding Activities}" VerticalAlignment="Center" Focusable="False">
                         <ItemsControl.ItemsPanel>
@@ -1053,8 +1109,8 @@
 
             <!-- 画面のタブ（v0.71.0。仮 UI）。タブごとに場所を覚える。再生中の音声・動画はどのタブでも共通。
                  Ctrl+T 新しいタブ・Ctrl+W 閉じる・Ctrl+Tab 次へ。中クリックで閉じる。左の一覧・フォルダー・グループは右クリック／中クリックで新しいタブに開ける -->
-            <Border x:Name="ScreenTabStrip" SizeChanged="OnTabStripSizeChanged" DockPanel.Dock="Top" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1"
-                    Padding="12,6,12,0">
+            <Border x:Name="ScreenTabStrip" SizeChanged="OnTabStripSizeChanged" DockPanel.Dock="Top" Background="{StaticResource TopBarBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1"
+                    Padding="12,6">
                 <DockPanel LastChildFill="False">
                     <ListBox x:Name="ScreenTabBox" DockPanel.Dock="Left" ItemsSource="{Binding ScreenTabs}" SelectedItem="{Binding ActiveTab}"
                              Background="Transparent" BorderThickness="0" Padding="0" ItemContainerStyle="{StaticResource ScreenTabItem}"
@@ -1072,8 +1128,10 @@
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock Style="{StaticResource MediaGlyph}" Text="{Binding Glyph}" FontSize="13" Width="18" VerticalAlignment="Center" />
-                                    <TextBlock Grid.Column="1" Margin="6,0,0,0" Text="{Binding Title}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                    <Border Style="{StaticResource NavTile}" Width="20" Height="20" CornerRadius="6" Background="{Binding TileKey, Converter={x:Static views:NavTiles.Brush}}">
+                                        <TextBlock Style="{StaticResource NavTileGlyph}" FontSize="11" Text="{Binding Glyph}" />
+                                    </Border>
+                                    <TextBlock Grid.Column="1" Margin="8,0,0,0" Text="{Binding Title}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                                     <Button Grid.Column="2" Style="{StaticResource ChipRemoveButton}" ToolTip="タブを閉じる (Ctrl+W)"
                                             Command="{Binding DataContext.CloseTabCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}"
                                             Visibility="{Binding CanClose, Converter={StaticResource BoolToVisibility}}" />
@@ -1081,7 +1139,7 @@
                             </DataTemplate>
                         </ListBox.ItemTemplate>
                     </ListBox>
-                    <Button DockPanel.Dock="Left" Margin="4,0,0,4" Style="{StaticResource GhostButton}" Padding="8,4" VerticalAlignment="Center"
+                    <Button DockPanel.Dock="Left" Margin="4,0,0,0" Style="{StaticResource GhostButton}" Padding="8,6" VerticalAlignment="Center"
                             Command="{Binding NewTabCommand}" ToolTip="新しいタブ (Ctrl+T)" AutomationProperties.Name="新しいタブ">
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE710;" FontSize="11" />
                     </Button>
@@ -1101,12 +1159,12 @@
                 <StackPanel VerticalAlignment="Bottom">
                 <StackPanel Orientation="Horizontal">
                     <!-- v0.66.0: タブの画面（要確認）でも、見出しは左の一覧の名前（受信箱） -->
-                    <TextBlock Text="{Binding SidebarNav.Label}" FontSize="22" FontWeight="Bold" /><!-- v0.72.0: 28→22（タブ・左の一覧と同じ名前なので控えめに） -->
+                    <TextBlock Text="{Binding SidebarNav.Label}" FontSize="20" FontWeight="SemiBold" /><!-- v0.72.0: 28→22（タブ・左の一覧と同じ名前なので控えめに）。v1.7.0: Pocket の上部バーの題名と同じ 20 -->
                     <TextBlock Text="{Binding CountText}" Margin="10,0,0,3" VerticalAlignment="Bottom" Foreground="{StaticResource MutedBrush}"
                                Visibility="{Binding IsGalleryPage, Converter={StaticResource BoolToVisibility}}" />
                 </StackPanel>
                 <!-- v0.66.0: 画面の中のタブ（受信箱: 新しく入った作品／要確認）。件数つき -->
-                <ListBox x:Name="PageTabBox" Margin="-14,8,0,0" ItemsSource="{Binding PageTabs}" SelectedItem="{Binding SelectedPageTab}"
+                <ListBox x:Name="PageTabBox" Margin="0,10,0,0" ItemsSource="{Binding PageTabs}" SelectedItem="{Binding SelectedPageTab}"
                          Visibility="{Binding HasPageTabs, Converter={StaticResource BoolToVisibility}}"
                          Background="Transparent" BorderThickness="0" Padding="0" ItemContainerStyle="{StaticResource UnderlineTab}"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="画面の中のタブ">
@@ -1122,7 +1180,7 @@
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"
                             Visibility="{Binding IsGalleryPage, Converter={StaticResource BoolToVisibility}}">
-                    <Border CornerRadius="8" Background="{StaticResource Surface2Brush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" Padding="2">
+                    <Border CornerRadius="12" Background="{StaticResource Surface2Brush}" Padding="3">
                         <StackPanel Orientation="Horizontal">
                             <Button Style="{StaticResource SegmentButton}" Content="&#xF0E2;" ToolTip="カード表示"
                                     Command="{Binding ShowGridCommand}" Tag="{Binding IsGridView}" />
@@ -1151,11 +1209,11 @@
                 <!-- v0.72.0: 検索欄も同じ行に並べる（一覧を上から始める） -->
                 <WrapPanel Grid.Row="1" Margin="0,12,0,0" Orientation="Horizontal"
                            Visibility="{Binding IsGalleryPage, Converter={StaticResource BoolToVisibility}}">
-                    <TextBox x:Name="GallerySearchBox" Width="284" Margin="0,0,10,0" VerticalAlignment="Center" Style="{StaticResource SearchBox}"
+                    <TextBox x:Name="GallerySearchBox" Width="200" Margin="0,0,10,0" VerticalAlignment="Center" Style="{StaticResource SearchBox}" ToolTip="タイトル・作者・タグ・ID で探します"
                              Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged, Delay=200}" />
                     <Button Style="{StaticResource FilterButton}" Command="{Binding ToggleFavoritesOnlyCommand}" Tag="{Binding FavoritesOnly}">
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE735;" Foreground="{StaticResource Accent2Brush}" VerticalAlignment="Center" />
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE735;" VerticalAlignment="Center" />
                             <TextBlock Margin="6,0,0,0" Text="お気に入りのみ" />
                         </StackPanel>
                     </Button>
@@ -1260,8 +1318,7 @@
 
                 <!-- フォルダー画面のアドレスバー（エクスプローラーと同じく 戻る・進む・上へ ＋ パンくず） -->
                 <!-- 受信箱の操作（§5.10。仮 UI）。v0.79.0: 選んだ作品を「入れる先」へすぐ移すか、ごみ箱へ移す（確認なし。一覧からすぐ外れる） -->
-                <Border x:Name="InboxBand" Grid.Row="3" Margin="0,12,0,0" CornerRadius="10" Background="{StaticResource Surface2Brush}"
-                        BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" Padding="10,6"
+                <Border x:Name="InboxBand" Grid.Row="3" Margin="0,12,0,0" CornerRadius="16" Background="{StaticResource SurfaceBrush}" Padding="10,8"
                         Visibility="{Binding IsInboxPage, Converter={StaticResource BoolToVisibility}}">
                     <!-- v0.81.0（2026-11-06 ユーザー回答）: 1 段目 = 操作と「入れる先を探す」、2 段目 = 入れる先（最近使った先 → メディアごとの「動画 ▾」）、
                          探しているときは 3 段目に探した先。説明はマウスを乗せると出す -->
@@ -1278,12 +1335,8 @@
                                         <KeyBinding Key="Escape" Command="{Binding ClearDestinationQueryCommand}" />
                                     </TextBox.InputBindings>
                                 </TextBox>
-                                <Button Style="{StaticResource FilterButton}" Command="{Binding ToggleInboxPreviewCommand}" Content="{Binding InboxPreviewText}"
+                                <Button Style="{StaticResource FilterButton}" Margin="0" Command="{Binding ToggleInboxPreviewCommand}" Content="{Binding InboxPreviewText}"
                                         ToolTip="選んだ作品を右に大きく出して、1 件ずつ確認する" />
-                                <Button Style="{StaticResource GhostButton}" Command="{Binding OpenRecycleBinCommand}"
-                                        ToolTip="ごみ箱を開く（エクスプローラー。完全に消すときはごみ箱で行う）" AutomationProperties.Name="ごみ箱を開く">
-                                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" VerticalAlignment="Center" />
-                                </Button>
                             </StackPanel>
                             <WrapPanel VerticalAlignment="Center">
                                 <Button Style="{StaticResource GhostButton}" Command="{Binding DeleteCommand}" ToolTip="ごみ箱へ移す（確認なし。ごみ箱から戻せます）">
@@ -1383,8 +1436,7 @@
                     </StackPanel>
                 </Border>
 
-                <Border Grid.Row="3" Margin="0,12,0,0" CornerRadius="10" Background="{StaticResource Surface2Brush}"
-                        BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" Padding="4"
+                <Border Grid.Row="3" Margin="0,12,0,0" CornerRadius="14" Background="{StaticResource SurfaceBrush}" Padding="4"
                         Visibility="{Binding IsFolderMode, Converter={StaticResource BoolToVisibility}}">
                     <DockPanel>
                         <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
@@ -1416,8 +1468,7 @@
                     </DockPanel>
                 </Border>
                 <!-- 「フォルダーにまとめる」でグループに入っているとき（v0.58.0）。フォルダー画面のアドレスバーと同じ場所 -->
-                <Border x:Name="GroupBar" Grid.Row="4" Margin="0,12,0,0" CornerRadius="10" Background="{StaticResource Surface2Brush}"
-                        BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" Padding="4"
+                <Border x:Name="GroupBar" Grid.Row="4" Margin="0,12,0,0" CornerRadius="14" Background="{StaticResource SurfaceBrush}" Padding="4"
                         Visibility="{Binding ShowGroupBar, Converter={StaticResource BoolToVisibility}}">
                     <StackPanel Orientation="Horizontal">
                         <Button Style="{StaticResource NavButton}" Content="&#xE72B;" ToolTip="グループの一覧へ戻る (Backspace / Alt+←)" Command="{Binding CloseGroupCommand}" />
@@ -1439,7 +1490,7 @@
                 </Grid.ColumnDefinitions>
                 <!-- 受信箱の「大きく表示」（§5.10 の 1 件ずつのプレビュー。P3-3。仮 UI）: 選んだ作品を右に大きく出す。
                      一覧の横に並べる「並べて表示」（v0.23.0〜v0.34.0）は v0.35.0 で外した -->
-                <Border Grid.Column="1" Width="420" Margin="0,0,32,16" CornerRadius="12" Padding="16"
+                <Border Grid.Column="1" Width="420" Margin="0,0,32,16" CornerRadius="16" Padding="16"
                         Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
                         Visibility="{Binding ShowDetailPane, Converter={StaticResource BoolToVisibility}}">
                     <DockPanel>
@@ -1479,9 +1530,8 @@
                                             </Style>
                                         </Image.Style>
                                     </Image>
-                                    <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="10" CornerRadius="6" Padding="8,2"
-                                            Background="{Binding Kind, Converter={x:Static views:KindVisuals.Brush}}">
-                                        <TextBlock Text="{Binding KindLabel}" FontSize="11" FontWeight="Bold" Foreground="#FF10121A" />
+                                    <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="8" Style="{StaticResource ThumbBadge}">
+                                        <TextBlock Text="{Binding KindLabel}" FontSize="11" FontWeight="Medium" Foreground="White" />
                                     </Border>
                                 </Grid>
                                 <TextBlock Margin="0,14,0,0" Text="{Binding Title}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
@@ -1538,7 +1588,7 @@
                 </ItemsControl>
 
                 <!-- リスト表示 -->
-                <Border Margin="32,0,32,16" CornerRadius="12" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+                <Border Margin="32,0,32,16" CornerRadius="16" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
                         Visibility="{Binding IsListView, Converter={StaticResource BoolToVisibility}}">
                     <ListView GridViewColumnHeader.Click="OnGridHeaderClick" ItemsSource="{Binding ListItems}" SelectedItem="{Binding SelectedItem}" SelectionMode="Extended" SelectionChanged="OnListSelectionChanged" ScrollViewer.ScrollChanged="OnGalleryScrollChanged" MouseLeftButtonUp="OnListClick" BorderThickness="0" Background="Transparent"
                               Foreground="{StaticResource TextBrush}" ItemContainerStyle="{StaticResource WorkListItem}"
@@ -1595,10 +1645,10 @@
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="22*" MaxWidth="1000" />
+                    <ColumnDefinition Width="400*" MaxWidth="1000" />
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
-                <ListBox x:Name="SettingsToc" Grid.Column="1" Width="168" Margin="24,4,8,0" VerticalAlignment="Top"
+                <ListBox x:Name="SettingsToc" Grid.Column="1" Width="168" Margin="30,4,8,0" VerticalAlignment="Top"
                          Background="Transparent" BorderThickness="0" ItemContainerStyle="{StaticResource SettingsTocItem}"
                          ItemsSource="{Binding Source={x:Static vm:ShellViewModel.SettingsSections}}" SelectedItem="{Binding SettingsSection, Mode=TwoWay}"
                          SelectionChanged="OnSettingsTocChanged" AutomationProperties.Name="設定の目次" />
@@ -1607,18 +1657,18 @@
                 <StackPanel x:Name="SettingsColumn" Margin="16,0,24,24" HorizontalAlignment="Center" MaxWidth="960" LayoutUpdated="OnSettingsLayoutUpdated">
                     <StackPanel.Resources>
                         <Style x:Key="SettingsCard" TargetType="Border">
-                            <Setter Property="CornerRadius" Value="12" />
+                            <Setter Property="CornerRadius" Value="16" />
                             <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
                             <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
                             <Setter Property="BorderThickness" Value="1" />
-                            <Setter Property="Padding" Value="20,16" />
-                            <Setter Property="Margin" Value="0,0,0,14" />
+                            <Setter Property="Padding" Value="16,12" />
+                            <Setter Property="Margin" Value="0,0,0,12" />
                         </Style>
                         <Style x:Key="SettingsSectionLabel" TargetType="TextBlock">
-                            <Setter Property="FontSize" Value="13" />
+                            <Setter Property="FontSize" Value="18" />
                             <Setter Property="FontWeight" Value="SemiBold" />
-                            <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
-                            <Setter Property="Margin" Value="4,10,0,8" />
+                            <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+                            <Setter Property="Margin" Value="4,14,0,4" />
                         </Style>
                         <Style x:Key="SettingsNote" TargetType="TextBlock">
                             <Setter Property="FontSize" Value="13" />
@@ -1627,9 +1677,9 @@
                             <Setter Property="Margin" Value="0,0,0,10" />
                         </Style>
                         <Style x:Key="SettingsHeading" TargetType="TextBlock">
-                            <Setter Property="FontSize" Value="16" />
+                            <Setter Property="FontSize" Value="14" />
                             <Setter Property="FontWeight" Value="SemiBold" />
-                            <Setter Property="Margin" Value="0,0,0,10" />
+                            <Setter Property="Margin" Value="4,6,0,6" />
                         </Style>
                         <Style x:Key="RowIconButton" TargetType="Button" BasedOn="{StaticResource GhostButton}">
                             <Setter Property="FontFamily" Value="{StaticResource IconFont}" />
@@ -1646,10 +1696,10 @@
                     <TextBlock Text="メディア" Style="{StaticResource SettingsSectionLabel}" />
                     <!-- メディア（v0.54.0。docs/design/media-definitions.md §5。仮 UI。細かい UI はユーザーが後日指定）
                          v0.65.0: ↑↓ をやめて取っ手（≡）のドラッグで並べ替え、「変える…」を歯車に。基本のメディアは隠す（消せない）、自分のメディアは消す -->
+                    <TextBlock Text="メディアの一覧" Style="{StaticResource SettingsHeading}" />
+                    <TextBlock Style="{StaticResource SettingsNote}" Margin="4,0,0,8" Text="左の一覧に出す分類です。≡ で並べ替え、歯車で対象フォルダーなどを変え、目のボタンで隠します。" />
                     <Border Style="{StaticResource SettingsCard}">
                         <StackPanel>
-                            <TextBlock Text="メディアの一覧" Style="{StaticResource SettingsHeading}" />
-                            <TextBlock Style="{StaticResource SettingsNote}" Text="左の一覧に出す分類です。≡ で並べ替え、歯車で対象フォルダーなどを変え、目のボタンで隠します。" />
                             <!-- v0.62.0: 「登録したフォルダー」のカードをなくした。対象フォルダーを足すと裏で登録して走査する。すべて再走査はここ -->
                             <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
                                 <Button Style="{StaticResource GhostButton}" Content="＋ メディアを足す…" Command="{Binding AddMediaCommand}" />
@@ -1663,7 +1713,7 @@
                                               DragOver="OnMediaDragOver" DragLeave="OnMediaDragLeave" Drop="OnMediaDrop">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate DataType="{x:Type vm:MediaRow}">
-                                            <Border x:Name="MediaRowBorder" Padding="4,6" CornerRadius="8" Background="Transparent" MouseLeftButtonDown="OnMediaRowDoubleClick">
+                                            <Border x:Name="MediaRowBorder" Padding="2,6" CornerRadius="10" Background="Transparent" MouseLeftButtonDown="OnMediaRowDoubleClick">
                                                 <DockPanel>
                                                     <!-- 取っ手（ドラッグで並べ替え。指カーソル） -->
                                                     <Border DockPanel.Dock="Left" Background="Transparent" Cursor="Hand" Padding="6,4" Margin="0,0,6,0" VerticalAlignment="Center"
@@ -1698,37 +1748,24 @@
                                                                     Command="{Binding DataContext.DeleteMediaCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
                                                         </Grid>
                                                     </StackPanel>
-                                                    <StackPanel>
-                                                        <StackPanel.Style>
-                                                            <Style TargetType="StackPanel">
-                                                                <Style.Triggers>
-                                                                    <DataTrigger Binding="{Binding IsShown}" Value="False">
-                                                                        <Setter Property="Opacity" Value="0.55" />
-                                                                    </DataTrigger>
-                                                                </Style.Triggers>
-                                                            </Style>
-                                                        </StackPanel.Style>
+                                                    <!-- v1.7.0: 札＋名前の 1 行目と、説明の 2 行目。隠したメディアは札を薄くして「隠しています」（前は行全体を薄くして読めなかった。狭いと 1 行目が切れていた） -->
+                                                    <Border x:Name="MediaTile" DockPanel.Dock="Left" Style="{StaticResource NavTile}" Margin="0,0,10,0" Background="{Binding Media, Converter={x:Static views:NavTiles.Brush}}">
+                                                        <TextBlock Style="{StaticResource NavTileGlyph}" Text="{Binding Glyph}" />
+                                                    </Border>
+                                                    <StackPanel VerticalAlignment="Center">
                                                         <StackPanel Orientation="Horizontal">
-                                                            <TextBlock Style="{StaticResource MediaGlyph}" Text="{Binding Glyph}" FontSize="16" Width="22" VerticalAlignment="Center" />
-                                                            <TextBlock Margin="8,0,0,0" Text="{Binding Name}" FontSize="14" VerticalAlignment="Center" />
-                                                            <TextBlock Margin="12,0,0,0" FontSize="12" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center">
-                                                                <Run Text="{Binding Origin, Mode=OneWay}" /><Run Text="  ·  開き方: " /><Run Text="{Binding OpenAsText, Mode=OneWay}" />
-                                                            </TextBlock>
-                                                            <TextBlock Margin="12,0,0,0" FontSize="12" Text="隠しています" VerticalAlignment="Center" Foreground="{StaticResource WarningBrush}">
-                                                                <TextBlock.Style>
-                                                                    <Style TargetType="TextBlock">
-                                                                        <Setter Property="Visibility" Value="Collapsed" />
-                                                                        <Style.Triggers>
-                                                                            <DataTrigger Binding="{Binding IsShown}" Value="False">
-                                                                                <Setter Property="Visibility" Value="Visible" />
-                                                                            </DataTrigger>
-                                                                        </Style.Triggers>
-                                                                    </Style>
-                                                                </TextBlock.Style>
-                                                            </TextBlock>
+                                                            <TextBlock x:Name="MediaName" Text="{Binding Name}" FontSize="14" FontWeight="Medium" VerticalAlignment="Center" />
+                                                            <TextBlock x:Name="MediaHiddenMark" Margin="10,0,0,0" FontSize="12" Text="隠しています" VerticalAlignment="Center" Foreground="{StaticResource WarningBrush}" Visibility="Collapsed" />
                                                         </StackPanel>
-                                                        <TextBlock Margin="30,2,0,0" FontSize="12" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis">
-                                                            <Run Text="{Binding FolderText, Mode=OneWay}" /><Run Text="  ·  作品のまとめ方: " /><Run Text="{Binding GroupingText, Mode=OneWay}" />
+                                                        <TextBlock Margin="0,2,0,0" FontSize="12" Foreground="{StaticResource SubtleTextBrush}" TextTrimming="CharacterEllipsis">
+                                                            <TextBlock.ToolTip>
+                                                                <TextBlock>
+                                                                    <Run Text="{Binding Origin, Mode=OneWay}" /><Run Text="  ·  開き方: " /><Run Text="{Binding OpenAsText, Mode=OneWay}" /><LineBreak />
+                                                                    <Run Text="{Binding FolderText, Mode=OneWay}" /><LineBreak />
+                                                                    <Run Text="作品のまとめ方: " /><Run Text="{Binding GroupingText, Mode=OneWay}" />
+                                                                </TextBlock>
+                                                            </TextBlock.ToolTip>
+                                                            <Run Text="{Binding Origin, Mode=OneWay}" /><Run Text="  ·  開き方: " /><Run Text="{Binding OpenAsText, Mode=OneWay}" /><Run Text="  ·  " /><Run Text="{Binding FolderText, Mode=OneWay}" /><Run Text="  ·  作品のまとめ方: " /><Run Text="{Binding GroupingText, Mode=OneWay}" />
                                                         </TextBlock>
                                                     </StackPanel>
                                                 </DockPanel>
@@ -1737,6 +1774,11 @@
                                                 <Trigger SourceName="MediaRowBorder" Property="IsMouseOver" Value="True">
                                                     <Setter TargetName="MediaRowBorder" Property="Background" Value="{StaticResource Surface2Brush}" />
                                                 </Trigger>
+                                                <DataTrigger Binding="{Binding IsShown}" Value="False">
+                                                    <Setter TargetName="MediaTile" Property="Opacity" Value="0.4" />
+                                                    <Setter TargetName="MediaName" Property="Foreground" Value="{StaticResource SubtleTextBrush}" />
+                                                    <Setter TargetName="MediaHiddenMark" Property="Visibility" Value="Visible" />
+                                                </DataTrigger>
                                             </DataTemplate.Triggers>
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
@@ -1749,15 +1791,17 @@
                     </Border>
 
                     <!-- フォルダーの形式（v0.44.0） -->
+                    <!-- v0.65.0: 「メディア」タブに収めるため、「新しい形式を作る…」を見出しの右に置き、説明を短くした -->
+                    <DockPanel Margin="0,4,0,0">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="新しい形式を作る…" VerticalAlignment="Top"
+                                Command="{Binding CreateFolderFormatCommand}" />
+                        <StackPanel>
+                            <TextBlock Text="フォルダーの形式" Style="{StaticResource SettingsHeading}" />
+                            <TextBlock Style="{StaticResource SettingsNote}" Margin="4,0,0,8" Text="フォルダーを右クリック →「形式」で、中の作品のまとめ方を変えます（例: 投稿ごとに 1 作品）。" />
+                        </StackPanel>
+                    </DockPanel>
                     <Border Style="{StaticResource SettingsCard}">
                         <StackPanel>
-                            <!-- v0.65.0: 「メディア」タブに収めるため、「新しい形式を作る…」を見出しの右に置き、説明を短くした -->
-                            <DockPanel Margin="0,0,0,4">
-                                <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="新しい形式を作る…" VerticalAlignment="Top"
-                                        Command="{Binding CreateFolderFormatCommand}" />
-                                <TextBlock Text="フォルダーの形式" Style="{StaticResource SettingsHeading}" />
-                            </DockPanel>
-                            <TextBlock Style="{StaticResource SettingsNote}" Text="フォルダーを右クリック →「形式」で、中の作品のまとめ方を変えます（例: 投稿ごとに 1 作品）。" />
                             <ItemsControl ItemsSource="{Binding FolderFormatRows}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate DataType="{x:Type vm:FolderFormatRow}">
@@ -1780,11 +1824,11 @@
                     <StackPanel x:Name="SettingsSectionInbox">
                     <TextBlock Text="受信箱" Style="{StaticResource SettingsSectionLabel}" />
                     <!-- 受信箱（§5.10）。v0.79.0: 1〜9 の移し方の設定はなくした（入れる先は確認なしですぐ移す） -->
+                    <TextBlock Text="受信箱にするフォルダー" Style="{StaticResource SettingsHeading}" />
+                    <TextBlock Style="{StaticResource SettingsNote}" Margin="4,0,0,8" Text="中の新しい作品が受信箱に出て、入れる先へすぐ移せます（中のフォルダーも受信箱）。" />
                     <Border Style="{StaticResource SettingsCard}">
                         <StackPanel>
                             <!-- v0.61.0: 設定でフォルダーを選ぶ（フォルダー画面の右クリックと同じ設定。中のフォルダーも受け継ぐ） -->
-                            <TextBlock Text="受信箱にするフォルダー" Style="{StaticResource SettingsHeading}" />
-                            <TextBlock Style="{StaticResource SettingsNote}" Text="中の新しい作品が受信箱に出て、入れる先へすぐ移せます（中のフォルダーも受信箱）。" />
                             <ItemsControl ItemsSource="{Binding InboxFolderRows}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate DataType="{x:Type vm:FolderListRow}">
@@ -1809,10 +1853,10 @@
                     <StackPanel x:Name="SettingsSectionView">
                     <TextBlock Text="表示" Style="{StaticResource SettingsSectionLabel}" />
                     <!-- 一覧（v0.65.0: 大きさ・グループ・並べ替えのカードはなくした。一覧の右クリックで変えると、メディアならそのメディアに、ほかは共通に覚える） -->
+                    <TextBlock Text="一覧" Style="{StaticResource SettingsHeading}" />
+                    <TextBlock Style="{StaticResource SettingsNote}" Margin="4,0,0,8" Text="大きさ・並べ替え・グループは、一覧の右クリックで変えます。" />
                     <Border Style="{StaticResource SettingsCard}">
                         <StackPanel>
-                            <TextBlock Text="一覧" Style="{StaticResource SettingsHeading}" />
-                            <TextBlock Style="{StaticResource SettingsNote}" Text="大きさ・並べ替え・グループは、一覧の右クリックで変えます。" />
                             <CheckBox IsChecked="{Binding ClickToPreview}"
                                       Content="作品を単クリックすると、作品の上に小さいビューアを出す（ダブルクリックで大きく開く）" />
                             <!-- v0.68.0: 開いたときに情報の欄を出すか（2026-11-05 ユーザー希望） -->
@@ -1822,10 +1866,10 @@
                     </Border>
 
                     <!-- 年齢区分とぼかし（§5.9） -->
+                    <TextBlock Text="年齢区分とぼかし" Style="{StaticResource SettingsHeading}" />
+                    <TextBlock Style="{StaticResource SettingsNote}" Margin="4,0,0,8" Text="フォルダー・作品の右クリック →「年齢区分」でも付けられます。未分類はぼかしません。" />
                     <Border Style="{StaticResource SettingsCard}">
                         <StackPanel>
-                            <TextBlock Text="年齢区分とぼかし" Style="{StaticResource SettingsHeading}" />
-                            <TextBlock Style="{StaticResource SettingsNote}" Text="フォルダー・作品の右クリック →「年齢区分」でも付けられます。未分類はぼかしません。" />
                             <!-- v0.61.0: 設定でフォルダーを選ぶ（フォルダー画面の右クリックと同じ設定。中のフォルダーも受け継ぐ） -->
                             <TextBlock Margin="0,4,0,4" Text="R18 にするフォルダー（中の作品の既定が R18 になります）" FontWeight="SemiBold" />
                             <ItemsControl ItemsSource="{Binding R18FolderRows}">
@@ -1870,18 +1914,18 @@
                     <StackPanel x:Name="SettingsSectionTag">
                     <TextBlock Text="タグ" Style="{StaticResource SettingsSectionLabel}" />
                     <!-- タグ（v0.40.0） -->
+                    <TextBlock Text="自動のタグ" Style="{StaticResource SettingsHeading}" />
                     <Border Style="{StaticResource SettingsCard}">
                         <StackPanel>
-                            <TextBlock Text="自動のタグ" Style="{StaticResource SettingsHeading}" />
                             <CheckBox IsChecked="{Binding AutoTagging}" Content="走査のときに、作者・サークル・シリーズ・親フォルダー・名前の【】[] から自動でタグを付ける" />
                             <TextBlock Margin="24,2,0,0" FontSize="13" TextWrapping="Wrap" Foreground="{StaticResource SubtleTextBrush}" Text="手で外した自動のタグは付け直しません。" />
                         </StackPanel>
                     </Border>
 
                     <!-- AI で画像にタグ（v0.51.0。WD タガーを PC の中で動かす。ADR 0007） -->
+                    <TextBlock Text="AI で画像にタグ" Style="{StaticResource SettingsHeading}" />
                     <Border Style="{StaticResource SettingsCard}">
                         <StackPanel>
-                            <TextBlock Text="AI で画像にタグ" Style="{StaticResource SettingsHeading}" />
                             <TextBlock FontSize="13" TextWrapping="Wrap" Foreground="{StaticResource SubtleTextBrush}"
                                        Text="画像・ドキュメントを右クリック →「AI でタグを付ける」。読み取りはこの PC の中だけで、画像は外へ送りません。" />
                             <!-- v0.79.0（2026-11-06 ユーザー希望「登録するときに自動でAIを走らせて付ける。設定でONOFF」） -->
@@ -1915,10 +1959,10 @@
                     <StackPanel x:Name="SettingsSectionBackup">
                     <TextBlock Text="バックアップと削除" Style="{StaticResource SettingsSectionLabel}" />
                     <!-- バックアップ（D:）連動（§5.12。P4-2） -->
+                    <TextBlock Text="バックアップ（同じ構成の写し）" Style="{StaticResource SettingsHeading}" />
+                    <TextBlock Style="{StaticResource SettingsNote}" Margin="4,0,0,8" Text="写し先はメディアの歯車で選びます。アプリで移す・名前を変えると写し先も揃えます（上書きはしません）。" />
                     <Border Style="{StaticResource SettingsCard}">
                         <StackPanel>
-                            <TextBlock Text="バックアップ（同じ構成の写し）" Style="{StaticResource SettingsHeading}" />
-                            <TextBlock Style="{StaticResource SettingsNote}" Text="写し先はメディアの歯車で選びます。アプリで移す・名前を変えると写し先も揃えます（上書きはしません）。" />
                             <TextBlock FontSize="13" Foreground="{StaticResource WarningBrush}" Margin="0,0,0,8" Text="写し先はまだありません。"
                                        Visibility="{Binding HasNoBackupPairs, Converter={StaticResource BoolToVisibility}}" />
                             <ItemsControl ItemsSource="{Binding BackupRoots}">
@@ -1957,10 +2001,10 @@
                     </Border>
 
                     <!-- 削除（§5.13。P3-3） -->
+                    <TextBlock Text="削除とライブラリから解除" Style="{StaticResource SettingsHeading}" />
+                    <TextBlock Style="{StaticResource SettingsNote}" Margin="4,0,0,8" Text="削除はそのドライブのごみ箱へ移します（ごみ箱のないドライブでは削除しません）。" />
                     <Border Style="{StaticResource SettingsCard}">
                         <StackPanel>
-                            <TextBlock Text="削除とライブラリから解除" Style="{StaticResource SettingsHeading}" />
-                            <TextBlock Style="{StaticResource SettingsNote}" Text="削除はそのドライブのごみ箱へ移します（ごみ箱のないドライブでは削除しません）。" />
                             <CheckBox IsChecked="{Binding AllowPermanentDelete}" Content="アプリ内の完全削除を許可する（右クリック「完全に削除…」・Shift+Delete。元に戻せません）" />
                             <TextBlock Margin="0,16,0,6" Text="ライブラリから解除した作品（ファイルは残っています。再走査しても一覧に出しません）" FontWeight="SemiBold" />
                             <TextBlock FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="ありません。作品を右クリック →「ライブラリから解除」で一覧から外せます。"
@@ -1990,10 +2034,10 @@
                     <StackPanel x:Name="SettingsSectionOther">
                     <TextBlock Text="その他" Style="{StaticResource SettingsSectionLabel}" />
                     <!-- v0.69.0: 一括命名の画面の「細かい設定」にあったパターン辞書を、設定の「その他」へ移した（走査で作者・ID を読むのに使う） -->
+                    <TextBlock Text="名前の読み取り（パターン辞書）" Style="{StaticResource SettingsHeading}" />
+                    <TextBlock Style="{StaticResource SettingsNote}" Margin="4,0,0,8" Text="名前から作者・日付・ID を読む規則です。外したものは次の再走査から使いません。" />
                     <Border Style="{StaticResource SettingsCard}">
                         <StackPanel>
-                            <TextBlock Text="名前の読み取り（パターン辞書）" Style="{StaticResource SettingsHeading}" />
-                            <TextBlock Style="{StaticResource SettingsNote}" Text="名前から作者・日付・ID を読む規則です。外したものは次の再走査から使いません。" />
                             <ItemsControl ItemsSource="{Binding Patterns}">
                                 <!-- v1.0.2: 1 ページにしたので 2 列で並べて短くする -->
                                 <ItemsControl.ItemsPanel>
@@ -2015,10 +2059,10 @@
                             </ItemsControl>
                         </StackPanel>
                     </Border>
+                    <TextBlock Text="データとバージョン" Style="{StaticResource SettingsHeading}" />
+                    <TextBlock Style="{StaticResource SettingsNote}" Margin="4,0,0,8" Text="DB・設定・サムネイル・操作の記録の場所です（元のファイルは変えません）。" />
                     <Border Style="{StaticResource SettingsCard}">
                         <StackPanel>
-                            <TextBlock Text="データとバージョン" Style="{StaticResource SettingsHeading}" />
-                            <TextBlock Style="{StaticResource SettingsNote}" Text="DB・設定・サムネイル・操作の記録の場所です（元のファイルは変えません）。" />
                             <TextBlock Margin="0,8,0,0" Text="{Binding DataDirectory}" TextWrapping="Wrap" />
                             <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
                                 <Button Style="{StaticResource GhostButton}" Content="データのフォルダーを開く" Command="{Binding OpenDataDirectoryCommand}" />
@@ -2066,9 +2110,9 @@
                                 </ItemsControl.ItemsPanel>
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate DataType="{x:Type vm:TagItem}">
-                                        <Border x:Name="TagCard" Margin="0,0,16,16" CornerRadius="12" Cursor="Hand" Focusable="True"
+                                        <Border x:Name="TagCard" Margin="0,0,16,16" CornerRadius="14" Cursor="Hand" Focusable="True"
                                                 Width="{Binding DataContext.CardWidth, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+                                                Background="Transparent"
                                                 ToolTip="ダブルクリックで、このタグの作品を見る"
                                                 Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=UserControl}}">
                                             <Border.InputBindings>
@@ -2101,11 +2145,11 @@
                                             </Border.ContextMenu>
                                             <StackPanel>
                                                 <Grid Height="{Binding DataContext.ThumbHeight, RelativeSource={RelativeSource AncestorType=UserControl}}">
-                                                    <Border CornerRadius="11,11,0,0" Background="{StaticResource Surface2Brush}">
+                                                    <Border CornerRadius="12" Background="{StaticResource Surface2Brush}">
                                                         <TextBlock x:Name="TagGlyph" FontFamily="{StaticResource IconFont}" Text="&#xE8EC;" FontSize="44" Opacity="0.9"
                                                                    HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource Accent2Brush}" />
                                                     </Border>
-                                                    <Border x:Name="TagPhoto" CornerRadius="11,11,0,0" Visibility="Collapsed" ClipToBounds="True">
+                                                    <Border x:Name="TagPhoto" CornerRadius="12" Visibility="Collapsed" ClipToBounds="True">
                                                         <Border.Background>
                                                             <ImageBrush ImageSource="{Binding Cover.Thumbnail}" Stretch="UniformToFill" />
                                                         </Border.Background>
@@ -2113,17 +2157,17 @@
                                                             <BlurEffect Radius="{Binding Cover.BlurRadius}" KernelType="Gaussian" />
                                                         </Border.Effect>
                                                     </Border>
-                                                    <Border CornerRadius="11,11,0,0" Background="{StaticResource ThumbShade}" />
-                                                    <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="8" CornerRadius="8" Padding="8,3" Background="#D910121A">
+                                                    <Border x:Name="Frame" CornerRadius="12" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" IsHitTestVisible="False" />
+                                                    <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="6" Style="{StaticResource ThumbBadge}">
                                                         <StackPanel Orientation="Horizontal">
-                                                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8EC;" FontSize="13" VerticalAlignment="Center"
-                                                                       Foreground="{StaticResource Accent2Brush}" />
-                                                            <TextBlock Text="{Binding Info.Count, StringFormat={}{0:N0}}" Margin="6,0,0,0" FontSize="12" FontWeight="Bold"
+                                                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8EC;" FontSize="12" VerticalAlignment="Center"
+                                                                       Foreground="White" />
+                                                            <TextBlock Text="{Binding Info.Count, StringFormat={}{0:N0}}" Margin="4,0,0,0" FontSize="11" FontWeight="Medium"
                                                                        Foreground="White" VerticalAlignment="Center" />
                                                         </StackPanel>
                                                     </Border>
                                                 </Grid>
-                                                <StackPanel Margin="10,6,10,8">
+                                                <StackPanel Margin="4,6,4,6">
                                                     <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"
                                                                FontSize="{Binding DataContext.CardTitleFontSize, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                                                     <TextBlock Margin="0,1,0,0" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis"
@@ -2138,7 +2182,7 @@
                                                 <Setter TargetName="TagPhoto" Property="Visibility" Value="Visible" />
                                             </DataTrigger>
                                             <Trigger SourceName="TagCard" Property="IsMouseOver" Value="True">
-                                                <Setter TargetName="TagCard" Property="BorderBrush" Value="{StaticResource Surface3Brush}" />
+                                                <Setter TargetName="TagCard" Property="Background" Value="{StaticResource SurfaceBrush}" />
                                             </Trigger>
                                         </DataTemplate.Triggers>
                                     </DataTemplate>
@@ -2317,7 +2361,7 @@
             <!-- ガイド（§5.14。v0.42.0。仮 UI）: 左に章の一覧、右に本文。「次へ」で順に読み、最後の章からホームへ（v0.74.0 で初期設定の手伝いをなくした）。文面は Guide/guide.ja.md -->
             <DockPanel Visibility="{Binding IsGuidePage, Converter={StaticResource BoolToVisibility}}">
                 <DockPanel.Resources>
-                    <!-- 木の 1 行（v0.73.0: 前後の図でも使う。説明が「★」の行 = 1 作品を紫の枠で目立たせる） -->
+                    <!-- 木の 1 行（v0.73.0: 前後の図でも使う。説明が「★」の行 = 1 作品を強調色の枠で目立たせる） -->
                     <DataTemplate x:Key="GuideTreeRow" DataType="{x:Type svc:GuideRow}">
                         <StackPanel Orientation="Horizontal" Margin="0,2">
                             <Rectangle Width="{Binding IndentWidth}" />
@@ -2753,27 +2797,29 @@
                     <DockPanel Margin="0,0,0,8">
                     <!-- いつでもガイドを開ける（v0.58.0）。v1.1.0 から下に「すべてバックアップ」（縦に並べて数のカードを 1 段に） -->
                     <StackPanel DockPanel.Dock="Right" VerticalAlignment="Top" Margin="0,0,16,12">
-                    <Button x:Name="HomeGuide" Margin="0,0,0,6" Padding="16,8" MinWidth="170"
+                    <Button x:Name="HomeGuide" Margin="0,0,0,6" Padding="12,8" MinWidth="170" Background="{StaticResource SurfaceBrush}"
                             Style="{StaticResource GhostButton}" HorizontalContentAlignment="Left"
                             Command="{Binding OpenHomeLinkCommand}" CommandParameter="ガイド" ToolTip="使い方・整理の考え方">
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE897;" FontSize="20" VerticalAlignment="Center"
-                                       Foreground="{StaticResource Accent2Brush}" />
+                            <Border Style="{StaticResource NavTile}" Width="34" Height="34" CornerRadius="10" Background="{Binding Converter={x:Static views:NavTiles.Brush}, ConverterParameter=ガイド, Source={x:Null}}">
+                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE897;" FontSize="18" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
                             <StackPanel Margin="12,0,0,0">
-                                <TextBlock Text="ガイドを見る" FontSize="16" FontWeight="Bold" />
+                                <TextBlock Text="ガイドを見る" FontSize="14" FontWeight="SemiBold" />
                                 <TextBlock Text="使い方・整理の考え方" FontSize="12" Foreground="{StaticResource MutedBrush}" />
                             </StackPanel>
                         </StackPanel>
                     </Button>
                     <!-- v1.1.0（2026-11-06 ユーザー希望「一括バックアップを押しやすい場所に」）: すべての写し先を揃える（確認の画面で中身を見てから） -->
-                    <Button x:Name="HomeBackup" Padding="16,8" MinWidth="170"
+                    <Button x:Name="HomeBackup" Padding="12,8" MinWidth="170" Background="{StaticResource SurfaceBrush}"
                             Style="{StaticResource GhostButton}" HorizontalContentAlignment="Left"
                             Command="{Binding BackupEverythingCommand}" ToolTip="すべての写し先を揃え、完全バックアップをすべて行う（それぞれ確認してから）">
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE895;" FontSize="20" VerticalAlignment="Center"
-                                       Foreground="{StaticResource Accent2Brush}" />
+                            <Border Style="{StaticResource NavTile}" Width="34" Height="34" CornerRadius="10" Background="{Binding Converter={x:Static views:NavTiles.Brush}, ConverterParameter=バックアップ, Source={x:Null}}">
+                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE895;" FontSize="18" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
                             <StackPanel Margin="12,0,0,0">
-                                <TextBlock Text="すべてバックアップ" FontSize="16" FontWeight="Bold" />
+                                <TextBlock Text="すべてバックアップ" FontSize="14" FontWeight="SemiBold" />
                                 <TextBlock Text="写し先をすべて揃える" FontSize="12" Foreground="{StaticResource MutedBrush}" />
                             </StackPanel>
                         </StackPanel>
@@ -2787,11 +2833,12 @@
                         </ItemsControl.ItemsPanel>
                         <ItemsControl.ItemTemplate>
                             <DataTemplate DataType="{x:Type vm:HomeStat}">
-                                <Button Margin="0,0,12,12" Padding="16,10" MinWidth="150" Style="{StaticResource GhostButton}" HorizontalContentAlignment="Left"
+                                <Button Margin="0,0,12,12" Padding="12,10" MinWidth="150" Background="{StaticResource SurfaceBrush}" Style="{StaticResource GhostButton}" HorizontalContentAlignment="Left"
                                         Command="{Binding DataContext.OpenHomeLinkCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding Key}">
                                     <StackPanel Orientation="Horizontal">
-                                        <TextBlock FontFamily="{StaticResource IconFont}" Text="{Binding Glyph}" FontSize="20" VerticalAlignment="Center"
-                                                   Foreground="{StaticResource Accent2Brush}" />
+                                        <Border Style="{StaticResource NavTile}" Width="34" Height="34" CornerRadius="10" Background="{Binding Converter={x:Static views:NavTiles.Brush}}">
+                                            <TextBlock FontFamily="{StaticResource IconFont}" Text="{Binding Glyph}" FontSize="18" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        </Border>
                                         <StackPanel Margin="12,0,0,0">
                                             <TextBlock Text="{Binding CountText}" FontSize="20" FontWeight="Bold" />
                                             <TextBlock Text="{Binding Label}" FontSize="12" Foreground="{StaticResource MutedBrush}" />
@@ -2803,7 +2850,7 @@
                     </ItemsControl>
                     </DockPanel>
                     <!-- まだ作品がないとき -->
-                    <Border CornerRadius="12" Padding="20,16" Margin="0,0,16,16" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+                    <Border CornerRadius="16" Padding="20,16" Margin="0,0,16,16" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
                             Visibility="{Binding IsHomeWelcome, Converter={StaticResource BoolToVisibility}}">
                         <StackPanel>
                             <TextBlock Text="ようこそ" FontSize="18" FontWeight="SemiBold" />
@@ -2871,7 +2918,7 @@
                           Visibility="{Binding DataContext.ShowVideoPlayer, RelativeSource={RelativeSource AncestorType=UserControl, AncestorLevel=1}, Converter={StaticResource BoolToVisibility}}" />
 
         <!-- 名前の変更の間（ファイルを放して開き直すまで）: 一覧の画面を見せない -->
-        <Border x:Name="ViewedCurtain" Grid.Column="1" Background="#FF0B0A10"
+        <Border x:Name="ViewedCurtain" Grid.Column="1" Background="{StaticResource BgBrush}"
                 Visibility="{Binding IsViewedHolding, Converter={StaticResource BoolToVisibility}}">
             <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" Text="名前を変更しています…" />
         </Border>

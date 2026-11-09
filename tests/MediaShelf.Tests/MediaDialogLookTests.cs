@@ -31,9 +31,9 @@ public sealed class MediaDialogLookTests
                 [new MediaFolder("root", "架空")], FolderGrouping.Auto);
             var dialog = new MediaDialog("「架空のメディア」の設定", request, null, _ => null, own ? Own : Builtin);
             var bitmap = Render(dialog);
-            return (CountWhite(bitmap), bitmap.PixelHeight);
+            return (CountWhiteBlocks(bitmap), bitmap.PixelHeight);
         });
-        Assert.True(white < 400, $"白い画素が {white} 個あります（無効の一覧の既定の背景）");
+        Assert.True(white == 0, $"白い面が {white} 升あります（無効の一覧の既定の背景）");
         Assert.True(height <= 700, $"高さが {height}px あります（スクロールなしで収まる高さにする）");
     }
 
@@ -54,17 +54,29 @@ public sealed class MediaDialogLookTests
         return bitmap;
     }
 
-    /// <summary>ほぼ白の画素の数（テーマの文字は #EFEDF7 なので数えない）。</summary>
-    private static int CountWhite(BitmapSource bitmap)
+    /// <summary>
+    /// 白い面の大きさ（全部ほぼ白の 8×8 の升の数）。v1.7.0 でテーマの文字が Pocket と同じ純白（#FFFFFF）になったので、
+    /// 画素の数では文字も数えてしまう。文字の線は 8×8 を埋めないので、面だけが数に入る。
+    /// </summary>
+    private static int CountWhiteBlocks(BitmapSource bitmap)
     {
+        const int size = 8;
         var stride = bitmap.PixelWidth * 4;
         var pixels = new byte[stride * bitmap.PixelHeight];
         bitmap.CopyPixels(pixels, stride, 0);
-        var count = 0;
-        for (var i = 0; i < pixels.Length; i += 4)
+        bool White(int x, int y)
         {
-            if (pixels[i] >= 250 && pixels[i + 1] >= 250 && pixels[i + 2] >= 250)
-                count++;
+            var i = y * stride + x * 4;
+            return pixels[i] >= 250 && pixels[i + 1] >= 250 && pixels[i + 2] >= 250;
+        }
+        var count = 0;
+        for (var top = 0; top + size <= bitmap.PixelHeight; top += size)
+        {
+            for (var left = 0; left + size <= bitmap.PixelWidth; left += size)
+            {
+                if (Enumerable.Range(top, size).All(y => Enumerable.Range(left, size).All(x => White(x, y))))
+                    count++;
+            }
         }
         return count;
     }

@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2026-11-09 v1.7.0 見た目を MediaShelf Pocket に揃え、UI/UX の問題を直す - MediaShelf 開発ログ</title>
+<link rel="stylesheet" href="devlog.css">
+</head>
+<body>
+<main>
+  <nav class="crumbs"><a href="index.html">開発ログ一覧</a></nav>
+  <h1>v1.7.0 見た目を MediaShelf Pocket に揃え、UI/UX の問題を直す</h1>
+  <p class="meta">2026-11-09 ・ タグ <code>v1.7.0</code></p>
+
+  <section>
+    <h2>目的</h2>
+    <p>ユーザーの要望: 「UIUXで問題がある箇所を修正してください。また、UIをPocket版に寄せてほしい」</p>
+    <p>ユーザーの選択: 強調色は「Pocket と同じ青」、左の一覧のアイコンは「色付きの札」。2026-10-28 の「紫だけ」の決定はこれで置き換えた。</p>
+  </section>
+
+  <section>
+    <h2>画面画像</h2>
+    <p>画像はすべて架空のサンプルライブラリ。</p>
+    <figure><img src="img/2026-11-09-v1.7.0-home-before.png" alt="修正前のホーム"><figcaption>修正前: ホーム</figcaption></figure>
+    <figure><img src="img/2026-11-09-v1.7.0-home-after.png" alt="修正後のホーム"><figcaption>修正後: ホーム（真っ黒の地、色の札、青い見出し）</figcaption></figure>
+    <figure><img src="img/2026-11-09-v1.7.0-all-before.png" alt="修正前のすべて"><figcaption>修正前: すべて</figcaption></figure>
+    <figure><img src="img/2026-11-09-v1.7.0-all-after.png" alt="修正後のすべて"><figcaption>修正後: すべて（カードの地と枠をなくし、種類の印を暗い札にした）</figcaption></figure>
+    <figure><img src="img/2026-11-09-v1.7.0-multi.png" alt="カードを選んだところ"><figcaption>修正後: 選んだカードに太い枠と右上のチェックが出る</figcaption></figure>
+    <figure><img src="img/2026-11-09-v1.7.0-inbox-before.png" alt="修正前の受信箱"><figcaption>修正前: 受信箱（ごみ箱の絵のボタンが 2 つある）</figcaption></figure>
+    <figure><img src="img/2026-11-09-v1.7.0-inbox-after.png" alt="修正後の受信箱"><figcaption>修正後: 受信箱（「ごみ箱を開く」は一覧の右クリックへ）</figcaption></figure>
+    <figure><img src="img/2026-11-09-v1.7.0-settings-before.png" alt="修正前の設定"><figcaption>修正前: 設定</figcaption></figure>
+    <figure><img src="img/2026-11-09-v1.7.0-settings-after.png" alt="修正後の設定"><figcaption>修正後: 設定（目次の頭を題に揃え、見出しをカードの外に出した）</figcaption></figure>
+  </section>
+
+  <section>
+    <h2>何が問題と判断したか</h2>
+    <ul>
+      <li>要確認の理由があるカードだけ背が伸び、同じ行のカードの下が空いていた。</li>
+      <li>選んだカードの印が 1px の枠だけで、見分けにくかった。</li>
+      <li>受信箱の帯に、同じごみ箱の絵で意味の違うボタン（ごみ箱へ・ごみ箱を開く）が並んでいた。</li>
+      <li>隠したメディアの行は文字ごと薄くて読めず、狭いと説明が途中で切れていた。</li>
+      <li>設定の目次の頭が題と揃っていなかった。タブの下線が題にかかっていた。</li>
+      <li>検索欄の案内が切れ、960 幅では絞り込みが折り返してカードの位置が動いていた。</li>
+      <li>種類の印の明るい色が、画像の上で目立ちすぎていた。ビューアの一覧の見出しが 2 段を使っていた。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>どう直したか</h2>
+    <ul>
+      <li><code>Theme.xaml</code>: 色を Pocket のダークと同じ値にした。ボタン・検索欄・絞り込み・左の一覧の形も Pocket に寄せた。</li>
+      <li><code>NavTiles.cs</code>（新規）: 色の札。Pocket にある画面は同じ色。基本メディアは名前を変えても同じ色、自分のメディアはアイコンから色を決める。</li>
+      <li>札を使うのは左の一覧・タブ・ホームの数・設定のメディアの行だけ。カードなどは種類ごとの色を使わない。</li>
+      <li><code>ShellViewModel.ShowReviewReasons</code>: 理由の文は「要確認」の画面でだけ出す。ほかの画面では印のツールチップに出す。</li>
+      <li>アプリのアイコンは親子で揃えた紫のまま。ロゴの図形を <code>AppLogoShelves</code> に分け、左の一覧の見出しでは棚だけを白く描く。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>確認方法</h2>
+    <pre>dotnet test MediaShelf.slnx -c Release
+.\tools\render-snapshot.ps1 out\all.png -Demo -Page すべて
+.\tools\render-snapshot.ps1 out\multi.png -Demo -Page すべて -Multi
+.\tools\render-snapshot.ps1 out\review.png -Demo -Page 要確認</pre>
+    <p><code>PocketLookTests</code> で次を確かめる: テーマの色の値、文字と地のコントラスト（本文 4.5 以上・淡い文字 3 以上）、紫の値が残っていないこと、札の色（描いた画素）、選んだカードの印（描いた画素）、理由が「要確認」にだけ描かれること。札の色と理由の条件を一時的に壊し、テストが失敗することも確かめた。</p>
+  </section>
+
+  <section>
+    <h2>状況</h2>
+    <div class="status">
+      <span class="badge done">実装済み</span><ul><li>上の変更すべて。テスト 885 件合格（スキップ 3 件）。主要な画面を画像で確認</li></ul>
+      <span class="badge todo">未実装</span><ul><li>ライトテーマ（Pocket にはあるが、このアプリはダークのみのまま）</li></ul>
+      <span class="badge unverified">未確認</span><ul><li>実際のアプリのウィンドウでの見た目と操作感（ホバー・右クリックのメニューの見た目など。確認は画面の書き出し）</li></ul>
+    </div>
+  </section>
+
+  <section>
+    <h2>ユーザーに確認してほしいこと</h2>
+    <ol class="asks">
+      <li>色の札と青の強調色は実際の画面で見やすいか</li>
+      <li>「ごみ箱を開く」が一覧の右クリックに移っても困らないか</li>
+      <li>要確認の理由を「要確認」の画面だけに出す形でよいか</li>
+    </ol>
+  </section>
+</main>
+</body>
+</html>

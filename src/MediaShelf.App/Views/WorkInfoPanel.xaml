@@ -37,7 +37,7 @@
                                 <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
                             </ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate>
-                                <!-- v0.68.0: 押すとそのタグのギャラリーへ。AI のタグは背景が信頼率のメーター（紫の帯の長さ）で、右に % -->
+                                <!-- v0.68.0: 押すとそのタグのギャラリーへ。AI のタグは背景が信頼率のメーター（強調色の帯の長さ）で、右に % -->
                                 <DataTemplate DataType="{x:Type vm:WorkInfoTag}">
                                     <Button Command="{Binding DataContext.ShowTagGalleryCommand, ElementName=TagList}" CommandParameter="{Binding}"
                                             ToolTip="{Binding ToolTip}" Cursor="Hand" Margin="0,0,6,6" Focusable="False" AutomationProperties.Name="{Binding Name}">

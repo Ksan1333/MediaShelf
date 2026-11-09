@@ -7,7 +7,7 @@ using MediaShelf.App.ViewModels;
 namespace MediaShelf.App.Views;
 
 // 設定の画面（v0.65.0）。目次（v1.0.2。前はタブ）と、メディアの行をドラッグして並べ替える（v0.65.0。2026-11-04 ユーザー希望「上矢印下矢印ではなくドラッグアンドドロップで並び替え出来るようにしたい」）。
-// 取っ手（≡）をつかんで動かし、落とす位置に紫の線を出す。
+// 取っ手（≡）をつかんで動かし、落とす位置に強調色の線を出す。
 public partial class ShellView
 {
     private Point? _mediaDragStart;

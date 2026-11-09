@@ -91,7 +91,7 @@
                     </Setter.Value>
                 </Setter>
             </Style>
-            <!-- タブ（v0.64.0）。選んだタブは明るい文字と紫の下線 -->
+            <!-- タブ（v0.64.0）。選んだタブは明るい文字と強調色の下線 -->
         </ResourceDictionary>
     </Window.Resources>
     <DockPanel>

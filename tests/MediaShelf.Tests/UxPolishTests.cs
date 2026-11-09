@@ -60,7 +60,7 @@ public sealed class UxPolishTests
     {
         var shell = Xaml("Views", "ShellView.xaml");
         var theme = Xaml("Themes", "Theme.xaml");
-        Assert.DoesNotContain("今の設定: ", shell); // 選んだボタンを紫で示すので、文の説明は要らない
+        Assert.DoesNotContain("今の設定: ", shell); // 選んだボタンを強調色で示すので、文の説明は要らない
         Assert.Contains("ChoiceButton", shell);
         Assert.DoesNotContain("（v0.57.0 からサイドバーではなくここに出します）", shell); // 画面の文に版数の話を出さない
         Assert.DoesNotContain("\"FocusVisualStyle\" Value=\"{x:Null}\"", theme); // キーボードの枠を消さない
