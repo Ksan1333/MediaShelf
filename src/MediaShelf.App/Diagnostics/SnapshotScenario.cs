@@ -98,7 +98,7 @@ public static class SnapshotScenario
                     CopyTree(root, backup);
                     if (library.SetBackupPair(added.Root, backup) is { } pairError)
                         throw new InvalidOperationException(pairError);
-                    // v0.63.0: 動画だけ別の写し先へ（対象フォルダーごと）
+                    // v0.63.0: 動画だけ別のバックアップ先へ（対象フォルダーごと）
                     if (options.Page == "設定" && Directory.Exists(Path.Combine(root, "10_video")))
                     {
                         var videoBackup = Path.Combine(temp, "backup-video", "動画の写し");
@@ -108,7 +108,7 @@ public static class SnapshotScenario
                     }
                     if (options.Page == "バックアップ")
                     {
-                        // 名前の変更を 2 件: 1 件はバックアップ側でも同じにでき、1 件はバックアップ側に同じ名前があるので止める（上書きしない）
+                        // 名前の変更を 2 件: 1 件はバックアップ先でも同じにでき、1 件はバックアップ先に同じ名前があるので止める（上書きしない）
                         void Rename(string title, string name)
                         {
                             var work = library.ListWorks().First(w => w.Title.Contains(title, StringComparison.Ordinal));
@@ -117,19 +117,19 @@ public static class SnapshotScenario
                                 throw new InvalidOperationException(renameError);
                         }
                         Rename("架空の画集", "架空の画集 改訂版");
-                        File.WriteAllText(Path.Combine(backup, @"40_voice\単体\架空の朗読 完全版.mp3"), "バックアップ側にだけある別のもの");
+                        File.WriteAllText(Path.Combine(backup, @"40_voice\単体\架空の朗読 完全版.mp3"), "バックアップ先にだけある別のもの");
                         Rename("架空の朗読", "架空の朗読 完全版");
                         library.ProcessBackups(library.GetRoots());
-                        // v1.2.0: 完全バックアップの見本（ライブラリの外の架空のフォルダー → 架空の写し先。要らないもの・中身が違うものを置く）
+                        // v1.2.0: 完全バックアップの見本（ライブラリの外の架空のフォルダー → 架空のバックアップ先。要らないもの・中身が違うものを置く）
                         var mirrorSource = Directory.CreateDirectory(Path.Combine(temp, "mirror", "架空のゲームのセーブ")).FullName;
                         var mirrorTarget = Directory.CreateDirectory(Path.Combine(temp, "mirror-backup", "セーブの写し")).FullName;
                         File.WriteAllText(Path.Combine(mirrorSource, "slot1.sav"), "架空のセーブ 1");
                         File.WriteAllText(Path.Combine(mirrorSource, "slot2.sav"), "架空のセーブ 2（新しい）");
                         File.WriteAllText(Path.Combine(mirrorTarget, "slot2.sav"), "古い");
-                        File.WriteAllText(Path.Combine(mirrorTarget, "消したセーブ.sav"), "写し元にはもうない");
+                        File.WriteAllText(Path.Combine(mirrorTarget, "消したセーブ.sav"), "バックアップ元にはもうない");
                         if (options.Dialog != "backup-progress" && library.AddMirrorPair(mirrorSource, mirrorTarget) is { } mirrorError) // v1.3.0: 進み具合の見本では作らない（場所に利用者名が入る）
                             throw new InvalidOperationException(mirrorError);
-                        // v0.75.0: 写し先を揃える見本: 写し先に足りないもの・写し先にだけあるもの・中身が違うもの
+                        // v0.75.0: バックアップ先を揃える見本: バックアップ先に足りないもの・バックアップ先にだけあるもの・中身が違うもの
                         if (options.Dialog == "backup-sync")
                         {
                             File.WriteAllText(Path.Combine(root, @"10_video\架空の新しい動画.mp4"), "架空");
@@ -137,7 +137,7 @@ public static class SnapshotScenario
                             File.WriteAllText(Path.Combine(backup, @"古いフォルダー\架空の古い画像.png"), "架空");
                             File.AppendAllText(Path.Combine(backup, @"10_video\星見サークル; 夜明けの記録.ja.srt"), "違う中身");
                         }
-                        // 削除予定の見本: 一時フォルダーの架空の作品を消すと、バックアップ側のコピーが 7 日後の削除予定に入る
+                        // 削除予定の見本: 一時フォルダーの架空の作品を消すと、バックアップ先のコピーが 7 日後の削除予定に入る
                         var broken = library.ListWorks().First(w => w.SourcePath.EndsWith("壊れた.zip", StringComparison.Ordinal));
                         if (library.PermanentDelete(broken, library.PlanPermanentDelete(broken, library.GetRoots())) is { } deleteError)
                             throw new InvalidOperationException(deleteError);
@@ -593,7 +593,7 @@ public static class SnapshotScenario
             "plan-practice" or "plan-practice-stopped" or "plan-practice-done" => Run(shell.OpenPracticeCommand, "入れる先"),
             "open-practice" or "open-practice-video" or "open-practice-audio" or "open-practice-manga" or "open-practice-game" or "open-practice-done" => Run(shell.OpenPracticeCommand, "開く"),
             "grouping-practice" or "grouping-practice-top" or "grouping-practice-menu" or "grouping-practice-cards" => Run(shell.OpenPracticeCommand, "まとめ方"),
-            "backup-sync" => shell.SyncAllBackupsCommand.ExecuteAsync(null), // v0.75.0: 写し先を揃える確認（--page 整理 で写し先を作る）
+            "backup-sync" => shell.SyncAllBackupsCommand.ExecuteAsync(null), // v0.75.0: バックアップ先を揃える確認（--page 整理 でバックアップ先を作る）
             "mirror" => shell.RunAllMirrorsCommand.ExecuteAsync(null), // v1.2.0: 完全バックアップの確認（--page バックアップ で組を作る）
             _ => shell.RenameCommand.ExecuteAsync(row),
         };
@@ -611,7 +611,7 @@ public static class SnapshotScenario
             {
                 case "media-folders": media.SelectTab("フォルダー"); break;
                 case "media-grouping": media.SelectTab("作品のまとめ方"); break;
-                case "media-video": media.SelectTab("フォルダー"); break; // v0.75.0: 名前の形はなくしたので、写し先（揃える）のあるフォルダーを見せる
+                case "media-video": media.SelectTab("フォルダー"); break; // v0.75.0: 名前の形はなくしたので、バックアップ先（揃える）のあるフォルダーを見せる
             }
         }
         var element = SnapshotDialogs.Render(dialog, out var width, out var height);

@@ -233,8 +233,8 @@ internal static class Schema
         """,
 
         // v13: D: 連動（§5.12。P4-2）。backup_pairs はルートごとのバックアップ先（ボリューム＋相対パス。ドライブ文字は持たない）。
-        // backup_queue はバックアップ側へ反映する操作（move: バックアップ側で移す / copy: 保管先からコピーする）。未接続なら pending のまま残し、接続されたら行う。
-        // pending_backup_deletions は保管先で削除したもののバックアップ側のコピー（期限が来たらバックアップ側のごみ箱へ）
+        // backup_queue はバックアップ先へ反映する操作（move: バックアップ先で移す / copy: 保管先からコピーする）。未接続なら pending のまま残し、接続されたら行う。
+        // pending_backup_deletions は保管先で削除したもののバックアップ先のコピー（期限が来たらバックアップ先のごみ箱へ）
         """
         CREATE TABLE backup_pairs (
             root_id       TEXT PRIMARY KEY REFERENCES library_roots(id),
@@ -421,8 +421,8 @@ internal static class Schema
             WHERE unit <> 'file' AND main_ext IS NULL;
         """,
 
-        // v24: バックアップの写し先を、登録ごとではなく対象フォルダーごとに持つ（v0.63.0。2026-11-04 ユーザー決定: メディアの対象フォルダーごと）。
-        // source_path は登録の中の場所（'' は登録の全体。前の組はすべて全体）。パスは、いちばん長く当てはまる source_path の写し先に写す。
+        // v24: バックアップのバックアップ先を、登録ごとではなく対象フォルダーごとに持つ（v0.63.0。2026-11-04 ユーザー決定: メディアの対象フォルダーごと）。
+        // source_path は登録の中の場所（'' は登録の全体。前の組はすべて全体）。パスは、いちばん長く当てはまる source_path のバックアップ先に写す。
         """
         CREATE TABLE backup_pairs_v24 (
             root_id       TEXT NOT NULL REFERENCES library_roots(id),
@@ -487,7 +487,7 @@ internal static class Schema
         """,
 
         // v27: 完全バックアップの組（v1.2.0。2026-11-06 ユーザー希望「指定したフォルダを指定したフォルダへ完全バックアップ」）。
-        // 写し元・写し先ともボリューム＋相対パス（ドライブ文字は持たない）。ライブラリの登録とは別（ルートを外しても残る）
+        // バックアップ元・バックアップ先ともボリューム＋相対パス（ドライブ文字は持たない）。ライブラリの登録とは別（ルートを外しても残る）
         """
         CREATE TABLE mirror_pairs (
             id               TEXT PRIMARY KEY,

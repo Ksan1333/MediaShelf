@@ -146,27 +146,27 @@ public sealed record ExcludedWork(string RootId, string PathKey, string SourcePa
 /// <summary>
 /// バックアップ先（§5.12）。保管先のルート RootId に対応するバックアップのフォルダー。VolumeId はボリューム GUID、
 /// RelativePath はマウント先からの相対パス（ドライブ文字を持たない）。LastMountPath は最後に見えたマウント先。
-/// v0.63.0: SourcePath は登録の中の写す元のフォルダー（"" は登録の全体）。メディアの対象フォルダーごとに写し先を持つ。
+/// v0.63.0: SourcePath は登録の中のバックアップ元のフォルダー（"" は登録の全体）。メディアの対象フォルダーごとにバックアップ先を持つ。
 /// </summary>
 public sealed record BackupPair(string RootId, string VolumeId, string RelativePath, string? LastMountPath, string SourcePath = "");
 
 /// <summary>
 /// 完全バックアップの組（v1.2.0。2026-11-06 ユーザー希望「指定したフォルダを指定したフォルダへ完全バックアップ（要らないファイルは削除）」）。
-/// ライブラリに登録していないフォルダーでもよい。写し先を写し元と同じにする（写し元にないものはごみ箱へ、中身が違うものは置き換える）。
+/// ライブラリに登録していないフォルダーでもよい。バックアップ先をバックアップ元と同じにする（バックアップ元にないものはごみ箱へ、中身が違うものは置き換える）。
 /// どちらもボリューム GUID ＋マウント先からの相対パスで覚える（ドライブ文字を持たない）。LastMount は最後に見えたマウント先。
 /// </summary>
 public sealed record MirrorPair(string Id, string SourceVolumeId, string SourcePath, string? SourceLastMount,
     string TargetVolumeId, string TargetPath, string? TargetLastMount);
 
 /// <summary>
-/// バックアップ側へ反映する操作 1 件（§5.12）。保管先で From → To に移した・名前を変えたので、バックアップ側でも同じにする。
+/// バックアップ先へ反映する操作 1 件（§5.12）。保管先で From → To に移した・名前を変えたので、バックアップ先でも同じにする。
 /// パスはそれぞれのルートからの相対パス。State は pending（未接続などで待っている）か failed（理由は Error）。済んだものは消す。
 /// </summary>
 public sealed record BackupTask(string Id, long Seq, string Operation, string FromRootId, string FromPath, string ToRootId, string ToPath,
     string State, string? Error, DateTime CreatedAtUtc);
 
 /// <summary>
-/// バックアップ削除予定（§5.12）。保管先で削除したもののバックアップ側のコピー。DueAtUtc 以降にバックアップ側のごみ箱へ移す。
+/// バックアップ削除予定（§5.12）。保管先で削除したもののバックアップ先のコピー。DueAtUtc 以降にバックアップ先のごみ箱へ移す。
 /// State は pending / failed / done / cancelled。
 /// </summary>
 public sealed record PendingBackupDeletion(string Id, string RootId, string RelativePath, DateTime DeletedAtUtc, DateTime DueAtUtc,

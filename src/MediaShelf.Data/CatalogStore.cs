@@ -158,7 +158,7 @@ public sealed class CatalogStore(CatalogDatabase database)
                 update.ExecuteNonQuery();
             }
         }
-        // v0.63.0: 写し先（写す元のフォルダーごと）と、待っている反映も移す
+        // v0.63.0: バックアップ先（バックアップ元のフォルダーごと）と、待っている反映も移す
         var pairs = new List<(long RowId, string Source)>();
         using (var read = Command(connection, transaction, "SELECT rowid, source_path FROM backup_pairs WHERE root_id = $root;"))
         {
@@ -1768,7 +1768,7 @@ public sealed class CatalogStore(CatalogDatabase database)
         return keys;
     }
 
-    /// <summary>写し先を登録・変更する（v0.63.0: 登録の中の写す元のフォルダー sourcePath ごと。"" は登録の全体）。</summary>
+    /// <summary>バックアップ先を登録・変更する（v0.63.0: 登録の中のバックアップ元のフォルダー sourcePath ごと。"" は登録の全体）。</summary>
     public void SetBackupPair(string rootId, VolumeInfo volume, string relativePath, string sourcePath = "")
     {
         sourcePath = sourcePath.Replace('/', '\\').Trim('\\');
@@ -1792,20 +1792,20 @@ public sealed class CatalogStore(CatalogDatabase database)
     }
 
     /// <summary>
-    /// 写し先の登録を外す（バックアップ側のファイルには触れない）。v0.63.0: 写す元のフォルダーごと。その下で、ほかの写し先に
+    /// バックアップ先の登録を外す（バックアップ先のファイルには触れない）。v0.63.0: バックアップ元のフォルダーごと。その下で、ほかのバックアップ先に
     /// 当たらなくなる待っている反映を取り消し、削除予定も取り消す。
     /// </summary>
     public void RemoveBackupPair(string rootId, string sourcePath = "")
     {
         var sourceKey = PathKey(sourcePath);
         if (!GetBackupPairs().Any(p => p.RootId == rootId && PathKey(p.SourcePath) == sourceKey))
-            return; // 写し先がなければ何も取り消さない（上の写し先の反映は残す）
+            return; // バックアップ先がなければ何も取り消さない（上のバックアップ先の反映は残す）
         var others = GetBackupPairs().Where(p => p.RootId == rootId && PathKey(p.SourcePath) != sourceKey).Select(p => PathKey(p.SourcePath)).ToList();
         bool Lost(string path)
         {
             var key = PathKey(path);
             bool Under(string prefix) => prefix.Length == 0 || key == prefix || key.StartsWith(prefix + "\\", StringComparison.Ordinal);
-            // この写し先に当たっていて（ほかに、もっと長く当たる写し先がない）
+            // このバックアップ先に当たっていて（ほかに、もっと長く当たるバックアップ先がない）
             return Under(sourceKey) && !others.Any(o => o.Length > sourceKey.Length && Under(o));
         }
         using var connection = database.Open();
@@ -1926,7 +1926,7 @@ public sealed class CatalogStore(CatalogDatabase database)
         return pairs;
     }
 
-    /// <summary>バックアップ側へ反映する操作を、この順に積む（作品 1 件の本体と付属ファイル）。</summary>
+    /// <summary>バックアップ先へ反映する操作を、この順に積む（作品 1 件の本体と付属ファイル）。</summary>
     public void EnqueueBackupTasks(string operation, IReadOnlyList<(string FromRoot, string FromPath, string ToRoot, string ToPath)> tasks)
     {
         if (tasks.Count == 0)

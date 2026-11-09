@@ -209,7 +209,7 @@ public sealed partial class ShellViewModel
 
     /// <summary>
     /// rows を一覧から外す変更を、ビューアを出したまま行う。見ている作品が rows にあれば先に次の作品を開き、前の変更が終わるのを待ってから apply を呼ぶ。
-    /// apply には「一覧を直した直後に呼ぶ」手続きを渡す（写し先を揃えるのを待たずに次の変更へ進める）。
+    /// apply には「一覧を直した直後に呼ぶ」手続きを渡す（バックアップ先を揃えるのを待たずに次の変更へ進める）。
     /// </summary>
     private async Task ChangeViewedAsync(IReadOnlyList<WorkRow> rows, Func<Func<Task>, Task> apply)
     {

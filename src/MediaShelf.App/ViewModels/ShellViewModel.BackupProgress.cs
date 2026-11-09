@@ -12,7 +12,7 @@ namespace MediaShelf.App.ViewModels;
 /// </summary>
 public sealed partial class BackupProgressView(string title) : ObservableObject
 {
-    /// <summary>何をしているか（「完全バックアップ」「写し先を揃える」「バックアップへ反映」）。</summary>
+    /// <summary>何をしているか（「完全バックアップ」「バックアップ先を揃える」「バックアップへ反映」）。</summary>
     [ObservableProperty]
     public partial string Title { get; set; } = title;
 
@@ -79,7 +79,7 @@ public sealed partial class ShellViewModel
         return view;
     }
 
-    /// <summary>何件目の写し先かを足して、全体の進み具合に直す（写し先が 2 つ以上のとき）。</summary>
+    /// <summary>何件目のバックアップ先かを足して、全体の進み具合に直す（バックアップ先が 2 つ以上のとき）。</summary>
     private static IProgress<BackupCopyProgress> Offset(IProgress<BackupCopyProgress> target, int files, long bytes, int totalFiles, long totalBytes) =>
         new Relay(p => target.Report(new BackupCopyProgress(files + p.DoneFiles, totalFiles, bytes + p.DoneBytes, totalBytes, p.Current)));
 
@@ -154,7 +154,7 @@ public sealed partial class ShellViewModel
     /// <summary>画面の書き出し（§7.3）だけで使う: 架空の完全バックアップの途中の状態を出す（ファイルは写さない）。</summary>
     internal Task ShowBackupProgressSample()
     {
-        BeginBackupProgress("完全バックアップ", "写し元と写し先を比べています…");
+        BeginBackupProgress("完全バックアップ", "バックアップ元とバックアップ先を比べています…");
         ShowBackupProgress("完全バックアップ", new BackupCopyProgress(132, 480, 1_610_612_736, 4_831_838_208, @"架空のゲームのセーブ\slot12.sav"));
         if (BackupProgress is { } view)
             view.Speed = $"{MoveExecutor.FormatBytes(48_234_496)}/秒 ・ 残り {RemainingText(67)}";

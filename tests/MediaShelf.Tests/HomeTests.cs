@@ -151,15 +151,14 @@ public sealed class HomeTests : IDisposable
         var items = Shell().NavItems;
         Assert.DoesNotContain(items, n => n.Label == "棚");
         Assert.DoesNotContain(items, n => n.Section == n.Label);
-        // v0.79.0（2026-11-06 ユーザー指定）: [ホーム、フォルダー、受信箱、バックアップ] ライブラリ[すべて、メディア…] コレクション[タグ] アプリ[ガイド、設定]。
+        // v1.8.0（2026-11-09 ユーザー指定）: [ホーム、フォルダー、受信箱、バックアップ、タグ] ライブラリ[すべて、メディア…] アプリ[ガイド、設定]
         // 見出し「仕分け」と整理の画面はなくした（要確認は受信箱の中のタブ）
         var shell = Shell();
         var shown = shell.NavView.Cast<NavItem>().ToList();
-        Assert.Equal(["ホーム", "フォルダー", "受信箱", "バックアップ"], shown.Where(n => n.Section == "").Select(n => n.Label));
+        Assert.Equal(["ホーム", "フォルダー", "受信箱", "バックアップ", "タグ"], shown.Where(n => n.Section == "").Select(n => n.Label));
         Assert.Equal("すべて", shown.First(n => n.Section == "ライブラリ").Label);
-        Assert.Equal(["タグ"], shown.Where(n => n.Section == "コレクション").Select(n => n.Label));
         Assert.Equal(["ガイド", "設定"], shown.Where(n => n.Section == "アプリ").Select(n => n.Label));
-        Assert.Equal(["", "ライブラリ", "コレクション", "アプリ"], shown.Select(n => n.Section).Distinct());
+        Assert.Equal(["", "ライブラリ", "アプリ"], shown.Select(n => n.Section).Distinct());
         Assert.DoesNotContain(items, n => n.Section == "仕分け" || n.Label == "整理");
         Assert.DoesNotContain(items, n => n.Label == "一括命名");
         return Task.CompletedTask;

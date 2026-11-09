@@ -7,7 +7,7 @@ using MediaShelf.Organizing;
 
 namespace MediaShelf.App.ViewModels;
 
-/// <summary>設定の画面の「写し先」の 1 行（v0.63.0: メディアの対象フォルダーごと。選ぶのはメディアの歯車）。</summary>
+/// <summary>設定の画面の「バックアップ先」の 1 行（v0.63.0: メディアの対象フォルダーごと。選ぶのはメディアの歯車）。</summary>
 public sealed class BackupRootRow(BackupPair pair, string name, string backupText, string stateText)
 {
     public BackupPair Pair { get; } = pair;
@@ -17,6 +17,8 @@ public sealed class BackupRootRow(BackupPair pair, string name, string backupTex
     public string BackupText { get; } = backupText;
 
     public string StateText { get; } = stateText;
+
+    public bool IsConnected => StateText == "接続中";
 }
 
 /// <summary>整理の画面の「バックアップへの反映」の 1 行。</summary>
@@ -40,22 +42,24 @@ public sealed class BackupDeletionRow(PendingBackupDeletion deletion, string roo
 
     public string PathText { get; } = rootName + "\\" + deletion.RelativePath;
 
+    public bool IsFailed => Deletion.State == "failed";
+
     public string DueText => $"{Deletion.DueAtUtc.ToLocalTime():yyyy/MM/dd HH:mm} 以降"
         + (Deletion.State == "failed" ? "（失敗）" : "");
 
-    public string Detail => Deletion.Error ?? $"{Deletion.DeletedAtUtc.ToLocalTime():yyyy/MM/dd} に保管先で削除";
+    public string Detail => Deletion.Error ?? $"{Deletion.DeletedAtUtc.ToLocalTime():yyyy/MM/dd} に元のフォルダーから削除";
 }
 
-// P4-2: バックアップ（D:）連動（§5.12）。ルートごとにバックアップ先を登録し、移動・名前の変更をバックアップ側へ反映する。
+// P4-2: バックアップ（D:）連動（§5.12）。ルートごとにバックアップ先を登録し、移動・名前の変更をバックアップ先へ反映する。
 // 未接続なら待たせて、起動時・走査のあと・整理の実行のあと・「今すぐ反映」で行う。
-// 保管先で削除したものは、バックアップ側では N 日後（既定 7 日）にごみ箱へ移す（設定で許可したときだけ完全削除）。
+// 保管先で削除したものは、バックアップ先では N 日後（既定 7 日）にごみ箱へ移す（設定で許可したときだけ完全削除）。
 public sealed partial class ShellViewModel
 {
     public static IReadOnlyList<int> BackupDayOptions { get; } = [1, 3, 7, 14, 30];
 
     private bool _backupRunning;
 
-    /// <summary>設定: 保管先で削除したものを、バックアップ側で何日後に消すか（既定 7 日）。</summary>
+    /// <summary>設定: 保管先で削除したものを、バックアップ先で何日後に消すか（既定 7 日）。</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(BackupDaysLabel))]
     public partial int BackupDeleteAfterDays { get; set; } = 7;
@@ -76,7 +80,7 @@ public sealed partial class ShellViewModel
             BackupDeleteAfterDays = value;
     }
 
-    /// <summary>設定: 期限が来たバックアップ側のコピーを、ごみ箱を通さずに完全に削除する（既定は許可しない）。</summary>
+    /// <summary>設定: 期限が来たバックアップ先のコピーを、ごみ箱を通さずに完全に削除する（既定は許可しない）。</summary>
     [ObservableProperty]
     public partial bool BackupPermanentDelete { get; set; }
 
@@ -171,23 +175,24 @@ public sealed partial class ShellViewModel
         OnPropertyChanged(nameof(HasBackupDeletions));
         OnPropertyChanged(nameof(HasBackupWork));
         OnPropertyChanged(nameof(HasNoBackupWork));
+        RaiseBackupState();
     }
 
-    /// <summary>写し先が 1 つもない（v0.63.0: 選ぶのはメディアの歯車の対象フォルダーごと）。</summary>
+    /// <summary>バックアップ先が 1 つもない（v0.63.0: 選ぶのはメディアの歯車の対象フォルダーごと）。</summary>
     public bool HasNoBackupPairs => BackupRoots.Count == 0;
 
-    /// <summary>設定の画面「外す」: 写し先の登録を外す（写し先のファイルには触れない）。</summary>
+    /// <summary>設定の画面「外す」: バックアップ先の登録を外す（バックアップ先のファイルには触れない）。</summary>
     [RelayCommand]
     private async Task RemoveBackupFolderAsync(BackupRootRow? row)
     {
         if (row is null)
             return;
-        if (!_dialogs.Confirm("写し先を外す",
-                $"「{row.Name}」の写し先の登録を外します。写し先のファイルはそのまま残ります。まだ反映していない操作と削除予定は取り消します。",
+        if (!_dialogs.Confirm("バックアップ先を外す",
+                $"「{row.Name}」のバックアップ先の登録を外します。バックアップ先のファイルはそのまま残ります。まだ反映していない操作と削除予定は取り消します。",
                 [row.BackupText], "外す"))
             return;
         await System.Threading.Tasks.Task.Run(() => _library.RemoveBackupPair(row.Pair.RootId, row.Pair.SourcePath));
-        StatusText = $"「{row.Name}」の写し先を外しました";
+        StatusText = $"「{row.Name}」のバックアップ先を外しました";
         await LoadBackupsAsync();
     }
 
@@ -231,12 +236,12 @@ public sealed partial class ShellViewModel
     /// <summary>確認の画面に出す、1 つの種類の行の上限（多いと読めないので、残りは件数だけ）。</summary>
     private const int SyncListLimit = 40;
 
-    /// <summary>整理の画面「写し先をすべて揃える…」（v0.75.0）。</summary>
+    /// <summary>整理の画面「バックアップ先をすべて揃える…」（v0.75.0）。</summary>
     [RelayCommand]
     private Task SyncAllBackupsAsync() => SyncBackupsAsync(_library.GetBackupPairs());
 
     /// <summary>
-    /// 写し先を写す元と同じ構成にする（v0.75.0。2026-11-05 ユーザー希望「バックアップを実行して同じファイル構成にできるように」）。
+    /// バックアップ先をバックアップ元と同じ構成にする（v0.75.0。2026-11-05 ユーザー希望「バックアップを実行して同じファイル構成にできるように」）。
     /// 待っている反映を先に行い → 比べて（裏で）→ 確認の画面 → 写す・削除予定にする。中身が違うものは写さずに知らせる。
     /// </summary>
     public async Task SyncBackupsAsync(IReadOnlyList<BackupPair> pairs, bool confirm = true)
@@ -244,7 +249,7 @@ public sealed partial class ShellViewModel
         if (pairs.Count == 0)
         {
             if (confirm)
-                StatusText = "写し先がありません。設定の「メディア」の歯車 →「フォルダー」の「写し先…」で選べます";
+                StatusText = "バックアップ先がありません。設定の「メディア」の歯車 →「フォルダー」の「バックアップ先…」で選べます";
             return;
         }
         if (_backupRunning)
@@ -259,7 +264,7 @@ public sealed partial class ShellViewModel
         _backupRunning = true;
         try
         {
-            var cancel = BeginBackupProgress("写し先を揃える", "写す元と写し先を比べています…");
+            var cancel = BeginBackupProgress("バックアップ先を揃える", "バックアップ元とバックアップ先を比べています…");
             StatusText = before.TrimEnd('。');
             var roots = _library.GetRoots();
             var names = roots.ToDictionary(r => r.Root.Id, r => r.Root.DisplayName);
@@ -280,22 +285,22 @@ public sealed partial class ShellViewModel
                 details.Add($"　写す {plan.CopyFiles:N0} 件（{MoveExecutor.FormatBytes(plan.CopyBytes)}）・"
                     + $"削除予定 {plan.ExtraFiles:N0} 件・中身が違う {plan.Different.Count:N0} 件・同じ {plan.SameFiles:N0} 件");
                 if (preview.FreeBytes is { } free && free < plan.CopyBytes)
-                    details.Add($"　× 写し先の空きが足りません（空き {MoveExecutor.FormatBytes(free)}）。入りきらないものは写せません");
+                    details.Add($"　× バックアップ先の空きが足りません（空き {MoveExecutor.FormatBytes(free)}）。入りきらないものは写せません");
                 AddLines(details, plan.Copies.Select(c => $"　＋ {c.Path}{(c.IsDirectory ? $"\\（フォルダーごと {c.Files:N0} 件）" : "")}"));
-                AddLines(details, plan.Extras.Select(e => $"　－ {e.Path}{(e.IsDirectory ? $"\\（{e.Files:N0} 件）" : "")}　… 写し先にだけある → {BackupDeleteAfterDays} 日後にごみ箱へ"));
+                AddLines(details, plan.Extras.Select(e => $"　－ {e.Path}{(e.IsDirectory ? $"\\（{e.Files:N0} 件）" : "")}　… バックアップ先にだけある → {BackupDeleteAfterDays} 日後にごみ箱へ"));
                 AddLines(details, plan.Different.Select(d => $"　≠ {d}　… 大きさか更新日時が違う → 写しません"));
                 AddLines(details, plan.Unreadable.Select(u => $"　？ {u}　… 読めないので比べていません"));
             }
 
             if (!confirm)
             {
-                // 整理のあと: 未接続の写し先は反映の待ちに任せて黙って飛ばす。揃っていれば整理の結果の文に戻す
+                // 整理のあと: 未接続のバックアップ先は反映の待ちに任せて黙って飛ばす。揃っていれば整理の結果の文に戻す
                 var autoDifferent = ready.Sum(p => p.Plan!.Different.Count);
                 if (ready.All(p => p.Plan!.IsInSync))
                 {
                     StatusText = autoDifferent == 0
                         ? before.TrimEnd('。')
-                        : $"{before}写し先に中身が違うファイルが {autoDifferent:N0} 件あります（写していません。ホームの「すべてバックアップ」で一覧を見られます）";
+                        : $"{before}バックアップ先に中身が違うファイルが {autoDifferent:N0} 件あります（写していません。ホームの「すべてバックアップ」で一覧を見られます）";
                     return;
                 }
             }
@@ -303,22 +308,22 @@ public sealed partial class ShellViewModel
             {
                 var differentCount = ready.Sum(p => p.Plan!.Different.Count);
                 StatusText = ready.Count == 0
-                    ? "写し先を揃えられませんでした（" + string.Join("・", previews.Select(p => p.Error).Distinct()) + "）"
+                    ? "バックアップ先を揃えられませんでした（" + string.Join("・", previews.Select(p => p.Error).Distinct()) + "）"
                     : differentCount == 0
-                    ? "写し先は写す元と同じ構成です"
-                    : $"写し先は揃っています。ただし中身が違うファイルが {differentCount:N0} 件あります（写していません）";
+                    ? "バックアップ先はバックアップ元と同じ構成です"
+                    : $"バックアップ先は揃っています。ただし中身が違うファイルが {differentCount:N0} 件あります（写していません）";
                 if (differentCount > 0 || ready.Count < previews.Count)
-                    _dialogs.Confirm("写し先を揃える", "写すもの・消すものはありません。", details, "閉じる");
+                    _dialogs.Confirm("バックアップ先を揃える", "写すもの・消すものはありません。", details, "閉じる");
                 return;
             }
             if (confirm && BackupProgress is { } waitingView) waitingView.Current = "確認の画面で一覧を確かめてください";
-            if (confirm && !_dialogs.Confirm("写し先を揃える",
-                    "写し先を写す元と同じ構成にします。足りないものはコピーして照合してから置きます（上書きしません）。"
-                    + $"写し先にだけあるものは削除予定にし、{BackupDeleteAfterDays} 日後にごみ箱へ移します（バックアップの画面で取り消せます）。"
+            if (confirm && !_dialogs.Confirm("バックアップ先を揃える",
+                    "バックアップ先をバックアップ元と同じ構成にします。足りないものはコピーして照合してから置きます（上書きしません）。"
+                    + $"バックアップ先にだけあるものは削除予定にし、{BackupDeleteAfterDays} 日後にごみ箱へ移します（バックアップの画面で取り消せます）。"
                     + "中身が違うものは写しません。",
                     details, "揃える"))
             {
-                StatusText = "写し先を揃えるのをやめました";
+                StatusText = "バックアップ先を揃えるのをやめました";
                 return;
             }
 
@@ -329,7 +334,7 @@ public sealed partial class ShellViewModel
             var totalBytes = ready.Sum(p => p.Plan!.CopyBytes);
             int doneFiles = 0;
             long doneBytes = 0;
-            var reporter = BackupProgressReporter("写し先を揃える");
+            var reporter = BackupProgressReporter("バックアップ先を揃える");
             foreach (var preview in ready)
             {
                 if (cancel.IsCancellationRequested)
@@ -348,7 +353,7 @@ public sealed partial class ShellViewModel
                 cancelled |= result.Cancelled;
             }
             var different = ready.Sum(p => p.Plan!.Different.Count);
-            StatusText = $"{before}写し先を揃え{(cancelled ? "るのを中止しました" : "ました")}: 写した {copied:N0} 件・削除予定 {scheduled:N0} 件"
+            StatusText = $"{before}バックアップ先を揃え{(cancelled ? "るのを中止しました" : "ました")}: 写した {copied:N0} 件・削除予定 {scheduled:N0} 件"
                 + (different > 0 ? $"・中身が違うので写さなかった {different:N0} 件" : "")
                 + (failed > 0 ? $"・写せなかった {failed:N0} 件（{errors.FirstOrDefault()}）" : "");
         }
@@ -366,9 +371,9 @@ public sealed partial class ShellViewModel
     private bool _autoSyncRunning;
 
     /// <summary>
-    /// 整理のあと（入れる先へ移した・名前を変えた・ZIP のゲームを展開した）に、触れた場所の写し先を確認なしで揃える
+    /// 整理のあと（入れる先へ移した・名前を変えた・ZIP のゲームを展開した）に、触れた場所のバックアップ先を確認なしで揃える
     /// （v1.1.0。2026-11-06 ユーザー決定「整理のたびに揃える」）。places は（登録, ルートからの相対パス）。
-    /// 写し先のない場所だけなら、待っている反映だけを行う。ほかの反映・揃える中なら、終わるのを待ってから行う。
+    /// バックアップ先のない場所だけなら、待っている反映だけを行う。ほかの反映・揃える中なら、終わるのを待ってから行う。
     /// </summary>
     public async Task AfterOrganizeBackupAsync(IEnumerable<(string RootId, string Path)> places)
     {
@@ -412,7 +417,7 @@ public sealed partial class ShellViewModel
             details.Add($"　… ほか {list.Count - SyncListLimit:N0} 件");
     }
 
-    /// <summary>整理の画面: 失敗した反映を一覧から外す（バックアップ側は手で直したとき）。</summary>
+    /// <summary>整理の画面: 失敗した反映を一覧から外す（バックアップ先は手で直したとき）。</summary>
     [RelayCommand]
     private async Task DiscardBackupTaskAsync(BackupTaskRow? row)
     {
@@ -422,7 +427,7 @@ public sealed partial class ShellViewModel
         await LoadBackupsAsync();
     }
 
-    /// <summary>整理の画面: バックアップ削除予定を取り消す（バックアップ側のコピーは残る）。</summary>
+    /// <summary>整理の画面: バックアップ削除予定を取り消す（バックアップ先のコピーは残る）。</summary>
     [RelayCommand]
     private async Task CancelBackupDeletionAsync(BackupDeletionRow? row)
     {

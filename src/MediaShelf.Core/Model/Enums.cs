@@ -60,7 +60,7 @@ public enum ThumbnailMode
     Image,
     /// <summary>ZIP 内の自然順で最初の画像。</summary>
     ZipFirstImage,
-    /// <summary>Windows のサムネイル（動画・PDF・音声の埋め込みアート）。無ければ表示しない。</summary>
+    /// <summary>Windows のサムネイル（動画・音声の埋め込みアート。PDF はアプリで 1 ページ目を描く。v1.8.0）。無ければ表示しない。</summary>
     Shell,
     /// <summary>ファイルのアイコン（ゲームの EXE）。実行はしない。</summary>
     Icon,

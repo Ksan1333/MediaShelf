@@ -2,16 +2,16 @@ using System.IO;
 
 namespace MediaShelf.Organizing;
 
-/// <summary>写し先に足りないもの（ファイル、またはまるごと足りないフォルダー）。Path は写す元のフォルダーからの相対パス。</summary>
+/// <summary>バックアップ先に足りないもの（ファイル、またはまるごと足りないフォルダー）。Path はバックアップ元のフォルダーからの相対パス。</summary>
 public sealed record BackupSyncCopy(string Path, bool IsDirectory, int Files, long Bytes);
 
-/// <summary>写し先にだけあるもの（元では消した・移したもの）。</summary>
+/// <summary>バックアップ先にだけあるもの（元では消した・移したもの）。</summary>
 public sealed record BackupSyncExtra(string Path, bool IsDirectory, int Files);
 
 /// <summary>
-/// 写し先を写す元と同じ構成にする計画（v0.75.0。2026-11-05 ユーザー決定）。
+/// バックアップ先をバックアップ元と同じ構成にする計画（v0.75.0。2026-11-05 ユーザー決定）。
 /// - 足りないもの: コピー＋照合で写す（上書きしない）。
-/// - 写し先にだけあるもの: 削除予定にする（期限が来たらごみ箱へ。すぐには消さない）。
+/// - バックアップ先にだけあるもの: 削除予定にする（期限が来たらごみ箱へ。すぐには消さない）。
 /// - 同じ場所に同じ名前があるのに大きさ・更新日時が違うもの: 写さずに知らせる。
 /// </summary>
 public sealed record BackupSyncPlan(
@@ -30,14 +30,14 @@ public sealed record BackupSyncPlan(
     public bool IsInSync => Copies.Count == 0 && Extras.Count == 0;
 }
 
-/// <summary>写す元のフォルダーと写し先を比べる（ファイルは変えない。走査と同じく UI スレッドの外で呼ぶ）。</summary>
+/// <summary>バックアップ元のフォルダーとバックアップ先を比べる（ファイルは変えない。走査と同じく UI スレッドの外で呼ぶ）。</summary>
 public static class BackupSync
 {
     /// <summary>更新日時の差をこの秒数までは同じとみなす（FAT・exFAT は 2 秒単位）。</summary>
     private static readonly TimeSpan TimeTolerance = TimeSpan.FromSeconds(2);
 
     /// <summary>
-    /// 比べる。excluded は写す元のフォルダーからの相対パスで、比べないフォルダー（中に別の写し先を持つフォルダー）。
+    /// 比べる。excluded はバックアップ元のフォルダーからの相対パスで、比べないフォルダー（中に別のバックアップ先を持つフォルダー）。
     /// システムのファイル・フォルダー（ごみ箱・desktop.ini など）、リンク（ジャンクション）、途中のコピー（.mediashelf-partial）はどちら側も扱わない。
     /// </summary>
     public static BackupSyncPlan Plan(string sourceFolder, string backupFolder, IReadOnlyCollection<string> excluded,
@@ -69,8 +69,8 @@ public static class BackupSync
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                unreadable.Add(relative.Length == 0 ? "（写す元のフォルダー）" : relative);
-                return; // 読めないフォルダーは、写し先の側も消す予定にしない
+                unreadable.Add(relative.Length == 0 ? "（バックアップ元のフォルダー）" : relative);
+                return; // 読めないフォルダーは、バックアップ先の側も消す予定にしない
             }
             try
             {
@@ -78,7 +78,7 @@ public static class BackupSync
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                unreadable.Add("写し先\\" + relative);
+                unreadable.Add("バックアップ先\\" + relative);
                 return;
             }
 

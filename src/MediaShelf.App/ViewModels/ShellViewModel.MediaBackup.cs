@@ -6,11 +6,11 @@ namespace MediaShelf.App.ViewModels;
 
 /// <summary>
 /// v0.63.0（2026-11-04 ユーザー決定: バックアップはメディアの対象フォルダーごと）: メディアの「変える…」で、対象フォルダーごとに
-/// 写し先（同じ構成で写しを置くフォルダー）を選ぶ。動画と音声を別のドライブへ写せる。中のフォルダーに写し先があれば、そちらを使う。
+/// バックアップ先（同じ構成で写しを置くフォルダー）を選ぶ。動画と音声を別のドライブへ写せる。中のフォルダーにバックアップ先があれば、そちらを使う。
 /// </summary>
 public partial class ShellViewModel
 {
-    /// <summary>今の写し先（開いたときに 1 回読む）から、対象フォルダーの写し先の説明を作る。</summary>
+    /// <summary>今のバックアップ先（開いたときに 1 回読む）から、対象フォルダーのバックアップ先の説明を作る。</summary>
     private Func<MediaFolder, MediaBackupInfo> BackupDescriber()
     {
         var pairs = _library.GetBackupPairs();
@@ -25,16 +25,16 @@ public partial class ShellViewModel
             var place = (path ?? pair.RelativePath) + (reason is null ? "" : $"（{reason}）");
             var own = Data.CatalogStore.PathKey(pair.SourcePath) == Data.CatalogStore.PathKey(folder.RelativePath);
             return own
-                ? new MediaBackupInfo($"写し先: {place}", true)
-                : new MediaBackupInfo($"写し先: 上の「{DescribeMediaFolder(new MediaFolder(pair.RootId, pair.SourcePath))}」の写し先 {place} の中", false);
+                ? new MediaBackupInfo($"バックアップ先: {place}", true)
+                : new MediaBackupInfo($"バックアップ先: 上の「{DescribeMediaFolder(new MediaFolder(pair.RootId, pair.SourcePath))}」のバックアップ先 {place} の中", false);
         };
     }
 
     private string? PickBackupFolder(MediaFolder folder) =>
-        _dialogs.PickFolder($"「{DescribeMediaFolder(folder)}」の写し先（同じ構成で写しを置くフォルダー。別のドライブなど）");
+        _dialogs.PickFolder($"「{DescribeMediaFolder(folder)}」のバックアップ先（同じ構成で写しを置くフォルダー。別のドライブなど）");
 
     /// <summary>
-    /// 変えた写し先を登録する・外す（対象フォルダーは登録したあとの場所）。うまくいかなかったものは理由を返す。
+    /// 変えたバックアップ先を登録する・外す（対象フォルダーは登録したあとの場所）。うまくいかなかったものは理由を返す。
     /// </summary>
     private async Task<IReadOnlyList<string>> ApplyMediaBackupsAsync(IReadOnlyDictionary<MediaFolder, string?> backups)
     {
@@ -52,7 +52,7 @@ public partial class ShellViewModel
                 return null;
             });
             if (error is not null)
-                errors.Add($"「{DescribeMediaFolder(folder)}」の写し先: {error}");
+                errors.Add($"「{DescribeMediaFolder(folder)}」のバックアップ先: {error}");
         }
         return errors;
     }

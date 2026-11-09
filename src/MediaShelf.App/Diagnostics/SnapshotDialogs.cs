@@ -29,7 +29,7 @@ internal sealed class SnapshotDialogs(string? renameTo) : IDialogService
 
     public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText)
     {
-        // v0.75.0: 写し先を揃える確認の一時フォルダー（ユーザー名を含む）を架空のドライブにする
+        // v0.75.0: バックアップ先を揃える確認の一時フォルダー（ユーザー名を含む）を架空のドライブにする
         Captured = new ConfirmDialog(heading, message, details.Select(MaskBackupPath).ToList(), confirmText);
         return false;
     }
@@ -111,7 +111,7 @@ internal sealed class SnapshotDialogs(string? renameTo) : IDialogService
     public MediaEditRequest? EditMedia(string heading, MediaEditRequest initial, MediaEditRequest? defaults, Func<MediaEditRequest, string?> validate,
         MediaEditOptions? options = null)
     {
-        // v0.63.0: 写し先の一時フォルダー（ユーザー名を含む）を架空のドライブにする
+        // v0.63.0: バックアップ先の一時フォルダー（ユーザー名を含む）を架空のドライブにする
         if (options?.DescribeBackup is { } describe)
             options = options with { DescribeBackup = f => describe(f) is var info ? info with { Text = MaskBackupPath(info.Text) } : info };
         Captured = new MediaDialog(heading, initial, defaults, validate, options);

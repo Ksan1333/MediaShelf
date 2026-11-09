@@ -292,14 +292,14 @@ public partial class ShellViewModel
                 await ReloadAsync();
             return false;
         }
-        // v0.63.0: 変えた写し先（対象フォルダーごと）を登録する・外す
+        // v0.63.0: 変えたバックアップ先（対象フォルダーごと）を登録する・外す
         if (request.Backups is { Count: > 0 } backups)
         {
             var saveMessage = StatusText;
             var errors = await ApplyMediaBackupsAsync(backups.ToDictionary(b => mapping.GetValueOrDefault(b.Key, b.Key), b => b.Value));
             StatusText = errors.Count > 0
                 ? $"{saveMessage}。{string.Join("。", errors)}"
-                : $"{saveMessage}。写し先を変えました（これからの移動・名前の変更・削除・新しいファイルを写し先にも反映します）";
+                : $"{saveMessage}。バックアップ先を変えました（これからの移動・名前の変更・削除・新しいファイルをバックアップ先にも反映します）";
             if (IsSettingsPage)
                 await LoadBackupsAsync();
         }
@@ -309,7 +309,7 @@ public partial class ShellViewModel
             await ScanRootsAsync(newRoots.Select(r => r.Root!.Id));
             StatusText = $"{message}。足したフォルダーを走査しました";
         }
-        // v0.75.0: 「揃える」を押した写し先を、元と同じ構成にする（確認の画面を出す）
+        // v0.75.0: 「揃える」を押したバックアップ先を、元と同じ構成にする（確認の画面を出す）
         if (request.SyncBackups is { Count: > 0 } syncs)
         {
             var pairs = _library.GetBackupPairs();

@@ -158,13 +158,13 @@ public sealed class BackupTests : IDisposable
     public void Conflict_OnTheBackup_IsNotOverwritten()
     {
         Directory.CreateDirectory(Backup("20_anime"));
-        File.WriteAllText(Backup(MovedVideo), "バックアップ側にだけある別のもの");
+        File.WriteAllText(Backup(MovedVideo), "バックアップ先にだけある別のもの");
         MoveVideoTo20Anime();
 
         var result = Process();
 
         Assert.Equal(1, result.Failed);
-        Assert.Equal("バックアップ側にだけある別のもの", File.ReadAllText(Backup(MovedVideo)));
+        Assert.Equal("バックアップ先にだけある別のもの", File.ReadAllText(Backup(MovedVideo)));
         Assert.True(File.Exists(Backup(VideoPath))); // 元のコピーも残す
         var failed = _library.GetBackupTasks().Single(t => t.State == "failed");
         Assert.Contains("上書きしません", failed.Error);
@@ -333,7 +333,7 @@ public sealed class BackupTests : IDisposable
     {
         const string NewFile = @"10_video\架空の足りない動画.mp4";
         File.WriteAllBytes(Primary(NewFile), [1, 2, 3]);
-        File.WriteAllBytes(Backup("写し先にだけある.txt"), [1]);
+        File.WriteAllBytes(Backup("バックアップ先にだけある.txt"), [1]);
         var dialogs = new Dialogs();
         var shell = TestShell.Flat(new ShellViewModel(_library, new Opener(), dialogs));
         shell.Reload();
@@ -342,26 +342,26 @@ public sealed class BackupTests : IDisposable
 
         Assert.Equal(1, dialogs.Confirmed);
         Assert.Contains(dialogs.LastDetails, d => d.Contains("＋ " + NewFile, StringComparison.Ordinal));
-        Assert.Contains(dialogs.LastDetails, d => d.Contains("－ 写し先にだけある.txt", StringComparison.Ordinal));
+        Assert.Contains(dialogs.LastDetails, d => d.Contains("－ バックアップ先にだけある.txt", StringComparison.Ordinal));
         Assert.True(File.Exists(Backup(NewFile)));
         Assert.Contains("写した 1 件・削除予定 1 件", shell.StatusText);
 
         // 揃ったあとは確認を出さずに知らせる
         await shell.SyncAllBackupsCommand.ExecuteAsync(null);
         Assert.Equal(1, dialogs.Confirmed);
-        Assert.Equal("写し先は写す元と同じ構成です", shell.StatusText);
+        Assert.Equal("バックアップ先はバックアップ元と同じ構成です", shell.StatusText);
     }
 
     /// <summary>
     /// v1.1.0（2026-11-06 ユーザー決定「整理のたびに揃える」）: 受信箱から入れる先へ移すと、移した分の反映に続けて、
-    /// 触れた場所の写し先を確認なしで揃える（足りないものを写し、写し先にだけあるものは削除予定）。揃っていれば何も足さない。
+    /// 触れた場所のバックアップ先を確認なしで揃える（足りないものを写し、バックアップ先にだけあるものは削除予定）。揃っていれば何も足さない。
     /// </summary>
     [Fact]
     public async Task Shell_MoveFromInbox_SyncsTheTouchedBackupWithoutConfirming()
     {
         const string Missing = @"20_anime\架空の写していない動画.mp4";
         File.WriteAllBytes(Primary(Missing), [1, 2, 3]);
-        File.WriteAllBytes(Backup(@"20_anime\写し先にだけある.txt"), [1]);
+        File.WriteAllBytes(Backup(@"20_anime\バックアップ先にだけある.txt"), [1]);
         _library.SetFolderSetting(new FolderSetting(_root.Id, "10_video", FolderHandling.Inbox, null));
         _library.AddMediaDefinition("アニメ", "tv", MediaKind.Video, ["mp4", "mkv"], [new MediaFolder(_root.Id, "20_anime")], null);
         var dialogs = new Dialogs();
@@ -377,10 +377,10 @@ public sealed class BackupTests : IDisposable
         Assert.False(File.Exists(Backup(VideoPath)));
         Assert.Equal([1, 2, 3], File.ReadAllBytes(Backup(Missing))); // 揃えて写した
         var deletion = Assert.Single(_library.GetPendingBackupDeletions());
-        Assert.Equal(@"20_anime\写し先にだけある.txt", deletion.RelativePath);
-        Assert.True(File.Exists(Backup(@"20_anime\写し先にだけある.txt"))); // すぐには消さない
+        Assert.Equal(@"20_anime\バックアップ先にだけある.txt", deletion.RelativePath);
+        Assert.True(File.Exists(Backup(@"20_anime\バックアップ先にだけある.txt"))); // すぐには消さない
         Assert.StartsWith("「夜明けの記録」を「", shell.StatusText); // 移した結果の文に続けて書く
-        Assert.Contains("写し先を揃えました: 写した 1 件・削除予定 1 件", shell.StatusText);
+        Assert.Contains("バックアップ先を揃えました: 写した 1 件・削除予定 1 件", shell.StatusText);
 
         // もう揃っていれば、移した結果の文だけ
         shell.SelectedNav = shell.NavItems.Single(n => n.IsInbox);
@@ -392,7 +392,7 @@ public sealed class BackupTests : IDisposable
         await shell.MoveToCommand.ExecuteAsync(shell.Destinations.Single(d => d.Header == "アニメ: 20_anime"));
         Assert.Equal(0, dialogs.Confirmed);
         Assert.True(File.Exists(Backup(@"20_anime\架空の次の動画.mp4")));
-        Assert.DoesNotContain("写し先", shell.StatusText);
+        Assert.DoesNotContain("バックアップ先", shell.StatusText);
         Assert.Contains("へ移しました", shell.StatusText);
     }
 
@@ -418,7 +418,7 @@ public sealed class BackupTests : IDisposable
     {
         File.WriteAllBytes(Primary(@"10_video\架空の足りない 1.mp4"), new byte[1000]);
         File.WriteAllBytes(Primary(@"10_video\架空の足りない 2.mp4"), new byte[2000]);
-        File.WriteAllBytes(Backup("写し先にだけある.txt"), [1]);
+        File.WriteAllBytes(Backup("バックアップ先にだけある.txt"), [1]);
         var collect = new Collect();
 
         var preview = PlanSync();
@@ -555,7 +555,7 @@ public sealed class BackupTests : IDisposable
         Assert.Empty(_library.GetBackupTasks());
     }
 
-    /// <summary>v0.63.0（2026-11-04 ユーザー決定: 写し先はメディアの対象フォルダーごと）: 中のフォルダーは別の写し先へ写せる。</summary>
+    /// <summary>v0.63.0（2026-11-04 ユーザー決定: バックアップ先はメディアの対象フォルダーごと）: 中のフォルダーは別のバックアップ先へ写せる。</summary>
     [Fact]
     public void PairFor_PicksTheDeepestFolder()
     {
@@ -583,7 +583,7 @@ public sealed class BackupTests : IDisposable
         Assert.Null(_library.SetBackupPair(_root, "", _backupPath));
         Assert.Equal(2, _library.GetBackupPairs().Count);
         Directory.CreateDirectory(Path.Combine(videoBackup, "中"));
-        Assert.Contains("の写し先と重なっています", _library.SetBackupPair(_root, "40_voice", Path.Combine(videoBackup, "中"))); // 重なる写し先は断る
+        Assert.Contains("のバックアップ先と重なっています", _library.SetBackupPair(_root, "40_voice", Path.Combine(videoBackup, "中"))); // 重なるバックアップ先は断る
 
         const string NewVideo = @"10_video\架空の新しい動画.mp4";
         const string NewImage = @"30_image\架空の新しい画像.png";
@@ -593,7 +593,7 @@ public sealed class BackupTests : IDisposable
         Assert.Equal(2, _library.ScanRoot(_library.GetRoots().Single())!.BackupQueued);
 
         _library.RemoveBackupPair(_root.Id, "");
-        Assert.Equal(NewVideo, Assert.Single(_library.GetBackupTasks()).ToPath); // 外した写し先の分だけ取り消す
+        Assert.Equal(NewVideo, Assert.Single(_library.GetBackupTasks()).ToPath); // 外したバックアップ先の分だけ取り消す
         Process();
 
         Assert.Equal([1, 2, 3], File.ReadAllBytes(Path.Combine(videoBackup, "架空の新しい動画.mp4"))); // 対象フォルダーの中の場所で写す
@@ -601,7 +601,7 @@ public sealed class BackupTests : IDisposable
         Assert.False(File.Exists(Backup(NewImage)));
     }
 
-    // ---- v0.75.0: 写し先を同じ構成に揃える ----
+    // ---- v0.75.0: バックアップ先を同じ構成に揃える ----
 
     private BackupSyncPreview PlanSync(BackupPair? pair = null) =>
         _library.PlanBackupSync(pair ?? _library.GetBackupPairs().Single(), _library.GetRoots());
@@ -626,7 +626,7 @@ public sealed class BackupTests : IDisposable
         Directory.CreateDirectory(Primary(NewFolder));
         File.WriteAllBytes(Path.Combine(Primary(NewFolder), "a.png"), [4]);
         File.WriteAllBytes(Path.Combine(Primary(NewFolder), "b.png"), [5, 6]);
-        File.Delete(Primary(SubtitlePath)); // 元で消したもの → 写し先にだけある
+        File.Delete(Primary(SubtitlePath)); // 元で消したもの → バックアップ先にだけある
         Directory.CreateDirectory(Backup(@"60_old\架空の古いフォルダー"));
         File.WriteAllBytes(Backup(@"60_old\架空の古いフォルダー\c.png"), [7]);
         File.AppendAllText(Backup(VideoPath), "違う中身"); // 同じ名前で中身が違う
@@ -652,7 +652,7 @@ public sealed class BackupTests : IDisposable
         Assert.Equal([SubtitlePath, "60_old"], deletions.Select(d => d.RelativePath).OrderBy(p => p.StartsWith("10_") ? 0 : 1).ToArray());
         Assert.All(deletions, d => Assert.Equal(_now.AddDays(7), d.DueAtUtc));
 
-        // 期限が来たら写し先から消えて、同じ構成になる（中身が違うものだけが残る）
+        // 期限が来たらバックアップ先から消えて、同じ構成になる（中身が違うものだけが残る）
         _now = _now.AddDays(8);
         Process();
         Assert.False(File.Exists(Backup(SubtitlePath)));
@@ -665,7 +665,7 @@ public sealed class BackupTests : IDisposable
     [Fact]
     public void Sync_EmptyBackup_CopiesTheWholeTree_AndDoesNotScheduleTwice()
     {
-        var empty = _temp.Combine("D", "空の写し先");
+        var empty = _temp.Combine("D", "空のバックアップ先");
         Directory.CreateDirectory(empty);
         Assert.Null(_library.SetBackupPair(_root, empty));
 
@@ -678,7 +678,7 @@ public sealed class BackupTests : IDisposable
         Assert.Equal(files, Directory.EnumerateFiles(empty, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(empty, f)).Order().ToList());
         Assert.True(PlanSync().Plan!.IsInSync);
 
-        // 写し先にだけあるものは、2 回揃えても削除予定は 1 つ
+        // バックアップ先にだけあるものは、2 回揃えても削除予定は 1 つ
         File.WriteAllBytes(Path.Combine(empty, "余分.txt"), [1]);
         _library.RunBackupSync(PlanSync());
         Assert.Empty(PlanSync().Plan!.Extras);
@@ -695,7 +695,7 @@ public sealed class BackupTests : IDisposable
 
         var whole = PlanSync(_library.GetBackupPairs().Single(p => p.SourcePath.Length == 0)).Plan!;
         Assert.DoesNotContain(whole.Copies, c => c.Path.StartsWith("10_video", StringComparison.Ordinal));
-        Assert.DoesNotContain(whole.Extras, e => e.Path.StartsWith("10_video", StringComparison.Ordinal)); // 全体の写し先の古い 10_video も消さない
+        Assert.DoesNotContain(whole.Extras, e => e.Path.StartsWith("10_video", StringComparison.Ordinal)); // 全体のバックアップ先の古い 10_video も消さない
 
         var video = PlanSync(_library.GetBackupPairs().Single(p => p.SourcePath == "10_video")).Plan!;
         Assert.Contains(video.Copies, c => c.Path == "架空の新しい動画.mp4");

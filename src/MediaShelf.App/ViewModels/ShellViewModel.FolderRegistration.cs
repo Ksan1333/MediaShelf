@@ -84,7 +84,7 @@ public partial class ShellViewModel
             return folder;
         }
         foreach (var folder in folders)
-            mapping?.TryAdd(folder, Map(pending.GetValueOrDefault(folder, folder))); // v0.63.0: 写し先を、登録したあとの場所へ移すため
+            mapping?.TryAdd(folder, Map(pending.GetValueOrDefault(folder, folder))); // v0.63.0: バックアップ先を、登録したあとの場所へ移すため
         return NormalizeMediaFolders(folders.Select(f => Map(pending.GetValueOrDefault(f, f))));
     }
 

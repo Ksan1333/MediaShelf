@@ -7,6 +7,7 @@ using System.Windows.Media.Imaging;
 using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Model;
 using MediaShelf.Core.Platform;
+using MediaShelf.Reading;
 
 namespace MediaShelf.App.Services;
 
@@ -38,7 +39,7 @@ public sealed class ThumbnailService(string cacheDirectory, IShellThumbnailProvi
         {
             ThumbnailMode.Image => TryDecodeFile(source, Width),
             ThumbnailMode.ZipFirstImage => TryDecodeZipFirstImage(source, Width),
-            ThumbnailMode.Shell => FromRaw(shell.GetThumbnail(source, Width, iconOnly: false)),
+            ThumbnailMode.Shell => FromShell(source, Width),
             ThumbnailMode.Icon => FromRaw(shell.GetThumbnail(source, IconSize, iconOnly: true)),
             _ => null,
         };
@@ -49,7 +50,7 @@ public sealed class ThumbnailService(string cacheDirectory, IShellThumbnailProvi
 
     /// <summary>
     /// 表紙を指定の横幅で作る（キャッシュしない。v0.53.0: マンガの AI のタグ用）。作り方はサムネイルと同じ
-    /// （ZIP は自然順で最初の画像、PDF は Windows のサムネイル、画像の表紙はそのファイル）。作れなければ null。
+    /// （ZIP は自然順で最初の画像、PDF は 1 ページ目、画像の表紙はそのファイル）。作れなければ null。
     /// </summary>
     public BitmapSource? RenderCover(WorkSummary work, string rootPath, int width)
     {
@@ -60,9 +61,33 @@ public sealed class ThumbnailService(string cacheDirectory, IShellThumbnailProvi
         {
             ThumbnailMode.Image => TryDecodeFile(source, width),
             ThumbnailMode.ZipFirstImage => TryDecodeZipFirstImage(source, width),
-            ThumbnailMode.Shell => FromRaw(shell.GetThumbnail(source, width, iconOnly: false)),
+            ThumbnailMode.Shell => FromShell(source, width),
             _ => null,
         };
+    }
+
+    /// <summary>
+    /// Windows のサムネイル。ただし PDF はアプリの PDFium で 1 ページ目を描く（v1.8.0。2026-11-09 ユーザー指摘「ドキュメントのサムネイルが表示されていない」）。
+    /// Windows の PDF のサムネイルは Adobe などの部品を入れた PC にしかなく、ユーザーの PC では PDF 273 件すべてで取れなかった。
+    /// </summary>
+    private BitmapSource? FromShell(string source, int width) =>
+        source.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) ? TryRenderPdf(source, width) : FromRaw(shell.GetThumbnail(source, width, iconOnly: false));
+
+    private static BitmapSource? TryRenderPdf(string path, int width)
+    {
+        try
+        {
+            using var pdf = PdfPageSource.Open(path);
+            // RenderPage は長辺の指定。縦長のページでも横幅が足りるように 1.5 倍で描く
+            var page = pdf.RenderPage(0, width * 3 / 2);
+            var bitmap = BitmapSource.Create(page.Width, page.Height, 96, 96, PixelFormats.Bgra32, null, page.Bgra, page.Width * 4);
+            bitmap.Freeze();
+            return bitmap;
+        }
+        catch (Exception ex) when (ex is ReadingException or DllNotFoundException || IsDecodeFailure(ex))
+        {
+            return null; // パスワード付き・壊れた PDF は種類のアイコンのまま
+        }
     }
 
     private static string CacheKey(WorkSummary work)

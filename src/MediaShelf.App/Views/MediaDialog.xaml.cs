@@ -23,7 +23,7 @@ public partial class MediaDialog : Window
         public bool CanBackup { get; } = canBackup;
         public string BackupText { get; } = backupText;
         public bool HasOwnBackup { get; } = hasOwnBackup;
-        /// <summary>決めたあとに写し先を揃える（v0.75.0）。</summary>
+        /// <summary>決めたあとにバックアップ先を揃える（v0.75.0）。</summary>
         public bool IsSyncing { get; } = isSyncing;
         public string SyncText => IsSyncing ? "揃えない" : "揃える";
     }
@@ -50,8 +50,8 @@ public partial class MediaDialog : Window
     private readonly MediaEditRequest? _defaults;
     private readonly MediaEditOptions? _options;
     private readonly ObservableCollection<FolderEntry> _folders = [];
-    private readonly Dictionary<MediaFolder, string?> _backups = []; // v0.63.0: 変えた写し先（null は外す）
-    private readonly HashSet<MediaFolder> _syncs = []; // v0.75.0: 決めたあとに揃える写し先
+    private readonly Dictionary<MediaFolder, string?> _backups = []; // v0.63.0: 変えたバックアップ先（null は外す）
+    private readonly HashSet<MediaFolder> _syncs = []; // v0.75.0: 決めたあとに揃えるバックアップ先
     private List<ExtensionEntry> _extensions = [];
     private bool _loaded;
 
@@ -122,7 +122,7 @@ public partial class MediaDialog : Window
     /// <summary>名前でタブを選ぶ（画面の書き出し用）。</summary>
     public void SelectTab(string label) => TabBox.SelectedItem = _tabs.FirstOrDefault(t => t.Label == label) ?? _tabs[0];
 
-    /// <summary>対象フォルダーの 1 行（写し先は、変えたならその内容、変えていなければ今の写し先）。</summary>
+    /// <summary>対象フォルダーの 1 行（バックアップ先は、変えたならその内容、変えていなければ今のバックアップ先）。</summary>
     private FolderEntry Entry(MediaFolder folder)
     {
         var text = _options?.DescribeFolder(folder) ?? folder.RelativePath;
@@ -132,8 +132,8 @@ public partial class MediaDialog : Window
         var syncNote = syncing ? "。決めたあとで、元と同じ構成に揃えます（中身を確かめてから）" : "";
         if (_backups.TryGetValue(folder, out var changed))
             return changed is null
-                ? new FolderEntry(folder, text, true, "写しなし（決めると写し先を外します。写し先のファイルはそのまま）")
-                : new FolderEntry(folder, text, true, $"写し先: {changed}（決めると登録します）{syncNote}", true, syncing);
+                ? new FolderEntry(folder, text, true, "写しなし（決めるとバックアップ先を外します。バックアップ先のファイルはそのまま）")
+                : new FolderEntry(folder, text, true, $"バックアップ先: {changed}（決めると登録します）{syncNote}", true, syncing);
         var info = describe(folder);
         return new FolderEntry(folder, text, true, info.Own ? info.Text + syncNote : info.Text, info.Own, syncing && info.Own);
     }
@@ -153,7 +153,7 @@ public partial class MediaDialog : Window
         ReplaceEntry(folder);
     }
 
-    /// <summary>「揃える」: 決めたあとに、写し先を元と同じ構成にする（もう一度押すとやめる。v0.75.0）。</summary>
+    /// <summary>「揃える」: 決めたあとに、バックアップ先を元と同じ構成にする（もう一度押すとやめる。v0.75.0）。</summary>
     private void OnSyncBackup(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.Tag is not MediaFolder folder)
@@ -168,7 +168,7 @@ public partial class MediaDialog : Window
         if ((sender as FrameworkElement)?.Tag is not MediaFolder folder)
             return;
         _syncs.Remove(folder);
-        // まだ登録していない写し先を選び直しただけなら、選ぶ前に戻す
+        // まだ登録していないバックアップ先を選び直しただけなら、選ぶ前に戻す
         if (_backups.TryGetValue(folder, out var changed) && changed is not null && _options?.DescribeBackup?.Invoke(folder) is { Own: false })
             _backups.Remove(folder);
         else

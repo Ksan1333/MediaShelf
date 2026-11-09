@@ -38,10 +38,10 @@ public static class JournalRecovery
             "rename" => "名前の変更",
             "recycle" => "ごみ箱への移動",
             "delete" => "完全削除",
-            "backup" => "バックアップ側への反映",
+            "backup" => "バックアップ先への反映",
             "copy" => "バックアップへのコピー",
-            "backup-recycle" => "バックアップ側のごみ箱への移動",
-            "backup-delete" => "バックアップ側の完全削除",
+            "backup-recycle" => "バックアップ先のごみ箱への移動",
+            "backup-delete" => "バックアップ先の完全削除",
             "extract" => "ZIP の展開",
             _ => last.Operation,
         };

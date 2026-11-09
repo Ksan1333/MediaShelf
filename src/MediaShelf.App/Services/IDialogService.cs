@@ -79,10 +79,10 @@ public sealed record MediaEditRequest(string Name, string Icon, MediaShelf.Core.
     MediaShelf.Core.Catalog.FolderGrouping? Grouping = null, bool ReadAiPrompt = false,
     IReadOnlyDictionary<MediaShelf.Core.Model.MediaFolder, string?>? Backups = null,
     IReadOnlyList<MediaShelf.Core.Model.MediaFolder>? SyncBackups = null);
-// Backups（v0.63.0）: 変えた対象フォルダーの写し先（バックアップ先のフルパス。null は外す）。変えていないフォルダーは入れない。
+// Backups（v0.63.0）: 変えた対象フォルダーのバックアップ先（バックアップ先のフルパス。null は外す）。変えていないフォルダーは入れない。
 // v0.64.0 の View（一覧の表示）は v0.65.0 でなくした（右クリックで変えるとメディアごとに覚える）。
 
-/// <summary>対象フォルダーの今の写し先の説明（v0.63.0）。Own はそのフォルダー自身に写し先がある（上のフォルダーの写し先に含まれるだけなら false）。</summary>
+/// <summary>対象フォルダーの今のバックアップ先の説明（v0.63.0）。Own はそのフォルダー自身にバックアップ先がある（上のフォルダーのバックアップ先に含まれるだけなら false）。</summary>
 public sealed record MediaBackupInfo(string Text, bool Own);
 
 /// <summary>

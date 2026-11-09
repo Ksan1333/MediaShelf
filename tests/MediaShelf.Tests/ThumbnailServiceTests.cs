@@ -103,6 +103,43 @@ public sealed class ThumbnailServiceTests : IDisposable
         Assert.Single(Directory.GetFiles(_temp.Combine("cache"), "*.png", SearchOption.AllDirectories));
     }
 
+    /// <summary>
+    /// v1.8.0（2026-11-09 ユーザー指摘「ドキュメントのサムネイルが表示されていない」）: PDF は Windows に頼らず 1 ページ目を描く。
+    /// Windows のサムネイルが取れない PC（FakeShell は PDF に null を返す）でも、絵が出てキャッシュされる。
+    /// </summary>
+    [Fact]
+    public void Pdf_IsRenderedByTheApp_WithoutTheWindowsThumbnail()
+    {
+        var full = _temp.Combine("lib", "book.pdf");
+        Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+        File.WriteAllBytes(full, MediaShelf.App.Diagnostics.DemoLibrary.Pdf(pages: 2, seed: 11));
+
+        var work = Work("book.pdf", ThumbnailMode.Shell) with { Kind = MediaKind.Manga };
+        var image = _service.Load(work, _temp.Combine("lib"));
+
+        Assert.NotNull(image);
+        Assert.Empty(_shell.Calls);
+        Assert.True(image!.PixelWidth >= 300, $"幅 {image.PixelWidth}");
+        var converted = new FormatConvertedBitmap(image, PixelFormats.Bgra32, null, 0);
+        var pixels = new uint[converted.PixelWidth * converted.PixelHeight];
+        converted.CopyPixels(pixels, converted.PixelWidth * 4, 0);
+        Assert.True(pixels.Distinct().Count() > 1, "1 色だけで、ページの中身が描かれていない");
+        Assert.Single(Directory.GetFiles(_temp.Combine("cache"), "*.jpg", SearchOption.AllDirectories));
+
+        // AI のタグ用の表紙も同じ
+        Assert.NotNull(_service.RenderCover(work, _temp.Combine("lib"), 448));
+    }
+
+    [Fact]
+    public void BrokenPdf_FallsBackToTheKindIcon()
+    {
+        var full = _temp.Combine("lib", "broken.pdf");
+        Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+        File.WriteAllText(full, "%PDF-1.4 not really");
+
+        Assert.Null(_service.Load(Work("broken.pdf", ThumbnailMode.Shell), _temp.Combine("lib")));
+    }
+
     private sealed class FakeShell : IShellThumbnailProvider
     {
         public List<(string Path, int Size, bool IconOnly)> Calls { get; } = [];

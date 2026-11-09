@@ -120,11 +120,12 @@ public sealed partial class ShellViewModel : ObservableObject
             new("", "受信箱", "", w => w.IsInInbox, TabLabel: "新しく入った作品"),
             new("", "要確認", "", w => w.NeedsReview || w.Kind == MediaKind.Mixed || !IsInAnyMedia(w), Host: "受信箱"),
             new("", "バックアップ", "", null),
+            // v1.8.0（2026-11-09 ユーザー指定「サイドバーのタグをホーム、フォルダ、受信箱、バックアップのセクションに」）: 見出し「コレクション」はなくした
+            new("", "タグ", "", null),
             // v0.72.0（2026-11-05 ユーザー回答「隠したメディアは出さない」）: 隠したメディアだけに入る作品は出さない（ホームと同じ）。どのメディアにもない作品は出す（「その他」）
             new("ライブラリ", "すべて", "", w => IsInShownMedia(w) || !IsInAnyMedia(w)),
             // v0.54.0: ここにメディアの定義（画像・動画・ドキュメント・音声・ゲーム…）を DB の並びで入れる（LoadMedia。D1: アニメは無い）
             // v0.60.0: 「棚」はまだ使えないので、サイドバーから外した（できたら戻す。P1-4）
-            new("コレクション", "タグ", "", null),
             new("アプリ", "ガイド", "", null),
             new("アプリ", "設定", "", null),
         ];
@@ -1549,7 +1550,7 @@ public sealed partial class ShellViewModel : ObservableObject
             });
     }
 
-    /// <summary>名前を変える。afterReload は一覧を読み直した直後に呼ぶ（ビューアを開き直す。写し先を揃えるのを待たない）。</summary>
+    /// <summary>名前を変える。afterReload は一覧を読み直した直後に呼ぶ（ビューアを開き直す。バックアップ先を揃えるのを待たない）。</summary>
     private async Task ApplyRenameAsync(WorkRow row, string name, Func<Task>? afterReload = null)
     {
         var work = row.Work;
@@ -1565,7 +1566,7 @@ public sealed partial class ShellViewModel : ObservableObject
         if (afterReload is not null)
             await afterReload();
         if (error is null)
-            await AfterOrganizeBackupAsync([(work.RootId, ParentOf(work.SourcePath))]); // v1.1.0: 名前を変えたフォルダーの写し先を揃える
+            await AfterOrganizeBackupAsync([(work.RootId, ParentOf(work.SourcePath))]); // v1.1.0: 名前を変えたフォルダーのバックアップ先を揃える
     }
 
     /// <summary>

@@ -119,7 +119,7 @@ public sealed class MoveExecutor(OperationJournal journal, IMoveEnvironment? env
     }
 
     /// <summary>
-    /// 元を残したままコピーする（D: 連動で、バックアップ側に元がないときに保管先からコピーする。§5.12「新規はコピー＋照合」）。
+    /// 元を残したままコピーする（D: 連動で、バックアップ先に元がないときに保管先からコピーする。§5.12「新規はコピー＋照合」）。
     /// 手順は別ドライブへの移動と同じ（一時の名前でコピー → 照合 → 確定）で、元は消さない。上書きはしない。
     /// </summary>
     public MoveResult Copy(IReadOnlyList<PlannedMove> moves, IProgress<long>? progress = null, CancellationToken cancellationToken = default)

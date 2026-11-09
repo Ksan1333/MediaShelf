@@ -104,7 +104,7 @@ public sealed class RegisterFolderTests : IDisposable
 
         var result = _library.RegisterFolder(_top, addToBuiltinMedia: true);
 
-        Assert.Null(result.Error); // v0.63.0: 写し先は、上の登録の中のフォルダーの写し先として移す
+        Assert.Null(result.Error); // v0.63.0: バックアップ先は、上の登録の中のフォルダーのバックアップ先として移す
         var pair = Assert.Single(_library.GetBackupPairs());
         Assert.Equal((result.Root!.Id, "10_video"), (pair.RootId, pair.SourcePath));
     }
@@ -149,7 +149,7 @@ public sealed class RegisterFolderTests : IDisposable
         Assert.Contains(_library.ListWorks(), w => w.Title == "架空の音声");
     });
 
-    /// <summary>v0.63.0: 写し先はメディアの「変える…」で対象フォルダーごとに選ぶ。まだ登録していないフォルダーでも、登録したあとの場所に付ける。</summary>
+    /// <summary>v0.63.0: バックアップ先はメディアの「変える…」で対象フォルダーごとに選ぶ。まだ登録していないフォルダーでも、登録したあとの場所に付ける。</summary>
     [Fact]
     public void MediaDialog_ChoosesABackupPerTargetFolder() => UiThread.Run(async () =>
     {
@@ -172,9 +172,9 @@ public sealed class RegisterFolderTests : IDisposable
         var root = Assert.Single(_library.GetRoots());
         var pair = Assert.Single(_library.GetBackupPairs());
         Assert.Equal((root.Root.Id, "", "音声の写し"), (pair.RootId, pair.SourcePath, pair.RelativePath));
-        Assert.Contains("写し先を変えました", shell.StatusText);
+        Assert.Contains("バックアップ先を変えました", shell.StatusText);
 
-        // 次に開くと今の写し先を出し、外せる
+        // 次に開くと今のバックアップ先を出し、外せる
         dialogs.OnEdit = (initial, options) =>
         {
             var folder = Assert.Single(initial.Folders!);
@@ -185,7 +185,7 @@ public sealed class RegisterFolderTests : IDisposable
         };
         await shell.EditMediaCommand.ExecuteAsync(shell.MediaRows.Single(r => r.Name == "音声"));
         Assert.Empty(_library.GetBackupPairs());
-        Assert.True(Directory.Exists(backup)); // 写し先のフォルダーには触れない
+        Assert.True(Directory.Exists(backup)); // バックアップ先のフォルダーには触れない
     });
 
     /// <summary>2026-11-04 ユーザー指摘「メディアを足すが 8 個以上超えるとできない」。</summary>
