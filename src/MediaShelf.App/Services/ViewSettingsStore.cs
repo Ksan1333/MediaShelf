@@ -33,7 +33,7 @@ public enum BlurStrength { Weak, Medium, Strong }
 /// 自分の規則（v0.25.0）: CustomNamingRules は媒体別の規則より先に当てはめる規則（上から順）。
 /// 翻訳（v0.26.0）: TranslateTitles は一括命名で外国語のタイトルを訳す、TranslationDictionary は翻訳辞書（1 行ずつ「元 = 訳」）、
 /// AiKind・AiUrl・AiModel はローカル AI（Ollama / LM Studio）のつなぎ先（null なら種類の既定の URL）。
-/// 並べて表示（v0.23.0）: ClickToPreview は作品の単クリックでビューアを一覧の横に並べる（既定は並べる）。
+/// 小さいビューア（v0.30.0）: ClickToPreview は作品の単クリックで小さいビューアを出す（v1.9.0 から既定は出さない）。
 /// 再生（v0.28.0）: AutoNextWork は作品の最後まで再生したら次の作品へ進む（既定は進まない）。
 /// ビューア（v0.31.0）: ReaderSlideshowSeconds はスライドショーの間隔（3 / 5 / 10 秒）。
 /// タグ（v0.40.0）: AutoTags は走査のときに自動でタグを付ける（既定は付ける。2026-10-30 ユーザー決定）。
@@ -68,7 +68,7 @@ public sealed record ViewSettings(
     int BackupDeleteAfterDays = 7,
     bool BackupPermanentDelete = false,
     Dictionary<string, string>? NamingTemplates = null,
-    bool ClickToPreview = true,
+    bool ClickToPreview = false,
     List<CustomNamingRule>? CustomNamingRules = null,
     bool TranslateTitles = false,
     string? TranslationDictionary = null,
@@ -88,6 +88,7 @@ public sealed record ViewSettings(
     Dictionary<string, MediaViewSettings>? MediaViews = null,
     bool ShowWorkInfo = false,
     int ViewDefaultsVersion = ViewSettings.CurrentViewDefaultsVersion,
+    int ClickPreviewVersion = ViewSettings.CurrentClickPreviewVersion,
     List<ScreenTabState>? Tabs = null,
     int ActiveTab = 0,
     bool AiTagWhenRegistered = true,
@@ -108,6 +109,12 @@ public sealed record ViewSettings(
     /// 共通の表示とメディアごとの表示のグループを 1 回だけこの既定にそろえる（2026-11-05 ユーザー決定「今回だけ全部そろえる」）。
     /// </summary>
     public const int CurrentViewDefaultsVersion = 2;
+
+    /// <summary>
+    /// 1: 単クリックの小さいビューアの既定を切にした版（v1.9.0。2026-11-09 ユーザー「邪魔な気もする」「試してほしい」）。
+    /// それより前の設定ファイルの「入」は当時の既定なので、1 回だけ切にする。入に戻した分は覚える。
+    /// </summary>
+    public const int CurrentClickPreviewVersion = 1;
 }
 
 /// <summary>
@@ -171,6 +178,8 @@ public sealed class ViewSettingsStore(string path)
                     ViewDefaultsVersion = ViewSettings.CurrentViewDefaultsVersion,
                 };
             }
+            if (!text.Contains($"\"{nameof(ViewSettings.ClickPreviewVersion)}\"", StringComparison.Ordinal))
+                settings = settings with { ClickToPreview = false };
             return WithoutRemovedViews(settings);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)

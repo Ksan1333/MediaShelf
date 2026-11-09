@@ -1,7 +1,7 @@
 <Project>
   <PropertyGroup>
-    <!-- 版数はここで一元管理する（SemVer。tools/release.ps1 がこの値と一致するか確かめる） -->
-    <Version>1.8.0</Version>
+    <!-- 迚域焚縺ｯ縺薙％縺ｧ荳蜈・ｮ｡逅・☆繧具ｼ・emVer縲Ｕools/release.ps1 縺後％縺ｮ蛟､縺ｨ荳閾ｴ縺吶ｋ縺狗｢ｺ縺九ａ繧具ｼ・-->
+    <Version>1.9.0</Version>
     <Product>MediaShelf</Product>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>

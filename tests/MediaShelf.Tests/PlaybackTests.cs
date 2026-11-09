@@ -1101,6 +1101,7 @@ public sealed class PlaybackTests : IDisposable
         var manga = Row(shell, "架空のまんが 第1巻");
         var asked = new List<WorkRow>();
         shell.ClickPreviewRequested += asked.Add;
+        shell.ClickToPreview = true; // v1.9.0 から既定は切
 
         shell.ClickCommand.Execute(manga);
         Assert.Equal([manga], asked);

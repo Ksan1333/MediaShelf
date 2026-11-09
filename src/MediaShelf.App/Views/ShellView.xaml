@@ -1858,7 +1858,7 @@
                     <Border Style="{StaticResource SettingsCard}">
                         <StackPanel>
                             <CheckBox IsChecked="{Binding ClickToPreview}"
-                                      Content="作品を単クリックすると、作品の上に小さいビューアを出す（ダブルクリックで大きく開く）" />
+                                      Content="作品を単クリックしたら、作品の上に小さいビューアを出す（切のときは選ぶだけ。ダブルクリックで開く）" />
                             <!-- v0.68.0: 開いたときに情報の欄を出すか（2026-11-05 ユーザー希望） -->
                             <CheckBox IsChecked="{Binding ShowWorkInfoOnOpen}" Margin="0,8,0,0"
                                       Content="ビューア・動画を開いたら、右に情報の欄を出す（開いている間は「情報」・I で出し入れ）" />

@@ -46,9 +46,9 @@ public sealed partial class ShellViewModel
     /// <summary>右の欄に作品の情報を出す（受信箱の「大きく表示」）。</summary>
     public bool ShowDetailPane => ShowInboxPreview;
 
-    /// <summary>設定: 単クリックで作品の上に小さいビューアを出す（既定は出す）。</summary>
+    /// <summary>設定: 単クリックで作品の上に小さいビューアを出す（v1.9.0 から既定は出さない）。</summary>
     [ObservableProperty]
-    public partial bool ClickToPreview { get; set; } = true;
+    public partial bool ClickToPreview { get; set; }
 
     partial void OnClickToPreviewChanged(bool value) => SaveSettings();
 

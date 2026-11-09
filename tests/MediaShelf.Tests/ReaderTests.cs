@@ -1019,6 +1019,23 @@ public sealed class ReaderTests : IDisposable
         Assert.Null(shell.Viewer);
     }
 
+    /// <summary>v1.9.0: 設定を触っていなければ、単クリックは選ぶだけ（小さいビューアを頼まない）。</summary>
+    [Fact]
+    public void Click_ByDefault_OnlySelects()
+    {
+        var (_, shell, _) = DemoShell();
+        var asked = new List<WorkRow>();
+        shell.ClickPreviewRequested += asked.Add;
+        var row = Row(shell, "第1巻");
+
+        shell.ClickCommand.Execute(row);
+
+        Assert.Same(row, shell.SelectedItem);
+        Assert.Empty(asked);
+        Assert.False(shell.CanKeepHoverPreview);
+        Assert.Null(shell.Viewer);
+    }
+
     [Fact]
     public void ClickToPreview_Off_OnlySelects_AndIsRemembered()
     {

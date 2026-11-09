@@ -243,6 +243,27 @@ public sealed class GalleryViewTests : IDisposable
         Assert.Equal(["架空作者A › fan", "架空作者A › fan", "架空作者B › fan", "架空作者B", "架空作者C"], rows.Select(r => r.GroupLabel));
     }
 
+    /// <summary>
+    /// v1.9.0（2026-11-09 ユーザー「邪魔な気もする」「試してほしい」）: 単クリックの小さいビューアは既定で切。
+    /// 前の版の設定ファイルの「入」は当時の既定なので 1 回だけ切にし、入に戻したらその選択を覚える。
+    /// </summary>
+    [Fact]
+    public void ClickPreview_IsOffByDefault_OldSettingsTurnOffOnce_AndTurningItOnIsRemembered()
+    {
+        Assert.False(new ViewSettings().ClickToPreview);
+
+        var old = _temp.WriteFile(@"data\old-click.json", """{ "ClickToPreview": true, "GroupingVersion": 1, "ViewDefaultsVersion": 2 }""");
+        Assert.False(new ViewSettingsStore(old).Load().ClickToPreview);
+
+        var path = _temp.Combine("data", "click.json");
+        File.WriteAllText(path, """{ "ClickToPreview": true, "GroupingVersion": 1, "ViewDefaultsVersion": 2 }""");
+        var shell = Shell(new ViewSettingsStore(path));
+        Assert.False(shell.ClickToPreview);
+        shell.ClickToPreview = true;
+        Assert.True(new ViewSettingsStore(path).Load().ClickToPreview);
+        Assert.True(Shell(new ViewSettingsStore(path)).ClickToPreview);
+    }
+
     [Fact]
     public void Settings_WithoutGroupingVersion_TurnTheOldDefaultNoneIntoAuto_ButKeepAnExplicitChoice()
     {
