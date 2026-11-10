@@ -339,6 +339,44 @@ public sealed class DuplicateTests : IDisposable
         Assert.False(shell.HasDuplicateSelection);
     }
 
+    /// <summary>
+    /// 進み具合（2026-11-10 ユーザー指摘「進捗率が分からないの不便」）: 手順の番号と割合を数字で出し、3 秒たってから残り時間の見込みを出す。
+    /// 数える手順は全体の数が分からないので、見つけた数だけ。
+    /// </summary>
+    [Fact]
+    public void Progress_ShowsTheStepThePercentAndTheTimeLeft()
+    {
+        var shell = new ShellViewModel(_library, new Opener(), new Dialogs());
+        var t0 = new DateTime(2026, 11, 10, 12, 0, 0, DateTimeKind.Utc);
+
+        shell.ShowDuplicateProgress(new DuplicateProgress("ファイルを数える", 1234, 0, 0, 0, @"E:\架空", 1), t0);
+        Assert.Equal("手順 1 / 3　ファイルを数える", shell.DuplicateProgressText);
+        Assert.Equal("1,234 件見つけました（数え終わるまで割合は出せません）", shell.DuplicateProgressDetail);
+        Assert.True(shell.IsDuplicateProgressIndeterminate);
+
+        shell.ShowDuplicateProgress(new DuplicateProgress("先頭と末尾を読む", 100, 400, 25 << 20, 100L << 20, @"E:\架空\a.jpg", 2), t0);
+        Assert.Equal("手順 2 / 3　先頭と末尾を読む　25%", shell.DuplicateProgressText);
+        Assert.False(shell.IsDuplicateProgressIndeterminate);
+        Assert.Equal(25, shell.DuplicateProgressPercent);
+        Assert.Equal("100 / 400 件  ・  25.0 MB / 100.0 MB", shell.DuplicateProgressDetail);
+
+        shell.ShowDuplicateProgress(new DuplicateProgress("先頭と末尾を読む", 101, 400, 26 << 20, 100L << 20, "", 2), t0.AddSeconds(1));
+        Assert.EndsWith("残り時間を計っています", shell.DuplicateProgressDetail);
+
+        // 2 分で 25% → 50%: 残り 50% は約 4 分
+        shell.ShowDuplicateProgress(new DuplicateProgress("先頭と末尾を読む", 200, 400, 50L << 20, 100L << 20, "", 2), t0.AddMinutes(2));
+        Assert.Equal("手順 2 / 3　先頭と末尾を読む　50%", shell.DuplicateProgressText);
+        Assert.EndsWith("残り 約 4 分", shell.DuplicateProgressDetail);
+
+        // 次の手順は計り直す
+        shell.ShowDuplicateProgress(new DuplicateProgress("全体を読む", 0, 10, 0, 1L << 30, "", 3), t0.AddMinutes(3));
+        Assert.Equal("手順 3 / 3　全体を読む　0%", shell.DuplicateProgressText);
+        Assert.DoesNotContain("残り", shell.DuplicateProgressDetail);
+
+        Assert.Equal("1 分以内", ShellViewModel.FormatRemaining(TimeSpan.FromSeconds(40)));
+        Assert.Equal("約 2 時間 5 分", ShellViewModel.FormatRemaining(TimeSpan.FromMinutes(125)));
+    }
+
     private static string Try(Action action, ShellViewModel shell)
     {
         action();

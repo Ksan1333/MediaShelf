@@ -181,7 +181,10 @@ public partial class ShellViewModel
 
     public bool HasDuplicateFolders => _duplicateFolders.Count > 0;
 
-    public bool CanFindDuplicates => _duplicateFolders.Count > 0 && !IsFindingDuplicates && !IsRecyclingDuplicates;
+    public bool CanFindDuplicates => _duplicateFolders.Count > 0 && CanChangeDuplicateFolders;
+
+    /// <summary>探している・移している間はフォルダーを変えられない。</summary>
+    public bool CanChangeDuplicateFolders => !IsFindingDuplicates && !IsRecyclingDuplicates;
 
     [RelayCommand]
     private void AddDuplicateFolder()
@@ -239,6 +242,10 @@ public partial class ShellViewModel
 
     [ObservableProperty]
     public partial string DuplicateProgressCurrent { get; private set; } = "";
+
+    /// <summary>進み具合の 2 行目（件数・大きさ・残り時間）。</summary>
+    [ObservableProperty]
+    public partial string DuplicateProgressDetail { get; private set; } = "";
 
     [ObservableProperty]
     public partial bool IsRecyclingDuplicates { get; private set; }
@@ -378,8 +385,10 @@ public partial class ShellViewModel
         _duplicateCancel = cancel;
         IsFindingDuplicates = true;
         IsDuplicateProgressIndeterminate = true;
-        DuplicateProgressText = "ファイルを数えています…";
+        DuplicateProgressText = $"手順 1 / {DuplicateProgress.Steps}　ファイルを数える";
+        DuplicateProgressDetail = "";
         DuplicateProgressCurrent = "";
+        _duplicateStepStart = null;
         DuplicateProgressPercent = 0;
         RaiseDuplicateState();
         var activity = BeginActivity("重複を探しています…");
@@ -388,7 +397,9 @@ public partial class ShellViewModel
             var progress = new ThrottledProgress<DuplicateProgress>(p =>
             {
                 ShowDuplicateProgress(p);
-                activity.Text = $"重複を探しています（{p.Phase} {Percent(p):0}%）";
+                activity.Text = p.TotalFiles == 0
+                    ? $"重複を探しています（手順 {p.Step} / {DuplicateProgress.Steps} {p.Phase}）"
+                    : $"重複を探しています（手順 {p.Step} / {DuplicateProgress.Steps} {p.Phase} {Math.Floor(Percent(p)):0}%）";
             });
             var scan = await Task.Run(() => _library.FindDuplicates(folders, progress, cancel.Token));
             ApplyDuplicateScan(scan);
@@ -417,15 +428,72 @@ public partial class ShellViewModel
     private static double Percent(DuplicateProgress p) =>
         p.TotalBytes > 0 ? 100.0 * p.DoneBytes / p.TotalBytes : p.TotalFiles > 0 ? 100.0 * p.DoneFiles / p.TotalFiles : 0;
 
-    private void ShowDuplicateProgress(DuplicateProgress p)
+    /// <summary>今の手順を始めた時刻と、そのときの量（残り時間の見込みに使う）。</summary>
+    private (int Step, DateTime At, double Done)? _duplicateStepStart;
+
+    /// <summary>
+    /// 進み具合を出す（2026-11-10 ユーザー指摘「進捗率が分からないの不便」）。
+    /// 手順の番号（1 / 3 …）と、その手順の割合を数字で出し、読む手順では残り時間の見込みも出す。数える手順は全体の数が分からないので数だけ。
+    /// </summary>
+    private void ShowDuplicateProgress(DuplicateProgress p) => ShowDuplicateProgress(p, DateTime.UtcNow);
+
+    public void ShowDuplicateProgress(DuplicateProgress p, DateTime now)
     {
-        IsDuplicateProgressIndeterminate = p.TotalFiles == 0;
-        DuplicateProgressPercent = Percent(p);
-        DuplicateProgressText = p.TotalFiles == 0
-            ? $"{p.Phase}…"
-            : $"{p.Phase}  {p.DoneFiles:N0} / {p.TotalFiles:N0} 件" + (p.TotalBytes > 0 ? $"  ・  {MoveExecutor.FormatBytes(p.DoneBytes)} / {MoveExecutor.FormatBytes(p.TotalBytes)}" : "");
+        var step = p.Step > 0 ? $"手順 {p.Step} / {DuplicateProgress.Steps}　" : "";
+        if (p.TotalFiles == 0)
+        {
+            IsDuplicateProgressIndeterminate = true;
+            DuplicateProgressPercent = 0;
+            DuplicateProgressText = $"{step}{p.Phase}";
+            DuplicateProgressDetail = p.DoneFiles > 0 ? $"{p.DoneFiles:N0} 件見つけました（数え終わるまで割合は出せません）" : "";
+            DuplicateProgressCurrent = p.Current;
+            return;
+        }
+        var percent = Percent(p);
+        IsDuplicateProgressIndeterminate = false;
+        DuplicateProgressPercent = percent;
+        DuplicateProgressText = $"{step}{p.Phase}　{Math.Floor(percent):0}%";
+        var parts = new List<string> { $"{p.DoneFiles:N0} / {p.TotalFiles:N0} 件" };
+        if (p.TotalBytes > 0)
+            parts.Add($"{MoveExecutor.FormatBytes(p.DoneBytes)} / {MoveExecutor.FormatBytes(p.TotalBytes)}");
+        if (RemainingText(p, percent, now) is { } remaining)
+            parts.Add(remaining);
+        DuplicateProgressDetail = string.Join("  ・  ", parts);
         DuplicateProgressCurrent = p.Current;
     }
+
+    /// <summary>画面書き出し用: 探している途中の画面（架空の進み具合。2 回出して残り時間まで出す）。</summary>
+    public void ShowFindingForSnapshot()
+    {
+        IsFindingDuplicates = true;
+        RaiseDuplicateState();
+        var t0 = new DateTime(2026, 11, 10, 12, 0, 0, DateTimeKind.Utc);
+        ShowDuplicateProgress(new DuplicateProgress("先頭と末尾を読む", 1_200, 4_800, 150L << 20, 600L << 20, @"E:\架空の写真\2024\IMG_0001.jpg", 2), t0);
+        ShowDuplicateProgress(new DuplicateProgress("先頭と末尾を読む", 2_400, 4_800, 300L << 20, 600L << 20, @"E:\架空の写真\2024\IMG_2400.jpg", 2), t0.AddMinutes(3));
+    }
+
+    /// <summary>残り時間の見込み（その手順を始めてから 3 秒たち、少しでも進んでから）。</summary>
+    private string? RemainingText(DuplicateProgress p, double percent, DateTime now)
+    {
+        if (_duplicateStepStart is not { } start || start.Step != p.Step)
+        {
+            _duplicateStepStart = (p.Step, now, percent);
+            return null;
+        }
+        var elapsed = now - start.At;
+        var progressed = percent - start.Done;
+        if (elapsed < TimeSpan.FromSeconds(3) || progressed <= 0)
+            return "残り時間を計っています";
+        var left = TimeSpan.FromSeconds(elapsed.TotalSeconds * (100 - percent) / progressed);
+        return "残り " + FormatRemaining(left);
+    }
+
+    public static string FormatRemaining(TimeSpan left) => left.TotalSeconds switch
+    {
+        < 60 => "1 分以内",
+        < 3600 => $"約 {Math.Ceiling(left.TotalMinutes):0} 分",
+        _ => $"約 {(int)left.TotalHours} 時間 {left.Minutes} 分",
+    };
 
     private void ApplyDuplicateScan(DuplicateScan scan)
     {
@@ -467,6 +535,7 @@ public partial class ShellViewModel
         OnPropertyChanged(nameof(CanNextDuplicatePage));
         OnPropertyChanged(nameof(DuplicateKindOptions));
         OnPropertyChanged(nameof(CanFindDuplicates));
+        OnPropertyChanged(nameof(CanChangeDuplicateFolders));
         RaiseDuplicateSelection();
     }
 

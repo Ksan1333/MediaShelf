@@ -586,6 +586,8 @@ public sealed partial class ShellViewModel : ObservableObject
     partial void OnSelectedNavChanged(NavItem value)
     {
         _tagJumpKey = null; // v0.69.1: 項目を切り替えたら、タグから来た一覧ではなくなる（タグを押したときは、このあとで付け直す）
+        if (_watchingStartup)
+            _movedDuringStartup = true; // 読み込み中に画面を変えた（前回のタブで上書きしない）
         HideHoverPreview();
         if (value is not { IsHome: true })
             ClearResumeTexts(); // v0.60.0: 続きからの位置はホームのカードだけに出す

@@ -288,6 +288,8 @@ public static class SnapshotScenario
                     if (shell.DuplicateGroups.SelectMany(g => g.Files).FirstOrDefault(f => f.FolderText.EndsWith("スマホの写し", StringComparison.Ordinal)) is { } copy)
                         shell.SelectDuplicateFolderCommand.Execute(copy);
                     shell.LoadDuplicateThumbnails();
+                    if (options.Preview)
+                        shell.ShowFindingForSnapshot(); // v1.12.0: -Preview は探している途中（手順・割合・残り時間）
                 }
                 if (shell.IsBackupPage)
                 {

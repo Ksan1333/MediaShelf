@@ -157,6 +157,42 @@ public sealed class ScreenTabTests : IDisposable
         Assert.Equal("架空", second.SearchText);
     }
 
+    /// <summary>
+    /// 起動してから読み込み終えるまでの間に自分で画面を変えたら、前回のタブには切り替えない（2026-11-10 ユーザー指摘「起動直後に違う画面に行ったりする」）。
+    /// 前回のタブは後ろに足す。何もしていなければ、これまでどおり前回のタブを開く。
+    /// </summary>
+    [Fact]
+    public void Restore_KeepsThePageTheUserChoseWhileLoading()
+    {
+        var path = _temp.Combine("data", "settings.json");
+        new ViewSettingsStore(path).Save(new ViewSettings(Tabs: [new ScreenTabState("すべて")], ActiveTab: 0));
+
+        var moved = Shell(new ViewSettingsStore(path));
+        moved.ShowHomeAtStartup();
+        moved.SelectedNav = Nav(moved, "重複"); // 読み込みの間に押した
+        moved.RestoreTabs();
+        Assert.Equal("重複", moved.SelectedNav.Label);
+        Assert.Equal(2, moved.ScreenTabs.Count);
+        Assert.Same(moved.ScreenTabs[0], moved.ActiveTab);
+        Assert.Equal("すべて", moved.ScreenTabs[1].Title);
+
+        // 押してからホームに戻した場合も、前回のタブへは切り替えない
+        new ViewSettingsStore(path).Save(new ViewSettings(Tabs: [new ScreenTabState("すべて")], ActiveTab: 0));
+        var back = Shell(new ViewSettingsStore(path));
+        back.ShowHomeAtStartup();
+        back.SelectedNav = Nav(back, "重複");
+        back.ShowHome();
+        back.RestoreTabs();
+        Assert.True(back.SelectedNav.IsHome);
+
+        new ViewSettingsStore(path).Save(new ViewSettings(Tabs: [new ScreenTabState("すべて")], ActiveTab: 0));
+        var still = Shell(new ViewSettingsStore(path));
+        still.ShowHomeAtStartup();
+        still.RestoreTabs();
+        Assert.Equal("すべて", still.SelectedNav.Label);
+        Assert.Single(still.ScreenTabs);
+    }
+
     [Fact]
     public void RestoringATabWhosePlaceIsGone_FallsBackToHome()
     {

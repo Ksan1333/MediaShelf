@@ -19,8 +19,11 @@ public sealed record DuplicateGroup(string Hash, long Size, IReadOnlyList<Duplic
 /// <summary>探した結果。Unreadable は読めなかったファイル、Cancelled は途中でやめた（それまでに読んだ分は覚えてある）。</summary>
 public sealed record DuplicateSearchResult(IReadOnlyList<DuplicateGroup> Groups, int Candidates, IReadOnlyList<string> Unreadable, bool Cancelled);
 
-/// <summary>進み具合。Phase は「大きさで絞る」「先頭と末尾を読む」「全体を読む」。</summary>
-public sealed record DuplicateProgress(string Phase, int DoneFiles, int TotalFiles, long DoneBytes, long TotalBytes, string Current);
+/// <summary>進み具合。Step は手順の番号（1 ファイルを数える・2 先頭と末尾を読む・3 全体を読む）。Total が 0 の間は割合が分からない。</summary>
+public sealed record DuplicateProgress(string Phase, int DoneFiles, int TotalFiles, long DoneBytes, long TotalBytes, string Current, int Step = 0)
+{
+    public const int Steps = 3;
+}
 
 /// <summary>
 /// 中身がまったく同じファイルを探す（v1.12.0。2026-11-10 ユーザー希望「MediaShelf に重複ファイルがないか探して一覧に出す機能が欲しい」）。ファイルは読むだけで変えない。
@@ -64,7 +67,7 @@ public static class DuplicateFinder
             foreach (var candidate in needQuick)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                progress?.Report(new DuplicateProgress("先頭と末尾を読む", done, needQuick.Count, doneBytes, quickTotal, candidate.FullPath));
+                progress?.Report(new DuplicateProgress("先頭と末尾を読む", done, needQuick.Count, doneBytes, quickTotal, candidate.FullPath, 2));
                 if (TryQuickHash(candidate) is { } quick)
                 {
                     // 小さいファイルは全体を読んだので、全体のハッシュも決まる
@@ -91,9 +94,9 @@ public static class DuplicateFinder
             foreach (var candidate in needFull)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                progress?.Report(new DuplicateProgress("全体を読む", done, needFull.Count, doneBytes, fullTotal, candidate.FullPath));
+                progress?.Report(new DuplicateProgress("全体を読む", done, needFull.Count, doneBytes, fullTotal, candidate.FullPath, 3));
                 var before = doneBytes;
-                if (TryFullHash(candidate, read => progress?.Report(new DuplicateProgress("全体を読む", done, needFull.Count, before + read, fullTotal, candidate.FullPath)),
+                if (TryFullHash(candidate, read => progress?.Report(new DuplicateProgress("全体を読む", done, needFull.Count, before + read, fullTotal, candidate.FullPath, 3)),
                         cancellationToken) is { } full)
                     Remember(hashes[candidate.Key] with { Full = full });
                 else

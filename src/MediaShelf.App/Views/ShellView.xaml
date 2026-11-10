@@ -907,6 +907,7 @@
 
                 <Grid>
                 <ListBox ItemsSource="{Binding NavView}" Visibility="{Binding IsNavVisible, Converter={StaticResource BoolToVisibility}}" SelectedItem="{Binding SidebarNav}"
+                         views:SelectOnPress.IsEnabled="True"
                          BorderThickness="0" Background="Transparent"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                     <!-- v0.71.0: 右クリックで「新しいタブで開く」（右クリックでは選ばない）、中クリックでも新しいタブに開く -->
@@ -1112,7 +1113,7 @@
             <Border x:Name="ScreenTabStrip" SizeChanged="OnTabStripSizeChanged" DockPanel.Dock="Top" Background="{StaticResource TopBarBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1"
                     Padding="12,6">
                 <DockPanel LastChildFill="False">
-                    <ListBox x:Name="ScreenTabBox" DockPanel.Dock="Left" ItemsSource="{Binding ScreenTabs}" SelectedItem="{Binding ActiveTab}"
+                    <ListBox x:Name="ScreenTabBox" DockPanel.Dock="Left" ItemsSource="{Binding ScreenTabs}" SelectedItem="{Binding ActiveTab}" views:SelectOnPress.IsEnabled="True"
                              Background="Transparent" BorderThickness="0" Padding="0" ItemContainerStyle="{StaticResource ScreenTabItem}"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled"
                              AutomationProperties.Name="画面のタブ">
@@ -1164,7 +1165,7 @@
                                Visibility="{Binding IsGalleryPage, Converter={StaticResource BoolToVisibility}}" />
                 </StackPanel>
                 <!-- v0.66.0: 画面の中のタブ（受信箱: 新しく入った作品／要確認）。件数つき -->
-                <ListBox x:Name="PageTabBox" Margin="0,10,0,0" ItemsSource="{Binding PageTabs}" SelectedItem="{Binding SelectedPageTab}"
+                <ListBox x:Name="PageTabBox" Margin="0,10,0,0" ItemsSource="{Binding PageTabs}" SelectedItem="{Binding SelectedPageTab}" views:SelectOnPress.IsEnabled="True"
                          Visibility="{Binding HasPageTabs, Converter={StaticResource BoolToVisibility}}"
                          Background="Transparent" BorderThickness="0" Padding="0" ItemContainerStyle="{StaticResource UnderlineTab}"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="画面の中のタブ">
@@ -2400,7 +2401,7 @@
                                 <TextBlock x:Name="DuplicateTitleText" FontSize="18" FontWeight="SemiBold" Text="{Binding DuplicateTitle}" TextWrapping="Wrap" />
                                 <TextBlock Margin="0,3,0,0" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding DuplicateDetail}" TextWrapping="Wrap" />
                                 <!-- 探すフォルダー（2026-11-10 ユーザー希望「任意のフォルダだけを選んで探す」） -->
-                                <WrapPanel x:Name="DuplicateFolderList" Margin="0,10,0,0" Orientation="Horizontal">
+                                <WrapPanel x:Name="DuplicateFolderList" Margin="0,10,0,0" Orientation="Horizontal" IsEnabled="{Binding CanChangeDuplicateFolders}">
                                     <ItemsControl ItemsSource="{Binding DuplicateFolders}" Focusable="False">
                                         <ItemsControl.ItemsPanel>
                                             <ItemsPanelTemplate>
@@ -2431,7 +2432,8 @@
                     <Border Margin="0,12,0,0" CornerRadius="16" Padding="16,12" Background="{StaticResource Surface2Brush}" BorderBrush="{StaticResource AccentBrush}" BorderThickness="1"
                             Visibility="{Binding IsFindingDuplicates, Converter={StaticResource BoolToVisibility}}">
                         <StackPanel>
-                            <TextBlock FontSize="13" Text="{Binding DuplicateProgressText}" />
+                            <TextBlock x:Name="DuplicateProgressHeading" FontSize="15" FontWeight="SemiBold" Text="{Binding DuplicateProgressText}" />
+                            <TextBlock Margin="0,3,0,0" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding DuplicateProgressDetail}" />
                             <ProgressBar Margin="0,10,0,8" Style="{StaticResource ThinProgressBar}" Value="{Binding DuplicateProgressPercent, Mode=OneWay}"
                                          IsIndeterminate="{Binding IsDuplicateProgressIndeterminate, Mode=OneWay}" />
                             <TextBlock FontSize="12" Foreground="{StaticResource MutedBrush}" Text="{Binding DuplicateProgressCurrent}" TextTrimming="CharacterEllipsis" />

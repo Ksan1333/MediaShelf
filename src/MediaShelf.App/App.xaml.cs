@@ -57,7 +57,7 @@ public partial class App : Application
         MainWindow.Show();
         // 起動したらホームを出す（v0.57.0）。読み込む前に切り替え、重い「すべて」の一覧を作らない（v0.58.0）
         if (!sample)
-            shell.ShowHome();
+            shell.ShowHomeAtStartup(); // v1.12.0: 読み込み中に画面を変えたら、前回のタブで上書きしない
         await shell.ReloadAsync();
         if (!sample)
             shell.RestoreTabs(); // v0.71.0: 前回のタブ（読み込んでから開く。なければホームのまま）

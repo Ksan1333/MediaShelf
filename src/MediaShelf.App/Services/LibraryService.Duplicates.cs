@@ -88,7 +88,7 @@ public sealed partial class LibraryService
                     }
                     if (clock.ElapsedMilliseconds > 200)
                     {
-                        progress?.Report(new DuplicateProgress("ファイルを数える", found.Count, 0, 0, 0, directory.FullName));
+                        progress?.Report(new DuplicateProgress("ファイルを数える", found.Count, 0, 0, 0, directory.FullName, 1));
                         clock.Restart();
                     }
                 }

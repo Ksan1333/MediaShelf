@@ -69,6 +69,19 @@ public sealed partial class ShellViewModel
 
     private int _savedActiveTab;
 
+    /// <summary>起動してホームを出してから、前回のタブを開き直すまでの間か（この間に画面を変えたら _movedDuringStartup）。</summary>
+    private bool _watchingStartup;
+
+    private bool _movedDuringStartup;
+
+    /// <summary>起動したときのホーム（App から呼ぶ）。このあと RestoreTabs までに画面を変えたら、前回のタブには切り替えない。</summary>
+    public void ShowHomeAtStartup()
+    {
+        ShowHome();
+        _watchingStartup = true;
+        _movedDuringStartup = false;
+    }
+
     /// <summary>タブを切り替えている間（検索の文字を戻しても一覧を作り直さない）。</summary>
     private bool _switchingTab;
 
@@ -101,9 +114,26 @@ public sealed partial class ShellViewModel
     /// </summary>
     public void RestoreTabs()
     {
+        var moved = _watchingStartup && (_movedDuringStartup || ScreenTabs.Count != 1 || !SelectedNav.IsHome
+            || !string.IsNullOrEmpty(SearchText) || IsViewerOpen || Player is not null);
+        _watchingStartup = false;
         if (_savedTabs is not { } saved)
             return;
         _savedTabs = null;
+        if (moved)
+        {
+            // 読み込みの間に自分で画面を変えていたら、そこに居続ける（2026-11-10 ユーザー指摘「起動直後に違う画面に行ったりする」）。
+            // 前回のタブは後ろに足すだけで、切り替えない
+            foreach (var state in saved)
+            {
+                var tab = ScreenTab.FromState(state);
+                ScreenTabs.Add(tab);
+                DescribeTab(tab, FindNav(tab.NavLabel));
+            }
+            RefreshTabClose();
+            SaveSettings();
+            return;
+        }
         ScreenTabs.Clear();
         foreach (var state in saved)
             ScreenTabs.Add(ScreenTab.FromState(state));
