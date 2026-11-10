@@ -366,6 +366,24 @@ public static class SnapshotScenario
             if (shell.Contents is { } menu)
                 foreach (var gallery in menu.AllNodes.Where(n => n.IsGallery).ToList())
                     Wait(menu.LoadThumbnailsCommand.ExecuteAsync(gallery));
+            if (options.Dialog == "tile-color-menu")
+            {
+                // アイコンの色のメニューの項目だけを描く（ContextMenu は画面画像に写らず、ほかの要素の中にも置けないため。
+                // メニューと同じ項目の書式で、動画の行の色を縦に並べる）
+                var view = new ShellView { DataContext = shell };
+                var colorMenu = (System.Windows.Controls.ContextMenu)view.FindResource("TileColorMenu");
+                var items = new System.Windows.Controls.StackPanel { Width = 260, HorizontalAlignment = System.Windows.HorizontalAlignment.Left };
+                foreach (var choice in shell.MediaRows.First(r => r.Name == "動画").ColorChoices)
+                    items.Children.Add(new System.Windows.Controls.MenuItem { DataContext = choice, Style = colorMenu.ItemContainerStyle });
+                var host = new System.Windows.Controls.Border
+                {
+                    Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x1C, 0x1C, 0x1E)),
+                    Child = items,
+                };
+                host.Resources.MergedDictionaries.Add(view.Resources);
+                SnapshotRenderer.RenderToPng(host, options.Width, options.Height, options.Scale, options.OutputPath);
+                return;
+            }
             SnapshotRenderer.RenderToPng(new ShellView { DataContext = shell }, options.Width, options.Height, options.Scale, options.OutputPath);
             // 映像の部分は画面画像に写らない（mpv が別のウィンドウに描く）ので、mpv が書き出したコマを隣に保存する（§7.3）
             if (shell.Player is { IsVideo: true } video)

@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2026-11-10 色のメニューの見本・ガイドの整理 - MediaShelf 開発ログ</title>
+<link rel="stylesheet" href="devlog.css">
+</head>
+<body>
+<main>
+  <nav class="crumbs"><a href="index.html">開発ログ一覧</a></nav>
+  <h1>色のメニューの見本・ガイドの整理</h1>
+  <p class="meta">2026-11-10 ・ 未リリース（Unreleased）</p>
+
+  <section>
+    <h2>目的</h2>
+    <p>ユーザーの指摘と希望: 「アイコンの色ですが、灰色以外色が描画されてない。ガイドを今一度整理してほしい」</p>
+  </section>
+
+  <section>
+    <h2>画面画像</h2>
+    <p>画像はすべて架空のサンプル。メニューは画面画像に写らないので、メニューと同じ項目の書式で縦に並べて描いた（<code>--dialog tile-color-menu</code>）。</p>
+    <figure><img src="img/2026-11-10-tile-color-menu-before.png" alt="修正前の色のメニュー"><figcaption>修正前: 見本が「灰」にしか出ない。</figcaption></figure>
+    <figure><img src="img/2026-11-10-tile-color-menu-after.png" alt="修正後の色のメニュー"><figcaption>修正後: どの色にも見本が出る（「既定の色」は今の色＝動画の赤）。</figcaption></figure>
+    <figure><img src="img/2026-11-10-guide-start.png" alt="ガイドのはじめに"><figcaption>ガイドの「はじめに」: 左の一覧の表と始め方。</figcaption></figure>
+    <figure><img src="img/2026-11-10-guide-backup-duplicates.png" alt="ガイドのバックアップと重複"><figcaption>新しい章「バックアップと重複」: どちらも手順の図に。</figcaption></figure>
+  </section>
+
+  <section>
+    <h2>問題の判断</h2>
+    <ul>
+      <li>色のメニューは、項目の書式（Style）の Icon に見本の部品を 1 つだけ書いていた。WPF の部品は 1 か所にしか置けないので、項目ごとに付け替わり、最後の「灰」にだけ残っていた。タイルの色を選ぶこと自体は効いていた。</li>
+      <li>ガイドは「保管とバックアップ」の章が長い文 1 つになっていて、重複は「ホームのタブ」と古いままだった。左の一覧を変えた（ツール・左下）ことも書いていなかった。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>どう直したか</h2>
+    <ul>
+      <li><strong>色のメニュー</strong>: 見本と色の名前を項目の見出しの型（HeaderTemplate）にして、項目ごとに作るようにした。</li>
+      <li><strong>ガイド</strong>（7 章）: はじめに（左の一覧の表・始め方）／フォルダーと名前／作品のまとめ方とグループ／開く（タグの付け方を一言）／新着の整理／保管／バックアップと重複（手順の図 2 つ）。はじめにの種類の流れと「すべて」の見本は、左の一覧の表に置き換えた。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>確認方法</h2>
+    <ul>
+      <li>テスト（全件で失敗 0）: 色のメニューを描き、12 色それぞれの見本の色が行に描かれていること（直す前の描き方では灰以外で失敗する）。ガイドの章の並び、はじめにに「ツール」と「左下の「設定」→「メディア」」、バックアップと重複に「重複を探す」、「〜のタブで」重複を探す古い説明がないこと。</li>
+      <li>上の画像を描いて目で確かめた。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>状況</h2>
+    <p>完了（未リリース）。</p>
+  </section>
+
+  <section>
+    <h2>確認してほしいこと</h2>
+    <ul>
+      <li>ガイドの章立て・言葉で、まだ分かりにくいところ。</li>
+    </ul>
+  </section>
+</main>
+</body>
+</html>

@@ -368,14 +368,14 @@ public sealed class HomeTests : IDisposable
     });
 
 
-    /// <summary>v0.74.0（2026-11-05 ユーザー希望「ガイドがまだ煩雑」「初期設定の手伝いは消して」）: 8 章・1 章に図 1〜2 つ＋一言（v0.76.0 で 7 章）。</summary>
+    /// <summary>v0.74.0（2026-11-05 ユーザー希望「ガイドがまだ煩雑」「初期設定の手伝いは消して」）: 8 章・1 章に図 1〜2 つ＋一言（v0.76.0 で 7 章。v1.12.0 で保管とバックアップと重複を分けて 7 章）。</summary>
     [Fact]
     public void Guide_IsShort_AndCoversEachPage()
     {
         var chapters = GuideDocument.Load(null);
         var titles = chapters.Select(c => c.Title).ToList();
 
-        Assert.Equal(["はじめに", "フォルダーと名前", "作品のまとめ方とグループ", "開く", "新着の整理", "保管とバックアップ"], titles);
+        Assert.Equal(["はじめに", "フォルダーと名前", "作品のまとめ方とグループ", "開く", "新着の整理", "保管", "バックアップと重複"], titles);
         Assert.DoesNotContain(chapters.SelectMany(c => c.Blocks), b => b.Text.Contains("初期設定", StringComparison.Ordinal));
         Assert.DoesNotContain(chapters.SelectMany(c => c.Blocks), b => b.Text.Contains("一括命名", StringComparison.Ordinal)
             || b.Text.Contains("サイドバーの項目", StringComparison.Ordinal) || b.Text.Contains("見出しを畳んで", StringComparison.Ordinal));
@@ -391,6 +391,11 @@ public sealed class HomeTests : IDisposable
         Assert.Contains("いちばん上のフォルダー", Text("作品のまとめ方とグループ"));
         Assert.Contains("ファンサイト（投稿ごと）", Text("作品のまとめ方とグループ"));
         Assert.Contains("要確認", Text("新着の整理"));
+        // v1.12.0（2026-11-10 ユーザー希望「ガイドを今一度整理してほしい」）: 左の一覧の並び（ツール・左下）と、重複の探し方
+        Assert.Contains("ツール", Text("はじめに"));
+        Assert.Contains("左下の「設定」→「メディア」", Text("はじめに"));
+        Assert.Contains("重複を探す", Text("バックアップと重複"));
+        Assert.DoesNotContain(chapters.SelectMany(c => c.Blocks), b => b.Text.Contains("のタブで", StringComparison.Ordinal) && b.Text.Contains("重複", StringComparison.Ordinal));
     }
 
     private sealed class NullOpener : IFileOpener

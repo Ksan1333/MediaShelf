@@ -353,14 +353,20 @@
                          ItemsSource="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource Self}}">
                 <ContextMenu.ItemContainerStyle>
                     <Style TargetType="MenuItem" BasedOn="{StaticResource DarkMenuItem}">
-                        <Setter Property="Header" Value="{Binding Text}" />
-                        <Setter Property="CommandParameter" Value="{Binding}" />
-                        <Setter Property="Command" Value="{Binding Data.SetTileColorCommand, Source={StaticResource Shell}}" />
-                        <Setter Property="Icon">
+                        <!-- 色の見本は項目ごとに作る（Icon の Setter に Border を置くと 1 つを使い回し、最後の「灰」にしか出なかった。2026-11-10 ユーザー指摘） -->
+                        <Setter Property="Header" Value="{Binding}" />
+                        <Setter Property="HeaderTemplate">
                             <Setter.Value>
-                                <Border Width="16" Height="16" CornerRadius="5" Background="{Binding SwatchHex}" />
+                                <DataTemplate DataType="{x:Type vm:TileColorChoice}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Border Width="16" Height="16" CornerRadius="5" VerticalAlignment="Center" Background="{Binding SwatchHex}" />
+                                        <TextBlock Margin="10,0,0,0" VerticalAlignment="Center" Text="{Binding Text}" />
+                                    </StackPanel>
+                                </DataTemplate>
                             </Setter.Value>
                         </Setter>
+                        <Setter Property="CommandParameter" Value="{Binding}" />
+                        <Setter Property="Command" Value="{Binding Data.SetTileColorCommand, Source={StaticResource Shell}}" />
                     </Style>
                 </ContextMenu.ItemContainerStyle>
             </ContextMenu>
