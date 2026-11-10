@@ -91,7 +91,7 @@ Rust や Node.js を入れずに試すなら、GitHub の Actions で作った�
 - **Actions から**: 「Windows インストーラー」の実行の Artifacts にある `Kiln-windows-exe` を展開した `kiln.exe` を、好きな場所に置いて実行する
 - **自分でビルド**: 下の前提ソフトを入れたうえで `npm install` → `npm run build:exe`。`target\release\kiln.exe` ができる（初回は 10 分ほど）
 
-exe は1ファイルで動く（画面も中に入っている）。設定と記録はアプリのデータフォルダ（`%USERPROFILE%\.ksanhub\Kiln`。自作アプリのデータをまとめる場所）に、画像は作業フォルダ（既定は同じ場所）に置く。前の場所（`%APPDATA%\com.ksan1333.kiln`）にデータがあれば、初めて開いたときにフォルダーごと移し、記録にある画像の場所も付け替える（使用中で移せなければ前の場所のまま使い、次に開いたときにまた試す）。
+exe は1ファイルで動く（画面も中に入っている）。設定と記録はアプリのデータフォルダ（`%USERPROFILE%\.ksanhub\Kiln`。自作アプリのデータをまとめる場所）に、画像は作業フォルダ（既定は同じ場所）に置く。前の場所（`%APPDATA%\com.ksan1333.kiln`）にデータがあれば、初めて開いたときにフォルダーごと移し、記録にある画像の場所も付け替える（使用中で移せなければ前の場所のまま使い、次に開いたときにまた試す）。表示用データ（WebView2）も `.ksanhub\Kiln\webview` に置き、前の `%LOCALAPPDATA%\com.ksan1333.kiln\EBWebView` にあれば同じように移す。
 
 ## 動かし方（Windows）
 

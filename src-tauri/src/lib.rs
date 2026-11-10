@@ -1,6 +1,7 @@
 //! Kiln のアプリ本体。画面（React）から呼ばれるコマンドを定義する。
 //! 処理の中身は `kiln-core` にあり、ここでは受け渡しと実行の管理だけを行う。
 
+mod webview_data;
 mod comfyproc;
 mod disk;
 mod doctor;
@@ -1286,6 +1287,8 @@ pub fn run() {
                     }
                 });
             }
+            // 画面は表示用データ（WebView2）の場所を %USERPROFILE%\.ksanhub\Kiln\webview にして作る
+            webview_data::create_windows(app, "Kiln")?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
