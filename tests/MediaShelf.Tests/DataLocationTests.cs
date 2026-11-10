@@ -80,6 +80,44 @@ public sealed class DataLocationTests : IDisposable
     }
 
     [Fact]
+    public void PreviousDataDirectory_IsMovedOnce_WithEverythingInIt()
+    {
+        var previous = _temp.Combine("MediaShelfData");
+        var data = _temp.Combine("home", ".ksanhub", "MediaShelf");
+        var works = CreateLegacyLibrary(previous);
+        Directory.CreateDirectory(Path.Combine(previous, "thumbs"));
+        File.WriteAllText(Path.Combine(previous, "thumbs", "a.jpg"), "thumb");
+
+        Assert.Equal((data, true), AppComposition.ResolveDataDirectory(previous, data));
+
+        Assert.False(Directory.Exists(previous));
+        Assert.True(File.Exists(Path.Combine(data, "thumbs", "a.jpg")));
+        var moved = new CatalogDatabase(Path.Combine(data, "library.db"));
+        moved.Migrate();
+        Assert.Equal(works, new CatalogStore(moved).ListWorks().Count);
+        // 2 回目は何もしない
+        Assert.Equal((data, false), AppComposition.ResolveDataDirectory(previous, data));
+    }
+
+    [Fact]
+    public void PreviousDataDirectory_IsKept_WhileInUse()
+    {
+        var previous = _temp.Combine("MediaShelfData");
+        Directory.CreateDirectory(previous);
+        using (new FileStream(Path.Combine(previous, "library.db"), FileMode.Create, FileAccess.ReadWrite, FileShare.None))
+        {
+            Assert.Equal((previous, false), AppComposition.ResolveDataDirectory(previous, _temp.Combine("home", ".ksanhub", "MediaShelf")));
+        }
+    }
+
+    [Fact]
+    public void NewInstall_UsesTheNewPlace()
+    {
+        var data = _temp.Combine("home", ".ksanhub", "MediaShelf");
+        Assert.Equal((data, false), AppComposition.ResolveDataDirectory(_temp.Combine("none"), data));
+    }
+
+    [Fact]
     public void DataDirectory_IsNotTheInstallFolder()
     {
         // Velopack は %LOCALAPPDATA%\{packId}（MediaShelf）にインストールし、入れ直しで中身を消す

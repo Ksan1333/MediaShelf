@@ -9,14 +9,39 @@ using MediaShelf.Scanning;
 namespace MediaShelf.App.Services;
 
 /// <summary>
-/// サービスの組み立て。データ領域は %LOCALAPPDATA%\MediaShelfData。
+/// サービスの組み立て。データ領域は %USERPROFILE%\.ksanhub\MediaShelf（自作アプリのデータをまとめる場所）。
 /// v0.4.0 までは %LOCALAPPDATA%\MediaShelf に置いていたが、そこはインストーラー（Velopack）のインストール先と同じで、
-/// インストールのたびに消えていた（ADR 0003 の追記）。
+/// インストールのたびに消えていた（ADR 0003 の追記）。v0.5.0〜v1.11.0 は %LOCALAPPDATA%\MediaShelfData。
 /// </summary>
 public static class AppComposition
 {
     public static string DefaultDataDirectory =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".ksanhub", "MediaShelf");
+
+    /// <summary>v0.5.0〜v1.11.0 のデータ領域。</summary>
+    public static string PreviousDataDirectory =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MediaShelfData");
+
+    /// <summary>
+    /// 使うデータ領域。新しい場所がまだなく、前の場所（%LOCALAPPDATA%\MediaShelfData）にあれば、フォルダーごと移す
+    /// （同じドライブなので名前を変えるだけ。サムネイルなども含めてそのまま）。
+    /// 使用中などで移せなければ、今回は前の場所を使い、次に開いたときにまた試す。
+    /// </summary>
+    public static (string Directory, bool Moved) ResolveDataDirectory(string previousDirectory, string dataDirectory)
+    {
+        if (Directory.Exists(dataDirectory) || !Directory.Exists(previousDirectory))
+            return (dataDirectory, false);
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(dataDirectory))!);
+            Directory.Move(previousDirectory, dataDirectory);
+            return (dataDirectory, true);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return (previousDirectory, false);
+        }
+    }
 
     /// <summary>v0.4.0 までのデータ領域（インストール先と同じ場所）。</summary>
     public static string LegacyDataDirectory =>

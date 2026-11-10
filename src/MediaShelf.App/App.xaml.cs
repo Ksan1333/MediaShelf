@@ -35,13 +35,16 @@ public partial class App : Application
 
         // --sample: ガイドの「サンプルで試す」（v0.42.0）。一時領域の架空ライブラリと専用のデータ領域で開き、ふだんのデータには触れない
         var sample = e.Args.Contains(SampleLibrary.Argument);
-        var dataDirectory = sample ? SampleLibrary.Create(AppComposition.CreateLibrary) : AppComposition.DefaultDataDirectory;
+        var (dataDirectory, moved) = sample ? (SampleLibrary.Create(AppComposition.CreateLibrary), false)
+            : AppComposition.ResolveDataDirectory(AppComposition.PreviousDataDirectory, AppComposition.DefaultDataDirectory);
         var copied = !sample && AppComposition.CopyLegacyData(AppComposition.LegacyDataDirectory, dataDirectory);
         var library = AppComposition.CreateLibrary(dataDirectory);
         var shell = AppComposition.CreateShell(dataDirectory, library, AppComposition.CreateThumbnails(dataDirectory));
         shell.IsSample = sample;
         if (copied)
             shell.StatusText = "以前の場所のライブラリを引き継ぎました（サムネイルは作り直します）";
+        else if (moved)
+            shell.StatusText = "データの場所を %USERPROFILE%\\.ksanhub\\MediaShelf に移しました";
         MainWindow = new MainWindow { DataContext = shell };
         if (sample)
         {
