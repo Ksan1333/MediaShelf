@@ -40,6 +40,9 @@ public sealed record NavItem(string Section, string Label, string Glyph, Func<Wo
 
     public bool IsSettings => Label == "設定";
 
+    /// <summary>左の一覧ではなく、下の段に小さく出す項目（ガイド・設定。2026-11-10）。</summary>
+    public bool IsFooter => Label is "ガイド" or "設定";
+
     public bool IsTags => Label == "タグ";
 
     /// <summary>受信箱（§5.10）: 受信箱のフォルダーの、まだ確認していない作品。</summary>
@@ -115,25 +118,25 @@ public sealed partial class ShellViewModel : ObservableObject
         // 画面構成は §4。セクション分けはユーザー指定（2026-10-28）
         _nav =
         [
-            new("", "ホーム", "", null, TabLabel: "ホーム"), // v0.57.0: 続きから・最近追加・お気に入り・最近使った（ShellViewModel.Home.cs）
+            new("", "ホーム", "", null), // v0.57.0: 続きから・最近追加・お気に入り・最近使った（ShellViewModel.Home.cs）
             // v0.69.0（2026-11-05 ユーザー希望「サイドバーのフォルダをホームと同じセクションに」）: フォルダー画面はホームの下（見出しなし）
             new("", "フォルダー", "", _ => true, IsFolderBrowser: true),
             // v0.79.0（2026-11-06 ユーザー指定「[ホーム、フォルダ、受信箱、バックアップ] ライブラリ[すべて、メディア…] コレクション[タグ] アプリ[ガイド、設定]」）:
             // 仕分けの見出しと整理の画面（移動の計画・タグの規則）はなくした。受信箱とバックアップはホームの下（見出しなし）。要確認は受信箱の中のタブ（Host）
             new("", "新着の整理", "", w => w.IsInInbox, TabLabel: "新しく入った作品"),
             new("", "要確認", "", w => w.NeedsReview || w.Kind == MediaKind.Mixed || !IsInAnyMedia(w), Host: "新着の整理"),
-            // v1.12.0（2026-11-10 ユーザー指定「バックアップ画面と重複画面を消してホーム画面で操作できるようにして」）: バックアップと重複はホームの中のタブ（Host）
-            new("", "バックアップ", "", null, Host: "ホーム"),
-            // v1.12.0（2026-11-10 ユーザー希望「重複ファイルがないか探して一覧に出す機能が欲しい」）: バックアップの下
-            new("", "重複", "", null, Host: "ホーム"),
             // v1.8.0（2026-11-09 ユーザー指定「サイドバーのタグをホーム、フォルダ、受信箱、バックアップのセクションに」）: 見出し「コレクション」はなくした
             new("", "タグ", "", null),
             // v0.72.0（2026-11-05 ユーザー回答「隠したメディアは出さない」）: 隠したメディアだけに入る作品は出さない（ホームと同じ）。どのメディアにもない作品は出す（「その他」）
             new("ライブラリ", "すべて", "", w => IsInShownMedia(w) || !IsInAnyMedia(w)),
             // v0.54.0: ここにメディアの定義（画像・動画・ドキュメント・音声・ゲーム…）を DB の並びで入れる（LoadMedia。D1: アニメは無い）
             // v0.60.0: 「棚」はまだ使えないので、サイドバーから外した（できたら戻す。P1-4）
-            new("アプリ", "ガイド", "", null),
-            new("アプリ", "設定", "", null),
+            // 2026-11-10 ユーザー指定「やっぱりバックアップ・重複はサイドバーに出そう。サイドバーがごちゃついてるので直してほしい」:
+            // ホームのタブ（v1.12.0 の途中）をやめ、見出し「ツール」に。ガイドと設定は一覧の下の段（NavItem.IsFooter。見出し「アプリ」はなくした）
+            new("ツール", "バックアップ", "", null),
+            new("ツール", "重複", "", null),
+            new("", "ガイド", "", null),
+            new("", "設定", "", null),
         ];
         var nav = new ListCollectionView(_nav);
         nav.GroupDescriptions.Add(new PropertyGroupDescription(nameof(NavItem.Section)));

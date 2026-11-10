@@ -107,12 +107,12 @@ public sealed class BackupPageTests : IDisposable
         int Count(int left, int right, int top, int bottom, uint color) =>
             Enumerable.Range(top, bottom - top).Sum(y => Enumerable.Range(left, right - left).Count(x => (pixels[y * 1280 + x] & 0xFFFFFF) == color));
 
-        Assert.True(Count(282, 326, 167, 211, 0xFFD60A) > 500, "状態の札が黄色でない");
-        Assert.True(Count(1075, 1220, 171, 207, 0x0A84FF) > 2000, "すべてバックアップのボタンが描かれていない");
+        Assert.True(Count(282, 326, 124, 168, 0xFFD60A) > 500, "状態の札が黄色でない");
+        Assert.True(Count(1075, 1220, 128, 164, 0x0A84FF) > 2000, "すべてバックアップのボタンが描かれていない");
 
         int TextPixels(int top, int bottom) =>
             Enumerable.Range(top, bottom - top).Sum(y => Enumerable.Range(280, 240).Count(x => ((pixels[y * 1280 + x] >> 8) & 0xFF) > 0x70));
-        Assert.True(TextPixels(217, 231) > 150, "先頭のカードに最後の実行が描かれていない");
+        Assert.True(TextPixels(174, 188) > 150, "先頭のカードに最後の実行が描かれていない");
         Assert.True(TextPixels(MirrorRunLine, MirrorRunLine + 13) > 150, "完全バックアップの行に最後の実行が描かれていない");
         Assert.True(TextPixels(MirrorVerifyLine, MirrorVerifyLine + 13) > 150, "完全バックアップの行に中身の照合が描かれていない");
         var red = Enumerable.Range(ProblemTop, 20).Sum(y => Enumerable.Range(264, 960).Count(x => ((pixels[y * 1280 + x] >> 16) & 0xFF) > 0xB0 && ((pixels[y * 1280 + x] >> 8) & 0xFF) < 0x70));
@@ -123,9 +123,9 @@ public sealed class BackupPageTests : IDisposable
         Assert.True(lastDrawn < ProblemTop + 60, $"下の端が y={lastDrawn}（余計なものが描かれている）");
     }
 
-    private const int MirrorRunLine = 511; // v1.12.0: ホームのタブの段の分（43px）下がった
+    private const int MirrorRunLine = 468;
 
-    private const int MirrorVerifyLine = 529;
+    private const int MirrorVerifyLine = 486;
 
-    private const int ProblemTop = 671;
+    private const int ProblemTop = 628;
 }

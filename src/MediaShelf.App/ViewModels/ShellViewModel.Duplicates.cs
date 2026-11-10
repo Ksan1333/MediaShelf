@@ -140,6 +140,12 @@ public sealed class DuplicateGroupRow
 
     public ObservableCollection<DuplicateFileRow> Files { get; } = [];
 
+    /// <summary>
+    /// 組の見本（最初のファイル）。中身が同じなのでサムネイルは組に 1 つだけ出す
+    /// （2026-11-10 ユーザー指摘「重複ファイルは一つの要素で幅を取りすぎ」: ファイルごとのカードをやめ、1 行ずつにした）。
+    /// </summary>
+    public DuplicateFileRow? Cover => Files.Count == 0 ? null : Files[0];
+
     public string HeaderText =>
         $"{Files.Count:N0} 件 ・ 1 件 {MoveExecutor.FormatBytes(Set.Size)} ・ 1 件だけ残すと {MoveExecutor.FormatBytes(Set.Size * (Files.Count - 1))} 空く";
 
@@ -768,7 +774,7 @@ public partial class ShellViewModel
     {
         if (_thumbnails is null)
             return;
-        foreach (var file in DuplicateGroups.SelectMany(g => g.Files))
+        foreach (var file in DuplicateGroups.Select(g => g.Cover).OfType<DuplicateFileRow>())
             file.SetThumbnail(_thumbnails.LoadFile(file.File.FullPath, file.File.Stamp));
     }
 }

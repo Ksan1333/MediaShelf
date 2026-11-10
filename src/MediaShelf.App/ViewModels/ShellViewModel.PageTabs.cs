@@ -13,13 +13,32 @@ public sealed record PageTab(NavItem Nav, string Text);
 public partial class ShellViewModel
 {
     /// <summary>左の一覧で選ばれて見える項目。タブの画面のときは持ち主（受信箱・整理）。</summary>
-    public NavItem SidebarNav
+    public NavItem? SidebarNav
     {
-        get => HostOf(SelectedNav);
+        // 下の段（ガイド・設定）を開いているときは、左の一覧では何も選ばない（選んだままに見えないように）
+        get => SelectedNav is { IsFooter: true } ? null : HostOf(SelectedNav);
         set
         {
             // 一覧を作り直したとき（項目を隠したなど）に null が来ることがある。タブの中にいるときに持ち主を選び直しても、タブは変えない
             if (value is null || ReferenceEquals(value, HostOf(SelectedNav)))
+                return;
+            SelectedNav = value;
+        }
+    }
+
+    /// <summary>画面の題名に出す項目（タブの画面なら持ち主）。</summary>
+    public NavItem PageTitleNav => HostOf(SelectedNav);
+
+    /// <summary>左の一覧の下の段の項目（ガイド・設定。2026-11-10 ユーザー「サイドバーがごちゃついてるので直してほしい」）。</summary>
+    public IReadOnlyList<NavItem> FooterNavs => _nav.Where(n => n.IsFooter).ToList();
+
+    /// <summary>下の段で選ばれて見える項目（ガイド・設定を開いているときだけ）。</summary>
+    public NavItem? FooterNav
+    {
+        get => SelectedNav is { IsFooter: true } ? SelectedNav : null;
+        set
+        {
+            if (value is null || ReferenceEquals(value, SelectedNav))
                 return;
             SelectedNav = value;
         }
@@ -68,6 +87,8 @@ public partial class ShellViewModel
     private void RaisePageTabs()
     {
         OnPropertyChanged(nameof(SidebarNav));
+        OnPropertyChanged(nameof(FooterNav));
+        OnPropertyChanged(nameof(PageTitleNav));
         OnPropertyChanged(nameof(PageTabs));
         OnPropertyChanged(nameof(HasPageTabs));
         OnPropertyChanged(nameof(SelectedPageTab));

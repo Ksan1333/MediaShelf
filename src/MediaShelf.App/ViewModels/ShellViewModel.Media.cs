@@ -110,7 +110,7 @@ public partial class ShellViewModel
         var n => $"対象 {n} フォルダー",
     };
 
-    private bool IsNavShown(NavItem item) => !item.IsTab && IsNavReachable(item); // v0.66.0: タブの項目は左の一覧に出さない
+    private bool IsNavShown(NavItem item) => !item.IsTab && !item.IsFooter && IsNavReachable(item); // v0.66.0: タブの項目は左の一覧に出さない
 
     private void ReloadMedia()
     {

@@ -42,25 +42,30 @@ public sealed class HomeToolsTests : IDisposable
         return shell;
     }
 
-    /// <summary>左の一覧は「新着の整理」（前の「受信箱」）。バックアップと重複は左の一覧に出さず、ホームの中のタブにする。</summary>
+    /// <summary>
+    /// 左の一覧は「新着の整理」（前の「受信箱」）。バックアップと重複は見出し「ツール」の項目（2026-11-10 ホームのタブから戻した）。
+    /// ガイドと設定は左の一覧ではなく下の段に出し、開いているときは左の一覧で何も選ばない。
+    /// </summary>
     [Fact]
-    public void BackupAndDuplicates_AreTabsOfHome_AndTheInboxIsCalledOrganize()
+    public void BackupAndDuplicates_AreTools_AndGuideAndSettingsAreInTheFooter()
     {
         var shell = Shell();
-        var sidebar = shell.NavView.Cast<NavItem>().Select(n => n.Label).ToList();
-        Assert.Contains("新着の整理", sidebar);
-        Assert.DoesNotContain("受信箱", sidebar);
-        Assert.DoesNotContain("バックアップ", sidebar);
-        Assert.DoesNotContain("重複", sidebar);
+        var sidebar = shell.NavView.Cast<NavItem>().ToList();
+        Assert.Contains("新着の整理", sidebar.Select(n => n.Label));
+        Assert.DoesNotContain("受信箱", sidebar.Select(n => n.Label));
+        Assert.Equal(["バックアップ", "重複"], sidebar.Where(n => n.Section == "ツール").Select(n => n.Label));
+        Assert.DoesNotContain(sidebar, n => n.Label is "ガイド" or "設定");
+        Assert.Equal(["ガイド", "設定"], shell.FooterNavs.Select(n => n.Label));
 
         shell.ShowHome();
-        Assert.Equal(["ホーム", "バックアップ", "重複"], shell.PageTabs.Select(t => t.Text));
-        shell.SelectedPageTab = shell.PageTabs.Single(t => t.Text == "重複");
+        Assert.False(shell.HasPageTabs); // ホームにタブはない
+        shell.SidebarNav = sidebar.Single(n => n.Label == "重複");
         Assert.True(shell.IsDuplicatesPage);
-        Assert.True(shell.SidebarNav.IsHome); // 左の一覧ではホームが選ばれたまま
-        shell.SelectedPageTab = shell.PageTabs.Single(t => t.Text == "バックアップ");
-        Assert.True(shell.IsBackupPage);
-        Assert.True(shell.SidebarNav.IsHome);
+        Assert.Null(shell.FooterNav);
+        shell.FooterNav = shell.FooterNavs.Single(n => n.Label == "設定");
+        Assert.True(shell.SelectedNav.IsSettings);
+        Assert.Null(shell.SidebarNav); // 左の一覧では何も選ばない
+        Assert.Equal("設定", shell.PageTitleNav.Label);
     }
 
     /// <summary>前の版で「受信箱」を開いたまま閉じたタブは、「新着の整理」として開き直す。</summary>

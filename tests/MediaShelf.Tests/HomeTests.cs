@@ -158,8 +158,10 @@ public sealed class HomeTests : IDisposable
         // v1.12.0（2026-11-10 ユーザー指定）: 受信箱は「新着の整理」に名前を変え、バックアップと重複はホームの中のタブ
         Assert.Equal(["ホーム", "フォルダー", "新着の整理", "タグ"], shown.Where(n => n.Section == "").Select(n => n.Label));
         Assert.Equal("すべて", shown.First(n => n.Section == "ライブラリ").Label);
-        Assert.Equal(["ガイド", "設定"], shown.Where(n => n.Section == "アプリ").Select(n => n.Label));
-        Assert.Equal(["", "ライブラリ", "アプリ"], shown.Select(n => n.Section).Distinct());
+        // 2026-11-10 ユーザー指定「バックアップ・重複はサイドバーに出そう。サイドバーがごちゃついてるので直して」: 見出し「ツール」、ガイドと設定は下の段
+        Assert.Equal(["バックアップ", "重複"], shown.Where(n => n.Section == "ツール").Select(n => n.Label));
+        Assert.Equal(["ガイド", "設定"], shell.FooterNavs.Select(n => n.Label));
+        Assert.Equal(["", "ライブラリ", "ツール"], shown.Select(n => n.Section).Distinct());
         Assert.DoesNotContain(items, n => n.Section == "仕分け"); // v1.12.0: 前の「整理」の画面はなくしたまま
         Assert.DoesNotContain(items, n => n.Label == "一括命名");
         return Task.CompletedTask;
@@ -188,8 +190,8 @@ public sealed class HomeTests : IDisposable
 
         shell.SelectedNav = Nav("バックアップ");
         Assert.True(shell.IsBackupPage);
-        Assert.True(shell.HasPageTabs); // v1.12.0: バックアップはホームの中のタブ
-        Assert.Same(Nav("ホーム"), shell.SidebarNav);
+        Assert.False(shell.HasPageTabs); // 2026-11-10: バックアップは左の一覧の項目に戻した（ホームのタブはやめた）
+        Assert.Same(Nav("バックアップ"), shell.SidebarNav);
 
         shell.SidebarNav = Nav("すべて");
         Assert.False(shell.HasPageTabs);
