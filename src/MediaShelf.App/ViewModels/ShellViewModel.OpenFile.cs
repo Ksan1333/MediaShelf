@@ -66,7 +66,14 @@ public partial class ShellViewModel
                 OpenImages(row, ImagesOfPost(work));
                 return;
             }
+            // ファンサイトの形式で束ねた投稿は、左の一覧に同じフォルダーの投稿を並べる（選ぶとその投稿を開く。2026-11-11 ユーザー決定）
+            var posts = work.Unit == WorkUnit.Group ? PostsBeside(work) : null;
             await OpenAsync(row);
+            if (posts is { Count: > 1 } && Viewer is not null && ViewedRow()?.Work.Id == work.Id)
+            {
+                (_viewerList, _viewerListLabel) = (posts, "同じフォルダーの投稿");
+                UpdateViewerItems();
+            }
             return;
         }
         await OpenLooseAsync(full, name);
@@ -184,6 +191,17 @@ public partial class ShellViewModel
             .OrderBy(w => w.SourcePath, NaturalStringComparer.Instance)
             .Select(RowFor)
             .ToList();
+    }
+
+    /// <summary>束ねた投稿と同じフォルダーにある、アプリ内で開ける作品（名前の自然順）。</summary>
+    private List<WorkRow> PostsBeside(WorkSummary work)
+    {
+        var folder = Path.GetDirectoryName(work.SourcePath) ?? "";
+        return OpenableRows(_allWorks
+            .Where(w => w.RootId == work.RootId
+                && string.Equals(Path.GetDirectoryName(w.SourcePath) ?? "", folder, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(w => w.SourcePath, NaturalStringComparer.Instance)
+            .Select(RowFor));
     }
 
     /// <summary>フォルダーの中の画像と、動画・音声（下のフォルダーも。浅い階層から自然順）。</summary>

@@ -61,7 +61,7 @@ public sealed partial class ShellViewModel
     public partial WorkRow? ViewerCurrent { get; set; }
 
     /// <summary>v0.60.0: どの一覧から開いたかを見出しに出す（「すべて」の作品（16） など）。</summary>
-    public string ViewerItemsText => _viewerList is not null ? $"同じ投稿の画像（{ViewerItems.Count:N0}）" : $"「{SelectedNav?.Label ?? "一覧"}」の作品（{ViewerItems.Count:N0}）";
+    public string ViewerItemsText => _viewerList is not null ? $"{_viewerListLabel}（{ViewerItems.Count:N0}）" : $"「{SelectedNav?.Label ?? "一覧"}」の作品（{ViewerItems.Count:N0}）";
 
     /// <summary>v0.60.0: サイドバーの一覧を種類（画像・動画・ドキュメント…）の見出しで分けて出す。並びは一覧と同じ（種類の中で）。</summary>
     [ObservableProperty]
@@ -244,10 +244,13 @@ public sealed partial class ShellViewModel
             return;
         }
         BeginViewedSwap();
+        // 左の一覧を絞っている（同じフォルダーの投稿）とき、その中の作品へ移るなら絞ったまま
+        var (list, label) = KeptViewerList(row);
         // 次の巻は読み込めてから切り替える（一覧に戻らない）
         if (IsVideoOpen)
             StopPlayer();
         DisposeViewer();
+        (_viewerList, _viewerListLabel) = (list, label);
         var start = Math.Clamp(progress?.Page ?? 0, 0, source.Pages.Count - 1);
         var viewer = new ViewerViewModel(row.Title, source, isBook: true, _readerOptions, start);
         viewer.PageChanged += page => SaveProgress(work, page);
@@ -279,10 +282,11 @@ public sealed partial class ShellViewModel
         ++_viewerOpen;
         _viewerLoadingId = null;
         BeginViewedSwap();
+        var kept = images is null ? KeptViewerList(row) : (null, ""); // 同じフォルダーの投稿の中で移るなら、左の一覧は絞ったまま
         if (IsVideoOpen)
             StopPlayer();
         DisposeViewer();
-        var rows = (images ?? ShownWorks).Where(r => IsImageFile(r.Work) && ImagePathOf(r) is not null && !_leaving.Contains(r.Work.Id)).ToList();
+        var rows = (images ?? kept.List ?? ShownWorks).Where(r => IsImageFile(r.Work) && ImagePathOf(r) is not null && !_leaving.Contains(r.Work.Id)).ToList();
         var index = rows.IndexOf(row);
         if (index < 0)
         {
@@ -304,7 +308,7 @@ public sealed partial class ShellViewModel
         };
         Attach(viewer);
         _viewerImages = rows;
-        _viewerList = images is null ? null : rows;
+        (_viewerList, _viewerListLabel) = images is null ? kept : (rows, "同じ投稿の画像");
         Viewer = viewer;
         SetViewerCurrent(row);
         EndViewedSwap();
@@ -315,8 +319,15 @@ public sealed partial class ShellViewModel
     private string? ImagePathOf(WorkRow row) =>
         IsLoose(row.Work) ? row.Work.SourcePath : RootPathOf(row) is { } root ? Path.Combine(root, row.Work.SourcePath) : null;
 
-    /// <summary>左の一覧に出す作品をこれだけにする（同じ投稿の画像を開いたとき）。null なら表示中の一覧。</summary>
+    /// <summary>左の一覧に出す作品をこれだけにする（同じ投稿の画像・同じフォルダーの投稿を開いたとき）。null なら表示中の一覧。</summary>
     private IReadOnlyList<WorkRow>? _viewerList;
+
+    /// <summary>絞った左の一覧の見出し（「同じ投稿の画像」など）。</summary>
+    private string _viewerListLabel = "";
+
+    /// <summary>row へ移るときに残す、絞った左の一覧（row がその中になければ残さない）。</summary>
+    private (IReadOnlyList<WorkRow>? List, string Label) KeptViewerList(WorkRow row) =>
+        _viewerList is { } list && list.Any(r => r.Work.Id == row.Work.Id) ? (list, _viewerListLabel) : (null, "");
 
     private void Attach(ViewerViewModel viewer)
     {
@@ -380,7 +391,7 @@ public sealed partial class ShellViewModel
     {
         if (_viewerWork is not { } current)
             return;
-        var books = ViewableRows().Where(r => r.Work.Kind == current.Work.Kind && CanOpenInApp(r.Work)).ToList();
+        var books = (_viewerList ?? ViewableRows()).Where(r => r.Work.Kind == current.Work.Kind && CanOpenInApp(r.Work)).ToList();
         var at = books.FindIndex(r => r.Work.Id == current.Work.Id);
         var index = at + delta;
         if (at < 0 || index < 0 || index >= books.Count)

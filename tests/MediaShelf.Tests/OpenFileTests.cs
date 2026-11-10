@@ -2,6 +2,7 @@ using System.IO;
 using MediaShelf.App.Diagnostics;
 using MediaShelf.App.Services;
 using MediaShelf.App.ViewModels;
+using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Model;
 using MediaShelf.Core.Platform;
 using MediaShelf.Data;
@@ -198,6 +199,48 @@ public sealed class OpenFileTests : IDisposable
         Assert.Equal(["20261109-架空の投稿_1", "20261109-架空の投稿_2"], shell.ViewerItems.Select(r => Path.GetFileNameWithoutExtension(r.Work.SourcePath)));
         Assert.Equal(work.Id, shell.ViewerCurrent?.Work.Id);
         Assert.True(shell.HasActionWork); // ライブラリの作品なので、下の帯の操作はできる
+    }
+
+    [Fact]
+    public async Task OpenFile_FanPostsFolder_ListsThePostsInTheSidebar()
+    {
+        var (library, shell, root) = DemoShell();
+        var image = library.ListWorks().First(w => w.Unit == WorkUnit.File && FileClassifier.Classify(w.SourcePath) == FileCategory.Image);
+        var ext = Path.GetExtension(image.SourcePath);
+        var folder = Path.Combine(root, "80_fan", "架空の作者");
+        Directory.CreateDirectory(folder);
+        foreach (var name in new[] { "20261108-前の投稿_1", "20261108-前の投稿_2", "20261109-架空の投稿_1", "20261109-架空の投稿_2", "20261109-架空の投稿_3", "20261110-次の投稿_1" })
+            File.Copy(Path.Combine(root, image.SourcePath), Path.Combine(folder, name + ext));
+        var status = library.GetRoots().Single();
+        library.SetFolderSetting(new FolderSetting(status.Root.Id, "80_fan", null, null, FormatId: FolderFormats.FanPostsId));
+        library.ScanRoot(library.GetRoots().Single());
+        shell.Reload();
+        shell.ShowHome();
+
+        // 投稿は束（1 投稿 1 作品）。Hiroi から 2 枚目を開くと、その投稿を番号順に見られ、左の一覧には同じフォルダーの投稿が並ぶ
+        var opened = Path.Combine(folder, "20261109-架空の投稿_2" + ext);
+        await shell.OpenFileAsync(opened);
+        var viewer = Assert.IsType<ViewerViewModel>(shell.Viewer);
+        Assert.Equal(3, viewer.PageCount);
+        Assert.Equal(WorkUnit.Group, shell.ViewerCurrent?.Work.Unit);
+        Assert.Equal(["20261108-前の投稿", "20261109-架空の投稿", "20261110-次の投稿"], shell.ViewerItems.Select(r => Path.GetFileName(r.Work.SourcePath)));
+        Assert.StartsWith("同じフォルダーの投稿（3）", shell.ViewerItemsText, StringComparison.Ordinal);
+
+        // 左の一覧で次の投稿を選ぶと、その投稿を開き、一覧は絞ったまま
+        shell.ViewerCurrent = shell.ViewerItems[2];
+        await WaitUntil(() => shell.Viewer is { } v && v != viewer && shell.ViewerCurrent?.Title == shell.ViewerItems[2].Title);
+        Assert.Equal(3, shell.ViewerItems.Count);
+    }
+
+    private static async Task WaitUntil(Func<bool> condition)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (!condition())
+        {
+            if (DateTime.UtcNow > deadline)
+                throw new TimeoutException();
+            await Task.Delay(20);
+        }
     }
 
     [Fact]
