@@ -1152,14 +1152,105 @@ async fn set_work_dir(
         .map_err(|e| e.to_string())?
 }
 
+/// データの置き場: `%USERPROFILE%\.ksanhub\Kiln`（自作アプリのデータをまとめる場所）。
+/// 前の場所（`%APPDATA%\com.ksan1333.kiln`）にあれば、フォルダーごと移す（同じドライブなので名前を変えるだけ）。
+/// 使用中などで移せなければ、今回は前の場所を使い、次に開いたときにまた試す。
+/// 戻り値: (使う場所, 前の場所から移したか)
+fn resolve_data_dir(home: Option<PathBuf>, legacy: PathBuf) -> (PathBuf, bool) {
+    let Some(home) = home else {
+        return (legacy, false);
+    };
+    let dir = home.join(".ksanhub").join("Kiln");
+    if dir.exists() || !legacy.exists() {
+        return (dir, false);
+    }
+    let moved = dir
+        .parent()
+        .map(|p| std::fs::create_dir_all(p).is_ok())
+        .unwrap_or(false)
+        && std::fs::rename(&legacy, &dir).is_ok();
+    if moved {
+        (dir, true)
+    } else {
+        (legacy, false)
+    }
+}
+
+#[cfg(test)]
+mod data_dir_tests {
+    use super::resolve_data_dir;
+
+    fn tmp(name: &str) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("kiln-datadir-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn moves_the_old_folder_once() {
+        let root = tmp("move");
+        let legacy = root.join("roaming").join("com.ksan1333.kiln");
+        std::fs::create_dir_all(legacy.join("images")).unwrap();
+        std::fs::write(legacy.join("kiln.db"), b"db").unwrap();
+        let home = root.join("home");
+        let (dir, moved) = resolve_data_dir(Some(home.clone()), legacy.clone());
+        assert!(moved);
+        assert_eq!(dir, home.join(".ksanhub").join("Kiln"));
+        assert!(dir.join("kiln.db").exists() && dir.join("images").is_dir());
+        assert!(!legacy.exists());
+        // 2 回目は何もしない
+        assert_eq!(resolve_data_dir(Some(home.clone()), legacy), (dir, false));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn new_install_uses_the_new_place() {
+        let root = tmp("new");
+        let (dir, moved) = resolve_data_dir(Some(root.join("home")), root.join("none"));
+        assert!(!moved);
+        assert_eq!(dir, root.join("home").join(".ksanhub").join("Kiln"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn keeps_the_old_folder_while_in_use() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let root = tmp("lock");
+        let legacy = root.join("old");
+        std::fs::create_dir_all(&legacy).unwrap();
+        let f = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .share_mode(0)
+            .open(legacy.join("kiln.db"))
+            .unwrap();
+        let (dir, moved) = resolve_data_dir(Some(root.join("home")), legacy.clone());
+        assert!(!moved);
+        assert_eq!(dir, legacy);
+        drop(f);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
-            let data_dir = app.path().app_data_dir()?;
+            let legacy_dir = app.path().app_data_dir()?;
+            let (data_dir, moved) = resolve_data_dir(app.path().home_dir().ok(), legacy_dir.clone());
+            std::fs::create_dir_all(&data_dir)?;
             let store = Store::open(&data_dir.join("kiln.db"))?;
+            if moved {
+                // 記録にある画像の場所（絶対パス）を、移した先に付け替える
+                let _ = store.rebase_image_paths(
+                    &legacy_dir.join("images").display().to_string(),
+                    &data_dir.join("images").display().to_string(),
+                );
+            }
             let _ = store.close_stale_xy();
             let _ = store.close_stale_queue();
             let settings = store.settings().unwrap_or_default();
