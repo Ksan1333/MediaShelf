@@ -29,10 +29,10 @@ public sealed partial class DuplicateFileRow : ObservableObject
         _canCheck = canCheck;
         _requestThumbnail = requestThumbnail;
         var directory = Path.GetDirectoryName(file.RelativePath) ?? "";
-        FolderText = directory.Length == 0 ? file.RootName : file.RootName + "\\" + directory;
-        FolderKey = file.RootId + "|" + directory.ToUpperInvariant();
-        DateText = DateTime.TryParse(file.ModifiedAt, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var at)
-            ? at.ToLocalTime().ToString("yyyy/MM/dd HH:mm", CultureInfo.InvariantCulture)
+        FolderText = directory.Length == 0 ? file.BaseName : file.BaseName + "\\" + directory;
+        FolderKey = (Path.GetDirectoryName(file.FullPath) ?? "").ToUpperInvariant();
+        DateText = long.TryParse(file.Stamp, NumberStyles.Integer, CultureInfo.InvariantCulture, out var ticks)
+            ? new DateTime(ticks, DateTimeKind.Utc).ToLocalTime().ToString("yyyy/MM/dd HH:mm", CultureInfo.InvariantCulture)
             : "";
         Category = FileClassifier.Classify(Name);
     }
@@ -41,9 +41,9 @@ public sealed partial class DuplicateFileRow : ObservableObject
 
     public DuplicateGroupRow Group { get; }
 
-    public string Name => Path.GetFileName(File.RelativePath);
+    public string Name => Path.GetFileName(File.FullPath);
 
-    /// <summary>登録の名前から見たフォルダー（「@photo\2_smartphone\03.5_X\100ANDRO」）。</summary>
+    /// <summary>探したフォルダーの名前から見たフォルダー（「03.5_X\100ANDRO」）。</summary>
     public string FolderText { get; }
 
     /// <summary>同じフォルダーかを見る鍵（「このフォルダーの重複をすべて選ぶ」）。</summary>
@@ -54,10 +54,6 @@ public sealed partial class DuplicateFileRow : ObservableObject
     public FileCategory Category { get; }
 
     public bool IsKept => File.IsKept;
-
-    /// <summary>サムネイルのぼかし（R18 のフォルダーなど。一覧と同じ設定。0 はぼかさない）。</summary>
-    [ObservableProperty]
-    public partial double BlurRadius { get; set; }
 
     /// <summary>サムネイルが作れないときの文字（種類）。</summary>
     public string KindText => Category switch
@@ -127,6 +123,9 @@ public sealed partial class DuplicateFileRow : ObservableObject
 }
 
 /// <summary>重複の画面の種類の絞り込みの 1 つ。</summary>
+/// <summary>探すフォルダーのチップ。Text は画面に出す表記（画面書き出しでは架空のドライブに差し替える）。</summary>
+public sealed record DuplicateFolderChip(string Path, string Text);
+
 public sealed record DuplicateKindOption(string Label, bool IsSelected, int Count)
 {
     public string Text => $"{Label} {Count:N0}";
@@ -166,6 +165,62 @@ public partial class ShellViewModel
     private List<DuplicateGroupRow> _duplicateShown = [];
     private int _duplicatePage;
     private CancellationTokenSource? _duplicateCancel;
+
+    /// <summary>
+    /// 重複を探すフォルダー（2026-11-10 ユーザー希望「任意のフォルダだけを選んで探すようにしてほしい」）。
+    /// ライブラリに登録していないフォルダーでもよい。設定に覚える。
+    /// </summary>
+    private readonly List<string> _duplicateFolders = [];
+
+    /// <summary>探すフォルダー（画面のチップ）。</summary>
+    public IReadOnlyList<DuplicateFolderChip> DuplicateFolders =>
+        [.. _duplicateFolders.Select(f => new DuplicateFolderChip(f, DuplicateFolderDisplay?.Invoke(f) ?? f))];
+
+    /// <summary>画面書き出し用: チップの表記を差し替える（利用者のフォルダー名を画像に写さない）。</summary>
+    internal Func<string, string>? DuplicateFolderDisplay { get; set; }
+
+    public bool HasDuplicateFolders => _duplicateFolders.Count > 0;
+
+    public bool CanFindDuplicates => _duplicateFolders.Count > 0 && !IsFindingDuplicates && !IsRecyclingDuplicates;
+
+    [RelayCommand]
+    private void AddDuplicateFolder()
+    {
+        if (IsFindingDuplicates || IsRecyclingDuplicates || _dialogs.PickFolder("重複を探すフォルダー") is not { } path)
+            return;
+        AddDuplicateFolderPath(path);
+    }
+
+    /// <summary>探すフォルダーを足す（テスト・画面書き出し用にも使う）。同じフォルダーは足さない。</summary>
+    public void AddDuplicateFolderPath(string path)
+    {
+        var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        if (_duplicateFolders.Any(f => string.Equals(f, full, StringComparison.OrdinalIgnoreCase)))
+            return;
+        _duplicateFolders.Add(full);
+        OnDuplicateFoldersChanged();
+    }
+
+    [RelayCommand]
+    private void RemoveDuplicateFolder(string? path)
+    {
+        if (path is null || IsFindingDuplicates || IsRecyclingDuplicates)
+            return;
+        if (_duplicateFolders.RemoveAll(f => string.Equals(f, path, StringComparison.OrdinalIgnoreCase)) > 0)
+            OnDuplicateFoldersChanged();
+    }
+
+    /// <summary>フォルダーを変えたら前の結果は消す（別の範囲の結果を残すと紛らわしいので）。</summary>
+    private void OnDuplicateFoldersChanged()
+    {
+        _duplicateScan = null;
+        _duplicateRows.Clear();
+        _duplicatePage = 0;
+        OnPropertyChanged(nameof(DuplicateFolders));
+        OnPropertyChanged(nameof(HasDuplicateFolders));
+        ShowDuplicates();
+        SaveSettings();
+    }
 
     /// <summary>今のページの組。</summary>
     public ObservableCollection<DuplicateGroupRow> DuplicateGroups { get; } = [];
@@ -245,18 +300,20 @@ public partial class ShellViewModel
             if (IsFindingDuplicates)
                 return "大きさが同じファイルだけを読み比べます。中止しても、読んだ分は覚えておき次は続きから探します。";
             if (_duplicateScan is not { } scan)
-                return "ライブラリに登録したフォルダーの中から、中身がまったく同じファイルを探します。ファイルは読むだけで、探すときは何も変えません。";
+                return _duplicateFolders.Count == 0
+                    ? "「＋ フォルダーを足す…」で探すフォルダーを選んでください。2 つ以上選ぶと、フォルダーをまたいだ重複も探します。ファイルは読むだけで、探すときは何も変えません。"
+                    : "選んだフォルダーの中から、中身がまったく同じファイルを探します。ファイルは読むだけで、探すときは何も変えません。";
             if (scan.Cancelled)
                 return "読んだ分は覚えたので、次は続きから探します。";
             var parts = new List<string>();
             if (_duplicateRows.Count > 0)
                 parts.Add($"1 件ずつ残すと {MoveExecutor.FormatBytes(_duplicateRows.Sum(g => g.Set.Size * (g.Files.Count - 1)))} 空きます。ごみ箱へ移すものをチェックしてください（右クリックでまとめて選べます）");
             else
-                parts.Add($"大きさが同じファイル {scan.Candidates:N0} 件を読み比べ、中身が同じものはありませんでした");
+                parts.Add($"ファイル {scan.Files:N0} 件を比べ、中身が同じものはありませんでした");
             if (scan.Unreadable.Count > 0)
                 parts.Add($"読めなかったファイル {scan.Unreadable.Count:N0} 件は比べていません");
-            if (scan.OfflineRoots > 0)
-                parts.Add($"つながっていないドライブの登録 {scan.OfflineRoots:N0} 件は探していません");
+            if (scan.MissingFolders.Count > 0)
+                parts.Add($"見つからないフォルダー {scan.MissingFolders.Count:N0} 件は探していません（{scan.MissingFolders[0]}）");
             return string.Join("。", parts) + "。";
         }
     }
@@ -311,11 +368,17 @@ public partial class ShellViewModel
     {
         if (IsFindingDuplicates || IsRecyclingDuplicates)
             return;
+        if (_duplicateFolders.Count == 0)
+        {
+            StatusText = "探すフォルダーを足してください";
+            return;
+        }
+        var folders = _duplicateFolders.ToList();
         var cancel = new CancellationTokenSource();
         _duplicateCancel = cancel;
         IsFindingDuplicates = true;
         IsDuplicateProgressIndeterminate = true;
-        DuplicateProgressText = "大きさで絞っています…";
+        DuplicateProgressText = "ファイルを数えています…";
         DuplicateProgressCurrent = "";
         DuplicateProgressPercent = 0;
         RaiseDuplicateState();
@@ -327,7 +390,7 @@ public partial class ShellViewModel
                 ShowDuplicateProgress(p);
                 activity.Text = $"重複を探しています（{p.Phase} {Percent(p):0}%）";
             });
-            var scan = await Task.Run(() => _library.FindDuplicates(progress, cancel.Token));
+            var scan = await Task.Run(() => _library.FindDuplicates(folders, progress, cancel.Token));
             ApplyDuplicateScan(scan);
             StatusText = scan.Cancelled ? "重複を探すのを中止しました（次は続きから探します）" : DuplicateTitle;
         }
@@ -344,7 +407,7 @@ public partial class ShellViewModel
     /// <summary>テスト・画面書き出し用: その場で探す。</summary>
     public void FindDuplicates()
     {
-        ApplyDuplicateScan(_library.FindDuplicates());
+        ApplyDuplicateScan(_library.FindDuplicates(_duplicateFolders));
         RaiseDuplicateState();
     }
 
@@ -372,11 +435,7 @@ public partial class ShellViewModel
         {
             var group = new DuplicateGroupRow(set);
             foreach (var file in set.Files)
-                group.Files.Add(new DuplicateFileRow(file, group, CanCheckDuplicate, RaiseDuplicateSelection, RequestDuplicateThumbnail)
-                {
-                    // 未分類はぼかさない（一覧と同じ）。作品に手で付けた区分ではなく、フォルダーの区分で決める
-                    BlurRadius = BlurEnabled && file.AgeRating != AgeRating.Unrated && file.AgeRating >= BlurFrom ? BlurRadius : 0,
-                });
+                group.Files.Add(new DuplicateFileRow(file, group, CanCheckDuplicate, RaiseDuplicateSelection, RequestDuplicateThumbnail));
             _duplicateRows.Add(group);
         }
         _duplicatePage = 0;
@@ -407,6 +466,7 @@ public partial class ShellViewModel
         OnPropertyChanged(nameof(CanPrevDuplicatePage));
         OnPropertyChanged(nameof(CanNextDuplicatePage));
         OnPropertyChanged(nameof(DuplicateKindOptions));
+        OnPropertyChanged(nameof(CanFindDuplicates));
         RaiseDuplicateSelection();
     }
 
@@ -587,10 +647,10 @@ public partial class ShellViewModel
 
     private void ApplyRecycleResult(DuplicateRecycleResult result)
     {
-        var gone = result.Recycled.Select(f => f.AssetId).ToHashSet();
+        var gone = result.Recycled.Select(f => f.FullPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var group in _duplicateRows.ToList())
         {
-            foreach (var file in group.Files.Where(f => gone.Contains(f.File.AssetId)).ToList())
+            foreach (var file in group.Files.Where(f => gone.Contains(f.File.FullPath)).ToList())
                 group.Files.Remove(file);
             if (group.Files.Count < 2)
             {
@@ -623,7 +683,7 @@ public partial class ShellViewModel
         await _thumbnailGate.WaitAsync();
         try
         {
-            var image = await Task.Run(() => _thumbnails!.LoadFile(row.File.FullPath, row.File.ModifiedAt));
+            var image = await Task.Run(() => _thumbnails!.LoadFile(row.File.FullPath, row.File.Stamp));
             row.SetThumbnail(image);
         }
         finally
@@ -638,7 +698,7 @@ public partial class ShellViewModel
         if (_thumbnails is null)
             return;
         foreach (var file in DuplicateGroups.SelectMany(g => g.Files))
-            file.SetThumbnail(_thumbnails.LoadFile(file.File.FullPath, file.File.ModifiedAt));
+            file.SetThumbnail(_thumbnails.LoadFile(file.File.FullPath, file.File.Stamp));
     }
 }
 

@@ -90,7 +90,8 @@ public sealed record ViewSettings(
     List<ScreenTabState>? Tabs = null,
     int ActiveTab = 0,
     bool AiTagWhenRegistered = true,
-    List<RecentDestinationState>? RecentDestinations = null)
+    List<RecentDestinationState>? RecentDestinations = null,
+    List<string>? DuplicateFolders = null)
 {
     /// <summary>共通の表示（メディアごとの表示を決めていない項目で使う）。</summary>
     public MediaViewSettings CommonView => new(CardSize, IsGridView, SortBy, SortDescending, GroupBy, GroupDisplay);

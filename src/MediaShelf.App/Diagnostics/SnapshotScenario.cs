@@ -280,7 +280,10 @@ public static class SnapshotScenario
                     shell.SelectCommand.Execute(shell.Works[0]); // 受信箱は 1 件ずつ仕分けるので、最初の作品を選んだ状態
                 if (shell.IsDuplicatesPage)
                 {
-                    // v1.12.0: 探した結果と、スマホの写しのフォルダーを選んだ状態
+                    // v1.12.0: 探した結果と、スマホの写しのフォルダーを選んだ状態（探すフォルダーは見本のライブラリ）
+                    shell.DuplicateFolderDisplay = path => @"E:\" + Path.GetFileName(path);
+                    foreach (var root in library.GetRoots().Where(r => r.CurrentPath is not null))
+                        shell.AddDuplicateFolderPath(root.CurrentPath!);
                     shell.FindDuplicates();
                     if (shell.DuplicateGroups.SelectMany(g => g.Files).FirstOrDefault(f => f.FolderText.EndsWith("スマホの写し", StringComparison.Ordinal)) is { } copy)
                         shell.SelectDuplicateFolderCommand.Execute(copy);

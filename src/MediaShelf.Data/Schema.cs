@@ -542,6 +542,19 @@ internal static class Schema
             full_hash   TEXT
         );
         """,
+
+        // v31（2026-11-10 ユーザー希望「任意のフォルダだけを選んで探すようにしてほしい」）: ライブラリの外のファイルも探すので、
+        // 読んだ結果をファイルの行（assets）ではなくパス（大文字）で覚える。v30 の結果は捨てる（次に探すときに読み直す）
+        """
+        DROP TABLE IF EXISTS content_hashes;
+        CREATE TABLE content_hashes (
+            path_key    TEXT PRIMARY KEY,
+            size_bytes  INTEGER NOT NULL,
+            modified_at TEXT NOT NULL,
+            quick_hash  TEXT,
+            full_hash   TEXT
+        );
+        """,
     ];
 
 }

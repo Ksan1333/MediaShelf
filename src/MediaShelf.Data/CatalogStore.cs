@@ -2214,30 +2214,11 @@ public sealed class CatalogStore(CatalogDatabase database)
 
     // ---- 重複ファイル（v1.12.0） ----
 
-    /// <summary>重複を探す対象: つながっているファイルのうち、ほかに同じ大きさのものがあるもの（0 バイトは除く）。</summary>
-    public IReadOnlyList<DuplicateAsset> GetDuplicateCandidates()
-    {
-        using var connection = database.Open();
-        using var command = Command(connection, null, """
-            SELECT id, root_id, relative_path, size_bytes, modified_at FROM assets
-            WHERE availability = 'online' AND size_bytes > 0 AND size_bytes IN (
-                SELECT size_bytes FROM assets WHERE availability = 'online' AND size_bytes > 0
-                GROUP BY size_bytes HAVING COUNT(*) > 1);
-            """);
-        using var reader = command.ExecuteReader();
-        var result = new List<DuplicateAsset>();
-        while (reader.Read())
-            result.Add(new DuplicateAsset(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetInt64(3), reader.GetString(4)));
-        return result;
-    }
-
-    /// <summary>読んだ結果をすべて（ファイルの行がもうないものは先に消す）。</summary>
+    /// <summary>読んだ結果をすべて（キーはパスを大文字にしたもの。v31）。</summary>
     public IReadOnlyDictionary<string, StoredContentHash> GetContentHashes()
     {
         using var connection = database.Open();
-        using (var prune = Command(connection, null, "DELETE FROM content_hashes WHERE asset_id NOT IN (SELECT id FROM assets);"))
-            prune.ExecuteNonQuery();
-        using var command = Command(connection, null, "SELECT asset_id, size_bytes, modified_at, quick_hash, full_hash FROM content_hashes;");
+        using var command = Command(connection, null, "SELECT path_key, size_bytes, modified_at, quick_hash, full_hash FROM content_hashes;");
         using var reader = command.ExecuteReader();
         var result = new Dictionary<string, StoredContentHash>();
         while (reader.Read())
@@ -2255,8 +2236,8 @@ public sealed class CatalogStore(CatalogDatabase database)
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction();
         using var command = Command(connection, transaction, """
-            INSERT INTO content_hashes (asset_id, size_bytes, modified_at, quick_hash, full_hash) VALUES ($id, $size, $modified, $quick, $full)
-            ON CONFLICT (asset_id) DO UPDATE SET size_bytes = excluded.size_bytes, modified_at = excluded.modified_at,
+            INSERT INTO content_hashes (path_key, size_bytes, modified_at, quick_hash, full_hash) VALUES ($id, $size, $modified, $quick, $full)
+            ON CONFLICT (path_key) DO UPDATE SET size_bytes = excluded.size_bytes, modified_at = excluded.modified_at,
                 quick_hash = excluded.quick_hash, full_hash = excluded.full_hash;
             """);
         var pId = command.Parameters.Add("$id", SqliteType.Text);
@@ -2266,7 +2247,7 @@ public sealed class CatalogStore(CatalogDatabase database)
         var pFull = command.Parameters.Add("$full", SqliteType.Text);
         foreach (var hash in hashes)
         {
-            pId.Value = hash.AssetId;
+            pId.Value = hash.Key;
             pSize.Value = hash.Size;
             pModified.Value = hash.ModifiedAt;
             pQuick.Value = (object?)hash.Quick ?? DBNull.Value;
@@ -2274,6 +2255,31 @@ public sealed class CatalogStore(CatalogDatabase database)
             command.ExecuteNonQuery();
         }
         transaction.Commit();
+    }
+
+    /// <summary>ごみ箱へ移したファイルの読んだ結果を忘れる（キーはパスを大文字にしたもの）。</summary>
+    public void ForgetContentHashes(IReadOnlyCollection<string> keys)
+    {
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction();
+        using var command = Command(connection, transaction, "DELETE FROM content_hashes WHERE path_key = $key;");
+        var pKey = command.Parameters.Add("$key", SqliteType.Text);
+        foreach (var key in keys)
+        {
+            pKey.Value = key;
+            command.ExecuteNonQuery();
+        }
+        transaction.Commit();
+    }
+
+    /// <summary>登録の中のファイルの行の ID（なければ null）。</summary>
+    public string? FindAssetId(string rootId, string relativePath)
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, "SELECT id FROM assets WHERE root_id = $root AND path_key = $key;");
+        command.Parameters.AddWithValue("$root", rootId);
+        command.Parameters.AddWithValue("$key", PathKey(relativePath));
+        return command.ExecuteScalar() as string;
     }
 
     /// <summary>
@@ -2309,10 +2315,7 @@ public sealed class CatalogStore(CatalogDatabase database)
                 if (empty.ExecuteNonQuery() > 0)
                     removedWorks.Add(workId);
             }
-            using (var remove = Command(connection, transaction, """
-                DELETE FROM assets WHERE id = $id;
-                DELETE FROM content_hashes WHERE asset_id = $id;
-                """))
+            using (var remove = Command(connection, transaction, "DELETE FROM assets WHERE id = $id;"))
             {
                 remove.Parameters.AddWithValue("$id", assetId);
                 remove.ExecuteNonQuery();

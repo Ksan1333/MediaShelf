@@ -170,6 +170,7 @@ public sealed partial class ShellViewModel : ObservableObject
         AutoTagging = view.AutoTags;
         AiTagWhenRegistered = view.AiTagWhenRegistered;
         _recentDestinations = [.. view.RecentDestinations ?? []];
+        _duplicateFolders.AddRange(view.DuplicateFolders ?? []); // v1.12.0: 重複を探すフォルダー
         var legacyLibraryItems = LoadMedia(view);
         LoadSidebarItems(view);
         _autoTagsReady = true;
@@ -390,7 +391,8 @@ public sealed partial class ShellViewModel : ObservableObject
             SidebarItems: _keptSidebarItems, LibraryItems: null,
             PendingRescans: _pendingRescans.Count > 0 ? [.. _pendingRescans] : null, GroupDisplay: _commonView.GroupDisplay,
             MediaViews: _mediaViews.Count > 0 ? new(_mediaViews) : null, ShowWorkInfo: ShowWorkInfoOnOpen,
-            Tabs: tabs, ActiveTab: activeTab, AiTagWhenRegistered: AiTagWhenRegistered, RecentDestinations: [.. _recentDestinations]));
+            Tabs: tabs, ActiveTab: activeTab, AiTagWhenRegistered: AiTagWhenRegistered, RecentDestinations: [.. _recentDestinations],
+            DuplicateFolders: _duplicateFolders.Count > 0 ? [.. _duplicateFolders] : null));
     }
 
     // ---- 並べ替え（§5.3） ----

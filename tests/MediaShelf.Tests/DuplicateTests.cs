@@ -149,7 +149,7 @@ public sealed class DuplicateTests : IDisposable
         var (photo, copy, kept, _) = Library();
         var before = Directory.EnumerateFiles(_root, "*", SearchOption.AllDirectories).Select(f => (f, File.GetLastWriteTimeUtc(f))).ToList();
 
-        var scan = _library.FindDuplicates();
+        var scan = _library.FindDuplicates([_root]);
 
         var set = Assert.Single(scan.Sets);
         Assert.Equal(new[] { copy, kept, photo }.Order(), set.Files.Select(f => f.FullPath).Order());
@@ -165,7 +165,7 @@ public sealed class DuplicateTests : IDisposable
     public void Recycle_MovesTheCopyAfterComparingAndForgetsIt()
     {
         var (photo, copy, _, _) = Library();
-        var set = _library.FindDuplicates().Sets.Single();
+        var set = _library.FindDuplicates([_root]).Sets.Single();
         var copyFile = set.Files.Single(f => f.FullPath == copy);
 
         var result = _library.RecycleDuplicates([new DuplicateRemoval(copyFile, [set.Files.Single(f => f.FullPath == photo)])]);
@@ -177,7 +177,7 @@ public sealed class DuplicateTests : IDisposable
         Assert.True(File.Exists(photo));
         Assert.Single(result.RemovedWorkIds); // 1 枚の写真の作品は作品ごと除く
         Assert.DoesNotContain(_library.ListWorks(), w => w.SourcePath.StartsWith("スマホの写し", StringComparison.Ordinal));
-        Assert.Equal(2, _library.FindDuplicates().Sets.Single().Files.Count);
+        Assert.Equal(2, _library.FindDuplicates([_root]).Sets.Single().Files.Count);
     }
 
     /// <summary>組の全部・保管フォルダーのファイル・中身が変わったものは移さない。</summary>
@@ -185,7 +185,7 @@ public sealed class DuplicateTests : IDisposable
     public void Recycle_RefusesToLoseTheLastCopy_KeptFiles_AndChangedFiles()
     {
         var (photo, copy, kept, _) = Library();
-        var set = _library.FindDuplicates().Sets.Single();
+        var set = _library.FindDuplicates([_root]).Sets.Single();
         DuplicateFile At(string path) => set.Files.Single(f => f.FullPath == path);
 
         // 同じ回に、互いを残す側にして両方を移そうとしても、どちらも移さない
@@ -207,6 +207,64 @@ public sealed class DuplicateTests : IDisposable
         Assert.True(File.Exists(photo) && File.Exists(copy) && File.Exists(kept));
     }
 
+    /// <summary>
+    /// 選んだフォルダーだけを探す（2026-11-10 ユーザー希望「任意のフォルダだけを選んで探すようにしてほしい」）。
+    /// ライブラリに登録していないフォルダーでもよく、フォルダーをまたいだ重複も見つける。中のフォルダーを重ねて選んでも 2 回数えない。
+    /// 選んでいないフォルダーの同じファイルは組に入れない。見つからないフォルダーは知らせる。
+    /// </summary>
+    [Fact]
+    public void Library_SearchesOnlyTheChosenFolders_EvenOutsideTheLibrary()
+    {
+        var photo = Bytes(5000, 11);
+        var a = Write(_temp.Combine("外", "スマホ", "IMG_1.jpg"), photo);
+        var b = Write(_temp.Combine("外", "スマホ", "古い", "IMG_1.jpg"), photo);
+        var c = Write(_temp.Combine("外2", "IMG_1 のコピー.jpg"), photo);
+        Write(_temp.Combine("選ばない", "IMG_1.jpg"), photo);
+        var missing = _temp.Combine("ない");
+
+        var scan = _library.FindDuplicates([_temp.Combine("外"), _temp.Combine("外", "スマホ"), _temp.Combine("外2"), missing]);
+
+        var set = Assert.Single(scan.Sets);
+        Assert.Equal(new[] { a, b, c }.Order(), set.Files.Select(f => f.FullPath).Order());
+        Assert.All(set.Files, f => Assert.False(f.IsKept));
+        Assert.Equal(@"スマホ\古い\IMG_1.jpg", set.Files.Single(f => f.FullPath == b).RelativePath);
+        Assert.Equal("外", set.Files.Single(f => f.FullPath == b).BaseName);
+        Assert.Equal(3, scan.Files);
+        Assert.Equal([missing], scan.MissingFolders);
+
+        // ライブラリの外のファイルも、読み比べてからごみ箱へ
+        var result = _library.RecycleDuplicates([new DuplicateRemoval(set.Files.Single(f => f.FullPath == c), [set.Files.Single(f => f.FullPath == a)])]);
+        Assert.Equal([c], _recycleBin.Recycled);
+        Assert.Empty(result.Failed);
+        Assert.Empty(result.RemovedWorkIds);
+    }
+
+    /// <summary>画面: フォルダーを足すと探せる。同じフォルダーは 2 回足さない。フォルダーを変えると前の結果は消す。</summary>
+    [Fact]
+    public void Page_FoldersCanBeAddedAndRemoved_AndChangingThemClearsTheResult()
+    {
+        var folder = _temp.Combine("外");
+        Write(Path.Combine(folder, "a.jpg"), Bytes(2000, 1));
+        Write(Path.Combine(folder, "b.jpg"), Bytes(2000, 1));
+        var shell = new ShellViewModel(_library, new Opener(), new Dialogs());
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "重複");
+        Assert.False(shell.HasDuplicateFolders);
+        Assert.Contains("フォルダーを足す", shell.DuplicateDetail);
+
+        shell.AddDuplicateFolderPath(folder);
+        shell.AddDuplicateFolderPath(folder + @"\");
+        Assert.Equal([folder], shell.DuplicateFolders.Select(f => f.Path));
+        Assert.True(shell.CanFindDuplicates);
+        shell.FindDuplicates();
+        Assert.Equal("重複 1 組（2 件）", shell.DuplicateTitle);
+
+        shell.RemoveDuplicateFolderCommand.Execute(folder);
+        Assert.Empty(shell.DuplicateFolders);
+        Assert.False(shell.HasDuplicateResult);
+        Assert.Empty(shell.DuplicateGroups);
+        Assert.False(shell.CanFindDuplicates);
+    }
+
     [Fact]
     public void Recycle_LeavesFilesWhenTheRecycleBinIsUnavailable()
     {
@@ -219,7 +277,7 @@ public sealed class DuplicateTests : IDisposable
         var copy = Write(Path.Combine(_root, "b.jpg"), Bytes(1000, 1));
         library.AddRoot(_root);
         library.ScanRoot(library.GetRoots().Single());
-        var set = library.FindDuplicates().Sets.Single();
+        var set = library.FindDuplicates([_root]).Sets.Single();
 
         var result = library.RecycleDuplicates([new DuplicateRemoval(set.Files.Single(f => f.FullPath == copy), [set.Files.Single(f => f.FullPath == photo)])]);
 
@@ -246,6 +304,8 @@ public sealed class DuplicateTests : IDisposable
         shell.SelectedNav = shell.NavItems.Single(n => n.Label == "重複");
         Assert.True(shell.IsDuplicatesPage);
 
+        Assert.False(shell.CanFindDuplicates); // フォルダーを足すまでは探せない
+        shell.AddDuplicateFolderPath(_root);
         shell.FindDuplicates();
         Assert.Equal("重複 2 組（5 件）", shell.DuplicateTitle);
         var group = shell.DuplicateGroups.Single(g => g.Files.Count == 3);
@@ -304,10 +364,10 @@ public sealed class DuplicateTests : IDisposable
             Enumerable.Range(top, bottom - top).Sum(y => Enumerable.Range(left, right - left).Count(x => match(pixels[y * 1280 + x] & 0xFFFFFF)));
         static bool Red(uint c) => ((c >> 16) & 0xFF) > 0xE0 && ((c >> 8) & 0xFF) < 0x80 && (c & 0xFF) < 0x80;
 
-        Assert.True(Count(282, 326, 124, 168, Red) > 500, "重複の札が描かれていない");
-        Assert.True(Count(1080, 1250, 196, 232, c => c == 0xFF453A) > 2000, "ごみ箱へ移すボタンが赤で描かれていない");
-        Assert.True(Count(264, 1240, 240, 2490, c => c == 0xFF453A) > 1500, "選んだカードの赤い枠・札が描かれていない");
-        Assert.True(Count(264, 1240, 240, 2490, c => c == 0xFFD60A) > 300, "保管の札が描かれていない");
+        Assert.True(Count(282, 326, 146, 190, Red) > 500, "重複の札が描かれていない");
+        Assert.True(Count(1080, 1250, 244, 274, c => c == 0xFF453A) > 2000, "ごみ箱へ移すボタンが赤で描かれていない");
+        Assert.True(Count(264, 1240, 285, 2490, c => c == 0xFF453A) > 1500, "選んだカードの赤い枠・札が描かれていない");
+        Assert.True(Count(264, 1240, 285, 2490, c => c == 0xFFD60A) > 300, "保管の札が描かれていない");
     }
 
     private sealed class Opener : IFileOpener

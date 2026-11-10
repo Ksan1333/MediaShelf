@@ -2372,7 +2372,7 @@
                         <DockPanel>
                             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
                                 <Button x:Name="FindDuplicatesButton" Padding="18,9" Content="{Binding DuplicateFindButtonText}"
-                                        Command="{Binding FindDuplicatesCommand}" ToolTip="登録したフォルダーから、中身がまったく同じファイルを探す（ファイルは変えない）">
+                                        Command="{Binding FindDuplicatesCommand}" IsEnabled="{Binding CanFindDuplicates}" ToolTip="選んだフォルダーから、中身がまったく同じファイルを探す（ファイルは変えない）">
                                     <Button.Style>
                                         <Style TargetType="Button" BasedOn="{StaticResource PrimaryButton}">
                                             <Style.Triggers>
@@ -2399,6 +2399,30 @@
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock x:Name="DuplicateTitleText" FontSize="18" FontWeight="SemiBold" Text="{Binding DuplicateTitle}" TextWrapping="Wrap" />
                                 <TextBlock Margin="0,3,0,0" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding DuplicateDetail}" TextWrapping="Wrap" />
+                                <!-- 探すフォルダー（2026-11-10 ユーザー希望「任意のフォルダだけを選んで探す」） -->
+                                <WrapPanel x:Name="DuplicateFolderList" Margin="0,10,0,0" Orientation="Horizontal">
+                                    <ItemsControl ItemsSource="{Binding DuplicateFolders}" Focusable="False">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <WrapPanel Orientation="Horizontal" />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate DataType="{x:Type vm:DuplicateFolderChip}">
+                                                <Border Margin="0,0,6,6" Padding="10,3,4,3" CornerRadius="10" Background="{StaticResource Surface2Brush}" ToolTip="{Binding Text}">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <TextBlock FontFamily="{StaticResource IconFont}" FontSize="12" Margin="0,0,6,0" VerticalAlignment="Center" Foreground="{StaticResource SubtleTextBrush}" Text="&#xE8B7;" />
+                                                        <TextBlock MaxWidth="420" FontSize="13" VerticalAlignment="Center" Text="{Binding Text}" TextTrimming="CharacterEllipsis" />
+                                                        <Button Margin="6,0,0,0" Padding="6,1" Style="{StaticResource FilterButton}" Content="×" ToolTip="このフォルダーを外す（ファイルは変えない）"
+                                                                CommandParameter="{Binding Path}" Command="{Binding Data.RemoveDuplicateFolderCommand, Source={StaticResource Shell}}" />
+                                                    </StackPanel>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <Button Margin="0,0,0,6" Style="{StaticResource FilterButton}" Content="＋ フォルダーを足す…" Command="{Binding AddDuplicateFolderCommand}"
+                                            ToolTip="重複を探すフォルダーを選ぶ（ライブラリに登録していないフォルダーでもよい）" />
+                                </WrapPanel>
                             </StackPanel>
                         </DockPanel>
                     </Border>
@@ -2490,17 +2514,13 @@
                                                                     <Border CornerRadius="8" Background="{StaticResource SurfaceBrush}" ClipToBounds="True">
                                                                         <Grid>
                                                                             <TextBlock x:Name="KindFallback" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="14" Foreground="{StaticResource MutedBrush}" Text="{Binding KindText}" />
-                                                                            <Image x:Name="Thumb" Source="{Binding Thumbnail}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality">
-                                                                                <!-- R18 のフォルダーなどは一覧と同じくぼかす（マウスを乗せる間は外す。下の Triggers） -->
-                                                                                <Image.Effect>
-                                                                                    <BlurEffect Radius="{Binding BlurRadius}" KernelType="Gaussian" />
-                                                                                </Image.Effect>
-                                                                            </Image>
+                                                                            <!-- R18 のぼかしはしない（2026-11-10 ユーザー「R18は関係ないです」） -->
+                                                                            <Image x:Name="Thumb" Source="{Binding Thumbnail}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" />
                                                                         </Grid>
                                                                     </Border>
                                                                     <Border Margin="6" Padding="5,4,1,4" CornerRadius="8" HorizontalAlignment="Left" VerticalAlignment="Top" Background="#CC1C1C1E">
-                                                                                  <CheckBox x:Name="Pick" IsChecked="{Binding IsChecked, Mode=TwoWay}" ToolTip="ごみ箱へ移すものに選ぶ" />
-                                                                              </Border>
+                                                                        <CheckBox x:Name="Pick" IsChecked="{Binding IsChecked, Mode=TwoWay}" ToolTip="ごみ箱へ移すものに選ぶ" />
+                                                                    </Border>
                                                                     <Border x:Name="KeptBadge" Margin="6" Padding="8,2" CornerRadius="8" HorizontalAlignment="Right" VerticalAlignment="Top"
                                                                             Background="{StaticResource WarningBrush}" Visibility="Collapsed" ToolTip="保管フォルダーのファイルはごみ箱へ移しません">
                                                                         <TextBlock FontSize="11" Foreground="Black" Text="保管" />
@@ -2524,13 +2544,6 @@
                                                             <DataTrigger Binding="{Binding HasThumbnail}" Value="True">
                                                                 <Setter TargetName="KindFallback" Property="Visibility" Value="Collapsed" />
                                                             </DataTrigger>
-                                                            <MultiDataTrigger>
-                                                                <MultiDataTrigger.Conditions>
-                                                                    <Condition Binding="{Binding IsMouseOver, ElementName=Card}" Value="True" />
-                                                                    <Condition Binding="{Binding Data.RevealOnHover, Source={StaticResource Shell}}" Value="True" />
-                                                                </MultiDataTrigger.Conditions>
-                                                                <Setter TargetName="Thumb" Property="Effect" Value="{x:Null}" />
-                                                            </MultiDataTrigger>
                                                             <DataTrigger Binding="{Binding IsKept}" Value="True">
                                                                 <Setter TargetName="Pick" Property="IsEnabled" Value="False" />
                                                                 <Setter TargetName="KeptBadge" Property="Visibility" Value="Visible" />
