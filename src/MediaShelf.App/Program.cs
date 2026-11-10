@@ -5,14 +5,26 @@ namespace MediaShelf.App;
 /// <summary>起動の入口。インストーラー（Velopack, ADR 0003）のフックを、WPF を起動する前に処理する。</summary>
 public static class Program
 {
+    /// <summary>
+    /// KsanHub がインストーラーに渡す引数（<c>Setup.exe --silent -- --ksanhub-installed</c>）。
+    /// Velopack の Setup.exe は入れ終わるとアプリを必ず起動するので、この引数で起動されたときは画面を出さずに終わる。
+    /// </summary>
+    public const string KsanHubInstalledArg = "--ksanhub-installed";
+
     [STAThread]
     public static void Main()
     {
         // インストール・更新・アンインストール時に Velopack が渡す引数だけを処理する（通常の起動では何もしない）
         VelopackApp.Build().Run();
 
+        if (IsKsanHubInstall(Environment.GetCommandLineArgs())) return;
+
         var app = new App();
         app.InitializeComponent();
         app.Run();
     }
+
+    /// <summary>KsanHub から入れた直後の起動か（そのときは画面を出さない）。先頭は exe のパスなので見ない。</summary>
+    public static bool IsKsanHubInstall(IEnumerable<string> args) =>
+        args.Skip(1).Any(a => string.Equals(a, KsanHubInstalledArg, StringComparison.OrdinalIgnoreCase));
 }

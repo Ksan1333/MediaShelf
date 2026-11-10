@@ -2,6 +2,12 @@
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/)、版数は [SemVer](https://semver.org/lang/ja/) に従う。
 
+## [Unreleased]
+
+### Changed
+
+- KsanHub から入れた・更新したあとに MediaShelf が勝手に開かないようにした。Velopack のインストーラーは入れ終わるとアプリを必ず起動するので、KsanHub が渡す引数 `--ksanhub-installed` で起動されたときは画面を出さずに終わる（2026-11-10 ユーザー指摘「MediaShelfだけ更新すると立ち上がってしまって、立ち上げたままだとアップデートが完了しない判定になる」）。
+
 ## [1.12.0] - 2026-11-10
 
 ユーザーの要望（2026-11-10）「MediaShelf に重複ファイルがないか探して一覧に出す機能が欲しい。（つくってもらった html みたいな UI で、その UI 上で削除することができるようにしたい）」「任意のフォルダだけを選んで探すようにしてほしい。R18は関係ないです」
