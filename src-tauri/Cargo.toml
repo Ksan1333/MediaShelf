@@ -1,6 +1,6 @@
 [package]
 name = "kiln"
-version = "0.3.0"
+version = "0.4.0"
 description = "Kiln — ローカルComfyUI向けの画像生成支援アプリ"
 authors = ["Ksan1333"]
 edition.workspace = true
