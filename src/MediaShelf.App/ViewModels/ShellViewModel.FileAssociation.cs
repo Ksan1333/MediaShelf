@@ -40,8 +40,8 @@ public partial class ShellViewModel
     }
 
     public string ImageOpenerText => (IsImageOpenerRegistered
-        ? "登録済みです。画像を右クリック →「プログラムから開く」に MediaShelf が出ます。いつも MediaShelf で開くには、Windows の設定の「既定のアプリ」→ MediaShelf で、画像の種類ごとに選んでください。"
-        : "まだ登録していません。登録すると、画像を右クリック →「プログラムから開く」と、Windows の設定の「既定のアプリ」に MediaShelf が出ます（既定のアプリは Windows の決まりで、ご自身で選びます）。")
+        ? "登録済みです。ファイルを右クリック →「プログラムから開く」に MediaShelf が出ます。いつも MediaShelf で開くには、Windows の設定の「既定のアプリ」→ MediaShelf で、種類（.jpg・.pdf・.mp4 など）ごとに選んでください。"
+        : "まだ登録していません。登録すると、画像・ドキュメント・動画を右クリック →「プログラムから開く」と、Windows の設定の「既定のアプリ」に MediaShelf が出ます（既定のアプリは Windows の決まりで、ご自身で選びます）。")
         + (AssociationExe is { } exe ? "\n開く MediaShelf: " + exe : "");
 
     /// <summary>登録して、Windows の既定のアプリの設定（MediaShelf のページ）を開く。</summary>
@@ -67,7 +67,7 @@ public partial class ShellViewModel
         }
         OnPropertyChanged(nameof(IsImageOpenerRegistered));
         OnPropertyChanged(nameof(ImageOpenerText));
-        StatusText = "登録しました。開いた Windows の設定で、画像の種類（.jpg・.png など）ごとに MediaShelf を選ぶと、エクスプローラーで開いたときに MediaShelf で開きます";
+        StatusText = "登録しました。開いた Windows の設定で、種類（.jpg・.pdf・.mp4 など）ごとに MediaShelf を選ぶと、エクスプローラーで開いたときに MediaShelf で開きます";
         try
         {
             OpenUri("ms-settings:defaultapps?registeredAppUser=" + FileAssociation.AppName);

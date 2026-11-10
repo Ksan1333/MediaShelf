@@ -63,36 +63,50 @@ public partial class App : Application
         // 前回のタブは開き直さない（2026-11-10 ユーザー指定「アプリを開くと勝手に複数タブ開く。これやめてほしい」）
         if (!sample)
             shell.ShowHome();
-        var reload = shell.ReloadAsync();
-        if (!sample)
-        {
-            // ほかのアプリ（Hiroi など）から「このファイルを開いて」と頼まれたら、窓を前に出して開く（v1.13.0）
-            var window = MainWindow;
-            OpenFileChannel.Listen(path => Dispatcher.InvokeAsync(async () =>
-            {
-                if (window.WindowState == WindowState.Minimized)
-                    window.WindowState = WindowState.Normal;
-                window.Activate();
-                await shell.OpenFileAsync(path, reload);
-            }), _listening.Token);
-            Exit += (_, _) => _listening.Cancel();
-        }
-        // 渡されたファイルは、一覧を読み込み終わるのを待たずに開き始める（ライブラリの外のファイルはすぐ開く）
-        var opening = sample ? null : OpenFileChannel.PathFromArgs(e.Args, skipExe: false) is { } openPath ? shell.OpenFileAsync(openPath, reload) : null;
-        await reload;
         if (sample)
         {
+            await shell.ReloadAsync();
             await shell.ScanAllCommand.ExecuteAsync(null);
             shell.StatusText = "サンプル: 架空のライブラリです。新着の整理で入れる先へ移したり、消したりしても、あなたのライブラリには影響しません（閉じると消えます）";
             return;
         }
-        // はじめての起動（ルートがなく、ガイドを見ていない）なら、ガイドを最初の章から出す（§5.14）
-        shell.ShowGuideOnFirstRun();
-        if (opening is not null)
-            await opening;
-        // 形式・音楽フォルダーを変えたあと走査し終えていないルートを走査する（v0.52.0）
-        await shell.ResumePendingRescansAsync();
-        // 自動のタグ（v0.40.0）: 前の版で取り込んだ作品にも付ける。一度付けた名前は付け直さない
-        await shell.ApplyAutoTagsAsync();
+
+        Task? reload = null;
+        // ふつうの MediaShelf として動き始める: ライブラリを読み込み、ガイド・再走査・自動のタグ
+        async Task StartLibrary()
+        {
+            reload = shell.ReloadAsync();
+            await reload;
+            // はじめての起動（ルートがなく、ガイドを見ていない）なら、ガイドを最初の章から出す（§5.14）
+            shell.ShowGuideOnFirstRun();
+            // 形式・音楽フォルダーを変えたあと走査し終えていないルートを走査する（v0.52.0）
+            await shell.ResumePendingRescansAsync();
+            // 自動のタグ（v0.40.0）: 前の版で取り込んだ作品にも付ける。一度付けた名前は付け直さない
+            await shell.ApplyAutoTagsAsync();
+        }
+
+        // ほかのアプリ（Hiroi など）から「このファイルを開いて」と頼まれたら、窓を前に出して開く（v1.13.0）
+        var window = MainWindow;
+        OpenFileChannel.Listen(path => Dispatcher.InvokeAsync(async () =>
+        {
+            if (window.WindowState == WindowState.Minimized)
+                window.WindowState = WindowState.Normal;
+            window.Activate();
+            // ビュワーだけのモードの間は、ライブラリを読み込まずにそのファイルだけを開く
+            await shell.OpenFileAsync(path, shell.IsViewerOnly ? null : reload);
+            await shell.LeaveViewerOnlyIfNothingOpenAsync();
+        }), _listening.Token);
+        Exit += (_, _) => _listening.Cancel();
+
+        if (OpenFileChannel.PathFromArgs(e.Args, skipExe: false) is { } openPath)
+        {
+            // エクスプローラーなどからファイルを渡されて起動した: ビュワーだけのモード。起動時の読み込みなどはしない
+            // （2026-11-11 ユーザー希望「起動時のバックグラウンド処理を省略してください。完全ビュワーモードにしてください」）
+            shell.EnterViewerOnly(StartLibrary);
+            await shell.OpenFileAsync(openPath);
+            await shell.LeaveViewerOnlyIfNothingOpenAsync();
+            return;
+        }
+        await StartLibrary();
     }
 }

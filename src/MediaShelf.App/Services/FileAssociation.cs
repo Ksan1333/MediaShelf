@@ -13,13 +13,22 @@ namespace MediaShelf.App.Services;
 public static class FileAssociation
 {
     public const string AppName = "MediaShelf";
-    public const string ProgId = "MediaShelf.Image";
     /// <summary>HKCU\Software の下の、既定のアプリの設定に出すための情報。</summary>
     private const string CapabilitiesKey = @"MediaShelf\Capabilities";
 
-    /// <summary>MediaShelf で開けるようにする画像の拡張子。</summary>
-    public static IReadOnlyList<string> Extensions { get; } =
-        [".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".avif", ".tif", ".tiff", ".heic", ".heif"];
+    /// <summary>
+    /// 種類ごとの ProgId と、MediaShelf で開けるようにする拡張子。
+    /// 画像に加えて、ドキュメント（ZIP・PDF）と動画も（2026-11-11 ユーザー指摘「その画像やドキュメント、動画が開かない」）。
+    /// </summary>
+    public static IReadOnlyList<(string ProgId, string Name, string[] Extensions)> Types { get; } =
+    [
+        ("MediaShelf.Image", "MediaShelf の画像", [".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".avif", ".tif", ".tiff", ".heic", ".heif"]),
+        ("MediaShelf.Document", "MediaShelf のドキュメント", [".zip", ".cbz", ".pdf"]),
+        ("MediaShelf.Video", "MediaShelf の動画", [".mp4", ".mkv", ".webm", ".avi", ".mov", ".wmv", ".mpg", ".mpeg", ".m2ts", ".flv", ".m4v"]),
+    ];
+
+    /// <summary>MediaShelf で開けるようにする拡張子（すべての種類）。</summary>
+    public static IReadOnlyList<string> Extensions { get; } = Types.SelectMany(t => t.Extensions).ToList();
 
     /// <summary>
     /// 登録に書く exe。KsanHub（Velopack）で入れたものは更新で current\ の中身が入れ替わるので、その上の起動用の exe（引数はそのまま渡る）にする。
@@ -52,10 +61,11 @@ public static class FileAssociation
     public static void Register(RegistryKey software, string exe)
     {
         var command = CommandFor(exe);
-        using (var prog = software.CreateSubKey($@"Classes\{ProgId}"))
+        foreach (var (progId, name, _) in Types)
         {
-            prog.SetValue("", "MediaShelf の画像");
-            prog.SetValue("FriendlyTypeName", "MediaShelf の画像");
+            using var prog = software.CreateSubKey($@"Classes\{progId}");
+            prog.SetValue("", name);
+            prog.SetValue("FriendlyTypeName", name);
             using (var icon = prog.CreateSubKey("DefaultIcon"))
                 icon.SetValue("", $"\"{exe}\",0");
             using (var open = prog.CreateSubKey(@"shell\open\command"))
@@ -71,10 +81,13 @@ public static class FileAssociation
             foreach (var extension in Extensions)
                 types.SetValue(extension, "");
         }
-        foreach (var extension in Extensions)
+        foreach (var (progId, _, extensions) in Types)
         {
-            using var with = software.CreateSubKey($@"Classes\{extension}\OpenWithProgids");
-            with.SetValue(ProgId, Array.Empty<byte>(), RegistryValueKind.None);
+            foreach (var extension in extensions)
+            {
+                using var with = software.CreateSubKey($@"Classes\{extension}\OpenWithProgids");
+                with.SetValue(progId, Array.Empty<byte>(), RegistryValueKind.None);
+            }
         }
         // Windows の設定の「既定のアプリ」に出す
         using (var capabilities = software.CreateSubKey(CapabilitiesKey))
@@ -82,8 +95,11 @@ public static class FileAssociation
             capabilities.SetValue("ApplicationName", AppName);
             capabilities.SetValue("ApplicationDescription", "画像・マンガ・動画をまとめて見るアプリ");
             using var associations = capabilities.CreateSubKey("FileAssociations");
-            foreach (var extension in Extensions)
-                associations.SetValue(extension, ProgId);
+            foreach (var (progId, _, extensions) in Types)
+            {
+                foreach (var extension in extensions)
+                    associations.SetValue(extension, progId);
+            }
         }
         using (var registered = software.CreateSubKey("RegisteredApplications"))
             registered.SetValue(AppName, @"Software\" + CapabilitiesKey); // HKCU からのパス
@@ -92,12 +108,15 @@ public static class FileAssociation
     /// <summary>登録を外す（アンインストールのときにも呼ぶ）。</summary>
     public static void Unregister(RegistryKey software, string exeName = "MediaShelf.exe")
     {
-        software.DeleteSubKeyTree($@"Classes\{ProgId}", throwOnMissingSubKey: false);
         software.DeleteSubKeyTree($@"Classes\Applications\{exeName}", throwOnMissingSubKey: false);
-        foreach (var extension in Extensions)
+        foreach (var (progId, _, extensions) in Types)
         {
-            using var with = software.OpenSubKey($@"Classes\{extension}\OpenWithProgids", writable: true);
-            with?.DeleteValue(ProgId, throwOnMissingValue: false);
+            software.DeleteSubKeyTree($@"Classes\{progId}", throwOnMissingSubKey: false);
+            foreach (var extension in extensions)
+            {
+                using var with = software.OpenSubKey($@"Classes\{extension}\OpenWithProgids", writable: true);
+                with?.DeleteValue(progId, throwOnMissingValue: false);
+            }
         }
         software.DeleteSubKeyTree(CapabilitiesKey, throwOnMissingSubKey: false);
         using (var own = software.OpenSubKey(AppName))
@@ -113,12 +132,12 @@ public static class FileAssociation
             registered?.DeleteValue(AppName, throwOnMissingValue: false);
     }
 
-    /// <summary>この exe で登録してあるか。</summary>
-    public static bool IsRegistered(RegistryKey software, string exe)
+    /// <summary>この exe で、すべての種類を登録してあるか（画像だけを登録した前の版の登録は、登録し直してもらう）。</summary>
+    public static bool IsRegistered(RegistryKey software, string exe) => Types.All(type =>
     {
-        using var open = software.OpenSubKey($@"Classes\{ProgId}\shell\open\command");
+        using var open = software.OpenSubKey($@"Classes\{type.ProgId}\shell\open\command");
         return string.Equals(open?.GetValue("") as string, CommandFor(exe), StringComparison.OrdinalIgnoreCase);
-    }
+    });
 
     /// <summary>エクスプローラーに関連付けが変わったことを知らせる。</summary>
     public static void NotifyShell() => SHChangeNotify(0x08000000, 0, IntPtr.Zero, IntPtr.Zero); // SHCNE_ASSOCCHANGED

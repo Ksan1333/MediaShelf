@@ -57,8 +57,28 @@ public sealed class FileAssociationTests : IDisposable
                 Assert.Equal("MediaShelf.Image", capabilities!.GetValue(".png"));
             using (var registered = root.OpenSubKey("RegisteredApplications"))
                 Assert.Equal(@"Software\MediaShelf\Capabilities", registered!.GetValue("MediaShelf"));
+            // ドキュメント（ZIP・PDF）と動画も
+            using (var capabilities = root.OpenSubKey(@"MediaShelf\Capabilities\FileAssociations"))
+            {
+                Assert.Equal("MediaShelf.Document", capabilities!.GetValue(".pdf"));
+                Assert.Equal("MediaShelf.Document", capabilities.GetValue(".zip"));
+                Assert.Equal("MediaShelf.Video", capabilities.GetValue(".mp4"));
+            }
+            using (var command = root.OpenSubKey(@"Classes\MediaShelf.Video\shell\open\command"))
+                Assert.Equal("\"C:\\Apps\\MediaShelf\\MediaShelf.exe\" --open-file \"%1\"", command!.GetValue(""));
+            using (var with = root.OpenSubKey(@"Classes\.mkv\OpenWithProgids"))
+                Assert.Contains("MediaShelf.Video", with!.GetValueNames());
+
+            // 画像だけを登録した前の版の登録は「登録していない」（押し直してもらう）
+            root.DeleteSubKeyTree(@"Classes\MediaShelf.Video");
+            Assert.False(FileAssociation.IsRegistered(root, exe));
+            FileAssociation.Register(root, exe);
 
             FileAssociation.Unregister(root);
+            Assert.Null(root.OpenSubKey(@"Classes\MediaShelf.Document"));
+            Assert.Null(root.OpenSubKey(@"Classes\MediaShelf.Video"));
+            using (var with = root.OpenSubKey(@"Classes\.pdf\OpenWithProgids"))
+                Assert.Empty(with!.GetValueNames());
             Assert.False(FileAssociation.IsRegistered(root, exe));
             Assert.Null(root.OpenSubKey(@"Classes\MediaShelf.Image"));
             Assert.Null(root.OpenSubKey(@"Classes\Applications\MediaShelf.exe"));

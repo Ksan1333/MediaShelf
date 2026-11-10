@@ -243,6 +243,8 @@ public sealed partial class ShellViewModel
             _ = RefreshHomeAsync(); // v0.57.0: 続きからを今の位置にする
         if (last is not null && Works.Contains(last))
             SelectedItem = last;
+        // ビュワーだけのモードで再生していたら、ここからふつうの MediaShelf として動く（v1.13.0）
+        _ = LeaveViewerOnlyAsync();
     }
 
     /// <summary>アプリの終了時: 再生を止めて位置を保存し、保存が終わるまで待つ。起動中のゲームは閉じた時点までの時間を足す。</summary>

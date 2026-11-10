@@ -20,7 +20,7 @@ public sealed class OpenFileTests : IDisposable
 
     public void Dispose() => _temp.Dispose();
 
-    private (LibraryService Library, ShellViewModel Shell, string Root) DemoShell()
+    private (LibraryService Library, ShellViewModel Shell, string Root) DemoShell(bool reload = true)
     {
         var volumes = new FakeVolumeCatalog();
         volumes.Set("vol-e", _temp.Combine("E"));
@@ -31,7 +31,8 @@ public sealed class OpenFileTests : IDisposable
         library.AddRoot(root);
         library.ScanRoot(library.GetRoots().Single());
         var shell = TestShell.Flat(new ShellViewModel(library, new NullOpener(), new NullDialogs(), settings: new ViewSettingsStore(_temp.Combine("data", "settings.json"))));
-        shell.Reload();
+        if (reload)
+            shell.Reload();
         return (library, shell, root);
     }
 
@@ -267,6 +268,69 @@ public sealed class OpenFileTests : IDisposable
         var viewer = Assert.IsType<ViewerViewModel>(shell.Viewer);
         Assert.Equal(3, viewer.PageCount);
         Assert.Equal("架空の投稿", shell.ViewerCurrent?.Title);
+    }
+
+    [Fact]
+    public async Task ViewerOnly_OpensWithoutLoadingTheLibrary_AndStartsItOnceWhenClosed()
+    {
+        var (library, shell, root) = DemoShell(reload: false);
+        var image = library.ListWorks().First(w => w.Unit == WorkUnit.File && FileClassifier.Classify(w.SourcePath) == FileCategory.Image);
+        var started = 0;
+        shell.EnterViewerOnly(() =>
+        {
+            started++;
+            return shell.ReloadAsync();
+        });
+
+        // ライブラリの中の画像でも、読み込まずにその場で開く
+        await shell.OpenFileAsync(Path.Combine(root, image.SourcePath));
+        await shell.LeaveViewerOnlyIfNothingOpenAsync();
+        Assert.NotNull(shell.Viewer);
+        Assert.True(shell.IsViewerOnly);
+        Assert.Equal(0, started);
+        Assert.Empty(shell.Works); // 一覧は読んでいない
+
+        // 「一覧に戻る」（Esc）で、ふつうの MediaShelf として動き始める
+        shell.CloseViewerCommand.Execute(null);
+        Assert.False(shell.IsViewerOnly);
+        Assert.Equal(1, started);
+        await shell.GoHomeCommand.ExecuteAsync(null);
+        Assert.Equal(1, started); // 一度だけ
+    }
+
+    [Fact]
+    public async Task ViewerOnly_HomeButton_StartsTheLibrary()
+    {
+        var (library, shell, root) = DemoShell(reload: false);
+        var image = library.ListWorks().First(w => w.Unit == WorkUnit.File && FileClassifier.Classify(w.SourcePath) == FileCategory.Image);
+        var started = 0;
+        shell.EnterViewerOnly(() =>
+        {
+            started++;
+            return Task.CompletedTask;
+        });
+        await shell.OpenFileAsync(Path.Combine(root, image.SourcePath));
+        await shell.GoHomeCommand.ExecuteAsync(null); // 左上の MediaShelf
+        Assert.Null(shell.Viewer);
+        Assert.True(shell.IsHomePage);
+        Assert.Equal(1, started);
+    }
+
+    [Fact]
+    public async Task ViewerOnly_NothingOpened_StartsTheLibrary()
+    {
+        // 開けなかった（見つからないなど）ときは、ビュワーだけにせず、ふつうの MediaShelf にする
+        var (_, other, _) = DemoShell(reload: false);
+        var otherStarted = 0;
+        other.EnterViewerOnly(() =>
+        {
+            otherStarted++;
+            return Task.CompletedTask;
+        });
+        await other.OpenFileAsync(_temp.Combine("ない.png"));
+        await other.LeaveViewerOnlyIfNothingOpenAsync();
+        Assert.False(other.IsViewerOnly);
+        Assert.Equal(1, otherStarted);
     }
 
     [Fact]

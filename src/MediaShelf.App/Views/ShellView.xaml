@@ -906,14 +906,18 @@
                 </Border.Background>
             <DockPanel Margin="10,12,10,10">
                 <!-- 2026-11-10 ユーザー「サイドバーがごちゃついてるので直してほしい」: 見出しカードを 1 行に細くした（副題をやめた） -->
-                <Border DockPanel.Dock="Top" CornerRadius="14" Margin="0,0,0,8" Padding="8,7">
+                <!-- v1.13.0: 押すとホームへ（ビュワーだけのモードなら、ふつうの MediaShelf として動き始める） -->
+                <Border DockPanel.Dock="Top" CornerRadius="14" Margin="0,0,0,8" Padding="8,7" Cursor="Hand">
+                    <Border.InputBindings>
+                        <MouseBinding MouseAction="LeftClick" Command="{Binding GoHomeCommand}" />
+                    </Border.InputBindings>
                     <Border.Background>
                         <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
                             <GradientStop Offset="0" Color="#FF3D9DFF" />
                             <GradientStop Offset="1" Color="#FF386EF1" />
                         </LinearGradientBrush>
                     </Border.Background>
-                    <StackPanel Orientation="Horizontal" ToolTip="ローカルメディアの棚">
+                    <StackPanel Orientation="Horizontal" ToolTip="ホームへ">
                         <!-- 棚の図形はアプリのアイコンと同じ（Assets/AppLogo.xaml） -->
                         <Border Width="28" Height="28" CornerRadius="9" Background="#3DFFFFFF">
                             <Image Source="{StaticResource AppLogoGlyph}" />
@@ -2087,7 +2091,7 @@
                     </Border>
                     <!-- v1.13.0（2026-11-11 ユーザー希望「エクスプローラーで画像を開いたらMediaShelfが開くようにしたい」） -->
                     <TextBlock Text="エクスプローラーから開く" Style="{StaticResource SettingsHeading}" />
-                    <TextBlock Style="{StaticResource SettingsNote}" Margin="4,0,0,8" Text="エクスプローラーで画像を開いたときに MediaShelf で開けるようにします。ライブラリの外の画像は、同じ投稿の画像を並べて開きます。" />
+                    <TextBlock Style="{StaticResource SettingsNote}" Margin="4,0,0,8" Text="エクスプローラーで画像・ドキュメント（ZIP・PDF）・動画を開いたときに MediaShelf で開けるようにします。そのときはライブラリを読み込まずにビュワーだけで開き、「一覧に戻る」か左上の MediaShelf を押すと、いつもの MediaShelf になります。画像は同じ投稿の画像を並べて開きます。" />
                     <Border Style="{StaticResource SettingsCard}">
                         <StackPanel>
                             <TextBlock Margin="0,8,0,0" Text="{Binding ImageOpenerText}" TextWrapping="Wrap" />

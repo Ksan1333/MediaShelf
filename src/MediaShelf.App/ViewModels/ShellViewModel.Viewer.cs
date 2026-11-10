@@ -414,6 +414,8 @@ public sealed partial class ShellViewModel
             _ = RefreshHomeAsync(); // v0.57.0: 続きからを今のページにする
         if (last is not null && Works.Contains(last))
             SelectedItem = last;
+        // ビュワーだけのモードで開いていたら、ここからふつうの MediaShelf として動く（v1.13.0）
+        _ = LeaveViewerOnlyAsync();
     }
 
     /// <summary>ビューアを閉じる（一覧の選択は変えない）。</summary>
