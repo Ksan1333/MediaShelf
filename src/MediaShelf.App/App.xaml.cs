@@ -55,15 +55,13 @@ public partial class App : Application
         MainWindow.Closing += (_, _) =>
         {
             shell.StopPlaybackForExit();
-            shell.SaveTabsForExit(); // v0.71.0: タブの場所を次の起動で開き直す
         };
         MainWindow.Show();
-        // 起動したらホームを出す（v0.57.0）。読み込む前に切り替え、重い「すべて」の一覧を作らない（v0.58.0）
+        // 起動したらホームを出す（v0.57.0）。読み込む前に切り替え、重い「すべて」の一覧を作らない（v0.58.0）。
+        // 前回のタブは開き直さない（2026-11-10 ユーザー指定「アプリを開くと勝手に複数タブ開く。これやめてほしい」）
         if (!sample)
-            shell.ShowHomeAtStartup(); // v1.12.0: 読み込み中に画面を変えたら、前回のタブで上書きしない
+            shell.ShowHome();
         await shell.ReloadAsync();
-        if (!sample)
-            shell.RestoreTabs(); // v0.71.0: 前回のタブ（読み込んでから開く。なければホームのまま）
         if (sample)
         {
             await shell.ScanAllCommand.ExecuteAsync(null);

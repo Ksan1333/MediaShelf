@@ -129,86 +129,30 @@ public sealed class ScreenTabTests : IDisposable
         Assert.Equal(shelf.Location, shell.CurrentLocation);
     }
 
-    [Fact]
-    public void Tabs_AreRestoredAfterRestart()
-    {
-        var path = _temp.Combine("data", "settings.json");
-        var first = Shell(new ViewSettingsStore(path));
-        OpenShelf(first);
-        first.NewTabCommand.Execute(null);
-        first.SelectedNav = Nav(first, "すべて");
-        first.SearchText = "架空";
-        first.PreviousTabCommand.Execute(null); // フォルダーのタブを開いたまま閉じる
-        first.SaveTabsForExit();
-
-        var second = Shell(new ViewSettingsStore(path));
-        Assert.Single(second.ScreenTabs); // 読み込むまでは 1 つ（ホーム）
-        second.SaveTabsForExit(); // 開き直す前に保存しても、前回のタブは消えない
-        second.RestoreTabs();
-
-        Assert.Equal(["架空の棚1", "すべて"], second.ScreenTabs.Select(t => t.Title));
-        Assert.Same(second.ScreenTabs[0], second.ActiveTab);
-        Assert.True(second.IsFolderMode);
-        Assert.Equal("架空の棚1", second.Breadcrumbs[^1].Label);
-        Assert.Equal(3, second.Items.Count);
-
-        second.NextTabCommand.Execute(null);
-        Assert.Equal("すべて", second.SelectedNav.Label);
-        Assert.Equal("架空", second.SearchText);
-    }
-
     /// <summary>
-    /// 起動してから読み込み終えるまでの間に自分で画面を変えたら、前回のタブには切り替えない（2026-11-10 ユーザー指摘「起動直後に違う画面に行ったりする」）。
-    /// 前回のタブは後ろに足す。何もしていなければ、これまでどおり前回のタブを開く。
+    /// 起動したときはホームのタブ 1 つだけ。前回のタブは開き直さず、保存もしない
+    /// （2026-11-10 ユーザー指定「アプリを開くと勝手に複数タブ開く。これやめてほしい」。v0.71.0 の復元はやめた）。
     /// </summary>
     [Fact]
-    public void Restore_KeepsThePageTheUserChoseWhileLoading()
+    public void Startup_OpensOnlyHome_AndTabsAreNotSaved()
     {
         var path = _temp.Combine("data", "settings.json");
-        new ViewSettingsStore(path).Save(new ViewSettings(Tabs: [new ScreenTabState("すべて")], ActiveTab: 0));
-
-        var moved = Shell(new ViewSettingsStore(path));
-        moved.ShowHomeAtStartup();
-        moved.SelectedNav = Nav(moved, "重複"); // 読み込みの間に押した
-        moved.RestoreTabs();
-        Assert.Equal("重複", moved.SelectedNav.Label);
-        Assert.Equal(2, moved.ScreenTabs.Count);
-        Assert.Same(moved.ScreenTabs[0], moved.ActiveTab);
-        Assert.Equal("すべて", moved.ScreenTabs[1].Title);
-
-        // 押してからホームに戻した場合も、前回のタブへは切り替えない
-        new ViewSettingsStore(path).Save(new ViewSettings(Tabs: [new ScreenTabState("すべて")], ActiveTab: 0));
-        var back = Shell(new ViewSettingsStore(path));
-        back.ShowHomeAtStartup();
-        back.SelectedNav = Nav(back, "重複");
-        back.ShowHome();
-        back.RestoreTabs();
-        Assert.True(back.SelectedNav.IsHome);
-
-        new ViewSettingsStore(path).Save(new ViewSettings(Tabs: [new ScreenTabState("すべて")], ActiveTab: 0));
-        var still = Shell(new ViewSettingsStore(path));
-        still.ShowHomeAtStartup();
-        still.RestoreTabs();
-        Assert.Equal("すべて", still.SelectedNav.Label);
-        Assert.Single(still.ScreenTabs);
-    }
-
-    [Fact]
-    public void RestoringATabWhosePlaceIsGone_FallsBackToHome()
-    {
-        var path = _temp.Combine("data", "settings.json");
-        new ViewSettingsStore(path).Save(new ViewSettings(Tabs: [new ScreenTabState("消えたメディア"), new ScreenTabState("フォルダー", RootId: "no-such-root", Path: "架空")], ActiveTab: 5));
+        new ViewSettingsStore(path).Save(new ViewSettings(Tabs: [new ScreenTabState("すべて"), new ScreenTabState("重複")], ActiveTab: 1));
 
         var shell = Shell(new ViewSettingsStore(path));
-        shell.RestoreTabs();
-
-        Assert.Equal(2, shell.ScreenTabs.Count);
-        Assert.Same(shell.ScreenTabs[1], shell.ActiveTab); // 番号が大きすぎたら最後のタブ
-        Assert.True(shell.IsFolderMode);
-        Assert.Null(shell.CurrentLocation.RootId); // ルートがなければ一番上
-
-        shell.ActiveTab = shell.ScreenTabs[0];
+        shell.ShowHome();
+        Assert.Single(shell.ScreenTabs);
         Assert.True(shell.SelectedNav.IsHome);
+
+        shell.NewTabCommand.Execute(null);
+        shell.SelectedNav = Nav(shell, "すべて");
+        Assert.Equal(2, shell.ScreenTabs.Count);
+        Assert.Null(new ViewSettingsStore(path).Load().Tabs); // 開いたタブは書かない（前回の分も消える）
+
+        var next = Shell(new ViewSettingsStore(path));
+        next.ShowHome();
+        Assert.Single(next.ScreenTabs);
+        Assert.True(next.SelectedNav.IsHome);
     }
 
     [Theory]
@@ -219,17 +163,6 @@ public sealed class ScreenTabTests : IDisposable
     public void TabStrip_ShrinksAllTabsEqually(double available, int count, double expected) =>
         Assert.Equal(expected, MediaShelf.App.Views.TabStripPanel.TabWidth(available, count, 56, 220));
 
-    [Fact]
-    public void OldSettingsWithoutTabs_KeepHome()
-    {
-        var path = _temp.WriteFile(@"data\old.json", """{ "CardSize": "Large" }""");
-        var shell = Shell(new ViewSettingsStore(path));
-        shell.ShowHome();
-        shell.RestoreTabs();
-
-        Assert.Single(shell.ScreenTabs);
-        Assert.True(shell.SelectedNav.IsHome);
-    }
 
     private sealed class NullOpener : IFileOpener
     {

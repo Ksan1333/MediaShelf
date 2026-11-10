@@ -68,18 +68,6 @@ public sealed class HomeToolsTests : IDisposable
         Assert.Equal("設定", shell.PageTitleNav.Label);
     }
 
-    /// <summary>前の版で「受信箱」を開いたまま閉じたタブは、「新着の整理」として開き直す。</summary>
-    [Fact]
-    public void ATabSavedAsInbox_OpensOrganize()
-    {
-        var path = _temp.Combine("data", "settings.json");
-        new ViewSettingsStore(path).Save(new ViewSettings(Tabs: [new ScreenTabState("受信箱")], ActiveTab: 0));
-        var shell = Shell(new ViewSettingsStore(path));
-        shell.RestoreTabs();
-        Assert.Equal("新着の整理", shell.SelectedNav.Label);
-        Assert.True(shell.IsInboxPage);
-    }
-
     /// <summary>進んでいる作業は右下のパネルに出す（割合・詳しい内容・中止）。終わると消える。</summary>
     [Fact]
     public void Activities_ShowPercentDetailAndCancel()

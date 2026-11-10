@@ -6,8 +6,8 @@ using MediaShelf.App.Services;
 namespace MediaShelf.App.ViewModels;
 
 /// <summary>
-/// 画面のタブ（v0.71.0。2026-11-04 決定「画面のタブ（場所を覚えて切替、再生は共通）」「タブは再起動で復元する」、
-/// 2026-11-05 ユーザー希望「タブ機能も付けてほしい」）。仮 UI。
+/// 画面のタブ（v0.71.0。2026-11-04 決定「画面のタブ（場所を覚えて切替、再生は共通）」、
+/// 2026-11-05 ユーザー希望「タブ機能も付けてほしい」）。仮 UI。再起動での復元は 2026-11-10 にやめた（起動はホーム 1 つ）。
 /// タブごとに 左の一覧の項目・フォルダー画面の場所（戻る・進むの履歴も）・入っているグループ（メディアのカード）・検索の文字 を覚える。
 /// 絞り込み（お気に入り・年齢区分・タグ・拡張子）・表示の設定・再生中の音声と動画・ビューアは、どのタブでも共通。
 /// 今のタブの値は ShellViewModel の欄そのもので、ほかのタブに移るとき・保存するときに Capture でタブへ写す。
@@ -42,19 +42,6 @@ public sealed partial class ScreenTab : ObservableObject
     /// <summary>× を出すか（タブが 1 つだけなら閉じない）。</summary>
     [ObservableProperty]
     public partial bool CanClose { get; set; }
-
-    public ScreenTabState ToState() => new(NavLabel, Location.RootId, Location.RootId is null ? null : Location.Path, OpenMedia, OpenGroup,
-        Search.Length > 0 ? Search : null);
-
-    public static ScreenTab FromState(ScreenTabState state) => new()
-    {
-        NavLabel = state.Nav,
-        Location = state.RootId is { } root ? new FolderLocation(root, state.Path ?? "") : FolderLocation.Top,
-        OpenMedia = state.Media,
-        OpenGroup = state.Group,
-        Search = state.Search ?? "",
-        Title = state.Nav,
-    };
 }
 
 public sealed partial class ShellViewModel
@@ -64,23 +51,6 @@ public sealed partial class ShellViewModel
 
     private ScreenTab _activeTab = null!;
 
-    /// <summary>保存してあったタブ（RestoreTabs で開くまで、保存のときはこれをそのまま書く）。</summary>
-    private List<ScreenTabState>? _savedTabs;
-
-    private int _savedActiveTab;
-
-    /// <summary>起動してホームを出してから、前回のタブを開き直すまでの間か（この間に画面を変えたら _movedDuringStartup）。</summary>
-    private bool _watchingStartup;
-
-    private bool _movedDuringStartup;
-
-    /// <summary>起動したときのホーム（App から呼ぶ）。このあと RestoreTabs までに画面を変えたら、前回のタブには切り替えない。</summary>
-    public void ShowHomeAtStartup()
-    {
-        ShowHome();
-        _watchingStartup = true;
-        _movedDuringStartup = false;
-    }
 
     /// <summary>タブを切り替えている間（検索の文字を戻しても一覧を作り直さない）。</summary>
     private bool _switchingTab;
@@ -96,54 +66,15 @@ public sealed partial class ShellViewModel
         }
     }
 
-    private void InitScreenTabs(ViewSettings view)
+    /// <summary>
+    /// 起動したときはホームのタブ 1 つだけ（2026-11-10 ユーザー指定「アプリを開くと勝手に複数タブ開く。これやめてほしい」）。
+    /// v0.71.0 から前回のタブを開き直していたが、やめた。設定に残っている前回のタブ（Tabs）は読まず、次に保存するときに消える。
+    /// </summary>
+    private void InitScreenTabs()
     {
         _activeTab = new ScreenTab { IsActive = true };
         ScreenTabs.Add(_activeTab);
-        if (view.Tabs is { Count: > 0 } tabs)
-        {
-            _savedTabs = tabs;
-            _savedActiveTab = Math.Clamp(view.ActiveTab, 0, tabs.Count - 1);
-        }
         RefreshTabClose();
-    }
-
-    /// <summary>
-    /// 前回のタブを開き直す（起動して読み込んだあとに 1 回だけ。App から呼ぶ）。保存したタブがなければ何もしない（ホームのまま）。
-    /// 項目（メディア）がなくなっていたらホームにする。フォルダー・グループがなくなっていたら一番上に戻る。
-    /// </summary>
-    public void RestoreTabs()
-    {
-        var moved = _watchingStartup && (_movedDuringStartup || ScreenTabs.Count != 1 || !SelectedNav.IsHome
-            || !string.IsNullOrEmpty(SearchText) || IsViewerOpen || Player is not null);
-        _watchingStartup = false;
-        if (_savedTabs is not { } saved)
-            return;
-        _savedTabs = null;
-        if (moved)
-        {
-            // 読み込みの間に自分で画面を変えていたら、そこに居続ける（2026-11-10 ユーザー指摘「起動直後に違う画面に行ったりする」）。
-            // 前回のタブは後ろに足すだけで、切り替えない
-            foreach (var state in saved)
-            {
-                var tab = ScreenTab.FromState(state);
-                ScreenTabs.Add(tab);
-                DescribeTab(tab, FindNav(tab.NavLabel));
-            }
-            RefreshTabClose();
-            SaveSettings();
-            return;
-        }
-        ScreenTabs.Clear();
-        foreach (var state in saved)
-            ScreenTabs.Add(ScreenTab.FromState(state));
-        _activeTab = ScreenTabs[_savedActiveTab];
-        _activeTab.IsActive = true;
-        ApplyTabState(_activeTab);
-        foreach (var tab in ScreenTabs.Where(t => !t.IsActive))
-            DescribeTab(tab, FindNav(tab.NavLabel));
-        RefreshTabClose();
-        OnPropertyChanged(nameof(ActiveTab));
     }
 
     /// <summary>タブを選ぶ（今のタブの場所を覚えてから、そのタブの場所に移る）。</summary>
@@ -205,12 +136,7 @@ public sealed partial class ShellViewModel
         UpdateTabTitle();
     }
 
-    private NavItem? FindNav(string label)
-    {
-        if (label is "受信箱" or "整理")
-            label = "新着の整理"; // v1.12.0: 「受信箱」は「新着の整理」に名前を変えた（前の版で保存したタブ。途中の名前「整理」も）
-        return _nav.FirstOrDefault(n => n.Label == label && IsNavReachable(n));
-    }
+    private NavItem? FindNav(string label) => _nav.FirstOrDefault(n => n.Label == label && IsNavReachable(n));
 
     /// <summary>今のタブの名前を今の場所に合わせる（項目・フォルダー・グループを移ったとき）。</summary>
     private void UpdateTabTitle()
@@ -356,17 +282,4 @@ public sealed partial class ShellViewModel
         ActivateTab(ScreenTabs[index]);
     }
 
-    /// <summary>保存するタブ（まだ前回のタブを開いていなければ、前回のものをそのまま）。</summary>
-    private (List<ScreenTabState>? Tabs, int Active) TabsToSave()
-    {
-        if (_savedTabs is { } saved)
-            return (saved, _savedActiveTab);
-        if (_activeTab is null)
-            return (null, 0);
-        CaptureActiveTab();
-        return ([.. ScreenTabs.Select(t => t.ToState())], ScreenTabs.IndexOf(_activeTab));
-    }
-
-    /// <summary>アプリを閉じるときに、今のタブの場所を保存する。</summary>
-    public void SaveTabsForExit() => SaveSettings();
 }

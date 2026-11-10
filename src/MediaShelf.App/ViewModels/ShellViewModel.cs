@@ -186,7 +186,7 @@ public sealed partial class ShellViewModel : ObservableObject
         _pendingRescans.UnionWith(view.PendingRescans ?? []);
         CardWidth = MinCardWidthFor(CardSize);
         ColumnCount = 5;
-        InitScreenTabs(view); // v0.71.0: 画面のタブ（前回のタブは RestoreTabs で開く）
+        InitScreenTabs(); // v0.71.0: 画面のタブ（2026-11-10 から前回のタブは開かない）
         SelectedNav = NavItems.First(n => n.Label == "すべて"); // v0.69.0: フォルダーがホームの下に来たので、名前で選ぶ
         StatusText = "フォルダーを追加すると作品を読み込みます";
         // 読み込んだ値をそのまま書き戻さないよう、最後に設定する
@@ -384,7 +384,6 @@ public sealed partial class ShellViewModel : ObservableObject
     {
         if (_settings is null)
             return;
-        var (tabs, activeTab) = TabsToSave(); // v0.71.0
         _settings.Save(new ViewSettings(
             _commonView.CardSize, _commonView.GroupBy, _commonView.IsGridView, BlurEnabled, BlurFrom, BlurStrength, RevealOnHover,
             _commonView.SortBy, _commonView.SortDescending,
@@ -398,7 +397,8 @@ public sealed partial class ShellViewModel : ObservableObject
             SidebarItems: _keptSidebarItems, LibraryItems: null,
             PendingRescans: _pendingRescans.Count > 0 ? [.. _pendingRescans] : null, GroupDisplay: _commonView.GroupDisplay,
             MediaViews: _mediaViews.Count > 0 ? new(_mediaViews) : null, ShowWorkInfo: ShowWorkInfoOnOpen,
-            Tabs: tabs, ActiveTab: activeTab, AiTagWhenRegistered: AiTagWhenRegistered, RecentDestinations: [.. _recentDestinations],
+            Tabs: null, ActiveTab: 0, AiTagWhenRegistered: AiTagWhenRegistered, // 2026-11-10: タブは保存しない（起動はホーム 1 つ）
+            RecentDestinations: [.. _recentDestinations],
             DuplicateFolders: _duplicateFolders.Count > 0 ? [.. _duplicateFolders] : null,
             TileColors: _tileColors.Count > 0 ? new Dictionary<string, string>(_tileColors) : null));
     }
@@ -594,8 +594,6 @@ public sealed partial class ShellViewModel : ObservableObject
     partial void OnSelectedNavChanged(NavItem value)
     {
         _tagJumpKey = null; // v0.69.1: 項目を切り替えたら、タグから来た一覧ではなくなる（タグを押したときは、このあとで付け直す）
-        if (_watchingStartup)
-            _movedDuringStartup = true; // 読み込み中に画面を変えた（前回のタブで上書きしない）
         HideHoverPreview();
         if (value is not { IsHome: true })
             ClearResumeTexts(); // v0.60.0: 続きからの位置はホームのカードだけに出す
