@@ -33,6 +33,19 @@ public static class FileAssociation
         return processPath;
     }
 
+    /// <summary>
+    /// 登録に書く exe を選ぶ。KsanHub で入れた MediaShelf（%LOCALAPPDATA%\MediaShelf）があれば、手元でビルドした exe から起動していても
+    /// そちらにする（手元の exe は消すことがあるため。2026-11-11 ユーザー希望「Claude\MediaShelfは将来的に消すのでインストール先の…」）。
+    /// </summary>
+    public static string PreferredExe(string processPath, string? installRoot = null)
+    {
+        installRoot ??= Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppName);
+        var stub = Path.Combine(installRoot, "MediaShelf.exe");
+        if (File.Exists(stub) && File.Exists(Path.Combine(installRoot, "current", "MediaShelf.exe")))
+            return stub;
+        return LauncherPath(processPath);
+    }
+
     public static string CommandFor(string exe) => $"\"{exe}\" {OpenFileChannel.Argument} \"%1\"";
 
     /// <summary>登録する（software は HKCU\Software。テストでは別の場所を渡す）。</summary>

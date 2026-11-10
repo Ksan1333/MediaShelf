@@ -16,7 +16,7 @@ public partial class ShellViewModel
     public Func<RegistryKey?> AssociationRoot { get; set; } = () => Registry.CurrentUser.CreateSubKey("Software");
 
     /// <summary>登録に書く exe（KsanHub で入れたものは更新しても変わらない起動用の exe）。</summary>
-    public string? AssociationExe { get; set; } = Environment.ProcessPath is { } path ? FileAssociation.LauncherPath(path) : null;
+    public string? AssociationExe { get; set; } = Environment.ProcessPath is { } path ? FileAssociation.PreferredExe(path) : null;
 
     /// <summary>Windows の設定などを開く（テストでは開かない）。</summary>
     public Action<string> OpenUri { get; set; } = uri => Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true })?.Dispose();
@@ -39,9 +39,10 @@ public partial class ShellViewModel
         }
     }
 
-    public string ImageOpenerText => IsImageOpenerRegistered
+    public string ImageOpenerText => (IsImageOpenerRegistered
         ? "登録済みです。画像を右クリック →「プログラムから開く」に MediaShelf が出ます。いつも MediaShelf で開くには、Windows の設定の「既定のアプリ」→ MediaShelf で、画像の種類ごとに選んでください。"
-        : "まだ登録していません。登録すると、画像を右クリック →「プログラムから開く」と、Windows の設定の「既定のアプリ」に MediaShelf が出ます（既定のアプリは Windows の決まりで、ご自身で選びます）。";
+        : "まだ登録していません。登録すると、画像を右クリック →「プログラムから開く」と、Windows の設定の「既定のアプリ」に MediaShelf が出ます（既定のアプリは Windows の決まりで、ご自身で選びます）。")
+        + (AssociationExe is { } exe ? "\n開く MediaShelf: " + exe : "");
 
     /// <summary>登録して、Windows の既定のアプリの設定（MediaShelf のページ）を開く。</summary>
     [RelayCommand]

@@ -86,6 +86,22 @@ public sealed class FileAssociationTests : IDisposable
     }
 
     [Fact]
+    public void PreferredExe_UsesTheInstalledAppEvenWhenStartedFromABuiltExe()
+    {
+        var built = _temp.Combine("Claude", "MediaShelf.exe");
+        var installed = _temp.Combine("LocalAppData", "MediaShelf");
+
+        // 入れていなければ、起動した exe
+        Assert.Equal(built, FileAssociation.PreferredExe(built, installed));
+
+        Directory.CreateDirectory(Path.Combine(installed, "current"));
+        File.WriteAllText(Path.Combine(installed, "MediaShelf.exe"), "");
+        File.WriteAllText(Path.Combine(installed, "current", "MediaShelf.exe"), "");
+        // 手元の exe は消すことがあるので、入れてあればそちらの起動用の exe
+        Assert.Equal(Path.Combine(installed, "MediaShelf.exe"), FileAssociation.PreferredExe(built, installed));
+    }
+
+    [Fact]
     public void Settings_RegisterOpensTheDefaultAppsPage_AndUnregisterRemoves()
     {
         var volumes = new FakeVolumeCatalog();
