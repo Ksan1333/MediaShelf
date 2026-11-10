@@ -59,6 +59,12 @@ public partial class ShellViewModel
             var row = RowFor(work);
             if (Works.Contains(row))
                 SelectedItem = row;
+            // 画像は、同じフォルダーの画像を名前順に並べて前後へ送れるようにする（今の一覧にない画像でも。2026-11-10 ユーザー指摘「スライドできない」）
+            if (IsImageFile(work) && !ShownWorks.Contains(row) && RootPathOf(row) is not null)
+            {
+                OpenImages(row, ImagesBeside(work));
+                return;
+            }
             await OpenAsync(row);
             return;
         }
@@ -72,7 +78,8 @@ public partial class ShellViewModel
             ? await Task.Run(() => FolderContents(path))
             : FileClassifier.Classify(path) switch
             {
-                FileCategory.Image => (new List<string> { path }, new List<string>()),
+                // 同じフォルダーの画像を名前順に並べ、開いた画像から前後へ送れるようにする
+                FileCategory.Image => (await Task.Run(() => ImagesBeside(path)), new List<string>()),
                 FileCategory.Video or FileCategory.Audio => (new List<string>(), new List<string> { path }),
                 _ => (new List<string>(), new List<string>()),
             };
@@ -99,7 +106,8 @@ public partial class ShellViewModel
             var (source, error) = await Task.Run(() => OpenLooseBook(path, category, images));
             if (source is not null)
             {
-                ShowLooseViewer(row, source, isBook: kind == MediaKind.Manga);
+                var start = category == FileCategory.Image ? Math.Max(0, images.FindIndex(p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase))) : 0;
+                ShowLooseViewer(row, source, isBook: kind == MediaKind.Manga, start);
                 return;
             }
             if (category is not (FileCategory.Archive or FileCategory.Pdf))
@@ -116,6 +124,36 @@ public partial class ShellViewModel
             OpenResult.Blocked => "実行ファイルは開きません",
             _ => $"「{title}」を開けませんでした",
         };
+    }
+
+    /// <summary>画像と同じフォルダーにある画像（名前の自然順。読めなければその画像だけ）。</summary>
+    private static List<string> ImagesBeside(string image)
+    {
+        try
+        {
+            var folder = Path.GetDirectoryName(image)!;
+            var images = Directory.EnumerateFiles(folder)
+                .Where(p => FileClassifier.Classify(p) == FileCategory.Image)
+                .Order(NaturalStringComparer.Instance)
+                .ToList();
+            return images.Count > 0 ? images : [image];
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return [image];
+        }
+    }
+
+    /// <summary>ライブラリの画像の作品と同じフォルダーにある画像の作品（名前の自然順）。</summary>
+    private List<WorkRow> ImagesBeside(WorkSummary work)
+    {
+        var folder = Path.GetDirectoryName(work.SourcePath) ?? "";
+        return _allWorks
+            .Where(w => w.RootId == work.RootId && IsImageFile(w)
+                && string.Equals(Path.GetDirectoryName(w.SourcePath) ?? "", folder, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(w => w.SourcePath, NaturalStringComparer.Instance)
+            .Select(RowFor)
+            .ToList();
     }
 
     /// <summary>フォルダーの中の画像と、動画・音声（下のフォルダーも。浅い階層から自然順）。</summary>
@@ -159,7 +197,7 @@ public partial class ShellViewModel
     }
 
     /// <summary>ライブラリの外のファイルをビューアで開く（続きから・しおり・次の巻は使わない）。</summary>
-    private void ShowLooseViewer(WorkRow row, IPageSource source, bool isBook)
+    private void ShowLooseViewer(WorkRow row, IPageSource source, bool isBook, int start = 0)
     {
         ++_viewerOpen;
         _viewerLoadingId = null;
@@ -167,20 +205,20 @@ public partial class ShellViewModel
         if (IsVideoOpen)
             StopPlayer();
         DisposeViewer();
-        var viewer = new ViewerViewModel(row.Title, source, isBook, _readerOptions, 0);
+        var viewer = new ViewerViewModel(row.Title, source, isBook, _readerOptions, start);
         viewer.OptionsChanged += options =>
         {
             _readerOptions = isBook ? options : _readerOptions with { SlideshowSeconds = options.SlideshowSeconds };
             SaveSettings();
         };
         Attach(viewer);
-        if (isBook)
-            _viewerWork = row;
-        else
-            _viewerImages = [row];
+        // 画像を何枚並べても、見ているのはこの 1 件（左の一覧の選択がほかの作品へ移らないように）
+        _viewerWork = row;
         Viewer = viewer;
         SetViewerCurrent(row);
         EndViewedSwap();
-        StatusText = $"「{row.Title}」を開きました（ライブラリの外のファイル）";
+        StatusText = source.Pages.Count > 1
+            ? $"「{row.Title}」を開きました（{start + 1} / {source.Pages.Count}・ライブラリの外のファイル）"
+            : $"「{row.Title}」を開きました（ライブラリの外のファイル）";
     }
 }

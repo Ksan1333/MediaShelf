@@ -138,6 +138,42 @@ public sealed class OpenFileTests : IDisposable
     }
 
     [Fact]
+    public async Task OpenFile_Image_CanSlideToTheOtherImagesInTheFolder()
+    {
+        var (library, shell, root) = DemoShell();
+        var image = library.ListWorks().First(w => w.Unit == WorkUnit.File && FileClassifier.Classify(w.SourcePath) == FileCategory.Image);
+        var ext = Path.GetExtension(image.SourcePath);
+        var folder = _temp.Combine("外", "作者");
+        Directory.CreateDirectory(folder);
+        foreach (var name in new[] { "投稿_10", "投稿_2", "投稿_1" })
+            File.Copy(Path.Combine(root, image.SourcePath), Path.Combine(folder, name + ext));
+        File.WriteAllText(Path.Combine(folder, "メモ.txt"), "画像ではない");
+
+        // ライブラリの外: 同じフォルダーの画像を名前順（1, 2, 10）に並べ、開いた画像から
+        await shell.OpenFileAsync(Path.Combine(folder, "投稿_2" + ext));
+        var viewer = Assert.IsType<ViewerViewModel>(shell.Viewer);
+        Assert.Equal(3, viewer.PageCount);
+        Assert.Equal(1, viewer.CurrentPage);
+        viewer.Next();
+        Assert.Equal(2, viewer.CurrentPage);
+        Assert.True(ShellViewModel.IsLoose(shell.ViewerCurrent!.Work)); // 送っても見ている作品はそのまま（左の一覧でほかの作品を選ばない）
+
+        // ライブラリの画像: 今の一覧（ホーム）になくても、同じフォルダーの画像を並べる
+        shell.ShowHome();
+        var cg = library.ListWorks().Where(w => w.Unit == WorkUnit.File && FileClassifier.Classify(w.SourcePath) == FileCategory.Image)
+            .GroupBy(w => Path.GetDirectoryName(w.SourcePath)).Where(g => g.Count() >= 2)
+            .Select(g => g.OrderBy(w => w.SourcePath, StringComparer.Ordinal).ToList()).FirstOrDefault()
+            ?? throw new InvalidOperationException("見本に同じフォルダーの画像が 2 つ以上ない");
+        await shell.OpenFileAsync(Path.Combine(root, cg[1].SourcePath));
+        viewer = Assert.IsType<ViewerViewModel>(shell.Viewer);
+        Assert.Equal(cg.Count, viewer.PageCount);
+        Assert.Equal(1, viewer.CurrentPage);
+        Assert.Equal(cg[1].Id, shell.ViewerCurrent?.Work.Id);
+        viewer.Previous();
+        Assert.Equal(cg[0].Id, shell.ViewerCurrent?.Work.Id);
+    }
+
+    [Fact]
     public async Task OpenFile_OutsideFolderOfImages_OpensAsPages()
     {
         var (library, shell, root) = DemoShell();

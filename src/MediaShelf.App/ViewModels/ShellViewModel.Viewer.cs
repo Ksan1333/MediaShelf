@@ -270,8 +270,8 @@ public sealed partial class ShellViewModel
             : $"「{row.Title}」を開きました";
     }
 
-    /// <summary>画像: 表示中の一覧にある画像を順に見られるようにして、row から開く。</summary>
-    private void OpenImages(WorkRow row)
+    /// <summary>画像: 表示中の一覧（images があればその並び）にある画像を順に見られるようにして、row から開く。</summary>
+    private void OpenImages(WorkRow row, IReadOnlyList<WorkRow>? images = null)
     {
         ++_viewerOpen;
         _viewerLoadingId = null;
@@ -279,7 +279,7 @@ public sealed partial class ShellViewModel
         if (IsVideoOpen)
             StopPlayer();
         DisposeViewer();
-        var rows = ShownWorks.Where(r => IsImageFile(r.Work) && RootPathOf(r) is not null && !_leaving.Contains(r.Work.Id)).ToList();
+        var rows = (images ?? ShownWorks).Where(r => IsImageFile(r.Work) && RootPathOf(r) is not null && !_leaving.Contains(r.Work.Id)).ToList();
         var index = rows.IndexOf(row);
         if (index < 0)
         {
