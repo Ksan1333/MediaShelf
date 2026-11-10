@@ -340,6 +340,75 @@ public sealed class DuplicateTests : IDisposable
     }
 
     /// <summary>
+    /// 行のどこを押しても選ぶ・外す（2026-11-10 ユーザー希望「チェックボックスをタップしないと選択されない」）。
+    /// ダブルクリックは開くだけで、チェックは元のまま。保管のファイルは押しても選ばれない。
+    /// </summary>
+    [Fact]
+    public void Page_ClickingARowTogglesIt_AndDoubleClickOnlyOpens()
+    {
+        var (_, copy, kept, _) = Library();
+        var opener = new Opener();
+        var shell = new ShellViewModel(_library, opener, new Dialogs());
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "重複");
+        shell.AddDuplicateFolderPath(_root);
+        shell.FindDuplicates();
+        var group = shell.DuplicateGroups.Single(g => g.Files.Count == 3);
+        DuplicateFileRow Row(string path) => group.Files.Single(f => f.File.FullPath == path);
+
+        shell.ClickDuplicateRow(Row(copy), 1);
+        Assert.True(Row(copy).IsChecked);
+        shell.ClickDuplicateRow(Row(copy), 1);
+        Assert.False(Row(copy).IsChecked);
+
+        // ダブルクリック = 1 回目（切り替え）＋ 2 回目（戻して開く）
+        shell.ClickDuplicateRow(Row(copy), 1);
+        shell.ClickDuplicateRow(Row(copy), 2);
+        Assert.False(Row(copy).IsChecked);
+        Assert.Equal([copy], opener.Opened);
+
+        shell.ClickDuplicateRow(Row(kept), 1);
+        Assert.False(Row(kept).IsChecked);
+    }
+
+    /// <summary>画面: 行の名前の文字を押すと、その行のチェックが入る（チェックボックスを押さなくても）。</summary>
+    [Fact]
+    public void Page_PressingTheRowTextChecksIt()
+    {
+        var (_, copy, _, _) = Library();
+        var shell = new ShellViewModel(_library, new Opener(), new Dialogs());
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "重複");
+        shell.AddDuplicateFolderPath(_root);
+        shell.FindDuplicates();
+        var row = shell.DuplicateGroups.SelectMany(g => g.Files).Single(f => f.File.FullPath == copy);
+
+        StaRunner.Run(() =>
+        {
+            var view = new MediaShelf.App.Views.ShellView { DataContext = shell };
+            SnapshotRenderer.Render(view, 1280, 1600);
+            var name = Descendants(view).OfType<System.Windows.Controls.TextBlock>().First(t => t.Text == row.Name && t.DataContext == row);
+            var press = new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0, System.Windows.Input.MouseButton.Left)
+            {
+                RoutedEvent = System.Windows.Input.Mouse.MouseDownEvent, // 実際の押し方と同じく、MouseDown から各部品の MouseLeftButtonDown が起きる
+            };
+            typeof(System.Windows.Input.MouseButtonEventArgs).GetProperty("ClickCount")!.SetValue(press, 1);
+            name.RaiseEvent(press);
+            return 0;
+        });
+        Assert.True(row.IsChecked);
+    }
+
+    private static IEnumerable<System.Windows.DependencyObject> Descendants(System.Windows.DependencyObject node)
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(node); i++)
+        {
+            var child = VisualTreeHelper.GetChild(node, i);
+            yield return child;
+            foreach (var inner in Descendants(child))
+                yield return inner;
+        }
+    }
+
+    /// <summary>
     /// 進み具合（2026-11-10 ユーザー指摘「進捗率が分からないの不便」）: 手順の番号と割合を数字で出し、3 秒たってから残り時間の見込みを出す。
     /// 数える手順は全体の数が分からないので、見つけた数だけ。
     /// </summary>
@@ -410,7 +479,13 @@ public sealed class DuplicateTests : IDisposable
 
     private sealed class Opener : IFileOpener
     {
-        public OpenResult Open(string fullPath) => OpenResult.Opened;
+        public List<string> Opened { get; } = [];
+
+        public OpenResult Open(string fullPath)
+        {
+            Opened.Add(fullPath);
+            return OpenResult.Opened;
+        }
 
         public OpenResult Reveal(string fullPath) => OpenResult.Opened;
     }

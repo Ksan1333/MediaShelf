@@ -504,6 +504,26 @@ public partial class ShellView : UserControl
         menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
         menu.IsOpen = true;
     }
+    /// <summary>重複の行を押した（チェックボックスはそれ自身で切り替わるので除く）。</summary>
+    private void OnDuplicateRowMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.OriginalSource is DependencyObject source && FindAncestor<CheckBox>(source) is not null)
+            return;
+        if (sender is FrameworkElement { DataContext: ViewModels.DuplicateFileRow row } && DataContext is ShellViewModel shell)
+        {
+            shell.ClickDuplicateRow(row, e.ClickCount);
+            e.Handled = true;
+        }
+    }
+
+    private static T? FindAncestor<T>(DependencyObject? node) where T : DependencyObject
+    {
+        for (; node is not null; node = node is Visual or System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(node) : LogicalTreeHelper.GetParent(node))
+            if (node is T found)
+                return found;
+        return null;
+    }
+
     /// <summary>リスト表示で Ctrl / Shift による選択が変わったら、件数などを更新する。</summary>
     private void OnListSelectionChanged(object sender, SelectionChangedEventArgs e) =>
         (DataContext as ShellViewModel)?.NotifyListSelectionChanged();

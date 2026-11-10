@@ -2575,10 +2575,8 @@
                                                     <ItemsControl.ItemTemplate>
                                                         <DataTemplate DataType="{x:Type vm:DuplicateFileRow}">
                                                             <Border x:Name="Card" Margin="0,1" Padding="6,3,8,3" CornerRadius="8" BorderThickness="1"
-                                                                    Background="Transparent" BorderBrush="Transparent" ToolTip="{Binding File.FullPath}">
-                                                                <Border.InputBindings>
-                                                                    <MouseBinding MouseAction="LeftDoubleClick" CommandParameter="{Binding}" Command="{Binding Data.OpenDuplicateFileCommand, Source={StaticResource Shell}}" />
-                                                                </Border.InputBindings>
+                                                                    Background="Transparent" BorderBrush="Transparent" ToolTip="{Binding File.FullPath}" Cursor="Hand"
+                                                                    MouseLeftButtonDown="OnDuplicateRowMouseDown"><!-- 行のどこを押しても選ぶ・外す（ダブルクリックで開く。2026-11-10 ユーザー希望） -->
                                                                 <Border.ContextMenu>
                                                                     <ContextMenu Style="{StaticResource DarkContextMenu}">
                                                                         <MenuItem Header="開く" FontWeight="Bold" CommandParameter="{Binding}" Command="{Binding Data.OpenDuplicateFileCommand, Source={StaticResource Shell}}" />
