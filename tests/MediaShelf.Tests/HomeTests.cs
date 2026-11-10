@@ -156,10 +156,10 @@ public sealed class HomeTests : IDisposable
         var shell = Shell();
         var shown = shell.NavView.Cast<NavItem>().ToList();
         // v1.12.0（2026-11-10 ユーザー指定）: 受信箱は「新着の整理」に名前を変え、バックアップと重複はホームの中のタブ
-        Assert.Equal(["ホーム", "フォルダー", "新着の整理", "タグ"], shown.Where(n => n.Section == "").Select(n => n.Label));
+        Assert.Equal(["ホーム", "フォルダー", "新着の整理"], shown.Where(n => n.Section == "").Select(n => n.Label));
         Assert.Equal("すべて", shown.First(n => n.Section == "ライブラリ").Label);
         // 2026-11-10 ユーザー指定「バックアップ・重複はサイドバーに出そう。サイドバーがごちゃついてるので直して」: 見出し「ツール」、ガイドと設定は下の段
-        Assert.Equal(["バックアップ", "重複"], shown.Where(n => n.Section == "ツール").Select(n => n.Label));
+        Assert.Equal(["タグ", "バックアップ", "重複"], shown.Where(n => n.Section == "ツール").Select(n => n.Label)); // 2026-11-10 ユーザー指定「タグもツールに移してほしい」
         Assert.Equal(["ガイド", "設定"], shell.FooterNavs.Select(n => n.Label));
         Assert.Equal(["", "ライブラリ", "ツール"], shown.Select(n => n.Section).Distinct());
         Assert.DoesNotContain(items, n => n.Section == "仕分け"); // v1.12.0: 前の「整理」の画面はなくしたまま
