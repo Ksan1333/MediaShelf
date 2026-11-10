@@ -762,14 +762,8 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
         var list = works as IReadOnlyCollection<WorkSummary> ?? works.ToList();
         foreach (var root in roots)
         {
-            if (root is not { State: RootState.Online, CurrentPath: { } rootPath })
+            if (RelativeToRoot(full, root) is not { } relative)
                 continue;
-            var prefix = Path.GetFullPath(rootPath);
-            if (!Path.EndsInDirectorySeparator(prefix))
-                prefix += Path.DirectorySeparatorChar;
-            if (!full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-                continue;
-            var relative = full[prefix.Length..];
             WorkSummary? best = null;
             var bestScore = -1;
             foreach (var work in list)
@@ -784,6 +778,24 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
                 return best;
         }
         return null;
+    }
+
+    /// <summary>パスがどれかの（接続している）ルートの中にあるか。</summary>
+    public static bool IsInRoots(string path, IReadOnlyList<RootStatus> roots)
+    {
+        var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        return roots.Any(r => RelativeToRoot(full, r) is not null);
+    }
+
+    /// <summary>フルパスの、ルートからの相対パス（ルートの中になければ・ルートが接続していなければ null）。</summary>
+    private static string? RelativeToRoot(string full, RootStatus root)
+    {
+        if (root is not { State: RootState.Online, CurrentPath: { } rootPath })
+            return null;
+        var prefix = Path.GetFullPath(rootPath);
+        if (!Path.EndsInDirectorySeparator(prefix))
+            prefix += Path.DirectorySeparatorChar;
+        return full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ? full[prefix.Length..] : null;
     }
 
     /// <summary>作品が relative（ルートからのパス）にあたるか。あたらなければ -1、あたれば近いほど大きい値。</summary>

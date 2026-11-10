@@ -20,8 +20,12 @@ public partial class ShellViewModel
     /// <summary>ライブラリの外のファイルを開いた作品か。</summary>
     public static bool IsLoose(WorkSummary work) => work.RootId == LooseRootId;
 
-    /// <summary>パスのファイル・フォルダーを開く。ライブラリの作品はその作品を、外のものはそのファイルだけを開く。</summary>
-    public async Task OpenFileAsync(string path)
+    /// <summary>
+    /// パスのファイル・フォルダーを開く。ライブラリの作品はその作品を、外のものはそのファイルだけを開く。
+    /// libraryLoading は起動直後の一覧の読み込み（20 万件では 10 秒以上かかる）。外のファイルはそれを待たずにすぐ開き、
+    /// ライブラリのファイルは読み込み終わってから開く（2026-11-10 ユーザー指摘「MediaShelfは開かれるけどビュワーが開かない」）。
+    /// </summary>
+    public async Task OpenFileAsync(string path, Task? libraryLoading = null)
     {
         string full;
         try
@@ -38,6 +42,17 @@ public partial class ShellViewModel
         {
             StatusText = $"「{name}」が見つかりません";
             return;
+        }
+        if (libraryLoading is { IsCompleted: false })
+        {
+            var roots = await Task.Run(_library.GetRoots);
+            if (!LibraryService.IsInRoots(full, roots))
+            {
+                await OpenLooseAsync(full, name);
+                return;
+            }
+            StatusText = $"ライブラリを読み込んでいます。読み込み終わったら「{name}」を開きます";
+            await libraryLoading;
         }
         if (LibraryService.FindWorkByPath(full, _allWorks, _roots) is { } work)
         {

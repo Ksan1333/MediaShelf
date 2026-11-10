@@ -94,6 +94,50 @@ public sealed class OpenFileTests : IDisposable
     }
 
     [Fact]
+    public async Task OpenFile_AtStartup_FromHome_OpensTheViewer()
+    {
+        var (library, shell, root) = DemoShell();
+        var image = library.ListWorks().First(w => w.Unit == WorkUnit.File && FileClassifier.Classify(w.SourcePath) == FileCategory.Image);
+        var outside = _temp.Combine("外", "起動時" + Path.GetExtension(image.SourcePath));
+        Directory.CreateDirectory(Path.GetDirectoryName(outside)!);
+        File.Copy(Path.Combine(root, image.SourcePath), outside);
+        shell.ShowHome();
+        await shell.ReloadAsync();
+        shell.ShowGuideOnFirstRun();
+        await shell.OpenFileAsync(outside);
+        Assert.True(shell.IsViewerFull, shell.StatusText);
+        await shell.ResumePendingRescansAsync();
+        await shell.ApplyAutoTagsAsync();
+        Assert.True(shell.IsViewerFull, shell.StatusText);
+    }
+
+    [Fact]
+    public async Task OpenFile_WhileLoading_OpensOutsideFilesAtOnce_AndLibraryFilesAfterLoading()
+    {
+        var (library, shell, root) = DemoShell();
+        var image = library.ListWorks().First(w => w.Unit == WorkUnit.File && FileClassifier.Classify(w.SourcePath) == FileCategory.Image);
+        var outside = _temp.Combine("外", "すぐ開く" + Path.GetExtension(image.SourcePath));
+        Directory.CreateDirectory(Path.GetDirectoryName(outside)!);
+        File.Copy(Path.Combine(root, image.SourcePath), outside);
+
+        // 外のファイルは、一覧の読み込み（20 万件では 10 秒以上）を待たない
+        var loading = new TaskCompletionSource();
+        await shell.OpenFileAsync(outside, loading.Task);
+        Assert.True(shell.IsViewerFull);
+        Assert.True(ShellViewModel.IsLoose(shell.ViewerCurrent!.Work));
+
+        // ライブラリのファイルは、読み込み終わってから開く（待っている間はそう知らせる）
+        var book = library.ListWorks().First(w => w.Unit == WorkUnit.File && w.Kind == MediaKind.Manga && ShellViewModel.CanOpenInApp(w));
+        var opening = shell.OpenFileAsync(Path.Combine(root, book.SourcePath), loading.Task);
+        await Task.Delay(200);
+        Assert.False(opening.IsCompleted);
+        Assert.StartsWith("ライブラリを読み込んでいます", shell.StatusText, StringComparison.Ordinal);
+        loading.SetResult();
+        await opening;
+        Assert.Equal(book.Id, shell.ViewerCurrent?.Work.Id);
+    }
+
+    [Fact]
     public async Task OpenFile_OutsideFolderOfImages_OpensAsPages()
     {
         var (library, shell, root) = DemoShell();
