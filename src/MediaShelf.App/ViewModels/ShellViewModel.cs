@@ -1273,6 +1273,13 @@ public sealed partial class ShellViewModel : ObservableObject
     /// <summary>表示された項目のサムネイルをバックグラウンドで作る（UI スレッドでデコードしない）。</summary>
     private async Task LoadThumbnailAsync(WorkRow row)
     {
+        if (_thumbnails is not null && IsLoose(row.Work) && row.Work.Unit == WorkUnit.File)
+        {
+            // ライブラリの外のファイル（v1.13.0）はパスと更新日時でサムネイルを作る
+            var loose = row.Work;
+            row.SetThumbnail(await Task.Run(() => _thumbnails.LoadFile(loose.SourcePath, loose.UpdatedAt.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture))));
+            return;
+        }
         if (_thumbnails is null || RootPathOf(row) is not { } rootPath)
             return;
         await _thumbnailGate.WaitAsync();

@@ -61,7 +61,7 @@ public sealed partial class ShellViewModel
     public partial WorkRow? ViewerCurrent { get; set; }
 
     /// <summary>v0.60.0: どの一覧から開いたかを見出しに出す（「すべて」の作品（16） など）。</summary>
-    public string ViewerItemsText => $"「{SelectedNav?.Label ?? "一覧"}」の作品（{ViewerItems.Count:N0}）";
+    public string ViewerItemsText => _viewerList is not null ? $"同じ投稿の画像（{ViewerItems.Count:N0}）" : $"「{SelectedNav?.Label ?? "一覧"}」の作品（{ViewerItems.Count:N0}）";
 
     /// <summary>v0.60.0: サイドバーの一覧を種類（画像・動画・ドキュメント…）の見出しで分けて出す。並びは一覧と同じ（種類の中で）。</summary>
     [ObservableProperty]
@@ -270,7 +270,10 @@ public sealed partial class ShellViewModel
             : $"「{row.Title}」を開きました";
     }
 
-    /// <summary>画像: 表示中の一覧（images があればその並び）にある画像を順に見られるようにして、row から開く。</summary>
+    /// <summary>
+    /// 画像: 表示中の一覧にある画像を順に見られるようにして、row から開く。
+    /// images（同じ投稿の画像など。ライブラリの外の画像も可）を渡したら、その並びだけを見せ、左の一覧にもそれだけを出す。
+    /// </summary>
     private void OpenImages(WorkRow row, IReadOnlyList<WorkRow>? images = null)
     {
         ++_viewerOpen;
@@ -279,14 +282,14 @@ public sealed partial class ShellViewModel
         if (IsVideoOpen)
             StopPlayer();
         DisposeViewer();
-        var rows = (images ?? ShownWorks).Where(r => IsImageFile(r.Work) && RootPathOf(r) is not null && !_leaving.Contains(r.Work.Id)).ToList();
+        var rows = (images ?? ShownWorks).Where(r => IsImageFile(r.Work) && ImagePathOf(r) is not null && !_leaving.Contains(r.Work.Id)).ToList();
         var index = rows.IndexOf(row);
         if (index < 0)
         {
             rows = [row];
             index = 0;
         }
-        var paths = rows.Select(r => Path.Combine(RootPathOf(r)!, r.Work.SourcePath)).ToList();
+        var paths = rows.Select(r => ImagePathOf(r)!).ToList();
         var viewer = new ViewerViewModel(row.Title, new FilePageSource(paths, rows.Select(r => r.Title).ToList()), isBook: false, _readerOptions, index);
         viewer.PageChanged += page =>
         {
@@ -301,11 +304,19 @@ public sealed partial class ShellViewModel
         };
         Attach(viewer);
         _viewerImages = rows;
+        _viewerList = images is null ? null : rows;
         Viewer = viewer;
         SetViewerCurrent(row);
         EndViewedSwap();
         StatusText = $"「{row.Title}」を開きました（{index + 1} / {rows.Count}）";
     }
+
+    /// <summary>画像のフルパス（ライブラリの外の画像はそのパス。ドライブが接続されていなければ null）。</summary>
+    private string? ImagePathOf(WorkRow row) =>
+        IsLoose(row.Work) ? row.Work.SourcePath : RootPathOf(row) is { } root ? Path.Combine(root, row.Work.SourcePath) : null;
+
+    /// <summary>左の一覧に出す作品をこれだけにする（同じ投稿の画像を開いたとき）。null なら表示中の一覧。</summary>
+    private IReadOnlyList<WorkRow>? _viewerList;
 
     private void Attach(ViewerViewModel viewer)
     {
@@ -344,7 +355,7 @@ public sealed partial class ShellViewModel
         try
         {
             var viewed = ViewedRow();
-            List<WorkRow> items = IsMediaListVisible ? ViewableRows() : [];
+            List<WorkRow> items = !IsMediaListVisible ? [] : _viewerList is { } only ? [.. only] : ViewableRows();
             if (IsMediaListVisible && viewed is not null && !items.Contains(viewed))
                 items.Add(viewed);
             // 行を先に揃えてから選ぶ（一覧にない行は選べない。一覧から外した行の選択は一覧が null に戻す）
@@ -406,6 +417,7 @@ public sealed partial class ShellViewModel
         viewer.Dispose();
         _viewerWork = null;
         _viewerImages = [];
+        _viewerList = null;
         Viewer = null;
         _syncingSelection = true;
         try

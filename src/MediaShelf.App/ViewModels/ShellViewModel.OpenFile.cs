@@ -59,10 +59,11 @@ public partial class ShellViewModel
             var row = RowFor(work);
             if (Works.Contains(row))
                 SelectedItem = row;
-            // 画像は、同じフォルダーの画像を名前順に並べて前後へ送れるようにする（今の一覧にない画像でも。2026-11-10 ユーザー指摘「スライドできない」）
-            if (IsImageFile(work) && !ShownWorks.Contains(row) && RootPathOf(row) is not null)
+            // 画像は、同じ投稿の画像だけを名前順に並べ、前後へ送れるようにして左の一覧にも出す
+            // （2026-11-10 ユーザー指摘「スライドできない」「同じ投稿のみを開いてほしいのと、サイドバーでもだしてほしい」）
+            if (IsImageFile(work) && RootPathOf(row) is not null)
             {
-                OpenImages(row, ImagesBeside(work));
+                OpenImages(row, ImagesOfPost(work));
                 return;
             }
             await OpenAsync(row);
@@ -74,24 +75,29 @@ public partial class ShellViewModel
     private async Task OpenLooseAsync(string path, string name)
     {
         var isFolder = Directory.Exists(path);
+        var category = isFolder ? FileCategory.Other : FileClassifier.Classify(path);
+        if (category == FileCategory.Image)
+        {
+            // 同じ投稿の画像を名前順に並べ、開いた画像から前後へ送れるようにして左の一覧にも出す
+            var post = (await Task.Run(() => ImagesOfPost(path))).Select(p => LooseRow(p, isFolder: false, MediaKind.Image)).ToList();
+            var opened = post.Find(r => string.Equals(r.Work.SourcePath, path, StringComparison.OrdinalIgnoreCase)) ?? post[0];
+            OpenImages(opened, post);
+            StatusText += "・ライブラリの外のファイル";
+            return;
+        }
         var (images, media) = isFolder
             ? await Task.Run(() => FolderContents(path))
-            : FileClassifier.Classify(path) switch
+            : category switch
             {
-                // 同じフォルダーの画像を名前順に並べ、開いた画像から前後へ送れるようにする
-                FileCategory.Image => (await Task.Run(() => ImagesBeside(path)), new List<string>()),
                 FileCategory.Video or FileCategory.Audio => (new List<string>(), new List<string> { path }),
                 _ => (new List<string>(), new List<string>()),
             };
-        var category = isFolder ? FileCategory.Other : FileClassifier.Classify(path);
-        var kind = images.Count > 0 || category is FileCategory.Archive or FileCategory.Pdf ? (category == FileCategory.Image ? MediaKind.Image : MediaKind.Manga)
+        var kind = images.Count > 0 || category is FileCategory.Archive or FileCategory.Pdf ? MediaKind.Manga
             : media.Any(p => FileClassifier.Classify(p) == FileCategory.Video) ? MediaKind.Video
             : media.Count > 0 ? MediaKind.Audio
             : MediaKind.Mixed;
-        var title = isFolder ? name : Path.GetFileNameWithoutExtension(name);
-        var work = new WorkSummary("loose:" + path, LooseRootId, path, isFolder ? WorkUnit.Folder : WorkUnit.File, kind, title,
-            AgeRating.Unrated, false, null, Availability.Online, isFolder ? 0 : new FileInfo(path).Length, DateTime.Now);
-        var row = new WorkRow(work, "ライブラリの外", RootState.Online);
+        var row = LooseRow(path, isFolder, kind);
+        var title = row.Title;
 
         if (kind is MediaKind.Video or MediaKind.Audio && _players is not null)
         {
@@ -106,8 +112,7 @@ public partial class ShellViewModel
             var (source, error) = await Task.Run(() => OpenLooseBook(path, category, images));
             if (source is not null)
             {
-                var start = category == FileCategory.Image ? Math.Max(0, images.FindIndex(p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase))) : 0;
-                ShowLooseViewer(row, source, isBook: kind == MediaKind.Manga, start);
+                ShowLooseViewer(row, source);
                 return;
             }
             if (category is not (FileCategory.Archive or FileCategory.Pdf))
@@ -126,14 +131,37 @@ public partial class ShellViewModel
         };
     }
 
-    /// <summary>画像と同じフォルダーにある画像（名前の自然順。読めなければその画像だけ）。</summary>
-    private static List<string> ImagesBeside(string image)
+    /// <summary>ライブラリの外のファイル・フォルダーの作品の行（DB にはない）。</summary>
+    private static WorkRow LooseRow(string path, bool isFolder, MediaKind kind)
+    {
+        var name = Path.GetFileName(path);
+        var title = isFolder ? name : Path.GetFileNameWithoutExtension(name);
+        var info = isFolder ? null : new FileInfo(path);
+        var work = new WorkSummary("loose:" + path, LooseRootId, path, isFolder ? WorkUnit.Folder : WorkUnit.File, kind, title,
+            AgeRating.Unrated, false, null, Availability.Online, info is { Exists: true } ? info.Length : 0,
+            info is { Exists: true } ? info.LastWriteTimeUtc : DateTime.UtcNow);
+        return new WorkRow(work, "ライブラリの外", RootState.Online);
+    }
+
+    /// <summary>
+    /// 投稿の名前（ファイル名の末尾の「_番号」を除いたもの）。Hiroi は 1 つの投稿の画像を「日付-タイトル_1.png」「_2.png」…と保存する
+    /// （X は「日付-ツイートID_1.jpg」）。番号がなければファイル名のまま。
+    /// </summary>
+    public static string PostKey(string path)
+    {
+        var stem = Path.GetFileNameWithoutExtension(path);
+        var match = System.Text.RegularExpressions.Regex.Match(stem, @"^(.+)_\d+$");
+        return match.Success ? match.Groups[1].Value : stem;
+    }
+
+    /// <summary>画像と同じ投稿の画像（同じフォルダーで投稿の名前が同じもの。名前の自然順。読めなければその画像だけ）。</summary>
+    private static List<string> ImagesOfPost(string image)
     {
         try
         {
-            var folder = Path.GetDirectoryName(image)!;
-            var images = Directory.EnumerateFiles(folder)
-                .Where(p => FileClassifier.Classify(p) == FileCategory.Image)
+            var key = PostKey(image);
+            var images = Directory.EnumerateFiles(Path.GetDirectoryName(image)!)
+                .Where(p => FileClassifier.Classify(p) == FileCategory.Image && string.Equals(PostKey(p), key, StringComparison.OrdinalIgnoreCase))
                 .Order(NaturalStringComparer.Instance)
                 .ToList();
             return images.Count > 0 ? images : [image];
@@ -144,13 +172,15 @@ public partial class ShellViewModel
         }
     }
 
-    /// <summary>ライブラリの画像の作品と同じフォルダーにある画像の作品（名前の自然順）。</summary>
-    private List<WorkRow> ImagesBeside(WorkSummary work)
+    /// <summary>ライブラリの画像の作品と同じ投稿の画像の作品（同じフォルダーで投稿の名前が同じもの。名前の自然順）。</summary>
+    private List<WorkRow> ImagesOfPost(WorkSummary work)
     {
         var folder = Path.GetDirectoryName(work.SourcePath) ?? "";
+        var key = PostKey(work.SourcePath);
         return _allWorks
             .Where(w => w.RootId == work.RootId && IsImageFile(w)
-                && string.Equals(Path.GetDirectoryName(w.SourcePath) ?? "", folder, StringComparison.OrdinalIgnoreCase))
+                && string.Equals(Path.GetDirectoryName(w.SourcePath) ?? "", folder, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(PostKey(w.SourcePath), key, StringComparison.OrdinalIgnoreCase))
             .OrderBy(w => w.SourcePath, NaturalStringComparer.Instance)
             .Select(RowFor)
             .ToList();
@@ -196,8 +226,8 @@ public partial class ShellViewModel
         }
     }
 
-    /// <summary>ライブラリの外のファイルをビューアで開く（続きから・しおり・次の巻は使わない）。</summary>
-    private void ShowLooseViewer(WorkRow row, IPageSource source, bool isBook, int start = 0)
+    /// <summary>ライブラリの外の ZIP・PDF・画像のフォルダーをビューアで開く（続きから・しおり・次の巻は使わない）。</summary>
+    private void ShowLooseViewer(WorkRow row, IPageSource source)
     {
         ++_viewerOpen;
         _viewerLoadingId = null;
@@ -205,20 +235,17 @@ public partial class ShellViewModel
         if (IsVideoOpen)
             StopPlayer();
         DisposeViewer();
-        var viewer = new ViewerViewModel(row.Title, source, isBook, _readerOptions, start);
+        var viewer = new ViewerViewModel(row.Title, source, isBook: true, _readerOptions, 0);
         viewer.OptionsChanged += options =>
         {
-            _readerOptions = isBook ? options : _readerOptions with { SlideshowSeconds = options.SlideshowSeconds };
+            _readerOptions = options;
             SaveSettings();
         };
         Attach(viewer);
-        // 画像を何枚並べても、見ているのはこの 1 件（左の一覧の選択がほかの作品へ移らないように）
         _viewerWork = row;
         Viewer = viewer;
         SetViewerCurrent(row);
         EndViewedSwap();
-        StatusText = source.Pages.Count > 1
-            ? $"「{row.Title}」を開きました（{start + 1} / {source.Pages.Count}・ライブラリの外のファイル）"
-            : $"「{row.Title}」を開きました（ライブラリの外のファイル）";
+        StatusText = $"「{row.Title}」を開きました（ライブラリの外のファイル）";
     }
 }

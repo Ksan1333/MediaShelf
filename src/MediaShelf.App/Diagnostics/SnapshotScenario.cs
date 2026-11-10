@@ -358,6 +358,7 @@ public static class SnapshotScenario
                     WaitUntil(() => !loosePlayer.IsLoading);
                 else if (shell.Viewer is { } looseViewer)
                     Wait(looseViewer.LoadTask);
+                WaitUntil(() => shell.ViewerItems.All(r => r.Thumbnail is not null)); // 左の一覧のサムネイル
             }
             if (options.Multi && shell.IsMediaListVisible)
                 shell.SeedPicks(3); // ビューアの左の一覧で 3 件を選んだ状態（下の帯が選んだ作品を相手にする）

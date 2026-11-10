@@ -145,32 +145,68 @@ public sealed class OpenFileTests : IDisposable
         var ext = Path.GetExtension(image.SourcePath);
         var folder = _temp.Combine("外", "作者");
         Directory.CreateDirectory(folder);
-        foreach (var name in new[] { "投稿_10", "投稿_2", "投稿_1" })
+        foreach (var name in new[] { "20261109-架空の投稿_10", "20261109-架空の投稿_2", "20261109-架空の投稿_1", "20261108-別の投稿_1", "20261108-別の投稿_2" })
             File.Copy(Path.Combine(root, image.SourcePath), Path.Combine(folder, name + ext));
         File.WriteAllText(Path.Combine(folder, "メモ.txt"), "画像ではない");
 
-        // ライブラリの外: 同じフォルダーの画像を名前順（1, 2, 10）に並べ、開いた画像から
-        await shell.OpenFileAsync(Path.Combine(folder, "投稿_2" + ext));
+        // ライブラリの外: 同じ投稿の画像だけを名前順（1, 2, 10）に並べ、開いた画像から。左の一覧にもその投稿の画像だけを出す
+        shell.ShowHome();
+        await shell.OpenFileAsync(Path.Combine(folder, "20261109-架空の投稿_2" + ext));
         var viewer = Assert.IsType<ViewerViewModel>(shell.Viewer);
         Assert.Equal(3, viewer.PageCount);
         Assert.Equal(1, viewer.CurrentPage);
+        Assert.Equal(["20261109-架空の投稿_1", "20261109-架空の投稿_2", "20261109-架空の投稿_10"], shell.ViewerItems.Select(r => r.Title));
+        Assert.Equal("20261109-架空の投稿_2", shell.ViewerCurrent?.Title);
         viewer.Next();
         Assert.Equal(2, viewer.CurrentPage);
-        Assert.True(ShellViewModel.IsLoose(shell.ViewerCurrent!.Work)); // 送っても見ている作品はそのまま（左の一覧でほかの作品を選ばない）
+        Assert.Equal("20261109-架空の投稿_10", shell.ViewerCurrent?.Title); // 送ると左の一覧の選択もついてくる
+        Assert.True(ShellViewModel.IsLoose(shell.ViewerCurrent!.Work));
+        Assert.False(shell.HasActionWork);
 
-        // ライブラリの画像: 今の一覧（ホーム）になくても、同じフォルダーの画像を並べる
+        // 左の一覧で選ぶと、そのページへ移る
+        shell.ViewerCurrent = shell.ViewerItems[0];
+        Assert.Equal(0, viewer.CurrentPage);
+        Assert.Same(viewer, shell.Viewer);
+
+        // ビューアを閉じたら、左の一覧はふだんどおり
+        shell.CloseViewerCommand.Execute(null);
+        Assert.Empty(shell.ViewerItems);
+    }
+
+    [Fact]
+    public async Task OpenFile_LibraryImage_ShowsOnlyThePost()
+    {
+        var (library, shell, root) = DemoShell();
+        var image = library.ListWorks().First(w => w.Unit == WorkUnit.File && FileClassifier.Classify(w.SourcePath) == FileCategory.Image);
+        var ext = Path.GetExtension(image.SourcePath);
+        var folder = Path.GetDirectoryName(Path.Combine(root, image.SourcePath))!;
+        foreach (var name in new[] { "20261109-架空の投稿_2", "20261109-架空の投稿_1", "20261108-別の投稿_1" })
+            File.Copy(Path.Combine(root, image.SourcePath), Path.Combine(folder, name + ext));
+        library.ScanRoot(library.GetRoots().Single());
+        shell.Reload();
         shell.ShowHome();
-        var cg = library.ListWorks().Where(w => w.Unit == WorkUnit.File && FileClassifier.Classify(w.SourcePath) == FileCategory.Image)
-            .GroupBy(w => Path.GetDirectoryName(w.SourcePath)).Where(g => g.Count() >= 2)
-            .Select(g => g.OrderBy(w => w.SourcePath, StringComparer.Ordinal).ToList()).FirstOrDefault()
-            ?? throw new InvalidOperationException("見本に同じフォルダーの画像が 2 つ以上ない");
-        await shell.OpenFileAsync(Path.Combine(root, cg[1].SourcePath));
-        viewer = Assert.IsType<ViewerViewModel>(shell.Viewer);
-        Assert.Equal(cg.Count, viewer.PageCount);
+
+        var opened = Path.Combine(folder, "20261109-架空の投稿_2" + ext);
+        var work = LibraryService.FindWorkByPath(opened, library.ListWorks(), library.GetRoots());
+        Assert.NotNull(work);
+        Assert.Equal(WorkUnit.File, work.Unit); // この見本では 1 枚ずつの作品
+
+        await shell.OpenFileAsync(opened);
+        var viewer = Assert.IsType<ViewerViewModel>(shell.Viewer);
+        Assert.Equal(2, viewer.PageCount);
         Assert.Equal(1, viewer.CurrentPage);
-        Assert.Equal(cg[1].Id, shell.ViewerCurrent?.Work.Id);
-        viewer.Previous();
-        Assert.Equal(cg[0].Id, shell.ViewerCurrent?.Work.Id);
+        Assert.Equal(["20261109-架空の投稿_1", "20261109-架空の投稿_2"], shell.ViewerItems.Select(r => Path.GetFileNameWithoutExtension(r.Work.SourcePath)));
+        Assert.Equal(work.Id, shell.ViewerCurrent?.Work.Id);
+        Assert.True(shell.HasActionWork); // ライブラリの作品なので、下の帯の操作はできる
+    }
+
+    [Fact]
+    public void PostKey_DropsTheNumberAtTheEnd()
+    {
+        Assert.Equal("20261109-架空の投稿", ShellViewModel.PostKey(@"E:\a\20261109-架空の投稿_01.png"));
+        Assert.Equal("20240101-1234567890", ShellViewModel.PostKey(@"E:\x\20240101-1234567890_3.jpg"));
+        Assert.Equal("番号なし", ShellViewModel.PostKey(@"E:\a\番号なし.png"));
+        Assert.Equal("a_b", ShellViewModel.PostKey(@"E:\a\a_b.png"));
     }
 
     [Fact]
