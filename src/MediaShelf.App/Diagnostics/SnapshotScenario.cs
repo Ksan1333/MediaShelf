@@ -351,6 +351,14 @@ public static class SnapshotScenario
             }
             else if (options.Open is { } open)
                 OpenViewer(shell, open, options.OpenNext, options.Play);
+            if (options.OpenFile is { } openFile)
+            {
+                Wait(shell.OpenFileAsync(Path.Combine(temp, openFile)));
+                if (shell.Player is { } loosePlayer)
+                    WaitUntil(() => !loosePlayer.IsLoading);
+                else if (shell.Viewer is { } looseViewer)
+                    Wait(looseViewer.LoadTask);
+            }
             if (options.Multi && shell.IsMediaListVisible)
                 shell.SeedPicks(3); // ビューアの左の一覧で 3 件を選んだ状態（下の帯が選んだ作品を相手にする）
             if (options.Info)

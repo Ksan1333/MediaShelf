@@ -1,0 +1,171 @@
+using System.IO;
+using MediaShelf.App.Services;
+using MediaShelf.Core.Catalog;
+using MediaShelf.Core.Model;
+using MediaShelf.Core.Platform;
+using MediaShelf.Reading;
+
+namespace MediaShelf.App.ViewModels;
+
+/// <summary>
+/// ほかのアプリ（Hiroi など）から渡されたファイル・フォルダーを開く（<c>--open-file &lt;パス&gt;</c>。v1.13.0）。
+/// ライブラリの作品ならその作品をふつうに開き、ライブラリの外ならライブラリには足さずにそのファイルだけを見る・再生する
+/// （2026-11-10 ユーザー決定「その場で再生」）。
+/// </summary>
+public partial class ShellViewModel
+{
+    /// <summary>ライブラリの外のファイルを開いたときの作品の RootId（DB にはない。続きからや最後に開いた日時は残さない）。</summary>
+    public const string LooseRootId = "loose:";
+
+    /// <summary>ライブラリの外のファイルを開いた作品か。</summary>
+    public static bool IsLoose(WorkSummary work) => work.RootId == LooseRootId;
+
+    /// <summary>パスのファイル・フォルダーを開く。ライブラリの作品はその作品を、外のものはそのファイルだけを開く。</summary>
+    public async Task OpenFileAsync(string path)
+    {
+        string full;
+        try
+        {
+            full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            StatusText = $"開けないパスです: {path}";
+            return;
+        }
+        var name = Path.GetFileName(full);
+        if (!File.Exists(full) && !Directory.Exists(full))
+        {
+            StatusText = $"「{name}」が見つかりません";
+            return;
+        }
+        if (LibraryService.FindWorkByPath(full, _allWorks, _roots) is { } work)
+        {
+            var row = RowFor(work);
+            if (Works.Contains(row))
+                SelectedItem = row;
+            await OpenAsync(row);
+            return;
+        }
+        await OpenLooseAsync(full, name);
+    }
+
+    private async Task OpenLooseAsync(string path, string name)
+    {
+        var isFolder = Directory.Exists(path);
+        var (images, media) = isFolder
+            ? await Task.Run(() => FolderContents(path))
+            : FileClassifier.Classify(path) switch
+            {
+                FileCategory.Image => (new List<string> { path }, new List<string>()),
+                FileCategory.Video or FileCategory.Audio => (new List<string>(), new List<string> { path }),
+                _ => (new List<string>(), new List<string>()),
+            };
+        var category = isFolder ? FileCategory.Other : FileClassifier.Classify(path);
+        var kind = images.Count > 0 || category is FileCategory.Archive or FileCategory.Pdf ? (category == FileCategory.Image ? MediaKind.Image : MediaKind.Manga)
+            : media.Any(p => FileClassifier.Classify(p) == FileCategory.Video) ? MediaKind.Video
+            : media.Count > 0 ? MediaKind.Audio
+            : MediaKind.Mixed;
+        var title = isFolder ? name : Path.GetFileNameWithoutExtension(name);
+        var work = new WorkSummary("loose:" + path, LooseRootId, path, isFolder ? WorkUnit.Folder : WorkUnit.File, kind, title,
+            AgeRating.Unrated, false, null, Availability.Online, isFolder ? 0 : new FileInfo(path).Length, DateTime.Now);
+        var row = new WorkRow(work, "ライブラリの外", RootState.Online);
+
+        if (kind is MediaKind.Video or MediaKind.Audio && _players is not null)
+        {
+            var items = media.Select(p => new PlaylistItem(p, isFolder ? Path.GetRelativePath(path, Path.ChangeExtension(p, null)).Replace(Path.DirectorySeparatorChar.ToString(), " / ", StringComparison.Ordinal)
+                : title)).ToList();
+            if (StartPlayer(row, items, 0, 0, _ => null))
+                StatusText = $"「{title}」を再生します（ライブラリの外のファイル）";
+            return;
+        }
+        if (kind is MediaKind.Image or MediaKind.Manga)
+        {
+            var (source, error) = await Task.Run(() => OpenLooseBook(path, category, images));
+            if (source is not null)
+            {
+                ShowLooseViewer(row, source, isBook: kind == MediaKind.Manga);
+                return;
+            }
+            if (category is not (FileCategory.Archive or FileCategory.Pdf))
+            {
+                StatusText = $"「{title}」をアプリ内で開けません: {error}";
+                return;
+            }
+        }
+        // アプリ内で開けない形式（と、画像の入っていない ZIP）は既定のアプリで開く
+        StatusText = _opener.Open(path) switch
+        {
+            OpenResult.Opened => $"「{title}」を開きました",
+            OpenResult.NotFound => $"「{title}」が見つかりません",
+            OpenResult.Blocked => "実行ファイルは開きません",
+            _ => $"「{title}」を開けませんでした",
+        };
+    }
+
+    /// <summary>フォルダーの中の画像と、動画・音声（下のフォルダーも。浅い階層から自然順）。</summary>
+    private static (List<string> Images, List<string> Media) FolderContents(string folder)
+    {
+        List<string> files;
+        try
+        {
+            files = Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)
+                .OrderBy(p => p.Count(c => c == Path.DirectorySeparatorChar))
+                .ThenBy(p => p, NaturalStringComparer.Instance)
+                .ToList();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return ([], []);
+        }
+        var images = files.Where(p => FileClassifier.Classify(p) == FileCategory.Image).ToList();
+        var media = files.Where(p => FileClassifier.Classify(p) == FileCategory.Video)
+            .Concat(files.Where(p => FileClassifier.Classify(p) == FileCategory.Audio))
+            .ToList();
+        return (images, media);
+    }
+
+    private static (IPageSource? Source, string? Error) OpenLooseBook(string path, FileCategory category, List<string> images)
+    {
+        try
+        {
+            return category switch
+            {
+                FileCategory.Archive => (ZipPageSource.Open(path), null),
+                FileCategory.Pdf => (PdfPageSource.Open(path), null),
+                _ => images.Count == 0 ? (null, "画像がありません")
+                    : (new FilePageSource(images, images.Select(p => Path.GetFileNameWithoutExtension(p)).ToList()), null),
+            };
+        }
+        catch (ReadingException ex)
+        {
+            return (null, ex.Message);
+        }
+    }
+
+    /// <summary>ライブラリの外のファイルをビューアで開く（続きから・しおり・次の巻は使わない）。</summary>
+    private void ShowLooseViewer(WorkRow row, IPageSource source, bool isBook)
+    {
+        ++_viewerOpen;
+        _viewerLoadingId = null;
+        BeginViewedSwap();
+        if (IsVideoOpen)
+            StopPlayer();
+        DisposeViewer();
+        var viewer = new ViewerViewModel(row.Title, source, isBook, _readerOptions, 0);
+        viewer.OptionsChanged += options =>
+        {
+            _readerOptions = isBook ? options : _readerOptions with { SlideshowSeconds = options.SlideshowSeconds };
+            SaveSettings();
+        };
+        Attach(viewer);
+        if (isBook)
+            _viewerWork = row;
+        else
+            _viewerImages = [row];
+        Viewer = viewer;
+        SetViewerCurrent(row);
+        EndViewedSwap();
+        StatusText = $"「{row.Title}」を開きました（ライブラリの外のファイル）";
+    }
+}

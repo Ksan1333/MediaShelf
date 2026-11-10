@@ -6,6 +6,8 @@ namespace MediaShelf.App;
 
 public partial class App : Application
 {
+    private readonly CancellationTokenSource _listening = new();
+
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
@@ -61,7 +63,22 @@ public partial class App : Application
         // 前回のタブは開き直さない（2026-11-10 ユーザー指定「アプリを開くと勝手に複数タブ開く。これやめてほしい」）
         if (!sample)
             shell.ShowHome();
-        await shell.ReloadAsync();
+        var reload = shell.ReloadAsync();
+        if (!sample)
+        {
+            // ほかのアプリ（Hiroi など）から「このファイルを開いて」と頼まれたら、窓を前に出して開く（v1.13.0）
+            var window = MainWindow;
+            OpenFileChannel.Listen(path => Dispatcher.InvokeAsync(async () =>
+            {
+                await reload;
+                if (window.WindowState == WindowState.Minimized)
+                    window.WindowState = WindowState.Normal;
+                window.Activate();
+                await shell.OpenFileAsync(path);
+            }), _listening.Token);
+            Exit += (_, _) => _listening.Cancel();
+        }
+        await reload;
         if (sample)
         {
             await shell.ScanAllCommand.ExecuteAsync(null);
@@ -70,6 +87,8 @@ public partial class App : Application
         }
         // はじめての起動（ルートがなく、ガイドを見ていない）なら、ガイドを最初の章から出す（§5.14）
         shell.ShowGuideOnFirstRun();
+        if (OpenFileChannel.PathFromArgs(e.Args, skipExe: false) is { } openPath)
+            await shell.OpenFileAsync(openPath);
         // 形式・音楽フォルダーを変えたあと走査し終えていないルートを走査する（v0.52.0）
         await shell.ResumePendingRescansAsync();
         // 自動のタグ（v0.40.0）: 前の版で取り込んだ作品にも付ける。一度付けた名前は付け直さない

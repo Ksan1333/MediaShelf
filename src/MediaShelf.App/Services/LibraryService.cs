@@ -752,6 +752,60 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
         return root is { State: RootState.Online, CurrentPath: { } path } ? Path.Combine(path, ContainerOf(work)) : null;
     }
 
+    /// <summary>
+    /// フルパスのファイル・フォルダーにあたる作品（ほかのアプリから開くとき。v1.13.0）。ライブラリの外なら null。
+    /// 作品そのもの → それを含むフォルダーの作品（深いものを優先）→ 同じフォルダーで名前の頭がそろった束の作品、の順に探す。
+    /// </summary>
+    public static WorkSummary? FindWorkByPath(string path, IEnumerable<WorkSummary> works, IReadOnlyList<RootStatus> roots)
+    {
+        var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        var list = works as IReadOnlyCollection<WorkSummary> ?? works.ToList();
+        foreach (var root in roots)
+        {
+            if (root is not { State: RootState.Online, CurrentPath: { } rootPath })
+                continue;
+            var prefix = Path.GetFullPath(rootPath);
+            if (!Path.EndsInDirectorySeparator(prefix))
+                prefix += Path.DirectorySeparatorChar;
+            if (!full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                continue;
+            var relative = full[prefix.Length..];
+            WorkSummary? best = null;
+            var bestScore = -1;
+            foreach (var work in list)
+            {
+                if (work.RootId != root.Root.Id)
+                    continue;
+                var score = MatchScore(work, relative);
+                if (score > bestScore)
+                    (best, bestScore) = (work, score);
+            }
+            if (best is not null)
+                return best;
+        }
+        return null;
+    }
+
+    /// <summary>作品が relative（ルートからのパス）にあたるか。あたらなければ -1、あたれば近いほど大きい値。</summary>
+    private static int MatchScore(WorkSummary work, string relative)
+    {
+        if (string.Equals(work.SourcePath, relative, StringComparison.OrdinalIgnoreCase))
+            return int.MaxValue;
+        switch (work.Unit)
+        {
+            case WorkUnit.Folder:
+                return work.SourcePath.Length > 0 && relative.StartsWith(work.SourcePath + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+                    ? work.SourcePath.Length : -1;
+            case WorkUnit.Group:
+                var folder = Path.GetDirectoryName(work.SourcePath) ?? "";
+                return string.Equals(Path.GetDirectoryName(relative) ?? "", folder, StringComparison.OrdinalIgnoreCase)
+                    && Path.GetFileName(relative).StartsWith(Path.GetFileName(work.SourcePath), StringComparison.OrdinalIgnoreCase)
+                    ? work.SourcePath.Length : -1;
+            default:
+                return -1;
+        }
+    }
+
     // ---- 入れる先へ移す（§5.10 / §5.11。v0.79.0 の受信箱の「入れる先」。v0.81.0 で移動先プリセット・移動の計画を消した） ----
 
     /// <summary>移せない理由（保管フォルダーの作品・ゲーム）。移せるなら null。</summary>

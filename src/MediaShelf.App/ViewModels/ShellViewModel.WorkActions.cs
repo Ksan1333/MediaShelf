@@ -11,7 +11,8 @@ public sealed partial class ShellViewModel
     /// <summary>見ている作品: 動画を開いていれば再生中の作品、そうでなければビューアで見ている作品（情報の欄もこの作品）。</summary>
     public WorkRow? ActionWork => IsVideoOpen ? PlayingWork : ViewerCurrent;
 
-    public bool HasActionWork => ActionWork is not null;
+    /// <remarks>ライブラリの外のファイルを開いたとき（v1.13.0）は、DB にない作品なので帯を出さない。</remarks>
+    public bool HasActionWork => ActionWork is { } work && !IsLoose(work.Work);
 
     private void NotifyActionWork()
     {

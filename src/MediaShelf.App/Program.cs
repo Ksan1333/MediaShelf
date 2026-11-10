@@ -17,7 +17,13 @@ public static class Program
         // インストール・更新・アンインストール時に Velopack が渡す引数だけを処理する（通常の起動では何もしない）
         VelopackApp.Build().Run();
 
-        if (IsKsanHubInstall(Environment.GetCommandLineArgs())) return;
+        var args = Environment.GetCommandLineArgs();
+        if (IsKsanHubInstall(args)) return;
+
+        // ほかのアプリから開くファイルを頼まれた（v1.13.0）: MediaShelf がもう動いていれば、そちらに渡して終わる
+        // （画面の書き出し（--render-snapshot）では、動いている MediaShelf に触れない）
+        if (!args.Contains("--render-snapshot") && Services.OpenFileChannel.PathFromArgs(args) is { } path && Services.OpenFileChannel.TrySend(path))
+            return;
 
         var app = new App();
         app.InitializeComponent();

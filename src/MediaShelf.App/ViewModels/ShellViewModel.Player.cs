@@ -194,6 +194,8 @@ public sealed partial class ShellViewModel
     /// <summary>続きからを保存する。既定の一覧にない曲（null）は位置を保存せず、最後に開いた日時だけを残す。</summary>
     private void SaveResume(WorkSummary work, int? index, double seconds)
     {
+        if (IsLoose(work))
+            return; // ライブラリの外のファイル（v1.13.0）は残さない
         if (index is { } i)
         {
             SavePlayback(work, i, seconds);

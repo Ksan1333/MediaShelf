@@ -1,0 +1,174 @@
+using System.IO;
+using MediaShelf.App.Diagnostics;
+using MediaShelf.App.Services;
+using MediaShelf.App.ViewModels;
+using MediaShelf.Core.Model;
+using MediaShelf.Core.Platform;
+using MediaShelf.Data;
+using MediaShelf.Scanning;
+
+namespace MediaShelf.Tests;
+
+/// <summary>
+/// v1.13.0: ほかのアプリ（Hiroi）から渡されたパスを開く（<c>--open-file</c>）。
+/// ライブラリの作品ならその作品を開き、外のファイルはライブラリに足さずにそのファイルだけを開く（2026-11-10 ユーザー決定）。
+/// </summary>
+public sealed class OpenFileTests : IDisposable
+{
+    private readonly TempDirectory _temp = new();
+
+    public void Dispose() => _temp.Dispose();
+
+    private (LibraryService Library, ShellViewModel Shell, string Root) DemoShell()
+    {
+        var volumes = new FakeVolumeCatalog();
+        volumes.Set("vol-e", _temp.Combine("E"));
+        var database = new CatalogDatabase(_temp.Combine("data", "library.db"));
+        database.Migrate();
+        var library = new LibraryService(new CatalogStore(database), volumes, new DirectoryWalker(new ZipInspector()));
+        var root = DemoLibrary.Create(_temp.Combine("E"));
+        library.AddRoot(root);
+        library.ScanRoot(library.GetRoots().Single());
+        var shell = TestShell.Flat(new ShellViewModel(library, new NullOpener(), new NullDialogs(), settings: new ViewSettingsStore(_temp.Combine("data", "settings.json"))));
+        shell.Reload();
+        return (library, shell, root);
+    }
+
+    [Fact]
+    public void FindWorkByPath_FindsTheWork_TheFolderWorkAroundAFile_AndNothingOutside()
+    {
+        var (library, _, root) = DemoShell();
+        var works = library.ListWorks();
+        var roots = library.GetRoots();
+
+        var file = works.First(w => w.Unit == WorkUnit.File && w.Kind == MediaKind.Manga);
+        var full = Path.Combine(root, file.SourcePath);
+        Assert.Equal(file.Id, LibraryService.FindWorkByPath(full, works, roots)?.Id);
+        Assert.Equal(file.Id, LibraryService.FindWorkByPath(full.ToUpperInvariant(), works, roots)?.Id); // 大文字・小文字は区別しない
+
+        var folder = works.First(w => w.Unit == WorkUnit.Folder);
+        var inside = Directory.EnumerateFiles(Path.Combine(root, folder.SourcePath), "*", SearchOption.AllDirectories).First();
+        Assert.Equal(folder.Id, LibraryService.FindWorkByPath(inside, works, roots)?.Id);
+        Assert.Equal(folder.Id, LibraryService.FindWorkByPath(Path.Combine(root, folder.SourcePath) + Path.DirectorySeparatorChar, works, roots)?.Id);
+
+        Assert.Null(LibraryService.FindWorkByPath(_temp.Combine("外", "a.png"), works, roots));
+        // ルートと名前の頭が同じだけの別のフォルダーは外
+        Assert.Null(LibraryService.FindWorkByPath(root + "2" + Path.DirectorySeparatorChar + file.SourcePath, works, roots));
+    }
+
+    [Fact]
+    public async Task OpenFile_InTheLibrary_OpensThatWork()
+    {
+        var (library, shell, root) = DemoShell();
+        var book = library.ListWorks().First(w => w.Unit == WorkUnit.File && w.Kind == MediaKind.Manga && ShellViewModel.CanOpenInApp(w));
+
+        await shell.OpenFileAsync(Path.Combine(root, book.SourcePath));
+
+        Assert.NotNull(shell.Viewer);
+        Assert.Equal(book.Id, shell.ViewerCurrent?.Work.Id);
+        await shell.WhenProgressSaved();
+        Assert.NotNull(library.GetProgress(book)); // ライブラリの作品は、ふつうに開いたときと同じく記録する
+    }
+
+    [Fact]
+    public async Task OpenFile_OutsideTheLibrary_OpensJustThatImage_WithoutAddingIt()
+    {
+        var (library, shell, root) = DemoShell();
+        var image = library.ListWorks().First(w => w.Unit == WorkUnit.File && FileClassifier.Classify(w.SourcePath) == FileCategory.Image);
+        var outside = _temp.Combine("外", "保存した画像" + Path.GetExtension(image.SourcePath));
+        Directory.CreateDirectory(Path.GetDirectoryName(outside)!);
+        File.Copy(Path.Combine(root, image.SourcePath), outside);
+        var count = library.ListWorks().Count;
+
+        await shell.OpenFileAsync(outside);
+
+        var viewer = Assert.IsType<ViewerViewModel>(shell.Viewer);
+        await viewer.LoadTask;
+        Assert.Equal(1, viewer.PageCount);
+        Assert.True(ShellViewModel.IsLoose(shell.ViewerCurrent!.Work));
+        Assert.Contains("ライブラリの外", shell.StatusText, StringComparison.Ordinal);
+        Assert.False(shell.HasActionWork); // DB にない作品なので、お気に入り・名前の変更・削除の帯は出さない
+        Assert.Empty(shell.ActionTargets);
+        await shell.WhenProgressSaved();
+        Assert.Equal(count, library.ListWorks().Count); // ライブラリには足さない
+    }
+
+    [Fact]
+    public async Task OpenFile_OutsideFolderOfImages_OpensAsPages()
+    {
+        var (library, shell, root) = DemoShell();
+        var image = library.ListWorks().First(w => w.Unit == WorkUnit.File && FileClassifier.Classify(w.SourcePath) == FileCategory.Image);
+        var folder = _temp.Combine("外", "架空の投稿");
+        Directory.CreateDirectory(folder);
+        foreach (var name in new[] { "p10", "p2", "p1" })
+            File.Copy(Path.Combine(root, image.SourcePath), Path.Combine(folder, name + Path.GetExtension(image.SourcePath)));
+
+        await shell.OpenFileAsync(folder);
+
+        var viewer = Assert.IsType<ViewerViewModel>(shell.Viewer);
+        Assert.Equal(3, viewer.PageCount);
+        Assert.Equal("架空の投稿", shell.ViewerCurrent?.Title);
+    }
+
+    [Fact]
+    public async Task OpenFile_MissingPath_Says()
+    {
+        var (_, shell, _) = DemoShell();
+        await shell.OpenFileAsync(_temp.Combine("ない.mp4"));
+        Assert.Null(shell.Viewer);
+        Assert.Equal("「ない.mp4」が見つかりません", shell.StatusText);
+    }
+
+    [Fact]
+    public void PathFromArgs_ReadsOpenFile()
+    {
+        Assert.Equal(@"E:\a b\c.mp4", OpenFileChannel.PathFromArgs([@"C:\app\MediaShelf.exe", "--open-file", @"E:\a b\c.mp4"]));
+        Assert.Equal(@"E:\c.png", OpenFileChannel.PathFromArgs(["--OPEN-FILE", @"E:\c.png"], skipExe: false));
+        Assert.Null(OpenFileChannel.PathFromArgs([@"C:\app\MediaShelf.exe", "--open-file"]));
+        Assert.Null(OpenFileChannel.PathFromArgs([@"C:\app\MediaShelf.exe"]));
+        Assert.Null(OpenFileChannel.PathFromArgs(["--open-file", @"E:\c.png"])); // 先頭（exe のパス）は見ない
+    }
+
+    [Fact]
+    public async Task Channel_PassesThePathToTheRunningApp()
+    {
+        var name = "MediaShelf.OpenFile.Test." + Guid.NewGuid().ToString("N");
+        Assert.False(OpenFileChannel.TrySend(@"E:a.png", 200, name)); // 動いていなければ渡せない（ふつうに起動する）
+
+        using var cancel = new CancellationTokenSource();
+        var received = new List<string>();
+        var second = new TaskCompletionSource();
+        OpenFileChannel.Listen(path =>
+        {
+            lock (received)
+            {
+                received.Add(path);
+                if (received.Count == 2)
+                    second.TrySetResult();
+            }
+        }, cancel.Token, name);
+
+        Assert.True(OpenFileChannel.TrySend(@"E:日本語 フォルダー動画.mp4", 3000, name));
+        Assert.True(OpenFileChannel.TrySend(@"F:.png", 3000, name)); // 続けて何度でも受け取る
+        await second.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal([@"E:日本語 フォルダー動画.mp4", @"F:.png"], received);
+
+        cancel.Cancel();
+    }
+
+    private sealed class NullOpener : IFileOpener
+    {
+        public OpenResult Open(string fullPath) => OpenResult.Opened;
+
+        public OpenResult Reveal(string fullPath) => OpenResult.Opened;
+    }
+
+    private sealed class NullDialogs : IDialogService
+    {
+        public string? PickFolder(string title) => null;
+
+        public string? PromptRename(string heading, string currentName, string? extension, Func<string, RenamePreview> preview) => null;
+
+        public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText) => false;
+    }
+}

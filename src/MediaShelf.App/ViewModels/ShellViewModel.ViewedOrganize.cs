@@ -45,7 +45,7 @@ public sealed partial class ShellViewModel
     /// <summary>下の帯・右クリックの操作の相手（選んだ作品があればそれ、なければ見ている作品）。並びは左の一覧と同じ。</summary>
     public IReadOnlyList<WorkRow> ActionTargets =>
         _picked.Count > 0 ? ViewerDisplayOrder().Where(r => _picked.Contains(r.Work.Id)).ToList()
-        : ActionWork is { } viewed ? [viewed] : [];
+        : ActionWork is { } viewed && !IsLoose(viewed.Work) ? [viewed] : []; // ライブラリの外のファイル（v1.13.0）は操作しない
 
     /// <summary>操作の相手が 1 件のとき、その作品（名前の変更・場所を開くなど 1 件だけの操作に使う）。</summary>
     public WorkRow? ActionSingle => ActionTargets is { Count: 1 } targets ? targets[0] : null;

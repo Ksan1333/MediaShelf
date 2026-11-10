@@ -39,6 +39,8 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
     public string? Tag { get; init; }
     public bool Multi { get; init; }
     public string? Open { get; init; }
+    /// <summary>--open-file: ほかのアプリから渡されたパスを開いた画面（v1.13.0）。相対パスは見本のライブラリの置き場所から。</summary>
+    public string? OpenFile { get; init; }
     public int OpenNext { get; init; }
 
     /// <summary>--open で再生した作品の中身の画面を出し、名前にこれを含むファイルを選ぶ（空なら選ばない）。</summary>
@@ -93,7 +95,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
         var cardSize = CardSize.Medium;
         var groupBy = GroupBy.None;
         var groupDisplay = GroupDisplay.Sections;
-        string? page = null, folder = null, dialog = null, tag = null, open = null, contents = null, hover = null, ext = null, settingsTab = null, destinationSearch = null;
+        string? openFile = null, page = null, folder = null, dialog = null, tag = null, open = null, contents = null, hover = null, ext = null, settingsTab = null, destinationSearch = null;
         var openNext = 0;
 
         for (var i = 0; i < args.Count; i++)
@@ -116,7 +118,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
                 desc |= name == "--desc";
                 continue;
             }
-            if (name is not ("--render-snapshot" or "--size" or "--scale" or "--card-size" or "--group-by" or "--group-display" or "--page" or "--folder" or "--dialog" or "--sort" or "--tag" or "--open" or "--open-next" or "--contents" or "--hover" or "--ext" or "--settings-tab" or "--destination-search"))
+            if (name is not ("--render-snapshot" or "--size" or "--scale" or "--card-size" or "--group-by" or "--group-display" or "--page" or "--folder" or "--dialog" or "--sort" or "--tag" or "--open" or "--open-file" or "--open-next" or "--contents" or "--hover" or "--ext" or "--settings-tab" or "--destination-search"))
                 continue;
 
             var value = i + 1 < args.Count ? args[++i] : null;
@@ -132,6 +134,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
                 "--dialog" => Dialogs.Contains(dialog = value),
                 "--tag" => (tag = value).Length > 0,
                 "--open" => (open = value).Length > 0,
+                "--open-file" => (openFile = value).Length > 0,
                 "--contents" => (contents = value) is not null,
                 "--hover" => (hover = value).Length > 0,
                 "--ext" => (ext = value).Length > 0,
@@ -149,7 +152,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
         }
 
         if (output is not null)
-            options = new SnapshotOptions(Path.GetFullPath(output), width, height, scale, demo) { CardSize = cardSize, GroupBy = groupBy, GroupDisplay = groupDisplay, List = list, Page = page, Folder = folder, Dialog = dialog, SortBy = sortBy, SortDescending = desc, FavoritesOnly = favorites, Tag = tag, Multi = multi, Open = open, OpenNext = openNext, Contents = contents, Play = play, Preview = preview, OneByOne = oneByOne, History = history, Translate = translate, Info = info, Tabs = tabs, InGroup = inGroup, Hover = hover, Extension = ext, SettingsTab = settingsTab, DestinationSearch = destinationSearch };
+            options = new SnapshotOptions(Path.GetFullPath(output), width, height, scale, demo) { CardSize = cardSize, GroupBy = groupBy, GroupDisplay = groupDisplay, List = list, Page = page, Folder = folder, Dialog = dialog, SortBy = sortBy, SortDescending = desc, FavoritesOnly = favorites, Tag = tag, Multi = multi, Open = open, OpenFile = openFile, OpenNext = openNext, Contents = contents, Play = play, Preview = preview, OneByOne = oneByOne, History = history, Translate = translate, Info = info, Tabs = tabs, InGroup = inGroup, Hover = hover, Extension = ext, SettingsTab = settingsTab, DestinationSearch = destinationSearch };
         return true;
     }
 
