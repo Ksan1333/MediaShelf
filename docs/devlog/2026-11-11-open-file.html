@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2026-11-11 v1.13.0 ほかのアプリ・エクスプローラーから開く - MediaShelf 開発ログ</title>
+<link rel="stylesheet" href="devlog.css">
+</head>
+<body>
+<main>
+  <nav class="crumbs"><a href="index.html">開発ログ一覧</a></nav>
+  <h1>v1.13.0 ほかのアプリ・エクスプローラーから開く</h1>
+  <p class="meta">2026-11-11 ・ v1.13.0</p>
+
+  <section>
+    <h2>目的</h2>
+    <p>ユーザーの要望: 「hiroiのサムネをクリックしたらMediaShelfを開けるようにするのはどう？」「エクスプローラーで画像を開いたらMediaShelfが開くようにしたい」「このように起動した場合は起動時のバックグラウンド処理を省略してください。完全ビュワーモードにしてください。戻るボタンかホームボタンを押したらMediaShelfとして動かしてください」</p>
+  </section>
+
+  <section>
+    <h2>画面画像</h2>
+    <p>画像は架空のサンプル。</p>
+    <figure><img src="img/2026-11-11-open-file-post.png" alt="ライブラリの外の画像を開いたところ"><figcaption>ライブラリの外の画像を渡して開いたところ: 同じ投稿の画像だけを左に並べる。</figcaption></figure>
+  </section>
+
+  <section>
+    <h2>問題の判断</h2>
+    <ul>
+      <li>MediaShelf は起動するが、ビューアが開かなかった: 20 万件の一覧の読み込み（10 秒以上）が終わるのを待っていた。外のファイルは待たずに開くようにした。</li>
+      <li>エクスプローラーから開いても開かなかった: 登録先の KsanHub で入れた版が古く、<code>--open-file</code> を知らなかった（この Release で届く）。また画像しか登録していなかった。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>どう直したか</h2>
+    <ul>
+      <li><strong>--open-file</strong>: 動いている MediaShelf があれば名前付きパイプで渡す。ライブラリの作品はその作品を、外のファイルはその場で開く。</li>
+      <li><strong>同じ投稿の画像</strong>: ファイル名の末尾の <code>_番号</code> を除いた名前で投稿をまとめ、左の一覧に出す。ファンサイトの形式の投稿は同じフォルダーの投稿を並べる。</li>
+      <li><strong>エクスプローラーから開く</strong>: 設定の「その他」で画像・ドキュメント・動画を HKCU に登録し、既定のアプリの設定を開く。KsanHub で入れた MediaShelf を登録する。</li>
+      <li><strong>ビュワーだけのモード</strong>: ファイルを渡されて起動したら、読み込み・再走査・自動のタグを始めない。一覧に戻る・左上の MediaShelf でふつうに始める。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>確認方法</h2>
+    <ul>
+      <li>テスト（全件で失敗 0。ときどき落ちる既知のテストはやり直して合格）: 渡したパスを開く・読み込みを待たない・同じ投稿の画像・束ねた投稿の一覧・パイプで渡す・登録と解除（テスト用のレジストリの場所で、終わったら消す）・ビュワーだけのモードで読み込まない／戻ると一度だけ始める。</li>
+      <li>ビューアと設定のカードを描いて目で確かめた。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>状況</h2>
+    <p>v1.13.0 で公開。実機（エクスプローラー・Hiroi から開く）では未確認。</p>
+  </section>
+
+  <section>
+    <h2>確認してほしいこと</h2>
+    <ul>
+      <li>更新したあと、設定の「その他」→「エクスプローラーから開く」で登録し直し、画像・PDF・動画をエクスプローラーから開くと、ビュワーだけで開くか。</li>
+      <li>「一覧に戻る」か左上の MediaShelf で、ふつうの MediaShelf になるか。</li>
+    </ul>
+  </section>
+</main>
+</body>
+</html>
