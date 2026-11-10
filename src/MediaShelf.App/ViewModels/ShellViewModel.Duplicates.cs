@@ -650,18 +650,9 @@ public partial class ShellViewModel
 
     /// <summary>
     /// 重複の行を押したとき（チェックボックスの外。2026-11-10 ユーザー希望「どこをタップしても選択されるようにしたい」）。
-    /// 1 回目でチェックを切り替え、ダブルクリックの 2 回目は切り替えを戻して開く（開くだけでチェックが変わらないように）。
+    /// 押すたびにチェックを切り替える（続けて押しても同じ）。開くのは左のサムネイル（2026-11-10 ユーザー「ダブルタップでファイル開くのは要らないかも。その代わりサムネクリックで開いて」）。
     /// </summary>
-    public void ClickDuplicateRow(DuplicateFileRow row, int clickCount)
-    {
-        if (clickCount == 1)
-            row.IsChecked = !row.IsChecked;
-        else if (clickCount == 2)
-        {
-            row.IsChecked = !row.IsChecked;
-            OpenDuplicateFile(row);
-        }
-    }
+    public void ClickDuplicateRow(DuplicateFileRow row) => row.IsChecked = !row.IsChecked;
 
     [RelayCommand]
     private void OpenDuplicateFile(DuplicateFileRow? row)

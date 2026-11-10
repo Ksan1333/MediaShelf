@@ -511,7 +511,7 @@ public partial class ShellView : UserControl
             return;
         if (sender is FrameworkElement { DataContext: ViewModels.DuplicateFileRow row } && DataContext is ShellViewModel shell)
         {
-            shell.ClickDuplicateRow(row, e.ClickCount);
+            shell.ClickDuplicateRow(row);
             e.Handled = true;
         }
     }

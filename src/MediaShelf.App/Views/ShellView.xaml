@@ -2559,9 +2559,9 @@
                                                 <ColumnDefinition Width="*" />
                                             </Grid.ColumnDefinitions>
                                             <Border x:Name="CoverBox" Width="96" Height="72" VerticalAlignment="Top" CornerRadius="8" Background="{StaticResource Surface2Brush}" ClipToBounds="True"
-                                                    ToolTip="{Binding Cover.File.FullPath}">
+                                                    ToolTip="クリックで開く" Cursor="Hand"><!-- 2026-11-10 ユーザー希望「サムネクリックで開いて」: 1 回押すと開く（行のダブルクリックで開くのはやめた） -->
                                                 <Border.InputBindings>
-                                                    <MouseBinding MouseAction="LeftDoubleClick" CommandParameter="{Binding Cover}" Command="{Binding Data.OpenDuplicateFileCommand, Source={StaticResource Shell}}" />
+                                                    <MouseBinding MouseAction="LeftClick" CommandParameter="{Binding Cover}" Command="{Binding Data.OpenDuplicateFileCommand, Source={StaticResource Shell}}" />
                                                 </Border.InputBindings>
                                                 <Grid>
                                                     <TextBlock x:Name="KindFallback" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="13" Foreground="{StaticResource MutedBrush}" Text="{Binding Cover.KindText}" />
@@ -2576,7 +2576,7 @@
                                                         <DataTemplate DataType="{x:Type vm:DuplicateFileRow}">
                                                             <Border x:Name="Card" Margin="0,1" Padding="6,3,8,3" CornerRadius="8" BorderThickness="1"
                                                                     Background="Transparent" BorderBrush="Transparent" ToolTip="{Binding File.FullPath}" Cursor="Hand"
-                                                                    MouseLeftButtonDown="OnDuplicateRowMouseDown"><!-- 行のどこを押しても選ぶ・外す（ダブルクリックで開く。2026-11-10 ユーザー希望） -->
+                                                                    MouseLeftButtonDown="OnDuplicateRowMouseDown"><!-- 行のどこを押しても選ぶ・外す（続けて押しても切り替えるだけ。開くのは左のサムネイル。2026-11-10 ユーザー希望） -->
                                                                 <Border.ContextMenu>
                                                                     <ContextMenu Style="{StaticResource DarkContextMenu}">
                                                                         <MenuItem Header="開く" FontWeight="Bold" CommandParameter="{Binding}" Command="{Binding Data.OpenDuplicateFileCommand, Source={StaticResource Shell}}" />
