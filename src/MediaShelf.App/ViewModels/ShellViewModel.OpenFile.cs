@@ -63,7 +63,8 @@ public partial class ShellViewModel
             // （2026-11-10 ユーザー指摘「スライドできない」「同じ投稿のみを開いてほしいのと、サイドバーでもだしてほしい」）
             if (IsImageFile(work) && RootPathOf(row) is not null)
             {
-                OpenImages(row, ImagesOfPost(work));
+                var (images, label) = ImagesBeside(work);
+                OpenImages(row, images, label);
                 return;
             }
             // ファンサイトの形式で束ねた投稿は、左の一覧に同じフォルダーの投稿を並べる（選ぶとその投稿を開く。2026-11-11 ユーザー決定）
@@ -85,10 +86,11 @@ public partial class ShellViewModel
         var category = isFolder ? FileCategory.Other : FileClassifier.Classify(path);
         if (category == FileCategory.Image)
         {
-            // 同じ投稿の画像を名前順に並べ、開いた画像から前後へ送れるようにして左の一覧にも出す
-            var post = (await Task.Run(() => ImagesOfPost(path))).Select(p => LooseRow(p, isFolder: false, MediaKind.Image)).ToList();
+            // 同じ投稿の画像（なければ同じフォルダーの画像）を名前順に並べ、開いた画像から前後へ送れるようにして左の一覧にも出す
+            var (paths, label) = await Task.Run(() => ImagesBeside(path));
+            var post = paths.Select(p => LooseRow(p, isFolder: false, MediaKind.Image)).ToList();
             var opened = post.Find(r => string.Equals(r.Work.SourcePath, path, StringComparison.OrdinalIgnoreCase)) ?? post[0];
-            OpenImages(opened, post);
+            OpenImages(opened, post, label);
             StatusText += "・ライブラリの外のファイル";
             return;
         }
@@ -161,36 +163,42 @@ public partial class ShellViewModel
         return match.Success ? match.Groups[1].Value : stem;
     }
 
-    /// <summary>画像と同じ投稿の画像（同じフォルダーで投稿の名前が同じもの。名前の自然順。読めなければその画像だけ）。</summary>
-    private static List<string> ImagesOfPost(string image)
+    /// <summary>
+    /// 画像と一緒に並べる画像と、左の一覧の見出し。同じ投稿（ファイル名の末尾の「_番号」を除いた名前が同じ）の画像が 2 枚以上あればその投稿だけ、
+    /// なければ同じフォルダーの画像すべて（名前の自然順。2026-11-11 ユーザー指摘「pngを開いたらその一枚しか出ない。そのフォルダなら全て一覧に表示してほしい」）。
+    /// </summary>
+    public static (List<string> Images, string Label) ImagesBeside(string image)
     {
         try
         {
-            var key = PostKey(image);
-            var images = Directory.EnumerateFiles(Path.GetDirectoryName(image)!)
-                .Where(p => FileClassifier.Classify(p) == FileCategory.Image && string.Equals(PostKey(p), key, StringComparison.OrdinalIgnoreCase))
+            var all = Directory.EnumerateFiles(Path.GetDirectoryName(image)!)
+                .Where(p => FileClassifier.Classify(p) == FileCategory.Image)
                 .Order(NaturalStringComparer.Instance)
                 .ToList();
-            return images.Count > 0 ? images : [image];
+            var key = PostKey(image);
+            var post = all.Where(p => string.Equals(PostKey(p), key, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (post.Count > 1)
+                return (post, "同じ投稿の画像");
+            return all.Count > 0 ? (all, "同じフォルダーの画像") : ([image], "同じフォルダーの画像");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return [image];
+            return ([image], "同じフォルダーの画像");
         }
     }
 
-    /// <summary>ライブラリの画像の作品と同じ投稿の画像の作品（同じフォルダーで投稿の名前が同じもの。名前の自然順）。</summary>
-    private List<WorkRow> ImagesOfPost(WorkSummary work)
+    /// <summary>ライブラリの画像の作品と一緒に並べる作品（<see cref="ImagesBeside(string)"/> と同じ決まり）。</summary>
+    private (List<WorkRow> Images, string Label) ImagesBeside(WorkSummary work)
     {
         var folder = Path.GetDirectoryName(work.SourcePath) ?? "";
-        var key = PostKey(work.SourcePath);
-        return _allWorks
+        var all = _allWorks
             .Where(w => w.RootId == work.RootId && IsImageFile(w)
-                && string.Equals(Path.GetDirectoryName(w.SourcePath) ?? "", folder, StringComparison.OrdinalIgnoreCase)
-                && string.Equals(PostKey(w.SourcePath), key, StringComparison.OrdinalIgnoreCase))
+                && string.Equals(Path.GetDirectoryName(w.SourcePath) ?? "", folder, StringComparison.OrdinalIgnoreCase))
             .OrderBy(w => w.SourcePath, NaturalStringComparer.Instance)
-            .Select(RowFor)
             .ToList();
+        var key = PostKey(work.SourcePath);
+        var post = all.Where(w => string.Equals(PostKey(w.SourcePath), key, StringComparison.OrdinalIgnoreCase)).ToList();
+        return post.Count > 1 ? (post.Select(RowFor).ToList(), "同じ投稿の画像") : (all.Select(RowFor).ToList(), "同じフォルダーの画像");
     }
 
     /// <summary>束ねた投稿と同じフォルダーにある、アプリ内で開ける作品（名前の自然順）。</summary>

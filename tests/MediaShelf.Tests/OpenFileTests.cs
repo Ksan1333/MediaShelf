@@ -176,6 +176,29 @@ public sealed class OpenFileTests : IDisposable
     }
 
     [Fact]
+    public async Task OpenFile_ImageNotInAPost_ShowsAllImagesInTheFolder()
+    {
+        var (library, shell, root) = DemoShell();
+        var image = library.ListWorks().First(w => w.Unit == WorkUnit.File && FileClassifier.Classify(w.SourcePath) == FileCategory.Image);
+        var folder = _temp.Combine("外", "写真");
+        Directory.CreateDirectory(folder);
+        // png も jpg も同じフォルダーなら並べる（中身は同じ見本の画像。拡張子だけ変える）
+        foreach (var name in new[] { "海.png", "山.jpg", "空.jpeg", "20261109-架空の投稿_1.png" })
+            File.Copy(Path.Combine(root, image.SourcePath), Path.Combine(folder, name));
+        File.WriteAllText(Path.Combine(folder, "メモ.txt"), "画像ではない");
+
+        // 2026-11-11 ユーザー指摘「pngを開いたらその一枚しか出ない。そのフォルダなら全て一覧に表示してほしい。jpgもね」
+        await shell.OpenFileAsync(Path.Combine(folder, "山.jpg"));
+        var viewer = Assert.IsType<ViewerViewModel>(shell.Viewer);
+        Assert.Equal(4, viewer.PageCount);
+        Assert.Equal("山", shell.ViewerCurrent?.Title);
+        Assert.StartsWith("同じフォルダーの画像（4）", shell.ViewerItemsText, StringComparison.Ordinal);
+
+        // 1 枚だけの投稿も、同じフォルダーの画像を並べる
+        Assert.Equal(4, ShellViewModel.ImagesBeside(Path.Combine(folder, "20261109-架空の投稿_1.png")).Images.Count);
+    }
+
+    [Fact]
     public async Task OpenFile_LibraryImage_ShowsOnlyThePost()
     {
         var (library, shell, root) = DemoShell();

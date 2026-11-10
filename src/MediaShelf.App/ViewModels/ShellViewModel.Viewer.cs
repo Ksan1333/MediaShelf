@@ -277,7 +277,7 @@ public sealed partial class ShellViewModel
     /// 画像: 表示中の一覧にある画像を順に見られるようにして、row から開く。
     /// images（同じ投稿の画像など。ライブラリの外の画像も可）を渡したら、その並びだけを見せ、左の一覧にもそれだけを出す。
     /// </summary>
-    private void OpenImages(WorkRow row, IReadOnlyList<WorkRow>? images = null)
+    private void OpenImages(WorkRow row, IReadOnlyList<WorkRow>? images = null, string label = "同じ投稿の画像")
     {
         ++_viewerOpen;
         _viewerLoadingId = null;
@@ -308,7 +308,7 @@ public sealed partial class ShellViewModel
         };
         Attach(viewer);
         _viewerImages = rows;
-        (_viewerList, _viewerListLabel) = images is null ? kept : (rows, "同じ投稿の画像");
+        (_viewerList, _viewerListLabel) = images is null ? kept : (rows, label);
         Viewer = viewer;
         SetViewerCurrent(row);
         EndViewedSwap();
