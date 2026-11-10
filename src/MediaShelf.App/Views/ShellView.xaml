@@ -2085,6 +2085,20 @@
                             </ItemsControl>
                         </StackPanel>
                     </Border>
+                    <!-- v1.13.0（2026-11-11 ユーザー希望「エクスプローラーで画像を開いたらMediaShelfが開くようにしたい」） -->
+                    <TextBlock Text="エクスプローラーから開く" Style="{StaticResource SettingsHeading}" />
+                    <TextBlock Style="{StaticResource SettingsNote}" Margin="4,0,0,8" Text="エクスプローラーで画像を開いたときに MediaShelf で開けるようにします。ライブラリの外の画像は、同じ投稿の画像を並べて開きます。" />
+                    <Border Style="{StaticResource SettingsCard}">
+                        <StackPanel>
+                            <TextBlock Margin="0,8,0,0" Text="{Binding ImageOpenerText}" TextWrapping="Wrap" />
+                            <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                <Button Style="{StaticResource GhostButton}" Content="MediaShelf で開けるようにする…" Command="{Binding RegisterImageOpenerCommand}"
+                                        ToolTip="登録して、Windows の設定の「既定のアプリ」を開きます" />
+                                <Button Style="{StaticResource GhostButton}" Content="登録を外す" Margin="8,0,0,0" Command="{Binding UnregisterImageOpenerCommand}"
+                                        Visibility="{Binding IsImageOpenerRegistered, Converter={StaticResource BoolToVisibility}}" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
                     <TextBlock Text="データとバージョン" Style="{StaticResource SettingsHeading}" />
                     <TextBlock Style="{StaticResource SettingsNote}" Margin="4,0,0,8" Text="DB・設定・サムネイル・操作の記録の場所です（元のファイルは変えません）。" />
                     <Border Style="{StaticResource SettingsCard}">

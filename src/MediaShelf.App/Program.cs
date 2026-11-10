@@ -15,7 +15,8 @@ public static class Program
     public static void Main()
     {
         // インストール・更新・アンインストール時に Velopack が渡す引数だけを処理する（通常の起動では何もしない）
-        VelopackApp.Build().Run();
+        // アンインストールのときは、エクスプローラーから開く登録（v1.13.0）も消す
+        VelopackApp.Build().OnBeforeUninstallFastCallback(_ => RemoveFileAssociation()).Run();
 
         var args = Environment.GetCommandLineArgs();
         if (IsKsanHubInstall(args)) return;
@@ -28,6 +29,21 @@ public static class Program
         var app = new App();
         app.InitializeComponent();
         app.Run();
+    }
+
+    private static void RemoveFileAssociation()
+    {
+        try
+        {
+            using var software = Microsoft.Win32.Registry.CurrentUser.OpenSubKey("Software", writable: true);
+            if (software is not null)
+                Services.FileAssociation.Unregister(software);
+            Services.FileAssociation.NotifyShell();
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or System.IO.IOException)
+        {
+            // 消せなくてもアンインストールは続ける
+        }
     }
 
     /// <summary>KsanHub から入れた直後の起動か（そのときは画面を出さない）。先頭は exe のパスなので見ない。</summary>

@@ -1,0 +1,130 @@
+using System.IO;
+using MediaShelf.App.Services;
+using MediaShelf.App.ViewModels;
+using MediaShelf.Core.Platform;
+using MediaShelf.Data;
+using MediaShelf.Scanning;
+using Microsoft.Win32;
+
+namespace MediaShelf.Tests;
+
+/// <summary>
+/// v1.13.0: エクスプローラーで画像を開いたら MediaShelf で開けるようにする登録（2026-11-11 ユーザー希望）。
+/// 本物の HKCU\Software には書かず、HKCU\Software\MediaShelfTests\{乱数} の下に書いて、終わったら消す。
+/// </summary>
+public sealed class FileAssociationTests : IDisposable
+{
+    private readonly string _keyPath = @"Software\MediaShelfTests\" + Guid.NewGuid().ToString("N");
+    private readonly TempDirectory _temp = new();
+
+    private RegistryKey Root() => Registry.CurrentUser.CreateSubKey(_keyPath);
+
+    public void Dispose()
+    {
+        Registry.CurrentUser.DeleteSubKeyTree(_keyPath, throwOnMissingSubKey: false);
+        using (var parent = Registry.CurrentUser.OpenSubKey(@"Software\MediaShelfTests"))
+        {
+            if (parent is { SubKeyCount: 0 })
+            {
+                parent.Dispose();
+                Registry.CurrentUser.DeleteSubKey(@"Software\MediaShelfTests", throwOnMissingSubKey: false);
+            }
+        }
+        _temp.Dispose();
+    }
+
+    [Fact]
+    public void Register_WritesTheOpenCommand_AndUnregister_RemovesOnlyOurs()
+    {
+        const string exe = @"C:\Apps\MediaShelf\MediaShelf.exe";
+        using (var root = Root())
+        {
+            // ほかのアプリの「プログラムから開く」の候補は残す
+            using (var other = root.CreateSubKey(@"Classes\.png\OpenWithProgids"))
+                other.SetValue("OtherApp.Image", Array.Empty<byte>(), RegistryValueKind.None);
+
+            FileAssociation.Register(root, exe);
+            Assert.True(FileAssociation.IsRegistered(root, exe));
+            Assert.False(FileAssociation.IsRegistered(root, @"D:\別の場所\MediaShelf.exe"));
+
+            using (var command = root.OpenSubKey(@"Classes\MediaShelf.Image\shell\open\command"))
+                Assert.Equal("\"C:\\Apps\\MediaShelf\\MediaShelf.exe\" --open-file \"%1\"", command!.GetValue(""));
+            using (var with = root.OpenSubKey(@"Classes\.jpg\OpenWithProgids"))
+                Assert.Contains("MediaShelf.Image", with!.GetValueNames());
+            using (var app = root.OpenSubKey(@"Classes\Applications\MediaShelf.exe\SupportedTypes"))
+                Assert.Contains(".webp", app!.GetValueNames());
+            using (var capabilities = root.OpenSubKey(@"MediaShelf\Capabilities\FileAssociations"))
+                Assert.Equal("MediaShelf.Image", capabilities!.GetValue(".png"));
+            using (var registered = root.OpenSubKey("RegisteredApplications"))
+                Assert.Equal(@"Software\MediaShelf\Capabilities", registered!.GetValue("MediaShelf"));
+
+            FileAssociation.Unregister(root);
+            Assert.False(FileAssociation.IsRegistered(root, exe));
+            Assert.Null(root.OpenSubKey(@"Classes\MediaShelf.Image"));
+            Assert.Null(root.OpenSubKey(@"Classes\Applications\MediaShelf.exe"));
+            Assert.Null(root.OpenSubKey("MediaShelf"));
+            using (var registered = root.OpenSubKey("RegisteredApplications"))
+                Assert.Null(registered!.GetValue("MediaShelf"));
+            using (var with = root.OpenSubKey(@"Classes\.png\OpenWithProgids"))
+                Assert.Equal(["OtherApp.Image"], with!.GetValueNames());
+        }
+    }
+
+    [Fact]
+    public void LauncherPath_UsesTheStubOfAnInstalledApp()
+    {
+        var installed = _temp.Combine("MediaShelf");
+        Directory.CreateDirectory(Path.Combine(installed, "current"));
+        File.WriteAllText(Path.Combine(installed, "MediaShelf.exe"), "");
+        File.WriteAllText(Path.Combine(installed, "current", "MediaShelf.exe"), "");
+
+        // KsanHub（Velopack）で入れたもの: 更新で入れ替わる current\ ではなく、上の起動用の exe
+        Assert.Equal(Path.Combine(installed, "MediaShelf.exe"), FileAssociation.LauncherPath(Path.Combine(installed, "current", "MediaShelf.exe")));
+        // 手元の exe はそのまま
+        var built = _temp.Combine("MediaShelf.exe");
+        Assert.Equal(built, FileAssociation.LauncherPath(built));
+    }
+
+    [Fact]
+    public void Settings_RegisterOpensTheDefaultAppsPage_AndUnregisterRemoves()
+    {
+        var volumes = new FakeVolumeCatalog();
+        var database = new CatalogDatabase(_temp.Combine("data", "library.db"));
+        database.Migrate();
+        var library = new LibraryService(new CatalogStore(database), volumes, new DirectoryWalker(new ZipInspector()));
+        var opened = new List<string>();
+        var shell = new ShellViewModel(library, new NullOpener(), new NullDialogs(), settings: new ViewSettingsStore(_temp.Combine("data", "settings.json")))
+        {
+            AssociationRoot = Root,
+            AssociationExe = @"C:\Apps\MediaShelf\MediaShelf.exe",
+            OpenUri = opened.Add,
+        };
+        Assert.False(shell.IsImageOpenerRegistered);
+        Assert.StartsWith("まだ登録していません", shell.ImageOpenerText, StringComparison.Ordinal);
+
+        shell.RegisterImageOpenerCommand.Execute(null);
+        Assert.True(shell.IsImageOpenerRegistered);
+        Assert.StartsWith("登録済みです", shell.ImageOpenerText, StringComparison.Ordinal);
+        Assert.Equal(["ms-settings:defaultapps?registeredAppUser=MediaShelf"], opened);
+
+        shell.UnregisterImageOpenerCommand.Execute(null);
+        Assert.False(shell.IsImageOpenerRegistered);
+        Assert.Equal("エクスプローラーから開く登録を外しました", shell.StatusText);
+    }
+
+    private sealed class NullOpener : IFileOpener
+    {
+        public OpenResult Open(string fullPath) => OpenResult.Opened;
+
+        public OpenResult Reveal(string fullPath) => OpenResult.Opened;
+    }
+
+    private sealed class NullDialogs : IDialogService
+    {
+        public string? PickFolder(string title) => null;
+
+        public string? PromptRename(string heading, string currentName, string? extension, Func<string, RenamePreview> preview) => null;
+
+        public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText) => false;
+    }
+}
