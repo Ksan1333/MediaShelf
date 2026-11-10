@@ -53,6 +53,8 @@ dotnet tool restore
 dotnet vpk pack --packId MediaShelf --packVersion $Version --packDir $publish --mainExe MediaShelf.exe --runtime win-x64 --icon src\MediaShelf.App\Assets\MediaShelf.ico `
     --packTitle MediaShelf --framework net10.0-x64-desktop --outputDir $output
 Check ($LASTEXITCODE -eq 0) 'vpk pack に失敗しました'
+# Portable.zip は使わない（KsanHub は Setup.exe で入れ、更新は nupkg と releases.win.json で足りる）ので、容量を節約するため添付しない
+Get-ChildItem $output -File -Filter '*-Portable.zip' | Remove-Item -Force
 $assets = Get-ChildItem $output -File
 Check ($assets | Where-Object Name -like '*Setup.exe') 'Setup.exe ができていません'
 $hashes = $assets | ForEach-Object { '{0}  {1}' -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $_.Name }
@@ -92,3 +94,8 @@ $release = gh release view $tag --json tagName,isDraft,assets,url | ConvertFrom-
 Check (-not $release.isDraft) 'Release が下書きのままです'
 Check ($release.assets.Count -eq $assets.Count) "添付の数が合いません（$($release.assets.Count) / $($assets.Count)）"
 Write-Output $release.url
+
+Step '片付け'
+# 作業用の publish と、前の版のインストーラー（Release に上がっているので手元には要らない）を消して、PC の容量を空ける
+Remove-Item -Recurse -Force $publish -ErrorAction SilentlyContinue
+Get-ChildItem (Join-Path $root 'artifacts\release') -Directory | Where-Object Name -ne $Version | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
