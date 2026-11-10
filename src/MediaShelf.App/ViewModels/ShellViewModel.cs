@@ -43,7 +43,7 @@ public sealed record NavItem(string Section, string Label, string Glyph, Func<Wo
     public bool IsTags => Label == "タグ";
 
     /// <summary>受信箱（§5.10）: 受信箱のフォルダーの、まだ確認していない作品。</summary>
-    public bool IsInbox => Label == "整理";
+    public bool IsInbox => Label == "新着の整理";
 
     /// <summary>バックアップの画面（v0.79.0: 整理の画面をやめ、バックアップへの反映・削除予定・中断した操作だけをここに出す）。</summary>
     public bool IsBackup => Label == "バックアップ";
@@ -120,8 +120,8 @@ public sealed partial class ShellViewModel : ObservableObject
             new("", "フォルダー", "", _ => true, IsFolderBrowser: true),
             // v0.79.0（2026-11-06 ユーザー指定「[ホーム、フォルダ、受信箱、バックアップ] ライブラリ[すべて、メディア…] コレクション[タグ] アプリ[ガイド、設定]」）:
             // 仕分けの見出しと整理の画面（移動の計画・タグの規則）はなくした。受信箱とバックアップはホームの下（見出しなし）。要確認は受信箱の中のタブ（Host）
-            new("", "整理", "", w => w.IsInInbox, TabLabel: "新しく入った作品"),
-            new("", "要確認", "", w => w.NeedsReview || w.Kind == MediaKind.Mixed || !IsInAnyMedia(w), Host: "整理"),
+            new("", "新着の整理", "", w => w.IsInInbox, TabLabel: "新しく入った作品"),
+            new("", "要確認", "", w => w.NeedsReview || w.Kind == MediaKind.Mixed || !IsInAnyMedia(w), Host: "新着の整理"),
             // v1.12.0（2026-11-10 ユーザー指定「バックアップ画面と重複画面を消してホーム画面で操作できるようにして」）: バックアップと重複はホームの中のタブ（Host）
             new("", "バックアップ", "", null, Host: "ホーム"),
             // v1.12.0（2026-11-10 ユーザー希望「重複ファイルがないか探して一覧に出す機能が欲しい」）: バックアップの下
@@ -583,8 +583,8 @@ public sealed partial class ShellViewModel : ObservableObject
         ? "まだ作品が登録されていません。ホームの「フォルダーを追加」か、設定の「メディア」の歯車から登録してください。"
         : IsInboxPage
             ? _allWorks.Any(w => w.Policy.Handling == FolderHandling.Inbox)
-                ? "整理は空です。新しく増えた作品はすべて確認しました。"
-                : "整理のフォルダーがありません。フォルダー画面でフォルダーを右クリックし、「扱い › 整理」を選んでください。"
+                ? "新着の整理は空です。新しく増えた作品はすべて確認しました。"
+                : "新着の整理のフォルダーがありません。フォルダー画面でフォルダーを右クリックし、「扱い › 新着の整理」を選んでください。"
             : "条件に合う作品はありません。";
 
     partial void OnSelectedNavChanged(NavItem value)
@@ -1041,7 +1041,7 @@ public sealed partial class ShellViewModel : ObservableObject
         OnPropertyChanged(nameof(HasNoRoots));
         RefreshTagFilters();
         RefreshExtensionFilters();
-        BuildDestinations(); // v0.79.0: 整理の入れる先（ルートの名前・フォルダーの扱いを使う）
+        BuildDestinations(); // v0.79.0: 新着の整理の入れる先（ルートの名前・フォルダーの扱いを使う）
         ApplyFilter();
         if (IsHomePage)
             _ = RefreshHomeAsync();

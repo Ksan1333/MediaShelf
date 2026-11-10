@@ -207,8 +207,8 @@ public sealed partial class ShellViewModel
 
     private NavItem? FindNav(string label)
     {
-        if (label == "受信箱")
-            label = "整理"; // v1.12.0: 「受信箱」は「整理」に名前を変えた（前の版で保存したタブ）
+        if (label is "受信箱" or "整理")
+            label = "新着の整理"; // v1.12.0: 「受信箱」は「新着の整理」に名前を変えた（前の版で保存したタブ。途中の名前「整理」も）
         return _nav.FirstOrDefault(n => n.Label == label && IsNavReachable(n));
     }
 

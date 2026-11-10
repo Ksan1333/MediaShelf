@@ -8,7 +8,7 @@ namespace MediaShelf.App.ViewModels;
 public sealed partial class ShellViewModel
 {
     /// <summary>設定の節の名前（ページの上からの並び）。</summary>
-    public static IReadOnlyList<string> SettingsSections { get; } = ["メディア", "整理", "表示", "タグ", "削除", "その他"];
+    public static IReadOnlyList<string> SettingsSections { get; } = ["メディア", "新着の整理", "表示", "タグ", "削除", "その他"];
 
     /// <summary>目次で選んでいる節（いま見ている節）。</summary>
     [ObservableProperty]

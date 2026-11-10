@@ -161,7 +161,7 @@ public sealed partial class DestinationPracticeViewModel : ObservableObject
         var item = SelectedItem ?? Inbox.FirstOrDefault();
         if (preset is null || item is null || item.IsMoved || item.IsTrashed)
         {
-            Say("整理の作品を選んでから、入れる先を押します。", isError: true);
+            Say("新着の整理の作品を選んでから、入れる先を押します。", isError: true);
             return;
         }
         if (item.Name == Conflict)
@@ -177,7 +177,7 @@ public sealed partial class DestinationPracticeViewModel : ObservableObject
         if (source == DestinationPracticeSource.Found)
             Query = "";
         SelectedItem = Inbox.FirstOrDefault();
-        Update($"「{item.Name}」を「{preset.Label}」へすぐ移しました。整理から消えて、次の作品が選ばれます。");
+        Update($"「{item.Name}」を「{preset.Label}」へすぐ移しました。新着の整理から消えて、次の作品が選ばれます。");
     }
 
     /// <summary>ごみ箱へ（確認なし。ごみ箱から戻せる）。</summary>
@@ -207,7 +207,7 @@ public sealed partial class DestinationPracticeViewModel : ObservableObject
         Recents = [];
         Query = "";
         SelectedItem = Items[0];
-        Update("整理の作品を選んで、入れる先を押してください。");
+        Update("新着の整理の作品を選んで、入れる先を押してください。");
     }
 
     private void Update(string message)

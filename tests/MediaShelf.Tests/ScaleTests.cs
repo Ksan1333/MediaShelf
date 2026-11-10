@@ -249,7 +249,7 @@ public sealed class ScaleTests(ITestOutputHelper output) : IDisposable
         var shell = TestShell.Flat(new ShellViewModel(library, new NullOpener(), new NullDialogs()));
         shell.Reload();
         shell.SelectedNav = shell.NavItems.Single(n => n.IsInbox);
-        Note($"整理: {shell.Works.Count:N0} 件（ライブラリ {library.ListWorks().Count:N0} 件）");
+        Note($"新着の整理: {shell.Works.Count:N0} 件（ライブラリ {library.ListWorks().Count:N0} 件）");
         var here = shell.Destinations.Single(d => d.Header.StartsWith("保存先", StringComparison.Ordinal));
         here.EnsureLoadedAsync().GetAwaiter().GetResult();
         var target = here.Children.Single(c => c.IsHere);
@@ -257,7 +257,7 @@ public sealed class ScaleTests(ITestOutputHelper output) : IDisposable
         {
             var other = shell.Works[5];
             shell.SelectedItem = shell.Works[0];
-            Measure($"整理で 1 件移す（{i + 1} 回目）", () => shell.MoveToCommand.ExecuteAsync(target).GetAwaiter().GetResult(), UiBudgetMs);
+            Measure($"新着の整理で 1 件移す（{i + 1} 回目）", () => shell.MoveToCommand.ExecuteAsync(target).GetAwaiter().GetResult(), UiBudgetMs);
             Assert.Same(other, shell.Works.First(w => w.Work.Id == other.Work.Id)); // ほかの作品の行は作り直さない
         }
     }
@@ -302,7 +302,7 @@ public sealed class ScaleTests(ITestOutputHelper output) : IDisposable
         }
         foreach (var label in new[] { "すべて", "動画", "音声", "画像", "すべて" })
             Step($"左の一覧「{label}」", () => shell.SelectedNav = shell.NavItems.First(n => n.Label == label));
-        Step("整理", () => shell.SelectedNav = shell.NavItems.Single(n => n.IsInbox));
+        Step("新着の整理", () => shell.SelectedNav = shell.NavItems.Single(n => n.IsInbox));
         Step("設定", () => shell.SelectedNav = shell.NavItems.Single(n => n.IsSettings));
         Step("すべてに戻る", () => shell.SelectedNav = shell.NavItems.First(n => n.Label == "すべて"));
         if (shell.Items.OfType<GroupCard>().FirstOrDefault() is { } card)

@@ -20,7 +20,7 @@ public sealed partial class ShellViewModel
             return;
         var works = targets.Select(t => t.Work).ToList();
         await Task.Run(() => _library.SetReviewed(works, null));
-        StatusText = targets.Count > 1 ? $"{targets.Count:N0} 件を整理に戻しました" : $"「{targets[0].Title}」を整理に戻しました";
+        StatusText = targets.Count > 1 ? $"{targets.Count:N0} 件を新着の整理に戻しました" : $"「{targets[0].Title}」を新着の整理に戻しました";
         await RefreshWorksAsync(works.Select(w => w.Id).ToHashSet());
     }
 

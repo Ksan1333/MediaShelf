@@ -42,13 +42,13 @@ public sealed class HomeToolsTests : IDisposable
         return shell;
     }
 
-    /// <summary>左の一覧は「整理」（前の「受信箱」）。バックアップと重複は左の一覧に出さず、ホームの中のタブにする。</summary>
+    /// <summary>左の一覧は「新着の整理」（前の「受信箱」）。バックアップと重複は左の一覧に出さず、ホームの中のタブにする。</summary>
     [Fact]
     public void BackupAndDuplicates_AreTabsOfHome_AndTheInboxIsCalledOrganize()
     {
         var shell = Shell();
         var sidebar = shell.NavView.Cast<NavItem>().Select(n => n.Label).ToList();
-        Assert.Contains("整理", sidebar);
+        Assert.Contains("新着の整理", sidebar);
         Assert.DoesNotContain("受信箱", sidebar);
         Assert.DoesNotContain("バックアップ", sidebar);
         Assert.DoesNotContain("重複", sidebar);
@@ -63,7 +63,7 @@ public sealed class HomeToolsTests : IDisposable
         Assert.True(shell.SidebarNav.IsHome);
     }
 
-    /// <summary>前の版で「受信箱」を開いたまま閉じたタブは、「整理」として開き直す。</summary>
+    /// <summary>前の版で「受信箱」を開いたまま閉じたタブは、「新着の整理」として開き直す。</summary>
     [Fact]
     public void ATabSavedAsInbox_OpensOrganize()
     {
@@ -71,7 +71,7 @@ public sealed class HomeToolsTests : IDisposable
         new ViewSettingsStore(path).Save(new ViewSettings(Tabs: [new ScreenTabState("受信箱")], ActiveTab: 0));
         var shell = Shell(new ViewSettingsStore(path));
         shell.RestoreTabs();
-        Assert.Equal("整理", shell.SelectedNav.Label);
+        Assert.Equal("新着の整理", shell.SelectedNav.Label);
         Assert.True(shell.IsInboxPage);
     }
 

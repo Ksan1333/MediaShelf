@@ -1033,7 +1033,7 @@ public sealed class PlaybackTests : IDisposable
         await shell.ShowHoverPreviewAsync(manga); // 「すべて」では出さない
         Assert.Null(shell.HoverPreview);
 
-        foreach (var page in new[] { "整理", "要確認" }) // v0.79.0: 整理の画面はなくした
+        foreach (var page in new[] { "新着の整理", "要確認" }) // v0.79.0: 整理の画面はなくした
         {
             shell.SelectedNav = shell.NavItems.Single(n => n.Label == page);
             Assert.True(shell.IsHoverPreviewPage, page);
@@ -1072,7 +1072,7 @@ public sealed class PlaybackTests : IDisposable
         var factory = new CountingFactory(new FakeFactory());
         var (_, shell, _) = DemoShell(factory);
         var video = Row(shell, "架空アニメ - 01").Work;
-        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "整理");
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "新着の整理");
 
         await shell.ShowHoverPreviewAsync(video);
         var preview = shell.HoverPreview!;

@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="clr-namespace:MediaShelf.App.ViewModels"
-        Title="整理から入れる先へ移す（練習）" Width="1180" Height="700" MinWidth="900" MinHeight="520"
+        Title="新着の整理から入れる先へ移す（練習）" Width="1180" Height="700" MinWidth="900" MinHeight="520"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
         Background="{DynamicResource BgBrush}" FontSize="14"
         FontFamily="{DynamicResource UiFont}" Foreground="{DynamicResource TextBrush}">
@@ -111,7 +111,7 @@
 
             <!-- 受信箱 -->
             <DockPanel Grid.Column="0">
-                <TextBlock DockPanel.Dock="Top" Style="{StaticResource ColumnHeading}" Text="① 整理" />
+                <TextBlock DockPanel.Dock="Top" Style="{StaticResource ColumnHeading}" Text="① 新着の整理" />
                 <TextBlock DockPanel.Dock="Top" Style="{StaticResource ColumnNote}" Text="作品を選んで、入れる先を押すとすぐ移る（確認なし）" />
                 <!-- v1.0.1: 受信箱の帯（v0.81.0）と同じ並び。1 段目 = ごみ箱へ・入れる先を探す、2 段目 = 最近使った先（あるときだけ）、3 段目 = メディアの ▾、4 段目 = 見つかった先。欄が狭いので最近使った先は別の段 -->
                 <StackPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
@@ -197,7 +197,7 @@
             <!-- 移した -->
             <DockPanel Grid.Column="2">
                 <TextBlock DockPanel.Dock="Top" Style="{StaticResource ColumnHeading}" Text="② 移した作品" />
-                <TextBlock DockPanel.Dock="Top" Style="{StaticResource ColumnNote}" Text="同じ名前のファイルがあるときは上書きせず、整理に残す" />
+                <TextBlock DockPanel.Dock="Top" Style="{StaticResource ColumnNote}" Text="同じ名前のファイルがあるときは上書きせず、新着の整理に残す" />
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <ItemsControl ItemsSource="{Binding Moved}">
                         <ItemsControl.ItemTemplate>

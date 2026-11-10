@@ -92,7 +92,7 @@ public sealed class SettingsLayoutTests : IDisposable
 
         Assert.Empty(shell.R18FolderRows);
         Assert.Equal(AgeRating.Unrated, Work("架空の大人の動画").EffectiveAgeRating);
-        Assert.Single(shell.InboxFolderRows); // 同じフォルダーの整理はそのまま
+        Assert.Single(shell.InboxFolderRows); // 同じフォルダーの新着の整理はそのまま
     }
 
     [Fact]
@@ -102,8 +102,8 @@ public sealed class SettingsLayoutTests : IDisposable
         int At(string heading) => shell.IndexOf($"<TextBlock Text=\"{heading}\" Style=\"{{StaticResource SettingsHeading}}\" />", StringComparison.Ordinal);
         // v1.0.2: 1 ページにして、カードの見出しを「メディアの一覧」「受信箱にするフォルダー」にした（節の名前と重ねない）
         Assert.True(At("メディアの一覧") > 0);
-        Assert.True(At("メディアの一覧") < At("整理にするフォルダー")); // v0.79.0: 「整理と移動」は「整理」に
-        Assert.True(At("整理にするフォルダー") < At("年齢区分とぼかし"));
+        Assert.True(At("メディアの一覧") < At("新着の整理にするフォルダー")); // v0.79.0: 「新着の整理と移動」は「新着の整理」に
+        Assert.True(At("新着の整理にするフォルダー") < At("年齢区分とぼかし"));
         Assert.Equal(-1, At("登録したフォルダー")); // v0.62.0: カードをなくした
         Assert.Equal(-1, At("翻訳（外国語のタイトル）"));
         Assert.Equal(-1, At("命名規則（一括命名）"));

@@ -137,7 +137,7 @@ public sealed partial class ShellViewModel
         HomeStats =
         [
             new("作品", "", _allWorks.Count(inAll), "すべて"),
-            new("整理", "", CountOf(n => n.IsInbox), "整理"),
+            new("新着の整理", "", CountOf(n => n.IsInbox), "新着の整理"),
             new("要確認", "", CountOf(n => n.Label == "要確認"), "要確認"),
             new("お気に入り", "", _allWorks.Count(w => w.IsFavorite && inAll(w)), "favorites"),
         ];

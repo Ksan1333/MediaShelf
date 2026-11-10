@@ -158,7 +158,7 @@
                     <TextBlock Text="名前の変更" />
                 </StackPanel>
             </Button>
-            <Button Style="{StaticResource BarDangerButton}" CommandParameter="delete" ToolTip="ごみ箱へ移す（Delete。見ている作品なら次の作品を出す。整理の外では確認の画面を出す）">
+            <Button Style="{StaticResource BarDangerButton}" CommandParameter="delete" ToolTip="ごみ箱へ移す（Delete。見ている作品なら次の作品を出す。新着の整理の外では確認の画面を出す）">
                 <StackPanel Orientation="Horizontal">
                     <TextBlock Style="{StaticResource BarIcon}" Text="&#xE74D;" />
                     <TextBlock Text="削除" />
@@ -219,7 +219,7 @@
                                   Visibility="{Binding ActionSingle.IsBrowserWork, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}" />
                         <MenuItem Header="起動の設定…" Command="{Binding WorkActionCommand}" CommandParameter="exe"
                                   Visibility="{Binding ActionSingle.IsGameFolder, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}" />
-                        <MenuItem Header="整理に戻す（確認済みを外す）" Command="{Binding WorkActionCommand}" CommandParameter="return"
+                        <MenuItem Header="新着の整理に戻す（確認済みを外す）" Command="{Binding WorkActionCommand}" CommandParameter="return"
                                   Visibility="{Binding ActionSingle.CanReturnToInbox, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}" />
                         <Separator Visibility="{Binding IsActionSingle, Converter={StaticResource BoolToVisibility}}" />
                         <MenuItem Header="パスをコピー" Command="{Binding WorkActionCommand}" CommandParameter="copy-path"

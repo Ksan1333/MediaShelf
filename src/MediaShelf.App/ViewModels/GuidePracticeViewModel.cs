@@ -38,7 +38,7 @@ public sealed class PracticeRow(PracticeNode node, GuidePractice practice)
             return handling switch
             {
                 FolderHandling.Keep => own ? "保管" : "保管（親から）",
-                FolderHandling.Inbox when own => "整理",
+                FolderHandling.Inbox when own => "新着の整理",
                 _ => "",
             };
         }
@@ -48,7 +48,7 @@ public sealed class PracticeRow(PracticeNode node, GuidePractice practice)
     public string OwnHandlingText => Node.Handling switch
     {
         FolderHandling.Keep => "保管",
-        FolderHandling.Inbox => "整理",
+        FolderHandling.Inbox => "新着の整理",
         FolderHandling.Organize when Node.Parent is not null => "整理対象",
         _ => "",
     };
@@ -105,7 +105,7 @@ public sealed partial class GuidePracticeViewModel : ObservableObject
     {
         PracticeTopic.Structure => "フォルダー構成を試す",
         PracticeTopic.Keep => "保管を試す",
-        _ => "整理から移す流れを試す",
+        _ => "新着の整理から移す流れを試す",
     };
 
     [ObservableProperty]
@@ -270,7 +270,7 @@ public sealed partial class GuidePracticeViewModel : ObservableObject
         var label = handling switch
         {
             FolderHandling.Keep => "保管（名前の変更・移動・削除をしない）",
-            FolderHandling.Inbox => "整理",
+            FolderHandling.Inbox => "新着の整理",
             FolderHandling.Organize => "整理対象",
             _ => "親に従う",
         };
@@ -298,7 +298,7 @@ public sealed partial class GuidePracticeViewModel : ObservableObject
         IsRenaming = false;
         Refresh();
         if (_practice.HandlingOf(folder) == FolderHandling.Inbox)
-            Say("整理のフォルダーです。アプリでは、ここに入れたものをサイドバーの「整理」で 1 件ずつ確かめます。");
+            Say("新着の整理のフォルダーです。アプリでは、ここに入れたものをサイドバーの「新着の整理」で 1 件ずつ確かめます。");
     }
 
     /// <summary>操作の結果を出して画面を作り直す。成功なら true。</summary>

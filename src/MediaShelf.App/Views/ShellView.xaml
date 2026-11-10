@@ -62,7 +62,7 @@
                     </MenuItem.Icon>
                 </MenuItem>
 
-                <MenuItem Header="整理に戻す（確認済みを外す）" CommandParameter="{Binding}"
+                <MenuItem Header="新着の整理に戻す（確認済みを外す）" CommandParameter="{Binding}"
                           Visibility="{Binding CanReturnToInbox, Converter={StaticResource BoolToVisibility}}"
                           Command="{Binding PlacementTarget.Tag.ReturnToInboxCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
                     <MenuItem.Icon>
@@ -284,7 +284,7 @@
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8DE;" />
                     </MenuItem.Icon>
                 </MenuItem>
-                <MenuItem Header="整理に戻す（確認済みを外す）" Command="{Binding WorkActionCommand}" CommandParameter="return"
+                <MenuItem Header="新着の整理に戻す（確認済みを外す）" Command="{Binding WorkActionCommand}" CommandParameter="return"
                           Visibility="{Binding ActionSingle.CanReturnToInbox, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}" />
                 <MenuItem Header="AI 生成の情報（プロンプト）" Command="{Binding WorkActionCommand}" CommandParameter="prompt"
                           Visibility="{Binding CanShowActionAiPrompt, Converter={StaticResource BoolToVisibility}}" />
@@ -406,7 +406,7 @@
                               Command="{Binding PlacementTarget.Tag.SetFolderHandlingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                     <MenuItem Header="保管（名前の変更・削除をしない）" IsChecked="{Binding IsHandlingKeep, Mode=OneWay}" CommandParameter="keep"
                               Command="{Binding PlacementTarget.Tag.SetFolderHandlingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                    <MenuItem Header="整理（新しく増えた作品を整理で確認する。整理対象と同じく変更できる）" IsChecked="{Binding IsHandlingInbox, Mode=OneWay}" CommandParameter="inbox"
+                    <MenuItem Header="新着の整理（新しく増えた作品をここで確かめる。整理対象と同じく変更できる）" IsChecked="{Binding IsHandlingInbox, Mode=OneWay}" CommandParameter="inbox"
                               Command="{Binding PlacementTarget.Tag.SetFolderHandlingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                 </MenuItem>
                 <MenuItem Header="既定の年齢区分">
@@ -561,7 +561,7 @@
                                        Style="{StaticResource CollapseWhenEmpty}"
                                        FontSize="{Binding Data.CardSubtitleFontSize, Source={StaticResource Shell}}" />
                             <!-- v0.60.0: 要確認の作品は、なぜ確認が要るか（判定根拠）を出す。v0.78.0: 2 行まで折り返す（1 行では理由が切れて読めなかった）。
-                                 v1.7.0: カードに出すのは整理の「要確認」だけ（ほかの一覧では 1 枚だけ背が伸びて、同じ行のカードの下が空いていた）。ほかは札にマウスを乗せると出す -->
+                                 v1.7.0: カードに出すのは新着の整理の「要確認」だけ（ほかの一覧では 1 枚だけ背が伸びて、同じ行のカードの下が空いていた）。ほかは札にマウスを乗せると出す -->
                             <TextBlock x:Name="ReviewReasonText" Text="{Binding ReviewReason}" Margin="0,2,0,0" Foreground="{StaticResource WarningBrush}" TextTrimming="CharacterEllipsis"
                                        TextWrapping="Wrap" MaxHeight="31"
                                        ToolTip="{Binding ReviewReason}" Style="{StaticResource CollapseWhenEmpty}"
@@ -1859,10 +1859,10 @@
 
                     <!-- ===== 受信箱 ===== -->
                     <StackPanel x:Name="SettingsSectionInbox">
-                    <TextBlock Text="整理" Style="{StaticResource SettingsSectionLabel}" />
+                    <TextBlock Text="新着の整理" Style="{StaticResource SettingsSectionLabel}" />
                     <!-- 受信箱（§5.10）。v0.79.0: 1〜9 の移し方の設定はなくした（入れる先は確認なしですぐ移す） -->
-                    <TextBlock Text="整理にするフォルダー" Style="{StaticResource SettingsHeading}" />
-                    <TextBlock Style="{StaticResource SettingsNote}" Margin="4,0,0,8" Text="中の新しい作品が整理に出て、入れる先へすぐ移せます（中のフォルダーも整理）。" />
+                    <TextBlock Text="新着の整理にするフォルダー" Style="{StaticResource SettingsHeading}" />
+                    <TextBlock Style="{StaticResource SettingsNote}" Margin="4,0,0,8" Text="中の新しい作品が新着の整理に出て、入れる先へすぐ移せます（中のフォルダーも新着の整理）。" />
                     <Border Style="{StaticResource SettingsCard}">
                         <StackPanel>
                             <!-- v0.61.0: 設定でフォルダーを選ぶ（フォルダー画面の右クリックと同じ設定。中のフォルダーも受け継ぐ） -->
@@ -1878,7 +1878,7 @@
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
-                            <TextBlock FontSize="13" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,6" Text="整理のフォルダーはまだありません。"
+                            <TextBlock FontSize="13" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,6" Text="新着の整理のフォルダーはまだありません。"
                                        Visibility="{Binding HasNoInboxFolderRows, Converter={StaticResource BoolToVisibility}}" />
                             <Button Style="{StaticResource GhostButton}" HorizontalAlignment="Left" Content="＋ フォルダーを足す…" Command="{Binding AddInboxFolderCommand}" />
                         </StackPanel>

@@ -106,7 +106,7 @@ public sealed class GuidePractice
             p => p.HasVisited("30_manga")),
         new("作者のフォルダー「架空作者 (架空サークル)」を開く",
             "2 段目は作者・シリーズのフォルダーです。「作者 (サークル)」の形にします。",
-            "アプリの整理では、入れる先の「新しいフォルダーを作って入れる…」で、このフォルダーを作って移せます。",
+            "アプリの新着の整理では、入れる先の「新しいフォルダーを作って入れる…」で、このフォルダーを作って移せます。",
             p => p.HasVisited(AuthorFolder)),
         new("「上へ」でライブラリの一番上に戻る",
             "上の「↑」か Backspace を 2 回押します。場所の帯の「ライブラリ」を押しても戻れます。",
@@ -117,13 +117,13 @@ public sealed class GuidePractice
     /// <summary>5 章「受信箱で仕分ける」: 受信箱を開き、作品を作者のフォルダーへ移し、名前を直し、要らないものを捨てる。</summary>
     public static IReadOnlyList<PracticeMission> InboxMissions { get; } =
     [
-        new("整理「@inbox」を開く",
+        new("新着の整理「@inbox」を開く",
             "左の木か一覧で「@inbox」をダブルクリックします。新しく手に入れたものは、まずここに入れます。",
-            "アプリでは、サイドバーの「整理」に、ここにある確かめていない作品が出ます。",
+            "アプリでは、サイドバーの「新着の整理」に、ここにある確かめていない作品が出ます。",
             p => p.HasVisited(InboxName)),
         new($"「{NewManga}」を作者のフォルダーへ移す",
             "ファイルを左の木の「30_manga › 架空作者 (架空サークル)」へドラッグします（右クリックの「移動先」でも移せます）。",
-            "アプリでは、整理の「入れる先」（メディアの ▾・最近使った先・探す）を押すと、すぐ移せます。",
+            "アプリでは、新着の整理の「入れる先」（メディアの ▾・最近使った先・探す）を押すと、すぐ移せます。",
             p => p.Find(AuthorFolder)?.Children.Any(c => c.Name.Contains("第3巻", StringComparison.Ordinal)) == true),
         new($"名前を「{NewMangaRenamed}」にする",
             "移したファイルを選んで F2（右クリックの「名前の変更」）を押し、頭に年月「202403 」を付けます。",
@@ -146,7 +146,7 @@ public sealed class GuidePractice
             "保管にした「30_manga」の中のファイルで、名前の変更か削除をしてみます。止められるのが正しい動きです。",
             "保管にしたものは、アプリから名前の変更・移動・削除をしません。整理を終えたものを守るための扱いです。",
             p => p.WasBlockedByKeep),
-        new($"整理の「{NewManga}」を、保管の作者のフォルダーへ入れる",
+        new($"新着の整理の「{NewManga}」を、保管の作者のフォルダーへ入れる",
             "「@inbox」を開き、ファイルを木の「架空作者 (架空サークル)」へドラッグします。保管へ入れることはできます。",
             "保管は「中を変えない」扱いです。新しいものを入れるのは止めません。",
             p => p.Find(AuthorFolder)?.Children.Any(c => c.Name.Contains("第3巻", StringComparison.Ordinal)) == true

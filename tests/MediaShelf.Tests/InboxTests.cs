@@ -54,7 +54,7 @@ public sealed class InboxTests : IDisposable
 
         Assert.True(shell.IsInboxPage);
         Assert.True(shell.ShowEmpty);
-        Assert.Contains("扱い › 整理", shell.EmptyMessage);
+        Assert.Contains("扱い › 新着の整理", shell.EmptyMessage);
     }
 
     [Fact]
@@ -67,8 +67,8 @@ public sealed class InboxTests : IDisposable
         Assert.Equal(["架空のささやき", "架空の動画作品", "架空の朗読", "架空の音声作品"], Titles(shell).Order(StringComparer.Ordinal));
         var row = shell.Works[0];
         Assert.True(row.IsInInbox);
-        Assert.True(row.CanEditFiles); // 整理は整理対象と同じく変更できる
-        Assert.Equal("整理", row.HandlingLabel);
+        Assert.True(row.CanEditFiles); // 新着の整理は整理対象と同じく変更できる
+        Assert.Equal("新着の整理", row.HandlingLabel);
         Assert.DoesNotContain(shell.Works, w => w.Work.SourcePath.StartsWith("10_video", StringComparison.Ordinal));
     }
 
@@ -125,9 +125,9 @@ public sealed class InboxTests : IDisposable
 
         var folder = shell.Items.OfType<FolderItem>().Single(f => f.Title == "40_voice");
         Assert.True(folder.IsHandlingInbox);
-        Assert.Contains("整理", folder.Subtitle);
+        Assert.Contains("新着の整理", folder.Subtitle);
         shell.OpenItemCommand.Execute(folder);
-        Assert.Equal("親フォルダーに従う（整理）", shell.Items.OfType<FolderItem>().Single(f => f.Title == "単体").InheritedHandlingText);
+        Assert.Equal("親フォルダーに従う（新着の整理）", shell.Items.OfType<FolderItem>().Single(f => f.Title == "単体").InheritedHandlingText);
     }
 
     [Fact]
