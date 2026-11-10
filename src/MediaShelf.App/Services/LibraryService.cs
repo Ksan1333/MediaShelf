@@ -87,7 +87,7 @@ public sealed record ContentEntry(string RelativePath, long SizeBytes, string Fu
 public sealed record ExtractResult(string? Error, WorkSummary? Folder, bool ZipRecycled = false, string? KeptReason = null);
 
 /// <summary>ルート登録・走査・作品一覧・作品のファイル操作をまとめる。UI に依存しない（非GUIテスト可能）。</summary>
-public sealed class LibraryService(CatalogStore store, IVolumeCatalog volumes, DirectoryWalker walker,
+public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog volumes, DirectoryWalker walker,
     IRecycleBin? recycleBin = null, OperationJournal? journal = null)
 {
     /// <summary>ルートの登録を外す（v0.59.0。ファイルには触れない。CatalogStore.RemoveRoot）。</summary>

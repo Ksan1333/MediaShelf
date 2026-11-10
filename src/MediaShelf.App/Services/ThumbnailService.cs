@@ -49,6 +49,32 @@ public sealed class ThumbnailService(string cacheDirectory, IShellThumbnailProvi
     }
 
     /// <summary>
+    /// 1 つのファイルのサムネイル（v1.12.0: 重複ファイルの一覧）。画像はそのファイル、ZIP は最初の画像、PDF は 1 ページ目、動画などは Windows のサムネイル、
+    /// それもなければ種類のアイコン。stamp（更新日時など）が変わったら作り直す。
+    /// </summary>
+    public BitmapSource? LoadFile(string fullPath, string stamp)
+    {
+        var category = FileClassifier.Classify(Path.GetFileName(fullPath));
+        var key = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"file|{fullPath.ToUpperInvariant()}|{stamp}|{Width}")))[..32];
+        var cached = Path.Combine(cacheDirectory, key[..2], key + ".jpg");
+        if (File.Exists(cached) && TryDecodeFile(cached, decodeWidth: null) is { } hit)
+            return hit;
+        var image = category switch
+        {
+            FileCategory.Image => TryDecodeFile(fullPath, Width),
+            FileCategory.Archive => TryDecodeZipFirstImage(fullPath, Width),
+            FileCategory.Video or FileCategory.Pdf => FromShell(fullPath, Width),
+            _ => null,
+        };
+        if (image is not null)
+        {
+            TrySave(image, cached);
+            return image;
+        }
+        return FromRaw(shell.GetThumbnail(fullPath, IconSize, iconOnly: true)); // アイコンは小さいのでキャッシュしない
+    }
+
+    /// <summary>
     /// 表紙を指定の横幅で作る（キャッシュしない。v0.53.0: マンガの AI のタグ用）。作り方はサムネイルと同じ
     /// （ZIP は自然順で最初の画像、PDF は 1 ページ目、画像の表紙はそのファイル）。作れなければ null。
     /// </summary>

@@ -2212,6 +2212,116 @@ public sealed class CatalogStore(CatalogDatabase database)
         transaction.Commit();
     }
 
+    // ---- 重複ファイル（v1.12.0） ----
+
+    /// <summary>重複を探す対象: つながっているファイルのうち、ほかに同じ大きさのものがあるもの（0 バイトは除く）。</summary>
+    public IReadOnlyList<DuplicateAsset> GetDuplicateCandidates()
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, """
+            SELECT id, root_id, relative_path, size_bytes, modified_at FROM assets
+            WHERE availability = 'online' AND size_bytes > 0 AND size_bytes IN (
+                SELECT size_bytes FROM assets WHERE availability = 'online' AND size_bytes > 0
+                GROUP BY size_bytes HAVING COUNT(*) > 1);
+            """);
+        using var reader = command.ExecuteReader();
+        var result = new List<DuplicateAsset>();
+        while (reader.Read())
+            result.Add(new DuplicateAsset(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetInt64(3), reader.GetString(4)));
+        return result;
+    }
+
+    /// <summary>読んだ結果をすべて（ファイルの行がもうないものは先に消す）。</summary>
+    public IReadOnlyDictionary<string, StoredContentHash> GetContentHashes()
+    {
+        using var connection = database.Open();
+        using (var prune = Command(connection, null, "DELETE FROM content_hashes WHERE asset_id NOT IN (SELECT id FROM assets);"))
+            prune.ExecuteNonQuery();
+        using var command = Command(connection, null, "SELECT asset_id, size_bytes, modified_at, quick_hash, full_hash FROM content_hashes;");
+        using var reader = command.ExecuteReader();
+        var result = new Dictionary<string, StoredContentHash>();
+        while (reader.Read())
+        {
+            result[reader.GetString(0)] = new StoredContentHash(reader.GetString(0), reader.GetInt64(1), reader.GetString(2),
+                reader.IsDBNull(3) ? null : reader.GetString(3), reader.IsDBNull(4) ? null : reader.GetString(4));
+        }
+        return result;
+    }
+
+    public void SaveContentHashes(IReadOnlyCollection<StoredContentHash> hashes)
+    {
+        if (hashes.Count == 0)
+            return;
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction();
+        using var command = Command(connection, transaction, """
+            INSERT INTO content_hashes (asset_id, size_bytes, modified_at, quick_hash, full_hash) VALUES ($id, $size, $modified, $quick, $full)
+            ON CONFLICT (asset_id) DO UPDATE SET size_bytes = excluded.size_bytes, modified_at = excluded.modified_at,
+                quick_hash = excluded.quick_hash, full_hash = excluded.full_hash;
+            """);
+        var pId = command.Parameters.Add("$id", SqliteType.Text);
+        var pSize = command.Parameters.Add("$size", SqliteType.Integer);
+        var pModified = command.Parameters.Add("$modified", SqliteType.Text);
+        var pQuick = command.Parameters.Add("$quick", SqliteType.Text);
+        var pFull = command.Parameters.Add("$full", SqliteType.Text);
+        foreach (var hash in hashes)
+        {
+            pId.Value = hash.AssetId;
+            pSize.Value = hash.Size;
+            pModified.Value = hash.ModifiedAt;
+            pQuick.Value = (object?)hash.Quick ?? DBNull.Value;
+            pFull.Value = (object?)hash.Full ?? DBNull.Value;
+            command.ExecuteNonQuery();
+        }
+        transaction.Commit();
+    }
+
+    /// <summary>
+    /// ごみ箱へ移したファイルを DB から除く（v1.12.0。重複ファイル）。そのファイルだけでできていた作品は作品ごと除き、
+    /// ほかのファイルが残る作品はファイルの行だけを外す（作品の ID・タグはそのまま）。除いた作品の ID を返す。
+    /// </summary>
+    public IReadOnlyList<string> RemoveAssets(IReadOnlyCollection<string> assetIds)
+    {
+        var removedWorks = new List<string>();
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction();
+        foreach (var assetId in assetIds)
+        {
+            var works = new List<string>();
+            using (var find = Command(connection, transaction, "SELECT work_id FROM work_assets WHERE asset_id = $id;"))
+            {
+                find.Parameters.AddWithValue("$id", assetId);
+                using var reader = find.ExecuteReader();
+                while (reader.Read())
+                    works.Add(reader.GetString(0));
+            }
+            using (var unlink = Command(connection, transaction, "DELETE FROM work_assets WHERE asset_id = $id;"))
+            {
+                unlink.Parameters.AddWithValue("$id", assetId);
+                unlink.ExecuteNonQuery();
+            }
+            foreach (var workId in works)
+            {
+                using var empty = Command(connection, transaction, """
+                    DELETE FROM works WHERE id = $work AND NOT EXISTS (SELECT 1 FROM work_assets WHERE work_id = $work);
+                    """);
+                empty.Parameters.AddWithValue("$work", workId);
+                if (empty.ExecuteNonQuery() > 0)
+                    removedWorks.Add(workId);
+            }
+            using (var remove = Command(connection, transaction, """
+                DELETE FROM assets WHERE id = $id;
+                DELETE FROM content_hashes WHERE asset_id = $id;
+                """))
+            {
+                remove.Parameters.AddWithValue("$id", assetId);
+                remove.ExecuteNonQuery();
+            }
+        }
+        transaction.Commit();
+        return removedWorks;
+    }
+
     /// <summary>Windows のパスは大文字小文字を区別しないので、照合用のキーを大文字で持つ。</summary>
     public static string PathKey(string relativePath) => relativePath.Replace('/', '\\').Trim('\\').ToUpperInvariant();
 

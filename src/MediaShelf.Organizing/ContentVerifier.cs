@@ -38,9 +38,17 @@ public static class ContentVerifier
             return (VerifyOutcome.Changed, null);
 
         // 読めなかった・違ったときも、その間にファイルが変わったのなら壊れたとは言わない
-        (VerifyOutcome, string?) Settle(VerifyOutcome outcome, string? detail) =>
-            Stamp(source) == sourceBefore && Stamp(target) == targetBefore ? (outcome, detail) : (VerifyOutcome.Changed, null);
+        var (outcome, detail) = CompareBytes(source, target, progress, cancellationToken);
+        return Stamp(source) == sourceBefore && Stamp(target) == targetBefore ? (outcome, detail) : (VerifyOutcome.Changed, null);
+    }
 
+    /// <summary>
+    /// 更新日時を問わずに中身だけを読み比べる（v1.12.0: 重複ファイルをごみ箱へ移す直前に、残す方と同じか確かめる）。
+    /// 大きさが違えば読まずに Different。読み比べている間に変わったかは見ないので、呼ぶ側で判断する。
+    /// </summary>
+    public static (VerifyOutcome Outcome, string? Detail) CompareBytes(string source, string target, IProgress<long>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
         FileStream sourceStream, targetStream;
         try
         {
@@ -48,7 +56,7 @@ public static class ContentVerifier
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return Settle(VerifyOutcome.SourceUnreadable, ex.Message);
+            return (VerifyOutcome.SourceUnreadable, ex.Message);
         }
         using (sourceStream)
         {
@@ -58,28 +66,30 @@ public static class ContentVerifier
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                return Settle(VerifyOutcome.TargetUnreadable, ex.Message);
+                return (VerifyOutcome.TargetUnreadable, ex.Message);
             }
             using (targetStream)
             {
+                if (sourceStream.Length != targetStream.Length)
+                    return (VerifyOutcome.Different, null);
                 var sourceBuffer = new byte[BufferSize];
                 var targetBuffer = new byte[BufferSize];
                 long done = 0;
                 while (true)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    // 別のドライブなので同時に読む（順に読むと、それぞれの速さの半分しか出ない）
+                    // 別のドライブなら同時に読む方が速い（順に読むと、それぞれの速さの半分しか出ない）
                     var targetRead = Task.Run(() => Read(targetStream, targetBuffer));
                     var (sourceCount, sourceError) = Read(sourceStream, sourceBuffer);
                     var (targetCount, targetError) = targetRead.GetAwaiter().GetResult();
                     if (sourceError is not null)
-                        return Settle(VerifyOutcome.SourceUnreadable, sourceError.Message);
+                        return (VerifyOutcome.SourceUnreadable, sourceError.Message);
                     if (targetError is not null)
-                        return Settle(VerifyOutcome.TargetUnreadable, targetError.Message);
+                        return (VerifyOutcome.TargetUnreadable, targetError.Message);
                     if (sourceCount != targetCount || !sourceBuffer.AsSpan(0, sourceCount).SequenceEqual(targetBuffer.AsSpan(0, targetCount)))
-                        return Settle(VerifyOutcome.Different, null);
+                        return (VerifyOutcome.Different, null);
                     if (sourceCount == 0)
-                        return Settle(VerifyOutcome.Same, null);
+                        return (VerifyOutcome.Same, null);
                     done += sourceCount;
                     progress?.Report(done);
                 }

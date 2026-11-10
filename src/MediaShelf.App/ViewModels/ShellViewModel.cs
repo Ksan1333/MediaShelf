@@ -48,6 +48,9 @@ public sealed record NavItem(string Section, string Label, string Glyph, Func<Wo
     /// <summary>バックアップの画面（v0.79.0: 整理の画面をやめ、バックアップへの反映・削除予定・中断した操作だけをここに出す）。</summary>
     public bool IsBackup => Label == "バックアップ";
 
+    /// <summary>重複ファイルの画面（v1.12.0）。</summary>
+    public bool IsDuplicates => Label == "重複";
+
 
     /// <summary>ガイド（§5.14。v0.42.0）。</summary>
     public bool IsGuide => Label == "ガイド";
@@ -120,6 +123,8 @@ public sealed partial class ShellViewModel : ObservableObject
             new("", "受信箱", "", w => w.IsInInbox, TabLabel: "新しく入った作品"),
             new("", "要確認", "", w => w.NeedsReview || w.Kind == MediaKind.Mixed || !IsInAnyMedia(w), Host: "受信箱"),
             new("", "バックアップ", "", null),
+            // v1.12.0（2026-11-10 ユーザー希望「重複ファイルがないか探して一覧に出す機能が欲しい」）: バックアップの下
+            new("", "重複", "", null),
             // v1.8.0（2026-11-09 ユーザー指定「サイドバーのタグをホーム、フォルダ、受信箱、バックアップのセクションに」）: 見出し「コレクション」はなくした
             new("", "タグ", "", null),
             // v0.72.0（2026-11-05 ユーザー回答「隠したメディアは出さない」）: 隠したメディアだけに入る作品は出さない（ホームと同じ）。どのメディアにもない作品は出す（「その他」）
@@ -220,7 +225,7 @@ public sealed partial class ShellViewModel : ObservableObject
 
     public bool IsSettingsPage => SelectedNav?.IsSettings == true;
 
-    public bool IsPlaceholderPage => SelectedNav is { IsGallery: false, IsSettings: false, IsTags: false, IsBackup: false, IsGuide: false, IsHome: false };
+    public bool IsPlaceholderPage => SelectedNav is { IsGallery: false, IsSettings: false, IsTags: false, IsBackup: false, IsDuplicates: false, IsGuide: false, IsHome: false };
 
     public bool IsTagsPage => SelectedNav?.IsTags == true;
 
@@ -595,6 +600,7 @@ public sealed partial class ShellViewModel : ObservableObject
         OnPropertyChanged(nameof(ShowInboxPreview));
         OnPropertyChanged(nameof(ShowDetailPane));
         OnPropertyChanged(nameof(IsBackupPage));
+        OnPropertyChanged(nameof(IsDuplicatesPage));
         OnPropertyChanged(nameof(IsGuidePage));
         OnPropertyChanged(nameof(IsHomePage));
         OnPropertyChanged(nameof(IsHomeWelcome));

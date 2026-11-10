@@ -165,6 +165,12 @@ public sealed record BackupRun(DateTime AtUtc, string State, string? Detail = nu
 /// 中身の照合の記録。AtUtc・State・Detail は最後に止めた・終えたときのもの（State は BackupRun と同じ。partial は照合していないものがある）。
 /// Cursor があれば途中で、次はそのパスの次から行う（"" は始めたばかり）。
 /// </summary>
+/// <summary>重複を探す対象のファイル（v1.12.0。DB の assets の 1 行）。ModifiedAt は DB の文字列のまま。</summary>
+public sealed record DuplicateAsset(string Id, string RootId, string RelativePath, long Size, string ModifiedAt);
+
+/// <summary>重複を探すときに読んだ結果（v1.12.0。content_hashes の 1 行）。</summary>
+public sealed record StoredContentHash(string AssetId, long Size, string ModifiedAt, string? Quick, string? Full);
+
 public sealed record MirrorVerification(DateTime? AtUtc, string? State, string? Detail, string? Cursor)
 {
     public bool IsPaused => Cursor is not null;

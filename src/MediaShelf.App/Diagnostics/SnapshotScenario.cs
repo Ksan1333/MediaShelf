@@ -110,6 +110,21 @@ public static class SnapshotScenario
                         throw new InvalidOperationException(mirrorError);
                     library.RunMirrorVerify(library.PlanMirrorVerify(library.GetMirrorPairs().Single()));
                 }
+                // 重複ファイルの見本（v1.12.0）: 写真を別のフォルダーへ写し、CG を 3 か所に置く（1 つは保管のゲームのフォルダー）
+                if (options.Page == "重複")
+                {
+                    void CopyDemo(string from, string to)
+                    {
+                        var target = Path.Combine(root, to);
+                        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                        File.Copy(Path.Combine(root, from), target);
+                    }
+                    CopyDemo(@"60_picture\@camera\20240101_120000_1.jpg", @"60_picture\スマホの写し\20240101_120000_1.jpg");
+                    CopyDemo(@"60_picture\@camera\20240101_120005_2.jpg", @"60_picture\スマホの写し\20240101_120005_2.jpg");
+                    CopyDemo(@"60_picture\架空のCG集\001.png", @"60_picture\スマホの写し\CG_001.png");
+                    CopyDemo(@"60_picture\架空のCG集\001.png", @"50_game\おまけ\001.png");
+                    library.ScanRoot(library.GetRoots().Single());
+                }
                 // 音楽フォルダーの見本（v0.25.0）: 音楽のフォルダーを開いて描くときだけ、架空のアルバムを足して音楽フォルダーにする
                 if (options.Folder?.StartsWith(DemoLibrary.MusicFolder, StringComparison.Ordinal) == true)
                 {
@@ -263,6 +278,14 @@ public static class SnapshotScenario
                 }
                 if (shell.IsInboxPage && shell.Works.Count > 0)
                     shell.SelectCommand.Execute(shell.Works[0]); // 受信箱は 1 件ずつ仕分けるので、最初の作品を選んだ状態
+                if (shell.IsDuplicatesPage)
+                {
+                    // v1.12.0: 探した結果と、スマホの写しのフォルダーを選んだ状態
+                    shell.FindDuplicates();
+                    if (shell.DuplicateGroups.SelectMany(g => g.Files).FirstOrDefault(f => f.FolderText.EndsWith("スマホの写し", StringComparison.Ordinal)) is { } copy)
+                        shell.SelectDuplicateFolderCommand.Execute(copy);
+                    shell.LoadDuplicateThumbnails();
+                }
                 if (shell.IsBackupPage)
                 {
                     shell.LoadInterrupted();

@@ -529,6 +529,19 @@ internal static class Schema
             PRIMARY KEY (pair_id, path)
         );
         """,
+
+        // v30（2026-11-10 ユーザー希望「MediaShelf に重複ファイルがないか探して一覧に出す機能が欲しい」）: 重複を探すときに読んだ結果。
+        // 大きさと更新日時（assets と同じ文字列）が同じ間は読み直さない。quick_hash は大きさ＋先頭と末尾、full_hash は全体の SHA-256。
+        // ファイルの行（assets）を消しても残ってよいよう外部キーは付けず、探すたびに要らない行を消す
+        """
+        CREATE TABLE content_hashes (
+            asset_id    TEXT PRIMARY KEY,
+            size_bytes  INTEGER NOT NULL,
+            modified_at TEXT NOT NULL,
+            quick_hash  TEXT,
+            full_hash   TEXT
+        );
+        """,
     ];
 
 }

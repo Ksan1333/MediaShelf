@@ -41,6 +41,7 @@ public static class JournalRecovery
             "backup" => "バックアップ先への反映",
             "copy" => "バックアップへのコピー",
             "backup-recycle" => "バックアップ先のごみ箱への移動",
+            "duplicate-recycle" => "重複ファイルのごみ箱への移動",
             "backup-delete" => "バックアップ先の完全削除",
             "extract" => "ZIP の展開",
             _ => last.Operation,
