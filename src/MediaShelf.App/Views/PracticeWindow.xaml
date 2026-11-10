@@ -34,7 +34,7 @@
                 <MenuItem Style="{StaticResource ItemMenuItem}" Header="扱い（フォルダー）">
                     <MenuItem Style="{StaticResource ItemMenuItem}" Header="整理対象（名前の変更・削除ができる）" Command="{Binding SetHandlingCommand}" CommandParameter="organize" />
                     <MenuItem Style="{StaticResource ItemMenuItem}" Header="保管（名前の変更・削除をしない）" Command="{Binding SetHandlingCommand}" CommandParameter="keep" />
-                    <MenuItem Style="{StaticResource ItemMenuItem}" Header="受信箱（新しく入れたものを確かめる）" Command="{Binding SetHandlingCommand}" CommandParameter="inbox" />
+                    <MenuItem Style="{StaticResource ItemMenuItem}" Header="整理（新しく入れたものを確かめる）" Command="{Binding SetHandlingCommand}" CommandParameter="inbox" />
                     <MenuItem Style="{StaticResource ItemMenuItem}" Header="親に従う" Command="{Binding SetHandlingCommand}" CommandParameter="inherit" />
                 </MenuItem>
             </ContextMenu>

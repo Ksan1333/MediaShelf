@@ -81,7 +81,7 @@ public sealed class FolderItem(FolderLocation location, string name, int count, 
     public static string HandlingText(FolderHandling handling) => handling switch
     {
         FolderHandling.Keep => "保管",
-        FolderHandling.Inbox => "受信箱",
+        FolderHandling.Inbox => "整理",
         _ => "整理対象",
     };
     public string InheritedAgeText => $"親フォルダーに従う（{AgeLabels.For(InheritedPolicy.AgeRating)}）";

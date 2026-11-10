@@ -218,7 +218,7 @@ public sealed class GroupViewTests : IDisposable
         shell.GroupDisplay = GroupDisplay.Folders;
         shell.OpenItemCommand.Execute(shell.Items.Cast<GroupCard>().First());
 
-        shell.SelectedNav = shell.NavItems.First(n => n.Label == "受信箱");
+        shell.SelectedNav = shell.NavItems.First(n => n.Label == "整理");
         shell.SelectedNav = shell.NavItems.First(n => n.Label == "すべて");
 
         Assert.False(shell.IsInGroup);
@@ -384,7 +384,7 @@ public sealed class GroupViewTests : IDisposable
 
         // 別の項目へ移ったら、カードからも出る
         shell.OpenItemCommand.Execute(shell.Items.Cast<GroupCard>().First(c => c.Label == "動画"));
-        shell.SelectedNav = shell.NavItems.First(n => n.Label == "受信箱");
+        shell.SelectedNav = shell.NavItems.First(n => n.Label == "整理");
         shell.SelectedNav = shell.NavItems.First(n => n.Label == "すべて");
         Assert.False(shell.IsInGroup);
         Assert.All(shell.Items, i => Assert.True(((GroupCard)i).IsMediaCard));

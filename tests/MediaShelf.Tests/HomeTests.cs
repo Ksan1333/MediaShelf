@@ -115,7 +115,7 @@ public sealed class HomeTests : IDisposable
         Assert.Equal(["架空のまんが"], Titles(shell, "お気に入り"));
         Assert.DoesNotContain(shell.HomeSections.SelectMany(s => s.Works), w => w.Title == "架空の絵");
         // v0.78.0: 作品の数は「すべて」と同じ（隠した画像の 1 件は数えない。前は 5）
-        Assert.Equal([("作品", 4), ("受信箱", 0), ("要確認", 0), ("お気に入り", 1)], shell.HomeStats.Select(s => (s.Label, s.Count)));
+        Assert.Equal([("作品", 4), ("整理", 0), ("要確認", 0), ("お気に入り", 1)], shell.HomeStats.Select(s => (s.Label, s.Count)));
 
         // カードは一覧と同じ: 右クリックで選び、その作品に操作できる
         var manga = shell.HomeSections[0].Works.Single(w => w.Title == "架空のまんが");
@@ -155,11 +155,12 @@ public sealed class HomeTests : IDisposable
         // 見出し「仕分け」と整理の画面はなくした（要確認は受信箱の中のタブ）。v1.12.0（2026-11-10 ユーザー希望）: バックアップの下に「重複」
         var shell = Shell();
         var shown = shell.NavView.Cast<NavItem>().ToList();
-        Assert.Equal(["ホーム", "フォルダー", "受信箱", "バックアップ", "重複", "タグ"], shown.Where(n => n.Section == "").Select(n => n.Label));
+        // v1.12.0（2026-11-10 ユーザー指定）: 受信箱は「整理」に名前を変え、バックアップと重複はホームの中のタブ
+        Assert.Equal(["ホーム", "フォルダー", "整理", "タグ"], shown.Where(n => n.Section == "").Select(n => n.Label));
         Assert.Equal("すべて", shown.First(n => n.Section == "ライブラリ").Label);
         Assert.Equal(["ガイド", "設定"], shown.Where(n => n.Section == "アプリ").Select(n => n.Label));
         Assert.Equal(["", "ライブラリ", "アプリ"], shown.Select(n => n.Section).Distinct());
-        Assert.DoesNotContain(items, n => n.Section == "仕分け" || n.Label == "整理");
+        Assert.DoesNotContain(items, n => n.Section == "仕分け"); // v1.12.0: 「整理」は受信箱の新しい名前（前の整理の画面ではない）
         Assert.DoesNotContain(items, n => n.Label == "一括命名");
         return Task.CompletedTask;
     });
@@ -174,21 +175,21 @@ public sealed class HomeTests : IDisposable
         var shell = Shell();
         NavItem Nav(string label) => shell.NavItems.Single(n => n.Label == label);
 
-        shell.SelectedNav = Nav("受信箱");
+        shell.SelectedNav = Nav("整理");
         Assert.True(shell.HasPageTabs);
         Assert.Equal(["新しく入った作品", "要確認"], shell.PageTabs.Select(t => t.Text));
-        Assert.Same(Nav("受信箱"), shell.SelectedPageTab!.Nav);
+        Assert.Same(Nav("整理"), shell.SelectedPageTab!.Nav);
 
         shell.SelectedPageTab = shell.PageTabs[1];
         Assert.Equal("要確認", shell.SelectedNav.Label);
-        Assert.Same(Nav("受信箱"), shell.SidebarNav);
-        shell.SidebarNav = Nav("受信箱"); // 同じ持ち主: タブはそのまま
+        Assert.Same(Nav("整理"), shell.SidebarNav);
+        shell.SidebarNav = Nav("整理"); // 同じ持ち主: タブはそのまま
         Assert.Equal("要確認", shell.SelectedNav.Label);
 
-        shell.SidebarNav = Nav("バックアップ");
+        shell.SelectedNav = Nav("バックアップ");
         Assert.True(shell.IsBackupPage);
-        Assert.False(shell.HasPageTabs); // v0.79.0: 整理の画面はなくし、バックアップの画面にした（タブはない）
-        Assert.Same(Nav("バックアップ"), shell.SidebarNav);
+        Assert.True(shell.HasPageTabs); // v1.12.0: バックアップはホームの中のタブ
+        Assert.Same(Nav("ホーム"), shell.SidebarNav);
 
         shell.SidebarNav = Nav("すべて");
         Assert.False(shell.HasPageTabs);
@@ -196,7 +197,7 @@ public sealed class HomeTests : IDisposable
 
         shell.OpenHomeLinkCommand.Execute("要確認");
         Assert.Equal("要確認", shell.SelectedNav.Label);
-        Assert.Same(Nav("受信箱"), shell.SidebarNav);
+        Assert.Same(Nav("整理"), shell.SidebarNav);
         return Task.CompletedTask;
     });
 
@@ -206,7 +207,7 @@ public sealed class HomeTests : IDisposable
     {
         Library();
         var shell = Shell();
-        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "受信箱");
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "整理");
         Assert.Equal(["新しく入った作品  0", "要確認  0"], shell.PageTabs.Select(t => t.Text));
         return Task.CompletedTask;
     });
@@ -346,7 +347,7 @@ public sealed class HomeTests : IDisposable
         var guide = GuideDocument.Load(null);
         Assert.Equal(["はじめる", "見る", "整理する", "守る"], guide.Select(c => c.Section).Distinct());
         Assert.All(guide, c => Assert.NotEqual("", c.Section));
-        Assert.Equal(["受信箱"], guide.Where(c => c.Section == "整理する").Select(c => c.Title));
+        Assert.Equal(["整理"], guide.Where(c => c.Section == "整理する").Select(c => c.Title));
         // 部ごとに続けて並ぶ（見出しが 2 回出ない）
         Assert.Equal(guide.Select(c => c.Section).Distinct().Count(), guide.Select((c, i) => i == 0 || guide[i - 1].Section != c.Section).Count(b => b));
     }
@@ -360,7 +361,7 @@ public sealed class HomeTests : IDisposable
         Assert.Equal(["はじめる", "見る", "整理する", "守る"], groups.Select(g => (string)g.Name));
         Assert.Equal(shell.GuideChapters.Count, groups.Sum(g => g.ItemCount));
         shell.OpenGuide(4); // v0.74.0: 8 章に絞った（v0.76.0 で 7 章）
-        Assert.Equal(("受信箱", "整理する"), (shell.SelectedGuideChapter!.Title, shell.SelectedGuideChapter.Section));
+        Assert.Equal(("整理", "整理する"), (shell.SelectedGuideChapter!.Title, shell.SelectedGuideChapter.Section));
         return Task.CompletedTask;
     });
 
@@ -372,7 +373,7 @@ public sealed class HomeTests : IDisposable
         var chapters = GuideDocument.Load(null);
         var titles = chapters.Select(c => c.Title).ToList();
 
-        Assert.Equal(["はじめに", "フォルダーと名前", "作品のまとめ方とグループ", "開く", "受信箱", "保管とバックアップ"], titles);
+        Assert.Equal(["はじめに", "フォルダーと名前", "作品のまとめ方とグループ", "開く", "整理", "保管とバックアップ"], titles);
         Assert.DoesNotContain(chapters.SelectMany(c => c.Blocks), b => b.Text.Contains("初期設定", StringComparison.Ordinal));
         Assert.DoesNotContain(chapters.SelectMany(c => c.Blocks), b => b.Text.Contains("一括命名", StringComparison.Ordinal)
             || b.Text.Contains("サイドバーの項目", StringComparison.Ordinal) || b.Text.Contains("見出しを畳んで", StringComparison.Ordinal));
@@ -387,7 +388,7 @@ public sealed class HomeTests : IDisposable
         Assert.Contains("＋ フォルダーを足す…", Text("はじめに")); // 初期設定の手伝いの代わりに、フォルダーの足し方
         Assert.Contains("いちばん上のフォルダー", Text("作品のまとめ方とグループ"));
         Assert.Contains("ファンサイト（投稿ごと）", Text("作品のまとめ方とグループ"));
-        Assert.Contains("要確認", Text("受信箱"));
+        Assert.Contains("要確認", Text("整理"));
     }
 
     private sealed class NullOpener : IFileOpener

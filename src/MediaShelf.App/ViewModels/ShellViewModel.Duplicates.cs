@@ -391,15 +391,16 @@ public partial class ShellViewModel
         _duplicateStepStart = null;
         DuplicateProgressPercent = 0;
         RaiseDuplicateState();
-        var activity = BeginActivity("重複を探しています…");
+        var activity = BeginActivity("重複を探しています…", CancelDuplicatesCommand);
         try
         {
             var progress = new ThrottledProgress<DuplicateProgress>(p =>
             {
                 ShowDuplicateProgress(p);
-                activity.Text = p.TotalFiles == 0
-                    ? $"重複を探しています（手順 {p.Step} / {DuplicateProgress.Steps} {p.Phase}）"
-                    : $"重複を探しています（手順 {p.Step} / {DuplicateProgress.Steps} {p.Phase} {Math.Floor(Percent(p)):0}%）";
+                // 右下のパネル: 手順・割合・件数と残り時間（重複の画面と同じ内容）
+                activity.Text = $"重複を探しています（手順 {p.Step} / {DuplicateProgress.Steps} {p.Phase}）";
+                activity.Percent = p.TotalFiles == 0 ? null : Percent(p);
+                activity.Detail = DuplicateProgressDetail;
             });
             var scan = await Task.Run(() => _library.FindDuplicates(folders, progress, cancel.Token));
             ApplyDuplicateScan(scan);
@@ -700,6 +701,7 @@ public partial class ShellViewModel
             var progress = new ThrottledProgress<(int Done, int Total, string Current)>(p =>
             {
                 activity.Text = $"重複ファイルをごみ箱へ移しています（{p.Done:N0} / {p.Total:N0} 件）";
+                activity.Detail = p.Current;
                 activity.Percent = p.Total == 0 ? 0 : 100.0 * p.Done / p.Total;
             });
             result = await Task.Run(() => _library.RecycleDuplicates(removals, progress));

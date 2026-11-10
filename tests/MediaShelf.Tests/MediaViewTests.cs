@@ -173,7 +173,7 @@ public sealed class MediaViewTests : IDisposable
     public void Settings_AreOnePage_WithSixSections_AndUnknownSectionsFallBackToTheFirst()
     {
         // v0.65.0 はタブ。v1.0.2（2026-11-06 ユーザー選択「1 ページにする」）: 左の目次で節へスクロールする
-        Assert.Equal(["メディア", "受信箱", "表示", "タグ", "削除", "その他"], ShellViewModel.SettingsSections);
+        Assert.Equal(["メディア", "整理", "表示", "タグ", "削除", "その他"], ShellViewModel.SettingsSections);
         var shell = Shell();
         Assert.Equal("メディア", shell.SettingsSection);
         shell.SettingsSection = "タグ";

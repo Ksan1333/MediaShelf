@@ -83,7 +83,7 @@ public partial class ShellViewModel
             _nav.Insert(at++, new NavItem("ライブラリ", media.Name, media.Glyph, matcher.Contains, Media: media));
         }
         RefreshMediaRows();
-        BuildDestinations(); // v0.79.0: 受信箱の入れる先はメディアの対象フォルダー
+        BuildDestinations(); // v0.79.0: 整理の入れる先はメディアの対象フォルダー
         NavView?.Refresh();
         if (selected is { IsMedia: true })
         {
@@ -98,7 +98,7 @@ public partial class ShellViewModel
 
     private void RefreshMediaRows()
     {
-        MediaRows = _media.Select(m => new MediaRow(m, SetMediaShown) { FolderText = FolderSummary(m) }).ToList();
+        MediaRows = _media.Select(m => new MediaRow(m, SetMediaShown) { FolderText = FolderSummary(m), ColorChoices = TileColorChoicesFor(m.Id, Views.NavTiles.DefaultColorOfMedia(m)) }).ToList();
         OnPropertyChanged(nameof(MediaRows));
     }
 
@@ -469,6 +469,9 @@ public sealed partial class MediaRow : ObservableObject
     public string Name => Media.Name;
 
     public string Glyph => Media.Glyph;
+
+    /// <summary>アイコンの色を選ぶメニュー（v1.12.0）。</summary>
+    public IReadOnlyList<TileColorChoice> ColorChoices { get; init; } = [];
 
     public bool IsEmojiGlyph => Media.IsEmojiIcon;
 

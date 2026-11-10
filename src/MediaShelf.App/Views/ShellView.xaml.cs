@@ -494,6 +494,16 @@ public partial class ShellView : UserControl
 
     /// <summary>左の一覧の項目の右クリック（v0.71.0）: 項目を選ばない（今のタブを動かさない）。メニューはそのまま開く。</summary>
     private void OnNavRightButtonDown(object sender, MouseButtonEventArgs e) => e.Handled = true;
+
+    /// <summary>押すとメニューを出すボタン（v1.12.0。アイコンの色）。</summary>
+    private void OnOpenButtonMenu(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { ContextMenu: { } menu } button)
+            return;
+        menu.PlacementTarget = button;
+        menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+        menu.IsOpen = true;
+    }
     /// <summary>リスト表示で Ctrl / Shift による選択が変わったら、件数などを更新する。</summary>
     private void OnListSelectionChanged(object sender, SelectionChangedEventArgs e) =>
         (DataContext as ShellViewModel)?.NotifyListSelectionChanged();

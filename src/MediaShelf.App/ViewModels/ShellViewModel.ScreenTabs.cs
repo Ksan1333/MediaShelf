@@ -205,8 +205,12 @@ public sealed partial class ShellViewModel
         UpdateTabTitle();
     }
 
-    private NavItem? FindNav(string label) =>
-        _nav.FirstOrDefault(n => n.Label == label && IsNavReachable(n));
+    private NavItem? FindNav(string label)
+    {
+        if (label == "受信箱")
+            label = "整理"; // v1.12.0: 「受信箱」は「整理」に名前を変えた（前の版で保存したタブ）
+        return _nav.FirstOrDefault(n => n.Label == label && IsNavReachable(n));
+    }
 
     /// <summary>今のタブの名前を今の場所に合わせる（項目・フォルダー・グループを移ったとき）。</summary>
     private void UpdateTabTitle()

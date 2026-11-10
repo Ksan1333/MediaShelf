@@ -62,7 +62,7 @@
                     </MenuItem.Icon>
                 </MenuItem>
 
-                <MenuItem Header="受信箱に戻す（確認済みを外す）" CommandParameter="{Binding}"
+                <MenuItem Header="整理に戻す（確認済みを外す）" CommandParameter="{Binding}"
                           Visibility="{Binding CanReturnToInbox, Converter={StaticResource BoolToVisibility}}"
                           Command="{Binding PlacementTarget.Tag.ReturnToInboxCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
                     <MenuItem.Icon>
@@ -284,7 +284,7 @@
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8DE;" />
                     </MenuItem.Icon>
                 </MenuItem>
-                <MenuItem Header="受信箱に戻す（確認済みを外す）" Command="{Binding WorkActionCommand}" CommandParameter="return"
+                <MenuItem Header="整理に戻す（確認済みを外す）" Command="{Binding WorkActionCommand}" CommandParameter="return"
                           Visibility="{Binding ActionSingle.CanReturnToInbox, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}" />
                 <MenuItem Header="AI 生成の情報（プロンプト）" Command="{Binding WorkActionCommand}" CommandParameter="prompt"
                           Visibility="{Binding CanShowActionAiPrompt, Converter={StaticResource BoolToVisibility}}" />
@@ -348,6 +348,22 @@
             </ContextMenu>
 
             <!-- 左の一覧の項目の右クリック（v0.71.0）。右クリックでは項目を選ばない（今のタブを動かさない。ShellView.xaml.cs） -->
+            <!-- v1.12.0: アイコンの色のメニュー（設定のメディアの行・「すべて」）。項目は押したボタンの Tag（TileColorChoice の一覧） -->
+            <ContextMenu x:Key="TileColorMenu" x:Shared="False" Style="{StaticResource DarkContextMenu}"
+                         ItemsSource="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource Self}}">
+                <ContextMenu.ItemContainerStyle>
+                    <Style TargetType="MenuItem" BasedOn="{StaticResource DarkMenuItem}">
+                        <Setter Property="Header" Value="{Binding Text}" />
+                        <Setter Property="CommandParameter" Value="{Binding}" />
+                        <Setter Property="Command" Value="{Binding Data.SetTileColorCommand, Source={StaticResource Shell}}" />
+                        <Setter Property="Icon">
+                            <Setter.Value>
+                                <Border Width="16" Height="16" CornerRadius="5" Background="{Binding SwatchHex}" />
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </ContextMenu.ItemContainerStyle>
+            </ContextMenu>
             <ContextMenu x:Key="NavMenu" x:Shared="False" Style="{StaticResource DarkContextMenu}">
                 <MenuItem Header="新しいタブで開く" CommandParameter="{Binding}"
                           Command="{Binding PlacementTarget.Tag.OpenNavInNewTabCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
@@ -390,7 +406,7 @@
                               Command="{Binding PlacementTarget.Tag.SetFolderHandlingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                     <MenuItem Header="保管（名前の変更・削除をしない）" IsChecked="{Binding IsHandlingKeep, Mode=OneWay}" CommandParameter="keep"
                               Command="{Binding PlacementTarget.Tag.SetFolderHandlingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                    <MenuItem Header="受信箱（新しく増えた作品を受信箱で確認する。整理対象と同じく変更できる）" IsChecked="{Binding IsHandlingInbox, Mode=OneWay}" CommandParameter="inbox"
+                    <MenuItem Header="整理（新しく増えた作品を整理で確認する。整理対象と同じく変更できる）" IsChecked="{Binding IsHandlingInbox, Mode=OneWay}" CommandParameter="inbox"
                               Command="{Binding PlacementTarget.Tag.SetFolderHandlingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                 </MenuItem>
                 <MenuItem Header="既定の年齢区分">
@@ -545,7 +561,7 @@
                                        Style="{StaticResource CollapseWhenEmpty}"
                                        FontSize="{Binding Data.CardSubtitleFontSize, Source={StaticResource Shell}}" />
                             <!-- v0.60.0: 要確認の作品は、なぜ確認が要るか（判定根拠）を出す。v0.78.0: 2 行まで折り返す（1 行では理由が切れて読めなかった）。
-                                 v1.7.0: カードに出すのは受信箱の「要確認」だけ（ほかの一覧では 1 枚だけ背が伸びて、同じ行のカードの下が空いていた）。ほかは札にマウスを乗せると出す -->
+                                 v1.7.0: カードに出すのは整理の「要確認」だけ（ほかの一覧では 1 枚だけ背が伸びて、同じ行のカードの下が空いていた）。ほかは札にマウスを乗せると出す -->
                             <TextBlock x:Name="ReviewReasonText" Text="{Binding ReviewReason}" Margin="0,2,0,0" Foreground="{StaticResource WarningBrush}" TextTrimming="CharacterEllipsis"
                                        TextWrapping="Wrap" MaxHeight="31"
                                        ToolTip="{Binding ReviewReason}" Style="{StaticResource CollapseWhenEmpty}"
@@ -1071,40 +1087,45 @@
             </Border>
         </Border>
 
+        <!--
+            進んでいる作業のパネル（v1.12.0。2026-11-10 ユーザー希望「AI分析やバックアップ重複など各種操作をしている間はアプリの右下にダイアログ？モーダル？を出して進捗を表示して」）。
+            作業ごとに 名前・割合・バー・詳しい内容・中止。ほかの操作を止めないよう、モーダルにはしない（状態欄の上に重ねる）
+        -->
+        <Border x:Name="ActivityPanel" Grid.Column="1" Panel.ZIndex="50" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,20,48"
+                Width="360" Padding="16,12,16,6" CornerRadius="14" Background="{StaticResource Surface2Brush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+                Visibility="{Binding HasActivities, Converter={StaticResource BoolToVisibility}}">
+            <Border.Effect>
+                <DropShadowEffect BlurRadius="24" ShadowDepth="4" Opacity="0.45" Color="Black" />
+            </Border.Effect>
+            <ItemsControl ItemsSource="{Binding Activities}" Focusable="False">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="{x:Type vm:StatusActivity}">
+                        <StackPanel Margin="0,0,0,10">
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="10,3" Style="{StaticResource FilterButton}" Content="中止"
+                                        Command="{Binding Cancel}" ToolTip="この作業を止める"
+                                        Visibility="{Binding CanCancel, Converter={StaticResource BoolToVisibility}}" />
+                                <TextBlock DockPanel.Dock="Right" Margin="8,0,0,0" FontSize="14" FontWeight="Bold" VerticalAlignment="Center" Text="{Binding PercentText}" />
+                                <TextBlock FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" Text="{Binding Text}" TextWrapping="Wrap" />
+                            </DockPanel>
+                            <ProgressBar Margin="0,8,0,0" Style="{StaticResource ThinProgressBar}"
+                                         Value="{Binding Percent, Mode=OneWay, TargetNullValue=0}" IsIndeterminate="{Binding IsIndeterminate, Mode=OneWay}" />
+                            <TextBlock Margin="0,6,0,0" FontSize="12" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding Detail}" TextTrimming="CharacterEllipsis"
+                                       Visibility="{Binding HasDetail, Converter={StaticResource BoolToVisibility}}" />
+                        </StackPanel>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </Border>
+
         <!-- メイン -->
         <DockPanel Grid.Column="1">
             <!-- 状態表示 -->
             <Border DockPanel.Dock="Bottom" Height="36" Background="{StaticResource TopBarBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0">
                 <StackPanel Orientation="Horizontal" Margin="24,0" VerticalAlignment="Center">
                     <Ellipse Width="7" Height="7" Fill="{StaticResource AccentBrush}" VerticalAlignment="Center" />
-                    <!-- 進んでいる作業（v0.54.0）: 作業ごとに別の欄。ほかの作業の文と入れ替わらないので、ちかちかしない -->
-                    <ItemsControl ItemsSource="{Binding Activities}" VerticalAlignment="Center" Focusable="False">
-                        <ItemsControl.ItemsPanel>
-                            <ItemsPanelTemplate>
-                                <StackPanel Orientation="Horizontal" />
-                            </ItemsPanelTemplate>
-                        </ItemsControl.ItemsPanel>
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate DataType="{x:Type vm:StatusActivity}">
-                                <Border Margin="10,0,0,0" Padding="8,2" CornerRadius="6" Background="{StaticResource Surface3Brush}" MaxWidth="420">
-                                    <StackPanel Orientation="Horizontal">
-                                        <!-- v1.3.0: 進み具合の分かる作業（バックアップ）は小さなバーも出す -->
-                                        <ProgressBar Width="80" Height="4" Margin="0,0,8,0" VerticalAlignment="Center" Style="{StaticResource ThinProgressBar}"
-                                                     Value="{Binding Percent, Mode=OneWay, TargetNullValue=0}"
-                                                     Visibility="{Binding HasPercent, Converter={StaticResource BoolToVisibility}}" />
-                                        <TextBlock FontSize="12" Foreground="{StaticResource TextBrush}" Text="{Binding Text}" TextTrimming="CharacterEllipsis" />
-                                    </StackPanel>
-                                </Border>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
+                    <!-- v1.12.0: 進んでいる作業と「中止」は右下のパネル（ActivityPanel）に移した。ここは知らせだけ -->
                     <TextBlock Margin="10,0,0,0" FontSize="12" Foreground="{StaticResource MutedBrush}" Text="{Binding StatusText}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                    <!-- AI のタグを付けている間（v0.51.0） -->
-                    <Button Margin="12,0,0,0" Style="{StaticResource FilterButton}" Content="中止" Command="{Binding CancelAiTaggingCommand}"
-                            Visibility="{Binding IsAiTagging, Converter={StaticResource BoolToVisibility}}" />
-                    <!-- v1.3.0: バックアップを止める（どの画面からでも） -->
-                    <Button Margin="12,0,0,0" Style="{StaticResource FilterButton}" Content="バックアップを中止" Command="{Binding CancelBackupCommand}"
-                            Visibility="{Binding IsBackupInProgress, Converter={StaticResource BoolToVisibility}}" />
                 </StackPanel>
             </Border>
 
@@ -1698,7 +1719,7 @@
                     <!-- メディア（v0.54.0。docs/design/media-definitions.md §5。仮 UI。細かい UI はユーザーが後日指定）
                          v0.65.0: ↑↓ をやめて取っ手（≡）のドラッグで並べ替え、「変える…」を歯車に。基本のメディアは隠す（消せない）、自分のメディアは消す -->
                     <TextBlock Text="メディアの一覧" Style="{StaticResource SettingsHeading}" />
-                    <TextBlock Style="{StaticResource SettingsNote}" Margin="4,0,0,8" Text="左の一覧に出す分類です。≡ で並べ替え、歯車で対象フォルダーなどを変え、目のボタンで隠します。" />
+                    <TextBlock Style="{StaticResource SettingsNote}" Margin="4,0,0,8" Text="左の一覧に出す分類です。≡ で並べ替え、パレットでアイコンの色を選び、歯車で対象フォルダーなどを変え、目のボタンで隠します。" />
                     <Border Style="{StaticResource SettingsCard}">
                         <StackPanel>
                             <!-- v0.62.0: 「登録したフォルダー」のカードをなくした。対象フォルダーを足すと裏で登録して走査する。すべて再走査はここ -->
@@ -1709,6 +1730,18 @@
                             <TextBlock FontSize="13" Foreground="{StaticResource WarningBrush}" Margin="0,0,0,10" TextWrapping="Wrap"
                                        Text="まだフォルダーがありません。各メディアの歯車で、対象フォルダーを足してください（足したフォルダーはすぐ走査します）。"
                                        Visibility="{Binding HasNoRoots, Converter={StaticResource BoolToVisibility}}" />
+                            <!-- v1.12.0: 「すべて」のアイコンの色（メディアの行と同じ並び。取っ手の分だけ右へ） -->
+                            <DockPanel x:Name="AllColorRow" Margin="32,0,0,4">
+                                <Button DockPanel.Dock="Right" Margin="0,0,84,0" Style="{StaticResource RowIconButton}" Content="&#xE790;" ToolTip="アイコンの色を選ぶ"
+                                        Click="OnOpenButtonMenu" ContextMenu="{StaticResource TileColorMenu}" Tag="{Binding AllColorChoices}" />
+                                <Border DockPanel.Dock="Left" Style="{StaticResource NavTile}" Margin="2,0,10,0" Background="{Binding AllNavItem, Converter={x:Static views:NavTiles.Brush}}">
+                                    <TextBlock Style="{StaticResource NavTileGlyph}" Text="{Binding AllNavItem.Glyph}" />
+                                </Border>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="すべて" FontSize="14" FontWeight="Medium" />
+                                    <TextBlock Text="すべてのメディアの作品（名前・対象は変えられません）" FontSize="12" Foreground="{StaticResource MutedBrush}" />
+                                </StackPanel>
+                            </DockPanel>
                             <Grid>
                                 <ItemsControl x:Name="MediaList" ItemsSource="{Binding MediaRows}" AllowDrop="True" Background="Transparent"
                                               DragOver="OnMediaDragOver" DragLeave="OnMediaDragLeave" Drop="OnMediaDrop">
@@ -1725,6 +1758,9 @@
                                                     <!-- v0.65.1: どの行もボタンは 2 つ（歯車＋［目（基本のメディア）か ごみ箱（自分のメディア）］）にして、歯車の位置をそろえる。
                                                          チェックは見えにくかったので目のボタンにした（2026-11-04 ユーザー指摘） -->
                                                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <!-- v1.12.0: アイコンの色（押すと色のメニュー） -->
+                                                        <Button x:Name="MediaColorButton" Style="{StaticResource RowIconButton}" Content="&#xE790;" Margin="0,0,6,0" ToolTip="アイコンの色を選ぶ"
+                                                                Click="OnOpenButtonMenu" ContextMenu="{StaticResource TileColorMenu}" Tag="{Binding ColorChoices}" />
                                                         <Button Style="{StaticResource RowIconButton}" Content="&#xE713;" ToolTip="設定（対象フォルダー・拡張子・作品のまとめ方・名前の形）"
                                                                 Command="{Binding DataContext.EditMediaCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
                                                         <Grid Width="36" Margin="6,0,0,0">
@@ -1823,10 +1859,10 @@
 
                     <!-- ===== 受信箱 ===== -->
                     <StackPanel x:Name="SettingsSectionInbox">
-                    <TextBlock Text="受信箱" Style="{StaticResource SettingsSectionLabel}" />
+                    <TextBlock Text="整理" Style="{StaticResource SettingsSectionLabel}" />
                     <!-- 受信箱（§5.10）。v0.79.0: 1〜9 の移し方の設定はなくした（入れる先は確認なしですぐ移す） -->
-                    <TextBlock Text="受信箱にするフォルダー" Style="{StaticResource SettingsHeading}" />
-                    <TextBlock Style="{StaticResource SettingsNote}" Margin="4,0,0,8" Text="中の新しい作品が受信箱に出て、入れる先へすぐ移せます（中のフォルダーも受信箱）。" />
+                    <TextBlock Text="整理にするフォルダー" Style="{StaticResource SettingsHeading}" />
+                    <TextBlock Style="{StaticResource SettingsNote}" Margin="4,0,0,8" Text="中の新しい作品が整理に出て、入れる先へすぐ移せます（中のフォルダーも整理）。" />
                     <Border Style="{StaticResource SettingsCard}">
                         <StackPanel>
                             <!-- v0.61.0: 設定でフォルダーを選ぶ（フォルダー画面の右クリックと同じ設定。中のフォルダーも受け継ぐ） -->
@@ -1842,7 +1878,7 @@
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
-                            <TextBlock FontSize="13" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,6" Text="受信箱のフォルダーはまだありません。"
+                            <TextBlock FontSize="13" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,6" Text="整理のフォルダーはまだありません。"
                                        Visibility="{Binding HasNoInboxFolderRows, Converter={StaticResource BoolToVisibility}}" />
                             <Button Style="{StaticResource GhostButton}" HorizontalAlignment="Left" Content="＋ フォルダーを足す…" Command="{Binding AddInboxFolderCommand}" />
                         </StackPanel>
@@ -2999,7 +3035,7 @@
             <ScrollViewer x:Name="Home" VerticalScrollBarVisibility="Auto" Visibility="{Binding IsHomePage, Converter={StaticResource BoolToVisibility}}">
                 <StackPanel Margin="32,0,16,24">
                     <DockPanel Margin="0,0,0,8">
-                    <!-- いつでもガイドを開ける（v0.58.0）。v1.1.0 から下に「すべてバックアップ」（縦に並べて数のカードを 1 段に） -->
+                    <!-- いつでもガイドを開ける（v0.58.0）。v1.1.0 から下に「すべてバックアップ」（縦に並べて数のカードを 1 段に）。v1.12.0: バックアップと重複の画面はホームの中のタブ -->
                     <StackPanel DockPanel.Dock="Right" VerticalAlignment="Top" Margin="0,0,16,12">
                     <Button x:Name="HomeGuide" Margin="0,0,0,6" Padding="12,8" MinWidth="170" Background="{StaticResource SurfaceBrush}"
                             Style="{StaticResource GhostButton}" HorizontalContentAlignment="Left"

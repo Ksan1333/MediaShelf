@@ -11,13 +11,13 @@
 # -Play: -Open の音声の作品はメニューが出るだけなので、「続きから再生」を押して再生する（-Contents がなければメニューを閉じる）
 # -Info: -Open で開いたビューア・動画の右に情報の欄を出す（v0.67.0）
 # -Tabs: 画面のタブを 3 つにした状態（2 つ目・3 つ目は「動画」「受信箱」。v0.71.0）
-# -Page 受信箱 -InGroup: 一覧の最初のグループ（フォルダーにまとめたカード）に入った状態（v0.80.0）
+# -Page 整理 -InGroup: 一覧の最初のグループ（フォルダーにまとめたカード）に入った状態（v0.80.0）
 # -Dialog game-exe: ゲームの「起動の設定…」の画面（v0.37.0）
 # -Dialog zip-extract: ZIP のゲームの「展開する…」の確認画面（v0.38.0。ファイルは変えない）
 # -Dialog media: 設定の「メディア」の「変える…」の画面（v0.54.0）。-Dialog media-builtin: 基本メディア「画像」の「変える…」（v0.55.1）。-Dialog media-folders|media-grouping|media-video: その画面のフォルダー・作品のまとめ方・名前の形のタブ（v0.64.0。表示のタブは v0.65.0 でなくした）。-Dialog activities: 走査と AI のタグが同時に進んでいる状態欄（v0.54.0）
 # -Page 設定 -SettingsTab メディア|受信箱|表示|タグ|削除|その他: 設定のその節までスクロールした状態（v0.65.0 はタブ。v1.0.2 から 1 ページ）
-# -Page 受信箱 -DestinationSearch 言葉: 受信箱の「入れる先を探す」に言葉を入れた状態（v0.81.0）
-# -Page 受信箱 -Preview: 受信箱の「大きく表示」（選んだ作品を右に大きく出す）。-Page 重複 -Preview: 重複を探している途中（v1.12.0）
+# -Page 整理 -DestinationSearch 言葉: 受信箱の「入れる先を探す」に言葉を入れた状態（v0.81.0）
+# -Page 整理 -Preview: 受信箱の「大きく表示」（選んだ作品を右に大きく出す）。-Page 重複 -Preview: 重複を探している途中（v1.12.0）
 # -Page 一括命名 -OneByOne: 一括命名の「1 件ずつ確認」
 # -Multi: 架空ライブラリの 3 作品を選んだ状態（-Dialog tags / delete でまとめた編集・削除の画面）。-Dialog tag-merge|tag-rename-error: タグ画面の統合・名前の変更
 # -Demo -Translate [-Page 設定 | -Page 一括命名]: 架空の外国語の題と翻訳の設定を入れた状態（v0.26.0）
@@ -56,7 +56,7 @@ param(
     [switch] $Translate,
     [string] $Hover,
     [string] $Ext,
-    [ValidateSet('', 'メディア', '受信箱', '削除', '表示', 'タグ', 'その他')] [string] $SettingsTab = '',
+    [ValidateSet('', 'メディア', '整理', '削除', '表示', 'タグ', 'その他')] [string] $SettingsTab = '',
     [string] $DestinationSearch = ''
 )
 $ErrorActionPreference = 'Stop'

@@ -25,12 +25,47 @@ public static class NavTiles
         Color.FromRgb(0x4F, 0xB3, 0xA9),
     ];
 
+    /// <summary>
+    /// 設定で選べる色（v1.12.0。2026-11-10 ユーザー希望「ライブラリのアイコンの色は設定で選べるようにして」）。名前は画面に出す。
+    /// </summary>
+    public static IReadOnlyList<(string Name, Color Color)> Palette { get; } =
+    [
+        ("青", Color.FromRgb(0x0A, 0x84, 0xFF)),
+        ("水色", Color.FromRgb(0x5E, 0xC8, 0xE5)),
+        ("青緑", Color.FromRgb(0x00, 0xA8, 0x9F)),
+        ("緑", Color.FromRgb(0x30, 0xB8, 0x58)),
+        ("黄緑", Color.FromRgb(0x8E, 0xC6, 0x3F)),
+        ("黄", Color.FromRgb(0xE5, 0xA0, 0x00)),
+        ("橙", Color.FromRgb(0xFF, 0x7A, 0x45)),
+        ("赤", Color.FromRgb(0xFF, 0x37, 0x5F)),
+        ("桃", Color.FromRgb(0xE5, 0x6B, 0xC4)),
+        ("紫", Color.FromRgb(0xAF, 0x52, 0xDE)),
+        ("藍", Color.FromRgb(0x5E, 0x5C, 0xE6)),
+        ("灰", Color.FromRgb(0x8E, 0x8E, 0x93)),
+    ];
+
+    /// <summary>設定で選んだ色（キーはメディアの ID か「すべて」）。ないものは既定の色。</summary>
+    public static Dictionary<string, Color> Chosen { get; } = [];
+
+    /// <summary>「#RRGGBB」を色にする（読めなければ null）。</summary>
+    public static Color? Parse(string? hex)
+    {
+        if (hex is not { Length: 7 } || hex[0] != '#' || !uint.TryParse(hex.AsSpan(1), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var v))
+            return null;
+        return Color.FromRgb((byte)(v >> 16), (byte)(v >> 8), (byte)v);
+    }
+
+    public static string ToHex(Color color) => $"#{color.R:X2}{color.G:X2}{color.B:X2}";
+
     /// <summary>左の一覧の名前（メディア以外）の色。</summary>
-    public static Color ColorOfScreen(string? label) => label switch
+    public static Color ColorOfScreen(string? label) =>
+        label is not null && Chosen.TryGetValue(label, out var chosen) ? chosen : DefaultColorOfScreen(label);
+
+    public static Color DefaultColorOfScreen(string? label) => label switch
     {
         "ホーム" => Color.FromRgb(0x0A, 0x84, 0xFF),
         "フォルダー" => Color.FromRgb(0xFF, 0x9F, 0x0A),
-        "受信箱" => Color.FromRgb(0x5E, 0x5C, 0xE6),
+        "整理" => Color.FromRgb(0x5E, 0x5C, 0xE6),
         "バックアップ" => Color.FromRgb(0x32, 0xAD, 0xE6),
         "重複" => Color.FromRgb(0xFF, 0x6B, 0x5F),
         "すべて" => Color.FromRgb(0x00, 0xA8, 0x9F),
@@ -43,7 +78,10 @@ public static class NavTiles
     };
 
     /// <summary>メディアの色。基本メディアは名前を変えても同じ色、自分のメディアはアイコンで決まる。</summary>
-    public static Color ColorOfMedia(MediaDefinition media) => media.BuiltinKey switch
+    public static Color ColorOfMedia(MediaDefinition media) =>
+        Chosen.TryGetValue(media.Id, out var chosen) ? chosen : DefaultColorOfMedia(media);
+
+    public static Color DefaultColorOfMedia(MediaDefinition media) => media.BuiltinKey switch
     {
         BuiltinMedia.Image => Color.FromRgb(0xFF, 0x7A, 0x45),
         BuiltinMedia.Video => Color.FromRgb(0xFF, 0x37, 0x5F),

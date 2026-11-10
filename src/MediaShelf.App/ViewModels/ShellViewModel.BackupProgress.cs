@@ -71,9 +71,10 @@ public sealed partial class ShellViewModel
         view.Title = title;
         view.Current = phase;
         view.IsIndeterminate = true;
-        _backupActivity ??= BeginActivity($"{title}: {phase}");
+        _backupActivity ??= BeginActivity($"{title}: {phase}", CancelBackupCommand);
         _backupActivity.Text = $"{title}: {phase}";
         _backupActivity.Percent = null;
+        _backupActivity.Detail = "";
         return view;
     }
 
@@ -114,8 +115,9 @@ public sealed partial class ShellViewModel
         view.Speed = SpeedText(p);
         if (_backupActivity is { } activity)
         {
-            activity.Text = $"{title} {ratio * 100:0}%（{p.DoneFiles:N0} / {p.TotalFiles:N0} 件）";
+            activity.Text = title;
             activity.Percent = ratio * 100;
+            activity.Detail = view.Speed.Length > 0 ? $"{view.Detail} ・ {view.Speed}" : view.Detail;
         }
     }
 

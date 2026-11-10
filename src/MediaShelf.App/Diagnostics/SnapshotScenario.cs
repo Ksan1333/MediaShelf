@@ -36,12 +36,12 @@ public static class SnapshotScenario
                 // フォルダー設定の見本（§5.1）: CG 集は R18（ぼかしの見本）、ゲームは保管
                 library.SetFolderSetting(new FolderSetting(added.Root!.Id, @"60_picture\架空のCG集", null, AgeRating.R18));
                 library.SetFolderSetting(new FolderSetting(added.Root.Id, "50_game", FolderHandling.Keep, null));
-                if (options.Page == "設定") // v0.61.0: 設定の「受信箱にするフォルダー」の見本
+                if (options.Page == "設定") // v0.61.0: 設定の「整理にするフォルダー」の見本
                     library.SetFolderSetting(new FolderSetting(added.Root.Id, "70_youtube", FolderHandling.Inbox, null));
                 // 受信箱の見本（§5.10）: 受信箱の画面を描くときだけ、YouTube と動画のフォルダーを受信箱にする
-                if (options.Page is "受信箱" or "バックアップ")
+                if (options.Page is "整理" or "バックアップ")
                 {
-                    if (options.Page == "受信箱")
+                    if (options.Page == "整理")
                     {
                         library.SetFolderSetting(new FolderSetting(added.Root.Id, "70_youtube", FolderHandling.Inbox, null));
                         library.SetFolderSetting(new FolderSetting(added.Root.Id, "10_video", FolderHandling.Inbox, null));
@@ -198,7 +198,7 @@ public static class SnapshotScenario
                 "rename" => new SnapshotDialogs("星見サークル; 夜明けの記録 完全版"),
                 "rename-error" => new SnapshotDialogs("ABC-123 架空の品番作品 (1)"), // 同じフォルダーにある名前（上書きしない）
                 "delete" or "tags" or "game-exe" or "zip-extract" or "practice" or "practice-structure" or "practice-keep" or "plan-practice" or "media" or "media-builtin" or "media-folders" or "media-grouping" or "media-video" or "ai-prompt" => new SnapshotDialogs(null),
-                "practice-done" => new SnapshotDialogs(null) { PreparePractice = PracticeAllSteps }, // 受信箱の練習を 4 段とも済ませた見本（v0.43.0。v0.45.0 から章ごと）
+                "practice-done" => new SnapshotDialogs(null) { PreparePractice = PracticeAllSteps }, // 整理の練習を 4 段とも済ませた見本（v0.43.0。v0.45.0 から章ごと）
                 "plan-practice-stopped" => new SnapshotDialogs(null) { PrepareDestinationPractice = p => { p.MoveCommand.Execute(p.Presets[0]); p.Query = "架空作者"; } }, // v1.0.1: ▾ で 1 件移し、最近使った先が出て、探す欄に言葉を入れた見本
                 "plan-practice-done" => new SnapshotDialogs(null) { PrepareDestinationPractice = DestinationPracticeAllSteps }, // 入れる先の練習を 4 段とも済ませた見本（v1.0.1）
                 "open-practice" or "grouping-practice" or "backup-sync" or "mirror" => new SnapshotDialogs(null),
@@ -239,7 +239,7 @@ public static class SnapshotScenario
             {
                 // v0.71.0: 画面のタブの見本。右に「動画」「受信箱」のタブを足し、1 つ目のタブに戻ってから --page を開く
                 var firstTab = shell.ActiveTab;
-                foreach (var label in new[] { "動画", "受信箱" })
+                foreach (var label in new[] { "動画", "整理" })
                     shell.OpenNavInNewTabCommand.Execute(shell.NavItems.FirstOrDefault(n => n.Label == label));
                 shell.ActiveTab = firstTab;
             }
@@ -264,7 +264,7 @@ public static class SnapshotScenario
                 if (options.Extension is { } extension)
                     shell.CheckExtension(extension); // v0.56.0: 拡張子の絞り込み
                 if (options.InGroup && shell.Items.OfType<GroupCard>().FirstOrDefault() is { } group)
-                    shell.OpenItemCommand.Execute(group); // v0.80.0: グループに入った状態（受信箱の入れる先が消えないかの確認）
+                    shell.OpenItemCommand.Execute(group); // v0.80.0: グループに入った状態（整理の入れる先が消えないかの確認）
                 if (shell.IsInboxPage && library.GetRoots().FirstOrDefault() is { } inboxRoot)
                 {
                     // v0.81.0: 最近使った先の見本と、入れる先を探した状態
@@ -277,7 +277,7 @@ public static class SnapshotScenario
                     }
                 }
                 if (shell.IsInboxPage && shell.Works.Count > 0)
-                    shell.SelectCommand.Execute(shell.Works[0]); // 受信箱は 1 件ずつ仕分けるので、最初の作品を選んだ状態
+                    shell.SelectCommand.Execute(shell.Works[0]); // 整理は 1 件ずつ仕分けるので、最初の作品を選んだ状態
                 if (shell.IsDuplicatesPage)
                 {
                     // v1.12.0: 探した結果と、スマホの写しのフォルダーを選んだ状態（探すフォルダーは見本のライブラリ）
@@ -314,11 +314,21 @@ public static class SnapshotScenario
                 shell.StatusText = "デモ: 架空のライブラリを表示しています";
             if (options.Dialog == "backup-progress")
                 shell.ShowBackupProgressSample(); // v1.3.0: 完全バックアップの途中の見本（ファイルは写さない）
+            if (options.Dialog == "tile-colors")
+            {
+                // v1.12.0: アイコンの色を選んだ見本（動画を緑、すべてを紫。設定の色のメニューと同じ命令）
+                shell.SetTileColorCommand.Execute(shell.MediaRows.First(r => r.Name == "動画").ColorChoices.First(c => c.Name == "緑"));
+                shell.SetTileColorCommand.Execute(shell.AllColorChoices.First(c => c.Name == "紫"));
+            }
             if (options.Dialog == "activities")
             {
                 // v0.54.0: 走査と AI のタグが同時に進んでいる見本（作業ごとに別の欄）
                 shell.BeginActivity("「架空のライブラリ」を走査中… 12,345 ファイル");
-                shell.BeginActivity("AI でタグを付けています… 3 / 8");
+                shell.BeginActivity("AI でタグを付けています… 3 / 8", shell.CancelAiTaggingCommand).Percent = 37.5;
+                // v1.12.0: 右下のパネルの見本（割合・詳しい内容・中止）
+                var duplicates = shell.BeginActivity("重複を探しています（手順 2 / 3 先頭と末尾を読む）", shell.CancelDuplicatesCommand);
+                duplicates.Percent = 50;
+                duplicates.Detail = "2,400 / 4,800 件  ・  300.0 MB / 600.0 MB  ・  残り 約 6 分";
                 shell.StatusText = "AI のタグを 16 件付けました・付け済みの 4 件は飛ばしました";
             }
             if (dialogs is not null)
@@ -375,7 +385,7 @@ public static class SnapshotScenario
         var work = library.ListWorks().FirstOrDefault(w => w.Title.Contains(hover, StringComparison.Ordinal))
             ?? throw new InvalidOperationException("--hover の作品がありません: " + hover);
         Wait(shell.ShowHoverPreviewAsync(work));
-        var preview = shell.HoverPreview ?? throw new InvalidOperationException("小さいビューアを出せませんでした（--page は受信箱・要確認・整理・一括命名）");
+        var preview = shell.HoverPreview ?? throw new InvalidOperationException("小さいビューアを出せませんでした（--page は整理・要確認・整理・一括命名）");
         if (preview.Viewer is { } viewer)
         {
             for (var i = 0; i < options.OpenNext; i++)
@@ -565,7 +575,7 @@ public static class SnapshotScenario
             "tag-rename-error" => shell.RenameTagCommand.ExecuteAsync(tag),
             "game-exe" => shell.EditGameSettingsCommand.ExecuteAsync(shell.Works.First(w => w.Title.Contains("架空のRPG", StringComparison.Ordinal))),
             "zip-extract" => shell.ExtractZipGameCommand.ExecuteAsync(shell.Works.First(w => w.Title.Contains("架空の体験版", StringComparison.Ordinal))),
-            "practice" or "practice-done" => Run(shell.OpenPracticeCommand, "受信箱"),
+            "practice" or "practice-done" => Run(shell.OpenPracticeCommand, "整理"),
             "practice-structure" => Run(shell.OpenPracticeCommand, "構成"),
             "practice-keep" => Run(shell.OpenPracticeCommand, "保管"),
             "media" or "media-folders" or "media-grouping" => Run(shell.EditMediaCommand, shell.MediaRows.FirstOrDefault(r => r.Name == "CG") ?? shell.MediaRows[1]), // v0.55.0: 自分のメディア（対象フォルダー・拡張子・まとめ方）

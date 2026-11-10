@@ -125,7 +125,7 @@ public partial class ShellView
     private FrameworkElement? SettingsSectionElement(string? section) => section switch
     {
         "メディア" => SettingsSectionMedia,
-        "受信箱" => SettingsSectionInbox,
+        "整理" => SettingsSectionInbox,
         "表示" => SettingsSectionView,
         "タグ" => SettingsSectionTag,
         "削除" => SettingsSectionDelete,

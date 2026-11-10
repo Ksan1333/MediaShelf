@@ -133,7 +133,7 @@ public sealed partial class ShellViewModel
     {
         if (pairs.Count == 0)
         {
-            StatusText = "完全バックアップがありません。左の「バックアップ」の画面の「＋ 完全バックアップを足す…」で足せます";
+            StatusText = "完全バックアップがありません。ホームの「バックアップ」のタブの「＋ 完全バックアップを足す…」で足せます";
             return;
         }
         if (_backupRunning)

@@ -38,7 +38,7 @@ public sealed class GuideTests : IDisposable
     {
         var chapters = GuideDocument.Load(null);
 
-        Assert.True(chapters.Count >= 6); // v0.76.0: まとめ方とグループを 1 章にした。v0.79.0: 整理の画面の章を受信箱へまとめた
+        Assert.True(chapters.Count >= 6); // v0.76.0: まとめ方とグループを 1 章にした。v0.79.0: 整理の画面の章を整理へまとめた
         Assert.Equal("はじめに", chapters[0].Title);
         Assert.All(chapters, c => Assert.NotEmpty(c.Blocks));
         Assert.Contains(chapters, c => c.Blocks.Any(b => b.Kind == GuideBlockKind.Bad));
@@ -103,7 +103,7 @@ public sealed class GuideTests : IDisposable
         // 「作品のまとめ方」と「一覧のグループ」を 1 章で説明する（v0.76.0。2026-11-06 ユーザー希望で 3・4 章をまとめた）
         Assert.Contains(chapters, c => c.Title == "作品のまとめ方とグループ");
         // 練習のボタン（章ごとに別。v0.45.0。v0.75.0 でまとめ方とグループの練習を足した）
-        Assert.Equal(["構成", "まとめ方", "開く", "受信箱", "入れる先", "保管"], blocks.Where(b => b.Kind == GuideBlockKind.Practice).Select(b => b.Target));
+        Assert.Equal(["構成", "まとめ方", "開く", "整理", "入れる先", "保管"], blocks.Where(b => b.Kind == GuideBlockKind.Practice).Select(b => b.Target));
     }
 
     [Fact]
@@ -146,7 +146,7 @@ public sealed class GuideTests : IDisposable
                 架空作者 (架空サークル)
                   202401 架空のまんが.zip — 作品
             [/図]
-            [図:流れ] 受信箱|新しく → 計画 → 保管
+            [図:流れ] 整理|新しく → 計画 → 保管
             [図:表]
             | 扱い | 変更
             | 保管 | × しない
@@ -166,7 +166,7 @@ public sealed class GuideTests : IDisposable
             [("ライブラリ", "", 0, false), ("30_manga", "マンガ", 1, false), ("架空作者 (架空サークル)", "", 2, false), ("202401 架空のまんが.zip", "作品", 3, true)],
             blocks[0].Rows.Select(r => (r.Text, r.Note, r.Depth, r.IsFile)));
         // 流れ: 説明と、最後の段だけ矢印を出さない
-        Assert.Equal([("受信箱", "新しく", false), ("計画", "", false), ("保管", "", true)], blocks[1].Rows.Select(r => (r.Text, r.Note, r.IsLast)));
+        Assert.Equal([("整理", "新しく", false), ("計画", "", false), ("保管", "", true)], blocks[1].Rows.Select(r => (r.Text, r.Note, r.IsLast)));
         // 表: 1 行目が見出し、○ / × に色
         Assert.True(blocks[2].Rows[0].IsHeader);
         Assert.Equal(["保管", "× しない"], blocks[2].Rows[1].Cells.Select(c => c.Text));

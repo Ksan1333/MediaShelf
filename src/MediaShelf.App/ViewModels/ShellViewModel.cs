@@ -43,7 +43,7 @@ public sealed record NavItem(string Section, string Label, string Glyph, Func<Wo
     public bool IsTags => Label == "タグ";
 
     /// <summary>受信箱（§5.10）: 受信箱のフォルダーの、まだ確認していない作品。</summary>
-    public bool IsInbox => Label == "受信箱";
+    public bool IsInbox => Label == "整理";
 
     /// <summary>バックアップの画面（v0.79.0: 整理の画面をやめ、バックアップへの反映・削除予定・中断した操作だけをここに出す）。</summary>
     public bool IsBackup => Label == "バックアップ";
@@ -115,16 +115,17 @@ public sealed partial class ShellViewModel : ObservableObject
         // 画面構成は §4。セクション分けはユーザー指定（2026-10-28）
         _nav =
         [
-            new("", "ホーム", "", null), // v0.57.0: 続きから・最近追加・お気に入り・最近使った（ShellViewModel.Home.cs）
+            new("", "ホーム", "", null, TabLabel: "ホーム"), // v0.57.0: 続きから・最近追加・お気に入り・最近使った（ShellViewModel.Home.cs）
             // v0.69.0（2026-11-05 ユーザー希望「サイドバーのフォルダをホームと同じセクションに」）: フォルダー画面はホームの下（見出しなし）
             new("", "フォルダー", "", _ => true, IsFolderBrowser: true),
             // v0.79.0（2026-11-06 ユーザー指定「[ホーム、フォルダ、受信箱、バックアップ] ライブラリ[すべて、メディア…] コレクション[タグ] アプリ[ガイド、設定]」）:
             // 仕分けの見出しと整理の画面（移動の計画・タグの規則）はなくした。受信箱とバックアップはホームの下（見出しなし）。要確認は受信箱の中のタブ（Host）
-            new("", "受信箱", "", w => w.IsInInbox, TabLabel: "新しく入った作品"),
-            new("", "要確認", "", w => w.NeedsReview || w.Kind == MediaKind.Mixed || !IsInAnyMedia(w), Host: "受信箱"),
-            new("", "バックアップ", "", null),
+            new("", "整理", "", w => w.IsInInbox, TabLabel: "新しく入った作品"),
+            new("", "要確認", "", w => w.NeedsReview || w.Kind == MediaKind.Mixed || !IsInAnyMedia(w), Host: "整理"),
+            // v1.12.0（2026-11-10 ユーザー指定「バックアップ画面と重複画面を消してホーム画面で操作できるようにして」）: バックアップと重複はホームの中のタブ（Host）
+            new("", "バックアップ", "", null, Host: "ホーム"),
             // v1.12.0（2026-11-10 ユーザー希望「重複ファイルがないか探して一覧に出す機能が欲しい」）: バックアップの下
-            new("", "重複", "", null),
+            new("", "重複", "", null, Host: "ホーム"),
             // v1.8.0（2026-11-09 ユーザー指定「サイドバーのタグをホーム、フォルダ、受信箱、バックアップのセクションに」）: 見出し「コレクション」はなくした
             new("", "タグ", "", null),
             // v0.72.0（2026-11-05 ユーザー回答「隠したメディアは出さない」）: 隠したメディアだけに入る作品は出さない（ホームと同じ）。どのメディアにもない作品は出す（「その他」）
@@ -171,6 +172,8 @@ public sealed partial class ShellViewModel : ObservableObject
         AiTagWhenRegistered = view.AiTagWhenRegistered;
         _recentDestinations = [.. view.RecentDestinations ?? []];
         _duplicateFolders.AddRange(view.DuplicateFolders ?? []); // v1.12.0: 重複を探すフォルダー
+        if (settings is not null)
+            LoadTileColors(view); // v1.12.0: ライブラリのアイコンの色（設定ファイルのない画面＝テストでは、共通の色の表に触らない）
         var legacyLibraryItems = LoadMedia(view);
         LoadSidebarItems(view);
         _autoTagsReady = true;
@@ -392,7 +395,8 @@ public sealed partial class ShellViewModel : ObservableObject
             PendingRescans: _pendingRescans.Count > 0 ? [.. _pendingRescans] : null, GroupDisplay: _commonView.GroupDisplay,
             MediaViews: _mediaViews.Count > 0 ? new(_mediaViews) : null, ShowWorkInfo: ShowWorkInfoOnOpen,
             Tabs: tabs, ActiveTab: activeTab, AiTagWhenRegistered: AiTagWhenRegistered, RecentDestinations: [.. _recentDestinations],
-            DuplicateFolders: _duplicateFolders.Count > 0 ? [.. _duplicateFolders] : null));
+            DuplicateFolders: _duplicateFolders.Count > 0 ? [.. _duplicateFolders] : null,
+            TileColors: _tileColors.Count > 0 ? new Dictionary<string, string>(_tileColors) : null));
     }
 
     // ---- 並べ替え（§5.3） ----
@@ -579,8 +583,8 @@ public sealed partial class ShellViewModel : ObservableObject
         ? "まだ作品が登録されていません。ホームの「フォルダーを追加」か、設定の「メディア」の歯車から登録してください。"
         : IsInboxPage
             ? _allWorks.Any(w => w.Policy.Handling == FolderHandling.Inbox)
-                ? "受信箱は空です。新しく増えた作品はすべて確認しました。"
-                : "受信箱のフォルダーがありません。フォルダー画面でフォルダーを右クリックし、「扱い › 受信箱」を選んでください。"
+                ? "整理は空です。新しく増えた作品はすべて確認しました。"
+                : "整理のフォルダーがありません。フォルダー画面でフォルダーを右クリックし、「扱い › 整理」を選んでください。"
             : "条件に合う作品はありません。";
 
     partial void OnSelectedNavChanged(NavItem value)
@@ -1037,7 +1041,7 @@ public sealed partial class ShellViewModel : ObservableObject
         OnPropertyChanged(nameof(HasNoRoots));
         RefreshTagFilters();
         RefreshExtensionFilters();
-        BuildDestinations(); // v0.79.0: 受信箱の入れる先（ルートの名前・フォルダーの扱いを使う）
+        BuildDestinations(); // v0.79.0: 整理の入れる先（ルートの名前・フォルダーの扱いを使う）
         ApplyFilter();
         if (IsHomePage)
             _ = RefreshHomeAsync();

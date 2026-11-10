@@ -93,19 +93,19 @@ public sealed class ScreenTabTests : IDisposable
     {
         var shell = Shell();
         var first = shell.ActiveTab;
-        shell.OpenNavInNewTabCommand.Execute(Nav(shell, "受信箱"));
+        shell.OpenNavInNewTabCommand.Execute(Nav(shell, "整理"));
         var inbox = shell.ActiveTab;
         Assert.Equal(1, shell.ScreenTabs.IndexOf(inbox));
-        Assert.Equal("受信箱", shell.SelectedNav.Label);
+        Assert.Equal("整理", shell.SelectedNav.Label);
 
         shell.ActiveTab = first;
         shell.DuplicateTabCommand.Execute(first); // 右に同じ場所のタブ
         Assert.Equal(3, shell.ScreenTabs.Count);
         Assert.Equal(1, shell.ScreenTabs.IndexOf(shell.ActiveTab));
 
-        shell.CloseTabCommand.Execute(null); // 今のタブを閉じる → 右の受信箱
+        shell.CloseTabCommand.Execute(null); // 今のタブを閉じる → 右の整理
         Assert.Same(inbox, shell.ActiveTab);
-        Assert.Equal("受信箱", shell.SelectedNav.Label);
+        Assert.Equal("整理", shell.SelectedNav.Label);
 
         shell.CloseOtherTabsCommand.Execute(inbox);
         Assert.Same(inbox, Assert.Single(shell.ScreenTabs));

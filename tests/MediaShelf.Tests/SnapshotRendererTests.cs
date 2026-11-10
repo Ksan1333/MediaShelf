@@ -113,7 +113,7 @@ public sealed class SnapshotRendererTests : IDisposable
         var inside = Path.Combine(_tempDir, "inbox-group.png");
         StaRunner.Run(() =>
         {
-            var options = new SnapshotOptions(outside, 1280, 800, 1.0, Demo: true) { Page = "受信箱", GroupBy = MediaShelf.App.Services.GroupBy.Auto, GroupDisplay = MediaShelf.App.Services.GroupDisplay.Folders };
+            var options = new SnapshotOptions(outside, 1280, 800, 1.0, Demo: true) { Page = "整理", GroupBy = MediaShelf.App.Services.GroupBy.Auto, GroupDisplay = MediaShelf.App.Services.GroupDisplay.Folders };
             SnapshotScenario.Run(options);
             SnapshotScenario.Run(options with { OutputPath = inside, InGroup = true });
             return 0;
@@ -122,7 +122,7 @@ public sealed class SnapshotRendererTests : IDisposable
         int Diff(int top, int bottom) => Enumerable.Range(top, bottom - top).Sum(y => Enumerable.Range(264, 980).Count(x => a[y * 1280 + x] != b[y * 1280 + x]));
         // v0.81.0: 受信箱の帯は 2 段（操作と探す欄・入れる先。y=200〜280）になり、グループの帯はその下（y=295〜330）
         Assert.Equal(0, Diff(200, 280));
-        Assert.True(Diff(295, 330) > 200, "グループの帯が受信箱の帯の下に出ていない");
+        Assert.True(Diff(295, 330) > 200, "グループの帯が整理の帯の下に出ていない");
     }
 
     /// <summary>
@@ -185,7 +185,7 @@ public sealed class SnapshotRendererTests : IDisposable
         var search = Path.Combine(_tempDir, "inbox-search.png");
         StaRunner.Run(() =>
         {
-            var options = new SnapshotOptions(plain, 1280, 800, 1.0, Demo: true) { Page = "受信箱" };
+            var options = new SnapshotOptions(plain, 1280, 800, 1.0, Demo: true) { Page = "整理" };
             SnapshotScenario.Run(options);
             SnapshotScenario.Run(options with { OutputPath = search, DestinationSearch = "秋の" });
             return 0;

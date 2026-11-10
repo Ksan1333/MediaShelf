@@ -44,12 +44,12 @@ public partial class ShellViewModel
     }
 
     [RelayCommand]
-    private Task AddInboxFolder() => AddFolderSettingAsync("受信箱にするフォルダーを選ぶ",
-        s => s with { Handling = FolderHandling.Inbox }, "受信箱にしました（中の新しい作品が受信箱に入ります）");
+    private Task AddInboxFolder() => AddFolderSettingAsync("整理にするフォルダーを選ぶ",
+        s => s with { Handling = FolderHandling.Inbox }, "整理にしました（中の新しい作品が整理に入ります）");
 
     [RelayCommand]
     private Task RemoveInboxFolder(FolderListRow? row) => ChangeFolderSettingAsync(row?.Folder,
-        s => s with { Handling = null }, "受信箱をやめました（扱いは親フォルダーに従います）");
+        s => s with { Handling = null }, "整理をやめました（扱いは親フォルダーに従います）");
 
     [RelayCommand]
     private Task AddR18Folder() => AddFolderSettingAsync("R18 にするフォルダーを選ぶ",
@@ -95,6 +95,6 @@ public partial class ShellViewModel
         });
         StatusText = $"「{DescribeMediaFolder(folder)}」: {message}";
         await ReloadAsync();
-        await OfferRemoveUnusedRootsAsync([folder.RootId]); // v0.62.0: 受信箱・R18 をやめて、どこにも使われなくなった登録
+        await OfferRemoveUnusedRootsAsync([folder.RootId]); // v0.62.0: 整理・R18 をやめて、どこにも使われなくなった登録
     }
 }

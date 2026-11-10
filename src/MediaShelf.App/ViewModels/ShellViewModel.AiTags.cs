@@ -221,12 +221,14 @@ public sealed partial class ShellViewModel
         var cancel = _aiTagCancel.Token;
         IsAiTagging = true;
         // v0.54.0: 進み具合は AI のタグの欄に出す（走査などの進み具合と入れ替わらない）。遅れて届いた進み具合は、欄を消したあとは書かない
-        var activity = BeginActivity($"AI でタグを付けています… 0 / {works.Count:N0}");
+        var activity = BeginActivity($"AI でタグを付けています… 0 / {works.Count:N0}", CancelAiTaggingCommand);
+        activity.Percent = 0;
         var progress = new Progress<(int Done, bool Waiting)>(state =>
         {
             activity.Text = state.Waiting
                 ? $"AI のタグを保存するのを待っています（ライブラリが使用中・走査中など）… {state.Done:N0} / {works.Count:N0}"
                 : $"AI でタグを付けています… {state.Done:N0} / {works.Count:N0}";
+            activity.Percent = works.Count == 0 ? 0 : 100.0 * state.Done / works.Count;
         });
         IProgress<(int Done, bool Waiting)> report = progress;
         var (done, added, failed) = (0, 0, 0);

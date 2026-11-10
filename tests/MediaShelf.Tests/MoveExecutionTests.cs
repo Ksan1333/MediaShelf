@@ -102,7 +102,7 @@ public sealed class MoveExecutionTests : IDisposable
         await shell.MoveToCommand.ExecuteAsync(Anime(shell));
 
         Assert.Equal(0, dialogs.Confirmed); // 確認なしですぐ移す（2026-11-06 ユーザー決定）
-        Assert.DoesNotContain(shell.Works, w => w.Work.Id == work.Id); // 受信箱から外れた
+        Assert.DoesNotContain(shell.Works, w => w.Work.Id == work.Id); // 整理から外れた
 
         Assert.False(File.Exists(Full(VideoPath)));
         Assert.False(File.Exists(Full(SubtitlePath)));
@@ -379,7 +379,7 @@ public sealed class MoveExecutionTests : IDisposable
 
         Assert.Contains(shell.Destinations, d => d.Header == "アニメ: 20_anime");
         Assert.DoesNotContain(shell.Destinations, d => d.Header.StartsWith("アニメ2", StringComparison.Ordinal)); // 同じフォルダーは 1 つ
-        Assert.DoesNotContain(shell.Destinations, d => d.Header.StartsWith("受信", StringComparison.Ordinal)); // 受信箱のフォルダーは入れる先にしない
+        Assert.DoesNotContain(shell.Destinations, d => d.Header.StartsWith("受信", StringComparison.Ordinal)); // 整理のフォルダーは入れる先にしない
         Assert.DoesNotContain(shell.Destinations, d => d.Header.StartsWith("隠す", StringComparison.Ordinal));
     }
 
