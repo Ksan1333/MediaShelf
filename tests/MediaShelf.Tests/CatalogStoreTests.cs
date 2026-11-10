@@ -256,6 +256,25 @@ public sealed class CatalogDatabaseTests : IDisposable
     }
 
     [Fact]
+    public void Migrate_KeepsOnlyNewestBackups()
+    {
+        var path = _temp.Combine("library.db");
+        new CatalogDatabase(path, ["CREATE TABLE t1 (x INTEGER);"]).Migrate();
+        // 前の版で作った複製（古い順）と、手で置いた複製
+        foreach (var name in new[] { "library.db.v1.20261001000000.bak", "library.db.v2.20261002000000.bak", "library.db.v3.20261003000000.bak", "library.db.before-photo-tags.bak" })
+            File.WriteAllText(_temp.Combine(name), "old");
+
+        new CatalogDatabase(path, ["CREATE TABLE t1 (x INTEGER);", "CREATE TABLE t2 (y INTEGER);"]).Migrate();
+
+        // 日時の新しい 2 つ（いま作った v1 の複製と v3）が残る。古い v1・v2 は消し、形の違うものは残す
+        var left = Directory.GetFiles(_temp.Path, "*.bak").Select(Path.GetFileName).ToArray();
+        Assert.Equal(3, left.Length);
+        Assert.Contains("library.db.before-photo-tags.bak", left);
+        Assert.Contains("library.db.v3.20261003000000.bak", left);
+        Assert.Single(left, n => n!.StartsWith("library.db.v1.", StringComparison.Ordinal) && n != "library.db.v1.20261001000000.bak");
+    }
+
+    [Fact]
     public void Migrate_RefusesNewerSchema()
     {
         var path = _temp.Combine("library.db");

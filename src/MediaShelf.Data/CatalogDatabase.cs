@@ -79,7 +79,8 @@ public sealed class CatalogDatabase
                 Execute(connection, "PRAGMA wal_checkpoint(TRUNCATE);");
         }
 
-        if (existed && current > 0)
+        var backedUp = existed && current > 0 && current < _migrations.Count;
+        if (backedUp)
             BackupBeforeMigration(current);
 
         using (var connection = Open())
@@ -93,6 +94,39 @@ public sealed class CatalogDatabase
                 transaction.Commit();
             }
         }
+
+        if (backedUp)
+            PruneMigrationBackups(DatabasePath, KeepMigrationBackups);
+    }
+
+    /// <summary>移す前の複製（library.db.v{版}.{日時}.bak）を残す数。移すたびに丸ごと複製するので、古いものは消す（2026-11-10。25 個・4.9GB たまっていた）。</summary>
+    public const int KeepMigrationBackups = 2;
+
+    /// <summary>移す前の複製のうち、新しいもの <paramref name="keep"/> 個だけを残して消す。消せないものはそのまま。</summary>
+    internal static void PruneMigrationBackups(string databasePath, int keep)
+    {
+        var dir = Path.GetDirectoryName(Path.GetFullPath(databasePath))!;
+        var prefix = Path.GetFileName(databasePath) + ".v";
+        var backups = Directory.GetFiles(dir, prefix + "*.bak")
+            .Select(path => (path, key: MigrationBackupKey(Path.GetFileName(path), prefix)))
+            .Where(b => b.key is not null)
+            .OrderByDescending(b => b.key!.Value.Stamp, StringComparer.Ordinal)
+            .ThenByDescending(b => b.key!.Value.Version)
+            .Skip(keep);
+        foreach (var (path, _) in backups)
+        {
+            try { File.Delete(path); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    /// <summary>「library.db.v29.20261110023855.bak」から版と日時を取り出す。形が違えば null（手で置いたものは消さない）。</summary>
+    private static (int Version, string Stamp)? MigrationBackupKey(string name, string prefix)
+    {
+        var parts = name[prefix.Length..^".bak".Length].Split(".");
+        return parts.Length == 2 && int.TryParse(parts[0], out var version) && parts[1].Length == 14 && parts[1].All(char.IsAsciiDigit)
+            ? (version, parts[1]) : null;
     }
 
     private void BackupBeforeMigration(int version)
