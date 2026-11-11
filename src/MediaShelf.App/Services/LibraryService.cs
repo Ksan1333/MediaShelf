@@ -178,10 +178,33 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
 
         // 2026-11-08 ユーザー指摘「名前を変更したときにすぐ反映されない。再走査しろと言われる」: 読み終えてから DB に書くまでの間に名前を変える・移す・消すと、
         // 古い一覧を書き戻して古い名前の作品が戻っていた。その間にファイルを変えたら読み直す。何度も重なったら、最後は読む間も変更を待ってもらう
+        return Scan(root, null, progress, cancellationToken);
+    }
+
+    /// <summary>
+    /// ルートの中のフォルダーだけを走査して DB に反映する（v1.15.0。2026-11-11 ユーザー指示「走査するときはそのメディアだけを対象にして。全部走査しないで」）。
+    /// フォルダーの外の作品は変えない（見つからないにもしない）。ルート全体（"" を含む）ならふつうの走査。
+    /// </summary>
+    public ScanSummary? ScanFolders(RootStatus root, IReadOnlyCollection<string> folders, IProgress<int>? progress = null, CancellationToken cancellationToken = default)
+    {
+        if (root.State != RootState.Online || root.CurrentPath is null)
+            return null;
+        var normalized = folders.Select(f => f.Replace('/', '\\').Trim('\\')).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (normalized.Count == 0 || normalized.Any(f => f.Length == 0))
+            return Scan(root, null, progress, cancellationToken);
+        // 別のフォルダーの中にあるフォルダーは、外側を読めば足りる
+        var scope = normalized
+            .Where(f => !normalized.Any(o => o.Length < f.Length && f.StartsWith(o + "\\", StringComparison.OrdinalIgnoreCase)))
+            .ToList();
+        return Scan(root, scope, progress, cancellationToken);
+    }
+
+    private ScanSummary Scan(RootStatus root, IReadOnlyList<string>? scope, IProgress<int>? progress, CancellationToken cancellationToken)
+    {
         for (var attempt = 0; attempt < ScanRereads; attempt++)
         {
             var seen = Volatile.Read(ref _fileChanges);
-            var read = ReadForScan(root, progress, cancellationToken);
+            var read = ReadForScan(root, scope, progress, cancellationToken);
             lock (_fileChangeGate)
             {
                 if (seen == Volatile.Read(ref _fileChanges))
@@ -189,7 +212,7 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
             }
         }
         lock (_fileChangeGate)
-            return ApplyScanRead(root, ReadForScan(root, progress, cancellationToken));
+            return ApplyScanRead(root, ReadForScan(root, scope, progress, cancellationToken));
     }
 
     /// <summary>走査で読み直してよい回数（超えたら読む間も名前の変更・移動・削除を待ってもらう）。</summary>
@@ -236,31 +259,54 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
         }
     }
 
-    private sealed record ScanRead(DateTime Started, ScanTree Tree, IReadOnlyList<WorkCandidate> Candidates, List<string> Unreadable);
+    /// <summary>読んだファイルの数に、前のフォルダーの分を足してその場で知らせる。</summary>
+    private sealed class OffsetProgress(IProgress<int> inner, int offset) : IProgress<int>
+    {
+        public void Report(int value) => inner.Report(offset + value);
+    }
 
-    /// <summary>走査の前半: フォルダーを読んで作品を見つける（DB は変えない）。</summary>
-    private ScanRead ReadForScan(RootStatus root, IProgress<int>? progress, CancellationToken cancellationToken)
+    private sealed record ScanRead(DateTime Started, IReadOnlyList<ScanIssue> Issues, IReadOnlyList<WorkCandidate> Candidates, List<string> Unreadable,
+        List<string> Present, IReadOnlyList<string>? Scope);
+
+    /// <summary>走査の前半: フォルダーを読んで作品を見つける（DB は変えない）。scope があればルートの中のそのフォルダーだけ。</summary>
+    private ScanRead ReadForScan(RootStatus root, IReadOnlyList<string>? scope, IProgress<int>? progress, CancellationToken cancellationToken)
     {
         var started = DateTime.UtcNow;
-        var tree = walker.Walk(root.CurrentPath!, progress, cancellationToken);
-        cancellationToken.ThrowIfCancellationRequested();
         // 音楽フォルダー（受け継ぐ）の中の音声は、1 曲ずつの作品にする
         var policies = GetFolderPolicies();
-        var candidates = WorkDetector.Detect(tree.Root, CreateNameParser(), path => policies.Resolve(root.Root.Id, path).IsMusic,
-            FormatTemplates(root.Root.Id, policies),
-            path => policies.Resolve(root.Root.Id, path) is { Grouping: { } grouping, GroupingFrom: { } from } ? new GroupingAt(grouping, from) : null,
-            ScanFormats.From(store.GetMediaDefinitions()));
-        var unreadable = tree.Issues
+        var parser = CreateNameParser();
+        var templates = FormatTemplates(root.Root.Id, policies);
+        var formats = ScanFormats.From(store.GetMediaDefinitions());
+        var issues = new List<ScanIssue>();
+        var candidates = new List<WorkCandidate>();
+        var present = new List<string>();
+        var counted = 0;
+        foreach (var folder in scope ?? [""])
+        {
+            // 読んだファイルの数は、前のフォルダーの分に足して知らせる
+            var offset = counted;
+            var folderProgress = progress is null ? null : new OffsetProgress(progress, offset); // その場で知らせる（Progress<T> のように後回しにしない）
+            var tree = walker.Walk(Path.Combine(root.CurrentPath!, folder), folderProgress, cancellationToken, folder);
+            cancellationToken.ThrowIfCancellationRequested();
+            counted = offset + tree.FileCount;
+            issues.AddRange(tree.Issues);
+            // 読み始めたフォルダー自身は作品にしない（ルートと同じ。メディアの対象フォルダーは分類のフォルダー）
+            candidates.AddRange(WorkDetector.Detect(tree.Root, parser, path => policies.Resolve(root.Root.Id, path).IsMusic, templates,
+                path => policies.Resolve(root.Root.Id, path) is { Grouping: { } grouping, GroupingFrom: { } from } ? new GroupingAt(grouping, from) : null,
+                formats));
+            present.AddRange(PresentPaths(tree.Root));
+        }
+        var unreadable = issues
             .Where(i => i.Code == ScanIssueCodes.DirectoryUnreadable)
             .Select(i => i.RelativePath)
             .ToList();
-        return new ScanRead(started, tree, candidates, unreadable);
+        return new ScanRead(started, issues, candidates, unreadable, present, scope);
     }
 
     /// <summary>走査の後半: 読んだ結果を DB に書く。</summary>
     private ScanSummary ApplyScanRead(RootStatus root, ScanRead read)
     {
-        var summary = store.ApplyScan(root.Root.Id, read.Candidates, read.Tree.Issues, read.Started, read.Unreadable, PresentPaths(read.Tree.Root));
+        var summary = store.ApplyScan(root.Root.Id, read.Candidates, read.Issues, read.Started, read.Unreadable, read.Present, read.Scope);
         if (AutoTagging)
             ApplyAutoTags(root.Root.Id);
         return summary;

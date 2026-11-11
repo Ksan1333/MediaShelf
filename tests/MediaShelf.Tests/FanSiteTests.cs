@@ -120,8 +120,14 @@ public sealed class FanSiteTests : IDisposable
         // メディアごとの再走査（同日ユーザー希望）: ボタンが出て、押すと走査し直す（新しい投稿が増える）
         Assert.True(shell.ShowRescanMedia);
         Write(@"fan\架空の作家\2024-10-02_架空の新しい投稿_0.jpg");
+        // メディアのフォルダーの外は読まない（同日ユーザー指示「走査するときはそのメディアだけを対象にして。全部走査しないで」）:
+        // 外に足したファイルは入らず、外で消したファイルも見つからないにならない
+        Write(@"写真\架空の外の写真.jpg");
+        File.Delete(Path.Combine(_rootPath, @"写真\架空の写真.jpg"));
         await shell.RescanMediaCommand.ExecuteAsync(null);
         Assert.Contains(shell.Works, r => r.Title == "架空の新しい投稿");
+        var outside = _library.ListWorks().Where(w => w.SourcePath.StartsWith("写真", StringComparison.Ordinal)).ToList();
+        Assert.Equal([("架空の写真", Availability.Online)], outside.Select(w => (w.Title, w.Availability)));
 
         // 見出しで分けると、作者の見出しの下に投稿の行
         shell.GroupDisplay = GroupDisplay.Sections;

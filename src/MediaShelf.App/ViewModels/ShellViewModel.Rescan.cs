@@ -13,6 +13,9 @@ public sealed partial class ShellViewModel
     /// <summary>次の「すべて再走査」で走査するルート（null ならすべて）。</summary>
     private HashSet<string>? _scanOnly;
 
+    /// <summary>次の走査で、ルートの中のこのフォルダーだけを読む（ルートの Id → ルートからの相対パス。v1.15.0 メディアの再走査）。</summary>
+    private Dictionary<string, IReadOnlyList<string>>? _scanFolders;
+
     /// <summary>走査し直すまで残す印を付ける（設定を変えた直後。走査が途中で終わったら次の起動で続ける）。</summary>
     private void MarkRescan(IEnumerable<string> rootIds)
     {
@@ -82,17 +85,23 @@ public sealed partial class ShellViewModel
     public bool ShowRescanMedia => IsGalleryPage && !IsInboxPage && !IsScanning && CurrentMediaRoots().Count > 0;
 
     public string RescanMediaToolTip => CurrentMedia is { } media
-        ? $"「{media.Name}」のフォルダーがある登録フォルダー（{string.Join("・", _roots.Where(r => CurrentMediaRoots().Contains(r.Root.Id)).Select(r => r.Root.DisplayName))}）を走査し直す"
+        ? $"「{media.Name}」のフォルダーだけを走査し直す（{string.Join("・", media.Folders.Select(f => _roots.FirstOrDefault(r => r.Root.Id == f.RootId) is { } root ? f.RelativePath.Length == 0 ? root.Root.DisplayName : root.Root.DisplayName + "\\" + f.RelativePath : null).OfType<string>())}）"
         : "";
 
-    /// <summary>今見ているメディアのフォルダーがある登録フォルダーだけを走査し直す。</summary>
+    /// <summary>
+    /// 今見ているメディアのフォルダーだけを走査し直す（2026-11-11 ユーザー指示「走査するときはそのメディアだけを対象にして。全部走査しないで」）。
+    /// 登録フォルダーのほかの場所は読まない。
+    /// </summary>
     [RelayCommand]
     private async Task RescanMediaAsync()
     {
         var roots = CurrentMediaRoots();
-        if (IsScanning || roots.Count == 0)
+        if (IsScanning || roots.Count == 0 || CurrentMedia is not { } media)
             return;
         _scanOnly = roots;
+        _scanFolders = media.Folders.Where(f => roots.Contains(f.RootId))
+            .GroupBy(f => f.RootId)
+            .ToDictionary(g => g.Key, g => (IReadOnlyList<string>)[.. g.Select(f => f.RelativePath)]);
         await ScanAllCommand.ExecuteAsync(null);
     }
 }

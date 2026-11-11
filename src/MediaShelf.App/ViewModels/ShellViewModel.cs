@@ -1424,6 +1424,8 @@ public sealed partial class ShellViewModel : ObservableObject
         {
             var only = _scanOnly;
             _scanOnly = null;
+            var folders = _scanFolders; // v1.15.0: メディアの再走査はそのフォルダーだけ
+            _scanFolders = null;
             var roots = (await Task.Run(_library.GetRoots, cancellationToken)).Where(r => only is null || only.Contains(r.Root.Id)).ToList();
             // v0.79.0: 走査の前からあった作品（新しく登録した作品だけに AI のタグを付けるため。一覧を読む前の走査でも DB から数える）
             var before = AiTagWhenRegistered ? await Task.Run(() => _library.ListWorks().Select(w => w.Id).ToHashSet(), cancellationToken) : null;
@@ -1431,12 +1433,15 @@ public sealed partial class ShellViewModel : ObservableObject
             foreach (var root in roots)
             {
                 // v0.54.0: 進み具合は走査の欄に出す（AI のタグなどの進み具合と入れ替わらない）。遅れて届いた進み具合は、欄を消したあとは書かない
-                var activity = BeginActivity($"「{root.Root.DisplayName}」を走査中…");
-                var progress = new ThrottledProgress<int>(count => activity.Text = $"「{root.Root.DisplayName}」を走査中… {count:N0} ファイル");
+                var part = folders?.GetValueOrDefault(root.Root.Id);
+                var name = part is null ? root.Root.DisplayName : string.Join("・", part.Select(f => f.Length == 0 ? root.Root.DisplayName : root.Root.DisplayName + "\\" + f));
+                var activity = BeginActivity($"「{name}」を走査中…");
+                var progress = new ThrottledProgress<int>(count => activity.Text = $"「{name}」を走査中… {count:N0} ファイル");
                 ScanSummary? summary;
                 try
                 {
-                    summary = await Task.Run(() => _library.ScanRoot(root, progress, cancellationToken), cancellationToken);
+                    summary = await Task.Run(() => part is null ? _library.ScanRoot(root, progress, cancellationToken)
+                        : _library.ScanFolders(root, part, progress, cancellationToken), cancellationToken);
                 }
                 finally
                 {
@@ -1447,7 +1452,7 @@ public sealed partial class ShellViewModel : ObservableObject
                     skipped++;
                     continue;
                 }
-                if (_pendingRescans.Remove(root.Root.Id))
+                if (part is null && _pendingRescans.Remove(root.Root.Id)) // フォルダーだけの走査では、形式の変更のあとの走査の印は残す
                     SaveSettings();
                 works += summary.Works;
                 added += summary.Added;

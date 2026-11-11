@@ -18,9 +18,10 @@ public sealed class DirectoryWalker(IZipInspector zipInspector)
         ReturnSpecialDirectories = false,
     };
 
-    public ScanTree Walk(string rootFullPath, IProgress<int>? progress = null, CancellationToken cancellationToken = default)
+    /// <param name="relativeBase">rootFullPath のルートからの相対パス（v1.15.0: ルートの中のフォルダーだけを読むとき。パスはルートからの相対で返す）。</param>
+    public ScanTree Walk(string rootFullPath, IProgress<int>? progress = null, CancellationToken cancellationToken = default, string relativeBase = "")
     {
-        var root = new ScannedDirectory("", Path.GetFileName(Path.TrimEndingDirectorySeparator(rootFullPath)));
+        var root = new ScannedDirectory(relativeBase, Path.GetFileName(Path.TrimEndingDirectorySeparator(rootFullPath)));
         var issues = new List<ScanIssue>();
         var fileCount = 0;
         var pending = new Stack<(ScannedDirectory Node, string FullPath)>();

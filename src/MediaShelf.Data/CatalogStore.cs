@@ -169,9 +169,15 @@ public sealed class CatalogStore(CatalogDatabase database)
     /// 今回の走査で見つけたファイル・フォルダー（ルートからの相対パス。v0.56.0）。作品にならなくなったが、まだあるもの
     /// （メディアの拡張子から外した rar など）は「見つからない」にせず外す（タグ・お気に入りなど手で付けたものがあれば、これまでどおり残す）。
     /// </param>
+    /// <param name="scope">
+    /// 走査したフォルダー（ルートからの相対パス。v1.15.0: メディアごとの再走査。2026-11-11 ユーザー指示「走査するときはそのメディアだけを対象にして。全部走査しないで」）。
+    /// null ならルート全体。指定したときは、その中の作品だけを見つからない・外すの対象にし、ルートの「最後に走査した日時」は変えない（形式の変更のあとの走査は残る）。
+    /// </param>
     public ScanSummary ApplyScan(string rootId, IReadOnlyList<WorkCandidate> candidates, IReadOnlyList<ScanIssue> issues,
-        DateTime startedUtc, IReadOnlyCollection<string>? unreadablePrefixes = null, IReadOnlyCollection<string>? presentPaths = null)
+        DateTime startedUtc, IReadOnlyCollection<string>? unreadablePrefixes = null, IReadOnlyCollection<string>? presentPaths = null,
+        IReadOnlyCollection<string>? scope = null)
     {
+        Func<string, bool> inScope = scope is null ? _ => true : path => scope.Any(prefix => IsUnder(path, prefix));
         var now = Utc(DateTime.UtcNow);
         var scanId = NewId();
         using var connection = database.Open();
@@ -337,11 +343,11 @@ public sealed class CatalogStore(CatalogDatabase database)
             }
         }
 
-        RemoveAbsorbedWorks(connection, transaction, rootId, scanId);
+        RemoveAbsorbedWorks(connection, transaction, rootId, scanId, inScope);
         if (presentPaths is { Count: > 0 })
             RemoveUnseenPresentWorks(connection, transaction, rootId, scanId, presentPaths);
-        var missing = MarkUnseenMissing(connection, transaction, "works", rootId, scanId, now, unreadablePrefixes);
-        MarkUnseenMissing(connection, transaction, "assets", rootId, scanId, now, unreadablePrefixes);
+        var missing = MarkUnseenMissing(connection, transaction, "works", rootId, scanId, now, unreadablePrefixes, inScope);
+        MarkUnseenMissing(connection, transaction, "assets", rootId, scanId, now, unreadablePrefixes, inScope);
 
         using (var issue = Command(connection, transaction,
             "INSERT INTO scan_issues (scan_id, path, code, message) VALUES ($scan, $path, $code, $message);"))
@@ -362,12 +368,18 @@ public sealed class CatalogStore(CatalogDatabase database)
         var total = Convert.ToInt32(ScalarWith(connection, transaction,
             "SELECT COUNT(*) FROM works WHERE root_id = $root;", ("$root", rootId)));
 
-        using (var finish = Command(connection, transaction, """
+        // フォルダーだけの走査では、今回の作品だけ更新日を直し、ルートの最後の走査日時は変えない
+        using (var finish = Command(connection, transaction, scope is null ? """
             UPDATE works SET modified_at =
                 (SELECT MAX(a.modified_at) FROM work_assets wa JOIN assets a ON a.id = wa.asset_id WHERE wa.work_id = works.id)
                 WHERE root_id = $root;
             UPDATE scan_runs SET finished_at = $now, state = 'completed', works_found = $works, issues = $issues WHERE id = $id;
             UPDATE library_roots SET last_scan_at = $now WHERE id = $root;
+            """ : """
+            UPDATE works SET modified_at =
+                (SELECT MAX(a.modified_at) FROM work_assets wa JOIN assets a ON a.id = wa.asset_id WHERE wa.work_id = works.id)
+                WHERE root_id = $root AND last_scan_id = $id;
+            UPDATE scan_runs SET finished_at = $now, state = 'completed', works_found = $works, issues = $issues WHERE id = $id;
             """))
         {
             finish.Parameters.AddWithValue("$now", now);
@@ -390,7 +402,8 @@ public sealed class CatalogStore(CatalogDatabase database)
     /// 数万件のルートでは走査の保存が何十分も終わらず、その間ほかの保存（AI のタグなど）も待たされていた。
     /// 判定は同じまま、ルートの作品を 1 回読んでメモリの表で調べる（作品数 × フォルダーの深さ）。
     /// </summary>
-    private static List<string> FindAbsorbedWorks(SqliteConnection connection, SqliteTransaction transaction, string rootId, string scanId)
+    private static List<string> FindAbsorbedWorks(SqliteConnection connection, SqliteTransaction transaction, string rootId, string scanId,
+        Func<string, bool> inScope)
     {
         var stale =new List<(string Id, string Key, string Unit)>();
         var currentKeys = new HashSet<string>(StringComparer.Ordinal);
@@ -405,7 +418,8 @@ public sealed class CatalogStore(CatalogDatabase database)
                 var (id, key, unit) = (reader.GetString(0), reader.GetString(1), reader.GetString(2));
                 if (reader.IsDBNull(3) || reader.GetString(3) != scanId)
                 {
-                    stale.Add((id, key, unit));
+                    if (inScope(key))
+                        stale.Add((id, key, unit));
                     continue;
                 }
                 currentKeys.Add(key);
@@ -502,7 +516,8 @@ public sealed class CatalogStore(CatalogDatabase database)
         }
     }
 
-    private static void RemoveAbsorbedWorks(SqliteConnection connection, SqliteTransaction transaction, string rootId, string scanId)
+    private static void RemoveAbsorbedWorks(SqliteConnection connection, SqliteTransaction transaction, string rootId, string scanId,
+        Func<string, bool> inScope)
     {
         using var delete = Command(connection, transaction, """
             DELETE FROM works
@@ -514,7 +529,7 @@ public sealed class CatalogStore(CatalogDatabase database)
               AND NOT EXISTS (SELECT 1 FROM work_facts WHERE work_id = works.id AND pattern = 'manual');
             """);
         var pId = delete.Parameters.Add("$id", SqliteType.Text);
-        var absorbed = FindAbsorbedWorks(connection, transaction, rootId, scanId);
+        var absorbed = FindAbsorbedWorks(connection, transaction, rootId, scanId, inScope);
         CarryOverToSuccessors(connection, transaction, absorbed, scanId);
         foreach (var id in absorbed)
         {
@@ -563,7 +578,7 @@ public sealed class CatalogStore(CatalogDatabase database)
     }
 
     private static int MarkUnseenMissing(SqliteConnection connection, SqliteTransaction transaction, string table, string rootId,
-        string scanId, string now, IReadOnlyCollection<string>? unreadablePrefixes)
+        string scanId, string now, IReadOnlyCollection<string>? unreadablePrefixes, Func<string, bool> inScope)
     {
         var pathColumn = table == "works" ? "source_path" : "relative_path";
         var unseen = new List<(string Id, string Path)>();
@@ -589,7 +604,7 @@ public sealed class CatalogStore(CatalogDatabase database)
         var count = 0;
         foreach (var (id, path) in unseen)
         {
-            if (unreadablePrefixes is not null && unreadablePrefixes.Any(prefix => IsUnder(path, prefix)))
+            if (!inScope(path) || (unreadablePrefixes is not null && unreadablePrefixes.Any(prefix => IsUnder(path, prefix))))
                 continue;
             pId.Value = id;
             update.ExecuteNonQuery();
