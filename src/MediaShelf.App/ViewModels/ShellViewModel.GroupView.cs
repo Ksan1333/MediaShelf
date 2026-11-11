@@ -284,22 +284,22 @@ public sealed partial class ShellViewModel
     private List<GalleryItem> BuildMediaCards()
     {
         var cards = new List<GalleryItem>();
-        void Add(string id, string label, List<WorkRow> rows)
+        void Add(string id, string label, List<WorkRow> rows, NavItem? nav = null)
         {
             if (rows.Count > 0)
-                cards.Add(new GroupCard(label, rows.Count, rows.Sum(r => r.Work.SizeBytes), null, rows[0]) { MediaId = id, Covers = [.. rows.Take(4)] });
+                cards.Add(new GroupCard(label, rows.Count, rows.Sum(r => r.Work.SizeBytes), null, rows[0]) { MediaId = id, Covers = [.. rows.Take(4)], MediaNav = nav });
         }
         if (UsesInboxMediaCards)
         {
             var classify = InboxMediaClassifier();
             foreach (var nav in InboxMediaNavs)
-                Add(nav.Media!.Id, nav.Label, Works.Where(r => classify(r.Work, nav.Media!.Id)).ToList());
+                Add(nav.Media!.Id, nav.Label, Works.Where(r => classify(r.Work, nav.Media!.Id)).ToList(), nav);
             Add(OtherMediaId, OtherMediaLabel, Works.Where(r => classify(r.Work, OtherMediaId)).ToList());
             return cards;
         }
         var navs = ShownMediaNavs.ToList();
         foreach (var nav in navs)
-            Add(nav.Media!.Id, nav.Label, Works.Where(r => nav.Filter!(r.Work)).ToList());
+            Add(nav.Media!.Id, nav.Label, Works.Where(r => nav.Filter!(r.Work)).ToList(), nav);
         Add(OtherMediaId, OtherMediaLabel, Works.Where(r => !navs.Any(n => n.Filter!(r.Work))).ToList());
         return cards;
     }

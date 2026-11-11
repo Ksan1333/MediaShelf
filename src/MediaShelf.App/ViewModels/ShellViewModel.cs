@@ -414,7 +414,8 @@ public sealed partial class ShellViewModel : ObservableObject
             RecentDestinations: [.. _recentDestinations],
             DuplicateFolders: _duplicateFolders.Count > 0 ? [.. _duplicateFolders] : null,
             TileColors: _tileColors.Count > 0 ? new Dictionary<string, string>(_tileColors) : null,
-            TitleRulesVersion: _titleRulesVersion));
+            TitleRulesVersion: _titleRulesVersion,
+            CardSizes: _cardSizes.Count > 0 ? new Dictionary<string, CardSize>(_cardSizes) : null));
     }
 
     // ---- 並べ替え（§5.3） ----
@@ -946,6 +947,7 @@ public sealed partial class ShellViewModel : ObservableObject
     {
         UpdateDestinationScope(); // v1.15.0: 新着の整理のメディアのカードに入ったら、入れる先をそのメディアだけに
         OnPropertyChanged(nameof(IsInGroup));
+        RaiseRescanScope(); // メディア別のカードに入った・出た
         OnPropertyChanged(nameof(ShowGroupBar));
         OnPropertyChanged(nameof(OpenGroupLabel));
         OnPropertyChanged(nameof(GroupCrumbText));
@@ -1207,6 +1209,7 @@ public sealed partial class ShellViewModel : ObservableObject
         }
         Breadcrumbs = crumbs;
         OnPropertyChanged(nameof(CurrentLocation));
+        RaiseRescanScope(); // フォルダーの画面は開いているフォルダーを走査し直す
         OnPropertyChanged(nameof(CanGoBack));
         OnPropertyChanged(nameof(CanGoForward));
         OnPropertyChanged(nameof(CanGoUp));

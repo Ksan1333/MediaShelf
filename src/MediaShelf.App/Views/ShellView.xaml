@@ -772,6 +772,11 @@
                             <!-- v0.72.0: 2 件以上のグループは、最初の 4 件を 2×2 に並べる（中身で見分けられるように）。v1.4.2: 軽い部品にした（CoverMosaic.cs） -->
                             <views:CoverMosaic x:Name="Mosaic" Visibility="Collapsed" Margin="6" Covers="{Binding Covers}"
                                                RevealOnHover="{Binding Data.RevealOnHover, Source={StaticResource Shell}}" />
+                            <!-- メディア別・新着の整理のメディアのカード: 設定で選んだ色の地にメディアのアイコン（2026-11-11 ユーザー希望「メディア別は設定でやった色で付けてほしい」） -->
+                            <Border x:Name="MediaTile" CornerRadius="12" Visibility="Collapsed"
+                                    Background="{Binding MediaNav, Converter={x:Static views:NavTiles.Brush}}">
+                                <TextBlock Style="{StaticResource NavTileGlyph}" FontSize="44" Text="{Binding MediaGlyph}" />
+                            </Border>
                             <Border x:Name="Frame" CornerRadius="12" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" IsHitTestVisible="False" />
                             <!-- フォルダーの印と件数（右下） -->
                             <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="6" Style="{StaticResource ThumbBadge}">
@@ -806,6 +811,12 @@
                     </DataTrigger>
                     <DataTrigger Binding="{Binding IsMosaic}" Value="True">
                         <Setter TargetName="Mosaic" Property="Visibility" Value="Visible" />
+                        <Setter TargetName="Photo" Property="Visibility" Value="Collapsed" />
+                        <Setter TargetName="Glyph" Property="Visibility" Value="Collapsed" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding IsMediaCard}" Value="True">
+                        <Setter TargetName="MediaTile" Property="Visibility" Value="Visible" />
+                        <Setter TargetName="Mosaic" Property="Visibility" Value="Collapsed" />
                         <Setter TargetName="Photo" Property="Visibility" Value="Collapsed" />
                         <Setter TargetName="Glyph" Property="Visibility" Value="Collapsed" />
                     </DataTrigger>
@@ -875,6 +886,27 @@
             </DataTemplate>
 
             <!-- 一覧の右クリックメニュー（エクスプローラーの「表示」「グループで表示」に相当） -->
+            <!-- 作者別・タグ別のカードの並ぶところの右クリック（2026-11-11 ユーザー希望「作者別もタグ別も右クリックメニュー出してほしい」）。大きさはこの画面だけに覚える -->
+            <ContextMenu x:Key="CardsMenu" Style="{StaticResource DarkContextMenu}">
+                <MenuItem Header="表示">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xF0E2;" />
+                    </MenuItem.Icon>
+                    <MenuItem Header="大アイコン" Command="{Binding SetCardSizeCommand}" CommandParameter="{x:Static svc:CardSize.Large}"
+                              IsChecked="{Binding CardSize, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:CardSize.Large}}" />
+                    <MenuItem Header="中アイコン" Command="{Binding SetCardSizeCommand}" CommandParameter="{x:Static svc:CardSize.Medium}"
+                              IsChecked="{Binding CardSize, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:CardSize.Medium}}" />
+                    <MenuItem Header="小アイコン" Command="{Binding SetCardSizeCommand}" CommandParameter="{x:Static svc:CardSize.Small}"
+                              IsChecked="{Binding CardSize, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:CardSize.Small}}" />
+                </MenuItem>
+                <Separator Visibility="{Binding ShowRescanMedia, Converter={StaticResource BoolToVisibility}}" />
+                <MenuItem Header="再走査" Command="{Binding RescanMediaCommand}" ToolTip="{Binding RescanMediaToolTip}"
+                          Visibility="{Binding ShowRescanMedia, Converter={StaticResource BoolToVisibility}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE72C;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+            </ContextMenu>
             <ContextMenu x:Key="GalleryMenu" Style="{StaticResource DarkContextMenu}">
                 <!-- v0.64.0 このメディアだけの表示。v0.65.0: メディアを開いているときは、変えるとそのメディアに覚える -->
                 <MenuItem Header="{Binding MediaViewNote}" IsEnabled="False"
@@ -939,7 +971,8 @@
                 </MenuItem>
                 <Separator />
                 <!-- v0.72.0: 見出しの「再走査」「フォルダーを追加」のボタンはなくした（2026-11-05 ユーザー希望）。走査し直すのはここと設定の「すべて再走査」。フォルダーは設定のメディアの歯車から足す -->
-                <MenuItem Header="再走査" Command="{Binding ScanAllCommand}">
+                <!-- 2026-11-11 ユーザー希望「現在開いている画面に表示されてるメディアを対象に」: 今の画面の範囲だけ走査し直す -->
+                <MenuItem Header="再走査" Command="{Binding RescanMediaCommand}" ToolTip="{Binding RescanMediaToolTip}">
                     <MenuItem.Icon>
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE72C;" />
                     </MenuItem.Icon>
@@ -2306,7 +2339,7 @@
             </Grid>
 
             <!-- タグの管理画面（§5.3）: 名前の変更・統合（別名）・削除・そのタグの作品を見る -->
-            <DockPanel Margin="32,0,32,16" Visibility="{Binding IsTagsPage, Converter={StaticResource BoolToVisibility}}">
+            <DockPanel Margin="32,0,32,16" Visibility="{Binding IsTagsPage, Converter={StaticResource BoolToVisibility}}" Background="Transparent" ContextMenu="{StaticResource CardsMenu}">
                 <StackPanel DockPanel.Dock="Top">
                     <TextBlock FontSize="12" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" MaxWidth="860" HorizontalAlignment="Left"
                                Text="作品に付けたタグの一覧です。表記の違うタグは「統合」で 1 つにまとめられ、まとめた名前は別名として残ります（あとでその名前で付けても統合先のタグになります）。タグを付けるには、作品を右クリック →「タグを編集…」。複数の作品を Ctrl / Shift＋クリックで選ぶと、まとめて付け外しできます。" />
@@ -2427,13 +2460,21 @@
 
             <!-- v1.15.0 作者の画面（2026-11-11 ユーザー希望「作者ごとにメディアを横断して確認できる機能」）: 「作者^名前」のフォルダーを名前ごとにつないだカード。
                  ダブルクリックで作者の画面（メディアのフォルダーのカード → 作品） -->
-            <DockPanel Margin="32,0,32,16" Visibility="{Binding IsAuthorsPage, Converter={StaticResource BoolToVisibility}}">
+            <DockPanel Margin="32,0,32,16" Visibility="{Binding IsAuthorsPage, Converter={StaticResource BoolToVisibility}}" Background="Transparent" ContextMenu="{StaticResource CardsMenu}">
                 <StackPanel DockPanel.Dock="Top">
                     <TextBlock FontSize="13" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" MaxWidth="860" HorizontalAlignment="Left"
                                Text="メディアのフォルダーの中に「作者^名前」のフォルダーを作ると、同じ名前のフォルダーを 1 人の作者としてまとめます（例: マンガの「作者^〇〇」とファンサイトの「作者^〇〇」）。カードをダブルクリックすると、その作者のメディアごとのフォルダーが並びます。" />
                     <StackPanel Orientation="Horizontal" Margin="0,12,0,12">
                         <TextBox Width="320" Style="{StaticResource SearchBox}" Tag="作者の名前で検索" Text="{Binding AuthorSearchText, UpdateSourceTrigger=PropertyChanged, Delay=150}" />
                         <TextBlock Margin="14,0,0,0" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" Text="{Binding AuthorCountText}" />
+                        <Button Style="{StaticResource GhostButton}" Margin="14,0,0,0" Command="{Binding RescanMediaCommand}"
+                                ToolTip="{Binding RescanMediaToolTip}" AutomationProperties.Name="作者のフォルダーを再走査"
+                                Visibility="{Binding ShowRescanMedia, Converter={StaticResource BoolToVisibility}}">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE72C;" VerticalAlignment="Center" />
+                                <TextBlock Margin="8,0,0,0" Text="再走査" />
+                            </StackPanel>
+                        </Button>
                     </StackPanel>
                 </StackPanel>
                 <Grid>
@@ -2473,6 +2514,17 @@
                                             <ContextMenu>
                                                 <MenuItem Header="作品を見る" FontWeight="SemiBold" CommandParameter="{Binding}"
                                                           Command="{Binding PlacementTarget.Tag.OpenAuthorCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                                <MenuItem Header="新しいタブで開く" CommandParameter="{Binding}"
+                                                          Command="{Binding PlacementTarget.Tag.OpenAuthorInNewTabCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                                <MenuItem Header="フォルダーを開く（エクスプローラー）" CommandParameter="{Binding}"
+                                                          Command="{Binding PlacementTarget.Tag.RevealAuthorCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                                <Separator />
+                                                <MenuItem Header="この作者を再走査" CommandParameter="{Binding}"
+                                                          Command="{Binding PlacementTarget.Tag.RescanAuthorCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                                                    <MenuItem.Icon>
+                                                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE72C;" />
+                                                    </MenuItem.Icon>
+                                                </MenuItem>
                                             </ContextMenu>
                                         </Border.ContextMenu>
                                         <StackPanel>
@@ -2954,7 +3006,22 @@
                 <StackPanel Margin="32,0,16,24">
                     <DockPanel Margin="0,0,0,8">
                     <!-- v1.1.0 から「すべてバックアップ」（2026-11-11 ガイドを削除）。v1.12.0: バックアップと重複の画面はホームの中のタブ -->
-                    <StackPanel DockPanel.Dock="Right" VerticalAlignment="Top" Margin="0,0,16,12">
+                    <StackPanel DockPanel.Dock="Right" VerticalAlignment="Top" Margin="0,0,16,12" Orientation="Horizontal">
+                    <!-- 2026-11-11 ユーザー希望「ホームでもすべて再捜査できるように」 -->
+                    <Button Padding="12,8" MinWidth="170" Margin="0,0,12,0" Background="{StaticResource SurfaceBrush}"
+                            Style="{StaticResource GhostButton}" HorizontalContentAlignment="Left" VerticalAlignment="Top"
+                            Command="{Binding RescanMediaCommand}" ToolTip="登録したフォルダーをすべて走査し直す"
+                            IsEnabled="{Binding ShowRescanMedia}">
+                        <StackPanel Orientation="Horizontal">
+                            <Border Style="{StaticResource NavTile}" Width="34" Height="34" CornerRadius="10" Background="{Binding Converter={x:Static views:NavTiles.Brush}, ConverterParameter=フォルダー, Source={x:Null}}">
+                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE72C;" FontSize="18" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <StackPanel Margin="12,0,0,0">
+                                <TextBlock Text="すべて再走査" FontSize="14" FontWeight="SemiBold" />
+                                <TextBlock Text="登録したフォルダーを読み直します" FontSize="12" Foreground="{StaticResource MutedBrush}" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Button>
                     <!-- v1.1.0（2026-11-06 ユーザー希望「一括バックアップを押しやすい場所に」）: 完全バックアップをすべて行う（確認の画面で中身を見てから） -->
                     <Button x:Name="HomeBackup" Padding="12,8" MinWidth="170" Background="{StaticResource SurfaceBrush}"
                             Style="{StaticResource GhostButton}" HorizontalContentAlignment="Left"

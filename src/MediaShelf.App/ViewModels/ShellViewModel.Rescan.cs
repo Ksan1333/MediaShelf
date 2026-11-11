@@ -1,3 +1,5 @@
+using MediaShelf.Core.Catalog;
+using MediaShelf.App.Services;
 using CommunityToolkit.Mvvm.Input;
 
 namespace MediaShelf.App.ViewModels;
@@ -75,33 +77,95 @@ public sealed partial class ShellViewModel
             StatusText = $"フォルダーの形式の変更を反映するため、{string.Join("・", names)}を走査しました。" + StatusText;
     }
 
-    // ---- メディアごとの再走査（2026-11-11 ユーザー希望「メディアごとに再捜査できるようにボタンをつけてほしい」）----
+    // ---- 今の画面の再走査 ----
+    // 2026-11-11 ユーザー希望「メディアごとに再捜査できるようにボタンをつけてほしい」「走査するときはそのメディアだけを対象にして。全部走査しないで」。
+    // 同日「現在開いている画面に表示されてるメディアを対象にするように」: ホーム・メディア別の一番上はすべて、メディア（メディア別のカードの中も）はその対象フォルダー、
+    // 作者別は作者のフォルダー（作者の画面ならその作者だけ）、フォルダーの画面は開いているフォルダー、タグから出した一覧は並んでいる作品のフォルダー。
 
-    /// <summary>今見ているメディアの対象フォルダーがある登録フォルダー（ルート）。</summary>
-    private HashSet<string> CurrentMediaRoots() =>
-        CurrentMedia is { } media ? media.Folders.Select(f => f.RootId).Where(id => _roots.Any(r => r.Root.Id == id)).ToHashSet(StringComparer.Ordinal) : [];
+    /// <summary>今の画面で走査し直す範囲（名前と、ルートの Id → 読むフォルダー。フォルダーが null ならルート全体）。走査できない画面なら null。</summary>
+    private (string Name, Dictionary<string, IReadOnlyList<string>?> Roots)? RescanScope()
+    {
+        var known = _roots.Where(r => r.State == RootState.Online).Select(r => r.Root.Id).ToHashSet(StringComparer.Ordinal);
+        Dictionary<string, IReadOnlyList<string>?> All() => known.ToDictionary(id => id, _ => (IReadOnlyList<string>?)null, StringComparer.Ordinal);
+        (string, Dictionary<string, IReadOnlyList<string>?>)? Folders(string name, IEnumerable<(string RootId, string Path)> folders)
+        {
+            var map = folders.Where(f => known.Contains(f.RootId))
+                .GroupBy(f => f.RootId, StringComparer.Ordinal)
+                .ToDictionary(g => g.Key, g => (IReadOnlyList<string>?)[.. g.Select(f => f.Path).Distinct(StringComparer.OrdinalIgnoreCase)], StringComparer.Ordinal);
+            return map.Count == 0 ? null : (name, map);
+        }
+        (string, Dictionary<string, IReadOnlyList<string>?>)? Media(MediaShelf.Core.Model.MediaDefinition media) =>
+            Folders($"「{media.Name}」", media.Folders.Select(f => (f.RootId, f.RelativePath)));
 
-    /// <summary>再走査のボタンを出すか（メディアを見ていて、対象フォルダーがあり、走査中でない）。</summary>
-    public bool ShowRescanMedia => IsGalleryPage && !IsInboxPage && !IsScanning && CurrentMediaRoots().Count > 0;
+        if (known.Count == 0 || IsInboxPage)
+            return null;
+        if (IsHomePage)
+            return ("すべて", All());
+        if (IsAuthorsPage)
+            return Folders("すべての作者", AuthorFolderList(null));
+        if (IsAuthorView)
+            return Folders($"作者「{AuthorViewName}」", AuthorFolderList(AuthorFolders.Key(AuthorViewName)));
+        if (!IsGalleryPage)
+            return null;
+        if (IsTagJump)
+            return Folders("並んでいる作品", _filtered.Select(r => (r.Work.RootId, ParentFolder(r.Work.SourcePath))));
+        if (CurrentMedia is { } media)
+            return Media(media);
+        if (IsFolderMode)
+        {
+            if (_location.RootId is not { } rootId)
+                return ("すべて", All());
+            var leaf = System.IO.Path.GetFileName(_location.Path);
+            var title = leaf.Length > 0 ? leaf : _roots.FirstOrDefault(r => r.Root.Id == rootId)?.Root.DisplayName ?? "";
+            return Folders($"「{title}」", [(rootId, _location.Path)]);
+        }
+        if (SelectedNav is { Label: MediaHubLabel })
+        {
+            if (_openMedia is { } id && id != OtherMediaId && ShownMediaNavs.FirstOrDefault(n => n.Media!.Id == id)?.Media is { } open)
+                return Media(open);
+            return ("すべて", All());
+        }
+        return null;
+    }
 
-    public string RescanMediaToolTip => CurrentMedia is { } media
-        ? $"「{media.Name}」のフォルダーだけを走査し直す（{string.Join("・", media.Folders.Select(f => _roots.FirstOrDefault(r => r.Root.Id == f.RootId) is { } root ? f.RelativePath.Length == 0 ? root.Root.DisplayName : root.Root.DisplayName + "\\" + f.RelativePath : null).OfType<string>())}）"
+    private static string ParentFolder(string sourcePath)
+    {
+        var slash = sourcePath.TrimEnd('\\').LastIndexOf('\\');
+        return slash < 0 ? "" : sourcePath[..slash];
+    }
+
+    /// <summary>作者のフォルダー（key が null ならすべての作者）。</summary>
+    private IEnumerable<(string RootId, string Path)> AuthorFolderList(string? key) =>
+        _allWorks.Select(w => (w.RootId, Folder: AuthorFolders.Find(w.SourcePath)))
+            .Where(x => x.Folder is not null && (key is null || x.Folder.Key == key))
+            .Select(x => (x.RootId, x.Folder!.Path))
+            .Distinct();
+
+    /// <summary>再走査のボタンを出すか（走査できる画面で、走査中でない）。</summary>
+    public bool ShowRescanMedia => !IsScanning && RescanScope() is not null;
+
+    public string RescanMediaToolTip => RescanScope() is { } scope
+        ? scope.Roots.Values.All(v => v is null) ? (scope.Name == "すべて" ? "すべての登録フォルダーを走査し直す" : $"{scope.Name}の登録フォルダーを走査し直す")
+        : $"{scope.Name}のフォルダーだけを走査し直す（{string.Join("・", scope.Roots.SelectMany(r => r.Value!.Take(5).Select(p => Describe(r.Key, p))).Take(5))}{(scope.Roots.Values.Sum(v => v?.Count ?? 0) > 5 ? " ほか" : "")}）"
         : "";
 
-    /// <summary>
-    /// 今見ているメディアのフォルダーだけを走査し直す（2026-11-11 ユーザー指示「走査するときはそのメディアだけを対象にして。全部走査しないで」）。
-    /// 登録フォルダーのほかの場所は読まない。
-    /// </summary>
+    private string Describe(string rootId, string path) =>
+        _roots.FirstOrDefault(r => r.Root.Id == rootId) is { } root ? path.Length == 0 ? root.Root.DisplayName : root.Root.DisplayName + "\\" + path : path;
+
+    /// <summary>今の画面に出ているものだけを走査し直す（範囲は <see cref="RescanScope"/>）。登録フォルダーのほかの場所は読まない。</summary>
     [RelayCommand]
     private async Task RescanMediaAsync()
     {
-        var roots = CurrentMediaRoots();
-        if (IsScanning || roots.Count == 0 || CurrentMedia is not { } media)
+        if (IsScanning || RescanScope() is not { } scope)
             return;
-        _scanOnly = roots;
-        _scanFolders = media.Folders.Where(f => roots.Contains(f.RootId))
-            .GroupBy(f => f.RootId)
-            .ToDictionary(g => g.Key, g => (IReadOnlyList<string>)[.. g.Select(f => f.RelativePath)]);
+        _scanOnly = [.. scope.Roots.Keys];
+        _scanFolders = scope.Roots.Where(r => r.Value is not null).ToDictionary(r => r.Key, r => r.Value!, StringComparer.Ordinal);
         await ScanAllCommand.ExecuteAsync(null);
+    }
+
+    private void RaiseRescanScope()
+    {
+        OnPropertyChanged(nameof(ShowRescanMedia));
+        OnPropertyChanged(nameof(RescanMediaToolTip));
     }
 }

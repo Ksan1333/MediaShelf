@@ -28,8 +28,7 @@ public sealed partial class ShellViewModel
         OnPropertyChanged(nameof(IsPostView));
         OnPropertyChanged(nameof(ShowCardList));
         OnPropertyChanged(nameof(ShowDetailList));
-        OnPropertyChanged(nameof(ShowRescanMedia));
-        OnPropertyChanged(nameof(RescanMediaToolTip));
+        RaiseRescanScope();
     }
 
     private Task _postFilesLoad = Task.CompletedTask;

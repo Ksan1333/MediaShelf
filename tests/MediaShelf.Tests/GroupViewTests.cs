@@ -405,6 +405,49 @@ public sealed class GroupViewTests : IDisposable
         Assert.All(shell.Items, i => Assert.IsType<WorkRow>(i)); // 入ると、そのメディアの作品（まとめない設定のまま）
     }
 
+    /// <summary>2026-11-11 ユーザー希望「現在開いている画面に表示されてるメディアを対象に」: 再走査の範囲は今の画面で決まる。</summary>
+    [Fact]
+    public void Rescan_FollowsTheScreen()
+    {
+        var demo = DemoLibrary.Create(_temp.Combine("E"));
+        DemoLibrary.AddAuthorFolders(demo); // 架空作家G・H の「作者^名前」のフォルダー
+        _library.AddRoot(demo);
+        _library.ScanRoot(_library.GetRoots().Single());
+        var shell = new ShellViewModel(_library, new NullOpener(), new Dialogs());
+        shell.Reload();
+        Assert.True(shell.ShowRescanMedia);
+        Assert.StartsWith("すべての登録フォルダー", shell.RescanMediaToolTip); // メディア別の一番上
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsHome);
+        Assert.StartsWith("すべての登録フォルダー", shell.RescanMediaToolTip);
+        shell.OpenAuthorByName("架空作家G");
+        Assert.StartsWith("作者「架空作家G」のフォルダーだけ", shell.RescanMediaToolTip);
+        Assert.Contains("作者^架空作家G", shell.RescanMediaToolTip);
+        Assert.DoesNotContain("架空作家H", shell.RescanMediaToolTip);
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsAuthors);
+        Assert.StartsWith("すべての作者のフォルダーだけ", shell.RescanMediaToolTip);
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsTags);
+        Assert.False(shell.ShowRescanMedia); // タグの一覧は作品のフォルダーと結びつかない
+    }
+
+    /// <summary>2026-11-11 ユーザー希望「サイズは各画面で別々にしてほしい」。</summary>
+    [Fact]
+    public void CardSize_IsRememberedPerScreen()
+    {
+        Demo();
+        var shell = new ShellViewModel(_library, new NullOpener(), new Dialogs());
+        shell.Reload();
+        var first = shell.CardSize;
+        Assert.NotEqual(CardSize.Small, first);
+        shell.SetCardSizeCommand.Execute(CardSize.Small);
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsAuthors);
+        Assert.Equal(first, shell.CardSize); // まだ変えていない画面は前の既定のまま
+        shell.SetCardSizeCommand.Execute(CardSize.Large);
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == ShellViewModel.MediaHubLabel);
+        Assert.Equal(CardSize.Small, shell.CardSize);
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsAuthors);
+        Assert.Equal(CardSize.Large, shell.CardSize);
+    }
+
     [Fact]
     public void MediaCardMenu_ChangesEveryWorkInThatMedia() => UiThread.Run(async () =>
     {

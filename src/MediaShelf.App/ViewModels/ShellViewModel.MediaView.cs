@@ -7,10 +7,24 @@ namespace MediaShelf.App.ViewModels;
 // - v0.65.0（2026-11-04 ユーザー決定）: 選ぶのをやめ、メディアを開いて右クリックで表示を変えたら、そのメディアにだけ自動で覚える。
 //   まだ変えていないメディアは共通の表示で開く。メディア以外の項目（すべて・フォルダー・設定など）は共通の表示を使う
 // - v0.77.0（2026-11-06 ユーザー希望「表示サイズはすべてのギャラリーで共通にしてほしい」）: カードの大きさだけは、どこで変えてもすべての一覧で共通
+// - 2026-11-11 ユーザー希望「サイズは各画面で別々にしてほしい」: カードの大きさは画面（メディア・メディア別・作者別・タグ別・フォルダーなど）ごとに覚える。
+//   まだ変えていない画面は、前に共通で選んでいた大きさで開く
 public sealed partial class ShellViewModel
 {
     /// <summary>共通の表示。</summary>
     private MediaViewSettings _commonView = new();
+
+    /// <summary>画面ごとのカードの大きさ（<see cref="SizeKey"/> → 大きさ）。</summary>
+    private readonly Dictionary<string, CardSize> _cardSizes = new(StringComparer.Ordinal);
+
+    /// <summary>カードの大きさを覚える画面の名前。メディアは Id、作者の画面はまとめて 1 つ、そのほかは左の一覧の名前。</summary>
+    private static string SizeKey(NavItem? item) => item switch
+    {
+        null => "",
+        { Media: { } media } => "media:" + media.Id,
+        { Host: AuthorsLabel } => "作者の画面",
+        _ => item.Label,
+    };
 
     /// <summary>メディアだけの表示（メディアの Id → 表示）。</summary>
     private readonly Dictionary<string, MediaViewSettings> _mediaViews = [];
@@ -25,7 +39,7 @@ public sealed partial class ShellViewModel
     public bool UsesMediaView => _viewMediaId is not null;
 
     /// <summary>右クリックの先頭に出す一文（メディアを開いているときだけ）。</summary>
-    public string MediaViewNote => SelectedNav?.Media is { } media ? $"並べ方は「{media.Name}」だけに覚えます（大きさは共通）" : "";
+    public string MediaViewNote => SelectedNav?.Media is { } media ? $"表示は「{media.Name}」だけに覚えます" : "";
 
     /// <summary>このメディアだけの表示（まだ変えていなければ null）。</summary>
     public MediaViewSettings? MediaViewOf(string mediaId) => _mediaViews.GetValueOrDefault(mediaId);
@@ -38,6 +52,9 @@ public sealed partial class ShellViewModel
         _mediaViews.Clear();
         foreach (var (id, mediaView) in view.MediaViews ?? [])
             _mediaViews[id] = mediaView;
+        _cardSizes.Clear();
+        foreach (var (key, size) in view.CardSizes ?? [])
+            _cardSizes[key] = size;
     }
 
     /// <summary>項目に合う表示にする（メディアなら覚えた表示、まだなければ共通の表示）。一覧は呼び出し側が作り直す。</summary>
@@ -53,7 +70,7 @@ public sealed partial class ShellViewModel
         _applyingView = true;
         try
         {
-            CardSize = _commonView.CardSize; // v0.77.0: 大きさはいつも共通
+            CardSize = _cardSizes.TryGetValue(SizeKey(item), out var size) ? size : _commonView.CardSize; // 大きさは画面ごと
             IsGridView = target.IsGridView;
             SortBy = target.SortBy;
             SortDescending = target.SortDescending;
@@ -73,10 +90,10 @@ public sealed partial class ShellViewModel
     {
         if (_applyingView)
             return;
-        _commonView = _commonView with { CardSize = CardSize }; // v0.77.0: 大きさはどこで変えても共通
+        _cardSizes[SizeKey(SelectedNav)] = CardSize; // 大きさは画面ごと（共通の表示の大きさは、まだ変えていない画面の既定として残す）
         if (_viewMediaId is { } id)
             _mediaViews[id] = CurrentView;
         else
-            _commonView = CurrentView;
+            _commonView = CurrentView with { CardSize = _commonView.CardSize };
     }
 }

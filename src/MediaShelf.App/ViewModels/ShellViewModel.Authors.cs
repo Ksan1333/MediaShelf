@@ -1,3 +1,5 @@
+using MediaShelf.Core.Platform;
+using MediaShelf.App.Services;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MediaShelf.Core.Catalog;
@@ -118,6 +120,47 @@ public sealed partial class ShellViewModel
         if (author is null)
             return;
         OpenAuthorView(author.Key, author.Name);
+    }
+
+    /// <summary>作者のカードの右クリック「新しいタブで開く」。</summary>
+    [RelayCommand]
+    private void OpenAuthorInNewTab(AuthorItem? author)
+    {
+        if (author is not null)
+            AddTab(new ScreenTab { NavLabel = AuthorFolders.Prefix + author.Name });
+    }
+
+    /// <summary>作者のカードの右クリック「フォルダーを開く」: その作者のフォルダー（メディアごと。多くても 5 つまで）をエクスプローラーで開く。</summary>
+    [RelayCommand]
+    private void RevealAuthor(AuthorItem? author)
+    {
+        if (author is null)
+            return;
+        var opened = 0;
+        foreach (var (rootId, path) in AuthorFolderList(author.Key).Take(5))
+        {
+            if (_roots.FirstOrDefault(r => r.Root.Id == rootId) is { State: RootState.Online, CurrentPath: { } rootPath }
+                && _opener.Open(System.IO.Path.Combine(rootPath, path)) == OpenResult.Opened)
+                opened++;
+        }
+        StatusText = opened > 0 ? $"「{author.Name}」のフォルダーを開きました" : $"「{author.Name}」のフォルダーを開けませんでした（ドライブが接続されていないかもしれません）";
+    }
+
+    /// <summary>作者のカードの右クリック「この作者を再走査」: その作者のフォルダーだけを走査し直す。</summary>
+    [RelayCommand]
+    private async Task RescanAuthorAsync(AuthorItem? author)
+    {
+        if (author is null || IsScanning)
+            return;
+        var online = _roots.Where(r => r.State == RootState.Online).Select(r => r.Root.Id).ToHashSet(StringComparer.Ordinal);
+        var folders = AuthorFolderList(author.Key).Where(f => online.Contains(f.RootId))
+            .GroupBy(f => f.RootId, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => (IReadOnlyList<string>)[.. g.Select(f => f.Path)], StringComparer.Ordinal);
+        if (folders.Count == 0)
+            return;
+        _scanOnly = [.. folders.Keys];
+        _scanFolders = folders;
+        await ScanAllCommand.ExecuteAsync(null);
     }
 
     private void OpenAuthorView(string key, string name)
