@@ -53,6 +53,12 @@ public sealed class MoveExecutor(OperationJournal journal, IMoveEnvironment? env
 
     private readonly IMoveEnvironment _environment = environment ?? FileSystemMoveEnvironment.Instance;
 
+    /// <summary>
+    /// コピーしながら求めた元の SHA-256（一時のコピーのパス → ハッシュ。v1.14.1）。照合で元を読み直さないため
+    /// （USB の HDD どうしの完全バックアップで、元を 2 回読むのがいちばん重かった）。CopyVerifyCommit のたびに作り直す。
+    /// </summary>
+    private readonly Dictionary<string, byte[]> _sourceHashes = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>テスト用: 1 ファイルをコピーし終えるたびに呼ぶ（一時のコピーのパス）。中断・照合の失敗を再現する。</summary>
     public Action<string>? AfterFileCopied { get; init; }
 
@@ -190,6 +196,7 @@ public sealed class MoveExecutor(OperationJournal journal, IMoveEnvironment? env
         journal.Append(new JournalEntry(id, DateTime.UtcNow, operation, "planned", moves));
         var partials = new List<string>();
         long copied = 0;
+        _sourceHashes.Clear();
         try
         {
             foreach (var move in moves)
@@ -202,6 +209,9 @@ public sealed class MoveExecutor(OperationJournal journal, IMoveEnvironment? env
                 else
                     CopyFile(move.From, partial, ref copied, progress, cancellationToken);
             }
+            // v1.14.1: ディスクへの書き込みの確定は 1 件ごとではなく、全部写してからまとめて行う（小さいファイルが多いと 1 件ごとの待ちが積み重なる）。
+            // 確定してから照合し、照合が済んでから先の名前にする（途中で止まっても一時の名前のまま）
+            FlushCopies(cancellationToken);
             foreach (var move in moves)
             {
                 if (Verify(move.From, move.To + PartialSuffix, cancellationToken) is { } mismatch)
@@ -262,27 +272,44 @@ public sealed class MoveExecutor(OperationJournal journal, IMoveEnvironment? env
 
     private void CopyFile(string from, string to, ref long copied, IProgress<long>? progress, CancellationToken cancellationToken)
     {
-        using (var input = new FileStream(from, FileMode.Open, FileAccess.Read, FileShare.Read, BufferSize, FileOptions.SequentialScan))
-        using (var output = new FileStream(to, FileMode.CreateNew, FileAccess.Write, FileShare.None, BufferSize))
+        using (var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256))
         {
-            var buffer = new byte[BufferSize];
-            int read;
-            while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
+            using (var input = new FileStream(from, FileMode.Open, FileAccess.Read, FileShare.Read, BufferSize, FileOptions.SequentialScan))
+            using (var output = new FileStream(to, FileMode.CreateNew, FileAccess.Write, FileShare.None, BufferSize))
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                output.Write(buffer, 0, read);
-                copied += read;
-                progress?.Report(copied);
+                var buffer = new byte[BufferSize];
+                int read;
+                while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    hash.AppendData(buffer, 0, read);
+                    output.Write(buffer, 0, read);
+                    copied += read;
+                    progress?.Report(copied);
+                }
             }
-            output.Flush(flushToDisk: true);
+            _sourceHashes[to] = hash.GetHashAndReset();
         }
         File.SetLastWriteTimeUtc(to, File.GetLastWriteTimeUtc(from));
         AfterFileCopied?.Invoke(to);
         cancellationToken.ThrowIfCancellationRequested();
     }
 
+    /// <summary>写したファイルをディスクへ確定させる（書き込みをしないで開くので、更新日時は変わらない）。消えていたものは照合で見つける。</summary>
+    private void FlushCopies(CancellationToken cancellationToken)
+    {
+        foreach (var path in _sourceHashes.Keys)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!File.Exists(path))
+                continue;
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.Read);
+            stream.Flush(flushToDisk: true);
+        }
+    }
+
     /// <summary>元とコピーのファイルの並び・サイズ・SHA-256 を比べる。違えば理由。</summary>
-    private static string? Verify(string from, string copy, CancellationToken cancellationToken)
+    private string? Verify(string from, string copy, CancellationToken cancellationToken)
     {
         if (File.Exists(from))
             return CompareFile(from, copy, cancellationToken);
@@ -300,14 +327,16 @@ public sealed class MoveExecutor(OperationJournal journal, IMoveEnvironment? env
         return null;
     }
 
-    private static string? CompareFile(string from, string copy, CancellationToken cancellationToken)
+    private string? CompareFile(string from, string copy, CancellationToken cancellationToken)
     {
         if (!File.Exists(copy))
             return $"「{Path.GetFileName(from)}」のコピーがありません";
         if (new FileInfo(from).Length != new FileInfo(copy).Length)
             return $"「{Path.GetFileName(from)}」のサイズが違います";
         cancellationToken.ThrowIfCancellationRequested();
-        return Hash(from).AsSpan().SequenceEqual(Hash(copy)) ? null : $"「{Path.GetFileName(from)}」の SHA-256 が違います";
+        // 元はコピーしながら求めたハッシュを使う（なければ読む）
+        var source = _sourceHashes.TryGetValue(copy, out var known) ? known : Hash(from);
+        return source.AsSpan().SequenceEqual(Hash(copy)) ? null : $"「{Path.GetFileName(from)}」の SHA-256 が違います";
     }
 
     public static byte[] Hash(string path)
