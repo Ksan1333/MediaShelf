@@ -191,9 +191,7 @@ public sealed partial class ShellViewModel : ObservableObject
             LoadTileColors(view); // v1.12.0: ライブラリのアイコンの色（設定ファイルのない画面＝テストでは、共通の色の表に触らない）
         var legacyLibraryItems = LoadMedia(view);
         var groupingDefaults = view.ViewDefaultsVersion < ViewSettings.FolderGroupingDefaultsVersion && ApplyFolderGroupingDefaults();
-        LoadSidebarItems(view);
         _autoTagsReady = true;
-        _keptNamingSettings = view; // v0.69.0: 一括命名はなくしたが、前に決めた名前の規則・翻訳の設定は消さずに書き戻す
         LoadAiTagSettings(view);
         _pendingRescans.UnionWith(view.PendingRescans ?? []);
         _titleRulesVersion = view.TitleRulesVersion;
@@ -391,7 +389,6 @@ public sealed partial class ShellViewModel : ObservableObject
     }
 
     /// <summary>v0.69.0: 一括命名をなくしたあとも、前の名前の規則・翻訳の設定を消さないために持っておく（使わない）。</summary>
-    private ViewSettings _keptNamingSettings = new();
 
     // v0.64.0: 一覧の表示は共通の表示（_commonView）を書き、メディアだけの表示は MediaViews に書く
     private void SaveSettings()
@@ -403,15 +400,12 @@ public sealed partial class ShellViewModel : ObservableObject
             _commonView.SortBy, _commonView.SortDescending,
             _readerOptions.Spread, _readerOptions.RightToLeft, _readerOptions.CoverAlone, _playerVolume,
             InboxPreview: IsInboxPreview, AllowPermanentDelete: AllowPermanentDelete,
-            NamingTemplates: _keptNamingSettings.NamingTemplates, ClickToPreview: ClickToPreview,
-            CustomNamingRules: _keptNamingSettings.CustomNamingRules,
-            TranslateTitles: false, TranslationDictionary: _keptNamingSettings.TranslationDictionary,
-            AiKind: _keptNamingSettings.AiKind, AiUrl: _keptNamingSettings.AiUrl, AiModel: _keptNamingSettings.AiModel, AutoNextWork: AutoNextWork,
+            ClickToPreview: ClickToPreview, AutoNextWork: AutoNextWork,
             ReaderSlideshowSeconds: _readerOptions.SlideshowSeconds, AutoTags: AutoTagging,
-            SidebarItems: _keptSidebarItems, LibraryItems: null,
+            LibraryItems: null,
             PendingRescans: _pendingRescans.Count > 0 ? [.. _pendingRescans] : null, GroupDisplay: _commonView.GroupDisplay,
             MediaViews: _mediaViews.Count > 0 ? new(_mediaViews) : null, ShowWorkInfo: ShowWorkInfoOnOpen,
-            Tabs: null, ActiveTab: 0, AiTagWhenRegistered: AiTagWhenRegistered, // 2026-11-10: タブは保存しない（起動はホーム 1 つ）
+            AiTagWhenRegistered: AiTagWhenRegistered, // 2026-11-10: タブは保存しない（起動はホーム 1 つ）
             RecentDestinations: [.. _recentDestinations],
             DuplicateFolders: _duplicateFolders.Count > 0 ? [.. _duplicateFolders] : null,
             TileColors: _tileColors.Count > 0 ? new Dictionary<string, string>(_tileColors) : null,

@@ -13,7 +13,6 @@ namespace MediaShelf.App.Diagnostics;
 /// [--multi（--demo の作品を 3 件選んだ状態。--dialog tags / delete と組み合わせると、まとめた編集・削除の画面）]
 /// [--favorites（お気に入りだけ表示）] [--tag タグ名（そのタグを含む作品に絞り込む）]
 /// [--open タイトルの一部（その作品をアプリ内のビューアで開いた画面）] [--open-next N（開いてから N 回ページを送る）] [--contents ファイル名の一部（--open の作品の中身の画面で、そのファイルを選ぶ）] [--play（--open の音声の作品をメニューの「続きから再生」で再生する）] [--preview（受信箱の「大きく表示」）] [--one-by-one（一括命名の「1 件ずつ確認」）]
-/// [--translate（--demo に架空の外国語の題を足し、翻訳辞書・覚えた AI の訳・一括命名の「訳す」を入れた状態。設定には書き間違いの警告の見本も出す）]
 /// [--settings-tab メディア|受信箱|表示|タグ|削除|その他（--page 設定 の節までスクロール。v0.65.0 はタブ、v1.0.2 から 1 ページ）]
 /// [--destination-search 言葉（--page 受信箱 の「入れる先を探す」に入れた状態。v0.81.0）]
 /// [--history（--demo の「夜明けの記録」の名前を一度変えて選んだ状態。名前の履歴は DB にだけ残る）]
@@ -57,7 +56,6 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
     /// <summary>--demo の「夜明けの記録」の名前を一度変え、その作品を選んだ状態にする（v0.25.0。名前の履歴の見本）。</summary>
     public bool History { get; init; }
 
-    public bool Translate { get; init; }
 
     /// <summary>--info: ビューア・動画の右に情報の欄を出す（v0.67.0）。</summary>
     public bool Info { get; init; }
@@ -90,7 +88,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
         string? output = null;
         int width = DefaultWidth, height = DefaultHeight;
         double scale = 1.0;
-        bool demo = false, list = false, desc = false, favorites = false, multi = false, play = false, preview = false, oneByOne = false, history = false, translate = false, info = false, tabs = false, inGroup = false;
+        bool demo = false, list = false, desc = false, favorites = false, multi = false, play = false, preview = false, oneByOne = false, history = false, info = false, tabs = false, inGroup = false;
         var sortBy = SortBy.Name;
         var cardSize = CardSize.Medium;
         var groupBy = GroupBy.None;
@@ -101,12 +99,11 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
         for (var i = 0; i < args.Count; i++)
         {
             var name = args[i];
-            if (name is "--demo" or "--list" or "--desc" or "--favorites" or "--multi" or "--play" or "--preview" or "--one-by-one" or "--history" or "--translate" or "--info" or "--tabs" or "--in-group")
+            if (name is "--demo" or "--list" or "--desc" or "--favorites" or "--multi" or "--play" or "--preview" or "--one-by-one" or "--history" or "--info" or "--tabs" or "--in-group")
             {
                 preview |= name == "--preview";
                 oneByOne |= name == "--one-by-one";
                 history |= name == "--history";
-                translate |= name == "--translate";
                 info |= name == "--info";
                 tabs |= name == "--tabs";
                 inGroup |= name == "--in-group";
@@ -152,7 +149,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
         }
 
         if (output is not null)
-            options = new SnapshotOptions(Path.GetFullPath(output), width, height, scale, demo) { CardSize = cardSize, GroupBy = groupBy, GroupDisplay = groupDisplay, List = list, Page = page, Folder = folder, Dialog = dialog, SortBy = sortBy, SortDescending = desc, FavoritesOnly = favorites, Tag = tag, Multi = multi, Open = open, OpenFile = openFile, OpenNext = openNext, Contents = contents, Play = play, Preview = preview, OneByOne = oneByOne, History = history, Translate = translate, Info = info, Tabs = tabs, InGroup = inGroup, Hover = hover, Extension = ext, SettingsTab = settingsTab, DestinationSearch = destinationSearch };
+            options = new SnapshotOptions(Path.GetFullPath(output), width, height, scale, demo) { CardSize = cardSize, GroupBy = groupBy, GroupDisplay = groupDisplay, List = list, Page = page, Folder = folder, Dialog = dialog, SortBy = sortBy, SortDescending = desc, FavoritesOnly = favorites, Tag = tag, Multi = multi, Open = open, OpenFile = openFile, OpenNext = openNext, Contents = contents, Play = play, Preview = preview, OneByOne = oneByOne, History = history, Info = info, Tabs = tabs, InGroup = inGroup, Hover = hover, Extension = ext, SettingsTab = settingsTab, DestinationSearch = destinationSearch };
         return true;
     }
 

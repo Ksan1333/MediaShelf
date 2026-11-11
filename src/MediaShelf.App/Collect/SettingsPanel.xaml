@@ -213,17 +213,6 @@
                     </StackPanel>
                 </DockPanel>
             </Border>
-            <!-- MediaShelf の中では、保存した作品はいつも MediaShelf で開くので、この設定は出さない（統合の段階3） -->
-            <Border Style="{StaticResource Card}" Visibility="Collapsed">
-                <DockPanel>
-                    <ui:ToggleSwitch x:Name="DoubleClickShelfToggle" DockPanel.Dock="Right" Checked="OnDoubleClickShelfChanged" Unchecked="OnDoubleClickShelfChanged"/>
-                    <StackPanel>
-                        <TextBlock Style="{StaticResource Label}" Text="ダブルクリックで MediaShelf を開く"/>
-                        <TextBlock Style="{StaticResource Note}" TextWrapping="Wrap" Margin="0,2,0,0"
-                                   Text="オンにすると、ダウンロード一覧と作者の作品欄で保存した作品をダブルクリックしたときに、MediaShelf で開きます。オフのときはエクスプローラーでファイルの場所を開きます。サムネイルのクリックは、どちらでも MediaShelf で開きます。"/>
-                    </StackPanel>
-                </DockPanel>
-            </Border>
 
             <TextBlock Style="{StaticResource Section}" Text="YouTube 再生リスト"/>
             <Border Style="{StaticResource Card}">
@@ -251,7 +240,7 @@
                 </StackPanel>
             </Border>
 
-            <TextBlock Style="{StaticResource Section}" Text="外部ツール（今後の自動保存で使用）"/>
+            <TextBlock Style="{StaticResource Section}" Text="外部ツール（YouTube・動画の保存で使用）"/>
             <Border Style="{StaticResource Card}">
                 <StackPanel>
                     <DockPanel Margin="0,0,0,12">

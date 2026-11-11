@@ -110,8 +110,6 @@ public static class SettingKeys
     public const string SaveFolder = "save_folder";
     /// <summary>true なら保存のたびに保存先を選ぶ。</summary>
     public const string AskSavePath = "ask_save_path";
-    /// <summary>true なら、保存した作品をダブルクリックしたときに MediaShelf で開く（既定はエクスプローラーで場所を開く）。</summary>
-    public const string DoubleClickMediaShelf = "double_click_mediashelf";
     /// <summary>提供元ごとの保存先（空なら共通の保存先）。</summary>
     public static string SaveFolderFor(string source) => "save_folder_" + source;
     public const string YtDlpPath = "ytdlp_path";

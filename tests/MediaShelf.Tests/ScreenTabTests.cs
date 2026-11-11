@@ -137,7 +137,8 @@ public sealed class ScreenTabTests : IDisposable
     public void Startup_OpensOnlyHome_AndTabsAreNotSaved()
     {
         var path = _temp.Combine("data", "settings.json");
-        new ViewSettingsStore(path).Save(new ViewSettings(Tabs: [new ScreenTabState("メディア別"), new ScreenTabState("重複")], ActiveTab: 1));
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, """{"Tabs":[{"Nav":"メディア別"},{"Nav":"重複"}],"ActiveTab":1}"""); // 前の版が書いたタブ
 
         var shell = Shell(new ViewSettingsStore(path));
         shell.ShowHome();
@@ -147,7 +148,7 @@ public sealed class ScreenTabTests : IDisposable
         shell.NewTabCommand.Execute(null);
         shell.SelectedNav = Nav(shell, "メディア別");
         Assert.Equal(2, shell.ScreenTabs.Count);
-        Assert.Null(new ViewSettingsStore(path).Load().Tabs); // 開いたタブは書かない（前回の分も消える）
+        Assert.DoesNotContain("Tabs", File.ReadAllText(path)); // 開いたタブは書かない（前回の分も消える）
 
         var next = Shell(new ViewSettingsStore(path));
         next.ShowHome();

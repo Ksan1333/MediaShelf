@@ -64,7 +64,6 @@ public partial class SettingsPanel : UserControl
         LoadCookies();
         JapaneseAudioToggle.IsChecked = store.GetSetting(SettingKeys.YouTubeJapaneseAudio) != "false";
         AskToggle.IsChecked = store.GetSetting(SettingKeys.AskSavePath) == "true";
-        DoubleClickShelfToggle.IsChecked = store.GetSetting(SettingKeys.DoubleClickMediaShelf) == "true";
         ArchiveBox.Text = store.GetSetting(SettingKeys.ArchivePath) ?? "";
         YtDlpBox.Text = store.GetSetting(SettingKeys.YtDlpPath) ?? "";
         FfmpegBox.Text = store.GetSetting(SettingKeys.FfmpegPath) ?? "";
@@ -149,14 +148,6 @@ public partial class SettingsPanel : UserControl
         store.SetSetting(SettingKeys.AskSavePath, AskToggle.IsChecked == true ? "true" : null);
         status(AskToggle.IsChecked == true ? "保存のたびに保存先を選ぶようにしました。" : "決めた保存先に自動で保存するようにしました。");
         Saved?.Invoke();
-    }
-
-    void OnDoubleClickShelfChanged(object sender, RoutedEventArgs e)
-    {
-        if (loading) return;
-        var on = DoubleClickShelfToggle.IsChecked == true;
-        store.SetSetting(SettingKeys.DoubleClickMediaShelf, on ? "true" : null);
-        status(on ? "保存した作品をダブルクリックしたら MediaShelf で開くようにしました。" : "保存した作品をダブルクリックしたらエクスプローラーで場所を開くようにしました。");
     }
 
     void OnOpenFolder(object sender, RoutedEventArgs e) => Open(Clean(FolderBox(TagOf(sender)).Text));

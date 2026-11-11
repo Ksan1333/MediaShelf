@@ -142,7 +142,11 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
     /// <summary>おまかせの見出しにするフォルダー（v1.4.2: 1 度だけ求める）。</summary>
     internal string GroupFolder => _groupFolder ??= AutoGrouping.GroupFolder(Work.SourcePath);
     public MediaKind Kind => Work.Kind;
-    public override string KindLabel => NamingTemplates.IsMusicTrack(Work) ? "音楽" : KindLabels.For(Work.Kind);
+    public override string KindLabel => IsMusicTrack(Work) ? "音楽" : KindLabels.For(Work.Kind);
+
+    /// <summary>音楽フォルダーの曲か（走査で「音楽フォルダーの曲」と判定したもの）。</summary>
+    public static bool IsMusicTrack(WorkSummary work) =>
+        work.Kind == MediaShelf.Core.Model.MediaKind.Audio && work.Reason == MediaShelf.Scanning.WorkDetector.MusicTrackReason;
 
     public string UnitLabel => Work.Unit switch { WorkUnit.Folder => "フォルダー", WorkUnit.Group => "ファイルの束", _ => "ファイル" };
     public string RootName { get; } = rootName;

@@ -26,8 +26,6 @@ public static class SnapshotScenario
             if (options.Demo)
             {
                 var root = DemoLibrary.Create(temp);
-                if (options.Translate)
-                    DemoLibrary.AddForeignTitles(root);
                 var added = library.AddRoot(root);
                 if (added.Error is not null)
                     throw new InvalidOperationException(added.Error);
@@ -176,9 +174,6 @@ public static class SnapshotScenario
                     if (library.ApplyName(dawn, library.GetRoots(), "星見サークル - 夜明けの記録") is { } historyError)
                         throw new InvalidOperationException(historyError);
                 }
-                // 翻訳の見本（v0.26.0）: AI で訳して覚えた訳を 1 件（本物の AI にはつながない）
-                if (options.Translate)
-                    library.SetTranslation("Silent Forest", "静かな森", "Ollama: 架空のモデル");
                 library.SetFavorite(library.ListWorks().Where(w => w.Title.Contains("夜明けの記録") || w.Title.Contains("架空の音声作品") || w.Title.Contains("旅行記")).ToList(), true);
                 // 自動のタグの見本（v0.40.0）: タグの管理画面だけ
                 if (options.Page == ShellViewModel.TagsLabel)

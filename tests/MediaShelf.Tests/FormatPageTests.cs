@@ -49,14 +49,14 @@ public sealed class FormatPageTests : IDisposable
         _library.ScanRoot(Assert.Single(_library.GetRoots()));
     }
 
-    /// <summary>v0.55.1（2026-11-04 ユーザー決定）: 設定の「サイドバーの項目」はやめた。新しい形式を作ってもサイドバーに足さず、前の版の項目は出さずに設定ファイルに残す。</summary>
+    /// <summary>v0.55.1（2026-11-04 ユーザー決定）: 設定の「サイドバーの項目」はやめた。新しい形式を作ってもサイドバーに足さない（前の版の項目は 2026-11-11 に設定ファイルからも消した）。</summary>
     [Fact]
-    public void NewFormat_IsNotAddedToTheSidebar_AndOldSidebarItemsAreKeptInTheSettings() => OnUiThread(async () =>
+    public void NewFormat_IsNotAddedToTheSidebar_AndOldSidebarItemsAreDropped() => OnUiThread(async () =>
     {
         Library();
         var settingsPath = _temp.Combine("data", "settings.json");
-        var old = new SidebarEntry("old", "ファン", FormatId: FolderFormats.FanPostsId);
-        new ViewSettingsStore(settingsPath).Save(new ViewSettings(SidebarItems: [old]));
+        Directory.CreateDirectory(Path.GetDirectoryName(settingsPath)!);
+        File.WriteAllText(settingsPath, """{"SidebarItems":[{"Id":"old","Label":"ファン","FormatId":"fan-posts"}],"TranslationDictionary":"a = b"}""");
         var dialogs = new FormatDialogs { Texts = new(["{タイトル}_{番号}", "架空の形式"]) };
         var shell = Shell(dialogs);
         shell.Reload();
@@ -68,7 +68,11 @@ public sealed class FormatPageTests : IDisposable
 
         dialogs.ConfirmResult = true;
         await shell.DeleteFolderFormatCommand.ExecuteAsync(shell.FolderFormatRows.Single(r => r.Name == "架空の形式"));
-        Assert.Equal(old, Assert.Single(new ViewSettingsStore(settingsPath).Load().SidebarItems!));
+        shell.IsInboxPreview = !shell.IsInboxPreview; // 設定を保存し直す
+        var saved = File.ReadAllText(settingsPath);
+        Assert.DoesNotContain("SidebarItems", saved);
+        Assert.DoesNotContain("TranslationDictionary", saved);
+        Assert.DoesNotContain("CommonView", saved);
     });
 
     /// <summary>アプリと同じく、画面のスレッド（await のあとも同じスレッドに戻る）で動かす。サイドバーの一覧はそのスレッドでしか変えられない。</summary>
