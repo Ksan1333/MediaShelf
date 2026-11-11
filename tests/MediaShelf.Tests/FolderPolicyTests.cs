@@ -55,6 +55,37 @@ public sealed class FolderPolicyTests : IDisposable
         Assert.Equal(FolderPolicy.Default, resolver.Resolve("other-root", @"@KX\a.zip"));
     }
 
+    /// <summary>v1.15.0（2026-11-11 ユーザー希望）: 登録したフォルダーのすぐ下の @tmp は、手で指定しなくても新着の整理。手での指定も使える。</summary>
+    [Fact]
+    public void TempFolder_DirectlyUnderRoot_IsInbox_UnlessSetByHand()
+    {
+        var resolver = new FolderPolicyResolver(
+        [
+            new FolderSetting("r", "", FolderHandling.Keep, null),
+            new FolderSetting("s", @"@tmp\残す", FolderHandling.Organize, null),
+            new FolderSetting("t", @"@tmp", FolderHandling.Keep, null),
+            new FolderSetting("u", @"新着", FolderHandling.Inbox, null),
+        ]);
+
+        Assert.Equal((FolderHandling.Inbox, "@TMP"), (resolver.Resolve("r", @"@TMP\a.mp4").Handling, resolver.Resolve("r", @"@TMP\a.mp4").HandlingFrom));
+        Assert.Equal(FolderHandling.Inbox, resolver.Resolve("x", @"@tmp\作品\01.jpg").Handling);
+        Assert.Equal(FolderHandling.Inbox, resolver.Resolve("x", @"@tmp").Handling);
+        Assert.Equal(FolderHandling.Organize, resolver.Resolve("s", @"@tmp\残す\a.mp4").Handling); // 中で手で付けた扱いが先
+        Assert.Equal(FolderHandling.Keep, resolver.Resolve("t", @"@tmp\a.mp4").Handling); // @tmp に手で付けた扱いが先
+        Assert.Equal(FolderHandling.Organize, resolver.Resolve("x", @"作品\@tmp\a.mp4").Handling); // すぐ下だけ
+        Assert.Equal(FolderHandling.Organize, resolver.Resolve("x", @"tmp\a.mp4").Handling);
+        Assert.Equal(FolderHandling.Inbox, resolver.Resolve("u", @"新着\a.mp4").Handling); // 手での指定もそのまま
+        // 走査した作品も新着の整理に出る
+        var rootPath = _library.GetRoots().Single().CurrentPath!;
+        Directory.CreateDirectory(Path.Combine(rootPath, "@tmp"));
+        File.WriteAllBytes(Path.Combine(rootPath, "@tmp", "架空の新着.mp4"), [1, 2, 3]);
+        _library.ScanRoot(_library.GetRoots().Single());
+        Assert.True(Work("架空の新着").IsInInbox);
+        var cache = new Dictionary<(string, string), FolderPolicy>();
+        Assert.Equal(FolderHandling.Inbox, resolver.Resolve("x", @"@tmp", cache).Handling);
+        Assert.Equal(FolderHandling.Inbox, resolver.Resolve("x", @"@tmp\a.mp4", cache).Handling);
+    }
+
     [Fact]
     public void NewRoot_IsOrganize_AndUnrated()
     {

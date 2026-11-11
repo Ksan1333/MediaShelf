@@ -96,6 +96,9 @@ public sealed class FolderPolicyResolver
                 if (handling is not null && age is not null && music is not null && format is not null && grouping is not null)
                     break;
             }
+            // v1.15.0: 登録したフォルダーのすぐ下の @tmp は、手で扱いを付けていなければ新着の整理（ルートの設定より近いので先に効く）
+            if (handling is null && key == TempFolderKey)
+                (handling, handlingFrom) = (FolderHandling.Inbox, relativePath.Replace('/', '\\').Trim('\\').Split('\\')[0]);
             if (key.Length == 0)
                 break;
             var slash = key.LastIndexOf('\\');
@@ -117,7 +120,7 @@ public sealed class FolderPolicyResolver
     public FolderPolicy Resolve(string rootId, string relativePath, Dictionary<(string RootId, string Folder), FolderPolicy> cache)
     {
         var key = Key(relativePath);
-        if (key.Length == 0 || _settings.ContainsKey((rootId, key)))
+        if (key.Length == 0 || key == TempFolderKey || _settings.ContainsKey((rootId, key)))
             return Resolve(rootId, key);
         var slash = key.LastIndexOf('\\');
         var parent = slash < 0 ? "" : key[..slash];
@@ -125,6 +128,14 @@ public sealed class FolderPolicyResolver
             cache[(rootId, parent)] = policy = Resolve(rootId, parent);
         return policy;
     }
+
+    /// <summary>
+    /// 一時フォルダーの名前（v1.15.0。2026-11-11 ユーザー希望「各登録フォルダの下にあるtmpフォルダを対象にして新着整理はここを参考にする」、名前は「@tmpにして」）。
+    /// 登録したフォルダーのすぐ下のこの名前のフォルダー（大文字小文字は問わない）は、自動で新着の整理になる。手での指定もそのまま使える（同日ユーザー決定「両方使う」）。
+    /// </summary>
+    public const string TempFolderName = "@tmp";
+
+    private static readonly string TempFolderKey = TempFolderName.ToUpperInvariant();
 
     /// <summary>照合用のキー（Windows のパスは大文字小文字を区別しない）。CatalogStore.PathKey と同じ規則。</summary>
     public static string Key(string relativePath) => relativePath.Replace('/', '\\').Trim('\\').ToUpperInvariant();
