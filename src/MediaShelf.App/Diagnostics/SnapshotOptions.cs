@@ -138,7 +138,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
                 "--contents" => (contents = value) is not null,
                 "--hover" => (hover = value).Length > 0,
                 "--ext" => (ext = value).Length > 0,
-                "--settings-tab" => ViewModels.ShellViewModel.SettingsSections.Contains(settingsTab = value),
+                "--settings-tab" => ViewModels.ShellViewModel.SettingsSections.Contains(settingsTab = value) || Collect.CollectView.TabNames.Contains(value),
                 "--destination-search" => (destinationSearch = value).Length > 0,
                 "--open-next" => int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out openNext) && openNext <= 1000,
                 "--sort" => Enum.TryParse(value, ignoreCase: true, out sortBy) && Enum.IsDefined(sortBy),

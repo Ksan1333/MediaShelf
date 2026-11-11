@@ -8,6 +8,15 @@ namespace MediaShelf.App.ViewModels;
 // （メディアの再走査と同じく、登録フォルダーのほかの場所は読まない）。保存が続くときは少し待ってまとめて読む。
 public sealed partial class ShellViewModel
 {
+    /// <summary>左の一覧の「集める」の見出し。</summary>
+    public const string CollectSection = "集める";
+
+    /// <summary>集めるの画面（サイト・ダウンロード）を開いている。</summary>
+    public bool IsCollectPage => SelectedNav?.IsCollect == true;
+
+    /// <summary>集めるの画面のどれを開いているか（「サイト」「ダウンロード」。ほかの画面なら null）。</summary>
+    public string? CollectPageName => IsCollectPage ? SelectedNav!.Label : null;
+
     /// <summary>まだライブラリに入れていない、保存したファイル・フォルダー。</summary>
     private readonly HashSet<string> _savedPending = new(StringComparer.OrdinalIgnoreCase);
 

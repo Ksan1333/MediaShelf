@@ -218,8 +218,13 @@ public static class SnapshotScenario
                 "tag-rename-error" => new SnapshotDialogs("原作:東方"), // ほかのタグと同じ名前（統合を案内する）
                 _ => null,
             };
+            // 集めるの見本（MediaPick の統合の段階3）: 「集める」は引き継ぎの案内、「サイト」「ダウンロード」は引き継いだあとの画面
+            // （サイトの中身はブラウザ（WebView2）が別の窓に描くので写らない）
+            var collect = options.Page is "集める" or "サイト" or "ダウンロード";
+            if (options.Page is "サイト" or "ダウンロード")
+                MediaShelf.Collecting.CollectImport.MarkOwned(new MediaShelf.Collecting.Store(Path.Combine(data, MediaShelf.Collecting.CollectImport.FileName)));
             var shell = new ShellViewModel(library, new ShellFileOpener(_ => null), dialogs ?? (IDialogService)new WpfDialogService(),
-                new ThumbnailService(Path.Combine(data, "thumbs"), shellThumbnails), players: new HeadlessPlayers());
+                new ThumbnailService(Path.Combine(data, "thumbs"), shellThumbnails), players: new HeadlessPlayers(), dataDirectory: collect ? data : null);
             shell.CardSize = options.CardSize;
             shell.GroupBy = options.GroupBy;
             shell.GroupDisplay = options.GroupDisplay;
@@ -243,7 +248,7 @@ public static class SnapshotScenario
                 if (MediaShelf.Core.Catalog.AuthorFolders.NameOf(page) is { } author)
                     shell.OpenAuthorByName(author); // v1.15.0: 「作者^名前」は作者の画面
                 else
-                    shell.SelectedNav = shell.NavItems.FirstOrDefault(n => n.Label == page)
+                    shell.SelectedNav = shell.NavItems.FirstOrDefault(n => n.Label == (page == "集める" ? "サイト" : page))
                         ?? throw new InvalidOperationException("サイドバーにない項目: " + page);
                 shell.LoadPatterns();
                 if (shell.IsFolderMode && options.Folder is { } folder && library.GetRoots().FirstOrDefault() is { } first)
@@ -418,7 +423,11 @@ public static class SnapshotScenario
                 SnapshotRenderer.RenderToPng(frame, options.Width, options.Height, options.Scale, options.OutputPath);
                 return;
             }
-            SnapshotRenderer.RenderToPng(new ShellView { DataContext = shell }, options.Width, options.Height, options.Scale, options.OutputPath);
+            var shellView = new ShellView { DataContext = shell };
+            // 集めるのタブ（--settings-tab に YouTube・保存先の設定 などを渡す）
+            if (collect && options.SettingsTab is { } collectTab && shellView.CollectHost.Content is MediaShelf.App.Collect.CollectView collectView)
+                collectView.SelectTab(collectTab);
+            SnapshotRenderer.RenderToPng(shellView, options.Width, options.Height, options.Scale, options.OutputPath);
             // 映像の部分は画面画像に写らない（mpv が別のウィンドウに描く）ので、mpv が書き出したコマを隣に保存する（§7.3）
             if (shell.Player is { IsVideo: true } video)
                 video.SaveFrame(Path.ChangeExtension(options.OutputPath, ".frame.png"));
@@ -426,6 +435,7 @@ public static class SnapshotScenario
         }
         finally
         {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); // 集めるの DB（collect.db）を閉じてから消す
             if (Directory.Exists(temp))
                 Directory.Delete(temp, recursive: true);
         }

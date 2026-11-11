@@ -1,0 +1,293 @@
+<UserControl x:Class="MediaShelf.App.Collect.SettingsPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="clr-namespace:MediaShelf.App.Collect.Ui">
+    <UserControl.Resources>
+        <Style x:Key="Card" TargetType="Border">
+            <Setter Property="Padding" Value="18,14"/>
+            <Setter Property="Margin" Value="0,0,0,10"/>
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}"/>
+        </Style>
+        <Style x:Key="Section" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="15"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Margin" Value="2,18,0,8"/>
+        </Style>
+        <Style x:Key="Label" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="14"/>
+        </Style>
+        <Style x:Key="Note" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Margin" Value="0,2,0,8"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}"/>
+        </Style>
+    </UserControl.Resources>
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="8,4,16,16" MaxWidth="980" HorizontalAlignment="Stretch">
+            <TextBlock Text="設定" FontSize="26" FontWeight="SemiBold"/>
+            <TextBlock Style="{StaticResource Note}" Text="変更はすぐに保存されます。"/>
+
+            <TextBlock Style="{StaticResource Section}" Text="保存先"/>
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource Label}" Text="共通の保存先"/>
+                    <TextBlock Style="{StaticResource Note}" TextWrapping="Wrap" Text="サイトごとの保存先を指定していないときに使います。Rule34Video・hitomi.la・Pawchive・X・pixiv の作品は、それぞれの保存先の中の「作者^作者名」のフォルダに保存します。登録していない作者の作品は、保存先の中の「@tmp」のフォルダに入れます（作者を登録すると、作者名のフォルダに移します）。"/>
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0">
+                            <ui:Button Content="選ぶ" Icon="{ui:SymbolIcon Folder24}" Tag="common" Click="OnPickFolder"/>
+                            <ui:Button Appearance="Transparent" Icon="{ui:SymbolIcon FolderOpen24}" ToolTip="開く" Tag="common" Click="OnOpenFolder" Margin="4,0,0,0"/>
+                        </StackPanel>
+                        <ui:TextBox x:Name="CommonFolderBox" PlaceholderText="未設定" LostFocus="OnFolderEdited" Tag="common"/>
+                    </DockPanel>
+                </StackPanel>
+            </Border>
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource Label}" Text="Rule34Video の保存先"/>
+                    <TextBlock Style="{StaticResource Note}" TextWrapping="Wrap" Text="空欄なら共通の保存先を使います。「作者^作者名\タイトル.mp4」に保存します（同じ名前のファイルがあれば「タイトル (2).mp4」）。登録していない作者の作品は「@tmp\作品ページの作者名」、作者が分からない作品は「@tmp\rule34video」に入れます。サイト画面右上のボタンからも変更できます。"/>
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0">
+                            <ui:Button Content="選ぶ" Icon="{ui:SymbolIcon Folder24}" Tag="rule34video" Click="OnPickFolder"/>
+                            <ui:Button Appearance="Transparent" Icon="{ui:SymbolIcon Dismiss24}" ToolTip="共通の保存先に戻す" Tag="rule34video" Click="OnClearFolder" Margin="4,0,0,0"/>
+                        </StackPanel>
+                        <ui:TextBox x:Name="Rule34FolderBox" PlaceholderText="共通の保存先" LostFocus="OnFolderEdited" Tag="rule34video"/>
+                    </DockPanel>
+                </StackPanel>
+            </Border>
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource Label}" Text="hitomi.la の保存先"/>
+                    <TextBlock Style="{StaticResource Note}" TextWrapping="Wrap" Text="空欄なら共通の保存先を使います。「作者^作者名\タイトル.zip」に保存します（同じ名前のファイルがあれば「タイトル (2).zip」）。登録していない作者の作品は「@tmp\作家名（なければサークル名）」、作者が分からない作品は「@tmp\hitomi.la」に入れます。"/>
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0">
+                            <ui:Button Content="選ぶ" Icon="{ui:SymbolIcon Folder24}" Tag="hitomi" Click="OnPickFolder"/>
+                            <ui:Button Appearance="Transparent" Icon="{ui:SymbolIcon Dismiss24}" ToolTip="共通の保存先に戻す" Tag="hitomi" Click="OnClearFolder" Margin="4,0,0,0"/>
+                        </StackPanel>
+                        <ui:TextBox x:Name="HitomiFolderBox" PlaceholderText="共通の保存先" LostFocus="OnFolderEdited" Tag="hitomi"/>
+                    </DockPanel>
+                </StackPanel>
+            </Border>
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource Label}" Text="Pawchive の保存先"/>
+                    <TextBlock Style="{StaticResource Note}" TextWrapping="Wrap" Text="空欄なら共通の保存先を使います。「作者^作者名\yyyymmdd-タイトル_番号.拡張子」に保存します（同じ名前のファイルがあれば「yyyymmdd-タイトル (2)_番号.拡張子」）。登録していない作者の作品は「@tmp\投稿者名」（分からなければ「@tmp\投稿者ID」）に入れます。"/>
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0">
+                            <ui:Button Content="選ぶ" Icon="{ui:SymbolIcon Folder24}" Tag="pawchive" Click="OnPickFolder"/>
+                            <ui:Button Appearance="Transparent" Icon="{ui:SymbolIcon Dismiss24}" ToolTip="共通の保存先に戻す" Tag="pawchive" Click="OnClearFolder" Margin="4,0,0,0"/>
+                        </StackPanel>
+                        <ui:TextBox x:Name="PawchiveFolderBox" PlaceholderText="共通の保存先" LostFocus="OnFolderEdited" Tag="pawchive"/>
+                    </DockPanel>
+                </StackPanel>
+            </Border>
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource Label}" Text="X の保存先"/>
+                    <TextBlock Style="{StaticResource Note}" TextWrapping="Wrap" Text="空欄なら共通の保存先を使います。「作者^作者名\yyyymmdd-投稿ID_番号.mp4」に保存します（動画が1本なら番号なし）。登録していない作者の作品は「@tmp\X の表示名」に入れます。ログインは X タブの中で行ってください。"/>
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0">
+                            <ui:Button Content="選ぶ" Icon="{ui:SymbolIcon Folder24}" Tag="x" Click="OnPickFolder"/>
+                            <ui:Button Appearance="Transparent" Icon="{ui:SymbolIcon Dismiss24}" ToolTip="共通の保存先に戻す" Tag="x" Click="OnClearFolder" Margin="4,0,0,0"/>
+                        </StackPanel>
+                        <ui:TextBox x:Name="XFolderBox" PlaceholderText="共通の保存先" LostFocus="OnFolderEdited" Tag="x"/>
+                    </DockPanel>
+                </StackPanel>
+            </Border>
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource Label}" Text="pixiv の保存先"/>
+                    <TextBlock Style="{StaticResource Note}" TextWrapping="Wrap" Text="空欄なら共通の保存先を使います。「作者^作者名\yyyymmdd-タイトル_p番号.拡張子」に保存します（登録していない作者の作品は「@tmp\pixiv の作者名」。1枚だけなら番号なし。同じ名前のファイルがあれば「yyyymmdd-タイトル (2)_p0.jpg」のようにします。うごイラは GIF にします。ffmpeg が必要です）。R-18 などログインが必要な作品は、pixiv タブの中でログインしてください。"/>
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0">
+                            <ui:Button Content="選ぶ" Icon="{ui:SymbolIcon Folder24}" Tag="pixiv" Click="OnPickFolder"/>
+                            <ui:Button Appearance="Transparent" Icon="{ui:SymbolIcon Dismiss24}" ToolTip="共通の保存先に戻す" Tag="pixiv" Click="OnClearFolder" Margin="4,0,0,0"/>
+                        </StackPanel>
+                        <ui:TextBox x:Name="PixivFolderBox" PlaceholderText="共通の保存先" LostFocus="OnFolderEdited" Tag="pixiv"/>
+                    </DockPanel>
+                </StackPanel>
+            </Border>
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource Label}" Text="DLsite の保存先"/>
+                    <TextBlock Style="{StaticResource Note}" TextWrapping="Wrap" Text="購入済みの作品を、種類ごとの保存先の「作者^作者名\作品名\」に保存します（作者名はサークルを登録した作者の名前か、サークル名。zip は展開します）。翻訳版の作品は、日本語版を保存します。声優も記録するので、DLsite の声優の検索ページ（作品ページの声優のリンク）を作者のアカウントに登録すると、その声優の作品が作者の画面に出ます。ログインは DLsite タブの中で行ってください。"/>
+                    <TextBlock Style="{StaticResource Note}" Text="音声・その他（空欄なら共通の保存先）" Margin="0,4,0,4"/>
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0">
+                            <ui:Button Content="選ぶ" Icon="{ui:SymbolIcon Folder24}" Tag="dlsite" Click="OnPickFolder"/>
+                            <ui:Button Appearance="Transparent" Icon="{ui:SymbolIcon Dismiss24}" ToolTip="共通の保存先に戻す" Tag="dlsite" Click="OnClearFolder" Margin="4,0,0,0"/>
+                        </StackPanel>
+                        <ui:TextBox x:Name="DlsiteFolderBox" PlaceholderText="共通の保存先" LostFocus="OnFolderEdited" Tag="dlsite"/>
+                    </DockPanel>
+                    <TextBlock Style="{StaticResource Note}" Text="マンガ・CG（空欄なら音声と同じ保存先）" Margin="0,10,0,4"/>
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0">
+                            <ui:Button Content="選ぶ" Icon="{ui:SymbolIcon Folder24}" Tag="dlsite_manga" Click="OnPickFolder"/>
+                            <ui:Button Appearance="Transparent" Icon="{ui:SymbolIcon Dismiss24}" ToolTip="音声と同じ保存先に戻す" Tag="dlsite_manga" Click="OnClearFolder" Margin="4,0,0,0"/>
+                        </StackPanel>
+                        <ui:TextBox x:Name="DlsiteMangaFolderBox" PlaceholderText="音声と同じ保存先" LostFocus="OnFolderEdited" Tag="dlsite_manga"/>
+                    </DockPanel>
+                    <TextBlock Style="{StaticResource Note}" Text="動画（空欄なら音声と同じ保存先）" Margin="0,10,0,4"/>
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0">
+                            <ui:Button Content="選ぶ" Icon="{ui:SymbolIcon Folder24}" Tag="dlsite_video" Click="OnPickFolder"/>
+                            <ui:Button Appearance="Transparent" Icon="{ui:SymbolIcon Dismiss24}" ToolTip="音声と同じ保存先に戻す" Tag="dlsite_video" Click="OnClearFolder" Margin="4,0,0,0"/>
+                        </StackPanel>
+                        <ui:TextBox x:Name="DlsiteVideoFolderBox" PlaceholderText="音声と同じ保存先" LostFocus="OnFolderEdited" Tag="dlsite_video"/>
+                    </DockPanel>
+                </StackPanel>
+            </Border>
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource Label}" Text="ASMR Online の保存先"/>
+                    <TextBlock Style="{StaticResource Note}" TextWrapping="Wrap" Text="作品のファイルを、サイトのフォルダの構成のまま「作者^作者名\作品名\」に保存します（DLsite と同じ。作者名はサークルを登録した作者の名前か、サークル名）。外国語版の作品は日本語版を保存します（ASMR Online に日本語版がなければ、日本語版を DLsite の保存待ちに入れます）。DLsite で保存した作品は保存しません。空欄なら DLsite の音声の保存先を使います。"/>
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0">
+                            <ui:Button Content="選ぶ" Icon="{ui:SymbolIcon Folder24}" Tag="asmrone" Click="OnPickFolder"/>
+                            <ui:Button Appearance="Transparent" Icon="{ui:SymbolIcon Dismiss24}" ToolTip="DLsite の音声と同じ保存先に戻す" Tag="asmrone" Click="OnClearFolder" Margin="4,0,0,0"/>
+                        </StackPanel>
+                        <ui:TextBox x:Name="AsmrOneFolderBox" PlaceholderText="DLsite の音声と同じ保存先" LostFocus="OnFolderEdited" Tag="asmrone"/>
+                    </DockPanel>
+                </StackPanel>
+            </Border>
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource Label}" Text="YouTube の保存先"/>
+                    <TextBlock Style="{StaticResource Note}" Text="この中に再生リスト名のフォルダを作って保存します。空欄なら共通の保存先を使います。"/>
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0">
+                            <ui:Button Content="選ぶ" Icon="{ui:SymbolIcon Folder24}" Tag="youtube" Click="OnPickFolder"/>
+                            <ui:Button Appearance="Transparent" Icon="{ui:SymbolIcon Dismiss24}" ToolTip="共通の保存先に戻す" Tag="youtube" Click="OnClearFolder" Margin="4,0,0,0"/>
+                        </StackPanel>
+                        <ui:TextBox x:Name="YouTubeFolderBox" PlaceholderText="共通の保存先" LostFocus="OnFolderEdited" Tag="youtube"/>
+                    </DockPanel>
+                    <TextBlock Style="{StaticResource Label}" Text="YouTube のファイル名" Margin="0,14,0,0"/>
+                    <TextBlock Style="{StaticResource Note}" Text="yt-dlp の出力テンプレートから選べます。直接入力して自分で書くこともできます（例：%(title)s [%(id)s].%(ext)s）。"/>
+                    <ComboBox x:Name="TemplateBox" IsEditable="True" IsTextSearchEnabled="False" TextBoxBase.TextChanged="OnTemplateTextChanged"
+                              TextSearch.TextPath="Template">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel>
+                                    <TextBlock Text="{Binding Label}"/>
+                                    <TextBlock Text="{Binding Template}" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <TextBlock x:Name="TemplateNote" Style="{StaticResource Note}" Margin="0,6,0,0"/>
+                    <TextBlock Style="{StaticResource Label}" Text="同じ名前のファイルがあるとき（YouTube）" Margin="0,14,0,0"/>
+                    <TextBlock Style="{StaticResource Note}" Text="保存先の再生リストのフォルダに、同じ名前のファイルが既にある場合の動きです。"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                        <RadioButton x:Name="ExistingSkip" GroupName="Existing" Content="ダウンロードしない（標準）" Checked="OnExistingChanged" Margin="0,0,24,0"/>
+                        <RadioButton x:Name="ExistingNumber" GroupName="Existing" Content="番号を付けて保存する（例：タイトル (2).mp4）" Checked="OnExistingChanged"/>
+                    </StackPanel>
+                    <TextBlock Style="{StaticResource Label}" Text="YouTube のログイン（cookie）" Margin="0,14,0,0"/>
+                    <TextBlock Style="{StaticResource Note}" TextWrapping="Wrap"
+                               Text="年齢制限・メンバー限定の動画を保存するときに使います。YouTube にログインしたブラウザの cookie を yt-dlp に渡します（年齢確認済みのアカウントが必要です）。Chrome・Edge は起動中や暗号化のため読めないことが多いので、Firefox か cookies.txt（拡張機能などで Netscape 形式で書き出したもの）がおすすめです。"/>
+                    <ComboBox x:Name="CookieBox" DisplayMemberPath="Label" SelectionChanged="OnCookieChanged" Margin="0,4,0,0"/>
+                    <DockPanel x:Name="CookieFilePanel" Margin="0,8,0,0">
+                        <ui:Button DockPanel.Dock="Right" Content="選ぶ" Icon="{ui:SymbolIcon Document24}" Margin="8,0,0,0" Click="OnPickCookies"/>
+                        <ui:TextBox x:Name="CookieFileBox" PlaceholderText="cookies.txt の場所" LostFocus="OnCookieFileEdited"/>
+                    </DockPanel>
+                    <TextBlock x:Name="CookieNote" Style="{StaticResource Note}" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                    <DockPanel Margin="0,14,0,0">
+                        <ui:ToggleSwitch x:Name="JapaneseAudioToggle" DockPanel.Dock="Right" Checked="OnJapaneseAudioChanged" Unchecked="OnJapaneseAudioChanged"/>
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Label}" Text="日本語吹き替え版も保存する（YouTube）"/>
+                            <TextBlock Style="{StaticResource Note}" TextWrapping="Wrap" Margin="0,2,0,0"
+                                       Text="日本語の吹き替え音声がある動画は、元の音声の版と日本語版の2本を保存します。ファイル名の末尾に音声の言語を付けます（例：タイトル_en.mp4・タイトル_jp.mp4）。吹き替えがない動画は1本だけで、末尾は元の音声の言語になります。"/>
+                        </StackPanel>
+                    </DockPanel>
+                </StackPanel>
+            </Border>
+            <Border Style="{StaticResource Card}">
+                <DockPanel>
+                    <ui:ToggleSwitch x:Name="AskToggle" DockPanel.Dock="Right" Checked="OnAskChanged" Unchecked="OnAskChanged"/>
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource Label}" Text="保存のたびに保存先を選ぶ"/>
+                        <TextBlock Style="{StaticResource Note}" Margin="0,2,0,0" Text="オンにすると、ダウンロードが始まるたびに保存場所とファイル名を確認します。"/>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+            <!-- MediaShelf の中では、保存した作品はいつも MediaShelf で開くので、この設定は出さない（統合の段階3） -->
+            <Border Style="{StaticResource Card}" Visibility="Collapsed">
+                <DockPanel>
+                    <ui:ToggleSwitch x:Name="DoubleClickShelfToggle" DockPanel.Dock="Right" Checked="OnDoubleClickShelfChanged" Unchecked="OnDoubleClickShelfChanged"/>
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource Label}" Text="ダブルクリックで MediaShelf を開く"/>
+                        <TextBlock Style="{StaticResource Note}" TextWrapping="Wrap" Margin="0,2,0,0"
+                                   Text="オンにすると、ダウンロード一覧と作者の作品欄で保存した作品をダブルクリックしたときに、MediaShelf で開きます。オフのときはエクスプローラーでファイルの場所を開きます。サムネイルのクリックは、どちらでも MediaShelf で開きます。"/>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <TextBlock Style="{StaticResource Section}" Text="YouTube 再生リスト"/>
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource Label}" Text="既存の archive.txt"/>
+                    <TextBlock Style="{StaticResource Note}" Text="yt-dlp の保存履歴です。ここに記録済みの動画は保存済みとして扱います。読み取るだけで、書き換えません。"/>
+                    <DockPanel>
+                        <ui:Button DockPanel.Dock="Right" Content="選ぶ" Icon="{ui:SymbolIcon Document24}" Margin="8,0,0,0" Click="OnPickArchive"/>
+                        <ui:TextBox x:Name="ArchiveBox" PlaceholderText="未設定" LostFocus="OnFileEdited"/>
+                    </DockPanel>
+                </StackPanel>
+            </Border>
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource Label}" Text="YouTube Data API キー"/>
+                    <TextBlock Style="{StaticResource Note}" Text="Windows 資格情報マネージャーに保存します（データベースには書きません）。"/>
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0">
+                            <ui:Button Content="保存" Appearance="Primary" Click="OnSaveKey"/>
+                            <ui:Button Content="削除" Click="OnDeleteKey" Margin="6,0,0,0"/>
+                        </StackPanel>
+                        <ui:PasswordBox x:Name="KeyBox" PlaceholderText="AIza…"/>
+                    </DockPanel>
+                    <TextBlock x:Name="KeyState" Style="{StaticResource Note}" Margin="0,6,0,0"/>
+                </StackPanel>
+            </Border>
+
+            <TextBlock Style="{StaticResource Section}" Text="外部ツール（今後の自動保存で使用）"/>
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <DockPanel Margin="0,0,0,12">
+                        <ui:Button x:Name="InstallToolsButton" DockPanel.Dock="Right" Content="自動で入手・更新" Appearance="Primary"
+                                   Icon="{ui:SymbolIcon ArrowDownload24}" Click="OnInstallTools"/>
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Label}" Text="yt-dlp と ffmpeg を自動で入手"/>
+                            <TextBlock x:Name="InstallNote" Style="{StaticResource Note}" TextWrapping="Wrap"
+                                       Text="公式の配布元（GitHub）から最新版を取得し、ハッシュを照合してデータフォルダの tools に置きます（約200MB）。"/>
+                        </StackPanel>
+                    </DockPanel>
+                    <TextBlock Style="{StaticResource Label}" Text="yt-dlp.exe"/>
+                    <TextBlock Style="{StaticResource Note}" Text="自分で用意したものを使う場合は、ここで指定します。"/>
+                    <DockPanel>
+                        <ui:Button DockPanel.Dock="Right" Content="選ぶ" Icon="{ui:SymbolIcon Document24}" Margin="8,0,0,0" Click="OnPickYtDlp"/>
+                        <ui:TextBox x:Name="YtDlpBox" PlaceholderText="未設定" LostFocus="OnFileEdited"/>
+                    </DockPanel>
+                    <TextBlock Style="{StaticResource Label}" Text="ffmpeg.exe" Margin="0,14,0,0"/>
+                    <TextBlock Style="{StaticResource Note}" Text="映像と音声が別々の最高画質を結合するときと、サムネイルを動画ファイルに埋め込むときに使います。"/>
+                    <DockPanel>
+                        <ui:Button DockPanel.Dock="Right" Content="選ぶ" Icon="{ui:SymbolIcon Document24}" Margin="8,0,0,0" Click="OnPickFfmpeg"/>
+                        <ui:TextBox x:Name="FfmpegBox" PlaceholderText="未設定" LostFocus="OnFileEdited"/>
+                    </DockPanel>
+                </StackPanel>
+            </Border>
+
+            <TextBlock Style="{StaticResource Section}" Text="データ"/>
+            <Border Style="{StaticResource Card}">
+                <DockPanel>
+                    <ui:Button DockPanel.Dock="Right" Content="データフォルダを開く" Icon="{ui:SymbolIcon FolderOpen24}" Click="OnOpenData"/>
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource Label}" Text="確認状態・保存記録・ブラウザのログイン情報"/>
+                        <TextBlock x:Name="DataPath" Style="{StaticResource Note}" Margin="0,2,0,0"/>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

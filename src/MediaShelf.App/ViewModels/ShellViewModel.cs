@@ -57,6 +57,9 @@ public sealed record NavItem(string Section, string Label, string Glyph, Func<Wo
     /// <summary>重複ファイルの画面（v1.12.0）。</summary>
     public bool IsDuplicates => Label == "重複";
 
+    /// <summary>集めるの画面（MediaPick の統合の段階3。2026-11-11）: サイトとダウンロード。</summary>
+    public bool IsCollect => Section == ShellViewModel.CollectSection;
+
 
 
     /// <summary>ホーム（v0.57.0）。</summary>
@@ -138,6 +141,9 @@ public sealed partial class ShellViewModel : ObservableObject
             new("ライブラリ", AuthorsLabel, "", null),
             // 2026-11-10 ユーザー指定「タグもツールに移してほしい」: ツールの先頭
             new("ライブラリ", TagsLabel, "", null),
+            // MediaPick の統合の段階3（2026-11-11）: 左の一覧に「集める」の欄（サイト、ダウンロード。移行計画の画面イメージ①）
+            new(CollectSection, "サイト", "", null),
+            new(CollectSection, "ダウンロード", "", null),
             // 2026-11-11 ユーザー指定: ツールは 新着の整理・バックアップ・重複（作者・タグはライブラリへ）
             new("ツール", "新着の整理", "", w => w.IsInInbox, TabLabel: "新しく入った作品"),
             new("", "要確認", "", w => w.NeedsReview || w.Kind == MediaKind.Mixed || !IsInAnyMedia(w), Host: "新着の整理"),
@@ -239,7 +245,7 @@ public sealed partial class ShellViewModel : ObservableObject
 
     public bool IsSettingsPage => SelectedNav?.IsSettings == true;
 
-    public bool IsPlaceholderPage => SelectedNav is { IsGallery: false, IsSettings: false, IsTags: false, IsAuthors: false, IsBackup: false, IsDuplicates: false, IsHome: false };
+    public bool IsPlaceholderPage => SelectedNav is { IsGallery: false, IsSettings: false, IsTags: false, IsAuthors: false, IsBackup: false, IsDuplicates: false, IsHome: false, IsCollect: false };
 
     public bool IsTagsPage => SelectedNav?.IsTags == true;
 
@@ -624,6 +630,8 @@ public sealed partial class ShellViewModel : ObservableObject
         OnPropertyChanged(nameof(ShowDetailPane));
         OnPropertyChanged(nameof(IsBackupPage));
         OnPropertyChanged(nameof(IsDuplicatesPage));
+        OnPropertyChanged(nameof(IsCollectPage));
+        OnPropertyChanged(nameof(CollectPageName));
         OnPropertyChanged(nameof(IsHomePage));
         OnPropertyChanged(nameof(IsHomeWelcome));
         OnPropertyChanged(nameof(ShowEmpty));

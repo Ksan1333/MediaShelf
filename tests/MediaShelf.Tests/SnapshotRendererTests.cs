@@ -87,6 +87,29 @@ public sealed class SnapshotRendererTests : IDisposable
         Assert.DoesNotContain(Enumerable.Range(0, 44).SelectMany(y => Enumerable.Range(520, 380).Select(x => threePixels[y * 1280 + x])), IsActiveTab);
     }
 
+    /// <summary>
+    /// MediaPick の統合の段階3: 集めるの画面。引き継ぐ前は案内と青いボタン、引き継いだあとはサイトのタブ（選んだものは青）が出る。
+    /// サイトの中身はブラウザ（WebView2）が別の窓に描くので写らない。
+    /// </summary>
+    [Fact]
+    public void Collect_ShowsWelcomeThenSiteTabs()
+    {
+        var welcome = Path.Combine(_tempDir, "collect-welcome.png");
+        var sites = Path.Combine(_tempDir, "collect-sites.png");
+        StaRunner.Run(() =>
+        {
+            SnapshotScenario.Run(new SnapshotOptions(welcome, 1280, 800, 1.0, Demo: true) { Page = "集める" });
+            SnapshotScenario.Run(new SnapshotOptions(sites, 1280, 800, 1.0, Demo: true) { Page = "サイト" });
+            return 0;
+        });
+        static bool IsAccent(uint p) => (p & 0xFFFFFF) == 0x0A84FF;
+        var first = StaRunner.Run(() => Pixels(welcome));
+        Assert.Contains(Enumerable.Range(300, 50).SelectMany(y => Enumerable.Range(264, 200).Select(x => first[y * 1280 + x])), IsAccent); // 「引き継いで始める」
+        var second = StaRunner.Run(() => Pixels(sites));
+        Assert.Contains(Enumerable.Range(110, 30).SelectMany(y => Enumerable.Range(248, 100).Select(x => second[y * 1280 + x])), IsAccent); // 選んだサイトのタブ
+        Assert.DoesNotContain(Enumerable.Range(300, 50).SelectMany(y => Enumerable.Range(264, 200).Select(x => second[y * 1280 + x])), IsAccent); // 案内はもう出ない
+    }
+
     /// <summary>v0.72.0: 見出しを詰め、検索と絞り込みを 1 行にしたので、カードが前より上（y=175 あたり）から始まる。「その他」のカードの場所で確かめる。</summary>
     [Fact]
     public void Cards_StartRightBelowTheFilterRow()

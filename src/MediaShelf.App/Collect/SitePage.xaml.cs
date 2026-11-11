@@ -1,0 +1,664 @@
+using MediaShelf.Collecting;
+using System.Diagnostics;
+using System.IO;
+using System.Reflection;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using MediaShelf.App.Collect.Downloads;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.Wpf;
+using Microsoft.Win32;
+using MediaShelf.App.Collect.Ui;
+using MessageBox = System.Windows.MessageBox;
+using MessageBoxButton = System.Windows.MessageBoxButton;
+using MessageBoxImage = System.Windows.MessageBoxImage;
+
+namespace MediaShelf.App.Collect;
+
+/// <summary>公式サイトを表示し、一覧・作品ページに保存ボタンと確認状態を重ねる画面。</summary>
+public partial class SitePage : UserControl
+{
+    static readonly string OverlayScript = LoadOverlay();
+
+    readonly Store store;
+    readonly DownloadService downloads;
+    readonly string source;
+    readonly string home;
+    readonly Action<string> status;
+    readonly WebView2 view = new();
+    readonly ReviewPanel review;
+
+    /// <summary>サイトのアイコン（PNG）が分かったとき。</summary>
+    public event Action<byte[]>? FaviconLoaded;
+
+    /// <summary>このページで保存先を変えたとき。</summary>
+    public event Action? FolderChanged;
+
+    /// <summary>「作者に登録」を押したとき（開いているページの URL とタイトル）。</summary>
+    public event Action<string, string?>? RegisterCreatorRequested;
+
+    /// <summary>作者の画面などから開いたときの戻り先。</summary>
+    readonly ReturnPoint returnPoint;
+
+    public SitePage(Store store, DownloadService downloads, string source, string home, Action<string> status)
+    {
+        InitializeComponent();
+        returnPoint = new ReturnPoint(() => view.CoreWebView2);
+        returnPoint.Changed += UpdateReturn;
+        // ほかの画面に切り替えたら、戻り先は忘れる
+        IsVisibleChanged += (_, e) => { if (e.NewValue is false) returnPoint.Clear(); };
+        this.store = store;
+        this.downloads = downloads;
+        this.source = source;
+        this.home = home;
+        this.status = status;
+        review = new ReviewPanel(store, source, status, url => { ShowSite(); Navigate(url); }) { Visibility = Visibility.Collapsed };
+        ContentHost.Children.Add(view);
+        ContentHost.Children.Add(review);
+        downloads.Changed += (src, id) => { if (src == source && id.Length > 0) PushStates([id]); };
+        downloads.ProgressChanged += (src, id) => { if (src == source && id.Length > 0 && IsVisible) PushStates([id]); };
+        ShowSite();
+        RefreshFolder();
+    }
+
+    public string Source => source;
+
+    public async Task InitializeAsync(CoreWebView2Environment env)
+    {
+        await view.EnsureCoreWebView2Async(env);
+        var core = view.CoreWebView2;
+        core.Settings.IsStatusBarEnabled = false;
+        var config = JsonSerializer.Serialize(new
+        {
+            source, host = HostPattern(source), pattern = ItemPattern(source),
+            dlLabel = source == Sources.Rule34Video ? "最高画質で保存" : "保存",
+            // X は動画がリンクの中にないので、動画付きの投稿（article）ごとにボタンを付ける
+            // DLsite Play（play.dlsite.com）は作品のリンクがないことがあるので、サムネイルの画像の作品番号でも探す
+            mode = source == Sources.X ? "x" : source == Sources.Dlsite ? "dlsite" : "links",
+            // ユーザーのページ（作者・モデル）。そのリンクの横に「全部保存」を出す
+            userPattern = BulkCollect.UserPattern(source),
+        });
+        await core.AddScriptToExecuteOnDocumentCreatedAsync($"window.__mediaDeskConfig = {config};\n{OverlayScript}");
+        // 他の画面に切り替えたら動画を止める（プレーヤーの枠の中も）
+        await core.AddScriptToExecuteOnDocumentCreatedAsync(MediaPause.Script);
+        core.WebMessageReceived += OnWebMessage;
+        // アプリ内ブラウザの処理が落ちたときは記録する（落ちた原因を調べるため）
+        core.ProcessFailed += (_, a) => CrashLog.Write($"WebView2 の処理が終了（{source}）：{a.ProcessFailedKind} 理由 {a.Reason} 終了コード {a.ExitCode} {a.ProcessDescription} {core.Source}");
+        // 広告対策：
+        // ・新しい窓（ポップアップ・ポップアンダー）は、同じサイトのページだけをこの画面で開き、それ以外は捨てる
+        // ・ページ全体が別サイト（広告）へ移動しようとしたら止める
+        // ・hitomi.la では別サイトの埋め込み枠（広告の iframe）を読み込まない
+        core.NewWindowRequested += (_, a) =>
+        {
+            if (IsSameSite(a.Uri)) { a.Handled = true; Navigate(a.Uri); return; }
+            BlockedAd();
+            a.Handled = true;
+        };
+        core.NavigationStarting += (_, a) =>
+        {
+            // サイト内のリンクからのリダイレクト（公式ダウンロードの配信サーバーなど）は通す
+            if (a.IsRedirected || IsSameSite(a.Uri) || IsLocalScheme(a.Uri)) return;
+            a.Cancel = true;
+            BlockedAd();
+        };
+        if (source == Sources.Hitomi)
+            core.FrameNavigationStarting += (_, a) =>
+            {
+                if (!IsSameSite(a.Uri) && !IsLocalScheme(a.Uri)) a.Cancel = true;
+            };
+        core.DownloadStarting += (_, a) =>
+        {
+            Sources.TryParseUrl(core.Source, out var s, out var id);
+            // Pawchive の投稿ページ・ASMR Online の作品ページのリンクは1ファイルだけなので、作品全体の保存済みにはしない
+            var own = s == source && source is not (Sources.Pawchive or Sources.AsmrOne) ? id : null;
+            if (own != null && store.GetItem(source, own)?.Saved == true)
+            {
+                // サイトの公式リンクを直接押した場合も、保存済みなら止める
+                a.Cancel = true;
+                var item = new PageItem(own, core.Source, core.DocumentTitle);
+                Dispatcher.BeginInvoke(() => WarnAlreadySaved([item]));
+                return;
+            }
+            if (own != null)
+            {
+                store.MarkReviewed(source, own, core.Source, core.DocumentTitle);
+                _ = RecordAuthorsAsync([new PageItem(own, core.Source, core.DocumentTitle)]);
+            }
+            downloads.Adopt(a, source, own, core.Source, core.DocumentTitle);
+        };
+        core.FaviconChanged += async (_, _) =>
+        {
+            if (!IsSiteUrl(core.Source)) return;
+            try
+            {
+                using var png = await core.GetFaviconAsync(CoreWebView2FaviconImageFormat.Png);
+                if (png is null) return;
+                using var ms = new MemoryStream();
+                await png.CopyToAsync(ms);
+                if (ms.Length > 0) FaviconLoaded?.Invoke(ms.ToArray());
+            }
+            catch (Exception ex) when (ex is IOException or System.Runtime.InteropServices.COMException or InvalidOperationException) { }
+        };
+        core.SourceChanged += (_, _) => AddressBox.Text = core.Source;
+        core.HistoryChanged += (_, _) => { BackButton.IsEnabled = core.CanGoBack || returnPoint.Armed; ForwardButton.IsEnabled = core.CanGoForward; };
+        core.NavigationCompleted += (_, e) =>
+        {
+            if (!e.IsSuccess) status("ページを読み込めませんでした：" + e.WebErrorStatus);
+            returnPoint.OnNavigationCompleted();
+        };
+        Navigate(home);
+    }
+
+    public void Navigate(string url)
+    {
+        if (Uri.TryCreate(url, UriKind.Absolute, out var u) && (u.Scheme == Uri.UriSchemeHttps || u.Scheme == Uri.UriSchemeHttp))
+        {
+            if (view.CoreWebView2 != null) view.CoreWebView2.Navigate(u.ToString());
+            else view.Source = u;
+        }
+    }
+
+    /// <summary>設定画面などで保存先が変わったときに表示を更新する。</summary>
+    public void RefreshFolder()
+    {
+        var own = store.GetSetting(SettingKeys.SaveFolderFor(source));
+        // ASMR Online は、保存先がなければ DLsite の音声の保存先を使う
+        var folder = own ?? (source == Sources.AsmrOne ? CreatorFolders.AsmrOneRoot(store) : store.GetSetting(SettingKeys.SaveFolder));
+        var ask = store.GetSetting(SettingKeys.AskSavePath) == "true";
+        FolderButton.Content = ask ? "毎回選ぶ" : folder is null ? "保存先を選ぶ" : Path.GetFileName(folder.TrimEnd('\\')) is { Length: > 0 } n ? n : folder;
+        FolderButton.Appearance = folder is null && !ask ? ControlAppearance.Caution : ControlAppearance.Secondary;
+        FolderButton.ToolTip = (folder is null ? "保存先が未設定です" : $"保存先：{folder}" + (own is null ? source == Sources.AsmrOne ? "（DLsite の保存先）" : "（共通の保存先）" : ""))
+            + "\nクリックで、このサイトの保存先を変更";
+    }
+
+    // ───────────── ページ上のボタンからの要求 ─────────────
+
+    sealed record PageItem(string Id, string Url, string? Title, string? Thumb = null);
+
+    void OnWebMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
+    {
+        // サイト側のスクリプトからの偽装に備え、送信元の提供元と作品IDを必ず検証する
+        if (!IsSiteUrl(e.Source)) return;
+        string json;
+        try { json = e.TryGetWebMessageAsString(); }
+        catch (ArgumentException) { return; }
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            switch (root.GetProperty("type").GetString())
+            {
+                case "scan":
+                    PushStates(Items(root.GetProperty("items")).Select(i => i.Id));
+                    break;
+                case "download":
+                    var picked = Items(root.GetProperty("items")).ToList();
+                    foreach (var item in picked) StartDownload(item);
+                    _ = RecordAuthorsAsync(picked);
+                    break;
+                case "bulk":
+                    _ = BulkAsync(root.GetProperty("url").GetString(), root.TryGetProperty("name", out var nm) ? nm.GetString() : null);
+                    break;
+                case "confirm":
+                    var shown = Items(root.GetProperty("shown")).ToList();
+                    var selected = root.GetProperty("selected").EnumerateArray().Select(x => x.GetString() ?? "").ToHashSet();
+                    Confirm(shown, selected);
+                    _ = RecordAuthorsAsync(shown.Where(i => selected.Contains(i.Id)).ToList());
+                    break;
+            }
+        }
+        catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException)
+        {
+            status("ページからの要求を処理できませんでした：" + ex.Message);
+        }
+    }
+
+    IEnumerable<PageItem> Items(JsonElement array)
+    {
+        foreach (var x in array.EnumerateArray())
+        {
+            if (x.ValueKind != JsonValueKind.Object || !x.TryGetProperty("id", out var idEl)) continue;
+            var id = idEl.GetString() ?? "";
+            if (!Sources.IsValidId(source, id)) continue;
+            var url = x.TryGetProperty("url", out var u) ? u.GetString() : null;
+            // URL は同じ提供元・同じ作品IDのものだけ受け付け、それ以外は正規のURLに置き換える
+            if (!(Sources.TryParseUrl(url, out var s, out var parsed) && s == source && parsed == id))
+                url = Sources.CanonicalUrl(source, id);
+            var title = x.TryGetProperty("title", out var t) ? t.GetString() : null;
+            // サムネイルは http(s) の URL だけを受け付ける（取得は ThumbnailCache が画像に限って行う）
+            var thumb = x.TryGetProperty("thumb", out var th) && th.ValueKind == JsonValueKind.String ? th.GetString() : null;
+            if (!(Uri.TryCreate(thumb, UriKind.Absolute, out var tu) && tu.Scheme is "https" or "http" && thumb!.Length <= 2000)) thumb = null;
+            yield return new(id, url!, string.IsNullOrWhiteSpace(title) ? null : title.Trim(), thumb);
+        }
+    }
+
+    void StartDownload(PageItem item)
+    {
+        // 保存ボタンを押した作品は、その時点で確認済みにする
+        store.MarkReviewed(source, item.Id, item.Url, item.Title);
+        var result = downloads.Enqueue(source, item.Id, item.Url, item.Title, thumbnailUrl: item.Thumb);
+        PushStates([item.Id]);
+        review.Reload();
+        switch (result)
+        {
+            case EnqueueResult.Added:
+                status($"保存を予約しました：{item.Title ?? item.Id}");
+                break;
+            case EnqueueResult.AlreadyQueued:
+                status("すでに保存待ちに入っています。");
+                break;
+            case EnqueueResult.AlreadySaved:
+                status("保存済みのため、保存しませんでした：" + (item.Title ?? item.Id));
+                WarnAlreadySaved([item]);
+                break;
+        }
+    }
+
+    void Confirm(List<PageItem> shown, HashSet<string> selected)
+    {
+        store.MarkReviewed(source, shown.Select(i => (i.Id, (string?)i.Url, i.Title)));
+        int queued = 0;
+        var skipped = new List<PageItem>();
+        foreach (var item in shown.Where(i => selected.Contains(i.Id)))
+        {
+            var result = downloads.Enqueue(source, item.Id, item.Url, item.Title, thumbnailUrl: item.Thumb);
+            if (result == EnqueueResult.Added) queued++;
+            else if (result == EnqueueResult.AlreadySaved) skipped.Add(item);
+        }
+        status($"表示{shown.Count}件を確認済みにしました。" + (queued > 0 ? $" {queued}件の保存を予約しました。" : "")
+            + (skipped.Count > 0 ? $" 保存済みの{skipped.Count}件は保存しませんでした。" : ""));
+        PushStates(shown.Select(i => i.Id));
+        review.Reload();
+        if (skipped.Count > 0) WarnAlreadySaved(skipped);
+    }
+
+    /// <summary>集めた作品の確認の窓は、いくつ同時に集めていても 1 つずつ出す（窓が重ならないように）。</summary>
+    static readonly SemaphoreSlim confirmGate = new(1, 1);
+
+    /// <summary>
+    /// ユーザー（作者・モデル）の作品を全部保存する。先にユーザーのページを見えないブラウザで巡って作品を集め、
+    /// 件数（保存済み・保存待ちを除いた数）を確かめてもらってから、通常の保存待ちに入れる。
+    /// 別のユーザーの作品も同時に集められる。集めている途中のものは、ダウンロードの一覧の上に出す（そこから中止もできる）。
+    /// </summary>
+    async Task BulkAsync(string? url, string? name)
+    {
+        if (!IsSiteUrl(url) || !BulkCollect.IsUserUrl(source, url)) { downloads.Log($"一括 受け付けないURL {url}"); return; }
+        var owner = Window.GetWindow(this);
+        name = string.IsNullOrWhiteSpace(name) ? Uri.UnescapeDataString(new Uri(url!).AbsolutePath.TrimEnd('/').Split('/')[^1]) : name.Trim();
+        if (name.Length > 60) name = name[..60] + "…";
+        // 同じユーザーをもう集めているときだけ、中止するか聞く
+        var key = CreatorAccounts.Parse(url)?.AccountId ?? url!;
+        if (downloads.Collecting.FirstOrDefault(t => t.Source == source && (CreatorAccounts.Parse(t.Url)?.AccountId ?? t.Url) == key) is { } running)
+        {
+            if (MessageBox.Show(owner, $"「{running.Name}」の作品を集めている途中です。中止しますか？", "MediaShelf - 全部保存",
+                    MessageBoxButton.YesNo, MessageBoxImage.Question) == System.Windows.MessageBoxResult.Yes) running.Cancel();
+            return;
+        }
+        if (FileNames.ResolveFolder(store, source) is null && store.GetSetting(SettingKeys.AskSavePath) != "true")
+        {
+            status("保存先が未設定です。先に右上のボタンで保存先を選んでください。");
+            return;
+        }
+        var task = new CollectTask(source, url!, name);
+        downloads.Collecting.Add(task);
+        try
+        {
+            List<DownloadService.CollectedItem> items;
+            try
+            {
+                status($"「{name}」の作品を集めています…（進み具合は右のダウンロードの欄に出ます）");
+                // rule34video の投稿者（/members/123/）は、トップに「お気に入り」なども並ぶので、投稿した動画だけの一覧から集める
+                var preferred = source == Sources.Rule34Video && System.Text.RegularExpressions.Regex.IsMatch(new Uri(url!).AbsolutePath, @"^/members/\d+/?$")
+                    ? new Uri(url!).GetLeftPart(UriPartial.Path).TrimEnd('/') + "/videos/" : null;
+                items = await downloads.CollectItemsAsync(url!, HostPattern(source), ItemPattern(source),
+                    (page, count) => Dispatcher.BeginInvoke(() => task.Report(page, count)), task.Cancellation.Token, preferred);
+            }
+            catch (OperationCanceledException)
+            {
+                status($"「{name}」の作品集めを中止しました。");
+                return;
+            }
+            catch (Exception ex)
+            {
+                // 何が起きたか分かるよう、記録して画面にも出す（以前は下の帯に出るだけで気付きにくかった）
+                var why = ex is TimeoutException ? "ページの応答がありません" : ex.Message;
+                downloads.Log($"一括 失敗 {url}：{ex.GetType().Name} {ex.Message}");
+                status($"「{name}」の作品を集められませんでした：{why}");
+                downloads.Collecting.Remove(task);
+                await confirmGate.WaitAsync();
+                try { MessageBox.Show(owner, $"「{name}」の作品を集められませんでした。\n\n{why}", "MediaShelf - 全部保存", MessageBoxButton.OK, MessageBoxImage.Warning); }
+                finally { confirmGate.Release(); }
+                return;
+            }
+
+            // 作品IDとURLをこちらでも確かめ、正しくないものは捨てる（ページの中身は信用しない）
+            var list = new List<PageItem>();
+            foreach (var i in items)
+            {
+                if (!Sources.IsValidId(source, i.Id)) continue;
+                var itemUrl = Sources.TryParseUrl(i.Url, out var s, out var parsed) && s == source && parsed == i.Id ? i.Url : Sources.CanonicalUrl(source, i.Id);
+                var thumb = Uri.TryCreate(i.Thumb, UriKind.Absolute, out var tu) && tu.Scheme is "https" or "http" ? i.Thumb : null;
+                list.Add(new(i.Id, itemUrl, i.Title, thumb));
+            }
+            // 集めた作品は、このユーザーの作品として記録する（作者に登録すると「作者」の画面でつながる）
+            if (CreatorAccounts.Parse(url) is { } author && author.Source == source)
+                store.RecordItemAccounts(source, list.Select(i => (i.Id, author.AccountId, i.Title, (string?)i.Url, i.Thumb)));
+
+            // 確認の窓は 1 つずつ。ほかの確認を待つあいだも、一覧には「確認待ち」で残しておく
+            task.Report(0, list.Count);
+            task.Confirming = true;
+            try { await confirmGate.WaitAsync(task.Cancellation.Token); }
+            catch (OperationCanceledException)
+            {
+                status($"「{name}」の全部保存を取りやめました。");
+                return;
+            }
+            try
+            {
+                if (list.Count == 0)
+                {
+                    status($"「{name}」のページに作品が見つかりませんでした。");
+                    MessageBox.Show(owner, $"「{name}」のページに作品が見つかりませんでした。\nページの構成が変わったか、ログイン・確認画面が必要な可能性があります。",
+                        "MediaShelf - 全部保存", MessageBoxButton.OK, MessageBoxImage.Information);
+                    return;
+                }
+                var states = store.GetStates(source, list.Select(i => i.Id).ToList());
+                var saved = list.Count(i => states.TryGetValue(i.Id, out var st) && st.Saved);
+                var waiting = list.Count(i => downloads.Find(source, i.Id) is { IsActive: true });
+                var todo = list.Where(i => !(states.TryGetValue(i.Id, out var st) && st.Saved) && downloads.Find(source, i.Id) is not { IsActive: true }).ToList();
+                var detail = (saved > 0 ? $"保存済み {saved}件" : "") + (saved > 0 && waiting > 0 ? "・" : "") + (waiting > 0 ? $"保存待ち {waiting}件" : "");
+                var limit = list.Count >= BulkCollect.MaxItems ? $"\n（上限の{BulkCollect.MaxItems}件で集めるのを止めました）" : "";
+                if (todo.Count == 0)
+                {
+                    status($"「{name}」の作品 {list.Count}件は、すべて保存済みか保存待ちです。");
+                    MessageBox.Show(owner, $"「{name}」の作品が {list.Count}件見つかりましたが、すべて保存済みか保存待ちです。{limit}",
+                        "MediaShelf - 全部保存", MessageBoxButton.OK, MessageBoxImage.Information);
+                    return;
+                }
+                var message = $"「{name}」の作品が {list.Count}件見つかりました。" + (detail.Length > 0 ? $"\n（{detail}）" : "") + limit
+                    + $"\n\n{todo.Count}件を保存しますか？\n保存はダウンロードの順番待ちに入り、サイトごとの一時停止もそのまま使えます。";
+                if (MessageBox.Show(owner, message, "MediaShelf - 全部保存", MessageBoxButton.OKCancel, MessageBoxImage.Question) != System.Windows.MessageBoxResult.OK)
+                {
+                    status($"「{name}」の全部保存を取りやめました。");
+                    return;
+                }
+                store.MarkReviewed(source, todo.Select(i => (i.Id, (string?)i.Url, i.Title)));
+                var queued = todo.Count(i => downloads.Enqueue(source, i.Id, i.Url, i.Title, thumbnailUrl: i.Thumb) == EnqueueResult.Added);
+                status($"「{name}」の作品 {queued}件の保存を予約しました。進み具合は「ホーム」のダウンロード一覧で確認できます。");
+                PushStates(list.Select(i => i.Id));
+                review.Reload();
+            }
+            finally { confirmGate.Release(); }
+        }
+        finally
+        {
+            downloads.Collecting.Remove(task);
+            task.Cancellation.Dispose();
+        }
+    }
+
+    /// <summary>作者の画面の「全部保存」から呼ぶ。</summary>
+    public void StartBulk(string url, string name) => _ = BulkAsync(url, name);
+
+    /// <summary>
+    /// 保存した作品の投稿者（作者）を記録する。作者のページで保存したならそのユーザー、作品のページで保存したなら
+    /// ページに載っている作者（モデル・投稿者・作家・サークル）のリンクから。一覧のページで保存したものは分からないので記録しない。
+    /// </summary>
+    async Task RecordAuthorsAsync(IReadOnlyList<PageItem> items)
+    {
+        if (items.Count == 0 || view.CoreWebView2 is not { } core || BulkCollect.UserPattern(source) is not { } pattern) return;
+        try
+        {
+            var page = core.Source;
+            if (BulkCollect.IsUserUrl(source, page) && CreatorAccounts.Parse(page) is { } owner && owner.Source == source)
+            {
+                store.RecordItemAccounts(source, items.Select(i => (i.Id, owner.AccountId, i.Title, (string?)i.Url, i.Thumb)));
+                return;
+            }
+            if (!(Sources.TryParseUrl(page, out var s, out var pageId) && s == source) || items.FirstOrDefault(i => i.Id == pageId) is not { } item) return;
+            var json = await core.ExecuteScriptAsync(AuthorLinksScript(pattern));
+            var accounts = (JsonSerializer.Deserialize<string[]>(json) ?? [])
+                .Select(CreatorAccounts.Parse).OfType<AccountRef>().Where(a => a.Source == source).Select(a => a.AccountId).Distinct().ToList();
+            if (accounts.Count > 0) store.RecordItemAccounts(source, accounts.Select(a => (item.Id, a, item.Title, (string?)item.Url, item.Thumb)));
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or System.Runtime.InteropServices.COMException)
+        {
+            downloads.Log($"作者の記録 失敗：{ex.GetType().Name} {ex.Message}");
+        }
+    }
+
+    /// <summary>作品のページに載っている、同じサイトの作者ページへのリンクを集めるスクリプト（関連作品・お気に入りなどの欄は除く）。</summary>
+    static string AuthorLinksScript(string userPattern) => """
+        (() => {
+          const re = new RegExp(__PATTERN__), host = location.hostname.replace(/^www\./, ''), out = [];
+          for (const a of document.querySelectorAll('a[href]')) {
+            if (a.closest('header, footer, aside, nav, [class*="related" i], [id*="related" i], [class*="recommend" i], [id*="recommend" i], [class*="fav" i], [id*="fav" i], [class*="comment" i]')) continue;
+            try {
+              const u = new URL(a.href);
+              if (u.hostname.replace(/^www\./, '') === host && re.test(u.pathname)) out.push(u.origin + u.pathname);
+            } catch { }
+          }
+          return [...new Set(out)].slice(0, 50);
+        })()
+        """.Replace("__PATTERN__", JsonSerializer.Serialize(userPattern));
+
+    void OnRegisterCreator(object sender, RoutedEventArgs e)
+    {
+        if (view.CoreWebView2 is not { } core || !IsSiteUrl(core.Source)) { status("ページを読み込んでから押してください。"); return; }
+        ShowSite();
+        RegisterCreatorRequested?.Invoke(core.Source, core.DocumentTitle);
+    }
+
+    /// <summary>このサイトのページを開く（取込リストを出していたらサイトの表示に戻す）。</summary>
+    public void Open(string url) { returnPoint.Clear(); ShowSite(); Navigate(url); }
+
+    /// <summary>
+    /// ほかの画面（作者の画面など）からページを開く。開いた最初のページで「戻る」を押すと、<paramref name="onReturn"/> で元の画面に戻る。
+    /// </summary>
+    /// <param name="label">戻り先の名前（「作者」なら「作者に戻る」）。</param>
+    public void OpenFrom(string url, string label, Action onReturn)
+    {
+        ShowSite();
+        returnPoint.Arm(label, onReturn);
+        Navigate(url);
+    }
+
+    void UpdateReturn()
+    {
+        ReturnButton.Visibility = returnPoint.ButtonVisibility;
+        ReturnButton.Content = $"{returnPoint.Label}に戻る";
+        ReturnButton.ToolTip = $"{returnPoint.Label}の画面に戻る";
+        BackButton.IsEnabled = view.CoreWebView2?.CanGoBack == true || returnPoint.Armed;
+        BackButton.ToolTip = returnPoint.Armed ? $"戻る（開いた最初のページでは{returnPoint.Label}の画面に戻る）" : "戻る";
+    }
+
+    /// <summary>保存済みの作品は二重に保存せず、警告して止める。</summary>
+    void WarnAlreadySaved(List<PageItem> items)
+    {
+        var names = string.Join("\n", items.Take(10).Select(i => "・" + (i.Title ?? i.Id)))
+            + (items.Count > 10 ? $"\n…ほか{items.Count - 10}件" : "");
+        MessageBox.Show(Window.GetWindow(this), $"すでに保存済みのため、保存を中止しました。\n\n{names}",
+            "MediaShelf - 保存済み", MessageBoxButton.OK, MessageBoxImage.Warning);
+    }
+
+    /// <summary>ページ上のバッジに、確認・保存・進捗の状態を送る。</summary>
+    void PushStates(IEnumerable<string> ids)
+    {
+        if (view.CoreWebView2 is null) return;
+        var list = ids.ToList();
+        if (list.Count == 0) return;
+        var saved = store.GetStates(source, list);
+        // ASMR Online の作品は DLsite の作品番号なので、DLsite で保存した作品も保存済みとして出す
+        var dlsiteSaved = source == Sources.AsmrOne ? store.GetStates(Sources.Dlsite, list) : null;
+        var items = new Dictionary<string, object>();
+        foreach (var id in list)
+        {
+            saved.TryGetValue(id, out var st);
+            var job = downloads.Find(source, id);
+            items[id] = new
+            {
+                r = st?.Reviewed ?? false,
+                s = ((st?.Saved ?? false) || (dlsiteSaved?.TryGetValue(id, out var ds) == true && ds.Saved)) && job is not { IsActive: true },
+                q = job?.State is DownloadState.Waiting or DownloadState.Preparing,
+                p = job?.State == DownloadState.Downloading ? (int?)Math.Max(-1, (int)job.Progress) : null,
+                f = job?.State == DownloadState.Failed,
+            };
+        }
+        view.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "state", items }));
+    }
+
+    // ───────────── ツールバー ─────────────
+
+    async void OnBack(object sender, RoutedEventArgs e)
+    {
+        if (await returnPoint.TryReturnAsync()) return;
+        if (view.CoreWebView2?.CanGoBack == true) view.CoreWebView2.GoBack();
+    }
+
+    void OnReturn(object sender, RoutedEventArgs e) => returnPoint.ReturnNow();
+    void OnForward(object sender, RoutedEventArgs e) { if (view.CoreWebView2?.CanGoForward == true) view.CoreWebView2.GoForward(); }
+    void OnReload(object sender, RoutedEventArgs e) { if (review.IsVisible) review.Reload(); else view.CoreWebView2?.Reload(); }
+    void OnHome(object sender, RoutedEventArgs e) { returnPoint.Clear(); ShowSite(); Navigate(home); }
+    void OnSiteMode(object sender, RoutedEventArgs e) => ShowSite();
+
+    void OnListMode(object sender, RoutedEventArgs e)
+    {
+        view.Visibility = Visibility.Collapsed;
+        review.Visibility = Visibility.Visible;
+        SiteModeButton.Appearance = ControlAppearance.Transparent;
+        ListModeButton.Appearance = ControlAppearance.Primary;
+        review.Reload();
+    }
+
+    void ShowSite()
+    {
+        review.Visibility = Visibility.Collapsed;
+        view.Visibility = Visibility.Visible;
+        SiteModeButton.Appearance = ControlAppearance.Primary;
+        ListModeButton.Appearance = ControlAppearance.Transparent;
+    }
+
+    void OnAddressKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter) return;
+        var text = AddressBox.Text.Trim();
+        // X は投稿の URL を貼り付けたら、そのまま保存を予約する（空白・改行区切りで複数でもよい）
+        if (source == Sources.X && QueueStatusUrls(text)) return;
+        if (!text.Contains("://")) text = "https://" + text;
+        if (IsSiteUrl(text)) { ShowSite(); Navigate(text); }
+        else status("このタブでは " + Sources.DisplayName(source) + " のページだけを開けます。");
+    }
+
+    /// <summary>投稿の URL だけが入力されていれば、すべて保存を予約して true。1件ならその投稿を表示する。</summary>
+    bool QueueStatusUrls(string text)
+    {
+        var parts = text.Split([' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+        var ids = new List<string>();
+        foreach (var p in parts)
+        {
+            if (!Sources.TryParseUrl(p, out var s, out var id) || s != source) return false;
+            if (!ids.Contains(id)) ids.Add(id);
+        }
+        if (ids.Count == 0) return false;
+        foreach (var id in ids) StartDownload(new PageItem(id, Sources.CanonicalUrl(source, id), null));
+        if (ids.Count == 1) { ShowSite(); Navigate(Sources.CanonicalUrl(source, ids[0])); }
+        else status($"{ids.Count}件の保存を予約しました。進み具合は「ホーム」のダウンロード一覧で確認できます。");
+        return true;
+    }
+
+    void OnPickFolder(object sender, RoutedEventArgs e)
+    {
+        var current = FileNames.ResolveFolder(store, source);
+        var dialog = new OpenFolderDialog { Title = $"{Sources.DisplayName(source)} の保存先を選ぶ" };
+        if (current != null && Directory.Exists(current)) dialog.InitialDirectory = current;
+        if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
+        store.SetSetting(SettingKeys.SaveFolderFor(source), dialog.FolderName);
+        if (store.GetSetting(SettingKeys.AskSavePath) == "true")
+            status("保存先を変更しました。「毎回保存先を選ぶ」がオンのため、保存のたびにこのフォルダから選べます。");
+        else
+            status($"{Sources.DisplayName(source)} の保存先を変更しました：{dialog.FolderName}");
+        RefreshFolder();
+        FolderChanged?.Invoke();
+    }
+
+    void OnOpenFolder(object sender, RoutedEventArgs e)
+    {
+        // サイト名のフォルダ（まだ1件も保存していなければ、その上の保存先）を開く
+        var folder = source == Sources.AsmrOne ? CreatorFolders.AsmrOneRoot(store)
+            : FileNames.ResolveSaveFolder(store, source) is { } site && Directory.Exists(site) ? site : FileNames.ResolveFolder(store, source);
+        if (folder is null || !Directory.Exists(folder)) { status("保存先が未設定か、フォルダが見つかりません。"); return; }
+        Process.Start(new ProcessStartInfo("explorer.exe", $"\"{folder}\"") { UseShellExecute = true });
+    }
+
+    int blockedAds;
+    void BlockedAd() => status($"別サイトへの移動・ポップアップをブロックしました（このセッションで{++blockedAds}件）。");
+
+    /// <summary>ページ自身が作る URL（about:blank、ダウンロード用の blob: / data:）。</summary>
+    static bool IsLocalScheme(string url) =>
+        url.StartsWith("about:", StringComparison.OrdinalIgnoreCase) || url.StartsWith("blob:", StringComparison.OrdinalIgnoreCase)
+        || url.StartsWith("data:", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>同じサイト（サブドメインを含む）か。広告ブロックの判定用。</summary>
+    bool IsSameSite(string? url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var u) || u.Scheme is not ("https" or "http")) return false;
+        string[] domains = source switch
+        {
+            Sources.Rule34Video => ["rule34video.com"],
+            Sources.Hitomi => ["hitomi.la"],
+            Sources.Pawchive => ["pawchive.pw"],
+            Sources.X => ["x.com", "twitter.com"],
+            // ログインの画面（accounts.pixiv.net）も含む
+            Sources.Pixiv => ["pixiv.net"],
+            // ログインの画面（login.dlsite.com）・ダウンロード（download.dlsite.com）も含む
+            Sources.Dlsite => ["dlsite.com"],
+            // 本家とミラー
+            Sources.AsmrOne => ["asmr.one", "asmr-100.com", "asmr-200.com", "asmr-300.com"],
+            _ => [],
+        };
+        return domains.Any(domain => u.Host.Equals(domain, StringComparison.OrdinalIgnoreCase)
+            || u.Host.EndsWith("." + domain, StringComparison.OrdinalIgnoreCase));
+    }
+
+    public bool IsSiteUrl(string? url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var u) && System.Text.RegularExpressions.Regex.IsMatch(u.Host, HostPattern(source));
+
+    internal static string HostPattern(string source) => source switch
+    {
+        Sources.Rule34Video => @"^(www\.)?rule34video\.com$",
+        Sources.Hitomi => @"^(www\.)?hitomi\.la$",
+        Sources.Pawchive => @"^(www\.)?pawchive\.pw$",
+        Sources.X => @"^((www|mobile)\.)?(x|twitter)\.com$",
+        Sources.Pixiv => @"^(www\.)?pixiv\.net$",
+        Sources.Dlsite => @"^(www\.|play\.)?dlsite\.com$",
+        Sources.AsmrOne => @"^(www\.)?(asmr\.one|asmr-[123]00\.com)$",
+        _ => "^$",
+    };
+
+    internal static string ItemPattern(string source) => source switch
+    {
+        Sources.Rule34Video => @"^/videos?/(\d+)(?:/|$)",
+        Sources.Hitomi => @"(?:^/(?:galleries|reader)/|-)(\d+)\.html$",
+        // service・作者・投稿の3つを overlay.js が「.」でつないで作品ID（patreon.123.456）にする
+        Sources.Pawchive => @"^/([a-z]+)/user/([A-Za-z0-9_-]+)/post/([A-Za-z0-9_-]+)/?$",
+        // 投稿ID だけを取る（ユーザー名の部分は (?:) でグループにしない）
+        Sources.X => @"^/(?:[A-Za-z0-9_]{1,15}|i|i/web)/status(?:es)?/(\d+)(?:/|$)",
+        Sources.Pixiv => @"^/(?:[a-z]{2}/)?artworks/(\d+)/?$",
+        // 作品のページ（/maniax/work/=/product_id/RJ01234567.html など）と、DLsite Play の作品（/work/RJ01234567/… や #/work/RJ01234567。
+        // overlay.js は DLsite ではパスに # 以降も付けて調べる）
+        Sources.Dlsite => @"^(?:/[a-z_\-]+/(?:work|announce)/=/product_id/((?:RJ|RE|VJ|BJ)\d{6,8})(?:\.html)?/?$|/#?/?work/((?:RJ|RE|VJ|BJ)\d{6,8})(?:[/?]|$))",
+        // 作品のページ（/work/RJ01234567）。VJ・BJ の作品（/work/番号/DLSITE/VJ…）は対象外
+        Sources.AsmrOne => @"^/work/(RJ(?:\d{6}|\d{8}))/?$",
+        _ => "^$",
+    };
+
+    static string LoadOverlay()
+    {
+        using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("MediaShelf.App.Collect.Web.overlay.js")
+            ?? throw new InvalidOperationException("overlay.js が見つかりません。");
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd();
+    }
+}

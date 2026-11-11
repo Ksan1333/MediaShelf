@@ -2514,6 +2514,9 @@
                 </Grid>
             </DockPanel>
 
+            <!-- 集める（MediaPick の統合の段階3。2026-11-11）: サイト・ダウンロード。中身は初めて開いたときに ShellView.xaml.cs で作る -->
+            <ContentControl x:Name="CollectHost" Focusable="False" Visibility="{Binding IsCollectPage, Converter={StaticResource BoolToVisibility}}" />
+
             <!-- v1.8.0（2026-11-09 ユーザー指摘「バックアップの UIUX がわかりにくすぎる」）: 先頭に今の状態とボタン 1 つ。その下を 自動 / 完全バックアップ / 待っている作業 / 消す予定 に分ける -->
             <ScrollViewer VerticalScrollBarVisibility="Auto" Visibility="{Binding IsBackupPage, Converter={StaticResource BoolToVisibility}}">
                 <Grid Margin="32,0,32,24">

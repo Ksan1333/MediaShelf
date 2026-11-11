@@ -3,5 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              ShutdownMode="OnMainWindowClose">
     <Application.Resources>
+        <!-- 集めるの画面（MediaPick から移した画面）の色と部品。移した画面はアプリ全体の資源から探す（統合の段階3） -->
+        <ResourceDictionary Source="Collect/Ui/CollectTheme.xaml" />
     </Application.Resources>
 </Application>

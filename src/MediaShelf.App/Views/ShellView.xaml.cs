@@ -34,6 +34,8 @@ public partial class ShellView : UserControl
                 shell.ClickPreviewRequested += OnClickPreview;
                 UpdateSortHeaders(shell);
                 shell.VideoWindow = _videoWindow;
+                if (shell.CollectPageName is { } collectPage)
+                    ShowCollect(shell, collectPage);
             }
         };
     }
@@ -91,12 +93,32 @@ public partial class ShellView : UserControl
     }
 
     /// <summary>ビューア・動画のプレイヤーを閉じたら全画面を戻す。</summary>
+    /// <summary>
+    /// 集めるの画面（MediaPick の統合の段階3）。初めて開いたときに作る（サイトのブラウザを起動するので、使わない人には作らない）。
+    /// 一度作ったら、ほかの画面へ移っても残す（ダウンロードを続け、サイトの表示も保つ）。
+    /// </summary>
+    private MediaShelf.App.Collect.CollectView? _collect;
+
+    private void ShowCollect(ShellViewModel shell, string page)
+    {
+        if (_collect is null)
+        {
+            if (shell.DataDirectory.Length == 0)
+                return; // 見本の画面（データ領域なし）では作らない
+            _collect = new MediaShelf.App.Collect.CollectView(shell, shell.DataDirectory);
+            CollectHost.Content = _collect;
+        }
+        _collect.Show(page);
+    }
+
     private void OnShellChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
         if (sender is not ShellViewModel shell)
             return;
         if (e.PropertyName is nameof(ShellViewModel.SortBy) or nameof(ShellViewModel.SortDescending))
             UpdateSortHeaders(shell);
+        if (e.PropertyName == nameof(ShellViewModel.CollectPageName) && shell.CollectPageName is { } collectPage)
+            ShowCollect(shell, collectPage);
         if (e.PropertyName == nameof(ShellViewModel.IsVideoOpen))
             UpdateVideoArea();
         if (e.PropertyName == nameof(ShellViewModel.DuplicatePageText))
