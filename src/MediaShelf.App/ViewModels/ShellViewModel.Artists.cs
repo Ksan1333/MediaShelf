@@ -87,6 +87,19 @@ public sealed partial class ShellViewModel
     }
 
     /// <summary>
+    /// 作者の 1 つのメディアのフォルダーの作品（アーティストの画面の詳しい欄の中に並べる。2026-11-12 ユーザー希望
+    /// 「アーティスト詳細のメディアをダブルクリックしてもアーティスト詳細の枠の中で開かれるような形にしてほしい」）。名前の順。
+    /// </summary>
+    public IReadOnlyList<WorkRow> AuthorMediaWorks(string key, string label) =>
+        [.. _allWorks
+            .Where(w => AuthorFolders.Find(w.SourcePath) is { } folder && folder.Key == key && AuthorMediaLabel(w.RootId, folder) == label)
+            .OrderBy(w => w.SourcePath, NaturalStringComparer.Instance)
+            .Select(RowFor)];
+
+    /// <summary>作品を開く（ダブルクリックと同じ。ビューア・プレイヤー・既定のアプリ）。</summary>
+    public Task OpenWorkAsync(WorkRow row) => OpenAsync(row);
+
+    /// <summary>
     /// まだ作者に登録していない作者: 登録フォルダーの中の「@tmp\名前\…」にある作品を、名前ごとにまとめる
     /// （集めるで、登録していない作者の作品を入れるところ。作品の多い順）。登録した作者の名前のものは出さない。
     /// </summary>

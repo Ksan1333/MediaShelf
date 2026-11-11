@@ -410,10 +410,11 @@
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                     <Border Style="{StaticResource Card}" Width="232" Padding="10" Margin="0,0,10,10" Cursor="Hand" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-                                            MouseLeftButtonUp="OnMediaClick" ToolTip="この作者の、このメディアの作品を見る">
+                                            MouseLeftButtonDown="OnMediaClick" ToolTip="ダブルクリックで、この作者のこのメディアの作品をここに並べる">
                                         <Border.ContextMenu>
                                             <ContextMenu>
                                                 <MenuItem Header="作品を見る" Click="OnMediaOpenMenu"/>
+                                                <MenuItem Header="メディアの画面で開く" Click="OnMediaOpenInShellMenu"/>
                                                 <MenuItem Header="フォルダーを開く" Click="OnMediaRevealMenu"/>
                                             </ContextMenu>
                                         </Border.ContextMenu>
@@ -444,6 +445,73 @@
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
                         <TextBlock x:Name="MediaEmpty" Style="{StaticResource Sub}" TextWrapping="Wrap" Margin="4,8,4,0" Visibility="Collapsed"/>
+
+                        <!--
+                            メディアのカードをダブルクリックしたら、その作品をこの欄の中に並べる（2026-11-12 ユーザー希望
+                            「アーティスト詳細のメディアをダブルクリックしてもアーティスト詳細の枠の中で開かれるような形にしてほしい」）。
+                            作品はダブルクリックで開く（ビューア・プレイヤー）。
+                        -->
+                        <StackPanel x:Name="MediaWorksPanel" Visibility="Collapsed">
+                            <DockPanel Margin="0,0,0,10">
+                                <ui:Button DockPanel.Dock="Left" Content="メディア別" Appearance="Secondary" Icon="{ui:SymbolIcon ArrowLeft24}" Padding="10,5"
+                                           Click="OnMediaWorksBack" ToolTip="メディアのカードに戻る（Backspace）"/>
+                                <ui:Button DockPanel.Dock="Right" Content="メディアの画面で開く" Appearance="Transparent" Icon="{ui:SymbolIcon Open24}"
+                                           Click="OnMediaWorksInShell" ToolTip="メディア別の画面で、並べ方・グループを変えて見る"/>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+                                    <ui:SymbolIcon Symbol="Folder24" FontSize="16" Foreground="#FFFFD60A" Margin="0,0,6,0"/>
+                                    <TextBlock x:Name="MediaWorksTitle" Style="{StaticResource Section}" VerticalAlignment="Center"/>
+                                    <TextBlock x:Name="MediaWorksCount" Style="{StaticResource Sub}" VerticalAlignment="Center" Margin="10,0,0,0"/>
+                                </StackPanel>
+                            </DockPanel>
+                            <ItemsControl x:Name="MediaWorksList" Focusable="False">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border x:Name="WorkCard" Width="150" Margin="0,0,10,12" Padding="4" CornerRadius="10" Background="Transparent" Cursor="Hand"
+                                                MouseLeftButtonDown="OnMediaWorkClick" ToolTip="{Binding Title}">
+                                            <Border.ContextMenu>
+                                                <ContextMenu>
+                                                    <MenuItem Header="開く" Click="OnMediaWorkOpenMenu"/>
+                                                    <MenuItem Header="ファイルの場所を開く" Click="OnMediaWorkRevealMenu"/>
+                                                </ContextMenu>
+                                            </Border.ContextMenu>
+                                            <StackPanel>
+                                                <Border Height="106" CornerRadius="8" ClipToBounds="True" Background="{DynamicResource CardBackgroundFillColorSecondaryBrush}">
+                                                    <Grid>
+                                                        <TextBlock Text="{Binding KindLabel}" Style="{StaticResource Sub}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                        <Image x:Name="Thumb" Source="{Binding Thumbnail}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality">
+                                                            <Image.Style>
+                                                                <Style TargetType="Image">
+                                                                    <Style.Triggers>
+                                                                        <!-- 年齢区分のぼかし（一覧と同じ。マウスを乗せると外す） -->
+                                                                        <DataTrigger Binding="{Binding IsBlurred}" Value="True">
+                                                                            <Setter Property="Effect">
+                                                                                <Setter.Value><BlurEffect Radius="{Binding BlurRadius}" KernelType="Gaussian"/></Setter.Value>
+                                                                            </Setter>
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </Image.Style>
+                                                        </Image>
+                                                    </Grid>
+                                                </Border>
+                                                <TextBlock Text="{Binding Title}" FontSize="13" Margin="2,6,2,0" TextWrapping="Wrap" MaxHeight="36" TextTrimming="CharacterEllipsis"
+                                                           Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
+                                                <TextBlock Text="{Binding SizeText}" FontSize="12" Margin="2,2,2,0" Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
+                                            </StackPanel>
+                                        </Border>
+                                        <DataTemplate.Triggers>
+                                            <Trigger SourceName="WorkCard" Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="WorkCard" Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}"/>
+                                                <Setter TargetName="Thumb" Property="Effect" Value="{x:Null}"/>
+                                            </Trigger>
+                                        </DataTemplate.Triggers>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
                     </Grid>
 
                     <StackPanel x:Name="SiteArea" Visibility="Collapsed">

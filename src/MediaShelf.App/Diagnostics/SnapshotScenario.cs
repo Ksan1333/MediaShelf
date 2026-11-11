@@ -443,6 +443,8 @@ public static class SnapshotScenario
                 artistsPage.SelectArtist(options.Open ?? "架空作家G");
                 if (options.SettingsTab == "アーティストのサイト")
                     artistsPage.ShowSiteWorks();
+                if (options.SettingsTab == "アーティストのメディア" && shell.AuthorItems.FirstOrDefault(a => a.Name == (options.Open ?? "架空作家G")) is { } author && shell.AuthorMedia(author.Key).FirstOrDefault() is { } firstMedia)
+                    artistsPage.ShowMediaWorks(firstMedia.Label); // 2026-11-12: 詳しい欄の中の作品
             }
             // 集めるのタブ（--settings-tab に YouTube・保存先の設定 などを渡す）
             if (collect && options.SettingsTab is { } collectTab && shellView.CollectHost.Content is MediaShelf.App.Collect.CollectView collectView)

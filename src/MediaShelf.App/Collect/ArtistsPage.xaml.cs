@@ -309,6 +309,7 @@ public partial class ArtistsPage : UserControl
         DetailFace.Cursor = registered ? Cursors.Hand : Cursors.Arrow;
 
         // 手元の作品（作者のフォルダー）
+        CloseMediaWorks();
         var media = shell.AuthorMedia(row.Key);
         MediaList.ItemsSource = media;
         LocalCount.Text = media.Sum(m => m.Count).ToString("N0");
@@ -772,14 +773,114 @@ public partial class ArtistsPage : UserControl
 
     void OnMediaClick(object sender, MouseButtonEventArgs e)
     {
-        if (MediaOf(sender) is { } media && Selected is { } row)
-            shell.OpenAuthorMedia(row.Key, row.Name, media.Label);
+        if (e.ClickCount == 2 && MediaOf(sender) is { } media)
+        {
+            ShowMediaWorks(media.Label);
+            e.Handled = true;
+        }
     }
 
     void OnMediaOpenMenu(object sender, RoutedEventArgs e)
     {
+        if (MediaOf(sender) is { } media)
+            ShowMediaWorks(media.Label);
+    }
+
+    void OnMediaOpenInShellMenu(object sender, RoutedEventArgs e)
+    {
         if (MediaOf(sender) is { } media && Selected is { } row)
             shell.OpenAuthorMedia(row.Key, row.Name, media.Label);
+    }
+
+    // ── 詳しい欄の中の、メディアの作品（2026-11-12） ──
+
+    string? openMedia;
+
+    /// <summary>メディアのカードに入っているか（作品を並べている）。</summary>
+    public bool ShowsMediaWorks => openMedia is not null;
+
+    /// <summary>選んだ作者の、そのメディアの作品を詳しい欄の中に並べる。テストからも呼ぶ。</summary>
+    public void ShowMediaWorks(string label)
+    {
+        if (Selected is not { } row)
+            return;
+        var works = shell.AuthorMediaWorks(row.Key, label);
+        openMedia = label;
+        MediaWorksTitle.Text = label;
+        MediaWorksCount.Text = $"{works.Count:N0} 件 · {FormatSize(works.Sum(w => w.Work.SizeBytes))}";
+        MediaWorksList.ItemsSource = works;
+        MediaList.Visibility = Visibility.Collapsed;
+        MediaEmpty.Visibility = Visibility.Collapsed;
+        MediaWorksPanel.Visibility = Visibility.Visible;
+        OpenAllButton.Visibility = Visibility.Collapsed;
+        DetailScroll.ScrollToTop();
+    }
+
+    /// <summary>メディアのカードに戻る。</summary>
+    public void CloseMediaWorks()
+    {
+        if (openMedia is null)
+            return;
+        openMedia = null;
+        MediaWorksList.ItemsSource = null;
+        MediaWorksPanel.Visibility = Visibility.Collapsed;
+        MediaList.Visibility = Visibility.Visible;
+        var any = MediaList.Items.Count > 0;
+        MediaEmpty.Visibility = any ? Visibility.Collapsed : Visibility.Visible;
+        OpenAllButton.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>並べている作品（テスト用）。</summary>
+    public IReadOnlyList<WorkRow> MediaWorks => MediaWorksList.ItemsSource as IReadOnlyList<WorkRow> ?? [];
+
+    void OnMediaWorksBack(object sender, RoutedEventArgs e) => CloseMediaWorks();
+
+    protected override void OnPreviewKeyDown(KeyEventArgs e)
+    {
+        // Backspace・Alt+← でメディアのカードに戻る（文字を入れているときは除く）
+        if (openMedia is not null && Keyboard.FocusedElement is not System.Windows.Controls.Primitives.TextBoxBase
+            && (e.Key == Key.Back || (e.SystemKey == Key.Left && Keyboard.Modifiers == ModifierKeys.Alt)))
+        {
+            CloseMediaWorks();
+            e.Handled = true;
+            return;
+        }
+        base.OnPreviewKeyDown(e);
+    }
+
+    void OnMediaWorksInShell(object sender, RoutedEventArgs e)
+    {
+        if (openMedia is { } label && Selected is { } row)
+            shell.OpenAuthorMedia(row.Key, row.Name, label);
+    }
+
+    static WorkRow? MediaWorkOf(object sender) =>
+        sender switch
+        {
+            FrameworkElement { DataContext: WorkRow w } => w,
+            MenuItem { Parent: ContextMenu { PlacementTarget: FrameworkElement { DataContext: WorkRow w } } } => w,
+            _ => null,
+        };
+
+    void OnMediaWorkClick(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ClickCount == 2 && MediaWorkOf(sender) is { } work)
+        {
+            _ = shell.OpenWorkAsync(work);
+            e.Handled = true;
+        }
+    }
+
+    void OnMediaWorkOpenMenu(object sender, RoutedEventArgs e)
+    {
+        if (MediaWorkOf(sender) is { } work)
+            _ = shell.OpenWorkAsync(work);
+    }
+
+    void OnMediaWorkRevealMenu(object sender, RoutedEventArgs e)
+    {
+        if (MediaWorkOf(sender) is { } work)
+            shell.RevealCommand.Execute(work);
     }
 
     void OnMediaRevealMenu(object sender, RoutedEventArgs e)

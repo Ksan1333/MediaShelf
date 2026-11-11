@@ -105,6 +105,28 @@ public sealed class ArtistsTests : IDisposable
         Assert.True(shell.IsArtistsPage);
     }
 
+    /// <summary>2026-11-12: メディアのカードをダブルクリックしたら、詳しい欄の中にそのメディアの作品だけを並べる。</summary>
+    [Fact]
+    public void AuthorMediaWorks_AreOnlyThatMediasWorks_AndCanBeShownInsideTheDetail()
+    {
+        var shell = Shell(owned: true);
+        var key = shell.AuthorItems.Single(a => a.Name == "架空作家G").Key;
+
+        Assert.Equal(["架空の短編集 第1巻", "架空の短編集 第2巻"], shell.AuthorMediaWorks(key, "30_manga").Select(w => w.Title));
+        Assert.Equal(3, shell.AuthorMediaWorks(key, "65_fan").Count);
+        Assert.Empty(shell.AuthorMediaWorks(key, "10_video"));
+        Assert.False(shell.IsAuthorView); // 作者別の画面のまま
+
+        var path = Path.Combine(_temp.Path, "artists-media.png");
+        StaRunner.Run(() =>
+        {
+            SnapshotScenario.Run(new SnapshotOptions(path, 1440, 900, 1.0, Demo: true) { Page = ShellViewModel.AuthorsLabel, SettingsTab = "アーティストのメディア" });
+            return 0;
+        });
+        var pixels = StaRunner.Run(() => Pixels(path));
+        Assert.Contains(Area(pixels, 600, 625, 130, 95), p => (p & 0xFFFFFF) != (pixels[640 * 1440 + 1000] & 0xFFFFFF)); // 作品のサムネイル
+    }
+
     /// <summary>
     /// 描いた画面: 左に作者の一覧（選んだ作者は青い枠）、右に詳しい欄（アカウントの「全部保存」は青）、
     /// フォルダーだけの作者は「作者に登録」（青）が出る。
