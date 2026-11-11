@@ -46,6 +46,7 @@ public sealed class FanSiteTests : IDisposable
         Write(@"fan\架空の作家\2024-08-11_架空の夏の投稿_3.mp4");
         Write(@"fan\架空の作家\2024-09-01_架空の秋の投稿_0.png");
         Write(@"fan\架空の作家\2024-09-01_架空の秋の投稿_1.zip");
+        Write(@"fan\別の架空の作家\架空の冬の投稿\01.jpg");
         Write(@"写真\架空の写真.jpg");
         Directory.CreateDirectory(_rootPath);
         _library.AddRoot(_rootPath);
@@ -110,7 +111,10 @@ public sealed class FanSiteTests : IDisposable
         Assert.False(shell.ShowDetailList);
         Assert.NotNull(shell.ListItems);
         var rows = shell.Works.OrderBy(r => r.Title, StringComparer.Ordinal).ToList();
-        Assert.Equal(["架空の夏の投稿", "架空の秋の投稿"], rows.Select(r => r.Title).Order(StringComparer.Ordinal));
+        Assert.Equal(["架空の冬の投稿", "架空の夏の投稿", "架空の秋の投稿"], rows.Select(r => r.Title).Order(StringComparer.Ordinal));
+        // おまかせは作家（対象フォルダーのすぐ下のフォルダー）ごとに分ける（2026-11-11 ユーザー希望）
+        Assert.Equal("別の架空の作家", rows.Single(r => r.Title == "架空の冬の投稿").GroupLabel);
+        Assert.All(rows.Where(r => r.Title != "架空の冬の投稿"), r => Assert.Equal("架空の作家", r.GroupLabel));
 
         await shell.WhenPostFilesLoaded();
         var summer = rows.Single(r => r.Title == "架空の夏の投稿");
@@ -118,6 +122,14 @@ public sealed class FanSiteTests : IDisposable
         Assert.Equal(4, summer.PostFiles!.Count); // 画像 3 枚と動画 1 本が 1 つの投稿
         Assert.StartsWith("2024/08/11 · 4 ファイル", summer.PostInfoText);
         Assert.Contains("2024-08-11_架空の夏の投稿_3.mp4", summer.PostFileChips);
+
+        // フォルダーにまとめると作家のカードが並び、入ると投稿の行になる
+        shell.GroupDisplay = GroupDisplay.Folders;
+        Assert.Equal(["別の架空の作家", "架空の作家"], shell.Items.OfType<GroupCard>().Select(g => g.Label).Order(StringComparer.Ordinal));
+        Assert.False(shell.IsPostView);
+        shell.OpenItemCommand.Execute(shell.Items.OfType<GroupCard>().Single(g => g.Label == "架空の作家"));
+        Assert.True(shell.IsPostView);
+        Assert.Equal(2, shell.Items.Count);
 
         // 対象から外すと、自動で付けた形式も外す
         await shell.SaveMediaAsync(fan.Id, new MediaEditRequest(fan.Name, fan.Icon, fan.OpenAs, fan.Extensions, [], null));

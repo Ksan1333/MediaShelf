@@ -285,6 +285,8 @@ public static class SnapshotScenario
                     shell.CheckExtension(extension); // v0.56.0: 拡張子の絞り込み
                 if (options.InGroup && shell.Items.OfType<GroupCard>().FirstOrDefault() is { } group)
                     shell.OpenItemCommand.Execute(group); // v0.80.0: グループに入った状態（新着の整理の入れる先が消えないかの確認）
+                if (options.InGroup && shell.IsPostView)
+                    Wait(shell.WhenPostFilesLoaded()); // v1.15.0: ファンサイトの作家のグループに入った投稿の一覧
                 if (shell.IsInboxPage && library.GetRoots().FirstOrDefault() is { } inboxRoot)
                 {
                     // v0.81.0: 最近使った先の見本と、入れる先を探した状態

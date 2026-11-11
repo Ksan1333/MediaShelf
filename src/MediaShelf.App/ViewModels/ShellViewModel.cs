@@ -894,7 +894,9 @@ public sealed partial class ShellViewModel : ObservableObject
             return;
         }
         // おまかせ:種類が混ざっていれば種類で、1 つの種類ならシリーズ・親フォルダー・ゲームの種類でまとめる
-        _effectiveGroupBy = GroupBy == GroupBy.Auto && AutoGrouping.IsMixed(_filtered) ? GroupBy.Kind : GroupBy;
+        // v1.15.0（2026-11-11 ユーザー希望「アーティスト名ごとにグループ分けして、その中に作品を出したい」）: ファンサイトのおまかせは作家（対象フォルダーのすぐ下のフォルダー）ごと
+        _effectiveGroupBy = GroupBy == GroupBy.Auto && IsFanMedia ? GroupBy.TopFolder
+            : GroupBy == GroupBy.Auto && AutoGrouping.IsMixed(_filtered) ? GroupBy.Kind : GroupBy;
         if (_effectiveGroupBy == GroupBy.Auto && !IsFolderMode)
             AutoGrouping.Assign(_filtered);
 

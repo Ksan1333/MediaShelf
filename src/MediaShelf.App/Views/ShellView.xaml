@@ -536,7 +536,7 @@
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="ListViewItem">
-                            <Border x:Name="Bd" Background="Transparent" Padding="8,4" CornerRadius="12" Margin="0,0,0,4">
+                            <Border x:Name="Bd" Background="Transparent" Padding="8,2" CornerRadius="10" Margin="0,0,0,2">
                                 <ContentPresenter />
                             </Border>
                             <ControlTemplate.Triggers>
@@ -1784,19 +1784,19 @@
                     </ListView.InputBindings>
                     <ListView.ItemTemplate>
                         <DataTemplate DataType="{x:Type vm:WorkRow}">
-                            <Grid Margin="4,8,4,8">
+                            <Grid Margin="4,3,4,3">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="168" />
+                                    <ColumnDefinition Width="96" />
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <!-- サムネイル -->
-                                <Grid Width="168" Height="120" VerticalAlignment="Top">
-                                    <Border CornerRadius="10" Background="{StaticResource Surface2Brush}">
-                                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE91B;" FontSize="32" Opacity="0.7"
+                                <Grid Width="96" Height="64" VerticalAlignment="Center">
+                                    <Border CornerRadius="8" Background="{StaticResource Surface2Brush}">
+                                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE91B;" FontSize="22" Opacity="0.7"
                                                    HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
                                     </Border>
-                                    <Border x:Name="PostPhoto" CornerRadius="10" ClipToBounds="True" Visibility="Collapsed">
+                                    <Border x:Name="PostPhoto" CornerRadius="8" ClipToBounds="True" Visibility="Collapsed">
                                         <Border.Background>
                                             <ImageBrush ImageSource="{Binding Thumbnail}" Stretch="UniformToFill" />
                                         </Border.Background>
@@ -1804,30 +1804,29 @@
                                             <BlurEffect Radius="{Binding BlurRadius}" KernelType="Gaussian" />
                                         </Border.Effect>
                                     </Border>
-                                    <Border CornerRadius="10" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" IsHitTestVisible="False" />
+                                    <Border CornerRadius="8" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" IsHitTestVisible="False" />
                                 </Grid>
-                                <!-- 題・日付・ファイルの一覧 -->
-                                <StackPanel Grid.Column="1" Margin="16,2,12,0">
-                                    <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}" />
-                                    <TextBlock Margin="0,3,0,0" FontSize="13" Foreground="{StaticResource MutedBrush}" Text="{Binding PostInfoText}" />
-                                    <ItemsControl Margin="0,8,0,0" ItemsSource="{Binding PostFileChips}" Focusable="False">
+                                <!-- 題・日付・ファイルの一覧（2026-11-11 ユーザー希望「もっと薄く」: ファイルは 1 行だけ、はみ出す分は切る） -->
+                                <StackPanel Grid.Column="1" Margin="14,0,12,0" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}" />
+                                    <TextBlock Margin="0,1,0,0" FontSize="13" Foreground="{StaticResource MutedBrush}" Text="{Binding PostInfoText}" TextTrimming="CharacterEllipsis" />
+                                    <ItemsControl Margin="0,4,0,0" ItemsSource="{Binding PostFileChips}" Focusable="False" ClipToBounds="True">
                                         <ItemsControl.ItemsPanel>
                                             <ItemsPanelTemplate>
-                                                <WrapPanel />
+                                                <StackPanel Orientation="Horizontal" />
                                             </ItemsPanelTemplate>
                                         </ItemsControl.ItemsPanel>
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate>
-                                                <Border Margin="0,0,6,6" Padding="8,3" CornerRadius="8" Background="{StaticResource Surface2Brush}" MaxWidth="320">
+                                                <Border Margin="0,0,6,0" Padding="7,1" CornerRadius="6" Background="{StaticResource Surface2Brush}" MaxWidth="260">
                                                     <TextBlock Text="{Binding}" FontSize="12" TextTrimming="CharacterEllipsis" ToolTip="{Binding}" />
                                                 </Border>
                                             </DataTemplate>
                                         </ItemsControl.ItemTemplate>
                                     </ItemsControl>
-                                    <TextBlock FontSize="12" Foreground="{StaticResource MutedBrush}" Text="{Binding PostFilesMore}" Style="{StaticResource CollapseWhenEmpty}" />
                                 </StackPanel>
                                 <!-- 操作: 開く・場所を開く・投稿をまるごとごみ箱へ -->
-                                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Top">
+                                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                                     <Button Style="{StaticResource FilterButton}" Content="開く" CommandParameter="{Binding}"
                                             Command="{Binding Data.OpenItemCommand, Source={StaticResource Shell}}" />
                                     <Button Style="{StaticResource FilterButton}" Margin="6,0,0,0" ToolTip="ファイルの場所を開く" CommandParameter="{Binding}"
