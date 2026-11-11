@@ -353,6 +353,7 @@ public sealed partial class ShellViewModel : ObservableObject
 
     partial void OnIsGridViewChanged(bool value)
     {
+        RaisePostView();
         BuildListItems();
         RememberView();
         SaveSettings();
@@ -596,6 +597,8 @@ public sealed partial class ShellViewModel : ObservableObject
             ? _allWorks.Any(w => w.Policy.Handling == FolderHandling.Inbox)
                 ? "新着の整理は空です。新しく増えた作品はすべて確認しました。"
                 : "新着の整理のフォルダーがありません。フォルダー画面でフォルダーを右クリックし、「扱い › 新着の整理」を選んでください。"
+            : IsFanMedia && CurrentMedia!.Folders.Count == 0
+                ? "ファンサイトのフォルダーがまだ選ばれていません。設定の「メディア」で「ファンサイト」の歯車を押し、投稿を作者ごとに入れたフォルダーを対象フォルダーに足してください。名前の最後の番号で投稿ごとに束ね、1 投稿 1 行で並べます。"
             : "条件に合う作品はありません。";
 
     partial void OnSelectedNavChanged(NavItem value)
@@ -732,6 +735,7 @@ public sealed partial class ShellViewModel : ObservableObject
         OnPropertyChanged(nameof(CountText));
         ShowKindBadges = _filtered.Select(r => r.Kind).Distinct().Skip(1).Any();
         OnPropertyChanged(nameof(ShowReviewReasons));
+        RaisePostView(); // v1.15.0: ファンサイトの投稿の一覧に切り替わる
         BuildRows();
         BuildListItems();
     }
@@ -742,7 +746,7 @@ public sealed partial class ShellViewModel : ObservableObject
     /// </summary>
     private void BuildListItems()
     {
-        if (IsGridView)
+        if (UsesCardRows)
         {
             ListItems = null;
             _listSource = null;
@@ -753,6 +757,7 @@ public sealed partial class ShellViewModel : ObservableObject
         if (IsSectionGrouped)
             list.GroupDescriptions.Add(new PropertyGroupDescription(nameof(WorkRow.GroupLabel)));
         ListItems = list;
+        LoadPostFiles(_listSource); // v1.15.0: ファンサイトの投稿の行のファイルの一覧
     }
 
     partial void OnSelectedItemChanged(GalleryItem? oldValue, GalleryItem? newValue)

@@ -530,6 +530,28 @@
                 </Style.Triggers>
             </Style>
 
+            <!-- v1.15.0 ファンサイトの投稿の行（詳細の行と同じメニュー・選択。中身は ItemTemplate） -->
+            <Style x:Key="PostListItem" TargetType="ListViewItem" BasedOn="{StaticResource WorkListItem}">
+                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="ListViewItem">
+                            <Border x:Name="Bd" Background="Transparent" Padding="8,4" CornerRadius="12" Margin="0,0,0,4">
+                                <ContentPresenter />
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Bd" Property="Background" Value="{StaticResource SurfaceBrush}" />
+                                </Trigger>
+                                <Trigger Property="IsSelected" Value="True">
+                                    <Setter TargetName="Bd" Property="Background" Value="{StaticResource Surface3Brush}" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
             <!-- カード 1 枚 -->
             <DataTemplate DataType="{x:Type vm:WorkRow}">
                 <Border x:Name="Card" Margin="0,0,16,16" CornerRadius="14" Cursor="Hand"
@@ -1674,7 +1696,7 @@
                 </Border>
                 <!-- カード表示（行単位で仮想化） -->
                 <ItemsControl x:Name="CardList" ItemsSource="{Binding Rows}"
-                              Visibility="{Binding IsGridView, Converter={StaticResource BoolToVisibility}}"
+                              Visibility="{Binding ShowCardList, Converter={StaticResource BoolToVisibility}}"
                               VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
                               VirtualizingPanel.ScrollUnit="Pixel" ScrollViewer.CanContentScroll="True"
                               SizeChanged="OnCardListSizeChanged" ScrollViewer.ScrollChanged="OnGalleryScrollChanged">
@@ -1695,7 +1717,7 @@
 
                 <!-- リスト表示 -->
                 <Border Margin="32,0,32,16" CornerRadius="16" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
-                        Visibility="{Binding IsListView, Converter={StaticResource BoolToVisibility}}">
+                        Visibility="{Binding ShowDetailList, Converter={StaticResource BoolToVisibility}}">
                     <ListView GridViewColumnHeader.Click="OnGridHeaderClick" ItemsSource="{Binding ListItems}" SelectedItem="{Binding SelectedItem}" SelectionMode="Extended" SelectionChanged="OnListSelectionChanged" ScrollViewer.ScrollChanged="OnGalleryScrollChanged" MouseLeftButtonUp="OnListClick" BorderThickness="0" Background="Transparent"
                               Foreground="{StaticResource TextBrush}" ItemContainerStyle="{StaticResource WorkListItem}"
                               VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
@@ -1734,6 +1756,98 @@
                         </ListView.View>
                     </ListView>
                 </Border>
+
+                <!-- v1.15.0 ファンサイトの投稿の一覧（2026-11-11 ユーザー希望「一覧では一行ずつ表示し、ファイル名（タイトル）と年月日、ファイル一覧、サムネイル」
+                     「そのファイル丸ごと削除したりとかそんな操作も」）: 1 投稿 1 行。選択・右クリック・少しずつの表示は詳細（リスト）と同じ -->
+                <ListView x:Name="PostList" Margin="32,0,16,16" ItemsSource="{Binding ListItems}" SelectedItem="{Binding SelectedItem}" SelectionMode="Extended"
+                          SelectionChanged="OnListSelectionChanged" ScrollViewer.ScrollChanged="OnGalleryScrollChanged" MouseLeftButtonUp="OnListClick"
+                          BorderThickness="0" Background="Transparent" Foreground="{StaticResource TextBrush}" ItemContainerStyle="{StaticResource PostListItem}"
+                          ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                          VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel"
+                          VirtualizingPanel.IsVirtualizingWhenGrouping="True"
+                          Visibility="{Binding IsPostView, Converter={StaticResource BoolToVisibility}}">
+                    <ListView.GroupStyle>
+                        <GroupStyle>
+                            <GroupStyle.HeaderTemplate>
+                                <DataTemplate>
+                                    <StackPanel Orientation="Horizontal" Margin="4,14,0,6">
+                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}" />
+                                        <TextBlock Text="{Binding ItemCount}" Margin="10,0,0,0" FontSize="12" VerticalAlignment="Center" Foreground="{StaticResource Accent2Brush}" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </GroupStyle.HeaderTemplate>
+                        </GroupStyle>
+                    </ListView.GroupStyle>
+                    <ListView.InputBindings>
+                        <MouseBinding Gesture="LeftDoubleClick" Command="{Binding OpenItemCommand}" CommandParameter="{Binding SelectedItem}" />
+                        <KeyBinding Key="Enter" Command="{Binding OpenItemCommand}" CommandParameter="{Binding SelectedItem}" />
+                    </ListView.InputBindings>
+                    <ListView.ItemTemplate>
+                        <DataTemplate DataType="{x:Type vm:WorkRow}">
+                            <Grid Margin="4,8,4,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="168" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <!-- サムネイル -->
+                                <Grid Width="168" Height="120" VerticalAlignment="Top">
+                                    <Border CornerRadius="10" Background="{StaticResource Surface2Brush}">
+                                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE91B;" FontSize="32" Opacity="0.7"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
+                                    </Border>
+                                    <Border x:Name="PostPhoto" CornerRadius="10" ClipToBounds="True" Visibility="Collapsed">
+                                        <Border.Background>
+                                            <ImageBrush ImageSource="{Binding Thumbnail}" Stretch="UniformToFill" />
+                                        </Border.Background>
+                                        <Border.Effect>
+                                            <BlurEffect Radius="{Binding BlurRadius}" KernelType="Gaussian" />
+                                        </Border.Effect>
+                                    </Border>
+                                    <Border CornerRadius="10" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" IsHitTestVisible="False" />
+                                </Grid>
+                                <!-- 題・日付・ファイルの一覧 -->
+                                <StackPanel Grid.Column="1" Margin="16,2,12,0">
+                                    <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}" />
+                                    <TextBlock Margin="0,3,0,0" FontSize="13" Foreground="{StaticResource MutedBrush}" Text="{Binding PostInfoText}" />
+                                    <ItemsControl Margin="0,8,0,0" ItemsSource="{Binding PostFileChips}" Focusable="False">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <WrapPanel />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Margin="0,0,6,6" Padding="8,3" CornerRadius="8" Background="{StaticResource Surface2Brush}" MaxWidth="320">
+                                                    <TextBlock Text="{Binding}" FontSize="12" TextTrimming="CharacterEllipsis" ToolTip="{Binding}" />
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <TextBlock FontSize="12" Foreground="{StaticResource MutedBrush}" Text="{Binding PostFilesMore}" Style="{StaticResource CollapseWhenEmpty}" />
+                                </StackPanel>
+                                <!-- 操作: 開く・場所を開く・投稿をまるごとごみ箱へ -->
+                                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Top">
+                                    <Button Style="{StaticResource FilterButton}" Content="開く" CommandParameter="{Binding}"
+                                            Command="{Binding Data.OpenItemCommand, Source={StaticResource Shell}}" />
+                                    <Button Style="{StaticResource FilterButton}" Margin="6,0,0,0" ToolTip="ファイルの場所を開く" CommandParameter="{Binding}"
+                                            Command="{Binding Data.RevealCommand, Source={StaticResource Shell}}">
+                                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE838;" />
+                                    </Button>
+                                    <Button Style="{StaticResource FilterButton}" Margin="6,0,0,0" ToolTip="投稿のファイルをまるごとごみ箱へ (Del)" CommandParameter="{Binding}"
+                                            Command="{Binding Data.DeleteCommand, Source={StaticResource Shell}}">
+                                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Foreground="{StaticResource DangerBrush}" />
+                                    </Button>
+                                </StackPanel>
+                            </Grid>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding HasThumbnail}" Value="True">
+                                    <Setter TargetName="PostPhoto" Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
+                        </DataTemplate>
+                    </ListView.ItemTemplate>
+                </ListView>
 
                 <!-- 空の状態 -->
                 <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center"

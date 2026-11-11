@@ -44,7 +44,7 @@ public sealed class CatalogStore(CatalogDatabase database)
         if (addToBuiltinMedia)
         using (var media = Command(connection, transaction, """
             INSERT OR IGNORE INTO media_folders (media_id, root_id, relative_path)
-            SELECT id, $root, '' FROM media_definitions WHERE builtin_key IS NOT NULL;
+            SELECT id, $root, '' FROM media_definitions WHERE builtin_key IS NOT NULL AND builtin_key <> 'fan';
             """))
         {
             media.Parameters.AddWithValue("$root", id);

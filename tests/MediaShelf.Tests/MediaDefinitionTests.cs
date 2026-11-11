@@ -61,15 +61,16 @@ public sealed class MediaDefinitionTests : IDisposable
     {
         Library();
         var media = _library.GetMediaDefinitions();
-        Assert.Equal(["画像", "動画", "ドキュメント", "音声", "ゲーム"], media.Select(m => m.Name)); // D1・D2・D5。並びは 2026-11-04 ユーザー指定（v0.55.0）
-        Assert.Equal([BuiltinMedia.Image, BuiltinMedia.Video, BuiltinMedia.Document, BuiltinMedia.Audio, BuiltinMedia.Game], media.Select(m => m.BuiltinKey));
-        Assert.Equal([MediaKind.Image, MediaKind.Video, MediaKind.Manga, MediaKind.Audio, MediaKind.Game], media.Select(m => m.OpenAs));
+        Assert.Equal(["画像", "動画", "ドキュメント", "音声", "ゲーム", "ファンサイト"], media.Select(m => m.Name)); // D1・D2・D5（v1.15.0 でファンサイト）。並びは 2026-11-04 ユーザー指定（v0.55.0）
+        Assert.Equal([BuiltinMedia.Image, BuiltinMedia.Video, BuiltinMedia.Document, BuiltinMedia.Audio, BuiltinMedia.Game, BuiltinMedia.Fan], media.Select(m => m.BuiltinKey));
+        Assert.Equal([MediaKind.Image, MediaKind.Video, MediaKind.Manga, MediaKind.Audio, MediaKind.Game, MediaKind.Image], media.Select(m => m.OpenAs));
         var rootId = _library.GetRoots().Single().Root.Id;
-        Assert.All(media, m => Assert.Equal([new MediaFolder(rootId, "")], m.Folders)); // 足したルートは基本メディアの対象にも入る（§6.4）
+        Assert.All(media.Where(m => m.BuiltinKey != BuiltinMedia.Fan), m => Assert.Equal([new MediaFolder(rootId, "")], m.Folders)); // 足したルートは基本メディアの対象にも入る（§6.4）
+        Assert.Empty(media.Single(m => m.BuiltinKey == BuiltinMedia.Fan).Folders); // v1.15.0: ファンサイトは自分で選ぶ
 
         var shell = Shell();
         shell.Reload();
-        Assert.Equal(["すべて", "動画", "ドキュメント", "音声"], Shown(shell)); // v0.48.0 の既定と同じ。アニメは無い
+        Assert.Equal(["すべて", "動画", "ドキュメント", "音声", "ファンサイト"], Shown(shell)); // v0.48.0 の既定と同じ（v1.15.0 でファンサイト）。アニメは無い
         Assert.DoesNotContain(shell.NavItems, n => n.Label == "アニメ");
         Assert.All(shell.NavItems.Where(n => n.IsMedia), n => Assert.NotEqual("", n.Glyph)); // 左の一覧にアイコンを出す
         shell.SelectedNav = shell.NavItems.Single(n => n.Label == "ドキュメント");
@@ -119,8 +120,8 @@ public sealed class MediaDefinitionTests : IDisposable
         var work = store.ListWorks().Single();
         Assert.Equal(("w1", MediaKind.Image, true), (work.Id, work.Kind, work.IsFavorite));
         var media = store.GetMediaDefinitions();
-        Assert.Equal(5, media.Count);
-        Assert.All(media, m => Assert.Equal(["r1", "r2"], m.Folders.Select(f => f.RootId)));
+        Assert.Equal(6, media.Count);
+        Assert.All(media.Where(m => m.BuiltinKey != BuiltinMedia.Fan), m => Assert.Equal(["r1", "r2"], m.Folders.Select(f => f.RootId)));
         Assert.True(File.Exists(Directory.GetFiles(Path.GetDirectoryName(path)!, "library.db.v21.*.bak").Single())); // 移す前に複製を残す（§5.15）
     }
 
@@ -133,10 +134,10 @@ public sealed class MediaDefinitionTests : IDisposable
 
         var shell = Shell();
 
-        Assert.Equal(["すべて", "画像", "動画"], Shown(shell));
+        Assert.Equal(["すべて", "画像", "動画", "ファンサイト"], Shown(shell));
         Assert.Null(new ViewSettingsStore(SettingsPath).Load().LibraryItems);
-        Assert.Equal([false, false, true, true, true], _library.GetMediaDefinitions().Select(m => m.Hidden));
-        Assert.Equal(["すべて", "画像", "動画"], Shown(Shell())); // 次の起動でも同じ
+        Assert.Equal([false, false, true, true, true, false], _library.GetMediaDefinitions().Select(m => m.Hidden));
+        Assert.Equal(["すべて", "画像", "動画", "ファンサイト"], Shown(Shell())); // 次の起動でも同じ
     }
 
     [Fact]
@@ -146,14 +147,14 @@ public sealed class MediaDefinitionTests : IDisposable
         var shell = Shell();
         shell.Reload();
         shell.MediaRows.Single(r => r.Name == "画像").IsShown = true;
-        Assert.Equal(["すべて", "画像", "動画", "ドキュメント", "音声"], Shown(shell));
+        Assert.Equal(["すべて", "画像", "動画", "ドキュメント", "音声", "ファンサイト"], Shown(shell));
 
         shell.SelectedNav = shell.NavItems.Single(n => n.Label == "動画");
         shell.MediaRows.Single(r => r.Name == "動画").IsShown = false;
 
         Assert.Equal("すべて", shell.SelectedNav.Label);
-        Assert.Equal(["すべて", "画像", "ドキュメント", "音声"], Shown(shell));
-        Assert.Equal(["すべて", "画像", "ドキュメント", "音声"], Shown(Shell()));
+        Assert.Equal(["すべて", "画像", "ドキュメント", "音声", "ファンサイト"], Shown(shell));
+        Assert.Equal(["すべて", "画像", "ドキュメント", "音声", "ファンサイト"], Shown(Shell()));
     }
 
     [Fact]
@@ -169,14 +170,14 @@ public sealed class MediaDefinitionTests : IDisposable
         await shell.EditMediaCommand.ExecuteAsync(shell.MediaRows.Single(r => r.Name == "ドキュメント"));
 
         Assert.Equal(("ドキュメント", "book"), (dialogs.LastDefaults!.Name, dialogs.LastDefaults.Icon)); // 「既定に戻す」の値
-        Assert.Equal(["すべて", "動画", "漫画", "音声"], Shown(shell));
+        Assert.Equal(["すべて", "動画", "漫画", "音声", "ファンサイト"], Shown(shell));
         Assert.Equal("漫画", shell.SelectedNav.Label); // 開いていた画面はそのまま
         Assert.Equal(["架空のまんが 第1巻"], shell.Works.Select(w => w.Title));
         Assert.Equal(MediaIcons.GlyphOf("note"), shell.NavItems.Single(n => n.Label == "漫画").Glyph);
         Assert.Equal("「ドキュメント」を「漫画」に変えました", shell.StatusText);
         var again = Shell();
         again.Reload();
-        Assert.Equal(["すべて", "動画", "漫画", "音声"], Shown(again));
+        Assert.Equal(["すべて", "動画", "漫画", "音声", "ファンサイト"], Shown(again));
         Assert.Equal(BuiltinMedia.Document, _library.GetMediaDefinitions().Single(m => m.Name == "漫画").BuiltinKey);
     });
 
@@ -206,17 +207,17 @@ public sealed class MediaDefinitionTests : IDisposable
         string Id(string name) => shell.MediaRows.Single(r => r.Name == name).Media.Id;
 
         shell.MoveMediaTo(Id("音声"), ShellViewModel.DropIndex(3, 1)); // 音声を 画像 と 動画 の間へ
-        Assert.Equal(["画像", "音声", "動画", "ドキュメント", "ゲーム"], shell.MediaRows.Select(r => r.Name));
+        Assert.Equal(["画像", "音声", "動画", "ドキュメント", "ゲーム", "ファンサイト"], shell.MediaRows.Select(r => r.Name));
         Assert.Equal("「音声」を 2 番目にしました", shell.StatusText);
 
-        shell.MoveMediaTo(Id("画像"), ShellViewModel.DropIndex(0, 5)); // 画像を最後の後ろへ
-        Assert.Equal(["音声", "動画", "ドキュメント", "ゲーム", "画像"], shell.MediaRows.Select(r => r.Name));
+        shell.MoveMediaTo(Id("画像"), ShellViewModel.DropIndex(0, 6)); // 画像を最後の後ろへ
+        Assert.Equal(["音声", "動画", "ドキュメント", "ゲーム", "ファンサイト", "画像"], shell.MediaRows.Select(r => r.Name));
         shell.MoveMediaTo(Id("動画"), ShellViewModel.DropIndex(1, 2)); // 自分のすぐ後ろの隙間は動かない
         shell.MoveMediaTo(Id("動画"), 99); // 範囲の外は端へ
-        Assert.Equal(["音声", "ドキュメント", "ゲーム", "画像", "動画"], shell.MediaRows.Select(r => r.Name));
+        Assert.Equal(["音声", "ドキュメント", "ゲーム", "ファンサイト", "画像", "動画"], shell.MediaRows.Select(r => r.Name));
 
-        Assert.Equal(["すべて", "音声", "ドキュメント", "動画"], Shown(shell));
-        Assert.Equal(["すべて", "音声", "ドキュメント", "動画"], Shown(Shell()));
+        Assert.Equal(["すべて", "音声", "ドキュメント", "ファンサイト", "動画"], Shown(shell));
+        Assert.Equal(["すべて", "音声", "ドキュメント", "ファンサイト", "動画"], Shown(Shell()));
     }
 
     [Theory]

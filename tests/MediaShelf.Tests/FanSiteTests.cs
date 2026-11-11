@@ -1,0 +1,153 @@
+using System.IO;
+using MediaShelf.App.Services;
+using MediaShelf.App.ViewModels;
+using MediaShelf.Core.Catalog;
+using MediaShelf.Core.Model;
+using MediaShelf.Core.Platform;
+using MediaShelf.Data;
+using MediaShelf.Scanning;
+
+namespace MediaShelf.Tests;
+
+/// <summary>v1.15.0: 基本メディア「ファンサイト」（投稿ごとに束ね、1 投稿 1 行で並べる）。名前はすべて架空。</summary>
+public sealed class FanSiteTests : IDisposable
+{
+    private readonly TempDirectory _temp = new();
+    private readonly FakeVolumeCatalog _volumes = new();
+    private readonly LibraryService _library;
+    private readonly string _rootPath;
+
+    public FanSiteTests()
+    {
+        var database = new CatalogDatabase(_temp.Combine("data", "library.db"));
+        database.Migrate();
+        _library = new LibraryService(new CatalogStore(database), _volumes, new DirectoryWalker(new ZipInspector()));
+        _rootPath = _temp.Combine("E", "Library");
+        _volumes.Set("vol-e", _temp.Combine("E"));
+    }
+
+    public void Dispose() => _temp.Dispose();
+
+    private string RootId => _library.GetRoots().Single().Root.Id;
+
+    private MediaDefinition Fan => _library.GetMediaDefinitions().Single(m => m.BuiltinKey == BuiltinMedia.Fan);
+
+    private void Write(string relative)
+    {
+        var path = Path.Combine(_rootPath, relative);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllBytes(path, [1, 2, 3]);
+    }
+
+    private void Library()
+    {
+        for (var i = 0; i < 3; i++)
+            Write($@"fan\架空の作家\2024-08-11_架空の夏の投稿_{i}.jpg");
+        Write(@"fan\架空の作家\2024-08-11_架空の夏の投稿_3.mp4");
+        Write(@"fan\架空の作家\2024-09-01_架空の秋の投稿_0.png");
+        Write(@"fan\架空の作家\2024-09-01_架空の秋の投稿_1.zip");
+        Write(@"写真\架空の写真.jpg");
+        Directory.CreateDirectory(_rootPath);
+        _library.AddRoot(_rootPath);
+        _library.ScanRoot(_library.GetRoots().Single());
+    }
+
+    private ShellViewModel Shell()
+    {
+        var shell = TestShell.Flat(new ShellViewModel(_library, new NullOpener(), new Dialogs(), settings: new ViewSettingsStore(_temp.Combine("data", "settings.json"))));
+        shell.Reload();
+        return shell;
+    }
+
+    [Fact]
+    public void FanMedia_IsBuiltin_AndNewRootsAreNotAddedToIt()
+    {
+        Library();
+        var fan = Fan;
+        Assert.Equal(("ファンサイト", false), (fan.Name, fan.Hidden));
+        Assert.Empty(fan.Folders); // 対象フォルダーは自分で選ぶ
+        Assert.All(_library.GetMediaDefinitions().Where(m => m.IsBuiltin && m.BuiltinKey != BuiltinMedia.Fan), m => Assert.NotEmpty(m.Folders));
+        // 画像の拡張子の候補に動画は入らない（ファンサイトは種類を問わないので、開き方の候補に混ぜない）
+        Assert.DoesNotContain("mp4", MediaExtensions.CandidatesOf(MediaKind.Image));
+    }
+
+    [Fact]
+    public void FanMatcher_TakesPostsOfAnyKind()
+    {
+        var media = Fan with { Folders = [new MediaFolder("r", "fan")] };
+        var matcher = new MediaMatcher(media);
+        WorkSummary Work(string path, WorkUnit unit, MediaKind kind) =>
+            new("id", "r", path, unit, kind, "t", AgeRating.Unrated, false, null, Availability.Online, 1, DateTime.UtcNow);
+
+        Assert.True(matcher.Contains(Work(@"fan\架空\2024-08-11_架空の投稿", WorkUnit.Group, MediaKind.Mixed)));
+        Assert.True(matcher.Contains(Work(@"fan\架空\架空の動画.mp4", WorkUnit.File, MediaKind.Video)));
+        Assert.True(matcher.Contains(Work(@"fan\架空\架空の本.zip", WorkUnit.File, MediaKind.Manga)));
+        Assert.False(matcher.Contains(Work(@"fan\架空\架空のゲーム.exe", WorkUnit.File, MediaKind.Game)));
+        Assert.False(matcher.Contains(Work(@"写真\架空の写真.jpg", WorkUnit.File, MediaKind.Image)));
+    }
+
+    [Theory]
+    [InlineData("2024-08-11_架空の投稿", "2024-08-11")]
+    [InlineData("20230105 架空の投稿", "2023-01-05")]
+    [InlineData("架空の投稿", null)]
+    [InlineData("12345678_架空の投稿", null)]
+    public void DateOf_ReadsLeadingDate(string key, string? date) => Assert.Equal(date, FolderFormats.DateOf(key));
+
+    [Fact]
+    public void ChoosingFolders_GroupsPosts_AndShowsOneRowPerPost() => UiThread.Run(async () =>
+    {
+        Library();
+        var shell = Shell();
+        var fan = Fan;
+
+        var saved = await shell.SaveMediaAsync(fan.Id, new MediaEditRequest(fan.Name, fan.Icon, fan.OpenAs, fan.Extensions, [new MediaFolder(RootId, "fan")], null));
+
+        Assert.True(saved);
+        Assert.Equal(FolderFormats.FanPostsId, _library.GetFolderPolicies().Own(RootId, "fan")!.FormatId); // 投稿ごとの形式を自動で付ける
+        shell.SelectedNav = shell.NavItems.Single(n => n.Media?.Id == fan.Id);
+        Assert.True(shell.IsPostView);
+        Assert.False(shell.ShowCardList);
+        Assert.False(shell.ShowDetailList);
+        Assert.NotNull(shell.ListItems);
+        var rows = shell.Works.OrderBy(r => r.Title, StringComparer.Ordinal).ToList();
+        Assert.Equal(["架空の夏の投稿", "架空の秋の投稿"], rows.Select(r => r.Title).Order(StringComparer.Ordinal));
+
+        await shell.WhenPostFilesLoaded();
+        var summer = rows.Single(r => r.Title == "架空の夏の投稿");
+        Assert.Equal("2024/08/11", summer.PostDateText);
+        Assert.Equal(4, summer.PostFiles!.Count); // 画像 3 枚と動画 1 本が 1 つの投稿
+        Assert.StartsWith("2024/08/11 · 4 ファイル", summer.PostInfoText);
+        Assert.Contains("2024-08-11_架空の夏の投稿_3.mp4", summer.PostFileChips);
+
+        // 対象から外すと、自動で付けた形式も外す
+        await shell.SaveMediaAsync(fan.Id, new MediaEditRequest(fan.Name, fan.Icon, fan.OpenAs, fan.Extensions, [], null));
+        Assert.Null(_library.GetFolderPolicies().Own(RootId, "fan")?.FormatId);
+    });
+
+    [Fact]
+    public void OtherMedia_KeepCardsAndDetails() => UiThread.Run(() =>
+    {
+        Library();
+        var shell = Shell();
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "すべて");
+        Assert.False(shell.IsPostView);
+        Assert.Equal(shell.IsGridView, shell.ShowCardList);
+        return Task.CompletedTask;
+    });
+
+    private sealed class NullOpener : IFileOpener
+    {
+        public OpenResult Open(string fullPath) => OpenResult.Opened;
+
+        public OpenResult Reveal(string fullPath) => OpenResult.Opened;
+    }
+
+    private sealed class Dialogs : IDialogService
+    {
+        public string? PickFolder(string title) => null;
+
+        public string? PromptRename(string heading, string currentName, string? extension, Func<string, RenamePreview> preview) => null;
+
+        public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText) => true;
+    }
+}

@@ -167,6 +167,27 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
     /// <summary>投稿日・発行日（なければ撮影日の日付部分）。</summary>
     public override string DateText => Work.FirstFact(NameFields.Date) ?? Work.FirstFact(NameFields.ShotAt)?.Split('T')[0] ?? "";
 
+    // ---- ファンサイトの投稿の行（v1.15.0） ----
+
+    /// <summary>投稿のファイル名（並べたときに裏で読む。まだなら null）。</summary>
+    [CommunityToolkit.Mvvm.ComponentModel.ObservableProperty]
+    [CommunityToolkit.Mvvm.ComponentModel.NotifyPropertyChangedFor(nameof(PostFileChips), nameof(PostFilesMore), nameof(PostInfoText))]
+    public partial IReadOnlyList<string>? PostFiles { get; set; }
+
+    /// <summary>行に並べるファイル名（最初の 12 件）。</summary>
+    public IReadOnlyList<string> PostFileChips => PostFiles?.Take(PostChipLimit).ToList() ?? [];
+
+    /// <summary>並べきれなかったファイルの数（「ほか N 件」。なければ空）。</summary>
+    public string PostFilesMore => PostFiles is { Count: > PostChipLimit } files ? $"ほか {files.Count - PostChipLimit:N0} 件" : "";
+
+    private const int PostChipLimit = 12;
+
+    /// <summary>投稿の日付（「2024/08/11」。名前に日付がなければ空）。</summary>
+    public string PostDateText => (DateText.Length > 0 ? DateText : FolderFormats.DateOf(Path.GetFileName(Work.SourcePath)) ?? "").Replace('-', '/');
+
+    /// <summary>投稿の 2 行目: 日付・ファイルの数・容量。</summary>
+    public string PostInfoText => string.Join(" · ", new[] { PostDateText, PostFiles is { Count: > 0 } files ? $"{files.Count:N0} ファイル" : "", SizeText }.Where(s => s.Length > 0));
+
     /// <summary>カードの 2 行目。遊んだことのあるゲームは、フォルダー/ファイル・版数・容量の代わりに遊んだ時間を出す（カードの幅に収める）。</summary>
     public string Subtitle => Work.PlayTime > TimeSpan.Zero
         ? string.Join(" · ", new[] { Author, "プレイ " + Games.PlayTimeText.Format(Work.PlayTime).Replace(" ", "") }.Where(s => s.Length > 0))

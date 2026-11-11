@@ -354,7 +354,7 @@ public sealed class MediaStage2Tests : IDisposable
         await shell.DeleteMediaCommand.ExecuteAsync(shell.MediaRows.Single(r => r.Name == "画像"));
         await shell.DeleteMediaCommand.ExecuteAsync(shell.MediaRows.Single(r => r.Name == "CG"));
 
-        Assert.Equal(5, _library.GetMediaDefinitions().Count); // 基本メディアは残る（隠すだけ）
+        Assert.Equal(6, _library.GetMediaDefinitions().Count); // 基本メディアは残る（隠すだけ。v1.15.0 でファンサイトを足した）
         Assert.DoesNotContain(shell.NavItems, n => n.Label == "CG");
         Assert.Single(_library.ListWorks()); // 作品はそのまま
     });
@@ -403,7 +403,7 @@ public sealed class MediaStage2Tests : IDisposable
         migrated.Migrate();
 
         var store = new CatalogStore(migrated);
-        Assert.Equal(["画像", "動画", "ドキュメント", "音声", "ゲーム"], store.GetMediaDefinitions().Select(m => m.Name)); // 2026-11-04 ユーザー指定
+        Assert.Equal(["画像", "動画", "ドキュメント", "音声", "ゲーム", "ファンサイト"], store.GetMediaDefinitions().Select(m => m.Name)); // 2026-11-04 ユーザー指定
         var works = store.ListWorks().ToDictionary(w => w.Id);
         Assert.Equal("mp4", works["w1"].MainExtension);
         Assert.Equal("exe", works["w2"].MainExtension); // 画像が多くても、ゲームは EXE

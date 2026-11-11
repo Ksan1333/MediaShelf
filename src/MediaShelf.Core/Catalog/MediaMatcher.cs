@@ -34,6 +34,9 @@ public sealed class MediaMatcher
     {
         if (!InFolders(work.RootId, work.SourcePath))
             return false;
+        // v1.15.0: ファンサイトは種類を問わない。投稿の束・フォルダーはそのまま入れ、ファイルは拡張子で決める
+        if (_media.BuiltinKey == BuiltinMedia.Fan)
+            return work.Unit != WorkUnit.File || (work.Extension is { } fanExtension && _extensions.Contains(fanExtension));
         if (_media.IsBuiltin)
         {
             if (work.Kind != _media.OpenAs)
@@ -90,11 +93,11 @@ public static class MediaExtensions
     /// ほかの拡張子は「その他の拡張子」に書く。
     /// </summary>
     public static IReadOnlyList<string> CandidatesOf(MediaKind openAs) =>
-        BuiltinMedia.Defaults.Where(d => d.OpenAs == openAs).SelectMany(d => d.Extensions.Concat(d.Optional ?? [])).Distinct().ToList();
+        BuiltinMedia.ByOpenAs(openAs).SelectMany(d => d.Extensions.Concat(d.Optional ?? [])).Distinct().ToList();
 
     /// <summary>初期の拡張子（候補のうち初期でチェックするもの。新しい形式は外す。D11）。</summary>
     public static IReadOnlyList<string> DefaultsOf(MediaKind openAs) =>
-        BuiltinMedia.Defaults.Where(d => d.OpenAs == openAs).SelectMany(d => d.Extensions).Distinct().ToList();
+        BuiltinMedia.ByOpenAs(openAs).SelectMany(d => d.Extensions).Distinct().ToList();
 
     /// <summary>
     /// アプリの中では開けない拡張子（v0.56.0。D14）: 動画・音声・画像・ZIP・PDF・EXE などの決まった種類でないもの（rar・7z・epub・psd・clip・html や、

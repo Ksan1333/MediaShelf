@@ -555,6 +555,19 @@ internal static class Schema
             full_hash   TEXT
         );
         """,
+
+        // v32（2026-11-11 ユーザー希望「メディアとしてファンサイトというジャンルを考えてほしい」）: 基本メディア「ファンサイト」。
+        // 対象フォルダーは空（自分で選ぶ。選んだフォルダーには投稿ごとの形式を付ける）。同じ名前の自分のメディアがあれば「ファンサイト（基本）」にする
+        """
+        INSERT OR IGNORE INTO media_definitions (id, name, icon, open_as, builtin_key, sort_order, extensions_json, hidden)
+            SELECT 'fan', 'ファンサイト', 'palette', 'image', 'fan', COALESCE(MAX(sort_order), 0) + 1,
+                '["jpg","jpeg","png","gif","webp","bmp","avif","mp4","mkv","webm","mov","m4v","mp3","wav","m4a","zip","pdf"]', 0
+            FROM media_definitions;
+        INSERT OR IGNORE INTO media_definitions (id, name, icon, open_as, builtin_key, sort_order, extensions_json, hidden)
+            SELECT 'fan', 'ファンサイト（基本）', 'palette', 'image', 'fan', COALESCE(MAX(sort_order), 0) + 1,
+                '["jpg","jpeg","png","gif","webp","bmp","avif","mp4","mkv","webm","mov","m4v","mp3","wav","m4a","zip","pdf"]', 0
+            FROM media_definitions;
+        """,
     ];
 
 }

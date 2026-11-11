@@ -1469,6 +1469,19 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
     private IEnumerable<string> AssetPaths(WorkSummary work) => store.GetWorkAssets(work.Id).Select(a => a.RelativePath);
 
     /// <summary>
+    /// 作品のファイルの名前（v1.15.0。ファンサイトの投稿の行）。ファイルの作品はその名前、束はファイル名、フォルダーはフォルダーの中のパス。
+    /// </summary>
+    public IReadOnlyList<string> GetWorkFileNames(WorkSummary work)
+    {
+        if (work.Unit == WorkUnit.File)
+            return [Path.GetFileName(work.SourcePath)];
+        var assets = store.GetWorkAssets(work.Id).OrderBy(a => a.Ordinal).ThenBy(a => a.RelativePath, StringComparer.OrdinalIgnoreCase);
+        return work.Unit == WorkUnit.Folder
+            ? assets.Select(a => Path.GetRelativePath(work.SourcePath, a.RelativePath)).ToList()
+            : assets.Select(a => Path.GetFileName(a.RelativePath)).ToList();
+    }
+
+    /// <summary>
     /// DB の付け替え用の移動の一覧。ファイルの束（v0.44.0）は作品のパス（束の名前）がファイルとしては無いので、その付け替えを先頭に足す。
     /// </summary>
     private static IReadOnlyList<(string From, string To)> WithGroupPath(WorkSummary work, IReadOnlyList<(string From, string To)> moves, string newSource) =>

@@ -153,6 +153,13 @@ public static partial class FolderFormats
     [GeneratedRegex(@"^\d{4}[-_.]?\d{2}[-_.]?\d{2}[\s　_\-]+")]
     private static partial Regex LeadingDatePattern();
 
+    /// <summary>束の名前の頭の日付（2024-08-11_ / 20230105 など）を「2024-08-11」にする（v1.15.0。ファンサイトの投稿の行）。なければ null。</summary>
+    public static string? DateOf(string key) =>
+        LeadingDateParts().Match(key) is { Success: true } m ? $"{m.Groups[1].Value}-{m.Groups[2].Value}-{m.Groups[3].Value}" : null;
+
+    [GeneratedRegex(@"^((?:19|20)\d{2})[-_.]?(0[1-9]|1[0-2])[-_.]?(0[1-9]|[12]\d|3[01])(?:[\s　_\-]|$)")]
+    private static partial Regex LeadingDateParts();
+
     // v0.73.0: pixiv の束の名前の末尾の ID（「題 (73963073)」）は題名に出さない
     [GeneratedRegex(@"[\s　]*\(\d{5,12}\)$")]
     private static partial Regex TrailingIdPattern();

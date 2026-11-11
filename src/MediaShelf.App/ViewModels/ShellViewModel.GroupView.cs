@@ -90,16 +90,18 @@ public sealed partial class ShellViewModel
     [RelayCommand]
     private void ShowMore()
     {
-        if (IsGridView ? !HasMoreToShow : _listSource is null || _listSource.Count >= Items.Count)
+        if (UsesCardRows ? !HasMoreToShow : _listSource is null || _listSource.Count >= Items.Count)
             return;
         var from = _shownLimit;
         _shownLimit += ShownPageSize;
-        if (IsGridView)
+        if (UsesCardRows)
             BuildRows();
         else if (_listSource is not null)
         {
-            foreach (var item in Items.Skip(from).Take(ShownPageSize))
+            var added = Items.Skip(from).Take(ShownPageSize).ToList();
+            foreach (var item in added)
                 _listSource.Add(item);
+            LoadPostFiles(added); // v1.15.0: ファンサイトの投稿の行
         }
     }
 
@@ -113,7 +115,7 @@ public sealed partial class ShellViewModel
             return;
         while (_shownLimit <= index)
             _shownLimit += ShownPageSize;
-        if (IsGridView)
+        if (UsesCardRows)
             BuildRows();
         else
             BuildListItems();

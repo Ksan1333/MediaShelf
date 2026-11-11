@@ -357,9 +357,26 @@ public partial class ShellViewModel
                 writes[folder] = null;
         }
 
-        if (writes.Count > 0)
+        // v1.15.0: ファンサイトの対象フォルダーには「ファンサイト（投稿ごと）」の形式を付ける（形式を付けていないフォルダーだけ）。
+        // 対象から外したフォルダーは、ファンサイトの形式なら外す
+        var formatWrites = new Dictionary<MediaFolder, string?>();
+        if (old?.BuiltinKey == BuiltinMedia.Fan)
         {
-            var area = new MediaMatcher(new MediaDefinition("", "", "", MediaKind.Mixed, null, 0, false, [], writes.Keys.ToList()));
+            foreach (var folder in folders)
+            {
+                if (policies.Own(folder.RootId, folder.RelativePath)?.FormatId is null)
+                    formatWrites[folder] = FolderFormats.FanPostsId;
+            }
+            foreach (var folder in old.Folders.Except(folders))
+            {
+                if (policies.Own(folder.RootId, folder.RelativePath)?.FormatId == FolderFormats.FanPostsId)
+                    formatWrites[folder] = null;
+            }
+        }
+
+        if (writes.Count > 0 || formatWrites.Count > 0)
+        {
+            var area = new MediaMatcher(new MediaDefinition("", "", "", MediaKind.Mixed, null, 0, false, [], writes.Keys.Union(formatWrites.Keys).ToList()));
             var affected = _allWorks.Where(w => (w.IsFavorite || w.Tags.Count > 0) && area.InFolders(w.RootId, w.SourcePath)).ToList();
             if (affected.Count > 0 && !_dialogs.Confirm("作品の単位が変わります",
                     $"タグ・お気に入りがある作品 {affected.Count} 件の単位が変わることがあります（フォルダーの作品 ⇔ 中のファイルの作品）。"
@@ -382,14 +399,19 @@ public partial class ShellViewModel
                 var own = current.Own(folder.RootId, folder.RelativePath) ?? new FolderSetting(folder.RootId, folder.RelativePath, null, null);
                 _library.SetFolderSetting(own with { Grouping = value });
             }
+            foreach (var (folder, format) in formatWrites)
+            {
+                var own = current.Own(folder.RootId, folder.RelativePath) ?? new FolderSetting(folder.RootId, folder.RelativePath, null, null);
+                _library.SetFolderSetting(own with { FormatId = format });
+            }
         });
         ReloadMedia();
         var message = old is null ? $"「{name}」を足しました" : old.Name != name ? $"「{old.Name}」を「{name}」に変えました" : $"「{name}」を変えました";
-        if (writes.Count > 0)
+        if (writes.Count > 0 || formatWrites.Count > 0)
         {
             StatusText = message;
             await ScanAllCommand.ExecuteAsync(null);
-            StatusText = $"{message}。まとめ方を変えたので走査して反映しました";
+            StatusText = writes.Count > 0 ? $"{message}。まとめ方を変えたので走査して反映しました" : $"{message}。投稿ごとに束ねるので走査して反映しました";
         }
         else if (await RescanIfFormatsChangedAsync(formatsBefore))
         {

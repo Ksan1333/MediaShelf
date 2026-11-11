@@ -132,6 +132,15 @@ public static class SnapshotScenario
                     library.SetFolderSetting(new FolderSetting(added.Root.Id, DemoLibrary.MusicFolder, null, null, IsMusic: true));
                     library.ScanRoot(library.GetRoots().Single());
                 }
+                // ファンサイトの見本（v1.15.0）: 架空の投稿を足し、基本メディア「ファンサイト」の対象フォルダーにする（投稿ごとの形式も付ける）
+                if (options.Page == "ファンサイト")
+                {
+                    DemoLibrary.AddFanPosts(root);
+                    var fan = library.GetMediaDefinitions().Single(m => m.BuiltinKey == BuiltinMedia.Fan);
+                    library.SaveMediaDefinition(fan.Id, fan.Name, fan.Icon, fan.OpenAs, fan.Extensions, [new MediaFolder(added.Root.Id, DemoLibrary.FanFolder)], fan.Grouping);
+                    library.SetFolderSetting(new FolderSetting(added.Root.Id, DemoLibrary.FanFolder, null, null, FormatId: FolderFormats.FanPostsId));
+                    library.ScanRoot(library.GetRoots().Single());
+                }
                 // 作者の見本（v1.15.0）: マンガ・アニメ・ファンサイトのフォルダーに同じ「作者^名前」のフォルダーを足す
                 if (options.Page is { } authorPage && (authorPage == "作者" || authorPage.StartsWith("作者^", StringComparison.Ordinal)))
                 {
@@ -270,6 +279,8 @@ public static class SnapshotScenario
                 }
                 if (shell.IsHomePage)
                     Wait(shell.WhenHomeLoaded()); // v0.57.0: 使った記録を読み終えるまで
+                if (shell.IsPostView)
+                    Wait(shell.WhenPostFilesLoaded()); // v1.15.0: ファンサイトの投稿のファイルの一覧
                 if (options.Extension is { } extension)
                     shell.CheckExtension(extension); // v0.56.0: 拡張子の絞り込み
                 if (options.InGroup && shell.Items.OfType<GroupCard>().FirstOrDefault() is { } group)

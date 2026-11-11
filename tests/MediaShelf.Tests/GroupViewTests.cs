@@ -309,7 +309,7 @@ public sealed class GroupViewTests : IDisposable
         Assert.DoesNotContain("前の名前", xaml);
         Assert.Contains("DataType=\"{x:Type vm:GroupCard}\"", xaml);
         Assert.Contains("DataType=\"{x:Type vm:MoreRow}\"", xaml);
-        Assert.Equal(2, xaml.Split("ScrollViewer.ScrollChanged=\"OnGalleryScrollChanged\"").Length - 1); // カードとリスト
+        Assert.Equal(3, xaml.Split("ScrollViewer.ScrollChanged=\"OnGalleryScrollChanged\"").Length - 1); // カードとリストと投稿（v1.15.0 ファンサイト）
         Assert.Contains("x:Name=\"GroupBar\"", xaml);
     }
 

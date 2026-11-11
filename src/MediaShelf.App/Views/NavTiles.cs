@@ -89,6 +89,7 @@ public static class NavTiles
         BuiltinMedia.Document => Color.FromRgb(0x30, 0xB8, 0x58),
         BuiltinMedia.Audio => Color.FromRgb(0xAF, 0x52, 0xDE),
         BuiltinMedia.Game => Color.FromRgb(0xD6, 0x40, 0x9F),
+        BuiltinMedia.Fan => Color.FromRgb(0xFF, 0x9F, 0x0A),
         _ => CustomMedia[media.Icon.Sum(c => c) % CustomMedia.Length],
     };
 

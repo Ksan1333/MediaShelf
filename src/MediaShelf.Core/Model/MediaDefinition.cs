@@ -84,6 +84,17 @@ public static class BuiltinMedia
     public const string Game = "game";
     public const string Image = "image";
 
+    /// <summary>
+    /// ファンサイト（v1.15.0。2026-11-11 ユーザー希望「ファンサイトの取り扱いを本格化」「メディアとしてファンサイトというジャンル」）。
+    /// 対象フォルダーの中はファイル名の番号で投稿ごとに束ね（フォルダーの形式 <see cref="Catalog.FolderFormats.FanPosts"/> を自動で付ける）、
+    /// 一覧は 1 投稿 1 行。投稿には画像・動画・ZIP などが混ざるので、種類は問わない。ルートを足しても対象フォルダーに入れない（自分で選ぶ）。
+    /// </summary>
+    public const string Fan = "fan";
+
+    /// <summary>ファンサイトの初期の拡張子（画像・動画・音声・ZIP・PDF）。</summary>
+    public static readonly IReadOnlyList<string> FanExtensions =
+        ["jpg", "jpeg", "png", "gif", "webp", "bmp", "avif", "mp4", "mkv", "webm", "mov", "m4v", "mp3", "wav", "m4a", "zip", "pdf"];
+
     /// <summary>Optional は D11 の新しい形式（候補に出すが初期はチェックを外す。v0.56.0）。</summary>
     public sealed record Default(string Key, string Name, string Icon, MediaKind OpenAs, bool Hidden, IReadOnlyList<string> Extensions,
         IReadOnlyList<string>? Optional = null);
@@ -100,7 +111,11 @@ public static class BuiltinMedia
         new(Document, "ドキュメント", "book", MediaKind.Manga, false, ["zip", "cbz", "pdf"], ["rar", "7z", "epub"]),
         new(Audio, "音声", "music", MediaKind.Audio, false, ["mp3", "wav", "flac", "m4a", "ogg", "opus", "aac", "wma", "zip"]),
         new(Game, "ゲーム", "gamepad", MediaKind.Game, true, ["exe", "swf", "zip"], ["html"]),
+        new(Fan, "ファンサイト", "palette", MediaKind.Image, false, FanExtensions),
     ];
+
+    /// <summary>開き方ごとの拡張子の候補に使う基本メディア（ファンサイトは種類を問わないので入れない）。</summary>
+    public static IEnumerable<Default> ByOpenAs(MediaKind openAs) => Defaults.Where(d => d.OpenAs == openAs && d.Key != Fan);
 
     public static Default? Of(string? key) => Defaults.FirstOrDefault(d => d.Key == key);
 }
