@@ -27,6 +27,24 @@ public partial class ShellViewModel
     /// </summary>
     public async Task OpenFileAsync(string path, Task? libraryLoading = null)
     {
+        // ほかのアプリ・エクスプローラーから開いたときは情報の欄を出さない（v1.14.1。2026-11-11 ユーザー希望「動画を開くと情報が出てくるけど出ないでほしい」）
+        _openingFile = true;
+        try
+        {
+            await OpenFileCoreAsync(path, libraryLoading);
+        }
+        finally
+        {
+            _openingFile = false;
+        }
+        ShowWorkInfo = false;
+    }
+
+    /// <summary>ほかのアプリから渡されたファイルを開いている途中（情報の欄を出さない）。</summary>
+    private bool _openingFile;
+
+    private async Task OpenFileCoreAsync(string path, Task? libraryLoading)
+    {
         string full;
         try
         {
@@ -48,7 +66,7 @@ public partial class ShellViewModel
             var roots = await Task.Run(_library.GetRoots);
             if (!LibraryService.IsInRoots(full, roots))
             {
-                await OpenLooseAsync(full, name);
+                await OpenLooseAsync(full, name, withSiblings: true);
                 return;
             }
             StatusText = $"ライブラリを読み込んでいます。読み込み終わったら「{name}」を開きます";
@@ -67,20 +85,76 @@ public partial class ShellViewModel
                 OpenImages(row, images, label);
                 return;
             }
-            // ファンサイトの形式で束ねた投稿は、左の一覧に同じフォルダーの投稿を並べる（選ぶとその投稿を開く。2026-11-11 ユーザー決定）
-            var posts = work.Unit == WorkUnit.Group ? PostsBeside(work) : null;
+            // ファンサイトの形式で束ねた投稿は、左の一覧に同じフォルダーの投稿を並べる（選ぶとその投稿を開く。2026-11-11 ユーザー決定）。
+            // 動画・マンガは同じフォルダーの動画・マンガを並べる（v1.14.1。2026-11-11 ユーザー希望「そのフォルダの動画全部表示」「マンガも…同じフォルダのを全部出してほしい」）
+            var (siblings, siblingLabel) = work.Unit == WorkUnit.Group ? (PostsBeside(work), "同じフォルダーの投稿") : WorksBeside(work);
             await OpenAsync(row);
-            if (posts is { Count: > 1 } && Viewer is not null && ViewedRow()?.Work.Id == work.Id)
+            if (siblings is { Count: > 1 } && ActionWork?.Work.Id == work.Id)
             {
-                (_viewerList, _viewerListLabel) = (posts, "同じフォルダーの投稿");
+                (_viewerList, _viewerListLabel) = (siblings, siblingLabel);
                 UpdateViewerItems();
             }
             return;
         }
-        await OpenLooseAsync(full, name);
+        await OpenLooseAsync(full, name, withSiblings: true);
     }
 
-    private async Task OpenLooseAsync(string path, string name)
+    /// <summary>ライブラリの動画・マンガと同じフォルダーにある、同じ種類の作品と左の一覧の見出し（動画・マンガ以外は null）。</summary>
+    private (List<WorkRow>? Rows, string Label) WorksBeside(WorkSummary work)
+    {
+        Func<WorkRow, bool>? same = work.Kind switch
+        {
+            MediaKind.Video => IsInAppVideo,
+            MediaKind.Manga => r => r.Work.Kind == MediaKind.Manga && CanOpenInApp(r.Work) && RootPathOf(r) is not null,
+            _ => null,
+        };
+        if (same is null)
+            return (null, "");
+        var folder = Path.GetDirectoryName(work.SourcePath) ?? "";
+        var rows = _allWorks
+            .Where(w => w.RootId == work.RootId && string.Equals(Path.GetDirectoryName(w.SourcePath) ?? "", folder, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(w => w.SourcePath, NaturalStringComparer.Instance)
+            .Select(RowFor)
+            .Where(same)
+            .ToList();
+        return (rows, work.Kind == MediaKind.Video ? "同じフォルダーの動画" : "同じフォルダーのマンガ");
+    }
+
+    /// <summary>ライブラリの外のファイルと同じフォルダーにある、同じ種類のファイル（動画・音声 / ZIP・PDF）の行と見出し。</summary>
+    private static (List<WorkRow> Rows, string Label) LooseFilesBeside(string path, MediaKind kind)
+    {
+        FileCategory[] categories = kind switch
+        {
+            MediaKind.Video => [FileCategory.Video],
+            MediaKind.Audio => [FileCategory.Audio],
+            _ => [FileCategory.Archive, FileCategory.Pdf],
+        };
+        List<string> files;
+        try
+        {
+            files = Directory.EnumerateFiles(Path.GetDirectoryName(path)!)
+                .Where(p => categories.Contains(FileClassifier.Classify(p)))
+                .Order(NaturalStringComparer.Instance)
+                .ToList();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            files = [path];
+        }
+        var label = kind switch
+        {
+            MediaKind.Video => "同じフォルダーの動画",
+            MediaKind.Audio => "同じフォルダーの音声",
+            _ => "同じフォルダーのマンガ",
+        };
+        return (files.Select(p => LooseRow(p, isFolder: false, kind)).ToList(), label);
+    }
+
+    /// <summary>左の一覧で選んだ・前後へ移ったライブラリの外のファイルを開く（左の一覧は絞ったまま）。</summary>
+    private Task OpenLooseRowAsync(WorkRow row) => OpenLooseAsync(row.Work.SourcePath, Path.GetFileName(row.Work.SourcePath));
+
+    /// <summary>withSiblings: ほかのアプリから開いたとき、同じフォルダーの同じ種類のファイルを左の一覧に並べる。</summary>
+    private async Task OpenLooseAsync(string path, string name, bool withSiblings = false)
     {
         var isFolder = Directory.Exists(path);
         var category = isFolder ? FileCategory.Other : FileClassifier.Classify(path);
@@ -113,7 +187,11 @@ public partial class ShellViewModel
             var items = media.Select(p => new PlaylistItem(p, isFolder ? Path.GetRelativePath(path, p).Replace(Path.DirectorySeparatorChar.ToString(), " / ", StringComparison.Ordinal)
                 : title)).ToList();
             if (StartPlayer(row, items, 0, 0, _ => null))
+            {
                 StatusText = $"「{title}」を再生します（ライブラリの外のファイル）";
+                if (withSiblings && !isFolder)
+                    await ListLooseSiblingsAsync(row);
+            }
             return;
         }
         if (kind is MediaKind.Image or MediaKind.Manga)
@@ -122,6 +200,8 @@ public partial class ShellViewModel
             if (source is not null)
             {
                 ShowLooseViewer(row, source);
+                if (withSiblings && !isFolder)
+                    await ListLooseSiblingsAsync(row);
                 return;
             }
             if (category is not (FileCategory.Archive or FileCategory.Pdf))
@@ -138,6 +218,16 @@ public partial class ShellViewModel
             OpenResult.Blocked => "実行ファイルは開きません",
             _ => $"「{title}」を開けませんでした",
         };
+    }
+
+    /// <summary>開いたライブラリの外のファイルと同じフォルダーのファイルを、左の一覧に並べる（2 つ以上あるとき）。</summary>
+    private async Task ListLooseSiblingsAsync(WorkRow row)
+    {
+        var (rows, label) = await Task.Run(() => LooseFilesBeside(row.Work.SourcePath, row.Work.Kind));
+        if (rows.Count < 2 || ActionWork?.Work.Id != row.Work.Id)
+            return;
+        (_viewerList, _viewerListLabel) = (rows, label);
+        UpdateViewerItems();
     }
 
     /// <summary>ライブラリの外のファイル・フォルダーの作品の行（DB にはない）。</summary>
@@ -258,9 +348,11 @@ public partial class ShellViewModel
         ++_viewerOpen;
         _viewerLoadingId = null;
         BeginViewedSwap();
+        var kept = KeptViewerList(row); // 同じフォルダーのマンガの中で移るなら、左の一覧は絞ったまま（v1.14.1）
         if (IsVideoOpen)
             StopPlayer();
         DisposeViewer();
+        (_viewerList, _viewerListLabel) = kept;
         var viewer = new ViewerViewModel(row.Title, source, isBook: true, _readerOptions, 0);
         viewer.OptionsChanged += options =>
         {

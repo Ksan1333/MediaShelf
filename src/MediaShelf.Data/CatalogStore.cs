@@ -598,6 +598,32 @@ public sealed class CatalogStore(CatalogDatabase database)
         return count;
     }
 
+    /// <summary>手で決めていない作品のタイトルを置き換える（読み取りの規則を変えたあとの読み直し。v1.14.1）。置き換えた数を返す。</summary>
+    public int UpdateTitlesUnlessLocked(IReadOnlyList<(string WorkId, string Title)> titles)
+    {
+        if (titles.Count == 0)
+            return 0;
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction();
+        using var update = Command(connection, transaction, $"""
+            UPDATE works SET title = $title, updated_at = $now
+            WHERE id = $id AND title <> $title
+              AND NOT EXISTS (SELECT 1 FROM field_locks WHERE work_id = $id AND field = '{TitleField}');
+            """);
+        var id = update.Parameters.Add("$id", SqliteType.Text);
+        var title = update.Parameters.Add("$title", SqliteType.Text);
+        update.Parameters.AddWithValue("$now", Utc(DateTime.UtcNow));
+        var count = 0;
+        foreach (var (workId, value) in titles)
+        {
+            id.Value = workId;
+            title.Value = value;
+            count += update.ExecuteNonQuery();
+        }
+        transaction.Commit();
+        return count;
+    }
+
     // ---- 手動編集 ----
 
     public void SetTitleManually(string workId, string title) => SetLockedField(workId, TitleField, "title", title);

@@ -721,6 +721,22 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
         return $"保管フォルダーの作品は変更しません（{from}が保管に設定されています）";
     }
 
+    /// <summary>
+    /// 名前に品番（ABC-123 など）がある作品のタイトルを、今の読み取りの規則で読み直す（v1.14.1。それまでは品番をタイトルから外していた）。
+    /// ディスクは走査せず DB のパスから読む。手で決めたタイトル・ZIP の中から読んだタイトル（ZIP は除く）・束は変えない。置き換えた数を返す。
+    /// </summary>
+    public int RefreshProductCodeTitles()
+    {
+        var parser = CreateNameParser();
+        var titles = store.ListWorks(null)
+            .Where(w => w.Unit is WorkUnit.File or WorkUnit.Folder
+                && !(w.Unit == WorkUnit.File && FileClassifier.Classify(w.SourcePath) == FileCategory.Archive)
+                && NameParser.HasProductCode(Path.GetFileName(w.SourcePath)))
+            .Select(w => (w.Id, Title: parser.Parse(w.SourcePath, w.Unit).Title))
+            .ToList();
+        return store.UpdateTitlesUnlessLocked(titles);
+    }
+
     /// <summary>DB のパターン設定（無効にした組み込み・ユーザー定義）からパーサーを作る。</summary>
     private NameParser CreateNameParser()
     {

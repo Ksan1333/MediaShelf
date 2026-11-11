@@ -143,7 +143,12 @@ public sealed partial class ShellViewModel
                 return false;
             }
             if (isVideo)
+            {
+                // 左の一覧を絞っている（同じフォルダーの動画）とき、その中の動画へ移るなら絞ったまま（v1.14.1）
+                var kept = KeptViewerList(row);
                 DisposeViewer(); // 読み込めてから切り替える（ビューアから動画へ移るときに一覧が見えない）
+                (_viewerList, _viewerListLabel) = kept;
+            }
             StartPlayerCore(row, media, items, index, start, isVideo, resumeIndex);
         }
         finally
@@ -221,7 +226,8 @@ public sealed partial class ShellViewModel
         if (_playerWork is not { } current)
             return;
         var kind = current.Work.Kind;
-        var works = ShownWorks.Where(r => r.Work.Kind == kind && CanPlay(r.Work)).ToList();
+        // 左の一覧を絞っている（エクスプローラーから開いた動画の、同じフォルダーの動画）ときはその中で前後へ（v1.14.1）
+        var works = (_viewerList ?? ShownWorks).Where(r => r.Work.Kind == kind && CanPlay(r.Work)).ToList();
         var index = works.FindIndex(r => r.Work.Id == current.Work.Id) + delta;
         if (index < 0 || index >= works.Count)
         {
@@ -230,7 +236,10 @@ public sealed partial class ShellViewModel
         }
         if (auto)
             StatusText = $"次の作品「{works[index].Title}」へ進みます";
-        await OpenPlayerAsync(works[index]);
+        if (IsLoose(works[index].Work))
+            await OpenLooseRowAsync(works[index]);
+        else
+            await OpenPlayerAsync(works[index]);
     }
 
     /// <summary>再生を止めて閉じる。位置を保存し、再生していた作品を一覧で選ぶ。</summary>

@@ -120,8 +120,14 @@ public sealed partial class ShellViewModel
             return;
         // サイドバーのメディアの一覧で選んだ: 動画は動画だけで再生し、マンガ・画像はビューアだけで開く
         // （前の作品は読み込めてから切り替える。途中で一覧の画面が見えない。あとから選んだほうを残す）
-        if (IsInAppVideo(value))
+        if (IsInAppVideo(value) || (IsLoose(value.Work) && value.Work.Kind == MediaKind.Video))
         {
+            if (IsLoose(value.Work))
+            {
+                if (_playerWork?.Work.Id != value.Work.Id)
+                    _ = OpenLooseRowAsync(value); // ライブラリの外の動画（v1.14.1）
+                return;
+            }
             if (_playerWork?.Work.Id != value.Work.Id)
             {
                 ++_viewerOpen;
@@ -211,6 +217,12 @@ public sealed partial class ShellViewModel
     {
         if ((Viewer is not null && ViewerShows(row)) || _viewerLoadingId == row.Work.Id)
             return;
+        // ライブラリの外のファイル（エクスプローラーから開いたフォルダーの動画・ZIP・PDF。v1.14.1）
+        if (IsLoose(row.Work))
+        {
+            await OpenLooseRowAsync(row);
+            return;
+        }
         // マンガと、フォルダーの形式で束ねた画像の投稿（v0.44.0）はページの並びとして開く
         if (row.Work.Kind == MediaKind.Manga || IsImageSet(row.Work))
             await OpenBookAsync(row);
@@ -368,7 +380,14 @@ public sealed partial class ShellViewModel
             var viewed = ViewedRow();
             List<WorkRow> items = !IsMediaListVisible ? [] : _viewerList is { } only ? [.. only] : ViewableRows();
             if (IsMediaListVisible && viewed is not null && !items.Contains(viewed))
-                items.Add(viewed);
+            {
+                // 同じ作品の別の行（ライブラリの外のファイルは開くたびに行を作る）なら、見ている行に置き換える（v1.14.1）
+                var same = items.FindIndex(r => r.Work.Id == viewed.Work.Id);
+                if (same >= 0)
+                    items[same] = viewed;
+                else
+                    items.Add(viewed);
+            }
             // 行を先に揃えてから選ぶ（一覧にない行は選べない。一覧から外した行の選択は一覧が null に戻す）
             ViewerItems = items;
             if (viewed is not null)

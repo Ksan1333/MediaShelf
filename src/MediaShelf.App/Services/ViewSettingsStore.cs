@@ -92,7 +92,8 @@ public sealed record ViewSettings(
     bool AiTagWhenRegistered = true,
     List<RecentDestinationState>? RecentDestinations = null,
     List<string>? DuplicateFolders = null,
-    Dictionary<string, string>? TileColors = null)
+    Dictionary<string, string>? TileColors = null,
+    int TitleRulesVersion = 0)
 {
     /// <summary>共通の表示（メディアごとの表示を決めていない項目で使う）。</summary>
     public MediaViewSettings CommonView => new(CardSize, IsGridView, SortBy, SortDescending, GroupBy, GroupDisplay);

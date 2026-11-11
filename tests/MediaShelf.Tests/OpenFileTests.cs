@@ -6,6 +6,7 @@ using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Model;
 using MediaShelf.Core.Platform;
 using MediaShelf.Data;
+using MediaShelf.Playback;
 using MediaShelf.Scanning;
 
 namespace MediaShelf.Tests;
@@ -21,7 +22,7 @@ public sealed class OpenFileTests : IDisposable
     public void Dispose() => _temp.Dispose();
 
     private (LibraryService Library, ShellViewModel Shell, string Root) DemoShell(bool reload = true, IDialogService? dialogs = null, IRecycleBin? recycleBin = null,
-        IFileOpener? opener = null)
+        IFileOpener? opener = null, IMediaPlayerFactory? players = null)
     {
         var volumes = new FakeVolumeCatalog();
         volumes.Set("vol-e", _temp.Combine("E"));
@@ -31,7 +32,7 @@ public sealed class OpenFileTests : IDisposable
         var root = DemoLibrary.Create(_temp.Combine("E"));
         library.AddRoot(root);
         library.ScanRoot(library.GetRoots().Single());
-        var shell = TestShell.Flat(new ShellViewModel(library, opener ?? new NullOpener(), dialogs ?? new NullDialogs(), settings: new ViewSettingsStore(_temp.Combine("data", "settings.json"))));
+        var shell = TestShell.Flat(new ShellViewModel(library, opener ?? new NullOpener(), dialogs ?? new NullDialogs(), settings: new ViewSettingsStore(_temp.Combine("data", "settings.json")), players: players));
         if (reload)
             shell.Reload();
         return (library, shell, root);
@@ -534,6 +535,98 @@ public sealed class OpenFileTests : IDisposable
         Assert.NotNull(LibraryService.PlanLooseRename(a, " ").Error);
         Assert.NotNull(LibraryService.PlanLooseRename(a, "x:y").Error);
         Assert.NotNull(LibraryService.PlanLooseRename(a, "x.").Error);
+    }
+
+    [Fact]
+    public async Task OpenFile_LibraryManga_ListsTheFolder_WithoutTheInfoPanel()
+    {
+        // 2026-11-11 ユーザー希望「マンガも情報ださないでほしくて同じフォルダのを全部出してほしい」
+        var (library, shell, root) = DemoShell();
+        shell.ShowWorkInfoOnOpen = true;
+        var first = library.ListWorks().Single(w => w.SourcePath.EndsWith("第1巻.zip", StringComparison.Ordinal));
+
+        await shell.OpenFileAsync(Path.Combine(root, first.SourcePath));
+
+        Assert.NotNull(shell.Viewer);
+        Assert.True(shell.HasActionWork); // ライブラリの作品としては開く
+        Assert.False(shell.ShowWorkInfo);
+        Assert.False(shell.IsWorkInfoVisible);
+        Assert.StartsWith("同じフォルダーのマンガ（3）", shell.ViewerItemsText, StringComparison.Ordinal); // 第1巻.zip・第2巻.cbz・画集.pdf
+        Assert.Equal(3, shell.ViewerItems.Count);
+    }
+
+    [Fact]
+    public async Task OpenFile_OutsideZip_ListsTheZipsAndPdfsInTheFolder_AndSwitches()
+    {
+        var (library, shell, root) = DemoShell();
+        var zip = library.ListWorks().Single(w => w.SourcePath.EndsWith("第1巻.zip", StringComparison.Ordinal));
+        var folder = _temp.Combine("外", "まんが");
+        Directory.CreateDirectory(folder);
+        foreach (var name in new[] { "あ.zip", "い.cbz", "う.zip" })
+            File.Copy(Path.Combine(root, zip.SourcePath), Path.Combine(folder, name));
+        File.WriteAllText(Path.Combine(folder, "メモ.txt"), "マンガではない");
+
+        await shell.OpenFileAsync(Path.Combine(folder, "い.cbz"));
+
+        Assert.NotNull(shell.Viewer);
+        Assert.Equal("い.cbz", shell.ViewerCurrent?.Title);
+        Assert.Equal(["あ.zip", "い.cbz", "う.zip"], shell.ViewerItems.Select(r => r.Title));
+        Assert.StartsWith("同じフォルダーのマンガ（3）", shell.ViewerItemsText, StringComparison.Ordinal);
+
+        // 左の一覧で選ぶとその ZIP を開き、一覧は同じフォルダーのまま
+        var viewer = shell.Viewer;
+        shell.ViewerCurrent = shell.ViewerItems[2];
+        await WaitUntil(() => shell.Viewer is { } v && v != viewer);
+        Assert.Equal("う.zip", shell.ViewerCurrent?.Title);
+        Assert.Equal(3, shell.ViewerItems.Count);
+    }
+
+    [Fact]
+    public async Task OpenFile_OutsideVideo_ListsTheVideosInTheFolder_AndSwitches()
+    {
+        // 2026-11-11 ユーザー指摘「動画がそのフォルダの動画全部表示されてなくて気になる」
+        var (_, shell, _) = DemoShell(players: new PlaybackTests.FakeFactory());
+        var folder = _temp.Combine("外", "動画");
+        Directory.CreateDirectory(folder);
+        foreach (var name in new[] { "ABC-123 架空の作品.mp4", "ABC-124 架空の作品.mkv", "ABC-125 架空の作品.mp4" })
+            File.WriteAllBytes(Path.Combine(folder, name), new byte[64]);
+
+        await shell.OpenFileAsync(Path.Combine(folder, "ABC-124 架空の作品.mkv"));
+
+        Assert.True(shell.IsVideoOpen);
+        Assert.Equal("ABC-124 架空の作品.mkv", shell.ActionWork?.Title); // 品番も拡張子も消さない
+        Assert.Equal(["ABC-123 架空の作品.mp4", "ABC-124 架空の作品.mkv", "ABC-125 架空の作品.mp4"], shell.ViewerItems.Select(r => r.Title));
+        Assert.StartsWith("同じフォルダーの動画（3）", shell.ViewerItemsText, StringComparison.Ordinal);
+
+        shell.ViewerCurrent = shell.ViewerItems[0];
+        await WaitUntil(() => shell.ActionWork?.Title == "ABC-123 架空の作品.mp4");
+        Assert.True(shell.IsVideoOpen);
+        Assert.Equal(3, shell.ViewerItems.Count);
+    }
+
+    [Fact]
+    public void RefreshProductCodeTitles_PutsTheCodeBack_ButKeepsTitlesSetByHand()
+    {
+        var volumes = new FakeVolumeCatalog();
+        volumes.Set("vol-e", _temp.Combine("E"));
+        var database = new CatalogDatabase(_temp.Combine("data", "library.db"));
+        database.Migrate();
+        var store = new CatalogStore(database);
+        var library = new LibraryService(store, volumes, new DirectoryWalker(new ZipInspector()));
+        library.AddRoot(DemoLibrary.Create(_temp.Combine("E")));
+        library.ScanRoot(library.GetRoots().Single());
+        var coded = library.ListWorks().Single(w => w.SourcePath.Contains("ABC-123", StringComparison.Ordinal));
+        Assert.Equal("ABC-123 架空の品番作品 (1)", coded.Title); // 品番をタイトルに残す（2026-11-11 ユーザー指摘）
+
+        // 前の版で取り込んだタイトル（品番を外していた）を、DB の上で読み直す
+        store.UpdateTitlesUnlessLocked([(coded.Id, "架空の品番作品 (1)")]);
+        Assert.Equal(1, library.RefreshProductCodeTitles());
+        Assert.Equal("ABC-123 架空の品番作品 (1)", library.ListWorks([coded.Id]).Single().Title);
+
+        // 手で決めたタイトルは変えない
+        store.SetTitleManually(coded.Id, "手で決めた題");
+        Assert.Equal(0, library.RefreshProductCodeTitles());
+        Assert.Equal("手で決めた題", library.ListWorks([coded.Id]).Single().Title);
     }
 
     private sealed class RecordingOpener : IFileOpener

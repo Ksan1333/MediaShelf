@@ -1140,7 +1140,7 @@ public sealed class PlaybackTests : IDisposable
         public IMediaPlayer Create(PlayerOptions options) => MpvPlayer.Create(options with { VideoWindow = 0, AudioOutput = false });
     }
 
-    private sealed class FakeFactory : IMediaPlayerFactory
+    internal sealed class FakeFactory : IMediaPlayerFactory
     {
         public IMediaPlayer Create(PlayerOptions options) => new FakePlayer { Volume = options.Volume };
     }
@@ -1201,7 +1201,7 @@ public sealed class PlaybackTests : IDisposable
     }
 
     /// <summary>命令を記録し、テストから再生の知らせを起こせるプレイヤー。長さは 60 秒。</summary>
-    private sealed class FakePlayer : IMediaPlayer
+    internal sealed class FakePlayer : IMediaPlayer
     {
         public double Position { get; private set; }
         public double? Duration { get; private set; }

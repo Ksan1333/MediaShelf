@@ -88,10 +88,11 @@ public static class OpenFileChannel
                     }
                     while (!pipe.IsMessageComplete);
                     var path = Encoding.UTF8.GetString(buffer.ToArray());
-                    pipe.WriteByte(1);
-                    pipe.Flush();
+                    // 受け取ったしるしを返す前に渡す（2 本で待ち受けているので、続けて送られたパスの順番が入れ替わらないように）
                     if (path.Length > 0)
                         onPath(path);
+                    pipe.WriteByte(1);
+                    pipe.Flush();
                 }
                 catch (OperationCanceledException)
                 {

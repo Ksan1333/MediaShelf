@@ -184,6 +184,7 @@ public sealed partial class ShellViewModel : ObservableObject
         _keptNamingSettings = view; // v0.69.0: 一括命名はなくしたが、前に決めた名前の規則・翻訳の設定は消さずに書き戻す
         LoadAiTagSettings(view);
         _pendingRescans.UnionWith(view.PendingRescans ?? []);
+        _titleRulesVersion = view.TitleRulesVersion;
         CardWidth = MinCardWidthFor(CardSize);
         ColumnCount = 5;
         InitScreenTabs(); // v0.71.0: 画面のタブ（2026-11-10 から前回のタブは開かない）
@@ -400,7 +401,8 @@ public sealed partial class ShellViewModel : ObservableObject
             Tabs: null, ActiveTab: 0, AiTagWhenRegistered: AiTagWhenRegistered, // 2026-11-10: タブは保存しない（起動はホーム 1 つ）
             RecentDestinations: [.. _recentDestinations],
             DuplicateFolders: _duplicateFolders.Count > 0 ? [.. _duplicateFolders] : null,
-            TileColors: _tileColors.Count > 0 ? new Dictionary<string, string>(_tileColors) : null));
+            TileColors: _tileColors.Count > 0 ? new Dictionary<string, string>(_tileColors) : null,
+            TitleRulesVersion: _titleRulesVersion));
     }
 
     // ---- 並べ替え（§5.3） ----

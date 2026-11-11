@@ -70,7 +70,13 @@ public partial class App : Application
         // ふつうの MediaShelf として動き始める: ライブラリを読み込み、ガイド・再走査・自動のタグ
         async Task StartLibrary()
         {
-            reload = shell.ReloadAsync();
+            // 品番をタイトルに残すようにした（v1.14.1）ので、前に取り込んだ作品のタイトルを一度だけ読み直してから一覧を読む
+            reload = LoadLibraryAsync();
+            async Task LoadLibraryAsync()
+            {
+                await shell.RefreshTitlesOnceAsync();
+                await shell.ReloadAsync();
+            }
             await reload;
             // はじめての起動（ルートがなく、ガイドを見ていない）なら、ガイドを最初の章から出す（§5.14）
             shell.ShowGuideOnFirstRun();

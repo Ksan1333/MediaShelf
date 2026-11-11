@@ -78,9 +78,10 @@ public sealed partial class ShellViewModel
         if (open && !_workInfoWasOpen)
         {
             _workInfoWasOpen = true;
-            if (ShowWorkInfo != ShowWorkInfoOnOpen)
+            var initial = ShowWorkInfoOnOpen && !_openingFile; // ほかのアプリから開いたときは出さない（v1.14.1）
+            if (ShowWorkInfo != initial)
             {
-                ShowWorkInfo = ShowWorkInfoOnOpen; // OnShowWorkInfoChanged から作り直す
+                ShowWorkInfo = initial; // OnShowWorkInfoChanged から作り直す
                 return;
             }
         }

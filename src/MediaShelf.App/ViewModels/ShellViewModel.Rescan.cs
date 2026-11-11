@@ -20,6 +20,34 @@ public sealed partial class ShellViewModel
             SaveSettings();
     }
 
+    /// <summary>名前の読み取りの規則の版（settings.json）。上げたら起動のときに一度だけ DB の上でタイトルを読み直す。</summary>
+    private int _titleRulesVersion;
+
+    /// <summary>1: 品番をタイトルに残す（v1.14.1。2026-11-11 ユーザー指摘「タイトルからコードを消してる？やめてほしい」）。</summary>
+    public const int CurrentTitleRulesVersion = 1;
+
+    /// <summary>
+    /// 読み取りの規則を変えたあとの最初の起動で、前に取り込んだ作品のタイトルを読み直す（ディスクは走査しない）。一覧を読む前に呼ぶ。
+    /// 読み直した数を返す。
+    /// </summary>
+    public async Task<int> RefreshTitlesOnceAsync()
+    {
+        if (_titleRulesVersion >= CurrentTitleRulesVersion)
+            return 0;
+        int count;
+        try
+        {
+            count = await Task.Run(_library.RefreshProductCodeTitles);
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException)
+        {
+            return 0; // 次の起動でまた試す
+        }
+        _titleRulesVersion = CurrentTitleRulesVersion;
+        SaveSettings();
+        return count;
+    }
+
     /// <summary>まだ走査し終えていないルート（印のあるルートと、形式を付けたあと走査していないルート）。</summary>
     public IReadOnlyList<string> RootsNeedingRescan() =>
         [.. _pendingRescans.Union(_library.GetRootsNeedingRescan()).Distinct()];

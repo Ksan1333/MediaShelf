@@ -143,7 +143,7 @@ public sealed class PocketLookTests : IDisposable
     {
         var pixels = Render(new SnapshotOptions(Path.Combine(_tempDir, "multi.png"), 1280, 800, 1.0, Demo: true) { Page = "すべて", Multi = true });
         int Accent(int left, int right) => Enumerable.Range(155, 95).Sum(y => Enumerable.Range(left, right - left).Count(x => (pixels[y * 1280 + x] & 0xFFFFFF) == 0x0A84FF));
-        Assert.True(Accent(550, 678) > 400, $"選んだカード: {Accent(550, 678)}");
+        Assert.True(Accent(693, 821) > 400, $"選んだカード: {Accent(693, 821)}"); // v1.14.1: 品番がタイトルに残り、「ABC-123 …」が先頭に並ぶ
         Assert.Equal(0, Accent(264, 392));
     }
 

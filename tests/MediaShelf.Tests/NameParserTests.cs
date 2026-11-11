@@ -59,7 +59,7 @@ public sealed class NameParserTests
     [InlineData("作品 [RJ01234567] v1.2", "作品 v1.2")]
     [InlineData("題 (sm12345678)_1080p", "題")]
     [InlineData("題 [abcDEF123456] [YouTube]", "題")]
-    [InlineData("ABC-123 題 (1)", "題 (1)")]
+    [InlineData("ABC-123 題 (1)", "ABC-123 題 (1)")] // v1.14.1: 品番はタイトルに残す（2026-11-11 ユーザー指摘）
     [InlineData("架空アニメ - 01", "架空アニメ - 01")]
     [InlineData("RJ01234567", "RJ01234567")] // 全部除くと空になるなら元の名前
     [InlineData("20240101_120005_2", "20240101_120005_2")]

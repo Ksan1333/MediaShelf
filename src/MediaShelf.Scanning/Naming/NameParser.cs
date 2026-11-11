@@ -221,8 +221,8 @@ public sealed partial class NameParser
         {
             foreach (Match m in ProductCode().Matches(name))
             {
+                // 品番はタイトルに残す（v1.14.1。2026-11-11 ユーザー指摘「タイトルからコードを消してる？やめてほしい」）。ID としても記録する
                 facts.Add(NameFields.ExternalId, "product:" + m.Groups["code"].Value, "P12");
-                title = StripId(title, m.Groups["code"].Value);
             }
         }
 
@@ -448,6 +448,9 @@ public sealed partial class NameParser
     // 大文字だけ（「part-1」等を拾わない）。先頭の 4K は画質の印
     [GeneratedRegex(@"(?<![A-Za-z0-9])(?:4K)?(?<code>[A-Z]{2,6}-\d{2,5})(?![A-Za-z0-9])")]
     private static partial Regex ProductCode();
+
+    /// <summary>名前に品番（P12）があるか（v1.14.1 で品番をタイトルに残すようにしたので、前に取り込んだ作品のタイトルを読み直す）。</summary>
+    public static bool HasProductCode(string name) => ProductCode().IsMatch(name);
 
     // 数字を含む 4〜20 字の [ID]、続く [Source] は任意
     [GeneratedRegex(@"\[(?<id>(?=[A-Za-z0-9_\-]*\d)[A-Za-z0-9_\-]{4,20})\](?:\s*\[(?<src>[A-Za-z][A-Za-z0-9 .]{1,20})\])?")]
