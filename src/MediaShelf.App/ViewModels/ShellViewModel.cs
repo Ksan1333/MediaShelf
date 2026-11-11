@@ -984,13 +984,21 @@ public sealed partial class ShellViewModel : ObservableObject
     public async Task ReloadAsync()
     {
         var version = Interlocked.Increment(ref _worksVersion);
-        var data = await Task.Run(LoadSnapshot);
+        var shownIndex = Volatile.Read(ref _tagIndex);
+        // 起動のキャッシュから出しているときは、キャッシュの形にして比べ、同じなら差し替えない（2026-11-12）
+        var compare = IsShowingCachedWorks;
+        var (data, bytes) = await Task.Run(() => LoadSnapshot() is var d ? (d, compare ? CacheBytesOf(d.Item2) : null) : default);
         while (version != Volatile.Read(ref _worksVersion))
         {
             version = Volatile.Read(ref _worksVersion);
-            data = await Task.Run(LoadSnapshot);
+            (data, bytes) = await Task.Run(() => LoadSnapshot() is var d ? (d, compare ? CacheBytesOf(d.Item2) : null) : default);
         }
+        if (compare && SameAsCache(bytes, shownIndex))
+            return;
+        IsShowingCachedWorks = false;
         Apply(data);
+        if (!compare)
+            UpdateWorksCacheLater(data.Item2); // ふつうの読み直し（走査のあとなど）は、出してから裏でキャッシュを書き換える
     }
 
     /// <summary>一覧の作品を読み直す・差し替えるたびに増やす（読んでいる途中の読み直しに、内容が古くなったと知らせる）。</summary>

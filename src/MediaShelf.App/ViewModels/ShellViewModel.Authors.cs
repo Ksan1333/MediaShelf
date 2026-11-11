@@ -62,23 +62,12 @@ public sealed partial class ShellViewModel
     /// <summary>作者のカードを作り直す（作者の画面を開いたとき・作品を読み直したとき）。</summary>
     private void BuildAuthors()
     {
+        // メディアの設定が変わっていれば見出しも変わるので、作者の索引ごと作り直す（作品が同じなら速い。2026-11-12）
         _authorMediaLabels.Clear();
-        var authors = new Dictionary<string, (string Name, int Count, WorkSummary First, HashSet<string> Labels)>(StringComparer.Ordinal);
-        foreach (var work in _allWorks)
-        {
-            if (AuthorFolders.Find(work.SourcePath) is not { } folder)
-                continue;
-            var label = AuthorMediaLabel(work.RootId, folder);
-            if (authors.TryGetValue(folder.Key, out var author))
-            {
-                author.Labels.Add(label);
-                authors[folder.Key] = author with { Count = author.Count + 1 };
-            }
-            else
-                authors[folder.Key] = (folder.Name, 1, work, [label]);
-        }
-        AuthorItems = authors
-            .Select(a => new AuthorItem(a.Key, a.Value.Name, a.Value.Count, a.Value.Labels.Order(NaturalStringComparer.Instance).ToList()) { Cover = RowFor(a.Value.First) })
+        _authorIndex = null;
+        AuthorItems = AuthorIndex()
+            .Select(a => new AuthorItem(a.Key, AuthorFolders.Find(a.Value[0].Work.SourcePath)?.Name ?? a.Key, a.Value.Count,
+                a.Value.Select(w => w.Label).Distinct(StringComparer.Ordinal).Order(NaturalStringComparer.Instance).ToList()) { Cover = RowFor(a.Value[0].Work) })
             .OrderBy(a => a.Name, NaturalStringComparer.Instance)
             .ToList();
     }

@@ -128,6 +128,45 @@ public sealed class ArtistsTests : IDisposable
     }
 
     /// <summary>
+    /// 2026-11-12 ユーザー指摘「ギャラリーとビュワー一覧の並びが違う」: 詳しい欄から開いた作品は、ビューアの左の一覧と前後の送りも欄と同じ並び
+    /// （裏の作者別の画面の一覧ではない）。
+    /// </summary>
+    [Fact]
+    public void OpeningAWorkFromTheDetail_UsesTheDetailsOrderInTheViewer() => UiThread.Run(async () =>
+    {
+        var shell = Shell(owned: true);
+        var key = shell.AuthorItems.Single(a => a.Name == "架空作家G").Key;
+        var shown = shell.AuthorMediaWorks(key, "65_fan").Reverse().ToList(); // 欄の並び（名前の逆順でも、その順で送る）
+
+        await shell.OpenWorkAsync(shown[1], shown, "架空作家G · 65_fan");
+
+        Assert.NotNull(shell.Viewer);
+        Assert.Equal(shown.Select(w => w.Work.Id), shell.ViewerItems.Select(w => w.Work.Id));
+        Assert.StartsWith("架空作家G · 65_fan", shell.ViewerItemsText);
+        Assert.Equal(1, shell.Viewer!.CurrentPage);
+        shell.Viewer.ShowPage(2);
+        Assert.Equal(shown[2].Work.Id, shell.ViewerCurrent!.Work.Id); // 次へ送ると、欄の次の作品
+    });
+
+    /// <summary>作者を選ぶたびに全作品を調べない（索引を使い回す）。作品を読み直したら索引も作り直す。</summary>
+    [Fact]
+    public void AuthorIndex_FollowsReloads()
+    {
+        var shell = Shell(owned: true);
+        var key = shell.AuthorItems.Single(a => a.Name == "架空作家H").Key;
+        Assert.Equal(1, shell.AuthorMedia(key).Sum(m => m.Count));
+
+        var root = _library.GetRoots().Single();
+        var folder = Path.Combine(root.CurrentPath!, "30_manga", "作者^架空作家H");
+        File.Copy(Path.Combine(folder, "架空の読み切り.zip"), Path.Combine(folder, "架空の読み切り 2.zip"));
+        _library.ScanRoot(root);
+        shell.Reload();
+
+        Assert.Equal(2, shell.AuthorMedia(key).Sum(m => m.Count));
+        Assert.Equal(2, shell.AuthorMediaWorks(key, "30_manga").Count);
+    }
+
+    /// <summary>
     /// 描いた画面: 左に作者の一覧（選んだ作者は青い枠）、右に詳しい欄（アカウントの「全部保存」は青）、
     /// フォルダーだけの作者は「作者に登録」（青）が出る。
     /// </summary>

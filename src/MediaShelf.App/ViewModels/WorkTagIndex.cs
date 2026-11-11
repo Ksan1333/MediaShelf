@@ -28,11 +28,14 @@ public sealed class WorkTagIndex
     {
         var covers = new Dictionary<string, WorkSummary>(StringComparer.Ordinal);
         var counts = new Dictionary<string, (string Name, int Count)>(StringComparer.Ordinal);
+        // タグの書き方は 1 万種ほどしかないので、キーは書き方ごとに 1 度だけ作る（230 万件で 2.7 秒かかっていた。2026-11-12）
+        var keys = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var work in works)
         {
             foreach (var tag in work.Tags)
             {
-                var key = TagNames.Key(tag);
+                if (!keys.TryGetValue(tag, out var key))
+                    keys[tag] = key = TagNames.Key(tag);
                 if (covers.TryAdd(key, work))
                     counts[key] = (tag, 1);
                 else

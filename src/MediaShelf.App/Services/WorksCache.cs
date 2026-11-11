@@ -1,0 +1,203 @@
+using System.IO;
+using System.IO.Compression;
+using MediaShelf.Core.Catalog;
+using MediaShelf.Core.Model;
+
+namespace MediaShelf.App.Services;
+
+/// <summary>
+/// 起動を速くする作品の一覧のキャッシュ（2026-11-12 ユーザー希望「ライブラリを開くと読み込みに時間がかかる…キャッシュから読み込んで」）。
+/// DB から作品を読むと 28 万件・タグ 230 万件で 9 秒ほどかかる。前回 DB から読んだ一覧をファイルに残しておき、
+/// 起動したらまずそれを出して、裏で DB を読み直す。DB と違っていたときだけ一覧を差し替える（キャッシュは表示を速くするだけで、正しさは DB が決める）。
+/// フォルダーの設定から決まる Policy は残さない（読んだあとに今の設定で付ける）。
+/// 文字列は表にまとめ（同じタグ・同じルートは 1 つ）、番号で指す。
+/// </summary>
+public static class WorksCache
+{
+    public const string FileName = "works.cache";
+
+    // 形式を変えたら上げる（古いキャッシュは読まずに DB から読む）
+    private const int Version = 1;
+    private static ReadOnlySpan<byte> Magic => "MSWC"u8;
+
+    /// <summary>作品の一覧をバイト列にする（同じ一覧なら同じバイト列。DB と同じかを比べるのにも使う）。</summary>
+    public static byte[] Serialize(IReadOnlyList<WorkSummary> works)
+    {
+        var strings = new Dictionary<string, int>(StringComparer.Ordinal);
+        var table = new List<string>();
+        int Ref(string? text)
+        {
+            if (text is null)
+                return 0;
+            if (!strings.TryGetValue(text, out var index))
+            {
+                table.Add(text);
+                strings[text] = index = table.Count; // 0 は null
+            }
+            return index;
+        }
+
+        using var body = new MemoryStream();
+        using (var w = new BinaryWriter(body, System.Text.Encoding.UTF8, leaveOpen: true))
+        {
+            w.Write7BitEncodedInt(works.Count);
+            foreach (var work in works)
+            {
+                w.Write7BitEncodedInt(Ref(work.Id));
+                w.Write7BitEncodedInt(Ref(work.RootId));
+                w.Write7BitEncodedInt(Ref(work.SourcePath));
+                w.Write((byte)work.Unit);
+                w.Write((byte)work.Kind);
+                w.Write7BitEncodedInt(Ref(work.Title));
+                w.Write((byte)work.AgeRating);
+                w.Write7BitEncodedInt(Ref(work.Reason));
+                w.Write((byte)work.Availability);
+                w.Write(work.SizeBytes);
+                w.Write(work.UpdatedAt.ToBinary());
+                w.Write7BitEncodedInt(Ref(work.ThumbnailPath));
+                w.Write((byte)work.ThumbnailMode);
+                w.Write7BitEncodedInt(Ref(work.MainExtension));
+                w.Write7BitEncodedInt(Ref(work.PreviousName));
+                byte flags = 0;
+                if (work.NeedsReview) flags |= 1;
+                if (work.IsFavorite) flags |= 2;
+                if (work.HasAiTags) flags |= 4;
+                if (work.AgeRatingIsManual) flags |= 8;
+                if (work.ModifiedAt is not null) flags |= 16;
+                if (work.ReviewedAt is not null) flags |= 32;
+                w.Write(flags);
+                w.Write(work.CreatedAt.ToBinary());
+                if (work.ModifiedAt is { } modified)
+                    w.Write(modified.ToBinary());
+                if (work.ReviewedAt is { } reviewed)
+                    w.Write(reviewed.ToBinary());
+                w.Write(work.PlayTime.Ticks);
+                w.Write7BitEncodedInt(work.Tags.Count);
+                foreach (var tag in work.Tags)
+                    w.Write7BitEncodedInt(Ref(tag));
+                w.Write7BitEncodedInt(work.Facts.Count);
+                foreach (var fact in work.Facts)
+                {
+                    w.Write7BitEncodedInt(Ref(fact.Field));
+                    w.Write7BitEncodedInt(Ref(fact.Value));
+                    w.Write7BitEncodedInt(Ref(fact.Pattern));
+                }
+            }
+        }
+
+        using var output = new MemoryStream();
+        output.Write(Magic);
+        using (var w = new BinaryWriter(output, System.Text.Encoding.UTF8, leaveOpen: true))
+        {
+            w.Write(Version);
+            using var zip = new DeflateStream(output, CompressionLevel.Fastest, leaveOpen: true);
+            using var z = new BinaryWriter(zip, System.Text.Encoding.UTF8);
+            z.Write7BitEncodedInt(table.Count);
+            foreach (var text in table)
+                z.Write(text);
+            body.Position = 0;
+            z.Flush();
+            body.CopyTo(zip);
+        }
+        return output.ToArray();
+    }
+
+    /// <summary>バイト列から作品の一覧に戻す。形式が違う・壊れていれば null。</summary>
+    public static List<WorkSummary>? Deserialize(byte[] data)
+    {
+        try
+        {
+            if (data.Length < 8 || !data.AsSpan(0, 4).SequenceEqual(Magic) || BitConverter.ToInt32(data, 4) != Version)
+                return null;
+            using var zip = new DeflateStream(new MemoryStream(data, 8, data.Length - 8), CompressionMode.Decompress);
+            using var r = new BinaryReader(new BufferedStream(zip, 1 << 16), System.Text.Encoding.UTF8);
+            var table = new string?[r.Read7BitEncodedInt() + 1];
+            for (var i = 1; i < table.Length; i++)
+                table[i] = r.ReadString();
+            string? Text() => table[r.Read7BitEncodedInt()];
+            string Required() => Text() ?? throw new InvalidDataException();
+
+            var count = r.Read7BitEncodedInt();
+            var works = new List<WorkSummary>(count);
+            for (var i = 0; i < count; i++)
+            {
+                var id = Required();
+                var rootId = Required();
+                var sourcePath = Required();
+                var unit = (WorkUnit)r.ReadByte();
+                var kind = (MediaKind)r.ReadByte();
+                var title = Required();
+                var ageRating = (AgeRating)r.ReadByte();
+                var reason = Text();
+                var availability = (Availability)r.ReadByte();
+                var size = r.ReadInt64();
+                var updated = DateTime.FromBinary(r.ReadInt64());
+                var thumbnailPath = Text();
+                var thumbnailMode = (ThumbnailMode)r.ReadByte();
+                var mainExtension = Text();
+                var previousName = Text();
+                var flags = r.ReadByte();
+                var created = DateTime.FromBinary(r.ReadInt64());
+                DateTime? modified = (flags & 16) != 0 ? DateTime.FromBinary(r.ReadInt64()) : null;
+                DateTime? reviewed = (flags & 32) != 0 ? DateTime.FromBinary(r.ReadInt64()) : null;
+                var playTime = new TimeSpan(r.ReadInt64());
+                var tags = new string[r.Read7BitEncodedInt()];
+                for (var t = 0; t < tags.Length; t++)
+                    tags[t] = Required();
+                var facts = new NameFact[r.Read7BitEncodedInt()];
+                for (var f = 0; f < facts.Length; f++)
+                    facts[f] = new NameFact(Required(), Required(), Required());
+                works.Add(new WorkSummary(id, rootId, sourcePath, unit, kind, title, ageRating, (flags & 1) != 0, reason, availability, size, updated,
+                    thumbnailPath, thumbnailMode)
+                {
+                    MainExtension = mainExtension,
+                    PreviousName = previousName,
+                    IsFavorite = (flags & 2) != 0,
+                    HasAiTags = (flags & 4) != 0,
+                    AgeRatingIsManual = (flags & 8) != 0,
+                    CreatedAt = created,
+                    ModifiedAt = modified,
+                    ReviewedAt = reviewed,
+                    PlayTime = playTime,
+                    Tags = tags,
+                    Facts = facts,
+                });
+            }
+            return works;
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or IndexOutOfRangeException or ArgumentException or OverflowException or FormatException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>キャッシュのファイルを読む（ない・読めなければ null）。</summary>
+    public static byte[]? ReadFile(string dataDirectory)
+    {
+        try
+        {
+            var path = Path.Combine(dataDirectory, FileName);
+            return File.Exists(path) ? File.ReadAllBytes(path) : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>キャッシュのファイルを書き換える（一時ファイルに書いてから置き換える。書けなくても動作には困らないので黙って諦める）。</summary>
+    public static void WriteFile(string dataDirectory, byte[] data)
+    {
+        var path = Path.Combine(dataDirectory, FileName);
+        var temp = path + ".tmp";
+        try
+        {
+            File.WriteAllBytes(temp, data);
+            File.Move(temp, path, overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            try { File.Delete(temp); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+    }
+}

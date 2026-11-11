@@ -1,0 +1,163 @@
+using System.IO;
+using MediaShelf.App.Diagnostics;
+using MediaShelf.App.Services;
+using MediaShelf.App.ViewModels;
+using MediaShelf.Core.Catalog;
+using MediaShelf.Core.Model;
+using MediaShelf.Core.Platform;
+using MediaShelf.Data;
+using MediaShelf.Scanning;
+
+namespace MediaShelf.Tests;
+
+/// <summary>
+/// 起動のキャッシュ（2026-11-12 ユーザー希望「ライブラリを開くと読み込みに時間がかかるため、フォルダはキャッシュから読み込んで…」）。
+/// 前回の作品の一覧をファイルに残し、起動したらまずそれを出す。裏で DB を読み直し、違っていたときだけ差し替える。
+/// </summary>
+public sealed class WorksCacheTests : IDisposable
+{
+    private readonly TempDirectory _temp = new();
+    private readonly LibraryService _library;
+    private readonly FakeVolumeCatalog _volumes = new();
+
+    public WorksCacheTests()
+    {
+        _volumes.Set("vol-e", _temp.Combine("E"));
+        var database = new CatalogDatabase(_temp.Combine("data", "library.db"));
+        database.Migrate();
+        _library = new LibraryService(new CatalogStore(database), _volumes, new DirectoryWalker(new ZipInspector()));
+        var root = DemoLibrary.Create(_temp.Combine("E"));
+        _library.AddRoot(root);
+        _library.ScanRoot(_library.GetRoots().Single());
+    }
+
+    public void Dispose()
+    {
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        _temp.Dispose();
+    }
+
+    private string Data => _temp.Combine("data");
+
+    private string CacheFile => Path.Combine(Data, WorksCache.FileName);
+
+    private ShellViewModel Shell()
+    {
+        var shell = new ShellViewModel(_library, new NullOpener(), new Dialogs(), dataDirectory: Data);
+        TestShell.Flat(shell);
+        return shell;
+    }
+
+    /// <summary>裏で書くキャッシュのファイルができるまで待つ。</summary>
+    private async Task WaitForCacheAsync(DateTime after)
+    {
+        for (var i = 0; i < 200 && !(File.Exists(CacheFile) && File.GetLastWriteTimeUtc(CacheFile) >= after); i++)
+            await Task.Delay(50);
+        Assert.True(File.Exists(CacheFile));
+        await Task.Delay(100); // 書き終わり（一時ファイルから置き換える）
+    }
+
+    [Fact]
+    public void Serialize_RoundTripsEveryField()
+    {
+        var work = new WorkSummary("id-1", "root-1", @"30_manga\作者^架空作家\架空の本.zip", WorkUnit.File, MediaKind.Manga, "架空の本",
+            AgeRating.R18, true, "理由", Availability.Online, 12345, new DateTime(2026, 11, 12, 1, 2, 3, DateTimeKind.Utc), @"thumbs\a.jpg", ThumbnailMode.ZipFirstImage)
+        {
+            MainExtension = "zip",
+            PreviousName = "前の名前.zip",
+            IsFavorite = true,
+            HasAiTags = true,
+            AgeRatingIsManual = true,
+            CreatedAt = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc),
+            ModifiedAt = new DateTime(2026, 2, 3, 4, 5, 6, DateTimeKind.Utc),
+            ReviewedAt = null,
+            PlayTime = TimeSpan.FromMinutes(42),
+            Tags = ["架空のタグ", "もう一つ"],
+            Facts = [new NameFact("author", "架空作家", "bracket"), new NameFact("tag", "架空のタグ", "hash")],
+        };
+        var plain = new WorkSummary("id-2", "root-1", "b.mp4", WorkUnit.File, MediaKind.Video, "b", AgeRating.Unrated, false, null, Availability.Online, 1, DateTime.UnixEpoch);
+
+        var bytes = WorksCache.Serialize([work, plain]);
+        var back = WorksCache.Deserialize(bytes)!;
+
+        Assert.Equal(2, back.Count);
+        var a = back[0];
+        Assert.Equal(work with { Tags = a.Tags, Facts = a.Facts }, a);
+        Assert.Equal(work.Tags, a.Tags);
+        Assert.Equal(work.Facts, a.Facts);
+        Assert.Equal(DateTimeKind.Utc, a.UpdatedAt.Kind);
+        Assert.Equal(plain with { Tags = back[1].Tags, Facts = back[1].Facts }, back[1]);
+        Assert.Equal(bytes, WorksCache.Serialize(back)); // 同じ一覧なら同じバイト列（DB と比べるのに使う）
+        Assert.Null(WorksCache.Deserialize([.. bytes.Take(bytes.Length / 2)])); // 壊れたファイルは使わない
+        Assert.Null(WorksCache.Deserialize([1, 2, 3]));
+    }
+
+    /// <summary>
+    /// 2 回目の起動はキャッシュから出す（DB を読む前に同じ件数の一覧が出る）。DB と同じなら読み直しても一覧を差し替えない。
+    /// 前回のあとで DB が変わっていれば、読み直したときに差し替え、キャッシュも書き換える。
+    /// </summary>
+    [Fact]
+    public void SecondStart_ShowsTheCache_AndReplacesItOnlyWhenTheDatabaseDiffers() => UiThread.Run(async () =>
+    {
+        var first = Shell();
+        Assert.False(await first.ShowCachedLibraryAsync()); // まだキャッシュがない
+        var started = DateTime.UtcNow.AddSeconds(-2);
+        await first.ReloadAsync();
+        await WaitForCacheAsync(started);
+        var count = first.Roots.Single().WorkCount;
+        first.SelectedNav = first.NavItems.Single(n => n.Label == "動画");
+        var videos = first.Items.Count;
+
+        var second = Shell();
+        Assert.True(await second.ShowCachedLibraryAsync());
+        Assert.True(second.IsShowingCachedWorks);
+        Assert.Equal(count, second.Roots.Single().WorkCount);
+        second.SelectedNav = second.NavItems.Single(n => n.Label == "動画");
+        Assert.Equal(videos, second.Items.Count);
+        var shown = second.Items;
+        await second.ReloadAsync();
+        Assert.False(second.IsShowingCachedWorks);
+        Assert.Same(shown, second.Items); // DB と同じ: 作り直さない
+
+        // 前回のあとで DB が変わった（ほかの画面でお気に入りにした）
+        var video = _library.ListWorks().First(w => w.Kind == MediaKind.Video);
+        _library.SetFavorite([video], true);
+        var third = Shell();
+        Assert.True(await third.ShowCachedLibraryAsync());
+        third.SelectedNav = third.NavItems.Single(n => n.Label == "動画");
+        Assert.False(third.Items.OfType<WorkRow>().Single(r => r.Work.Id == video.Id).Work.IsFavorite); // キャッシュは前のまま
+        var changed = DateTime.UtcNow.AddSeconds(-2);
+        await third.ReloadAsync();
+        Assert.True(third.Items.OfType<WorkRow>().Single(r => r.Work.Id == video.Id).Work.IsFavorite); // 読み直したら差し替える
+        await WaitForCacheAsync(changed);
+        Assert.True(WorksCache.Deserialize(File.ReadAllBytes(CacheFile))!.Single(w => w.Id == video.Id).IsFavorite);
+    });
+
+    /// <summary>壊れたキャッシュは使わず、ふつうに DB から読む。</summary>
+    [Fact]
+    public void BrokenCache_IsIgnored() => UiThread.Run(async () =>
+    {
+        Directory.CreateDirectory(Data);
+        File.WriteAllBytes(CacheFile, [77, 83, 87, 67, 1, 0, 0, 0, 9, 9, 9]);
+        var shell = Shell();
+        Assert.False(await shell.ShowCachedLibraryAsync());
+        await shell.ReloadAsync();
+        Assert.True(shell.Roots.Single().WorkCount > 0);
+    });
+
+    private sealed class NullOpener : IFileOpener
+    {
+        public OpenResult Open(string fullPath) => OpenResult.Opened;
+
+        public OpenResult Reveal(string fullPath) => OpenResult.Opened;
+    }
+
+    private sealed class Dialogs : IDialogService
+    {
+        public string? PickFolder(string title) => null;
+
+        public string? PromptRename(string heading, string currentName, string? extension, Func<string, RenamePreview> preview) => null;
+
+        public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText) => true;
+    }
+}

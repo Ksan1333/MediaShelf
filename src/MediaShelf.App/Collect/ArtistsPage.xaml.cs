@@ -796,6 +796,18 @@ public partial class ArtistsPage : UserControl
 
     string? openMedia;
 
+    /// <summary>
+    /// 欄に並べる作品は、最初はこれだけ出し、下までスクロールしたら足す
+    /// （2026-11-12 ユーザー希望「最初からすべてのアイテムを読み込むのではなく、スクロールするたびに次の要素を読み込む」）。
+    /// </summary>
+    public const int MediaWorksPage = 60;
+
+    /// <summary>そのメディアの作品すべて（ビューアの左の一覧もこの並び）。</summary>
+    IReadOnlyList<WorkRow> mediaWorksAll = [];
+
+    /// <summary>欄に出している作品（mediaWorksAll の先頭から）。</summary>
+    readonly System.Collections.ObjectModel.ObservableCollection<WorkRow> mediaWorksShown = [];
+
     /// <summary>メディアのカードに入っているか（作品を並べている）。</summary>
     public bool ShowsMediaWorks => openMedia is not null;
 
@@ -808,7 +820,10 @@ public partial class ArtistsPage : UserControl
         openMedia = label;
         MediaWorksTitle.Text = label;
         MediaWorksCount.Text = $"{works.Count:N0} 件 · {FormatSize(works.Sum(w => w.Work.SizeBytes))}";
-        MediaWorksList.ItemsSource = works;
+        mediaWorksAll = works;
+        mediaWorksShown.Clear();
+        MediaWorksList.ItemsSource = mediaWorksShown;
+        ShowMoreMediaWorks();
         MediaList.Visibility = Visibility.Collapsed;
         MediaEmpty.Visibility = Visibility.Collapsed;
         MediaWorksPanel.Visibility = Visibility.Visible;
@@ -822,6 +837,8 @@ public partial class ArtistsPage : UserControl
         if (openMedia is null)
             return;
         openMedia = null;
+        mediaWorksAll = [];
+        mediaWorksShown.Clear();
         MediaWorksList.ItemsSource = null;
         MediaWorksPanel.Visibility = Visibility.Collapsed;
         MediaList.Visibility = Visibility.Visible;
@@ -830,8 +847,26 @@ public partial class ArtistsPage : UserControl
         OpenAllButton.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    /// <summary>並べている作品（テスト用）。</summary>
-    public IReadOnlyList<WorkRow> MediaWorks => MediaWorksList.ItemsSource as IReadOnlyList<WorkRow> ?? [];
+    /// <summary>並べている作品すべて（まだ欄に出していないものも。テスト用）。</summary>
+    public IReadOnlyList<WorkRow> MediaWorks => mediaWorksAll;
+
+    /// <summary>欄に出している作品の数（テスト用）。</summary>
+    public int MediaWorksShownCount => mediaWorksShown.Count;
+
+    /// <summary>次の分を欄に足す。テストからも呼ぶ。</summary>
+    public void ShowMoreMediaWorks()
+    {
+        foreach (var work in mediaWorksAll.Skip(mediaWorksShown.Count).Take(MediaWorksPage))
+            mediaWorksShown.Add(work);
+    }
+
+    void OnDetailScrollChanged(object sender, ScrollChangedEventArgs e)
+    {
+        // 下の端まであと 1 画面ぶりになったら足す（足して伸びたらまた呼ばれ、画面が埋まるまで足す）
+        if (openMedia is not null && mediaWorksShown.Count < mediaWorksAll.Count
+            && DetailScroll.VerticalOffset + DetailScroll.ViewportHeight * 2 >= DetailScroll.ExtentHeight)
+            ShowMoreMediaWorks();
+    }
 
     void OnMediaWorksBack(object sender, RoutedEventArgs e) => CloseMediaWorks();
 
@@ -866,7 +901,7 @@ public partial class ArtistsPage : UserControl
     {
         if (e.ClickCount == 2 && MediaWorkOf(sender) is { } work)
         {
-            _ = shell.OpenWorkAsync(work);
+            OpenMediaWork(work);
             e.Handled = true;
         }
     }
@@ -874,8 +909,12 @@ public partial class ArtistsPage : UserControl
     void OnMediaWorkOpenMenu(object sender, RoutedEventArgs e)
     {
         if (MediaWorkOf(sender) is { } work)
-            _ = shell.OpenWorkAsync(work);
+            OpenMediaWork(work);
     }
+
+    /// <summary>欄に並べた作品を開く。ビューアの左の一覧と前後の作品は、欄と同じ並び。</summary>
+    void OpenMediaWork(WorkRow work) =>
+        _ = shell.OpenWorkAsync(work, MediaWorks, Selected is { } row && openMedia is { } label ? $"{row.Name} · {label}" : "");
 
     void OnMediaWorkRevealMenu(object sender, RoutedEventArgs e)
     {

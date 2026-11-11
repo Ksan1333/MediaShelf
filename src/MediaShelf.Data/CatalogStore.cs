@@ -1208,7 +1208,11 @@ public sealed class CatalogStore(CatalogDatabase database)
     }
 
     /// <summary>タグの管理画面の一覧（作品数の多い順、同数なら名前順）。別名だけが残っているタグは 0 件で出す。</summary>
-    public IReadOnlyList<TagInfo> GetTagInfos()
+    /// <param name="withCounts">
+    /// false なら件数を数えない（0 のまま。名前の順）。起動のキャッシュから出すときは、件数を手元の作品から数える
+    /// （230 万件のタグを DB で数えると 3 秒かかる。2026-11-12）。
+    /// </param>
+    public IReadOnlyList<TagInfo> GetTagInfos(bool withCounts = true)
     {
         using var connection = database.Open();
         var aliases = new Dictionary<string, List<string>>();
@@ -1222,10 +1226,12 @@ public sealed class CatalogStore(CatalogDatabase database)
                 list.Add(reader.GetString(1));
             }
         }
-        using var tags = Command(connection, null, """
-            SELECT t.id, t.name, COUNT(wt.work_id) AS n FROM tags t LEFT JOIN work_tags wt ON wt.tag_id = t.id
-            GROUP BY t.id ORDER BY n DESC, t.name;
-            """);
+        using var tags = Command(connection, null, withCounts
+            ? """
+              SELECT t.id, t.name, COUNT(wt.work_id) AS n FROM tags t LEFT JOIN work_tags wt ON wt.tag_id = t.id
+              GROUP BY t.id ORDER BY n DESC, t.name;
+              """
+            : "SELECT t.id, t.name, 0 FROM tags t ORDER BY t.name;");
         using var rows = tags.ExecuteReader();
         var result = new List<TagInfo>();
         while (rows.Read())
@@ -2014,7 +2020,8 @@ public sealed class CatalogStore(CatalogDatabase database)
                 Tags = tags.TryGetValue(id, out var tagList) ? tagList : [],
             });
         }
-        works.Sort((a, b) => NaturalStringComparer.Instance.Compare(a.Title, b.Title));
+        // 同じタイトルは ID の順（いつも同じ並びにする。起動のキャッシュと DB の一覧をバイト列で比べるため。2026-11-12）
+        works.Sort((a, b) => NaturalStringComparer.Instance.Compare(a.Title, b.Title) is var c && c != 0 ? c : string.CompareOrdinal(a.Id, b.Id));
         return works;
     }
 

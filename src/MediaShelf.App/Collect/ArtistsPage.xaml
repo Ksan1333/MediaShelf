@@ -277,7 +277,7 @@
         <Grid Grid.Column="2">
             <TextBlock x:Name="NoSelection" Style="{StaticResource Sub}" TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center"
                        Text="左の一覧から作者を選んでください。"/>
-            <ScrollViewer x:Name="DetailScroll" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+            <ScrollViewer x:Name="DetailScroll" ScrollChanged="OnDetailScrollChanged" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                           Focusable="False" PanningMode="VerticalOnly">
                 <StackPanel x:Name="Detail" Margin="0,0,6,0">
                     <!-- 名前・タグ・メモと、手元の作品・容量・サイトの未保存 -->

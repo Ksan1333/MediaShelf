@@ -383,11 +383,14 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
 
     /// <summary>作品の一覧。フォルダー設定（扱い・既定の年齢区分）を受け継いだ結果を付ける。</summary>
     /// <summary>作品の一覧。ids を渡すとその作品だけを読む。</summary>
-    public IReadOnlyList<WorkSummary> ListWorks(IReadOnlyCollection<string>? ids = null)
+    public IReadOnlyList<WorkSummary> ListWorks(IReadOnlyCollection<string>? ids = null) => WithPolicies(store.ListWorks(ids));
+
+    /// <summary>作品に今のフォルダーの設定を付ける（DB から読んだ一覧・起動のキャッシュから戻した一覧）。</summary>
+    public IReadOnlyList<WorkSummary> WithPolicies(IEnumerable<WorkSummary> works)
     {
         var policies = GetFolderPolicies();
         var cache = new Dictionary<(string, string), FolderPolicy>();
-        return store.ListWorks(ids).Select(w => w with { Policy = policies.Resolve(w.RootId, w.SourcePath, cache) }).ToList();
+        return works.Select(w => w with { Policy = policies.Resolve(w.RootId, w.SourcePath, cache) }).ToList();
     }
 
     // ---- アプリ内で開く（P2） ----
@@ -723,6 +726,15 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
     public IReadOnlyList<(string Name, int Count)> GetTags() => store.GetTags();
 
     public IReadOnlyList<TagInfo> GetTagInfos() => store.GetTagInfos();
+
+    /// <summary>
+    /// タグの一覧の件数を、DB で数えずに手元の作品から数える（起動のキャッシュから出すとき。2026-11-12）。
+    /// 並びは DB で数えたときと同じ（件数の多い順、同じなら名前の順）。
+    /// </summary>
+    public IReadOnlyList<TagInfo> GetTagInfos(IReadOnlyDictionary<string, int> countsByKey) =>
+        [.. store.GetTagInfos(withCounts: false)
+            .Select(t => t with { Count = countsByKey.GetValueOrDefault(TagNames.Key(t.Name)) })
+            .OrderByDescending(t => t.Count).ThenBy(t => t.Name, StringComparer.Ordinal)];
 
     /// <summary>タグの名前を変える。ほかのタグ（とその別名）と同じ名前になるときは、統合を使うよう理由を返す。</summary>
     public string? RenameTag(TagInfo tag, string newName)

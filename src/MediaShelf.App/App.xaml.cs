@@ -64,6 +64,8 @@ public partial class App : Application
             reload = LoadLibraryAsync();
             async Task LoadLibraryAsync()
             {
+                // 前回の一覧をキャッシュから先に出し、DB は裏で読み直す（2026-11-12。28 万件で DB から 9 秒ほどかかる）
+                await shell.ShowCachedLibraryAsync();
                 await shell.RefreshTitlesOnceAsync();
                 await shell.ReloadAsync();
             }

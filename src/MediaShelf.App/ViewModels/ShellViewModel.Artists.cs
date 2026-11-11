@@ -64,23 +64,52 @@ public sealed partial class ShellViewModel
 
     private void RaiseAuthorsRebuilt() => AuthorsRebuilt?.Invoke(this, EventArgs.Empty);
 
+    /// <summary>作者の作品 1 件（作者の索引の中身）。</summary>
+    private readonly record struct AuthorWork(WorkSummary Work, string Label, string FolderPath);
+
+    /// <summary>
+    /// 作者の名前（キー）→ その作者の作品。作品を読み直すまで使い回す
+    /// （2026-11-12 ユーザー指摘「作者別でアーティストをタップするとかなり動作が重くなる」: 選ぶたびに全作品（20 万件超）を調べていた）。
+    /// </summary>
+    private Dictionary<string, List<AuthorWork>>? _authorIndex;
+
+    /// <summary>索引を作ったときの作品の一覧（作品を読み直す・差し替えると別の一覧になる）。</summary>
+    private IReadOnlyList<WorkSummary>? _authorIndexSource;
+
+    private Dictionary<string, List<AuthorWork>> AuthorIndex()
+    {
+        if (_authorIndex is { } index && ReferenceEquals(_authorIndexSource, _allWorks))
+            return index;
+        index = new Dictionary<string, List<AuthorWork>>(StringComparer.Ordinal);
+        foreach (var work in _allWorks)
+        {
+            if (AuthorFolders.Find(work.SourcePath) is not { } folder)
+                continue;
+            if (!index.TryGetValue(folder.Key, out var list))
+                index[folder.Key] = list = [];
+            list.Add(new AuthorWork(work, AuthorMediaLabel(work.RootId, folder), folder.Path));
+        }
+        // 作品は名前（パス）の順にしておく（メディアの作品・カードの絵がこの順）
+        foreach (var list in index.Values)
+            list.Sort((a, b) => NaturalStringComparer.Instance.Compare(a.Work.SourcePath, b.Work.SourcePath));
+        (_authorIndex, _authorIndexSource) = (index, _allWorks);
+        return index;
+    }
+
     /// <summary>作者のフォルダーを、メディアごとにまとめる（作者の画面の「メディア別」）。メディアの名前の順。</summary>
     public IReadOnlyList<ArtistMediaFolder> AuthorMedia(string key)
     {
         var groups = new Dictionary<string, (List<WorkSummary> Works, HashSet<string> Paths)>(StringComparer.Ordinal);
-        foreach (var work in _allWorks)
+        foreach (var (work, label, path) in AuthorIndex().GetValueOrDefault(key) ?? [])
         {
-            if (AuthorFolders.Find(work.SourcePath) is not { } folder || folder.Key != key)
-                continue;
-            var label = AuthorMediaLabel(work.RootId, folder);
             if (!groups.TryGetValue(label, out var group))
                 groups[label] = group = ([], new HashSet<string>(StringComparer.OrdinalIgnoreCase));
             group.Works.Add(work);
-            group.Paths.Add(folder.Path);
+            group.Paths.Add(path);
         }
         return groups
             .Select(g => new ArtistMediaFolder(g.Key, g.Value.Works.Count, g.Value.Works.Sum(w => w.SizeBytes),
-                [.. g.Value.Works.OrderBy(w => w.SourcePath, NaturalStringComparer.Instance).Take(3).Select(RowFor)],
+                [.. g.Value.Works.Take(3).Select(RowFor)],
                 [.. g.Value.Paths.Order(NaturalStringComparer.Instance)]))
             .OrderBy(g => g.Label, NaturalStringComparer.Instance)
             .ToList();
@@ -91,13 +120,28 @@ public sealed partial class ShellViewModel
     /// 「アーティスト詳細のメディアをダブルクリックしてもアーティスト詳細の枠の中で開かれるような形にしてほしい」）。名前の順。
     /// </summary>
     public IReadOnlyList<WorkRow> AuthorMediaWorks(string key, string label) =>
-        [.. _allWorks
-            .Where(w => AuthorFolders.Find(w.SourcePath) is { } folder && folder.Key == key && AuthorMediaLabel(w.RootId, folder) == label)
-            .OrderBy(w => w.SourcePath, NaturalStringComparer.Instance)
-            .Select(RowFor)];
+        [.. (AuthorIndex().GetValueOrDefault(key) ?? []).Where(w => w.Label == label).Select(w => RowFor(w.Work))];
 
-    /// <summary>作品を開く（ダブルクリックと同じ。ビューア・プレイヤー・既定のアプリ）。</summary>
-    public Task OpenWorkAsync(WorkRow row) => OpenAsync(row);
+    /// <summary>
+    /// 作品を開く（ダブルクリックと同じ。ビューア・プレイヤー・既定のアプリ）。
+    /// list を渡したら、ビューアの左の一覧と前後の作品はその並び（見ていた一覧と同じ順）にする
+    /// （2026-11-12 ユーザー指摘「ギャラリーとビュワー一覧の並びが違う」: 作者別の欄から開くと、裏の画面の一覧を使っていた）。
+    /// </summary>
+    public async Task OpenWorkAsync(WorkRow row, IReadOnlyList<WorkRow>? list = null, string label = "")
+    {
+        if (list is null || !list.Contains(row))
+        {
+            await OpenAsync(row);
+            return;
+        }
+        // 開く処理は、開く作品が入っている絞った一覧をそのまま使う（KeptViewerList）
+        (_viewerList, _viewerListLabel) = (list, label);
+        await OpenAsync(row);
+        if (ActionWork?.Work.Id == row.Work.Id)
+            UpdateViewerItems();
+        else if (Viewer is null && !IsVideoOpen && !CanPlay(row.Work))
+            (_viewerList, _viewerListLabel) = (null, ""); // ビューアで開かなかった（既定のアプリ・ゲーム）
+    }
 
     /// <summary>
     /// まだ作者に登録していない作者: 登録フォルダーの中の「@tmp\名前\…」にある作品を、名前ごとにまとめる
