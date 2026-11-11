@@ -1,0 +1,157 @@
+﻿using System.Text.RegularExpressions;
+
+namespace MediaShelf.Collecting;
+
+/// <summary>提供元ごとの識別子・URL・許可状態。</summary>
+public static partial class Sources
+{
+    public const string Rule34Video = "rule34video";
+    public const string Hitomi = "hitomi";
+    public const string YouTube = "youtube";
+    public const string Pawchive = "pawchive";
+    public const string X = "x";
+    /// <summary>pixiv のイラスト・マンガ・うごイラ（作者のアカウントの提供元 <see cref="CreatorAccounts.Pixiv"/> と同じ値）。</summary>
+    public const string Pixiv = "pixiv";
+    /// <summary>DLsite の購入済みの作品（作者のアカウントはサークル。RG12345）。</summary>
+    public const string Dlsite = "dlsite";
+    /// <summary>ASMR Online（asmr.one）の作品。DLsite の作品番号（RJ…）で見分け、作者のアカウントは DLsite のサークル・声優を使う。</summary>
+    public const string AsmrOne = "asmrone";
+    /// <summary>「URL から保存」で保存した、任意のサイトの動画。</summary>
+    public const string Web = "web";
+
+    /// <summary>ダウンロード画面でサイトごとに扱う提供元。</summary>
+    public static readonly string[] Downloadable = [Rule34Video, Hitomi, Pawchive, X, Pixiv, Dlsite, AsmrOne, YouTube, Web];
+
+    public static string DisplayName(string source) => source switch
+    {
+        Rule34Video => "Rule34Video",
+        Hitomi => "hitomi.la",
+        YouTube => "YouTube",
+        Pawchive => "Pawchive",
+        X => "X",
+        Pixiv => "pixiv",
+        Dlsite => "DLsite",
+        AsmrOne => "ASMR Online",
+        Web => "その他のサイト",
+        _ => source,
+    };
+
+    /// <summary>
+    /// 確定時に保存ジョブを自動実行してよいか。一覧の巡回や一括の自動保存は行わず、
+    /// 保存は利用者がサイト上の「保存」ボタンを押した作品だけを1件ずつ処理する。
+    /// </summary>
+    public static bool IsAutoSaveEnabled(string source) => false;
+
+    public static string? Normalize(string? value) => value?.Trim().ToLowerInvariant() switch
+    {
+        "rule34video" or "rule34video.com" => Rule34Video,
+        "hitomi" or "hitomi.la" => Hitomi,
+        "youtube" => YouTube,
+        "pawchive" or "pawchive.pw" => Pawchive,
+        "x" or "x.com" or "twitter" or "twitter.com" => X,
+        "pixiv" or "pixiv.net" => Pixiv,
+        "dlsite" or "dlsite.com" => Dlsite,
+        "asmrone" or "asmr.one" => AsmrOne,
+        _ => null,
+    };
+
+    /// <summary>作品の個別ページURLから提供元と作品IDを取り出す。</summary>
+    public static bool TryParseUrl(string? text, out string source, out string id)
+    {
+        source = id = "";
+        if (string.IsNullOrWhiteSpace(text) || !Uri.TryCreate(text.Trim(), UriKind.Absolute, out var uri)) return false;
+        if (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp) return false;
+        var host = uri.Host.ToLowerInvariant();
+        Match m;
+        if (host is "rule34video.com" or "www.rule34video.com")
+        {
+            m = Rule34Path().Match(uri.AbsolutePath);
+            if (!m.Success) return false;
+            source = Rule34Video;
+        }
+        else if (host is "hitomi.la" or "www.hitomi.la")
+        {
+            m = HitomiPath().Match(uri.AbsolutePath);
+            if (!m.Success) return false;
+            source = Hitomi;
+        }
+        else if (host is "pawchive.pw" or "www.pawchive.pw")
+        {
+            if (MediaShelf.Collecting.Pawchive.IdFromPath(uri.AbsolutePath) is not { } pid) return false;
+            source = Pawchive;
+            id = pid;
+            return true;
+        }
+        else if (host is "x.com" or "www.x.com" or "mobile.x.com" or "twitter.com" or "www.twitter.com" or "mobile.twitter.com")
+        {
+            m = XPath().Match(uri.AbsolutePath);
+            if (!m.Success) return false;
+            source = X;
+        }
+        else if (MediaShelf.Collecting.Pixiv.IsHost(host))
+        {
+            if (MediaShelf.Collecting.Pixiv.IdFromUrl(uri) is not { } pid) return false;
+            source = Pixiv;
+            id = pid;
+            return true;
+        }
+        else if (MediaShelf.Collecting.Dlsite.IsHost(host))
+        {
+            if (MediaShelf.Collecting.Dlsite.IdFromUrl(uri) is not { } did) return false;
+            source = Dlsite;
+            id = did;
+            return true;
+        }
+        else if (MediaShelf.Collecting.AsmrOne.IsHost(host))
+        {
+            if (MediaShelf.Collecting.AsmrOne.IdFromUrl(uri) is not { } aid) return false;
+            source = AsmrOne;
+            id = aid;
+            return true;
+        }
+        else return false;
+        id = m.Groups[1].Value;
+        return true;
+    }
+
+    public static string CanonicalUrl(string source, string id) => source switch
+    {
+        Rule34Video => $"https://rule34video.com/video/{id}/",
+        Hitomi => $"https://hitomi.la/galleries/{id}.html",
+        YouTube => $"https://www.youtube.com/watch?v={Uri.EscapeDataString(id)}",
+        Pawchive => MediaShelf.Collecting.Pawchive.PostUrl(id),
+        X => XDownload.StatusUrl(id),
+        Pixiv => MediaShelf.Collecting.Pixiv.ArtworkUrl(id),
+        Dlsite => MediaShelf.Collecting.Dlsite.WorkUrl(id),
+        AsmrOne => MediaShelf.Collecting.AsmrOne.WorkUrl(id),
+        _ => throw new ArgumentException($"未知の提供元です：{source}", nameof(source)),
+    };
+
+    public static bool IsValidId(string source, string id) => source switch
+    {
+        Rule34Video or Hitomi or X or Pixiv => Digits().IsMatch(id),
+        YouTube => YouTubeId().IsMatch(id),
+        Pawchive => MediaShelf.Collecting.Pawchive.IsValidId(id),
+        Dlsite => MediaShelf.Collecting.Dlsite.IsValidId(id),
+        AsmrOne => MediaShelf.Collecting.AsmrOne.IsValidId(id),
+        Web => WebVideo.IsValidId(id),
+        _ => false,
+    };
+
+    [GeneratedRegex(@"^/videos?/(\d+)(?:/|$)")]
+    private static partial Regex Rule34Path();
+
+    // /galleries/123.html, /reader/123.html, /doujinshi/title-japanese-123.html など
+    [GeneratedRegex(@"(?:^/(?:galleries|reader)/|-)(\d+)\.html$")]
+    private static partial Regex HitomiPath();
+
+    // /ユーザー名/status/123、/i/status/123、/i/web/status/123（後ろの /video/1・/photo/1 なども可）
+    [GeneratedRegex(@"^/(?:[A-Za-z0-9_]{1,15}|i|i/web)/status(?:es)?/(\d+)(?:/|$)")]
+    private static partial Regex XPath();
+
+    [GeneratedRegex(@"^\d+$")]
+    private static partial Regex Digits();
+
+    [GeneratedRegex(@"^[A-Za-z0-9_-]{6,}$")]
+    private static partial Regex YouTubeId();
+}

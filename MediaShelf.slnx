@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/MediaShelf.App/MediaShelf.App.csproj" />
+    <Project Path="src/MediaShelf.Collecting/MediaShelf.Collecting.csproj" />
     <Project Path="src/MediaShelf.Core/MediaShelf.Core.csproj" />
     <Project Path="src/MediaShelf.Data/MediaShelf.Data.csproj" />
     <Project Path="src/MediaShelf.Games/MediaShelf.Games.csproj" />
@@ -11,6 +12,7 @@
     <Project Path="src/MediaShelf.Scanning/MediaShelf.Scanning.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/MediaShelf.Collecting.Tests/MediaShelf.Collecting.Tests.csproj" />
     <Project Path="tests/MediaShelf.Tests/MediaShelf.Tests.csproj" />
   </Folder>
 </Solution>

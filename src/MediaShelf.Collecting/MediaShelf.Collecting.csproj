@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    集める（MediaPick から移した中核。2026-11-11 統合の段階1。docs/design/mediapick-integration/README.md）。
+    MediaPick 2.6.0（Ksan1333/MediaPick fa107f3）の MediaPick.Core を、名前空間だけ変えて入れた。画面にはまだつないでいない。
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" />
+    <InternalsVisibleTo Include="MediaShelf.Collecting.Tests" />
+  </ItemGroup>
+
+</Project>

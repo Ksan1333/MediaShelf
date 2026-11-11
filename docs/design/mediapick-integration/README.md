@@ -1,6 +1,6 @@
 # MediaPick → MediaShelf 統合 移行計画
 
-2026-11-11 作成。段階0（準備）まで完了。
+2026-11-11 作成。段階1（中核を移す）まで完了。
 
 ## 目的とゴール
 
@@ -66,11 +66,19 @@ MediaPick（集める）の機能を MediaShelf（整理して見る）に移し
 | 段階 | 状態 | 作業 | 完了条件 |
 | --- | --- | --- | --- |
 | 0 準備（MediaPick 側） | 完了 11/11 | Linux 版を削除し、.NET 8 から 10 へ上げる。Microsoft.Data.Sqlite を 10 系（10.0.15）へ上げる | テスト 170 件が通り、起動してサイトとダウンロードを一通り触って問題がない |
-| 1 中核を移す（ここから MediaShelf 側） | 次 | `MediaShelf.Collecting` を作り、`MediaPick.Core`（4,590 行）とテスト 21 ファイルを移す。名前空間を変えるだけで、画面は変えない。MediaPick は今の版で止める。Sqlite は 10.0.15 にそろえる | MediaShelf のテストと、移したテスト 170 件がすべて通る |
-| 2 データをまとめる | | 初回起動で MediaPick の DB を一度だけ取り込む（元の DB は残す）。作者をつなぎ、フォルダー名を `作者^名前` へ変える（一覧で確認、取り消せる） | 取り込んだ件数が元と一致し、既存の作者が全員アーティストに出る |
+| 1 中核を移す（ここから MediaShelf 側） | 完了 11/11 | `MediaShelf.Collecting` を作り、`MediaPick.Core`（4,590 行）とテスト 21 ファイルを移す。名前空間を変えるだけで、画面は変えない。MediaPick は今の版で止める。Sqlite は 10.0.15 にそろえる | MediaShelf のテストと、移したテスト 170 件がすべて通る |
+| 2 データをまとめる | 次 | 初回起動で MediaPick の DB を一度だけ取り込む（元の DB は残す）。作者をつなぎ、フォルダー名を `作者^名前` へ変える（一覧で確認、取り消せる） | 取り込んだ件数が元と一致し、既存の作者が全員アーティストに出る |
 | 3 集める画面 | | WebView2 を入れ、サイト・ダウンロード・取込リストを MediaShelf の見た目で作る。保存が終わった作品は、再走査なしでライブラリと新着の整理に入れる | 1 週間、MediaPick を起動せずに毎日の収集ができる |
 | 4 アーティスト画面 | | 一覧と詳細を 1 画面にまとめる（画面イメージ②）。今の「ツール＞作者」を置き換え、アカウント・全部保存・サイトの新着を足す | MediaPick の作者画面でできたことが、すべてできる |
 | 5 MediaPick を廃止 | | KsanHub から外し、リポジトリをアーカイブする。データフォルダー（`.ksanhub\MediaPick`）は念のため残す | 2 週間、MediaPick を一度も起動しなかった |
+
+### 段階1 の結果（2026-11-11）
+
+- MediaPick 2.6.0（fa107f3。ASMR Online への対応まで入った版）の `MediaPick.Core`（31 ファイル）を `src/MediaShelf.Collecting` に、テスト（22 ファイル）を `tests/MediaShelf.Collecting.Tests` に移した。変えたのは名前空間（`MediaPick.Core` → `MediaShelf.Collecting`）だけ。
+- テストは 380 件（Theory の行を含めた数。MediaPick 側で同じ版を走らせても 380 件）がすべて通る。MediaShelf のテスト（911 件）もすべて通る。
+- Microsoft.Data.Sqlite は 10.0.15 にそろえた（`Directory.Packages.props`）。
+- 画面（`MediaShelf.App`）からはまだ参照していない。データの置き場（`DataFolder` の `.ksanhub\MediaPick`）も変えていない（段階2 で扱う）。
+- これより先の修正は MediaShelf 側で行う。MediaPick は 2.6.0 で止める。
 
 ## データ移行
 

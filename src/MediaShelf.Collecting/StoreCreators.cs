@@ -1,0 +1,333 @@
+using Microsoft.Data.Sqlite;
+
+namespace MediaShelf.Collecting;
+
+/// <summary>作者の登録内容（新規・編集で同じ形）。</summary>
+/// <param name="Adult">R-18（成人向け）の作者か。名前で探すときに成人向けのサイトも含める。</param>
+public sealed record CreatorDraft(string Name, string? Kind, string? Memo, bool Favorite,
+    IReadOnlyList<string> Tags, IReadOnlyList<AccountRef> Accounts, bool Adult = false);
+
+/// <summary>作者の一覧の1行。</summary>
+/// <param name="Checked">利用者が「確認済み」にした作者か（AI などで足した作者を確かめた印）。</param>
+/// <param name="CreatedAt">登録した日時。</param>
+/// <param name="LastSavedAt">この作者の作品を最後に保存した日時（まだなければ null）。</param>
+public sealed record CreatorSummary(long Id, string Name, string? Kind, string? Memo, bool Favorite,
+    IReadOnlyList<string> Tags, IReadOnlyList<AccountRef> Accounts, int SavedCount, int KnownCount, DateTimeOffset UpdatedAt,
+    bool Adult = false, bool AvatarChecked = false, bool LinksChecked = false,
+    bool Checked = false, DateTimeOffset? CreatedAt = null, DateTimeOffset? LastSavedAt = null);
+
+/// <summary>作者の作品（保存済みか、作者ページで見つけた作品）。</summary>
+/// <param name="Thumb">作者ページで見つけたときのサムネイルの URL。</param>
+public sealed record CreatorWork(string Source, string ExternalId, string? Title, string? Url, string? Path, DateTimeOffset? SavedAt,
+    string? Thumb = null)
+{
+    public bool Saved => SavedAt != null;
+}
+
+/// <summary>ほかの作者にすでに登録されているアカウントを登録しようとした。</summary>
+public sealed class AccountTakenException(AccountRef account, string owner)
+    : InvalidOperationException($"{CreatorAccounts.SiteName(account.Source)} のアカウント（{account.Url}）は、すでに「{owner}」に登録されています。")
+{
+    public AccountRef Account { get; } = account;
+    public string Owner { get; } = owner;
+}
+
+public sealed partial class Store
+{
+    // ───────────── 作者 ─────────────
+
+    /// <summary>作者を登録（<paramref name="id"/> が null）または更新して、その ID を返す。</summary>
+    /// <exception cref="AccountTakenException">アカウントがほかの作者に登録済み。</exception>
+    public long SaveCreator(long? id, CreatorDraft draft)
+    {
+        var name = draft.Name.Trim();
+        if (name.Length == 0) throw new ArgumentException("名前を入れてください。", nameof(draft));
+        using var c = Open();
+        using var tx = c.BeginTransaction();
+        var now = Iso(Now);
+        foreach (var a in draft.Accounts)
+        {
+            var owner = Scalar(c, """
+                SELECT cr.name FROM creator_account ca JOIN creator cr ON cr.id = ca.creator_id
+                WHERE ca.source=$s AND ca.account_id=$a AND ca.creator_id IS NOT $id
+                """, ("$s", a.Source), ("$a", a.AccountId), ("$id", id));
+            if (owner is string o) throw new AccountTakenException(a, o);
+        }
+        long cid;
+        if (id is { } existing)
+        {
+            if (Exec(c, "UPDATE creator SET name=$n, kind=$k, memo=$m, favorite=$f, adult=$ad, updated_at=$now WHERE id=$id",
+                    ("$n", name), ("$k", Blank(draft.Kind)), ("$m", Blank(draft.Memo)), ("$f", draft.Favorite ? 1 : 0),
+                    ("$ad", draft.Adult ? 1 : 0), ("$now", now), ("$id", existing)) == 0)
+                throw new InvalidOperationException("作者が見つかりません（削除された可能性があります）。");
+            cid = existing;
+            // アカウントが変わったら、作者のアイコンとリンクを調べ直す。外したアカウントは覚えて、リンクから自動で足し直さない
+            var before = new List<(string, string)>();
+            using (var cmd = Cmd(c, "SELECT source, account_id FROM creator_account WHERE creator_id=$id ORDER BY position", ("$id", cid)))
+            using (var r = cmd.ExecuteReader())
+                while (r.Read()) before.Add((r.GetString(0), r.GetString(1)));
+            var after = draft.Accounts.DistinctBy(a => (a.Source, a.AccountId)).Select(a => (a.Source, a.AccountId)).ToList();
+            if (!before.SequenceEqual(after)) Exec(c, "UPDATE creator SET avatar_checked_at=NULL, links_checked_at=NULL WHERE id=$id", ("$id", cid));
+            foreach (var (s, a) in before.Except(after))
+                Exec(c, "INSERT OR IGNORE INTO creator_account_removed(creator_id, source, account_id) VALUES($c, $s, $a)", ("$c", cid), ("$s", s), ("$a", a));
+            Exec(c, "DELETE FROM creator_account WHERE creator_id=$id", ("$id", cid));
+            Exec(c, "DELETE FROM creator_tag WHERE creator_id=$id", ("$id", cid));
+        }
+        else
+        {
+            Exec(c, "INSERT INTO creator(name, kind, memo, favorite, adult, created_at, updated_at) VALUES($n, $k, $m, $f, $ad, $now, $now)",
+                ("$n", name), ("$k", Blank(draft.Kind)), ("$m", Blank(draft.Memo)), ("$f", draft.Favorite ? 1 : 0),
+                ("$ad", draft.Adult ? 1 : 0), ("$now", now));
+            cid = (long)Scalar(c, "SELECT last_insert_rowid()")!;
+        }
+        int pos = 0;
+        foreach (var a in draft.Accounts.DistinctBy(a => (a.Source, a.AccountId)))
+        {
+            Exec(c, "DELETE FROM creator_account_removed WHERE creator_id=$c AND source=$s AND account_id=$a", ("$c", cid), ("$s", a.Source), ("$a", a.AccountId));
+            Exec(c, "INSERT INTO creator_account(creator_id, source, account_id, url, position) VALUES($c, $s, $a, $u, $p)",
+                ("$c", cid), ("$s", a.Source), ("$a", a.AccountId), ("$u", a.Url), ("$p", pos++));
+        }
+        foreach (var t in NormalizeTags(draft.Tags))
+            Exec(c, "INSERT INTO creator_tag(creator_id, tag) VALUES($c, $t)", ("$c", cid), ("$t", t));
+        tx.Commit();
+        return cid;
+    }
+
+    public void DeleteCreator(long id)
+    {
+        using var c = Open();
+        Exec(c, "DELETE FROM creator WHERE id=$id", ("$id", id));
+    }
+
+    /// <summary>作者を「確認済み」にする（false なら外す）。</summary>
+    public void SetCreatorChecked(long id, bool value)
+    {
+        using var c = Open();
+        Exec(c, "UPDATE creator SET checked_at=$v WHERE id=$id", ("$v", value ? Iso(Now) : null), ("$id", id));
+    }
+
+    /// <summary>作者のアイコンを取りに行った（取れなかったときも記録して、毎回は取りに行かない）。</summary>
+    public void MarkCreatorAvatarChecked(long id)
+    {
+        using var c = Open();
+        Exec(c, "UPDATE creator SET avatar_checked_at=$now WHERE id=$id", ("$now", Iso(Now)), ("$id", id));
+    }
+
+    /// <summary>作者のプロフィールのリンクと Pawchive を調べた（見つからなかったときも記録する）。</summary>
+    public void MarkCreatorLinksChecked(long id)
+    {
+        using var c = Open();
+        Exec(c, "UPDATE creator SET links_checked_at=$now WHERE id=$id", ("$now", Iso(Now)), ("$id", id));
+    }
+
+    /// <summary>
+    /// リンクなどから見つけたアカウントを作者の最後に足し、足したものを返す。ほかの作者に登録済みのもの・
+    /// 利用者がこの作者から外したもの・すでにあるものは足さない。
+    /// </summary>
+    public List<AccountRef> AddFoundCreatorAccounts(long id, IEnumerable<AccountRef> accounts)
+    {
+        using var c = Open();
+        using var tx = c.BeginTransaction();
+        var added = new List<AccountRef>();
+        if (Scalar(c, "SELECT id FROM creator WHERE id=$id", ("$id", id)) is null) return added;
+        var pos = Convert.ToInt32(Scalar(c, "SELECT COALESCE(MAX(position), -1) + 1 FROM creator_account WHERE creator_id=$id", ("$id", id)));
+        foreach (var a in accounts.DistinctBy(a => (a.Source, a.AccountId)))
+        {
+            if (Scalar(c, "SELECT 1 FROM creator_account WHERE source=$s AND account_id=$a", ("$s", a.Source), ("$a", a.AccountId)) != null) continue;
+            if (Scalar(c, "SELECT 1 FROM creator_account_removed WHERE creator_id=$c AND source=$s AND account_id=$a",
+                    ("$c", id), ("$s", a.Source), ("$a", a.AccountId)) != null) continue;
+            Exec(c, "INSERT INTO creator_account(creator_id, source, account_id, url, position) VALUES($c, $s, $a, $u, $p)",
+                ("$c", id), ("$s", a.Source), ("$a", a.AccountId), ("$u", a.Url), ("$p", pos++));
+            added.Add(a);
+        }
+        tx.Commit();
+        return added;
+    }
+
+    /// <summary>作者のアイコンを取り直す（次に一覧を出したときに取りに行く）。</summary>
+    public void ResetCreatorAvatar(long id)
+    {
+        using var c = Open();
+        Exec(c, "UPDATE creator SET avatar_checked_at=NULL WHERE id=$id", ("$id", id));
+    }
+
+    /// <summary>お気に入りだけを切り替える。</summary>
+    public void SetCreatorFavorite(long id, bool favorite)
+    {
+        using var c = Open();
+        Exec(c, "UPDATE creator SET favorite=$f WHERE id=$id", ("$f", favorite ? 1 : 0), ("$id", id));
+    }
+
+    /// <summary>登録した作者の一覧（お気に入り → 名前の順）。保存済みの作品数・見つけた作品数つき。</summary>
+    public List<CreatorSummary> GetCreators()
+    {
+        using var c = Open();
+        var accounts = new Dictionary<long, List<AccountRef>>();
+        using (var cmd = Cmd(c, "SELECT creator_id, source, account_id, url FROM creator_account ORDER BY creator_id, position"))
+        using (var r = cmd.ExecuteReader())
+            while (r.Read()) Add(accounts, r.GetInt64(0), new AccountRef(r.GetString(1), r.GetString(2), r.GetString(3)));
+        var tags = new Dictionary<long, List<string>>();
+        using (var cmd = Cmd(c, "SELECT creator_id, tag FROM creator_tag ORDER BY creator_id, tag"))
+        using (var r = cmd.ExecuteReader())
+            while (r.Read()) Add(tags, r.GetInt64(0), r.GetString(1));
+        var counts = new Dictionary<long, (int Saved, int Known, string? Last)>();
+        using (var cmd = Cmd(c, """
+            SELECT w.creator_id, COUNT(a.source), COUNT(*), MAX(a.completed_at) FROM (
+                SELECT DISTINCT ca.creator_id, ia.source, ia.external_id
+                FROM creator_account ca JOIN item_account ia ON ia.source = ca.source AND ia.account_id = ca.account_id) w
+            LEFT JOIN asset a ON a.source = w.source AND a.external_id = w.external_id
+            GROUP BY w.creator_id
+            """))
+        using (var r = cmd.ExecuteReader())
+            while (r.Read()) counts[r.GetInt64(0)] = (r.GetInt32(1), r.GetInt32(2), Str(r, 3));
+
+        var list = new List<CreatorSummary>();
+        using (var cmd = Cmd(c, "SELECT id, name, kind, memo, favorite, updated_at, adult, avatar_checked_at, links_checked_at, checked_at, created_at FROM creator ORDER BY favorite DESC, name COLLATE NOCASE, id"))
+        using (var r = cmd.ExecuteReader())
+            while (r.Read())
+            {
+                var id = r.GetInt64(0);
+                counts.TryGetValue(id, out var n);
+                list.Add(new(id, r.GetString(1), Str(r, 2), Str(r, 3), r.GetInt32(4) != 0,
+                    tags.GetValueOrDefault(id) ?? [], accounts.GetValueOrDefault(id) ?? [], n.Saved, n.Known, Dto(r, 5)!.Value,
+                    r.GetInt32(6) != 0, !r.IsDBNull(7), !r.IsDBNull(8), !r.IsDBNull(9), Dto(r, 10),
+                    n.Last is { } last && DateTimeOffset.TryParse(last, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out var at) ? at : null));
+            }
+        return list;
+    }
+
+    /// <summary>そのアカウントを登録している作者の ID と名前。未登録なら null。</summary>
+    public (long Id, string Name)? FindCreatorByAccount(string source, string accountId)
+    {
+        using var c = Open();
+        using var cmd = Cmd(c, """
+            SELECT cr.id, cr.name FROM creator_account ca JOIN creator cr ON cr.id = ca.creator_id
+            WHERE ca.source=$s AND ca.account_id=$a
+            """, ("$s", source), ("$a", accountId));
+        using var r = cmd.ExecuteReader();
+        return r.Read() ? (r.GetInt64(0), r.GetString(1)) : null;
+    }
+
+    /// <summary>
+    /// 作品の投稿者として登録している作者の名前（作者ごとのフォルダに保存するのに使う）。未登録なら null。
+    /// 複数の作者につながる作品（合作など）は、先に登録した作者にする。
+    /// </summary>
+    public string? CreatorNameOfItem(string source, string id)
+    {
+        using var c = Open();
+        return Scalar(c, """
+            SELECT cr.name FROM item_account ia
+            JOIN creator_account ca ON ca.source = ia.source AND ca.account_id = ia.account_id
+            JOIN creator cr ON cr.id = ca.creator_id
+            WHERE ia.source=$s AND ia.external_id=$id
+            ORDER BY cr.id LIMIT 1
+            """, ("$s", source), ("$id", id)) as string;
+    }
+
+    /// <summary>保存済みで、登録した作者につながる作品（作者ごとのフォルダに振り分けるのに使う）。作者は先に登録したほう。</summary>
+    public List<CreatorAsset> GetCreatorAssets()
+    {
+        using var c = Open();
+        using var cmd = Cmd(c, """
+            SELECT a.source, a.external_id, a.path, cr.name, cr.id
+            FROM asset a
+            JOIN creator cr ON cr.id = (SELECT ca.creator_id FROM item_account ia
+                    JOIN creator_account ca ON ca.source = ia.source AND ca.account_id = ia.account_id
+                    WHERE ia.source = a.source AND ia.external_id = a.external_id ORDER BY ca.creator_id LIMIT 1)
+            WHERE a.path IS NOT NULL
+            """);
+        using var r = cmd.ExecuteReader();
+        var list = new List<CreatorAsset>();
+        while (r.Read())
+            list.Add(new(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetInt64(4)));
+        return list;
+    }
+
+    /// <summary>保存したファイルを動かしたあと、保存済み・履歴の場所を書き換える。</summary>
+    public void MoveAssetPath(string source, string id, string oldPath, string newPath)
+    {
+        using var c = Open();
+        using var tx = c.BeginTransaction();
+        Exec(c, "UPDATE asset SET path=$n WHERE source=$s AND external_id=$id AND path=$o",
+            ("$n", newPath), ("$s", source), ("$id", id), ("$o", oldPath));
+        Exec(c, "UPDATE download_log SET path=$n WHERE source=$s AND external_id=$id AND path=$o",
+            ("$n", newPath), ("$s", source), ("$id", id), ("$o", oldPath));
+        tx.Commit();
+    }
+
+    /// <summary>作者の作品。保存済み（新しい順）→ 見つけただけの作品（見つけた新しい順）。</summary>
+    public List<CreatorWork> GetCreatorWorks(long creatorId)
+    {
+        using var c = Open();
+        using var cmd = Cmd(c, """
+            SELECT ia.source, ia.external_id, COALESCE(MAX(i.title), MAX(ia.title)), COALESCE(MAX(i.url), MAX(ia.url)),
+                   MAX(a.path), MAX(a.completed_at), MAX(ia.seen_at), MAX(ia.thumb)
+            FROM creator_account ca
+            JOIN item_account ia ON ia.source = ca.source AND ia.account_id = ca.account_id
+            LEFT JOIN item i ON i.source = ia.source AND i.external_id = ia.external_id
+            LEFT JOIN asset a ON a.source = ia.source AND a.external_id = ia.external_id
+            WHERE ca.creator_id = $c
+            GROUP BY ia.source, ia.external_id
+            ORDER BY MAX(a.completed_at) IS NULL, MAX(a.completed_at) DESC, MAX(ia.seen_at) DESC
+            """, ("$c", creatorId));
+        using var r = cmd.ExecuteReader();
+        var list = new List<CreatorWork>();
+        while (r.Read()) list.Add(new(r.GetString(0), r.GetString(1), Str(r, 2), Str(r, 3), Str(r, 4), Dto(r, 5), Str(r, 7)));
+        return list;
+    }
+
+    /// <summary>登録済みのタグ（重複なし、名前順）。</summary>
+    public List<string> GetCreatorTags()
+    {
+        using var c = Open();
+        using var cmd = Cmd(c, "SELECT DISTINCT tag FROM creator_tag ORDER BY tag COLLATE NOCASE");
+        using var r = cmd.ExecuteReader();
+        var list = new List<string>();
+        while (r.Read()) list.Add(r.GetString(0));
+        return list;
+    }
+
+    // ───────────── 作品の投稿者 ─────────────
+
+    /// <summary>
+    /// 作品の投稿者（作者ページで見つけた・作品ページに載っていたアカウント）を記録する。作者を登録していなくても記録し、
+    /// あとから作者を登録したときに過去の作品もつながるようにする。
+    /// </summary>
+    /// <param name="items">作品の ID・投稿者の識別子・題名・URL・サムネイルの URL（作者の画面の作品欄に出す）。</param>
+    public void RecordItemAccounts(string source, IEnumerable<(string Id, string AccountId, string? Title, string? Url, string? Thumb)> items)
+    {
+        using var c = Open();
+        using var tx = c.BeginTransaction();
+        var now = Iso(Now)!;
+        foreach (var (id, account, title, url, thumb) in items)
+            if (id.Length > 0 && account.Length > 0) InsertItemAccount(c, source, id, account, title, url, thumb, now);
+        tx.Commit();
+    }
+
+    static void InsertItemAccount(SqliteConnection c, string source, string id, string account, string? title, string? url, string? thumb, string now) =>
+        Exec(c, """
+            INSERT INTO item_account(source, external_id, account_id, title, url, thumb, seen_at) VALUES($s, $id, $a, $t, $u, $th, $now)
+            ON CONFLICT(source, external_id, account_id) DO UPDATE SET
+                title = COALESCE(excluded.title, title), url = COALESCE(excluded.url, url), thumb = COALESCE(excluded.thumb, thumb)
+            """, ("$s", source), ("$id", id), ("$a", account), ("$t", Blank(title)), ("$u", url), ("$th", HttpUrl(thumb)), ("$now", now));
+
+    /// <summary>http(s) の URL だけを残す（ページの中身は信用しない）。</summary>
+    static string? HttpUrl(string? url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme is "https" or "http" ? url : null;
+
+    /// <summary>空白・カンマ・読点で区切ったタグを、重複なしの一覧にする。</summary>
+    public static List<string> SplitTags(string? text) =>
+        NormalizeTags((text ?? "").Split([' ', '　', ',', '、', '，', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries));
+
+    static List<string> NormalizeTags(IEnumerable<string> tags) =>
+        tags.Select(t => t.Trim().TrimStart('#', '＃')).Where(t => t.Length > 0).Select(t => t.Length > 40 ? t[..40] : t)
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+    static string? Blank(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+
+    static void Add<T>(Dictionary<long, List<T>> map, long key, T value)
+    {
+        if (!map.TryGetValue(key, out var list)) map[key] = list = [];
+        list.Add(value);
+    }
+}

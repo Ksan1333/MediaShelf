@@ -1,0 +1,261 @@
+using System.Text.RegularExpressions;
+
+namespace MediaShelf.Collecting;
+
+/// <summary>保存済みで、登録した作者につながる作品（保存した場所と作者の名前・ID）。</summary>
+public sealed record CreatorAsset(string Source, string ExternalId, string Path, string CreatorName, long CreatorId = 0);
+
+/// <summary>作品1つ分の移動（作品のファイルすべてと、保存済みとして覚えている場所の移動先）。</summary>
+public sealed record CreatorMove(CreatorAsset Asset, IReadOnlyList<(string From, string To)> Files, string NewPath);
+
+/// <summary>
+/// 作者ごとのフォルダ。Pawchive・X・pixiv・hitomi.la・Rule34Video の作品は「保存先\作者名\ファイル名」に保存する。
+/// 登録した作者につながる作品は「保存先\作者名」、ほかは「保存先\@tmp\サイトでの作者の表示名」（分からなければ「保存先\@tmp\サイト名」）。
+/// 保存先はそのサイトの保存先（なければ共通の保存先）。YouTube（再生リストのフォルダ）と「URL から保存」は対象にしない。
+/// </summary>
+public static partial class CreatorFolders
+{
+    /// <summary>作者ごとのフォルダに分けるサイト。</summary>
+    public static bool Applies(string source) =>
+        source is Sources.Hitomi or Sources.Rule34Video or Sources.Pawchive or Sources.Pixiv or Sources.X;
+
+    /// <summary>作者ごとのフォルダを置く場所（そのサイトの保存先。なければ共通の保存先）。</summary>
+    public static string? Root(Store store, string source) => FileNames.ResolveFolder(store, source);
+
+    /// <summary>登録していない作者の作品を入れるフォルダの名前（保存先の下）。</summary>
+    public const string Unregistered = "@tmp";
+
+    /// <summary>「保存先\@tmp」。登録していない作者の作品はこの下に入れる。保存先が未設定なら null。</summary>
+    public static string? TmpRoot(Store store, string source) => Root(store, source) is { } root ? Path.Combine(root, Unregistered) : null;
+
+    /// <summary>作者が分からない作品のフォルダ「保存先\@tmp\サイト名」。保存先が未設定なら null。</summary>
+    public static string? UnknownFolder(Store store, string source) =>
+        TmpRoot(store, source) is { } tmp ? Path.Combine(tmp, FileNames.SiteFolderName(source) ?? source) : null;
+
+    /// <summary>
+    /// DLsite の作品の種類（音声・マンガ・動画）ごとの保存先。その種類の保存先、なければ DLsite の保存先、なければ共通の保存先。
+    /// </summary>
+    public static string? DlsiteRoot(Store store, string kind) =>
+        store.GetSetting(SettingKeys.SaveFolderFor(Dlsite.SettingSource(kind))) ?? FileNames.ResolveFolder(store, Sources.Dlsite);
+
+    /// <summary>
+    /// DLsite の作品のフォルダ「保存先\作者^作者名」。保存先は作品の種類ごと。作者名は、作品のサークルを登録した作者がいればその作者の名前、
+    /// ほかはサークル名（DLsite は登録していない作者でも「作者^」のフォルダにする）。声優として登録した作者はフォルダに使わない。
+    /// 保存先が未設定なら null。
+    /// </summary>
+    public static string? DlsiteFolder(Store store, DlsiteWork work)
+    {
+        if (DlsiteRoot(store, work.Kind) is not { } root) return null;
+        var name = (work.MakerId is { } maker ? store.FindCreatorByAccount(Sources.Dlsite, maker)?.Name : null)
+            ?? Blank(work.MakerName) ?? work.MakerId;
+        return name is null ? null : Folder(root, name);
+    }
+
+    /// <summary>ASMR Online の保存先。ASMR Online の保存先、なければ DLsite の音声の保存先（なければ共通の保存先）。</summary>
+    public static string? AsmrOneRoot(Store store) =>
+        store.GetSetting(SettingKeys.SaveFolderFor(Sources.AsmrOne)) ?? DlsiteRoot(store, Dlsite.Voice);
+
+    /// <summary>
+    /// ASMR Online の作品のフォルダ「保存先\作者^作者名」。DLsite と同じく、作者名はサークルを登録した作者の名前か、サークル名。
+    /// 保存先が未設定なら null。
+    /// </summary>
+    public static string? AsmrOneFolder(Store store, AsmrOneWork work)
+    {
+        if (AsmrOneRoot(store) is not { } root) return null;
+        var name = (work.CircleId is { } circle ? store.FindCreatorByAccount(Sources.Dlsite, circle)?.Name : null)
+            ?? Blank(work.CircleName) ?? work.CircleId;
+        return name is null ? null : Folder(root, name);
+    }
+
+    /// <summary>作者名のフォルダの名前（使えない文字は置き換える）。</summary>
+    public static string Name(string creatorName) =>
+        FileNames.Sanitize(creatorName) is { Length: > 0 } n ? n : "作者";
+
+    /// <summary>「保存先\作者名」。</summary>
+    public static string Folder(string root, string creatorName) => Path.Combine(root, Prefix + Name(creatorName));
+
+    /// <summary>登録した作者のフォルダの名前の頭（「作者^名前」）。</summary>
+    public const string Prefix = "作者^";
+
+    /// <summary>
+    /// 作品を保存するフォルダ。作品が登録した作者につながっていれば「保存先\作者名」、
+    /// つながっていなければ「保存先\@tmp\<paramref name="siteName"/>（サイトでの作者の表示名）」。どちらもない・対象外なら null。
+    /// </summary>
+    public static string? FolderOf(Store store, string source, string id, string? siteName = null)
+    {
+        if (!Applies(source) || Root(store, source) is not { } root) return null;
+        if (store.CreatorNameOfItem(source, id) is { } creator) return Folder(root, creator);
+        return Blank(siteName) is { } name ? Path.Combine(root, Unregistered, Name(name)) : null;
+    }
+
+    static string? Blank(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+
+    /// <summary>
+    /// 作品のページに載っている作者のリンク（URL と文字）から、作品の作者のアカウントと、フォルダに使う表示名を選ぶ。
+    /// hitomi.la は作家（artist）を先に、なければサークル（group）。Rule34Video は artists・models・members の順。
+    /// 表示名はリンクの文字（なければアカウント名）。
+    /// </summary>
+    public static (List<AccountRef> Accounts, string? Name) PickAuthor(string source, IEnumerable<(string Url, string Text)> links)
+    {
+        string[] order = source switch
+        {
+            Sources.Hitomi => ["artist/", "group/"],
+            Sources.Rule34Video => ["artists/", "models/", "members/"],
+            _ => [""],
+        };
+        var found = links.Select(l => (Account: CreatorAccounts.Parse(l.Url), l.Text))
+            .Where(t => t.Account is { } a && a.Source == source).Select(t => (Account: t.Account!, t.Text))
+            .DistinctBy(t => t.Account.AccountId).ToList();
+        int Rank(AccountRef a) { var i = Array.FindIndex(order, o => a.AccountId.StartsWith(o, StringComparison.OrdinalIgnoreCase)); return i < 0 ? order.Length : i; }
+        var best = found.OrderBy(t => Rank(t.Account)).FirstOrDefault();
+        if (best.Account is null) return ([], null);
+        var name = Blank(best.Text) ?? Uri.UnescapeDataString(best.Account.AccountId.Split('/').Last(s => s.Length > 0));
+        return (found.Select(t => t.Account).ToList(), name);
+    }
+
+    /// <summary>
+    /// 作品のページに載っている、同じサイトの作者ページへのリンク（URL と文字）を集めるスクリプト（関連作品・お気に入り・コメントの欄は除く）。
+    /// 返す値：[{ url, text }]。
+    /// </summary>
+    public static string AuthorLinksScript(string userPattern) => """
+        (() => {
+          const re = new RegExp(__PATTERN__), host = location.hostname.replace(/^www./, ''), out = [], seen = new Set();
+          for (const a of document.querySelectorAll('a[href]')) {
+            if (a.closest('header, footer, aside, nav, [class*="related" i], [id*="related" i], [class*="recommend" i], [id*="recommend" i], [class*="fav" i], [id*="fav" i], [class*="comment" i]')) continue;
+            try {
+              const u = new URL(a.href);
+              if (u.hostname.replace(/^www./, '') !== host || !re.test(u.pathname)) continue;
+              const url = u.origin + u.pathname;
+              if (seen.has(url)) continue;
+              seen.add(url);
+              out.push({ url, text: (a.textContent || '').replace(/s+/g, ' ').trim() });
+            } catch { }
+          }
+          return out.slice(0, 50);
+        })()
+        """.Replace("__PATTERN__", System.Text.Json.JsonSerializer.Serialize(userPattern));
+
+    /// <summary>
+    /// 作品のファイル。保存済みとして覚えているのは最初のファイルだけなので、同じフォルダから同じ作品のファイルを探す
+    /// （pixiv の複数ページ・Pawchive の添付・X の複数の動画）。
+    /// </summary>
+    public static List<string> WorkFiles(string source, string id, string path)
+    {
+        if (!File.Exists(path)) return [];
+        var dir = System.IO.Path.GetDirectoryName(path);
+        var name = System.IO.Path.GetFileName(path);
+        Regex? sibling = source switch
+        {
+            // 前の名前「… [pixiv-ID]…」と、今の名前「元_p番号.拡張子」
+            Sources.Pixiv when name.Contains($"[pixiv-{id}]", StringComparison.OrdinalIgnoreCase) => new($@"\[pixiv-{Regex.Escape(id)}\]", RegexOptions.IgnoreCase),
+            Sources.Pixiv when PixivPage().Match(name) is { Success: true } m => new($@"^{Regex.Escape(m.Groups[1].Value)}_p\d+\.[^.]+$", RegexOptions.IgnoreCase),
+            Sources.X => new($@"^\d{{8}}-{Regex.Escape(id)}(?:_\d+)?\.[^.]+$", RegexOptions.IgnoreCase),
+            Sources.Pawchive when PawchiveNumber().Match(name) is { Success: true } m =>
+                new($@"^{Regex.Escape(m.Groups[1].Value)}_\d{{{m.Groups[2].Length}}}(?:\.[^.]+)?$", RegexOptions.IgnoreCase),
+            _ => null,
+        };
+        if (sibling is null || dir is null) return [path];
+        var files = Directory.EnumerateFiles(dir).Where(f => sibling.IsMatch(System.IO.Path.GetFileName(f)) && !f.EndsWith(".part", StringComparison.OrdinalIgnoreCase))
+            .Order(StringComparer.OrdinalIgnoreCase).ToList();
+        if (!files.Contains(path, StringComparer.OrdinalIgnoreCase)) files.Insert(0, path);
+        return files;
+    }
+
+    /// <summary>
+    /// 作者ごとのフォルダへの移動の計画。すでに作者のフォルダにあるもの・ファイルがないもの・保存先の外に
+    /// 自分で置いたもの（「毎回保存先を選ぶ」など）は動かさない。移動先に同じ名前のファイルがあるものも動かさない。
+    /// </summary>
+    public static List<CreatorMove> Plan(Store store, IEnumerable<CreatorAsset> assets)
+    {
+        var moves = new List<CreatorMove>();
+        foreach (var a in assets)
+        {
+            if (!Applies(a.Source) || Root(store, a.Source) is not { } root) continue;
+            var target = Folder(root, a.CreatorName);
+            var dir = System.IO.Path.GetDirectoryName(a.Path);
+            if (dir is null || SamePath(dir, target)) continue;
+            if (!new[] { store.GetSetting(SettingKeys.SaveFolder), FileNames.ResolveFolder(store, a.Source) }.OfType<string>().Any(r => IsUnder(a.Path, r))) continue;
+            List<(string From, string To)> pairs;
+            try
+            {
+                var files = WorkFiles(a.Source, a.ExternalId, a.Path);
+                if (files.Count == 0) continue;
+                pairs = files.Select(f => (From: f, To: System.IO.Path.Combine(target, System.IO.Path.GetFileName(f)))).ToList();
+                if (pairs.Any(p => File.Exists(p.To))) continue;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { continue; } // 読めないドライブなど
+            moves.Add(new(a, pairs, System.IO.Path.Combine(target, System.IO.Path.GetFileName(a.Path))));
+        }
+        return moves;
+    }
+
+    /// <summary>
+    /// 計画どおりにファイルを動かし、保存済み・履歴の場所を書き換える。動かしたあと空になった元のフォルダ
+    /// （Pawchive・pixiv・X の作者名のフォルダなど）は消す。動かせた作品の数と、動かせなかった作品の説明を返す。
+    /// </summary>
+    public static (int Moved, List<string> Errors) Apply(Store store, IEnumerable<CreatorMove> moves, IProgress<int>? progress = null,
+        CancellationToken ct = default)
+    {
+        int moved = 0, done = 0;
+        var errors = new List<string>();
+        // 同じ日付・題名の Pawchive の投稿などは、2つの作品が同じファイルを指している。先に動かしたら、あとの作品は場所の記録だけ書き換える
+        var movedNow = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var m in moves)
+        {
+            if (ct.IsCancellationRequested) break;
+            var undo = new List<(string From, string To)>();
+            try
+            {
+                Directory.CreateDirectory(System.IO.Path.GetDirectoryName(m.Files[0].To)!);
+                foreach (var (from, to) in m.Files)
+                {
+                    if (movedNow.Contains(from) && !File.Exists(from) && File.Exists(to)) continue;
+                    File.Move(from, to);
+                    undo.Add((from, to));
+                }
+                foreach (var (from, _) in undo) movedNow.Add(from);
+                store.MoveAssetPath(m.Asset.Source, m.Asset.ExternalId, m.Asset.Path, m.NewPath);
+                moved++;
+                foreach (var dir in m.Files.Select(f => System.IO.Path.GetDirectoryName(f.From)).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase))
+                    DeleteIfEmpty(store, m.Asset.Source, dir);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // 途中まで動かしたファイルは元に戻す（作品のファイルが2か所に分かれないように）
+                foreach (var (from, to) in Enumerable.Reverse(undo))
+                    try { File.Move(to, from); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+                errors.Add($"{System.IO.Path.GetFileName(m.Asset.Path)}：{ex.Message}");
+            }
+            progress?.Report(++done);
+        }
+        return (moved, errors);
+    }
+
+    /// <summary>空になった元のフォルダを消す。保存先とサイト名のフォルダは残す。</summary>
+    static void DeleteIfEmpty(Store store, string source, string dir)
+    {
+        var keep = new[] { store.GetSetting(SettingKeys.SaveFolder), FileNames.ResolveFolder(store, source), FileNames.ResolveSaveFolder(store, source), TmpRoot(store, source) }
+            .OfType<string>().ToList();
+        if (keep.Any(k => SamePath(k, dir)) || !keep.Any(k => IsUnder(dir, k))) return;
+        try { if (!Directory.EnumerateFileSystemEntries(dir).Any()) Directory.Delete(dir); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
+    static string Full(string p) => System.IO.Path.GetFullPath(p).TrimEnd('\\', '/');
+
+    static bool SamePath(string a, string b) => string.Equals(Full(a), Full(b), StringComparison.OrdinalIgnoreCase);
+
+    static bool IsUnder(string path, string root)
+    {
+        var r = Full(root) + System.IO.Path.DirectorySeparatorChar;
+        return Full(path).StartsWith(r, StringComparison.OrdinalIgnoreCase);
+    }
+
+    // Pawchive のファイル名「yyyymmdd-タイトル_01.拡張子」の番号
+    [GeneratedRegex(@"^(.*)_(\d+)(?:\.[^.]+)?$")]
+    private static partial Regex PawchiveNumber();
+
+    // pixiv の複数ページのファイル名「yyyymmdd-タイトル_p0.拡張子」の元
+    [GeneratedRegex(@"^(.*)_p\d+\.[^.]+$")]
+    private static partial Regex PixivPage();
+}

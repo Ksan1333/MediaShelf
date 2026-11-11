@@ -1,0 +1,64 @@
+namespace MediaShelf.Collecting.Tests;
+
+public class DownloadLogTests
+{
+    [Fact]
+    public void 完了履歴は新しい順に残り_消しても保存済みの記録は残る()
+    {
+        using var db = new TestDb();
+        db.Store.RecordSaved(Sources.Hitomi, "1", null, "A", @"C:\a.zip");
+        db.Store.AddDownloadLog(Sources.Hitomi, "1", "A", "https://hitomi.la/galleries/1.html", @"C:\a.zip");
+        db.Clock.Now = db.Clock.Now.AddMinutes(1);
+        var second = db.Store.AddDownloadLog(Sources.Rule34Video, null, "B", null, @"C:\b.mp4");
+
+        var log = db.Store.GetDownloadLog();
+        Assert.Equal(["B", "A"], log.Select(e => e.Title));
+        Assert.Null(log[0].ExternalId);
+        Assert.Equal(second, log[0].Id);
+
+        db.Store.DeleteDownloadLog(log.Select(e => e.Id));
+        Assert.Empty(db.Store.GetDownloadLog());
+        Assert.True(db.Store.GetItem(Sources.Hitomi, "1")!.Saved);
+    }
+}
+
+public class UnavailableTests
+{
+    [Fact]
+    public void 取得できなかった作品は別に記録され_保存済みにはならない()
+    {
+        using var db = new TestDb();
+        db.Store.RecordUnavailable(Sources.YouTube, "aaaaaaaaaaa", "曲", "https://www.youtube.com/watch?v=aaaaaaaaaaa", "BGM", "権利者のブロック");
+        db.Clock.Now = db.Clock.Now.AddMinutes(1);
+        db.Store.RecordUnavailable(Sources.YouTube, "bbbbbbbbbbb", null, "u", null, "削除");
+        db.Clock.Now = db.Clock.Now.AddMinutes(1);
+        db.Store.RecordUnavailable(Sources.YouTube, "aaaaaaaaaaa", null, "https://www.youtube.com/watch?v=aaaaaaaaaaa", null, "地域制限");
+
+        var list = db.Store.GetUnavailable();
+        Assert.Equal(["aaaaaaaaaaa", "bbbbbbbbbbb"], list.Select(e => e.ExternalId));
+        Assert.Equal(("曲", "BGM", "地域制限"), (list[0].Title, list[0].Folder, list[0].Error)); // 分からない値で上書きしない
+        Assert.Null(db.Store.GetItem(Sources.YouTube, "aaaaaaaaaaa"));
+
+        db.Store.RemoveUnavailable(Sources.YouTube, "aaaaaaaaaaa");
+        Assert.Equal(["bbbbbbbbbbb"], db.Store.GetUnavailable().Select(e => e.ExternalId));
+    }
+}
+
+public class DownloadQueueTests
+{
+    [Fact]
+    public void 保存待ちは古い順に残り_重複せず_完了で消える()
+    {
+        using var db = new TestDb();
+        db.Store.AddQueued(Sources.Hitomi, "1", "https://hitomi.la/galleries/1.html", "A");
+        db.Clock.Now = db.Clock.Now.AddMinutes(1);
+        db.Store.AddQueued(Sources.Rule34Video, "2", "https://rule34video.com/video/2/", "B");
+        db.Store.AddQueued(Sources.Hitomi, "1", "https://hitomi.la/galleries/1.html", "A again");
+
+        Assert.Equal(["1", "2"], db.Store.GetQueued().Select(q => q.ExternalId));
+        Assert.Equal("A", db.Store.GetQueued()[0].Title);
+
+        db.Store.RemoveQueued(Sources.Hitomi, "1");
+        Assert.Equal(["2"], db.Store.GetQueued().Select(q => q.ExternalId));
+    }
+}

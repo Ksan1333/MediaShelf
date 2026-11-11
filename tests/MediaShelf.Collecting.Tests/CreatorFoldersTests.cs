@@ -1,0 +1,199 @@
+namespace MediaShelf.Collecting.Tests;
+
+public class CreatorFoldersTests
+{
+    static string Touch(string path)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, "x");
+        return path;
+    }
+
+    static void Register(Store store) =>
+        store.SaveCreator(null, new CreatorDraft("サンプル作者", null, null, false, [],
+            [CreatorAccounts.Parse("https://www.pixiv.net/users/9")!, CreatorAccounts.Parse("https://pawchive.pw/patreon/user/1")!]));
+
+    [Fact]
+    public void 登録した作者の作品は_そのサイトの保存先の作者名のフォルダに保存する()
+    {
+        using var db = new TestDb();
+        var root = Path.Combine(db.Folder, "save");
+        db.Store.SetSetting(SettingKeys.SaveFolder, root);
+        db.Store.SetSetting(SettingKeys.SaveFolderFor(Sources.Pawchive), Path.Combine(db.Folder, "pw"));
+        Register(db.Store);
+        db.Store.RecordItemAccounts(Sources.Pixiv, [("5", "9", null, null, null), ("6", "10", null, null, null)]);
+        db.Store.MarkReviewed(Sources.Pawchive, [("patreon.1.100", null, null)]);
+
+        Assert.Equal(Path.Combine(root, "作者^サンプル作者"), CreatorFolders.FolderOf(db.Store, Sources.Pixiv, "5"));
+        // サイトでの作者名より、登録した作者の名前を使う
+        Assert.Equal(Path.Combine(root, "作者^サンプル作者"), CreatorFolders.FolderOf(db.Store, Sources.Pixiv, "5", "サイトでの名前"));
+        // Pawchive だけ別の保存先にしていれば、その下の作者のフォルダ
+        Assert.Equal(Path.Combine(db.Folder, "pw", "作者^サンプル作者"), CreatorFolders.FolderOf(db.Store, Sources.Pawchive, "patreon.1.100"));
+        // 登録していない作者は「保存先\@tmp\サイトでの作者名」。名前も分からなければ null（「保存先\@tmp\サイト名」）
+        Assert.Equal(Path.Combine(root, "@tmp", "架空の投稿者"), CreatorFolders.FolderOf(db.Store, Sources.Pixiv, "6", "架空の投稿者"));
+        Assert.Equal(Path.Combine(root, "@tmp", "hitomi.la"), CreatorFolders.UnknownFolder(db.Store, Sources.Hitomi));
+        Assert.Equal(Path.Combine(db.Folder, "pw", "@tmp"), CreatorFolders.TmpRoot(db.Store, Sources.Pawchive));
+        Assert.Null(CreatorFolders.FolderOf(db.Store, Sources.Pixiv, "6"));
+        Assert.Null(CreatorFolders.FolderOf(db.Store, Sources.Pixiv, "7", " "));
+        Assert.Null(CreatorFolders.FolderOf(db.Store, Sources.YouTube, "8", "架空の投稿者")); // 対象外のサイト
+    }
+
+    [Fact]
+    public void 保存済みの作品を_作品のファイルごと作者のフォルダに移し_場所の記録も書き換える()
+    {
+        using var db = new TestDb();
+        var root = Path.Combine(db.Folder, "save");
+        var pw = Path.Combine(db.Folder, "pw");
+        db.Store.SetSetting(SettingKeys.SaveFolder, root);
+        db.Store.SetSetting(SettingKeys.SaveFolderFor(Sources.Pawchive), pw);
+        Register(db.Store);
+
+        // pixiv：複数ページ（似た作品IDのファイルは別の作品）
+        var p0 = Touch(Path.Combine(root, "pixiv", "サイトの名前", "20260101-絵 [pixiv-5]_p0.png"));
+        Touch(Path.Combine(root, "pixiv", "サイトの名前", "20260101-絵 [pixiv-5]_p1.jpg"));
+        var similar = Touch(Path.Combine(root, "pixiv", "サイトの名前", "20260101-絵 [pixiv-50]_p0.jpg"));
+        db.Store.RecordItemAccounts(Sources.Pixiv, [("5", "9", null, null, null)]);
+        db.Store.RecordSaved(Sources.Pixiv, "5", null, "絵", p0);
+        db.Store.AddDownloadLog(Sources.Pixiv, "5", "絵", null, p0);
+        // Pawchive：添付が2つ。同じフォルダの別の投稿は動かさない
+        var w1 = Touch(Path.Combine(pw, "pawchive", "投稿者", "20260101-投稿_1.jpg"));
+        Touch(Path.Combine(pw, "pawchive", "投稿者", "20260101-投稿_2.png"));
+        var other = Touch(Path.Combine(pw, "pawchive", "投稿者", "20260102-別の投稿_1.jpg"));
+        db.Store.RecordSaved(Sources.Pawchive, "patreon.1.100", null, "投稿", w1);
+        // 作者につながらない作品・保存先の外に置いた作品は動かさない
+        var free = Touch(Path.Combine(root, "hitomi.la", "本 [hitomi-1].zip"));
+        db.Store.RecordSaved(Sources.Hitomi, "1", null, "本", free);
+        var outside = Touch(Path.Combine(db.Folder, "elsewhere", "20260101-絵 [pixiv-8].png"));
+        db.Store.RecordItemAccounts(Sources.Pixiv, [("8", "9", null, null, null)]);
+        db.Store.RecordSaved(Sources.Pixiv, "8", null, "絵", outside);
+
+        var moves = CreatorFolders.Plan(db.Store, db.Store.GetCreatorAssets());
+        Assert.Equal(2, moves.Count);
+        var (moved, errors) = CreatorFolders.Apply(db.Store, moves);
+        Assert.Equal(2, moved);
+        Assert.Empty(errors);
+
+        var pixivDir = Path.Combine(root, "作者^サンプル作者");
+        Assert.True(File.Exists(Path.Combine(pixivDir, "20260101-絵 [pixiv-5]_p0.png")));
+        Assert.True(File.Exists(Path.Combine(pixivDir, "20260101-絵 [pixiv-5]_p1.jpg")));
+        Assert.True(File.Exists(similar));
+        Assert.True(Directory.Exists(Path.Combine(root, "pixiv")));                // サイト名のフォルダは残す
+        var pawDir = Path.Combine(pw, "作者^サンプル作者");
+        Assert.True(File.Exists(Path.Combine(pawDir, "20260101-投稿_1.jpg")));
+        Assert.True(File.Exists(Path.Combine(pawDir, "20260101-投稿_2.png")));
+        Assert.True(File.Exists(other));
+        Assert.True(File.Exists(free));
+        Assert.True(File.Exists(outside));
+
+        var works = db.Store.GetCreatorWorks(db.Store.GetCreators()[0].Id);
+        Assert.Equal(Path.Combine(pixivDir, "20260101-絵 [pixiv-5]_p0.png"), works.Single(w => w.ExternalId == "5").Path);
+        Assert.Equal(Path.Combine(pawDir, "20260101-投稿_1.jpg"), works.Single(w => w.ExternalId == "patreon.1.100").Path);
+        Assert.Equal(Path.Combine(pixivDir, "20260101-絵 [pixiv-5]_p0.png"), db.Store.GetDownloadLog(10).Single().Path);
+
+        // 何度押しても、移したものはもう動かさない
+        Assert.Empty(CreatorFolders.Plan(db.Store, db.Store.GetCreatorAssets()));
+    }
+
+    [Fact]
+    public void 同じファイルを指す2つの作品は_ファイルを1度だけ動かして両方の場所を書き換える()
+    {
+        using var db = new TestDb();
+        var root = Path.Combine(db.Folder, "save");
+        db.Store.SetSetting(SettingKeys.SaveFolder, root);
+        Register(db.Store);
+        // 同じ日付・題名の投稿（あとの投稿は「同じ名前のファイルがあった」として同じファイルを指している）
+        var w1 = Touch(Path.Combine(root, "pawchive", "投稿者", "20260101-投稿_1.jpg"));
+        Touch(Path.Combine(root, "pawchive", "投稿者", "20260101-投稿_2.jpg"));
+        db.Store.RecordSaved(Sources.Pawchive, "patreon.1.100", null, "投稿", w1);
+        db.Store.RecordSaved(Sources.Pawchive, "patreon.1.101", null, "投稿", w1);
+
+        var (moved, errors) = CreatorFolders.Apply(db.Store, CreatorFolders.Plan(db.Store, db.Store.GetCreatorAssets()));
+        Assert.Equal(2, moved);
+        Assert.Empty(errors);
+        var to = Path.Combine(root, "作者^サンプル作者", "20260101-投稿_1.jpg");
+        Assert.All(db.Store.GetCreatorWorks(db.Store.GetCreators()[0].Id), w => Assert.Equal(to, w.Path));
+        Assert.True(File.Exists(Path.Combine(root, "作者^サンプル作者", "20260101-投稿_2.jpg")));
+    }
+
+    [Theory]
+    [InlineData("20260101-絵_p0.png", new[] { "20260101-絵_p0.png", "20260101-絵_p1.jpg" }, new[] { "20260101-絵 (2)_p0.png", "20260101-絵_px.png", "20260101-絵2_p0.png" })]
+    [InlineData("20260101-絵 (2)_p0.png", new[] { "20260101-絵 (2)_p0.png", "20260101-絵 (2)_p1.jpg" }, new[] { "20260101-絵_p0.png" })]
+    [InlineData("20260101-絵.png", new[] { "20260101-絵.png" }, new[] { "20260101-絵 (2).png" })]
+    public void pixivの作品のファイルは_ファイル名の元が同じページを集める(string first, string[] mine, string[] others)
+    {
+        using var db = new TestDb();
+        var dir = Path.Combine(db.Folder, "w");
+        foreach (var f in mine.Concat(others)) Touch(Path.Combine(dir, f));
+        var files = CreatorFolders.WorkFiles(Sources.Pixiv, "5", Path.Combine(dir, first)).Select(Path.GetFileName);
+        Assert.Equal(mine.Order(StringComparer.OrdinalIgnoreCase), files);
+    }
+
+    [Fact]
+    public void 登録していない作者のtmpのフォルダにある作品は_作者を登録すると作者名のフォルダに移し_tmpは残す()
+    {
+        using var db = new TestDb();
+        var root = Path.Combine(db.Folder, "save");
+        db.Store.SetSetting(SettingKeys.SaveFolder, root);
+        Register(db.Store);
+        var old = Touch(Path.Combine(root, "@tmp", "サイトの名前", "20260101-絵.png"));
+        db.Store.RecordItemAccounts(Sources.Pixiv, [("5", "9", null, null, null)]);
+        db.Store.RecordSaved(Sources.Pixiv, "5", null, "絵", old);
+        var (moved, _) = CreatorFolders.Apply(db.Store, CreatorFolders.Plan(db.Store, db.Store.GetCreatorAssets()));
+        Assert.Equal(1, moved);
+        Assert.True(File.Exists(Path.Combine(root, "作者^サンプル作者", "20260101-絵.png")));
+        Assert.False(Directory.Exists(Path.Combine(root, "@tmp", "サイトの名前")));
+        Assert.True(Directory.Exists(Path.Combine(root, "@tmp")));
+    }
+
+    [Fact]
+    public void 作者名のサイト別のフォルダにある作品も_作者名のフォルダに移す()
+    {
+        using var db = new TestDb();
+        var root = Path.Combine(db.Folder, "save");
+        db.Store.SetSetting(SettingKeys.SaveFolder, root);
+        Register(db.Store);
+        var old = Touch(Path.Combine(root, "作者^サンプル作者", "pixiv", "a [pixiv-5].png"));
+        db.Store.RecordItemAccounts(Sources.Pixiv, [("5", "9", null, null, null)]);
+        db.Store.RecordSaved(Sources.Pixiv, "5", null, "a", old);
+        var assets = db.Store.GetCreatorAssets();
+        Assert.Equal(db.Store.GetCreators()[0].Id, assets.Single().CreatorId);
+        var (moved, _) = CreatorFolders.Apply(db.Store, CreatorFolders.Plan(db.Store, assets));
+        Assert.Equal(1, moved);
+        Assert.True(File.Exists(Path.Combine(root, "作者^サンプル作者", "a [pixiv-5].png")));
+        Assert.False(Directory.Exists(Path.Combine(root, "作者^サンプル作者", "pixiv")));
+    }
+
+    [Theory]
+    [InlineData("hitomi", "https://hitomi.la/group/sample%20circle-all.html|サンプル サークル;https://hitomi.la/artist/sample%20artist-all.html|sample artist", "sample artist", 2)]
+    [InlineData("hitomi", "https://hitomi.la/group/sample%20circle-all.html|", "sample circle", 1)]
+    [InlineData("rule34video", "https://rule34video.com/members/123/|uploader;https://rule34video.com/models/sample-model/|Sample Model", "Sample Model", 2)]
+    [InlineData("rule34video", "", null, 0)]
+    public void 作品のページの作者のリンクから_作者とフォルダの名前を選ぶ(string source, string links, string? name, int count)
+    {
+        var list = links.Split(';', StringSplitOptions.RemoveEmptyEntries).Select(l => l.Split('|')).Select(p => (p[0], p[1]));
+        var (accounts, picked) = CreatorFolders.PickAuthor(source, list);
+        Assert.Equal(name, picked);
+        Assert.Equal(count, accounts.Count);
+    }
+
+    [Fact]
+    public void 移す先に同じ名前のファイルがある作品は動かさない()
+    {
+        using var db = new TestDb();
+        var root = Path.Combine(db.Folder, "save");
+        db.Store.SetSetting(SettingKeys.SaveFolder, root);
+        Register(db.Store);
+        var p0 = Touch(Path.Combine(root, "pixiv", "サイトの名前", "a [pixiv-5].png"));
+        Touch(Path.Combine(root, "作者^サンプル作者", "a [pixiv-5].png"));
+        db.Store.RecordItemAccounts(Sources.Pixiv, [("5", "9", null, null, null)]);
+        db.Store.RecordSaved(Sources.Pixiv, "5", null, "a", p0);
+        Assert.Empty(CreatorFolders.Plan(db.Store, db.Store.GetCreatorAssets()));
+    }
+
+    [Fact]
+    public void Xの作者の作品はユーザー名のフォルダを作らない()
+    {
+        Assert.StartsWith("%(uploader,uploader_id|unknown)s/", XDownload.Template("1"));
+        Assert.Equal("%(upload_date|00000000)s-1%(playlist_index&_{}|)s.%(ext)s", XDownload.Template("1", userFolder: false));
+    }
+}

@@ -1,0 +1,149 @@
+namespace MediaShelf.Collecting;
+
+/// <summary>新着レビューの表示区分（設計書§2）。</summary>
+public enum ReviewFilter
+{
+    /// <summary>まだ確定していない候補。</summary>
+    Unreviewed,
+    /// <summary>確定済み（見送り・保存対象の両方）。</summary>
+    Reviewed,
+    /// <summary>確認済みで、保存も保存予定もないもの。</summary>
+    Unsaved,
+    /// <summary>保存対象にしたが、自動保存の経路がないため手動保存を待っているもの。</summary>
+    ManualPending,
+}
+
+public enum SortKey { Newest, MostViewed, TopRated, Longest, Pages, Title, Random, OriginalRank }
+
+public enum JobState { Queued, Running, Manual, Failed }
+
+public sealed class Item
+{
+    public required string Source { get; init; }
+    public required string ExternalId { get; init; }
+    public string? Url { get; init; }
+    public string? Title { get; init; }
+    /// <summary>サイトに追加された日時。時差の根拠があるときだけ値を持つ。</summary>
+    public DateTimeOffset? AddedAt { get; init; }
+    /// <summary>時差が分からず変換しなかった元の日時文字列。</summary>
+    public string? AddedAtRaw { get; init; }
+    public DateTimeOffset? PublishedAt { get; init; }
+    /// <summary>アプリが初めて知った日時。</summary>
+    public DateTimeOffset DiscoveredAt { get; init; }
+    public long? Views { get; init; }
+    public double? Rating { get; init; }
+    public int? DurationSeconds { get; init; }
+    public int? Pages { get; init; }
+    /// <summary>取り込み時点の公式順位。</summary>
+    public int? OriginalRank { get; init; }
+    public string? RankContext { get; init; }
+    public DateTimeOffset? ReviewedAt { get; init; }
+    public JobState? Job { get; init; }
+    public bool Saved { get; init; }
+}
+
+/// <summary>手入力・CSV・ブラウザから取り込む候補 1 件。</summary>
+public sealed class CandidateInput
+{
+    public required string Source { get; init; }
+    public required string ExternalId { get; init; }
+    public string? Url { get; init; }
+    public string? Title { get; init; }
+    public DateTimeOffset? AddedAt { get; init; }
+    public string? AddedAtRaw { get; init; }
+    public long? Views { get; init; }
+    public double? Rating { get; init; }
+    public int? DurationSeconds { get; init; }
+    public int? Pages { get; init; }
+    public int? OriginalRank { get; init; }
+}
+
+public sealed record InputError(int Line, string Message)
+{
+    public override string ToString() => Line > 0 ? $"{Line}行目：{Message}" : Message;
+}
+
+public sealed record ParseResult(IReadOnlyList<CandidateInput> Items, IReadOnlyList<InputError> Errors);
+
+public sealed record ImportResult(int Added, int Updated);
+
+public sealed record ReviewQuery(string Source, ReviewFilter Filter, SortKey Sort, int PageSize = 24)
+{
+    public int Page { get; init; }
+    public int Seed { get; init; }
+    /// <summary>日本時間の対象日。null なら日付で絞り込まない。</summary>
+    public DateOnly? Day { get; init; }
+    /// <summary>true ならサイト追加日時が不明な作品だけを表示する。</summary>
+    public bool UnknownDateOnly { get; init; }
+}
+
+public sealed record ReviewBatch(long Id, IReadOnlyList<Item> Items, int TotalMatching, int UnknownDateCount)
+{
+    public static readonly ReviewBatch Empty = new(0, [], 0, 0);
+}
+
+public sealed record ConfirmResult(int Reviewed, int Queued, int Manual, int AlreadyQueuedOrSaved);
+
+public sealed record PlaylistEntry(string VideoId, string Title, int? Position, string Status)
+{
+    public bool IsAvailable => Status is "public" or "unlisted";
+}
+
+public sealed record PlaylistInfo(
+    string Id, string Input, int Position, int? InitialCount, DateTimeOffset? LastSuccessAt,
+    int? LastNewCount, int? LastSavableCount, string? LastError, DateTimeOffset? LastAttemptAt);
+
+public sealed record YouTubeCandidate(string VideoId, string? Title, string Status, IReadOnlyList<string> Playlists)
+{
+    public bool IsAvailable => Status is "public" or "unlisted";
+}
+
+public sealed record ItemState(bool Reviewed, bool Saved, JobState? Job);
+
+public static class SettingKeys
+{
+    /// <summary>作者の一覧の並べ方（CreatorSort の名前）。</summary>
+    public const string CreatorSort = "creator_sort";
+    /// <summary>作者の一覧の絞り込み（CreatorReviewFilter の名前）。</summary>
+    public const string CreatorReview = "creator_review";
+    /// <summary>共通の保存先。</summary>
+    public const string SaveFolder = "save_folder";
+    /// <summary>true なら保存のたびに保存先を選ぶ。</summary>
+    public const string AskSavePath = "ask_save_path";
+    /// <summary>true なら、保存した作品をダブルクリックしたときに MediaShelf で開く（既定はエクスプローラーで場所を開く）。</summary>
+    public const string DoubleClickMediaShelf = "double_click_mediashelf";
+    /// <summary>提供元ごとの保存先（空なら共通の保存先）。</summary>
+    public static string SaveFolderFor(string source) => "save_folder_" + source;
+    public const string YtDlpPath = "ytdlp_path";
+    public const string FfmpegPath = "ffmpeg_path";
+    public const string ArchivePath = "archive_path";
+    /// <summary>YouTube を保存するときのファイル名（yt-dlp の出力テンプレート）。</summary>
+    public const string YouTubeTemplate = "youtube_filename_template";
+    /// <summary>YouTube で同じ名前のファイルがあるとき："number" なら番号を付けて保存、それ以外（既定）はダウンロードしない。</summary>
+    public const string YouTubeOnExisting = "youtube_on_existing";
+    /// <summary>YouTube の cookie の読み込み元：ブラウザ名（firefox など）か "file"。空なら使わない。</summary>
+    public const string YouTubeCookies = "youtube_cookies";
+    /// <summary>YouTube の cookies.txt（Netscape 形式）の場所。</summary>
+    public const string YouTubeCookiesFile = "youtube_cookies_file";
+    /// <summary>YouTube で日本語の音声トラック（吹き替え・副音声）があればそれを使う。"false" 以外（既定）はオン。</summary>
+    public const string YouTubeJapaneseAudio = "youtube_japanese_audio";
+    /// <summary>一時停止中の提供元（カンマ区切り）。</summary>
+    public const string PausedSources = "paused_sources";
+    /// <summary>自動で一時停止した理由・時刻・自動で再開する時刻（JSON。提供元ごと）。</summary>
+    public const string PauseReasons = "pause_reasons";
+    public const string LegacyMigrated = "legacy_migrated";
+    /// <summary>YouTube 画面の再生リスト入力欄の内容（入力したそのままを保存）。</summary>
+    public const string PlaylistInput = "playlist_input";
+}
+
+/// <summary>完了したダウンロードの履歴 1 件。</summary>
+public sealed record DownloadLogEntry(long Id, string Source, string? ExternalId, string? Title, string? Url, string? Path, DateTimeOffset CompletedAt);
+
+/// <summary>取得できなかった作品 1 件（権利者のブロックなど。完了扱いにして別に管理する）。</summary>
+public sealed record UnavailableEntry(string Source, string ExternalId, string? Title, string? Url, string? Folder, string Error, DateTimeOffset FailedAt);
+
+/// <summary>保存待ちの作品 1 件（再起動後に続きから処理する）。</summary>
+public sealed record QueuedDownload(string Source, string ExternalId, string Url, string? Title, string? Folder = null);
+
+/// <summary>再生リストの表示用の情報（YouTube Data API playlists.list）。</summary>
+public sealed record PlaylistMeta(string Id, string? Title, string? Channel, string? Thumbnail, int? ItemCount);
