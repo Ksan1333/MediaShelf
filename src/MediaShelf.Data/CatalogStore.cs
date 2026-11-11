@@ -962,6 +962,19 @@ public sealed class CatalogStore(CatalogDatabase database)
         using var transaction = connection.BeginTransaction();
         // v0.53.3: 付けたことのある名前は、その作品の分だけ読む（以前は毎回すべての作品の分を読み、AI のタグが増えるほど遅くなっていた）
         var applied = new HashSet<(string, string)>();
+        if (tagsByWork.Count > 5000)
+        {
+            // v1.14.1: 作品が多いときは 1 回で全部読む（作品ごとに 24 万回問い合わせるより速い）
+            using var all = Command(connection, transaction, "SELECT work_id, tag_key FROM auto_tags;");
+            using var rows = all.ExecuteReader();
+            while (rows.Read())
+            {
+                var workId = rows.GetString(0);
+                if (tagsByWork.ContainsKey(workId))
+                    applied.Add((workId, rows.GetString(1)));
+            }
+        }
+        else
         using (var read = Command(connection, transaction, "SELECT tag_key FROM auto_tags WHERE work_id = $work;"))
         {
             var pReadWork = read.Parameters.Add("$work", SqliteType.Text);
@@ -998,6 +1011,7 @@ public sealed class CatalogStore(CatalogDatabase database)
 
         var tagIds = new Dictionary<string, string>(StringComparer.Ordinal);
         var added = 0;
+        var changed = false;
         foreach (var (workId, names) in tagsByWork)
         {
             foreach (var name in names.Select(TagNames.Clean).Where(n => n.Length > 0).DistinctBy(TagNames.Key))
@@ -1021,8 +1035,11 @@ public sealed class CatalogStore(CatalogDatabase database)
                 added += link.ExecuteNonQuery();
                 (pRememberWork.Value, pRememberKey.Value) = (workId, key);
                 remember.ExecuteNonQuery();
+                changed = true;
             }
         }
+        if (!changed)
+            return 0; // 付けるものがなかった（起動のたびに書き込まない。v1.14.1）
         DeleteUnusedTags(connection, transaction);
         transaction.Commit();
         return added;

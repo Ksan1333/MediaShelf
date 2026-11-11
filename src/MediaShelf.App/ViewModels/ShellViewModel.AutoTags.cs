@@ -30,7 +30,9 @@ public sealed partial class ShellViewModel
     {
         if (!AutoTagging || IsScanning)
             return;
-        var added = await Task.Run(() => _library.ApplyAutoTags());
+        // v1.14.1: 読み込み済みの一覧を使う（24 万件を DB から読み直すと 7 秒かかっていた）。まだ読んでいなければ DB から
+        var works = _allWorks;
+        var added = await Task.Run(() => works.Count > 0 ? _library.ApplyAutoTags(works) : _library.ApplyAutoTags());
         if (added == 0)
             return;
         await ReloadAsync();

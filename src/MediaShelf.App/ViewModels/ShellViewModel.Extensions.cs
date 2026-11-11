@@ -82,15 +82,6 @@ public sealed partial class ShellViewModel
         OnPropertyChanged(nameof(ExtensionFilterLabel));
     }
 
-    /// <summary>拡張子の絞り込みに合うか（チェックがなければすべて）。</summary>
-    private bool PassesExtensionFilter(Core.Catalog.WorkSummary work)
-    {
-        if (!ExtensionFilters.Any(e => e.IsChecked))
-            return true;
-        var extension = work.Extension ?? "";
-        return ExtensionFilters.Any(e => e.IsChecked && e.Name == extension);
-    }
-
     /// <summary>拡張子のチェックをすべて外す（「絞り込みを解除」）。</summary>
     private void ClearExtensionFilters()
     {

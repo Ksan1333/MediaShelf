@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using MediaShelf.App.Services;
 using MediaShelf.Core.Catalog;
 using MediaShelf.Organizing;
 
@@ -51,7 +52,7 @@ public sealed partial class ShellViewModel
         var busy = BusyWorkIds();
         // 進み具合の報告はあとから届くことがあるので、終わったあとの報告は捨てる（結果の文を上書きしない）
         var finished = false;
-        var status = new Progress<string>(text => { if (!Volatile.Read(ref finished)) StatusText = text; });
+        var status = new ThrottledProgress<string>(text => { if (!Volatile.Read(ref finished)) StatusText = text; });
         var results = new List<(WorkSummary Work, MoveResult Result)>();
         try
         {

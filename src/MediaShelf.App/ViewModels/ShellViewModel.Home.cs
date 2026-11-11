@@ -117,8 +117,8 @@ public sealed partial class ShellViewModel
             .Take(HomeLimit)
             .Select(p => RowFor(p.Work!))
             .ToList();
-        var shown = _allWorks.Where(w => w.Availability != Availability.Missing && IsInShownMedia(w)).ToList();
-        var favorites = shown.Where(w => w.IsFavorite).ToList();
+        // v1.14.1: お気に入りを先に見る（全作品をメディアに当てはめると 24 万件で時間がかかる）
+        var favorites = _allWorks.Where(w => w.IsFavorite && w.Availability != Availability.Missing && IsInShownMedia(w)).ToList();
         var favoriteRows = favorites
             .OrderBy(w => w.Title, NaturalStringComparer.Instance)
             .Take(HomeLimit)

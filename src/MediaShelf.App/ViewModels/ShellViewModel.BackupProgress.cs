@@ -93,7 +93,7 @@ public sealed partial class ShellViewModel
         _backupWatch.Restart();
         if (BackupProgress is { } view)
             view.Title = title;
-        return new Progress<BackupCopyProgress>(p => ShowBackupProgress(title, p));
+        return new ThrottledProgress<BackupCopyProgress>(p => ShowBackupProgress(title, p)); // 1 MB ごとの報告を間引く（v1.14.1）
     }
 
     private void ShowBackupProgress(string title, BackupCopyProgress p)

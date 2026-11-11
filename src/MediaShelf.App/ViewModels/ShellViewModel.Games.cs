@@ -100,7 +100,7 @@ public sealed partial class ShellViewModel
         try
         {
             var total = Math.Max(1, plan.TotalBytes);
-            var progress = new Progress<long>(done => activity.Percent = 100.0 * done / total);
+            var progress = new ThrottledProgress<long>(done => activity.Percent = 100.0 * done / total);
             result = await Task.Run(() => _library.ExtractZipGame(work, plan, _roots, progress));
         }
         finally

@@ -784,24 +784,3 @@ public partial class ShellViewModel
             file.SetThumbnail(_thumbnails.LoadFile(file.File.FullPath, file.File.Stamp));
     }
 }
-
-/// <summary>進み具合を、UI スレッドへ 0.1 秒に 1 回だけ渡す（ファイルごとに渡すと画面が詰まる）。終わったときの表示は呼ぶ側で整える。</summary>
-internal sealed class ThrottledProgress<T>(Action<T> report) : IProgress<T>
-{
-    private static readonly TimeSpan Interval = TimeSpan.FromMilliseconds(100);
-    private readonly Stopwatch _clock = Stopwatch.StartNew();
-    private readonly System.Windows.Threading.Dispatcher? _dispatcher = System.Windows.Application.Current?.Dispatcher;
-    private TimeSpan _last = TimeSpan.MinValue;
-
-    public void Report(T value)
-    {
-        var now = _clock.Elapsed;
-        if (_last != TimeSpan.MinValue && now - _last < Interval)
-            return;
-        _last = now;
-        if (_dispatcher is null || _dispatcher.CheckAccess())
-            report(value);
-        else
-            _dispatcher.BeginInvoke(() => report(value));
-    }
-}

@@ -1065,7 +1065,8 @@ public sealed partial class ShellViewModel : ObservableObject
             .Where(filter)
             .Where(OpenMediaFilter is { } inMedia && UsesMediaCards ? inMedia : _ => true) // v0.69.0: 「すべて」で入ったメディアのカード
             .Select(RowFor)
-            .Where(row => (text.Length == 0 || row.MatchesKey(text)) && PassesFilters(row));
+            .Where(row => text.Length == 0 || row.MatchesKey(text))
+            .Where(MakeRowFilter());
         if (IsFolderMode)
         {
             ApplyFolder(matched);
@@ -1408,7 +1409,7 @@ public sealed partial class ShellViewModel : ObservableObject
             {
                 // v0.54.0: 進み具合は走査の欄に出す（AI のタグなどの進み具合と入れ替わらない）。遅れて届いた進み具合は、欄を消したあとは書かない
                 var activity = BeginActivity($"「{root.Root.DisplayName}」を走査中…");
-                var progress = new Progress<int>(count => activity.Text = $"「{root.Root.DisplayName}」を走査中… {count:N0} ファイル");
+                var progress = new ThrottledProgress<int>(count => activity.Text = $"「{root.Root.DisplayName}」を走査中… {count:N0} ファイル");
                 ScanSummary? summary;
                 try
                 {

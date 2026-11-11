@@ -286,9 +286,22 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
 
     /// <summary>ルートの作品に自動のタグを付ける（一度付けた名前は付け直さない）。付けた数を返す。</summary>
     public int ApplyAutoTags(string? rootId = null) =>
-        store.ApplyAutoTags(ListWorks()
-            .Where(w => rootId is null || w.RootId == rootId)
-            .ToDictionary(w => w.Id, w => AutoTags.For(w)));
+        ApplyAutoTags(ListWorks().Where(w => rootId is null || w.RootId == rootId));
+
+    /// <summary>
+    /// 渡した作品に自動のタグを付ける（v1.14.1: 起動したときは、読み込み済みの一覧を渡して DB から読み直さない）。
+    /// 付けるタグのない作品は DB を見に行かない。
+    /// </summary>
+    public int ApplyAutoTags(IEnumerable<WorkSummary> works)
+    {
+        var tagsByWork = new Dictionary<string, IReadOnlyList<string>>();
+        foreach (var work in works)
+        {
+            if (AutoTags.For(work) is { Count: > 0 } tags)
+                tagsByWork[work.Id] = tags;
+        }
+        return tagsByWork.Count == 0 ? 0 : store.ApplyAutoTags(tagsByWork);
+    }
 
     /// <summary>
     /// AI が読み取ったタグを付ける（v0.51.0。v0.68.0 から「AI:」なし・信頼率つき）。作品ごとに覚え、手で外したものは付け直さない。付けた数を返す。

@@ -119,33 +119,49 @@ public sealed partial class ShellViewModel
         ApplyFilter();
     }
 
-    /// <summary>お気に入り・年齢区分・タグの絞り込みに合うか。</summary>
-    private bool PassesFilters(WorkRow row)
+    /// <summary>
+    /// お気に入り・年齢区分・タグ・拡張子の絞り込みに合うかを決める関数。
+    /// v1.14.1: 条件（含む・除くタグ、拡張子）は一覧を作るたびに 1 回だけまとめる（2026-11-11 ユーザー指摘「ライブラリを開いたときとかも重い」:
+    /// 作品ごとにタグの一覧（9 千件）を全部見直していて、24 万件の一覧を作るのに 9 秒かかっていた）。
+    /// </summary>
+    private Func<WorkRow, bool> MakeRowFilter()
     {
-        var work = row.Work;
-        if (FavoritesOnly && !work.IsFavorite)
-            return false;
-        if (!PassesExtensionFilter(work))
-            return false;
-        var shown = work.EffectiveAgeRating switch
-        {
-            AgeRating.General => ShowGeneral,
-            AgeRating.R15 => ShowR15,
-            AgeRating.R18 => ShowR18,
-            _ => ShowUnrated,
-        };
-        if (!shown)
-            return false;
+        var favoritesOnly = FavoritesOnly;
+        var extensions = ExtensionFilters.Where(e => e.IsChecked).Select(e => e.Name).ToHashSet(StringComparer.Ordinal);
+        var (general, r15, r18, unrated) = (ShowGeneral, ShowR15, ShowR18, ShowUnrated);
+        var exclude = new List<string>();
         var include = new List<string>();
         foreach (var tag in TagFilters)
         {
-            if (tag.State == TagFilterState.Exclude && row.TagKeys.Contains(tag.Key))
-                return false;
-            if (tag.State == TagFilterState.Include)
+            if (tag.State == TagFilterState.Exclude)
+                exclude.Add(tag.Key);
+            else if (tag.State == TagFilterState.Include)
                 include.Add(tag.Key);
         }
-        return include.Count == 0
-            || (TagMatchAll ? include.All(row.TagKeys.Contains) : include.Any(row.TagKeys.Contains));
+        var matchAll = TagMatchAll;
+        return row =>
+        {
+            var work = row.Work;
+            if (favoritesOnly && !work.IsFavorite)
+                return false;
+            if (extensions.Count > 0 && !extensions.Contains(work.Extension ?? ""))
+                return false;
+            var shown = work.EffectiveAgeRating switch
+            {
+                AgeRating.General => general,
+                AgeRating.R15 => r15,
+                AgeRating.R18 => r18,
+                _ => unrated,
+            };
+            if (!shown)
+                return false;
+            if (exclude.Count == 0 && include.Count == 0)
+                return true;
+            var keys = row.TagKeys;
+            if (exclude.Exists(keys.Contains))
+                return false;
+            return include.Count == 0 || (matchAll ? include.TrueForAll(keys.Contains) : include.Exists(keys.Contains));
+        };
     }
 
     /// <summary>読み込んだ作品からタグの一覧を作り直す（含む・除くの指定は名前で引き継ぐ）。</summary>

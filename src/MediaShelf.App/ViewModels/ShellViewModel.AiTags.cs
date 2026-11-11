@@ -113,7 +113,7 @@ public sealed partial class ShellViewModel
         IsInstallingAiModel = true;
         AiModelError = "";
         AiModelReceived = 0;
-        var progress = new Progress<long>(bytes => AiModelReceived = bytes);
+        var progress = new ThrottledProgress<long>(bytes => AiModelReceived = bytes);
         try
         {
             await Task.Run(() => AiTagModel.InstallAsync(AiModelHttp, directory, progress, _aiModelCancel.Token, AiModelFiles));
