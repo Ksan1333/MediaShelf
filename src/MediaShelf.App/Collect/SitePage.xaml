@@ -2,14 +2,68 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ui="clr-namespace:MediaShelf.App.Collect.Ui">
+    <UserControl.Resources>
+        <!-- 確認済みを薄くする（丸い札。入のときは青。アーティストの画面の札と同じ） -->
+        <Style x:Key="Chip" TargetType="ToggleButton">
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Padding" Value="11,5"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Border x:Name="Bd" CornerRadius="14" Padding="{TemplateBinding Padding}" BorderThickness="1"
+                                Background="{DynamicResource CardBackgroundFillColorSecondaryBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+                            <ContentPresenter VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#FF18334E"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#FF0A84FF"/>
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.88"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
     <Grid>
         <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
+        <!--
+            操作の段（2026-11-12 ユーザー希望「下部メニューは URL の上の部分に載せてほしい」「MediaShelf に合わせてほしい」）。
+            前はページの下に重ねていた。中身は overlay.js が送り（type: bar）、押したら overlay.js に返す（type: bar-action）。
+        -->
+        <Border x:Name="PageBar" Grid.Row="0" Padding="12,6,8,6" Margin="0,0,0,6" CornerRadius="8" Visibility="Collapsed"
+                Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+            <DockPanel LastChildFill="True">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <ToggleButton x:Name="DimToggle" Style="{StaticResource Chip}" Content="確認済みを薄く" Margin="0,0,8,0" Click="OnBarDim"
+                                  ToolTip="確認済み・保存済みの作品を薄く表示する"/>
+                    <ui:Button x:Name="ClearButton" Content="選択解除" Appearance="Secondary" Icon="{ui:SymbolIcon Dismiss24}" Padding="10,5" Margin="0,0,8,0" Click="OnBarClear"/>
+                    <ui:Button x:Name="ConfirmButton" Appearance="Primary" Icon="{ui:SymbolIcon CheckmarkCircle24}" Padding="12,5" Click="OnBarConfirm"
+                               ToolTip="選んだ作品を保存し、いま表示している作品をすべて確認済みにする"/>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock x:Name="BarInfo" FontSize="13" VerticalAlignment="Center" Margin="0,0,12,0"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                    <ui:Button x:Name="ItemButton" Appearance="Primary" Icon="{ui:SymbolIcon ArrowDownload24}" Padding="12,5" Margin="0,0,8,0" Click="OnBarItem"/>
+                    <ui:Button x:Name="BulkButton" Appearance="Secondary" Icon="{ui:SymbolIcon People24}" Padding="10,5" Margin="0,0,8,0" Click="OnBarBulk"
+                               ToolTip="このユーザーの作品を集めて、件数を確かめてから保存する"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
         <!-- ツールバー -->
-        <Border Grid.Row="0" Padding="8,6" Margin="0,0,0,6" CornerRadius="8"
+        <Border Grid.Row="1" Padding="8,6" Margin="0,0,0,6" CornerRadius="8"
                 Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                 BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
             <DockPanel LastChildFill="True">
@@ -41,7 +95,7 @@
             </DockPanel>
         </Border>
 
-        <Border Grid.Row="1" CornerRadius="8" ClipToBounds="True">
+        <Border Grid.Row="2" CornerRadius="8" ClipToBounds="True">
             <Grid x:Name="ContentHost"/>
         </Border>
     </Grid>

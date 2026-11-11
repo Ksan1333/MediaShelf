@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using MediaShelf.App.Collect.Downloads;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
@@ -142,6 +143,8 @@ public partial class SitePage : UserControl
             catch (Exception ex) when (ex is IOException or System.Runtime.InteropServices.COMException or InvalidOperationException) { }
         };
         core.SourceChanged += (_, _) => AddressBox.Text = core.Source;
+        // 別のページを読み込んだら、前のページの操作の段を消す（新しいページの overlay.js が送り直す）
+        core.ContentLoading += (_, a) => { if (!a.IsErrorPage) ShowBar(null); };
         core.HistoryChanged += (_, _) => { BackButton.IsEnabled = core.CanGoBack || returnPoint.Armed; ForwardButton.IsEnabled = core.CanGoForward; };
         core.NavigationCompleted += (_, e) =>
         {
@@ -200,6 +203,9 @@ public partial class SitePage : UserControl
                     break;
                 case "bulk":
                     _ = BulkAsync(root.GetProperty("url").GetString(), root.TryGetProperty("name", out var nm) ? nm.GetString() : null);
+                    break;
+                case "bar":
+                    ShowBar(PageBarState.Parse(root));
                     break;
                 case "confirm":
                     var shown = Items(root.GetProperty("shown")).ToList();
@@ -523,9 +529,45 @@ public partial class SitePage : UserControl
     void OnHome(object sender, RoutedEventArgs e) { returnPoint.Clear(); ShowSite(); Navigate(home); }
     void OnSiteMode(object sender, RoutedEventArgs e) => ShowSite();
 
+    // ───────────── 操作の段（URL の上。中身はページの overlay.js が送る） ─────────────
+
+    PageBarState? pageBar;
+
+    /// <summary>ページの操作の段を出す（サイトを表示しているときだけ）。null なら隠す。テストの描画からも呼ぶ。</summary>
+    internal void ShowBar(PageBarState? bar)
+    {
+        pageBar = bar;
+        var show = bar is { Visible: true } && view.Visibility == Visibility.Visible;
+        PageBar.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        if (bar is null) return;
+        BarInfo.Text = bar.Info;
+        BarInfo.Foreground = bar.Done ? new SolidColorBrush(Color.FromRgb(0x0A, 0x84, 0xFF)) : (Brush)FindResource("TextFillColorSecondaryBrush");
+        BarInfo.FontWeight = bar.Done ? FontWeights.SemiBold : FontWeights.Normal;
+        BarInfo.Visibility = bar.Info.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        ItemButton.Content = bar.Item;
+        ItemButton.Visibility = bar.Item.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        BulkButton.Content = bar.Bulk;
+        BulkButton.Visibility = bar.Bulk.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        ConfirmButton.Content = bar.Confirm;
+        ConfirmButton.Visibility = bar.Confirm.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        ClearButton.Visibility = bar.Selected > 0 ? Visibility.Visible : Visibility.Collapsed;
+        DimToggle.Visibility = bar.Shown > 0 ? Visibility.Visible : Visibility.Collapsed;
+        DimToggle.IsChecked = bar.Dim;
+    }
+
+    void BarAction(string action) =>
+        view.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "bar-action", action }));
+
+    void OnBarItem(object sender, RoutedEventArgs e) => BarAction("item");
+    void OnBarBulk(object sender, RoutedEventArgs e) => BarAction("bulk");
+    void OnBarClear(object sender, RoutedEventArgs e) => BarAction("clear");
+    void OnBarConfirm(object sender, RoutedEventArgs e) => BarAction("confirm");
+    void OnBarDim(object sender, RoutedEventArgs e) => BarAction("dim");
+
     void OnListMode(object sender, RoutedEventArgs e)
     {
         view.Visibility = Visibility.Collapsed;
+        PageBar.Visibility = Visibility.Collapsed;
         review.Visibility = Visibility.Visible;
         SiteModeButton.Appearance = ControlAppearance.Transparent;
         ListModeButton.Appearance = ControlAppearance.Primary;
@@ -538,6 +580,7 @@ public partial class SitePage : UserControl
         view.Visibility = Visibility.Visible;
         SiteModeButton.Appearance = ControlAppearance.Primary;
         ListModeButton.Appearance = ControlAppearance.Transparent;
+        ShowBar(pageBar);
     }
 
     void OnAddressKeyDown(object sender, KeyEventArgs e)

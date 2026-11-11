@@ -62,7 +62,7 @@ public sealed partial class ShellViewModel
     public bool UsesMediaView => _viewMediaId is not null;
 
     /// <summary>右クリックの先頭に出す一文（メディアを開いているときだけ）。</summary>
-    public string MediaViewNote => SelectedNav?.Media is { } media ? $"表示は「{media.Name}」だけに覚えます" : "";
+    public string MediaViewNote => ViewNav?.Media is { } media ? $"表示は「{media.Name}」だけに覚えます" : "";
 
     /// <summary>このメディアだけの表示（まだ変えていなければ null）。</summary>
     public MediaViewSettings? MediaViewOf(string mediaId) => _mediaViews.GetValueOrDefault(mediaId);
@@ -113,7 +113,7 @@ public sealed partial class ShellViewModel
     {
         if (_applyingView)
             return;
-        _cardSizes[SizeKey(SelectedNav)] = CardSize; // 大きさは画面ごと（共通の表示の大きさは、まだ変えていない画面の既定として残す）
+        _cardSizes[SizeKey(ViewNav)] = CardSize; // 大きさは画面ごと（共通の表示の大きさは、まだ変えていない画面の既定として残す）
         if (_viewMediaId is { } id)
             _mediaViews[id] = CurrentView;
         else

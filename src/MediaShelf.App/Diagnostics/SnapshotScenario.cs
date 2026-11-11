@@ -447,6 +447,8 @@ public static class SnapshotScenario
             // 集めるのタブ（--settings-tab に YouTube・保存先の設定 などを渡す）
             if (collect && options.SettingsTab is { } collectTab && shellView.CollectHost.Content is MediaShelf.App.Collect.CollectView collectView)
                 collectView.SelectTab(collectTab);
+            if (options.Page == "サイト" && shellView.CollectHost.Content is MediaShelf.App.Collect.CollectView siteView)
+                siteView.ShowDemoPageBar(); // 2026-11-12: URL の上の操作の段
             SnapshotRenderer.RenderToPng(shellView, options.Width, options.Height, options.Scale, options.OutputPath);
             // 映像の部分は画面画像に写らない（mpv が別のウィンドウに描く）ので、mpv が書き出したコマを隣に保存する（§7.3）
             if (shell.Player is { IsVideo: true } video)

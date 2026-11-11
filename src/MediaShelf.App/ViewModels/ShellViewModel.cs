@@ -376,7 +376,7 @@ public sealed partial class ShellViewModel : ObservableObject
         if (!_applyingView)
             _tagJumpKey = null; // v0.69.1: グループを選び直したら、その通りに分ける
         _toggledGroups.Clear();
-        var leftMedia = LeaveGroups();
+        var leftMedia = LeaveGroupsForViewChange();
         if (_applyingView)
             return; // 項目の切り替え中（このあと一覧を作り直す）
         ResetShown();

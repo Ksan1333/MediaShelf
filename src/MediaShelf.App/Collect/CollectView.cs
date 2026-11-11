@@ -317,6 +317,13 @@ public sealed class CollectView : UserControl
             Select(name);
     }
 
+    /// <summary>見本の画面: 表示しているサイトの画面に、架空の一覧ページの操作の段を出す（ページの中身はブラウザが別の窓に描くので写らない）。</summary>
+    internal void ShowDemoPageBar()
+    {
+        if (pages.FirstOrDefault(p => p.Page.Visibility == Visibility.Visible).Page is SitePage site)
+            site.ShowBar(new PageBarState(true, "未確認 18 / 24", false, "この作品を保存", "「架空の作者」を全部保存", "3件を保存して、表示24件を確認済みに", 3, 24, true));
+    }
+
     /// <summary>サイトのタブの中身（アイコン。読めるまでは色の丸に頭文字）。</summary>
     sealed record Face(Grid Root, System.Windows.Controls.Image Image, Border Fallback)
     {

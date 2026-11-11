@@ -1,4 +1,4 @@
-// MediaPick: 公式サイトの一覧・作品ページに、保存ボタンと確認状態を重ねて表示する。
+// MediaShelf（集める）: 公式サイトの一覧・作品ページに、保存ボタンと確認状態を重ねて表示する。
 // 表示中のページの DOM を読むだけで、サイトへ独自のリクエストは送らない。
 (() => {
   'use strict';
@@ -73,27 +73,27 @@
   .md-dim img, .md-dim video { opacity: .35 !important; filter: grayscale(.7) !important; transition: opacity .2s; }
   .md-dim:hover img, .md-dim:hover video { opacity: .9 !important; filter: none !important; }`;
 
-  // MediaPick の和モダンな配色：墨（#1F1B16）の地に生成り（#F7F2E9）の文字、朱（#C8442F）を差し色、金（#C9A35A）を補助に
+  // MediaShelf の配色（2026-11-12 から）：暗い地（#1C1C1E）に白い文字、青（#0A84FF）を差し色。保存済みは緑（#30D158）
   const LAYER_STYLE = `
   * { box-sizing: border-box; }
   .ov { position: absolute; left: 0; top: 0; pointer-events: none; border-radius: 8px;
-    font: 700 12px/1 "Yu Gothic UI", "Segoe UI", sans-serif; color: #F7F2E9; transition: box-shadow .2s ease-out; }
+    font: 700 12px/1 "Yu Gothic UI", "Segoe UI", sans-serif; color: #FFFFFF; transition: box-shadow .2s ease-out; }
   .ov[hidden] { display: none; }
-  .ov.picked { box-shadow: inset 0 0 0 3px #C8442F, 0 10px 26px rgba(200,68,47,.35); }
+  .ov.picked { box-shadow: inset 0 0 0 3px #0A84FF, 0 10px 26px rgba(10,132,255,.35); }
   .btn { pointer-events: auto; position: absolute; top: 6px; height: 30px; border-radius: 999px; cursor: pointer;
-    border: 1px solid rgba(247,242,233,.22); background: rgba(31,27,22,.82); color: #F7F2E9; padding: 0 11px 0 9px;
+    border: 1px solid rgba(255,255,255,.22); background: rgba(28,28,30,.82); color: #FFFFFF; padding: 0 11px 0 9px;
     display: inline-flex; align-items: center; gap: 5px; font: inherit; white-space: nowrap;
     box-shadow: 0 2px 10px rgba(0,0,0,.4); transition: opacity .15s, background-color .15s, color .15s, border-color .15s, transform .15s cubic-bezier(.3,1.6,.5,1); }
-  .btn:hover { background: #C8442F; border-color: #C8442F; transform: translateY(-1px); }
+  .btn:hover { background: #0A84FF; border-color: #0A84FF; transform: translateY(-1px); }
   .btn:active { transform: scale(.94); }
   .btn svg { width: 15px; height: 15px; flex: none; overflow: visible; }
   /* 粒（穂の一粒）：保存は「箕へ拾う」、選択は「朱の判子」 */
   .g { transform-box: fill-box; transform-origin: center; transition: transform .15s ease-out; }
   .dl:hover .g { transform: translateY(-3px) rotate(-10deg); }
   .dl { right: 6px; }
-  .dl.saved { background: #F7F2E9; border-color: #F7F2E9; color: #1F1B16; }
-  .dl.busy { background: rgba(200,68,47,.94); border-color: #C8442F; }
-  .dl.fail { background: rgba(168,38,28,.94); border-color: #A8261C; }
+  .dl.saved { background: rgba(28,28,30,.9); border-color: #30D158; color: #30D158; }
+  .dl.busy { background: rgba(10,132,255,.94); border-color: #0A84FF; }
+  .dl.fail { background: rgba(255,69,58,.94); border-color: #FF453A; }
   .dl.just { animation: md-bump .45s cubic-bezier(.3,1.6,.5,1); }
   .dl.just .g { animation: md-hop .35s cubic-bezier(.3,.7,.4,1) forwards; }
   .dl.just .ck { stroke-dasharray: 12; stroke-dashoffset: 12; animation: md-draw .22s ease-out .25s forwards; }
@@ -102,36 +102,36 @@
   @keyframes md-bump { 40% { transform: scale(1.12); } }
   .sel { left: 6px; width: 30px; padding: 0; justify-content: center; opacity: 0; }
   .ov.hover .sel, .ov:hover .sel, .sel.on { opacity: 1; }
-  .sel .g { fill: transparent; stroke: #F7F2E9; stroke-width: 1.5px; transition: fill .18s ease-out, stroke .18s ease-out; }
-  .sel.on { background: #C8442F; border-color: #C8442F; }
-  .sel.on .g { fill: #F7F2E9; stroke: #F7F2E9; }
+  .sel .g { fill: transparent; stroke: #FFFFFF; stroke-width: 1.5px; transition: fill .18s ease-out, stroke .18s ease-out; }
+  .sel.on { background: #0A84FF; border-color: #0A84FF; }
+  .sel.on .g { fill: #FFFFFF; stroke: #FFFFFF; }
   .sel.pop .g { animation: md-pop .3s cubic-bezier(.3,1.6,.5,1); }
   @keyframes md-pop { 45% { transform: scale(1.4) rotate(-12deg); } }
   /* 選んだ作品に押す朱の判子「拾」 */
-  .stamp { position: absolute; right: 10px; bottom: 12px; width: 42px; height: 42px; border-radius: 9px; border: 3px solid #C8442F;
-    background: rgba(247,242,233,.93); color: #C8442F; display: none; align-items: center; justify-content: center;
-    font: 800 24px/1 "Yu Mincho", "MS PMincho", serif; transform: rotate(-8deg); box-shadow: 0 4px 12px rgba(0,0,0,.25); }
+  .stamp { position: absolute; right: 10px; bottom: 12px; width: 40px; height: 40px; border-radius: 50%; border: 0;
+    background: #0A84FF; color: #FFFFFF; display: none; align-items: center; justify-content: center;
+    font: 700 22px/1 "Segoe UI Symbol", "Segoe UI", sans-serif; transform: none; box-shadow: 0 4px 12px rgba(0,0,0,.25); }
   .ov.picked .stamp { display: flex; }
   .stamp.press { animation: md-stamp .45s cubic-bezier(.3,1.6,.5,1) both; }
-  @keyframes md-stamp { 0% { transform: scale(2.6) rotate(-30deg); opacity: 0; } 55% { transform: scale(.88) rotate(8deg); opacity: 1; } 100% { transform: scale(1) rotate(-8deg); opacity: 1; } }
-  .ub { top: 0; left: 0; height: 22px; padding: 0 9px 0 7px; gap: 4px; font-size: 11px; background: #C8442F; border-color: #C8442F; color: #fff; }
-  .ub:hover { background: #9E3020; border-color: #9E3020; }
+  @keyframes md-stamp { 0% { transform: scale(2.2); opacity: 0; } 55% { transform: scale(.88); opacity: 1; } 100% { transform: scale(1); opacity: 1; } }
+  .ub { top: 0; left: 0; height: 22px; padding: 0 9px 0 7px; gap: 4px; font-size: 11px; background: #0A84FF; border-color: #0A84FF; color: #fff; }
+  .ub:hover { background: #0060DF; border-color: #0060DF; }
   .ub[hidden] { display: none; }
   .ub svg { width: 13px; height: 13px; }
   .badge { position: absolute; left: 6px; bottom: 8px; padding: 5px 9px; border-radius: 999px;
-    background: rgba(247,242,233,.94); color: #1F1B16; display: none; }
+    background: rgba(28,28,30,.88); color: #FFFFFF; border: 1px solid rgba(255,255,255,.18); display: none; }
   .badge.show { display: inline-block; }
-  .prog { position: absolute; left: 0; right: 0; bottom: 0; height: 5px; background: rgba(31,27,22,.55); display: none; overflow: visible; }
+  .prog { position: absolute; left: 0; right: 0; bottom: 0; height: 5px; background: rgba(28,28,30,.55); display: none; overflow: visible; }
   .prog i { position: relative; display: block; height: 100%; width: 0; transition: width .4s cubic-bezier(.2,.8,.2,1);
-    background: linear-gradient(90deg, #C8442F, #E0785F 50%, #C8442F) 0 0 / 120px 100%; animation: md-shine 1.1s linear infinite; }
+    background: linear-gradient(90deg, #0A84FF, #5AC8FA 50%, #0A84FF) 0 0 / 120px 100%; animation: md-shine 1.1s linear infinite; }
   @keyframes md-shine { to { background-position: 120px 0; } }
-  /* 進捗の先端に金の一粒 */
-  .prog i::after { content: ""; position: absolute; right: -7px; top: -4px; width: 12px; height: 12px; border-radius: 50%; background: #E7C98A; }
+  /* 進捗の先端の点 */
+  .prog i::after { content: ""; position: absolute; right: -7px; top: -4px; width: 12px; height: 12px; border-radius: 50%; background: #64D2FF; }
   .prog i[style*="width: 0"]::after { display: none; }
   .ov.busy .prog { display: block; }
-  /* 確定したとき、朱と金の筆の帯が画面を横切る */
+  /* 確定したとき、青い帯が画面を横切る */
   .sweep { position: fixed; inset: 0; pointer-events: none;
-    background: linear-gradient(90deg, transparent, rgba(200,68,47,.42) 40%, rgba(201,163,90,.36) 60%, transparent);
+    background: linear-gradient(90deg, transparent, rgba(10,132,255,.42) 40%, rgba(100,210,255,.36) 60%, transparent);
     animation: md-sweep .9s ease-out both; }
   @keyframes md-sweep { 0% { transform: translateX(-110%) skewX(-18deg); opacity: 0; } 20% { opacity: 1; } 100% { transform: translateX(130%) skewX(-18deg); opacity: 0; } }
   @media (prefers-reduced-motion: reduce) { *, *::after { animation: none !important; transition: none !important; } .dl.just .g { opacity: 0; } .dl.just .ck { stroke-dashoffset: 0; } .sweep { display: none; } }`;
@@ -141,9 +141,9 @@
   const BASKET = '<path d="M4 15H20L18 21H6Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>';
   const ICON = {
     dl: `<svg viewBox="0 0 24 24"><path class="g" d="${GRAIN}" fill="currentColor" transform="rotate(25 11 8)"/>${BASKET}</svg>`,
-    busy: `<svg viewBox="0 0 24 24"><path class="g" d="${GRAIN}" fill="#E7C98A" transform="rotate(25 11 8)"/>${BASKET}</svg>`,
-    saved: `<svg viewBox="0 0 24 24"><path class="g" d="${GRAIN}" fill="#C8442F" opacity="0" transform="rotate(25 11 8)"/>${BASKET}<path class="ck" d="M8 10.5L10.5 13L15.5 8" fill="none" stroke="#C8442F" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
-    savedJust: `<svg viewBox="0 0 24 24"><path class="g" d="${GRAIN}" fill="#C8442F" transform="rotate(25 11 8)"/>${BASKET}<path class="ck" d="M8 10.5L10.5 13L15.5 8" fill="none" stroke="#C8442F" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    busy: `<svg viewBox="0 0 24 24"><path class="g" d="${GRAIN}" fill="#64D2FF" transform="rotate(25 11 8)"/>${BASKET}</svg>`,
+    saved: `<svg viewBox="0 0 24 24"><path class="g" d="${GRAIN}" fill="currentColor" opacity="0" transform="rotate(25 11 8)"/>${BASKET}<path class="ck" d="M8 10.5L10.5 13L15.5 8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    savedJust: `<svg viewBox="0 0 24 24"><path class="g" d="${GRAIN}" fill="currentColor" transform="rotate(25 11 8)"/>${BASKET}<path class="ck" d="M8 10.5L10.5 13L15.5 8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
     sel: '<svg viewBox="0 0 14 18" style="width:14px;height:18px"><path class="g" d="M7 1C11.4 5 11.4 13 7 17C2.6 13 2.6 5 7 1Z"/></svg>',
   };
   const DL_LABEL = cfg.dlLabel || '保存';
@@ -180,9 +180,9 @@
     const ov = document.createElement('div');
     ov.className = 'ov';
     ov.innerHTML = `<span class="badge"></span>
-      <button class="btn sel" title="選択（画面下のボタンでまとめて保存）">${ICON.sel}</button>
+      <button class="btn sel" title="選択（上の段のボタンでまとめて保存）">${ICON.sel}</button>
       <button class="btn dl"></button>
-      <span class="stamp" aria-hidden="true">拾</span>
+      <span class="stamp" aria-hidden="true">✓</span>
       <div class="prog"><i></i></div>`;
     const sel = ov.querySelector('.sel');
     const stamp = ov.querySelector('.stamp');
@@ -231,7 +231,7 @@
       ov.style.height = `${Math.round(r.height)}px`;
     }
   }
-  const ours = (n) => n === layer?.host || n === bar?.host || n.dataset?.mdBulk === '1';
+  const ours = (n) => n === layer?.host || n.dataset?.mdBulk === '1';
   // サムネイルの中央・ボタンの位置の一番上にあるのが、そのリンク（の中身）か
   function reachable(a, r) {
     const pts = [[r.left + r.width / 2, r.top + r.height / 2], [r.left + r.width - 24, r.top + 20], [r.left + 20, r.top + 20]];
@@ -361,7 +361,7 @@
   // サイトの枠（overflow:hidden など）で切れないよう、ボタンは保存ボタンと同じ固定レイヤーに描き、リンクの右に並べる。
   // 最初は隠れていたリンク（折りたたまれた情報欄など）も、あとで見えたらボタンを出す
   const userEntries = new Map();   // サイトの <a> -> { el, url }
-  let pageUserLink = null;         // 作品ページで見つけたユーザー（下のバーにも出す）
+  let pageUserLink = null;         // 作品ページで見つけたユーザー（上の段にも出す）
   function scanUsers() {
     pageUserLink = null;
     if (!userRe || !pageId) return;   // 一覧のページではユーザーのリンクが並びすぎるので、作品ページだけ
@@ -425,117 +425,72 @@
     updateBar();
   }
 
-  // ───── 画面下のツールバー ─────
-  let bar;
-  function buildBar() {
-    const host = document.createElement('div');
-    host.style.cssText = 'position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:2147483646;';
-    const root = host.attachShadow({ mode: 'open' });
-    root.innerHTML = `<style>
-      .bar { display:flex; align-items:center; gap:6px; padding:7px; border-radius:18px; background:rgba(31,27,22,.92);
-        backdrop-filter:blur(14px); border:1px solid rgba(201,163,90,.35); box-shadow:0 10px 32px rgba(0,0,0,.45);
-        font:500 13px "Yu Gothic UI","Segoe UI",sans-serif; color:#F7F2E9; white-space:nowrap; position:relative; overflow:hidden;
-        animation: md-in .45s cubic-bezier(.2,1.3,.4,1) both; }
-      @keyframes md-in { from { transform: translateY(30px); opacity: 0; } }
-      .info { padding:0 10px; color:#C9BFAE; }
-      button { border:0; border-radius:999px; padding:9px 15px; font:inherit; cursor:pointer; color:#F7F2E9; background:rgba(247,242,233,.09);
-        transition: background-color .15s ease-out, transform .15s cubic-bezier(.3,1.6,.5,1); }
-      button:active { transform: scale(.94); }
-      button:hover { background:rgba(247,242,233,.18); }
-      button.primary { background:#C8442F; color:#fff; font-weight:700; }
-      button.primary:hover { background:#9E3020; }
-      button.hot { animation: md-pulse 1.6s ease infinite; }
-      @keyframes md-pulse { 0%,100% { box-shadow: 0 0 0 0 rgba(200,68,47,.55); } 50% { box-shadow: 0 0 0 9px rgba(200,68,47,0); } }
-      button[hidden] { display:none; }
-      .logo { width:8px; height:13px; border-radius:50%; background:#D9503A; margin-left:10px; transform:rotate(-18deg);
-        animation: md-hopl 2.6s ease-in-out infinite; }
-      @keyframes md-hopl { 0%,100% { transform: translateY(0) rotate(-18deg); } 45%,60% { transform: translateY(-4px) rotate(0deg); } }
-      .brush { position:absolute; inset:0; pointer-events:none;
-        background:linear-gradient(90deg, transparent, rgba(200,68,47,.65) 40%, rgba(201,163,90,.55) 60%, transparent);
-        animation: md-brush .8s ease-out both; }
-      @keyframes md-brush { 0% { transform: translateX(-110%) skewX(-18deg); } 100% { transform: translateX(120%) skewX(-18deg); } }
-      .info.done { color:#E7C98A; font-weight:700; animation: md-done .4s cubic-bezier(.3,1.6,.5,1); }
-      @keyframes md-done { from { transform: scale(1.3); } }
-      @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } .brush { display:none; } }
-    </style>
-    <div class="bar">
-      <span class="logo"></span>
-      <span class="info"></span>
-      <button class="primary item"></button>
-      <button class="primary bulk" hidden>このユーザーを全部保存</button>
-      <button class="dim"></button>
-      <button class="clear">選択解除</button>
-      <button class="primary confirm"></button>
-    </div>`;
-    const $ = (s) => root.querySelector(s);
-    $('.dim').addEventListener('click', () => {
-      dim = !dim;
-      try { localStorage.setItem('mediadesk-dim', dim ? '1' : '0'); } catch { }
-      renderAll(); updateBar();
-    });
-    $('.clear').addEventListener('click', () => { selected.clear(); renderAll(); updateBar(); });
-    $('.item').addEventListener('click', () => pageId && send({ type: 'download', items: [withThumb(pageId)] }));
-    $('.bulk').addEventListener('click', () => {
+  // ───── 操作の段（2026-11-12 から、ページの下ではなくアプリの URL 欄の上に出す。ここは中身を送り、押されたら動く） ─────
+  let lastBar = '';
+  var doneUntil = 0, doneText = '';
+  const barActions = {
+    item: () => pageId && send({ type: 'download', items: [withThumb(pageId)] }),
+    bulk: () => {
       if (pageUser) send({ type: 'bulk', url: pageUser,
         name: (document.querySelector('h1, .user-header__name, [itemprop="name"]')?.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 80) });
       else if (pageUserLink) send({ type: 'bulk', url: pageUserLink.url, name: pageUserLink.name });
-    });
-    $('.confirm').addEventListener('click', () => {
+    },
+    dim: () => {
+      dim = !dim;
+      try { localStorage.setItem('mediadesk-dim', dim ? '1' : '0'); } catch { }
+      renderAll(); updateBar();
+    },
+    clear: () => { selected.clear(); renderAll(); updateBar(); },
+    confirm: () => {
       const shown = shownIds().map((id) => known[id] && (selected.has(id) ? withThumb(id) : known[id])).filter(Boolean);
       if (!shown.length) return;
       send({ type: 'confirm', shown, selected: [...selected] });
       celebrate(selected.size, shown.length);
       selected.clear(); renderAll(); updateBar();
-    });
-    document.documentElement.appendChild(host);
-    bar = { host, $, root };
-  }
+    },
+  };
 
-  // 確定したときの演出：画面とツールバーに朱と金の筆の帯を走らせ、件数をひと言出す
-  var doneUntil = 0;
+  // 確定したとき：画面に青い帯を走らせ、件数をひと言出す
   function celebrate(picked, shown) {
     const sweep = document.createElement('div');
     sweep.className = 'sweep';
     sweep.addEventListener('animationend', () => sweep.remove());
     ensureLayer().cards.appendChild(sweep);
-    const brush = document.createElement('div');
-    brush.className = 'brush';
-    brush.addEventListener('animationend', () => brush.remove());
-    bar.root.querySelector('.bar').appendChild(brush);
-    const info = bar.$('.info');
-    info.textContent = picked > 0 ? `${picked}件を拾いました` : `${shown}件を見送りました`;
-    info.classList.remove('done'); void info.offsetWidth; info.classList.add('done');
+    doneText = picked > 0 ? `${picked}件を保存に回しました` : `${shown}件を確認済みにしました`;
     doneUntil = Date.now() + 2200;
-    setTimeout(() => { info.classList.remove('done'); updateBar(); }, 2300);
+    setTimeout(updateBar, 2300);
   }
 
   function updateBar() {
     if (!document.documentElement) return;
-    if (!bar) buildBar();
     const shown = shownIds();
     const n = selected.size, m = shown.length;
-    const { $ } = bar;
     const pageState = pageId ? stateText(state[pageId]) : null;
-    $('.item').hidden = !pageId;
-    $('.bulk').hidden = !pageUser && !pageUserLink;
-    $('.bulk').textContent = pageUser ? 'このユーザーを全部保存'
-      : pageUserLink ? `「${(pageUserLink.name || 'このユーザー').slice(0, 20)}」を全部保存` : '';
-    $('.item').textContent = pageState && pageState !== '確認済み' ? `この作品：${pageState}` : `この作品を${DL_LABEL}`;
-    $('.confirm').hidden = m === 0;
-    $('.confirm').textContent = n > 0 ? `${n}件を拾って、表示${m}件を確認済みに` : `表示${m}件を見送る（確認済みに）`;
-    $('.confirm').classList.toggle('hot', n > 0);
-    $('.clear').hidden = n === 0;
-    $('.dim').hidden = m === 0;
-    $('.dim').textContent = dim ? '確認済みを薄く：オン' : '確認済みを薄く：オフ';
     const reviewed = shown.filter((id) => state[id] && (state[id].r || state[id].s)).length;
-    if (Date.now() >= doneUntil) $('.info').textContent = m ? `未確認 ${m - reviewed} / ${m}` : 'MediaPick';
-    bar.host.style.display = !pageId && !pageUser && m === 0 ? 'none' : '';
+    const bar = {
+      type: 'bar',
+      visible: !!(pageId || pageUser || pageUserLink || m > 0),
+      info: Date.now() < doneUntil ? doneText : m ? `未確認 ${m - reviewed} / ${m}` : '',
+      done: Date.now() < doneUntil,
+      item: pageId ? (pageState && pageState !== '確認済み' ? `この作品：${pageState}` : `この作品を${DL_LABEL}`) : '',
+      bulk: pageUser ? 'このユーザーを全部保存' : pageUserLink ? `「${(pageUserLink.name || 'このユーザー').slice(0, 20)}」を全部保存` : '',
+      confirm: m === 0 ? '' : n > 0 ? `${n}件を保存して、表示${m}件を確認済みに` : `表示${m}件を確認済みにする`,
+      selected: n,
+      shown: m,
+      dim,
+    };
+    const json = JSON.stringify(bar);
+    if (json === lastBar) return;
+    lastBar = json;
+    send(bar);
   }
 
   // ───── ホストからの状態通知 ─────
   try {
     window.chrome.webview.addEventListener('message', (e) => {
       const msg = typeof e.data === 'string' ? JSON.parse(e.data) : e.data;
+      if (msg && msg.type === 'bar-action') { barActions[msg.action]?.(); return; }
+      if (msg && msg.type === 'bar-refresh') { lastBar = ''; updateBar(); return; }
       if (msg && msg.type === 'state') {
         for (const [id, st] of Object.entries(msg.items || {})) { state[id] = st; render(id); }
         updateBar();

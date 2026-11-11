@@ -124,6 +124,8 @@ public sealed partial class ShellViewModel
                 SelectedNav = nav; // 項目の切り替えと同じ（ビューの設定・拡張子・ホームの読み込み）
             _tagJumpKey = null;
             _openMedia = tab.OpenMedia;
+            if (_openMedia is not null)
+                ApplyOpenMediaView();
             _openGroup = tab.OpenGroup;
             ResetShown();
             ApplyFilter();

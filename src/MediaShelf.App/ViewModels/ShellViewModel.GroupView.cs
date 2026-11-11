@@ -32,7 +32,7 @@ public sealed partial class ShellViewModel
         if (!_applyingView)
             _tagJumpKey = null; // v0.69.1: グループの見せ方を選び直したら、その通りに分ける
         _toggledGroups.Clear();
-        var leftMedia = LeaveGroups();
+        var leftMedia = LeaveGroupsForViewChange();
         if (_applyingView)
             return; // 項目の切り替え中（このあと一覧を作り直す）
         ResetShown();
@@ -162,6 +162,7 @@ public sealed partial class ShellViewModel
         {
             // v0.69.0: 「すべて」のメディアのカードから出る
             _openMedia = null;
+            ApplyOpenMediaView();
             ResetShown();
             SelectedItem = null;
             ApplyFilter();
@@ -309,12 +310,41 @@ public sealed partial class ShellViewModel
     {
         _openMedia = mediaId;
         _openGroup = null;
+        ApplyOpenMediaView();
         ResetShown();
         SelectedItem = null;
         ApplyFilter();
     }
 
+    /// <summary>
+    /// 表示を覚える先の項目: メディア別でメディアのカードに入っているときはそのメディア、ほかは左の一覧の項目。
+    /// 2026-11-12 ユーザー指摘「音声メディアのまとめかたは…フォルダごとにグループ化…この指示出来てませんよ」: メディア別のカードから入ったときも、
+    /// そのメディアの表示（作者などのフォルダーごとにまとめる）を使う（前は共通の表示のままだった）。
+    /// </summary>
+    private NavItem? ViewNav => _openMedia is { } id && ShownMediaNavs.FirstOrDefault(n => n.Media!.Id == id) is { } media ? media : SelectedNav;
+
+    /// <summary>メディアのカードに入った・出たときに、そのメディアの表示（出たらメディア別の表示）にする。</summary>
+    private void ApplyOpenMediaView()
+    {
+        // グループの見せ方を変えると LeaveGroups でカードから出てしまうので、入っているメディアとグループを戻す
+        var (media, group) = (_openMedia, _openGroup);
+        ApplyViewFor(ViewNav);
+        (_openMedia, _openGroup) = (media, group);
+    }
+
     /// <summary>グループ・メディアのカードから出たことにする（項目・グループの切り替え）。メディアから出たら絞り込みが変わる。</summary>
+    /// <summary>
+    /// 表示（グループ・見せ方）を変えたとき: グループからは出るが、メディア別で入っているメディアのカードからは出ない
+    /// （2026-11-12。表示はそのメディアに覚えるので、中で選び直せる）。一覧を作り直すときは true。
+    /// </summary>
+    private bool LeaveGroupsForViewChange()
+    {
+        if (_openMedia is null || _viewMediaId is null)
+            return LeaveGroups();
+        _openGroup = null;
+        return true;
+    }
+
     private bool LeaveGroups()
     {
         var hadMedia = _openMedia is not null;

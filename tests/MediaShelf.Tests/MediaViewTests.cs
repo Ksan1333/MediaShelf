@@ -201,6 +201,46 @@ public sealed class MediaViewTests : IDisposable
         return Task.CompletedTask;
     });
 
+    /// <summary>
+    /// 2026-11-12 ユーザー指摘「音声メディアのまとめかたは…フォルダごとにグループ化してほしい…この指示出来てませんよ」:
+    /// メディア別のカードから入ったときも、そのメディアの表示（作者などのフォルダーごと）を使い、中で変えた表示はそのメディアに覚える。
+    /// </summary>
+    [Fact]
+    public void EnteringAMediaCard_UsesThatMediasView() => UiThread.Run(async () =>
+    {
+        foreach (var relative in new[] { @"40_audio\作者^架空A\架空の朗読.mp3", @"40_audio\作者^架空B\架空の歌.mp3" })
+        {
+            var path = _temp.Combine("E", "Library", relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllBytes(path, [1, 2, 3]);
+        }
+        Library();
+        var first = Shell();
+        first.Reload();
+        var audioId = first.MediaRows.Single(r => r.Name == "音声").Media.Id;
+        var store = new ViewSettingsStore(SettingsPath);
+        store.Save(store.Load() with { ViewDefaultsVersion = 2, MediaViews = [] }); // 前の版の設定（作者などのフォルダーごとにそろえる）
+        var shell = Shell();
+        shell.Reload();
+        shell.SelectedNav = Nav(shell, ShellViewModel.MediaHubLabel);
+        var common = (shell.GroupBy, shell.GroupDisplay);
+        var audio = shell.Items.OfType<GroupCard>().Single(c => c.Label == "音声");
+
+        await shell.OpenItemCommand.ExecuteAsync(audio);
+
+        Assert.Equal((GroupBy.TopFolder, GroupDisplay.Folders), (shell.GroupBy, shell.GroupDisplay));
+        var labels = shell.Items.OfType<GroupCard>().Select(c => c.Label).ToList();
+        Assert.Contains("作者^架空A", labels);
+        Assert.Contains("作者^架空B", labels);
+
+        shell.SetGroupByCommand.Execute(GroupBy.Kind); // 中で変えたらこのメディアに覚える（カードからは出ない）
+        Assert.Equal(GroupBy.Kind, shell.GroupBy);
+        shell.CloseGroupCommand.Execute(null); // 戻る
+        Assert.Equal(common, (shell.GroupBy, shell.GroupDisplay)); // メディア別そのものの表示は変わらない
+        shell.SelectedNav = Nav(shell, "音声");
+        Assert.Equal(GroupBy.Kind, shell.GroupBy);
+    });
+
     [Fact]
     public void Dialog_HasNoViewTab()
     {
