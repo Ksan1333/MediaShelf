@@ -253,7 +253,7 @@ public partial class ShellView : UserControl
             (ModifierKeys.Shift, Key.Delete) when !isRepeat && shell.AllowPermanentDelete => (shell.WorkActionCommand, "permanent"),
             (ModifierKeys.None, Key.F2) when !isRepeat && (shell.IsActionSingle || shell.IsLooseSingle) => (shell.WorkActionCommand, "rename"),
             (ModifierKeys.None, Key.T) when !isRepeat => (shell.WorkActionCommand, "tags"),
-            // ライブラリの外のファイル（v1.13.2）: エクスプローラーと同じ Alt+Enter プロパティ・Ctrl+Shift+C パスのコピー
+            // ライブラリの外のファイル（v1.14.0）: エクスプローラーと同じ Alt+Enter プロパティ・Ctrl+Shift+C パスのコピー
             (ModifierKeys.Alt, Key.Enter) when !isRepeat && shell.IsLooseSingle => (shell.WorkActionCommand, "properties"),
             (ModifierKeys.Control | ModifierKeys.Shift, Key.C) when !isRepeat && shell.IsLooseAction => (shell.WorkActionCommand, "copy-path"),
             _ => null,
@@ -475,7 +475,7 @@ public partial class ShellView : UserControl
     {
         if (DataContext is not ShellViewModel shell || !(shell.HasActionWork || shell.IsLooseAction))
             return;
-        // ライブラリの外のファイル（エクスプローラーから開いたもの）は、ファイルの操作だけのメニュー（v1.13.2）
+        // ライブラリの外のファイル（エクスプローラーから開いたもの）は、ファイルの操作だけのメニュー（v1.14.0）
         var menu = (ContextMenu)FindResource(shell.HasActionWork ? "ViewedWorkMenu" : "LooseWorkMenu");
         menu.DataContext = shell;
         menu.PlacementTarget = target;

@@ -59,7 +59,7 @@ public static class OpenFileChannel
     /// <summary>ほかの MediaShelf から渡されるパスを待ち受ける（アプリが終わるまで）。受け取ったら onPath を呼ぶ（呼ぶスレッドは決まっていない）。</summary>
     public static void Listen(Action<string> onPath, CancellationToken cancel, string? pipeName = null)
     {
-        // 2 本で待ち受け、1 本が受け取っている間も（作り直している間も）パイプがなくならないようにする（v1.13.2。送る側はパイプがなければすぐ諦める）
+        // 2 本で待ち受け、1 本が受け取っている間も（作り直している間も）パイプがなくならないようにする（v1.14.0。送る側はパイプがなければすぐ諦める）
         for (var i = 0; i < ListenerCount; i++)
             ListenOne(onPath, cancel, pipeName);
     }

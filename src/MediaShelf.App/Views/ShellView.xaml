@@ -322,7 +322,7 @@
                 <MenuItem Header="ライブラリから解除（ファイルは残す）" Command="{Binding WorkActionCommand}" CommandParameter="exclude" />
             </ContextMenu>
 
-            <!-- ライブラリの外のファイル（エクスプローラーから開いたもの）の右クリック（v1.13.2。2026-11-11 ユーザー希望
+            <!-- ライブラリの外のファイル（エクスプローラーから開いたもの）の右クリック（v1.14.0。2026-11-11 ユーザー希望
                  「エクスプローラーから直接開いた時でも右クリックでエクスプローラーと同じ操作はできるようにしたい」）。
                  DB にない作品なので、ファイルそのものの操作だけを出す。DataContext は ShellViewModel -->
             <ContextMenu x:Key="LooseWorkMenu" x:Shared="False" Style="{StaticResource DarkContextMenu}">

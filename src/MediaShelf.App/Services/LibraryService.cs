@@ -1194,7 +1194,7 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
     }
 
     /// <summary>
-    /// ライブラリの外のファイル・フォルダー（エクスプローラーから開いたもの。v1.13.2）をごみ箱へ移す。失敗したら理由を返す。
+    /// ライブラリの外のファイル・フォルダー（エクスプローラーから開いたもの。v1.14.0）をごみ箱へ移す。失敗したら理由を返す。
     /// ごみ箱が使えないドライブでは消さない。
     /// </summary>
     public string? RecycleLoose(string full)
@@ -1211,7 +1211,7 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
         return error;
     }
 
-    /// <summary>ライブラリの外のファイル・フォルダーを完全に削除する（ごみ箱に入れない。v1.13.2）。失敗したら理由を返す。</summary>
+    /// <summary>ライブラリの外のファイル・フォルダーを完全に削除する（ごみ箱に入れない。v1.14.0）。失敗したら理由を返す。</summary>
     public static string? DeleteLoosePermanently(string full)
     {
         try
@@ -1230,7 +1230,7 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
         }
     }
 
-    /// <summary>ライブラリの外のファイル・フォルダーの名前を変える（v1.13.2）。newName はフォルダーなら名前、ファイルなら拡張子を除いた名前。</summary>
+    /// <summary>ライブラリの外のファイル・フォルダーの名前を変える（v1.14.0）。newName はフォルダーなら名前、ファイルなら拡張子を除いた名前。</summary>
     public static (string? Error, string? NewPath) PlanLooseRename(string full, string newName)
     {
         var isFolder = Directory.Exists(full);

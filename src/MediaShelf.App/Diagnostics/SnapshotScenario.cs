@@ -395,7 +395,7 @@ public static class SnapshotScenario
             }
             if (options.Dialog == "loose-menu")
             {
-                // ライブラリの外のファイルの右クリック（v1.13.2）の項目だけを描く（tile-color-menu と同じく、メニューから項目を外して縦に並べる）
+                // ライブラリの外のファイルの右クリック（v1.14.0）の項目だけを描く（tile-color-menu と同じく、メニューから項目を外して縦に並べる）
                 var view = new ShellView { DataContext = shell };
                 var looseMenu = (System.Windows.Controls.ContextMenu)view.FindResource("LooseWorkMenu");
                 looseMenu.DataContext = shell;
