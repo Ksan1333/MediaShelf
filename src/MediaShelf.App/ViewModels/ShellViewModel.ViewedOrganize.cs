@@ -77,6 +77,7 @@ public sealed partial class ShellViewModel
         OnPropertyChanged(nameof(ActionTargetText));
         OnPropertyChanged(nameof(ActionFavoriteText));
         OnPropertyChanged(nameof(CanShowActionAiPrompt));
+        NotifyLooseTargets();
     }
 
     /// <summary>Ctrl+クリック・チェック: 見ている作品を変えずに、選択に足す・外す。</summary>

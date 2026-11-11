@@ -393,6 +393,32 @@ public static class SnapshotScenario
                 SnapshotRenderer.RenderToPng(host, options.Width, options.Height, options.Scale, options.OutputPath);
                 return;
             }
+            if (options.Dialog == "loose-menu")
+            {
+                // ライブラリの外のファイルの右クリック（v1.13.2）の項目だけを描く（tile-color-menu と同じく、メニューから項目を外して縦に並べる）
+                var view = new ShellView { DataContext = shell };
+                var looseMenu = (System.Windows.Controls.ContextMenu)view.FindResource("LooseWorkMenu");
+                looseMenu.DataContext = shell;
+                var entries = looseMenu.Items.Cast<object>().ToList();
+                looseMenu.Items.Clear();
+                var panel = new System.Windows.Controls.StackPanel { Width = 300, HorizontalAlignment = System.Windows.HorizontalAlignment.Left, DataContext = shell };
+                foreach (var entry in entries.OfType<System.Windows.Controls.Control>())
+                    panel.Children.Add(entry);
+                var frame = new System.Windows.Controls.Border
+                {
+                    Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x1C, 0x1C, 0x1E)),
+                    Padding = new System.Windows.Thickness(4),
+                    Child = panel,
+                };
+                frame.Resources.MergedDictionaries.Add(view.Resources);
+                // 文字の色・書体はメニューの枠（DarkContextMenu）と同じにする
+                frame.Background = (System.Windows.Media.Brush)view.FindResource("Surface2Brush");
+                System.Windows.Documents.TextElement.SetForeground(frame, (System.Windows.Media.Brush)view.FindResource("TextBrush"));
+                System.Windows.Documents.TextElement.SetFontFamily(frame, (System.Windows.Media.FontFamily)view.FindResource("UiFont"));
+                System.Windows.Documents.TextElement.SetFontSize(frame, 13);
+                SnapshotRenderer.RenderToPng(frame, options.Width, options.Height, options.Scale, options.OutputPath);
+                return;
+            }
             SnapshotRenderer.RenderToPng(new ShellView { DataContext = shell }, options.Width, options.Height, options.Scale, options.OutputPath);
             // 映像の部分は画面画像に写らない（mpv が別のウィンドウに描く）ので、mpv が書き出したコマを隣に保存する（§7.3）
             if (shell.Player is { IsVideo: true } video)

@@ -20,17 +20,18 @@ public sealed class OpenFileTests : IDisposable
 
     public void Dispose() => _temp.Dispose();
 
-    private (LibraryService Library, ShellViewModel Shell, string Root) DemoShell(bool reload = true)
+    private (LibraryService Library, ShellViewModel Shell, string Root) DemoShell(bool reload = true, IDialogService? dialogs = null, IRecycleBin? recycleBin = null,
+        IFileOpener? opener = null)
     {
         var volumes = new FakeVolumeCatalog();
         volumes.Set("vol-e", _temp.Combine("E"));
         var database = new CatalogDatabase(_temp.Combine("data", "library.db"));
         database.Migrate();
-        var library = new LibraryService(new CatalogStore(database), volumes, new DirectoryWalker(new ZipInspector()));
+        var library = new LibraryService(new CatalogStore(database), volumes, new DirectoryWalker(new ZipInspector()), recycleBin);
         var root = DemoLibrary.Create(_temp.Combine("E"));
         library.AddRoot(root);
         library.ScanRoot(library.GetRoots().Single());
-        var shell = TestShell.Flat(new ShellViewModel(library, new NullOpener(), new NullDialogs(), settings: new ViewSettingsStore(_temp.Combine("data", "settings.json"))));
+        var shell = TestShell.Flat(new ShellViewModel(library, opener ?? new NullOpener(), dialogs ?? new NullDialogs(), settings: new ViewSettingsStore(_temp.Combine("data", "settings.json"))));
         if (reload)
             shell.Reload();
         return (library, shell, root);
@@ -400,6 +401,186 @@ public sealed class OpenFileTests : IDisposable
         Assert.Equal([@"E:日本語 フォルダー動画.mp4", @"F:.png"], received);
 
         cancel.Cancel();
+    }
+
+    /// <summary>ライブラリの外の画像を 3 枚（あ・い・う）置いて、真ん中の「い」を開く（ビュワーだけのモード）。</summary>
+    private async Task<(ShellViewModel Shell, string Folder, string Ext, Func<int> Started)> OpenLooseImages(IDialogService dialogs, IRecycleBin? recycleBin = null,
+        IFileOpener? opener = null)
+    {
+        var (library, shell, root) = DemoShell(reload: false, dialogs, recycleBin, opener);
+        var image = library.ListWorks().First(w => w.Unit == WorkUnit.File && FileClassifier.Classify(w.SourcePath) == FileCategory.Image);
+        var ext = Path.GetExtension(image.SourcePath);
+        var folder = _temp.Combine("外", "写真");
+        Directory.CreateDirectory(folder);
+        foreach (var name in new[] { "あ", "い", "う" })
+            File.Copy(Path.Combine(root, image.SourcePath), Path.Combine(folder, name + ext));
+        var started = 0;
+        shell.EnterViewerOnly(() =>
+        {
+            started++;
+            return Task.CompletedTask;
+        });
+        await shell.OpenFileAsync(Path.Combine(folder, "い" + ext));
+        return (shell, folder, ext, () => started);
+    }
+
+    [Fact]
+    public async Task LooseFile_RightClick_HasTheFileActions()
+    {
+        // 2026-11-11 ユーザー希望「エクスプローラーから直接開いた時でも右クリックでエクスプローラーと同じ操作はできるようにしたい」
+        var opener = new RecordingOpener();
+        var (shell, folder, ext, _) = await OpenLooseImages(new ScriptedDialogs(), opener: opener);
+
+        Assert.False(shell.HasActionWork);
+        Assert.True(shell.IsLooseAction);
+        Assert.True(shell.IsLooseSingle);
+        Assert.Equal("い" + ext, shell.LooseTargetText);
+
+        await shell.WorkActionCommand.ExecuteAsync("reveal");
+        await shell.WorkActionCommand.ExecuteAsync("properties");
+        await shell.WorkActionCommand.ExecuteAsync("open-with");
+        var path = Path.Combine(folder, "い" + ext);
+        Assert.Equal([$"reveal:{path}", $"properties:{path}", $"open-with:{path}"], opener.Calls);
+
+        // 左の一覧で 2 枚選ぶと、相手はその 2 枚（1 件だけの操作は出さない）
+        shell.TogglePickCommand.Execute(shell.ViewerItems[0]);
+        shell.TogglePickCommand.Execute(shell.ViewerItems[2]);
+        Assert.Equal(2, shell.LooseTargets.Count);
+        Assert.False(shell.IsLooseSingle);
+        Assert.Equal("2 個の項目を選択中", shell.LooseTargetText);
+    }
+
+    [Fact]
+    public async Task LooseFile_Delete_RecyclesIt_AndShowsTheNextImage()
+    {
+        var recycle = new FakeRecycleBin();
+        var dialogs = new ScriptedDialogs { ConfirmAnswer = true };
+        var (shell, folder, ext, started) = await OpenLooseImages(dialogs, recycle);
+
+        await shell.WorkActionCommand.ExecuteAsync("delete");
+
+        Assert.Equal([Path.Combine(folder, "い" + ext)], recycle.Recycled);
+        Assert.False(File.Exists(Path.Combine(folder, "い" + ext)));
+        Assert.Equal("ごみ箱へ移す", dialogs.LastConfirm);
+        var viewer = Assert.IsType<ViewerViewModel>(shell.Viewer);
+        Assert.Equal(2, viewer.PageCount);
+        Assert.Equal("う", shell.ViewerCurrent?.Title); // 次の画像へ
+        Assert.Equal(["あ", "う"], shell.ViewerItems.Select(r => r.Title));
+        Assert.True(shell.IsViewerOnly);
+        Assert.Equal(0, started());
+
+        // 残りの 2 枚を選んでまとめて消すと、見るものがなくなるので閉じて、ふつうの MediaShelf として動き始める
+        shell.PickAllCommand.Execute(null);
+        await shell.WorkActionCommand.ExecuteAsync("delete");
+        Assert.Equal(3, recycle.Recycled.Count);
+        Assert.Null(shell.Viewer);
+        Assert.False(shell.IsViewerOnly);
+        Assert.Equal(1, started());
+    }
+
+    [Fact]
+    public async Task LooseFile_Delete_Cancelled_KeepsIt()
+    {
+        var recycle = new FakeRecycleBin();
+        var (shell, folder, ext, _) = await OpenLooseImages(new ScriptedDialogs { ConfirmAnswer = false }, recycle);
+
+        await shell.WorkActionCommand.ExecuteAsync("delete");
+
+        Assert.Empty(recycle.Recycled);
+        Assert.True(File.Exists(Path.Combine(folder, "い" + ext)));
+        Assert.Equal("い", shell.ViewerCurrent?.Title);
+    }
+
+    [Fact]
+    public async Task LooseFile_Rename_KeepsTheExtension_AndKeepsShowingIt()
+    {
+        var dialogs = new ScriptedDialogs { RenameAnswer = "高い山" };
+        var (shell, folder, ext, _) = await OpenLooseImages(dialogs);
+
+        await shell.WorkActionCommand.ExecuteAsync("rename");
+
+        Assert.Equal("い", dialogs.RenameCurrent);
+        Assert.Equal(ext, dialogs.RenameExtension);
+        Assert.False(File.Exists(Path.Combine(folder, "い" + ext)));
+        Assert.True(File.Exists(Path.Combine(folder, "高い山" + ext)));
+        var viewer = Assert.IsType<ViewerViewModel>(shell.Viewer);
+        Assert.Equal(3, viewer.PageCount);
+        Assert.Equal(1, viewer.CurrentPage);
+        Assert.Equal("高い山", shell.ViewerCurrent?.Title);
+        Assert.Equal(Path.Combine(folder, "高い山" + ext), shell.ViewerCurrent?.Work.SourcePath);
+        Assert.False(shell.IsViewedHolding);
+        Assert.True(shell.IsViewerOnly);
+
+        // ダイアログの検証: 同じ名前のファイル・使えない文字は止める（変える前の名前で調べる）
+        Assert.Equal("同じ名前のファイルがあります", dialogs.Preview!("あ").Error);
+        Assert.NotNull(dialogs.Preview!("a/b").Error);
+        Assert.Null(dialogs.Preview!("別の名前").Error);
+    }
+
+    [Fact]
+    public void PlanLooseRename_ChecksTheName()
+    {
+        var folder = _temp.Combine("外", "名前");
+        Directory.CreateDirectory(folder);
+        var a = Path.Combine(folder, "a.png");
+        File.WriteAllText(a, "");
+        File.WriteAllText(Path.Combine(folder, "b.png"), "");
+
+        Assert.Equal(Path.Combine(folder, "c.png"), LibraryService.PlanLooseRename(a, "c").NewPath);
+        Assert.Equal(Path.Combine(folder, "A.png"), LibraryService.PlanLooseRename(a, "A").NewPath); // 大文字・小文字だけの変更はできる
+        Assert.Equal("", LibraryService.PlanLooseRename(a, "a").Error); // 変わらない
+        Assert.NotNull(LibraryService.PlanLooseRename(a, "b").Error);
+        Assert.NotNull(LibraryService.PlanLooseRename(a, " ").Error);
+        Assert.NotNull(LibraryService.PlanLooseRename(a, "x:y").Error);
+        Assert.NotNull(LibraryService.PlanLooseRename(a, "x.").Error);
+    }
+
+    private sealed class RecordingOpener : IFileOpener
+    {
+        public List<string> Calls { get; } = [];
+
+        public OpenResult Open(string fullPath) => OpenResult.Opened;
+
+        public OpenResult Reveal(string fullPath) => Record("reveal", fullPath);
+
+        public OpenResult OpenWith(string fullPath) => Record("open-with", fullPath);
+
+        public OpenResult ShowProperties(string fullPath) => Record("properties", fullPath);
+
+        private OpenResult Record(string what, string path)
+        {
+            Calls.Add($"{what}:{path}");
+            return OpenResult.Opened;
+        }
+    }
+
+    private sealed class ScriptedDialogs : IDialogService
+    {
+        public bool ConfirmAnswer { get; init; }
+
+        public string? RenameAnswer { get; init; }
+
+        public string? LastConfirm { get; private set; }
+
+        public string? RenameCurrent { get; private set; }
+
+        public string? RenameExtension { get; private set; }
+
+        public Func<string, RenamePreview>? Preview { get; private set; }
+
+        public string? PickFolder(string title) => null;
+
+        public string? PromptRename(string heading, string currentName, string? extension, Func<string, RenamePreview> preview)
+        {
+            (RenameCurrent, RenameExtension, Preview) = (currentName, extension, preview);
+            return RenameAnswer;
+        }
+
+        public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText)
+        {
+            LastConfirm = heading;
+            return ConfirmAnswer;
+        }
     }
 
     private sealed class NullOpener : IFileOpener

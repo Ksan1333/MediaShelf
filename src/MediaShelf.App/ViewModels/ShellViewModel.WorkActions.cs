@@ -42,6 +42,11 @@ public sealed partial class ShellViewModel
     private async Task WorkActionAsync(string? action)
     {
         var targets = ActionTargets;
+        if (action is not null && targets.Count == 0 && LooseTargets is { Count: > 0 } loose)
+        {
+            await LooseActionAsync(action, loose); // ライブラリの外のファイル（v1.13.2）
+            return;
+        }
         if (action is null || targets.Count == 0)
             return;
         var single = targets.Count == 1 ? targets[0] : null;

@@ -52,6 +52,35 @@ public sealed class ShellFileOpener(Func<ProcessStartInfo, Process?>? start = nu
         return Start(info);
     }
 
+    public OpenResult OpenWith(string fullPath)
+    {
+        if (!File.Exists(fullPath))
+            return OpenResult.NotFound;
+        // OpenAs_RunDLL は残りの引数全体をパスとして読む（引用符は付けない）
+        return Start(new ProcessStartInfo("rundll32.exe", "shell32.dll,OpenAs_RunDLL " + fullPath) { UseShellExecute = false });
+    }
+
+    /// <remarks>プロパティの画面はこのプロセスの中に出る（UI のスレッドから呼ぶ）。</remarks>
+    public OpenResult ShowProperties(string fullPath)
+    {
+        if (!File.Exists(fullPath) && !Directory.Exists(fullPath))
+            return OpenResult.NotFound;
+        try
+        {
+            return SHObjectProperties(IntPtr.Zero, SHOP_FILEPATH, fullPath, null) ? OpenResult.Opened : OpenResult.Failed;
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
+        {
+            return OpenResult.Failed;
+        }
+    }
+
+    private const uint SHOP_FILEPATH = 0x2;
+
+    [System.Runtime.InteropServices.DllImport("shell32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static extern bool SHObjectProperties(IntPtr hwnd, uint shopObjectType, string pszObjectName, string? pszPropertyPage);
+
     private OpenResult Start(ProcessStartInfo info)
     {
         try

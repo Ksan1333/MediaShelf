@@ -1193,6 +1193,79 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
         }
     }
 
+    /// <summary>
+    /// ライブラリの外のファイル・フォルダー（エクスプローラーから開いたもの。v1.13.2）をごみ箱へ移す。失敗したら理由を返す。
+    /// ごみ箱が使えないドライブでは消さない。
+    /// </summary>
+    public string? RecycleLoose(string full)
+    {
+        if (!File.Exists(full) && !Directory.Exists(full))
+            return "見つかりません";
+        if (recycleBin is null)
+            return "ごみ箱が使えません";
+        if (recycleBin.CheckAvailable(full) is { } unavailable)
+            return unavailable;
+        var error = recycleBin.MoveToRecycleBin([full]);
+        if (error is null && (File.Exists(full) || Directory.Exists(full)))
+            error = "ごみ箱へ移せませんでした";
+        return error;
+    }
+
+    /// <summary>ライブラリの外のファイル・フォルダーを完全に削除する（ごみ箱に入れない。v1.13.2）。失敗したら理由を返す。</summary>
+    public static string? DeleteLoosePermanently(string full)
+    {
+        try
+        {
+            if (Directory.Exists(full))
+                Directory.Delete(full, recursive: true);
+            else if (File.Exists(full))
+                File.Delete(full);
+            else
+                return "見つかりません";
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return ex.Message;
+        }
+    }
+
+    /// <summary>ライブラリの外のファイル・フォルダーの名前を変える（v1.13.2）。newName はフォルダーなら名前、ファイルなら拡張子を除いた名前。</summary>
+    public static (string? Error, string? NewPath) PlanLooseRename(string full, string newName)
+    {
+        var isFolder = Directory.Exists(full);
+        var name = newName.Trim();
+        if (name.Length == 0)
+            return ("名前を入力してください", null);
+        if (name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            return ("名前に使えない文字があります（\\ / : * ? \" < > |）", null);
+        if (name.EndsWith(".", StringComparison.Ordinal))
+            return ("名前の最後に「.」は使えません", null);
+        var target = Path.Combine(Path.GetDirectoryName(full) ?? "", isFolder ? name : name + Path.GetExtension(full));
+        if (string.Equals(target, full, StringComparison.Ordinal))
+            return ("", null);
+        if (!string.Equals(target, full, StringComparison.OrdinalIgnoreCase) && (File.Exists(target) || Directory.Exists(target)))
+            return ($"同じ名前の{(Directory.Exists(target) ? "フォルダー" : "ファイル")}があります", null);
+        return (null, target);
+    }
+
+    /// <summary>PlanLooseRename で決めた名前に変える。失敗したら理由を返す。</summary>
+    public static string? RenameLoose(string full, string target)
+    {
+        try
+        {
+            if (Directory.Exists(full))
+                Directory.Move(full, target);
+            else
+                File.Move(full, target);
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return ex.Message;
+        }
+    }
+
     /// <summary>バックアップ先のファイル・フォルダーをごみ箱へ移す（ジャーナルの操作 backup-recycle）。失敗したら理由を返す。</summary>
     private string? RecycleInBackup(string full)
     {

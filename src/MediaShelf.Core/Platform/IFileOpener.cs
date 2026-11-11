@@ -19,4 +19,10 @@ public interface IFileOpener
 
     /// <summary>エクスプローラーでごみ箱を開く（§5.13「ごみ箱を開く」。完全削除はユーザーがそこで行う）。</summary>
     OpenResult OpenRecycleBin() => OpenResult.Failed;
+
+    /// <summary>「プログラムから開く」の画面を出す（v1.13.2。エクスプローラーから開いたファイルの右クリック）。</summary>
+    OpenResult OpenWith(string fullPath) => OpenResult.Failed;
+
+    /// <summary>エクスプローラーと同じプロパティの画面を出す（v1.13.2）。</summary>
+    OpenResult ShowProperties(string fullPath) => OpenResult.Failed;
 }

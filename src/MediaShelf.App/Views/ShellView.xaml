@@ -322,6 +322,55 @@
                 <MenuItem Header="ライブラリから解除（ファイルは残す）" Command="{Binding WorkActionCommand}" CommandParameter="exclude" />
             </ContextMenu>
 
+            <!-- ライブラリの外のファイル（エクスプローラーから開いたもの）の右クリック（v1.13.2。2026-11-11 ユーザー希望
+                 「エクスプローラーから直接開いた時でも右クリックでエクスプローラーと同じ操作はできるようにしたい」）。
+                 DB にない作品なので、ファイルそのものの操作だけを出す。DataContext は ShellViewModel -->
+            <ContextMenu x:Key="LooseWorkMenu" x:Shared="False" Style="{StaticResource DarkContextMenu}">
+                <MenuItem Header="{Binding LooseTargetText}" IsEnabled="False" />
+                <Separator />
+                <MenuItem Header="プログラムから開く…" Command="{Binding WorkActionCommand}" CommandParameter="open-with"
+                          Visibility="{Binding IsLooseSingle, Converter={StaticResource BoolToVisibility}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7AC;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="ファイルの場所を開く" Command="{Binding WorkActionCommand}" CommandParameter="reveal"
+                          Visibility="{Binding IsLooseSingle, Converter={StaticResource BoolToVisibility}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE838;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <Separator />
+                <MenuItem Header="パスのコピー" Command="{Binding WorkActionCommand}" CommandParameter="copy-path">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8C8;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="名前のコピー" Command="{Binding WorkActionCommand}" CommandParameter="copy-name"
+                          Visibility="{Binding IsLooseSingle, Converter={StaticResource BoolToVisibility}}" />
+                <Separator />
+                <MenuItem Header="名前の変更…" InputGestureText="F2" Command="{Binding WorkActionCommand}" CommandParameter="rename"
+                          Visibility="{Binding IsLooseSingle, Converter={StaticResource BoolToVisibility}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8AC;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="ごみ箱へ…" InputGestureText="Delete" Command="{Binding WorkActionCommand}" CommandParameter="delete">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Foreground="{StaticResource DangerBrush}" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="完全に削除…" InputGestureText="Shift+Delete" Command="{Binding WorkActionCommand}" CommandParameter="permanent"
+                          Visibility="{Binding AllowPermanentDelete, Converter={StaticResource BoolToVisibility}}" />
+                <Separator />
+                <MenuItem Header="プロパティ" InputGestureText="Alt+Enter" Command="{Binding WorkActionCommand}" CommandParameter="properties"
+                          Visibility="{Binding IsLooseSingle, Converter={StaticResource BoolToVisibility}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE946;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+            </ContextMenu>
+
             <!-- 画面のタブの右クリック（v0.71.0）。DataContext はタブ、PlacementTarget.Tag は ShellViewModel -->
             <ContextMenu x:Key="ScreenTabMenu" x:Shared="False" Style="{StaticResource DarkContextMenu}">
                 <MenuItem Header="新しいタブ" InputGestureText="Ctrl+T"
