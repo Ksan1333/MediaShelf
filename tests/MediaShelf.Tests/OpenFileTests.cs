@@ -107,7 +107,6 @@ public sealed class OpenFileTests : IDisposable
         File.Copy(Path.Combine(root, image.SourcePath), outside);
         shell.ShowHome();
         await shell.ReloadAsync();
-        shell.ShowGuideOnFirstRun();
         await shell.OpenFileAsync(outside);
         Assert.True(shell.IsViewerFull, shell.StatusText);
         await shell.ResumePendingRescansAsync();

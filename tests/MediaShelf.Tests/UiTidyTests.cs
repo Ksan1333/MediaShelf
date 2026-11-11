@@ -95,22 +95,6 @@ public sealed class UiTidyTests : IDisposable
         return Task.CompletedTask;
     });
 
-    /// <summary>1・3: ホームのガイドの札に初期設定の文が残っていない。ガイドの種類の呼び方がアプリと同じ。</summary>
-    [Fact]
-    public void Guide_UsesTheAppNames()
-    {
-        // 3: ガイドの種類の呼び方はアプリと同じ「ドキュメント」（2026-11-03 の決定 D2）。フォルダー名の 30_manga は別
-        var text = string.Join("\n", GuideDocument.Load(null).SelectMany(c => c.Blocks)
-            .SelectMany(b => b.Rows.SelectMany(r => r.Cells.Select(x => x.Text).Append(r.Text)).Append(b.Text)));
-        Assert.DoesNotContain("マンガの歯車", text);
-        Assert.DoesNotContain("・マンガ・", text);
-        Assert.Contains("ドキュメント", text);
-        // 1: 初期設定の手伝いはない（ホームのガイドの札の文も）
-        var xaml = File.ReadAllText(Path.Combine(RepoRoot(), "src", "MediaShelf.App", "Views", "ShellView.xaml"));
-        Assert.DoesNotContain("使い方・初期設定", xaml);
-        Assert.DoesNotContain("整理の考え方・初期設定", xaml);
-    }
-
     private static string RepoRoot()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);

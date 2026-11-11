@@ -160,7 +160,7 @@ public sealed class HomeTests : IDisposable
         Assert.Equal("すべて", shown.First(n => n.Section == "ライブラリ").Label);
         // 2026-11-10 ユーザー指定「バックアップ・重複はサイドバーに出そう。サイドバーがごちゃついてるので直して」: 見出し「ツール」、ガイドと設定は下の段
         Assert.Equal(["作者", "タグ", "バックアップ", "重複"], shown.Where(n => n.Section == "ツール").Select(n => n.Label)); // 2026-11-10 ユーザー指定「タグもツールに移してほしい」
-        Assert.Equal(["ガイド", "設定"], shell.FooterNavs.Select(n => n.Label));
+        Assert.Equal(["設定"], shell.FooterNavs.Select(n => n.Label)); // 2026-11-11 ガイドは削除
         Assert.Equal(["", "ライブラリ", "ツール"], shown.Select(n => n.Section).Distinct());
         Assert.DoesNotContain(items, n => n.Section == "仕分け"); // v1.12.0: 前の「整理」の画面はなくしたまま
         Assert.DoesNotContain(items, n => n.Label == "一括命名");
@@ -261,16 +261,6 @@ public sealed class HomeTests : IDisposable
     });
 
     [Fact]
-    public void HomeXaml_HasGuideButton()
-    {
-        var xaml = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "MediaShelf.App", "Views", "ShellView.xaml"));
-        var home = xaml[xaml.IndexOf("x:Name=\"Home\"", StringComparison.Ordinal)..];
-        var button = home[home.IndexOf("x:Name=\"HomeGuide\"", StringComparison.Ordinal)..];
-        Assert.Contains("CommandParameter=\"ガイド\"", button[..400]);
-        Assert.Contains("ガイドを見る", button[..1200]);
-    }
-
-    [Fact]
     public void HomeLinks_OpenThePage_FavoritesOpenAllWorksFilteredToFavorites() => UiThread.Run(async () =>
     {
         Library();
@@ -286,9 +276,6 @@ public sealed class HomeTests : IDisposable
 
         shell.OpenHomeLinkCommand.Execute("要確認");
         Assert.Equal("要確認", shell.SelectedNav.Label);
-
-        shell.OpenHomeLinkCommand.Execute("ガイド"); // v0.58.0: ホームの「ガイドを見る」
-        Assert.True(shell.IsGuidePage);
     });
 
     [Fact]
@@ -324,79 +311,6 @@ public sealed class HomeTests : IDisposable
         Assert.DoesNotContain("{Binding Roots}", xaml); // v0.62.0: 設定の「登録したフォルダー」もなくした（足したフォルダーは裏で登録する）
     }
 
-    [Fact]
-    public void GuideSections_GroupTheChapters()
-    {
-        // v0.57.1: 「[部] 名前」から次の部までの章をまとめる。部の前の章・部のない文面は空
-        var chapters = GuideDocument.Parse("""
-            # 前
-            本文
-            [部] 一の部
-            部の直後の本文は読まない
-            # 一
-            本文
-            # 二
-            本文
-            [部] 二の部
-            # 三
-            本文
-            """);
-
-        Assert.Equal([("前", ""), ("一", "一の部"), ("二", "一の部"), ("三", "二の部")], chapters.Select(c => (c.Title, c.Section)));
-        Assert.Equal(["本文"], chapters[0].Blocks.Select(b => b.Text)); // 部の見出しで前の章を閉じる
-        Assert.All(GuideDocument.Parse("# 一\n本文"), c => Assert.Equal("", c.Section));
-
-        var guide = GuideDocument.Load(null);
-        Assert.Equal(["はじめる", "見る", "整理する", "守る"], guide.Select(c => c.Section).Distinct());
-        Assert.All(guide, c => Assert.NotEqual("", c.Section));
-        Assert.Equal(["新着の整理"], guide.Where(c => c.Section == "整理する").Select(c => c.Title));
-        // 部ごとに続けて並ぶ（見出しが 2 回出ない）
-        Assert.Equal(guide.Select(c => c.Section).Distinct().Count(), guide.Select((c, i) => i == 0 || guide[i - 1].Section != c.Section).Count(b => b));
-    }
-
-    [Fact]
-    public void GuideChapterList_IsGroupedBySection() => UiThread.Run(() =>
-    {
-        var shell = Shell();
-        var groups = shell.GuideChapterView.Groups!.Cast<System.Windows.Data.CollectionViewGroup>().ToList();
-
-        Assert.Equal(["はじめる", "見る", "整理する", "守る"], groups.Select(g => (string)g.Name));
-        Assert.Equal(shell.GuideChapters.Count, groups.Sum(g => g.ItemCount));
-        shell.OpenGuide(4); // v0.74.0: 8 章に絞った（v0.76.0 で 7 章）
-        Assert.Equal(("新着の整理", "整理する"), (shell.SelectedGuideChapter!.Title, shell.SelectedGuideChapter.Section));
-        return Task.CompletedTask;
-    });
-
-
-    /// <summary>v0.74.0（2026-11-05 ユーザー希望「ガイドがまだ煩雑」「初期設定の手伝いは消して」）: 8 章・1 章に図 1〜2 つ＋一言（v0.76.0 で 7 章。v1.12.0 で保管とバックアップと重複を分けて 7 章）。</summary>
-    [Fact]
-    public void Guide_IsShort_AndCoversEachPage()
-    {
-        var chapters = GuideDocument.Load(null);
-        var titles = chapters.Select(c => c.Title).ToList();
-
-        Assert.Equal(["はじめに", "フォルダーと名前", "作品のまとめ方とグループ", "開く", "新着の整理", "保管", "バックアップと重複"], titles);
-        Assert.DoesNotContain(chapters.SelectMany(c => c.Blocks), b => b.Text.Contains("初期設定", StringComparison.Ordinal));
-        Assert.DoesNotContain(chapters.SelectMany(c => c.Blocks), b => b.Text.Contains("一括命名", StringComparison.Ordinal)
-            || b.Text.Contains("サイドバーの項目", StringComparison.Ordinal) || b.Text.Contains("見出しを畳んで", StringComparison.Ordinal));
-        Assert.All(chapters, c =>
-        {
-            var figures = c.Blocks.Count(b => b.Rows.Count > 0 || b.Panels.Count > 0);
-            Assert.InRange(figures, 1, 4);
-            Assert.True(c.Blocks.Count(b => b.Kind is GuideBlockKind.Paragraph or GuideBlockKind.Bullet) <= 2, c.Title); // 文は一言
-        });
-        string Text(string title) => string.Join("\n", chapters.Single(c => c.Title == title).Blocks
-            .SelectMany(b => b.Rows.SelectMany(r => r.Cells.Select(x => x.Text).Append(r.Text)).Append(b.Text)));
-        Assert.Contains("＋ フォルダーを足す…", Text("はじめに")); // 初期設定の手伝いの代わりに、フォルダーの足し方
-        Assert.Contains("いちばん上のフォルダー", Text("作品のまとめ方とグループ"));
-        Assert.Contains("ファンサイト（投稿ごと）", Text("作品のまとめ方とグループ"));
-        Assert.Contains("要確認", Text("新着の整理"));
-        // v1.12.0（2026-11-10 ユーザー希望「ガイドを今一度整理してほしい」）: 左の一覧の並び（ツール・左下）と、重複の探し方
-        Assert.Contains("ツール", Text("はじめに"));
-        Assert.Contains("左下の「設定」→「メディア」", Text("はじめに"));
-        Assert.Contains("重複を探す", Text("バックアップと重複"));
-        Assert.DoesNotContain(chapters.SelectMany(c => c.Blocks), b => b.Text.Contains("のタブで", StringComparison.Ordinal) && b.Text.Contains("重複", StringComparison.Ordinal));
-    }
 
     private sealed class NullOpener : IFileOpener
     {

@@ -66,48 +66,6 @@ internal sealed class SnapshotDialogs(string? renameTo) : IDialogService
     public void ShowAiPrompt(string heading, MediaShelf.Reading.AiPromptInfo info, Func<string, bool> copy) =>
         Captured = new AiPromptDialog(heading, info, copy);
 
-    /// <summary>「画面で試す」の書き出しで、開く前に進めておく操作（見本の状態を作る）。</summary>
-    public Action<GuidePracticeViewModel>? PreparePractice { get; init; }
-
-    public void ShowPractice(GuidePracticeViewModel practice)
-    {
-        PreparePractice?.Invoke(practice);
-        Captured = new PracticeWindow(practice);
-    }
-
-    /// <summary>整理の練習の書き出しで、開く前に進めておく操作。</summary>
-    public Action<DestinationPracticeViewModel>? PrepareDestinationPractice { get; init; }
-
-    public void ShowDestinationPractice(DestinationPracticeViewModel practice)
-    {
-        PrepareDestinationPractice?.Invoke(practice);
-        Captured = new DestinationPracticeWindow(practice);
-    }
-
-    /// <summary>開く練習（v0.49.0）の書き出しで、開く前に進めておく操作。</summary>
-    public Action<OpenPracticeViewModel>? PrepareOpenPractice { get; init; }
-
-    public void ShowOpenPractice(OpenPracticeViewModel practice)
-    {
-        PrepareOpenPractice?.Invoke(practice);
-        Captured = new OpenPracticeWindow(practice);
-    }
-
-    /// <summary>まとめ方の練習（v0.75.0）の書き出しで、開く前に進めておく操作。</summary>
-    public Action<GroupingPracticeViewModel>? PrepareGroupingPractice { get; init; }
-
-    /// <summary>v0.76.0: まとめ方の練習で、右クリックのメニュー（"tree" / "cards"）を開いたように描く。</summary>
-    public string? GroupingMenuPreview { get; init; }
-
-    public void ShowGroupingPractice(GroupingPracticeViewModel practice)
-    {
-        PrepareGroupingPractice?.Invoke(practice);
-        var window = new GroupingPracticeWindow(practice);
-        if (GroupingMenuPreview is { } menu)
-            window.ShowMenuPreview(menu == "cards");
-        Captured = window;
-    }
-
     public MediaEditRequest? EditMedia(string heading, MediaEditRequest initial, MediaEditRequest? defaults, Func<MediaEditRequest, string?> validate,
         MediaEditOptions? options = null)
     {

@@ -89,19 +89,6 @@ public sealed class FormatPageTests : IDisposable
             System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error).Throw();
     }
 
-    [Fact]
-    public void GuideInTheSample_LastButtonShowsTheWorks_InsteadOfDoingNothing()
-    {
-        var shell = Shell();
-        shell.IsSample = true;
-        shell.OpenGuide(shell.GuideChapters.Count - 1);
-        Assert.Equal("作品を見る", shell.GuideNextText);
-
-        shell.GuideNextCommand.Execute(null);
-
-        Assert.Equal("すべて", shell.SelectedNav.Label);
-    }
-
     /// <summary>v0.50.0（2026-10-30 ユーザー決定「束をマンガにするだけ」）: 番号で束ねた画像の投稿はマンガになり、番号の順のページとして開く。</summary>
     [Fact]
     public void NumberedPost_IsAManga_AndOpensAsPagesInNumberOrder()

@@ -101,8 +101,6 @@ public partial class ShellView : UserControl
             UpdateVideoArea();
         if (e.PropertyName == nameof(ShellViewModel.DuplicatePageText))
             DuplicateScroll.ScrollToTop(); // v1.12.0: ページを替えたら上から見る
-        if (e.PropertyName == nameof(ShellViewModel.SelectedGuideChapter))
-            GuideScroll.ScrollToHome(); // ガイドの章を変えたら本文を頭から
         if (e.PropertyName == nameof(ShellViewModel.HoverPreview))
             OnHoverPreviewChanged(shell);
         if (!IsFullScreen)

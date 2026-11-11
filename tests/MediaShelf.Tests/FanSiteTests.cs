@@ -114,6 +114,14 @@ public sealed class FanSiteTests : IDisposable
         shell.OpenItemCommand.Execute(shell.Items.OfType<GroupCard>().Single(g => g.Label == "架空の作家"));
         Assert.True(shell.IsPostView);
         Assert.Equal(2, shell.Items.Count);
+        // 並び順は投稿の日付順（2026-11-11 ユーザー希望。日付は名前の頭から読む）
+        Assert.Equal((SortBy.Date, false), (shell.SortBy, shell.SortDescending));
+        Assert.Equal(["架空の夏の投稿", "架空の秋の投稿"], shell.Items.OfType<WorkRow>().Select(r => r.Title));
+        // メディアごとの再走査（同日ユーザー希望）: ボタンが出て、押すと走査し直す（新しい投稿が増える）
+        Assert.True(shell.ShowRescanMedia);
+        Write(@"fan\架空の作家\2024-10-02_架空の新しい投稿_0.jpg");
+        await shell.RescanMediaCommand.ExecuteAsync(null);
+        Assert.Contains(shell.Works, r => r.Title == "架空の新しい投稿");
 
         // 見出しで分けると、作者の見出しの下に投稿の行
         shell.GroupDisplay = GroupDisplay.Sections;
@@ -122,7 +130,7 @@ public sealed class FanSiteTests : IDisposable
         Assert.False(shell.ShowDetailList);
         Assert.NotNull(shell.ListItems);
         var rows = shell.Works.OrderBy(r => r.Title, StringComparer.Ordinal).ToList();
-        Assert.Equal(["架空の冬の投稿", "架空の夏の投稿", "架空の秋の投稿"], rows.Select(r => r.Title).Order(StringComparer.Ordinal));
+        Assert.Equal(["架空の冬の投稿", "架空の夏の投稿", "架空の新しい投稿", "架空の秋の投稿"], rows.Select(r => r.Title).Order(StringComparer.Ordinal));
         // おまかせは作家（対象フォルダーのすぐ下のフォルダー）ごとに分ける（2026-11-11 ユーザー希望）
         Assert.Equal("別の架空の作家", rows.Single(r => r.Title == "架空の冬の投稿").GroupLabel);
         Assert.All(rows.Where(r => r.Title != "架空の冬の投稿"), r => Assert.Equal("架空の作家", r.GroupLabel));

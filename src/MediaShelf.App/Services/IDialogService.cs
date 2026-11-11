@@ -46,17 +46,9 @@ public interface IDialogService
     GameSettings? EditGameSettings(string heading, IReadOnlyList<string> candidates, GameSettings current,
         Func<GameSettings, string?> validate) => null;
 
-    /// <summary>ガイドの「画面で試す」（v0.43.0）。閉じるまで待つ。</summary>
-    void ShowPractice(GuidePracticeViewModel practice) { }
 
-    /// <summary>ガイド 6 章「整理の画面」の練習（v0.45.0）。閉じるまで待つ。</summary>
-    void ShowDestinationPractice(DestinationPracticeViewModel practice) { }
 
-    /// <summary>ガイド 7 章「観る・聴く・読む・遊ぶ」の練習（v0.49.0）。閉じるまで待つ。</summary>
-    void ShowOpenPractice(OpenPracticeViewModel practice) { }
 
-    /// <summary>ガイド「作品のまとめ方」「一覧のグループ」の練習（v0.75.0）。閉じるまで待つ。</summary>
-    void ShowGroupingPractice(GroupingPracticeViewModel practice) { }
 
 
     /// <summary>
@@ -133,17 +125,9 @@ public sealed class WpfDialogService : IDialogService
         return dialog.ShowDialog() == true ? dialog.Value : null;
     }
 
-    public void ShowPractice(GuidePracticeViewModel practice) =>
-        new PracticeWindow(practice) { Owner = Application.Current?.MainWindow }.ShowDialog();
 
-    public void ShowDestinationPractice(DestinationPracticeViewModel practice) =>
-        new DestinationPracticeWindow(practice) { Owner = Application.Current?.MainWindow }.ShowDialog();
 
-    public void ShowOpenPractice(OpenPracticeViewModel practice) =>
-        new OpenPracticeWindow(practice) { Owner = Application.Current?.MainWindow }.ShowDialog();
 
-    public void ShowGroupingPractice(GroupingPracticeViewModel practice) =>
-        new GroupingPracticeWindow(practice) { Owner = Application.Current?.MainWindow }.ShowDialog();
 
     public MediaEditRequest? EditMedia(string heading, MediaEditRequest initial, MediaEditRequest? defaults, Func<MediaEditRequest, string?> validate,
         MediaEditOptions? options = null)

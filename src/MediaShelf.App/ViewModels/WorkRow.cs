@@ -183,7 +183,12 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
     private const int PostChipLimit = 12;
 
     /// <summary>投稿の日付（「2024/08/11」。名前に日付がなければ空）。</summary>
-    public string PostDateText => (DateText.Length > 0 ? DateText : FolderFormats.DateOf(Path.GetFileName(Work.SourcePath)) ?? "").Replace('-', '/');
+    public string PostDateText => SortDateText.Replace('-', '/');
+
+    /// <summary>日付で並べるときの日付: 読み取った日付、なければ名前の頭の日付（ファンサイトの投稿「2024-08-11_題」。2026-11-11 ユーザー希望「並び順は日付順」）。</summary>
+    public string SortDateText => _sortDate ??= DateText.Length > 0 ? DateText : FolderFormats.DateOf(Path.GetFileName(Work.SourcePath)) ?? "";
+
+    private string? _sortDate;
 
     /// <summary>投稿の 2 行目: 日付・ファイルの数・容量。</summary>
     public string PostInfoText => string.Join(" · ", new[] { PostDateText, PostFiles is { Count: > 0 } files ? $"{files.Count:N0} ファイル" : "", SizeText }.Where(s => s.Length > 0));

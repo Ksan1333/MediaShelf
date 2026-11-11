@@ -41,7 +41,7 @@ public sealed record NavItem(string Section, string Label, string Glyph, Func<Wo
     public bool IsSettings => Label == "設定";
 
     /// <summary>左の一覧ではなく、下の段に小さく出す項目（ガイド・設定。2026-11-10）。</summary>
-    public bool IsFooter => Label is "ガイド" or "設定";
+    public bool IsFooter => Label is "設定";
 
     public bool IsTags => Label == "タグ";
 
@@ -58,8 +58,6 @@ public sealed record NavItem(string Section, string Label, string Glyph, Func<Wo
     public bool IsDuplicates => Label == "重複";
 
 
-    /// <summary>ガイド（§5.14。v0.42.0）。</summary>
-    public bool IsGuide => Label == "ガイド";
 
     /// <summary>ホーム（v0.57.0）。</summary>
     public bool IsHome => Label == "ホーム";
@@ -141,7 +139,6 @@ public sealed partial class ShellViewModel : ObservableObject
             new("ツール", "タグ", "", null),
             new("ツール", "バックアップ", "", null),
             new("ツール", "重複", "", null),
-            new("", "ガイド", "", null),
             new("", "設定", "", null),
         ];
         var nav = new ListCollectionView(_nav);
@@ -157,7 +154,6 @@ public sealed partial class ShellViewModel : ObservableObject
         Rows = [];
         Breadcrumbs = [];
         var view = settings?.Load() ?? new ViewSettings();
-        _guideSeen = view.GuideSeen; // 下の設定の代入で保存が走る前に読む
         CardSize = view.CardSize;
         GroupBy = view.GroupBy;
         GroupDisplay = view.GroupDisplay;
@@ -239,7 +235,7 @@ public sealed partial class ShellViewModel : ObservableObject
 
     public bool IsSettingsPage => SelectedNav?.IsSettings == true;
 
-    public bool IsPlaceholderPage => SelectedNav is { IsGallery: false, IsSettings: false, IsTags: false, IsAuthors: false, IsBackup: false, IsDuplicates: false, IsGuide: false, IsHome: false };
+    public bool IsPlaceholderPage => SelectedNav is { IsGallery: false, IsSettings: false, IsTags: false, IsAuthors: false, IsBackup: false, IsDuplicates: false, IsHome: false };
 
     public bool IsTagsPage => SelectedNav?.IsTags == true;
 
@@ -400,7 +396,7 @@ public sealed partial class ShellViewModel : ObservableObject
             CustomNamingRules: _keptNamingSettings.CustomNamingRules,
             TranslateTitles: false, TranslationDictionary: _keptNamingSettings.TranslationDictionary,
             AiKind: _keptNamingSettings.AiKind, AiUrl: _keptNamingSettings.AiUrl, AiModel: _keptNamingSettings.AiModel, AutoNextWork: AutoNextWork,
-            ReaderSlideshowSeconds: _readerOptions.SlideshowSeconds, AutoTags: AutoTagging, GuideSeen: _guideSeen,
+            ReaderSlideshowSeconds: _readerOptions.SlideshowSeconds, AutoTags: AutoTagging,
             SidebarItems: _keptSidebarItems, LibraryItems: null,
             PendingRescans: _pendingRescans.Count > 0 ? [.. _pendingRescans] : null, GroupDisplay: _commonView.GroupDisplay,
             MediaViews: _mediaViews.Count > 0 ? new(_mediaViews) : null, ShowWorkInfo: ShowWorkInfoOnOpen,
@@ -488,8 +484,8 @@ public sealed partial class ShellViewModel : ObservableObject
         {
             // 日付のない作品は昇順・降順とも後ろ
             SortBy.Date => desc
-                ? rows.OrderBy(r => r.DateText.Length == 0).ThenByDescending(r => r.DateText, StringComparer.Ordinal)
-                : rows.OrderBy(r => r.DateText.Length == 0).ThenBy(r => r.DateText, StringComparer.Ordinal),
+                ? rows.OrderBy(r => r.SortDateText.Length == 0).ThenByDescending(r => r.SortDateText, StringComparer.Ordinal)
+                : rows.OrderBy(r => r.SortDateText.Length == 0).ThenBy(r => r.SortDateText, StringComparer.Ordinal),
             SortBy.Added => By(rows, r => r.Work.CreatedAt),
             SortBy.Modified => By(rows, r => r.Work.ModifiedAt ?? r.Work.CreatedAt),
             SortBy.Size => By(rows, r => r.Work.SizeBytes),
@@ -580,6 +576,7 @@ public sealed partial class ShellViewModel : ObservableObject
     public partial string StatusText { get; set; }
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowRescanMedia))]
     [NotifyCanExecuteChangedFor(nameof(AddRootCommand), nameof(RemoveRootCommand), nameof(RenameCommand), nameof(DeleteCommand))]
     public partial bool IsScanning { get; private set; }
 
@@ -623,13 +620,10 @@ public sealed partial class ShellViewModel : ObservableObject
         OnPropertyChanged(nameof(ShowDetailPane));
         OnPropertyChanged(nameof(IsBackupPage));
         OnPropertyChanged(nameof(IsDuplicatesPage));
-        OnPropertyChanged(nameof(IsGuidePage));
         OnPropertyChanged(nameof(IsHomePage));
         OnPropertyChanged(nameof(IsHomeWelcome));
         OnPropertyChanged(nameof(ShowEmpty));
         OnPropertyChanged(nameof(EmptyMessage));
-        if (value.IsGuide && SelectedGuideChapter is null && GuideChapters.Count > 0)
-            SelectedGuideChapter = GuideChapters[0];
         if (value.IsSettings)
         {
             _ = LoadPatternsAsync();

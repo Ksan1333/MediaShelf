@@ -212,28 +212,8 @@ public static class SnapshotScenario
             {
                 "rename" => new SnapshotDialogs("星見サークル; 夜明けの記録 完全版"),
                 "rename-error" => new SnapshotDialogs("ABC-123 架空の品番作品 (1)"), // 同じフォルダーにある名前（上書きしない）
-                "delete" or "tags" or "game-exe" or "zip-extract" or "practice" or "practice-structure" or "practice-keep" or "plan-practice" or "media" or "media-builtin" or "media-folders" or "media-grouping" or "media-video" or "ai-prompt" => new SnapshotDialogs(null),
-                "practice-done" => new SnapshotDialogs(null) { PreparePractice = PracticeAllSteps }, // 新着の整理の練習を 4 段とも済ませた見本（v0.43.0。v0.45.0 から章ごと）
-                "plan-practice-stopped" => new SnapshotDialogs(null) { PrepareDestinationPractice = p => { p.MoveCommand.Execute(p.Presets[0]); p.Query = "架空作者"; } }, // v1.0.1: ▾ で 1 件移し、最近使った先が出て、探す欄に言葉を入れた見本
-                "plan-practice-done" => new SnapshotDialogs(null) { PrepareDestinationPractice = DestinationPracticeAllSteps }, // 入れる先の練習を 4 段とも済ませた見本（v1.0.1）
-                "open-practice" or "grouping-practice" or "backup-sync" or "mirror" => new SnapshotDialogs(null),
-                // v0.75.0: まとめ方の練習で、番号・拡張子・形式を付けて「いちばん上のフォルダー」で並べた見本
-                "grouping-practice-top" => new SnapshotDialogs(null)
-                {
-                    PrepareGroupingPractice = p => { p.Numbered = true; p.Siblings = true; p.FanFormat = true; p.Group = p.GroupChoices.Single(c => c.Value == GroupBy.TopFolder); },
-                },
-                // v0.76.0: 木の右クリック（番号を付けたところ）と、一覧の右クリック（いちばん上のフォルダー）の見本
-                "grouping-practice-menu" => new SnapshotDialogs(null) { PrepareGroupingPractice = p => p.Numbered = true, GroupingMenuPreview = "tree" },
-                "grouping-practice-cards" => new SnapshotDialogs(null)
-                {
-                    PrepareGroupingPractice = p => p.Group = p.GroupChoices.Single(c => c.Value == GroupBy.TopFolder),
-                    GroupingMenuPreview = "cards",
-                },
-                "open-practice-video" => new SnapshotDialogs(null) { PrepareOpenPractice = p => { p.OpenCommand.Execute(p.Works[0]); p.Tick(30); p.SeekForwardCommand.Execute(null); } }, // 動画を開いて 10 秒進めた見本（v0.49.0）
-                "open-practice-audio" => new SnapshotDialogs(null) { PrepareOpenPractice = p => { p.OpenCommand.Execute(p.Works[1]); p.SelectedVersion = "wav"; p.PlayTrackCommand.Execute(p.Tracks[1]); } },
-                "open-practice-manga" => new SnapshotDialogs(null) { PrepareOpenPractice = p => { p.OpenCommand.Execute(p.Works[2]); for (var i = 0; i < 4; i++) p.NextPageCommand.Execute(null); p.ToggleBookmarkCommand.Execute(null); } },
-                "open-practice-game" => new SnapshotDialogs(null) { PrepareOpenPractice = p => p.OpenCommand.Execute(p.Works[3]) },
-                "open-practice-done" => new SnapshotDialogs(null) { PrepareOpenPractice = OpenPracticeAllSteps },
+                "delete" or "tags" or "game-exe" or "zip-extract" or "media" or "media-builtin" or "media-folders" or "media-grouping" or "media-video" or "ai-prompt" => new SnapshotDialogs(null),
+                "backup-sync" or "mirror" => new SnapshotDialogs(null),
                 "tag-merge" => new SnapshotDialogs("ジャンル:"),
                 "tag-rename-error" => new SnapshotDialogs("原作:東方"), // ほかのタグと同じ名前（統合を案内する）
                 _ => null,
@@ -363,9 +343,6 @@ public static class SnapshotScenario
                 RenderHover(shell, library, hover, options);
                 return;
             }
-            // ガイド（v0.42.0）: --open に章の番号（1 から）
-            if (shell.IsGuidePage && int.TryParse(options.Open, out var chapter))
-                shell.OpenGuide(chapter - 1);
             else if (options.Open is { } groupLabel && shell.Items.OfType<GroupCard>().FirstOrDefault(c => c.Label == groupLabel) is { } group)
             {
                 shell.OpenItemCommand.Execute(group); // v0.58.0: 「フォルダーにまとめる」のグループに入る
@@ -580,53 +557,6 @@ public static class SnapshotScenario
         return Task.CompletedTask;
     }
 
-    /// <summary>
-    /// 受信箱の練習の 4 段を順に行う（v0.43.0。v0.45.0 から章ごとの練習）: 受信箱を開く → 新作を作者のフォルダーへ →
-    /// 要らないファイルをごみ箱へ → 名前を規則どおりに。
-    /// </summary>
-    public static void PracticeAllSteps(GuidePracticeViewModel p)
-    {
-        PracticeRow Row(string name) => p.Items.First(i => i.Name == name);
-        p.OpenCommand.Execute(Row(GuidePractice.InboxName));
-        var author = p.AllFolders.First(f => f.Node.Path == GuidePractice.AuthorFolder);
-        p.MoveTo(Row(GuidePractice.NewManga), author);
-        p.SelectedItem = Row(GuidePractice.Junk);
-        p.DeleteCommand.Execute(null);
-        p.OpenCommand.Execute(author);
-        p.SelectedItem = Row(GuidePractice.NewManga);
-        p.StartRenameCommand.Execute(null);
-        p.RenameText = GuidePractice.NewMangaRenamed;
-        p.CommitRenameCommand.Execute(null);
-    }
-
-    /// <summary>入れる先の練習の 4 段を順に行う（v1.0.1）: ▾ で移す → 最近使った先で移す → 探して移す → 同じ名前で止まる → ごみ箱へ。</summary>
-    public static void DestinationPracticeAllSteps(DestinationPracticeViewModel p)
-    {
-        p.MoveCommand.Execute(p.Presets[0]);
-        p.MoveRecentCommand.Execute(p.Recents[0]);
-        p.Query = "架空作者";
-        p.MoveToFirstResultCommand.Execute(null);
-        p.MoveCommand.Execute(p.Presets[0]);
-        p.DeleteCommand.Execute(null);
-    }
-
-    /// <summary>開く練習の 5 段を順に行う（v0.49.0）: 動画を進める → 閉じて続きから → 音声の 2 曲目 → マンガの 5 ページ目にしおり → 起動の確認。</summary>
-    public static void OpenPracticeAllSteps(OpenPracticeViewModel p)
-    {
-        p.OpenCommand.Execute(p.Works[0]);
-        p.SeekForwardCommand.Execute(null);
-        p.CloseCommand.Execute(null);
-        p.OpenCommand.Execute(p.Works[0]);
-        p.OpenCommand.Execute(p.Works[1]);
-        p.PlayTrackCommand.Execute(p.Tracks[1]);
-        p.OpenCommand.Execute(p.Works[2]);
-        for (var i = 0; i < 4; i++)
-            p.NextPageCommand.Execute(null);
-        p.ToggleBookmarkCommand.Execute(null);
-        p.OpenCommand.Execute(p.Works[3]);
-        p.LaunchCommand.Execute(null);
-    }
-
     private static Task ShowSampleAiPrompt(SnapshotDialogs dialogs)
     {
         dialogs.ShowAiPrompt("「架空の生成画像 001」の生成の情報", new MediaShelf.Reading.AiPromptInfo("Stable Diffusion WebUI",
@@ -650,17 +580,11 @@ public static class SnapshotScenario
             "tag-rename-error" => shell.RenameTagCommand.ExecuteAsync(tag),
             "game-exe" => shell.EditGameSettingsCommand.ExecuteAsync(shell.Works.First(w => w.Title.Contains("架空のRPG", StringComparison.Ordinal))),
             "zip-extract" => shell.ExtractZipGameCommand.ExecuteAsync(shell.Works.First(w => w.Title.Contains("架空の体験版", StringComparison.Ordinal))),
-            "practice" or "practice-done" => Run(shell.OpenPracticeCommand, "新着の整理"),
-            "practice-structure" => Run(shell.OpenPracticeCommand, "構成"),
-            "practice-keep" => Run(shell.OpenPracticeCommand, "保管"),
             "media" or "media-folders" or "media-grouping" => Run(shell.EditMediaCommand, shell.MediaRows.FirstOrDefault(r => r.Name == "CG") ?? shell.MediaRows[1]), // v0.55.0: 自分のメディア（対象フォルダー・拡張子・まとめ方）
             "media-builtin" => Run(shell.EditMediaCommand, shell.MediaRows.First(r => r.Name == "画像")), // v0.55.1: 基本メディア（開き方は変えられない・まとめ方なし）
             "media-video" => Run(shell.EditMediaCommand, shell.MediaRows.First(r => r.Name == "動画")), // v0.61.0（v0.69.0 で名前の形はなくした）
             // v0.56.0: AI 生成画像の生成の情報（架空のプロンプト。本物の画像は読まない）
             "ai-prompt" => ShowSampleAiPrompt(dialogs),
-            "plan-practice" or "plan-practice-stopped" or "plan-practice-done" => Run(shell.OpenPracticeCommand, "入れる先"),
-            "open-practice" or "open-practice-video" or "open-practice-audio" or "open-practice-manga" or "open-practice-game" or "open-practice-done" => Run(shell.OpenPracticeCommand, "開く"),
-            "grouping-practice" or "grouping-practice-top" or "grouping-practice-menu" or "grouping-practice-cards" => Run(shell.OpenPracticeCommand, "まとめ方"),
             "mirror" => shell.BackupEverythingCommand.ExecuteAsync(null), // v1.2.0: 完全バックアップの確認（--page バックアップ で組を作る）
             _ => shell.RenameCommand.ExecuteAsync(row),
         };

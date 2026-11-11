@@ -450,9 +450,7 @@ public sealed class GalleryViewTests : IDisposable
         shell.SelectedNav = shell.NavItems.Single(n => n.IsBackup);
         Assert.Equal((false, true, false), (shell.IsGalleryPage, shell.IsBackupPage, shell.IsPlaceholderPage));
 
-        shell.SelectedNav = shell.NavItems.Single(n => n.IsGuide);
-        Assert.Equal((false, true, false), (shell.IsGalleryPage, shell.IsGuidePage, shell.IsPlaceholderPage));
-        Assert.Equal(0, shell.SelectedGuideChapter?.Index); // 開くと最初の章
+        Assert.DoesNotContain(shell.NavItems, n => n.Label == "ガイド"); // 2026-11-11 ユーザー指示「ガイド機能は削除してください」
 
         shell.SelectedNav = shell.NavItems.Single(n => n.IsHome); // v0.57.0
         Assert.Equal((false, true, false), (shell.IsGalleryPage, shell.IsHomePage, shell.IsPlaceholderPage));
@@ -463,7 +461,7 @@ public sealed class GalleryViewTests : IDisposable
         shell.SelectedNav = shell.NavItems.Single(n => n.IsDuplicates); // v1.12.0
         Assert.Equal((false, true, false), (shell.IsGalleryPage, shell.IsDuplicatesPage, shell.IsPlaceholderPage));
 
-        foreach (var nav in shell.NavItems.Where(n => !n.IsGallery && !n.IsSettings && !n.IsTags && !n.IsAuthors && !n.IsBackup && !n.IsDuplicates && !n.IsGuide && !n.IsHome))
+        foreach (var nav in shell.NavItems.Where(n => !n.IsGallery && !n.IsSettings && !n.IsTags && !n.IsAuthors && !n.IsBackup && !n.IsDuplicates && !n.IsHome))
         {
             shell.SelectedNav = nav;
             Assert.True(shell.IsPlaceholderPage, nav.Label);

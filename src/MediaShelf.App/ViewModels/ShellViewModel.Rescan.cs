@@ -1,3 +1,5 @@
+using CommunityToolkit.Mvvm.Input;
+
 namespace MediaShelf.App.ViewModels;
 
 // v0.52.0: 作品の分け方が変わる設定（フォルダーの形式・音楽フォルダー）のあとの走査を、途中で終わっても次の起動で続ける
@@ -68,5 +70,29 @@ public sealed partial class ShellViewModel
         await ScanAllCommand.ExecuteAsync(null);
         if (!StatusText.StartsWith("走査を中止", StringComparison.Ordinal))
             StatusText = $"フォルダーの形式の変更を反映するため、{string.Join("・", names)}を走査しました。" + StatusText;
+    }
+
+    // ---- メディアごとの再走査（2026-11-11 ユーザー希望「メディアごとに再捜査できるようにボタンをつけてほしい」）----
+
+    /// <summary>今見ているメディアの対象フォルダーがある登録フォルダー（ルート）。</summary>
+    private HashSet<string> CurrentMediaRoots() =>
+        CurrentMedia is { } media ? media.Folders.Select(f => f.RootId).Where(id => _roots.Any(r => r.Root.Id == id)).ToHashSet(StringComparer.Ordinal) : [];
+
+    /// <summary>再走査のボタンを出すか（メディアを見ていて、対象フォルダーがあり、走査中でない）。</summary>
+    public bool ShowRescanMedia => IsGalleryPage && !IsScanning && CurrentMediaRoots().Count > 0;
+
+    public string RescanMediaToolTip => CurrentMedia is { } media
+        ? $"「{media.Name}」のフォルダーがある登録フォルダー（{string.Join("・", _roots.Where(r => CurrentMediaRoots().Contains(r.Root.Id)).Select(r => r.Root.DisplayName))}）を走査し直す"
+        : "";
+
+    /// <summary>今見ているメディアのフォルダーがある登録フォルダーだけを走査し直す。</summary>
+    [RelayCommand]
+    private async Task RescanMediaAsync()
+    {
+        var roots = CurrentMediaRoots();
+        if (IsScanning || roots.Count == 0)
+            return;
+        _scanOnly = roots;
+        await ScanAllCommand.ExecuteAsync(null);
     }
 }
