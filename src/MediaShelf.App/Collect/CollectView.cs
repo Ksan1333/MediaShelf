@@ -166,6 +166,7 @@ public sealed class CollectView : UserControl
                 _ = shell.TakeInSavedAsync([path]);
         });
 
+        CleanupPartialFiles(store, downloads);
         icons = new SiteIcons(Path.Combine(folder, "icons"));
         foreach (var (source, _, home) in SiteList)
         {
@@ -222,6 +223,30 @@ public sealed class CollectView : UserControl
             Loaded += (_, _) => _ = InitializeBrowsersAsync();
         if (Application.Current is { } current && current.Dispatcher.CheckAccess())
             current.Exit += (_, _) => downloads.StopProcesses();
+    }
+
+    /// <summary>
+    /// 前に閉じたときに残った途中のファイル（*.part）を保存先から片付ける（裏で 1 回だけ）。
+    /// YouTube の保存待ちがあるときは、yt-dlp が続きから使うので YouTube の保存先のものは残す。
+    /// </summary>
+    void CleanupPartialFiles(Store store, DownloadService downloads)
+    {
+        var started = DateTime.Now;
+        var sources = Sources.Downloadable.Concat([Dlsite.SettingSource(Dlsite.Manga), Dlsite.SettingSource(Dlsite.Video)]);
+        var folders = sources.Select(s => store.GetSetting(SettingKeys.SaveFolderFor(s))).Append(store.GetSetting(SettingKeys.SaveFolder)).OfType<string>().ToList();
+        var youtube = store.GetSetting(SettingKeys.SaveFolderFor(Sources.YouTube)) ?? store.GetSetting(SettingKeys.SaveFolder);
+        var keepYouTube = youtube is not null && downloads.Jobs.Any(j => j.Source == Sources.YouTube && j.IsActive);
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                var count = PartialFiles.Cleanup(folders, started,
+                    file => keepYouTube && file.StartsWith(Path.GetFullPath(youtube!).TrimEnd('\\') + "\\",StringComparison.OrdinalIgnoreCase));
+                if (count > 0)
+                    Dispatcher.BeginInvoke(() => SetStatus($"前に閉じたときに残った、保存の途中のファイルを {count} 件片付けました。"));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        });
     }
 
     /// <summary>タブの名前（サイト・YouTube・URL から保存）と、ダウンロードの一覧のタブ。</summary>
