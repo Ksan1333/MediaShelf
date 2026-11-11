@@ -72,7 +72,14 @@ public static class EnumText
     public static string ToText<T>(T value) where T : struct, Enum => value.ToString().ToLowerInvariant();
 
     public static T Parse<T>(string text) where T : struct, Enum =>
-        typeof(T) == typeof(MediaKind) && string.Equals(text, "photo", StringComparison.OrdinalIgnoreCase)
+        Known<T>.Values.TryGetValue(text, out var value) ? value // v1.14.1: 起動時に 100 万回以上読むので、書いた形は表で引く
+        : typeof(T) == typeof(MediaKind) && string.Equals(text, "photo", StringComparison.OrdinalIgnoreCase)
             ? (T)(object)MediaKind.Image // v0.54.0 より前の写真
             : Enum.Parse<T>(text, ignoreCase: true);
+
+    private static class Known<T> where T : struct, Enum
+    {
+        public static readonly IReadOnlyDictionary<string, T> Values =
+            Enum.GetValues<T>().DistinctBy(ToText).ToDictionary(ToText, v => v, StringComparer.Ordinal);
+    }
 }

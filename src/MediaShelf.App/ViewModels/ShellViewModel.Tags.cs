@@ -168,14 +168,8 @@ public sealed partial class ShellViewModel
     private void RefreshTagFilters()
     {
         var states = TagFilters.Where(t => t.State != TagFilterState.None).ToDictionary(t => t.Key, t => t.State);
-        var tags = _allWorks
-            .SelectMany(w => w.Tags)
-            .GroupBy(TagNames.Key)
-            .Select(g => (Name: g.First(), Count: g.Count()))
-            .OrderByDescending(t => t.Count)
-            .ThenBy(t => t.Name, StringComparer.CurrentCulture);
         TagFilters.Clear();
-        foreach (var (name, count) in tags)
+        foreach (var (name, count) in CurrentTagIndex.Counts)
         {
             var row = new TagFilterRow(name, count);
             if (states.TryGetValue(row.Key, out var state))
@@ -335,14 +329,15 @@ public sealed partial class ShellViewModel
     /// v0.69.0（2026-11-05 ユーザー希望「タグはブロックフォルダとして出してほしい」、決定「代表の画像＋名前＋件数」）: タグの画面はフォルダーのカード。
     /// カードの絵は、そのタグが付いた最初の作品（一覧の並び）。年齢区分のぼかしは作品のカードと同じ。
     /// </summary>
+    /// <summary>今の作品の一覧のタグの数え上げ（全部を読み直したときは裏で作ってある。v1.14.1）。</summary>
+    private WorkTagIndex CurrentTagIndex =>
+        Volatile.Read(ref _tagIndex) is { } index && ReferenceEquals(index.Works, _allWorks) ? index : _tagIndex = WorkTagIndex.Build(_allWorks);
+
+    private WorkTagIndex? _tagIndex;
+
     private List<TagItem> MakeTagItems(IEnumerable<TagInfo> tags)
     {
-        var covers = new Dictionary<string, WorkSummary>(StringComparer.Ordinal);
-        foreach (var work in _allWorks)
-        {
-            foreach (var tag in work.Tags)
-                covers.TryAdd(TagNames.Key(tag), work);
-        }
+        var covers = CurrentTagIndex.Covers;
         return tags.Select(t => new TagItem(t) { Cover = covers.TryGetValue(TagNames.Key(t.Name), out var work) ? RowFor(work) : null }).ToList();
     }
 

@@ -50,6 +50,19 @@ public sealed class MediaMatcher
     {
         if (!_folders.TryGetValue(rootId, out var keys))
             return false;
+        // v1.14.1: ふつうのパス（区切りが \）は、大文字にした文字列を作らずに比べる（一覧を作るたびに 24 万件 × メディアの数だけ呼ばれる）
+        if (!relativePath.Contains('/'))
+        {
+            var path = relativePath.AsSpan().Trim('\\');
+            foreach (var folder in keys)
+            {
+                if (folder.Length == 0
+                    || (path.Length == folder.Length && path.Equals(folder, StringComparison.OrdinalIgnoreCase))
+                    || (path.Length > folder.Length && path[folder.Length] == '\\' && path.StartsWith(folder, StringComparison.OrdinalIgnoreCase)))
+                    return true;
+            }
+            return false;
+        }
         var key = FolderPolicyResolver.Key(relativePath);
         foreach (var folder in keys)
         {

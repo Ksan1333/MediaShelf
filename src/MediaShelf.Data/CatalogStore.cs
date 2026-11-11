@@ -1969,6 +1969,43 @@ public sealed class CatalogStore(CatalogDatabase database)
     public IReadOnlyList<WorkSummary> ListWorks(IReadOnlyCollection<string>? ids = null)
     {
         var idsJson = ids is null ? null : System.Text.Json.JsonSerializer.Serialize(ids);
+        // v1.14.1: 名前の事実とタグは別の接続で同時に読む（2026-11-11 ユーザー希望「起動時の読み込みの7秒も縮めてほしい」）
+        var factsTask = Task.Run(() => { using var c = database.Open(); return ReadAllFacts(c, idsJson); });
+        var tagsTask = Task.Run(() => { using var c = database.Open(); return ReadAllTags(c, idsJson); });
+        List<(string Id, WorkSummary Work)> rawWorks;
+        if (idsJson is null)
+        {
+            // 全部を読むときは、作品の表を rowid の範囲で分けて、別々の接続で同時に読む
+            long maxRowId;
+            using (var connection = database.Open())
+            using (var max = Command(connection, null, "SELECT IFNULL(MAX(rowid), 0) FROM works;"))
+                maxRowId = (long)max.ExecuteScalar()!;
+            var parts = maxRowId < 20_000 ? 1 : Math.Clamp(Environment.ProcessorCount / 2, 1, 4);
+            var size = maxRowId / parts + 1;
+            var chunks = Enumerable.Range(0, parts)
+                .Select(i => Task.Run(() => ReadWorkRows(null, i * size, (i + 1) * size)))
+                .ToArray();
+            rawWorks = [.. chunks.SelectMany(t => t.GetAwaiter().GetResult())];
+        }
+        else
+            rawWorks = ReadWorkRows(idsJson, long.MinValue, long.MaxValue);
+        var (facts, tags) = (factsTask.GetAwaiter().GetResult(), tagsTask.GetAwaiter().GetResult());
+        var works = new List<WorkSummary>(rawWorks.Count);
+        foreach (var (id, work) in rawWorks)
+        {
+            works.Add(work with
+            {
+                Facts = facts.TryGetValue(id, out var list) ? list : [],
+                Tags = tags.TryGetValue(id, out var tagList) ? tagList : [],
+            });
+        }
+        works.Sort((a, b) => NaturalStringComparer.Instance.Compare(a.Title, b.Title));
+        return works;
+    }
+
+    /// <summary>作品の表の行（rowid が from 以上 to 未満）を読む。名前の事実とタグは呼ぶ側で付ける。</summary>
+    private List<(string Id, WorkSummary Work)> ReadWorkRows(string? idsJson, long from, long to)
+    {
         using var connection = database.Open();
         using var command = Command(connection, null, """
             SELECT w.id, w.root_id, w.source_path, w.unit, w.kind, w.title, w.age_rating, w.needs_review,
@@ -1984,17 +2021,18 @@ public sealed class CatalogStore(CatalogDatabase database)
                    EXISTS (SELECT 1 FROM ai_tags a JOIN tags t ON t.name_key = a.tag_key JOIN work_tags wt ON wt.tag_id = t.id AND wt.work_id = a.work_id
                            WHERE a.work_id = w.id AND a.added = 1)
             FROM works w JOIN library_roots r ON r.id = w.root_id
-            WHERE r.enabled = 1 AND ($ids IS NULL OR w.id IN (SELECT value FROM json_each($ids)));
+            WHERE r.enabled = 1 AND ($ids IS NULL OR w.id IN (SELECT value FROM json_each($ids)))
+              AND w.rowid >= $from AND w.rowid < $to;
             """);
         command.Parameters.AddWithValue("$ids", (object?)idsJson ?? DBNull.Value);
-        var facts = ReadAllFacts(connection, idsJson);
-        var tags = ReadAllTags(connection, idsJson);
+        command.Parameters.AddWithValue("$from", from);
+        command.Parameters.AddWithValue("$to", to);
         using var reader = command.ExecuteReader();
-        var works = new List<WorkSummary>();
+        var rawWorks = new List<(string Id, WorkSummary Work)>();
         while (reader.Read())
         {
             var id = reader.GetString(0);
-            works.Add(new WorkSummary(
+            rawWorks.Add((id, new WorkSummary(
                 reader.GetString(0),
                 reader.GetString(1),
                 reader.GetString(2),
@@ -2010,7 +2048,6 @@ public sealed class CatalogStore(CatalogDatabase database)
                 reader.IsDBNull(12) ? null : reader.GetString(12),
                 EnumText.Parse<ThumbnailMode>(reader.GetString(13)))
             {
-                Facts = facts.TryGetValue(id, out var list) ? list : [],
                 AgeRatingIsManual = reader.GetInt64(14) != 0,
                 CreatedAt = ParseUtc(reader.GetString(15)),
                 ModifiedAt = reader.IsDBNull(16) ? null : ParseUtc(reader.GetString(16)),
@@ -2020,11 +2057,9 @@ public sealed class CatalogStore(CatalogDatabase database)
                 PlayTime = reader.IsDBNull(20) ? TimeSpan.Zero : TimeSpan.FromMilliseconds(reader.GetInt64(20)),
                 MainExtension = reader.IsDBNull(21) ? null : reader.GetString(21),
                 HasAiTags = reader.GetInt64(22) != 0,
-                Tags = tags.TryGetValue(id, out var tagList) ? tagList : [],
-            });
+            }));
         }
-        works.Sort((a, b) => NaturalStringComparer.Instance.Compare(a.Title, b.Title));
-        return works;
+        return rawWorks;
     }
 
     /// <summary>全作品のタグを作品 ID ごとに読む（名前順）。</summary>
@@ -2032,7 +2067,7 @@ public sealed class CatalogStore(CatalogDatabase database)
     {
         using var command = Command(connection, null, """
             SELECT wt.work_id, t.name FROM work_tags wt JOIN tags t ON t.id = wt.tag_id
-            WHERE $ids IS NULL OR wt.work_id IN (SELECT value FROM json_each($ids)) ORDER BY t.name;
+            WHERE $ids IS NULL OR wt.work_id IN (SELECT value FROM json_each($ids));
             """);
         command.Parameters.AddWithValue("$ids", (object?)idsJson ?? DBNull.Value);
         using var reader = command.ExecuteReader();
@@ -2043,6 +2078,12 @@ public sealed class CatalogStore(CatalogDatabase database)
             if (!tags.TryGetValue(workId, out var list))
                 tags[workId] = list = [];
             list.Add(reader.GetString(1));
+        }
+        // 名前順（SQL で 47 万件を並べるより、作品ごとの数件を並べるほうが速い。v1.14.1）
+        foreach (var list in tags.Values)
+        {
+            if (list.Count > 1)
+                list.Sort(string.CompareOrdinal);
         }
         return tags;
     }
@@ -2400,5 +2441,8 @@ public sealed class CatalogStore(CatalogDatabase database)
         value.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture);
 
     private static DateTime ParseUtc(string text) =>
+        // 書いた形（Utc）ならそのまま読む（v1.14.1: 起動時に 70 万回読むので速く）。ほかの形は今までどおり
+        DateTime.TryParseExact(text, "yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture,
+            DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var value) ? value :
         DateTime.Parse(text, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal);
 }

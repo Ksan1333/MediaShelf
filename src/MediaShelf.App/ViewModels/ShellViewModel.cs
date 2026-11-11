@@ -1010,7 +1010,11 @@ public sealed partial class ShellViewModel : ObservableObject
     private (IReadOnlyList<RootStatus>, IReadOnlyList<WorkSummary>, FolderPolicyResolver, IReadOnlyList<TagInfo>,
         IReadOnlyList<FolderFormat>) LoadSnapshot()
     {
-        return (_library.GetRoots(), _library.ListWorks(), _library.GetFolderPolicies(), _library.GetTagInfos(), _library.GetFolderFormats());
+        // v1.14.1: タグの数え上げ（24 万件で 1 秒）は作品の一覧と同時に読む
+        var tags = Task.Run(_library.GetTagInfos);
+        var works = _library.ListWorks();
+        Volatile.Write(ref _tagIndex, WorkTagIndex.Build(works)); // 画面のスレッドで数えずに済むように
+        return (_library.GetRoots(), works, _library.GetFolderPolicies(), tags.GetAwaiter().GetResult(), _library.GetFolderFormats());
     }
 
     private void Apply((IReadOnlyList<RootStatus> Roots, IReadOnlyList<WorkSummary> Works, FolderPolicyResolver Policies, IReadOnlyList<TagInfo> Tags,

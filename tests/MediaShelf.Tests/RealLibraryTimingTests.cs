@@ -88,6 +88,38 @@ public sealed class RealLibraryTimingTests(ITestOutputHelper output)
         await MeasureAsync("ApplyAutoTagsAsync", shell.ApplyAutoTagsAsync);
     });
 
+    /// <summary>作品一覧の読み込み（ListWorks）の問い合わせごとの時間。</summary>
+    [RealDataFact]
+    public void ListWorks_QueryTimings()
+    {
+        var database = new MediaShelf.Data.CatalogDatabase(Path.Combine(DataDirectory!, "library.db"));
+        using var connection = database.Open();
+        int Read(string sql, bool strings = true)
+        {
+            using var command = connection.CreateCommand();
+            command.CommandText = sql;
+            using var reader = command.ExecuteReader();
+            var n = 0;
+            while (reader.Read())
+            {
+                for (var i = 0; i < reader.FieldCount; i++)
+                    _ = reader.IsDBNull(i) ? null : strings ? reader.GetValue(i) : null;
+                n++;
+            }
+            return n;
+        }
+        Measure("works の列だけ", () => Read("SELECT w.id, w.root_id, w.source_path, w.unit, w.kind, w.title, w.age_rating, w.needs_review, w.detect_reason, w.availability, w.size_bytes, w.updated_at, w.thumb_path, w.thumb_mode, w.created_at, w.modified_at, w.favorite, w.reviewed_at, w.main_ext FROM works w JOIN library_roots r ON r.id = w.root_id WHERE r.enabled = 1;"));
+        Measure("field_locks", () => Read("SELECT EXISTS (SELECT 1 FROM field_locks l WHERE l.work_id = w.id AND l.field = 'age_rating') FROM works w;"));
+        Measure("name_history", () => Read("SELECT (SELECT h.old_name FROM name_history h WHERE h.work_id = w.id ORDER BY h.id DESC LIMIT 1) FROM works w;"));
+        Measure("play_time", () => Read("SELECT (SELECT p.total_ms FROM play_time p WHERE p.work_id = w.id) FROM works w;"));
+        Measure("ai_tags の有無", () => Read("SELECT EXISTS (SELECT 1 FROM ai_tags a JOIN tags t ON t.name_key = a.tag_key JOIN work_tags wt ON wt.tag_id = t.id AND wt.work_id = a.work_id WHERE a.work_id = w.id AND a.added = 1) FROM works w;"));
+        Measure("タグ（名前順）", () => Read("SELECT wt.work_id, t.name FROM work_tags wt JOIN tags t ON t.id = wt.tag_id ORDER BY t.name;"));
+        Measure("タグ（並べない）", () => Read("SELECT wt.work_id, t.name FROM work_tags wt JOIN tags t ON t.id = wt.tag_id;"));
+        Measure("facts", () => Read("SELECT work_id, field, value, pattern FROM work_facts ORDER BY rowid;"));
+        var store = new MediaShelf.Data.CatalogStore(database);
+        Measure("store.ListWorks 全体", () => store.ListWorks().Count);
+    }
+
     private sealed class NullOpener : IFileOpener
     {
         public OpenResult Open(string fullPath) => OpenResult.Opened;

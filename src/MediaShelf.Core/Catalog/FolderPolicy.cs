@@ -110,6 +110,22 @@ public sealed class FolderPolicyResolver
         };
     }
 
+    /// <summary>
+    /// たくさんの作品をまとめて求めるとき（v1.14.1。起動時の 24 万件）: 作品の場所そのものに設定がなければ、親のフォルダーの結果と同じなので、
+    /// 親のフォルダーごとに 1 回だけ求めて使い回す。cache は呼ぶ側が一覧 1 回分だけ持つ。
+    /// </summary>
+    public FolderPolicy Resolve(string rootId, string relativePath, Dictionary<(string RootId, string Folder), FolderPolicy> cache)
+    {
+        var key = Key(relativePath);
+        if (key.Length == 0 || _settings.ContainsKey((rootId, key)))
+            return Resolve(rootId, key);
+        var slash = key.LastIndexOf('\\');
+        var parent = slash < 0 ? "" : key[..slash];
+        if (!cache.TryGetValue((rootId, parent), out var policy))
+            cache[(rootId, parent)] = policy = Resolve(rootId, parent);
+        return policy;
+    }
+
     /// <summary>照合用のキー（Windows のパスは大文字小文字を区別しない）。CatalogStore.PathKey と同じ規則。</summary>
     public static string Key(string relativePath) => relativePath.Replace('/', '\\').Trim('\\').ToUpperInvariant();
 }

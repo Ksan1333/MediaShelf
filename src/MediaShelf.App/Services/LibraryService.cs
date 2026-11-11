@@ -340,7 +340,8 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
     public IReadOnlyList<WorkSummary> ListWorks(IReadOnlyCollection<string>? ids = null)
     {
         var policies = GetFolderPolicies();
-        return store.ListWorks(ids).Select(w => w with { Policy = policies.Resolve(w.RootId, w.SourcePath) }).ToList();
+        var cache = new Dictionary<(string, string), FolderPolicy>();
+        return store.ListWorks(ids).Select(w => w with { Policy = policies.Resolve(w.RootId, w.SourcePath, cache) }).ToList();
     }
 
     // ---- アプリ内で開く（P2） ----
