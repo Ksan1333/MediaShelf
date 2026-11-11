@@ -204,9 +204,14 @@ public sealed partial class ShellViewModel
     /// <summary>「すべて」で入っているメディアのカード（Id。入っていなければ null）。</summary>
     private string? _openMedia;
 
-    /// <summary>「すべて」をメディアのカードで並べるか。新着の整理はいつもメディアのカードから（v1.15.0）。</summary>
-    private bool UsesMediaCards => (SelectedNav is { Label: MediaHubLabel, IsMedia: false, IsFolderBrowser: false }
-        && GroupBy == GroupBy.Auto && GroupDisplay == GroupDisplay.Folders && !IsTagJump) || UsesInboxMediaCards;
+    /// <summary>
+    /// 「メディア別」をメディアのカードで並べるか。グループ・見せ方の設定によらず、まず登録したメディアで分ける
+    /// （2026-11-11 ユーザー希望「メディア画面ではまず登録したメディアでフォルダ分けしてください」）。新着の整理もいつもメディアのカードから（v1.15.0）。
+    /// </summary>
+    private bool UsesMediaCards => (SelectedNav is { Label: MediaHubLabel, IsMedia: false, IsFolderBrowser: false } && !IsTagJump && MediaHubShowsCards) || UsesInboxMediaCards;
+
+    /// <summary>「メディア別」をメディアのカードで並べる（既定）。テストで、すべての作品を平らに並べて確かめるときだけ切る。</summary>
+    public bool MediaHubShowsCards { get; set; } = true;
 
     // ---- 新着の整理のメディアのカード（v1.15.0。2026-11-11 ユーザー希望「新着の整理はまずメディアごとにフォルダ分けしてその中でそれぞれ選択したい。
     // 入れる先もメディアごとに変えてほしい」）----

@@ -29,6 +29,20 @@ public partial class SettingsPanel : UserControl
         IsVisibleChanged += (_, _) => { if (IsVisible) LoadValues(); };
     }
 
+    /// <summary>
+    /// MediaShelf の設定の画面の「集める」の節に入れる形にする（2026-11-11 ユーザー希望「設定で MediaPick の設定を出来るように」）。
+    /// 設定の画面がスクロールするので、自分のスクロールと「設定」の見出しは外す。
+    /// </summary>
+    public SettingsPanel Embedded()
+    {
+        Scroll.Content = null;
+        Content = Body;
+        Heading.Visibility = Visibility.Collapsed;
+        Body.Children[1].Visibility = Visibility.Collapsed; // 「変更はすぐに保存されます。」は設定の節の説明に書いた
+        Body.Margin = new Thickness(0);
+        return this;
+    }
+
     public void LoadValues()
     {
         loading = true;

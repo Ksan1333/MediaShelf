@@ -27,9 +27,9 @@
         </Style>
     </UserControl.Resources>
 
-    <ScrollViewer VerticalScrollBarVisibility="Auto">
-        <StackPanel Margin="8,4,16,16" MaxWidth="980" HorizontalAlignment="Stretch">
-            <TextBlock Text="設定" FontSize="26" FontWeight="SemiBold"/>
+    <ScrollViewer x:Name="Scroll" VerticalScrollBarVisibility="Auto">
+        <StackPanel x:Name="Body" Margin="8,4,16,16" MaxWidth="980" HorizontalAlignment="Stretch">
+            <TextBlock x:Name="Heading" Text="設定" FontSize="26" FontWeight="SemiBold"/>
             <TextBlock Style="{StaticResource Note}" Text="変更はすぐに保存されます。"/>
 
             <TextBlock Style="{StaticResource Section}" Text="保存先"/>

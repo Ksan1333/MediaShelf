@@ -220,8 +220,9 @@ public static class SnapshotScenario
             };
             // 集めるの見本（MediaPick の統合の段階3）: 「集める」は引き継ぎの案内、「サイト」「ダウンロード」は引き継いだあとの画面
             // （サイトの中身はブラウザ（WebView2）が別の窓に描くので写らない）
-            var collect = options.Page is "集める" or "サイト" or "ダウンロード";
-            if (options.Page is "サイト" or "ダウンロード")
+            var collectSettings = options.Page == "設定" && options.SettingsTab == "集める"; // 設定の「集める」の節（引き継いだあと）
+            var collect = options.Page is "集める" or "サイト" or "ダウンロード" || collectSettings;
+            if (options.Page is "サイト" or "ダウンロード" || collectSettings)
             {
                 var collectStore = new MediaShelf.Collecting.Store(Path.Combine(data, MediaShelf.Collecting.CollectImport.FileName));
                 MediaShelf.Collecting.CollectImport.MarkOwned(collectStore);
@@ -236,6 +237,8 @@ public static class SnapshotScenario
             }
             var shell = new ShellViewModel(library, new ShellFileOpener(_ => null), dialogs ?? (IDialogService)new WpfDialogService(),
                 new ThumbnailService(Path.Combine(data, "thumbs"), shellThumbnails), players: new HeadlessPlayers(), dataDirectory: collect ? data : null);
+            // 複数選択の見本は、メディアの違う 3 作品を 1 画面に並べたいので、「メディア別」もカードにせず平らに並べる
+            shell.MediaHubShowsCards = !options.Multi;
             shell.CardSize = options.CardSize;
             shell.GroupBy = options.GroupBy;
             shell.GroupDisplay = options.GroupDisplay;

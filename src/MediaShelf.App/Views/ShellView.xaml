@@ -2237,6 +2237,15 @@
                     </Border>
                     </StackPanel>
 
+                    <!-- ===== 集める（MediaPick から移した設定。2026-11-11 ユーザー希望「設定で MediaPick の設定を出来るようにしてください」） ===== -->
+                    <StackPanel x:Name="SettingsSectionCollect">
+                    <TextBlock Text="集める" Style="{StaticResource SettingsSectionLabel}" />
+                    <TextBlock Style="{StaticResource SettingsNote}" Margin="4,0,0,8" Text="サイトから保存するときの保存先・YouTube・外部ツール（yt-dlp・ffmpeg）の設定です。変更はすぐに保存されます。" />
+                    <TextBlock x:Name="CollectSettingsEmpty" Style="{StaticResource SettingsNote}" Margin="4,0,0,8" Visibility="Collapsed"
+                               Text="左の一覧の「集める」の「サイト」で MediaPick から引き継ぐと、ここで設定できます。" />
+                    <ContentControl x:Name="CollectSettingsHost" Focusable="False" />
+                    </StackPanel>
+
                     <!-- ===== その他 ===== -->
                     <StackPanel x:Name="SettingsSectionOther">
                     <TextBlock Text="その他" Style="{StaticResource SettingsSectionLabel}" />

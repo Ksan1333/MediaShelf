@@ -129,6 +129,7 @@ public partial class ShellView
         "表示" => SettingsSectionView,
         "タグ" => SettingsSectionTag,
         "削除" => SettingsSectionDelete,
+        "集める" => SettingsSectionCollect,
         "その他" => SettingsSectionOther,
         _ => null,
     };

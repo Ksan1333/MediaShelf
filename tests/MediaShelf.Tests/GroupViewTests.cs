@@ -391,20 +391,18 @@ public sealed class GroupViewTests : IDisposable
     }
 
     [Fact]
-    public void AllMediaCards_OnlyWithAutoAndFolders()
+    public void AllMediaCards_WhateverTheGrouping()
     {
+        // 2026-11-11 ユーザー希望「メディア画面ではまず登録したメディアでフォルダ分けしてください」: グループ・見せ方によらず、まずメディアのカード
         Demo();
         var shell = new ShellViewModel(_library, new NullOpener(), new Dialogs());
         shell.Reload();
-        shell.OpenItemCommand.Execute(shell.Items.Cast<GroupCard>().First());
+        shell.GroupBy = GroupBy.None;
+        shell.GroupDisplay = GroupDisplay.Sections;
+        Assert.All(shell.Items, i => Assert.True(((GroupCard)i).IsMediaCard));
 
-        shell.GroupBy = GroupBy.Kind; // 種類でまとめる: メディアのカードから出て、種類のカード
-
-        Assert.False(shell.IsInGroup);
-        Assert.All(shell.Items, i => Assert.False(((GroupCard)i).IsMediaCard));
-        shell.GroupBy = GroupBy.Auto;
-        shell.GroupDisplay = GroupDisplay.Sections; // 見出しで分ける: 作品が並ぶ
-        Assert.All(shell.Items, i => Assert.IsType<WorkRow>(i));
+        shell.OpenItemCommand.Execute(shell.Items.Cast<GroupCard>().First(c => c.Label == "動画"));
+        Assert.All(shell.Items, i => Assert.IsType<WorkRow>(i)); // 入ると、そのメディアの作品（まとめない設定のまま）
     }
 
     [Fact]

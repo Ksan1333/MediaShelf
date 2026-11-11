@@ -101,6 +101,7 @@ internal static class TestShell
 {
     public static MediaShelf.App.ViewModels.ShellViewModel Flat(MediaShelf.App.ViewModels.ShellViewModel shell)
     {
+        shell.MediaHubShowsCards = false; // 「メディア別」はいつもメディアのカードから（2026-11-11）。すべての作品を並べて確かめるテストは切る
         if (shell.GroupDisplay == MediaShelf.App.Services.GroupDisplay.Folders)
             shell.GroupDisplay = MediaShelf.App.Services.GroupDisplay.Sections;
         return shell;

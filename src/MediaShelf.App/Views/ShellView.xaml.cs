@@ -36,6 +36,8 @@ public partial class ShellView : UserControl
                 shell.VideoWindow = _videoWindow;
                 if (shell.CollectPageName is { } collectPage)
                     ShowCollect(shell, collectPage);
+                if (shell.IsSettingsPage)
+                    ShowCollectSettings(shell);
             }
         };
     }
@@ -111,6 +113,16 @@ public partial class ShellView : UserControl
         _collect.Show(page);
     }
 
+    /// <summary>設定の「集める」の節。引き継いだあと、初めて設定を開いたときに作る（引き継ぐ前は案内だけ）。</summary>
+    private void ShowCollectSettings(ShellViewModel shell)
+    {
+        if (CollectSettingsHost.Content is not null || shell.DataDirectory.Length == 0)
+            return;
+        var panel = MediaShelf.App.Collect.CollectView.CreateSettings(shell, shell.DataDirectory, () => _collect?.RefreshFolders());
+        CollectSettingsHost.Content = panel;
+        CollectSettingsEmpty.Visibility = panel is null ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     private void OnShellChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
         if (sender is not ShellViewModel shell)
@@ -119,6 +131,8 @@ public partial class ShellView : UserControl
             UpdateSortHeaders(shell);
         if (e.PropertyName == nameof(ShellViewModel.CollectPageName) && shell.CollectPageName is { } collectPage)
             ShowCollect(shell, collectPage);
+        if (e.PropertyName == nameof(ShellViewModel.IsSettingsPage) && shell.IsSettingsPage)
+            ShowCollectSettings(shell);
         if (e.PropertyName == nameof(ShellViewModel.IsVideoOpen))
             UpdateVideoArea();
         if (e.PropertyName == nameof(ShellViewModel.DuplicatePageText))

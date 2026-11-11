@@ -13,8 +13,8 @@ using Microsoft.Web.WebView2.Core;
 namespace MediaShelf.App.Collect;
 
 /// <summary>
-/// 集めるの画面（MediaPick の統合の段階3。2026-11-11）。MediaPick の窓の中身（サイト・YouTube・URL から保存・保存先の設定と、
-/// 右のダウンロード欄）を MediaShelf の中に置く。左の一覧の「集める」の「サイト」「ダウンロード」から開く。
+/// 集めるの画面（MediaPick の統合の段階3。2026-11-11）。MediaPick の窓の中身（サイト・YouTube・URL から保存・ダウンロード）を MediaShelf の中に置く。
+/// 保存先などの設定は、MediaShelf の設定の画面の「集める」の節（<see cref="SettingsPanel"/>）で変える。左の一覧の「集める」の「サイト」「ダウンロード」から開く。
 /// サイトのタブはサイトのアイコンだけで出す（名前はマウスを乗せると出る。2026-11-11 ユーザー希望）。サイトの画面の右のダウンロードの欄は出さない（同日。左の一覧の「ダウンロード」で見る）。
 /// 初めて開いたときは、MediaPick からの引き継ぎ（<see cref="CollectTakeover"/>）を案内し、押したら引き継いで始める。
 /// 保存が終わった作品は、再走査を待たずにライブラリへ入れる（<see cref="ShellViewModel.TakeInSavedAsync"/>）。
@@ -167,29 +167,20 @@ public sealed class CollectView : UserControl
         });
 
         icons = new SiteIcons(Path.Combine(folder, "icons"));
-        var settings = new SettingsPanel(store, folder, SetStatus);
         foreach (var (source, _, home) in SiteList)
         {
             var page = new SitePage(store, downloads, source, home, SetStatus);
-            page.FolderChanged += settings.LoadValues;
             page.RegisterCreatorRequested += (_, _) => SetStatus("作者の登録は、アーティストの画面（統合の段階4）でできるようになります。");
             sites.Add(page);
         }
         urlPage = new UrlPage(store, downloads, SetStatus);
         urlPage.RegisterCreatorRequested += (_, _) => SetStatus("作者の登録は、アーティストの画面（統合の段階4）でできるようになります。");
-        settings.Saved += () =>
-        {
-            foreach (var s in sites)
-                s.RefreshFolder();
-            urlPage.RefreshFolder();
-        };
         downloadsPage = new DownloadsPage(store, downloads, SetStatus) { OpenSaved = path => _ = shell.OpenFileAsync(path) };
 
         for (var i = 0; i < SiteList.Length; i++)
             pages.Add((SiteList[i].Name, sites[i]));
         pages.Add(("YouTube", new PlaylistPanel(store, downloads, folder, SetStatus)));
         pages.Add(("URL から保存", urlPage));
-        pages.Add(("保存先の設定", settings));
         pages.Add(("ダウンロード", downloadsPage));
 
         // 上: サイトのタブ。下: 画面
@@ -233,8 +224,35 @@ public sealed class CollectView : UserControl
             current.Exit += (_, _) => downloads.StopProcesses();
     }
 
-    /// <summary>タブの名前（サイト・YouTube・URL から保存・保存先の設定）と、ダウンロードの一覧のタブ。</summary>
-    public static IReadOnlyList<string> TabNames { get; } = [.. SiteList.Select(s => s.Name), "YouTube", "URL から保存", "保存先の設定", .. DownloadTabNames.Keys];
+    /// <summary>タブの名前（サイト・YouTube・URL から保存）と、ダウンロードの一覧のタブ。</summary>
+    public static IReadOnlyList<string> TabNames { get; } = [.. SiteList.Select(s => s.Name), "YouTube", "URL から保存", .. DownloadTabNames.Keys];
+
+    /// <summary>設定の画面で保存先を変えたとき、サイトの画面の保存先の表示を読み直す。</summary>
+    public void RefreshFolders()
+    {
+        foreach (var s in sites)
+            s.RefreshFolder();
+        urlPage?.RefreshFolder();
+    }
+
+    /// <summary>
+    /// 設定の画面の「集める」の節に入れる設定の欄を作る。引き継ぐ前（collect.db を MediaShelf が持っていない）は null。
+    /// </summary>
+    public static SettingsPanel? CreateSettings(ShellViewModel shell, string dataFolder, Action saved)
+    {
+        if (!CollectTakeover.IsOwned(dataFolder))
+            return null;
+        var app = Application.Current;
+        if (app is not null && app.Dispatcher.CheckAccess() && app.TryFindResource("MediaPickShuBrush") is null)
+            app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/MediaShelf;component/Collect/Ui/CollectTheme.xaml", UriKind.Relative) });
+        var folder = CollectFolder(dataFolder);
+        Directory.CreateDirectory(folder);
+        var panel = new SettingsPanel(new Store(Path.Combine(dataFolder, CollectImport.FileName)), folder, text => shell.StatusText = text).Embedded();
+        if (app is null || !app.Dispatcher.CheckAccess())
+            panel.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/MediaShelf;component/Collect/Ui/CollectTheme.xaml", UriKind.Relative) });
+        panel.Saved += saved;
+        return panel;
+    }
 
     static IReadOnlyDictionary<string, DownloadsPage.ListTab> DownloadTabNames => new Dictionary<string, DownloadsPage.ListTab>
     {
