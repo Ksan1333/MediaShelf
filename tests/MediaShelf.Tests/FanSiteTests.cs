@@ -105,7 +105,18 @@ public sealed class FanSiteTests : IDisposable
 
         Assert.True(saved);
         Assert.Equal(FolderFormats.FanPostsId, _library.GetFolderPolicies().Own(RootId, "fan")!.FormatId); // 投稿ごとの形式を自動で付ける
+        shell.GroupBy = GroupBy.None; // 共通の表示はグループなし（実際の設定と同じ）
         shell.SelectedNav = shell.NavItems.Single(n => n.Media?.Id == fan.Id);
+        // まだ表示を変えていないファンサイトは、作者のフォルダーのカードで開き、入ると投稿の行（2026-11-11 ユーザー希望）
+        Assert.Equal((GroupBy.TopFolder, GroupDisplay.Folders), (shell.GroupBy, shell.GroupDisplay));
+        Assert.Equal(["別の架空の作家", "架空の作家"], shell.Items.OfType<GroupCard>().Select(g => g.Label).Order(StringComparer.Ordinal));
+        Assert.False(shell.IsPostView);
+        shell.OpenItemCommand.Execute(shell.Items.OfType<GroupCard>().Single(g => g.Label == "架空の作家"));
+        Assert.True(shell.IsPostView);
+        Assert.Equal(2, shell.Items.Count);
+
+        // 見出しで分けると、作者の見出しの下に投稿の行
+        shell.GroupDisplay = GroupDisplay.Sections;
         Assert.True(shell.IsPostView);
         Assert.False(shell.ShowCardList);
         Assert.False(shell.ShowDetailList);
@@ -123,13 +134,10 @@ public sealed class FanSiteTests : IDisposable
         Assert.StartsWith("2024/08/11 · 4 ファイル", summer.PostInfoText);
         Assert.Contains("2024-08-11_架空の夏の投稿_3.mp4", summer.PostFileChips);
 
-        // フォルダーにまとめると作家のカードが並び、入ると投稿の行になる
-        shell.GroupDisplay = GroupDisplay.Folders;
-        Assert.Equal(["別の架空の作家", "架空の作家"], shell.Items.OfType<GroupCard>().Select(g => g.Label).Order(StringComparer.Ordinal));
-        Assert.False(shell.IsPostView);
-        shell.OpenItemCommand.Execute(shell.Items.OfType<GroupCard>().Single(g => g.Label == "架空の作家"));
-        Assert.True(shell.IsPostView);
-        Assert.Equal(2, shell.Items.Count);
+        // 変えた表示はファンサイトに覚え、次も同じ
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "すべて");
+        shell.SelectedNav = shell.NavItems.Single(n => n.Media?.Id == fan.Id);
+        Assert.Equal(GroupDisplay.Sections, shell.GroupDisplay);
 
         // 対象から外すと、自動で付けた形式も外す
         await shell.SaveMediaAsync(fan.Id, new MediaEditRequest(fan.Name, fan.Icon, fan.OpenAs, fan.Extensions, [], null));

@@ -53,7 +53,8 @@ public sealed partial class ShellViewModel
         foreach (var row in rows)
             row.PostFiles = []; // 読んでいる間にもう一度頼まない
         var ui = TaskScheduler.FromCurrentSynchronizationContext();
-        _postFilesLoad = Task.Run(() => rows.Select(r => (Row: r, Files: _library.GetWorkFileNames(r.Work))).ToList())
+        var previous = _postFilesLoad; // 前に頼んだ分も待てるようにする（グループに入る・見せ方を変えるなどで続けて頼む）
+        var load = Task.Run(() => rows.Select(r => (Row: r, Files: _library.GetWorkFileNames(r.Work))).ToList())
             .ContinueWith(task =>
             {
                 if (task.IsCompletedSuccessfully)
@@ -62,5 +63,6 @@ public sealed partial class ShellViewModel
                         row.PostFiles = files;
                 }
             }, ui);
+        _postFilesLoad = Task.WhenAll(previous, load);
     }
 }

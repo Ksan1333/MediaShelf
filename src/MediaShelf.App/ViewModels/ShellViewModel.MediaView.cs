@@ -44,7 +44,11 @@ public sealed partial class ShellViewModel
     private void ApplyViewFor(NavItem? item)
     {
         var id = item?.Media?.Id;
-        var target = id is not null && _mediaViews.TryGetValue(id, out var own) ? own : _commonView;
+        var target = id is not null && _mediaViews.TryGetValue(id, out var own) ? own
+            // v1.15.0（2026-11-11 ユーザー希望「まず作者でフォルダが分かれてるからそれをフォルダとして表示して、開いたら作品ごとに表示」）:
+            // ファンサイトは、まだ表示を変えていなければ作者（対象フォルダーのすぐ下のフォルダー）のカードで開き、入ると投稿の行
+            : item?.Media?.BuiltinKey == MediaShelf.Core.Model.BuiltinMedia.Fan ? _commonView with { GroupBy = GroupBy.TopFolder, GroupDisplay = GroupDisplay.Folders }
+            : _commonView;
         _viewMediaId = id;
         _applyingView = true;
         try
