@@ -110,7 +110,7 @@ public partial class ShellViewModel
 
         if (kind is MediaKind.Video or MediaKind.Audio && _players is not null)
         {
-            var items = media.Select(p => new PlaylistItem(p, isFolder ? Path.GetRelativePath(path, Path.ChangeExtension(p, null)).Replace(Path.DirectorySeparatorChar.ToString(), " / ", StringComparison.Ordinal)
+            var items = media.Select(p => new PlaylistItem(p, isFolder ? Path.GetRelativePath(path, p).Replace(Path.DirectorySeparatorChar.ToString(), " / ", StringComparison.Ordinal)
                 : title)).ToList();
             if (StartPlayer(row, items, 0, 0, _ => null))
                 StatusText = $"「{title}」を再生します（ライブラリの外のファイル）";
@@ -144,7 +144,7 @@ public partial class ShellViewModel
     private static WorkRow LooseRow(string path, bool isFolder, MediaKind kind)
     {
         var name = Path.GetFileName(path);
-        var title = isFolder ? name : Path.GetFileNameWithoutExtension(name);
+        var title = name; // ファイルは拡張子まで出す（2026-11-11 ユーザー希望「ファイル名を表示するときは基本的に拡張子まですべて表示してほしい」）
         var info = isFolder ? null : new FileInfo(path);
         var work = new WorkSummary("loose:" + path, LooseRootId, path, isFolder ? WorkUnit.Folder : WorkUnit.File, kind, title,
             AgeRating.Unrated, false, null, Availability.Online, info is { Exists: true } ? info.Length : 0,
@@ -243,7 +243,7 @@ public partial class ShellViewModel
                 FileCategory.Archive => (ZipPageSource.Open(path), null),
                 FileCategory.Pdf => (PdfPageSource.Open(path), null),
                 _ => images.Count == 0 ? (null, "画像がありません")
-                    : (new FilePageSource(images, images.Select(p => Path.GetFileNameWithoutExtension(p)).ToList()), null),
+                    : (new FilePageSource(images, images.Select(p => Path.GetFileName(p)).ToList()), null),
             };
         }
         catch (ReadingException ex)

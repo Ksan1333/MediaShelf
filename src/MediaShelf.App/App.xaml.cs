@@ -1,6 +1,8 @@
-﻿using System.Windows;
+﻿using System.IO;
+using System.Windows;
 using MediaShelf.App.Diagnostics;
 using MediaShelf.App.Services;
+using MediaShelf.Core.Model;
 
 namespace MediaShelf.App;
 
@@ -58,18 +60,11 @@ public partial class App : Application
         {
             shell.StopPlaybackForExit();
         };
-        MainWindow.Show();
         // 起動したらホームを出す（v0.57.0）。読み込む前に切り替え、重い「すべて」の一覧を作らない（v0.58.0）。
-        // 前回のタブは開き直さない（2026-11-10 ユーザー指定「アプリを開くと勝手に複数タブ開く。これやめてほしい」）
+        // 前回のタブは開き直さない（2026-11-10 ユーザー指定「アプリを開くと勝手に複数タブ開く。これやめてほしい」）。
+        // 窓を出す前に切り替えて、最初の画面を 2 度描かない（v1.13.2）
         if (!sample)
             shell.ShowHome();
-        if (sample)
-        {
-            await shell.ReloadAsync();
-            await shell.ScanAllCommand.ExecuteAsync(null);
-            shell.StatusText = "サンプル: 架空のライブラリです。新着の整理で入れる先へ移したり、消したりしても、あなたのライブラリには影響しません（閉じると消えます）";
-            return;
-        }
 
         Task? reload = null;
         // ふつうの MediaShelf として動き始める: ライブラリを読み込み、ガイド・再走査・自動のタグ
@@ -85,6 +80,27 @@ public partial class App : Application
             await shell.ApplyAutoTagsAsync();
         }
 
+        // エクスプローラーなどからファイルを渡されて起動した: ビュワーだけのモード。起動時の読み込みなどはしない
+        // （2026-11-11 ユーザー希望「起動時のバックグラウンド処理を省略してください。完全ビュワーモードにしてください」）。
+        // 画像・ZIP・PDF は窓を出す前に開き、ホームを描かずにいきなりビューアを出す（v1.13.2。2026-11-11 ユーザー指摘「立ち上がりが遅く感じる」）。
+        // 動画・音声・フォルダーは再生の窓が要るので、窓を出してから開く
+        var openPath = sample ? null : OpenFileChannel.PathFromArgs(e.Args, skipExe: false);
+        var openedBeforeShow = openPath is not null && File.Exists(openPath)
+            && FileClassifier.Classify(openPath) is not (FileCategory.Video or FileCategory.Audio);
+        if (openPath is not null)
+            shell.EnterViewerOnly(StartLibrary);
+        if (openedBeforeShow)
+            await shell.OpenFileAsync(openPath!);
+
+        MainWindow.Show();
+        if (sample)
+        {
+            await shell.ReloadAsync();
+            await shell.ScanAllCommand.ExecuteAsync(null);
+            shell.StatusText = "サンプル: 架空のライブラリです。新着の整理で入れる先へ移したり、消したりしても、あなたのライブラリには影響しません（閉じると消えます）";
+            return;
+        }
+
         // ほかのアプリ（Hiroi など）から「このファイルを開いて」と頼まれたら、窓を前に出して開く（v1.13.0）
         var window = MainWindow;
         OpenFileChannel.Listen(path => Dispatcher.InvokeAsync(async () =>
@@ -98,12 +114,10 @@ public partial class App : Application
         }), _listening.Token);
         Exit += (_, _) => _listening.Cancel();
 
-        if (OpenFileChannel.PathFromArgs(e.Args, skipExe: false) is { } openPath)
+        if (openPath is not null)
         {
-            // エクスプローラーなどからファイルを渡されて起動した: ビュワーだけのモード。起動時の読み込みなどはしない
-            // （2026-11-11 ユーザー希望「起動時のバックグラウンド処理を省略してください。完全ビュワーモードにしてください」）
-            shell.EnterViewerOnly(StartLibrary);
-            await shell.OpenFileAsync(openPath);
+            if (!openedBeforeShow)
+                await shell.OpenFileAsync(openPath);
             await shell.LeaveViewerOnlyIfNothingOpenAsync();
             return;
         }

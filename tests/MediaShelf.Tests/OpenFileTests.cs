@@ -158,11 +158,11 @@ public sealed class OpenFileTests : IDisposable
         var viewer = Assert.IsType<ViewerViewModel>(shell.Viewer);
         Assert.Equal(3, viewer.PageCount);
         Assert.Equal(1, viewer.CurrentPage);
-        Assert.Equal(["20261109-架空の投稿_1", "20261109-架空の投稿_2", "20261109-架空の投稿_10"], shell.ViewerItems.Select(r => r.Title));
-        Assert.Equal("20261109-架空の投稿_2", shell.ViewerCurrent?.Title);
+        Assert.Equal(["20261109-架空の投稿_1" + ext, "20261109-架空の投稿_2" + ext, "20261109-架空の投稿_10" + ext], shell.ViewerItems.Select(r => r.Title)); // ファイル名は拡張子まで出す
+        Assert.Equal("20261109-架空の投稿_2" + ext, shell.ViewerCurrent?.Title);
         viewer.Next();
         Assert.Equal(2, viewer.CurrentPage);
-        Assert.Equal("20261109-架空の投稿_10", shell.ViewerCurrent?.Title); // 送ると左の一覧の選択もついてくる
+        Assert.Equal("20261109-架空の投稿_10" + ext, shell.ViewerCurrent?.Title); // 送ると左の一覧の選択もついてくる
         Assert.True(ShellViewModel.IsLoose(shell.ViewerCurrent!.Work));
         Assert.False(shell.HasActionWork);
 
@@ -192,7 +192,7 @@ public sealed class OpenFileTests : IDisposable
         await shell.OpenFileAsync(Path.Combine(folder, "山.jpg"));
         var viewer = Assert.IsType<ViewerViewModel>(shell.Viewer);
         Assert.Equal(4, viewer.PageCount);
-        Assert.Equal("山", shell.ViewerCurrent?.Title);
+        Assert.Equal("山.jpg", shell.ViewerCurrent?.Title);
         Assert.StartsWith("同じフォルダーの画像（4）", shell.ViewerItemsText, StringComparison.Ordinal);
 
         // 1 枚だけの投稿も、同じフォルダーの画像を並べる
@@ -395,6 +395,7 @@ public sealed class OpenFileTests : IDisposable
             }
         }, cancel.Token, name);
 
+        await WaitUntil(() => OpenFileChannel.PipeExists(name)); // 動いている MediaShelf は待ち受けている
         Assert.True(OpenFileChannel.TrySend(@"E:日本語 フォルダー動画.mp4", 3000, name));
         Assert.True(OpenFileChannel.TrySend(@"F:.png", 3000, name)); // 続けて何度でも受け取る
         await second.Task.WaitAsync(TimeSpan.FromSeconds(10));
@@ -464,8 +465,8 @@ public sealed class OpenFileTests : IDisposable
         Assert.Equal("ごみ箱へ移す", dialogs.LastConfirm);
         var viewer = Assert.IsType<ViewerViewModel>(shell.Viewer);
         Assert.Equal(2, viewer.PageCount);
-        Assert.Equal("う", shell.ViewerCurrent?.Title); // 次の画像へ
-        Assert.Equal(["あ", "う"], shell.ViewerItems.Select(r => r.Title));
+        Assert.Equal("う" + ext, shell.ViewerCurrent?.Title); // 次の画像へ
+        Assert.Equal(["あ" + ext, "う" + ext], shell.ViewerItems.Select(r => r.Title));
         Assert.True(shell.IsViewerOnly);
         Assert.Equal(0, started());
 
@@ -488,7 +489,7 @@ public sealed class OpenFileTests : IDisposable
 
         Assert.Empty(recycle.Recycled);
         Assert.True(File.Exists(Path.Combine(folder, "い" + ext)));
-        Assert.Equal("い", shell.ViewerCurrent?.Title);
+        Assert.Equal("い" + ext, shell.ViewerCurrent?.Title);
     }
 
     [Fact]
@@ -506,7 +507,7 @@ public sealed class OpenFileTests : IDisposable
         var viewer = Assert.IsType<ViewerViewModel>(shell.Viewer);
         Assert.Equal(3, viewer.PageCount);
         Assert.Equal(1, viewer.CurrentPage);
-        Assert.Equal("高い山", shell.ViewerCurrent?.Title);
+        Assert.Equal("高い山" + ext, shell.ViewerCurrent?.Title);
         Assert.Equal(Path.Combine(folder, "高い山" + ext), shell.ViewerCurrent?.Work.SourcePath);
         Assert.False(shell.IsViewedHolding);
         Assert.True(shell.IsViewerOnly);

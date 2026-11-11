@@ -388,7 +388,7 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
                 return (null, "ファイルが見つかりません。再走査してください");
             return FileClassifier.Classify(path) == FileCategory.Archive
                 ? ZipPlaylist(path, store.GetPreferredVariant(work.Id))
-                : ([new PlaylistItem(path, Path.GetFileNameWithoutExtension(work.SourcePath))], null);
+                : ([new PlaylistItem(path, Path.GetFileName(work.SourcePath))], null);
         }
         var assets = AssetPaths(work).ToList();
         var audio = PlaylistOrder.PreferMp3(assets.Where(p => FileClassifier.Classify(p) == FileCategory.Audio))
@@ -407,7 +407,7 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
         var items = keep
             .Select(i => new PlaylistItem(Path.Combine(rootPath, absolute[i]),
                 // 日本語のフォントでは「\」が「¥」に見えるので、区切りは「 / 」で見せる
-                Path.ChangeExtension(relative[i], null).Replace(Path.DirectorySeparatorChar.ToString(), " / ", StringComparison.Ordinal)))
+                relative[i].Replace(Path.DirectorySeparatorChar.ToString(), " / ", StringComparison.Ordinal)))
             .ToList();
         return items.Count == 0
             ? (null, work.Kind == MediaKind.Audio ? "フォルダーの中に音声がありません" : "フォルダーの中に動画がありません")
@@ -443,7 +443,7 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
         var common = top is not null && paths.All(p => p.StartsWith(top, StringComparison.OrdinalIgnoreCase)) ? top.Length : 0;
         var relative = paths.Select(p => p[common..]).ToList();
         return (PlaylistOrder.FirstVariant(relative, preferred).Select(i => new PlaylistItem(ZipMedia.Url(zipPath, byPath[paths[i]]),
-            Path.ChangeExtension(relative[i], null).Replace("\\", " / ", StringComparison.Ordinal))).ToList(), null);
+            relative[i].Replace("\\", " / ", StringComparison.Ordinal))).ToList(), null);
     }
 
     /// <summary>

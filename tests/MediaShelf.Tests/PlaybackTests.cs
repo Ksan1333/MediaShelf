@@ -442,7 +442,7 @@ public sealed class PlaybackTests : IDisposable
         Assert.True(shell.IsMiniPlayerVisible);
         Assert.False(shell.IsVideoOpen);
         Assert.Equal(2, player.Items.Count);
-        Assert.Equal("mp3 / 01 はじまり", player.ItemTitle); // フォルダーの中の曲を自然順に
+        Assert.Equal("mp3 / 01 はじまり.mp3", player.ItemTitle); // フォルダーの中の曲を自然順に
         player.NextItem();
         await WaitUntil(() => !player.IsLoading, "2 曲目の読み込み");
         player.Seek(1.0);
@@ -458,7 +458,7 @@ public sealed class PlaybackTests : IDisposable
 
         await shell.OpenCommand.ExecuteAsync(row);
         Assert.Null(shell.Player); // 開いただけでは再生しない
-        Assert.Equal("02 おわり（2 曲目）の " + PlayerViewModel.Clock(progress.PositionMs.Value / 1000.0) + " から", shell.Contents!.ResumeText);
+        Assert.Equal("02 おわり.mp3（2 曲目）の " + PlayerViewModel.Clock(progress.PositionMs.Value / 1000.0) + " から", shell.Contents!.ResumeText);
         shell.Contents.ResumeCommand.Execute(null);
         await WaitUntil(() => shell.Player is not null, "続きから再生");
         Assert.Equal(1, shell.Player!.Index);
@@ -479,7 +479,7 @@ public sealed class PlaybackTests : IDisposable
 
         var player = await PlayAudioAsync(shell, row);
         Assert.Null(shell.Contents!.ResumeText); // 初めてなら「再生」だけ
-        Assert.Equal(["mp3 / 01 はじまり", "mp3 / 02 おわり"], player.Items.Select(i => i.Title)); // wav/ の同じ曲は流さない
+        Assert.Equal(["mp3 / 01 はじまり.mp3", "mp3 / 02 おわり.mp3"], player.Items.Select(i => i.Title)); // wav/ の同じ曲は流さない
         Assert.Same(row, player.Work); // ミニプレイヤーのサムネイル
         shell.ClosePlayerCommand.Execute(null);
     }
@@ -496,9 +496,9 @@ public sealed class PlaybackTests : IDisposable
         var player = await PlayAudioAsync(shell, row);
         Assert.True(shell.IsMiniPlayerVisible);
         // 作品名のフォルダーは省く。wav は流さない。同じ曲の別版（SEなし）は流さず、最初のフォルダー（SEあり）だけ
-        Assert.Equal(["SEあり / mp3 / 01 おはよう", "SEあり / mp3 / 02 おやすみ"], player.Items.Select(i => i.Title));
+        Assert.Equal(["SEあり / mp3 / 01 おはよう.mp3", "SEあり / mp3 / 02 おやすみ.mp3"], player.Items.Select(i => i.Title));
         Assert.Equal(["SEあり / mp3", "SEあり / mp3"], player.Items.Select(i => i.Group));
-        Assert.Equal("01 おはよう", player.Items[0].Name);
+        Assert.Equal("01 おはよう.mp3", player.Items[0].Name);
         await WaitUntil(() => !player.IsLoading && player.Duration > 2, "ZIP の中の 1 曲目");
         Assert.Null(player.Error);
         player.NextItem();
@@ -536,14 +536,14 @@ public sealed class PlaybackTests : IDisposable
         var withoutSe = contents.Roots[1].Children[0].Children[0];
         await contents.ActivateCommand.ExecuteAsync(withoutSe);
         await WaitUntil(() => shell.Player is not null, "再生");
-        Assert.Equal(["SEなし / mp3 / 01 おはよう"], shell.Player!.Items.Select(i => i.Title));
+        Assert.Equal(["SEなし / mp3 / 01 おはよう.mp3"], shell.Player!.Items.Select(i => i.Title));
         Assert.True(withoutSe.IsCurrent);
         Assert.True(shell.IsContentsOpen); // 再生しても中身の画面は開いたまま
 
         // フォルダーを再生: SEあり の mp3 だけ（wav の同じ曲は流さない）。曲が変わると印も移る
         contents.PlayFolderCommand.Execute(withSe);
         await WaitUntil(() => shell.Player!.Items.Count == 2, "フォルダーの再生");
-        Assert.Equal(["SEあり / mp3 / 01 おはよう", "SEあり / mp3 / 02 おやすみ"], shell.Player!.Items.Select(i => i.Title));
+        Assert.Equal(["SEあり / mp3 / 01 おはよう.mp3", "SEあり / mp3 / 02 おやすみ.mp3"], shell.Player!.Items.Select(i => i.Title));
         shell.Player.NextItem();
         Assert.True(withSe.Children[0].Children[1].IsCurrent);
         Assert.False(withSe.Children[0].Children[0].IsCurrent);
@@ -569,7 +569,7 @@ public sealed class PlaybackTests : IDisposable
 
         await shell.Contents.ActivateCommand.ExecuteAsync(wav);
         await WaitUntil(() => shell.Player is not null, "再生");
-        Assert.Equal(["SEあり / wav / 01 おはよう", "SEあり / wav / 02 おやすみ"], shell.Player!.Items.Select(i => i.Title));
+        Assert.Equal(["SEあり / wav / 01 おはよう.wav", "SEあり / wav / 02 おやすみ.wav"], shell.Player!.Items.Select(i => i.Title));
         shell.ClosePlayerCommand.Execute(null);
         await shell.WhenProgressSaved();
 
@@ -711,7 +711,7 @@ public sealed class PlaybackTests : IDisposable
         Assert.False(withSe.IsDefaultVariant);
         contents.PlayFromStartCommand.Execute(null);
         await WaitUntil(() => shell.Player is not null, "再生");
-        Assert.Equal(["SEなし / mp3 / 01 おはよう"], shell.Player!.Items.Select(i => i.Title));
+        Assert.Equal(["SEなし / mp3 / 01 おはよう.mp3"], shell.Player!.Items.Select(i => i.Title));
         shell.ClosePlayerCommand.Execute(null);
         Assert.Equal("SEなし", library.GetPreferredVariant(row.Work));
 
@@ -734,7 +734,7 @@ public sealed class PlaybackTests : IDisposable
         await shell.OpenCommand.ExecuteAsync(row);
 
         Assert.True(shell.IsVideoOpen);
-        Assert.Equal(["A_教室", "data / video / A_1a", "data / voice / A_01", "data / voice / A_02"], shell.Player!.Items.Select(i => i.Title));
+        Assert.Equal(["A_教室.mkv", "data / video / A_1a.mkv", "data / voice / A_01.mp3", "data / voice / A_02.mp3"], shell.Player!.Items.Select(i => i.Title));
         Assert.Empty(opener.Opened); // 再生では HTML を開かない
         shell.ClosePlayerCommand.Execute(null);
 

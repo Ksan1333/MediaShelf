@@ -31,9 +31,15 @@ public static class OpenFileChannel
     /// <summary>動いている MediaShelf にパスを渡す。受け取ったら true（動いていない・古い版で受け取れないなら false）。</summary>
     public static bool TrySend(string path, int timeoutMs = 1500, string? pipeName = null)
     {
+        var name = pipeName ?? DefaultPipeName;
+        // 受け手のパイプがなければ（MediaShelf が動いていなければ）すぐに諦める。Connect は相手がいないと timeoutMs まで待ち続けるので、
+        // エクスプローラーから開くたびに起動が 1.5 秒遅れていた（2026-11-11 ユーザー指摘「エクスプローラーからの立ち上がりが遅く感じる」）
+        // 動いている MediaShelf が受け渡しの合間でパイプを作り直しているときだけは、パイプができるまで待つ
+        if (!PipeExists(name) && !(OtherAppRunning() && WaitForPipe(name, timeoutMs)))
+            return false;
         try
         {
-            using var pipe = new NamedPipeClientStream(".", pipeName ?? DefaultPipeName, PipeDirection.InOut, PipeOptions.CurrentUserOnly);
+            using var pipe = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.CurrentUserOnly);
             pipe.Connect(timeoutMs);
             // 受け取った側が窓を前に出せるようにする（前に出せるのは、今前にいるアプリから起動されたこちら側だけ）
             AllowSetForegroundWindow(AsfwAny);
@@ -53,13 +59,22 @@ public static class OpenFileChannel
     /// <summary>ほかの MediaShelf から渡されるパスを待ち受ける（アプリが終わるまで）。受け取ったら onPath を呼ぶ（呼ぶスレッドは決まっていない）。</summary>
     public static void Listen(Action<string> onPath, CancellationToken cancel, string? pipeName = null)
     {
+        // 2 本で待ち受け、1 本が受け取っている間も（作り直している間も）パイプがなくならないようにする（v1.13.2。送る側はパイプがなければすぐ諦める）
+        for (var i = 0; i < ListenerCount; i++)
+            ListenOne(onPath, cancel, pipeName);
+    }
+
+    private const int ListenerCount = 2;
+
+    private static void ListenOne(Action<string> onPath, CancellationToken cancel, string? pipeName)
+    {
         _ = Task.Run(async () =>
         {
             while (!cancel.IsCancellationRequested)
             {
                 try
                 {
-                    await using var pipe = new NamedPipeServerStream(pipeName ?? DefaultPipeName, PipeDirection.InOut, 1,
+                    await using var pipe = new NamedPipeServerStream(pipeName ?? DefaultPipeName, PipeDirection.InOut, ListenerCount,
                         PipeTransmissionMode.Message, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
                     await pipe.WaitForConnectionAsync(cancel);
                     using var buffer = new MemoryStream();
@@ -96,6 +111,60 @@ public static class OpenFileChannel
                 }
             }
         }, cancel);
+    }
+
+    /// <summary>この利用者の名前付きパイプがあるか（つながずに、パイプの一覧から探す）。</summary>
+    public static bool PipeExists(string name)
+    {
+        try
+        {
+            return Directory.EnumerateFiles(@"\\.\pipe\")
+                .Any(p => string.Equals(p.AsSpan(@"\\.\pipe\".Length).ToString(), name, StringComparison.OrdinalIgnoreCase));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return true; // 一覧を読めなければ、これまでどおりつないでみる
+        }
+    }
+
+    private static bool WaitForPipe(string name, int timeoutMs)
+    {
+        var deadline = Environment.TickCount64 + timeoutMs;
+        while (Environment.TickCount64 < deadline)
+        {
+            Thread.Sleep(50);
+            if (PipeExists(name))
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// ほかの MediaShelf が動いているか。KsanHub で入れた MediaShelf の起動用の exe（Velopack の stub。隣に current\ がある）は数えない。
+    /// </summary>
+    private static bool OtherAppRunning()
+    {
+        using var self = System.Diagnostics.Process.GetCurrentProcess();
+        foreach (var process in System.Diagnostics.Process.GetProcessesByName(self.ProcessName))
+        {
+            using (process)
+            {
+                if (process.Id == self.Id)
+                    continue;
+                try
+                {
+                    var exe = process.MainModule?.FileName;
+                    if (exe is not null && File.Exists(Path.Combine(Path.GetDirectoryName(exe)!, "current", Path.GetFileName(exe))))
+                        continue;
+                }
+                catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+                {
+                    // 調べられなければ動いているとみなす
+                }
+                return true;
+            }
+        }
+        return false;
     }
 
     private const int AsfwAny = -1;

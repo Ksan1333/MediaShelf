@@ -361,7 +361,7 @@ public sealed partial class WorkContentsViewModel : ObservableObject
     }
 
     private static PlaylistItem Item(ContentNode node) =>
-        new(node.Entry!.MediaPath, Path.ChangeExtension(node.Entry.RelativePath, null).Replace("\\", " / ", StringComparison.Ordinal));
+        new(node.Entry!.MediaPath, node.Entry.RelativePath.Replace("\\", " / ", StringComparison.Ordinal));
 
     private static void ExpandTo(ContentNode node)
     {
