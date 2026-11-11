@@ -94,7 +94,7 @@ public sealed class SnapshotRendererTests : IDisposable
         var path = Path.Combine(_tempDir, "all.png");
         StaRunner.Run(() =>
         {
-            SnapshotScenario.Run(new SnapshotOptions(path, 1280, 800, 1.0, Demo: true) { Page = "すべて", GroupBy = MediaShelf.App.Services.GroupBy.Auto, GroupDisplay = MediaShelf.App.Services.GroupDisplay.Folders });
+            SnapshotScenario.Run(new SnapshotOptions(path, 1280, 800, 1.0, Demo: true) { Page = "メディア別", GroupBy = MediaShelf.App.Services.GroupBy.Auto, GroupDisplay = MediaShelf.App.Services.GroupDisplay.Folders });
             return 0;
         });
         var pixels = StaRunner.Run(() => Pixels(path));

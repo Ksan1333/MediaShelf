@@ -43,7 +43,7 @@ public sealed record NavItem(string Section, string Label, string Glyph, Func<Wo
     /// <summary>左の一覧ではなく、下の段に小さく出す項目（ガイド・設定。2026-11-10）。</summary>
     public bool IsFooter => Label is "設定";
 
-    public bool IsTags => Label == "タグ";
+    public bool IsTags => Label == ShellViewModel.TagsLabel;
 
     /// <summary>作者のカードの画面（v1.15.0）。1 人の作者の画面は Host が「作者」の項目。</summary>
     public bool IsAuthors => Label == ShellViewModel.AuthorsLabel && Host is null;
@@ -121,22 +121,26 @@ public sealed partial class ShellViewModel : ObservableObject
         [
             new("", "ホーム", "", null), // v0.57.0: 続きから・最近追加・お気に入り・最近使った（ShellViewModel.Home.cs）
             // v0.69.0（2026-11-05 ユーザー希望「サイドバーのフォルダをホームと同じセクションに」）: フォルダー画面はホームの下（見出しなし）
-            new("", "フォルダー", "", _ => true, IsFolderBrowser: true),
+            new("ライブラリ", "フォルダー", "", _ => true, IsFolderBrowser: true),
             // v0.79.0（2026-11-06 ユーザー指定「[ホーム、フォルダ、受信箱、バックアップ] ライブラリ[すべて、メディア…] コレクション[タグ] アプリ[ガイド、設定]」）:
             // 仕分けの見出しと整理の画面（移動の計画・タグの規則）はなくした。受信箱とバックアップはホームの下（見出しなし）。要確認は受信箱の中のタブ（Host）
-            new("", "新着の整理", "", w => w.IsInInbox, TabLabel: "新しく入った作品"),
-            new("", "要確認", "", w => w.NeedsReview || w.Kind == MediaKind.Mixed || !IsInAnyMedia(w), Host: "新着の整理"),
             // v0.72.0（2026-11-05 ユーザー回答「隠したメディアは出さない」）: 隠したメディアだけに入る作品は出さない（ホームと同じ）。どのメディアにもない作品は出す（「その他」）
-            new("ライブラリ", "すべて", "", w => IsInShownMedia(w) || !IsInAnyMedia(w)),
+            // 2026-11-11 ユーザー指定「ライブラリセクションをすべて、メディア別、作者別、タグ別としてまとめて」「全ては消してフォルダを持ってこよう」:
+            // ライブラリは フォルダー・メディア別・作者別・タグ別。「すべて」は「メディア別」にした（メディアのカードが並ぶ画面）。
+            // メディアは左の一覧に出さず、メディア別のカードから入る（入っているあいだ左の一覧はメディア別を選んで見せる）
+            new("ライブラリ", MediaHubLabel, "", w => IsInShownMedia(w) || !IsInAnyMedia(w)),
             // v0.54.0: ここにメディアの定義（画像・動画・ドキュメント・音声・ゲーム…）を DB の並びで入れる（LoadMedia。D1: アニメは無い）
             // v0.60.0: 「棚」はまだ使えないので、サイドバーから外した（できたら戻す。P1-4）
             // 2026-11-10 ユーザー指定「やっぱりバックアップ・重複はサイドバーに出そう。サイドバーがごちゃついてるので直してほしい」:
             // ホームのタブ（v1.12.0 の途中）をやめ、見出し「ツール」に。ガイドと設定は一覧の下の段（NavItem.IsFooter。見出し「アプリ」はなくした）
             // v1.8.0（2026-11-09 ユーザー指定「サイドバーのタグをホーム、フォルダ、受信箱、バックアップのセクションに」）: 見出し「コレクション」はなくした
             // v1.15.0（2026-11-11 ユーザー希望「作者ごとにメディアを横断して確認できる機能」・決定「左の一覧に作者」）
-            new("ツール", AuthorsLabel, "", null),
+            new("ライブラリ", AuthorsLabel, "", null),
             // 2026-11-10 ユーザー指定「タグもツールに移してほしい」: ツールの先頭
-            new("ツール", "タグ", "", null),
+            new("ライブラリ", TagsLabel, "", null),
+            // 2026-11-11 ユーザー指定: ツールは 新着の整理・バックアップ・重複（作者・タグはライブラリへ）
+            new("ツール", "新着の整理", "", w => w.IsInInbox, TabLabel: "新しく入った作品"),
+            new("", "要確認", "", w => w.NeedsReview || w.Kind == MediaKind.Mixed || !IsInAnyMedia(w), Host: "新着の整理"),
             new("ツール", "バックアップ", "", null),
             new("ツール", "重複", "", null),
             new("", "設定", "", null),
@@ -189,7 +193,7 @@ public sealed partial class ShellViewModel : ObservableObject
         CardWidth = MinCardWidthFor(CardSize);
         ColumnCount = 5;
         InitScreenTabs(); // v0.71.0: 画面のタブ（2026-11-10 から前回のタブは開かない）
-        SelectedNav = NavItems.First(n => n.Label == "すべて"); // v0.69.0: フォルダーがホームの下に来たので、名前で選ぶ
+        SelectedNav = NavItems.First(n => n.Label == MediaHubLabel); // v0.69.0: フォルダーがホームの下に来たので、名前で選ぶ
         StatusText = "フォルダーを追加すると作品を読み込みます";
         // 読み込んだ値をそのまま書き戻さないよう、最後に設定する
         _settings = settings;

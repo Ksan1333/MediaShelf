@@ -265,7 +265,7 @@ public sealed class MediaStage2Tests : IDisposable
 
         Assert.Equal(["架空の動画"], Titles(shell, "要確認")); // どのメディアにも入らない
         Assert.Empty(Titles(shell, "動画"));
-        Assert.Equal(["架空の動画", "架空の本"], Titles(shell, "すべて"));
+        Assert.Equal(["架空の動画", "架空の本"], Titles(shell, "メディア別"));
     });
 
     // ---- まとめ方の編集（D16・§5） ----

@@ -53,7 +53,7 @@ public sealed class HomeToolsTests : IDisposable
         var sidebar = shell.NavView.Cast<NavItem>().ToList();
         Assert.Contains("新着の整理", sidebar.Select(n => n.Label));
         Assert.DoesNotContain("受信箱", sidebar.Select(n => n.Label));
-        Assert.Equal(["作者", "タグ", "バックアップ", "重複"], sidebar.Where(n => n.Section == "ツール").Select(n => n.Label));
+        Assert.Equal(["新着の整理", "バックアップ", "重複"], sidebar.Where(n => n.Section == "ツール").Select(n => n.Label)); // 2026-11-11
         Assert.DoesNotContain(sidebar, n => n.Label is "ガイド" or "設定");
         Assert.Equal(["設定"], shell.FooterNavs.Select(n => n.Label)); // 2026-11-11 ガイドは削除
 
@@ -107,7 +107,7 @@ public sealed class HomeToolsTests : IDisposable
         var path = _temp.Combine("data", "settings.json");
         var shell = Shell(new ViewSettingsStore(path));
         var video = shell.MediaRows.First(r => r.Name == "動画");
-        var all = shell.NavItems.First(n => n.Label == "すべて");
+        var all = shell.NavItems.First(n => n.Label == "メディア別");
         var defaultVideo = NavTiles.DefaultColorOfMedia(video.Media);
         Assert.Equal(defaultVideo, NavTiles.ColorOf(video.Media));
         Assert.Equal(13, video.ColorChoices.Count); // 既定＋12 色
@@ -129,7 +129,7 @@ public sealed class HomeToolsTests : IDisposable
         again.SetTileColorCommand.Execute(again.MediaRows.First(r => r.Name == "動画").ColorChoices[0]);
         again.SetTileColorCommand.Execute(again.AllColorChoices[0]);
         Assert.Equal(defaultVideo, NavTiles.ColorOf(video.Media));
-        Assert.Equal(NavTiles.DefaultColorOfScreen("すべて"), NavTiles.ColorOf(all));
+        Assert.Equal(NavTiles.DefaultColorOfScreen("メディア別"), NavTiles.ColorOf(all));
         Assert.Null(new ViewSettingsStore(path).Load().TileColors);
     }
 

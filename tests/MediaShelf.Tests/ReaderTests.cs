@@ -870,7 +870,7 @@ public sealed class ReaderTests : IDisposable
         Assert.DoesNotContain(shell.Rows, r => r is GroupHeaderRow);
 
         // 項目を切り替えたらタグから来た一覧ではなくなる（タグの絞り込みが残っていても見出しで分ける）
-        shell.SelectedNav = shell.NavItems.First(n => n.Label == "すべて");
+        shell.SelectedNav = shell.NavItems.First(n => n.Label == "メディア別");
         shell.SelectedNav = shell.NavItems.First(n => n.IsMedia);
         Assert.False(shell.IsTagJump);
     }

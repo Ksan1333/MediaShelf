@@ -419,7 +419,7 @@ public sealed class GalleryViewTests : IDisposable
         var video = shell.Works.First(w => w.Kind == MediaKind.Video);
 
         shell.SelectedNav = shell.NavItems.Single(n => n.Label == "動画");
-        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "すべて");
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "メディア別");
 
         Assert.Same(video, shell.Works.Single(w => w.Work.Id == video.Work.Id));
     }

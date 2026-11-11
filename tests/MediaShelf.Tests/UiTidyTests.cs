@@ -54,7 +54,7 @@ public sealed class UiTidyTests : IDisposable
         var shell = Shell();
         shell.Reload();
 
-        shell.SelectedNav = Nav(shell, "すべて");
+        shell.SelectedNav = Nav(shell, "メディア別");
         var all = shell.Works.Count;
         Assert.Equal(3, all); // 画像は隠したメディアなので出ない
         shell.SelectedNav = shell.NavItems.First(n => n.IsHome);
@@ -69,13 +69,13 @@ public sealed class UiTidyTests : IDisposable
         Library();
         var shell = Shell();
         shell.Reload();
-        shell.SelectedNav = Nav(shell, "すべて");
+        shell.SelectedNav = Nav(shell, "メディア別");
         Assert.True(shell.ShowKindBadges);
         shell.SelectedNav = Nav(shell, "音声");
         Assert.False(shell.ShowKindBadges);
         shell.SelectedNav = Nav(shell, "動画");
         Assert.False(shell.ShowKindBadges);
-        shell.SelectedNav = Nav(shell, "すべて");
+        shell.SelectedNav = Nav(shell, "メディア別");
         shell.SearchText = "架空の曲";
         Assert.False(shell.ShowKindBadges); // 絞り込んで 1 種類になったら出さない
         return Task.CompletedTask;

@@ -126,7 +126,7 @@ public sealed class PocketLookTests : IDisposable
     [Fact]
     public void Sidebar_DrawsColoredTiles()
     {
-        var pixels = Render(new SnapshotOptions(Path.Combine(_tempDir, "side.png"), 1280, 800, 1.0, Demo: true) { Page = "すべて" });
+        var pixels = Render(new SnapshotOptions(Path.Combine(_tempDir, "side.png"), 1280, 800, 1.0, Demo: true) { Page = "メディア別" });
         bool Any(int top, int bottom, Func<int, int, int, bool> match) =>
             Enumerable.Range(top, bottom - top).Any(y => Enumerable.Range(22, 26).Any(x =>
             {
@@ -141,7 +141,7 @@ public sealed class PocketLookTests : IDisposable
     [Fact]
     public void SelectedCard_ShowsAMarkAndAThickFrame()
     {
-        var pixels = Render(new SnapshotOptions(Path.Combine(_tempDir, "multi.png"), 1280, 800, 1.0, Demo: true) { Page = "すべて", Multi = true });
+        var pixels = Render(new SnapshotOptions(Path.Combine(_tempDir, "multi.png"), 1280, 800, 1.0, Demo: true) { Page = "メディア別", Multi = true });
         int Accent(int left, int right) => Enumerable.Range(155, 95).Sum(y => Enumerable.Range(left, right - left).Count(x => (pixels[y * 1280 + x] & 0xFFFFFF) == 0x0A84FF));
         Assert.True(Accent(693, 821) > 400, $"選んだカード: {Accent(693, 821)}"); // v1.14.1: 品番がタイトルに残り、「ABC-123 …」が先頭に並ぶ
         Assert.Equal(0, Accent(264, 392));
@@ -154,7 +154,7 @@ public sealed class PocketLookTests : IDisposable
     public void ReviewReason_IsOnlyOnTheReviewPage()
     {
         static bool Yellow(uint p) => (p >> 16 & 255) > 180 && (p >> 8 & 255) > 150 && (p & 255) < 110;
-        var all = Render(new SnapshotOptions(Path.Combine(_tempDir, "all.png"), 1280, 800, 1.0, Demo: true) { Page = "すべて" });
+        var all = Render(new SnapshotOptions(Path.Combine(_tempDir, "all.png"), 1280, 800, 1.0, Demo: true) { Page = "メディア別" });
         var review = Render(new SnapshotOptions(Path.Combine(_tempDir, "review.png"), 1280, 800, 1.0, Demo: true) { Page = "要確認" });
         // カードの文字の欄（すべて: y=255〜300、要確認: y=290〜355）
         int Count(uint[] pixels, int top, int bottom) => Enumerable.Range(top, bottom - top).Sum(y => Enumerable.Range(264, 980).Count(x => Yellow(pixels[y * 1280 + x])));
@@ -175,7 +175,7 @@ public sealed class PocketLookTests : IDisposable
     [Fact]
     public void FilterRow_StaysOnOneLine_InANarrowWindow()
     {
-        var pixels = Render(new SnapshotOptions(Path.Combine(_tempDir, "narrow.png"), 960, 600, 1.0, Demo: true) { Page = "すべて" });
+        var pixels = Render(new SnapshotOptions(Path.Combine(_tempDir, "narrow.png"), 960, 600, 1.0, Demo: true) { Page = "メディア別" });
         Assert.NotEqual(0u, pixels[175 * 960 + 300] & 0xFFFFFF);
     }
 

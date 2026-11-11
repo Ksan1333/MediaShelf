@@ -79,7 +79,7 @@ public sealed partial class ShellViewModel
 
     /// <summary>グループの帯の「戻る先」の名前（v0.69.0: 「すべて」のメディアのカードの中なら「すべて」）。</summary>
     public string GroupCrumbText => IsAuthorView ? _openGroup is null ? AuthorsLabel : AuthorViewName
-        : _openMedia is not null && _openGroup is null ? IsInboxPage ? "新着の整理" : "すべて" : "すべてのグループ";
+        : _openMedia is not null && _openGroup is null ? IsInboxPage ? "新着の整理" : MediaHubLabel : "すべてのグループ";
 
     /// <summary>まだ並べていないカードがある。</summary>
     public bool HasMoreToShow => Rows.Count > 0 && Rows[^1] is MoreRow;
@@ -205,7 +205,7 @@ public sealed partial class ShellViewModel
     private string? _openMedia;
 
     /// <summary>「すべて」をメディアのカードで並べるか。新着の整理はいつもメディアのカードから（v1.15.0）。</summary>
-    private bool UsesMediaCards => (SelectedNav is { Label: "すべて", IsMedia: false, IsFolderBrowser: false }
+    private bool UsesMediaCards => (SelectedNav is { Label: MediaHubLabel, IsMedia: false, IsFolderBrowser: false }
         && GroupBy == GroupBy.Auto && GroupDisplay == GroupDisplay.Folders && !IsTagJump) || UsesInboxMediaCards;
 
     // ---- 新着の整理のメディアのカード（v1.15.0。2026-11-11 ユーザー希望「新着の整理はまずメディアごとにフォルダ分けしてその中でそれぞれ選択したい。
@@ -247,7 +247,7 @@ public sealed partial class ShellViewModel
         OnFiltersChanged();
     }
 
-    private IEnumerable<NavItem> ShownMediaNavs => _nav.Where(n => n.IsMedia && IsNavShown(n));
+    private IEnumerable<NavItem> ShownMediaNavs => _nav.Where(n => n.IsMedia && IsNavReachable(n));
 
     /// <summary>新着の整理のカードにするメディア（入れる先になるフォルダーのあるものだけ）。</summary>
     private IEnumerable<NavItem> InboxMediaNavs => ShownMediaNavs.Where(n => n.Media!.Folders.Count > 0);

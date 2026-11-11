@@ -430,7 +430,7 @@ public sealed class TagTests : IDisposable
         _library.SetWorkTags(Work("架空の旅行記"), ["ジャンル:SF"]);
         var dialogs = new TagDialogs(null);
         var shell = Shell(dialogs);
-        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "タグ");
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "タグ別");
         Assert.True(shell.IsTagsPage);
         Assert.False(shell.IsPlaceholderPage);
         TagItem Tag(string name) => shell.TagItems.Single(t => t.Name == name);
@@ -463,11 +463,11 @@ public sealed class TagTests : IDisposable
         _library.SetWorkTags(Work("架空の旅行記"), ["旅行"]);
         var shell = Shell();
         shell.IncludeTag("旅行");
-        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "タグ");
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "タグ別");
 
         shell.ShowTagWorksCommand.Execute(shell.TagItems.Single(t => t.Name == "SF"));
 
-        Assert.Equal("すべて", shell.SelectedNav.Label);
+        Assert.Equal("メディア別", shell.SelectedNav.Label);
         Assert.Equal("夜明けの記録", Assert.Single(shell.Works).Title);
         Assert.Equal(["＋ SF"], shell.ActiveTagFilters.Select(t => t.ChipText));
     }
@@ -484,7 +484,7 @@ public sealed class TagTests : IDisposable
         var shell = Shell();
         shell.GroupBy = GroupBy.Auto;
         shell.GroupDisplay = GroupDisplay.Folders;
-        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "タグ");
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "タグ別");
 
         shell.ShowTagWorksCommand.Execute(shell.TagItems.Single(t => t.Name == "SF"));
 

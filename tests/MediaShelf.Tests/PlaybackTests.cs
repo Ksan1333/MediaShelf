@@ -1062,7 +1062,7 @@ public sealed class PlaybackTests : IDisposable
         await shell.ShowHoverPreviewAsync(photo);
         Assert.True(shell.HoverPreview!.BlurRadius > 0); // R18 はぼかしたまま
 
-        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "すべて"); // 画面を移ると閉じる
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "メディア別"); // 画面を移ると閉じる
         Assert.Null(shell.HoverPreview);
     }
 

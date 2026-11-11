@@ -162,7 +162,7 @@ public sealed partial class ShellViewModel
         var work = row.Work;
         var nav = SelectedNav is { IsMedia: true, Filter: { } current } && current(work) ? SelectedNav
             : NavItems.FirstOrDefault(n => n.IsMedia && n.Filter?.Invoke(work) == true)
-            ?? NavItems.First(n => n.Label == "すべて");
+            ?? NavItems.First(n => n.Label == MediaHubLabel);
         if (IsVideoOpen)
             ClosePlayer();
         if (Viewer is not null)

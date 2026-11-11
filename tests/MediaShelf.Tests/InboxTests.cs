@@ -130,7 +130,7 @@ public sealed class InboxTests : IDisposable
         Assert.DoesNotContain(shell.Works, w => w.Work.Id == first.Work.Id);
 
         // 「すべて」で右クリック → 受信箱に戻す
-        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "すべて");
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "メディア別");
         var back = shell.Works.Single(w => w.Work.Id == first.Work.Id);
         Assert.True(back.CanReturnToInbox);
         await shell.ReturnToInboxCommand.ExecuteAsync(back);

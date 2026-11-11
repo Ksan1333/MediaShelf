@@ -497,6 +497,15 @@ public partial class ShellView : UserControl
     /// <summary>左の一覧の項目の右クリック（v0.71.0）: 項目を選ばない（今のタブを動かさない）。メニューはそのまま開く。</summary>
     private void OnNavRightButtonDown(object sender, MouseButtonEventArgs e) => e.Handled = true;
 
+    /// <summary>
+    /// 左の一覧の項目を押した（2026-11-11）: メディアの中にいるとき「メディア別」は選ばれて見えるので、選び直しが起きない。押したらメディア別のカードへ戻す。
+    /// </summary>
+    private void OnNavItemClick(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: NavItem item } && DataContext is ShellViewModel shell)
+            shell.ReturnToSidebarItem(item);
+    }
+
     /// <summary>押すとメニューを出すボタン（v1.12.0。アイコンの色）。</summary>
     private void OnOpenButtonMenu(object sender, RoutedEventArgs e)
     {

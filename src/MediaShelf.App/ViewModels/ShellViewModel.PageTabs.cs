@@ -16,15 +16,36 @@ public partial class ShellViewModel
     public NavItem? SidebarNav
     {
         // 下の段（ガイド・設定）を開いているときは、左の一覧では何も選ばない（選んだままに見えないように）
-        get => SelectedNav is { IsFooter: true } ? null : HostOf(SelectedNav);
+        get => SelectedNav is { IsFooter: true } ? null : SidebarOf(SelectedNav);
         set
         {
             // 一覧を作り直したとき（項目を隠したなど）に null が来ることがある。タブの中にいるときに持ち主を選び直しても、タブは変えない
-            if (value is null || ReferenceEquals(value, HostOf(SelectedNav)))
+            if (value is null || ReferenceEquals(value, SidebarOf(SelectedNav)))
                 return;
             SelectedNav = value;
         }
     }
+
+    /// <summary>
+    /// 左の一覧の、選ばれて見えている「メディア別」を押した: メディアの中（カードから入った・メディアの項目を開いた）にいるなら、メディアのカードへ戻る。
+    /// </summary>
+    public void ReturnToSidebarItem(NavItem item)
+    {
+        if (item.Label != MediaHubLabel || !ReferenceEquals(item, SidebarOf(SelectedNav)))
+            return;
+        if (SelectedNav is { IsMedia: true })
+            SelectedNav = item;
+        else if (LeaveGroups())
+        {
+            ResetShown();
+            SelectedItem = null;
+            ApplyFilter();
+        }
+    }
+
+    /// <summary>左の一覧で選んで見せる項目: タブなら持ち主、メディアならメディア別（2026-11-11 からメディアは左の一覧に出さない）。</summary>
+    private NavItem SidebarOf(NavItem item) =>
+        item is { IsMedia: true } && _nav.FirstOrDefault(n => n.Label == MediaHubLabel) is { } hub ? hub : HostOf(item);
 
     /// <summary>画面の題名に出す項目（タブの画面なら持ち主）。</summary>
     public NavItem PageTitleNav => HostOf(SelectedNav);

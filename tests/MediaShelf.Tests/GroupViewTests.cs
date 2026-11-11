@@ -219,7 +219,7 @@ public sealed class GroupViewTests : IDisposable
         shell.OpenItemCommand.Execute(shell.Items.Cast<GroupCard>().First());
 
         shell.SelectedNav = shell.NavItems.First(n => n.Label == "新着の整理");
-        shell.SelectedNav = shell.NavItems.First(n => n.Label == "すべて");
+        shell.SelectedNav = shell.NavItems.First(n => n.Label == "メディア別");
 
         Assert.False(shell.IsInGroup);
         Assert.All(shell.Items, i => Assert.IsType<GroupCard>(i));
@@ -339,10 +339,10 @@ public sealed class GroupViewTests : IDisposable
         shell.Reload();
 
         Assert.Equal((GroupBy.Auto, GroupDisplay.Folders), (shell.GroupBy, shell.GroupDisplay));
-        Assert.Equal("すべて", shell.SelectedNav.Label);
+        Assert.Equal("メディア別", shell.SelectedNav.Label);
         var cards = shell.Items.Cast<GroupCard>().ToList();
         Assert.All(cards, c => Assert.True(c.IsMediaCard));
-        var mediaNames = shell.NavView.Cast<NavItem>().Where(n => n.IsMedia).Select(n => n.Label).ToList();
+        var mediaNames = shell.NavItems.Where(n => n.IsMedia && !n.Media!.Hidden).Select(n => n.Label).ToList();
         Assert.Equal(mediaNames.Where(name => cards.Any(c => c.Label == name)), cards.Where(c => c.Label != ShellViewModel.OtherMediaLabel).Select(c => c.Label));
         Assert.Equal("メディア", cards[0].KindLabel);
         // カードの数は、そのメディアの画面の作品の数と同じ
@@ -365,7 +365,7 @@ public sealed class GroupViewTests : IDisposable
 
         Assert.True(shell.IsInGroup);
         Assert.Equal("動画", shell.OpenGroupLabel);
-        Assert.Equal("すべて", shell.GroupCrumbText);
+        Assert.Equal("メディア別", shell.GroupCrumbText);
         Assert.Equal(video.Count, shell.Works.Count);
         // メディアの画面と同じ: おまかせでまとめたカード
         var mediaNav = shell.NavItems.Single(n => n.IsMedia && n.Label == "動画");
@@ -385,7 +385,7 @@ public sealed class GroupViewTests : IDisposable
         // 別の項目へ移ったら、カードからも出る
         shell.OpenItemCommand.Execute(shell.Items.Cast<GroupCard>().First(c => c.Label == "動画"));
         shell.SelectedNav = shell.NavItems.First(n => n.Label == "新着の整理");
-        shell.SelectedNav = shell.NavItems.First(n => n.Label == "すべて");
+        shell.SelectedNav = shell.NavItems.First(n => n.Label == "メディア別");
         Assert.False(shell.IsInGroup);
         Assert.All(shell.Items, i => Assert.True(((GroupCard)i).IsMediaCard));
     }
@@ -491,7 +491,7 @@ public sealed class GroupViewTests : IDisposable
     public void NavItems_KeepTheirIcons()
     {
         var shell = Shell();
-        Assert.Equal("", shell.NavItems.Single(n => n.Label == "すべて").Glyph); // v0.72.0 で一度消した
+        Assert.Equal("", shell.NavItems.Single(n => n.Label == "メディア別").Glyph); // v0.72.0 で一度消した
         Assert.All(shell.NavItems.Where(n => n.Host is null), n => Assert.NotEqual("", n.Glyph));
     }
 

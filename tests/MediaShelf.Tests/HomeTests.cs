@@ -140,7 +140,7 @@ public sealed class HomeTests : IDisposable
         Assert.Equal("12:34 から", resume.Single(w => w.Title == "架空の動画").ResumeText);
         Assert.Equal("13 ページ目 から", resume.Single(w => w.Title == "架空のまんが").ResumeText);
 
-        shell.SelectedNav = shell.NavItems.First(n => n.Label == "すべて");
+        shell.SelectedNav = shell.NavItems.First(n => n.Label == "メディア別");
         Assert.All(resume, w => Assert.Equal("", w.ResumeText));
     });
 
@@ -156,10 +156,12 @@ public sealed class HomeTests : IDisposable
         var shell = Shell();
         var shown = shell.NavView.Cast<NavItem>().ToList();
         // v1.12.0（2026-11-10 ユーザー指定）: 受信箱は「新着の整理」に名前を変え、バックアップと重複はホームの中のタブ
-        Assert.Equal(["ホーム", "フォルダー", "新着の整理"], shown.Where(n => n.Section == "").Select(n => n.Label));
-        Assert.Equal("すべて", shown.First(n => n.Section == "ライブラリ").Label);
-        // 2026-11-10 ユーザー指定「バックアップ・重複はサイドバーに出そう。サイドバーがごちゃついてるので直して」: 見出し「ツール」、ガイドと設定は下の段
-        Assert.Equal(["作者", "タグ", "バックアップ", "重複"], shown.Where(n => n.Section == "ツール").Select(n => n.Label)); // 2026-11-10 ユーザー指定「タグもツールに移してほしい」
+        // 2026-11-11 ユーザー指定「ライブラリセクションをすべて、メディア別、作者別、タグ別としてまとめて。ツールはバックアップと重複と新着の整理」
+        // 「全ては消してフォルダを持ってこよう」: メディアは左の一覧に出さない
+        Assert.Equal(["ホーム"], shown.Where(n => n.Section == "").Select(n => n.Label));
+        Assert.Equal(["フォルダー", "メディア別", "作者別", "タグ別"], shown.Where(n => n.Section == "ライブラリ").Select(n => n.Label));
+        Assert.Equal(["新着の整理", "バックアップ", "重複"], shown.Where(n => n.Section == "ツール").Select(n => n.Label));
+        Assert.DoesNotContain(shown, n => n.IsMedia);
         Assert.Equal(["設定"], shell.FooterNavs.Select(n => n.Label)); // 2026-11-11 ガイドは削除
         Assert.Equal(["", "ライブラリ", "ツール"], shown.Select(n => n.Section).Distinct());
         Assert.DoesNotContain(items, n => n.Section == "仕分け"); // v1.12.0: 前の「整理」の画面はなくしたまま
@@ -193,9 +195,19 @@ public sealed class HomeTests : IDisposable
         Assert.False(shell.HasPageTabs); // 2026-11-10: バックアップは左の一覧の項目に戻した（ホームのタブはやめた）
         Assert.Same(Nav("バックアップ"), shell.SidebarNav);
 
-        shell.SidebarNav = Nav("すべて");
+        shell.SidebarNav = Nav("メディア別");
         Assert.False(shell.HasPageTabs);
         Assert.Empty(shell.PageTabs);
+
+        // 2026-11-11: メディアは左の一覧に出さない。メディアを開いているあいだは「メディア別」を選んで見せ、押すとメディアのカードへ戻る
+        var media = shell.NavItems.First(n => n.IsMedia && !n.Media!.Hidden);
+        shell.SelectedNav = media;
+        Assert.Same(Nav("メディア別"), shell.SidebarNav);
+        Assert.Same(media, shell.PageTitleNav);
+        shell.ReturnToSidebarItem(Nav("メディア別"));
+        Assert.Same(Nav("メディア別"), shell.SelectedNav);
+        shell.ReturnToSidebarItem(Nav("バックアップ")); // 選ばれていない項目は、ふつうの選び直しに任せる
+        Assert.Same(Nav("メディア別"), shell.SelectedNav);
 
         shell.OpenHomeLinkCommand.Execute("要確認");
         Assert.Equal("要確認", shell.SelectedNav.Label);
@@ -270,7 +282,7 @@ public sealed class HomeTests : IDisposable
         await shell.WhenHomeLoaded();
 
         shell.OpenHomeLinkCommand.Execute("favorites");
-        Assert.Equal("すべて", shell.SelectedNav.Label);
+        Assert.Equal("メディア別", shell.SelectedNav.Label);
         Assert.True(shell.FavoritesOnly);
         Assert.Equal(["架空の動画"], shell.Works.Select(w => w.Title));
 

@@ -142,7 +142,7 @@ public static class SnapshotScenario
                     library.ScanRoot(library.GetRoots().Single());
                 }
                 // 作者の見本（v1.15.0）: マンガ・アニメ・ファンサイトのフォルダーに同じ「作者^名前」のフォルダーを足す
-                if (options.Page is { } authorPage && (authorPage == "作者" || authorPage.StartsWith("作者^", StringComparison.Ordinal)))
+                if (options.Page is { } authorPage && (authorPage == ShellViewModel.AuthorsLabel || authorPage.StartsWith("作者^", StringComparison.Ordinal)))
                 {
                     DemoLibrary.AddAuthorFolders(root);
                     library.ScanRoot(library.GetRoots().Single());
@@ -181,11 +181,11 @@ public static class SnapshotScenario
                     library.SetTranslation("Silent Forest", "静かな森", "Ollama: 架空のモデル");
                 library.SetFavorite(library.ListWorks().Where(w => w.Title.Contains("夜明けの記録") || w.Title.Contains("架空の音声作品") || w.Title.Contains("旅行記")).ToList(), true);
                 // 自動のタグの見本（v0.40.0）: タグの管理画面だけ
-                if (options.Page == "タグ")
+                if (options.Page == ShellViewModel.TagsLabel)
                     library.ApplyAutoTags();
                 // AI のタグの見本（v0.51.0）: 画像・写真に、AI が読み取った形のタグ（本物のモデルは動かさない。表にない 1 つは英語のまま）
                 // v0.68.0: 「AI:」は付けない。信頼率つき。--info でも付ける（情報の欄のメーター）
-                if (options.Page is "タグ" or "画像" || options.Tag is not null || options.Info)
+                if (options.Page is ShellViewModel.TagsLabel or "画像" || options.Tag is not null || options.Info)
                 {
                     var names = AiTagging.AiTagNames.Create(null);
                     (string Name, double Score)[] sample = [("no_humans", 0.97), ("outdoors", 0.88), ("sky", 0.74), ("scenery", 0.66), ("red_theme", 0.92)];

@@ -20,7 +20,13 @@ public sealed record AuthorItem(string Key, string Name, int Count, IReadOnlyLis
 // 作者の画面は「作者」の中の画面（NavItem.Host = "作者"。左の一覧には出さない）で、作品の一覧とグループのカードのしくみをそのまま使う。
 public sealed partial class ShellViewModel
 {
-    public const string AuthorsLabel = "作者";
+    public const string AuthorsLabel = "作者別";
+
+    /// <summary>メディアのカードが並ぶ画面（2026-11-11 まで「すべて」）。</summary>
+    public const string MediaHubLabel = "メディア別";
+
+    /// <summary>タグのカードが並ぶ画面（2026-11-11 まで「タグ」）。</summary>
+    public const string TagsLabel = "タグ別";
 
     public bool IsAuthorsPage => SelectedNav is { IsAuthors: true };
 

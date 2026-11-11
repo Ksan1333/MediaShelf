@@ -1038,6 +1038,7 @@
                             <Setter Property="Tag" Value="{Binding DataContext, RelativeSource={RelativeSource AncestorType=ListBox}}" />
                             <Setter Property="ContextMenu" Value="{StaticResource NavMenu}" />
                             <EventSetter Event="PreviewMouseRightButtonDown" Handler="OnNavRightButtonDown" />
+                            <EventSetter Event="MouseLeftButtonUp" Handler="OnNavItemClick" />
                         </Style>
                     </ListBox.ItemContainerStyle>
                     <!-- セクション見出し（ライブラリ / アプリ） -->
@@ -1949,7 +1950,7 @@
                                     <TextBlock Style="{StaticResource NavTileGlyph}" Text="{Binding AllNavItem.Glyph}" />
                                 </Border>
                                 <StackPanel VerticalAlignment="Center">
-                                    <TextBlock Text="すべて" FontSize="14" FontWeight="Medium" />
+                                    <TextBlock Text="メディア別" FontSize="14" FontWeight="Medium" />
                                     <TextBlock Text="すべてのメディアの作品（名前・対象は変えられません）" FontSize="12" Foreground="{StaticResource MutedBrush}" />
                                 </StackPanel>
                             </DockPanel>

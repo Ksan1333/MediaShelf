@@ -149,7 +149,7 @@ public sealed class FanSiteTests : IDisposable
         Assert.Contains("2024-08-11_架空の夏の投稿_3.mp4", summer.PostFileChips);
 
         // 変えた表示はファンサイトに覚え、次も同じ
-        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "すべて");
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "メディア別");
         shell.SelectedNav = shell.NavItems.Single(n => n.Media?.Id == fan.Id);
         Assert.Equal(GroupDisplay.Sections, shell.GroupDisplay);
 
@@ -163,7 +163,7 @@ public sealed class FanSiteTests : IDisposable
     {
         Library();
         var shell = Shell();
-        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "すべて");
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "メディア別");
         Assert.False(shell.IsPostView);
         Assert.Equal(shell.IsGridView, shell.ShowCardList);
         return Task.CompletedTask;

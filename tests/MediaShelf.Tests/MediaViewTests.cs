@@ -80,7 +80,7 @@ public sealed class MediaViewTests : IDisposable
         common = common with { CardSize = CardSize.Large };
         shell.SelectedNav = Nav(shell, "動画");
         Assert.Equal(common, Current(shell));
-        shell.SelectedNav = Nav(shell, "すべて");
+        shell.SelectedNav = Nav(shell, "メディア別");
         Assert.Equal(common, Current(shell));
         Assert.False(shell.UsesMediaView);
         Assert.Equal("", shell.MediaViewNote);
@@ -116,7 +116,7 @@ public sealed class MediaViewTests : IDisposable
         Assert.Equal(CardSize.Small, shell.CardSize); // 前の版の「大」は使わない
         Assert.Equal(SortBy.Size, shell.SortBy);      // 並べ替えはメディアごとのまま
         shell.SetCardSizeCommand.Execute(CardSize.Medium);
-        foreach (var label in new[] { "動画", "すべて", "音声" })
+        foreach (var label in new[] { "動画", "メディア別", "音声" })
         {
             shell.SelectedNav = Nav(shell, label);
             Assert.Equal(CardSize.Medium, shell.CardSize);
@@ -133,7 +133,7 @@ public sealed class MediaViewTests : IDisposable
         shell.Reload();
         shell.SelectedNav = Nav(shell, "音声");
         shell.SetCardSizeCommand.Execute(CardSize.Small);
-        shell.SelectedNav = Nav(shell, "すべて");
+        shell.SelectedNav = Nav(shell, "メディア別");
         shell.SetSortByCommand.Execute(SortBy.Added);
 
         // 共通の表示は設定ファイルの元の欄のまま（大きさは音声で変えても共通。v0.77.0）

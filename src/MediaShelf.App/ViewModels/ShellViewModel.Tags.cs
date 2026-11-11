@@ -349,7 +349,7 @@ public sealed partial class ShellViewModel
             return;
         foreach (var filter in TagFilters)
             filter.State = TagFilterState.None;
-        SelectedNav = NavItems.First(n => n.Label == "すべて");
+        SelectedNav = NavItems.First(n => n.Label == MediaHubLabel);
         ShowTagJump(tag.Name); // v0.69.1: メディアのカード・グループに分けず平らに並べる
     }
 

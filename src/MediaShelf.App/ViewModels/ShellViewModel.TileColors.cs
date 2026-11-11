@@ -18,7 +18,10 @@ public sealed record TileColorChoice(string Key, string Name, string? Hex, strin
 /// </summary>
 public partial class ShellViewModel
 {
-    public const string AllTileKey = "すべて";
+    public const string AllTileKey = MediaHubLabel;
+
+    /// <summary>2026-11-11 まで「メディア別」を「すべて」と呼んでいた。覚えた色を引き継ぐ。</summary>
+    private const string OldAllTileKey = "すべて";
 
     private readonly Dictionary<string, string> _tileColors = [];
 
@@ -26,8 +29,9 @@ public partial class ShellViewModel
     {
         _tileColors.Clear();
         NavTiles.Chosen.Clear();
-        foreach (var (key, hex) in view.TileColors ?? [])
+        foreach (var (stored, hex) in view.TileColors ?? [])
         {
+            var key = stored == OldAllTileKey ? AllTileKey : stored;
             if (NavTiles.Parse(hex) is { } color)
             {
                 _tileColors[key] = NavTiles.ToHex(color);

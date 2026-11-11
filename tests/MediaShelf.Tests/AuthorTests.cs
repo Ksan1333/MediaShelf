@@ -92,9 +92,9 @@ public sealed class AuthorTests : IDisposable
         Assert.True(shell.IsAuthorView);
         Assert.True(shell.IsGalleryPage);
         Assert.True(shell.ShowGroupBar);
-        Assert.Equal("作者", shell.GroupCrumbText);
+        Assert.Equal("作者別", shell.GroupCrumbText);
         Assert.Equal("架空作家G", shell.OpenGroupLabel);
-        Assert.Equal("作者", shell.SidebarNav!.Label); // 左の一覧は「作者」を選んだまま
+        Assert.Equal("作者別", shell.SidebarNav!.Label); // 左の一覧は「作者」を選んだまま
         var cards = shell.Items.Cast<GroupCard>().ToList();
         Assert.Equal(["20_anime", "30_manga", "65_fan"], cards.Select(c => c.Label));
         Assert.Equal([1, 2, 3], cards.Select(c => c.Count));
@@ -124,7 +124,7 @@ public sealed class AuthorTests : IDisposable
     {
         var shell = Shell();
         shell.OpenAuthorByName("架空作家G");
-        shell.OpenNavInNewTabCommand.Execute(shell.NavItems.Single(n => n.Label == "すべて"));
+        shell.OpenNavInNewTabCommand.Execute(shell.NavItems.Single(n => n.Label == "メディア別"));
         shell.ActiveTab = shell.ScreenTabs[0];
 
         Assert.True(shell.IsAuthorView);

@@ -199,7 +199,7 @@ public sealed class ScaleTests(ITestOutputHelper output) : IDisposable
         Measure("お気に入りのみ（タグと組み合わせ）", () => shell.FavoritesOnly = true, UiBudgetMs);
         Measure("絞り込みを解除", () => shell.ClearFiltersCommand.Execute(null), UiBudgetMs);
         Measure("画像を開く（サイドバー）", () => shell.SelectedNav = shell.NavItems.Single(n => n.Label == "画像"), UiBudgetMs);
-        Measure("すべてに戻る", () => shell.SelectedNav = shell.NavItems.Single(n => n.Label == "すべて"), UiBudgetMs);
+        Measure("すべてに戻る", () => shell.SelectedNav = shell.NavItems.Single(n => n.Label == "メディア別"), UiBudgetMs);
         Measure("すべて選択（Ctrl+A）", () => shell.SelectAllCommand.Execute(null), UiBudgetMs);
         Measure("1 件を選ぶ（選択を外す）", () => shell.SelectCommand.Execute(shell.Works[10]), UiBudgetMs);
         Measure("お気に入りの切り替え（右クリック、1 件。DB への書き込みと一覧への反映）", () =>
@@ -300,11 +300,11 @@ public sealed class ScaleTests(ITestOutputHelper output) : IDisposable
             Measure(label + "（中の処理）", change);
             Measure(label + "（並べ直し）", Layout);
         }
-        foreach (var label in new[] { "すべて", "動画", "音声", "画像", "すべて" })
+        foreach (var label in new[] { "メディア別", "動画", "音声", "画像", "メディア別" })
             Step($"左の一覧「{label}」", () => shell.SelectedNav = shell.NavItems.First(n => n.Label == label));
         Step("新着の整理", () => shell.SelectedNav = shell.NavItems.Single(n => n.IsInbox));
         Step("設定", () => shell.SelectedNav = shell.NavItems.Single(n => n.IsSettings));
-        Step("すべてに戻る", () => shell.SelectedNav = shell.NavItems.First(n => n.Label == "すべて"));
+        Step("すべてに戻る", () => shell.SelectedNav = shell.NavItems.First(n => n.Label == "メディア別"));
         if (shell.Items.OfType<GroupCard>().FirstOrDefault() is { } card)
             Step("メディアのカードに入る", () => shell.OpenItemCommand.Execute(card));
         Step("お気に入りのみ", () => shell.FavoritesOnly = true);

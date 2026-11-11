@@ -133,10 +133,10 @@ public sealed partial class ShellViewModel
             new("最近使った", "", "開いた作品・起動したゲームがここに出ます。", recentUsed),
         ];
         // v0.78.0: 作品とお気に入りの数は、押すと開く「すべて」と同じ数え方（隠したメディアだけの作品は数えない。前はすべて数えていて合わなかった）
-        var inAll = _nav.FirstOrDefault(n => n.Label == "すべて")?.Filter ?? (_ => false);
+        var inAll = _nav.FirstOrDefault(n => n.Label == MediaHubLabel)?.Filter ?? (_ => false);
         HomeStats =
         [
-            new("作品", "", _allWorks.Count(inAll), "すべて"),
+            new("作品", "", _allWorks.Count(inAll), MediaHubLabel),
             new("新着の整理", "", CountOf(n => n.IsInbox), "新着の整理"),
             new("要確認", "", CountOf(n => n.Label == "要確認"), "要確認"),
             new("お気に入り", "", _allWorks.Count(w => w.IsFavorite && inAll(w)), "favorites"),
@@ -160,7 +160,7 @@ public sealed partial class ShellViewModel
     {
         if (key == "favorites")
         {
-            SelectedNav = _nav.First(n => n.Label == "すべて");
+            SelectedNav = _nav.First(n => n.Label == MediaHubLabel);
             FavoritesOnly = true;
             return;
         }

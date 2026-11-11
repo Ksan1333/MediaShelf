@@ -75,7 +75,7 @@ public partial class ShellViewModel
         var selected = SelectedNav;
         foreach (var old in _nav.Where(n => n.IsMedia).ToList())
             _nav.Remove(old);
-        var at = _nav.ToList().FindIndex(n => n.Label == "すべて") + 1;
+        var at = _nav.ToList().FindIndex(n => n.Label == MediaHubLabel) + 1;
         _matchers = _media.Select(m => new MediaMatcher(m)).ToList();
         foreach (var matcher in _matchers)
         {
@@ -88,7 +88,7 @@ public partial class ShellViewModel
         if (selected is { IsMedia: true })
         {
             var again = _nav.FirstOrDefault(n => n.Media?.Id == selected.Media!.Id);
-            SelectedNav = again is not null && IsNavReachable(again) ? again : _nav.First(n => n.Label == "すべて");
+            SelectedNav = again is not null && IsNavReachable(again) ? again : _nav.First(n => n.Label == MediaHubLabel);
         }
         else if (selected is { IsHome: true })
             BuildHome(); // v0.58.0: 隠した・出したメディアの作品をホームにも反映する
@@ -110,7 +110,8 @@ public partial class ShellViewModel
         var n => $"対象 {n} フォルダー",
     };
 
-    private bool IsNavShown(NavItem item) => !item.IsTab && !item.IsFooter && IsNavReachable(item); // v0.66.0: タブの項目は左の一覧に出さない
+    // v0.66.0: タブの項目は左の一覧に出さない。2026-11-11: メディアも出さない（メディア別のカードから入る）
+    private bool IsNavShown(NavItem item) => !item.IsTab && !item.IsFooter && !item.IsMedia && IsNavReachable(item);
 
     private void ReloadMedia()
     {
