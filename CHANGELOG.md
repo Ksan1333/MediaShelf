@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [1.15.0] - 2026-11-12
+
 ### Added
 
 - MediaPick の統合の段階1: MediaPick 2.6.0 の中核（サイトの読み取り・作者・ダウンロード・保存の DB など）を `MediaShelf.Collecting` に、テスト 380 件を `MediaShelf.Collecting.Tests` に移した（名前空間を変えただけ。画面にはまだつないでいない）。Microsoft.Data.Sqlite を 10.0.15 に上げた。
