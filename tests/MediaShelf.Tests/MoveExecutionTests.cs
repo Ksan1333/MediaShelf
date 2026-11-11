@@ -596,6 +596,7 @@ public sealed class MoveExecutionTests : IDisposable
         shell.SelectedNav = shell.NavItems.Single(n => n.IsInbox);
         shell.GroupBy = GroupBy.Folder;
         shell.GroupDisplay = GroupDisplay.Folders;
+        shell.OpenItemCommand.Execute(shell.Items.OfType<GroupCard>().Single(c => c.Label == "保存先")); // v1.15.0: 新着の整理はメディアのカードから
         var cards = shell.Items.Cast<GroupCard>().ToList();
         Assert.True(cards.Count >= 2, string.Join(" / ", shell.Works.Select(w => w.Work.SourcePath)));
         var camera = cards.FirstOrDefault(c => c.Label.Contains("camera", StringComparison.Ordinal)) ?? throw new Xunit.Sdk.XunitException(string.Join(" / ", cards.Select(c => c.Label)));
@@ -626,7 +627,7 @@ public sealed class MoveExecutionTests : IDisposable
         Assert.True(shell.IsViewerOpen);
         Assert.Contains("CG集", shell.ViewerCurrent!.Work.SourcePath, StringComparison.Ordinal);
         Assert.True(shell.IsInGroup);
-        Assert.Equal(shell.ViewerCurrent.GroupLabel, shell.OpenGroupLabel);
+        Assert.Equal("保存先 › " + shell.ViewerCurrent.GroupLabel, shell.OpenGroupLabel); // メディアのカード › グループ
 
         // 開ける作品が受信箱に 1 つもなくなったら一覧に戻る
         while (shell.IsViewerOpen)
@@ -649,6 +650,7 @@ public sealed class MoveExecutionTests : IDisposable
         shell.SelectedNav = shell.NavItems.Single(n => n.IsInbox);
         shell.GroupBy = GroupBy.Auto;
         shell.GroupDisplay = GroupDisplay.Folders;
+        shell.OpenItemCommand.Execute(shell.Items.OfType<GroupCard>().Single(c => c.Label == "保存先")); // v1.15.0: 新着の整理はメディアのカードから
         var series = shell.Items.Cast<GroupCard>().FirstOrDefault(c => c.Label == "架空のまんが")
             ?? throw new Xunit.Sdk.XunitException(string.Join(" / ", shell.Items.OfType<GroupCard>().Select(c => c.Label)));
         shell.OpenItemCommand.Execute(series);

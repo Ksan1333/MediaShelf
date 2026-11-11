@@ -30,10 +30,14 @@ public sealed class MediaMatcher
 
     public MediaDefinition Media => _media;
 
-    public bool Contains(WorkSummary work)
+    public bool Contains(WorkSummary work) => InFolders(work.RootId, work.SourcePath) && MatchesKind(work);
+
+    /// <summary>
+    /// 種類・拡張子だけがこのメディアに合うか（対象フォルダーは見ない）。
+    /// v1.15.0: 新着の整理（@tmp など、メディアのフォルダーの外）の作品を、メディアごとに分けるのに使う。
+    /// </summary>
+    public bool MatchesKind(WorkSummary work)
     {
-        if (!InFolders(work.RootId, work.SourcePath))
-            return false;
         // v1.15.0: ファンサイトは種類を問わない。投稿の束・フォルダーはそのまま入れ、ファイルは拡張子で決める
         if (_media.BuiltinKey == BuiltinMedia.Fan)
             return work.Unit != WorkUnit.File || (work.Extension is { } fanExtension && _extensions.Contains(fanExtension));

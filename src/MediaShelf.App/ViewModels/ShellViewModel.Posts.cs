@@ -8,7 +8,7 @@ namespace MediaShelf.App.ViewModels;
 public sealed partial class ShellViewModel
 {
     /// <summary>今見ているのがファンサイトのメディアか（左の一覧、または「すべて」で入ったメディアのカード）。</summary>
-    public bool IsFanMedia => CurrentMedia?.BuiltinKey == BuiltinMedia.Fan;
+    public bool IsFanMedia => CurrentMedia?.BuiltinKey == BuiltinMedia.Fan && !IsInboxPage; // 新着の整理のファンサイトのカードはふつうのカード
 
     /// <summary>投稿の一覧で並べるか（ファンサイトで、作品が並ぶ段）。</summary>
     public bool IsPostView => IsFanMedia && IsGalleryPage && !IsFolderMode && Items.Count > 0 && Items[0] is WorkRow;

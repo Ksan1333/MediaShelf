@@ -57,6 +57,46 @@ public sealed class InboxTests : IDisposable
         Assert.Contains("扱い › 新着の整理", shell.EmptyMessage);
     }
 
+    /// <summary>
+    /// v1.15.0（2026-11-11 ユーザー希望「新着の整理はまずメディアごとにフォルダ分けしてその中でそれぞれ選択したい。入れる先もメディアごとに変えてほしい」）:
+    /// 新着の作品は種類・拡張子でメディアのカードに分かれ、カードに入るとそのメディアの作品だけ、入れる先もそのメディアのフォルダーだけになる。
+    /// </summary>
+    [Fact]
+    public void Inbox_IsSplitByMedia_AndDestinationsFollowTheOpenedMedia()
+    {
+        var root = _library.GetRoots().Single().CurrentPath!;
+        Directory.CreateDirectory(Path.Combine(root, "@tmp"));
+        File.WriteAllBytes(Path.Combine(root, "@tmp", "架空の新着動画.mp4"), [1, 2, 3]);
+        File.WriteAllBytes(Path.Combine(root, "@tmp", "架空の新着音声.mp3"), [1, 2, 3]);
+        _library.ScanRoot(_library.GetRoots().Single());
+        var shell = Shell();
+        shell.GroupBy = GroupBy.None; // 共通の表示がグループなしでも、新着の整理はメディアのカードから
+        ShowInbox(shell);
+
+        var cards = shell.Items.OfType<GroupCard>().ToList();
+        Assert.Equal(["動画", "音声"], cards.Select(c => c.Label));
+        Assert.All(cards, c => Assert.Equal(1, c.Count));
+        var allDestinations = shell.Destinations.Select(d => d.Header).ToList();
+        Assert.DoesNotContain(allDestinations, h => h.StartsWith("音声: ", StringComparison.Ordinal)); // 同じフォルダーは先のメディアの名前で 1 つだけ
+
+        shell.OpenItemCommand.Execute(cards.Single(c => c.Label == "動画"));
+        Assert.Equal(["架空の新着動画"], shell.Items.OfType<WorkRow>().Select(r => r.Title));
+        Assert.Equal("動画", shell.OpenGroupLabel);
+        Assert.Equal("新着の整理", shell.GroupCrumbText);
+        Assert.NotEmpty(shell.Destinations);
+        Assert.All(shell.Destinations, d => Assert.StartsWith("動画: ", d.Header));
+
+        shell.CloseGroupCommand.Execute(null);
+        shell.OpenItemCommand.Execute(shell.Items.OfType<GroupCard>().Single(c => c.Label == "音声"));
+        Assert.Equal(["架空の新着音声"], shell.Items.OfType<WorkRow>().Select(r => r.Title));
+        Assert.NotEmpty(shell.Destinations);
+        Assert.All(shell.Destinations, d => Assert.StartsWith("音声: ", d.Header)); // 音声のカードでは音声の入れる先
+
+        shell.CloseGroupCommand.Execute(null);
+        Assert.Equal(allDestinations, shell.Destinations.Select(d => d.Header));
+        Assert.Equal(2, shell.Items.OfType<GroupCard>().Count());
+    }
+
     [Fact]
     public void InboxFolder_ListsItsWorks_AndTheyStayEditable()
     {

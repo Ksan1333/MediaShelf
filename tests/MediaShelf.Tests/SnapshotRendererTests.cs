@@ -121,7 +121,9 @@ public sealed class SnapshotRendererTests : IDisposable
         var (a, b) = StaRunner.Run(() => (Pixels(outside), Pixels(inside)));
         int Diff(int top, int bottom) => Enumerable.Range(top, bottom - top).Sum(y => Enumerable.Range(264, 980).Count(x => a[y * 1280 + x] != b[y * 1280 + x]));
         // v0.81.0: 受信箱の帯は 2 段（操作と探す欄・入れる先。y=200〜280）になり、グループの帯はその下（y=295〜330）
-        Assert.Equal(0, Diff(200, 280));
+        // v1.15.0: 新着の整理はメディアのカードに入ると、入れる先（下の段）がそのメディアだけになる。上の段（操作と探す欄）は同じ
+        Assert.Equal(0, Diff(195, 230));
+        Assert.True(Diff(236, 268) > 200, "入れる先がメディアで絞られていない");
         Assert.True(Diff(295, 330) > 200, "グループの帯が新着の整理の帯の下に出ていない");
     }
 

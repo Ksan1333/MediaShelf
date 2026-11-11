@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MediaShelf.App.Services;
 using MediaShelf.Core.Catalog;
+using MediaShelf.Core.Model;
 
 namespace MediaShelf.App.ViewModels;
 
@@ -78,7 +79,7 @@ public sealed partial class ShellViewModel
 
     /// <summary>グループの帯の「戻る先」の名前（v0.69.0: 「すべて」のメディアのカードの中なら「すべて」）。</summary>
     public string GroupCrumbText => IsAuthorView ? _openGroup is null ? AuthorsLabel : AuthorViewName
-        : _openMedia is not null && _openGroup is null ? "すべて" : "すべてのグループ";
+        : _openMedia is not null && _openGroup is null ? IsInboxPage ? "新着の整理" : "すべて" : "すべてのグループ";
 
     /// <summary>まだ並べていないカードがある。</summary>
     public bool HasMoreToShow => Rows.Count > 0 && Rows[^1] is MoreRow;
@@ -203,9 +204,27 @@ public sealed partial class ShellViewModel
     /// <summary>「すべて」で入っているメディアのカード（Id。入っていなければ null）。</summary>
     private string? _openMedia;
 
-    /// <summary>「すべて」をメディアのカードで並べるか。</summary>
-    private bool UsesMediaCards => SelectedNav is { Label: "すべて", IsMedia: false, IsFolderBrowser: false }
-        && GroupBy == GroupBy.Auto && GroupDisplay == GroupDisplay.Folders && !IsTagJump;
+    /// <summary>「すべて」をメディアのカードで並べるか。新着の整理はいつもメディアのカードから（v1.15.0）。</summary>
+    private bool UsesMediaCards => (SelectedNav is { Label: "すべて", IsMedia: false, IsFolderBrowser: false }
+        && GroupBy == GroupBy.Auto && GroupDisplay == GroupDisplay.Folders && !IsTagJump) || UsesInboxMediaCards;
+
+    // ---- 新着の整理のメディアのカード（v1.15.0。2026-11-11 ユーザー希望「新着の整理はまずメディアごとにフォルダ分けしてその中でそれぞれ選択したい。
+    // 入れる先もメディアごとに変えてほしい」）----
+    // 新着の作品は @tmp などメディアのフォルダーの外にあるので、種類・拡張子だけでメディアを決める。
+    // 「すべて」のカードと同じく、合うメディアすべてのカードに出す（例: mp4 は「AV」にも「エロアニメ」にも出て、入ったカードの入れる先へ移せる）。どれにも合わなければ「その他」。
+    // カードに入ると、そのメディアの作品だけが並び、入れる先もそのメディアのフォルダーだけになる。
+
+    /// <summary>新着の整理をメディアのカードで並べるか。</summary>
+    private bool UsesInboxMediaCards => IsInboxPage && !IsTagJump;
+
+    /// <summary>新着の作品が、メディアのカード（Id。OtherMediaId は「その他」）に入るかを決める。</summary>
+    private Func<WorkSummary, string, bool> InboxMediaClassifier()
+    {
+        var matchers = InboxMediaNavs.Select(n => new MediaMatcher(n.Media!)).ToList();
+        return (w, id) => id == OtherMediaId
+            ? !matchers.Any(m => m.MatchesKind(w))
+            : matchers.FirstOrDefault(m => m.Media.Id == id) is { } matcher && matcher.MatchesKind(w);
+    }
 
     // ---- タグから来た一覧（v0.69.1。2026-11-05 ユーザー希望「タグクリックで出したメディアはフォルダ分けしないでほしい」）----
     // 情報の欄のタグ・タグの画面のカードから出した一覧は、グループ（フォルダーにまとめる・見出し・メディアのカード）に分けず平らに並べる。
@@ -230,13 +249,24 @@ public sealed partial class ShellViewModel
 
     private IEnumerable<NavItem> ShownMediaNavs => _nav.Where(n => n.IsMedia && IsNavShown(n));
 
+    /// <summary>新着の整理のカードにするメディア（入れる先になるフォルダーのあるものだけ）。</summary>
+    private IEnumerable<NavItem> InboxMediaNavs => ShownMediaNavs.Where(n => n.Media!.Folders.Count > 0);
+
     /// <summary>入っているメディアのカードの絞り方（入っていなければ null）。</summary>
     private Func<WorkSummary, bool>? OpenMediaFilter => _openMedia is { } id ? MediaCardFilter(id) : null;
 
     /// <summary>メディアのカード（Id）に入る作品か。</summary>
-    private Func<WorkSummary, bool> MediaCardFilter(string mediaId) => mediaId == OtherMediaId
-        ? w => !IsInShownMedia(w)
-        : ShownMediaNavs.FirstOrDefault(n => n.Media!.Id == mediaId)?.Filter ?? (_ => false);
+    private Func<WorkSummary, bool> MediaCardFilter(string mediaId)
+    {
+        if (UsesInboxMediaCards)
+        {
+            var classify = InboxMediaClassifier();
+            return w => classify(w, mediaId);
+        }
+        return mediaId == OtherMediaId
+            ? w => !IsInShownMedia(w)
+            : ShownMediaNavs.FirstOrDefault(n => n.Media!.Id == mediaId)?.Filter ?? (_ => false);
+    }
 
     private string OpenMediaLabel => _openMedia switch
     {
@@ -253,6 +283,14 @@ public sealed partial class ShellViewModel
         {
             if (rows.Count > 0)
                 cards.Add(new GroupCard(label, rows.Count, rows.Sum(r => r.Work.SizeBytes), null, rows[0]) { MediaId = id, Covers = [.. rows.Take(4)] });
+        }
+        if (UsesInboxMediaCards)
+        {
+            var classify = InboxMediaClassifier();
+            foreach (var nav in InboxMediaNavs)
+                Add(nav.Media!.Id, nav.Label, Works.Where(r => classify(r.Work, nav.Media!.Id)).ToList());
+            Add(OtherMediaId, OtherMediaLabel, Works.Where(r => classify(r.Work, OtherMediaId)).ToList());
+            return cards;
         }
         var navs = ShownMediaNavs.ToList();
         foreach (var nav in navs)

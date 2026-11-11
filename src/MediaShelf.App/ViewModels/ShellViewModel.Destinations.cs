@@ -243,6 +243,22 @@ public sealed partial class ShellViewModel
     /// <summary>探すときに使う、入れる先の中のフォルダーの一覧（作り直すまで使い回す）。</summary>
     private Task<IReadOnlyList<(string RootId, string RelativePath, string FolderText, string PathText)>>? _destinationIndex;
 
+    /// <summary>
+    /// 入れる先を絞るメディア（Id。null ならすべてのメディア）。v1.15.0（2026-11-11 ユーザー希望「入れる先もメディアごとに変えてほしい」）:
+    /// 新着の整理でメディアのカードに入っている間は、そのメディアのフォルダーだけを入れる先にする（「その他」はすべて）。
+    /// </summary>
+    private string? _destinationMediaId;
+
+    /// <summary>今の画面に合わせて入れる先の範囲を決め、変わったら作り直す（グループに入る・出る・項目の切り替えのたび）。</summary>
+    private void UpdateDestinationScope()
+    {
+        var scope = IsInboxPage && _openMedia is { Length: > 0 } id ? id : null;
+        if (scope == _destinationMediaId)
+            return;
+        _destinationMediaId = scope;
+        BuildDestinations();
+    }
+
     /// <summary>メディア・ルート・フォルダー設定が変わったら作り直す（中のフォルダーは開いたときに読み直す）。</summary>
     private void BuildDestinations()
     {
@@ -268,7 +284,7 @@ public sealed partial class ShellViewModel
     {
         var list = new List<MoveDestination>();
         var seen = new HashSet<(string, string)>();
-        foreach (var media in _media.Where(m => !m.Hidden).OrderBy(m => m.SortOrder))
+        foreach (var media in _media.Where(m => !m.Hidden && (_destinationMediaId is null || m.Id == _destinationMediaId)).OrderBy(m => m.SortOrder))
         {
             foreach (var folder in media.Folders)
             {

@@ -79,7 +79,7 @@ public sealed partial class ShellViewModel
         CurrentMedia is { } media ? media.Folders.Select(f => f.RootId).Where(id => _roots.Any(r => r.Root.Id == id)).ToHashSet(StringComparer.Ordinal) : [];
 
     /// <summary>再走査のボタンを出すか（メディアを見ていて、対象フォルダーがあり、走査中でない）。</summary>
-    public bool ShowRescanMedia => IsGalleryPage && !IsScanning && CurrentMediaRoots().Count > 0;
+    public bool ShowRescanMedia => IsGalleryPage && !IsInboxPage && !IsScanning && CurrentMediaRoots().Count > 0;
 
     public string RescanMediaToolTip => CurrentMedia is { } media
         ? $"「{media.Name}」のフォルダーがある登録フォルダー（{string.Join("・", _roots.Where(r => CurrentMediaRoots().Contains(r.Root.Id)).Select(r => r.Root.DisplayName))}）を走査し直す"

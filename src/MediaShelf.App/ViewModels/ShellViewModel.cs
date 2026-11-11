@@ -932,6 +932,7 @@ public sealed partial class ShellViewModel : ObservableObject
 
     private void RaiseGroupState()
     {
+        UpdateDestinationScope(); // v1.15.0: 新着の整理のメディアのカードに入ったら、入れる先をそのメディアだけに
         OnPropertyChanged(nameof(IsInGroup));
         OnPropertyChanged(nameof(ShowGroupBar));
         OnPropertyChanged(nameof(OpenGroupLabel));
