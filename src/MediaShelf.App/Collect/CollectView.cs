@@ -45,6 +45,9 @@ public sealed class CollectView : UserControl
     DownloadsPage? downloadsPage;
     UrlPage? urlPage;
     SiteIcons? icons;
+
+    /// <summary>アーティストの画面（作者別。段階4）。集めるの DB・ダウンロードを使うので、ここで作る。</summary>
+    public ArtistsPage? Artists { get; private set; }
     CoreWebView2Environment? environment;
     string? pending;
 
@@ -130,6 +133,7 @@ public sealed class CollectView : UserControl
             }
             shell.StatusText = result.Message;
             Start();
+            shell.RefreshArtistsAvailable(); // 作者別をアーティストの画面にする
         };
         panel.Children.Add(start);
         panel.Children.Add(status);
@@ -171,11 +175,25 @@ public sealed class CollectView : UserControl
         foreach (var (source, _, home) in SiteList)
         {
             var page = new SitePage(store, downloads, source, home, SetStatus);
-            page.RegisterCreatorRequested += (_, _) => SetStatus("作者の登録は、アーティストの画面（統合の段階4）でできるようになります。");
+            page.RegisterCreatorRequested += RegisterCreator;
             sites.Add(page);
         }
         urlPage = new UrlPage(store, downloads, SetStatus);
-        urlPage.RegisterCreatorRequested += (_, _) => SetStatus("作者の登録は、アーティストの画面（統合の段階4）でできるようになります。");
+        urlPage.RegisterCreatorRequested += RegisterCreator;
+
+        // アーティストの画面（段階4）: 作者のアイコン・アカウントの自動の足し・作品を作者のフォルダーへ移す
+        var avatars = new CreatorAutoFill(folder, store, downloads);
+        var mover = new CreatorWorksMover(store, downloads, SetStatus);
+        mover.PathsMoved += paths => Dispatcher.BeginInvoke(() => _ = shell.TakeInSavedAsync(paths));
+        avatars.AccountsAdded += (creator, added) => Dispatcher.BeginInvoke(() =>
+        {
+            var names = string.Join("・", added.Select(a => CreatorAccounts.SiteName(a.Source) is "Web" ? new Uri(a.Url).Host : CreatorAccounts.SiteName(a.Source)));
+            SetStatus($"作者「{creator.Name}」に {names} のアカウントを足しました（X のプロフィールのリンク・Pawchive から）。");
+            if (Artists is { IsVisible: true } artists)
+                artists.Reload();
+            mover.Request(creator.Id); // 増えたアカウントの作品も、作者のフォルダーへ移す
+        });
+        Artists = new ArtistsPage(shell, store, downloads, SetStatus, OpenFromArtists, StartBulk, avatars, new SiteIconLoader(icons), mover);
         downloadsPage = new DownloadsPage(store, downloads, SetStatus) { OpenSaved = path => _ = shell.OpenFileAsync(path) };
 
         for (var i = 0; i < SiteList.Length; i++)
@@ -376,6 +394,42 @@ public sealed class CollectView : UserControl
     }
 
     void SetStatus(string text) => shell.StatusText = text;
+
+    // ───────────── アーティストの画面とのやりとり ─────────────
+
+    /// <summary>サイトの画面・URL から保存の「作者に登録」。登録済みなら作者別でその作者を出す。</summary>
+    void RegisterCreator(string url, string? title) =>
+        Artists?.RegisterFromPage(url, title, () => shell.ShowNavPage(ShellViewModel.AuthorsLabel));
+
+    string NameOf(FrameworkElement page) => pages.First(p => p.Page == page).Name;
+
+    /// <summary>作者の画面から URL を開く。対応サイトはそのサイトの画面、ほかは「URL から保存」。開いた最初のページで「戻る」を押すと作者別に戻る。</summary>
+    void OpenFromArtists(string url)
+    {
+        void back() => shell.ShowNavPage(ShellViewModel.AuthorsLabel);
+        shell.ShowNavPage("サイト");
+        if (sites.FirstOrDefault(s => s.IsSiteUrl(url)) is { } site)
+        {
+            Select(NameOf(site));
+            site.OpenFrom(url, "作者", back);
+        }
+        else if (urlPage is { } page)
+        {
+            page.OpenUrl(url, "作者", back);
+            Select(NameOf(page));
+        }
+    }
+
+    /// <summary>作者の画面の「全部保存」。そのサイトの画面で作者ページを開き、いつもの「全部保存」を始める。</summary>
+    void StartBulk(string source, string url, string name)
+    {
+        if (sites.FirstOrDefault(s => s.Source == source) is not { } site)
+            return;
+        shell.ShowNavPage("サイト");
+        Select(NameOf(site));
+        site.Open(url);
+        site.StartBulk(url, name);
+    }
 
     static Style? tabStyle;
 

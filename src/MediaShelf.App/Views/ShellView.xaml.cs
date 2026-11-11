@@ -36,6 +36,8 @@ public partial class ShellView : UserControl
                 shell.VideoWindow = _videoWindow;
                 if (shell.CollectPageName is { } collectPage)
                     ShowCollect(shell, collectPage);
+                if (shell.IsArtistsPage)
+                    ShowArtists(shell);
                 if (shell.IsSettingsPage)
                     ShowCollectSettings(shell);
             }
@@ -103,14 +105,27 @@ public partial class ShellView : UserControl
 
     private void ShowCollect(ShellViewModel shell, string page)
     {
+        if (EnsureCollect(shell) is { } collect)
+            collect.Show(page);
+    }
+
+    private MediaShelf.App.Collect.CollectView? EnsureCollect(ShellViewModel shell)
+    {
         if (_collect is null)
         {
             if (shell.DataDirectory.Length == 0)
-                return; // 見本の画面（データ領域なし）では作らない
+                return null; // 見本の画面（データ領域なし）では作らない
             _collect = new MediaShelf.App.Collect.CollectView(shell, shell.DataDirectory);
             CollectHost.Content = _collect;
         }
-        _collect.Show(page);
+        return _collect;
+    }
+
+    /// <summary>アーティストの画面（作者別。段階4）。集めるの画面と同じものを使うので、集めるの画面を作ってから出す。</summary>
+    private void ShowArtists(ShellViewModel shell)
+    {
+        if (ArtistsHost.Content is null && EnsureCollect(shell)?.Artists is { } artists)
+            ArtistsHost.Content = artists;
     }
 
     /// <summary>設定の「集める」の節。引き継いだあと、初めて設定を開いたときに作る（引き継ぐ前は案内だけ）。</summary>
@@ -131,6 +146,8 @@ public partial class ShellView : UserControl
             UpdateSortHeaders(shell);
         if (e.PropertyName == nameof(ShellViewModel.CollectPageName) && shell.CollectPageName is { } collectPage)
             ShowCollect(shell, collectPage);
+        if (e.PropertyName == nameof(ShellViewModel.IsArtistsPage) && shell.IsArtistsPage)
+            ShowArtists(shell);
         if (e.PropertyName == nameof(ShellViewModel.IsSettingsPage) && shell.IsSettingsPage)
             ShowCollectSettings(shell);
         if (e.PropertyName == nameof(ShellViewModel.IsVideoOpen))

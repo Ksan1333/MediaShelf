@@ -2460,7 +2460,7 @@
 
             <!-- v1.15.0 作者の画面（2026-11-11 ユーザー希望「作者ごとにメディアを横断して確認できる機能」）: 「作者^名前」のフォルダーを名前ごとにつないだカード。
                  ダブルクリックで作者の画面（メディアのフォルダーのカード → 作品） -->
-            <DockPanel Margin="32,0,32,16" Visibility="{Binding IsAuthorsPage, Converter={StaticResource BoolToVisibility}}" Background="Transparent" ContextMenu="{StaticResource CardsMenu}">
+            <DockPanel Margin="32,0,32,16" Visibility="{Binding IsAuthorCardsPage, Converter={StaticResource BoolToVisibility}}" Background="Transparent" ContextMenu="{StaticResource CardsMenu}">
                 <StackPanel DockPanel.Dock="Top">
                     <TextBlock FontSize="13" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" MaxWidth="860" HorizontalAlignment="Left"
                                Text="メディアのフォルダーの中に「作者^名前」のフォルダーを作ると、同じ名前のフォルダーを 1 人の作者としてまとめます（例: マンガの「作者^〇〇」とファンサイトの「作者^〇〇」）。カードをダブルクリックすると、その作者のメディアごとのフォルダーが並びます。" />
@@ -2577,6 +2577,9 @@
 
             <!-- 集める（MediaPick の統合の段階3。2026-11-11）: サイト・ダウンロード。中身は初めて開いたときに ShellView.xaml.cs で作る -->
             <ContentControl x:Name="CollectHost" Focusable="False" Visibility="{Binding IsCollectPage, Converter={StaticResource BoolToVisibility}}" />
+
+            <!-- アーティストの画面（MediaPick の統合の段階4。2026-11-11）: 作者別。集めるを引き継いだあと、初めて開いたときに ShellView.xaml.cs で作る -->
+            <ContentControl x:Name="ArtistsHost" Focusable="False" Visibility="{Binding IsArtistsPage, Converter={StaticResource BoolToVisibility}}" />
 
             <!-- v1.8.0（2026-11-09 ユーザー指摘「バックアップの UIUX がわかりにくすぎる」）: 先頭に今の状態とボタン 1 つ。その下を 自動 / 完全バックアップ / 待っている作業 / 消す予定 に分ける -->
             <ScrollViewer VerticalScrollBarVisibility="Auto" Visibility="{Binding IsBackupPage, Converter={StaticResource BoolToVisibility}}">

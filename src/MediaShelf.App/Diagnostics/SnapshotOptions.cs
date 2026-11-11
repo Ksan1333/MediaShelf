@@ -78,6 +78,9 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
     /// <summary>--destination-search: 受信箱の「入れる先を探す」に言葉を入れた状態で描く（v0.81.0）。</summary>
     public string? DestinationSearch { get; init; }
 
+    /// <summary>作者別のアーティストの画面（段階4）の見本: 「--page 作者別 --settings-tab アーティスト」（サイトの作品のタブは「アーティストのサイト」）。</summary>
+    public static readonly IReadOnlyList<string> ArtistTabs = ["アーティスト", "アーティストのサイト"];
+
     public static readonly IReadOnlyList<string> Dialogs = ["rename", "rename-error", "delete", "tags", "tag-merge", "tag-rename-error", "game-exe", "zip-extract", "practice", "practice-done", "practice-structure", "practice-keep", "plan-practice", "plan-practice-stopped", "plan-practice-done", "open-practice", "open-practice-video", "open-practice-audio", "open-practice-manga", "open-practice-game", "open-practice-done", "grouping-practice", "grouping-practice-top", "grouping-practice-menu", "grouping-practice-cards", "mirror", "backup-progress", "media", "media-builtin", "media-folders", "media-grouping", "media-video", "naming-advanced", "activities", "tile-colors", "tile-color-menu", "ai-prompt", "loose-menu"];
 
     /// <summary>引数を解釈する。スナップショット指定がなければ options を null にして true を返す。</summary>
@@ -135,7 +138,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
                 "--contents" => (contents = value) is not null,
                 "--hover" => (hover = value).Length > 0,
                 "--ext" => (ext = value).Length > 0,
-                "--settings-tab" => ViewModels.ShellViewModel.SettingsSections.Contains(settingsTab = value) || Collect.CollectView.TabNames.Contains(value),
+                "--settings-tab" => ViewModels.ShellViewModel.SettingsSections.Contains(settingsTab = value) || Collect.CollectView.TabNames.Contains(value) || ArtistTabs.Contains(value),
                 "--destination-search" => (destinationSearch = value).Length > 0,
                 "--open-next" => int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out openNext) && openNext <= 1000,
                 "--sort" => Enum.TryParse(value, ignoreCase: true, out sortBy) && Enum.IsDefined(sortBy),

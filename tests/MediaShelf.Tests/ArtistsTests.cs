@@ -1,0 +1,160 @@
+using System.IO;
+using MediaShelf.App.Diagnostics;
+using MediaShelf.App.Services;
+using MediaShelf.App.ViewModels;
+using MediaShelf.Collecting;
+using MediaShelf.Core.Platform;
+using MediaShelf.Data;
+using MediaShelf.Scanning;
+
+namespace MediaShelf.Tests;
+
+/// <summary>
+/// アーティストの画面（MediaPick の統合の段階4。2026-11-11）。作者別で、集めるの作者とライブラリの「作者^名前」のフォルダーを 1 画面に出す。
+/// ここは手元のライブラリの側（作者のフォルダーのメディアごとのまとめ・@tmp の未登録の作者・画面の切り替え）と、描いた画面。名前はすべて架空。
+/// </summary>
+public sealed class ArtistsTests : IDisposable
+{
+    private readonly TempDirectory _temp = new();
+    private readonly LibraryService _library;
+    private readonly FakeVolumeCatalog _volumes = new();
+
+    public ArtistsTests()
+    {
+        _volumes.Set("vol-e", _temp.Combine("E"));
+        var database = new CatalogDatabase(_temp.Combine("data", "library.db"));
+        database.Migrate();
+        _library = new LibraryService(new CatalogStore(database), _volumes, new DirectoryWalker(new ZipInspector()));
+    }
+
+    public void Dispose()
+    {
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        _temp.Dispose();
+    }
+
+    private ShellViewModel Shell(bool owned)
+    {
+        var root = DemoLibrary.Create(_temp.Combine("E"));
+        DemoLibrary.AddAuthorFolders(root);
+        DemoLibrary.AddTmpAuthors(root);
+        _library.AddRoot(root);
+        _library.ScanRoot(_library.GetRoots().Single());
+        var data = _temp.Combine("data");
+        if (owned)
+            CollectImport.MarkOwned(new Store(Path.Combine(data, CollectImport.FileName)));
+        var shell = new ShellViewModel(_library, new NullOpener(), new Dialogs(), dataDirectory: data);
+        TestShell.Flat(shell);
+        shell.Reload();
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsAuthors);
+        return shell;
+    }
+
+    [Fact]
+    public void AuthorsPage_IsTheArtistScreen_OnlyAfterTakeover()
+    {
+        var before = Shell(owned: false);
+        Assert.True(before.IsAuthorCardsPage);
+        Assert.False(before.IsArtistsPage);
+
+        CollectImport.MarkOwned(new Store(Path.Combine(_temp.Combine("data"), CollectImport.FileName)));
+        before.RefreshArtistsAvailable();
+        Assert.True(before.IsArtistsPage);
+        Assert.False(before.IsAuthorCardsPage);
+    }
+
+    [Fact]
+    public void AuthorMedia_GroupsTheAuthorFoldersByMedia()
+    {
+        var shell = Shell(owned: true);
+        var key = shell.AuthorItems.Single(a => a.Name == "架空作家G").Key;
+
+        var media = shell.AuthorMedia(key);
+
+        Assert.Equal(["20_anime", "30_manga", "65_fan"], media.Select(m => m.Label));
+        Assert.Equal([1, 2, 3], media.Select(m => m.Count));
+        Assert.Equal(@"30_manga\作者^架空作家G", media[1].PathText);
+        Assert.All(media, m => Assert.InRange(m.Covers.Count, 1, 3));
+        Assert.True(media.Sum(m => m.Bytes) > 0);
+    }
+
+    [Fact]
+    public void TmpAuthors_ListsNamesUnderTmp_ExceptRegisteredOnes()
+    {
+        var shell = Shell(owned: true);
+
+        var tmp = shell.TmpAuthors([]);
+        Assert.Equal(["架空の投稿者", "架空サークルQ"], tmp.Select(t => t.Name)); // 作品の多い順
+        Assert.Equal(2, tmp[0].Count);
+        Assert.Equal(@"65_fan\@tmp", Assert.Single(tmp[0].Places));
+
+        Assert.Equal(["架空サークルQ"], shell.TmpAuthors(["架空の投稿者"]).Select(t => t.Name));
+    }
+
+    [Fact]
+    public void OpenAuthorMedia_OpensTheAuthorView_InsideTheMedia()
+    {
+        var shell = Shell(owned: true);
+        var key = shell.AuthorItems.Single(a => a.Name == "架空作家G").Key;
+
+        shell.OpenAuthorMedia(key, "架空作家G", "30_manga");
+
+        Assert.True(shell.IsAuthorView);
+        Assert.Equal(2, shell.Items.Count);
+        shell.ShowNavPage(ShellViewModel.AuthorsLabel);
+        Assert.True(shell.IsArtistsPage);
+    }
+
+    /// <summary>
+    /// 描いた画面: 左に作者の一覧（選んだ作者は青い枠）、右に詳しい欄（アカウントの「全部保存」は青）、
+    /// フォルダーだけの作者は「作者に登録」（青）が出る。
+    /// </summary>
+    [Fact]
+    public void ArtistScreen_DrawsListAndDetail()
+    {
+        var registered = Path.Combine(_temp.Path, "artists-g.png");
+        var folderOnly = Path.Combine(_temp.Path, "artists-h.png");
+        StaRunner.Run(() =>
+        {
+            SnapshotScenario.Run(new SnapshotOptions(registered, 1440, 900, 1.0, Demo: true) { Page = ShellViewModel.AuthorsLabel, SettingsTab = "アーティスト" });
+            SnapshotScenario.Run(new SnapshotOptions(folderOnly, 1440, 900, 1.0, Demo: true) { Page = ShellViewModel.AuthorsLabel, SettingsTab = "アーティスト", Open = "架空作家H" });
+            return 0;
+        });
+        static bool IsAccent(uint p) => (p & 0xFFFFFF) == 0x0A84FF;
+        var g = StaRunner.Run(() => Pixels(registered));
+        Assert.Contains(Area(g, 262, 330, 8, 60), IsAccent); // 選んだ作者の青い枠（一覧の 1 行目）
+        Assert.Contains(Area(g, 750, 370, 120, 25), IsAccent); // Pawchive の「全部保存」
+        Assert.Contains(Area(g, 700, 218, 120, 22), IsAccent); // 「確認済みにする」（未確認の作者）
+        var h = StaRunner.Run(() => Pixels(folderOnly));
+        Assert.Contains(Area(h, 700, 175, 100, 30), IsAccent); // 「作者に登録」
+        Assert.DoesNotContain(Area(h, 750, 370, 120, 25), IsAccent); // アカウントはない
+    }
+
+    private static IEnumerable<uint> Area(uint[] pixels, int x, int y, int width, int height) =>
+        Enumerable.Range(y, height).SelectMany(row => Enumerable.Range(x, width).Select(col => pixels[row * 1440 + col]));
+
+    private static uint[] Pixels(string path)
+    {
+        var decoder = new System.Windows.Media.Imaging.PngBitmapDecoder(new Uri(path), System.Windows.Media.Imaging.BitmapCreateOptions.None, System.Windows.Media.Imaging.BitmapCacheOption.OnLoad);
+        var bitmap = new System.Windows.Media.Imaging.FormatConvertedBitmap(decoder.Frames[0], System.Windows.Media.PixelFormats.Bgra32, null, 0);
+        var pixels = new uint[bitmap.PixelWidth * bitmap.PixelHeight];
+        bitmap.CopyPixels(pixels, bitmap.PixelWidth * 4, 0);
+        return pixels;
+    }
+
+    private sealed class NullOpener : IFileOpener
+    {
+        public OpenResult Open(string fullPath) => OpenResult.Opened;
+
+        public OpenResult Reveal(string fullPath) => OpenResult.Opened;
+    }
+
+    private sealed class Dialogs : IDialogService
+    {
+        public string? PickFolder(string title) => null;
+
+        public string? PromptRename(string heading, string currentName, string? extension, Func<string, RenamePreview> preview) => null;
+
+        public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText) => true;
+    }
+}

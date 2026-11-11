@@ -23,6 +23,8 @@ public enum SymbolRegular
     ChevronRight24, ClipboardPaste24, Delete24, Dismiss16, Dismiss24, Document24, DocumentArrowUp20, DocumentSearch24,
     DocumentTable24, ErrorCircle24, Folder24, FolderOpen24, Globe24, Grid24, History24, Home24, Image24, LockClosed16, Open16,
     Open24, Pause24, PersonAdd24, Play24, SearchVisual24, TextBulletListLtr24, VideoClip24, Link24, Rename24, Settings24,
+    // アーティストの画面（段階4）
+    Star24, StarFilled24, Edit24, Search24, PersonSync24, People24,
 }
 
 /// <summary>アイコン（Segoe Fluent Icons の 1 文字）。</summary>
@@ -91,6 +93,12 @@ public class SymbolIcon : TextBlock
         SymbolRegular.Link24 => "",
         SymbolRegular.Rename24 => "",
         SymbolRegular.Settings24 => "",
+        SymbolRegular.Star24 => "",
+        SymbolRegular.StarFilled24 => "",
+        SymbolRegular.Edit24 => "",
+        SymbolRegular.Search24 => "",
+        SymbolRegular.PersonSync24 => "",
+        SymbolRegular.People24 => "",
         _ => "",
     };
 }

@@ -143,6 +143,8 @@ public static class SnapshotScenario
                 if (options.Page is { } authorPage && (authorPage == ShellViewModel.AuthorsLabel || authorPage.StartsWith("作者^", StringComparison.Ordinal)))
                 {
                     DemoLibrary.AddAuthorFolders(root);
+                    if (SnapshotOptions.ArtistTabs.Contains(options.SettingsTab))
+                        DemoLibrary.AddTmpAuthors(root);
                     library.ScanRoot(library.GetRoots().Single());
                 }
                 // フォルダーの形式の見本（v0.44.0）: ファンサイトのフォルダーを開いて描くときだけ、架空の投稿を足して形式を付ける
@@ -216,11 +218,14 @@ public static class SnapshotScenario
             // 集めるの見本（MediaPick の統合の段階3）: 「集める」は引き継ぎの案内、「サイト」「ダウンロード」は引き継いだあとの画面
             // （サイトの中身はブラウザ（WebView2）が別の窓に描くので写らない）
             var collectSettings = options.Page == "設定" && options.SettingsTab == "集める"; // 設定の「集める」の節（引き継いだあと）
-            var collect = options.Page is "集める" or "サイト" or "ダウンロード" || collectSettings;
-            if (options.Page is "サイト" or "ダウンロード" || collectSettings)
+            var artists = options.Page == ShellViewModel.AuthorsLabel && SnapshotOptions.ArtistTabs.Contains(options.SettingsTab); // アーティストの画面（段階4）
+            var collect = options.Page is "集める" or "サイト" or "ダウンロード" || collectSettings || artists;
+            if (options.Page is "サイト" or "ダウンロード" || collectSettings || artists)
             {
                 var collectStore = new MediaShelf.Collecting.Store(Path.Combine(data, MediaShelf.Collecting.CollectImport.FileName));
                 MediaShelf.Collecting.CollectImport.MarkOwned(collectStore);
+                if (artists)
+                    AddDemoCreators(collectStore);
                 if (options.Page == "ダウンロード")
                 {
                     // 架空のダウンロードの記録（完了 3 件・失敗 2 件）。保存待ちは置かない（見本の中で本当に取りに行かないように）
@@ -362,7 +367,7 @@ public static class SnapshotScenario
                 shell.OpenItemCommand.Execute(group); // v0.58.0: 「フォルダーにまとめる」のグループに入る
                 shell.LoadAllThumbnails();
             }
-            else if (options.Open is { } open)
+            else if (options.Open is { } open && !artists) // アーティストの画面では --open は選ぶ作者の名前
                 OpenViewer(shell, open, options.OpenNext, options.Play);
             if (options.OpenFile is { } openFile)
             {
@@ -433,6 +438,12 @@ public static class SnapshotScenario
                 return;
             }
             var shellView = new ShellView { DataContext = shell };
+            if (artists && shellView.ArtistsHost.Content is MediaShelf.App.Collect.ArtistsPage artistsPage)
+            {
+                artistsPage.SelectArtist(options.Open ?? "架空作家G");
+                if (options.SettingsTab == "アーティストのサイト")
+                    artistsPage.ShowSiteWorks();
+            }
             // 集めるのタブ（--settings-tab に YouTube・保存先の設定 などを渡す）
             if (collect && options.SettingsTab is { } collectTab && shellView.CollectHost.Content is MediaShelf.App.Collect.CollectView collectView)
                 collectView.SelectTab(collectTab);
@@ -525,6 +536,23 @@ public static class SnapshotScenario
     }
 
     /// <summary>条件が満たされるまで（最大 20 秒）、このスレッドのメッセージを回して待つ。</summary>
+    /// <summary>
+    /// アーティストの画面の見本（段階4）: 集めるに登録した架空の作者。架空作家G はライブラリのフォルダーとつながり、
+    /// pixiv・X・Pawchive のアカウントと、見つけた作品 5 件（うち 2 件保存済み）を持つ。架空作家K は登録だけ（フォルダーなし）。名前はすべて架空。
+    /// </summary>
+    private static void AddDemoCreators(MediaShelf.Collecting.Store store)
+    {
+        static MediaShelf.Collecting.AccountRef Account(string url) => MediaShelf.Collecting.CreatorAccounts.Parse(url)!;
+        var pixiv = Account("https://www.pixiv.net/users/10000001");
+        store.SaveCreator(null, new MediaShelf.Collecting.CreatorDraft("架空作家G", "イラスト", "メモ：pixiv は落書き中心。Pawchive は月初にまとめて投稿。", true,
+            ["オリジナル", "厚塗り"], [Account("https://pawchive.pw/fanbox/user/20000002"), pixiv, Account("https://x.com/fic_artist_g")]));
+        store.SaveCreator(null, new MediaShelf.Collecting.CreatorDraft("架空作家K", "マンガ", null, false, ["読み切り"], [Account("https://x.com/fic_artist_k")]));
+        var items = Enumerable.Range(1, 5).Select(i => ($"9000000{i}", pixiv.AccountId, (string?)$"架空の作品 その{i}", (string?)$"https://www.pixiv.net/artworks/9000000{i}", (string?)null)).ToList();
+        store.RecordItemAccounts(MediaShelf.Collecting.Sources.Pixiv, items);
+        store.RecordSaved(MediaShelf.Collecting.Sources.Pixiv, "90000001", null, "架空の作品 その1", @"Z:\架空\作者^架空作家G\その1.jpg");
+        store.RecordSaved(MediaShelf.Collecting.Sources.Pixiv, "90000002", null, "架空の作品 その2", @"Z:\架空\作者^架空作家G\その2.jpg");
+    }
+
     private static void WaitUntil(Func<bool> condition)
     {
         var deadline = DateTime.UtcNow.AddSeconds(20);

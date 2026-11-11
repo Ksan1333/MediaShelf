@@ -620,6 +620,8 @@ public sealed partial class ShellViewModel : ObservableObject
         OnPropertyChanged(nameof(IsPlaceholderPage));
         OnPropertyChanged(nameof(IsTagsPage));
         OnPropertyChanged(nameof(IsAuthorsPage));
+        OnPropertyChanged(nameof(IsArtistsPage));
+        OnPropertyChanged(nameof(IsAuthorCardsPage));
         OnPropertyChanged(nameof(IsAuthorView));
         OnPropertyChanged(nameof(IsInboxPage));
         OnPropertyChanged(nameof(ShowInboxPreview));
@@ -1088,6 +1090,7 @@ public sealed partial class ShellViewModel : ObservableObject
         if (IsAuthorsPage)
         {
             BuildAuthors(); // v1.15.0
+            RaiseAuthorsRebuilt(); // アーティストの画面（段階4）が読み直す
             return;
         }
         if (SelectedNav?.Filter is not { } filter)
