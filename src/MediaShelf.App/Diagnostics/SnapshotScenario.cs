@@ -132,6 +132,12 @@ public static class SnapshotScenario
                     library.SetFolderSetting(new FolderSetting(added.Root.Id, DemoLibrary.MusicFolder, null, null, IsMusic: true));
                     library.ScanRoot(library.GetRoots().Single());
                 }
+                // 作者の見本（v1.15.0）: マンガ・アニメ・ファンサイトのフォルダーに同じ「作者^名前」のフォルダーを足す
+                if (options.Page is { } authorPage && (authorPage == "作者" || authorPage.StartsWith("作者^", StringComparison.Ordinal)))
+                {
+                    DemoLibrary.AddAuthorFolders(root);
+                    library.ScanRoot(library.GetRoots().Single());
+                }
                 // フォルダーの形式の見本（v0.44.0）: ファンサイトのフォルダーを開いて描くときだけ、架空の投稿を足して形式を付ける
                 if (options.Folder?.StartsWith(DemoLibrary.FanFolder, StringComparison.Ordinal) == true || options.Page == "ファン" || options.Page == "設定")
                 {
@@ -245,8 +251,11 @@ public static class SnapshotScenario
             }
             if (options.Page is { } page)
             {
-                shell.SelectedNav = shell.NavItems.FirstOrDefault(n => n.Label == page)
-                    ?? throw new InvalidOperationException("サイドバーにない項目: " + page);
+                if (MediaShelf.Core.Catalog.AuthorFolders.NameOf(page) is { } author)
+                    shell.OpenAuthorByName(author); // v1.15.0: 「作者^名前」は作者の画面
+                else
+                    shell.SelectedNav = shell.NavItems.FirstOrDefault(n => n.Label == page)
+                        ?? throw new InvalidOperationException("サイドバーにない項目: " + page);
                 shell.LoadPatterns();
                 if (shell.IsFolderMode && options.Folder is { } folder && library.GetRoots().FirstOrDefault() is { } first)
                     shell.NavigateTo(new FolderLocation(first.Root.Id, folder.Trim('\\') is "." ? "" : folder.Trim('\\'))); // "." はルートの一番上

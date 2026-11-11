@@ -202,6 +202,17 @@ public static class DemoLibrary
             Image(root, FanFolder + $@"\架空作者F\架空のラフ_{i}.png", 600, 600, 80 + i);
     }
 
+    /// <summary>作者の見本（v1.15.0）: マンガ・アニメ・ファンサイトの 3 つのフォルダーに同じ架空の作者のフォルダーと、マンガだけの作者。</summary>
+    public static void AddAuthorFolders(string root)
+    {
+        Zip(root, @"30_manga\作者^架空作家G\架空の短編集 第1巻.zip", seed: 31, "001.png", "002.png");
+        Zip(root, @"30_manga\作者^架空作家G\架空の短編集 第2巻.zip", seed: 32, "001.png", "002.png");
+        Media(root, @"20_anime\作者^架空作家G\架空作家G - 架空の短いアニメ.mkv", hue: 200, tone: 440);
+        for (var i = 0; i < 3; i++)
+            Image(root, FanFolder + $@"\作者^架空作家G\2024-10-01_架空の秋の絵_{i}.jpg", 600, 800, 90 + i);
+        Zip(root, @"30_manga\作者^架空作家H\架空の読み切り.zip", seed: 33, "001.png");
+    }
+
     /// <summary>翻訳の見本（v0.26.0）: 架空の外国語の題の動画（中身は再生しないダミー）。</summary>
     public static void AddForeignTitles(string root)
     {

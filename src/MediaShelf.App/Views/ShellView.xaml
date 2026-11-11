@@ -2288,6 +2288,104 @@
                 </Grid>
             </DockPanel>
 
+            <!-- v1.15.0 作者の画面（2026-11-11 ユーザー希望「作者ごとにメディアを横断して確認できる機能」）: 「作者^名前」のフォルダーを名前ごとにつないだカード。
+                 ダブルクリックで作者の画面（メディアのフォルダーのカード → 作品） -->
+            <DockPanel Margin="32,0,32,16" Visibility="{Binding IsAuthorsPage, Converter={StaticResource BoolToVisibility}}">
+                <StackPanel DockPanel.Dock="Top">
+                    <TextBlock FontSize="13" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" MaxWidth="860" HorizontalAlignment="Left"
+                               Text="メディアのフォルダーの中に「作者^名前」のフォルダーを作ると、同じ名前のフォルダーを 1 人の作者としてまとめます（例: マンガの「作者^〇〇」とファンサイトの「作者^〇〇」）。カードをダブルクリックすると、その作者のメディアごとのフォルダーが並びます。" />
+                    <StackPanel Orientation="Horizontal" Margin="0,12,0,12">
+                        <TextBox Width="320" Style="{StaticResource SearchBox}" Tag="作者の名前で検索" Text="{Binding AuthorSearchText, UpdateSourceTrigger=PropertyChanged, Delay=150}" />
+                        <TextBlock Margin="14,0,0,0" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" Text="{Binding AuthorCountText}" />
+                    </StackPanel>
+                </StackPanel>
+                <Grid>
+                    <TextBlock Foreground="{StaticResource MutedBrush}" Margin="0,8,0,0" TextWrapping="Wrap" MaxWidth="860" HorizontalAlignment="Left"
+                               Text="まだ作者のフォルダーはありません。フォルダー画面などで、作者のフォルダーの名前を「作者^名前」に変えてください。">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding AuthorItems.Count}" Value="0">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                    <ScrollViewer Focusable="False" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <ItemsControl ItemsSource="{Binding VisibleAuthorItems}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="{x:Type vm:AuthorItem}">
+                                    <Border x:Name="AuthorCard" Margin="0,0,16,16" CornerRadius="14" Cursor="Hand" Focusable="True"
+                                            Width="{Binding DataContext.CardWidth, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                            Background="Transparent" ToolTip="ダブルクリックで、この作者の作品を見る"
+                                            Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=UserControl}}">
+                                        <Border.InputBindings>
+                                            <MouseBinding Gesture="LeftDoubleClick" CommandParameter="{Binding}"
+                                                          Command="{Binding DataContext.OpenAuthorCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                            <KeyBinding Key="Enter" CommandParameter="{Binding}"
+                                                        Command="{Binding DataContext.OpenAuthorCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                        </Border.InputBindings>
+                                        <Border.ContextMenu>
+                                            <ContextMenu>
+                                                <MenuItem Header="作品を見る" FontWeight="SemiBold" CommandParameter="{Binding}"
+                                                          Command="{Binding PlacementTarget.Tag.OpenAuthorCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                            </ContextMenu>
+                                        </Border.ContextMenu>
+                                        <StackPanel>
+                                            <Grid Height="{Binding DataContext.ThumbHeight, RelativeSource={RelativeSource AncestorType=UserControl}}">
+                                                <Border CornerRadius="12" Background="{StaticResource Surface2Brush}">
+                                                    <TextBlock x:Name="AuthorGlyph" FontFamily="{StaticResource IconFont}" Text="&#xE77B;" FontSize="44" Opacity="0.9"
+                                                               HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource Accent2Brush}" />
+                                                </Border>
+                                                <Border x:Name="AuthorPhoto" CornerRadius="12" Visibility="Collapsed" ClipToBounds="True">
+                                                    <Border.Background>
+                                                        <ImageBrush ImageSource="{Binding Cover.Thumbnail}" Stretch="UniformToFill" />
+                                                    </Border.Background>
+                                                    <Border.Effect>
+                                                        <BlurEffect Radius="{Binding Cover.BlurRadius}" KernelType="Gaussian" />
+                                                    </Border.Effect>
+                                                </Border>
+                                                <Border CornerRadius="12" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" IsHitTestVisible="False" />
+                                                <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="6" Style="{StaticResource ThumbBadge}">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8B7;" FontSize="12" VerticalAlignment="Center" Foreground="White" />
+                                                        <TextBlock Text="{Binding MediaLabels.Count, StringFormat={}{0:N0}}" Margin="4,0,0,0" FontSize="11" FontWeight="Medium"
+                                                                   Foreground="White" VerticalAlignment="Center" ToolTip="メディアの数" />
+                                                    </StackPanel>
+                                                </Border>
+                                            </Grid>
+                                            <StackPanel Margin="4,6,4,6">
+                                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"
+                                                           FontSize="{Binding DataContext.CardTitleFontSize, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                                <TextBlock Margin="0,1,0,0" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis"
+                                                           Text="{Binding CardSubtitle}" ToolTip="{Binding CardSubtitle}"
+                                                           FontSize="{Binding DataContext.CardSubtitleFontSize, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </Border>
+                                    <DataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding Cover.HasThumbnail}" Value="True">
+                                            <Setter TargetName="AuthorGlyph" Property="Visibility" Value="Collapsed" />
+                                            <Setter TargetName="AuthorPhoto" Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                        <Trigger SourceName="AuthorCard" Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="AuthorCard" Property="Background" Value="{StaticResource SurfaceBrush}" />
+                                        </Trigger>
+                                    </DataTemplate.Triggers>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </Grid>
+            </DockPanel>
+
             <!-- v1.8.0（2026-11-09 ユーザー指摘「バックアップの UIUX がわかりにくすぎる」）: 先頭に今の状態とボタン 1 つ。その下を 自動 / 完全バックアップ / 待っている作業 / 消す予定 に分ける -->
             <ScrollViewer VerticalScrollBarVisibility="Auto" Visibility="{Binding IsBackupPage, Converter={StaticResource BoolToVisibility}}">
                 <Grid Margin="32,0,32,24">

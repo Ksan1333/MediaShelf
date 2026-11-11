@@ -1,0 +1,150 @@
+using System.IO;
+using MediaShelf.App.Diagnostics;
+using MediaShelf.App.Services;
+using MediaShelf.App.ViewModels;
+using MediaShelf.Core.Catalog;
+using MediaShelf.Core.Platform;
+using MediaShelf.Data;
+using MediaShelf.Scanning;
+
+namespace MediaShelf.Tests;
+
+/// <summary>v1.15.0: 作者（「作者^名前」のフォルダーをメディアを横断してつなぐ）。名前はすべて架空。</summary>
+public sealed class AuthorTests : IDisposable
+{
+    private readonly TempDirectory _temp = new();
+    private readonly LibraryService _library;
+    private readonly FakeVolumeCatalog _volumes = new();
+
+    public AuthorTests()
+    {
+        _volumes.Set("vol-e", _temp.Combine("E"));
+        var database = new CatalogDatabase(_temp.Combine("data", "library.db"));
+        database.Migrate();
+        _library = new LibraryService(new CatalogStore(database), _volumes, new DirectoryWalker(new ZipInspector()));
+    }
+
+    public void Dispose() => _temp.Dispose();
+
+    private ShellViewModel Shell(Action<string>? beforeOpen = null)
+    {
+        var root = DemoLibrary.Create(_temp.Combine("E"));
+        DemoLibrary.AddAuthorFolders(root);
+        _library.AddRoot(root);
+        _library.ScanRoot(_library.GetRoots().Single());
+        beforeOpen?.Invoke(_library.GetRoots().Single().Root.Id);
+        var shell = new ShellViewModel(_library, new NullOpener(), new Dialogs());
+        TestShell.Flat(shell);
+        shell.Reload();
+        TestShell.ShowAllMedia(shell);
+        shell.ColumnCount = 4;
+        return shell;
+    }
+
+    [Theory]
+    [InlineData(@"30_manga\作者^架空作家\本.zip", @"30_manga\作者^架空作家", "架空作家")]
+    [InlineData(@"5_fan\作者＾ 架空作家 \2024\絵.png", @"5_fan\作者＾ 架空作家 ", "架空作家")]
+    [InlineData(@"作者^架空作家", @"作者^架空作家", "架空作家")]
+    [InlineData(@"30_manga/作者^架空作家/本.zip", @"30_manga\作者^架空作家", "架空作家")]
+    public void Find_ReadsAuthorFolder(string path, string folder, string name)
+    {
+        var found = AuthorFolders.Find(path);
+        Assert.NotNull(found);
+        Assert.Equal(folder, found.Path);
+        Assert.Equal(name, found.Name);
+    }
+
+    [Theory]
+    [InlineData(@"30_manga\架空作家\本.zip")]
+    [InlineData(@"30_manga\作者^\本.zip")]
+    [InlineData(@"30_manga\作者の本\本.zip")]
+    [InlineData(@"30_manga\ジャンル^母\本.zip")]
+    public void Find_IgnoresOtherFolders(string path) => Assert.Null(AuthorFolders.Find(path));
+
+    [Fact]
+    public void Key_IgnoresWidthCaseAndSpaces() =>
+        Assert.Equal(AuthorFolders.Key("ＡＢＣ 作家"), AuthorFolders.Key("abc作家"));
+
+    [Fact]
+    public void AuthorsPage_ListsAuthorsAcrossMedia()
+    {
+        var shell = Shell();
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsAuthors);
+
+        Assert.True(shell.IsAuthorsPage);
+        Assert.Equal(["架空作家G", "架空作家H"], shell.AuthorItems.Select(a => a.Name));
+        var g = shell.AuthorItems[0];
+        Assert.Equal(6, g.Count);
+        Assert.Equal(["20_anime", "30_manga", "65_fan"], g.MediaLabels);
+        Assert.NotNull(g.Cover);
+
+        shell.AuthorSearchText = "ｈ";
+        Assert.Equal("架空作家H", Assert.Single(shell.VisibleAuthorItems).Name);
+    }
+
+    [Fact]
+    public void AuthorView_ShowsMediaFolders_ThenWorks_AndGoesBack()
+    {
+        var shell = Shell();
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsAuthors);
+        shell.OpenAuthorCommand.Execute(shell.AuthorItems[0]);
+
+        Assert.True(shell.IsAuthorView);
+        Assert.True(shell.IsGalleryPage);
+        Assert.True(shell.ShowGroupBar);
+        Assert.Equal("作者", shell.GroupCrumbText);
+        Assert.Equal("架空作家G", shell.OpenGroupLabel);
+        Assert.Equal("作者", shell.SidebarNav!.Label); // 左の一覧は「作者」を選んだまま
+        var cards = shell.Items.Cast<GroupCard>().ToList();
+        Assert.Equal(["20_anime", "30_manga", "65_fan"], cards.Select(c => c.Label));
+        Assert.Equal([1, 2, 3], cards.Select(c => c.Count));
+
+        shell.OpenItemCommand.Execute(cards[1]);
+        Assert.Equal(["架空の短編集 第1巻", "架空の短編集 第2巻"], shell.Items.Cast<WorkRow>().Select(r => r.Title));
+        Assert.Equal("架空作家G", shell.GroupCrumbText);
+        Assert.Equal("30_manga", shell.OpenGroupLabel);
+
+        shell.CloseGroupCommand.Execute(null);
+        Assert.Equal(3, shell.Items.Count);
+        shell.CloseGroupCommand.Execute(null);
+        Assert.True(shell.IsAuthorsPage);
+    }
+
+    [Fact]
+    public void AuthorView_UsesMediaNameOfDeepestTargetFolder()
+    {
+        var shell = Shell(root => _library.AddMediaDefinition("架空のマンガ", "book", MediaShelf.Core.Model.MediaKind.Manga, ["zip"], [new(root, "30_manga")], null));
+        shell.OpenAuthorByName("架空作家G");
+
+        Assert.Contains("架空のマンガ", shell.Items.Cast<GroupCard>().Select(c => c.Label));
+    }
+
+    [Fact]
+    public void ScreenTab_KeepsAuthorView()
+    {
+        var shell = Shell();
+        shell.OpenAuthorByName("架空作家G");
+        shell.OpenNavInNewTabCommand.Execute(shell.NavItems.Single(n => n.Label == "すべて"));
+        shell.ActiveTab = shell.ScreenTabs[0];
+
+        Assert.True(shell.IsAuthorView);
+        Assert.Equal("架空作家G", shell.ActiveTab.Title);
+        Assert.Equal(6, shell.Works.Count);
+    }
+
+    private sealed class NullOpener : IFileOpener
+    {
+        public OpenResult Open(string fullPath) => OpenResult.Opened;
+
+        public OpenResult Reveal(string fullPath) => OpenResult.Opened;
+    }
+
+    private sealed class Dialogs : IDialogService
+    {
+        public string? PickFolder(string title) => null;
+
+        public string? PromptRename(string heading, string currentName, string? extension, Func<string, RenamePreview> preview) => null;
+
+        public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText) => true;
+    }
+}

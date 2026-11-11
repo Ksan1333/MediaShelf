@@ -159,7 +159,7 @@ public sealed class HomeTests : IDisposable
         Assert.Equal(["ホーム", "フォルダー", "新着の整理"], shown.Where(n => n.Section == "").Select(n => n.Label));
         Assert.Equal("すべて", shown.First(n => n.Section == "ライブラリ").Label);
         // 2026-11-10 ユーザー指定「バックアップ・重複はサイドバーに出そう。サイドバーがごちゃついてるので直して」: 見出し「ツール」、ガイドと設定は下の段
-        Assert.Equal(["タグ", "バックアップ", "重複"], shown.Where(n => n.Section == "ツール").Select(n => n.Label)); // 2026-11-10 ユーザー指定「タグもツールに移してほしい」
+        Assert.Equal(["作者", "タグ", "バックアップ", "重複"], shown.Where(n => n.Section == "ツール").Select(n => n.Label)); // 2026-11-10 ユーザー指定「タグもツールに移してほしい」
         Assert.Equal(["ガイド", "設定"], shell.FooterNavs.Select(n => n.Label));
         Assert.Equal(["", "ライブラリ", "ツール"], shown.Select(n => n.Section).Distinct());
         Assert.DoesNotContain(items, n => n.Section == "仕分け"); // v1.12.0: 前の「整理」の画面はなくしたまま

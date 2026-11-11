@@ -53,7 +53,7 @@ public sealed class HomeToolsTests : IDisposable
         var sidebar = shell.NavView.Cast<NavItem>().ToList();
         Assert.Contains("新着の整理", sidebar.Select(n => n.Label));
         Assert.DoesNotContain("受信箱", sidebar.Select(n => n.Label));
-        Assert.Equal(["タグ", "バックアップ", "重複"], sidebar.Where(n => n.Section == "ツール").Select(n => n.Label));
+        Assert.Equal(["作者", "タグ", "バックアップ", "重複"], sidebar.Where(n => n.Section == "ツール").Select(n => n.Label));
         Assert.DoesNotContain(sidebar, n => n.Label is "ガイド" or "設定");
         Assert.Equal(["ガイド", "設定"], shell.FooterNavs.Select(n => n.Label));
 

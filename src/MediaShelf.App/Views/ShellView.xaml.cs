@@ -207,8 +207,8 @@ public partial class ShellView : UserControl
             (ModifierKeys.Alt, Key.Up) when folder => shell.GoUpCommand,
             (ModifierKeys.None, Key.Back) when folder && !typing => shell.GoUpCommand,
             // v0.58.0: 「フォルダーにまとめる」でグループに入っているときは、グループの一覧へ戻る
-            (ModifierKeys.Alt, Key.Left or Key.Up) when shell.IsInGroup => shell.CloseGroupCommand,
-            (ModifierKeys.None, Key.Back) when shell.IsInGroup && !typing => shell.CloseGroupCommand,
+            (ModifierKeys.Alt, Key.Left or Key.Up) when shell.IsInGroup || shell.IsAuthorView => shell.CloseGroupCommand,
+            (ModifierKeys.None, Key.Back) when (shell.IsInGroup || shell.IsAuthorView) && !typing => shell.CloseGroupCommand,
             (ModifierKeys.None, Key.F2) when !typing && shell.SelectedWork is not null => shell.RenameCommand,
             (ModifierKeys.None, Key.Delete) when !typing && shell.SelectedWork is not null => shell.DeleteCommand,
             (ModifierKeys.Shift, Key.Delete) when !typing && shell.SelectedWork is not null => shell.PermanentDeleteCommand,

@@ -45,6 +45,9 @@ public sealed record NavItem(string Section, string Label, string Glyph, Func<Wo
 
     public bool IsTags => Label == "タグ";
 
+    /// <summary>作者のカードの画面（v1.15.0）。1 人の作者の画面は Host が「作者」の項目。</summary>
+    public bool IsAuthors => Label == ShellViewModel.AuthorsLabel && Host is null;
+
     /// <summary>受信箱（§5.10）: 受信箱のフォルダーの、まだ確認していない作品。</summary>
     public bool IsInbox => Label == "新着の整理";
 
@@ -132,6 +135,8 @@ public sealed partial class ShellViewModel : ObservableObject
             // 2026-11-10 ユーザー指定「やっぱりバックアップ・重複はサイドバーに出そう。サイドバーがごちゃついてるので直してほしい」:
             // ホームのタブ（v1.12.0 の途中）をやめ、見出し「ツール」に。ガイドと設定は一覧の下の段（NavItem.IsFooter。見出し「アプリ」はなくした）
             // v1.8.0（2026-11-09 ユーザー指定「サイドバーのタグをホーム、フォルダ、受信箱、バックアップのセクションに」）: 見出し「コレクション」はなくした
+            // v1.15.0（2026-11-11 ユーザー希望「作者ごとにメディアを横断して確認できる機能」・決定「左の一覧に作者」）
+            new("ツール", AuthorsLabel, "", null),
             // 2026-11-10 ユーザー指定「タグもツールに移してほしい」: ツールの先頭
             new("ツール", "タグ", "", null),
             new("ツール", "バックアップ", "", null),
@@ -234,7 +239,7 @@ public sealed partial class ShellViewModel : ObservableObject
 
     public bool IsSettingsPage => SelectedNav?.IsSettings == true;
 
-    public bool IsPlaceholderPage => SelectedNav is { IsGallery: false, IsSettings: false, IsTags: false, IsBackup: false, IsDuplicates: false, IsGuide: false, IsHome: false };
+    public bool IsPlaceholderPage => SelectedNav is { IsGallery: false, IsSettings: false, IsTags: false, IsAuthors: false, IsBackup: false, IsDuplicates: false, IsGuide: false, IsHome: false };
 
     public bool IsTagsPage => SelectedNav?.IsTags == true;
 
@@ -608,6 +613,8 @@ public sealed partial class ShellViewModel : ObservableObject
         OnPropertyChanged(nameof(IsSettingsPage));
         OnPropertyChanged(nameof(IsPlaceholderPage));
         OnPropertyChanged(nameof(IsTagsPage));
+        OnPropertyChanged(nameof(IsAuthorsPage));
+        OnPropertyChanged(nameof(IsAuthorView));
         OnPropertyChanged(nameof(IsInboxPage));
         OnPropertyChanged(nameof(ShowInboxPreview));
         OnPropertyChanged(nameof(ShowDetailPane));
@@ -691,7 +698,7 @@ public sealed partial class ShellViewModel : ObservableObject
 
     partial void OnColumnCountChanged(int value) => BuildRows();
 
-    private bool IsGrouped => GroupBy != GroupBy.None && !IsFolderMode && !IsTagJump;
+    private bool IsGrouped => GroupBy != GroupBy.None && !IsFolderMode && !IsTagJump && !IsAuthorView;
 
     /// <summary>実際に使っているグループの基準（おまかせで種類が混ざっていれば Kind）。</summary>
     private GroupBy _effectiveGroupBy;
@@ -856,6 +863,11 @@ public sealed partial class ShellViewModel : ObservableObject
     {
         if (!UsesMediaCards)
             _openMedia = null;
+        if (IsAuthorView)
+        {
+            ApplyAuthorGrouping(); // v1.15.0: 作者の画面はメディアのフォルダーのカード
+            return;
+        }
         if (UsesMediaCards && _openMedia is null)
         {
             // v0.69.0: 「すべて」の一番上はメディアのカード
@@ -1060,6 +1072,11 @@ public sealed partial class ShellViewModel : ObservableObject
         if (SelectedNav?.IsHome == true)
         {
             BuildHome(); // v0.57.0: 作品が変わったら（お気に入り・走査など）ホームも作り直す
+            return;
+        }
+        if (IsAuthorsPage)
+        {
+            BuildAuthors(); // v1.15.0
             return;
         }
         if (SelectedNav?.Filter is not { } filter)

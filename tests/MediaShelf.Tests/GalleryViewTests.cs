@@ -442,10 +442,13 @@ public sealed class GalleryViewTests : IDisposable
         shell.SelectedNav = shell.NavItems.Single(n => n.IsHome); // v0.57.0
         Assert.Equal((false, true, false), (shell.IsGalleryPage, shell.IsHomePage, shell.IsPlaceholderPage));
 
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsAuthors); // v1.15.0
+        Assert.Equal((false, true, false), (shell.IsGalleryPage, shell.IsAuthorsPage, shell.IsPlaceholderPage));
+
         shell.SelectedNav = shell.NavItems.Single(n => n.IsDuplicates); // v1.12.0
         Assert.Equal((false, true, false), (shell.IsGalleryPage, shell.IsDuplicatesPage, shell.IsPlaceholderPage));
 
-        foreach (var nav in shell.NavItems.Where(n => !n.IsGallery && !n.IsSettings && !n.IsTags && !n.IsBackup && !n.IsDuplicates && !n.IsGuide && !n.IsHome))
+        foreach (var nav in shell.NavItems.Where(n => !n.IsGallery && !n.IsSettings && !n.IsTags && !n.IsAuthors && !n.IsBackup && !n.IsDuplicates && !n.IsGuide && !n.IsHome))
         {
             shell.SelectedNav = nav;
             Assert.True(shell.IsPlaceholderPage, nav.Label);
