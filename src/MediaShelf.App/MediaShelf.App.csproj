@@ -46,6 +46,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\MediaShelf.Collecting\MediaShelf.Collecting.csproj" />
     <ProjectReference Include="..\MediaShelf.Core\MediaShelf.Core.csproj" />
     <ProjectReference Include="..\MediaShelf.Data\MediaShelf.Data.csproj" />
     <ProjectReference Include="..\MediaShelf.Scanning\MediaShelf.Scanning.csproj" />

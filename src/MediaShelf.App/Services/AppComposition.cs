@@ -1,4 +1,5 @@
 using System.IO;
+using MediaShelf.Collecting;
 using MediaShelf.App.ViewModels;
 using MediaShelf.Data;
 using MediaShelf.Organizing;
@@ -74,6 +75,39 @@ public static class AppComposition
         database.Migrate();
         return new LibraryService(new CatalogStore(database), new WindowsVolumeCatalog(), new DirectoryWalker(new ZipInspector()),
             new WindowsRecycleBin(), new OperationJournal(Path.Combine(dataDirectory, "journal", "operations.jsonl")));
+    }
+
+    /// <summary>
+    /// MediaPick のデータを collect.db へ取り込む（統合の段階2。<see cref="CollectImport"/>）。結果は collect-import.log に残す。
+    /// 初めて取り込んだときと、取り込めなかったときだけ、知らせる文を返す（MediaPick を使っている間の取り込み直しは知らせない）。
+    /// </summary>
+    public static string? ImportMediaPick(string dataDirectory)
+    {
+        var first = !File.Exists(Path.Combine(dataDirectory, CollectImport.FileName));
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        CollectImportResult result;
+        try
+        {
+            result = CollectImport.Run(CollectImport.MediaPickFolder(home), dataDirectory);
+        }
+        catch (Exception ex)
+        {
+            result = new CollectImportResult(false, $"MediaPick のデータを取り込めませんでした: {ex.Message}", new Dictionary<string, (long, long)>(), 0);
+        }
+        var failed = !result.Imported && result.Message.Contains("取り込めません", StringComparison.Ordinal);
+        if (result.Imported || failed)
+        {
+            try
+            {
+                var lines = new List<string> { $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {result.Message}" };
+                lines.AddRange(result.Counts.Select(c => $"  {c.Key}: 元 {c.Value.Source:N0} → 取り込み {c.Value.Copied:N0}{(c.Value.Source == c.Value.Copied ? "" : "  ← 合わない")}"));
+                if (result.Imported)
+                    lines.Add($"  作者の画像: {result.Avatars:N0} 個を写した");
+                File.AppendAllLines(Path.Combine(dataDirectory, "collect-import.log"), lines);
+            }
+            catch (IOException) { }
+        }
+        return (result.Imported && (first || !result.CountsMatch)) || failed ? result.Message : null;
     }
 
     public static ThumbnailService CreateThumbnails(string dataDirectory) =>

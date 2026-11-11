@@ -67,7 +67,11 @@ public partial class App : Application
                 await shell.RefreshTitlesOnceAsync();
                 await shell.ReloadAsync();
             }
+            // MediaPick のデータを取り込む（統合の段階2）。ライブラリの読み込みと並べて、裏で済ませる
+            var import = Task.Run(() => AppComposition.ImportMediaPick(dataDirectory));
             await reload;
+            if (await import is { } imported)
+                shell.StatusText = imported;
             // 形式・音楽フォルダーを変えたあと走査し終えていないルートを走査する（v0.52.0）
             await shell.ResumePendingRescansAsync();
             // 自動のタグ（v0.40.0）: 前の版で取り込んだ作品にも付ける。一度付けた名前は付け直さない
