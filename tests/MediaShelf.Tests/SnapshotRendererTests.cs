@@ -110,6 +110,20 @@ public sealed class SnapshotRendererTests : IDisposable
         Assert.DoesNotContain(Enumerable.Range(300, 50).SelectMany(y => Enumerable.Range(264, 200).Select(x => second[y * 1280 + x])), IsAccent); // 案内はもう出ない
     }
 
+    /// <summary>
+    /// 2026-11-11 ユーザー希望: ダウンロードは上の Chrome 風のタブ（ダウンロード中・完了・失敗・エラー）で分ける。
+    /// 選んだタブは下の欄と同じ色でつながり、ほかのタブは地の黒のまま。
+    /// </summary>
+    [Fact]
+    public void CollectDownloads_ChromeTabs()
+    {
+        var path = Path.Combine(_tempDir, "collect-failed.png");
+        StaRunner.Run(() => { SnapshotScenario.Run(new SnapshotOptions(path, 1280, 800, 1.0, Demo: true) { Page = "ダウンロード", SettingsTab = "失敗" }); return 0; });
+        var pixels = StaRunner.Run(() => Pixels(path));
+        Assert.Equal(0x1C1C1Eu, pixels[145 * 1280 + 600] & 0xFFFFFF); // 失敗のタブ（選んでいる）
+        Assert.Equal(0x000000u, pixels[145 * 1280 + 440] & 0xFFFFFF); // 完了のタブ（選んでいない）
+    }
+
     /// <summary>v0.72.0: 見出しを詰め、検索と絞り込みを 1 行にしたので、カードが前より上（y=175 あたり）から始まる。「その他」のカードの場所で確かめる。</summary>
     [Fact]
     public void Cards_StartRightBelowTheFilterRow()

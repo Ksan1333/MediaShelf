@@ -116,18 +116,41 @@ public partial class DownloadsPage : UserControl
         // 状態が変わったときだけ並べ直す（毎秒並べ直すとスクロール位置がずれるため）
         var key = string.Join(",", downloads.Jobs.Select(j => (int)j.State));
         if (key != orderKey) { orderKey = key; view.Refresh(); }
-        var failed = downloads.Jobs.Count(j => j.State == DownloadState.Unavailable && (current.Source is null || j.Source == current.Source));
-        UnavailableToggle.Content = showUnavailable ? "ダウンロード一覧に戻る" : $"失敗 {failed}件";
-        ClearUnavailableButton.Visibility = showUnavailable && failed > 0 ? Visibility.Visible : Visibility.Collapsed;
+        var mine = downloads.Jobs.Where(j => current.Source is null || j.Source == current.Source).ToList();
+        int Count(ListTab t) => mine.Count(j => TabOf(j.State) == t);
+        ActiveTab.Content = $"ダウンロード中  {Count(ListTab.Active)}";
+        DoneTab.Content = $"完了  {Count(ListTab.Done)}";
+        UnavailableTab.Content = $"失敗  {Count(ListTab.Unavailable)}";
+        ErrorTab.Content = $"エラー  {Count(ListTab.Error)}";
+        ClearUnavailableButton.Visibility = tab == ListTab.Unavailable && Count(ListTab.Unavailable) > 0 ? Visibility.Visible : Visibility.Collapsed;
+        ClearErrorsButton.Visibility = tab == ListTab.Error && Count(ListTab.Error) > 0 ? Visibility.Visible : Visibility.Collapsed;
+        ClearHistoryButton.Visibility = tab == ListTab.Done && Count(ListTab.Done) > 0 ? Visibility.Visible : Visibility.Collapsed;
         UpdateEmpty();
     }
 
-    /// <summary>true なら、取得できなかった動画（失敗）だけを表示する。</summary>
-    bool showUnavailable;
+    /// <summary>上のタブ（ダウンロード中＝待機中も含む、完了、失敗＝取得できない、エラー＝途中で止まった・キャンセル）。</summary>
+    public enum ListTab { Active, Done, Unavailable, Error }
 
-    void OnToggleUnavailable(object sender, RoutedEventArgs e)
+    ListTab tab = ListTab.Active;
+
+    public static ListTab TabOf(DownloadState state) => state switch
     {
-        showUnavailable = !showUnavailable;
+        DownloadState.Completed => ListTab.Done,
+        DownloadState.Unavailable => ListTab.Unavailable,
+        DownloadState.Failed or DownloadState.Canceled => ListTab.Error,
+        _ => ListTab.Active,
+    };
+
+    /// <summary>タブを選ぶ（見本の画面・テスト用にも使う）。</summary>
+    public void ShowTab(ListTab value)
+    {
+        (value switch { ListTab.Done => DoneTab, ListTab.Unavailable => UnavailableTab, ListTab.Error => ErrorTab, _ => ActiveTab }).IsChecked = true;
+    }
+
+    void OnTabChecked(object sender, RoutedEventArgs e)
+    {
+        if (sender is not RadioButton { Tag: string name } || !Enum.TryParse<ListTab>(name, out var value) || view is null) return;
+        tab = value;
         Select(current);
         Refresh();
     }
@@ -191,16 +214,21 @@ public partial class DownloadsPage : UserControl
         // 1行目の要約・一時停止ボタンと、2行目のダウンロード中の作品は、選んだサイトのものを出す
         Summary.DataContext = s;
         ActiveRow.DataContext = s;
-        // 取得できなかった動画（失敗）は通常の一覧から外し、切り替えたときだけ表示する
-        var failedOnly = showUnavailable;
-        view.Filter = o => o is DownloadJob j && (s.Source is null || j.Source == s.Source)
-            && (j.State == DownloadState.Unavailable) == failedOnly;
-        ListTitle.Text = (s.Source is null ? "すべてのサイトの" : $"{s.Name} の") + "取得できなかった動画（失敗）";
-        ListTitle.Visibility = failedOnly ? Visibility.Visible : Visibility.Collapsed;
+        // 選んだタブの作品だけを出す。いまダウンロード中の作品と、集めている途中のものは「ダウンロード中」のタブだけに出す
+        var shown = tab;
+        view.Filter = o => o is DownloadJob j && (s.Source is null || j.Source == s.Source) && TabOf(j.State) == shown;
+        ActiveRow.Visibility = CollectingList.Visibility = shown == ListTab.Active ? Visibility.Visible : Visibility.Collapsed;
+        (EmptyTitle.Text, EmptyHint.Text) = shown switch
+        {
+            ListTab.Done => ("完了したダウンロードはありません", "保存が終わった作品がここに並びます。"),
+            ListTab.Unavailable => ("失敗はありません", "削除・非公開・地域制限などで取得できなかった作品がここに並びます。"),
+            ListTab.Error => ("エラーはありません", "途中で止まった・キャンセルした作品がここに並びます。もう一度試せます。"),
+            _ => ("ダウンロードはありません", "サイトの一覧でサムネイルにマウスを乗せ、右上の保存ボタンを押してください。"),
+        };
         UpdateEmpty();
     }
 
-    void UpdateEmpty() => EmptyState.Visibility = view.Count == 0 && downloads.Collecting.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+    void UpdateEmpty() => EmptyState.Visibility = view.Count == 0 && (tab != ListTab.Active || downloads.Collecting.Count == 0) ? Visibility.Visible : Visibility.Collapsed;
 
     void OnCancelCollect(object sender, RoutedEventArgs e)
     {

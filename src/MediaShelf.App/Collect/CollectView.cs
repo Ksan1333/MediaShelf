@@ -15,6 +15,7 @@ namespace MediaShelf.App.Collect;
 /// <summary>
 /// 集めるの画面（MediaPick の統合の段階3。2026-11-11）。MediaPick の窓の中身（サイト・YouTube・URL から保存・保存先の設定と、
 /// 右のダウンロード欄）を MediaShelf の中に置く。左の一覧の「集める」の「サイト」「ダウンロード」から開く。
+/// サイトのタブはサイトのアイコンだけで出す（名前はマウスを乗せると出る。2026-11-11 ユーザー希望）。サイトの画面の右のダウンロードの欄は出さない（同日。左の一覧の「ダウンロード」で見る）。
 /// 初めて開いたときは、MediaPick からの引き継ぎ（<see cref="CollectTakeover"/>）を案内し、押したら引き継いで始める。
 /// 保存が終わった作品は、再走査を待たずにライブラリへ入れる（<see cref="ShellViewModel.TakeInSavedAsync"/>）。
 /// </summary>
@@ -37,13 +38,13 @@ public sealed class CollectView : UserControl
     readonly Grid root = new();
     readonly StackPanel tabs = new() { Orientation = Orientation.Horizontal };
     readonly Grid pageHost = new();
-    readonly ContentControl dockHost = new();
     readonly List<(string Name, FrameworkElement Page)> pages = [];
     readonly List<SitePage> sites = [];
     Store? store;
     DownloadService? downloads;
     DownloadsPage? downloadsPage;
     UrlPage? urlPage;
+    SiteIcons? icons;
     CoreWebView2Environment? environment;
     string? pending;
 
@@ -57,11 +58,14 @@ public sealed class CollectView : UserControl
     /// 移した画面の色と部品（CollectTheme.xaml）を、アプリ全体の資源に入れておく。ふだんは App.xaml で入っている。
     /// 見本の画面・テストのように MediaShelf の App を通らないときは、ここで入れる（移した画面はアプリ全体の資源から探すため）。
     /// </summary>
-    static void EnsureTheme()
+    void EnsureTheme()
     {
         var app = Application.Current ?? new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
-        if (app.TryFindResource("MediaPickShuBrush") is null)
-            app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/MediaShelf;component/Collect/Ui/CollectTheme.xaml", UriKind.Relative) });
+        var theme = () => new ResourceDictionary { Source = new Uri("/MediaShelf;component/Collect/Ui/CollectTheme.xaml", UriKind.Relative) };
+        if (!app.Dispatcher.CheckAccess())
+            Resources.MergedDictionaries.Add(theme()); // テストで別のスレッドの App があるときは、この画面の中だけに入れる
+        else if (app.TryFindResource("MediaPickShuBrush") is null)
+            app.Resources.MergedDictionaries.Add(theme());
     }
 
     public CollectView(ShellViewModel shell, string dataFolder)
@@ -162,6 +166,7 @@ public sealed class CollectView : UserControl
                 _ = shell.TakeInSavedAsync([path]);
         });
 
+        icons = new SiteIcons(Path.Combine(folder, "icons"));
         var settings = new SettingsPanel(store, folder, SetStatus);
         foreach (var (source, _, home) in SiteList)
         {
@@ -187,21 +192,15 @@ public sealed class CollectView : UserControl
         pages.Add(("保存先の設定", settings));
         pages.Add(("ダウンロード", downloadsPage));
 
-        // 上: サイトのタブ。中: 画面。右: ダウンロードの欄
+        // 上: サイトのタブ。下: 画面
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition());
-        root.ColumnDefinitions.Add(new ColumnDefinition());
-        root.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var tabBar = new ScrollViewer { HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = tabs, Margin = new Thickness(16, 10, 16, 8) };
-        Grid.SetColumnSpan(tabBar, 2);
         root.Children.Add(tabBar);
         Grid.SetRow(pageHost, 1);
         root.Children.Add(pageHost);
-        Grid.SetRow(dockHost, 1);
-        Grid.SetColumn(dockHost, 1);
-        root.Children.Add(dockHost);
-        dockHost.Content = new DownloadDock(downloads, () => Select("ダウンロード"));
 
+        var siteSources = SiteList.Select(s => (s.Name, s.Source)).Append(("YouTube", Sources.YouTube)).ToDictionary(s => s.Item1, s => s.Item2);
         foreach (var (name, page) in pages)
         {
             page.Visibility = HiddenState(page);
@@ -209,6 +208,19 @@ public sealed class CollectView : UserControl
             if (name == "ダウンロード")
                 continue; // ダウンロードは左の一覧の「ダウンロード」から開く
             var tab = new ToggleButton { Content = name, Tag = name, Style = TabStyle() };
+            if (siteSources.TryGetValue(name, out var source))
+            {
+                // サイトはアイコンだけ。アイコンはページを開いたときにブラウザが読んだもの（なければ頭文字）
+                var face = SiteFace(name, source);
+                tab.Content = face.Root;
+                tab.Padding = new Thickness(9, 6, 9, 6);
+                tab.ToolTip = name;
+                System.Windows.Automation.AutomationProperties.SetName(tab, name);
+                if (page is SitePage site)
+                    site.FaviconLoaded += png => { if (icons.Save(source, png) is { } image) face.Set(image); };
+                else if (face.Image.Source is null)
+                    _ = DownloadIconAsync(face, source, "https://www.youtube.com/favicon.ico");
+            }
             tab.Click += (_, _) => Select(name);
             tabs.Children.Add(tab);
         }
@@ -217,14 +229,63 @@ public sealed class CollectView : UserControl
             _ = InitializeBrowsersAsync();
         else
             Loaded += (_, _) => _ = InitializeBrowsersAsync();
-        Application.Current.Exit += (_, _) => downloads.StopProcesses();
+        if (Application.Current is { } current && current.Dispatcher.CheckAccess())
+            current.Exit += (_, _) => downloads.StopProcesses();
     }
 
-    /// <summary>タブの名前（サイト・YouTube・URL から保存・保存先の設定）。</summary>
-    public static IReadOnlyList<string> TabNames { get; } = [.. SiteList.Select(s => s.Name), "YouTube", "URL から保存", "保存先の設定"];
+    /// <summary>タブの名前（サイト・YouTube・URL から保存・保存先の設定）と、ダウンロードの一覧のタブ。</summary>
+    public static IReadOnlyList<string> TabNames { get; } = [.. SiteList.Select(s => s.Name), "YouTube", "URL から保存", "保存先の設定", .. DownloadTabNames.Keys];
 
-    /// <summary>タブを選ぶ（見本の画面・テスト用）。</summary>
-    public void SelectTab(string name) => Select(name);
+    static IReadOnlyDictionary<string, DownloadsPage.ListTab> DownloadTabNames => new Dictionary<string, DownloadsPage.ListTab>
+    {
+        ["ダウンロード中"] = DownloadsPage.ListTab.Active,
+        ["完了"] = DownloadsPage.ListTab.Done,
+        ["失敗"] = DownloadsPage.ListTab.Unavailable,
+        ["エラー"] = DownloadsPage.ListTab.Error,
+    };
+
+    /// <summary>タブを選ぶ（見本の画面・テスト用）。ダウンロードの一覧のタブの名前なら、ダウンロードの一覧のそのタブ。</summary>
+    public void SelectTab(string name)
+    {
+        if (DownloadTabNames.TryGetValue(name, out var tab))
+        {
+            Select("ダウンロード");
+            downloadsPage?.ShowTab(tab);
+        }
+        else
+            Select(name);
+    }
+
+    /// <summary>サイトのタブの中身（アイコン。読めるまでは色の丸に頭文字）。</summary>
+    sealed record Face(Grid Root, System.Windows.Controls.Image Image, Border Fallback)
+    {
+        public void Set(ImageSource image)
+        {
+            Image.Source = image;
+            Fallback.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    Face SiteFace(string name, string source)
+    {
+        var image = new System.Windows.Controls.Image { Width = 20, Height = 20, Stretch = Stretch.Uniform };
+        RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
+        var fallback = new Border
+        {
+            Width = 20, Height = 20, CornerRadius = new CornerRadius(10), Background = new SolidColorBrush(Color.FromRgb(0x48, 0x48, 0x4A)),
+            Child = new TextBlock { Text = name[..1].ToUpperInvariant(), FontSize = 11, FontWeight = FontWeights.Bold, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
+        };
+        var face = new Face(new Grid { Children = { fallback, image } }, image, fallback);
+        if (icons?.Load(source) is { } saved)
+            face.Set(saved);
+        return face;
+    }
+
+    async Task DownloadIconAsync(Face face, string source, string url)
+    {
+        if (icons is not null && await icons.DownloadAsync(source, url) is { } image)
+            face.Set(image);
+    }
 
     void Select(string name)
     {
@@ -232,8 +293,6 @@ public sealed class CollectView : UserControl
             page.Visibility = pageName == name ? Visibility.Visible : HiddenState(page);
         foreach (var tab in tabs.Children.OfType<ToggleButton>())
             tab.IsChecked = (string)tab.Tag == name;
-        // ダウンロードの一覧を開いているときは、右のダウンロードの欄は出さない（同じものが 2 つになる）
-        dockHost.Visibility = name == "ダウンロード" ? Visibility.Collapsed : Visibility.Visible;
         tabs.Visibility = name == "ダウンロード" ? Visibility.Collapsed : Visibility.Visible;
     }
 
@@ -287,9 +346,10 @@ public sealed class CollectView : UserControl
         style.Setters.Add(new Setter(FontSizeProperty, 13.0));
         style.Setters.Add(new Setter(MarginProperty, new Thickness(0, 0, 6, 0)));
         style.Setters.Add(new Setter(CursorProperty, System.Windows.Input.Cursors.Hand));
+        style.Setters.Add(new Setter(PaddingProperty, new Thickness(14, 6, 14, 6)));
         var border = new FrameworkElementFactory(typeof(Border), "Bd");
         border.SetValue(Border.CornerRadiusProperty, new CornerRadius(15));
-        border.SetValue(Border.PaddingProperty, new Thickness(14, 6, 14, 6));
+        border.SetValue(Border.PaddingProperty, new TemplateBindingExtension(PaddingProperty));
         border.SetValue(Border.BackgroundProperty, new SolidColorBrush(Color.FromRgb(0x2C, 0x2C, 0x2E)));
         var content = new FrameworkElementFactory(typeof(ContentPresenter));
         content.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);

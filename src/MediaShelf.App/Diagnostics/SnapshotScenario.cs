@@ -222,7 +222,18 @@ public static class SnapshotScenario
             // （サイトの中身はブラウザ（WebView2）が別の窓に描くので写らない）
             var collect = options.Page is "集める" or "サイト" or "ダウンロード";
             if (options.Page is "サイト" or "ダウンロード")
-                MediaShelf.Collecting.CollectImport.MarkOwned(new MediaShelf.Collecting.Store(Path.Combine(data, MediaShelf.Collecting.CollectImport.FileName)));
+            {
+                var collectStore = new MediaShelf.Collecting.Store(Path.Combine(data, MediaShelf.Collecting.CollectImport.FileName));
+                MediaShelf.Collecting.CollectImport.MarkOwned(collectStore);
+                if (options.Page == "ダウンロード")
+                {
+                    // 架空のダウンロードの記録（完了 3 件・失敗 2 件）。保存待ちは置かない（見本の中で本当に取りに行かないように）
+                    foreach (var (source, id, title) in new[] { ("pixiv", "1001", "架空の作品 夏の風景"), ("hitomi", "2002", "架空の作品 星の街"), ("youtube", "abc", "架空の動画 海辺の散歩") })
+                        collectStore.AddDownloadLog(source, id, title, "https://example.invalid/" + id, Path.Combine(data, title + ".jpg"));
+                    collectStore.RecordUnavailable("youtube", "def", "架空の動画 消えた回", "https://example.invalid/def", null, "動画が削除されています");
+                    collectStore.RecordUnavailable("pawchive", "3003", "架空の投稿 冬の便り", "https://example.invalid/3003", null, "投稿が見つかりません");
+                }
+            }
             var shell = new ShellViewModel(library, new ShellFileOpener(_ => null), dialogs ?? (IDialogService)new WpfDialogService(),
                 new ThumbnailService(Path.Combine(data, "thumbs"), shellThumbnails), players: new HeadlessPlayers(), dataDirectory: collect ? data : null);
             shell.CardSize = options.CardSize;
