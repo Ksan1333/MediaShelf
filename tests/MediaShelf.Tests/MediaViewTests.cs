@@ -158,6 +158,49 @@ public sealed class MediaViewTests : IDisposable
         return Task.CompletedTask;
     });
 
+    /// <summary>
+    /// 2026-11-11 ユーザー希望「音声メディアのまとめかたは 04_voice/作者^あああ みたいなフォルダごとにグループ化してほしい。…画像は一番下のフォルダで分けて」:
+    /// 前の版の設定ファイルは、ゲーム以外のメディアを 1 回だけ「いちばん上のフォルダー」、画像を「フォルダー」にそろえる。ほかの表示は変えない。
+    /// </summary>
+    [Fact]
+    public void OldSettings_GroupMediaByTheirFoldersOnce() => UiThread.Run(() =>
+    {
+        Library();
+        var first = Shell();
+        first.Reload();
+        var audioId = first.MediaRows.Single(r => r.Name == "音声").Media.Id;
+        var store = new ViewSettingsStore(SettingsPath);
+        store.Save(store.Load() with
+        {
+            ViewDefaultsVersion = 2,
+            MediaViews = new()
+            {
+                [audioId] = new MediaViewSettings(SortBy: SortBy.Size, GroupBy: GroupBy.None),
+                ["game"] = new MediaViewSettings(GroupBy: GroupBy.None, GroupDisplay: GroupDisplay.Sections),
+            },
+        });
+
+        var shell = Shell();
+        shell.Reload();
+        shell.SelectedNav = Nav(shell, "音声");
+        Assert.Equal((GroupBy.TopFolder, GroupDisplay.Folders, SortBy.Size), (shell.GroupBy, shell.GroupDisplay, shell.SortBy));
+        shell.SelectedNav = Nav(shell, "動画");
+        Assert.Equal(GroupBy.TopFolder, shell.GroupBy);
+        var saved = new ViewSettingsStore(SettingsPath).Load();
+        Assert.Equal(ViewSettings.CurrentViewDefaultsVersion, saved.ViewDefaultsVersion);
+        Assert.Equal(GroupBy.Folder, saved.MediaViews!["image"].GroupBy); // 画像はいちばん下のフォルダー
+        Assert.Equal(GroupBy.None, saved.MediaViews["game"].GroupBy);     // ゲームはそのまま
+
+        // 2 回目からはそろえない（変えた分を覚える）
+        shell.SelectedNav = Nav(shell, "音声");
+        shell.SetGroupByCommand.Execute(GroupBy.Kind);
+        var again = Shell();
+        again.Reload();
+        again.SelectedNav = Nav(again, "音声");
+        Assert.Equal(GroupBy.Kind, again.GroupBy);
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public void Dialog_HasNoViewTab()
     {

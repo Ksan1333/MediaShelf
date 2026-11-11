@@ -190,6 +190,7 @@ public sealed partial class ShellViewModel : ObservableObject
         if (settings is not null)
             LoadTileColors(view); // v1.12.0: ライブラリのアイコンの色（設定ファイルのない画面＝テストでは、共通の色の表に触らない）
         var legacyLibraryItems = LoadMedia(view);
+        var groupingDefaults = view.ViewDefaultsVersion < ViewSettings.FolderGroupingDefaultsVersion && ApplyFolderGroupingDefaults();
         LoadSidebarItems(view);
         _autoTagsReady = true;
         _keptNamingSettings = view; // v0.69.0: 一括命名はなくしたが、前に決めた名前の規則・翻訳の設定は消さずに書き戻す
@@ -203,8 +204,8 @@ public sealed partial class ShellViewModel : ObservableObject
         StatusText = "フォルダーを追加すると作品を読み込みます";
         // 読み込んだ値をそのまま書き戻さないよう、最後に設定する
         _settings = settings;
-        if (legacyLibraryItems)
-            SaveSettings(); // v0.48.0 の LibraryItems は DB の「左の一覧に出す」に移したので消す
+        if (legacyLibraryItems || groupingDefaults)
+            SaveSettings(); // v0.48.0 の LibraryItems は DB の「左の一覧に出す」に移したので消す。まとめ方をそろえたら覚える
     }
 
     private readonly ObservableCollection<NavItem> _nav;

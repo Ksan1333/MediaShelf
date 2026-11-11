@@ -29,6 +29,29 @@ public sealed partial class ShellViewModel
     /// <summary>メディアだけの表示（メディアの Id → 表示）。</summary>
     private readonly Dictionary<string, MediaViewSettings> _mediaViews = [];
 
+    /// <summary>
+    /// メディアのまとめ方を 1 回だけそろえる（設定ファイルの版が 3 より前のとき）。ゲーム以外のメディアは「いちばん上のフォルダー」
+    /// （対象フォルダーのすぐ下の「作者^名前」などのフォルダー）、画像は「フォルダー」（いちばん下のフォルダー）で、フォルダーにまとめる。
+    /// 並べ替え・大きさなどほかの表示は変えない。そろえたら true。
+    /// </summary>
+    private bool ApplyFolderGroupingDefaults()
+    {
+        var changed = false;
+        foreach (var media in _media)
+        {
+            if (media.BuiltinKey == MediaShelf.Core.Model.BuiltinMedia.Game || media.OpenAs == MediaShelf.Core.Model.MediaKind.Game)
+                continue;
+            var current = _mediaViews.GetValueOrDefault(media.Id) ?? _commonView;
+            _mediaViews[media.Id] = current with
+            {
+                GroupBy = media.BuiltinKey == MediaShelf.Core.Model.BuiltinMedia.Image ? GroupBy.Folder : GroupBy.TopFolder,
+                GroupDisplay = GroupDisplay.Folders,
+            };
+            changed = true;
+        }
+        return changed;
+    }
+
     /// <summary>今の表示を覚えるメディア（メディア以外の項目なら null で、共通の表示を変える）。</summary>
     private string? _viewMediaId;
 
