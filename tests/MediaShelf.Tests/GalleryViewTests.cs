@@ -264,6 +264,21 @@ public sealed class GalleryViewTests : IDisposable
         Assert.True(Shell(new ViewSettingsStore(path)).ClickToPreview);
     }
 
+    /// <summary>v1.15.0（2026-11-11 ユーザー「情報は標準で閉じてほしい」）: 情報の欄は既定で出さない。前の版の「出す」は 1 回だけ出さないにし、そのあと出すにしたら覚える。</summary>
+    [Fact]
+    public void WorkInfo_IsClosedByDefault_OldSettingsCloseOnce_AndOpeningItIsRemembered()
+    {
+        Assert.False(new ViewSettings().ShowWorkInfo);
+
+        var path = _temp.Combine("data", "info.json");
+        File.WriteAllText(path, """{ "ShowWorkInfo": true, "GroupingVersion": 1, "ViewDefaultsVersion": 2, "ClickPreviewVersion": 1 }""");
+        var shell = Shell(new ViewSettingsStore(path));
+        Assert.False(shell.ShowWorkInfoOnOpen);
+        shell.ShowWorkInfoOnOpen = true;
+        Assert.True(new ViewSettingsStore(path).Load().ShowWorkInfo);
+        Assert.True(Shell(new ViewSettingsStore(path)).ShowWorkInfoOnOpen);
+    }
+
     [Fact]
     public void Settings_WithoutGroupingVersion_TurnTheOldDefaultNoneIntoAuto_ButKeepAnExplicitChoice()
     {

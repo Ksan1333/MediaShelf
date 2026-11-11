@@ -87,6 +87,7 @@ public sealed record ViewSettings(
     bool ShowWorkInfo = false,
     int ViewDefaultsVersion = ViewSettings.CurrentViewDefaultsVersion,
     int ClickPreviewVersion = ViewSettings.CurrentClickPreviewVersion,
+    int WorkInfoVersion = ViewSettings.CurrentWorkInfoVersion,
     List<ScreenTabState>? Tabs = null,
     int ActiveTab = 0,
     bool AiTagWhenRegistered = true,
@@ -116,6 +117,12 @@ public sealed record ViewSettings(
     /// それより前の設定ファイルの「入」は当時の既定なので、1 回だけ切にする。入に戻した分は覚える。
     /// </summary>
     public const int CurrentClickPreviewVersion = 1;
+
+    /// <summary>
+    /// 1: 開いたときに情報の欄を出さない（既定）にそろえた版（v1.15.0。2026-11-11 ユーザー「エクスプローラーから開いたとき以外も情報は標準で閉じてほしい」）。
+    /// それより前の設定ファイルの「出す」は、1 回だけ「出さない」にする。そのあと設定で出すにした分は覚える。
+    /// </summary>
+    public const int CurrentWorkInfoVersion = 1;
 }
 
 /// <summary>
@@ -181,6 +188,8 @@ public sealed class ViewSettingsStore(string path)
             }
             if (!text.Contains($"\"{nameof(ViewSettings.ClickPreviewVersion)}\"", StringComparison.Ordinal))
                 settings = settings with { ClickToPreview = false };
+            if (!text.Contains($"\"{nameof(ViewSettings.WorkInfoVersion)}\"", StringComparison.Ordinal))
+                settings = settings with { ShowWorkInfo = false };
             return WithoutRemovedViews(settings);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
