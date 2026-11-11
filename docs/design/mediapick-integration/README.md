@@ -41,7 +41,7 @@ MediaPick（集める）の機能を MediaShelf（整理して見る）に移し
 | 画面 | WPF | WPF＋WPF-UI 3.0.5、WebView2 |
 | 主な部品 | libmpv、PDFium、ONNX、SkiaSharp | WebView2、yt-dlp、ffmpeg |
 | SQLite の部品 | Microsoft.Data.Sqlite 10.0.14 | 10.0.15 |
-| DB | `%LOCALAPPDATA%\MediaShelf\library.db`（表 36 個、v32） | `%USERPROFILE%\.ksanhub\MediaPick`（表 18 個） |
+| DB | `%USERPROFILE%\.ksanhub\MediaShelf\library.db`（表 36 個、v32） | `%USERPROFILE%\.ksanhub\MediaPick`（表 18 個） |
 | インストーラー | Velopack | NSIS |
 | テスト | xUnit | xUnit、21 ファイル・170 件 |
 | 作者の扱い | `作者^名前` フォルダーを作者とみなす | DB で作者とアカウントを持ち、`保存先\作者名\` に保存 |
@@ -82,7 +82,7 @@ MediaPick（集める）の機能を MediaShelf（整理して見る）に移し
 
 ## データ移行
 
-MediaPick の DB の 18 個の表のうち、MediaShelf 側の作りに合わせて変える必要があるのは、作者の 3 表と保存済みの 1 表だけ。残りはそのまま、集める専用の DB（`%LOCALAPPDATA%\MediaShelf\collect.db`）に持ち込める。library.db とは作品のパスでつなぐ。取り込みは MediaShelf の更新後の初回起動で一度だけ行い、元の DB は消さずに残す。
+MediaPick の DB の 18 個の表のうち、MediaShelf 側の作りに合わせて変える必要があるのは、作者の 3 表と保存済みの 1 表だけ。残りはそのまま、集める専用の DB（`%USERPROFILE%\.ksanhub\MediaShelf\collect.db`）に持ち込める。library.db とは作品のパスでつなぐ。取り込みは MediaShelf の更新後の初回起動で一度だけ行い、元の DB は消さずに残す。
 
 | MediaPick の表 | 中身 | 移し方 |
 | --- | --- | --- |
@@ -122,7 +122,7 @@ DB の外にも、移すものが 3 つある。
 
 未決事項はない。
 
-- 集めるのデータは別ファイル `%LOCALAPPDATA%\MediaShelf\collect.db` に分ける。MediaShelf の DB の版上げ（今 v32）と切り離せ、移行の失敗がライブラリに及ばない
+- 集めるのデータは別ファイル `%USERPROFILE%\.ksanhub\MediaShelf\collect.db` に分ける。MediaShelf の DB の版上げ（今 v32）と切り離せ、移行の失敗がライブラリに及ばない。置き場は library.db と同じ `.ksanhub\MediaShelf`（11/11 にユーザーが決定。自作アプリのデータは `.ksanhub\<アプリ名>` にまとめる決まりに合わせる）
 - 作者のタグと作品のタグは分ける
 - 作者のフォルダー名は `作者^名前` のまま使う
 - YouTube の再生リストは今のままの扱いにする（集めるの中に置き、配信者ごとには分けない）
