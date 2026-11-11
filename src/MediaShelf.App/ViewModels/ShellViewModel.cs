@@ -617,6 +617,8 @@ public sealed partial class ShellViewModel : ObservableObject
         OnPropertyChanged(nameof(IsGalleryPage));
         OnPropertyChanged(nameof(ShowGroupBar));
         OnPropertyChanged(nameof(IsSettingsPage));
+        if (IsSettingsPage)
+            RefreshMediaRows(); // 2026-11-12: 右クリックで変えた一覧の分け方を、設定の行にも出す
         OnPropertyChanged(nameof(IsPlaceholderPage));
         OnPropertyChanged(nameof(IsTagsPage));
         OnPropertyChanged(nameof(IsAuthorsPage));

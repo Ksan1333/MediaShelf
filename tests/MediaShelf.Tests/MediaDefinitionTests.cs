@@ -158,6 +158,30 @@ public sealed class MediaDefinitionTests : IDisposable
         Assert.Equal(["画像", "ドキュメント", "音声", "ファンサイト"], Shown(Shell()));
     }
 
+    /// <summary>2026-11-12 ユーザー「一覧での分け方が無い」: メディアの設定で選んだ分け方を、そのメディアの表示に覚え、開いていればすぐ並べ直す。</summary>
+    [Fact]
+    public void ListGrouping_ChosenInTheMediaSettings_IsUsedForThatMedia() => OnUi(async () =>
+    {
+        Library();
+        var dialogs = new MediaDialogs { Change = r => r with { ListGroupBy = App.Services.GroupBy.Kind, ListDisplay = App.Services.GroupDisplay.Sections } };
+        var shell = Shell(dialogs);
+        shell.Reload();
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "音声");
+        var before = shell.GroupBy;
+
+        await shell.EditMediaCommand.ExecuteAsync(shell.MediaRows.Single(r => r.Name == "音声"));
+
+        Assert.Equal(before, dialogs.LastInitial!.ListGroupBy); // 画面には今の分け方を出す
+        Assert.Equal(App.Services.GroupBy.Kind, shell.GroupBy);
+        Assert.Equal("種類ごと", shell.MediaRows.Single(r => r.Name == "音声").ListText);
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "動画");
+        Assert.NotEqual(App.Services.GroupBy.Kind, shell.GroupBy); // ほかのメディアは変わらない
+        var again = Shell();
+        again.Reload();
+        again.SelectedNav = again.NavItems.Single(n => n.Label == "音声");
+        Assert.Equal(App.Services.GroupBy.Kind, again.GroupBy);
+    });
+
     [Fact]
     public void Renaming_KeepsTheWorksTheSettingAndTheOrder() => OnUi(async () =>
     {
@@ -253,7 +277,7 @@ public sealed class MediaDefinitionTests : IDisposable
         builtin.ToggleShownCommand.Execute(null);
         Assert.False(shell.MediaRows.Single(r => r.Name == "動画").IsShown);
         Assert.DoesNotContain("動画", Shown(shell));
-        Assert.StartsWith("左の一覧から隠しています", shell.MediaRows.Single(r => r.Name == "動画").ShownToolTip);
+        Assert.StartsWith("メディア別から隠しています", shell.MediaRows.Single(r => r.Name == "動画").ShownToolTip);
         shell.MediaRows.Single(r => r.Name == "動画").ToggleShownCommand.Execute(null);
         Assert.Contains("動画", Shown(shell));
 
@@ -287,7 +311,12 @@ public sealed class MediaDefinitionTests : IDisposable
     {
         public MediaEditRequest? Next { get; set; }
 
+        /// <summary>Next がないとき、画面の初めの値をこう変えて返す。</summary>
+        public Func<MediaEditRequest, MediaEditRequest>? Change { get; set; }
+
         public MediaEditRequest? LastDefaults { get; private set; }
+
+        public MediaEditRequest? LastInitial { get; private set; }
 
         public string? PickFolder(string title) => null;
 
@@ -299,8 +328,10 @@ public sealed class MediaDefinitionTests : IDisposable
             MediaEditOptions? options = null)
         {
             LastDefaults = defaults;
-            Assert.Null(Next is null ? null : validate(Next)); // 画面の検査を通る入力だけを渡す
-            return Next;
+            LastInitial = initial;
+            var result = Next ?? (Change is { } change ? change(initial) : null);
+            Assert.Null(result is null ? null : validate(result)); // 画面の検査を通る入力だけを渡す
+            return result;
         }
     }
 }

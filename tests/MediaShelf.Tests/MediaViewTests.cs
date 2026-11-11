@@ -255,7 +255,7 @@ public sealed class MediaViewTests : IDisposable
             dialog.Close();
             return names;
         });
-        Assert.Equal(["基本", "フォルダー", "作品のまとめ方"], tabs); // 名前の形は行があるときだけ
+        Assert.Equal(["基本", "フォルダー", "ファイルの種類", "1 作品の決め方"], tabs); // 一覧での分け方は、表示を渡したときだけ
     }
 
     [Fact]

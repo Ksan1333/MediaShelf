@@ -1931,8 +1931,15 @@
                             <Setter Property="Padding" Value="16,12" />
                             <Setter Property="Margin" Value="0,0,0,12" />
                         </Style>
+                        <!-- 節の囲み（2026-11-12）: 節ごとに地の色と枠の色を変え、見出しも同じ系統の色にする -->
+                        <Style x:Key="SettingsSectionBox" TargetType="Border">
+                            <Setter Property="CornerRadius" Value="20" />
+                            <Setter Property="BorderThickness" Value="1" />
+                            <Setter Property="Padding" Value="20,6,20,10" />
+                            <Setter Property="Margin" Value="0,0,0,24" />
+                        </Style>
                         <Style x:Key="SettingsSectionLabel" TargetType="TextBlock">
-                            <Setter Property="FontSize" Value="18" />
+                            <Setter Property="FontSize" Value="20" />
                             <Setter Property="FontWeight" Value="SemiBold" />
                             <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
                             <Setter Property="Margin" Value="4,14,0,4" />
@@ -1948,6 +1955,13 @@
                             <Setter Property="FontWeight" Value="SemiBold" />
                             <Setter Property="Margin" Value="4,6,0,6" />
                         </Style>
+                        <!-- 行のボタン（2026-11-12 ユーザー「一覧の行のボタン」がわかりにくい）: アイコンに名前を付ける -->
+                        <Style x:Key="RowTextButton" TargetType="Button" BasedOn="{StaticResource GhostButton}">
+                            <Setter Property="Padding" Value="10,5" />
+                            <Setter Property="Width" Value="84" />
+                            <Setter Property="HorizontalContentAlignment" Value="Center" />
+                            <Setter Property="AutomationProperties.Name" Value="{Binding ToolTip, RelativeSource={RelativeSource Self}}" />
+                        </Style>
                         <Style x:Key="RowIconButton" TargetType="Button" BasedOn="{StaticResource GhostButton}">
                             <Setter Property="FontFamily" Value="{StaticResource IconFont}" />
                             <Setter Property="FontSize" Value="15" />
@@ -1959,12 +1973,13 @@
                     </StackPanel.Resources>
 
                     <!-- ===== メディア ===== -->
+                    <Border Style="{StaticResource SettingsSectionBox}" Background="#FF0F1B2A" BorderBrush="#FF22406A">
                     <StackPanel x:Name="SettingsSectionMedia">
-                    <TextBlock Text="メディア" Style="{StaticResource SettingsSectionLabel}" />
+                    <TextBlock Text="メディア" Style="{StaticResource SettingsSectionLabel}" Foreground="#FF7CB8FF" />
                     <!-- メディア（v0.54.0。docs/design/media-definitions.md §5。仮 UI。細かい UI はユーザーが後日指定）
                          v0.65.0: ↑↓ をやめて取っ手（≡）のドラッグで並べ替え、「変える…」を歯車に。基本のメディアは隠す（消せない）、自分のメディアは消す -->
                     <TextBlock Text="メディアの一覧" Style="{StaticResource SettingsHeading}" />
-                    <TextBlock Style="{StaticResource SettingsNote}" Margin="4,0,0,8" Text="左の一覧に出す分類です。≡ で並べ替え、パレットでアイコンの色を選び、歯車で対象フォルダーなどを変え、目のボタンで隠します。" />
+                    <TextBlock Style="{StaticResource SettingsNote}" Margin="4,0,0,8" Text="「メディア別」に並ぶ分類です。左の ≡ をドラッグすると並べ替えられます。「設定」で対象フォルダー・一覧での分け方などを変えます。" />
                     <Border Style="{StaticResource SettingsCard}">
                         <StackPanel>
                             <!-- v0.62.0: 「登録したフォルダー」のカードをなくした。対象フォルダーを足すと裏で登録して走査する。すべて再走査はここ -->
@@ -1977,8 +1992,10 @@
                                        Visibility="{Binding HasNoRoots, Converter={StaticResource BoolToVisibility}}" />
                             <!-- v1.12.0: 「すべて」のアイコンの色（メディアの行と同じ並び。取っ手の分だけ右へ） -->
                             <DockPanel x:Name="AllColorRow" Margin="32,0,0,4">
-                                <Button DockPanel.Dock="Right" Margin="0,0,84,0" Style="{StaticResource RowIconButton}" Content="&#xE790;" ToolTip="アイコンの色を選ぶ"
-                                        Click="OnOpenButtonMenu" ContextMenu="{StaticResource TileColorMenu}" Tag="{Binding AllColorChoices}" />
+                                <Button DockPanel.Dock="Right" Margin="0,0,180,0" Style="{StaticResource RowTextButton}" ToolTip="アイコンの色を選ぶ"
+                                        Click="OnOpenButtonMenu" ContextMenu="{StaticResource TileColorMenu}" Tag="{Binding AllColorChoices}">
+                                    <StackPanel Orientation="Horizontal"><TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE790;" Margin="0,1,6,0" /><TextBlock Text="色" /></StackPanel>
+                                </Button>
                                 <Border DockPanel.Dock="Left" Style="{StaticResource NavTile}" Margin="2,0,10,0" Background="{Binding AllNavItem, Converter={x:Static views:NavTiles.Brush}}">
                                     <TextBlock Style="{StaticResource NavTileGlyph}" Text="{Binding AllNavItem.Glyph}" />
                                 </Border>
@@ -2004,30 +2021,50 @@
                                                          チェックは見えにくかったので目のボタンにした（2026-11-04 ユーザー指摘） -->
                                                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                                                         <!-- v1.12.0: アイコンの色（押すと色のメニュー） -->
-                                                        <Button x:Name="MediaColorButton" Style="{StaticResource RowIconButton}" Content="&#xE790;" Margin="0,0,6,0" ToolTip="アイコンの色を選ぶ"
-                                                                Click="OnOpenButtonMenu" ContextMenu="{StaticResource TileColorMenu}" Tag="{Binding ColorChoices}" />
-                                                        <Button Style="{StaticResource RowIconButton}" Content="&#xE713;" ToolTip="設定（対象フォルダー・拡張子・作品のまとめ方・名前の形）"
-                                                                Command="{Binding DataContext.EditMediaCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
-                                                        <Grid Width="36" Margin="6,0,0,0">
-                                                            <Button ToolTip="{Binding ShownToolTip}" Command="{Binding ToggleShownCommand}"
+                                                        <Button x:Name="MediaColorButton" Style="{StaticResource RowTextButton}" Margin="0,0,6,0" ToolTip="アイコンの色を選ぶ"
+                                                                Click="OnOpenButtonMenu" ContextMenu="{StaticResource TileColorMenu}" Tag="{Binding ColorChoices}">
+                                                            <StackPanel Orientation="Horizontal"><TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE790;" Margin="0,1,6,0" /><TextBlock Text="色" /></StackPanel>
+                                                        </Button>
+                                                        <Button Style="{StaticResource RowTextButton}" ToolTip="名前・対象フォルダー・ファイルの種類・一覧での分け方・1 作品の決め方"
+                                                                Command="{Binding DataContext.EditMediaCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}">
+                                                            <StackPanel Orientation="Horizontal"><TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE713;" Margin="0,1,6,0" /><TextBlock Text="設定" /></StackPanel>
+                                                        </Button>
+                                                        <Grid Width="84" Margin="6,0,0,0">
+                                                            <Button Style="{StaticResource RowTextButton}" ToolTip="{Binding ShownToolTip}" Command="{Binding ToggleShownCommand}"
                                                                     Visibility="{Binding CanHide, Converter={StaticResource BoolToVisibility}}">
-                                                                <Button.Style>
-                                                                    <Style TargetType="Button" BasedOn="{StaticResource RowIconButton}">
-                                                                        <Setter Property="Content" Value="&#xE7B3;" />
-                                                                        <Setter Property="Foreground" Value="{StaticResource Accent2Brush}" />
-                                                                        <Style.Triggers>
-                                                                            <DataTrigger Binding="{Binding IsShown}" Value="False">
-                                                                                <Setter Property="Content" Value="&#xED1A;" />
-                                                                                <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
-                                                                            </DataTrigger>
-                                                                        </Style.Triggers>
-                                                                    </Style>
-                                                                </Button.Style>
+                                                                <StackPanel Orientation="Horizontal">
+                                                                    <TextBlock FontFamily="{StaticResource IconFont}" Margin="0,1,6,0">
+                                                                        <TextBlock.Style>
+                                                                            <Style TargetType="TextBlock">
+                                                                                <Setter Property="Text" Value="&#xED1A;" />
+                                                                                <Style.Triggers>
+                                                                                    <DataTrigger Binding="{Binding IsShown}" Value="False">
+                                                                                        <Setter Property="Text" Value="&#xE7B3;" />
+                                                                                    </DataTrigger>
+                                                                                </Style.Triggers>
+                                                                            </Style>
+                                                                        </TextBlock.Style>
+                                                                    </TextBlock>
+                                                                    <TextBlock>
+                                                                        <TextBlock.Style>
+                                                                            <Style TargetType="TextBlock">
+                                                                                <Setter Property="Text" Value="隠す" />
+                                                                                <Style.Triggers>
+                                                                                    <DataTrigger Binding="{Binding IsShown}" Value="False">
+                                                                                        <Setter Property="Text" Value="出す" />
+                                                                                    </DataTrigger>
+                                                                                </Style.Triggers>
+                                                                            </Style>
+                                                                        </TextBlock.Style>
+                                                                    </TextBlock>
+                                                                </StackPanel>
                                                             </Button>
-                                                            <Button Style="{StaticResource RowIconButton}" Content="&#xE74D;" ToolTip="このメディアを消す（作品・ファイルはそのまま）"
+                                                            <Button Style="{StaticResource RowTextButton}" ToolTip="このメディアを消す（作品・ファイルはそのまま）"
                                                                     Foreground="{StaticResource DangerBrush}"
                                                                     Visibility="{Binding ShowsDelete, Converter={StaticResource BoolToVisibility}}"
-                                                                    Command="{Binding DataContext.DeleteMediaCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                                                                    Command="{Binding DataContext.DeleteMediaCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}">
+                                                                <StackPanel Orientation="Horizontal"><TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Margin="0,1,6,0" /><TextBlock Text="消す" /></StackPanel>
+                                                            </Button>
                                                         </Grid>
                                                     </StackPanel>
                                                     <!-- v1.7.0: 札＋名前の 1 行目と、説明の 2 行目。隠したメディアは札を薄くして「隠しています」（前は行全体を薄くして読めなかった。狭いと 1 行目が切れていた） -->
@@ -2039,15 +2076,12 @@
                                                             <TextBlock x:Name="MediaName" Text="{Binding Name}" FontSize="14" FontWeight="Medium" VerticalAlignment="Center" />
                                                             <TextBlock x:Name="MediaHiddenMark" Margin="10,0,0,0" FontSize="12" Text="隠しています" VerticalAlignment="Center" Foreground="{StaticResource WarningBrush}" Visibility="Collapsed" />
                                                         </StackPanel>
-                                                        <TextBlock Margin="0,2,0,0" FontSize="12" Foreground="{StaticResource SubtleTextBrush}" TextTrimming="CharacterEllipsis">
-                                                            <TextBlock.ToolTip>
-                                                                <TextBlock>
-                                                                    <Run Text="{Binding Origin, Mode=OneWay}" /><Run Text="  ·  開き方: " /><Run Text="{Binding OpenAsText, Mode=OneWay}" /><LineBreak />
-                                                                    <Run Text="{Binding FolderText, Mode=OneWay}" /><LineBreak />
-                                                                    <Run Text="作品のまとめ方: " /><Run Text="{Binding GroupingText, Mode=OneWay}" />
-                                                                </TextBlock>
-                                                            </TextBlock.ToolTip>
-                                                            <Run Text="{Binding Origin, Mode=OneWay}" /><Run Text="  ·  開き方: " /><Run Text="{Binding OpenAsText, Mode=OneWay}" /><Run Text="  ·  " /><Run Text="{Binding FolderText, Mode=OneWay}" /><Run Text="  ·  作品のまとめ方: " /><Run Text="{Binding GroupingText, Mode=OneWay}" />
+                                                        <!-- 2026-11-12: 説明を 2 行に（どこにあるか / どう並べるか） -->
+                                                        <TextBlock Margin="0,2,0,0" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" TextTrimming="CharacterEllipsis" ToolTip="{Binding FolderText}">
+                                                            <Run Text="{Binding FolderText, Mode=OneWay}" /><Run Text="  ·  開き方: " /><Run Text="{Binding OpenAsText, Mode=OneWay}" />
+                                                        </TextBlock>
+                                                        <TextBlock Margin="0,1,0,0" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" TextTrimming="CharacterEllipsis">
+                                                            <Run Text="一覧: " /><Run Text="{Binding ListText, Mode=OneWay}" /><Run Text="  ·  1 作品: " /><Run Text="{Binding GroupingText, Mode=OneWay}" />
                                                         </TextBlock>
                                                     </StackPanel>
                                                 </DockPanel>
@@ -2078,8 +2112,9 @@
                         <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="新しい形式を作る…" VerticalAlignment="Top"
                                 Command="{Binding CreateFolderFormatCommand}" />
                         <StackPanel>
-                            <TextBlock Text="フォルダーの形式" Style="{StaticResource SettingsHeading}" />
-                            <TextBlock Style="{StaticResource SettingsNote}" Margin="4,0,0,8" Text="フォルダーを右クリック →「形式」で、中の作品のまとめ方を変えます（例: 投稿ごとに 1 作品）。" />
+                            <TextBlock Text="ファイル名で 1 作品にまとめる型（フォルダーの形式）" Style="{StaticResource SettingsHeading}" />
+                            <TextBlock Style="{StaticResource SettingsNote}" Margin="4,0,0,8"
+                                       Text="ファンサイトの投稿のように、1 つのフォルダーに何作品分ものファイルが並ぶときに使います。名前の形（例: 2024-08-11_夏の絵_1.jpg・_2.jpg）が同じものを 1 作品にまとめます。使うには、フォルダーの画面でフォルダーを右クリック →「形式」で選びます。ふだんは触らなくて大丈夫です。" />
                         </StackPanel>
                     </DockPanel>
                     <Border Style="{StaticResource SettingsCard}">
@@ -2092,8 +2127,12 @@
                                                     Visibility="{Binding CanDelete, Converter={StaticResource BoolToVisibility}}"
                                                     Command="{Binding DataContext.DeleteFolderFormatCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                     CommandParameter="{Binding}" />
-                                            <TextBlock Text="{Binding Name}" Width="200" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                                            <TextBlock Text="{Binding TemplateText}" VerticalAlignment="Center" Foreground="{StaticResource SubtleTextBrush}" TextTrimming="CharacterEllipsis" />
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding Name}" FontWeight="Medium" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock FontSize="13" Margin="0,2,0,0" Foreground="{StaticResource SubtleTextBrush}" TextTrimming="CharacterEllipsis" ToolTip="{Binding TemplateText}">
+                                                    <Run Text="名前の形: " /><Run Text="{Binding TemplateText, Mode=OneWay}" />
+                                                </TextBlock>
+                                            </StackPanel>
                                         </DockPanel>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
@@ -2101,15 +2140,33 @@
                         </StackPanel>
                     </Border>
                     </StackPanel>
+                    </Border>
 
                     <!-- ===== 受信箱 ===== -->
+                    <Border Style="{StaticResource SettingsSectionBox}" Background="#FF19152B" BorderBrush="#FF3E3170">
                     <StackPanel x:Name="SettingsSectionInbox">
-                    <TextBlock Text="新着の整理" Style="{StaticResource SettingsSectionLabel}" />
+                    <TextBlock Text="新着の整理" Style="{StaticResource SettingsSectionLabel}" Foreground="#FFB9A6FF" />
                     <!-- 受信箱（§5.10）。v0.79.0: 1〜9 の移し方の設定はなくした（入れる先は確認なしですぐ移す） -->
                     <TextBlock Text="新着の整理にするフォルダー" Style="{StaticResource SettingsHeading}" />
-                    <TextBlock Style="{StaticResource SettingsNote}" Margin="4,0,0,8" Text="中の新しい作品が新着の整理に出て、入れる先へすぐ移せます（中のフォルダーも新着の整理）。" />
+                    <TextBlock Style="{StaticResource SettingsNote}" Margin="4,0,0,8"
+                               Text="ここに入っている作品が、左の「新着の整理」に並びます。そこからメディアのフォルダーへ移して片付けます。登録したフォルダーのすぐ下の「@tmp」は、何もしなくても新着の整理になります。" />
                     <Border Style="{StaticResource SettingsCard}">
                         <StackPanel>
+                            <!-- 2026-11-12 ユーザー「新着の整理のフォルダもなんか変」: 自動でなる @tmp も並べる（外せない。手で足したものは「外す」） -->
+                            <ItemsControl ItemsSource="{Binding AutoInboxFolderRows}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type vm:FolderListRow}">
+                                        <DockPanel Margin="0,0,0,6">
+                                            <Border DockPanel.Dock="Right" CornerRadius="10" Padding="10,3" Background="{StaticResource Surface2Brush}" VerticalAlignment="Center"
+                                                    ToolTip="登録したフォルダーのすぐ下の @tmp は、自動で新着の整理になります">
+                                                <TextBlock Text="自動" FontSize="12" Foreground="{StaticResource SubtleTextBrush}" />
+                                            </Border>
+                                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8B7;" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                            <TextBlock Text="{Binding Text}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text}" />
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
                             <!-- v0.61.0: 設定でフォルダーを選ぶ（フォルダー画面の右クリックと同じ設定。中のフォルダーも受け継ぐ） -->
                             <ItemsControl ItemsSource="{Binding InboxFolderRows}">
                                 <ItemsControl.ItemTemplate>
@@ -2123,17 +2180,19 @@
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
-                            <TextBlock FontSize="13" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,6" Text="新着の整理のフォルダーはまだありません。"
+                            <TextBlock FontSize="13" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,6" Text="新着の整理のフォルダーはまだありません（登録したフォルダーのすぐ下に「@tmp」を作ると、自動でここに出ます）。"
                                        Visibility="{Binding HasNoInboxFolderRows, Converter={StaticResource BoolToVisibility}}" />
                             <Button Style="{StaticResource GhostButton}" HorizontalAlignment="Left" Content="＋ フォルダーを足す…" Command="{Binding AddInboxFolderCommand}" />
                         </StackPanel>
                     </Border>
 
                     </StackPanel>
+                    </Border>
 
                     <!-- ===== 表示 ===== -->
+                    <Border Style="{StaticResource SettingsSectionBox}" Background="#FF0E211D" BorderBrush="#FF1F4D43">
                     <StackPanel x:Name="SettingsSectionView">
-                    <TextBlock Text="表示" Style="{StaticResource SettingsSectionLabel}" />
+                    <TextBlock Text="表示" Style="{StaticResource SettingsSectionLabel}" Foreground="#FF7FDCC4" />
                     <!-- 一覧（v0.65.0: 大きさ・グループ・並べ替えのカードはなくした。一覧の右クリックで変えると、メディアならそのメディアに、ほかは共通に覚える） -->
                     <TextBlock Text="一覧" Style="{StaticResource SettingsHeading}" />
                     <TextBlock Style="{StaticResource SettingsNote}" Margin="4,0,0,8" Text="大きさ・並べ替え・グループは、一覧の右クリックで変えます。" />
@@ -2191,10 +2250,12 @@
                         </StackPanel>
                     </Border>
                     </StackPanel>
+                    </Border>
 
                     <!-- ===== タグ ===== -->
+                    <Border Style="{StaticResource SettingsSectionBox}" Background="#FF231C0D" BorderBrush="#FF56431A">
                     <StackPanel x:Name="SettingsSectionTag">
-                    <TextBlock Text="タグ" Style="{StaticResource SettingsSectionLabel}" />
+                    <TextBlock Text="タグ" Style="{StaticResource SettingsSectionLabel}" Foreground="#FFF2C66D" />
                     <!-- タグ（v0.40.0） -->
                     <TextBlock Text="自動のタグ" Style="{StaticResource SettingsHeading}" />
                     <Border Style="{StaticResource SettingsCard}">
@@ -2236,10 +2297,12 @@
                         </StackPanel>
                     </Border>
                     </StackPanel>
+                    </Border>
 
                     <!-- ===== 削除 ===== -->
+                    <Border Style="{StaticResource SettingsSectionBox}" Background="#FF261213" BorderBrush="#FF5A2628">
                     <StackPanel x:Name="SettingsSectionDelete">
-                    <TextBlock Text="削除" Style="{StaticResource SettingsSectionLabel}" />
+                    <TextBlock Text="削除" Style="{StaticResource SettingsSectionLabel}" Foreground="#FFFF9A90" />
                     <!-- 削除（§5.13。P3-3） -->
                     <TextBlock Text="削除とライブラリから解除" Style="{StaticResource SettingsHeading}" />
                     <TextBlock Style="{StaticResource SettingsNote}" Margin="4,0,0,8" Text="削除はそのドライブのごみ箱へ移します（ごみ箱のないドライブでは削除しません）。" />
@@ -2269,19 +2332,23 @@
                         </StackPanel>
                     </Border>
                     </StackPanel>
+                    </Border>
 
                     <!-- ===== 集める（MediaPick から移した設定。2026-11-11 ユーザー希望「設定で MediaPick の設定を出来るようにしてください」） ===== -->
+                    <Border Style="{StaticResource SettingsSectionBox}" Background="#FF0D1F24" BorderBrush="#FF1D4A55">
                     <StackPanel x:Name="SettingsSectionCollect">
-                    <TextBlock Text="集める" Style="{StaticResource SettingsSectionLabel}" />
+                    <TextBlock Text="集める" Style="{StaticResource SettingsSectionLabel}" Foreground="#FF7FD3E8" />
                     <TextBlock Style="{StaticResource SettingsNote}" Margin="4,0,0,8" Text="サイトから保存するときの保存先・YouTube・外部ツール（yt-dlp・ffmpeg）の設定です。変更はすぐに保存されます。" />
                     <TextBlock x:Name="CollectSettingsEmpty" Style="{StaticResource SettingsNote}" Margin="4,0,0,8" Visibility="Collapsed"
                                Text="左の一覧の「集める」の「サイト」で MediaPick から引き継ぐと、ここで設定できます。" />
                     <ContentControl x:Name="CollectSettingsHost" Focusable="False" />
                     </StackPanel>
+                    </Border>
 
                     <!-- ===== その他 ===== -->
+                    <Border Style="{StaticResource SettingsSectionBox}" Background="#FF19191B" BorderBrush="#FF38383C">
                     <StackPanel x:Name="SettingsSectionOther">
-                    <TextBlock Text="その他" Style="{StaticResource SettingsSectionLabel}" />
+                    <TextBlock Text="その他" Style="{StaticResource SettingsSectionLabel}" Foreground="#FFC7C7CC" />
                     <!-- v0.69.0: 一括命名の画面の「細かい設定」にあったパターン辞書を、設定の「その他」へ移した（走査で作者・ID を読むのに使う） -->
                     <TextBlock Text="名前の読み取り（パターン辞書）" Style="{StaticResource SettingsHeading}" />
                     <TextBlock Style="{StaticResource SettingsNote}" Margin="4,0,0,8" Text="名前から作者・日付・ID を読む規則です。外したものは次の再走査から使いません。" />
@@ -2334,6 +2401,7 @@
                         </StackPanel>
                     </Border>
                     </StackPanel>
+                    </Border>
                 </StackPanel>
             </ScrollViewer>
             </Grid>

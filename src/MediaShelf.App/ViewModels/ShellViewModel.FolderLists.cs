@@ -21,7 +21,13 @@ public partial class ShellViewModel
     [ObservableProperty]
     private IReadOnlyList<FolderListRow> _r18FolderRows = [];
 
-    public bool HasNoInboxFolderRows => InboxFolderRows.Count == 0;
+    /// <summary>自動で新着の整理になる、登録したフォルダーのすぐ下の @tmp（あるものだけ。2026-11-12 設定に並べる）。</summary>
+    [ObservableProperty]
+    private IReadOnlyList<FolderListRow> _autoInboxFolderRows = [];
+
+    public bool HasNoInboxFolderRows => InboxFolderRows.Count == 0 && AutoInboxFolderRows.Count == 0;
+
+    partial void OnAutoInboxFolderRowsChanged(IReadOnlyList<FolderListRow> value) => OnPropertyChanged(nameof(HasNoInboxFolderRows));
 
     public bool HasNoR18FolderRows => R18FolderRows.Count == 0;
 
@@ -40,7 +46,27 @@ public partial class ShellViewModel
             .OrderBy(r => r.Text, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
         InboxFolderRows = Rows(s => s.Handling == FolderHandling.Inbox);
+        var manual = InboxFolderRows.Select(r => r.Folder).ToHashSet();
+        AutoInboxFolderRows = _roots
+            .Where(r => r.CurrentPath is { } path && SafeDirectoryExists(System.IO.Path.Combine(path, FolderPolicyResolver.TempFolderName)))
+            .Select(r => new MediaFolder(r.Root.Id, FolderPolicyResolver.TempFolderName))
+            .Where(f => !manual.Contains(f))
+            .Select(f => new FolderListRow(f, DescribeMediaFolder(f)))
+            .OrderBy(r => r.Text, StringComparer.CurrentCultureIgnoreCase)
+            .ToList();
         R18FolderRows = Rows(s => s.AgeRating == AgeRating.R18);
+    }
+
+    private static bool SafeDirectoryExists(string path)
+    {
+        try
+        {
+            return System.IO.Directory.Exists(path);
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     [RelayCommand]

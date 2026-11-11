@@ -68,7 +68,9 @@ public interface IDialogService
 /// </summary>
 public sealed record MediaEditRequest(string Name, string Icon, MediaShelf.Core.Model.MediaKind OpenAs = MediaShelf.Core.Model.MediaKind.Image,
     IReadOnlyList<string>? Extensions = null, IReadOnlyList<MediaShelf.Core.Model.MediaFolder>? Folders = null,
-    MediaShelf.Core.Catalog.FolderGrouping? Grouping = null, bool ReadAiPrompt = false);
+    MediaShelf.Core.Catalog.FolderGrouping? Grouping = null, bool ReadAiPrompt = false,
+    GroupBy? ListGroupBy = null, GroupDisplay? ListDisplay = null);
+// 2026-11-12: ListGroupBy・ListDisplay は一覧での分け方（右クリックの「グループで表示」と同じ。メディアに覚える表示）。null なら設定画面に出さない・変えない。
 // v0.64.0 の View（一覧の表示）は v0.65.0 でなくした（右クリックで変えるとメディアごとに覚える）。
 
 

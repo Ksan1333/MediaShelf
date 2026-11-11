@@ -91,7 +91,31 @@
                     </Setter.Value>
                 </Setter>
             </Style>
-            <!-- タブ（v0.64.0）。選んだタブは明るい文字と強調色の下線 -->
+            <!-- 選ぶもの 1 つの行（2026-11-12）: 丸のボタンに、太字の名前と、その下に例の説明 -->
+            <Style x:Key="Option" TargetType="RadioButton" BasedOn="{StaticResource {x:Type RadioButton}}">
+                <Setter Property="Margin" Value="0,4,0,4" />
+                <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="VerticalContentAlignment" Value="Top" />
+            </Style>
+            <Style x:Key="OptionTitle" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="14" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+            </Style>
+            <Style x:Key="OptionHint" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="13" />
+                <Setter Property="Margin" Value="0,2,0,0" />
+                <Setter Property="Foreground" Value="{StaticResource SubtleTextBrush}" />
+                <Setter Property="TextWrapping" Value="Wrap" />
+            </Style>
+            <!-- 例のフォルダーの並び（等幅でなく、普通の字で） -->
+            <Style x:Key="Example" TargetType="Border">
+                <Setter Property="Margin" Value="0,8,0,4" />
+                <Setter Property="Padding" Value="12,8" />
+                <Setter Property="CornerRadius" Value="8" />
+                <Setter Property="Background" Value="{StaticResource Surface3Brush}" />
+            </Style>
         </ResourceDictionary>
     </Window.Resources>
     <DockPanel>
@@ -101,15 +125,13 @@
                 <Button Style="{StaticResource GhostButton}" Content="キャンセル" IsCancel="True" MinWidth="96" />
                 <Button x:Name="OkButton" Style="{StaticResource PrimaryButton}" Content="決める" MinWidth="110" Margin="10,0,0,0" IsDefault="True" Click="OnOk" />
             </StackPanel>
-            <Border Margin="0,0,12,0" Padding="12,8" CornerRadius="8" Background="{StaticResource BgBrush}">
-                <TextBlock x:Name="ErrorText" FontSize="13" Foreground="{StaticResource DangerBrush}" TextWrapping="Wrap" VerticalAlignment="Center" />
-            </Border>
+            <TextBlock x:Name="ErrorText" Margin="0,0,12,0" FontSize="13" Foreground="{StaticResource DangerBrush}" TextWrapping="Wrap" VerticalAlignment="Center" />
         </DockPanel>
 
         <StackPanel DockPanel.Dock="Top" Margin="24,18,24,0">
             <TextBlock x:Name="Heading" FontSize="18" FontWeight="SemiBold" />
-            <TextBlock Margin="0,4,0,10" Style="{StaticResource Hint}"
-                       Text="左の一覧の「ライブラリ」に出す分類です。名前を変えても作品・設定はそのままです。" />
+            <TextBlock Margin="0,4,0,10" Style="{StaticResource Hint}" FontSize="13"
+                       Text="「メディア別」に並ぶ分類です。名前を変えても、作品・タグ・設定はそのままです。" />
             <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1">
                 <ListBox x:Name="TabBox" Background="Transparent" BorderThickness="0" ItemContainerStyle="{StaticResource UnderlineTab}"
                          SelectionChanged="OnTabPicked" DisplayMemberPath="Label">
@@ -129,7 +151,7 @@
 
         <ScrollViewer x:Name="PageScroll" VerticalScrollBarVisibility="Auto">
             <Grid Margin="24,4,24,12">
-                <!-- 基本: 名前・アイコン・開き方・拡張子 -->
+                <!-- 基本: 名前・アイコン・開き方（2026-11-12 拡張子は「ファイルの種類」へ分けた） -->
                 <StackPanel x:Name="BasicPage">
                     <TextBlock Style="{StaticResource FieldLabel}" Text="名前" />
                     <Border Style="{StaticResource FieldBox}">
@@ -157,9 +179,13 @@
                     <TextBlock Style="{StaticResource FieldLabel}" Text="開き方" />
                     <TextBlock x:Name="OpenAsHint" Style="{StaticResource Hint}" FontSize="13" Foreground="{StaticResource TextBrush}" />
                     <ListBox x:Name="OpenAsBox" Style="{StaticResource Chips}" SelectionChanged="OnOpenAsPicked" DisplayMemberPath="Label" />
+                    <TextBlock Style="{StaticResource Hint}" Margin="0,2,0,0" Text="作品をダブルクリックしたときに使う画面です。" />
+                </StackPanel>
 
-                    <TextBlock Style="{StaticResource FieldLabel}" Text="拡張子" />
-                    <TextBlock Style="{StaticResource Hint}" Text="この拡張子の作品を出します（フォルダーの作品は、中でいちばん多いファイルの拡張子）。rar・7z・epub・psd・clip・その他の拡張子は、入れると一覧に出して既定のアプリで開きます（html は index.html のフォルダーを HTML5 ゲームに）。" />
+                <!-- ファイルの種類: 拡張子・画像の情報（2026-11-12 基本から分けた） -->
+                <StackPanel x:Name="FilesPage" Visibility="Collapsed">
+                    <TextBlock Style="{StaticResource FieldLabel}" Text="出すファイルの種類（拡張子）" />
+                    <TextBlock Style="{StaticResource Hint}" FontSize="13" Text="対象フォルダーの中の、チェックした種類のファイルだけをこのメディアに出します。フォルダーで 1 作品のときは、中でいちばん多いファイルの種類で決めます。" />
                     <ItemsControl x:Name="ExtensionList" Foreground="{StaticResource TextBrush}">
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate>
@@ -178,12 +204,21 @@
                             <TextBox x:Name="OtherExtensionsBox" Style="{StaticResource Field}" TextChanged="OnChanged" ToolTip="空白か , で区切る（例: cbr, mobi）" />
                         </Border>
                     </DockPanel>
+                    <TextBlock Style="{StaticResource Hint}" Margin="0,6,0,0" Text="rar・7z・epub・psd・clip など、アプリの中で開けない種類は既定のアプリで開きます（html は index.html のフォルダーをブラウザのゲームに）。" />
+
+                    <!-- AI 生成画像のプロンプト（v0.56.0。D11。開き方が画像のときだけ。初期は外す） -->
+                    <StackPanel x:Name="PromptPanel">
+                        <TextBlock Style="{StaticResource FieldLabel}" Text="画像の情報" />
+                        <CheckBox x:Name="PromptCheck" Style="{StaticResource Check}" Content="AI 生成画像のプロンプトを読む（PNG）" Click="OnChanged" />
+                        <TextBlock Style="{StaticResource Hint}" Margin="24,2,0,0"
+                                   Text="右クリックとビューアの「プロンプト」で、Stable Diffusion WebUI・ComfyUI・NovelAI が画像に書いた情報を見られます。" />
+                    </StackPanel>
                 </StackPanel>
 
                 <!-- フォルダー: 対象フォルダー・バックアップ先 -->
                 <StackPanel x:Name="FoldersPage" Visibility="Collapsed">
                     <TextBlock Style="{StaticResource FieldLabel}" Text="対象フォルダー" />
-                    <TextBlock Style="{StaticResource Hint}" Text="下のフォルダーも含みます。どこのフォルダーでも足せます（初めてのフォルダーは「決める」で足して走査します）。1 つもなければ何も出ません。バックアップ先を選ぶと、そのフォルダーの移動・名前の変更・削除・新しいファイルをバックアップ先にも反映します。" />
+                    <TextBlock Style="{StaticResource Hint}" FontSize="13" Text="このメディアに出す作品が入っているフォルダーです。中のフォルダーも含みます。まだ登録していないフォルダーも選べます（「決める」で登録して読み込みます）。" />
                     <ItemsControl x:Name="FolderList">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
@@ -202,27 +237,93 @@
                     <Button x:Name="AddFolderButton" Style="{StaticResource GhostButton}" HorizontalAlignment="Left" Content="＋ フォルダーを足す…" Click="OnAddFolder" />
                 </StackPanel>
 
-                <!-- 作品のまとめ方: ファイルをどう 1 作品にするか・画像の情報 -->
-                <StackPanel x:Name="GroupingPage" Visibility="Collapsed">
-                    <TextBlock Style="{StaticResource FieldLabel}" Text="作品のまとめ方" />
-                    <TextBlock Style="{StaticResource Hint}"
-                               Text="ファイルをどう 1 作品にするかです（一覧の見出しで分ける「グループ」は一覧の右クリック）。対象フォルダー（下のフォルダーも同じ）に付きます。同じファイルはどのメディアでも同じ作品です。チェックがなければ今の判定（おまかせ）です。" />
-                    <CheckBox x:Name="FolderCheck" Style="{StaticResource Check}" Content="フォルダーごと → フォルダー 1 つを 1 作品" Click="OnGroupingChanged" />
-                    <StackPanel x:Name="DepthPanel" Margin="24,0,0,2">
-                        <TextBlock Style="{StaticResource Hint}" Text="何階層目のフォルダーを 1 作品にするか（例 CG\作者\作品 で 1 = 作者ごと、2 = 作品ごと）。下のフォルダーの中身はその作品に入れます。" />
-                        <ListBox x:Name="DepthBox" Style="{StaticResource Chips}" SelectionChanged="OnChanged" DisplayMemberPath="Label" />
-                    </StackPanel>
-                    <CheckBox x:Name="NumberedCheck" Style="{StaticResource Check}" Content="番号だけ違う名前 → 1 作品（例 タイトル_1・_2）" Click="OnGroupingChanged" />
-                    <CheckBox x:Name="SiblingsCheck" Style="{StaticResource Check}" Content="拡張子だけ違う名前 → 1 作品（例 動画と字幕）" Click="OnGroupingChanged" />
-                    <TextBlock Style="{StaticResource Hint}" Margin="24,2,0,0" Text="どれにも当たらないファイルは、ファイル 1 つで 1 作品です。" />
+                <!--
+                    一覧での分け方（2026-11-12 ユーザー「一覧での分け方が無い」）: 右クリックの「グループで表示」と同じ。このメディアに覚える。
+                -->
+                <StackPanel x:Name="ListPage" Visibility="Collapsed">
+                    <TextBlock Style="{StaticResource FieldLabel}" Text="一覧でどう分けるか" />
+                    <TextBlock Style="{StaticResource Hint}" FontSize="13" Text="メディアを開いたときの並べ方です。一覧の右クリック「グループで表示」でも変えられます（このメディアだけに覚えます）。" />
+                    <RadioButton x:Name="ListTopFolder" Style="{StaticResource Option}" GroupName="ListBy" Click="OnChanged">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource OptionTitle}" Text="作者などのフォルダーごと（おすすめ）" />
+                            <TextBlock Style="{StaticResource OptionHint}" Text="対象フォルダーのすぐ下のフォルダーで分けます。例: 6_voice ＞ 作者^あああ ＞ 作品 → 「作者^あああ」" />
+                        </StackPanel>
+                    </RadioButton>
+                    <RadioButton x:Name="ListFolder" Style="{StaticResource Option}" GroupName="ListBy" Click="OnChanged">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource OptionTitle}" Text="いちばん下のフォルダーごと" />
+                            <TextBlock Style="{StaticResource OptionHint}" Text="ファイルが入っているフォルダーで分けます。例: 4_picture ＞ 作者 ＞ 2024 ＞ 絵.jpg → 「2024」" />
+                        </StackPanel>
+                    </RadioButton>
+                    <RadioButton x:Name="ListAuto" Style="{StaticResource Option}" GroupName="ListBy" Click="OnChanged">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource OptionTitle}" Text="おまかせ" />
+                            <TextBlock Style="{StaticResource OptionHint}" Text="シリーズ名や親フォルダーから、まとまりそうなものを自動で分けます。" />
+                        </StackPanel>
+                    </RadioButton>
+                    <RadioButton x:Name="ListKind" Style="{StaticResource Option}" GroupName="ListBy" Click="OnChanged">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource OptionTitle}" Text="種類ごと" />
+                            <TextBlock Style="{StaticResource OptionHint}" Text="動画・画像・マンガ… で分けます。" />
+                        </StackPanel>
+                    </RadioButton>
+                    <RadioButton x:Name="ListNone" Style="{StaticResource Option}" GroupName="ListBy" Click="OnChanged">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource OptionTitle}" Text="分けない" />
+                            <TextBlock Style="{StaticResource OptionHint}" Text="すべての作品をそのまま並べます。" />
+                        </StackPanel>
+                    </RadioButton>
 
-                    <!-- AI 生成画像のプロンプト（v0.56.0。D11。開き方が画像のときだけ。初期は外す） -->
-                    <StackPanel x:Name="PromptPanel">
-                        <TextBlock Style="{StaticResource FieldLabel}" Text="画像の情報" />
-                        <CheckBox x:Name="PromptCheck" Style="{StaticResource Check}" Content="AI 生成画像のプロンプトを読む（PNG）" Click="OnChanged" />
-                        <TextBlock Style="{StaticResource Hint}" Margin="24,2,0,0"
-                                   Text="右クリックとビューアの「プロンプト」で、Stable Diffusion WebUI・ComfyUI・NovelAI が画像に書いた情報を見られます。" />
+                    <StackPanel x:Name="ListDisplayPanel">
+                        <TextBlock Style="{StaticResource FieldLabel}" Text="分けたものの見せ方" />
+                        <RadioButton x:Name="DisplayFolders" Style="{StaticResource Option}" GroupName="ListDisplay" Click="OnChanged">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource OptionTitle}" Text="フォルダーのカードにする" />
+                                <TextBlock Style="{StaticResource OptionHint}" Text="まずカードが並び、開くと中の作品が出ます。" />
+                            </StackPanel>
+                        </RadioButton>
+                        <RadioButton x:Name="DisplaySections" Style="{StaticResource Option}" GroupName="ListDisplay" Click="OnChanged">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource OptionTitle}" Text="見出しで区切って並べる" />
+                                <TextBlock Style="{StaticResource OptionHint}" Text="見出しの下に作品を続けて並べます。" />
+                            </StackPanel>
+                        </RadioButton>
                     </StackPanel>
+                </StackPanel>
+
+                <!--
+                    1 作品の決め方（前の「作品のまとめ方」。2026-11-12 ユーザー「フォルダの分け方とか難しい」）: ファイルをどう 1 作品にするか。
+                    対象フォルダー（中も同じ）に付く。同じファイルはどのメディアでも同じ作品。
+                -->
+                <StackPanel x:Name="GroupingPage" Visibility="Collapsed">
+                    <TextBlock Style="{StaticResource FieldLabel}" Text="何を 1 作品として数えるか" />
+                    <TextBlock Style="{StaticResource Hint}" FontSize="13" Text="ふだんは「おまかせ」のままで大丈夫です。画像の束などをフォルダー単位で 1 作品にしたいときに変えます。" />
+                    <RadioButton x:Name="AutoRadio" Style="{StaticResource Option}" GroupName="WorkUnit" Click="OnGroupingChanged">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource OptionTitle}" Text="おまかせ" />
+                            <TextBlock Style="{StaticResource OptionHint}" Text="ファイルの名前やフォルダーの形から自動で決めます（ZIP・動画は 1 ファイルで 1 作品、マンガの画像フォルダーは 1 冊など）。" />
+                        </StackPanel>
+                    </RadioButton>
+                    <RadioButton x:Name="FolderCheck" Style="{StaticResource Option}" GroupName="WorkUnit" Click="OnGroupingChanged">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource OptionTitle}" Text="フォルダー 1 つを 1 作品にする" />
+                            <TextBlock Style="{StaticResource OptionHint}" Text="どの深さのフォルダーを 1 作品にするかを選びます。それより下のフォルダーの中身も、その作品に入ります。" />
+                        </StackPanel>
+                    </RadioButton>
+                    <StackPanel x:Name="DepthPanel" Margin="26,2,0,2">
+                        <ListBox x:Name="DepthBox" Style="{StaticResource Chips}" SelectionChanged="OnChanged" DisplayMemberPath="Label" />
+                        <Border Style="{StaticResource Example}">
+                            <StackPanel>
+                                <TextBlock FontSize="12" Foreground="{StaticResource SubtleTextBrush}" Text="例（対象フォルダーが CG のとき）" />
+                                <TextBlock x:Name="DepthExample" FontSize="13" Margin="0,4,0,0" Foreground="{StaticResource TextBrush}" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+
+                    <TextBlock Style="{StaticResource FieldLabel}" Text="ファイル名でもまとめる" />
+                    <CheckBox x:Name="NumberedCheck" Style="{StaticResource Check}" Content="番号だけ違うファイルを 1 作品に（例: 絵__1.jpg・絵__2.jpg）" Click="OnGroupingChanged" />
+                    <CheckBox x:Name="SiblingsCheck" Style="{StaticResource Check}" Content="拡張子だけ違うファイルを 1 作品に（例: 動画.mp4 と 動画.srt）" Click="OnGroupingChanged" />
+                    <TextBlock Style="{StaticResource Hint}" Margin="0,6,0,0" Text="どれにも当たらないファイルは、ファイル 1 つで 1 作品です。" />
                 </StackPanel>
             </Grid>
         </ScrollViewer>

@@ -80,15 +80,42 @@ public sealed partial class ShellViewModel
             _cardSizes[key] = size;
     }
 
+    /// <summary>メディアの表示（覚えた表示、まだなければ共通の表示）。メディアでなければ共通の表示。</summary>
+    private MediaViewSettings ViewOfMedia(MediaShelf.Core.Model.MediaDefinition? media) =>
+        media is not null && _mediaViews.TryGetValue(media.Id, out var own) ? own
+            // v1.15.0（2026-11-11 ユーザー希望「まず作者でフォルダが分かれてるからそれをフォルダとして表示して、開いたら作品ごとに表示」）:
+            // ファンサイトは、まだ表示を変えていなければ作者（対象フォルダーのすぐ下のフォルダー）のカードで開き、入ると投稿の行
+            : media?.BuiltinKey == MediaShelf.Core.Model.BuiltinMedia.Fan ? _commonView with { GroupBy = GroupBy.TopFolder, GroupDisplay = GroupDisplay.Folders, SortBy = SortBy.Date, SortDescending = false } // 同日「並び順は日付順」
+            : _commonView;
+
+    /// <summary>
+    /// 設定のメディアの画面で選んだ「一覧での分け方」を、そのメディアの表示に覚える（2026-11-12）。
+    /// 今そのメディアを見ていれば、すぐ並べ直す。
+    /// </summary>
+    private void SetMediaListView(string mediaId, GroupBy? groupBy, GroupDisplay? display)
+    {
+        if ((groupBy is null && display is null) || _media.FirstOrDefault(m => m.Id == mediaId) is not { } media)
+            return;
+        var current = ViewOfMedia(media);
+        var next = current with { GroupBy = groupBy ?? current.GroupBy, GroupDisplay = display ?? current.GroupDisplay };
+        if (next == current && _mediaViews.ContainsKey(mediaId))
+            return;
+        _mediaViews[mediaId] = next;
+        SaveSettings();
+        RefreshMediaRows(); // 設定の行の「一覧: …」
+        if (_viewMediaId == mediaId)
+        {
+            ApplyOpenMediaView();
+            ResetShown();
+            ApplyFilter();
+        }
+    }
+
     /// <summary>項目に合う表示にする（メディアなら覚えた表示、まだなければ共通の表示）。一覧は呼び出し側が作り直す。</summary>
     private void ApplyViewFor(NavItem? item)
     {
         var id = item?.Media?.Id;
-        var target = id is not null && _mediaViews.TryGetValue(id, out var own) ? own
-            // v1.15.0（2026-11-11 ユーザー希望「まず作者でフォルダが分かれてるからそれをフォルダとして表示して、開いたら作品ごとに表示」）:
-            // ファンサイトは、まだ表示を変えていなければ作者（対象フォルダーのすぐ下のフォルダー）のカードで開き、入ると投稿の行
-            : item?.Media?.BuiltinKey == MediaShelf.Core.Model.BuiltinMedia.Fan ? _commonView with { GroupBy = GroupBy.TopFolder, GroupDisplay = GroupDisplay.Folders, SortBy = SortBy.Date, SortDescending = false } // 同日「並び順は日付順」
-            : _commonView;
+        var target = ViewOfMedia(item?.Media);
         _viewMediaId = id;
         _applyingView = true;
         try

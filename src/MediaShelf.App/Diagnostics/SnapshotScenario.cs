@@ -155,7 +155,7 @@ public static class SnapshotScenario
                     library.ScanRoot(library.GetRoots().Single());
                 }
                 // 自分のメディアの見本（v0.55.0）: 「CG」（絵文字のアイコン）を足し、60_picture を 1 階層目のフォルダーごとにまとめる
-                if (options.Page is "設定" or "CG" || options.Dialog is "media" or "media-builtin" or "media-folders" or "media-grouping")
+                if (options.Page is "設定" or "CG" || options.Dialog is "media" or "media-builtin" or "media-folders" or "media-grouping" or "media-list" or "media-files")
                 {
                     var grouping = new FolderGrouping(GroupingRules.Folder, 1);
                     library.AddMediaDefinition("CG", "🎨", MediaKind.Image, ["jpg", "png", "zip"], [new MediaFolder(added.Root.Id, "60_picture")], grouping);
@@ -209,7 +209,7 @@ public static class SnapshotScenario
             {
                 "rename" => new SnapshotDialogs("星見サークル; 夜明けの記録 完全版"),
                 "rename-error" => new SnapshotDialogs("ABC-123 架空の品番作品 (1)"), // 同じフォルダーにある名前（上書きしない）
-                "delete" or "tags" or "game-exe" or "zip-extract" or "media" or "media-builtin" or "media-folders" or "media-grouping" or "media-video" or "ai-prompt" => new SnapshotDialogs(null),
+                "delete" or "tags" or "game-exe" or "zip-extract" or "media" or "media-builtin" or "media-folders" or "media-grouping" or "media-list" or "media-files" or "media-video" or "ai-prompt" => new SnapshotDialogs(null),
                 "backup-sync" or "mirror" => new SnapshotDialogs(null),
                 "tag-merge" => new SnapshotDialogs("ジャンル:"),
                 "tag-rename-error" => new SnapshotDialogs("原作:東方"), // ほかのタグと同じ名前（統合を案内する）
@@ -631,7 +631,7 @@ public static class SnapshotScenario
             "tag-rename-error" => shell.RenameTagCommand.ExecuteAsync(tag),
             "game-exe" => shell.EditGameSettingsCommand.ExecuteAsync(shell.Works.First(w => w.Title.Contains("架空のRPG", StringComparison.Ordinal))),
             "zip-extract" => shell.ExtractZipGameCommand.ExecuteAsync(shell.Works.First(w => w.Title.Contains("架空の体験版", StringComparison.Ordinal))),
-            "media" or "media-folders" or "media-grouping" => Run(shell.EditMediaCommand, shell.MediaRows.FirstOrDefault(r => r.Name == "CG") ?? shell.MediaRows[1]), // v0.55.0: 自分のメディア（対象フォルダー・拡張子・まとめ方）
+            "media" or "media-folders" or "media-grouping" or "media-list" or "media-files" => Run(shell.EditMediaCommand, shell.MediaRows.FirstOrDefault(r => r.Name == "CG") ?? shell.MediaRows[1]), // v0.55.0: 自分のメディア（対象フォルダー・拡張子・まとめ方）
             "media-builtin" => Run(shell.EditMediaCommand, shell.MediaRows.First(r => r.Name == "画像")), // v0.55.1: 基本メディア（開き方は変えられない・まとめ方なし）
             "media-video" => Run(shell.EditMediaCommand, shell.MediaRows.First(r => r.Name == "動画")), // v0.61.0（v0.69.0 で名前の形はなくした）
             // v0.56.0: AI 生成画像の生成の情報（架空のプロンプト。本物の画像は読まない）
@@ -652,7 +652,9 @@ public static class SnapshotScenario
             switch (options.Dialog)
             {
                 case "media-folders": media.SelectTab("フォルダー"); break;
-                case "media-grouping": media.SelectTab("作品のまとめ方"); break;
+                case "media-grouping": media.SelectTab("1 作品の決め方"); break;
+                case "media-list": media.SelectTab("一覧での分け方"); break;
+                case "media-files": media.SelectTab("ファイルの種類"); break;
                 case "media-video": media.SelectTab("フォルダー"); break;
             }
         }

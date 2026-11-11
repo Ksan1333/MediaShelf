@@ -60,9 +60,13 @@ public partial class MediaDialog : Window
         FolderList.ItemsSource = _folders;
         AddFolderButton.Visibility = options is null ? Visibility.Collapsed : Visibility.Visible;
         // v0.64.0: タブ（v0.69.0: 一括命名をなくしたので「名前の形」はなくした）
+        // 2026-11-12: 拡張子を「ファイルの種類」に分け、「一覧での分け方」を足し、「作品のまとめ方」は「1 作品の決め方」に
         _tabs.Add(new(BasicPage, "基本"));
         _tabs.Add(new(FoldersPage, "フォルダー"));
-        _tabs.Add(new(GroupingPage, "作品のまとめ方"));
+        _tabs.Add(new(FilesPage, "ファイルの種類"));
+        if (initial.ListGroupBy is not null)
+            _tabs.Add(new(ListPage, "一覧での分け方"));
+        _tabs.Add(new(GroupingPage, "1 作品の決め方"));
         TabBox.ItemsSource = _tabs;
         TabBox.SelectedIndex = 0;
         Show(initial);
@@ -95,15 +99,49 @@ public partial class MediaDialog : Window
                 (OpenAsBox.SelectedItem as Choice<MediaKind>)?.Value ?? MediaKind.Image,
                 extensions, _folders.Select(f => f.Folder).ToList(),
                 rules == GroupingRules.None ? null : new FolderGrouping(rules, depth),
-                PromptCheck.IsChecked == true && PromptPanel.Visibility == Visibility.Visible);
+                PromptCheck.IsChecked == true && PromptPanel.Visibility == Visibility.Visible,
+                _hasListView ? ListGroupBy : null,
+                _hasListView ? (DisplaySections.IsChecked == true ? GroupDisplay.Sections : GroupDisplay.Folders) : null);
         }
     }
+
+    private bool _hasListView;
+
+    /// <summary>一覧での分け方の選択。</summary>
+    private GroupBy ListGroupBy =>
+        ListTopFolder.IsChecked == true ? GroupBy.TopFolder
+        : ListFolder.IsChecked == true ? GroupBy.Folder
+        : ListKind.IsChecked == true ? GroupBy.Kind
+        : ListNone.IsChecked == true ? GroupBy.None
+        : GroupBy.Auto;
+
+    private void ShowListView(GroupBy? groupBy, GroupDisplay? display)
+    {
+        _hasListView = groupBy is not null;
+        var by = groupBy ?? GroupBy.Auto;
+        ListTopFolder.IsChecked = by == GroupBy.TopFolder;
+        ListFolder.IsChecked = by is GroupBy.Folder or GroupBy.Root;
+        ListAuto.IsChecked = by == GroupBy.Auto;
+        ListKind.IsChecked = by == GroupBy.Kind;
+        ListNone.IsChecked = by == GroupBy.None;
+        DisplayFolders.IsChecked = display != GroupDisplay.Sections;
+        DisplaySections.IsChecked = display == GroupDisplay.Sections;
+    }
+
+    /// <summary>「フォルダー 1 つを 1 作品」の深さの例。</summary>
+    private static string DepthExampleOf(int depth) => depth switch
+    {
+        1 => "CG ＞ 作者A ＞ 作品1 ＞ 絵.jpg → 「作者A」のフォルダーがまるごと 1 作品（作品1 も中に入る）",
+        2 => "CG ＞ 作者A ＞ 作品1 ＞ 絵.jpg → 「作品1」のフォルダーが 1 作品",
+        FolderGrouping.Leaf => "CG ＞ 作者A ＞ 作品1 ＞ 差分 ＞ 絵.jpg → ファイルが直接入っている「差分」のフォルダーが 1 作品",
+        var n => $"CG の下の {n} 段目のフォルダーが 1 作品（それより下の中身も、その作品に入る）",
+    };
 
     private void OnTabPicked(object sender, SelectionChangedEventArgs e)
     {
         if (TabBox.SelectedItem is not Choice<FrameworkElement> tab)
             return;
-        foreach (var page in new FrameworkElement[] { BasicPage, FoldersPage, GroupingPage })
+        foreach (var page in new FrameworkElement[] { BasicPage, FoldersPage, FilesPage, ListPage, GroupingPage })
             page.Visibility = page == tab.Value ? Visibility.Visible : Visibility.Collapsed;
         PageScroll.ScrollToTop();
     }
@@ -131,6 +169,8 @@ public partial class MediaDialog : Window
         NumberedCheck.IsChecked = grouping?.Has(GroupingRules.NumberedNames) == true;
         SiblingsCheck.IsChecked = grouping?.Has(GroupingRules.ExtensionSiblings) == true;
         DepthBox.SelectedItem = DepthChoices.FirstOrDefault(c => c.Value == (grouping?.Depth ?? FolderGrouping.Leaf)) ?? DepthChoices[0];
+        AutoRadio.IsChecked = FolderCheck.IsChecked != true;
+        ShowListView(value.ListGroupBy, value.ListDisplay);
         PromptCheck.IsChecked = value.ReadAiPrompt;
         ShowPromptPanel(value.OpenAs);
         _loaded = wasLoaded;
@@ -207,13 +247,14 @@ public partial class MediaDialog : Window
         var value = Value;
         var error = _validate(value);
         ErrorText.Text = error ?? (value.Folders is { Count: > 0 }
-            ? $"左の一覧に「{value.Name.Trim()}」と出します。作品のまとめ方: {value.Grouping?.Describe() ?? FolderGrouping.Auto.Describe()}"
-            : $"左の一覧に「{value.Name.Trim()}」と出します（対象フォルダーがないので、まだ何も出ません）");
+            ? $"メディア別に「{value.Name.Trim()}」として並びます。"
+            : "対象フォルダーがないので、まだ何も出ません（「フォルダー」で足せます）。");
         ErrorText.Foreground = (System.Windows.Media.Brush)FindResource(error is null ? "Accent2Brush" : "DangerBrush");
         OkButton.IsEnabled = error is null;
         NoFolderText.Visibility = _folders.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        DepthPanel.IsEnabled = FolderCheck.IsChecked == true;
-        DepthPanel.Opacity = DepthPanel.IsEnabled ? 1 : 0.5;
+        DepthPanel.Visibility = FolderCheck.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        DepthExample.Text = DepthExampleOf((DepthBox.SelectedItem as Choice<int>)?.Value ?? FolderGrouping.Leaf);
+        ListDisplayPanel.Visibility = ListNone.IsChecked == true || ListKind.IsChecked == true ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void OnDefaults(object sender, RoutedEventArgs e)

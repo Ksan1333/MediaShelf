@@ -98,9 +98,23 @@ public partial class ShellViewModel
 
     private void RefreshMediaRows()
     {
-        MediaRows = _media.Select(m => new MediaRow(m, SetMediaShown) { FolderText = FolderSummary(m), ColorChoices = TileColorChoicesFor(m.Id, Views.NavTiles.DefaultColorOfMedia(m)) }).ToList();
+        MediaRows = _media.Select(m => new MediaRow(m, SetMediaShown)
+        {
+            FolderText = FolderSummary(m), ColorChoices = TileColorChoicesFor(m.Id, Views.NavTiles.DefaultColorOfMedia(m)),
+            ListText = ListViewText(ViewOfMedia(m)),
+        }).ToList();
         OnPropertyChanged(nameof(MediaRows));
     }
+
+    /// <summary>設定の行に出す、一覧での分け方（2026-11-12）。</summary>
+    private static string ListViewText(MediaViewSettings view) => view.GroupBy switch
+    {
+        GroupBy.TopFolder => "作者などのフォルダーごと",
+        GroupBy.Folder or GroupBy.Root => "いちばん下のフォルダーごと",
+        GroupBy.Kind => "種類ごと",
+        GroupBy.None => "分けない",
+        _ => "おまかせ",
+    } + (view.GroupBy is GroupBy.None or GroupBy.Kind ? "" : view.GroupDisplay == GroupDisplay.Folders ? "（カード）" : "（見出し）");
 
     /// <summary>設定の行に出す対象フォルダー（D13: 0 個なら何も出ない）。</summary>
     private string FolderSummary(MediaDefinition media) => media.Folders.Count switch
@@ -155,17 +169,20 @@ public partial class ShellViewModel
             r => ValidateMediaEdit(r, media.Id), options);
         if (request is null)
             return;
-        await SaveMediaAsync(media.Id, request);
+        if (await SaveMediaAsync(media.Id, request))
+            SetMediaListView(media.Id, request.ListGroupBy, request.ListDisplay);
     }
 
     /// <summary>設定の「＋ メディアを足す」（D7。開き方は選べる。初期は画像ビューア・対象フォルダーなし）。</summary>
     [RelayCommand]
     private async Task AddMedia()
     {
-        var initial = new MediaEditRequest(NewMediaName(), "palette", MediaKind.Image, MediaExtensions.DefaultsOf(MediaKind.Image), [], null);
+        var initial = new MediaEditRequest(NewMediaName(), "palette", MediaKind.Image, MediaExtensions.DefaultsOf(MediaKind.Image), [], null,
+            ListGroupBy: GroupBy.TopFolder, ListDisplay: GroupDisplay.Folders); // 2026-11-12: 新しいメディアも、作者などのフォルダーごとが既定
         var request = _dialogs.EditMedia("メディアを足す", initial, null, r => ValidateMediaEdit(r, null), MediaEditOptionsFor(null));
-        if (request is not null)
-            await SaveMediaAsync(null, request);
+        if (request is not null && await SaveMediaAsync(null, request)
+            && _media.FirstOrDefault(m => string.Equals(m.Name, request.Name.Trim(), StringComparison.OrdinalIgnoreCase)) is { } added)
+            SetMediaListView(added.Id, request.ListGroupBy, request.ListDisplay);
     }
 
     /// <summary>自分のメディアを消す（D18: 基本メディアは消せない。隠すだけ）。作品・ファイル・フォルダーのまとめ方には触れない。</summary>
@@ -202,8 +219,12 @@ public partial class ShellViewModel
         }
     }
 
-    private MediaEditRequest ToRequest(MediaDefinition media) =>
-        new(media.Name, media.Icon, media.OpenAs, media.Extensions, media.Folders, media.Grouping, media.ReadAiPrompt);
+    private MediaEditRequest ToRequest(MediaDefinition media)
+    {
+        var view = ViewOfMedia(media);
+        return new(media.Name, media.Icon, media.OpenAs, media.Extensions, media.Folders, media.Grouping, media.ReadAiPrompt,
+            view.GroupBy, view.GroupDisplay == GroupDisplay.Collapsed ? GroupDisplay.Sections : view.GroupDisplay);
+    }
 
     /// <summary>
     /// 編集画面の作り（v0.69.0: 一括命名をなくしたので、名前の形の行は出さない）。
@@ -512,7 +533,7 @@ public sealed partial class MediaRow : ObservableObject
     public bool ShowsDelete => CanDelete && !CanHide;
 
     /// <summary>目のボタンの説明。</summary>
-    public string ShownToolTip => IsShown ? "左の一覧に出しています（押すと隠す。作品・設定はそのまま）" : "左の一覧から隠しています（押すと出す）";
+    public string ShownToolTip => IsShown ? "メディア別に出しています（押すと隠す。作品・設定はそのまま）" : "メディア別から隠しています（押すと出す）";
 
     /// <summary>目のボタン: 出す・隠すを切り替える。</summary>
     [RelayCommand]
@@ -522,7 +543,10 @@ public sealed partial class MediaRow : ObservableObject
     public string FolderText { get; init; } = "";
 
     /// <summary>まとめ方（v0.55.0）。</summary>
-    public string GroupingText => Media.Grouping?.Describe() ?? "おまかせ（今の判定）";
+    public string GroupingText => Media.Grouping?.Describe() ?? "おまかせ";
+
+    /// <summary>一覧での分け方（2026-11-12）。</summary>
+    public string ListText { get; init; } = "";
 
     /// <summary>「基本」（アプリが用意したメディア。消せない）か「自分」（v0.55.0 から足せる・消せる）。</summary>
     public string Origin => Media.IsBuiltin ? "基本" : "自分";
