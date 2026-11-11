@@ -43,6 +43,7 @@
     <PackageReference Include="Velopack" />
     <PackageReference Include="SkiaSharp" />
     <PackageReference Include="Microsoft.ML.OnnxRuntime" />
+    <PackageReference Include="Microsoft.Web.WebView2" />
   </ItemGroup>
 
   <ItemGroup>

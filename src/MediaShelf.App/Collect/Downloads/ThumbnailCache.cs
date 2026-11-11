@@ -1,0 +1,78 @@
+using MediaShelf.Collecting;
+using System.IO;
+using System.Net.Http;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+
+namespace MediaShelf.App.Collect.Downloads;
+
+/// <summary>
+/// ダウンロード一覧に出すサムネイルを、データフォルダの thumbs に「提供元-ID」の名前で保存しておく。
+/// 画像は利用者が見ていたページのサムネイル（または作品ページの og:image）だけを、そのページを Referer にして1枚取得する。
+/// </summary>
+public sealed class ThumbnailCache(string folder)
+{
+    const long MaxBytes = 5 << 20;
+    static readonly HttpClient http = CreateClient();
+
+    static HttpClient CreateClient()
+    {
+        var c = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
+        c.DefaultRequestHeaders.UserAgent.ParseAdd("MediaShelf/1.0");
+        return c;
+    }
+
+    public string PathFor(string source, string id) => Path.Combine(folder, $"{source}-{id}.img");
+
+    /// <summary>キャッシュ済みなら読み込んだ画像を返す。</summary>
+    public ImageSource? TryLoad(string source, string id) =>
+        id.Length == 0 ? null : Load(PathFor(source, id));
+
+    /// <summary>未取得なら取得して保存し、画像を返す。取得できなければ null。</summary>
+    public async Task<ImageSource?> GetAsync(string source, string id, string? imageUrl, string? referer)
+    {
+        if (id.Length == 0) return null;
+        var path = PathFor(source, id);
+        if (File.Exists(path)) return Load(path);
+        if (!Uri.TryCreate(imageUrl, UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "http")) return null;
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+            if (Uri.TryCreate(referer, UriKind.Absolute, out var r)) request.Headers.Referrer = r;
+            using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
+            if (!response.IsSuccessStatusCode) return null;
+            if (response.Content.Headers.ContentType?.MediaType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) != true) return null;
+            if (response.Content.Headers.ContentLength > MaxBytes) return null;
+            var bytes = await response.Content.ReadAsByteArrayAsync();
+            if (bytes.Length == 0 || bytes.Length > MaxBytes) return null;
+            Directory.CreateDirectory(folder);
+            await File.WriteAllBytesAsync(path, bytes);
+            return Load(path);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>ファイルをロックせずに読み込む。読めない形式（Windows に AVIF などの拡張機能がない場合）なら null。</summary>
+    static ImageSource? Load(string path)
+    {
+        if (!File.Exists(path)) return null;
+        try
+        {
+            var image = new BitmapImage();
+            image.BeginInit();
+            image.CacheOption = BitmapCacheOption.OnLoad;
+            image.DecodePixelWidth = 240;
+            image.UriSource = new Uri(path);
+            image.EndInit();
+            image.Freeze();
+            return image;
+        }
+        catch (Exception ex) when (ex is NotSupportedException or IOException or FileFormatException or ArgumentException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+}

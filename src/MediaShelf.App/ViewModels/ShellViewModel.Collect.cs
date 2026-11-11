@@ -1,0 +1,112 @@
+using System.IO;
+using MediaShelf.App.Services;
+
+namespace MediaShelf.App.ViewModels;
+
+// ---- 集める（MediaPick の統合の段階3。2026-11-11）----
+// 保存が終わった作品を、再走査を待たずにライブラリへ入れる。保存したファイル（かフォルダー）の入っているフォルダーだけを走査する
+// （メディアの再走査と同じく、登録フォルダーのほかの場所は読まない）。保存が続くときは少し待ってまとめて読む。
+public sealed partial class ShellViewModel
+{
+    /// <summary>まだライブラリに入れていない、保存したファイル・フォルダー。</summary>
+    private readonly HashSet<string> _savedPending = new(StringComparer.OrdinalIgnoreCase);
+
+    private Task? _savedIntake;
+
+    /// <summary>保存が続くとき、まとめて読むまで待つ時間。</summary>
+    public TimeSpan SavedIntakeDelay { get; set; } = TimeSpan.FromSeconds(3);
+
+    /// <summary>
+    /// 保存したファイル・フォルダーをライブラリへ入れる（集めるのダウンロードが終わったときに呼ぶ）。
+    /// 登録フォルダーの外に保存したものは入れない（入れる先がない）。
+    /// </summary>
+    public Task TakeInSavedAsync(IEnumerable<string> paths)
+    {
+        lock (_savedPending)
+        {
+            foreach (var path in paths)
+            {
+                if (!string.IsNullOrWhiteSpace(path))
+                    _savedPending.Add(path);
+            }
+            if (_savedPending.Count == 0)
+                return Task.CompletedTask;
+            return _savedIntake ??= RunSavedIntakeAsync();
+        }
+    }
+
+    /// <summary>今まとめて読んでいるもの（テスト用）。</summary>
+    public Task WhenSavedTakenIn() => _savedIntake ?? Task.CompletedTask;
+
+    private async Task RunSavedIntakeAsync()
+    {
+        while (true)
+        {
+            await Task.Delay(SavedIntakeDelay);
+            // 走査中なら、終わってから読む（同じルートを 2 つ同時に書かない）
+            while (IsScanning)
+                await Task.Delay(SavedIntakeDelay);
+            List<string> paths;
+            lock (_savedPending)
+            {
+                paths = [.. _savedPending];
+                _savedPending.Clear();
+                if (paths.Count == 0)
+                {
+                    _savedIntake = null;
+                    return;
+                }
+            }
+            var roots = await Task.Run(_library.GetRoots);
+            var scopes = SavedFolderScopes(roots, paths);
+            if (scopes.Count == 0)
+                continue;
+            await Task.Run(() =>
+            {
+                foreach (var (root, folders) in scopes)
+                    _library.ScanFolders(root, folders);
+            });
+            await ReloadAsync();
+        }
+    }
+
+    /// <summary>
+    /// 保存したもの（ファイルかフォルダー）を、どのルートのどのフォルダーを読めばよいかにまとめる。
+    /// ファイルはその入っているフォルダー、フォルダーはその親（作品のフォルダーが 1 作品として読まれるように）。登録フォルダーの外は除く。
+    /// </summary>
+    public static List<(RootStatus Root, IReadOnlyCollection<string> Folders)> SavedFolderScopes(IEnumerable<RootStatus> roots, IEnumerable<string> paths)
+    {
+        var online = roots.Where(r => r.State == RootState.Online && r.CurrentPath is not null)
+            .Select(r => (Root: r, Path: Path.GetFullPath(r.CurrentPath!).TrimEnd('\\', '/')))
+            .OrderByDescending(r => r.Path.Length) // 入れ子のルートは深いほうを先に
+            .ToList();
+        var result = new Dictionary<string, (RootStatus Root, HashSet<string> Folders)>(StringComparer.Ordinal);
+        foreach (var path in paths)
+        {
+            string full;
+            try
+            {
+                full = Path.GetFullPath(path).TrimEnd('\\', '/');
+            }
+            catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException)
+            {
+                continue;
+            }
+            var folder = Path.GetDirectoryName(full);
+            if (folder is null)
+                continue;
+            foreach (var (root, rootPath) in online)
+            {
+                if (!string.Equals(folder, rootPath, StringComparison.OrdinalIgnoreCase)
+                    && !folder.StartsWith(rootPath + "\\", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                var relative = folder.Length == rootPath.Length ? "" : folder[(rootPath.Length + 1)..];
+                if (!result.TryGetValue(root.Root.Id, out var entry))
+                    result[root.Root.Id] = entry = (root, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+                entry.Folders.Add(relative);
+                break;
+            }
+        }
+        return [.. result.Values.Select(e => (e.Root, (IReadOnlyCollection<string>)[.. e.Folders]))];
+    }
+}
