@@ -8,13 +8,13 @@ namespace MediaShelf.Collecting;
 /// </summary>
 public static class DataFolder
 {
-    public static string NewPath(string home) => Path.Combine(KsanHome.Of(home), "MediaPick");
+    public static string NewPath(string home) => Path.Combine(home, ".ksanhub", "MediaPick");
 
     /// <summary>改名前（Hiroi）の置き場。</summary>
-    public static string HiroiPath(string home) => Path.Combine(KsanHome.Of(home), "Hiroi");
+    public static string HiroiPath(string home) => Path.Combine(home, ".ksanhub", "Hiroi");
 
     /// <summary>改名前（Glean）の置き場。</summary>
-    public static string GleanPath(string home) => Path.Combine(KsanHome.Of(home), "Glean");
+    public static string GleanPath(string home) => Path.Combine(home, ".ksanhub", "Glean");
 
     /// <returns>使う場所と、移したときは移す前の場所（設定に入っている道具の場所を付け替えるため）</returns>
     public static (string Folder, string? MovedFrom) Resolve(string home, string legacy)
