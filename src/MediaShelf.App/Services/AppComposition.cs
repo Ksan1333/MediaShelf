@@ -17,7 +17,7 @@ namespace MediaShelf.App.Services;
 public static class AppComposition
 {
     public static string DefaultDataDirectory =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".ksanhub", "MediaShelf");
+        Path.Combine(MediaShelf.Collecting.KsanHome.Of(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)), "MediaShelf");
 
     /// <summary>v0.5.0〜v1.11.0 のデータ領域。</summary>
     public static string PreviousDataDirectory =>
