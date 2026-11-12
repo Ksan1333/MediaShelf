@@ -553,7 +553,7 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
                 ?? throw new InvalidOperationException("保存先が未設定です。サイト画面上部の「保存先」か「設定」で指定してください。");
             job.Detail = "投稿の情報を読み込んでいます…";
             // 2026-11-12: Pawchive は一瞬だけ 404 を返すことがあるので、少し待ってやり直す（再試行すると通る、とユーザー指摘）
-            void Retrying(int n) { job.Detail = $"サイトが応答しないため、やり直しています（{n}回目）…"; RaiseProgress(job); }
+            void Retrying(int n) { job.Detail = $"取得できなかったため、少し待ってやり直しています（{n}回目）…"; RaiseProgress(job); }
             var post = Pawchive.ParsePost(await TransientRetry.RunAsync(() => GetTextAsync(Pawchive.PostApiUrl(job.Id), ct), ct, Retrying), job.Id);
             string? creator = null;
             try { creator = Pawchive.ParseCreatorName(await GetTextAsync(Pawchive.ProfileApiUrl(job.Id), ct)); }
@@ -590,7 +590,16 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
 
                 partial = target + ".part";
                 var part = partial;
-                await TransientRetry.RunAsync(() => DownloadFileAsync(job, f.Url, null, part, i, post.Files.Count, ct), ct, Retrying);
+                try
+                {
+                    await TransientRetry.RunAsync(() => DownloadFileAsync(job, f.Url, null, part, i, post.Files.Count, ct), ct, Retrying);
+                }
+                catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
+                {
+                    // 2026-11-12: 投稿の情報は取れるのに、元のファイルだけどの配信元でも 404 になることがある（サイトにはサムネイルだけ出る）。
+                    // 投稿が消えたのではなく Pawchive 側の配信の問題なので、そう伝える
+                    throw new HttpRequestException(Pawchive.FileMissingMessage(i, post.Files.Count, saved + existed), ex, ex.StatusCode);
+                }
                 File.Move(partial, target);
                 partial = null;
                 saved++;

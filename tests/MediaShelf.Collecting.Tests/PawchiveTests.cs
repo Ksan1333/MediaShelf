@@ -78,6 +78,29 @@ public class PawchiveTests
     }
 
     [Fact]
+    public void node_がなく_server_があればその配信元から取る()
+    {
+        const string json = """
+        {"title":"x","published":"2025-10-22T12:30:14",
+         "file":{"name":"a.jpeg","path":"/112/f8/aaa.jpg","server":"https://n4.pawchive.pw"},
+         "attachments":[{"name":"b.jpeg","path":"/180/97/bbb.jpg","server":"https://evil.example"}]}
+        """;
+        var post = Pawchive.ParsePost(json, Id);
+        Assert.Equal("https://n4.pawchive.pw/data/112/f8/aaa.jpg?f=a.jpeg", post.Files[0].Url);
+        // pawchive.pw の nN 以外の server は使わない
+        Assert.Equal("https://file.pawchive.pw/data/180/97/bbb.jpg?f=b.jpeg", post.Files[1].Url);
+    }
+
+    [Fact]
+    public void 元のファイルがないときは削除ではなくサイト側の問題と伝える()
+    {
+        var m = Pawchive.FileMissingMessage(0, 3, 0);
+        Assert.Contains("1/3", m);
+        Assert.DoesNotContain("削除", m);
+        Assert.Contains("保存できた2件", Pawchive.FileMissingMessage(2, 3, 2));
+    }
+
+    [Fact]
     public void 不正なパスは使わない()
     {
         const string json = """{"title":"x","file":{"name":"a.png","path":"/../../etc/a.png"},"attachments":[{"name":"b","path":"https://evil.example/b"}]}""";

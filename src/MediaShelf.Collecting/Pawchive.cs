@@ -94,7 +94,10 @@ public static partial class Pawchive
             }
             if (!path.StartsWith('/') || path.Contains("..", StringComparison.Ordinal)) return;
             if (sources.Any(s => s.Path == path)) return;
-            var node = f.TryGetProperty("node", out var n) && n.ValueKind == JsonValueKind.Number && n.TryGetInt32(out var v) ? v : (int?)null;
+            // 配信元は node（数）か、2026-11 からの server（"https://n4.pawchive.pw"）。pawchive.pw の nN 以外は使わない
+            var node = f.TryGetProperty("node", out var n) && n.ValueKind == JsonValueKind.Number && n.TryGetInt32(out var v) ? v
+                : ServerHost().Match(Str(f, "server") ?? "") is { Success: true } sm && int.TryParse(sm.Groups[1].Value, CultureInfo.InvariantCulture, out var sv) ? sv
+                : (int?)null;
             sources.Add((Str(f, "name") ?? "", path, node));
         }
 
@@ -143,6 +146,14 @@ public static partial class Pawchive
         return string.IsNullOrEmpty(name) ? url : url + "?f=" + Uri.EscapeDataString(name);
     }
 
+    /// <summary>
+    /// 元のファイルが配信元から 404 で返ったときの説明（index は 0 から、done はそれまでに保存済み・既にあった数）。
+    /// 投稿の情報は取れているので「削除された」ではなく、サイト側の配信の問題として伝える。
+    /// </summary>
+    public static string FileMissingMessage(int index, int count, int done) =>
+        $"Pawchive に元のファイルがありません（{index + 1}/{count} 件目）。投稿は残っていますが、サイト側でこのファイルの配信が止まっているようです（サイトにもサムネイルだけ出ます）。"
+        + (done > 0 ? $"保存できた{done}件は残してあり、再試行すると続きから取ります。" : "時間をおいて再試行してください。");
+
     static DateOnly? ParseDate(string? s) =>
         s is { Length: >= 10 } && DateOnly.TryParseExact(s[..10], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d : null;
 
@@ -163,4 +174,7 @@ public static partial class Pawchive
 
     [GeneratedRegex(@"^[a-z]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$")]
     private static partial Regex IdPattern();
+
+    [GeneratedRegex(@"^https://n([0-9]{1,3})\.pawchive\.pw/?$")]
+    private static partial Regex ServerHost();
 }
