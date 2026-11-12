@@ -1010,6 +1010,10 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
                 done += file.Size;
             }
 
+            folder = TidyAsmrOneFolder(job, creatorFolder, Dlsite.FolderName(work.AsDlsite()), folder, files);
+            if (work.ThumbnailUrl is { } thumbUrl)
+                await PlaceAsmrOneThumbnailAsync(folder, thumbUrl, ct);
+
             job.Path = folder;
             job.Progress = 100;
             job.Detail = work.Id != asked.Id ? $"翻訳版（{asked.Id}）の代わりに日本語版（{work.Id}）を保存しました" : null;
@@ -1091,6 +1095,61 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
         }
         throw last is TaskCanceledException ? new TaskCanceledException("ASMR Online の API から時間内に応答がありませんでした。", last)
             : new HttpRequestException("ASMR Online の API につながりませんでした（ミラーも試しました）。" + (last?.Message is { } m ? $"（{m}）" : ""), last);
+    }
+
+    /// <summary>
+    /// 保存し終えた ASMR Online の作品のフォルダを整える（2026-11-12 ユーザー希望）。中断などで前にできた同じ作品のフォルダ
+    /// （「作品名」「作品名 (1)」…。中身がこの作品のファイルだけのもの）をごみ箱へ移し、今回のフォルダの「 (2)」などを外す。整えたあとのフォルダを返す。
+    /// ごみ箱へ移せない・名前を変えられないときは、そのままにして記録だけ残す（保存は失敗にしない）。
+    /// </summary>
+    string TidyAsmrOneFolder(DownloadJob job, string creatorFolder, string name, string folder, IReadOnlyList<AsmrOneFile> files)
+    {
+        try
+        {
+            var duplicates = AsmrOneFolders.Duplicates(creatorFolder, name, folder, files.Select(f => f.Path));
+            if (duplicates.Count > 0)
+            {
+                if (new MediaShelf.Platform.WindowsRecycleBin().MoveToRecycleBin(duplicates) is { } error)
+                    Log($"ASMR Online {job.Id}：前のフォルダをごみ箱へ移せませんでした（{error}）");
+                else
+                    Log($"ASMR Online {job.Id}：前のフォルダ {string.Join("、", duplicates.Select(Path.GetFileName))} をごみ箱へ移しました");
+            }
+            var target = Path.Combine(creatorFolder, name);
+            if (!string.Equals(Path.GetFileName(folder), name, StringComparison.OrdinalIgnoreCase) && !Directory.Exists(target) && !File.Exists(target))
+            {
+                Directory.Move(folder, target);
+                job.FileBase = (creatorFolder, name);
+                return target;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log($"ASMR Online {job.Id}：フォルダを整えられませんでした（{ex.Message}）");
+        }
+        return folder;
+    }
+
+    /// <summary>作品のフォルダに画像がなければ、サイトのサムネイルを「thumbnail.jpg」などとして置く（2026-11-12 ユーザー希望）。取れなくても保存は失敗にしない。</summary>
+    async Task PlaceAsmrOneThumbnailAsync(string folder, string url, CancellationToken ct)
+    {
+        string? partial = null;
+        try
+        {
+            if (!AsmrOneFolders.HasNoImage(folder)) return;
+            var path = AsmrOneFolders.ThumbnailPath(folder, url);
+            partial = path + ".part";
+            await DownloadAsmrOneFileAsync(url, partial, _ => { }, ct);
+            File.Move(partial, path, overwrite: true);
+            partial = null;
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested && ex is HttpRequestException or IOException or UnauthorizedAccessException or TaskCanceledException)
+        {
+            Log($"ASMR Online：サムネイルを置けませんでした（{ex.Message}）");
+        }
+        finally
+        {
+            if (partial != null) try { File.Delete(partial); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
     }
 
     /// <summary>ASMR Online のファイルを1つ取って path に書く。受け取った大きさを report に知らせる。</summary>
