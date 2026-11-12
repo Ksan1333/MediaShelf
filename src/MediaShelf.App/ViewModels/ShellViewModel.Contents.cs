@@ -28,6 +28,7 @@ public sealed partial class ShellViewModel
     {
         OnPropertyChanged(nameof(IsContentsOpen));
         OnPropertyChanged(nameof(ShowVideoPlayer));
+        OnPropertyChanged(nameof(ShowMiniPlayerBar));
     }
 
     partial void OnIsSheetExpandedChanged(bool value)
@@ -35,6 +36,7 @@ public sealed partial class ShellViewModel
         OnPropertyChanged(nameof(IsContentsOpen));
         OnPropertyChanged(nameof(ShowVideoPlayer));
         OnPropertyChanged(nameof(IsSheetVisible));
+        OnPropertyChanged(nameof(ShowMiniPlayerBar));
     }
 
     public static bool HasContents(WorkSummary work) => work.Kind == MediaKind.Audio && IsPlayable(work);
@@ -83,6 +85,7 @@ public sealed partial class ShellViewModel
         contents.CloseRequested += CloseContents;
         Contents = contents;
         MarkPlayingInContents();
+        _ = contents.LoadJacketAsync();
         return true;
     }
 
@@ -154,10 +157,11 @@ public sealed partial class ShellViewModel
     {
         if (Contents is { } contents)
         {
-            var playing = Player is { } player && _playerWork?.Work.Id == contents.Work.Work.Id && player.Items.Count > 0
-                ? player.Items[player.Index].Path
-                : null;
+            var same = Player is { IsVideo: false } && _playerWork?.Work.Id == contents.Work.Work.Id;
+            var playing = same && Player!.Items.Count > 0 ? Player.Items[Player.Index].Path : null;
             contents.MarkCurrent(playing);
+            contents.NowPlaying = same ? Player : null; // 再生の画面の左に再生の操作を出す（2026-11-12）
         }
+        OnPropertyChanged(nameof(ShowMiniPlayerBar));
     }
 }

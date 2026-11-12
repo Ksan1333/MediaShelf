@@ -5,6 +5,7 @@ using System.Windows.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MediaShelf.App.Services;
+using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Model;
 
 namespace MediaShelf.App.ViewModels;
@@ -175,6 +176,53 @@ public sealed partial class WorkContentsViewModel : ObservableObject
 
     public string Title => Work.Title;
 
+    // ---- 再生の画面（2026-11-12 ユーザー希望「音声はDlsiteみたいなUIで再生したい」）----
+    // 左に大きなジャケット・作品名・作者・再生の操作、右に曲の木。この作品を再生中なら、左に再生の操作を出す（NowPlaying）。
+
+    /// <summary>この作品を再生しているプレイヤー（別の作品・再生していなければ null）。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsNowPlaying), nameof(IsNotPlaying))]
+    public partial PlayerViewModel? NowPlaying { get; set; }
+
+    public bool IsNowPlaying => NowPlaying is not null;
+
+    public bool IsNotPlaying => NowPlaying is null;
+
+    /// <summary>作者（作者^名前 のフォルダーがあればその名前、なければ名前から読んだ作者・サークル）。</summary>
+    public string Creator => AuthorFolders.Find(Work.Work.SourcePath)?.Name ?? Work.Author;
+
+    public bool HasCreator => Creator.Length > 0;
+
+    /// <summary>曲の数（「12 曲」）。</summary>
+    public string TrackCountText => $"{AllNodes.Count(n => n.IsAudio):N0} 曲";
+
+    /// <summary>大きく出すジャケット（作品の表紙の画像を大きめに読んだもの。読めるまでは画面で一覧のサムネイルを下に重ねて出す）。</summary>
+    [ObservableProperty]
+    public partial BitmapSource? LargeJacket { get; private set; }
+
+
+    /// <summary>作品の表紙の画像（中身のファイルにあれば）を大きめに読む。</summary>
+    public async Task LoadJacketAsync()
+    {
+        if (Work.Work is not { ThumbnailMode: ThumbnailMode.Image, ThumbnailPath: { Length: > 0 } thumb })
+            return;
+        var suffix = "\\" + thumb.Replace('/', '\\').TrimStart('\\');
+        if (AllNodes.FirstOrDefault(n => n.IsImage && n.Entry!.ZipEntry is null
+                && n.Entry.FullPath.Replace('/', '\\').EndsWith(suffix, StringComparison.OrdinalIgnoreCase))?.Entry is not { } entry)
+            return;
+        LargeJacket = await Task.Run(() => _read(entry, MaxImageBytes) is { } bytes ? Decode(bytes, 800) : null);
+    }
+
+    /// <summary>左に出している画像・テキストを閉じて、ジャケットに戻す。</summary>
+    [RelayCommand]
+    private void ClosePreview()
+    {
+        _previewVersion++;
+        (PreviewImage, PreviewText, PreviewTitle, IsPreviewLoading) = (null, null, "", false);
+        foreach (var node in AllNodes.Where(n => n.IsSelected))
+            node.IsSelected = false;
+    }
+
     public IReadOnlyList<ContentNode> Roots { get; }
 
     public IEnumerable<ContentNode> AllNodes => Roots.SelectMany(r => r.Descendants().Prepend(r));
@@ -194,7 +242,7 @@ public sealed partial class WorkContentsViewModel : ObservableObject
 
     public string CloseToolTip => "しまう（Esc）。再生中なら再生バーに戻り、再生は続く";
 
-    public string HintText => "曲をダブルクリックすると、そのフォルダーの曲を順に再生します。画像・テキストは押すと右に表示します。上の取っ手を押し下げると再生バーに戻ります。";
+    public string HintText => "曲をダブルクリックすると、そのフォルダーの曲を順に再生します。画像・テキストは押すと左に大きく表示します（もう一度ジャケットに戻すには「×」）。上の取っ手を押し下げると再生バーに戻ります。";
 
     public bool CanResume => ResumeText is not null;
 

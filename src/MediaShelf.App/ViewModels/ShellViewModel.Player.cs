@@ -36,6 +36,9 @@ public sealed partial class ShellViewModel
     /// <summary>音声のミニプレイヤーを画面の下に出している。</summary>
     public bool IsMiniPlayerVisible => Player is { IsVideo: false };
 
+    /// <summary>画面の下の再生バーを出す。再生中の作品の再生の画面を広げているあいだは、画面の中に同じ操作があるので隠す（2026-11-12）。</summary>
+    public bool ShowMiniPlayerBar => IsMiniPlayerVisible && !(IsSheetExpanded && Contents?.IsNowPlaying == true);
+
     /// <summary>映像を描くウィンドウ（画面の VideoHost が作る）。0 なら映像は出さない（テスト・画面書き出し）。</summary>
     public nint VideoWindow { get; set; }
 
@@ -61,6 +64,7 @@ public sealed partial class ShellViewModel
         OnPropertyChanged(nameof(IsMediaListVisible));
         OnPropertyChanged(nameof(IsNavVisible));
         OnPropertyChanged(nameof(IsMiniPlayerVisible));
+        OnPropertyChanged(nameof(ShowMiniPlayerBar));
         OnPropertyChanged(nameof(IsSheetVisible));
         OnPropertyChanged(nameof(PlayingWork));
         NotifyActionWork();

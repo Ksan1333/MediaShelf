@@ -3280,7 +3280,7 @@
 
         <!-- 音声のミニプレイヤー -->
         <views:MiniPlayerView Grid.Row="1" Grid.ColumnSpan="2" DataContext="{Binding Player}"
-                              Visibility="{Binding DataContext.IsMiniPlayerVisible, RelativeSource={RelativeSource AncestorType=UserControl, AncestorLevel=1}, Converter={StaticResource BoolToVisibility}}" />
+                              Visibility="{Binding DataContext.ShowMiniPlayerBar, RelativeSource={RelativeSource AncestorType=UserControl, AncestorLevel=1}, Converter={StaticResource BoolToVisibility}}" />
 
         <!-- 読み込み中の印（2026-11-12）。作品を開く・ライブラリやホームを読むなど、0.3 秒以上かかるときだけ上の真ん中に出す。押せない -->
         <views:LoadingIndicator x:Name="LoadingPill" Grid.Column="1" IsPill="True" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,56,0,0"
