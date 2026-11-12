@@ -13,6 +13,25 @@ public class DataFolderTests : IDisposable
     }
 
     [Fact]
+    public void KsanHomeIgnoresTheEnvironmentForATemporaryHome()
+    {
+        var home = Path.Combine(root, "home");
+        var before = Environment.GetEnvironmentVariable(KsanHome.EnvName);
+        Environment.SetEnvironmentVariable(KsanHome.EnvName, Path.Combine(root, "E", ".ksanhub"));
+        try
+        {
+            // 本物のユーザーのフォルダでなければ、KSANHUB_HOME を見ない（テストで本来のデータに触れない）
+            Assert.Equal(Path.Combine(home, ".ksanhub"), KsanHome.Of(home));
+            Assert.Equal(Path.Combine(home, ".ksanhub", "MediaPick"), DataFolder.NewPath(home));
+            // 本物のユーザーのフォルダなら、KSANHUB_HOME の場所（ユーザーの環境変数がなければ、このプロセスのもの）
+            var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable(KsanHome.EnvName, EnvironmentVariableTarget.User)))
+                Assert.Equal(Path.Combine(root, "E", ".ksanhub"), KsanHome.Of(profile));
+        }
+        finally { Environment.SetEnvironmentVariable(KsanHome.EnvName, before); }
+    }
+
+    [Fact]
     public void MovesTheOldFolderOnce()
     {
         var legacy = Path.Combine(root, "local", "MediaDesk");

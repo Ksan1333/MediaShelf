@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2026-11-12 v2.1.0 走査の範囲・ビューアのタブ・ASMR Online の片づけ - MediaShelf 開発ログ</title>
+<link rel="stylesheet" href="devlog.css">
+</head>
+<body>
+<main>
+  <nav class="crumbs"><a href="index.html">開発ログ一覧</a></nav>
+  <h1>v2.1.0 走査の範囲・ビューアのタブ・ASMR Online の片づけ</h1>
+  <p class="meta">2026-11-12 ・ コミット <code>8100888</code> まで</p>
+
+  <section>
+    <h2>目的</h2>
+    <p>走査とフォルダー画面を、メディアに登録したフォルダーだけにする。ビューアを画面のタブで扱えるようにする。ASMR Online の保存で、中断のたびにできるフォルダーを片づける。読み込み中が分かるようにし、作者別の重さ・フリーズを直す。</p>
+  </section>
+
+  <section>
+    <h2>画面画像</h2>
+    <div class="compare">
+      <figure><img src="img/2026-11-12-viewer-tabs.png" alt="ビューアとタブの帯"><figcaption>ビューアはタブの帯の下に出し、タブの名前は見ている作品（架空のデータ）</figcaption></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>何が問題と判断したか</h2>
+    <ul>
+      <li>メディア別に「その他」が出ていた。走査が、メディアの対象フォルダーを足すと自動で登録される上のフォルダー（@KX など）を丸ごと読み、どのメディアにも入らないフォルダー（実データで 16,990 件）まで取り込んでいた。</li>
+      <li>フォルダー画面の一番上が、メディアの対象フォルダーではなく登録した上のフォルダーだった。</li>
+      <li>ビューアがどのタブでも共通で、一覧の上に重なってタブの帯も隠していた。</li>
+      <li>ASMR Online の保存を中断・再開すると「作品名 (2)」などのフォルダーが増えていった。音声だけの作品は画像がなく、サムネイルが出なかった。</li>
+      <li>作者別の「サイトの作品」のタブで、保存した元の画像を画面のスレッドで読んでいてフリーズしていた（止まったアプリのスタックで確かめた）。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>どう直したか</h2>
+    <ul>
+      <li>走査の範囲を、隠していないメディアの対象フォルダーと新着の整理のフォルダー（受信箱・@tmp）にした（<code>LibraryService.ScanScope</code>）。範囲の外の作品は走査のときに DB から消す。前の版の分は最初の起動で一度だけ消す（<code>ScanScopeVersion</code>）。</li>
+      <li>フォルダー画面は隠していないメディアに入る作品だけを出し、一番上とアドレスバーをメディアの対象フォルダーから始める。</li>
+      <li>ほかのタブに移るとき、ビューアを閉じずにタブにしまい（<code>ParkedViewer</code>）、戻ると出し直す。ビューアはタブの帯の下に置く。作品を新しいタブで開けるようにした。</li>
+      <li>ASMR Online の保存を終えたら、中身がその作品のファイルだけの同じ名前のフォルダーをごみ箱へ移し、番号を外す（<code>AsmrOneFolders</code>）。画像がなければサイトのサムネイルを置く。</li>
+      <li>読み込み中の印（<code>LoadingIndicator</code>）。作者のアイコン・サイトの作品のサムネイルは裏のスレッド 1 本で読む。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>確認方法</h2>
+    <pre>dotnet build MediaShelf.slnx -c Release
+dotnet test  MediaShelf.slnx -c Release</pre>
+  </section>
+
+  <section>
+    <h2>状況</h2>
+    <div class="status">
+      <span class="badge done">実装済み</span><ul><li>テストがすべて通る。走査の範囲（受信箱・@tmp・隠したメディア・画面ごとの再走査・起動時の片づけ）、フォルダー画面の一番上と上へ、タブごとのビューア、ASMR Online のフォルダーの見分けを確かめた。ビューアとタブの帯は描いた画面で確かめた。実データの写しで、起動時に外れる件数が 16,990 件（お気に入り・続きからは 0）であることを確かめた。</li></ul>
+      <span class="badge todo">未実装</span><ul><li>対象フォルダーの中でも種類の合わない作品は「メディア別」の「その他」に残る（扱いはユーザーに確認中）。</li></ul>
+      <span class="badge unverified">未確認</span><ul><li>実機でのタブとビューアの操作、ASMR Online の保存の片づけとサムネイル。</li></ul>
+    </div>
+  </section>
+</main>
+</body>
+</html>
