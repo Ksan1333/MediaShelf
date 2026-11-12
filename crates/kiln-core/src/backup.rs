@@ -262,10 +262,10 @@ pub fn default_root(data_dir: &Path) -> PathBuf {
     data_dir.join("backups")
 }
 
-/// KsanHub のバックアップの保存先。KsanHub の設定（`%USERPROFILE%\.ksanhub\KsanHub\settings.json` の `backupDir`）、
-/// なければ KsanHub の既定の `%USERPROFILE%\.ksanhub\KsanHub\backups`。
-pub fn ksanhub_root(home: &Path) -> PathBuf {
-    let hub = home.join(".ksanhub").join("KsanHub");
+/// KsanHub のバックアップの保存先。KsanHub の設定（`<ksan_home>\KsanHub\settings.json` の `backupDir`）、
+/// なければ KsanHub の既定の `<ksan_home>\KsanHub\backups`。`ksan_home` はデータをまとめる場所（既定 `%USERPROFILE%\.ksanhub`）。
+pub fn ksanhub_root(ksan_home: &Path) -> PathBuf {
+    let hub = ksan_home.join("KsanHub");
     let configured = std::fs::read_to_string(hub.join("settings.json"))
         .ok()
         .and_then(|t| serde_json::from_str::<serde_json::Value>(t.trim_start_matches('\u{feff}')).ok())
@@ -279,8 +279,8 @@ pub fn ksanhub_root(home: &Path) -> PathBuf {
 
 /// 置き場を指定していないときの置き場: KsanHub のバックアップの保存先の `kiln\app-backups`
 /// （KsanHub の世代と一緒に保存先のドライブへ置かれ、KsanHub で保存先を変えると一緒に移る）。
-pub fn ksanhub_app_root(home: &Path) -> PathBuf {
-    ksanhub_root(home).join("kiln").join("app-backups")
+pub fn ksanhub_app_root(ksan_home: &Path) -> PathBuf {
+    ksanhub_root(ksan_home).join("kiln").join("app-backups")
 }
 
 /// 前の既定の置き場（`legacy`）にバックアップがあれば、`root` へ移す（同じ名前がすでにあるものは残す）。
@@ -333,10 +333,10 @@ mod tests {
 
     #[test]
     fn ksanhub_root_reads_backup_dir() {
-        let home = temp("hubroot");
+        let home = temp("hubroot").join(".ksanhub");
         // 設定がなければ KsanHub の既定の場所
-        assert_eq!(ksanhub_root(&home), home.join(".ksanhub").join("KsanHub").join("backups"));
-        let hub = home.join(".ksanhub").join("KsanHub");
+        assert_eq!(ksanhub_root(&home), home.join("KsanHub").join("backups"));
+        let hub = home.join("KsanHub");
         std::fs::create_dir_all(&hub).unwrap();
         // PowerShell 時代の KsanHub が書いた BOM つきの設定も読む
         std::fs::write(hub.join("settings.json"), "\u{feff}{\"backupDir\": \"D:\\\\KsanBackup\"}").unwrap();

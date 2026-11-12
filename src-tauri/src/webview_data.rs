@@ -28,7 +28,7 @@ pub fn resolve(target: &Path, legacy: &Path) -> PathBuf {
 
 /// `tauri.conf.json` で `"create": false` にした画面を、表示用データの場所を指定して作る。
 pub fn create_windows(app: &tauri::App, app_name: &str) -> tauri::Result<PathBuf> {
-    let target = app.path().home_dir()?.join(".ksanhub").join(app_name).join("webview");
+    let target = crate::ksan_home(&app.path().home_dir()?).join(app_name).join("webview");
     let dir = resolve(&target, &app.path().app_local_data_dir()?);
     for config in app.config().app.windows.iter().filter(|w| !w.create) {
         tauri::WebviewWindowBuilder::from_config(app.handle(), config)?

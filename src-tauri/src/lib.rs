@@ -904,7 +904,7 @@ pub(crate) fn default_backup_root(state: &AppState) -> PathBuf {
     let Some(home) = std::env::var_os("USERPROFILE").map(PathBuf::from) else {
         return legacy;
     };
-    kiln_core::backup::move_legacy_root(&legacy, &kiln_core::backup::ksanhub_app_root(&home))
+    kiln_core::backup::move_legacy_root(&legacy, &kiln_core::backup::ksanhub_app_root(&ksan_home(&home)))
 }
 
 /// 画面から渡す日時（フォルダ名に使う）。数字とハイフンだけを受け付ける。
@@ -1163,7 +1163,17 @@ async fn set_work_dir(
         .map_err(|e| e.to_string())?
 }
 
-/// データの置き場: `%USERPROFILE%\.ksanhub\Kiln`（自作アプリのデータをまとめる場所）。
+/// 自作アプリのデータをまとめる場所。KsanHub の「場所を変更」で移していれば環境変数 KSANHUB_HOME、なければ `<ホーム>\.ksanhub`。
+/// （移した場合も `<ホーム>\.ksanhub` は新しい場所へのジャンクションになっている。テストでは環境変数を見ない）
+pub(crate) fn ksan_home(home: &std::path::Path) -> PathBuf {
+    #[cfg(not(test))]
+    if let Some(v) = std::env::var_os("KSANHUB_HOME").filter(|v| !v.is_empty()) {
+        return PathBuf::from(v);
+    }
+    home.join(".ksanhub")
+}
+
+/// データの置き場: `%USERPROFILE%\.ksanhub\Kiln`（自作アプリのデータをまとめる場所。[`ksan_home`]）。
 /// 前の場所（`%APPDATA%\com.ksan1333.kiln`）にあれば、フォルダーごと移す（同じドライブなので名前を変えるだけ）。
 /// 使用中などで移せなければ、今回は前の場所を使い、次に開いたときにまた試す。
 /// 戻り値: (使う場所, 前の場所から移したか)
@@ -1171,7 +1181,7 @@ fn resolve_data_dir(home: Option<PathBuf>, legacy: PathBuf) -> (PathBuf, bool) {
     let Some(home) = home else {
         return (legacy, false);
     };
-    let dir = home.join(".ksanhub").join("Kiln");
+    let dir = ksan_home(&home).join("Kiln");
     if dir.exists() || !legacy.exists() {
         return (dir, false);
     }
