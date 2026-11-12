@@ -225,7 +225,7 @@ public static class SnapshotScenario
                 var collectStore = new MediaShelf.Collecting.Store(Path.Combine(data, MediaShelf.Collecting.CollectImport.FileName));
                 MediaShelf.Collecting.CollectImport.MarkOwned(collectStore);
                 if (artists)
-                    AddDemoCreators(collectStore);
+                    AddDemoCreators(collectStore, library.GetRoots().FirstOrDefault()?.CurrentPath);
                 if (options.Page == "ダウンロード")
                 {
                     // 架空のダウンロードの記録（完了 3 件・失敗 2 件）。保存待ちは置かない（見本の中で本当に取りに行かないように）
@@ -442,7 +442,11 @@ public static class SnapshotScenario
             {
                 artistsPage.SelectArtist(options.Open ?? "架空作家G");
                 if (options.SettingsTab == "アーティストのサイト")
+                {
                     artistsPage.ShowSiteWorks();
+                    WaitUntil(() => artistsPage.SiteThumbnailsLoaded); // サムネイルは裏で読む（2026-11-12）
+                    Wait(Task.Delay(100)); // 読めたものを出す処理（画面のスレッドに送ったもの）を済ませる
+                }
                 if (options.SettingsTab == "アーティストのメディア" && shell.AuthorItems.FirstOrDefault(a => a.Name == (options.Open ?? "架空作家G")) is { } author && shell.AuthorMedia(author.Key).FirstOrDefault() is { } firstMedia)
                     artistsPage.ShowMediaWorks(firstMedia.Label); // 2026-11-12: 詳しい欄の中の作品
             }
@@ -544,7 +548,8 @@ public static class SnapshotScenario
     /// アーティストの画面の見本（段階4）: 集めるに登録した架空の作者。架空作家G はライブラリのフォルダーとつながり、
     /// pixiv・X・Pawchive のアカウントと、見つけた作品 5 件（うち 2 件保存済み）を持つ。架空作家K は登録だけ（フォルダーなし）。名前はすべて架空。
     /// </summary>
-    private static void AddDemoCreators(MediaShelf.Collecting.Store store)
+    /// <param name="root">見本のライブラリ（保存済みの作品は、そこにある架空の絵を指す。サイトの作品のサムネイルが写るように）。</param>
+    private static void AddDemoCreators(MediaShelf.Collecting.Store store, string? root)
     {
         static MediaShelf.Collecting.AccountRef Account(string url) => MediaShelf.Collecting.CreatorAccounts.Parse(url)!;
         var pixiv = Account("https://www.pixiv.net/users/10000001");
@@ -553,8 +558,10 @@ public static class SnapshotScenario
         store.SaveCreator(null, new MediaShelf.Collecting.CreatorDraft("架空作家K", "マンガ", null, false, ["読み切り"], [Account("https://x.com/fic_artist_k")]));
         var items = Enumerable.Range(1, 5).Select(i => ($"9000000{i}", pixiv.AccountId, (string?)$"架空の作品 その{i}", (string?)$"https://www.pixiv.net/artworks/9000000{i}", (string?)null)).ToList();
         store.RecordItemAccounts(MediaShelf.Collecting.Sources.Pixiv, items);
-        store.RecordSaved(MediaShelf.Collecting.Sources.Pixiv, "90000001", null, "架空の作品 その1", @"Z:\架空\作者^架空作家G\その1.jpg");
-        store.RecordSaved(MediaShelf.Collecting.Sources.Pixiv, "90000002", null, "架空の作品 その2", @"Z:\架空\作者^架空作家G\その2.jpg");
+        string Saved(int i) => root is null ? $@"Z:\架空\作者^架空作家G\その{i}.jpg"
+            : Path.Combine(root, DemoLibrary.FanFolder, "作者^架空作家G", $"2024-10-01_架空の秋の絵_{i - 1}.jpg");
+        store.RecordSaved(MediaShelf.Collecting.Sources.Pixiv, "90000001", null, "架空の作品 その1", Saved(1));
+        store.RecordSaved(MediaShelf.Collecting.Sources.Pixiv, "90000002", null, "架空の作品 その2", Saved(2));
     }
 
     private static void WaitUntil(Func<bool> condition)

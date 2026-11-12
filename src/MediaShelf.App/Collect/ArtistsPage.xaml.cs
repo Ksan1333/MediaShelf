@@ -394,7 +394,7 @@ public partial class ArtistsPage : UserControl
             ? "まだ作品がつながっていません。この作者のアカウントのページをサイトの画面で開くと、見つけた作品がここに出ます。"
             : "条件に合う作品はありません。";
         WorksEmpty.Visibility = shown.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        _ = LoadThumbnailsAsync(shown);
+        thumbnailsLoaded = LoadThumbnailsAsync(shown);
     }
 
     void OnMoreWorks(object sender, RoutedEventArgs e)
@@ -995,16 +995,29 @@ public partial class ArtistsPage : UserControl
     {
         thumbLoading?.Cancel();
         var cts = thumbLoading = new CancellationTokenSource();
+        var ct = cts.Token;
+        var pending = rows.Where(w => w.Thumbnail is null).ToList();
+        if (pending.Count == 0)
+            return;
+        // 保存したファイル・取っておいたサムネイルは、裏のスレッド 1 本で順に読み、読めたものから出す
+        // （2026-11-12 ユーザー指摘「サイトの作品の hitomi.la のを開くとフリーズする」: 固まったアプリのスタックを 2 回取ると、
+        // どちらもこのタブを押したときに保存した元の画像を画面のスレッドで読んでいた。最大 200 行、大きい画像や遅いドライブで数十秒止まる）
+        var dispatcher = Dispatcher;
         var later = new List<SiteWorkRow>();
-        foreach (var w in rows)
+        await Task.Run(() =>
         {
-            if (w.Thumbnail is not null)
-                continue;
-            var d = w.Data;
-            w.Thumbnail = downloads.Thumbs.TryLoad(d.Source, d.ExternalId) ?? (d.Saved ? FromSavedFile(d.Path) : null);
-            if (w.Thumbnail is null && d.Thumb != null)
-                later.Add(w);
-        }
+            foreach (var w in pending)
+            {
+                if (ct.IsCancellationRequested)
+                    return;
+                var d = w.Data;
+                var image = downloads.Thumbs.TryLoad(d.Source, d.ExternalId) ?? (d.Saved ? FromSavedFile(d.Path) : null);
+                if (image is not null)
+                    dispatcher.BeginInvoke(() => { if (!ct.IsCancellationRequested) w.Thumbnail = image; });
+                else if (d.Thumb != null)
+                    later.Add(w);
+            }
+        });
         foreach (var w in later)
         {
             if (cts.IsCancellationRequested)
@@ -1018,6 +1031,14 @@ public partial class ArtistsPage : UserControl
             catch (Exception ex) when (ex is InvalidOperationException or ArgumentException) { }
         }
     }
+
+    Task thumbnailsLoaded = Task.CompletedTask;
+
+    /// <summary>サイトの作品のサムネイルを読み終えたか（見本の画面・テスト用）。</summary>
+    public bool SiteThumbnailsLoaded => thumbnailsLoaded.IsCompleted;
+
+    /// <summary>サイトの作品の行（見本の画面・テスト用）。</summary>
+    public IReadOnlyList<SiteWorkRow> SiteWorkRows => WorkList.ItemsSource as IReadOnlyList<SiteWorkRow> ?? [];
 
     static ImageSource? FromSavedFile(string? path)
     {
