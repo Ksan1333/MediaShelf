@@ -994,7 +994,60 @@
         </ResourceDictionary>
     </UserControl.Resources>
 
-    <Grid Background="{StaticResource BgBrush}" TextElement.FontFamily="{StaticResource UiFont}" TextElement.Foreground="{StaticResource TextBrush}">
+    <DockPanel Background="{StaticResource BgBrush}" TextElement.FontFamily="{StaticResource UiFont}" TextElement.Foreground="{StaticResource TextBrush}">
+        <!-- 画面のタブ（v0.71.0。2026-11-12 ユーザー希望「Chromeとおなじようにタブの中にウィンドウがある感じにしてほしい」で、窓のいちばん上（タイトルバーの位置）に移した。
+             左の一覧と画面はタブの中身として下に出す。空いているところをつかむと窓を動かせ、ダブルクリックで最大化する）。タブごとに場所を覚える。再生中の音声・動画はどのタブでも共通。
+             Ctrl+T 新しいタブ・Ctrl+W 閉じる・Ctrl+Tab 次へ。中クリックで閉じる。左の一覧・フォルダー・グループは右クリック／中クリックで新しいタブに開ける -->
+        <Border x:Name="ScreenTabStrip" SizeChanged="OnTabStripSizeChanged" DockPanel.Dock="Top" Background="{StaticResource TabStripBrush}" Height="42"
+                Padding="8,8,0,0">
+            <DockPanel LastChildFill="False">
+                <!-- 窓のボタン（最小化・最大化・閉じる）。帯の右上 -->
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="0,-8,0,0" VerticalAlignment="Top" WindowChrome.IsHitTestVisibleInChrome="True">
+                    <Button Style="{StaticResource CaptionButton}" Click="OnMinimizeWindow" ToolTip="最小化" AutomationProperties.Name="最小化">
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE921;" FontSize="10" />
+                    </Button>
+                    <Button x:Name="MaximizeButton" Style="{StaticResource CaptionButton}" Click="OnMaximizeWindow" ToolTip="最大化" AutomationProperties.Name="最大化">
+                        <TextBlock x:Name="MaximizeGlyph" FontFamily="{StaticResource IconFont}" Text="&#xE922;" FontSize="10" />
+                    </Button>
+                    <Button Style="{StaticResource CaptionCloseButton}" Click="OnCloseWindow" ToolTip="閉じる" AutomationProperties.Name="閉じる">
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8BB;" FontSize="10" />
+                    </Button>
+                </StackPanel>
+                <ListBox x:Name="ScreenTabBox" DockPanel.Dock="Left" WindowChrome.IsHitTestVisibleInChrome="True" VerticalAlignment="Bottom" ItemsSource="{Binding ScreenTabs}" SelectedItem="{Binding ActiveTab}" views:SelectOnPress.IsEnabled="True" views:TabDragReorder.IsEnabled="True"
+                         Background="Transparent" BorderThickness="0" Padding="0" ItemContainerStyle="{StaticResource ScreenTabItem}"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                         AutomationProperties.Name="画面のタブ">
+                    <ListBox.ItemsPanel>
+                        <ItemsPanelTemplate><views:TabStripPanel ClipToBounds="True" /></ItemsPanelTemplate>
+                    </ListBox.ItemsPanel>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate DataType="{x:Type vm:ScreenTab}">
+                            <Grid Background="Transparent" ContextMenu="{StaticResource ScreenTabMenu}"
+                                  Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=ListBox}}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Border Style="{StaticResource NavTile}" Width="20" Height="20" CornerRadius="6" Background="{Binding TileKey, Converter={x:Static views:NavTiles.Brush}}">
+                                    <TextBlock Style="{StaticResource NavTileGlyph}" FontSize="11" Text="{Binding Glyph}" />
+                                </Border>
+                                <TextBlock Grid.Column="1" Margin="8,0,0,0" Text="{Binding Title}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                <Button Grid.Column="2" Style="{StaticResource ChipRemoveButton}" ToolTip="タブを閉じる (Ctrl+W)"
+                                        Command="{Binding DataContext.CloseTabCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}"
+                                        Visibility="{Binding CanClose, Converter={StaticResource BoolToVisibility}}" />
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+                <Button DockPanel.Dock="Left" Margin="4,0,0,3" Style="{StaticResource GhostButton}" Padding="8,6" VerticalAlignment="Center" WindowChrome.IsHitTestVisibleInChrome="True"
+                        Command="{Binding NewTabCommand}" ToolTip="新しいタブ (Ctrl+T)" AutomationProperties.Name="新しいタブ">
+                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE710;" FontSize="11" />
+                </Button>
+            </DockPanel>
+        </Border>
+    <!-- タブの中身: 左の一覧と画面 -->
+    <Grid>
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="232" />
             <ColumnDefinition Width="*" />
@@ -1007,8 +1060,9 @@
 
         <!-- サイドバー -->
         <!-- v1.7.0: Pocket のサイドメニューと同じく、右の角を丸め、上から強調色が少しにじむ地。上にアプリの見出しカード -->
-        <Border CornerRadius="0,20,20,0" Background="{StaticResource SurfaceBrush}">
-            <Border CornerRadius="0,20,20,0">
+        <!-- 2026-11-12: タブの帯を上に移したので、左の一覧は今のタブ（黒）の中に浮かぶカードにする（タブの中に窓がある見え方） -->
+        <Border CornerRadius="16" Margin="8,4,0,8" Background="{StaticResource SurfaceBrush}">
+            <Border CornerRadius="16">
                 <Border.Background>
                     <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
                         <GradientStop Offset="0" Color="#1A0A84FF" />
@@ -1276,44 +1330,6 @@
                 </StackPanel>
             </Border>
 
-            <!-- 画面のタブ（v0.71.0。仮 UI）。タブごとに場所を覚える。再生中の音声・動画はどのタブでも共通。
-                 Ctrl+T 新しいタブ・Ctrl+W 閉じる・Ctrl+Tab 次へ。中クリックで閉じる。左の一覧・フォルダー・グループは右クリック／中クリックで新しいタブに開ける -->
-            <Border x:Name="ScreenTabStrip" SizeChanged="OnTabStripSizeChanged" DockPanel.Dock="Top" Background="{StaticResource TopBarBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1"
-                    Padding="12,6">
-                <DockPanel LastChildFill="False">
-                    <ListBox x:Name="ScreenTabBox" DockPanel.Dock="Left" ItemsSource="{Binding ScreenTabs}" SelectedItem="{Binding ActiveTab}" views:SelectOnPress.IsEnabled="True" views:TabDragReorder.IsEnabled="True"
-                             Background="Transparent" BorderThickness="0" Padding="0" ItemContainerStyle="{StaticResource ScreenTabItem}"
-                             ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled"
-                             AutomationProperties.Name="画面のタブ">
-                        <ListBox.ItemsPanel>
-                            <ItemsPanelTemplate><views:TabStripPanel ClipToBounds="True" /></ItemsPanelTemplate>
-                        </ListBox.ItemsPanel>
-                        <ListBox.ItemTemplate>
-                            <DataTemplate DataType="{x:Type vm:ScreenTab}">
-                                <Grid Background="Transparent" ContextMenu="{StaticResource ScreenTabMenu}"
-                                      Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=ListBox}}">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <Border Style="{StaticResource NavTile}" Width="20" Height="20" CornerRadius="6" Background="{Binding TileKey, Converter={x:Static views:NavTiles.Brush}}">
-                                        <TextBlock Style="{StaticResource NavTileGlyph}" FontSize="11" Text="{Binding Glyph}" />
-                                    </Border>
-                                    <TextBlock Grid.Column="1" Margin="8,0,0,0" Text="{Binding Title}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                                    <Button Grid.Column="2" Style="{StaticResource ChipRemoveButton}" ToolTip="タブを閉じる (Ctrl+W)"
-                                            Command="{Binding DataContext.CloseTabCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}"
-                                            Visibility="{Binding CanClose, Converter={StaticResource BoolToVisibility}}" />
-                                </Grid>
-                            </DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
-                    <Button DockPanel.Dock="Left" Margin="4,0,0,0" Style="{StaticResource GhostButton}" Padding="8,6" VerticalAlignment="Center"
-                            Command="{Binding NewTabCommand}" ToolTip="新しいタブ (Ctrl+T)" AutomationProperties.Name="新しいタブ">
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE710;" FontSize="11" />
-                    </Button>
-                </DockPanel>
-            </Border>
 
             <!-- 見出し・操作 -->
             <Grid DockPanel.Dock="Top" Margin="32,14,32,12">
@@ -3276,4 +3292,5 @@
             <views:HoverPreviewView x:Name="HoverView" DataContext="{Binding HoverPreview}" />
         </Popup>
     </Grid>
+    </DockPanel>
 </UserControl>

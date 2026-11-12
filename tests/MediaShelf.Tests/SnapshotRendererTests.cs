@@ -81,10 +81,10 @@ public sealed class SnapshotRendererTests : IDisposable
         // 2 つ目・3 つ目のタブの場所（帯の中、1 つ目のタブと＋より右。v0.72.0 からタブは 220px）: 3 つのときだけ文字が描かれる
         int Colors(uint[] pixels) => Enumerable.Range(4, 34).SelectMany(y => Enumerable.Range(520, 380).Select(x => pixels[y * 1280 + x])).Distinct().Count();
         Assert.True(Colors(threePixels) > Colors(onePixels) + 5, $"{Colors(onePixels)} → {Colors(threePixels)}");
-        // 今のタブ（左端）の地は #2C2C2E。ほかのタブの場所にはこの地がない
-        static bool IsActiveTab(uint p) => (p & 0xFFFFFF) == 0x2C2C2E;
-        Assert.Contains(Enumerable.Range(0, 44).SelectMany(y => Enumerable.Range(260, 60).Select(x => threePixels[y * 1280 + x])), IsActiveTab);
-        Assert.DoesNotContain(Enumerable.Range(0, 44).SelectMany(y => Enumerable.Range(520, 380).Select(x => threePixels[y * 1280 + x])), IsActiveTab);
+        // 今のタブ（左端）の地は下の画面と同じ黒（2026-11-12 Chrome と同じ形）。帯（#1C1C1E）のほかのタブの場所にはこの地がない
+        static bool IsActiveTab(uint p) => (p & 0xFFFFFF) == 0x000000;
+        Assert.Contains(Enumerable.Range(12, 26).SelectMany(y => Enumerable.Range(150, 50).Select(x => threePixels[y * 1280 + x])), IsActiveTab);
+        Assert.DoesNotContain(Enumerable.Range(12, 26).SelectMany(y => Enumerable.Range(600, 40).Select(x => threePixels[y * 1280 + x])), IsActiveTab);
     }
 
     /// <summary>

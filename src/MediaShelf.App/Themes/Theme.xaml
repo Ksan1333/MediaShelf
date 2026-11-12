@@ -16,6 +16,8 @@
     <SolidColorBrush x:Key="BgBrush" Color="{StaticResource BgColor}" />
     <!-- タブの帯・状態欄（Pocket の上部バーの色） -->
     <SolidColorBrush x:Key="TopBarBrush" Color="#FF0A0A0B" />
+    <!-- 窓のいちばん上の画面のタブの帯（2026-11-12。Chrome と同じく、今のタブだけ下の画面と同じ黒にしてつなげる） -->
+    <SolidColorBrush x:Key="TabStripBrush" Color="#FF1C1C1E" />
     <SolidColorBrush x:Key="SurfaceBrush" Color="{StaticResource SurfaceColor}" />
     <SolidColorBrush x:Key="Surface2Brush" Color="{StaticResource Surface2Color}" />
     <SolidColorBrush x:Key="Surface3Brush" Color="{StaticResource Surface3Color}" />
@@ -546,8 +548,8 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ListBoxItem">
-                    <Border x:Name="Bd" Margin="0,0,4,0" Height="32" Padding="6,0,4,0" ClipToBounds="True"
-                            CornerRadius="10" Background="Transparent">
+                    <Border x:Name="Bd" Margin="0,0,2,0" Height="34" Padding="10,0,6,0" ClipToBounds="True"
+                            CornerRadius="10,10,0,0" Background="Transparent">
                         <ContentPresenter VerticalAlignment="Center" />
                     </Border>
                     <ControlTemplate.Triggers>
@@ -556,8 +558,53 @@
                             <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
                         </Trigger>
                         <Trigger Property="IsSelected" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource Surface2Brush}" />
+                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource BgBrush}" />
                             <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- 窓のボタン（最小化・最大化。2026-11-12 タブの帯をタイトルバーの位置に移したので自分で描く） -->
+    <Style x:Key="CaptionButton" TargetType="Button">
+        <Setter Property="Width" Value="46" />
+        <Setter Property="Height" Value="34" />
+        <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Bd" Background="Transparent">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource Surface3Brush}" />
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource Surface2Brush}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <!-- 閉じる: マウスを乗せると Windows と同じ赤 -->
+    <Style x:Key="CaptionCloseButton" TargetType="Button" BasedOn="{StaticResource CaptionButton}">
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Bd" Background="Transparent">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="#FFC42B1C" />
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="#FFB0271A" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>

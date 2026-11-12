@@ -454,6 +454,8 @@ public static class SnapshotScenario
                 }
                 if (options.SettingsTab == "アーティストのメディア" && shell.AuthorItems.FirstOrDefault(a => a.Name == (options.Open ?? "架空作家G")) is { } author && shell.AuthorMedia(author.Key).FirstOrDefault() is { } firstMedia)
                     artistsPage.ShowMediaWorks(firstMedia.Label); // 2026-11-12: 詳しい欄の中の作品
+                if (options.SettingsTab == "アーティストの未登録")
+                    artistsPage.SelectTmpAuthor(options.Open ?? "架空の投稿者"); // 2026-11-12: 未登録の作者を選ぶと作品を出す
             }
             // 集めるのタブ（--settings-tab に YouTube・保存先の設定 などを渡す）
             if (collect && options.SettingsTab is { } collectTab && shellView.CollectHost.Content is MediaShelf.App.Collect.CollectView collectView)

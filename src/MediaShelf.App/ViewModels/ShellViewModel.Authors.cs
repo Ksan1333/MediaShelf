@@ -72,6 +72,7 @@ public sealed partial class ShellViewModel
         _authorIndex = null;
         (_authorItemsWorks, _authorItemsMedia) = (_allWorks, _media);
         AuthorItems = AuthorIndex()
+            .Where(a => !IsTmpAuthorKey(a.Key)) // 未登録の作者（@tmp\名前）は作者別の下の欄に別に出す
             .Select(a => new AuthorItem(a.Key, AuthorFolders.Find(a.Value[0].Work.SourcePath)?.Name ?? a.Key, a.Value.Count,
                 a.Value.Select(w => w.Label).Distinct(StringComparer.Ordinal).Order(NaturalStringComparer.Instance).ToList()) { Cover = RowFor(a.Value[0].Work) })
             .OrderBy(a => a.Name, NaturalStringComparer.Instance)

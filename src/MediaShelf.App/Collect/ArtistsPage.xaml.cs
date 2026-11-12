@@ -170,7 +170,46 @@ public partial class ArtistsPage : UserControl
     static T TagOf<T>(ComboBox box) where T : struct, Enum =>
         box.SelectedItem is ComboBoxItem { Tag: string tag } && Enum.TryParse<T>(tag, out var value) ? value : default;
 
-    ArtistRow? Selected => ArtistList.SelectedItem as ArtistRow;
+    ArtistRow? Selected => ArtistList.SelectedItem as ArtistRow ?? tmpSelected;
+
+    /// <summary>
+    /// 下の「未登録の作者」（@tmp名前）で選んだ作者（2026-11-12 ユーザー希望「未登録の作者をタップしたらその人の作品が見れるようにしてほしい。でないとどんな人か分からない」）。
+    /// 一覧の行を選ぶと外す。キーは ShellViewModel.TmpAuthorKey で、手元の作品は作者のフォルダーと同じく詳しい欄のメディアのカードに出す。
+    /// </summary>
+    ArtistRow? tmpSelected;
+
+    /// <summary>選んでいる作者が、まだ登録していない @tmp の作者か。</summary>
+    bool SelectedIsTmp => Selected is { } row && ShellViewModel.IsTmpAuthorKey(row.Key);
+
+    /// <summary>下の「未登録の作者」から名前で選ぶ（画面の書き出し・テスト用）。いなければ false。</summary>
+    public bool SelectTmpAuthor(string name)
+    {
+        if (TmpList.ItemsSource is not IEnumerable<TmpAuthor> list || list.FirstOrDefault(t => t.Name == name) is not { } tmp)
+            return false;
+        TmpList.SelectedItem = tmp;
+        return Selected?.Name == name;
+    }
+
+    /// <summary>詳しい欄に出しているメディアのカード（テスト用）。</summary>
+    public IReadOnlyList<ArtistMediaFolder> DetailMedia => MediaList.ItemsSource as IReadOnlyList<ArtistMediaFolder> ?? [];
+
+    void OnTmpSelected(object sender, SelectionChangedEventArgs e)
+    {
+        if (loading || TmpList.SelectedItem is not TmpAuthor tmp)
+            return;
+        tmpSelected = new ArtistRow(new Artist(ShellViewModel.TmpAuthorKey(tmp.Name), tmp.Name, null, null), null);
+        if (ArtistList.SelectedItem is not null)
+        {
+            loading = true;
+            ArtistList.SelectedItem = null;
+            loading = false;
+        }
+        DetailScroll.ScrollToTop();
+        ShowDetail();
+        // どんな人か見たくて押すので、メディアが 1 つだけならカードを飛ばして作品をすぐ並べる
+        if (DetailMedia is [{ } only])
+            ShowMediaWorks(only.Label);
+    }
 
     /// <summary>一覧を読み直す（選んでいた作者はそのまま）。</summary>
     public void Reload(string? select = null)
@@ -200,7 +239,13 @@ public partial class ArtistsPage : UserControl
         }
         finally { loading = false; }
         var tmp = shell.TmpAuthors(creators.Select(c => c.Name).Concat(all.Select(a => a.Name)));
+        loading = true;
         TmpList.ItemsSource = tmp;
+        // 選んでいた未登録の作者がまだいれば選んだままにする（登録したら一覧の行の方を選ぶ）
+        TmpList.SelectedItem = tmpSelected is { } current ? tmp.FirstOrDefault(t => ShellViewModel.TmpAuthorKey(t.Name) == current.Key) : null;
+        if (TmpList.SelectedItem is null)
+            tmpSelected = null;
+        loading = false;
         TmpHeader.Text = $"未登録の作者（{ShellViewModel.CollectTmpFolder}）· {tmp.Count:N0}";
         TmpArea.Visibility = tmp.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         ApplyFilter(select);
@@ -316,10 +361,14 @@ public partial class ArtistsPage : UserControl
         LocalCount.Text = media.Sum(m => m.Count).ToString("N0");
         LocalSize.Text = FormatSize(media.Sum(m => m.Bytes));
         MediaTab.Content = $"メディア（{media.Count}）"; // 左の一覧の「メディア別」と同じ名前にしない（2026-11-12）
-        MediaEmpty.Text = "ライブラリに、この作者のフォルダー（作者^名前）はまだありません。集めるで保存すると、保存先の「作者^名前」のフォルダーに入ります。";
+        MediaEmpty.Text = SelectedIsTmp
+            ? "この作者の作品は、ライブラリにまだ読み込まれていません（新着の整理のフォルダーを走査すると出ます）。"
+            : "ライブラリに、この作者のフォルダー（作者^名前）はまだありません。集めるで保存すると、保存先の「作者^名前」のフォルダーに入ります。";
         MediaEmpty.Visibility = media.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         foreach (var b in new UIElement[] { OpenAllButton, RevealButton, RescanButton })
             b.Visibility = media.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (SelectedIsTmp)
+            OpenAllButton.Visibility = Visibility.Collapsed; // ギャラリー（作者別 › 名前）は作者^名前のフォルダーの作品だけ
 
         // アカウント
         var accounts = (c?.Accounts ?? []).Select(a => new AccountRow(a)).ToList();
@@ -425,6 +474,13 @@ public partial class ArtistsPage : UserControl
     {
         if (loading)
             return;
+        if (ArtistList.SelectedItem is not null && tmpSelected is not null)
+        {
+            tmpSelected = null;
+            loading = true;
+            TmpList.SelectedItem = null;
+            loading = false;
+        }
         DetailScroll.ScrollToTop();
         ShowDetail();
     }
@@ -829,6 +885,7 @@ public partial class ArtistsPage : UserControl
         MediaEmpty.Visibility = Visibility.Collapsed;
         MediaWorksPanel.Visibility = Visibility.Visible;
         OpenAllButton.Visibility = Visibility.Collapsed;
+        MediaWorksGalleryButton.Visibility = SelectedIsTmp ? Visibility.Collapsed : Visibility.Visible;
         DetailScroll.ScrollToTop();
     }
 
@@ -845,7 +902,7 @@ public partial class ArtistsPage : UserControl
         MediaList.Visibility = Visibility.Visible;
         var any = MediaList.Items.Count > 0;
         MediaEmpty.Visibility = any ? Visibility.Collapsed : Visibility.Visible;
-        OpenAllButton.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
+        OpenAllButton.Visibility = any && !SelectedIsTmp ? Visibility.Visible : Visibility.Collapsed;
     }
 
     /// <summary>並べている作品すべて（まだ欄に出していないものも。テスト用）。</summary>

@@ -91,6 +91,34 @@ public sealed class ArtistsTests : IDisposable
         Assert.Equal(["架空サークルQ"], shell.TmpAuthors(["架空の投稿者"]).Select(t => t.Name));
     }
 
+    /// <summary>
+    /// 2026-11-12 ユーザー希望「未登録の作者をタップしたらその人の作品が見れるようにしてほしい。でないとどんな人か分からない」:
+    /// @tmp の作者も作者の索引に入れ、メディアのカード・作品を出す。ギャラリー（作者別 › 名前）には出ないので、その入口は出さない。
+    /// </summary>
+    [Fact]
+    public void TmpAuthor_HasMediaAndWorks_LikeAnAuthorFolder()
+    {
+        var shell = Shell(owned: true);
+        var key = ShellViewModel.TmpAuthorKey("架空の投稿者");
+
+        var media = Assert.Single(shell.AuthorMedia(key));
+        Assert.Equal("65_fan", media.Label);
+        Assert.Equal(2, media.Count);
+        Assert.False(media.InGallery);
+        Assert.Equal(@"65_fan\@tmp\架空の投稿者", media.PathText);
+        Assert.Equal(2, shell.AuthorMediaWorks(key, "65_fan").Count);
+        Assert.All(shell.AuthorMedia(shell.AuthorItems.Single(a => a.Name == "架空作家G").Key), m => Assert.True(m.InGallery));
+        Assert.DoesNotContain(shell.AuthorItems, a => a.Name == "架空の投稿者"); // 作者のフォルダーの作者とは混ぜない
+
+        var path = Path.Combine(_temp.Path, "artists-tmp.png");
+        StaRunner.Run(() =>
+        {
+            SnapshotScenario.Run(new SnapshotOptions(path, 1440, 900, 1.0, Demo: true) { Page = ShellViewModel.AuthorsLabel, SettingsTab = "アーティストの未登録" });
+            return 0;
+        });
+        Assert.True(File.Exists(path));
+    }
+
     [Fact]
     public void OpenAuthorMedia_OpensTheAuthorView_InsideTheMedia()
     {

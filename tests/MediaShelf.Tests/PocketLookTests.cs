@@ -128,13 +128,14 @@ public sealed class PocketLookTests : IDisposable
     {
         var pixels = Render(new SnapshotOptions(Path.Combine(_tempDir, "side.png"), 1280, 800, 1.0, Demo: true) { Page = "メディア別" });
         bool Any(int top, int bottom, Func<int, int, int, bool> match) =>
-            Enumerable.Range(top, bottom - top).Any(y => Enumerable.Range(22, 26).Any(x =>
+            Enumerable.Range(top, bottom - top).Any(y => Enumerable.Range(28, 30).Any(x =>
             {
                 var p = pixels[y * 1280 + x];
                 return match((int)(p >> 16 & 255), (int)(p >> 8 & 255), (int)(p & 255));
             }));
-        Assert.True(Any(84, 110, (r, g, b) => r < 40 && g is > 110 and < 170 && b > 230), "ホームの札が青でない");
-        Assert.True(Any(122, 148, (r, g, b) => r > 240 && g is > 140 and < 190 && b < 80), "フォルダーの札が橙でない");
+        // 2026-11-12: タブの帯を窓の上に移し、左の一覧はその下のカードにしたので 46px 下・8px 右
+        Assert.True(Any(115, 142, (r, g, b) => r < 40 && g is > 110 and < 170 && b > 230), "ホームの札が青でない");
+        Assert.True(Any(182, 208, (r, g, b) => r > 240 && g is > 140 and < 190 && b < 80), "フォルダーの札が橙でない");
     }
 
     /// <summary>選んだカードには右上に強調色の丸と太い枠が出る（前は 1px の枠だけ）。3 件選ぶと、選んだカード（3 枚目）だけ強調色が増える。</summary>

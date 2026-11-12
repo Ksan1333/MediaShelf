@@ -26,6 +26,15 @@ public partial class ShellView : UserControl
         VideoPlayer.FullScreenRequested += ToggleFullScreen;
         VideoPlayer.WorkMenuRequested += () => OpenViewedWorkMenu(VideoPlayer, overVideo: true); // v0.72.0
         InitHoverPreview();
+        // 窓のボタン（タブの帯の右上）: 最大化と元に戻すの絵を窓の状態に合わせる
+        Loaded += (_, _) =>
+        {
+            if (Window.GetWindow(this) is not { } window)
+                return;
+            window.StateChanged -= OnWindowStateChanged;
+            window.StateChanged += OnWindowStateChanged;
+            OnWindowStateChanged(window, EventArgs.Empty);
+        };
         DataContextChanged += (_, e) =>
         {
             if (e.NewValue is ShellViewModel shell)
@@ -547,16 +556,51 @@ public partial class ShellView : UserControl
     /// </summary>
     private void OnTabStripSizeChanged(object sender, SizeChangedEventArgs e)
     {
-        ScreenTabBox.MaxWidth = Math.Max(0, e.NewSize.Width - ScreenTabStrip.Padding.Left - ScreenTabStrip.Padding.Right - 48);
+        // ＋ボタンと窓のボタン（46×3）と、つかんで動かすための空き（48）を残す
+        ScreenTabBox.MaxWidth = Math.Max(0, e.NewSize.Width - ScreenTabStrip.Padding.Left - ScreenTabStrip.Padding.Right - 48 - 46 * 3 - 48);
         PlaceViewerBelowTabs();
     }
 
     /// <summary>全画面にしている（ビューアはタブの帯も覆う）。</summary>
     private bool _viewerFullScreen;
 
-    /// <summary>ビューアをタブの帯の下に置く（2026-11-12 ユーザー希望「ビュワーもタブで管理できるようにしたい」。全画面ではすべてを覆う）。</summary>
-    private void PlaceViewerBelowTabs() =>
-        Viewer.Margin = new Thickness(0, _viewerFullScreen ? 0 : ScreenTabStrip.ActualHeight, 0, 0);
+    /// <summary>
+    /// ビューアはタブの帯の下（2026-11-12 ユーザー希望「ビュワーもタブで管理できるようにしたい」）。帯を窓のいちばん上に移したので、
+    /// ビューアはタブの中身の上に重ねるだけでよい。全画面では帯を隠し、すべてを覆う。
+    /// </summary>
+    private void PlaceViewerBelowTabs()
+    {
+        Viewer.Margin = default;
+        ScreenTabStrip.Visibility = _viewerFullScreen ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    // ── 窓のボタン（2026-11-12。タブの帯をタイトルバーの位置に移したので自分で出す） ──
+
+    private void OnMinimizeWindow(object sender, RoutedEventArgs e)
+    {
+        if (Window.GetWindow(this) is { } window)
+            SystemCommands.MinimizeWindow(window);
+    }
+
+    private void OnMaximizeWindow(object sender, RoutedEventArgs e)
+    {
+        if (Window.GetWindow(this) is not { } window)
+            return;
+        if (window.WindowState == WindowState.Maximized)
+            SystemCommands.RestoreWindow(window);
+        else
+            SystemCommands.MaximizeWindow(window);
+    }
+
+    private void OnCloseWindow(object sender, RoutedEventArgs e) => Window.GetWindow(this)?.Close();
+
+    private void OnWindowStateChanged(object? sender, EventArgs e)
+    {
+        var maximized = sender is Window { WindowState: WindowState.Maximized };
+        MaximizeGlyph.Text = maximized ? "\uE923" : "\uE922"; // 元に戻す・最大化
+        MaximizeButton.ToolTip = maximized ? "元に戻す" : "最大化";
+        System.Windows.Automation.AutomationProperties.SetName(MaximizeButton, maximized ? "元に戻す" : "最大化");
+    }
 
     /// <summary>左の一覧の項目の右クリック（v0.71.0）: 項目を選ばない（今のタブを動かさない）。メニューはそのまま開く。</summary>
     private void OnNavRightButtonDown(object sender, MouseButtonEventArgs e) => e.Handled = true;

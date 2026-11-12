@@ -6,7 +6,7 @@ using MediaShelf.Core.Platform;
 namespace MediaShelf.App.ViewModels;
 
 /// <summary>作者の画面の「メディア別」のカード 1 枚: 作者のフォルダーをメディアごとにまとめたもの。</summary>
-public sealed record ArtistMediaFolder(string Label, int Count, long Bytes, IReadOnlyList<WorkRow> Covers, IReadOnlyList<string> Paths)
+public sealed record ArtistMediaFolder(string Label, int Count, long Bytes, IReadOnlyList<WorkRow> Covers, IReadOnlyList<string> Paths, bool InGallery = true)
 {
     /// <summary>カードの下に出す場所（多ければ「ほか n」）。</summary>
     public string PathText => Paths.Count <= 1 ? Paths.FirstOrDefault() ?? "" : $"{Paths[0]} ほか {Paths.Count - 1}";
@@ -83,11 +83,22 @@ public sealed partial class ShellViewModel
         index = new Dictionary<string, List<AuthorWork>>(StringComparer.Ordinal);
         foreach (var work in _allWorks)
         {
-            if (AuthorFolders.Find(work.SourcePath) is not { } folder)
+            // 作者のフォルダー（作者^名前）。なければ、まだ登録していない作者（@tmp\名前。キーは TmpAuthorKey）
+            string key, label;
+            if (AuthorFolders.Find(work.SourcePath) is { } folder)
+                (key, label) = (folder.Key, AuthorMediaLabel(work.RootId, folder));
+            else if (TmpAuthorFolder(work.SourcePath) is { } tmp)
+            {
+                // メディアの名前は @tmp のフォルダーで決める（どのメディアにも入らなければ @tmp の上のフォルダーの名前。例 65_fan）
+                folder = tmp;
+                key = TmpAuthorKey(tmp.Name);
+                label = AuthorMediaLabel(work.RootId, new AuthorFolder(tmp.Path[..tmp.Path.LastIndexOf('\\')], tmp.Name));
+            }
+            else
                 continue;
-            if (!index.TryGetValue(folder.Key, out var list))
-                index[folder.Key] = list = [];
-            list.Add(new AuthorWork(work, AuthorMediaLabel(work.RootId, folder), folder.Path));
+            if (!index.TryGetValue(key, out var list))
+                index[key] = list = [];
+            list.Add(new AuthorWork(work, label, folder.Path));
         }
         // 作品は名前（パス）の順にしておく（メディアの作品・カードの絵がこの順）
         foreach (var list in index.Values)
@@ -110,7 +121,8 @@ public sealed partial class ShellViewModel
         return groups
             .Select(g => new ArtistMediaFolder(g.Key, g.Value.Works.Count, g.Value.Works.Sum(w => w.SizeBytes),
                 [.. g.Value.Works.Take(3).Select(RowFor)],
-                [.. g.Value.Paths.Order(NaturalStringComparer.Instance)]))
+                [.. g.Value.Paths.Order(NaturalStringComparer.Instance)],
+                InGallery: !IsTmpAuthorKey(key))) // 未登録の作者（@tmp）はギャラリー（作者別 › 名前）に出ない
             .OrderBy(g => g.Label, NaturalStringComparer.Instance)
             .ToList();
     }
@@ -153,19 +165,14 @@ public sealed partial class ShellViewModel
         var authors = new Dictionary<string, (string Name, int Count, HashSet<string> Places)>(StringComparer.Ordinal);
         foreach (var work in _allWorks)
         {
-            var path = work.SourcePath;
-            var at = path.IndexOf(CollectTmpFolder + "\\", StringComparison.OrdinalIgnoreCase);
-            if (at < 0 || (at > 0 && path[at - 1] != '\\'))
+            // 作者の索引（AuthorIndex）と同じ決め方: 作者^名前のフォルダーの中は、その作者の作品
+            if (AuthorFolders.Find(work.SourcePath) is not null || TmpAuthorFolder(work.SourcePath) is not { } folder)
                 continue;
-            var start = at + CollectTmpFolder.Length + 1;
-            var end = path.IndexOf('\\', start);
-            if (end < 0)
-                continue; // @tmp のすぐ下のファイルは、作者が分からない
-            var name = path[start..end].Trim();
+            var name = folder.Name;
             var key = AuthorFolders.Key(name);
-            if (name.Length == 0 || registered.Contains(key))
+            if (registered.Contains(key))
                 continue;
-            var place = path[..(at + CollectTmpFolder.Length)];
+            var place = folder.Path[..folder.Path.LastIndexOf('\\')];
             if (authors.TryGetValue(key, out var author))
             {
                 author.Places.Add(place);
@@ -182,6 +189,29 @@ public sealed partial class ShellViewModel
 
     /// <summary>集めるで、登録していない作者の作品を入れるフォルダー。</summary>
     public const string CollectTmpFolder = "@tmp";
+
+    /// <summary>まだ登録していない作者（@tmp\名前）の作品を、作者の索引で引くキー（作者^名前のキーとは分ける）。</summary>
+    public static string TmpAuthorKey(string name) => "@tmp:" + AuthorFolders.Key(name);
+
+    /// <summary>キーが、まだ登録していない作者（@tmp\名前）のものか。</summary>
+    public static bool IsTmpAuthorKey(string key) => key.StartsWith("@tmp:", StringComparison.Ordinal);
+
+    /// <summary>
+    /// 作品のパス（ルートからの相対パス）が「…\@tmp\名前\…」なら、その「…\@tmp\名前」のフォルダーと名前。
+    /// @tmp のすぐ下のファイルは作者が分からないので null。
+    /// </summary>
+    public static AuthorFolder? TmpAuthorFolder(string path)
+    {
+        var at = path.IndexOf(CollectTmpFolder + "\\", StringComparison.OrdinalIgnoreCase);
+        if (at < 0 || (at > 0 && path[at - 1] != '\\'))
+            return null;
+        var start = at + CollectTmpFolder.Length + 1;
+        var end = path.IndexOf('\\', start);
+        if (end < 0)
+            return null;
+        var name = path[start..end].Trim();
+        return name.Length == 0 ? null : new AuthorFolder(path[..end], name);
+    }
 
     /// <summary>作者の作品を開く（label があれば、そのメディアのフォルダーの中まで）。</summary>
     public void OpenAuthorMedia(string key, string name, string? label = null)

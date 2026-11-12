@@ -9,6 +9,7 @@
         作者は、集めるに登録した作者と、ライブラリの「作者^名前」のフォルダーを、名前でつないだもの（ArtistLinks）。
     -->
     <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis"/>
         <SolidColorBrush x:Key="Accent" Color="#FF0A84FF"/>
         <SolidColorBrush x:Key="Star" Color="#FFFFD60A"/>
         <Style x:Key="Sub" TargetType="TextBlock">
@@ -219,7 +220,8 @@
                 <StackPanel x:Name="TmpArea" DockPanel.Dock="Bottom" Margin="0,8,4,0">
                     <Border Height="1" Background="{DynamicResource DividerStrokeColorDefaultBrush}" Margin="0,0,0,8"/>
                     <TextBlock x:Name="TmpHeader" Style="{StaticResource Sub}" FontWeight="SemiBold" Margin="2,0,0,4"/>
-                    <ListBox x:Name="TmpList" MaxHeight="190" Background="Transparent" BorderThickness="0"
+                    <ListBox x:Name="TmpList" MaxHeight="190" Background="Transparent" BorderThickness="0" SelectionChanged="OnTmpSelected"
+                             ToolTip="押すと、この作者の作品を右に出す"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled" ItemContainerStyle="{StaticResource ArtistItem}">
                         <ListBox.ItemTemplate>
                             <DataTemplate>
@@ -415,7 +417,7 @@
                                         <Border.ContextMenu>
                                             <ContextMenu>
                                                 <MenuItem Header="作品を見る" Click="OnMediaOpenMenu"/>
-                                                <MenuItem Header="ギャラリーで開く" Click="OnMediaOpenInShellMenu"/>
+                                                <MenuItem Header="ギャラリーで開く" Click="OnMediaOpenInShellMenu" Visibility="{Binding InGallery, Converter={StaticResource BoolToVis}}"/>
                                                 <MenuItem Header="フォルダーを開く" Click="OnMediaRevealMenu"/>
                                             </ContextMenu>
                                         </Border.ContextMenu>
@@ -457,7 +459,7 @@
                                 <!-- 左の一覧の「メディア別」と同じ名前にしない（2026-11-12 ユーザー指摘「表記が変」） -->
                                 <ui:Button DockPanel.Dock="Left" Content="メディア" Appearance="Secondary" Icon="{ui:SymbolIcon ArrowLeft24}" Padding="10,5"
                                            Click="OnMediaWorksBack" ToolTip="メディアのカードに戻る（Backspace）"/>
-                                <ui:Button DockPanel.Dock="Right" Content="ギャラリーで開く" Appearance="Transparent" Icon="{ui:SymbolIcon Open24}"
+                                <ui:Button x:Name="MediaWorksGalleryButton" DockPanel.Dock="Right" Content="ギャラリーで開く" Appearance="Transparent" Icon="{ui:SymbolIcon Open24}"
                                            Click="OnMediaWorksInShell" ToolTip="この作者の作品のギャラリー（作者別 › 作者の名前）で、並べ方・グループを変えて見る"/>
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
                                     <ui:SymbolIcon Symbol="Folder24" FontSize="16" Foreground="#FFFFD60A" Margin="0,0,6,0"/>

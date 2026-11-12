@@ -166,7 +166,9 @@ public sealed partial class ShellViewModel
 
     /// <summary>作者のフォルダー（key が null ならすべての作者）。</summary>
     private IEnumerable<(string RootId, string Path)> AuthorFolderList(string? key) =>
-        _allWorks.Select(w => (w.RootId, Folder: AuthorFolders.Find(w.SourcePath)))
+        key is not null && IsTmpAuthorKey(key)
+        ? (AuthorIndex().GetValueOrDefault(key) ?? []).Select(w => (w.Work.RootId, w.FolderPath)).Distinct() // まだ登録していない作者（@tmp\名前）
+        : _allWorks.Select(w => (w.RootId, Folder: AuthorFolders.Find(w.SourcePath)))
             .Where(x => x.Folder is not null && (key is null || x.Folder.Key == key))
             .Select(x => (x.RootId, x.Folder!.Path))
             .Distinct();
