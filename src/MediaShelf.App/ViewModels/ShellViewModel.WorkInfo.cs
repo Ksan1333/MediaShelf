@@ -161,12 +161,22 @@ public sealed partial class ShellViewModel
             return;
         var work = row.Work;
         var nav = SelectedNav is { IsMedia: true, Filter: { } current } && current(work) ? SelectedNav
-            : NavItems.FirstOrDefault(n => n.IsMedia && n.Filter?.Invoke(work) == true)
-            ?? NavItems.First(n => n.Label == MediaHubLabel);
+            : NavItems.FirstOrDefault(n => n.IsMedia && n.Filter?.Invoke(work) == true);
         if (IsVideoOpen)
             ClosePlayer();
         if (Viewer is not null)
             CloseViewerCommand.Execute(null);
+        if (nav is null)
+        {
+            // どのメディアにも入らない作品: 前は「メディア別」をそのタグで絞って出していて、題名・戻る先が「メディア別」になっていた。
+            // タグの画面（タグ別 › タグの名前）で出す（2026-11-12）
+            SearchText = "";
+            FavoritesOnly = false;
+            ClearExtensionFilters();
+            OpenTagView(tag.Name);
+            StatusText = $"タグ「{tag.Name}」の作品を出しています";
+            return;
+        }
         SearchText = "";
         foreach (var filter in TagFilters)
             filter.State = TagFilterState.None;

@@ -178,11 +178,12 @@ public static class SnapshotScenario
                 }
                 library.SetFavorite(library.ListWorks().Where(w => w.Title.Contains("夜明けの記録") || w.Title.Contains("架空の音声作品") || w.Title.Contains("旅行記")).ToList(), true);
                 // 自動のタグの見本（v0.40.0）: タグの管理画面だけ
-                if (options.Page == ShellViewModel.TagsLabel)
+                var tagPage = options.Page is { } p && (p == ShellViewModel.TagsLabel || p.StartsWith(ShellViewModel.TagViewPrefix, StringComparison.Ordinal));
+                if (tagPage)
                     library.ApplyAutoTags();
                 // AI のタグの見本（v0.51.0）: 画像・写真に、AI が読み取った形のタグ（本物のモデルは動かさない。表にない 1 つは英語のまま）
                 // v0.68.0: 「AI:」は付けない。信頼率つき。--info でも付ける（情報の欄のメーター）
-                if (options.Page is ShellViewModel.TagsLabel or "画像" || options.Tag is not null || options.Info)
+                if (tagPage || options.Page == "画像" || options.Tag is not null || options.Info)
                 {
                     var names = AiTagging.AiTagNames.Create(null);
                     (string Name, double Score)[] sample = [("no_humans", 0.97), ("outdoors", 0.88), ("sky", 0.74), ("scenery", 0.66), ("red_theme", 0.92)];
@@ -259,8 +260,11 @@ public static class SnapshotScenario
             }
             if (options.Page is { } page)
             {
+                shell.LoadTagOriginsNow(); // タグ別は AI のタグと自分で付けたタグだけ（裏で読むのを待たずに描く）
                 if (MediaShelf.Core.Catalog.AuthorFolders.NameOf(page) is { } author)
                     shell.OpenAuthorByName(author); // v1.15.0: 「作者^名前」は作者の画面
+                else if (page.StartsWith(ShellViewModel.TagViewPrefix, StringComparison.Ordinal))
+                    shell.OpenTagView(page[ShellViewModel.TagViewPrefix.Length..]); // 2026-11-12: 「タグ^名前」はタグの画面
                 else
                     shell.SelectedNav = shell.NavItems.FirstOrDefault(n => n.Label == (page == "集める" ? "サイト" : page))
                         ?? throw new InvalidOperationException("サイドバーにない項目: " + page);

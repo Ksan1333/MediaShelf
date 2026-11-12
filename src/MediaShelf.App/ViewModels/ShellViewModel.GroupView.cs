@@ -69,16 +69,18 @@ public sealed partial class ShellViewModel
     private IReadOnlyList<WorkRow> ShownWorks => _openGroup is { } group ? Works.Where(r => r.GroupLabel == group).ToList() : Works;
 
     /// <summary>グループの帯（← すべてのグループ › 名前）を出すか。作品の一覧の画面だけ（v1.0.2: 設定・タグなどの画面に出ていた）。</summary>
-    public bool ShowGroupBar => (IsInGroup || IsAuthorView) && IsGalleryPage;
+    public bool ShowGroupBar => (IsInGroup || IsAuthorView || IsTagView) && IsGalleryPage;
 
-    public string OpenGroupLabel => IsAuthorView ? _openGroup is null ? AuthorViewName : GroupName(_openGroup)
+    public string OpenGroupLabel => IsTagView ? TagViewName
+        : IsAuthorView ? _openGroup is null ? AuthorViewName : GroupName(_openGroup)
         : _openMedia is null ? GroupName(_openGroup)
         : _openGroup is null ? OpenMediaLabel : $"{OpenMediaLabel} › {GroupName(_openGroup)}";
 
     private static string GroupName(string? group) => group is { Length: > 0 } label ? label : group is null ? "" : "（なし）";
 
     /// <summary>グループの帯の「戻る先」の名前（v0.69.0: 「すべて」のメディアのカードの中なら「すべて」）。</summary>
-    public string GroupCrumbText => IsAuthorView ? _openGroup is null ? AuthorsLabel : AuthorViewName
+    public string GroupCrumbText => IsTagView ? TagsLabel
+        : IsAuthorView ? _openGroup is null ? AuthorsLabel : AuthorViewName
         : _openMedia is not null && _openGroup is null ? IsInboxPage ? "新着の整理" : MediaHubLabel : "すべてのグループ";
 
     /// <summary>まだ並べていないカードがある。</summary>
@@ -176,6 +178,11 @@ public sealed partial class ShellViewModel
         if (_openGroup is null && IsAuthorView)
         {
             CloseAuthorView(); // v1.15.0: 作者の画面から作者のカードへ
+            return;
+        }
+        if (_openGroup is null && IsTagView)
+        {
+            CloseTagView(); // 2026-11-12: タグの画面からタグのカードへ
             return;
         }
         if (_openGroup is not { } label)

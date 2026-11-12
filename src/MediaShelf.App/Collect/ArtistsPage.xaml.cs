@@ -315,7 +315,7 @@ public partial class ArtistsPage : UserControl
         MediaList.ItemsSource = media;
         LocalCount.Text = media.Sum(m => m.Count).ToString("N0");
         LocalSize.Text = FormatSize(media.Sum(m => m.Bytes));
-        MediaTab.Content = $"メディア別（{media.Count}）";
+        MediaTab.Content = $"メディア（{media.Count}）"; // 左の一覧の「メディア別」と同じ名前にしない（2026-11-12）
         MediaEmpty.Text = "ライブラリに、この作者のフォルダー（作者^名前）はまだありません。集めるで保存すると、保存先の「作者^名前」のフォルダーに入ります。";
         MediaEmpty.Visibility = media.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         foreach (var b in new UIElement[] { OpenAllButton, RevealButton, RescanButton })

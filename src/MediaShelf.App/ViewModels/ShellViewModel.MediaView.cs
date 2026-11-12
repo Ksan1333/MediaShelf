@@ -23,6 +23,7 @@ public sealed partial class ShellViewModel
         null => "",
         { Media: { } media } => "media:" + media.Id,
         { Host: AuthorsLabel } => "作者の画面",
+        { Host: TagsLabel } => "タグの画面",
         _ => item.Label,
     };
 

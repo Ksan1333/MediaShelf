@@ -14,6 +14,7 @@ public sealed class TagTests : IDisposable
 {
     private readonly TempDirectory _temp = new();
     private readonly LibraryService _library;
+    private readonly CatalogStore _store;
 
     public TagTests()
     {
@@ -21,7 +22,8 @@ public sealed class TagTests : IDisposable
         volumes.Set("vol-e", _temp.Combine("E"));
         var database = new CatalogDatabase(_temp.Combine("data", "library.db"));
         database.Migrate();
-        _library = new LibraryService(new CatalogStore(database), volumes, new DirectoryWalker(new ZipInspector()));
+        _store = new CatalogStore(database);
+        _library = new LibraryService(_store, volumes, new DirectoryWalker(new ZipInspector()));
         _library.AddRoot(DemoLibrary.Create(_temp.Combine("E")));
         _library.ScanRoot(_library.GetRoots().Single());
     }
@@ -467,14 +469,71 @@ public sealed class TagTests : IDisposable
 
         shell.ShowTagWorksCommand.Execute(shell.TagItems.Single(t => t.Name == "SF"));
 
-        Assert.Equal("メディア別", shell.SelectedNav.Label);
+        // 2026-11-12 ユーザー指摘「タグ別で開いてタグで開いてるのにメディア別とか表記が変」: メディア別ではなく、タグ別の中のタグの画面
+        Assert.True(shell.IsTagView);
+        Assert.Equal("タグ別", shell.SelectedNav.Host);
+        Assert.Equal("SF", shell.SelectedNav.TabLabel);
+        Assert.Equal("タグ別", shell.SidebarNav!.Label);
+        Assert.Equal("タグ別", shell.PageTitleNav.Label);
+        Assert.True(shell.ShowGroupBar);
+        Assert.Equal("タグ別", shell.GroupCrumbText);
+        Assert.Equal("SF", shell.OpenGroupLabel);
         Assert.Equal("夜明けの記録", Assert.Single(shell.Works).Title);
-        Assert.Equal(["＋ SF"], shell.ActiveTagFilters.Select(t => t.ChipText));
+        Assert.Empty(shell.ActiveTagFilters); // ほかのタグの絞り込みは外す
+
+        // 戻る（← ・Backspace）はタグのカードへ
+        shell.CloseGroupCommand.Execute(null);
+        Assert.True(shell.IsTagsPage);
+        Assert.False(shell.IsTagView);
+    }
+
+    /// <summary>タグの画面は、新しいタブでも開ける（タブは「タグ^名前」で覚え、開き直してもタグの画面）。</summary>
+    [Fact]
+    public void TagsPage_OpenInNewTab_OpensTheTagView()
+    {
+        _library.SetWorkTags(Work("夜明けの記録"), ["SF"]);
+        var shell = Shell();
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "タグ別");
+
+        shell.OpenTagInNewTabCommand.Execute(shell.TagItems.Single(t => t.Name == "SF"));
+
+        Assert.True(shell.IsTagView);
+        Assert.Equal("タグ^SF", shell.SelectedNav.Label);
+        Assert.Equal("夜明けの記録", Assert.Single(shell.Works).Title);
+    }
+
+    /// <summary>
+    /// タグ別に出すのは AI のタグと自分で付けたタグだけ（2026-11-12 ユーザー希望）。走査のときに名前・フォルダーから自動で付けただけのタグは出さない。
+    /// 自動で付けたタグでも、ほかの作品に自分で付けていれば出す。
+    /// </summary>
+    [Fact]
+    public async Task TagsPage_ShowsOnlyAiAndOwnTags()
+    {
+        _library.SetWorkTags(Work("夜明けの記録"), ["手で付けた", "両方"]);
+        _store.ApplyAutoTags(new Dictionary<string, IReadOnlyList<string>>
+        {
+            [Work("架空の旅行記").Id] = ["自動だけ", "両方"],
+        });
+        _store.ApplyAiTags(new Dictionary<string, IReadOnlyList<(string Name, double Score)>>
+        {
+            [Work("架空の旅行記").Id] = [("AIが付けた", 0.9)],
+        });
+        var shell = Shell();
+        await shell.WaitTagOriginsAsync();
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "タグ別");
+
+        Assert.Contains(shell.TagItems, t => t.Name == "自動だけ"); // タグ自体は残る（作品のタグ・絞り込みには使える）
+        var shown = shell.VisibleTagItems.Select(t => t.Name).ToHashSet();
+        Assert.Contains("手で付けた", shown);
+        Assert.Contains("両方", shown);
+        Assert.Contains("AIが付けた", shown);
+        Assert.DoesNotContain("自動だけ", shown);
+        Assert.Equal($"{shown.Count:N0} 個", shell.TagCountText);
     }
 
     /// <summary>
     /// v0.69.1（2026-11-05 ユーザー希望「タグクリックで出したメディアはフォルダ分けしないでほしい」）: 既定（おまかせ＋フォルダーにまとめる）でも、
-    /// タグの画面から出した「すべて」はメディアのカードにせず、作品を平らに並べる。グループを選び直したらその通りに分ける。
+    /// タグの画面から出した一覧はメディアのカードにせず、作品を平らに並べる。2026-11-12 からはタグの画面なので、グループを選び直しても平らなまま。
     /// </summary>
     [Fact]
     public void TagsPage_ShowWorks_ListsWorksFlat_EvenWithFolderCards()
@@ -488,14 +547,14 @@ public sealed class TagTests : IDisposable
 
         shell.ShowTagWorksCommand.Execute(shell.TagItems.Single(t => t.Name == "SF"));
 
-        Assert.True(shell.IsTagJump);
+        Assert.True(shell.IsTagView);
         Assert.False(shell.IsInGroup);
         Assert.Empty(shell.Items.OfType<GroupCard>());
         Assert.Equal(["夜明けの記録", "架空の旅行記"], shell.Items.OfType<WorkRow>().Select(r => r.Title).Order(StringComparer.Ordinal));
 
         shell.GroupBy = GroupBy.Kind;
-        Assert.False(shell.IsTagJump);
-        Assert.NotEmpty(shell.Items.OfType<GroupCard>());
+        Assert.True(shell.IsTagView);
+        Assert.Empty(shell.Items.OfType<GroupCard>());
     }
     private sealed class NullOpener : IFileOpener
     {

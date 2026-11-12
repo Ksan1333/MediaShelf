@@ -117,7 +117,7 @@ public sealed partial class ShellViewModel
     /// <summary>タブの場所にする（項目・フォルダーの場所と履歴・グループ・検索）。</summary>
     private void ApplyTabState(ScreenTab tab)
     {
-        var nav = FindNav(tab.NavLabel) ?? AuthorNavFromLabel(tab.NavLabel) ?? _nav.First(n => n.IsHome);
+        var nav = FindNav(tab.NavLabel) ?? AuthorNavFromLabel(tab.NavLabel) ?? TagNavFromLabel(tab.NavLabel) ?? _nav.First(n => n.IsHome);
         _switchingTab = true;
         try
         {
@@ -171,6 +171,11 @@ public sealed partial class ShellViewModel
             var crumbs = Breadcrumbs ?? [];
             title = crumbs.Count > 0 ? crumbs[^1].Label : host.Label;
             path = string.Join(" › ", [host.Label, .. crumbs.Skip(1).Select(c => c.Label)]);
+        }
+        else if (IsTagView)
+        {
+            title = TagViewName;
+            path = $"{host.Label} › {TagViewName}";
         }
         else if (IsAuthorView)
         {

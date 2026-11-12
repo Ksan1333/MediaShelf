@@ -627,6 +627,7 @@ public sealed partial class ShellViewModel : ObservableObject
         OnPropertyChanged(nameof(IsArtistsPage));
         OnPropertyChanged(nameof(IsAuthorCardsPage));
         OnPropertyChanged(nameof(IsAuthorView));
+        OnPropertyChanged(nameof(IsTagView));
         OnPropertyChanged(nameof(IsInboxPage));
         OnPropertyChanged(nameof(ShowInboxPreview));
         OnPropertyChanged(nameof(ShowDetailPane));
@@ -709,7 +710,7 @@ public sealed partial class ShellViewModel : ObservableObject
 
     partial void OnColumnCountChanged(int value) => BuildRows();
 
-    private bool IsGrouped => GroupBy != GroupBy.None && !IsFolderMode && !IsTagJump && !IsAuthorView;
+    private bool IsGrouped => GroupBy != GroupBy.None && !IsFolderMode && !IsTagJump && !IsAuthorView && !IsTagView; // タグの画面は平らに並べる
 
     /// <summary>実際に使っているグループの基準（おまかせで種類が混ざっていれば Kind）。</summary>
     private GroupBy _effectiveGroupBy;

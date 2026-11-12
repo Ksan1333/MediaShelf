@@ -2463,6 +2463,8 @@
                                                 <ContextMenu>
                                                     <MenuItem Header="作品を見る" FontWeight="SemiBold" CommandParameter="{Binding}"
                                                               Command="{Binding PlacementTarget.Tag.ShowTagWorksCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                                    <MenuItem Header="新しいタブで開く" CommandParameter="{Binding}"
+                                                              Command="{Binding PlacementTarget.Tag.OpenTagInNewTabCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                                                     <Separator />
                                                     <MenuItem Header="名前の変更…" CommandParameter="{Binding}"
                                                               Command="{Binding PlacementTarget.Tag.RenameTagCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />

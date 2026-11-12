@@ -1248,6 +1248,24 @@ public sealed class CatalogStore(CatalogDatabase database)
         orphans.ExecuteNonQuery();
     }
 
+    /// <summary>タグの付け方ごとの数（自動・AI。<see cref="TagOriginCounts"/>）。実データ（自動 160 万・AI 73 万）で 2 秒ほど。</summary>
+    public TagOriginCounts GetTagOriginCounts()
+    {
+        using var connection = database.Open();
+        Dictionary<string, int> Read(string sql)
+        {
+            var map = new Dictionary<string, int>(StringComparer.Ordinal);
+            using var command = Command(connection, null, sql);
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
+                map[reader.GetString(0)] = reader.GetInt32(1);
+            return map;
+        }
+        return new TagOriginCounts(
+            Read("SELECT tag_key, COUNT(*) FROM auto_tags GROUP BY tag_key;"),
+            Read("SELECT tag_key, COUNT(*) FROM ai_tags WHERE added = 1 GROUP BY tag_key;"));
+    }
+
     /// <summary>タグの管理画面の一覧（作品数の多い順、同数なら名前順）。別名だけが残っているタグは 0 件で出す。</summary>
     /// <param name="withCounts">
     /// false なら件数を数えない（0 のまま。名前の順）。起動のキャッシュから出すときは、件数を手元の作品から数える

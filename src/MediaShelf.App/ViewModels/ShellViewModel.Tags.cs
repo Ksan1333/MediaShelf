@@ -317,13 +317,65 @@ public sealed partial class ShellViewModel
         get
         {
             var typed = TagNames.Key(TagSearchText ?? "");
-            return typed.Length == 0 ? TagItems
-                : TagItems.Where(t => TagNames.Key(t.Name).Contains(typed, StringComparison.Ordinal)
+            var chosen = ChosenTagItems;
+            return typed.Length == 0 ? chosen
+                : chosen.Where(t => TagNames.Key(t.Name).Contains(typed, StringComparison.Ordinal)
                     || t.Info.Aliases.Any(a => TagNames.Key(a).Contains(typed, StringComparison.Ordinal))).ToList();
         }
     }
 
-    public string TagCountText => $"{TagItems.Count:N0} 個";
+    public string TagCountText => $"{ChosenTagItems.Count:N0} 個";
+
+    // ---- タグ別に出すのは AI のタグと自分で付けたタグだけ（2026-11-12 ユーザー希望「タグ別では AI タグと自分で設定したタグのみを表示してほしい」）----
+    // 走査のときに名前・フォルダーから自動で付けたタグ（実データで 1 万 1 千個のうち 6 千個ほど）は出さない。作品のタグ・絞り込みには今までどおり使える。
+    // 付け方ごとの数は裏で読む（2 秒ほど）。読み終えるまでは前に読んだ数で、まだ一度も読んでいなければすべて出す。
+
+    /// <summary>タグの付け方ごとの数（まだ読んでいなければ null）。</summary>
+    private TagOriginCounts? _tagOrigins;
+
+    private int _tagOriginsVersion;
+
+    /// <summary>タグ別に出すタグ（AI のタグと自分で付けたタグ）。</summary>
+    private IReadOnlyList<TagItem> ChosenTagItems =>
+        _tagOrigins is { } origins ? TagItems.Where(t => origins.IsChosen(TagNames.Key(t.Name), t.Info.Count, t.HasAliases)).ToList() : TagItems;
+
+    partial void OnTagItemsChanged(IReadOnlyList<TagItem> value) => _ = RefreshTagOriginsAsync();
+
+    /// <summary>タグの付け方ごとの数を裏で読み直し、タグ別の一覧を出し直す（タグを読み直すたび）。</summary>
+    private async Task RefreshTagOriginsAsync()
+    {
+        if (_library is null)
+            return;
+        var version = ++_tagOriginsVersion;
+        TagOriginCounts origins;
+        try
+        {
+            origins = await Task.Run(_library.GetTagOriginCounts);
+        }
+        catch (Exception e) when (e is Microsoft.Data.Sqlite.SqliteException or System.IO.IOException or InvalidOperationException)
+        {
+            return; // 読めなければ前のまま（まだなければすべて出す）
+        }
+        if (version != _tagOriginsVersion)
+            return;
+        _tagOrigins = origins;
+        OnPropertyChanged(nameof(VisibleTagItems));
+        OnPropertyChanged(nameof(TagCountText));
+        OnPropertyChanged(nameof(HasMoreTags));
+    }
+
+    /// <summary>タグ別の一覧を出し終えるまで待つ（テスト用）。</summary>
+    public Task WaitTagOriginsAsync() => RefreshTagOriginsAsync();
+
+    /// <summary>タグの付け方ごとの数をその場で読む（画面の書き出し用。UI のスレッドで待つと止まるので、裏で読まずに読む）。</summary>
+    public void LoadTagOriginsNow()
+    {
+        ++_tagOriginsVersion;
+        _tagOrigins = _library.GetTagOriginCounts();
+        OnPropertyChanged(nameof(VisibleTagItems));
+        OnPropertyChanged(nameof(TagCountText));
+        OnPropertyChanged(nameof(HasMoreTags));
+    }
 
     /// <summary>
     /// v0.69.0（2026-11-05 ユーザー希望「タグはブロックフォルダとして出してほしい」、決定「代表の画像＋名前＋件数」）: タグの画面はフォルダーのカード。
@@ -341,16 +393,12 @@ public sealed partial class ShellViewModel
         return tags.Select(t => new TagItem(t) { Cover = covers.TryGetValue(TagNames.Key(t.Name), out var work) ? RowFor(work) : null }).ToList();
     }
 
-    /// <summary>タグの「作品を見る」: すべての作品をそのタグで絞り込んで出す（ほかのタグの指定は外す）。</summary>
+    /// <summary>タグの「作品を見る」: そのタグの画面（タグ別の中。ShellViewModel.TagView.cs）を開く。</summary>
     [RelayCommand]
     private void ShowTagWorks(TagItem? tag)
     {
-        if (tag is null)
-            return;
-        foreach (var filter in TagFilters)
-            filter.State = TagFilterState.None;
-        SelectedNav = NavItems.First(n => n.Label == MediaHubLabel);
-        ShowTagJump(tag.Name); // v0.69.1: メディアのカード・グループに分けず平らに並べる
+        if (tag is not null)
+            OpenTagView(tag.Name);
     }
 
     [RelayCommand]

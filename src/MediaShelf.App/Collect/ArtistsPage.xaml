@@ -415,7 +415,7 @@
                                         <Border.ContextMenu>
                                             <ContextMenu>
                                                 <MenuItem Header="作品を見る" Click="OnMediaOpenMenu"/>
-                                                <MenuItem Header="メディアの画面で開く" Click="OnMediaOpenInShellMenu"/>
+                                                <MenuItem Header="ギャラリーで開く" Click="OnMediaOpenInShellMenu"/>
                                                 <MenuItem Header="フォルダーを開く" Click="OnMediaRevealMenu"/>
                                             </ContextMenu>
                                         </Border.ContextMenu>
@@ -454,10 +454,11 @@
                         -->
                         <StackPanel x:Name="MediaWorksPanel" Visibility="Collapsed">
                             <DockPanel Margin="0,0,0,10">
-                                <ui:Button DockPanel.Dock="Left" Content="メディア別" Appearance="Secondary" Icon="{ui:SymbolIcon ArrowLeft24}" Padding="10,5"
+                                <!-- 左の一覧の「メディア別」と同じ名前にしない（2026-11-12 ユーザー指摘「表記が変」） -->
+                                <ui:Button DockPanel.Dock="Left" Content="メディア" Appearance="Secondary" Icon="{ui:SymbolIcon ArrowLeft24}" Padding="10,5"
                                            Click="OnMediaWorksBack" ToolTip="メディアのカードに戻る（Backspace）"/>
-                                <ui:Button DockPanel.Dock="Right" Content="メディアの画面で開く" Appearance="Transparent" Icon="{ui:SymbolIcon Open24}"
-                                           Click="OnMediaWorksInShell" ToolTip="メディア別の画面で、並べ方・グループを変えて見る"/>
+                                <ui:Button DockPanel.Dock="Right" Content="ギャラリーで開く" Appearance="Transparent" Icon="{ui:SymbolIcon Open24}"
+                                           Click="OnMediaWorksInShell" ToolTip="この作者の作品のギャラリー（作者別 › 作者の名前）で、並べ方・グループを変えて見る"/>
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
                                     <ui:SymbolIcon Symbol="Folder24" FontSize="16" Foreground="#FFFFD60A" Margin="0,0,6,0"/>
                                     <TextBlock x:Name="MediaWorksTitle" Style="{StaticResource Section}" VerticalAlignment="Center"/>

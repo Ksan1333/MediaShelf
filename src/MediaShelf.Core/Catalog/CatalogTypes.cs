@@ -186,3 +186,20 @@ public sealed record MirrorVerifyProblem(string PairId, string Path, string Kind
 
 /// <summary>タグの管理画面の 1 行。Aliases は統合して別名になった名前。</summary>
 public sealed record TagInfo(string Id, string Name, int Count, IReadOnlyList<string> Aliases);
+
+/// <summary>
+/// タグの付け方ごとの数（タグの名前のキー → 作品の数）。Auto は走査のときに名前・フォルダーから自動で付けた数、Ai は AI が足した数。
+/// 作品に付いている数からこの 2 つを引いて残るのが、自分で付けた数（2026-11-12 ユーザー希望「タグ別では AI タグと自分で設定したタグのみを表示」）。
+/// </summary>
+public sealed record TagOriginCounts(IReadOnlyDictionary<string, int> Auto, IReadOnlyDictionary<string, int> Ai)
+{
+    /// <summary>
+    /// タグ別に出すタグか: AI が足した作品があるか、自分で付けた作品があるか（付いている数が自動・AI の数より多い）。
+    /// 作品のない、統合した別名だけのタグ（自分で統合したもの）も出す。
+    /// 自動で付けたあと手で外した作品も自動の数に入っているので、ごくまれに自分で付けたタグを数え落とすことがある（作品ごとに見分けると 50 秒かかるので、数で見分ける）。
+    /// </summary>
+    public bool IsChosen(string key, int count, bool hasAliases) =>
+        Ai.ContainsKey(key)
+        || count - Auto.GetValueOrDefault(key) - Ai.GetValueOrDefault(key) > 0
+        || (count == 0 && hasAliases);
+}
