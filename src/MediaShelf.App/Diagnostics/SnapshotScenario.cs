@@ -268,7 +268,6 @@ public static class SnapshotScenario
                 else
                     shell.SelectedNav = shell.NavItems.FirstOrDefault(n => n.Label == (page == "集める" ? "サイト" : page))
                         ?? throw new InvalidOperationException("サイドバーにない項目: " + page);
-                shell.LoadPatterns();
                 if (shell.IsFolderMode && options.Folder is { } folder && library.GetRoots().FirstOrDefault() is { } first)
                     shell.NavigateTo(new FolderLocation(first.Root.Id, folder.Trim('\\') is "." ? "" : folder.Trim('\\'))); // "." はルートの一番上
                 shell.IsInboxPreview = options.Preview;

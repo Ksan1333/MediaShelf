@@ -89,6 +89,46 @@ public sealed class MoveExecutionTests : IDisposable
 
     private static MoveDestination Anime(ShellViewModel shell) => shell.Destinations.Single(d => d.Header == "アニメ: 20_anime");
 
+    /// <summary>2026-11-12: 新着の整理の左のツリー。複数選んだ作品をフォルダーに落とすと、全部そこへ移す。開いたフォルダーは移したあとも開いたまま。</summary>
+    [Fact]
+    public async Task FolderTree_DropsSelectedWorksIntoASubfolder_AndKeepsTheTreeOpen()
+    {
+        var shell = InboxShell(new Dialogs { ConfirmResult = false });
+        Assert.True(shell.ShowFolderTree);
+        Assert.True(shell.DestinationGroups.Single(g => g.Header == "アニメ").IsExpanded); // メディアのまとまりは開いておく
+        Assert.Equal("20_anime", shell.Destinations.Single(d => d.Header == "アニメ: 20_anime").TreeHeader); // 「アニメ: 」は付けない
+        shell.OpenItemCommand.Execute(shell.Items.OfType<GroupCard>().Single(c => c.Label == "動画")); // 新着の整理はメディアのカードから
+        // カードに入ると、ツリーはそのメディア（動画: デモライブラリ）だけ
+        var top = Assert.Single(Assert.Single(shell.DestinationGroups).Children);
+        top.IsExpanded = true; // 開くと中のフォルダーを読む
+        await top.EnsureLoadedAsync();
+        var anime = top.Children.Single(c => c.Kind == DestinationKind.Folder && c.Header == "20_anime");
+        Assert.All(top.Children.Where(c => c.IsHere || c.IsNewFolder), c => Assert.False(c.IsTreeNode)); // ツリーでは右クリックに出す
+        anime.IsExpanded = true;
+        await anime.EnsureLoadedAsync();
+        var sub = anime.Children.Single(c => c.Kind == DestinationKind.Folder && c.Header == "架空アニメ");
+
+        var first = shell.Works.Single(w => w.Work.SourcePath == VideoPath);
+        var second = shell.Works.Single(w => w.Work.SourcePath == @"10_video\ABC-123 架空の品番作品 (1).mp4");
+        shell.SelectCommand.Execute(first);
+        shell.ToggleSelectCommand.Execute(second);
+        var dragged = shell.DragTargetsOf(second);
+        Assert.Equal(2, dragged.Count);
+
+        await shell.DropOnDestinationAsync(dragged, sub);
+
+        Assert.True(File.Exists(Full(@"20_anime\架空アニメ\星見サークル; 夜明けの記録.mp4")));
+        Assert.True(File.Exists(Full(@"20_anime\架空アニメ\ABC-123 架空の品番作品 (1).mp4")));
+        Assert.DoesNotContain(shell.Works, w => w.Work.Id == first.Work.Id || w.Work.Id == second.Work.Id);
+        // 開いていたフォルダーは閉じずに読み直し、同じ項目を使う
+        Assert.Same(top, Assert.Single(Assert.Single(shell.DestinationGroups).Children));
+        Assert.True(top.IsExpanded);
+        await top.EnsureLoadedAsync();
+        Assert.Contains(top.Children, c => ReferenceEquals(c, anime));
+        await anime.EnsureLoadedAsync();
+        Assert.Contains(anime.Children, c => ReferenceEquals(c, sub));
+    }
+
     [Fact]
     public async Task InboxDestination_MovesAtOnce_WithoutConfirmation_KeepingTheIdTagsAndNoDuplicates()
     {

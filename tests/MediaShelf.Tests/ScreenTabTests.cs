@@ -51,6 +51,27 @@ public sealed class ScreenTabTests : IDisposable
         shell.OpenItemCommand.Execute(shell.Items.OfType<FolderItem>().Single(f => f.Title == "架空の棚1"));
     }
 
+    /// <summary>2026-11-12: タブをドラッグで並べ替える（今のタブは変わらない。範囲の外は端へ）。</summary>
+    [Fact]
+    public void MoveTab_ReordersWithoutChangingTheActiveTab()
+    {
+        var shell = Shell();
+        var first = shell.ActiveTab;
+        shell.NewTabCommand.Execute(null);
+        shell.NewTabCommand.Execute(null);
+        var active = shell.ActiveTab;
+        Assert.Equal(3, shell.ScreenTabs.Count);
+
+        shell.MoveTab(first, 2);
+        Assert.Same(first, shell.ScreenTabs[2]);
+        Assert.Same(active, shell.ActiveTab);
+
+        shell.MoveTab(first, -5);
+        Assert.Same(first, shell.ScreenTabs[0]);
+        shell.MoveTab(first, 99);
+        Assert.Same(first, shell.ScreenTabs[2]);
+    }
+
     [Fact]
     public void EachTab_RemembersItsOwnPlace()
     {

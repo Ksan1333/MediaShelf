@@ -1281,7 +1281,7 @@
             <Border x:Name="ScreenTabStrip" SizeChanged="OnTabStripSizeChanged" DockPanel.Dock="Top" Background="{StaticResource TopBarBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1"
                     Padding="12,6">
                 <DockPanel LastChildFill="False">
-                    <ListBox x:Name="ScreenTabBox" DockPanel.Dock="Left" ItemsSource="{Binding ScreenTabs}" SelectedItem="{Binding ActiveTab}" views:SelectOnPress.IsEnabled="True"
+                    <ListBox x:Name="ScreenTabBox" DockPanel.Dock="Left" ItemsSource="{Binding ScreenTabs}" SelectedItem="{Binding ActiveTab}" views:SelectOnPress.IsEnabled="True" views:TabDragReorder.IsEnabled="True"
                              Background="Transparent" BorderThickness="0" Padding="0" ItemContainerStyle="{StaticResource ScreenTabItem}"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled"
                              AutomationProperties.Name="画面のタブ">
@@ -1659,6 +1659,71 @@
 
             <!-- 選んだ項目の画面（一覧・設定・準備中）。どの項目を選んでもすぐ切り替える -->
             <Grid>
+            <DockPanel>
+            <!-- （2026-11-12 ユーザー希望）: 新着の整理の左に入れる先のツリー。作品をドラッグしてフォルダーに落とすと、そこへ移す -->
+            <Border x:Name="FolderTreePane" DockPanel.Dock="Left" Width="260" Margin="32,0,0,16" CornerRadius="16" Padding="8,10"
+                    Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+                    Visibility="{Binding ShowFolderTree, Converter={StaticResource BoolToVisibility}}">
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Top" Margin="8,0,8,8" FontSize="13" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
+                               Text="作品をフォルダーへドラッグすると移します（Ctrl・Shift で複数選べます）" />
+                    <TreeView x:Name="FolderTree" ItemsSource="{Binding DestinationGroups}" Background="Transparent" BorderThickness="0"
+                              Foreground="{StaticResource TextBrush}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" AllowDrop="True"
+                              DragOver="OnFolderTreeDragOver" DragLeave="OnFolderTreeDragLeave" Drop="OnFolderTreeDrop"
+                              AutomationProperties.Name="入れる先のフォルダー">
+                        <TreeView.Resources>
+                            <SolidColorBrush x:Key="{x:Static SystemColors.HighlightBrushKey}" Color="{StaticResource AccentSoftColor}" />
+                            <SolidColorBrush x:Key="{x:Static SystemColors.HighlightTextBrushKey}" Color="{StaticResource TextColor}" />
+                            <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightBrushKey}" Color="{StaticResource Surface3Color}" />
+                            <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightTextBrushKey}" Color="{StaticResource TextColor}" />
+                            <HierarchicalDataTemplate DataType="{x:Type vm:MoveDestination}" ItemsSource="{Binding Children}">
+                                <StackPanel x:Name="Row" Orientation="Horizontal" Margin="0,3" Background="Transparent" ToolTip="{Binding FolderText}">
+                                    <StackPanel.ContextMenu>
+                                        <ContextMenu Style="{StaticResource DarkContextMenu}">
+                                            <MenuItem Style="{StaticResource DarkMenuItem}" Header="選んだ作品をここに入れる" Command="{Binding Command}" CommandParameter="{Binding}" />
+                                            <MenuItem Style="{StaticResource DarkMenuItem}" Header="新しいフォルダーを作って入れる…" Command="{Binding Command}" CommandParameter="{Binding NewFolderEntry}" />
+                                        </ContextMenu>
+                                    </StackPanel.ContextMenu>
+                                    <TextBlock x:Name="Glyph" Width="22" FontFamily="{StaticResource IconFont}" Text="&#xE8B7;" FontSize="13"
+                                               Foreground="{StaticResource Accent2Brush}" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="Name" Text="{Binding TreeHeader}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                </StackPanel>
+                                <HierarchicalDataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding Kind}" Value="Group">
+                                        <Setter TargetName="Glyph" Property="Text" Value="&#xE8F1;" />
+                                        <Setter TargetName="Glyph" Property="Foreground" Value="{StaticResource MutedBrush}" />
+                                        <Setter TargetName="Name" Property="FontWeight" Value="SemiBold" />
+                                        <Setter TargetName="Row" Property="ContextMenu" Value="{x:Null}" />
+                                        <Setter TargetName="Row" Property="ToolTip" Value="{x:Null}" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding Kind}" Value="Placeholder">
+                                        <Setter TargetName="Glyph" Property="Text" Value="" />
+                                        <Setter TargetName="Name" Property="Foreground" Value="{StaticResource MutedBrush}" />
+                                        <Setter TargetName="Row" Property="ContextMenu" Value="{x:Null}" />
+                                        <Setter TargetName="Row" Property="ToolTip" Value="{x:Null}" />
+                                    </DataTrigger>
+                                </HierarchicalDataTemplate.Triggers>
+                            </HierarchicalDataTemplate>
+                        </TreeView.Resources>
+                        <TreeView.ItemContainerStyle>
+                            <Style TargetType="TreeViewItem">
+                                <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
+                                <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+                                <Setter Property="Padding" Value="4,1" />
+                                <Style.Triggers>
+                                    <!-- 「ここに入れる」「新しいフォルダー…」はツリーに出さない（右クリックに出す） -->
+                                    <DataTrigger Binding="{Binding IsTreeNode}" Value="False">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding IsPlaceholder}" Value="True">
+                                        <Setter Property="Focusable" Value="False" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TreeView.ItemContainerStyle>
+                    </TreeView>
+                </DockPanel>
+            </Border>
             <Grid x:Name="Gallery" Background="Transparent" ContextMenu="{StaticResource GalleryMenu}"
                   Visibility="{Binding IsGalleryPage, Converter={StaticResource BoolToVisibility}}"
                   Focusable="True" FocusVisualStyle="{x:Null}" PreviewMouseDown="OnGalleryMouseDown">
@@ -1749,7 +1814,8 @@
                               Visibility="{Binding ShowCardList, Converter={StaticResource BoolToVisibility}}"
                               VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
                               VirtualizingPanel.ScrollUnit="Pixel" ScrollViewer.CanContentScroll="True"
-                              SizeChanged="OnCardListSizeChanged" ScrollViewer.ScrollChanged="OnGalleryScrollChanged">
+                              SizeChanged="OnCardListSizeChanged" ScrollViewer.ScrollChanged="OnGalleryScrollChanged"
+                              PreviewMouseLeftButtonDown="OnWorkDragPress" PreviewMouseMove="OnWorkDragMove" PreviewMouseLeftButtonUp="OnWorkDragRelease">
                     <ItemsControl.Template>
                         <ControlTemplate TargetType="ItemsControl">
                             <ScrollViewer Focusable="False" CanContentScroll="True" Padding="32,0,16,16" HorizontalScrollBarVisibility="Disabled">
@@ -1768,7 +1834,7 @@
                 <!-- リスト表示 -->
                 <Border Margin="32,0,32,16" CornerRadius="16" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
                         Visibility="{Binding ShowDetailList, Converter={StaticResource BoolToVisibility}}">
-                    <ListView GridViewColumnHeader.Click="OnGridHeaderClick" ItemsSource="{Binding ListItems}" SelectedItem="{Binding SelectedItem}" SelectionMode="Extended" SelectionChanged="OnListSelectionChanged" ScrollViewer.ScrollChanged="OnGalleryScrollChanged" MouseLeftButtonUp="OnListClick" BorderThickness="0" Background="Transparent"
+                    <ListView GridViewColumnHeader.Click="OnGridHeaderClick" PreviewMouseLeftButtonDown="OnWorkDragPress" PreviewMouseMove="OnWorkDragMove" PreviewMouseLeftButtonUp="OnWorkDragRelease" ItemsSource="{Binding ListItems}" SelectedItem="{Binding SelectedItem}" SelectionMode="Extended" SelectionChanged="OnListSelectionChanged" ScrollViewer.ScrollChanged="OnGalleryScrollChanged" MouseLeftButtonUp="OnListClick" BorderThickness="0" Background="Transparent"
                               Foreground="{StaticResource TextBrush}" ItemContainerStyle="{StaticResource WorkListItem}"
                               VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
                               VirtualizingPanel.IsVirtualizingWhenGrouping="True">
@@ -1911,6 +1977,7 @@
                     <TextBlock Margin="0,14,0,0" FontSize="15" Foreground="{StaticResource MutedBrush}" Text="{Binding EmptyMessage}" />
                 </StackPanel>
             </Grid>
+            </DockPanel>
 
             <!-- 設定（仮UI。細部は後日ユーザー指定）
                  v0.65.0: タブに分けた。v1.0.2: タブをやめて 1 ページにし、左に目次（2026-11-06 ユーザー選択「1 ページにする」「説明は 1 行に短く」）。
@@ -2356,32 +2423,7 @@
                     <Border Style="{StaticResource SettingsSectionBox}" Background="#FF19191B" BorderBrush="#FF38383C">
                     <StackPanel x:Name="SettingsSectionOther">
                     <TextBlock Text="その他" Style="{StaticResource SettingsSectionLabel}" Foreground="#FFC7C7CC" />
-                    <!-- v0.69.0: 一括命名の画面の「細かい設定」にあったパターン辞書を、設定の「その他」へ移した（走査で作者・ID を読むのに使う） -->
-                    <TextBlock Text="名前の読み取り（パターン辞書）" Style="{StaticResource SettingsHeading}" />
-                    <TextBlock Style="{StaticResource SettingsNote}" Margin="4,0,0,8" Text="名前から作者・日付・ID を読む規則です。外したものは次の再走査から使いません。" />
-                    <Border Style="{StaticResource SettingsCard}">
-                        <StackPanel>
-                            <ItemsControl ItemsSource="{Binding Patterns}">
-                                <!-- v1.0.2: 1 ページにしたので 2 列で並べて短くする -->
-                                <ItemsControl.ItemsPanel>
-                                    <ItemsPanelTemplate>
-                                        <UniformGrid Columns="2" />
-                                    </ItemsPanelTemplate>
-                                </ItemsControl.ItemsPanel>
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate DataType="{x:Type vm:PatternToggle}">
-                                        <CheckBox IsChecked="{Binding IsEnabled}" Margin="0,3,12,3" Foreground="{StaticResource TextBrush}" VerticalContentAlignment="Center"
-                                                  ToolTip="{Binding Example}">
-                                            <TextBlock TextTrimming="CharacterEllipsis">
-                                                <Run Text="{Binding Id, Mode=OneWay}" FontWeight="SemiBold" /><Run Text="  " /><Run Text="{Binding Name, Mode=OneWay}" />
-                                                <Run Text="  " /><Run Text="{Binding Example, Mode=OneWay}" Foreground="{StaticResource SubtleTextBrush}" FontSize="13" />
-                                            </TextBlock>
-                                        </CheckBox>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </StackPanel>
-                    </Border>
+                    <!-- （2026-11-12 ユーザー提案）: 「名前の読み取り（パターン辞書）」の設定は外した。走査では組み込みの規則をそのまま使う（前に外した規則は外したまま） -->
                     <!-- v1.13.0（2026-11-11 ユーザー希望「エクスプローラーで画像を開いたらMediaShelfが開くようにしたい」） -->
                     <TextBlock Text="エクスプローラーから開く" Style="{StaticResource SettingsHeading}" />
                     <TextBlock Style="{StaticResource SettingsNote}" Margin="4,0,0,8" Text="エクスプローラーで画像・ドキュメント（ZIP・PDF）・動画を開いたときに MediaShelf で開けるようにします。そのときはライブラリを読み込まずにビュワーだけで開き、「一覧に戻る」か左上の MediaShelf を押すと、いつもの MediaShelf になります。画像は同じ投稿の画像を並べて開きます。" />

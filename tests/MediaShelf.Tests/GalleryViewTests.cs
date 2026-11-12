@@ -477,25 +477,6 @@ public sealed class GalleryViewTests : IDisposable
     }
 
     [Fact]
-    public void SettingsPage_TogglesPatterns()
-    {
-        var shell = Shell();
-        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "設定");
-        shell.LoadPatterns();
-        Assert.Equal(22, shell.Patterns.Count);
-        Assert.All(shell.Patterns, p => Assert.True(p.IsEnabled));
-
-        shell.Patterns.Single(p => p.Id == "P5").IsEnabled = false;
-
-        // 保存は裏で行うので、反映を待ってから読み直す
-        var deadline = DateTime.UtcNow.AddSeconds(5);
-        while (!_library.GetDisabledPatterns().Contains("P5") && DateTime.UtcNow < deadline)
-            Thread.Sleep(20);
-        shell.LoadPatterns();
-        Assert.False(shell.Patterns.Single(p => p.Id == "P5").IsEnabled);
-    }
-
-    [Fact]
     public void SortBySize_Descending_AndBackToName()
     {
         var shell = Ungrouped();

@@ -251,9 +251,6 @@ public sealed partial class ShellViewModel : ObservableObject
 
     public bool ShowEmpty => IsGalleryPage && IsEmpty;
 
-    /// <summary>設定画面: パターン辞書の各パターンの有効/無効。</summary>
-    public ObservableCollection<PatternToggle> Patterns { get; } = [];
-
     /// <summary>設定画面: アプリのデータ（DB・設定・サムネイル・操作の記録）の場所。</summary>
     public string DataDirectory => _dataDirectory ?? "";
 
@@ -629,6 +626,7 @@ public sealed partial class ShellViewModel : ObservableObject
         OnPropertyChanged(nameof(IsAuthorView));
         OnPropertyChanged(nameof(IsTagView));
         OnPropertyChanged(nameof(IsInboxPage));
+        OnPropertyChanged(nameof(ShowFolderTree));
         OnPropertyChanged(nameof(ShowInboxPreview));
         OnPropertyChanged(nameof(ShowDetailPane));
         OnPropertyChanged(nameof(IsBackupPage));
@@ -641,7 +639,6 @@ public sealed partial class ShellViewModel : ObservableObject
         OnPropertyChanged(nameof(EmptyMessage));
         if (value.IsSettings)
         {
-            _ = LoadPatternsAsync();
             _ = LoadExcludedAsync();
             _ = LoadBackupsAsync();
         }
@@ -658,38 +655,6 @@ public sealed partial class ShellViewModel : ObservableObject
         if (value.IsHome)
             _ = RefreshHomeAsync();
         UpdateTabTitle(); // v0.71.0
-    }
-
-    /// <summary>設定画面を開いたときに、パターンの有効/無効を DB から読む（UI スレッドで DB を読まない）。</summary>
-    // 読み込みの番号。あとから始めた読み込みが先に済んだら、前の（古い）結果では上書きしない
-    private int _patternsLoad;
-
-    private async Task LoadPatternsAsync()
-    {
-        var load = Interlocked.Increment(ref _patternsLoad);
-        var disabled = await Task.Run(_library.GetDisabledPatterns);
-        if (load == Volatile.Read(ref _patternsLoad))
-            FillPatterns(disabled);
-    }
-
-    /// <summary>同期で読む（画面書き出し用）。</summary>
-    public void LoadPatterns()
-    {
-        Interlocked.Increment(ref _patternsLoad);
-        FillPatterns(_library.GetDisabledPatterns());
-    }
-
-    private void FillPatterns(IReadOnlySet<string> disabled)
-    {
-        Patterns.Clear();
-        foreach (var info in NameParser.Builtins)
-            Patterns.Add(new PatternToggle(info.Id, info.Name, info.Example, !disabled.Contains(info.Id), SetPatternEnabled));
-    }
-
-    private void SetPatternEnabled(string id, bool enabled)
-    {
-        _ = Task.Run(() => _library.SetPatternEnabled(id, enabled));
-        StatusText = $"パターン {id} を{(enabled ? "有効" : "無効")}にしました（次の再走査から反映します）";
     }
 
     /// <summary>設定画面の「データのフォルダーを開く」。</summary>

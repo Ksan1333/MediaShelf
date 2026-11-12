@@ -69,6 +69,7 @@ public sealed partial class MoveDestination : ObservableObject
         var group = new MoveDestination(DestinationKind.Group, mediaName, "", "", mediaName, mediaName, command, null);
         foreach (var folder in folders)
             group.Children.Add(folder);
+        group.IsExpanded = true; // 新着の整理の左のツリーでは、メディアのまとまりを開いておく
         return group;
     }
 
@@ -77,6 +78,28 @@ public sealed partial class MoveDestination : ObservableObject
         new(kind, pathText, rootId, relativePath, folderText, pathText, command, null);
 
     public DestinationKind Kind { get; }
+
+    /// <summary>
+    /// 新着の整理の左のツリーで開いているか（2026-11-12）。開くと中のフォルダーを裏で読む。
+    /// 開いたままのフォルダーは、移したあとも閉じずにその場で読み直す（Forget）。
+    /// </summary>
+    [ObservableProperty]
+    public partial bool IsExpanded { get; set; }
+
+    partial void OnIsExpandedChanged(bool value)
+    {
+        if (value)
+            _ = EnsureLoadedAsync();
+    }
+
+    /// <summary>ツリーに出す名前（一番上のフォルダーは「メディア: 」を付けない。まとまりの下に出すので）。</summary>
+    public string TreeHeader => Kind == DestinationKind.Folder && Header.IndexOf(": ", StringComparison.Ordinal) is > 0 and var i ? Header[(i + 2)..] : Header;
+
+    /// <summary>ツリーに出す項目（フォルダー・まとまり・読み込み中）。「ここに入れる」「新しいフォルダー…」はツリーでは右クリックに出す。</summary>
+    public bool IsTreeNode => Kind is DestinationKind.Folder or DestinationKind.Group or DestinationKind.Placeholder;
+
+    /// <summary>このフォルダーの「新しいフォルダーを作って入れる…」（ツリーの右クリック）。</summary>
+    public MoveDestination? NewFolderEntry => Children.FirstOrDefault(c => c.IsNewFolder);
 
     /// <summary>メニュー・ボタンに出す名前。</summary>
     public string Header { get; }
@@ -130,6 +153,11 @@ public sealed partial class MoveDestination : ObservableObject
     {
         if (Kind != DestinationKind.Folder || _loading is null)
             return;
+        if (IsExpanded)
+        {
+            _loading = ReloadInPlaceAsync(); // ツリーで開いている: 閉じずに読み直す
+            return;
+        }
         _loading = null;
         Children.Clear();
         Children.Add(Here());
@@ -147,10 +175,37 @@ public sealed partial class MoveDestination : ObservableObject
         Children.Add(Here());
         Children.Add(NewFolderItem());
         foreach (var name in names)
+            Children.Add(SubFolder(name));
+    }
+
+    /// <summary>中のフォルダー name の項目。</summary>
+    private MoveDestination SubFolder(string name)
+    {
+        var relative = RelativePath.Length == 0 ? name : RelativePath + "\\" + name;
+        return new MoveDestination(DestinationKind.Folder, name, RootId, relative, FolderText + "\\" + name,
+            PathText + " › " + name, Command, _fullPathOf);
+    }
+
+    /// <summary>中のフォルダーを読み直す。残っているフォルダーは同じ項目を使い（開いたまま）、その中も読み直す。</summary>
+    private async Task ReloadInPlaceAsync()
+    {
+        var full = _fullPathOf?.Invoke(RelativePath);
+        var names = full is null ? [] : await Task.Run(() => ListFolders(full));
+        var old = Children.Where(c => c.Kind == DestinationKind.Folder)
+            .DistinctBy(c => c.Header, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(c => c.Header, StringComparer.OrdinalIgnoreCase);
+        Children.Clear();
+        Children.Add(Here());
+        Children.Add(NewFolderItem());
+        foreach (var name in names)
         {
-            var relative = RelativePath.Length == 0 ? name : RelativePath + "\\" + name;
-            Children.Add(new MoveDestination(DestinationKind.Folder, name, RootId, relative, FolderText + "\\" + name,
-                PathText + " › " + name, Command, _fullPathOf));
+            if (old.TryGetValue(name, out var keep))
+            {
+                Children.Add(keep);
+                keep.Forget();
+                continue;
+            }
+            Children.Add(SubFolder(name));
         }
     }
 
@@ -188,7 +243,7 @@ public sealed partial class ShellViewModel
 
     /// <summary>入れる先（メディアに登録したフォルダー。メディアの並び → 対象フォルダーの並び。同じフォルダーは 1 つだけ）。</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasDestinations), nameof(HasNoDestinations))]
+    [NotifyPropertyChangedFor(nameof(HasDestinations), nameof(HasNoDestinations), nameof(ShowFolderTree))]
     public partial IReadOnlyList<MoveDestination> Destinations { get; private set; } = [];
 
     /// <summary>受信箱の帯のメディアのまとまり（「動画 ▾」）。</summary>
@@ -517,4 +572,18 @@ public sealed partial class ShellViewModel
         if (destination.Kind == DestinationKind.Found)
             DestinationQuery = "";
     }
+
+    // （2026-11-12 ユーザー希望「整理の画面に、Android Studio のプロジェクトのような入れる先のフォルダーのツリーを出して、
+    // 複数選んでドラッグで移したい」）: 新着の整理では左に入れる先のツリー（メディア › 対象フォルダー › 中のフォルダー）を出し、
+    // 作品をドラッグしてフォルダーに落とすとそこへ移す。移し方は「入れる先」と同じ（確認なし・上書きしない・別ドライブは照合してから元を消す）。
+
+    /// <summary>新着の整理の左に入れる先のツリーを出すか。</summary>
+    public bool ShowFolderTree => IsInboxPage && HasDestinations;
+
+    /// <summary>ドラッグで移す作品: row が複数選択の一部なら選んだ作品すべて、そうでなければ row だけ。</summary>
+    public IReadOnlyList<WorkRow> DragTargetsOf(WorkRow row) => TargetsOf(row);
+
+    /// <summary>ツリーのフォルダーに落とした作品を移す（新しいフォルダーの項目なら名前を聞く）。</summary>
+    public Task DropOnDestinationAsync(IReadOnlyList<WorkRow> rows, MoveDestination destination) =>
+        destination.CanMoveHere && destination.Kind != DestinationKind.Placeholder ? MoveTargetsAsync(rows, destination) : Task.CompletedTask;
 }

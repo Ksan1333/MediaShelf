@@ -111,7 +111,7 @@ public sealed class SettingsLayoutTests : IDisposable
         Assert.DoesNotContain("TranslateTitles", shell);
         Assert.DoesNotContain("パターン辞書（名前から作者・日付・ID などを読み取る規則）\" Style", shell); // 一括命名の画面へ移した
         Assert.DoesNotContain("CustomNamingRuleRows", shell); // v0.69.0: 一括命名をなくした
-        Assert.Contains("ItemsSource=\"{Binding Patterns}\"", shell);
+        Assert.DoesNotContain("ItemsSource=\"{Binding Patterns}\"", shell); // 2026-11-12: パターン辞書の設定も外した
         Assert.DoesNotContain("x:Name=\"NamingList\"", Xaml("Views", "MediaDialog.xaml")); // v0.69.0: 名前の形もなくした
     }
 

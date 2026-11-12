@@ -391,20 +391,6 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
     }
 }
 
-/// <summary>設定画面のパターン 1 つ（チェックで有効/無効を切り替える）。</summary>
-public sealed partial class PatternToggle(string id, string name, string example, bool isEnabled, Action<string, bool> onChanged)
-    : ObservableObject
-{
-    public string Id { get; } = id;
-    public string Name { get; } = name;
-    public string Example { get; } = example;
-
-    [ObservableProperty]
-    public partial bool IsEnabled { get; set; } = isEnabled;
-
-    partial void OnIsEnabledChanged(bool value) => onChanged(Id, value);
-}
-
 /// <summary>カード表示の 1 行（仮想化のため、行単位で並べる）。</summary>
 public abstract record GalleryRow;
 

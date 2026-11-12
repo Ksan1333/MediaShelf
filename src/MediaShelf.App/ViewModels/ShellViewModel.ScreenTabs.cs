@@ -289,6 +289,19 @@ public sealed partial class ShellViewModel
         SaveSettings();
     }
 
+    /// <summary>
+    /// タブをドラッグで並べ替える（2026-11-12 ユーザー希望「タブをドラッグで並べ替えたい」）。index は移したあとの位置。
+    /// </summary>
+    public void MoveTab(ScreenTab tab, int index)
+    {
+        var from = ScreenTabs.IndexOf(tab);
+        if (from < 0)
+            return;
+        index = Math.Clamp(index, 0, ScreenTabs.Count - 1);
+        if (from != index)
+            ScreenTabs.Move(from, index);
+    }
+
     /// <summary>ほかのタブを閉じる。</summary>
     [RelayCommand]
     private void CloseOtherTabs(ScreenTab? tab)
