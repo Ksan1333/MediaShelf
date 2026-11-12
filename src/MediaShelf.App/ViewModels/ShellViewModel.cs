@@ -1099,8 +1099,9 @@ public sealed partial class ShellViewModel : ObservableObject
         }
         if (IsAuthorsPage)
         {
-            BuildAuthors(); // v1.15.0
-            RaiseAuthorsRebuilt(); // アーティストの画面（段階4）が読み直す
+            // v1.15.0。作り直したときだけ、アーティストの画面（段階4）が読み直す
+            if (BuildAuthors())
+                RaiseAuthorsRebuilt();
             return;
         }
         if (SelectedNav?.Filter is not { } filter)

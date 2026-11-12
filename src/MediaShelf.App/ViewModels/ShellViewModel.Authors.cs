@@ -60,17 +60,29 @@ public sealed partial class ShellViewModel
     private readonly Dictionary<(string RootId, string Path), string> _authorMediaLabels = [];
 
     /// <summary>作者のカードを作り直す（作者の画面を開いたとき・作品を読み直したとき）。</summary>
-    private void BuildAuthors()
+    /// <returns>作り直したら true（作品もメディアの設定も前と同じなら、前のままで false）。</returns>
+    private bool BuildAuthors()
     {
-        // メディアの設定が変わっていれば見出しも変わるので、作者の索引ごと作り直す（作品が同じなら速い。2026-11-12）
+        // 作品もメディアの設定も前と同じなら、前の索引とカードのまま
+        // （2026-11-12 ユーザー指摘「作者別ページを開くと重い」: 開くたびに全作品から作り直していた）
+        if (ReferenceEquals(_authorItemsWorks, _allWorks) && ReferenceEquals(_authorItemsMedia, _media))
+            return false;
+        // メディアの設定が変わっていれば見出しも変わるので、作者の索引ごと作り直す
         _authorMediaLabels.Clear();
         _authorIndex = null;
+        (_authorItemsWorks, _authorItemsMedia) = (_allWorks, _media);
         AuthorItems = AuthorIndex()
             .Select(a => new AuthorItem(a.Key, AuthorFolders.Find(a.Value[0].Work.SourcePath)?.Name ?? a.Key, a.Value.Count,
                 a.Value.Select(w => w.Label).Distinct(StringComparer.Ordinal).Order(NaturalStringComparer.Instance).ToList()) { Cover = RowFor(a.Value[0].Work) })
             .OrderBy(a => a.Name, NaturalStringComparer.Instance)
             .ToList();
+        return true;
     }
+
+    /// <summary>作者のカード（AuthorItems）を作ったときの作品の一覧とメディアの設定（どちらも変わると別の一覧になる）。</summary>
+    private IReadOnlyList<WorkSummary>? _authorItemsWorks;
+
+    private IReadOnlyList<MediaDefinition>? _authorItemsMedia;
 
     /// <summary>
     /// 作者のフォルダーを、作者の画面でどのメディアとして出すか: そのフォルダーを含む、いちばん深い対象フォルダーのメディアの名前

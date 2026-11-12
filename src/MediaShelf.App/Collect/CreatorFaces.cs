@@ -112,9 +112,61 @@ public sealed class CreatorAutoFill(string dataFolder, Store store, DownloadServ
         if (!faces.TryGetValue(c.Id, out var list)) faces[c.Id] = list = [];
         list.RemoveAll(w => !w.TryGetTarget(out _));
         list.Add(new(face));
-        if (!cache.TryGetValue(c.Id, out var image) && Decode(PathFor(c.Id), 96) is { } loaded) cache[c.Id] = image = loaded;
-        face.Avatar = image;
+        if (cache.TryGetValue(c.Id, out var image)) face.Avatar = image;
+        else DecodeLater(c.Id);
         if (!c.LinksChecked || (!c.AvatarChecked && c.Accounts.Count > 0)) Enqueue(c.Id);
+    }
+
+    /// <summary>アイコンのファイルが保存してあるか（読み終わる前でも分かる。「アイコンなし」の絞り込み用）。</summary>
+    public bool HasAvatar(long id) => cache.ContainsKey(id) || File.Exists(PathFor(id));
+
+    // 読む順番（画面のスレッドだけで触る）
+    readonly HashSet<long> decoding = [];
+    readonly List<long> decodeQueue = [];
+    bool decodeRunning;
+
+    /// <summary>
+    /// 保存してあるアイコンを裏で読み、読めたら出す。読むまでは頭文字の丸
+    /// （2026-11-12 ユーザー指摘「作者別ページを開くと重い」: 作者 200 人超のアイコンを、画面を出す前にまとめて読んで 1 秒以上止まっていた）。
+    /// 読むのは裏のスレッド 1 本で順に（1 枚ずつ別のスレッドで同時に読むと、235 枚で 2 分かかった）。
+    /// </summary>
+    void DecodeLater(long id)
+    {
+        if (!decoding.Add(id)) return;
+        decodeQueue.Add(id);
+        if (!decodeRunning) _ = DecodeQueuedAsync(System.Windows.Threading.Dispatcher.CurrentDispatcher);
+    }
+
+    async Task DecodeQueuedAsync(System.Windows.Threading.Dispatcher dispatcher)
+    {
+        decodeRunning = true;
+        try
+        {
+            while (decodeQueue.Count > 0)
+            {
+                var batch = decodeQueue.Select(id => (Id: id, Path: PathFor(id))).ToList();
+                decodeQueue.Clear();
+                await Task.Run(() =>
+                {
+                    foreach (var (id, path) in batch)
+                    {
+                        var image = Decode(path, 96);
+                        dispatcher.BeginInvoke(() => Decoded(id, image));
+                    }
+                });
+            }
+        }
+        finally { decodeRunning = false; }
+    }
+
+    void Decoded(long id, ImageSource? image)
+    {
+        decoding.Remove(id);
+        // 読んでいる間に取り直したアイコン（cache に入っている）のほうを使う
+        if (image is null || cache.ContainsKey(id)) return;
+        cache[id] = image;
+        if (faces.TryGetValue(id, out var list))
+            foreach (var w in list) if (w.TryGetTarget(out var f) && f.Avatar is null) f.Avatar = image;
     }
 
     /// <summary>アイコンを取り直す（いまのアイコンは取れるまでそのまま出す）。</summary>

@@ -154,7 +154,8 @@ public partial class ArtistsPage : UserControl
             ListColumn.Width = new GridLength(w);
         // 作品を読み直したら（走査・保存したものの取り込み）、手元の作品の数を読み直す
         shell.AuthorsRebuilt += (_, _) => { if (IsVisible) Reload(); else dirty = true; };
-        IsVisibleChanged += (_, e) => { if (e.NewValue is true && dirty) Reload(); };
+        // 開くたびに読み直す（サイトの画面で見つけた作品の新着の数など）。手元の作者の索引は ShellViewModel が使い回すので軽い
+        IsVisibleChanged += (_, e) => { if (e.NewValue is false) dirty = true; else if (dirty) Reload(); };
     }
 
     void OnBodySizeChanged(object sender, SizeChangedEventArgs e) =>
@@ -225,7 +226,7 @@ public partial class ArtistsPage : UserControl
             {
                 CreatorReviewFilter.Unchecked => !d.Checked,
                 CreatorReviewFilter.Checked => d.Checked,
-                CreatorReviewFilter.NoAvatar => r.Avatar is null,
+                CreatorReviewFilter.NoAvatar => !avatars.HasAvatar(d.Id), // アイコンは裏で読むので、ファイルがあるかで見る
                 CreatorReviewFilter.FewAccounts => d.Accounts.Count <= 1,
                 CreatorReviewFilter.MaybeSame => same!.ContainsKey(d.Id),
                 _ => true,
