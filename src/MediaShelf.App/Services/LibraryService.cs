@@ -358,7 +358,13 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
     {
         var summary = store.ApplyScan(root.Root.Id, read.Candidates, read.Issues, read.Started, read.Unreadable, read.Present, read.Scope);
         if (AutoTagging)
-            ApplyAutoTags(root.Root.Id);
+        {
+            // 走査したフォルダーの、ファイルがある作品だけに付ける（2026-11-12: 前はダウンロードを 1 つ取り込むたびに、見つからない作品も含めて
+            // 全 27 万件を読み直していて、ダウンロード中ずっと CPU を使っていた）
+            var ids = store.ListPresentWorkIds(root.Root.Id, read.Scope);
+            if (ids.Count > 0)
+                ApplyAutoTags(ListWorks(ids));
+        }
         return summary;
     }
 
@@ -382,7 +388,7 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
 
     /// <summary>ルートの作品に自動のタグを付ける（一度付けた名前は付け直さない）。付けた数を返す。</summary>
     public int ApplyAutoTags(string? rootId = null) =>
-        ApplyAutoTags(ListWorks().Where(w => rootId is null || w.RootId == rootId));
+        ApplyAutoTags(ListWorks(includeMissing: false).Where(w => rootId is null || w.RootId == rootId));
 
     /// <summary>
     /// 渡した作品に自動のタグを付ける（v1.14.1: 起動したときは、読み込み済みの一覧を渡して DB から読み直さない）。
@@ -390,6 +396,7 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
     /// </summary>
     public int ApplyAutoTags(IEnumerable<WorkSummary> works)
     {
+        // 1 つのスレッドで決める（2026-11-12 に CPU のコアで分けて試したが、18 万件で 1.8 秒 → 3.3 秒と遅くなった）
         var tagsByWork = new Dictionary<string, IReadOnlyList<string>>();
         foreach (var work in works)
         {
@@ -433,7 +440,8 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
 
     /// <summary>作品の一覧。フォルダー設定（扱い・既定の年齢区分）を受け継いだ結果を付ける。</summary>
     /// <summary>作品の一覧。ids を渡すとその作品だけを読む。</summary>
-    public IReadOnlyList<WorkSummary> ListWorks(IReadOnlyCollection<string>? ids = null) => WithPolicies(store.ListWorks(ids));
+    public IReadOnlyList<WorkSummary> ListWorks(IReadOnlyCollection<string>? ids = null, bool includeMissing = true) =>
+        WithPolicies(store.ListWorks(ids, includeMissing));
 
     /// <summary>作品に今のフォルダーの設定を付ける（DB から読んだ一覧・起動のキャッシュから戻した一覧）。</summary>
     public IReadOnlyList<WorkSummary> WithPolicies(IEnumerable<WorkSummary> works)
@@ -785,8 +793,14 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
     /// 並びは DB で数えたときと同じ（件数の多い順、同じなら名前の順）。
     /// </summary>
     public IReadOnlyList<TagInfo> GetTagInfos(IReadOnlyDictionary<string, int> countsByKey) =>
-        [.. store.GetTagInfos(withCounts: false)
-            .Select(t => t with { Count = countsByKey.GetValueOrDefault(TagNames.Key(t.Name)) })
+        WithCounts(store.GetTagInfos(withCounts: false), countsByKey);
+
+    /// <summary>タグの一覧（件数なし。名前の順）。件数は WithCounts で手元の作品から付ける。</summary>
+    public IReadOnlyList<TagInfo> GetTagInfosWithoutCounts() => store.GetTagInfos(withCounts: false);
+
+    /// <summary>タグに件数を付けて、件数の多い順（同じなら名前の順）に並べる。</summary>
+    public static IReadOnlyList<TagInfo> WithCounts(IEnumerable<TagInfo> tags, IReadOnlyDictionary<string, int> countsByKey) =>
+        [.. tags.Select(t => t with { Count = countsByKey.GetValueOrDefault(TagNames.Key(t.Name)) })
             .OrderByDescending(t => t.Count).ThenBy(t => t.Name, StringComparer.Ordinal)];
 
     /// <summary>タグの名前を変える。ほかのタグ（とその別名）と同じ名前になるときは、統合を使うよう理由を返す。</summary>
@@ -795,7 +809,7 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
         if (TagNames.Validate(newName) is { } error)
             return error;
         var key = TagNames.Key(newName);
-        if (store.GetTagInfos().FirstOrDefault(t => t.Id != tag.Id
+        if (store.GetTagInfos(withCounts: false).FirstOrDefault(t => t.Id != tag.Id
                 && (TagNames.Key(t.Name) == key || t.Aliases.Any(a => TagNames.Key(a) == key))) is { } other)
             return $"「{other.Name}」と同じ名前になります。まとめるときは「統合」を使ってください";
         store.RenameTag(tag.Id, newName);
@@ -806,7 +820,7 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
     public string? MergeTag(TagInfo source, string targetName)
     {
         var key = TagNames.Key(targetName);
-        var target = store.GetTagInfos().FirstOrDefault(t => TagNames.Key(t.Name) == key);
+        var target = store.GetTagInfos(withCounts: false).FirstOrDefault(t => TagNames.Key(t.Name) == key);
         if (target is null)
             return "統合先には、今あるタグの名前を入力してください";
         if (target.Id == source.Id)

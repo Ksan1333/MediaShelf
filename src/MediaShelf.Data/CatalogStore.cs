@@ -103,6 +103,25 @@ public sealed class CatalogStore(CatalogDatabase database)
     }
 
     /// <summary>
+    /// ルートの中の、ファイルがある作品の ID（scope があれば、そのフォルダー（ルートからの相対パス）のどれかの中だけ）。
+    /// 走査のあとに自動のタグを付ける作品を選ぶ（2026-11-12 ユーザー希望「全体的に動作を軽量化」: 前はダウンロードを取り込むたびに全作品を読んでいた）。
+    /// </summary>
+    public IReadOnlyList<string> ListPresentWorkIds(string rootId, IReadOnlyCollection<string>? scope)
+    {
+        using var connection = database.Open();
+        using var read = Command(connection, null, "SELECT id, source_path FROM works WHERE root_id = $root AND availability <> 'missing';");
+        read.Parameters.AddWithValue("$root", rootId);
+        using var reader = read.ExecuteReader();
+        var ids = new List<string>();
+        while (reader.Read())
+        {
+            if (scope is null || scope.Any(prefix => IsUnder(reader.GetString(1), prefix)))
+                ids.Add(reader.GetString(0));
+        }
+        return ids;
+    }
+
+    /// <summary>
     /// ルートの中で、scope（ルートからの相対パス）のどれの中にもない作品とファイルの記録を消す（2026-11-12。走査の範囲をメディアの対象フォルダーに絞った）。
     /// タグ・お気に入り・続きからも消える。ファイルには触れない。消した作品の数を返す。
     /// </summary>
@@ -1020,15 +1039,13 @@ public sealed class CatalogStore(CatalogDatabase database)
         var applied = new HashSet<(string, string)>();
         if (tagsByWork.Count > 5000)
         {
-            // v1.14.1: 作品が多いときは 1 回で全部読む（作品ごとに 24 万回問い合わせるより速い）
-            using var all = Command(connection, transaction, "SELECT work_id, tag_key FROM auto_tags;");
+            // v1.14.1: 作品が多いときは 1 回で読む（作品ごとに 24 万回問い合わせるより速い）。
+            // 2026-11-12: 表全体（見つからない作品の分を含めて 160 万件）ではなく、渡した作品の分だけを ID の一覧で引く
+            using var all = Command(connection, transaction, "SELECT a.work_id, a.tag_key FROM json_each($ids) j JOIN auto_tags a ON a.work_id = j.value;");
+            all.Parameters.AddWithValue("$ids", System.Text.Json.JsonSerializer.Serialize(tagsByWork.Keys));
             using var rows = all.ExecuteReader();
             while (rows.Read())
-            {
-                var workId = rows.GetString(0);
-                if (tagsByWork.ContainsKey(workId))
-                    applied.Add((workId, rows.GetString(1)));
-            }
+                applied.Add((rows.GetString(0), rows.GetString(1)));
         }
         else
         using (var read = Command(connection, transaction, "SELECT tag_key FROM auto_tags WHERE work_id = $work;"))
@@ -2046,12 +2063,16 @@ public sealed class CatalogStore(CatalogDatabase database)
     // ---- 読み出し ----
 
     /// <summary>作品の一覧（タイトルの自然順）。ids を渡すとその作品だけを読む（変更した作品の読み直し）。</summary>
-    public IReadOnlyList<WorkSummary> ListWorks(IReadOnlyCollection<string>? ids = null)
+    /// <param name="includeMissing">
+    /// false ならファイルが見つからない作品を読まない（一覧に出す分だけ。2026-11-12 ユーザー希望「全体的に動作を軽量化」:
+    /// 見つからない作品は約 9 万件で、自動のタグを 200 万件持っていて、読む時間の大半がそれだった）。
+    /// </param>
+    public IReadOnlyList<WorkSummary> ListWorks(IReadOnlyCollection<string>? ids = null, bool includeMissing = true)
     {
         var idsJson = ids is null ? null : System.Text.Json.JsonSerializer.Serialize(ids);
         // v1.14.1: 名前の事実とタグは別の接続で同時に読む（2026-11-11 ユーザー希望「起動時の読み込みの7秒も縮めてほしい」）
-        var factsTask = Task.Run(() => { using var c = database.Open(); return ReadAllFacts(c, idsJson); });
-        var tagsTask = Task.Run(() => { using var c = database.Open(); return ReadAllTags(c, idsJson); });
+        var factsTask = Task.Run(() => { using var c = database.Open(); return ReadAllFacts(c, idsJson, includeMissing); });
+        var tagsTask = Task.Run(() => { using var c = database.Open(); return ReadAllTags(c, idsJson, includeMissing); });
         List<(string Id, WorkSummary Work)> rawWorks;
         if (idsJson is null)
         {
@@ -2063,12 +2084,12 @@ public sealed class CatalogStore(CatalogDatabase database)
             var parts = maxRowId < 20_000 ? 1 : Math.Clamp(Environment.ProcessorCount / 2, 1, 4);
             var size = maxRowId / parts + 1;
             var chunks = Enumerable.Range(0, parts)
-                .Select(i => Task.Run(() => ReadWorkRows(null, i * size, (i + 1) * size)))
+                .Select(i => Task.Run(() => ReadWorkRows(null, i * size, (i + 1) * size, includeMissing)))
                 .ToArray();
             rawWorks = [.. chunks.SelectMany(t => t.GetAwaiter().GetResult())];
         }
         else
-            rawWorks = ReadWorkRows(idsJson, long.MinValue, long.MaxValue);
+            rawWorks = ReadWorkRows(idsJson, long.MinValue, long.MaxValue, includeMissing);
         var (facts, tags) = (factsTask.GetAwaiter().GetResult(), tagsTask.GetAwaiter().GetResult());
         var works = new List<WorkSummary>(rawWorks.Count);
         foreach (var (id, work) in rawWorks)
@@ -2085,10 +2106,10 @@ public sealed class CatalogStore(CatalogDatabase database)
     }
 
     /// <summary>作品の表の行（rowid が from 以上 to 未満）を読む。名前の事実とタグは呼ぶ側で付ける。</summary>
-    private List<(string Id, WorkSummary Work)> ReadWorkRows(string? idsJson, long from, long to)
+    private List<(string Id, WorkSummary Work)> ReadWorkRows(string? idsJson, long from, long to, bool includeMissing)
     {
         using var connection = database.Open();
-        using var command = Command(connection, null, """
+        using var command = Command(connection, null, $"""
             SELECT w.id, w.root_id, w.source_path, w.unit, w.kind, w.title, w.age_rating, w.needs_review,
                    w.detect_reason, w.availability, w.size_bytes, w.updated_at, w.thumb_path, w.thumb_mode,
                    EXISTS (SELECT 1 FROM field_locks l WHERE l.work_id = w.id AND l.field = 'age_rating'),
@@ -2101,10 +2122,10 @@ public sealed class CatalogStore(CatalogDatabase database)
                    w.main_ext,
                    EXISTS (SELECT 1 FROM ai_tags a JOIN tags t ON t.name_key = a.tag_key JOIN work_tags wt ON wt.tag_id = t.id AND wt.work_id = a.work_id
                            WHERE a.work_id = w.id AND a.added = 1)
-            FROM works w JOIN library_roots r ON r.id = w.root_id
-            WHERE r.enabled = 1 AND ($ids IS NULL OR w.id IN (SELECT value FROM json_each($ids)))
-              AND w.rowid >= $from AND w.rowid < $to;
+            FROM {WorksSource(idsJson)} JOIN library_roots r ON r.id = w.root_id
+            WHERE r.enabled = 1 AND w.rowid >= $from AND w.rowid < $to AND ($missing = 1 OR w.availability <> 'missing');
             """);
+        command.Parameters.AddWithValue("$missing", includeMissing ? 1 : 0);
         command.Parameters.AddWithValue("$ids", (object?)idsJson ?? DBNull.Value);
         command.Parameters.AddWithValue("$from", from);
         command.Parameters.AddWithValue("$to", to);
@@ -2114,7 +2135,7 @@ public sealed class CatalogStore(CatalogDatabase database)
         {
             var id = reader.GetString(0);
             rawWorks.Add((id, new WorkSummary(
-                reader.GetString(0),
+                id,
                 reader.GetString(1),
                 reader.GetString(2),
                 EnumText.Parse<WorkUnit>(reader.GetString(3)),
@@ -2143,22 +2164,44 @@ public sealed class CatalogStore(CatalogDatabase database)
         return rawWorks;
     }
 
+    /// <summary>
+    /// 読む作品（別名 w）。ID の一覧があれば、その ID から作品を引く（2026-11-12: 「$ids IS NULL OR w.id IN (…)」の形では索引が使えず、
+    /// 1 つの作品を読み直すだけでも作品・タグ（230 万件）・名前の事実の表を全部見ていた）。
+    /// </summary>
+    private static string WorksSource(string? idsJson) => idsJson is null
+        ? "works w"
+        : "(SELECT DISTINCT value AS id FROM json_each($ids)) j CROSS JOIN works w ON w.id = j.id";
+
     /// <summary>全作品のタグを作品 ID ごとに読む（名前順）。</summary>
-    private static Dictionary<string, List<string>> ReadAllTags(SqliteConnection connection, string? idsJson)
+    private static Dictionary<string, List<string>> ReadAllTags(SqliteConnection connection, string? idsJson, bool includeMissing)
     {
-        using var command = Command(connection, null, """
-            SELECT wt.work_id, t.name FROM work_tags wt JOIN tags t ON t.id = wt.tag_id
-            WHERE $ids IS NULL OR wt.work_id IN (SELECT value FROM json_each($ids));
-            """);
+        // タグの名前は先に読んで、同じ名前の文字列を作品の間で使い回す（作品ごとに作ると数十万個の同じ文字列になる。2026-11-12）
+        var names = new Dictionary<string, string>(StringComparer.Ordinal);
+        using (var all = Command(connection, null, "SELECT id, name FROM tags;"))
+        using (var rows = all.ExecuteReader())
+        {
+            while (rows.Read())
+                names[rows.GetString(0)] = rows.GetString(1);
+        }
+        // 見つからない作品を除くときは、作品の表から順に引く（CROSS JOIN で順を決める。タグの表 230 万件を順に見て作品を引くより 4 倍速い）
+        using var command = Command(connection, null, idsJson is null && includeMissing
+            ? "SELECT wt.work_id, wt.tag_id FROM work_tags wt;"
+            : $"""
+              SELECT wt.work_id, wt.tag_id FROM {WorksSource(idsJson)} CROSS JOIN work_tags wt ON wt.work_id = w.id
+              WHERE $missing = 1 OR w.availability <> 'missing';
+              """);
+        command.Parameters.AddWithValue("$missing", includeMissing ? 1 : 0);
         command.Parameters.AddWithValue("$ids", (object?)idsJson ?? DBNull.Value);
         using var reader = command.ExecuteReader();
         var tags = new Dictionary<string, List<string>>();
         while (reader.Read())
         {
+            if (!names.TryGetValue(reader.GetString(1), out var name))
+                continue;
             var workId = reader.GetString(0);
             if (!tags.TryGetValue(workId, out var list))
                 tags[workId] = list = [];
-            list.Add(reader.GetString(1));
+            list.Add(name);
         }
         // 名前順（SQL で 47 万件を並べるより、作品ごとの数件を並べるほうが速い。v1.14.1）
         foreach (var list in tags.Values)
@@ -2170,12 +2213,20 @@ public sealed class CatalogStore(CatalogDatabase database)
     }
 
     /// <summary>全作品の値を作品 ID ごとに読む（登録順）。</summary>
-    private static Dictionary<string, List<NameFact>> ReadAllFacts(SqliteConnection connection, string? idsJson)
+    private static Dictionary<string, List<NameFact>> ReadAllFacts(SqliteConnection connection, string? idsJson, bool includeMissing)
     {
-        using var command = Command(connection, null, """
-            SELECT work_id, field, value, pattern FROM work_facts
-            WHERE $ids IS NULL OR work_id IN (SELECT value FROM json_each($ids)) ORDER BY rowid;
-            """);
+        using var command = Command(connection, null, idsJson is null
+            ? """
+              SELECT f.work_id, f.field, f.value, f.pattern FROM work_facts f
+              WHERE $missing = 1 OR NOT EXISTS (SELECT 1 FROM works w WHERE w.id = f.work_id AND w.availability = 'missing')
+              ORDER BY f.rowid;
+              """
+            : $"""
+              SELECT f.work_id, f.field, f.value, f.pattern FROM {WorksSource(idsJson)} CROSS JOIN work_facts f ON f.work_id = w.id
+              WHERE $missing = 1 OR w.availability <> 'missing'
+              ORDER BY f.rowid;
+              """);
+        command.Parameters.AddWithValue("$missing", includeMissing ? 1 : 0);
         command.Parameters.AddWithValue("$ids", (object?)idsJson ?? DBNull.Value);
         using var reader = command.ExecuteReader();
         var facts = new Dictionary<string, List<NameFact>>();

@@ -55,6 +55,12 @@ public sealed class RealLibraryTimingTests(ITestOutputHelper output)
         Measure("  タイトルの自然順の並べ替えだけ", () => shuffled.Sort((a, b) => MediaShelf.Core.Model.NaturalStringComparer.Instance.Compare(a.Title, b.Title)));
         var policies = library.GetFolderPolicies();
         Measure("  フォルダーの扱いを付ける", () => raw.Select(w => w with { Policy = policies.Resolve(w.RootId, w.SourcePath) }).ToList());
+        var shown = Measure("  store.ListWorks（見つからない作品を除く）", () => store.ListWorks(includeMissing: false));
+        output.WriteLine($"    {shown.Count:N0} 件");
+        Measure("  タグの索引を作る", () => WorkTagIndex.Build(shown));
+        var someIds = shown.Take(3).Select(w => w.Id).ToList();
+        Measure("  3 作品だけ読み直す（お気に入り・タグを変えたあと）", () => store.ListWorks(someIds));
+        Measure("  自動のタグを決める", () => shown.Count(w => MediaShelf.App.Services.AutoTags.For(w).Count > 0));
         var works = Measure("ListWorks", () => library.ListWorks());
         output.WriteLine($"  作品 {works.Count:N0} 件・メモリ {GC.GetTotalMemory(true) / 1048576:N0} MB");
         Measure("GetFolderPolicies", library.GetFolderPolicies);

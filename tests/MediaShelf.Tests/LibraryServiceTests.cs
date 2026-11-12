@@ -124,6 +124,12 @@ public sealed class LibraryServiceTests : IDisposable
         _library.ScanRoot(_library.GetRoots().Single());
         shell.Reload();
         Assert.Contains(_library.ListWorks(), w => w.Id == video.Id && w.Availability == Availability.Missing); // DB には残す
+        // 一覧に出す分だけを読むとき（2026-11-12 軽量化）: 見つからない作品は読まず、ほかの作品のタグ・名前の事実は全部を読んだときと同じ
+        var shown = _library.ListWorks(includeMissing: false);
+        Assert.DoesNotContain(shown, w => w.Id == video.Id);
+        static string Key(WorkSummary w) => $"{w.Id}|{w.Title}|{string.Join(",", w.Tags)}|{string.Join(",", w.Facts.Select(f => f.Field + "=" + f.Value))}";
+        Assert.Equal(_library.ListWorks().Where(w => w.Availability != Availability.Missing).Select(Key), shown.Select(Key));
+        Assert.Contains(shown, w => w.Tags.Count > 0);
         Assert.DoesNotContain(shell.Works, w => w.Work.Id == video.Id);
         Assert.Equal(before - 1, shell.Works.Count);
 

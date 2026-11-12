@@ -387,6 +387,10 @@ public sealed partial class ShellViewModel
 
     private WorkTagIndex? _tagIndex;
 
+    /// <summary>タグに、今の一覧の作品から数えた件数を付ける（一覧に出ない・見つからない作品は数えない）。</summary>
+    private IReadOnlyList<TagInfo> CountTags(IEnumerable<TagInfo> tags) =>
+        LibraryService.WithCounts(tags, CurrentTagIndex.Counts.ToDictionary(c => TagNames.Key(c.Name), c => c.Count, StringComparer.Ordinal));
+
     private List<TagItem> MakeTagItems(IEnumerable<TagInfo> tags)
     {
         var covers = CurrentTagIndex.Covers;

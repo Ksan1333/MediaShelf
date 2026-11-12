@@ -113,4 +113,18 @@ public sealed class AutoTagTests : IDisposable
         library.ScanRoot(library.GetRoots().Single());
         Assert.Contains("ASMR", Work(library, "架空の新作.mp4").Tags);
     }
+
+    [Fact]
+    public void FolderScan_TagsTheNewWorksInThatFolder_WithoutTouchingOtherFolders()
+    {
+        // 2026-11-12 軽量化: フォルダーだけの走査（ダウンロードの取り込みなど）では、そのフォルダーの作品だけに付ける
+        var library = DemoLibrary(autoTagging: false);
+        library.AutoTagging = true;
+        var root = library.GetRoots().Single();
+        File.WriteAllText(Path.Combine(root.CurrentPath!, "10_video", "【ASMR】架空の取り込み.mp4"), "x");
+        library.ScanFolders(root, ["10_video"]);
+
+        Assert.Contains("ASMR", Work(library, "架空の取り込み.mp4").Tags);
+        Assert.Empty(Work(library, "架空のまんが 第1巻.zip").Tags); // 走査していないフォルダーの作品はそのまま
+    }
 }

@@ -980,14 +980,15 @@ public sealed partial class ShellViewModel : ObservableObject
     /// </summary>
     private async Task RefreshWorksAsync(IReadOnlyCollection<string> ids)
     {
-        var (updated, tags) = await Task.Run(() => (_library.ListWorks(ids), _library.GetTagInfos()));
+        // タグの件数は DB で数えず（230 万件を数えると 1 秒）、差し替えた一覧から数える（2026-11-12）
+        var (updated, tags) = await Task.Run(() => (_library.ListWorks(ids), _library.GetTagInfosWithoutCounts()));
         Interlocked.Increment(ref _worksVersion);
         var byId = updated.ToDictionary(w => w.Id);
         _allWorks = _allWorks.Select(w => byId.TryGetValue(w.Id, out var u) ? u : w).ToList();
         RaisePageTabs(); // v0.66.0: タブの件数
         foreach (var id in ids)
             _rowCache.Remove(id);
-        TagItems = MakeTagItems(tags);
+        TagItems = MakeTagItems(CountTags(tags));
         RefreshTagFilters();
         RefreshExtensionFilters();
         ApplyFilter();
@@ -997,14 +998,14 @@ public sealed partial class ShellViewModel : ObservableObject
     /// <summary>ごみ箱へ移した作品を一覧から除く（全体を読み直さない）。</summary>
     private async Task RemoveWorksAsync(IReadOnlySet<string> ids)
     {
-        var tags = await Task.Run(_library.GetTagInfos);
+        var tags = await Task.Run(_library.GetTagInfosWithoutCounts);
         var next = FirstIndexOf(ids);
         Interlocked.Increment(ref _worksVersion);
         _allWorks = _allWorks.Where(w => !ids.Contains(w.Id)).ToList();
         RaisePageTabs(); // v0.66.0: タブの件数
         foreach (var id in ids)
             _rowCache.Remove(id);
-        TagItems = MakeTagItems(tags);
+        TagItems = MakeTagItems(CountTags(tags));
         RefreshTagFilters();
         RefreshExtensionFilters();
         ApplyFilter();
@@ -1015,14 +1016,16 @@ public sealed partial class ShellViewModel : ObservableObject
     private (IReadOnlyList<RootStatus>, IReadOnlyList<WorkSummary>, FolderPolicyResolver, IReadOnlyList<TagInfo>,
         IReadOnlyList<FolderFormat>) LoadSnapshot()
     {
-        // v1.14.1: タグの数え上げ（24 万件で 1 秒）は作品の一覧と同時に読む
-        var tags = Task.Run(_library.GetTagInfos);
         // 2026-11-12 ユーザー指摘「音声のメディア別が崩れすぎてる」: ファイルが消えた作品（見つからない）は一覧に出さない。
         // フォルダーの名前を変えたあとの古いパスの作品が、自動のタグが付いているので消されずに残り、新しい作品の横に並んでいた（全体で約 9 万件）。
         // DB には残す（ファイルが戻れば同じ作品としてタグ・お気に入りごと戻る）。
-        var works = _library.ListWorks().Where(w => w.Availability != Availability.Missing).ToList();
-        Volatile.Write(ref _tagIndex, WorkTagIndex.Build(works)); // 画面のスレッドで数えずに済むように
-        return (_library.GetRoots(), works, _library.GetFolderPolicies(), tags.GetAwaiter().GetResult(), _library.GetFolderFormats());
+        // 2026-11-12 ユーザー希望「全体的に動作を軽量化」: 見つからない作品は DB から読まない（そのタグが 230 万件のうち 200 万件あった）
+        var works = _library.ListWorks(includeMissing: false);
+        var index = WorkTagIndex.Build(works); // 画面のスレッドで数えずに済むように
+        Volatile.Write(ref _tagIndex, index);
+        // タグの件数は DB で数えず、出す作品から数える（起動のキャッシュから出すときと同じ。見つからない作品の分を数えない）
+        var counts = index.Counts.ToDictionary(c => TagNames.Key(c.Name), c => c.Count, StringComparer.Ordinal);
+        return (_library.GetRoots(), works, _library.GetFolderPolicies(), _library.GetTagInfos(counts), _library.GetFolderFormats());
     }
 
     private void Apply((IReadOnlyList<RootStatus> Roots, IReadOnlyList<WorkSummary> Works, FolderPolicyResolver Policies, IReadOnlyList<TagInfo> Tags,
