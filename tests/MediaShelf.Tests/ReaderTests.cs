@@ -695,6 +695,57 @@ public sealed class ReaderTests : IDisposable
 
     private static WorkRow Row(ShellViewModel shell, string title) => shell.Works.First(w => w.Title.Contains(title, StringComparison.Ordinal));
 
+    // ---- タブごとのビューア（2026-11-12 ユーザー希望「ビュワーもタブで管理できるようにしたい」） ----
+
+    [Fact]
+    public async Task Viewer_StaysInItsTab_AndComesBackWhenTheTabIsSelected()
+    {
+        var (library, shell, _) = DemoShell();
+        var row = Row(shell, "架空のまんが 第1巻");
+        await shell.OpenCommand.ExecuteAsync(row);
+        var viewer = Assert.IsType<ViewerViewModel>(shell.Viewer);
+        viewer.Next();
+        var bookTab = shell.ActiveTab;
+        Assert.Equal(row.Title, bookTab.Title); // タブの名前は見ている作品
+
+        shell.NewTabCommand.Execute(null);
+        Assert.Null(shell.Viewer); // ほかのタブでは一覧
+        Assert.True(shell.SelectedNav.IsHome);
+        Assert.Equal(row.Title, bookTab.Title);
+
+        shell.ActiveTab = bookTab;
+        Assert.Same(viewer, shell.Viewer); // 閉じずに、同じページのまま戻る
+        Assert.Equal(1, viewer.CurrentPage);
+        Assert.Same(row, shell.ViewerCurrent);
+
+        // ビューアのあるタブを閉じると、ビューアも閉じて続きからを残す
+        shell.CloseTabCommand.Execute(bookTab);
+        Assert.Null(shell.Viewer);
+        Assert.Single(shell.ScreenTabs);
+        await shell.WhenProgressSaved();
+        Assert.Equal(1, library.GetProgress(row.Work)!.Page);
+    }
+
+    [Fact]
+    public async Task OpenInNewTab_OpensTheViewerInANewTab_KeepingTheList()
+    {
+        var (_, shell, _) = DemoShell();
+        var listTab = shell.ActiveTab;
+        var row = Row(shell, "架空のまんが 第2巻");
+        Assert.True(row.OpensInViewer);
+
+        shell.OpenItemInNewTabCommand.Execute(row);
+        for (var i = 0; i < 100 && shell.Viewer is null; i++)
+            await Task.Delay(50); // 開くのは裏で読み込んでから
+
+        Assert.Equal(2, shell.ScreenTabs.Count);
+        Assert.NotSame(listTab, shell.ActiveTab);
+        Assert.Equal(row.Title, shell.ActiveTab.Title);
+        shell.ActiveTab = listTab;
+        Assert.Null(shell.Viewer);
+        Assert.Contains(shell.Works, w => w.Work.Id == row.Work.Id);
+    }
+
     // ---- 情報の欄（v0.67.0） ----
 
     /// <summary>

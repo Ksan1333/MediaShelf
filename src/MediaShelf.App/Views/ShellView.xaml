@@ -28,6 +28,13 @@
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8E5;" />
                     </MenuItem.Icon>
                 </MenuItem>
+                <MenuItem Header="新しいタブで開く" CommandParameter="{Binding}"
+                          Visibility="{Binding OpensInViewer, Converter={StaticResource BoolToVisibility}}"
+                          Command="{Binding PlacementTarget.Tag.OpenItemInNewTabCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8A7;" />
+                    </MenuItem.Icon>
+                </MenuItem>
                 <MenuItem Header="起動の設定…" CommandParameter="{Binding}"
                           Visibility="{Binding IsGameFolder, Converter={StaticResource BoolToVisibility}}"
                           Command="{Binding PlacementTarget.Tag.EditGameSettingsCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">

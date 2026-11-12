@@ -261,6 +261,9 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
     /// <summary>右クリックの「中身を表示」を出す（音声の作品）。</summary>
     public bool HasContents => ShellViewModel.HasContents(Work);
 
+    /// <summary>アプリ内のビューアで開く作品（右クリックの「新しいタブで開く」を出す。2026-11-12）。</summary>
+    public bool OpensInViewer => ShellViewModel.CanOpenInApp(Work);
+
     public bool IsBrowserWork =>Work.Unit == WorkUnit.Folder && Work.Reason == WorkDetector.BrowserWorkReason;
 
     /// <summary>作品のある場所（ルート名＋親フォルダー。グループの見出し）。日本語フォントでは \ が ¥ に見えるので › でつなぐ。</summary>

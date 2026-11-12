@@ -22,6 +22,11 @@ public sealed partial class ScreenTab : ObservableObject
     public string? OpenGroup { get; set; }
     public string Search { get; set; } = "";
 
+    /// <summary>
+    /// このタブで開いていたビューア（ほかのタブに移った間だけ。戻ると出し直す）。2026-11-12 ユーザー希望「ビュワーもタブで管理できるようにしたい」。
+    /// </summary>
+    public ParkedViewer? Viewer { get; set; }
+
     [ObservableProperty]
     public partial string Title { get; set; } = "";
 
@@ -43,6 +48,9 @@ public sealed partial class ScreenTab : ObservableObject
     [ObservableProperty]
     public partial bool CanClose { get; set; }
 }
+
+/// <summary>ほかのタブに移った間しまっておくビューア（閉じずにページ・読み込んだ画像をそのまま持つ）。</summary>
+public sealed record ParkedViewer(ViewerViewModel Viewer, WorkRow? Work, IReadOnlyList<WorkRow> Images, IReadOnlyList<WorkRow>? List, string ListLabel);
 
 public sealed partial class ShellViewModel
 {
@@ -83,10 +91,12 @@ public sealed partial class ShellViewModel
         if (ReferenceEquals(tab, _activeTab) || !ScreenTabs.Contains(tab))
             return;
         CaptureActiveTab();
+        ParkViewer(_activeTab);
         _activeTab.IsActive = false;
         _activeTab = tab;
         tab.IsActive = true;
         ApplyTabState(tab);
+        RestoreViewer(tab);
         OnPropertyChanged(nameof(ActiveTab));
         SaveSettings();
     }
@@ -147,6 +157,15 @@ public sealed partial class ShellViewModel
             return;
         var host = HostOf(SelectedNav);
         string title, path;
+        if (Viewer is not null && ViewedRow() is { } viewed)
+        {
+            // 2026-11-12: ビューアを開いているタブは、見ている作品の名前
+            _activeTab.Title = viewed.Title;
+            _activeTab.Glyph = _viewerWork is not null ? "\uE736" : "\uE8B9"; // 本は読む・画像は写真
+            _activeTab.TileKey = host;
+            _activeTab.Path = $"{host.Label} › {viewed.Title}";
+            return;
+        }
         if (IsFolderMode && _location.RootId is not null)
         {
             var crumbs = Breadcrumbs ?? [];
@@ -229,6 +248,8 @@ public sealed partial class ShellViewModel
         };
         if (tab is not null)
             AddTab(tab);
+        else if (item is WorkRow { OpensInViewer: true } row)
+            _ = OpenWorkInNewTabAsync(row);
     }
 
     /// <summary>タブを複製する（同じ場所のタブを右に足す）。</summary>
@@ -257,6 +278,7 @@ public sealed partial class ShellViewModel
             var next = ScreenTabs[index + 1 < ScreenTabs.Count ? index + 1 : index - 1];
             ActivateTab(next);
         }
+        DisposeParkedViewer(tab);
         ScreenTabs.Remove(tab);
         RefreshTabClose();
         SaveSettings();
@@ -269,9 +291,81 @@ public sealed partial class ShellViewModel
         tab ??= _activeTab;
         ActivateTab(tab);
         foreach (var other in ScreenTabs.Where(t => !ReferenceEquals(t, tab)).ToList())
+        {
+            DisposeParkedViewer(other);
             ScreenTabs.Remove(other);
+        }
         RefreshTabClose();
         SaveSettings();
+    }
+
+    // ---- タブごとのビューア（2026-11-12 ユーザー希望「ビュワーもタブで管理できるようにしたい」） ----
+
+    /// <summary>今のビューアをタブにしまう（閉じない。続きからは今のページで保存しておく）。</summary>
+    private void ParkViewer(ScreenTab tab)
+    {
+        ++_viewerOpen; // 読み込み中の作品は、ほかのタブに移ったら開かない
+        _viewerLoadingId = null;
+        if (Viewer is not { } viewer)
+            return;
+        if (_viewerWork is { } book)
+            SaveProgress(book.Work, viewer.CurrentPage);
+        tab.Viewer = new ParkedViewer(viewer, _viewerWork, _viewerImages, _viewerList, _viewerListLabel);
+        _viewerWork = null;
+        _viewerImages = [];
+        _viewerList = null;
+        // しまうタブの名前は、見ている作品のまま残す
+        _switchingTab = true;
+        _syncingSelection = true;
+        try
+        {
+            Viewer = null;
+            ViewerCurrent = null;
+        }
+        finally
+        {
+            _syncingSelection = false;
+            _switchingTab = false;
+        }
+    }
+
+    /// <summary>タブにしまったビューアを出し直す。</summary>
+    private void RestoreViewer(ScreenTab tab)
+    {
+        if (tab.Viewer is not { } parked)
+            return;
+        tab.Viewer = null;
+        BeginViewedSwap();
+        (_viewerWork, _viewerImages, _viewerList, _viewerListLabel) = (parked.Work, parked.Images, parked.List, parked.ListLabel);
+        Viewer = parked.Viewer;
+        if (ViewedRow() is { } row)
+            SetViewerCurrent(row);
+        EndViewedSwap();
+        UpdateTabTitle();
+    }
+
+    /// <summary>閉じるタブにしまってあったビューアを閉じる。</summary>
+    private void DisposeParkedViewer(ScreenTab tab)
+    {
+        if (tab.Viewer is not { } parked)
+            return;
+        tab.Viewer = null;
+        if (parked.Work is { } book)
+            SaveProgress(book.Work, parked.Viewer.CurrentPage);
+        parked.Viewer.Dispose();
+    }
+
+    /// <summary>作品を新しいタブのビューアで開く（右クリック・中クリック）。今のタブと同じ場所のタブを足してから開く。</summary>
+    private async Task OpenWorkInNewTabAsync(WorkRow row)
+    {
+        CaptureActiveTab();
+        var from = _activeTab;
+        AddTab(new ScreenTab
+        {
+            NavLabel = from.NavLabel, Location = from.Location, Back = [.. from.Back], Forward = [.. from.Forward],
+            OpenMedia = from.OpenMedia, OpenGroup = from.OpenGroup, Search = from.Search,
+        });
+        await OpenViewerAsync(row);
     }
 
     /// <summary>次のタブ（Ctrl+Tab）・前のタブ（Ctrl+Shift+Tab）。端から端へ回る。</summary>

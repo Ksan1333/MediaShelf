@@ -205,6 +205,21 @@ public partial class ShellView : UserControl
             e.Handled = true; // 動画だけのときは一覧を操作しない
             return;
         }
+        // v0.71.0: 画面のタブ。Ctrl+T 新しいタブ・Ctrl+W 閉じる・Ctrl+Tab 次・Ctrl+Shift+Tab 前（文字を入力中でも、2026-11-12 からビューアを出しているときも効かせる）
+        ICommand? tabCommand = (Keyboard.Modifiers, key) switch
+        {
+            (ModifierKeys.Control, Key.T) => shell.NewTabCommand,
+            (ModifierKeys.Control, Key.W) => shell.CloseTabCommand,
+            (ModifierKeys.Control, Key.Tab) => shell.NextTabCommand,
+            (ModifierKeys.Control | ModifierKeys.Shift, Key.Tab) => shell.PreviousTabCommand,
+            _ => null,
+        };
+        if (tabCommand is not null)
+        {
+            e.Handled = true;
+            tabCommand.Execute(null);
+            return;
+        }
         if (shell.Viewer is { } viewer)
         {
             OnViewerKey(shell, viewer, key);
@@ -219,21 +234,6 @@ public partial class ShellView : UserControl
                 shell.CloseContentsCommand.Execute(null);
                 e.Handled = true;
             }
-            return;
-        }
-        // v0.71.0: 画面のタブ。Ctrl+T 新しいタブ・Ctrl+W 閉じる・Ctrl+Tab 次・Ctrl+Shift+Tab 前（文字を入力中でも効かせる）
-        ICommand? tabCommand = (Keyboard.Modifiers, key) switch
-        {
-            (ModifierKeys.Control, Key.T) => shell.NewTabCommand,
-            (ModifierKeys.Control, Key.W) => shell.CloseTabCommand,
-            (ModifierKeys.Control, Key.Tab) => shell.NextTabCommand,
-            (ModifierKeys.Control | ModifierKeys.Shift, Key.Tab) => shell.PreviousTabCommand,
-            _ => null,
-        };
-        if (tabCommand is not null)
-        {
-            e.Handled = true;
-            tabCommand.Execute(null);
             return;
         }
         var typing = Keyboard.FocusedElement is TextBoxBase;
@@ -491,6 +491,7 @@ public partial class ShellView : UserControl
                     shell.OpenNavInNewTabCommand.Execute(nav);
                     return true;
                 case FolderItem or GroupCard:
+                case WorkRow { OpensInViewer: true }: // 2026-11-12: ビューアで開く作品は新しいタブのビューアで開く
                     shell.OpenItemInNewTabCommand.Execute(context);
                     return true;
                 case ShellViewModel:
@@ -544,8 +545,18 @@ public partial class ShellView : UserControl
     /// 画面のタブの帯の幅が変わったら、タブの並びの幅を「帯 − 左右の余白 − ＋ボタン」までにする（v0.72.0）。
     /// その幅に入らないとき、TabStripPanel が全部のタブを同じ幅に縮める。
     /// </summary>
-    private void OnTabStripSizeChanged(object sender, SizeChangedEventArgs e) =>
+    private void OnTabStripSizeChanged(object sender, SizeChangedEventArgs e)
+    {
         ScreenTabBox.MaxWidth = Math.Max(0, e.NewSize.Width - ScreenTabStrip.Padding.Left - ScreenTabStrip.Padding.Right - 48);
+        PlaceViewerBelowTabs();
+    }
+
+    /// <summary>全画面にしている（ビューアはタブの帯も覆う）。</summary>
+    private bool _viewerFullScreen;
+
+    /// <summary>ビューアをタブの帯の下に置く（2026-11-12 ユーザー希望「ビュワーもタブで管理できるようにしたい」。全画面ではすべてを覆う）。</summary>
+    private void PlaceViewerBelowTabs() =>
+        Viewer.Margin = new Thickness(0, _viewerFullScreen ? 0 : ScreenTabStrip.ActualHeight, 0, 0);
 
     /// <summary>左の一覧の項目の右クリック（v0.71.0）: 項目を選ばない（今のタブを動かさない）。メニューはそのまま開く。</summary>
     private void OnNavRightButtonDown(object sender, MouseButtonEventArgs e) => e.Handled = true;
@@ -657,6 +668,8 @@ public partial class ShellView : UserControl
     private void SetViewerArea(bool fullScreen)
     {
         VideoPlayer.IsImmersive = fullScreen;
+        _viewerFullScreen = fullScreen;
+        PlaceViewerBelowTabs();
         Grid.SetColumn(Viewer, fullScreen ? 0 : 1);
         Grid.SetColumnSpan(Viewer, fullScreen ? 2 : 1);
         Grid.SetColumn(VideoPlayer, fullScreen ? 0 : 1);

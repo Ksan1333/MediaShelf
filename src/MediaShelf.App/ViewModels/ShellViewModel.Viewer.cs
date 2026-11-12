@@ -111,11 +111,13 @@ public sealed partial class ShellViewModel
     {
         OnPropertyChanged(nameof(IsNavVisible));
         UpdateViewerItems();
+        UpdateTabTitle(); // 2026-11-12: タブの名前は見ている作品
     }
 
     partial void OnViewerCurrentChanged(WorkRow? value)
     {
         NotifyActionWork();
+        UpdateTabTitle();
         if (_syncingSelection || value is null)
             return;
         // サイドバーのメディアの一覧で選んだ: 動画は動画だけで再生し、マンガ・画像はビューアだけで開く
