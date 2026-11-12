@@ -69,9 +69,14 @@ public static class AppComposition
         return true;
     }
 
-    public static LibraryService CreateLibrary(string dataDirectory)
+    /// <summary>DB を移す前の複製の置き場: KsanHub のバックアップの保存先の mediashelf\app-backups（ドライブがなければ null＝DB の横）。</summary>
+    public static string? MigrationBackupDirectory =>
+        MediaShelf.Collecting.KsanHome.AppBackups(
+            MediaShelf.Collecting.KsanHome.Of(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)), "mediashelf");
+
+    public static LibraryService CreateLibrary(string dataDirectory, string? migrationBackupDirectory = null)
     {
-        var database = new CatalogDatabase(Path.Combine(dataDirectory, "library.db"));
+        var database = new CatalogDatabase(Path.Combine(dataDirectory, "library.db")) { BackupDirectory = migrationBackupDirectory };
         database.Migrate();
         return new LibraryService(new CatalogStore(database), new WindowsVolumeCatalog(), new DirectoryWalker(new ZipInspector()),
             new WindowsRecycleBin(), new OperationJournal(Path.Combine(dataDirectory, "journal", "operations.jsonl")));

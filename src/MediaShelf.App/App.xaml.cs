@@ -39,7 +39,7 @@ public partial class App : Application
 
         var (dataDirectory, moved) = AppComposition.ResolveDataDirectory(AppComposition.PreviousDataDirectory, AppComposition.DefaultDataDirectory);
         var copied = AppComposition.CopyLegacyData(AppComposition.LegacyDataDirectory, dataDirectory);
-        var library = AppComposition.CreateLibrary(dataDirectory);
+        var library = AppComposition.CreateLibrary(dataDirectory, AppComposition.MigrationBackupDirectory);
         var shell = AppComposition.CreateShell(dataDirectory, library, AppComposition.CreateThumbnails(dataDirectory));
         if (copied)
             shell.StatusText = "以前の場所のライブラリを引き継ぎました（サムネイルは作り直します）";

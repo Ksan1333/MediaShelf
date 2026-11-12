@@ -17,6 +17,41 @@ public static class KsanHome
         return Path.Combine(home, ".ksanhub");
     }
 
+    /// <summary>
+    /// KsanHub のバックアップの保存先（&lt;ksanHome&gt;\KsanHub\settings.json の backupDir、なければ &lt;ksanHome&gt;\KsanHub\backups）。
+    /// </summary>
+    public static string BackupRoot(string ksanHome)
+    {
+        var hub = Path.Combine(ksanHome, "KsanHub");
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(hub, "settings.json")).TrimStart('﻿'));
+            if (doc.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object
+                && doc.RootElement.TryGetProperty("backupDir", out var dir)
+                && dir.ValueKind == System.Text.Json.JsonValueKind.String
+                && dir.GetString() is { } d && d.Trim().Length > 0)
+                return d.Trim();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { }
+        return Path.Combine(hub, "backups");
+    }
+
+    /// <summary>
+    /// アプリが自分で作るバックアップの置き場: KsanHub のバックアップの保存先の &lt;id&gt;\app-backups
+    /// （KsanHub で保存先を変えると一緒に移る）。保存先のドライブが見つからない（外付けを外しているなど）ときは null。
+    /// </summary>
+    public static string? AppBackups(string ksanHome, string id)
+    {
+        var root = BackupRoot(ksanHome);
+        try
+        {
+            var drive = Path.GetPathRoot(Path.GetFullPath(root));
+            if (string.IsNullOrEmpty(drive) || !Directory.Exists(drive)) return null;
+        }
+        catch (Exception e) when (e is ArgumentException or NotSupportedException or IOException) { return null; }
+        return Path.Combine(root, id, "app-backups");
+    }
+
     /// <summary>ユーザーの環境変数（なければこのプロセスのもの）。</summary>
     static string? Configured()
     {

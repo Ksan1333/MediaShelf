@@ -13,6 +13,23 @@ public class DataFolderTests : IDisposable
     }
 
     [Fact]
+    public void AppBackupsFollowsTheKsanHubBackupFolder()
+    {
+        var home = Path.Combine(root, ".ksanhub");
+        var hub = Path.Combine(home, "KsanHub");
+        Directory.CreateDirectory(hub);
+        Assert.Equal(Path.Combine(hub, "backups", "mediashelf", "app-backups"), KsanHome.AppBackups(home, "mediashelf"));
+        var custom = Path.Combine(root, "KsanBackup");
+        File.WriteAllText(Path.Combine(hub, "settings.json"), "\uFEFF" + System.Text.Json.JsonSerializer.Serialize(new { backupDir = custom }));
+        Assert.Equal(Path.Combine(custom, "mediashelf", "app-backups"), KsanHome.AppBackups(home, "mediashelf"));
+        if (!Directory.Exists(@"Q:\"))
+        {
+            File.WriteAllText(Path.Combine(hub, "settings.json"), System.Text.Json.JsonSerializer.Serialize(new { backupDir = @"Q:\KsanBackup" }));
+            Assert.Null(KsanHome.AppBackups(home, "mediashelf"));
+        }
+    }
+
+    [Fact]
     public void KsanHomeIgnoresTheEnvironmentForATemporaryHome()
     {
         var home = Path.Combine(root, "home");

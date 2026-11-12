@@ -62,9 +62,18 @@ public sealed class CatalogDatabase
         return true;
     }
 
+    /// <summary>
+    /// 移す前の複製（library.db.v{版}.{日時}.bak）の置き場。null ならデータベースと同じフォルダー。
+    /// アプリでは KsanHub のバックアップの保存先の mediashelf\app-backups にする（データの場所に 600MB 級の複製をためない）。
+    /// </summary>
+    public string? BackupDirectory { get; init; }
+
+    private string MigrationBackupDirectory => BackupDirectory ?? Path.GetDirectoryName(DatabasePath)!;
+
     public void Migrate()
     {
         Directory.CreateDirectory(Path.GetDirectoryName(DatabasePath)!);
+        MoveOldMigrationBackups();
         var existed = File.Exists(DatabasePath);
 
         int current;
@@ -96,17 +105,39 @@ public sealed class CatalogDatabase
         }
 
         if (backedUp)
-            PruneMigrationBackups(DatabasePath, KeepMigrationBackups);
+            PruneMigrationBackups(MigrationBackupDirectory, Path.GetFileName(DatabasePath), KeepMigrationBackups);
+    }
+
+    /// <summary>置き場を変えたとき、データベースの横にある前の複製を新しい置き場へ移す（移せないものはそのまま）。</summary>
+    private void MoveOldMigrationBackups()
+    {
+        if (BackupDirectory is null) return;
+        var dir = Path.GetDirectoryName(DatabasePath)!;
+        if (string.Equals(Path.GetFullPath(BackupDirectory).TrimEnd('\\'), dir.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) return;
+        var prefix = Path.GetFileName(DatabasePath) + ".v";
+        string[] olds;
+        try { olds = Directory.GetFiles(dir, prefix + "*.bak"); }
+        catch (IOException) { return; }
+        foreach (var path in olds.Where(p => MigrationBackupKey(Path.GetFileName(p), prefix) is not null))
+        {
+            try
+            {
+                Directory.CreateDirectory(BackupDirectory);
+                var to = Path.Combine(BackupDirectory, Path.GetFileName(path));
+                if (!File.Exists(to)) File.Move(path, to);
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
     }
 
     /// <summary>移す前の複製（library.db.v{版}.{日時}.bak）を残す数。移すたびに丸ごと複製するので、古いものは消す（2026-11-10。25 個・4.9GB たまっていた）。</summary>
     public const int KeepMigrationBackups = 2;
 
     /// <summary>移す前の複製のうち、新しいもの <paramref name="keep"/> 個だけを残して消す。消せないものはそのまま。</summary>
-    internal static void PruneMigrationBackups(string databasePath, int keep)
+    internal static void PruneMigrationBackups(string dir, string databaseFileName, int keep)
     {
-        var dir = Path.GetDirectoryName(Path.GetFullPath(databasePath))!;
-        var prefix = Path.GetFileName(databasePath) + ".v";
+        var prefix = databaseFileName + ".v";
         var backups = Directory.GetFiles(dir, prefix + "*.bak")
             .Select(path => (path, key: MigrationBackupKey(Path.GetFileName(path), prefix)))
             .Where(b => b.key is not null)
@@ -132,7 +163,8 @@ public sealed class CatalogDatabase
     private void BackupBeforeMigration(int version)
     {
         var stamp = DateTime.UtcNow.ToString("yyyyMMddHHmmss");
-        var backup = $"{DatabasePath}.v{version}.{stamp}.bak";
+        Directory.CreateDirectory(MigrationBackupDirectory);
+        var backup = Path.Combine(MigrationBackupDirectory, $"{Path.GetFileName(DatabasePath)}.v{version}.{stamp}.bak");
         File.Copy(DatabasePath, backup, overwrite: false);
     }
 
