@@ -341,7 +341,8 @@ mod tests {
         // PowerShell 時代の KsanHub が書いた BOM つきの設定も読む
         std::fs::write(hub.join("settings.json"), "\u{feff}{\"backupDir\": \"D:\\\\KsanBackup\"}").unwrap();
         assert_eq!(ksanhub_root(&home), PathBuf::from(r"D:\KsanBackup"));
-        assert_eq!(ksanhub_app_root(&home), PathBuf::from(r"D:\KsanBackup\kiln\app-backups"));
+        // 区切りは join に任せる（CI の Linux では「\」が区切りにならない）
+        assert_eq!(ksanhub_app_root(&home), PathBuf::from(r"D:\KsanBackup").join("kiln").join("app-backups"));
         std::fs::write(hub.join("settings.json"), "{\"backupDir\": null}").unwrap();
         assert_eq!(ksanhub_root(&home), hub.join("backups"));
     }
@@ -476,8 +477,9 @@ mod tests {
         assert_eq!((safety.image_count, safety.includes_images), (1, false));
         assert!(before > 0);
 
+        // 後片付け（Windows では開いたままの DB を消せないので、消せなくても失敗にしない）
         for d in [a, b] {
-            std::fs::remove_dir_all(d).unwrap();
+            let _ = std::fs::remove_dir_all(d);
         }
     }
 
