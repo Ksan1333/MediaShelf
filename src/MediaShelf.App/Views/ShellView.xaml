@@ -3209,6 +3209,11 @@
         <views:MiniPlayerView Grid.Row="1" Grid.ColumnSpan="2" DataContext="{Binding Player}"
                               Visibility="{Binding DataContext.IsMiniPlayerVisible, RelativeSource={RelativeSource AncestorType=UserControl, AncestorLevel=1}, Converter={StaticResource BoolToVisibility}}" />
 
+        <!-- 読み込み中の印（2026-11-12）。作品を開く・ライブラリやホームを読むなど、0.3 秒以上かかるときだけ上の真ん中に出す。押せない -->
+        <views:LoadingIndicator x:Name="LoadingPill" Grid.Column="1" IsPill="True" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,56,0,0"
+                                Panel.ZIndex="100" Foreground="{StaticResource TextBrush}"
+                                IsActive="{Binding IsLoading, Mode=OneWay}" Text="{Binding LoadingText, Mode=OneWay}" />
+
         <!-- 整理の画面で作品にマウスを乗せると出す小さいビューア（v0.29.0）。映像のウィンドウを入れるので透過なし -->
         <Popup x:Name="HoverPopup" Placement="Top" AllowsTransparency="False" StaysOpen="True" Focusable="False" VerticalOffset="-6">
             <views:HoverPreviewView x:Name="HoverView" DataContext="{Binding HoverPreview}" />

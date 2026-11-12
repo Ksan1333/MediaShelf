@@ -68,6 +68,8 @@ public sealed partial class ShellViewModel
 
         async Task Load()
         {
+            // 最初の読み込み（まだ段がない）だけ印を出す。読み直しは前の段を出したまま
+            using var loading = _activity.Count == 0 ? BeginLoading("ホームを読み込んでいます…") : null;
             await _progressSave; // 閉じたばかりの作品の位置を保存し終えてから読む
             IReadOnlyList<WorkActivity> activity;
             try

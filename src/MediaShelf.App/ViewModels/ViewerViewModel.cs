@@ -233,11 +233,17 @@ public sealed partial class ViewerViewModel : ObservableObject, IDisposable
             PageChanged?.Invoke(CurrentPage);
     }
 
+    /// <summary>今のページを読んでいる途中（2026-11-12。読み込み中の印を出す）。</summary>
+    [ObservableProperty]
+    public partial bool IsPageLoading { get; private set; }
+
     private async Task ShowAsync(int[] pages, int version)
     {
+        IsPageLoading = true;
         var views = await Task.Run(() => pages.Select(Decode).ToList());
         if (version != _version || _disposed)
-            return;
+            return; // 新しいページの読み込みが印を消す
+        IsPageLoading = false;
         if (IsRightToLeft)
             views.Reverse();
         if (views.Count == 2)

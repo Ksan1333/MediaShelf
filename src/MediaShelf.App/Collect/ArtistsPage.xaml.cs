@@ -995,10 +995,24 @@ public partial class ArtistsPage : UserControl
     {
         thumbLoading?.Cancel();
         var cts = thumbLoading = new CancellationTokenSource();
-        var ct = cts.Token;
         var pending = rows.Where(w => w.Thumbnail is null).ToList();
+        SiteThumbsLoading.IsActive = pending.Count > 0;
         if (pending.Count == 0)
             return;
+        try
+        {
+            await LoadThumbnailsCoreAsync(pending, cts);
+        }
+        finally
+        {
+            if (thumbLoading == cts)
+                SiteThumbsLoading.IsActive = false;
+        }
+    }
+
+    async Task LoadThumbnailsCoreAsync(List<SiteWorkRow> pending, CancellationTokenSource cts)
+    {
+        var ct = cts.Token;
         // 保存したファイル・取っておいたサムネイルは、裏のスレッド 1 本で順に読み、読めたものから出す
         // （2026-11-12 ユーザー指摘「サイトの作品の hitomi.la のを開くとフリーズする」: 固まったアプリのスタックを 2 回取ると、
         // どちらもこのタブを押したときに保存した元の画像を画面のスレッドで読んでいた。最大 200 行、大きい画像や遅いドライブで数十秒止まる）

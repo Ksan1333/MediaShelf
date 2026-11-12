@@ -69,7 +69,10 @@ public sealed partial class ShellViewModel
     {
         if (row is null && SelectedItem is WorkRow selected)
             row = selected;
-        if (row is not null && HasContents(row.Work) && await LoadContentsAsync(row))
+        if (row is null || !HasContents(row.Work))
+            return;
+        using var loading = BeginLoading($"「{row.Title}」の中身を読み込んでいます…");
+        if (await LoadContentsAsync(row))
             IsSheetExpanded = true;
     }
 

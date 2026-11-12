@@ -140,6 +140,9 @@
                     <TextBlock Margin="14,0,0,0" Text="{Binding ItemText}" Foreground="{StaticResource MutedBrush}" />
                     <TextBlock Margin="10,0,0,0" Text="{Binding ItemTitle}" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis" MaxWidth="360"
                                Visibility="{Binding HasManyItems, Converter={StaticResource BoolToVisibility}}" />
+                    <!-- 読み込み中の印（2026-11-12）。映像の上には重ねられない（映像は別のウィンドウ）ので、上の帯の題の横に出す -->
+                    <views:LoadingIndicator Margin="14,0,0,0" Diameter="16" Foreground="{StaticResource MutedBrush}" Text="読み込んでいます…"
+                                            IsActive="{Binding IsLoading, Mode=OneWay}" />
                 </StackPanel>
             </DockPanel>
         </Border>

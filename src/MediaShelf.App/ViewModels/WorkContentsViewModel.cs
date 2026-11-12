@@ -299,11 +299,29 @@ public sealed partial class WorkContentsViewModel : ObservableObject
         }
     }
 
+    /// <summary>プレビューを読んでいる途中（2026-11-12。読み込み中の印を出す）。</summary>
+    [ObservableProperty]
+    public partial bool IsPreviewLoading { get; private set; }
+
     private async Task PreviewAsync(ContentNode node)
     {
         var entry = node.Entry!;
         var version = ++_previewVersion;
         PreviewTitle = node.Name;
+        IsPreviewLoading = node.IsImage || node.IsText;
+        try
+        {
+            await PreviewCoreAsync(node, entry, version);
+        }
+        finally
+        {
+            if (version == _previewVersion)
+                IsPreviewLoading = false;
+        }
+    }
+
+    private async Task PreviewCoreAsync(ContentNode node, ContentEntry entry, int version)
+    {
         if (node.IsImage)
         {
             var image = await Task.Run(() => _read(entry, MaxImageBytes) is { } bytes ? Decode(bytes, 1600) : null);

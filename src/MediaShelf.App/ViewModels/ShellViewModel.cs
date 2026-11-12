@@ -987,6 +987,8 @@ public sealed partial class ShellViewModel : ObservableObject
         var shownIndex = Volatile.Read(ref _tagIndex);
         // 起動のキャッシュから出しているときは、キャッシュの形にして比べ、同じなら差し替えない（2026-11-12）
         var compare = IsShowingCachedWorks;
+        // 一覧にまだ何も出ていないとき（キャッシュのない最初の起動など）だけ、読み込み中の印を出す
+        using var loading = _allWorks.Count == 0 && !compare ? BeginLoading("ライブラリを読み込んでいます…") : null;
         var (data, bytes) = await Task.Run(() => LoadSnapshot() is var d ? (d, compare ? CacheBytesOf(d.Item2) : null) : default);
         while (version != Volatile.Read(ref _worksVersion))
         {
@@ -1509,6 +1511,8 @@ public sealed partial class ShellViewModel : ObservableObject
     {
         if (!TryResolvePath(ref row, out _))
             return;
+        // ゲームは確認の画面・展開（右下のパネル）があるので出さない
+        using var loading = row.Work.Kind == MediaKind.Game ? null : BeginLoading($"「{row.Title}」を開いています…");
         if (CanOpenInApp(row.Work))
             await OpenViewerAsync(row);
         else if (CanPlay(row.Work) && HasContents(row.Work))

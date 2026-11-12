@@ -238,6 +238,9 @@
                             <ScrollViewer VerticalScrollBarVisibility="Auto">
                                 <TextBlock Text="{Binding PreviewText}" TextWrapping="Wrap" FontSize="13" LineHeight="20" />
                             </ScrollViewer>
+                            <!-- 読み込み中の印（2026-11-12） -->
+                            <views:LoadingIndicator Diameter="28" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                    IsActive="{Binding IsPreviewLoading, Mode=OneWay}" />
                         </Grid>
                     </DockPanel>
                 </Border>

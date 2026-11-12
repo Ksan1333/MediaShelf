@@ -2,6 +2,7 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ui="clr-namespace:MediaShelf.App.Collect.Ui"
+             xmlns:views="clr-namespace:MediaShelf.App.Views"
              Background="{DynamicResource ApplicationBackgroundBrush}">
     <!--
         アーティストの画面（MediaPick の統合の段階4。2026-11-11）。左に作者の一覧、右に選んだ作者の詳しい欄（MediaPick の作者の画面を 1 画面に）。
@@ -519,6 +520,9 @@
                             <RadioButton x:Name="SiteAllFilter" Style="{StaticResource Chip}" GroupName="SiteFilter" IsChecked="True" Checked="OnSiteFilterChanged"/>
                             <RadioButton x:Name="SiteNewFilter" Style="{StaticResource Chip}" GroupName="SiteFilter" Checked="OnSiteFilterChanged"/>
                             <RadioButton x:Name="SiteSavedFilter" Style="{StaticResource Chip}" GroupName="SiteFilter" Checked="OnSiteFilterChanged"/>
+                            <!-- サムネイルの読み込み中の印（2026-11-12） -->
+                            <views:LoadingIndicator x:Name="SiteThumbsLoading" Margin="8,0,0,0" Diameter="16" VerticalAlignment="Center"
+                                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="サムネイルを読み込んでいます…"/>
                         </WrapPanel>
                         <ItemsControl x:Name="WorkList" Focusable="False" VirtualizingPanel.IsVirtualizing="True">
                             <ItemsControl.ItemTemplate>

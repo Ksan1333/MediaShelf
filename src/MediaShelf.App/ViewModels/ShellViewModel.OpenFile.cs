@@ -61,6 +61,7 @@ public partial class ShellViewModel
             StatusText = $"「{name}」が見つかりません";
             return;
         }
+        using var loading = BeginLoading($"「{name}」を開いています…");
         if (libraryLoading is { IsCompleted: false })
         {
             var roots = await Task.Run(_library.GetRoots);

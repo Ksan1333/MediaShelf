@@ -183,6 +183,9 @@
                     Content="&#xE76B;" ToolTip="{Binding LeftText}" />
             <Button Style="{StaticResource PageEdgeButton}" HorizontalAlignment="Right" Margin="0,0,10,0" Command="{Binding RightCommand}" IsEnabled="{Binding CanGoRight}"
                     Content="&#xE76C;" ToolTip="{Binding RightText}" />
+            <!-- 読み込み中の印（2026-11-12）: 大きいページ・遅いドライブで、次のページを読むのに 0.3 秒以上かかるときだけ真ん中に出す -->
+            <views:LoadingIndicator Diameter="36" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource TextBrush}"
+                                    IsPill="True" Text="読み込んでいます…" IsActive="{Binding IsPageLoading, Mode=OneWay}" />
         </Grid>
         </DockPanel>
 

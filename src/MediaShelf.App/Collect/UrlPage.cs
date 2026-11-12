@@ -26,6 +26,8 @@ public sealed class UrlPage : UserControl
     readonly DownloadService downloads;
     readonly Action<string> status;
     readonly WebView2 view = new();
+    /// <summary>ページの読み込み中の印（2026-11-12）。</summary>
+    readonly Views.LoadingIndicator pageLoading = new() { Diameter = 16, Margin = new Thickness(6, 0, 2, 0), VerticalAlignment = VerticalAlignment.Center };
     readonly TextBox address;
     readonly Button back, forward, folderButton, returnButton;
     /// <summary>作者の画面などから開いたときの戻り先。</summary>
@@ -131,6 +133,7 @@ public sealed class UrlPage : UserControl
         left.Children.Add(back);
         left.Children.Add(forward);
         left.Children.Add(reload);
+        left.Children.Add(pageLoading);
         if (home != null) left.Children.Add(ToolButton(SymbolRegular.Home24, "トップページ", () => view.CoreWebView2?.Navigate(home)));
         var right = new StackPanel { Orientation = Orientation.Horizontal };
         right.Children.Add(register);
@@ -192,8 +195,11 @@ public sealed class UrlPage : UserControl
             if (!address.IsKeyboardFocusWithin) address.Text = core.Source.StartsWith("about:") ? "" : core.Source;
         };
         core.HistoryChanged += (_, _) => { back.IsEnabled = core.CanGoBack || returnPoint.Armed; forward.IsEnabled = core.CanGoForward; };
+        // ページの読み込み中の印（2026-11-12）。上で止めた移動では出さない
+        core.NavigationStarting += (_, a) => { if (!a.Cancel) pageLoading.IsActive = true; };
         core.NavigationCompleted += (_, e) =>
         {
+            pageLoading.IsActive = false;
             if (!e.IsSuccess && e.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled) status("ページを読み込めませんでした：" + e.WebErrorStatus);
             PushState();
             returnPoint.OnNavigationCompleted();

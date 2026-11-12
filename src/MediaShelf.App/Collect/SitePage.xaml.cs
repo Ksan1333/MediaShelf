@@ -146,8 +146,11 @@ public partial class SitePage : UserControl
         // 別のページを読み込んだら、前のページの操作の段を消す（新しいページの overlay.js が送り直す）
         core.ContentLoading += (_, a) => { if (!a.IsErrorPage) ShowBar(null); };
         core.HistoryChanged += (_, _) => { BackButton.IsEnabled = core.CanGoBack || returnPoint.Armed; ForwardButton.IsEnabled = core.CanGoForward; };
+        // ページの読み込み中の印（2026-11-12）。上で止めた移動では出さない
+        core.NavigationStarting += (_, a) => { if (!a.Cancel) PageLoading.IsActive = true; };
         core.NavigationCompleted += (_, e) =>
         {
+            PageLoading.IsActive = false;
             if (!e.IsSuccess) status("ページを読み込めませんでした：" + e.WebErrorStatus);
             returnPoint.OnNavigationCompleted();
         };
