@@ -367,8 +367,10 @@ public sealed class GalleryViewTests : IDisposable
     [Fact]
     public void FolderMode_BrowsesLikeExplorer()
     {
-        var shell = Shell();
-        var total = shell.Works.Count;
+        var shell = TestShell.ShowAllMedia(Shell()); // 2026-11-12 からフォルダー画面は隠していないメディアの作品だけ
+        var matchers = _library.GetMediaDefinitions().Select(m => new MediaMatcher(m)).ToList();
+        var total = shell.Works.Count(r => matchers.Any(m => m.Contains(r.Work))); // どのメディアにもない作品（「その他」）は出さない
+        Assert.True(total < shell.Works.Count);
         shell.SelectedNav = shell.NavItems.Single(n => n.IsFolderBrowser);
 
         // 一番上はルートの一覧

@@ -179,7 +179,7 @@ public sealed class FolderPolicyTests : IDisposable
     [Fact]
     public async Task FolderMenu_SetsHandlingAndAge_AndCardsBlur()
     {
-        var shell = Shell();
+        var shell = TestShell.ShowAllMedia(Shell()); // 2026-11-12 からフォルダー画面は隠していないメディアの作品だけ
         shell.SelectedNav = shell.NavItems.Single(n => n.IsFolderBrowser);
         shell.OpenItemCommand.Execute(shell.Items.OfType<FolderItem>().Single());
         shell.SelectCommand.Execute(shell.Items.OfType<FolderItem>().Single(f => f.Title == "60_picture"));
