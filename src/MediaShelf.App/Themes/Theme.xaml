@@ -547,18 +547,36 @@
         <Setter Property="ToolTip" Value="{Binding Path}" />
         <Setter Property="Template">
             <Setter.Value>
+                <!-- 2026-11-12「タブをアニメーションのように塗るっと動くようにしたい」: マウスを乗せた地はふわっと出入りする。
+                     今のタブの地（Sel）は、選び直したときに ShellView がふわっと出す（最初の表示はすぐ出す） -->
                 <ControlTemplate TargetType="ListBoxItem">
-                    <Border x:Name="Bd" Margin="0,0,2,0" Height="34" Padding="10,0,6,0" ClipToBounds="True"
-                            CornerRadius="10,10,0,0" Background="Transparent">
-                        <ContentPresenter VerticalAlignment="Center" />
-                    </Border>
+                    <Grid Margin="0,0,2,0" Height="34">
+                        <Border x:Name="Hover" CornerRadius="10,10,0,0" Background="{StaticResource Surface2Brush}" Opacity="0" />
+                        <Border x:Name="Sel" CornerRadius="10,10,0,0" Background="{StaticResource BgBrush}" Visibility="Hidden" />
+                        <Border x:Name="Bd" Padding="10,0,6,0" ClipToBounds="True" Background="Transparent">
+                            <ContentPresenter VerticalAlignment="Center" />
+                        </Border>
+                    </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource Surface2Brush}" />
                             <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+                            <Trigger.EnterActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="Hover" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.12" />
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.EnterActions>
+                            <Trigger.ExitActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="Hover" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.2" />
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.ExitActions>
                         </Trigger>
                         <Trigger Property="IsSelected" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource BgBrush}" />
+                            <Setter TargetName="Sel" Property="Visibility" Value="Visible" />
                             <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
                         </Trigger>
                     </ControlTemplate.Triggers>

@@ -26,6 +26,7 @@ public partial class ShellView : UserControl
         VideoPlayer.FullScreenRequested += ToggleFullScreen;
         VideoPlayer.WorkMenuRequested += () => OpenViewedWorkMenu(VideoPlayer, overVideo: true); // v0.72.0
         InitHoverPreview();
+        ScreenTabBox.SelectionChanged += OnScreenTabSelected;
         // 窓のボタン（タブの帯の右上）: 最大化と元に戻すの絵を窓の状態に合わせる
         Loaded += (_, _) =>
         {
@@ -559,6 +560,23 @@ public partial class ShellView : UserControl
         // ＋ボタンと窓のボタン（46×3）と、つかんで動かすための空き（48）を残す
         ScreenTabBox.MaxWidth = Math.Max(0, e.NewSize.Width - ScreenTabStrip.Padding.Left - ScreenTabStrip.Padding.Right - 48 - 46 * 3 - 48);
         PlaceViewerBelowTabs();
+    }
+
+    /// <summary>
+    /// タブを選び直した（2026-11-12「タブをアニメーションのように塗るっと動くようにしたい」）: 今のタブの地をふわっと出す。
+    /// 最初の表示（窓を開いたとき）はすぐ出す（画面の確かめの絵にも、選んだタブがそのまま描かれるように）。
+    /// </summary>
+    private void OnScreenTabSelected(object sender, SelectionChangedEventArgs e)
+    {
+        if (!ScreenTabBox.IsLoaded || ScreenTabBox.SelectedItem is not { } tab
+            || ScreenTabBox.ItemContainerGenerator.ContainerFromItem(tab) is not ListBoxItem item)
+            return;
+        item.ApplyTemplate();
+        if (item.Template?.FindName("Sel", item) is UIElement selected)
+            selected.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(0, 1, new Duration(TimeSpan.FromMilliseconds(180)))
+            {
+                EasingFunction = new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut },
+            });
     }
 
     /// <summary>全画面にしている（ビューアはタブの帯も覆う）。</summary>

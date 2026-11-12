@@ -145,6 +145,40 @@ public sealed class WorkDetectorTests
     }
 
     [Fact]
+    public void AuthorFolder_EachDeepAudioWorkIsOneWork()
+    {
+        // 2026-11-12 ユーザー指摘「作者フォルダの中に複数作品があると崩れる？」: 深い作品が曲・PDF・画像の 1 つずつに分かれていた
+        var works = WorkDetector.Detect(Tree(
+            @"6_voice\作者^架空サークル\架空のささやき\01_本編（WAV）\01_SEあり\T01-01_はじまり.wav",
+            @"6_voice\作者^架空サークル\架空のささやき\01_本編（WAV）\01_SEあり\T01-02_おわり.wav",
+            @"6_voice\作者^架空サークル\架空のささやき\01_本編（WAV）\02_SEなし\T01-01_はじまり.wav",
+            @"6_voice\作者^架空サークル\架空のささやき\特典\シナリオ\台本1.pdf",
+            @"6_voice\作者^架空サークル\架空のささやき\表紙.jpg",
+            @"6_voice\作者^架空サークル\架空の物語\MP3\SE有り\【1】.mp3",
+            @"6_voice\作者^架空サークル\架空の物語\MP3\SE有り\【2】.mp3",
+            @"6_voice\作者^架空サークル\架空の物語\本編\トラック05.mp4",
+            @"6_voice\作者^架空サークル\単体のおまけ.mp3"));
+
+        Assert.Equal(3, works.Count);
+        var first = Single(works, @"6_voice\作者^架空サークル\架空のささやき");
+        Assert.Equal((MediaKind.Audio, WorkUnit.Folder, 5), (first.Kind, first.Unit, first.Assets.Count));
+        Assert.Equal(@"6_voice\作者^架空サークル\架空のささやき\表紙.jpg", first.ThumbnailPath);
+        Assert.Equal((MediaKind.Audio, 3), (Single(works, @"6_voice\作者^架空サークル\架空の物語").Kind, Single(works, @"6_voice\作者^架空サークル\架空の物語").Assets.Count));
+        Assert.Equal(WorkUnit.File, Single(works, @"6_voice\作者^架空サークル\単体のおまけ.mp3").Unit);
+    }
+
+    [Fact]
+    public void AuthorFolder_DoesNotMergeVideoOrGameFolders_OrFlatPostFolders()
+    {
+        var works = WorkDetector.Detect(Tree(
+            @"作者^架空\動画の作品\本編\a.mp4", @"作者^架空\動画の作品\本編\b.mp4", @"作者^架空\動画の作品\音\c.mp3",
+            @"作者^架空\投稿\きょうのひとこと.m4a", @"作者^架空\投稿\あしたのひとこと.m4a"));
+
+        Assert.DoesNotContain(works, w => w.SourcePath == @"作者^架空\動画の作品");
+        Assert.Equal(2, works.Count(w => w.SourcePath.StartsWith(@"作者^架空\投稿\", StringComparison.Ordinal) && w.Unit == WorkUnit.File));
+    }
+
+    [Fact]
     public void BrowserWork_HtmlWithMediaFolders_IsOneWorkNamedAfterTheFolder()
     {
         // 「A_01.mp3」のような断片を 1 つずつ作品にしない（2026-10-29 ユーザー決定）

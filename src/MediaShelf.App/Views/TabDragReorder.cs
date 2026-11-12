@@ -10,6 +10,8 @@ namespace MediaShelf.App.Views;
 /// <summary>
 /// 画面のタブをドラッグで並べ替える（2026-11-12 ユーザー希望）。
 /// 押したタブを横に動かすと、マウスの下のタブの位置へその場で移す（ブラウザーのタブと同じ）。
+/// 2026-11-12「タブをアニメーションのように塗るっと動くようにしたい」: 動かしているタブはマウスについて動き、
+/// タブの真ん中がとなりのタブの真ん中を越えたら入れ替える（となりは TabStripPanel がすべらせる）。離すと置き場所へすべって収まる。
 /// マウスを捕まえる（SelectOnPress は ListBox 自身の捕まえだけを放すので、ここで捕まえるのはタブの項目）。× のボタンから始めたドラッグは無視する。
 /// </summary>
 public static class TabDragReorder
@@ -24,6 +26,9 @@ public static class TabDragReorder
     private static ListBoxItem? _pressed;
     private static Point _start;
     private static bool _dragging;
+
+    /// <summary>押したところの、タブの左端からの横の位置（ドラッグ中もこの位置をマウスの下に保つ）。</summary>
+    private static double _grab;
 
     private static void OnChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
@@ -49,6 +54,8 @@ public static class TabDragReorder
             return;
         _pressed = ItemsControl.ContainerFromElement(list, source) as ListBoxItem;
         _start = e.GetPosition(list);
+        if (_pressed is not null)
+            _grab = e.GetPosition(_pressed).X;
     }
 
     private static void OnMove(object sender, MouseEventArgs e)
@@ -62,20 +69,30 @@ public static class TabDragReorder
             if (Math.Abs(point.X - _start.X) < SystemParameters.MinimumHorizontalDragDistance)
                 return;
             _dragging = true;
+            TabStripPanel.DraggedItem = tab;
             item.CaptureMouse();
         }
-        var index = IndexAt(list, point.X);
-        if (index < 0 || index == shell.ScreenTabs.IndexOf(tab))
+        if (VisualTreeHelper.GetParent(item) is not Panel panel || item.ActualWidth <= 0)
             return;
-        shell.MoveTab(tab, index);
-        list.SelectedItem = shell.ActiveTab; // 並べ替えで選択が外れないように
-        // 項目の入れ物は作り直されるので、新しい入れ物で捕まえ直す
-        list.UpdateLayout();
-        if (list.ItemContainerGenerator.ContainerFromItem(tab) is ListBoxItem moved)
+        // マウスについて動く左端（帯の外へは出さない）と、その真ん中が入る場所
+        var left = Math.Clamp(e.GetPosition(panel).X - _grab, 0, Math.Max(0, panel.ActualWidth - item.ActualWidth));
+        var index = Math.Clamp((int)((left + item.ActualWidth / 2) / item.ActualWidth), 0, shell.ScreenTabs.Count - 1);
+        if (index != shell.ScreenTabs.IndexOf(tab))
         {
-            _pressed = moved;
-            moved.CaptureMouse();
+            shell.MoveTab(tab, index);
+            list.SelectedItem = shell.ActiveTab; // 並べ替えで選択が外れないように
+            // 項目の入れ物は作り直されることがあるので、新しい入れ物で捕まえ直す
+            list.UpdateLayout();
+            if (list.ItemContainerGenerator.ContainerFromItem(tab) is ListBoxItem moved)
+            {
+                _pressed = item = moved;
+                if (!ReferenceEquals(Mouse.Captured, moved))
+                    moved.CaptureMouse();
+            }
         }
+        var shift = TabStripPanel.Shift(item);
+        shift.BeginAnimation(TranslateTransform.XProperty, null);
+        shift.X = left - VisualTreeHelper.GetOffset(item).X;
         e.Handled = true;
     }
 
@@ -95,27 +112,14 @@ public static class TabDragReorder
     private static void End()
     {
         var item = _pressed;
+        var dragged = _dragging;
         _pressed = null;
         _dragging = false;
+        TabStripPanel.DraggedItem = null;
         if (item is not null && ReferenceEquals(Mouse.Captured, item))
             item.ReleaseMouseCapture();
-    }
-
-    /// <summary>x（ListBox の中の横の位置）にあるタブの番号。端より外なら最初・最後。</summary>
-    internal static int IndexAt(ListBox list, double x)
-    {
-        var count = list.Items.Count;
-        if (count == 0)
-            return -1;
-        for (var i = 0; i < count; i++)
-        {
-            if (list.ItemContainerGenerator.ContainerFromIndex(i) is not FrameworkElement container)
-                continue;
-            var left = container.TranslatePoint(new Point(0, 0), list).X;
-            if (x < left + container.ActualWidth)
-                return i;
-        }
-        return count - 1;
+        if (dragged && item is not null)
+            TabStripPanel.SettleDragged(item);
     }
 
     private static bool IsInButton(DependencyObject source, DependencyObject stop)
