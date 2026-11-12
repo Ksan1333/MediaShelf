@@ -266,7 +266,7 @@ public sealed partial class ShellViewModel : ObservableObject
 
     public bool CanGoForward => _forward.Count > 0;
 
-    public bool CanGoUp => _location.Parent is not null;
+    public bool CanGoUp => FolderParent(_location) is not null;
 
     /// <summary>カード表示用に Works を ColumnCount ずつ区切った行（グループ化中は見出し行を挟む）。</summary>
     [ObservableProperty]
@@ -1157,12 +1157,19 @@ public sealed partial class ShellViewModel : ObservableObject
         var folders = new Dictionary<string, (int Count, long Size)>(StringComparer.OrdinalIgnoreCase);
         var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var works = new List<WorkRow>();
+        var tops = FolderTops();
+        var topLocations = new Dictionary<string, FolderLocation>(StringComparer.OrdinalIgnoreCase);
         foreach (var row in matched)
         {
             string? folder;
             if (_location.RootId is null)
             {
-                folder = row.Work.RootId;
+                // 2026-11-12: 一番上はメディアの対象フォルダー（登録の上のフォルダー @KX などは出さない）
+                if (FolderTopOf(tops, row.Work.RootId, row.Work.SourcePath) is not { } top)
+                    continue;
+                folder = top.RootId + "|" + top.Path;
+                names.TryAdd(folder, top.Path.Length == 0 ? row.RootName : Path.GetFileName(top.Path));
+                topLocations.TryAdd(folder, top);
             }
             else if (row.Work.RootId != _location.RootId)
             {
@@ -1191,7 +1198,7 @@ public sealed partial class ShellViewModel : ObservableObject
         var items = folders
             .Select(f =>
             {
-                var location = _location.RootId is null ? new FolderLocation(f.Key, "") : new FolderLocation(_location.RootId, f.Key);
+                var location = _location.RootId is null ? topLocations[f.Key] : new FolderLocation(_location.RootId, f.Key);
                 var rootId = location.RootId!;
                 return new FolderItem(location, names[f.Key], f.Value.Count, f.Value.Size,
                     _policies.Resolve(rootId, location.Path), _policies.Own(rootId, location.Path))
@@ -1206,10 +1213,50 @@ public sealed partial class ShellViewModel : ObservableObject
         UpdateBreadcrumbs();
     }
 
+    /// <summary>
+    /// フォルダー画面の一番上に並べるフォルダー（2026-11-12 ユーザー指摘「@KXが表示されたまま…@KXはメディアフォルダに設定していないはず」）:
+    /// 隠していないメディアの対象フォルダー（中に入っているものは外側だけ）。対象フォルダーのあるメディアがなければ、登録したフォルダー（ルート）。
+    /// </summary>
+    private List<FolderLocation> FolderTops()
+    {
+        var folders = _matchers.Where(m => !m.Media.Hidden).SelectMany(m => m.Media.Folders)
+            .Select(f => new FolderLocation(f.RootId, f.RelativePath.Replace('/', '\\').Trim('\\')))
+            .Distinct().ToList();
+        if (folders.Count == 0)
+            return [.. _roots.Select(r => new FolderLocation(r.Root.Id, ""))];
+        return [.. folders.Where(f => !folders.Any(o => o.RootId == f.RootId && o.Path.Length < f.Path.Length && IsInFolder(f.Path, o.Path)))];
+    }
+
+    private static bool IsInFolder(string path, string folder) =>
+        folder.Length == 0 || path.Equals(folder, StringComparison.OrdinalIgnoreCase) || path.StartsWith(folder + "\\", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>そのパスを含む一番上のフォルダー（self なら、そのフォルダー自身も含む。作品のパスはフォルダー自身にはならない）。</summary>
+    private static FolderLocation? FolderTopOf(List<FolderLocation> tops, string rootId, string path, bool self = false) =>
+        tops.FirstOrDefault(t => t.RootId == rootId && (self ? IsInFolder(path, t.Path) : t.Path.Length == 0 || path.StartsWith(t.Path + "\\", StringComparison.OrdinalIgnoreCase)));
+
+    /// <summary>フォルダー画面の「上へ」の先（一番上のフォルダーからは一覧の一番上）。</summary>
+    private FolderLocation? FolderParent(FolderLocation location) =>
+        location.RootId is { } rootId && FolderTops().Any(t => t.RootId == rootId && t.Path.Equals(location.Path, StringComparison.OrdinalIgnoreCase))
+            ? FolderLocation.Top
+            : location.Parent;
+
     private void UpdateBreadcrumbs()
     {
         var crumbs = new List<Breadcrumb> { new("ライブラリ", FolderLocation.Top) };
-        if (_location.RootId is { } rootId)
+        if (_location.RootId is { } topRoot && FolderTopOf(FolderTops(), topRoot, _location.Path, self: true) is { } top)
+        {
+            // 2026-11-12: メディアの対象フォルダーから（登録の上のフォルダーは出さない）
+            var topName = top.Path.Length == 0 ? _roots.FirstOrDefault(r => r.Root.Id == topRoot)?.Root.DisplayName ?? "?" : Path.GetFileName(top.Path);
+            crumbs.Add(new Breadcrumb(topName, top));
+            var path = top.Path;
+            var rest = _location.Path.Length == top.Path.Length ? "" : _location.Path[(top.Path.Length == 0 ? 0 : top.Path.Length + 1)..];
+            foreach (var part in rest.Split('\\', StringSplitOptions.RemoveEmptyEntries))
+            {
+                path = path.Length == 0 ? part : path + "\\" + part;
+                crumbs.Add(new Breadcrumb(part, new FolderLocation(topRoot, path)));
+            }
+        }
+        else if (_location.RootId is { } rootId)
         {
             var root = _roots.FirstOrDefault(r => r.Root.Id == rootId);
             crumbs.Add(new Breadcrumb(root?.Root.DisplayName ?? "?", new FolderLocation(rootId, "")));
@@ -1276,7 +1323,7 @@ public sealed partial class ShellViewModel : ObservableObject
             CloseGroup();
             return;
         }
-        if (IsFolderMode && _location.Parent is { } parent)
+        if (IsFolderMode && FolderParent(_location) is { } parent)
             NavigateTo(parent);
     }
 

@@ -1,7 +1,9 @@
 using System.IO;
 using MediaShelf.App.Services;
+using MediaShelf.App.ViewModels;
 using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Model;
+using MediaShelf.Core.Platform;
 using MediaShelf.Data;
 using MediaShelf.Reading;
 using MediaShelf.Scanning;
@@ -104,5 +106,50 @@ public sealed class ScanScopeTests : IDisposable
 
         Assert.Equal(3, _library.RemoveWorksOutsideScope());
         Assert.Equal([@"1_movie\架空の映画.mp4"], Paths());
+    }
+
+    /// <summary>
+    /// 2026-11-12 ユーザー指摘「@KXが表示されたまま…@KXはメディアフォルダに設定していないはず」: フォルダー画面の一番上はメディアの対象フォルダー。
+    /// 対象フォルダーの上（登録したフォルダー）は、アドレスバーにも「上へ」の先にも出さない。
+    /// </summary>
+    [Fact]
+    public void FolderScreen_StartsFromTheMediaFolders()
+    {
+        Write(@"1_movie\架空の棚\架空の続編.mp4"); // 1 本だけのフォルダーは作品になるので 2 本
+        Write(@"1_movie\架空の棚\架空の外伝.mp4");
+        Media("架空の動画", MediaKind.Video, ".mp4", "1_movie");
+        Media("架空の写真", MediaKind.Image, ".jpg", "2_photo");
+        _library.ScanRoot(Root);
+        var shell = new ShellViewModel(_library, new NullOpener(), new NullDialogs());
+        shell.Reload();
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsFolderBrowser);
+
+        Assert.Equal(["1_movie", "2_photo"], shell.Items.OfType<FolderItem>().Select(f => f.Title).Order(StringComparer.Ordinal));
+
+        shell.OpenItemCommand.Execute(shell.Items.OfType<FolderItem>().Single(f => f.Title == "1_movie"));
+        shell.OpenItemCommand.Execute(shell.Items.OfType<FolderItem>().Single(f => f.Title == "架空の棚"));
+        Assert.Equal(["ライブラリ", "1_movie", "架空の棚"], shell.Breadcrumbs.Select(c => c.Label));
+
+        shell.GoUpCommand.Execute(null);
+        Assert.Equal(["ライブラリ", "1_movie"], shell.Breadcrumbs.Select(c => c.Label));
+        shell.GoUpCommand.Execute(null);
+        Assert.Equal(["ライブラリ"], shell.Breadcrumbs.Select(c => c.Label)); // 登録したフォルダー（Library）には上がらない
+        Assert.False(shell.CanGoUp);
+    }
+
+    private sealed class NullOpener : IFileOpener
+    {
+        public OpenResult Open(string fullPath) => OpenResult.Opened;
+
+        public OpenResult Reveal(string fullPath) => OpenResult.Opened;
+    }
+
+    private sealed class NullDialogs : IDialogService
+    {
+        public string? PickFolder(string title) => null;
+
+        public string? PromptRename(string heading, string currentName, string? extension, Func<string, RenamePreview> preview) => null;
+
+        public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText) => false;
     }
 }
