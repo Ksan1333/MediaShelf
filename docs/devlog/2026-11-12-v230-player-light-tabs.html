@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2026-11-12 v2.3.0 DLsite のような再生の画面・軽量化・Chrome のようなタブ - MediaShelf 開発ログ</title>
+<link rel="stylesheet" href="devlog.css">
+</head>
+<body>
+<main>
+  <nav class="crumbs"><a href="index.html">開発ログ一覧</a></nav>
+  <h1>v2.3.0 DLsite のような再生の画面・軽量化・Chrome のようなタブ</h1>
+  <p class="meta">2026-11-12 ・ コミット <code>56e4a6f</code> まで</p>
+
+  <section>
+    <h2>目的</h2>
+    <p>音声を DLsite Play のような画面で再生できるようにする。27 万件のライブラリで重い読み込みを軽くする。画面のタブを Chrome と同じく窓のいちばん上に出し、すべって動くようにする。データを USB の HDD に置いても速く動くよう、C: の作業用の写しで動かす。作者のフォルダーの中の音声作品が崩れて並ぶ問題と、集めるの ASMR Online・ダウンロードの不具合を直す。</p>
+  </section>
+
+  <section>
+    <h2>画面画像</h2>
+    <div class="compare">
+      <figure><img src="img/2026-11-12-audio-player.png" alt="音声の再生の画面"><figcaption>音声の再生の画面。左にジャケットと再生の操作、右にトラック（架空のデータ）</figcaption></figure>
+      <figure><img src="img/2026-11-12-chrome-tabs.png" alt="窓のいちばん上のタブの帯"><figcaption>タブの帯を窓のいちばん上に出し、左の一覧はタブの中のカード（架空のデータ）</figcaption></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>何が問題と判断したか</h2>
+    <ul>
+      <li>音声の中身のシートは高さ 6 割の一覧で、再生の操作は下の再生バーにしかなく、「再生している」画面になっていなかった。</li>
+      <li>自分のライブラリの写し（作品 27 万件・DB 1.7 GB）で測ると、一覧の読み込みに約 9 秒。うち大半は、ファイルが見つからない作品（約 9 万件）が持つタグ 200 万件（全体 230 万件）の読み出しだった。見つからない作品は一覧に出さないのに読んでいた。</li>
+      <li>動いているアプリの中を見ると、ダウンロードを 1 つ取り込むたびの走査のあと、自動のタグを付けるために全作品（見つからない作品を含む 27 万件）を読み直し、ダウンロード中ずっと CPU を 3 コアほど使っていた。</li>
+      <li>お気に入り・タグを変えたあとの数作品の読み直しの SQL（<code>$ids IS NULL OR w.id IN (…)</code>）が索引を使えず、作品・タグ・名前の事実の表を全部見ていた。</li>
+      <li>作者のフォルダー（作者^名前）のすぐ下の深い音声作品が、mp3・wav のフォルダーがすぐ下にないと 1 作品と見分けられず、曲・PDF・画像の 1 つずつに分かれていた。名前を変えたあとの古いパスの作品（見つからない）も横に並んでいた。</li>
+      <li>ASMR Online のカバーは img でなく枠の背景なので、網掛け（薄く表示）がかかっていなかった。翻訳版を日本語版の DLsite の保存に回したとき、ASMR Online の画面には何も出なかった。受け取りの途中で通信が切れると「The response ended prematurely…」で失敗した。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>どう直したか</h2>
+    <ul>
+      <li>再生の画面: <code>WorkContentsView</code> を作り直し、<code>WorkContentsViewModel.NowPlaying</code>（この作品を再生中のプレイヤー）があれば左に再生の操作を出す。ジャケットは <code>LoadJacketAsync</code> で 800px に読み直す。シートは <code>SheetHeight</code> でほぼ全面、広げている間は <code>ShowMiniPlayerBar</code> で再生バーを隠す。</li>
+      <li>軽量化: <code>CatalogStore.ListWorks(includeMissing: false)</code> で見つからない作品を SQL で除き、タグは名前を先に読んで同じ文字列を使い回し、作品の表から <code>CROSS JOIN</code> で引く。接続ごとに <code>PRAGMA mmap_size</code>。ID の読み直しは <code>WorksSource</code> で json_each から索引で引く。タグの件数は <code>CountTags</code> で手元の一覧から数える。走査のあとの自動のタグは <code>ListPresentWorkIds</code> で走査したフォルダーの作品だけ。</li>
+      <li>タブ: <code>TabStripPanel</code> がタブごとに前の場所からすべらせ、<code>TabDragReorder</code> はつかんだタブをマウスに合わせて動かす。帯は窓のいちばん上に出し、最小化・最大化・閉じるを帯の右に置いた。</li>
+      <li>作業用の写し: データの場所が C: と別のドライブなら <code>%LOCALAPPDATA%\ksanhub-ssd\MediaShelf</code> で動かし、閉じたあとに裏のプロセスで書き戻す（<code>mirror.log</code>）。</li>
+      <li>作品の判定: <code>WorkDetector.TryAuthorAudioWork</code>、音声の表紙は <code>AudioCover</code> で宣伝のフォルダーを除きパッケージの画像を先に。</li>
+      <li>集める: <code>DownloadService.ReceiveAsync</code> で途中で切れたら Range で続きから（5 回まで）。ASMR Online は枠ごと網掛けし、回した先を collect.db の <code>edition</code> に残して状態を出す。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>確認方法</h2>
+    <pre>dotnet build MediaShelf.slnx -c Release
+dotnet test  MediaShelf.slnx -c Release
+# 実データの写しで時間を測る（写しのフォルダーを渡す）
+$env:MEDIASHELF_REAL_DATA = '…\library.db と settings.json の写し'
+dotnet test tests\MediaShelf.Tests -c Release --filter RealLibraryTimingTests</pre>
+    <table>
+      <thead><tr><th>操作（Release）</th><th>v2.2.0</th><th>v2.3.0</th></tr></thead>
+      <tbody>
+        <tr><td>一覧の読み込み（Reload）</td><td>約 6〜9 秒</td><td>約 3〜4 秒</td></tr>
+        <tr><td>3 作品だけ読み直す</td><td>表を全部見ていた</td><td>0.07 秒</td></tr>
+        <tr><td>走査のあとの自動のタグ</td><td>全 27 万件を読む</td><td>走査したフォルダーだけ</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2>状況</h2>
+    <div class="status">
+      <span class="badge done">実装済み</span><ul><li>テストがすべて通る（897 件成功・5 件スキップ、集めるの 403 件。マウスの操作のテスト 1 件は全体で流すとまれに落ち、単独では通る）。再生の画面・タブの帯を描いた画面で確かめた。通信が途中で切れる応答を作って、続きから取り直すことを確かめた。</li></ul>
+      <span class="badge unverified">未確認</span><ul><li>実機での再生の画面の操作、タブのすべる動き、ASMR Online の画面での網掛け・状態の出方、実際の通信が切れたときの取り直し、作業用の写しの書き戻し。</li></ul>
+    </div>
+  </section>
+</main>
+</body>
+</html>
