@@ -103,6 +103,47 @@ public sealed class CatalogStore(CatalogDatabase database)
     }
 
     /// <summary>
+    /// ルートの中で、scope（ルートからの相対パス）のどれの中にもない作品とファイルの記録を消す（2026-11-12。走査の範囲をメディアの対象フォルダーに絞った）。
+    /// タグ・お気に入り・続きからも消える。ファイルには触れない。消した作品の数を返す。
+    /// </summary>
+    public int RemoveWorksOutside(string rootId, IReadOnlyCollection<string> scope)
+    {
+        bool Outside(string path) => !scope.Any(prefix => IsUnder(path, prefix));
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction();
+        List<string> Ids(string sql)
+        {
+            var ids = new List<string>();
+            using var read = Command(connection, transaction, sql);
+            read.Parameters.AddWithValue("$root", rootId);
+            using var reader = read.ExecuteReader();
+            while (reader.Read())
+                if (Outside(reader.GetString(1)))
+                    ids.Add(reader.GetString(0));
+            return ids;
+        }
+        var works = Ids("SELECT id, source_path FROM works WHERE root_id = $root;");
+        var assets = Ids("SELECT id, relative_path FROM assets WHERE root_id = $root;");
+        void Delete(string sql, List<string> ids)
+        {
+            using var command = Command(connection, transaction, sql);
+            var id = command.Parameters.Add("$id", SqliteType.Text);
+            foreach (var value in ids)
+            {
+                id.Value = value;
+                command.ExecuteNonQuery();
+            }
+        }
+        Delete("DELETE FROM name_history WHERE work_id = $id;", works);
+        Delete("DELETE FROM work_assets WHERE work_id = $id;", works);
+        Delete("DELETE FROM works WHERE id = $id;", works);
+        Delete("DELETE FROM work_assets WHERE asset_id = $id;", assets);
+        Delete("DELETE FROM assets WHERE id = $id;", assets);
+        transaction.Commit();
+        return works.Count;
+    }
+
+    /// <summary>
     /// 中の登録（child）を、上のフォルダーの登録（parent。足したばかりで作品がない）にまとめ直す（v0.62.0。2026-11-04 ユーザー決定:
     /// 重なるフォルダーは 1 つの登録にし、作品・タグ・お気に入りを共有する）。作品・ファイルの ID はそのまま、パスの頭に prefix
     /// （parent から見た child の場所）を付ける。フォルダーの設定・移動先・ライブラリから解除した印・メディアの対象フォルダー・走査の記録も移す。

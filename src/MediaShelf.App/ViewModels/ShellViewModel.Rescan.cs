@@ -55,6 +55,36 @@ public sealed partial class ShellViewModel
         return count;
     }
 
+    /// <summary>走査の範囲の版（settings.json）。1: メディアの対象フォルダーと新着の整理だけを走査する（2026-11-12）。</summary>
+    private int _scanScopeVersion;
+
+    public const int CurrentScanScopeVersion = 1;
+
+    /// <summary>
+    /// 走査の範囲を絞った版の最初の起動で、範囲の外（どのメディアの対象フォルダーにも新着の整理にもない）作品をライブラリから外す。ディスクは走査しない。
+    /// 2026-11-12 ユーザー指示「あくまでも走査するのは各メディアで登録したフォルダかつ有効なメディアのみとしてください」（メディア別に「その他」が出ていた）。
+    /// つながっていないルートの分は、次に走査したときに外す。
+    /// </summary>
+    public async Task<int> RemoveOutsideScopeOnceAsync()
+    {
+        if (_scanScopeVersion >= CurrentScanScopeVersion)
+            return 0;
+        int count;
+        try
+        {
+            count = await Task.Run(_library.RemoveWorksOutsideScope);
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException)
+        {
+            return 0; // 次の起動でまた試す
+        }
+        _scanScopeVersion = CurrentScanScopeVersion;
+        SaveSettings();
+        if (count > 0)
+            StatusText = $"メディアの対象フォルダーの外にあった作品 {count:N0} 件をライブラリから外しました（ファイルはそのままです）";
+        return count;
+    }
+
     /// <summary>まだ走査し終えていないルート（印のあるルートと、形式を付けたあと走査していないルート）。</summary>
     public IReadOnlyList<string> RootsNeedingRescan() =>
         [.. _pendingRescans.Union(_library.GetRootsNeedingRescan()).Distinct()];

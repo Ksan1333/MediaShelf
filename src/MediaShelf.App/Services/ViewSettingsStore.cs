@@ -76,6 +76,7 @@ public sealed record ViewSettings(
     List<string>? DuplicateFolders = null,
     Dictionary<string, string>? TileColors = null,
     int TitleRulesVersion = 0,
+    int ScanScopeVersion = 0,
     Dictionary<string, CardSize>? CardSizes = null)
 {
     /// <summary>共通の表示（メディアごとの表示を決めていない項目で使う）。設定ファイルには書かない。</summary>

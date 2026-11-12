@@ -178,8 +178,56 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
 
         // 2026-11-08 ユーザー指摘「名前を変更したときにすぐ反映されない。再走査しろと言われる」: 読み終えてから DB に書くまでの間に名前を変える・移す・消すと、
         // 古い一覧を書き戻して古い名前の作品が戻っていた。その間にファイルを変えたら読み直す。何度も重なったら、最後は読む間も変更を待ってもらう
-        return Scan(root, null, progress, cancellationToken);
+        var scope = ScanScope(root);
+        var summary = Scan(root, scope, progress, cancellationToken);
+        RemoveOutsideScope(root, scope);
+        return summary;
     }
+
+    /// <summary>
+    /// 走査する範囲（ルートからの相対パス。ルート全体なら null）。2026-11-12 ユーザー指示「あくまでも走査するのは各メディアで登録したフォルダかつ有効なメディアのみとしてください」:
+    /// 隠していないメディアの対象フォルダーと、新着の整理のフォルダー（扱いを受信箱にしたフォルダー・ルートのすぐ下の @tmp）だけを読む。
+    /// どのメディアにも対象フォルダーがなければ（メディアを使う前の登録）、これまでどおりルート全体。
+    /// </summary>
+    public IReadOnlyList<string>? ScanScope(RootStatus root)
+    {
+        var media = store.GetMediaDefinitions().Where(m => !m.Hidden).ToList();
+        if (!media.Any(m => m.Folders.Count > 0))
+            return null;
+        var folders = media.SelectMany(m => m.Folders).Where(f => f.RootId == root.Root.Id).Select(f => f.RelativePath)
+            .Concat(store.GetFolderSettings().Where(s => s.RootId == root.Root.Id && s.Handling == FolderHandling.Inbox).Select(s => s.RelativePath))
+            .ToList();
+        if (root.CurrentPath is { } path && Directory.Exists(Path.Combine(path, FolderPolicyResolver.TempFolderName)))
+            folders.Add(FolderPolicyResolver.TempFolderName);
+        var normalized = NormalizeFolders(folders);
+        return normalized.Any(f => f.Length == 0) ? null : Outermost(normalized);
+    }
+
+    private static List<string> NormalizeFolders(IEnumerable<string> folders) =>
+        folders.Select(f => f.Replace('/', '\\').Trim('\\')).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+    /// <summary>別のフォルダーの中にあるフォルダーは、外側を読めば足りる。</summary>
+    private static List<string> Outermost(List<string> folders) =>
+        folders.Where(f => !folders.Any(o => o.Length < f.Length && IsInScopeFolder(f, o))).ToList();
+
+    private static bool IsInScopeFolder(string path, string folder) =>
+        folder.Length == 0 || path.Equals(folder, StringComparison.OrdinalIgnoreCase) || path.StartsWith(folder + "\\", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>走査する範囲の外にある作品を、ライブラリから外す（ファイルはそのまま。タグ・お気に入り・続きからも消える）。外した数。</summary>
+    private int RemoveOutsideScope(RootStatus root, IReadOnlyList<string>? scope)
+    {
+        if (scope is null)
+            return 0;
+        lock (_fileChangeGate)
+            return store.RemoveWorksOutside(root.Root.Id, scope);
+    }
+
+    /// <summary>
+    /// つながっているルートで、走査する範囲の外にある作品をライブラリから外す（ディスクは読まない）。外した数。
+    /// 2026-11-12: 前の版でルート全体を走査して取り込んだ作品（メディアのフォルダーの外）を片づける。
+    /// </summary>
+    public int RemoveWorksOutsideScope() =>
+        GetRoots().Where(r => r.State == RootState.Online).Sum(r => RemoveOutsideScope(r, ScanScope(r)));
 
     /// <summary>
     /// ルートの中のフォルダーだけを走査して DB に反映する（v1.15.0。2026-11-11 ユーザー指示「走査するときはそのメディアだけを対象にして。全部走査しないで」）。
@@ -189,14 +237,16 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
     {
         if (root.State != RootState.Online || root.CurrentPath is null)
             return null;
-        var normalized = folders.Select(f => f.Replace('/', '\\').Trim('\\')).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var normalized = NormalizeFolders(folders);
         if (normalized.Count == 0 || normalized.Any(f => f.Length == 0))
-            return Scan(root, null, progress, cancellationToken);
-        // 別のフォルダーの中にあるフォルダーは、外側を読めば足りる
-        var scope = normalized
-            .Where(f => !normalized.Any(o => o.Length < f.Length && f.StartsWith(o + "\\", StringComparison.OrdinalIgnoreCase)))
-            .ToList();
-        return Scan(root, scope, progress, cancellationToken);
+            return ScanRoot(root, progress, cancellationToken);
+        // 2026-11-12: 走査する範囲（メディアの対象フォルダー・新着の整理）と重なるところだけを読む
+        var allowed = ScanScope(root);
+        var scope = Outermost(allowed is null ? normalized
+            : [.. normalized.Where(f => allowed.Any(a => IsInScopeFolder(f, a))), .. allowed.Where(a => normalized.Any(f => IsInScopeFolder(a, f)))]);
+        var summary = Scan(root, scope, progress, cancellationToken);
+        RemoveOutsideScope(root, allowed);
+        return summary;
     }
 
     private ScanSummary Scan(RootStatus root, IReadOnlyList<string>? scope, IProgress<int>? progress, CancellationToken cancellationToken)

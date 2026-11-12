@@ -140,7 +140,22 @@ public partial class ShellViewModel
             return;
         _library.UpdateMediaDefinition(media.Id, media.Name, media.Icon, !shown);
         ReloadMedia();
-        StatusText = shown ? $"左の一覧に「{media.Name}」を出しました" : $"左の一覧の「{media.Name}」を隠しました（作品・ファイルには触れません）";
+        // 2026-11-12 から走査は隠していないメディアの対象フォルダーだけ: 隠したメディアだけのフォルダーは次の走査から読まず、出したらすぐ走査する
+        StatusText = shown ? $"「{media.Name}」を出しました" : $"「{media.Name}」を隠しました（ファイルには触れません。次の走査から、このメディアだけの対象フォルダーは読みません）";
+        if (shown)
+            _ = ScanShownMediaAsync(media);
+    }
+
+    /// <summary>出したメディアの対象フォルダーを走査する（隠している間は走査しないので、作品が入っていないことがある）。作品が入っていれば走査しない。</summary>
+    private async Task ScanShownMediaAsync(MediaShelf.Core.Model.MediaDefinition media)
+    {
+        var matcher = new MediaMatcher(media);
+        if (IsScanning || media.Folders.Count == 0 || _allWorks.Any(matcher.Contains))
+            return;
+        _scanFolders = media.Folders.GroupBy(f => f.RootId, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => (IReadOnlyList<string>)[.. g.Select(f => f.RelativePath)], StringComparer.Ordinal);
+        _scanOnly = [.. _scanFolders.Keys];
+        await ScanAllCommand.ExecuteAsync(null);
     }
 
     /// <summary>名前を確かめる（空・ほかのメディアや左の一覧の項目と同じは不可）。問題なければ null。</summary>

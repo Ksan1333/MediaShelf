@@ -91,7 +91,8 @@ public sealed class RegisterFolderTests : IDisposable
 
         _library.ScanRoot(root);
         Assert.Equal(work.Id, Work("架空の動画").Id); // 走査し直しても同じ作品
-        Assert.Contains(_library.ListWorks(), w => w.Title == "架空の音声");
+        // 2026-11-12 から、どのメディアの対象フォルダーでもない場所（ここでは上のフォルダーの残り）は走査しない
+        Assert.DoesNotContain(_library.ListWorks(), w => w.Title == "架空の音声");
     }
 
     [Fact]

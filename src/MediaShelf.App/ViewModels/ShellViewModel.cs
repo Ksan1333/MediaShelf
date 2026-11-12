@@ -195,6 +195,7 @@ public sealed partial class ShellViewModel : ObservableObject
         LoadAiTagSettings(view);
         _pendingRescans.UnionWith(view.PendingRescans ?? []);
         _titleRulesVersion = view.TitleRulesVersion;
+        _scanScopeVersion = view.ScanScopeVersion;
         CardWidth = MinCardWidthFor(CardSize);
         ColumnCount = 5;
         InitScreenTabs(); // v0.71.0: 画面のタブ（2026-11-10 から前回のタブは開かない）
@@ -410,6 +411,7 @@ public sealed partial class ShellViewModel : ObservableObject
             DuplicateFolders: _duplicateFolders.Count > 0 ? [.. _duplicateFolders] : null,
             TileColors: _tileColors.Count > 0 ? new Dictionary<string, string>(_tileColors) : null,
             TitleRulesVersion: _titleRulesVersion,
+            ScanScopeVersion: _scanScopeVersion,
             CardSizes: _cardSizes.Count > 0 ? new Dictionary<string, CardSize>(_cardSizes) : null));
     }
 

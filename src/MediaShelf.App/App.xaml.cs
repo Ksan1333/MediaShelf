@@ -67,6 +67,7 @@ public partial class App : Application
                 // 前回の一覧をキャッシュから先に出し、DB は裏で読み直す（2026-11-12。28 万件で DB から 9 秒ほどかかる）
                 await shell.ShowCachedLibraryAsync();
                 await shell.RefreshTitlesOnceAsync();
+                await shell.RemoveOutsideScopeOnceAsync(); // 2026-11-12: メディアのフォルダーの外で取り込んでいた作品を一度だけ片づける
                 await shell.ReloadAsync();
             }
             // MediaPick のデータを取り込む（統合の段階2）。ライブラリの読み込みと並べて、裏で済ませる
