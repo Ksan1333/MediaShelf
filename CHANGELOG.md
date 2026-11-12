@@ -7,6 +7,7 @@
 ### Changed
 
 - データの場所（.ksanhub）を、KsanHub の「場所を変更」で移した場所（ユーザーの環境変数 KSANHUB_HOME）に合わせる。KSANHUB_HOME がなければ今までどおり %USERPROFILE%\.ksanhub。MediaPick から引き継ぐときの場所も同じ（KsanHome.Of）。テストの一時フォルダでは環境変数を見ない
+- DB を移す前の複製（library.db.v{版}.{日時}.bak。1 つ 600MB ほど）を、データの場所ではなく KsanHub のバックアップの保存先の mediashelf\app-backups に作る（2026-11-12 ユーザー希望「全てのアプリはKsanHubの保存場所を読み取りそこにバックアップやデータを作成するようにしてほしい」）。データの場所にある前の複製も起動時に移す。保存先のドライブがつながっていないときは今までどおり DB の横（KsanHome.AppBackups）
 
 ## [2.1.0] - 2026-11-12
 
