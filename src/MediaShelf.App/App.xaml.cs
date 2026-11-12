@@ -47,10 +47,15 @@ public partial class App : Application
             shell.StatusText = "データの場所を %USERPROFILE%\\.ksanhub\\MediaShelf に移しました";
         MainWindow = new MainWindow { DataContext = shell };
         // 再生中に閉じても、続きからの位置を保存する
+        // 閉じる処理の段階を crash.log に残し（どこで止まったか分かるように）、10 秒たっても終わらなければ終わらせる（ExitWatchdog）
         MainWindow.Closing += (_, _) =>
         {
+            ExitWatchdog.Start();
+            MediaShelf.App.Collect.CrashLog.Write("終了処理 窓を閉じる");
             shell.StopPlaybackForExit();
+            MediaShelf.App.Collect.CrashLog.Write("終了処理 再生を止めて保存した");
         };
+        MainWindow.Closed += (_, _) => MediaShelf.App.Collect.CrashLog.Write("終了処理 窓を閉じた");
         // 起動したらホームを出す（v0.57.0）。読み込む前に切り替え、重い「すべて」の一覧を作らない（v0.58.0）。
         // 前回のタブは開き直さない（2026-11-10 ユーザー指定「アプリを開くと勝手に複数タブ開く。これやめてほしい」）。
         // 窓を出す前に切り替えて、最初の画面を 2 度描かない（v1.14.0）
@@ -105,7 +110,11 @@ public partial class App : Application
             await shell.OpenFileAsync(path, shell.IsViewerOnly ? null : reload);
             await shell.LeaveViewerOnlyIfNothingOpenAsync();
         }), _listening.Token);
-        Exit += (_, _) => _listening.Cancel();
+        Exit += (_, _) =>
+        {
+            MediaShelf.App.Collect.CrashLog.Write("終了処理 アプリを終える");
+            _listening.Cancel();
+        };
 
         if (openPath is not null)
         {

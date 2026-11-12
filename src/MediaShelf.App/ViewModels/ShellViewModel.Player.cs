@@ -261,8 +261,10 @@ public sealed partial class ShellViewModel
     {
         HideHoverPreview();
         StopPlayer();
+        MediaShelf.App.Collect.CrashLog.Write("終了処理 再生を止めた");
         RecordRunningGamesForExit();
-        _progressSave.Wait(TimeSpan.FromSeconds(5));
+        if (!_progressSave.Wait(TimeSpan.FromSeconds(5)))
+            MediaShelf.App.Collect.CrashLog.Write("終了処理 続きからの位置の保存が 5 秒で終わらなかった");
     }
 
     private void StopPlayer()
