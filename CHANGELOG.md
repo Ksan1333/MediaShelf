@@ -6,7 +6,7 @@
 
 ### Changed
 
-- データの場所（\.ksanhub）を、KsanHub の「場所を変更」で移した場所（ユーザーの環境変数 KSANHUB_HOME）に合わせる。KSANHUB_HOME がなければ今までどおり %USERPROFILE%\.ksanhub。MediaPick から引き継ぐときの場所も同じ（KsanHome.Of）。テストの一時フォルダでは環境変数を見ない
+- データの場所（.ksanhub）を、KsanHub の「場所を変更」で移した場所（ユーザーの環境変数 KSANHUB_HOME）に合わせる。KSANHUB_HOME がなければ今までどおり %USERPROFILE%\.ksanhub。MediaPick から引き継ぐときの場所も同じ（KsanHome.Of）。テストの一時フォルダでは環境変数を見ない
 
 ## [2.1.0] - 2026-11-12
 
