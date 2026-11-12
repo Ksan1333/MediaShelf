@@ -20,6 +20,12 @@ public static class Program
 
         var args = Environment.GetCommandLineArgs();
         if (IsKsanHubInstall(args)) return;
+        // 終わったあとの書き戻し（SSD の作業用 → .ksanhub。2026-11-12）: 画面を出さずに写して終わる
+        if (args.Contains(Services.DataMirror.MirrorArg))
+        {
+            Environment.ExitCode = Services.DataMirror.RunMirrorProcess(args);
+            return;
+        }
 
         // ほかのアプリから開くファイルを頼まれた（v1.13.0）: MediaShelf がもう動いていれば、そちらに渡して終わる
         // （画面の書き出し（--render-snapshot）では、動いている MediaShelf に触れない）

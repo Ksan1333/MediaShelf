@@ -37,8 +37,12 @@ public partial class App : Application
             return;
         }
 
-        var (dataDirectory, moved) = AppComposition.ResolveDataDirectory(AppComposition.PreviousDataDirectory, AppComposition.DefaultDataDirectory);
-        var copied = AppComposition.CopyLegacyData(AppComposition.LegacyDataDirectory, dataDirectory);
+        var (storedDirectory, moved) = AppComposition.ResolveDataDirectory(AppComposition.PreviousDataDirectory, AppComposition.DefaultDataDirectory);
+        var copied = AppComposition.CopyLegacyData(AppComposition.LegacyDataDirectory, storedDirectory);
+        // .ksanhub が別のドライブ（USB の HDD など）にあれば、SSD に写したもので動かし、終わるたびに書き戻す（2026-11-12）。
+        // エクスプローラーから開いたビュワーだけの起動では、写すのを待たせない（写し直しが要るときは .ksanhub 側をそのまま使う）
+        var placement = await Views.DataMirrorWindow.PrepareAsync(this, storedDirectory, allowSeed: OpenFileChannel.PathFromArgs(e.Args, skipExe: false) is null);
+        var dataDirectory = placement.WorkDirectory;
         var library = AppComposition.CreateLibrary(dataDirectory, AppComposition.MigrationBackupDirectory);
         var shell = AppComposition.CreateShell(dataDirectory, library, AppComposition.CreateThumbnails(dataDirectory));
         if (copied)
@@ -50,7 +54,11 @@ public partial class App : Application
         // 閉じる処理の段階を crash.log に残し（どこで止まったか分かるように）、10 秒たっても終わらなければ終わらせる（ExitWatchdog）
         MainWindow.Closing += (_, _) =>
         {
-            ExitWatchdog.Start();
+            ExitWatchdog.Start(kill: () =>
+            {
+                DataMirror.LaunchMirror(placement);
+                System.Diagnostics.Process.GetCurrentProcess().Kill();
+            });
             MediaShelf.App.Collect.CrashLog.Write("終了処理 窓を閉じる");
             shell.StopPlaybackForExit();
             MediaShelf.App.Collect.CrashLog.Write("終了処理 再生を止めて保存した");
@@ -114,6 +122,7 @@ public partial class App : Application
         {
             MediaShelf.App.Collect.CrashLog.Write("終了処理 アプリを終える");
             _listening.Cancel();
+            DataMirror.LaunchMirror(placement);
         };
 
         if (openPath is not null)
