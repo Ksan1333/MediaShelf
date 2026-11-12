@@ -58,8 +58,8 @@ public partial class SitePage : UserControl
         review = new ReviewPanel(store, source, status, url => { ShowSite(); Navigate(url); }) { Visibility = Visibility.Collapsed };
         ContentHost.Children.Add(view);
         ContentHost.Children.Add(review);
-        downloads.Changed += (src, id) => { if (src == source && id.Length > 0) PushStates([id]); };
-        downloads.ProgressChanged += (src, id) => { if (src == source && id.Length > 0 && IsVisible) PushStates([id]); };
+        downloads.Changed += (src, id) => { if (id.Length > 0 && IdsShowing(src, id) is { Count: > 0 } ids) PushStates(ids); };
+        downloads.ProgressChanged += (src, id) => { if (id.Length > 0 && IsVisible && IdsShowing(src, id) is { Count: > 0 } ids) PushStates(ids); };
         ShowSite();
         RefreshFolder();
     }
@@ -492,24 +492,43 @@ public partial class SitePage : UserControl
             "MediaShelf - 保存済み", MessageBoxButton.OK, MessageBoxImage.Warning);
     }
 
+    /// <summary>ASMR Online の画面で、日本語版の DLsite の保存に回した翻訳版（DLsite の作品番号 → この画面の作品）。PushStates で覚える。</summary>
+    readonly Dictionary<string, HashSet<string>> sentToDlsite = new(StringComparer.Ordinal);
+
+    /// <summary>保存の状態が変わった作品（src・id）を、この画面で出している作品の ID にする。</summary>
+    List<string> IdsShowing(string src, string id)
+    {
+        if (src == source) return [id];
+        if (source == Sources.AsmrOne && src == Sources.Dlsite)
+            return [id, .. sentToDlsite.TryGetValue(id, out var from) ? from : []]; // ASMR Online の作品も DLsite の作品番号
+        return [];
+    }
+
     /// <summary>ページ上のバッジに、確認・保存・進捗の状態を送る。</summary>
     void PushStates(IEnumerable<string> ids)
     {
         if (view.CoreWebView2 is null) return;
-        var list = ids.ToList();
+        var list = ids.Distinct().ToList();
         if (list.Count == 0) return;
         var saved = store.GetStates(source, list);
-        // ASMR Online の作品は DLsite の作品番号なので、DLsite で保存した作品も保存済みとして出す
-        var dlsiteSaved = source == Sources.AsmrOne ? store.GetStates(Sources.Dlsite, list) : null;
+        // ASMR Online の作品は DLsite の作品番号なので、DLsite で保存した作品も保存済みとして出す。
+        // 翻訳版を日本語版の DLsite の保存に回したものは、回した先の保存の状態（待機・進み具合・失敗・保存済み）を出す（2026-11-12）
+        var editions = source == Sources.AsmrOne ? store.GetEditions(source, list) : [];
+        foreach (var (from, to) in editions)
+            (sentToDlsite.TryGetValue(to, out var set) ? set : sentToDlsite[to] = []).Add(from);
+        string DlsiteId(string id) => editions.TryGetValue(id, out var to) ? to : id;
+        var dlsiteSaved = source == Sources.AsmrOne ? store.GetStates(Sources.Dlsite, list.Select(DlsiteId)) : null;
         var items = new Dictionary<string, object>();
         foreach (var id in list)
         {
             saved.TryGetValue(id, out var st);
-            var job = downloads.Find(source, id);
+            var job = downloads.Find(source, id) is { IsActive: true } own ? own
+                : editions.ContainsKey(id) && downloads.Find(Sources.Dlsite, DlsiteId(id)) is { } sent ? sent
+                : downloads.Find(source, id);
             items[id] = new
             {
                 r = st?.Reviewed ?? false,
-                s = ((st?.Saved ?? false) || (dlsiteSaved?.TryGetValue(id, out var ds) == true && ds.Saved)) && job is not { IsActive: true },
+                s = ((st?.Saved ?? false) || (dlsiteSaved?.TryGetValue(DlsiteId(id), out var ds) == true && ds.Saved)) && job is not { IsActive: true },
                 q = job?.State is DownloadState.Waiting or DownloadState.Preparing,
                 p = job?.State == DownloadState.Downloading ? (int?)Math.Max(-1, (int)job.Progress) : null,
                 f = job?.State == DownloadState.Failed,

@@ -652,27 +652,18 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
         using var response = await web.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
         ThrowIfFailed(response);
         var total = response.Content.Headers.ContentLength ?? 0;
-        var progress = new Progress<long>(received =>
+        await ReceiveAsync(response, (from, token) =>
+        {
+            var again = new HttpRequestMessage(HttpMethod.Get, url);
+            if (referer != null) again.Headers.Referrer = new Uri(referer);
+            again.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(from, null);
+            return web.SendAsync(again, HttpCompletionOption.ResponseHeadersRead, token);
+        }, path, received => _ = dispatcher.BeginInvoke(() =>
         {
             var part = total > 0 ? Math.Min(1, received / (double)total) : 0;
             job.Progress = Math.Round((index + part) * 100.0 / files, 1);
             RaiseProgress(job);
-        });
-        // 進み具合は 0.25 秒ごとに知らせる
-        await Task.Run(async () =>
-        {
-            await using var src = await response.Content.ReadAsStreamAsync(ct);
-            await using var dst = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16, useAsync: true);
-            var buffer = new byte[1 << 16];
-            long received = 0, lastReport = 0;
-            int read;
-            while ((read = await src.ReadAsync(buffer, ct)) > 0)
-            {
-                await dst.WriteAsync(buffer.AsMemory(0, read), ct);
-                received += read;
-                if (Environment.TickCount64 - lastReport >= 250) { lastReport = Environment.TickCount64; ((IProgress<long>)progress).Report(received); }
-            }
-        }, ct);
+        }), $"{job.Source} {job.Id}", ct);
     }
 
     /// <summary>
@@ -880,26 +871,17 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
         if (name.Length == 0 || name.EndsWith(".html", StringComparison.OrdinalIgnoreCase)) name = $"{work.Id}{(files > 1 ? $".part{index + 1}" : "")}.zip";
 
         var total = response.Content.Headers.ContentLength ?? 0;
-        var progress = new Progress<long>(received =>
+        await ReceiveAsync(response, (from, token) =>
+        {
+            var again = new HttpRequestMessage(HttpMethod.Get, url);
+            again.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(from, null);
+            return client.SendAsync(again, HttpCompletionOption.ResponseHeadersRead, token);
+        }, path, received => _ = dispatcher.BeginInvoke(() =>
         {
             var part = total > 0 ? Math.Min(1, received / (double)total) : 0;
             job.Progress = Math.Round((index + part) * 100.0 / files, 1);
             RaiseProgress(job);
-        });
-        await Task.Run(async () =>
-        {
-            await using var src = await response.Content.ReadAsStreamAsync(ct);
-            await using var dst = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16, useAsync: true);
-            var buffer = new byte[1 << 16];
-            long received = 0, lastReport = 0;
-            int read;
-            while ((read = await src.ReadAsync(buffer, ct)) > 0)
-            {
-                await dst.WriteAsync(buffer.AsMemory(0, read), ct);
-                received += read;
-                if (Environment.TickCount64 - lastReport >= 250) { lastReport = Environment.TickCount64; ((IProgress<long>)progress).Report(received); }
-            }
-        }, ct);
+        }), $"DLsite {job.Id}", ct);
         return name;
     }
 
@@ -1057,6 +1039,7 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
     void SwitchToDlsite(DownloadJob job, AsmrOneWork asked)
     {
         var jp = asked.OriginalId!;
+        store.RecordEdition(Sources.AsmrOne, asked.Id, jp); // ASMR Online の画面で、回した先の保存の状態を出す
         job.State = DownloadState.Canceled;
         Raise(job.Source, job.Id); // 保存待ちの記録を消す
         Jobs.Remove(job);
@@ -1155,30 +1138,120 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
     /// <summary>ASMR Online のファイルを1つ取って path に書く。受け取った大きさを report に知らせる。</summary>
     async Task DownloadAsmrOneFileAsync(string url, string path, Action<long> report, CancellationToken ct)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, url);
-        request.Headers.Referrer = new Uri("https://asmr.one/");
-        using var response = await web.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
-        ThrowIfFailed(response);
-        await Task.Run(async () =>
+        Task<HttpResponseMessage> Send(long from, CancellationToken token)
         {
-            await using var src = await response.Content.ReadAsStreamAsync(ct);
-            await using var dst = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16, useAsync: true);
-            var buffer = new byte[1 << 16];
-            long received = 0, lastReport = 0;
-            int read;
-            while ((read = await src.ReadAsync(buffer, ct)) > 0)
-            {
-                await dst.WriteAsync(buffer.AsMemory(0, read), ct);
-                received += read;
-                if (Environment.TickCount64 - lastReport >= 250)
-                {
-                    lastReport = Environment.TickCount64;
-                    var r = received;
-                    _ = dispatcher.BeginInvoke(() => report(r));
-                }
-            }
-        }, ct);
+            var request = new HttpRequestMessage(HttpMethod.Get, url);
+            request.Headers.Referrer = new Uri("https://asmr.one/");
+            if (from > 0) request.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(from, null);
+            return web.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
+        }
+        using var response = await Send(0, ct);
+        ThrowIfFailed(response);
+        await ReceiveAsync(response, Send, path, received => _ = dispatcher.BeginInvoke(() => report(received)), "ASMR Online", ct);
     }
+
+    /// <summary>受け取りの途中で通信が切れたときに、続きから取り直す回数。</summary>
+    const int ResumeAttempts = 5;
+
+    /// <summary>
+    /// 応答の中身を path に書く。受け取った大きさ（続きから取り直した分を含む）を 250 ミリ秒ごとに report に知らせる。
+    /// 途中で通信が切れたら（2026-11-12 ユーザー報告「The response ended prematurely, with at least 29904832 additional bytes expected」）、
+    /// 少し待って resume で続き（Range）を頼み、書いたところから続ける。サーバーが続きに応じなければ最初から取り直す。
+    /// </summary>
+    Task ReceiveAsync(HttpResponseMessage first, Func<long, CancellationToken, Task<HttpResponseMessage>> resume, string path,
+        Action<long> report, string label, CancellationToken ct) =>
+        ReceiveAsync(first, resume, path, report, line => Log($"{label}：{line}"), TimeSpan.FromSeconds(2), ct);
+
+    /// <param name="log">取り直したことの記録。</param>
+    /// <param name="wait">取り直す前に待つ時間（n 回目は n 倍待つ）。</param>
+    public static async Task ReceiveAsync(HttpResponseMessage first, Func<long, CancellationToken, Task<HttpResponseMessage>> resume, string path,
+        Action<long> report, Action<string> log, TimeSpan wait, CancellationToken ct)
+    {
+        var response = first;
+        var firstWasPage = first.Content.Headers.ContentType?.MediaType?.StartsWith("text/html", StringComparison.OrdinalIgnoreCase) == true;
+        try
+        {
+            long have = 0;
+            for (var attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    var from = have;
+                    var current = response;
+                    await Task.Run(() => CopyAsync(current, path, from, report, ct), ct);
+                    return;
+                }
+                catch (BrokenTransferException ex) when (attempt < ResumeAttempts)
+                {
+                    log($"受け取りの途中で通信が切れました（{attempt} 回目。{ex.InnerException?.Message}）。続きから取り直します");
+                }
+                catch (BrokenTransferException ex)
+                {
+                    throw new IOException($"通信が途中で切れました（{ResumeAttempts} 回続きから取り直しても受け取れませんでした）。少し待って再試行してください。", ex.InnerException);
+                }
+                // 続きを頼む（つながらなければ、それも 1 回と数える）
+                while (true)
+                {
+                    await Task.Delay(wait * attempt, ct);
+                    have = File.Exists(path) ? new FileInfo(path).Length : 0;
+                    if (!ReferenceEquals(response, first)) response.Dispose();
+                    response = first;
+                    try
+                    {
+                        response = await resume(have, ct);
+                        break;
+                    }
+                    catch (HttpRequestException ex) when (ex.StatusCode is null && attempt < ResumeAttempts - 1 && !ct.IsCancellationRequested)
+                    {
+                        log($"続きを頼めませんでした（{attempt} 回目。{ex.Message}）");
+                        attempt++;
+                    }
+                }
+                if (response.StatusCode == System.Net.HttpStatusCode.RequestedRangeNotSatisfiable && have > 0)
+                    return; // 書き終えていた
+                ThrowIfFailed(response);
+                // ファイルの代わりにページ（ログインの画面など）が返ってきたら、ファイルに混ぜずに止める
+                if (!firstWasPage && response.Content.Headers.ContentType?.MediaType?.StartsWith("text/html", StringComparison.OrdinalIgnoreCase) == true)
+                    throw new IOException("通信が途中で切れたあと、続きを受け取れませんでした（ファイルの代わりにページが返ってきました）。再試行してください。");
+                // 続きに応じない（200 で全体を返した）か、頼んだところと違うところから返したときは、最初から書き直す
+                if (response.StatusCode != System.Net.HttpStatusCode.PartialContent || response.Content.Headers.ContentRange?.From != have)
+                    have = 0;
+            }
+        }
+        finally
+        {
+            if (!ReferenceEquals(response, first)) response.Dispose();
+        }
+    }
+
+    /// <summary>応答の中身を path の from バイト目から書く（from が 0 なら作り直す）。読み出しで通信が切れたら BrokenTransferException。</summary>
+    static async Task CopyAsync(HttpResponseMessage response, string path, long from, Action<long> report, CancellationToken ct)
+    {
+        Stream src;
+        try { src = await response.Content.ReadAsStreamAsync(ct); }
+        catch (Exception ex) when (!ct.IsCancellationRequested && ex is IOException or HttpRequestException) { throw new BrokenTransferException(ex); }
+        await using var source = src;
+        await using var dst = new FileStream(path, from > 0 ? FileMode.Append : FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16, useAsync: true);
+        var buffer = new byte[1 << 16];
+        long received = from, lastReport = 0;
+        while (true)
+        {
+            int read;
+            try { read = await src.ReadAsync(buffer, ct); }
+            catch (Exception ex) when (!ct.IsCancellationRequested && ex is IOException or HttpRequestException) { throw new BrokenTransferException(ex); }
+            if (read == 0) break;
+            await dst.WriteAsync(buffer.AsMemory(0, read), ct);
+            received += read;
+            if (Environment.TickCount64 - lastReport >= 250)
+            {
+                lastReport = Environment.TickCount64;
+                report(received);
+            }
+        }
+    }
+
+    /// <summary>受け取りの途中で通信が切れた（ディスクへの書き込みの失敗とは分ける）。</summary>
+    sealed class BrokenTransferException(Exception inner) : Exception(inner.Message, inner);
 
     /// <summary>
     /// pixiv の作品を保存する。作品の情報と全ページの原寸画像の URL を /ajax/… から読み、画像は Referer を付けて1枚ずつ取る。

@@ -70,8 +70,9 @@
   // サイトのCSS（overflow や重なり順）の影響を受けないよう、ボタンはページとは別の固定レイヤーに描き、
   // サムネイルの位置に合わせて並べる。サイトのDOMには「薄く表示」用のクラスだけを付ける。
   const PAGE_STYLE = `
-  .md-dim img, .md-dim video { opacity: .35 !important; filter: grayscale(.7) !important; transition: opacity .2s; }
-  .md-dim:hover img, .md-dim:hover video { opacity: .9 !important; filter: none !important; }`;
+  .md-dim img, .md-dim video, .md-dim [role="img"] { opacity: .35 !important; filter: grayscale(.7) !important; transition: opacity .2s; }
+  .md-dim:hover img, .md-dim:hover video, .md-dim:hover [role="img"] { opacity: .9 !important; filter: none !important; }`;
+  // ↑ ASMR Online のカバー（Quasar の q-img）は <img> でなく、role="img" の枠の背景の画像なので、枠ごと薄くする（2026-11-12 ユーザー報告「網掛がかからない」）
 
   // MediaShelf の配色（2026-11-12 から）：暗い地（#1C1C1E）に白い文字、青（#0A84FF）を差し色。保存済みは緑（#30D158）
   const LAYER_STYLE = `

@@ -115,6 +115,9 @@ public sealed partial class Store
             source TEXT NOT NULL, external_id TEXT NOT NULL, account_id TEXT NOT NULL, title TEXT, url TEXT, seen_at TEXT NOT NULL,
             PRIMARY KEY(source, external_id, account_id));
         CREATE INDEX IF NOT EXISTS item_account_by_account ON item_account(source, account_id);
+        CREATE TABLE IF NOT EXISTS edition(
+            source TEXT NOT NULL, external_id TEXT NOT NULL, original_id TEXT NOT NULL, recorded_at TEXT NOT NULL,
+            PRIMARY KEY(source, external_id));
         """;
 
     DateTimeOffset Now => clock.GetUtcNow();
@@ -218,6 +221,32 @@ public sealed partial class Store
             ON CONFLICT(source, external_id) DO UPDATE SET path=excluded.path, completed_at=excluded.completed_at
             """, ("$s", source), ("$id", id), ("$path", path), ("$now", now));
         tx.Commit();
+    }
+
+    /// <summary>
+    /// 翻訳版の作品を、日本語版（DLsite の作品番号）の保存に回したことを記録する（2026-11-12 ユーザー報告「ASMROnlineで保存しても網掛がかからないし、
+    /// 保存済みともならない」: ASMR Online の画面で、回した先の保存の状態を出すため）。
+    /// </summary>
+    public void RecordEdition(string source, string id, string originalId)
+    {
+        using var c = Open();
+        Exec(c, """
+            INSERT INTO edition(source, external_id, original_id, recorded_at) VALUES($s, $id, $o, $now)
+            ON CONFLICT(source, external_id) DO UPDATE SET original_id=excluded.original_id, recorded_at=excluded.recorded_at
+            """, ("$s", source), ("$id", id), ("$o", originalId), ("$now", Iso(Now)));
+    }
+
+    /// <summary>指定IDのうち、日本語版の保存に回したものの、回した先の作品番号（記録のないIDは含まない）。</summary>
+    public Dictionary<string, string> GetEditions(string source, IEnumerable<string> ids)
+    {
+        using var c = Open();
+        var result = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var id in ids.Distinct())
+        {
+            using var cmd = Cmd(c, "SELECT original_id FROM edition WHERE source=$s AND external_id=$id", ("$s", source), ("$id", id));
+            if (cmd.ExecuteScalar() is string original) result[id] = original;
+        }
+        return result;
     }
 
     /// <summary>サイト上のバッジ表示用に、指定IDの確認・保存状態を返す（未登録のIDは含まない）。</summary>

@@ -62,3 +62,19 @@ public class DownloadQueueTests
         Assert.Equal(["2"], db.Store.GetQueued().Select(q => q.ExternalId));
     }
 }
+
+public class EditionTests
+{
+    [Fact]
+    public void 日本語版の保存に回した翻訳版は_回した先の作品番号を引ける()
+    {
+        // 2026-11-12 ユーザー報告「ASMROnlineで保存しても網掛がかからないし、保存済みともならない」
+        using var db = new TestDb();
+        db.Store.RecordEdition(Sources.AsmrOne, "RJ01000002", "RJ01000001");
+        db.Store.RecordEdition(Sources.AsmrOne, "RJ01000002", "RJ01000003"); // 記録し直せば新しいほう
+
+        var editions = db.Store.GetEditions(Sources.AsmrOne, ["RJ01000002", "RJ01000009", "RJ01000002"]);
+        Assert.Equal("RJ01000003", Assert.Single(editions).Value);
+        Assert.Empty(db.Store.GetEditions(Sources.Dlsite, ["RJ01000002"]));
+    }
+}
