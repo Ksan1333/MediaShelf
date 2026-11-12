@@ -42,7 +42,8 @@ public sealed partial class ShellViewModel
             return null;
         if (WorksCache.Deserialize(bytes) is not { } raw)
             return null;
-        var works = _library.WithPolicies(raw);
+        // 見つからない作品は出さない（前の版で書いたキャッシュには入っている。LoadSnapshot と同じ）
+        var works = _library.WithPolicies([.. raw.Where(w => w.Availability != MediaShelf.Core.Model.Availability.Missing)]);
         var index = WorkTagIndex.Build(works);
         Volatile.Write(ref _tagIndex, index);
         // タグの件数は DB で数えず、出す作品から数える（DB の件数は読み直したときに入る）

@@ -106,6 +106,34 @@ public sealed class LibraryServiceTests : IDisposable
     }
 
     [Fact]
+    public void MissingWorks_AreNotListed_ButComeBackWhenTheFileReturns()
+    {
+        // 2026-11-12 ユーザー指摘「音声のメディア別が崩れすぎてる」: フォルダーの名前を変えたあとの古いパスの作品（見つからない）が並んでいた
+        _volumes.Set("vol-e", _temp.Combine("E"));
+        _library.AddRoot(DemoLibrary.Create(_temp.Combine("E")));
+        _library.ScanRoot(_library.GetRoots().Single());
+        var shell = TestShell.Flat(new ShellViewModel(_library, new RecordingOpener([]), new NoDialogs()));
+        shell.Reload();
+        TestShell.ShowAllMedia(shell);
+        var before = shell.Works.Count;
+        var video = shell.Works.First(w => w.Title == "夜明けの記録").Work;
+        var full = Path.Combine(_library.GetRoots().Single().CurrentPath!, video.SourcePath);
+        var aside = full + ".aside";
+        File.Move(full, aside);
+
+        _library.ScanRoot(_library.GetRoots().Single());
+        shell.Reload();
+        Assert.Contains(_library.ListWorks(), w => w.Id == video.Id && w.Availability == Availability.Missing); // DB には残す
+        Assert.DoesNotContain(shell.Works, w => w.Work.Id == video.Id);
+        Assert.Equal(before - 1, shell.Works.Count);
+
+        File.Move(aside, full);
+        _library.ScanRoot(_library.GetRoots().Single());
+        shell.Reload();
+        Assert.Contains(shell.Works, w => w.Work.Id == video.Id);
+    }
+
+    [Fact]
     public void DriveLetterChange_IsFollowed_WithoutDuplicates()
     {
         _volumes.Set("vol-x", _temp.Combine("E"));

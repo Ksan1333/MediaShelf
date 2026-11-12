@@ -1017,7 +1017,10 @@ public sealed partial class ShellViewModel : ObservableObject
     {
         // v1.14.1: タグの数え上げ（24 万件で 1 秒）は作品の一覧と同時に読む
         var tags = Task.Run(_library.GetTagInfos);
-        var works = _library.ListWorks();
+        // 2026-11-12 ユーザー指摘「音声のメディア別が崩れすぎてる」: ファイルが消えた作品（見つからない）は一覧に出さない。
+        // フォルダーの名前を変えたあとの古いパスの作品が、自動のタグが付いているので消されずに残り、新しい作品の横に並んでいた（全体で約 9 万件）。
+        // DB には残す（ファイルが戻れば同じ作品としてタグ・お気に入りごと戻る）。
+        var works = _library.ListWorks().Where(w => w.Availability != Availability.Missing).ToList();
         Volatile.Write(ref _tagIndex, WorkTagIndex.Build(works)); // 画面のスレッドで数えずに済むように
         return (_library.GetRoots(), works, _library.GetFolderPolicies(), tags.GetAwaiter().GetResult(), _library.GetFolderFormats());
     }

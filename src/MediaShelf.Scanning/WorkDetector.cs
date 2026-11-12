@@ -59,7 +59,13 @@ public static partial class WorkDetector
         WorkCandidate Use(CandidateAsset? asset, ThumbnailMode mode) =>
             asset is null ? work : work with { ThumbnailPath = asset.RelativePath, ThumbnailMode = mode };
 
-        if (First(AssetRole.Cover) is { } cover)
+        // 音声の作品は、ほかの作品を紹介するフォルダーの画像（表紙の名前でも）を使わない
+        if (work.Kind == MediaKind.Audio && work.Unit == WorkUnit.Folder)
+        {
+            if (AudioCover(work) is { } audioCover)
+                return Use(audioCover, ThumbnailMode.Image);
+        }
+        else if (First(AssetRole.Cover) is { } cover)
             return Use(cover, ThumbnailMode.Image);
         // 既定のアプリで開く形式のファイル（v0.56.0）は Windows のサムネイル
         if (work.Unit == WorkUnit.File && FileClassifier.Classify(work.SourcePath) == FileCategory.Other)
@@ -76,7 +82,7 @@ public static partial class WorkDetector
             // 画像の束・投稿のフォルダー（v0.50.0 からマンガ）は最初の画像
             MediaKind.Manga => Use(First(AssetRole.Image), ThumbnailMode.Image),
             MediaKind.Video => Use(First(AssetRole.Video), ThumbnailMode.Shell),
-            MediaKind.Audio when First(AssetRole.Image) is { } image => Use(image, ThumbnailMode.Image),
+            MediaKind.Audio when AudioCover(work) is { } image => Use(image, ThumbnailMode.Image),
             // 音声の ZIP は中のイラスト（なければ種類のアイコン）
             MediaKind.Audio when work.Unit == WorkUnit.File && FileClassifier.Classify(work.SourcePath) == FileCategory.Archive
                 => Use(First(AssetRole.AudioTrack), ThumbnailMode.ZipFirstImage),
@@ -89,6 +95,35 @@ public static partial class WorkDetector
             _ => work,
         };
     }
+
+    /// <summary>
+    /// 音声の作品の表紙にする画像（2026-11-12 ユーザー指摘「音声のメディア別が崩れすぎてる」）。
+    /// ほかの作品を紹介するフォルダー（シリーズ続編情報・宣伝 など）の画像は使わない（別の作品のジャケットが表紙になっていた）。
+    /// 表紙の名前（cover・ジャケット などで始まる）の画像、名前にパッケージ・ジャケット・表紙・pake・pkg などが入る画像を先に、「差分」の画像は後にし、あとは浅い順・並びの順。
+    /// </summary>
+    private static CandidateAsset? AudioCover(WorkCandidate work)
+    {
+        var root = work.Unit == WorkUnit.Folder ? work.SourcePath.TrimEnd('\\') + "\\" : "";
+        return work.Assets
+            .Where(a => a.Role is AssetRole.Image or AssetRole.Cover)
+            .Select(a => (Asset: a, Inner: a.RelativePath.StartsWith(root, StringComparison.OrdinalIgnoreCase) ? a.RelativePath[root.Length..] : a.RelativePath))
+            .Where(x => !(Path.GetDirectoryName(x.Inner) ?? "").Split('\\').Any(f => OtherWorksFolderPattern().IsMatch(f)))
+            .OrderBy(x => x.Asset.Role == AssetRole.Cover ? 0 : 1)
+            .ThenBy(x => JacketNamePattern().IsMatch(Path.GetFileNameWithoutExtension(x.Inner)) ? 0 : 1)
+            .ThenBy(x => Path.GetFileNameWithoutExtension(x.Inner).Contains("差分", StringComparison.Ordinal) ? 1 : 0)
+            .ThenBy(x => x.Inner.Count(c => c == '\\'))
+            .ThenBy(x => x.Asset.Ordinal)
+            .Select(x => x.Asset)
+            .FirstOrDefault();
+    }
+
+    // ほかの作品の紹介: シリーズ続編情報 / 続編 / 他作品 / 宣伝 / 告知 / 新作 / おすすめ / 紹介
+    [GeneratedRegex(@"シリーズ|続編|他作品|宣伝|告知|新作|おすすめ|オススメ|紹介")]
+    private static partial Regex OtherWorksFolderPattern();
+
+    // 表紙らしい名前: パッケージ / ジャケット / 表紙 / cover / jacket / package / pake / pkg
+    [GeneratedRegex(@"パッケージ|ジャケット|表紙|cover|jacket|package|pake|pkg", RegexOptions.IgnoreCase)]
+    private static partial Regex JacketNamePattern();
 
     private sealed record VisitContext(Func<string, bool> IsMusicFolder, Func<string, IReadOnlyList<Regex>?> FormatOf, Func<string, GroupingAt?> GroupingOf,
         ScanFormats Formats);

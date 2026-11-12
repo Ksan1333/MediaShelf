@@ -168,6 +168,23 @@ public sealed class WorkDetectorTests
     }
 
     [Fact]
+    public void AudioWork_Cover_PrefersThePackage_AndSkipsOtherWorksAds()
+    {
+        var works = WorkDetector.Detect(Tree(
+            @"作者^架空\架空の声\本編\01_はじまり.wav", @"作者^架空\架空の声\本編\02_おわり.wav",
+            @"作者^架空\架空の声\シリーズ続編情報\別の架空作品\ジャケット.jpg",
+            @"作者^架空\架空の声\特典\00_限定差分\01_差分.jpg",
+            @"作者^架空\架空の声\特典\イラスト\01_ノーマル.jpg",
+            @"作者^架空\架空の声\特典\イラスト\05_パッケージ.jpg",
+            @"作者^架空\宣伝だけ\本編\01_a.mp3", @"作者^架空\宣伝だけ\本編\02_b.mp3", @"作者^架空\宣伝だけ\他作品の紹介\x.jpg"));
+
+        Assert.Equal(@"作者^架空\架空の声\特典\イラスト\05_パッケージ.jpg", Single(works, @"作者^架空\架空の声").ThumbnailPath);
+        // ほかの作品の画像しかなければ、曲のサムネイル（Windows）にする
+        var adsOnly = Single(works, @"作者^架空\宣伝だけ");
+        Assert.Equal((ThumbnailMode.Shell, @"作者^架空\宣伝だけ\本編\01_a.mp3"), (adsOnly.ThumbnailMode, adsOnly.ThumbnailPath));
+    }
+
+    [Fact]
     public void AuthorFolder_DoesNotMergeVideoOrGameFolders_OrFlatPostFolders()
     {
         var works = WorkDetector.Detect(Tree(
