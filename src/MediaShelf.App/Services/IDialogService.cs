@@ -134,7 +134,7 @@ public sealed class WpfDialogService : IDialogService
     public MediaEditRequest? EditMedia(string heading, MediaEditRequest initial, MediaEditRequest? defaults, Func<MediaEditRequest, string?> validate,
         MediaEditOptions? options = null)
     {
-        var dialog = new MediaDialog(heading, initial, defaults, validate, options) { Owner = Application.Current?.MainWindow };
+        var dialog = new MediaDialog(heading, initial, defaults, validate, options, "足す") { Owner = Application.Current?.MainWindow };
         return dialog.ShowDialog() == true ? dialog.Value : null;
     }
 

@@ -2053,7 +2053,7 @@
                     <!-- メディア（v0.54.0。docs/design/media-definitions.md §5。仮 UI。細かい UI はユーザーが後日指定）
                          v0.65.0: ↑↓ をやめて取っ手（≡）のドラッグで並べ替え、「変える…」を歯車に。基本のメディアは隠す（消せない）、自分のメディアは消す -->
                     <TextBlock Text="メディアの一覧" Style="{StaticResource SettingsHeading}" />
-                    <TextBlock Style="{StaticResource SettingsNote}" Margin="4,0,0,8" Text="「メディア別」に並ぶ分類です。左の ≡ をドラッグすると並べ替えられます。「設定」で対象フォルダー・一覧での分け方などを変えます。" />
+                    <TextBlock Style="{StaticResource SettingsNote}" Margin="4,0,0,8" Text="「メディア別」に並ぶ分類です。左の ≡ をドラッグすると並べ替えられます。「設定」を押すと、その下で対象フォルダー・ファイルの種類などを変えられます（一覧での分け方は、一覧の右クリック「グループで表示」）。" />
                     <Border Style="{StaticResource SettingsCard}">
                         <StackPanel>
                             <!-- v0.62.0: 「登録したフォルダー」のカードをなくした。対象フォルダーを足すと裏で登録して走査する。すべて再走査はここ -->
@@ -2062,7 +2062,7 @@
                                 <Button Style="{StaticResource GhostButton}" Content="すべて再走査" Margin="8,0,0,0" Command="{Binding ScanAllCommand}" />
                             </StackPanel>
                             <TextBlock FontSize="13" Foreground="{StaticResource WarningBrush}" Margin="0,0,0,10" TextWrapping="Wrap"
-                                       Text="まだフォルダーがありません。各メディアの歯車で、対象フォルダーを足してください（足したフォルダーはすぐ走査します）。"
+                                       Text="まだフォルダーがありません。各メディアの「設定」で、対象フォルダーを足してください（足したフォルダーはすぐ走査します）。"
                                        Visibility="{Binding HasNoRoots, Converter={StaticResource BoolToVisibility}}" />
                             <!-- v1.12.0: 「すべて」のアイコンの色（メディアの行と同じ並び。取っ手の分だけ右へ） -->
                             <DockPanel x:Name="AllColorRow" Margin="32,0,0,4">
@@ -2083,8 +2083,9 @@
                                               DragOver="OnMediaDragOver" DragLeave="OnMediaDragLeave" Drop="OnMediaDrop">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate DataType="{x:Type vm:MediaRow}">
-                                            <Border x:Name="MediaRowBorder" Padding="2,6" CornerRadius="10" Background="Transparent" MouseLeftButtonDown="OnMediaRowDoubleClick">
-                                                <DockPanel>
+                                            <Border x:Name="MediaRowBorder" CornerRadius="10" Background="Transparent" MouseLeftButtonDown="OnMediaRowDoubleClick">
+                                                <StackPanel>
+                                                <DockPanel x:Name="MediaRowLine" Background="Transparent" Margin="2,6">
                                                     <!-- 取っ手（ドラッグで並べ替え。指カーソル） -->
                                                     <Border DockPanel.Dock="Left" Background="Transparent" Cursor="Hand" Padding="6,4" Margin="0,0,6,0" VerticalAlignment="Center"
                                                             ToolTip="ドラッグで並べ替え" AutomationProperties.Name="ドラッグで並べ替え"
@@ -2099,8 +2100,8 @@
                                                                 Click="OnOpenButtonMenu" ContextMenu="{StaticResource TileColorMenu}" Tag="{Binding ColorChoices}">
                                                             <StackPanel Orientation="Horizontal"><TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE790;" Margin="0,1,6,0" /><TextBlock Text="色" /></StackPanel>
                                                         </Button>
-                                                        <Button Style="{StaticResource RowTextButton}" ToolTip="名前・対象フォルダー・ファイルの種類・一覧での分け方・1 作品の決め方"
-                                                                Command="{Binding DataContext.EditMediaCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}">
+                                                        <Button Style="{StaticResource RowTextButton}" ToolTip="名前・アイコン・開き方・対象フォルダー・ファイルの種類（この下に開きます）"
+                                                                Command="{Binding DataContext.ToggleMediaEditorCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}">
                                                             <StackPanel Orientation="Horizontal"><TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE713;" Margin="0,1,6,0" /><TextBlock Text="設定" /></StackPanel>
                                                         </Button>
                                                         <Grid Width="84" Margin="6,0,0,0">
@@ -2159,9 +2160,14 @@
                                                         </TextBlock>
                                                     </StackPanel>
                                                 </DockPanel>
+                                                <!-- 2026-11-12: 「設定」で行の下にその場で開く（前は別の窓）。中身は MediaEditorHost が MediaEditor を作って入れる -->
+                                                <views:MediaEditorHost Margin="34,2,8,10" Padding="18,12,18,14" CornerRadius="12" Background="{StaticResource Surface2Brush}"
+                                                        BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" IsOpen="{Binding IsEditing}"
+                                                        Shell="{Binding DataContext, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                                </StackPanel>
                                             </Border>
                                             <DataTemplate.Triggers>
-                                                <Trigger SourceName="MediaRowBorder" Property="IsMouseOver" Value="True">
+                                                <Trigger SourceName="MediaRowLine" Property="IsMouseOver" Value="True">
                                                     <Setter TargetName="MediaRowBorder" Property="Background" Value="{StaticResource Surface2Brush}" />
                                                 </Trigger>
                                                 <DataTrigger Binding="{Binding IsShown}" Value="False">

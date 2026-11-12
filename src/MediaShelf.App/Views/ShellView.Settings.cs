@@ -91,14 +91,15 @@ public partial class ShellView
         return (count, lastBottom);
     }
 
-    /// <summary>行をダブルクリックしても設定（歯車）を開く。チェック・ボタンの上は除く。</summary>
+    /// <summary>行をダブルクリックしても設定を開く・畳む。チェック・ボタン・開いた設定の中は除く。</summary>
     private void OnMediaRowDoubleClick(object sender, MouseButtonEventArgs e)
     {
-        if (e.ClickCount != 2 || e.OriginalSource is not DependencyObject source || IsInside<System.Windows.Controls.Primitives.ButtonBase>(source))
+        if (e.ClickCount != 2 || e.OriginalSource is not DependencyObject source || IsInside<System.Windows.Controls.Primitives.ButtonBase>(source)
+            || IsInside<MediaEditor>(source))
             return;
         if ((sender as FrameworkElement)?.DataContext is MediaRow row && DataContext is ShellViewModel shell)
         {
-            shell.EditMediaCommand.Execute(row);
+            shell.ToggleMediaEditorCommand.Execute(row);
             e.Handled = true;
         }
     }

@@ -98,10 +98,12 @@ public partial class ShellViewModel
 
     private void RefreshMediaRows()
     {
+        // 開いている設定は、行を作り直しても開いたままにする
+        var editing = MediaRows.Where(r => r.IsEditing).Select(r => r.Media.Id).ToHashSet(StringComparer.Ordinal);
         MediaRows = _media.Select(m => new MediaRow(m, SetMediaShown)
         {
             FolderText = FolderSummary(m), ColorChoices = TileColorChoicesFor(m.Id, Views.NavTiles.DefaultColorOfMedia(m)),
-            ListText = ListViewText(ViewOfMedia(m)),
+            ListText = ListViewText(ViewOfMedia(m)), IsEditing = editing.Contains(m.Id),
         }).ToList();
         OnPropertyChanged(nameof(MediaRows));
     }
@@ -170,22 +172,41 @@ public partial class ShellViewModel
         return null;
     }
 
-    /// <summary>設定の行の歯車（v0.64.0 までは「変える…」）: 名前・アイコン・開き方（自分のメディア）・対象フォルダー・拡張子・まとめ方（基本メディアは「既定に戻す」も）。</summary>
+    /// <summary>
+    /// 設定の行の「設定」（2026-11-12 ユーザー回答「その形で進めて」。前は歯車で別の窓）: 行の下にその場で設定を開く・畳む。
+    /// 開くのは 1 つだけ（ほかの行は畳む）。中身は画面（MediaEditor）が BeginMediaEdit で作り、保存で ApplyMediaEditAsync を呼ぶ。
+    /// </summary>
     [RelayCommand]
-    private async Task EditMedia(MediaRow? row)
+    private void ToggleMediaEditor(MediaRow? row)
+    {
+        if (row is null)
+            return;
+        var open = !row.IsEditing;
+        foreach (var other in MediaRows.Where(r => !ReferenceEquals(r, row)))
+            other.IsEditing = false;
+        row.IsEditing = open;
+    }
+
+    /// <summary>メディアの設定を開く材料: 今の値・「既定に戻す」の値（基本メディア）・検査・フォルダーの選び方。消えたメディアなら null。</summary>
+    public MediaEditSession? BeginMediaEdit(MediaRow? row)
     {
         if (row is null || _media.FirstOrDefault(m => m.Id == row.Media.Id) is not { } media)
-            return;
+            return null;
         var defaults = BuiltinMedia.Of(media.BuiltinKey) is { } d
             ? new MediaEditRequest(d.Name, d.Icon, d.OpenAs, d.Extensions, media.Folders, null)
             : null;
-        var options = MediaEditOptionsFor(media);
-        var request = _dialogs.EditMedia($"「{media.Name}」の設定", ToRequest(media), defaults,
-            r => ValidateMediaEdit(r, media.Id), options);
-        if (request is null)
-            return;
-        if (await SaveMediaAsync(media.Id, request))
-            SetMediaListView(media.Id, request.ListGroupBy, request.ListDisplay);
+        return new MediaEditSession(media.Id, $"「{media.Name}」の設定", ToRequest(media), defaults,
+            r => ValidateMediaEdit(r, media.Id), MediaEditOptionsFor(media));
+    }
+
+    /// <summary>メディアの設定を保存する（やめた・保存できなかったら false）。一覧での分け方は変わったときだけ覚える。</summary>
+    public async Task<bool> ApplyMediaEditAsync(MediaEditSession session, MediaEditRequest request)
+    {
+        if (!await SaveMediaAsync(session.MediaId, request))
+            return false;
+        if (request.ListGroupBy != session.Initial.ListGroupBy || request.ListDisplay != session.Initial.ListDisplay)
+            SetMediaListView(session.MediaId, request.ListGroupBy, request.ListDisplay);
+        return true;
     }
 
     /// <summary>設定の「＋ メディアを足す」（D7。開き方は選べる。初期は画像ビューア・対象フォルダーなし）。</summary>
@@ -511,9 +532,17 @@ public partial class ShellViewModel
     }
 }
 
+/// <summary>メディアの設定を開く材料（ShellViewModel.BeginMediaEdit）。</summary>
+public sealed record MediaEditSession(string MediaId, string Heading, MediaEditRequest Initial, MediaEditRequest? Defaults,
+    Func<MediaEditRequest, string?> Validate, MediaEditOptions Options);
+
 /// <summary>設定の「メディア」の 1 行（左の一覧に出すかのチェックつき）。</summary>
 public sealed partial class MediaRow : ObservableObject
 {
+    /// <summary>行の下に設定を開いているか（2026-11-12）。</summary>
+    [ObservableProperty]
+    public partial bool IsEditing { get; set; }
+
     private readonly Action<string, bool> _changed;
 
     public MediaRow(MediaDefinition media, Action<string, bool> changed)

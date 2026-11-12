@@ -241,21 +241,23 @@ public sealed class MediaViewTests : IDisposable
         Assert.Equal(GroupBy.Kind, shell.GroupBy);
     });
 
+    /// <summary>2026-11-12: メディアの設定は 1 画面。一覧での分け方は出さず（受け取った値をそのまま返す）、1 作品の決め方は畳んでおく。</summary>
     [Fact]
-    public void Dialog_HasNoViewTab()
+    public void Editor_IsOnePage_WithoutListGrouping_AndTheAdvancedPartFolded()
     {
-        var tabs = StaRunner.Run(() =>
+        var (names, advanced, value) = StaRunner.Run(() =>
         {
             var options = new MediaEditOptions(true, () => null, f => f.RelativePath);
-            var request = new MediaEditRequest("架空のメディア", "picture", MediaKind.Image, ["jpg"], [new MediaFolder("root", "")], null);
-            var dialog = new MediaDialog("「架空のメディア」の設定", request, null, _ => null, options);
-            var tabBox = (ListBox)dialog.FindName("TabBox");
-            var names = tabBox.Items.Cast<MediaDialog.Choice<System.Windows.FrameworkElement>>().Select(i => i.Label).ToList();
-            Assert.Null(dialog.FindName("ViewPage"));
-            dialog.Close();
-            return names;
+            var request = new MediaEditRequest("架空のメディア", "picture", MediaKind.Image, ["jpg"], [new MediaFolder("root", "")], null,
+                ListGroupBy: GroupBy.Kind, ListDisplay: GroupDisplay.Sections);
+            var editor = new MediaEditor(request, null, _ => null, options);
+            var names = new[] { "TabBox", "ListPage", "ListTopFolder", "ViewPage" }.Where(n => editor.FindName(n) is not null).ToList();
+            var advanced = ((System.Windows.FrameworkElement)editor.FindName("AdvancedPanel")).Visibility;
+            return (names, advanced, editor.Value);
         });
-        Assert.Equal(["基本", "フォルダー", "ファイルの種類", "1 作品の決め方"], tabs); // 一覧での分け方は、表示を渡したときだけ
+        Assert.Empty(names);
+        Assert.Equal(System.Windows.Visibility.Collapsed, advanced);
+        Assert.Equal((GroupBy.Kind, GroupDisplay.Sections), (value.ListGroupBy!.Value, value.ListDisplay!.Value)); // 分け方は変えずに返す
     }
 
     [Fact]

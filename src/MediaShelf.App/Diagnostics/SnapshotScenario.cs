@@ -278,6 +278,8 @@ public static class SnapshotScenario
                     shell.AllowPermanentDelete = options.Demo;
                     shell.LoadExcluded();
                     MaskRootPaths(shell);
+                    if (options.Open is { } media && shell.MediaRows.FirstOrDefault(r => r.Name == media) is { } mediaRow)
+                        shell.ToggleMediaEditorCommand.Execute(mediaRow); // 2026-11-12: 「--open メディアの名前」でその行の設定を開いて描く
                 }
                 if (shell.IsHomePage)
                     Wait(shell.WhenHomeLoaded()); // v0.57.0: 使った記録を読み終えるまで
@@ -618,6 +620,14 @@ public static class SnapshotScenario
         return Task.CompletedTask;
     }
 
+    /// <summary>メディアの設定（設定の行で開くのと同じ中身）を、描くために窓に入れる。</summary>
+    private static Task ShowMediaEditor(ShellViewModel shell, SnapshotDialogs dialogs, MediaRow row)
+    {
+        var session = shell.BeginMediaEdit(row) ?? throw new InvalidOperationException("メディアがありません: " + row.Name);
+        dialogs.EditMedia(session.Heading, session.Initial, session.Defaults, session.Validate, session.Options);
+        return Task.CompletedTask;
+    }
+
     private static Task ShowSampleAiPrompt(SnapshotDialogs dialogs)
     {
         dialogs.ShowAiPrompt("「架空の生成画像 001」の生成の情報", new MediaShelf.Reading.AiPromptInfo("Stable Diffusion WebUI",
@@ -641,9 +651,9 @@ public static class SnapshotScenario
             "tag-rename-error" => shell.RenameTagCommand.ExecuteAsync(tag),
             "game-exe" => shell.EditGameSettingsCommand.ExecuteAsync(shell.Works.First(w => w.Title.Contains("架空のRPG", StringComparison.Ordinal))),
             "zip-extract" => shell.ExtractZipGameCommand.ExecuteAsync(shell.Works.First(w => w.Title.Contains("架空の体験版", StringComparison.Ordinal))),
-            "media" or "media-folders" or "media-grouping" or "media-list" or "media-files" => Run(shell.EditMediaCommand, shell.MediaRows.FirstOrDefault(r => r.Name == "CG") ?? shell.MediaRows[1]), // v0.55.0: 自分のメディア（対象フォルダー・拡張子・まとめ方）
-            "media-builtin" => Run(shell.EditMediaCommand, shell.MediaRows.First(r => r.Name == "画像")), // v0.55.1: 基本メディア（開き方は変えられない・まとめ方なし）
-            "media-video" => Run(shell.EditMediaCommand, shell.MediaRows.First(r => r.Name == "動画")), // v0.61.0（v0.69.0 で名前の形はなくした）
+            "media" or "media-grouping" => ShowMediaEditor(shell, dialogs, shell.MediaRows.FirstOrDefault(r => r.Name == "CG") ?? shell.MediaRows[1]), // v0.55.0: 自分のメディア（対象フォルダー・拡張子・まとめ方）
+            "media-builtin" => ShowMediaEditor(shell, dialogs, shell.MediaRows.First(r => r.Name == "画像")), // v0.55.1: 基本メディア（開き方は変えられない・まとめ方なし）
+            "media-video" => ShowMediaEditor(shell, dialogs, shell.MediaRows.First(r => r.Name == "動画")), // v0.61.0（v0.69.0 で名前の形はなくした）
             // v0.56.0: AI 生成画像の生成の情報（架空のプロンプト。本物の画像は読まない）
             "ai-prompt" => ShowSampleAiPrompt(dialogs),
             "mirror" => shell.BackupEverythingCommand.ExecuteAsync(null), // v1.2.0: 完全バックアップの確認（--page バックアップ で組を作る）
@@ -656,18 +666,9 @@ public static class SnapshotScenario
         task.GetAwaiter().GetResult();
 
         var dialog = dialogs.Captured ?? throw new InvalidOperationException("確認画面が開かれませんでした: " + shell.StatusText);
-        // v0.64.0: メディアの編集画面のタブ
-        if (dialog is Views.MediaDialog media)
-        {
-            switch (options.Dialog)
-            {
-                case "media-folders": media.SelectTab("フォルダー"); break;
-                case "media-grouping": media.SelectTab("1 作品の決め方"); break;
-                case "media-list": media.SelectTab("一覧での分け方"); break;
-                case "media-files": media.SelectTab("ファイルの種類"); break;
-                case "media-video": media.SelectTab("フォルダー"); break;
-            }
-        }
+        // 2026-11-12: メディアの設定は 1 画面（「media-grouping」は詳しい設定を開いて描く）
+        if (dialog is Views.MediaDialog media && options.Dialog == "media-grouping")
+            media.Editor.ShowAdvanced(true);
         var element = SnapshotDialogs.Render(dialog, out var width, out var height);
         SnapshotRenderer.RenderToPng(element, width, height, options.Scale, options.OutputPath);
     }

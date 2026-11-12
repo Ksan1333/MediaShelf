@@ -169,7 +169,7 @@ public sealed class MediaDefinitionTests : IDisposable
         shell.SelectedNav = shell.NavItems.Single(n => n.Label == "音声");
         var before = shell.GroupBy;
 
-        await shell.EditMediaCommand.ExecuteAsync(shell.MediaRows.Single(r => r.Name == "音声"));
+        await MediaEditing.EditAsync(shell, dialogs, shell.MediaRows.Single(r => r.Name == "音声"));
 
         Assert.Equal(before, dialogs.LastInitial!.ListGroupBy); // 画面には今の分け方を出す
         Assert.Equal(App.Services.GroupBy.Kind, shell.GroupBy);
@@ -192,7 +192,7 @@ public sealed class MediaDefinitionTests : IDisposable
         shell.Reload();
         shell.SelectedNav = shell.NavItems.Single(n => n.Label == "ドキュメント");
 
-        await shell.EditMediaCommand.ExecuteAsync(shell.MediaRows.Single(r => r.Name == "ドキュメント"));
+        await MediaEditing.EditAsync(shell, dialogs, shell.MediaRows.Single(r => r.Name == "ドキュメント"));
 
         Assert.Equal(("ドキュメント", "book"), (dialogs.LastDefaults!.Name, dialogs.LastDefaults.Icon)); // 「既定に戻す」の値
         Assert.Equal(["動画", "漫画", "音声", "ファンサイト"], Shown(shell));

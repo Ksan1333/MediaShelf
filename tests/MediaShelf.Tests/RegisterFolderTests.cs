@@ -127,7 +127,7 @@ public sealed class RegisterFolderTests : IDisposable
             return initial with { Folders = [picked] };
         };
 
-        await shell.EditMediaCommand.ExecuteAsync(shell.MediaRows.Single(r => r.Name == "音声"));
+        await MediaEditing.EditAsync(shell, dialogs, shell.MediaRows.Single(r => r.Name == "音声"));
 
         var root = Assert.Single(_library.GetRoots());
         Assert.Equal([new MediaFolder(root.Root.Id, "")], _library.GetMediaDefinitions().Single(m => m.Id == BuiltinMedia.Audio).Folders);
@@ -176,7 +176,7 @@ public sealed class RegisterFolderTests : IDisposable
         Assert.Equal([new MediaFolder(root.Root.Id, "90_other")], fan.Media.Folders); // 画面が覚えている対象も新しい場所
         // 開いてそのまま決めても外れない（前は消えた登録を書き戻して外れていた）
         dialogs.OnEdit = (initial, _) => initial;
-        await shell.EditMediaCommand.ExecuteAsync(fan);
+        await MediaEditing.EditAsync(shell, dialogs, fan);
         Assert.Equal([new MediaFolder(root.Root.Id, "90_other")], _library.GetMediaDefinitions().Single(m => m.Name == "ファン").Folders);
     });
 
@@ -192,12 +192,12 @@ public sealed class RegisterFolderTests : IDisposable
 
         // やめたら登録しない
         dialogs.OnEdit = (_, options) => { options!.PickFolder(); return null; };
-        await shell.EditMediaCommand.ExecuteAsync(shell.MediaRows.Single(r => r.Name == "音声"));
+        await MediaEditing.EditAsync(shell, dialogs, shell.MediaRows.Single(r => r.Name == "音声"));
         Assert.Single(_library.GetRoots());
 
         // 音声の対象を上のフォルダーにする → 動画の対象は中の場所のまま、作品は同じ
         dialogs.OnEdit = (initial, options) => initial with { Folders = [options!.PickFolder()!] };
-        await shell.EditMediaCommand.ExecuteAsync(shell.MediaRows.Single(r => r.Name == "音声"));
+        await MediaEditing.EditAsync(shell, dialogs, shell.MediaRows.Single(r => r.Name == "音声"));
 
         var root = Assert.Single(_library.GetRoots());
         Assert.Equal([new MediaFolder(root.Root.Id, "10_video")], _library.GetMediaDefinitions().Single(m => m.Id == BuiltinMedia.Video).Folders);
@@ -216,18 +216,18 @@ public sealed class RegisterFolderTests : IDisposable
         foreach (var media in new[] { "画像", "ドキュメント", "ゲーム", "動画" })
         {
             dialogs.OnEdit = (initial, _) => initial with { Folders = [] };
-            await shell.EditMediaCommand.ExecuteAsync(shell.MediaRows.Single(r => r.Name == media));
+            await MediaEditing.EditAsync(shell, dialogs, shell.MediaRows.Single(r => r.Name == media));
         }
         Assert.Empty(dialogs.Confirmed); // まだ音声が使っている
 
         dialogs.OnEdit = (initial, _) => initial with { Folders = [] };
-        await shell.EditMediaCommand.ExecuteAsync(shell.MediaRows.Single(r => r.Name == "音声"));
+        await MediaEditing.EditAsync(shell, dialogs, shell.MediaRows.Single(r => r.Name == "音声"));
         Assert.Contains("どのメディアにも使われなくなりました", Assert.Single(dialogs.Confirmed));
         Assert.Single(_library.GetRoots()); // 「いいえ」なら残す
 
         dialogs.ConfirmAnswer = true;
         dialogs.OnEdit = (initial, _) => initial with { Folders = [] };
-        await shell.EditMediaCommand.ExecuteAsync(shell.MediaRows.Single(r => r.Name == "音声"));
+        await MediaEditing.EditAsync(shell, dialogs, shell.MediaRows.Single(r => r.Name == "音声"));
         Assert.Single(dialogs.Confirmed); // 前から使っていない登録は聞き直さない
     });
 
