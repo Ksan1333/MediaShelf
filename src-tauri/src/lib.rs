@@ -891,10 +891,20 @@ fn backup_root(state: &AppState) -> Result<PathBuf, String> {
         .map_err(|e| e.to_string())?
         .backup_dir;
     Ok(if dir.trim().is_empty() {
-        kiln_core::backup::default_root(&state.work_dir())
+        default_backup_root(state)
     } else {
         PathBuf::from(dir.trim())
     })
+}
+
+/// 置き場を指定していないときの置き場: KsanHub のバックアップの保存先の `kiln\app-backups`。
+/// 前の既定の置き場（作業フォルダの backups）にあったバックアップは、そこへ移す。
+pub(crate) fn default_backup_root(state: &AppState) -> PathBuf {
+    let legacy = kiln_core::backup::default_root(&state.work_dir());
+    let Some(home) = std::env::var_os("USERPROFILE").map(PathBuf::from) else {
+        return legacy;
+    };
+    kiln_core::backup::move_legacy_root(&legacy, &kiln_core::backup::ksanhub_app_root(&home))
 }
 
 /// 画面から渡す日時（フォルダ名に使う）。数字とハイフンだけを受け付ける。

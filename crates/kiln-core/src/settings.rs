@@ -98,7 +98,7 @@ pub struct Settings {
     pub launch: LaunchConfig,
     /// 画像レビューに使う、画像を読める LLM（空なら使わない。接続先は llm と同じ）
     pub vision_model: String,
-    /// バックアップの置き場（空ならアプリのデータフォルダの backups）
+    /// バックアップの置き場（空なら KsanHub のバックアップの保存先の kiln\app-backups）
     pub backup_dir: String,
     /// 焼成画面で選んで足せる、ネガティブのまとまり
     pub negative_presets: Vec<NegativePreset>,

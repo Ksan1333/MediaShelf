@@ -744,7 +744,7 @@ export function SettingsScreen({ settings, onSaved, tab, onTab }: Props) {
               <h2>バックアップと復元</h2>
               <PathField
                 id="backup-dir"
-                label="置き場のフォルダ（空なら作業フォルダの backups）"
+                label="置き場のフォルダ（空なら KsanHub のバックアップの保存先の kiln\app-backups）"
                 placeholder="例: D:\Backup\Kiln"
                 value={draft.backup_dir}
                 onChange={(v) => set("backup_dir", v)}

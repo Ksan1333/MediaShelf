@@ -56,7 +56,7 @@ pub fn usage(app: &AppHandle) -> Result<Usage, String> {
     }
     let exports = disk::dir_size(&crate::postproc::export_dir(app, &settings.export_dir));
     let backups = disk::dir_size(&if settings.backup_dir.trim().is_empty() {
-        kiln_core::backup::default_root(&state.work_dir())
+        crate::default_backup_root(&state)
     } else {
         settings.backup_dir.trim().into()
     });

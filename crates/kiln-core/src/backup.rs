@@ -257,9 +257,66 @@ pub fn restore(
     })
 }
 
-/// 既定のバックアップ置き場。
+/// 前の既定のバックアップ置き場（作業フォルダの backups）。今は [`ksanhub_app_root`] に移す。
 pub fn default_root(data_dir: &Path) -> PathBuf {
     data_dir.join("backups")
+}
+
+/// KsanHub のバックアップの保存先。KsanHub の設定（`%USERPROFILE%\.ksanhub\KsanHub\settings.json` の `backupDir`）、
+/// なければ KsanHub の既定の `%USERPROFILE%\.ksanhub\KsanHub\backups`。
+pub fn ksanhub_root(home: &Path) -> PathBuf {
+    let hub = home.join(".ksanhub").join("KsanHub");
+    let configured = std::fs::read_to_string(hub.join("settings.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(t.trim_start_matches('\u{feff}')).ok())
+        .and_then(|v| v.get("backupDir").and_then(|d| d.as_str()).map(|d| d.trim().to_string()))
+        .filter(|d| !d.is_empty());
+    match configured {
+        Some(d) => PathBuf::from(d),
+        None => hub.join("backups"),
+    }
+}
+
+/// 置き場を指定していないときの置き場: KsanHub のバックアップの保存先の `kiln\app-backups`
+/// （KsanHub の世代と一緒に保存先のドライブへ置かれ、KsanHub で保存先を変えると一緒に移る）。
+pub fn ksanhub_app_root(home: &Path) -> PathBuf {
+    ksanhub_root(home).join("kiln").join("app-backups")
+}
+
+/// 前の既定の置き場（`legacy`）にバックアップがあれば、`root` へ移す（同じ名前がすでにあるものは残す）。
+/// 別のドライブなら写してから消す。すべて移せたら前の置き場を消す。
+/// 新しい置き場を作れない（KsanHub の保存先のドライブがないなど）ときは、今回は前の置き場を返し、次にまた試す。
+pub fn move_legacy_root(legacy: &Path, root: &Path) -> PathBuf {
+    let Ok(entries) = std::fs::read_dir(legacy) else {
+        return root.to_path_buf();
+    };
+    if std::fs::create_dir_all(root).is_err() {
+        return legacy.to_path_buf();
+    }
+    for entry in entries.flatten() {
+        let to = root.join(entry.file_name());
+        if to.exists() {
+            continue;
+        }
+        if std::fs::rename(entry.path(), &to).is_ok() {
+            continue;
+        }
+        // 別のドライブ: 写せたら元を消す（写せなければ写しかけを消して元を残す）
+        let from = entry.path();
+        let copied = if from.is_dir() {
+            copy_tree(&from, &to, true).is_ok()
+        } else {
+            std::fs::copy(&from, &to).is_ok()
+        };
+        if copied {
+            let _ = if from.is_dir() { std::fs::remove_dir_all(&from) } else { std::fs::remove_file(&from) };
+        } else {
+            let _ = if to.is_dir() { std::fs::remove_dir_all(&to) } else { std::fs::remove_file(&to) };
+        }
+    }
+    // 空になったら前の置き場を消す（中身が残っていれば消えない）
+    let _ = std::fs::remove_dir(legacy);
+    root.to_path_buf()
 }
 
 #[cfg(test)]
@@ -272,6 +329,46 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn ksanhub_root_reads_backup_dir() {
+        let home = temp("hubroot");
+        // 設定がなければ KsanHub の既定の場所
+        assert_eq!(ksanhub_root(&home), home.join(".ksanhub").join("KsanHub").join("backups"));
+        let hub = home.join(".ksanhub").join("KsanHub");
+        std::fs::create_dir_all(&hub).unwrap();
+        // PowerShell 時代の KsanHub が書いた BOM つきの設定も読む
+        std::fs::write(hub.join("settings.json"), "\u{feff}{\"backupDir\": \"D:\\\\KsanBackup\"}").unwrap();
+        assert_eq!(ksanhub_root(&home), PathBuf::from(r"D:\KsanBackup"));
+        assert_eq!(ksanhub_app_root(&home), PathBuf::from(r"D:\KsanBackup\kiln\app-backups"));
+        std::fs::write(hub.join("settings.json"), "{\"backupDir\": null}").unwrap();
+        assert_eq!(ksanhub_root(&home), hub.join("backups"));
+    }
+
+    #[test]
+    fn move_legacy_root_moves_backups() {
+        let dir = temp("legacy");
+        let legacy = dir.join("work").join("backups");
+        let root = dir.join("hub").join("kiln").join("app-backups");
+        std::fs::create_dir_all(legacy.join("kiln-backup-1")).unwrap();
+        std::fs::write(legacy.join("kiln-backup-1").join(MANIFEST), "{}").unwrap();
+        // 新しい置き場に同じ名前があれば、そちらを残す
+        std::fs::create_dir_all(legacy.join("kiln-backup-2")).unwrap();
+        std::fs::write(legacy.join("kiln-backup-2").join(MANIFEST), "old").unwrap();
+        std::fs::create_dir_all(root.join("kiln-backup-2")).unwrap();
+        std::fs::write(root.join("kiln-backup-2").join(MANIFEST), "new").unwrap();
+
+        assert_eq!(move_legacy_root(&legacy, &root), root);
+        assert!(root.join("kiln-backup-1").join(MANIFEST).is_file());
+        assert_eq!(std::fs::read_to_string(root.join("kiln-backup-2").join(MANIFEST)).unwrap(), "new");
+        assert!(!legacy.join("kiln-backup-1").exists());
+        // 移せなかったもの（同じ名前）が残るので、前の置き場は消さない
+        assert!(legacy.join("kiln-backup-2").exists());
+
+        // 前の置き場がなければ、新しい置き場をそのまま使う
+        let none = dir.join("none");
+        assert_eq!(move_legacy_root(&none, &root), root);
     }
 
     fn add(store: &Store, path: &str) -> i64 {
