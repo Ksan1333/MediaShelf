@@ -591,6 +591,14 @@
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Foreground="{StaticResource DangerBrush}" />
                     </MenuItem.Icon>
                 </MenuItem>
+                <!-- 2026-11-13 ユーザー希望「フォルダの名前を変えれるようにしたい」: 中の作品のタグ・お気に入りなどは引き継ぐ -->
+                <MenuItem Header="名前の変更…" CommandParameter="rename-folder"
+                          Visibility="{Binding PlacementTarget.Tag.CardCanRenameFolder, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
+                          Command="{Binding PlacementTarget.Tag.CardActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8AC;" />
+                    </MenuItem.Icon>
+                </MenuItem>
                 <!-- フォルダーの設定（§5.1。前はフォルダーのメニューにじかに並べていた）。中のフォルダー・作品が受け継ぐ -->
                 <MenuItem Header="フォルダーの設定"
                           Visibility="{Binding PlacementTarget.Tag.CardIsFolder, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}">

@@ -1,4 +1,5 @@
 using CommunityToolkit.Mvvm.Input;
+using MediaShelf.App.Services;
 using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Model;
 
@@ -32,6 +33,9 @@ public sealed partial class ShellViewModel
 
     public bool CardHasTagAliases => _menuCard is TagItem { HasAliases: true };
 
+    /// <summary>名前を変えられるフォルダー（登録したフォルダーそのものとドライブは除く）。</summary>
+    public bool CardCanRenameFolder => _menuCard is FolderItem folder && CanRenameFolder(folder);
+
     /// <summary>エクスプローラーで開ける（フォルダー・作者）。</summary>
     public bool CardCanReveal => _menuCard is FolderItem or AuthorItem;
 
@@ -64,7 +68,7 @@ public sealed partial class ShellViewModel
         foreach (var name in new[]
         {
             nameof(CardSelectionText), nameof(CardIsFolder), nameof(CardIsAuthor), nameof(CardIsTag), nameof(CardHasFolderSettings),
-            nameof(CardHasTagAliases), nameof(CardCanReveal), nameof(FavoriteMenuText), nameof(EditTagsMenuText),
+            nameof(CardHasTagAliases), nameof(CardCanReveal), nameof(CardCanRenameFolder), nameof(FavoriteMenuText), nameof(EditTagsMenuText),
             nameof(TagWithAiMenuText), nameof(CanTagWithAiMenu), nameof(HasAiTagsInTargets),
         })
             OnPropertyChanged(name);
@@ -96,6 +100,44 @@ public sealed partial class ShellViewModel
             default:
                 return [];
         }
+    }
+
+    /// <summary>登録したフォルダーの中のフォルダー（中の作品も付け替える）か、PC のフォルダー（ドライブの一番上は除く）。</summary>
+    private static bool CanRenameFolder(FolderItem folder) =>
+        (folder.Location.IsDisk ? folder.LibraryLocation : folder.Location) is { RootId: not null } library
+            ? library.Path.Length > 0
+            : folder.Location.IsDisk && System.IO.Path.GetDirectoryName(folder.Location.Path) is { Length: > 0 };
+
+    /// <summary>
+    /// フォルダーの「名前の変更…」（2026-11-13 ユーザー希望「フォルダの名前を変えれるようにしたい」）。
+    /// 登録したフォルダーの中なら、中の作品（タグ・お気に入りなど）とフォルダーの設定も新しい名前に付け替える。保管フォルダーは変えない。
+    /// </summary>
+    private async Task RenameFolderAsync(FolderItem folder)
+    {
+        if (!CanRenameFolder(folder))
+            return;
+        var library = folder.Location.IsDisk ? folder.LibraryLocation : folder.Location;
+        var roots = _roots;
+        var current = folder.Title;
+        (string? Error, string? Target) Plan(string input) => library is { RootId: { } rootId, Path: var path }
+            ? _library.PlanFolderRename(rootId, path, input, roots)
+            : LibraryService.PlanLooseRename(folder.Location.Path, input);
+        var name = _dialogs.PromptRename($"フォルダー「{current}」の名前を変更", current, null, input =>
+        {
+            if (input == current)
+                return new RenamePreview("", []);
+            var (error, target) = Plan(input);
+            return new RenamePreview(error, target is null ? [] : [$"{current}  →  {System.IO.Path.GetFileName(target)}"]);
+        });
+        if (name is null || name == current)
+            return;
+        var error = await Task.Run(() => library is { RootId: { } rootId, Path: var path }
+            ? _library.RenameFolder(rootId, path, name, roots)
+            : Plan(name) is { Target: { } target } ? LibraryService.RenameLoose(folder.Location.Path, target) : Plan(name).Error);
+        StatusText = error ?? $"フォルダーの名前を「{name}」に変更しました";
+        if (library is not null)
+            await ReloadAsync();
+        ReloadFolder();
     }
 
     /// <summary>カードの「開く」。</summary>
@@ -146,6 +188,9 @@ public sealed partial class ShellViewModel
         {
             case ("reveal", FolderItem folder):
                 OpenFolderInExplorer(folder);
+                break;
+            case ("rename-folder", FolderItem folder):
+                await RenameFolderAsync(folder);
                 break;
             case ("reveal", AuthorItem author):
                 RevealAuthor(author);

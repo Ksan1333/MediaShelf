@@ -1447,6 +1447,78 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
 
     // ---- 作品のファイル操作（右クリックの「名前の変更」「削除」） ----
 
+    /// <summary>
+    /// ライブラリの中のフォルダーの名前の変更を確かめる（2026-11-13 ユーザー希望「フォルダの名前を変えれるようにしたい」）。
+    /// 変えられないときは理由、変えられるときは新しいフルパス。relativePath はルートからの相対パス。
+    /// </summary>
+    public (string? Error, string? Target) PlanFolderRename(string rootId, string relativePath, string newName, IReadOnlyList<RootStatus> roots)
+    {
+        if (relativePath.Length == 0)
+            return ("登録したフォルダーそのものの名前は、ここでは変えません", null);
+        if (roots.FirstOrDefault(r => r.Root.Id == rootId) is not { State: RootState.Online, CurrentPath: { } rootPath })
+            return ("ドライブが接続されていません", null);
+        var policies = GetFolderPolicies();
+        var policy = policies.Resolve(rootId, relativePath);
+        if (policy.Handling == FolderHandling.Keep)
+            return ($"保管フォルダーの名前は変更しません（{(string.IsNullOrEmpty(policy.HandlingFrom) ? "ルート" : $"「{policy.HandlingFrom}」")}が保管に設定されています）", null);
+        if (WorksUnderFolder(rootId, relativePath).FirstOrDefault(w => KeptReason(w) is not null) is { } kept)
+            return ($"中に保管フォルダーの作品があるので変更しません（「{kept.Title}」）", null);
+        var full = Path.Combine(rootPath, relativePath);
+        if (!Directory.Exists(full))
+            return ("フォルダーが見つかりません", null);
+        return PlanLooseRename(full, newName);
+    }
+
+    /// <summary>
+    /// PlanFolderRename で確かめた名前にフォルダーの名前を変え、中の作品（ID・タグ・お気に入りなどは保つ）とフォルダーの設定を新しいパスに付け替える。
+    /// 失敗したら理由を返す。
+    /// </summary>
+    public string? RenameFolder(string rootId, string relativePath, string newName, IReadOnlyList<RootStatus> roots) => ChangingFiles(() =>
+    {
+        var (error, target) = PlanFolderRename(rootId, relativePath, newName, roots);
+        if (target is null)
+            return string.IsNullOrEmpty(error) ? null : error;
+        if (journal is null)
+            return "ファイル操作の記録先が設定されていません";
+        var rootPath = roots.First(r => r.Root.Id == rootId).CurrentPath!;
+        var full = Path.Combine(rootPath, relativePath);
+        var toRelative = Path.GetRelativePath(rootPath, target);
+        var works = WorksUnderFolder(rootId, relativePath).ToList();
+        var id = Guid.NewGuid().ToString("D");
+        var moves = new List<PlannedMove> { new(full, target) };
+        journal.Append(new JournalEntry(id, UtcNow(), "folder-rename", "planned", moves));
+        if (RenameLoose(full, target) is { } moveError)
+        {
+            journal.Append(new JournalEntry(id, UtcNow(), "folder-rename", "failed", moves, moveError));
+            return moveError;
+        }
+        journal.Append(new JournalEntry(id, UtcNow(), "folder-rename", "done", moves));
+        var parser = CreateNameParser();
+        try
+        {
+            RetryWhileBusy(() => store.RelocateFolderSettings(rootId, relativePath, toRelative));
+            foreach (var work in works)
+            {
+                var newSource = string.Equals(work.SourcePath, relativePath, StringComparison.OrdinalIgnoreCase)
+                    ? toRelative : toRelative + work.SourcePath[relativePath.Length..];
+                var parsed = parser.Parse(newSource, work.Unit);
+                var title = work.Unit == WorkUnit.Group ? FolderFormats.TitleOf(Path.GetFileName(newSource)) : parsed.Title;
+                RetryWhileBusy(() => store.RelocateWork(work.Id, [(relativePath, toRelative)], title, parsed.Facts));
+            }
+        }
+        catch (Exception ex) when (ex is SqliteException or InvalidOperationException)
+        {
+            return $"名前は変更しましたが、DB の更新に失敗しました（再走査で反映されます）: {ex.Message}";
+        }
+        return null;
+    });
+
+    /// <summary>フォルダーの中（下の階層も）の作品。</summary>
+    private IEnumerable<WorkSummary> WorksUnderFolder(string rootId, string relativePath) =>
+        ListWorks().Where(w => w.RootId == rootId
+            && (string.Equals(w.SourcePath, relativePath, StringComparison.OrdinalIgnoreCase)
+                || w.SourcePath.StartsWith(relativePath + "\\", StringComparison.OrdinalIgnoreCase)));
+
     /// <summary>名前の変更を計画する（ファイルはまだ変えない）。プレビューと検証に使う。</summary>
     public RenamePlan PlanRename(WorkSummary work, IReadOnlyList<RootStatus> roots, string newName) =>
         KeptReason(work) is { } kept ? RenamePlan.Invalid(kept)

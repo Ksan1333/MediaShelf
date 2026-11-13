@@ -1593,6 +1593,45 @@ public sealed class CatalogStore(CatalogDatabase database)
     // ---- アプリでのファイル操作の反映 ----
 
     /// <summary>
+    /// フォルダーの名前の変更（2026-11-13）: そのフォルダーと中のフォルダーに付けた設定（扱い・年齢区分・形式など）を新しいパスに付け替える。
+    /// 中の作品は RelocateWork で 1 件ずつ付け替える。from・to はルートからの相対パス。
+    /// </summary>
+    public void RelocateFolderSettings(string rootId, string from, string to)
+    {
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction();
+        var settings = new List<string>();
+        using (var select = Command(connection, transaction, "SELECT relative_path FROM folder_settings WHERE root_id = $root;"))
+        {
+            select.Parameters.AddWithValue("$root", rootId);
+            using var reader = select.ExecuteReader();
+            while (reader.Read())
+                settings.Add(reader.GetString(0));
+        }
+        using (var update = Command(connection, transaction,
+            "UPDATE folder_settings SET relative_path = $path, path_key = $key WHERE root_id = $root AND path_key = $old;"))
+        {
+            update.Parameters.AddWithValue("$root", rootId);
+            var pPath = update.Parameters.Add("$path", SqliteType.Text);
+            var pKey = update.Parameters.Add("$key", SqliteType.Text);
+            var pOld = update.Parameters.Add("$old", SqliteType.Text);
+            foreach (var path in settings)
+            {
+                string mapped;
+                if (string.Equals(path, from, StringComparison.OrdinalIgnoreCase))
+                    mapped = to;
+                else if (path.StartsWith(from + "\\", StringComparison.OrdinalIgnoreCase))
+                    mapped = to + path[from.Length..];
+                else
+                    continue;
+                (pPath.Value, pKey.Value, pOld.Value) = (mapped, PathKey(mapped), PathKey(path));
+                update.ExecuteNonQuery();
+            }
+        }
+        transaction.Commit();
+    }
+
+    /// <summary>
     /// 名前の変更・移動を反映する（作品 ID・手動の値・タグは保つ）。moves の From は今のルート、To は targetRootId（null なら今のルート）からの相対パス
     /// （フォルダーなら配下も移る）。タイトルと自動検出値は新しい名前から作り直す。手動で直したタイトル・項目は変えない。
     /// 移動先のパスに「見つからない」の古い記録が残っていれば消す（先が空いていることは実行の前に確かめてある）。
