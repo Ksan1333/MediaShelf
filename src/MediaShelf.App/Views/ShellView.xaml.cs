@@ -807,7 +807,8 @@ public partial class ShellView : UserControl
     private void OnCardListSizeChanged(object sender, SizeChangedEventArgs e)
     {
         if (DataContext is ShellViewModel shell)
-            shell.SetCardLayout(e.NewSize.Width - 32 - 16 - 10);
+            // 2026-11-13: 前は 32+16+10 を引いていて、幅 1024 では最後のカードが検索欄などの右端より 6px はみ出した。左右の余白 32 ずつを引く
+            shell.SetCardLayout(e.NewSize.Width - 64);
     }
 
     /// <summary>

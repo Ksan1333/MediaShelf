@@ -31,7 +31,8 @@
             </Setter>
         </Style>
     </UserControl.Resources>
-    <DockPanel Margin="8,4,8,0">
+    <!-- 2026-11-13: 前は左右 8 で、窓の右端近くまでくっつき、左もほかの画面とずれていた。サイトの画面と同じ 16 にする -->
+    <DockPanel Margin="16,4,16,8">
         <!-- 一覧の切り替え（ダウンロード中・完了・失敗・エラー。2026-11-11 ユーザー希望「Chrome タブの感じで」） -->
         <StackPanel DockPanel.Dock="Top" Orientation="Horizontal">
             <RadioButton x:Name="ActiveTab" Style="{StaticResource ChromeTab}" IsChecked="True" Checked="OnTabChecked" Tag="Active"/>
