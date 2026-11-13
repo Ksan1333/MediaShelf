@@ -446,12 +446,6 @@ public static class SnapshotScenario
             if (artists && shellView.ArtistsHost.Content is MediaShelf.App.Collect.ArtistsPage artistsPage)
             {
                 artistsPage.SelectArtist(options.Open ?? "架空作家G");
-                if (options.SettingsTab == "アーティストのサイト")
-                {
-                    artistsPage.ShowSiteWorks();
-                    WaitUntil(() => artistsPage.SiteThumbnailsLoaded); // サムネイルは裏で読む（2026-11-12）
-                    Wait(Task.Delay(100)); // 読めたものを出す処理（画面のスレッドに送ったもの）を済ませる
-                }
                 if (options.SettingsTab == "アーティストのメディア" && shell.AuthorItems.FirstOrDefault(a => a.Name == (options.Open ?? "架空作家G")) is { } author && shell.AuthorMedia(author.Key).FirstOrDefault() is { } firstMedia)
                     artistsPage.ShowMediaWorks(firstMedia.Label); // 2026-11-12: 詳しい欄の中の作品
                 if (options.SettingsTab == "アーティストの未登録")

@@ -54,29 +54,6 @@
                 </Setter.Value>
             </Setter>
         </Style>
-        <Style x:Key="Tab" TargetType="RadioButton">
-            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}"/>
-            <Setter Property="FontSize" Value="14"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Margin" Value="0,0,22,0"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="RadioButton">
-                        <StackPanel Background="Transparent">
-                            <ContentPresenter Margin="2,4,2,8"/>
-                            <Border x:Name="Line" Height="2" CornerRadius="1" Background="{StaticResource Accent}" Visibility="Hidden"/>
-                        </StackPanel>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsChecked" Value="True">
-                                <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
-                                <Setter Property="FontWeight" Value="SemiBold"/>
-                                <Setter TargetName="Line" Property="Visibility" Value="Visible"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
         <!-- 名前の下のタグ（押すとそのタグの作者に絞り込む） -->
         <Style x:Key="TagLink" TargetType="Button">
             <Setter Property="Cursor" Value="Hand"/>
@@ -392,7 +369,7 @@
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
 
-                    <!-- タブ：メディア別（手元の作者のフォルダー）・サイトの作品（集めるが見つけた・保存した作品） -->
+                    <!-- 手元の作者のフォルダーのメディア。2026-11-13 ユーザー希望「アーティストのサイトの作品タブはいらない」: タブをやめて見出しだけにした -->
                     <DockPanel Margin="2,14,0,0">
                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
                             <ui:Button x:Name="OpenAllButton" Content="すべての作品を見る" Appearance="Transparent" Icon="{ui:SymbolIcon Grid24}" Click="OnOpenAll"/>
@@ -400,10 +377,7 @@
                             <ui:Button x:Name="RescanButton" Content="再走査" Appearance="Transparent" Icon="{ui:SymbolIcon ArrowClockwise24}" Click="OnRescan"
                                        ToolTip="この作者のフォルダーだけを走査し直す"/>
                         </StackPanel>
-                        <StackPanel Orientation="Horizontal">
-                            <RadioButton x:Name="MediaTab" Style="{StaticResource Tab}" GroupName="DetailTab" IsChecked="True" Checked="OnDetailTabChanged"/>
-                            <RadioButton x:Name="SiteTab" Style="{StaticResource Tab}" GroupName="DetailTab" Checked="OnDetailTabChanged"/>
-                        </StackPanel>
+                        <TextBlock x:Name="MediaHeader" Style="{StaticResource Section}" VerticalAlignment="Center" Margin="0,0,0,8"/>
                     </DockPanel>
                     <Border Height="1" Background="{DynamicResource DividerStrokeColorDefaultBrush}" Margin="0,0,0,12"/>
 
@@ -520,61 +494,6 @@
                         </StackPanel>
                     </Grid>
 
-                    <StackPanel x:Name="SiteArea" Visibility="Collapsed">
-                        <WrapPanel Margin="0,0,0,8">
-                            <RadioButton x:Name="SiteAllFilter" Style="{StaticResource Chip}" GroupName="SiteFilter" IsChecked="True" Checked="OnSiteFilterChanged"/>
-                            <RadioButton x:Name="SiteNewFilter" Style="{StaticResource Chip}" GroupName="SiteFilter" Checked="OnSiteFilterChanged"/>
-                            <RadioButton x:Name="SiteSavedFilter" Style="{StaticResource Chip}" GroupName="SiteFilter" Checked="OnSiteFilterChanged"/>
-                            <!-- サムネイルの読み込み中の印（2026-11-12） -->
-                            <views:LoadingIndicator x:Name="SiteThumbsLoading" Margin="8,0,0,0" Diameter="16" VerticalAlignment="Center"
-                                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="サムネイルを読み込んでいます…"/>
-                        </WrapPanel>
-                        <ItemsControl x:Name="WorkList" Focusable="False" VirtualizingPanel.IsVirtualizing="True">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <Border x:Name="Row" CornerRadius="8" Padding="6,4" Margin="0,0,0,2" Background="Transparent" Cursor="Hand"
-                                            MouseLeftButtonDown="OnWorkClick" ToolTip="{Binding ToolTip}">
-                                        <Border.ContextMenu>
-                                            <ContextMenu>
-                                                <MenuItem Header="開く" Click="OnWorkOpenMenu"/>
-                                                <MenuItem Header="ファイルの場所を開く" Click="OnWorkRevealMenu"/>
-                                                <MenuItem Header="作品のページを開く" Click="OnWorkPageMenu"/>
-                                            </ContextMenu>
-                                        </Border.ContextMenu>
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto"/>
-                                                <ColumnDefinition Width="Auto"/>
-                                                <ColumnDefinition Width="*"/>
-                                                <ColumnDefinition Width="Auto"/>
-                                                <ColumnDefinition Width="Auto"/>
-                                            </Grid.ColumnDefinitions>
-                                            <Border Width="80" Height="50" CornerRadius="5" ClipToBounds="True" Background="{DynamicResource CardBackgroundFillColorSecondaryBrush}">
-                                                <Grid>
-                                                    <ui:SymbolIcon Symbol="Image24" FontSize="16" Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
-                                                    <Image Source="{Binding Thumbnail}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
-                                                </Grid>
-                                            </Border>
-                                            <Border Grid.Column="1" CornerRadius="4" Padding="6,1" Margin="10,0,0,0" VerticalAlignment="Center" Background="{Binding StateBrush}">
-                                                <TextBlock Text="{Binding StateText}" FontSize="11" Foreground="White"/>
-                                            </Border>
-                                            <TextBlock Grid.Column="2" Text="{Binding Title}" FontSize="13" Margin="10,0,8,0" VerticalAlignment="Center"
-                                                       TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
-                                            <TextBlock Grid.Column="3" Text="{Binding Site}" Style="{StaticResource Sub}" Width="100" VerticalAlignment="Center"/>
-                                            <TextBlock Grid.Column="4" Text="{Binding SavedText}" Style="{StaticResource Sub}" Width="84" VerticalAlignment="Center"/>
-                                        </Grid>
-                                    </Border>
-                                    <DataTemplate.Triggers>
-                                        <Trigger SourceName="Row" Property="IsMouseOver" Value="True">
-                                            <Setter TargetName="Row" Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}"/>
-                                        </Trigger>
-                                    </DataTemplate.Triggers>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                        <ui:Button x:Name="MoreWorksButton" Content="もっと見る" Margin="0,8,0,0" HorizontalAlignment="Left" Click="OnMoreWorks"/>
-                        <TextBlock x:Name="WorksEmpty" Style="{StaticResource Sub}" TextWrapping="Wrap" Margin="4,8,4,0" Visibility="Collapsed"/>
-                    </StackPanel>
                 </StackPanel>
             </ScrollViewer>
         </Grid>

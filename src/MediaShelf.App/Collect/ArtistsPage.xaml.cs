@@ -82,38 +82,8 @@ public partial class ArtistsPage : UserControl
         public Visibility ReloadVisibility => Data.Source == Sources.X ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    /// <summary>サイトの作品の 1 行（集めるが見つけた・保存した作品）。</summary>
-    public sealed class SiteWorkRow(CreatorWork work) : INotifyPropertyChanged
-    {
-        static readonly Brush SavedBrush = Frozen(Color.FromRgb(0x30, 0x80, 0x50));
-        static readonly Brush NewBrush = Frozen(Color.FromRgb(0x0A, 0x84, 0xFF));
-
-        public CreatorWork Data { get; } = work;
-        ImageSource? thumbnail;
-        public ImageSource? Thumbnail
-        {
-            get => thumbnail;
-            set { thumbnail = value; PropertyChanged?.Invoke(this, new(nameof(Thumbnail))); }
-        }
-        public event PropertyChangedEventHandler? PropertyChanged;
-        public string StateText => Data.Saved ? "保存済み" : "未保存";
-        public Brush StateBrush => Data.Saved ? SavedBrush : NewBrush;
-        public string Title => Data.Title ?? Data.ExternalId;
-        public string Site => Sources.DisplayName(Data.Source);
-        public string SavedText => Data.SavedAt?.ToOffset(Jst.Offset).ToString("yyyy/MM/dd") ?? "";
-        public string ToolTip => Data.Saved ? "クリックで開く（右クリックでファイルの場所・作品のページ）" : "クリックで作品のページを開く";
-
-        static Brush Frozen(Color color)
-        {
-            var brush = new SolidColorBrush(color);
-            brush.Freeze();
-            return brush;
-        }
-    }
-
     const string AllTags = "すべてのタグ";
     const string ListWidthKey = "ui.creator_list_width";
-    const int WorksPage = 200;
 
     readonly ShellViewModel shell;
     readonly Store store;
@@ -124,10 +94,7 @@ public partial class ArtistsPage : UserControl
     readonly CreatorAutoFill avatars;
     readonly SiteIconLoader siteIcons;
     readonly CreatorWorksMover mover;
-    CancellationTokenSource? thumbLoading;
     List<ArtistRow> all = [];
-    List<SiteWorkRow> works = [];
-    int worksShown = WorksPage;
     bool loading;
     bool dirty = true;
 
@@ -361,7 +328,7 @@ public partial class ArtistsPage : UserControl
         MediaList.ItemsSource = media;
         LocalCount.Text = media.Sum(m => m.Count).ToString("N0");
         LocalSize.Text = FormatSize(media.Sum(m => m.Bytes));
-        MediaTab.Content = $"メディア（{media.Count}）"; // 左の一覧の「メディア別」と同じ名前にしない（2026-11-12）
+        MediaHeader.Text = $"メディア（{media.Count}）"; // 左の一覧の「メディア別」と同じ名前にしない（2026-11-12）
         MediaEmpty.Text = SelectedIsTmp
             ? "この作者の作品は、ライブラリにまだ読み込まれていません（新着の整理のフォルダーを走査すると出ます）。"
             : "ライブラリに、この作者のフォルダー（作者^名前）はまだありません。集めるで保存すると、保存先の「作者^名前」のフォルダーに入ります。";
@@ -386,17 +353,6 @@ public partial class ArtistsPage : UserControl
         // サイトの作品
         NewStat.Visibility = registered ? Visibility.Visible : Visibility.Collapsed;
         NewCount.Text = row.NewCount.ToString("N0");
-        works = c is null ? [] : store.GetCreatorWorks(c.Id).Select(w => new SiteWorkRow(w)).ToList();
-        worksShown = WorksPage;
-        SiteTab.Content = $"サイトの作品（{works.Count:N0}）";
-        SiteTab.Visibility = registered ? Visibility.Visible : Visibility.Collapsed;
-        if (!registered)
-            MediaTab.IsChecked = true;
-        var saved = works.Count(w => w.Data.Saved);
-        SiteAllFilter.Content = $"すべて {works.Count:N0}";
-        SiteNewFilter.Content = $"未保存 {works.Count - saved:N0}";
-        SiteSavedFilter.Content = $"保存済み {saved:N0}";
-        ShowTab();
     }
 
     static string FormatSize(long bytes) => bytes switch
@@ -407,51 +363,6 @@ public partial class ArtistsPage : UserControl
         > 0 => $"{Math.Max(1, bytes / 1024):0} KB",
         _ => "0",
     };
-
-    void OnDetailTabChanged(object sender, RoutedEventArgs e)
-    {
-        if (IsLoaded)
-            ShowTab();
-    }
-
-    void ShowTab()
-    {
-        var site = SiteTab.IsChecked == true;
-        MediaArea.Visibility = site ? Visibility.Collapsed : Visibility.Visible;
-        SiteArea.Visibility = site ? Visibility.Visible : Visibility.Collapsed;
-        if (site)
-            ShowWorks();
-    }
-
-    void OnSiteFilterChanged(object sender, RoutedEventArgs e)
-    {
-        if (!IsLoaded)
-            return;
-        worksShown = WorksPage;
-        ShowWorks();
-    }
-
-    void ShowWorks()
-    {
-        var filtered = SiteNewFilter.IsChecked == true ? works.Where(w => !w.Data.Saved).ToList()
-            : SiteSavedFilter.IsChecked == true ? works.Where(w => w.Data.Saved).ToList()
-            : works;
-        var shown = filtered.Take(worksShown).ToList();
-        WorkList.ItemsSource = shown;
-        MoreWorksButton.Visibility = filtered.Count > shown.Count ? Visibility.Visible : Visibility.Collapsed;
-        MoreWorksButton.Content = $"もっと見る（あと {filtered.Count - shown.Count:N0} 件）";
-        WorksEmpty.Text = works.Count == 0
-            ? "まだ作品がつながっていません。この作者のアカウントのページをサイトの画面で開くと、見つけた作品がここに出ます。"
-            : "条件に合う作品はありません。";
-        WorksEmpty.Visibility = shown.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        thumbnailsLoaded = LoadThumbnailsAsync(shown);
-    }
-
-    void OnMoreWorks(object sender, RoutedEventArgs e)
-    {
-        worksShown += WorksPage;
-        ShowWorks();
-    }
 
     // ───────────── 一覧の操作 ─────────────
 
@@ -997,153 +908,6 @@ public partial class ArtistsPage : UserControl
     {
         if (MediaOf(sender) is { } media && Selected is { } row)
             shell.RevealAuthorFolders(row.Key, row.Name, media.Label);
-    }
-
-    // ───────────── サイトの作品 ─────────────
-
-    static SiteWorkRow? WorkOf(object sender) =>
-        sender switch
-        {
-            FrameworkElement { DataContext: SiteWorkRow w } => w,
-            MenuItem { Parent: ContextMenu { PlacementTarget: FrameworkElement { DataContext: SiteWorkRow w } } } => w,
-            _ => null,
-        };
-
-    static bool Exists(string? path) => path is not null && (File.Exists(path) || Directory.Exists(path));
-
-    /// <summary>保存した作品は MediaShelf で開く。まだ保存していない作品（ファイルが見つからない作品）は、作品のページを開く。</summary>
-    void OnWorkClick(object sender, MouseButtonEventArgs e)
-    {
-        if (e.ClickCount != 1 || WorkOf(sender) is not { } w)
-            return;
-        e.Handled = true;
-        OpenWork(w);
-    }
-
-    void OpenWork(SiteWorkRow w)
-    {
-        if (w.Data.Saved && Exists(w.Data.Path))
-            _ = shell.OpenFileAsync(w.Data.Path!);
-        else
-            OpenWorkPage(w);
-    }
-
-    void OnWorkOpenMenu(object sender, RoutedEventArgs e)
-    {
-        if (WorkOf(sender) is { } w)
-            OpenWork(w);
-    }
-
-    void OnWorkRevealMenu(object sender, RoutedEventArgs e)
-    {
-        if (WorkOf(sender) is { Data.Path: { } p } && Exists(p))
-            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{p}\"") { UseShellExecute = true });
-        else
-            status("保存したファイルが見つかりません（まだ保存していないか、移動・削除された可能性があります）。");
-    }
-
-    void OnWorkPageMenu(object sender, RoutedEventArgs e)
-    {
-        if (WorkOf(sender) is { } w)
-            OpenWorkPage(w);
-    }
-
-    void OpenWorkPage(SiteWorkRow w)
-    {
-        var url = w.Data.Url ?? (Sources.Downloadable.Contains(w.Data.Source) && w.Data.Source != Sources.Web ? Sources.CanonicalUrl(w.Data.Source, w.Data.ExternalId) : null);
-        if (url != null)
-            openUrl(url);
-    }
-
-    static readonly string[] ImageExtensions = [".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp"];
-
-    /// <summary>
-    /// サイトの作品のサムネイルを読む。ダウンロードのときに保存したサムネイル → 保存した画像そのもの（フォルダーなら最初の画像）→
-    /// 作者ページで見つけたときのサムネイルの URL（取得して保存する）の順。作者・絞り込みを替えたら途中でやめる。
-    /// </summary>
-    async Task LoadThumbnailsAsync(List<SiteWorkRow> rows)
-    {
-        thumbLoading?.Cancel();
-        var cts = thumbLoading = new CancellationTokenSource();
-        var pending = rows.Where(w => w.Thumbnail is null).ToList();
-        SiteThumbsLoading.IsActive = pending.Count > 0;
-        if (pending.Count == 0)
-            return;
-        try
-        {
-            await LoadThumbnailsCoreAsync(pending, cts);
-        }
-        finally
-        {
-            if (thumbLoading == cts)
-                SiteThumbsLoading.IsActive = false;
-        }
-    }
-
-    async Task LoadThumbnailsCoreAsync(List<SiteWorkRow> pending, CancellationTokenSource cts)
-    {
-        var ct = cts.Token;
-        // 保存したファイル・取っておいたサムネイルは、裏のスレッド 1 本で順に読み、読めたものから出す
-        // （2026-11-12 ユーザー指摘「サイトの作品の hitomi.la のを開くとフリーズする」: 固まったアプリのスタックを 2 回取ると、
-        // どちらもこのタブを押したときに保存した元の画像を画面のスレッドで読んでいた。最大 200 行、大きい画像や遅いドライブで数十秒止まる）
-        var dispatcher = Dispatcher;
-        var later = new List<SiteWorkRow>();
-        await Task.Run(() =>
-        {
-            foreach (var w in pending)
-            {
-                if (ct.IsCancellationRequested)
-                    return;
-                var d = w.Data;
-                var image = downloads.Thumbs.TryLoad(d.Source, d.ExternalId) ?? (d.Saved ? FromSavedFile(d.Path) : null);
-                if (image is not null)
-                    dispatcher.BeginInvoke(() => { if (!ct.IsCancellationRequested) w.Thumbnail = image; });
-                else if (d.Thumb != null)
-                    later.Add(w);
-            }
-        });
-        foreach (var w in later)
-        {
-            if (cts.IsCancellationRequested)
-                return;
-            try
-            {
-                var image = await downloads.Thumbs.GetAsync(w.Data.Source, w.Data.ExternalId, w.Data.Thumb, w.Data.Url);
-                if (!cts.IsCancellationRequested)
-                    w.Thumbnail = image;
-            }
-            catch (Exception ex) when (ex is InvalidOperationException or ArgumentException) { }
-        }
-    }
-
-    Task thumbnailsLoaded = Task.CompletedTask;
-
-    /// <summary>サイトの作品のサムネイルを読み終えたか（見本の画面・テスト用）。</summary>
-    public bool SiteThumbnailsLoaded => thumbnailsLoaded.IsCompleted;
-
-    /// <summary>サイトの作品の行（見本の画面・テスト用）。</summary>
-    public IReadOnlyList<SiteWorkRow> SiteWorkRows => WorkList.ItemsSource as IReadOnlyList<SiteWorkRow> ?? [];
-
-    static ImageSource? FromSavedFile(string? path)
-    {
-        try
-        {
-            if (File.Exists(path) && ImageExtensions.Contains(Path.GetExtension(path).ToLowerInvariant()))
-                return CreatorAutoFill.Decode(path, 160);
-            if (Directory.Exists(path)
-                && Directory.EnumerateFiles(path).Where(f => ImageExtensions.Contains(Path.GetExtension(f).ToLowerInvariant()))
-                       .OrderBy(f => f, StringComparer.OrdinalIgnoreCase).FirstOrDefault() is { } first)
-                return CreatorAutoFill.Decode(first, 160);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-        return null;
-    }
-
-    /// <summary>詳しい欄の「サイトの作品」のタブを出す（見本の画面・テスト用）。</summary>
-    public void ShowSiteWorks()
-    {
-        SiteTab.IsChecked = true;
-        ShowTab();
     }
 
     /// <summary>今の一覧の行（テスト用）。</summary>
