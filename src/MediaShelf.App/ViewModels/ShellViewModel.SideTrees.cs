@@ -211,6 +211,14 @@ public sealed partial class ShellViewModel
         OnPropertyChanged(nameof(HasMoreTags));
     }
 
+    /// <summary>タグ別の上の帯（タグ別 › まとまり）を押した: そのまとまりのタグを並べる。</summary>
+    [CommunityToolkit.Mvvm.Input.RelayCommand]
+    private void SelectTagGroup(string? group)
+    {
+        if (group is not null && TagGroups.Contains(group))
+            TagGroup = group;
+    }
+
     /// <summary>タグ別の左のツリー（まとまりごとのフォルダー。開くとタグが並ぶ）。</summary>
     public ObservableCollection<SideTreeNode> TagTree { get; } = [];
 

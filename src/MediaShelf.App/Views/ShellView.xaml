@@ -1511,6 +1511,11 @@
                     <TextBlock Text="{Binding PageTitleNav.Label}" FontSize="20" FontWeight="SemiBold" /><!-- v0.72.0: 28→22（タブ・左の一覧と同じ名前なので控えめに）。v1.7.0: Pocket の上部バーの題名と同じ 20 -->
                     <TextBlock Text="{Binding CountText}" Margin="10,0,0,3" VerticalAlignment="Bottom" Foreground="{StaticResource MutedBrush}"
                                Visibility="{Binding IsGalleryPage, Converter={StaticResource BoolToVisibility}}" />
+                    <!-- 2026-11-13 ユーザー希望「ギャラリー画面でのトップバーを一致させてほしい」: タグ別・作者別の件数も、ほかの画面と同じく題名の横に出す -->
+                    <TextBlock Text="{Binding TagCountText}" Margin="10,0,0,3" VerticalAlignment="Bottom" Foreground="{StaticResource MutedBrush}"
+                               Visibility="{Binding IsTagsPage, Converter={StaticResource BoolToVisibility}}" />
+                    <TextBlock Text="{Binding AuthorCountText}" Margin="10,0,0,3" VerticalAlignment="Bottom" Foreground="{StaticResource MutedBrush}"
+                               Visibility="{Binding IsAuthorCardsPage, Converter={StaticResource BoolToVisibility}}" />
                 </StackPanel>
                 <!-- v0.66.0: 画面の中のタブ（受信箱: 新しく入った作品／要確認）。件数つき -->
                 <ListBox x:Name="PageTabBox" Margin="0,10,0,0" ItemsSource="{Binding PageTabs}" SelectedItem="{Binding SelectedPageTab}" views:SelectOnPress.IsEnabled="True"
@@ -1527,7 +1532,9 @@
                     </ListBox.ItemTemplate>
                 </ListBox>
                 </StackPanel>
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"
+                <!-- 2026-11-13 ユーザー希望「ギャラリー画面でのトップバーを一致させてほしい」: 右上のボタンは題名の行にそろえる
+                     （前は縦の真ん中で、新着の整理のように題名の下に画面の中のタブがあると下にずれていた） -->
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top"
                             Visibility="{Binding IsGalleryPage, Converter={StaticResource BoolToVisibility}}">
                     <Border CornerRadius="12" Background="{StaticResource Surface2Brush}" Padding="3">
                         <StackPanel Orientation="Horizontal">
@@ -1563,6 +1570,41 @@
                         </StackPanel>
                     </Button>
                 </StackPanel>
+                <!-- 2026-11-13: タグ別・作者別は右上のボタンがない（少ない）ので、題名の行を右上のボタンと同じ高さ（36）にして、検索欄から下の位置をほかの一覧の画面とそろえる -->
+                <Border Width="0" Height="36" Visibility="{Binding IsTagsPage, Converter={StaticResource BoolToVisibility}}" />
+                <Border Width="0" Height="36" Visibility="{Binding IsAuthorCardsPage, Converter={StaticResource BoolToVisibility}}" />
+                <!-- 2026-11-13 ユーザー希望「ギャラリー画面でのトップバーを一致させてほしい」: 作者別の再走査も、ほかの画面と同じく右上 -->
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top"
+                            Visibility="{Binding IsAuthorCardsPage, Converter={StaticResource BoolToVisibility}}">
+                    <Button Style="{StaticResource GhostButton}" Command="{Binding RescanMediaCommand}"
+                            ToolTip="{Binding RescanMediaToolTip}" AutomationProperties.Name="作者のフォルダーを再走査"
+                            Visibility="{Binding ShowRescanMedia, Converter={StaticResource BoolToVisibility}}">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE72C;" VerticalAlignment="Center" />
+                            <TextBlock Margin="8,0,0,0" Text="再走査" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+                <!-- 2026-11-13: タグ別・作者別の検索欄も、ほかの画面と同じ位置・幅（題名の下）。説明は検索欄の右の ⓘ -->
+                <StackPanel Grid.Row="1" Margin="0,12,0,0" Orientation="Horizontal"
+                            Visibility="{Binding IsTagsPage, Converter={StaticResource BoolToVisibility}}">
+                    <TextBox x:Name="TagSearchBox" Width="200" VerticalAlignment="Center" Style="{StaticResource SearchBox}" Tag="タグ・別名で検索" Text="{Binding TagSearchText, UpdateSourceTrigger=PropertyChanged, Delay=150}" />
+                    <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" FontFamily="{StaticResource IconFont}" Text="&#xE946;" FontSize="15" Cursor="Help" Foreground="{StaticResource MutedBrush}" ToolTipService.ShowDuration="60000" AutomationProperties.Name="使い方" ToolTip="作品に付けたタグの一覧です。左で付け方（AI・自分・フォルダー名）ごとに分けて見られます。表記の違うタグは「統合」で 1 つにまとめられ、まとめた名前は別名として残ります（あとでその名前で付けても統合先のタグになります）。タグを付けるには、作品を右クリック →「タグを編集…」。複数の作品を Ctrl / Shift＋クリックで選ぶと、まとめて付け外しできます。" />
+                </StackPanel>
+                <StackPanel Grid.Row="1" Margin="0,12,0,0" Orientation="Horizontal"
+                            Visibility="{Binding IsAuthorCardsPage, Converter={StaticResource BoolToVisibility}}">
+                    <TextBox Width="200" VerticalAlignment="Center" Style="{StaticResource SearchBox}" Tag="作者の名前で検索" Text="{Binding AuthorSearchText, UpdateSourceTrigger=PropertyChanged, Delay=150}" />
+                    <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" FontFamily="{StaticResource IconFont}" Text="&#xE946;" FontSize="15" Cursor="Help" Foreground="{StaticResource MutedBrush}" ToolTipService.ShowDuration="60000" AutomationProperties.Name="使い方" ToolTip="メディアのフォルダーの中に「作者^名前」のフォルダーを作ると、同じ名前のフォルダーを 1 人の作者としてまとめます（例: マンガの「作者^〇〇」とファンサイトの「作者^〇〇」）。カードをダブルクリックすると、その作者のメディアごとのフォルダーが並びます。" />
+                </StackPanel>
+                <!-- 2026-11-13 ユーザー希望「フォルダとタグのUIが一致してないので一致させてほしい」: タグ別にもフォルダー画面のアドレスバーと同じ帯（タグ別 › まとまり） -->
+                <Border Grid.Row="3" Margin="0,12,0,0" CornerRadius="14" Background="{StaticResource SurfaceBrush}" Padding="4"
+                        Visibility="{Binding IsTagsPage, Converter={StaticResource BoolToVisibility}}">
+                    <StackPanel Orientation="Horizontal" MinHeight="30">
+                        <Button Style="{StaticResource CrumbButton}" Margin="6,0,0,0" Content="タグ別" Command="{Binding SelectTagGroupCommand}" CommandParameter="{x:Static vm:ShellViewModel.AllTagsGroup}" />
+                        <TextBlock Text="›" Margin="2,0" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
+                        <Button Style="{StaticResource CrumbButton}" Content="{Binding TagGroup}" Command="{Binding SelectTagGroupCommand}" CommandParameter="{Binding TagGroup}" />
+                    </StackPanel>
+                </Border>
                 <!-- 絞り込みバー（§5.3）: お気に入り・年齢区分・タグ（含む／除く）。ボタンを押すと下にメニューを開く -->
                 <!-- v0.72.0: 検索欄も同じ行に並べる（一覧を上から始める） -->
                 <WrapPanel Grid.Row="1" Margin="0,12,0,0" Orientation="Horizontal"
@@ -2609,17 +2651,9 @@
             <DockPanel Margin="32,0,32,16" Visibility="{Binding IsTagsPage, Converter={StaticResource BoolToVisibility}}" Background="Transparent" ContextMenu="{StaticResource CardsMenu}">
                 <!-- 2026-11-13 ユーザー希望「タグ画面も同じような画面でタグ一覧を出したい。AIタグなのかフォルダタグなのかでフォルダ分けしてる感じ」:
                      左に付け方ごとのフォルダー（すべて・AI タグ・自分で付けたタグ・フォルダータグ）。フォルダーを選ぶと右にそのタグを並べ、開くとタグの名前が並ぶ（押すとそのタグの作品） -->
-                <Border x:Name="TagTreePane" Style="{StaticResource SideTreePane}" Margin="0,12,16,0">
+                <Border x:Name="TagTreePane" Style="{StaticResource SideTreePane}" Margin="0,0,32,0">
                     <TreeView x:Name="TagTreeView" Style="{StaticResource SideTree}" ItemsSource="{Binding TagTree}" AutomationProperties.Name="タグのまとまり" />
                 </Border>
-                <StackPanel DockPanel.Dock="Top">
-                    <!-- 2026-11-13 ユーザー希望「画面の上の説明文もすっきりさせてください」: 説明は検索欄の右の ⓘ に移した -->
-                    <StackPanel Orientation="Horizontal" Margin="0,12,0,12">
-                        <TextBox x:Name="TagSearchBox" Width="320" Style="{StaticResource SearchBox}" Tag="タグ・別名で検索" Text="{Binding TagSearchText, UpdateSourceTrigger=PropertyChanged, Delay=150}" />
-                        <TextBlock Margin="14,0,0,0" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" Text="{Binding TagCountText}" />
-                        <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" FontFamily="{StaticResource IconFont}" Text="&#xE946;" FontSize="15" Cursor="Help" Foreground="{StaticResource MutedBrush}" ToolTipService.ShowDuration="60000" AutomationProperties.Name="使い方" ToolTip="作品に付けたタグの一覧です。表記の違うタグは「統合」で 1 つにまとめられ、まとめた名前は別名として残ります（あとでその名前で付けても統合先のタグになります）。タグを付けるには、作品を右クリック →「タグを編集…」。複数の作品を Ctrl / Shift＋クリックで選ぶと、まとめて付け外しできます。" />
-                    </StackPanel>
-                </StackPanel>
                 <Grid>
                     <TextBlock Text="まだタグはありません。作品を右クリック →「タグを編集…」で付けられます。" Foreground="{StaticResource MutedBrush}" Margin="0,8,0,0">
                         <TextBlock.Style>
@@ -2735,22 +2769,6 @@
             <!-- v1.15.0 作者の画面（2026-11-11 ユーザー希望「作者ごとにメディアを横断して確認できる機能」）: 「作者^名前」のフォルダーを名前ごとにつないだカード。
                  ダブルクリックで作者の画面（メディアのフォルダーのカード → 作品） -->
             <DockPanel Margin="32,0,32,16" Visibility="{Binding IsAuthorCardsPage, Converter={StaticResource BoolToVisibility}}" Background="Transparent" ContextMenu="{StaticResource CardsMenu}">
-                <StackPanel DockPanel.Dock="Top">
-                    <!-- 2026-11-13: 説明は検索欄の右の ⓘ に移した -->
-                    <StackPanel Orientation="Horizontal" Margin="0,12,0,12">
-                        <TextBox Width="320" Style="{StaticResource SearchBox}" Tag="作者の名前で検索" Text="{Binding AuthorSearchText, UpdateSourceTrigger=PropertyChanged, Delay=150}" />
-                        <TextBlock Margin="14,0,0,0" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" Text="{Binding AuthorCountText}" />
-                        <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" FontFamily="{StaticResource IconFont}" Text="&#xE946;" FontSize="15" Cursor="Help" Foreground="{StaticResource MutedBrush}" ToolTipService.ShowDuration="60000" AutomationProperties.Name="使い方" ToolTip="メディアのフォルダーの中に「作者^名前」のフォルダーを作ると、同じ名前のフォルダーを 1 人の作者としてまとめます（例: マンガの「作者^〇〇」とファンサイトの「作者^〇〇」）。カードをダブルクリックすると、その作者のメディアごとのフォルダーが並びます。" />
-                        <Button Style="{StaticResource GhostButton}" Margin="14,0,0,0" Command="{Binding RescanMediaCommand}"
-                                ToolTip="{Binding RescanMediaToolTip}" AutomationProperties.Name="作者のフォルダーを再走査"
-                                Visibility="{Binding ShowRescanMedia, Converter={StaticResource BoolToVisibility}}">
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE72C;" VerticalAlignment="Center" />
-                                <TextBlock Margin="8,0,0,0" Text="再走査" />
-                            </StackPanel>
-                        </Button>
-                    </StackPanel>
-                </StackPanel>
                 <Grid>
                     <TextBlock Foreground="{StaticResource MutedBrush}" Margin="0,8,0,0" TextWrapping="Wrap" MaxWidth="860" HorizontalAlignment="Left"
                                Text="まだ作者のフォルダーはありません。フォルダー画面などで、作者のフォルダーの名前を「作者^名前」に変えてください。">
