@@ -1133,6 +1133,11 @@ public sealed partial class ShellViewModel : ObservableObject
                 RaiseAuthorsRebuilt();
             return;
         }
+        if (IsTagsPage)
+        {
+            RefreshFilteredTags(); // 2026-11-13: タグ別の絞り込み（お気に入り・年齢区分・メディア）
+            return;
+        }
         if (SelectedNav?.Filter is not { } filter)
             return;
         var text = SearchKeys.Normalize(SearchText.Trim());

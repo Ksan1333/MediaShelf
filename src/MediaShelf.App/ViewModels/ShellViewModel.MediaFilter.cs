@@ -75,6 +75,7 @@ public sealed partial class ShellViewModel
         OnPropertyChanged(nameof(HasMediaChoices));
         OnPropertyChanged(nameof(HasMediaFilter));
         OnPropertyChanged(nameof(MediaFilterLabel));
+        OnPropertyChanged(nameof(HasWorkFilter));
     }
 
     /// <summary>メディアのチェックをすべて外す（「絞り込みを解除」）。</summary>

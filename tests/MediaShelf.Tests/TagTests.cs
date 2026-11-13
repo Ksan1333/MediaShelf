@@ -281,6 +281,29 @@ public sealed class TagTests : IDisposable
         Assert.NotEmpty(shell.Works);
     }
 
+    /// <summary>2026-11-13 ユーザー希望「タグ別でもお気に入りのみ、年齢区分、メディアを出してほしい」: 合う作品のあるタグだけ、合う作品の数で出す。</summary>
+    [Fact]
+    public async Task TagsPage_FavoritesOnly_CountsOnlyFavoriteWorks()
+    {
+        _library.SetWorkTags(Work("夜明けの記録"), ["SF", "声"]);
+        _library.SetWorkTags(Work("架空の旅行記"), ["SF"]);
+        _library.SetFavorite([Work("夜明けの記録")], true);
+        var shell = Shell();
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "タグ別");
+        int CountOf(string name) => shell.VisibleTagItems.Single(t => t.Name == name).Info.Count;
+        Assert.Equal(2, CountOf("SF"));
+
+        shell.ToggleFavoritesOnlyCommand.Execute(null);
+        await shell.WhenTagsFiltered();
+        Assert.True(shell.HasWorkFilter);
+        Assert.Equal(1, CountOf("SF"));
+        Assert.Equal(1, CountOf("声"));
+        Assert.All(shell.VisibleTagItems, t => Assert.True(t.Info.Count > 0));
+
+        shell.ClearFiltersCommand.Execute(null);
+        Assert.Equal(2, CountOf("SF"));
+    }
+
     [Fact]
     public void TagFilter_IsKeptAcrossReload()
     {

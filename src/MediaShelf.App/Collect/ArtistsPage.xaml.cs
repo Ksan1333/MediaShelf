@@ -83,7 +83,6 @@ public partial class ArtistsPage : UserControl
     }
 
     const string AllTags = "すべてのタグ";
-    const string ListWidthKey = "ui.creator_list_width";
 
     readonly ShellViewModel shell;
     readonly Store store;
@@ -118,19 +117,11 @@ public partial class ArtistsPage : UserControl
         SelectByTag(OrderBox, store.GetSetting(SettingKeys.CreatorSort) ?? nameof(CreatorSort.Name));
         SelectByTag(ReviewBox, store.GetSetting(SettingKeys.CreatorReview) ?? nameof(CreatorReviewFilter.All));
         loading = false;
-        if (double.TryParse(store.GetSetting(ListWidthKey), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var w) && w >= 250)
-            ListColumn.Width = new GridLength(w);
         // 作品を読み直したら（走査・保存したものの取り込み）、手元の作品の数を読み直す
         shell.AuthorsRebuilt += (_, _) => { if (IsVisible) Reload(); else dirty = true; };
         // 開くたびに読み直す（サイトの画面で見つけた作品の新着の数など）。手元の作者の索引は ShellViewModel が使い回すので軽い
         IsVisibleChanged += (_, e) => { if (e.NewValue is false) dirty = true; else if (dirty) Reload(); };
     }
-
-    void OnBodySizeChanged(object sender, SizeChangedEventArgs e) =>
-        ListColumn.MaxWidth = Math.Clamp(e.NewSize.Width - 12 - 420, ListColumn.MinWidth, 560);
-
-    void OnSplitterDragCompleted(object sender, System.Windows.Controls.Primitives.DragCompletedEventArgs e) =>
-        store.SetSetting(ListWidthKey, Math.Round(ListColumn.ActualWidth).ToString(System.Globalization.CultureInfo.InvariantCulture));
 
     static void SelectByTag(ComboBox box, string tag) =>
         box.SelectedItem = box.Items.OfType<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == tag) ?? box.Items[0];
@@ -248,7 +239,8 @@ public partial class ArtistsPage : UserControl
         if (same != null)
             rows = rows.OrderBy(r => same[r.Data!.Id]).ToList();
         ArtistList.ItemsSource = rows;
-        CountTitle.Text = rows.Count == all.Count ? $"{all.Count:N0} 人" : $"{all.Count:N0} 人（表示 {rows.Count:N0} 人）";
+        // 2026-11-13: 人数はほかの画面と同じく題名の横に出す
+        shell.ArtistsCountText = rows.Count == all.Count ? $"{all.Count:N0} 人" : $"{all.Count:N0} 人（表示 {rows.Count:N0} 人）";
         ArtistList.SelectedItem = rows.FirstOrDefault(r => r.Key == select) ?? (Selected is null ? rows.FirstOrDefault() : null);
         ListEmpty.Text = all.Count == 0
             ? "作者がいません。\n右上の ＋ か、サイトの作者ページで「作者に登録」を押してください。ライブラリの「作者^名前」のフォルダーも、ここに出ます。"
@@ -348,7 +340,6 @@ public partial class ArtistsPage : UserControl
             ? "アカウントが登録されていません。「アカウントを足す」から作者のページの URL を足してください。"
             : "まだ作者に登録していません。「作者に登録」を押すと、X・pixiv などのアカウントを足して、サイトで開く・全部保存ができます。";
         NoAccounts.Visibility = accounts.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        AccountsNote.Visibility = registered ? Visibility.Visible : Visibility.Collapsed;
 
         // サイトの作品
         NewStat.Visibility = registered ? Visibility.Visible : Visibility.Collapsed;
@@ -669,6 +660,33 @@ public partial class ArtistsPage : UserControl
     // ───────────── アカウント ─────────────
 
     static AccountRow? RowOf(object sender) => (sender as FrameworkElement)?.DataContext as AccountRow;
+
+    /// <summary>アカウントの札（アイコン＋▾）を押した: 札の下にメニューを開く（2026-11-13）。</summary>
+    void OnAccountChipClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { ContextMenu: { } menu } chip)
+        {
+            menu.PlacementTarget = chip;
+            menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+            menu.DataContext = chip.DataContext;
+            menu.IsOpen = true;
+        }
+    }
+
+    void OnCopyAccountUrl(object sender, RoutedEventArgs e)
+    {
+        if (RowOf(sender) is not { } a)
+            return;
+        try
+        {
+            Clipboard.SetText(a.Url);
+            status($"{a.Site} の URL をコピーしました。");
+        }
+        catch (System.Runtime.InteropServices.ExternalException)
+        {
+            status("URL をコピーできませんでした（ほかのアプリがクリップボードを使っています）。");
+        }
+    }
 
     void OnOpenAccount(object sender, RoutedEventArgs e)
     {

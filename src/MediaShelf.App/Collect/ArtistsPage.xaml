@@ -128,29 +128,57 @@
         </DataTemplate>
     </UserControl.Resources>
 
-    <Grid Margin="16,4,16,12" SizeChanged="OnBodySizeChanged">
+    <!--
+        2026-11-13 ユーザー希望「作者別があまりそろってない気がします。トップバー、サイドバーの幅をそろえてほしいです」:
+        ほかの画面（タグ別・メディア別）と同じく、題名の下の段に検索欄と絞り込み、その下の左に幅 260 の欄（左右の余白 32）。人数は題名の横（ShellViewModel.ArtistsCountText）。
+        前は左の欄（幅 330。ドラッグで変えられた）の中に題名・検索・並べ方があった。
+    -->
+    <Grid Margin="32,0,32,16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
         <Grid.ColumnDefinitions>
-            <ColumnDefinition x:Name="ListColumn" Width="330" MinWidth="250" MaxWidth="560"/>
-            <ColumnDefinition Width="12"/>
+            <ColumnDefinition Width="260"/>
+            <ColumnDefinition Width="32"/>
             <ColumnDefinition Width="*" MinWidth="360"/>
         </Grid.ColumnDefinitions>
-        <GridSplitter Grid.Column="1" HorizontalAlignment="Stretch" Background="Transparent" ResizeBehavior="PreviousAndNext"
-                      Cursor="SizeWE" Focusable="False" DragCompleted="OnSplitterDragCompleted" ToolTip="ドラッグで一覧の幅を変える"/>
 
-        <!-- ───── 左：作者の一覧 ───── -->
-        <Border Style="{StaticResource Card}" Padding="12,12,8,10">
+        <!-- ───── 上の段：検索・並べ方・絞り込み・登録 ───── -->
+        <DockPanel Grid.ColumnSpan="3" Margin="0,0,0,13">
+            <ui:Button DockPanel.Dock="Right" Margin="10,0,0,0" Appearance="Primary" Icon="{ui:SymbolIcon PersonAdd24}" Content="作者を登録" Padding="10,6" Click="OnAdd" VerticalAlignment="Center"
+                       ToolTip="作者を登録する（名前・アカウントの URL）" AutomationProperties.Name="作者を登録"/>
+        <WrapPanel>
+            <TextBox x:Name="SearchBox" Width="200" VerticalAlignment="Center" Style="{DynamicResource SearchBox}" Tag="名前・アカウント・タグ"
+                     TextChanged="OnSearchChanged"/>
+            <ComboBox x:Name="OrderBox" Width="140" Margin="10,0,0,0" VerticalAlignment="Center" SelectionChanged="OnFilterSelectionChanged" ToolTip="一覧の並べ方">
+                <ComboBoxItem Content="名前順" Tag="Name" ToolTip="名前の順（お気に入りが先）"/>
+                <ComboBoxItem Content="登録が新しい順" Tag="Newest"/>
+                <ComboBoxItem Content="保存が多い順" Tag="MostSaved" ToolTip="集めるで保存した作品が多い順"/>
+                <ComboBoxItem Content="最近保存した順" Tag="RecentlySaved"/>
+            </ComboBox>
+            <ComboBox x:Name="ReviewBox" Width="170" Margin="10,0,0,0" VerticalAlignment="Center" SelectionChanged="OnFilterSelectionChanged" ToolTip="確かめる作業のための絞り込み">
+                <ComboBoxItem Content="すべての作者" Tag="All"/>
+                <ComboBoxItem Content="未確認だけ" Tag="Unchecked"/>
+                <ComboBoxItem Content="確認済みだけ" Tag="Checked"/>
+                <ComboBoxItem Content="要確認：アイコンがない" Tag="NoAvatar"/>
+                <ComboBoxItem Content="要確認：アカウントが1つ以下" Tag="FewAccounts"/>
+                <ComboBoxItem Content="要確認：同じ人かもしれない" Tag="MaybeSame"/>
+            </ComboBox>
+            <ComboBox x:Name="TagBox" Width="140" Margin="10,0,0,0" VerticalAlignment="Center" SelectionChanged="OnFilterSelectionChanged" ToolTip="タグで絞り込む"/>
+            <ComboBox x:Name="AgeBox" Width="130" Margin="10,0,0,0" VerticalAlignment="Center" SelectedIndex="0" SelectionChanged="OnFilterSelectionChanged" ToolTip="R-18 かどうかで絞り込む">
+                <ComboBoxItem Content="すべての区分"/>
+                <ComboBoxItem Content="全年齢だけ"/>
+                <ComboBoxItem Content="R-18 だけ"/>
+            </ComboBox>
+        </WrapPanel>
+        </DockPanel>
+
+        <!-- ───── 左：作者の一覧（ほかの画面の左のツリーと同じ枠） ───── -->
+        <Border Grid.Row="1" CornerRadius="16" Padding="8,10" BorderThickness="1"
+                Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}">
             <DockPanel>
-                <DockPanel DockPanel.Dock="Top" Margin="2,0,4,10">
-                    <ui:Button DockPanel.Dock="Right" Appearance="Primary" Icon="{ui:SymbolIcon PersonAdd24}" Padding="9,6" Click="OnAdd"
-                               ToolTip="作者を登録する（名前・アカウントの URL）" AutomationProperties.Name="作者を登録"/>
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock Text="作者" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
-                        <TextBlock x:Name="CountTitle" Style="{StaticResource Sub}" Margin="10,0,0,1" VerticalAlignment="Bottom"/>
-                    </StackPanel>
-                </DockPanel>
-                <ui:TextBox x:Name="SearchBox" DockPanel.Dock="Top" Margin="0,0,4,8" PlaceholderText="名前・アカウント・タグで探す"
-                            Icon="{ui:SymbolIcon Search24}" TextChanged="OnSearchChanged"/>
-                <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,2">
+                <WrapPanel DockPanel.Dock="Top" Margin="4,0,0,4">
                     <RadioButton x:Name="ShowAll" Style="{StaticResource Chip}" GroupName="Show" IsChecked="True" Checked="OnFilterChanged"/>
                     <RadioButton x:Name="ShowFavorite" Style="{StaticResource Chip}" GroupName="Show" Checked="OnFilterChanged"/>
                     <RadioButton x:Name="ShowNew" Style="{StaticResource Chip}" GroupName="Show" Checked="OnFilterChanged"
@@ -158,41 +186,6 @@
                     <RadioButton x:Name="ShowFolderOnly" Style="{StaticResource Chip}" GroupName="Show" Checked="OnFilterChanged"
                                  ToolTip="ライブラリに「作者^名前」のフォルダーがあるが、まだ作者に登録していない作者"/>
                 </WrapPanel>
-                <Grid DockPanel.Dock="Top" Margin="0,0,4,6">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition/>
-                        <ColumnDefinition Width="6"/>
-                        <ColumnDefinition/>
-                    </Grid.ColumnDefinitions>
-                    <ComboBox x:Name="OrderBox" SelectionChanged="OnFilterSelectionChanged" ToolTip="一覧の並べ方">
-                        <ComboBoxItem Content="名前順" Tag="Name" ToolTip="名前の順（お気に入りが先）"/>
-                        <ComboBoxItem Content="登録が新しい順" Tag="Newest"/>
-                        <ComboBoxItem Content="保存が多い順" Tag="MostSaved" ToolTip="集めるで保存した作品が多い順"/>
-                        <ComboBoxItem Content="最近保存した順" Tag="RecentlySaved"/>
-                    </ComboBox>
-                    <ComboBox x:Name="ReviewBox" Grid.Column="2" SelectionChanged="OnFilterSelectionChanged" ToolTip="確かめる作業のための絞り込み">
-                        <ComboBoxItem Content="すべての作者" Tag="All"/>
-                        <ComboBoxItem Content="未確認だけ" Tag="Unchecked"/>
-                        <ComboBoxItem Content="確認済みだけ" Tag="Checked"/>
-                        <ComboBoxItem Content="要確認：アイコンがない" Tag="NoAvatar"/>
-                        <ComboBoxItem Content="要確認：アカウントが1つ以下" Tag="FewAccounts"/>
-                        <ComboBoxItem Content="要確認：同じ人かもしれない" Tag="MaybeSame"/>
-                    </ComboBox>
-                </Grid>
-                <Grid DockPanel.Dock="Top" Margin="0,0,4,8">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition/>
-                        <ColumnDefinition Width="6"/>
-                        <ColumnDefinition/>
-                    </Grid.ColumnDefinitions>
-                    <ComboBox x:Name="TagBox" SelectionChanged="OnFilterSelectionChanged" ToolTip="タグで絞り込む"/>
-                    <ComboBox x:Name="AgeBox" Grid.Column="2" SelectedIndex="0" SelectionChanged="OnFilterSelectionChanged" ToolTip="R-18 かどうかで絞り込む">
-                        <ComboBoxItem Content="すべての区分"/>
-                        <ComboBoxItem Content="全年齢だけ"/>
-                        <ComboBoxItem Content="R-18 だけ"/>
-                    </ComboBox>
-                </Grid>
-
                 <!-- 下：まだ登録していない作者（保存先の @tmp の中の名前） -->
                 <StackPanel x:Name="TmpArea" DockPanel.Dock="Bottom" Margin="0,8,4,0">
                     <Border Height="1" Background="{DynamicResource DividerStrokeColorDefaultBrush}" Margin="0,0,0,8"/>
@@ -254,7 +247,7 @@
         </Border>
 
         <!-- ───── 右：選んだ作者 ───── -->
-        <Grid Grid.Column="2">
+        <Grid Grid.Row="1" Grid.Column="2">
             <TextBlock x:Name="NoSelection" Style="{StaticResource Sub}" TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center"
                        Text="左の一覧から作者を選んでください。"/>
             <ScrollViewer x:Name="DetailScroll" ScrollChanged="OnDetailScrollChanged" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
@@ -326,48 +319,77 @@
                         </DockPanel>
                     </Border>
 
-                    <!-- アカウント -->
-                    <DockPanel Margin="2,20,0,8">
-                        <ui:Button x:Name="AddAccountButton" DockPanel.Dock="Right" Content="アカウントを足す" Icon="{ui:SymbolIcon Add24}" Click="OnEdit"/>
-                        <!-- 2026-11-13: StackPanel だと狭いとき説明が右のボタンの下にもぐったので、残りの幅で省略する -->
-                        <DockPanel VerticalAlignment="Center" Margin="0,0,8,0">
-                            <TextBlock x:Name="AccountsHeader" DockPanel.Dock="Left" Text="アカウント" Style="{StaticResource Section}"/>
-                            <TextBlock x:Name="AccountsNote" Style="{StaticResource Sub}" Margin="12,0,0,0" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Text="「サイトで開く」「全部保存」は集めるの画面で開きます"
-                                       ToolTip="「サイトで開く」「全部保存」は集めるの画面で開きます"/>
-                        </DockPanel>
-                    </DockPanel>
-                    <TextBlock x:Name="NoAccounts" Style="{StaticResource Sub}" TextWrapping="Wrap" Margin="2,0,0,0" Text="アカウントが登録されていません。「アカウントを足す」から作者のページの URL を足してください。"/>
-                    <ItemsControl x:Name="AccountList" Focusable="False">
-                        <ItemsControl.ItemsPanel>
-                            <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
-                        </ItemsControl.ItemsPanel>
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <Border Style="{StaticResource Card}" Width="300" Padding="12,10" Margin="0,0,10,10">
-                                    <StackPanel>
-                                        <DockPanel>
-                                            <Grid Width="22" Height="22" VerticalAlignment="Center">
-                                                <ui:SymbolIcon Symbol="Globe24" FontSize="14" Visibility="{Binding GlobeVisibility}" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                    <!--
+                        アカウント。2026-11-13 ユーザー希望「アカウントはもう少しスマートな表示形式にしてほしい。もちろん全部見えるようにね。
+                        例えばアイコンと下矢印だけ表示して１列にするとかね」: サイトのアイコン＋▾ の札を 1 列に並べ（多ければ折り返す。全部出す）、
+                        押すとメニュー（サイトで開く・全部保存・再読み込み・URL をコピー）。サイトとアカウントは札のヒントとメニューの頭に出す。
+                        アイコンがまだ取れていないサイトは、地球のアイコンにサイトの名前を添える（どのサイトか分かるように）。
+                    -->
+                    <WrapPanel Margin="2,20,0,8" VerticalAlignment="Center">
+                        <TextBlock x:Name="AccountsHeader" Text="アカウント" Style="{StaticResource Section}" VerticalAlignment="Center" Margin="0,0,14,6"/>
+                        <ItemsControl x:Name="AccountList" Focusable="False" VerticalAlignment="Center">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Click="OnAccountChipClick" Margin="0,0,8,6" Cursor="Hand" Focusable="True" AutomationProperties.Name="{Binding Site}">
+                                        <Button.ToolTip>
+                                            <StackPanel>
+                                                <TextBlock FontWeight="SemiBold" Text="{Binding Site}"/>
+                                                <TextBlock Text="{Binding AccountText}"/>
+                                                <TextBlock Text="{Binding Url}" Opacity="0.8"/>
+                                            </StackPanel>
+                                        </Button.ToolTip>
+                                        <Button.Template>
+                                            <ControlTemplate TargetType="Button">
+                                                <Border x:Name="Bd" CornerRadius="999" Padding="9,5,8,5" BorderThickness="1"
+                                                        Background="{DynamicResource CardBackgroundFillColorSecondaryBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+                                                    <ContentPresenter/>
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource Accent}"/>
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Button.Template>
+                                        <Button.ContextMenu>
+                                            <ContextMenu>
+                                                <MenuItem IsEnabled="False">
+                                                    <MenuItem.Header>
+                                                        <TextBlock>
+                                                            <Run Text="{Binding Site, Mode=OneWay}" FontWeight="SemiBold"/>
+                                                            <Run Text="{Binding AccountText, Mode=OneWay}"/>
+                                                        </TextBlock>
+                                                    </MenuItem.Header>
+                                                </MenuItem>
+                                                <Separator/>
+                                                <MenuItem Header="サイトで開く" Click="OnOpenAccount" ToolTip="集めるの画面で、このページを開く"/>
+                                                <MenuItem Header="全部保存" Click="OnBulkAccount" Visibility="{Binding BulkVisibility}"
+                                                          ToolTip="サイトの画面の「全部保存」と同じ（集めるの画面で、件数を確かめてから保存待ちに入れる）"/>
+                                                <MenuItem Header="再読み込み" Click="OnReloadAccount" Visibility="{Binding ReloadVisibility}"
+                                                          ToolTip="プロフィールのリンクから、まだないアカウントを足し、アイコンを取り直す（上書き）"/>
+                                                <MenuItem Header="URL をコピー" Click="OnCopyAccountUrl"/>
+                                            </ContextMenu>
+                                        </Button.ContextMenu>
+                                        <StackPanel Orientation="Horizontal">
+                                            <Grid Width="20" Height="20" VerticalAlignment="Center">
+                                                <ui:SymbolIcon Symbol="Globe24" FontSize="15" Visibility="{Binding GlobeVisibility}" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                                                 <Image Source="{Binding SiteIcon}" Width="18" Height="18" RenderOptions.BitmapScalingMode="HighQuality"/>
                                             </Grid>
-                                            <TextBlock Text="{Binding Site}" FontSize="14" FontWeight="SemiBold" Margin="8,0,0,0" VerticalAlignment="Center"
+                                            <TextBlock Text="{Binding Site}" FontSize="13" Margin="6,0,0,0" VerticalAlignment="Center" Visibility="{Binding GlobeVisibility}"
                                                        Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
-                                            <TextBlock Text="{Binding AccountText}" Style="{StaticResource Sub}" Margin="8,0,0,0" VerticalAlignment="Center"
-                                                       TextTrimming="CharacterEllipsis" ToolTip="{Binding Url}"/>
-                                        </DockPanel>
-                                        <UniformGrid Rows="1" Margin="0,10,0,0">
-                                            <ui:Button Content="サイトで開く" Margin="0,0,4,0" Click="OnOpenAccount" HorizontalAlignment="Stretch"
-                                                       ToolTip="集めるの画面で、このページを開く"/>
-                                            <ui:Button Content="全部保存" Appearance="Primary" Margin="4,0,0,0" Click="OnBulkAccount" HorizontalAlignment="Stretch"
-                                                       Visibility="{Binding BulkVisibility}" ToolTip="サイトの画面の「全部保存」と同じ（件数を確かめてから保存待ちに入れる）"/>
-                                            <ui:Button Content="再読み込み" Margin="4,0,0,0" Click="OnReloadAccount" HorizontalAlignment="Stretch"
-                                                       Visibility="{Binding ReloadVisibility}" ToolTip="プロフィールのリンクから、まだないアカウントを足し、アイコンを取り直す（上書き）"/>
-                                        </UniformGrid>
-                                    </StackPanel>
-                                </Border>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
+                                            <TextBlock Text="&#xE70D;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="10" Margin="6,1,0,0" VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                        </StackPanel>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <ui:Button x:Name="AddAccountButton" Icon="{ui:SymbolIcon Add24}" Padding="8,5" Margin="0,0,0,6" Click="OnEdit" VerticalAlignment="Center"
+                                   ToolTip="アカウントを足す（作者のページの URL）" AutomationProperties.Name="アカウントを足す"/>
+                    </WrapPanel>
+                    <TextBlock x:Name="NoAccounts" Style="{StaticResource Sub}" TextWrapping="Wrap" Margin="2,0,0,0" Text="アカウントが登録されていません。「＋」から作者のページの URL を足してください。"/>
 
                     <!-- 手元の作者のフォルダーのメディア。2026-11-13 ユーザー希望「アーティストのサイトの作品タブはいらない」: タブをやめて見出しだけにした -->
                     <DockPanel Margin="2,14,0,0">

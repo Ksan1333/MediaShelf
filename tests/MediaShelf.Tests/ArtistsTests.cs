@@ -211,12 +211,12 @@ public sealed class ArtistsTests : IDisposable
         });
         static bool IsAccent(uint p) => (p & 0xFFFFFF) == 0x0A84FF;
         var g = StaRunner.Run(() => Pixels(registered));
-        Assert.Contains(Area(g, 262, 330, 8, 60), IsAccent); // 選んだ作者の青い枠（一覧の 1 行目）
-        Assert.Contains(Area(g, 750, 370, 120, 25), IsAccent); // Pawchive の「全部保存」
-        Assert.Contains(Area(g, 700, 218, 120, 22), IsAccent); // 「確認済みにする」（未確認の作者）
+        // 2026-11-13: ほかの画面とそろえた（左の欄は x=264〜524・y=150 から。アカウントは札にして「全部保存」はメニューへ）
+        Assert.Contains(Area(g, 274, 235, 8, 40), IsAccent); // 選んだ作者の青い枠（一覧の 1 行目）
+        Assert.Contains(Area(g, 670, 262, 110, 25), IsAccent); // 「確認済みにする」（未確認の作者）
+        Assert.Contains(Area(g, 1300, 108, 100, 30), IsAccent); // 右上の「作者を登録」
         var h = StaRunner.Run(() => Pixels(folderOnly));
-        Assert.Contains(Area(h, 700, 175, 100, 30), IsAccent); // 「作者に登録」
-        Assert.DoesNotContain(Area(h, 750, 370, 120, 25), IsAccent); // アカウントはない
+        Assert.Contains(Area(h, 667, 212, 100, 26), IsAccent); // 「作者に登録」
     }
 
     private static IEnumerable<uint> Area(uint[] pixels, int x, int y, int width, int height) =>

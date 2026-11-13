@@ -279,7 +279,7 @@ public sealed partial class ShellViewModel
         TagTree.Clear();
         foreach (var group in TagGroups)
         {
-            var tags = TagItems.Where(t => InTagGroup(t, group)).ToList();
+            var tags = BaseTagItems.Where(t => InTagGroup(t, group)).ToList(); // 2026-11-13: 絞り込んでいれば合う作品のタグ
             var tip = group switch
             {
                 AllTagsGroup => "すべてのタグ",

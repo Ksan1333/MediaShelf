@@ -117,6 +117,7 @@ public sealed partial class ShellViewModel
     /// <summary>絞り込みの状態（ボタンの強調・札・「絞り込みを解除」）を出し直す。</summary>
     private void NotifyFilterState()
     {
+        OnPropertyChanged(nameof(HasWorkFilter));
         OnPropertyChanged(nameof(AgeFilterLabel));
         OnPropertyChanged(nameof(IsAgeFiltered));
         OnPropertyChanged(nameof(HasActiveFilter));
@@ -132,9 +133,7 @@ public sealed partial class ShellViewModel
     /// </summary>
     private Func<WorkRow, bool> MakeRowFilter()
     {
-        var favoritesOnly = FavoritesOnly;
-        var media = MediaFilters.Where(m => m.IsChecked).Select(m => m.Contains).ToList(); // 2026-11-13: 拡張子の代わりにメディア
-        var (general, r15, r18, unrated) = (ShowGeneral, ShowR15, ShowR18, ShowUnrated);
+        var workFilter = HasWorkFilter ? MakeWorkFilter() : null; // お気に入り・年齢区分・メディア（2026-11-13: 拡張子の代わりにメディア。タグ別と同じ関数）
         var exclude = new List<string>();
         var include = new List<string>();
         foreach (var tag in TagFilters)
@@ -147,19 +146,7 @@ public sealed partial class ShellViewModel
         var matchAll = TagMatchAll;
         return row =>
         {
-            var work = row.Work;
-            if (favoritesOnly && !work.IsFavorite)
-                return false;
-            if (media.Count > 0 && !media.Exists(contains => contains(work)))
-                return false;
-            var shown = work.EffectiveAgeRating switch
-            {
-                AgeRating.General => general,
-                AgeRating.R15 => r15,
-                AgeRating.R18 => r18,
-                _ => unrated,
-            };
-            if (!shown)
+            if (workFilter is not null && !workFilter(row.Work))
                 return false;
             if (exclude.Count == 0 && include.Count == 0)
                 return true;
@@ -359,10 +346,12 @@ public sealed partial class ShellViewModel
     /// 2026-11-13 ユーザー希望「タグ画面も同じような画面でタグ一覧を出したい。AIタグなのかフォルダタグなのかでフォルダ分けしてる感じ」で、
     /// 自動で付けたタグも「フォルダータグ」のまとまりに出すようにした（前は AI のタグと自分で付けたタグだけを出していた）。
     /// </summary>
-    private IReadOnlyList<TagItem> ChosenTagItems => TagGroup == AllTagsGroup ? TagItems : TagItems.Where(t => InTagGroup(t, TagGroup)).ToList();
+    private IReadOnlyList<TagItem> ChosenTagItems => TagGroup == AllTagsGroup ? BaseTagItems : BaseTagItems.Where(t => InTagGroup(t, TagGroup)).ToList();
 
     partial void OnTagItemsChanged(IReadOnlyList<TagItem> value)
     {
+        if (HasWorkFilter && IsTagsPage)
+            RefreshFilteredTags(); // 2026-11-13: 絞り込んでいれば数え直す（数え終えるまでは前の数）
         RebuildTagTree();
         _ = RefreshTagOriginsAsync();
     }

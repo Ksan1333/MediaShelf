@@ -53,6 +53,10 @@ public sealed partial class ShellViewModel
         OnPropertyChanged(nameof(IsAuthorCardsPage));
     }
 
+    /// <summary>アーティストの画面の人数（題名の横に出す。2026-11-13 ほかの画面と同じ位置に）。</summary>
+    [CommunityToolkit.Mvvm.ComponentModel.ObservableProperty]
+    public partial string ArtistsCountText { get; set; } = "";
+
     /// <summary>作者別でアーティストの画面を出している。</summary>
     public bool IsArtistsPage => IsAuthorsPage && ArtistsAvailable;
 
