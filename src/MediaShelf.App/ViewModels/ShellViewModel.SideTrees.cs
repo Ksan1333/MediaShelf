@@ -251,6 +251,13 @@ public sealed partial class ShellViewModel
     private async Task SelectTagInTreeAsync(string name)
     {
         var key = TagNames.Key(name);
+        // 開いているまとまりにそのタグがあれば、そこを選ぶだけ（ほかのまとまりを開くと並びが変わり、スクロールの位置がずれる）
+        if (TagTree.Where(n => n.IsExpanded).SelectMany(n => n.Children).FirstOrDefault(c => c.Key is { } k && TagNames.Key(k) == key) is { } shown)
+        {
+            foreach (var node in TagTree.Concat(TagTree.SelectMany(n => n.Children)))
+                node.IsSelected = ReferenceEquals(node, shown);
+            return;
+        }
         var group = TagTree.FirstOrDefault(n => n.Key == TagGroup && n.Count is not null) ?? TagTree.FirstOrDefault(n => n.Key == AllTagsGroup);
         if (group is null)
             return;

@@ -1831,12 +1831,12 @@
                  開くと中のフォルダーを読み、行を選ぶとそのフォルダーを開く -->
             <Border x:Name="DiskTreePane" Style="{StaticResource SideTreePane}" Margin="32,0,0,16"
                     Visibility="{Binding ShowDiskTree, Converter={StaticResource BoolToVisibility}}">
-                <TreeView x:Name="DiskTreeView" Style="{StaticResource SideTree}" ItemsSource="{Binding DiskTree}" AutomationProperties.Name="フォルダーのツリー" />
+                <TreeView x:Name="DiskTreeView" Style="{StaticResource SideTree}" ItemsSource="{Binding DiskTree}" views:ScrollMemory.Key="disk" AutomationProperties.Name="フォルダーのツリー" />
             </Border>
             <!-- 2026-11-13 ユーザー希望「タグ画面ではタグを推すとサイドバーのタグが消えるので残して」: タグの作品の画面でも、タグ別と同じ左のツリー（今のタグを選んだ状態） -->
             <Border x:Name="TagViewTreePane" Style="{StaticResource SideTreePane}" Margin="32,0,0,16"
                     Visibility="{Binding ShowTagTreeInView, Converter={StaticResource BoolToVisibility}}">
-                <TreeView Style="{StaticResource SideTree}" ItemsSource="{Binding TagTree}" AutomationProperties.Name="タグのまとまり" />
+                <TreeView Style="{StaticResource SideTree}" ItemsSource="{Binding TagTree}" views:ScrollMemory.Key="tags" AutomationProperties.Name="タグのまとまり" />
             </Border>
             <!-- （2026-11-12 ユーザー希望）: 新着の整理の左に入れる先のツリー。作品をドラッグしてフォルダーに落とすと、そこへ移す -->
             <Border x:Name="FolderTreePane" DockPanel.Dock="Left" Width="260" Margin="32,0,0,16" CornerRadius="16" Padding="8,10"
@@ -1845,7 +1845,7 @@
                 <DockPanel>
                     <TextBlock DockPanel.Dock="Top" Margin="8,0,8,8" FontSize="13" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
                                Text="作品をフォルダーへドラッグすると移します（Ctrl・Shift で複数選べます）" />
-                    <TreeView x:Name="FolderTree" ItemsSource="{Binding DestinationGroups}" Background="Transparent" BorderThickness="0"
+                    <TreeView x:Name="FolderTree" ItemsSource="{Binding DestinationGroups}" views:ScrollMemory.Key="inbox" Background="Transparent" BorderThickness="0"
                               Foreground="{StaticResource TextBrush}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" AllowDrop="True"
                               DragOver="OnFolderTreeDragOver" DragLeave="OnFolderTreeDragLeave" Drop="OnFolderTreeDrop"
                               AutomationProperties.Name="入れる先のフォルダー">
@@ -2657,7 +2657,7 @@
                 <!-- 2026-11-13 ユーザー希望「タグ画面も同じような画面でタグ一覧を出したい。AIタグなのかフォルダタグなのかでフォルダ分けしてる感じ」:
                      左に付け方ごとのフォルダー（すべて・AI タグ・自分で付けたタグ・フォルダータグ）。フォルダーを選ぶと右にそのタグを並べ、開くとタグの名前が並ぶ（押すとそのタグの作品） -->
                 <Border x:Name="TagTreePane" Style="{StaticResource SideTreePane}" Margin="0,0,32,0">
-                    <TreeView x:Name="TagTreeView" Style="{StaticResource SideTree}" ItemsSource="{Binding TagTree}" AutomationProperties.Name="タグのまとまり" />
+                    <TreeView x:Name="TagTreeView" Style="{StaticResource SideTree}" ItemsSource="{Binding TagTree}" views:ScrollMemory.Key="tags" AutomationProperties.Name="タグのまとまり" />
                 </Border>
                 <Grid>
                     <TextBlock Text="まだタグはありません。作品を右クリック →「タグを編集…」で付けられます。" Foreground="{StaticResource MutedBrush}" Margin="0,8,0,0">
