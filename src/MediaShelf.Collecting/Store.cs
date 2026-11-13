@@ -249,6 +249,15 @@ public sealed partial class Store
         return result;
     }
 
+    /// <summary>日本語版の保存に回した元の作品番号（<paramref name="originalId"/> に回したもののうち最後のもの。なければ null）。</summary>
+    public string? FindEditionFrom(string source, string originalId)
+    {
+        using var c = Open();
+        using var cmd = Cmd(c, "SELECT external_id FROM edition WHERE source=$s AND original_id=$o ORDER BY recorded_at DESC LIMIT 1",
+            ("$s", source), ("$o", originalId));
+        return cmd.ExecuteScalar() as string;
+    }
+
     /// <summary>サイト上のバッジ表示用に、指定IDの確認・保存状態を返す（未登録のIDは含まない）。</summary>
     public Dictionary<string, ItemState> GetStates(string source, IEnumerable<string> ids)
     {

@@ -77,4 +77,16 @@ public class EditionTests
         Assert.Equal("RJ01000003", Assert.Single(editions).Value);
         Assert.Empty(db.Store.GetEditions(Sources.Dlsite, ["RJ01000002"]));
     }
+
+    [Fact]
+    public void 日本語版から_回してきた翻訳版を引ける()
+    {
+        // 2026-11-13 ユーザー指示「買っていれば DLsite、なければ保存しない。失敗でそのことが分かるメッセージを残して」
+        using var db = new TestDb();
+        db.Store.RecordEdition(Sources.AsmrOne, "RJ01000002", "RJ01000001");
+
+        Assert.Equal("RJ01000002", db.Store.FindEditionFrom(Sources.AsmrOne, "RJ01000001"));
+        Assert.Null(db.Store.FindEditionFrom(Sources.AsmrOne, "RJ01000009"));
+        Assert.Null(db.Store.FindEditionFrom(Sources.Dlsite, "RJ01000001"));
+    }
 }

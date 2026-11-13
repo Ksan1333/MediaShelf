@@ -778,6 +778,7 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
     {
         var ct = job.Cancellation.Token;
         string? partial = null;
+        string? workFolder = null;
         try
         {
             job.Detail = "作品の情報を読み込んでいます…";
@@ -802,13 +803,12 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
                 ? Path.Combine(creatorFolder, fb.Base) : null;
             if (folder is null)
             {
-                var name = Dlsite.FolderName(work);
-                var b = name;
-                for (var i = 2; Directory.Exists(Path.Combine(creatorFolder, b)) || File.Exists(Path.Combine(creatorFolder, b)); i++) b = $"{name} ({i})";
+                var b = PickWorkFolder(job, creatorFolder, Dlsite.FolderName(work));
                 job.FileBase = (creatorFolder, b);
                 folder = Path.Combine(creatorFolder, b);
             }
             Directory.CreateDirectory(folder);
+            workFolder = folder;
 
             using var client = await CreateDlsiteClientAsync();
             job.State = DownloadState.Downloading;
@@ -863,6 +863,16 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
         {
             PauseSite(job, "DLsite が混み合っているため一時停止しました", BusyWait);
         }
+        catch (DlsiteNotPurchasedException ex)
+        {
+            // 2026-11-13 ユーザー指示「買っていれば DLsite、なければ保存しない。失敗でそのことが分かるメッセージを残して」:
+            // ASMR Online の翻訳版から回した日本語版なら、そう分かるように書く。買うかログインするまでは同じなので自動ではやり直さない
+            var message = store.FindEditionFrom(Sources.AsmrOne, job.Id) is { } from
+                ? $"ASMR Online の翻訳版（{from}）の日本語版（{job.Id}）は ASMR Online になく、DLsite でも購入していないため保存しませんでした（翻訳版も保存しません）。"
+                  + "DLsite で購入したら再試行してください（DLsite タブでログインしていないときも、この表示になります）。"
+                : ex.Message;
+            Fail(job, message, ex, retry: false);
+        }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or IOException or UnauthorizedAccessException
                                    or JsonException or FormatException or TaskCanceledException or InvalidDataException
                                    or System.Runtime.InteropServices.COMException)
@@ -872,6 +882,7 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
         finally
         {
             if (partial != null) try { File.Delete(partial); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            RemoveEmptyWorkFolder(job, workFolder);
         }
     }
 
@@ -905,7 +916,7 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
         ThrowIfFailed(response);
         var type = response.Content.Headers.ContentType?.MediaType ?? "";
         if (type.StartsWith("text/html", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException(work.Id != asked.Id
+            throw new DlsiteNotPurchasedException(work.Id != asked.Id
                 ? $"日本語版（{work.Id}）をダウンロードできませんでした。DLsite タブでログインしているか、日本語版を購入しているか確かめてください（翻訳版 {asked.Id} は保存していません）。"
                 : "ダウンロードできませんでした。DLsite タブでログインしているか、この作品を購入しているか確かめてください。");
         var name = response.Content.Headers.ContentDisposition?.FileNameStar ?? response.Content.Headers.ContentDisposition?.FileName;
@@ -962,6 +973,7 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
     {
         var ct = job.Cancellation.Token;
         string? partial = null;
+        string? workFolder = null;
         try
         {
             job.Detail = "作品の情報を読み込んでいます…";
@@ -995,13 +1007,12 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
                 ? Path.Combine(creatorFolder, fb.Base) : null;
             if (folder is null)
             {
-                var name = Dlsite.FolderName(work.AsDlsite());
-                var b = name;
-                for (var i = 2; Directory.Exists(Path.Combine(creatorFolder, b)) || File.Exists(Path.Combine(creatorFolder, b)); i++) b = $"{name} ({i})";
+                var b = PickWorkFolder(job, creatorFolder, Dlsite.FolderName(work.AsDlsite()));
                 job.FileBase = (creatorFolder, b);
                 folder = Path.Combine(creatorFolder, b);
             }
             Directory.CreateDirectory(folder);
+            workFolder = folder;
             var root = Path.GetFullPath(folder).TrimEnd('\\') + "\\";
 
             job.State = DownloadState.Downloading;
@@ -1070,6 +1081,7 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
         finally
         {
             if (partial != null) try { File.Delete(partial); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            RemoveEmptyWorkFolder(job, workFolder);
         }
     }
 
@@ -2464,8 +2476,42 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
         Raise(job.Source, job.Id);
     }
 
-    /// <param name="cause">失敗の元の例外。一時的な失敗（つながらない・時間切れ・サイト側のエラーなど）なら、あとで自動でやり直す。</param>
-    /// <param name="retry">自動でやり直すかを呼ぶ側が決めるとき。</param>
+    /// <summary>DLsite のダウンロードの URL からファイルでなく HTML が返った（購入していないか、ログインしていない）。</summary>
+    sealed class DlsiteNotPurchasedException(string message) : InvalidOperationException(message);
+
+    /// <summary>
+    /// 作品のフォルダーの名前（同じ名前があれば「名前 (2)」）。2026-11-13: 前に失敗して残った空のフォルダーは使い直す
+    /// （前は失敗するたびに空のフォルダーが残り、次の保存が「(2)」「(3)」になっていた）。ほかの保存が使っているフォルダーは使わない。
+    /// </summary>
+    string PickWorkFolder(DownloadJob job, string creatorFolder, string name)
+    {
+        bool Taken(string b)
+        {
+            var path = Path.Combine(creatorFolder, b);
+            if (File.Exists(path)) return true;
+            if (!Directory.Exists(path)) return false;
+            if (Directory.EnumerateFileSystemEntries(path).Any()) return true;
+            return Jobs.Any(j => j != job && j.IsActive && j.FileBase is { } fb
+                && string.Equals(fb.Folder, creatorFolder, StringComparison.OrdinalIgnoreCase) && string.Equals(fb.Base, b, StringComparison.OrdinalIgnoreCase));
+        }
+        var result = name;
+        for (var i = 2; Taken(result); i++) result = $"{name} ({i})";
+        return result;
+    }
+
+    /// <summary>保存できなかったとき、作った作品のフォルダーが空なら消す（次の保存で同じ名前を使えるように）。</summary>
+    void RemoveEmptyWorkFolder(DownloadJob job, string? folder)
+    {
+        if (folder is null || job.State == DownloadState.Completed) return;
+        try
+        {
+            if (!Directory.Exists(folder) || Directory.EnumerateFileSystemEntries(folder).Any()) return;
+            Directory.Delete(folder);
+            job.FileBase = null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
     /// <summary>Pawchive の投稿のファイルの一部（または全部）が配信元になかった（取れたものは保存済み）。自動ではやり直さない。</summary>
     sealed class PawchiveFilesMissingException(string message, Exception? inner)
         : HttpRequestException(message, inner, System.Net.HttpStatusCode.NotFound);
@@ -2478,6 +2524,8 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
         try { File.Delete(path); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 
+    /// <param name="cause">失敗の元の例外。一時的な失敗（つながらない・時間切れ・サイト側のエラーなど）なら、あとで自動でやり直す。</param>
+    /// <param name="retry">自動でやり直すかを呼ぶ側が決めるとき。</param>
     void Fail(DownloadJob job, string message, Exception? cause = null, bool? retry = null)
     {
         job.AutoRetryable = retry ?? (cause is not null && IsTemporaryFailure(cause));
