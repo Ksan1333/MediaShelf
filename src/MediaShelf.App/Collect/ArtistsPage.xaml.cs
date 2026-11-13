@@ -475,7 +475,101 @@ public partial class ArtistsPage : UserControl
             menu.Items.Add(Item("作者に登録", SymbolRegular.PersonAdd24, () => RegisterName(row.Name)));
             menu.Items.Add(SearchMenu(row));
         }
+        menu.Items.Add(GlyphItem("ほかの作者と統合…", "\uE8AB", () => MergeWith(row)));
         menu.IsOpen = true;
+    }
+
+    // ───────────── 統合（2026-11-13 ユーザー希望「アーティストを統合できるようにしたい。（アーティストの紐づけも統合。）」）─────────────
+
+    /// <summary>
+    /// ほかの作者と 1 人にまとめる。確認画面で相手と向き（矢印のボタン）を選ぶ。まとめるのは:
+    /// ライブラリの「作者^名前」のフォルダー（中の作品のタグ・お気に入りなどはそのまま）、集めるの登録（アカウント・タグ・メモ）、
+    /// 保存先にある保存済みの作品（作者のフォルダーへ移す）。
+    /// </summary>
+    async void MergeWith(ArtistRow row)
+    {
+        var others = all.Where(r => r != row).OrderBy(r => r.Name, NaturalStringComparer.Instance).ToList();
+        if (others.Count == 0)
+            return;
+        // 「同じ作者かも」の絞り込みで見ていれば、同じまとまりの作者を相手の候補にする
+        ArtistRow? partner = null;
+        if (row.Data is { } mine && CreatorReview.SameGroups(all.Where(r => r.IsRegistered).Select(r => r.Data!).ToList()) is { } groups
+            && groups.TryGetValue(mine.Id, out var group))
+            partner = others.FirstOrDefault(r => r.Data is { } d && groups.TryGetValue(d.Id, out var g) && g == group);
+        if (ArtistMergeDialog.Show(Window.GetWindow(this), row, others, partner, DescribeMerge) is not { } choice)
+            return;
+        var (from, into) = choice;
+        status($"「{from.Name}」を「{into.Name}」に統合しています…");
+        var plan = shell.PlanAuthorFolderMerge(from.Local?.Key, into.Local?.Key, into.Name);
+        var problems = new List<string>(await shell.MergeAuthorFoldersAsync(plan));
+        foreach (var step in plan)
+        {
+            if (step.FromFull is { } fromFull && step.IntoFull is { } intoFull)
+                store.MoveAssetFolder(fromFull, intoFull); // 保存した作品の場所の記録も書き換える
+        }
+        long? keptId = null;
+        try
+        {
+            if (from.Data is { } a && into.Data is { } b)
+            {
+                store.MergeCreators(a.Id, b.Id);
+                avatars.Forget(a.Id);
+                keptId = b.Id;
+            }
+            else if (from.Data is { } only)
+            {
+                store.RenameCreator(only.Id, into.Name); // 先がフォルダーだけの作者: 登録を先の名前にしてつなぐ
+                keptId = only.Id;
+            }
+            else
+                keptId = into.Data?.Id;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or Microsoft.Data.Sqlite.SqliteException)
+        {
+            problems.Add($"登録をまとめられませんでした：{ex.Message}");
+        }
+        if (keptId is { } id)
+            mover.Request(id); // ライブラリの外の保存先にある保存済みの作品も、残る作者のフォルダーへ移す
+        Reload(AuthorFolders.Key(into.Name));
+        if (problems.Count == 0)
+        {
+            status($"「{from.Name}」を「{into.Name}」に統合しました。");
+            return;
+        }
+        status($"「{from.Name}」を「{into.Name}」に統合しました（一部できなかったことがあります）。");
+        MessageBox.Show(Window.GetWindow(this), "統合しましたが、次のことはできませんでした。\n\n" + string.Join("\n", problems.Take(20)),
+            "アーティストの統合", MessageBoxButton.OK, MessageBoxImage.Warning);
+    }
+
+    /// <summary>画面画像用（--dialog artist-merge）: name の作者を一覧の次の作者へまとめる確認画面を作る。flip なら向きを入れ替える。</summary>
+    internal Window DemoMergeDialog(string name, bool flip)
+    {
+        var row = all.First(r => r.Name == name);
+        var others = all.Where(r => r != row).OrderBy(r => r.Name, NaturalStringComparer.Instance).ToList();
+        var window = ArtistMergeDialog.Create(null, row, others, others.FirstOrDefault(), DescribeMerge, out _, out var turn);
+        if (flip)
+            turn();
+        return window;
+    }
+
+    /// <summary>確認画面に出す、統合で行うこと。</summary>
+    IReadOnlyList<string> DescribeMerge(ArtistRow from, ArtistRow into)
+    {
+        var lines = new List<string>();
+        if (from.Data is { } a)
+            lines.Add(into.Data is not null
+                ? $"登録：「{from.Name}」のアカウント {a.Accounts.Count:N0} 件・タグ・メモを「{into.Name}」へ移し、「{from.Name}」の登録を消します（アカウントにつながる作品の記録も一緒に移ります）"
+                : $"登録：「{from.Name}」の登録の名前を「{into.Name}」にします（アカウント {a.Accounts.Count:N0} 件はそのまま）");
+        foreach (var step in shell.PlanAuthorFolderMerge(from.Local?.Key, into.Local?.Key, into.Name))
+            lines.Add("フォルダー：" + step.Text + (step.RootPath is null ? "（ドライブが接続されていないので、今回はできません）" : ""));
+        if (from.LocalCount > 0)
+            lines.Add($"手元の作品 {from.LocalCount:N0} 件は、タグ・お気に入りなどをそのままに「{into.Name}」の作品になります");
+        if (from.Data is { SavedCount: > 0 } saved)
+            lines.Add($"保存先にある保存済みの作品（{saved.SavedCount:N0} 件）は、「{into.Name}」の作者のフォルダーへ移します");
+        if (lines.Count == 0)
+            lines.Add("まとめるものはありません（一覧から「" + from.Name + "」がなくなるだけです）");
+        lines.Add("ファイルは消しません。先に同じ名前のファイル・フォルダーがあるものは、移さずに残します");
+        return lines;
     }
 
     /// <summary>一覧の画面のメニューと同じアイコン（IconFont の字）の項目。</summary>

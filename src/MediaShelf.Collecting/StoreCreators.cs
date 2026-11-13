@@ -93,6 +93,70 @@ public sealed partial class Store
         return cid;
     }
 
+    /// <summary>
+    /// 作者をまとめる（2026-11-13 ユーザー希望「アーティストを統合できるようにしたい（アーティストの紐づけも統合）」）。
+    /// <paramref name="fromId"/> のアカウント（つながる作品も一緒に移る）・外したアカウント・タグを <paramref name="intoId"/> へ移し、
+    /// お気に入り・R-18 はどちらかが付いていれば付け、メモは足す。最後に <paramref name="fromId"/> の登録を消す。名前は <paramref name="intoId"/> のまま。
+    /// </summary>
+    public void MergeCreators(long fromId, long intoId)
+    {
+        if (fromId == intoId) throw new ArgumentException("同じ作者です。", nameof(intoId));
+        using var c = Open();
+        using var tx = c.BeginTransaction();
+        if (Scalar(c, "SELECT COUNT(*) FROM creator WHERE id IN ($a, $b)", ("$a", fromId), ("$b", intoId)) is not 2L)
+            throw new InvalidOperationException("作者が見つかりません（削除された可能性があります）。");
+        var last = Scalar(c, "SELECT COALESCE(MAX(position), -1) FROM creator_account WHERE creator_id=$id", ("$id", intoId)) is long p ? p : -1;
+        Exec(c, "UPDATE creator_account SET creator_id=$into, position=position+$off WHERE creator_id=$from",
+            ("$into", intoId), ("$from", fromId), ("$off", last + 1));
+        Exec(c, """
+            INSERT OR IGNORE INTO creator_account_removed(creator_id, source, account_id)
+            SELECT $into, source, account_id FROM creator_account_removed r WHERE r.creator_id=$from
+              AND NOT EXISTS (SELECT 1 FROM creator_account a WHERE a.creator_id=$into AND a.source=r.source AND a.account_id=r.account_id)
+            """, ("$into", intoId), ("$from", fromId));
+        Exec(c, "INSERT OR IGNORE INTO creator_tag(creator_id, tag) SELECT $into, tag FROM creator_tag WHERE creator_id=$from", ("$into", intoId), ("$from", fromId));
+        Exec(c, """
+            UPDATE creator SET
+              favorite = MAX(favorite, (SELECT favorite FROM creator WHERE id=$from)),
+              adult = MAX(adult, (SELECT adult FROM creator WHERE id=$from)),
+              memo = CASE WHEN (SELECT memo FROM creator WHERE id=$from) IS NULL THEN memo
+                          WHEN memo IS NULL THEN (SELECT memo FROM creator WHERE id=$from)
+                          ELSE memo || char(10) || (SELECT memo FROM creator WHERE id=$from) END,
+              avatar_checked_at = NULL, links_checked_at = NULL, updated_at = $now
+            WHERE id=$into
+            """, ("$into", intoId), ("$from", fromId), ("$now", Iso(Now)));
+        Exec(c, "DELETE FROM creator WHERE id=$id", ("$id", fromId));
+        tx.Commit();
+    }
+
+    /// <summary>作者の名前だけを変える（統合で、フォルダーだけの作者の名前に合わせるとき）。</summary>
+    public void RenameCreator(long id, string name)
+    {
+        name = name.Trim();
+        if (name.Length == 0) throw new ArgumentException("名前を入れてください。", nameof(name));
+        using var c = Open();
+        Exec(c, "UPDATE creator SET name=$n, updated_at=$now WHERE id=$id", ("$n", name), ("$now", Iso(Now)), ("$id", id));
+    }
+
+    /// <summary>保存した作品の場所のうち、<paramref name="fromFolder"/> の下のものを <paramref name="toFolder"/> の下に書き換える（フォルダーを移したあと）。書き換えた数を返す。</summary>
+    public int MoveAssetFolder(string fromFolder, string toFolder)
+    {
+        var from = fromFolder.TrimEnd('\\');
+        var to = toFolder.TrimEnd('\\');
+        var count = 0;
+        foreach (var a in GetCreatorAssets().DistinctBy(a => (a.Source, a.ExternalId, a.Path)))
+        {
+            if (!a.Path.StartsWith(from + "\\", StringComparison.OrdinalIgnoreCase))
+                continue;
+            var moved = to + a.Path[from.Length..];
+            // 同じ名前が先にあって移さなかったものは、元の場所のまま
+            if (File.Exists(a.Path) || Directory.Exists(a.Path) || !(File.Exists(moved) || Directory.Exists(moved)))
+                continue;
+            MoveAssetPath(a.Source, a.ExternalId, a.Path, moved);
+            count++;
+        }
+        return count;
+    }
+
     public void DeleteCreator(long id)
     {
         using var c = Open();

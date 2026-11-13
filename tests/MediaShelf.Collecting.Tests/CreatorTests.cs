@@ -94,6 +94,28 @@ public class CreatorStoreTests
         Assert.Equal((id, "作者A"), db.Store.FindCreatorByAccount(Sources.X, "creator_a"));
     }
 
+    /// <summary>2026-11-13 ユーザー希望「アーティストを統合できるようにしたい。（アーティストの紐づけも統合。）」</summary>
+    [Fact]
+    public void 作者を統合すると_アカウントとつながる作品とタグが移り_元の登録は消える()
+    {
+        using var db = new TestDb();
+        db.Store.RecordSaved(Sources.X, "500", "https://x.com/creator_b/status/500", "ポスト", @"C:\b.mp4");
+        var into = db.Store.SaveCreator(null, new("架空の作者A", null, "メモA", false, ["tagA"], [A("https://www.pixiv.net/users/1")]));
+        var from = db.Store.SaveCreator(null, new("架空の作者A（別名）", null, "メモB", true, ["tagB", "tagA"], [A("https://x.com/creator_b"), A("https://www.pixiv.net/users/2")], Adult: true));
+
+        db.Store.MergeCreators(from, into);
+
+        var c = Assert.Single(db.Store.GetCreators());
+        Assert.Equal((into, "架空の作者A"), (c.Id, c.Name));
+        Assert.Equal(["https://www.pixiv.net/users/1", "https://x.com/creator_b", "https://www.pixiv.net/users/2"], c.Accounts.Select(a => a.Url));
+        Assert.Equal(["tagA", "tagB"], c.Tags.Order());
+        Assert.True(c.Favorite && c.Adult);
+        Assert.Equal("メモA\nメモB", c.Memo);
+        Assert.Equal(1, c.SavedCount); // 移したアカウントの作品もつながる
+        Assert.Equal((into, "架空の作者A"), db.Store.FindCreatorByAccount(Sources.X, "creator_b"));
+        Assert.Throws<ArgumentException>(() => db.Store.MergeCreators(into, into));
+    }
+
     [Fact]
     public void 同じアカウントをほかの作者に登録できない_自分の編集ではそのまま使える()
     {

@@ -63,6 +63,53 @@ public sealed class FolderRenameTests : IDisposable
         Assert.All(_library.ListWorks().Where(w => inside.Any(i => i.Id == w.Id)), w => Assert.True(w.IsFavorite));
     }
 
+    /// <summary>2026-11-13 アーティストの統合: 作者のフォルダーを、同じ場所にあれば中身をまとめ、なければ名前を変える。作品は同じまま。</summary>
+    [Theory]
+    [InlineData("架空作家H", "架空作家G", 7)]
+    [InlineData("架空作家G", "架空作家H", 7)]
+    public async Task MergeAuthorFolders_MovesTheWorksIntoTheOtherAuthor(string from, string into, int total)
+    {
+        DemoLibrary.AddAuthorFolders(_rootPath);
+        _library.ScanRoot(_library.GetRoots().Single());
+        var shell = new MediaShelf.App.ViewModels.ShellViewModel(_library, new NullOpener(), new NullDialogs());
+        TestShell.Flat(shell);
+        shell.Reload();
+        TestShell.ShowAllMedia(shell);
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsAuthors);
+        var fromWorks = _library.ListWorks().Where(w => AuthorFolders.Find(w.SourcePath)?.Name == from).ToList();
+        _library.SetFavorite(fromWorks, true);
+        Assert.Equal(["架空作家G", "架空作家H"], shell.AuthorItems.Select(a => a.Name));
+
+        var plan = shell.PlanAuthorFolderMerge(AuthorFolders.Key(from), AuthorFolders.Key(into), into);
+        Assert.Contains(plan, p => p.IntoExists); // 30_manga には両方ある
+        var problems = await shell.MergeAuthorFoldersAsync(plan);
+
+        Assert.Empty(problems);
+        var author = Assert.Single(shell.AuthorItems);
+        Assert.Equal((into, total), (author.Name, author.Count));
+        var moved = _library.ListWorks().Where(w => fromWorks.Any(f => f.Id == w.Id)).ToList();
+        Assert.Equal(fromWorks.Count, moved.Count);
+        Assert.All(moved, w => Assert.Equal(into, AuthorFolders.Find(w.SourcePath)?.Name));
+        Assert.All(moved, w => Assert.True(w.IsFavorite));
+        Assert.False(Directory.Exists(Path.Combine(_rootPath, "30_manga", "作者^" + from))); // 空になった元のフォルダーは消す
+    }
+
+    private sealed class NullOpener : MediaShelf.Core.Platform.IFileOpener
+    {
+        public MediaShelf.Core.Platform.OpenResult Open(string fullPath) => MediaShelf.Core.Platform.OpenResult.Opened;
+
+        public MediaShelf.Core.Platform.OpenResult Reveal(string fullPath) => MediaShelf.Core.Platform.OpenResult.Opened;
+    }
+
+    private sealed class NullDialogs : IDialogService
+    {
+        public string? PickFolder(string title) => null;
+
+        public string? PromptRename(string heading, string currentName, string? extension, Func<string, RenamePreview> preview) => null;
+
+        public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText) => true;
+    }
+
     [Fact]
     public void RenameFolder_RefusesKeptFoldersAndTheRoot()
     {

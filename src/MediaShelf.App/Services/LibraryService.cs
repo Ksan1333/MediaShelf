@@ -1513,6 +1513,90 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
         return null;
     });
 
+    /// <summary>
+    /// フォルダーの中身を、同じルートの別のフォルダーへまとめる（2026-11-13 アーティストの統合: 「作者^前の名前」の中身を「作者^新しい名前」へ）。
+    /// 中のファイル・フォルダーを 1 つずつ移し、中の作品（ID・タグ・お気に入りなどは保つ）とフォルダーの設定を付け替える。
+    /// 移す先に同じ名前があるものは移さずに残す（Skipped）。全部移せたら空になった元のフォルダーを消す。
+    /// </summary>
+    public (string? Error, int Moved, IReadOnlyList<string> Skipped) MergeFolderInto(string rootId, string fromRelative, string intoRelative,
+        IReadOnlyList<RootStatus> roots) => ChangingFiles<(string?, int, IReadOnlyList<string>)>(() =>
+    {
+        if (fromRelative.Length == 0 || intoRelative.Length == 0 || string.Equals(fromRelative, intoRelative, StringComparison.OrdinalIgnoreCase))
+            return ("まとめる先が正しくありません", 0, []);
+        if (roots.FirstOrDefault(r => r.Root.Id == rootId) is not { State: RootState.Online, CurrentPath: { } rootPath })
+            return ("ドライブが接続されていません", 0, []);
+        if (journal is null)
+            return ("ファイル操作の記録先が設定されていません", 0, []);
+        foreach (var path in new[] { fromRelative, intoRelative })
+        {
+            if (GetFolderPolicies().Resolve(rootId, path).Handling == FolderHandling.Keep)
+                return ($"保管フォルダー（{path}）は変更しません", 0, []);
+        }
+        if (WorksUnderFolder(rootId, fromRelative).FirstOrDefault(w => KeptReason(w) is not null) is { } kept)
+            return ($"中に保管フォルダーの作品があるので変更しません（「{kept.Title}」）", 0, []);
+        var from = Path.Combine(rootPath, fromRelative);
+        var into = Path.Combine(rootPath, intoRelative);
+        if (!Directory.Exists(from))
+            return ("フォルダーが見つかりません", 0, []);
+        var works = WorksUnderFolder(rootId, fromRelative).ToList();
+        var moved = new List<(string From, string To)>();
+        var skipped = new List<string>();
+        Directory.CreateDirectory(into);
+        foreach (var entry in Directory.EnumerateFileSystemEntries(from).ToList())
+        {
+            var name = Path.GetFileName(entry);
+            var target = Path.Combine(into, name);
+            if (File.Exists(target) || Directory.Exists(target))
+            {
+                skipped.Add(name);
+                continue;
+            }
+            var id = Guid.NewGuid().ToString("D");
+            var moves = new List<PlannedMove> { new(entry, target) };
+            journal.Append(new JournalEntry(id, UtcNow(), "folder-merge", "planned", moves));
+            if (RenameLoose(entry, target) is { } error)
+            {
+                journal.Append(new JournalEntry(id, UtcNow(), "folder-merge", "failed", moves, error));
+                skipped.Add($"{name}（{error}）");
+                continue;
+            }
+            journal.Append(new JournalEntry(id, UtcNow(), "folder-merge", "done", moves));
+            moved.Add((Path.Combine(fromRelative, name), Path.Combine(intoRelative, name)));
+        }
+        try
+        {
+            var parser = CreateNameParser();
+            foreach (var (fromPath, toPath) in moved)
+                RetryWhileBusy(() => store.RelocateFolderSettings(rootId, fromPath, toPath));
+            foreach (var work in works)
+            {
+                if (moved.FirstOrDefault(m => string.Equals(work.SourcePath, m.From, StringComparison.OrdinalIgnoreCase)
+                        || work.SourcePath.StartsWith(m.From + "\\", StringComparison.OrdinalIgnoreCase)) is not { From: not null } move)
+                    continue;
+                var newSource = move.To + work.SourcePath[move.From.Length..];
+                var parsed = parser.Parse(newSource, work.Unit);
+                var title = work.Unit == WorkUnit.Group ? FolderFormats.TitleOf(Path.GetFileName(newSource)) : parsed.Title;
+                RetryWhileBusy(() => store.RelocateWork(work.Id, [(move.From, move.To)], title, parsed.Facts));
+            }
+        }
+        catch (Exception ex) when (ex is SqliteException or InvalidOperationException)
+        {
+            return ($"移しましたが、DB の更新に失敗しました（再走査で反映されます）: {ex.Message}", moved.Count, skipped);
+        }
+        if (skipped.Count == 0)
+        {
+            try
+            {
+                if (!Directory.EnumerateFileSystemEntries(from).Any())
+                    Directory.Delete(from);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+        return (null, moved.Count, skipped);
+    });
+
     /// <summary>フォルダーの中（下の階層も）の作品。</summary>
     private IEnumerable<WorkSummary> WorksUnderFolder(string rootId, string relativePath) =>
         ListWorks().Where(w => w.RootId == rootId

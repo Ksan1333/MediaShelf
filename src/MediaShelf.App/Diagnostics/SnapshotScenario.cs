@@ -451,6 +451,21 @@ public static class SnapshotScenario
             if (artists && shellView.ArtistsHost.Content is MediaShelf.App.Collect.ArtistsPage artistsPage)
             {
                 artistsPage.SelectArtist(options.Open ?? "架空作家G");
+                if (options.Dialog is "artist-merge" or "artist-merge-flip")
+                {
+                    // 2026-11-13: アーティストの統合の確認画面（矢印のボタンで向きを入れ替えたところも）
+                    var mergeWindow = artistsPage.DemoMergeDialog(options.Open ?? "架空作家H", options.Dialog == "artist-merge-flip");
+                    var content = (System.Windows.FrameworkElement)mergeWindow.Content;
+                    mergeWindow.Content = null;
+                    var frame = new System.Windows.Controls.Border { Child = content, Width = mergeWindow.Width, Background = mergeWindow.Background };
+                    System.Windows.Documents.TextElement.SetForeground(frame, mergeWindow.Foreground);
+                    System.Windows.Documents.TextElement.SetFontFamily(frame, mergeWindow.FontFamily);
+                    frame.Resources.MergedDictionaries.Add(mergeWindow.Resources);
+                    frame.Measure(new System.Windows.Size(mergeWindow.Width, double.PositiveInfinity));
+                    SnapshotRenderer.RenderToPng(frame, (int)mergeWindow.Width, (int)Math.Ceiling(frame.DesiredSize.Height), options.Scale, options.OutputPath);
+                    mergeWindow.Close();
+                    return;
+                }
                 if (options.SettingsTab == "アーティストのメディア" && shell.AuthorItems.FirstOrDefault(a => a.Name == (options.Open ?? "架空作家G")) is { } author && shell.AuthorMedia(author.Key).FirstOrDefault() is { } firstMedia)
                     artistsPage.ShowMediaWorks(firstMedia.Label); // 2026-11-12: 詳しい欄の中の作品
                 if (options.SettingsTab == "アーティストの未登録")
