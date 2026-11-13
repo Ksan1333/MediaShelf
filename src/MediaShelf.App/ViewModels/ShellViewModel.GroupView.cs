@@ -83,6 +83,73 @@ public sealed partial class ShellViewModel
         : IsAuthorView ? _openGroup is null ? AuthorsLabel : AuthorViewName
         : _openMedia is not null && _openGroup is null ? IsInboxPage ? "新着の整理" : MediaHubLabel : "すべてのグループ";
 
+    /// <summary>
+    /// グループの帯の区切り（2026-11-14 ユーザー希望「パンくずリストの各地点をタップできるようにしてタップした地点に戻れるように」）。
+    /// 前は「一つ前 › 今のところ」だけで、一つ前より上（作者別・まとまり・メディア）には戻れず、「メディア › グループ」は 1 つの文字だった。
+    /// 最後が今いるところ。
+    /// </summary>
+    public IReadOnlyList<GroupCrumb> GroupCrumbs
+    {
+        get
+        {
+            if (!ShowGroupBar)
+                return [];
+            var crumbs = new List<GroupCrumb>();
+            if (IsTagView)
+            {
+                crumbs.Add(new(TagsLabel, GroupCrumbTarget.Tags, AllTagsGroup));
+                crumbs.Add(new(TagGroup, GroupCrumbTarget.Tags, TagGroup));
+                crumbs.Add(new(TagViewName, GroupCrumbTarget.Current));
+            }
+            else if (IsAuthorView)
+            {
+                crumbs.Add(new(AuthorsLabel, GroupCrumbTarget.Authors, AllAuthorsGroup));
+                crumbs.Add(new(AuthorGroup, GroupCrumbTarget.Authors, AuthorGroup));
+                crumbs.Add(new(AuthorViewName, _openGroup is null ? GroupCrumbTarget.Current : GroupCrumbTarget.GroupCards));
+                if (_openGroup is not null)
+                    crumbs.Add(new(GroupName(_openGroup), GroupCrumbTarget.Current));
+            }
+            else if (_openMedia is not null)
+            {
+                crumbs.Add(new(IsInboxPage ? "新着の整理" : MediaHubLabel, GroupCrumbTarget.MediaCards));
+                crumbs.Add(new(OpenMediaLabel, _openGroup is null ? GroupCrumbTarget.Current : GroupCrumbTarget.GroupCards));
+                if (_openGroup is not null)
+                    crumbs.Add(new(GroupName(_openGroup), GroupCrumbTarget.Current));
+            }
+            else
+            {
+                crumbs.Add(new("すべてのグループ", GroupCrumbTarget.GroupCards));
+                crumbs.Add(new(GroupName(_openGroup), GroupCrumbTarget.Current));
+            }
+            return crumbs;
+        }
+    }
+
+    /// <summary>グループの帯の区切りを押した: その地点まで戻る。</summary>
+    [RelayCommand]
+    private void GoToGroupCrumb(GroupCrumb? crumb)
+    {
+        switch (crumb?.Target)
+        {
+            case GroupCrumbTarget.GroupCards when _openGroup is not null:
+                CloseGroup();
+                break;
+            case GroupCrumbTarget.MediaCards when _openMedia is not null:
+                if (_openGroup is not null)
+                    CloseGroup(); // グループから出てから
+                CloseGroup(); // メディアのカードから出る（そのメディアのカードを選ぶ）
+                break;
+            case GroupCrumbTarget.Authors when IsAuthorView:
+                CloseAuthorView();
+                SelectAuthorGroup(crumb.Key);
+                break;
+            case GroupCrumbTarget.Tags when IsTagView:
+                CloseTagView();
+                SelectTagGroup(crumb.Key);
+                break;
+        }
+    }
+
     /// <summary>まだ並べていないカードがある。</summary>
     public bool HasMoreToShow => Rows.Count > 0 && Rows[^1] is MoreRow;
 

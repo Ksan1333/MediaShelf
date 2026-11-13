@@ -1988,9 +1988,33 @@
                         Visibility="{Binding ShowGroupBar, Converter={StaticResource BoolToVisibility}}">
                     <StackPanel Orientation="Horizontal">
                         <Button Style="{StaticResource NavButton}" Content="&#xE72B;" ToolTip="グループの一覧へ戻る (Backspace / Alt+←)" Command="{Binding CloseGroupCommand}" />
-                        <Button Style="{StaticResource CrumbButton}" Margin="6,0,0,0" Content="{Binding GroupCrumbText}" Command="{Binding CloseGroupCommand}" />
-                        <TextBlock Text="›" Margin="2,0" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
-                        <TextBlock Text="{Binding OpenGroupLabel}" Margin="6,0" VerticalAlignment="Center" FontWeight="SemiBold" />
+                        <!-- 2026-11-14 ユーザー希望「パンくずリストの各地点をタップできるようにしてタップした地点に戻れるように」: 区切りごとのボタン（最後は今いるところ） -->
+                        <ItemsControl ItemsSource="{Binding GroupCrumbs}" Margin="6,0,0,0" VerticalAlignment="Center">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Orientation="Horizontal" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="{x:Type vm:GroupCrumb}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock x:Name="Sep" Text="›" Margin="2,0" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
+                                        <Button x:Name="Crumb" Style="{StaticResource CrumbButton}" Content="{Binding Label}" CommandParameter="{Binding}"
+                                                Command="{Binding DataContext.GoToGroupCrumbCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                        <TextBlock x:Name="Current" Text="{Binding Label}" Margin="6,0" VerticalAlignment="Center" FontWeight="SemiBold" Visibility="Collapsed" />
+                                    </StackPanel>
+                                    <DataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding RelativeSource={RelativeSource PreviousData}}" Value="{x:Null}">
+                                            <Setter TargetName="Sep" Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                                            <Setter TargetName="Crumb" Property="Visibility" Value="Collapsed" />
+                                            <Setter TargetName="Current" Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </DataTemplate.Triggers>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
                     </StackPanel>
                 </Border>
             </Grid>

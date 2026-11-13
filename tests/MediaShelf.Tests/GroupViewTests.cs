@@ -353,6 +353,33 @@ public sealed class GroupViewTests : IDisposable
         }
     }
 
+    /// <summary>2026-11-14 ユーザー希望「パンくずリストの各地点をタップして戻れるように」: 帯の一番上を押すと、グループの中から一度に戻る。</summary>
+    [Fact]
+    public void GroupCrumbs_ListEveryLevel_AndTheFirstGoesBackToTheMediaCards()
+    {
+        Demo();
+        var shell = new ShellViewModel(_library, new NullOpener(), new Dialogs());
+        shell.Reload();
+        Assert.Empty(shell.GroupCrumbs);
+        shell.OpenItemCommand.Execute(shell.Items.Cast<GroupCard>().First(c => c.Label == "動画"));
+        var group = shell.Items.Cast<GroupCard>().First();
+        shell.OpenItemCommand.Execute(group);
+
+        var crumbs = shell.GroupCrumbs;
+        Assert.Equal(["メディア別", "動画", group.Title], crumbs.Select(c => c.Label));
+        Assert.Equal([false, false, true], crumbs.Select(c => c.IsCurrent));
+
+        shell.GoToGroupCrumbCommand.Execute(crumbs[1]);
+        Assert.Equal(["メディア別", "動画"], shell.GroupCrumbs.Select(c => c.Label));
+        Assert.Equal(group.Label, ((GroupCard)shell.SelectedItem!).Label);
+
+        shell.OpenItemCommand.Execute(group);
+        shell.GoToGroupCrumbCommand.Execute(shell.GroupCrumbs[0]);
+        Assert.False(shell.IsInGroup);
+        Assert.Empty(shell.GroupCrumbs);
+        Assert.Equal("動画", ((GroupCard)shell.SelectedItem!).Label);
+    }
+
     [Fact]
     public void AllMediaCard_OpensLikeTheMediaPage_ThenAGroup_AndBackspaceGoesBackOneLevelAtATime()
     {

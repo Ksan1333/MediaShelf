@@ -160,6 +160,15 @@ public sealed class AuthorTests : IDisposable
         Assert.Equal(["架空の短編集 第1巻", "架空の短編集 第2巻"], shell.Items.Cast<WorkRow>().Select(r => r.Title));
         Assert.Equal("架空作家G", shell.GroupCrumbText);
         Assert.Equal("30_manga", shell.OpenGroupLabel);
+        // 2026-11-14: 帯は地点ごと。作者の名前を押すとメディアのフォルダーへ、「作者別」を押すと作者のカードへ
+        Assert.Equal(["作者別", "すべて", "架空作家G", "30_manga"], shell.GroupCrumbs.Select(c => c.Label));
+        shell.GoToGroupCrumbCommand.Execute(shell.GroupCrumbs[2]);
+        Assert.Equal(3, shell.Items.Count);
+        shell.OpenItemCommand.Execute(shell.Items.Cast<GroupCard>().Single(c => c.Label == "30_manga"));
+        shell.GoToGroupCrumbCommand.Execute(shell.GroupCrumbs[0]);
+        Assert.True(shell.IsAuthorsPage);
+        shell.OpenAuthorCommand.Execute(shell.AuthorItems[0]);
+        shell.OpenItemCommand.Execute(shell.Items.Cast<GroupCard>().Single(c => c.Label == "30_manga"));
 
         shell.CloseGroupCommand.Execute(null);
         Assert.Equal(3, shell.Items.Count);

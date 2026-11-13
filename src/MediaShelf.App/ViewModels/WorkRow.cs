@@ -154,6 +154,27 @@ public sealed record FolderLocation(string? RootId, string Path)
 /// <summary>アドレスバー（パンくず）の 1 区切り。</summary>
 public sealed record Breadcrumb(string Label, FolderLocation Location);
 
+/// <summary>グループの帯（作者別 › まとまり › 作者 › フォルダーなど）の 1 区切りの行き先。</summary>
+public enum GroupCrumbTarget
+{
+    /// <summary>今いるところ（押しても動かない）。</summary>
+    Current,
+    /// <summary>まとめたグループのカードの一覧へ（グループから出る）。</summary>
+    GroupCards,
+    /// <summary>メディアのカードの一覧へ（メディアのカードから出る）。</summary>
+    MediaCards,
+    /// <summary>作者別のカードへ（Key のまとまり）。</summary>
+    Authors,
+    /// <summary>タグ別のカードへ（Key のまとまり）。</summary>
+    Tags,
+}
+
+/// <summary>グループの帯の 1 区切り（2026-11-14 ユーザー希望「パンくずリストの各地点をタップして戻れるように」）。</summary>
+public sealed record GroupCrumb(string Label, GroupCrumbTarget Target, string? Key = null)
+{
+    public bool IsCurrent => Target == GroupCrumbTarget.Current;
+}
+
 /// <summary>一覧の 1 作品。サムネイルは初めて表示されたとき（Thumbnail を読まれたとき）に読み込みを依頼する。</summary>
 public sealed partial class WorkRow(WorkSummary work, string rootName, RootState rootState, Action<WorkRow>? requestThumbnail = null)
     : GalleryItem

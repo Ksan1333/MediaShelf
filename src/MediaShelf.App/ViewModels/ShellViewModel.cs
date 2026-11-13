@@ -652,6 +652,7 @@ public sealed partial class ShellViewModel : ObservableObject
         OnPropertyChanged(nameof(ShowWorkFilters));
         OnPropertyChanged(nameof(IsGalleryPage));
         OnPropertyChanged(nameof(ShowGroupBar));
+        OnPropertyChanged(nameof(GroupCrumbs));
         OnPropertyChanged(nameof(IsSettingsPage));
         if (IsSettingsPage)
             RefreshMediaRows(); // 2026-11-12: 右クリックで変えた一覧の分け方を、設定の行にも出す
@@ -970,6 +971,7 @@ public sealed partial class ShellViewModel : ObservableObject
         OnPropertyChanged(nameof(ShowGroupBar));
         OnPropertyChanged(nameof(OpenGroupLabel));
         OnPropertyChanged(nameof(GroupCrumbText));
+        OnPropertyChanged(nameof(GroupCrumbs));
         OnPropertyChanged(nameof(CountText));
         UpdateTabTitle(); // v0.71.0: グループに入る・出る
     }

@@ -562,6 +562,22 @@ public sealed class TagTests : IDisposable
         Assert.False(shell.IsTagView);
     }
 
+    /// <summary>2026-11-14: タグの画面の帯は「タグ別 › まとまり › タグ」。まとまりを押すと、そのまとまりのタグのカードへ戻る。</summary>
+    [Fact]
+    public void TagView_GroupCrumbs_GoBackToTheTagGroup()
+    {
+        _library.SetWorkTags(Work("夜明けの記録"), ["SF"]);
+        var shell = Shell();
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "タグ別");
+        shell.ShowTagWorksCommand.Execute(shell.TagItems.Single(t => t.Name == "SF"));
+
+        Assert.Equal(["タグ別", "すべて", "SF"], shell.GroupCrumbs.Select(c => c.Label));
+        shell.TagGroup = ShellViewModel.ManualTagsGroup;
+        shell.GoToGroupCrumbCommand.Execute(shell.GroupCrumbs[0]);
+        Assert.True(shell.IsTagsPage);
+        Assert.Equal(ShellViewModel.AllTagsGroup, shell.TagGroup);
+    }
+
     /// <summary>タグの画面は、新しいタブでも開ける（タブは「タグ^名前」で覚え、開き直してもタグの画面）。</summary>
     [Fact]
     public void TagsPage_OpenInNewTab_OpensTheTagView()
