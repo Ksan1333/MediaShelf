@@ -458,21 +458,8 @@
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                     <Border Style="{StaticResource Card}" Width="232" Padding="10" Margin="0,0,10,10" Cursor="Hand" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-                                            MouseLeftButtonDown="OnMediaClick" ToolTip="ダブルクリックで、この作者のこのメディアの作品をここに並べる">
-                                        <Border.ContextMenu>
-                                            <!-- 2026-11-13: 一覧の画面のフォルダー・メディア・作者・タグと同じ暗いメニュー・同じ頭 -->
-                                            <ContextMenu Style="{StaticResource DarkContextMenu}">
-                                                <MenuItem Header="開く" FontWeight="Bold" Click="OnMediaOpenMenu">
-                                                    <MenuItem.Icon><TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8E5;"/></MenuItem.Icon>
-                                                </MenuItem>
-                                                <MenuItem Header="ギャラリーで開く" Click="OnMediaOpenInShellMenu" Visibility="{Binding InGallery, Converter={StaticResource BoolToVis}}">
-                                                    <MenuItem.Icon><TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8A7;"/></MenuItem.Icon>
-                                                </MenuItem>
-                                                <MenuItem Header="エクスプローラーで開く" Click="OnMediaRevealMenu">
-                                                    <MenuItem.Icon><TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE838;"/></MenuItem.Icon>
-                                                </MenuItem>
-                                            </ContextMenu>
-                                        </Border.ContextMenu>
+                                            MouseLeftButtonDown="OnMediaClick" MouseRightButtonUp="OnMediaRightClick" ToolTip="ダブルクリックで、この作者のこのメディアの作品をここに並べる">
+                                        <!-- 右クリックは、メディア別のカードと同じメニュー（ShellView の CardMenu。2026-11-13 ユーザー指摘「メディアの枠」が置き換わっていない） -->
                                         <StackPanel>
                                             <ItemsControl ItemsSource="{Binding Covers}" Height="62" Focusable="False">
                                                 <ItemsControl.ItemsPanel>

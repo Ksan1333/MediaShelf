@@ -480,7 +480,7 @@ public static class SnapshotScenario
             }
             if (options.Page == "サイト" && shellView.CollectHost.Content is MediaShelf.App.Collect.CollectView siteView)
                 siteView.ShowDemoPageBar(); // 2026-11-12: URL の上の操作の段
-            if (options.Dialog == "card-menu")
+            if (options.Dialog is "card-menu" or "card-menu-tree")
             {
                 // 2026-11-13: 画面の最初のカード（フォルダー・メディア・作者・タグ）の右クリックのメニューを描く（開いたときと同じ枠で）
                 SnapshotRenderer.Render(shellView, options.Width, options.Height, options.Scale);
@@ -528,17 +528,41 @@ public static class SnapshotScenario
     /// </summary>
     private static void RenderCardMenu(ShellView view, SnapshotOptions options)
     {
-        var target = Descendants(view).OfType<System.Windows.FrameworkElement>().FirstOrDefault(e =>
-            e.DataContext is FolderItem or GroupCard or AuthorItem or TagItem
-            && (e.ContextMenu is not null || LazyMenu.GetKey(e) is not null))
-            ?? throw new InvalidOperationException("右クリックのメニューのあるカードがありません。");
-        LazyMenu.Ensure(target);
-        if (LazyMenu.GetKey(target) == "CardMenu" && view.DataContext is ShellViewModel shell)
-            shell.PrepareCardMenu(target.DataContext); // 開いたときと同じく、カードの中の作品を相手にする
-        var menu = target.ContextMenu!;
-        target.ContextMenu = null; // 枠に入れるので、カードからは外す（PlacementTarget はカードのまま）
+        var shell = (ShellViewModel)view.DataContext;
+        System.Windows.FrameworkElement target;
+        System.Windows.Controls.ContextMenu menu;
+        object? card;
+        // 2026-11-13: 左のツリーの行（card-menu-tree）・アーティストの画面のメディアのカードも、右クリックと同じく CardMenu を描く
+        var artists = view.ArtistsHost.Content as MediaShelf.App.Collect.ArtistsPage;
+        if (options.Dialog == "card-menu-tree"
+            ? Descendants(view).OfType<System.Windows.Controls.TreeViewItem>().FirstOrDefault(e => e.DataContext is SideTreeNode node && shell.CardForTreeNode(node) is not null) is { } row
+            : (System.Windows.FrameworkElement?)(artists is { IsVisible: true } || shell.IsArtistsPage
+                ? Descendants(view).OfType<System.Windows.Controls.Border>().FirstOrDefault(e => e.DataContext is ArtistMediaFolder) : null) is { } mediaCard)
+        {
+            target = options.Dialog == "card-menu-tree"
+                ? Descendants(view).OfType<System.Windows.Controls.TreeViewItem>().First(e => e.DataContext is SideTreeNode node && shell.CardForTreeNode(node) is not null)
+                : Descendants(view).OfType<System.Windows.Controls.Border>().First(e => e.DataContext is ArtistMediaFolder);
+            card = target.DataContext is SideTreeNode treeNode ? shell.CardForTreeNode(treeNode)
+                : artists?.SelectedArtist is { } artist ? new AuthorMediaCard(artist.Key, artist.Name, (ArtistMediaFolder)target.DataContext) : null;
+            menu = (System.Windows.Controls.ContextMenu)view.FindResource("CardMenu");
+            target.Tag = shell;
+            shell.PrepareCardMenu(card);
+        }
+        else
+        {
+            target = Descendants(view).OfType<System.Windows.FrameworkElement>().FirstOrDefault(e =>
+                e.DataContext is FolderItem or GroupCard or AuthorItem or TagItem
+                && (e.ContextMenu is not null || LazyMenu.GetKey(e) is not null))
+                ?? throw new InvalidOperationException("右クリックのメニューのあるカードがありません。");
+            LazyMenu.Ensure(target);
+            if (LazyMenu.GetKey(target) == "CardMenu")
+                shell.PrepareCardMenu(target.DataContext); // 開いたときと同じく、カードの中の作品を相手にする
+            menu = target.ContextMenu!;
+            target.ContextMenu = null; // 枠に入れるので、カードからは外す（PlacementTarget はカードのまま）
+            card = target.DataContext;
+        }
         menu.PlacementTarget = target;
-        menu.DataContext = target.DataContext;
+        menu.DataContext = card;
         // ContextMenu はほかの要素の中に置けないので、メニューそのものを描く（大きさは中身に合わせる）
         menu.Resources.MergedDictionaries.Add(view.Resources);
         menu.Measure(new System.Windows.Size(options.Width, double.PositiveInfinity));

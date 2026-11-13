@@ -491,6 +491,7 @@
                     </MenuItem.Icon>
                 </MenuItem>
                 <MenuItem Header="新しいタブで開く" CommandParameter="{Binding}"
+                          Visibility="{Binding PlacementTarget.Tag.CardCanOpenInNewTab, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
                           Command="{Binding PlacementTarget.Tag.OpenCardInNewTabCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
                     <MenuItem.Icon>
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8A7;" />
@@ -547,7 +548,7 @@
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8DE;" />
                     </MenuItem.Icon>
                 </MenuItem>
-                <Separator />
+                <Separator Visibility="{Binding PlacementTarget.Tag.CardHasOwnActions, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}" />
                 <!-- それぞれだけの操作 -->
                 <MenuItem Header="エクスプローラーで開く" CommandParameter="reveal"
                           Visibility="{Binding PlacementTarget.Tag.CardCanReveal, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"

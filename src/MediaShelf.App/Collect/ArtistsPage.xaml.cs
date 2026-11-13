@@ -916,16 +916,21 @@ public partial class ArtistsPage : UserControl
         }
     }
 
-    void OnMediaOpenMenu(object sender, RoutedEventArgs e)
+    /// <summary>
+    /// メディアのカードの右クリック: メディア別のカードと同じメニュー（ShellView の CardMenu。お気に入り・タグ・年齢区分・入れる先などを
+    /// このメディアの作品にまとめて行う。2026-11-13 ユーザー指摘「タグ別とアーティスト別がまだ置き換わってない」「メディアの枠」）。
+    /// </summary>
+    void OnMediaRightClick(object sender, MouseButtonEventArgs e)
     {
-        if (MediaOf(sender) is { } media)
-            ShowMediaWorks(media.Label);
-    }
-
-    void OnMediaOpenInShellMenu(object sender, RoutedEventArgs e)
-    {
-        if (MediaOf(sender) is { } media && Selected is { } row)
-            shell.OpenAuthorMedia(row.Key, row.Name, media.Label);
+        if (sender is not FrameworkElement card || MediaOf(sender) is not { } media || Selected is not { } row
+            || TryFindResource("CardMenu") is not ContextMenu menu)
+            return;
+        e.Handled = true;
+        card.Tag = shell; // CardMenu は PlacementTarget.Tag（ShellViewModel）の操作を使う
+        menu.PlacementTarget = card;
+        menu.Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint;
+        menu.DataContext = new AuthorMediaCard(row.Key, row.Name, media);
+        menu.IsOpen = true;
     }
 
     // ── 詳しい欄の中の、メディアの作品（2026-11-12） ──
@@ -1069,12 +1074,6 @@ public partial class ArtistsPage : UserControl
     {
         if (MediaWorkOf(sender) is { } work)
             shell.RevealCommand.Execute(work);
-    }
-
-    void OnMediaRevealMenu(object sender, RoutedEventArgs e)
-    {
-        if (MediaOf(sender) is { } media && Selected is { } row)
-            shell.RevealAuthorFolders(row.Key, row.Name, media.Label);
     }
 
     /// <summary>今の一覧の行（テスト用）。</summary>

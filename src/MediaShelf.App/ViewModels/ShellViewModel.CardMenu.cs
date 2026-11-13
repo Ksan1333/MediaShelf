@@ -5,6 +5,12 @@ using MediaShelf.Core.Model;
 
 namespace MediaShelf.App.ViewModels;
 
+/// <summary>アーティストの画面の詳しい欄の「メディア」のカード 1 枚（右クリックで CardMenu。2026-11-13 ユーザー指摘「タグ別とアーティスト別がまだ置き換わってない」「メディアの枠」）。</summary>
+public sealed record AuthorMediaCard(string Key, string Name, ArtistMediaFolder Media);
+
+/// <summary>タグ別の左の「すべて・AI タグ・自分で付けたタグ・フォルダータグ」のまとまり（右クリックで CardMenu）。</summary>
+public sealed record TagGroupCard(string Group);
+
 // フォルダー・作者・タグのカードの右クリック（2026-11-13 ユーザー希望「フォルダー、作者、タグでの右クリックメニューをメディア別と同じにしてほしい」）。
 // メディア別のカード（GroupMenu）と同じく、開く・新しいタブで開く・お気に入り・タグを編集・AI・年齢区分・入れる先を、カードの中の作品にまとめて行う。
 // そのあとに、それぞれだけの操作（エクスプローラーで開く・フォルダーの設定・作者の再走査・タグの名前の変更など）を置く（ShellView.xaml の CardMenu）。
@@ -20,11 +26,19 @@ public sealed partial class ShellViewModel
     private IReadOnlyList<WorkRow>? _cardTargets;
 
     /// <summary>メニューの先頭の「「名前」の N 件をまとめて変更」。</summary>
-    public string CardSelectionText => _menuCard is null ? "" : $"「{CardTitle(_menuCard)}」の {_cardTargets?.Count ?? 0:N0} 件をまとめて変更";
+    /// <remarks>メニューの見出しでは「_」が下線の印になって消えるので、「__」にする（20_anime など）。</remarks>
+    public string CardSelectionText => _menuCard is null ? "" : $"「{CardTitle(_menuCard).Replace("_", "__", StringComparison.Ordinal)}」の {_cardTargets?.Count ?? 0:N0} 件をまとめて変更";
+
+    /// <summary>それぞれだけの操作がある（タグのまとまりにはないので、その前の区切りも出さない）。</summary>
+    public bool CardHasOwnActions => _menuCard is not TagGroupCard;
 
     public bool CardIsFolder => _menuCard is FolderItem;
 
-    public bool CardIsAuthor => _menuCard is AuthorItem;
+    /// <summary>作者の再走査を出す（作者のカード・作者のメディアのカード）。</summary>
+    public bool CardIsAuthor => _menuCard is AuthorItem or AuthorMediaCard;
+
+    /// <summary>「新しいタブで開く」を出す（タグのまとまりは、タグ別の中で切り替えるだけなので出さない）。</summary>
+    public bool CardCanOpenInNewTab => _menuCard is not TagGroupCard;
 
     public bool CardIsTag => _menuCard is TagItem;
 
@@ -37,13 +51,15 @@ public sealed partial class ShellViewModel
     public bool CardCanRenameFolder => _menuCard is FolderItem folder && CanRenameFolder(folder);
 
     /// <summary>エクスプローラーで開ける（フォルダー・作者）。</summary>
-    public bool CardCanReveal => _menuCard is FolderItem or AuthorItem;
+    public bool CardCanReveal => _menuCard is FolderItem or AuthorItem or AuthorMediaCard;
 
     private static string CardTitle(object card) => card switch
     {
         FolderItem f => f.Title,
         AuthorItem a => a.Name,
         TagItem t => t.Name,
+        AuthorMediaCard m => m.Media.Label, // 作者の画面の中なので、メディアの名前だけ（長いと見出しが切れる）
+        TagGroupCard g => g.Group,
         _ => "",
     };
 
@@ -55,6 +71,7 @@ public sealed partial class ShellViewModel
     {
         SideNodeKind.Author when node.Key is { } key => AuthorItemFor(key),
         SideNodeKind.Tag when node.Key is { } name => BaseTagItems.FirstOrDefault(t => t.Name == name) ?? TagItems.FirstOrDefault(t => t.Name == name),
+        SideNodeKind.Group when node.Key is { } group && (IsTagsPage || IsTagView) && TagGroups.Contains(group) => new TagGroupCard(group),
         _ => null,
     };
 
@@ -68,7 +85,7 @@ public sealed partial class ShellViewModel
         foreach (var name in new[]
         {
             nameof(CardSelectionText), nameof(CardIsFolder), nameof(CardIsAuthor), nameof(CardIsTag), nameof(CardHasFolderSettings),
-            nameof(CardHasTagAliases), nameof(CardCanReveal), nameof(CardCanRenameFolder), nameof(FavoriteMenuText), nameof(EditTagsMenuText),
+            nameof(CardHasTagAliases), nameof(CardCanReveal), nameof(CardCanOpenInNewTab), nameof(CardHasOwnActions), nameof(CardCanRenameFolder), nameof(FavoriteMenuText), nameof(EditTagsMenuText),
             nameof(TagWithAiMenuText), nameof(CanTagWithAiMenu), nameof(HasAiTagsInTargets),
         })
             OnPropertyChanged(name);
@@ -93,6 +110,11 @@ public sealed partial class ShellViewModel
                 return _allWorks.Where(w => w.Tags.Any(t => TagNames.Key(t) == key));
             case AuthorItem author:
                 return _allWorks.Where(w => AuthorFolders.Find(w.SourcePath) is { } folder && folder.Key == author.Key);
+            case AuthorMediaCard media:
+                return (AuthorIndex().GetValueOrDefault(media.Key) ?? []).Where(w => w.Label == media.Media.Label).Select(w => w.Work);
+            case TagGroupCard group:
+                var keys = BaseTagItems.Where(t => InTagGroup(t, group.Group)).Select(t => TagNames.Key(t.Name)).ToHashSet(StringComparer.Ordinal);
+                return _allWorks.Where(w => w.Tags.Any(t => keys.Contains(TagNames.Key(t))));
             case FolderItem { SettingLocation: { RootId: { } rootId, Path: var path } }:
                 var prefix = path.Length == 0 ? "" : path.TrimEnd('\\') + "\\";
                 return _allWorks.Where(w => w.RootId == rootId
@@ -155,6 +177,14 @@ public sealed partial class ShellViewModel
             case TagItem tag:
                 ShowTagWorks(tag);
                 break;
+            case AuthorMediaCard media:
+                OpenAuthorMedia(media.Key, media.Name, media.Media.Label);
+                break;
+            case TagGroupCard group:
+                SelectTagGroup(group.Group);
+                if (IsTagView)
+                    CloseTagView();
+                break;
         }
     }
 
@@ -172,6 +202,9 @@ public sealed partial class ShellViewModel
                 break;
             case TagItem tag:
                 OpenTagInNewTab(tag);
+                break;
+            case AuthorMediaCard media:
+                OpenAuthorNameInNewTab(media.Name);
                 break;
         }
     }
@@ -197,6 +230,12 @@ public sealed partial class ShellViewModel
                 break;
             case ("rescan", AuthorItem author):
                 await RescanAuthorAsync(author);
+                break;
+            case ("reveal", AuthorMediaCard media):
+                RevealAuthorFolders(media.Key, media.Name, media.Media.Label);
+                break;
+            case ("rescan", AuthorMediaCard media):
+                await RescanAuthorAsync(AuthorItemFor(media.Key));
                 break;
             case ("rename", TagItem tag):
                 await RenameTagAsync(tag);

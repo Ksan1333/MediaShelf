@@ -197,6 +197,36 @@ public sealed class AuthorTests : IDisposable
         Assert.Equal("", shell.CardSelectionText); // 閉じたら相手を忘れる（ほかの操作の相手にしない）
     }
 
+    /// <summary>
+    /// 2026-11-13 ユーザー指摘「タグ別とアーティスト別がまだ置き換わってない」（「メディアの枠」）:
+    /// アーティストの画面のメディアのカードと、タグ別の左のまとまりも、メディア別と同じメニューで、その中の作品にまとめて行う。
+    /// </summary>
+    [Fact]
+    public async Task CardMenu_ActsOnAnAuthorsMediaAndATagGroup()
+    {
+        var shell = Shell();
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsAuthors);
+        var g = shell.AuthorItems.Single(a => a.Name == "架空作家G");
+        var media = shell.AuthorMedia(g.Key).Single(m => m.Label == "30_manga");
+        var card = new AuthorMediaCard(g.Key, g.Name, media);
+
+        shell.PrepareCardMenu(card);
+        Assert.Equal($"「30__manga」の {media.Count} 件をまとめて変更", shell.CardSelectionText); // 「_」は下線の印にしない
+        Assert.True(shell.CardIsAuthor && shell.CardCanReveal && shell.CardCanOpenInNewTab && !shell.CardIsTag);
+        await shell.ToggleFavoriteCommand.ExecuteAsync(null);
+        shell.EndCardMenu(card);
+        Assert.Equal(media.Count, _library.ListWorks().Count(w => w.IsFavorite));
+
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsTags);
+        var all = shell.TagTree.Single(n => n.Key == ShellViewModel.AllTagsGroup);
+        var group = Assert.IsType<TagGroupCard>(shell.CardForTreeNode(all));
+        shell.PrepareCardMenu(group);
+        var tagged = _library.ListWorks().Count(w => w.Tags.Count > 0);
+        Assert.Equal($"「すべて」の {tagged:N0} 件をまとめて変更", shell.CardSelectionText);
+        Assert.False(shell.CardCanOpenInNewTab); // タグ別の中で切り替えるだけ
+        shell.EndCardMenu(group);
+    }
+
     /// <summary>実際の画面で、作者・タグのカードを右クリックすると CardMenu が出て、相手が決まる。</summary>
     [Fact]
     public void RightClick_OnAuthorAndTagCards_OpensTheCardMenu() => StaRunner.Run(() =>
