@@ -9,6 +9,11 @@
         作者は、集めるに登録した作者と、ライブラリの「作者^名前」のフォルダーを、名前でつないだもの（ArtistLinks）。
     -->
     <UserControl.Resources>
+        <ResourceDictionary>
+        <!-- 2026-11-13: 一覧の画面と同じボタン・メニュー（FilterButton・DarkContextMenu）を使う -->
+        <ResourceDictionary.MergedDictionaries>
+            <ResourceDictionary Source="../Themes/Theme.xaml"/>
+        </ResourceDictionary.MergedDictionaries>
         <BooleanToVisibilityConverter x:Key="BoolToVis"/>
         <SolidColorBrush x:Key="Accent" Color="#FF0A84FF"/>
         <SolidColorBrush x:Key="Star" Color="#FFFFD60A"/>
@@ -126,6 +131,7 @@
                 </Ellipse>
             </Grid>
         </DataTemplate>
+        </ResourceDictionary>
     </UserControl.Resources>
 
     <!--
@@ -151,25 +157,51 @@
         <WrapPanel>
             <TextBox x:Name="SearchBox" Width="200" VerticalAlignment="Center" Style="{DynamicResource SearchBox}" Tag="名前・アカウント・タグ"
                      TextChanged="OnSearchChanged"/>
-            <ComboBox x:Name="OrderBox" Width="140" Margin="10,0,0,0" VerticalAlignment="Center" SelectionChanged="OnFilterSelectionChanged" ToolTip="一覧の並べ方">
+            <!-- 2026-11-13 ユーザー希望「プルダウンメニューももっといい感じにしてください。作者別は名前順、年齢区分、全てのタグ、全ての作者で並べてください」:
+                 ほかの画面の「年齢区分」と同じ丸いボタンにし、押すと暗いメニューで選ぶ（選んだものに印）。選んだ値は下の隠した ComboBox が持つ（OnPillClick） -->
+            <Button x:Name="OrderPill" Style="{StaticResource FilterButton}" Margin="10,0,0,0" Click="OnPillClick" ToolTip="一覧の並べ方">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock VerticalAlignment="Center"/>
+                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE70D;" FontSize="9" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                </StackPanel>
+            </Button>
+            <Button x:Name="AgePill" Style="{StaticResource FilterButton}" Margin="10,0,0,0" Click="OnPillClick" ToolTip="R-18 かどうかで絞り込む">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock VerticalAlignment="Center"/>
+                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE70D;" FontSize="9" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                </StackPanel>
+            </Button>
+            <Button x:Name="TagPill" Style="{StaticResource FilterButton}" Margin="10,0,0,0" Click="OnPillClick" ToolTip="タグで絞り込む">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock VerticalAlignment="Center"/>
+                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE70D;" FontSize="9" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                </StackPanel>
+            </Button>
+            <Button x:Name="ReviewPill" Style="{StaticResource FilterButton}" Margin="10,0,0,0" Click="OnPillClick" ToolTip="確かめる作業のための絞り込み">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock VerticalAlignment="Center"/>
+                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE70D;" FontSize="9" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                </StackPanel>
+            </Button>
+            <ComboBox x:Name="OrderBox" Visibility="Collapsed" SelectionChanged="OnFilterSelectionChanged" ToolTip="一覧の並べ方">
                 <ComboBoxItem Content="名前順" Tag="Name" ToolTip="名前の順（お気に入りが先）"/>
                 <ComboBoxItem Content="登録が新しい順" Tag="Newest"/>
                 <ComboBoxItem Content="保存が多い順" Tag="MostSaved" ToolTip="集めるで保存した作品が多い順"/>
                 <ComboBoxItem Content="最近保存した順" Tag="RecentlySaved"/>
             </ComboBox>
-            <ComboBox x:Name="ReviewBox" Width="170" Margin="10,0,0,0" VerticalAlignment="Center" SelectionChanged="OnFilterSelectionChanged" ToolTip="確かめる作業のための絞り込み">
+            <ComboBox x:Name="AgeBox" Visibility="Collapsed" SelectedIndex="0" SelectionChanged="OnFilterSelectionChanged" ToolTip="R-18 かどうかで絞り込む">
+                <ComboBoxItem Content="すべての区分"/>
+                <ComboBoxItem Content="全年齢だけ"/>
+                <ComboBoxItem Content="R-18 だけ"/>
+            </ComboBox>
+            <ComboBox x:Name="TagBox" Visibility="Collapsed" SelectionChanged="OnFilterSelectionChanged" ToolTip="タグで絞り込む"/>
+            <ComboBox x:Name="ReviewBox" Visibility="Collapsed" SelectionChanged="OnFilterSelectionChanged" ToolTip="確かめる作業のための絞り込み">
                 <ComboBoxItem Content="すべての作者" Tag="All"/>
                 <ComboBoxItem Content="未確認だけ" Tag="Unchecked"/>
                 <ComboBoxItem Content="確認済みだけ" Tag="Checked"/>
                 <ComboBoxItem Content="要確認：アイコンがない" Tag="NoAvatar"/>
                 <ComboBoxItem Content="要確認：アカウントが1つ以下" Tag="FewAccounts"/>
                 <ComboBoxItem Content="要確認：同じ人かもしれない" Tag="MaybeSame"/>
-            </ComboBox>
-            <ComboBox x:Name="TagBox" Width="140" Margin="10,0,0,0" VerticalAlignment="Center" SelectionChanged="OnFilterSelectionChanged" ToolTip="タグで絞り込む"/>
-            <ComboBox x:Name="AgeBox" Width="130" Margin="10,0,0,0" VerticalAlignment="Center" SelectedIndex="0" SelectionChanged="OnFilterSelectionChanged" ToolTip="R-18 かどうかで絞り込む">
-                <ComboBoxItem Content="すべての区分"/>
-                <ComboBoxItem Content="全年齢だけ"/>
-                <ComboBoxItem Content="R-18 だけ"/>
             </ComboBox>
         </WrapPanel>
         </DockPanel>
@@ -343,9 +375,9 @@
                                         </Button.ToolTip>
                                         <Button.Template>
                                             <ControlTemplate TargetType="Button">
-                                                <Border x:Name="Bd" CornerRadius="999" Padding="9,5,8,5" BorderThickness="1"
+                                                <Border x:Name="Bd" CornerRadius="8" Height="34" MinWidth="46" Padding="9,0,8,0" BorderThickness="1"
                                                         Background="{DynamicResource CardBackgroundFillColorSecondaryBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
-                                                    <ContentPresenter/>
+                                                    <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
                                                 </Border>
                                                 <ControlTemplate.Triggers>
                                                     <Trigger Property="IsMouseOver" Value="True">
@@ -355,22 +387,37 @@
                                             </ControlTemplate>
                                         </Button.Template>
                                         <Button.ContextMenu>
-                                            <ContextMenu>
-                                                <MenuItem IsEnabled="False">
+                                            <ContextMenu Style="{StaticResource DarkContextMenu}">
+                                                <!-- 頭: サイトとアカウント（押せない。薄くしない） -->
+                                                <MenuItem IsHitTestVisible="False" Focusable="False">
+                                                    <MenuItem.Icon>
+                                                        <Grid Width="18" Height="18">
+                                                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE774;" FontSize="14" Visibility="{Binding GlobeVisibility}" VerticalAlignment="Center"/>
+                                                            <Image Source="{Binding SiteIcon}" Width="16" Height="16" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                                        </Grid>
+                                                    </MenuItem.Icon>
                                                     <MenuItem.Header>
-                                                        <TextBlock>
-                                                            <Run Text="{Binding Site, Mode=OneWay}" FontWeight="SemiBold"/>
-                                                            <Run Text="{Binding AccountText, Mode=OneWay}"/>
-                                                        </TextBlock>
+                                                        <StackPanel>
+                                                            <TextBlock Text="{Binding Site}" FontWeight="SemiBold"/>
+                                                            <TextBlock Text="{Binding AccountText}" FontSize="12" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis" MaxWidth="260"/>
+                                                        </StackPanel>
                                                     </MenuItem.Header>
                                                 </MenuItem>
                                                 <Separator/>
-                                                <MenuItem Header="サイトで開く" Click="OnOpenAccount" ToolTip="集めるの画面で、このページを開く"/>
+                                                <MenuItem Header="サイトで開く" Click="OnOpenAccount" ToolTip="集めるの画面で、このページを開く">
+                                                    <MenuItem.Icon><TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8A7;"/></MenuItem.Icon>
+                                                </MenuItem>
                                                 <MenuItem Header="全部保存" Click="OnBulkAccount" Visibility="{Binding BulkVisibility}"
-                                                          ToolTip="サイトの画面の「全部保存」と同じ（集めるの画面で、件数を確かめてから保存待ちに入れる）"/>
+                                                          ToolTip="サイトの画面の「全部保存」と同じ（集めるの画面で、件数を確かめてから保存待ちに入れる）">
+                                                    <MenuItem.Icon><TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE896;"/></MenuItem.Icon>
+                                                </MenuItem>
                                                 <MenuItem Header="再読み込み" Click="OnReloadAccount" Visibility="{Binding ReloadVisibility}"
-                                                          ToolTip="プロフィールのリンクから、まだないアカウントを足し、アイコンを取り直す（上書き）"/>
-                                                <MenuItem Header="URL をコピー" Click="OnCopyAccountUrl"/>
+                                                          ToolTip="プロフィールのリンクから、まだないアカウントを足し、アイコンを取り直す（上書き）">
+                                                    <MenuItem.Icon><TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE72C;"/></MenuItem.Icon>
+                                                </MenuItem>
+                                                <MenuItem Header="URL をコピー" Click="OnCopyAccountUrl">
+                                                    <MenuItem.Icon><TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8C8;"/></MenuItem.Icon>
+                                                </MenuItem>
                                             </ContextMenu>
                                         </Button.ContextMenu>
                                         <StackPanel Orientation="Horizontal">
@@ -386,7 +433,7 @@
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
-                        <ui:Button x:Name="AddAccountButton" Icon="{ui:SymbolIcon Add24}" Padding="8,5" Margin="0,0,0,6" Click="OnEdit" VerticalAlignment="Center"
+                        <ui:Button x:Name="AddAccountButton" Icon="{ui:SymbolIcon Add24}" Height="34" MinWidth="46" Padding="8,0" Margin="0,0,0,6" Click="OnEdit" VerticalAlignment="Center"
                                    ToolTip="アカウントを足す（作者のページの URL）" AutomationProperties.Name="アカウントを足す"/>
                     </WrapPanel>
                     <TextBlock x:Name="NoAccounts" Style="{StaticResource Sub}" TextWrapping="Wrap" Margin="2,0,0,0" Text="アカウントが登録されていません。「＋」から作者のページの URL を足してください。"/>

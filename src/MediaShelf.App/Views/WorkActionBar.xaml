@@ -164,6 +164,21 @@
                     <TextBlock Text="削除" />
                 </StackPanel>
             </Button>
+            <!-- 2026-11-13 ユーザー希望「全てのビュワーで下部メニューにiボタンを置いて詳細を開閉できるようにしてください」: 右の情報の欄を出す・しまう（I キーと同じ。出しているあいだは青） -->
+            <Button x:Name="InfoButton" Command="{Binding ToggleWorkInfoCommand}" ToolTip="詳細（右の情報の欄）を出す・しまう（I）" AutomationProperties.Name="詳細">
+                <Button.Style>
+                    <Style TargetType="Button" BasedOn="{StaticResource BarButton}">
+                        <Setter Property="Command" Value="{Binding ToggleWorkInfoCommand}" />
+                        <Setter Property="Padding" Value="11,0" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding ShowWorkInfo}" Value="True">
+                                <Setter Property="Foreground" Value="{StaticResource Accent2Brush}" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Button.Style>
+                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE946;" FontSize="15" VerticalAlignment="Center" />
+            </Button>
             <Button x:Name="MoreButton" Style="{StaticResource BarButton}" Command="{x:Null}" Click="OnDropDownClick" ToolTip="情報・タグ・年齢区分・入れる先・場所を開くなど">
                 <Button.ContextMenu>
                     <ContextMenu Style="{StaticResource DarkContextMenu}" MenuItem.SubmenuOpened="OnDestinationSubmenuOpened">

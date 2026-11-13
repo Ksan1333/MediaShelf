@@ -1592,9 +1592,8 @@
                 <StackPanel Grid.Row="1" Margin="0,12,0,0" Orientation="Horizontal"
                             Visibility="{Binding IsTagsPage, Converter={StaticResource BoolToVisibility}}">
                     <TextBox x:Name="TagSearchBox" Width="200" VerticalAlignment="Center" Style="{StaticResource SearchBox}" Tag="タグ・別名で検索" Text="{Binding TagSearchText, UpdateSourceTrigger=PropertyChanged, Delay=150}" />
-                    <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" FontFamily="{StaticResource IconFont}" Text="&#xE946;" FontSize="15" Cursor="Help" Foreground="{StaticResource MutedBrush}" ToolTipService.ShowDuration="60000" AutomationProperties.Name="使い方" ToolTip="作品に付けたタグの一覧です。左で付け方（AI・自分・フォルダー名）ごとに分けて見られます。表記の違うタグは「統合」で 1 つにまとめられ、まとめた名前は別名として残ります（あとでその名前で付けても統合先のタグになります）。タグを付けるには、作品を右クリック →「タグを編集…」。複数の作品を Ctrl / Shift＋クリックで選ぶと、まとめて付け外しできます。" />
+                    <!-- 2026-11-13 ユーザー希望「タグ別のiアイコンは要らないです」: 使い方の ⓘ をなくした -->
                     <!-- 2026-11-13 ユーザー希望「タグ別でもお気に入りのみ、年齢区分、メディアを出してほしい」: 一覧と同じ絞り込み（合う作品のあるタグだけ、合う作品の数で出す） -->
-                    <Border Width="12" />
                     <Button Style="{StaticResource FilterButton}" Margin="10,0,0,0" Command="{Binding ToggleFavoritesOnlyCommand}" Tag="{Binding FavoritesOnly}">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE735;" VerticalAlignment="Center" />

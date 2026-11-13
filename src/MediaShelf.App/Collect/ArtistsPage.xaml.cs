@@ -117,6 +117,7 @@ public partial class ArtistsPage : UserControl
         SelectByTag(OrderBox, store.GetSetting(SettingKeys.CreatorSort) ?? nameof(CreatorSort.Name));
         SelectByTag(ReviewBox, store.GetSetting(SettingKeys.CreatorReview) ?? nameof(CreatorReviewFilter.All));
         loading = false;
+        UpdatePills();
         // 作品を読み直したら（走査・保存したものの取り込み）、手元の作品の数を読み直す
         shell.AuthorsRebuilt += (_, _) => { if (IsVisible) Reload(); else dirty = true; };
         // 開くたびに読み直す（サイトの画面で見つけた作品の新着の数など）。手元の作者の索引は ShellViewModel が使い回すので軽い
@@ -359,7 +360,47 @@ public partial class ArtistsPage : UserControl
 
     void OnSearchChanged(object sender, TextChangedEventArgs e) => OnFilterChanged(sender, e);
 
-    void OnFilterSelectionChanged(object sender, SelectionChangedEventArgs e) => OnFilterChanged(sender, e);
+    void OnFilterSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        UpdatePills();
+        OnFilterChanged(sender, e);
+    }
+
+    // ───────────── 上の段のボタン（2026-11-13 ユーザー希望「プルダウンメニューももっといい感じにしてください」）─────────────
+    // 並べ方・年齢区分・タグ・作者の絞り込みは、一覧の画面の「年齢区分」と同じ丸いボタン。押すと暗いメニューで選ぶ。値は隠した ComboBox が持つ。
+
+    (System.Windows.Controls.Button Pill, ComboBox Box, string? DefaultLabel)[] Pills => [(OrderPill, OrderBox, null), (AgePill, AgeBox, "年齢区分"), (TagPill, TagBox, null), (ReviewPill, ReviewBox, null)];
+
+    static string ItemText(object? item) => item is ComboBoxItem { Content: var content } ? content?.ToString() ?? "" : item?.ToString() ?? "";
+
+    /// <summary>ボタンの文字を選んだ値にし、絞り込んでいれば（最初の項目以外）青くする。</summary>
+    void UpdatePills()
+    {
+        foreach (var (pill, box, defaultLabel) in Pills)
+        {
+            if (box is null || pill?.Content is not StackPanel { Children: [TextBlock label, ..] }) // 画面を作っている途中（まだない）
+                continue;
+            var index = Math.Max(box.SelectedIndex, 0);
+            label.Text = index == 0 && defaultLabel is not null ? defaultLabel : ItemText(box.SelectedItem ?? (box.Items.Count > 0 ? box.Items[0] : null));
+            pill.Tag = pill != OrderPill && index > 0; // 並べ方は絞り込みではないので青くしない
+        }
+    }
+
+    void OnPillClick(object sender, RoutedEventArgs e)
+    {
+        if (Pills.FirstOrDefault(p => p.Pill == sender) is not { Pill: { } pill, Box: { } box })
+            return;
+        var menu = new ContextMenu { Style = (Style)FindResource("DarkContextMenu"), PlacementTarget = pill, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom, VerticalOffset = 4 };
+        for (var i = 0; i < box.Items.Count; i++)
+        {
+            var index = i;
+            var source = box.Items[i];
+            var item = new MenuItem { Header = ItemText(source), IsChecked = index == box.SelectedIndex, ToolTip = (source as ComboBoxItem)?.ToolTip };
+            item.Click += (_, _) => box.SelectedIndex = index;
+            menu.Items.Add(item);
+        }
+        menu.IsOpen = true;
+    }
 
     void OnFilterChanged(object sender, RoutedEventArgs e)
     {
@@ -668,6 +709,7 @@ public partial class ArtistsPage : UserControl
         {
             menu.PlacementTarget = chip;
             menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+            menu.VerticalOffset = 4;
             menu.DataContext = chip.DataContext;
             menu.IsOpen = true;
         }

@@ -823,7 +823,7 @@ public sealed class PlaybackTests : IDisposable
         Assert.Equal(59, fake.SeekedTo);
     }
 
-    /// <summary>下の帯はお気に入り・名前の変更・削除・その他だけ。ほかの操作はその他のメニューにある。</summary>
+    /// <summary>下の帯はお気に入り・名前の変更・削除・詳細（i。2026-11-13）・その他だけ。ほかの操作はその他のメニューにある。</summary>
     [Fact]
     public void ActionBar_ShowsFourButtons_AndTheRestIsInTheMoreMenu()
     {
@@ -832,7 +832,10 @@ public sealed class PlaybackTests : IDisposable
             var bar = new MediaShelf.App.Views.WorkActionBar();
             var main = (System.Windows.Controls.WrapPanel)bar.FindName("MainActions");
             var parameters = main.Children.OfType<System.Windows.Controls.Button>().Select(b => b.CommandParameter as string).ToList();
-            Assert.Equal(["favorite", "rename", "delete", null], parameters);
+            Assert.Equal(["favorite", "rename", "delete", null, null], parameters);
+            var info = (System.Windows.Controls.Button)bar.FindName("InfoButton");
+            Assert.Equal("詳細", System.Windows.Automation.AutomationProperties.GetName(info)); // 2026-11-13: 右の情報の欄を出す・しまう
+            Assert.Same(info, main.Children[3]);
             Assert.Same(bar.FindResource("BarDangerButton"), main.Children.OfType<System.Windows.Controls.Button>().ElementAt(2).Style); // 削除は赤
             Assert.Equal(System.Windows.HorizontalAlignment.Center, main.HorizontalAlignment); // 中央ぞろえ
 
