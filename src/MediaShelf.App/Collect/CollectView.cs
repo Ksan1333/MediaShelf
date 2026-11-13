@@ -317,6 +317,19 @@ public sealed class CollectView : UserControl
             Select(name);
     }
 
+    /// <summary>見本の画面: ダウンロードの一覧に、架空のエラー（途中で止まった・キャンセル）の作品を足す。保存は始めない。</summary>
+    internal void AddDemoErrors()
+    {
+        if (downloads is null) return;
+        foreach (var (source, id, title, state, error) in new[]
+        {
+            (Sources.Pixiv, "9101", "架空の作品 雨の駅", DownloadState.Failed, "接続が切れました（タイムアウト）"),
+            (Sources.Hitomi, "9202", "架空の作品 灯台の夜", DownloadState.Failed, "サーバーが応答しませんでした（503）"),
+            (Sources.YouTube, "xyz", "架空の動画 山道を歩く", DownloadState.Canceled, (string?)null),
+        })
+            downloads.Jobs.Add(new DownloadJob(source, id, "https://example.invalid/" + id, title) { State = state, Error = error });
+    }
+
     /// <summary>見本の画面: 表示しているサイトの画面に、架空の一覧ページの操作の段を出す（ページの中身はブラウザが別の窓に描くので写らない）。</summary>
     internal void ShowDemoPageBar()
     {

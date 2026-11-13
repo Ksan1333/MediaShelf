@@ -123,7 +123,7 @@ public partial class DownloadsPage : UserControl
         UnavailableTab.Content = $"失敗  {Count(ListTab.Unavailable)}";
         ErrorTab.Content = $"エラー  {Count(ListTab.Error)}";
         ClearUnavailableButton.Visibility = tab == ListTab.Unavailable && Count(ListTab.Unavailable) > 0 ? Visibility.Visible : Visibility.Collapsed;
-        ClearErrorsButton.Visibility = tab == ListTab.Error && Count(ListTab.Error) > 0 ? Visibility.Visible : Visibility.Collapsed;
+        ClearErrorsButton.Visibility = RetryErrorsButton.Visibility = tab == ListTab.Error && Count(ListTab.Error) > 0 ? Visibility.Visible : Visibility.Collapsed;
         ClearHistoryButton.Visibility = tab == ListTab.Done && Count(ListTab.Done) > 0 ? Visibility.Visible : Visibility.Collapsed;
         UpdateEmpty();
     }
@@ -267,6 +267,16 @@ public partial class DownloadsPage : UserControl
     void OnCancel(object sender, RoutedEventArgs e) { if (JobOf(sender) is { } j) downloads.Cancel(j); }
     void OnRetry(object sender, RoutedEventArgs e) { if (JobOf(sender) is { } j) downloads.Retry(j); }
     void OnClear(object sender, RoutedEventArgs e) => downloads.ClearFinished();
+
+    /// <summary>エラーのタブの作品（表示中のサイトの分）をまとめてもう一度試す。</summary>
+    void OnRetryErrors(object sender, RoutedEventArgs e)
+    {
+        var n = downloads.RetryErrors(current.Source);
+        if (n == 0) return;
+        var paused = current.Source is null ? Sources.Downloadable.Any(downloads.IsPaused) : downloads.IsPaused(current.Source);
+        status($"{current.Name}のエラー {n} 件をもう一度ダウンロードします。" + (paused ? "一時停止中のサイトの分は、再開すると始まります。" : ""));
+        Refresh();
+    }
 
     void OnClearHistory(object sender, RoutedEventArgs e)
     {

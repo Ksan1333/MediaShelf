@@ -459,7 +459,11 @@ public static class SnapshotScenario
             }
             // 集めるのタブ（--settings-tab に YouTube・保存先の設定 などを渡す）
             if (collect && options.SettingsTab is { } collectTab && shellView.CollectHost.Content is MediaShelf.App.Collect.CollectView collectView)
+            {
+                if (collectTab == "エラー")
+                    collectView.AddDemoErrors(); // 2026-11-13: エラーの「すべて再試行」
                 collectView.SelectTab(collectTab);
+            }
             if (options.Page == "サイト" && shellView.CollectHost.Content is MediaShelf.App.Collect.CollectView siteView)
                 siteView.ShowDemoPageBar(); // 2026-11-12: URL の上の操作の段
             SnapshotRenderer.RenderToPng(shellView, options.Width, options.Height, options.Scale, options.OutputPath);

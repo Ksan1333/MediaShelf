@@ -53,6 +53,9 @@
                 <ui:Button x:Name="ClearUnavailableButton" Content="失敗の記録を消去" Appearance="Transparent" Icon="{ui:SymbolIcon Delete24}"
                            Click="OnClearUnavailable" Margin="0,0,4,0" Visibility="Collapsed"
                            ToolTip="消した動画は未保存に戻り、「すべて保存」の対象になります"/>
+                <ui:Button x:Name="RetryErrorsButton" Content="すべて再試行" Icon="{ui:SymbolIcon ArrowRepeatAll24}"
+                           Click="OnRetryErrors" Margin="0,0,10,0" Visibility="Collapsed"
+                           ToolTip="表示中のサイトのエラーの作品を、まとめてもう一度ダウンロードする"/>
                 <ui:Button Click="OnPause" Margin="0,0,10,0" ToolTip="表示中のサイトのダウンロードをまとめて止める／再開する">
                     <StackPanel Orientation="Horizontal">
                         <ui:SymbolIcon Symbol="{Binding PauseIcon}" FontSize="15" Margin="0,0,5,0"/>

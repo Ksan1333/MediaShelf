@@ -116,6 +116,18 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
 
     public void Retry(DownloadJob job) => Enqueue(job.Source, job.Id, job.Url, job.Title, force: true, folder: job.Folder);
 
+    /// <summary>
+    /// エラー（途中で止まった・キャンセル）の作品をまとめてもう一度試す。source が null なら全サイト。
+    /// 前に予約した順に並べ直す（古いものから先に始まる）。戻り値は試し直した件数。
+    /// </summary>
+    public int RetryErrors(string? source)
+    {
+        var targets = Jobs.Where(j => j.State is DownloadState.Failed or DownloadState.Canceled && (source is null || j.Source == source))
+            .OrderBy(j => j.AddedAt).ToList();
+        foreach (var j in targets) Retry(j);
+        return targets.Count;
+    }
+
     public void Cancel(DownloadJob job)
     {
         job.Cancellation.Cancel();
