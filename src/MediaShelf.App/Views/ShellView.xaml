@@ -1013,6 +1013,11 @@
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8BB;" FontSize="10" />
                     </Button>
                 </StackPanel>
+                <!-- 2026-11-13 ユーザー希望「サイドバーを閉じれるようにしてほしい」: 左の一覧を閉じる・開く（Ctrl+B） -->
+                <Button x:Name="SidebarToggle" DockPanel.Dock="Left" Margin="0,0,6,3" Style="{StaticResource GhostButton}" Padding="8,6" VerticalAlignment="Center" WindowChrome.IsHitTestVisibleInChrome="True"
+                        Command="{Binding ToggleSidebarCommand}" ToolTip="{Binding SidebarToggleText}" AutomationProperties.Name="{Binding SidebarToggleText}">
+                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE700;" FontSize="13" />
+                </Button>
                 <ListBox x:Name="ScreenTabBox" DockPanel.Dock="Left" WindowChrome.IsHitTestVisibleInChrome="True" VerticalAlignment="Bottom" ItemsSource="{Binding ScreenTabs}" SelectedItem="{Binding ActiveTab}" views:SelectOnPress.IsEnabled="True" views:TabDragReorder.IsEnabled="True"
                          Background="Transparent" BorderThickness="0" Padding="0" ItemContainerStyle="{StaticResource ScreenTabItem}"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled"
@@ -1049,7 +1054,8 @@
     <!-- タブの中身: 左の一覧と画面 -->
     <Grid>
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="232" />
+            <!-- 2026-11-13: サイドバーを閉じると幅 0（タブの帯の左端のボタン・Ctrl+B） -->
+            <ColumnDefinition Width="Auto" />
             <ColumnDefinition Width="*" />
         </Grid.ColumnDefinitions>
         <Grid.RowDefinitions>
@@ -1061,7 +1067,16 @@
         <!-- サイドバー -->
         <!-- v1.7.0: Pocket のサイドメニューと同じく、右の角を丸め、上から強調色が少しにじむ地。上にアプリの見出しカード -->
         <!-- 2026-11-12: タブの帯を上に移したので、左の一覧は今のタブ（黒）の中に浮かぶカードにする（タブの中に窓がある見え方） -->
-        <Border CornerRadius="16" Margin="8,4,0,8" Background="{StaticResource SurfaceBrush}">
+        <Border x:Name="Sidebar" Width="224" CornerRadius="16" Margin="8,4,0,8" Background="{StaticResource SurfaceBrush}">
+            <Border.Style>
+                <Style TargetType="Border">
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsSidebarCollapsed}" Value="True">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Border.Style>
             <Border CornerRadius="16">
                 <Border.Background>
                     <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">

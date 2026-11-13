@@ -256,6 +256,7 @@ public partial class ShellView : UserControl
             (ModifierKeys.Control, Key.W) => shell.CloseTabCommand,
             (ModifierKeys.Control, Key.Tab) => shell.NextTabCommand,
             (ModifierKeys.Control | ModifierKeys.Shift, Key.Tab) => shell.PreviousTabCommand,
+            (ModifierKeys.Control, Key.B) => shell.ToggleSidebarCommand, // 2026-11-13: サイドバーを閉じる・開く
             _ => null,
         };
         if (tabCommand is not null)
@@ -591,8 +592,8 @@ public partial class ShellView : UserControl
     /// </summary>
     private void OnTabStripSizeChanged(object sender, SizeChangedEventArgs e)
     {
-        // ＋ボタンと窓のボタン（46×3）と、つかんで動かすための空き（48）を残す
-        ScreenTabBox.MaxWidth = Math.Max(0, e.NewSize.Width - ScreenTabStrip.Padding.Left - ScreenTabStrip.Padding.Right - 48 - 46 * 3 - 48);
+        // サイドバーのボタン・＋ボタンと窓のボタン（46×3）と、つかんで動かすための空き（48）を残す
+        ScreenTabBox.MaxWidth = Math.Max(0, e.NewSize.Width - ScreenTabStrip.Padding.Left - ScreenTabStrip.Padding.Right - 48 - 46 - 46 * 3 - 48);
         PlaceViewerBelowTabs();
     }
 

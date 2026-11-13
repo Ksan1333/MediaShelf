@@ -179,6 +179,7 @@ public sealed partial class ShellViewModel : ObservableObject
             ViewerViewModel.SlideshowChoices.Contains(view.ReaderSlideshowSeconds) ? view.ReaderSlideshowSeconds : 5);
         _playerVolume = Math.Clamp(view.PlayerVolume, 0, 100);
         IsInboxPreview = view.InboxPreview;
+        IsSidebarCollapsed = view.SidebarCollapsed;
         AllowPermanentDelete = view.AllowPermanentDelete;
         ClickToPreview = view.ClickToPreview;
         ShowWorkInfoOnOpen = view.ShowWorkInfo;
@@ -433,7 +434,8 @@ public sealed partial class ShellViewModel : ObservableObject
             TileColors: _tileColors.Count > 0 ? new Dictionary<string, string>(_tileColors) : null,
             TitleRulesVersion: _titleRulesVersion,
             ScanScopeVersion: _scanScopeVersion,
-            CardSizes: _cardSizes.Count > 0 ? new Dictionary<string, CardSize>(_cardSizes) : null));
+            CardSizes: _cardSizes.Count > 0 ? new Dictionary<string, CardSize>(_cardSizes) : null,
+            SidebarCollapsed: IsSidebarCollapsed));
     }
 
     // ---- 並べ替え（§5.3） ----

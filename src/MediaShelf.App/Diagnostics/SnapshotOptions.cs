@@ -53,6 +53,9 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
 
     public bool OneByOne { get; init; }
 
+    /// <summary>サイドバーを閉じた状態で描く（--no-sidebar）。</summary>
+    public bool NoSidebar { get; init; }
+
     /// <summary>--demo の「夜明けの記録」の名前を一度変え、その作品を選んだ状態にする（v0.25.0。名前の履歴の見本）。</summary>
     public bool History { get; init; }
 
@@ -98,12 +101,14 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
         var groupDisplay = GroupDisplay.Sections;
         string? openFile = null, page = null, folder = null, dialog = null, tag = null, open = null, contents = null, hover = null, ext = null, settingsTab = null, destinationSearch = null;
         var openNext = 0;
+        var noSidebar = false;
 
         for (var i = 0; i < args.Count; i++)
         {
             var name = args[i];
-            if (name is "--demo" or "--list" or "--desc" or "--favorites" or "--multi" or "--play" or "--preview" or "--one-by-one" or "--history" or "--info" or "--tabs" or "--in-group")
+            if (name is "--demo" or "--list" or "--desc" or "--favorites" or "--multi" or "--play" or "--preview" or "--one-by-one" or "--history" or "--info" or "--tabs" or "--in-group" or "--no-sidebar")
             {
+                noSidebar |= name == "--no-sidebar";
                 preview |= name == "--preview";
                 oneByOne |= name == "--one-by-one";
                 history |= name == "--history";
@@ -152,7 +157,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
         }
 
         if (output is not null)
-            options = new SnapshotOptions(Path.GetFullPath(output), width, height, scale, demo) { CardSize = cardSize, GroupBy = groupBy, GroupDisplay = groupDisplay, List = list, Page = page, Folder = folder, Dialog = dialog, SortBy = sortBy, SortDescending = desc, FavoritesOnly = favorites, Tag = tag, Multi = multi, Open = open, OpenFile = openFile, OpenNext = openNext, Contents = contents, Play = play, Preview = preview, OneByOne = oneByOne, History = history, Info = info, Tabs = tabs, InGroup = inGroup, Hover = hover, Extension = ext, SettingsTab = settingsTab, DestinationSearch = destinationSearch };
+            options = new SnapshotOptions(Path.GetFullPath(output), width, height, scale, demo) { CardSize = cardSize, GroupBy = groupBy, GroupDisplay = groupDisplay, List = list, Page = page, Folder = folder, Dialog = dialog, SortBy = sortBy, SortDescending = desc, FavoritesOnly = favorites, Tag = tag, Multi = multi, Open = open, OpenFile = openFile, OpenNext = openNext, Contents = contents, Play = play, Preview = preview, OneByOne = oneByOne, History = history, Info = info, Tabs = tabs, InGroup = inGroup, Hover = hover, Extension = ext, SettingsTab = settingsTab, DestinationSearch = destinationSearch, NoSidebar = noSidebar };
         return true;
     }
 

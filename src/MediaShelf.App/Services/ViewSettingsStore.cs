@@ -77,7 +77,8 @@ public sealed record ViewSettings(
     Dictionary<string, string>? TileColors = null,
     int TitleRulesVersion = 0,
     int ScanScopeVersion = 0,
-    Dictionary<string, CardSize>? CardSizes = null)
+    Dictionary<string, CardSize>? CardSizes = null,
+    bool SidebarCollapsed = false)
 {
     /// <summary>共通の表示（メディアごとの表示を決めていない項目で使う）。設定ファイルには書かない。</summary>
     [System.Text.Json.Serialization.JsonIgnore]

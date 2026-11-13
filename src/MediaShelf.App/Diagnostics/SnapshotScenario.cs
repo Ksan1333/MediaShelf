@@ -271,6 +271,7 @@ public static class SnapshotScenario
                 if (shell.IsFolderMode && options.Folder is { } folder && library.GetRoots().FirstOrDefault() is { } first)
                     shell.NavigateTo(new FolderLocation(first.Root.Id, folder.Trim('\\') is "." ? "" : folder.Trim('\\'))); // "." はルートの一番上
                 shell.IsInboxPreview = options.Preview;
+                shell.IsSidebarCollapsed = options.NoSidebar;
                 if (options.SettingsTab is { } settingsTab)
                     shell.SettingsSection = settingsTab;
                 if (shell.IsSettingsPage)
