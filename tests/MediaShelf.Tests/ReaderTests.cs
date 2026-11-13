@@ -1206,6 +1206,55 @@ public sealed class ReaderTests : IDisposable
         shell.CloseViewerCommand.Execute(null);
     }
 
+    /// <summary>2026-11-13 ユーザー指摘「ビュワーでお気に入り操作すると左側の一覧が一番上に戻っちゃう」: 左の一覧のスクロールの位置は動かさない。</summary>
+    [Fact]
+    public void ViewerList_KeepsItsScrollWhenFavoriting() => UiThread.Run(async () =>
+    {
+        var (_, shell, _) = DemoShell();
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "画像");
+        var images = shell.Works.Where(w => ShellViewModel.CanOpenInApp(w.Work)).ToList();
+        await shell.OpenCommand.ExecuteAsync(images[^1]);
+        var list = new System.Windows.Controls.ListBox { ItemsSource = shell.ViewerItemsView, Height = 60 };
+        System.Windows.Controls.VirtualizingPanel.SetIsVirtualizing(list, true);
+        System.Windows.Controls.VirtualizingPanel.SetVirtualizationMode(list, System.Windows.Controls.VirtualizationMode.Recycling);
+        list.SetBinding(System.Windows.Controls.Primitives.Selector.SelectedItemProperty,
+            new System.Windows.Data.Binding(nameof(ShellViewModel.ViewerCurrent)) { Source = shell, Mode = System.Windows.Data.BindingMode.TwoWay });
+        MediaShelf.App.Views.ViewerListScroll.Attach(list); // ShellView と同じ
+        var window = new System.Windows.Window { Content = list, Left = -10000, Top = -10000, Width = 200, Height = 120, ShowActivated = false, ShowInTaskbar = false };
+        window.Show();
+        try
+        {
+            list.UpdateLayout();
+            var scroller = Descendant<System.Windows.Controls.ScrollViewer>(list)!;
+            scroller.ScrollToVerticalOffset(1);
+            list.UpdateLayout();
+            var before = scroller.VerticalOffset;
+            Assert.True(before > 0);
+
+            await shell.WorkActionCommand.ExecuteAsync("favorite");
+            await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ContextIdle);
+            list.UpdateLayout();
+
+            Assert.Equal(before, scroller.VerticalOffset);
+        }
+        finally
+        {
+            window.Close();
+            shell.CloseViewerCommand.Execute(null);
+        }
+    });
+
+    private static T? Descendant<T>(System.Windows.DependencyObject parent) where T : System.Windows.DependencyObject
+    {
+        for (var i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = System.Windows.Media.VisualTreeHelper.GetChild(parent, i);
+            if (child is T found || Descendant<T>(child) is { } deeper && (found = deeper) is not null)
+                return found;
+        }
+        return null;
+    }
+
     /// <summary>2026-11-13 ユーザー指摘「1~3ページの時、2-3の画面でシークバーが端に到達しない」: 最後の組ではスライダーを端にする。</summary>
     [Fact]
     public async Task PageSlider_ReachesTheEndOnTheLastSpread()

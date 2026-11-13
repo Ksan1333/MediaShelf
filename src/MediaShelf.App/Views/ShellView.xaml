@@ -1448,7 +1448,7 @@
                     <!-- v0.60.0: 種類の見出しで分ける（ViewerItemsView） -->
                     <ListBox x:Name="ViewerItemList" ItemsSource="{Binding ViewerItemsView}" SelectedItem="{Binding ViewerCurrent}"
                              BorderThickness="0" Background="Transparent" ItemContainerStyle="{StaticResource ViewerListItem}"
-                             ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="OnViewerItemSelected"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                              PreviewMouseLeftButtonDown="OnViewerItemPress" MouseRightButtonUp="OnViewerItemRightClick"
                              VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
                              VirtualizingPanel.IsVirtualizingWhenGrouping="True">

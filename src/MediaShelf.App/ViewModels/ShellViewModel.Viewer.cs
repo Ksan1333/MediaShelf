@@ -91,6 +91,14 @@ public sealed partial class ShellViewModel
     {
         var rows = _viewerItemRows;
         var keep = value.ToHashSet();
+        // 同じ作品の行が作り直された（お気に入り・タグを変えた）なら、その場で差し替える（消して入れ直すと一覧の位置が動く）
+        var shown = rows.ToHashSet();
+        var renewed = value.Where(r => !shown.Contains(r)).GroupBy(r => r.Work.Id).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+        for (var i = 0; i < rows.Count && renewed.Count > 0; i++)
+        {
+            if (!keep.Contains(rows[i]) && renewed.Remove(rows[i].Work.Id, out var next))
+                rows[i] = next;
+        }
         for (var i = rows.Count - 1; i >= 0; i--)
         {
             if (!keep.Contains(rows[i]))

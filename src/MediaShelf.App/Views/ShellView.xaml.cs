@@ -13,6 +13,7 @@ public partial class ShellView : UserControl
     public ShellView()
     {
         InitializeComponent();
+        ViewerListScroll.Attach(ViewerItemList); // サイドバーのメディアの一覧: 見ている作品が変わったら見えるようにする
         var version = typeof(ShellView).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "?";
         // ビルドメタデータ（+コミットハッシュ）は表示しない
         VersionText.Text = "v" + version.Split('+')[0];
@@ -741,12 +742,6 @@ public partial class ShellView : UserControl
             shell.ClickCommand.Execute(row);
     }
 
-    /// <summary>サイドバーのメディアの一覧: 見ている作品が見えるようにする。</summary>
-    private void OnViewerItemSelected(object sender, SelectionChangedEventArgs e)
-    {
-        if (ViewerItemList.SelectedItem is { } item)
-            ViewerItemList.ScrollIntoView(item);
-    }
 
     /// <summary>
     /// サイドバーの一覧を押した: 丸を押した・Ctrl は見ている作品を変えずに選ぶ、Shift は範囲で選ぶ。
