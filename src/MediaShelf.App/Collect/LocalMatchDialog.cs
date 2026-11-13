@@ -97,6 +97,7 @@ static class LocalMatchDialog
             WindowStartupLocation = owner is null ? WindowStartupLocation.CenterScreen : WindowStartupLocation.CenterOwner,
             ShowInTaskbar = false,
         };
+        DialogTheme.Apply(window);
         window.ShowDialog();
         return result;
     }

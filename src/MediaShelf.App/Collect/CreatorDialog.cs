@@ -33,20 +33,22 @@ sealed class CreatorDialog
         this.store = store;
         this.id = id;
         name = new TextBox { Text = initial.Name, PlaceholderText = "表示する名前", Margin = new Thickness(0, 4, 0, 12) };
-        kind = new ComboBox { IsEditable = true, ItemsSource = Kinds, Text = initial.Kind ?? "", Margin = new Thickness(0, 4, 0, 12) };
+        kind = new ComboBox { IsEditable = true, ItemsSource = Kinds, Text = initial.Kind ?? "", Margin = new Thickness(0, 4, 0, 12),
+            MinHeight = 40, FontSize = 14 }; // 隣のタグの欄と高さ・文字の大きさをそろえる
         tags = new TextBox { Text = string.Join(" ", initial.Tags), PlaceholderText = "例：イラスト 3D", Margin = new Thickness(0, 4, 0, 12) };
         accounts = new TextBox
         {
             Text = string.Join("\n", initial.Accounts.Select(a => a.Url)), AcceptsReturn = true, TextWrapping = TextWrapping.NoWrap,
             Height = 110, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
             PlaceholderText = "https://x.com/…\nhttps://www.pixiv.net/users/…", Margin = new Thickness(0, 4, 0, 4),
+            VerticalContentAlignment = VerticalAlignment.Top, // 複数行は上から書く（前は 1 行目が欄の真ん中に出ていた）
         };
         recognized = new TextBlock { FontSize = 13, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 12) };
         recognized.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
         accounts.TextChanged += (_, _) => ShowRecognized();
         memo = new TextBox
         {
-            Text = initial.Memo ?? "", AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 64,
+            Text = initial.Memo ?? "", AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 64, VerticalContentAlignment = VerticalAlignment.Top,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = new Thickness(0, 4, 0, 12),
         };
         favorite = new System.Windows.Controls.CheckBox { Content = "お気に入り（一覧の先頭に出す）", IsChecked = initial.Favorite };
@@ -97,8 +99,7 @@ sealed class CreatorDialog
             Owner = owner, Title = title, Content = root, SizeToContent = SizeToContent.WidthAndHeight, ResizeMode = ResizeMode.NoResize,
             WindowStartupLocation = owner is null ? WindowStartupLocation.CenterScreen : WindowStartupLocation.CenterOwner, ShowInTaskbar = false,
         };
-        window.SetResourceReference(Control.BackgroundProperty, "ApplicationBackgroundBrush");
-        window.SetResourceReference(Control.ForegroundProperty, "TextFillColorPrimaryBrush");
+        DialogTheme.Apply(window);
         ok.Click += (_, _) => Save();
         window.Loaded += (_, _) => { name.Focus(); name.SelectAll(); };
         ShowRecognized();
@@ -111,6 +112,11 @@ sealed class CreatorDialog
 
     public static long? Edit(Window? owner, Store store, CreatorSummary c) =>
         Show(owner, store, c.Id, new CreatorDraft(c.Name, c.Kind, c.Memo, c.Favorite, c.Tags, c.Accounts, c.Adult), "作者を編集");
+
+    /// <summary>スナップショット用: 架空のアカウントを入れた「作者を追加」の窓を作る（表示はしない）。</summary>
+    internal static Window CreateSample(Store store) =>
+        new CreatorDialog(null, store, null, new CreatorDraft("架空の作者", "クリエイター", null, true, ["イラスト"],
+            CreatorAccounts.Parse("https://x.com/example_artist") is { } a ? [a] : [], false), "作者を追加").window;
 
     static long? Show(Window? owner, Store store, long? id, CreatorDraft initial, string title)
     {

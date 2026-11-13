@@ -210,7 +210,7 @@ public static class SnapshotScenario
             {
                 "rename" => new SnapshotDialogs("星見サークル; 夜明けの記録 完全版"),
                 "rename-error" => new SnapshotDialogs("ABC-123 架空の品番作品 (1)"), // 同じフォルダーにある名前（上書きしない）
-                "delete" or "tags" or "game-exe" or "zip-extract" or "media" or "media-builtin" or "media-folders" or "media-grouping" or "media-list" or "media-files" or "media-video" or "ai-prompt" => new SnapshotDialogs(null),
+                "delete" or "tags" or "game-exe" or "zip-extract" or "media" or "media-builtin" or "media-folders" or "media-grouping" or "media-list" or "media-files" or "media-video" or "ai-prompt" or "creator" => new SnapshotDialogs(null),
                 "backup-sync" or "mirror" => new SnapshotDialogs(null),
                 "tag-merge" => new SnapshotDialogs("ジャンル:"),
                 "tag-rename-error" => new SnapshotDialogs("原作:東方"), // ほかのタグと同じ名前（統合を案内する）
@@ -646,6 +646,27 @@ public static class SnapshotScenario
     /// <summary>架空ライブラリの作品（付属の字幕があるもの）を右クリックから操作したときの確認画面を描く。</summary>
     private static void RenderDialog(ShellViewModel shell, SnapshotDialogs dialogs, SnapshotOptions options)
     {
+        // 2026-11-13: 集めるの「作者を追加」（一時フォルダーの空のデータで作る）
+        if (options.Dialog == "creator")
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "MediaShelf-snapshot-creator-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(folder);
+            var store = new MediaShelf.Collecting.Store(Path.Combine(folder, "collect.db"));
+            var creator = MediaShelf.App.Collect.CreatorDialog.CreateSample(store);
+            // 窓の中身を、窓と同じ地の色・文字の色で描く（窓の枠は描かない）
+            var content = (System.Windows.UIElement)creator.Content;
+            creator.Content = null;
+            var resources = creator.Resources;
+            creator.Resources = new System.Windows.ResourceDictionary();
+            // 窓に出していないので、窓の地・文字の色（資源の参照）は自分で引く
+            var view = new System.Windows.Controls.Border { Background = (System.Windows.Media.Brush)resources["SurfaceBrush"], Child = content, Resources = resources };
+            System.Windows.Documents.TextElement.SetFontFamily(view, (System.Windows.Media.FontFamily)resources["UiFont"]);
+            System.Windows.Documents.TextElement.SetForeground(view, (System.Windows.Media.Brush)resources["TextBrush"]);
+            view.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
+            creator.Close();
+            SnapshotRenderer.RenderToPng(view, (int)Math.Ceiling(view.DesiredSize.Width), (int)Math.Ceiling(view.DesiredSize.Height), options.Scale, options.OutputPath);
+            return;
+        }
         var row = shell.Works.FirstOrDefault(w => w.Work.SourcePath.EndsWith("夜明けの記録.mp4", StringComparison.Ordinal))
             ?? throw new InvalidOperationException("--dialog には --demo が必要です");
         var tag = shell.TagItems.FirstOrDefault(t => t.Name == "お気に入りの声");

@@ -41,6 +41,7 @@ static class TextInputDialog
             WindowStartupLocation = owner is null ? WindowStartupLocation.CenterScreen : WindowStartupLocation.CenterOwner,
             ShowInTaskbar = false,
         };
+        DialogTheme.Apply(window);
         ok.Click += (_, _) => window.DialogResult = true;
         window.Loaded += (_, _) => box.Focus();
         return window.ShowDialog() == true ? box.Text : null;
