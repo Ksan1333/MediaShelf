@@ -176,6 +176,51 @@ public sealed class AuthorTests : IDisposable
         Assert.Contains("架空のマンガ", shell.Items.Cast<GroupCard>().Select(c => c.Label));
     }
 
+    /// <summary>2026-11-13: 作者のカードの右クリックはメディア別と同じ。お気に入りなどは、その作者の作品すべてに行う。</summary>
+    [Fact]
+    public async Task CardMenu_ActsOnTheAuthorsWorks()
+    {
+        var shell = Shell();
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsAuthors);
+        var g = shell.AuthorItems.Single(a => a.Name == "架空作家G");
+
+        shell.PrepareCardMenu(g);
+        Assert.Equal("「架空作家G」の 6 件をまとめて変更", shell.CardSelectionText);
+        Assert.Equal("お気に入りに追加（6 件）", shell.FavoriteMenuText);
+        Assert.True(shell.CardIsAuthor && shell.CardCanReveal && !shell.CardIsTag && !shell.CardIsFolder);
+        await shell.ToggleFavoriteCommand.ExecuteAsync(null);
+        shell.EndCardMenu(g);
+
+        var favorites = _library.ListWorks().Where(w => w.IsFavorite).ToList();
+        Assert.Equal(6, favorites.Count);
+        Assert.All(favorites, w => Assert.Equal(g.Key, AuthorFolders.Find(w.SourcePath)?.Key));
+        Assert.Equal("", shell.CardSelectionText); // 閉じたら相手を忘れる（ほかの操作の相手にしない）
+    }
+
+    [Fact]
+    public void Xaml_CardMenuMatchesTheMediaCards()
+    {
+        var xaml = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "MediaShelf.App", "Views", "ShellView.xaml"));
+        string Menu(string key)
+        {
+            var menu = xaml[xaml.IndexOf($"x:Key=\"{key}\"", StringComparison.Ordinal)..];
+            return menu[..menu.IndexOf("            </ContextMenu>", StringComparison.Ordinal)];
+        }
+        var card = Menu("CardMenu");
+        foreach (var command in new[] { "ToggleFavoriteCommand", "EditTagsCommand", "TagWithAiCommand", "RemoveAiTagsCommand", "SetWorkAgeRatingCommand", "DestinationMenu" })
+        {
+            Assert.Contains(command, Menu("GroupMenu"));
+            Assert.Contains(command, card);
+        }
+        Assert.DoesNotContain("DeleteCommand", card);
+        Assert.DoesNotContain("x:Key=\"FolderMenu\"", xaml);
+        foreach (var name in new[] { "x:Name=\"TagCard\"", "x:Name=\"AuthorCard\"" })
+        {
+            var at = xaml.IndexOf(name, StringComparison.Ordinal);
+            Assert.Contains("views:LazyMenu.Key=\"CardMenu\"", xaml[at..(at + 200)]);
+        }
+    }
+
     [Fact]
     public void ScreenTab_KeepsAuthorView()
     {

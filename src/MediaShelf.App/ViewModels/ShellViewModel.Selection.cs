@@ -39,6 +39,8 @@ public sealed partial class ShellViewModel
     {
         if (_targetsOverride is { } viewedTargets)
             return viewedTargets; // ビューアの帯・左の一覧からの操作（ShellViewModel.ViewedOrganize）
+        if (row is null && _cardTargets is { } cardTargets)
+            return cardTargets; // フォルダー・作者・タグのカードの右クリック（ShellViewModel.CardMenu）
         if (row is null && SelectedItem is GroupCard)
             return WorksInSelectedGroups();
         row ??= SelectedWork;

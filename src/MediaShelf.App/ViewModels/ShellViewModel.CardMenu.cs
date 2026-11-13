@@ -1,0 +1,159 @@
+using CommunityToolkit.Mvvm.Input;
+using MediaShelf.Core.Catalog;
+using MediaShelf.Core.Model;
+
+namespace MediaShelf.App.ViewModels;
+
+// フォルダー・作者・タグのカードの右クリック（2026-11-13 ユーザー希望「フォルダー、作者、タグでの右クリックメニューをメディア別と同じにしてほしい」）。
+// メディア別のカード（GroupMenu）と同じく、開く・新しいタブで開く・お気に入り・タグを編集・AI・年齢区分・入れる先を、カードの中の作品にまとめて行う。
+// そのあとに、それぞれだけの操作（エクスプローラーで開く・フォルダーの設定・作者の再走査・タグの名前の変更など）を置く（ShellView.xaml の CardMenu）。
+//
+// 相手の作品はメニューを開いたときに決め（PrepareCardMenu）、閉じたあと少し遅らせて忘れる（EndCardMenu）。
+// メニューの項目は閉じてから実行されるので、閉じたときにすぐ忘れると相手がなくなる。
+public sealed partial class ShellViewModel
+{
+    /// <summary>右クリックしたカード（FolderItem・AuthorItem・TagItem）。</summary>
+    private object? _menuCard;
+
+    /// <summary>右クリックしたカードの中の作品（メニューを開いている間だけ。TargetsOf が読む）。</summary>
+    private IReadOnlyList<WorkRow>? _cardTargets;
+
+    /// <summary>メニューの先頭の「「名前」の N 件をまとめて変更」。</summary>
+    public string CardSelectionText => _menuCard is null ? "" : $"「{CardTitle(_menuCard)}」の {_cardTargets?.Count ?? 0:N0} 件をまとめて変更";
+
+    public bool CardIsFolder => _menuCard is FolderItem;
+
+    public bool CardIsAuthor => _menuCard is AuthorItem;
+
+    public bool CardIsTag => _menuCard is TagItem;
+
+    /// <summary>フォルダーの設定（扱い・既定の年齢区分など）を付けられるフォルダー（登録したフォルダーの中）。</summary>
+    public bool CardHasFolderSettings => _menuCard is FolderItem { HasSettings: true };
+
+    public bool CardHasTagAliases => _menuCard is TagItem { HasAliases: true };
+
+    /// <summary>エクスプローラーで開ける（フォルダー・作者）。</summary>
+    public bool CardCanReveal => _menuCard is FolderItem or AuthorItem;
+
+    private static string CardTitle(object card) => card switch
+    {
+        FolderItem f => f.Title,
+        AuthorItem a => a.Name,
+        TagItem t => t.Name,
+        _ => "",
+    };
+
+    /// <summary>カードのメニューを開いた: 相手の作品を決め、メニューの文字を作り直す。</summary>
+    public void PrepareCardMenu(object? card)
+    {
+        _menuCard = card;
+        _cardTargets = card is null ? null : WorksInCard(card).Select(RowFor).ToList();
+        if (card is FolderItem folder && !ReferenceEquals(SelectedItem, folder) && Items.Contains(folder))
+            SelectedItem = folder; // フォルダーの設定は選んだフォルダーに付ける（右クリックで選ぶのと同じ）
+        foreach (var name in new[]
+        {
+            nameof(CardSelectionText), nameof(CardIsFolder), nameof(CardIsAuthor), nameof(CardIsTag), nameof(CardHasFolderSettings),
+            nameof(CardHasTagAliases), nameof(CardCanReveal), nameof(FavoriteMenuText), nameof(EditTagsMenuText),
+            nameof(TagWithAiMenuText), nameof(CanTagWithAiMenu), nameof(HasAiTagsInTargets),
+        })
+            OnPropertyChanged(name);
+    }
+
+    /// <summary>カードのメニューを閉じて、項目の実行も済んだ: 相手を忘れる（ほかの操作の相手にしない）。</summary>
+    public void EndCardMenu(object? card)
+    {
+        if (!ReferenceEquals(_menuCard, card))
+            return; // もう次のカードのメニューを開いている
+        _menuCard = null;
+        _cardTargets = null;
+    }
+
+    /// <summary>カードの中の作品（一覧に出す作品と同じく、見つからない作品も含めて DB の作品から探す）。</summary>
+    private IEnumerable<WorkSummary> WorksInCard(object card)
+    {
+        switch (card)
+        {
+            case TagItem tag:
+                var key = TagNames.Key(tag.Name);
+                return _allWorks.Where(w => w.Tags.Any(t => TagNames.Key(t) == key));
+            case AuthorItem author:
+                return _allWorks.Where(w => AuthorFolders.Find(w.SourcePath) is { } folder && folder.Key == author.Key);
+            case FolderItem { SettingLocation: { RootId: { } rootId, Path: var path } }:
+                var prefix = path.Length == 0 ? "" : path.TrimEnd('\\') + "\\";
+                return _allWorks.Where(w => w.RootId == rootId
+                    && (prefix.Length == 0 || w.SourcePath.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)));
+            default:
+                return [];
+        }
+    }
+
+    /// <summary>カードの「開く」。</summary>
+    [RelayCommand]
+    private async Task OpenCardAsync(object? card)
+    {
+        switch (card)
+        {
+            case FolderItem folder:
+                await OpenItemAsync(folder);
+                break;
+            case AuthorItem author:
+                OpenAuthor(author);
+                break;
+            case TagItem tag:
+                ShowTagWorks(tag);
+                break;
+        }
+    }
+
+    /// <summary>カードの「新しいタブで開く」。</summary>
+    [RelayCommand]
+    private void OpenCardInNewTab(object? card)
+    {
+        switch (card)
+        {
+            case FolderItem folder:
+                OpenItemInNewTab(folder);
+                break;
+            case AuthorItem author:
+                OpenAuthorInNewTab(author);
+                break;
+            case TagItem tag:
+                OpenTagInNewTab(tag);
+                break;
+        }
+    }
+
+    /// <summary>
+    /// カードだけの操作（それぞれの画面の前のメニューと同じ）。action は reveal（エクスプローラーで開く）/ rescan（作者の再走査）/
+    /// rename・merge・aliases・delete（タグ）。
+    /// </summary>
+    [RelayCommand]
+    private async Task CardActionAsync(string? action)
+    {
+        var card = _menuCard;
+        switch (action, card)
+        {
+            case ("reveal", FolderItem folder):
+                OpenFolderInExplorer(folder);
+                break;
+            case ("reveal", AuthorItem author):
+                RevealAuthor(author);
+                break;
+            case ("rescan", AuthorItem author):
+                await RescanAuthorAsync(author);
+                break;
+            case ("rename", TagItem tag):
+                await RenameTagAsync(tag);
+                break;
+            case ("merge", TagItem tag):
+                await MergeTagAsync(tag);
+                break;
+            case ("aliases", TagItem tag):
+                await RemoveTagAliasesAsync(tag);
+                break;
+            case ("delete", TagItem tag):
+                await DeleteTagAsync(tag);
+                break;
+        }
+    }
+}

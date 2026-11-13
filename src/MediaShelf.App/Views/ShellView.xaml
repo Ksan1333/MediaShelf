@@ -478,92 +478,189 @@
                 </MenuItem>
             </ContextMenu>
 
-            <!-- 2026-11-13 ユーザー希望「フォルダー、メディア、作者、タグで右クリックメニューを一緒にしてください」:
-                 フォルダー・メディア・作者・タグのカード（と登録した作者の一覧）のメニューは、同じ暗いメニューで、頭を
-                 「開く（太字）・新しいタブで開く・エクスプローラーで開く（場所があるものだけ）」にそろえ、そのあとにそれぞれの操作を置く -->
-            <ContextMenu x:Key="FolderMenu" x:Shared="False" Style="{StaticResource DarkContextMenu}">
+            <!-- 2026-11-13 ユーザー希望「フォルダー、作者、タグでの右クリックメニューをメディア別と同じにしてほしい」:
+                 フォルダー・作者・タグのカードのメニュー。上はメディア別のカード（GroupMenu）と同じ項目で、カードの中の作品にまとめて行う
+                 （相手はメニューを開いたときに決める。ShellViewModel.CardMenu）。下にそれぞれだけの操作を置く -->
+            <ContextMenu x:Key="CardMenu" x:Shared="False" Style="{StaticResource DarkContextMenu}" MenuItem.SubmenuOpened="DestinationSubmenuOpened"
+                         Opened="OnCardMenuOpened" Closed="OnCardMenuClosed">
+                <MenuItem Header="{Binding PlacementTarget.Tag.CardSelectionText, RelativeSource={RelativeSource AncestorType=ContextMenu}}" IsEnabled="False" />
                 <MenuItem Header="開く" FontWeight="Bold" CommandParameter="{Binding}"
-                          Command="{Binding PlacementTarget.Tag.OpenItemCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                          Command="{Binding PlacementTarget.Tag.OpenCardCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
                     <MenuItem.Icon>
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8E5;" />
                     </MenuItem.Icon>
                 </MenuItem>
                 <MenuItem Header="新しいタブで開く" CommandParameter="{Binding}"
-                          Command="{Binding PlacementTarget.Tag.OpenItemInNewTabCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                          Command="{Binding PlacementTarget.Tag.OpenCardInNewTabCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
                     <MenuItem.Icon>
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8A7;" />
                     </MenuItem.Icon>
                 </MenuItem>
-                <MenuItem Header="エクスプローラーで開く" CommandParameter="{Binding}"
-                          Command="{Binding PlacementTarget.Tag.OpenFolderInExplorerCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                <Separator />
+                <MenuItem Header="{Binding PlacementTarget.Tag.FavoriteMenuText, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                          Command="{Binding PlacementTarget.Tag.ToggleFavoriteCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE734;" Foreground="{StaticResource Accent2Brush}" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="{Binding PlacementTarget.Tag.EditTagsMenuText, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                          Command="{Binding PlacementTarget.Tag.EditTagsCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8EC;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="{Binding PlacementTarget.Tag.TagWithAiMenuText, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                          Visibility="{Binding PlacementTarget.Tag.CanTagWithAiMenu, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
+                          Command="{Binding PlacementTarget.Tag.TagWithAiCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE945;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="AI のタグを外す"
+                          Visibility="{Binding PlacementTarget.Tag.HasAiTagsInTargets, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
+                          Command="{Binding PlacementTarget.Tag.RemoveAiTagsCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE894;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="年齢区分">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8D7;" />
+                    </MenuItem.Icon>
+                    <MenuItem Header="フォルダーの設定に従う" CommandParameter="inherit"
+                              Command="{Binding PlacementTarget.Tag.SetWorkAgeRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                    <Separator />
+                    <MenuItem Header="未分類" CommandParameter="unrated"
+                              Command="{Binding PlacementTarget.Tag.SetWorkAgeRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                    <MenuItem Header="一般" CommandParameter="general"
+                              Command="{Binding PlacementTarget.Tag.SetWorkAgeRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                    <MenuItem Header="R15" CommandParameter="r15"
+                              Command="{Binding PlacementTarget.Tag.SetWorkAgeRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                    <MenuItem Header="R18" CommandParameter="r18"
+                              Command="{Binding PlacementTarget.Tag.SetWorkAgeRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                </MenuItem>
+                <Separator />
+                <MenuItem Header="入れる先" ItemContainerStyle="{StaticResource DestinationMenuItem}"
+                          ItemsSource="{Binding PlacementTarget.Tag.DestinationMenu, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                          Visibility="{Binding PlacementTarget.Tag.HasDestinations, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8DE;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <Separator />
+                <!-- それぞれだけの操作 -->
+                <MenuItem Header="エクスプローラーで開く" CommandParameter="reveal"
+                          Visibility="{Binding PlacementTarget.Tag.CardCanReveal, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
+                          Command="{Binding PlacementTarget.Tag.CardActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
                     <MenuItem.Icon>
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE838;" />
                     </MenuItem.Icon>
                 </MenuItem>
-                <Separator Visibility="{Binding HasSettings, Converter={StaticResource BoolToVisibility}}" />
-                <!-- フォルダー設定（§5.1）。このフォルダーに直接付けた値にチェック。中のフォルダー・作品が受け継ぐ。
-                     2026-11-13: フォルダー画面は PC のフォルダーを見るので、登録したフォルダーの中のフォルダーにだけ出す -->
-                <MenuItem Header="扱い" Visibility="{Binding HasSettings, Converter={StaticResource BoolToVisibility}}">
+                <MenuItem Header="この作者を再走査" CommandParameter="rescan"
+                          Visibility="{Binding PlacementTarget.Tag.CardIsAuthor, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
+                          Command="{Binding PlacementTarget.Tag.CardActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
                     <MenuItem.Icon>
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE72E;" />
-                    </MenuItem.Icon>
-                    <MenuItem Header="{Binding InheritedHandlingText}" IsChecked="{Binding IsHandlingInherited, Mode=OneWay}" CommandParameter="inherit"
-                              Command="{Binding PlacementTarget.Tag.SetFolderHandlingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                    <Separator />
-                    <MenuItem Header="整理対象（名前の変更・削除ができる）" IsChecked="{Binding IsHandlingOrganize, Mode=OneWay}" CommandParameter="organize"
-                              Command="{Binding PlacementTarget.Tag.SetFolderHandlingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                    <MenuItem Header="保管（名前の変更・削除をしない）" IsChecked="{Binding IsHandlingKeep, Mode=OneWay}" CommandParameter="keep"
-                              Command="{Binding PlacementTarget.Tag.SetFolderHandlingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                    <MenuItem Header="新着の整理（新しく増えた作品をここで確かめる。整理対象と同じく変更できる）" IsChecked="{Binding IsHandlingInbox, Mode=OneWay}" CommandParameter="inbox"
-                              Command="{Binding PlacementTarget.Tag.SetFolderHandlingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                </MenuItem>
-                <MenuItem Header="既定の年齢区分" Visibility="{Binding HasSettings, Converter={StaticResource BoolToVisibility}}">
-                    <MenuItem.Icon>
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8D7;" />
-                    </MenuItem.Icon>
-                    <MenuItem Header="{Binding InheritedAgeText}" IsChecked="{Binding IsAgeInherited, Mode=OneWay}" CommandParameter="inherit"
-                              Command="{Binding PlacementTarget.Tag.SetFolderAgeRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                    <Separator />
-                    <MenuItem Header="未分類" IsChecked="{Binding IsAgeUnrated, Mode=OneWay}" CommandParameter="unrated"
-                              Command="{Binding PlacementTarget.Tag.SetFolderAgeRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                    <MenuItem Header="一般" IsChecked="{Binding IsAgeGeneral, Mode=OneWay}" CommandParameter="general"
-                              Command="{Binding PlacementTarget.Tag.SetFolderAgeRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                    <MenuItem Header="R15" IsChecked="{Binding IsAgeR15, Mode=OneWay}" CommandParameter="r15"
-                              Command="{Binding PlacementTarget.Tag.SetFolderAgeRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                    <MenuItem Header="R18" IsChecked="{Binding IsAgeR18, Mode=OneWay}" CommandParameter="r18"
-                              Command="{Binding PlacementTarget.Tag.SetFolderAgeRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                </MenuItem>
-                <!-- 音楽フォルダー（v0.25.0）: 中の音声を 1 曲ずつの作品にする。親から受け継いでいるときは、付けたフォルダーでやめる -->
-                <MenuItem Header="音楽フォルダーにする（中の音声を 1 曲ずつの作品にする）" CommandParameter="on"
-                          Visibility="{Binding CanMakeMusic, Converter={StaticResource BoolToVisibility}}"
-                          Command="{Binding PlacementTarget.Tag.SetFolderMusicCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                    <MenuItem.Icon>
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8D6;" />
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE72C;" />
                     </MenuItem.Icon>
                 </MenuItem>
-                <MenuItem Header="音楽フォルダーをやめる" CommandParameter="off"
-                          Visibility="{Binding IsMusicOwn, Converter={StaticResource BoolToVisibility}}"
-                          Command="{Binding PlacementTarget.Tag.SetFolderMusicCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                <MenuItem Header="タグの名前の変更…" CommandParameter="rename"
+                          Visibility="{Binding PlacementTarget.Tag.CardIsTag, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
+                          Command="{Binding PlacementTarget.Tag.CardActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
                     <MenuItem.Icon>
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8D6;" />
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8AC;" />
                     </MenuItem.Icon>
                 </MenuItem>
-                <!-- フォルダーの形式（v0.44.0）: ファンサイトの投稿など、名前の型で作品をまとめる。選ぶと走査して反映する -->
-                <MenuItem Header="形式（作品のまとめ方）" ItemsSource="{Binding FormatChoices}">
+                <MenuItem Header="タグの統合…" CommandParameter="merge"
+                          Visibility="{Binding PlacementTarget.Tag.CardIsTag, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
+                          Command="{Binding PlacementTarget.Tag.CardActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
                     <MenuItem.Icon>
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8FD;" />
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xEA3C;" />
                     </MenuItem.Icon>
-                    <MenuItem.ItemContainerStyle>
-                        <Style TargetType="MenuItem" BasedOn="{StaticResource DarkMenuItem}">
-                            <Setter Property="Header" Value="{Binding Name}" />
-                            <Setter Property="IsChecked" Value="{Binding IsChecked, Mode=OneWay}" />
-                            <Setter Property="CommandParameter" Value="{Binding Id}" />
-                            <Setter Property="Command" Value="{Binding PlacementTarget.Tag.SetFolderFormatCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                        </Style>
-                    </MenuItem.ItemContainerStyle>
                 </MenuItem>
-                <MenuItem Header="新しい形式を作る…" CommandParameter="folder" Visibility="{Binding HasSettings, Converter={StaticResource BoolToVisibility}}"
-                          Command="{Binding PlacementTarget.Tag.CreateFolderFormatCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                <MenuItem Header="別名を外す" CommandParameter="aliases"
+                          Visibility="{Binding PlacementTarget.Tag.CardHasTagAliases, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
+                          Command="{Binding PlacementTarget.Tag.CardActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE894;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="タグを削除（作品とファイルはそのまま）" CommandParameter="delete"
+                          Visibility="{Binding PlacementTarget.Tag.CardIsTag, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
+                          Command="{Binding PlacementTarget.Tag.CardActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Foreground="{StaticResource DangerBrush}" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <!-- フォルダーの設定（§5.1。前はフォルダーのメニューにじかに並べていた）。中のフォルダー・作品が受け継ぐ -->
+                <MenuItem Header="フォルダーの設定"
+                          Visibility="{Binding PlacementTarget.Tag.CardIsFolder, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE713;" />
+                    </MenuItem.Icon>
+                    <!-- フォルダー設定（§5.1）。このフォルダーに直接付けた値にチェック。中のフォルダー・作品が受け継ぐ。
+                         2026-11-13: フォルダー画面は PC のフォルダーを見るので、登録したフォルダーの中のフォルダーにだけ出す -->
+                    <MenuItem Header="扱い" Visibility="{Binding HasSettings, Converter={StaticResource BoolToVisibility}}">
+                        <MenuItem.Icon>
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE72E;" />
+                        </MenuItem.Icon>
+                        <MenuItem Header="{Binding InheritedHandlingText}" IsChecked="{Binding IsHandlingInherited, Mode=OneWay}" CommandParameter="inherit"
+                                  Command="{Binding PlacementTarget.Tag.SetFolderHandlingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                        <Separator />
+                        <MenuItem Header="整理対象（名前の変更・削除ができる）" IsChecked="{Binding IsHandlingOrganize, Mode=OneWay}" CommandParameter="organize"
+                                  Command="{Binding PlacementTarget.Tag.SetFolderHandlingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                        <MenuItem Header="保管（名前の変更・削除をしない）" IsChecked="{Binding IsHandlingKeep, Mode=OneWay}" CommandParameter="keep"
+                                  Command="{Binding PlacementTarget.Tag.SetFolderHandlingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                        <MenuItem Header="新着の整理（新しく増えた作品をここで確かめる。整理対象と同じく変更できる）" IsChecked="{Binding IsHandlingInbox, Mode=OneWay}" CommandParameter="inbox"
+                                  Command="{Binding PlacementTarget.Tag.SetFolderHandlingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                    </MenuItem>
+                    <MenuItem Header="既定の年齢区分" Visibility="{Binding HasSettings, Converter={StaticResource BoolToVisibility}}">
+                        <MenuItem.Icon>
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8D7;" />
+                        </MenuItem.Icon>
+                        <MenuItem Header="{Binding InheritedAgeText}" IsChecked="{Binding IsAgeInherited, Mode=OneWay}" CommandParameter="inherit"
+                                  Command="{Binding PlacementTarget.Tag.SetFolderAgeRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                        <Separator />
+                        <MenuItem Header="未分類" IsChecked="{Binding IsAgeUnrated, Mode=OneWay}" CommandParameter="unrated"
+                                  Command="{Binding PlacementTarget.Tag.SetFolderAgeRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                        <MenuItem Header="一般" IsChecked="{Binding IsAgeGeneral, Mode=OneWay}" CommandParameter="general"
+                                  Command="{Binding PlacementTarget.Tag.SetFolderAgeRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                        <MenuItem Header="R15" IsChecked="{Binding IsAgeR15, Mode=OneWay}" CommandParameter="r15"
+                                  Command="{Binding PlacementTarget.Tag.SetFolderAgeRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                        <MenuItem Header="R18" IsChecked="{Binding IsAgeR18, Mode=OneWay}" CommandParameter="r18"
+                                  Command="{Binding PlacementTarget.Tag.SetFolderAgeRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                    </MenuItem>
+                    <!-- 音楽フォルダー（v0.25.0）: 中の音声を 1 曲ずつの作品にする。親から受け継いでいるときは、付けたフォルダーでやめる -->
+                    <MenuItem Header="音楽フォルダーにする（中の音声を 1 曲ずつの作品にする）" CommandParameter="on"
+                              Visibility="{Binding CanMakeMusic, Converter={StaticResource BoolToVisibility}}"
+                              Command="{Binding PlacementTarget.Tag.SetFolderMusicCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                        <MenuItem.Icon>
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8D6;" />
+                        </MenuItem.Icon>
+                    </MenuItem>
+                    <MenuItem Header="音楽フォルダーをやめる" CommandParameter="off"
+                              Visibility="{Binding IsMusicOwn, Converter={StaticResource BoolToVisibility}}"
+                              Command="{Binding PlacementTarget.Tag.SetFolderMusicCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                        <MenuItem.Icon>
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8D6;" />
+                        </MenuItem.Icon>
+                    </MenuItem>
+                    <!-- フォルダーの形式（v0.44.0）: ファンサイトの投稿など、名前の型で作品をまとめる。選ぶと走査して反映する -->
+                    <MenuItem Header="形式（作品のまとめ方）" ItemsSource="{Binding FormatChoices}">
+                        <MenuItem.Icon>
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8FD;" />
+                        </MenuItem.Icon>
+                        <MenuItem.ItemContainerStyle>
+                            <Style TargetType="MenuItem" BasedOn="{StaticResource DarkMenuItem}">
+                                <Setter Property="Header" Value="{Binding Name}" />
+                                <Setter Property="IsChecked" Value="{Binding IsChecked, Mode=OneWay}" />
+                                <Setter Property="CommandParameter" Value="{Binding Id}" />
+                                <Setter Property="Command" Value="{Binding PlacementTarget.Tag.SetFolderFormatCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                            </Style>
+                        </MenuItem.ItemContainerStyle>
+                    </MenuItem>
+                    <MenuItem Header="新しい形式を作る…" CommandParameter="folder" Visibility="{Binding HasSettings, Converter={StaticResource BoolToVisibility}}"
+                              Command="{Binding PlacementTarget.Tag.CreateFolderFormatCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                </MenuItem>
             </ContextMenu>
 
             <!-- リストの行: 作品とフォルダーで右クリックメニューを分ける（スタイルの値は 1 つを使い回すので、カードと違って行ごとには作らない） -->
@@ -574,7 +671,7 @@
                 <Setter Property="IsSelected" Value="{Binding IsSelected, Mode=TwoWay}" />
                 <Style.Triggers>
                     <DataTrigger Binding="{Binding IsFolder}" Value="True">
-                        <Setter Property="ContextMenu" Value="{StaticResource FolderMenu}" />
+                        <Setter Property="ContextMenu" Value="{StaticResource CardMenu}" />
                     </DataTrigger>
                     <!-- 2026-11-13: フォルダー画面のファイル -->
                     <DataTrigger Binding="{Binding IsDiskFile}" Value="True">
@@ -753,7 +850,7 @@
                 <Border x:Name="Card" Margin="0,0,16,16" CornerRadius="14" Cursor="Hand"
                         Width="{Binding Data.CardWidth, Source={StaticResource Shell}}"
                         Background="Transparent"
-                        Tag="{Binding Data, Source={StaticResource Shell}}" views:LazyMenu.Key="FolderMenu">
+                        Tag="{Binding Data, Source={StaticResource Shell}}" views:LazyMenu.Key="CardMenu">
                     <Border.InputBindings>
                         <MouseBinding Gesture="LeftClick" CommandParameter="{Binding}"
                                       Command="{Binding Data.SelectCommand, Source={StaticResource Shell}}" />
@@ -2773,7 +2870,7 @@
                                 </ItemsControl.ItemsPanel>
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate DataType="{x:Type vm:TagItem}">
-                                        <Border x:Name="TagCard" Margin="0,0,16,16" CornerRadius="14" Cursor="Hand" Focusable="True"
+                                        <Border x:Name="TagCard" Margin="0,0,16,16" CornerRadius="14" Cursor="Hand" Focusable="True" views:LazyMenu.Key="CardMenu"
                                                 Width="{Binding DataContext.BlockCardWidth, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                 Background="Transparent"
                                                 ToolTip="ダブルクリックで、このタグの作品を見る"
@@ -2784,40 +2881,6 @@
                                                 <KeyBinding Key="Enter" CommandParameter="{Binding}"
                                                             Command="{Binding DataContext.ShowTagWorksCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                                             </Border.InputBindings>
-                                            <Border.ContextMenu>
-                                                <!-- 2026-11-13: フォルダー・メディア・作者と同じ暗いメニュー・同じ頭（FolderMenu の上の説明） -->
-                                                <ContextMenu Style="{StaticResource DarkContextMenu}">
-                                                    <MenuItem Header="開く" FontWeight="Bold" CommandParameter="{Binding}"
-                                                              Command="{Binding PlacementTarget.Tag.ShowTagWorksCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                                                        <MenuItem.Icon><TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8E5;" /></MenuItem.Icon>
-                                                    </MenuItem>
-                                                    <MenuItem Header="新しいタブで開く" CommandParameter="{Binding}"
-                                                              Command="{Binding PlacementTarget.Tag.OpenTagInNewTabCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                                                        <MenuItem.Icon><TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8A7;" /></MenuItem.Icon>
-                                                    </MenuItem>
-                                                    <Separator />
-                                                    <MenuItem Header="名前の変更…" CommandParameter="{Binding}"
-                                                              Command="{Binding PlacementTarget.Tag.RenameTagCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                                                        <MenuItem.Icon><TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8AC;" /></MenuItem.Icon>
-                                                    </MenuItem>
-                                                    <MenuItem Header="統合…" CommandParameter="{Binding}"
-                                                              Command="{Binding PlacementTarget.Tag.MergeTagCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                                                        <MenuItem.Icon><TextBlock FontFamily="{StaticResource IconFont}" Text="&#xEA3C;" /></MenuItem.Icon>
-                                                    </MenuItem>
-                                                    <MenuItem Header="別名を外す" CommandParameter="{Binding}"
-                                                              Visibility="{Binding HasAliases, Converter={StaticResource BoolToVisibility}}"
-                                                              Command="{Binding PlacementTarget.Tag.RemoveTagAliasesCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                                                        <MenuItem.Icon><TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE894;" /></MenuItem.Icon>
-                                                    </MenuItem>
-                                                    <Separator />
-                                                    <MenuItem Header="タグを削除（作品とファイルはそのまま）" CommandParameter="{Binding}"
-                                                              Command="{Binding PlacementTarget.Tag.DeleteTagCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                                                        <MenuItem.Icon>
-                                                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Foreground="{StaticResource DangerBrush}" />
-                                                        </MenuItem.Icon>
-                                                    </MenuItem>
-                                                </ContextMenu>
-                                            </Border.ContextMenu>
                                             <StackPanel>
                                                 <Grid Height="{Binding DataContext.BlockThumbHeight, RelativeSource={RelativeSource AncestorType=UserControl}}">
                                                     <Border CornerRadius="12" Background="{StaticResource Surface2Brush}">
@@ -2900,7 +2963,7 @@
                             </ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate DataType="{x:Type vm:AuthorItem}">
-                                    <Border x:Name="AuthorCard" Margin="0,0,16,16" CornerRadius="14" Cursor="Hand" Focusable="True"
+                                    <Border x:Name="AuthorCard" Margin="0,0,16,16" CornerRadius="14" Cursor="Hand" Focusable="True" views:LazyMenu.Key="CardMenu"
                                             Width="{Binding DataContext.BlockCardWidth, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                             Background="Transparent" ToolTip="ダブルクリックで、この作者の作品を見る"
                                             Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=UserControl}}">
@@ -2910,30 +2973,6 @@
                                             <KeyBinding Key="Enter" CommandParameter="{Binding}"
                                                         Command="{Binding DataContext.OpenAuthorCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                                         </Border.InputBindings>
-                                        <Border.ContextMenu>
-                                            <!-- 2026-11-13: フォルダー・メディア・タグと同じ暗いメニュー・同じ頭（FolderMenu の上の説明） -->
-                                            <ContextMenu Style="{StaticResource DarkContextMenu}">
-                                                <MenuItem Header="開く" FontWeight="Bold" CommandParameter="{Binding}"
-                                                          Command="{Binding PlacementTarget.Tag.OpenAuthorCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                                                    <MenuItem.Icon><TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8E5;" /></MenuItem.Icon>
-                                                </MenuItem>
-                                                <MenuItem Header="新しいタブで開く" CommandParameter="{Binding}"
-                                                          Command="{Binding PlacementTarget.Tag.OpenAuthorInNewTabCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                                                    <MenuItem.Icon><TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8A7;" /></MenuItem.Icon>
-                                                </MenuItem>
-                                                <MenuItem Header="エクスプローラーで開く" CommandParameter="{Binding}"
-                                                          Command="{Binding PlacementTarget.Tag.RevealAuthorCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                                                    <MenuItem.Icon><TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE838;" /></MenuItem.Icon>
-                                                </MenuItem>
-                                                <Separator />
-                                                <MenuItem Header="この作者を再走査" CommandParameter="{Binding}"
-                                                          Command="{Binding PlacementTarget.Tag.RescanAuthorCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                                                    <MenuItem.Icon>
-                                                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE72C;" />
-                                                    </MenuItem.Icon>
-                                                </MenuItem>
-                                            </ContextMenu>
-                                        </Border.ContextMenu>
                                         <StackPanel>
                                             <Grid Height="{Binding DataContext.BlockThumbHeight, RelativeSource={RelativeSource AncestorType=UserControl}}">
                                                 <Border CornerRadius="12" Background="{StaticResource Surface2Brush}">

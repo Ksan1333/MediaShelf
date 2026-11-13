@@ -323,6 +323,20 @@ public partial class ShellView : UserControl
     }
 
     /// <summary>「入れる先」のメニューを開いたとき: 中のフォルダーを裏で読む（v0.79.0）。</summary>
+    /// <summary>フォルダー・作者・タグのカードのメニュー（CardMenu）を開いた: カードの中の作品を相手に決める（2026-11-13）。</summary>
+    private void OnCardMenuOpened(object sender, RoutedEventArgs e)
+    {
+        if (sender is ContextMenu { PlacementTarget: FrameworkElement { DataContext: { } card } } && DataContext is ShellViewModel shell)
+            shell.PrepareCardMenu(card);
+    }
+
+    /// <summary>閉じた: 項目の実行（閉じたあとに動く）が済んでから、相手を忘れる。</summary>
+    private void OnCardMenuClosed(object sender, RoutedEventArgs e)
+    {
+        if (sender is ContextMenu { PlacementTarget: FrameworkElement { DataContext: { } card } } && DataContext is ShellViewModel shell)
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, () => shell.EndCardMenu(card));
+    }
+
     private void DestinationSubmenuOpened(object sender, RoutedEventArgs e)
     {
         if (e.OriginalSource is MenuItem item)

@@ -518,6 +518,8 @@ public static class SnapshotScenario
             && (e.ContextMenu is not null || LazyMenu.GetKey(e) is not null))
             ?? throw new InvalidOperationException("右クリックのメニューのあるカードがありません。");
         LazyMenu.Ensure(target);
+        if (LazyMenu.GetKey(target) == "CardMenu" && view.DataContext is ShellViewModel shell)
+            shell.PrepareCardMenu(target.DataContext); // 開いたときと同じく、カードの中の作品を相手にする
         var menu = target.ContextMenu!;
         target.ContextMenu = null; // 枠に入れるので、カードからは外す（PlacementTarget はカードのまま）
         menu.PlacementTarget = target;
