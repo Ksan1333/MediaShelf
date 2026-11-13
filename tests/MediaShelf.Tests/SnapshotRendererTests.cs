@@ -190,8 +190,8 @@ public sealed class SnapshotRendererTests : IDisposable
     }
 
     /// <summary>
-    /// v0.81.0（2026-11-06 ユーザー回答「名前で検索して選ぶ」）: 「入れる先を探す」に言葉を入れると、帯の 3 段目（y=285〜310）に見つかった先が描かれる。
-    /// 入れる先の段（最近使った先・メディアの ▾。y=245〜275）は探す前と同じ。
+    /// v0.81.0（2026-11-06 ユーザー回答「名前で検索して選ぶ」）: 「入れる先を探す」に言葉を入れると、帯の 2 段目（y=235〜262）に見つかった先が描かれる。
+    /// 1 段目の操作のボタン（y=192〜226）は探す前と同じ（2026-11-13 に入れる先の段をなくしたので、見つかった先は 2 段目）。
     /// </summary>
     [Fact]
     public void DestinationSearch_DrawsTheFoundFoldersBelowTheDestinations()
@@ -207,8 +207,8 @@ public sealed class SnapshotRendererTests : IDisposable
         });
         var (a, b) = StaRunner.Run(() => (Pixels(plain), Pixels(search)));
         int Diff(int top, int bottom, int left, int right) => Enumerable.Range(top, bottom - top).Sum(y => Enumerable.Range(left, right - left).Count(x => a[y * 1280 + x] != b[y * 1280 + x]));
-        Assert.Equal(0, Diff(237, 265, 280, 1225)); // 帯が伸びて左右の角丸は動くので除く
-        Assert.True(Diff(272, 300, 264, 1240) > 500, "見つかった先が描かれていない");
+        Assert.Equal(0, Diff(192, 226, 280, 900)); // 操作のボタン（帯が伸びて角丸は動くので左右を除く）
+        Assert.True(Diff(235, 262, 340, 1030) > 500, "見つかった先が描かれていない");
         Assert.True(Diff(198, 230, 925, 1145) > 20, "探す欄に言葉が描かれていない");
     }
 

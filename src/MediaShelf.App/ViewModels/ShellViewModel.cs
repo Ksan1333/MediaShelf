@@ -633,6 +633,9 @@ public sealed partial class ShellViewModel : ObservableObject
     partial void OnSelectedNavChanged(NavItem value)
     {
         _tagJumpKey = null; // v0.69.1: 項目を切り替えたら、タグから来た一覧ではなくなる（タグを押したときは、このあとで付け直す）
+        // 2026-11-13 ユーザー希望「タグが他の画面に行っても保持されるがこれはOFFで」: 項目を切り替えたら、タグの絞り込み（含む・除く）を外す。
+        // タグから来た一覧（ShowTagJump）は、このあとでそのタグを付け直す
+        ClearTagFilterStates();
         HideHoverPreview();
         if (value is not { IsHome: true })
             ClearResumeTexts(); // v0.60.0: 続きからの位置はホームのカードだけに出す
@@ -655,6 +658,7 @@ public sealed partial class ShellViewModel : ObservableObject
         OnPropertyChanged(nameof(IsTagView));
         OnPropertyChanged(nameof(IsInboxPage));
         OnPropertyChanged(nameof(ShowFolderTree));
+        OnPropertyChanged(nameof(ShowDiskTree));
         OnPropertyChanged(nameof(ShowInboxPreview));
         OnPropertyChanged(nameof(ShowDetailPane));
         OnPropertyChanged(nameof(IsBackupPage));
@@ -1060,6 +1064,8 @@ public sealed partial class ShellViewModel : ObservableObject
         IReadOnlyList<FolderFormat> Formats) data)
     {
         FolderFormatList = data.Formats;
+        if (!_roots.Select(r => r.CurrentPath).SequenceEqual(data.Roots.Select(r => r.CurrentPath)))
+            ResetDiskTree(); // 2026-11-13: フォルダー画面の左のツリーの「登録したフォルダー」
         _roots = data.Roots;
         RefreshMediaRows(); // 対象フォルダーの表示はルートの名前を使う
         _allWorks = data.Works;

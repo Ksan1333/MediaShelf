@@ -208,6 +208,19 @@ public sealed partial class ShellViewModel
         OnFiltersChanged();
     }
 
+    /// <summary>タグの含む・除くの指定をすべて外す（一覧は作り直さない。画面を移ったとき）。</summary>
+    private void ClearTagFilterStates()
+    {
+        if (!HasTagFilter)
+            return;
+        foreach (var tag in TagFilters)
+            tag.State = TagFilterState.None;
+        OnPropertyChanged(nameof(ActiveTagFilters));
+        OnPropertyChanged(nameof(HasTagFilter));
+        OnPropertyChanged(nameof(HasActiveFilter));
+        OnPropertyChanged(nameof(ShowTagMatch));
+    }
+
     [RelayCommand]
     private void ToggleTagMatch() => TagMatchAll = !TagMatchAll;
 
@@ -335,11 +348,18 @@ public sealed partial class ShellViewModel
 
     private int _tagOriginsVersion;
 
-    /// <summary>タグ別に出すタグ（AI のタグと自分で付けたタグ）。</summary>
-    private IReadOnlyList<TagItem> ChosenTagItems =>
-        _tagOrigins is { } origins ? TagItems.Where(t => origins.IsChosen(TagNames.Key(t.Name), t.Info.Count, t.HasAliases)).ToList() : TagItems;
+    /// <summary>
+    /// タグ別に出すタグ: 左のツリーで選んだまとまり（すべて・AI タグ・自分で付けたタグ・フォルダータグ）のタグ。
+    /// 2026-11-13 ユーザー希望「タグ画面も同じような画面でタグ一覧を出したい。AIタグなのかフォルダタグなのかでフォルダ分けしてる感じ」で、
+    /// 自動で付けたタグも「フォルダータグ」のまとまりに出すようにした（前は AI のタグと自分で付けたタグだけを出していた）。
+    /// </summary>
+    private IReadOnlyList<TagItem> ChosenTagItems => TagGroup == AllTagsGroup ? TagItems : TagItems.Where(t => InTagGroup(t, TagGroup)).ToList();
 
-    partial void OnTagItemsChanged(IReadOnlyList<TagItem> value) => _ = RefreshTagOriginsAsync();
+    partial void OnTagItemsChanged(IReadOnlyList<TagItem> value)
+    {
+        RebuildTagTree();
+        _ = RefreshTagOriginsAsync();
+    }
 
     /// <summary>タグの付け方ごとの数を裏で読み直し、タグ別の一覧を出し直す（タグを読み直すたび）。</summary>
     private async Task RefreshTagOriginsAsync()
@@ -359,6 +379,7 @@ public sealed partial class ShellViewModel
         if (version != _tagOriginsVersion)
             return;
         _tagOrigins = origins;
+        RebuildTagTree();
         OnPropertyChanged(nameof(VisibleTagItems));
         OnPropertyChanged(nameof(TagCountText));
         OnPropertyChanged(nameof(HasMoreTags));
@@ -372,6 +393,7 @@ public sealed partial class ShellViewModel
     {
         ++_tagOriginsVersion;
         _tagOrigins = _library.GetTagOriginCounts();
+        RebuildTagTree();
         OnPropertyChanged(nameof(VisibleTagItems));
         OnPropertyChanged(nameof(TagCountText));
         OnPropertyChanged(nameof(HasMoreTags));

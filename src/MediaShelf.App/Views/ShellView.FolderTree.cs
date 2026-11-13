@@ -88,6 +88,13 @@ public partial class ShellView
         return null;
     }
 
+    /// <summary>フォルダー画面・タグ別の左のツリーで行を選んだ: そこを開く（2026-11-13）。</summary>
+    private void OnSideTreeSelected(object sender, RoutedPropertyChangedEventArgs<object> e)
+    {
+        if (e.NewValue is SideTreeNode node && DataContext is ShellViewModel shell)
+            shell.OpenSideNode(node);
+    }
+
     private void OnFolderTreeDragOver(object sender, DragEventArgs e)
     {
         e.Handled = true;

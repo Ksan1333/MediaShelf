@@ -202,4 +202,14 @@ public sealed record TagOriginCounts(IReadOnlyDictionary<string, int> Auto, IRea
         Ai.ContainsKey(key)
         || count - Auto.GetValueOrDefault(key) - Ai.GetValueOrDefault(key) > 0
         || (count == 0 && hasAliases);
+
+    /// <summary>AI が足した作品があるタグ（タグ別の「AI タグ」。2026-11-13）。</summary>
+    public bool IsAi(string key) => Ai.ContainsKey(key);
+
+    /// <summary>走査のときに名前・フォルダーから自動で付けた作品があるタグ（タグ別の「フォルダータグ」。2026-11-13）。</summary>
+    public bool IsAuto(string key) => Auto.ContainsKey(key);
+
+    /// <summary>自分で付けた作品があるタグ（付いている数が自動・AI の数より多い）か、統合した別名だけのタグ（タグ別の「自分で付けたタグ」。2026-11-13）。</summary>
+    public bool IsManual(string key, int count, bool hasAliases) =>
+        count - Auto.GetValueOrDefault(key) - Ai.GetValueOrDefault(key) > 0 || (count == 0 && hasAliases);
 }

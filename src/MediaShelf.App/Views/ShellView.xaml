@@ -1038,6 +1038,77 @@
                     </MenuItem.Icon>
                 </MenuItem>
             </ContextMenu>
+
+            <!-- 2026-11-13: フォルダー画面・タグ別の左のツリー（新着の整理のツリーと同じ見た目）。行を選ぶとそこを開く -->
+            <Style x:Key="SideTreePane" TargetType="Border">
+                <Setter Property="DockPanel.Dock" Value="Left" />
+                <Setter Property="Width" Value="260" />
+                <Setter Property="CornerRadius" Value="16" />
+                <Setter Property="Padding" Value="8,10" />
+                <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
+                <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
+                <Setter Property="BorderThickness" Value="1" />
+            </Style>
+            <Style x:Key="SideTree" TargetType="TreeView">
+                <Style.Resources>
+                    <SolidColorBrush x:Key="{x:Static SystemColors.HighlightBrushKey}" Color="{StaticResource AccentSoftColor}" />
+                    <SolidColorBrush x:Key="{x:Static SystemColors.HighlightTextBrushKey}" Color="{StaticResource TextColor}" />
+                    <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightBrushKey}" Color="{StaticResource AccentSoftColor}" />
+                    <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightTextBrushKey}" Color="{StaticResource TextColor}" />
+                </Style.Resources>
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="BorderThickness" Value="0" />
+                <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+                <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+                <Setter Property="VirtualizingPanel.IsVirtualizing" Value="True" />
+                <Setter Property="VirtualizingPanel.VirtualizationMode" Value="Recycling" />
+                <EventSetter Event="SelectedItemChanged" Handler="OnSideTreeSelected" />
+                <Setter Property="ItemContainerStyle">
+                    <Setter.Value>
+                        <Style TargetType="TreeViewItem">
+                            <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
+                            <Setter Property="IsSelected" Value="{Binding IsSelected, Mode=TwoWay}" />
+                            <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+                            <Setter Property="Padding" Value="4,1" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsPlaceholder}" Value="True">
+                                    <Setter Property="Focusable" Value="False" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+            <HierarchicalDataTemplate DataType="{x:Type vm:SideTreeNode}" ItemsSource="{Binding Children}">
+                <Grid Margin="0,3" Background="Transparent" ToolTip="{Binding ToolTip}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="Glyph" Width="22" FontFamily="{StaticResource IconFont}" Text="&#xE8B7;" FontSize="13"
+                               Foreground="{StaticResource Accent2Brush}" VerticalAlignment="Center" />
+                    <TextBlock x:Name="Name" Grid.Column="1" MaxWidth="170" Text="{Binding Header}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="2" Margin="6,0,0,0" Text="{Binding CountText}" FontSize="12" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" />
+                </Grid>
+                <HierarchicalDataTemplate.Triggers>
+                    <DataTrigger Binding="{Binding Kind}" Value="Group">
+                        <Setter TargetName="Glyph" Property="Text" Value="&#xE8F1;" />
+                        <Setter TargetName="Glyph" Property="Foreground" Value="{StaticResource MutedBrush}" />
+                        <Setter TargetName="Name" Property="FontWeight" Value="SemiBold" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding Kind}" Value="Drive">
+                        <Setter TargetName="Glyph" Property="Text" Value="&#xEDA2;" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding Kind}" Value="Tag">
+                        <Setter TargetName="Glyph" Property="Text" Value="&#xE8EC;" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding Kind}" Value="Placeholder">
+                        <Setter TargetName="Glyph" Property="Text" Value="" />
+                        <Setter TargetName="Name" Property="Foreground" Value="{StaticResource MutedBrush}" />
+                    </DataTrigger>
+                </HierarchicalDataTemplate.Triggers>
+            </HierarchicalDataTemplate>
         </ResourceDictionary>
     </UserControl.Resources>
 
@@ -1060,11 +1131,7 @@
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8BB;" FontSize="10" />
                     </Button>
                 </StackPanel>
-                <!-- 2026-11-13 ユーザー希望「サイドバーを閉じれるようにしてほしい」: 左の一覧を閉じる・開く（Ctrl+B） -->
-                <Button x:Name="SidebarToggle" DockPanel.Dock="Left" Margin="0,0,6,3" Style="{StaticResource GhostButton}" Padding="8,6" VerticalAlignment="Center" WindowChrome.IsHitTestVisibleInChrome="True"
-                        Command="{Binding ToggleSidebarCommand}" ToolTip="{Binding SidebarToggleText}" AutomationProperties.Name="{Binding SidebarToggleText}">
-                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE700;" FontSize="13" />
-                </Button>
+                <!-- 2026-11-13: サイドバーを閉じる・開くボタンは、サイドバーの右上のつまみ（SidebarHandle）に移した -->
                 <ListBox x:Name="ScreenTabBox" DockPanel.Dock="Left" WindowChrome.IsHitTestVisibleInChrome="True" VerticalAlignment="Bottom" ItemsSource="{Binding ScreenTabs}" SelectedItem="{Binding ActiveTab}" views:SelectOnPress.IsEnabled="True" views:TabDragReorder.IsEnabled="True"
                          Background="Transparent" BorderThickness="0" Padding="0" ItemContainerStyle="{StaticResource ScreenTabItem}"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled"
@@ -1110,6 +1177,41 @@
             <!-- 音声のミニプレイヤー（ビューアを開いていても隠れない） -->
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
+
+        <!-- 2026-11-13 ユーザー希望「サイドバーを引っ込めるフックをサイドバーの最上部の右側に飛び出して表示してほしい」:
+             サイドバーの右上から飛び出したつまみ。押すと閉じ、閉じているときは窓の左端に残って押すと開く（Ctrl+B も同じ） -->
+        <Button x:Name="SidebarHandle" Grid.ColumnSpan="2" Panel.ZIndex="10" HorizontalAlignment="Left" VerticalAlignment="Top"
+                Width="16" Height="44" Cursor="Hand" Focusable="False"
+                Command="{Binding ToggleSidebarCommand}" ToolTip="{Binding SidebarToggleText}" AutomationProperties.Name="{Binding SidebarToggleText}">
+            <Button.Style>
+                <Style TargetType="Button">
+                    <Setter Property="Margin" Value="232,16,0,0" />
+                    <Setter Property="Content" Value="&#xE76B;" />
+                    <Setter Property="Template">
+                        <Setter.Value>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="Bd" CornerRadius="0,8,8,0" Background="{StaticResource SurfaceBrush}">
+                                    <TextBlock x:Name="Glyph" FontFamily="{StaticResource IconFont}" Text="{TemplateBinding Content}" FontSize="9"
+                                               Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="Bd" Property="Background" Value="{StaticResource Surface3Brush}" />
+                                        <Setter TargetName="Glyph" Property="Foreground" Value="{StaticResource TextBrush}" />
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Setter.Value>
+                    </Setter>
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsSidebarCollapsed}" Value="True">
+                            <Setter Property="Margin" Value="0,16,0,0" />
+                            <Setter Property="Content" Value="&#xE76C;" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Button.Style>
+        </Button>
 
         <!-- サイドバー -->
         <!-- v1.7.0: Pocket のサイドメニューと同じく、右の角を丸め、上から強調色が少しにじむ地。上にアプリの見出しカード -->
@@ -1606,66 +1708,8 @@
                                 <Button Margin="8,0,0,0" Style="{StaticResource GhostButton}" Command="{Binding ChooseAgeRatingCommand}" Content="年齢区分（R）" />
                             </WrapPanel>
                         </DockPanel>
-                        <!-- 入れる先。見出しと札は折り返すときも離さない -->
-                        <WrapPanel Margin="0,6,0,0">
-                            <TextBlock Margin="2,0,0,0" VerticalAlignment="Center" FontSize="12" Foreground="{StaticResource MutedBrush}" Text="入れる先"
-                                       ToolTip="押すと、選んだ作品をそのフォルダーへすぐ移します（上書きしません）。メディアの ▾ で中のフォルダー・新しいフォルダーを選べます" />
-                            <TextBlock Margin="8,0,0,0" VerticalAlignment="Center" FontSize="12" Foreground="{StaticResource MutedBrush}"
-                                       Visibility="{Binding HasNoDestinations, Converter={StaticResource BoolToVisibility}}"
-                                       Text="まだありません（設定の「メディア」でフォルダーを登録すると出ます）" />
-                            <!-- 最近使った先（押すとすぐ移す） -->
-                            <ItemsControl Margin="8,0,0,0" ItemsSource="{Binding RecentDestinations}" VerticalAlignment="Center">
-                                <ItemsControl.ItemsPanel>
-                                    <ItemsPanelTemplate>
-                                        <WrapPanel />
-                                    </ItemsPanelTemplate>
-                                </ItemsControl.ItemsPanel>
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate DataType="{x:Type vm:MoveDestination}">
-                                        <Button Margin="0,0,6,0" Style="{StaticResource FilterButton}" Command="{Binding Command}" CommandParameter="{Binding}">
-                                            <Button.ToolTip>
-                                                <TextBlock>
-                                                    <Run Text="最近使った先: " /><Run Text="{Binding FolderText, Mode=OneWay}" /><Run Text=" へすぐ移す" />
-                                                </TextBlock>
-                                            </Button.ToolTip>
-                                            <StackPanel Orientation="Horizontal">
-                                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE81C;" FontSize="11" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" />
-                                                <TextBlock Margin="6,0,0,0" Text="{Binding Header}" VerticalAlignment="Center" />
-                                            </StackPanel>
-                                        </Button>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                            <Border Margin="0,4,8,4" Width="1" Background="{StaticResource BorderBrush}"
-                                    Visibility="{Binding HasRecentDestinations, Converter={StaticResource BoolToVisibility}}" />
-                            <!-- メディアごとのまとまり（押すとメニュー: フォルダー › ここに入れる・新しいフォルダー・中のフォルダー） -->
-                            <ItemsControl ItemsSource="{Binding DestinationGroups}" VerticalAlignment="Center">
-                                <ItemsControl.ItemsPanel>
-                                    <ItemsPanelTemplate>
-                                        <WrapPanel />
-                                    </ItemsPanelTemplate>
-                                </ItemsControl.ItemsPanel>
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate DataType="{x:Type vm:MoveDestination}">
-                                        <Button Margin="0,0,6,0" Style="{StaticResource FilterButton}" Click="DestinationGroupClick">
-                                            <Button.ToolTip>
-                                                <TextBlock>
-                                                    <Run Text="{Binding Header, Mode=OneWay}" /><Run Text="のフォルダーへ移す（中のフォルダー・新しいフォルダーも選べる）" />
-                                                </TextBlock>
-                                            </Button.ToolTip>
-                                            <Button.ContextMenu>
-                                                <ContextMenu Style="{StaticResource DarkContextMenu}" ItemsSource="{Binding Children}" MenuItem.SubmenuOpened="DestinationSubmenuOpened"
-                                                             ItemContainerStyle="{StaticResource DestinationMenuItem}" />
-                                            </Button.ContextMenu>
-                                            <StackPanel Orientation="Horizontal">
-                                                <TextBlock Text="{Binding Header}" VerticalAlignment="Center" />
-                                                <TextBlock Margin="6,0,0,0" FontFamily="{StaticResource IconFont}" Text="&#xE70D;" FontSize="10" VerticalAlignment="Center" />
-                                            </StackPanel>
-                                        </Button>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </WrapPanel>
+                        <!-- 2026-11-13 ユーザー希望「新着の整理の上部の入れる先、各メディアボタンは削除してください」: 入れる先の段（最近使った先・メディアごとの ▾）をなくした。
+                             移すときは左のツリーへドラッグするか、右クリックの「入れる先」・「入れる先を探す」を使う -->
                         <!-- 探した先（押すとすぐ移す） -->
                         <TextBlock Margin="2,6,0,2" FontSize="12" Foreground="{StaticResource MutedBrush}" Text="見つかりません（入れる先から 3 階層下までを探します）"
                                    Visibility="{Binding ShowNoDestinationResults, Converter={StaticResource BoolToVisibility}}" />
@@ -1741,6 +1785,12 @@
             <!-- 選んだ項目の画面（一覧・設定・準備中）。どの項目を選んでもすぐ切り替える -->
             <Grid>
             <DockPanel>
+            <!-- 2026-11-13 ユーザー希望「フォルダ画面でも新着の整理みたいなフォルダの画面を出したい」: フォルダー画面の左に、登録したフォルダーと PC のドライブのツリー。
+                 開くと中のフォルダーを読み、行を選ぶとそのフォルダーを開く -->
+            <Border x:Name="DiskTreePane" Style="{StaticResource SideTreePane}" Margin="32,0,0,16"
+                    Visibility="{Binding ShowDiskTree, Converter={StaticResource BoolToVisibility}}">
+                <TreeView x:Name="DiskTreeView" Style="{StaticResource SideTree}" ItemsSource="{Binding DiskTree}" AutomationProperties.Name="フォルダーのツリー" />
+            </Border>
             <!-- （2026-11-12 ユーザー希望）: 新着の整理の左に入れる先のツリー。作品をドラッグしてフォルダーに落とすと、そこへ移す -->
             <Border x:Name="FolderTreePane" DockPanel.Dock="Left" Width="260" Margin="32,0,0,16" CornerRadius="16" Padding="8,10"
                     Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
@@ -1884,7 +1934,7 @@
                                     <TextBlock Grid.Row="5" Grid.Column="1" Text="{Binding Reason}" TextWrapping="Wrap" Margin="0,4,0,0" />
                                 </Grid>
                                 <TextBlock Margin="0,14,0,0" FontSize="12" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
-                                           Text="Enter かダブルクリックで開く。上の「入れる先」ですぐ移す・Del ごみ箱へ・T タグ・R 年齢区分" />
+                                           Text="Enter かダブルクリックで開く。左のツリーへドラッグして移す・Del ごみ箱へ・T タグ・R 年齢区分" />
                             </StackPanel>
                         </ScrollViewer>
                     </Grid>
@@ -2557,6 +2607,11 @@
 
             <!-- タグの管理画面（§5.3）: 名前の変更・統合（別名）・削除・そのタグの作品を見る -->
             <DockPanel Margin="32,0,32,16" Visibility="{Binding IsTagsPage, Converter={StaticResource BoolToVisibility}}" Background="Transparent" ContextMenu="{StaticResource CardsMenu}">
+                <!-- 2026-11-13 ユーザー希望「タグ画面も同じような画面でタグ一覧を出したい。AIタグなのかフォルダタグなのかでフォルダ分けしてる感じ」:
+                     左に付け方ごとのフォルダー（すべて・AI タグ・自分で付けたタグ・フォルダータグ）。フォルダーを選ぶと右にそのタグを並べ、開くとタグの名前が並ぶ（押すとそのタグの作品） -->
+                <Border x:Name="TagTreePane" Style="{StaticResource SideTreePane}" Margin="0,12,16,0">
+                    <TreeView x:Name="TagTreeView" Style="{StaticResource SideTree}" ItemsSource="{Binding TagTree}" AutomationProperties.Name="タグのまとまり" />
+                </Border>
                 <StackPanel DockPanel.Dock="Top">
                     <!-- 2026-11-13 ユーザー希望「画面の上の説明文もすっきりさせてください」: 説明は検索欄の右の ⓘ に移した -->
                     <StackPanel Orientation="Horizontal" Margin="0,12,0,12">

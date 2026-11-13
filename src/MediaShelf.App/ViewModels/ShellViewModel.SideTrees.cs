@@ -1,0 +1,262 @@
+using System.Collections.ObjectModel;
+using System.IO;
+using CommunityToolkit.Mvvm.ComponentModel;
+using MediaShelf.Core.Catalog;
+
+namespace MediaShelf.App.ViewModels;
+
+/// <summary>左のツリーの項目の種類。</summary>
+public enum SideNodeKind
+{
+    /// <summary>まとまりの見出し（「PC」「AI タグ」など）。</summary>
+    Group,
+    Drive,
+    Folder,
+    Tag,
+    /// <summary>開くまでの仮の行・「読み込んでいます…」。</summary>
+    Placeholder,
+}
+
+/// <summary>
+/// フォルダー画面・タグ別の左のツリーの 1 行（2026-11-13 ユーザー希望「フォルダ画面でも新着の整理みたいなフォルダの画面を出したい」
+/// 「タグ画面も同じような画面でタグ一覧を出したい。AIタグなのかフォルダタグなのかでフォルダ分けしてる感じ」）。
+/// 子は開いたときに初めて作る（フォルダーはディスクを読む。タグは数千あるので開くまで作らない）。
+/// </summary>
+public sealed partial class SideTreeNode : ObservableObject
+{
+    private readonly Func<Task<IReadOnlyList<SideTreeNode>>>? _loadChildren;
+    private bool _loaded;
+
+    public SideTreeNode(SideNodeKind kind, string header, string? key = null, int? count = null,
+        Func<Task<IReadOnlyList<SideTreeNode>>>? loadChildren = null, string? toolTip = null)
+    {
+        Kind = kind;
+        Header = header;
+        Key = key;
+        Count = count;
+        ToolTip = toolTip ?? (kind is SideNodeKind.Folder or SideNodeKind.Drive ? key : null);
+        _loadChildren = loadChildren;
+        if (loadChildren is not null)
+            Children.Add(Placeholder("…"));
+    }
+
+    public SideNodeKind Kind { get; }
+
+    public string Header { get; }
+
+    /// <summary>フォルダー・ドライブはパス、タグはタグの名前、まとまりはその名前（覚えておくため）。</summary>
+    public string? Key { get; }
+
+    public int? Count { get; }
+
+    public string CountText => Count is { } count ? count.ToString("N0", System.Globalization.CultureInfo.InvariantCulture) : "";
+
+    public string? ToolTip { get; }
+
+    public ObservableCollection<SideTreeNode> Children { get; } = [];
+
+    public bool IsPlaceholder => Kind == SideNodeKind.Placeholder;
+
+    [ObservableProperty]
+    public partial bool IsExpanded { get; set; }
+
+    [ObservableProperty]
+    public partial bool IsSelected { get; set; }
+
+    partial void OnIsExpandedChanged(bool value)
+    {
+        if (value && !_loaded && _loadChildren is not null)
+            _ = LoadChildrenAsync();
+    }
+
+    /// <summary>子を読む（開いたとき。読み終えるまで「読み込んでいます…」）。</summary>
+    public async Task LoadChildrenAsync()
+    {
+        if (_loaded || _loadChildren is null)
+            return;
+        _loaded = true;
+        Children.Clear();
+        Children.Add(Placeholder("読み込んでいます…"));
+        IReadOnlyList<SideTreeNode> children;
+        try
+        {
+            children = await _loadChildren();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            children = [];
+        }
+        Children.Clear();
+        foreach (var child in children)
+            Children.Add(child);
+    }
+
+    public static SideTreeNode Placeholder(string text) => new(SideNodeKind.Placeholder, text);
+}
+
+// ---- フォルダー画面・タグ別の左のツリー ----
+public sealed partial class ShellViewModel
+{
+    // ---- フォルダー画面: 登録したフォルダーと PC のドライブ。押すとそのフォルダーを開く ----
+
+    private ObservableCollection<SideTreeNode>? _diskTree;
+
+    /// <summary>フォルダー画面の左のツリー（初めて出すときに作る）。</summary>
+    public ObservableCollection<SideTreeNode> DiskTree => _diskTree ??= BuildDiskTree();
+
+    /// <summary>フォルダー画面の左のツリーを出すか。</summary>
+    public bool ShowDiskTree => IsFolderMode && !IsTagView;
+
+    private ObservableCollection<SideTreeNode> BuildDiskTree()
+    {
+        var tree = new ObservableCollection<SideTreeNode>();
+        var roots = _roots.Where(r => r.CurrentPath is { } path && Directory.Exists(path))
+            .Select(r => FolderNode(r.CurrentPath!, DiskName(r.CurrentPath!)))
+            .ToList();
+        if (roots.Count > 0)
+            tree.Add(GroupNode("登録したフォルダー", roots, "ライブラリに登録したフォルダー"));
+        var drives = ReadDrives().Select(d => new SideTreeNode(SideNodeKind.Drive, d.Name, d.Path, loadChildren: () => SubfolderNodesAsync(d.Path), toolTip: d.Detail)).ToList();
+        tree.Add(GroupNode("PC", drives, "この PC のドライブ"));
+        return tree;
+    }
+
+    /// <summary>登録したフォルダーが変わったら、次に出すときに作り直す。</summary>
+    private void ResetDiskTree()
+    {
+        _diskTree = null;
+        OnPropertyChanged(nameof(DiskTree));
+    }
+
+    private static SideTreeNode GroupNode(string header, IReadOnlyList<SideTreeNode> children, string? toolTip = null)
+    {
+        var node = new SideTreeNode(SideNodeKind.Group, header, header, toolTip: toolTip) { IsExpanded = true };
+        foreach (var child in children)
+            node.Children.Add(child);
+        return node;
+    }
+
+    private static SideTreeNode FolderNode(string path, string name) =>
+        new(SideNodeKind.Folder, name, path, loadChildren: () => SubfolderNodesAsync(path));
+
+    /// <summary>フォルダーの直下のフォルダー（隠し・システムのものは除く。名前の順）。読めなければ空。</summary>
+    private static async Task<IReadOnlyList<SideTreeNode>> SubfolderNodesAsync(string path)
+    {
+        var folders = await Task.Run(() =>
+        {
+            try
+            {
+                var options = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.Hidden | FileAttributes.System };
+                return new DirectoryInfo(path).EnumerateDirectories("*", options)
+                    .Select(d => (d.FullName, d.Name))
+                    .OrderBy(d => d.Name, StringComparer.CurrentCultureIgnoreCase)
+                    .ToList();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or ArgumentException)
+            {
+                return [];
+            }
+        });
+        return folders.Select(f => FolderNode(f.FullName, f.Name)).ToList();
+    }
+
+    /// <summary>左のツリーの行を選んだ: フォルダー・ドライブならそこを開く。タグならその作品、タグのまとまりならそのタグを右に並べる。</summary>
+    public void OpenSideNode(SideTreeNode? node)
+    {
+        switch (node)
+        {
+            case { Kind: SideNodeKind.Folder or SideNodeKind.Drive, Key: { } path } when IsFolderMode:
+                NavigateTo(FolderLocation.OnDisk(path));
+                break;
+            case { Kind: SideNodeKind.Group, Key: "PC" } when IsFolderMode:
+                NavigateTo(FolderLocation.Top); // ドライブの一覧
+                break;
+            case { Kind: SideNodeKind.Tag, Key: { } name }:
+                OpenTagView(name);
+                break;
+            case { Kind: SideNodeKind.Group, Key: { } group } when IsTagsPage && TagGroups.Contains(group):
+                TagGroup = group;
+                break;
+        }
+    }
+
+    // ---- タグ別: タグを付け方（AI・自分・フォルダー）ごとのフォルダーに分けて出す ----
+
+    public const string AllTagsGroup = "すべて";
+    public const string AiTagsGroup = "AI タグ";
+    public const string ManualTagsGroup = "自分で付けたタグ";
+    public const string FolderTagsGroup = "フォルダータグ";
+
+    private static readonly string[] TagGroups = [AllTagsGroup, AiTagsGroup, ManualTagsGroup, FolderTagsGroup];
+
+    private string _tagGroup = AllTagsGroup;
+
+    /// <summary>タグ別で右に並べるタグのまとまり。</summary>
+    public string TagGroup
+    {
+        get => _tagGroup;
+        set
+        {
+            if (SetProperty(ref _tagGroup, value))
+                OnTagGroupChanged(value);
+        }
+    }
+
+    private void OnTagGroupChanged(string value)
+    {
+        _tagShownLimit = ShownPageSize;
+        foreach (var node in TagTree)
+            node.IsSelected = node.Key == value;
+        OnPropertyChanged(nameof(VisibleTagItems));
+        OnPropertyChanged(nameof(TagCountText));
+        OnPropertyChanged(nameof(HasMoreTags));
+    }
+
+    /// <summary>タグ別の左のツリー（まとまりごとのフォルダー。開くとタグが並ぶ）。</summary>
+    public ObservableCollection<SideTreeNode> TagTree { get; } = [];
+
+    /// <summary>タグがそのまとまりに入るか（付け方を読む前は「すべて」にだけ入れる）。</summary>
+    private bool InTagGroup(TagItem tag, string group)
+    {
+        if (group == AllTagsGroup)
+            return true;
+        if (_tagOrigins is not { } origins)
+            return false;
+        var key = TagNames.Key(tag.Name);
+        return group switch
+        {
+            AiTagsGroup => origins.IsAi(key),
+            FolderTagsGroup => origins.IsAuto(key),
+            ManualTagsGroup => origins.IsManual(key, tag.Info.Count, tag.HasAliases),
+            _ => false,
+        };
+    }
+
+    /// <summary>タグ・付け方を読み直したら、ツリーを作り直す（開いていたまとまりは開いたまま）。</summary>
+    private void RebuildTagTree()
+    {
+        var expanded = TagTree.Where(n => n.IsExpanded).Select(n => n.Key).ToHashSet();
+        TagTree.Clear();
+        foreach (var group in TagGroups)
+        {
+            var tags = TagItems.Where(t => InTagGroup(t, group)).ToList();
+            var tip = group switch
+            {
+                AllTagsGroup => "すべてのタグ",
+                AiTagsGroup => "AI が画像から付けたタグ",
+                ManualTagsGroup => "自分で付けたタグ（作品の右クリック →「タグを編集…」）",
+                _ => "走査のときに、フォルダー名・ファイル名から自動で付けたタグ",
+            };
+            var loading = _tagOrigins is null && group != AllTagsGroup;
+            var node = new SideTreeNode(SideNodeKind.Group, group, group, loading ? null : tags.Count,
+                group == AllTagsGroup || loading ? null : () => Task.FromResult<IReadOnlyList<SideTreeNode>>(
+                    tags.Select(t => new SideTreeNode(SideNodeKind.Tag, t.Name, t.Name, t.Info.Count, toolTip: "押すと、このタグの作品を見る")).ToList()),
+                toolTip: loading ? tip + "（数えています…）" : tip)
+            {
+                IsSelected = group == TagGroup,
+            };
+            if (expanded.Contains(group))
+                node.IsExpanded = true;
+            TagTree.Add(node);
+        }
+    }
+}

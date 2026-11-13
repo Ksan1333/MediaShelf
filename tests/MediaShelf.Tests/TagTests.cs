@@ -503,11 +503,11 @@ public sealed class TagTests : IDisposable
     }
 
     /// <summary>
-    /// タグ別に出すのは AI のタグと自分で付けたタグだけ（2026-11-12 ユーザー希望）。走査のときに名前・フォルダーから自動で付けただけのタグは出さない。
-    /// 自動で付けたタグでも、ほかの作品に自分で付けていれば出す。
+    /// タグ別は、左のツリーで付け方ごとのまとまり（すべて・AI タグ・自分で付けたタグ・フォルダータグ）に分けて出す（2026-11-13 ユーザー希望）。
+    /// 自動で付けたタグでも、ほかの作品に自分で付けていれば「自分で付けたタグ」にも入る。
     /// </summary>
     [Fact]
-    public async Task TagsPage_ShowsOnlyAiAndOwnTags()
+    public async Task TagsPage_GroupsTagsByOrigin()
     {
         _library.SetWorkTags(Work("夜明けの記録"), ["手で付けた", "両方"]);
         _store.ApplyAutoTags(new Dictionary<string, IReadOnlyList<string>>
@@ -522,13 +522,42 @@ public sealed class TagTests : IDisposable
         await shell.WaitTagOriginsAsync();
         shell.SelectedNav = shell.NavItems.Single(n => n.Label == "タグ別");
 
-        Assert.Contains(shell.TagItems, t => t.Name == "自動だけ"); // タグ自体は残る（作品のタグ・絞り込みには使える）
-        var shown = shell.VisibleTagItems.Select(t => t.Name).ToHashSet();
-        Assert.Contains("手で付けた", shown);
-        Assert.Contains("両方", shown);
-        Assert.Contains("AIが付けた", shown);
-        Assert.DoesNotContain("自動だけ", shown);
-        Assert.Equal($"{shown.Count:N0} 個", shell.TagCountText);
+        HashSet<string> Shown(string group)
+        {
+            shell.OpenSideNode(shell.TagTree.Single(n => n.Key == group));
+            return shell.VisibleTagItems.Select(t => t.Name).ToHashSet();
+        }
+
+        Assert.Equal(["すべて", "AI タグ", "自分で付けたタグ", "フォルダータグ"], shell.TagTree.Select(n => n.Header));
+        Assert.Equal(["AIが付けた", "両方", "手で付けた", "自動だけ"], Shown(ShellViewModel.AllTagsGroup).Order(StringComparer.Ordinal));
+        Assert.Equal(["AIが付けた"], Shown(ShellViewModel.AiTagsGroup));
+        Assert.Equal(["両方", "手で付けた"], Shown(ShellViewModel.ManualTagsGroup).Order(StringComparer.Ordinal));
+        Assert.Equal(["両方", "自動だけ"], Shown(ShellViewModel.FolderTagsGroup).Order(StringComparer.Ordinal));
+        Assert.Equal("2 個", shell.TagCountText);
+        Assert.Equal(2, shell.TagTree.Single(n => n.Key == ShellViewModel.FolderTagsGroup).Count);
+
+        // まとまりを開くとタグが並び、タグを選ぶとそのタグの作品を見る
+        var folderTags = shell.TagTree.Single(n => n.Key == ShellViewModel.FolderTagsGroup);
+        await folderTags.LoadChildrenAsync();
+        shell.OpenSideNode(folderTags.Children.Single(n => n.Header == "自動だけ"));
+        Assert.True(shell.IsTagView);
+        Assert.Equal("架空の旅行記", Assert.Single(shell.Works).Title);
+    }
+
+    /// <summary>タグの絞り込みは、ほかの画面に移ると外す（2026-11-13 ユーザー希望「タグが他の画面に行っても保持されるがこれはOFFで」）。</summary>
+    [Fact]
+    public void TagFilter_IsClearedWhenMovingToAnotherPage()
+    {
+        _library.SetWorkTags(Work("夜明けの記録"), ["SF"]);
+        var shell = Shell();
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "新着の整理");
+        shell.IncludeTag("SF");
+        Assert.True(shell.HasTagFilter);
+
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "作者別");
+
+        Assert.False(shell.HasTagFilter);
+        Assert.Empty(shell.ActiveTagFilters);
     }
 
     /// <summary>
