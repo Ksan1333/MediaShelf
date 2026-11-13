@@ -23,6 +23,11 @@ public sealed record PageView(int Index, string Name, ImageSource? Image, string
 
     public HorizontalAlignment Align { get; init; } = HorizontalAlignment.Center;
 
+    /// <summary>動画のページ（ファンサイトの投稿。2026-11-13）: 再生するファイルの場所。画像のページは null。</summary>
+    public string? VideoPath { get; init; }
+
+    public bool IsVideo => VideoPath is not null;
+
     /// <summary>元の画像の大きさ（v0.67.0。情報の欄に出す。縮めてデコードしても元の大きさ。PDF のように描いたページは null）。</summary>
     public (int Width, int Height)? PixelSize { get; init; }
 
@@ -70,8 +75,10 @@ public sealed partial class ViewerViewModel : ObservableObject, IDisposable
         _bookTitle = title;
         _source = source;
         IsBook = isBook;
-        // 画像は 1 枚ずつ。読み方の設定は本のときだけ使う
-        IsSpread = isBook && options.Spread;
+        HasVideoPages = source is IVideoPageSource videos && Enumerable.Range(0, source.Pages.Count).Any(videos.IsVideo);
+        _spreadSetting = options.Spread;
+        // 画像は 1 枚ずつ。読み方の設定は本のときだけ使う。動画のページのある投稿も 1 枚ずつ（動画を見開きに並べない）
+        IsSpread = isBook && options.Spread && !HasVideoPages;
         IsRightToLeft = isBook && options.RightToLeft;
         CoverAlone = options.CoverAlone;
         SlideshowSeconds = SlideshowChoices.Contains(options.SlideshowSeconds) ? options.SlideshowSeconds : 5;
@@ -83,6 +90,18 @@ public sealed partial class ViewerViewModel : ObservableObject, IDisposable
     }
 
     public bool IsBook { get; }
+
+    /// <summary>動画のページがある（ファンサイトの投稿。2026-11-13）。見開き・綴じ方向の設定は出さない。</summary>
+    public bool HasVideoPages { get; }
+
+    /// <summary>見開き・綴じ方向・表紙単独のボタンを出すか。</summary>
+    public bool ShowsBookLayout => IsBook && !HasVideoPages;
+
+    /// <summary>動画のページを開く前の見開きの設定（動画のある投稿で 1 枚ずつにしても、設定は変えない）。</summary>
+    private readonly bool _spreadSetting;
+
+    /// <summary>ZIP の中の動画を書き出す場所（ライブラリのファイルは変えない）。</summary>
+    public static string VideoCacheFolder { get; set; } = Path.Combine(Path.GetTempPath(), "MediaShelf", "post-videos");
 
     public int PageCount => _source.Pages.Count;
 
@@ -109,7 +128,7 @@ public sealed partial class ViewerViewModel : ObservableObject, IDisposable
 
 
 
-    public ReaderOptions Options => new(IsSpread, IsRightToLeft, CoverAlone, SlideshowSeconds);
+    public ReaderOptions Options => new(HasVideoPages ? _spreadSetting : IsSpread, IsRightToLeft, CoverAlone, SlideshowSeconds);
 
     [ObservableProperty]
     public partial string Title { get; private set; }
@@ -278,6 +297,7 @@ public sealed partial class ViewerViewModel : ObservableObject, IDisposable
         try
         {
             view = _disposed ? new PageView(page, name, null, null)
+                : _source is IVideoPageSource videos && videos.IsVideo(page) ? new PageView(page, name, null, null) { VideoPath = videos.VideoFile(page, VideoCacheFolder) }
                 : _source is IRenderedPageSource rendered ? new PageView(page, name, ToImage(rendered.RenderPage(page, RenderLongSide)), null)
                 : DecodePage(page, name, _source.ReadPage(page));
         }

@@ -143,7 +143,7 @@ public sealed partial class ShellViewModel
             {
                 ++_viewerOpen;
                 _viewerLoadingId = null;
-                _ = OpenPlayerAsync(value);
+                _ = OpenVideoAsync(value);
             }
             return;
         }
@@ -171,6 +171,8 @@ public sealed partial class ShellViewModel
         MediaKind.Manga => work.Unit is WorkUnit.Folder or WorkUnit.Group || FileClassifier.Classify(work.SourcePath) is FileCategory.Archive or FileCategory.Pdf,
         // フォルダーの形式で束ねた投稿（v0.44.0）は中の画像をページとして開く
         MediaKind.Image => IsImageFile(work) || IsImageSet(work),
+        // ファンサイトの投稿の ZIP・PSD など（2026-11-13）: ZIP の中の画像・動画をページとして開く（PostPageSource）
+        MediaKind.Mixed => Services.LibraryService.IsPost(work),
         _ => false,
     };
 
@@ -235,7 +237,7 @@ public sealed partial class ShellViewModel
             return;
         }
         // マンガと、フォルダーの形式で束ねた画像の投稿（v0.44.0）はページの並びとして開く
-        if (row.Work.Kind == MediaKind.Manga || IsImageSet(row.Work))
+        if (row.Work.Kind == MediaKind.Manga || IsImageSet(row.Work) || Services.LibraryService.IsPost(row.Work))
             await OpenBookAsync(row);
         else
             OpenImages(row);
@@ -260,6 +262,12 @@ public sealed partial class ShellViewModel
             return;
         }
         _viewerLoadingId = null;
+        if (source is null && work.Kind == MediaKind.Mixed)
+        {
+            OpenExternal(row); // 投稿の中に画像・動画のない ZIP・PSD など（前と同じく既定のアプリで開く）
+            UpdateViewerItems();
+            return;
+        }
         if (source is null)
         {
             StatusText = $"「{row.Title}」をアプリ内で開けません: {error}";

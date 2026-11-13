@@ -92,6 +92,10 @@ public static partial class WorkDetector
                 && FileClassifier.Classify(main.RelativePath) == FileCategory.Flash => Use(image, ThumbnailMode.Image),
             MediaKind.Game when First(AssetRole.Executable) is { } main && FileClassifier.Classify(main.RelativePath) == FileCategory.Flash => work,
             MediaKind.Game => Use(First(AssetRole.Executable), ThumbnailMode.Icon),
+            // ファンサイトの ZIP だけの投稿（2026-11-13。ビューアで中を読む）は ZIP の中の最初の画像
+            MediaKind.Mixed when work.Reason is PostGroupReason or PostFolderReason
+                && work.Assets.FirstOrDefault(a => FileClassifier.Classify(a.RelativePath) == FileCategory.Archive) is { } archive
+                => Use(archive, ThumbnailMode.ZipFirstImage),
             _ => work,
         };
     }

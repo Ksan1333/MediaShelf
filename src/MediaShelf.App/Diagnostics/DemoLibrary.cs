@@ -200,6 +200,10 @@ public static class DemoLibrary
             Image(root, FanFolder + $@"\架空作者F\架空の差分_{i}.png", 600, 600, 70 + i);
         for (var i = 1; i <= 2; i++)
             Image(root, FanFolder + $@"\架空作者F\架空のラフ_{i}.png", 600, 600, 80 + i);
+        // 画像・ZIP・動画の混ざった投稿（2026-11-13。ビューアで ZIP の中と動画も同じ並びに）
+        Image(root, FanFolder + @"\架空作者C\20241005-架空の混ざった投稿_1.png", 600, 800, 85);
+        Zip(root, FanFolder + @"\架空作者C\20241005-架空の混ざった投稿_2.zip", seed: 86, "差分01.png", "差分02.png");
+        File(root, FanFolder + @"\架空作者C\20241005-架空の混ざった投稿_3.mp4", 20_000);
     }
 
     /// <summary>作者の見本（v1.15.0）: マンガ・アニメ・ファンサイトの 3 つのフォルダーに同じ架空の作者のフォルダーと、マンガだけの作者。</summary>

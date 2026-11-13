@@ -78,24 +78,27 @@ public sealed class ZipPageSource : IPageSource
 
     public byte[] ReadPage(int index)
     {
-        var entry = _entries[index];
-        if (entry.Length > _limits.MaxPageBytes)
+        lock (_gate)
+            return ReadEntry(_entries[index], _limits);
+    }
+
+    /// <summary>ZIP の中の 1 ページを読む（呼ぶ側が ZIP ごとに 1 つずつ読むよう鍵をかける）。</summary>
+    internal static byte[] ReadEntry(ZipArchiveEntry entry, ReadingLimits limits)
+    {
+        if (entry.Length > limits.MaxPageBytes)
             throw new ReadingException($"ページ「{entry.Name}」が大きすぎるため表示しません（{entry.Length / 1024 / 1024:N0} MB）");
         if (entry.Length > ReadingLimits.RatioCheckFrom && entry.CompressedLength > 0
-            && entry.Length / entry.CompressedLength > _limits.MaxCompressionRatio)
+            && entry.Length / entry.CompressedLength > limits.MaxCompressionRatio)
             throw new ReadingException($"ページ「{entry.Name}」は圧縮率が異常に高いため表示しません");
-        lock (_gate)
+        try
         {
-            try
-            {
-                using var input = entry.Open();
-                // 宣言された大きさを信用せず、読みながら上限を確かめる
-                return PageFiles.ReadAll(input, Math.Min(entry.Length, _limits.MaxPageBytes), entry.Name);
-            }
-            catch (Exception ex) when (ex is InvalidDataException or NotSupportedException or IOException)
-            {
-                throw new ReadingException($"ページ「{entry.Name}」が壊れているため読めません", ex);
-            }
+            using var input = entry.Open();
+            // 宣言された大きさを信用せず、読みながら上限を確かめる
+            return PageFiles.ReadAll(input, Math.Min(entry.Length, limits.MaxPageBytes), entry.Name);
+        }
+        catch (Exception ex) when (ex is InvalidDataException or NotSupportedException or IOException)
+        {
+            throw new ReadingException($"ページ「{entry.Name}」が壊れているため読めません", ex);
         }
     }
 

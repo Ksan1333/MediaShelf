@@ -75,6 +75,22 @@ public sealed partial class ShellViewModel
     /// <summary>アプリ内のプレイヤーで再生する動画か。</summary>
     private bool IsInAppVideo(WorkRow row) => row.Work.Kind == MediaKind.Video && CanPlay(row.Work) && RootPathOf(row) is not null;
 
+    /// <summary>
+    /// 動画の作品を開く。ファンサイトの投稿で画像・ZIP もあるもの（動画の多い投稿）は、ビューアで画像と動画を同じ並びで見る
+    /// （2026-11-13 ユーザー希望「画像と動画を同じ欄で並べてほしい」）。ほかはプレイヤーで再生する。
+    /// </summary>
+    private async Task OpenVideoAsync(WorkRow row)
+    {
+        if (await IsVideoPostWithPicturesAsync(row))
+            await OpenViewerAsync(row);
+        else
+            await OpenPlayerAsync(row);
+    }
+
+    /// <summary>動画の多いファンサイトの投稿で、画像・ZIP もあるもの（ビューアで開く）。</summary>
+    private async Task<bool> IsVideoPostWithPicturesAsync(WorkRow row) =>
+        row.Work.Kind == MediaKind.Video && LibraryService.IsPost(row.Work) && await Task.Run(() => _library.PostHasPictures(row.Work));
+
     /// <summary>開く操作の番号（あとから始めた読み込みが先に済んだら、古い結果は捨てる）。</summary>
     private int _playerOpen;
 

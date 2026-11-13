@@ -158,6 +158,61 @@ public sealed class FanSiteTests : IDisposable
         Assert.Null(_library.GetFolderPolicies().Own(RootId, "fan")?.FormatId);
     });
 
+    /// <summary>
+    /// 2026-11-13 ユーザー希望「混在のファイルもファンサイトとして見れるようにしてほしい」「画像と動画を同じ欄で並べてほしい」
+    /// 「pngとzipが保存されるファンサイトがある」（決定「展開せずアプリで中を読む」「投稿のビューアのページ」）。
+    /// </summary>
+    [Fact]
+    public void MixedPosts_OpenInTheViewer_WithZipContentsAndVideos() => UiThread.Run(async () =>
+    {
+        void Zip(string relative, params string[] entries)
+        {
+            var path = Path.Combine(_rootPath, relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            using var archive = System.IO.Compression.ZipFile.Open(path, System.IO.Compression.ZipArchiveMode.Create);
+            foreach (var entry in entries)
+            {
+                using var output = archive.CreateEntry(entry).Open();
+                output.Write([1, 2, 3]);
+            }
+        }
+        Write(@"fan\架空の作家\20250101-架空の差分_1.png");
+        Zip(@"fan\架空の作家\20250101-架空の差分_2.zip", "01.png", "02.png");
+        Zip(@"fan\架空の作家\20250102-架空の圧縮_1.zip", "01.png", "02.png", "03.mp4");
+        Write(@"fan\架空の作家\20250103-架空の動き_1.png");
+        Write(@"fan\架空の作家\20250103-架空の動き_2.mp4");
+        Write(@"fan\架空の作家\20250103-架空の動き_3.mp4");
+        _library.AddRoot(_rootPath);
+        _library.ScanRoot(_library.GetRoots().Single());
+        var shell = Shell();
+        var fan = Fan;
+        await shell.SaveMediaAsync(fan.Id, new MediaEditRequest(fan.Name, fan.Icon, fan.OpenAs, fan.Extensions, [new MediaFolder(RootId, "fan")], null));
+        WorkRow Post(string title) => shell.Works.Single(r => r.Title.Contains(title, StringComparison.Ordinal));
+
+        // 画像と ZIP の投稿: ZIP の中の画像も同じ並びのページ（ZIP は展開しない）
+        await shell.OpenCommand.ExecuteAsync(Post("架空の差分"));
+        Assert.Equal(3, shell.Viewer!.PageCount);
+        Assert.Equal(["20250101-架空の差分_1.png", "20250101-架空の差分_2.zip"],
+            Directory.GetFiles(Path.Combine(_rootPath, @"fan\架空の作家"), "20250101*").Select(Path.GetFileName).Order(StringComparer.Ordinal));
+
+        // ZIP だけの投稿（前はアプリ内で開けなかった）: 中の画像と動画
+        var zipOnly = Post("架空の圧縮");
+        Assert.True(ShellViewModel.CanOpenInApp(zipOnly.Work));
+        // カードの絵は ZIP の中の最初の画像
+        Assert.Equal((ThumbnailMode.ZipFirstImage, @"fan\架空の作家\20250102-架空の圧縮_1.zip"), (zipOnly.Work.ThumbnailMode, zipOnly.Work.ThumbnailPath));
+        await shell.OpenCommand.ExecuteAsync(zipOnly);
+        Assert.Equal(3, shell.Viewer!.PageCount);
+        Assert.True(shell.Viewer.HasVideoPages);
+
+        // 動画の多い投稿でも、画像があればビューアで画像と動画を同じ並びに
+        var moving = Post("架空の動き");
+        Assert.Equal(MediaKind.Video, moving.Work.Kind);
+        await shell.OpenCommand.ExecuteAsync(moving);
+        Assert.Equal(3, shell.Viewer!.PageCount);
+        Assert.True(shell.Viewer.HasVideoPages);
+        shell.CloseViewerCommand.Execute(null);
+    });
+
     [Fact]
     public void OtherMedia_KeepCardsAndDetails() => UiThread.Run(() =>
     {

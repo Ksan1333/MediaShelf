@@ -58,7 +58,8 @@
             <DockPanel LastChildFill="True">
                 <!-- 操作（右に出す） -->
                 <WrapPanel Orientation="Horizontal" DockPanel.Dock="Right">
-                    <StackPanel Orientation="Horizontal" Visibility="{Binding IsBook, Converter={StaticResource BoolToVisibility}}">
+                    <!-- 動画のページのある投稿（2026-11-13）は 1 枚ずつなので、見開き・綴じ方向は出さない -->
+                    <StackPanel Orientation="Horizontal" Visibility="{Binding ShowsBookLayout, Converter={StaticResource BoolToVisibility}}">
                         <Button Style="{StaticResource FilterButton}" Tag="{Binding IsSpread}" Command="{Binding ToggleSpreadCommand}"
                                 Content="見開き" ToolTip="見開き / 単ページ" />
                         <Button Style="{StaticResource FilterButton}" Margin="6,0,0,0" Tag="{Binding CoverAlone}" Command="{Binding ToggleCoverAloneCommand}"
@@ -149,6 +150,9 @@
                                 <Grid Margin="{Binding Gap}">
                                     <Image Source="{Binding Image}" Visibility="{Binding StillVisibility}" Stretch="Uniform" HorizontalAlignment="{Binding Align}" VerticalAlignment="Center"
                                            RenderOptions.BitmapScalingMode="HighQuality" />
+                                    <!-- 動画のページ（ファンサイトの投稿。2026-11-13 ユーザー希望「画像と動画を同じ欄で並べてほしい」）: その場で再生する -->
+                                    <views:InlineVideo VideoPath="{Binding VideoPath}"
+                                                       Visibility="{Binding IsVideo, Converter={StaticResource BoolToVisibility}}" />
                                     <!-- 動く GIF・WebP（v0.34.0。Source はバインドせず ImageAnimator が描き替える） -->
                                     <Image views:ImageAnimator.Animation="{Binding Animation}" Stretch="Uniform" HorizontalAlignment="{Binding Align}" VerticalAlignment="Center"
                                            RenderOptions.BitmapScalingMode="HighQuality" />

@@ -1539,7 +1539,7 @@ public sealed partial class ShellViewModel : ObservableObject
             return;
         // ゲームは確認の画面・展開（右下のパネル）があるので出さない
         using var loading = row.Work.Kind == MediaKind.Game ? null : BeginLoading($"「{row.Title}」を開いています…");
-        if (CanOpenInApp(row.Work))
+        if (CanOpenInApp(row.Work) || await IsVideoPostWithPicturesAsync(row))
             await OpenViewerAsync(row);
         else if (CanPlay(row.Work) && HasContents(row.Work))
             await ShowContentsAsync(row);

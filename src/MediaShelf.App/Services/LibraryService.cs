@@ -477,6 +477,10 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
                     _ => (null, "この形式はまだアプリ内で開けません"),
                 };
             }
+            // ファンサイトの投稿は、画像・ZIP の中・動画を並びのまま 1 つのページの並びにする（2026-11-13。PostPageSource）
+            if (IsPost(work) && PostPageFiles(work) is { Count: > 0 } postFiles
+                && postFiles.Any(p => FileClassifier.Classify(p) is FileCategory.Archive or FileCategory.Video))
+                return (PostPageSource.Open(postFiles.Select(p => Path.Combine(rootPath, p)).ToList()), null);
             var images = AssetPaths(work)
                 .Where(p => FileClassifier.Classify(p) == FileCategory.Image)
                 .Order(NaturalStringComparer.Instance)
@@ -1748,6 +1752,21 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
     }
 
     private IEnumerable<string> AssetPaths(WorkSummary work) => store.GetWorkAssets(work.Id).Select(a => a.RelativePath);
+
+    /// <summary>ファンサイトの形式で束ねた投稿（名前の番号で束ねたファイル・投稿のフォルダー）か。</summary>
+    public static bool IsPost(WorkSummary work) =>
+        work.Unit != WorkUnit.File && work.Reason is WorkDetector.PostGroupReason or WorkDetector.PostFolderReason;
+
+    /// <summary>投稿のビューアのページにするファイル（画像・動画・ZIP。名前の自然順）。</summary>
+    private List<string> PostPageFiles(WorkSummary work) =>
+        AssetPaths(work)
+            .Where(p => FileClassifier.Classify(p) is FileCategory.Image or FileCategory.Video or FileCategory.Archive)
+            .Order(NaturalStringComparer.Instance)
+            .ToList();
+
+    /// <summary>投稿に、ビューアで見るもの（画像・ZIP）があるか（動画の多い投稿も、画像があればビューアで開く）。</summary>
+    public bool PostHasPictures(WorkSummary work) =>
+        IsPost(work) && AssetPaths(work).Any(p => FileClassifier.Classify(p) is FileCategory.Image or FileCategory.Archive);
 
     /// <summary>
     /// 作品のファイルの名前（v1.15.0。ファンサイトの投稿の行）。ファイルの作品はその名前、束はファイル名、フォルダーはフォルダーの中のパス。

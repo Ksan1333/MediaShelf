@@ -47,6 +47,63 @@ public sealed class ReaderTests : IDisposable
         return path;
     }
 
+    // ---- ファンサイトの投稿のページ（2026-11-13 ユーザー決定「展開せずアプリで中を読む」「投稿のビューアのページ」） ----
+
+    [Fact]
+    public void Post_PagesAreImagesZipContentsAndVideosInOrder_WithoutExtractingTheZip()
+    {
+        var png = Png();
+        var first = _temp.Combine("2025-01-01_架空の投稿_1.png");
+        File.WriteAllBytes(first, png);
+        var zip = Zip("2025-01-01_架空の投稿_2.zip", ("差分/10.png", png), ("差分/2.png", png), ("差分/3.mp4", [1, 2, 3]), ("説明.txt", [1]));
+        var broken = _temp.Combine("2025-01-01_架空の投稿_3.zip");
+        File.WriteAllBytes(broken, [1, 2, 3]); // 壊れた ZIP は飛ばす
+        var video = _temp.Combine("2025-01-01_架空の投稿_4.mp4");
+        File.WriteAllBytes(video, [9]);
+        var zipBytes = File.ReadAllBytes(zip);
+        var cache = _temp.Combine("cache");
+
+        using (var post = PostPageSource.Open([first, zip, broken, video]))
+        {
+            Assert.Equal(["2025-01-01_架空の投稿_1.png", "2025-01-01_架空の投稿_2.zip › 差分/2.png", "2025-01-01_架空の投稿_2.zip › 差分/3.mp4",
+                "2025-01-01_架空の投稿_2.zip › 差分/10.png", "2025-01-01_架空の投稿_4.mp4"], post.Pages);
+            Assert.Equal([false, false, true, false, true], Enumerable.Range(0, 5).Select(post.IsVideo));
+            Assert.Equal(png, post.ReadPage(1)); // ZIP の中の画像
+            Assert.Equal(video, post.VideoFile(4, cache)); // ふつうの動画はそのまま
+            var inner = post.VideoFile(2, cache); // ZIP の中の動画は作業用の場所に書き出して再生する
+            Assert.StartsWith(cache, inner);
+            Assert.Equal([1, 2, 3], File.ReadAllBytes(inner));
+            Assert.Equal(inner, post.VideoFile(2, cache));
+            Assert.Throws<ReadingException>(() => post.ReadPage(4));
+        }
+        Assert.Equal(zipBytes, File.ReadAllBytes(zip)); // ZIP は変えない・展開しない
+        Assert.Equal(["2025-01-01_架空の投稿_1.png", "2025-01-01_架空の投稿_2.zip", "2025-01-01_架空の投稿_3.zip", "2025-01-01_架空の投稿_4.mp4"],
+            Directory.GetFiles(_temp.Path).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+        Assert.Throws<ReadingException>(() => PostPageSource.Open([broken]));
+    }
+
+    [Fact]
+    public async Task Viewer_ShowsVideoPagesWithoutDecoding_AndOneByOne()
+    {
+        var png = Png();
+        var image = _temp.Combine("a_1.png");
+        File.WriteAllBytes(image, png);
+        var video = _temp.Combine("a_2.mp4");
+        File.WriteAllBytes(video, [9]);
+        using var viewer = new ViewerViewModel("投稿", PostPageSource.Open([image, video]), isBook: true, new ReaderOptions(Spread: true, RightToLeft: true, CoverAlone: false));
+        await viewer.LoadTask;
+
+        Assert.True(viewer.HasVideoPages);
+        Assert.False(viewer.ShowsBookLayout);
+        Assert.False(viewer.IsSpread); // 動画を見開きに並べない
+        Assert.True(viewer.Options.Spread); // 見開きの設定は変えない
+        Assert.NotNull(Assert.Single(viewer.DisplayedPages).Image);
+        viewer.Next();
+        await viewer.LoadTask;
+        var page = Assert.Single(viewer.DisplayedPages);
+        Assert.Equal((video, (string?)null, (System.Windows.Media.ImageSource?)null), (page.VideoPath, page.Error, page.Image));
+    }
+
     // ---- ZIP の読み方 ----
 
     [Fact]
