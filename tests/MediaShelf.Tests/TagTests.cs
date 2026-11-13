@@ -229,6 +229,58 @@ public sealed class TagTests : IDisposable
         Assert.Contains("架空のまんが 第1巻", Titles());
     }
 
+    /// <summary>
+    /// 2026-11-13 ユーザー希望「タグボタンは消して検索できるようにしよう。検索するときは予測変換でタグ一覧を出してみてほしい。２文字以上入力で出す」:
+    /// 検索欄に 2 文字以上でタグの候補（前方一致が先）。選ぶと「含む」の札にして検索欄を空にし、「除く」も選べる。札を押すと含む ⇔ 除く。
+    /// </summary>
+    [Fact]
+    public void Search_SuggestsTags_FromTwoCharacters()
+    {
+        _library.SetWorkTags(Work("夜明けの記録"), ["SF", "宇宙SF"]);
+        _library.SetWorkTags(Work("架空の旅行記"), ["SF", "旅行"]);
+        var shell = Shell();
+        Assert.True(shell.ShowGalleryFilterBar);
+
+        shell.SearchText = "s";
+        Assert.False(shell.HasTagSuggestions); // 1 文字では出さない
+
+        shell.SearchText = "ｓｆ";
+        Assert.Equal(["SF", "宇宙SF"], shell.TagSuggestions.Select(t => t.Name)); // 前方一致が先
+
+        shell.PickTagSuggestionCommand.Execute(shell.TagSuggestions[0]);
+        Assert.Equal("", shell.SearchText);
+        Assert.False(shell.HasTagSuggestions);
+        Assert.Equal(["＋ SF"], shell.ActiveTagFilters.Select(t => t.ChipText));
+        Assert.Equal(["夜明けの記録", "架空の旅行記"], shell.Works.Select(w => w.Title).Order(StringComparer.Ordinal));
+
+        shell.SearchText = "旅行";
+        Assert.Equal(["旅行"], shell.TagSuggestions.Select(t => t.Name));
+        shell.ExcludeTagSuggestionCommand.Execute(shell.TagSuggestions[0]);
+        Assert.Equal(["夜明けの記録"], shell.Works.Select(w => w.Title));
+
+        shell.SearchText = "sf";
+        Assert.Equal(["宇宙SF"], shell.TagSuggestions.Select(t => t.Name)); // 指定済みのタグは出さない
+        shell.SearchText = "";
+
+        shell.ToggleTagFilterStateCommand.Execute(shell.ActiveTagFilters[0]); // 札を押すと 含む → 除く
+        Assert.Equal(["－ SF", "－ 旅行"], shell.ActiveTagFilters.Select(t => t.ChipText));
+    }
+
+    /// <summary>2026-11-13 ユーザー希望「整理画面では検索お気に入りのみ年齢区分タグメディアいらないです」: 新着の整理では絞り込みバーを出さず、効かせない。</summary>
+    [Fact]
+    public void InboxScreen_HasNoFilterBar_AndIgnoresTheSearch()
+    {
+        var shell = Shell();
+        shell.SearchText = "存在しない作品名";
+        Assert.Empty(shell.Works);
+
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsInbox);
+        Assert.False(shell.ShowGalleryFilterBar);
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "要確認");
+        Assert.False(shell.ShowGalleryFilterBar);
+        Assert.NotEmpty(shell.Works);
+    }
+
     [Fact]
     public void TagFilter_IsKeptAcrossReload()
     {

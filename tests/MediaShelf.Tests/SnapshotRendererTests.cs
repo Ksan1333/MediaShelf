@@ -159,9 +159,10 @@ public sealed class SnapshotRendererTests : IDisposable
         int Diff(int top, int bottom) => Enumerable.Range(top, bottom - top).Sum(y => Enumerable.Range(264, 980).Count(x => a[y * 1280 + x] != b[y * 1280 + x]));
         // v0.81.0: 受信箱の帯は 2 段（操作と探す欄・入れる先。y=200〜280）になり、グループの帯はその下（y=295〜330）
         // v1.15.0: 新着の整理はメディアのカードに入ると、入れる先（下の段）がそのメディアだけになる。上の段（操作と探す欄）は同じ
-        Assert.Equal(0, Diff(195, 230));
-        Assert.True(Diff(236, 268) > 200, "入れる先がメディアで絞られていない");
-        Assert.True(Diff(295, 330) > 200, "グループの帯が新着の整理の帯の下に出ていない");
+        // 2026-11-13: 新着の整理には検索欄・絞り込みの段を出さなくなったので、帯は 47 上がった
+        Assert.Equal(0, Diff(148, 183));
+        Assert.True(Diff(189, 221) > 200, "入れる先がメディアで絞られていない");
+        Assert.True(Diff(248, 283) > 200, "グループの帯が新着の整理の帯の下に出ていない");
     }
 
     /// <summary>
@@ -207,9 +208,10 @@ public sealed class SnapshotRendererTests : IDisposable
         });
         var (a, b) = StaRunner.Run(() => (Pixels(plain), Pixels(search)));
         int Diff(int top, int bottom, int left, int right) => Enumerable.Range(top, bottom - top).Sum(y => Enumerable.Range(left, right - left).Count(x => a[y * 1280 + x] != b[y * 1280 + x]));
-        Assert.Equal(0, Diff(192, 226, 280, 900)); // 操作のボタン（帯が伸びて角丸は動くので左右を除く）
-        Assert.True(Diff(235, 262, 340, 1030) > 500, "見つかった先が描かれていない");
-        Assert.True(Diff(198, 230, 925, 1145) > 20, "探す欄に言葉が描かれていない");
+        // 2026-11-13: 新着の整理には検索欄・絞り込みの段を出さなくなったので、帯は 47 上がった
+        Assert.Equal(0, Diff(145, 179, 280, 900)); // 操作のボタン（帯が伸びて角丸は動くので左右を除く）
+        Assert.True(Diff(188, 215, 340, 1030) > 500, "見つかった先が描かれていない");
+        Assert.True(Diff(151, 183, 925, 1145) > 20, "探す欄に言葉が描かれていない");
     }
 
     private static uint[] Pixels(string path)

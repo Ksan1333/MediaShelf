@@ -244,6 +244,12 @@ public sealed partial class ShellViewModel : ObservableObject
     // 選んだ項目の画面に必ず切り替える（未実装の項目は「準備中」を出す）
     public bool IsGalleryPage => SelectedNav?.IsGallery == true;
 
+    /// <summary>
+    /// 一覧の上の検索欄と絞り込み（お気に入り・年齢区分・メディア）を出すか。新着の整理（要確認のタブも）には出さない
+    /// （2026-11-13 ユーザー希望「整理画面では検索お気に入りのみ年齢区分タグメディアいらないです」）。
+    /// </summary>
+    public bool ShowGalleryFilterBar => IsGalleryPage && !IsInboxPage && SelectedNav?.Host != "新着の整理";
+
     public bool IsSettingsPage => SelectedNav?.IsSettings == true;
 
     public bool IsPlaceholderPage => SelectedNav is { IsGallery: false, IsSettings: false, IsTags: false, IsAuthors: false, IsBackup: false, IsDuplicates: false, IsHome: false, IsCollect: false };
@@ -660,6 +666,12 @@ public sealed partial class ShellViewModel : ObservableObject
         OnPropertyChanged(nameof(ShowFolderTree));
         OnPropertyChanged(nameof(ShowDiskTree));
         OnPropertyChanged(nameof(ShowTagTreeInView));
+        OnPropertyChanged(nameof(ShowGalleryFilterBar));
+        OnPropertyChanged(nameof(ShowMediaTree));
+        OnPropertyChanged(nameof(ShowAuthorTreeInView));
+        SelectMediaInTree();
+        SelectAuthorInTree();
+        CloseTagSuggestions();
         if (IsTagView)
             SelectTagInTree(TagViewName); // 2026-11-13: タグの作品の画面でも左のツリーでそのタグを選ぶ
         OnPropertyChanged(nameof(ShowInboxPreview));
@@ -704,6 +716,10 @@ public sealed partial class ShellViewModel : ObservableObject
     {
         if (_switchingTab)
             return; // v0.71.0: タブの切り替え（このあとで一覧を作り直す）
+        if (ShowGalleryFilterBar)
+            RefreshTagSuggestions(value); // 2026-11-13: 2 文字以上でタグの候補
+        else
+            CloseTagSuggestions();
         ResetShown();
         ApplyFilter();
     }
@@ -1120,6 +1136,10 @@ public sealed partial class ShellViewModel : ObservableObject
         if (SelectedNav?.Filter is not { } filter)
             return;
         var text = SearchKeys.Normalize(SearchText.Trim());
+        // 2026-11-13: 新着の整理には検索欄・絞り込みを出さないので、ほかの画面で入れた検索・絞り込みも効かせない
+        var useFilters = ShowGalleryFilterBar || IsFolderMode;
+        if (!useFilters)
+            text = "";
         if (IsFolderMode)
         {
             // 2026-11-13: フォルダー画面は PC のフォルダーをそのまま見る（ライブラリの作品は使わない）
@@ -1132,7 +1152,7 @@ public sealed partial class ShellViewModel : ObservableObject
             .Where(OpenMediaFilter is { } inMedia && UsesMediaCards ? inMedia : _ => true) // v0.69.0: 「すべて」で入ったメディアのカード
             .Select(RowFor)
             .Where(row => text.Length == 0 || row.MatchesKey(text))
-            .Where(MakeRowFilter());
+            .Where(useFilters ? MakeRowFilter() : _ => true);
         _folders = [];
         _filtered = Sort(matched);
         ApplyGrouping();

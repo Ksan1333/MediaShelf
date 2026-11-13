@@ -110,13 +110,19 @@ public sealed partial class ShellViewModel
 
     private void OnFiltersChanged()
     {
+        NotifyFilterState();
+        ApplyFilter();
+    }
+
+    /// <summary>絞り込みの状態（ボタンの強調・札・「絞り込みを解除」）を出し直す。</summary>
+    private void NotifyFilterState()
+    {
         OnPropertyChanged(nameof(AgeFilterLabel));
         OnPropertyChanged(nameof(IsAgeFiltered));
         OnPropertyChanged(nameof(HasActiveFilter));
         OnPropertyChanged(nameof(ActiveTagFilters));
         OnPropertyChanged(nameof(HasTagFilter));
         OnPropertyChanged(nameof(ShowTagMatch));
-        ApplyFilter();
     }
 
     /// <summary>

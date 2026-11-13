@@ -168,6 +168,7 @@ public sealed partial class ShellViewModel
             ResetShown();
             SelectedItem = null;
             ApplyFilter();
+            SelectMediaInTree();
             if (Items.OfType<GroupCard>().FirstOrDefault(c => c.MediaId == media) is { } mediaCard)
             {
                 EnsureShown(mediaCard);
@@ -309,6 +310,7 @@ public sealed partial class ShellViewModel
         foreach (var nav in navs)
             Add(nav.Media!.Id, nav.Label, Works.Where(r => nav.Filter!(r.Work)).ToList(), nav);
         Add(OtherMediaId, OtherMediaLabel, Works.Where(r => !navs.Any(n => n.Filter!(r.Work))).ToList());
+        SetMediaTreeCards([.. cards.OfType<GroupCard>().Select(c => (c.MediaId!, c.Label, c.Count))]); // 2026-11-13: 左のツリーもカードと同じメディアに
         return cards;
     }
 
@@ -321,6 +323,7 @@ public sealed partial class ShellViewModel
         ResetShown();
         SelectedItem = null;
         ApplyFilter();
+        SelectMediaInTree(); // 2026-11-13: メディア別の左のツリーでも選ぶ
     }
 
     /// <summary>

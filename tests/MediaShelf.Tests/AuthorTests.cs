@@ -82,6 +82,63 @@ public sealed class AuthorTests : IDisposable
         Assert.Equal("架空作家H", Assert.Single(shell.VisibleAuthorItems).Name);
     }
 
+    /// <summary>2026-11-13 ユーザー希望「メディア別もサイドバー出すようにしよう」: メディア別の左のツリーでメディアのカードに入る・戻る。</summary>
+    [Fact]
+    public void MediaTree_OpensTheMediaCard_AndGoesBack()
+    {
+        var shell = Shell();
+        shell.MediaHubShowsCards = true; // 実際のアプリと同じくメディアのカードを並べる（テストの既定は切ってある）
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsAuthors);
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == ShellViewModel.MediaHubLabel);
+        Assert.True(shell.ShowMediaTree);
+        SideTreeNode Hub() => Assert.Single(shell.MediaTree);
+        Assert.True(Hub().IsSelected);
+        // カードと同じメディア（作品のあるメディア）を件数つきで並べる
+        var cards = shell.Items.OfType<GroupCard>().ToList();
+        Assert.Equal(cards.Select(c => (c.Label, (int?)c.Count)), Hub().Children.Select(n => (n.Header, n.Count)));
+        var media = Hub().Children[0];
+
+        shell.OpenSideNode(media);
+        Assert.True(shell.IsInGroup);
+        Assert.True(Hub().Children[0].IsSelected);
+        Assert.False(Hub().IsSelected);
+
+        shell.OpenSideNode(Hub());
+        Assert.False(shell.IsInGroup);
+        Assert.True(Hub().IsSelected);
+
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsAuthors);
+        Assert.False(shell.ShowMediaTree);
+    }
+
+    /// <summary>2026-11-13: 作者別の左のツリー（メディアごとのまとまり。選ぶとそのメディアの作者だけ、作者を選ぶと作者の画面）。</summary>
+    [Fact]
+    public async Task AuthorTree_GroupsAuthorsByMedia_AndOpensTheAuthor()
+    {
+        var shell = Shell();
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsAuthors);
+
+        Assert.Equal(ShellViewModel.AllAuthorsGroup, shell.AuthorTree[0].Header);
+        Assert.Equal(2, shell.AuthorTree[0].Count);
+        Assert.Contains(shell.AuthorTree, n => n.Header == "30_manga");
+
+        shell.OpenSideNode(shell.AuthorTree.Single(n => n.Header == "30_manga"));
+        Assert.Equal("30_manga", shell.AuthorGroup);
+        Assert.All(shell.VisibleAuthorItems, a => Assert.Contains("30_manga", a.MediaLabels));
+
+        var all = shell.AuthorTree[0];
+        all.IsExpanded = true;
+        await all.LoadChildrenAsync();
+        shell.OpenSideNode(all.Children.Single(n => n.Header == "架空作家G"));
+        Assert.True(shell.IsAuthorView);
+        Assert.True(shell.ShowAuthorTreeInView);
+        Assert.Contains(shell.AuthorTree[0].Children, n => n.Header == "架空作家G" && n.IsSelected);
+
+        shell.OpenSideNode(shell.AuthorTree[0]); // まとまりを選ぶと作者のカードへ
+        Assert.True(shell.IsAuthorsPage);
+        Assert.Equal(ShellViewModel.AllAuthorsGroup, shell.AuthorGroup);
+    }
+
     [Fact]
     public void AuthorView_ShowsMediaFolders_ThenWorks_AndGoesBack()
     {

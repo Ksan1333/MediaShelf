@@ -1596,6 +1596,15 @@
                     <TextBox Width="200" VerticalAlignment="Center" Style="{StaticResource SearchBox}" Tag="作者の名前で検索" Text="{Binding AuthorSearchText, UpdateSourceTrigger=PropertyChanged, Delay=150}" />
                     <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" FontFamily="{StaticResource IconFont}" Text="&#xE946;" FontSize="15" Cursor="Help" Foreground="{StaticResource MutedBrush}" ToolTipService.ShowDuration="60000" AutomationProperties.Name="使い方" ToolTip="メディアのフォルダーの中に「作者^名前」のフォルダーを作ると、同じ名前のフォルダーを 1 人の作者としてまとめます（例: マンガの「作者^〇〇」とファンサイトの「作者^〇〇」）。カードをダブルクリックすると、その作者のメディアごとのフォルダーが並びます。" />
                 </StackPanel>
+                <!-- 2026-11-13: 作者別にもタグ別と同じ帯（作者別 › まとまり） -->
+                <Border Grid.Row="3" Margin="0,12,0,0" CornerRadius="14" Background="{StaticResource SurfaceBrush}" Padding="4"
+                        Visibility="{Binding IsAuthorCardsPage, Converter={StaticResource BoolToVisibility}}">
+                    <StackPanel Orientation="Horizontal" MinHeight="30">
+                        <Button Style="{StaticResource CrumbButton}" Margin="6,0,0,0" Content="作者別" Command="{Binding SelectAuthorGroupCommand}" CommandParameter="{x:Static vm:ShellViewModel.AllAuthorsGroup}" />
+                        <TextBlock Text="›" Margin="2,0" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
+                        <Button Style="{StaticResource CrumbButton}" Content="{Binding AuthorGroup}" Command="{Binding SelectAuthorGroupCommand}" CommandParameter="{Binding AuthorGroup}" />
+                    </StackPanel>
+                </Border>
                 <!-- 2026-11-13 ユーザー希望「フォルダとタグのUIが一致してないので一致させてほしい」: タグ別にもフォルダー画面のアドレスバーと同じ帯（タグ別 › まとまり） -->
                 <Border Grid.Row="3" Margin="0,12,0,0" CornerRadius="14" Background="{StaticResource SurfaceBrush}" Padding="4"
                         Visibility="{Binding IsTagsPage, Converter={StaticResource BoolToVisibility}}">
@@ -1607,10 +1616,51 @@
                 </Border>
                 <!-- 絞り込みバー（§5.3）: お気に入り・年齢区分・タグ（含む／除く）。ボタンを押すと下にメニューを開く -->
                 <!-- v0.72.0: 検索欄も同じ行に並べる（一覧を上から始める） -->
+                <!-- 2026-11-13 ユーザー希望「整理画面では検索お気に入りのみ年齢区分タグメディアいらないです」: 新着の整理（要確認も）には出さない -->
                 <WrapPanel Grid.Row="1" Margin="0,12,0,0" Orientation="Horizontal"
-                           Visibility="{Binding IsGalleryPage, Converter={StaticResource BoolToVisibility}}">
-                    <TextBox x:Name="GallerySearchBox" Width="200" Margin="0,0,10,0" VerticalAlignment="Center" Style="{StaticResource SearchBox}" ToolTip="タイトル・作者・タグ・ID で探します"
+                           Visibility="{Binding ShowGalleryFilterBar, Converter={StaticResource BoolToVisibility}}">
+                    <TextBox x:Name="GallerySearchBox" Width="200" Margin="0,0,10,0" VerticalAlignment="Center" Style="{StaticResource SearchBox}"
+                             ToolTip="タイトル・作者・タグ・ID で探します。2 文字以上入れるとタグの候補が出て、選ぶとそのタグで絞り込みます（↑↓ で選んで Enter）"
+                             PreviewKeyDown="OnGallerySearchKeyDown" LostKeyboardFocus="OnGallerySearchLostFocus"
                              Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged, Delay=200}" />
+                    <!-- タグの候補。押すと「含む」、右の「除く」で「除く」の札にする -->
+                    <Popup x:Name="TagSuggestPopup" PlacementTarget="{Binding ElementName=GallerySearchBox}" Placement="Bottom" VerticalOffset="4"
+                           StaysOpen="True" AllowsTransparency="True" Focusable="False" IsOpen="{Binding HasTagSuggestions, Mode=OneWay}">
+                        <Border Background="{StaticResource Surface2Brush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="10" Padding="4" MinWidth="280" MaxWidth="420">
+                            <StackPanel>
+                                <TextBlock Margin="8,4,8,6" FontSize="13" Foreground="{StaticResource MutedBrush}" Text="タグで絞り込む" />
+                                <ListBox x:Name="TagSuggestList" ItemsSource="{Binding TagSuggestions}" Focusable="False" Background="Transparent" BorderThickness="0"
+                                         Foreground="{StaticResource TextBrush}" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                    <ListBox.Resources>
+                                        <SolidColorBrush x:Key="{x:Static SystemColors.HighlightBrushKey}" Color="{StaticResource AccentSoftColor}" />
+                                        <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightBrushKey}" Color="{StaticResource AccentSoftColor}" />
+                                        <SolidColorBrush x:Key="{x:Static SystemColors.HighlightTextBrushKey}" Color="{StaticResource TextColor}" />
+                                        <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightTextBrushKey}" Color="{StaticResource TextColor}" />
+                                    </ListBox.Resources>
+                                    <ListBox.ItemContainerStyle>
+                                        <Style TargetType="ListBoxItem">
+                                            <Setter Property="Focusable" Value="False" />
+                                            <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+                                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                            <Setter Property="Padding" Value="0" />
+                                        </Style>
+                                    </ListBox.ItemContainerStyle>
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate DataType="{x:Type vm:TagFilterRow}">
+                                            <DockPanel Background="Transparent" Cursor="Hand" MouseLeftButtonUp="OnTagSuggestionClick" ToolTip="このタグの作品だけを出す">
+                                                <Button DockPanel.Dock="Right" Style="{StaticResource FilterButton}" Focusable="False" Margin="8,2,4,2" Padding="8,2" FontSize="12"
+                                                        Content="除く" ToolTip="このタグの作品を除く" CommandParameter="{Binding}"
+                                                        Command="{Binding DataContext.ExcludeTagSuggestionCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                                <TextBlock DockPanel.Dock="Right" Text="{Binding Count, StringFormat=N0}" Margin="8,0,0,0" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
+                                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8EC;" Margin="8,0,8,0" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
+                                                <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,6" />
+                                            </DockPanel>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                            </StackPanel>
+                        </Border>
+                    </Popup>
                     <Button Style="{StaticResource FilterButton}" Visibility="{Binding ShowWorkFilters, Converter={StaticResource BoolToVisibility}}" Command="{Binding ToggleFavoritesOnlyCommand}" Tag="{Binding FavoritesOnly}">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE735;" VerticalAlignment="Center" />
@@ -1632,37 +1682,8 @@
                             </ContextMenu>
                         </Button.ContextMenu>
                     </Button>
-                    <Button Style="{StaticResource FilterButton}" Visibility="{Binding ShowWorkFilters, Converter={StaticResource BoolToVisibility}}" Click="OnDropDownClick" Tag="{Binding HasTagFilter}" IsEnabled="{Binding HasTags}"
-                            ToolTip="クリックするたびに 含む（＋）→ 除く（－）→ 指定なし と切り替わります">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8EC;" VerticalAlignment="Center" />
-                            <TextBlock Margin="6,0,0,0" Text="タグ" />
-                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE70D;" FontSize="9" Margin="8,0,0,0" VerticalAlignment="Center" />
-                        </StackPanel>
-                        <Button.ContextMenu>
-                            <ContextMenu Style="{StaticResource DarkContextMenu}" ItemsSource="{Binding TagFilters}" MaxHeight="420">
-                                <ContextMenu.ItemContainerStyle>
-                                    <Style TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}">
-                                        <Setter Property="StaysOpenOnClick" Value="True" />
-                                        <Setter Property="Header" Value="{Binding}" />
-                                        <Setter Property="CommandParameter" Value="{Binding}" />
-                                        <Setter Property="Command" Value="{Binding DataContext.CycleTagFilterCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                                        <Setter Property="HeaderTemplate">
-                                            <Setter.Value>
-                                                <DataTemplate DataType="{x:Type vm:TagFilterRow}">
-                                                    <StackPanel Orientation="Horizontal">
-                                                        <TextBlock Text="{Binding StateMark}" Width="18" FontWeight="Bold" Foreground="{StaticResource Accent2Brush}" />
-                                                        <TextBlock Text="{Binding Name}" />
-                                                        <TextBlock Text="{Binding Count}" Margin="10,0,0,0" Foreground="{StaticResource MutedBrush}" />
-                                                    </StackPanel>
-                                                </DataTemplate>
-                                            </Setter.Value>
-                                        </Setter>
-                                    </Style>
-                                </ContextMenu.ItemContainerStyle>
-                            </ContextMenu>
-                        </Button.ContextMenu>
-                    </Button>
+                    <!-- 2026-11-13 ユーザー希望「上部メニューのタグを推すとやっぱり重い。タグボタンは消して検索できるようにしよう」: 「タグ」ボタン（全タグのメニュー）をなくし、
+                         検索欄に 2 文字以上入れるとタグの候補を出す（GallerySearchBox の下の TagSuggestPopup） -->
                     <!-- 2026-11-13 ユーザー希望「ギャラリーの上メニューで共通で拡張子を消してメディアボタンをいれてほしい」: 隠していないメディアを並べ、チェックしたメディアの作品だけを出す
                          （v0.56.0〜 は拡張子） -->
                     <Button Style="{StaticResource FilterButton}" Visibility="{Binding ShowWorkFilters, Converter={StaticResource BoolToVisibility}}" Click="OnDropDownClick" Tag="{Binding HasMediaFilter}" IsEnabled="{Binding HasMediaChoices}"
@@ -1698,7 +1719,13 @@
                             <DataTemplate DataType="{x:Type vm:TagFilterRow}">
                                 <Border x:Name="Chip" Style="{StaticResource TagChip}" Margin="0,0,6,0" Background="{StaticResource AccentSoftBrush}" BorderBrush="{StaticResource AccentBrush}">
                                     <StackPanel Orientation="Horizontal">
-                                        <TextBlock Text="{Binding ChipText}" VerticalAlignment="Center" />
+                                        <!-- 2026-11-13: 札を押すと 含む ⇔ 除く を切り替える（前はタグのメニューで切り替えていた） -->
+                                        <TextBlock Text="{Binding ChipText}" VerticalAlignment="Center" Cursor="Hand" ToolTip="押すと 含む（＋）⇔ 除く（－）を切り替えます">
+                                            <TextBlock.InputBindings>
+                                                <MouseBinding MouseAction="LeftClick" CommandParameter="{Binding}"
+                                                              Command="{Binding DataContext.ToggleTagFilterStateCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                            </TextBlock.InputBindings>
+                                        </TextBlock>
                                         <Button Style="{StaticResource ChipRemoveButton}" ToolTip="この条件を外す" CommandParameter="{Binding}"
                                                 Command="{Binding DataContext.RemoveTagFilterCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                                     </StackPanel>
@@ -1833,6 +1860,16 @@
             <Border x:Name="DiskTreePane" Style="{StaticResource SideTreePane}" Margin="32,0,0,16"
                     Visibility="{Binding ShowDiskTree, Converter={StaticResource BoolToVisibility}}">
                 <TreeView x:Name="DiskTreeView" Style="{StaticResource SideTree}" ItemsSource="{Binding DiskTree}" views:ScrollMemory.Key="disk" AutomationProperties.Name="フォルダーのツリー" />
+            </Border>
+            <!-- 2026-11-13 ユーザー希望「メディア別もサイドバー出すようにしよう」: メディア別の左に、隠していないメディアのツリー。選ぶとそのメディアのカードに入る -->
+            <Border x:Name="MediaTreePane" Style="{StaticResource SideTreePane}" Margin="32,0,0,16"
+                    Visibility="{Binding ShowMediaTree, Converter={StaticResource BoolToVisibility}}">
+                <TreeView Style="{StaticResource SideTree}" ItemsSource="{Binding MediaTree}" views:ScrollMemory.Key="media" AutomationProperties.Name="メディアのツリー" />
+            </Border>
+            <!-- 2026-11-13 ユーザー希望「作者別も似たようなUIに揃えられる？」: 作者の画面でも、作者別と同じ左のツリー -->
+            <Border x:Name="AuthorViewTreePane" Style="{StaticResource SideTreePane}" Margin="32,0,0,16"
+                    Visibility="{Binding ShowAuthorTreeInView, Converter={StaticResource BoolToVisibility}}">
+                <TreeView Style="{StaticResource SideTree}" ItemsSource="{Binding AuthorTree}" views:ScrollMemory.Key="authors" AutomationProperties.Name="作者のまとまり" />
             </Border>
             <!-- 2026-11-13 ユーザー希望「タグ画面ではタグを推すとサイドバーのタグが消えるので残して」: タグの作品の画面でも、タグ別と同じ左のツリー（今のタグを選んだ状態） -->
             <Border x:Name="TagViewTreePane" Style="{StaticResource SideTreePane}" Margin="32,0,0,16"
@@ -2775,6 +2812,10 @@
             <!-- v1.15.0 作者の画面（2026-11-11 ユーザー希望「作者ごとにメディアを横断して確認できる機能」）: 「作者^名前」のフォルダーを名前ごとにつないだカード。
                  ダブルクリックで作者の画面（メディアのフォルダーのカード → 作品） -->
             <DockPanel Margin="32,0,32,16" Visibility="{Binding IsAuthorCardsPage, Converter={StaticResource BoolToVisibility}}" Background="Transparent" ContextMenu="{StaticResource CardsMenu}">
+                <!-- 2026-11-13 ユーザー希望「作者別も似たようなUIに揃えられる？」: タグ別と同じく、左にメディアごとのまとまり（選ぶとそのメディアの作者だけ。開くと作者の名前） -->
+                <Border x:Name="AuthorTreePane" Style="{StaticResource SideTreePane}" Margin="0,0,32,0">
+                    <TreeView Style="{StaticResource SideTree}" ItemsSource="{Binding AuthorTree}" views:ScrollMemory.Key="authors" AutomationProperties.Name="作者のまとまり" />
+                </Border>
                 <Grid>
                     <TextBlock Foreground="{StaticResource MutedBrush}" Margin="0,8,0,0" TextWrapping="Wrap" MaxWidth="860" HorizontalAlignment="Left"
                                Text="まだ作者のフォルダーはありません。フォルダー画面などで、作者のフォルダーの名前を「作者^名前」に変えてください。">

@@ -84,6 +84,7 @@ public partial class ShellViewModel
         }
         RefreshMediaRows();
         RefreshMediaFilters(); // 2026-11-13: 絞り込みバーの「メディア」も足した・隠したメディアに合わせる
+        ResetMediaTree(); // 2026-11-13: メディア別の左のツリーも
         BuildDestinations(); // v0.79.0: 新着の整理の入れる先はメディアの対象フォルダー
         NavView?.Refresh();
         if (selected is { IsMedia: true })

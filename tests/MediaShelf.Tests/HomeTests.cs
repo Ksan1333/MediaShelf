@@ -115,7 +115,7 @@ public sealed class HomeTests : IDisposable
         Assert.Equal(["架空のまんが"], Titles(shell, "お気に入り"));
         Assert.DoesNotContain(shell.HomeSections.SelectMany(s => s.Works), w => w.Title == "架空の絵");
         // v0.78.0: 作品の数は「すべて」と同じ（隠した画像の 1 件は数えない。前は 5）
-        Assert.Equal([("作品", 4), ("新着の整理", 0), ("要確認", 0), ("お気に入り", 1)], shell.HomeStats.Select(s => (s.Label, s.Count)));
+        Assert.Equal([("作品", 4), ("新着の整理", 0), ("要確認", 0), ("お気に入り", 1)], shell.HomeStats.Select(s => (s.Label, s.Count ?? -1)));
 
         // カードは一覧と同じ: 右クリックで選び、その作品に操作できる
         var manga = shell.HomeSections[0].Works.Single(w => w.Title == "架空のまんが");

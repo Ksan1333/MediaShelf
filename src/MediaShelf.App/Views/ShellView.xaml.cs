@@ -283,7 +283,7 @@ public partial class ShellView : UserControl
         }
         var typing = Keyboard.FocusedElement is TextBoxBase;
         // v0.60.0: Ctrl+F で一覧の検索欄へ（タグの画面ではタグの検索欄）
-        if (key == Key.F && Keyboard.Modifiers == ModifierKeys.Control && (shell.IsGalleryPage ? GallerySearchBox : shell.IsTagsPage ? TagSearchBox : null) is { } box)
+        if (key == Key.F && Keyboard.Modifiers == ModifierKeys.Control && (shell.ShowGalleryFilterBar ? GallerySearchBox : shell.IsTagsPage ? TagSearchBox : null) is { } box)
         {
             box.Focus();
             box.SelectAll();

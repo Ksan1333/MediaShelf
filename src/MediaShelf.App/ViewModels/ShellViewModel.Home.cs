@@ -13,10 +13,10 @@ public sealed record HomeSection(string Title, string Glyph, string EmptyText, I
     public bool HasMore => MoreText is not null && !IsEmpty;
 }
 
-/// <summary>ホームの上の数（押すとその画面へ）。</summary>
-public sealed record HomeStat(string Label, string Glyph, int Count, string Key)
+/// <summary>ホームの上の数（押すとその画面へ）。数え終えるまでは Count が null で「…」を出す（2026-11-13）。</summary>
+public sealed record HomeStat(string Label, string Glyph, int? Count, string Key)
 {
-    public string CountText => Count.ToString("N0");
+    public string CountText => Count is { } count ? count.ToString("N0") : "…";
 }
 
 // ホーム（v0.57.0。仮 UI）。左の一覧で隠したメディアだけに入る作品は出さない（隠した＝見たくない）
@@ -53,8 +53,18 @@ public sealed partial class ShellViewModel
     /// <summary>ライブラリにまだ何もない（ホームに「フォルダーを追加」「ガイド」を大きく出す）。</summary>
     public bool IsHomeWelcome => IsHomePage && _allWorks.Count == 0;
 
-    /// <summary>ホームの読み込みが終わるまで待つ（テスト用）。</summary>
-    public Task WhenHomeLoaded() => _homeTask;
+    /// <summary>ホームの上の数を数えている処理（裏で数える）。</summary>
+    private Task _homeStatsTask = Task.CompletedTask;
+
+    /// <summary>上の数を数えたときの作品の一覧とメディアの判定（どちらも同じなら数え直さない）。</summary>
+    private (IReadOnlyList<WorkSummary>? Works, object? Matchers) _homeStatsKey;
+
+    /// <summary>ホームの読み込みが終わるまで待つ（テスト用。上の数を数え終えるまで）。</summary>
+    public async Task WhenHomeLoaded()
+    {
+        await _homeTask;
+        await _homeStatsTask;
+    }
 
     /// <summary>アプリの起動のときにホームを開く（テストの既定は「すべて」のまま）。</summary>
     public void ShowHome() => SelectedNav = _nav.First(n => n.IsHome);
@@ -134,15 +144,7 @@ public sealed partial class ShellViewModel
             new("続きから", "", "途中まで観た・聴いた・読んだ作品がここに出ます。", resume),
             new("最近使った", "", "開いた作品・起動したゲームがここに出ます。", recentUsed),
         ];
-        // v0.78.0: 作品とお気に入りの数は、押すと開く「すべて」と同じ数え方（隠したメディアだけの作品は数えない。前はすべて数えていて合わなかった）
-        var inAll = _nav.FirstOrDefault(n => n.Label == MediaHubLabel)?.Filter ?? (_ => false);
-        HomeStats =
-        [
-            new("作品", "", _allWorks.Count(inAll), MediaHubLabel),
-            new("新着の整理", "", CountOf(n => n.IsInbox), "新着の整理"),
-            new("要確認", "", CountOf(n => n.Label == "要確認"), "要確認"),
-            new("お気に入り", "", _allWorks.Count(w => w.IsFavorite && inAll(w)), "favorites"),
-        ];
+        StartHomeStats();
         OnPropertyChanged(nameof(IsHomeWelcome));
 
         var rows = favoriteRows.Concat(resume).Concat(recentUsed).Distinct().ToList();
@@ -152,8 +154,66 @@ public sealed partial class ShellViewModel
         _filtered = rows;
         Works = rows;
         Items = [.. rows];
+    }
 
-        int CountOf(Func<NavItem, bool> pick) => _nav.FirstOrDefault(pick)?.Filter is { } filter ? _allWorks.Count(filter) : 0;
+    /// <summary>
+    /// ホームの上の数を裏で数える（2026-11-13 ユーザー報告「ホームを開いたとき重い」: 全作品（24 万件）をメディアに当てはめて数えるのを、
+    /// 画面のスレッドでホームを開くたびに 2 回していた）。数え終えるまでは「…」と読み込み中の印を出し、段（お気に入り・続きから）は先に出す。
+    /// 作品とメディアの設定が前と同じなら、前に数えた数をそのまま使う。
+    /// </summary>
+    private void StartHomeStats()
+    {
+        var works = _allWorks;
+        var matchers = (object)_matchers;
+        if (ReferenceEquals(_homeStatsKey.Works, works) && ReferenceEquals(_homeStatsKey.Matchers, matchers) && HomeStats.Count > 0)
+            return;
+        _homeStatsKey = (works, matchers);
+        // v0.78.0: 作品とお気に入りの数は、押すと開く「すべて」と同じ数え方（隠したメディアだけの作品は数えない。前はすべて数えていて合わなかった）
+        var inAll = _nav.FirstOrDefault(n => n.Label == MediaHubLabel)?.Filter ?? (_ => false);
+        var inbox = _nav.FirstOrDefault(n => n.IsInbox)?.Filter ?? (_ => false);
+        var review = _nav.FirstOrDefault(n => n.Label == "要確認")?.Filter ?? (_ => false);
+        HomeStats = Stats(null, null, null, null);
+        var loading = BeginLoading("ホームの数を数えています…");
+        _homeStatsTask = Count();
+
+        async Task Count()
+        {
+            try
+            {
+                var (all, inboxCount, reviewCount, favorites) = await Task.Run(() =>
+                {
+                    int a = 0, i = 0, r = 0, f = 0;
+                    foreach (var work in works)
+                    {
+                        if (inAll(work))
+                        {
+                            a++;
+                            if (work.IsFavorite)
+                                f++;
+                        }
+                        if (inbox(work))
+                            i++;
+                        if (review(work))
+                            r++;
+                    }
+                    return (a, i, r, f);
+                });
+                if (ReferenceEquals(_homeStatsKey.Works, works) && ReferenceEquals(_homeStatsKey.Matchers, matchers))
+                    HomeStats = Stats(all, inboxCount, reviewCount, favorites);
+            }
+            finally
+            {
+                loading.Dispose();
+            }
+        }
+
+        static IReadOnlyList<HomeStat> Stats(int? all, int? inbox, int? review, int? favorites) =>
+        [
+            new("作品", "", all, MediaHubLabel),
+            new("新着の整理", "", inbox, "新着の整理"),
+            new("要確認", "", review, "要確認"),
+            new("お気に入り", "", favorites, "favorites"),
+        ];
     }
 
     /// <summary>ホームの数・「すべて見る」: その画面へ移る（お気に入りは「すべて」をお気に入りだけに絞る）。</summary>

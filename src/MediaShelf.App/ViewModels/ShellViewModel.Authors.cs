@@ -50,7 +50,9 @@ public sealed partial class ShellViewModel
         get
         {
             var typed = AuthorFolders.Key(AuthorSearchText ?? "");
-            return typed.Length == 0 ? AuthorItems : AuthorItems.Where(a => a.Key.Contains(typed, StringComparison.Ordinal)).ToList();
+            var group = AuthorGroup; // 2026-11-13: 左のツリーで選んだメディアの作者だけ
+            return typed.Length == 0 && group == AllAuthorsGroup ? AuthorItems
+                : AuthorItems.Where(a => InAuthorGroup(a, group) && (typed.Length == 0 || a.Key.Contains(typed, StringComparison.Ordinal))).ToList();
         }
     }
 

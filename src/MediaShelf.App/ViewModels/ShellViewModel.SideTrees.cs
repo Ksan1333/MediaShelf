@@ -13,6 +13,10 @@ public enum SideNodeKind
     Drive,
     Folder,
     Tag,
+    /// <summary>メディア別のメディア（2026-11-13）。</summary>
+    Media,
+    /// <summary>作者別の作者（2026-11-13）。</summary>
+    Author,
     /// <summary>開くまでの仮の行・「読み込んでいます…」。</summary>
     Placeholder,
 }
@@ -163,6 +167,12 @@ public sealed partial class ShellViewModel
     {
         switch (node)
         {
+            case { Kind: SideNodeKind.Media } or { Kind: SideNodeKind.Group, Key: MediaHubLabel } when ShowMediaTree:
+                OpenMediaNode(node);
+                break;
+            case { Kind: SideNodeKind.Author or SideNodeKind.Group } when IsAuthorCardsPage || IsAuthorView:
+                OpenAuthorNode(node);
+                break;
             case { Kind: SideNodeKind.Folder or SideNodeKind.Drive, Key: { } path } when IsFolderMode:
                 NavigateTo(FolderLocation.OnDisk(path));
                 break;
