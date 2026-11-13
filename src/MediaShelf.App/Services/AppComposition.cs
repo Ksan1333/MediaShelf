@@ -122,5 +122,8 @@ public static class AppComposition
         new(library, new ShellFileOpener(), new WpfDialogService(), thumbnails,
             new ViewSettingsStore(Path.Combine(dataDirectory, "settings.json")), dataDirectory: dataDirectory,
             players: new MpvPlayerFactory(), games: new ProcessGameLauncher(),
-            flashPlayer: Path.Combine(AppContext.BaseDirectory, "ruffle", "ruffle.exe")); // ADR 0005
+            flashPlayer: Path.Combine(AppContext.BaseDirectory, "ruffle", "ruffle.exe")) // ADR 0005
+        {
+            RefreshFoldersOnOpen = true, // 2026-11-13: 開いたフォルダーの変化を読む（テスト・見本の画面では読まない）
+        };
 }

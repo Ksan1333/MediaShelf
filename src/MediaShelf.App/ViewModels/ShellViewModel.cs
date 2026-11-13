@@ -1266,6 +1266,7 @@ public sealed partial class ShellViewModel : ObservableObject
         Breadcrumbs = crumbs;
         OnPropertyChanged(nameof(CurrentLocation));
         RaiseRescanScope(); // フォルダーの画面は開いているフォルダーを走査し直す
+        _ = RefreshOpenFolderAsync(); // 2026-11-13: 開いたフォルダーの中身が変わっていたら、そのフォルダーだけを読み直す
         OnPropertyChanged(nameof(CanGoBack));
         OnPropertyChanged(nameof(CanGoForward));
         OnPropertyChanged(nameof(CanGoUp));
@@ -1497,6 +1498,8 @@ public sealed partial class ShellViewModel : ObservableObject
             _scanOnly = null;
             var folders = _scanFolders; // v1.15.0: メディアの再走査はそのフォルダーだけ
             _scanFolders = null;
+            var auto = _autoRefreshName; // 開いたフォルダーの自動の読み直し
+            _autoRefreshName = null;
             var roots = (await Task.Run(_library.GetRoots, cancellationToken)).Where(r => only is null || only.Contains(r.Root.Id)).ToList();
             // v0.79.0: 走査の前からあった作品（新しく登録した作品だけに AI のタグを付けるため。一覧を読む前の走査でも DB から数える）
             var before = AiTagWhenRegistered ? await Task.Run(() => _library.ListWorks().Select(w => w.Id).ToHashSet(), cancellationToken) : null;
@@ -1531,8 +1534,15 @@ public sealed partial class ShellViewModel : ObservableObject
                 issues += summary.Issues;
             }
             await ReloadAsync();
-            StatusText = $"走査完了: 作品 {works:N0}（新規 {added:N0}、見つからない {missing:N0}）・問題 {issues:N0} 件"
-                + (skipped > 0 ? $"・未接続のルート {skipped} 件は保留" : "");
+            if (auto is not null)
+            {
+                // 開いたフォルダーの自動の読み直し（2026-11-13）: 増えた・消えたものがあったときだけ知らせる
+                if (added > 0 || missing > 0)
+                    StatusText = $"「{auto}」の変化を読み込みました（新規 {added:N0}、見つからない {missing:N0}）";
+            }
+            else
+                StatusText = $"走査完了: 作品 {works:N0}（新規 {added:N0}、見つからない {missing:N0}）・問題 {issues:N0} 件"
+                    + (skipped > 0 ? $"・未接続のルート {skipped} 件は保留" : "");
             if (before is not null && added > 0)
                 _registeredAiTagging = TagRegisteredWithAiAsync(before); // 裏で付ける（走査は待たない。進み具合は AI のタグの欄）
         }

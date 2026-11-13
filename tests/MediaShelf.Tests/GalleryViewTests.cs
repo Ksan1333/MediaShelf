@@ -401,6 +401,35 @@ public sealed class GalleryViewTests : IDisposable
         Assert.False(shell.CanGoUp);
     }
 
+    /// <summary>
+    /// 2026-11-13 ユーザー希望「そのフォルダを開いたら ls した結果を最新にするってだけでもできないんだろうか」:
+    /// 走査したあとに足したファイルも、そのフォルダーを開けば（再走査を押さなくても）並ぶ。
+    /// </summary>
+    [Fact]
+    public async Task FolderMode_OpeningAFolder_PicksUpFilesAddedSinceTheScan()
+    {
+        var shell = new ShellViewModel(_library, new NullOpener(), new NullDialogs(), dataDirectory: _temp.Combine("data"))
+        {
+            RefreshFoldersOnOpen = true,
+        };
+        TestShell.Flat(shell);
+        shell.Reload();
+        TestShell.ShowAllMedia(shell);
+        var rootPath = _library.GetRoots().Single().CurrentPath!;
+        var added = Path.Combine(rootPath, "40_voice", "架空の新しい朗読.mp3");
+        File.Copy(Path.Combine(rootPath, @"40_voice\[RJ00000001] 架空の音声作品\mp3\01 はじまり.mp3"), added);
+        File.SetLastWriteTimeUtc(added, DateTime.UtcNow.AddYears(-1)); // 写してきたファイル（更新日時は古いまま）
+
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsFolderBrowser);
+        OpenFolder(shell, DemoLibrary.RootName);
+        OpenFolder(shell, "40_voice");
+
+        for (var i = 0; i < 200 && (shell.IsScanning || !shell.Works.Any(w => w.Title == "架空の新しい朗読")); i++)
+            await Task.Delay(50);
+        Assert.Contains(shell.Works, w => w.Title == "架空の新しい朗読");
+        Assert.True(File.Exists(_temp.Combine("data", "folder-checks.json"))); // 見た一覧を覚える（次は変わったときだけ読む）
+    }
+
     [Fact]
     public void FolderMode_OpeningAWorkStillOpensIt_AndSearchFiltersFolders()
     {
