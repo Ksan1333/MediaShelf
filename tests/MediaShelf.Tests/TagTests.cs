@@ -546,7 +546,7 @@ public sealed class TagTests : IDisposable
 
     /// <summary>
     /// タグの作品の画面でも左のツリーを出し、そのタグを選んだ状態にする（2026-11-13 ユーザー希望「タグを推すとサイドバーのタグが消えるので残して」）。
-    /// ツリーでまとまりを選ぶと、そのまとまりのタグのカードに戻る。
+    /// ツリーでまとまりを選ぶと、そのまとまりのタグのカードに戻る。閉じているまとまりは開かない（1 万個の行を作ると重い）。
     /// </summary>
     [Fact]
     public async Task TagView_KeepsTheTagTree_AndSelectsTheTag()
@@ -555,9 +555,10 @@ public sealed class TagTests : IDisposable
         var shell = Shell();
         shell.SelectedNav = shell.NavItems.Single(n => n.Label == "タグ別");
 
-        shell.OpenTagView("SF");
         var all = shell.TagTree.Single(n => n.Key == ShellViewModel.AllTagsGroup);
+        all.IsExpanded = true;
         await all.LoadChildrenAsync();
+        shell.OpenTagView("SF");
         await Task.Yield();
 
         Assert.True(shell.ShowTagTreeInView);

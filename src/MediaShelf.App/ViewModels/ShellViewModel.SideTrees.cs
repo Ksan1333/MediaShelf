@@ -53,7 +53,9 @@ public sealed partial class SideTreeNode : ObservableObject
 
     public string? ToolTip { get; }
 
-    public ObservableCollection<SideTreeNode> Children { get; } = [];
+    /// <summary>子。読み終えたら集まりごと差し替える（タグの「すべて」は 1 万個を超え、1 個ずつ足すと画面の更新が 1 万回走って重い。2026-11-13）。</summary>
+    [ObservableProperty]
+    public partial ObservableCollection<SideTreeNode> Children { get; private set; } = [];
 
     public bool IsPlaceholder => Kind == SideNodeKind.Placeholder;
 
@@ -75,8 +77,7 @@ public sealed partial class SideTreeNode : ObservableObject
         if (_loaded || _loadChildren is null)
             return;
         _loaded = true;
-        Children.Clear();
-        Children.Add(Placeholder("読み込んでいます…"));
+        Children = [Placeholder("読み込んでいます…")];
         IReadOnlyList<SideTreeNode> children;
         try
         {
@@ -86,9 +87,7 @@ public sealed partial class SideTreeNode : ObservableObject
         {
             children = [];
         }
-        Children.Clear();
-        foreach (var child in children)
-            Children.Add(child);
+        Children = new ObservableCollection<SideTreeNode>(children);
     }
 
     public static SideTreeNode Placeholder(string text) => new(SideNodeKind.Placeholder, text);
@@ -247,8 +246,8 @@ public sealed partial class ShellViewModel
     /// </summary>
     public bool ShowTagTreeInView => IsTagView;
 
-    /// <summary>タグの作品の画面を開いたら、ツリーでそのタグを選んだ状態にする（今のまとまりを開いて、そのタグの行を選ぶ）。</summary>
-    private async Task SelectTagInTreeAsync(string name)
+    /// <summary>タグの作品の画面を開いたら、ツリーでそのタグを選んだ状態にする（開いているまとまりにそのタグの行があるときだけ）。</summary>
+    private void SelectTagInTree(string name)
     {
         var key = TagNames.Key(name);
         // 開いているまとまりにそのタグがあれば、そこを選ぶだけ（ほかのまとまりを開くと並びが変わり、スクロールの位置がずれる）
@@ -258,17 +257,9 @@ public sealed partial class ShellViewModel
                 node.IsSelected = ReferenceEquals(node, shown);
             return;
         }
-        var group = TagTree.FirstOrDefault(n => n.Key == TagGroup && n.Count is not null) ?? TagTree.FirstOrDefault(n => n.Key == AllTagsGroup);
-        if (group is null)
-            return;
-        foreach (var node in TagTree)
+        // なければ何も選ばない（前は「すべて」などを開いて選んでいたが、1 万個の行を作るのでタグを押すたびに重かった。2026-11-13 ユーザー報告「タグを推すとかなり重くなる」）
+        foreach (var node in TagTree.Concat(TagTree.SelectMany(n => n.Children)))
             node.IsSelected = false;
-        await group.LoadChildrenAsync();
-        if (!IsTagView || TagNames.Key(TagViewName) != key)
-            return;
-        group.IsExpanded = true;
-        foreach (var child in group.Children)
-            child.IsSelected = child.Key is { } k && TagNames.Key(k) == key;
     }
 
     /// <summary>タグ・付け方を読み直したら、ツリーを作り直す（開いていたまとまりは開いたまま）。</summary>
@@ -299,6 +290,6 @@ public sealed partial class ShellViewModel
             TagTree.Add(node);
         }
         if (IsTagView)
-            _ = SelectTagInTreeAsync(TagViewName);
+            SelectTagInTree(TagViewName);
     }
 }

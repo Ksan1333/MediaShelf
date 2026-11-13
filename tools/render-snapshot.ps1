@@ -22,7 +22,7 @@
 # -Multi: 架空ライブラリの 3 作品を選んだ状態（-Dialog tags / delete でまとめた編集・削除の画面）。-Dialog tag-merge|tag-rename-error: タグ画面の統合・名前の変更
 # -Demo -Translate [-Page 設定 | -Page 一括命名]: 架空の外国語の題と翻訳の設定を入れた状態（v0.26.0）
 # -Page 要確認 -Hover タイトルの一部 [-OpenNext N] -Size 416x420: 作品にマウスを乗せたときの小さいビューアだけ（v0.29.0）
-# -Dialog ai-prompt: AI 生成画像の「AI 生成の情報」の画面（架空のプロンプト。v0.56.0）。-Page 画像 -Ext png: 一覧を拡張子で絞り込んだ状態（v0.56.0）
+# -Dialog ai-prompt: AI 生成画像の「AI 生成の情報」の画面（架空のプロンプト。v0.56.0）。-Page メディア別 -Ext 動画: 一覧をメディアで絞り込んだ状態（2026-11-13。前は拡張子）
 # -GroupDisplay folders: グループの見せ方（v0.58.0）。folders で -Open にグループの名前を渡すと、そのグループに入った状態
 # 注意: Windows PowerShell 5.1 で日本語を正しく読むため、このファイルは UTF-8（BOM 付き）で保存する。
 param(

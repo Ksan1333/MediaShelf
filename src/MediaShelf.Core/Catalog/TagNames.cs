@@ -19,7 +19,24 @@ public static partial class TagNames
     }
 
     /// <summary>同じタグかを判定するキー（整えた名前を小文字にしたもの）。</summary>
-    public static string Key(string name) => Clean(name).ToLowerInvariant();
+    /// <remarks>
+    /// 2026-11-13 ユーザー報告「タグを推すとかなり重くなる」: タグの画面は全作品の全タグ（数百万回）をキーにして比べるため、
+    /// NFKC と正規表現を毎回通すと 1 回の絞り込みに数秒かかっていた。同じ書き方は覚えておいて使い回す（タグの書き方の種類は数万程度）。
+    /// </remarks>
+    public static string Key(string name)
+    {
+        if (KeyCache.TryGetValue(name, out var key))
+            return key;
+        key = Clean(name).ToLowerInvariant();
+        if (KeyCache.Count >= KeyCacheLimit)
+            KeyCache.Clear(); // 検索の入力などで増え続けないように
+        KeyCache[name] = key;
+        return key;
+    }
+
+    private const int KeyCacheLimit = 200_000;
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> KeyCache = new(StringComparer.Ordinal);
 
     /// <summary>使えない名前なら理由を返す。</summary>
     public static string? Validate(string name)

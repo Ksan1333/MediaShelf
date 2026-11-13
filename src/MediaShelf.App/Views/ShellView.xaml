@@ -1663,22 +1663,23 @@
                             </ContextMenu>
                         </Button.ContextMenu>
                     </Button>
-                    <!-- 拡張子（v0.56.0。設計 §7。D10）: いま開いている項目の作品の拡張子を件数つきで並べ、チェックしたものだけを出す -->
-                    <Button Style="{StaticResource FilterButton}" Visibility="{Binding ShowWorkFilters, Converter={StaticResource BoolToVisibility}}" Click="OnDropDownClick" Tag="{Binding HasExtensionFilter}" IsEnabled="{Binding HasExtensions}"
-                            ToolTip="チェックした拡張子の作品だけを出します（フォルダーの作品は、中でいちばん多いファイルの拡張子）">
+                    <!-- 2026-11-13 ユーザー希望「ギャラリーの上メニューで共通で拡張子を消してメディアボタンをいれてほしい」: 隠していないメディアを並べ、チェックしたメディアの作品だけを出す
+                         （v0.56.0〜 は拡張子） -->
+                    <Button Style="{StaticResource FilterButton}" Visibility="{Binding ShowWorkFilters, Converter={StaticResource BoolToVisibility}}" Click="OnDropDownClick" Tag="{Binding HasMediaFilter}" IsEnabled="{Binding HasMediaChoices}"
+                            ToolTip="チェックしたメディアの作品だけを出します（複数チェックすると、どれかに入る作品）">
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8A5;" VerticalAlignment="Center" />
-                            <TextBlock Margin="6,0,0,0" Text="{Binding ExtensionFilterLabel}" />
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8F1;" VerticalAlignment="Center" />
+                            <TextBlock Margin="6,0,0,0" Text="{Binding MediaFilterLabel}" />
                             <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE70D;" FontSize="9" Margin="8,0,0,0" VerticalAlignment="Center" />
                         </StackPanel>
                         <Button.ContextMenu>
-                            <ContextMenu Style="{StaticResource DarkContextMenu}" ItemsSource="{Binding ExtensionFilters}" MaxHeight="420">
+                            <ContextMenu Style="{StaticResource DarkContextMenu}" ItemsSource="{Binding MediaFilters}" MaxHeight="420">
                                 <ContextMenu.ItemContainerStyle>
                                     <Style TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}">
                                         <Setter Property="StaysOpenOnClick" Value="True" />
                                         <Setter Property="IsCheckable" Value="True" />
                                         <Setter Property="IsChecked" Value="{Binding IsChecked, Mode=TwoWay}" />
-                                        <Setter Property="Header" Value="{Binding Header}" />
+                                        <Setter Property="Header" Value="{Binding Name}" />
                                     </Style>
                                 </ContextMenu.ItemContainerStyle>
                             </ContextMenu>

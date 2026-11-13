@@ -291,7 +291,7 @@ public static class SnapshotScenario
                 if (shell.IsPostView)
                     Wait(shell.WhenPostFilesLoaded()); // v1.15.0: ファンサイトの投稿のファイルの一覧
                 if (options.Extension is { } extension)
-                    shell.CheckExtension(extension); // v0.56.0: 拡張子の絞り込み
+                    shell.CheckMedia(extension); // 2026-11-13: メディアの絞り込み（-Ext にメディアの名前。v0.56.0〜 は拡張子）
                 if (options.InGroup && shell.Items.OfType<GroupCard>().FirstOrDefault() is { } group)
                     shell.OpenItemCommand.Execute(group); // v0.80.0: グループに入った状態（新着の整理の入れる先が消えないかの確認）
                 if (options.InGroup && shell.IsPostView)

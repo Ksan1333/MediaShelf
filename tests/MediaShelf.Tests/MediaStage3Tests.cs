@@ -273,37 +273,40 @@ public sealed class MediaStage3Tests : IDisposable
         Assert.Equal(Path.Combine(_rootPath, @"50_game\架空のブラウザゲーム\index.html"), Assert.Single(opener.Opened));
     });
 
-    // ---- 拡張子の絞り込み（§7） ----
+    // ---- メディアの絞り込み（2026-11-13 拡張子から置き換え） ----
 
     [Fact]
-    public void ExtensionFilter_ListsTheExtensionsOfTheOpenMedia_WithCounts() => OnUi(async () =>
+    public void MediaFilter_ListsTheShownMedia_AndKeepsOnlyTheirWorks() => OnUi(async () =>
     {
         Write(@"60_picture\a.png");
-        Write(@"60_picture\b.png");
         Write(@"60_picture\c.jpg");
         Write(@"10_video\d.mp4");
         AddAndScan();
         var shell = Shell();
         shell.SetMediaShown(BuiltinMedia.Image, true);
+        shell.SetMediaShown(BuiltinMedia.Video, true);
         await Task.Yield();
 
-        Titles(shell, "画像");
-        Assert.Equal(["png（2）", "jpg（1）"], shell.ExtensionFilters.Select(e => e.Header));
-        Assert.Equal("拡張子", shell.ExtensionFilterLabel);
+        Assert.Equal(["a", "c", "d"], Titles(shell, "メディア別"));
+        Assert.Contains("画像", shell.MediaFilters.Select(m => m.Name));
+        Assert.Contains("動画", shell.MediaFilters.Select(m => m.Name));
+        Assert.Equal("メディア", shell.MediaFilterLabel);
 
-        shell.CheckExtension("jpg");
-        Assert.Equal(["c"], shell.Works.Select(w => w.Title));
+        shell.CheckMedia("動画");
+        Assert.Equal(["d"], shell.Works.Select(w => w.Title));
         Assert.True(shell.HasActiveFilter);
-        Assert.Equal("拡張子: jpg", shell.ExtensionFilterLabel);
+        Assert.Equal("メディア: 動画", shell.MediaFilterLabel);
 
-        shell.ClearFiltersCommand.Execute(null);
+        shell.CheckMedia("画像"); // どれかに入る作品
         Assert.Equal(3, shell.Works.Count);
 
-        // 項目を切り替えると、その項目の拡張子にする（チェックは外す）
-        shell.CheckExtension("png");
-        Assert.Equal(["d"], Titles(shell, "動画"));
-        Assert.Equal(["mp4（1）"], shell.ExtensionFilters.Select(e => e.Header));
-        Assert.False(shell.HasExtensionFilter);
+        shell.ClearFiltersCommand.Execute(null);
+        Assert.False(shell.HasMediaFilter);
+
+        // 項目を切り替えると、チェックは外す
+        shell.CheckMedia("動画");
+        Assert.Equal(["a", "c"], Titles(shell, "画像"));
+        Assert.False(shell.HasMediaFilter);
     });
 
     // ---- AI 生成画像のプロンプト ----

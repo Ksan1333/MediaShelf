@@ -93,7 +93,7 @@ public sealed partial class ShellViewModel
     public bool IsAgeFiltered => !(ShowUnrated && ShowGeneral && ShowR15 && ShowR18);
 
     /// <summary>何か絞り込んでいるか（「絞り込みを解除」を出す）。</summary>
-    public bool HasActiveFilter => FavoritesOnly || IsAgeFiltered || TagFilters.Any(t => t.State != TagFilterState.None) || HasExtensionFilter;
+    public bool HasActiveFilter => FavoritesOnly || IsAgeFiltered || TagFilters.Any(t => t.State != TagFilterState.None) || HasMediaFilter;
 
     private void InitFilters()
     {
@@ -127,7 +127,7 @@ public sealed partial class ShellViewModel
     private Func<WorkRow, bool> MakeRowFilter()
     {
         var favoritesOnly = FavoritesOnly;
-        var extensions = ExtensionFilters.Where(e => e.IsChecked).Select(e => e.Name).ToHashSet(StringComparer.Ordinal);
+        var media = MediaFilters.Where(m => m.IsChecked).Select(m => m.Contains).ToList(); // 2026-11-13: 拡張子の代わりにメディア
         var (general, r15, r18, unrated) = (ShowGeneral, ShowR15, ShowR18, ShowUnrated);
         var exclude = new List<string>();
         var include = new List<string>();
@@ -144,7 +144,7 @@ public sealed partial class ShellViewModel
             var work = row.Work;
             if (favoritesOnly && !work.IsFavorite)
                 return false;
-            if (extensions.Count > 0 && !extensions.Contains(work.Extension ?? ""))
+            if (media.Count > 0 && !media.Exists(contains => contains(work)))
                 return false;
             var shown = work.EffectiveAgeRating switch
             {
@@ -233,7 +233,7 @@ public sealed partial class ShellViewModel
         foreach (var tag in TagFilters)
             tag.State = TagFilterState.None;
         FavoritesOnly = false;
-        ClearExtensionFilters();
+        ClearMediaFilters();
         ShowUnrated = ShowGeneral = ShowR15 = ShowR18 = true;
         OnFiltersChanged();
     }

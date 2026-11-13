@@ -661,7 +661,7 @@ public sealed partial class ShellViewModel : ObservableObject
         OnPropertyChanged(nameof(ShowDiskTree));
         OnPropertyChanged(nameof(ShowTagTreeInView));
         if (IsTagView)
-            _ = SelectTagInTreeAsync(TagViewName); // 2026-11-13: タグの作品の画面でも左のツリーでそのタグを選ぶ
+            SelectTagInTree(TagViewName); // 2026-11-13: タグの作品の画面でも左のツリーでそのタグを選ぶ
         OnPropertyChanged(nameof(ShowInboxPreview));
         OnPropertyChanged(nameof(ShowDetailPane));
         OnPropertyChanged(nameof(IsBackupPage));
@@ -682,7 +682,7 @@ public sealed partial class ShellViewModel : ObservableObject
             _ = LoadInterruptedAsync();
             _ = LoadBackupsAsync();
         }
-        RefreshExtensionFilters(keepChecks: false); // v0.56.0: 項目を切り替えたら、その項目の拡張子にする
+        RefreshMediaFilters(keepChecks: false); // 2026-11-13: 項目を切り替えたら、メディアの絞り込みを外す（v0.56.0〜 は拡張子）
         ApplyViewFor(value); // v0.64.0: メディアだけの表示があれば、その表示にする
         LeaveGroups(); // v0.69.0: 「すべて」のメディアのカードからも出る
         ResetShown();
@@ -1025,7 +1025,7 @@ public sealed partial class ShellViewModel : ObservableObject
             _rowCache.Remove(id);
         TagItems = MakeTagItems(CountTags(tags));
         RefreshTagFilters();
-        RefreshExtensionFilters();
+        RefreshMediaFilters();
         ApplyFilter();
         RestoreSelection(ids);
     }
@@ -1042,7 +1042,7 @@ public sealed partial class ShellViewModel : ObservableObject
             _rowCache.Remove(id);
         TagItems = MakeTagItems(CountTags(tags));
         RefreshTagFilters();
-        RefreshExtensionFilters();
+        RefreshMediaFilters();
         ApplyFilter();
         OnSelectionChanged();
         SelectNextInInbox(next);
@@ -1096,7 +1096,7 @@ public sealed partial class ShellViewModel : ObservableObject
         }
         OnPropertyChanged(nameof(HasNoRoots));
         RefreshTagFilters();
-        RefreshExtensionFilters();
+        RefreshMediaFilters();
         BuildDestinations(); // v0.79.0: 新着の整理の入れる先（ルートの名前・フォルダーの扱いを使う）
         ApplyFilter();
         if (IsHomePage)
