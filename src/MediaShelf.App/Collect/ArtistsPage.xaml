@@ -244,7 +244,7 @@
                     <ListBox x:Name="ArtistList" Background="Transparent" BorderThickness="0" SelectionChanged="OnArtistSelected"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled" ItemContainerStyle="{StaticResource ArtistItem}"
                              VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
-                             MouseDoubleClick="OnArtistDoubleClick" PreviewMouseRightButtonUp="OnArtistRightClick">
+                             PreviewMouseRightButtonUp="OnArtistRightClick">
                         <ListBox.ItemTemplate>
                             <DataTemplate>
                                 <Grid>

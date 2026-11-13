@@ -315,8 +315,12 @@ public partial class ArtistsPage : UserControl
         DetailFace.ToolTip = registered ? "アイコンを取り直す（アカウントのページからもう一度探す）" : null;
         DetailFace.Cursor = registered ? Cursors.Hand : Cursors.Arrow;
 
-        // 手元の作品（作者のフォルダー）
+        // 手元の作品（作者のフォルダー）。同じ作者を出し直すとき（一覧の読み直し・ビューアから戻った）は、開いていたメディアの中のまま
+        // （2026-11-13 ユーザー指摘「ビュワーから戻った時にアーティストのメディア別じゃなくてアーティストページまで戻っちゃう」
+        // 「たまに勝手にメディアからアーティストに戻っちゃう」）
+        var keep = openMedia is { } open && detailKey == row.Key ? (Label: open, Shown: mediaWorksShown.Count, Offset: DetailScroll.VerticalOffset) : default;
         CloseMediaWorks();
+        detailKey = row.Key;
         var media = shell.AuthorMedia(row.Key);
         MediaList.ItemsSource = media;
         LocalCount.Text = media.Sum(m => m.Count).ToString("N0");
@@ -345,7 +349,19 @@ public partial class ArtistsPage : UserControl
         // サイトの作品
         NewStat.Visibility = registered ? Visibility.Visible : Visibility.Collapsed;
         NewCount.Text = row.NewCount.ToString("N0");
+
+        if (keep.Label is { } label && media.Any(m => m.Label == label))
+        {
+            ShowMediaWorks(label, toTop: false);
+            while (mediaWorksShown.Count < keep.Shown && mediaWorksShown.Count < mediaWorksAll.Count)
+                ShowMoreMediaWorks();
+            var offset = keep.Offset;
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () => DetailScroll.ScrollToVerticalOffset(offset));
+        }
     }
+
+    /// <summary>詳しい欄に出している作者（同じ作者の出し直しか、ほかの作者を選んだかを見分ける）。</summary>
+    string? detailKey;
 
     static string FormatSize(long bytes) => bytes switch
     {
@@ -425,22 +441,13 @@ public partial class ArtistsPage : UserControl
             TmpList.SelectedItem = null;
             loading = false;
         }
-        DetailScroll.ScrollToTop();
+        if (Selected?.Key != detailKey)
+            DetailScroll.ScrollToTop(); // 同じ作者のまま（一覧を読み直しただけ）なら、見ていた位置のまま
         ShowDetail();
     }
 
-    /// <summary>ダブルクリック: 手元の作品があれば作者の作品を見る。なければ登録・編集。</summary>
-    void OnArtistDoubleClick(object sender, MouseButtonEventArgs e)
-    {
-        if (ItemsControl.ContainerFromElement(ArtistList, (DependencyObject)e.OriginalSource) is not ListBoxItem || Selected is not { } row)
-            return;
-        if (row.LocalCount > 0)
-            shell.OpenAuthorMedia(row.Key, row.Name);
-        else if (row.IsRegistered)
-            EditSelected();
-        else
-            RegisterName(row.Name);
-    }
+    // 作者の行のダブルクリックは何もしない（2026-11-13 ユーザー希望「作者をダブルクリックしたら変な画面に行っちゃうのでやめてほしい」。
+    // 前は作者別のギャラリーへ移っていた。作品は右の欄のメディアから開く）
 
     void OnArtistRightClick(object sender, MouseButtonEventArgs e)
     {
@@ -953,7 +960,9 @@ public partial class ArtistsPage : UserControl
     public bool ShowsMediaWorks => openMedia is not null;
 
     /// <summary>選んだ作者の、そのメディアの作品を詳しい欄の中に並べる。テストからも呼ぶ。</summary>
-    public void ShowMediaWorks(string label)
+    public void ShowMediaWorks(string label) => ShowMediaWorks(label, toTop: true);
+
+    void ShowMediaWorks(string label, bool toTop)
     {
         if (Selected is not { } row)
             return;
@@ -970,7 +979,8 @@ public partial class ArtistsPage : UserControl
         MediaWorksPanel.Visibility = Visibility.Visible;
         OpenAllButton.Visibility = Visibility.Collapsed;
         MediaWorksGalleryButton.Visibility = SelectedIsTmp ? Visibility.Collapsed : Visibility.Visible;
-        DetailScroll.ScrollToTop();
+        if (toTop)
+            DetailScroll.ScrollToTop();
     }
 
     /// <summary>メディアのカードに戻る。</summary>

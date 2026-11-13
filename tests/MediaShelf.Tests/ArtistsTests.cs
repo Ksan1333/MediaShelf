@@ -237,6 +237,31 @@ public sealed class ArtistsTests : IDisposable
         return 0;
     });
 
+    /// <summary>
+    /// 2026-11-13 ユーザー指摘「ビュワーから戻った時にアーティストのメディア別じゃなくてアーティストページまで戻っちゃう」
+    /// 「たまに勝手にメディアからアーティストに戻っちゃう」: 一覧を読み直しても、同じ作者なら開いていたメディアの中のまま。
+    /// ほかの作者を選んだら、メディアのカードに戻る。
+    /// </summary>
+    [Fact]
+    public void ArtistPage_KeepsTheOpenMediaWhenReloaded() => StaRunner.Run(() =>
+    {
+        var shell = Shell(owned: true);
+        var view = new MediaShelf.App.Views.ShellView { DataContext = shell };
+        var page = (MediaShelf.App.Collect.ArtistsPage)((System.Windows.Controls.ContentControl)view.FindName("ArtistsHost")).Content;
+        page.SelectArtist("架空作家G");
+        page.ShowMediaWorks("30_manga");
+        Assert.True(page.ShowsMediaWorks);
+
+        page.Reload();
+        Assert.True(page.ShowsMediaWorks);
+        Assert.Equal("架空作家G", page.SelectedArtist?.Name);
+        Assert.NotEmpty(page.MediaWorks);
+
+        page.SelectArtist("架空作家H");
+        Assert.False(page.ShowsMediaWorks);
+        return 0;
+    });
+
     private static System.Windows.UIElement FirstText(System.Windows.DependencyObject root)
     {
         for (var i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(root); i++)

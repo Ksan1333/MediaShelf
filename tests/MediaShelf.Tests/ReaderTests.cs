@@ -1173,6 +1173,45 @@ public sealed class ReaderTests : IDisposable
         Assert.Contains("次", viewer.RightText, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// 2026-11-13 ユーザー指摘「ビュワーでお気に入り推しても反映されない」: 一覧（Works）にない作品（アーティストの画面の欄などから開いたもの）でも、
+    /// 帯のお気に入りを押したら帯の文字が変わる。
+    /// </summary>
+    [Fact]
+    public async Task ActionBar_Favorite_ShowsForWorksOutsideTheList()
+    {
+        var (_, shell, _) = DemoShell();
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "画像");
+        var images = shell.Works.Where(w => ShellViewModel.CanOpenInApp(w.Work)).ToList();
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "音声"); // 一覧にはもう出ていない
+        Assert.DoesNotContain(shell.Works, w => w.Work.Id == images[0].Work.Id);
+        await shell.OpenWorkAsync(images[0], images, "欄");
+        Assert.Equal("お気に入り", shell.ActionFavoriteText);
+
+        await shell.WorkActionCommand.ExecuteAsync("favorite");
+
+        Assert.True(shell.ActionWork!.Work.IsFavorite);
+        Assert.Equal("お気に入りから外す", shell.ActionFavoriteText);
+        await shell.WorkActionCommand.ExecuteAsync("favorite"); // もう一度押すと外れる
+        Assert.Equal("お気に入り", shell.ActionFavoriteText);
+        shell.CloseViewerCommand.Execute(null);
+    }
+
+    /// <summary>2026-11-13 ユーザー指摘「1~3ページの時、2-3の画面でシークバーが端に到達しない」: 最後の組ではスライダーを端にする。</summary>
+    [Fact]
+    public async Task PageSlider_ReachesTheEndOnTheLastSpread()
+    {
+        using var viewer = new ViewerViewModel("本", new FakeBook(3), isBook: true, new ReaderOptions(Spread: true, RightToLeft: true, CoverAlone: true));
+        await viewer.LoadTask;
+        Assert.Equal(0, viewer.PagePosition);
+        Assert.Equal(2, viewer.PageMaximum);
+
+        viewer.Next(); // 2-3 ページの見開き
+        await viewer.LoadTask;
+        Assert.Equal(1, viewer.CurrentPage);
+        Assert.Equal(viewer.PageMaximum, viewer.PagePosition);
+    }
+
     [Fact]
     public async Task ActionBar_FollowsTheShownImage()
     {

@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.Input;
 using MediaShelf.App.Services;
+using MediaShelf.Core.Catalog;
 
 namespace MediaShelf.App.ViewModels;
 
@@ -154,7 +155,32 @@ public sealed partial class ShellViewModel
     /// <summary>一覧を読み直すと作品の行が作り直されるので、見ている作品の行を新しいものに差し替える（帯の表示を最新にする）。</summary>
     private void RebindViewedRows()
     {
-        WorkRow? Current(WorkRow? row) => row is null ? null : Works.FirstOrDefault(w => w.Work.Id == row.Work.Id) ?? row;
+        // 一覧（Works）にない作品（アーティストの画面の欄などから開いたもの）は、読み直した作品から行を作る。
+        // 前は古い行のままで、お気に入りなどを押しても帯・情報に出なかった（2026-11-13 ユーザー指摘「ビュワーでお気に入り推しても反映されない」）
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var r in _viewerImages.Append(_viewerWork).Append(_playerWork))
+            if (r is not null)
+                ids.Add(r.Work.Id);
+        var listed = new Dictionary<string, WorkRow>(StringComparer.Ordinal);
+        foreach (var w in Works)
+            if (ids.Contains(w.Work.Id))
+                listed.TryAdd(w.Work.Id, w);
+        var fresh = new Dictionary<string, WorkSummary>(StringComparer.Ordinal);
+        if (listed.Count < ids.Count)
+            foreach (var w in _allWorks)
+                if (ids.Contains(w.Id) && !listed.ContainsKey(w.Id))
+                    fresh.TryAdd(w.Id, w);
+        WorkRow? Current(WorkRow? row) => row is null ? null
+            : listed.TryGetValue(row.Work.Id, out var shown) ? shown
+            : fresh.TryGetValue(row.Work.Id, out var updated) && !ReferenceEquals(updated, row.Work) ? WithThumbnailOf(RowFor(updated), row)
+            : row;
+        // 作り直した行は、前の行の絵を引き継ぐ（読み直すまでサムネイルが消えないように）
+        static WorkRow WithThumbnailOf(WorkRow next, WorkRow previous)
+        {
+            if (!next.HasThumbnail && previous.HasThumbnail)
+                next.SetThumbnail(previous.Thumbnail);
+            return next;
+        }
         _viewerWork = Current(_viewerWork);
         if (_viewerImages.Count > 0)
             _viewerImages = [.. _viewerImages.Select(r => Current(r)!)];

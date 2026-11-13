@@ -163,9 +163,13 @@ public sealed partial class ViewerViewModel : ObservableObject, IDisposable
     public double PageMaximum => Math.Max(1, PageCount - 1);
 
     /// <summary>ページのスライダー。動かすとそのページの組を出す。</summary>
+    /// <remarks>
+    /// 最後の組では最後のページ（端）にする。見開きで 2-3 ページを出しているとき、組の最初のページ（2）だと
+    /// 端（3）に届かなかった（2026-11-13 ユーザー指摘「1~3ページの時、2-3の画面でシークバーが端に到達しない」）。
+    /// </remarks>
     public double PagePosition
     {
-        get => CurrentPage;
+        get => _spreads.Count > 0 && SpreadIndex == _spreads.Count - 1 ? _spreads[SpreadIndex][^1] : CurrentPage;
         set
         {
             var page = (int)Math.Round(value);
