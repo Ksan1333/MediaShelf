@@ -197,6 +197,75 @@ public sealed class AuthorTests : IDisposable
         Assert.Equal("", shell.CardSelectionText); // 閉じたら相手を忘れる（ほかの操作の相手にしない）
     }
 
+    /// <summary>実際の画面で、作者・タグのカードを右クリックすると CardMenu が出て、相手が決まる。</summary>
+    [Fact]
+    public void RightClick_OnAuthorAndTagCards_OpensTheCardMenu() => StaRunner.Run(() =>
+    {
+        var shell = Shell(_ => _library.SetWorkTags(_library.ListWorks().First(w => AuthorFolders.Find(w.SourcePath) is not null), ["屋外"]));
+        var view = new MediaShelf.App.Views.ShellView { DataContext = shell };
+        var window = new System.Windows.Window { Content = view, Left = -10000, Top = -10000, Width = 1280, Height = 800, ShowActivated = false, ShowInTaskbar = false };
+        window.Show();
+        try
+        {
+            string Open(string name)
+            {
+                view.UpdateLayout();
+                var card = Descendants(view).OfType<System.Windows.FrameworkElement>().First(e => e.Name == name && e.IsVisible);
+                card.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0, System.Windows.Input.MouseButton.Right)
+                    { RoutedEvent = System.Windows.UIElement.PreviewMouseRightButtonDownEvent });
+                var menu = card.ContextMenu!;
+                menu.PlacementTarget = card;
+                menu.IsOpen = true;
+                view.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Background);
+                var text = shell.CardSelectionText;
+                menu.IsOpen = false;
+                return text;
+            }
+            shell.SelectedNav = shell.NavItems.Single(n => n.IsAuthors);
+            Assert.Equal("「架空作家G」の 6 件をまとめて変更", Open("AuthorCard"));
+            shell.SelectedNav = shell.NavItems.Single(n => n.Label == ShellViewModel.TagsLabel);
+            shell.WhenTagsFiltered().GetAwaiter().GetResult();
+            Assert.Equal("「屋外」の 1 件をまとめて変更", Open("TagCard"));
+
+            // 左のツリーの作者・タグの行も同じメニュー
+            string OpenTree(SideNodeKind kind)
+            {
+                foreach (var group in shell.TagTree.Concat(shell.AuthorTree))
+                    group.IsExpanded = true;
+                for (var i = 0; i < 20 && !Descendants(view).OfType<System.Windows.Controls.TreeViewItem>().Any(t => t.DataContext is SideTreeNode n && n.Kind == kind && t.IsVisible); i++)
+                {
+                    view.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                    view.UpdateLayout();
+                }
+                var item = Descendants(view).OfType<System.Windows.Controls.TreeViewItem>().First(t => t.DataContext is SideTreeNode n && n.Kind == kind && t.IsVisible);
+                item.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0, System.Windows.Input.MouseButton.Right)
+                    { RoutedEvent = System.Windows.UIElement.MouseRightButtonUpEvent });
+                view.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Background);
+                var text = shell.CardSelectionText;
+                return text;
+            }
+            Assert.Matches("^「.+」の [0-9]+ 件をまとめて変更$", OpenTree(SideNodeKind.Tag));
+            shell.SelectedNav = shell.NavItems.Single(n => n.IsAuthors);
+            Assert.Matches("^「架空作家[GH]」の [0-9]+ 件をまとめて変更$", OpenTree(SideNodeKind.Author));
+        }
+        finally
+        {
+            window.Close();
+        }
+        return 0;
+    });
+
+    private static IEnumerable<System.Windows.DependencyObject> Descendants(System.Windows.DependencyObject root)
+    {
+        for (var i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = System.Windows.Media.VisualTreeHelper.GetChild(root, i);
+            yield return child;
+            foreach (var d in Descendants(child))
+                yield return d;
+        }
+    }
+
     [Fact]
     public void Xaml_CardMenuMatchesTheMediaCards()
     {

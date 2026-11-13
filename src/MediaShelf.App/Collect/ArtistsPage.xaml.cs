@@ -448,27 +448,27 @@ public partial class ArtistsPage : UserControl
             return;
         e.Handled = true;
         ArtistList.SelectedItem = row;
-        // 2026-11-13 ユーザー希望「フォルダー、メディア、作者、タグで右クリックメニューを一緒にしてください」:
-        // 作者のカードと同じ暗いメニュー・同じ頭（開く・新しいタブで開く・エクスプローラーで開く）
-        var menu = new ContextMenu { PlacementTarget = container, Style = (Style)FindResource("DarkContextMenu") };
-        if (row.LocalCount > 0)
+        // 2026-11-13 ユーザー希望「作者別とタグ別でも出るようにしてよ」: 手元に作品のある作者は、メディア別と同じメニュー（ShellView の CardMenu。
+        // お気に入り・タグ・年齢区分・入れる先などをその作者の作品にまとめて行う）。その下に、登録した作者の操作を足す
+        var menu = row is { LocalCount: > 0, Local: not null } && TryFindResource("CardMenu") is ContextMenu cardMenu ? cardMenu : null;
+        if (menu is not null)
         {
-            var open = GlyphItem("開く", "\uE8E5", () => shell.OpenAuthorMedia(row.Key, row.Name));
-            open.FontWeight = FontWeights.Bold;
-            menu.Items.Add(open);
-            menu.Items.Add(GlyphItem("新しいタブで開く", "\uE8A7", () => shell.OpenAuthorNameInNewTab(row.Name)));
-            menu.Items.Add(GlyphItem("エクスプローラーで開く", "\uE838", () => shell.RevealAuthorFolders(row.Key, row.Name)));
+            container.Tag = shell; // CardMenu は PlacementTarget.Tag（ShellViewModel）の操作を使う
+            menu.PlacementTarget = container;
+            menu.DataContext = row.Local;
             menu.Items.Add(new Separator());
         }
+        else
+            menu = new ContextMenu { PlacementTarget = container, Style = (Style)FindResource("DarkContextMenu") };
         if (row.Data is { } c)
         {
-            menu.Items.Add(Item("編集", SymbolRegular.Edit24, EditSelected));
+            menu.Items.Add(Item("作者の登録を編集", SymbolRegular.Edit24, EditSelected));
             menu.Items.Add(Item(c.Checked ? "確認済みを外す" : "確認済みにする", SymbolRegular.CheckmarkCircle24, () => ToggleChecked(row)));
-            menu.Items.Add(Item(c.Favorite ? "お気に入りから外す" : "お気に入りにする", SymbolRegular.Star24, () => ToggleFavorite(row)));
+            menu.Items.Add(Item(c.Favorite ? "作者をお気に入りから外す" : "作者をお気に入りにする", SymbolRegular.Star24, () => ToggleFavorite(row)));
             menu.Items.Add(SearchMenu(row));
             menu.Items.Add(Item("アイコンを取り直す", SymbolRegular.PersonSync24, () => RefetchAvatar(row)));
             menu.Items.Add(new Separator());
-            menu.Items.Add(Item("削除", SymbolRegular.Delete24, DeleteSelected));
+            menu.Items.Add(Item("作者の登録を削除", SymbolRegular.Delete24, DeleteSelected));
         }
         else
         {

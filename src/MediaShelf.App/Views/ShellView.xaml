@@ -1169,6 +1169,8 @@
                             <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
                             <Setter Property="IsSelected" Value="{Binding IsSelected, Mode=TwoWay}" />
                             <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+                            <!-- 2026-11-13: 作者・タグの行の右クリックはカードと同じメニュー（CardMenu） -->
+                            <EventSetter Event="MouseRightButtonUp" Handler="OnSideTreeItemRightClick" />
                             <Setter Property="Padding" Value="4,1" />
                             <Style.Triggers>
                                 <DataTrigger Binding="{Binding IsPlaceholder}" Value="True">

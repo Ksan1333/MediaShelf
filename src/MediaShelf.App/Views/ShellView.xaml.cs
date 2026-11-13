@@ -326,14 +326,28 @@ public partial class ShellView : UserControl
     /// <summary>フォルダー・作者・タグのカードのメニュー（CardMenu）を開いた: カードの中の作品を相手に決める（2026-11-13）。</summary>
     private void OnCardMenuOpened(object sender, RoutedEventArgs e)
     {
-        if (sender is ContextMenu { PlacementTarget: FrameworkElement { DataContext: { } card } } && DataContext is ShellViewModel shell)
+        if (sender is ContextMenu { DataContext: { } card } && DataContext is ShellViewModel shell)
             shell.PrepareCardMenu(card);
+    }
+
+    /// <summary>左のツリーの作者・タグの行の右クリック: カードと同じメニュー（2026-11-13 ユーザー希望「作者別とタグ別でも出るようにしてよ」）。</summary>
+    private void OnSideTreeItemRightClick(object sender, MouseButtonEventArgs e)
+    {
+        if (e.Handled || sender is not TreeViewItem { DataContext: SideTreeNode node } item || DataContext is not ShellViewModel shell
+            || shell.CardForTreeNode(node) is not { } card || TryFindResource("CardMenu") is not ContextMenu menu)
+            return;
+        e.Handled = true; // 入れ子の行（外側の行）では開かない
+        item.Tag = shell; // CardMenu は PlacementTarget.Tag（ShellViewModel）の操作を使う
+        menu.PlacementTarget = item;
+        menu.Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint;
+        menu.DataContext = card;
+        menu.IsOpen = true;
     }
 
     /// <summary>閉じた: 項目の実行（閉じたあとに動く）が済んでから、相手を忘れる。</summary>
     private void OnCardMenuClosed(object sender, RoutedEventArgs e)
     {
-        if (sender is ContextMenu { PlacementTarget: FrameworkElement { DataContext: { } card } } && DataContext is ShellViewModel shell)
+        if (sender is ContextMenu { DataContext: { } card } && DataContext is ShellViewModel shell)
             Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, () => shell.EndCardMenu(card));
     }
 

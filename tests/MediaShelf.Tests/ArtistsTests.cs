@@ -198,6 +198,63 @@ public sealed class ArtistsTests : IDisposable
     /// 描いた画面: 左に作者の一覧（選んだ作者は青い枠）、右に詳しい欄（アカウントの「全部保存」は青）、
     /// フォルダーだけの作者は「作者に登録」（青）が出る。
     /// </summary>
+    /// <summary>2026-11-13 ユーザー希望「作者別とタグ別でも出るようにしてよ」: アーティストの一覧の右クリックも、メディア別と同じメニュー（CardMenu）。</summary>
+    [Fact]
+    public void ArtistList_RightClick_OpensTheCardMenu() => StaRunner.Run(() =>
+    {
+        var shell = Shell(owned: true);
+        var view = new MediaShelf.App.Views.ShellView { DataContext = shell };
+        var window = new System.Windows.Window { Content = view, Left = -10000, Top = -10000, Width = 1280, Height = 800, ShowActivated = false, ShowInTaskbar = false };
+        window.Show();
+        try
+        {
+            view.UpdateLayout();
+            var list = (System.Windows.Controls.ListBox)((System.Windows.FrameworkElement)((System.Windows.Controls.ContentControl)view.FindName("ArtistsHost")).Content).FindName("ArtistList");
+            System.Windows.Controls.ListBoxItem? item = null;
+            for (var i = 0; i < 20 && item is null; i++)
+            {
+                view.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                view.UpdateLayout();
+                item = list.Items.Cast<object>().Select(o => list.ItemContainerGenerator.ContainerFromItem(o)).OfType<System.Windows.Controls.ListBoxItem>()
+                    .FirstOrDefault(c => c.DataContext.GetType().GetProperty("Name")?.GetValue(c.DataContext) as string == "架空作家G");
+            }
+            Assert.NotNull(item);
+            var press = new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0, System.Windows.Input.MouseButton.Right)
+                { RoutedEvent = System.Windows.UIElement.PreviewMouseRightButtonUpEvent };
+            var page = (System.Windows.FrameworkElement)((System.Windows.Controls.ContentControl)view.FindName("ArtistsHost")).Content;
+            press.Source = FirstText(item);
+            // 一覧の右ボタンを放したときの手順（PreviewMouseRightButtonUp）を、行の中の文字を押したことにして呼ぶ
+            page.GetType().GetMethod("OnArtistRightClick", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(page, [list, press]);
+            Assert.True(press.Handled);
+            view.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Background);
+            Assert.Equal("「架空作家G」の 6 件をまとめて変更", shell.CardSelectionText);
+            Assert.Equal("お気に入りに追加（6 件）", shell.FavoriteMenuText);
+        }
+        finally
+        {
+            window.Close();
+        }
+        return 0;
+    });
+
+    private static System.Windows.UIElement FirstText(System.Windows.DependencyObject root)
+    {
+        for (var i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = System.Windows.Media.VisualTreeHelper.GetChild(root, i);
+            if (child is System.Windows.Controls.TextBlock text)
+                return text;
+            if (FirstTextOrNull(child) is { } found)
+                return found;
+        }
+        throw new InvalidOperationException("文字がありません");
+    }
+
+    private static System.Windows.UIElement? FirstTextOrNull(System.Windows.DependencyObject root)
+    {
+        try { return FirstText(root); } catch (InvalidOperationException) { return null; }
+    }
+
     [Fact]
     public void ArtistScreen_DrawsListAndDetail()
     {

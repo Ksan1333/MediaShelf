@@ -43,6 +43,17 @@ public sealed partial class ShellViewModel
         _ => "",
     };
 
+    /// <summary>作者のキーから作者のカード（アーティストの画面の一覧の右クリック）。</summary>
+    public AuthorItem? AuthorItemFor(string key) => AuthorItems.FirstOrDefault(a => a.Key == key);
+
+    /// <summary>左のツリーの作者・タグの行のカード（右クリックで CardMenu を出す）。ほかの行は null。</summary>
+    public object? CardForTreeNode(SideTreeNode node) => node.Kind switch
+    {
+        SideNodeKind.Author when node.Key is { } key => AuthorItemFor(key),
+        SideNodeKind.Tag when node.Key is { } name => BaseTagItems.FirstOrDefault(t => t.Name == name) ?? TagItems.FirstOrDefault(t => t.Name == name),
+        _ => null,
+    };
+
     /// <summary>カードのメニューを開いた: 相手の作品を決め、メニューの文字を作り直す。</summary>
     public void PrepareCardMenu(object? card)
     {
