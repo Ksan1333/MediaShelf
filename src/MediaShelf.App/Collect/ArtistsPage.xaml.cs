@@ -448,11 +448,16 @@ public partial class ArtistsPage : UserControl
             return;
         e.Handled = true;
         ArtistList.SelectedItem = row;
-        var menu = new ContextMenu { PlacementTarget = container };
+        // 2026-11-13 ユーザー希望「フォルダー、メディア、作者、タグで右クリックメニューを一緒にしてください」:
+        // 作者のカードと同じ暗いメニュー・同じ頭（開く・新しいタブで開く・エクスプローラーで開く）
+        var menu = new ContextMenu { PlacementTarget = container, Style = (Style)FindResource("DarkContextMenu") };
         if (row.LocalCount > 0)
         {
-            menu.Items.Add(Item("作品を見る", SymbolRegular.Grid24, () => shell.OpenAuthorMedia(row.Key, row.Name)));
-            menu.Items.Add(Item("フォルダーを開く", SymbolRegular.FolderOpen24, () => shell.RevealAuthorFolders(row.Key, row.Name)));
+            var open = GlyphItem("開く", "\uE8E5", () => shell.OpenAuthorMedia(row.Key, row.Name));
+            open.FontWeight = FontWeights.Bold;
+            menu.Items.Add(open);
+            menu.Items.Add(GlyphItem("新しいタブで開く", "\uE8A7", () => shell.OpenAuthorNameInNewTab(row.Name)));
+            menu.Items.Add(GlyphItem("エクスプローラーで開く", "\uE838", () => shell.RevealAuthorFolders(row.Key, row.Name)));
             menu.Items.Add(new Separator());
         }
         if (row.Data is { } c)
@@ -471,6 +476,14 @@ public partial class ArtistsPage : UserControl
             menu.Items.Add(SearchMenu(row));
         }
         menu.IsOpen = true;
+    }
+
+    /// <summary>一覧の画面のメニューと同じアイコン（IconFont の字）の項目。</summary>
+    MenuItem GlyphItem(string header, string glyph, Action click)
+    {
+        var m = new MenuItem { Header = header, Icon = new TextBlock { Text = glyph, FontFamily = (FontFamily)FindResource("IconFont") } };
+        m.Click += (_, _) => click();
+        return m;
     }
 
     static MenuItem Item(string header, SymbolRegular icon, Action click)

@@ -465,6 +465,13 @@ public static class SnapshotScenario
             }
             if (options.Page == "サイト" && shellView.CollectHost.Content is MediaShelf.App.Collect.CollectView siteView)
                 siteView.ShowDemoPageBar(); // 2026-11-12: URL の上の操作の段
+            if (options.Dialog == "card-menu")
+            {
+                // 2026-11-13: 画面の最初のカード（フォルダー・メディア・作者・タグ）の右クリックのメニューを描く（開いたときと同じ枠で）
+                SnapshotRenderer.Render(shellView, options.Width, options.Height, options.Scale);
+                RenderCardMenu(shellView, options);
+                return;
+            }
             SnapshotRenderer.RenderToPng(shellView, options.Width, options.Height, options.Scale, options.OutputPath);
             // 映像の部分は画面画像に写らない（mpv が別のウィンドウに描く）ので、mpv が書き出したコマを隣に保存する（§7.3）
             if (shell.Player is { IsVideo: true } video)
@@ -500,6 +507,43 @@ public static class SnapshotScenario
     /// タイトルに open を含む作品をアプリ内で開く。ビューアはページを読み終えるまで待つ（next ページ送る）。
     /// プレイヤーは読み込みを待ち、next 秒の位置で一時停止する。音声はメニューが出るだけなので、play なら「続きから再生」を押す。
     /// </summary>
+    /// <summary>
+    /// 画面の最初のカード（フォルダー・メディア・作者・タグ）の右クリックのメニューを描く（2026-11-13）。
+    /// ContextMenu は画面画像に写らないので、メニューをカードに付けたまま（PlacementTarget をカードにして）枠に入れて描く。
+    /// </summary>
+    private static void RenderCardMenu(ShellView view, SnapshotOptions options)
+    {
+        var target = Descendants(view).OfType<System.Windows.FrameworkElement>().FirstOrDefault(e =>
+            e.DataContext is FolderItem or GroupCard or AuthorItem or TagItem
+            && (e.ContextMenu is not null || LazyMenu.GetKey(e) is not null))
+            ?? throw new InvalidOperationException("右クリックのメニューのあるカードがありません。");
+        LazyMenu.Ensure(target);
+        var menu = target.ContextMenu!;
+        target.ContextMenu = null; // 枠に入れるので、カードからは外す（PlacementTarget はカードのまま）
+        menu.PlacementTarget = target;
+        menu.DataContext = target.DataContext;
+        // ContextMenu はほかの要素の中に置けないので、メニューそのものを描く（大きさは中身に合わせる）
+        menu.Resources.MergedDictionaries.Add(view.Resources);
+        menu.Measure(new System.Windows.Size(options.Width, double.PositiveInfinity));
+        var size = menu.DesiredSize;
+        SnapshotRenderer.RenderToPng(menu, (int)Math.Ceiling(size.Width), (int)Math.Ceiling(size.Height), options.Scale, options.OutputPath);
+    }
+
+    /// <summary>出ている要素だけをたどる（隠れている画面の中は見ない。ウィンドウなしでは IsVisible が使えないため Visibility で見る）。</summary>
+    private static IEnumerable<System.Windows.DependencyObject> Descendants(System.Windows.DependencyObject root)
+    {
+        var count = System.Windows.Media.VisualTreeHelper.GetChildrenCount(root);
+        for (var i = 0; i < count; i++)
+        {
+            var child = System.Windows.Media.VisualTreeHelper.GetChild(root, i);
+            if (child is System.Windows.UIElement { Visibility: not System.Windows.Visibility.Visible })
+                continue;
+            yield return child;
+            foreach (var d in Descendants(child))
+                yield return d;
+        }
+    }
+
     private static void OpenViewer(ShellViewModel shell, string open, int next, bool play)
     {
         var row = shell.Works.FirstOrDefault(w => w.Title.Contains(open, StringComparison.Ordinal))
