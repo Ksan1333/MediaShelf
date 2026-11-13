@@ -27,7 +27,11 @@ public static class DataMirror
     public const string MirrorArg = "--mirror-data";
     public const string StampFile = ".mirror-stamp";
     public const string LogFile = "mirror.log";
-    private const string MutexName = @"Local\MediaShelf.DataMirror";
+    /// <summary>
+    /// 書き戻し中を知らせる名前付きミューテックス。テストでは別の名前にする
+    /// （入れてある MediaShelf が裏で書き戻している間に、テストが「書き戻し中」と見て落ちたため。2026-11-13）。
+    /// </summary>
+    public static string MutexName { get; set; } = @"Local\MediaShelf.DataMirror";
     private const string DatabaseName = "library.db";
 
     /// <summary>写さないフォルダー（WebView2 のキャッシュ。消えても作り直される）。</summary>

@@ -13,6 +13,9 @@ public sealed class DataMirrorTests : IDisposable
     private string Hdd => _temp.Combine("hdd", "MediaShelf");
     private string Ssd => _temp.Combine("ssd", "MediaShelf");
 
+    // 入れてある MediaShelf の書き戻し（本物のミューテックス）に左右されないように、テストだけの名前にする
+    public DataMirrorTests() => DataMirror.MutexName = @"Local\MediaShelf.DataMirror.Tests." + Guid.NewGuid().ToString("N");
+
     public void Dispose()
     {
         SqliteConnection.ClearAllPools();
