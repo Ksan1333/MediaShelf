@@ -1,33 +1,33 @@
-﻿# リポジトリの親フォルダー（app の 1 つ上）に、最新の MediaShelf.exe を 1 ファイルで置く（ユーザー指定 2026-10-29）。
+﻿# このパソコンに入っている MediaShelf（インストール版。%LOCALAPPDATA%\MediaShelf\current）を、今のソースで入れ替える。
+# 版は上げず、Release もしない（2026-11-13 ユーザー指定「インストール版更新してというのは、このパソコンに入ってるインストール版を更新してということ」）。
+# 前は Documents\Claude\MediaShelf.exe に 1 ファイルで置いていたが、「邪魔」と言われたのでやめた。
 # 例: .\tools\publish-local.ps1
-# 起動中の MediaShelf.exe は上書きできないので、そのときは止めずに中止する（プロセスを勝手に終了しない）。
+# MediaShelf を起動中（裏の書き戻しを含む）なら、止めずに中止する（プロセスを勝手に終了しない）。
 # 注意: Windows PowerShell 5.1 で日本語を正しく読むため、このファイルは UTF-8（BOM 付き）で保存する。
 param(
-    [string] $Destination
+    [string] $InstallDir = (Join-Path $env:LOCALAPPDATA 'MediaShelf\current')
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-if (-not $Destination) { $Destination = Split-Path -Parent $root }
+if (-not (Test-Path (Join-Path $InstallDir 'MediaShelf.exe'))) {
+    throw "インストール版が見つかりません（$InstallDir）。KsanHub か Setup.exe で入れてからやりなおしてください。"
+}
 
-# 中間の置き場は毎回新しく作る（前回の置き場の exe が起動中でも止まらないように）
+# 中間の置き場は毎回新しく作る
 $staging = Join-Path $root "artifacts\local\$(Get-Date -Format yyyyMMdd-HHmmss)"
-dotnet publish (Join-Path $root 'src\MediaShelf.App\MediaShelf.App.csproj') -c Release -r win-x64 --self-contained false `
-    -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none -o $staging -nologo -v q
+# Release（tools\release.ps1）と同じ形（単一ファイルにしない）で作る
+dotnet publish (Join-Path $root 'src\MediaShelf.App\MediaShelf.App.csproj') -c Release -r win-x64 --self-contained false -o $staging -nologo -v q
 if ($LASTEXITCODE -ne 0) { throw 'publish failed' }
 
-$target = Join-Path $Destination 'MediaShelf.exe'
-$running = Get-Process MediaShelf -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $target }
-if ($running) { throw "MediaShelf.exe を起動中のため置き換えられません（PID $($running.Id -join ', ')）。アプリを閉じてからやりなおしてください。" }
-$ruffle = Join-Path $Destination 'ruffle\ruffle.exe'
-if (Get-Process ruffle -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $ruffle }) { throw "ruffle.exe を起動中のため置き換えられません。Flash のゲームを閉じてからやりなおしてください。" }
+$installRoot = (Resolve-Path $InstallDir).Path.TrimEnd('\')
+$running = Get-Process MediaShelf, ruffle -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($installRoot + '\', [StringComparison]::OrdinalIgnoreCase) }
+if ($running) {
+    Remove-Item -Recurse -Force $staging
+    throw "MediaShelf を起動中のため入れ替えられません（PID $($running.Id -join ', ')。閉じたあとの書き戻しの途中のこともあります）。アプリを閉じてからやりなおしてください。"
+}
 
-Copy-Item (Join-Path $staging 'MediaShelf.exe') $target -Force
-# 再生部品 libmpv（LGPL のため exe に含めず、差し替えられるように隣に置く。ADR 0001）と、第三者ソフトウェアの表示も exe の隣に置く
-Copy-Item (Join-Path $staging 'libmpv-2.dll') (Join-Path $Destination 'libmpv-2.dll') -Force
-Copy-Item (Join-Path $staging 'THIRD-PARTY-NOTICES.txt') (Join-Path $Destination 'THIRD-PARTY-NOTICES.txt') -Force
-# Flash のゲームを起動する Ruffle（ADR 0005）
-New-Item -ItemType Directory -Force (Join-Path $Destination 'ruffle') | Out-Null
-Copy-Item (Join-Path $staging 'ruffle\*') (Join-Path $Destination 'ruffle') -Force
+# Velopack の版の記録（sq.version）はそのまま残す（KsanHub・自動更新は公開した版を見る）
+Copy-Item (Join-Path $staging '*') $InstallDir -Recurse -Force
 Remove-Item -Recurse -Force $staging
-$version = (Get-Item $target).VersionInfo.ProductVersion
-Write-Output "$target ($version)"
+$version = (Get-Item (Join-Path $InstallDir 'MediaShelf.exe')).VersionInfo.ProductVersion
+Write-Output "$InstallDir\MediaShelf.exe ($version)"
