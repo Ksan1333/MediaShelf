@@ -94,10 +94,12 @@ public class PawchiveTests
     [Fact]
     public void 元のファイルがないときは削除ではなくサイト側の問題と伝える()
     {
-        var m = Pawchive.FileMissingMessage(0, 3, 0);
-        Assert.Contains("1/3", m);
+        var m = Pawchive.FileMissingMessage(3, 3, 0);
+        Assert.Contains("3 件中 3 件", m);
         Assert.DoesNotContain("削除", m);
-        Assert.Contains("保存できた2件", Pawchive.FileMissingMessage(2, 3, 2));
+        Assert.DoesNotContain("取れた", m);
+        // 2026-11-13: ないファイルは飛ばし、取れたものは保存したと伝える
+        Assert.Contains("取れた2件は保存しました", Pawchive.FileMissingMessage(17, 19, 2));
     }
 
     [Fact]

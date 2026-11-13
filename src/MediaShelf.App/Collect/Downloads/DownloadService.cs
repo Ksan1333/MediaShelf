@@ -605,14 +605,14 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
             string Named(PawchiveFile f, string b) => f.FileName.StartsWith(baseName, StringComparison.Ordinal) ? b + f.FileName[baseName.Length..] : f.FileName;
             var fileBase = PickBase(job, folder, baseName, b => post.Files.Select(f => Named(f, b)));
 
-            int saved = 0, existed = 0;
+            int saved = 0, existed = 0, missing = 0;
             string? first = null;
+            HttpRequestException? lastMissing = null;
             for (var i = 0; i < post.Files.Count; i++)
             {
                 var f = post.Files[i] with { FileName = Named(post.Files[i], fileBase) };
                 var target = Path.Combine(folder, f.FileName);
-                first ??= target;
-                if (File.Exists(target)) { existed++; continue; }
+                if (File.Exists(target)) { existed++; first ??= target; continue; }
                 job.Detail = $"{i + 1}/{post.Files.Count}：{f.FileName}";
                 job.Progress = i * 100.0 / post.Files.Count;
                 RaiseProgress(job);
@@ -621,18 +621,28 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
                 var part = partial;
                 try
                 {
-                    await TransientRetry.RunAsync(() => DownloadFileAsync(job, f.Url, null, part, i, post.Files.Count, ct), ct, Retrying);
+                    // 一度ないと分かった投稿では、ほかのファイルも配信されていないことが多いので、待ってやり直すのは 1 回だけにする
+                    await TransientRetry.RunAsync(() => DownloadFileAsync(job, f.Url, null, part, i, post.Files.Count, ct), ct, Retrying,
+                        missing > 0 ? MissingFileRetryDelays : null);
                 }
                 catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
                 {
                     // 2026-11-12: 投稿の情報は取れるのに、元のファイルだけどの配信元でも 404 になることがある（サイトにはサムネイルだけ出る）。
-                    // 投稿が消えたのではなく Pawchive 側の配信の問題なので、そう伝える
-                    throw new HttpRequestException(Pawchive.FileMissingMessage(i, post.Files.Count, saved + existed), ex, ex.StatusCode);
+                    // 2026-11-13 ユーザー了承: 投稿の途中で止めず、ないファイルは飛ばして取れるものはすべて保存する
+                    TryDelete(part);
+                    partial = null;
+                    missing++;
+                    lastMissing = ex;
+                    continue;
                 }
                 File.Move(partial, target);
                 partial = null;
+                first ??= target;
                 saved++;
             }
+            if (missing > 0)
+                // 投稿が消えたのではなく Pawchive 側の配信の問題なので、そう伝える。保存済みにはしない（再試行でないファイルだけを取る）
+                throw new PawchiveFilesMissingException(Pawchive.FileMissingMessage(missing, post.Files.Count, saved + existed), lastMissing);
 
             var notes = new List<string> { $"{post.Files.Count}ファイル" };
             if (existed > 0) notes.Add($"前回保存した{existed}件は飛ばしました");
@@ -658,6 +668,11 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
         {
             // アクセスが多すぎると言われている間は、続けても失敗するだけなので Pawchive の保存を一時停止する
             PauseSite(job, "Pawchive が混み合っているため一時停止しました", BusyWait);
+        }
+        catch (PawchiveFilesMissingException ex)
+        {
+            // 2026-11-13 ユーザー了承: ファイルが Pawchive に入るまでは何度試しても同じなので、自動ではやり直さない（「すべて再試行」で試せる）
+            Fail(job, ex.Message, ex, retry: false);
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or IOException or UnauthorizedAccessException
                                    or JsonException or FormatException or TaskCanceledException)
@@ -2451,6 +2466,18 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
 
     /// <param name="cause">失敗の元の例外。一時的な失敗（つながらない・時間切れ・サイト側のエラーなど）なら、あとで自動でやり直す。</param>
     /// <param name="retry">自動でやり直すかを呼ぶ側が決めるとき。</param>
+    /// <summary>Pawchive の投稿のファイルの一部（または全部）が配信元になかった（取れたものは保存済み）。自動ではやり直さない。</summary>
+    sealed class PawchiveFilesMissingException(string message, Exception? inner)
+        : HttpRequestException(message, inner, System.Net.HttpStatusCode.NotFound);
+
+    /// <summary>投稿の中で一度ファイルがなかったあとは、待ってやり直すのは 1 回だけ（2 秒）。</summary>
+    static readonly IReadOnlyList<TimeSpan> MissingFileRetryDelays = [TimeSpan.FromSeconds(2)];
+
+    static void TryDelete(string path)
+    {
+        try { File.Delete(path); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
     void Fail(DownloadJob job, string message, Exception? cause = null, bool? retry = null)
     {
         job.AutoRetryable = retry ?? (cause is not null && IsTemporaryFailure(cause));

@@ -147,12 +147,14 @@ public static partial class Pawchive
     }
 
     /// <summary>
-    /// 元のファイルが配信元から 404 で返ったときの説明（index は 0 から、done はそれまでに保存済み・既にあった数）。
+    /// 元のファイルが配信元から 404 で返ったときの説明（missing はなかった数、done は保存済み・既にあった数）。
     /// 投稿の情報は取れているので「削除された」ではなく、サイト側の配信の問題として伝える。
+    /// 2026-11-13: ないファイルは飛ばして、取れるファイルはすべて保存する（前は最初にないファイルで止まり、後ろの取れるファイルも取らなかった）。
     /// </summary>
-    public static string FileMissingMessage(int index, int count, int done) =>
-        $"Pawchive に元のファイルがありません（{index + 1}/{count} 件目）。投稿は残っていますが、サイト側でこのファイルの配信が止まっているようです（サイトにもサムネイルだけ出ます）。"
-        + (done > 0 ? $"保存できた{done}件は残してあり、再試行すると続きから取ります。" : "時間をおいて再試行してください。");
+    public static string FileMissingMessage(int missing, int count, int done) =>
+        $"Pawchive に元のファイルがありません（{count} 件中 {missing} 件）。投稿は残っていますが、サイト側でファイルの配信が止まっているようです（サイトにもサムネイルだけ出ます）。"
+        + (done > 0 ? $"取れた{done}件は保存しました。" : "")
+        + "Pawchive にファイルが入ったら、再試行するとないファイルだけを取ります。";
 
     static DateOnly? ParseDate(string? s) =>
         s is { Length: >= 10 } && DateOnly.TryParseExact(s[..10], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d : null;
