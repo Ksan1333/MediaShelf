@@ -659,6 +659,9 @@ public sealed partial class ShellViewModel : ObservableObject
         OnPropertyChanged(nameof(IsInboxPage));
         OnPropertyChanged(nameof(ShowFolderTree));
         OnPropertyChanged(nameof(ShowDiskTree));
+        OnPropertyChanged(nameof(ShowTagTreeInView));
+        if (IsTagView)
+            _ = SelectTagInTreeAsync(TagViewName); // 2026-11-13: タグの作品の画面でも左のツリーでそのタグを選ぶ
         OnPropertyChanged(nameof(ShowInboxPreview));
         OnPropertyChanged(nameof(ShowDetailPane));
         OnPropertyChanged(nameof(IsBackupPage));

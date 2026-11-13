@@ -171,10 +171,13 @@ public sealed partial class ShellViewModel
                 NavigateTo(FolderLocation.Top); // ドライブの一覧
                 break;
             case { Kind: SideNodeKind.Tag, Key: { } name }:
-                OpenTagView(name);
+                if (!(IsTagView && TagNames.Key(TagViewName) == TagNames.Key(name)))
+                    OpenTagView(name);
                 break;
-            case { Kind: SideNodeKind.Group, Key: { } group } when IsTagsPage && TagGroups.Contains(group):
+            case { Kind: SideNodeKind.Group, Key: { } group } when (IsTagsPage || IsTagView) && TagGroups.Contains(group):
                 TagGroup = group;
+                if (IsTagView)
+                    CloseTagView(); // タグの作品の画面からは、そのまとまりのタグのカードへ
                 break;
         }
     }
@@ -239,6 +242,28 @@ public sealed partial class ShellViewModel
         };
     }
 
+    /// <summary>
+    /// タグの作品の画面でも、タグ別の左のツリーを出す（2026-11-13 ユーザー希望「タグ画面ではタグを推すとサイドバーのタグが消えるので残して」）。
+    /// </summary>
+    public bool ShowTagTreeInView => IsTagView;
+
+    /// <summary>タグの作品の画面を開いたら、ツリーでそのタグを選んだ状態にする（今のまとまりを開いて、そのタグの行を選ぶ）。</summary>
+    private async Task SelectTagInTreeAsync(string name)
+    {
+        var key = TagNames.Key(name);
+        var group = TagTree.FirstOrDefault(n => n.Key == TagGroup && n.Count is not null) ?? TagTree.FirstOrDefault(n => n.Key == AllTagsGroup);
+        if (group is null)
+            return;
+        foreach (var node in TagTree)
+            node.IsSelected = false;
+        await group.LoadChildrenAsync();
+        if (!IsTagView || TagNames.Key(TagViewName) != key)
+            return;
+        group.IsExpanded = true;
+        foreach (var child in group.Children)
+            child.IsSelected = child.Key is { } k && TagNames.Key(k) == key;
+    }
+
     /// <summary>タグ・付け方を読み直したら、ツリーを作り直す（開いていたまとまりは開いたまま）。</summary>
     private void RebuildTagTree()
     {
@@ -256,7 +281,7 @@ public sealed partial class ShellViewModel
             };
             var loading = _tagOrigins is null && group != AllTagsGroup;
             var node = new SideTreeNode(SideNodeKind.Group, group, group, loading ? null : tags.Count,
-                group == AllTagsGroup || loading ? null : () => Task.FromResult<IReadOnlyList<SideTreeNode>>(
+                loading ? null : () => Task.FromResult<IReadOnlyList<SideTreeNode>>(
                     tags.Select(t => new SideTreeNode(SideNodeKind.Tag, t.Name, t.Name, t.Info.Count, toolTip: "押すと、このタグの作品を見る")).ToList()),
                 toolTip: loading ? tip + "（数えています…）" : tip)
             {
@@ -266,5 +291,7 @@ public sealed partial class ShellViewModel
                 node.IsExpanded = true;
             TagTree.Add(node);
         }
+        if (IsTagView)
+            _ = SelectTagInTreeAsync(TagViewName);
     }
 }

@@ -1833,6 +1833,11 @@
                     Visibility="{Binding ShowDiskTree, Converter={StaticResource BoolToVisibility}}">
                 <TreeView x:Name="DiskTreeView" Style="{StaticResource SideTree}" ItemsSource="{Binding DiskTree}" AutomationProperties.Name="フォルダーのツリー" />
             </Border>
+            <!-- 2026-11-13 ユーザー希望「タグ画面ではタグを推すとサイドバーのタグが消えるので残して」: タグの作品の画面でも、タグ別と同じ左のツリー（今のタグを選んだ状態） -->
+            <Border x:Name="TagViewTreePane" Style="{StaticResource SideTreePane}" Margin="32,0,0,16"
+                    Visibility="{Binding ShowTagTreeInView, Converter={StaticResource BoolToVisibility}}">
+                <TreeView Style="{StaticResource SideTree}" ItemsSource="{Binding TagTree}" AutomationProperties.Name="タグのまとまり" />
+            </Border>
             <!-- （2026-11-12 ユーザー希望）: 新着の整理の左に入れる先のツリー。作品をドラッグしてフォルダーに落とすと、そこへ移す -->
             <Border x:Name="FolderTreePane" DockPanel.Dock="Left" Width="260" Margin="32,0,0,16" CornerRadius="16" Padding="8,10"
                     Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"

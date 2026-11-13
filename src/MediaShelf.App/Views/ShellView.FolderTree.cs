@@ -91,9 +91,14 @@ public partial class ShellView
     /// <summary>フォルダー画面・タグ別の左のツリーで行を選んだ: そこを開く（2026-11-13）。</summary>
     private void OnSideTreeSelected(object sender, RoutedPropertyChangedEventArgs<object> e)
     {
-        if (e.NewValue is SideTreeNode node && DataContext is ShellViewModel shell)
+        // 押した・キーで動かしたときだけ開く（画面を移ったときに、今のタグの行を選び直したのでは開かない）
+        if (e.NewValue is SideTreeNode node && DataContext is ShellViewModel shell && IsUserSelection())
             shell.OpenSideNode(node);
     }
+
+    private static bool IsUserSelection() =>
+        Mouse.LeftButton == MouseButtonState.Pressed
+        || new[] { Key.Up, Key.Down, Key.Left, Key.Right, Key.Home, Key.End, Key.PageUp, Key.PageDown }.Any(Keyboard.IsKeyDown);
 
     private void OnFolderTreeDragOver(object sender, DragEventArgs e)
     {

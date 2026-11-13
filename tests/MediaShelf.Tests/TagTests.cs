@@ -544,6 +544,30 @@ public sealed class TagTests : IDisposable
         Assert.Equal("架空の旅行記", Assert.Single(shell.Works).Title);
     }
 
+    /// <summary>
+    /// タグの作品の画面でも左のツリーを出し、そのタグを選んだ状態にする（2026-11-13 ユーザー希望「タグを推すとサイドバーのタグが消えるので残して」）。
+    /// ツリーでまとまりを選ぶと、そのまとまりのタグのカードに戻る。
+    /// </summary>
+    [Fact]
+    public async Task TagView_KeepsTheTagTree_AndSelectsTheTag()
+    {
+        _library.SetWorkTags(Work("夜明けの記録"), ["SF"]);
+        var shell = Shell();
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "タグ別");
+
+        shell.OpenTagView("SF");
+        var all = shell.TagTree.Single(n => n.Key == ShellViewModel.AllTagsGroup);
+        await all.LoadChildrenAsync();
+        await Task.Yield();
+
+        Assert.True(shell.ShowTagTreeInView);
+        Assert.Contains(all.Children, n => n.Header == "SF" && n.IsSelected);
+
+        shell.OpenSideNode(all);
+        Assert.True(shell.IsTagsPage);
+        Assert.False(shell.ShowTagTreeInView);
+    }
+
     /// <summary>タグの絞り込みは、ほかの画面に移ると外す（2026-11-13 ユーザー希望「タグが他の画面に行っても保持されるがこれはOFFで」）。</summary>
     [Fact]
     public void TagFilter_IsClearedWhenMovingToAnotherPage()
