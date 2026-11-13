@@ -199,9 +199,12 @@ public sealed class SheetHeight : IValueConverter
 {
     public static readonly SheetHeight Instance = new();
 
-    /// <remarks>2026-11-12「音声はDlsiteみたいなUIで再生したい」: 再生の画面として、取っ手（20）と少しの隙間を残してほぼ全面に出す（前は 62%）。</remarks>
+    /// <remarks>
+    /// 2026-11-12「音声はDlsiteみたいなUIで再生したい」でほぼ全面にしたが、2026-11-13「全画面にしなくてもいいように思います。
+    /// 前の表示高さくらいで十分」で前の高さ（62%）に戻した。
+    /// </remarks>
     public static double For(double available) =>
-        available <= 0 ? 0 : Math.Max(0, available - 28);
+        available <= 0 ? 0 : Math.Max(0, Math.Min(Math.Max(available * 0.62, 380), available - 56));
 
     public object Convert(object value, Type targetType, object parameter, CultureInfo culture) =>
         value is double height ? For(height) : 0d;
