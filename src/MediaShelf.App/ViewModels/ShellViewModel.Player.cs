@@ -69,6 +69,7 @@ public sealed partial class ShellViewModel
         OnPropertyChanged(nameof(PlayingWork));
         NotifyActionWork();
         UpdateViewerItems();
+        UpdateTabTitle(); // 2026-11-13: 動画を開いたタブも、ビューアと同じく見ている作品の名前にする
     }
 
     /// <summary>アプリ内のプレイヤーで再生する動画か。</summary>

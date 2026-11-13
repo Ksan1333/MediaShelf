@@ -101,14 +101,32 @@ public partial class ShellView : UserControl
     /// </summary>
     private void OnWorkListSizeChanged(object sender, SizeChangedEventArgs e) => FitListColumns();
 
+    /// <summary>狭いときに隠す列（隠す順）と、隠す前の幅。</summary>
+    private readonly Dictionary<GridViewColumn, double> _shownWidths = [];
+
+    private GridViewColumn[] OptionalColumns => [HandlingColumn, StateColumn, AgeColumn, SizeColumn];
+
     private void FitListColumns()
     {
         if (WorkListView.ActualWidth <= 0)
             return;
-        var fixedWidth = WorkGrid.Columns.Where(c => c != TitleColumn && c != TagsColumn).Sum(c => c.ActualWidth > 0 ? c.ActualWidth : c.Width);
-        var rest = WorkListView.ActualWidth - fixedWidth - SystemParameters.VerticalScrollBarWidth - 16; // 行の左右の余白とスクロールバー
+        var optional = OptionalColumns;
+        foreach (var column in optional.Where(c => c.Width > 0))
+            _shownWidths[column] = WidthOf(column);
+        var fixedWidth = WorkGrid.Columns.Where(c => c != TitleColumn && c != TagsColumn && !optional.Contains(c)).Sum(WidthOf);
+        var available = WorkListView.ActualWidth - fixedWidth - SystemParameters.VerticalScrollBarWidth - 16; // 行の左右の余白とスクロールバー
+        // 2026-11-13: 1024 幅では「年齢区分」「扱い」が切れて横にスクロールした。タイトルとタグが最小の幅をとれないときは、扱い・状態・年齢区分・容量の順に隠す
+        var shown = optional.ToList();
+        while (shown.Count > 0 && available - shown.Sum(Remembered) < 240)
+            shown.RemoveAt(0);
+        foreach (var column in optional)
+            column.Width = shown.Contains(column) ? Remembered(column) : 0;
+        var rest = available - shown.Sum(Remembered);
         TitleColumn.Width = Math.Max(160, Math.Floor(rest * 2 / 3));
         TagsColumn.Width = Math.Max(80, Math.Floor(rest - TitleColumn.Width));
+
+        static double WidthOf(GridViewColumn column) => column.ActualWidth > 0 ? column.ActualWidth : column.Width;
+        double Remembered(GridViewColumn column) => _shownWidths.TryGetValue(column, out var width) ? width : WidthOf(column);
     }
 
     /// <summary>並べ替えている列の見出しに ▲（昇順）／▼（降順）を付ける。</summary>

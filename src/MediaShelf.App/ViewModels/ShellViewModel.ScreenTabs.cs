@@ -157,11 +157,11 @@ public sealed partial class ShellViewModel
             return;
         var host = HostOf(SelectedNav);
         string title, path;
-        if (Viewer is not null && ViewedRow() is { } viewed)
+        if ((Viewer is not null || IsVideoFull) && ViewedRow() is { } viewed)
         {
-            // 2026-11-12: ビューアを開いているタブは、見ている作品の名前
+            // 2026-11-12: ビューアを開いているタブは、見ている作品の名前。2026-11-13: 動画のプレイヤーも同じ（前は一覧の名前のままだった）
             _activeTab.Title = viewed.Title;
-            _activeTab.Glyph = _viewerWork is not null ? "\uE736" : "\uE8B9"; // 本は読む・画像は写真
+            _activeTab.Glyph = IsVideoFull ? ((char)0xE714).ToString() : _viewerWork is not null ? "\uE736" : "\uE8B9"; // 動画・本は読む・画像は写真
             _activeTab.TileKey = host;
             _activeTab.Path = $"{host.Label} › {viewed.Title}";
             return;

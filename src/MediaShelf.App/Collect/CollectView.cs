@@ -174,11 +174,12 @@ public sealed class CollectView : UserControl
         icons = new SiteIcons(Path.Combine(folder, "icons"));
         foreach (var (source, _, home) in SiteList)
         {
-            var page = new SitePage(store, downloads, source, home, SetStatus);
+            // 2026-11-13: 前は窓の右端までくっついていた。タブの段と同じ 16 の余白を左右にとる
+            var page = new SitePage(store, downloads, source, home, SetStatus) { Margin = PageMargin };
             page.RegisterCreatorRequested += RegisterCreator;
             sites.Add(page);
         }
-        urlPage = new UrlPage(store, downloads, SetStatus);
+        urlPage = new UrlPage(store, downloads, SetStatus) { Margin = PageMargin };
         urlPage.RegisterCreatorRequested += RegisterCreator;
 
         // アーティストの画面（段階4）: 作者のアイコン・アカウントの自動の足し・作品を作者のフォルダーへ移す
@@ -378,6 +379,9 @@ public sealed class CollectView : UserControl
     }
 
     /// <summary>選んでいないサイトの画面は Hidden（裏でブラウザを起動・読み込みしておく。Collapsed だとタブを押すまで始まらない）。</summary>
+    /// <summary>サイトと URL から保存の画面の余白（タブの段の左右と合わせる）。</summary>
+    static readonly Thickness PageMargin = new(16, 0, 16, 8);
+
     static Visibility HiddenState(FrameworkElement page) => page is SitePage or UrlPage ? Visibility.Hidden : Visibility.Collapsed;
 
     async Task InitializeBrowsersAsync()

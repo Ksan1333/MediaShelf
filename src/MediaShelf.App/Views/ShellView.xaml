@@ -1880,10 +1880,10 @@
                                 <GridViewColumn Header="作者" Width="120" DisplayMemberBinding="{Binding Author}" />
                                 <GridViewColumn x:Name="TagsColumn" Header="タグ" Width="130" DisplayMemberBinding="{Binding TagsText}" />
                                 <GridViewColumn Header="日付" Width="90" DisplayMemberBinding="{Binding DateText}" />
-                                <GridViewColumn Header="容量" Width="76" DisplayMemberBinding="{Binding SizeText}" />
-                                <GridViewColumn Header="状態" Width="76" DisplayMemberBinding="{Binding StateLabel}" />
-                                <GridViewColumn Header="年齢区分" Width="124" DisplayMemberBinding="{Binding AgeLabel}" />
-                                <GridViewColumn Header="扱い" Width="64" DisplayMemberBinding="{Binding HandlingLabel}" />
+                                <GridViewColumn x:Name="SizeColumn" Header="容量" Width="76" DisplayMemberBinding="{Binding SizeText}" />
+                                <GridViewColumn x:Name="StateColumn" Header="状態" Width="76" DisplayMemberBinding="{Binding StateLabel}" />
+                                <GridViewColumn x:Name="AgeColumn" Header="年齢区分" Width="124" DisplayMemberBinding="{Binding AgeLabel}" />
+                                <GridViewColumn x:Name="HandlingColumn" Header="扱い" Width="64" DisplayMemberBinding="{Binding HandlingLabel}" />
                             </GridView>
                         </ListView.View>
                     </ListView>
@@ -2101,8 +2101,10 @@
                                     <TextBlock Style="{StaticResource NavTileGlyph}" Text="{Binding AllNavItem.Glyph}" />
                                 </Border>
                                 <StackPanel VerticalAlignment="Center">
-                                    <TextBlock Text="メディア別" FontSize="14" FontWeight="Medium" />
-                                    <TextBlock Text="すべてのメディアの作品（名前・対象は変えられません）" FontSize="12" Foreground="{StaticResource MutedBrush}" />
+                                    <TextBlock Text="メディア別" FontSize="14" FontWeight="Medium" TextTrimming="CharacterEllipsis" />
+                                    <!-- 2026-11-13: 窓が狭いと「色」ボタンの下で切れていた。短くして、はみ出す分は … にする -->
+                                    <TextBlock Text="すべてのメディアの作品" FontSize="12" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis"
+                                               ToolTip="すべてのメディアの作品が並びます（名前・対象は変えられません）" />
                                 </StackPanel>
                             </DockPanel>
                             <Grid>
@@ -3019,11 +3021,16 @@
                     </Border>
 
                     <!-- 操作の帯: 種類の絞り込み・ページ・選んだものをごみ箱へ -->
-                    <DockPanel x:Name="DuplicateToolbar" Margin="0,14,0,6" LastChildFill="False" Visibility="{Binding HasDuplicateResult, Converter={StaticResource BoolToVisibility}}">
-                        <ItemsControl DockPanel.Dock="Left" ItemsSource="{Binding DuplicateKindOptions}" Focusable="False" VerticalAlignment="Center">
+                    <!-- 2026-11-13: 前は DockPanel で、窓が狭いと「選んだ N 件」が右のボタンの下にもぐった。左の絞り込みは残りの幅で折り返す -->
+                    <Grid x:Name="DuplicateToolbar" Margin="0,14,0,6" Visibility="{Binding HasDuplicateResult, Converter={StaticResource BoolToVisibility}}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <ItemsControl ItemsSource="{Binding DuplicateKindOptions}" Focusable="False" VerticalAlignment="Center">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
-                                    <StackPanel Orientation="Horizontal" />
+                                    <WrapPanel Orientation="Horizontal" />
                                 </ItemsPanelTemplate>
                             </ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate>
@@ -3036,13 +3043,15 @@
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
-                        <Button DockPanel.Dock="Right" Margin="8,0,0,0" Style="{StaticResource DangerButton}" Padding="16,7" Content="{Binding DuplicateRecycleButtonText}"
-                                Command="{Binding RecycleDuplicatesCommand}" IsEnabled="{Binding HasDuplicateSelection}"
-                                ToolTip="選んだファイルを、残すファイルと読み比べてからごみ箱へ移す（確認の画面のあとで）" />
-                        <Button DockPanel.Dock="Right" Margin="8,0,0,0" Style="{StaticResource FilterButton}" Content="選択を外す"
-                                Command="{Binding ClearDuplicateSelectionCommand}" Visibility="{Binding HasDuplicateSelection, Converter={StaticResource BoolToVisibility}}" />
-                        <TextBlock DockPanel.Dock="Right" Margin="12,0,4,0" VerticalAlignment="Center" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding DuplicateSelectionText}" />
-                    </DockPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top">
+                            <TextBlock Margin="12,0,4,0" VerticalAlignment="Center" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding DuplicateSelectionText}" />
+                            <Button Margin="8,0,0,0" Style="{StaticResource FilterButton}" Content="選択を外す"
+                                    Command="{Binding ClearDuplicateSelectionCommand}" Visibility="{Binding HasDuplicateSelection, Converter={StaticResource BoolToVisibility}}" />
+                            <Button Margin="8,0,0,0" Style="{StaticResource DangerButton}" Padding="16,7" Content="{Binding DuplicateRecycleButtonText}"
+                                    Command="{Binding RecycleDuplicatesCommand}" IsEnabled="{Binding HasDuplicateSelection}"
+                                    ToolTip="選んだファイルを、残すファイルと読み比べてからごみ箱へ移す（確認の画面のあとで）" />
+                        </StackPanel>
+                    </Grid>
                 </StackPanel>
 
                 <!-- ページ送り（下に固定） -->
