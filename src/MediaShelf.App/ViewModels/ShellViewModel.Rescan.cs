@@ -143,11 +143,10 @@ public sealed partial class ShellViewModel
             return Media(media);
         if (IsFolderMode)
         {
-            if (_location.RootId is not { } rootId)
-                return ("すべて", All());
-            var leaf = System.IO.Path.GetFileName(_location.Path);
-            var title = leaf.Length > 0 ? leaf : _roots.FirstOrDefault(r => r.Root.Id == rootId)?.Root.DisplayName ?? "";
-            return Folders($"「{title}」", [(rootId, _location.Path)]);
+            // 2026-11-13: PC のフォルダーを見る。登録したフォルダーの中なら、そのフォルダーをライブラリに読み直せる
+            if (!_location.IsDisk || LibraryLocationOf(_location.Path) is not { RootId: { } rootId } library)
+                return null;
+            return Folders($"「{DiskName(_location.Path)}」", [(rootId, library.Path)]);
         }
         if (SelectedNav is { Label: MediaHubLabel })
         {

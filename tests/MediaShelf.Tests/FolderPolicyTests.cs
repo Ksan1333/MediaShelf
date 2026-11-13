@@ -179,9 +179,10 @@ public sealed class FolderPolicyTests : IDisposable
     [Fact]
     public async Task FolderMenu_SetsHandlingAndAge_AndCardsBlur()
     {
-        var shell = TestShell.ShowAllMedia(Shell()); // 2026-11-12 からフォルダー画面は隠していないメディアの作品だけ
+        var shell = Shell();
         shell.SelectedNav = shell.NavItems.Single(n => n.IsFolderBrowser);
-        shell.OpenItemCommand.Execute(shell.Items.OfType<FolderItem>().Single());
+        shell.NavigateTo(FolderLocation.OnDisk(_library.GetRoots().Single().CurrentPath!)); // 2026-11-13: フォルダー画面は PC のフォルダー
+        await shell.FolderLoading;
         shell.SelectCommand.Execute(shell.Items.OfType<FolderItem>().Single(f => f.Title == "60_picture"));
 
         await shell.SetFolderAgeRatingCommand.ExecuteAsync("r18");
@@ -194,8 +195,10 @@ public sealed class FolderPolicyTests : IDisposable
         Assert.Contains("R18", folder.Subtitle);
 
         shell.OpenItemCommand.Execute(folder);
+        await shell.FolderLoading;
         shell.OpenItemCommand.Execute(shell.Items.OfType<FolderItem>().Single(f => f.Title == "@camera"));
-        var photo = shell.Works.First();
+        await shell.FolderLoading;
+        var photo = shell.Works.First(); // フォルダー画面のファイルもフォルダーの年齢区分を受け継ぐ
         Assert.True(photo.IsBlurred); // 既定は R18 をぼかす
         Assert.False(photo.CanEditFiles);
         Assert.False(shell.RenameCommand.CanExecute(photo));
@@ -203,6 +206,7 @@ public sealed class FolderPolicyTests : IDisposable
 
         // 子フォルダーの「親に従う」の表示
         shell.GoUpCommand.Execute(null);
+        await shell.FolderLoading;
         Assert.Equal("親フォルダーに従う（R18）", shell.Items.OfType<FolderItem>().Single(f => f.Title == "@camera").InheritedAgeText);
     }
 

@@ -361,39 +361,57 @@ public sealed class GalleryViewTests : IDisposable
         Assert.Equal(new ViewSettings(), new ViewSettingsStore(path).Load());
     }
 
-    private static void OpenFolder(ShellViewModel shell, string title) =>
-        shell.OpenItemCommand.Execute(shell.Items.OfType<FolderItem>().Single(f => f.Title == title));
+    private string RootPath => _library.GetRoots().Single().CurrentPath!;
 
-    [Fact]
-    public void FolderMode_BrowsesLikeExplorer()
+    /// <summary>フォルダー画面で PC のフォルダーを開き、読み終わるまで待つ。</summary>
+    private static async Task OpenOnDisk(ShellViewModel shell, string path)
     {
-        var shell = TestShell.ShowAllMedia(Shell()); // 2026-11-12 からフォルダー画面は隠していないメディアの作品だけ
-        var matchers = _library.GetMediaDefinitions().Select(m => new MediaMatcher(m)).ToList();
-        var total = shell.Works.Count(r => matchers.Any(m => m.Contains(r.Work))); // どのメディアにもない作品（「その他」）は出さない
-        Assert.True(total < shell.Works.Count);
+        shell.NavigateTo(FolderLocation.OnDisk(path));
+        await shell.FolderLoading;
+    }
+
+    /// <summary>
+    /// 2026-11-13 ユーザー希望「フォルダではPCのすべてのフォルダを閲覧できる形にしてください。メディア形式で自動で整理することもなくフラットにしてほしいです」:
+    /// 一番上はドライブの一覧。中ではサブフォルダーとファイルをそのまま並べる（作品にまとめない）。
+    /// </summary>
+    [Fact]
+    public async Task FolderMode_BrowsesThePcLikeExplorer()
+    {
+        var shell = Shell();
         shell.SelectedNav = shell.NavItems.Single(n => n.IsFolderBrowser);
 
-        // 一番上はルートの一覧
-        var root = Assert.IsType<FolderItem>(Assert.Single(shell.Items));
-        Assert.Equal((DemoLibrary.RootName, total), (root.Title, root.Count));
+        // 一番上はドライブ（フォルダーの設定は出さない）
+        Assert.All(shell.Items, i => Assert.IsType<FolderItem>(i));
+        var drive = Path.GetPathRoot(RootPath)!.TrimEnd('\\');
+        var driveItem = shell.Items.OfType<FolderItem>().Single(f => f.Title.EndsWith($"({drive})", StringComparison.Ordinal));
+        Assert.False(driveItem.HasSettings);
+        Assert.Equal(["PC"], shell.Breadcrumbs.Select(b => b.Label));
+        Assert.False(shell.CanGoUp);
 
-        OpenFolder(shell, DemoLibrary.RootName);
-        Assert.Equal(total, shell.Items.OfType<FolderItem>().Sum(f => f.Count) + shell.Works.Count);
-        OpenFolder(shell, "40_voice");
+        // 中はディスクのとおり（作品のフォルダーも 1 つのフォルダー、ZIP も 1 つのファイル）
+        var voice = Path.Combine(RootPath, "40_voice");
+        await OpenOnDisk(shell, voice);
+        Assert.Equal(Directory.GetDirectories(voice).Select(Path.GetFileName).Order(), shell.Items.OfType<FolderItem>().Select(f => f.Title).Order());
+        Assert.Equal(Directory.GetFiles(voice).Select(Path.GetFileName).Order(), shell.Works.Select(w => w.Title).Order());
+        Assert.Contains(shell.Works, w => w.Title == "RJ00000004.zip"); // ZIP の作品も 1 つのファイル
+        Assert.IsType<FolderItem>(shell.Items[0]); // フォルダーが先
+        Assert.Equal($"{Directory.GetDirectories(voice).Length} フォルダー・{Directory.GetFiles(voice).Length} ファイル", shell.CountText);
+        Assert.Equal("PC", shell.Breadcrumbs[0].Label);
+        Assert.Equal([DemoLibrary.RootName, "40_voice"], shell.Breadcrumbs.TakeLast(2).Select(b => b.Label));
 
-        // フォルダーが先、続いてこの場所の作品だけ
-        Assert.Equal(["単体"], shell.Items.OfType<FolderItem>().Select(f => f.Title));
-        Assert.IsType<FolderItem>(shell.Items[0]);
-        Assert.Equal(["架空のささやき", "架空の音声作品", "架空の動画作品"], shell.Works.Select(w => w.Title).Order());
-        Assert.Equal(["ライブラリ", DemoLibrary.RootName, "40_voice"], shell.Breadcrumbs.Select(b => b.Label));
-        Assert.Equal("1 フォルダー・3 件", shell.CountText);
+        // 登録したフォルダーの中のフォルダーには、フォルダーの設定を付けられる
+        var single = shell.Items.OfType<FolderItem>().Single(f => f.Title == "単体");
+        Assert.True(single.HasSettings);
+        Assert.Equal(@"40_voice\単体", single.LibraryLocation!.Path);
 
         shell.GoUpCommand.Execute(null);
-        Assert.Equal("", shell.CurrentLocation.Path);
+        await shell.FolderLoading;
+        Assert.Equal(RootPath.TrimEnd('\\'), shell.CurrentLocation.Path.TrimEnd('\\'));
         shell.GoBackCommand.Execute(null);
-        Assert.Equal("40_voice", shell.CurrentLocation.Path);
+        await shell.FolderLoading;
+        Assert.Equal(voice, shell.CurrentLocation.Path);
         shell.GoForwardCommand.Execute(null);
-        Assert.Equal("", shell.CurrentLocation.Path);
+        await shell.FolderLoading;
         Assert.False(shell.CanGoForward);
 
         shell.GoToBreadcrumbCommand.Execute(shell.Breadcrumbs[0]);
@@ -403,7 +421,7 @@ public sealed class GalleryViewTests : IDisposable
 
     /// <summary>
     /// 2026-11-13 ユーザー希望「そのフォルダを開いたら ls した結果を最新にするってだけでもできないんだろうか」:
-    /// 走査したあとに足したファイルも、そのフォルダーを開けば（再走査を押さなくても）並ぶ。
+    /// あとから足したファイルも、そのフォルダーを開けば並び、登録したフォルダーの中ならライブラリにも入る。
     /// </summary>
     [Fact]
     public async Task FolderMode_OpeningAFolder_PicksUpFilesAddedSinceTheScan()
@@ -415,29 +433,34 @@ public sealed class GalleryViewTests : IDisposable
         TestShell.Flat(shell);
         shell.Reload();
         TestShell.ShowAllMedia(shell);
-        var rootPath = _library.GetRoots().Single().CurrentPath!;
-        var added = Path.Combine(rootPath, "40_voice", "架空の新しい朗読.mp3");
-        File.Copy(Path.Combine(rootPath, @"40_voice\[RJ00000001] 架空の音声作品\mp3\01 はじまり.mp3"), added);
+        var added = Path.Combine(RootPath, "40_voice", "架空の新しい朗読.mp3");
+        File.Copy(Path.Combine(RootPath, @"40_voice\[RJ00000001] 架空の音声作品\mp3\01 はじまり.mp3"), added);
         File.SetLastWriteTimeUtc(added, DateTime.UtcNow.AddYears(-1)); // 写してきたファイル（更新日時は古いまま）
 
         shell.SelectedNav = shell.NavItems.Single(n => n.IsFolderBrowser);
-        OpenFolder(shell, DemoLibrary.RootName);
-        OpenFolder(shell, "40_voice");
+        await OpenOnDisk(shell, Path.Combine(RootPath, "40_voice"));
+        Assert.Contains(shell.Works, w => w.Title == "架空の新しい朗読.mp3");
 
-        for (var i = 0; i < 200 && (shell.IsScanning || !shell.Works.Any(w => w.Title == "架空の新しい朗読")); i++)
+        for (var i = 0; i < 200 && (shell.IsScanning || !_library.ListWorks().Any(w => w.Title == "架空の新しい朗読")); i++)
             await Task.Delay(50);
-        Assert.Contains(shell.Works, w => w.Title == "架空の新しい朗読");
+        Assert.Contains(_library.ListWorks(), w => w.Title == "架空の新しい朗読");
         Assert.True(File.Exists(_temp.Combine("data", "folder-checks.json"))); // 見た一覧を覚える（次は変わったときだけ読む）
+
+        // 開いたままでも、最新の状態にすれば消えたファイルは並ばない
+        File.Delete(added);
+        shell.ReloadFolderCommand.Execute(null);
+        await shell.FolderLoading;
+        Assert.DoesNotContain(shell.Works, w => w.Title == "架空の新しい朗読.mp3");
     }
 
     [Fact]
-    public void FolderMode_OpeningAWorkStillOpensIt_AndSearchFiltersFolders()
+    public async Task FolderMode_SearchFiltersTheNamesInThisFolder()
     {
         var shell = Shell();
         shell.SelectedNav = shell.NavItems.Single(n => n.IsFolderBrowser);
-        OpenFolder(shell, DemoLibrary.RootName);
+        await OpenOnDisk(shell, RootPath);
 
-        shell.SearchText = "朗読";
+        shell.SearchText = "VOICE";
 
         Assert.Equal(["40_voice"], shell.Items.OfType<FolderItem>().Select(f => f.Title));
         Assert.Empty(shell.Works);
@@ -540,7 +563,7 @@ public sealed class GalleryViewTests : IDisposable
     }
 
     [Fact]
-    public void SortApplies_WithinGroups_AndToFolders()
+    public async Task SortApplies_WithinGroups_AndToFolderFiles()
     {
         var shell = Shell();
         shell.SortBy = SortBy.Size;
@@ -549,11 +572,11 @@ public sealed class GalleryViewTests : IDisposable
         foreach (var group in shell.Works.GroupBy(w => w.GroupLabel))
             Assert.Equal(group.Select(w => w.Work.SizeBytes).OrderDescending(), group.Select(w => w.Work.SizeBytes));
 
+        // フォルダー画面のファイルも大きさの順（フォルダーが先）
         shell.SelectedNav = shell.NavItems.Single(n => n.IsFolderBrowser);
-        OpenFolder(shell, DemoLibrary.RootName);
-        var folders = shell.Items.OfType<FolderItem>().ToList();
-        Assert.Equal(folders.Select(f => f.SizeBytes).OrderDescending(), folders.Select(f => f.SizeBytes));
-        Assert.All(shell.Items.Take(folders.Count), i => Assert.IsType<FolderItem>(i)); // フォルダーが先
+        await OpenOnDisk(shell, Path.Combine(RootPath, "10_video"));
+        Assert.Equal(shell.Works.Select(w => w.Work.SizeBytes).OrderDescending(), shell.Works.Select(w => w.Work.SizeBytes));
+        Assert.IsType<FolderItem>(shell.Items[0]);
     }
 
     [Fact]

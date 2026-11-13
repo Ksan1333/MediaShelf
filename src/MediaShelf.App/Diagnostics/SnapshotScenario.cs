@@ -268,8 +268,12 @@ public static class SnapshotScenario
                 else
                     shell.SelectedNav = shell.NavItems.FirstOrDefault(n => n.Label == (page == "集める" ? "サイト" : page))
                         ?? throw new InvalidOperationException("サイドバーにない項目: " + page);
-                if (shell.IsFolderMode && options.Folder is { } folder && library.GetRoots().FirstOrDefault() is { } first)
-                    shell.NavigateTo(new FolderLocation(first.Root.Id, folder.Trim('\\') is "." ? "" : folder.Trim('\\'))); // "." はルートの一番上
+                // 2026-11-13: フォルダー画面は PC のフォルダー。--folder は登録したフォルダーからの相対パス（"." はその一番上）
+                if (shell.IsFolderMode && options.Folder is { } folder && library.GetRoots().FirstOrDefault() is { CurrentPath: { } rootPath })
+                {
+                    shell.NavigateTo(FolderLocation.OnDisk(folder.Trim('\\') is "." ? rootPath : Path.Combine(rootPath, folder.Trim('\\'))));
+                    Wait(shell.FolderLoading);
+                }
                 shell.IsInboxPreview = options.Preview;
                 shell.IsSidebarCollapsed = options.NoSidebar;
                 if (options.SettingsTab is { } settingsTab)

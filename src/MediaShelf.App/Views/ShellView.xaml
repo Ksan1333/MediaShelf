@@ -436,6 +436,48 @@
             </ContextMenu>
 
             <!-- フォルダーの右クリックメニュー（フォルダー画面） -->
+            <!-- 2026-11-13: フォルダー画面のファイル（PC のファイルそのもの）の右クリック。DataContext はファイルの行、PlacementTarget.Tag は ShellViewModel。
+                 エクスプローラーから開いたファイルと同じく、ファイルの操作だけを出す（タグ・お気に入りなど DB の操作は出さない） -->
+            <ContextMenu x:Key="DiskFileMenu" x:Shared="False" Style="{StaticResource DarkContextMenu}">
+                <MenuItem Header="開く" FontWeight="Bold" CommandParameter="{Binding}"
+                          Command="{Binding PlacementTarget.Tag.OpenItemCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8E5;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="プログラムから開く…" CommandParameter="open-with" Command="{Binding PlacementTarget.Tag.DiskFileActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7AC;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <Separator />
+                <MenuItem Header="パスのコピー" CommandParameter="copy-path" Command="{Binding PlacementTarget.Tag.DiskFileActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8C8;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="名前のコピー" CommandParameter="copy-name" Command="{Binding PlacementTarget.Tag.DiskFileActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                <Separator />
+                <MenuItem Header="名前の変更…" InputGestureText="F2" CommandParameter="rename" Command="{Binding PlacementTarget.Tag.DiskFileActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8AC;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="ごみ箱へ…" InputGestureText="Delete" CommandParameter="delete" Command="{Binding PlacementTarget.Tag.DiskFileActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Foreground="{StaticResource DangerBrush}" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="完全に削除…" InputGestureText="Shift+Delete" CommandParameter="permanent" Command="{Binding PlacementTarget.Tag.DiskFileActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                          Visibility="{Binding PlacementTarget.Tag.AllowPermanentDelete, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}" />
+                <Separator />
+                <MenuItem Header="プロパティ" InputGestureText="Alt+Enter" CommandParameter="properties" Command="{Binding PlacementTarget.Tag.DiskFileActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE946;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+            </ContextMenu>
+
             <ContextMenu x:Key="FolderMenu" x:Shared="False" Style="{StaticResource DarkContextMenu}">
                 <MenuItem Header="開く" FontWeight="Bold" CommandParameter="{Binding}"
                           Command="{Binding PlacementTarget.Tag.OpenItemCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
@@ -455,9 +497,10 @@
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE838;" />
                     </MenuItem.Icon>
                 </MenuItem>
-                <Separator />
-                <!-- フォルダー設定（§5.1）。このフォルダーに直接付けた値にチェック。中のフォルダー・作品が受け継ぐ -->
-                <MenuItem Header="扱い">
+                <Separator Visibility="{Binding HasSettings, Converter={StaticResource BoolToVisibility}}" />
+                <!-- フォルダー設定（§5.1）。このフォルダーに直接付けた値にチェック。中のフォルダー・作品が受け継ぐ。
+                     2026-11-13: フォルダー画面は PC のフォルダーを見るので、登録したフォルダーの中のフォルダーにだけ出す -->
+                <MenuItem Header="扱い" Visibility="{Binding HasSettings, Converter={StaticResource BoolToVisibility}}">
                     <MenuItem.Icon>
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE72E;" />
                     </MenuItem.Icon>
@@ -471,7 +514,7 @@
                     <MenuItem Header="新着の整理（新しく増えた作品をここで確かめる。整理対象と同じく変更できる）" IsChecked="{Binding IsHandlingInbox, Mode=OneWay}" CommandParameter="inbox"
                               Command="{Binding PlacementTarget.Tag.SetFolderHandlingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                 </MenuItem>
-                <MenuItem Header="既定の年齢区分">
+                <MenuItem Header="既定の年齢区分" Visibility="{Binding HasSettings, Converter={StaticResource BoolToVisibility}}">
                     <MenuItem.Icon>
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8D7;" />
                     </MenuItem.Icon>
@@ -516,7 +559,7 @@
                         </Style>
                     </MenuItem.ItemContainerStyle>
                 </MenuItem>
-                <MenuItem Header="新しい形式を作る…" CommandParameter="folder"
+                <MenuItem Header="新しい形式を作る…" CommandParameter="folder" Visibility="{Binding HasSettings, Converter={StaticResource BoolToVisibility}}"
                           Command="{Binding PlacementTarget.Tag.CreateFolderFormatCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
             </ContextMenu>
 
@@ -529,6 +572,10 @@
                 <Style.Triggers>
                     <DataTrigger Binding="{Binding IsFolder}" Value="True">
                         <Setter Property="ContextMenu" Value="{StaticResource FolderMenu}" />
+                    </DataTrigger>
+                    <!-- 2026-11-13: フォルダー画面のファイル -->
+                    <DataTrigger Binding="{Binding IsDiskFile}" Value="True">
+                        <Setter Property="ContextMenu" Value="{StaticResource DiskFileMenu}" />
                     </DataTrigger>
                     <!-- v0.59.0: 「フォルダーにまとめる」のグループは、中の作品をまとめて変えるメニュー -->
                     <DataTrigger Binding="{Binding KindLabel}" Value="グループ">
@@ -1420,13 +1467,13 @@
                            Visibility="{Binding IsGalleryPage, Converter={StaticResource BoolToVisibility}}">
                     <TextBox x:Name="GallerySearchBox" Width="200" Margin="0,0,10,0" VerticalAlignment="Center" Style="{StaticResource SearchBox}" ToolTip="タイトル・作者・タグ・ID で探します"
                              Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged, Delay=200}" />
-                    <Button Style="{StaticResource FilterButton}" Command="{Binding ToggleFavoritesOnlyCommand}" Tag="{Binding FavoritesOnly}">
+                    <Button Style="{StaticResource FilterButton}" Visibility="{Binding ShowWorkFilters, Converter={StaticResource BoolToVisibility}}" Command="{Binding ToggleFavoritesOnlyCommand}" Tag="{Binding FavoritesOnly}">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE735;" VerticalAlignment="Center" />
                             <TextBlock Margin="6,0,0,0" Text="お気に入りのみ" />
                         </StackPanel>
                     </Button>
-                    <Button Style="{StaticResource FilterButton}" Click="OnDropDownClick" Tag="{Binding IsAgeFiltered}">
+                    <Button Style="{StaticResource FilterButton}" Visibility="{Binding ShowWorkFilters, Converter={StaticResource BoolToVisibility}}" Click="OnDropDownClick" Tag="{Binding IsAgeFiltered}">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="{Binding AgeFilterLabel}" />
                             <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE70D;" FontSize="9" Margin="8,0,0,0" VerticalAlignment="Center" />
@@ -1441,7 +1488,7 @@
                             </ContextMenu>
                         </Button.ContextMenu>
                     </Button>
-                    <Button Style="{StaticResource FilterButton}" Click="OnDropDownClick" Tag="{Binding HasTagFilter}" IsEnabled="{Binding HasTags}"
+                    <Button Style="{StaticResource FilterButton}" Visibility="{Binding ShowWorkFilters, Converter={StaticResource BoolToVisibility}}" Click="OnDropDownClick" Tag="{Binding HasTagFilter}" IsEnabled="{Binding HasTags}"
                             ToolTip="クリックするたびに 含む（＋）→ 除く（－）→ 指定なし と切り替わります">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8EC;" VerticalAlignment="Center" />
@@ -1473,7 +1520,7 @@
                         </Button.ContextMenu>
                     </Button>
                     <!-- 拡張子（v0.56.0。設計 §7。D10）: いま開いている項目の作品の拡張子を件数つきで並べ、チェックしたものだけを出す -->
-                    <Button Style="{StaticResource FilterButton}" Click="OnDropDownClick" Tag="{Binding HasExtensionFilter}" IsEnabled="{Binding HasExtensions}"
+                    <Button Style="{StaticResource FilterButton}" Visibility="{Binding ShowWorkFilters, Converter={StaticResource BoolToVisibility}}" Click="OnDropDownClick" Tag="{Binding HasExtensionFilter}" IsEnabled="{Binding HasExtensions}"
                             ToolTip="チェックした拡張子の作品だけを出します（フォルダーの作品は、中でいちばん多いファイルの拡張子）">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8A5;" VerticalAlignment="Center" />
@@ -1653,6 +1700,9 @@
                             <Button Style="{StaticResource NavButton}" Content="&#xE72A;" ToolTip="進む (Alt+→)" Command="{Binding GoForwardCommand}" IsEnabled="{Binding CanGoForward}" />
                             <Button Style="{StaticResource NavButton}" Content="&#xE74A;" ToolTip="上へ (Alt+↑)" Command="{Binding GoUpCommand}" IsEnabled="{Binding CanGoUp}" />
                         </StackPanel>
+                        <!-- 2026-11-13: 開いているフォルダーをディスクから読み直す -->
+                        <Button DockPanel.Dock="Right" Style="{StaticResource NavButton}" Content="&#xE72C;" ToolTip="最新の状態にする (F5)" Command="{Binding ReloadFolderCommand}"
+                                AutomationProperties.Name="最新の状態にする" />
                         <ItemsControl ItemsSource="{Binding Breadcrumbs}" Margin="6,0,0,0" VerticalAlignment="Center">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>

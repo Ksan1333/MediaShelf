@@ -183,7 +183,7 @@ public sealed partial class ShellViewModel
     private void Click(GalleryItem? item)
     {
         Select(item);
-        if (item is WorkRow row && ClickToPreview && IsGalleryPage)
+        if (item is WorkRow row && ClickToPreview && IsGalleryPage && !IsLoose(row.Work))
             ClickPreviewRequested?.Invoke(row);
     }
 

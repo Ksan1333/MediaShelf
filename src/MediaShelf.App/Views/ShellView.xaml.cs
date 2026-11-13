@@ -305,9 +305,14 @@ public partial class ShellView : UserControl
             // v0.58.0: 「フォルダーにまとめる」でグループに入っているときは、グループの一覧へ戻る
             (ModifierKeys.Alt, Key.Left or Key.Up) when shell.IsInGroup || shell.IsAuthorView || shell.IsTagView => shell.CloseGroupCommand,
             (ModifierKeys.None, Key.Back) when (shell.IsInGroup || shell.IsAuthorView || shell.IsTagView) && !typing => shell.CloseGroupCommand,
-            (ModifierKeys.None, Key.F2) when !typing && shell.SelectedWork is not null => shell.RenameCommand,
-            (ModifierKeys.None, Key.Delete) when !typing && shell.SelectedWork is not null => shell.DeleteCommand,
-            (ModifierKeys.Shift, Key.Delete) when !typing && shell.SelectedWork is not null => shell.PermanentDeleteCommand,
+            // 2026-11-13: フォルダー画面のファイルは、エクスプローラーから開いたファイルと同じ操作
+            (ModifierKeys.None, Key.F5) when folder => shell.ReloadFolderCommand,
+            (ModifierKeys.None, Key.F2) when folder && !typing && shell.IsDiskSingle => new ParameterCommand(shell.DiskFileActionCommand, "rename"),
+            (ModifierKeys.None, Key.Delete) when folder && !typing && shell.IsDiskSingle | shell.IsMultiSelected => new ParameterCommand(shell.DiskFileActionCommand, "delete"),
+            (ModifierKeys.Shift, Key.Delete) when folder && !typing && shell.AllowPermanentDelete => new ParameterCommand(shell.DiskFileActionCommand, "permanent"),
+            (ModifierKeys.None, Key.F2) when !folder && !typing && shell.SelectedWork is not null => shell.RenameCommand,
+            (ModifierKeys.None, Key.Delete) when !folder && !typing && shell.SelectedWork is not null => shell.DeleteCommand,
+            (ModifierKeys.Shift, Key.Delete) when !folder && !typing && shell.SelectedWork is not null => shell.PermanentDeleteCommand,
             (ModifierKeys.Control, Key.A) when !typing && shell.IsGalleryPage => shell.SelectAllCommand,
             _ => null,
         };

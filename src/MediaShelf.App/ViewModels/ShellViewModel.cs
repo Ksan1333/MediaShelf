@@ -561,7 +561,7 @@ public sealed partial class ShellViewModel : ObservableObject
 
     private void OnBlurChanged()
     {
-        foreach (var row in _rowCache.Values)
+        foreach (var row in _rowCache.Values.Concat(_diskRows.Values))
             (row.IsBlurred, row.BlurRadius) = (ShouldBlur(row.Work), BlurRadius);
         SaveSettings();
     }
@@ -614,9 +614,10 @@ public sealed partial class ShellViewModel : ObservableObject
     public bool IsEmpty => Items.Count == 0;
 
     public string CountText => (IsFolderMode && _folders.Count > 0
-        ? Works.Count == 0 ? $"{_folders.Count:N0} フォルダー" : $"{_folders.Count:N0} フォルダー・{Works.Count:N0} 件" // v0.78.0: 作品がない階層では「0 件」を出さない
+        ? Works.Count == 0 ? $"{_folders.Count:N0} フォルダー" : $"{_folders.Count:N0} フォルダー・{Works.Count:N0} ファイル" // v0.78.0: 作品がない階層では「0 件」を出さない
         : IsInGroup ? $"{OpenGroupLabel}: {Items.Count:N0} 件（全 {Works.Count:N0} 件）"
         : Items.Count > 0 && Items[0] is GroupCard ? $"{Items.Count:N0} グループ・{Works.Count:N0} 件"
+        : IsFolderMode ? $"{Works.Count:N0} ファイル"
         : $"{Works.Count:N0} 件") + (IsMultiSelected ? $"（{SelectionCount:N0} 件を選択中）" : "");
 
     public string EmptyMessage => _allWorks.Count == 0
@@ -639,6 +640,7 @@ public sealed partial class ShellViewModel : ObservableObject
         OnPropertyChanged(nameof(ViewerItemsText));
         OnPropertyChanged(nameof(IsHoverPreviewPage));
         OnPropertyChanged(nameof(IsFolderMode));
+        OnPropertyChanged(nameof(ShowWorkFilters));
         OnPropertyChanged(nameof(IsGalleryPage));
         OnPropertyChanged(nameof(ShowGroupBar));
         OnPropertyChanged(nameof(IsSettingsPage));
@@ -1070,7 +1072,7 @@ public sealed partial class ShellViewModel : ObservableObject
             .ToDictionary(r => r.Work.Id, r => (r.Work, r.LoadedThumbnail!));
         _rowCache.Clear();
         TagItems = MakeTagItems(data.Tags); // v0.69.0: 代表の作品（カードの絵）を選ぶので、作品と一覧の行を作り直してから
-        if (_location.RootId is { } rootId && _roots.All(r => r.Root.Id != rootId))
+        if (_location.RootId is { } rootId && rootId != FolderLocation.Disk && _roots.All(r => r.Root.Id != rootId))
             _location = FolderLocation.Top;
         Roots.Clear();
         var counts = data.Works.GroupBy(w => w.RootId).ToDictionary(g => g.Key, g => g.Count());
@@ -1109,21 +1111,21 @@ public sealed partial class ShellViewModel : ObservableObject
         if (SelectedNav?.Filter is not { } filter)
             return;
         var text = SearchKeys.Normalize(SearchText.Trim());
+        if (IsFolderMode)
+        {
+            // 2026-11-13: フォルダー画面は PC のフォルダーをそのまま見る（ライブラリの作品は使わない）
+            ApplyDisk(text);
+            ApplyGrouping();
+            return;
+        }
         var matched = _allWorks
             .Where(filter)
             .Where(OpenMediaFilter is { } inMedia && UsesMediaCards ? inMedia : _ => true) // v0.69.0: 「すべて」で入ったメディアのカード
             .Select(RowFor)
             .Where(row => text.Length == 0 || row.MatchesKey(text))
             .Where(MakeRowFilter());
-        if (IsFolderMode)
-        {
-            ApplyFolder(matched);
-        }
-        else
-        {
-            _folders = [];
-            _filtered = Sort(matched);
-        }
+        _folders = [];
+        _filtered = Sort(matched);
         ApplyGrouping();
     }
 
@@ -1146,125 +1148,26 @@ public sealed partial class ShellViewModel : ObservableObject
     /// <summary>全部を読み直す前に読み込んであったサムネイル（作品の Id ごと。RowFor で新しい行に渡したら消す）。</summary>
     private Dictionary<string, (WorkSummary Work, System.Windows.Media.ImageSource Image)> _thumbnailCarry = [];
 
-    /// <summary>
-    /// フォルダー画面: 今の場所の直下にある作品と、作品を含むサブフォルダーを並べる（エクスプローラーと同じく、フォルダーが先）。
-    /// 一番上ではルートをフォルダーとして並べる。作品を含まないフォルダーは出さない。
-    /// </summary>
-    private void ApplyFolder(IEnumerable<WorkRow> matched)
-    {
-        var folders = new Dictionary<string, (int Count, long Size)>(StringComparer.OrdinalIgnoreCase);
-        var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var works = new List<WorkRow>();
-        var tops = FolderTops();
-        var topLocations = new Dictionary<string, FolderLocation>(StringComparer.OrdinalIgnoreCase);
-        foreach (var row in matched)
-        {
-            string? folder;
-            if (_location.RootId is null)
-            {
-                // 2026-11-12: 一番上はメディアの対象フォルダー（登録の上のフォルダー @KX などは出さない）
-                if (FolderTopOf(tops, row.Work.RootId, row.Work.SourcePath) is not { } top)
-                    continue;
-                folder = top.RootId + "|" + top.Path;
-                names.TryAdd(folder, top.Path.Length == 0 ? row.RootName : Path.GetFileName(top.Path));
-                topLocations.TryAdd(folder, top);
-            }
-            else if (row.Work.RootId != _location.RootId)
-            {
-                continue;
-            }
-            else
-            {
-                var parent = Path.GetDirectoryName(row.Work.SourcePath) ?? "";
-                if (string.Equals(parent, _location.Path, StringComparison.OrdinalIgnoreCase))
-                {
-                    works.Add(row);
-                    continue;
-                }
-                var prefix = _location.Path.Length == 0 ? "" : _location.Path + "\\";
-                if (!parent.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-                    continue;
-                var rest = parent[prefix.Length..];
-                var slash = rest.IndexOf('\\');
-                folder = prefix + (slash < 0 ? rest : rest[..slash]);
-            }
-            folders.TryGetValue(folder, out var sum);
-            folders[folder] = (sum.Count + 1, sum.Size + row.Work.SizeBytes);
-            names.TryAdd(folder, _location.RootId is null ? row.RootName : Path.GetFileName(folder));
-        }
-
-        var items = folders
-            .Select(f =>
-            {
-                var location = _location.RootId is null ? topLocations[f.Key] : new FolderLocation(_location.RootId, f.Key);
-                var rootId = location.RootId!;
-                return new FolderItem(location, names[f.Key], f.Value.Count, f.Value.Size,
-                    _policies.Resolve(rootId, location.Path), _policies.Own(rootId, location.Path))
-                {
-                    InheritedPolicy = location.Path.Length == 0 ? FolderPolicy.Default
-                        : _policies.Resolve(rootId, Path.GetDirectoryName(location.Path) ?? ""),
-                    Formats = FolderFormatList,
-                };
-            });
-        _folders = SortFolders(items).ToList();
-        _filtered = Sort(works);
-        UpdateBreadcrumbs();
-    }
-
-    /// <summary>
-    /// フォルダー画面の一番上に並べるフォルダー（2026-11-12 ユーザー指摘「@KXが表示されたまま…@KXはメディアフォルダに設定していないはず」）:
-    /// 隠していないメディアの対象フォルダー（中に入っているものは外側だけ）。対象フォルダーのあるメディアがなければ、登録したフォルダー（ルート）。
-    /// </summary>
-    private List<FolderLocation> FolderTops()
-    {
-        var folders = _matchers.Where(m => !m.Media.Hidden).SelectMany(m => m.Media.Folders)
-            .Select(f => new FolderLocation(f.RootId, f.RelativePath.Replace('/', '\\').Trim('\\')))
-            .Distinct().ToList();
-        if (folders.Count == 0)
-            return [.. _roots.Select(r => new FolderLocation(r.Root.Id, ""))];
-        return [.. folders.Where(f => !folders.Any(o => o.RootId == f.RootId && o.Path.Length < f.Path.Length && IsInFolder(f.Path, o.Path)))];
-    }
-
-    private static bool IsInFolder(string path, string folder) =>
-        folder.Length == 0 || path.Equals(folder, StringComparison.OrdinalIgnoreCase) || path.StartsWith(folder + "\\", StringComparison.OrdinalIgnoreCase);
-
-    /// <summary>そのパスを含む一番上のフォルダー（self なら、そのフォルダー自身も含む。作品のパスはフォルダー自身にはならない）。</summary>
-    private static FolderLocation? FolderTopOf(List<FolderLocation> tops, string rootId, string path, bool self = false) =>
-        tops.FirstOrDefault(t => t.RootId == rootId && (self ? IsInFolder(path, t.Path) : t.Path.Length == 0 || path.StartsWith(t.Path + "\\", StringComparison.OrdinalIgnoreCase)));
-
-    /// <summary>フォルダー画面の「上へ」の先（一番上のフォルダーからは一覧の一番上）。</summary>
-    private FolderLocation? FolderParent(FolderLocation location) =>
-        location.RootId is { } rootId && FolderTops().Any(t => t.RootId == rootId && t.Path.Equals(location.Path, StringComparison.OrdinalIgnoreCase))
-            ? FolderLocation.Top
-            : location.Parent;
+    /// <summary>フォルダー画面の「上へ」の先（ドライブの一番上からはドライブの一覧）。</summary>
+    private static FolderLocation? FolderParent(FolderLocation location) => location.Parent;
 
     private void UpdateBreadcrumbs()
     {
-        var crumbs = new List<Breadcrumb> { new("ライブラリ", FolderLocation.Top) };
-        if (_location.RootId is { } topRoot && FolderTopOf(FolderTops(), topRoot, _location.Path, self: true) is { } top)
+        // 2026-11-13: PC › ドライブ › フォルダー…
+        var crumbs = new List<Breadcrumb> { new("PC", FolderLocation.Top) };
+        if (_location.IsDisk && Path.GetPathRoot(_location.Path) is { Length: > 0 } drive)
         {
-            // 2026-11-12: メディアの対象フォルダーから（登録の上のフォルダーは出さない）
-            var topName = top.Path.Length == 0 ? _roots.FirstOrDefault(r => r.Root.Id == topRoot)?.Root.DisplayName ?? "?" : Path.GetFileName(top.Path);
-            crumbs.Add(new Breadcrumb(topName, top));
-            var path = top.Path;
-            var rest = _location.Path.Length == top.Path.Length ? "" : _location.Path[(top.Path.Length == 0 ? 0 : top.Path.Length + 1)..];
-            foreach (var part in rest.Split('\\', StringSplitOptions.RemoveEmptyEntries))
+            crumbs.Add(new Breadcrumb(DriveLabel(drive), FolderLocation.OnDisk(drive)));
+            var path = drive;
+            foreach (var part in _location.Path[drive.Length..].Split('\\', StringSplitOptions.RemoveEmptyEntries))
             {
-                path = path.Length == 0 ? part : path + "\\" + part;
-                crumbs.Add(new Breadcrumb(part, new FolderLocation(topRoot, path)));
+                path = Path.Combine(path, part);
+                crumbs.Add(new Breadcrumb(part, FolderLocation.OnDisk(path)));
             }
         }
-        else if (_location.RootId is { } rootId)
-        {
-            var root = _roots.FirstOrDefault(r => r.Root.Id == rootId);
-            crumbs.Add(new Breadcrumb(root?.Root.DisplayName ?? "?", new FolderLocation(rootId, "")));
-            var path = "";
-            foreach (var part in _location.Path.Split('\\', StringSplitOptions.RemoveEmptyEntries))
-            {
-                path = path.Length == 0 ? part : path + "\\" + part;
-                crumbs.Add(new Breadcrumb(part, new FolderLocation(rootId, path)));
-            }
-        }
+        // 深いフォルダーは、PC・ドライブと最後の 3 つだけを出し、間は「…」にまとめる（押すとまとめた最後のフォルダーへ）
+        if (crumbs.Count > 6)
+            crumbs = [crumbs[0], crumbs[1], new Breadcrumb("…", crumbs[^4].Location), .. crumbs.TakeLast(3)];
         Breadcrumbs = crumbs;
         OnPropertyChanged(nameof(CurrentLocation));
         RaiseRescanScope(); // フォルダーの画面は開いているフォルダーを走査し直す
@@ -1288,6 +1191,7 @@ public sealed partial class ShellViewModel : ObservableObject
     private void MoveTo(FolderLocation location)
     {
         _location = location;
+        _diskPath = null; // 開くたびにディスクから読み直す
         SelectedItem = null;
         ResetShown();
         ApplyFilter();
@@ -1345,6 +1249,8 @@ public sealed partial class ShellViewModel : ObservableObject
             OpenMediaCard(mediaId); // v0.69.0: 「すべて」のメディアのカード
         else if (item is GroupCard card)
             OpenGroup(card.Label);
+        else if (item is WorkRow disk && IsFolderMode && IsLoose(disk.Work))
+            await OpenDiskFileAsync(disk); // 2026-11-13: フォルダー画面のファイル
         else if (item is WorkRow row)
             await OpenAsync(row);
     }
@@ -1353,6 +1259,11 @@ public sealed partial class ShellViewModel : ObservableObject
     [RelayCommand]
     private void OpenFolderInExplorer(FolderItem? folder)
     {
+        if (folder is { Location.IsDisk: true })
+        {
+            StatusText = _opener.Open(folder.Location.Path) == OpenResult.Opened ? $"「{folder.Title}」を開きました" : $"「{folder.Title}」を開けませんでした";
+            return;
+        }
         if (folder?.Location.RootId is not { } rootId)
             return;
         var root = _roots.FirstOrDefault(r => r.Root.Id == rootId);
@@ -1375,9 +1286,17 @@ public sealed partial class ShellViewModel : ObservableObject
     {
         if (_thumbnails is not null && IsLoose(row.Work) && row.Work.Unit == WorkUnit.File)
         {
-            // ライブラリの外のファイル（v1.13.0）はパスと更新日時でサムネイルを作る
+            // ライブラリの外のファイル（v1.13.0）はパスと更新日時でサムネイルを作る（2026-11-13: フォルダー画面のファイルも。並べて作る数を絞る）
             var loose = row.Work;
-            row.SetThumbnail(await Task.Run(() => _thumbnails.LoadFile(loose.SourcePath, loose.UpdatedAt.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture))));
+            await _thumbnailGate.WaitAsync();
+            try
+            {
+                row.SetThumbnail(await Task.Run(() => _thumbnails.LoadFile(loose.SourcePath, loose.UpdatedAt.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture))));
+            }
+            finally
+            {
+                _thumbnailGate.Release();
+            }
             return;
         }
         if (_thumbnails is null || RootPathOf(row) is not { } rootPath)
@@ -1399,7 +1318,8 @@ public sealed partial class ShellViewModel : ObservableObject
         if (_thumbnails is null)
             return;
         foreach (var row in Works)
-            row.SetThumbnail(RootPathOf(row) is { } rootPath ? _thumbnails.Load(row.Work, rootPath) : null);
+            row.SetThumbnail(IsLoose(row.Work) ? _thumbnails.LoadFile(row.Work.SourcePath, row.Work.UpdatedAt.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture))
+                : RootPathOf(row) is { } rootPath ? _thumbnails.Load(row.Work, rootPath) : null);
     }
 
     [RelayCommand]
@@ -1829,7 +1749,7 @@ public sealed partial class ShellViewModel : ObservableObject
         if (value is null || IsScanning)
             return;
         var music = value == "on";
-        if (SelectedItem is FolderItem { Location.RootId: { } musicRoot })
+        if (SelectedItem is FolderItem { SettingLocation.RootId: { } musicRoot })
             MarkRescan([musicRoot]);
         await UpdateFolderSettingAsync(s => s with { IsMusic = music ? true : null },
             music ? "音楽フォルダーにしました（中の音声を 1 曲ずつの作品にします）" : "音楽フォルダーをやめました");
@@ -1841,9 +1761,9 @@ public sealed partial class ShellViewModel : ObservableObject
     /// <summary>右クリックで選んだフォルダーに直接付けた設定を変える（DB は裏で書く）。</summary>
     private async Task UpdateFolderSettingAsync(Func<FolderSetting, FolderSetting> change, string message)
     {
-        if (SelectedItem is not FolderItem { Location.RootId: { } rootId } folder)
+        if (SelectedItem is not FolderItem { SettingLocation: { RootId: { } rootId } setting } folder)
             return;
-        var path = folder.Location.Path;
+        var path = setting.Path;
         await Task.Run(() =>
         {
             var own = _library.GetFolderPolicies().Own(rootId, path) ?? new FolderSetting(rootId, path, null, null);

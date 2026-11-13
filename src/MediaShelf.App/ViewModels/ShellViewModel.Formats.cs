@@ -51,7 +51,7 @@ public partial class ShellViewModel
             FolderFormats.NoneId => "形式なし",
             _ => FolderFormatList.FirstOrDefault(f => f.Id == value)?.Name,
         };
-        if (SelectedItem is FolderItem { Location.RootId: { } formatRoot })
+        if (SelectedItem is FolderItem { SettingLocation.RootId: { } formatRoot })
             MarkRescan([formatRoot]);
         await UpdateFolderSettingAsync(s => s with { FormatId = value == "inherit" ? null : value },
             name is null ? "形式を親フォルダーに従うようにしました" : $"形式を「{name}」にしました");

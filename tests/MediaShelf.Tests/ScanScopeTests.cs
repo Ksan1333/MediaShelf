@@ -113,28 +113,30 @@ public sealed class ScanScopeTests : IDisposable
     /// 対象フォルダーの上（登録したフォルダー）は、アドレスバーにも「上へ」の先にも出さない。
     /// </summary>
     [Fact]
-    public void FolderScreen_StartsFromTheMediaFolders()
+    public async Task FolderScreen_ShowsEveryFolderAndFile_NotJustTheMedia()
     {
-        Write(@"1_movie\架空の棚\架空の続編.mp4"); // 1 本だけのフォルダーは作品になるので 2 本
+        // 2026-11-13 ユーザー希望「メディア形式で自動で整理することもなくフラットにしてほしい」: メディアの外のフォルダーも、作品にまとめるファイルも、そのまま並べる
+        Write(@"1_movie\架空の棚\架空の続編.mp4");
         Write(@"1_movie\架空の棚\架空の外伝.mp4");
+        Write(@"9_memo\架空のメモ.txt");
         Media("架空の動画", MediaKind.Video, ".mp4", "1_movie");
-        Media("架空の写真", MediaKind.Image, ".jpg", "2_photo");
         _library.ScanRoot(Root);
         var shell = new ShellViewModel(_library, new NullOpener(), new NullDialogs());
         shell.Reload();
         shell.SelectedNav = shell.NavItems.Single(n => n.IsFolderBrowser);
 
-        Assert.Equal(["1_movie", "2_photo"], shell.Items.OfType<FolderItem>().Select(f => f.Title).Order(StringComparer.Ordinal));
+        shell.NavigateTo(FolderLocation.OnDisk(_rootPath));
+        await shell.FolderLoading;
+        var tops = shell.Items.OfType<FolderItem>().Select(f => f.Title).ToList();
+        Assert.Contains("1_movie", tops);
+        Assert.Contains("9_memo", tops); // メディアのないフォルダーも並ぶ
 
         shell.OpenItemCommand.Execute(shell.Items.OfType<FolderItem>().Single(f => f.Title == "1_movie"));
+        await shell.FolderLoading;
         shell.OpenItemCommand.Execute(shell.Items.OfType<FolderItem>().Single(f => f.Title == "架空の棚"));
-        Assert.Equal(["ライブラリ", "1_movie", "架空の棚"], shell.Breadcrumbs.Select(c => c.Label));
-
-        shell.GoUpCommand.Execute(null);
-        Assert.Equal(["ライブラリ", "1_movie"], shell.Breadcrumbs.Select(c => c.Label));
-        shell.GoUpCommand.Execute(null);
-        Assert.Equal(["ライブラリ"], shell.Breadcrumbs.Select(c => c.Label)); // 登録したフォルダー（Library）には上がらない
-        Assert.False(shell.CanGoUp);
+        await shell.FolderLoading;
+        Assert.Equal(["架空の外伝.mp4", "架空の続編.mp4"], shell.Works.Select(w => w.Title).Order(StringComparer.Ordinal));
+        Assert.Equal(["1_movie", "架空の棚"], shell.Breadcrumbs.TakeLast(2).Select(c => c.Label));
     }
 
     private sealed class NullOpener : IFileOpener

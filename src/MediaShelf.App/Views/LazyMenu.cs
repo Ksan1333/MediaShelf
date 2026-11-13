@@ -48,7 +48,11 @@ public static class LazyMenu
     /// <summary>まだ作っていなければ、今の Key のメニューを作って付ける（テスト・画面書き出しからも呼ぶ）。</summary>
     public static void Ensure(FrameworkElement element)
     {
-        if (GetKey(element) is not { } key || element.GetValue(MadeProperty) as string == key)
+        if (GetKey(element) is not { } requested)
+            return;
+        // 2026-11-13: フォルダー画面のファイル（PC のファイルそのもの）は、ファイルの操作だけのメニュー
+        var key = requested == "WorkMenu" && element.DataContext is ViewModels.GalleryItem { IsDiskFile: true } ? "DiskFileMenu" : requested;
+        if (element.GetValue(MadeProperty) as string == key)
             return;
         if (element.TryFindResource(key) is ContextMenu menu)
         {

@@ -26,10 +26,11 @@ public sealed partial class ShellViewModel
     /// <summary>フォルダーの画面で、開いているフォルダーの中身が変わっていたら、そのフォルダーだけを走査し直す。</summary>
     private async Task RefreshOpenFolderAsync()
     {
-        if (!RefreshFoldersOnOpen || !IsFolderMode || IsScanning || _location.RootId is not { } rootId
+        // 2026-11-13: フォルダー画面は PC のフォルダーを見るので、登録したフォルダーの中を開いたときだけライブラリを読み直す
+        if (!RefreshFoldersOnOpen || !IsFolderMode || IsScanning || !_location.IsDisk || LibraryLocationOf(_location.Path) is not { RootId: { } rootId } library
             || _roots.FirstOrDefault(r => r.Root.Id == rootId) is not { State: RootState.Online, CurrentPath: { } rootPath } root)
             return;
-        var folder = _location.Path;
+        var folder = library.Path;
         var key = rootId + "|" + folder;
         if (_checkingFolder == key)
             return;

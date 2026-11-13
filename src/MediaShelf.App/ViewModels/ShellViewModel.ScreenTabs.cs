@@ -121,7 +121,7 @@ public sealed partial class ShellViewModel
         _switchingTab = true;
         try
         {
-            _location = tab.Location.RootId is { } root && _roots.Count > 0 && _roots.All(r => r.Root.Id != root) ? FolderLocation.Top : tab.Location;
+            _location = tab.Location.RootId is { } root && root != FolderLocation.Disk && _roots.Count > 0 && _roots.All(r => r.Root.Id != root) ? FolderLocation.Top : tab.Location;
             _back.Clear();
             foreach (var location in tab.Back)
                 _back.Push(location);

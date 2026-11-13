@@ -20,6 +20,9 @@ public abstract partial class GalleryItem : ObservableObject
     public virtual string StateLabel => "";
     public virtual string Reason => "";
     public virtual bool IsFolder => false;
+
+    /// <summary>フォルダー画面のファイル（PC のファイルそのもの。ライブラリの作品ではない）。</summary>
+    public virtual bool IsDiskFile => false;
     public virtual string AgeLabel => "";
     public virtual string HandlingLabel => "";
     public virtual string FavoriteMark => "";
@@ -41,13 +44,32 @@ public sealed class FolderItem(FolderLocation location, string name, int count, 
     public override string Title => name;
     public override string KindLabel => "フォルダー";
     public override bool IsFolder => true;
-    public override string SizeText => WorkRow.FormatSize(sizeBytes);
     public int Count => count;
     public long SizeBytes => sizeBytes;
-    public override string Reason => $"{count:N0} 件";
+    public override string Reason => Detail ?? $"{count:N0} 件";
+
+    public override string DateText => Detail ?? "";
+
+    /// <summary>
+    /// PC のフォルダー（2026-11-13）: 件数・容量の代わりに出す説明（ドライブの空き・更新日時）。null なら件数・容量を出す。
+    /// </summary>
+    public string? Detail { get; init; }
+
+    /// <summary>
+    /// PC のフォルダーが登録したフォルダー（ルート）の中にあるときの、ライブラリでの場所。扱い・年齢区分などのフォルダーの設定はここに付ける。
+    /// </summary>
+    public FolderLocation? LibraryLocation { get; init; }
+
+    /// <summary>フォルダーの設定（扱い・年齢区分・音楽・形式）を付ける場所（付けられなければ null）。</summary>
+    public FolderLocation? SettingLocation => Location.IsDisk ? LibraryLocation : Location.RootId is null ? null : Location;
+
+    /// <summary>右クリックにフォルダーの設定を出すか。</summary>
+    public bool HasSettings => SettingLocation is not null;
+
+    public override string SizeText => Detail is null ? WorkRow.FormatSize(sizeBytes) : "";
 
     /// <summary>件数・容量に、保管と年齢区分（未分類以外）を添える。</summary>
-    public string Subtitle => string.Join(" · ", new[] { $"{count:N0} 件", SizeText, PolicyText }.Where(s => s.Length > 0));
+    public string Subtitle => string.Join(" · ", (Detail is null ? new[] { $"{count:N0} 件", SizeText, PolicyText } : [Detail, PolicyText]).Where(s => s.Length > 0));
 
     public string PolicyText => string.Join(" · ", new[]
     {
@@ -69,7 +91,7 @@ public sealed class FolderItem(FolderLocation location, string name, int count, 
     public bool IsMusic => Policy.IsMusic;
     /// <summary>このフォルダーに「音楽フォルダー」を直接付けている（外せる）。</summary>
     public bool IsMusicOwn => own?.IsMusic == true;
-    public bool CanMakeMusic => !Policy.IsMusic;
+    public bool CanMakeMusic => !Policy.IsMusic && HasSettings;
     public bool IsAgeUnrated => own?.AgeRating == AgeRating.Unrated;
     public bool IsAgeGeneral => own?.AgeRating == AgeRating.General;
     public bool IsAgeR15 => own?.AgeRating == AgeRating.R15;
@@ -106,12 +128,25 @@ public sealed class FolderItem(FolderLocation location, string name, int count, 
     ];
 }
 
-/// <summary>フォルダー画面の場所。RootId が null ならルートの一覧、Path が空ならルートの一番上。</summary>
+/// <summary>
+/// フォルダー画面の場所。RootId が null なら一番上（PC のドライブの一覧）。
+/// 2026-11-13 から、フォルダー画面は PC のフォルダーをそのまま見る（RootId が <see cref="Disk"/>、Path は絶対パス）。
+/// ライブラリでの場所（RootId がルートの Id、Path はルートからの相対パス）は、フォルダーの設定に使う。
+/// </summary>
 public sealed record FolderLocation(string? RootId, string Path)
 {
     public static FolderLocation Top { get; } = new(null, "");
 
+    /// <summary>PC のフォルダーの RootId。</summary>
+    public const string Disk = "disk:";
+
+    public bool IsDisk => RootId == Disk;
+
+    /// <summary>PC のフォルダー（絶対パス）。</summary>
+    public static FolderLocation OnDisk(string path) => new(Disk, path);
+
     public FolderLocation? Parent => RootId is null ? null
+        : IsDisk ? System.IO.Path.GetDirectoryName(Path) is { Length: > 0 } up ? OnDisk(up) : Top // ドライブの一番上の上は一覧
         : Path.Length == 0 ? Top
         : new FolderLocation(RootId, System.IO.Path.GetDirectoryName(Path) ?? "");
 }
@@ -142,7 +177,9 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
     /// <summary>おまかせの見出しにするフォルダー（v1.4.2: 1 度だけ求める）。</summary>
     internal string GroupFolder => _groupFolder ??= AutoGrouping.GroupFolder(Work.SourcePath);
     public MediaKind Kind => Work.Kind;
-    public override string KindLabel => IsMusicTrack(Work) ? "音楽" : KindLabels.For(Work.Kind);
+    public override string KindLabel => IsDiskFile && Work.Kind == MediaKind.Mixed ? "ファイル" : IsMusicTrack(Work) ? "音楽" : KindLabels.For(Work.Kind);
+
+    public override bool IsDiskFile => Work.RootId == ViewModels.ShellViewModel.LooseRootId;
 
     /// <summary>音楽フォルダーの曲か（走査で「音楽フォルダーの曲」と判定したもの）。</summary>
     public static bool IsMusicTrack(WorkSummary work) =>
@@ -169,7 +206,8 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
     public override string Author => Work.FirstFact(NameFields.Author) ?? Work.FirstFact(NameFields.Circle) ?? "";
 
     /// <summary>投稿日・発行日（なければ撮影日の日付部分）。</summary>
-    public override string DateText => Work.FirstFact(NameFields.Date) ?? Work.FirstFact(NameFields.ShotAt)?.Split('T')[0] ?? "";
+    public override string DateText => IsDiskFile ? Work.UpdatedAt.ToLocalTime().ToString("yyyy/MM/dd", CultureInfo.InvariantCulture)
+        : Work.FirstFact(NameFields.Date) ?? Work.FirstFact(NameFields.ShotAt)?.Split('T')[0] ?? "";
 
     // ---- ファンサイトの投稿の行（v1.15.0） ----
 
@@ -316,7 +354,7 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
     public bool HasState => StateLabel.Length > 0;
 
     /// <summary>実際に使う年齢区分（作品の値、なければフォルダーの既定）。フォルダーから受け継いだ値には印を付ける。</summary>
-    public override string AgeLabel => Work.AgeRatingIsManual || Work.Policy.AgeRating == AgeRating.Unrated
+    public override string AgeLabel => IsDiskFile && Work.Policy.AgeRating == AgeRating.Unrated ? "" : Work.AgeRatingIsManual || Work.Policy.AgeRating == AgeRating.Unrated
         ? AgeLabels.For(Work.EffectiveAgeRating)
         : AgeLabels.For(Work.EffectiveAgeRating) + "（フォルダー）";
 

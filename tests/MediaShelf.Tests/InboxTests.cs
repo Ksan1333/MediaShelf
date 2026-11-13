@@ -156,17 +156,19 @@ public sealed class InboxTests : IDisposable
     }
 
     [Fact]
-    public void FolderMenu_OffersInbox_AndShowsItOnTheFolder()
+    public async Task FolderMenu_OffersInbox_AndShowsItOnTheFolder()
     {
         MakeInbox("40_voice");
         var shell = Shell();
         shell.SelectedNav = shell.NavItems.Single(n => n.IsFolderBrowser);
-        shell.OpenItemCommand.Execute(shell.Items.OfType<FolderItem>().Single());
+        shell.NavigateTo(FolderLocation.OnDisk(_library.GetRoots().Single().CurrentPath!)); // 2026-11-13: フォルダー画面は PC のフォルダー
+        await shell.FolderLoading;
 
         var folder = shell.Items.OfType<FolderItem>().Single(f => f.Title == "40_voice");
         Assert.True(folder.IsHandlingInbox);
         Assert.Contains("新着の整理", folder.Subtitle);
         shell.OpenItemCommand.Execute(folder);
+        await shell.FolderLoading;
         Assert.Equal("親フォルダーに従う（新着の整理）", shell.Items.OfType<FolderItem>().Single(f => f.Title == "単体").InheritedHandlingText);
     }
 

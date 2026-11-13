@@ -44,11 +44,14 @@ public sealed class ScreenTabTests : IDisposable
     private static NavItem Nav(ShellViewModel shell, string label) => shell.NavItems.First(n => n.Label == label);
 
     /// <summary>フォルダー画面でルートの中の「架空の棚1」へ入る。</summary>
-    private static void OpenShelf(ShellViewModel shell)
+    private async Task OpenShelf(ShellViewModel shell)
     {
+        // 2026-11-13: フォルダー画面は PC のフォルダー（登録したフォルダーを開いてから、中の「架空の棚1」へ入る）
         shell.SelectedNav = Nav(shell, "フォルダー");
-        shell.OpenItemCommand.Execute(shell.Items.OfType<FolderItem>().Single());
+        shell.NavigateTo(FolderLocation.OnDisk(_library.GetRoots().Single().CurrentPath!));
+        await shell.FolderLoading;
         shell.OpenItemCommand.Execute(shell.Items.OfType<FolderItem>().Single(f => f.Title == "架空の棚1"));
+        await shell.FolderLoading;
     }
 
     /// <summary>2026-11-12: タブをドラッグで並べ替える（今のタブは変わらない。範囲の外は端へ）。</summary>
@@ -73,13 +76,13 @@ public sealed class ScreenTabTests : IDisposable
     }
 
     [Fact]
-    public void EachTab_RemembersItsOwnPlace()
+    public async Task EachTab_RemembersItsOwnPlace()
     {
         var shell = Shell();
         Assert.Single(shell.ScreenTabs);
         Assert.False(shell.ActiveTab.CanClose); // 1 つだけなら閉じられない
 
-        OpenShelf(shell);
+        await OpenShelf(shell);
         var folderTab = shell.ActiveTab;
         Assert.Equal("架空の棚1", folderTab.Title);
         Assert.Equal(3, shell.Items.Count);
@@ -97,6 +100,7 @@ public sealed class ScreenTabTests : IDisposable
 
         // 前のタブに戻ると、フォルダーの場所・検索の文字が戻る
         shell.ActiveTab = folderTab;
+        await shell.FolderLoading;
         Assert.True(shell.IsFolderMode);
         Assert.Equal("架空の棚1", shell.Breadcrumbs[^1].Label);
         Assert.Equal("", shell.SearchText);
@@ -136,11 +140,12 @@ public sealed class ScreenTabTests : IDisposable
     }
 
     [Fact]
-    public void FolderCard_OpensInANewTab()
+    public async Task FolderCard_OpensInANewTab()
     {
         var shell = Shell();
         shell.SelectedNav = Nav(shell, "フォルダー");
-        shell.OpenItemCommand.Execute(shell.Items.OfType<FolderItem>().Single());
+        shell.NavigateTo(FolderLocation.OnDisk(_library.GetRoots().Single().CurrentPath!));
+        await shell.FolderLoading;
         var shelf = shell.Items.OfType<FolderItem>().Single(f => f.Title == "架空の棚0");
 
         shell.OpenItemInNewTabCommand.Execute(shelf);
