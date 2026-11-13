@@ -123,9 +123,10 @@ public sealed class BackupPageTests : IDisposable
         Assert.True(lastDrawn < ProblemTop + 60, $"下の端が y={lastDrawn}（余計なものが描かれている）");
     }
 
-    private const int MirrorRunLine = 468;
+    // 2026-11-13: 完全バックアップと合わないファイルの説明を短くして 1 行ずつ減ったので、上へずれた
+    private const int MirrorRunLine = 445;
 
-    private const int MirrorVerifyLine = 486;
+    private const int MirrorVerifyLine = 463;
 
-    private const int ProblemTop = 628;
+    private const int ProblemTop = 589;
 }

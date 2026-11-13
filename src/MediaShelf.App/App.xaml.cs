@@ -43,8 +43,22 @@ public partial class App : Application
         // エクスプローラーから開いたビュワーだけの起動では、写すのを待たせない（写し直しが要るときは .ksanhub 側をそのまま使う）
         var placement = await Views.DataMirrorWindow.PrepareAsync(this, storedDirectory, allowSeed: OpenFileChannel.PathFromArgs(e.Args, skipExe: false) is null);
         var dataDirectory = placement.WorkDirectory;
+        MediaShelf.App.Collect.CrashLog.Start(MediaShelf.App.Collect.CollectView.CollectFolder(dataDirectory));
         var library = AppComposition.CreateLibrary(dataDirectory, AppComposition.MigrationBackupDirectory);
         var shell = AppComposition.CreateShell(dataDirectory, library, AppComposition.CreateThumbnails(dataDirectory));
+        // 2026-11-13: 画面の処理で思わぬ例外が出ても、作業の途中でアプリごと終わらないようにする（前は受け止めるところがなく、そのまま終了していた。
+        // リスト表示で「フォルダーにまとめる」のグループを出すと落ちていた）。crash.log に残し、下の状態欄で知らせて続ける
+        var lastError = "";
+        DispatcherUnhandledException += (_, args) =>
+        {
+            args.Handled = true;
+            var text = args.Exception.GetBaseException().Message;
+            if (text == lastError)
+                return; // 描くたびに同じ例外が出るときに、記録と知らせを繰り返さない
+            lastError = text;
+            MediaShelf.App.Collect.CrashLog.Write($"画面の処理の例外（続けた）\n{args.Exception}");
+            shell.StatusText = $"問題が起きたため、この操作を最後まで行えませんでした（{text}）";
+        };
         if (copied)
             shell.StatusText = "以前の場所のライブラリを引き継ぎました（サムネイルは作り直します）";
         else if (moved)

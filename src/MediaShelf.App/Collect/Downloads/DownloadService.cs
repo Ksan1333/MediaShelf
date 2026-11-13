@@ -25,6 +25,8 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
 {
     static readonly TimeSpan PageTimeout = TimeSpan.FromSeconds(60);
     static readonly TimeSpan IntervalBetweenJobs = TimeSpan.FromSeconds(2);
+    /// <summary>混み合っていると言われたサイトで、作品の間に足す待ち時間。</summary>
+    readonly Dictionary<string, TimeSpan> slowdown = [];
     static readonly TimeSpan IntervalBetweenYouTube = TimeSpan.FromSeconds(10);
     /// <summary>pixiv は短い間隔で続けると制限されることがあるので、少し長めに空ける。</summary>
     static readonly TimeSpan IntervalBetweenPixiv = TimeSpan.FromSeconds(4);
@@ -293,6 +295,7 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
         foreach (var job in Jobs.Where(j => j.State == DownloadState.Waiting).Reverse().ToList())
         {
             if (paused.Contains(job.Source)) continue;
+            if (job.RetryAt is { } at && at > DateTimeOffset.Now) continue;
             var n = runningBySource.GetValueOrDefault(job.Source);
             if (n >= LimitFor(job.Source)) continue;
             runningBySource[job.Source] = n + 1;
@@ -313,6 +316,13 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
                 Raise(job.Source, job.Id);
                 return;
             }
+            if (ScheduleAutoRetry(job)) Raise(job.Source, job.Id);
+            if (job.State == DownloadState.Completed && slowdown.TryGetValue(job.Source, out var slow))
+            {
+                // うまくいき続けたら、混み合って広げた間隔を少しずつ戻す
+                slow -= TimeSpan.FromSeconds(1);
+                if (slow <= TimeSpan.Zero) slowdown.Remove(job.Source); else slowdown[job.Source] = slow;
+            }
             // 同じサイトへの連続アクセスを少し空ける（YouTube は短い間隔で続けるとボット判定されるので長めに）
             // X も短い間隔で続けるとアカウントを制限されることがあるので長めに空ける
             await Task.Delay(job.Source switch
@@ -320,7 +330,7 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
                 Sources.YouTube or Sources.X => IntervalBetweenYouTube,
                 Sources.Pixiv or Sources.Dlsite or Sources.AsmrOne => IntervalBetweenPixiv,
                 _ => IntervalBetweenJobs,
-            });
+            } + slowdown.GetValueOrDefault(job.Source));
         }
         finally
         {
@@ -360,6 +370,13 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
     /// <param name="resumeAfter">この時間がたったら自動で再開する（混み合っているときなど）。null なら利用者が再開するまで止めたまま。</param>
     void PauseSite(DownloadJob job, string message, TimeSpan? resumeAfter = null)
     {
+        if (resumeAfter != null)
+        {
+            // 2026-11-13: 混み合って止めても、再開すると数分でまた混み合っていた（Pawchive で 10 分おきに繰り返していた）。
+            // 再開したあとはそのサイトの作品の間を広げる（5 秒から倍々で最大 60 秒。うまくいくたびに 1 秒ずつ戻す）
+            var slow = slowdown.GetValueOrDefault(job.Source);
+            slowdown[job.Source] = TimeSpan.FromSeconds(Math.Min(60, Math.Max(5, slow.TotalSeconds * 2)));
+        }
         job.State = DownloadState.Canceled;
         job.PauseRequested = true; // RunSlotAsync が待機中に戻す
         var already = paused.Contains(job.Source);
@@ -507,11 +524,11 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
         }
         catch (TimeoutException)
         {
-            Fail(job, "時間内にダウンロードが始まりませんでした。");
+            Fail(job, "時間内にダウンロードが始まりませんでした。", retry: true);
         }
         catch (Exception ex)
         {
-            Fail(job, ex.Message);
+            Fail(job, ex.Message, ex);
         }
         finally
         {
@@ -645,7 +662,7 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or IOException or UnauthorizedAccessException
                                    or JsonException or FormatException or TaskCanceledException)
         {
-            Fail(job, ex is TaskCanceledException ? "時間内に応答がありませんでした。" : ex.Message);
+            Fail(job, ex is TaskCanceledException ? "時間内に応答がありませんでした。" : ex.Message, ex);
         }
         finally
         {
@@ -835,7 +852,7 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
                                    or JsonException or FormatException or TaskCanceledException or InvalidDataException
                                    or System.Runtime.InteropServices.COMException)
         {
-            Fail(job, ex is TaskCanceledException ? "時間内に応答がありませんでした。" : ex.Message);
+            Fail(job, ex is TaskCanceledException ? "時間内に応答がありませんでした。" : ex.Message, ex);
         }
         finally
         {
@@ -1033,7 +1050,7 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or IOException or UnauthorizedAccessException
                                    or JsonException or FormatException or TaskCanceledException)
         {
-            Fail(job, ex is TaskCanceledException ? "時間内に応答がありませんでした。" : ex.Message);
+            Fail(job, ex is TaskCanceledException ? "時間内に応答がありませんでした。" : ex.Message, ex);
         }
         finally
         {
@@ -1389,7 +1406,7 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
                                    or JsonException or FormatException or TaskCanceledException or TimeoutException or PixivException
                                    or System.Runtime.InteropServices.COMException)
         {
-            Fail(job, ex is TaskCanceledException or TimeoutException ? "時間内に応答がありませんでした。" : ex.Message);
+            Fail(job, ex is TaskCanceledException or TimeoutException ? "時間内に応答がありませんでした。" : ex.Message, ex);
         }
         finally
         {
@@ -1620,7 +1637,7 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {
-            Fail(job, ex.Message);
+            Fail(job, ex.Message, ex);
         }
         finally
         {
@@ -1805,7 +1822,7 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException
                                    or System.ComponentModel.Win32Exception or System.Runtime.InteropServices.COMException)
         {
-            Fail(job, ex.Message);
+            Fail(job, ex.Message, ex);
         }
         finally
         {
@@ -2339,12 +2356,12 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
         }
         catch (TimeoutException)
         {
-            Fail(job, "時間内にページを開けませんでした。");
+            Fail(job, "時間内にページを開けませんでした。", retry: true);
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException
                                    or System.ComponentModel.Win32Exception or System.Runtime.InteropServices.COMException or ArgumentException)
         {
-            Fail(job, ex.Message);
+            Fail(job, ex.Message, ex);
         }
         finally
         {
@@ -2427,15 +2444,72 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
         else if (op.InterruptReason == CoreWebView2DownloadInterruptReason.FileNoSpace)
             Fail(job, "保存先の空き容量が足りません。空きを作ってから再試行してください。");
         else
-            Fail(job, "ダウンロードが中断されました（" + op.InterruptReason + "）");
+            Fail(job, "ダウンロードが中断されました（" + op.InterruptReason + "）", retry: true);
         job.CancelDownload = null;
         Raise(job.Source, job.Id);
     }
 
-    void Fail(DownloadJob job, string message)
+    /// <param name="cause">失敗の元の例外。一時的な失敗（つながらない・時間切れ・サイト側のエラーなど）なら、あとで自動でやり直す。</param>
+    /// <param name="retry">自動でやり直すかを呼ぶ側が決めるとき。</param>
+    void Fail(DownloadJob job, string message, Exception? cause = null, bool? retry = null)
     {
+        job.AutoRetryable = retry ?? (cause is not null && IsTemporaryFailure(cause));
         job.Error = message;
         job.State = DownloadState.Failed;
+        // 2026-11-13: エラーの理由が記録に残らず、なぜエラーが多いのか追えなかったので、capture.log に書く
+        Log($"エラー {job.Source} {job.Id}（{(job.AutoRetryable ? "自動でやり直す" : "やり直さない")}）：{message}"
+            + (cause is null ? "" : $"［{cause.GetType().Name}{(cause is HttpRequestException { StatusCode: { } code } ? " " + (int)code : "")}］"));
+    }
+
+    /// <summary>時間をおけば通るかもしれない失敗か（つながらない・時間切れ・404 や 5xx・混み合い・途中で切れた）。</summary>
+    public static bool IsTemporaryFailure(Exception ex) => ex switch
+    {
+        HttpRequestException { StatusCode: null } => true,
+        HttpRequestException { StatusCode: { } code } => (int)code >= 500 || code is System.Net.HttpStatusCode.NotFound
+            or System.Net.HttpStatusCode.TooManyRequests or System.Net.HttpStatusCode.RequestTimeout,
+        TaskCanceledException or TimeoutException => true,
+        IOException { InnerException: not null } => true,
+        System.Runtime.InteropServices.COMException => true, // ブラウザー（WebView2）側の一時的な失敗
+        _ => ex.InnerException is { } inner && IsTemporaryFailure(inner),
+    };
+
+    /// <summary>
+    /// 自動でやり直すまでの待ち時間（1 回目・2 回目・3 回目）。3 回やり直しても通らなければエラーのまま残す。
+    /// 2026-11-13 ユーザー指摘「現在、大多数がエラーとなるため、エラーとならないようなルートを考えてほしい」。
+    /// Pawchive の一瞬の 404・混み合い・時間切れなどは、時間をおいて「もう一度試す」と通っていた。
+    /// </summary>
+    public static readonly IReadOnlyList<TimeSpan> AutoRetryDelays = [TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(20)];
+
+    /// <summary>失敗した作品を、時間をおいて自動でもう一度試すよう待機中に戻す。戻したら true。</summary>
+    bool ScheduleAutoRetry(DownloadJob job)
+    {
+        if (job.State != DownloadState.Failed || !job.AutoRetryable || job.AutoRetries >= AutoRetryDelays.Count) return false;
+        var reason = job.Error;
+        var wait = AutoRetryDelays[job.AutoRetries];
+        job.ResetForResume();
+        job.AutoRetries++;
+        job.RetryReason = reason;
+        job.RetryAt = DateTimeOffset.Now + wait;
+        Log($"  {wait.TotalMinutes:0}分後に自動でやり直す（{job.AutoRetries}回目） {job.Source} {job.Id}");
+        EnsureRetryTimer();
+        return true;
+    }
+
+    DispatcherTimer? retryTimer;
+
+    /// <summary>自動でやり直す時刻が来た作品を始めるため、ときどき Pump する。待つ作品がなくなれば止める。</summary>
+    void EnsureRetryTimer()
+    {
+        if (retryTimer is null)
+        {
+            retryTimer = new DispatcherTimer(DispatcherPriority.Background, dispatcher) { Interval = TimeSpan.FromSeconds(15) };
+            retryTimer.Tick += (_, _) =>
+            {
+                if (!Jobs.Any(j => j.State == DownloadState.Waiting && j.RetryAt != null)) { retryTimer.Stop(); return; }
+                Pump();
+            };
+        }
+        retryTimer.Start();
     }
 
     /// <summary>

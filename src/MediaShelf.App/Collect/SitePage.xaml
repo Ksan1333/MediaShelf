@@ -45,22 +45,27 @@
         <Border x:Name="PageBar" Grid.Row="0" Padding="12,6,8,6" Margin="0,0,0,6" CornerRadius="8" Visibility="Collapsed"
                 Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                 BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
-            <DockPanel LastChildFill="True">
-                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+            <!-- 2026-11-13: 前は DockPanel で、窓が狭いと左のボタンが右のボタンの下にもぐって押せなかった。左は折り返す -->
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top">
                     <ToggleButton x:Name="DimToggle" Style="{StaticResource Chip}" Content="確認済みを薄く" Margin="0,0,8,0" Click="OnBarDim"
                                   ToolTip="確認済み・保存済みの作品を薄く表示する"/>
                     <ui:Button x:Name="ClearButton" Content="選択解除" Appearance="Secondary" Icon="{ui:SymbolIcon Dismiss24}" Padding="10,5" Margin="0,0,8,0" Click="OnBarClear"/>
                     <ui:Button x:Name="ConfirmButton" Appearance="Primary" Icon="{ui:SymbolIcon CheckmarkCircle24}" Padding="12,5" Click="OnBarConfirm"
                                ToolTip="選んだ作品を保存し、いま表示している作品をすべて確認済みにする"/>
                 </StackPanel>
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
                     <TextBlock x:Name="BarInfo" FontSize="13" VerticalAlignment="Center" Margin="0,0,12,0"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                     <ui:Button x:Name="ItemButton" Appearance="Primary" Icon="{ui:SymbolIcon ArrowDownload24}" Padding="12,5" Margin="0,0,8,0" Click="OnBarItem"/>
                     <ui:Button x:Name="BulkButton" Appearance="Secondary" Icon="{ui:SymbolIcon People24}" Padding="10,5" Margin="0,0,8,0" Click="OnBarBulk"
                                ToolTip="このユーザーの作品を集めて、件数を確かめてから保存する"/>
-                </StackPanel>
-            </DockPanel>
+                </WrapPanel>
+            </Grid>
         </Border>
 
         <!-- ツールバー -->

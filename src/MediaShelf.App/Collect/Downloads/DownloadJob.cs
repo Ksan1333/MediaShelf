@@ -29,6 +29,22 @@ public sealed class DownloadJob(string source, string id, string url, string? ti
     internal long LastProgressTick { get; set; }
 
     /// <summary>一時停止で止めた作品を、次に再開できるよう待機中に戻す。</summary>
+    /// <summary>
+    /// 一時的な失敗で、あとで自動でもう一度試す回数（2026-11-13 ユーザー指摘「大多数がエラーとなる」）。
+    /// 利用者が「もう一度試す」を押すと新しい作品になるので 0 から。
+    /// </summary>
+    internal int AutoRetries { get; set; }
+
+    /// <summary>失敗したとき、自動でやり直してよい失敗か（Fail が決める）。</summary>
+    internal bool AutoRetryable { get; set; }
+
+    DateTimeOffset? retryAt;
+    /// <summary>自動でもう一度試す時刻。それまでは待機中のまま始めない。</summary>
+    public DateTimeOffset? RetryAt { get => retryAt; set { if (Set(ref retryAt, value)) Notify(nameof(StateText)); } }
+
+    /// <summary>自動でやり直す前の失敗の理由（表示用）。</summary>
+    internal string? RetryReason { get; set; }
+
     internal void ResetForResume()
     {
         Cancellation = new();
@@ -164,7 +180,7 @@ public sealed class DownloadJob(string source, string id, string url, string? ti
     /// <summary>一覧の行の下に出す説明（エラーの内容・保存したファイル名・いまの作業）。長ければ2行まで折り返す。</summary>
     public string NoteText => State switch
     {
-        DownloadState.Waiting => SitePaused ? "一時停止中（ダウンロード画面のカードで再開できます）" : "",
+        DownloadState.Waiting => SitePaused ? "一時停止中（ダウンロード画面のカードで再開できます）" : RetryAt is { } r ? RetryText(r) : "",
         DownloadState.Preparing => Detail ?? "準備中…",
         DownloadState.Downloading => Detail ?? "",
         DownloadState.Completed => string.Join("　", new[] { Detail, Path is null ? null : System.IO.Path.GetFileName(Path) }.Where(s => !string.IsNullOrEmpty(s))),
@@ -177,7 +193,7 @@ public sealed class DownloadJob(string source, string id, string url, string? ti
 
     public string StateText => State switch
     {
-        DownloadState.Waiting => SitePaused ? "一時停止中" : "待機中",
+        DownloadState.Waiting => SitePaused ? "一時停止中" : RetryAt is { } r ? RetryText(r) : "待機中",
         DownloadState.Preparing => Detail ?? "準備中…",
         DownloadState.Downloading => total > 0
             ? $"{Progress:0}%　{Size(received)} / {Size(total)}" + (Detail is null ? "" : $"　{Detail}")
@@ -191,6 +207,9 @@ public sealed class DownloadJob(string source, string id, string url, string? ti
         DownloadState.Canceled => "キャンセルしました",
         _ => "",
     };
+
+    string RetryText(DateTimeOffset at) =>
+        $"{at.ToLocalTime():HH:mm} に自動でもう一度試します（{AutoRetries}回目）" + (RetryReason is { Length: > 0 } why ? $"　前回：{why}" : "");
 
     static string Size(long bytes) => bytes switch
     {

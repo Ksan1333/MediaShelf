@@ -40,7 +40,8 @@ public partial class ArtistsPage : UserControl
         public int NewCount => Data is { } c ? Math.Max(0, c.KnownCount - c.SavedCount) : 0;
         public Visibility FavoriteVisibility => Data?.Favorite == true ? Visibility.Visible : Visibility.Collapsed;
         public Visibility NewVisibility => NewCount > 0 ? Visibility.Visible : Visibility.Collapsed;
-        public string NewText => $"+{NewCount:N0}";
+        /// <summary>2026-11-13 ユーザー指摘「作者一覧の+3は修正してください」: 「+3」では何の数か分からなかったので、「未保存 3」と書く。</summary>
+        public string NewText => $"未保存 {NewCount:N0}";
 
         public string SubText
         {
@@ -916,6 +917,18 @@ public partial class ArtistsPage : UserControl
     {
         foreach (var work in mediaWorksAll.Skip(mediaWorksShown.Count).Take(MediaWorksPage))
             mediaWorksShown.Add(work);
+    }
+
+    /// <summary>
+    /// 2026-11-13: 欄が狭いと、右の数（手元の作品・容量・サイトの未保存）が場所を取り、名前・ボタン・メモが 1 文字の幅に押しつぶされていた
+    /// （幅 1024 の窓でメモが縦に 1 文字ずつ並んだ）。狭いときは数を下の段に回す。
+    /// </summary>
+    void OnHeaderCardSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (!e.WidthChanged) return;
+        var narrow = e.NewSize.Width < 640;
+        DockPanel.SetDock(StatsPanel, narrow ? Dock.Bottom : Dock.Right);
+        StatsPanel.Margin = narrow ? new Thickness(0, 14, 0, 0) : new Thickness(12, 0, 0, 0);
     }
 
     void OnDetailScrollChanged(object sender, ScrollChangedEventArgs e)

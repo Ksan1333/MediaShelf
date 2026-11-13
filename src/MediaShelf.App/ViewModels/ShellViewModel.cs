@@ -327,6 +327,29 @@ public sealed partial class ShellViewModel : ObservableObject
     public const double CardGap = 16;
 
     /// <summary>
+    /// タグ別・作者別のカードの幅。2026-11-13 ユーザー指摘「タグ別はなんか画面端まで描画されなくて一部スペースができてることがある」:
+    /// 前は作品の一覧（別の画面）の幅で決めた CardWidth を使っていたので、その一覧の幅と違うと右が空いていた。自分の幅で決める。
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(BlockThumbHeight))]
+    public partial double BlockCardWidth { get; private set; } = 160;
+
+    public double BlockThumbHeight => Math.Round(BlockCardWidth * 0.75);
+
+    private double _blockAvailableWidth;
+
+    /// <summary>タグ別・作者別の一覧の幅から、カードの幅を決める（基準の幅は作品のカードと同じ。余りはカードを広げて横いっぱいにする）。</summary>
+    public void SetBlockCardLayout(double availableWidth)
+    {
+        if (availableWidth <= 0)
+            return;
+        _blockAvailableWidth = availableWidth;
+        var target = MinCardWidthFor(CardSize) + 20; // 名前を読めるよう作品のカードより少し広め
+        var columns = Math.Max(1, (int)((availableWidth + CardGap) / (target + CardGap)));
+        BlockCardWidth = Math.Floor((availableWidth + CardGap) / columns - CardGap);
+    }
+
+    /// <summary>
     /// カードの基準の幅（v0.59.0）。この幅で並ぶだけ列を作り、余りはカードを少し広げて横いっぱいにする。
     /// v0.58.0 までは列数を 大 4・中 7・小 11 に決めていたため、最大化するとカードが大きくなりすぎた（2026-11-04 ユーザー指摘「たくさん並べてほしい」）。
     /// 幅 1000 前後（1280 の窓）では今までと同じくらいの列数になる。
@@ -365,6 +388,7 @@ public sealed partial class ShellViewModel : ObservableObject
     partial void OnCardSizeChanged(CardSize value)
     {
         SetCardLayout(_availableWidth);
+        SetBlockCardLayout(_blockAvailableWidth);
         RememberView();
         SaveSettings();
     }

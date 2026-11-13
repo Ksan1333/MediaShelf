@@ -75,8 +75,18 @@
                     <DataTemplate>
                         <DockPanel>
                             <Ellipse DockPanel.Dock="Left" Width="10" Height="10" Fill="{Binding Color}" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                            <!-- 残りの数は開いた一覧の中だけに出す（閉じた欄では右の「残り N 件」と二重になるため。2026-11-13） -->
                             <TextBlock DockPanel.Dock="Right" Margin="10,0,0,0" VerticalAlignment="Center" FontSize="12"
                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding RelativeSource={RelativeSource AncestorType=ComboBoxItem}}" Value="{x:Null}">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
                                 <Run Text="残り"/> <Run Text="{Binding Remaining, Mode=OneWay}"/>
                             </TextBlock>
                             <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
@@ -122,7 +132,7 @@
         <!-- 2行目：いまダウンロード中の作品（最大3件を横に並べる）。なければ状態をひとこと -->
         <Grid x:Name="ActiveRow" DockPanel.Dock="Top" Margin="0,0,0,8">
             <TextBlock Text="{Binding IdleText}" FontSize="12" Margin="2,2,0,2" TextTrimming="CharacterEllipsis"
-                       Visibility="{Binding IsIdle, Converter={StaticResource Bool}}"
+                       Visibility="{Binding ShowIdleText, Converter={StaticResource Bool}}"
                        Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
             <ItemsControl ItemsSource="{Binding Active}" Focusable="False">
                 <ItemsControl.ItemsPanel>

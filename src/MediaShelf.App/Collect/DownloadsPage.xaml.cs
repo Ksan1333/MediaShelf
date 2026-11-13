@@ -24,6 +24,11 @@ public partial class DownloadsPage : UserControl
         public string CountsText { get; private set; } = "";
         public List<DownloadJob> Active { get; private set; } = [];
         public bool IsIdle => Active.Count == 0;
+        /// <summary>
+        /// 2 行目のひとこと。何もしていないだけのとき（「いまはダウンロードしていません」）は、下の大きな「ダウンロードはありません」と
+        /// 二重になるので出さない（2026-11-13）。一時停止中・まもなく開始などのときだけ出す。
+        /// </summary>
+        public bool ShowIdleText => IsIdle && (reason != null || IsPaused || anyPaused || Remaining > 0);
         public string IdleText => reason != null ? reason
             : IsPaused ? (Remaining > 0 ? "一時停止中です。再開すると残りを順に始めます" : "一時停止中です")
             : anyPaused ? "一時停止中のサイトがあります"
@@ -57,7 +62,11 @@ public partial class DownloadsPage : UserControl
             if (!active.SequenceEqual(Active)) { Active = active; Notify(nameof(Active), nameof(IsIdle)); }
         }
 
-        void Notify(params string[] names) { foreach (var n in names) PropertyChanged?.Invoke(this, new(n)); }
+        void Notify(params string[] names)
+        {
+            foreach (var n in names) PropertyChanged?.Invoke(this, new(n));
+            if (names.Contains(nameof(IdleText)) || names.Contains(nameof(IsIdle))) PropertyChanged?.Invoke(this, new(nameof(ShowIdleText)));
+        }
     }
 
     readonly List<SiteSummary> sites =

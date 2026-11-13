@@ -46,8 +46,9 @@ public sealed partial class ShellViewModel
     public string MirrorProblemsHeading => $"中身が合わないファイル（{MirrorProblemCount:N0} 件）";
 
     public string MirrorProblemsNote =>
-        "大きさも更新日時も同じなのに中身が違うか、読めないファイルです。どちらが正しいかはアプリには分からないので、自動では直しません。右クリックで両方の場所を開いて確かめてください。"
-        + "バックアップ先が壊れているなら、そのファイルを消してから「実行…」を押すとコピーし直します。"
+        // 2026-11-13「画面の上の説明文もすっきりさせてください」: 2 文にした
+        "中身が違うか、読めないファイルです。右クリックで両方の場所を開いて確かめてください。"
+        + "先が壊れているなら、先のファイルを消して「実行…」でコピーし直せます。"
         + (MirrorProblemCount > ProblemListLimit ? $"（最初の {ProblemListLimit:N0} 件を出しています）" : "");
 
     /// <summary>行の右クリック「中身を照合…」。前回が途中なら続きから。</summary>

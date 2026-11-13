@@ -1850,7 +1850,7 @@
                 <!-- リスト表示 -->
                 <Border Margin="32,0,32,16" CornerRadius="16" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
                         Visibility="{Binding ShowDetailList, Converter={StaticResource BoolToVisibility}}">
-                    <ListView GridViewColumnHeader.Click="OnGridHeaderClick" PreviewMouseLeftButtonDown="OnWorkDragPress" PreviewMouseMove="OnWorkDragMove" PreviewMouseLeftButtonUp="OnWorkDragRelease" ItemsSource="{Binding ListItems}" SelectedItem="{Binding SelectedItem}" SelectionMode="Extended" SelectionChanged="OnListSelectionChanged" ScrollViewer.ScrollChanged="OnGalleryScrollChanged" MouseLeftButtonUp="OnListClick" BorderThickness="0" Background="Transparent"
+                    <ListView x:Name="WorkListView" SizeChanged="OnWorkListSizeChanged" GridViewColumnHeader.Click="OnGridHeaderClick" PreviewMouseLeftButtonDown="OnWorkDragPress" PreviewMouseMove="OnWorkDragMove" PreviewMouseLeftButtonUp="OnWorkDragRelease" ItemsSource="{Binding ListItems}" SelectedItem="{Binding SelectedItem}" SelectionMode="Extended" SelectionChanged="OnListSelectionChanged" ScrollViewer.ScrollChanged="OnGalleryScrollChanged" MouseLeftButtonUp="OnListClick" BorderThickness="0" Background="Transparent"
                               Foreground="{StaticResource TextBrush}" ItemContainerStyle="{StaticResource WorkListItem}"
                               VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
                               VirtualizingPanel.IsVirtualizingWhenGrouping="True">
@@ -1875,15 +1875,15 @@
                             <!-- v0.60.0: 1280 幅で年齢区分まで収まる幅にした。種類・タイトル・日付・容量の見出しを押すと並べ替える（▲▼ は ShellView.xaml.cs） -->
                             <GridView x:Name="WorkGrid" ColumnHeaderContainerStyle="{StaticResource DarkHeader}">
                                 <GridViewColumn Header="★" Width="30" DisplayMemberBinding="{Binding FavoriteMark}" />
-                                <GridViewColumn Header="種類" Width="96" DisplayMemberBinding="{Binding KindLabel}" />
-                                <GridViewColumn Header="タイトル" Width="220" DisplayMemberBinding="{Binding Title}" />
+                                <GridViewColumn Header="種類" Width="84" DisplayMemberBinding="{Binding KindLabel}" />
+                                <GridViewColumn x:Name="TitleColumn" Header="タイトル" Width="220" DisplayMemberBinding="{Binding Title}" />
                                 <GridViewColumn Header="作者" Width="120" DisplayMemberBinding="{Binding Author}" />
-                                <GridViewColumn Header="タグ" Width="130" DisplayMemberBinding="{Binding TagsText}" />
-                                <GridViewColumn Header="日付" Width="92" DisplayMemberBinding="{Binding DateText}" />
-                                <GridViewColumn Header="容量" Width="80" DisplayMemberBinding="{Binding SizeText}" />
-                                <GridViewColumn Header="状態" Width="66" DisplayMemberBinding="{Binding StateLabel}" />
-                                <GridViewColumn Header="年齢区分" Width="130" DisplayMemberBinding="{Binding AgeLabel}" />
-                                <GridViewColumn Header="扱い" Width="55" DisplayMemberBinding="{Binding HandlingLabel}" />
+                                <GridViewColumn x:Name="TagsColumn" Header="タグ" Width="130" DisplayMemberBinding="{Binding TagsText}" />
+                                <GridViewColumn Header="日付" Width="90" DisplayMemberBinding="{Binding DateText}" />
+                                <GridViewColumn Header="容量" Width="76" DisplayMemberBinding="{Binding SizeText}" />
+                                <GridViewColumn Header="状態" Width="76" DisplayMemberBinding="{Binding StateLabel}" />
+                                <GridViewColumn Header="年齢区分" Width="124" DisplayMemberBinding="{Binding AgeLabel}" />
+                                <GridViewColumn Header="扱い" Width="64" DisplayMemberBinding="{Binding HandlingLabel}" />
                             </GridView>
                         </ListView.View>
                     </ListView>
@@ -1891,13 +1891,24 @@
 
                 <!-- v1.15.0 ファンサイトの投稿の一覧（2026-11-11 ユーザー希望「一覧では一行ずつ表示し、ファイル名（タイトル）と年月日、ファイル一覧、サムネイル」
                      「そのファイル丸ごと削除したりとかそんな操作も」）: 1 投稿 1 行。選択・右クリック・少しずつの表示は詳細（リスト）と同じ -->
-                <ListView x:Name="PostList" Margin="32,0,16,16" ItemsSource="{Binding ListItems}" SelectedItem="{Binding SelectedItem}" SelectionMode="Extended"
+                <!-- 2026-11-13: 中身は投稿の一覧のときだけつなぐ。いつもつないでいると、リスト表示で「フォルダーにまとめる」のグループが
+                     この一覧のボタン（作品にしか使えない命令）に渡されて、アプリが落ちていた -->
+                <ListView x:Name="PostList" Margin="32,0,16,16" SelectedItem="{Binding SelectedItem}" SelectionMode="Extended"
                           SelectionChanged="OnListSelectionChanged" ScrollViewer.ScrollChanged="OnGalleryScrollChanged" MouseLeftButtonUp="OnListClick"
                           BorderThickness="0" Background="Transparent" Foreground="{StaticResource TextBrush}" ItemContainerStyle="{StaticResource PostListItem}"
                           ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                           VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel"
                           VirtualizingPanel.IsVirtualizingWhenGrouping="True"
                           Visibility="{Binding IsPostView, Converter={StaticResource BoolToVisibility}}">
+                    <ListView.Style>
+                        <Style TargetType="ListView">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsPostView}" Value="True">
+                                    <Setter Property="ItemsSource" Value="{Binding ListItems}" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </ListView.Style>
                     <ListView.GroupStyle>
                         <GroupStyle>
                             <GroupStyle.HeaderTemplate>
@@ -2069,7 +2080,7 @@
                     <!-- メディア（v0.54.0。docs/design/media-definitions.md §5。仮 UI。細かい UI はユーザーが後日指定）
                          v0.65.0: ↑↓ をやめて取っ手（≡）のドラッグで並べ替え、「変える…」を歯車に。基本のメディアは隠す（消せない）、自分のメディアは消す -->
                     <TextBlock Text="メディアの一覧" Style="{StaticResource SettingsHeading}" />
-                    <TextBlock Style="{StaticResource SettingsNote}" Margin="4,0,0,8" Text="「メディア別」に並ぶ分類です。左の ≡ をドラッグすると並べ替えられます。「設定」を押すと、その下で対象フォルダー・ファイルの種類などを変えられます（一覧での分け方は、一覧の右クリック「グループで表示」）。" />
+                    <TextBlock Style="{StaticResource SettingsNote}" Margin="4,0,0,8" Text="「メディア別」に並ぶ分類です。≡ をドラッグすると並べ替えられます。" ToolTip="「メディア別」に並ぶ分類です。左の ≡ をドラッグすると並べ替えられます。「設定」を押すと、その下で対象フォルダー・ファイルの種類などを変えられます（一覧での分け方は、一覧の右クリック「グループで表示」）。" />
                     <Border Style="{StaticResource SettingsCard}">
                         <StackPanel>
                             <!-- v0.62.0: 「登録したフォルダー」のカードをなくした。対象フォルダーを足すと裏で登録して走査する。すべて再走査はここ -->
@@ -2480,11 +2491,11 @@
             <!-- タグの管理画面（§5.3）: 名前の変更・統合（別名）・削除・そのタグの作品を見る -->
             <DockPanel Margin="32,0,32,16" Visibility="{Binding IsTagsPage, Converter={StaticResource BoolToVisibility}}" Background="Transparent" ContextMenu="{StaticResource CardsMenu}">
                 <StackPanel DockPanel.Dock="Top">
-                    <TextBlock FontSize="12" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" MaxWidth="860" HorizontalAlignment="Left"
-                               Text="作品に付けたタグの一覧です。表記の違うタグは「統合」で 1 つにまとめられ、まとめた名前は別名として残ります（あとでその名前で付けても統合先のタグになります）。タグを付けるには、作品を右クリック →「タグを編集…」。複数の作品を Ctrl / Shift＋クリックで選ぶと、まとめて付け外しできます。" />
+                    <!-- 2026-11-13 ユーザー希望「画面の上の説明文もすっきりさせてください」: 説明は検索欄の右の ⓘ に移した -->
                     <StackPanel Orientation="Horizontal" Margin="0,12,0,12">
                         <TextBox x:Name="TagSearchBox" Width="320" Style="{StaticResource SearchBox}" Tag="タグ・別名で検索" Text="{Binding TagSearchText, UpdateSourceTrigger=PropertyChanged, Delay=150}" />
                         <TextBlock Margin="14,0,0,0" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" Text="{Binding TagCountText}" />
+                        <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" FontFamily="{StaticResource IconFont}" Text="&#xE946;" FontSize="15" Cursor="Help" Foreground="{StaticResource MutedBrush}" ToolTipService.ShowDuration="60000" AutomationProperties.Name="使い方" ToolTip="作品に付けたタグの一覧です。表記の違うタグは「統合」で 1 つにまとめられ、まとめた名前は別名として残ります（あとでその名前で付けても統合先のタグになります）。タグを付けるには、作品を右クリック →「タグを編集…」。複数の作品を Ctrl / Shift＋クリックで選ぶと、まとめて付け外しできます。" />
                     </StackPanel>
                 </StackPanel>
                 <Grid>
@@ -2504,7 +2515,7 @@
                          絵はそのタグの最初の作品、右下に件数。ダブルクリックで作品を見る、右クリックで名前の変更・統合など -->
                     <ScrollViewer Focusable="False" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                         <StackPanel>
-                            <ItemsControl ItemsSource="{Binding VisibleTagItems}">
+                            <ItemsControl ItemsSource="{Binding VisibleTagItems}" SizeChanged="OnBlockListSizeChanged" Margin="0,0,-16,0">
                                 <ItemsControl.ItemsPanel>
                                     <ItemsPanelTemplate>
                                         <WrapPanel />
@@ -2513,7 +2524,7 @@
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate DataType="{x:Type vm:TagItem}">
                                         <Border x:Name="TagCard" Margin="0,0,16,16" CornerRadius="14" Cursor="Hand" Focusable="True"
-                                                Width="{Binding DataContext.CardWidth, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                Width="{Binding DataContext.BlockCardWidth, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                 Background="Transparent"
                                                 ToolTip="ダブルクリックで、このタグの作品を見る"
                                                 Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=UserControl}}">
@@ -2548,7 +2559,7 @@
                                                 </ContextMenu>
                                             </Border.ContextMenu>
                                             <StackPanel>
-                                                <Grid Height="{Binding DataContext.ThumbHeight, RelativeSource={RelativeSource AncestorType=UserControl}}">
+                                                <Grid Height="{Binding DataContext.BlockThumbHeight, RelativeSource={RelativeSource AncestorType=UserControl}}">
                                                     <Border CornerRadius="12" Background="{StaticResource Surface2Brush}">
                                                         <TextBlock x:Name="TagGlyph" FontFamily="{StaticResource IconFont}" Text="&#xE8EC;" FontSize="44" Opacity="0.9"
                                                                    HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource Accent2Brush}" />
@@ -2603,11 +2614,11 @@
                  ダブルクリックで作者の画面（メディアのフォルダーのカード → 作品） -->
             <DockPanel Margin="32,0,32,16" Visibility="{Binding IsAuthorCardsPage, Converter={StaticResource BoolToVisibility}}" Background="Transparent" ContextMenu="{StaticResource CardsMenu}">
                 <StackPanel DockPanel.Dock="Top">
-                    <TextBlock FontSize="13" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" MaxWidth="860" HorizontalAlignment="Left"
-                               Text="メディアのフォルダーの中に「作者^名前」のフォルダーを作ると、同じ名前のフォルダーを 1 人の作者としてまとめます（例: マンガの「作者^〇〇」とファンサイトの「作者^〇〇」）。カードをダブルクリックすると、その作者のメディアごとのフォルダーが並びます。" />
+                    <!-- 2026-11-13: 説明は検索欄の右の ⓘ に移した -->
                     <StackPanel Orientation="Horizontal" Margin="0,12,0,12">
                         <TextBox Width="320" Style="{StaticResource SearchBox}" Tag="作者の名前で検索" Text="{Binding AuthorSearchText, UpdateSourceTrigger=PropertyChanged, Delay=150}" />
                         <TextBlock Margin="14,0,0,0" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" Text="{Binding AuthorCountText}" />
+                        <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" FontFamily="{StaticResource IconFont}" Text="&#xE946;" FontSize="15" Cursor="Help" Foreground="{StaticResource MutedBrush}" ToolTipService.ShowDuration="60000" AutomationProperties.Name="使い方" ToolTip="メディアのフォルダーの中に「作者^名前」のフォルダーを作ると、同じ名前のフォルダーを 1 人の作者としてまとめます（例: マンガの「作者^〇〇」とファンサイトの「作者^〇〇」）。カードをダブルクリックすると、その作者のメディアごとのフォルダーが並びます。" />
                         <Button Style="{StaticResource GhostButton}" Margin="14,0,0,0" Command="{Binding RescanMediaCommand}"
                                 ToolTip="{Binding RescanMediaToolTip}" AutomationProperties.Name="作者のフォルダーを再走査"
                                 Visibility="{Binding ShowRescanMedia, Converter={StaticResource BoolToVisibility}}">
@@ -2633,7 +2644,7 @@
                         </TextBlock.Style>
                     </TextBlock>
                     <ScrollViewer Focusable="False" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                        <ItemsControl ItemsSource="{Binding VisibleAuthorItems}">
+                        <ItemsControl ItemsSource="{Binding VisibleAuthorItems}" SizeChanged="OnBlockListSizeChanged" Margin="0,0,-16,0">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
                                     <WrapPanel />
@@ -2642,7 +2653,7 @@
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate DataType="{x:Type vm:AuthorItem}">
                                     <Border x:Name="AuthorCard" Margin="0,0,16,16" CornerRadius="14" Cursor="Hand" Focusable="True"
-                                            Width="{Binding DataContext.CardWidth, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                            Width="{Binding DataContext.BlockCardWidth, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                             Background="Transparent" ToolTip="ダブルクリックで、この作者の作品を見る"
                                             Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=UserControl}}">
                                         <Border.InputBindings>
@@ -2669,7 +2680,7 @@
                                             </ContextMenu>
                                         </Border.ContextMenu>
                                         <StackPanel>
-                                            <Grid Height="{Binding DataContext.ThumbHeight, RelativeSource={RelativeSource AncestorType=UserControl}}">
+                                            <Grid Height="{Binding DataContext.BlockThumbHeight, RelativeSource={RelativeSource AncestorType=UserControl}}">
                                                 <Border CornerRadius="12" Background="{StaticResource Surface2Brush}">
                                                     <TextBlock x:Name="AuthorGlyph" FontFamily="{StaticResource IconFont}" Text="&#xE77B;" FontSize="44" Opacity="0.9"
                                                                HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource Accent2Brush}" />
@@ -2854,8 +2865,7 @@
                                 Command="{Binding AddMirrorCommand}" ToolTip="バックアップ元とバックアップ先のフォルダーを選ぶ（ライブラリの外のフォルダーでもよい）" />
                         <TextBlock Style="{StaticResource BackupHeading}" Text="完全バックアップ" />
                     </DockPanel>
-                    <TextBlock Style="{StaticResource BackupNote}"
-                               Text="バックアップ先をバックアップ元とまったく同じにします。元にないものは先のごみ箱へ移し、大きさや更新日時が違うものは元のもので置き換えます。行うのは押したときだけで、先に一覧を見せます。壊れていないか確かめるときは、行を右クリック →「中身を照合…」。" />
+                    <TextBlock Style="{StaticResource BackupNote}" Text="バックアップ先を元とまったく同じにそろえます（先に一覧を見せてから行います）。" ToolTip="バックアップ先をバックアップ元とまったく同じにします。元にないものは先のごみ箱へ移し、大きさや更新日時が違うものは元のもので置き換えます。行うのは押したときだけで、先に一覧を見せます。壊れていないか確かめるときは、行を右クリック →「中身を照合…」。" />
                     <Border Style="{StaticResource BackupCard}">
                         <StackPanel>
                             <TextBlock Margin="0,6" Foreground="{StaticResource SubtleTextBrush}" Text="まだありません。「＋ 足す…」でフォルダーの組を決められます。" TextWrapping="Wrap"
@@ -3148,63 +3158,65 @@
             <!-- ホーム（v0.57.0。仮 UI）: 上に数（押すとその画面へ）、下に 続きから・最近追加・お気に入り・最近使った。作品のカードは一覧と同じ（右クリック・ダブルクリックで開く） -->
             <ScrollViewer x:Name="Home" VerticalScrollBarVisibility="Auto" Visibility="{Binding IsHomePage, Converter={StaticResource BoolToVisibility}}">
                 <StackPanel Margin="32,0,16,24">
-                    <DockPanel Margin="0,0,0,8">
-                    <!-- v1.1.0 から「すべてバックアップ」（2026-11-11 ガイドを削除）。v1.12.0: バックアップと重複の画面はホームの中のタブ -->
-                    <StackPanel DockPanel.Dock="Right" VerticalAlignment="Top" Margin="0,0,16,12" Orientation="Horizontal">
-                    <!-- 2026-11-11 ユーザー希望「ホームでもすべて再捜査できるように」 -->
-                    <Button Padding="12,8" MinWidth="170" Margin="0,0,12,0" Background="{StaticResource SurfaceBrush}"
-                            Style="{StaticResource GhostButton}" HorizontalContentAlignment="Left" VerticalAlignment="Top"
-                            Command="{Binding RescanMediaCommand}" ToolTip="登録したフォルダーをすべて走査し直す"
-                            IsEnabled="{Binding ShowRescanMedia}">
-                        <StackPanel Orientation="Horizontal">
-                            <Border Style="{StaticResource NavTile}" Width="34" Height="34" CornerRadius="10" Background="{Binding Converter={x:Static views:NavTiles.Brush}, ConverterParameter=フォルダー, Source={x:Null}}">
-                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE72C;" FontSize="18" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                            </Border>
-                            <StackPanel Margin="12,0,0,0">
-                                <TextBlock Text="すべて再走査" FontSize="14" FontWeight="SemiBold" />
-                                <TextBlock Text="登録したフォルダーを読み直します" FontSize="12" Foreground="{StaticResource MutedBrush}" />
-                            </StackPanel>
-                        </StackPanel>
-                    </Button>
-                    <!-- v1.1.0（2026-11-06 ユーザー希望「一括バックアップを押しやすい場所に」）: 完全バックアップをすべて行う（確認の画面で中身を見てから） -->
-                    <Button x:Name="HomeBackup" Padding="12,8" MinWidth="170" Background="{StaticResource SurfaceBrush}"
-                            Style="{StaticResource GhostButton}" HorizontalContentAlignment="Left"
-                            Command="{Binding BackupEverythingCommand}" ToolTip="完全バックアップをすべて行う（一覧を確かめてから）">
-                        <StackPanel Orientation="Horizontal">
-                            <Border Style="{StaticResource NavTile}" Width="34" Height="34" CornerRadius="10" Background="{Binding Converter={x:Static views:NavTiles.Brush}, ConverterParameter=バックアップ, Source={x:Null}}">
-                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE895;" FontSize="18" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                            </Border>
-                            <StackPanel Margin="12,0,0,0">
-                                <TextBlock Text="すべてバックアップ" FontSize="14" FontWeight="SemiBold" />
-                                <TextBlock Text="一覧を確かめてから行います" FontSize="12" Foreground="{StaticResource MutedBrush}" />
-                            </StackPanel>
-                        </StackPanel>
-                    </Button>
-                    </StackPanel>
-                    <ItemsControl ItemsSource="{Binding HomeStats}" Focusable="False">
-                        <ItemsControl.ItemsPanel>
-                            <ItemsPanelTemplate>
-                                <WrapPanel />
-                            </ItemsPanelTemplate>
-                        </ItemsControl.ItemsPanel>
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate DataType="{x:Type vm:HomeStat}">
-                                <Button Margin="0,0,12,12" Padding="12,10" MinWidth="150" Background="{StaticResource SurfaceBrush}" Style="{StaticResource GhostButton}" HorizontalContentAlignment="Left"
-                                        Command="{Binding DataContext.OpenHomeLinkCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding Key}">
-                                    <StackPanel Orientation="Horizontal">
-                                        <Border Style="{StaticResource NavTile}" Width="34" Height="34" CornerRadius="10" Background="{Binding Converter={x:Static views:NavTiles.Brush}}">
-                                            <TextBlock FontFamily="{StaticResource IconFont}" Text="{Binding Glyph}" FontSize="18" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                        </Border>
-                                        <StackPanel Margin="12,0,0,0">
-                                            <TextBlock Text="{Binding CountText}" FontSize="20" FontWeight="Bold" />
-                                            <TextBlock Text="{Binding Label}" FontSize="12" Foreground="{StaticResource MutedBrush}" />
+                    <!-- 2026-11-13 ユーザー希望「ホームもお願いします」: 数のタイルが折り返して「お気に入り」だけ 2 段目に回り、右のボタンと高さもそろっていなかった。
+                         1 段目に数のタイル 4 つ、2 段目に「すべて再走査」「すべてバックアップ」を、どちらも横いっぱいの同じ幅で並べる -->
+                    <StackPanel Margin="0,0,4,8">
+                        <ItemsControl ItemsSource="{Binding HomeStats}" Focusable="False">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <UniformGrid Rows="1" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="{x:Type vm:HomeStat}">
+                                    <Button Margin="0,0,12,12" Padding="14,10" Background="{StaticResource SurfaceBrush}" Style="{StaticResource GhostButton}"
+                                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                            Command="{Binding DataContext.OpenHomeLinkCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding Key}">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Border Style="{StaticResource NavTile}" Width="34" Height="34" CornerRadius="10" Background="{Binding Converter={x:Static views:NavTiles.Brush}}">
+                                                <TextBlock FontFamily="{StaticResource IconFont}" Text="{Binding Glyph}" FontSize="18" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                            </Border>
+                                            <StackPanel Margin="12,0,0,0">
+                                                <TextBlock Text="{Binding CountText}" FontSize="20" FontWeight="Bold" />
+                                                <TextBlock Text="{Binding Label}" FontSize="12" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis" />
+                                            </StackPanel>
                                         </StackPanel>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <UniformGrid Rows="1">
+                            <!-- 2026-11-11 ユーザー希望「ホームでもすべて再捜査できるように」 -->
+                            <Button Margin="0,0,12,0" Padding="14,8" Background="{StaticResource SurfaceBrush}"
+                                    Style="{StaticResource GhostButton}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                    Command="{Binding RescanMediaCommand}" ToolTip="登録したフォルダーをすべて走査し直す"
+                                    IsEnabled="{Binding ShowRescanMedia}">
+                                <StackPanel Orientation="Horizontal">
+                                    <Border Style="{StaticResource NavTile}" Width="34" Height="34" CornerRadius="10" Background="{Binding Converter={x:Static views:NavTiles.Brush}, ConverterParameter=フォルダー, Source={x:Null}}">
+                                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE72C;" FontSize="18" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
+                                    <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
+                                        <TextBlock Text="すべて再走査" FontSize="14" FontWeight="SemiBold" />
+                                        <TextBlock Text="登録したフォルダーを読み直します" FontSize="12" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis" />
                                     </StackPanel>
-                                </Button>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                    </DockPanel>
+                                </StackPanel>
+                            </Button>
+                            <!-- v1.1.0（2026-11-06 ユーザー希望「一括バックアップを押しやすい場所に」）: 完全バックアップをすべて行う（確認の画面で中身を見てから） -->
+                            <Button x:Name="HomeBackup" Margin="0,0,12,0" Padding="14,8" Background="{StaticResource SurfaceBrush}"
+                                    Style="{StaticResource GhostButton}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                    Command="{Binding BackupEverythingCommand}" ToolTip="完全バックアップをすべて行う（一覧を確かめてから）">
+                                <StackPanel Orientation="Horizontal">
+                                    <Border Style="{StaticResource NavTile}" Width="34" Height="34" CornerRadius="10" Background="{Binding Converter={x:Static views:NavTiles.Brush}, ConverterParameter=バックアップ, Source={x:Null}}">
+                                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE895;" FontSize="18" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
+                                    <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
+                                        <TextBlock Text="すべてバックアップ" FontSize="14" FontWeight="SemiBold" />
+                                        <TextBlock Text="一覧を確かめてから行います" FontSize="12" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Button>
+                        </UniformGrid>
+                    </StackPanel>
                     <!-- まだ作品がないとき -->
                     <Border CornerRadius="16" Padding="20,16" Margin="0,0,16,16" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
                             Visibility="{Binding IsHomeWelcome, Converter={StaticResource BoolToVisibility}}">

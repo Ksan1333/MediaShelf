@@ -95,6 +95,22 @@ public partial class ShellView : UserControl
 
     private static string HeaderName(GridViewColumn column) => (column.Header as string ?? "").TrimEnd(' ', '▲', '▼');
 
+    /// <summary>
+    /// 2026-11-13: リスト表示の幅に合わせて、タイトルとタグの列を広げ縮めする（前は幅が決まっていて、1280 幅でも右端の「扱い」が切れ、
+    /// 広い窓では右が空いていた）。ほかの列の幅はそのまま。残りを タイトル 2：タグ 1 で分ける（最小 160 / 80）。
+    /// </summary>
+    private void OnWorkListSizeChanged(object sender, SizeChangedEventArgs e) => FitListColumns();
+
+    private void FitListColumns()
+    {
+        if (WorkListView.ActualWidth <= 0)
+            return;
+        var fixedWidth = WorkGrid.Columns.Where(c => c != TitleColumn && c != TagsColumn).Sum(c => c.ActualWidth > 0 ? c.ActualWidth : c.Width);
+        var rest = WorkListView.ActualWidth - fixedWidth - SystemParameters.VerticalScrollBarWidth - 16; // 行の左右の余白とスクロールバー
+        TitleColumn.Width = Math.Max(160, Math.Floor(rest * 2 / 3));
+        TagsColumn.Width = Math.Max(80, Math.Floor(rest - TitleColumn.Width));
+    }
+
     /// <summary>並べ替えている列の見出しに ▲（昇順）／▼（降順）を付ける。</summary>
     private void UpdateSortHeaders(ShellViewModel shell)
     {
@@ -774,6 +790,16 @@ public partial class ShellView : UserControl
     {
         if (DataContext is ShellViewModel shell)
             shell.SetCardLayout(e.NewSize.Width - 32 - 16 - 10);
+    }
+
+    /// <summary>
+    /// タグ別・作者別の一覧の幅に合わせて、カードの幅を決める。一覧は右に 16 はみ出させてあり（最後のカードの右の余白の分）、
+    /// 最後のカードの右端が検索欄などの右端とそろう。
+    /// </summary>
+    private void OnBlockListSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (DataContext is ShellViewModel shell && e.WidthChanged)
+            shell.SetBlockCardLayout(e.NewSize.Width - ShellViewModel.CardGap - 0.5);
     }
 
     private bool _showMorePending;

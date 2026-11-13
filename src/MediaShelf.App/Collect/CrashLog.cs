@@ -16,6 +16,8 @@ static class CrashLog
 
     public static void Start(string folder)
     {
+        if (path is not null) return; // 2026-11-13: 起動の初めに App が始める（集めるの画面を開いていなくても残す）。2 度目は何もしない
+        Directory.CreateDirectory(folder);
         path = Path.Combine(folder, "crash.log");
         var version = typeof(CrashLog).Assembly.GetName().Version;
         Write($"起動 版 {version} pid {Environment.ProcessId}");
