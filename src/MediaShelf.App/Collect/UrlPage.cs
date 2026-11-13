@@ -181,6 +181,7 @@ public sealed class UrlPage : UserControl
             // 広告の窓が開けないと再生ボタンが効かないプレーヤーがあるので、見えない受け皿の窓を渡す（広告は読み込まない）
             PopupSink.Swallow(core, a, this);
         };
+        ExternalLaunch.OnlyWhenClicked(core); // 広告が外のブラウザーを開くのを止める
         core.NavigationStarting += (_, a) =>
         {
             if (a.IsUserInitiated || a.IsRedirected || core.Source.StartsWith("about:", StringComparison.OrdinalIgnoreCase)

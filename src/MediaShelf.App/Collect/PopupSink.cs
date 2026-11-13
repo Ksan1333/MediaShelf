@@ -34,6 +34,7 @@ public static class PopupSink
             var env = opener.Environment;
             sink.WebResourceRequested += (_, e) => e.Response = env.CreateWebResourceResponse(null, 204, "No Content", "");
             sink.NewWindowRequested += (_, e) => e.Handled = true;
+            ExternalLaunch.BlockAll(sink);
             sink.DownloadStarting += (_, e) => e.Cancel = true;
             var closed = false;
             void Close() { if (closed) return; closed = true; try { controller.Close(); } catch (InvalidOperationException) { } }

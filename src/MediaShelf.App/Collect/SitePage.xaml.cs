@@ -97,6 +97,7 @@ public partial class SitePage : UserControl
             BlockedAd();
             a.Handled = true;
         };
+        ExternalLaunch.OnlyWhenClicked(core); // 広告が外のブラウザーを開くのを止める
         core.NavigationStarting += (_, a) =>
         {
             // サイト内のリンクからのリダイレクト（公式ダウンロードの配信サーバーなど）は通す

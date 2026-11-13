@@ -453,6 +453,7 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
             core.IsMuted = true;
             core.Settings.AreDefaultScriptDialogsEnabled = false;
             core.NewWindowRequested += (_, a) => a.Handled = true;
+            ExternalLaunch.BlockAll(core);
 
             var started = new TaskCompletionSource<CoreWebView2DownloadOperation>(TaskCreationOptions.RunContinuationsAsynchronously);
             string? author = null; // 作品のページで分かった作者の表示名（「保存先\作者名」に使う）
@@ -725,6 +726,7 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
             core.IsMuted = true;
             core.Settings.AreDefaultScriptDialogsEnabled = false;
             core.NewWindowRequested += (_, a) => a.Handled = true;
+            ExternalLaunch.BlockAll(core);
             core.DownloadStarting += (_, a) => a.Cancel = true;
             try { await NavigateAsync(core, Pixiv.BlankPage, ct); }
             // ページがエラー（404 など）でも、pixiv のページの中にいれば /ajax/… は読める
@@ -1888,6 +1890,7 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
             core.IsMuted = true;
             core.Settings.AreDefaultScriptDialogsEnabled = false;
             core.NewWindowRequested += (_, a) => a.Handled = true;
+            ExternalLaunch.BlockAll(core);
             core.DownloadStarting += (_, a) => a.Cancel = true;
             core.NavigationStarting += (_, a) => { if (!a.IsRedirected && !StreamCapture.IsSameSite(a.Uri, siteUrl)) a.Cancel = true; };
 
@@ -1998,8 +2001,11 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
             core.IsMuted = true;
             core.Settings.AreDefaultScriptDialogsEnabled = false;
             core.NewWindowRequested += (_, a) => a.Handled = true;
+            ExternalLaunch.BlockAll(core);
             core.DownloadStarting += (_, a) => a.Cancel = true;
             core.NavigationStarting += (_, a) => { if (!a.IsRedirected && !StreamCapture.IsSameSite(a.Uri, pageUrl)) a.Cancel = true; };
+            // 別サイトの埋め込み枠（広告）は読み込まない。アイコンとプロフィールのリンクはページそのものにある
+            core.FrameNavigationStarting += (_, a) => { if (!StreamCapture.IsSameSite(a.Uri, pageUrl) && !a.Uri.StartsWith("about:", StringComparison.OrdinalIgnoreCase)) a.Cancel = true; };
             await NavigateAsync(core, pageUrl, ct);
             for (var i = 0; i < 8; i++)
             {
@@ -2056,6 +2062,7 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
             core.IsMuted = true;
             core.Settings.AreDefaultScriptDialogsEnabled = false;
             core.NewWindowRequested += (_, a) => a.Handled = true; // 広告のポップアップは開かない
+            ExternalLaunch.BlockAll(core);
             core.DownloadStarting += (_, a) => a.Cancel = true;
             core.NavigationStarting += (_, a) =>
             {
