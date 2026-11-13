@@ -249,12 +249,39 @@ public sealed partial class ShellViewModel
         if (targets.Count == 0)
             return;
         var works = targets.Select(t => t.Work).ToList();
-        var favorite = !works.All(w => w.IsFavorite);
-        await Task.Run(() => _library.SetFavorite(works, favorite));
-        var label = targets.Count > 1 ? $"{targets.Count:N0} 件" : $"「{targets[0].Title}」";
-        StatusText = favorite ? $"{label}をお気に入りに追加しました" : $"{label}をお気に入りから外しました";
-        await RefreshWorksAsync(works.Select(w => w.Id).ToHashSet());
+        var favorite = !works.All(IsFavoriteShown);
+        // 保存と一覧の読み直しを待たずに、帯の表示だけ先に変える
+        // （2026-11-13 ユーザー希望「ビュワーでお気に入りしたら即時見た目も反映されてほしい（見かけだけでもいい）」）
+        var token = ++_favoritePendingVersion;
+        foreach (var work in works)
+            _favoritePending[work.Id] = (favorite, token);
+        OnPropertyChanged(nameof(ActionFavoriteText));
+        OnPropertyChanged(nameof(ActionIsFavorite));
+        try
+        {
+            await Task.Run(() => _library.SetFavorite(works, favorite));
+            var label = targets.Count > 1 ? $"{targets.Count:N0} 件" : $"「{targets[0].Title}」";
+            StatusText = favorite ? $"{label}をお気に入りに追加しました" : $"{label}をお気に入りから外しました";
+            await RefreshWorksAsync(works.Select(w => w.Id).ToHashSet());
+        }
+        finally
+        {
+            foreach (var work in works)
+                if (_favoritePending.TryGetValue(work.Id, out var pending) && pending.Token == token)
+                    _favoritePending.Remove(work.Id);
+            OnPropertyChanged(nameof(ActionFavoriteText));
+            OnPropertyChanged(nameof(ActionIsFavorite));
+        }
     }
+
+    /// <summary>お気に入りを押して、まだ一覧に反映していない作品（作品の ID → 押したあとの値）。</summary>
+    private readonly Dictionary<string, (bool Favorite, int Token)> _favoritePending = new(StringComparer.Ordinal);
+
+    private int _favoritePendingVersion;
+
+    /// <summary>見せるお気に入りの状態（押したばかりなら押したあとの値）。</summary>
+    private bool IsFavoriteShown(WorkSummary work) =>
+        _favoritePending.TryGetValue(work.Id, out var pending) ? pending.Favorite : work.IsFavorite;
 
     /// <summary>
     /// 右クリックの「タグを編集…」。名前から読み取った候補と、使われているタグを候補に出す。

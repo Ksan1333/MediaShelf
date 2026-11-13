@@ -147,7 +147,20 @@
         <WrapPanel x:Name="MainActions" HorizontalAlignment="Center">
             <Button Style="{StaticResource BarButton}" CommandParameter="favorite" ToolTip="お気に入りに入れる・外す">
                 <StackPanel Orientation="Horizontal">
-                    <TextBlock Style="{StaticResource BarIcon}" Text="&#xE734;" />
+                    <!-- 2026-11-13: お気に入りなら星を塗る（押したらすぐ変わる） -->
+                    <TextBlock>
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock" BasedOn="{StaticResource BarIcon}">
+                                <Setter Property="Text" Value="&#xE734;" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding ActionIsFavorite}" Value="True">
+                                        <Setter Property="Text" Value="&#xE735;" />
+                                        <Setter Property="Foreground" Value="{StaticResource FavoriteBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
                     <TextBlock Text="{Binding ActionFavoriteText}" />
                 </StackPanel>
             </Button>

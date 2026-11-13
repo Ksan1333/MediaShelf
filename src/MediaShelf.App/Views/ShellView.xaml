@@ -1049,47 +1049,30 @@
             </DataTemplate>
 
             <!-- 一覧の右クリックメニュー（エクスプローラーの「表示」「グループで表示」に相当） -->
-            <!-- 作者別・タグ別のカードの並ぶところの右クリック（2026-11-11 ユーザー希望「作者別もタグ別も右クリックメニュー出してほしい」）。大きさはこの画面だけに覚える -->
-            <ContextMenu x:Key="CardsMenu" Style="{StaticResource DarkContextMenu}">
-                <MenuItem Header="表示">
-                    <MenuItem.Icon>
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xF0E2;" />
-                    </MenuItem.Icon>
-                    <MenuItem Header="大アイコン" Command="{Binding SetCardSizeCommand}" CommandParameter="{x:Static svc:CardSize.Large}"
-                              IsChecked="{Binding CardSize, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:CardSize.Large}}" />
-                    <MenuItem Header="中アイコン" Command="{Binding SetCardSizeCommand}" CommandParameter="{x:Static svc:CardSize.Medium}"
-                              IsChecked="{Binding CardSize, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:CardSize.Medium}}" />
-                    <MenuItem Header="小アイコン" Command="{Binding SetCardSizeCommand}" CommandParameter="{x:Static svc:CardSize.Small}"
-                              IsChecked="{Binding CardSize, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:CardSize.Small}}" />
-                </MenuItem>
-                <Separator Visibility="{Binding ShowRescanMedia, Converter={StaticResource BoolToVisibility}}" />
-                <MenuItem Header="再走査" Command="{Binding RescanMediaCommand}" ToolTip="{Binding RescanMediaToolTip}"
-                          Visibility="{Binding ShowRescanMedia, Converter={StaticResource BoolToVisibility}}">
-                    <MenuItem.Icon>
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE72C;" />
-                    </MenuItem.Icon>
-                </MenuItem>
-            </ContextMenu>
+            <!-- 画面の背景の右クリック。どの画面でも同じメニューにし、その画面で使えない項目だけ隠す
+                 （2026-11-13 ユーザー希望「背景への右クリックメニューも同じにしてほしい」。前は作者別・タグ別は別のメニュー CardsMenu だった）。
+                 表示はカードの並ぶ画面だけ、詳細（リスト）・並べ替え・グループは作品の一覧だけ（ShellViewModel.BackgroundMenu） -->
             <ContextMenu x:Key="GalleryMenu" Style="{StaticResource DarkContextMenu}">
                 <!-- v0.64.0 このメディアだけの表示。v0.65.0: メディアを開いているときは、変えるとそのメディアに覚える -->
                 <MenuItem Header="{Binding MediaViewNote}" IsEnabled="False"
                           Visibility="{Binding UsesMediaView, Converter={StaticResource BoolToVisibility}}" />
-                <MenuItem Header="表示">
+                <MenuItem Header="表示" Visibility="{Binding BackgroundHasSizes, Converter={StaticResource BoolToVisibility}}">
                     <MenuItem.Icon>
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xF0E2;" />
                     </MenuItem.Icon>
                     <MenuItem Header="大アイコン" Command="{Binding SetCardSizeCommand}" CommandParameter="{x:Static svc:CardSize.Large}"
-                              IsChecked="{Binding ViewMode, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=Large}" />
+                              IsChecked="{Binding BackgroundViewMode, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=Large}" />
                     <MenuItem Header="中アイコン" Command="{Binding SetCardSizeCommand}" CommandParameter="{x:Static svc:CardSize.Medium}"
-                              IsChecked="{Binding ViewMode, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=Medium}" />
+                              IsChecked="{Binding BackgroundViewMode, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=Medium}" />
                     <MenuItem Header="小アイコン" Command="{Binding SetCardSizeCommand}" CommandParameter="{x:Static svc:CardSize.Small}"
-                              IsChecked="{Binding ViewMode, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=Small}" />
-                    <Separator />
+                              IsChecked="{Binding BackgroundViewMode, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=Small}" />
+                    <Separator Visibility="{Binding BackgroundHasListOptions, Converter={StaticResource BoolToVisibility}}" />
                     <MenuItem Header="詳細（リスト）" Command="{Binding ShowListCommand}"
-                              IsChecked="{Binding ViewMode, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=Details}" />
+                              Visibility="{Binding BackgroundHasListOptions, Converter={StaticResource BoolToVisibility}}"
+                              IsChecked="{Binding BackgroundViewMode, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=Details}" />
                 </MenuItem>
                 <!-- 並べ替え（§5.3）。グループで表示しているときは、グループ内の順になる -->
-                <MenuItem Header="並べ替え">
+                <MenuItem Header="並べ替え" Visibility="{Binding BackgroundHasListOptions, Converter={StaticResource BoolToVisibility}}">
                     <MenuItem.Icon>
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8CB;" />
                     </MenuItem.Icon>
@@ -1109,7 +1092,7 @@
                     <MenuItem Header="昇順" Command="{Binding SortAscendingCommand}" IsChecked="{Binding IsSortAscending, Mode=OneWay}" />
                     <MenuItem Header="降順" Command="{Binding SortDescendingOrderCommand}" IsChecked="{Binding SortDescending, Mode=OneWay}" />
                 </MenuItem>
-                <MenuItem Header="グループで表示">
+                <MenuItem Header="グループで表示" Visibility="{Binding BackgroundHasListOptions, Converter={StaticResource BoolToVisibility}}">
                     <MenuItem.Icon>
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xF168;" />
                     </MenuItem.Icon>
@@ -1132,10 +1115,11 @@
                     <MenuItem Header="フォルダーにまとめる" Command="{Binding SetGroupDisplayCommand}" CommandParameter="{x:Static svc:GroupDisplay.Folders}"
                               IsChecked="{Binding GroupDisplay, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:GroupDisplay.Folders}}" />
                 </MenuItem>
-                <Separator />
+                <Separator Visibility="{Binding BackgroundHasSizes, Converter={StaticResource BoolToVisibility}}" />
                 <!-- v0.72.0: 見出しの「再走査」「フォルダーを追加」のボタンはなくした（2026-11-05 ユーザー希望）。走査し直すのはここと設定の「すべて再走査」。フォルダーは設定のメディアの歯車から足す -->
                 <!-- 2026-11-11 ユーザー希望「現在開いている画面に表示されてるメディアを対象に」: 今の画面の範囲だけ走査し直す -->
-                <MenuItem Header="再走査" Command="{Binding RescanMediaCommand}" ToolTip="{Binding RescanMediaToolTip}">
+                <MenuItem Header="再走査" Command="{Binding RescanMediaCommand}" ToolTip="{Binding RescanMediaToolTip}"
+                          Visibility="{Binding ShowRescanMedia, Converter={StaticResource BoolToVisibility}}">
                     <MenuItem.Icon>
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE72C;" />
                     </MenuItem.Icon>
@@ -2850,7 +2834,7 @@
             </Grid>
 
             <!-- タグの管理画面（§5.3）: 名前の変更・統合（別名）・削除・そのタグの作品を見る -->
-            <DockPanel Margin="32,0,32,16" Visibility="{Binding IsTagsPage, Converter={StaticResource BoolToVisibility}}" Background="Transparent" ContextMenu="{StaticResource CardsMenu}">
+            <DockPanel Margin="32,0,32,16" Visibility="{Binding IsTagsPage, Converter={StaticResource BoolToVisibility}}" Background="Transparent" ContextMenu="{StaticResource GalleryMenu}">
                 <!-- 2026-11-13 ユーザー希望「タグ画面も同じような画面でタグ一覧を出したい。AIタグなのかフォルダタグなのかでフォルダ分けしてる感じ」:
                      左に付け方ごとのフォルダー（すべて・AI タグ・自分で付けたタグ・フォルダータグ）。フォルダーを選ぶと右にそのタグを並べ、開くとタグの名前が並ぶ（押すとそのタグの作品） -->
                 <Border x:Name="TagTreePane" Style="{StaticResource SideTreePane}" Margin="0,0,32,0">
@@ -2946,7 +2930,7 @@
 
             <!-- v1.15.0 作者の画面（2026-11-11 ユーザー希望「作者ごとにメディアを横断して確認できる機能」）: 「作者^名前」のフォルダーを名前ごとにつないだカード。
                  ダブルクリックで作者の画面（メディアのフォルダーのカード → 作品） -->
-            <DockPanel Margin="32,0,32,16" Visibility="{Binding IsAuthorCardsPage, Converter={StaticResource BoolToVisibility}}" Background="Transparent" ContextMenu="{StaticResource CardsMenu}">
+            <DockPanel Margin="32,0,32,16" Visibility="{Binding IsAuthorCardsPage, Converter={StaticResource BoolToVisibility}}" Background="Transparent" ContextMenu="{StaticResource GalleryMenu}">
                 <!-- 2026-11-13 ユーザー希望「作者別も似たようなUIに揃えられる？」: タグ別と同じく、左にメディアごとのまとまり（選ぶとそのメディアの作者だけ。開くと作者の名前） -->
                 <Border x:Name="AuthorTreePane" Style="{StaticResource SideTreePane}" Margin="0,0,32,0">
                     <TreeView Style="{StaticResource SideTree}" ItemsSource="{Binding AuthorTree}" views:ScrollMemory.Key="authors" AutomationProperties.Name="作者のまとまり" />
@@ -3036,7 +3020,7 @@
             <ContentControl x:Name="CollectHost" Focusable="False" Visibility="{Binding IsCollectPage, Converter={StaticResource BoolToVisibility}}" />
 
             <!-- アーティストの画面（MediaPick の統合の段階4。2026-11-11）: 作者別。集めるを引き継いだあと、初めて開いたときに ShellView.xaml.cs で作る -->
-            <ContentControl x:Name="ArtistsHost" Focusable="False" Visibility="{Binding IsArtistsPage, Converter={StaticResource BoolToVisibility}}" />
+            <ContentControl x:Name="ArtistsHost" Focusable="False" ContextMenu="{StaticResource GalleryMenu}" Visibility="{Binding IsArtistsPage, Converter={StaticResource BoolToVisibility}}" />
 
             <!-- v1.8.0（2026-11-09 ユーザー指摘「バックアップの UIUX がわかりにくすぎる」）: 先頭に今の状態とボタン 1 つ。その下を 自動 / 完全バックアップ / 待っている作業 / 消す予定 に分ける -->
             <ScrollViewer VerticalScrollBarVisibility="Auto" Visibility="{Binding IsBackupPage, Converter={StaticResource BoolToVisibility}}">
@@ -3468,7 +3452,7 @@
             </DockPanel>
 
             <!-- ホーム（v0.57.0。仮 UI）: 上に数（押すとその画面へ）、下に 続きから・最近追加・お気に入り・最近使った。作品のカードは一覧と同じ（右クリック・ダブルクリックで開く） -->
-            <ScrollViewer x:Name="Home" VerticalScrollBarVisibility="Auto" Visibility="{Binding IsHomePage, Converter={StaticResource BoolToVisibility}}">
+            <ScrollViewer x:Name="Home" VerticalScrollBarVisibility="Auto" ContextMenu="{StaticResource GalleryMenu}" Visibility="{Binding IsHomePage, Converter={StaticResource BoolToVisibility}}">
                 <StackPanel Margin="32,0,16,24">
                     <!-- 2026-11-13 ユーザー希望「ホームもお願いします」: 数のタイルが折り返して「お気に入り」だけ 2 段目に回り、右のボタンと高さもそろっていなかった。
                          1 段目に数のタイル 4 つ、2 段目に「すべて再走査」「すべてバックアップ」を、どちらも横いっぱいの同じ幅で並べる -->

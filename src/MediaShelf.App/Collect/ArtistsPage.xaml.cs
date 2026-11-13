@@ -1070,21 +1070,40 @@ public partial class ArtistsPage : UserControl
         }
     }
 
-    void OnMediaWorkOpenMenu(object sender, RoutedEventArgs e)
+    // 右クリックは一覧の作品と同じメニュー（WorkMenu。2026-11-13 ユーザー希望「アーティストのメディアギャラリーでの右クリックメニューを合わせてほしい」）。
+    // メニューは PlacementTarget.Tag（ShellViewModel）の操作を使う。「開く」だけは、ダブルクリックと同じく欄の並びで開く。
+    void OnMediaWorkRightDown(object sender, MouseButtonEventArgs e)
     {
-        if (MediaWorkOf(sender) is { } work)
-            OpenMediaWork(work);
+        if (sender is FrameworkElement card)
+            card.Tag = shell;
     }
+
+    void OnMediaWorkMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        if (sender is not FrameworkElement { ContextMenu: { } menu } card)
+            return;
+        card.Tag = shell;
+        menu.Opened -= OnMediaWorkMenuOpened;
+        menu.Opened += OnMediaWorkMenuOpened;
+    }
+
+    void OnMediaWorkMenuOpened(object sender, RoutedEventArgs e)
+    {
+        if (sender is not ContextMenu { PlacementTarget: FrameworkElement { DataContext: WorkRow work } } menu)
+            return;
+        foreach (var item in menu.Items.OfType<MenuItem>())
+            if (ReferenceEquals(item.Command, shell.OpenCommand) || ReferenceEquals(item.Tag, MediaWorkOpenMark))
+            {
+                item.Tag = MediaWorkOpenMark;
+                item.Command = new CommunityToolkit.Mvvm.Input.RelayCommand(() => OpenMediaWork(work));
+            }
+    }
+
+    static readonly object MediaWorkOpenMark = new();
 
     /// <summary>欄に並べた作品を開く。ビューアの左の一覧と前後の作品は、欄と同じ並び。</summary>
     void OpenMediaWork(WorkRow work) =>
         _ = shell.OpenWorkAsync(work, MediaWorks, Selected is { } row && openMedia is { } label ? $"{row.Name} · {label}" : "");
-
-    void OnMediaWorkRevealMenu(object sender, RoutedEventArgs e)
-    {
-        if (MediaWorkOf(sender) is { } work)
-            shell.RevealCommand.Execute(work);
-    }
 
     /// <summary>今の一覧の行（テスト用）。</summary>
     public IReadOnlyList<ArtistRow> Rows => ArtistList.ItemsSource as List<ArtistRow> ?? [];

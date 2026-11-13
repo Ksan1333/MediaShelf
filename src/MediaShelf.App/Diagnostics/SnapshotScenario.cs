@@ -378,7 +378,11 @@ public static class SnapshotScenario
                 shell.LoadAllThumbnails();
             }
             else if (options.Open is { } open && !artists) // アーティストの画面では --open は選ぶ作者の名前
+            {
                 OpenViewer(shell, open, options.OpenNext, options.Play);
+                if (options.Dialog == "viewer-favorite")
+                    Wait(shell.WorkActionCommand.ExecuteAsync("favorite")); // 2026-11-13: 帯のお気に入り（星を塗る）
+            }
             if (options.OpenFile is { } openFile)
             {
                 Wait(shell.OpenFileAsync(Path.Combine(temp, openFile)));
@@ -480,7 +484,7 @@ public static class SnapshotScenario
             }
             if (options.Page == "サイト" && shellView.CollectHost.Content is MediaShelf.App.Collect.CollectView siteView)
                 siteView.ShowDemoPageBar(); // 2026-11-12: URL の上の操作の段
-            if (options.Dialog is "card-menu" or "card-menu-tree")
+            if (options.Dialog is "card-menu" or "card-menu-tree" or "background-menu" or "artist-work-menu")
             {
                 // 2026-11-13: 画面の最初のカード（フォルダー・メディア・作者・タグ）の右クリックのメニューを描く（開いたときと同じ枠で）
                 SnapshotRenderer.Render(shellView, options.Width, options.Height, options.Scale);
@@ -534,7 +538,23 @@ public static class SnapshotScenario
         object? card;
         // 2026-11-13: 左のツリーの行（card-menu-tree）・アーティストの画面のメディアのカードも、右クリックと同じく CardMenu を描く
         var artists = view.ArtistsHost.Content as MediaShelf.App.Collect.ArtistsPage;
-        if (options.Dialog == "card-menu-tree"
+        if (options.Dialog == "background-menu")
+        {
+            // 2026-11-13: 画面の背景の右クリック（どの画面でも GalleryMenu）
+            target = view;
+            menu = (System.Windows.Controls.ContextMenu)view.FindResource("GalleryMenu");
+            card = shell;
+        }
+        else if (options.Dialog == "artist-work-menu")
+        {
+            // 2026-11-13: アーティストの画面の、メディアを開いた欄の作品（一覧の作品と同じ WorkMenu）
+            target = Descendants(view).OfType<System.Windows.Controls.Border>().FirstOrDefault(e => e.DataContext is WorkRow && LazyMenu.GetKey(e) == "WorkMenu")
+                ?? throw new InvalidOperationException("アーティストの欄に作品がありません（--settings-tab アーティスト で作者を選ぶ）");
+            target.Tag = shell;
+            menu = (System.Windows.Controls.ContextMenu)view.FindResource("WorkMenu");
+            card = target.DataContext;
+        }
+        else if (options.Dialog == "card-menu-tree"
             ? Descendants(view).OfType<System.Windows.Controls.TreeViewItem>().FirstOrDefault(e => e.DataContext is SideTreeNode node && shell.CardForTreeNode(node) is not null) is { } row
             : (System.Windows.FrameworkElement?)(artists is { IsVisible: true } || shell.IsArtistsPage
                 ? Descendants(view).OfType<System.Windows.Controls.Border>().FirstOrDefault(e => e.DataContext is ArtistMediaFolder) : null) is { } mediaCard)
@@ -565,6 +585,11 @@ public static class SnapshotScenario
         menu.DataContext = card;
         // ContextMenu はほかの要素の中に置けないので、メニューそのものを描く（大きさは中身に合わせる）
         menu.Resources.MergedDictionaries.Add(view.Resources);
+        menu.Measure(new System.Windows.Size(options.Width, double.PositiveInfinity));
+        // 隠す項目（Visibility のバインディング）は測ったあとに決まるので、もう一度測る
+        menu.Arrange(new System.Windows.Rect(menu.DesiredSize));
+        menu.UpdateLayout();
+        menu.InvalidateMeasure();
         menu.Measure(new System.Windows.Size(options.Width, double.PositiveInfinity));
         var size = menu.DesiredSize;
         SnapshotRenderer.RenderToPng(menu, (int)Math.Ceiling(size.Width), (int)Math.Ceiling(size.Height), options.Scale, options.OutputPath);

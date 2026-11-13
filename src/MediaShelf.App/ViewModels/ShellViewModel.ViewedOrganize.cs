@@ -76,6 +76,7 @@ public sealed partial class ShellViewModel
         OnPropertyChanged(nameof(IsActionSingle));
         OnPropertyChanged(nameof(ActionTargetText));
         OnPropertyChanged(nameof(ActionFavoriteText));
+        OnPropertyChanged(nameof(ActionIsFavorite));
         OnPropertyChanged(nameof(CanShowActionAiPrompt));
         NotifyLooseTargets();
     }

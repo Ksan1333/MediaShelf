@@ -609,6 +609,25 @@ public sealed class PlaybackTests : IDisposable
         Assert.Equal(files, Directory.GetFileSystemEntries(_temp.Path, "*", SearchOption.AllDirectories).Length);
     }
 
+    [Fact]
+    public async Task Contents_FilesThatCannotBePreviewed_GoBackToTheJacket()
+    {
+        var (_, shell, _) = DemoShell(new FakeFactory());
+        var row = Row(shell, "架空のささやき");
+        ContentEntry Entry(string path) => new(path, 3, Path.Combine(_temp.Path, path));
+        var contents = new WorkContentsViewModel(row, [Entry("01.lrc"), Entry("02.pdf"), Entry("03.txt")], (_, _) => [0x61, 0x62, 0x63]);
+        var (lrc, pdf, txt) = (contents.Roots[0], contents.Roots[1], contents.Roots[2]);
+
+        await contents.SelectAsync(lrc); // 歌詞はテキストとして見せる
+        Assert.Equal("abc", contents.PreviewText);
+        await contents.SelectAsync(pdf); // 見せられないファイルは、黒い画面を出さずにジャケットに戻す
+        Assert.False(contents.HasPreview);
+        Assert.Equal("", contents.PreviewTitle);
+        await contents.SelectAsync(txt);
+        await contents.ActivateCommand.ExecuteAsync(pdf);
+        Assert.False(contents.HasPreview);
+    }
+
     [Theory]
     [InlineData(new byte[] { 0xEF, 0xBB, 0xBF, 0xE3, 0x81, 0x82 }, "あ")] // UTF-8（BOM）
     [InlineData(new byte[] { 0xE3, 0x81, 0x82 }, "あ")] // UTF-8

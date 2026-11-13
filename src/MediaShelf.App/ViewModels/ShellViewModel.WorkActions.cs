@@ -28,10 +28,13 @@ public sealed partial class ShellViewModel
         get
         {
             var targets = ActionTargets;
-            var text = targets.Count > 0 && targets.All(t => t.Work.IsFavorite) ? "お気に入りから外す" : "お気に入り";
+            var text = ActionIsFavorite ? "お気に入りから外す" : "お気に入り";
             return targets.Count > 1 ? $"{text}（{targets.Count:N0} 件）" : text;
         }
     }
+
+    /// <summary>帯の相手がすべてお気に入りか（星を塗る）。</summary>
+    public bool ActionIsFavorite => ActionTargets is { Count: > 0 } targets && targets.All(t => IsFavoriteShown(t.Work));
 
     /// <summary>
     /// 帯のボタン。action は favorite / tags / rename / reveal / external / delete / permanent / exclude / return /

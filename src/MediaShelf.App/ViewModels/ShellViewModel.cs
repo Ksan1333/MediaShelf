@@ -281,7 +281,7 @@ public sealed partial class ShellViewModel : ObservableObject
     public partial ICollectionView? ListItems { get; private set; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ViewMode), nameof(ViewModeLabel), nameof(CardTitleFontSize), nameof(CardSubtitleFontSize))]
+    [NotifyPropertyChangedFor(nameof(ViewMode), nameof(ViewModeLabel), nameof(CardTitleFontSize), nameof(CardSubtitleFontSize), nameof(BackgroundViewMode))]
     public partial CardSize CardSize { get; set; }
 
     /// <summary>カード下のファイル名の欄は小さめにする（ユーザー指定 2026-10-29）。タイトルは 1 行で、全文はツールチップ。</summary>
@@ -381,7 +381,7 @@ public sealed partial class ShellViewModel : ObservableObject
     }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsListView), nameof(ViewMode), nameof(ViewModeLabel))]
+    [NotifyPropertyChangedFor(nameof(IsListView), nameof(ViewMode), nameof(ViewModeLabel), nameof(BackgroundViewMode))]
     public partial bool IsGridView { get; set; }
 
     partial void OnIsGridViewChanged(bool value)
@@ -660,6 +660,7 @@ public sealed partial class ShellViewModel : ObservableObject
         OnPropertyChanged(nameof(IsAuthorsPage));
         OnPropertyChanged(nameof(IsArtistsPage));
         OnPropertyChanged(nameof(IsAuthorCardsPage));
+        NotifyBackgroundMenu();
         OnPropertyChanged(nameof(IsAuthorView));
         OnPropertyChanged(nameof(IsTagView));
         OnPropertyChanged(nameof(IsInboxPage));
@@ -1032,10 +1033,24 @@ public sealed partial class ShellViewModel : ObservableObject
     private async Task RefreshWorksAsync(IReadOnlyCollection<string> ids)
     {
         // タグの件数は DB で数えず（230 万件を数えると 1 秒）、差し替えた一覧から数える（2026-11-12）
-        var (updated, tags) = await Task.Run(() => (_library.ListWorks(ids), _library.GetTagInfosWithoutCounts()));
+        // 一覧の差し替えとタグの数え上げ（24 万件・タグ数百万個）も裏で行う。前は画面のスレッドで数え直していて、
+        // ビューアでお気に入りを押すたびに一瞬止まっていた（2026-11-13 ユーザー指摘「お気に入りを押すと一瞬止まるのやめてほしい」）
+        var before = _allWorks;
+        var (updated, tags, next, index) = await Task.Run(() =>
+        {
+            var updated = _library.ListWorks(ids);
+            var byId = updated.ToDictionary(w => w.Id);
+            List<WorkSummary> next = [.. before.Select(w => byId.TryGetValue(w.Id, out var u) ? u : w)];
+            return (byId, _library.GetTagInfosWithoutCounts(), next, WorkTagIndex.Build(next));
+        });
         Interlocked.Increment(ref _worksVersion);
-        var byId = updated.ToDictionary(w => w.Id);
-        _allWorks = _allWorks.Select(w => byId.TryGetValue(w.Id, out var u) ? u : w).ToList();
+        if (ReferenceEquals(before, _allWorks))
+        {
+            _allWorks = next;
+            Volatile.Write(ref _tagIndex, index);
+        }
+        else // 裏で読んでいるあいだに一覧が変わった: 今の一覧に差し替える（数え上げは CurrentTagIndex がし直す）
+            _allWorks = _allWorks.Select(w => updated.TryGetValue(w.Id, out var u) ? u : w).ToList();
         RaisePageTabs(); // v0.66.0: タブの件数
         foreach (var id in ids)
             _rowCache.Remove(id);

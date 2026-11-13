@@ -1194,6 +1194,15 @@ public sealed class ReaderTests : IDisposable
         Assert.Equal("お気に入りから外す", shell.ActionFavoriteText);
         await shell.WorkActionCommand.ExecuteAsync("favorite"); // もう一度押すと外れる
         Assert.Equal("お気に入り", shell.ActionFavoriteText);
+        Assert.False(shell.ActionIsFavorite);
+
+        // 保存・読み直しを待たずに、押したらすぐ帯の表示が変わる（2026-11-13 ユーザー希望「即時見た目も反映されてほしい」）
+        var saving = shell.WorkActionCommand.ExecuteAsync("favorite");
+        Assert.True(shell.ActionIsFavorite);
+        Assert.Equal("お気に入りから外す", shell.ActionFavoriteText);
+        await saving;
+        Assert.True(shell.ActionWork!.Work.IsFavorite);
+        Assert.True(shell.ActionIsFavorite);
         shell.CloseViewerCommand.Execute(null);
     }
 

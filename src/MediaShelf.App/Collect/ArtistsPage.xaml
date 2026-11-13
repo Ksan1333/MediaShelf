@@ -513,13 +513,9 @@
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
                                         <Border x:Name="WorkCard" Width="150" Margin="0,0,10,12" Padding="4" CornerRadius="10" Background="Transparent" Cursor="Hand"
-                                                MouseLeftButtonDown="OnMediaWorkClick" ToolTip="{Binding Title}">
-                                            <Border.ContextMenu>
-                                                <ContextMenu>
-                                                    <MenuItem Header="開く" Click="OnMediaWorkOpenMenu"/>
-                                                    <MenuItem Header="ファイルの場所を開く" Click="OnMediaWorkRevealMenu"/>
-                                                </ContextMenu>
-                                            </Border.ContextMenu>
+                                                MouseLeftButtonDown="OnMediaWorkClick" ToolTip="{Binding Title}"
+                                                views:LazyMenu.Key="WorkMenu" PreviewMouseRightButtonDown="OnMediaWorkRightDown" ContextMenuOpening="OnMediaWorkMenuOpening">
+                                            <!-- 2026-11-13 ユーザー希望「アーティストのメディアギャラリーでの右クリックメニューを合わせてほしい」: 一覧の作品と同じメニュー -->
                                             <StackPanel>
                                                 <Border Height="106" CornerRadius="8" ClipToBounds="True" Background="{DynamicResource CardBackgroundFillColorSecondaryBrush}">
                                                     <Grid>

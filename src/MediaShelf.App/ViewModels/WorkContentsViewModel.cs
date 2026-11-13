@@ -114,7 +114,8 @@ public sealed partial class WorkContentsViewModel : ObservableObject
 {
     private const long MaxImageBytes = 64L * 1024 * 1024;
     private const long MaxTextBytes = 2L * 1024 * 1024;
-    private static readonly string[] TextExtensions = [".txt", ".md", ".log", ".csv", ".ini", ".nfo"];
+    // .lrc（歌詞）・字幕もテキストとして見せる（2026-11-13）
+    private static readonly string[] TextExtensions = [".txt", ".md", ".log", ".csv", ".ini", ".nfo", ".lrc", ".srt", ".vtt", ".cue"];
 
     private readonly Func<ContentEntry, long, byte[]?> _read;
     private int _previewVersion;
@@ -353,10 +354,17 @@ public sealed partial class WorkContentsViewModel : ObservableObject
 
     private async Task PreviewAsync(ContentNode node)
     {
+        // プレビューできないファイル（PDF など）は黒い画面を出さず、ジャケットに戻す
+        // （2026-11-13 ユーザー指摘「別のファイルを押すと別の黒い画面が差し込まれる。×を押すと消える画面」）
+        if (!node.IsImage && !node.IsText)
+        {
+            ClosePreview();
+            return;
+        }
         var entry = node.Entry!;
         var version = ++_previewVersion;
         PreviewTitle = node.Name;
-        IsPreviewLoading = node.IsImage || node.IsText;
+        IsPreviewLoading = true;
         try
         {
             await PreviewCoreAsync(node, entry, version);
@@ -377,16 +385,12 @@ public sealed partial class WorkContentsViewModel : ObservableObject
                 return;
             (PreviewImage, PreviewText) = (image, image is null ? "この画像は表示できません" : null);
         }
-        else if (node.IsText)
+        else
         {
             var text = await Task.Run(() => _read(entry, MaxTextBytes) is { } bytes ? DecodeText(bytes) : null);
             if (version != _previewVersion)
                 return;
             (PreviewImage, PreviewText) = (null, text ?? "大きすぎるか、読めないファイルです");
-        }
-        else
-        {
-            (PreviewImage, PreviewText) = (null, "このファイルは中身の画面では表示しません");
         }
     }
 

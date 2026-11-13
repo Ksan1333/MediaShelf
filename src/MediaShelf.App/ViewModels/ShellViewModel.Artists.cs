@@ -51,6 +51,7 @@ public sealed partial class ShellViewModel
         _artistsAvailable = null;
         OnPropertyChanged(nameof(IsArtistsPage));
         OnPropertyChanged(nameof(IsAuthorCardsPage));
+        NotifyBackgroundMenu();
     }
 
     /// <summary>アーティストの画面の人数（題名の横に出す。2026-11-13 ほかの画面と同じ位置に）。</summary>
