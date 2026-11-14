@@ -68,13 +68,34 @@ public partial class ShellView : UserControl
             ShellViewModel.BackupProblemSection => MirrorProblemSection,
             _ => null,
         };
+        // 2026-11-14 ユーザー指摘（組を押しても節の頭へ行くだけ）: ツリーで組を押したら、その組の行へ
+        if (section.StartsWith(ShellViewModel.MirrorKeyPrefix, StringComparison.Ordinal) && DataContext is ShellViewModel shell
+            && shell.MirrorIndexOf(section) is >= 0 and var index)
+        {
+            MirrorList.UpdateLayout();
+            target = MirrorList.ItemContainerGenerator.ContainerFromIndex(index) as FrameworkElement ?? MirrorSection;
+        }
         if (target is null || !target.IsVisible)
         {
             BackupScroll.ScrollToTop();
+            Flash(BackupStatusCard);
             return;
         }
         var top = target.TransformToAncestor(BackupColumn).Transform(new Point(0, 0)).Y;
         BackupScroll.ScrollToVerticalOffset(Math.Max(0, top - 8));
+        Flash(target);
+    }
+
+    /// <summary>
+    /// 送った先を一瞬薄くして戻す（2026-11-14 ユーザー指摘: 画面に収まっていると、ツリーを押しても何も起きないように見えた）。
+    /// </summary>
+    private static void Flash(UIElement element)
+    {
+        var blink = new System.Windows.Media.Animation.DoubleAnimation(0.35, 1.0, TimeSpan.FromMilliseconds(600))
+        {
+            EasingFunction = new System.Windows.Media.Animation.QuadraticEase(),
+        };
+        element.BeginAnimation(OpacityProperty, blink);
     }
 
     /// <summary>v0.60.0: 詳細（リスト）の見出しと並べ替えの対応。ここにない列（作者・タグなど）は押しても並べ替えない。</summary>

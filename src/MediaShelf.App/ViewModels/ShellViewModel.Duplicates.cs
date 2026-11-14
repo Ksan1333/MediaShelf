@@ -320,7 +320,7 @@ public partial class ShellViewModel
                 return "読んだ分は覚えたので、次は続きから探します。";
             var parts = new List<string>();
             if (_duplicateRows.Count > 0)
-                parts.Add($"1 件ずつ残すと {MoveExecutor.FormatBytes(_duplicateRows.Sum(g => g.Set.Size * (g.Files.Count - 1)))} 空きます。ごみ箱へ移すものをチェックしてください（右クリックでまとめて選べます）");
+                parts.Add($"1 件ずつ残すと {MoveExecutor.FormatBytes(_duplicateRows.Sum(g => g.Set.Size * (g.Files.Count - 1)))} 空きます。ごみ箱へ移すものを選んでください");
             else
                 parts.Add($"ファイル {scan.Files:N0} 件を比べ、中身が同じものはありませんでした");
             if (scan.Unreadable.Count > 0)
@@ -341,6 +341,9 @@ public partial class ShellViewModel
     }
 
     public bool CanPrevDuplicatePage => _duplicatePage > 0;
+
+    /// <summary>ページ送りを出すか（2026-11-14: 1 ページだけなら出さない）。</summary>
+    public bool HasDuplicatePages => _duplicateShown.Count > DuplicatePageSize;
 
     public bool CanNextDuplicatePage => (_duplicatePage + 1) * DuplicatePageSize < _duplicateShown.Count;
 
@@ -538,6 +541,7 @@ public partial class ShellViewModel
         OnPropertyChanged(nameof(DuplicateTitle));
         OnPropertyChanged(nameof(DuplicateDetail));
         OnPropertyChanged(nameof(DuplicatePageText));
+        OnPropertyChanged(nameof(HasDuplicatePages));
         OnPropertyChanged(nameof(CanPrevDuplicatePage));
         OnPropertyChanged(nameof(CanNextDuplicatePage));
         OnPropertyChanged(nameof(DuplicateKindOptions));

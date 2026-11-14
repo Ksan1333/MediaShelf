@@ -47,7 +47,7 @@ public sealed partial class ShellViewModel
 
     public string MirrorProblemsNote =>
         // 2026-11-13「画面の上の説明文もすっきりさせてください」: 2 文にした
-        "中身が違うか、読めないファイルです。右クリックで両方の場所を開いて確かめてください。"
+        "中身が違うか、読めないファイルです。「元を開く」「先を開く」で両方の場所を確かめてください。"
         + "先が壊れているなら、先のファイルを消して「実行…」でコピーし直せます。"
         + (MirrorProblemCount > ProblemListLimit ? $"（最初の {ProblemListLimit:N0} 件を出しています）" : "");
 

@@ -8,7 +8,8 @@ namespace MediaShelf.App.ViewModels;
 // 重複: 「重複」の下に種類（すべて・画像・動画…。数つき）。選ぶとその種類に絞る。
 public sealed partial class ShellViewModel
 {
-    public const string BackupStatusSection = "バックアップ";
+    // 2026-11-14 ユーザー指摘（見出し・帯・ツリーに「バックアップ」が 3 回並ぶ）: 今の状態の節は「今の状態」と呼ぶ
+    public const string BackupStatusSection = "今の状態";
     public const string BackupInterruptedSection = "途中で止まった操作";
     public const string BackupMirrorSection = "完全バックアップ";
     public const string BackupProblemSection = "中身が合わないファイル";
@@ -24,13 +25,12 @@ public sealed partial class ShellViewModel
             if (SetProperty(ref _backupSection, value))
             {
                 MarkBackupSection();
-                OnPropertyChanged(nameof(HasBackupSectionCrumb));
             }
         }
     }
 
-    /// <summary>帯の 2 つ目を出すか（今の状態のときは「バックアップ」だけ）。</summary>
-    public bool HasBackupSectionCrumb => BackupSection != BackupStatusSection;
+    /// <summary>選んだ組（完全バックアップの行。ツリーで組を押したときだけ。その行まで送る）。</summary>
+    public const string MirrorKeyPrefix = "mirror:";
 
     /// <summary>選んだ節まで送る（画面が受け取って、その節が見えるようにする）。</summary>
     public event Action<string>? BackupSectionRequested;
@@ -59,7 +59,7 @@ public sealed partial class ShellViewModel
                 Glyph = "",
             };
             foreach (var row in Mirrors)
-                mirrors.Children.Add(new SideTreeNode(SideNodeKind.Group, row.Title, BackupMirrorSection, toolTip: $"{row.SourceText}  →  {row.TargetText}") { Glyph = "" });
+                mirrors.Children.Add(new SideTreeNode(SideNodeKind.Group, row.Title, MirrorKeyPrefix + row.Pair.Id, toolTip: $"{row.SourceText}  →  {row.TargetText}") { Glyph = "" });
             tree.Add(mirrors);
             if (HasMirrorProblems)
                 tree.Add(new SideTreeNode(SideNodeKind.Group, BackupProblemSection, BackupProblemSection, MirrorProblemCount, toolTip: "中身の照合で見つけたファイル") { Glyph = "" });
@@ -75,9 +75,13 @@ public sealed partial class ShellViewModel
     {
         if (section is null)
             return;
-        BackupSection = section;
+        BackupSection = section.StartsWith(MirrorKeyPrefix, StringComparison.Ordinal) ? BackupMirrorSection : section;
         BackupSectionRequested?.Invoke(section);
     }
+
+    /// <summary>ツリーで押した組の、完全バックアップの一覧での位置（なければ -1）。</summary>
+    public int MirrorIndexOf(string key) =>
+        Mirrors.ToList().FindIndex(m => MirrorKeyPrefix + m.Pair.Id == key);
 
     private void RaiseBackupTree()
     {
@@ -86,7 +90,6 @@ public sealed partial class ShellViewModel
         _backupTree = null;
         OnPropertyChanged(nameof(BackupTree));
         OnPropertyChanged(nameof(BackupSection));
-        OnPropertyChanged(nameof(HasBackupSectionCrumb));
     }
 
     // ---- 重複 ----
@@ -118,13 +121,13 @@ public sealed partial class ShellViewModel
                     child.IsSelected = child.Key == DuplicateKind;
             }
         }
-        OnPropertyChanged(nameof(HasDuplicateKindCrumb));
     }
 
     private IReadOnlyList<SideTreeNode> BuildDuplicateTree()
     {
         {
-            var hub = new SideTreeNode(SideNodeKind.Group, DuplicatesHubLabel, DuplicatesHubLabel, HasDuplicateResult ? _duplicateRows.Count : null,
+            // 2026-11-14: 見出し・帯と同じ「重複」を避け、ツリーの先頭は「すべての種類」
+            var hub = new SideTreeNode(SideNodeKind.Group, "すべての種類", DuplicatesHubLabel, HasDuplicateResult ? _duplicateRows.Count : null,
                 toolTip: "すべての種類の重複") { IsExpanded = true, Glyph = "" };
             if (HasDuplicateResult)
             {
@@ -140,8 +143,6 @@ public sealed partial class ShellViewModel
         }
     }
 
-    /// <summary>重複の帯の 2 つ目（種類。すべてのときは出さない）。</summary>
-    public bool HasDuplicateKindCrumb => DuplicateKind != "すべて";
 
     /// <summary>左のツリーの行を選んだ（バックアップ・重複）。扱ったら true。</summary>
     private bool OpenToolNode(SideTreeNode node)
