@@ -44,6 +44,9 @@ public partial class ShellView : UserControl
                 shell.PropertyChanged += OnShellChanged;
                 shell.ClickPreviewRequested += OnClickPreview;
                 shell.BackupSectionRequested += ScrollToBackupSection;
+                shell.SettingsSectionRequested += ScrollToSettingsSection;
+                if (shell.SettingsSection != ShellViewModel.SettingsSections[0])
+                    ScrollToSettingsSection(shell.SettingsSection); // 画面を作る前に選んでいた節（前は目次の ListBox の選択が拾っていた）
                 UpdateSortHeaders(shell);
                 shell.VideoWindow = _videoWindow;
                 if (shell.CollectPageName is { } collectPage)
@@ -236,6 +239,8 @@ public partial class ShellView : UserControl
             ShowArtists(shell);
         if (e.PropertyName == nameof(ShellViewModel.IsSettingsPage) && shell.IsSettingsPage)
             ShowCollectSettings(shell);
+        if (e.PropertyName == nameof(ShellViewModel.SettingsSection))
+            ScrollToSettingsSection(shell.SettingsSection);
         if (e.PropertyName == nameof(ShellViewModel.IsVideoOpen))
             UpdateVideoArea();
         if (e.PropertyName == nameof(ShellViewModel.DuplicatePageText))

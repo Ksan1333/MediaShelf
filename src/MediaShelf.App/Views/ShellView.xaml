@@ -1781,6 +1781,17 @@
                         <Button Style="{StaticResource CrumbButton}" Content="{Binding DuplicateKind}" Command="{Binding SetDuplicateKindCommand}" CommandParameter="{Binding DuplicateKind}" />
                     </StackPanel>
                 </Border>
+                <!-- 2026-11-15 ユーザー希望「設定画面もほかの画面と統一して」: 設定にも同じ帯（設定 › 節） -->
+                <Border x:Name="SettingsBar" Grid.Row="3" Margin="0,12,0,0" CornerRadius="14" Background="{StaticResource SurfaceBrush}" Padding="4"
+                        Visibility="{Binding IsSettingsPage, Converter={StaticResource BoolToVisibility}}">
+                    <StackPanel Orientation="Horizontal" MinHeight="30">
+                        <Button Style="{StaticResource CrumbButton}" Margin="6,0,0,0" Content="設定" Command="{Binding SelectSettingsSectionCommand}"
+                                CommandParameter="{Binding Source={x:Static vm:ShellViewModel.SettingsSections}, Path=[0]}" />
+                        <TextBlock Text="›" Margin="2,0" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
+                        <Button Style="{StaticResource CrumbButton}" Content="{Binding SettingsSection}" Command="{Binding SelectSettingsSectionCommand}"
+                                CommandParameter="{Binding SettingsSection}" />
+                    </StackPanel>
+                </Border>
                 <!-- 絞り込みバー（§5.3）: お気に入り・年齢区分・タグ（含む／除く）。ボタンを押すと下にメニューを開く -->
                 <!-- v0.72.0: 検索欄も同じ行に並べる（一覧を上から始める） -->
                 <!-- 2026-11-13 ユーザー希望「整理画面では検索お気に入りのみ年齢区分タグメディアいらないです」: 新着の整理（要確認も）には出さない -->
@@ -2400,20 +2411,14 @@
             <!-- 設定（仮UI。細部は後日ユーザー指定）
                  v0.65.0: タブに分けた。v1.0.2: タブをやめて 1 ページにし、左に目次（2026-11-06 ユーザー選択「1 ページにする」「説明は 1 行に短く」）。
                  目次を押すとその節へスクロールし、スクロールすると目次の印がいま見ている節に動く。最大化したときは目次と本文を真ん中に置く -->
-            <Grid Visibility="{Binding IsSettingsPage, Converter={StaticResource BoolToVisibility}}">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="400*" MaxWidth="1000" />
-                    <ColumnDefinition Width="*" />
-                </Grid.ColumnDefinitions>
-                <ListBox x:Name="SettingsToc" Grid.Column="1" Width="168" Margin="30,4,8,0" VerticalAlignment="Top"
-                         Background="Transparent" BorderThickness="0" ItemContainerStyle="{StaticResource SettingsTocItem}"
-                         ItemsSource="{Binding Source={x:Static vm:ShellViewModel.SettingsSections}}" SelectedItem="{Binding SettingsSection, Mode=TwoWay}"
-                         SelectionChanged="OnSettingsTocChanged" AutomationProperties.Name="設定の目次" />
+            <!-- 2026-11-15 ユーザー希望「設定画面もほかの画面と統一して」: 目次をバックアップと同じ左のツリーにし、本文は右まで広げる（上に帯「設定 › 節」） -->
+            <DockPanel x:Name="SettingsPage" Visibility="{Binding IsSettingsPage, Converter={StaticResource BoolToVisibility}}">
+            <Border x:Name="SettingsTreePane" Style="{StaticResource SideTreePane}" Margin="32,0,0,16" Width="220" VerticalAlignment="Top">
+                <TreeView x:Name="SettingsTree" Style="{StaticResource SideTree}" ItemsSource="{Binding SettingsTree}" AutomationProperties.Name="設定の節" />
+            </Border>
             <ScrollViewer x:Name="SettingsScroll" Grid.Column="2" VerticalScrollBarVisibility="Auto" ScrollChanged="OnSettingsScrolled"
                           PreviewMouseWheel="OnSettingsUserScroll" PreviewMouseDown="OnSettingsUserScroll" PreviewKeyDown="OnSettingsUserScroll">
-                <StackPanel x:Name="SettingsColumn" Margin="16,0,24,24" HorizontalAlignment="Center" MaxWidth="960" LayoutUpdated="OnSettingsLayoutUpdated">
+                <StackPanel x:Name="SettingsColumn" Margin="16,0,32,24" LayoutUpdated="OnSettingsLayoutUpdated">
                     <StackPanel.Resources>
                         <Style x:Key="SettingsCard" TargetType="Border">
                             <Setter Property="CornerRadius" Value="16" />
@@ -2879,7 +2884,7 @@
                     </Border>
                 </StackPanel>
             </ScrollViewer>
-            </Grid>
+            </DockPanel>
 
             <!-- タグの管理画面（§5.3）: 名前の変更・統合（別名）・削除・そのタグの作品を見る -->
             <DockPanel Margin="32,0,32,16" Visibility="{Binding IsTagsPage, Converter={StaticResource BoolToVisibility}}" Background="Transparent" ContextMenu="{StaticResource GalleryMenu}">

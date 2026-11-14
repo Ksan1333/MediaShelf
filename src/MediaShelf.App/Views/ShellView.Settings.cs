@@ -135,10 +135,13 @@ public partial class ShellView
         _ => null,
     };
 
-    /// <summary>目次で選んだ（またはほかから節が変わった）: その節の頭へスクロールする。</summary>
-    private void OnSettingsTocChanged(object sender, SelectionChangedEventArgs e)
+    /// <summary>
+    /// ツリー・帯で選んだ（またはほかから節が変わった）: その節の頭へスクロールする。
+    /// スクロールに合わせて印を動かしている間（つまみをドラッグ中にツリーの選択が変わったときも）は送らない。
+    /// </summary>
+    private void ScrollToSettingsSection(string section)
     {
-        if (_syncingSettingsToc || SettingsToc.SelectedItem is not string section)
+        if (_syncingSettingsToc)
             return;
         _settingsSettleSection = section;
         SettleSettingsScroll();

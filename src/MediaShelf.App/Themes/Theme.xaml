@@ -982,32 +982,6 @@
             </Setter.Value>
         </Setter>
     </Style>
-    <!-- 設定の目次の項目（v1.0.2）: 左の一覧と同じ見た目 -->
-    <Style x:Key="SettingsTocItem" TargetType="ListBoxItem">
-        <Setter Property="Foreground" Value="{StaticResource SubtleTextBrush}" />
-        <Setter Property="FocusVisualStyle" Value="{StaticResource AccentFocusVisual}" />
-        <Setter Property="Cursor" Value="Hand" />
-        <Setter Property="Template">
-            <Setter.Value>
-                <ControlTemplate TargetType="ListBoxItem">
-                    <Border x:Name="Bd" Margin="0,0,0,2" Padding="14,8" CornerRadius="18" Background="Transparent">
-                        <ContentPresenter VerticalAlignment="Center" />
-                    </Border>
-                    <ControlTemplate.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource Surface2Brush}" />
-                            <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
-                        </Trigger>
-                        <Trigger Property="IsSelected" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource AccentSoftBrush}" />
-                            <Setter Property="Foreground" Value="{StaticResource Accent2Brush}" />
-                            <Setter Property="FontWeight" Value="SemiBold" />
-                        </Trigger>
-                    </ControlTemplate.Triggers>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
-    </Style>
 
     <!-- 進み具合のバー（v1.3.0。バックアップの進み具合）: 暗い溝に強調色のグラデーション。分からない間は流れる帯 -->
     <Style x:Key="ThinProgressBar" TargetType="ProgressBar">
