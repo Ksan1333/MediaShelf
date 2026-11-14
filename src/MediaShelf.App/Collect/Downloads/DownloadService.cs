@@ -590,10 +590,21 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
             catch (Exception ex) when (ex is HttpRequestException or JsonException) { } // 作者名が取れなければ、作者IDのフォルダにする
             job.Title = post.Title;
             if (job.Thumbnail is null && post.ThumbnailUrl != null) _ = LoadThumbnailAsync(job, post.ThumbnailUrl);
+            if (post.Files.Count == 0 && post.Deferred > 0)
+                throw new InvalidOperationException($"添付ファイル（{post.Deferred}件）がまだサイトに取り込まれていません。時間をおいて再試行してください。");
             if (post.Files.Count == 0)
-                throw new InvalidOperationException(post.Deferred > 0
-                    ? $"添付ファイル（{post.Deferred}件）がまだサイトに取り込まれていません。時間をおいて再試行してください。"
-                    : "この投稿には保存できるファイルがありません。");
+            {
+                // 2026-11-14 ユーザー希望「保存できるファイルがありませんの時はスキップしてください」: 文章だけの投稿などは失敗にせず、
+                // 飛ばして完了にする。保存済みとして覚え、作者の投稿をまとめて取るときにまた並べない（ファイルがないので保存の記録には足さない）
+                job.Path = null;
+                job.Progress = 100;
+                job.Detail = "保存できるファイルがない投稿のため飛ばしました";
+                job.CompletedAt = DateTimeOffset.Now;
+                job.State = DownloadState.Completed;
+                store.RecordSaved(Sources.Pawchive, job.Id, job.Url, job.Title, null);
+                store.RemoveUnavailable(Sources.Pawchive, job.Id);
+                return;
+            }
 
             // 登録した作者なら「保存先\作者名」、ほかは「保存先\@tmp\投稿者名」。投稿者名が分からなければ「保存先\@tmp\投稿者ID」
             var folder = CreatorFolders.FolderOf(store, Sources.Pawchive, job.Id, creator) ?? Path.Combine(baseFolder, Pawchive.CreatorFolder(creator, job.Id));
