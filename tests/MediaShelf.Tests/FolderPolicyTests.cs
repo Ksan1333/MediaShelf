@@ -72,7 +72,11 @@ public sealed class FolderPolicyTests : IDisposable
         Assert.Equal(FolderHandling.Inbox, resolver.Resolve("x", @"@tmp").Handling);
         Assert.Equal(FolderHandling.Organize, resolver.Resolve("s", @"@tmp\残す\a.mp4").Handling); // 中で手で付けた扱いが先
         Assert.Equal(FolderHandling.Keep, resolver.Resolve("t", @"@tmp\a.mp4").Handling); // @tmp に手で付けた扱いが先
-        Assert.Equal(FolderHandling.Organize, resolver.Resolve("x", @"作品\@tmp\a.mp4").Handling); // すぐ下だけ
+        // 2026-11-14 ユーザー指摘「新着の整理が正しく読み込まれない」: メディアのフォルダーの中の @tmp も新着の整理（前はルートのすぐ下だけ）
+        Assert.Equal((FolderHandling.Inbox, @"1_anime\@tmp"),
+            (resolver.Resolve("x", @"1_anime\@tmp\作品\a.mp4").Handling, resolver.Resolve("x", @"1_anime\@tmp\作品\a.mp4").HandlingFrom));
+        Assert.Equal(FolderHandling.Inbox, resolver.Resolve("x", @"1_anime\@tmp\作品\a.mp4", new Dictionary<(string, string), FolderPolicy>()).Handling);
+        Assert.Equal(FolderHandling.Organize, resolver.Resolve("x", @"1_anime\@tmpx\a.mp4").Handling);
         Assert.Equal(FolderHandling.Organize, resolver.Resolve("x", @"tmp\a.mp4").Handling);
         Assert.Equal(FolderHandling.Inbox, resolver.Resolve("u", @"新着\a.mp4").Handling); // 手での指定もそのまま
         // 走査した作品も新着の整理に出る
@@ -81,6 +85,11 @@ public sealed class FolderPolicyTests : IDisposable
         File.WriteAllBytes(Path.Combine(rootPath, "@tmp", "架空の新着.mp4"), [1, 2, 3]);
         _library.ScanRoot(_library.GetRoots().Single());
         Assert.True(Work("架空の新着").IsInInbox);
+        // メディアのフォルダーの中の @tmp に入れた作品も
+        Directory.CreateDirectory(Path.Combine(rootPath, "1_anime", "@tmp"));
+        File.WriteAllBytes(Path.Combine(rootPath, "1_anime", "@tmp", "架空の中の新着.mp4"), [1, 2, 3]);
+        _library.ScanRoot(_library.GetRoots().Single());
+        Assert.True(Work("架空の中の新着").IsInInbox);
         var cache = new Dictionary<(string, string), FolderPolicy>();
         Assert.Equal(FolderHandling.Inbox, resolver.Resolve("x", @"@tmp", cache).Handling);
         Assert.Equal(FolderHandling.Inbox, resolver.Resolve("x", @"@tmp\a.mp4", cache).Handling);

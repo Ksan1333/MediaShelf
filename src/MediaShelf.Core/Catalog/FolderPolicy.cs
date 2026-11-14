@@ -96,9 +96,14 @@ public sealed class FolderPolicyResolver
                 if (handling is not null && age is not null && music is not null && format is not null && grouping is not null)
                     break;
             }
-            // v1.15.0: 登録したフォルダーのすぐ下の @tmp は、手で扱いを付けていなければ新着の整理（ルートの設定より近いので先に効く）
-            if (handling is null && key == TempFolderKey)
-                (handling, handlingFrom) = (FolderHandling.Inbox, relativePath.Replace('/', '\\').Trim('\\').Split('\\')[0]);
+            // v1.15.0: @tmp のフォルダーは、手で扱いを付けていなければ新着の整理（ルートの設定より近いので先に効く）。
+            // 2026-11-14 ユーザー指摘「新着の整理が正しく読み込まれない」: 前は登録したフォルダー（ルート）のすぐ下だけで、
+            // メディアのフォルダーの中の @tmp（E:\@KX\1_anime\@tmp など）は新着の整理にならなかった。どの深さの @tmp も新着の整理にする
+            if (handling is null && IsTempFolderKey(key))
+            {
+                var depth = key.Count(c => c == '\\') + 1;
+                (handling, handlingFrom) = (FolderHandling.Inbox, string.Join('\\', relativePath.Replace('/', '\\').Trim('\\').Split('\\')[..depth]));
+            }
             if (key.Length == 0)
                 break;
             var slash = key.LastIndexOf('\\');
@@ -120,7 +125,7 @@ public sealed class FolderPolicyResolver
     public FolderPolicy Resolve(string rootId, string relativePath, Dictionary<(string RootId, string Folder), FolderPolicy> cache)
     {
         var key = Key(relativePath);
-        if (key.Length == 0 || key == TempFolderKey || _settings.ContainsKey((rootId, key)))
+        if (key.Length == 0 || IsTempFolderKey(key) || _settings.ContainsKey((rootId, key)))
             return Resolve(rootId, key);
         var slash = key.LastIndexOf('\\');
         var parent = slash < 0 ? "" : key[..slash];
@@ -136,6 +141,10 @@ public sealed class FolderPolicyResolver
     public const string TempFolderName = "@tmp";
 
     private static readonly string TempFolderKey = TempFolderName.ToUpperInvariant();
+
+    /// <summary>キー（大文字）のいちばん下のフォルダーが @tmp か。</summary>
+    public static bool IsTempFolderKey(string key) =>
+        key == TempFolderKey || key.EndsWith("\\" + TempFolderKey, StringComparison.Ordinal);
 
     /// <summary>照合用のキー（Windows のパスは大文字小文字を区別しない）。CatalogStore.PathKey と同じ規則。</summary>
     public static string Key(string relativePath) => relativePath.Replace('/', '\\').Trim('\\').ToUpperInvariant();

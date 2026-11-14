@@ -47,9 +47,15 @@ public partial class ShellViewModel
             .ToList();
         InboxFolderRows = Rows(s => s.Handling == FolderHandling.Inbox);
         var manual = InboxFolderRows.Select(r => r.Folder).ToHashSet();
-        AutoInboxFolderRows = _roots
-            .Where(r => r.CurrentPath is { } path && SafeDirectoryExists(System.IO.Path.Combine(path, FolderPolicyResolver.TempFolderName)))
-            .Select(r => new MediaFolder(r.Root.Id, FolderPolicyResolver.TempFolderName))
+        // 2026-11-14: 登録したフォルダーのすぐ下に加えて、メディアの対象フォルダーのすぐ下の @tmp も出す（どの深さの @tmp も新着の整理）
+        var online = _roots.Where(r => r.CurrentPath is not null).ToDictionary(r => r.Root.Id, r => r.CurrentPath!);
+        AutoInboxFolderRows = online.Keys.Select(id => new MediaFolder(id, ""))
+            .Concat(_media.SelectMany(m => m.Folders))
+            .Where(f => online.ContainsKey(f.RootId))
+            .Select(f => new MediaFolder(f.RootId, f.RelativePath.Length == 0 ? FolderPolicyResolver.TempFolderName
+                : f.RelativePath.TrimEnd('\\') + "\\" + FolderPolicyResolver.TempFolderName))
+            .Distinct()
+            .Where(f => SafeDirectoryExists(System.IO.Path.Combine(online[f.RootId], f.RelativePath)))
             .Where(f => !manual.Contains(f))
             .Select(f => new FolderListRow(f, DescribeMediaFolder(f)))
             .OrderBy(r => r.Text, StringComparer.CurrentCultureIgnoreCase)
