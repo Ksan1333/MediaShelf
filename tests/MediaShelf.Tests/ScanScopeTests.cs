@@ -108,6 +108,80 @@ public sealed class ScanScopeTests : IDisposable
         Assert.Equal([@"1_movie\架空の映画.mp4"], Paths());
     }
 
+    /// <summary>2026-11-14 ユーザー希望「メディアフォルダから除去フォルダを設定できるようにしたい。それを走査対象から外したい」。</summary>
+    private MediaDefinition Exclude(MediaDefinition media, params string[] folders)
+    {
+        _library.SaveMediaDefinition(media.Id, media.Name, media.Icon, media.OpenAs, media.Extensions, media.Folders, media.Grouping, media.ReadAiPrompt,
+            [.. folders.Select(f => new MediaFolder(Root.Root.Id, f))]);
+        return _library.GetMediaDefinitions().Single(m => m.Id == media.Id);
+    }
+
+    [Fact]
+    public void ExcludedFolders_AreSaved_AndKeptWhenSavingWithoutThem()
+    {
+        var media = Exclude(Media("架空の動画", MediaKind.Video, ".mp4", "1_movie"), @"1_movie\架空の除外", @"8_backup");
+
+        Assert.Equal([new MediaFolder(Root.Root.Id, @"1_movie\架空の除外")], media.ExcludedFolders); // 対象フォルダーの外は入れない
+        Assert.Equal([new MediaFolder(Root.Root.Id, "1_movie")], media.Folders);
+
+        // 除外を渡さずに保存したら今のまま
+        _library.SaveMediaDefinition(media.Id, media.Name, media.Icon, media.OpenAs, media.Extensions, media.Folders, null);
+        Assert.Single(_library.GetMediaDefinitions().Single(m => m.Id == media.Id).ExcludedFolders);
+    }
+
+    [Fact]
+    public void ExcludedFolders_AreNotScanned_AndTheirWorksAreRemoved()
+    {
+        Write(@"1_movie\架空の除外\架空の録画.mp4");
+        Write(@"1_movie\架空の除外\中\架空の録画2.mp4");
+        var media = Media("架空の動画", MediaKind.Video, ".mp4", "1_movie");
+        _library.ScanRoot(Root);
+        Assert.Equal(3, Paths().Count);
+
+        Exclude(media, @"1_movie\架空の除外");
+        Assert.Equal(2, _library.RemoveWorksOutsideScope()); // ディスクを読まずに外す
+        _library.ScanRoot(Root);
+        _library.ScanFolders(Root, [@"1_movie\架空の除外"]);
+
+        Assert.Equal([@"1_movie\架空の映画.mp4"], Paths());
+        Assert.True(File.Exists(Path.Combine(_rootPath, @"1_movie\架空の除外\架空の録画.mp4"))); // ファイルはそのまま
+    }
+
+    [Fact]
+    public void ExcludingInsideTheWholeRoot_StillSkipsTheFolder()
+    {
+        var media = Exclude(Media("架空の動画", MediaKind.Video, ".mp4", ""), "8_backup");
+
+        _library.ScanRoot(Root);
+
+        Assert.DoesNotContain(@"8_backup\架空の映画.mp4", Paths());
+        Assert.Contains(@"1_movie\架空の映画.mp4", Paths());
+        Assert.False(new MediaMatcher(media).InFolders(Root.Root.Id, @"8_backup\架空の映画.mp4"));
+        Assert.True(new MediaMatcher(media).InFolders(Root.Root.Id, @"1_movie\架空の映画.mp4"));
+    }
+
+    [Fact]
+    public void AFolderExcludedByOneMedia_IsStillScannedForAnotherMedia()
+    {
+        Write(@"1_movie\架空の写真集\架空の写真.jpg");
+        Exclude(Media("架空の動画", MediaKind.Video, ".mp4", "1_movie"), @"1_movie\架空の写真集");
+        Media("架空の画像", MediaKind.Image, ".jpg", @"1_movie\架空の写真集");
+
+        _library.ScanRoot(Root);
+
+        Assert.Equal([@"1_movie\架空の写真集\架空の写真.jpg", @"1_movie\架空の映画.mp4"], Paths());
+    }
+
+    [Fact]
+    public void ExclusionsMove_WhenTheTargetFolderIsRemoved()
+    {
+        var media = Exclude(Media("架空の動画", MediaKind.Video, ".mp4", "1_movie"), @"1_movie\架空の除外");
+
+        _library.SaveMediaDefinition(media.Id, media.Name, media.Icon, media.OpenAs, media.Extensions, [new MediaFolder(Root.Root.Id, "2_photo")], null);
+
+        Assert.Empty(_library.GetMediaDefinitions().Single(m => m.Id == media.Id).ExcludedFolders); // 対象の外になった除外は消える
+    }
+
     /// <summary>
     /// 2026-11-12 ユーザー指摘「@KXが表示されたまま…@KXはメディアフォルダに設定していないはず」: フォルダー画面の一番上はメディアの対象フォルダー。
     /// 対象フォルダーの上（登録したフォルダー）は、アドレスバーにも「上へ」の先にも出さない。

@@ -168,6 +168,27 @@
                 <Button x:Name="AddFolderButton" Style="{StaticResource GhostButton}" HorizontalAlignment="Left" Content="＋ フォルダーを足す…" Click="OnAddFolder"
                         ToolTip="まだ登録していないフォルダーも選べます（保存すると登録して読み込みます）" />
 
+                <!-- 2026-11-14: 除外するフォルダー（対象フォルダーの中。走査しない） -->
+                <StackPanel x:Name="ExcludedPanel">
+                    <TextBlock Style="{StaticResource FieldLabel}" Text="除外するフォルダー（走査しない）" />
+                    <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap"
+                               Text="対象フォルダーの中で、このメディアに出さないフォルダーです。中も含めて走査せず、入っていた作品はライブラリから外します（ファイルはそのまま）。" />
+                    <ItemsControl x:Name="ExcludedList">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <DockPanel Margin="0,0,0,6">
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="外す" Click="OnRemoveExcluded" Tag="{Binding Folder}"
+                                            ToolTip="除外をやめる（保存するとこのフォルダーを走査します）" />
+                                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE711;" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                    <TextBlock Text="{Binding Text}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text}" />
+                                </DockPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <Button x:Name="AddExcludedButton" Style="{StaticResource GhostButton}" HorizontalAlignment="Left" Content="＋ 除外するフォルダーを足す…"
+                            Click="OnAddExcluded" ToolTip="対象フォルダーの中のフォルダーを選びます" />
+                </StackPanel>
+
                 <TextBlock Style="{StaticResource FieldLabel}" Text="出すファイルの種類（拡張子）" />
                 <ItemsControl x:Name="ExtensionList" Foreground="{StaticResource TextBrush}">
                     <ItemsControl.ItemsPanel>

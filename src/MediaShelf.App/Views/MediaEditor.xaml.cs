@@ -42,6 +42,7 @@ public partial class MediaEditor : UserControl
     private readonly MediaEditRequest? _defaults;
     private readonly MediaEditOptions? _options;
     private readonly ObservableCollection<FolderEntry> _folders = [];
+    private readonly ObservableCollection<FolderEntry> _excluded = [];
     private List<ExtensionEntry> _extensions = [];
     private bool _loaded;
 
@@ -58,6 +59,7 @@ public partial class MediaEditor : UserControl
         OpenAsBox.ItemsSource = OpenAsChoices;
         DepthBox.ItemsSource = DepthChoices;
         FolderList.ItemsSource = _folders;
+        ExcludedList.ItemsSource = _excluded;
         AddFolderButton.Visibility = options is null ? Visibility.Collapsed : Visibility.Visible;
         Show(initial);
         // 基本メディアの開き方は変えられないので、札（無効の一覧）ではなく文字で出す（v0.55.1）
@@ -101,7 +103,7 @@ public partial class MediaEditor : UserControl
                 extensions, _folders.Select(f => f.Folder).ToList(),
                 rules == GroupingRules.None ? null : new FolderGrouping(rules, depth),
                 PromptCheck.IsChecked == true && PromptPanel.Visibility == Visibility.Visible,
-                _initial.ListGroupBy, _initial.ListDisplay);
+                _initial.ListGroupBy, _initial.ListDisplay, _excluded.Select(f => f.Folder).ToList());
         }
     }
 
@@ -136,6 +138,9 @@ public partial class MediaEditor : UserControl
         _folders.Clear();
         foreach (var folder in value.Folders ?? [])
             _folders.Add(Entry(folder));
+        _excluded.Clear();
+        foreach (var folder in value.ExcludedFolders ?? [])
+            _excluded.Add(Entry(folder));
         ShowExtensions(value.OpenAs, value.Extensions ?? []);
         var grouping = value.Grouping;
         FolderCheck.IsChecked = grouping?.Has(GroupingRules.Folder) == true;
@@ -208,6 +213,26 @@ public partial class MediaEditor : UserControl
         if ((sender as FrameworkElement)?.Tag is MediaFolder folder && _folders.FirstOrDefault(f => f.Folder == folder) is { } entry)
         {
             _folders.Remove(entry);
+            // 対象から外したフォルダーの中の除外は、もう要らない
+            foreach (var inside in _excluded.Where(e => !_folders.Any(f => e.Folder.IsInside(f.Folder))).ToList())
+                _excluded.Remove(inside);
+            Refresh();
+        }
+    }
+
+    private void OnAddExcluded(object sender, RoutedEventArgs e)
+    {
+        if ((_options?.PickExcludedFolder ?? _options?.PickFolder)?.Invoke() is not { } folder || _excluded.Any(f => f.Folder == folder))
+            return;
+        _excluded.Add(Entry(folder));
+        Refresh();
+    }
+
+    private void OnRemoveExcluded(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.Tag is MediaFolder folder && _excluded.FirstOrDefault(f => f.Folder == folder) is { } entry)
+        {
+            _excluded.Remove(entry);
             Refresh();
         }
     }
@@ -222,6 +247,9 @@ public partial class MediaEditor : UserControl
         ErrorText.Foreground = (System.Windows.Media.Brush)FindResource(error is null ? "Accent2Brush" : "DangerBrush");
         OkButton.IsEnabled = error is null;
         NoFolderText.Visibility = _folders.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        // 除外は対象フォルダーがあるときだけ（選べないときは、すでにある除外だけ出す）
+        ExcludedPanel.Visibility = _folders.Count > 0 || _excluded.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        AddExcludedButton.Visibility = _options is not null && _folders.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         DepthPanel.Visibility = FolderCheck.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         DepthExample.Text = DepthExampleOf((DepthBox.SelectedItem as Choice<int>)?.Value ?? FolderGrouping.Leaf);
         AdvancedSummary.Text = value.Grouping?.Describe() ?? "おまかせ";

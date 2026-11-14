@@ -179,47 +179,77 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
         // 2026-11-08 ユーザー指摘「名前を変更したときにすぐ反映されない。再走査しろと言われる」: 読み終えてから DB に書くまでの間に名前を変える・移す・消すと、
         // 古い一覧を書き戻して古い名前の作品が戻っていた。その間にファイルを変えたら読み直す。何度も重なったら、最後は読む間も変更を待ってもらう
         var scope = ScanScope(root);
-        var summary = Scan(root, scope, progress, cancellationToken);
+        var summary = Scan(root, scope?.Starts, scope, progress, cancellationToken);
         RemoveOutsideScope(root, scope);
         return summary;
     }
 
     /// <summary>
-    /// 走査する範囲（ルートからの相対パス。ルート全体なら null）。2026-11-12 ユーザー指示「あくまでも走査するのは各メディアで登録したフォルダかつ有効なメディアのみとしてください」:
+    /// 走査する範囲（ルート全体を読み、除外もなければ null）。2026-11-12 ユーザー指示「あくまでも走査するのは各メディアで登録したフォルダかつ有効なメディアのみとしてください」:
     /// 隠していないメディアの対象フォルダーと、新着の整理のフォルダー（扱いを受信箱にしたフォルダー・ルートのすぐ下の @tmp）だけを読む。
+    /// 2026-11-14 ユーザー希望「メディアフォルダから除去フォルダを設定できるようにしたい。それを走査対象から外したい」: メディアの除外するフォルダーの中は読まない
+    /// （ほかの隠していないメディアの対象で、そのメディアでは除外していないところと、新着の整理のフォルダーは読む）。
     /// どのメディアにも対象フォルダーがなければ（メディアを使う前の登録）、これまでどおりルート全体。
     /// </summary>
-    public IReadOnlyList<string>? ScanScope(RootStatus root)
+    public ScanRange? ScanScope(RootStatus root)
     {
         var media = store.GetMediaDefinitions().Where(m => !m.Hidden).ToList();
         if (!media.Any(m => m.Folders.Count > 0))
             return null;
-        var folders = media.SelectMany(m => m.Folders).Where(f => f.RootId == root.Root.Id).Select(f => f.RelativePath)
-            .Concat(store.GetFolderSettings().Where(s => s.RootId == root.Root.Id && s.Handling == FolderHandling.Inbox).Select(s => s.RelativePath))
+        var rootId = root.Root.Id;
+        var own = media
+            .Select(m => (Folders: NormalizeFolders(m.Folders.Where(f => f.RootId == rootId).Select(f => f.RelativePath)),
+                Excluded: NormalizeFolders(m.ExcludedFolders.Where(f => f.RootId == rootId).Select(f => f.RelativePath))))
+            .Where(m => m.Folders.Count > 0)
             .ToList();
+        var always = store.GetFolderSettings().Where(s => s.RootId == rootId && s.Handling == FolderHandling.Inbox).Select(s => s.RelativePath).ToList();
         if (root.CurrentPath is { } path && Directory.Exists(Path.Combine(path, FolderPolicyResolver.TempFolderName)))
-            folders.Add(FolderPolicyResolver.TempFolderName);
-        var normalized = NormalizeFolders(folders);
-        return normalized.Any(f => f.Length == 0) ? null : Outermost(normalized);
+            always.Add(FolderPolicyResolver.TempFolderName);
+        var inbox = NormalizeFolders(always);
+
+        bool Contains(string relativePath)
+        {
+            var p = relativePath.Replace('/', '\\').Trim('\\');
+            return inbox.Any(a => IsInScopeFolder(p, a))
+                || own.Any(m => m.Folders.Any(f => IsInScopeFolder(p, f)) && !m.Excluded.Any(e => IsInScopeFolder(p, e)));
+        }
+
+        // 実際に読まないのは、どの範囲にも入らない除外のフォルダーだけ
+        var skipped = NormalizeFolders(own.SelectMany(m => m.Excluded)).Where(e => !Contains(e)).ToList();
+        var starts = NormalizeFolders(own.SelectMany(m => m.Folders).Concat(inbox)).Where(Contains).ToList();
+        starts = Outermost(starts, skipped);
+        if (skipped.Count == 0 && starts.Any(f => f.Length == 0))
+            return null;
+        var skipSet = new HashSet<string>(skipped, StringComparer.OrdinalIgnoreCase);
+        return new ScanRange(starts, skipped, Contains, skipSet.Contains);
     }
+
+    /// <summary>
+    /// 走査する範囲（2026-11-14）。Starts は読み始めるフォルダー（"" はルート全体）、Skipped は読まないフォルダー（除外するフォルダー）、
+    /// Contains はパス（ルートからの相対）が範囲の中か、Skip は走査でそのフォルダーを飛ばすか。
+    /// </summary>
+    public sealed record ScanRange(IReadOnlyList<string> Starts, IReadOnlyList<string> Skipped, Func<string, bool> Contains, Func<string, bool> Skip);
 
     private static List<string> NormalizeFolders(IEnumerable<string> folders) =>
         folders.Select(f => f.Replace('/', '\\').Trim('\\')).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
-    /// <summary>別のフォルダーの中にあるフォルダーは、外側を読めば足りる。</summary>
-    private static List<string> Outermost(List<string> folders) =>
-        folders.Where(f => !folders.Any(o => o.Length < f.Length && IsInScopeFolder(f, o))).ToList();
+    /// <summary>
+    /// 別のフォルダーの中にあるフォルダーは、外側を読めば足りる。ただし間に読まないフォルダー（skipped）があれば、外側からは届かないので残す。
+    /// </summary>
+    private static List<string> Outermost(List<string> folders, IReadOnlyList<string>? skipped = null) =>
+        folders.Where(f => !folders.Any(o => o.Length < f.Length && IsInScopeFolder(f, o)
+            && !(skipped ?? []).Any(e => e.Length > o.Length && IsInScopeFolder(e, o) && IsInScopeFolder(f, e)))).ToList();
 
     private static bool IsInScopeFolder(string path, string folder) =>
         folder.Length == 0 || path.Equals(folder, StringComparison.OrdinalIgnoreCase) || path.StartsWith(folder + "\\", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>走査する範囲の外にある作品を、ライブラリから外す（ファイルはそのまま。タグ・お気に入り・続きからも消える）。外した数。</summary>
-    private int RemoveOutsideScope(RootStatus root, IReadOnlyList<string>? scope)
+    private int RemoveOutsideScope(RootStatus root, ScanRange? scope)
     {
         if (scope is null)
             return 0;
         lock (_fileChangeGate)
-            return store.RemoveWorksOutside(root.Root.Id, scope);
+            return store.RemoveWorksOutside(root.Root.Id, scope.Contains);
     }
 
     /// <summary>
@@ -240,21 +270,25 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
         var normalized = NormalizeFolders(folders);
         if (normalized.Count == 0 || normalized.Any(f => f.Length == 0))
             return ScanRoot(root, progress, cancellationToken);
-        // 2026-11-12: 走査する範囲（メディアの対象フォルダー・新着の整理）と重なるところだけを読む
+        // 2026-11-12: 走査する範囲（メディアの対象フォルダー・新着の整理）と重なるところだけを読む（2026-11-14: 除外するフォルダーの中は読まない）
         var allowed = ScanScope(root);
-        var scope = Outermost(allowed is null ? normalized
-            : [.. normalized.Where(f => allowed.Any(a => IsInScopeFolder(f, a))), .. allowed.Where(a => normalized.Any(f => IsInScopeFolder(a, f)))]);
-        var summary = Scan(root, scope, progress, cancellationToken);
+        var scope = allowed is null ? Outermost(normalized)
+            : Outermost([.. normalized.Where(f => allowed.Contains(f) && allowed.Starts.Any(a => IsInScopeFolder(f, a))),
+                .. allowed.Starts.Where(a => normalized.Any(f => IsInScopeFolder(a, f)))], allowed.Skipped);
+        var summary = Scan(root, scope, allowed, progress, cancellationToken);
         RemoveOutsideScope(root, allowed);
         return summary;
     }
 
-    private ScanSummary Scan(RootStatus root, IReadOnlyList<string>? scope, IProgress<int>? progress, CancellationToken cancellationToken)
+    private ScanSummary Scan(RootStatus root, IReadOnlyList<string>? starts, ScanRange? range, IProgress<int>? progress, CancellationToken cancellationToken)
     {
+        // ルート全体を読むときは、これまでどおり「ルートを走査した」として書く（最後に走査した日時を変える）
+        var scope = starts is [""] ? null : starts;
+        var skip = range?.Skip;
         for (var attempt = 0; attempt < ScanRereads; attempt++)
         {
             var seen = Volatile.Read(ref _fileChanges);
-            var read = ReadForScan(root, scope, progress, cancellationToken);
+            var read = ReadForScan(root, scope, skip, progress, cancellationToken);
             lock (_fileChangeGate)
             {
                 if (seen == Volatile.Read(ref _fileChanges))
@@ -262,7 +296,7 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
             }
         }
         lock (_fileChangeGate)
-            return ApplyScanRead(root, ReadForScan(root, scope, progress, cancellationToken));
+            return ApplyScanRead(root, ReadForScan(root, scope, skip, progress, cancellationToken));
     }
 
     /// <summary>走査で読み直してよい回数（超えたら読む間も名前の変更・移動・削除を待ってもらう）。</summary>
@@ -319,7 +353,7 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
         List<string> Present, IReadOnlyList<string>? Scope);
 
     /// <summary>走査の前半: フォルダーを読んで作品を見つける（DB は変えない）。scope があればルートの中のそのフォルダーだけ。</summary>
-    private ScanRead ReadForScan(RootStatus root, IReadOnlyList<string>? scope, IProgress<int>? progress, CancellationToken cancellationToken)
+    private ScanRead ReadForScan(RootStatus root, IReadOnlyList<string>? scope, Func<string, bool>? skip, IProgress<int>? progress, CancellationToken cancellationToken)
     {
         var started = DateTime.UtcNow;
         // 音楽フォルダー（受け継ぐ）の中の音声は、1 曲ずつの作品にする
@@ -336,7 +370,7 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
             // 読んだファイルの数は、前のフォルダーの分に足して知らせる
             var offset = counted;
             var folderProgress = progress is null ? null : new OffsetProgress(progress, offset); // その場で知らせる（Progress<T> のように後回しにしない）
-            var tree = walker.Walk(Path.Combine(root.CurrentPath!, folder), folderProgress, cancellationToken, folder);
+            var tree = walker.Walk(Path.Combine(root.CurrentPath!, folder), folderProgress, cancellationToken, folder, skip);
             cancellationToken.ThrowIfCancellationRequested();
             counted = offset + tree.FileCount;
             issues.AddRange(tree.Issues);
@@ -423,12 +457,13 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
     public void SetMediaOrder(IReadOnlyList<string> ids) => store.SetMediaOrder(ids);
 
     public MediaDefinition AddMediaDefinition(string name, string icon, MediaKind openAs, IReadOnlyList<string> extensions,
-        IReadOnlyList<MediaFolder> folders, FolderGrouping? grouping, bool readAiPrompt = false) =>
-        store.AddMediaDefinition(name, icon, openAs, extensions, folders, grouping, readAiPrompt);
+        IReadOnlyList<MediaFolder> folders, FolderGrouping? grouping, bool readAiPrompt = false, IReadOnlyList<MediaFolder>? excludedFolders = null) =>
+        store.AddMediaDefinition(name, icon, openAs, extensions, folders, grouping, readAiPrompt, excludedFolders);
 
+    /// <summary>excludedFolders（除外するフォルダー）が null なら今のまま。</summary>
     public void SaveMediaDefinition(string id, string name, string icon, MediaKind openAs, IReadOnlyList<string> extensions,
-        IReadOnlyList<MediaFolder> folders, FolderGrouping? grouping, bool readAiPrompt = false) =>
-        store.SaveMediaDefinition(id, name, icon, openAs, extensions, folders, grouping, readAiPrompt);
+        IReadOnlyList<MediaFolder> folders, FolderGrouping? grouping, bool readAiPrompt = false, IReadOnlyList<MediaFolder>? excludedFolders = null) =>
+        store.SaveMediaDefinition(id, name, icon, openAs, extensions, folders, grouping, readAiPrompt, excludedFolders);
 
     public bool DeleteMediaDefinition(string id) => store.DeleteMediaDefinition(id);
 

@@ -19,7 +19,9 @@ public sealed class DirectoryWalker(IZipInspector zipInspector)
     };
 
     /// <param name="relativeBase">rootFullPath のルートからの相対パス（v1.15.0: ルートの中のフォルダーだけを読むとき。パスはルートからの相対で返す）。</param>
-    public ScanTree Walk(string rootFullPath, IProgress<int>? progress = null, CancellationToken cancellationToken = default, string relativeBase = "")
+    /// <param name="skipDirectory">読まないフォルダー（ルートからの相対パスで答える。2026-11-14: メディアの除外するフォルダー）。中も読まず、木にも入れない。</param>
+    public ScanTree Walk(string rootFullPath, IProgress<int>? progress = null, CancellationToken cancellationToken = default, string relativeBase = "",
+        Func<string, bool>? skipDirectory = null)
     {
         var root = new ScannedDirectory(relativeBase, Path.GetFileName(Path.TrimEndingDirectorySeparator(rootFullPath)));
         var issues = new List<ScanIssue>();
@@ -59,6 +61,8 @@ public sealed class DirectoryWalker(IZipInspector zipInspector)
 
                 if (entry is DirectoryInfo)
                 {
+                    if (skipDirectory?.Invoke(relativePath) == true)
+                        continue;
                     var child = new ScannedDirectory(relativePath, entry.Name);
                     node.Directories.Add(child);
                     pending.Push((child, entry.FullName));

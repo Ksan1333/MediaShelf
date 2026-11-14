@@ -69,7 +69,9 @@ public interface IDialogService
 public sealed record MediaEditRequest(string Name, string Icon, MediaShelf.Core.Model.MediaKind OpenAs = MediaShelf.Core.Model.MediaKind.Image,
     IReadOnlyList<string>? Extensions = null, IReadOnlyList<MediaShelf.Core.Model.MediaFolder>? Folders = null,
     MediaShelf.Core.Catalog.FolderGrouping? Grouping = null, bool ReadAiPrompt = false,
-    GroupBy? ListGroupBy = null, GroupDisplay? ListDisplay = null);
+    GroupBy? ListGroupBy = null, GroupDisplay? ListDisplay = null,
+    IReadOnlyList<MediaShelf.Core.Model.MediaFolder>? ExcludedFolders = null);
+// 2026-11-14: ExcludedFolders は除外するフォルダー（対象フォルダーの中。走査しない）。null なら変えない。
 // 2026-11-12: ListGroupBy・ListDisplay は一覧での分け方（右クリックの「グループで表示」と同じ。メディアに覚える表示）。null なら設定画面に出さない・変えない。
 // v0.64.0 の View（一覧の表示）は v0.65.0 でなくした（右クリックで変えるとメディアごとに覚える）。
 
@@ -78,7 +80,7 @@ public sealed record MediaEditRequest(string Name, string Icon, MediaShelf.Core.
 /// メディアの編集画面の作り（v0.55.0）。PickFolder はフォルダーを選ぶ（ルートの外・キャンセルは null）、DescribeFolder は画面に出す場所。
 /// </summary>
 public sealed record MediaEditOptions(bool CanChooseOpenAs, Func<MediaShelf.Core.Model.MediaFolder?> PickFolder,
-    Func<MediaShelf.Core.Model.MediaFolder, string> DescribeFolder);
+    Func<MediaShelf.Core.Model.MediaFolder, string> DescribeFolder, Func<MediaShelf.Core.Model.MediaFolder?>? PickExcludedFolder = null);
 
 public sealed class WpfDialogService : IDialogService
 {

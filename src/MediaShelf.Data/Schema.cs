@@ -568,6 +568,12 @@ internal static class Schema
                 '["jpg","jpeg","png","gif","webp","bmp","avif","mp4","mkv","webm","mov","m4v","mp3","wav","m4a","zip","pdf"]', 0
             FROM media_definitions;
         """,
+
+        // v33（2026-11-14 ユーザー希望「メディアフォルダから除去フォルダを設定できるようにしたい。それを走査対象から外したい」）:
+        // メディアの除外するフォルダー（対象フォルダーの中）。excluded = 1 の行は対象ではなく除外。ルートを外す・まとめ直すときは対象フォルダーと一緒に動く
+        """
+        ALTER TABLE media_folders ADD COLUMN excluded INTEGER NOT NULL DEFAULT 0;
+        """,
     ];
 
 }

@@ -158,7 +158,9 @@ public static class SnapshotScenario
                 if (options.Page is "設定" or "CG" || options.Dialog is "media" or "media-builtin" or "media-folders" or "media-grouping" or "media-list" or "media-files")
                 {
                     var grouping = new FolderGrouping(GroupingRules.Folder, 1);
-                    library.AddMediaDefinition("CG", "🎨", MediaKind.Image, ["jpg", "png", "zip"], [new MediaFolder(added.Root.Id, "60_picture")], grouping);
+                    // 2026-11-14: 除外するフォルダーの見本（@camera は走査しない）
+                    library.AddMediaDefinition("CG", "🎨", MediaKind.Image, ["jpg", "png", "zip"], [new MediaFolder(added.Root.Id, "60_picture")], grouping,
+                        excludedFolders: [new MediaFolder(added.Root.Id, @"60_picture\@camera")]);
                     library.SetFolderSetting((library.GetFolderPolicies().Own(added.Root.Id, "60_picture")
                         ?? new FolderSetting(added.Root.Id, "60_picture", null, null)) with { Grouping = grouping });
                     if (options.Dialog == "media-builtin")

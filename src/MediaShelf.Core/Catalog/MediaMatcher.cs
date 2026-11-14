@@ -14,17 +14,23 @@ public sealed class MediaMatcher
 {
     private readonly MediaDefinition _media;
     private readonly Dictionary<string, List<string>> _folders = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, List<string>> _excluded = new(StringComparer.Ordinal);
     private readonly HashSet<string> _extensions;
 
     public MediaMatcher(MediaDefinition media)
     {
         _media = media;
-        foreach (var folder in media.Folders)
+        static void Add(Dictionary<string, List<string>> map, MediaFolder folder)
         {
-            if (!_folders.TryGetValue(folder.RootId, out var keys))
-                _folders[folder.RootId] = keys = [];
+            if (!map.TryGetValue(folder.RootId, out var keys))
+                map[folder.RootId] = keys = [];
             keys.Add(FolderPolicyResolver.Key(folder.RelativePath));
         }
+        foreach (var folder in media.Folders)
+            Add(_folders, folder);
+        // 2026-11-14: 除外するフォルダーの中は、ほかのメディアの対象で作品があっても、このメディアには出さない
+        foreach (var folder in media.ExcludedFolders)
+            Add(_excluded, folder);
         _extensions = new HashSet<string>(media.Extensions.Select(MediaExtensions.Normalize).OfType<string>(), StringComparer.Ordinal);
     }
 
@@ -53,9 +59,12 @@ public sealed class MediaMatcher
     }
 
     /// <summary>ルートからの相対パスが対象フォルダーの中（フォルダー自身を含む）か。</summary>
-    public bool InFolders(string rootId, string relativePath)
+    public bool InFolders(string rootId, string relativePath) =>
+        Under(_folders, rootId, relativePath) && (_excluded.Count == 0 || !Under(_excluded, rootId, relativePath));
+
+    private static bool Under(Dictionary<string, List<string>> map, string rootId, string relativePath)
     {
-        if (!_folders.TryGetValue(rootId, out var keys))
+        if (!map.TryGetValue(rootId, out var keys))
             return false;
         // v1.14.1: ふつうのパス（区切りが \）は、大文字にした文字列を作らずに比べる（一覧を作るたびに 24 万件 × メディアの数だけ呼ばれる）
         if (!relativePath.Contains('/'))

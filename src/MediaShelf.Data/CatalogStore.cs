@@ -122,12 +122,12 @@ public sealed class CatalogStore(CatalogDatabase database)
     }
 
     /// <summary>
-    /// ルートの中で、scope（ルートからの相対パス）のどれの中にもない作品とファイルの記録を消す（2026-11-12。走査の範囲をメディアの対象フォルダーに絞った）。
-    /// タグ・お気に入り・続きからも消える。ファイルには触れない。消した作品の数を返す。
+    /// ルートの中で、走査する範囲（inScope がルートからの相対パスで答える）の外にある作品とファイルの記録を消す（2026-11-12。走査の範囲をメディアの対象フォルダーに絞った。
+    /// 2026-11-14 から除外するフォルダーの中も外）。タグ・お気に入り・続きからも消える。ファイルには触れない。消した作品の数を返す。
     /// </summary>
-    public int RemoveWorksOutside(string rootId, IReadOnlyCollection<string> scope)
+    public int RemoveWorksOutside(string rootId, Func<string, bool> inScope)
     {
-        bool Outside(string path) => !scope.Any(prefix => IsUnder(path, prefix));
+        bool Outside(string path) => !inScope(path);
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction();
         List<string> Ids(string sql)
@@ -2328,13 +2328,15 @@ public sealed class CatalogStore(CatalogDatabase database)
     {
         using var connection = database.Open();
         var folders = new Dictionary<string, List<MediaFolder>>(StringComparer.Ordinal);
-        using (var command = Command(connection, null, "SELECT media_id, root_id, relative_path FROM media_folders ORDER BY root_id, relative_path;"))
+        var excluded = new Dictionary<string, List<MediaFolder>>(StringComparer.Ordinal);
+        using (var command = Command(connection, null, "SELECT media_id, root_id, relative_path, excluded FROM media_folders ORDER BY root_id, relative_path;"))
         using (var reader = command.ExecuteReader())
         {
             while (reader.Read())
             {
-                if (!folders.TryGetValue(reader.GetString(0), out var list))
-                    folders[reader.GetString(0)] = list = [];
+                var map = reader.GetInt32(3) != 0 ? excluded : folders;
+                if (!map.TryGetValue(reader.GetString(0), out var list))
+                    map[reader.GetString(0)] = list = [];
                 list.Add(new MediaFolder(reader.GetString(1), reader.GetString(2)));
             }
         }
@@ -2353,6 +2355,7 @@ public sealed class CatalogStore(CatalogDatabase database)
             {
                 Grouping = rows.IsDBNull(8) ? null : FolderGrouping.Parse(rows.GetString(8)),
                 ReadAiPrompt = rows.GetInt32(9) != 0,
+                ExcludedFolders = excluded.TryGetValue(id, out var skip) ? skip : [],
             });
         }
         return media;
@@ -2372,7 +2375,7 @@ public sealed class CatalogStore(CatalogDatabase database)
 
     /// <summary>自分のメディアを足す（v0.55.0。D7。並びはいちばん下）。名前・アイコンは呼ぶ側で確かめる。</summary>
     public MediaDefinition AddMediaDefinition(string name, string icon, MediaKind openAs, IReadOnlyList<string> extensions,
-        IReadOnlyList<MediaFolder> folders, FolderGrouping? grouping, bool readAiPrompt = false)
+        IReadOnlyList<MediaFolder> folders, FolderGrouping? grouping, bool readAiPrompt = false, IReadOnlyList<MediaFolder>? excludedFolders = null)
     {
         var id = NewId();
         using var connection = database.Open();
@@ -2391,7 +2394,7 @@ public sealed class CatalogStore(CatalogDatabase database)
             command.Parameters.AddWithValue("$prompt", readAiPrompt ? 1 : 0);
             command.ExecuteNonQuery();
         }
-        ReplaceMediaFolders(connection, transaction, id, folders);
+        ReplaceMediaFolders(connection, transaction, id, folders, excludedFolders ?? []);
         transaction.Commit();
         return GetMediaDefinitions().First(m => m.Id == id);
     }
@@ -2399,9 +2402,10 @@ public sealed class CatalogStore(CatalogDatabase database)
     /// <summary>
     /// メディアの中身を変える（v0.55.0。名前・アイコン・開き方・拡張子・まとめ方・対象フォルダー）。基本メディアの開き方は変えない（固定）。
     /// まとめ方は「このメディアで選んだもの」を覚えるだけで、フォルダーへの書き込みは呼ぶ側（D16。重なりの確認のあと）。
+    /// excludedFolders（除外するフォルダー。2026-11-14）が null なら今のまま。
     /// </summary>
     public void SaveMediaDefinition(string id, string name, string icon, MediaKind openAs, IReadOnlyList<string> extensions,
-        IReadOnlyList<MediaFolder> folders, FolderGrouping? grouping, bool readAiPrompt = false)
+        IReadOnlyList<MediaFolder> folders, FolderGrouping? grouping, bool readAiPrompt = false, IReadOnlyList<MediaFolder>? excludedFolders = null)
     {
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction();
@@ -2421,26 +2425,43 @@ public sealed class CatalogStore(CatalogDatabase database)
             command.Parameters.AddWithValue("$prompt", readAiPrompt ? 1 : 0);
             command.ExecuteNonQuery();
         }
-        ReplaceMediaFolders(connection, transaction, id, folders);
+        ReplaceMediaFolders(connection, transaction, id, folders, excludedFolders);
         transaction.Commit();
     }
 
-    private static void ReplaceMediaFolders(SqliteConnection connection, SqliteTransaction transaction, string id, IReadOnlyList<MediaFolder> folders)
+    /// <summary>対象フォルダーを入れ替える。excluded（除外するフォルダー）が null なら除外の行は今のまま（対象フォルダーの外になった分だけ消す）。</summary>
+    private static void ReplaceMediaFolders(SqliteConnection connection, SqliteTransaction transaction, string id, IReadOnlyList<MediaFolder> folders,
+        IReadOnlyList<MediaFolder>? excluded)
     {
+        var keep = excluded is null
+            ? ReadExcludedFolders(connection, transaction, id).Where(e => folders.Any(e.IsInside)).ToList()
+            : excluded.Where(e => folders.Any(e.IsInside)).ToList();
         using (var clear = Command(connection, transaction, "DELETE FROM media_folders WHERE media_id = $id;"))
         {
             clear.Parameters.AddWithValue("$id", id);
             clear.ExecuteNonQuery();
         }
         using var insert = Command(connection, transaction,
-            "INSERT OR IGNORE INTO media_folders (media_id, root_id, relative_path) VALUES ($id, $root, $path);");
+            "INSERT OR IGNORE INTO media_folders (media_id, root_id, relative_path, excluded) VALUES ($id, $root, $path, $excluded);");
         insert.Parameters.AddWithValue("$id", id);
-        var (pRoot, pPath) = (insert.Parameters.Add("$root", SqliteType.Text), insert.Parameters.Add("$path", SqliteType.Text));
-        foreach (var folder in folders)
+        var (pRoot, pPath, pExcluded) = (insert.Parameters.Add("$root", SqliteType.Text), insert.Parameters.Add("$path", SqliteType.Text),
+            insert.Parameters.Add("$excluded", SqliteType.Integer));
+        foreach (var (folder, isExcluded) in folders.Select(f => (f, 0)).Concat(keep.Select(f => (f, 1))))
         {
-            (pRoot.Value, pPath.Value) = (folder.RootId, folder.RelativePath.Replace('/', '\\').Trim('\\'));
+            (pRoot.Value, pPath.Value, pExcluded.Value) = (folder.RootId, folder.RelativePath.Replace('/', '\\').Trim('\\'), isExcluded);
             insert.ExecuteNonQuery();
         }
+    }
+
+    private static List<MediaFolder> ReadExcludedFolders(SqliteConnection connection, SqliteTransaction transaction, string id)
+    {
+        using var read = Command(connection, transaction, "SELECT root_id, relative_path FROM media_folders WHERE media_id = $id AND excluded = 1;");
+        read.Parameters.AddWithValue("$id", id);
+        using var reader = read.ExecuteReader();
+        var list = new List<MediaFolder>();
+        while (reader.Read())
+            list.Add(new MediaFolder(reader.GetString(0), reader.GetString(1)));
+        return list;
     }
 
     /// <summary>自分のメディアを消す（v0.55.0。D18: 基本メディアは消せない。作品・ファイル・フォルダーのまとめ方には触れない）。消せたら true。</summary>

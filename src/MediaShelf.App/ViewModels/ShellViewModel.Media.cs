@@ -195,7 +195,7 @@ public partial class ShellViewModel
         if (row is null || _media.FirstOrDefault(m => m.Id == row.Media.Id) is not { } media)
             return null;
         var defaults = BuiltinMedia.Of(media.BuiltinKey) is { } d
-            ? new MediaEditRequest(d.Name, d.Icon, d.OpenAs, d.Extensions, media.Folders, null)
+            ? new MediaEditRequest(d.Name, d.Icon, d.OpenAs, d.Extensions, media.Folders, null, ExcludedFolders: media.ExcludedFolders)
             : null;
         return new MediaEditSession(media.Id, $"「{media.Name}」の設定", ToRequest(media), defaults,
             r => ValidateMediaEdit(r, media.Id), MediaEditOptionsFor(media));
@@ -261,7 +261,7 @@ public partial class ShellViewModel
     {
         var view = ViewOfMedia(media);
         return new(media.Name, media.Icon, media.OpenAs, media.Extensions, media.Folders, media.Grouping, media.ReadAiPrompt,
-            view.GroupBy, view.GroupDisplay == GroupDisplay.Collapsed ? GroupDisplay.Sections : view.GroupDisplay);
+            view.GroupBy, view.GroupDisplay == GroupDisplay.Collapsed ? GroupDisplay.Sections : view.GroupDisplay, media.ExcludedFolders);
     }
 
     /// <summary>
@@ -269,15 +269,19 @@ public partial class ShellViewModel
     /// </summary>
     private MediaEditOptions MediaEditOptionsFor(MediaDefinition? media)
     {
-        return new(media is not { IsBuiltin: true }, PickMediaFolder, DescribeMediaFolder);
+        return new(media is not { IsBuiltin: true }, PickMediaFolder, DescribeMediaFolder,
+            () => PickMediaFolder("走査から外すフォルダーを選ぶ（対象フォルダーの中）"));
     }
 
     /// <summary>
     /// 対象フォルダーを選ぶ。登録の中なら（登録, 相対パス）。v0.62.0: 外なら「まだ登録していない」印を付けて返し、「決める」で登録する。
+    /// 除外するフォルダーも同じように選ぶ（対象フォルダーの中でなければ、保存の前の検査で知らせる）。
     /// </summary>
-    private MediaFolder? PickMediaFolder()
+    private MediaFolder? PickMediaFolder() => PickMediaFolder("メディアの対象フォルダーを選ぶ");
+
+    private MediaFolder? PickMediaFolder(string title)
     {
-        if (_dialogs.PickFolder("メディアの対象フォルダーを選ぶ") is not { } path)
+        if (_dialogs.PickFolder(title) is not { } path)
             return null;
         if (ToMediaFolder(path) is { } folder)
             return folder;
@@ -317,6 +321,11 @@ public partial class ShellViewModel
         ?? (MediaIcons.IsValid(request.Icon) ? null : "アイコンを選ぶか、絵文字を 1 文字入れてください")
         ?? ((request.Extensions ?? []).Any(e => MediaExtensions.Normalize(e) is null)
             ? "拡張子は英数字だけで書いてください（例: zip, cbz）"
+            : null)
+        ?? ((request.ExcludedFolders ?? []).FirstOrDefault(e => !(request.Folders ?? []).Any(e.IsInside)) is { } outside
+            ? IsPendingFolder(outside) || (request.Folders ?? []).Any(IsPendingFolder)
+                ? "除外するフォルダーは、登録済みの対象フォルダーの中から選んでください（新しく足した対象フォルダーの中は、保存してから選べます）"
+                : $"「{DescribeMediaFolder(outside)}」は対象フォルダーの中ではありません。除外するフォルダーは対象フォルダーの中から選んでください"
             : null);
 
     /// <summary>
@@ -334,6 +343,9 @@ public partial class ShellViewModel
             if (await ResolveMediaFoldersAsync(requested, newRoots) is not { } resolved)
                 return false;
             request = request with { Folders = resolved };
+            // 登録をまとめ直したら、除外するフォルダーの登録も DB の中で移っている（画面で選んだ値は古い登録のまま）ので、DB の値を使う
+            if (newRoots.Any(r => r.Merged.Count > 0))
+                request = request with { ExcludedFolders = null };
             if (newRoots.Count > 0 || requested.Any(IsPendingFolder))
             {
                 ReloadMedia();
@@ -370,6 +382,11 @@ public partial class ShellViewModel
         // 拡張子・対象フォルダーが null なら変えない（名前とアイコンだけの入力）
         var extensions = (request.Extensions ?? old?.Extensions ?? []).Select(MediaExtensions.Normalize).OfType<string>().Distinct().ToList();
         var folders = (request.Folders ?? old?.Folders ?? []).Distinct().ToList();
+        // 2026-11-14: 除外するフォルダー（対象フォルダーの中だけ。null なら今のまま）
+        var excluded = (request.ExcludedFolders ?? old?.ExcludedFolders ?? []).Distinct().Where(e => folders.Any(e.IsInside)).ToList();
+        var excludedBefore = old?.ExcludedFolders ?? [];
+        var newlyExcluded = excluded.Except(excludedBefore).ToList();
+        var noLongerExcluded = excludedBefore.Except(excluded).Where(e => folders.Any(e.IsInside)).ToList();
         var openAs = old is { IsBuiltin: true } ? old.OpenAs : request.OpenAs;
         var grouping = request.Folders is null && request.Extensions is null ? old?.Grouping
             : request.Grouping is { IsAuto: true } ? null : request.Grouping;
@@ -448,9 +465,9 @@ public partial class ShellViewModel
         await Task.Run(() =>
         {
             if (old is null)
-                _library.AddMediaDefinition(name, request.Icon, openAs, extensions, folders, grouping, readAiPrompt);
+                _library.AddMediaDefinition(name, request.Icon, openAs, extensions, folders, grouping, readAiPrompt, excluded);
             else
-                _library.SaveMediaDefinition(old.Id, name, request.Icon, openAs, extensions, folders, grouping, readAiPrompt);
+                _library.SaveMediaDefinition(old.Id, name, request.Icon, openAs, extensions, folders, grouping, readAiPrompt, excluded);
             foreach (var other in alsoChange)
                 _library.SaveMediaDefinition(other.Id, other.Name, other.Icon, other.OpenAs, other.Extensions, other.Folders, grouping, other.ReadAiPrompt);
             var current = _library.GetFolderPolicies();
@@ -467,6 +484,12 @@ public partial class ShellViewModel
         });
         ReloadMedia();
         var message = old is null ? $"「{name}」を足しました" : old.Name != name ? $"「{old.Name}」を「{name}」に変えました" : $"「{name}」を変えました";
+        // 2026-11-14: 除外したフォルダーの作品はディスクを読まずにライブラリから外す（ファイルはそのまま。ほかのメディアの対象なら残る）
+        if (newlyExcluded.Count > 0)
+        {
+            var removed = await Task.Run(_library.RemoveWorksOutsideScope);
+            message += removed > 0 ? $"。除外したフォルダーの作品 {removed:N0} 件をライブラリから外しました（ファイルはそのままです）" : "。除外したフォルダーは次から走査しません";
+        }
         if (writes.Count > 0 || formatWrites.Count > 0)
         {
             StatusText = message;
@@ -476,6 +499,16 @@ public partial class ShellViewModel
         else if (await RescanIfFormatsChangedAsync(formatsBefore))
         {
             StatusText = $"{message}。作品にする形式（rar・epub など）が変わったので走査して反映しました";
+        }
+        else if (noLongerExcluded.Count > 0 && !IsScanning)
+        {
+            // 除外をやめたフォルダーだけを走査して戻す
+            StatusText = message;
+            _scanFolders = noLongerExcluded.GroupBy(f => f.RootId, StringComparer.Ordinal)
+                .ToDictionary(g => g.Key, g => (IReadOnlyList<string>)[.. g.Select(f => f.RelativePath)], StringComparer.Ordinal);
+            _scanOnly = [.. _scanFolders.Keys];
+            await ScanAllCommand.ExecuteAsync(null);
+            StatusText = $"{message}。除外をやめたフォルダーを走査しました";
         }
         else
         {

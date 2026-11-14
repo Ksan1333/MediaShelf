@@ -21,6 +21,12 @@ public sealed record MediaDefinition(
     /// <summary>このメディアで選んだまとめ方（v0.55.0。null はおまかせ）。実際に効くのは対象フォルダーの設定（D16）。</summary>
     public Catalog.FolderGrouping? Grouping { get; init; }
 
+    /// <summary>
+    /// 除外するフォルダー（2026-11-14 ユーザー希望「メディアフォルダから除去フォルダを設定できるようにしたい。それを走査対象から外したい」）。
+    /// 対象フォルダーの中のフォルダーで、このメディアには出さず、ほかのメディアの対象でもなければ走査しない。
+    /// </summary>
+    public IReadOnlyList<MediaFolder> ExcludedFolders { get; init; } = [];
+
     /// <summary>AI 生成画像のプロンプトを読む（v0.56.0。D11。開き方が画像のメディアで使う。初期は外す）。</summary>
     public bool ReadAiPrompt { get; init; }
 
@@ -32,7 +38,18 @@ public sealed record MediaDefinition(
 }
 
 /// <summary>メディアの対象フォルダー（ルートと、その中の相対パス。空はルート全体）。</summary>
-public sealed record MediaFolder(string RootId, string RelativePath);
+public sealed record MediaFolder(string RootId, string RelativePath)
+{
+    /// <summary>other の中のフォルダー（同じルートで、other 自身は含まない）か。除外するフォルダーは対象フォルダーの中だけ。</summary>
+    public bool IsInside(MediaFolder other)
+    {
+        if (RootId != other.RootId)
+            return false;
+        var path = RelativePath.Replace('/', '\\').Trim('\\');
+        var parent = other.RelativePath.Replace('/', '\\').Trim('\\');
+        return path.Length > parent.Length && (parent.Length == 0 || path.StartsWith(parent + "\\", StringComparison.OrdinalIgnoreCase));
+    }
+}
 
 /// <summary>メディアのアイコン（D20: メディアらしい 16 個。Windows 11 の Segoe Fluent Icons で、追加の部品は要らない）。</summary>
 public static class MediaIcons
