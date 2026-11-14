@@ -61,6 +61,31 @@ public class DownloadQueueTests
         db.Store.RemoveQueued(Sources.Hitomi, "1");
         Assert.Equal(["2"], db.Store.GetQueued().Select(q => q.ExternalId));
     }
+
+    /// <summary>2026-11-14 ユーザー希望「ソフトを再起動するとエラーの投稿が消えてしまうのやめてほしい」。</summary>
+    [Fact]
+    public void エラーの作品は理由つきで残り_並べ直すとエラーの印が消える()
+    {
+        using var db = new TestDb();
+        db.Store.AddQueued(Sources.Pawchive, "1", "https://example.invalid/1", "A");
+        db.Clock.Now = db.Clock.Now.AddMinutes(1);
+        db.Store.AddQueued(Sources.Pawchive, "2", "https://example.invalid/2", "B");
+        db.Store.RecordQueuedFailure(Sources.Pawchive, "1", "https://example.invalid/1", "A", null, "見つかりませんでした。");
+        db.Store.RecordQueuedFailure(Sources.Pawchive, "3", "https://example.invalid/3", null, null, "時間内に応答がありませんでした。");
+
+        var queued = db.Store.GetQueued();
+        Assert.Equal(["1", "2", "3"], queued.Select(q => q.ExternalId));
+        Assert.Equal("見つかりませんでした。", queued[0].Error);
+        Assert.NotNull(queued[0].FailedAt);
+        Assert.Null(queued[1].Error);
+        Assert.Equal("時間内に応答がありませんでした。", queued[2].Error);
+
+        db.Store.AddQueued(Sources.Pawchive, "1", "https://example.invalid/1", "A");
+        queued = db.Store.GetQueued();
+        Assert.Equal("1", queued[0].ExternalId); // 並び順は保つ
+        Assert.Null(queued[0].Error);
+        Assert.Null(queued[0].FailedAt);
+    }
 }
 
 public class EditionTests

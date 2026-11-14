@@ -20,6 +20,8 @@ public sealed partial class Store
         Exec(c, Schema);
         // 後から追加した列（既存のデータベースにも足す）
         EnsureColumn(c, "download_queue", "folder", "TEXT");
+        EnsureColumn(c, "download_queue", "error", "TEXT"); // 2026-11-14: エラーで止まった作品も再起動後に残す
+        EnsureColumn(c, "download_queue", "failed_at", "TEXT");
         EnsureColumn(c, "creator", "adult", "INTEGER NOT NULL DEFAULT 0");
         EnsureColumn(c, "creator", "avatar_checked_at", "TEXT");
         EnsureColumn(c, "creator", "links_checked_at", "TEXT");
@@ -663,8 +665,26 @@ public sealed partial class Store
     public void AddQueued(string source, string id, string url, string? title, string? folder = null)
     {
         using var c = Open();
-        Exec(c, "INSERT INTO download_queue(source, external_id, url, title, queued_at, folder) VALUES($s, $id, $u, $t, $now, $f) ON CONFLICT DO NOTHING",
+        // エラーで止まっていた作品をもう一度並べたときは、エラーの印だけ消す（並び順は保つ）
+        Exec(c, """
+            INSERT INTO download_queue(source, external_id, url, title, queued_at, folder) VALUES($s, $id, $u, $t, $now, $f)
+            ON CONFLICT DO UPDATE SET error=NULL, failed_at=NULL
+            """,
             ("$s", source), ("$id", id), ("$u", url), ("$t", title), ("$now", Iso(Now)), ("$f", folder));
+    }
+
+    /// <summary>
+    /// エラーで止まった作品を記録する（2026-11-14 ユーザー希望「ソフトを再起動するとエラーの投稿が消えてしまうのやめてほしい」）。
+    /// 次の起動ではエラーのまま一覧に出す（自動では始めない）。
+    /// </summary>
+    public void RecordQueuedFailure(string source, string id, string url, string? title, string? folder, string error)
+    {
+        using var c = Open();
+        Exec(c, """
+            INSERT INTO download_queue(source, external_id, url, title, queued_at, folder, error, failed_at) VALUES($s, $id, $u, $t, $now, $f, $e, $now)
+            ON CONFLICT DO UPDATE SET title=COALESCE(excluded.title, title), error=excluded.error, failed_at=excluded.failed_at
+            """,
+            ("$s", source), ("$id", id), ("$u", url), ("$t", title), ("$now", Iso(Now)), ("$f", folder), ("$e", error));
     }
 
     public void RemoveQueued(string source, string id)
@@ -677,10 +697,10 @@ public sealed partial class Store
     public List<QueuedDownload> GetQueued()
     {
         using var c = Open();
-        using var cmd = Cmd(c, "SELECT source, external_id, url, title, folder FROM download_queue ORDER BY queued_at, rowid");
+        using var cmd = Cmd(c, "SELECT source, external_id, url, title, folder, error, failed_at FROM download_queue ORDER BY queued_at, rowid");
         using var r = cmd.ExecuteReader();
         var list = new List<QueuedDownload>();
-        while (r.Read()) list.Add(new(r.GetString(0), r.GetString(1), r.GetString(2), Str(r, 3), Str(r, 4)));
+        while (r.Read()) list.Add(new(r.GetString(0), r.GetString(1), r.GetString(2), Str(r, 3), Str(r, 4), Str(r, 5), Dto(r, 6)));
         return list;
     }
 

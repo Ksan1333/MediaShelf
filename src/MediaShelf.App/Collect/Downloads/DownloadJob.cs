@@ -62,6 +62,8 @@ public sealed class DownloadJob(string source, string id, string url, string? ti
     public long? LogId { get; set; }
     /// <summary>保存待ちとしてデータベースに記録済みか。</summary>
     internal bool Persisted { get; set; }
+    /// <summary>データベースにエラーとして記録済みか（2026-11-14: 再起動してもエラーの作品を残す）。</summary>
+    internal bool PersistedFailed { get; set; }
     /// <summary>保存先のサブフォルダ（YouTube の再生リスト名）。</summary>
     public string? Folder { get; init; }
 

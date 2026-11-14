@@ -51,7 +51,16 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
             // 対応をやめたサイト（Supjav など）の保存待ちは捨てる
             if (!Sources.Downloadable.Contains(q.Source)) { store.RemoveQueued(q.Source, q.ExternalId); continue; }
             if (store.GetItem(q.Source, q.ExternalId)?.Saved == true) { store.RemoveQueued(q.Source, q.ExternalId); continue; }
-            jobs.Insert(0, new DownloadJob(q.Source, q.ExternalId, q.Url, q.Title) { Persisted = true, Folder = q.Folder });
+            var restored = new DownloadJob(q.Source, q.ExternalId, q.Url, q.Title) { Persisted = true, Folder = q.Folder };
+            if (q.Error is { } error)
+            {
+                // 2026-11-14 ユーザー希望「ソフトを再起動するとエラーの投稿が消えてしまうのやめてほしい」: エラーのまま戻す（自動では始めない）
+                restored.Error = error;
+                restored.CompletedAt = q.FailedAt;
+                restored.State = DownloadState.Failed;
+                restored.PersistedFailed = true;
+            }
+            jobs.Insert(0, restored);
         }
         foreach (var j in jobs) { var job = j; job.ThumbnailLoader = () => thumbs.TryLoad(job.Source, job.Id); }
         var paused = (store.GetSetting(SettingKeys.PausedSources) ?? "").Split(',');
@@ -222,7 +231,11 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
     /// <summary>失敗・キャンセルしたものを一覧から消す（完了したものは履歴として残す）。</summary>
     public void ClearFinished()
     {
-        foreach (var j in Jobs.Where(j => j.State is DownloadState.Failed or DownloadState.Canceled).ToList()) Jobs.Remove(j);
+        foreach (var j in Jobs.Where(j => j.State is DownloadState.Failed or DownloadState.Canceled).ToList())
+        {
+            if (j.Persisted) { store.RemoveQueued(j.Source, j.Id); j.Persisted = false; j.PersistedFailed = false; } // エラーの記録も消す
+            Jobs.Remove(j);
+        }
     }
 
     /// <summary>「取得できない」の記録を消す。消したものは未保存に戻り、また保存の対象になる。</summary>
@@ -2789,8 +2802,18 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
         // 待機中・処理中の作品はデータベースにも残し、アプリを再起動しても続きから処理する
         if (Find(source, id) is { } job)
         {
-            if (job.IsActive && !job.Persisted) { store.AddQueued(source, id, job.Url, job.Title, job.Folder); job.Persisted = true; }
-            else if (!job.IsActive && job.Persisted && !job.PauseRequested) { store.RemoveQueued(source, id); job.Persisted = false; }
+            if (job.IsActive)
+            {
+                if (!job.Persisted || job.PersistedFailed) { store.AddQueued(source, id, job.Url, job.Title, job.Folder); job.Persisted = true; job.PersistedFailed = false; }
+            }
+            else if (job.State == DownloadState.Failed && !job.PauseRequested)
+            {
+                // 2026-11-14: エラーの作品も残し、再起動したらエラーのまま一覧に戻す
+                store.RecordQueuedFailure(source, id, job.Url, job.Title, job.Folder, job.Error ?? "エラー");
+                job.Persisted = true;
+                job.PersistedFailed = true;
+            }
+            else if (job.Persisted && !job.PauseRequested) { store.RemoveQueued(source, id); job.Persisted = false; job.PersistedFailed = false; }
         }
         Changed?.Invoke(source, id);
     }
