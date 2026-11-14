@@ -1,7 +1,7 @@
 <Project>
   <PropertyGroup>
     <!-- 迚域焚縺ｯ縺薙％縺ｧ荳蜈・ｮ｡逅・☆繧具ｼ・emVer縲Ｕools/release.ps1 縺後％縺ｮ蛟､縺ｨ荳閾ｴ縺吶ｋ縺狗｢ｺ縺九ａ繧具ｼ・-->
-    <Version>2.4.0</Version>
+    <Version>2.5.0</Version>
     <Product>MediaShelf</Product>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
