@@ -168,6 +168,7 @@ public sealed partial class ShellViewModel
                 Interrupted.Add(new InterruptedRow(operation));
         }
         OnPropertyChanged(nameof(HasInterrupted));
+        RaiseBackupTree();
     }
 
     /// <summary>中断した操作の「片付ける」: 途中のコピーを消す（元のファイルには触れない）。</summary>

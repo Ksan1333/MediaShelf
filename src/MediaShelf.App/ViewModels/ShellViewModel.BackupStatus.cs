@@ -90,5 +90,6 @@ public sealed partial class ShellViewModel
                      nameof(HasMirrorProblems), nameof(MirrorProblemsHeading), nameof(MirrorProblemsNote),
                  })
             OnPropertyChanged(name);
+        RaiseBackupTree();
     }
 }

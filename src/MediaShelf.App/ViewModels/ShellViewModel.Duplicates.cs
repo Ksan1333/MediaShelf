@@ -543,6 +543,7 @@ public partial class ShellViewModel
         OnPropertyChanged(nameof(DuplicateKindOptions));
         OnPropertyChanged(nameof(CanFindDuplicates));
         OnPropertyChanged(nameof(CanChangeDuplicateFolders));
+        RaiseDuplicateTree();
         RaiseDuplicateSelection();
     }
 

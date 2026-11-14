@@ -57,6 +57,11 @@ public sealed partial class SideTreeNode : ObservableObject
 
     public string? ToolTip { get; }
 
+    /// <summary>行のアイコン（Segoe Fluent Icons の字。null なら種類のアイコン）。2026-11-14: バックアップ・重複のツリー。</summary>
+    public string? Glyph { get; init; }
+
+    public bool HasGlyph => Glyph is not null;
+
     /// <summary>子。読み終えたら集まりごと差し替える（タグの「すべて」は 1 万個を超え、1 個ずつ足すと画面の更新が 1 万回走って重い。2026-11-13）。</summary>
     [ObservableProperty]
     public partial ObservableCollection<SideTreeNode> Children { get; private set; } = [];
@@ -165,6 +170,9 @@ public sealed partial class ShellViewModel
     /// <summary>左のツリーの行を選んだ: フォルダー・ドライブならそこを開く。タグならその作品、タグのまとまりならそのタグを右に並べる。</summary>
     public void OpenSideNode(SideTreeNode? node)
     {
+        // 2026-11-14: バックアップ・重複の左のツリー
+        if (node is not null && (IsBackupPage || IsDuplicatesPage) && OpenToolNode(node))
+            return;
         switch (node)
         {
             case { Kind: SideNodeKind.Media } or { Kind: SideNodeKind.Group, Key: MediaHubLabel } when ShowMediaTree:

@@ -107,26 +107,27 @@ public sealed class BackupPageTests : IDisposable
         int Count(int left, int right, int top, int bottom, uint color) =>
             Enumerable.Range(top, bottom - top).Sum(y => Enumerable.Range(left, right - left).Count(x => (pixels[y * 1280 + x] & 0xFFFFFF) == color));
 
-        Assert.True(Count(282, 326, 124, 168, 0xFFD60A) > 500, "状態の札が黄色でない");
-        Assert.True(Count(1075, 1220, 128, 164, 0x0A84FF) > 2000, "すべてバックアップのボタンが描かれていない");
+        Assert.True(Count(558, 602, 178, 222, 0xFFD60A) > 500, "状態の札が黄色でない");
+        Assert.True(Count(1085, 1230, 190, 226, 0x0A84FF) > 2000, "すべてバックアップのボタンが描かれていない");
 
         int TextPixels(int top, int bottom) =>
-            Enumerable.Range(top, bottom - top).Sum(y => Enumerable.Range(280, 240).Count(x => ((pixels[y * 1280 + x] >> 8) & 0xFF) > 0x70));
-        Assert.True(TextPixels(174, 188) > 150, "先頭のカードに最後の実行が描かれていない");
+            Enumerable.Range(top, bottom - top).Sum(y => Enumerable.Range(616, 240).Count(x => ((pixels[y * 1280 + x] >> 8) & 0xFF) > 0x70));
+        Assert.True(TextPixels(235, 250) > 150, "先頭のカードに最後の実行が描かれていない");
         Assert.True(TextPixels(MirrorRunLine, MirrorRunLine + 13) > 150, "完全バックアップの行に最後の実行が描かれていない");
         Assert.True(TextPixels(MirrorVerifyLine, MirrorVerifyLine + 13) > 150, "完全バックアップの行に中身の照合が描かれていない");
         var red = Enumerable.Range(ProblemTop, 20).Sum(y => Enumerable.Range(264, 960).Count(x => ((pixels[y * 1280 + x] >> 16) & 0xFF) > 0xB0 && ((pixels[y * 1280 + x] >> 8) & 0xFF) < 0x70));
         Assert.True(red > 50, $"合わないファイルの種類が赤で描かれていない（{red}）");
 
         // 一覧のあとには何も描かれない（縦に余っている下の方は地の色だけ）
-        var lastDrawn = Enumerable.Range(0, 1350).Reverse().First(y => Enumerable.Range(264, 960).Any(x => (pixels[y * 1280 + x] & 0xFFFFFF) != 0));
+        var lastDrawn = Enumerable.Range(0, 1350).Reverse().First(y => Enumerable.Range(540, 700).Any(x => (pixels[y * 1280 + x] & 0xFFFFFF) != 0));
         Assert.True(lastDrawn < ProblemTop + 60, $"下の端が y={lastDrawn}（余計なものが描かれている）");
     }
 
-    // 2026-11-13: 完全バックアップと合わないファイルの説明を短くして 1 行ずつ減ったので、上へずれた
-    private const int MirrorRunLine = 445;
+    // 2026-11-13: 完全バックアップと合わないファイルの説明を短くして 1 行ずつ減ったので、上へずれた。
+    // 2026-11-14: 上に帯、左にツリーを足し、説明の字を 13px にしたので下・右へずれた（下の端は左のツリーを除いて見る）
+    private const int MirrorRunLine = 515;
 
-    private const int MirrorVerifyLine = 463;
+    private const int MirrorVerifyLine = 535;
 
-    private const int ProblemTop = 589;
+    private const int ProblemTop = 678;
 }

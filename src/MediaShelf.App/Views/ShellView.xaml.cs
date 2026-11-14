@@ -43,6 +43,7 @@ public partial class ShellView : UserControl
             {
                 shell.PropertyChanged += OnShellChanged;
                 shell.ClickPreviewRequested += OnClickPreview;
+                shell.BackupSectionRequested += ScrollToBackupSection;
                 UpdateSortHeaders(shell);
                 shell.VideoWindow = _videoWindow;
                 if (shell.CollectPageName is { } collectPage)
@@ -56,6 +57,25 @@ public partial class ShellView : UserControl
     }
 
     private nint _videoWindow;
+
+    /// <summary>バックアップの左のツリー・帯で選んだ節まで送る（2026-11-14）。今の状態なら一番上へ。</summary>
+    private void ScrollToBackupSection(string section)
+    {
+        FrameworkElement? target = section switch
+        {
+            ShellViewModel.BackupInterruptedSection => InterruptedSection,
+            ShellViewModel.BackupMirrorSection => MirrorSection,
+            ShellViewModel.BackupProblemSection => MirrorProblemSection,
+            _ => null,
+        };
+        if (target is null || !target.IsVisible)
+        {
+            BackupScroll.ScrollToTop();
+            return;
+        }
+        var top = target.TransformToAncestor(BackupColumn).Transform(new Point(0, 0)).Y;
+        BackupScroll.ScrollToVerticalOffset(Math.Max(0, top - 8));
+    }
 
     /// <summary>v0.60.0: 詳細（リスト）の見出しと並べ替えの対応。ここにない列（作者・タグなど）は押しても並べ替えない。</summary>
     private static readonly (string Header, Services.SortBy Sort)[] SortableColumns =
