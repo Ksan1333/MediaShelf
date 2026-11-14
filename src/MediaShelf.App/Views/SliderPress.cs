@@ -43,38 +43,117 @@ public static class SliderPress
         slider.LostMouseCapture += OnLost;
     }
 
+    // 2026-11-15 ユーザー指摘「動画ビュワーのシークバーをクリックするとクリックが外れちゃうので、クリックしたままスライドするとシークできたりしてほしい」:
+    // 押したあと、マウスのつかみ（キャプチャ）がほかのウィンドウ（映像を描く mpv のウィンドウなど）に外されると、ドラッグが止まっていた。
+    // 押している間は、つかみが外れても、ボタンとカーソルの位置を直接見て離すまで追いかける（WPF のマウスの知らせに頼らない）。
+
+    /// <summary>ドラッグ中のスライダー（同時に 1 つだけ）と、カーソルを見るタイマー。</summary>
+    private static Slider? _dragging;
+
+    private static readonly System.Windows.Threading.DispatcherTimer Watch = CreateWatch();
+
+    private static System.Windows.Threading.DispatcherTimer CreateWatch()
+    {
+        var timer = new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(30) };
+        timer.Tick += (_, _) => WatchDrag();
+        return timer;
+    }
+
     private static void OnDown(object sender, MouseButtonEventArgs e)
     {
         var slider = (Slider)sender;
-        if (!slider.CaptureMouse())
-            return;
+        if (_dragging is not null)
+            EndDrag();
+        _dragging = slider;
+        slider.CaptureMouse(); // つかめなくても、下のタイマーで追いかける
         GetScrubTarget(slider)?.BeginScrub();
-        MoveTo(slider, e);
+        MoveTo(slider, e.GetPosition(TrackOf(slider) ?? (IInputElement)slider));
+        Watch.Start();
         e.Handled = true;
     }
 
     private static void OnMove(object sender, MouseEventArgs e)
     {
         var slider = (Slider)sender;
-        if (slider.IsMouseCaptured && e.LeftButton == MouseButtonState.Pressed)
-            MoveTo(slider, e);
+        if (ReferenceEquals(slider, _dragging) && e.LeftButton == MouseButtonState.Pressed && TrackOf(slider) is { } track)
+            MoveTo(slider, e.GetPosition(track));
     }
 
     private static void OnUp(object sender, MouseButtonEventArgs e)
     {
         var slider = (Slider)sender;
-        if (!slider.IsMouseCaptured)
+        if (!ReferenceEquals(slider, _dragging))
             return;
-        MoveTo(slider, e);
-        slider.ReleaseMouseCapture(); // OnLost でドラッグを終える
+        if (TrackOf(slider) is { } track)
+            MoveTo(slider, e.GetPosition(track));
+        EndDrag();
         e.Handled = true;
     }
 
-    private static void OnLost(object sender, MouseEventArgs e) => GetScrubTarget((Slider)sender)?.EndScrub();
-
-    private static void MoveTo(Slider slider, MouseEventArgs e)
+    /// <summary>つかみが外れた: ボタンを離していればドラッグを終える。押したままなら、タイマーで追いかけ続ける。</summary>
+    private static void OnLost(object sender, MouseEventArgs e)
     {
-        if (slider.Template?.FindName("PART_Track", slider) is Track track)
-            slider.Value = track.ValueFromPoint(e.GetPosition(track));
+        if (ReferenceEquals(sender, _dragging) && !IsLeftButtonDown())
+            EndDrag();
     }
+
+    /// <summary>押している間、カーソルの位置へつまみを動かす。離したら終える。</summary>
+    private static void WatchDrag()
+    {
+        if (_dragging is not { } slider || !slider.IsVisible || PresentationSource.FromVisual(slider) is null)
+        {
+            EndDrag();
+            return;
+        }
+        if (!slider.IsMouseCaptured && TrackOf(slider) is { } track && GetCursorPos(out var cursor))
+            MoveTo(slider, track.PointFromScreen(new Point(cursor.X, cursor.Y)));
+        if (!IsLeftButtonDown())
+            EndDrag();
+    }
+
+    private static void EndDrag()
+    {
+        Watch.Stop();
+        if (_dragging is not { } slider)
+            return;
+        _dragging = null;
+        if (slider.IsMouseCaptured)
+            slider.ReleaseMouseCapture();
+        GetScrubTarget(slider)?.EndScrub();
+    }
+
+    private static Track? TrackOf(Slider slider) => slider.Template?.FindName("PART_Track", slider) as Track;
+
+    private static void MoveTo(Slider slider, Point pointOnTrack)
+    {
+        if (TrackOf(slider) is { } track)
+            slider.Value = track.ValueFromPoint(pointOnTrack);
+    }
+
+    private static bool IsLeftButtonDown()
+    {
+        // 左右を入れ替えた設定では、物理の右ボタンが「左クリック」
+        var button = GetSystemMetrics(SM_SWAPBUTTON) != 0 ? VK_RBUTTON : VK_LBUTTON;
+        return (GetAsyncKeyState(button) & 0x8000) != 0;
+    }
+
+    private const int VK_LBUTTON = 0x01;
+    private const int VK_RBUTTON = 0x02;
+    private const int SM_SWAPBUTTON = 23;
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct CursorPoint
+    {
+        public int X;
+        public int Y;
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool GetCursorPos(out CursorPoint point);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern short GetAsyncKeyState(int key);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern int GetSystemMetrics(int index);
 }
