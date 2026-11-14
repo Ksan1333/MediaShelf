@@ -242,6 +242,29 @@ public sealed class CatalogDatabaseTests : IDisposable
     public void Dispose() => _temp.Dispose();
 
     [Fact]
+    public void Migrate_FromSeveralAtOnce_RunsOneAtATime()
+    {
+        // 2026-11-15: 版を上げる途中でもう一度起動すると、2 つ目が「attempt to write a readonly database」で落ちていた
+        var path = _temp.Combine("library.db");
+        new CatalogDatabase(path, ["CREATE TABLE t1 (x INTEGER);"]).Migrate();
+        string[] migrations = ["CREATE TABLE t1 (x INTEGER);", "CREATE TABLE t2 (y INTEGER);",
+            "CREATE TABLE t3 (z INTEGER); WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 20000) INSERT INTO t3 SELECT i FROM n;"];
+        var errors = new System.Collections.Concurrent.ConcurrentBag<Exception>();
+        var threads = Enumerable.Range(0, 4).Select(_ => new Thread(() =>
+        {
+            try { new CatalogDatabase(path, migrations).Migrate(); }
+            catch (Exception ex) { errors.Add(ex); }
+        })).ToList();
+        threads.ForEach(t => t.Start());
+        threads.ForEach(t => t.Join());
+
+        Assert.Empty(errors);
+        Assert.Single(Directory.GetFiles(_temp.Path, "library.db.v1.*.bak")); // 複製も 1 回だけ
+        Assert.NotEqual(CatalogDatabase.MigrationMutexName(path), CatalogDatabase.MigrationMutexName(_temp.Combine("other.db")));
+        Assert.Equal(CatalogDatabase.MigrationMutexName(path), CatalogDatabase.MigrationMutexName(path.ToUpperInvariant()));
+    }
+
+    [Fact]
     public void Migrate_IsIdempotent_AndBacksUpBeforeUpgrade()
     {
         var path = _temp.Combine("library.db");

@@ -72,7 +72,41 @@ public sealed class CatalogDatabase
 
     private string MigrationBackupDirectory => BackupDirectory ?? Path.GetDirectoryName(DatabasePath)!;
 
+    /// <summary>
+    /// 2026-11-15 ユーザー指摘「MediaShelf が立ち上がらない」: 版を上げる最初の起動は 1.7GB の複製に時間がかかり、画面が出ないうちにもう一度起動すると、
+    /// 2 つ目が移している途中の DB に書こうとして「attempt to write a readonly database」で落ちていた。
+    /// 同じ DB を移すのは 1 つずつにする（2 つ目は 1 つ目が終わるのを待ち、版が上がっていればそのまま使う）。
+    /// </summary>
     public void Migrate()
+    {
+        using var mutex = new Mutex(false, MigrationMutexName(DatabasePath));
+        try
+        {
+            mutex.WaitOne();
+        }
+        catch (AbandonedMutexException)
+        {
+            // 前のプロセスが移す途中で終わった。移す処理はトランザクションごとなので、そのまま続ける
+        }
+        try
+        {
+            MigrateCore();
+        }
+        finally
+        {
+            mutex.ReleaseMutex();
+        }
+    }
+
+    /// <summary>DB のパスごとの名前（大文字小文字を区別しない）。テストのように別の DB を同時に移すときは待たない。</summary>
+    internal static string MigrationMutexName(string databasePath)
+    {
+        var key = Path.GetFullPath(databasePath).ToUpperInvariant();
+        var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(key)))[..32];
+        return @"Local\MediaShelf.Migrate." + hash;
+    }
+
+    private void MigrateCore()
     {
         Directory.CreateDirectory(Path.GetDirectoryName(DatabasePath)!);
         MoveOldMigrationBackups();
