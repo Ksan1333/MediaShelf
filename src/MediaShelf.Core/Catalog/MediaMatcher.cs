@@ -62,6 +62,21 @@ public sealed class MediaMatcher
     public bool InFolders(string rootId, string relativePath) =>
         Under(_folders, rootId, relativePath) && (_excluded.Count == 0 || !Under(_excluded, rootId, relativePath));
 
+    /// <summary>
+    /// 対象フォルダーの中なら、いちばん近い（深い）対象フォルダーのキーの長さ（ルートそのものは 0）。外・除外の中なら -1。
+    /// 2026-11-15: 新着の整理で、メディアのフォルダーの中の @tmp の作品をそのメディアに分けるのに使う（近いほうのメディアを選ぶ）。
+    /// </summary>
+    public int FolderMatchLength(string rootId, string relativePath)
+    {
+        if (!InFolders(rootId, relativePath) || !_folders.TryGetValue(rootId, out var keys))
+            return -1;
+        var key = FolderPolicyResolver.Key(relativePath);
+        return keys.Where(f => f.Length == 0 || key == f || (key.Length > f.Length && key[f.Length] == '\\' && key.StartsWith(f, StringComparison.Ordinal)))
+            .Select(f => f.Length)
+            .DefaultIfEmpty(-1)
+            .Max();
+    }
+
     private static bool Under(Dictionary<string, List<string>> map, string rootId, string relativePath)
     {
         if (!map.TryGetValue(rootId, out var keys))

@@ -225,6 +225,30 @@ public sealed class MediaStage2Tests : IDisposable
     }
 
     [Fact]
+    public void InboxWorks_InsideAMediaFolder_GoOnlyToThatMedia()
+    {
+        // 2026-11-15 ユーザー指摘「新着の整理で AV とエロアニメの内容が同一になってる。メディアフォルダでちゃんと分けてほしい」
+        Write(@"動画A\@tmp\架空の動画1.mp4");
+        Write(@"動画A\@tmp\架空の画像1.jpg");
+        Write(@"動画B\@tmp\架空の動画2.mp4");
+        Write(@"@tmp\架空の動画3.mp4");
+        AddAndScan();
+        var video = _library.GetMediaDefinitions().Single(m => m.BuiltinKey == BuiltinMedia.Video);
+        var a = video with { Id = "media-a", Folders = [new MediaFolder(RootId, "動画A")] };
+        var b = video with { Id = "media-b", Folders = [new MediaFolder(RootId, "動画B")] };
+        var whole = video with { Id = "media-whole", Folders = [new MediaFolder(RootId, "")] }; // ライブラリ全体を見るメディアは分ける手がかりにしない
+        List<MediaMatcher> matchers = [new(a), new(b), new(whole)];
+        string[] Owners(string title) =>
+            [.. ShellViewModel.InboxMediaOwners(matchers, _library.ListWorks().Single(w => w.Title == title)).Order(StringComparer.Ordinal)];
+
+        Assert.Equal(["media-a"], Owners("架空の動画1"));
+        Assert.Equal(["media-b"], Owners("架空の動画2"));
+        Assert.Equal(["media-a"], Owners("架空の画像1")); // 種類が合わなくてもフォルダーで決める
+        // どのメディアのフォルダーの外（全体を見るメディアだけ）なら、前のとおり種類で合うものすべて
+        Assert.Equal(["media-a", "media-b", "media-whole"], Owners("架空の動画3"));
+    }
+
+    [Fact]
     public void OwnMedia_ShowsTheSameZipAsDocuments_WithOneSetOfTags() => OnUi(async () =>
     {
         WriteBookZip(@"CG\架空のCG集.zip");

@@ -291,8 +291,8 @@ public sealed partial class ShellViewModel
 
     // ---- 新着の整理のメディアのカード（v1.15.0。2026-11-11 ユーザー希望「新着の整理はまずメディアごとにフォルダ分けしてその中でそれぞれ選択したい。
     // 入れる先もメディアごとに変えてほしい」）----
-    // 新着の作品は @tmp などメディアのフォルダーの外にあるので、種類・拡張子だけでメディアを決める。
-    // 「すべて」のカードと同じく、合うメディアすべてのカードに出す（例: mp4 は「AV」にも「エロアニメ」にも出て、入ったカードの入れる先へ移せる）。どれにも合わなければ「その他」。
+    // メディアの対象フォルダーの中の @tmp（1_av\@tmp など）の作品は、そのフォルダーのメディアだけに出す（2026-11-15。InboxMediaOwners）。
+    // メディアのフォルダーの外（ライブラリの一番上の @tmp など）の作品は、種類・拡張子で合うメディアすべてのカードに出す（例: mp4 は「AV」にも「エロアニメ」にも出て、入ったカードの入れる先へ移せる）。どれにも合わなければ「その他」。
     // カードに入ると、そのメディアの作品だけが並び、入れる先もそのメディアのフォルダーだけになる。
 
     /// <summary>新着の整理をメディアのカードで並べるか。</summary>
@@ -302,9 +302,32 @@ public sealed partial class ShellViewModel
     private Func<WorkSummary, string, bool> InboxMediaClassifier()
     {
         var matchers = InboxMediaNavs.Select(n => new MediaMatcher(n.Media!)).ToList();
-        return (w, id) => id == OtherMediaId
-            ? !matchers.Any(m => m.MatchesKind(w))
-            : matchers.FirstOrDefault(m => m.Media.Id == id) is { } matcher && matcher.MatchesKind(w);
+        var owners = new Dictionary<WorkSummary, HashSet<string>>(ReferenceEqualityComparer.Instance);
+        return (w, id) =>
+        {
+            if (!owners.TryGetValue(w, out var ids))
+                owners[w] = ids = InboxMediaOwners(matchers, w);
+            return id == OtherMediaId ? ids.Count == 0 : ids.Contains(id);
+        };
+    }
+
+    /// <summary>
+    /// 新着の作品が入るメディア（Id）。2026-11-15 ユーザー指摘「新着の整理で AV とエロアニメの内容が同一になってる。メディアフォルダでちゃんと分けてほしい」:
+    /// メディアの対象フォルダーの中（1_av\@tmp など）の作品は、いちばん近い対象フォルダーのメディアだけに入れる（種類が合うものを先に。合うものがなければフォルダーで決める）。
+    /// どのメディアのフォルダーの外（ライブラリの一番上の @tmp など）なら、前のとおり種類・拡張子で合うメディアすべて。
+    /// ライブラリ全体を対象にしたメディア（対象フォルダーがルートそのもの）は、分ける手がかりにしない（中の新着をすべて取ってしまい、入れる先を選べなくなる）。
+    /// </summary>
+    public static HashSet<string> InboxMediaOwners(IReadOnlyList<MediaMatcher> matchers, WorkSummary work)
+    {
+        var depths = matchers.Select(m => (Matcher: m, Depth: m.FolderMatchLength(work.RootId, work.SourcePath))).ToList();
+        var best = depths.Max(d => (int?)d.Depth) ?? -1;
+        if (best > 0)
+        {
+            var nearest = depths.Where(d => d.Depth == best).Select(d => d.Matcher).ToList();
+            var kind = nearest.Where(m => m.MatchesKind(work)).ToList();
+            return (kind.Count > 0 ? kind : nearest).Select(m => m.Media.Id).ToHashSet(StringComparer.Ordinal);
+        }
+        return matchers.Where(m => m.MatchesKind(work)).Select(m => m.Media.Id).ToHashSet(StringComparer.Ordinal);
     }
 
     // ---- タグから来た一覧（v0.69.1。2026-11-05 ユーザー希望「タグクリックで出したメディアはフォルダ分けしないでほしい」）----
