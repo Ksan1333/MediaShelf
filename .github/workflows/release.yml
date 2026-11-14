@@ -1,11 +1,10 @@
 name: Windows インストーラー
 
-# 手動（Actions の「Run workflow」）と、v から始まるタグの push のときに作る（main に push しただけでは作らない）。
-# タグのときは GitHub の Release を公開し、インストーラー（*_x64-setup.exe）だけを添付する（KsanHub が入れるもの。容量の節約）。
+# 手動（Actions の「Run workflow」）のときだけ作る（main やタグに push しただけでは作らない）。
+# タグから動かしたときは GitHub の Release を公開し、インストーラー（*_x64-setup.exe）だけを添付する（KsanHub が入れるもの。容量の節約）。
+# 2026-11-15: タグの push では動かさない（Release はこの PC でビルドし、gh release create で作る。Actions の課金の節約）。手動でだけ動く。
 on:
   workflow_dispatch:
-  push:
-    tags: ["v*"]
 
 # 続けて実行したときは、古い実行を止めて最新だけ作る
 concurrency:
