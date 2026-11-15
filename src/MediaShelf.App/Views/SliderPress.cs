@@ -31,21 +31,31 @@ public static class SliderPress
     {
         if (element is not Slider slider)
             return;
-        slider.PreviewMouseLeftButtonDown -= OnDown;
-        slider.PreviewMouseMove -= OnMove;
-        slider.PreviewMouseLeftButtonUp -= OnUp;
+        // 2026-11-15 ユーザー指摘「シークバーはまだはずれる。つまみがついてこなくなる」: Slider は IsMoveToPointEnabled のとき、帯（つまみ以外）を押すと
+        // 自分の OnPreviewMouseLeftButtonDown でその位置へ移って Handled にする。ふつうの += ではこちらが呼ばれず、つまみを押したときしかドラッグできなかった。
+        // 処理済みの知らせも受ける（handledEventsToo）。
+        slider.RemoveHandler(UIElement.PreviewMouseLeftButtonDownEvent, DownHandler);
+        slider.RemoveHandler(UIElement.PreviewMouseMoveEvent, MoveHandler);
+        slider.RemoveHandler(UIElement.PreviewMouseLeftButtonUpEvent, UpHandler);
         slider.LostMouseCapture -= OnLost;
         if (e.NewValue is not true)
             return;
-        slider.PreviewMouseLeftButtonDown += OnDown;
-        slider.PreviewMouseMove += OnMove;
-        slider.PreviewMouseLeftButtonUp += OnUp;
+        slider.AddHandler(UIElement.PreviewMouseLeftButtonDownEvent, DownHandler, handledEventsToo: true);
+        slider.AddHandler(UIElement.PreviewMouseMoveEvent, MoveHandler, handledEventsToo: true);
+        slider.AddHandler(UIElement.PreviewMouseLeftButtonUpEvent, UpHandler, handledEventsToo: true);
         slider.LostMouseCapture += OnLost;
     }
 
     // 2026-11-15 ユーザー指摘「動画ビュワーのシークバーをクリックするとクリックが外れちゃうので、クリックしたままスライドするとシークできたりしてほしい」:
     // 押したあと、マウスのつかみ（キャプチャ）がほかのウィンドウ（映像を描く mpv のウィンドウなど）に外されると、ドラッグが止まっていた。
     // 押している間は、つかみが外れても、ボタンとカーソルの位置を直接見て離すまで追いかける（WPF のマウスの知らせに頼らない）。
+
+    private static readonly MouseButtonEventHandler DownHandler = OnDown;
+    private static readonly MouseEventHandler MoveHandler = OnMove;
+    private static readonly MouseButtonEventHandler UpHandler = OnUp;
+
+    /// <summary>テスト用: 今ドラッグしているか。</summary>
+    public static bool IsDragging(Slider slider) => ReferenceEquals(_dragging, slider);
 
     /// <summary>ドラッグ中のスライダー（同時に 1 つだけ）と、カーソルを見るタイマー。</summary>
     private static Slider? _dragging;

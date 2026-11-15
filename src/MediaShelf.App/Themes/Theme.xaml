@@ -703,7 +703,8 @@
     </Style>
     <!-- 2026-11-08 ユーザー指摘「シークバーが押しづらい」: 押せる高さを 30px にし、帯のどこからでもドラッグできるようにした（SliderPress） -->
     <Style x:Key="PlayerSlider" TargetType="Slider">
-        <Setter Property="IsMoveToPointEnabled" Value="True" />
+        <!-- 押した位置へは SliderPress が移す（WPF の IsMoveToPointEnabled は押す知らせを処理済みにして、ドラッグを始められなくしていた） -->
+        <Setter Property="IsMoveToPointEnabled" Value="False" />
         <Setter Property="Focusable" Value="False" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="MinHeight" Value="30" />
