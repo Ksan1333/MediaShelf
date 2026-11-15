@@ -79,6 +79,32 @@ public class YtDlpDownloadTests
     }
 
     [Fact]
+    public void 音声だけのときは一番よい音声を選び_変換せずに取り出す()
+    {
+        var args = YtDlpDownload.BuildArguments("aaaaaaaaaaa", @"C:\s", "%(id)s.%(ext)s", @"C:\t\ffmpeg.exe", "a.txt", audioOnly: true);
+        Assert.Equal("ba/b", args[args.IndexOf("-f") + 1]);
+        Assert.Contains("-x", args);
+        Assert.Equal("best", args[args.IndexOf("--audio-format") + 1]);
+        Assert.DoesNotContain("--merge-output-format", args);
+        Assert.DoesNotContain("--audio-quality", args);
+        Assert.Contains("--embed-thumbnail", args);
+
+        var both = YtDlpDownload.BuildArguments("aaaaaaaaaaa", @"C:\s", "%(id)s.%(ext)s", @"C:\t\ffmpeg.exe", "a.txt", alsoJapanese: true, audioOnly: true);
+        Assert.Equal("ba[language^=ja][format_note!*=original],ba/b", both[both.IndexOf("-f") + 1]);
+
+        // ffmpeg がなければ取り出しはできないので、YouTube の音声ファイルのまま保存する
+        Assert.DoesNotContain("-x", YtDlpDownload.BuildArguments("aaaaaaaaaaa", @"C:\s", "%(id)s.%(ext)s", null, "a.txt", audioOnly: true));
+    }
+
+    [Fact]
+    public void 再ダウンロードのときは保存履歴を渡さない()
+    {
+        Assert.Equal("a.txt", YtDlpDownload.BuildArguments("aaaaaaaaaaa", @"C:\s", "%(id)s.%(ext)s", null, "a.txt") is var a
+            ? a[a.IndexOf("--download-archive") + 1] : null);
+        Assert.DoesNotContain("--download-archive", YtDlpDownload.BuildArguments("aaaaaaaaaaa", @"C:\s", "%(id)s.%(ext)s", null, null));
+    }
+
+    [Fact]
     public void cookieはファイルを優先し_知らないブラウザ名は渡さない()
     {
         var file = YtDlpDownload.BuildArguments("aaaaaaaaaaa", @"C:\s", "%(id)s.%(ext)s", null, "a.txt", @"C:\d\c.txt", "firefox");

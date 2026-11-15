@@ -50,8 +50,10 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
         {
             // 対応をやめたサイト（Supjav など）の保存待ちは捨てる
             if (!Sources.Downloadable.Contains(q.Source)) { store.RemoveQueued(q.Source, q.ExternalId); continue; }
-            if (store.GetItem(q.Source, q.ExternalId)?.Saved == true) { store.RemoveQueued(q.Source, q.ExternalId); continue; }
-            var restored = new DownloadJob(q.Source, q.ExternalId, q.Url, q.Title) { Persisted = true, Folder = q.Folder };
+            // 保存済みになった作品は捨てる（保存済みの動画の再ダウンロードは除く）
+            if (!q.Options.HasFlag(DownloadOptions.Redownload) && store.GetItem(q.Source, q.ExternalId)?.Saved == true)
+            { store.RemoveQueued(q.Source, q.ExternalId); continue; }
+            var restored = new DownloadJob(q.Source, q.ExternalId, q.Url, q.Title) { Persisted = true, Folder = q.Folder, Options = q.Options };
             if (q.Error is { } error)
             {
                 // 2026-11-14 ユーザー希望「ソフトを再起動するとエラーの投稿が消えてしまうのやめてほしい」: エラーのまま戻す（自動では始めない）
@@ -103,14 +105,21 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
 
     /// <param name="thumbnailUrl">一覧で見えていたサムネイルの URL（任意）。</param>
     /// <param name="folder">保存先のサブフォルダ（YouTube の再生リスト名）。</param>
-    public EnqueueResult Enqueue(string source, string id, string url, string? title, bool force = false, string? thumbnailUrl = null, string? folder = null)
+    /// <param name="force">保存済み・取得できないと分かった作品も並べる。保存済みの YouTube の動画なら再ダウンロードになる。</param>
+    /// <param name="audioOnly">YouTube の音声だけを保存する。</param>
+    public EnqueueResult Enqueue(string source, string id, string url, string? title, bool force = false, string? thumbnailUrl = null, string? folder = null,
+        bool audioOnly = false)
     {
         var existing = Find(source, id);
         if (existing is { IsActive: true }) return EnqueueResult.AlreadyQueued;
-        if (!force && IsSaved(source, id)) return EnqueueResult.AlreadySaved;
+        var saved = IsSaved(source, id);
+        if (!force && saved) return EnqueueResult.AlreadySaved;
         if (!force && existing is { State: DownloadState.Unavailable }) return EnqueueResult.Unavailable;
         if (existing is { State: not DownloadState.Completed }) Jobs.Remove(existing);
-        var job = new DownloadJob(source, id, url, string.IsNullOrWhiteSpace(title) ? null : title) { Folder = folder, SitePaused = paused.Contains(source) };
+        var options = (source == Sources.YouTube && audioOnly ? DownloadOptions.AudioOnly : DownloadOptions.None)
+            | (source == Sources.YouTube && force && saved ? DownloadOptions.Redownload : DownloadOptions.None);
+        var job = new DownloadJob(source, id, url, string.IsNullOrWhiteSpace(title) ? null : title)
+            { Folder = folder, Options = options, SitePaused = paused.Contains(source) };
         Jobs.Insert(0, job);
         _ = LoadThumbnailAsync(job, thumbnailUrl);
         Raise(source, id);
@@ -125,7 +134,7 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
         if (image != null) job.Thumbnail = image;
     }
 
-    public void Retry(DownloadJob job) => Enqueue(job.Source, job.Id, job.Url, job.Title, force: true, folder: job.Folder);
+    public void Retry(DownloadJob job) => Enqueue(job.Source, job.Id, job.Url, job.Title, force: true, folder: job.Folder, audioOnly: job.AudioOnly);
 
     /// <summary>
     /// エラー（途中で止まった・キャンセル）の作品をまとめてもう一度試す。source が null なら全サイト。
@@ -1604,9 +1613,12 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
             var ffmpeg = store.GetSetting(SettingKeys.FfmpegPath) is { } f && File.Exists(f) ? f : null;
             // 同じ名前のファイルがあるとき：既定はダウンロードしない（yt-dlp の動き）。「番号を付けて保存」なら作業フォルダに保存してから番号付きで移す
             var numbered = store.GetSetting(SettingKeys.YouTubeOnExisting) == "number";
-            var target = numbered ? YtDlpDownload.StagingFolder(folder, job.Id) : folder;
+            // 保存済みの動画の再ダウンロード（2026-11-15 ユーザー報告「過去にダウンロードした動画を再ダウンロードしようとすると…弾かれてしまう」）：
+            // 作業フォルダに保存し、できあがってから、同じ名前の前のファイルをごみ箱へ移して置き換える（途中で失敗しても前のファイルは残る）
+            var staged = numbered || job.Redownload;
+            var target = staged ? YtDlpDownload.StagingFolder(folder, job.Id) : folder;
             Directory.CreateDirectory(target);
-            if (numbered)
+            if (staged)
             {
                 var root = new DirectoryInfo(Path.GetDirectoryName(target)!);
                 root.Attributes |= FileAttributes.Hidden;
@@ -1629,7 +1641,8 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
 
             var japaneseAudio = store.GetSetting(SettingKeys.YouTubeJapaneseAudio) != "false";
             var (exitCode, error, files, downloaded) = await RunYtDlpProcessAsync(job, exe,
-                YtDlpDownload.BuildArguments(job.Id, target, template, ffmpeg, YtDlpDownload.OwnArchive(dataFolder), cookieCopy, cookieBrowser, alsoJapanese: japaneseAudio));
+                YtDlpDownload.BuildArguments(job.Id, target, template, ffmpeg, job.Redownload ? null : YtDlpDownload.OwnArchive(dataFolder),
+                    cookieCopy, cookieBrowser, alsoJapanese: japaneseAudio, audioOnly: job.AudioOnly));
             if (ct.IsCancellationRequested) { job.State = DownloadState.Canceled; return; }
             if (exitCode != 0)
             {
@@ -1653,22 +1666,31 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
                 job.Detail = null;
                 job.CompletedAt = DateTimeOffset.Now;
                 job.State = DownloadState.Unavailable;
-                if (numbered) DeleteStaging(folder, job.Id);
+                if (staged) DeleteStaging(folder, job.Id);
                 return;
             }
 
             string? detail = null;
             if (files.Count == 0) detail = "保存の記録があるため、ダウンロードしませんでした";
-            else if (numbered)
+            else if (staged)
             {
                 for (var i = 0; i < files.Count; i++)
                 {
-                    var final = FileNames.Unique(Path.Combine(folder, Path.GetFileName(files[i])));
+                    var same = Path.Combine(folder, Path.GetFileName(files[i]));
+                    if (job.Redownload && File.Exists(same))
+                    {
+                        if (new MediaShelf.Platform.WindowsRecycleBin().MoveToRecycleBin([same]) is { } recycleError)
+                            Log($"YouTube {job.Id}：前のファイルをごみ箱へ移せませんでした（{recycleError}）");
+                        else detail = "前のファイルをごみ箱へ移して置き換えました";
+                    }
+                    var final = FileNames.Unique(same);
                     if (Path.GetFileName(final) != Path.GetFileName(files[i])) detail = "同じ名前のファイルがあったため、番号を付けました";
                     File.Move(files[i], final);
                     files[i] = final;
                 }
                 DeleteStaging(folder, job.Id);
+                // 履歴を見ずに保存したので、MediaShelf の保存履歴にも記録しておく（もともと記録があれば何もしない）
+                if (job.Redownload) ArchiveFile.AppendYouTubeIds(YtDlpDownload.OwnArchive(dataFolder), [job.Id]);
             }
             else if (!downloaded) detail = "同じ名前のファイルがあるため、ダウンロードしませんでした";
             if (files.Count > 1)
@@ -2804,12 +2826,12 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
         {
             if (job.IsActive)
             {
-                if (!job.Persisted || job.PersistedFailed) { store.AddQueued(source, id, job.Url, job.Title, job.Folder); job.Persisted = true; job.PersistedFailed = false; }
+                if (!job.Persisted || job.PersistedFailed) { store.AddQueued(source, id, job.Url, job.Title, job.Folder, job.Options); job.Persisted = true; job.PersistedFailed = false; }
             }
             else if (job.State == DownloadState.Failed && !job.PauseRequested)
             {
                 // 2026-11-14: エラーの作品も残し、再起動したらエラーのまま一覧に戻す
-                store.RecordQueuedFailure(source, id, job.Url, job.Title, job.Folder, job.Error ?? "エラー");
+                store.RecordQueuedFailure(source, id, job.Url, job.Title, job.Folder, job.Error ?? "エラー", job.Options);
                 job.Persisted = true;
                 job.PersistedFailed = true;
             }

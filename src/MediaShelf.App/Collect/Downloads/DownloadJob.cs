@@ -66,6 +66,10 @@ public sealed class DownloadJob(string source, string id, string url, string? ti
     internal bool PersistedFailed { get; set; }
     /// <summary>保存先のサブフォルダ（YouTube の再生リスト名）。</summary>
     public string? Folder { get; init; }
+    /// <summary>保存のしかた（保存済みの再ダウンロード・音声だけ）。</summary>
+    public DownloadOptions Options { get; init; }
+    public bool AudioOnly => Options.HasFlag(DownloadOptions.AudioOnly);
+    public bool Redownload => Options.HasFlag(DownloadOptions.Redownload);
 
     System.Windows.Media.ImageSource? thumbnail;
     /// <summary>一覧に出すサムネイル（なければ提供元のアイコン）。</summary>
@@ -114,7 +118,8 @@ public sealed class DownloadJob(string source, string id, string url, string? ti
         state = DownloadState.Unavailable, error = e.Error, completedAt = e.FailedAt, Folder = e.Folder,
     };
 
-    public string SourceName => Sources.DisplayName(Source);
+    /// <summary>提供元ラベル。音声だけ・再ダウンロードなら、そう分かるように付け足す。</summary>
+    public string SourceName => Sources.DisplayName(Source) + (AudioOnly ? "・音声" : "") + (Redownload ? "・再DL" : "");
     public string Title { get => title ?? $"ID {Id}"; set => Set(ref title, value, nameof(Title)); }
     public DownloadState State { get => state; set { if (Set(ref state, value)) Notify(nameof(StateText), nameof(IsActive), nameof(CanRetry), nameof(IsIndeterminate), nameof(ShowProgress), nameof(IsUnavailable), nameof(StateColor)); } }
     /// <summary>0〜100。不明なら -1。</summary>

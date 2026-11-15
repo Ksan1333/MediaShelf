@@ -142,8 +142,20 @@ public sealed record UnavailableEntry(string Source, string ExternalId, string? 
 
 /// <summary>保存待ちの作品 1 件（再起動後に続きから処理する）。</summary>
 /// <param name="Error">エラーで止まった作品なら、その理由（2026-11-14: 再起動してもエラーの作品を一覧に残す）。保存待ちなら null。</param>
+/// <param name="Options">保存のしかた（<see cref="DownloadOptions"/>）。再起動しても保つ。</param>
 public sealed record QueuedDownload(string Source, string ExternalId, string Url, string? Title, string? Folder = null,
-    string? Error = null, DateTimeOffset? FailedAt = null);
+    string? Error = null, DateTimeOffset? FailedAt = null, DownloadOptions Options = DownloadOptions.None);
+
+/// <summary>保存のしかた（2026-11-15）。</summary>
+[Flags]
+public enum DownloadOptions
+{
+    None = 0,
+    /// <summary>保存済みの作品をもう一度ダウンロードする（YouTube：保存履歴で飛ばさず、同じ名前の前のファイルはごみ箱へ移して置き換える）。</summary>
+    Redownload = 1,
+    /// <summary>YouTube の音声だけを、YouTube が出している最高音質のまま（再エンコードせずに）保存する。</summary>
+    AudioOnly = 2,
+}
 
 /// <summary>再生リストの表示用の情報（YouTube Data API playlists.list）。</summary>
 public sealed record PlaylistMeta(string Id, string? Title, string? Channel, string? Thumbnail, int? ItemCount);

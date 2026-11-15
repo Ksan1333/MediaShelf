@@ -160,29 +160,42 @@ public partial class PlaylistPanel : UserControl
         await FetchMissingMetaAsync();
     }
 
+    /// <summary>「音声だけ保存」がオンか。</summary>
+    bool AudioOnly => AudioOnlyBox.IsChecked == true;
+
     /// <summary>URL を直接入力した動画を保存する。保存先は YouTube の保存先そのもの（再生リスト名のフォルダは作らない）。</summary>
     void SaveVideos(List<string> ids)
     {
         if (!ReadyToSave() || !ConfirmMany(ids.Count)) return;
-        int queued = 0, saved = 0, queuedAlready = 0, unavailable = 0;
+        int queued = 0, queuedAlready = 0, unavailable = 0;
+        var saved = new List<string>();
+        var audio = AudioOnly;
+        EnqueueResult Add(string id, bool force) => downloads.Enqueue(Sources.YouTube, id, Sources.CanonicalUrl(Sources.YouTube, id), null,
+            force: force, thumbnailUrl: $"https://i.ytimg.com/vi/{id}/mqdefault.jpg", audioOnly: audio);
         foreach (var id in ids)
         {
-            switch (downloads.Enqueue(Sources.YouTube, id, Sources.CanonicalUrl(Sources.YouTube, id), null,
-                        thumbnailUrl: $"https://i.ytimg.com/vi/{id}/mqdefault.jpg"))
+            switch (Add(id, force: false))
             {
                 case EnqueueResult.Added: queued++; break;
-                case EnqueueResult.AlreadySaved: saved++; break;
+                case EnqueueResult.AlreadySaved: saved.Add(id); break;
                 case EnqueueResult.AlreadyQueued: queuedAlready++; break;
                 case EnqueueResult.Unavailable: unavailable++; break;
             }
         }
+        // 保存済みの動画は、黙って飛ばさずにもう一度ダウンロードするか聞く
+        // （2026-11-15 ユーザー報告「過去にダウンロードした動画を再ダウンロードしようとすると、いくら「追加」って押してもダウンロードされない」）
+        if (saved.Count > 0 && ConfirmRedownload(saved.Count, audio))
+        {
+            foreach (var id in saved) if (Add(id, force: true) == EnqueueResult.Added) queued++;
+            saved.Clear();
+        }
         RefreshVideos();
         var notes = new List<string>();
-        if (saved > 0) notes.Add($"保存済み {saved}本");
+        if (saved.Count > 0) notes.Add($"保存済み {saved.Count}本");
         if (queuedAlready > 0) notes.Add($"予約済み {queuedAlready}本");
         if (unavailable > 0) notes.Add($"取得できなかった動画 {unavailable}本（「ホーム」のダウンロード一覧から再試行できます）");
         var skipped = notes.Count > 0 ? $"（{string.Join("、", notes)}は飛ばしました）" : "";
-        status(queued > 0 ? $"動画 {queued}本の保存を予約しました{skipped}。進み具合は「ホーム」のダウンロード一覧で確認できます。"
+        status(queued > 0 ? $"動画 {queued}本の保存{(audio ? "（音声だけ）" : "")}を予約しました{skipped}。進み具合は「ホーム」のダウンロード一覧で確認できます。"
             : $"保存を予約した動画はありません{skipped}。");
     }
 
@@ -598,12 +611,18 @@ public partial class PlaylistPanel : UserControl
         foreach (var v in rows.Where(v => v.CanSave))
         {
             var r = downloads.Enqueue(Sources.YouTube, v.VideoId, Sources.CanonicalUrl(Sources.YouTube, v.VideoId), v.Title,
-                thumbnailUrl: v.ThumbUrl, folder: ListTitle(playlistOf(v)));
+                thumbnailUrl: v.ThumbUrl, folder: ListTitle(playlistOf(v)), audioOnly: AudioOnly);
             if (r == EnqueueResult.Added) added++;
         }
         RefreshVideos();
         return added;
     }
+
+    bool ConfirmRedownload(int count, bool audio) =>
+        MessageBox.Show(Window.GetWindow(this),
+            (count == 1 ? "この動画は保存済みです。" : $"{count}本は保存済みです。") + $"もう一度ダウンロード{(audio ? "（音声だけ）" : "")}しますか？\n\n"
+            + "ダウンロードが終わってから、同じ名前の前のファイルをごみ箱へ移して置き換えます（途中で失敗しても前のファイルは残ります）。",
+            "MediaShelf - 保存済みの動画", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;
 
     bool ConfirmMany(int count) =>
         count <= 20 || MessageBox.Show(Window.GetWindow(this), $"{count}本を保存します。よろしいですか？\n（1本ずつ順番に保存します）",
@@ -614,7 +633,7 @@ public partial class PlaylistPanel : UserControl
         e.Handled = true; // サムネイル全体の「YouTubeで開く」を動かさない
         if ((sender as FrameworkElement)?.DataContext is not VideoRow row || !ReadyToSave()) return;
         if (await CheckLocalAsync([row], download: true) is not { Count: > 0 } rows) return;
-        if (Enqueue(rows, v => v.Lists[0]) > 0) status($"保存を予約しました：{row.Title}");
+        if (Enqueue(rows, v => v.Lists[0]) > 0) status($"保存{(AudioOnly ? "（音声だけ）" : "")}を予約しました：{row.Title}");
     }
 
     async void OnSaveList(object sender, RoutedEventArgs e)

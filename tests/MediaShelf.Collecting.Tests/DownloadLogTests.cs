@@ -86,6 +86,22 @@ public class DownloadQueueTests
         Assert.Null(queued[0].Error);
         Assert.Null(queued[0].FailedAt);
     }
+
+    /// <summary>2026-11-15: 保存済みの動画の再ダウンロード・音声だけの保存は、再起動しても同じしかたで続ける。</summary>
+    [Fact]
+    public void 保存のしかたは再起動しても残り_並べ直すと新しいしかたになる()
+    {
+        using var db = new TestDb();
+        db.Store.AddQueued(Sources.YouTube, "aaaaaaaaaaa", "https://www.youtube.com/watch?v=aaaaaaaaaaa", null, null,
+            DownloadOptions.Redownload | DownloadOptions.AudioOnly);
+        db.Store.AddQueued(Sources.YouTube, "bbbbbbbbbbb", "https://www.youtube.com/watch?v=bbbbbbbbbbb", null);
+        Assert.Equal([DownloadOptions.Redownload | DownloadOptions.AudioOnly, DownloadOptions.None], db.Store.GetQueued().Select(q => q.Options));
+
+        db.Store.RecordQueuedFailure(Sources.YouTube, "aaaaaaaaaaa", "https://www.youtube.com/watch?v=aaaaaaaaaaa", null, null, "失敗", DownloadOptions.AudioOnly);
+        Assert.Equal(DownloadOptions.AudioOnly, db.Store.GetQueued()[0].Options);
+        db.Store.AddQueued(Sources.YouTube, "aaaaaaaaaaa", "https://www.youtube.com/watch?v=aaaaaaaaaaa", null);
+        Assert.Equal(DownloadOptions.None, db.Store.GetQueued()[0].Options);
+    }
 }
 
 public class EditionTests

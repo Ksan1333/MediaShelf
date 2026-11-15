@@ -37,6 +37,8 @@
                     <ui:TextBox x:Name="AddBox" PlaceholderText="再生リストか動画のURLを貼り付けて Enter"
                                 ToolTip="再生リストのURLは一覧に登録します。動画のURL（list= を含まないもの）は、その動画をすぐ保存します。" KeyDown="OnAddKeyDown"/>
                 </DockPanel>
+                <CheckBox x:Name="AudioOnlyBox" Content="音声だけ保存（YouTube の最高音質のまま）" Margin="0,6,0,0"
+                          ToolTip="オンの間は、この画面から保存する動画（URL の追加・保存ボタン・すべて保存）を音声だけで保存します。&#x0a;YouTube が出している一番よい音声を、変換せずに .opus か .m4a で保存します（ふつうは 130〜160kbps 前後。Premium の cookie を使っていて 256kbps があれば、それを選びます）。&#x0a;320kbps などに変換しても音質は上がらないので、変換はしません。"/>
 
                 <DockPanel Margin="0,8,0,0">
                     <ui:Button x:Name="SyncButton" DockPanel.Dock="Left" Content="差分を確認" Appearance="Primary"

@@ -76,15 +76,24 @@ public static partial class YtDlpDownload
     /// <param name="alsoJapanese">
     /// 日本語の吹き替え音声があれば、元の音声の版と日本語の版の2本を保存する。ファイル名の末尾に音声の言語（_en, _jp など）を付ける。
     /// </param>
-    public static List<string> BuildArguments(string videoId, string folder, string template, string? ffmpegPath, string archivePath,
-        string? cookiesFile = null, string? cookiesBrowser = null, bool alsoJapanese = false) =>
+    /// <param name="archivePath">保存履歴。null なら履歴を見ずにダウンロードする（保存済みの動画の再ダウンロード）。</param>
+    /// <param name="audioOnly">
+    /// 音声だけを保存する。YouTube が出している一番よい音声（ふつうは Opus 約 130〜160kbps、Premium の cookie なら 256kbps があればそれ）を選び、
+    /// ffmpeg があれば再エンコードせずに音声のファイル（.opus・.m4a）に取り出す（2026-11-15）。
+    /// </param>
+    public static List<string> BuildArguments(string videoId, string folder, string template, string? ffmpegPath, string? archivePath,
+        string? cookiesFile = null, string? cookiesBrowser = null, bool alsoJapanese = false, bool audioOnly = false) =>
     [
         "--no-playlist", "--newline", "--no-warnings", "--encoding", "utf-8", "--progress",
         "--progress-template", $"download:{ProgressPrefix} %(progress._percent_str)s|%(progress._total_bytes_str)s|%(progress._speed_str)s|%(progress._eta_str)s",
         "--print", $"after_move:{FilePrefix} %(filepath)s",
         // URL を直接入力した動画はタイトルがわからないので、yt-dlp から受け取る
         "--print", $"before_dl:{TitlePrefix} %(title)s",
-        "-f", alsoJapanese ? BothLanguagesFormat : DefaultFormat, "--merge-output-format", "mp4",
+        .. audioOnly
+            ? (string[])["-f", alsoJapanese ? BothLanguagesAudioFormat : AudioFormat,
+                // 音声を取り出すだけで、変換はしない（形式を変えても音質は上がらず、劣化するだけ）
+                .. string.IsNullOrEmpty(ffmpegPath) ? Array.Empty<string>() : ["-x", "--audio-format", "best"]]
+            : ["-f", alsoJapanese ? BothLanguagesFormat : DefaultFormat, "--merge-output-format", "mp4"],
         .. alsoJapanese ? LanguageSuffixArgs : [],
         // YouTube の暗号を解くための JavaScript ランタイム。既定は Deno だけなので、入っていれば Node.js も使う
         // （どちらもないと取れる画質が限られ、「Requested format is not available」になる）
@@ -100,7 +109,7 @@ public static partial class YtDlpDownload
         .. !string.IsNullOrEmpty(cookiesFile) ? ["--cookies", cookiesFile]
             : CookieBrowsers.Any(b => b.Name == cookiesBrowser) ? ["--cookies-from-browser", cookiesBrowser!]
             : Array.Empty<string>(),
-        "--download-archive", archivePath,
+        .. archivePath is null ? Array.Empty<string>() : ["--download-archive", archivePath],
         "-P", folder,
         "-o", alsoJapanese ? WithLanguageSuffix(template) : template,
         "https://www.youtube.com/watch?v=" + videoId,
@@ -131,6 +140,12 @@ public static partial class YtDlpDownload
 
     public const string DefaultFormat = "bv*+ba/b";
 
+    /// <summary>音声だけ：一番よい音声（音声だけの形式がなければ、映像つきから取り出す）。</summary>
+    public const string AudioFormat = "ba/b";
+
+    /// <summary>音声だけ：日本語の吹き替えと元の音声の2つ（吹き替えがなければ元の音声だけ）。</summary>
+    public const string BothLanguagesAudioFormat = "ba[language^=ja][format_note!*=original],ba/b";
+
     /// <summary>進捗行（MDPROG  45.3%|120.50MiB|3.20MiB/s|00:30）を読む。</summary>
     public static (double Percent, string Detail)? ParseProgress(string line)
     {
@@ -160,6 +175,7 @@ public static partial class YtDlpDownload
         return line[1..end] switch
         {
             "Merger" => "映像と音声を結合しています…",
+            "ExtractAudio" => "音声を取り出しています…",
             "EmbedThumbnail" => "サムネイルを埋め込んでいます…",
             "VideoConvertor" or "VideoRemuxer" => "動画を変換しています…",
             var k when k.StartsWith("Fixup", StringComparison.Ordinal) => "ファイルを修正しています…",
