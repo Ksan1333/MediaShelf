@@ -362,9 +362,10 @@ public sealed class UrlPage : UserControl
           if (window.top !== window || window.__hiroiWeb || !/^https?:$/.test(location.protocol)) return;
           window.__hiroiWeb = true;
           const send = (m) => { try { window.chrome.webview.postMessage(JSON.stringify(m)); } catch { } };
-          const GRAIN = 'M11 2.5C14.6 5.5 14.6 10.5 11 13.5C7.4 10.5 7.4 5.5 11 2.5Z';
-          const BASKET = '<path d="M4 15H20L18 21H6Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>';
-          const ICON = `<svg viewBox="0 0 24 24"><path class="g" d="${GRAIN}" fill="currentColor" transform="rotate(25 11 8)"/>${BASKET}</svg>`;
+          // サイトに重ねるボタン（overlay.js）と同じ形と配色（2026-11-15 ユーザー希望「全ての画面でボタンのUIを統一」）
+          const STROKE = 'fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"';
+          const ICON = `<svg viewBox="0 0 24 24"><g class="ar"><path d="M12 4V15.5M7 10.5L12 15.5L17 10.5" ${STROKE}/></g><path d="M5 20H19" ${STROKE}/></svg>`;
+          const SAVED = `<svg viewBox="0 0 24 24"><path d="M5 12.5L9.5 17L19 7.5" ${STROKE} stroke-width="2.2"/></svg>`;
           const LABEL = { none: 'この動画を保存', queued: '保存待ち…', busy: '保存中', saved: '保存済み', failed: '失敗（もう一度保存）' };
           let btn;
           function mount() {
@@ -374,17 +375,17 @@ public sealed class UrlPage : UserControl
             const root = host.attachShadow({ mode: 'closed' });
             root.innerHTML = `<style>
               button { display: inline-flex; align-items: center; gap: 7px; height: 40px; padding: 0 16px 0 12px; border-radius: 999px;
-                border: 1px solid #C8442F; background: rgba(31,27,22,.92); color: #F7F2E9; cursor: pointer;
-                font: 600 14px/1 "Segoe UI", "Yu Gothic UI", sans-serif; box-shadow: 0 4px 16px rgba(0,0,0,.45);
-                transition: background-color .15s, transform .1s; }
-              button:hover { background: #C8442F; }
+                border: 1px solid rgba(255,255,255,.22); background: rgba(28,28,30,.9); color: #FFFFFF; cursor: pointer;
+                font: 700 14px/1 "Yu Gothic UI", "Segoe UI", sans-serif; box-shadow: 0 4px 16px rgba(0,0,0,.45);
+                transition: background-color .15s, border-color .15s, color .15s, transform .1s; }
+              button:hover { background: #0A84FF; border-color: #0A84FF; }
               button:active { transform: scale(.97); }
-              button.saved { background: #F7F2E9; color: #1F1B16; border-color: #F7F2E9; }
-              button.busy, button.queued { background: rgba(143,92,18,.95); }
-              button.failed { background: rgba(220,38,38,.92); border-color: #f87171; }
+              button.saved { background: rgba(28,28,30,.9); color: #30D158; border-color: #30D158; }
+              button.busy, button.queued { background: rgba(10,132,255,.94); border-color: #0A84FF; }
+              button.failed { background: rgba(255,69,58,.94); border-color: #FF453A; }
               svg { width: 18px; height: 18px; }
-              .g { transform-box: fill-box; transform-origin: center; transition: transform .15s ease-out; }
-              button:hover .g { transform: translateY(-2px); }
+              .ar { transition: transform .15s ease-out; }
+              button:hover .ar { transform: translateY(2px); }
             </style><button title="MediaShelf で保存">${ICON}<span>${LABEL.none}</span></button>`;
             btn = root.querySelector('button');
             for (const t of ['pointerdown', 'mousedown', 'mouseup']) btn.addEventListener(t, (e) => e.stopPropagation(), true);
@@ -399,6 +400,7 @@ public sealed class UrlPage : UserControl
             mount();
             if (!btn) return;
             btn.className = s;
+            btn.querySelector('svg').outerHTML = s === 'saved' ? SAVED : ICON;
             btn.querySelector('span').textContent = s === 'busy' && p != null ? `保存中 ${p}%` : (LABEL[s] || LABEL.none);
           }
           try { window.chrome.webview.addEventListener('message', (e) => { const m = e.data; if (m && m.type === 'state') setState(m.state, m.p); }); } catch { }

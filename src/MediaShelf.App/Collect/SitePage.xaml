@@ -55,7 +55,7 @@
                     <ToggleButton x:Name="DimToggle" Style="{StaticResource Chip}" Content="確認済みを薄く" Margin="0,0,8,0" Click="OnBarDim"
                                   ToolTip="確認済み・保存済みの作品を薄く表示する"/>
                     <ui:Button x:Name="ClearButton" Content="選択解除" Appearance="Secondary" Icon="{ui:SymbolIcon Dismiss24}" Padding="10,5" Margin="0,0,8,0" Click="OnBarClear"/>
-                    <ui:Button x:Name="ConfirmButton" Appearance="Primary" Icon="{ui:SymbolIcon CheckmarkCircle24}" Padding="12,5" Click="OnBarConfirm"
+                    <ui:Button x:Name="ConfirmButton" Appearance="Primary" Icon="{ui:SymbolIcon Checkmark24}" Padding="12,5" Click="OnBarConfirm"
                                ToolTip="選んだ作品を保存し、いま表示している作品をすべて確認済みにする"/>
                 </StackPanel>
                 <WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">

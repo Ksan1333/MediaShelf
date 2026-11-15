@@ -37,7 +37,7 @@
         </Border>
 
         <DockPanel DockPanel.Dock="Bottom" LastChildFill="False" Margin="0,8,0,0">
-            <ui:Button x:Name="ConfirmButton" DockPanel.Dock="Right" Appearance="Primary" Icon="{ui:SymbolIcon CheckmarkCircle24}"
+            <ui:Button x:Name="ConfirmButton" DockPanel.Dock="Right" Appearance="Primary" Icon="{ui:SymbolIcon Checkmark24}"
                        Padding="16,8" Click="OnConfirm"/>
             <StackPanel x:Name="ManualActions" DockPanel.Dock="Right" Orientation="Horizontal">
                 <ui:Button Content="選択を保存済みにする" Appearance="Primary" Icon="{ui:SymbolIcon Checkmark24}" Click="OnMarkSaved" Margin="0,0,6,0"/>

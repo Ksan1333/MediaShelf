@@ -88,27 +88,25 @@
   .btn:hover { background: #0A84FF; border-color: #0A84FF; transform: translateY(-1px); }
   .btn:active { transform: scale(.94); }
   .btn svg { width: 15px; height: 15px; flex: none; overflow: visible; }
-  /* 粒（穂の一粒）：保存は「箕へ拾う」、選択は「朱の判子」 */
-  .g { transform-box: fill-box; transform-origin: center; transition: transform .15s ease-out; }
-  .dl:hover .g { transform: translateY(-3px) rotate(-10deg); }
+  /* アイコンはアプリの画面とそろえる（2026-11-15 ユーザー希望「全ての画面でボタンのUIを統一」）：保存＝↓、保存済み・確認＝✓、選択＝○に✓ */
+  .ar { transition: transform .15s ease-out; }
+  .dl:hover .ar { transform: translateY(2px); }
   .dl { right: 6px; }
   .dl.saved { background: rgba(28,28,30,.9); border-color: #30D158; color: #30D158; }
   .dl.busy { background: rgba(10,132,255,.94); border-color: #0A84FF; }
   .dl.fail { background: rgba(255,69,58,.94); border-color: #FF453A; }
   .dl.just { animation: md-bump .45s cubic-bezier(.3,1.6,.5,1); }
-  .dl.just .g { animation: md-hop .35s cubic-bezier(.3,.7,.4,1) forwards; }
-  .dl.just .ck { stroke-dasharray: 12; stroke-dashoffset: 12; animation: md-draw .22s ease-out .25s forwards; }
-  @keyframes md-hop { 35% { transform: translateY(-6px) rotate(-14deg); } 100% { transform: translateY(8px) scale(.5); opacity: 0; } }
+  .dl.just .ck { stroke-dasharray: 20; stroke-dashoffset: 20; animation: md-draw .3s ease-out .05s forwards; }
   @keyframes md-draw { to { stroke-dashoffset: 0; } }
   @keyframes md-bump { 40% { transform: scale(1.12); } }
   .sel { left: 6px; width: 30px; padding: 0; justify-content: center; opacity: 0; }
   .ov.hover .sel, .ov:hover .sel, .sel.on { opacity: 1; }
-  .sel .g { fill: transparent; stroke: #FFFFFF; stroke-width: 1.5px; transition: fill .18s ease-out, stroke .18s ease-out; }
+  .sel .sk { opacity: 0; transition: opacity .15s ease-out; }
   .sel.on { background: #0A84FF; border-color: #0A84FF; }
-  .sel.on .g { fill: #FFFFFF; stroke: #FFFFFF; }
-  .sel.pop .g { animation: md-pop .3s cubic-bezier(.3,1.6,.5,1); }
-  @keyframes md-pop { 45% { transform: scale(1.4) rotate(-12deg); } }
-  /* 選んだ作品に押す朱の判子「拾」 */
+  .sel.on .sk { opacity: 1; }
+  .sel.pop svg { animation: md-pop .3s cubic-bezier(.3,1.6,.5,1); }
+  @keyframes md-pop { 45% { transform: scale(1.3); } }
+  /* 選んだ作品の右下に出す ✓ */
   .stamp { position: absolute; right: 10px; bottom: 12px; width: 40px; height: 40px; border-radius: 50%; border: 0;
     background: #0A84FF; color: #FFFFFF; display: none; align-items: center; justify-content: center;
     font: 700 22px/1 "Segoe UI Symbol", "Segoe UI", sans-serif; transform: none; box-shadow: 0 4px 12px rgba(0,0,0,.25); }
@@ -135,17 +133,18 @@
     background: linear-gradient(90deg, transparent, rgba(10,132,255,.42) 40%, rgba(100,210,255,.36) 60%, transparent);
     animation: md-sweep .9s ease-out both; }
   @keyframes md-sweep { 0% { transform: translateX(-110%) skewX(-18deg); opacity: 0; } 20% { opacity: 1; } 100% { transform: translateX(130%) skewX(-18deg); opacity: 0; } }
-  @media (prefers-reduced-motion: reduce) { *, *::after { animation: none !important; transition: none !important; } .dl.just .g { opacity: 0; } .dl.just .ck { stroke-dashoffset: 0; } .sweep { display: none; } }`;
+  @media (prefers-reduced-motion: reduce) { *, *::after { animation: none !important; transition: none !important; } .dl.just .ck { stroke-dashoffset: 0; } .sweep { display: none; } }`;
 
-  // 粒の形は共通（細長い楕円）。保存＝粒と籠、保存済み＝籠とチェック、選択＝粒
-  const GRAIN = 'M11 2.5C14.6 5.5 14.6 10.5 11 13.5C7.4 10.5 7.4 5.5 11 2.5Z';
-  const BASKET = '<path d="M4 15H20L18 21H6Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>';
+  // アプリの画面のアイコン（Segoe Fluent Icons の ↓ と ✓）に合わせた形
+  const STROKE = 'fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"';
+  const ARROW = `<g class="ar"><path d="M12 4V15.5M7 10.5L12 15.5L17 10.5" ${STROKE}/></g><path d="M5 20H19" ${STROKE}/>`;
+  const CHECK = `<path class="ck" d="M5 12.5L9.5 17L19 7.5" ${STROKE} stroke-width="2.2"/>`;
   const ICON = {
-    dl: `<svg viewBox="0 0 24 24"><path class="g" d="${GRAIN}" fill="currentColor" transform="rotate(25 11 8)"/>${BASKET}</svg>`,
-    busy: `<svg viewBox="0 0 24 24"><path class="g" d="${GRAIN}" fill="#64D2FF" transform="rotate(25 11 8)"/>${BASKET}</svg>`,
-    saved: `<svg viewBox="0 0 24 24"><path class="g" d="${GRAIN}" fill="currentColor" opacity="0" transform="rotate(25 11 8)"/>${BASKET}<path class="ck" d="M8 10.5L10.5 13L15.5 8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
-    savedJust: `<svg viewBox="0 0 24 24"><path class="g" d="${GRAIN}" fill="currentColor" transform="rotate(25 11 8)"/>${BASKET}<path class="ck" d="M8 10.5L10.5 13L15.5 8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
-    sel: '<svg viewBox="0 0 14 18" style="width:14px;height:18px"><path class="g" d="M7 1C11.4 5 11.4 13 7 17C2.6 13 2.6 5 7 1Z"/></svg>',
+    dl: `<svg viewBox="0 0 24 24">${ARROW}</svg>`,
+    busy: `<svg viewBox="0 0 24 24">${ARROW}</svg>`,
+    saved: `<svg viewBox="0 0 24 24">${CHECK}</svg>`,
+    savedJust: `<svg viewBox="0 0 24 24">${CHECK}</svg>`,
+    sel: `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" ${STROKE} stroke-width="1.8"/><path class="sk" d="M8 12.3L10.8 15L16 9.6" ${STROKE}/></svg>`,
   };
   const DL_LABEL = cfg.dlLabel || '保存';
 
@@ -191,7 +190,7 @@
     stamp.addEventListener('animationend', () => stamp.classList.remove('press'));
     swallow(sel, () => {
       if (selected.has(id)) selected.delete(id);
-      // 選んだときだけ粒が一瞬ふくらみ、朱の判子が押される
+      // 選んだときだけ印が一瞬ふくらみ、右下に ✓ が押される
       else { selected.add(id); sel.classList.add('pop'); stamp.classList.add('press'); }
       render(id); updateBar();
     });
@@ -275,7 +274,7 @@
       const [text, cls] = st.s ? ['保存済み', 'saved'] : st.f ? ['失敗・再試行', 'fail']
         : st.p != null ? [st.p >= 0 ? `${st.p}%` : '保存中', 'busy'] : st.q ? ['待機中', 'busy'] : [DL_LABEL, ''];
       const dl = ov.querySelector('.dl');
-      // この画面で保存中→保存済みに変わった瞬間だけ「粒が籠に入る」動きを付ける
+      // この画面で保存中→保存済みに変わった瞬間だけ ✓ を描く動きを付ける
       // （ページを開いた時点で保存済みのものは、まとめて動くとうるさいので動かさない）
       const just = !!st.s && ov.dataset.wasBusy === '1';
       ov.dataset.wasBusy = busy ? '1' : st.s ? '0' : (ov.dataset.wasBusy || '0');

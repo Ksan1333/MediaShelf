@@ -308,7 +308,7 @@ public partial class ArtistsPage : UserControl
         if (c is not null)
         {
             CheckButton.Content = c.Checked ? "確認済み" : "確認済みにする";
-            CheckButton.Icon = new SymbolIcon(SymbolRegular.CheckmarkCircle24);
+            CheckButton.Icon = new SymbolIcon(SymbolRegular.Checkmark24);
             CheckButton.Appearance = c.Checked ? ControlAppearance.Secondary : ControlAppearance.Primary;
             CheckButton.ToolTip = c.Checked ? "確認済みを外す" : "登録内容を確かめたら押す（「未確認だけ」の一覧から外れる）";
         }
@@ -470,7 +470,7 @@ public partial class ArtistsPage : UserControl
         if (row.Data is { } c)
         {
             menu.Items.Add(Item("作者の登録を編集", SymbolRegular.Edit24, EditSelected));
-            menu.Items.Add(Item(c.Checked ? "確認済みを外す" : "確認済みにする", SymbolRegular.CheckmarkCircle24, () => ToggleChecked(row)));
+            menu.Items.Add(Item(c.Checked ? "確認済みを外す" : "確認済みにする", SymbolRegular.Checkmark24, () => ToggleChecked(row)));
             menu.Items.Add(Item(c.Favorite ? "作者をお気に入りから外す" : "作者をお気に入りにする", SymbolRegular.Star24, () => ToggleFavorite(row)));
             menu.Items.Add(SearchMenu(row));
             menu.Items.Add(Item("アイコンを取り直す", SymbolRegular.PersonSync24, () => RefetchAvatar(row)));
