@@ -107,8 +107,11 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
     /// <param name="folder">保存先のサブフォルダ（YouTube の再生リスト名）。</param>
     /// <param name="force">保存済み・取得できないと分かった作品も並べる。保存済みの YouTube の動画なら再ダウンロードになる。</param>
     /// <param name="audioOnly">YouTube の音声だけを保存する。</param>
+    /// <param name="redownload">
+    /// YouTube の再ダウンロードにする（保存の記録がなく archive.txt にだけある動画も、履歴で飛ばさずに取り直す）。force と一緒に使う。
+    /// </param>
     public EnqueueResult Enqueue(string source, string id, string url, string? title, bool force = false, string? thumbnailUrl = null, string? folder = null,
-        bool audioOnly = false)
+        bool audioOnly = false, bool redownload = false)
     {
         var existing = Find(source, id);
         if (existing is { IsActive: true }) return EnqueueResult.AlreadyQueued;
@@ -117,7 +120,7 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
         if (!force && existing is { State: DownloadState.Unavailable }) return EnqueueResult.Unavailable;
         if (existing is { State: not DownloadState.Completed }) Jobs.Remove(existing);
         var options = (source == Sources.YouTube && audioOnly ? DownloadOptions.AudioOnly : DownloadOptions.None)
-            | (source == Sources.YouTube && force && saved ? DownloadOptions.Redownload : DownloadOptions.None);
+            | (source == Sources.YouTube && force && (saved || redownload) ? DownloadOptions.Redownload : DownloadOptions.None);
         var job = new DownloadJob(source, id, url, string.IsNullOrWhiteSpace(title) ? null : title)
             { Folder = folder, Options = options, SitePaused = paused.Contains(source) };
         Jobs.Insert(0, job);

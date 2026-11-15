@@ -133,6 +133,16 @@ public class YouTubeSkipTests
         Assert.Equal([213, 45], db.Store.GetPlaylistVideos("PL1").Select(c => c.DurationSec));
     }
 
+    /// <summary>2026-11-15: 再ダウンロードは、前に保存したフォルダに保存する（同じ名前なら置き換える）。</summary>
+    [Fact]
+    public void 保存したファイルのパスを引ける()
+    {
+        using var db = new TestDb();
+        Assert.Null(db.Store.GetSavedPath(Sources.YouTube, "aaaaaaaaaaa"));
+        db.Store.RecordSaved(Sources.YouTube, "aaaaaaaaaaa", null, "A", @"D:\yt\リスト\A [aaaaaaaaaaa].mp4");
+        Assert.Equal(@"D:\yt\リスト\A [aaaaaaaaaaa].mp4", db.Store.GetSavedPath(Sources.YouTube, "aaaaaaaaaaa"));
+    }
+
     [Theory]
     [InlineData(null, "")]
     [InlineData(0, "")]

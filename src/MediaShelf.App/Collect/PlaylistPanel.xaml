@@ -231,6 +231,21 @@
                                                             </ControlTemplate>
                                                         </Button.Template>
                                                     </Button>
+                                                    <Button Width="32" Height="32" Cursor="Hand" ToolTip="再ダウンロード（同じ名前の前のファイルはごみ箱へ移して置き換えます）"
+                                                            Click="OnRedownloadVideo" Visibility="{Binding CanRedownload, Converter={StaticResource Bool}}">
+                                                        <Button.Template>
+                                                            <ControlTemplate TargetType="Button">
+                                                                <Border x:Name="B" CornerRadius="16" Background="#D11C1C1E" BorderBrush="#38FFFFFF" BorderThickness="1">
+                                                                    <ui:SymbolIcon Symbol="ArrowClockwise24" FontSize="15" Foreground="White"/>
+                                                                </Border>
+                                                                <ControlTemplate.Triggers>
+                                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                                        <Setter TargetName="B" Property="Background" Value="#FF0A84FF"/>
+                                                                    </Trigger>
+                                                                </ControlTemplate.Triggers>
+                                                            </ControlTemplate>
+                                                        </Button.Template>
+                                                    </Button>
                                                     <Button Width="32" Height="32"
                                                             Cursor="Hand" ToolTip="この動画を保存" Click="OnSaveVideo"
                                                             Visibility="{Binding CanSave, Converter={StaticResource Bool}}">
@@ -292,6 +307,8 @@
                                                    Click="OnSaveVideo" Visibility="{Binding CanSave, Converter={StaticResource Bool}}"/>
                                         <ui:Button Appearance="Transparent" Icon="{ui:SymbolIcon Checkmark24}" ToolTip="確認済みにする（保存しない。一覧から外します。あとで戻せます）" Padding="6,2"
                                                    Click="OnSkipVideo" Visibility="{Binding CanSave, Converter={StaticResource Bool}}"/>
+                                        <ui:Button Appearance="Transparent" Icon="{ui:SymbolIcon ArrowClockwise24}" ToolTip="再ダウンロード（同じ名前の前のファイルはごみ箱へ移して置き換えます）" Padding="6,2"
+                                                   Click="OnRedownloadVideo" Visibility="{Binding CanRedownload, Converter={StaticResource Bool}}"/>
                                         <ui:Button Appearance="Transparent" Icon="{ui:SymbolIcon ArrowUndo16}" ToolTip="戻す（また保存の対象にする）" Padding="6,2"
                                                    Click="OnUnskipVideo" Visibility="{Binding IsSkipped, Converter={StaticResource Bool}}"/>
                                         <ui:Button Appearance="Transparent" Icon="{ui:SymbolIcon Open16}" ToolTip="YouTubeで開く" Padding="6,2" Click="OnOpenVideo"/>

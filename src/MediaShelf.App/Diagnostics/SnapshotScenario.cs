@@ -243,6 +243,8 @@ public static class SnapshotScenario
                     ], new HashSet<string>());
                     collectStore.SavePlaylistMeta([new(list, "架空の再生リスト", "架空のチャンネル", null, 4)]);
                     collectStore.SetYouTubeSkipped(["demoVideo04"], true);
+                    // 保存済み（再ダウンロードのボタンが出る）
+                    collectStore.AddDownloadLog("youtube", "demoVideo02", "架空の動画 山の朝", "https://example.invalid/demoVideo02", Path.Combine(data, "架空の動画 山の朝.mp4"));
                 }
                 if (options.Page == "ダウンロード")
                 {

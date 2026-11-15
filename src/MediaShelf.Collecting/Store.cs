@@ -214,6 +214,13 @@ public sealed partial class Store
     }
 
     /// <summary>ダウンロードが完了した作品を記録する。確認済みにし、保存ジョブを消し、保存先を残す。</summary>
+    /// <summary>保存したファイルのパス（記録がなければ null）。</summary>
+    public string? GetSavedPath(string source, string id)
+    {
+        using var c = Open();
+        return Scalar(c, "SELECT path FROM asset WHERE source=$s AND external_id=$id", ("$s", source), ("$id", id)) as string;
+    }
+
     public void RecordSaved(string source, string id, string? url, string? title, string? path)
     {
         using var c = Open();

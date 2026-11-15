@@ -74,7 +74,7 @@ public partial class PlaylistPanel : UserControl
 
     /// <summary>archive.txt にない動画1本。</summary>
     public sealed record VideoRow(string VideoId, string Title, string BadgeText, string BadgeColor, string ListsText,
-        IReadOnlyList<string> Lists, bool CanSave, bool IsSkipped = false, string DurationText = "")
+        IReadOnlyList<string> Lists, bool CanSave, bool IsSkipped = false, string DurationText = "", bool CanRedownload = false)
     {
         public bool HasDuration => DurationText.Length > 0;
         /// <summary>YouTube が公開しているサムネイル（320×180）。</summary>
@@ -523,10 +523,13 @@ public partial class PlaylistPanel : UserControl
             _ => (c.Status switch { "unlisted" => "限定公開", "public" => "", _ => "状態不明" }, StateColors.Neutral),
         };
         var skipped = skipIds.Contains(c.VideoId) && job is not { IsActive: true } && !saved && !archiveIds.Contains(c.VideoId);
+        // 保存済みの動画には再ダウンロード（2026-11-15 ユーザー希望「保存済みでも再ダウンロードボタンを出してほしい」）
+        var redownload = c.IsAvailable && job is not { IsActive: true }
+            && (job?.State == DownloadState.Completed || job is not { State: DownloadState.Unavailable } && archiveIds.Contains(c.VideoId));
         return new VideoRow(c.VideoId, c.Title ?? "（タイトル不明）", badge, color,
             string.Join(", ", c.Playlists.Select(ListTitle)), c.Playlists,
             c.IsAvailable && job is not { IsActive: true } && !saved && !archiveIds.Contains(c.VideoId) && !skipped, skipped,
-            YouTubeCandidate.FormatDuration(c.DurationSec));
+            YouTubeCandidate.FormatDuration(c.DurationSec), redownload);
     }
 
     void RefreshVideos()
@@ -812,6 +815,36 @@ public partial class PlaylistPanel : UserControl
         store.SetYouTubeSkipped([row.VideoId], skipped);
         if (skipped) skipIds.Add(row.VideoId); else skipIds.Remove(row.VideoId);
         RefreshVideos();
+    }
+
+    /// <summary>保存済みの動画をもう一度ダウンロードする（前に保存したフォルダに、同じ名前なら置き換えて保存する）。</summary>
+    void OnRedownloadVideo(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true; // サムネイル全体の「YouTubeで開く」を動かさない
+        if ((sender as FrameworkElement)?.DataContext is not VideoRow row || !ReadyToSave()) return;
+        var audio = AudioOnly;
+        if (!ConfirmRedownload(1, audio)) return;
+        var folder = SavedFolder(row.VideoId, out var known);
+        var r = downloads.Enqueue(Sources.YouTube, row.VideoId, Sources.CanonicalUrl(Sources.YouTube, row.VideoId), row.Title,
+            force: true, thumbnailUrl: row.ThumbUrl, folder: known ? folder : ListTitle(row.Lists[0]), audioOnly: audio, redownload: true);
+        RefreshVideos();
+        status(r == EnqueueResult.Added ? $"再ダウンロード{(audio ? "（音声だけ）" : "")}を予約しました：{row.Title}" : "すでに保存待ちに入っています。");
+    }
+
+    /// <summary>
+    /// 前に保存したファイルのある、YouTube の保存先の中のサブフォルダ（保存先の直下なら null）。
+    /// 記録がない・保存先の外なら known は false（そのときは再生リスト名のフォルダに保存する）。
+    /// </summary>
+    string? SavedFolder(string videoId, out bool known)
+    {
+        known = false;
+        if (store.GetSavedPath(Sources.YouTube, videoId) is not { } path || FileNames.ResolveFolder(store, Sources.YouTube) is not { } baseFolder)
+            return null;
+        var dir = Path.GetDirectoryName(Path.GetFullPath(path));
+        var root = Path.GetFullPath(baseFolder).TrimEnd('\\');
+        if (string.Equals(dir, root, StringComparison.OrdinalIgnoreCase)) { known = true; return null; }
+        if (string.Equals(Path.GetDirectoryName(dir), root, StringComparison.OrdinalIgnoreCase)) { known = true; return Path.GetFileName(dir); }
+        return null;
     }
 
     void OnOpenVideo(object sender, RoutedEventArgs e)
