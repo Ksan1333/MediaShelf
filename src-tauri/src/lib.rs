@@ -2,6 +2,7 @@
 //! 処理の中身は `kiln-core` にあり、ここでは受け渡しと実行の管理だけを行う。
 
 mod webview_data;
+mod comfy_setup;
 mod comfyproc;
 mod disk;
 mod doctor;
@@ -10,6 +11,7 @@ mod materials;
 mod postproc;
 mod queue;
 mod runner;
+mod tool_install;
 mod workdir;
 mod xyrun;
 
@@ -1312,6 +1314,14 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            tool_install::ollama_setup_status,
+            tool_install::ollama_setup_latest,
+            tool_install::ollama_setup_install,
+            tool_install::ollama_setup_cancel,
+            comfy_setup::comfy_setup_status,
+            comfy_setup::comfy_setup_latest,
+            comfy_setup::comfy_setup_install,
+            comfy_setup::comfy_setup_cancel,
             comfy_status,
             list_checkpoints,
             compose_prompt,

@@ -2244,3 +2244,8 @@ textarea {
   color: var(--sub);
   font-size: 14px;
 }
+
+/* Ollama を入れる部品（OllamaSetup.tsx）のエラーの色 */
+.ollama-setup {
+  --ollama-setup-error: var(--bad);
+}

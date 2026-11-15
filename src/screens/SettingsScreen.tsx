@@ -7,6 +7,8 @@ import { PathField } from "../components/PathField";
 import { WorkDirPanel } from "../components/WorkDirPanel";
 import { DiskPanel } from "../components/DiskPanel";
 import { ComfyProcessPanel } from "../components/ComfyProcessPanel";
+import { ComfySetup, type ComfyInstalled } from "../components/ComfySetup";
+import { OllamaSetup, ollamaInstalled } from "../components/OllamaSetup";
 import { api, applyTheme, thermalDefaults, type CrackStatus, type WorkflowInfo, type LlmProvider, type Settings, type Theme, type ThermalConfig } from "../lib/api";
 
 /** 設定の分類。上のタブで切り替え、中身は1列に並べる */
@@ -185,6 +187,20 @@ export function SettingsScreen({ settings, onSaved, tab, onTab }: Props) {
     }
   }
   const [modelError, setModelError] = useState<string | null>(null);
+  // Ollama が入っていなければ、入れるボタンを出す
+  const [hasOllama, setHasOllama] = useState(true);
+  useEffect(() => {
+    void ollamaInstalled().then(setHasOllama);
+  }, []);
+  // 入れた ComfyUI を設定に入れる（GPU がなければ CPU で動かす引数を足す）
+  function applyComfy(r: ComfyInstalled) {
+    setDraft((d) => {
+      const args = d.launch.args.split(/\s+/).includes("--cpu") || !r.cpu ? d.launch.args : `${d.launch.args} --cpu`.trim();
+      return { ...d, comfy_dir: r.dir, launch: { ...d.launch, args } };
+    });
+    setDirty(true);
+    setMessage({ ok: true, text: r.version ? `ComfyUI ${r.version} を入れました。「ComfyUI を起動する」で起動できます` : "Kiln が入れた ComfyUI を使います" });
+  }
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
   const set = <K extends keyof Settings>(key: K, value: Settings[K]) => {
@@ -321,6 +337,7 @@ export function SettingsScreen({ settings, onSaved, tab, onTab }: Props) {
                 value={draft.comfy_dir}
                 onChange={(v) => set("comfy_dir", v)}
               />
+              {!draft.comfy_dir.trim() && <ComfySetup onDone={applyComfy} />}
               <label style={{ display: "flex", gap: 10, alignItems: "center", fontSize: 14 }}>
                 <input type="checkbox" checked={draft.models_by_base} onChange={(e) => set("models_by_base", e.target.checked)} style={{ width: 20, height: 20 }} />
                 ダウンロードした素材をベースモデル別のフォルダに分ける（例: loras/Illustrious）
@@ -466,6 +483,17 @@ export function SettingsScreen({ settings, onSaved, tab, onTab }: Props) {
                 </div>
                 {modelError && <span style={{ color: "var(--bad)", fontSize: 13 }}>{modelError}</span>}
               </div>
+              {draft.llm.provider === "ollama" && !hasOllama && (
+                <OllamaSetup
+                  buttonClass="btn"
+                  hintClass="muted"
+                  note="この PC に Ollama が入っていません。公式の配布元からインストーラーを取って、画面なしで入れます。入れ終わると Ollama が起動するので、モデルを入れてから「一覧を取得」を押してください。"
+                  onDone={() => {
+                    setHasOllama(true);
+                    void loadModels();
+                  }}
+                />
+              )}
               <label style={{ display: "flex", gap: 10, alignItems: "flex-start", fontSize: 14 }}>
                 <input type="checkbox" checked={draft.llm.unload_after} onChange={(e) => setLlm({ unload_after: e.target.checked })} style={{ width: 20, height: 20 }} />
                 応答後すぐにモデルを VRAM から降ろす（画像生成に VRAM を譲る。Ollama のみ）

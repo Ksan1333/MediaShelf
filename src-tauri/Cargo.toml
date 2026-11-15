@@ -30,5 +30,12 @@ nvml-wrapper = "0.13.0"
 keyring = { version = "3", features = ["windows-native", "apple-native", "linux-native"] }
 trash = "5"
 tauri-plugin-dialog = "2"
+# Ollama・ComfyUI を公式の配布元から取って入れる（tool_install.rs・comfy_setup.rs）
+ureq = { version = "2.12", default-features = false, features = ["json", "tls"] }
+sha2 = "0.10"
+zip = { version = "9.5.0", default-features = false, features = ["deflate"] }
 
 
+
+[dev-dependencies]
+tempfile = "3"
