@@ -95,7 +95,7 @@ exe は1ファイルで動く（画面も中に入っている）。設定と記
 
 ## 動かし方（Windows）
 
-前提: Node.js 22 以上、Rust（stable）、[Tauri の前提ソフト](https://v2.tauri.app/start/prerequisites/)、起動済みの ComfyUI（`127.0.0.1:8188`。入っていなければ、設定の「接続」の「ComfyUI を入れる」で公式のポータブル版を `.ksanhubKilnComfyUI` に入れられる）。Ollama も、設定の「ローカル LLM」の「Ollama を入れる」で入れられる。本文づくりを使う場合は Ollama か LM Studio。タグ判定を使う場合は ComfyUI に [ComfyUI-WD14-Tagger](https://github.com/pythongosssss/ComfyUI-WD14-Tagger) を入れておく。
+前提: Node.js 22 以上、Rust（stable）、[Tauri の前提ソフト](https://v2.tauri.app/start/prerequisites/)、起動済みの ComfyUI（`127.0.0.1:8188`。入っていなければ、設定の「接続」の「ComfyUI を入れる」で公式のポータブル版を `.ksanhub\Kiln\ComfyUI` に入れられる）。Ollama も、設定の「ローカル LLM」の「Ollama を入れる」で入れられる。本文づくりを使う場合は Ollama か LM Studio。タグ判定を使う場合は ComfyUI に [ComfyUI-WD14-Tagger](https://github.com/pythongosssss/ComfyUI-WD14-Tagger) を入れておく。
 
 ```powershell
 npm install
