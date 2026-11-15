@@ -3,7 +3,7 @@
 # 前提:
 #   - Directory.Build.props の <Version> が -Version と一致している
 #   - CHANGELOG.md に "## [版] - 日付" の節がある
-#   - docs/APP_SPECIFICATION_v版.md がある
+#   - docs/APP_SPECIFICATION.md の見出しが v版 になっている（仕様書は1つだけ）
 #   - 作業ツリーがきれい（コミット済み）で、main ブランチにいる
 # どこかで失敗したら、そこで止まる（テストが失敗したら公開しない）。
 # 注意: Windows PowerShell 5.1 で日本語を正しく読むため、このファイルは UTF-8（BOM 付き）で保存する。
@@ -33,7 +33,10 @@ Check ($props.Project.PropertyGroup.Version -eq $Version) "Directory.Build.props
 $changelog = Get-Content (Join-Path $root 'CHANGELOG.md') -Raw -Encoding UTF8
 $section = [regex]::Match($changelog, "(?ms)^## \[$([regex]::Escape($Version))\][^\n]*\n(.*?)(?=^## \[|\z)")
 Check $section.Success "CHANGELOG.md に [$Version] の節がありません"
-Check (Test-Path (Join-Path $root "docs\APP_SPECIFICATION_v$Version.md")) "docs\APP_SPECIFICATION_v$Version.md がありません"
+$specPath = Join-Path $root 'docs\APP_SPECIFICATION.md'
+Check (Test-Path $specPath) 'docs\APP_SPECIFICATION.md がありません'
+$specTitle = Get-Content $specPath -TotalCount 1 -Encoding UTF8
+Check ($specTitle -match "v$([regex]::Escape($Version))(?!\d)") "docs\APP_SPECIFICATION.md の見出しが v$Version になっていません（$specTitle）"
 Check (-not (git ls-remote --tags origin "refs/tags/$tag")) "タグ $tag は GitHub に既にあります（過去の版は消さない）"
 # 途中で止まった回の、まだ push していないタグは HEAD を指していれば使い直す
 $localTag = git tag --list $tag

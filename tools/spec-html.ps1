@@ -1,7 +1,7 @@
-﻿# 仕様書（docs/APP_SPECIFICATION_v*.md）をブラウザで読める HTML にする。正は .md のまま（上書きしない）。
-# 出力: docs/spec/APP_SPECIFICATION_vX.Y.Z.html と docs/spec/index.html（新しい版が上）。スタイルは開発ログと同じ devlog.css。
+﻿# 仕様書（docs/APP_SPECIFICATION.md）をブラウザで読める HTML にする。正は .md のまま（上書きしない）。
+# 出力: docs/spec/index.html（仕様書は1つだけ。2026-11-16 までは版ごとの HTML と一覧を作っていた）。スタイルは開発ログと同じ devlog.css。
 # 使う Markdown: 見出し（# ## ###）、箇条書き（- と 1.、字下げで入れ子）、表、`コード`、**太字**、[リンク](URL)。
-# 使い方: tools/spec-html.ps1   （リリースのたびに実行する。既存の HTML は .md から作り直す）
+# 使い方: tools/spec-html.ps1   （リリースのたびに実行する。HTML は .md から作り直す）
 param(
     [string] $DocsDir = (Join-Path $PSScriptRoot '..\docs')
 )
@@ -113,15 +113,9 @@ function Convert-Markdown([string[]] $lines) {
     return @{ Title = $title; Body = $html.ToString(); Toc = ($toc -join "`n") }
 }
 
-$specs = Get-ChildItem $docs -Filter 'APP_SPECIFICATION_v*.md' |
-    ForEach-Object { [pscustomobject]@{ File = $_; Version = [version]($_.BaseName -replace '^APP_SPECIFICATION_v', '') } } |
-    Sort-Object Version -Descending
-$latest = $specs[0].Version
-
-foreach ($spec in $specs) {
-    $doc = Convert-Markdown ([IO.File]::ReadAllLines($spec.File.FullName, $utf8))
-    $note = if ($spec.Version -eq $latest) { '最新の版' } else { "古い版（最新は <a href=""APP_SPECIFICATION_v$latest.html"">v$latest</a>）" }
-    $page = @"
+$specFile = Join-Path $docs 'APP_SPECIFICATION.md'
+$doc = Convert-Markdown ([IO.File]::ReadAllLines($specFile, $utf8))
+$page = @"
 <!doctype html>
 <html lang="ja">
 <head>
@@ -138,9 +132,9 @@ foreach ($spec in $specs) {
 </head>
 <body>
 <main>
-  <nav class="crumbs"><a href="index.html">仕様書の一覧</a> ・ <a href="../devlog/index.html">開発ログ</a></nav>
+  <nav class="crumbs"><a href="../devlog/index.html">開発ログ</a></nav>
   <h1>$(Escape $doc.Title)</h1>
-  <p class="meta">$note。元の文書: <code>docs/$($spec.File.Name)</code>（この HTML は tools/spec-html.ps1 で作ったもの）</p>
+  <p class="meta">元の文書: <code>docs/APP_SPECIFICATION.md</code>（この HTML は tools/spec-html.ps1 で作ったもの）。前の版の仕様書は、各版のタグの <code>docs/APP_SPECIFICATION_v&lt;版&gt;.md</code> にある。</p>
   <section><h2>目次</h2><nav class="toc"><ul>
 $($doc.Toc)
   </ul></nav></section>
@@ -149,36 +143,6 @@ $($doc.Body)
 </body>
 </html>
 "@
-    [IO.File]::WriteAllText((Join-Path $outDir ($spec.File.BaseName + '.html')), $page, $utf8)
-}
-
-$items = ($specs | ForEach-Object {
-    $first = ([IO.File]::ReadAllLines($_.File.FullName, $utf8) | Where-Object { $_ -match '^- 版:' } | Select-Object -First 1) -replace '^- 版:\s*', ''
-    "    <li><a href=""$($_.File.BaseName).html"">v$($_.Version)</a> <span class=""date"">$(Inline $first)</span></li>"
-}) -join "`n"
-$index = @"
-<!doctype html>
-<html lang="ja">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MediaShelf 仕様書</title>
-<link rel="stylesheet" href="../devlog/devlog.css">
-<style> ul.specs li { margin-bottom: 10px; } ul.specs .date { color: var(--muted); font-size: 14px; display: block; } </style>
-</head>
-<body>
-<main>
-  <nav class="crumbs"><a href="../devlog/index.html">開発ログ</a></nav>
-  <h1>MediaShelf 仕様書</h1>
-  <p class="meta">実装に合わせた仕様書（新しい版が上）。正は <code>docs/APP_SPECIFICATION_v*.md</code> で、この HTML はそこから作ったもの。</p>
-  <section>
-  <ul class="specs">
-$items
-  </ul>
-  </section>
-</main>
-</body>
-</html>
-"@
-[IO.File]::WriteAllText((Join-Path $outDir 'index.html'), $index, $utf8)
-Write-Output "$($specs.Count) 版を HTML にしました: $outDir"
+$outFile = Join-Path $outDir 'index.html'
+[IO.File]::WriteAllText($outFile, $page, $utf8)
+Write-Output "仕様書を HTML にしました: $outFile"
