@@ -155,21 +155,7 @@ public partial class ShellView
                 break;
             }
         }
-        return anchor is not null && IsInsideMediaCard(anchor) ? (null, null) : (WorkOf(item), anchor);
-    }
-
-    /// <summary>
-    /// メディアのカード（表紙に作品を並べたもの）の中か。2026-11-15 ユーザー希望「新着の整理のメディアにホバーしたらプレビューする機能消してほしい」:
-    /// 表紙の作品にマウスを乗せても小さいビューアを出さない。
-    /// </summary>
-    private static bool IsInsideMediaCard(DependencyObject from)
-    {
-        for (var at = from; at is not null; at = at is Visual or Visual3D ? VisualTreeHelper.GetParent(at) : LogicalTreeHelper.GetParent(at))
-        {
-            if (at is FrameworkElement { DataContext: GroupCard { MediaId: not null } })
-                return true;
-        }
-        return false;
+        return (WorkOf(item), anchor);
     }
 
     private static bool IsCursorOver(FrameworkElement element)

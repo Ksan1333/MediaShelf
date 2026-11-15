@@ -1055,11 +1055,13 @@ public sealed class PlaybackTests : IDisposable
         await shell.ShowHoverPreviewAsync(manga); // 「すべて」では出さない
         Assert.Null(shell.HoverPreview);
 
-        foreach (var page in new[] { "新着の整理", "要確認" }) // v0.79.0: 整理の画面はなくした
-        {
-            shell.SelectedNav = shell.NavItems.Single(n => n.Label == page);
-            Assert.True(shell.IsHoverPreviewPage, page);
-        }
+        // v0.79.0: 整理の画面はなくした。2026-11-15: 新着の整理でも出さない
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "新着の整理");
+        Assert.False(shell.IsHoverPreviewPage);
+        await shell.ShowHoverPreviewAsync(manga);
+        Assert.Null(shell.HoverPreview);
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "要確認");
+        Assert.True(shell.IsHoverPreviewPage);
         shell.SelectedNav = shell.NavItems.Single(n => n.Label == "要確認");
         await shell.ShowHoverPreviewAsync(manga);
         var preview = Assert.IsType<HoverPreviewViewModel>(shell.HoverPreview);
@@ -1094,7 +1096,7 @@ public sealed class PlaybackTests : IDisposable
         var factory = new CountingFactory(new FakeFactory());
         var (_, shell, _) = DemoShell(factory);
         var video = Row(shell, "架空アニメ - 01").Work;
-        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "新着の整理");
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "要確認");
 
         await shell.ShowHoverPreviewAsync(video);
         var preview = shell.HoverPreview!;
