@@ -35,6 +35,15 @@ public partial class PlaylistPanel : UserControl
     /// <summary>archive にない動画（カードの「未保存 n本」の計算に使う）。</summary>
     List<VideoRow> candidateRows = [];
     HashSet<string> archiveIds = new(StringComparer.Ordinal);
+    /// <summary>
+    /// 確認済み（保存しない）にした動画（2026-11-15 ユーザー希望「保存したくない YouTube 動画はスキップできるようにできませんか」
+    /// 「DLしたくないボタンというか確認済みボタンでもいいかもしれません」）。
+    /// </summary>
+    HashSet<string> skipIds = new(StringComparer.Ordinal);
+    /// <summary>確認済みにした動画（archive にないもの）。</summary>
+    List<VideoRow> skippedRows = [];
+    /// <summary>右側に確認済みにした動画を出している。</summary>
+    bool showSkipped;
     /// <summary>カードで選んだ再生リスト。null なら archive にない動画すべて。</summary>
     string? selectedList;
     int tilesShown = TilePage;
@@ -65,8 +74,9 @@ public partial class PlaylistPanel : UserControl
 
     /// <summary>archive.txt にない動画1本。</summary>
     public sealed record VideoRow(string VideoId, string Title, string BadgeText, string BadgeColor, string ListsText,
-        IReadOnlyList<string> Lists, bool CanSave)
+        IReadOnlyList<string> Lists, bool CanSave, bool IsSkipped = false, string DurationText = "")
     {
+        public bool HasDuration => DurationText.Length > 0;
         /// <summary>YouTube が公開しているサムネイル（320×180）。</summary>
         public string ThumbUrl => $"https://i.ytimg.com/vi/{VideoId}/mqdefault.jpg";
         public bool HasBadge => BadgeText.Length > 0;
@@ -312,6 +322,7 @@ public partial class PlaylistPanel : UserControl
             if (valid.Count == 0) throw new InvalidOperationException(invalid.Count > 0 ? invalid[0] : "再生リストを追加してください。");
             store.SetPlaylists(valid);
             var archive = ReadArchive();
+            archive.UnionWith(store.GetYouTubeSkips()); // 確認済み（保存しない）にした動画は、保存できる本数に数えない
             var targets = onlyId is null ? valid.Select(v => v.Item1).ToList() : [onlyId];
 
             syncTargets = new(targets, StringComparer.Ordinal);
@@ -453,6 +464,7 @@ public partial class PlaylistPanel : UserControl
         try
         {
             archiveIds = ReadArchive();
+            skipIds = store.GetYouTubeSkips();
             candidates = SkipUnreachable(store.GetYouTubeCandidates(archiveIds));
         }
         catch (FileNotFoundException)
@@ -506,12 +518,15 @@ public partial class PlaylistPanel : UserControl
             _ when c.Status == "deleted" => ("削除済み", StateColors.Neutral),
             _ when c.Status == "private" => ("非公開", StateColors.Neutral),
             _ when archiveIds.Contains(c.VideoId) => ("✓ 保存済み", StateColors.Done),
+            _ when skipIds.Contains(c.VideoId) => ("✓ 確認済み", StateColors.Neutral),
             _ when showUnsaved => (c.Status == "unlisted" ? "未保存（限定公開）" : c.IsAvailable ? "未保存" : "未保存（状態不明）", StateColors.Neutral),
             _ => (c.Status switch { "unlisted" => "限定公開", "public" => "", _ => "状態不明" }, StateColors.Neutral),
         };
+        var skipped = skipIds.Contains(c.VideoId) && job is not { IsActive: true } && !saved && !archiveIds.Contains(c.VideoId);
         return new VideoRow(c.VideoId, c.Title ?? "（タイトル不明）", badge, color,
             string.Join(", ", c.Playlists.Select(ListTitle)), c.Playlists,
-            c.IsAvailable && job is not { IsActive: true } && !saved && !archiveIds.Contains(c.VideoId));
+            c.IsAvailable && job is not { IsActive: true } && !saved && !archiveIds.Contains(c.VideoId) && !skipped, skipped,
+            YouTubeCandidate.FormatDuration(c.DurationSec));
     }
 
     void RefreshVideos()
@@ -521,9 +536,18 @@ public partial class PlaylistPanel : UserControl
         var jobs = new Dictionary<string, DownloadJob>(StringComparer.Ordinal);
         foreach (var j in downloads.Jobs) if (j.Source == Sources.YouTube) jobs.TryAdd(j.Id, j);
 
-        candidateRows = candidates.Select(c => MakeRow(c, jobs, showUnsaved: false)).ToList();
+        var all = candidates.Select(c => MakeRow(c, jobs, showUnsaved: false)).ToList();
+        candidateRows = all.Where(v => !v.IsSkipped).ToList();
+        skippedRows = all.Where(v => v.IsSkipped).ToList();
         if (selectedList is { } sel && !ParseInput().Any(p => p.Id == sel)) selectedList = null; // 外したリスト
-        if (selectedList is { } id)
+        if (showSkipped && skippedRows.Count == 0) showSkipped = false;
+        if (showSkipped)
+        {
+            videoRows = skippedRows;
+            VideoHeader.Text = $"確認済みの動画（{videoRows.Count}本）";
+            VideoSummary.Text = "確認済み（保存しない）にした動画です。↶ で戻すと、また保存の対象になります。";
+        }
+        else if (selectedList is { } id)
         {
             videoRows = store.GetPlaylistVideos(id).Select(c => MakeRow(c, jobs, showUnsaved: true)).ToList();
             int done = videoRows.Count(v => v.BadgeColor == StateColors.Done);
@@ -537,10 +561,14 @@ public partial class PlaylistPanel : UserControl
         {
             videoRows = candidateRows;
             VideoHeader.Text = $"archive.txt にない動画（{videoRows.Count}本）";
-            VideoSummary.Text = (hiddenPrivate > 0 ? $"非公開 {hiddenPrivate}本は除外　" : "") + "左の再生リストを押すと、そのリストの動画すべてと保存できたかを表示します。";
+            VideoSummary.Text = (hiddenPrivate > 0 ? $"非公開 {hiddenPrivate}本は除外　" : "")
+                + (skippedRows.Count > 0 ? $"確認済み {skippedRows.Count}本は除外　" : "")
+                + "左の再生リストを押すと、そのリストの動画すべてと保存できたかを表示します。";
             NoVideos.Text = "左で「差分を確認」を押すと、archive.txt にまだない動画がここに並びます。";
         }
-        BackButton.Visibility = selectedList is null ? Visibility.Collapsed : Visibility.Visible;
+        BackButton.Visibility = selectedList is null && !showSkipped ? Visibility.Collapsed : Visibility.Visible;
+        SkippedButton.Visibility = skippedRows.Count > 0 && !showSkipped ? Visibility.Visible : Visibility.Collapsed;
+        SkippedButton.Content = $"確認済み {skippedRows.Count}本";
         VideoGrid.ItemsSource = videoRows;
         tilesShown = Math.Max(TilePage, keep);
         ShowTiles();
@@ -563,6 +591,7 @@ public partial class PlaylistPanel : UserControl
     void SelectList(string? id)
     {
         selectedList = id;
+        showSkipped = false;
         tilesShown = TilePage;
         TilePanel.ScrollToTop();
         RefreshVideos();
@@ -749,6 +778,40 @@ public partial class PlaylistPanel : UserControl
     {
         if ((sender as FrameworkElement)?.DataContext is ListCard { Id: { } id })
             Process.Start(new ProcessStartInfo("https://www.youtube.com/playlist?list=" + Uri.EscapeDataString(id)) { UseShellExecute = true });
+    }
+
+    /// <summary>確認済み（保存しない）にした動画の一覧を出す。</summary>
+    void OnShowSkipped(object sender, RoutedEventArgs e)
+    {
+        selectedList = null;
+        showSkipped = true;
+        tilesShown = TilePage;
+        TilePanel.ScrollToTop();
+        RefreshVideos();
+    }
+
+    /// <summary>動画を確認済み（保存しない）にする：一覧・すべて保存・未保存の本数から外す（保存の記録には入れないので、いつでも戻せる）。</summary>
+    void OnSkipVideo(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true; // サムネイル全体の「YouTubeで開く」を動かさない
+        if ((sender as FrameworkElement)?.DataContext is not VideoRow row) return;
+        SetSkipped(row, true);
+        status($"「{row.Title}」を確認済みにしました（保存しません。「確認済み」の一覧から戻せます）。");
+    }
+
+    void OnUnskipVideo(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if ((sender as FrameworkElement)?.DataContext is not VideoRow row) return;
+        SetSkipped(row, false);
+        status($"「{row.Title}」を保存の対象に戻しました。");
+    }
+
+    void SetSkipped(VideoRow row, bool skipped)
+    {
+        store.SetYouTubeSkipped([row.VideoId], skipped);
+        if (skipped) skipIds.Add(row.VideoId); else skipIds.Remove(row.VideoId);
+        RefreshVideos();
     }
 
     void OnOpenVideo(object sender, RoutedEventArgs e)

@@ -104,6 +104,58 @@ public class DownloadQueueTests
     }
 }
 
+public class YouTubeSkipTests
+{
+    /// <summary>2026-11-15 ユーザー希望「保存したくない YouTube 動画はスキップできるようにできませんか」。</summary>
+    [Fact]
+    public void 保存しないにした動画は記録され_戻せる()
+    {
+        using var db = new TestDb();
+        Assert.Empty(db.Store.GetYouTubeSkips());
+        db.Store.SetYouTubeSkipped(["aaaaaaaaaaa", "bbbbbbbbbbb"], true);
+        db.Store.SetYouTubeSkipped(["aaaaaaaaaaa"], true); // 2 回目も 1 件のまま
+        Assert.Equal(["aaaaaaaaaaa", "bbbbbbbbbbb"], db.Store.GetYouTubeSkips().Order());
+
+        db.Store.SetYouTubeSkipped(["aaaaaaaaaaa"], false);
+        Assert.Equal(["bbbbbbbbbbb"], db.Store.GetYouTubeSkips());
+    }
+
+    /// <summary>2026-11-15 ユーザー希望「動画の時間も保存して各動画のサムネイル右下においてほしい」。</summary>
+    [Fact]
+    public void 動画の長さを保存し_次の確認で長さが取れなくても消さない()
+    {
+        using var db = new TestDb();
+        db.Store.SetPlaylists([("PL1", "PL1")]);
+        db.Store.ApplyPlaylistSnapshot("PL1", [new("aaaaaaaaaaa", "A", 0, "public", 213), new("bbbbbbbbbbb", "B", 1, "public")], new HashSet<string>());
+        Assert.Equal([213, null], db.Store.GetYouTubeCandidates(new HashSet<string>()).Select(c => c.DurationSec));
+
+        db.Store.ApplyPlaylistSnapshot("PL1", [new("aaaaaaaaaaa", "A", 0, "public"), new("bbbbbbbbbbb", "B", 1, "public", 45)], new HashSet<string>());
+        Assert.Equal([213, 45], db.Store.GetPlaylistVideos("PL1").Select(c => c.DurationSec));
+    }
+
+    [Theory]
+    [InlineData(null, "")]
+    [InlineData(0, "")]
+    [InlineData(45, "0:45")]
+    [InlineData(213, "3:33")]
+    [InlineData(3723, "1:02:03")]
+    public void 長さを表示用にする(int? seconds, string text) => Assert.Equal(text, YouTubeCandidate.FormatDuration(seconds));
+
+    [Fact]
+    public void APIの長さを秒にする()
+    {
+        var into = new Dictionary<string, int>();
+        YouTubeClient.ParseDurations("""
+            {"items":[{"id":"aaaaaaaaaaa","contentDetails":{"duration":"PT1H2M3S"}},
+                      {"id":"bbbbbbbbbbb","contentDetails":{"duration":"P0D"}},
+                      {"id":"ccccccccccc","contentDetails":{"duration":"PT45S"}}]}
+            """, into);
+        Assert.Equal(3723, into["aaaaaaaaaaa"]);
+        Assert.False(into.ContainsKey("bbbbbbbbbbb")); // 配信中などは長さなし
+        Assert.Equal(45, into["ccccccccccc"]);
+    }
+}
+
 public class EditionTests
 {
     [Fact]

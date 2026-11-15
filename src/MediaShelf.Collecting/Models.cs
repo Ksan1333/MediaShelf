@@ -84,7 +84,8 @@ public sealed record ReviewBatch(long Id, IReadOnlyList<Item> Items, int TotalMa
 
 public sealed record ConfirmResult(int Reviewed, int Queued, int Manual, int AlreadyQueuedOrSaved);
 
-public sealed record PlaylistEntry(string VideoId, string Title, int? Position, string Status)
+/// <param name="DurationSec">動画の長さ（秒）。分からなければ null（2026-11-15）。</param>
+public sealed record PlaylistEntry(string VideoId, string Title, int? Position, string Status, int? DurationSec = null)
 {
     public bool IsAvailable => Status is "public" or "unlisted";
 }
@@ -93,9 +94,13 @@ public sealed record PlaylistInfo(
     string Id, string Input, int Position, int? InitialCount, DateTimeOffset? LastSuccessAt,
     int? LastNewCount, int? LastSavableCount, string? LastError, DateTimeOffset? LastAttemptAt);
 
-public sealed record YouTubeCandidate(string VideoId, string? Title, string Status, IReadOnlyList<string> Playlists)
+public sealed record YouTubeCandidate(string VideoId, string? Title, string Status, IReadOnlyList<string> Playlists, int? DurationSec = null)
 {
     public bool IsAvailable => Status is "public" or "unlisted";
+
+    /// <summary>サムネイルの右下に出す長さ（1:23・12:34・1:02:03）。分からなければ空。</summary>
+    public static string FormatDuration(int? seconds) => seconds is not > 0 ? ""
+        : TimeSpan.FromSeconds(seconds.Value) is var t && t.TotalHours >= 1 ? $"{(int)t.TotalHours}:{t.Minutes:00}:{t.Seconds:00}" : $"{t.Minutes}:{t.Seconds:00}";
 }
 
 public sealed record ItemState(bool Reviewed, bool Saved, JobState? Job);

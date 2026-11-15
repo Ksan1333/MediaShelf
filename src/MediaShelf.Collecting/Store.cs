@@ -98,6 +98,8 @@ public sealed partial class Store
         CREATE TABLE IF NOT EXISTS download_unavailable(
             source TEXT NOT NULL, external_id TEXT NOT NULL, title TEXT, url TEXT, folder TEXT, error TEXT NOT NULL,
             failed_at TEXT NOT NULL, PRIMARY KEY(source, external_id));
+        CREATE TABLE IF NOT EXISTS youtube_skip(
+            video_id TEXT PRIMARY KEY, skipped_at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS playlist_meta(
             id TEXT PRIMARY KEY, title TEXT, channel TEXT, thumbnail TEXT, item_count INTEGER, fetched_at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS creator(
@@ -513,11 +515,12 @@ public sealed partial class Store
                 """, ("$p", playlistId), ("$v", e.VideoId), ("$pos", e.Position), ("$st", e.Status), ("$now", now));
             // 非公開・削除済みの仮タイトルで、以前に取れた本来のタイトルを上書きしない
             Exec(c, """
-                INSERT INTO item(source, external_id, url, title, discovered_at) VALUES('youtube', $v, $url, $title, $now)
+                INSERT INTO item(source, external_id, url, title, discovered_at, duration_sec) VALUES('youtube', $v, $url, $title, $now, $d)
                 ON CONFLICT(source, external_id) DO UPDATE SET
-                    title = CASE WHEN $ok = 1 THEN excluded.title ELSE COALESCE(title, excluded.title) END
+                    title = CASE WHEN $ok = 1 THEN excluded.title ELSE COALESCE(title, excluded.title) END,
+                    duration_sec = COALESCE(excluded.duration_sec, duration_sec)
                 """, ("$v", e.VideoId), ("$url", Sources.CanonicalUrl(Sources.YouTube, e.VideoId)), ("$title", e.Title),
-                ("$now", now), ("$ok", e.IsAvailable ? 1 : 0));
+                ("$now", now), ("$ok", e.IsAvailable ? 1 : 0), ("$d", e.DurationSec));
         }
         foreach (var gone in known.Except(seen))
             Exec(c, "DELETE FROM membership WHERE playlist_id=$p AND video_id=$v", ("$p", playlistId), ("$v", gone));
@@ -541,13 +544,13 @@ public sealed partial class Store
     {
         using var c = Open();
         using var cmd = Cmd(c, """
-            SELECT m.video_id, m.status, m.playlist_id, i.title FROM membership m
+            SELECT m.video_id, m.status, m.playlist_id, i.title, i.duration_sec FROM membership m
             JOIN playlist p ON p.id = m.playlist_id
             LEFT JOIN item i ON i.source = 'youtube' AND i.external_id = m.video_id
             ORDER BY p.position, m.position
             """);
         using var r = cmd.ExecuteReader();
-        var map = new Dictionary<string, (string? Title, string Status, List<string> Lists)>(StringComparer.Ordinal);
+        var map = new Dictionary<string, (string? Title, string Status, List<string> Lists, int? Duration)>(StringComparer.Ordinal);
         var order = new List<string>();
         while (r.Read())
         {
@@ -556,14 +559,40 @@ public sealed partial class Store
             var status = r.GetString(1);
             if (!map.TryGetValue(video, out var v))
             {
-                map[video] = v = (Str(r, 3), status, []);
+                map[video] = v = (Str(r, 3), status, [], r.IsDBNull(4) ? null : r.GetInt32(4));
                 order.Add(video);
             }
             else if (status is "public" or "unlisted")
                 map[video] = v = v with { Status = status };
             v.Lists.Add(r.GetString(2));
         }
-        return order.Select(id => new YouTubeCandidate(id, map[id].Title, map[id].Status, map[id].Lists)).ToList();
+        return order.Select(id => new YouTubeCandidate(id, map[id].Title, map[id].Status, map[id].Lists, map[id].Duration)).ToList();
+    }
+
+    // ───────────── 保存しない YouTube の動画（2026-11-15） ─────────────
+
+    /// <summary>「保存しない」にした動画の ID。保存の記録（archive）とは別に持ち、いつでも戻せる。</summary>
+    public HashSet<string> GetYouTubeSkips()
+    {
+        using var c = Open();
+        using var cmd = Cmd(c, "SELECT video_id FROM youtube_skip");
+        using var r = cmd.ExecuteReader();
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        while (r.Read()) ids.Add(r.GetString(0));
+        return ids;
+    }
+
+    /// <summary>動画を「保存しない」にする（skipped が false なら戻す）。</summary>
+    public void SetYouTubeSkipped(IEnumerable<string> videoIds, bool skipped)
+    {
+        using var c = Open();
+        using var tx = c.BeginTransaction();
+        foreach (var id in videoIds)
+            Exec(c, skipped
+                    ? "INSERT INTO youtube_skip(video_id, skipped_at) VALUES($v, $now) ON CONFLICT(video_id) DO NOTHING"
+                    : "DELETE FROM youtube_skip WHERE video_id=$v",
+                ("$v", id), ("$now", Iso(Now)));
+        tx.Commit();
     }
 
     /// <summary>再生リスト1件に入っている動画すべて（archive 済みも含む）。差分確認したときの並び順。</summary>
@@ -571,14 +600,14 @@ public sealed partial class Store
     {
         using var c = Open();
         using var cmd = Cmd(c, """
-            SELECT m.video_id, m.status, i.title FROM membership m
+            SELECT m.video_id, m.status, i.title, i.duration_sec FROM membership m
             LEFT JOIN item i ON i.source = 'youtube' AND i.external_id = m.video_id
             WHERE m.playlist_id = $p
             ORDER BY m.position
             """, ("$p", playlistId));
         using var r = cmd.ExecuteReader();
         var list = new List<YouTubeCandidate>();
-        while (r.Read()) list.Add(new(r.GetString(0), Str(r, 2), r.GetString(1), [playlistId]));
+        while (r.Read()) list.Add(new(r.GetString(0), Str(r, 2), r.GetString(1), [playlistId], r.IsDBNull(3) ? null : r.GetInt32(3)));
         return list;
     }
 

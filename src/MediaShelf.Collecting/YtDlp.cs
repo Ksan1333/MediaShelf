@@ -11,7 +11,7 @@ namespace MediaShelf.Collecting;
 public sealed class YtDlpPlaylistClient(string exePath)
 {
     static readonly TimeSpan Timeout = TimeSpan.FromMinutes(10);
-    const string PrintFormat = "%(id)s\t%(availability)s\t%(title)s";
+    const string PrintFormat = "%(id)s\t%(availability)s\t%(duration)s\t%(title)s";
 
     /// <summary>
     /// 再生リストの全動画を読む。1本ごとに1行出力させ、<paramref name="progress"/> に読み込んだ本数を流す。
@@ -48,12 +48,19 @@ public sealed class YtDlpPlaylistClient(string exePath)
         return list;
     }
 
-    /// <summary>"ID\t公開状態\tタイトル" の1行を読む。</summary>
+    /// <summary>"ID\t公開状態\t長さ（秒）\tタイトル" の1行を読む（長さのない "ID\t公開状態\tタイトル" も読む）。</summary>
     public static PlaylistEntry? ParsePrintLine(string line, int position)
     {
-        var parts = line.Split('\t', 3);
+        var parts = line.Split('\t', 4);
         if (parts.Length < 3 || !System.Text.RegularExpressions.Regex.IsMatch(parts[0], "^[A-Za-z0-9_-]{11}$")) return null;
-        var title = parts[2];
+        int? duration = null;
+        if (parts.Length == 4)
+        {
+            if (double.TryParse(parts[2], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var d) && d > 0)
+                duration = (int)Math.Round(d);
+            else if (parts[2] != "NA") parts = [parts[0], parts[1], parts[2] + "\t" + parts[3]]; // 長さのない形（タイトルにタブ）
+        }
+        var title = parts[^1];
         var status = title switch
         {
             "[Private video]" => "private",
@@ -65,7 +72,7 @@ public sealed class YtDlpPlaylistClient(string exePath)
                 _ => "public",
             },
         };
-        return new(parts[0], title, position, status);
+        return new(parts[0], title, position, status, duration);
     }
 
     async Task RunAsync(string[] args, string playlistId, Action<string> onLine, CancellationToken ct)

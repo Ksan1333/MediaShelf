@@ -144,6 +144,9 @@
             </DockPanel>
             <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <ui:Button x:Name="SkippedButton" Appearance="Transparent" Icon="{ui:SymbolIcon Checkmark24}" Margin="0,0,4,0"
+                               Click="OnShowSkipped" Visibility="Collapsed"
+                               ToolTip="確認済み（保存しない）にした動画を表示します（そこから戻せます）"/>
                     <ui:Button Content="フォルダと照合" Appearance="Transparent" Icon="{ui:SymbolIcon DocumentSearch24}" Click="OnMatchFolder" Margin="0,0,4,0"
                                ToolTip="保存先フォルダに既にある動画を探して、保存履歴（youtube-archive.txt）に記録します。ダウンロードはしません。"/>
                     <ui:Button x:Name="SaveAllButton" Content="すべて保存" Icon="{ui:SymbolIcon ArrowDownload24}" Click="OnSaveAll" Margin="0,0,10,0"/>
@@ -197,19 +200,44 @@
                                                             Background="{Binding BadgeColor}" Visibility="{Binding HasBadge, Converter={StaticResource Bool}}">
                                                         <TextBlock Text="{Binding BadgeText}" Foreground="White" FontSize="11" FontWeight="SemiBold"/>
                                                     </Border>
-                                                    <Button HorizontalAlignment="Right" VerticalAlignment="Top" Margin="6" Width="32" Height="32"
+                                                    <StackPanel HorizontalAlignment="Right" VerticalAlignment="Top" Margin="6" Orientation="Horizontal">
+                                                    <Button Width="32" Height="32" Margin="0,0,4,0" Cursor="Hand" ToolTip="確認済みにする（保存しない。一覧から外します。あとで戻せます）"
+                                                            Click="OnSkipVideo" Visibility="{Binding CanSave, Converter={StaticResource Bool}}">
+                                                        <Button.Template>
+                                                            <ControlTemplate TargetType="Button">
+                                                                <Border x:Name="B" CornerRadius="16" Background="#CC1F1B16" BorderBrush="#40FFFFFF" BorderThickness="1">
+                                                                    <ui:SymbolIcon Symbol="Checkmark16" FontSize="15" Foreground="White"/>
+                                                                </Border>
+                                                                <ControlTemplate.Triggers>
+                                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                                        <Setter TargetName="B" Property="Background" Value="#FF5A5248"/>
+                                                                    </Trigger>
+                                                                </ControlTemplate.Triggers>
+                                                            </ControlTemplate>
+                                                        </Button.Template>
+                                                    </Button>
+                                                    <Button Width="32" Height="32" Cursor="Hand" ToolTip="戻す（また保存の対象にする）"
+                                                            Click="OnUnskipVideo" Visibility="{Binding IsSkipped, Converter={StaticResource Bool}}">
+                                                        <Button.Template>
+                                                            <ControlTemplate TargetType="Button">
+                                                                <Border x:Name="B" CornerRadius="16" Background="#CC1F1B16" BorderBrush="#40FFFFFF" BorderThickness="1">
+                                                                    <ui:SymbolIcon Symbol="ArrowUndo16" FontSize="15" Foreground="White"/>
+                                                                </Border>
+                                                                <ControlTemplate.Triggers>
+                                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                                        <Setter TargetName="B" Property="Background" Value="#FF5A5248"/>
+                                                                    </Trigger>
+                                                                </ControlTemplate.Triggers>
+                                                            </ControlTemplate>
+                                                        </Button.Template>
+                                                    </Button>
+                                                    <Button Width="32" Height="32"
                                                             Cursor="Hand" ToolTip="この動画を保存" Click="OnSaveVideo"
                                                             Visibility="{Binding CanSave, Converter={StaticResource Bool}}">
                                                         <Button.Template>
                                                             <ControlTemplate TargetType="Button">
                                                                 <Border x:Name="B" CornerRadius="16" Background="#CC1F1B16" BorderBrush="#40FFFFFF" BorderThickness="1">
-                                                                    <!-- 保存アイコン：粒と籠（摘んで籠へ） -->
-                                                                    <Viewbox Width="16" Height="16">
-                                                                        <Canvas Width="24" Height="24">
-                                                                            <Path Data="M13.32,3.02 C15.32,7.26 13.21,11.79 8.68,12.98 C6.68,8.74 8.79,4.21 13.32,3.02 Z" Fill="White"/>
-                                                                            <Path Data="M4,15 L20,15 L18,21 L6,21 Z" Stroke="White" StrokeThickness="2" StrokeLineJoin="Round"/>
-                                                                        </Canvas>
-                                                                    </Viewbox>
+                                                                    <ui:SymbolIcon Symbol="ArrowDownload16" FontSize="15" Foreground="White"/>
                                                                 </Border>
                                                                 <ControlTemplate.Triggers>
                                                                     <Trigger Property="IsMouseOver" Value="True">
@@ -219,6 +247,12 @@
                                                             </ControlTemplate>
                                                         </Button.Template>
                                                     </Button>
+                                                    </StackPanel>
+                                                    <!-- 動画の長さ（YouTube と同じく右下） -->
+                                                    <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="6" Padding="5,1" CornerRadius="4"
+                                                            Background="#CC000000" Visibility="{Binding HasDuration, Converter={StaticResource Bool}}">
+                                                        <TextBlock Text="{Binding DurationText}" Foreground="White" FontSize="12" FontWeight="SemiBold"/>
+                                                    </Border>
                                                 </Grid>
                                             </Border>
                                             <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
@@ -237,6 +271,7 @@
                           GridLinesVisibility="None" Visibility="Collapsed">
                     <DataGrid.Columns>
                         <DataGridTextColumn Header="タイトル" Binding="{Binding Title, Mode=OneWay}" Width="*"/>
+                        <DataGridTextColumn Header="長さ" Binding="{Binding DurationText, Mode=OneWay}"/>
                         <DataGridTextColumn Header="動画ID" Binding="{Binding VideoId, Mode=OneWay}"/>
                         <DataGridTemplateColumn Header="状態">
                             <DataGridTemplateColumn.CellTemplate>
@@ -249,12 +284,16 @@
                             </DataGridTemplateColumn.CellTemplate>
                         </DataGridTemplateColumn>
                         <DataGridTextColumn Header="含まれるリスト" Binding="{Binding ListsText, Mode=OneWay}" Width="*"/>
-                        <DataGridTemplateColumn Header="" Width="96">
+                        <DataGridTemplateColumn Header="" Width="136">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
                                     <StackPanel Orientation="Horizontal">
                                         <ui:Button Appearance="Transparent" Icon="{ui:SymbolIcon ArrowDownload16}" ToolTip="保存" Padding="6,2"
                                                    Click="OnSaveVideo" Visibility="{Binding CanSave, Converter={StaticResource Bool}}"/>
+                                        <ui:Button Appearance="Transparent" Icon="{ui:SymbolIcon Checkmark24}" ToolTip="確認済みにする（保存しない。一覧から外します。あとで戻せます）" Padding="6,2"
+                                                   Click="OnSkipVideo" Visibility="{Binding CanSave, Converter={StaticResource Bool}}"/>
+                                        <ui:Button Appearance="Transparent" Icon="{ui:SymbolIcon ArrowUndo16}" ToolTip="戻す（また保存の対象にする）" Padding="6,2"
+                                                   Click="OnUnskipVideo" Visibility="{Binding IsSkipped, Converter={StaticResource Bool}}"/>
                                         <ui:Button Appearance="Transparent" Icon="{ui:SymbolIcon Open16}" ToolTip="YouTubeで開く" Padding="6,2" Click="OnOpenVideo"/>
                                     </StackPanel>
                                 </DataTemplate>

@@ -19,7 +19,7 @@ public enum SymbolRegular
 {
     Empty,
     Add24, ArrowClockwise24, ArrowDownload16, ArrowDownload24, ArrowHookUpLeft24, ArrowLeft24, ArrowRepeatAll24, ArrowRight24,
-    ArrowSync16, ArrowSync24, Broom24, CheckboxChecked24, CheckboxUnchecked24, Checkmark24, CheckmarkCircle24, ChevronLeft24,
+    ArrowSync16, ArrowSync24, ArrowUndo16, Broom24, CheckboxChecked24, CheckboxUnchecked24, Checkmark16, Checkmark24, CheckmarkCircle24, ChevronLeft24,
     ChevronRight24, ClipboardPaste24, Delete24, Dismiss16, Dismiss24, Document24, DocumentArrowUp20, DocumentSearch24,
     DocumentTable24, ErrorCircle24, Folder24, FolderOpen24, Globe24, Grid24, History24, Home24, Image24, LockClosed16, Open16,
     Open24, Pause24, PersonAdd24, Play24, SearchVisual24, TextBulletListLtr24, VideoClip24, Link24, Rename24, Settings24,
@@ -63,7 +63,8 @@ public class SymbolIcon : TextBlock
         SymbolRegular.Broom24 => "",
         SymbolRegular.CheckboxChecked24 => "",
         SymbolRegular.CheckboxUnchecked24 => "",
-        SymbolRegular.Checkmark24 => "",
+        SymbolRegular.Checkmark16 or SymbolRegular.Checkmark24 => "",
+        SymbolRegular.ArrowUndo16 => "",
         SymbolRegular.CheckmarkCircle24 => "",
         SymbolRegular.ChevronLeft24 => "",
         SymbolRegular.ChevronRight24 => "",

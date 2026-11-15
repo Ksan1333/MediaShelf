@@ -38,7 +38,49 @@ public sealed class YouTubeClient(HttpClient http, string apiKey)
             // 新しい動画が1本もないページが来た、または一度使ったトークンが戻ってきたら、そこで末尾とみなす
             if (added == 0 || token != null && !tokens.Add(token)) break;
         } while (token != null);
-        return list;
+        return await AddDurationsAsync(list, progress, ct);
+    }
+
+    /// <summary>
+    /// videos.list（contentDetails）で動画の長さを足す（2026-11-15 ユーザー希望「動画の時間も保存して各動画のサムネイル右下においてほしい」）。
+    /// 50本で1ユニット。取れなくても再生リストの確認は止めない（長さなしで返す）。
+    /// </summary>
+    async Task<IReadOnlyList<PlaylistEntry>> AddDurationsAsync(List<PlaylistEntry> list, IProgress<string>? progress, CancellationToken ct)
+    {
+        var durations = new Dictionary<string, int>(StringComparer.Ordinal);
+        var ids = list.Where(e => e.IsAvailable).Select(e => e.VideoId).Distinct().ToList();
+        try
+        {
+            foreach (var chunk in ids.Chunk(50))
+            {
+                var url = "https://www.googleapis.com/youtube/v3/videos?part=contentDetails&maxResults=50&id="
+                    + Uri.EscapeDataString(string.Join(',', chunk)) + "&key=" + Uri.EscapeDataString(apiKey);
+                using var response = await http.GetAsync(url, ct);
+                if (!response.IsSuccessStatusCode) break;
+                ParseDurations(await response.Content.ReadAsStringAsync(ct), durations);
+                progress?.Report($"動画の長さを読み込み中 {Math.Min(ids.Count, durations.Count)} / {ids.Count}本");
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException) { }
+        return list.Select(e => durations.TryGetValue(e.VideoId, out var d) ? e with { DurationSec = d } : e).ToList();
+    }
+
+    /// <summary>videos.list の contentDetails.duration（ISO 8601 の PT1H2M3S）を秒にする。</summary>
+    public static void ParseDurations(string json, Dictionary<string, int> into)
+    {
+        using var doc = JsonDocument.Parse(json);
+        if (!doc.RootElement.TryGetProperty("items", out var items)) return;
+        foreach (var item in items.EnumerateArray())
+        {
+            if (!item.TryGetProperty("id", out var id) || id.GetString() is not { Length: > 0 } vid) continue;
+            if (!item.TryGetProperty("contentDetails", out var cd) || !cd.TryGetProperty("duration", out var du) || du.GetString() is not { } text) continue;
+            try
+            {
+                var seconds = (int)System.Xml.XmlConvert.ToTimeSpan(text).TotalSeconds;
+                if (seconds > 0) into[vid] = seconds; // 配信中などは P0D（0秒）
+            }
+            catch (FormatException) { }
+        }
     }
 
     /// <summary>まだ読んでいない項目（動画IDと位置の組）だけを足す。戻り値は足した数。</summary>

@@ -219,6 +219,17 @@ public class YtDlpPrintLineTests
         Assert.Equal(5, e.Position);
     }
 
+    [Theory]
+    [InlineData("aaaaaaaaaaa	NA	213.0	動画A", 213, "動画A")]
+    [InlineData("aaaaaaaaaaa	NA	NA	動画A", null, "動画A")]
+    [InlineData("aaaaaaaaaaa	NA	3723	タブ	を含む", 3723, "タブ	を含む")]
+    public void print行から長さを読む(string line, int? seconds, string title)
+    {
+        var e = YtDlpPlaylistClient.ParsePrintLine(line, 0)!;
+        Assert.Equal(seconds, e.DurationSec);
+        Assert.Equal(title, e.Title);
+    }
+
     [Fact]
     public void 動画以外の行は無視する() => Assert.Null(YtDlpPlaylistClient.ParsePrintLine("[youtube:tab] Downloading", 0));
 }

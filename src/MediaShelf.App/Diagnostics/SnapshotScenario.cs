@@ -229,6 +229,21 @@ public static class SnapshotScenario
                 MediaShelf.Collecting.CollectImport.MarkOwned(collectStore);
                 if (artists)
                     AddDemoCreators(collectStore, library.GetRoots().FirstOrDefault()?.CurrentPath);
+                if (options.Page == "サイト" && options.SettingsTab == "YouTube")
+                {
+                    // 2026-11-15: 架空の再生リストと動画（長さつき。1本は確認済み）。保存の記録はないので「archive.txt にない動画」に並ぶ
+                    const string list = "PLdemo0000000000000000000000000001";
+                    collectStore.SetPlaylists([(list, list)]);
+                    collectStore.ApplyPlaylistSnapshot(list,
+                    [
+                        new("demoVideo01", "架空の動画 海辺の散歩", 0, "public", 213),
+                        new("demoVideo02", "架空の動画 山の朝", 1, "public", 3723),
+                        new("demoVideo03", "架空の動画 街の夜景", 2, "unlisted", 45),
+                        new("demoVideo04", "架空の動画 雨の日の記録", 3, "public", 600),
+                    ], new HashSet<string>());
+                    collectStore.SavePlaylistMeta([new(list, "架空の再生リスト", "架空のチャンネル", null, 4)]);
+                    collectStore.SetYouTubeSkipped(["demoVideo04"], true);
+                }
                 if (options.Page == "ダウンロード")
                 {
                     // 架空のダウンロードの記録（完了 3 件・失敗 2 件）。保存待ちは置かない（見本の中で本当に取りに行かないように）
