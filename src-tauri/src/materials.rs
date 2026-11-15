@@ -83,7 +83,7 @@ impl Downloads {
     }
 }
 
-fn settings(app: &AppHandle) -> Settings {
+pub(crate) fn settings(app: &AppHandle) -> Settings {
     app.state::<AppState>()
         .store
         .lock()

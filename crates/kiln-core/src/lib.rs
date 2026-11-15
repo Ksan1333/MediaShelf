@@ -19,6 +19,7 @@ pub mod autoset;
 pub mod backup;
 pub mod check;
 pub mod civitai;
+pub mod civitai_page;
 pub mod comfy;
 pub mod crack;
 pub mod disk;

@@ -1,4 +1,5 @@
 // 素材画面: 手持ちのモデル・LoRA の一覧と照合、Civitai と Hugging Face での検索・ダウンロード・自動配置。
+import { CivitaiImportPanel } from "../components/CivitaiImportPanel";
 import { HfPanel } from "../components/HfPanel";
 import { PageHeader } from "../components/PageHeader";
 import { useCallback, useEffect, useState } from "react";
@@ -18,6 +19,8 @@ interface Props {
   hasComfyDir: boolean;
   onUse: (preset: FirePreset) => void;
   onOpenSettings: () => void;
+  /** Civitai のウィンドウの「Kiln に取り込む」で届いたページ */
+  importRequest: { url: string; nonce: number } | null;
 }
 
 const KINDS = [
@@ -82,8 +85,12 @@ function groupByKind(list: LocalModel[]): [string, LocalModel[]][] {
   return [...map.entries()].sort((x, y) => rank(x[0]) - rank(y[0]));
 }
 
-export function MaterialsScreen({ downloads, hasComfyDir, onUse, onOpenSettings }: Props) {
-  const [tab, setTab] = useState<"local" | "civitai" | "hf">("civitai");
+export function MaterialsScreen({ downloads, hasComfyDir, onUse, onOpenSettings, importRequest }: Props) {
+  const [tab, setTab] = useState<"local" | "import" | "civitai" | "hf">(importRequest ? "import" : "civitai");
+  // Civitai のウィンドウから届いたら、取り込みのタブを開く
+  useEffect(() => {
+    if (importRequest) setTab("import");
+  }, [importRequest]);
   const [query, setQuery] = useState<SearchQuery>({ query: "", kind: "LORA", baseModel: "Illustrious", sort: "Most Downloaded", cursor: null, nsfw: true });
   const [results, setResults] = useState<CivitaiModel[]>([]);
   const [next, setNext] = useState<string | null>(null);
@@ -167,6 +174,9 @@ export function MaterialsScreen({ downloads, hasComfyDir, onUse, onOpenSettings 
         <button type="button" role="tab" aria-selected={tab === "local"} onClick={() => setTab("local")}>
           手持ち {local.length > 0 ? local.length : ""}
         </button>
+        <button type="button" role="tab" aria-selected={tab === "import"} onClick={() => setTab("import")}>
+          Civitaiから取り込む
+        </button>
         <button type="button" role="tab" aria-selected={tab === "civitai"} onClick={() => setTab("civitai")}>
           Civitaiで探す
         </button>
@@ -194,6 +204,8 @@ export function MaterialsScreen({ downloads, hasComfyDir, onUse, onOpenSettings 
         <div className="col-main">
           {tab === "hf" ? (
             <HfPanel hasComfyDir={hasComfyDir} />
+          ) : tab === "import" ? (
+            <CivitaiImportPanel request={importRequest} downloads={downloads} hasComfyDir={hasComfyDir} onUse={onUse} />
           ) : tab === "civitai" ? (
             <>
               <form
@@ -314,6 +326,13 @@ export function MaterialsScreen({ downloads, hasComfyDir, onUse, onOpenSettings 
                         {v && v.trainedWords.length > 0 && <span className="muted">トリガー語: {v.trainedWords.join(", ")}</span>}
                         <button type="button" className="btn primary" onClick={() => download(m)} disabled={!hasComfyDir || !f}>
                           ダウンロードして配置
+                        </button>
+                        <button
+                          type="button"
+                          className="btn"
+                          onClick={() => api.civitaiOpen(`https://civitai.com/models/${m.id}${v ? `?modelVersionId=${v.id}` : ""}`).catch((e) => setError(String(e)))}
+                        >
+                          Civitai で見る
                         </button>
                       </div>
                     </article>

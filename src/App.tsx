@@ -37,6 +37,16 @@ export default function App() {
     setIncoming({ preset, nonce: Date.now() });
     setScreen("fire");
   };
+  // Civitai のウィンドウの「Kiln に取り込む」で届いたページ。素材の画面で読み込む
+  const [civitaiImport, setCivitaiImport] = useState<{ url: string; nonce: number } | null>(null);
+  useEffect(
+    () =>
+      onEvent<string>("civitai-import", (url) => {
+        setCivitaiImport({ url, nonce: Date.now() });
+        setScreen("materials");
+      }),
+    [],
+  );
   const [crash, setCrash] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const [procState, setProcState] = useState<ProcStatus["state"]>("stopped");
@@ -206,7 +216,7 @@ export default function App() {
           <KilnOutScreen baseUrl={baseUrl} connected={connection === "ok"} settings={settings} onSettingsSaved={setSettings} onRegenerate={sendToFire} />
         )}
         {screen === "materials" && (
-          <MaterialsScreen downloads={downloads} hasComfyDir={settings.comfy_dir.trim() !== ""} onUse={sendToFire} onOpenSettings={() => openSettings("connect")} />
+          <MaterialsScreen downloads={downloads} hasComfyDir={settings.comfy_dir.trim() !== ""} onUse={sendToFire} onOpenSettings={() => openSettings("connect")} importRequest={civitaiImport} />
         )}
         {screen === "heat" && <HeatScreen />}
         {screen === "settings" && <SettingsScreen settings={settings} onSaved={setSettings} tab={settingsTab} onTab={setSettingsTab} />}

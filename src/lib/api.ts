@@ -533,6 +533,10 @@ export const api = {
   civitaiSearch: (query: SearchQuery) => call<SearchPage>("civitai_search", { query }),
   civitaiDownload: (model: CivitaiModel, versionId: number) => call<string>("civitai_download", { req: { model, versionId } }),
   civitaiCancel: (key: string) => call<void>("civitai_cancel", { key }),
+  civitaiOpen: (url: string | null = null) => call<void>("civitai_open", { url }),
+  civitaiBrowserUrl: () => call<string | null>("civitai_browser_url"),
+  civitaiImport: (url: string) => call<ImportResult>("civitai_import", { url }),
+  civitaiExamples: (versionId: number, nsfw: boolean) => call<ImageGen[]>("civitai_examples", { versionId, nsfw }),
   civitaiSetToken: (token: string) => call<void>("civitai_set_token", { token }),
   civitaiClearToken: () => call<void>("civitai_clear_token"),
   civitaiHasToken: () => call<boolean>("civitai_has_token"),
@@ -650,7 +654,7 @@ export function applyTheme(theme: Theme) {
 }
 
 /** Rust 側からの通知を受け取る。ブラウザ表示では何もしない。 */
-export function onEvent<T>(name: "run-update" | "heat-update" | "download-update" | "xy-update" | "comfy-process" | "queue-update", handler: (payload: T) => void): () => void {
+export function onEvent<T>(name: "run-update" | "heat-update" | "download-update" | "xy-update" | "comfy-process" | "queue-update" | "civitai-import", handler: (payload: T) => void): () => void {
   if (!inTauri()) return () => {};
   let unlisten: UnlistenFn | null = null;
   let cancelled = false;
@@ -698,6 +702,8 @@ export interface FirePreset {
   loras?: LoraSpec[];
   /** キャラクターシートを使う（見た目のタグを本文の先頭に、LoRA を足す） */
   character?: Character;
+  /** ネガティブに足す（Civitai から取り込んだもの）。空文字で取り消す */
+  negative?: string;
   /** LoRA を1つ足す（素材画面から）。トリガー語は本文に足す */
   addLora?: { name: string; triggerWords: string[] };
 }
@@ -746,6 +752,48 @@ export interface CivitaiModel {
   downloads: number;
   commercialOk: boolean | null;
   versions: CivitaiVersion[];
+}
+
+/** Civitai の画像の生成に使ったもの。 */
+export interface ResolvedResource {
+  kind: string;
+  name: string;
+  weight: number;
+  model: CivitaiModel | null;
+  versionId: number | null;
+  /** 手持ちにあれば ComfyUI で指定するときの名前 */
+  local: string | null;
+  note: string | null;
+}
+
+/** Civitai の画像の生成情報（kiln-core の civitai_page::ImageGen）。 */
+export interface ImageGen {
+  imageId: number;
+  url: string;
+  width: number;
+  height: number;
+  nsfwLevel: string;
+  username: string | null;
+  baseModel: string;
+  prompt: string;
+  negative: string;
+  seed: number | null;
+  steps: number | null;
+  cfg: number | null;
+  samplerRaw: string | null;
+  sampler: string | null;
+  scheduler: string | null;
+  clipSkip: number | null;
+  resources: unknown[];
+}
+
+export type ImportResult =
+  | { kind: "model"; url: string; model: CivitaiModel; versionId: number; installed: Record<string, string> }
+  | { kind: "image"; url: string; image: ImageGen; resources: ResolvedResource[]; baseModel: BaseModel | null; prompt: string; negative: string };
+
+/** Civitai の画像の URL を、一覧用の小さな大きさにする。 */
+export function civitaiThumb(url: string, width = 450): string {
+  return url.replace(/\/original=true\//, `/width=${width}/`);
 }
 
 export interface SearchPage {

@@ -348,6 +348,75 @@ impl CivitaiClient {
         Ok(parse_version(&v).map(|ver| (ver, model_id, s(&model, "name"), s(&model, "type"))))
     }
 
+    /// モデル 1 件（すべての版を含む）を取る。
+    pub async fn model(&self, id: u64) -> Result<CivitaiModel, CivitaiError> {
+        let v = self.get_json(&format!("/api/v1/models/{id}"), &[]).await?;
+        parse_model(&v).ok_or_else(|| CivitaiError::BadResponse("モデルの形が想定と違います".into()))
+    }
+
+    /// 版 1 件を取る。戻り値は（版, モデルの id）。
+    pub async fn version(&self, id: u64) -> Result<(CivitaiVersion, u64), CivitaiError> {
+        let v = self
+            .get_json(&format!("/api/v1/model-versions/{id}"), &[])
+            .await?;
+        let model_id = v.get("modelId").and_then(Value::as_u64).unwrap_or(0);
+        parse_version(&v)
+            .map(|ver| (ver, model_id))
+            .ok_or_else(|| CivitaiError::BadResponse("版の形が想定と違います".into()))
+    }
+
+    /// 画像 1 枚の生成情報を取る。見つからなければ None。
+    pub async fn image(
+        &self,
+        id: u64,
+    ) -> Result<Option<crate::civitai_page::ImageGen>, CivitaiError> {
+        let v = self
+            .get_json(
+                "/api/v1/images",
+                &[
+                    ("imageId", id.to_string()),
+                    ("nsfw", "X".into()),
+                    ("withMeta", "true".into()),
+                ],
+            )
+            .await?;
+        Ok(v.get("items")
+            .and_then(Value::as_array)
+            .and_then(|a| a.iter().find(|i| i.get("id").and_then(Value::as_u64) == Some(id)))
+            .and_then(crate::civitai_page::parse_image_gen))
+    }
+
+    /// 版の作例のうち、生成情報（プロンプト）があるものを最大 `limit` 枚取る。
+    pub async fn version_examples(
+        &self,
+        version_id: u64,
+        nsfw: bool,
+        limit: usize,
+    ) -> Result<Vec<crate::civitai_page::ImageGen>, CivitaiError> {
+        let v = self
+            .get_json(
+                "/api/v1/images",
+                &[
+                    ("modelVersionId", version_id.to_string()),
+                    ("limit", "60".into()),
+                    ("nsfw", if nsfw { "X" } else { "None" }.into()),
+                    ("withMeta", "true".into()),
+                    ("sort", "Most Reactions".into()),
+                ],
+            )
+            .await?;
+        Ok(v.get("items")
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(crate::civitai_page::parse_image_gen)
+                    .filter(|g| g.has_prompt())
+                    .take(limit)
+                    .collect()
+            })
+            .unwrap_or_default())
+    }
+
     /// ファイルを `dest` にダウンロードする（中断からの再開・SHA256 の照合は [`crate::download::fetch_to_file`]）。
     pub async fn download(
         &self,

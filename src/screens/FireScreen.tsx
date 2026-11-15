@@ -79,9 +79,13 @@ interface Props {
 export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, incoming, negativePresets, active, onStartComfy, comfyStarting }: Props) {
   const [presetNames, setPresetNames] = useState<string[]>([]);
   const [characters, setCharacters] = useState<Character[]>([]);
-  const extraNegative = negativePresets
-    .filter((p) => presetNames.includes(p.name))
-    .flatMap((p) => p.tags.split(/[,\n]/).map((t) => t.trim()).filter(Boolean));
+  // Civitai から取り込んだネガティブ（押して外せる）
+  const [importedNegative, setImportedNegative] = useState<string | null>(null);
+  const [useImportedNegative, setUseImportedNegative] = useState(true);
+  const extraNegative = [
+    ...negativePresets.filter((p) => presetNames.includes(p.name)).map((p) => p.tags),
+    ...(importedNegative && useImportedNegative ? [importedNegative] : []),
+  ].flatMap((tags) => tags.split(/[,\n]/).map((t) => t.trim()).filter(Boolean));
   const extraKey = extraNegative.join(",");
   const [request, setRequest] = useState("");
   const [drafting, setDrafting] = useState(false);
@@ -197,10 +201,20 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
       addLora(p.addLora.name, p.addLora.triggerWords);
       return;
     }
+    // 素材画面・Civitai から来る名前は / 区切り。ComfyUI の一覧の書き方（Windows では \ 区切り）に合わせる
+    const loraName = (raw: string) => availableLoras.find((a) => nameKey(a) === nameKey(raw)) ?? raw;
     if (p.body !== undefined) setBody(p.body);
-    if (p.loras) setLoras(p.loras);
+    if (p.negative !== undefined) {
+      setImportedNegative(p.negative.trim() || null);
+      setUseImportedNegative(true);
+      setNotice(p.negative.trim() ? "Civitai から取り込みました。取り込んだネガティブは「本文の道具」で外せます" : "Civitai から取り込みました");
+    }
+    if (p.loras) setLoras(p.loras.map((l) => ({ ...l, name: loraName(l.name) })));
     if (p.baseModel) setBaseModel(p.baseModel);
-    if (p.checkpoint) setCheckpoint(p.checkpoint);
+    if (p.checkpoint) {
+      // 一覧にまだなければ（置いたばかりなど）そのまま入れ、焼成の画面を開いたときの読み直しで一覧の書き方に合わせる
+      setCheckpoint(checkpoints.find((c) => nameKey(c) === nameKey(p.checkpoint as string)) ?? p.checkpoint);
+    }
     if (p.steps) setSteps(p.steps);
     if (p.cfg) setCfg(p.cfg);
     if (p.sampler) setSampler(p.sampler);
@@ -288,7 +302,7 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
         .listCheckpoints(baseUrl)
         .then((list) => {
           setCheckpoints(list);
-          setCheckpoint((cur) => (cur && list.includes(cur) ? cur : (list[0] ?? "")));
+          setCheckpoint((cur) => (cur ? (list.find((x) => nameKey(x) === nameKey(cur)) ?? list[0] ?? "") : (list[0] ?? "")));
         })
         .catch(() => {}),
       api.listLoras(baseUrl).then(setAvailableLoras).catch(() => {}),
@@ -606,7 +620,7 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
                     ))}
                   </select>
                 </div>
-                {negativePresets.length > 0 && (
+                {(negativePresets.length > 0 || importedNegative) && (
                   <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }} role="group" aria-label="ネガティブに足すもの">
                     <span className="muted">ネガティブに足す:</span>
                     {negativePresets.map((p) => {
@@ -627,6 +641,33 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
                         </button>
                       );
                     })}
+                    {importedNegative && (
+                      <>
+                        <button
+                          type="button"
+                          className="chip"
+                          aria-pressed={useImportedNegative}
+                          title={importedNegative}
+                          style={{ cursor: "pointer", border: useImportedNegative ? "1px solid var(--accent)" : "1px solid transparent", color: useImportedNegative ? "var(--accent)" : undefined }}
+                          onClick={() => setUseImportedNegative((on) => !on)}
+                          disabled={running}
+                        >
+                          {useImportedNegative ? "✓ " : ""}
+                          取り込んだネガティブ
+                        </button>
+                        <button
+                          type="button"
+                          className="chip"
+                          style={{ cursor: "pointer" }}
+                          aria-label="取り込んだネガティブを消す"
+                          title="取り込んだネガティブを消す"
+                          onClick={() => setImportedNegative(null)}
+                          disabled={running}
+                        >
+                          ×
+                        </button>
+                      </>
+                    )}
                   </div>
                 )}
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>

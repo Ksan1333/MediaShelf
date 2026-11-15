@@ -8,6 +8,7 @@
 - 生成はローカルの ComfyUI（`127.0.0.1:8188`）に任せる。LLM は Ollama または LM Studio
 - ComfyUI と Ollama は、なければ設定から入れられる（0.5.0）。ComfyUI は Comfy-Org/ComfyUI の Releases の `ComfyUI_windows_portable_nvidia.7z` と ip7z/7zip の `7zr.exe` を取り、`<KSANHUB_HOME か %USERPROFILE%\.ksanhub>\Kiln\ComfyUI` に展開する（すでにあれば触らない。NVIDIA の GPU がなければ `--cpu`）。Ollama は公式の `OllamaSetup.exe` を `/VERYSILENT` で入れる。どれも GitHub が示す SHA-256 と合ったものだけを使う（`comfy_setup.rs`・`tool_install.rs`）
 - 外部通信は Civitai のみ。ComfyUI を LAN に公開しない
+- Civitai のウィンドウ（ラベル `civitai`）には Kiln のコマンドを呼ぶ権限を渡さない。ページに足した「Kiln に取り込む」は、決まった偽の URL（`kiln-import.invalid`）へ移ろうとするだけで、それを `on_navigation` で止めて本体に URL を知らせる。取り込みの中身は Kiln が Civitai の公開 API から取る
 - API トークンは OS の資格情報ストアに保存し、ログに出さない
 
 ## 機能（優先度）
@@ -23,6 +24,7 @@
 | F6 | 品質向上（設定チェック、Vision LLM レビュー、傾向分析、タグ一致率） | Should / Could |
 | F6-5 | 品質ゲート（ひび割れ・素焼きの除外） | Must |
 | F7 | Civitai 連携（検索、ダウンロード、ハッシュ検証、自動配置） | Should |
+| F7-5 | Civitai から取り込む（Kiln のウィンドウで Civitai を開き、モデル・画像のページから、要るモデル・プロンプト・設定を焼成の画面とレシピ帳に反映） | Should |
 | F8 | 窯の温度（GPU 温度の監視と自動停止） | Must |
 
 ## 品質ゲートの判定（`kiln-core::gate`）

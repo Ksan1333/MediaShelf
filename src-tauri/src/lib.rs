@@ -2,6 +2,7 @@
 //! 処理の中身は `kiln-core` にあり、ここでは受け渡しと実行の管理だけを行う。
 
 mod webview_data;
+mod civitai_import;
 mod comfy_setup;
 mod comfyproc;
 mod disk;
@@ -388,6 +389,30 @@ async fn civitai_search(app: AppHandle, query: SearchQuery) -> Result<SearchPage
 #[tauri::command]
 fn civitai_download(app: AppHandle, req: materials::DownloadRequest) -> Result<String, String> {
     materials::start_download(app, req)
+}
+
+/// Civitai のサイトを Kiln のウィンドウで開く（開いていれば前に出す）。
+#[tauri::command]
+async fn civitai_open(app: AppHandle, url: Option<String>) -> Result<(), String> {
+    civitai_import::open(&app, url)
+}
+
+/// Civitai のウィンドウで今見ているページの URL。
+#[tauri::command]
+fn civitai_browser_url(app: AppHandle) -> Option<String> {
+    civitai_import::browser_url(&app)
+}
+
+/// Civitai のモデルか画像のページから、焼くのに要るものを取り込む。
+#[tauri::command]
+async fn civitai_import(app: AppHandle, url: String) -> Result<civitai_import::ImportResult, String> {
+    civitai_import::import(&app, url).await
+}
+
+/// 版の作例（生成情報があるもの）。
+#[tauri::command]
+async fn civitai_examples(app: AppHandle, version_id: u64, nsfw: bool) -> Result<Vec<kiln_core::civitai_page::ImageGen>, String> {
+    civitai_import::examples(&app, version_id, nsfw).await
 }
 
 #[tauri::command]
@@ -1310,7 +1335,8 @@ pub fn run() {
                 });
             }
             // 画面は表示用データ（WebView2）の場所を %USERPROFILE%\.ksanhub\Kiln\webview にして作る
-            webview_data::create_windows(app, "Kiln")?;
+            let webview_dir = webview_data::create_windows(app, "Kiln")?;
+            app.manage(civitai_import::WebviewDir(webview_dir));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -1352,6 +1378,10 @@ pub fn run() {
             image_summary,
             tagger_models,
             civitai_search,
+            civitai_open,
+            civitai_browser_url,
+            civitai_import,
+            civitai_examples,
             civitai_download,
             civitai_cancel,
             civitai_set_token,
