@@ -854,7 +854,7 @@ export function SettingsScreen({ settings, onSaved, tab, onTab }: Props) {
             </div>
             <h3 style={{ margin: "8px 0 0", fontSize: 14 }}>GPU のメモリ</h3>
             <p className="muted" style={{ margin: 0 }}>
-              ComfyUI が使えるメモリ（GPU の空き＋ComfyUI がすでに確保している分）がこの量に届かない間は、1 枚ずつ焼く前に待ちます。ほかのアプリ（Basho のローカル AI など）と GPU を分け合うための設定です。0 なら確かめません。SDXL なら 6〜8GB が目安です。
+              ComfyUI が使えるメモリ（GPU の空き＋ComfyUI が持っている分）がこの量に届かない間は、1 枚ずつ焼く前に待ちます。待つときは、GPU を多く使っているアプリの名前を出します。ほかのアプリ（Basho のローカル AI など）と GPU を分け合うための設定です。0 なら確かめません。SDXL なら 6〜8GB が目安です。
             </p>
             <div className="grid-2">
               <NumberField id="min-vram" label="焼き始めるのに要る量（GB）" value={draft.min_vram_gb} step={0.5} min={0} max={96} onChange={(v) => set("min_vram_gb", Math.min(96, Math.max(0, v)))} />

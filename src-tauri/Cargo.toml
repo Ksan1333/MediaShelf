@@ -38,5 +38,9 @@ zip = { version = "9.5.0", default-features = false, features = ["deflate"] }
 
 
 
+[target.'cfg(windows)'.dependencies]
+# GPU のメモリをプロセスごとに見る（パフォーマンス カウンター）・ComfyUI のポートを開いているプロセス・プロセスの名前（gpu_proc.rs）
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Performance", "Win32_System_Threading", "Win32_NetworkManagement_IpHelper"] }
+
 [dev-dependencies]
 tempfile = "3"

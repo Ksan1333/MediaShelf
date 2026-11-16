@@ -52,9 +52,12 @@ pub struct GpuInfo {
     pub name: String,
     pub vram_total: u64,
     pub vram_free: u64,
-    /// ComfyUI（PyTorch）がすでに確保している量。読み込んだモデルもこの中にある
+    /// ComfyUI（PyTorch）がすでに確保している量。DynamicVRAM（comfy-aimdo）で読み込んだモデルは PyTorch の外にあり、ここに入らない
     #[serde(default)]
     pub torch_vram_total: u64,
+    /// PyTorch が確保していて、いま使っていない量（`vram_free` に含まれている）
+    #[serde(default)]
+    pub torch_vram_free: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -127,6 +130,7 @@ pub fn parse_system_stats(body: &Value) -> Result<SystemStats, ComfyError> {
             vram_total: d.get("vram_total").and_then(Value::as_u64).unwrap_or(0),
             vram_free: d.get("vram_free").and_then(Value::as_u64).unwrap_or(0),
             torch_vram_total: d.get("torch_vram_total").and_then(Value::as_u64).unwrap_or(0),
+            torch_vram_free: d.get("torch_vram_free").and_then(Value::as_u64).unwrap_or(0),
         })
         .collect();
     let comfyui_version = body
@@ -295,6 +299,28 @@ impl ComfyClient {
 
     fn url(&self, path: &str) -> String {
         format!("{}{}", self.base, path)
+    }
+
+    /// 接続先（`http://127.0.0.1:8188` など。末尾の / はない）
+    pub fn base(&self) -> &str {
+        &self.base
+    }
+
+    /// 読み込んだモデルを降ろしてもらう（`/free`）。ComfyUI は手が空いていればすぐに降ろす。
+    /// 実行結果のキャッシュ（読み込んだチェックポイントなど）は消さないので、次の 1 枚でファイルから読み直すことはない
+    pub async fn free_models(&self) -> Result<(), ComfyError> {
+        let res = self
+            .http
+            .post(self.url("/free"))
+            .json(&json!({ "unload_models": true }))
+            .send()
+            .await
+            .map_err(|e| ComfyError::Unreachable(e.to_string()))?;
+        if res.status().is_success() {
+            Ok(())
+        } else {
+            Err(ComfyError::BadResponse(res.status().to_string()))
+        }
     }
 
     async fn get_json(&self, path: &str) -> Result<Value, ComfyError> {

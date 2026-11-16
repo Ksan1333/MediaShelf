@@ -26,7 +26,8 @@ use kiln_core::{
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 
-use crate::{AppState, gpu::GpuReading};
+use crate::{AppState, gpu::GpuReading, gpu_proc};
+use kiln_core::settings::Settings;
 
 pub fn now_secs() -> i64 {
     SystemTime::now()
@@ -236,13 +237,109 @@ pub(crate) fn thermal_config(
         .unwrap_or_default()
 }
 
-/// GPU のメモリが足りなければ、待つ理由を返す（ComfyUI に GPU の様子を聞く。聞けなければ待たない）。
-pub(crate) async fn vram_wait(client: &ComfyClient, need_gb: f32) -> Option<String> {
-    if need_gb <= 0.0 {
+/// 焼き始める前に、GPU のメモリが足りるかを確かめる。足りなければ待つ理由を返す（ComfyUI に聞けなければ待たない）。
+///
+/// - ComfyUI のプロセスが持っている VRAM は使える側に数える（[`kiln_core::vram::usable_bytes`]）。
+///   焼いたあとに ComfyUI が持ったままのモデル（DynamicVRAM で PyTorch の外にあるものも）で待ち続けない
+/// - 足りなければ一度だけ、Kiln が持っているものを空けてから確かめ直す（`tried`。足りたら戻す）。
+///   Kiln の LLM（Ollama）に読み込まれた Kiln のモデルを降ろす。ComfyUI のプロセスが分からないとき
+///   （別の PC の ComfyUI など）は、ComfyUI にもモデルを降ろしてもらう
+pub(crate) async fn vram_wait(
+    app: &AppHandle,
+    client: &ComfyClient,
+    settings: &Settings,
+    tried: &mut bool,
+) -> Option<String> {
+    if settings.min_vram_gb <= 0.0 {
         return None;
     }
-    let usable = client.system_stats().await.ok().and_then(|s| kiln_core::vram::usable_bytes(&s));
-    kiln_core::vram::wait_reason(usable, need_gb)
+    let (reason, comfy_known) = vram_check(app, client, settings.min_vram_gb).await;
+    let Some(reason) = reason else {
+        *tried = false;
+        return None;
+    };
+    if *tried {
+        return Some(reason);
+    }
+    *tried = true;
+    let mut freed = unload_kiln_llm(settings).await;
+    if !comfy_known && client.free_models().await.is_ok() {
+        freed = true;
+    }
+    if !freed {
+        return Some(reason);
+    }
+    // ComfyUI・Ollama が降ろし終えるのを少し待ってから確かめ直す
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let (again, _) = vram_check(app, client, settings.min_vram_gb).await;
+    if again.is_none() {
+        *tried = false;
+    }
+    again
+}
+
+/// GPU のメモリが足りるか。返すのは（待つ理由、ComfyUI のプロセスの持ち分が分かったか）。
+async fn vram_check(app: &AppHandle, client: &ComfyClient, need_gb: f32) -> (Option<String>, bool) {
+    let Ok(stats) = client.system_stats().await else {
+        return (None, false);
+    };
+    let share = match comfy_pid(app, client.base()) {
+        Some(pid) => tauri::async_runtime::spawn_blocking(move || {
+            let share = gpu_proc::share_of(&gpu_proc::per_process(), pid)?;
+            // 同じ GPU を多く使っているほかのプロセス（256MB 以上の 3 つまで）の名前。
+            // 名前が読めないもの・Windows 自身のもの（dwm.exe など）は、閉じられないので出さない
+            let heavy: Vec<(String, u64)> = share
+                .others
+                .iter()
+                .filter(|(_, bytes)| *bytes >= 256 << 20)
+                .filter_map(|&(p, bytes)| {
+                    let name = gpu_proc::process_name(p)?;
+                    (!gpu_proc::is_system_process(&name)).then_some((name, bytes))
+                })
+                .take(3)
+                .collect();
+            Some((share.own, heavy))
+        })
+        .await
+        .ok()
+        .flatten(),
+        None => None,
+    };
+    let (own, heavy) = match share {
+        Some((own, heavy)) => (Some(own), heavy),
+        None => (None, Vec::new()),
+    };
+    let usable = kiln_core::vram::usable_bytes(&stats, own);
+    (kiln_core::vram::wait_reason(usable, need_gb, &heavy), own.is_some())
+}
+
+/// この PC の ComfyUI のプロセス（接続先のポートを待ち受けているもの。分からなければ Kiln が起動したもの）。
+/// 別の PC の ComfyUI なら None。
+fn comfy_pid(app: &AppHandle, base: &str) -> Option<u32> {
+    let url = tauri::Url::parse(base).ok()?;
+    let host = url.host_str()?;
+    let local = host.eq_ignore_ascii_case("localhost")
+        || host
+            .trim_matches(['[', ']'])
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback() || ip.is_unspecified());
+    if !local {
+        return None;
+    }
+    let port = url.port_or_known_default()?;
+    gpu_proc::listener_pid(port).or_else(|| app.state::<AppState>().comfy.status().pid)
+}
+
+/// Kiln の LLM（Ollama）に読み込まれている Kiln のモデル（本文の道具・画像を見るモデル）を VRAM から降ろす。降ろしたら true。
+async fn unload_kiln_llm(settings: &Settings) -> bool {
+    let models: Vec<String> = [&settings.llm.model, &settings.vision_model]
+        .into_iter()
+        .filter(|m| !m.trim().is_empty())
+        .cloned()
+        .collect();
+    kiln_core::llm::unload_loaded(&settings.llm, &models)
+        .await
+        .is_ok_and(|done| !done.is_empty())
 }
 
 /// GPU の温度を2秒ごとに見張る。
@@ -442,6 +539,8 @@ async fn drive(app: AppHandle, mut req: RunRequest, wf: Workflow, mut run: Targe
     );
 
     let mut error_message = None;
+    // GPU のメモリが足りないときに、Kiln が持っているものを空けたか（足りたら戻す）
+    let mut vram_tried = false;
     let final_phase: &'static str = loop {
         if app.state::<AppState>().cancel.load(Ordering::SeqCst) {
             break "cancelled";
@@ -458,7 +557,7 @@ async fn drive(app: AppHandle, mut req: RunRequest, wf: Workflow, mut run: Targe
             continue;
         }
         // ほかのアプリが GPU を使っていてメモリが足りない間は、焼かずに待つ
-        if let Some(message) = vram_wait(&client, settings.min_vram_gb).await {
+        if let Some(message) = vram_wait(&app, &client, &settings, &mut vram_tried).await {
             emit(update(run_id, &run, "paused", None, Some(message)));
             tokio::time::sleep(Duration::from_secs(3)).await;
             continue;

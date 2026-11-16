@@ -173,6 +173,8 @@ async fn drive(
     let mut message = None;
     let mut queue = cells.into_iter();
     let mut current = queue.next();
+    // GPU のメモリが足りないときに、Kiln が持っているものを空けたか（足りたら戻す）
+    let mut vram_tried = false;
     let final_phase: &'static str = loop {
         if app.state::<AppState>().cancel.load(Ordering::SeqCst) {
             break "cancelled";
@@ -186,7 +188,7 @@ async fn drive(
             tokio::time::sleep(Duration::from_secs(3)).await;
             continue;
         }
-        if let Some(message) = runner::vram_wait(&client, settings.min_vram_gb).await {
+        if let Some(message) = runner::vram_wait(&app, &client, &settings, &mut vram_tried).await {
             emit("paused", done, None, Some(message));
             tokio::time::sleep(Duration::from_secs(3)).await;
             continue;

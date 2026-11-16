@@ -559,9 +559,83 @@ pub async fn list_models(cfg: &LlmConfig) -> Result<Vec<String>, LlmError> {
         .unwrap_or_default())
 }
 
+// ---- VRAM を空ける ----
+
+/// Ollama の `/api/ps` の応答から、いま読み込まれているモデルの名前。
+fn loaded_models(body: &Value) -> Vec<String> {
+    body.get("models")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(|m| m.get("name").or_else(|| m.get("model"))?.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Ollama のモデルの名前が同じか（`qwen3` と `qwen3:latest` は同じ）。
+fn same_model(a: &str, b: &str) -> bool {
+    let norm = |s: &str| {
+        let s = s.trim().to_ascii_lowercase();
+        if s.contains(':') { s } else { format!("{s}:latest") }
+    };
+    norm(a) == norm(b)
+}
+
+/// Ollama にいま読み込まれているモデルのうち、`models` にあるものを VRAM から降ろす（`keep_alive: 0`）。
+/// 降ろしたモデルの名前を返す。Ollama 以外（LM Studio など）では何もしない。
+pub async fn unload_loaded(cfg: &LlmConfig, models: &[String]) -> Result<Vec<String>, LlmError> {
+    if !matches!(cfg.provider, LlmProvider::Ollama) || models.is_empty() {
+        return Ok(Vec::new());
+    }
+    let http = reqwest::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(15))
+        .build()
+        .expect("HTTP クライアントの初期化");
+    let body: Value = http
+        .get(url(cfg, "/api/ps"))
+        .send()
+        .await
+        .map_err(|e| LlmError::Unreachable(e.to_string()))?
+        .json()
+        .await
+        .map_err(|e| LlmError::BadResponse(e.to_string()))?;
+    let mut done = Vec::new();
+    for name in loaded_models(&body) {
+        if !models.iter().any(|m| same_model(m, &name)) {
+            continue;
+        }
+        let res = http
+            .post(url(cfg, "/api/generate"))
+            .json(&json!({ "model": name, "keep_alive": 0 }))
+            .send()
+            .await
+            .map_err(|e| LlmError::Unreachable(e.to_string()))?;
+        if res.status().is_success() {
+            done.push(name);
+        }
+    }
+    Ok(done)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_loaded_ollama_models_and_matches_names() {
+        let body = json!({"models": [
+            {"name": "qwen3:8b", "model": "qwen3:8b", "size_vram": 5_000_000_000u64},
+            {"model": "gemma3:latest"},
+        ]});
+        assert_eq!(loaded_models(&body), ["qwen3:8b", "gemma3:latest"]);
+        assert!(loaded_models(&json!({})).is_empty());
+        assert!(same_model("gemma3", "gemma3:latest"));
+        assert!(same_model(" Qwen3:8B ", "qwen3:8b"));
+        assert!(!same_model("qwen3:8b", "qwen3:4b"));
+        assert!(!same_model("qwen3", "qwen3:8b"));
+    }
 
     #[test]
     fn revise_prompt_includes_instruction_and_issues() {

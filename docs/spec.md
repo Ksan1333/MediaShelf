@@ -52,8 +52,12 @@
 
 同じ GPU をほかのアプリ（Basho のローカル AI など）と分け合うため、1 枚焼く前に ComfyUI の `/system_stats` で GPU のメモリを確かめる。
 
-- ComfyUI が使える量 = GPU の空き（`vram_free`）＋ ComfyUI がすでに確保している量（`torch_vram_total`。読み込み済みのモデルを含む）。自分の分で待ち続けないよう、確保済みの分は使える側に数える
+- ComfyUI 自身が持っているメモリで待ち続けないよう、ComfyUI が持っている分は使える側に数える
+  - この PC の ComfyUI なら（接続先のポートを待ち受けているプロセス、分からなければ Kiln が起動したもの）: ComfyUI が使える量 = CUDA の空き（`vram_free` − `torch_vram_free`）＋ ComfyUI のプロセスがいま持っている VRAM。プロセスごとの量は Windows のパフォーマンス カウンター「GPU Process Memory\Dedicated Usage」（タスク マネージャーと同じ値）で読む（`gpu_proc.rs`。NVML は WDDM ではプロセスごとの量を返さない）。DynamicVRAM（comfy-aimdo）では読み込んだモデルが PyTorch の外にあり、`torch_vram_total` に入らないため
+  - 別の PC の ComfyUI など、プロセスが分からなければ: GPU の空き（`vram_free`）＋ PyTorch がすでに確保している量（`torch_vram_total`）
 - これが設定の「焼き始めるのに要る量」（既定 6GB）に届かない間は、一時停止として 3 秒ごとに確かめ直す（温度の一時停止と同じ表示）。0 なら確かめない
+  - 足りないと分かったら一度だけ、Kiln が持っているものを空けてから確かめ直す（足りたら戻す）: Kiln の LLM（Ollama）に読み込まれた本文の道具・画像を見るモデルを降ろす（`keep_alive: 0`）。ComfyUI のプロセスが分からないときは、ComfyUI にも `/free`（`unload_models`）でモデルを降ろしてもらう（実行結果のキャッシュは残す）
+  - 待つときは、同じ GPU を多く使っているほかのプロセス（256MB 以上の 3 つまで）の名前と量を出す
 - `/system_stats` から GPU の情報を取れないときは待たない
 - 目標枚数モードと試し焼き（X/Y）で確かめる。アップスケールは確かめない
 

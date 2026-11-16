@@ -11,6 +11,7 @@ mod comfyproc;
 mod disk;
 mod doctor;
 mod gpu;
+mod gpu_proc;
 mod materials;
 mod postproc;
 mod queue;
