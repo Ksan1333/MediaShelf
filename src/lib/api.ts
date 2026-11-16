@@ -206,6 +206,25 @@ export interface Settings {
   /** 焼き始めるのに要る GPU のメモリ（GB）。0 なら確かめない */
   min_vram_gb: number;
   negative_presets: NegativePreset[];
+  /** Kiln で保存・ダウンロードしたとき、Civitai のアカウントでもすること */
+  civitai_sync: CivitaiSync;
+}
+
+/** Civitai のコレクション（入れる先として覚えておく分） */
+export interface CollectionRef {
+  id: number;
+  /** 知らせに出す名前（選んだときの名前） */
+  name: string;
+}
+
+/** Kiln で保存・ダウンロードしたとき、Civitai のアカウントでもすること（API キーに書き込みの権限が要る） */
+export interface CivitaiSync {
+  /** 作例に保存した画像を入れるコレクション。null なら入れない */
+  image_collection: CollectionRef | null;
+  /** 作例に保存した画像に 👍 を付ける（付いていればそのまま） */
+  like_images: boolean;
+  /** ダウンロードしたモデルを入れるコレクション。null なら入れない */
+  model_collection: CollectionRef | null;
 }
 
 export interface NegativePreset {
@@ -551,13 +570,18 @@ export const api = {
   imageSummary: (id: number) => call<Summary>("image_summary", { id }),
   taggerModels: (baseUrl: string) => call<string[]>("tagger_models", { baseUrl }),
   /** archive: ComfyUI ではなく退避先（OFF）に置く */
-  civitaiDownload: (model: CivitaiModel, versionId: number, archive = false) => call<string>("civitai_download", { req: { model, versionId, archive } }),
+  civitaiDownload: (model: CivitaiModel, versionId: number, archive = false, skipCivitaiSync = false) =>
+    call<string>("civitai_download", { req: { model, versionId, archive, skipCivitaiSync } }),
   civitaiCancel: (key: string) => call<void>("civitai_cancel", { key }),
   civitaiImport: (url: string) => call<ImportResult>("civitai_import", { url }),
   civitaiImportVersion: (versionId: number) => call<ImportResult>("civitai_import_version", { versionId }),
   civitaiPostImages: (postId: number) => call<ImageGen[]>("civitai_post_images", { postId }),
   civitaiSavedOverview: () => call<SavedOverview>("civitai_saved_overview"),
   civitaiSavedModels: (ids: number[]) => call<SavedModel[]>("civitai_saved_models", { ids }),
+  /** 自分のコレクションと、いまの API キーでできること（Kiln で保存・ダウンロードしたものを入れる先を選ぶ） */
+  civitaiSyncTargets: () => call<SyncTargets>("civitai_sync_targets"),
+  /** 非公開のコレクションを作る */
+  civitaiCreateCollection: (name: string, kind: "Image" | "Model") => call<CivitaiCollection>("civitai_create_collection", { name, kind }),
   civitaiExamples: (versionId: number, nsfw: boolean) => call<ImageGen[]>("civitai_examples", { versionId, nsfw }),
   civitaiSetToken: (token: string) => call<void>("civitai_set_token", { token }),
   civitaiClearToken: () => call<void>("civitai_clear_token"),
@@ -662,6 +686,7 @@ export const DEFAULT_SETTINGS: Settings = {
   blind_work_minutes: 20,
   blind_rest_minutes: 3,
   min_vram_gb: 6,
+  civitai_sync: { image_collection: null, like_images: false, model_collection: null },
   // kiln-core の default_negative_presets と同じ
   negative_presets: [
     { name: "文字・透かしを避ける", tags: "text, watermark, signature, logo, username, artist name" },
@@ -722,7 +747,8 @@ export type EventName =
   | "refs-save"
   | "model-move"
   | "site-download"
-  | "civitai-saved-scan";
+  | "civitai-saved-scan"
+  | "civitai-sync";
 
 export function onEvent<T>(name: EventName, handler: (payload: T) => void): () => void {
   if (!inTauri()) return () => {};
@@ -1054,6 +1080,24 @@ export interface RefSaveRequest {
   /** imageIds の画像それぞれの投稿を、まるごと保存する */
   wholePost?: boolean;
   label?: string;
+  /** Civitai のアカウントには反映しない（Civitai の「保存したもの」から取り込むとき） */
+  skipCivitaiSync?: boolean;
+}
+
+/** Kiln で保存・ダウンロードしたものを、Civitai のアカウントにも反映した結果（civitai-sync） */
+export interface CivitaiSyncUpdate {
+  label: string;
+  kind: "images" | "model";
+  /** running は 👍 を付けている途中（多いときだけ知らせる） */
+  state: "running" | "done";
+  total: number;
+  /** 入れたコレクションの名前（入れなかった・入れられなかったら null） */
+  collection: string | null;
+  likeTotal: number;
+  liked: number;
+  alreadyLiked: number;
+  likeFailed: number;
+  errors: string[];
 }
 
 /** 作例の保存の進み具合 */
@@ -1078,14 +1122,30 @@ export interface CivitaiAccount {
   username: string;
 }
 
-export interface SavedCollection {
+/** Civitai のコレクション */
+export interface CivitaiCollection {
   id: number;
   name: string;
   /** "Model" / "Image" / "Post" / "Article"（決まっていなければ空） */
   kind: string;
+  /** "Bookmark"（サイトのモデルの「保存」の入れ物）など。ふつうは空 */
   mode: string;
+  /** "Private" / "Public" / "Unlisted" */
   read: string;
   userId: number;
+}
+
+/** 設定で、Civitai に反映する先を選ぶための情報 */
+export interface SyncTargets {
+  /** 自分のコレクション */
+  collections: CivitaiCollection[];
+  /** いまの API キーで、コレクションに入れられるか（分からなければ null） */
+  canCollect: boolean | null;
+  /** いまの API キーで、👍 を付けられるか（分からなければ null） */
+  canLike: boolean | null;
+}
+
+export interface SavedCollection extends CivitaiCollection {
   own: boolean;
   models: number[];
   posts: number[];

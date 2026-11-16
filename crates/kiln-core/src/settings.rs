@@ -113,6 +113,36 @@ pub struct Settings {
     /// 焼き始めるのに要る GPU のメモリ（GB）。ComfyUI が使える量（空き＋ComfyUI が確保済みの分）が
     /// これに届かない間は待つ（ほかのアプリと GPU を分け合うため）。0 なら確かめない
     pub min_vram_gb: f32,
+    /// Kiln で保存・ダウンロードしたとき、Civitai のアカウントでもすること
+    pub civitai_sync: CivitaiSync,
+}
+
+/// Civitai のコレクション（入れる先として覚えておく分）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CollectionRef {
+    pub id: u64,
+    /// 知らせに出す名前（選んだときの名前）
+    pub name: String,
+}
+
+/// Kiln で保存・ダウンロードしたとき、Civitai のアカウントでもすること（API キーに書き込みの権限が要る）。
+/// Civitai の「保存したもの」から取り込んだもの（もう Civitai にあるもの）には何もしない。
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CivitaiSync {
+    /// 作例に保存した画像を入れるコレクション。None なら入れない
+    pub image_collection: Option<CollectionRef>,
+    /// 作例に保存した画像に 👍 を付ける（付いていればそのまま）
+    pub like_images: bool,
+    /// ダウンロードしたモデルを入れるコレクション。None なら入れない
+    pub model_collection: Option<CollectionRef>,
+}
+
+impl CivitaiSync {
+    /// 作例を保存したときに、Civitai ですることがあるか
+    pub fn for_images(&self) -> bool {
+        self.image_collection.is_some() || self.like_images
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -229,6 +259,7 @@ impl Default for Settings {
             blind_work_minutes: 20,
             blind_rest_minutes: 3,
             min_vram_gb: 6.0,
+            civitai_sync: CivitaiSync::default(),
         }
     }
 }
@@ -315,6 +346,16 @@ mod tests {
         assert_eq!(s.llm.model, "qwen3:8b");
         assert_eq!(s.llm.base_url, "http://127.0.0.1:11434");
         assert_eq!(s.comfy_url, "http://127.0.0.1:8188");
+        // 前の版の設定には Civitai の連携がない。何もしない
+        assert_eq!(s.civitai_sync, CivitaiSync::default());
+        assert!(!s.civitai_sync.for_images());
+        let s: Settings = serde_json::from_str(
+            r#"{"civitai_sync": {"like_images": true, "model_collection": {"id": 7, "name": "モデル"}}}"#,
+        )
+        .unwrap();
+        assert!(s.civitai_sync.for_images());
+        assert_eq!(s.civitai_sync.image_collection, None);
+        assert_eq!(s.civitai_sync.model_collection.map(|c| c.id), Some(7));
     }
 
     #[test]

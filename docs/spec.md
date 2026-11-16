@@ -27,6 +27,7 @@
 | F7-5 | サイトの画面（Civitai・Hugging Face・AI 画像の投稿サイトを Kiln のウィンドウの中で開く。サムネイルの DL・保存、右の欄でモデル・画像・投稿のページから、要るモデル・プロンプト・設定を焼成の画面とレシピ帳に反映） | Should |
 | F7-6 | 作例（Civitai の画像をプロンプト・設定ごと保存し、レシピ帳で見る。投稿ごと、アカウントの保存したもの〔コレクション〕ごとまとめて） | Should |
 | F7-7 | 素材の ON / OFF（OFF で退避先へ移して SSD を空ける。削除は両方からごみ箱へ） | Should |
+| F7-8 | Civitai への反映（作例に保存した画像に 👍・コレクションに入れる、ダウンロードしたモデルをコレクションに入れる） | Could |
 | F8 | 窯の温度（GPU 温度の監視と自動停止） | Must |
 
 ## 品質ゲートの判定（`kiln-core::gate`）
@@ -100,6 +101,16 @@
 
 - 設定で登録した API キーの持ち主のアカウントを読む（`/api/v1/me`）。コレクションは公開の API にないため、サイトが使う内部の API（tRPC の `collection.getAllUser`・`collection.getAllCollectionItems`）をキーで呼ぶ。キーには Collections の読み取りの権限が要る
 - 画像・投稿は作例にまとめて保存し、モデルは `/api/v1/models?ids=` で大きさと版を読み、手持ちか（ON・OFF・別の版）を確かめてから、選んだものをまとめてダウンロードする（置き場所は ON か OFF）。記事のコレクションは扱わない
+
+## Civitai への反映（`src-tauri::civitai_sync`・`kiln-core::civitai_sync`）
+
+- 設定の `civitai_sync`: `like_images`（作例に保存した画像に 👍）・`image_collection`（作例の画像を入れるコレクション）・`model_collection`（ダウンロードしたモデルを入れるコレクション）。コレクションは id と、知らせに出す名前を覚える。既定はどれもしない
+- 作例の保存が終わったあと、保存した画像（もう作例にあったものも含む）に行う。Civitai のモデルのダウンロードが終わったあと、モデルをコレクションに入れる。中止した保存と、Civitai の「保存したもの」から取り込んだもの（もう Civitai にある。`skipCivitaiSync`）には何もしない
+- コレクションに入れる: tRPC の `collection.bulkSaveItems`（POST。100 件ずつ。入っているものは Civitai が飛ばす）。キーに Collections の Write が要る
+- 👍: Civitai には付け外しの切り替え（`reaction.toggle`）しかないので、先に `reaction.getMyImageReactions` で付いているかを確かめ（Profile & Settings の Read が要る。確かめられなければ 1 つも切り替えない）、付いていないものにだけ切り替える（Social の Write が要る）。確かめたあとに付いた・読み取りの遅れで外してしまったときは、付け直す
+- 👍 の回数の制限（Civitai: 1 分に 60・10 分に 300・1 時間に 1000・1 日に 5000）に収まるよう、Kiln の全体で 2.1 秒ずつあける（保存の仕事が同時に動いても合わせる）。制限に当たったら 60 秒待って 1 度だけやり直す。キーの権限・制限・接続の問題なら、残りはやめて知らせる
+- 結果は `civitai-sync` で知らせ、お知らせに出す（5 枚以上に 👍 を付けるときは、始めにも出す）。うまくいかなくても Kiln の保存・ダウンロードはそのまま
+- 設定の欄は、自分のコレクション（`collection.getAllUser` のうち持ち主が自分のもの。種類が合うものと、種類の決まっていないもの）を出し、非公開のコレクションを作れる（`collection.upsert`）。`/api/v1/me` の `tokenScope` から、いまのキーでコレクションに入れられるか・👍 を付けられるかを出し、選んだことに権限が足りなければ、キーの作り直しを促す
 
 ## モデルの ON / OFF（`src-tauri::archive`）
 

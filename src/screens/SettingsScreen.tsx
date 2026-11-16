@@ -6,6 +6,7 @@ import { DoctorPanel } from "../components/DoctorPanel";
 import { PathField } from "../components/PathField";
 import { WorkDirPanel } from "../components/WorkDirPanel";
 import { DiskPanel } from "../components/DiskPanel";
+import { CivitaiSyncFields } from "../components/CivitaiSyncFields";
 import { ComfyProcessPanel } from "../components/ComfyProcessPanel";
 import { ComfySetup, type ComfyInstalled } from "../components/ComfySetup";
 import { ask } from "../components/Overlay";
@@ -402,7 +403,7 @@ export function SettingsScreen({ settings, onSaved, tab, onTab }: Props) {
                 <span className="muted">サイトの画面で開く Civitai と、モデル・画像の情報を読むところ。どちらも同じアカウント・API キーで使えます。</span>
               </div>
               <div className="field">
-                <label htmlFor="token">API キー（ダウンロードと、アカウントの「保存したもの」の読み込みに必要）</label>
+                <label htmlFor="token">API キー（ダウンロード・アカウントの「保存したもの」の読み込み・Civitai への反映に必要）</label>
                 <div style={{ display: "flex", gap: 8 }}>
                   <input
                     id="token"
@@ -429,6 +430,7 @@ export function SettingsScreen({ settings, onSaved, tab, onTab }: Props) {
                   {tokenMessage && ` ${tokenMessage}`}
                 </span>
               </div>
+              <CivitaiSyncFields value={draft.civitai_sync} onChange={(v) => set("civitai_sync", v)} hasToken={hasToken} />
               <label style={{ display: "flex", gap: 10, alignItems: "flex-start", fontSize: 14 }}>
                 <input type="checkbox" checked={draft.allow_pickle} onChange={(e) => set("allow_pickle", e.target.checked)} style={{ width: 20, height: 20 }} />
                 .safetensors 以外（.ckpt / .pt）のダウンロードも許可する（任意のコードを実行される恐れがあるため非推奨）

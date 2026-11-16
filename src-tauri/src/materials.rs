@@ -101,6 +101,9 @@ pub struct DownloadRequest {
     /// ComfyUI の models ではなく、退避先（HDD など。OFF の状態）に置く
     #[serde(default)]
     pub archive: bool,
+    /// Civitai のアカウントには反映しない（Civitai の「保存したもの」から取り込むとき。もう Civitai にある）
+    #[serde(default)]
+    pub skip_civitai_sync: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -190,7 +193,7 @@ pub fn start_download(app: AppHandle, req: DownloadRequest) -> Result<String, St
     let cancel = register(&app, &base)?;
 
     tauri::async_runtime::spawn(async move {
-        let _permit = limit.acquire_owned().await;
+        let permit = limit.acquire_owned().await;
         let client = CivitaiClient::new(s.civitai_base.clone(), Some(tok));
         let result = client
             .download(
@@ -228,6 +231,11 @@ pub fn start_download(app: AppHandle, req: DownloadRequest) -> Result<String, St
                 // 置いたモデルが ComfyUI の一覧にすぐ出るように
                 refresh_model_dirs(&app);
                 finish(&app, &base, "done", msg);
+                // Civitai のアカウントにも反映する（設定でコレクションを選んでいれば）。ほかのダウンロードは待たせない
+                drop(permit);
+                if !req.skip_civitai_sync {
+                    crate::civitai_sync::after_model_downloaded(&app, req.model.id, &req.model.name).await;
+                }
             }
             Err(CivitaiError::Cancelled) => finish(
                 &app,

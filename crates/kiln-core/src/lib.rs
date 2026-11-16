@@ -20,6 +20,7 @@ pub mod backup;
 pub mod check;
 pub mod civitai;
 pub mod civitai_page;
+pub mod civitai_sync;
 pub mod comfy;
 pub mod crack;
 pub mod disk;

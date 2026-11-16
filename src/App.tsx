@@ -16,6 +16,7 @@ import {
   DEFAULT_SETTINGS,
   inTauri,
   onEvent,
+  type CivitaiSyncUpdate,
   type DownloadUpdate,
   type FirePreset,
   type GpuReading,
@@ -26,6 +27,7 @@ import {
   type SaveUpdate,
   type Settings,
 } from "./lib/api";
+import { syncMessage } from "./lib/civitaiSync";
 import { useKilnActivity } from "./lib/kiln";
 
 type ScreenId = "fire" | "recipes" | "kilnout" | "site" | "materials" | "heat" | "settings";
@@ -113,6 +115,15 @@ export default function App() {
             u.failed > 0 ? "warn" : "good",
           );
         else if (u.state === "error") toast(u.message ?? "作例を保存できませんでした", "bad");
+      }),
+    [],
+  );
+  // 保存・ダウンロードしたものを Civitai のアカウントにも反映した結果（設定の「Civitai でも」）
+  useEffect(
+    () =>
+      onEvent<CivitaiSyncUpdate>("civitai-sync", (u) => {
+        const m = syncMessage(u);
+        if (m.text) toast(m.text, m.kind);
       }),
     [],
   );

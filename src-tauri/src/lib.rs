@@ -6,6 +6,7 @@ mod archive;
 mod browser;
 mod civitai_import;
 mod civitai_saved;
+mod civitai_sync;
 mod comfy_setup;
 mod comfyproc;
 mod disk;
@@ -391,6 +392,22 @@ async fn civitai_import_version(app: AppHandle, version_id: u64) -> Result<civit
 #[tauri::command]
 async fn civitai_saved_overview(app: AppHandle) -> Result<civitai_saved::SavedOverview, String> {
     civitai_saved::overview(&app).await
+}
+
+/// 自分のコレクションと、いまの API キーでできること（保存・ダウンロードしたものを Civitai でも入れる先を、設定で選ぶ）。
+#[tauri::command]
+async fn civitai_sync_targets(app: AppHandle) -> Result<civitai_sync::SyncTargets, String> {
+    civitai_sync::targets(&app).await
+}
+
+/// 非公開のコレクションを作る（kind は "Image" か "Model"）。
+#[tauri::command]
+async fn civitai_create_collection(
+    app: AppHandle,
+    name: String,
+    kind: String,
+) -> Result<kiln_core::civitai::CivitaiCollection, String> {
+    civitai_sync::create_collection(&app, &name, &kind).await
 }
 
 /// 保存したモデルをまとめて読む（ダウンロードの前に、大きさと手持ちかを見せる）。
@@ -1466,6 +1483,8 @@ pub fn run() {
             civitai_post_images,
             civitai_saved_overview,
             civitai_saved_models,
+            civitai_sync_targets,
+            civitai_create_collection,
             archived_models,
             model_set_active,
             model_delete,

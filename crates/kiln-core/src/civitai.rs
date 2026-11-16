@@ -43,6 +43,55 @@ pub enum CivitaiError {
         "このトークンには、コレクションを読む権限がありません。Civitai のアカウント設定で、Collections の読み取り（または Full）の権限があるトークンを作り直してください（{0}）"
     )]
     NoScope(String),
+    /// 書き込み（コレクションに入れる・👍 を付ける）とそのための読み取りで、キーに権限がない。中身は何の権限か
+    #[error(
+        "この API キーには、{0}権限がありません。Civitai のアカウント設定（API Keys）で、その権限に印を付けたキー（Creator か Full Access なら入っています）を作り直し、Kiln の設定画面で登録し直してください"
+    )]
+    MissingScope(&'static str),
+    #[error("Civitai の回数の制限に達しました。しばらくしてから試してください")]
+    RateLimited,
+    #[error("Civitai が受け付けませんでした（{0}）")]
+    Refused(String),
+}
+
+/// 書き込みに要るキーの権限（Civitai の API Keys の画面での呼び方）。
+pub const SCOPE_COLLECTIONS_WRITE: &str = "コレクションに入れる（Collections の Write）";
+pub const SCOPE_SOCIAL_WRITE: &str = "👍 を付ける（Social の Write）";
+pub const SCOPE_USER_READ: &str = "自分の 👍 を読む（Profile & Settings の Read）";
+
+/// コレクションに入れるものの種類。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CollectKind {
+    Image,
+    Model,
+}
+
+impl CollectKind {
+    /// Civitai のコレクションの種類の名前
+    pub fn type_name(self) -> &'static str {
+        match self {
+            Self::Image => "Image",
+            Self::Model => "Model",
+        }
+    }
+
+    fn ids_key(self) -> &'static str {
+        match self {
+            Self::Image => "imageIds",
+            Self::Model => "modelIds",
+        }
+    }
+}
+
+/// 👍 の付け外し（Civitai には「付ける」だけの呼び方がなく、切り替えになる）の結果。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Toggled {
+    /// 付けた
+    Created,
+    /// 外した（付いていた）
+    Removed,
+    /// 何も変わらなかった
+    Nothing,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -254,6 +303,30 @@ pub struct SearchQuery {
 pub struct CivitaiAccount {
     pub id: u64,
     pub username: String,
+    /// API キーの権限（Civitai の TokenScope のビット。`/api/v1/me` がキーのときだけ返す）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token_scope: Option<u64>,
+}
+
+/// コレクションに入れるのに要る権限のビット（CollectionsWrite）。
+pub const SCOPE_BITS_COLLECT: u64 = 1 << 18;
+/// 👍 を付けるのに要る権限のビット（SocialWrite と、付いているかを読む UserRead）。
+pub const SCOPE_BITS_LIKE: u64 = (1 << 19) | 1;
+
+impl CivitaiAccount {
+    /// キーにその権限があるか（分からなければ None）
+    pub fn key_allows(&self, bits: u64) -> Option<bool> {
+        self.token_scope.map(|s| s & bits == bits)
+    }
+}
+
+/// `/api/v1/me` の応答を読む。
+pub fn parse_account(v: &Value) -> Option<CivitaiAccount> {
+    Some(CivitaiAccount {
+        id: v.get("id")?.as_u64()?,
+        username: s(v, "username"),
+        token_scope: v.get("tokenScope").and_then(Value::as_u64),
+    })
 }
 
 /// アカウントのコレクション（サイトで「保存」したものの入れ物）。
@@ -335,27 +408,70 @@ pub fn add_collection_items(page: &Value, out: &mut CollectionItems) -> Option<S
     }
 }
 
+/// tRPC のエラーの応答なら（理由の符号, 文言）。
+fn trpc_error(body: &Value) -> Option<(String, String)> {
+    let err = body.get("error")?;
+    let code = err
+        .pointer("/json/data/code")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let msg = err
+        .pointer("/json/message")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    Some((code, msg))
+}
+
 /// tRPC（サイトが使う内部の API）の応答から中身を取り出す。エラーなら分かる言葉にする。
 pub fn trpc_data(body: &Value) -> Result<Value, CivitaiError> {
-    if let Some(err) = body.get("error") {
-        let code = err
-            .pointer("/json/data/code")
-            .and_then(Value::as_str)
-            .unwrap_or("");
-        let msg = err
-            .pointer("/json/message")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string();
-        return Err(match code {
+    if let Some((code, msg)) = trpc_error(body) {
+        return Err(match code.as_str() {
             "UNAUTHORIZED" => CivitaiError::TokenRejected,
             "FORBIDDEN" => CivitaiError::NoScope(msg),
-            _ => CivitaiError::BadResponse(if msg.is_empty() { code.to_string() } else { msg }),
+            _ => CivitaiError::BadResponse(if msg.is_empty() { code } else { msg }),
         });
     }
     body.pointer("/result/data/json")
         .cloned()
         .ok_or_else(|| CivitaiError::BadResponse("応答の形が想定と違います".into()))
+}
+
+/// 書き込み（と、そのための読み取り）の応答から中身を取り出す。`scope` は要る権限の説明。
+/// キーの権限が足りないときの Civitai の文言は「Your API key does not have the required scope for this action」。
+/// それ以外の FORBIDDEN（ほかの人のコレクション・メールの確認がまだ など）は、Civitai の文言のまま返す。
+pub fn trpc_scoped_data(body: &Value, scope: &'static str) -> Result<Value, CivitaiError> {
+    if let Some((code, msg)) = trpc_error(body) {
+        return Err(match code.as_str() {
+            "UNAUTHORIZED" => CivitaiError::TokenRejected,
+            "FORBIDDEN" if msg.to_ascii_lowercase().contains("scope") => {
+                CivitaiError::MissingScope(scope)
+            }
+            "TOO_MANY_REQUESTS" => CivitaiError::RateLimited,
+            _ => CivitaiError::Refused(if msg.is_empty() { code } else { msg }),
+        });
+    }
+    // 書き込みは中身のない応答もある
+    body.pointer("/result/data")
+        .map(|d| d.get("json").cloned().unwrap_or(Value::Null))
+        .ok_or_else(|| CivitaiError::BadResponse("応答の形が想定と違います".into()))
+}
+
+/// reaction.getMyImageReactions の応答（画像の id → 付けている反応）から、👍 を付けている画像を読む。
+pub fn parse_liked(v: &Value) -> Vec<u64> {
+    let mut out: Vec<u64> = v
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(_, r)| {
+            r.as_array()
+                .is_some_and(|a| a.iter().any(|x| x.as_str() == Some("Like")))
+        })
+        .filter_map(|(id, _)| id.parse().ok())
+        .collect();
+    out.sort_unstable();
+    out
 }
 
 #[derive(Debug, Clone)]
@@ -569,35 +685,119 @@ impl CivitaiClient {
             .json()
             .await
             .map_err(|e| CivitaiError::BadResponse(e.to_string()))?;
-        Ok(CivitaiAccount {
-            id: v
-                .get("id")
-                .and_then(Value::as_u64)
-                .ok_or(CivitaiError::TokenRejected)?,
-            username: s(&v, "username"),
-        })
+        parse_account(&v).ok_or(CivitaiError::TokenRejected)
     }
 
-    /// サイトの内部の API（tRPC）を、トークンで呼ぶ。公開の API にない「自分のコレクション」を読むのに使う。
-    async fn trpc(&self, procedure: &str, input: Value) -> Result<Value, CivitaiError> {
+    /// サイトの内部の API（tRPC）を、トークンで呼ぶ。公開の API にない「自分のコレクション」を読む・
+    /// コレクションに入れる・👍 を付けるのに使う。`write` なら書き込み（POST）。戻り値は応答の JSON そのまま。
+    async fn trpc_raw(&self, procedure: &str, input: Value, write: bool) -> Result<Value, CivitaiError> {
         let token = self.token.as_ref().ok_or(CivitaiError::NeedAccountToken)?;
-        let input = serde_json::json!({ "json": input }).to_string();
-        let res = self
-            .http
-            .get(format!("{}/api/trpc/{procedure}", self.base))
-            .query(&[("input", input)])
+        let url = format!("{}/api/trpc/{procedure}", self.base);
+        let input = serde_json::json!({ "json": input });
+        let req = if write {
+            self.http.post(url).json(&input)
+        } else {
+            self.http.get(url).query(&[("input", input.to_string())])
+        };
+        let res = req
             .bearer_auth(token)
             .timeout(Duration::from_secs(60))
             .send()
             .await
             .map_err(|e| CivitaiError::Unreachable(e.to_string()))?;
         let status = res.status();
+        if status.as_u16() == 429 {
+            return Err(CivitaiError::RateLimited);
+        }
         // エラーの応答も JSON（error.json.data.code で理由が分かる）
-        let body: Value = res
-            .json()
+        res.json()
             .await
-            .map_err(|e| CivitaiError::BadResponse(format!("{status}: {e}")))?;
-        trpc_data(&body)
+            .map_err(|e| CivitaiError::BadResponse(format!("{status}: {e}")))
+    }
+
+    async fn trpc(&self, procedure: &str, input: Value) -> Result<Value, CivitaiError> {
+        trpc_data(&self.trpc_raw(procedure, input, false).await?)
+    }
+
+    /// 書き込み（と、そのための読み取り）。権限が足りなければ `scope`（何の権限か）を添えたエラーにする。
+    async fn trpc_scoped(
+        &self,
+        procedure: &str,
+        input: Value,
+        write: bool,
+        scope: &'static str,
+    ) -> Result<Value, CivitaiError> {
+        trpc_scoped_data(&self.trpc_raw(procedure, input, write).await?, scope)
+    }
+
+    /// コレクションに画像・モデルを入れる（100 件ずつ）。もう入っているものは Civitai が飛ばす。
+    pub async fn collect(
+        &self,
+        collection_id: u64,
+        kind: CollectKind,
+        ids: &[u64],
+    ) -> Result<(), CivitaiError> {
+        for chunk in ids.chunks(100) {
+            let mut input = serde_json::json!({ "collectionId": collection_id });
+            input[kind.ids_key()] = serde_json::json!(chunk);
+            self.trpc_scoped("collection.bulkSaveItems", input, true, SCOPE_COLLECTIONS_WRITE)
+                .await?;
+        }
+        Ok(())
+    }
+
+    /// 非公開のコレクションを作る。
+    pub async fn create_collection(
+        &self,
+        name: &str,
+        kind: CollectKind,
+    ) -> Result<CivitaiCollection, CivitaiError> {
+        let v = self
+            .trpc_scoped(
+                "collection.upsert",
+                serde_json::json!({ "name": name, "type": kind.type_name(), "read": "Private", "write": "Private" }),
+                true,
+                SCOPE_COLLECTIONS_WRITE,
+            )
+            .await?;
+        parse_collections(&Value::Array(vec![v]))
+            .into_iter()
+            .next()
+            .ok_or_else(|| CivitaiError::BadResponse("作ったコレクションの形が想定と違います".into()))
+    }
+
+    /// 与えた画像のうち、自分が 👍 を付けているもの（100 件ずつ確かめる）。
+    pub async fn my_liked_images(&self, ids: &[u64]) -> Result<Vec<u64>, CivitaiError> {
+        let mut out: Vec<u64> = Vec::new();
+        for chunk in ids.chunks(100) {
+            let v = self
+                .trpc_scoped(
+                    "reaction.getMyImageReactions",
+                    serde_json::json!({ "imageIds": chunk }),
+                    false,
+                    SCOPE_USER_READ,
+                )
+                .await?;
+            out.extend(parse_liked(&v));
+        }
+        Ok(out)
+    }
+
+    /// 画像の 👍 を付け外しする。付いているものに使うと外れるので、先に `my_liked_images` で確かめる。
+    pub async fn toggle_like(&self, image_id: u64) -> Result<Toggled, CivitaiError> {
+        let v = self
+            .trpc_scoped(
+                "reaction.toggle",
+                serde_json::json!({ "entityId": image_id, "entityType": "image", "reaction": "Like" }),
+                true,
+                SCOPE_SOCIAL_WRITE,
+            )
+            .await?;
+        Ok(match v.as_str() {
+            Some("created") => Toggled::Created,
+            Some("removed") => Toggled::Removed,
+            _ => Toggled::Nothing,
+        })
     }
 
     /// トークンの持ち主のコレクション（自分のもの・フォローしているもの）。
@@ -821,6 +1021,54 @@ mod tests {
         assert!(matches!(err("FORBIDDEN"), CivitaiError::NoScope(_)));
         assert!(matches!(err("BAD_REQUEST"), CivitaiError::BadResponse(_)));
         assert!(trpc_data(&json!({"result": {}})).is_err());
+    }
+
+    #[test]
+    fn explains_write_errors_with_the_needed_scope() {
+        let err = |code: &str, msg: &str| {
+            trpc_scoped_data(
+                &json!({"error": {"json": {"message": msg, "code": -1, "data": {"code": code, "httpStatus": 403}}}}),
+                SCOPE_SOCIAL_WRITE,
+            )
+            .unwrap_err()
+        };
+        let e = err("FORBIDDEN", "Your API key does not have the required scope for this action");
+        assert!(matches!(e, CivitaiError::MissingScope(s) if s == SCOPE_SOCIAL_WRITE));
+        assert!(e.to_string().contains("Social の Write"), "{e}");
+        // 権限ではない断り（ほかの人のコレクションなど）は、Civitai の文言のまま
+        let e = err("FORBIDDEN", "You do not have permission to add items to this collection.");
+        assert!(matches!(&e, CivitaiError::Refused(m) if m.contains("permission")), "{e}");
+        assert!(matches!(err("TOO_MANY_REQUESTS", "slow down"), CivitaiError::RateLimited));
+        assert!(matches!(err("UNAUTHORIZED", ""), CivitaiError::TokenRejected));
+        assert!(matches!(err("NOT_FOUND", ""), CivitaiError::Refused(m) if m == "NOT_FOUND"));
+        // 書き込みは中身のない応答もある
+        assert_eq!(trpc_scoped_data(&json!({"result": {"data": {}}}), SCOPE_SOCIAL_WRITE).unwrap(), Value::Null);
+        assert_eq!(trpc_scoped_data(&json!({"result": {"data": {"json": "created"}}}), SCOPE_SOCIAL_WRITE).unwrap(), json!("created"));
+        assert!(trpc_scoped_data(&json!({}), SCOPE_SOCIAL_WRITE).is_err());
+    }
+
+    #[test]
+    fn reads_what_the_key_may_do() {
+        // 読み取りだけのキー（Read Only: UserRead・CollectionsRead など）
+        let read_only = parse_account(&json!({"id": 5, "username": "someone", "tokenScope": 1 | (1 << 17) | (1 << 1)})).unwrap();
+        assert_eq!((read_only.key_allows(SCOPE_BITS_COLLECT), read_only.key_allows(SCOPE_BITS_LIKE)), (Some(false), Some(false)));
+        // Full Access
+        let full = parse_account(&json!({"id": 5, "username": "someone", "tokenScope": (1u64 << 25) - 1})).unwrap();
+        assert_eq!((full.key_allows(SCOPE_BITS_COLLECT), full.key_allows(SCOPE_BITS_LIKE)), (Some(true), Some(true)));
+        // Social の Write だけあっても、付いているかを読めなければ 👍 は付けない
+        let social = parse_account(&json!({"id": 5, "tokenScope": (1 << 19) | (1 << 18)})).unwrap();
+        assert_eq!((social.key_allows(SCOPE_BITS_COLLECT), social.key_allows(SCOPE_BITS_LIKE)), (Some(true), Some(false)));
+        // ログインの画面から（キーでない）は分からない
+        let session = parse_account(&json!({"id": 5, "username": "someone"})).unwrap();
+        assert_eq!(session.key_allows(SCOPE_BITS_LIKE), None);
+        assert!(parse_account(&json!({"username": "no id"})).is_none());
+    }
+
+    #[test]
+    fn reads_which_images_are_liked() {
+        let v = json!({"30": ["Like", "Heart"], "10": ["Like"], "20": ["Heart"], "x": ["Like"], "40": []});
+        assert_eq!(parse_liked(&v), vec![10, 30]);
+        assert!(parse_liked(&json!(null)).is_empty());
     }
 
     #[tokio::test]

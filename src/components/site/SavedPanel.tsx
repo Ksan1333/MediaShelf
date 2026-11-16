@@ -82,7 +82,8 @@ export function SavedPanel({ hasComfyDir, hasArchive, saved, onSaveRefs, onOpenS
 
   function saveRefs() {
     if (images.length + posts.length === 0) return;
-    onSaveRefs({ imageIds: images, postIds: posts, label: label.trim() || "Civitai の保存したもの" });
+    // もう Civitai に保存してあるものなので、Civitai のコレクション・👍 には反映しない
+    onSaveRefs({ imageIds: images, postIds: posts, label: label.trim() || "Civitai の保存したもの", skipCivitaiSync: true });
   }
 
   async function checkModels() {
@@ -106,7 +107,7 @@ export function SavedPanel({ hasComfyDir, hasArchive, saved, onSaveRefs, onOpenS
     let ok = 0;
     for (const m of chosenModels) {
       try {
-        await api.civitaiDownload(m.model, m.versionId, toArchive);
+        await api.civitaiDownload(m.model, m.versionId, toArchive, true);
         ok += 1;
       } catch (e) {
         toast(`${m.model.name}: ${String(e)}`, "bad");

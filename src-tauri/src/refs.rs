@@ -56,6 +56,8 @@ pub struct SaveRequest {
     pub whole_post: bool,
     /// 進み具合の一覧での呼び名（なければ数から作る）
     pub label: Option<String>,
+    /// Civitai のアカウントには反映しない（Civitai の「保存したもの」から取り込むとき。もう Civitai にある）
+    pub skip_civitai_sync: bool,
 }
 
 /// 保存の進み具合（画面の「保存」の一覧と、サムネイルのボタンに出す）。
@@ -345,7 +347,7 @@ pub fn start_save(app: AppHandle, req: SaveRequest) -> Result<String, String> {
     let _ = app.emit("refs-save", update.clone());
     let limit = app.state::<RefJobs>().limit.clone();
     tauri::async_runtime::spawn(async move {
-        let _permit = limit.acquire_owned().await;
+        let permit = limit.acquire_owned().await;
         let s = materials::settings(&app);
         let client = CivitaiClient::new(s.civitai_base.clone(), materials::token());
         let mut errors: Vec<String> = Vec::new();
@@ -450,7 +452,12 @@ pub fn start_save(app: AppHandle, req: SaveRequest) -> Result<String, String> {
             "done"
         };
         update.message = errors.first().cloned();
-        let _ = app.emit("refs-save", update);
+        let _ = app.emit("refs-save", update.clone());
+        // Civitai のアカウントにも反映する（👍 は間をあけるので時間がかかる。ほかの保存を待たせない）
+        drop(permit);
+        if !req.skip_civitai_sync && !stopped() {
+            crate::civitai_sync::after_refs_saved(&app, &update.label, &update.saved_ids).await;
+        }
     });
     Ok(key)
 }
@@ -466,6 +473,7 @@ mod tests {
             image_ids: images.to_vec(),
             whole_post: whole,
             label: None,
+            skip_civitai_sync: false,
         };
         assert_eq!(label_of(&req(&[7], &[], false)), "投稿 #7 の画像");
         assert_eq!(label_of(&req(&[], &[9], true)), "画像 #9 の投稿");
