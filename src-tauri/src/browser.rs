@@ -16,8 +16,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::{
     webview::{DownloadEvent, NewWindowResponse},
-    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Rect, Url, Webview, WebviewBuilder,
-    WebviewUrl,
+    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Rect, Runtime, Url, Webview,
+    WebviewBuilder, WebviewUrl, Window,
 };
 
 /// サイトの WebView の管理。
@@ -219,14 +219,19 @@ fn site_webview(app: &AppHandle, site: &str) -> Result<Option<Webview>, String> 
     Ok(app.get_webview(&label_of(site)?))
 }
 
+/// サイト（子の WebView）を重ねる Kiln のウィンドウ。
+///
+/// `get_webview_window("main")` では探さない。Tauri は、ウィンドウの中の WebView がすべてウィンドウと同じ名前のときだけ
+/// WebviewWindow として返すので、サイトを 1 つ開いた（子の WebView を足した）あとは見つからなくなる。
+fn main_window<R: Runtime>(app: &AppHandle<R>) -> Result<Window<R>, String> {
+    app.get_window("main").ok_or_else(|| "Kiln のウィンドウが見つかりません".into())
+}
+
 /// サイトを見せる（なければ作る）。ほかのサイトは隠す。`url` を渡すとそこへ移る。
 pub async fn show(app: &AppHandle, site: &str, url: Option<String>, b: Bounds) -> Result<(), String> {
     let label = label_of(site)?;
     let target = url.as_deref().map(web_url).transpose()?;
-    let main = app
-        .get_webview_window("main")
-        .ok_or("Kiln のウィンドウが見つかりません")?;
-    let window = main.as_ref().window();
+    let window = main_window(app)?;
     for w in window.webviews() {
         if w.label() != label && w.label().starts_with("site-") {
             let _ = w.hide();
