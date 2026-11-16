@@ -1,6 +1,7 @@
-//! Civitai 連携: モデルの検索、ハッシュからの照合、ダウンロード（中断からの再開・SHA256 検証）。
+//! Civitai 連携: モデルの検索、ハッシュからの照合、ダウンロード（中断からの再開・SHA256 検証）、
+//! アカウントのコレクション（サイトで「保存」したもの）の読み取り。
 //!
-//! 閲覧はトークンなしでも使えるが、ダウンロードには API トークンが必要。
+//! 閲覧はトークンなしでも使えるが、ダウンロードとアカウントの読み取りには API トークンが必要。
 //! トークンの保存は呼び出し側（OS の資格情報ストア）が受け持ち、ここでは受け取るだけ。
 
 use std::{path::Path, time::Duration};
@@ -32,6 +33,16 @@ pub enum CivitaiError {
     HashMismatch,
     #[error("ダウンロードを中止しました")]
     Cancelled,
+    #[error("Civitai のアカウントの保存したものを読むには、API トークンが必要です。設定画面で登録してください")]
+    NeedAccountToken,
+    #[error(
+        "Civitai がトークンを受け付けませんでした（無効か、期限が切れている可能性があります）。設定画面でトークンを登録し直してください"
+    )]
+    TokenRejected,
+    #[error(
+        "このトークンには、コレクションを読む権限がありません。Civitai のアカウント設定で、Collections の読み取り（または Full）の権限があるトークンを作り直してください（{0}）"
+    )]
+    NoScope(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -237,6 +248,116 @@ pub struct SearchQuery {
     pub nsfw: bool,
 }
 
+/// Civitai のアカウント（トークンの持ち主）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CivitaiAccount {
+    pub id: u64,
+    pub username: String,
+}
+
+/// アカウントのコレクション（サイトで「保存」したものの入れ物）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CivitaiCollection {
+    pub id: u64,
+    pub name: String,
+    /// 入れられるもの（"Model" / "Image" / "Post" / "Article"。決まっていなければ空）
+    pub kind: String,
+    /// "Bookmark"（モデルの「保存」の入れ物）など。ふつうのコレクションは空
+    pub mode: String,
+    /// 見られる範囲（"Private" / "Public" / "Unlisted"）
+    pub read: String,
+    /// 持ち主（自分のものか、フォローしているほかの人のものか）
+    pub user_id: u64,
+}
+
+/// コレクションに入っているもの（種類ごとの id。入れた順）。
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CollectionItems {
+    pub models: Vec<u64>,
+    pub posts: Vec<u64>,
+    pub images: Vec<u64>,
+    /// 記事（Kiln では扱わない。数だけ）
+    pub articles: usize,
+}
+
+/// collection.getAllUser の応答から、コレクションの一覧を読む。
+pub fn parse_collections(v: &Value) -> Vec<CivitaiCollection> {
+    v.as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|c| {
+                    Some(CivitaiCollection {
+                        id: c.get("id")?.as_u64()?,
+                        name: s(c, "name"),
+                        kind: s(c, "type"),
+                        mode: s(c, "mode"),
+                        read: s(c, "read"),
+                        user_id: c.get("userId").and_then(Value::as_u64).unwrap_or(0),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// collection.getAllCollectionItems の 1 ページ分を `out` に足す。戻り値は次のページの印（なければ終わり）。
+pub fn add_collection_items(page: &Value, out: &mut CollectionItems) -> Option<String> {
+    for it in page
+        .get("collectionItems")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let Some(id) = it.pointer("/data/id").and_then(Value::as_u64) else {
+            continue;
+        };
+        let list = match it.get("type").and_then(Value::as_str) {
+            Some("model") => &mut out.models,
+            Some("post") => &mut out.posts,
+            Some("image") => &mut out.images,
+            Some("article") => {
+                out.articles += 1;
+                continue;
+            }
+            _ => continue,
+        };
+        if !list.contains(&id) {
+            list.push(id);
+        }
+    }
+    match page.get("nextCursor") {
+        Some(Value::String(c)) if !c.is_empty() => Some(c.clone()),
+        Some(Value::Number(n)) => Some(n.to_string()),
+        _ => None,
+    }
+}
+
+/// tRPC（サイトが使う内部の API）の応答から中身を取り出す。エラーなら分かる言葉にする。
+pub fn trpc_data(body: &Value) -> Result<Value, CivitaiError> {
+    if let Some(err) = body.get("error") {
+        let code = err
+            .pointer("/json/data/code")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let msg = err
+            .pointer("/json/message")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        return Err(match code {
+            "UNAUTHORIZED" => CivitaiError::TokenRejected,
+            "FORBIDDEN" => CivitaiError::NoScope(msg),
+            _ => CivitaiError::BadResponse(if msg.is_empty() { code.to_string() } else { msg }),
+        });
+    }
+    body.pointer("/result/data/json")
+        .cloned()
+        .ok_or_else(|| CivitaiError::BadResponse("応答の形が想定と違います".into()))
+}
+
 #[derive(Debug, Clone)]
 pub struct CivitaiClient {
     base: String,
@@ -386,6 +507,181 @@ impl CivitaiClient {
             .and_then(crate::civitai_page::parse_image_gen))
     }
 
+    /// 投稿（post）の画像をすべて取る。生成情報がない画像も含め、投稿に並んだ順（id の順）にする。
+    pub async fn post_images(
+        &self,
+        post_id: u64,
+    ) -> Result<Vec<crate::civitai_page::ImageGen>, CivitaiError> {
+        let mut out: Vec<crate::civitai_page::ImageGen> = Vec::new();
+        let mut cursor: Option<String> = None;
+        // 1 回で 100 枚。とても大きな投稿でも、際限なく取りに行かない
+        for _ in 0..10 {
+            let mut q = vec![
+                ("postId", post_id.to_string()),
+                ("limit", "100".into()),
+                ("nsfw", "X".into()),
+                ("withMeta", "true".into()),
+            ];
+            if let Some(c) = &cursor {
+                q.push(("cursor", c.clone()));
+            }
+            let v = self.get_json("/api/v1/images", &q).await?;
+            if let Some(items) = v.get("items").and_then(Value::as_array) {
+                for g in items.iter().filter_map(crate::civitai_page::parse_image_gen) {
+                    if !out.iter().any(|x| x.image_id == g.image_id) {
+                        out.push(g);
+                    }
+                }
+            }
+            cursor = v
+                .pointer("/metadata/nextCursor")
+                .and_then(|c| match c {
+                    Value::String(s) if !s.is_empty() => Some(s.clone()),
+                    Value::Number(n) => Some(n.to_string()),
+                    _ => None,
+                });
+            if cursor.is_none() {
+                break;
+            }
+        }
+        out.sort_by_key(|g| g.image_id);
+        Ok(out)
+    }
+
+    /// トークンの持ち主のアカウント。
+    pub async fn me(&self) -> Result<CivitaiAccount, CivitaiError> {
+        let token = self.token.as_ref().ok_or(CivitaiError::NeedAccountToken)?;
+        let res = self
+            .http
+            .get(format!("{}/api/v1/me", self.base))
+            .bearer_auth(token)
+            .timeout(Duration::from_secs(30))
+            .send()
+            .await
+            .map_err(|e| CivitaiError::Unreachable(e.to_string()))?;
+        if matches!(res.status().as_u16(), 401 | 403) {
+            return Err(CivitaiError::TokenRejected);
+        }
+        if !res.status().is_success() {
+            return Err(CivitaiError::BadResponse(format!("{} を返しました", res.status())));
+        }
+        let v: Value = res
+            .json()
+            .await
+            .map_err(|e| CivitaiError::BadResponse(e.to_string()))?;
+        Ok(CivitaiAccount {
+            id: v
+                .get("id")
+                .and_then(Value::as_u64)
+                .ok_or(CivitaiError::TokenRejected)?,
+            username: s(&v, "username"),
+        })
+    }
+
+    /// サイトの内部の API（tRPC）を、トークンで呼ぶ。公開の API にない「自分のコレクション」を読むのに使う。
+    async fn trpc(&self, procedure: &str, input: Value) -> Result<Value, CivitaiError> {
+        let token = self.token.as_ref().ok_or(CivitaiError::NeedAccountToken)?;
+        let input = serde_json::json!({ "json": input }).to_string();
+        let res = self
+            .http
+            .get(format!("{}/api/trpc/{procedure}", self.base))
+            .query(&[("input", input)])
+            .bearer_auth(token)
+            .timeout(Duration::from_secs(60))
+            .send()
+            .await
+            .map_err(|e| CivitaiError::Unreachable(e.to_string()))?;
+        let status = res.status();
+        // エラーの応答も JSON（error.json.data.code で理由が分かる）
+        let body: Value = res
+            .json()
+            .await
+            .map_err(|e| CivitaiError::BadResponse(format!("{status}: {e}")))?;
+        trpc_data(&body)
+    }
+
+    /// トークンの持ち主のコレクション（自分のもの・フォローしているもの）。
+    pub async fn my_collections(&self) -> Result<Vec<CivitaiCollection>, CivitaiError> {
+        let v = self
+            .trpc("collection.getAllUser", serde_json::json!({ "permission": "VIEW" }))
+            .await?;
+        Ok(parse_collections(&v))
+    }
+
+    /// コレクションに入っているものをすべて（とても大きなコレクションでも 1 万件まで）。
+    pub async fn collection_items(&self, collection_id: u64) -> Result<CollectionItems, CivitaiError> {
+        let mut out = CollectionItems::default();
+        let mut cursor: Option<String> = None;
+        for _ in 0..100 {
+            let mut input = serde_json::json!({ "collectionId": collection_id, "limit": 100 });
+            if let Some(c) = &cursor {
+                input["cursor"] = Value::String(c.clone());
+            }
+            let page = self.trpc("collection.getAllCollectionItems", input).await?;
+            cursor = add_collection_items(&page, &mut out);
+            if cursor.is_none() {
+                break;
+            }
+        }
+        Ok(out)
+    }
+
+    /// モデルを id でまとめて取る（100 件ずつ）。見つからない・消されたものは入らない。
+    pub async fn models_by_ids(&self, ids: &[u64]) -> Result<Vec<CivitaiModel>, CivitaiError> {
+        let mut out: Vec<CivitaiModel> = Vec::new();
+        for chunk in ids.chunks(100) {
+            let list = chunk.iter().map(u64::to_string).collect::<Vec<_>>().join(",");
+            let v = self
+                .get_json(
+                    "/api/v1/models",
+                    &[
+                        ("ids", list),
+                        ("limit", "100".into()),
+                        ("nsfw", "true".into()),
+                    ],
+                )
+                .await?;
+            out.extend(parse_search(&v)?.items);
+        }
+        // 頼んだ順にそろえる
+        out.sort_by_key(|m| ids.iter().position(|x| *x == m.id).unwrap_or(usize::MAX));
+        out.dedup_by_key(|m| m.id);
+        Ok(out)
+    }
+
+    /// Civitai の画像（image.civitai.com）を取る。戻り値は（中身, Content-Type）。トークンは送らない。
+    pub async fn fetch_image(&self, url: &str) -> Result<(Vec<u8>, String), CivitaiError> {
+        if !crate::civitai_page::is_civitai_image_url(url) {
+            return Err(CivitaiError::BadResponse(format!(
+                "Civitai の画像の URL ではありません: {url}"
+            )));
+        }
+        let res = self
+            .http
+            .get(url)
+            .timeout(Duration::from_secs(120))
+            .send()
+            .await
+            .map_err(|e| CivitaiError::Unreachable(e.to_string()))?;
+        if !res.status().is_success() {
+            return Err(CivitaiError::BadResponse(format!(
+                "画像の取得で {} を返しました",
+                res.status()
+            )));
+        }
+        let kind = res
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let body = res
+            .bytes()
+            .await
+            .map_err(|e| CivitaiError::Unreachable(e.to_string()))?;
+        Ok((body.to_vec(), kind))
+    }
+
     /// 版の作例のうち、生成情報（プロンプト）があるものを最大 `limit` 枚取る。
     pub async fn version_examples(
         &self,
@@ -480,6 +776,58 @@ mod tests {
             }],
             "metadata": {"nextCursor": "1|2"}
         })
+    }
+
+    #[test]
+    fn reads_collections_and_their_items() {
+        let list = parse_collections(&json!([
+            {"id": 11, "name": "Bookmarked Models", "type": "Model", "mode": "Bookmark", "read": "Private", "userId": 5, "image": null},
+            {"id": 12, "name": "好きな絵", "type": "Image", "mode": null, "read": "Public", "userId": 5},
+            {"name": "id なし"}
+        ]));
+        assert_eq!(list.len(), 2);
+        assert_eq!((list[0].kind.as_str(), list[0].mode.as_str(), list[0].user_id), ("Model", "Bookmark", 5));
+        assert_eq!(list[1].mode, "");
+
+        let mut items = CollectionItems::default();
+        let next = add_collection_items(
+            &json!({
+                "nextCursor": "987",
+                "collectionItems": [
+                    {"id": 1, "type": "model", "data": {"id": 4201}},
+                    {"id": 2, "type": "image", "data": {"id": 777}},
+                    {"id": 3, "type": "post", "data": {"id": 55}},
+                    {"id": 4, "type": "article", "data": {"id": 9}},
+                    {"id": 5, "type": "image", "data": {"id": 777}},
+                    {"id": 6, "type": "model"}
+                ]
+            }),
+            &mut items,
+        );
+        assert_eq!(next.as_deref(), Some("987"));
+        assert_eq!((items.models.clone(), items.images.clone(), items.posts.clone(), items.articles), (vec![4201], vec![777], vec![55], 1));
+        assert_eq!(add_collection_items(&json!({"collectionItems": []}), &mut items), None);
+    }
+
+    #[test]
+    fn explains_trpc_errors() {
+        let ok = trpc_data(&json!({"result": {"data": {"json": [1, 2], "meta": {}}}})).unwrap();
+        assert_eq!(ok, json!([1, 2]));
+        let err = |code: &str| {
+            trpc_data(&json!({"error": {"json": {"message": "no", "code": -1, "data": {"code": code, "httpStatus": 401}}}}))
+                .unwrap_err()
+        };
+        assert!(matches!(err("UNAUTHORIZED"), CivitaiError::TokenRejected));
+        assert!(matches!(err("FORBIDDEN"), CivitaiError::NoScope(_)));
+        assert!(matches!(err("BAD_REQUEST"), CivitaiError::BadResponse(_)));
+        assert!(trpc_data(&json!({"result": {}})).is_err());
+    }
+
+    #[tokio::test]
+    async fn account_reads_need_a_token() {
+        let c = CivitaiClient::new("http://127.0.0.1:9", None);
+        assert!(matches!(c.my_collections().await, Err(CivitaiError::NeedAccountToken)));
+        assert!(matches!(c.me().await, Err(CivitaiError::NeedAccountToken)));
     }
 
     #[test]

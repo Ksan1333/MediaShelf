@@ -7,8 +7,8 @@
 - Windows 10/11、NVIDIA GPU（VRAM 8GB 以上、推奨 12〜16GB）
 - 生成はローカルの ComfyUI（`127.0.0.1:8188`）に任せる。LLM は Ollama または LM Studio
 - ComfyUI と Ollama は、なければ設定から入れられる（0.5.0）。ComfyUI は Comfy-Org/ComfyUI の Releases の `ComfyUI_windows_portable_nvidia.7z` と ip7z/7zip の `7zr.exe` を取り、`<KSANHUB_HOME か %USERPROFILE%\.ksanhub>\Kiln\ComfyUI` に展開する（すでにあれば触らない。NVIDIA の GPU がなければ `--cpu`）。Ollama は公式の `OllamaSetup.exe` を `/VERYSILENT` で入れる。どれも GitHub が示す SHA-256 と合ったものだけを使う（`comfy_setup.rs`・`tool_install.rs`）
-- 外部通信は Civitai と Hugging Face のみ（画面の字体も外から読み込まない）。ComfyUI を LAN に公開しない
-- Civitai のウィンドウ（ラベル `civitai`）には Kiln のコマンドを呼ぶ権限を渡さない。ページに足した「Kiln に取り込む」は、決まった偽の URL（`kiln-import.invalid`）へ移ろうとするだけで、それを `on_navigation` で止めて本体に URL を知らせる。取り込みの中身は Kiln が Civitai の公開 API から取る
+- Kiln が自分から通信するのは Civitai と Hugging Face のみ（画面の字体も外から読み込まない）。サイトの画面で開いたサイトは、そのサイトの中身をそのまま読む。ComfyUI を LAN に公開しない
+- Civitai の接続先は設定の `civitai_base`（既定 `https://civitai.red`）。2026 年から civitai.com は全年齢向けだけを表示し、成人向けを含むすべては civitai.red にある。API・アカウント・API キーはどちらも同じ
 - API トークンは OS の資格情報ストアに保存し、ログに出さない
 
 ## 機能（優先度）
@@ -24,7 +24,9 @@
 | F6 | 品質向上（設定チェック、Vision LLM レビュー、傾向分析、タグ一致率） | Should / Could |
 | F6-5 | 品質ゲート（ひび割れ・素焼きの除外） | Must |
 | F7 | Civitai 連携（検索、ダウンロード、ハッシュ検証、自動配置） | Should |
-| F7-5 | Civitai から取り込む（Kiln のウィンドウで Civitai を開き、モデル・画像のページから、要るモデル・プロンプト・設定を焼成の画面とレシピ帳に反映） | Should |
+| F7-5 | サイトの画面（Civitai・Hugging Face・AI 画像の投稿サイトを Kiln のウィンドウの中で開く。サムネイルの DL・保存、右の欄でモデル・画像・投稿のページから、要るモデル・プロンプト・設定を焼成の画面とレシピ帳に反映） | Should |
+| F7-6 | 作例（Civitai の画像をプロンプト・設定ごと保存し、レシピ帳で見る。投稿ごと、アカウントの保存したもの〔コレクション〕ごとまとめて） | Should |
+| F7-7 | 素材の ON / OFF（OFF で退避先へ移して SSD を空ける。削除は両方からごみ箱へ） | Should |
 | F8 | 窯の温度（GPU 温度の監視と自動停止） | Must |
 
 ## 品質ゲートの判定（`kiln-core::gate`）
@@ -54,3 +56,34 @@
 - これが設定の「焼き始めるのに要る量」（既定 6GB）に届かない間は、一時停止として 3 秒ごとに確かめ直す（温度の一時停止と同じ表示）。0 なら確かめない
 - `/system_stats` から GPU の情報を取れないときは待たない
 - 目標枚数モードと試し焼き（X/Y）で確かめる。アップスケールは確かめない
+
+## サイトの画面（`src-tauri::browser`・`browser_overlay.js`）
+
+- 開けるサイトは Civitai（設定の接続先）・Hugging Face・AIピクターズ・ちちぷい・PixAI・Tensor.Art・Moescape・pixiv（「AIイラスト」タグ）。一覧は `src/lib/site.ts` の `SITES`
+- サイトごとに子の WebView（ラベル `site-<id>`）を 1 つ作り、画面の枠（`site_bounds`。CSS の px＝論理ピクセル）に重ねる。表示用データは本体と同じ `.ksanhub\Kiln\webview` なので、ログインは次回も残る。はじめは about:blank で作ってから移る（Kiln の画像の配信の CORS が about: の元を指すので、サイトのページから Kiln の画像は読めない）
+- サイトの WebView には Kiln のコマンドを呼ぶ権限を渡さない（capabilities は `webviews: ["main"]`）。ページに重ねるボタンは `initialization_script` で入れ、閉じた Shadow DOM の層に描く。押されたことはページの中の列に積むだけで、Kiln が 400ms ごとに eval で取りに行く（`site_poll`。URL・題名・押されたもの・見えているサムネイルのキー）。Kiln からページへは、ボタンの状態（手持ち・OFF・DL 中と進み具合・保存済み・失敗）だけを渡す（`site_push`）
+- ボタンの置き場所はサムネイルの右上。そこにサイト自身のボタン（同じカードの中の要素）があればその左へ、行に入らなければ下の行へよける。サイトのメニュー・重ねて開く画面・固定の帯の下（カードの外の要素）に隠れるときは出さない
+- サイトのダウンロード（Civitai の `/api/download/models/<版>`、Hugging Face の `/<リポジトリ>/resolve/<枝>/<ファイル>` の重みのファイル）は、リンクを押したときと `on_download` の両方で止め、Kiln のダウンロードに回す（`site-download`）
+- 新しい窓: ログインの窓（Google・Discord・GitHub・X・pixiv など `LOGIN_HOSTS`）と大きさを指定した窓は小さな窓で開き、ほかは同じ WebView で移る。http(s)・about 以外は開かない
+- 右の欄（このページ・保存したもの・進み具合）、開いていたサイト・サイトごとの最後のページ・欄の幅と開閉は、画面側の localStorage（`kiln.site.*`）に覚える
+
+## 作例（`src-tauri::refs`、DB の `refs`）
+
+- Civitai の画像を、プロンプト・ネガティブ・生成情報（`gen`）・ベースモデル・作者・元のページと一緒に保存する。同じ画像は 1 回だけ（`UNIQUE(source, source_id)`）
+- 画像は作業フォルダの `images\refs\civitai\<投稿の id>\` に、元の大きさと一覧用の小さい版を置く。DB には画像フォルダからの場所を持つ。取るのは Civitai の画像の配信元（image.civitai.com）からだけ
+- 投稿ごと保存するときは、投稿の画像をすべて（生成情報のないものも）取る。動画は保存しない
+- 保存は裏の仕事（同時に 2 つまで）で、1 枚ずつ進み具合を知らせ（`refs-save`）、途中で止められる。保存済みの画像は飛ばす
+- レシピ帳の「作例」で一覧・検索・投稿ごとの絞り込み・削除（画像ファイルも消す）。焼成の画面に反映するときは、使われたモデルを手持ち（ON）・OFF・なしで調べ（`refs_resolve`）、OFF とないものは入れずに反映する
+
+## アカウントの保存したもの（`src-tauri::civitai_saved`）
+
+- 設定で登録した API キーの持ち主のアカウントを読む（`/api/v1/me`）。コレクションは公開の API にないため、サイトが使う内部の API（tRPC の `collection.getAllUser`・`collection.getAllCollectionItems`）をキーで呼ぶ。キーには Collections の読み取りの権限が要る
+- 画像・投稿は作例にまとめて保存し、モデルは `/api/v1/models?ids=` で大きさと版を読み、手持ちか（ON・OFF・別の版）を確かめてから、選んだものをまとめてダウンロードする（置き場所は ON か OFF）。記事のコレクションは扱わない
+
+## モデルの ON / OFF（`src-tauri::archive`）
+
+- OFF: ComfyUI の models から、設定の退避先（`model_archive_dir`）へ移す。ON: 退避先から ComfyUI の models へ戻す。どちらも models からの場所（`checkpoints\Illustrious\…`）は変えず、付随情報（Civitai の情報・プレビュー）も一緒に移す
+- 退避先はドライブから始まる場所で、ComfyUI の models と入れ子にできない
+- 同じドライブなら名前を変えるだけ。別のドライブへは、空き（ファイルの大きさ＋512MB）を確かめてからコピーし、元を消す。1 つずつ裏で進め、進み具合を知らせる（`model-move`）。元を消せなかったとき（ComfyUI が使っているなど）は、コピーを消して元のままにする
+- 削除は ComfyUI の models と退避先の両方から、付随情報ごとごみ箱へ移す
+- 手持ちの一覧・照合・ダウンロードの「手持ちか」は、ComfyUI の models と退避先の両方を見る。同じ場所のファイルが退避先にあれば、ダウンロードしない

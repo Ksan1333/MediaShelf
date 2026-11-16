@@ -1,67 +1,27 @@
-// 素材画面: 手持ちのモデル・LoRA の一覧と照合、Civitai と Hugging Face での検索・ダウンロード・自動配置。
-import { CivitaiImportPanel } from "../components/CivitaiImportPanel";
-import { HfPanel } from "../components/HfPanel";
-import { openMenu, toast } from "../components/Overlay";
-import { PageHeader } from "../components/PageHeader";
-import { useCallback, useEffect, useState, type MouseEvent as ReactMouseEvent } from "react";
+// 素材画面: 手持ちのモデル・LoRA の一覧（ON = ComfyUI の models、OFF = 退避先）、ON/OFF の切り替え・削除・照合、退避先の場所。
+// モデルを探して入れるのは、サイトの画面（Civitai・Hugging Face）で行う。
+import { useCallback, useEffect, useMemo, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import {
-  api,
-  formatBytes,
-  mainFile,
-  MODEL_BASES,
-  MODEL_KINDS,
-  type CivitaiModel,
-  type DownloadUpdate,
-  type FirePreset,
-  type LocalModel,
-  type SearchQuery,
-} from "../lib/api";
+import { ask, openMenu, toast } from "../components/Overlay";
+import { PageHeader } from "../components/PageHeader";
+import { PathField } from "../components/PathField";
+import { ActivityList, isLive } from "../components/site/Activity";
+import { api, formatBytes, inTauri, modelKey, type DownloadUpdate, type FirePreset, type LocalModel, type MoveUpdate, type SaveUpdate, type Settings } from "../lib/api";
+import type { SitePanel } from "./SiteScreen";
 
 interface Props {
   downloads: DownloadUpdate[];
-  hasComfyDir: boolean;
+  moves: MoveUpdate[];
+  refJobs: SaveUpdate[];
+  settings: Settings;
+  onSettingsSaved: (s: Settings) => void;
   onUse: (preset: FirePreset) => void;
   onOpenSettings: () => void;
-  /** Civitai のウィンドウの「Kiln に取り込む」で届いたページ */
-  importRequest: { url: string; nonce: number } | null;
+  /** サイトの画面を開く */
+  onOpenSite: (url?: string, panel?: SitePanel) => void;
+  onToggle: (path: string, active: boolean) => void;
+  onClearDone: () => void;
 }
-
-const KINDS = [{ value: "", label: "すべて" }, ...MODEL_KINDS];
-const SORTS = [
-  { value: "Most Downloaded", label: "ダウンロード数" },
-  { value: "Highest Rated", label: "評価" },
-  { value: "Newest", label: "新しい順" },
-];
-
-/** おすすめの探し方。押すとその条件で検索する */
-const PICKS: { label: string; note: string; q: Omit<SearchQuery, "cursor" | "nsfw"> }[] = [
-  {
-    label: "NSFW対応モデル（Illustrious）",
-    note: "裸も出せる人気の Checkpoint",
-    q: { query: "", kind: "Checkpoint", baseModel: "Illustrious", sort: "Most Downloaded" },
-  },
-  {
-    label: "NSFW対応モデル（Pony）",
-    note: "Pony 系の人気 Checkpoint",
-    q: { query: "", kind: "Checkpoint", baseModel: "Pony", sort: "Most Downloaded" },
-  },
-  {
-    label: "NSFW対応モデル（SDXL・写実）",
-    note: "Lustify など写真寄りの Checkpoint",
-    q: { query: "", kind: "Checkpoint", baseModel: "SDXL 1.0", sort: "Most Downloaded" },
-  },
-  {
-    label: "NSFW の LoRA（Illustrious）",
-    note: "体型・ポーズなどを足す LoRA",
-    q: { query: "", kind: "LORA", baseModel: "Illustrious", sort: "Most Downloaded" },
-  },
-  {
-    label: "評価の高いモデル（Illustrious）",
-    note: "評価順の Checkpoint",
-    q: { query: "", kind: "Checkpoint", baseModel: "Illustrious", sort: "Highest Rated" },
-  },
-];
 
 const KIND_LABEL: Record<string, string> = {
   Checkpoint: "モデル（Checkpoint）",
@@ -81,96 +41,86 @@ function groupByKind(list: LocalModel[]): [string, LocalModel[]][] {
   return [...map.entries()].sort((x, y) => rank(x[0]) - rank(y[0]));
 }
 
-type Tab = "local" | "import" | "civitai" | "hf";
-const TAB_KEY = "kiln.materials.tab";
+type Filter = "all" | "on" | "off";
 
-/** 前に開いていたタブ（この端末に覚えておく） */
-function loadTab(): Tab {
-  try {
-    const v = localStorage.getItem(TAB_KEY);
-    return v === "local" || v === "import" || v === "hf" ? v : "civitai";
-  } catch {
-    return "civitai";
-  }
-}
+const sum = (list: LocalModel[]) => list.reduce((n, m) => n + m.size, 0);
 
-export function MaterialsScreen({ downloads, hasComfyDir, onUse, onOpenSettings, importRequest }: Props) {
-  const [tab, setTabState] = useState<Tab>(() => (importRequest ? "import" : loadTab()));
-  function setTab(t: Tab) {
-    setTabState(t);
-    try {
-      localStorage.setItem(TAB_KEY, t);
-    } catch {
-      // 覚えられなくても切り替えはできる
-    }
-  }
-  // Civitai のウィンドウから届いたら、取り込みのタブを開く
-  useEffect(() => {
-    if (importRequest) setTab("import");
-  }, [importRequest]);
-  const [query, setQuery] = useState<SearchQuery>({ query: "", kind: "LORA", baseModel: "Illustrious", sort: "Most Downloaded", cursor: null, nsfw: true });
-  const [results, setResults] = useState<CivitaiModel[]>([]);
-  const [next, setNext] = useState<string | null>(null);
-  const [versionOf, setVersionOf] = useState<Record<number, number>>({});
-  const [searching, setSearching] = useState(false);
-  const [local, setLocal] = useState<LocalModel[]>([]);
-  const [identifying, setIdentifying] = useState<string | null>(null);
+export function MaterialsScreen({ downloads, moves, refJobs, settings, onSettingsSaved, onUse, onOpenSettings, onOpenSite, onToggle, onClearDone }: Props) {
+  const hasComfyDir = settings.comfy_dir.trim() !== "";
+  const [list, setList] = useState<LocalModel[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [identifying, setIdentifying] = useState<string | null>(null);
+  const [filter, setFilter] = useState<Filter>("all");
+  const [text, setText] = useState("");
+  const [archiveDraft, setArchiveDraft] = useState(settings.model_archive_dir);
+  const [savingArchive, setSavingArchive] = useState(false);
+  useEffect(() => setArchiveDraft(settings.model_archive_dir), [settings.model_archive_dir]);
+  const hasArchive = settings.model_archive_dir.trim() !== "";
 
-  async function search(cursor: string | null, q: SearchQuery = query) {
-    setSearching(true);
-    setError(null);
-    try {
-      const page = await api.civitaiSearch({ ...q, cursor });
-      setResults((cur) => (cursor ? [...cur, ...page.items] : page.items));
-      setNext(page.nextCursor);
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setSearching(false);
-    }
-  }
-
-  const loadLocal = useCallback(() => {
-    api
-      .localModels()
-      .then((l) => {
-        setLocal(l);
+  const load = useCallback(() => {
+    if (!hasComfyDir || !inTauri()) return;
+    Promise.all([api.localModels(), api.archivedModels().catch(() => [] as LocalModel[])])
+      .then(([on, off]) => {
+        setList([...on, ...off]);
+        setLoaded(true);
         setError(null);
       })
       .catch((e) => setError(String(e)));
-  }, []);
+  }, [hasComfyDir]);
 
-  useEffect(() => {
-    if (tab === "local" && hasComfyDir) loadLocal();
-  }, [tab, hasComfyDir, loadLocal]);
+  // はじめと、ダウンロード・移動が終わったとき・退避先を変えたときに読み直す
+  const finished = downloads.filter((d) => d.state === "done").length + moves.filter((m) => m.state === "done" || m.state === "error").length;
+  useEffect(() => load(), [load, finished, settings.model_archive_dir]);
 
-  // ダウンロードが終わったら手持ちを読み直す
-  const doneCount = downloads.filter((d) => d.state === "done").length;
-  useEffect(() => {
-    if (tab === "local" && hasComfyDir && doneCount > 0) loadLocal();
-  }, [doneCount, tab, hasComfyDir, loadLocal]);
+  // 移動の進み具合（場所ごとの最新）
+  const moving = useMemo(() => {
+    const map = new Map<string, MoveUpdate>();
+    for (const m of moves) map.set(m.key, m);
+    return map;
+  }, [moves]);
 
-  async function download(m: CivitaiModel) {
-    const vid = versionOf[m.id] ?? m.versions[0]?.id;
-    if (vid == null) return;
-    setError(null);
+  const on = list.filter((m) => !m.archived);
+  const off = list.filter((m) => m.archived);
+  // SSD と退避先の両方にあるもの（手で写したときなど）
+  const both = useMemo(() => {
+    const keys = new Set(on.map(modelKey));
+    return new Set(off.map(modelKey).filter((k) => keys.has(k)));
+  }, [list]);
+
+  const shown = list.filter((m) => {
+    if (filter === "on" && m.archived) return false;
+    if (filter === "off" && !m.archived) return false;
+    const q = text.trim().toLowerCase();
+    if (!q) return true;
+    return [m.name, m.sidecar?.modelName ?? "", m.sidecar?.baseModel ?? "", ...(m.sidecar?.trainedWords ?? [])].some((x) => x.toLowerCase().includes(q));
+  });
+
+  async function saveArchive() {
+    const path = archiveDraft.trim();
+    setSavingArchive(true);
     try {
-      await api.civitaiDownload(m, vid);
+      const usable = path ? await api.modelArchiveCheck(path) : "";
+      const next = { ...settings, model_archive_dir: usable };
+      await api.saveSettings(next);
+      onSettingsSaved(next);
+      toast(usable ? `退避先を「${usable}」にしました` : "退避先を外しました（OFF のモデルは、そのフォルダに残っています）", "good");
     } catch (e) {
-      setError(String(e));
+      toast(String(e), "bad");
+    } finally {
+      setSavingArchive(false);
     }
   }
 
   async function identify(m: LocalModel) {
     setIdentifying(m.path);
-    setError(null);
     try {
       const found = await api.identifyModel(m.path);
-      if (!found) setError(`「${m.name}」は Civitai で見つかりませんでした`);
-      loadLocal();
+      if (!found) toast(`「${m.name}」は Civitai で見つかりませんでした`, "warn");
+      else toast(`「${found.modelName}」と分かりました`, "good");
+      load();
     } catch (e) {
-      setError(String(e));
+      toast(String(e), "bad");
     } finally {
       setIdentifying(null);
     }
@@ -181,45 +131,64 @@ export function MaterialsScreen({ downloads, hasComfyDir, onUse, onOpenSettings,
     else if (m.kind === "LORA") onUse({ addLora: { name: m.name, triggerWords: m.sidecar?.trainedWords ?? [] } });
   }
 
+  async function remove(m: LocalModel) {
+    const file = m.name.split(/[\\/]/).pop() ?? m.name;
+    const key = modelKey(m);
+    const where = both.has(key) ? "SSD（ComfyUI）と退避先（HDD）の両方" : m.archived ? "退避先（HDD）" : "SSD（ComfyUI）";
+    const ok = await ask({
+      title: `「${file}」を削除しますか？`,
+      message: `${where}からごみ箱へ移します（${formatBytes(m.size)}）。付随情報（Civitai の情報・プレビュー）も一緒に移します。もう片方にあるときも、両方とも消します。ドライブの空きは、ごみ箱を空にすると増えます。`,
+      ok: "ごみ箱へ移す",
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      const r = await api.modelDelete(m.path);
+      toast(`「${file}」をごみ箱へ移しました（${r.copies} か所・${formatBytes(r.bytes)}）`, "good");
+      load();
+    } catch (e) {
+      toast(String(e), "bad");
+    }
+  }
+
+  function toggle(m: LocalModel) {
+    if (!hasArchive) {
+      toast("OFF にするには、上の「退避先」でフォルダを決めてください", "warn");
+      return;
+    }
+    onToggle(m.path, m.archived);
+  }
+
   /** 手持ちの素材の右クリックメニュー */
   function modelMenu(e: ReactMouseEvent, m: LocalModel) {
     const file = m.name.split(/[\\/]/).pop() ?? m.name;
+    const mv = moving.get(modelKey(m));
+    const busy = !!mv && isLive(mv);
     openMenu(e, [
-      { label: "この素材で焼く", onSelect: () => use(m), disabled: m.kind !== "Checkpoint" && m.kind !== "LORA" },
-      { label: m.sidecar ? "Civitai でもう一度照合する" : "照合する", onSelect: () => identify(m), disabled: identifying !== null },
+      { label: "この素材で焼く", onSelect: () => use(m), disabled: m.archived || (m.kind !== "Checkpoint" && m.kind !== "LORA") },
+      { label: m.archived ? "ON にする（ComfyUI に戻す）" : "OFF にする（退避先へ移す）", onSelect: () => toggle(m), disabled: busy || !hasArchive },
+      { label: m.sidecar ? "Civitai でもう一度照合する" : "照合する", onSelect: () => identify(m), disabled: identifying !== null || busy },
+      ...(m.sidecar?.url ? [{ label: "配布元のページを開く（サイトの画面）", onSelect: () => onOpenSite(m.sidecar!.url) }] : []),
       "separator",
-      { label: "エクスプローラーで表示", onSelect: () => revealItemInDir(m.path).catch((err) => setError(`エクスプローラーで開けませんでした: ${String(err)}`)) },
+      { label: "エクスプローラーで表示", onSelect: () => revealItemInDir(m.path).catch((err) => toast(`エクスプローラーで開けませんでした: ${String(err)}`, "bad")) },
       {
         label: "ファイル名をコピー",
         onSelect: () =>
           navigator.clipboard
             .writeText(file)
             .then(() => toast("ファイル名をコピーしました", "good"))
-            .catch((err) => setError(`コピーできませんでした: ${String(err)}`)),
+            .catch((err) => toast(`コピーできませんでした: ${String(err)}`, "bad")),
       },
+      "separator",
+      { label: "削除（SSD と退避先の両方から）", onSelect: () => remove(m), disabled: busy, danger: true },
     ]);
   }
 
-  const set = (p: Partial<SearchQuery>) => setQuery((q) => ({ ...q, ...p }));
-  const active = downloads.filter((d) => d.state === "waiting" || d.state === "downloading");
+  const activity = downloads.length + moves.length + refJobs.length > 0;
 
   return (
     <>
-      <PageHeader title="素材" note="モデル・LoRA" />
-      <div className="tabs" role="tablist" aria-label="素材の表示">
-        <button type="button" role="tab" aria-selected={tab === "local"} onClick={() => setTab("local")}>
-          手持ち {local.length > 0 ? local.length : ""}
-        </button>
-        <button type="button" role="tab" aria-selected={tab === "import"} onClick={() => setTab("import")}>
-          Civitaiから取り込む
-        </button>
-        <button type="button" role="tab" aria-selected={tab === "civitai"} onClick={() => setTab("civitai")}>
-          Civitaiで探す
-        </button>
-        <button type="button" role="tab" aria-selected={tab === "hf"} onClick={() => setTab("hf")}>
-          Hugging Faceで探す
-        </button>
-      </div>
+      <PageHeader title="素材" note="手持ちのモデル・LoRA（ON / OFF）" />
 
       {!hasComfyDir && (
         <section className="card">
@@ -237,254 +206,175 @@ export function MaterialsScreen({ downloads, hasComfyDir, onUse, onOpenSettings,
       {error && <p className="error">{error}</p>}
 
       <div className="columns">
-        <div className="col-main" style={downloads.length === 0 ? { flexBasis: "100%" } : undefined}>
-          {tab === "hf" ? (
-            <HfPanel hasComfyDir={hasComfyDir} />
-          ) : tab === "import" ? (
-            <CivitaiImportPanel request={importRequest} downloads={downloads} hasComfyDir={hasComfyDir} onUse={onUse} />
-          ) : tab === "civitai" ? (
-            <>
-              <form
-                className="card"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  search(null);
-                }}
-              >
-                <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end" }}>
-                  <div className="field" style={{ flex: "1 1 220px" }}>
-                    <label htmlFor="cq">キーワード</label>
-                    <input id="cq" className="input" type="search" value={query.query} onChange={(e) => set({ query: e.target.value })} />
-                  </div>
-                  <div className="field">
-                    <label htmlFor="ck">種類</label>
-                    <select id="ck" className="select" value={query.kind} onChange={(e) => set({ kind: e.target.value })}>
-                      {KINDS.map((k) => (
-                        <option key={k.value} value={k.value}>
-                          {k.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="field">
-                    <label htmlFor="cb">ベース</label>
-                    <select id="cb" className="select" value={query.baseModel} onChange={(e) => set({ baseModel: e.target.value })}>
-                      {MODEL_BASES.map((b) => (
-                        <option key={b} value={b}>
-                          {b || "すべて"}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="field">
-                    <label htmlFor="cs">並び順</label>
-                    <select id="cs" className="select" value={query.sort} onChange={(e) => set({ sort: e.target.value })}>
-                      {SORTS.map((s) => (
-                        <option key={s.value} value={s.value}>
-                          {s.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <label style={{ display: "flex", alignItems: "center", gap: 6, minHeight: 40 }}>
-                    <input type="checkbox" checked={query.nsfw} onChange={(e) => set({ nsfw: e.target.checked })} />
-                    NSFW も含める
-                  </label>
-                  <button type="submit" className="btn primary" disabled={searching}>
-                    {searching ? "検索中…" : "検索"}
-                  </button>
+        <div className="col-main" style={activity ? undefined : { flexBasis: "100%" }}>
+          <section className="card">
+            <div className="mat-head">
+              <div className="mat-sum">
+                <div>
+                  <span className="sum-label">ON（ComfyUI・SSD）</span>
+                  <strong>{on.length} 件</strong>
+                  <span className="muted">{formatBytes(sum(on))}</span>
                 </div>
-                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                  <span className="muted">おすすめ</span>
-                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                    {PICKS.map((p) => (
-                      <button
-                        key={p.label}
-                        type="button"
-                        className="btn"
-                        title={p.note}
-                        disabled={searching}
-                        onClick={() => {
-                          const q = { ...p.q, cursor: null, nsfw: query.nsfw };
-                          setQuery(q);
-                          search(null, q);
-                        }}
-                      >
-                        {p.label}
-                      </button>
-                    ))}
-                  </div>
+                <div>
+                  <span className="sum-label">OFF（退避先）</span>
+                  <strong>{off.length} 件</strong>
+                  <span className="muted">{formatBytes(sum(off))}</span>
                 </div>
-              </form>
-
-              <div className="tile-grid" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(230px, 1fr))" }}>
-                {results.map((m) => {
-                  const v = m.versions.find((x) => x.id === versionOf[m.id]) ?? m.versions[0];
-                  const f = v ? mainFile(v) : undefined;
-                  const safe = f ? f.format === "SafeTensor" || f.name.toLowerCase().endsWith(".safetensors") : false;
-                  return (
-                    <article key={m.id} className="card" style={{ padding: 0, overflow: "hidden", gap: 0 }}>
-                      {v?.previewUrl ? (
-                        <img src={v.previewUrl} alt="" loading="lazy" style={{ width: "100%", aspectRatio: "4 / 3", objectFit: "cover", display: "block" }} />
-                      ) : (
-                        <div style={{ aspectRatio: "4 / 3", background: "var(--panel-2)" }} aria-hidden="true" />
-                      )}
-                      <div style={{ padding: 14, display: "flex", flexDirection: "column", gap: 8 }}>
-                        <h2 style={{ fontSize: 15 }}>{m.name}</h2>
-                        <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                          {m.nsfw && <span className="chip" style={{ color: "var(--bad)" }}>NSFW</span>}
-                          <span className="chip">{m.kind}</span>
-                          {v && <span className="chip">{v.baseModel}</span>}
-                          <span className="chip" style={{ color: m.commercialOk ? "var(--good)" : "var(--warn)" }}>
-                            {m.commercialOk === null ? "商用利用は要確認" : m.commercialOk ? "商用利用可" : "商用利用不可"}
-                          </span>
-                          {!safe && f && <span className="chip" style={{ color: "var(--bad)" }}>safetensors 以外</span>}
-                        </div>
-                        <span className="muted">
-                          DL {m.downloads.toLocaleString()}
-                          {f ? `・${formatBytes(f.sizeKb * 1024)}` : ""}
-                          {m.creator ? `・${m.creator}` : ""}
-                        </span>
-                        {m.versions.length > 1 && (
-                          <select
-                            aria-label="バージョン"
-                            className="select"
-                            value={v?.id}
-                            onChange={(e) => setVersionOf((cur) => ({ ...cur, [m.id]: Number(e.target.value) }))}
-                          >
-                            {m.versions.map((x) => (
-                              <option key={x.id} value={x.id}>
-                                {x.name}（{x.baseModel}）
-                              </option>
-                            ))}
-                          </select>
-                        )}
-                        {v && v.trainedWords.length > 0 && <span className="muted">トリガー語: {v.trainedWords.join(", ")}</span>}
-                        <button type="button" className="btn primary" onClick={() => download(m)} disabled={!hasComfyDir || !f}>
-                          ダウンロードして配置
-                        </button>
-                        <button
-                          type="button"
-                          className="btn"
-                          onClick={() => api.civitaiOpen(`https://civitai.com/models/${m.id}${v ? `?modelVersionId=${v.id}` : ""}`).catch((e) => setError(String(e)))}
-                        >
-                          Civitai で見る
-                        </button>
-                      </div>
-                    </article>
-                  );
-                })}
               </div>
-              {next && (
-                <button type="button" className="btn" onClick={() => search(next)} disabled={searching}>
-                  さらに読み込む
+              <div className="row-actions">
+                <button type="button" className="btn primary" onClick={() => onOpenSite(`${(settings.civitai_base || "https://civitai.red").replace(/\/+$/, "")}/models`)}>
+                  サイトでモデルを探す
                 </button>
-              )}
-              {results.length === 0 && !searching && <p className="muted">条件を選んで検索してください。</p>}
-            </>
-          ) : (
-            <section className="card">
-              {local.length === 0 ? (
-                <p className="muted" style={{ margin: 0 }}>
-                  {hasComfyDir ? "モデルが見つかりません。" : "ComfyUI のインストール先を設定すると表示されます。"}
-                </p>
-              ) : (
-                <div className="model-groups">
-                  {groupByKind(local).map(([kind, items]) => (
-                    <section key={kind} aria-label={kind}>
-                      <h3 className="model-group-head">
-                        {KIND_LABEL[kind] ?? kind}
-                        <span className="muted">{items.length}</span>
-                      </h3>
-                      <ul className="model-list">
-                        {items.map((m) => {
-                          const parts = m.name.split(/[\\/]/);
-                          const file = parts.pop() ?? m.name;
-                          const folder = parts.join(" / ");
-                          return (
-                            <li key={m.path} className="model-row" onContextMenu={(e) => modelMenu(e, m)}>
-                              <div className="model-info">
-                                <div className="model-name" title={m.name}>
-                                  {file}
-                                </div>
-                                <div className="model-meta">
-                                  {folder && <span>{folder}</span>}
-                                  <span>{formatBytes(m.size)}</span>
-                                  {m.sidecar && <span className="chip">{m.sidecar.baseModel}</span>}
-                                  {m.sidecar && <span>出どころ: {m.sidecar.modelName}</span>}
-                                </div>
-                                {m.sidecar && m.sidecar.trainedWords.length > 0 && (
-                                  <div className="model-meta">トリガー語: {m.sidecar.trainedWords.join(", ")}</div>
-                                )}
-                              </div>
-                              <div className="model-actions">
-                                {!m.sidecar && (
-                                  <button type="button" className="btn" onClick={() => identify(m)} disabled={identifying !== null}>
-                                    {identifying === m.path ? "照合中…" : "照合する"}
-                                  </button>
-                                )}
-                                {(m.kind === "Checkpoint" || m.kind === "LORA") && (
-                                  <button type="button" className="btn" onClick={() => use(m)}>
-                                    この素材で焼く
-                                  </button>
-                                )}
-                              </div>
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    </section>
-                  ))}
-                </div>
-              )}
-              <p className="muted" style={{ margin: 0 }}>
-                「照合する」はファイルのハッシュを計算して Civitai で探します（Hugging Face から入れたものは、入れたときの情報を表示します）。大きなファイルは数十秒かかります。
-              </p>
-            </section>
-          )}
-        </div>
-
-        {downloads.length > 0 && (
-        <aside className="col-side">
-          <section className="card" aria-label="ダウンロード">
-            <h2>ダウンロード {active.length > 0 ? `（${active.length}件 進行中）` : ""}</h2>
-            {downloads.map((d) => {
-              const pct = d.total ? Math.round((d.received / d.total) * 100) : 0;
-              const color = d.state === "done" ? "var(--good)" : d.state === "error" ? "var(--bad)" : "var(--accent)";
-              const label = { waiting: "順番待ち", downloading: `${pct}%`, done: "配置済み", error: "失敗", cancelled: "中止" }[d.state];
-              return (
-                <div key={d.key} style={{ display: "flex", flexDirection: "column", gap: 6, paddingTop: 10, borderTop: "1px solid var(--line)" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 14 }}>
-                    <strong style={{ overflowWrap: "anywhere" }}>{d.name}</strong>
-                    <span style={{ color, whiteSpace: "nowrap" }}>{label}</span>
-                  </div>
-                  <div
-                    role="progressbar"
-                    aria-label={`${d.name}の進捗`}
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                    aria-valuenow={d.state === "done" ? 100 : pct}
-                    style={{ height: 8, borderRadius: 999, background: "var(--bg)", overflow: "hidden" }}
-                  >
-                    <div style={{ width: `${d.state === "done" ? 100 : pct}%`, height: "100%", background: color }} />
-                  </div>
-                  <span className="muted" style={{ fontFamily: "ui-monospace, Consolas, monospace", overflowWrap: "anywhere" }}>
-                    {d.dest}
-                  </span>
-                  {d.message && <span style={{ fontSize: 13, color: d.state === "error" ? "var(--bad)" : "var(--sub)" }}>{d.message}</span>}
-                  {(d.state === "waiting" || d.state === "downloading") && (
-                    <button type="button" className="btn" style={{ minHeight: 36 }} onClick={() => api.civitaiCancel(d.key)}>
-                      中止
-                    </button>
-                  )}
-                </div>
-              );
-            })}
+                <button type="button" className="btn" onClick={() => onOpenSite(undefined, "saved")}>
+                  Civitai の保存したもの
+                </button>
+              </div>
+            </div>
+            <div className="archive-row">
+              <PathField
+                id="archive-dir"
+                label="退避先（OFF にしたモデルを置くフォルダ。HDD など）"
+                value={archiveDraft}
+                onChange={setArchiveDraft}
+                placeholder="例: E:\Kiln\models"
+                disabled={!hasComfyDir}
+              />
+              <button type="button" className="btn" onClick={saveArchive} disabled={savingArchive || archiveDraft.trim() === settings.model_archive_dir.trim()}>
+                {savingArchive ? "確かめています…" : "この場所にする"}
+              </button>
+            </div>
             <p className="muted" style={{ margin: 0 }}>
-              同時に2件まで進めます。SHA256 を照合してから配置し、配置後は ComfyUI のモデル一覧に自動で出ます。
+              OFF にすると、モデルを退避先へ移して ComfyUI から見えなくし、SSD を空けます。ON に戻すと ComfyUI の models の同じ場所へ戻します。削除は SSD と退避先の両方からごみ箱へ移すので、間違えても戻せます。
             </p>
           </section>
-        </aside>
+
+          <section className="card">
+            <div className="mat-filter">
+              <div className="segmented" role="radiogroup" aria-label="表示するもの">
+                {(
+                  [
+                    ["all", `すべて ${list.length}`],
+                    ["on", `ON ${on.length}`],
+                    ["off", `OFF ${off.length}`],
+                  ] as [Filter, string][]
+                ).map(([v, label]) => (
+                  <button key={v} type="button" role="radio" aria-checked={filter === v} onClick={() => setFilter(v)}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <label htmlFor="mat-q" className="visually-hidden">
+                名前・トリガー語で絞り込む
+              </label>
+              <input id="mat-q" className="input" type="search" placeholder="名前・トリガー語で絞り込む" value={text} onChange={(e) => setText(e.target.value)} style={{ flex: "1 1 200px" }} />
+            </div>
+            {shown.length === 0 ? (
+              <p className="muted" style={{ margin: 0 }}>
+                {!hasComfyDir
+                  ? "ComfyUI のインストール先を設定すると表示されます。"
+                  : !loaded
+                    ? "読み込んでいます…"
+                    : list.length === 0
+                      ? "モデルが見つかりません。サイトの画面で Civitai・Hugging Face から入れられます。"
+                      : "条件に合うモデルはありません。"}
+              </p>
+            ) : (
+              <div className="model-groups">
+                {groupByKind(shown).map(([kind, items]) => (
+                  <section key={kind} aria-label={kind}>
+                    <h3 className="model-group-head">
+                      {KIND_LABEL[kind] ?? kind}
+                      <span className="muted">{items.length}</span>
+                    </h3>
+                    <ul className="model-list">
+                      {items.map((m) => {
+                        const parts = m.name.split(/[\\/]/);
+                        const file = parts.pop() ?? m.name;
+                        const folder = parts.join(" / ");
+                        const key = modelKey(m);
+                        const mv = moving.get(key);
+                        const busy = !!mv && isLive(mv);
+                        const pct = mv && mv.total ? Math.round((mv.copied / mv.total) * 100) : 0;
+                        return (
+                          <li key={m.path} className={`model-row${m.archived ? " is-off" : ""}`} onContextMenu={(e) => modelMenu(e, m)}>
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-checked={!m.archived}
+                              aria-label={`${file}: ${m.archived ? "OFF（退避中）" : "ON（ComfyUI）"}`}
+                              title={!hasArchive ? "退避先を決めると OFF にできます" : m.archived ? "ON にする（ComfyUI の models に戻す）" : "OFF にする（退避先へ移す）"}
+                              className={`switch${m.archived ? "" : " on"}`}
+                              disabled={busy || (!m.archived && !hasArchive)}
+                              onClick={() => toggle(m)}
+                            >
+                              <span className="switch-knob" aria-hidden="true" />
+                              <span className="switch-text">{m.archived ? "OFF" : "ON"}</span>
+                            </button>
+                            <div className="model-info">
+                              <div className="model-name" title={m.path}>
+                                {file}
+                              </div>
+                              <div className="model-meta">
+                                {folder && <span>{folder}</span>}
+                                <span>{formatBytes(m.size)}</span>
+                                {m.archived && <span className="off-text">退避中・ComfyUI からは見えません</span>}
+                                {both.has(key) && <span style={{ color: "var(--warn)" }}>SSD と退避先の両方にあります</span>}
+                                {m.sidecar && m.sidecar.baseModel && <span className="chip">{m.sidecar.baseModel}</span>}
+                                {m.sidecar && <span>出どころ: {m.sidecar.modelName}</span>}
+                              </div>
+                              {m.sidecar && m.sidecar.trainedWords.length > 0 && <div className="model-meta">トリガー語: {m.sidecar.trainedWords.join(", ")}</div>}
+                              {busy && mv && (
+                                <div className="move-line">
+                                  <span>
+                                    {mv.toArchive ? "退避先へ移しています" : "ComfyUI に戻しています"}
+                                    {mv.state === "moving" && mv.total ? `… ${pct}%` : "…"}
+                                  </span>
+                                  <div className="act-bar" role="progressbar" aria-label={`${file}の移動`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
+                                    <div style={{ width: `${pct}%`, background: "var(--accent)" }} />
+                                  </div>
+                                </div>
+                              )}
+                              {mv && mv.state === "error" && <div className="act-msg bad">{mv.message}</div>}
+                            </div>
+                            <div className="model-actions">
+                              {!m.sidecar && (
+                                <button type="button" className="btn" onClick={() => identify(m)} disabled={identifying !== null || busy}>
+                                  {identifying === m.path ? "照合中…" : "照合する"}
+                                </button>
+                              )}
+                              {!m.archived && (m.kind === "Checkpoint" || m.kind === "LORA") && (
+                                <button type="button" className="btn" onClick={() => use(m)}>
+                                  この素材で焼く
+                                </button>
+                              )}
+                              <button type="button" className="btn danger-ghost" onClick={() => remove(m)} disabled={busy} title="SSD と退避先の両方からごみ箱へ移します">
+                                削除
+                              </button>
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </section>
+                ))}
+              </div>
+            )}
+            <p className="muted" style={{ margin: 0 }}>
+              右クリックで、エクスプローラーで表示・ファイル名のコピー・配布元のページを開けます。「照合する」はファイルのハッシュを計算して Civitai で探します（大きなファイルは数十秒かかります）。
+            </p>
+          </section>
+        </div>
+
+        {activity && (
+          <aside className="col-side">
+            <section className="card" aria-label="進み具合">
+              <h2>進み具合</h2>
+              <ActivityList downloads={downloads} refJobs={refJobs} moves={moves} onClearDone={onClearDone} />
+              <p className="muted" style={{ margin: 0 }}>
+                ダウンロードは同時に2件まで。SHA256 を照合してから配置し、配置後は ComfyUI のモデル一覧に自動で出ます。
+              </p>
+            </section>
+          </aside>
         )}
       </div>
     </>

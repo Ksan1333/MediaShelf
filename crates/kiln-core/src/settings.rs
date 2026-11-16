@@ -79,6 +79,9 @@ pub struct Settings {
     pub comfy_dir: String,
     /// 配置先にベースモデル別のサブフォルダ（例: loras/Illustrious）を作る
     pub models_by_base: bool,
+    /// モデルの退避先（HDD など）。手持ちで OFF にしたモデルを、ComfyUI の models から移しておく場所。
+    /// 中は models と同じ並び（checkpoints・loras など）。空なら OFF にできない
+    pub model_archive_dir: String,
     pub civitai_base: String,
     /// .ckpt / .pt など、任意のコードを実行されうる形式のダウンロードを許可する
     pub allow_pickle: bool,
@@ -167,7 +170,31 @@ impl Settings {
         }
         Some(dir.join("models"))
     }
+
+    /// モデルの退避先。未設定なら None。
+    pub fn archive_root(&self) -> Option<std::path::PathBuf> {
+        let dir = self.model_archive_dir.trim();
+        (!dir.is_empty()).then(|| std::path::PathBuf::from(dir))
+    }
+
+    /// 前の版の既定値を今の既定値に直す（読み込むたびに当てる）。
+    /// - Civitai の接続先: 2026 年から civitai.com は全年齢向けだけを表示し、成人向けを含むすべては civitai.red にある。
+    ///   前の既定値（civitai.com・civitai.green）のままなら civitai.red にする（API はどちらでも同じ）
+    pub fn upgrade(&mut self) {
+        let b = self
+            .civitai_base
+            .trim()
+            .trim_end_matches('/')
+            .to_ascii_lowercase();
+        let b = b.replace("://www.", "://");
+        if b == "https://civitai.com" || b == "https://civitai.green" {
+            self.civitai_base = CIVITAI_SITE.into();
+        }
+    }
 }
+
+/// Civitai の接続先の既定値（サイトの画面で開く場所と、API の接続先）。
+pub const CIVITAI_SITE: &str = "https://civitai.red";
 
 impl Default for Settings {
     fn default() -> Self {
@@ -182,7 +209,7 @@ impl Default for Settings {
             attempts_factor: 5,
             comfy_dir: String::new(),
             models_by_base: true,
-            civitai_base: "https://civitai.com".into(),
+            civitai_base: CIVITAI_SITE.into(),
             allow_pickle: false,
             defect_tags: crate::crack::DEFAULT_DEFECT_TAGS
                 .iter()
@@ -198,6 +225,7 @@ impl Default for Settings {
             backup_dir: String::new(),
             negative_presets: default_negative_presets(),
             work_dir: String::new(),
+            model_archive_dir: String::new(),
             blind_work_minutes: 20,
             blind_rest_minutes: 3,
             min_vram_gb: 6.0,
@@ -287,6 +315,20 @@ mod tests {
         assert_eq!(s.llm.model, "qwen3:8b");
         assert_eq!(s.llm.base_url, "http://127.0.0.1:11434");
         assert_eq!(s.comfy_url, "http://127.0.0.1:8188");
+    }
+
+    #[test]
+    fn moves_the_old_civitai_default_to_civitai_red() {
+        for old in ["https://civitai.com", "https://civitai.com/", "https://www.civitai.com", "https://civitai.green"] {
+            let mut s = Settings { civitai_base: old.into(), ..Settings::default() };
+            s.upgrade();
+            assert_eq!(s.civitai_base, "https://civitai.red", "{old}");
+        }
+        // 自分で決めた接続先（テスト用の偽サーバーなど）は変えない
+        let mut s = Settings { civitai_base: "http://127.0.0.1:9000".into(), ..Settings::default() };
+        s.upgrade();
+        assert_eq!(s.civitai_base, "http://127.0.0.1:9000");
+        assert_eq!(Settings::default().civitai_base, "https://civitai.red");
     }
 
     #[test]

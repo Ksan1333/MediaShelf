@@ -2,7 +2,10 @@
 //! 処理の中身は `kiln-core` にあり、ここでは受け渡しと実行の管理だけを行う。
 
 mod webview_data;
+mod archive;
+mod browser;
 mod civitai_import;
+mod civitai_saved;
 mod comfy_setup;
 mod comfyproc;
 mod disk;
@@ -11,6 +14,7 @@ mod gpu;
 mod materials;
 mod postproc;
 mod queue;
+mod refs;
 mod runner;
 mod tool_install;
 mod workdir;
@@ -26,7 +30,6 @@ use std::{
 
 use kiln_core::{
     check::{self, PreflightInput, Warning as CheckWarning},
-    civitai::{SearchPage, SearchQuery},
     comfy::{ComfyClient, SystemStats},
     crack::{CrackModel, TrainSummary},
     export::ExportOptions,
@@ -367,31 +370,38 @@ fn save_wildcard(
 // ---- 素材（Civitai・手持ち） ----
 
 #[tauri::command]
-async fn civitai_search(app: AppHandle, query: SearchQuery) -> Result<SearchPage, String> {
-    materials::search(&app, query).await
-}
-
-#[tauri::command]
 fn civitai_download(app: AppHandle, req: materials::DownloadRequest) -> Result<String, String> {
     materials::start_download(app, req)
 }
 
-/// Civitai のサイトを Kiln のウィンドウで開く（開いていれば前に出す）。
-#[tauri::command]
-async fn civitai_open(app: AppHandle, url: Option<String>) -> Result<(), String> {
-    civitai_import::open(&app, url)
-}
-
-/// Civitai のウィンドウで今見ているページの URL。
-#[tauri::command]
-fn civitai_browser_url(app: AppHandle) -> Option<String> {
-    civitai_import::browser_url(&app)
-}
-
-/// Civitai のモデルか画像のページから、焼くのに要るものを取り込む。
+/// Civitai のモデル・画像・投稿のページから、焼くのに要るものを読み込む。
 #[tauri::command]
 async fn civitai_import(app: AppHandle, url: String) -> Result<civitai_import::ImportResult, String> {
     civitai_import::import(&app, url).await
+}
+
+/// 版の id から、そのモデルを読み込む（サイトのダウンロードのリンクを Kiln の配置に回すとき）。
+#[tauri::command]
+async fn civitai_import_version(app: AppHandle, version_id: u64) -> Result<civitai_import::ImportResult, String> {
+    civitai_import::import_version(&app, version_id).await
+}
+
+/// アカウントで保存したもの（コレクションと中身）。トークンの持ち主のアカウントを読む。
+#[tauri::command]
+async fn civitai_saved_overview(app: AppHandle) -> Result<civitai_saved::SavedOverview, String> {
+    civitai_saved::overview(&app).await
+}
+
+/// 保存したモデルをまとめて読む（ダウンロードの前に、大きさと手持ちかを見せる）。
+#[tauri::command]
+async fn civitai_saved_models(app: AppHandle, ids: Vec<u64>) -> Result<Vec<civitai_saved::SavedModel>, String> {
+    civitai_saved::models(&app, ids).await
+}
+
+/// 投稿の画像をすべて（生成情報ごと）。
+#[tauri::command]
+async fn civitai_post_images(app: AppHandle, post_id: u64) -> Result<Vec<kiln_core::civitai_page::ImageGen>, String> {
+    civitai_import::post_images(&app, post_id).await
 }
 
 /// 版の作例（生成情報があるもの）。
@@ -424,14 +434,77 @@ fn civitai_has_token() -> bool {
     materials::token().is_some()
 }
 
-// ---- 素材（Hugging Face） ----
+// ---- サイトの画面（Kiln のウィンドウの中で開いたサイト） ----
+
+/// サイトを見せる（なければ作る）。子の WebView を作るので非同期にする（同期のコマンドでは止まる）。
+#[tauri::command]
+async fn site_show(app: AppHandle, site: String, url: Option<String>, bounds: browser::Bounds) -> Result<(), String> {
+    browser::show(&app, &site, url, bounds).await
+}
 
 #[tauri::command]
-async fn hf_search(
-    query: kiln_core::huggingface::HfSearchQuery,
-) -> Result<kiln_core::huggingface::HfSearchPage, String> {
-    materials::hf_search(query).await
+fn site_bounds(app: AppHandle, site: String, bounds: browser::Bounds) -> Result<(), String> {
+    browser::bounds(&app, &site, bounds)
 }
+
+#[tauri::command]
+fn site_hide(app: AppHandle) {
+    browser::hide_all(&app);
+}
+
+#[tauri::command]
+fn site_go(app: AppHandle, site: String, action: String) -> Result<(), String> {
+    browser::go(&app, &site, &action)
+}
+
+#[tauri::command]
+fn site_navigate(app: AppHandle, site: String, url: String) -> Result<(), String> {
+    browser::navigate(&app, &site, &url)
+}
+
+#[tauri::command]
+async fn site_poll(app: AppHandle, site: String) -> Result<serde_json::Value, String> {
+    browser::poll(&app, &site).await
+}
+
+#[tauri::command]
+fn site_push(app: AppHandle, site: String, state: serde_json::Value) -> Result<(), String> {
+    browser::push(&app, &site, &state)
+}
+
+// ---- 作例（サイトの画面で保存した画像） ----
+
+#[tauri::command]
+fn refs_save(app: AppHandle, req: refs::SaveRequest) -> Result<String, String> {
+    refs::start_save(app, req)
+}
+
+#[tauri::command]
+fn refs_cancel(app: AppHandle, key: String) {
+    refs::cancel(&app, &key);
+}
+
+#[tauri::command]
+fn refs_list(app: AppHandle, query: kiln_core::store::RefQuery) -> Result<Vec<refs::RefView>, String> {
+    refs::list(&app, &query)
+}
+
+#[tauri::command]
+fn refs_saved_ids(app: AppHandle, ids: Vec<String>) -> Result<Vec<String>, String> {
+    refs::saved_ids(&app, &ids)
+}
+
+#[tauri::command]
+fn refs_delete(app: AppHandle, id: i64) -> Result<(), String> {
+    refs::delete(&app, id)
+}
+
+#[tauri::command]
+async fn refs_resolve(app: AppHandle, id: i64) -> Result<civitai_import::ImportResult, String> {
+    refs::resolve(&app, id).await
+}
+
+// ---- 素材（Hugging Face） ----
 
 #[tauri::command]
 async fn hf_repo(id: String) -> Result<kiln_core::huggingface::HfRepo, String> {
@@ -470,6 +543,30 @@ fn refresh_model_dirs(app: AppHandle) {
 #[tauri::command]
 fn local_models(app: AppHandle) -> Result<Vec<LocalModel>, String> {
     materials::local_models(&app)
+}
+
+/// 退避先（HDD など）にあるモデル（OFF のもの）。
+#[tauri::command]
+fn archived_models(app: AppHandle) -> Result<Vec<LocalModel>, String> {
+    archive::archived_models(&app)
+}
+
+/// モデルの ON（ComfyUI の models へ）・OFF（退避先へ）を切り替える。裏で動かし、model-move で知らせる。
+#[tauri::command]
+fn model_set_active(app: AppHandle, path: String, active: bool) -> Result<(), String> {
+    archive::set_active(app, path, active)
+}
+
+/// 退避先にしてよい場所かを確かめる（なければ作る）。素材の画面で退避先を決めるとき。
+#[tauri::command]
+fn model_archive_check(app: AppHandle, path: String) -> Result<String, String> {
+    archive::check_dir(&app, &path).map(|p| p.display().to_string())
+}
+
+/// モデルを ComfyUI の models と退避先の両方から消す（ごみ箱へ）。
+#[tauri::command]
+fn model_delete(app: AppHandle, path: String) -> Result<archive::Deleted, String> {
+    archive::delete(&app, &path)
 }
 
 #[tauri::command]
@@ -1321,7 +1418,9 @@ pub fn run() {
             }
             // 画面は表示用データ（WebView2）の場所を %USERPROFILE%\.ksanhub\Kiln\webview にして作る
             let webview_dir = webview_data::create_windows(app, "Kiln")?;
-            app.manage(civitai_import::WebviewDir(webview_dir));
+            app.manage(browser::Browser { data_dir: webview_dir });
+            app.manage(refs::RefJobs::new());
+            app.manage(archive::Moves::new());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -1361,17 +1460,34 @@ pub fn run() {
             llm_models,
             image_summary,
             tagger_models,
-            civitai_search,
-            civitai_open,
-            civitai_browser_url,
             civitai_import,
+            civitai_import_version,
+            civitai_post_images,
+            civitai_saved_overview,
+            civitai_saved_models,
+            archived_models,
+            model_set_active,
+            model_delete,
+            model_archive_check,
+            refs_cancel,
+            site_show,
+            site_bounds,
+            site_hide,
+            site_go,
+            site_navigate,
+            site_poll,
+            site_push,
+            refs_save,
+            refs_list,
+            refs_saved_ids,
+            refs_delete,
+            refs_resolve,
             civitai_examples,
             civitai_download,
             civitai_cancel,
             civitai_set_token,
             civitai_clear_token,
             civitai_has_token,
-            hf_search,
             hf_repo,
             hf_download,
             hf_set_token,

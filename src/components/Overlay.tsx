@@ -23,7 +23,7 @@ function store<T>(initial: T) {
 // ---- お知らせ（数秒で消える） ----
 
 export type ToastKind = "info" | "good" | "warn" | "bad";
-interface Toast {
+export interface Toast {
   id: number;
   message: string;
   kind: ToastKind;
@@ -36,6 +36,15 @@ export function toast(message: string, kind: ToastKind = "info") {
   const id = ++lastToast;
   toasts.set([...toasts.get().filter((t) => t.message !== message), { id, message, kind }].slice(-3));
   setTimeout(() => toasts.set(toasts.get().filter((t) => t.id !== id)), kind === "bad" ? 9000 : 4500);
+}
+
+/** 出ているお知らせ（サイトの画面は、サイトに隠れないよう下の帯に出す） */
+export function useToasts(): Toast[] {
+  return useSyncExternalStore(toasts.subscribe, toasts.get);
+}
+
+export function dismissToast(id: number) {
+  toasts.set(toasts.get().filter((t) => t.id !== id));
 }
 
 // ---- 確認のダイアログ（window.confirm の代わり） ----
@@ -98,6 +107,13 @@ export function suppressDefaultContextMenu(): () => void {
   };
   window.addEventListener("contextmenu", onMenu);
   return () => window.removeEventListener("contextmenu", onMenu);
+}
+
+/** 確認のダイアログか右クリックのメニューが出ているか（サイトの画面は、その間サイトを隠す。サイトは Kiln の画面より手前に描かれるため） */
+export function useOverlayOpen(): boolean {
+  const a = useSyncExternalStore(asking.subscribe, asking.get);
+  const m = useSyncExternalStore(menu.subscribe, menu.get);
+  return a !== null || m !== null;
 }
 
 // ---- 描くところ ----

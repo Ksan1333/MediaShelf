@@ -1,7 +1,7 @@
 // サイドバーなどの線のアイコン（Kiln 用に描いたもの）。色は文字の色（currentColor）に合わせる。
 import type { ReactElement } from "react";
 
-export type IconName = "fire" | "book" | "images" | "box" | "thermo" | "sliders" | "chevron" | "folder";
+export type IconName = "fire" | "book" | "images" | "box" | "thermo" | "sliders" | "chevron" | "folder" | "globe" | "back" | "forward" | "reload" | "external" | "panel";
 
 const PATHS: Record<IconName, ReactElement> = {
   // 炎
@@ -47,6 +47,36 @@ const PATHS: Record<IconName, ReactElement> = {
   ),
   chevron: <path d="m6 9 6 6 6-6" />,
   folder: <path d="M3.5 6.5A1.5 1.5 0 0 1 5 5h4.2l2 2.2H19a1.5 1.5 0 0 1 1.5 1.5v8.8A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z" />,
+  // 地球（サイト）
+  globe: (
+    <>
+      <circle cx="12" cy="12" r="8.6" />
+      <path d="M3.6 12h16.8" />
+      <path d="M12 3.4c2.3 2.4 3.5 5.3 3.5 8.6s-1.2 6.2-3.5 8.6c-2.3-2.4-3.5-5.3-3.5-8.6S9.7 5.8 12 3.4z" />
+    </>
+  ),
+  back: <path d="M15 5.5 8.5 12l6.5 6.5" />,
+  forward: <path d="M9 5.5 15.5 12 9 18.5" />,
+  reload: (
+    <>
+      <path d="M19.4 12.6a7.5 7.5 0 1 1-2.1-5.9" />
+      <path d="M19.6 4.4v4.4h-4.4" />
+    </>
+  ),
+  // 別のアプリ（既定のブラウザ）で開く
+  external: (
+    <>
+      <path d="M14 4h6v6M20 4l-8.5 8.5" />
+      <path d="M18 14v4.5a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 4 18.5v-11A1.5 1.5 0 0 1 5.5 6H10" />
+    </>
+  ),
+  // 右の欄
+  panel: (
+    <>
+      <rect x="3.5" y="4.5" width="17" height="15" rx="2.2" />
+      <path d="M14.5 4.5v15" />
+    </>
+  ),
 };
 
 export function Icon({ name, size = 20, className }: { name: IconName; size?: number; className?: string }) {

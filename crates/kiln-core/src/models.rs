@@ -128,9 +128,19 @@ pub struct LocalModel {
     pub path: String,
     pub size: u64,
     pub sidecar: Option<Sidecar>,
+    /// 退避先（OFF）にあるもの。ComfyUI からは見えない
+    #[serde(default)]
+    pub archived: bool,
 }
 
 const MODEL_EXTS: [&str; 5] = ["safetensors", "ckpt", "pt", "pth", "bin"];
+
+/// モデルのファイル（拡張子で見る）か。
+pub fn is_model_file(p: &Path) -> bool {
+    p.extension()
+        .and_then(|x| x.to_str())
+        .is_some_and(|e| MODEL_EXTS.contains(&e.to_ascii_lowercase().as_str()))
+}
 
 /// モデルのフォルダ（checkpoints・loras など）の更新日時を今にする。戻り値は更新できたフォルダの数。
 ///
@@ -165,6 +175,40 @@ fn touch_dir(dir: &Path) -> std::io::Result<()> {
 
 /// `models_root` 以下の手持ちのモデルを種類ごとに集める（サブフォルダも含む）。
 pub fn scan_models(models_root: &Path) -> Vec<LocalModel> {
+    scan_tree(models_root, false)
+}
+
+/// 退避先（OFF にしたモデルの置き場。中は models と同じ並び）のモデルを集める。
+pub fn scan_archive(archive_root: &Path) -> Vec<LocalModel> {
+    scan_tree(archive_root, true)
+}
+
+/// モデルのファイルに付いているファイル（Kiln の付随情報、ほかのツールが置くプレビュー画像）のうち、あるもの。
+/// モデルを動かす・消すときに一緒に扱う。
+pub fn companion_files(model_file: &Path) -> Vec<PathBuf> {
+    let mut out = vec![sidecar_path(model_file)];
+    if let (Some(dir), Some(stem)) = (model_file.parent(), model_file.file_stem()) {
+        for ext in ["preview.png", "preview.jpg", "preview.jpeg", "preview.webp"] {
+            let mut name = stem.to_os_string();
+            name.push(".");
+            name.push(ext);
+            out.push(dir.join(name));
+        }
+    }
+    out.into_iter().filter(|p| p.is_file()).collect()
+}
+
+/// `path` が `root` の中にあれば、root からの場所（.. などを含まない）を返す。
+pub fn relative_in(root: &Path, path: &Path) -> Option<PathBuf> {
+    let rel = path.strip_prefix(root).ok()?;
+    let ok = rel.components().count() > 0
+        && rel
+            .components()
+            .all(|c| matches!(c, std::path::Component::Normal(_)));
+    ok.then(|| rel.to_path_buf())
+}
+
+fn scan_tree(models_root: &Path, archived: bool) -> Vec<LocalModel> {
     let mut out = Vec::new();
     for (kind, folder) in LOCAL_FOLDERS {
         let dir = models_root.join(folder);
@@ -198,6 +242,7 @@ pub fn scan_models(models_root: &Path) -> Vec<LocalModel> {
                     path: p.display().to_string(),
                     size: e.metadata().map(|m| m.len()).unwrap_or(0),
                     sidecar: read_sidecar(&p),
+                    archived,
                 });
             }
         }
@@ -206,6 +251,44 @@ pub fn scan_models(models_root: &Path) -> Vec<LocalModel> {
         (a.kind.as_str(), a.name.to_lowercase()).cmp(&(b.kind.as_str(), b.name.to_lowercase()))
     });
     out
+}
+
+#[cfg(test)]
+mod archive_tests {
+    use super::*;
+
+    #[test]
+    fn lists_archived_models_with_their_companions() {
+        let root = std::env::temp_dir().join(format!("kiln-archive-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let lora = root.join("loras").join("Illustrious");
+        std::fs::create_dir_all(&lora).unwrap();
+        let file = lora.join("style.safetensors");
+        std::fs::write(&file, b"weights").unwrap();
+        std::fs::write(lora.join("style.safetensors.civitai.json"), b"{}").unwrap();
+        std::fs::write(lora.join("style.preview.png"), b"png").unwrap();
+        std::fs::write(lora.join("style2.safetensors"), b"other").unwrap();
+
+        let list = scan_archive(&root);
+        assert_eq!(list.len(), 2);
+        assert!(list.iter().all(|m| m.archived && m.kind == "LORA"));
+        assert_eq!(list[0].name, "Illustrious/style.safetensors");
+        assert!(!scan_models(&root)[0].archived);
+
+        let mut c = companion_files(&file);
+        c.sort();
+        assert_eq!(
+            c,
+            vec![lora.join("style.preview.png"), lora.join("style.safetensors.civitai.json")]
+        );
+        assert_eq!(
+            relative_in(&root, &file),
+            Some(PathBuf::from("loras").join("Illustrious").join("style.safetensors"))
+        );
+        assert_eq!(relative_in(&root, &root), None);
+        assert_eq!(relative_in(&lora, &root.join("checkpoints").join("a.safetensors")), None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }
 
 #[cfg(test)]

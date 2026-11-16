@@ -21,16 +21,29 @@ pub enum CivitaiPage {
     /// `/images/<id>`
     #[serde(rename_all = "camelCase")]
     Image { image_id: u64 },
+    /// `/posts/<id>`（画像をまとめた投稿）
+    #[serde(rename_all = "camelCase")]
+    Post { post_id: u64 },
 }
 
-/// Civitai のサイト（civitai.com・civitai.green など）の URL か。
+/// Civitai のサイト（civitai.red・civitai.com など）の URL か。
+/// 2026 年から civitai.com は全年齢向けだけを表示し、成人向けを含むすべては civitai.red にある（API はどちらも同じ）。
 pub fn is_civitai_host(host: &str) -> bool {
     let h = host.to_ascii_lowercase();
     let h = h.strip_prefix("www.").unwrap_or(&h);
     h == "civitai.com" || h == "civitai.green" || h == "civitai.red"
 }
 
-/// ページの URL から、モデルのページか画像のページかを見分ける。どちらでもなければ None。
+/// Civitai の画像の配信元（image.civitai.com）の URL か。保存のときに、ほかの場所から取らないよう確かめる。
+pub fn is_civitai_image_url(raw: &str) -> bool {
+    Url::parse(raw).is_ok_and(|u| {
+        u.scheme() == "https"
+            && u.host_str()
+                .is_some_and(|h| h.eq_ignore_ascii_case("image.civitai.com"))
+    })
+}
+
+/// ページの URL から、モデル・画像・投稿のどのページかを見分ける。どれでもなければ None。
 pub fn parse_page_url(raw: &str) -> Option<CivitaiPage> {
     let url = Url::parse(raw.trim()).ok()?;
     if !matches!(url.scheme(), "https" | "http") || !is_civitai_host(url.host_str()?) {
@@ -50,6 +63,7 @@ pub fn parse_page_url(raw: &str) -> Option<CivitaiPage> {
             version_id: query("modelVersionId"),
         }),
         "images" => Some(CivitaiPage::Image { image_id: id }),
+        "posts" => Some(CivitaiPage::Post { post_id: id }),
         _ => None,
     }
 }
@@ -69,11 +83,15 @@ pub struct GenResource {
     pub hash: Option<String>,
 }
 
-/// 画像の生成情報。
+/// 画像の生成情報。保存した作例にも JSON のまま持つので、足した項目は読めなくても既定値にする。
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(default, rename_all = "camelCase")]
 pub struct ImageGen {
     pub image_id: u64,
+    /// 画像が入っている投稿
+    pub post_id: Option<u64>,
+    /// "image" か "video"
+    pub media: String,
     pub url: String,
     pub width: u32,
     pub height: u32,
@@ -326,6 +344,8 @@ pub fn parse_image_gen(item: &Value) -> Option<ImageGen> {
         .or_else(|| num_of(meta, "height").map(|x| x as u64));
     Some(ImageGen {
         image_id,
+        post_id: item.get("postId").and_then(Value::as_u64),
+        media: str_of(item, "type").unwrap_or_else(|| "image".into()),
         url: str_of(item, "url").unwrap_or_default(),
         width: width.unwrap_or(0) as u32,
         height: height.unwrap_or(0) as u32,
@@ -402,10 +422,44 @@ mod tests {
                 image_id: 147902269
             })
         );
+        assert_eq!(
+            parse_page_url("https://civitai.red/images/147902269?postId=28128026"),
+            Some(CivitaiPage::Image {
+                image_id: 147902269
+            })
+        );
+        assert_eq!(
+            parse_page_url("https://civitai.red/posts/28128026"),
+            Some(CivitaiPage::Post { post_id: 28128026 })
+        );
         assert_eq!(parse_page_url("https://civitai.com/"), None);
         assert_eq!(parse_page_url("https://civitai.com/user/someone"), None);
         assert_eq!(parse_page_url("https://example.com/models/1"), None);
         assert_eq!(parse_page_url("not a url"), None);
+    }
+
+    #[test]
+    fn accepts_only_the_civitai_image_host() {
+        assert!(is_civitai_image_url(
+            "https://image.civitai.com/abc/def/original=true/def.jpeg"
+        ));
+        assert!(!is_civitai_image_url("http://image.civitai.com/abc/def.jpeg"));
+        assert!(!is_civitai_image_url("https://image.civitai.com.example/a.jpeg"));
+        assert!(!is_civitai_image_url("https://example.com/image.civitai.com/a.jpeg"));
+    }
+
+    #[test]
+    fn reads_the_post_and_media_type() {
+        let g = parse_image_gen(&json!({
+            "id": 5, "postId": 77, "type": "video", "url": "https://image.civitai.com/a/b/original=true/b.mp4",
+            "width": 512, "height": 768, "meta": null
+        }))
+        .unwrap();
+        assert_eq!((g.post_id, g.media.as_str()), (Some(77), "video"));
+        assert!(!g.has_prompt());
+        // 前に保存した JSON（post_id・media がない）も読める
+        let old: ImageGen = serde_json::from_value(json!({"imageId": 1, "url": "u", "prompt": "p"})).unwrap();
+        assert_eq!((old.post_id, old.prompt.as_str()), (None, "p"));
     }
 
     #[test]

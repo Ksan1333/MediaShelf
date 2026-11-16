@@ -17,7 +17,60 @@ pub type Result<T> = std::result::Result<T, StoreError>;
 use crate::{prompt::BaseModel, settings::Settings};
 
 /// 最新のスキーマの版（MIGRATIONS の最後の番号）
-const SCHEMA_VERSION: i64 = 9;
+const SCHEMA_VERSION: i64 = 10;
+
+/// 作例: サイトの画面で保存した画像（いまは Civitai だけ）と、その生成情報。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RefImage {
+    pub id: i64,
+    /// 取ってきたサイト（"civitai"）
+    pub source: String,
+    /// サイトでの画像の id
+    pub source_id: String,
+    /// 画像が入っていた投稿の id
+    pub post_id: Option<String>,
+    /// 元のページ
+    pub page_url: String,
+    /// 画像フォルダからの場所（例: "refs/civitai/28128026/128374653.png"）
+    pub file: String,
+    /// 一覧に出す小さい版（画像フォルダからの場所）
+    pub thumb: Option<String>,
+    pub width: u32,
+    pub height: u32,
+    pub nsfw_level: String,
+    pub author: Option<String>,
+    pub base_model: String,
+    pub prompt: String,
+    pub negative: String,
+    /// サイトから読んだ生成情報（シード・サンプラー・使ったモデルなど）
+    pub generation: Option<crate::civitai_page::ImageGen>,
+    pub saved_at: i64,
+}
+
+/// 作例を足すときの中身。
+pub struct NewRef<'a> {
+    pub source: &'a str,
+    pub source_id: &'a str,
+    pub post_id: Option<&'a str>,
+    pub page_url: &'a str,
+    pub file: &'a str,
+    pub thumb: Option<&'a str>,
+    pub generation: &'a crate::civitai_page::ImageGen,
+    pub saved_at: i64,
+}
+
+/// 作例の探し方。
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct RefQuery {
+    /// プロンプト・ネガティブ・作者・生成情報に含まれる語。空白で区切ると、すべてを含むもの
+    pub text: String,
+    /// この投稿の画像だけ
+    pub post_id: Option<String>,
+    /// "old" なら保存の古い順。ほかは新しい順
+    pub sort: String,
+}
 
 /// レシピ帳の1件（保存したプロンプト）。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -401,6 +454,31 @@ const MIGRATIONS: &[(i64, &str)] = &[
     note TEXT NOT NULL DEFAULT '',
     updated_at INTEGER NOT NULL
     );",
+    ),
+    // v10: 作例（サイトの画面で保存した Civitai の画像と、その生成情報）。file・thumb は画像フォルダからの場所
+    (
+        10,
+        "CREATE TABLE refs (
+    id INTEGER PRIMARY KEY,
+    source TEXT NOT NULL,
+    source_id TEXT NOT NULL,
+    post_id TEXT,
+    page_url TEXT NOT NULL,
+    file TEXT NOT NULL,
+    thumb TEXT,
+    width INTEGER NOT NULL DEFAULT 0,
+    height INTEGER NOT NULL DEFAULT 0,
+    nsfw_level TEXT NOT NULL DEFAULT '',
+    author TEXT,
+    base_model TEXT NOT NULL DEFAULT '',
+    prompt TEXT NOT NULL DEFAULT '',
+    negative TEXT NOT NULL DEFAULT '',
+    gen TEXT NOT NULL DEFAULT 'null',
+    saved_at INTEGER NOT NULL,
+    UNIQUE (source, source_id)
+    );
+    CREATE INDEX refs_post ON refs(source, post_id);
+    CREATE INDEX refs_saved ON refs(saved_at);",
     ),
 ];
 
@@ -1013,6 +1091,126 @@ impl Store {
             == 1)
     }
 
+    // ---- 作例（サイトの画面で保存した画像） ----
+
+    /// 作例を足す。同じサイトの同じ画像がすでにあれば、足さずにその id を返す。
+    pub fn add_ref(&self, r: &NewRef) -> Result<i64> {
+        let json = serde_json::to_string(r.generation).unwrap_or_else(|_| "null".into());
+        self.conn.execute(
+            "INSERT OR IGNORE INTO refs (source, source_id, post_id, page_url, file, thumb, width, height, nsfw_level, author, base_model, prompt, negative, gen, saved_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+            params![
+                r.source,
+                r.source_id,
+                r.post_id,
+                r.page_url,
+                r.file,
+                r.thumb,
+                r.generation.width,
+                r.generation.height,
+                r.generation.nsfw_level,
+                r.generation.username,
+                r.generation.base_model,
+                r.generation.prompt,
+                r.generation.negative,
+                json,
+                r.saved_at
+            ],
+        )?;
+        Ok(self.conn.query_row(
+            "SELECT id FROM refs WHERE source = ?1 AND source_id = ?2",
+            params![r.source, r.source_id],
+            |row| row.get(0),
+        )?)
+    }
+
+    const REF_COLUMNS: &'static str = "id, source, source_id, post_id, page_url, file, thumb, width, height, nsfw_level, author, base_model, prompt, negative, gen, saved_at";
+
+    fn ref_row(r: &rusqlite::Row) -> rusqlite::Result<RefImage> {
+        let json: String = r.get(14)?;
+        Ok(RefImage {
+            id: r.get(0)?,
+            source: r.get(1)?,
+            source_id: r.get(2)?,
+            post_id: r.get(3)?,
+            page_url: r.get(4)?,
+            file: r.get(5)?,
+            thumb: r.get(6)?,
+            width: r.get(7)?,
+            height: r.get(8)?,
+            nsfw_level: r.get(9)?,
+            author: r.get(10)?,
+            base_model: r.get(11)?,
+            prompt: r.get(12)?,
+            negative: r.get(13)?,
+            generation: serde_json::from_str(&json).ok().flatten(),
+            saved_at: r.get(15)?,
+        })
+    }
+
+    /// 作例の一覧（新しい順。`sort` が "old" なら古い順。同じ投稿の中は id の順）。
+    pub fn refs(&self, q: &RefQuery) -> Result<Vec<RefImage>> {
+        let mut sql = format!("SELECT {} FROM refs WHERE 1 = 1", Self::REF_COLUMNS);
+        let mut args: Vec<String> = Vec::new();
+        for term in q.text.split_whitespace().take(8) {
+            let like = format!(
+                "%{}%",
+                term.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")
+            );
+            let n = args.len() + 1;
+            sql.push_str(&format!(
+                " AND (prompt LIKE ?{n} ESCAPE '\\' OR negative LIKE ?{n} ESCAPE '\\' OR author LIKE ?{n} ESCAPE '\\' OR gen LIKE ?{n} ESCAPE '\\')"
+            ));
+            args.push(like);
+        }
+        if let Some(p) = q.post_id.as_deref().filter(|p| !p.is_empty()) {
+            args.push(p.to_string());
+            sql.push_str(&format!(" AND post_id = ?{}", args.len()));
+        }
+        let order = if q.sort == "old" { "ASC" } else { "DESC" };
+        // 保存した時刻が同じ（投稿をまとめて保存した）ものは、投稿に並んだ順
+        sql.push_str(&format!(
+            " ORDER BY saved_at {order}, post_id, CAST(source_id AS INTEGER), id"
+        ));
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map(rusqlite::params_from_iter(args.iter()), Self::ref_row)?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    pub fn ref_image(&self, id: i64) -> Result<Option<RefImage>> {
+        Ok(self
+            .conn
+            .query_row(
+                &format!("SELECT {} FROM refs WHERE id = ?1", Self::REF_COLUMNS),
+                [id],
+                Self::ref_row,
+            )
+            .optional()?)
+    }
+
+    /// `ids` のうち、作例に保存済みのもの。
+    pub fn saved_ref_ids(&self, source: &str, ids: &[String]) -> Result<Vec<String>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT 1 FROM refs WHERE source = ?1 AND source_id = ?2")?;
+        let mut out = Vec::new();
+        for id in ids {
+            if stmt.exists(params![source, id])? {
+                out.push(id.clone());
+            }
+        }
+        Ok(out)
+    }
+
+    /// 作例の記録を消す。消したものを返す（ファイルを消すのは呼び出し側）。
+    pub fn delete_ref(&self, id: i64) -> Result<Option<RefImage>> {
+        let found = self.ref_image(id)?;
+        if found.is_some() {
+            self.conn.execute("DELETE FROM refs WHERE id = ?1", [id])?;
+        }
+        Ok(found)
+    }
+
     // ---- ディスク管理 ----
 
     /// ファイルが残っている画像の (判定, パス, アップスケール後のパス)。
@@ -1332,9 +1530,11 @@ impl Store {
                 r.get(0)
             })
             .optional()?;
-        Ok(raw
+        let mut s: Settings = raw
             .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default())
+            .unwrap_or_default();
+        s.upgrade();
+        Ok(s)
     }
 
     pub fn save_settings(&self, s: &Settings) -> Result<()> {
@@ -1973,6 +2173,64 @@ mod tests {
         s.save_settings(&cfg).unwrap();
         s.save_settings(&cfg).unwrap(); // 2回目は上書き
         assert_eq!(s.settings().unwrap(), cfg);
+        // 前の既定値の Civitai（civitai.com）は、読み込むと civitai.red になる
+        cfg.civitai_base = "https://civitai.com".into();
+        s.save_settings(&cfg).unwrap();
+        assert_eq!(s.settings().unwrap().civitai_base, "https://civitai.red");
+    }
+
+    #[test]
+    fn refs_are_saved_once_and_searchable() {
+        use crate::civitai_page::ImageGen;
+        let s = Store::open_in_memory().unwrap();
+        let make = |id: u64, prompt: &str| ImageGen {
+            image_id: id,
+            post_id: Some(77),
+            media: "image".into(),
+            prompt: prompt.into(),
+            negative: "lowres".into(),
+            username: Some("artist".into()),
+            width: 832,
+            height: 1216,
+            ..Default::default()
+        };
+        let add = |id: u64, prompt: &str, at: i64| {
+            let g = make(id, prompt);
+            let sid = id.to_string();
+            let file = format!("refs/civitai/77/{id}.png");
+            s.add_ref(&NewRef {
+                source: "civitai",
+                source_id: &sid,
+                post_id: Some("77"),
+                page_url: &format!("https://civitai.red/images/{id}"),
+                file: &file,
+                thumb: None,
+                generation: &g,
+                saved_at: at,
+            })
+            .unwrap()
+        };
+        let a = add(12, "1girl, beach, sunset", 100);
+        let b = add(11, "1girl, city, night", 100);
+        assert_eq!(add(12, "changed", 200), a, "同じ画像は足さない");
+        let all = s.refs(&RefQuery::default()).unwrap();
+        assert_eq!(all.iter().map(|r| r.id).collect::<Vec<_>>(), vec![b, a], "同じ時刻なら投稿に並んだ順");
+        assert_eq!(all[1].prompt, "1girl, beach, sunset");
+        assert_eq!(all[1].generation.as_ref().unwrap().post_id, Some(77));
+        assert_eq!((all[1].width, all[1].height), (832, 1216));
+
+        let found = s.refs(&RefQuery { text: "1girl night".into(), ..Default::default() }).unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].id, b);
+        // % や _ は文字そのものとして探す
+        assert!(s.refs(&RefQuery { text: "%".into(), ..Default::default() }).unwrap().is_empty());
+        assert_eq!(s.refs(&RefQuery { post_id: Some("77".into()), ..Default::default() }).unwrap().len(), 2);
+
+        let ids = vec!["11".to_string(), "99".to_string()];
+        assert_eq!(s.saved_ref_ids("civitai", &ids).unwrap(), vec!["11".to_string()]);
+        assert_eq!(s.delete_ref(b).unwrap().unwrap().file, "refs/civitai/77/11.png");
+        assert!(s.delete_ref(b).unwrap().is_none());
+        assert_eq!(s.refs(&RefQuery::default()).unwrap().len(), 1);
     }
 
     #[test]

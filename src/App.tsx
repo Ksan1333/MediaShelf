@@ -1,23 +1,41 @@
 import { useEffect, useState } from "react";
 import { Icon, type IconName } from "./components/icons";
 import { KilnIcon } from "./components/kiln";
-import { OverlayHost, suppressDefaultContextMenu } from "./components/Overlay";
+import { OverlayHost, suppressDefaultContextMenu, toast } from "./components/Overlay";
+import { isLive } from "./components/site/Activity";
 import { FireScreen } from "./screens/FireScreen";
 import { HeatScreen } from "./screens/HeatScreen";
 import { KilnOutScreen } from "./screens/KilnOutScreen";
 import { LibraryScreen } from "./screens/LibraryScreen";
 import { MaterialsScreen } from "./screens/MaterialsScreen";
 import { SettingsScreen, type SettingsTab } from "./screens/SettingsScreen";
-import { api, applyTheme, DEFAULT_SETTINGS, inTauri, onEvent, type DownloadUpdate, type FirePreset, type GpuReading, type ProcStatus, type RunUpdate, type Settings } from "./lib/api";
+import { SiteScreen, type SitePanel, type SiteRequest } from "./screens/SiteScreen";
+import {
+  api,
+  applyTheme,
+  DEFAULT_SETTINGS,
+  inTauri,
+  onEvent,
+  type DownloadUpdate,
+  type FirePreset,
+  type GpuReading,
+  type MoveUpdate,
+  type ProcStatus,
+  type RefSaveRequest,
+  type RunUpdate,
+  type SaveUpdate,
+  type Settings,
+} from "./lib/api";
 import { useKilnActivity } from "./lib/kiln";
 
-type ScreenId = "fire" | "recipes" | "kilnout" | "materials" | "heat" | "settings";
+type ScreenId = "fire" | "recipes" | "kilnout" | "site" | "materials" | "heat" | "settings";
 
 const SCREENS: { id: ScreenId; label: string; icon: IconName; note: string }[] = [
   { id: "fire", label: "焼成", icon: "fire", note: "依頼文から本文を作って焼く" },
   { id: "recipes", label: "レシピ帳", icon: "book", note: "保存したプロンプトとキャラクター" },
   { id: "kilnout", label: "窯出し", icon: "images", note: "焼き上がった画像" },
-  { id: "materials", label: "素材", icon: "box", note: "モデル・LoRA を探して入れる" },
+  { id: "site", label: "サイト", icon: "globe", note: "Civitai・Hugging Face・投稿サイトを見て、モデルの DL・作例の保存" },
+  { id: "materials", label: "素材", icon: "box", note: "手持ちのモデル・LoRA の ON / OFF・削除" },
   { id: "heat", label: "窯の温度", icon: "thermo", note: "GPU の温度と負荷" },
   { id: "settings", label: "設定", icon: "sliders", note: "接続・判定・保存先など" },
 ];
@@ -40,16 +58,12 @@ export default function App() {
     setIncoming({ preset, nonce: Date.now() });
     setScreen("fire");
   };
-  // Civitai のウィンドウの「Kiln に取り込む」で届いたページ。素材の画面で読み込む
-  const [civitaiImport, setCivitaiImport] = useState<{ url: string; nonce: number } | null>(null);
-  useEffect(
-    () =>
-      onEvent<string>("civitai-import", (url) => {
-        setCivitaiImport({ url, nonce: Date.now() });
-        setScreen("materials");
-      }),
-    [],
-  );
+  // サイトの画面で開くページ・右の欄（ほかの画面から）
+  const [siteRequest, setSiteRequest] = useState<SiteRequest | null>(null);
+  const openSite = (url?: string, panel?: SitePanel) => {
+    setSiteRequest({ url, panel, nonce: Date.now() });
+    setScreen("site");
+  };
   const [crash, setCrash] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const [procState, setProcState] = useState<ProcStatus["state"]>("stopped");
@@ -86,6 +100,56 @@ export default function App() {
     [],
   );
   const activeDownloads = downloads.filter((d) => d.state === "waiting" || d.state === "downloading").length;
+
+  // 作例の保存の進み具合（サイトの画面を閉じていても受け取る）
+  const [refJobs, setRefJobs] = useState<SaveUpdate[]>([]);
+  useEffect(
+    () =>
+      onEvent<SaveUpdate>("refs-save", (u) => {
+        setRefJobs((cur) => (cur.some((j) => j.key === u.key) ? cur.map((j) => (j.key === u.key ? u : j)) : [u, ...cur]));
+        if (u.state === "done")
+          toast(
+            `作例に保存しました（${u.label}・新しく ${u.saved} 枚${u.skipped ? `・保存済みなどで飛ばした ${u.skipped} 枚` : ""}${u.failed ? `・失敗 ${u.failed} 件: ${u.message ?? ""}` : ""}）`,
+            u.failed > 0 ? "warn" : "good",
+          );
+        else if (u.state === "error") toast(u.message ?? "作例を保存できませんでした", "bad");
+      }),
+    [],
+  );
+  async function saveRefs(req: RefSaveRequest) {
+    try {
+      await api.refsSave(req);
+    } catch (e) {
+      toast(String(e), "bad");
+    }
+  }
+
+  // モデルの移動（ON / OFF）の進み具合
+  const [moves, setMoves] = useState<MoveUpdate[]>([]);
+  useEffect(
+    () =>
+      onEvent<MoveUpdate>("model-move", (u) => {
+        setMoves((cur) => (cur.some((m) => m.key === u.key) ? cur.map((m) => (m.key === u.key ? u : m)) : [u, ...cur]));
+        if (u.state === "done") toast(`「${u.name}」を${u.toArchive ? "OFF（退避先）" : "ON（ComfyUI）"}にしました`, "good");
+        else if (u.state === "error") toast(`「${u.name}」を移せませんでした: ${u.message ?? ""}`, "bad");
+      }),
+    [],
+  );
+  async function toggleModel(path: string, active: boolean) {
+    try {
+      await api.modelSetActive(path, active);
+    } catch (e) {
+      toast(String(e), "bad");
+    }
+  }
+  /** 終わったダウンロード・保存・移動を一覧から消す */
+  function clearDone() {
+    setDownloads((cur) => cur.filter(isLive));
+    setRefJobs((cur) => cur.filter(isLive));
+    setMoves((cur) => cur.filter(isLive));
+  }
+  const activeSite = activeDownloads + refJobs.filter(isLive).length;
+  const activeMoves = moves.filter(isLive).length;
 
   // 窯が使われているか（サイドバーの焼成に印を出す）
   const kiln = useKilnActivity();
@@ -170,12 +234,13 @@ export default function App() {
       );
     }
     if (id === "kilnout" && newFired > 0) return <span className="nav-badge" title="新しく焼き上がった枚数">+{newFired}</span>;
-    if (id === "materials" && activeDownloads > 0) return <span className="nav-badge" title="進行中のダウンロード">↓{activeDownloads}</span>;
+    if (id === "site" && activeSite > 0) return <span className="nav-badge" title="進行中のダウンロード・作例の保存">↓{activeSite}</span>;
+    if (id === "materials" && activeMoves > 0) return <span className="nav-badge" title="移動中のモデル（ON / OFF）">⇄{activeMoves}</span>;
     return null;
   }
 
   return (
-    <div className="app">
+    <div className={`app${screen === "site" ? " site-mode" : ""}`}>
       <nav className="sidebar" aria-label="メインメニュー">
         <div className="brand">
           <KilnIcon size={30} />
@@ -216,7 +281,7 @@ export default function App() {
         </button>
       </nav>
 
-      <main className="main">
+      <main className={`main${screen === "site" ? " site-main" : ""}`}>
         {crash && (
           <div className="card alert-card" role="alert">
             <h2>ComfyUI が止まりました</h2>
@@ -256,13 +321,42 @@ export default function App() {
           <LibraryScreen
             onUse={(recipe) => sendToFire({ body: recipe.body, baseModel: recipe.baseModel, recipeId: recipe.id, label: `レシピ「${recipe.name}」` })}
             onUseCharacter={(character) => sendToFire({ character })}
+            onUsePreset={sendToFire}
+            onOpenSite={openSite}
           />
         )}
         {screen === "kilnout" && (
           <KilnOutScreen baseUrl={baseUrl} connected={connection === "ok"} settings={settings} onSettingsSaved={setSettings} onRegenerate={sendToFire} />
         )}
+        {/* サイトの画面は、開いたサイト・右の欄の中身を残すため、ほかの画面を開いている間も残しておく */}
+        <div style={{ display: screen === "site" ? "contents" : "none" }}>
+          <SiteScreen
+            active={screen === "site"}
+            settings={settings}
+            downloads={downloads}
+            refJobs={refJobs}
+            moves={moves}
+            request={siteRequest}
+            onUse={sendToFire}
+            onSaveRefs={saveRefs}
+            onToggle={toggleModel}
+            onClearDone={clearDone}
+            onOpenSettings={() => openSettings("connect")}
+          />
+        </div>
         {screen === "materials" && (
-          <MaterialsScreen downloads={downloads} hasComfyDir={settings.comfy_dir.trim() !== ""} onUse={sendToFire} onOpenSettings={() => openSettings("connect")} importRequest={civitaiImport} />
+          <MaterialsScreen
+            downloads={downloads}
+            moves={moves}
+            refJobs={refJobs}
+            settings={settings}
+            onSettingsSaved={setSettings}
+            onUse={sendToFire}
+            onOpenSettings={() => openSettings("connect")}
+            onOpenSite={openSite}
+            onToggle={toggleModel}
+            onClearDone={clearDone}
+          />
         )}
         {screen === "heat" && <HeatScreen thermal={settings.thermal} onOpenSettings={() => openSettings("heat")} />}
         {screen === "settings" && <SettingsScreen settings={settings} onSaved={setSettings} tab={settingsTab} onTab={setSettingsTab} />}

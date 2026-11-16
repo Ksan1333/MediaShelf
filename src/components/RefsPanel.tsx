@@ -1,0 +1,320 @@
+// レシピ帳の「作例」: サイトの画面で保存した画像（Civitai の画像とプロンプト・設定）を見て、焼成に使う。
+import { useCallback, useEffect, useState, type MouseEvent as ReactMouseEvent } from "react";
+import { revealItemInDir } from "@tauri-apps/plugin-opener";
+import { ask, openMenu, toast } from "./Overlay";
+import { api, BASE_MODELS, fileUrl, type BaseModel, type FirePreset, type RefView } from "../lib/api";
+import { missingOf, presetFromImage, settingRows, type ImageImport } from "../lib/civitai";
+import type { SitePanel } from "../screens/SiteScreen";
+
+interface Props {
+  onUse: (preset: FirePreset) => void;
+  onOpenSite: (url?: string, panel?: SitePanel) => void;
+}
+
+const fmtDate = (secs: number) => new Date(secs * 1000).toLocaleString("ja-JP", { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+
+/** Civitai のベースモデルの名前から、Kiln のベースモデルを選ぶ */
+function guessBase(name: string): BaseModel {
+  const n = name.toLowerCase();
+  if (n.includes("illustrious") || n.includes("noob")) return "illustrious";
+  if (n.includes("pony")) return "pony";
+  if (n.includes("flux")) return "flux";
+  if (n.includes("1.5") || n.includes("sd 1")) return "sd15";
+  return "sdxl";
+}
+
+const copy = (text: string, what: string) =>
+  navigator.clipboard
+    .writeText(text)
+    .then(() => toast(`${what}をコピーしました`, "good"))
+    .catch((e) => toast(`コピーできませんでした: ${String(e)}`, "bad"));
+
+export function RefsPanel({ onUse, onOpenSite }: Props) {
+  const [items, setItems] = useState<RefView[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [text, setText] = useState("");
+  const [sort, setSort] = useState<"new" | "old">("new");
+  const [postId, setPostId] = useState<string | null>(null);
+  const [selected, setSelected] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const reload = useCallback(() => {
+    api
+      .refsList({ text, postId, sort })
+      .then((list) => {
+        setItems(list);
+        setLoaded(true);
+        setError(null);
+      })
+      .catch((e) => setError(String(e)));
+  }, [text, postId, sort]);
+
+  useEffect(() => {
+    const t = setTimeout(reload, 200);
+    return () => clearTimeout(t);
+  }, [reload]);
+
+  const current = items.find((r) => r.id === selected) ?? null;
+
+  async function remove(r: RefView) {
+    const ok = await ask({ title: "この作例を削除しますか？", message: "保存した画像のファイルも消します（Civitai の元のページには残っています）。", ok: "削除する", danger: true });
+    if (!ok) return;
+    try {
+      await api.refsDelete(r.id);
+      if (selected === r.id) setSelected(null);
+      reload();
+      toast("作例を削除しました");
+    } catch (e) {
+      toast(String(e), "bad");
+    }
+  }
+
+  function cardMenu(e: ReactMouseEvent, r: RefView) {
+    openMenu(e, [
+      { label: "詳しく見る", onSelect: () => setSelected(r.id) },
+      { label: "プロンプトをコピー", onSelect: () => copy(r.prompt, "プロンプト"), disabled: !r.prompt },
+      { label: "元のページを開く（サイトの画面）", onSelect: () => onOpenSite(r.pageUrl) },
+      ...(r.postId ? [{ label: "同じ投稿の作例だけを見る", onSelect: () => setPostId(r.postId) }] : []),
+      "separator",
+      { label: "エクスプローラーで表示", onSelect: () => revealItemInDir(r.filePath).catch((err) => toast(String(err), "bad")) },
+      "separator",
+      { label: "削除", onSelect: () => remove(r), danger: true },
+    ]);
+  }
+
+  return (
+    <div className="columns">
+      <div className="col-main">
+        <div className="lib-toolbar">
+          <label htmlFor="refs-q" className="visually-hidden">
+            作例を検索
+          </label>
+          <input id="refs-q" className="input lib-search" type="search" placeholder="プロンプト・作者・モデルで検索" value={text} onChange={(e) => setText(e.target.value)} />
+          <label htmlFor="refs-sort" className="visually-hidden">
+            並び順
+          </label>
+          <select id="refs-sort" className="select" value={sort} onChange={(e) => setSort(e.target.value as "new" | "old")}>
+            <option value="new">保存の新しい順</option>
+            <option value="old">保存の古い順</option>
+          </select>
+          <button type="button" className="btn" onClick={() => onOpenSite(undefined, "saved")}>
+            Civitai の保存したものを取り込む
+          </button>
+        </div>
+        {postId && (
+          <div className="filter-note">
+            <span>投稿 #{postId} の作例だけを表示しています</span>
+            <button type="button" className="btn small" onClick={() => setPostId(null)}>
+              すべてに戻す
+            </button>
+          </div>
+        )}
+        {error && <p className="error">{error}</p>}
+        {items.length === 0 ? (
+          <section className="card">
+            <p className="muted" style={{ margin: 0 }}>
+              {!loaded
+                ? "読み込んでいます…"
+                : text || postId
+                  ? "条件に合う作例はありません。"
+                  : "作例はまだありません。サイトの画面で Civitai の画像の右上の「保存」を押すか、アカウントの「保存したもの」を取り込むと、画像とプロンプト・設定がここに入ります。"}
+            </p>
+            {loaded && !text && !postId && (
+              <div>
+                <button type="button" className="btn" onClick={() => onOpenSite()}>
+                  サイトの画面を開く
+                </button>
+              </div>
+            )}
+          </section>
+        ) : (
+          <>
+            <span className="muted">{items.length} 枚</span>
+            <div className="refs-grid">
+              {items.map((r) => (
+                <button
+                  key={r.id}
+                  type="button"
+                  className={`ref-card${selected === r.id ? " selected" : ""}`}
+                  onClick={() => setSelected(r.id)}
+                  onContextMenu={(e) => cardMenu(e, r)}
+                  aria-pressed={selected === r.id}
+                  title={r.prompt || "プロンプトなし"}
+                >
+                  <img src={fileUrl(r.thumbPath ?? r.filePath)} alt="" loading="lazy" />
+                  <span className="ref-cap">
+                    <span className="ref-base">{r.baseModel || "—"}</span>
+                    <span className="ref-prompt">{r.prompt || "（プロンプトなし）"}</span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+      </div>
+      <aside className="col-side">
+        {current ? (
+          <RefDetail key={current.id} r={current} onUse={onUse} onOpenSite={onOpenSite} onRemove={() => remove(current)} onPost={() => setPostId(current.postId)} />
+        ) : (
+          <section className="card">
+            <h2>作例</h2>
+            <p className="muted" style={{ margin: 0 }}>
+              画像を選ぶと、プロンプトと生成の設定がここに出ます。「焼成の画面に反映」で、同じ設定（手持ちのモデル・LoRA）で焼けます。右クリックでもいろいろな操作ができます。
+            </p>
+          </section>
+        )}
+      </aside>
+    </div>
+  );
+}
+
+function RefDetail({ r, onUse, onOpenSite, onRemove, onPost }: { r: RefView; onUse: (p: FirePreset) => void; onOpenSite: (url?: string, panel?: SitePanel) => void; onRemove: () => void; onPost: () => void }) {
+  const [resolved, setResolved] = useState<ImageImport | null>(null);
+  const [resolving, setResolving] = useState(false);
+  const [base, setBase] = useState<BaseModel>(guessBase(r.baseModel));
+  const [keepSeed, setKeepSeed] = useState(true);
+  const [useNegative, setUseNegative] = useState(true);
+  const g = r.generation;
+
+  async function resolve() {
+    setResolving(true);
+    try {
+      const res = await api.refsResolve(r.id);
+      if (res.kind !== "image") throw new Error("生成情報を読めませんでした");
+      setResolved(res);
+      if (res.baseModel) setBase(res.baseModel);
+    } catch (e) {
+      toast(String(e instanceof Error ? e.message : e), "bad");
+    } finally {
+      setResolving(false);
+    }
+  }
+
+  function apply() {
+    if (resolved) {
+      onUse(presetFromImage(resolved, { base, keepSeed, useNegative, label: "作例の設定" }));
+      return;
+    }
+    // モデルを調べずに、プロンプトと設定だけ
+    onUse({
+      label: "作例のプロンプト",
+      body: r.prompt,
+      baseModel: base,
+      seed: keepSeed ? (g?.seed ?? null) : null,
+      size: r.width && r.height ? [r.width, r.height] : undefined,
+      steps: g?.steps ?? null,
+      cfg: g?.cfg ?? null,
+      sampler: g?.sampler ?? null,
+      scheduler: g?.scheduler ?? null,
+      negative: useNegative ? r.negative : "",
+    });
+  }
+
+  const missing = resolved ? missingOf(resolved) : null;
+
+  return (
+    <section className="card ref-detail" aria-label="作例の中身">
+      <img className="ref-big" src={fileUrl(r.filePath)} alt="" />
+      <div className="chips">
+        {r.baseModel && <span className="chip">{r.baseModel}</span>}
+        {r.author && <span className="chip">{r.author}</span>}
+        <span className="chip">
+          {r.width} × {r.height}
+        </span>
+      </div>
+      <span className="muted">保存: {fmtDate(r.savedAt)}</span>
+      {g && (
+        <dl className="civ-settings">
+          {settingRows(g).map(([k, v]) => (
+            <div key={k}>
+              <dt>{k}</dt>
+              <dd>{v}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      <div className="field">
+        <span className="label-text">プロンプト</span>
+        <div className="civ-text">{r.prompt || "（なし）"}</div>
+      </div>
+      <div className="field">
+        <span className="label-text">ネガティブ</span>
+        <div className="civ-text">{r.negative || "（なし）"}</div>
+      </div>
+
+      <div className="field">
+        <label htmlFor="ref-base">ベースモデル</label>
+        <select id="ref-base" className="select" value={base} onChange={(e) => setBase(e.target.value as BaseModel)}>
+          {BASE_MODELS.map((b) => (
+            <option key={b.value} value={b.value}>
+              {b.label}
+            </option>
+          ))}
+        </select>
+      </div>
+      <label className="check-line">
+        <input type="checkbox" checked={keepSeed} onChange={(e) => setKeepSeed(e.target.checked)} disabled={g?.seed == null} />
+        同じシードで焼く（1 枚だけ）
+      </label>
+      <label className="check-line">
+        <input type="checkbox" checked={useNegative} onChange={(e) => setUseNegative(e.target.checked)} disabled={!r.negative} />
+        ネガティブも使う
+      </label>
+
+      {resolved ? (
+        <div className="side-box">
+          <h4>使われたモデル</h4>
+          {resolved.resources.length === 0 ? (
+            <span className="muted">使われたモデルの情報が書かれていません。</span>
+          ) : (
+            <ul className="res-mini">
+              {resolved.resources.map((x, i) => (
+                <li key={`${x.kind}-${x.name}-${i}`}>
+                  <span className="chip">{x.kind === "LORA" ? "LoRA" : x.kind === "Checkpoint" ? "モデル" : x.kind}</span>
+                  <span className="res-mini-name" title={x.model?.name ?? x.name}>
+                    {x.model?.name ?? x.name}
+                  </span>
+                  {x.local ? <span className="good-text">手持ち</span> : x.archived ? <span className="off-text">OFF</span> : <span className="warn-text">なし</span>}
+                </li>
+              ))}
+            </ul>
+          )}
+          {missing && missing.off.length + missing.absent.length > 0 && (
+            <span className="muted">
+              OFF のもの・手持ちにないものは入れずに反映します。元のページ（サイトの画面）で ON にする・ダウンロードすると、そろった状態で焼けます。
+            </span>
+          )}
+        </div>
+      ) : (
+        <button type="button" className="btn" onClick={resolve} disabled={resolving}>
+          {resolving ? "調べています…" : "使われたモデルを調べる（手持ちを当てはめる）"}
+        </button>
+      )}
+
+      <div className="row-actions">
+        <button type="button" className="btn primary" onClick={apply} disabled={!r.prompt}>
+          焼成の画面に反映
+        </button>
+        <button type="button" className="btn" onClick={() => copy(r.prompt, "プロンプト")} disabled={!r.prompt}>
+          プロンプトをコピー
+        </button>
+      </div>
+      <div className="row-actions">
+        <button type="button" className="btn" onClick={() => onOpenSite(r.pageUrl)}>
+          元のページを開く
+        </button>
+        {r.postId && (
+          <button type="button" className="btn" onClick={onPost}>
+            同じ投稿の作例
+          </button>
+        )}
+        <button type="button" className="btn" onClick={() => revealItemInDir(r.filePath).catch((e) => toast(String(e), "bad"))}>
+          エクスプローラーで表示
+        </button>
+        <button type="button" className="btn danger-ghost" onClick={onRemove}>
+          削除
+        </button>
+      </div>
+    </section>
+  );
+}

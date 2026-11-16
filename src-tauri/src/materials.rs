@@ -1,4 +1,5 @@
-//! 素材（モデル・LoRA）: Civitai と Hugging Face の検索とダウンロード、手持ちの一覧と照合、トークンの保存。
+//! 素材（モデル・LoRA）: Civitai と Hugging Face からのダウンロードと配置、手持ちの一覧と照合、トークンの保存。
+//! 探すのはサイトの画面（Kiln の中で開いたサイト）で行う。
 //!
 //! トークンは DB や設定ファイルではなく、OS の資格情報ストア（Windows 資格情報マネージャーなど）に保存する。
 
@@ -13,8 +14,8 @@ use std::{
 };
 
 use kiln_core::{
-    civitai::{self, CivitaiClient, CivitaiError, CivitaiModel, SearchPage, SearchQuery},
-    huggingface::{HfClient, HfError, HfRepo, HfSearchPage, HfSearchQuery},
+    civitai::{self, CivitaiClient, CivitaiError, CivitaiModel},
+    huggingface::{HfClient, HfError, HfRepo},
     models::{self, LocalModel, Sidecar},
     settings::Settings,
 };
@@ -92,19 +93,14 @@ pub(crate) fn settings(app: &AppHandle) -> Settings {
         .unwrap_or_default()
 }
 
-pub async fn search(app: &AppHandle, q: SearchQuery) -> Result<SearchPage, String> {
-    let s = settings(app);
-    CivitaiClient::new(s.civitai_base, token())
-        .search(&q)
-        .await
-        .map_err(|e| e.to_string())
-}
-
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DownloadRequest {
     pub model: CivitaiModel,
     pub version_id: u64,
+    /// ComfyUI の models ではなく、退避先（HDD など。OFF の状態）に置く
+    #[serde(default)]
+    pub archive: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -118,14 +114,24 @@ pub struct DownloadUpdate {
     pub total: Option<u64>,
     pub dest: String,
     pub message: Option<String>,
+    /// Civitai のモデル（Hugging Face のときは None）
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model_id: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version_id: Option<u64>,
 }
 
-/// ダウンロードを始める。戻り値は中止に使うキー。配置先は ComfyUI の models 以下。
+/// ダウンロードを始める。戻り値は中止に使うキー。配置先は ComfyUI の models 以下（退避先を選んだときは退避先）。
 pub fn start_download(app: AppHandle, req: DownloadRequest) -> Result<String, String> {
     let s = settings(&app);
-    let root = s
+    let models_root = s
         .models_root()
         .ok_or("設定画面で ComfyUI のインストール先を指定してください")?;
+    let root = if req.archive {
+        crate::archive::archive_dir(&app)?
+    } else {
+        models_root.clone()
+    };
     let version = req
         .model
         .versions
@@ -154,6 +160,17 @@ pub fn start_download(app: AppHandle, req: DownloadRequest) -> Result<String, St
     if dest.exists() {
         return Err(format!("すでに配置済みです: {}", dest.display()));
     }
+    // ON と OFF の両方に同じものを置かない
+    let other = if req.archive { Some(models_root.clone()) } else { s.archive_root() };
+    if let (Ok(rel), Some(other)) = (dest.strip_prefix(&root), other) {
+        if other.join(rel).exists() {
+            return Err(format!(
+                "すでに手持ちにあります（{}）: {}",
+                if req.archive { "ON・ComfyUI の models" } else { "OFF・退避先" },
+                other.join(rel).display()
+            ));
+        }
+    }
     let tok = token().ok_or(CivitaiError::NeedToken.to_string())?;
 
     let key = format!("{}-{}", version.id, file.id);
@@ -167,6 +184,8 @@ pub fn start_download(app: AppHandle, req: DownloadRequest) -> Result<String, St
         total: None,
         dest: dest.display().to_string(),
         message: None,
+        model_id: Some(req.model.id),
+        version_id: Some(version.id),
     };
     let cancel = register(&app, &base)?;
 
@@ -196,8 +215,10 @@ pub fn start_download(app: AppHandle, req: DownloadRequest) -> Result<String, St
                     sha256: digest,
                     license: req.model.license_label().to_string(),
                     url: format!(
-                        "https://civitai.com/models/{}?modelVersionId={}",
-                        req.model.id, version.id
+                        "{}/models/{}?modelVersionId={}",
+                        s.civitai_base.trim_end_matches('/'),
+                        req.model.id,
+                        version.id
                     ),
                     preview_url: version.preview_url.clone(),
                 };
@@ -280,10 +301,6 @@ fn hf_client() -> HfClient {
     HfClient::new(HF_BASE, token_of(HF_TOKEN))
 }
 
-pub async fn hf_search(q: HfSearchQuery) -> Result<HfSearchPage, String> {
-    hf_client().search(&q).await.map_err(|e| e.to_string())
-}
-
 pub async fn hf_repo(id: String) -> Result<HfRepo, String> {
     hf_client().repo(&id).await.map_err(|e| e.to_string())
 }
@@ -318,6 +335,15 @@ pub fn hf_download(app: AppHandle, req: HfDownloadRequest) -> Result<String, Str
     if dest.exists() {
         return Err(format!("すでに配置済みです: {}", dest.display()));
     }
+    // ON と OFF の両方に同じものを置かない
+    if let (Ok(rel), Some(other)) = (dest.strip_prefix(&root), s.archive_root()) {
+        if other.join(rel).exists() {
+            return Err(format!(
+                "すでに手持ちにあります（OFF・退避先）: {}",
+                other.join(rel).display()
+            ));
+        }
+    }
     let client = hf_client();
     // 名前の誤りは、ダウンロードを始める前に知らせる
     client.file_url(&req.repo, &req.path).map_err(|e| e.to_string())?;
@@ -330,6 +356,8 @@ pub fn hf_download(app: AppHandle, req: HfDownloadRequest) -> Result<String, Str
         total: None,
         dest: dest.display().to_string(),
         message: None,
+        model_id: None,
+        version_id: None,
     };
     let cancel = register(&app, &base)?;
     let limit = app.state::<AppState>().downloads.limit.clone();
@@ -412,20 +440,26 @@ pub fn local_models(app: &AppHandle) -> Result<Vec<LocalModel>, String> {
 
 /// 手持ちのモデルのハッシュを計算して Civitai で照合し、付随情報を保存する。
 pub async fn identify(app: &AppHandle, path: String) -> Result<Option<Sidecar>, String> {
-    let root = settings(app)
+    let s0 = settings(app);
+    let root = s0
         .models_root()
         .ok_or("ComfyUI のインストール先が未設定です")?;
     let p = PathBuf::from(&path);
-    // models フォルダの外のファイルは扱わない
+    // models フォルダと退避先の外のファイルは扱わない
     let canon = p.canonicalize().map_err(|e| e.to_string())?;
-    if !canon.starts_with(root.canonicalize().map_err(|e| e.to_string())?) {
-        return Err("ComfyUI の models フォルダ内のファイルだけを照合できます".into());
+    let inside = |r: Option<PathBuf>| {
+        r.and_then(|r| r.canonicalize().ok())
+            .is_some_and(|r| canon.starts_with(r))
+    };
+    if !inside(Some(root)) && !inside(s0.archive_root()) {
+        return Err("ComfyUI の models フォルダか退避先の中のファイルだけを照合できます".into());
     }
     let digest = tauri::async_runtime::spawn_blocking(move || civitai::file_sha256(&canon))
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())?;
     let s = settings(app);
+    let site = s.civitai_base.trim_end_matches('/').to_string();
     let found = CivitaiClient::new(s.civitai_base, token())
         .by_hash(&digest)
         .await
@@ -443,10 +477,7 @@ pub async fn identify(app: &AppHandle, path: String) -> Result<Option<Sidecar>, 
         trained_words: version.trained_words.clone(),
         sha256: digest,
         license: String::new(),
-        url: format!(
-            "https://civitai.com/models/{model_id}?modelVersionId={}",
-            version.id
-        ),
+        url: format!("{site}/models/{model_id}?modelVersionId={}", version.id),
         preview_url: version.preview_url.clone(),
     };
     models::write_sidecar(&p, &sidecar).map_err(|e| e.to_string())?;

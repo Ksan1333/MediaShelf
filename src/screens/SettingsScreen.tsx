@@ -343,6 +343,16 @@ export function SettingsScreen({ settings, onSaved, tab, onTab }: Props) {
                 <input type="checkbox" checked={draft.models_by_base} onChange={(e) => set("models_by_base", e.target.checked)} style={{ width: 20, height: 20 }} />
                 ダウンロードした素材をベースモデル別のフォルダに分ける（例: loras/Illustrious）
               </label>
+              <PathField
+                id="archive-dir-settings"
+                label="モデルの退避先（OFF にしたモデルを置くフォルダ。HDD など）"
+                placeholder="例: E:\Kiln\models"
+                value={draft.model_archive_dir}
+                onChange={(v) => set("model_archive_dir", v)}
+              />
+              <span className="muted">
+                素材の画面で OFF にしたモデルを、ここへ移して ComfyUI から見えなくします（SSD を空けるため）。ComfyUI の models の外のフォルダにしてください。素材の画面の「退避先」でも決められます。
+              </span>
             </section>
 
             <section className="card">
@@ -383,7 +393,16 @@ export function SettingsScreen({ settings, onSaved, tab, onTab }: Props) {
             <section className="card">
               <h2>Civitai</h2>
               <div className="field">
-                <label htmlFor="token">API トークン（ダウンロードに必要）</label>
+                <label htmlFor="civitai-base">接続先</label>
+                <select id="civitai-base" className="select" value={draft.civitai_base} onChange={(e) => set("civitai_base", e.target.value)}>
+                  <option value="https://civitai.red">civitai.red（成人向けを含むすべて）</option>
+                  <option value="https://civitai.com">civitai.com（全年齢のものだけ）</option>
+                  {!["https://civitai.red", "https://civitai.com"].includes(draft.civitai_base) && <option value={draft.civitai_base}>{draft.civitai_base}</option>}
+                </select>
+                <span className="muted">サイトの画面で開く Civitai と、モデル・画像の情報を読むところ。どちらも同じアカウント・API キーで使えます。</span>
+              </div>
+              <div className="field">
+                <label htmlFor="token">API キー（ダウンロードと、アカウントの「保存したもの」の読み込みに必要）</label>
                 <div style={{ display: "flex", gap: 8 }}>
                   <input
                     id="token"
@@ -391,7 +410,7 @@ export function SettingsScreen({ settings, onSaved, tab, onTab }: Props) {
                     type="password"
                     autoComplete="off"
                     style={{ flex: 1 }}
-                    placeholder={hasToken ? "保存済み（変更する場合のみ入力）" : "civitai.com のアカウント設定で発行したトークン"}
+                    placeholder={hasToken ? "保存済み（変更する場合のみ入力）" : "Civitai のアカウント設定で発行したトークン"}
                     value={tokenInput}
                     onChange={(e) => setTokenInput(e.target.value)}
                   />
@@ -406,7 +425,7 @@ export function SettingsScreen({ settings, onSaved, tab, onTab }: Props) {
                 </div>
                 <span className="muted">
                   {hasToken === null ? "" : hasToken ? "保存済み。" : "未登録。"}
-                  トークンは Windows の資格情報マネージャーに保存し、設定ファイルには書きません。
+                  キーは Windows の資格情報マネージャーに保存し、設定ファイルには書きません。「保存したもの」を読むには、キーの権限に Collections の Read（読み取り）が要ります（Full なら含まれます）。
                   {tokenMessage && ` ${tokenMessage}`}
                 </span>
               </div>

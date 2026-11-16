@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Capability for the main window",
-  "windows": ["main"],
+  "description": "Kiln の画面（main の WebView）だけ。サイトの画面で開いたサイト（site-*）には権限を渡さない",
+  "webviews": ["main"],
   "permissions": [
     "core:default",
     "opener:default",

@@ -270,7 +270,7 @@ pub async fn run(app: &AppHandle) -> Vec<Check> {
             "Civitai の API トークン",
             Level::Warn,
             "保存されていません",
-            "一部のモデルのダウンロードに必要です。civitai.com のアカウント設定で発行し、設定画面で保存してください",
+            "一部のモデルのダウンロードに必要です。Civitai（civitai.red）のアカウント設定で発行し、設定画面で保存してください",
         )
     });
 

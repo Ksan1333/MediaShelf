@@ -166,6 +166,8 @@ export interface Settings {
   attempts_factor: number;
   comfy_dir: string;
   models_by_base: boolean;
+  /** モデルの退避先（HDD など）。OFF にしたモデルを置く。空なら OFF にできない */
+  model_archive_dir: string;
   civitai_base: string;
   allow_pickle: boolean;
   defect_tags: string[];
@@ -527,23 +529,44 @@ export const api = {
   llmModels: (config: LlmConfig) => call<string[]>("llm_models", { config }),
   imageSummary: (id: number) => call<Summary>("image_summary", { id }),
   taggerModels: (baseUrl: string) => call<string[]>("tagger_models", { baseUrl }),
-  civitaiSearch: (query: SearchQuery) => call<SearchPage>("civitai_search", { query }),
-  civitaiDownload: (model: CivitaiModel, versionId: number) => call<string>("civitai_download", { req: { model, versionId } }),
+  /** archive: ComfyUI ではなく退避先（OFF）に置く */
+  civitaiDownload: (model: CivitaiModel, versionId: number, archive = false) => call<string>("civitai_download", { req: { model, versionId, archive } }),
   civitaiCancel: (key: string) => call<void>("civitai_cancel", { key }),
-  civitaiOpen: (url: string | null = null) => call<void>("civitai_open", { url }),
-  civitaiBrowserUrl: () => call<string | null>("civitai_browser_url"),
   civitaiImport: (url: string) => call<ImportResult>("civitai_import", { url }),
+  civitaiImportVersion: (versionId: number) => call<ImportResult>("civitai_import_version", { versionId }),
+  civitaiPostImages: (postId: number) => call<ImageGen[]>("civitai_post_images", { postId }),
+  civitaiSavedOverview: () => call<SavedOverview>("civitai_saved_overview"),
+  civitaiSavedModels: (ids: number[]) => call<SavedModel[]>("civitai_saved_models", { ids }),
   civitaiExamples: (versionId: number, nsfw: boolean) => call<ImageGen[]>("civitai_examples", { versionId, nsfw }),
   civitaiSetToken: (token: string) => call<void>("civitai_set_token", { token }),
   civitaiClearToken: () => call<void>("civitai_clear_token"),
   civitaiHasToken: () => call<boolean>("civitai_has_token"),
-  hfSearch: (query: HfSearchQuery) => call<HfSearchPage>("hf_search", { query }),
   hfRepo: (id: string) => call<HfRepo>("hf_repo", { id }),
   hfDownload: (req: HfDownloadRequest) => call<string>("hf_download", { req }),
   hfSetToken: (token: string) => call<void>("hf_set_token", { token }),
   hfClearToken: () => call<void>("hf_clear_token"),
   hfHasToken: () => call<boolean>("hf_has_token"),
   localModels: () => call<LocalModel[]>("local_models"),
+  archivedModels: () => call<LocalModel[]>("archived_models"),
+  /** ON（ComfyUI の models へ）・OFF（退避先へ）。裏で動かし、model-move で知らせる */
+  modelSetActive: (path: string, active: boolean) => call<void>("model_set_active", { path, active }),
+  /** 退避先にしてよい場所かを確かめる（なければ作る）。戻り値は使う場所 */
+  modelArchiveCheck: (path: string) => call<string>("model_archive_check", { path }),
+  /** ComfyUI の models と退避先の両方から消す（ごみ箱へ） */
+  modelDelete: (path: string) => call<ModelDeleted>("model_delete", { path }),
+  siteShow: (site: string, url: string | null, bounds: SiteBounds) => call<void>("site_show", { site, url, bounds }),
+  siteBounds: (site: string, bounds: SiteBounds) => call<void>("site_bounds", { site, bounds }),
+  siteHide: () => call<void>("site_hide"),
+  siteGo: (site: string, action: "back" | "forward" | "reload") => call<void>("site_go", { site, action }),
+  siteNavigate: (site: string, url: string) => call<void>("site_navigate", { site, url }),
+  sitePoll: (site: string) => call<SitePage | null>("site_poll", { site }),
+  sitePush: (site: string, state: Record<string, SiteButtonState>) => call<void>("site_push", { site, state }),
+  refsSave: (req: RefSaveRequest) => call<string>("refs_save", { req }),
+  refsCancel: (key: string) => call<void>("refs_cancel", { key }),
+  refsList: (query: RefQuery) => call<RefView[]>("refs_list", { query }),
+  refsSavedIds: (ids: string[]) => call<string[]>("refs_saved_ids", { ids }),
+  refsDelete: (id: number) => call<void>("refs_delete", { id }),
+  refsResolve: (id: number) => call<ImportResult>("refs_resolve", { id }),
   refreshModelDirs: () => call<void>("refresh_model_dirs"),
   identifyModel: (path: string) => call<Sidecar | null>("identify_model", { path }),
   listLoras: (baseUrl: string) => call<string[]>("list_loras", { baseUrl }),
@@ -602,7 +625,8 @@ export const DEFAULT_SETTINGS: Settings = {
   attempts_factor: 5,
   comfy_dir: "",
   models_by_base: true,
-  civitai_base: "https://civitai.com",
+  model_archive_dir: "",
+  civitai_base: "https://civitai.red",
   allow_pickle: false,
   defect_tags: [],
   use_crack_model: true,
@@ -667,7 +691,19 @@ export function applyTheme(theme: Theme) {
 }
 
 /** Rust 側からの通知を受け取る。ブラウザ表示では何もしない。 */
-export function onEvent<T>(name: "run-update" | "heat-update" | "download-update" | "xy-update" | "comfy-process" | "queue-update" | "civitai-import", handler: (payload: T) => void): () => void {
+export type EventName =
+  | "run-update"
+  | "heat-update"
+  | "download-update"
+  | "xy-update"
+  | "comfy-process"
+  | "queue-update"
+  | "refs-save"
+  | "model-move"
+  | "site-download"
+  | "civitai-saved-scan";
+
+export function onEvent<T>(name: EventName, handler: (payload: T) => void): () => void {
   if (!inTauri()) return () => {};
   let unlisten: UnlistenFn | null = null;
   let cancelled = false;
@@ -778,12 +814,18 @@ export interface ResolvedResource {
   versionId: number | null;
   /** 手持ちにあれば ComfyUI で指定するときの名前 */
   local: string | null;
+  /** 退避先（OFF）にあれば、そのファイルの場所 */
+  archived: string | null;
   note: string | null;
 }
 
 /** Civitai の画像の生成情報（kiln-core の civitai_page::ImageGen）。 */
 export interface ImageGen {
   imageId: number;
+  /** 入っていた投稿 */
+  postId: number | null;
+  /** "image" / "video" */
+  media: string;
   url: string;
   width: number;
   height: number;
@@ -803,26 +845,22 @@ export interface ImageGen {
 }
 
 export type ImportResult =
-  | { kind: "model"; url: string; model: CivitaiModel; versionId: number; installed: Record<string, string> }
-  | { kind: "image"; url: string; image: ImageGen; resources: ResolvedResource[]; baseModel: BaseModel | null; prompt: string; negative: string };
+  | {
+      kind: "model";
+      url: string;
+      model: CivitaiModel;
+      versionId: number;
+      /** 版の id → 手持ちの名前 */
+      installed: Record<string, string>;
+      /** 版の id → 退避先（OFF）にあるファイルの場所 */
+      archived: Record<string, string>;
+    }
+  | { kind: "image"; url: string; image: ImageGen; resources: ResolvedResource[]; baseModel: BaseModel | null; prompt: string; negative: string }
+  | { kind: "post"; url: string; postId: number; images: ImageGen[] };
 
 /** Civitai の画像の URL を、一覧用の小さな大きさにする。 */
 export function civitaiThumb(url: string, width = 450): string {
   return url.replace(/\/original=true\//, `/width=${width}/`);
-}
-
-export interface SearchPage {
-  items: CivitaiModel[];
-  nextCursor: string | null;
-}
-
-export interface SearchQuery {
-  query: string;
-  kind: string;
-  baseModel: string;
-  sort: string;
-  cursor: string | null;
-  nsfw: boolean;
 }
 
 export interface DownloadUpdate {
@@ -833,6 +871,9 @@ export interface DownloadUpdate {
   total: number | null;
   dest: string;
   message: string | null;
+  /** Civitai のモデル（Hugging Face のときはない） */
+  modelId?: number;
+  versionId?: number;
 }
 
 export interface Sidecar {
@@ -872,18 +913,6 @@ export interface HfRepo {
   files: HfFile[];
 }
 
-export interface HfSearchQuery {
-  query: string;
-  kind: string;
-  sort: string;
-  cursor: string | null;
-}
-
-export interface HfSearchPage {
-  items: HfModel[];
-  nextCursor: string | null;
-}
-
 export interface HfDownloadRequest {
   repo: string;
   path: string;
@@ -913,7 +942,160 @@ export interface LocalModel {
   path: string;
   size: number;
   sidecar: Sidecar | null;
+  /** 退避先（OFF）にあるもの。ComfyUI からは見えない */
+  archived: boolean;
 }
+
+/** モデルの移動（ON・OFF）の進み具合 */
+export interface MoveUpdate {
+  /** models・退避先からの場所（区切りは /） */
+  key: string;
+  name: string;
+  /** true: 退避先へ（OFF）、false: ComfyUI へ（ON） */
+  toArchive: boolean;
+  state: "waiting" | "moving" | "done" | "error";
+  copied: number;
+  total: number;
+  message: string | null;
+}
+
+export interface ModelDeleted {
+  /** 消したファイルの数（SSD と HDD の両方にあれば 2） */
+  copies: number;
+  bytes: number;
+}
+
+/** 手持ちのモデルの models・退避先からの場所（MoveUpdate.key と同じ形） */
+export function modelKey(m: LocalModel): string {
+  const folder = { Checkpoint: "checkpoints", LORA: "loras", TextualInversion: "embeddings", VAE: "vae", Controlnet: "controlnet", Upscaler: "upscale_models" }[m.kind] ?? m.kind;
+  return `${folder}/${m.name}`;
+}
+
+// ---- 作例（サイトの画面で保存した画像） ----
+
+export interface RefImage {
+  id: number;
+  source: string;
+  sourceId: string;
+  postId: string | null;
+  pageUrl: string;
+  file: string;
+  thumb: string | null;
+  width: number;
+  height: number;
+  nsfwLevel: string;
+  author: string | null;
+  baseModel: string;
+  prompt: string;
+  negative: string;
+  generation: ImageGen | null;
+  savedAt: number;
+}
+
+export interface RefView extends RefImage {
+  filePath: string;
+  thumbPath: string | null;
+}
+
+export interface RefQuery {
+  text: string;
+  postId?: string | null;
+  sort?: "new" | "old";
+}
+
+export interface RefSaveRequest {
+  postIds?: number[];
+  imageIds?: number[];
+  /** imageIds の画像それぞれの投稿を、まるごと保存する */
+  wholePost?: boolean;
+  label?: string;
+}
+
+/** 作例の保存の進み具合 */
+export interface SaveUpdate {
+  key: string;
+  label: string;
+  state: "running" | "done" | "error" | "cancelled";
+  total: number;
+  done: number;
+  saved: number;
+  skipped: number;
+  failed: number;
+  savedIds: number[];
+  imageIds: number[];
+  message: string | null;
+}
+
+// ---- Civitai のアカウントで保存したもの ----
+
+export interface CivitaiAccount {
+  id: number;
+  username: string;
+}
+
+export interface SavedCollection {
+  id: number;
+  name: string;
+  /** "Model" / "Image" / "Post" / "Article"（決まっていなければ空） */
+  kind: string;
+  mode: string;
+  read: string;
+  userId: number;
+  own: boolean;
+  models: number[];
+  posts: number[];
+  images: number[];
+  articles: number;
+  error: string | null;
+}
+
+export interface SavedOverview {
+  account: CivitaiAccount;
+  collections: SavedCollection[];
+}
+
+export interface SavedModel {
+  model: CivitaiModel;
+  versionId: number;
+  sizeKb: number;
+  local: "on" | "off" | null;
+  otherVersionLocal: boolean;
+  placeable: boolean;
+  unsafeFormat: boolean;
+}
+
+// ---- サイトの画面 ----
+
+export interface SiteBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** ページに重ねたボタンが押されたこと */
+export type SiteAction =
+  | { t: "model"; id: number; v: number | null }
+  | { t: "image"; id: number }
+  | { t: "version"; id: number }
+  | { t: "hf"; repo: string; path: string };
+
+export interface SitePage {
+  url: string;
+  title: string;
+  actions: SiteAction[];
+  /** ボタンを重ねているもの（m:モデル・i:画像・f:Hugging Face のファイル） */
+  keys: string[];
+  error?: string;
+}
+
+export interface SiteButtonState {
+  s: "local" | "off" | "saved" | "busy" | "queued" | "fail";
+  p?: number;
+}
+
+/** サイトのダウンロードを Kiln が引き取ったもの */
+export type SiteDownload = { kind: "civitaiVersion"; versionId: number } | { kind: "hfFile"; repo: string; path: string };
 
 /** 本体ファイル（primary を優先し、なければ safetensors、なければ先頭）。kiln-core と同じ選び方。 */
 export function mainFile(v: CivitaiVersion): CivitaiFile | undefined {

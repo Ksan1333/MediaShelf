@@ -1,15 +1,21 @@
-// レシピ帳: 保存したプロンプトの検索・作成・編集・削除と、ワイルドカードの候補の管理。
+// レシピ帳: 保存したプロンプトの検索・作成・編集・削除と、ワイルドカードの候補の管理、キャラクター、作例（サイトで保存した画像）。
 import { PageHeader } from "../components/PageHeader";
 import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { CharactersPanel } from "../components/CharactersPanel";
+import { RefsPanel } from "../components/RefsPanel";
 import { ask, openMenu, toast } from "../components/Overlay";
-import { api, BASE_MODELS, type Character, type Recipe, type RecipeInput, type Wildcard } from "../lib/api";
+import { api, BASE_MODELS, type Character, type FirePreset, type Recipe, type RecipeInput, type Wildcard } from "../lib/api";
+import type { SitePanel } from "./SiteScreen";
 
 interface Props {
   /** 「このレシピで焼く」が押されたとき */
   onUse: (recipe: Recipe) => void;
   /** キャラクターシートの「焼成で使う」が押されたとき */
   onUseCharacter: (c: Character) => void;
+  /** 作例の「焼成の画面に反映」 */
+  onUsePreset: (preset: FirePreset) => void;
+  /** サイトの画面を開く（作例の元のページ・保存したもの） */
+  onOpenSite: (url?: string, panel?: SitePanel) => void;
 }
 
 type Sort = "recent" | "uses" | "rating" | "name";
@@ -24,8 +30,27 @@ const EMPTY: RecipeInput = { name: "", body: "", baseModel: "illustrious", tags:
 
 type Editing = { id: number | null; input: RecipeInput };
 
-export function LibraryScreen({ onUse, onUseCharacter }: Props) {
-  const [view, setView] = useState<"recipes" | "characters">("recipes");
+const VIEW_KEY = "kiln.library.view";
+type View = "recipes" | "characters" | "refs";
+
+export function LibraryScreen({ onUse, onUseCharacter, onUsePreset, onOpenSite }: Props) {
+  // 前に開いていた表示（この端末に覚えておく）
+  const [view, setViewState] = useState<View>(() => {
+    try {
+      const v = localStorage.getItem(VIEW_KEY);
+      return v === "characters" || v === "refs" ? v : "recipes";
+    } catch {
+      return "recipes";
+    }
+  });
+  const setView = (v: View) => {
+    setViewState(v);
+    try {
+      localStorage.setItem(VIEW_KEY, v);
+    } catch {
+      // 覚えられなくても切り替えはできる
+    }
+  };
   const [newCharacter, setNewCharacter] = useState(0);
   const [query, setQuery] = useState("");
   const [recipes, setRecipes] = useState<Recipe[]>([]);
@@ -129,8 +154,21 @@ export function LibraryScreen({ onUse, onUseCharacter }: Props) {
       <button type="button" role="tab" aria-selected={view === "characters"} onClick={() => setView("characters")}>
         キャラクター
       </button>
+      <button type="button" role="tab" aria-selected={view === "refs"} onClick={() => setView("refs")}>
+        作例
+      </button>
     </div>
   );
+
+  if (view === "refs") {
+    return (
+      <>
+        <PageHeader title="レシピ帳" note="作例（サイトで保存した画像とプロンプト）" />
+        {tabs}
+        <RefsPanel onUse={onUsePreset} onOpenSite={onOpenSite} />
+      </>
+    );
+  }
 
   if (view === "characters") {
     return (
