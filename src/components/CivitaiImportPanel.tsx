@@ -213,6 +213,7 @@ function ImageResult({
 
   function apply() {
     onUse({
+      label: "Civitai から取り込んだ設定",
       body: prompt,
       baseModel: base,
       checkpoint: checkpoint?.local ?? null,

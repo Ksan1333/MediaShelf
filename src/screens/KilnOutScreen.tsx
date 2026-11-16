@@ -2,11 +2,12 @@
 // 誤判定は手で直せる（直した結果は破綻判定の学習データになる）。
 // 後処理（アップスケール・書き出し）と、★の高い画像の傾向もここから。
 import { PageHeader } from "../components/PageHeader";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { ComparePanel } from "../components/ComparePanel";
 import { ImageFilterBar } from "../components/ImageFilterBar";
 import { ImageViewer } from "../components/ImageViewer";
+import { openMenu, toast } from "../components/Overlay";
 import { TrendsPanel } from "../components/TrendsPanel";
 import {
   api,
@@ -14,6 +15,7 @@ import {
   fileUrl,
   localDay,
   onEvent,
+  shortModelName,
   VERDICT_LABEL,
   type Counts,
   type ExportFormat,
@@ -64,9 +66,6 @@ function loadDensity(): Density {
     return "m";
   }
 }
-
-/** モデル名を短く（フォルダと拡張子を外す） */
-const shortModel = (p: string | null) => (p ? p.replace(/\.(safetensors|ckpt)$/i, "").split(/[\\/]/).pop() ?? p : "");
 
 const FORMATS: { value: ExportFormat; label: string }[] = [
   { value: "png", label: "PNG" },
@@ -260,9 +259,14 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
   useEffect(() => onEvent<{ last: unknown }>("run-update", (u) => u.last && reload()), [reload]);
 
   async function changeVerdict(img: ImageRecord, verdict: Verdict) {
-    await api.setImageVerdict(img.id, verdict);
-    setSelected({ ...img, verdict });
-    reload();
+    try {
+      await api.setImageVerdict(img.id, verdict);
+      setSelected((cur) => (cur && cur.id === img.id ? { ...cur, verdict } : cur));
+      reload();
+      toast(verdict === "fired" ? "焼き上がりに戻しました" : "ひび割れとして棄却しました", "good");
+    } catch (e) {
+      setError(String(e));
+    }
   }
 
   /** 画像に埋め込まれた設定を読み、焼成画面へ渡す。keepSeed が false ならシードは毎回新しくする。 */
@@ -270,6 +274,7 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
     try {
       const s = await api.imageSummary(img.id);
       onRegenerate({
+        label: "窯出しの画像の設定",
         body: s.positive ?? img.positive,
         checkpoint: s.checkpoint,
         seed: keepSeed ? (s.seed ?? img.seed) : null,
@@ -284,11 +289,47 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
     }
   }
 
-  async function rate(img: ImageRecord, rating: number) {
-    const next = img.rating === rating ? 0 : rating;
-    await api.setImageRating(img.id, next);
-    setSelected({ ...img, rating: next });
-    reload();
+  /** ★を付ける。toggle なら、同じ★をもう一度押すと外す（キーの 1〜5 はそのまま付け、0 で外す） */
+  async function rate(img: ImageRecord, rating: number, toggle = true) {
+    const next = toggle && img.rating === rating ? 0 : rating;
+    try {
+      await api.setImageRating(img.id, next);
+      setSelected((cur) => (cur && cur.id === img.id ? { ...cur, rating: next } : cur));
+      reload();
+    } catch (e) {
+      setError(String(e));
+    }
+  }
+
+  function reveal(img: ImageRecord) {
+    revealItemInDir(img.upscaled ?? img.path).catch((e) => setError(`エクスプローラーで開けませんでした: ${String(e)}`));
+  }
+
+  /** 一覧の画像の右クリックメニュー */
+  function tileMenu(e: ReactMouseEvent, img: ImageRecord) {
+    const isPicked = picked.some((p) => p.id === img.id);
+    openMenu(e, [
+      { label: "開く", onSelect: () => open(img) },
+      { label: isPicked ? "比べる候補から外す" : "比べる候補にする", onSelect: () => togglePick(img) },
+      "separator",
+      { label: "同じ設定で再生成", onSelect: () => regenerate(img, true) },
+      { label: "シードだけ変える", onSelect: () => regenerate(img, false) },
+      "separator",
+      { label: "書き出す", onSelect: () => exportIds([img.id]), disabled: exporting },
+      {
+        label: "プロンプトをコピー",
+        onSelect: () =>
+          navigator.clipboard
+            .writeText(img.positive)
+            .then(() => toast("プロンプトをコピーしました", "good"))
+            .catch((err) => setError(`コピーできませんでした: ${String(err)}`)),
+      },
+      { label: "エクスプローラーで表示", onSelect: () => reveal(img) },
+      "separator",
+      img.verdict === "fired"
+        ? { label: "ひび割れとして棄却する", onSelect: () => changeVerdict(img, "cracked"), danger: true }
+        : { label: "焼き上がりに戻す（誤判定）", onSelect: () => changeVerdict(img, "fired") },
+    ]);
   }
 
   async function upscale(img: ImageRecord) {
@@ -488,7 +529,7 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
                       {g.items.map((img) => {
                         const isPicked = picked.some((p) => p.id === img.id);
                         return (
-                          <div key={img.id} className={`tile${isPicked ? " picked" : ""}`}>
+                          <div key={img.id} className={`tile${isPicked ? " picked" : ""}`} onContextMenu={(e) => tileMenu(e, img)}>
                             <button
                               type="button"
                               className="tile-open"
@@ -518,7 +559,7 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
                               {img.rating > 0 && <span className="tile-stars">{"★".repeat(img.rating)}</span>}
                               <span className="tile-info">
                                 {img.width}×{img.height}
-                                {img.checkpoint ? `・${shortModel(img.checkpoint)}` : ""}
+                                {img.checkpoint ? `・${shortModelName(img.checkpoint)}` : ""}
                               </span>
                             </div>
                           </div>
@@ -539,7 +580,7 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
           </div>
 
           {selected && (
-            <ImageViewer images={images} current={selected} src={detailPath} onSelect={open} onClose={() => setSelected(null)}>
+            <ImageViewer images={images} current={selected} src={detailPath} onSelect={open} onClose={() => setSelected(null)} onRate={(n) => rate(selected, n, false)}>
               <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", paddingRight: 48 }}>
                 <span className={`badge ${selected.verdict}`} style={{ position: "static" }}>
                   {VERDICT_LABEL[selected.verdict]}
@@ -583,7 +624,7 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
                       ))}
                     </ul>
                   )}
-                  <span className="muted" style={{ fontSize: 12 }}>
+                  <span className="muted">
                     LLM の見立てです。見落としや思い込みがあるので、判定は画像を見てご自分で決めてください。
                   </span>
                 </div>
@@ -669,6 +710,9 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
                   </button>
                   <button type="button" className="btn" aria-pressed={picked.some((p) => p.id === selected.id)} onClick={() => togglePick(selected)}>
                     {picked.some((p) => p.id === selected.id) ? "比べる候補から外す" : "比べる候補にする"}
+                  </button>
+                  <button type="button" className="btn" onClick={() => reveal(selected)}>
+                    エクスプローラーで表示
                   </button>
                 </div>
                 {selected.verdict === "fired" ? (

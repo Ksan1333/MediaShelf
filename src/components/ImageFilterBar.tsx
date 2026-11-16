@@ -8,11 +8,12 @@ interface Props {
   day: string | null;
   onTags: (tags: string[]) => void;
   onDay: (day: string | null) => void;
-  /** 見えているタグの候補の数（それ以上は「もっと見る」） */
-  shownTags?: number;
 }
 
-export function ImageFilterBar({ facets, tags, day, onTags, onDay, shownTags = 16 }: Props) {
+/** はじめに見せるタグの候補の数（それ以上は「ほか n 個」で開く） */
+const SHOWN_TAGS = 16;
+
+export function ImageFilterBar({ facets, tags, day, onTags, onDay }: Props) {
   const [input, setInput] = useState("");
   const [more, setMore] = useState(false);
   const add = (t: string) => {
@@ -21,7 +22,7 @@ export function ImageFilterBar({ facets, tags, day, onTags, onDay, shownTags = 1
     setInput("");
   };
   const candidates = facets?.tags ?? [];
-  const visible = more ? candidates : candidates.slice(0, shownTags);
+  const visible = more ? candidates : candidates.slice(0, SHOWN_TAGS);
   const active = tags.length > 0 || day !== null;
 
   return (
@@ -98,9 +99,9 @@ export function ImageFilterBar({ facets, tags, day, onTags, onDay, shownTags = 1
               <span className="filter-count">{t.count}</span>
             </button>
           ))}
-          {candidates.length > shownTags && (
+          {candidates.length > SHOWN_TAGS && (
             <button type="button" className="chip filter-chip" onClick={() => setMore((v) => !v)} aria-expanded={more}>
-              {more ? "少なく表示" : `ほか ${candidates.length - shownTags} 個`}
+              {more ? "少なく表示" : `ほか ${candidates.length - SHOWN_TAGS} 個`}
             </button>
           )}
         </div>

@@ -1,22 +1,25 @@
 import { useEffect, useState } from "react";
+import { Icon, type IconName } from "./components/icons";
 import { KilnIcon } from "./components/kiln";
+import { OverlayHost, suppressDefaultContextMenu } from "./components/Overlay";
 import { FireScreen } from "./screens/FireScreen";
 import { HeatScreen } from "./screens/HeatScreen";
 import { KilnOutScreen } from "./screens/KilnOutScreen";
 import { LibraryScreen } from "./screens/LibraryScreen";
 import { MaterialsScreen } from "./screens/MaterialsScreen";
 import { SettingsScreen, type SettingsTab } from "./screens/SettingsScreen";
-import { api, applyTheme, DEFAULT_SETTINGS, inTauri, onEvent, type DownloadUpdate, type FirePreset, type GpuReading, type ProcStatus, type Settings } from "./lib/api";
+import { api, applyTheme, DEFAULT_SETTINGS, inTauri, onEvent, type DownloadUpdate, type FirePreset, type GpuReading, type ProcStatus, type RunUpdate, type Settings } from "./lib/api";
+import { useKilnActivity } from "./lib/kiln";
 
 type ScreenId = "fire" | "recipes" | "kilnout" | "materials" | "heat" | "settings";
 
-const SCREENS: { id: ScreenId; label: string }[] = [
-  { id: "fire", label: "焼成" },
-  { id: "recipes", label: "レシピ帳" },
-  { id: "kilnout", label: "窯出し" },
-  { id: "materials", label: "素材" },
-  { id: "heat", label: "窯の温度" },
-  { id: "settings", label: "設定" },
+const SCREENS: { id: ScreenId; label: string; icon: IconName; note: string }[] = [
+  { id: "fire", label: "焼成", icon: "fire", note: "依頼文から本文を作って焼く" },
+  { id: "recipes", label: "レシピ帳", icon: "book", note: "保存したプロンプトとキャラクター" },
+  { id: "kilnout", label: "窯出し", icon: "images", note: "焼き上がった画像" },
+  { id: "materials", label: "素材", icon: "box", note: "モデル・LoRA を探して入れる" },
+  { id: "heat", label: "窯の温度", icon: "thermo", note: "GPU の温度と負荷" },
+  { id: "settings", label: "設定", icon: "sliders", note: "接続・判定・保存先など" },
 ];
 
 const HEAT_COLORS = ["#7C2D12", "#B4501C", "#F08A4B", "#FBBF24", "#FDE68A"];
@@ -82,6 +85,25 @@ export default function App() {
       ),
     [],
   );
+  const activeDownloads = downloads.filter((d) => d.state === "waiting" || d.state === "downloading").length;
+
+  // 窯が使われているか（サイドバーの焼成に印を出す）
+  const kiln = useKilnActivity();
+  // 窯出しを開いていない間に焼き上がった枚数（窯出しに印を出す）
+  const [newFired, setNewFired] = useState(0);
+  useEffect(
+    () =>
+      onEvent<RunUpdate>("run-update", (u) => {
+        if (u.last?.verdict === "fired") setNewFired((n) => n + 1);
+      }),
+    [],
+  );
+  useEffect(() => {
+    if (screen === "kilnout") setNewFired(0);
+  }, [screen, newFired]);
+
+  // 入力欄の外では WebView 既定の右クリックメニュー（戻る・再読み込みなど）を出さない。開発中は残す
+  useEffect(() => (import.meta.env.DEV ? undefined : suppressDefaultContextMenu()), []);
 
   // 保存済みの設定を読み込み、テーマを反映する
   useEffect(() => {
@@ -136,16 +158,34 @@ export default function App() {
   // 40°C で0段、95°C で5段
   const lit = gpu ? Math.max(0, Math.min(5, Math.round(((gpu.tempC - 40) / 55) * 5))) : 0;
 
+  /** サイドバーの項目の右に出す印 */
+  function badge(id: ScreenId) {
+    if (id === "fire" && kiln) {
+      const text = kiln.kind === "xy" ? "試し焼き" : kiln.total > 0 ? `${kiln.done}/${kiln.total}` : "焼成中";
+      return (
+        <span className={`nav-badge live${kiln.paused ? " paused" : ""}`} title={kiln.paused ? "冷めるのを待っています" : "窯に火が入っています"}>
+          <span className="live-dot" aria-hidden="true" />
+          {text}
+        </span>
+      );
+    }
+    if (id === "kilnout" && newFired > 0) return <span className="nav-badge" title="新しく焼き上がった枚数">+{newFired}</span>;
+    if (id === "materials" && activeDownloads > 0) return <span className="nav-badge" title="進行中のダウンロード">↓{activeDownloads}</span>;
+    return null;
+  }
+
   return (
     <div className="app">
       <nav className="sidebar" aria-label="メインメニュー">
         <div className="brand">
-          <KilnIcon />
+          <KilnIcon size={30} />
           Kiln
         </div>
         {SCREENS.map((s) => (
-          <button key={s.id} type="button" className="nav-item" aria-current={screen === s.id ? "page" : undefined} onClick={() => setScreen(s.id)}>
-            {s.label}
+          <button key={s.id} type="button" className="nav-item" aria-current={screen === s.id ? "page" : undefined} title={s.note} onClick={() => setScreen(s.id)}>
+            <Icon name={s.icon} className="nav-icon" />
+            <span className="nav-label">{s.label}</span>
+            {badge(s.id)}
           </button>
         ))}
         {connection === "ng" && !crash && (
@@ -161,24 +201,29 @@ export default function App() {
             </button>
           </div>
         )}
-        <button type="button" className="heat" style={{ border: "none", textAlign: "left", cursor: "pointer" }} onClick={() => setScreen("heat")}>
-          <div className="muted">窯の温度（GPU）</div>
-          <div style={{ fontSize: 18, fontWeight: 700 }}>{gpu ? `${gpu.tempC.toFixed(0)}°C` : "—"}</div>
-          <div className="muted">ComfyUI: {{ checking: "確認中…", ok: "接続中", ng: "未接続", browser: "ブラウザ表示" }[connection]}</div>
-          <div className="heat-bar" aria-hidden="true">
+        <button type="button" className="heat" onClick={() => setScreen("heat")} title="窯の温度を開く">
+          <span className="heat-label">窯の温度（GPU）</span>
+          <span className="heat-temp">{gpu ? `${gpu.tempC.toFixed(0)}°C` : "—"}</span>
+          <span className={`heat-conn ${connection}`}>
+            <span className="conn-dot" aria-hidden="true" />
+            ComfyUI: {{ checking: "確認中…", ok: "接続中", ng: "未接続", browser: "ブラウザ表示" }[connection]}
+          </span>
+          <span className="heat-bar" aria-hidden="true">
             {HEAT_COLORS.map((c, i) => (
               <span key={c} style={i < lit ? { background: c } : undefined} />
             ))}
-          </div>
+          </span>
         </button>
       </nav>
 
       <main className="main">
         {crash && (
-          <div className="card" role="alert">
+          <div className="card alert-card" role="alert">
             <h2>ComfyUI が止まりました</h2>
-            <p className="muted" style={{ margin: 0 }}>{crash}</p>
-            <div style={{ display: "flex", gap: 8 }}>
+            <p className="muted" style={{ margin: 0 }}>
+              {crash}
+            </p>
+            <div className="row-actions">
               <button type="button" className="btn primary" onClick={startComfy} disabled={starting}>
                 もう一度起動する
               </button>
@@ -204,11 +249,12 @@ export default function App() {
             active={screen === "fire"}
             onStartComfy={startComfy}
             comfyStarting={starting || procState === "starting"}
+            onOpenKilnOut={() => setScreen("kilnout")}
           />
         </div>
         {screen === "recipes" && (
           <LibraryScreen
-            onUse={(recipe) => sendToFire({ body: recipe.body, baseModel: recipe.baseModel, recipeId: recipe.id })}
+            onUse={(recipe) => sendToFire({ body: recipe.body, baseModel: recipe.baseModel, recipeId: recipe.id, label: `レシピ「${recipe.name}」` })}
             onUseCharacter={(character) => sendToFire({ character })}
           />
         )}
@@ -218,9 +264,10 @@ export default function App() {
         {screen === "materials" && (
           <MaterialsScreen downloads={downloads} hasComfyDir={settings.comfy_dir.trim() !== ""} onUse={sendToFire} onOpenSettings={() => openSettings("connect")} importRequest={civitaiImport} />
         )}
-        {screen === "heat" && <HeatScreen />}
+        {screen === "heat" && <HeatScreen thermal={settings.thermal} onOpenSettings={() => openSettings("heat")} />}
         {screen === "settings" && <SettingsScreen settings={settings} onSaved={setSettings} tab={settingsTab} onTab={setSettingsTab} />}
       </main>
+      <OverlayHost />
     </div>
   );
 }

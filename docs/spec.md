@@ -7,7 +7,7 @@
 - Windows 10/11、NVIDIA GPU（VRAM 8GB 以上、推奨 12〜16GB）
 - 生成はローカルの ComfyUI（`127.0.0.1:8188`）に任せる。LLM は Ollama または LM Studio
 - ComfyUI と Ollama は、なければ設定から入れられる（0.5.0）。ComfyUI は Comfy-Org/ComfyUI の Releases の `ComfyUI_windows_portable_nvidia.7z` と ip7z/7zip の `7zr.exe` を取り、`<KSANHUB_HOME か %USERPROFILE%\.ksanhub>\Kiln\ComfyUI` に展開する（すでにあれば触らない。NVIDIA の GPU がなければ `--cpu`）。Ollama は公式の `OllamaSetup.exe` を `/VERYSILENT` で入れる。どれも GitHub が示す SHA-256 と合ったものだけを使う（`comfy_setup.rs`・`tool_install.rs`）
-- 外部通信は Civitai のみ。ComfyUI を LAN に公開しない
+- 外部通信は Civitai と Hugging Face のみ（画面の字体も外から読み込まない）。ComfyUI を LAN に公開しない
 - Civitai のウィンドウ（ラベル `civitai`）には Kiln のコマンドを呼ぶ権限を渡さない。ページに足した「Kiln に取り込む」は、決まった偽の URL（`kiln-import.invalid`）へ移ろうとするだけで、それを `on_navigation` で止めて本体に URL を知らせる。取り込みの中身は Kiln が Civitai の公開 API から取る
 - API トークンは OS の資格情報ストアに保存し、ログに出さない
 

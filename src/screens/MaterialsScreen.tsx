@@ -1,12 +1,16 @@
 // 素材画面: 手持ちのモデル・LoRA の一覧と照合、Civitai と Hugging Face での検索・ダウンロード・自動配置。
 import { CivitaiImportPanel } from "../components/CivitaiImportPanel";
 import { HfPanel } from "../components/HfPanel";
+import { openMenu, toast } from "../components/Overlay";
 import { PageHeader } from "../components/PageHeader";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type MouseEvent as ReactMouseEvent } from "react";
+import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import {
   api,
   formatBytes,
   mainFile,
+  MODEL_BASES,
+  MODEL_KINDS,
   type CivitaiModel,
   type DownloadUpdate,
   type FirePreset,
@@ -23,15 +27,7 @@ interface Props {
   importRequest: { url: string; nonce: number } | null;
 }
 
-const KINDS = [
-  { value: "", label: "すべて" },
-  { value: "Checkpoint", label: "Checkpoint" },
-  { value: "LORA", label: "LoRA" },
-  { value: "TextualInversion", label: "Embedding" },
-  { value: "VAE", label: "VAE" },
-  { value: "Upscaler", label: "Upscaler" },
-];
-const BASES = ["", "Illustrious", "Pony", "SDXL 1.0", "Flux.1 D", "SD 1.5"];
+const KINDS = [{ value: "", label: "すべて" }, ...MODEL_KINDS];
 const SORTS = [
   { value: "Most Downloaded", label: "ダウンロード数" },
   { value: "Highest Rated", label: "評価" },
@@ -85,8 +81,29 @@ function groupByKind(list: LocalModel[]): [string, LocalModel[]][] {
   return [...map.entries()].sort((x, y) => rank(x[0]) - rank(y[0]));
 }
 
+type Tab = "local" | "import" | "civitai" | "hf";
+const TAB_KEY = "kiln.materials.tab";
+
+/** 前に開いていたタブ（この端末に覚えておく） */
+function loadTab(): Tab {
+  try {
+    const v = localStorage.getItem(TAB_KEY);
+    return v === "local" || v === "import" || v === "hf" ? v : "civitai";
+  } catch {
+    return "civitai";
+  }
+}
+
 export function MaterialsScreen({ downloads, hasComfyDir, onUse, onOpenSettings, importRequest }: Props) {
-  const [tab, setTab] = useState<"local" | "import" | "civitai" | "hf">(importRequest ? "import" : "civitai");
+  const [tab, setTabState] = useState<Tab>(() => (importRequest ? "import" : loadTab()));
+  function setTab(t: Tab) {
+    setTabState(t);
+    try {
+      localStorage.setItem(TAB_KEY, t);
+    } catch {
+      // 覚えられなくても切り替えはできる
+    }
+  }
   // Civitai のウィンドウから届いたら、取り込みのタブを開く
   useEffect(() => {
     if (importRequest) setTab("import");
@@ -164,6 +181,25 @@ export function MaterialsScreen({ downloads, hasComfyDir, onUse, onOpenSettings,
     else if (m.kind === "LORA") onUse({ addLora: { name: m.name, triggerWords: m.sidecar?.trainedWords ?? [] } });
   }
 
+  /** 手持ちの素材の右クリックメニュー */
+  function modelMenu(e: ReactMouseEvent, m: LocalModel) {
+    const file = m.name.split(/[\\/]/).pop() ?? m.name;
+    openMenu(e, [
+      { label: "この素材で焼く", onSelect: () => use(m), disabled: m.kind !== "Checkpoint" && m.kind !== "LORA" },
+      { label: m.sidecar ? "Civitai でもう一度照合する" : "照合する", onSelect: () => identify(m), disabled: identifying !== null },
+      "separator",
+      { label: "エクスプローラーで表示", onSelect: () => revealItemInDir(m.path).catch((err) => setError(`エクスプローラーで開けませんでした: ${String(err)}`)) },
+      {
+        label: "ファイル名をコピー",
+        onSelect: () =>
+          navigator.clipboard
+            .writeText(file)
+            .then(() => toast("ファイル名をコピーしました", "good"))
+            .catch((err) => setError(`コピーできませんでした: ${String(err)}`)),
+      },
+    ]);
+  }
+
   const set = (p: Partial<SearchQuery>) => setQuery((q) => ({ ...q, ...p }));
   const active = downloads.filter((d) => d.state === "waiting" || d.state === "downloading");
 
@@ -201,7 +237,7 @@ export function MaterialsScreen({ downloads, hasComfyDir, onUse, onOpenSettings,
       {error && <p className="error">{error}</p>}
 
       <div className="columns">
-        <div className="col-main">
+        <div className="col-main" style={downloads.length === 0 ? { flexBasis: "100%" } : undefined}>
           {tab === "hf" ? (
             <HfPanel hasComfyDir={hasComfyDir} />
           ) : tab === "import" ? (
@@ -233,7 +269,7 @@ export function MaterialsScreen({ downloads, hasComfyDir, onUse, onOpenSettings,
                   <div className="field">
                     <label htmlFor="cb">ベース</label>
                     <select id="cb" className="select" value={query.baseModel} onChange={(e) => set({ baseModel: e.target.value })}>
-                      {BASES.map((b) => (
+                      {MODEL_BASES.map((b) => (
                         <option key={b} value={b}>
                           {b || "すべて"}
                         </option>
@@ -366,7 +402,7 @@ export function MaterialsScreen({ downloads, hasComfyDir, onUse, onOpenSettings,
                           const file = parts.pop() ?? m.name;
                           const folder = parts.join(" / ");
                           return (
-                            <li key={m.path} className="model-row">
+                            <li key={m.path} className="model-row" onContextMenu={(e) => modelMenu(e, m)}>
                               <div className="model-info">
                                 <div className="model-name" title={m.name}>
                                   {file}
@@ -408,10 +444,10 @@ export function MaterialsScreen({ downloads, hasComfyDir, onUse, onOpenSettings,
           )}
         </div>
 
+        {downloads.length > 0 && (
         <aside className="col-side">
           <section className="card" aria-label="ダウンロード">
             <h2>ダウンロード {active.length > 0 ? `（${active.length}件 進行中）` : ""}</h2>
-            {downloads.length === 0 && <p className="muted" style={{ margin: 0 }}>まだありません。同時に2件まで進めます。</p>}
             {downloads.map((d) => {
               const pct = d.total ? Math.round((d.received / d.total) * 100) : 0;
               const color = d.state === "done" ? "var(--good)" : d.state === "error" ? "var(--bad)" : "var(--accent)";
@@ -445,10 +481,11 @@ export function MaterialsScreen({ downloads, hasComfyDir, onUse, onOpenSettings,
               );
             })}
             <p className="muted" style={{ margin: 0 }}>
-              SHA256 を照合してから配置します。配置後は ComfyUI のモデル一覧に自動で出ます。
+              同時に2件まで進めます。SHA256 を照合してから配置し、配置後は ComfyUI のモデル一覧に自動で出ます。
             </p>
           </section>
         </aside>
+        )}
       </div>
     </>
   );

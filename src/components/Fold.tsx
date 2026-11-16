@@ -1,5 +1,7 @@
-// 折りたためるカード。見出しの右に、閉じていても分かる短い要約を出す。開いているかどうかは、この端末に覚えておく。
+// 折りたためる欄。見出しの右に、閉じていても分かる短い要約を出す。開いているかどうかは、この端末に覚えておく。
+// card: 1枚のカードとして置く。sub: カードの中の小さな折りたたみ（上に区切り線）。
 import { useState, type ReactNode } from "react";
+import { Icon } from "./icons";
 
 const KEY = "kiln.fold.";
 
@@ -19,14 +21,15 @@ interface Props {
   /** 閉じていても見える要約（例: 「2 個」「28 ステップ・CFG 5.5」） */
   summary?: ReactNode;
   defaultOpen?: boolean;
+  variant?: "card" | "sub";
   children: ReactNode;
 }
 
-export function Fold({ id, title, summary, defaultOpen = false, children }: Props) {
+export function Fold({ id, title, summary, defaultOpen = false, variant = "card", children }: Props) {
   const [open, setOpen] = useState(() => readOpen(id, defaultOpen));
   return (
     <details
-      className="card fold"
+      className={variant === "card" ? "card fold" : "subfold"}
       open={open}
       onToggle={(e) => {
         const next = (e.currentTarget as HTMLDetailsElement).open;
@@ -41,11 +44,9 @@ export function Fold({ id, title, summary, defaultOpen = false, children }: Prop
       <summary>
         <span className="fold-title">{title}</span>
         {summary && <span className="fold-summary">{summary}</span>}
-        <svg className="fold-chevron" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="m6 9 6 6 6-6" />
-        </svg>
+        <Icon name="chevron" size={18} className="fold-chevron" />
       </summary>
-      <div className="fold-body">{children}</div>
+      <div className={variant === "card" ? "fold-body" : "subfold-body"}>{children}</div>
     </details>
   );
 }

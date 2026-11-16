@@ -312,7 +312,6 @@ export interface XyBase {
   params: GenParams;
   variables: Record<string, string>;
   workflowId: number | null;
-  workflowName: string | null;
 }
 
 export interface TrendGroup {
@@ -507,8 +506,6 @@ export const api = {
   startRun: (req: RunRequest) => call<number>("start_run", { req }),
   cancelRun: (baseUrl: string) => call<void>("cancel_run", { baseUrl }),
   isRunning: () => call<boolean>("is_running"),
-  listImages: (filter: ImageFilter, limit = 200, offset = 0) =>
-    call<ImageRecord[]>("list_images", { filter, limit, offset }),
   queryImages: (query: ImageQuery, limit = 200, offset = 0) => call<ImageRecord[]>("query_images", { query, limit, offset }),
   imageFacets: (query: ImageQuery) => call<ImageFacets>("image_facets", { query }),
   imageCounts: () => call<Counts>("image_counts"),
@@ -630,7 +627,7 @@ export const DEFAULT_SETTINGS: Settings = {
 };
 
 /** フォルダ名に使う、今の日時（例: 20261107-143000）。 */
-export function stampNow(d = new Date()): string {
+function stampNow(d = new Date()): string {
   const p = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
 }
@@ -646,6 +643,22 @@ export const BASE_MODELS: { value: BaseModel; label: string }[] = [
   { value: "flux", label: "Flux系" },
   { value: "sd15", label: "SD 1.5" },
 ];
+
+/** 素材の種類（Civitai と Hugging Face の検索で選ぶもの）。 */
+export const MODEL_KINDS: { value: string; label: string }[] = [
+  { value: "Checkpoint", label: "Checkpoint" },
+  { value: "LORA", label: "LoRA" },
+  { value: "TextualInversion", label: "Embedding" },
+  { value: "VAE", label: "VAE" },
+  { value: "Upscaler", label: "Upscaler" },
+  { value: "Controlnet", label: "ControlNet" },
+];
+
+/** 素材を探すときのベースモデル（Civitai の呼び方。空はすべて）。 */
+export const MODEL_BASES = ["", "Illustrious", "Pony", "SDXL 1.0", "Flux.1 D", "SD 1.5"];
+
+/** モデル・LoRA の名前を短くする（フォルダと拡張子を外す）。 */
+export const shortModelName = (name: string): string => name.replace(/\.(safetensors|ckpt|pt|pth|bin)$/i, "").split(/[\\/]/).pop() || name;
 
 /** 画面のテーマを反映する（system のときは OS の設定に合わせる）。 */
 export function applyTheme(theme: Theme) {
@@ -706,6 +719,8 @@ export interface FirePreset {
   negative?: string;
   /** LoRA を1つ足す（素材画面から）。トリガー語は本文に足す */
   addLora?: { name: string; triggerWords: string[] };
+  /** 読み込んだことを知らせるときの呼び名（例: 「レシピ「雨の駅」」） */
+  label?: string;
 }
 
 /** 画像に埋め込まれた生成設定（kiln-core の metadata::Summary）。 */

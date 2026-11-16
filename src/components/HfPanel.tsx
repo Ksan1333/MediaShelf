@@ -1,16 +1,7 @@
 // 素材画面の「Hugging Face で探す」: リポジトリの検索（名前や URL を直接入れても開ける）、ファイルの一覧、ダウンロードして配置。
 import { useState } from "react";
-import { api, formatBytes, parseHfRef, type HfFile, type HfModel, type HfRepo, type HfSearchQuery } from "../lib/api";
+import { api, formatBytes, MODEL_BASES, MODEL_KINDS, parseHfRef, type HfFile, type HfModel, type HfRepo, type HfSearchQuery } from "../lib/api";
 
-const KINDS = [
-  { value: "Checkpoint", label: "Checkpoint" },
-  { value: "LORA", label: "LoRA" },
-  { value: "VAE", label: "VAE" },
-  { value: "Upscaler", label: "Upscaler" },
-  { value: "TextualInversion", label: "Embedding" },
-  { value: "Controlnet", label: "ControlNet" },
-];
-const BASES = ["", "Illustrious", "Pony", "SDXL 1.0", "Flux.1 D", "SD 1.5"];
 const SORTS = [
   { value: "downloads", label: "ダウンロード数" },
   { value: "likes", label: "いいね" },
@@ -123,7 +114,7 @@ export function HfPanel({ hasComfyDir }: { hasComfyDir: boolean }) {
           <div className="field">
             <label htmlFor="hk">種類</label>
             <select id="hk" className="select" value={query.kind} onChange={(e) => set({ kind: e.target.value })}>
-              {KINDS.map((k) => (
+              {MODEL_KINDS.map((k) => (
                 <option key={k.value} value={k.value}>
                   {k.label}
                 </option>
@@ -194,7 +185,7 @@ export function HfPanel({ hasComfyDir }: { hasComfyDir: boolean }) {
                   <div className="field">
                     <label htmlFor={`hk-${id}`}>配置する種類</label>
                     <select id={`hk-${id}`} className="select" value={o.kind} onChange={(e) => setOpened((cur) => ({ ...cur, [id]: { ...o, kind: e.target.value } }))}>
-                      {KINDS.map((k) => (
+                      {MODEL_KINDS.map((k) => (
                         <option key={k.value} value={k.value}>
                           {k.label}
                         </option>
@@ -204,7 +195,7 @@ export function HfPanel({ hasComfyDir }: { hasComfyDir: boolean }) {
                   <div className="field">
                     <label htmlFor={`hb-${id}`}>ベースモデル</label>
                     <select id={`hb-${id}`} className="select" value={o.base} onChange={(e) => setOpened((cur) => ({ ...cur, [id]: { ...o, base: e.target.value } }))}>
-                      {BASES.map((b) => (
+                      {MODEL_BASES.map((b) => (
                         <option key={b} value={b}>
                           {b || "わからない"}
                         </option>

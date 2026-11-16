@@ -1,8 +1,8 @@
 // 窯の温度画面: GPU の現在値、直近の温度の推移、停止のしきい値。
-// しきい値の変更と保存は設定画面（次の段階）で行う。今は GPU の減速温度から決めた既定値を表示する。
+// しきい値は焼成で実際に使う値を出す（設定画面で決めた値。決めていなければ GPU の減速温度から決めた値）。変えるのは設定画面の「窯の温度」。
 import { PageHeader } from "../components/PageHeader";
-import { useEffect, useState } from "react";
-import { api, inTauri, onEvent, thermalDefaults, type GpuReading, type HeatUpdate } from "../lib/api";
+import { useEffect, useRef, useState } from "react";
+import { api, inTauri, onEvent, thermalDefaults, type GpuReading, type HeatUpdate, type ThermalConfig } from "../lib/api";
 
 const HISTORY = 90; // 2秒おきで約3分
 
@@ -13,7 +13,10 @@ const STATE_TEXT: Record<HeatUpdate["state"]["state"], string> = {
   emergency: "緊急停止中",
 };
 
-export function HeatScreen() {
+/** 焼成側（kiln-core の ThermalConfig::validate）と同じく、順番がおかしい値は使わない */
+const valid = (t: ThermalConfig) => t.resume_c < t.warn_c && t.warn_c <= t.pause_c && t.pause_c < t.emergency_c;
+
+export function HeatScreen({ thermal, onOpenSettings }: { thermal: ThermalConfig | null; onOpenSettings: () => void }) {
   const [reading, setReading] = useState<GpuReading | null>(null);
   const [available, setAvailable] = useState(true);
   const [history, setHistory] = useState<number[]>([]);
@@ -45,12 +48,25 @@ export function HeatScreen() {
     };
   }, []);
 
-  const t = thermalDefaults(reading?.slowdownC ?? null);
+  // グラフは表示の幅どおりに描く（縮めて描くと目盛りの文字が小さくなるため）
+  const chartRef = useRef<HTMLDivElement>(null);
+  const [chartW, setChartW] = useState(760);
+  useEffect(() => {
+    const el = chartRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([entry]) => setChartW(Math.max(320, Math.round(entry.contentRect.width))));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [available]);
+
+  const custom = thermal !== null && valid(thermal);
+  const t = custom ? thermal : thermalDefaults(reading?.slowdownC ?? null);
   const gb = (b: number) => (b / 1024 ** 3).toFixed(1);
 
   // 温度グラフ（40〜100°C を縦軸に取る）
+  const right = chartW - 8;
   const y = (c: number) => 200 - ((Math.min(100, Math.max(40, c)) - 40) / 60) * 180;
-  const x = (i: number) => 40 + (i / (HISTORY - 1)) * 700;
+  const x = (i: number) => 40 + (i / (HISTORY - 1)) * (right - 40);
   const points = history.map((c, i) => `${x(i + HISTORY - history.length)},${y(c)}`).join(" ");
 
   return (
@@ -94,25 +110,27 @@ export function HeatScreen() {
           <div className="columns">
             <section className="card col-main">
               <h2>GPU 温度（直近3分、°C）</h2>
-              <svg viewBox="0 0 760 230" role="img" aria-label="直近3分の GPU 温度の推移" style={{ width: "100%", height: "auto" }}>
-                {[40, 60, 80, 100].map((c) => (
-                  <g key={c}>
-                    <line x1="40" x2="740" y1={y(c)} y2={y(c)} stroke="var(--line)" strokeOpacity={c === 40 ? 1 : 0.5} />
-                    <text x="32" y={y(c) + 4} textAnchor="end" fontSize="12" fill="var(--sub)">
-                      {c}
-                    </text>
-                  </g>
-                ))}
-                <line x1="40" x2="740" y1={y(t.pause_c)} y2={y(t.pause_c)} stroke="var(--bad)" strokeDasharray="5 4" />
-                <text x="740" y={y(t.pause_c) - 6} textAnchor="end" fontSize="11" fill="var(--bad)">
-                  停止 {t.pause_c}
-                </text>
-                <line x1="40" x2="740" y1={y(t.resume_c)} y2={y(t.resume_c)} stroke="var(--good)" strokeDasharray="5 4" />
-                <text x="740" y={y(t.resume_c) + 15} textAnchor="end" fontSize="11" fill="var(--good)">
-                  再開 {t.resume_c}
-                </text>
-                {history.length > 1 && <polyline points={points} fill="none" stroke="var(--text)" strokeWidth="2.5" strokeLinejoin="round" />}
-              </svg>
+              <div ref={chartRef}>
+                <svg width={chartW} height={230} viewBox={`0 0 ${chartW} 230`} role="img" aria-label="直近3分の GPU 温度の推移" style={{ display: "block" }}>
+                  {[40, 60, 80, 100].map((c) => (
+                    <g key={c}>
+                      <line x1="40" x2={right} y1={y(c)} y2={y(c)} stroke="var(--line)" strokeOpacity={c === 40 ? 1 : 0.5} />
+                      <text x="32" y={y(c) + 5} textAnchor="end" fontSize="13" fill="var(--sub)">
+                        {c}
+                      </text>
+                    </g>
+                  ))}
+                  <line x1="40" x2={right} y1={y(t.pause_c)} y2={y(t.pause_c)} stroke="var(--bad)" strokeDasharray="5 4" />
+                  <text x={right} y={y(t.pause_c) - 6} textAnchor="end" fontSize="13" fill="var(--bad)">
+                    停止 {t.pause_c}
+                  </text>
+                  <line x1="40" x2={right} y1={y(t.resume_c)} y2={y(t.resume_c)} stroke="var(--good)" strokeDasharray="5 4" />
+                  <text x={right} y={y(t.resume_c) + 17} textAnchor="end" fontSize="13" fill="var(--good)">
+                    再開 {t.resume_c}
+                  </text>
+                  {history.length > 1 && <polyline points={points} fill="none" stroke="var(--text)" strokeWidth="2.5" strokeLinejoin="round" />}
+                </svg>
+              </div>
             </section>
 
             <section className="card col-side">
@@ -129,8 +147,13 @@ export function HeatScreen() {
                 </div>
               ))}
               <p className="muted" style={{ margin: 0 }}>
-                {reading?.slowdownC != null ? "GPU の減速温度から自動で決めた値です。" : "既定値です。"}変更は設定画面（次の段階）でできるようになります。
+                {custom ? "設定画面で決めた値です。" : reading?.slowdownC != null ? "GPU の減速温度から自動で決めた値です。" : "既定値です。"}
               </p>
+              <div>
+                <button type="button" className="btn" onClick={onOpenSettings}>
+                  しきい値を変える
+                </button>
+              </div>
             </section>
           </div>
         </>

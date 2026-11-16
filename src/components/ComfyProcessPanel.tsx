@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { api, inTauri, onEvent, type ProcStatus } from "../lib/api";
 
-export const PROC_LABEL: Record<ProcStatus["state"], string> = {
+const PROC_LABEL: Record<ProcStatus["state"], string> = {
   stopped: "Kiln からは起動していません",
   starting: "起動中…",
   running: "動いています（Kiln から起動）",

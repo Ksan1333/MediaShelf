@@ -1,5 +1,5 @@
 // 画像を大きく見るモーダル。左に画像（前後へ移れる）と下に一覧、右に情報と操作（children）。
-// ← → で前後、Esc か外側のクリックで閉じる。
+// ← → で前後、1〜5 で★（0 で外す）、Esc か外側のクリックで閉じる。
 import { useEffect, useRef, type ReactNode } from "react";
 import { fileUrl, type ImageRecord } from "../lib/api";
 
@@ -10,12 +10,14 @@ interface Props {
   src: string;
   onSelect: (img: ImageRecord) => void;
   onClose: () => void;
+  /** 数字のキーで★を付ける（0 は外す） */
+  onRate?: (rating: number) => void;
   children: ReactNode;
 }
 
 const typing = (el: EventTarget | null) => el instanceof HTMLElement && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName));
 
-export function ImageViewer({ images, current, src, onSelect, onClose, children }: Props) {
+export function ImageViewer({ images, current, src, onSelect, onClose, onRate, children }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const currentThumb = useRef<HTMLButtonElement>(null);
   const index = images.findIndex((i) => i.id === current.id);
@@ -54,6 +56,9 @@ export function ImageViewer({ images, current, src, onSelect, onClose, children 
         } else if (e.key === "ArrowRight" && next) {
           e.preventDefault();
           onSelect(next);
+        } else if (onRate && /^[0-5]$/.test(e.key) && !e.ctrlKey && !e.altKey && !e.metaKey) {
+          e.preventDefault();
+          onRate(Number(e.key));
         }
       }}
     >
@@ -96,6 +101,19 @@ export function ImageViewer({ images, current, src, onSelect, onClose, children 
           </svg>
         </button>
         {children}
+        <p className="viewer-keys">
+          <span>
+            <kbd>←</kbd> <kbd>→</kbd> 前後へ
+          </span>
+          {onRate && (
+            <span>
+              <kbd>1</kbd>〜<kbd>5</kbd> ★を付ける（<kbd>0</kbd> で外す）
+            </span>
+          )}
+          <span>
+            <kbd>Esc</kbd> 閉じる
+          </span>
+        </p>
       </aside>
     </dialog>
   );

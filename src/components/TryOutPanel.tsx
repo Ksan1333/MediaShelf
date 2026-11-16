@@ -1,6 +1,10 @@
 // 試し焼き（X/Y 比較）: 焼成画面の設定を土台に、1〜2 個の設定を変えながら総当たりで焼いて並べる。焼成画面の中に出す。
 // 軸以外の設定（シードを含む）はすべてのマスで同じにするので、違いは軸の値だけから生まれる。
-import { useCallback, useEffect, useMemo, useState } from "react";
+// 「始める」ボタンは、焼成画面の下の帯（actionSlot）に出す。
+import { useCallback, useEffect, useMemo, useState, type MutableRefObject } from "react";
+import { createPortal } from "react-dom";
+import { Fold } from "./Fold";
+import { ask, openMenu } from "./Overlay";
 import {
   api,
   fileUrl,
@@ -49,6 +53,14 @@ interface Props {
   connected: boolean;
   /** 焼成画面の今の設定（本文が空なら null） */
   base: XyBase | null;
+  /** 試し焼きのタブを開いているか */
+  active: boolean;
+  /** 本番の焼成が窯を使っている */
+  kilnBusy: boolean;
+  /** 「始める」「火を止める」を出す場所（焼成画面の下の帯） */
+  actionSlot: HTMLElement | null;
+  /** Ctrl+Enter で始められるときは、始める関数を入れておく */
+  startRef: MutableRefObject<(() => void) | null>;
   /** マスの設定を本番の焼成へ */
   onSend: (preset: FirePreset) => void;
 }
@@ -184,7 +196,7 @@ function AxisEditor({
   );
 }
 
-export function TryOutPanel({ baseUrl, connected, base, onSend }: Props) {
+export function TryOutPanel({ baseUrl, connected, base, active, kilnBusy, actionSlot, startRef, onSend }: Props) {
   const [seed, setSeed] = useState<number>(() => base?.params.seed ?? Math.floor(Math.random() * 2 ** 32));
   const [x, setX] = useState<AxisDraft | null>({ kind: "cfg", index: 0, text: "" });
   const [y, setY] = useState<AxisDraft | null>(null);
@@ -211,9 +223,6 @@ export function TryOutPanel({ baseUrl, connected, base, onSend }: Props) {
     api.listXy().then(setHistory).catch(() => {});
   }, []);
   useEffect(reload, [reload]);
-  useEffect(() => {
-    api.isRunning().then(setRunning).catch(() => {});
-  }, []);
 
   // 候補（サンプラー・スケジューラー・モデル）を ComfyUI から取る
   useEffect(() => {
@@ -274,6 +283,7 @@ export function TryOutPanel({ baseUrl, connected, base, onSend }: Props) {
     try {
       const p = await api.xyCellParams(rec.plan, cell.xi, cell.yi);
       onSend({
+        label: "試し焼きのマスの設定",
         body: p.positive,
         checkpoint: p.checkpoint,
         seed: p.seed,
@@ -290,6 +300,13 @@ export function TryOutPanel({ baseUrl, connected, base, onSend }: Props) {
   }
 
   async function remove(rec: XyRecord) {
+    const ok = await ask({
+      title: "試し焼きの記録を消しますか？",
+      message: `${axisLabel(rec.plan.x.kind)}${rec.plan.y ? ` × ${axisLabel(rec.plan.y.kind)}` : ""}（${new Date(rec.createdAt * 1000).toLocaleString("ja-JP")}）の記録を消します。元に戻せません。`,
+      ok: "消す",
+      danger: true,
+    });
+    if (!ok) return;
     try {
       await api.deleteXy(rec.id);
       if (current?.id === rec.id) setCurrent(null);
@@ -300,6 +317,57 @@ export function TryOutPanel({ baseUrl, connected, base, onSend }: Props) {
   }
 
   const canStart = !!base && !!x && xs.values.length > 0 && !xs.error && (!y || (ys.values.length > 0 && !ys.error)) && cellCount <= MAX_CELLS;
+  const ready = canStart && connected && !running && !kilnBusy;
+  const hint = !connected ? "ComfyUI に接続すると焼けます" : !base ? "本文を入れると焼けます" : kilnBusy ? "本番の焼成が終わると焼けます" : null;
+  const live = progress && current && progress.xyId === current.id ? progress : null;
+
+  // Ctrl+Enter で始められるようにする（焼成画面がキーを受けて呼ぶ）
+  useEffect(() => {
+    startRef.current = active && ready ? start : null;
+  });
+
+  const actions = running ? (
+    <>
+      <div className="bar-progress">
+        <div className="bar-progress-text">
+          <strong>試し焼き中</strong>
+          {live && (
+            <span className="bar-count">
+              {live.done} / {live.total} マス
+            </span>
+          )}
+          {live?.phase === "paused" && <span className="muted">冷めるのを待っています</span>}
+        </div>
+        <div className="mini-meter" role="progressbar" aria-label="試し焼きの進み具合" aria-valuemin={0} aria-valuemax={live?.total ?? cellCount} aria-valuenow={live?.done ?? 0}>
+          <span style={{ width: `${live && live.total > 0 ? (live.done / live.total) * 100 : 0}%` }} />
+        </div>
+      </div>
+      <button type="button" className="btn big stop-btn" onClick={() => api.cancelRun(baseUrl)}>
+        火を止める
+      </button>
+    </>
+  ) : (
+    <>
+      <div className="bar-info">
+        <span className={cellCount > MAX_CELLS ? "bad-text" : undefined}>
+          {cellCount > MAX_CELLS
+            ? `${cellCount} マスになります。${MAX_CELLS} マス以下にしてください`
+            : cellCount === 0
+              ? "変える設定の値を入れると、焼くマスの数が出ます"
+              : `${cellCount} マスを同じシードで焼きます`}
+        </span>
+      </div>
+      <div className="bar-main">
+        {hint && <span className="bar-hint">{hint}</span>}
+        <button type="button" className="btn primary big flame-btn" onClick={start} disabled={!ready}>
+          試し焼きを始める{cellCount > 0 && cellCount <= MAX_CELLS ? `（${cellCount} マス）` : ""}
+          <span className="kbd" aria-hidden="true">
+            Ctrl+Enter
+          </span>
+        </button>
+      </div>
+    </>
+  );
 
   return (
     <div className="tryout">
@@ -339,30 +407,13 @@ export function TryOutPanel({ baseUrl, connected, base, onSend }: Props) {
             </button>
           </div>
         </div>
-        <p className={cellCount > MAX_CELLS ? "error" : "muted"} style={{ margin: 0 }}>
-          {cellCount > MAX_CELLS
-            ? `${cellCount} マスになります。${MAX_CELLS} マス以下にしてください。`
-            : cellCount === 0
-              ? "値を入れると、焼くマスの数がここに出ます。"
-              : `${cellCount} マス焼きます。`}
-        </p>
-        <div className="fire-actions">
-        {running ? (
-          <button type="button" className="btn big" onClick={() => api.cancelRun(baseUrl)}>
-            火を止める（中止）
-          </button>
-        ) : (
-          <button type="button" className="btn primary big flame-btn" onClick={start} disabled={!canStart || !connected}>
-            試し焼きを始める{cellCount > 0 && cellCount <= MAX_CELLS ? `（${cellCount} マス）` : ""}
-          </button>
+        {cellCount > MAX_CELLS && (
+          <p className="error" style={{ margin: 0 }}>
+            {cellCount} マスになります。{MAX_CELLS} マス以下にしてください。
+          </p>
         )}
-        {!connected ? (
-          <span className="muted fire-hint">ComfyUI に接続すると焼けます。</span>
-        ) : (
-          !base && <span className="muted fire-hint">本文を入れると焼けます。</span>
-        )}
-        </div>
       </section>
+      {actionSlot && active && createPortal(actions, actionSlot)}
       {error && (
         <p className="error" role="alert">
           {error}
@@ -386,23 +437,31 @@ export function TryOutPanel({ baseUrl, connected, base, onSend }: Props) {
         </section>
       )}
 
-      <details className="card fold">
-        <summary>
-          <span className="fold-title">試し焼きの記録</span>
-          <span className="fold-summary">{history.length > 0 ? `${history.length} 件` : "まだありません"}</span>
-          <svg className="fold-chevron" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="m6 9 6 6 6-6" />
-          </svg>
-        </summary>
-        <div className="fold-body">
-          {history.length === 0 ? (
-            <p className="muted" style={{ margin: 0 }}>
-              まだありません。
-            </p>
-          ) : (
-            <ul className="model-list">
-              {history.map((h) => (
-                <li key={h.id} className="model-row">
+      <Fold id="tryout.history" title="試し焼きの記録" summary={history.length > 0 ? `${history.length} 件` : "まだありません"}>
+        {history.length === 0 ? (
+          <p className="muted" style={{ margin: 0 }}>
+            まだありません。
+          </p>
+        ) : (
+          <ul className="model-list">
+            {history.map((h) => {
+              const openRecord = () => {
+                setCurrent(h);
+                setSelected(null);
+                setProgress(null);
+              };
+              return (
+                <li
+                  key={h.id}
+                  className="model-row"
+                  onContextMenu={(e) =>
+                    openMenu(e, [
+                      { label: "開く", onSelect: openRecord },
+                      "separator",
+                      { label: "消す", onSelect: () => remove(h), disabled: running, danger: true },
+                    ])
+                  }
+                >
                   <div className="model-info">
                     <div className="model-name">
                       {axisLabel(h.plan.x.kind)}
@@ -415,15 +474,7 @@ export function TryOutPanel({ baseUrl, connected, base, onSend }: Props) {
                     </div>
                   </div>
                   <div className="model-actions">
-                    <button
-                      type="button"
-                      className="btn"
-                      onClick={() => {
-                        setCurrent(h);
-                        setSelected(null);
-                        setProgress(null);
-                      }}
-                    >
+                    <button type="button" className="btn" onClick={openRecord}>
                       開く
                     </button>
                     <button type="button" className="btn" onClick={() => remove(h)} disabled={running}>
@@ -431,11 +482,11 @@ export function TryOutPanel({ baseUrl, connected, base, onSend }: Props) {
                     </button>
                   </div>
                 </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      </details>
+              );
+            })}
+          </ul>
+        )}
+      </Fold>
     </div>
   );
 }

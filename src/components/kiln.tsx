@@ -15,10 +15,13 @@ export function KilnIcon({ size = 32 }: { size?: number }) {
 /**
  * 導火線の進捗表示。燃えた部分は灰の点線、先端に火花、残りは縄。
  * `value` が null のときは、進み具合が分からない待ち状態として先端だけを揺らす。
+ * `compact` は画面の下の帯に入れる細いもの。
  */
-export function Fuse({ value, max, label }: { value: number | null; max: number; label: string }) {
-  const ratio = value === null ? 0.5 : Math.min(1, Math.max(0, value / max));
-  const x = 12 + ratio * 572;
+export function Fuse({ value, max, label, compact = false }: { value: number | null; max: number; label: string; compact?: boolean }) {
+  const ratio = value === null ? 0 : Math.min(1, Math.max(0, value / max));
+  const x = 12 + ratio * 576;
+  const h = compact ? 24 : 56;
+  const y = h / 2 + (compact ? 0 : 2);
   return (
     <div
       role="progressbar"
@@ -26,16 +29,16 @@ export function Fuse({ value, max, label }: { value: number | null; max: number;
       aria-valuemin={0}
       aria-valuemax={max}
       aria-valuenow={value ?? undefined}
-      aria-valuetext={value === null ? "焼成中" : undefined}
+      aria-valuetext={value === null ? "準備中" : `${value} / ${max}`}
     >
-      <svg viewBox="0 0 600 56" style={{ width: "100%", height: "auto", display: "block" }} aria-hidden="true">
-        <line x1="12" y1="30" x2={x} y2="30" stroke="var(--ash)" strokeWidth="3" strokeDasharray="2 6" strokeLinecap="round" />
-        <line x1={x} y1="30" x2="584" y2="30" stroke="#C9A06B" strokeWidth="6" strokeLinecap="round" />
-        <line x1={x} y1="30" x2="584" y2="30" stroke="#7E5B33" strokeWidth="6" strokeDasharray="2 5" />
+      <svg viewBox={`0 0 600 ${h}`} style={{ width: "100%", height: "auto", display: "block" }} aria-hidden="true">
+        <line x1="12" y1={y} x2={x} y2={y} stroke="var(--ash)" strokeWidth="3" strokeDasharray="2 6" strokeLinecap="round" />
+        <line x1={x} y1={y} x2="588" y2={y} stroke="#C9A06B" strokeWidth={compact ? 5 : 6} strokeLinecap="round" />
+        <line x1={x} y1={y} x2="588" y2={y} stroke="#7E5B33" strokeWidth={compact ? 5 : 6} strokeDasharray="2 5" />
         {ratio < 1 && (
           <g className="spark">
-            <circle cx={x} cy="30" r="8" fill="#FF9A3C" />
-            <circle cx={x} cy="30" r="4" fill="#FFF1B8" />
+            <circle cx={x} cy={y} r={compact ? 7 : 8} fill="#FF9A3C" />
+            <circle cx={x} cy={y} r={compact ? 3.5 : 4} fill="#FFF1B8" />
           </g>
         )}
       </svg>

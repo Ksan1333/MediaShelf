@@ -36,7 +36,7 @@ use kiln_core::{
     prompt::{self, BaseModel, Composed, Orientation},
     settings::Settings,
     store::XyRecord,
-    store::{Counts, ImageFilter, ImageRecord, Recipe, RecipeInput, Store, Wildcard},
+    store::{Counts, ImageRecord, Recipe, RecipeInput, Store, Wildcard},
     template,
     trend::{self, Trends},
     workflow::GenParams,
@@ -125,21 +125,6 @@ async fn cancel_run(state: State<'_, AppState>, base_url: String) -> Result<(), 
 #[tauri::command]
 fn is_running(state: State<'_, AppState>) -> bool {
     state.running.load(Ordering::SeqCst)
-}
-
-#[tauri::command]
-fn list_images(
-    state: State<'_, AppState>,
-    filter: ImageFilter,
-    limit: u32,
-    offset: u32,
-) -> Result<Vec<ImageRecord>, String> {
-    state
-        .store
-        .lock()
-        .unwrap()
-        .list_images(filter, limit.min(500), offset)
-        .map_err(|e| e.to_string())
 }
 
 /// 窯出しの絞り込み（タグ・日付）。
@@ -1355,7 +1340,6 @@ pub fn run() {
             start_run,
             cancel_run,
             is_running,
-            list_images,
             query_images,
             image_facets,
             image_counts,

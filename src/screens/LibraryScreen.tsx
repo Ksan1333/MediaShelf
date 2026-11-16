@@ -1,7 +1,8 @@
 // レシピ帳: 保存したプロンプトの検索・作成・編集・削除と、ワイルドカードの候補の管理。
 import { PageHeader } from "../components/PageHeader";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { CharactersPanel } from "../components/CharactersPanel";
+import { ask, openMenu, toast } from "../components/Overlay";
 import { api, BASE_MODELS, type Character, type Recipe, type RecipeInput, type Wildcard } from "../lib/api";
 
 interface Props {
@@ -55,10 +56,55 @@ export function LibraryScreen({ onUse, onUseCharacter }: Props) {
   }
 
   async function remove(r: Recipe) {
-    if (!window.confirm(`レシピ「${r.name}」を削除します。元に戻せません。よろしいですか？`)) return;
-    await api.deleteRecipe(r.id);
-    if (editing?.id === r.id) setEditing(null);
-    reload();
+    const ok = await ask({ title: `レシピ「${r.name}」を削除しますか？`, message: "元に戻せません。", ok: "削除する", danger: true });
+    if (!ok) return;
+    try {
+      await api.deleteRecipe(r.id);
+      if (editing?.id === r.id) setEditing(null);
+      reload();
+      toast(`レシピ「${r.name}」を削除しました`);
+    } catch (e) {
+      setError(String(e));
+    }
+  }
+
+  const editRecipe = (r: Recipe) =>
+    setEditing({ id: r.id, input: { name: r.name, body: r.body, baseModel: r.baseModel, tags: r.tags, note: r.note, rating: r.rating } });
+
+  /** レシピのカードの右クリックメニュー */
+  function recipeMenu(e: ReactMouseEvent, r: Recipe) {
+    openMenu(e, [
+      { label: "このレシピで焼く", onSelect: () => onUse(r) },
+      { label: "編集", onSelect: () => editRecipe(r) },
+      {
+        label: "本文をコピー",
+        onSelect: () =>
+          navigator.clipboard
+            .writeText(r.body)
+            .then(() => toast("本文をコピーしました", "good"))
+            .catch((err) => setError(`コピーできませんでした: ${String(err)}`)),
+      },
+      "separator",
+      { label: "削除", onSelect: () => remove(r), danger: true },
+    ]);
+  }
+
+  async function removeWildcard(name: string) {
+    const ok = await ask({
+      title: `ワイルドカード「__${name}__」を削除しますか？`,
+      message: "本文で使っていると、その部分は選ばれなくなります。元に戻せません。",
+      ok: "削除する",
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      await api.saveWildcard(name, []);
+      setWcEdit(null);
+      reload();
+      toast(`ワイルドカード「__${name}__」を削除しました`);
+    } catch (e) {
+      setError(String(e));
+    }
   }
 
   async function saveWildcard() {
@@ -179,7 +225,7 @@ export function LibraryScreen({ onUse, onUseCharacter }: Props) {
           ) : (
             <div className="recipe-grid">
               {shown.map((r) => (
-                <article key={r.id} className={`recipe-card base-${r.baseModel}`}>
+                <article key={r.id} className={`recipe-card base-${r.baseModel}`} onContextMenu={(e) => recipeMenu(e, r)}>
                   <div className="recipe-card-head">
                     <span className="base-badge">{BASE_MODELS.find((b) => b.value === r.baseModel)?.label ?? r.baseModel}</span>
                     {r.rating > 0 && (
@@ -208,11 +254,7 @@ export function LibraryScreen({ onUse, onUseCharacter }: Props) {
                       使用 {r.uses}回・{new Date(r.updatedAt * 1000).toLocaleDateString("ja-JP")}
                     </span>
                     <div className="recipe-actions">
-                      <button
-                        type="button"
-                        className="btn small"
-                        onClick={() => setEditing({ id: r.id, input: { name: r.name, body: r.body, baseModel: r.baseModel, tags: r.tags, note: r.note, rating: r.rating } })}
-                      >
+                      <button type="button" className="btn small" onClick={() => editRecipe(r)}>
                         編集
                       </button>
                       <button type="button" className="btn small danger-text" onClick={() => remove(r)}>
@@ -244,7 +286,19 @@ export function LibraryScreen({ onUse, onUseCharacter }: Props) {
               <ul className="wc-list">
                 {wildcards.map((w) => (
                   <li key={w.name}>
-                    <button type="button" className="wc-item" aria-pressed={wcEdit?.name === w.name} onClick={() => setWcEdit({ name: w.name, text: w.items.join("\n") })}>
+                    <button
+                      type="button"
+                      className="wc-item"
+                      aria-pressed={wcEdit?.name === w.name}
+                      onClick={() => setWcEdit({ name: w.name, text: w.items.join("\n") })}
+                      onContextMenu={(e) =>
+                        openMenu(e, [
+                          { label: "編集", onSelect: () => setWcEdit({ name: w.name, text: w.items.join("\n") }) },
+                          "separator",
+                          { label: "削除", onSelect: () => removeWildcard(w.name), danger: true },
+                        ])
+                      }
+                    >
                       <span className="wc-name">__{w.name}__</span>
                       <span className="wc-count">{w.items.length}</span>
                       <span className="wc-preview">{w.items.slice(0, 4).join("・")}</span>
@@ -260,16 +314,21 @@ export function LibraryScreen({ onUse, onUseCharacter }: Props) {
                   <input id="wc-name" className="input" value={wcEdit.name} placeholder="例: expression" onChange={(e) => setWcEdit({ ...wcEdit, name: e.target.value })} />
                 </div>
                 <div className="field">
-                  <label htmlFor="wc-items">候補（1行に1つ。空にすると削除）</label>
+                  <label htmlFor="wc-items">候補（1行に1つ）</label>
                   <textarea id="wc-items" className="textarea" rows={5} value={wcEdit.text} onChange={(e) => setWcEdit({ ...wcEdit, text: e.target.value })} />
                 </div>
-                <div style={{ display: "flex", gap: 8 }}>
-                  <button type="button" className="btn primary" onClick={saveWildcard}>
+                <div className="row-actions">
+                  <button type="button" className="btn primary" onClick={saveWildcard} disabled={!wcEdit.name.trim()}>
                     保存
                   </button>
                   <button type="button" className="btn" onClick={() => setWcEdit(null)}>
                     やめる
                   </button>
+                  {wildcards.some((w) => w.name === wcEdit.name) && (
+                    <button type="button" className="btn danger-text" style={{ marginLeft: "auto" }} onClick={() => removeWildcard(wcEdit.name)}>
+                      削除
+                    </button>
+                  )}
                 </div>
               </div>
             )}

@@ -89,6 +89,7 @@ export function TrendsPanel({ onUse }: { onUse: (preset: FirePreset) => void }) 
               className="btn primary flame-btn"
               onClick={() =>
                 onUse({
+                  label: "傾向の設定",
                   checkpoint: s.checkpoint,
                   sampler: s.sampler,
                   scheduler: s.scheduler,

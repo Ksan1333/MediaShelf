@@ -8,6 +8,7 @@ import { WorkDirPanel } from "../components/WorkDirPanel";
 import { DiskPanel } from "../components/DiskPanel";
 import { ComfyProcessPanel } from "../components/ComfyProcessPanel";
 import { ComfySetup, type ComfyInstalled } from "../components/ComfySetup";
+import { ask } from "../components/Overlay";
 import { OllamaSetup, ollamaInstalled } from "../components/OllamaSetup";
 import { api, applyTheme, thermalDefaults, type CrackStatus, type WorkflowInfo, type LlmProvider, type Settings, type Theme, type ThermalConfig } from "../lib/api";
 
@@ -710,12 +711,19 @@ export function SettingsScreen({ settings, onSaved, tab, onTab }: Props) {
                       <button
                         type="button"
                         className="btn"
-                        onClick={() =>
+                        onClick={async () => {
+                          const ok = await ask({
+                            title: `ワークフロー「${w.name}」を消しますか？`,
+                            message: "焼成の画面で選んでいたときは、標準（txt2img）に戻ります。元に戻せません。",
+                            ok: "消す",
+                            danger: true,
+                          });
+                          if (!ok) return;
                           api
                             .deleteWorkflow(w.id)
                             .then(() => api.listWorkflows().then(setWorkflows))
-                            .catch((e) => setWfMessage(String(e)))
-                        }
+                            .catch((e) => setWfMessage(String(e)));
+                        }}
                       >
                         消す
                       </button>

@@ -1,6 +1,7 @@
 // キャラクターシート: 同じキャラクターを焼くときに毎回使う、見た目のタグと LoRA をまとめておく。
 import { useCallback, useEffect, useState } from "react";
 import { api, BASE_MODELS, type Character, type CharacterInput, type LoraSpec } from "../lib/api";
+import { ask, openMenu, toast } from "./Overlay";
 
 const EMPTY: CharacterInput = { name: "", baseModel: "illustrious", tags: "", loras: [], checkpoint: null, note: "" };
 
@@ -51,11 +52,19 @@ export function CharactersPanel({ onUse, createNonce }: { onUse: (c: Character) 
   }
 
   async function remove(c: Character) {
-    if (!window.confirm(`キャラクター「${c.name}」を削除します。元に戻せません。よろしいですか？`)) return;
-    await api.deleteCharacter(c.id);
-    if (editing?.id === c.id) setEditing(null);
-    reload();
+    const ok = await ask({ title: `キャラクター「${c.name}」を削除しますか？`, message: "元に戻せません。", ok: "削除する", danger: true });
+    if (!ok) return;
+    try {
+      await api.deleteCharacter(c.id);
+      if (editing?.id === c.id) setEditing(null);
+      reload();
+      toast(`キャラクター「${c.name}」を削除しました`);
+    } catch (e) {
+      setError(String(e));
+    }
   }
+
+  const editCharacter = (c: Character) => edit(c.id, { name: c.name, baseModel: c.baseModel, tags: c.tags, loras: c.loras, checkpoint: c.checkpoint, note: c.note });
 
   const patch = (p: Partial<CharacterInput>) => editing && setEditing({ ...editing, input: { ...editing.input, ...p } });
 
@@ -73,7 +82,18 @@ export function CharactersPanel({ onUse, createNonce }: { onUse: (c: Character) 
         ) : (
           <div className="recipe-grid">
             {list.map((c) => (
-              <section key={c.id} className="card">
+              <section
+                key={c.id}
+                className="card"
+                onContextMenu={(e) =>
+                  openMenu(e, [
+                    { label: "焼成で使う", onSelect: () => onUse(c) },
+                    { label: "編集", onSelect: () => editCharacter(c) },
+                    "separator",
+                    { label: "削除", onSelect: () => remove(c), danger: true },
+                  ])
+                }
+              >
                 <h2>{c.name}</h2>
                 <p className="code" style={{ margin: 0 }}>
                   {c.tags || "（タグなし）"}
@@ -88,14 +108,10 @@ export function CharactersPanel({ onUse, createNonce }: { onUse: (c: Character) 
                   <button type="button" className="btn primary" onClick={() => onUse(c)}>
                     焼成で使う
                   </button>
-                  <button
-                    type="button"
-                    className="btn"
-                    onClick={() => edit(c.id, { name: c.name, baseModel: c.baseModel, tags: c.tags, loras: c.loras, checkpoint: c.checkpoint, note: c.note })}
-                  >
+                  <button type="button" className="btn" onClick={() => editCharacter(c)}>
                     編集
                   </button>
-                  <button type="button" className="btn" onClick={() => remove(c)}>
+                  <button type="button" className="btn danger-text" onClick={() => remove(c)}>
                     削除
                   </button>
                 </div>
@@ -135,7 +151,7 @@ export function CharactersPanel({ onUse, createNonce }: { onUse: (c: Character) 
             </div>
             <div className="field">
               <label htmlFor="ch-loras">LoRA（1行に1つ。「ファイル名:強さ」）</label>
-              <textarea id="ch-loras" className="textarea" rows={2} placeholder="例: mina_v2.safetensors:0.8" value={loraText} onChange={(e) => setLoraText(e.target.value)} />
+              <textarea id="ch-loras" className="textarea" rows={2} placeholder="例: character_lora_v2.safetensors:0.8" value={loraText} onChange={(e) => setLoraText(e.target.value)} />
             </div>
             <div className="field">
               <label htmlFor="ch-ckpt">決まったモデル（空なら変えない）</label>
