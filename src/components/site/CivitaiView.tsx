@@ -409,9 +409,8 @@ export function ImageView({ result, ctx, saveable = true }: { result: ImageImpor
       </label>
       {(off.length > 0 || absent.length > 0) && (
         <p className="muted" style={{ margin: 0, color: "var(--warn)" }}>
-          {off.length > 0 ? `退避中（OFF）のもの ${off.length} 件と、` : ""}
-          {absent.length > 0 ? `手持ちにないもの ${absent.length} 件は、` : off.length > 0 ? "" : ""}
-          焼成の画面に入れません。ON にする・ダウンロードが終わってから反映すると、そろった状態で焼けます。
+          {[off.length > 0 ? `退避中（OFF）のもの ${off.length} 件` : "", absent.length > 0 ? `手持ちにないもの ${absent.length} 件` : ""].filter(Boolean).join("と、")}
+          があります。LoRA は焼成の画面に入れ、ON にする・ダウンロードが終わると自動で当てはまります（そろうまで焼けません）。モデル（Checkpoint）は入れず、焼成の画面で選んでいるモデルのままです。
         </p>
       )}
       <div className="side-actions">

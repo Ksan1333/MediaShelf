@@ -2657,6 +2657,13 @@ kbd {
   min-height: 36px;
 }
 
+/* ComfyUI にまだない LoRA（ダウンロード中・OFF など） */
+.lora-row .lora-missing {
+  flex: none;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
 .icon-btn.small {
   flex-basis: 36px;
   width: 36px;

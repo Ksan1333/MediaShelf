@@ -1,7 +1,8 @@
 //! Civitai のページ（モデル・画像）から、焼くのに要るものを読み取る。
 //!
 //! - ページの URL から、モデルのページか画像のページかを見分ける（[`parse_page_url`]）
-//! - 画像の生成情報（プロンプト・ネガティブ・シード・サンプラー・使ったモデルと LoRA）を読む（[`parse_image_gen`]）
+//! - 画像の生成情報（プロンプト・ネガティブ・シード・サンプラー・Clip skip・Hires・1 回目の大きさ・使ったモデルと LoRA）を読む（[`parse_image_gen`]）
+//!   - LoRA は、Civitai の resources・civitaiResources・additionalResources と、プロンプトの `<lora:…>` をすべて集める
 //! - A1111 の書き方（`Euler a`・`DPM++ 2M Karras`・`<lora:名前:0.8>`）を ComfyUI の書き方に直す
 
 use reqwest::Url;
@@ -83,6 +84,22 @@ pub struct GenResource {
     pub hash: Option<String>,
 }
 
+/// 高解像度化（A1111 の Hires. fix）。1 回目に焼いたあと拡大して、もう一度焼く。
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct HiresGen {
+    /// 倍率（1.5 など）
+    pub scale: f32,
+    /// 2 回目のステップ数（0 なら 1 回目と同じ）
+    pub steps: u32,
+    /// 2 回目の強さ（Denoising strength）
+    pub denoise: f32,
+    /// 拡大の方法（Latent・R-ESRGAN 4x+ など。書かれていたまま）
+    pub upscaler: String,
+    /// 2 回目の CFG（Forge の Hires CFG Scale。なければ 1 回目と同じ）
+    pub cfg: Option<f32>,
+}
+
 /// 画像の生成情報。保存した作例にも JSON のまま持つので、足した項目は読めなくても既定値にする。
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -93,8 +110,17 @@ pub struct ImageGen {
     /// "image" か "video"
     pub media: String,
     pub url: String,
+    /// 画像の大きさ（Hires で拡大したあと）
     pub width: u32,
     pub height: u32,
+    /// 1 回目に焼いた大きさ（Hires で拡大する前）。分からなければ 0（width・height を使う）
+    pub gen_width: u32,
+    pub gen_height: u32,
+    pub hires: Option<HiresGen>,
+    /// 書かれていた VAE（ファイル名）。Kiln ではモデルに入っている VAE を使う
+    pub vae: Option<String>,
+    /// Kiln では反映しないもの（ADetailer など）
+    pub extras: Vec<String>,
     pub nsfw_level: String,
     pub username: Option<String>,
     /// Civitai の書き方（Illustrious・Pony など）。分からなければ空
@@ -249,6 +275,59 @@ pub fn map_sampler(raw: &str, schedule: Option<&str>) -> (Option<String>, Option
     (Some(sampler.to_string()), scheduler)
 }
 
+/// `832x1216` のような大きさを読む。
+fn parse_size(s: &str) -> Option<(u32, u32)> {
+    let (w, h) = s.trim().split_once(['x', 'X', '×'])?;
+    let (w, h) = (w.trim().parse().ok()?, h.trim().parse().ok()?);
+    (w > 0 && h > 0).then_some((w, h))
+}
+
+/// Civitai の AIR（`urn:air:sdxl:lora:civitai:12345@67890`）から版の id を読む。
+fn air_version_id(s: &str) -> Option<u64> {
+    if !s.starts_with("urn:air:") && !s.contains("civitai:") {
+        return None;
+    }
+    s.rsplit_once('@')?.1.trim().parse().ok()
+}
+
+/// A1111 の Hires. fix の設定を読む。倍率が分からなければ None。
+fn parse_hires(meta: &Value, base: (u32, u32)) -> Option<HiresGen> {
+    let scale = num_of(meta, "Hires upscale")
+        .map(|s| s as f32)
+        .or_else(|| {
+            // 「Hires resize: 1152x2048」（大きさで指定）のときは、1 回目の大きさとの比
+            let (w, _) = parse_size(&str_of(meta, "Hires resize")?)?;
+            (base.0 > 0).then(|| w as f32 / base.0 as f32)
+        })
+        .filter(|s| *s > 0.0)?;
+    Some(HiresGen {
+        scale,
+        steps: num_of(meta, "Hires steps").map(|s| s as u32).unwrap_or(0),
+        // 書かれていなければ A1111 の既定値
+        denoise: num_of(meta, "Denoising strength").map(|d| d as f32).unwrap_or(0.7),
+        upscaler: str_of(meta, "Hires upscaler").unwrap_or_else(|| "Latent".into()),
+        cfg: num_of(meta, "Hires CFG Scale").map(|c| c as f32),
+    })
+}
+
+/// Kiln では反映しないものの名前（ADetailer など）。
+fn unsupported_extras(meta: &Value) -> Vec<String> {
+    let mut out = Vec::new();
+    if let Some(m) = str_of(meta, "ADetailer model") {
+        out.push(format!("ADetailer（{m}）"));
+    }
+    if let Some(m) = str_of(meta, "Refiner") {
+        out.push(format!("Refiner（{m}）"));
+    }
+    if meta
+        .as_object()
+        .is_some_and(|o| o.keys().any(|k| k.starts_with("ControlNet")))
+    {
+        out.push("ControlNet".into());
+    }
+    out
+}
+
 /// `/api/v1/images` の 1 件から生成情報を読む。
 pub fn parse_image_gen(item: &Value) -> Option<ImageGen> {
     let image_id = item.get("id")?.as_u64()?;
@@ -270,19 +349,54 @@ pub fn parse_image_gen(item: &Value) -> Option<ImageGen> {
     };
 
     let mut resources: Vec<GenResource> = Vec::new();
+    // 版の id で書かれたもの。同じ版が 2 度書かれていることがある（種類のないものと、あるもの）ので 1 つにまとめる
+    fn push_version(resources: &mut Vec<GenResource>, kind: String, name: String, weight: f32, vid: u64) {
+        if let Some(x) = resources.iter_mut().find(|x| x.version_id == Some(vid)) {
+            if x.kind.is_empty() && !kind.is_empty() {
+                x.kind = kind;
+                x.weight = weight;
+            }
+            if x.name.is_empty() {
+                x.name = name;
+            }
+            return;
+        }
+        resources.push(GenResource {
+            kind,
+            name,
+            weight,
+            version_id: Some(vid),
+            hash: None,
+        });
+    }
     // Civitai で焼いた画像: 版の id で書かれている
     if let Some(list) = meta.get("civitaiResources").and_then(Value::as_array) {
         for r in list {
             let Some(vid) = r.get("modelVersionId").and_then(Value::as_u64) else {
                 continue;
             };
-            resources.push(GenResource {
-                kind: normalize_kind(&str_of(r, "type").unwrap_or_default()),
-                name: str_of(r, "modelVersionName").unwrap_or_default(),
-                weight: num_of(r, "weight").unwrap_or(1.0) as f32,
-                version_id: Some(vid),
-                hash: None,
-            });
+            push_version(
+                &mut resources,
+                normalize_kind(&str_of(r, "type").unwrap_or_default()),
+                str_of(r, "modelVersionName").unwrap_or_default(),
+                num_of(r, "weight").or_else(|| num_of(r, "strength")).unwrap_or(1.0) as f32,
+                vid,
+            );
+        }
+    }
+    // 前の Civitai の書き方: AIR（urn:air:…@版の id）で書かれている
+    if let Some(list) = meta.get("additionalResources").and_then(Value::as_array) {
+        for r in list {
+            let Some(vid) = str_of(r, "name").as_deref().and_then(air_version_id) else {
+                continue;
+            };
+            push_version(
+                &mut resources,
+                normalize_kind(&str_of(r, "type").unwrap_or_default()),
+                String::new(),
+                num_of(r, "strength").or_else(|| num_of(r, "weight")).unwrap_or(1.0) as f32,
+                vid,
+            );
         }
     }
     // 手元で焼いた画像: 名前とハッシュで書かれている
@@ -324,31 +438,67 @@ pub fn parse_image_gen(item: &Value) -> Option<ImageGen> {
             );
         }
     }
-    // プロンプトの <lora:名前:強さ> の強さを、強さが書かれていない LoRA に当てる
-    for r in resources.iter_mut().filter(|r| r.kind == "LORA") {
-        if let Some((_, w)) = lora_tags
-            .iter()
-            .find(|(n, _)| n.eq_ignore_ascii_case(&r.name))
-        {
-            r.weight = *w;
+    // プロンプトの <lora:名前:強さ>: 同じ LoRA（名前か、A1111 の hashes の "lora:名前" のハッシュが同じ）があれば強さを当て、
+    // なければ足す（Civitai が resources に入れていないもの）
+    let hashes = meta.get("hashes").and_then(Value::as_object);
+    for (name, weight) in &lora_tags {
+        let hash = hashes
+            .and_then(|h| h.iter().find(|(k, _)| k.eq_ignore_ascii_case(&format!("lora:{name}"))))
+            .and_then(|(_, v)| v.as_str())
+            .map(|h| h.trim().to_ascii_lowercase())
+            .filter(|h| !h.is_empty());
+        let same = resources.iter_mut().find(|r| {
+            r.kind == "LORA" && (r.name.eq_ignore_ascii_case(name) || (hash.is_some() && r.hash == hash))
+        });
+        match same {
+            Some(r) => r.weight = *weight,
+            None => resources.push(GenResource {
+                kind: "LORA".into(),
+                name: name.clone(),
+                weight: *weight,
+                version_id: None,
+                hash,
+            }),
         }
     }
 
     let width = item
         .get("width")
         .and_then(Value::as_u64)
-        .or_else(|| num_of(meta, "width").map(|x| x as u64));
+        .or_else(|| num_of(meta, "width").map(|x| x as u64))
+        .unwrap_or(0) as u32;
     let height = item
         .get("height")
         .and_then(Value::as_u64)
-        .or_else(|| num_of(meta, "height").map(|x| x as u64));
+        .or_else(|| num_of(meta, "height").map(|x| x as u64))
+        .unwrap_or(0) as u32;
+    // 1 回目の大きさ: 生成情報の width・height（A1111 の Size）。画像の大きさは Hires で拡大したあと
+    let meta_size = match (num_of(meta, "width"), num_of(meta, "height")) {
+        (Some(w), Some(h)) if w > 0.0 && h > 0.0 => Some((w as u32, h as u32)),
+        _ => str_of(meta, "Size").as_deref().and_then(parse_size),
+    };
+    let hires = parse_hires(meta, meta_size.unwrap_or((0, 0)));
+    let (gen_width, gen_height) = match (meta_size, &hires) {
+        (Some(s), _) => s,
+        // 書かれていなければ、画像の大きさを倍率で割る（8 の倍数にそろえる）
+        (None, Some(h)) if width > 0 && height > 0 => (
+            ((width as f32 / h.scale) as u32 / 8 * 8).max(64),
+            ((height as f32 / h.scale) as u32 / 8 * 8).max(64),
+        ),
+        _ => (0, 0),
+    };
     Some(ImageGen {
         image_id,
         post_id: item.get("postId").and_then(Value::as_u64),
         media: str_of(item, "type").unwrap_or_else(|| "image".into()),
         url: str_of(item, "url").unwrap_or_default(),
-        width: width.unwrap_or(0) as u32,
-        height: height.unwrap_or(0) as u32,
+        width,
+        height,
+        gen_width,
+        gen_height,
+        hires,
+        vae: str_of(meta, "VAE"),
+        extras: unsupported_extras(meta),
         nsfw_level: str_of(item, "nsfwLevel").unwrap_or_default(),
         username: str_of(item, "username"),
         base_model: str_of(item, "baseModel")
@@ -558,6 +708,89 @@ mod tests {
             (g.resources[1].kind.as_str(), g.resources[1].weight),
             ("LORA", 0.85)
         );
+    }
+
+    #[test]
+    fn reads_hires_and_the_first_pass_size() {
+        // A1111 の Hires. fix: 画像は拡大したあとの大きさ、生成情報の width・height は 1 回目の大きさ
+        let item = json!({
+            "id": 7, "width": 1152, "height": 2016,
+            "meta": {
+                "prompt": "1girl", "width": 768, "height": 1344, "steps": 30, "cfgScale": 7, "sampler": "Euler a",
+                "Hires upscale": 1.5, "Hires steps": 15, "Hires upscaler": "4x-UltraSharp",
+                "Denoising strength": 0.4, "Hires CFG Scale": 4,
+                "ADetailer model": "face_yolov8n.pt", "VAE": "sdxl_vae.safetensors"
+            }
+        });
+        let g = parse_image_gen(&item).unwrap();
+        assert_eq!((g.width, g.height), (1152, 2016));
+        assert_eq!((g.gen_width, g.gen_height), (768, 1344));
+        let h = g.hires.unwrap();
+        assert_eq!((h.scale, h.steps, h.denoise, h.upscaler.as_str(), h.cfg), (1.5, 15, 0.4, "4x-UltraSharp", Some(4.0)));
+        assert_eq!(g.vae.as_deref(), Some("sdxl_vae.safetensors"));
+        assert_eq!(g.extras, ["ADetailer（face_yolov8n.pt）"]);
+
+        // 大きさで指定した Hires（Hires resize）と、文字の Size。強さが書かれていなければ A1111 の既定値
+        let g = parse_image_gen(&json!({
+            "id": 8, "width": 1248, "height": 1824,
+            "meta": {"prompt": "1girl", "Size": "832x1216", "Hires resize": "1248x1824", "Hires upscaler": "Latent"}
+        }))
+        .unwrap();
+        assert_eq!((g.gen_width, g.gen_height), (832, 1216));
+        let h = g.hires.unwrap();
+        assert_eq!((h.scale, h.denoise, h.steps), (1.5, 0.7, 0));
+
+        // Hires なし: 1 回目の大きさは画像と同じ
+        let g = parse_image_gen(&json!({"id": 9, "width": 832, "height": 1216, "meta": {"prompt": "a", "width": 832, "height": 1216}})).unwrap();
+        assert_eq!(((g.gen_width, g.gen_height), g.hires), ((832, 1216), None));
+        assert!(g.extras.is_empty());
+    }
+
+    #[test]
+    fn collects_every_lora() {
+        let item = json!({
+            "id": 10,
+            "meta": {
+                "prompt": "1girl, <lora:StyleX:0.6>, <lora:OnlyInPrompt:0.3>, <lora:Hashed:0.8>",
+                "hashes": {"model": "d346f43538", "lora:Hashed": "ABCDEF123456"},
+                "resources": [
+                    {"hash": "4873e89e1a74", "name": "StyleX", "type": "lora", "weight": 1},
+                    {"hash": "abcdef123456", "name": "hashed_file_v2", "type": "lora", "weight": 1}
+                ],
+                "civitaiResources": [
+                    {"weight": 1, "modelVersionId": 300},
+                    {"type": "lora", "weight": 0.5, "modelVersionId": 300},
+                    {"type": "lora", "weight": 0.7, "modelVersionId": 301}
+                ],
+                "additionalResources": [
+                    {"name": "urn:air:sdxl:lora:civitai:12345@67890", "type": "lora", "strength": 0.9},
+                    {"name": "not-an-air", "type": "lora", "strength": 1}
+                ]
+            }
+        });
+        let g = parse_image_gen(&item).unwrap();
+        let loras: Vec<(Option<u64>, &str, f32)> = g
+            .resources
+            .iter()
+            .filter(|r| r.kind == "LORA")
+            .map(|r| (r.version_id, r.name.as_str(), r.weight))
+            .collect();
+        assert_eq!(
+            loras,
+            [
+                // 同じ版が種類なし・ありの 2 度書かれていても 1 つ（種類のあるほうの強さ）
+                (Some(300), "", 0.5),
+                (Some(301), "", 0.7),
+                (Some(67890), "", 0.9),
+                (None, "StyleX", 0.6),
+                // ハッシュが同じなら、resources にある名前のものと同じとみなす（強さはプロンプトのもの）
+                (None, "hashed_file_v2", 0.8),
+                // プロンプトにだけ書かれていた LoRA
+                (None, "OnlyInPrompt", 0.3),
+            ]
+        );
+        assert_eq!(g.resources.len(), 6);
+        assert_eq!(g.prompt, "1girl");
     }
 
     #[test]

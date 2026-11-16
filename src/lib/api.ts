@@ -65,11 +65,32 @@ export interface GenParams {
   checkpoint: string | null;
   filename_prefix: string;
   loras?: LoraSpec[];
+  /** Clip skip（A1111 の書き方）。null か 1 ならモデルのまま */
+  clip_skip?: number | null;
+  /** 高解像度化（1 回目のあと拡大して、もう一度焼く） */
+  hires?: HiresSpec | null;
 }
 
 export interface LoraSpec {
   name: string;
   strength: number;
+}
+
+/** 高解像度化の拡大のしかた（kiln-core の workflow::HIRES_LATENT・HIRES_LANCZOS）。それ以外はアップスケールモデルのファイル名 */
+export const HIRES_LATENT = "latent";
+export const HIRES_LANCZOS = "lanczos";
+
+/** 高解像度化（kiln-core の workflow::HiresSpec）。 */
+export interface HiresSpec {
+  /** 倍率（1 回目の大きさに掛ける） */
+  scale: number;
+  /** 2 回目のステップ数。0 なら 1 回目と同じ */
+  steps: number;
+  /** 2 回目の強さ（denoise） */
+  denoise: number;
+  /** 2 回目の CFG。null なら 1 回目と同じ */
+  cfg: number | null;
+  upscaler: string;
 }
 
 export interface RunRequest {
@@ -747,8 +768,12 @@ export interface FirePreset {
   sampler?: string | null;
   scheduler?: string | null;
   recipeId?: number;
-  /** 指定すると LoRA をこの内容に置き換える（再生成用） */
+  /** 指定すると LoRA をこの内容に置き換える（再生成用）。ComfyUI にまだないもの（ダウンロード中など）も入れてよい */
   loras?: LoraSpec[];
+  /** Clip skip（null ならモデルのまま）。指定がなければ変えない */
+  clipSkip?: number | null;
+  /** 高解像度化（Civitai の画像に書かれていたもの。null なら使わない）。指定がなければ変えない */
+  hires?: HiresGen | null;
   /** キャラクターシートを使う（見た目のタグを本文の先頭に、LoRA を足す） */
   character?: Character;
   /** ネガティブに足す（Civitai から取り込んだもの）。空文字で取り消す */
@@ -827,8 +852,17 @@ export interface ImageGen {
   /** "image" / "video" */
   media: string;
   url: string;
+  /** 画像の大きさ（Hires で拡大したあと） */
   width: number;
   height: number;
+  /** 1 回目に焼いた大きさ（Hires で拡大する前）。分からなければ 0 */
+  genWidth?: number;
+  genHeight?: number;
+  hires?: HiresGen | null;
+  /** 書かれていた VAE */
+  vae?: string | null;
+  /** Kiln では反映しないもの（ADetailer など） */
+  extras?: string[];
   nsfwLevel: string;
   username: string | null;
   baseModel: string;
@@ -842,6 +876,17 @@ export interface ImageGen {
   scheduler: string | null;
   clipSkip: number | null;
   resources: unknown[];
+}
+
+/** 画像に書かれていた高解像度化（kiln-core の civitai_page::HiresGen）。 */
+export interface HiresGen {
+  scale: number;
+  /** 0 なら 1 回目と同じ */
+  steps: number;
+  denoise: number;
+  /** 拡大の方法（Latent・R-ESRGAN 4x+ など。書かれていたまま） */
+  upscaler: string;
+  cfg: number | null;
 }
 
 export type ImportResult =

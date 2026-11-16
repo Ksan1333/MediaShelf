@@ -56,12 +56,24 @@ pub fn name_key(name: &str) -> String {
 /// `name` を、ComfyUI が返した一覧の書き方に合わせる。
 /// Windows の ComfyUI はサブフォルダを `\` で区切るので、Kiln が `/` で持っている名前はそのままでは通らない。
 /// 一覧にない名前は None（ComfyUI に入っていない）。
+///
+/// 同じ書き方がなければ、フォルダを除いたファイル名が同じもの（1 つだけのとき）にする。
+/// Civitai の画像から入れた、ダウンロード前の LoRA（ファイル名だけ分かっている）を、置かれたあとに当てはめるため。
 pub fn resolve_name(name: &str, available: &[String]) -> Option<String> {
     if available.iter().any(|a| a == name) {
         return Some(name.to_string());
     }
     let key = name_key(name);
-    available.iter().find(|a| name_key(a) == key).cloned()
+    if let Some(a) = available.iter().find(|a| name_key(a) == key) {
+        return Some(a.clone());
+    }
+    let file = |s: &str| name_key(s).rsplit('/').next().unwrap_or_default().to_string();
+    let want = file(name);
+    let mut same = available.iter().filter(|a| file(a) == want);
+    match (same.next(), same.next()) {
+        (Some(a), None) => Some(a.clone()),
+        _ => None,
+    }
 }
 
 /// ベースモデル名をサブフォルダ名にする（例: "SDXL 1.0" → "SDXL_1.0"）。
@@ -343,6 +355,17 @@ mod tests {
         assert_eq!(
             resolve_name("Illustrious\\mina.safetensors", &unix).as_deref(),
             Some("Illustrious/mina.safetensors")
+        );
+        // フォルダが分からなくても、ファイル名が同じものが 1 つだけなら当てはめる（ダウンロード前に入れた LoRA）
+        assert_eq!(
+            resolve_name("MINA.safetensors", &win).as_deref(),
+            Some("Illustrious\\mina.safetensors")
+        );
+        let twice = vec!["Pony\\style.safetensors".to_string(), "Illustrious\\style.safetensors".to_string()];
+        assert_eq!(resolve_name("style.safetensors", &twice), None);
+        assert_eq!(
+            resolve_name("Pony/style.safetensors", &twice).as_deref(),
+            Some("Pony\\style.safetensors")
         );
     }
 

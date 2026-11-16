@@ -9,6 +9,8 @@ import {
   FALLBACK_SAMPLERS,
   FALLBACK_SCHEDULERS,
   fileUrl,
+  HIRES_LANCZOS,
+  HIRES_LATENT,
   onEvent,
   shortModelName,
   VERDICT_LABEL,
@@ -20,6 +22,7 @@ import {
   type FirePreset,
   type GenParams,
   type Character,
+  type HiresSpec,
   type LoraSpec,
   type NegativePreset,
   type WorkflowInfo,
@@ -30,6 +33,7 @@ import {
   type RunUpdate,
 } from "../lib/api";
 import { useKilnActivity } from "../lib/kiln";
+import { hiresSpecFrom, pickUpscaler } from "../lib/civitai";
 import { Fuse, Pot, type PotState } from "../components/kiln";
 import { Fold } from "../components/Fold";
 import { toast } from "../components/Overlay";
@@ -40,6 +44,17 @@ import { RevisePanel } from "../components/RevisePanel";
 
 /** モデル名を比べるための形（区切りを / に、小文字に）。kiln-core の models::name_key と同じ。 */
 const nameKey = (s: string) => s.trim().replace(/\\/g, "/").toLowerCase();
+/** フォルダを除いたファイル名の形 */
+const fileKey = (s: string) => nameKey(s).split("/").pop() ?? "";
+
+/** 高解像度化の 2 回目の大きさ（8 の倍数）。kiln-core の workflow::HiresSpec::target_size と同じ */
+function hiresSize(w: number, h: number, scale: number): [number, number] {
+  const s = Math.min(4, Math.max(1, scale));
+  const f = (v: number) => Math.max(64, Math.floor(Math.round(v * s) / 8) * 8);
+  return [f(w), f(h)];
+}
+
+const clamp = (v: number, lo: number, hi: number) => (Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : lo);
 
 const ORIENTATIONS: { value: Orientation; label: string }[] = [
   { value: "portrait", label: "縦長" },
@@ -109,6 +124,27 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
   const [loras, setLoras] = useState<LoraSpec[]>([]);
   const [availableLoras, setAvailableLoras] = useState<string[]>([]);
   const [loraToAdd, setLoraToAdd] = useState("");
+  // Clip skip（1 はモデルのまま）と高解像度化
+  const [clipSkip, setClipSkip] = useState(1);
+  const [hires, setHires] = useState<HiresSpec | null>(null);
+  // Civitai の画像から読み込んだ高解像度化に書かれていたアップスケーラー（アップスケールモデルの一覧が届いたら当てはめ直す）
+  const [hiresSource, setHiresSource] = useState<string | null>(null);
+  const [upscaleModels, setUpscaleModels] = useState<string[]>([]);
+  /**
+   * LoRA の名前を ComfyUI の一覧の書き方に合わせる。同じ名前がなければ、ファイル名が同じもの（1 つだけのとき）。
+   * 一覧にない（ダウンロード中・OFF など）なら null。
+   */
+  const resolveLora = useCallback(
+    (raw: string): string | null => {
+      const exact = availableLoras.find((a) => nameKey(a) === nameKey(raw));
+      if (exact) return exact;
+      const same = availableLoras.filter((a) => fileKey(a) === fileKey(raw));
+      return same.length === 1 ? same[0] : null;
+    },
+    [availableLoras],
+  );
+  // ComfyUI にまだない LoRA（一覧を読めていなければ分からないので空）
+  const missingLoras = availableLoras.length > 0 ? loras.filter((l) => !resolveLora(l.name)) : [];
   const [triggerWords, setTriggerWords] = useState<Record<string, string[]>>({});
   // 付随情報から分かるベースモデル（LoRA 名・チェックポイント名 → ベースモデル）
   const [loraBase, setLoraBase] = useState<Record<string, string>>({});
@@ -215,14 +251,32 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
       toast(`LoRA「${shortModelName(p.addLora.name)}」を足しました`, "good");
       return;
     }
-    // 素材画面・Civitai から来る名前は / 区切り。ComfyUI の一覧の書き方（Windows では \ 区切り）に合わせる
-    const loraName = (raw: string) => availableLoras.find((a) => nameKey(a) === nameKey(raw)) ?? raw;
     if (p.body !== undefined) setBody(p.body);
     if (p.negative !== undefined) {
       setImportedNegative(p.negative.trim() || null);
       setUseImportedNegative(true);
     }
-    if (p.loras) setLoras(p.loras.map((l) => ({ ...l, name: loraName(l.name) })));
+    // 素材画面・Civitai から来る名前は / 区切り。ComfyUI の一覧の書き方（Windows では \ 区切り）に合わせる。
+    // 一覧にないもの（ダウンロード中など）もそのまま入れ、一覧が変わったら当てはめ直す
+    let pendingLoras = 0;
+    if (p.loras) {
+      const seen = new Set<string>();
+      const next: LoraSpec[] = [];
+      for (const l of p.loras) {
+        const hit = resolveLora(l.name);
+        const name = hit ?? l.name;
+        if (seen.has(nameKey(name))) continue;
+        seen.add(nameKey(name));
+        if (!hit && availableLoras.length > 0) pendingLoras++;
+        next.push({ ...l, name });
+      }
+      setLoras(next);
+    }
+    if (p.clipSkip !== undefined) setClipSkip(p.clipSkip && p.clipSkip > 1 ? Math.min(12, p.clipSkip) : 1);
+    if (p.hires !== undefined) {
+      setHires(p.hires ? hiresSpecFrom(p.hires, upscaleModels).spec : null);
+      setHiresSource(p.hires ? p.hires.upscaler : null);
+    }
     if (p.baseModel) setBaseModel(p.baseModel);
     if (p.checkpoint) {
       // 一覧にまだなければ（置いたばかりなど）そのまま入れ、焼成の画面を開いたときの読み直しで一覧の書き方に合わせる
@@ -251,8 +305,10 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
       const extra = [
         p.seed != null ? "同じシードで1枚焼きます" : "",
         p.negative?.trim() ? "取り込んだネガティブは「本文の道具」で外せます" : "",
+        p.hires ? "高解像度化（Hires）も設定しました" : "",
+        pendingLoras > 0 ? `ComfyUI にまだない LoRA ${pendingLoras} 件も入れました（そろうまで焼けません）` : "",
       ].filter(Boolean);
-      toast(`${what}を読み込みました${extra.length ? `。${extra.join("。")}` : ""}`, "good");
+      toast(`${what}を読み込みました${extra.length ? `。${extra.join("。")}` : ""}`, pendingLoras > 0 ? "warn" : "good");
     }
   }
 
@@ -333,6 +389,7 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
         })
         .catch(() => {}),
       api.listLoras(baseUrl).then(setAvailableLoras).catch(() => {}),
+      api.upscaleModels(baseUrl).then(setUpscaleModels).catch(() => {}),
       api
         .localModels()
         .then((list) => {
@@ -361,6 +418,28 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
   useEffect(() => {
     if (active) refreshModels();
   }, [active, refreshModels]);
+
+  // ComfyUI の一覧が変わったら（ダウンロードが終わった・ON にしたなど）、まだ一覧になかった LoRA を当てはめ直す
+  useEffect(() => {
+    if (availableLoras.length === 0) return;
+    setLoras((cur) => {
+      let changed = false;
+      const next = cur.map((l) => {
+        const hit = resolveLora(l.name);
+        if (!hit || hit === l.name) return l;
+        changed = true;
+        return { ...l, name: hit };
+      });
+      return changed ? next : cur;
+    });
+  }, [availableLoras, resolveLora]);
+
+  // Civitai の画像から読み込んだ高解像度化のアップスケーラーを、アップスケールモデルの一覧に当てはめ直す
+  useEffect(() => {
+    if (!hiresSource) return;
+    const { upscaler } = pickUpscaler(hiresSource, upscaleModels);
+    setHires((cur) => (cur && cur.upscaler !== upscaler ? { ...cur, upscaler } : cur));
+  }, [hiresSource, upscaleModels]);
 
   // 設定が変わるたびに、焼成前のチェックをやり直す
   useEffect(() => {
@@ -448,6 +527,8 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
       checkpoint: checkpoint.trim() || null,
       filename_prefix: "kiln",
       loras,
+      clip_skip: clipSkip > 1 ? clipSkip : null,
+      hires,
     };
   }
 
@@ -514,6 +595,12 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
   async function start() {
     const req = buildRequest();
     if (!req || !canFire) return;
+    if (missingLoras.length > 0) {
+      // 焼き始めても ComfyUI に断られるので、ここで止める（ダウンロードが終われば一覧に当てはまる）
+      const names = missingLoras.map((l) => shortModelName(l.name)).join("」「");
+      toast(`LoRA「${names}」が ComfyUI にありません。ダウンロード中なら終わるのを待ち、要らなければ LoRA の欄で外してください`, "bad");
+      return;
+    }
     setError(null);
     setRunNotice(null);
     setPots([]);
@@ -569,7 +656,16 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
   const finished = update !== null && !["firing", "paused", "notice"].includes(update.phase);
 
   const [w, h] = sizeOverride ?? size;
-  const detailSummary = [`${steps} ステップ`, `CFG ${cfg}`, sampler, `${w}×${h}`, fixedSeed !== null ? "シード固定" : "", workflow ? workflow.name : ""]
+  const detailSummary = [
+    `${steps} ステップ`,
+    `CFG ${cfg}`,
+    sampler,
+    `${w}×${h}`,
+    clipSkip > 1 ? `Clip skip ${clipSkip}` : "",
+    hires ? `Hires ${hires.scale} 倍` : "",
+    fixedSeed !== null ? "シード固定" : "",
+    workflow ? workflow.name : "",
+  ]
     .filter(Boolean)
     .join("・");
   const moreSummary = [`上限 ${maxAttempts} 回`, keyTags.trim() ? "タグ判定あり" : "", queued ? "予約あり" : ""].filter(Boolean).join("・");
@@ -868,6 +964,11 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
                       <span className="lora-name" title={l.name}>
                         {shortModelName(l.name)}
                       </span>
+                      {missingLoras.includes(l) && (
+                        <span className="warn-text lora-missing" title="ダウンロード中・OFF のものは、ComfyUI に入ると自動で当てはまります">
+                          ComfyUI にありません
+                        </span>
+                      )}
                       <label htmlFor={`lora-w-${i}`} className="visually-hidden">
                         {l.name} の強さ
                       </label>
@@ -975,10 +1076,96 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
                     ))}
                   </select>
                 </div>
+                <div className="field">
+                  <label htmlFor="clip-skip">Clip skip（1 はモデルのまま）</label>
+                  <input
+                    id="clip-skip"
+                    className="input"
+                    type="number"
+                    min={1}
+                    max={12}
+                    value={clipSkip}
+                    title="SDXL 系（Illustrious・Pony など）は、2 でもモデルのままと同じです"
+                    onChange={(e) => setClipSkip(Math.round(clamp(Number(e.target.value), 1, 12)))}
+                    disabled={running}
+                  />
+                </div>
               </div>
               <p className="muted" style={{ margin: 0 }}>
                 {sizeOverride ? `解像度 ${w} × ${h}（元の画像と同じ）` : `解像度 ${w} × ${h}（ベースモデルと構図から自動）`}
+                {hires && `。高解像度化で ${hiresSize(w, h, hires.scale).join(" × ")} に仕上げます`}
               </p>
+              <label className="check-line">
+                <input
+                  type="checkbox"
+                  checked={hires !== null}
+                  onChange={(e) => {
+                    setHiresSource(null);
+                    setHires(e.target.checked ? { scale: 1.5, steps: 0, denoise: 0.4, cfg: null, upscaler: upscaleModels[0] ?? HIRES_LANCZOS } : null);
+                  }}
+                  disabled={running}
+                />
+                高解像度化（Hires）: 1 回目のあと拡大して、もう一度焼く
+              </label>
+              {hires && (
+                <>
+                  <div className="grid-2">
+                    <div className="field">
+                      <label htmlFor="hires-scale">倍率</label>
+                      <input id="hires-scale" className="input" type="number" min={1} max={4} step={0.05} value={hires.scale} onChange={(e) => setHires({ ...hires, scale: clamp(Number(e.target.value), 1, 4) })} disabled={running} />
+                    </div>
+                    <div className="field">
+                      <label htmlFor="hires-denoise">2 回目の強さ（denoise）</label>
+                      <input id="hires-denoise" className="input" type="number" min={0} max={1} step={0.05} value={hires.denoise} onChange={(e) => setHires({ ...hires, denoise: clamp(Number(e.target.value), 0, 1) })} disabled={running} />
+                    </div>
+                    <div className="field">
+                      <label htmlFor="hires-steps">2 回目のステップ数（0 は 1 回目と同じ）</label>
+                      <input id="hires-steps" className="input" type="number" min={0} max={150} value={hires.steps} onChange={(e) => setHires({ ...hires, steps: Math.round(clamp(Number(e.target.value), 0, 150)) })} disabled={running} />
+                    </div>
+                    <div className="field">
+                      <label htmlFor="hires-cfg">2 回目の CFG（空欄は 1 回目と同じ）</label>
+                      <input
+                        id="hires-cfg"
+                        className="input"
+                        type="number"
+                        min={1}
+                        max={20}
+                        step={0.5}
+                        value={hires.cfg ?? ""}
+                        onChange={(e) => setHires({ ...hires, cfg: e.target.value === "" ? null : clamp(Number(e.target.value), 1, 20) })}
+                        disabled={running}
+                      />
+                    </div>
+                    <div className="field" style={{ gridColumn: "1 / -1" }}>
+                      <label htmlFor="hires-upscaler">拡大のしかた</label>
+                      <select
+                        id="hires-upscaler"
+                        className="select"
+                        value={hires.upscaler}
+                        onChange={(e) => {
+                          setHiresSource(null);
+                          setHires({ ...hires, upscaler: e.target.value });
+                        }}
+                        disabled={running}
+                      >
+                        <option value={HIRES_LATENT}>潜在空間（Latent）</option>
+                        <option value={HIRES_LANCZOS}>Lanczos（モデルを使わない）</option>
+                        {([HIRES_LATENT, HIRES_LANCZOS].includes(hires.upscaler) || upscaleModels.includes(hires.upscaler) ? upscaleModels : [hires.upscaler, ...upscaleModels]).map((m) => (
+                          <option key={m} value={m}>
+                            {m}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                  {hiresSource && !pickUpscaler(hiresSource, upscaleModels).matched && (
+                    <p className="muted" style={{ margin: 0 }}>
+                      元の画像の「{hiresSource}」は ComfyUI のアップスケールモデルにないため、Lanczos で拡大します（同じモデルを models\upscale_models に置くと、それを使います）。
+                    </p>
+                  )}
+                  {hires.upscaler === HIRES_LATENT && hires.denoise < 0.5 && <p className="warn-text">潜在空間の拡大は、強さが 0.5 より小さいとぼやけやすくなります。</p>}
+                </>
+              )}
               {fixedSeed !== null && (
                 <div className="row-actions">
                   <span className="chip accent">シード固定 {fixedSeed}</span>

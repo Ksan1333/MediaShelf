@@ -58,6 +58,12 @@ pub struct GenParams {
     /// 使う LoRA（上から順に重ねる）
     #[serde(default)]
     pub loras: Vec<LoraSpec>,
+    /// Clip skip（A1111 の書き方。2 なら最後から 2 番目の層）。None か 1 ならモデルのまま
+    #[serde(default)]
+    pub clip_skip: Option<u32>,
+    /// 高解像度化（1 回目のあと拡大して、もう一度焼く）。None なら 1 回だけ
+    #[serde(default)]
+    pub hires: Option<HiresSpec>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -65,6 +71,43 @@ pub struct LoraSpec {
     /// ComfyUI の loras フォルダからの相対パス
     pub name: String,
     pub strength: f32,
+}
+
+/// 高解像度化の拡大のしかた: 潜在空間で拡大する（A1111 の Latent）。
+pub const HIRES_LATENT: &str = "latent";
+/// 高解像度化の拡大のしかた: 画像を Lanczos で拡大する（アップスケールモデルを使わない）。
+pub const HIRES_LANCZOS: &str = "lanczos";
+
+/// 高解像度化（A1111 の Hires. fix）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HiresSpec {
+    /// 倍率（1 回目の大きさに掛ける）
+    pub scale: f32,
+    /// 2 回目のステップ数。0 なら 1 回目と同じ
+    #[serde(default)]
+    pub steps: u32,
+    /// 2 回目の強さ（denoise。0〜1）
+    pub denoise: f32,
+    /// 2 回目の CFG。None なら 1 回目と同じ
+    #[serde(default)]
+    pub cfg: Option<f32>,
+    /// 拡大のしかた: [`HIRES_LATENT`]・[`HIRES_LANCZOS`]、それ以外は ComfyUI の upscale_models のファイル名
+    pub upscaler: String,
+}
+
+impl HiresSpec {
+    /// アップスケールモデルを使うときは、そのファイル名。
+    pub fn upscale_model(&self) -> Option<&str> {
+        let u = self.upscaler.trim();
+        (!u.is_empty() && u != HIRES_LATENT && u != HIRES_LANCZOS).then_some(u)
+    }
+
+    /// 2 回目の大きさ（8 の倍数）。
+    pub fn target_size(&self, width: u32, height: u32) -> (u32, u32) {
+        let s = self.scale.clamp(1.0, 4.0);
+        let f = |v: u32| (((v as f32 * s).round() as u32) / 8 * 8).max(64);
+        (f(width), f(height))
+    }
 }
 
 impl Default for GenParams {
@@ -82,8 +125,151 @@ impl Default for GenParams {
             checkpoint: None,
             filename_prefix: "kiln".into(),
             loras: Vec::new(),
+            clip_skip: None,
+            hires: None,
         }
     }
+}
+
+/// `from` の出力（スロット `slot`）を使っている入力（ノードID, 入力名）。`except` のノードは除く。
+fn consumers(g: &Map<String, Value>, from: &str, slot: u64, except: &[&str]) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for (id, node) in g.iter() {
+        if except.contains(&id.as_str()) {
+            continue;
+        }
+        if let Some(inputs) = node.get("inputs").and_then(Value::as_object) {
+            for (key, v) in inputs {
+                if is_link_to(v, from, slot) {
+                    out.push((id.clone(), key.clone()));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// 入力をつなぎ替える。
+fn relink(g: &mut Map<String, Value>, targets: Vec<(String, String)>, to: &str, slot: u64) {
+    for (id, key) in targets {
+        if let Some(inputs) = g
+            .get_mut(&id)
+            .and_then(|n| n.get_mut("inputs"))
+            .and_then(Value::as_object_mut)
+        {
+            inputs.insert(key, serde_json::json!([to, slot]));
+        }
+    }
+}
+
+/// Kiln が差し込む Clip skip のノードID。
+const CLIP_SKIP_NODE_ID: &str = "kiln_clip_skip";
+
+/// `clip_from`（チェックポイントか最後の LoRA）の CLIP を使っている入力の前に、CLIPSetLastLayer を挟む。
+/// A1111 の Clip skip N は、ComfyUI の stop_at_clip_layer = -N。1 以下ならモデルのまま（挟まない）。
+fn insert_clip_skip(g: &mut Map<String, Value>, clip_from: &str, clip_skip: Option<u32>) {
+    let Some(n) = clip_skip.filter(|n| *n >= 2) else {
+        return;
+    };
+    let targets = consumers(g, clip_from, 1, &[]);
+    if targets.is_empty() {
+        return;
+    }
+    g.insert(
+        CLIP_SKIP_NODE_ID.into(),
+        serde_json::json!({
+            "class_type": "CLIPSetLastLayer",
+            "inputs": { "clip": [clip_from, 1], "stop_at_clip_layer": -(n.min(24) as i64) }
+        }),
+    );
+    relink(g, targets, CLIP_SKIP_NODE_ID, 0);
+}
+
+/// 1 回目のサンプラー（`sampler`）のあとに、拡大と 2 回目のサンプラーを挟む（A1111 の Hires. fix）。
+/// 1 回目の結果を使っていた入力（VAE デコードなど）は、2 回目の結果につなぎ替える。
+/// 画像で拡大する（Lanczos・アップスケールモデル）には VAE が要るので、VAE デコードが見つからなければ潜在空間で拡大する。
+fn insert_hires(g: &mut Map<String, Value>, sampler: &str, p: &GenParams, h: &HiresSpec) {
+    let Some(first) = g.get(sampler).and_then(|n| n.get("inputs")).cloned() else {
+        return;
+    };
+    let targets = consumers(g, sampler, 0, &[]);
+    if targets.is_empty() {
+        return;
+    }
+    let (width, height) = h.target_size(p.width, p.height);
+    // 1 回目の結果を VAE デコードしているノードの VAE
+    let vae = targets.iter().find_map(|(id, key)| {
+        let node = g.get(id)?;
+        (key == "samples" && class_of(node) == Some("VAEDecode"))
+            .then(|| node.get("inputs")?.get("vae").cloned())
+            .flatten()
+    });
+    let latent = match (h.upscaler.trim(), vae) {
+        (HIRES_LATENT, _) | (_, None) => {
+            g.insert(
+                "kiln_hires_upscale".into(),
+                serde_json::json!({
+                    "class_type": "LatentUpscale",
+                    "inputs": { "samples": [sampler, 0], "upscale_method": "bilinear", "width": width, "height": height, "crop": "disabled" }
+                }),
+            );
+            "kiln_hires_upscale"
+        }
+        (_, Some(vae)) => {
+            g.insert(
+                "kiln_hires_decode".into(),
+                serde_json::json!({ "class_type": "VAEDecode", "inputs": { "samples": [sampler, 0], "vae": vae.clone() } }),
+            );
+            let mut image = "kiln_hires_decode";
+            if let Some(model) = h.upscale_model() {
+                g.insert(
+                    "kiln_hires_model".into(),
+                    serde_json::json!({ "class_type": "UpscaleModelLoader", "inputs": { "model_name": model } }),
+                );
+                g.insert(
+                    "kiln_hires_by_model".into(),
+                    serde_json::json!({
+                        "class_type": "ImageUpscaleWithModel",
+                        "inputs": { "upscale_model": ["kiln_hires_model", 0], "image": [image, 0] }
+                    }),
+                );
+                image = "kiln_hires_by_model";
+            }
+            // モデルの倍率（4 倍など）から、目的の大きさにそろえる
+            g.insert(
+                "kiln_hires_resize".into(),
+                serde_json::json!({
+                    "class_type": "ImageScale",
+                    "inputs": { "image": [image, 0], "upscale_method": "lanczos", "width": width, "height": height, "crop": "disabled" }
+                }),
+            );
+            g.insert(
+                "kiln_hires_encode".into(),
+                serde_json::json!({ "class_type": "VAEEncode", "inputs": { "pixels": ["kiln_hires_resize", 0], "vae": vae } }),
+            );
+            "kiln_hires_encode"
+        }
+    };
+    let steps = if h.steps > 0 { h.steps } else { p.steps };
+    g.insert(
+        "kiln_hires_sampler".into(),
+        serde_json::json!({
+            "class_type": "KSampler",
+            "inputs": {
+                "model": first.get("model").cloned().unwrap_or(Value::Null),
+                "positive": first.get("positive").cloned().unwrap_or(Value::Null),
+                "negative": first.get("negative").cloned().unwrap_or(Value::Null),
+                "latent_image": [latent, 0],
+                "seed": p.seed,
+                "steps": steps,
+                "cfg": h.cfg.unwrap_or(p.cfg),
+                "sampler_name": p.sampler_name,
+                "scheduler": p.scheduler,
+                "denoise": h.denoise.clamp(0.0, 1.0)
+            }
+        }),
+    );
+    relink(g, targets, "kiln_hires_sampler", 0);
 }
 
 /// `[node, slot]` 形式の接続か。
@@ -319,6 +505,15 @@ impl Workflow {
         set(&s.save, "filename_prefix", p.filename_prefix.clone().into());
         if let Some(ckpt) = &s.checkpoint {
             insert_loras(&mut g, ckpt, &p.loras);
+            // Clip skip は LoRA を通したあとの CLIP に掛ける
+            let clip_from = match p.loras.len() {
+                0 => ckpt.clone(),
+                n => format!("kiln_lora_{}", n - 1),
+            };
+            insert_clip_skip(&mut g, &clip_from, p.clip_skip);
+        }
+        if let (Some(sampler), Some(h)) = (&s.sampler, &p.hires) {
+            insert_hires(&mut g, sampler, p, h);
         }
         Value::Object(g)
     }
@@ -581,6 +776,124 @@ mod tests {
         assert_eq!(g["8"]["inputs"]["vae"], serde_json::json!(["4", 2]));
         // メタデータの要約も壊れない
         assert!(Workflow::from_api_json(&g.to_string()).is_ok());
+    }
+
+    #[test]
+    fn clip_skip_goes_between_the_clip_and_text_encoders() {
+        use serde_json::json;
+        let wf = Workflow::default_txt2img();
+        // LoRA なし: チェックポイントの CLIP のあと
+        let g = wf.apply(&GenParams { clip_skip: Some(2), ..Default::default() });
+        assert_eq!(g["kiln_clip_skip"]["class_type"], "CLIPSetLastLayer");
+        assert_eq!(g["kiln_clip_skip"]["inputs"]["clip"], json!(["4", 1]));
+        assert_eq!(g["kiln_clip_skip"]["inputs"]["stop_at_clip_layer"], -2);
+        assert_eq!(g["6"]["inputs"]["clip"], json!(["kiln_clip_skip", 0]));
+        assert_eq!(g["7"]["inputs"]["clip"], json!(["kiln_clip_skip", 0]));
+        // LoRA あり: 最後の LoRA の CLIP のあと
+        let g = wf.apply(&GenParams {
+            clip_skip: Some(3),
+            loras: vec![
+                LoraSpec { name: "a.safetensors".into(), strength: 1.0 },
+                LoraSpec { name: "b.safetensors".into(), strength: 0.5 },
+            ],
+            ..Default::default()
+        });
+        assert_eq!(g["kiln_clip_skip"]["inputs"]["clip"], json!(["kiln_lora_1", 1]));
+        assert_eq!(g["kiln_clip_skip"]["inputs"]["stop_at_clip_layer"], -3);
+        assert_eq!(g["kiln_lora_1"]["inputs"]["clip"], json!(["kiln_lora_0", 1]));
+        assert_eq!(g["6"]["inputs"]["clip"], json!(["kiln_clip_skip", 0]));
+        // 1 か未指定ならモデルのまま
+        for clip_skip in [None, Some(1)] {
+            let g = wf.apply(&GenParams { clip_skip, ..Default::default() });
+            assert!(g.get("kiln_clip_skip").is_none());
+            assert_eq!(g["6"]["inputs"]["clip"], json!(["4", 1]));
+        }
+    }
+
+    #[test]
+    fn hires_adds_a_second_pass_in_latent_space() {
+        use serde_json::json;
+        let wf = Workflow::default_txt2img();
+        let p = GenParams {
+            width: 832,
+            height: 1216,
+            steps: 28,
+            cfg: 6.0,
+            seed: 42,
+            loras: vec![LoraSpec { name: "a.safetensors".into(), strength: 1.0 }],
+            hires: Some(HiresSpec { scale: 1.5, steps: 0, denoise: 0.45, cfg: None, upscaler: HIRES_LATENT.into() }),
+            ..Default::default()
+        };
+        let g = wf.apply(&p);
+        let up = &g["kiln_hires_upscale"]["inputs"];
+        assert_eq!((up["samples"].clone(), up["width"].clone(), up["height"].clone()), (json!(["3", 0]), json!(1248), json!(1824)));
+        let second = &g["kiln_hires_sampler"]["inputs"];
+        assert_eq!(second["latent_image"], json!(["kiln_hires_upscale", 0]));
+        // 2 回目も LoRA を通したモデルと、同じプロンプトで焼く
+        assert_eq!(second["model"], json!(["kiln_lora_0", 0]));
+        assert_eq!((second["positive"].clone(), second["negative"].clone()), (json!(["6", 0]), json!(["7", 0])));
+        assert_eq!((second["steps"].clone(), second["cfg"].clone(), second["seed"].clone()), (json!(28), json!(6.0), json!(42)));
+        assert!((second["denoise"].as_f64().unwrap() - 0.45).abs() < 1e-6);
+        // 保存する画像は 2 回目の結果から
+        assert_eq!(g["8"]["inputs"]["samples"], json!(["kiln_hires_sampler", 0]));
+        assert_eq!(g["3"]["inputs"]["latent_image"], json!(["5", 0]));
+        // 1 回目の主要ノードの見つけ方は変わらない（メタデータの要約が 1 回目の設定を読む）
+        let again = Workflow::from_api_json(&g.to_string()).unwrap();
+        assert_eq!(again.slots().sampler.as_deref(), Some("3"));
+    }
+
+    #[test]
+    fn hires_with_an_upscale_model_decodes_and_encodes_again() {
+        use serde_json::json;
+        let wf = Workflow::default_txt2img();
+        let mut p = GenParams {
+            width: 768,
+            height: 1344,
+            hires: Some(HiresSpec { scale: 1.5, steps: 15, denoise: 0.4, cfg: Some(4.0), upscaler: "4x-UltraSharp.pth".into() }),
+            ..Default::default()
+        };
+        let g = wf.apply(&p);
+        assert_eq!(g["kiln_hires_decode"]["inputs"], json!({"samples": ["3", 0], "vae": ["4", 2]}));
+        assert_eq!(g["kiln_hires_model"]["inputs"]["model_name"], "4x-UltraSharp.pth");
+        assert_eq!(g["kiln_hires_by_model"]["inputs"]["image"], json!(["kiln_hires_decode", 0]));
+        let resize = &g["kiln_hires_resize"]["inputs"];
+        assert_eq!((resize["image"].clone(), resize["width"].clone(), resize["height"].clone()), (json!(["kiln_hires_by_model", 0]), json!(1152), json!(2016)));
+        assert_eq!(g["kiln_hires_encode"]["inputs"], json!({"pixels": ["kiln_hires_resize", 0], "vae": ["4", 2]}));
+        let second = &g["kiln_hires_sampler"]["inputs"];
+        assert_eq!((second["latent_image"].clone(), second["steps"].clone(), second["cfg"].clone()), (json!(["kiln_hires_encode", 0]), json!(15), json!(4.0)));
+        assert_eq!(g["8"]["inputs"]["samples"], json!(["kiln_hires_sampler", 0]));
+
+        // Lanczos: アップスケールモデルを使わずに、画像を拡大する
+        p.hires.as_mut().unwrap().upscaler = HIRES_LANCZOS.into();
+        let g = wf.apply(&p);
+        assert!(g.get("kiln_hires_model").is_none());
+        assert_eq!(g["kiln_hires_resize"]["inputs"]["image"], json!(["kiln_hires_decode", 0]));
+
+        // VAE デコードが見つからないワークフローでは、潜在空間で拡大する
+        let text = r#"{
+            "1": {"class_type": "KSampler", "inputs": {"seed": 0, "model": ["4", 0], "positive": ["2", 0], "negative": ["3", 0], "latent_image": ["5", 0]}},
+            "2": {"class_type": "CLIPTextEncode", "inputs": {"text": ""}},
+            "3": {"class_type": "CLIPTextEncode", "inputs": {"text": ""}},
+            "6": {"class_type": "SomeTiledDecode", "inputs": {"latent": ["1", 0]}},
+            "9": {"class_type": "SaveImage", "inputs": {"images": ["6", 0]}}
+        }"#;
+        p.hires.as_mut().unwrap().upscaler = "4x-UltraSharp.pth".into();
+        let g = Workflow::from_api_json(text).unwrap().apply(&p);
+        assert_eq!(g["kiln_hires_upscale"]["inputs"]["samples"], json!(["1", 0]));
+        assert_eq!(g["6"]["inputs"]["latent"], json!(["kiln_hires_sampler", 0]));
+        assert!(g.get("kiln_hires_decode").is_none());
+    }
+
+    #[test]
+    fn hires_target_size_is_a_multiple_of_8() {
+        let h = HiresSpec { scale: 1.5, steps: 0, denoise: 0.5, cfg: None, upscaler: HIRES_LATENT.into() };
+        assert_eq!(h.target_size(832, 1216), (1248, 1824));
+        assert_eq!(h.target_size(833, 1217), (1248, 1824));
+        // 倍率は 1〜4 倍にとどめる
+        let big = HiresSpec { scale: 9.0, ..h.clone() };
+        assert_eq!(big.target_size(512, 512), (2048, 2048));
+        assert_eq!(h.upscale_model(), None);
+        assert_eq!(HiresSpec { upscaler: "x.pth".into(), ..h }.upscale_model(), Some("x.pth"));
     }
 
     #[test]

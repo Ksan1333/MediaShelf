@@ -190,22 +190,42 @@ function RefDetail({ r, onUse, onOpenSite, onRemove, onPost }: { r: RefView; onU
     }
   }
 
-  function apply() {
-    if (resolved) {
-      onUse(presetFromImage(resolved, { base, keepSeed, useNegative, label: "作例の設定" }));
+  async function apply() {
+    let res = resolved;
+    if (!res && g) {
+      // 使われたモデルをまだ調べていなければ、調べてから反映する（手持ちを当てはめ、LoRA をすべて入れる）
+      setResolving(true);
+      try {
+        const got = await api.refsResolve(r.id);
+        if (got.kind === "image") {
+          res = got;
+          setResolved(got);
+        }
+      } catch {
+        // 調べられなければ（つながらないなど）、プロンプトと設定だけ
+      } finally {
+        setResolving(false);
+      }
+    }
+    if (res) {
+      onUse(presetFromImage(res, { base, keepSeed, useNegative, label: "作例の設定" }));
       return;
     }
-    // モデルを調べずに、プロンプトと設定だけ
+    // モデルを調べられなかったとき: プロンプトと設定だけ
+    const w = g?.genWidth || r.width;
+    const h = g?.genHeight || r.height;
     onUse({
       label: "作例のプロンプト",
       body: r.prompt,
       baseModel: base,
       seed: keepSeed ? (g?.seed ?? null) : null,
-      size: r.width && r.height ? [r.width, r.height] : undefined,
+      size: w && h ? [w, h] : undefined,
       steps: g?.steps ?? null,
       cfg: g?.cfg ?? null,
       sampler: g?.sampler ?? null,
       scheduler: g?.scheduler ?? null,
+      clipSkip: g?.clipSkip ?? null,
+      hires: g?.hires ?? null,
       negative: useNegative ? r.negative : "",
     });
   }
@@ -281,7 +301,7 @@ function RefDetail({ r, onUse, onOpenSite, onRemove, onPost }: { r: RefView; onU
           )}
           {missing && missing.off.length + missing.absent.length > 0 && (
             <span className="muted">
-              OFF のもの・手持ちにないものは入れずに反映します。元のページ（サイトの画面）で ON にする・ダウンロードすると、そろった状態で焼けます。
+              OFF の LoRA・手持ちにない LoRA も焼成の画面に入れます（ComfyUI にそろうまで焼けません）。元のページ（サイトの画面）で ON にする・ダウンロードすると、焼成の画面で自動で当てはまります。手持ちにないモデル（Checkpoint）は入れず、焼成の画面で選んでいるモデルのままです。
             </span>
           )}
         </div>
@@ -292,8 +312,8 @@ function RefDetail({ r, onUse, onOpenSite, onRemove, onPost }: { r: RefView; onU
       )}
 
       <div className="row-actions">
-        <button type="button" className="btn primary" onClick={apply} disabled={!r.prompt}>
-          焼成の画面に反映
+        <button type="button" className="btn primary" onClick={apply} disabled={!r.prompt || resolving}>
+          {resolving ? "使われたモデルを調べています…" : "焼成の画面に反映"}
         </button>
         <button type="button" className="btn" onClick={() => copy(r.prompt, "プロンプト")} disabled={!r.prompt}>
           プロンプトをコピー

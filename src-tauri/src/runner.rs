@@ -398,14 +398,16 @@ pub(crate) fn spawn_heat_watch(
 pub(crate) struct ModelNames {
     checkpoints: Option<Vec<String>>,
     loras: Option<Vec<String>>,
+    upscalers: Option<Vec<String>>,
 }
 
 impl ModelNames {
     pub(crate) async fn fetch(client: &ComfyClient) -> Self {
-        let (c, l) = tokio::join!(client.list_checkpoints(), client.list_loras());
+        let (c, l, u) = tokio::join!(client.list_checkpoints(), client.list_loras(), client.list_upscale_models());
         Self {
             checkpoints: c.ok().filter(|v| !v.is_empty()),
             loras: l.ok(),
+            upscalers: u.ok(),
         }
     }
 
@@ -416,9 +418,29 @@ impl ModelNames {
                 .ok_or_else(|| format!("モデル「{ckpt}」が ComfyUI に見つかりません"))?;
         }
         if let Some(list) = &self.loras {
+            let missing: Vec<&str> = p
+                .loras
+                .iter()
+                .filter(|l| resolve_name(&l.name, list).is_none())
+                .map(|l| l.name.as_str())
+                .collect();
+            if !missing.is_empty() {
+                return Err(format!(
+                    "LoRA「{}」が ComfyUI に見つかりません。ダウンロード中なら終わるのを待つか、焼成の画面で外してください",
+                    missing.join("」「")
+                ));
+            }
             for l in &mut p.loras {
-                l.name = resolve_name(&l.name, list)
-                    .ok_or_else(|| format!("LoRA「{}」が ComfyUI に見つかりません", l.name))?;
+                if let Some(name) = resolve_name(&l.name, list) {
+                    l.name = name;
+                }
+            }
+        }
+        if let Some(h) = p.hires.as_mut() {
+            if let (Some(model), Some(list)) = (h.upscale_model().map(str::to_string), &self.upscalers) {
+                h.upscaler = resolve_name(&model, list).ok_or_else(|| {
+                    format!("高解像度化のアップスケールモデル「{model}」が ComfyUI に見つかりません")
+                })?;
             }
         }
         Ok(())
