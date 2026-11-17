@@ -34,6 +34,7 @@ import {
   type Placeholders,
   type RunRequest,
   type RunUpdate,
+  type StepProgress,
   type DownloadUpdate,
   type ModelPartsInfo,
   type PartFile,
@@ -272,6 +273,8 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
   const [fireW, fireH] = sizeOverride ?? (initImage ? fitToImage(initImage.width, initImage.height, size) : size);
   const [running, setRunning] = useState(false);
   const [update, setUpdate] = useState<RunUpdate | null>(null);
+  // 今の 1 枚の進み具合（ComfyUI のステップから。ComfyUI につながらなければ来ない）
+  const [stepInfo, setStepInfo] = useState<StepProgress | null>(null);
   const [pots, setPots] = useState<{ state: PotState; image: string | null }[]>([]);
   const [error, setError] = useState<string | null>(null);
   // 試し焼きが窯を使っている間は、本番を始められない（同じ ComfyUI を使うため）
@@ -644,6 +647,8 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
       .catch(() => {});
   }, [connected, baseUrl]);
 
+  useEffect(() => onEvent<StepProgress>("run-progress", setStepInfo), []);
+
   // 実行ループからの通知を受け取る
   useEffect(() => {
     api.isRunning().then(setRunning).catch(() => {});
@@ -841,6 +846,15 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
   const fired = update?.fired ?? 0;
   const rejected = (update?.cracked ?? 0) + (update?.bisque ?? 0);
   const finished = update !== null && !["firing", "paused", "notice"].includes(update.phase);
+  // 今の 1 枚の進み具合（前の 1 枚・別の焼成の知らせは使わない）
+  const current =
+    running && update?.phase === "firing" && stepInfo && stepInfo.id === update.runId && stepInfo.attempt === fired + rejected ? stepInfo : null;
+  const curFrac = current?.fraction ?? 0;
+  const curText = current
+    ? `この 1 枚 ${Math.floor(curFrac * 100)}%${current.step != null && current.steps ? `（ステップ ${current.step} / ${current.steps}）` : ""}`
+    : null;
+  // 全体の進み具合: 焼き上がった枚数に、今の 1 枚の進み具合を足す（棄却されたら、その分は戻る）
+  const overallPct = update ? Math.floor(Math.min(1, (fired + curFrac) / Math.max(1, update.target)) * 100) : 0;
 
   const [w, h] = [fireW, fireH];
   const detailSummary = [
@@ -1584,12 +1598,19 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
                 {update && (
                   <span className="kiln-count">
                     {fired} <span className="muted">/ {update.target} 枚</span>
+                    <span className="kiln-pct">{overallPct}%</span>
                   </span>
                 )}
               </div>
               {update || running ? (
                 <>
-                  <Fuse value={update ? fired : null} max={update?.target ?? target} label="焼き上がりの枚数（導火線）" />
+                  <Fuse
+                    value={update ? fired + curFrac : null}
+                    max={update?.target ?? target}
+                    label="焼成の進み具合（導火線）"
+                    text={update ? `${fired} / ${update.target} 枚（${overallPct}%）` : undefined}
+                  />
+                  {curText && <p className="kiln-step">{curText}</p>}
                   <div className="pots">
                     {pots.map((x, i) => (
                       <Pot key={i} state={x.state} image={x.image} size={40} />
@@ -1717,16 +1738,22 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
                   <strong>{update ? PHASE_TEXT[update.phase] : "火を入れています…"}</strong>
                   {update && (
                     <span className="bar-count">
-                      {fired} / {update.target} 枚
+                      {fired} / {update.target} 枚・{overallPct}%
                     </span>
                   )}
                   {update && (
                     <span className="muted">
-                      試行 {fired + rejected} / {update.maxAttempts}・棄却 {rejected}
+                      {curText ? `${curText}・` : ""}試行 {fired + rejected} / {update.maxAttempts}・棄却 {rejected}
                     </span>
                   )}
                 </div>
-                <Fuse compact value={update ? fired : null} max={update?.target ?? target} label="焼き上がりの枚数（下の帯）" />
+                <Fuse
+                  compact
+                  value={update ? fired + curFrac : null}
+                  max={update?.target ?? target}
+                  label="焼成の進み具合（下の帯）"
+                  text={update ? `${fired} / ${update.target} 枚（${overallPct}%）` : undefined}
+                />
               </div>
               <button type="button" className="btn big stop-btn" onClick={() => api.cancelRun(baseUrl)}>
                 火を止める

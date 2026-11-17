@@ -27,7 +27,7 @@ use kiln_core::{models, parts};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 
-use crate::{AppState, gpu::GpuReading, gpu_proc};
+use crate::{AppState, gpu::GpuReading, gpu_proc, progress};
 use kiln_core::settings::Settings;
 
 pub fn now_secs() -> i64 {
@@ -305,18 +305,27 @@ pub(crate) async fn upload_init_image(
 }
 
 /// 1枚焼いて、画像のバイト列とタガーの出力（タガーを使った場合）を返す。
+/// `progress` を渡すと、その 1 枚の進み具合（ステップ）を画面に知らせる（2 つ目は何枚目の試行か）。
 pub(crate) async fn fire(
     client: &ComfyClient,
     wf: &Workflow,
     params: &GenParams,
     tagger: Option<&TaggerOptions>,
+    progress: Option<(&progress::Watch, u32)>,
 ) -> Result<(Vec<u8>, Option<Vec<String>>), ComfyError> {
     let graph = match tagger {
         Some(t) => wf.apply_with_tagger(params, t),
         None => wf.apply(params),
     };
+    if let Some((watch, attempt)) = progress {
+        watch.begin(attempt, &graph);
+    }
     let result = client
-        .run_to_completion(&graph, Duration::from_millis(800), Duration::from_secs(900))
+        .run_to_completion_with(&graph, Duration::from_millis(800), Duration::from_secs(900), |prompt_id| {
+            if let Some((watch, _)) = progress {
+                watch.queued(prompt_id);
+            }
+        })
         .await?;
     // プレビュー（一時ファイル）より、保存ノードの出力を優先する
     let image = result
@@ -578,7 +587,9 @@ pub(crate) fn load_workflow(app: &AppHandle, id: Option<i64>) -> Result<Workflow
 }
 
 async fn drive(app: AppHandle, mut req: RunRequest, wf: Workflow, mut run: TargetRun, run_id: i64) {
-    let client = ComfyClient::new(&req.base_url, "kiln");
+    // 進み具合（ステップ）を受け取るため、焼成ごとに別の client_id で送る
+    let client_id = progress::client_id("run", run_id);
+    let client = ComfyClient::new(&req.base_url, client_id.clone());
     // 名前の書き方を ComfyUI に合わせる（見つからなければ、何度も拒否される前にここで止める）。
     // img2img のもとの画像は、ここで 1 回だけ ComfyUI に上げる
     let prepared = match ModelNames::fetch(&client).await.resolve(&mut req.params) {
@@ -682,6 +693,8 @@ async fn drive(app: AppHandle, mut req: RunRequest, wf: Workflow, mut run: Targe
     let mut vram_tried = false;
     // 直前の 1 枚の失敗（同じ失敗が続いたら止める。モデルの組み合わせの誤りなどを、試行の上限まで繰り返さない）
     let mut last_failure: Option<String> = None;
+    // 今の 1 枚の進み具合（ステップ）を画面に知らせる。焼成が終わると止まる
+    let watch = progress::Watch::start(app.clone(), &req.base_url, &client_id, "run-progress", run_id);
     let final_phase: &'static str = loop {
         if app.state::<AppState>().cancel.load(Ordering::SeqCst) {
             break "cancelled";
@@ -713,7 +726,7 @@ async fn drive(app: AppHandle, mut req: RunRequest, wf: Workflow, mut run: Targe
         params.positive =
             template::expand_wildcards(&positive_template, &wildcard_lists, &mut rng(params.seed));
 
-        match fire(&client, &wf, &params, tagger.as_ref()).await {
+        match fire(&client, &wf, &params, tagger.as_ref(), Some((&watch, run.attempts()))).await {
             Ok((bytes, tags)) => {
                 last_failure = None;
                 // 破綻を示すタグが出ていれば、それだけでひび割れにする
@@ -828,6 +841,7 @@ async fn drive(app: AppHandle, mut req: RunRequest, wf: Workflow, mut run: Targe
     };
 
     stop.store(true, Ordering::SeqCst);
+    drop(watch);
     let counts = Counts {
         fired: run.fired,
         cracked: run.cracked,

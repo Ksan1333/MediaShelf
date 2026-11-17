@@ -773,7 +773,7 @@ export function SettingsScreen({ settings, onSaved, tab, onTab }: Props) {
               </div>
               {upscaleModels !== null && upscaleModels.length === 0 && (
                 <p className="muted" style={{ margin: 0 }}>
-                  ComfyUI の models/upscale_models にモデルがありません。素材画面で「アップスケーラー」を探して入れられます。
+                  ComfyUI の models/upscale_models にモデルがありません。サイトの画面の Hugging Face・Civitai で、アップスケーラー（4x-UltraSharp など）を探して入れられます（種類は「Upscaler」）。
                 </p>
               )}
               <NumberField id="up-factor" label="倍率（元の大きさ基準。1〜8）" value={draft.upscale_factor} step={0.5} min={1} max={8} onChange={(v) => set("upscale_factor", v)} />

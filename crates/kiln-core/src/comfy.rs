@@ -572,7 +572,21 @@ impl ComfyClient {
         poll: Duration,
         timeout: Duration,
     ) -> Result<JobResult, ComfyError> {
+        self.run_to_completion_with(prompt, poll, timeout, |_| {})
+            .await
+    }
+
+    /// [`run_to_completion`](Self::run_to_completion) と同じ。投入できたら `on_queued(prompt_id)` を呼ぶ
+    /// （進み具合を受け取る側に、どの生成を見ればよいかを知らせる）。
+    pub async fn run_to_completion_with(
+        &self,
+        prompt: &Value,
+        poll: Duration,
+        timeout: Duration,
+        on_queued: impl FnOnce(&str),
+    ) -> Result<JobResult, ComfyError> {
         let prompt_id = self.queue_prompt(prompt).await?;
+        on_queued(&prompt_id);
         let images = self.wait_for_images(&prompt_id, poll, timeout).await?;
         let tags = if prompt.get(crate::workflow::TAGGER_NODE_ID).is_some() {
             let body = self.get_json(&format!("/history/{prompt_id}")).await?;

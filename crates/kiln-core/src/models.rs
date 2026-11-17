@@ -114,6 +114,8 @@ pub struct Sidecar {
     pub license: String,
     pub url: String,
     pub preview_url: Option<String>,
+    /// 作例の画像を 4 枚まで（素材の画面で参考に並べる）。前の版で書いた付随情報にはない（あとから足す）
+    pub previews: Vec<String>,
 }
 
 pub fn sidecar_path(model_file: &Path) -> PathBuf {

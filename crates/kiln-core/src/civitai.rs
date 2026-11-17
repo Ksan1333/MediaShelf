@@ -50,6 +50,9 @@ pub enum CivitaiError {
     MissingScope(&'static str),
     #[error("Civitai の回数の制限に達しました。しばらくしてから試してください")]
     RateLimited,
+    /// 混み合っている（502・503・504）。待ってやり直しても通らなかった
+    #[error("Civitai が混み合っています（{0}）。少し待ってから、もう一度試してください")]
+    Busy(u16),
     #[error("Civitai が受け付けませんでした（{0}）")]
     Refused(String),
 }
@@ -124,6 +127,27 @@ pub struct CivitaiVersion {
     pub trained_words: Vec<String>,
     pub files: Vec<CivitaiFile>,
     pub preview_url: Option<String>,
+    /// 作例の画像（動画でないもの）を先頭から [`PREVIEWS`] 枚まで。一覧で参考に並べる（1 枚目は `preview_url`）
+    #[serde(default)]
+    pub previews: Vec<String>,
+}
+
+/// 一覧で、モデル・LoRA の参考に並べる作例の枚数
+pub const PREVIEWS: usize = 4;
+
+/// 版の作例の画像（動画でないもの）を、先頭から [`PREVIEWS`] 枚まで。
+pub fn version_previews(v: &Value) -> Vec<String> {
+    v.get("images")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter(|i| i.get("type").and_then(Value::as_str).unwrap_or("image") == "image")
+                .map(|i| s(i, "url"))
+                .filter(|u| !u.is_empty())
+                .take(PREVIEWS)
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 impl CivitaiVersion {
@@ -207,6 +231,8 @@ fn parse_file(f: &Value) -> Option<CivitaiFile> {
 }
 
 pub fn parse_version(v: &Value) -> Option<CivitaiVersion> {
+    // 画像（動画でないもの）を作例として 4 枚まで。最初の 1 枚をプレビューにする
+    let previews = version_previews(v);
     Some(CivitaiVersion {
         id: v.get("id")?.as_u64()?,
         name: s(v, "name"),
@@ -227,18 +253,22 @@ pub fn parse_version(v: &Value) -> Option<CivitaiVersion> {
             .and_then(Value::as_array)
             .map(|a| a.iter().filter_map(parse_file).collect())
             .unwrap_or_default(),
-        // 画像（動画でないもの）の最初の1枚をプレビューにする
-        preview_url: v
-            .get("images")
-            .and_then(Value::as_array)
-            .and_then(|a| {
-                a.iter()
-                    .find(|i| i.get("type").and_then(Value::as_str).unwrap_or("image") == "image")
-            })
-            .map(|i| s(i, "url"))
-            .filter(|u| !u.is_empty()),
+        preview_url: previews.first().cloned(),
+        previews,
     })
 }
+
+/// 成功でなかった返事を、Kiln の言い方に直す（混み合い・回数の制限は、待てば通ることを伝える）。
+fn status_error(status: reqwest::StatusCode) -> CivitaiError {
+    match status.as_u16() {
+        429 => CivitaiError::RateLimited,
+        c @ 502..=504 => CivitaiError::Busy(c),
+        _ => CivitaiError::BadResponse(format!("{status} を返しました")),
+    }
+}
+
+/// 混み合い・回数の制限のときに、やり直す回数
+const GET_RETRIES: u64 = 2;
 
 pub fn parse_model(m: &Value) -> Option<CivitaiModel> {
     Some(CivitaiModel {
@@ -695,22 +725,47 @@ impl CivitaiClient {
         }
     }
 
+    /// GET を送る（`token` ならトークンも送る）。混み合い（502・503・504）と回数の制限（429）は、
+    /// 少し待ってから 2 回までやり直す（Civitai は混んだときに 503 と Retry-After を返す）。
+    async fn send_get(&self, path: &str, query: &[(&str, String)], token: bool) -> Result<reqwest::Response, CivitaiError> {
+        let mut retried = 0u64;
+        loop {
+            let mut req = self
+                .http
+                .get(format!("{}{}", self.base, path))
+                .query(query)
+                .timeout(Duration::from_secs(30));
+            if token {
+                req = self.auth(req);
+            }
+            let res = req
+                .send()
+                .await
+                .map_err(|e| CivitaiError::Unreachable(e.to_string()))?;
+            if !matches!(res.status().as_u16(), 429 | 502..=504) || retried >= GET_RETRIES {
+                return Ok(res);
+            }
+            retried += 1;
+            let wait = res
+                .headers()
+                .get(reqwest::header::RETRY_AFTER)
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| v.trim().parse::<u64>().ok())
+                .unwrap_or(2 * retried)
+                .min(10);
+            tokio::time::sleep(Duration::from_secs(wait)).await;
+        }
+    }
+
     async fn get_json(&self, path: &str, query: &[(&str, String)]) -> Result<Value, CivitaiError> {
-        let res = self
-            .auth(
-                self.http
-                    .get(format!("{}{}", self.base, path))
-                    .query(query)
-                    .timeout(Duration::from_secs(30)),
-            )
-            .send()
-            .await
-            .map_err(|e| CivitaiError::Unreachable(e.to_string()))?;
+        self.get_json_as(path, query, true).await
+    }
+
+    /// `token` が false なら、登録したトークンがあっても送らない。
+    async fn get_json_as(&self, path: &str, query: &[(&str, String)], token: bool) -> Result<Value, CivitaiError> {
+        let res = self.send_get(path, query, token).await?;
         if !res.status().is_success() {
-            return Err(CivitaiError::BadResponse(format!(
-                "{} を返しました",
-                res.status()
-            )));
+            return Err(status_error(res.status()));
         }
         res.json()
             .await
@@ -817,9 +872,38 @@ impl CivitaiClient {
     }
 
     /// 投稿（post）の画像をすべて取る。生成情報がない画像も含め、投稿に並んだ順（id の順）にする。
+    ///
+    /// 公開の投稿は、トークンを送らずに取る（Civitai はトークンを送った人に合わせて一覧を作るので、
+    /// そのアカウントの設定で抜ける画像がある）。トークンがあれば送っても取り、どちらかにある画像を合わせる
+    /// （自分の投稿の、まだ公開していない画像なども入る）。片方だけ失敗したら、取れたほうを使う。
     pub async fn post_images(
         &self,
         post_id: u64,
+    ) -> Result<Vec<crate::civitai_page::ImageGen>, CivitaiError> {
+        let public = self.post_images_as(post_id, false).await;
+        if self.token.is_none() {
+            return public;
+        }
+        let signed = self.post_images_as(post_id, true).await;
+        match (public, signed) {
+            (Ok(mut all), Ok(more)) => {
+                for g in more {
+                    if !all.iter().any(|x| x.image_id == g.image_id) {
+                        all.push(g);
+                    }
+                }
+                all.sort_by_key(|g| g.image_id);
+                Ok(all)
+            }
+            (Ok(all), Err(_)) | (Err(_), Ok(all)) => Ok(all),
+            (Err(e), Err(_)) => Err(e),
+        }
+    }
+
+    async fn post_images_as(
+        &self,
+        post_id: u64,
+        token: bool,
     ) -> Result<Vec<crate::civitai_page::ImageGen>, CivitaiError> {
         let mut out: Vec<crate::civitai_page::ImageGen> = Vec::new();
         let mut cursor: Option<String> = None;
@@ -834,7 +918,7 @@ impl CivitaiClient {
             if let Some(c) = &cursor {
                 q.push(("cursor", c.clone()));
             }
-            let v = self.get_json("/api/v1/images", &q).await?;
+            let v = self.get_json_as("/api/v1/images", &q, token).await?;
             if let Some(items) = v.get("items").and_then(Value::as_array) {
                 for g in items.iter().filter_map(crate::civitai_page::parse_image_gen) {
                     if !out.iter().any(|x| x.image_id == g.image_id) {
@@ -857,23 +941,13 @@ impl CivitaiClient {
         Ok(out)
     }
 
-    /// 公開の API を、トークンを送らずに呼ぶ（送ると Civitai のキャッシュが効かず、中身も変わらない）。
+    /// 公開の API を、トークンを送らずに呼ぶ（送ると Civitai のキャッシュが効かない）。混み合い・回数の制限はやり直す。
     /// 見つからなければ（404）None。
     async fn get_public(&self, path: &str, query: &[(&str, String)]) -> Result<Option<Value>, CivitaiError> {
-        let res = self
-            .http
-            .get(format!("{}{}", self.base, path))
-            .query(query)
-            .timeout(Duration::from_secs(30))
-            .send()
-            .await
-            .map_err(|e| CivitaiError::Unreachable(e.to_string()))?;
+        let res = self.send_get(path, query, false).await?;
         match res.status().as_u16() {
             404 => return Ok(None),
-            429 => return Err(CivitaiError::RateLimited),
-            _ if !res.status().is_success() => {
-                return Err(CivitaiError::BadResponse(format!("{} を返しました", res.status())));
-            }
+            _ if !res.status().is_success() => return Err(status_error(res.status())),
             _ => {}
         }
         res.json()

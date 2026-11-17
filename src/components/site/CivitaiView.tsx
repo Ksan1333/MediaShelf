@@ -1,5 +1,6 @@
 // サイトの画面の右の欄: Civitai のモデル・画像・投稿のページの中身（ダウンロード・ON/OFF・作例に保存・焼成の画面に反映）。
 import { useEffect, useState } from "react";
+import { ModelThumbs } from "../ModelThumbs";
 import { toast } from "../Overlay";
 import { openRefViewer } from "../RefViewer";
 import {
@@ -8,6 +9,7 @@ import {
   civitaiThumb,
   formatBytes,
   mainFile,
+  previewsOf,
   type BaseModel,
   type DownloadUpdate,
   type FirePreset,
@@ -38,6 +40,8 @@ export interface PanelCtx {
   onToggle: (path: string, active: boolean) => void;
   /** 見せた画像（作例に保存済みかを調べる） */
   onSeen: (imageIds: number[]) => void;
+  /** このページの中身を Civitai から取り直す */
+  onReload: () => void;
   /** サイトで開いているモデルのページ（同じモデルなら「ページを開く」は出さない） */
   pageModelId: number | null;
 }
@@ -285,6 +289,7 @@ function ResourceRow({ r, ctx, busy }: { r: ResolvedResource; ctx: PanelCtx; bus
           <span style={{ color: "var(--bad)" }}>{r.note ?? "Civitai で見つかりませんでした"}</span>
         )}
       </div>
+      <ModelThumbs urls={previewsOf(v)} name={name} />
       <div className="side-actions">
         {!r.local && r.archived && (
           <button type="button" className="btn small" onClick={() => ctx.onToggle(r.archived as string, true)}>
@@ -530,9 +535,20 @@ function PostView({ result, ctx }: { result: Extract<ImportResult, { kind: "post
           </button>
         )}
       </div>
-      <p className="muted" style={{ margin: 0 }}>
-        画像・動画とプロンプト・設定、投稿の題名・説明・タグ、投稿者の名前・アイコンをまとめて保存し、レシピ帳の「作例」と窯出しの「作例」であとから見られます。画像を押すと、その画像のページを開きます。
-      </p>
+      {images.length === 0 ? (
+        <div className="side-error">
+          <p className="warn-text">
+            この投稿の画像を Civitai から取れませんでした。投稿が非公開・審査中・削除済みか、Civitai が混み合っている可能性があります。
+          </p>
+          <button type="button" className="btn small" onClick={ctx.onReload}>
+            もう一度読み込む
+          </button>
+        </div>
+      ) : (
+        <p className="muted" style={{ margin: 0 }}>
+          画像・動画とプロンプト・設定、投稿の題名・説明・タグ、投稿者の名前・アイコンをまとめて保存し、レシピ帳の「作例」と窯出しの「作例」であとから見られます。画像を押すと、その画像のページを開きます。
+        </p>
+      )}
       <div className="side-grid">
         {images.map((g) => (
           <figure key={g.imageId} className="side-thumb">

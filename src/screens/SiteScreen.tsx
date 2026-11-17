@@ -98,6 +98,8 @@ export function SiteScreen({ active, settings, downloads, refJobs, moves, reques
   const checked = useRef<Set<number>>(new Set());
   const [savedTick, setSavedTick] = useState(0);
   const resultCache = useRef(new Map<string, ImportResult>());
+  // 「もう一度読み込む」を押した回数（覚えた結果を使わずに取り直す）
+  const [reloadTick, setReloadTick] = useState(0);
 
   const slot = useRef<HTMLDivElement>(null);
   const created = useRef(new Set<string>());
@@ -444,7 +446,13 @@ export function SiteScreen({ active, settings, downloads, refJobs, moves, reques
     return () => {
       alive = false;
     };
-  }, [shownKey, base, tauri, local]);
+  }, [shownKey, base, tauri, local, reloadTick]);
+
+  /** 右の欄の中身を Civitai から取り直す */
+  const reloadShown = () => {
+    if (shownKey) resultCache.current.delete(shownKey);
+    setReloadTick((n) => n + 1);
+  };
 
   const ctx: PanelCtx = {
     base,
@@ -458,6 +466,7 @@ export function SiteScreen({ active, settings, downloads, refJobs, moves, reques
     onSaveRefs,
     onToggle,
     onSeen: ensureKnown,
+    onReload: reloadShown,
     pageModelId: (() => {
       const c = civitaiItem(page.url);
       return c?.kind === "model" ? c.id : null;
@@ -629,7 +638,12 @@ export function SiteScreen({ active, settings, downloads, refJobs, moves, reques
                   result.data ? (
                     <CivitaiView result={result.data} ctx={ctx} />
                   ) : result.error ? (
-                    <p className="error">{result.error}</p>
+                    <div className="side-error">
+                      <p className="error">{result.error}</p>
+                      <button type="button" className="btn small" onClick={reloadShown}>
+                        もう一度読み込む
+                      </button>
+                    </div>
                   ) : (
                     <p className="muted" style={{ margin: 0 }}>
                       読み込んでいます…

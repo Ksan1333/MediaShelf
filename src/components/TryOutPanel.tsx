@@ -11,6 +11,7 @@ import {
   onEvent,
   type AxisKindName,
   type FirePreset,
+  type StepProgress,
   type XyBase,
   type XyCellRecord,
   type XyPlan,
@@ -203,6 +204,8 @@ export function TryOutPanel({ baseUrl, connected, base, active, kilnBusy, action
   const [history, setHistory] = useState<XyRecord[]>([]);
   const [current, setCurrent] = useState<XyRecord | null>(null);
   const [progress, setProgress] = useState<XyUpdate | null>(null);
+  // 今のマスの進み具合（ComfyUI のステップから）
+  const [step, setStep] = useState<StepProgress | null>(null);
   const [running, setRunning] = useState(false);
   const [selected, setSelected] = useState<XyCellRecord | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -237,6 +240,7 @@ export function TryOutPanel({ baseUrl, connected, base, active, kilnBusy, action
       .catch(() => {});
   }, [connected, baseUrl]);
 
+  useEffect(() => onEvent<StepProgress>("xy-progress", setStep), []);
   useEffect(
     () =>
       onEvent<XyUpdate>("xy-update", (u) => {
@@ -320,6 +324,9 @@ export function TryOutPanel({ baseUrl, connected, base, active, kilnBusy, action
   const ready = canStart && connected && !running && !kilnBusy;
   const hint = !connected ? "ComfyUI に接続すると焼けます" : !base ? "本文を入れると焼けます" : kilnBusy ? "本番の焼成が終わると焼けます" : null;
   const live = progress && current && progress.xyId === current.id ? progress : null;
+  // 全体の進み具合: 焼き終えたマスに、今のマスの進み具合を足す（前のマス・別の試し焼きの知らせは使わない）
+  const cellFrac = live && live.phase === "firing" && step && step.id === live.xyId && step.attempt === live.done ? step.fraction : 0;
+  const overall = live && live.total > 0 ? Math.min(1, (live.done + cellFrac) / live.total) : 0;
 
   // Ctrl+Enter で始められるようにする（焼成画面がキーを受けて呼ぶ）
   useEffect(() => {
@@ -333,13 +340,22 @@ export function TryOutPanel({ baseUrl, connected, base, active, kilnBusy, action
           <strong>試し焼き中</strong>
           {live && (
             <span className="bar-count">
-              {live.done} / {live.total} マス
+              {live.done} / {live.total} マス・{Math.floor(overall * 100)}%
             </span>
           )}
           {live?.phase === "paused" && <span className="muted">冷めるのを待っています</span>}
+          {live?.phase === "firing" && cellFrac > 0 && <span className="muted">このマス {Math.floor(cellFrac * 100)}%</span>}
         </div>
-        <div className="mini-meter" role="progressbar" aria-label="試し焼きの進み具合" aria-valuemin={0} aria-valuemax={live?.total ?? cellCount} aria-valuenow={live?.done ?? 0}>
-          <span style={{ width: `${live && live.total > 0 ? (live.done / live.total) * 100 : 0}%` }} />
+        <div
+          className="mini-meter"
+          role="progressbar"
+          aria-label="試し焼きの進み具合"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={Math.floor(overall * 100)}
+          aria-valuetext={live ? `${live.done} / ${live.total} マス（${Math.floor(overall * 100)}%）` : "準備中"}
+        >
+          <span style={{ width: `${overall * 100}%` }} />
         </div>
       </div>
       <button type="button" className="btn big stop-btn" onClick={() => api.cancelRun(baseUrl)}>

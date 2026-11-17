@@ -4,6 +4,7 @@
 //!
 //! - [`workflow`]: ComfyUI の API 形式ワークフローの読み込み、スロット検出、値の差し込み
 //! - [`comfy`]: ComfyUI サーバーとの通信（投入、履歴、画像取得、中断）
+//! - [`comfy_ws`]: ComfyUI の WebSocket で生成の進み具合（ステップ）を受け取る
 //! - [`metadata`]: PNG に埋め込まれた生成情報の読み取り
 //! - [`prompt`]: ベースモデル別の品質タグとネガティブプロンプトの補完
 //! - [`gate`]: 品質ゲート（焼き上がり / ひび割れ / 素焼き の判定）
@@ -22,6 +23,7 @@ pub mod civitai;
 pub mod civitai_page;
 pub mod civitai_sync;
 pub mod comfy;
+pub mod comfy_ws;
 pub mod crack;
 pub mod disk;
 pub mod download;

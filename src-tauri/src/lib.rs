@@ -16,6 +16,7 @@ mod gpu_proc;
 mod materials;
 mod model_parts;
 mod postproc;
+mod progress;
 mod queue;
 mod refs;
 mod runner;
@@ -682,6 +683,13 @@ async fn refresh_model_dirs(app: AppHandle) -> Result<(), String> {
 #[tauri::command]
 async fn local_models(app: AppHandle) -> Result<Vec<LocalModel>, String> {
     off_main(move || materials::local_models(&app)).await
+}
+
+/// 作例の画像（素材の画面で参考に並べる 4 枚）がまだないモデルの付随情報に、Civitai から取って書き足す。
+/// 書き足したもの（ファイル → 作例の画像）を返す（前の版でダウンロード・照合したモデルは 1 枚しか覚えていない）。
+#[tauri::command]
+async fn materials_fill_previews(app: AppHandle, paths: Vec<String>) -> Result<std::collections::HashMap<String, Vec<String>>, String> {
+    materials::fill_previews(&app, paths).await
 }
 
 /// 退避先（HDD など）にあるモデル（OFF のもの）。
@@ -1742,6 +1750,7 @@ pub fn run() {
             hf_clear_token,
             hf_has_token,
             local_models,
+            materials_fill_previews,
             refresh_model_dirs,
             identify_model,
             list_loras,

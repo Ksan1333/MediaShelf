@@ -415,6 +415,7 @@ mod tests {
                 primary: true,
             }],
             preview_url: None,
+            previews: Vec::new(),
         }
     }
 

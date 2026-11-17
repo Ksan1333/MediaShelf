@@ -2012,6 +2012,32 @@ kbd {
   min-height: 36px;
 }
 
+/* 素材の行の作例: 名前・情報が要る幅を先に取り（max-content まで）、残りの幅に 4 枚まで出す。
+ * 並べる段を決めるときは幅 0 として扱い、右の余白（-16px）で増えた行間の 16px を打ち消すので、
+ * ボタンが次の段へ押し出されることもない */
+.model-row:has(> .model-thumbs) > .model-info {
+  flex-grow: 10000;
+  max-width: max-content;
+}
+
+.model-row > .model-thumbs {
+  flex: 1 1 0;
+  max-width: 176px;
+  height: 50px;
+  margin-left: auto;
+  margin-right: -16px;
+}
+
+.model-row .model-thumbs-in {
+  padding-right: 12px;
+}
+
+@container (width < 50px) {
+  .model-row .model-thumbs-in {
+    display: none;
+  }
+}
+
 /* ---- サイドバー: ComfyUI の接続 ---- */
 .side-conn {
   margin-top: auto;
@@ -2589,6 +2615,21 @@ kbd {
 .kiln-count {
   font-size: 22px;
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 全体の進み具合（%） */
+.kiln-pct {
+  margin-left: 10px;
+  font-size: 18px;
+  color: var(--accent);
+}
+
+/* 今の 1 枚の進み具合（ComfyUI のステップから） */
+.kiln-step {
+  margin: -4px 0 0;
+  font-size: 14px;
+  color: var(--sub);
   font-variant-numeric: tabular-nums;
 }
 
@@ -3411,6 +3452,91 @@ kbd {
   padding: 10px 12px;
   border-radius: 10px;
   background: var(--panel-2);
+}
+
+/* 作例があるときは、名前・情報・ボタンの右に 2×2 で並べる。左の列は文字が要るだけの幅（auto）にし、
+ * 作例は残りの幅にだけ出すので、文字の折り返し・行の高さは作例がないときと変わらない */
+.res-row:has(> .model-thumbs) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas:
+    "name thumbs"
+    "meta thumbs"
+    "actions thumbs";
+  align-content: start;
+  gap: 6px 0;
+}
+
+.res-row > .res-name {
+  grid-area: name;
+}
+
+.res-row > .model-meta {
+  grid-area: meta;
+}
+
+.res-row > .side-actions {
+  grid-area: actions;
+}
+
+.res-row > .model-thumbs {
+  grid-area: thumbs;
+}
+
+.res-row .model-thumbs-in {
+  max-width: 78px;
+  margin-left: auto;
+  padding-left: 10px;
+}
+
+.res-row .model-thumbs img {
+  width: 32px;
+  height: 42px;
+}
+
+@container (width < 42px) {
+  .res-row .model-thumbs-in {
+    display: none;
+  }
+}
+
+/* 右の欄で読み込めなかったとき（文と「もう一度読み込む」） */
+.side-error {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.side-error p {
+  margin: 0;
+}
+
+/* モデル・LoRA の参考の作例（4 枚まで）。大きさは置き場所が決め、中身（画像）では行を押し広げない。
+ * 入らない画像は次の段へ送って隠す（半端に切れた画像を出さない） */
+.model-thumbs {
+  container-type: size;
+  min-width: 0;
+}
+
+.model-thumbs-in {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-content: flex-start;
+  gap: 4px;
+  height: 100%;
+  overflow: hidden;
+}
+
+.model-thumbs img {
+  flex: 0 0 auto;
+  display: block;
+  width: 38px;
+  height: 50px;
+  object-fit: cover;
+  border-radius: 6px;
+  background: var(--panel-3);
 }
 
 .res-row.focus {

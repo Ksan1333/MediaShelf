@@ -4,13 +4,13 @@
 //! トークンは DB や設定ファイルではなく、OS の資格情報ストア（Windows 資格情報マネージャーなど）に保存する。
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     path::PathBuf,
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
     },
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use kiln_core::{
@@ -224,6 +224,7 @@ pub fn start_download(app: AppHandle, req: DownloadRequest) -> Result<String, St
                         version.id
                     ),
                     preview_url: version.preview_url.clone(),
+                    previews: version.previews.clone(),
                 };
                 let msg = models::write_sidecar(&dest, &sidecar)
                     .err()
@@ -487,7 +488,74 @@ pub async fn identify(app: &AppHandle, path: String) -> Result<Option<Sidecar>, 
         license: String::new(),
         url: format!("{site}/models/{model_id}?modelVersionId={}", version.id),
         preview_url: version.preview_url.clone(),
+        previews: version.previews.clone(),
     };
     models::write_sidecar(&p, &sidecar).map_err(|e| e.to_string())?;
     Ok(Some(sidecar))
+}
+
+/// この起動で、作例の画像を取りに行った版（取れなかったものも、もう一度は取りに行かない）
+static PREVIEW_TRIED: Mutex<Option<HashSet<u64>>> = Mutex::new(None);
+
+/// 作例の画像（素材の画面で参考に並べる 4 枚）がまだない付随情報に、Civitai から取って書き足す。
+/// `paths` は手持ちのモデルのファイル（ComfyUI の models と退避先の中だけを扱う）。
+/// 書き足したもの（ファイル → 作例の画像）を返す（画面は一覧を読み直さずに差し替える）。
+/// 前の版の Kiln でダウンロード・照合したモデルは、作例の画像を 1 枚しか覚えていないため。
+pub async fn fill_previews(app: &AppHandle, paths: Vec<String>) -> Result<HashMap<String, Vec<String>>, String> {
+    let s0 = settings(app);
+    let roots: Vec<PathBuf> = [s0.models_root(), s0.archive_root()]
+        .into_iter()
+        .flatten()
+        .filter_map(|r| r.canonicalize().ok())
+        .collect();
+    // 公開の情報なので、トークンは送らない
+    let client = CivitaiClient::new(s0.civitai_base.clone(), None);
+    let mut filled = HashMap::new();
+    for path in paths {
+        let p = PathBuf::from(&path);
+        let inside = p
+            .canonicalize()
+            .is_ok_and(|c| roots.iter().any(|r| c.starts_with(r)));
+        if !inside {
+            continue;
+        }
+        let Some(mut side) = models::read_sidecar(&p) else {
+            continue;
+        };
+        if side.version_id == 0 || !side.previews.is_empty() {
+            continue;
+        }
+        let first = PREVIEW_TRIED
+            .lock()
+            .unwrap()
+            .get_or_insert_with(HashSet::new)
+            .insert(side.version_id);
+        if !first {
+            continue;
+        }
+        match client.version(side.version_id).await {
+            Ok((ver, _)) if !ver.previews.is_empty() => {
+                side.previews = ver.previews;
+                if side.preview_url.is_none() {
+                    side.preview_url = side.previews.first().cloned();
+                }
+                if models::write_sidecar(&p, &side).is_ok() {
+                    filled.insert(path.clone(), side.previews.clone());
+                }
+            }
+            // 回数の制限・混み合いなら、今回はここまで（次に開いたときに続きを取る）
+            Err(CivitaiError::RateLimited | CivitaiError::Busy(_)) => {
+                PREVIEW_TRIED
+                    .lock()
+                    .unwrap()
+                    .get_or_insert_with(HashSet::new)
+                    .remove(&side.version_id);
+                break;
+            }
+            _ => {}
+        }
+        // Civitai に続けて頼みすぎない
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    Ok(filled)
 }

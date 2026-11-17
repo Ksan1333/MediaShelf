@@ -1,12 +1,13 @@
 // 素材画面: 手持ちのモデル・LoRA の一覧（ON = ComfyUI の models、OFF = 退避先）、ON/OFF の切り替え・削除・照合、退避先の場所。
 // モデルを探して入れるのは、サイトの画面（Civitai・Hugging Face）で行う。
-import { useCallback, useEffect, useMemo, useState, type MouseEvent as ReactMouseEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
+import { ModelThumbs } from "../components/ModelThumbs";
 import { ask, openMenu, toast } from "../components/Overlay";
 import { PageHeader } from "../components/PageHeader";
 import { PathField } from "../components/PathField";
 import { ActivityList, isLive } from "../components/site/Activity";
-import { api, formatBytes, inTauri, modelKey, type DownloadUpdate, type FirePreset, type LocalModel, type MoveUpdate, type SaveUpdate, type Settings } from "../lib/api";
+import { api, formatBytes, inTauri, modelKey, previewsOf, type DownloadUpdate, type FirePreset, type LocalModel, type MoveUpdate, type SaveUpdate, type Settings } from "../lib/api";
 import type { SitePanel } from "./SiteScreen";
 
 interface Props {
@@ -73,6 +74,29 @@ export function MaterialsScreen({ downloads, moves, refJobs, settings, onSetting
   // はじめと、ダウンロード・移動が終わったとき・退避先を変えたときに読み直す
   const finished = downloads.filter((d) => d.state === "done").length + moves.filter((m) => m.state === "done" || m.state === "error").length;
   useEffect(() => load(), [load, finished, settings.model_archive_dir]);
+
+  // 前の版でダウンロード・照合したモデルは、作例の画像を 1 枚しか覚えていない。4 枚まで Civitai から取って書き足す
+  // （画面を開いて最初に読んだときに 1 回。少しずつ取り、取れた分から一覧に出す）
+  const filling = useRef(false);
+  useEffect(() => {
+    if (!loaded || filling.current) return;
+    const need = list.filter((m) => m.sidecar && m.sidecar.versionId > 0 && !(m.sidecar.previews && m.sidecar.previews.length > 0)).map((m) => m.path);
+    if (need.length === 0) return;
+    filling.current = true;
+    void (async () => {
+      for (let i = 0; i < need.length; i += 6) {
+        let got: Record<string, string[]>;
+        try {
+          got = await api.materialsFillPreviews(need.slice(i, i + 6));
+        } catch {
+          return;
+        }
+        if (Object.keys(got).length > 0) {
+          setList((prev) => prev.map((m) => (m.sidecar && got[m.path] ? { ...m, sidecar: { ...m.sidecar, previews: got[m.path] } } : m)));
+        }
+      }
+    })();
+  }, [loaded, list]);
 
   // 移動の進み具合（場所ごとの最新）
   const moving = useMemo(() => {
@@ -337,6 +361,7 @@ export function MaterialsScreen({ downloads, moves, refJobs, settings, onSetting
                               )}
                               {mv && mv.state === "error" && <div className="act-msg bad">{mv.message}</div>}
                             </div>
+                            <ModelThumbs urls={previewsOf(m.sidecar)} name={file} />
                             <div className="model-actions">
                               {!m.sidecar && (
                                 <button type="button" className="btn" onClick={() => identify(m)} disabled={identifying !== null || busy}>

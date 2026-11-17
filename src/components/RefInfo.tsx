@@ -1,8 +1,9 @@
 // 作例の「投稿者」「投稿」の欄と、「使われたモデル」（手持ちにないものはダウンロード、OFF のものは ON にできる）。
 // レシピ帳の作例の右の欄と、作例のビュワーの情報の欄で使う。
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ModelThumbs } from "./ModelThumbs";
 import { toast } from "./Overlay";
-import { api, fileUrl, formatBytes, mainFile, onEvent, type DownloadUpdate, type MoveUpdate, type RefDetails, type RefView, type ResolvedResource, type SaveUpdate } from "../lib/api";
+import { api, fileUrl, formatBytes, mainFile, onEvent, previewsOf, type DownloadUpdate, type MoveUpdate, type RefDetails, type RefView, type ResolvedResource, type SaveUpdate } from "../lib/api";
 import { missingOf, modelSearchUrl, type ImageImport } from "../lib/civitai";
 import { cachedResolve, resolveRef } from "../lib/refs";
 
@@ -302,6 +303,7 @@ export function RefModels({ r, ctx, onOpenSite, onResolved }: { r: RefView; ctx:
                     <span className="bad-text">{x.note ?? "Civitai で見つかりませんでした"}</span>
                   )}
                 </div>
+                <ModelThumbs urls={previewsOf(v)} name={name} />
                 {(x.model || (!x.local && x.archived) || (!x.local && name)) && (
                   <div className="side-actions">
                     {!x.local && x.archived && (

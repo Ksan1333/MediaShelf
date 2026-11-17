@@ -73,7 +73,7 @@ pub async fn upscale(app: &AppHandle, base_url: &str, id: i64) -> Result<ImageRe
         models
             .first()
             .cloned()
-            .ok_or("ComfyUI の upscale_models フォルダにアップスケールモデルがありません")?
+            .ok_or("ComfyUI の upscale_models フォルダにアップスケールモデルがありません。サイトの画面の Hugging Face・Civitai で、アップスケーラー（4x-UltraSharp など）を入れてください（種類は「Upscaler」）")?
     } else if models.contains(&settings.upscale_model) {
         settings.upscale_model.clone()
     } else {

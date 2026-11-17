@@ -517,6 +517,18 @@ export interface RunUpdate {
   message: string | null;
 }
 
+/** 今の 1 枚の進み具合（ComfyUI のステップから。焼成は run-progress、試し焼きは xy-progress） */
+export interface StepProgress {
+  /** 焼成（runId）・試し焼き（xyId） */
+  id: number;
+  /** 何枚目の試行か（焼成は焼き上がり・ひび割れ・素焼きの合計、試し焼きは焼き終えたマスの数。0 から） */
+  attempt: number;
+  /** 0〜1 */
+  fraction: number;
+  step: number | null;
+  steps: number | null;
+}
+
 export interface GpuReading {
   name: string;
   tempC: number;
@@ -662,6 +674,8 @@ export const api = {
   hfClearToken: () => call<void>("hf_clear_token"),
   hfHasToken: () => call<boolean>("hf_has_token"),
   localModels: () => call<LocalModel[]>("local_models"),
+  /** 作例の画像がまだないモデルの付随情報に、Civitai から取って書き足す（書き足したもの: ファイル → 作例の画像） */
+  materialsFillPreviews: (paths: string[]) => call<Record<string, string[]>>("materials_fill_previews", { paths }),
   archivedModels: () => call<LocalModel[]>("archived_models"),
   /** ON（ComfyUI の models へ）・OFF（退避先へ）。裏で動かし、model-move で知らせる */
   modelSetActive: (path: string, active: boolean) => call<void>("model_set_active", { path, active }),
@@ -822,6 +836,8 @@ export function applyTheme(theme: Theme) {
 /** Rust 側からの通知を受け取る。ブラウザ表示では何もしない。 */
 export type EventName =
   | "run-update"
+  | "run-progress"
+  | "xy-progress"
   | "heat-update"
   | "download-update"
   | "xy-update"
@@ -928,6 +944,8 @@ export interface CivitaiVersion {
   trainedWords: string[];
   files: CivitaiFile[];
   previewUrl: string | null;
+  /** 作例の画像を 4 枚まで（前の版で覚えたものにはない） */
+  previews?: string[];
 }
 
 export interface CivitaiModel {
@@ -1016,7 +1034,15 @@ export type ImportResult =
 
 /** Civitai の画像の URL を、一覧用の小さな大きさにする。 */
 export function civitaiThumb(url: string, width = 450): string {
-  return url.replace(/\/original=true\//, `/width=${width}/`);
+  // 元の大きさ（original=true）・ほかの幅（width=832 など）を、頼んだ幅にする
+  return url.replace(/\/(original=true|width=\d+)\//, `/width=${width}/`);
+}
+
+/** モデル・LoRA の参考の作例（4 枚まで。前の版で覚えたものは 1 枚） */
+export function previewsOf(v: { previewUrl: string | null; previews?: string[] } | null | undefined): string[] {
+  if (!v) return [];
+  if (v.previews && v.previews.length > 0) return v.previews.slice(0, 4);
+  return v.previewUrl ? [v.previewUrl] : [];
 }
 
 export interface DownloadUpdate {
@@ -1044,6 +1070,8 @@ export interface Sidecar {
   license: string;
   url: string;
   previewUrl: string | null;
+  /** 作例の画像を 4 枚まで（前の版で書いた付随情報にはない。素材の画面を開くと書き足す） */
+  previews?: string[];
 }
 
 // ---- 素材（Hugging Face） ----

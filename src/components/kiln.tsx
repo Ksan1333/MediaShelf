@@ -17,7 +17,8 @@ export function KilnIcon({ size = 32 }: { size?: number }) {
  * `value` が null のときは、進み具合が分からない待ち状態として先端だけを揺らす。
  * `compact` は画面の下の帯に入れる細いもの。
  */
-export function Fuse({ value, max, label, compact = false }: { value: number | null; max: number; label: string; compact?: boolean }) {
+/** 導火線の進み具合。`value` は小数でもよい（今の 1 枚の進み具合を足したもの）。`text` は読み上げの文 */
+export function Fuse({ value, max, label, compact = false, text }: { value: number | null; max: number; label: string; compact?: boolean; text?: string }) {
   const ratio = value === null ? 0 : Math.min(1, Math.max(0, value / max));
   const x = 12 + ratio * 576;
   const h = compact ? 24 : 56;
@@ -29,7 +30,7 @@ export function Fuse({ value, max, label, compact = false }: { value: number | n
       aria-valuemin={0}
       aria-valuemax={max}
       aria-valuenow={value ?? undefined}
-      aria-valuetext={value === null ? "準備中" : `${value} / ${max}`}
+      aria-valuetext={value === null ? "準備中" : (text ?? `${value} / ${max}`)}
     >
       <svg viewBox={`0 0 600 ${h}`} style={{ width: "100%", height: "auto", display: "block" }} aria-hidden="true">
         <line x1="12" y1={y} x2={x} y2={y} stroke="var(--ash)" strokeWidth="3" strokeDasharray="2 6" strokeLinecap="round" />

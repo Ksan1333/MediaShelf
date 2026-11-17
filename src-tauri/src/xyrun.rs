@@ -116,7 +116,9 @@ async fn drive(
     cells: Vec<kiln_core::xy::Cell>,
     xy_id: i64,
 ) {
-    let client = ComfyClient::new(&base_url, "kiln");
+    // 進み具合（ステップ）を受け取るため、試し焼きごとに別の client_id で送る
+    let client_id = crate::progress::client_id("xy", xy_id);
+    let client = ComfyClient::new(&base_url, client_id.clone());
     let total = cells.len();
     let names = runner::ModelNames::fetch(&client).await;
     let mut cells = cells;
@@ -198,6 +200,8 @@ async fn drive(
     let mut done = 0;
     let mut message = None;
     let mut queue = cells.into_iter();
+    // 今のマスの進み具合（ステップ）を画面に知らせる。試し焼きが終わると止まる
+    let watch = crate::progress::Watch::start(app.clone(), &base_url, &client_id, "xy-progress", xy_id);
     let mut current = queue.next();
     // GPU のメモリが足りないときに、Kiln が持っているものを空けたか（足りたら戻す）
     let mut vram_tried = false;
@@ -227,7 +231,7 @@ async fn drive(
         params.positive =
             template::expand_wildcards(&params.positive, &lists, &mut runner::rng(params.seed));
 
-        let result = runner::fire(&client, &wf, &params, None).await;
+        let result = runner::fire(&client, &wf, &params, None, Some((&watch, done as u32))).await;
         let (path, error) = match result {
             Ok((bytes, _)) => {
                 let path = kiln_core::export::unique_path(
@@ -274,6 +278,7 @@ async fn drive(
     };
 
     stop.store(true, Ordering::SeqCst);
+    drop(watch);
     let _ = app
         .state::<AppState>()
         .store
