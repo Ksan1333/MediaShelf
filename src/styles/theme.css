@@ -1,7 +1,13 @@
 /*
  * Kiln のデザイントークンと共通スタイル。
- * 方針: フラット（枠線・影・グラデーションを使わず、面の色で区切る）。窯の炎を橙のアクセントで表す。
- * 浮かぶもの（右クリックのメニュー・お知らせ・器の画像）だけ、下と分けるために薄い影を付ける。
+ * 色: 窯の炎の橙をアクセントにし、地は土の暗い茶（ダーク）・生成り（ライト）。
+ * 形（2026-11-18 から。MediaShelf の画面に寄せた）:
+ *   - サイドバーは、地の上に浮かぶ角丸のカード。上から橙が少しにじむ。いちばん上にロゴの見出しカードを置き、
+ *     項目は見出し（作る・集める）ごとにまとめて、左に色付きのタイルを付ける。窯の温度と設定は下の段
+ *   - ボタン・タブ・チップは丸い（ピルの）形。選んだタブは橙で塗る。押せないボタンは、薄くせず、灰色の地にはっきりした文字
+ *   - 入力欄は角丸 12px で、フォーカスすると枠が橙になる。右クリックのメニューは角丸 14px、項目は 9px
+ *   - 面の色で区切り、枠線は控えめにする。グラデーションはサイドバー（にじみ・見出しカード・タイル）だけ。
+ *     影は浮かぶもの（右クリックのメニュー・お知らせ・焼成の下の帯・器の画像）だけ
  * 字体は Windows の UI と同じもの（外から読み込まない）。
  */
 
@@ -35,6 +41,19 @@
   --off: #93c5fd;
   /* お気に入り（ハート） */
   --fav: #fb7185;
+  /* スクロールバーのつまみ */
+  --thumb: #40382f;
+  --thumb-hover: #5a4f45;
+  /* 切り替え（.segmented など）の溝と、選んだもの */
+  --seg-bg: var(--bg);
+  --seg-on: var(--panel-3);
+  /* 浮かぶもの（メニュー・お知らせ・下の帯）の影 */
+  --shadow-float: 0 12px 32px rgb(0 0 0 / 0.36);
+  /* チェックボックスの印（--on-accent の色）と、選ぶ欄の矢印（--sub の色） */
+  --check-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%231a0e06' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E");
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23b5aca0' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  /* 検索の欄の虫めがね（--sub の色） */
+  --magnifier: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23b5aca0' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E");
   color-scheme: dark;
 }
 
@@ -59,6 +78,14 @@
   --star-off: #9a8f82;
   --off: #1d4ed8;
   --fav: #be123c;
+  --thumb: #cfc5b8;
+  --thumb-hover: #a99d8f;
+  --seg-bg: var(--panel-2);
+  --seg-on: var(--panel);
+  --shadow-float: 0 12px 32px rgb(60 40 20 / 0.16);
+  --check-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23ffffff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E");
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235e564c' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  --magnifier: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235e564c' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E");
   color-scheme: light;
 }
 
@@ -101,6 +128,71 @@ textarea {
   outline-offset: 2px;
 }
 
+/* スクロールバー: 細く、つまみは丸く、溝は描かない（MediaShelf と同じ） */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: var(--thumb) padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--thumb-hover);
+}
+
+/* チェックボックス・ラジオボタン: 角の丸い四角（ラジオは丸）。入れると橙で塗る */
+input[type="checkbox"],
+input[type="radio"] {
+  appearance: none;
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  border: 1.5px solid var(--sub);
+  border-radius: 5px;
+  background: var(--panel-2);
+  vertical-align: middle;
+  cursor: pointer;
+}
+
+input[type="radio"] {
+  border-radius: 50%;
+}
+
+input[type="checkbox"]:hover:not(:disabled),
+input[type="radio"]:hover:not(:disabled) {
+  border-color: var(--accent-text);
+}
+
+input[type="checkbox"]:checked {
+  border-color: var(--accent);
+  background: var(--accent) var(--check-mark) center / 14px no-repeat;
+}
+
+input[type="radio"]:checked {
+  border-color: var(--accent);
+  background: radial-gradient(circle, var(--accent) 0 4px, var(--panel-2) 4.5px);
+}
+
+input[type="checkbox"]:disabled,
+input[type="radio"]:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+input[type="range"] {
+  accent-color: var(--accent);
+}
+
 /* ---- レイアウト ---- */
 .app {
   display: flex;
@@ -108,43 +200,77 @@ textarea {
   overflow: clip;
 }
 
-/* サイドバーは画面の高さに固定し、ページの長さに関係なく同じ位置に出す。スクロールするのは右側だけ */
+/* サイドバーは地の上に浮かぶ角丸のカード（MediaShelf と同じ）。画面の高さに固定し、ページの長さに関係なく同じ位置に出す。
+   スクロールするのは右側だけ。上から橙が少しにじむ */
 .sidebar {
   position: relative;
-  flex: 0 0 220px;
-  height: 100vh;
+  flex: 0 0 224px;
+  height: calc(100vh - 16px);
+  margin: 8px 0 8px 8px;
   /* サイドバーは動かさない。窓がとても低いときだけホイールで届くよう、スクロールバーは出さずに残す */
   overflow-y: auto;
   scrollbar-width: none;
   overscroll-behavior: contain;
-  background: var(--panel);
-  padding: 18px 12px 14px;
+  border-radius: 16px;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--accent) 10%, transparent) 0, transparent 35%),
+    var(--panel);
+  padding: 12px 10px 10px;
   display: flex;
   flex-direction: column;
   gap: 2px;
 }
 
+/* 見出しカード: 窯のれんが色のグラデーションに、白いロゴと名前 */
 .brand {
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 2px 12px 18px;
-  font-size: 20px;
+  gap: 9px;
+  margin-bottom: 6px;
+  padding: 7px 8px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #c85a22, #8f3a14);
+  color: #fff;
+  font-size: 15px;
   font-weight: 700;
   letter-spacing: 0.01em;
+}
+
+.brand-tile {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  background: rgb(255 255 255 / 0.24);
+}
+
+.nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* 見出し（作る・集める） */
+.nav-heading {
+  margin: 10px 0 3px 12px;
+  color: var(--sub);
+  font-size: 13px;
+  font-weight: 700;
 }
 
 .nav-item {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 12px;
-  min-height: 42px;
-  padding: 0 10px 0 14px;
+  gap: 10px;
+  min-height: 38px;
+  padding: 5px 10px 5px 6px;
   border: none;
-  border-radius: 10px;
+  border-radius: 999px;
   background: transparent;
-  color: var(--sub);
+  color: var(--text);
   font-weight: 500;
   text-align: left;
   cursor: pointer;
@@ -152,33 +278,29 @@ textarea {
 
 .nav-item:hover {
   background: var(--panel-2);
-  color: var(--text);
 }
 
+/* 開いている画面: 淡い橙の地と橙の文字 */
 .nav-item[aria-current="page"] {
-  background: var(--panel-2);
-  color: var(--text);
+  background: var(--accent-soft);
+  color: var(--accent-text);
   font-weight: 700;
 }
 
-/* 開いている画面の印: 左の細い橙の線と、橙のアイコン */
-.nav-item[aria-current="page"]::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 11px;
-  bottom: 11px;
-  width: 3px;
-  border-radius: 3px;
-  background: var(--accent);
-}
-
-.nav-icon {
+/* 項目の左の色付きのタイル（色は App.tsx の --tile。上を白へ少し寄せる） */
+.nav-tile {
   flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--tile) 82%, #fff), var(--tile));
+  color: #fff;
 }
 
-.nav-item[aria-current="page"] .nav-icon {
-  color: var(--accent);
+.nav-tile svg {
+  stroke-width: 2.1;
 }
 
 .nav-label {
@@ -214,6 +336,16 @@ textarea {
   color: var(--warn);
 }
 
+/* 開いている項目（淡い橙の地）の上では、印の地を濃くして見分ける */
+.nav-item[aria-current="page"] .nav-badge {
+  background: var(--panel);
+}
+
+.nav-item[aria-current="page"] .nav-badge.live:not(.paused) {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
 .live-dot {
   width: 7px;
   height: 7px;
@@ -235,6 +367,7 @@ textarea {
 
 /* 下の窯の温度（押すと窯の温度の画面へ） */
 .heat {
+  flex: 0 0 auto;
   margin-top: auto;
   display: flex;
   flex-direction: column;
@@ -242,7 +375,7 @@ textarea {
   width: 100%;
   padding: 12px 14px;
   border: none;
-  border-radius: 12px;
+  border-radius: 14px;
   background: var(--panel-2);
   color: var(--text);
   text-align: left;
@@ -296,8 +429,60 @@ textarea {
 .heat-bar span {
   flex: 1;
   height: 6px;
-  border-radius: 2px;
+  border-radius: 3px;
   background: var(--line);
+}
+
+/* 一覧の下の段（窯の温度・設定）: 区切り線の下に、小さめのタイルで横に並べる。狭いときは縦に。
+   窓が低くてサイドバーがあふれても（ComfyUI につながらないときのカードが出たときなど）、下に貼り付けて隠さない。
+   サイドバーの下の余白（10px）まで地を伸ばし、下を通る中身を隠す */
+.nav-foot {
+  position: sticky;
+  bottom: -10px;
+  z-index: 1;
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin: 6px 0 -10px;
+  padding: 6px 0 10px;
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+}
+
+/* 低い窓では、サイドバーの間を少し詰める */
+@media (max-height: 720px) {
+  .nav-heading {
+    margin-top: 6px;
+  }
+
+  .nav-item {
+    min-height: 34px;
+  }
+
+  .heat {
+    padding: 9px 12px;
+  }
+}
+
+.nav-foot .nav-item {
+  flex: 1 1 96px;
+  min-width: 0;
+  min-height: 34px;
+  gap: 8px;
+  padding: 4px 8px 4px 5px;
+  font-size: 13px;
+}
+
+.nav-foot .nav-tile {
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+}
+
+.nav-foot .nav-tile svg {
+  width: 13px;
+  height: 13px;
 }
 
 .main {
@@ -315,7 +500,7 @@ textarea {
 
 .page-title {
   margin: 0;
-  font-size: 26px;
+  font-size: 22px;
   font-weight: 700;
 }
 
@@ -430,15 +615,55 @@ textarea {
 .input,
 .textarea,
 .select {
-  min-height: 44px;
-  padding: 0 12px;
+  min-height: 42px;
+  padding: 0 14px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: 12px;
   background: var(--bg);
+  transition: border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.input:hover:not(:disabled):not(:focus),
+.textarea:hover:not(:disabled):not(:focus),
+.select:hover:not(:disabled):not(:focus) {
+  border-color: color-mix(in srgb, var(--sub) 45%, var(--line));
+}
+
+/* フォーカス: 外の線ではなく、枠を橙にして淡い橙でふちどる（MediaShelf の検索欄と同じ） */
+.input:focus-visible,
+.textarea:focus-visible,
+.select:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+/* 選ぶ欄: 矢印を自前で描く（右の余白に） */
+.select {
+  appearance: none;
+  padding-right: 40px;
+  background-image: var(--chevron);
+  background-repeat: no-repeat;
+  background-position: right 14px center;
+  background-size: 16px 16px;
+  cursor: pointer;
+}
+
+/* 検索の欄: MediaShelf と同じ、左に虫めがねの付いた丸い、塗った欄 */
+.input[type="search"] {
+  padding-left: 40px;
+  border-color: transparent;
+  border-radius: 999px;
+  background: var(--panel-2) var(--magnifier) no-repeat 15px center / 16px 16px;
+}
+
+/* ライトでは塗りが地に近いので、枠を残す */
+:root[data-theme="light"] .input[type="search"]:not(:focus-visible) {
+  border-color: var(--line);
 }
 
 .textarea {
-  padding: 12px;
+  padding: 12px 14px;
   line-height: 1.7;
   resize: vertical;
 }
@@ -465,22 +690,29 @@ textarea {
   color: var(--accent);
 }
 
+/* ボタン: 丸い（ピルの）形。MediaShelf と同じく、押せないときは薄くせず、灰色の地にはっきりした文字にする
+   （薄くした橙の上の薄い文字は読みにくい） */
 .btn {
-  min-height: 44px;
-  padding: 0 18px;
+  min-height: 42px;
+  padding: 0 20px;
   border: none;
-  border-radius: 10px;
+  border-radius: 999px;
   background: var(--panel-2);
-  font-weight: 500;
+  font-weight: 600;
   cursor: pointer;
+  transition: background-color 0.12s ease;
 }
 
 .btn:hover:not(:disabled) {
   background: var(--panel-3);
 }
 
-.btn:disabled {
-  opacity: 0.5;
+.btn:disabled,
+.btn.primary:disabled,
+.btn.soft:disabled,
+.btn.danger:disabled {
+  background: var(--panel-3);
+  color: var(--sub);
   cursor: not-allowed;
 }
 
@@ -518,12 +750,13 @@ textarea {
 
 .btn.small {
   min-height: 30px;
-  padding: 0 10px;
+  padding: 0 12px;
   font-size: 13px;
 }
 
 .btn.big {
   min-height: 52px;
+  padding: 0 24px;
   font-size: 17px;
 }
 
@@ -536,19 +769,20 @@ textarea {
   font-size: 14px;
 }
 
+/* 切り替え: 丸い溝の中で、選んだものだけ浮かせる */
 .segmented {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 4px;
   padding: 4px;
-  border-radius: 10px;
-  background: var(--bg);
+  border-radius: 999px;
+  background: var(--seg-bg);
 }
 
 .segmented button {
-  min-height: 40px;
+  min-height: 36px;
   border: none;
-  border-radius: 8px;
+  border-radius: 999px;
   background: transparent;
   color: var(--sub);
   cursor: pointer;
@@ -559,9 +793,10 @@ textarea {
 }
 
 .segmented button[aria-pressed="true"] {
-  background: var(--panel-2);
+  background: var(--seg-on);
   color: var(--text);
   font-weight: 700;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.18);
 }
 
 /* ボタンを並べる行 */
@@ -592,12 +827,15 @@ textarea {
   cursor: pointer;
 }
 
-.toggle-chip:hover:not(:disabled),
-.toggle-chip.on {
-  border-color: var(--accent);
+.toggle-chip:hover:not(:disabled):not(.on) {
+  background: var(--panel-3);
+  color: var(--text);
 }
 
+/* 入っているもの: 淡い橙の地に橙の枠と文字 */
 .toggle-chip.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
   color: var(--accent-text);
 }
 
@@ -662,13 +900,21 @@ kbd {
   cursor: pointer;
 }
 
-.filter-chip:hover {
-  border-color: var(--accent);
+.filter-chip:hover:not(.on) {
+  background: var(--panel-3);
 }
 
+/* 絞り込み中: 橙で塗る（MediaShelf の絞り込みのボタンと同じ） */
 .filter-chip.on {
   border-color: var(--accent);
-  color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+
+.filter-chip.on .filter-count {
+  color: inherit;
+  opacity: 0.8;
 }
 
 .filter-count {
@@ -868,7 +1114,7 @@ kbd {
   width: 40px;
   height: 40px;
   border: none;
-  border-radius: 10px;
+  border-radius: 999px;
   background: var(--panel-2);
   color: var(--text);
   cursor: pointer;
@@ -988,34 +1234,40 @@ kbd {
   }
 }
 
-/* 設定画面: 上に分類のタブ、中身は1列 */
-.settings-tabs {
+/* タブ（設定の分類・レシピ帳の中身）: MediaShelf と同じく、1 つずつ丸い札にして並べ、選んだものを橙で塗る。
+   入らなければ次の行へ折り返す */
+.settings-tabs,
+.tabs {
   display: flex;
-  gap: 4px;
-  padding: 4px;
-  border-radius: 12px;
-  background: var(--panel);
-  overflow-x: auto;
-  scrollbar-width: thin;
+  flex-wrap: wrap;
+  gap: 8px;
   flex-shrink: 0;
 }
 
-.settings-tabs button {
+.settings-tabs button,
+.tabs button {
   flex: 0 0 auto;
-  min-height: 40px;
+  min-height: 36px;
   padding: 0 16px;
   border: none;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--sub);
+  border-radius: 999px;
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: 14px;
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
 }
 
-.settings-tabs button[aria-selected="true"] {
-  background: var(--panel-2);
-  color: var(--text);
+.settings-tabs button:hover:not([aria-selected="true"]),
+.tabs button:hover:not([aria-selected="true"]) {
+  background: var(--panel-3);
+}
+
+.settings-tabs button[aria-selected="true"],
+.tabs button[aria-selected="true"] {
+  background: var(--accent);
+  color: var(--on-accent);
   font-weight: 700;
 }
 
@@ -1033,25 +1285,27 @@ kbd {
 }
 
 .icon-btn {
-  flex: 0 0 44px;
+  flex: 0 0 42px;
   display: inline-grid;
   place-items: center;
-  width: 44px;
-  min-height: 44px;
+  width: 42px;
+  min-height: 42px;
   padding: 0;
   border: none;
-  border-radius: 10px;
+  border-radius: 999px;
   background: var(--panel-2);
   color: var(--text);
   cursor: pointer;
 }
 
 .icon-btn:hover:not(:disabled) {
-  color: var(--accent);
+  background: var(--panel-3);
+  color: var(--accent-text);
 }
 
 .icon-btn:disabled {
-  opacity: 0.5;
+  background: var(--panel-3);
+  color: var(--sub);
   cursor: not-allowed;
 }
 
@@ -1320,29 +1574,6 @@ kbd {
   vertical-align: middle;
 }
 
-/* ---- タブ ---- */
-.tabs {
-  display: flex;
-  gap: 4px;
-  border-bottom: 1px solid var(--line);
-}
-
-.tabs button {
-  min-height: 44px;
-  padding: 0 18px;
-  border: none;
-  border-bottom: 3px solid transparent;
-  background: transparent;
-  color: var(--sub);
-  cursor: pointer;
-}
-
-.tabs button[aria-selected="true"] {
-  border-bottom-color: var(--accent);
-  color: var(--text);
-  font-weight: 700;
-}
-
 /* ---- 窯出し（一覧） ---- */
 .tile-grid {
   display: grid;
@@ -1369,7 +1600,7 @@ kbd {
 .tile {
   position: relative;
   aspect-ratio: 2 / 3;
-  border-radius: 14px;
+  border-radius: 12px;
   overflow: hidden;
   background: var(--panel-2);
   transition: transform 0.18s ease;
@@ -1406,8 +1637,9 @@ kbd {
   transform: scale(1.04);
 }
 
+/* 選んだもの: MediaShelf と同じ細めの橙の枠（右上の丸い印は .tile-pick） */
 .tile.picked {
-  outline: 3px solid var(--accent);
+  outline: 2.5px solid var(--accent);
   outline-offset: 2px;
 }
 
@@ -1540,33 +1772,31 @@ kbd {
   gap: 10px 16px;
 }
 
+/* 窯出しの表示の切り替え: 設定のタブと同じ丸い札（数を添える） */
 .pill-tabs {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
-  padding: 4px;
-  border-radius: 999px;
-  background: var(--panel);
+  gap: 8px;
 }
 
 .pill-tabs button {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  min-height: 38px;
-  padding: 0 16px;
+  min-height: 36px;
+  padding: 0 14px 0 16px;
   border: none;
   border-radius: 999px;
-  background: transparent;
-  color: var(--sub);
+  background: var(--panel-2);
+  color: var(--text);
   font: inherit;
   font-size: 14px;
+  font-weight: 500;
   cursor: pointer;
 }
 
 .pill-tabs button:hover:not([aria-selected="true"]) {
-  color: var(--text);
-  background: var(--panel-2);
+  background: var(--panel-3);
 }
 
 .pill-tabs button[aria-selected="true"] {
@@ -1579,7 +1809,7 @@ kbd {
   min-width: 22px;
   padding: 1px 7px;
   border-radius: 999px;
-  background: var(--panel-2);
+  background: var(--panel-3);
   color: var(--sub);
   font-size: 12px;
   font-weight: 600;
@@ -1601,19 +1831,20 @@ kbd {
   font-size: 13px;
 }
 
+/* 画像の大きさ（小・中・大）: 切り替え（.segmented）と同じ、丸い溝の中で選んだものだけ浮かせる */
 .density {
   display: flex;
   gap: 2px;
   padding: 3px;
-  border-radius: 10px;
-  background: var(--panel);
+  border-radius: 999px;
+  background: var(--seg-bg);
 }
 
 .density button {
-  min-width: 34px;
-  min-height: 32px;
+  min-width: 36px;
+  min-height: 30px;
   border: none;
-  border-radius: 8px;
+  border-radius: 999px;
   background: transparent;
   color: var(--sub);
   font: inherit;
@@ -1621,10 +1852,15 @@ kbd {
   cursor: pointer;
 }
 
+.density button:hover:not([aria-pressed="true"]) {
+  color: var(--text);
+}
+
 .density button[aria-pressed="true"] {
-  background: var(--panel-2);
+  background: var(--seg-on);
   color: var(--text);
   font-weight: 700;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.18);
 }
 
 .badge {
@@ -1811,7 +2047,7 @@ kbd {
 @media (max-width: 720px) {
   /* 狭くてもサイドバーは左に固定したまま、幅だけ詰める */
   .sidebar {
-    flex-basis: 168px;
+    flex-basis: 172px;
   }
   .main {
     padding: 20px 16px;
@@ -2046,7 +2282,7 @@ kbd {
   flex-direction: column;
   gap: 8px;
   padding: 12px 14px;
-  border-radius: 12px;
+  border-radius: 14px;
   background: var(--panel-2);
   border: 1px solid var(--bad);
   font-size: 13px;
@@ -2060,6 +2296,15 @@ kbd {
   min-height: 36px;
   width: 100%;
   font-size: 13px;
+}
+
+/* カードの地（--panel-2）と同じ色にならないよう、1 段明るくする */
+.side-conn .btn:not(.primary):not(:disabled) {
+  background: var(--panel-3);
+}
+
+.side-conn .btn:not(.primary):not(:disabled):hover {
+  background: color-mix(in srgb, var(--panel-3) 80%, var(--text));
 }
 
 .side-conn + .heat {
@@ -2478,17 +2723,25 @@ kbd {
 }
 
 /* ---- 焼成画面: 下の帯（枚数・品質ゲート・火を入れる。焼いている間は進み具合） ----
- * .main の直下にあり、スクロールしても画面の下に貼り付く。.main の余白ぶん左右と下へ広げて端まで届かせ、
- * 貼り付く位置も余白ぶん下げる（WebView は .main の余白の内側を基準にするため）。
+ * .main の直下にあり、スクロールしても画面の下に貼り付く。サイドバーと同じく、窓の下に浮かぶ角丸のカードにする。
+ * .main の余白（上下 28px・左右 32px）のうち、左右は 16px・下は 16px ぶん広げ、窓の端から 16px・12px あける。
+ * 貼り付く位置も余白に合わせて下げる（WebView は .main の余白の内側を基準にするため、-28px + 12px）。
  * ページが短いときは margin-top: auto で下へ寄せる */
 .fire-bar {
   position: sticky;
-  bottom: -28px;
+  bottom: -16px;
   z-index: 5;
-  margin: auto -32px -28px;
-  padding: 12px 32px 14px;
+  /* 広い窓でも、上のカード（最大 1280px）の左右から 16px はみ出す幅まで */
+  max-width: 1312px;
+  margin: auto -16px -16px;
+  padding: 12px 18px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
   background: var(--panel);
-  border-top: 1px solid var(--line);
+  /* 1 つ目の影は地の色で、帯の左右と下のすき間（スクロールした中身が下を通る）をふさぐ */
+  box-shadow:
+    0 14px 0 16px var(--bg),
+    var(--shadow-float);
 }
 
 /* 中身はページと同じ幅まで */
@@ -2501,7 +2754,7 @@ kbd {
 }
 
 .fire-bar.running {
-  border-top-color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 65%, var(--line));
 }
 
 /* 試し焼きのボタンは、ここへ差し込まれる */
@@ -2856,11 +3109,12 @@ kbd {
   white-space: nowrap;
 }
 
-/* ---- お知らせ（数秒で消える） ---- */
+/* ---- お知らせ（数秒で消える） ----
+ * 右側（.main）の真ん中に出す。サイドバーは左の余白 8px ＋ 幅 224px なので、その半分（116px）右へずらす */
 .toasts {
   position: fixed;
   top: 16px;
-  left: calc(50% + 110px);
+  left: calc(50% + 116px);
   transform: translateX(-50%);
   z-index: 1000;
   display: flex;
@@ -2876,12 +3130,12 @@ kbd {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 8px 8px 8px 14px;
+  padding: 8px 8px 8px 16px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: 16px;
   background: var(--float);
   color: var(--text);
-  box-shadow: 0 10px 28px rgb(0 0 0 / 0.28);
+  box-shadow: var(--shadow-float);
   font-size: 14px;
   line-height: 1.5;
   pointer-events: auto;
@@ -2919,7 +3173,7 @@ kbd {
   width: 28px;
   height: 28px;
   border: none;
-  border-radius: 8px;
+  border-radius: 999px;
   background: transparent;
   color: var(--sub);
   cursor: pointer;
@@ -2941,10 +3195,11 @@ kbd {
 .ask {
   width: min(460px, 92vw);
   padding: 22px 22px 18px;
-  border: none;
-  border-radius: 16px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
   background: var(--panel);
   color: var(--text);
+  box-shadow: var(--shadow-float);
 }
 
 .ask::backdrop {
@@ -2979,6 +3234,7 @@ kbd {
 }
 
 /* ---- 右クリックのメニュー ---- */
+/* MediaShelf と同じ: 角丸 14px のカードに、角丸 9px の項目 */
 .ctx-menu {
   position: fixed;
   z-index: 1001;
@@ -2986,11 +3242,11 @@ kbd {
   flex-direction: column;
   min-width: 220px;
   max-width: 320px;
-  padding: 5px;
+  padding: 4px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 14px;
   background: var(--float);
-  box-shadow: 0 12px 32px rgb(0 0 0 / 0.32);
+  box-shadow: var(--shadow-float);
 }
 
 .ctx-menu button {
@@ -2999,7 +3255,7 @@ kbd {
   min-height: 34px;
   padding: 0 12px;
   border: none;
-  border-radius: 6px;
+  border-radius: 9px;
   background: transparent;
   color: var(--text);
   font-size: 14px;
@@ -3030,14 +3286,18 @@ kbd {
 
 @media (max-width: 720px) {
   .fire-bar {
-    bottom: -20px;
-    margin: auto -16px -20px;
-    padding: 10px 16px 12px;
+    bottom: -12px;
+    margin: auto -8px -12px;
+    padding: 10px 14px;
+    border-radius: 16px;
+    box-shadow:
+      0 10px 0 8px var(--bg),
+      var(--shadow-float);
   }
 
   .toasts {
-    left: calc(50% + 84px);
-    max-width: calc(100vw - 200px);
+    left: calc(50% + 90px);
+    max-width: calc(100vw - 210px);
   }
 }
 
@@ -3076,27 +3336,28 @@ kbd {
   flex-direction: column;
 }
 
+/* 上の帯（サイトの切り替え・アドレス）: 地の上に、丸い札とアドレス欄を置く（MediaShelf のサイトの画面と同じ） */
 .site-top {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 10px 12px 8px;
-  background: var(--panel);
+  gap: 8px;
+  padding: 10px 12px 10px 16px;
+  background: var(--bg);
 }
 
 .site-tabs {
   display: flex;
-  gap: 4px;
+  gap: 6px;
   overflow-x: auto;
   scrollbar-width: thin;
 }
 
 .site-tabs button {
   flex: 0 0 auto;
-  min-height: 34px;
+  min-height: 32px;
   padding: 0 14px;
   border: none;
-  border-radius: 8px;
+  border-radius: 999px;
   background: transparent;
   color: var(--sub);
   font-size: 14px;
@@ -3109,8 +3370,8 @@ kbd {
 }
 
 .site-tabs button[aria-selected="true"] {
-  background: var(--accent-soft);
-  color: var(--accent-text);
+  background: var(--accent);
+  color: var(--on-accent);
   font-weight: 700;
 }
 
@@ -3128,7 +3389,7 @@ kbd {
   height: 36px;
   padding: 0;
   border: none;
-  border-radius: 8px;
+  border-radius: 999px;
   background: transparent;
   color: var(--sub);
   cursor: pointer;
@@ -3153,18 +3414,24 @@ kbd {
   height: 20px;
 }
 
+/* アドレス欄: 丸い、塗った欄（MediaShelf の検索欄と同じ） */
 .site-address {
   flex: 1;
   min-width: 0;
   min-height: 36px;
   margin: 0 4px;
+  border-color: transparent;
+  border-radius: 999px;
+  background: var(--panel-2);
   font-size: 14px;
 }
 
+/* 右の欄はサイドバーと同じ、角丸の浮かぶカード（右に 8px あける） */
 .site-body {
   flex: 1;
   min-height: 0;
   display: flex;
+  padding-right: 8px;
 }
 
 .site-slot {
@@ -3177,16 +3444,33 @@ kbd {
   text-align: center;
 }
 
+/* 幅を変えるつまみ: カードの左のすき間に、縦の短い丸い棒を出す（乗せる・フォーカスで橙） */
 .site-resizer {
-  flex: 0 0 6px;
-  background: var(--panel-2);
+  position: relative;
+  flex: 0 0 10px;
+  background: transparent;
   cursor: col-resize;
   touch-action: none;
 }
 
-.site-resizer:hover,
+.site-resizer::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 3px;
+  width: 4px;
+  height: 44px;
+  margin-top: -22px;
+  border-radius: 999px;
+  background: var(--panel-3);
+}
+
+.site-resizer:hover::after,
+.site-resizer:focus-visible::after {
+  background: var(--accent);
+}
+
 .site-resizer:focus-visible {
-  background: var(--accent-soft);
   outline: none;
 }
 
@@ -3195,14 +3479,16 @@ kbd {
   min-height: 0;
   display: flex;
   flex-direction: column;
+  border-radius: 16px;
+  overflow: hidden;
   background: var(--panel);
 }
 
+/* 右の欄の切り替え: 同じ幅の丸い札を並べ、選んだものを橙で塗る */
 .side-tabs {
   display: flex;
-  gap: 2px;
-  padding: 0 8px;
-  border-bottom: 1px solid var(--line);
+  gap: 6px;
+  padding: 10px 12px 8px;
 }
 
 .side-tabs button {
@@ -3211,20 +3497,30 @@ kbd {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 42px;
+  min-height: 34px;
   padding: 0 8px;
   border: none;
-  border-bottom: 3px solid transparent;
-  background: transparent;
-  color: var(--sub);
+  border-radius: 999px;
+  background: var(--panel-2);
+  color: var(--text);
   font-size: 14px;
+  white-space: nowrap;
   cursor: pointer;
 }
 
+.side-tabs button:hover:not([aria-selected="true"]) {
+  background: var(--panel-3);
+}
+
 .side-tabs button[aria-selected="true"] {
-  border-bottom-color: var(--accent);
-  color: var(--text);
+  background: var(--accent);
+  color: var(--on-accent);
   font-weight: 700;
+}
+
+.side-tabs button[aria-selected="true"] .tab-count {
+  background: var(--on-accent);
+  color: var(--accent-text);
 }
 
 .tab-count {
@@ -3684,14 +3980,14 @@ kbd {
 }
 
 /* 下の帯（お知らせと、進めているもの） */
+/* 下の一行（お知らせ・進めているもの）: 地の上に置く */
 .site-status {
   flex: 0 0 40px;
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 0 8px 0 14px;
-  border-top: 1px solid var(--line);
-  background: var(--panel);
+  padding: 0 12px 0 16px;
+  background: var(--bg);
   font-size: 14px;
 }
 
@@ -4182,7 +4478,7 @@ kbd {
   display: block;
   width: 52px;
   height: 52px;
-  border-radius: 6px;
+  border-radius: 8px;
   object-fit: cover;
   background: var(--panel-2);
 }
@@ -4545,6 +4841,7 @@ kbd {
   overflow-y: auto;
   padding: 6px;
 }
+/* 左の一覧の行: MediaShelf のビューアの一覧と同じく、角丸 12px。選んだ行は淡い橙の地 */
 .rv-item {
   display: flex;
   align-items: center;
@@ -4552,8 +4849,7 @@ kbd {
   width: 100%;
   padding: 6px;
   border: none;
-  border-left: 3px solid transparent;
-  border-radius: 8px;
+  border-radius: 12px;
   background: transparent;
   color: var(--text);
   text-align: left;
@@ -4564,13 +4860,12 @@ kbd {
 }
 .rv-item[aria-current="true"] {
   background: var(--accent-soft);
-  border-left-color: var(--accent);
 }
 .rv-item img {
   flex: 0 0 auto;
   width: 52px;
   height: 52px;
-  border-radius: 6px;
+  border-radius: 8px;
   object-fit: cover;
   background: var(--panel-2);
 }

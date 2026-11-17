@@ -1,12 +1,14 @@
 // Kiln らしさを出す小さな部品: ロゴ、導火線、器。
 import { useState } from "react";
 
-export function KilnIcon({ size = 32 }: { size?: number }) {
+/**
+ * サイドバーの見出しカードに置くロゴ（アプリのアイコンと同じ窯と炎）。
+ * 地の四角は描かず、窯の口は抜いて、下の見出しカードの色を透かす（MediaShelf の見出しカードと同じ置き方）
+ */
+export function KilnGlyph({ size = 22 }: { size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 128 128" aria-hidden="true">
-      <rect width="128" height="128" rx="28" fill="#7C2D12" />
-      <path d="M30 98 V62 A34 34 0 0 1 98 62 V98 Z" fill="#FFFFFF" />
-      <path d="M48 98 V74 A16 16 0 0 1 80 74 V98 Z" fill="#7C2D12" />
+    <svg width={size} height={size} viewBox="24 24 80 80" aria-hidden="true">
+      <path fillRule="evenodd" d="M30 98 V62 A34 34 0 0 1 98 62 V98 Z M48 98 V74 A16 16 0 0 1 80 74 V98 Z" fill="#FFFFFF" />
       <path d="M64 96 C54 90 55 80 64 70 C73 80 74 90 64 96 Z" fill="#FDBA74" />
     </svg>
   );

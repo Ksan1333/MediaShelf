@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { Icon, type IconName } from "./components/icons";
-import { KilnIcon } from "./components/kiln";
+import { KilnGlyph } from "./components/kiln";
 import { OverlayHost, suppressDefaultContextMenu, toast } from "./components/Overlay";
 import type { ModelCtx } from "./components/RefInfo";
 import { RefViewerHost } from "./components/RefViewer";
@@ -35,15 +35,25 @@ import { useKilnActivity } from "./lib/kiln";
 
 type ScreenId = "fire" | "recipes" | "kilnout" | "site" | "materials" | "heat" | "settings";
 
-const SCREENS: { id: ScreenId; label: string; icon: IconName; note: string }[] = [
-  { id: "fire", label: "焼成", icon: "fire", note: "依頼文から本文を作って焼く" },
-  { id: "recipes", label: "レシピ帳", icon: "book", note: "保存したプロンプトとキャラクター" },
-  { id: "kilnout", label: "窯出し", icon: "images", note: "焼き上がった画像" },
-  { id: "site", label: "サイト", icon: "globe", note: "Civitai・Hugging Face・投稿サイトを見て、モデルの DL・作例の保存" },
-  { id: "materials", label: "素材", icon: "box", note: "手持ちのモデル・LoRA の ON / OFF・削除" },
-  { id: "heat", label: "窯の温度", icon: "thermo", note: "GPU の温度と負荷" },
-  { id: "settings", label: "設定", icon: "sliders", note: "接続・判定・保存先など" },
+/**
+ * サイドバーの項目。MediaShelf と同じく、見出しごとにまとめ（group）、項目の左に色付きのタイル（tile）を置く。
+ * 「foot」は一覧の下の段（窯の温度・設定）。タイルの色は Kiln の色（炎・釉薬・土）から選び、白いアイコンとの差を 3:1 以上にしてある
+ */
+const SCREENS: { id: ScreenId; label: string; icon: IconName; note: string; group: "make" | "gather" | "foot"; tile: string }[] = [
+  { id: "fire", label: "焼成", icon: "fire", note: "依頼文から本文を作って焼く", group: "make", tile: "#D9622B" },
+  { id: "recipes", label: "レシピ帳", icon: "book", note: "保存したプロンプトとキャラクター", group: "make", tile: "#B87D17" },
+  { id: "kilnout", label: "窯出し", icon: "images", note: "焼き上がった画像", group: "make", tile: "#3E8F82" },
+  { id: "site", label: "サイト", icon: "globe", note: "Civitai・Hugging Face・投稿サイトを見て、モデルの DL・作例の保存", group: "gather", tile: "#4A7DBF" },
+  { id: "materials", label: "素材", icon: "box", note: "手持ちのモデル・LoRA の ON / OFF・削除", group: "gather", tile: "#9A6440" },
+  { id: "heat", label: "窯の温度", icon: "thermo", note: "GPU の温度と負荷", group: "foot", tile: "#C8402F" },
+  { id: "settings", label: "設定", icon: "sliders", note: "接続・判定・保存先など", group: "foot", tile: "#6F665C" },
 ];
+
+/** サイドバーの見出し */
+const NAV_GROUPS = [
+  { id: "make", label: "作る" },
+  { id: "gather", label: "集める" },
+] as const;
 
 const HEAT_COLORS = ["#7C2D12", "#B4501C", "#F08A4B", "#FBBF24", "#FDE68A"];
 
@@ -267,19 +277,35 @@ export default function App() {
     return null;
   }
 
+  /** サイドバーの項目（色付きのタイル・名前・右の印） */
+  function navItem(s: (typeof SCREENS)[number]) {
+    return (
+      <button key={s.id} type="button" className="nav-item" aria-current={screen === s.id ? "page" : undefined} title={s.note} onClick={() => setScreen(s.id)}>
+        <span className="nav-tile" style={{ "--tile": s.tile } as CSSProperties} aria-hidden="true">
+          <Icon name={s.icon} size={16} />
+        </span>
+        <span className="nav-label">{s.label}</span>
+        {badge(s.id)}
+      </button>
+    );
+  }
+
   return (
     <div className={`app${screen === "site" ? " site-mode" : ""}`}>
       <nav className="sidebar" aria-label="メインメニュー">
         <div className="brand">
-          <KilnIcon size={30} />
+          <span className="brand-tile" aria-hidden="true">
+            <KilnGlyph size={22} />
+          </span>
           Kiln
         </div>
-        {SCREENS.map((s) => (
-          <button key={s.id} type="button" className="nav-item" aria-current={screen === s.id ? "page" : undefined} title={s.note} onClick={() => setScreen(s.id)}>
-            <Icon name={s.icon} className="nav-icon" />
-            <span className="nav-label">{s.label}</span>
-            {badge(s.id)}
-          </button>
+        {NAV_GROUPS.map((g) => (
+          <div key={g.id} className="nav-group" role="group" aria-labelledby={`nav-group-${g.id}`}>
+            <div className="nav-heading" id={`nav-group-${g.id}`}>
+              {g.label}
+            </div>
+            {SCREENS.filter((s) => s.group === g.id).map(navItem)}
+          </div>
         ))}
         {connection === "ng" && !crash && (
           <div className="side-conn" role="status">
@@ -307,6 +333,7 @@ export default function App() {
             ))}
           </span>
         </button>
+        <div className="nav-foot">{SCREENS.filter((s) => s.group === "foot").map(navItem)}</div>
       </nav>
 
       <main className={`main${screen === "site" ? " site-main" : ""}`}>
