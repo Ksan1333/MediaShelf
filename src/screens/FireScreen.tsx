@@ -37,6 +37,7 @@ import { hiresSpecFrom, pickUpscaler } from "../lib/civitai";
 import { Fuse, Pot, type PotState } from "../components/kiln";
 import { Fold } from "../components/Fold";
 import { toast } from "../components/Overlay";
+import { openRefViewer } from "../components/RefViewer";
 import { QueuePanel } from "../components/QueuePanel";
 import { RecipePicker } from "../components/RecipePicker";
 import { TryOutPanel } from "../components/TryOutPanel";
@@ -698,6 +699,9 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
               </button>
               <button type="button" className="btn" onClick={() => setPickerOpen(true)} disabled={running}>
                 レシピから選ぶ
+              </button>
+              <button type="button" className="btn" onClick={() => openRefViewer()} disabled={running} title="保存した作例（Civitai の画像）をビュワーで見て、「焼成の画面に反映」で同じ設定を入れます">
+                作例から選ぶ
               </button>
               {draftNote && <span className="muted">LLM のメモ: {draftNote}</span>}
             </div>

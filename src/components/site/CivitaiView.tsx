@@ -1,6 +1,7 @@
 // サイトの画面の右の欄: Civitai のモデル・画像・投稿のページの中身（ダウンロード・ON/OFF・作例に保存・焼成の画面に反映）。
 import { useEffect, useState } from "react";
 import { toast } from "../Overlay";
+import { openRefViewer } from "../RefViewer";
 import {
   api,
   BASE_MODELS,
@@ -68,9 +69,17 @@ export function CivitaiView({ result, ctx }: { result: ImportResult; ctx: PanelC
 function SaveButton({ id, ctx, label = "作例に保存" }: { id: number; ctx: PanelCtx; label?: string }) {
   const saved = ctx.saved.has(id);
   const saving = savingIds(ctx.refJobs).has(id);
+  if (saved) {
+    // 保存済みなら、作例のビュワーでその画像を見る
+    return (
+      <button type="button" className="btn small" onClick={() => openRefViewer({ startSourceId: String(id) })} title="保存済み。作例のビュワーで見ます">
+        保存済み・見る
+      </button>
+    );
+  }
   return (
-    <button type="button" className="btn small" disabled={saved || saving} onClick={() => ctx.onSaveRefs({ imageIds: [id] })}>
-      {saved ? "保存済み" : saving ? "保存中…" : label}
+    <button type="button" className="btn small" disabled={saving} onClick={() => ctx.onSaveRefs({ imageIds: [id] })}>
+      {saving ? "保存中…" : label}
     </button>
   );
 }
@@ -457,6 +466,16 @@ function PostView({ result, ctx }: { result: Extract<ImportResult, { kind: "post
         <button type="button" className="btn primary" disabled={images.length === 0 || savedCount === images.length} onClick={() => ctx.onSaveRefs({ postIds: [result.postId] })}>
           {savedCount === images.length && images.length > 0 ? "すべて保存済み" : `投稿の画像をすべて作例に保存（${images.length - savedCount} 枚）`}
         </button>
+        {savedCount > 0 && (
+          <button
+            type="button"
+            className="btn"
+            onClick={() => openRefViewer({ scope: { label: `投稿 #${result.postId} だけ`, postId: String(result.postId) } })}
+            title="この投稿から保存した作例を、ビュワーで見ます"
+          >
+            保存した作例を見る（{savedCount} 枚）
+          </button>
+        )}
       </div>
       <p className="muted" style={{ margin: 0 }}>
         画像とプロンプト・設定をまとめて保存し、レシピ帳の「作例」であとから見られます。画像を押すと、その画像のページを開きます。

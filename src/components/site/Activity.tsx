@@ -1,5 +1,6 @@
 // 進み具合の一覧: モデルのダウンロード・作例の保存・モデルの移動（ON/OFF）。サイトの画面と素材の画面で使う。
 import { api, formatBytes, type DownloadUpdate, type MoveUpdate, type SaveUpdate } from "../../lib/api";
+import { openRefViewer } from "../RefViewer";
 
 interface Props {
   downloads: DownloadUpdate[];
@@ -74,6 +75,16 @@ export function ActivityList({ downloads, refJobs = [], moves = [], onClearDone 
             {j.state === "running" && (
               <button type="button" className="btn small" onClick={() => api.refsCancel(j.key).catch(() => {})}>
                 中止
+              </button>
+            )}
+            {j.state !== "running" && j.saved + j.skipped > 0 && (
+              <button
+                type="button"
+                className="btn small"
+                onClick={() => openRefViewer({ startSourceId: j.imageIds[0] != null ? String(j.imageIds[0]) : null, scope: { label: `「${j.label}」の保存`, sourceIds: j.imageIds.map(String) } })}
+                title="この保存で入れた作例を、ビュワーで見ます"
+              >
+                作例を見る
               </button>
             )}
           </div>

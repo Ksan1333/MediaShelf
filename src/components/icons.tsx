@@ -1,7 +1,35 @@
 // サイドバーなどの線のアイコン（Kiln 用に描いたもの）。色は文字の色（currentColor）に合わせる。
 import type { ReactElement } from "react";
 
-export type IconName = "fire" | "book" | "images" | "box" | "thermo" | "sliders" | "chevron" | "folder" | "globe" | "back" | "forward" | "reload" | "external" | "panel";
+export type IconName =
+  | "fire"
+  | "book"
+  | "images"
+  | "box"
+  | "thermo"
+  | "sliders"
+  | "chevron"
+  | "folder"
+  | "globe"
+  | "back"
+  | "forward"
+  | "reload"
+  | "external"
+  | "panel"
+  | "play"
+  | "pause"
+  | "zoomIn"
+  | "zoomOut"
+  | "rotate"
+  | "info"
+  | "trash"
+  | "more"
+  | "close"
+  | "skipBack"
+  | "skipForward"
+  | "copy"
+  | "expand"
+  | "list";
 
 const PATHS: Record<IconName, ReactElement> = {
   // 炎
@@ -77,6 +105,52 @@ const PATHS: Record<IconName, ReactElement> = {
       <path d="M14.5 4.5v15" />
     </>
   ),
+  // ビュワー（作例）の操作
+  play: <path d="M8 5.5v13l10.5-6.5z" />,
+  pause: <path d="M8.5 5.5v13M15.5 5.5v13" />,
+  zoomIn: (
+    <>
+      <circle cx="10.5" cy="10.5" r="6.2" />
+      <path d="m15.2 15.2 4.8 4.8M10.5 7.8v5.4M7.8 10.5h5.4" />
+    </>
+  ),
+  zoomOut: (
+    <>
+      <circle cx="10.5" cy="10.5" r="6.2" />
+      <path d="m15.2 15.2 4.8 4.8M7.8 10.5h5.4" />
+    </>
+  ),
+  rotate: (
+    <>
+      <path d="M5.2 12.4a6.8 6.8 0 1 0 2-5" />
+      <path d="M5 4.2v4.4h4.4" />
+    </>
+  ),
+  info: (
+    <>
+      <circle cx="12" cy="12" r="8.6" />
+      <path d="M12 11v5.2M12 7.9v.1" />
+    </>
+  ),
+  trash: (
+    <>
+      <path d="M4.5 7h15M9.5 7V4.8h5V7" />
+      <path d="M6.5 7l.9 12a1.5 1.5 0 0 0 1.5 1.4h6.2a1.5 1.5 0 0 0 1.5-1.4l.9-12" />
+    </>
+  ),
+  more: <path d="M6 12h.1M12 12h.1M18 12h.1" strokeWidth="3" />,
+  close: <path d="M6.5 6.5l11 11M17.5 6.5l-11 11" />,
+  skipBack: <path d="M7 5.5v13M17.5 5.5 10 12l7.5 6.5z" />,
+  skipForward: <path d="M17 5.5v13M6.5 5.5 14 12l-7.5 6.5z" />,
+  copy: (
+    <>
+      <rect x="8.5" y="8.5" width="11" height="11" rx="2" />
+      <path d="M15.5 8.5V6a1.5 1.5 0 0 0-1.5-1.5H6A1.5 1.5 0 0 0 4.5 6v8A1.5 1.5 0 0 0 6 15.5h2.5" />
+    </>
+  ),
+  // 画像だけにする（全画面）
+  expand: <path d="M4.5 9V4.5H9M15 4.5h4.5V9M19.5 15v4.5H15M9 19.5H4.5V15" />,
+  list: <path d="M8.5 6.5h11M8.5 12h11M8.5 17.5h11M4.5 6.5h.1M4.5 12h.1M4.5 17.5h.1" />,
 };
 
 export function Icon({ name, size = 20, className }: { name: IconName; size?: number; className?: string }) {

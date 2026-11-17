@@ -208,8 +208,12 @@ function ContextMenu() {
     const left = Math.max(8, Math.min(m.x, window.innerWidth - r.width - 8));
     const top = m.y + r.height > window.innerHeight - 8 ? Math.max(8, m.y - r.height) : m.y;
     setPos({ left, top });
-    el.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
   }, [m]);
+
+  // 置き直して見えるようになってから、最初の項目にフォーカスする（位置を決めるまでは隠しているので、その間はフォーカスできない）
+  useEffect(() => {
+    if (pos) ref.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus({ preventScroll: true });
+  }, [pos]);
 
   useEffect(() => {
     if (!m) return;

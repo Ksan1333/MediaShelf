@@ -165,6 +165,26 @@ pub fn delete(app: &AppHandle, id: i64) -> Result<(), String> {
     Ok(())
 }
 
+/// 作例の画像を置くフォルダの、画像フォルダからの場所（`refs\civitai`。中に投稿ごとのフォルダがある）。
+fn refs_rel() -> PathBuf {
+    PathBuf::from("refs").join(SOURCE)
+}
+
+/// 作例の画像を置くフォルダ。
+fn refs_root(images_dir: &Path) -> PathBuf {
+    images_dir.join(refs_rel())
+}
+
+/// 作例のフォルダを、エクスプローラーで開く（まだ 1 枚も保存していなければ、空のフォルダを作って開く）。
+pub fn open_folder(app: &AppHandle) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let dir = refs_root(&app.state::<AppState>().images_dir());
+    std::fs::create_dir_all(&dir).map_err(|e| format!("フォルダを作れません（{}）: {e}", dir.display()))?;
+    app.opener()
+        .open_path(dir.display().to_string(), None::<&str>)
+        .map_err(|e| format!("エクスプローラーで開けません（{}）: {e}", dir.display()))
+}
+
 /// 保存した作例を、焼成の画面に反映できる形（取り込みの結果）にする。
 pub async fn resolve(app: &AppHandle, id: i64) -> Result<crate::civitai_import::ImportResult, String> {
     let item = app
@@ -234,7 +254,7 @@ async fn save_one(app: &AppHandle, client: &CivitaiClient, site: &str, g: &Image
         .post_id
         .map(|p| p.to_string())
         .unwrap_or_else(|| "other".into());
-    let rel_dir = PathBuf::from("refs").join(SOURCE).join(&post);
+    let rel_dir = refs_rel().join(&post);
     let dir = images.join(&rel_dir);
     std::fs::create_dir_all(&dir).map_err(|e| format!("フォルダを作れません: {e}"))?;
     let (bytes, kind) = client
@@ -481,6 +501,16 @@ mod tests {
         assert_eq!(label_of(&req(&[1, 2], &[3], false)), "投稿 2 件と画像 1 枚");
         let named = SaveRequest { label: Some(" 保存したもの ".into()), ..req(&[1], &[], false) };
         assert_eq!(label_of(&named), "保存したもの");
+    }
+
+    #[test]
+    fn opens_the_folder_where_refs_are_saved() {
+        let images = Path::new("C:/work/images");
+        assert_eq!(refs_root(images), images.join("refs").join("civitai"));
+        // 保存した画像は、このフォルダの中（投稿ごとのフォルダ）に入る
+        let rel = refs_rel().join("77").join("1.png");
+        assert!(images.join(&rel).starts_with(refs_root(images)));
+        assert!(inside_refs(&rel.to_string_lossy()));
     }
 
     #[test]

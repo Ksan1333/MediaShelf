@@ -612,6 +612,8 @@ export const api = {
   refsSavedIds: (ids: string[]) => call<string[]>("refs_saved_ids", { ids }),
   refsDelete: (id: number) => call<void>("refs_delete", { id }),
   refsResolve: (id: number) => call<ImportResult>("refs_resolve", { id }),
+  /** 作例の画像を置いているフォルダ（画像フォルダの refs\civitai）を、エクスプローラーで開く */
+  refsOpenFolder: () => call<void>("refs_open_folder"),
   refreshModelDirs: () => call<void>("refresh_model_dirs"),
   identifyModel: (path: string) => call<Sidecar | null>("identify_model", { path }),
   listLoras: (baseUrl: string) => call<string[]>("list_loras", { baseUrl }),

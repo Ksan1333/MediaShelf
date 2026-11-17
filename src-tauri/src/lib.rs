@@ -522,6 +522,11 @@ async fn refs_resolve(app: AppHandle, id: i64) -> Result<civitai_import::ImportR
     refs::resolve(&app, id).await
 }
 
+#[tauri::command]
+fn refs_open_folder(app: AppHandle) -> Result<(), String> {
+    refs::open_folder(&app)
+}
+
 // ---- 素材（Hugging Face） ----
 
 #[tauri::command]
@@ -1502,6 +1507,7 @@ pub fn run() {
             refs_saved_ids,
             refs_delete,
             refs_resolve,
+            refs_open_folder,
             civitai_examples,
             civitai_download,
             civitai_cancel,

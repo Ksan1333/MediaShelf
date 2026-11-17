@@ -2,25 +2,15 @@
 import { useCallback, useEffect, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { ask, openMenu, toast } from "./Overlay";
+import { openRefViewer } from "./RefViewer";
 import { api, BASE_MODELS, fileUrl, type BaseModel, type FirePreset, type RefView } from "../lib/api";
-import { missingOf, presetFromImage, settingRows, type ImageImport } from "../lib/civitai";
+import { missingOf, settingRows, type ImageImport } from "../lib/civitai";
+import { fmtSaved as fmtDate, guessBase, presetFromRef } from "../lib/refs";
 import type { SitePanel } from "../screens/SiteScreen";
 
 interface Props {
   onUse: (preset: FirePreset) => void;
   onOpenSite: (url?: string, panel?: SitePanel) => void;
-}
-
-const fmtDate = (secs: number) => new Date(secs * 1000).toLocaleString("ja-JP", { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
-
-/** Civitai のベースモデルの名前から、Kiln のベースモデルを選ぶ */
-function guessBase(name: string): BaseModel {
-  const n = name.toLowerCase();
-  if (n.includes("illustrious") || n.includes("noob")) return "illustrious";
-  if (n.includes("pony")) return "pony";
-  if (n.includes("flux")) return "flux";
-  if (n.includes("1.5") || n.includes("sd 1")) return "sd15";
-  return "sdxl";
 }
 
 const copy = (text: string, what: string) =>
@@ -56,6 +46,10 @@ export function RefsPanel({ onUse, onOpenSite }: Props) {
 
   const current = items.find((r) => r.id === selected) ?? null;
 
+  /** 作例のビュワーで見る（いまの一覧の並び・絞り込みのまま） */
+  const view = (r?: RefView | null) => openRefViewer({ items, startId: (r ?? current)?.id ?? null, onChanged: reload });
+  const openFolder = () => api.refsOpenFolder().catch((e) => toast(String(e instanceof Error ? e.message : e), "bad"));
+
   async function remove(r: RefView) {
     const ok = await ask({ title: "この作例を削除しますか？", message: "保存した画像のファイルも消します（Civitai の元のページには残っています）。", ok: "削除する", danger: true });
     if (!ok) return;
@@ -71,12 +65,14 @@ export function RefsPanel({ onUse, onOpenSite }: Props) {
 
   function cardMenu(e: ReactMouseEvent, r: RefView) {
     openMenu(e, [
+      { label: "ビュワーで見る", onSelect: () => view(r) },
       { label: "詳しく見る", onSelect: () => setSelected(r.id) },
       { label: "プロンプトをコピー", onSelect: () => copy(r.prompt, "プロンプト"), disabled: !r.prompt },
       { label: "元のページを開く（サイトの画面）", onSelect: () => onOpenSite(r.pageUrl) },
       ...(r.postId ? [{ label: "同じ投稿の作例だけを見る", onSelect: () => setPostId(r.postId) }] : []),
       "separator",
       { label: "エクスプローラーで表示", onSelect: () => revealItemInDir(r.filePath).catch((err) => toast(String(err), "bad")) },
+      { label: "作例のフォルダを開く", onSelect: openFolder },
       "separator",
       { label: "削除", onSelect: () => remove(r), danger: true },
     ]);
@@ -99,6 +95,9 @@ export function RefsPanel({ onUse, onOpenSite }: Props) {
           </select>
           <button type="button" className="btn" onClick={() => onOpenSite(undefined, "saved")}>
             Civitai の保存したものを取り込む
+          </button>
+          <button type="button" className="btn" onClick={openFolder} title="作例の画像を置いているフォルダを、エクスプローラーで開きます">
+            作例のフォルダを開く
           </button>
         </div>
         {postId && (
@@ -129,7 +128,12 @@ export function RefsPanel({ onUse, onOpenSite }: Props) {
           </section>
         ) : (
           <>
-            <span className="muted">{items.length} 枚</span>
+            <div className="refs-toolbar">
+              <span className="muted">{items.length} 枚。ダブルクリック（Enter）で大きく見られます</span>
+              <button type="button" className="btn small" onClick={() => view()}>
+                ビュワーで見る
+              </button>
+            </div>
             <div className="refs-grid">
               {items.map((r) => (
                 <button
@@ -137,6 +141,13 @@ export function RefsPanel({ onUse, onOpenSite }: Props) {
                   type="button"
                   className={`ref-card${selected === r.id ? " selected" : ""}`}
                   onClick={() => setSelected(r.id)}
+                  onDoubleClick={() => view(r)}
+                  onKeyDown={(e) => {
+                    if (e.key !== "Enter" || e.repeat) return;
+                    e.preventDefault();
+                    setSelected(r.id);
+                    view(r);
+                  }}
                   onContextMenu={(e) => cardMenu(e, r)}
                   aria-pressed={selected === r.id}
                   title={r.prompt || "プロンプトなし"}
@@ -154,7 +165,7 @@ export function RefsPanel({ onUse, onOpenSite }: Props) {
       </div>
       <aside className="col-side">
         {current ? (
-          <RefDetail key={current.id} r={current} onUse={onUse} onOpenSite={onOpenSite} onRemove={() => remove(current)} onPost={() => setPostId(current.postId)} />
+          <RefDetail key={current.id} r={current} onUse={onUse} onOpenSite={onOpenSite} onRemove={() => remove(current)} onPost={() => setPostId(current.postId)} onView={() => view(current)} />
         ) : (
           <section className="card">
             <h2>作例</h2>
@@ -168,7 +179,21 @@ export function RefsPanel({ onUse, onOpenSite }: Props) {
   );
 }
 
-function RefDetail({ r, onUse, onOpenSite, onRemove, onPost }: { r: RefView; onUse: (p: FirePreset) => void; onOpenSite: (url?: string, panel?: SitePanel) => void; onRemove: () => void; onPost: () => void }) {
+function RefDetail({
+  r,
+  onUse,
+  onOpenSite,
+  onRemove,
+  onPost,
+  onView,
+}: {
+  r: RefView;
+  onUse: (p: FirePreset) => void;
+  onOpenSite: (url?: string, panel?: SitePanel) => void;
+  onRemove: () => void;
+  onPost: () => void;
+  onView: () => void;
+}) {
   const [resolved, setResolved] = useState<ImageImport | null>(null);
   const [resolving, setResolving] = useState(false);
   const [base, setBase] = useState<BaseModel>(guessBase(r.baseModel));
@@ -191,50 +216,25 @@ function RefDetail({ r, onUse, onOpenSite, onRemove, onPost }: { r: RefView; onU
   }
 
   async function apply() {
-    let res = resolved;
-    if (!res && g) {
-      // 使われたモデルをまだ調べていなければ、調べてから反映する（手持ちを当てはめ、LoRA をすべて入れる）
-      setResolving(true);
-      try {
-        const got = await api.refsResolve(r.id);
-        if (got.kind === "image") {
-          res = got;
-          setResolved(got);
-        }
-      } catch {
-        // 調べられなければ（つながらないなど）、プロンプトと設定だけ
-      } finally {
-        setResolving(false);
-      }
+    // 使われたモデルをまだ調べていなければ、調べてから反映する（手持ちを当てはめ、LoRA をすべて入れる）。
+    // 調べられなければ（つながらないなど）、プロンプトと設定だけ
+    setResolving(!resolved && !!g);
+    try {
+      const out = await presetFromRef(r, { base, keepSeed, useNegative, resolved });
+      if (out.resolved) setResolved(out.resolved);
+      onUse(out.preset);
+    } finally {
+      setResolving(false);
     }
-    if (res) {
-      onUse(presetFromImage(res, { base, keepSeed, useNegative, label: "作例の設定" }));
-      return;
-    }
-    // モデルを調べられなかったとき: プロンプトと設定だけ
-    const w = g?.genWidth || r.width;
-    const h = g?.genHeight || r.height;
-    onUse({
-      label: "作例のプロンプト",
-      body: r.prompt,
-      baseModel: base,
-      seed: keepSeed ? (g?.seed ?? null) : null,
-      size: w && h ? [w, h] : undefined,
-      steps: g?.steps ?? null,
-      cfg: g?.cfg ?? null,
-      sampler: g?.sampler ?? null,
-      scheduler: g?.scheduler ?? null,
-      clipSkip: g?.clipSkip ?? null,
-      hires: g?.hires ?? null,
-      negative: useNegative ? r.negative : "",
-    });
   }
 
   const missing = resolved ? missingOf(resolved) : null;
 
   return (
     <section className="card ref-detail" aria-label="作例の中身">
-      <img className="ref-big" src={fileUrl(r.filePath)} alt="" />
+      <button type="button" className="ref-big-open" onClick={onView} title="ビュワーで大きく見る">
+        <img className="ref-big" src={fileUrl(r.filePath)} alt="作例の画像（押すとビュワーで大きく見られます）" />
+      </button>
       <div className="chips">
         {r.baseModel && <span className="chip">{r.baseModel}</span>}
         {r.author && <span className="chip">{r.author}</span>}
@@ -328,6 +328,9 @@ function RefDetail({ r, onUse, onOpenSite, onRemove, onPost }: { r: RefView; onU
             同じ投稿の作例
           </button>
         )}
+        <button type="button" className="btn" onClick={onView}>
+          ビュワーで見る
+        </button>
         <button type="button" className="btn" onClick={() => revealItemInDir(r.filePath).catch((e) => toast(String(e), "bad"))}>
           エクスプローラーで表示
         </button>

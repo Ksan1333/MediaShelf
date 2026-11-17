@@ -5,6 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { openUrl as openExternal } from "@tauri-apps/plugin-opener";
 import { Icon } from "../components/icons";
 import { dismissToast, toast, useOverlayOpen, useToasts } from "../components/Overlay";
+import { openRefViewer, useRefViewerOpen } from "../components/RefViewer";
 import { ActivityList, isLive } from "../components/site/Activity";
 import { CivitaiView, type PanelCtx } from "../components/site/CivitaiView";
 import { HfRepoView } from "../components/site/HfRepoView";
@@ -73,7 +74,9 @@ export function SiteScreen({ active, settings, downloads, refJobs, moves, reques
   const hasArchive = settings.model_archive_dir.trim() !== "";
   const tauri = inTauri();
   const overlayOpen = useOverlayOpen();
-  const visible = active && !overlayOpen && tauri;
+  // 作例のビュワーを開いている間も、サイト（別の WebView で、Kiln の画面の上に重なる）を隠す
+  const viewerOpen = useRefViewerOpen();
+  const visible = active && !overlayOpen && !viewerOpen && tauri;
 
   const [site, setSite] = useState(() => (SITES.some((s) => s.id === memory.site()) ? memory.site() : "civitai"));
   const def = SITES.find((s) => s.id === site) ?? SITES[0];
@@ -700,9 +703,14 @@ function SiteGuide({ siteId, onOpenUrl, onSaved, base }: { siteId: string; onOpe
               </button>
             ))}
           </div>
-          <button type="button" className="btn" onClick={onSaved}>
-            アカウントの保存したものを読み込む
-          </button>
+          <div className="pick-list">
+            <button type="button" className="btn" onClick={onSaved}>
+              アカウントの保存したものを読み込む
+            </button>
+            <button type="button" className="btn" onClick={() => openRefViewer()} title="Kiln に保存した作例を、ビュワーで見ます">
+              保存した作例を見る
+            </button>
+          </div>
         </>
       )}
       {siteId === "hf" && (

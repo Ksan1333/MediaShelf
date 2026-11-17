@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Icon, type IconName } from "./components/icons";
 import { KilnIcon } from "./components/kiln";
 import { OverlayHost, suppressDefaultContextMenu, toast } from "./components/Overlay";
+import { RefViewerHost } from "./components/RefViewer";
 import { isLive } from "./components/site/Activity";
 import { FireScreen } from "./screens/FireScreen";
 import { HeatScreen } from "./screens/HeatScreen";
@@ -372,6 +373,8 @@ export default function App() {
         {screen === "heat" && <HeatScreen thermal={settings.thermal} onOpenSettings={() => openSettings("heat")} />}
         {screen === "settings" && <SettingsScreen settings={settings} onSaved={setSettings} tab={settingsTab} onTab={setSettingsTab} />}
       </main>
+      {/* 作例のビュワー（どの画面からでも開く。お知らせ・メニューより下に重ねる） */}
+      <RefViewerHost onUse={sendToFire} onOpenSite={(url) => openSite(url)} />
       <OverlayHost />
     </div>
   );

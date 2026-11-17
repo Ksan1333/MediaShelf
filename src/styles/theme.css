@@ -3816,3 +3816,451 @@ kbd {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* ---- 作例のビュワー（RefViewer.tsx。MediaShelf のビューアにならう） ----
+ * 窓いっぱいに重ね、左にサイドバーの代わりの作例の一覧、真ん中に黒い舞台と操作、右に情報の欄。
+ * お知らせ（.toasts）・右クリックのメニュー（.ctx-menu）・確認のダイアログより下に置く。 */
+.rv {
+  --rv-stage: #0b0a09;
+  --rv-stage-text: #ece6de;
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  background: var(--bg);
+  color: var(--text);
+  outline: none;
+}
+.rv.with-info {
+  grid-template-columns: 220px minmax(0, 1fr) 320px;
+}
+.rv.full {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* 左: 作例の一覧 */
+.rv-list {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+}
+.rv-list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 52px;
+  padding: 8px 12px 8px 16px;
+  font-size: 14px;
+  font-weight: 700;
+  border-bottom: 1px solid var(--line);
+}
+.rv-list-head > span {
+  min-width: 0;
+}
+.rv-list-head .btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.rv-list-note {
+  display: block;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--sub);
+}
+.rv-list-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 6px;
+}
+.rv-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 6px;
+  border: none;
+  border-left: 3px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.rv-item:hover {
+  background: var(--panel-2);
+}
+.rv-item[aria-current="true"] {
+  background: var(--accent-soft);
+  border-left-color: var(--accent);
+}
+.rv-item img {
+  flex: 0 0 auto;
+  width: 52px;
+  height: 52px;
+  border-radius: 6px;
+  object-fit: cover;
+  background: var(--panel-2);
+}
+.rv-item-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.rv-item-title {
+  font-size: 14px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rv-item-sub {
+  font-size: 13px;
+  color: var(--sub);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+/* 真ん中 */
+.rv-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  container: rv-main / inline-size;
+}
+.rv-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 6px 12px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+.rv-title {
+  min-width: 0;
+  font-size: 16px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rv-count {
+  flex: 0 0 auto;
+  font-size: 13px;
+  color: var(--sub);
+  font-variant-numeric: tabular-nums;
+}
+.rv-spacer {
+  flex: 1;
+}
+.btn.rv-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 36px;
+  padding: 0 10px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.btn.rv-pill.on {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-weight: 700;
+}
+.btn.rv-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 36px;
+  padding: 0 12px 0 8px;
+  font-size: 14px;
+}
+.rv-round {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+.rv-round.big {
+  width: 44px;
+  height: 44px;
+}
+.rv-round:hover:not(:disabled) {
+  background: var(--panel-2);
+}
+.rv-round:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.rv-play {
+  display: inline-grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--on-accent);
+  cursor: pointer;
+}
+.rv-play.on {
+  background: var(--accent-text);
+}
+.rv-play:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+.rv-play:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* 黒い舞台（明るい表示のときも黒。画像が見やすいように） */
+.rv-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--rv-stage);
+  color: var(--rv-stage-text);
+  user-select: none;
+  touch-action: none;
+}
+.rv-stage.zoomed {
+  cursor: grab;
+}
+.rv-stage.zoomed:active {
+  cursor: grabbing;
+}
+.rv-img {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  max-width: none;
+  transform-origin: center;
+  image-rendering: auto;
+}
+.rv-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin: 0;
+  padding: 24px;
+  font-size: 14px;
+  line-height: 1.7;
+  text-align: center;
+}
+.rv-empty p {
+  margin: 0;
+  max-width: 520px;
+}
+.rv-empty.bad-text {
+  color: #fca5a5;
+}
+.rv-full-hint {
+  position: absolute;
+  top: 12px;
+  right: 16px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 0.6);
+  color: var(--rv-stage-text);
+  font-size: 13px;
+  pointer-events: none;
+  animation: rv-fade 3s ease forwards;
+}
+@keyframes rv-fade {
+  0%,
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* 下: 位置のつまみ・前後・スライドショー・拡大縮小 */
+.rv-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 14px 10px;
+  background: var(--panel);
+  border-top: 1px solid var(--line);
+}
+.rv-slider-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.rv-slider {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--accent);
+}
+.rv-buttons {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 12px;
+}
+.rv-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.rv-group.center {
+  gap: 14px;
+}
+.rv-group.end {
+  justify-content: flex-end;
+}
+.btn.rv-zoom {
+  min-width: 64px;
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 操作の帯 */
+.rv-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px 12px;
+  background: var(--panel);
+}
+
+/* 真ん中が狭いとき: 前後・スライドショーを上の段に、投稿・拡大縮小を下の段に */
+@container rv-main (max-width: 600px) {
+  .rv-buttons {
+    grid-template-columns: 1fr 1fr;
+    row-gap: 8px;
+  }
+  .rv-group.center {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    justify-content: center;
+  }
+}
+
+/* 窓が狭いとき: 一覧と情報の欄を細くし、もっと狭ければ一覧をしまう（前後のボタン・つまみで動かせる） */
+@media (max-width: 1180px) {
+  .rv {
+    grid-template-columns: 200px minmax(0, 1fr);
+  }
+  .rv.with-info {
+    grid-template-columns: 200px minmax(0, 1fr) 290px;
+  }
+}
+@media (max-width: 900px) {
+  .rv .rv-list {
+    display: none;
+  }
+  .rv,
+  .rv.with-info {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rv.with-info {
+    grid-template-columns: minmax(0, 1fr) 280px;
+  }
+}
+
+/* 右: 情報の欄 */
+.rv-info {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 16px 18px;
+  background: var(--panel);
+  border-left: 1px solid var(--line);
+}
+.rv-info-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 36px;
+}
+.rv-info-head h2 {
+  margin: 0;
+  font-size: 15px;
+}
+.rv-info-title {
+  margin: 0;
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+.rv-info-sub {
+  margin: 4px 0 0;
+  font-size: 14px;
+}
+.rv-dl {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+}
+.rv-dl > div {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr);
+  gap: 8px;
+}
+.rv-dl dt {
+  font-size: 13px;
+  color: var(--sub);
+}
+.rv-dl dd {
+  margin: 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.rv-path {
+  font-family: var(--mono, ui-monospace, Consolas, monospace);
+  font-size: 13px;
+}
+
+/* レシピ帳の作例: ビュワーを開く・フォルダを開く */
+.refs-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.refs-toolbar .muted {
+  margin-right: auto;
+}
+.ref-big-open {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  cursor: zoom-in;
+}
+.ref-big-open .ref-big {
+  display: block;
+}
