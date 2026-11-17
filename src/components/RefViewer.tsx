@@ -339,14 +339,22 @@ function RefViewer({ req, onClose, onUse, onOpenSite }: { req: Open; onClose: ()
       [3, 5, 10].map((s) => ({ label: `${s} 秒ごと${s === interval ? "（いま）" : ""}`, onSelect: () => setInterval_(s) })),
     );
 
+  // 使われたモデルを調べている間に閉じたら、調べ終わっても焼成の画面に移らない
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
   async function apply() {
     if (!cur) return;
     setApplying(true);
     try {
       const { preset } = await presetFromRef(cur);
-      onUse(preset);
+      if (alive.current) onUse(preset);
     } finally {
-      setApplying(false);
+      if (alive.current) setApplying(false);
     }
   }
 
