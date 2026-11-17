@@ -484,6 +484,9 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
     public IReadOnlyList<WorkSummary> ListWorksIn(string rootId, IReadOnlyCollection<string> folders) =>
         store.ListPresentWorkIds(rootId, folders) is { Count: > 0 } ids ? ListWorks(ids, includeMissing: false) : [];
 
+    /// <summary>作品の ID だけ（ListWorks() と同じ作品。見つからない作品も含む）。2026-11-17</summary>
+    public HashSet<string> ListWorkIds() => store.ListWorkIds();
+
     /// <summary>作品に今のフォルダーの設定を付ける（DB から読んだ一覧・起動のキャッシュから戻した一覧）。</summary>
     public IReadOnlyList<WorkSummary> WithPolicies(IEnumerable<WorkSummary> works)
     {
@@ -769,8 +772,9 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
         if (root?.CurrentPath is null || ScanRoot(root) is null)
             return new ExtractResult(null, null);
         var key = CatalogStore.PathKey(Path.GetRelativePath(root.CurrentPath, plan.Destination));
-        var folder = ListWorks().FirstOrDefault(w => w.RootId == work.RootId && w.Kind == MediaKind.Game
-            && CatalogStore.PathKey(w.SourcePath) == key);
+        // 2026-11-17: 展開したフォルダーの作品だけを読む（前はライブラリ全体を読んでいた）
+        var folder = WorksUnderFolder(work.RootId, Path.GetRelativePath(root.CurrentPath, plan.Destination))
+            .FirstOrDefault(w => w.Kind == MediaKind.Game && CatalogStore.PathKey(w.SourcePath) == key);
         if (folder is null)
             return new ExtractResult(null, null);
         if (work.IsFavorite)
@@ -1498,20 +1502,29 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
     /// </summary>
     public (string? Error, string? Target) PlanFolderRename(string rootId, string relativePath, string newName, IReadOnlyList<RootStatus> roots)
     {
+        var (error, full) = CheckFolderRename(rootId, relativePath, roots);
+        return full is null ? (error, null) : PlanLooseRename(full, newName);
+    }
+
+    /// <summary>
+    /// フォルダーの名前を変えられるか（新しい名前によらない確かめ）。変えられるならフォルダーのフルパス、変えられないなら理由。
+    /// 中の作品を DB から読むので、名前の欄に 1 文字打つたびには呼ばない（2026-11-17。前はそのたびにライブラリ全体を読んでいた）。
+    /// </summary>
+    public (string? Error, string? FullPath) CheckFolderRename(string rootId, string relativePath, IReadOnlyList<RootStatus> roots)
+    {
         if (relativePath.Length == 0)
             return ("登録したフォルダーそのものの名前は、ここでは変えません", null);
         if (roots.FirstOrDefault(r => r.Root.Id == rootId) is not { State: RootState.Online, CurrentPath: { } rootPath })
             return ("ドライブが接続されていません", null);
-        var policies = GetFolderPolicies();
-        var policy = policies.Resolve(rootId, relativePath);
+        var policy = GetFolderPolicies().Resolve(rootId, relativePath);
         if (policy.Handling == FolderHandling.Keep)
             return ($"保管フォルダーの名前は変更しません（{(string.IsNullOrEmpty(policy.HandlingFrom) ? "ルート" : $"「{policy.HandlingFrom}」")}が保管に設定されています）", null);
-        if (WorksUnderFolder(rootId, relativePath).FirstOrDefault(w => KeptReason(w) is not null) is { } kept)
+        if (KeptWorkUnder(rootId, relativePath) is { } kept)
             return ($"中に保管フォルダーの作品があるので変更しません（「{kept.Title}」）", null);
         var full = Path.Combine(rootPath, relativePath);
         if (!Directory.Exists(full))
             return ("フォルダーが見つかりません", null);
-        return PlanLooseRename(full, newName);
+        return (null, full);
     }
 
     /// <summary>
@@ -1577,7 +1590,7 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
             if (GetFolderPolicies().Resolve(rootId, path).Handling == FolderHandling.Keep)
                 return ($"保管フォルダー（{path}）は変更しません", 0, []);
         }
-        if (WorksUnderFolder(rootId, fromRelative).FirstOrDefault(w => KeptReason(w) is not null) is { } kept)
+        if (KeptWorkUnder(rootId, fromRelative) is { } kept)
             return ($"中に保管フォルダーの作品があるので変更しません（「{kept.Title}」）", 0, []);
         var from = Path.Combine(rootPath, fromRelative);
         var into = Path.Combine(rootPath, intoRelative);
@@ -1642,11 +1655,28 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
         return (null, moved.Count, skipped);
     });
 
-    /// <summary>フォルダーの中（下の階層も）の作品。</summary>
-    private IEnumerable<WorkSummary> WorksUnderFolder(string rootId, string relativePath) =>
-        ListWorks().Where(w => w.RootId == rootId
-            && (string.Equals(w.SourcePath, relativePath, StringComparison.OrdinalIgnoreCase)
-                || w.SourcePath.StartsWith(relativePath + "\\", StringComparison.OrdinalIgnoreCase)));
+    /// <summary>
+    /// フォルダーの中（下の階層も。見つからない作品も）の作品。
+    /// 2026-11-17: そのフォルダーの作品だけを読む（前はライブラリ全体を、見つからない作品とそのタグ（約 200 万件）まで読んでから選んでいた）。
+    /// </summary>
+    private IReadOnlyList<WorkSummary> WorksUnderFolder(string rootId, string relativePath) =>
+        store.ListWorkIdsIn(rootId, [relativePath], includeMissing: true) is { Count: > 0 } ids ? ListWorks(ids) : [];
+
+    /// <summary>
+    /// フォルダーの中（下の階層も）にある、保管フォルダーの作品（なければ null）。
+    /// 作品の場所とフォルダーの設定だけで決め、作品（タグなど）を読むのは見つけた 1 件だけ（前は作品ごとにフォルダーの設定を DB から読み直していた）。
+    /// </summary>
+    private WorkSummary? KeptWorkUnder(string rootId, string relativePath)
+    {
+        var policies = GetFolderPolicies();
+        var cache = new Dictionary<(string, string), FolderPolicy>();
+        foreach (var (id, path) in store.ListWorkPathsIn(rootId, [relativePath], includeMissing: true))
+        {
+            if (policies.Resolve(rootId, path, cache).Handling == FolderHandling.Keep)
+                return ListWorks([id]).FirstOrDefault();
+        }
+        return null;
+    }
 
     /// <summary>名前の変更を計画する（ファイルはまだ変えない）。プレビューと検証に使う。</summary>
     public RenamePlan PlanRename(WorkSummary work, IReadOnlyList<RootStatus> roots, string newName) =>

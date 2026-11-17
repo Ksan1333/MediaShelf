@@ -211,7 +211,7 @@ public sealed class RealLibraryTimingTests(ITestOutputHelper output)
             var images = shell.NavItems.First(n => n.Label == "画像");
             output.WriteLine($"増やす作品: {work.Kind}・画像の一覧に{(images.Filter?.Invoke(work) == true ? "出る" : "出ない")}・入れ替えるフォルダーの作品 {library.ListWorksIn(root.Root.Id, scopes[0].Folders).Count:N0} 件");
             var merge = typeof(ShellViewModel).GetMethod("MergeScannedAsync", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
-            Task Merge() => (Task)merge.Invoke(shell, [scopes])!;
+            Task Merge() => (Task)merge.Invoke(shell, [scopes, false])!;
             async Task Added()
             {
                 SetPresent(true);
@@ -241,6 +241,111 @@ public sealed class RealLibraryTimingTests(ITestOutputHelper output)
         finally
         {
             SetPresent(true); // 写しを元に戻す
+        }
+    });
+
+    /// <summary>
+    /// 2026-11-17 ユーザー指摘「MediaShelfが重いので見直してほしい。特にホーム。」: 名前の変更・フォルダーの設定・再走査・タグの変更のあとも、
+    /// 全体を読み直さずに変わった作品だけを入れ替えるようにした。前のやり方（全体を読み直す）と、画面のスレッドの止まり方を比べる。
+    /// ディスクの作品は読まない・変えない（名前の変更は、写しの DB のタイトルだけを変えて戻す）。
+    /// </summary>
+    [RealDataFact]
+    public void PartialRefresh_UiStall() => UiThread.Run(async () =>
+    {
+        var dir = DataDirectory!;
+        var library = AppComposition.CreateLibrary(dir);
+        var all = library.ListWorks(includeMissing: false);
+        var roots = library.GetRoots();
+        var work = all.MaxBy(w => w.UpdatedAt)!;
+        var database = new MediaShelf.Data.CatalogDatabase(Path.Combine(dir, "library.db"));
+        void SetTitle(string title)
+        {
+            using var connection = database.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "UPDATE works SET title = $title WHERE id = $id;";
+            command.Parameters.AddWithValue("$title", title);
+            command.Parameters.AddWithValue("$id", work.Id);
+            command.ExecuteNonQuery();
+        }
+        var shell = new ShellViewModel(library, new NullOpener(), new NullDialogs(),
+            settings: new ViewSettingsStore(Path.Combine(dir, "settings.json")), dataDirectory: dir);
+        shell.ShowHome();
+        var view = new MediaShelf.App.Views.ShellView { DataContext = shell };
+        async Task Layout()
+        {
+            view.Measure(new System.Windows.Size(1280, 800));
+            view.Arrange(new System.Windows.Rect(0, 0, 1280, 800));
+            view.UpdateLayout();
+            await shell.WhenHomeLoaded();
+        }
+        await shell.ReloadAsync();
+        await Layout();
+
+        const System.Reflection.BindingFlags NonPublic = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        Task Call(string name, params object[] args) => (Task)typeof(ShellViewModel).GetMethod(name, NonPublic)!.Invoke(shell, args)!;
+        Task MergeWork() => Call("MergeWorksAsync", (IReadOnlyCollection<string>)[work.Id]);
+        Task MergeFolder(string rootId, string folder) // フォルダーの設定を変えたあとと同じ
+        {
+            var type = typeof(ShellViewModel).GetNestedType("WorksChange", System.Reflection.BindingFlags.NonPublic)!;
+            var change = Activator.CreateInstance(type)!;
+            type.GetProperty("Folders")!.SetValue(change, new List<(string, IReadOnlyCollection<string>)> { (rootId, [folder]) });
+            type.GetProperty("Policies")!.SetValue(change, true);
+            return Call("MergeAsync", change);
+        }
+        Task MergeRoots(IEnumerable<RootStatus> scanned) => // 再走査のあとと同じ（変わった作品なし）
+            Call("MergeScannedAsync", (IReadOnlyList<(RootStatus, IReadOnlyCollection<string>)>)[.. scanned.Select(r => (r, (IReadOnlyCollection<string>)[""]))], true);
+        async Task Renamed() // 名前の変更のあとと同じ（並ぶ場所も変わる）
+        {
+            SetTitle("あ" + work.Title);
+            await MergeWork();
+            await Layout();
+        }
+        async Task Restored()
+        {
+            SetTitle(work.Title);
+            await MergeWork();
+            await Layout();
+        }
+
+        // 作品の場所（SourcePath）はルートからの相対パス
+        int CountIn(string rootId, string relative) => all.Count(w => w.RootId == rootId && MediaShelf.Data.CatalogStore.IsUnder(w.SourcePath, relative));
+        var top = all.Where(w => w.SourcePath.Contains(Path.DirectorySeparatorChar)).GroupBy(w => (w.RootId, Folder: w.SourcePath.Split(Path.DirectorySeparatorChar)[0])).MaxBy(g => g.Count())!.Key;
+        var near = (work.RootId, Folder: Path.GetDirectoryName(work.SourcePath) ?? "");
+        var biggest = roots.MaxBy(r => all.Count(w => w.RootId == r.Root.Id))!;
+        var tag = library.GetTagInfos().MaxBy(t => t.Count)!;
+        output.WriteLine($"作品 {all.Count:N0} 件・ルート {roots.Count} 個（いちばん大きいルート {all.Count(w => w.RootId == biggest.Root.Id):N0} 件）・作品のいちばん多い最上段のフォルダー {CountIn(top.RootId, top.Folder):N0} 件・いちばん新しい作品のフォルダー {CountIn(near.RootId, near.Folder):N0} 件・いちばん多いタグ {tag.Count:N0} 件");
+
+        var settle = TimeSpan.FromSeconds(8);
+        try
+        {
+            await ReportUi("前のやり方: 全体を読み直す（ホーム）", async () => { await shell.ReloadAsync(); await Layout(); }, settle);
+            await ReportUi("名前の変更のあと: その作品だけ入れ替える（ホーム）", Renamed, settle);
+            await Restored();
+            await ReportUi($"フォルダーの設定のあと: 作品のフォルダー（{CountIn(near.RootId, near.Folder):N0} 件）を入れ替える（ホーム）", async () => { await MergeFolder(near.RootId, near.Folder); await Layout(); }, settle);
+            await ReportUi($"フォルダーの設定のあと: 最上段のフォルダー（{CountIn(top.RootId, top.Folder):N0} 件）を入れ替える（ホーム）", async () => { await MergeFolder(top.RootId, top.Folder); await Layout(); }, settle);
+            await ReportUi("タグの名前の変更のあと: そのタグの作品を入れ替える（ホーム）", async () => { await Call("MergeTaggedAsync", tag); await Layout(); }, settle);
+            await ReportUi("再走査のあと: いちばん大きいルートを入れ替える（ホーム）", async () => { await MergeRoots([biggest]); await Layout(); }, settle);
+            await ReportUi("再走査のあと: 全部のルートを入れ替える（ホーム）", async () => { await MergeRoots(roots); await Layout(); }, settle);
+            shell.SelectedNav = shell.NavItems.First(n => n.Label == "画像");
+            await Layout();
+            await ReportUi("前のやり方: 全体を読み直す（画像の一覧）", async () => { await shell.ReloadAsync(); await Layout(); }, settle);
+            await ReportUi("名前の変更のあと: その作品だけ入れ替える（画像の一覧）", Renamed, settle);
+            await Restored();
+        }
+        finally
+        {
+            SetTitle(work.Title); // 写しを元に戻す
+        }
+
+        // 走査の前に、登録してある作品の ID を集める（「登録した作品に AI のタグを付ける」を入れたとき）
+        Measure("走査の前の作品の ID（前: 全作品をタグごと読む）", () => library.ListWorks().Select(w => w.Id).ToHashSet().Count);
+        Measure("走査の前の作品の ID（今: ID だけ読む）", () => library.ListWorkIds().Count);
+        // フォルダーの名前の変更の前の確かめ（「残す」の作品がないか）
+        foreach (var (rootId, relative) in new[] { near, top })
+        {
+            var count = CountIn(rootId, relative);
+            Measure($"フォルダー（{count:N0} 件）の名前の変更の確かめ（前: 全作品を読む）", () => library.ListWorks().Count(w => w.RootId == rootId && MediaShelf.Data.CatalogStore.IsUnder(w.SourcePath, relative)));
+            Measure($"フォルダー（{count:N0} 件）の名前の変更の確かめ（今: そのフォルダーの作品の場所だけ読む）", () => library.CheckFolderRename(rootId, relative, roots).Error ?? "変えられる");
         }
     });
 

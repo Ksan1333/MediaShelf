@@ -88,7 +88,8 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
 
     public void Attach(CoreWebView2Environment env, IntPtr hwnd)
     {
-        if (environment is null) Application.Current.Exit += (_, _) => StopProcesses();
+        // アプリを閉じたら外の道具も止める（App がないとき・ほかのスレッドの App のとき（テスト）は付けない。集めるの画面も同じものを付けている）
+        if (environment is null && Application.Current is { } app && app.CheckAccess()) app.Exit += (_, _) => StopProcesses();
         environment = env;
         hostWindow = hwnd;
         Pump();

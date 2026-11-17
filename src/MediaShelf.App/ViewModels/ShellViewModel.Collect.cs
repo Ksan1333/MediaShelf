@@ -1,7 +1,6 @@
 using System.IO;
 using MediaShelf.App.Services;
 using MediaShelf.Core.Catalog;
-using MediaShelf.Data;
 
 namespace MediaShelf.App.ViewModels;
 
@@ -79,122 +78,6 @@ public sealed partial class ShellViewModel
             });
             await MergeScannedAsync(scopes);
         }
-    }
-
-    /// <summary>
-    /// 走査したフォルダーの作品だけを DB から読んで、一覧に入れ替える（2026-11-17 ユーザー指摘「MediaShelfが重いので見直してほしい。特にホーム。てか集める機能を集約したのがまずかったのか？」）。
-    /// 前は保存が終わるたびにライブラリ全体（27 万件）を読み直していて、1 回に 2〜4 秒・約 650 MB を使い、ガベージコレクションで画面が最長 1.5 秒止まっていた。
-    /// 続けて保存している間（10 分に 100 件を超える日もある）は、それがほとんど休みなく繰り返されていた。
-    /// 変わった作品だけを入れ替え、並びは全体を読み直したときと同じ（タイトルの自然順）にする。変わっていない作品の行（選択・サムネイル）はそのまま残る。
-    /// タグとルートごとの作品の数は裏で数える。今の画面の一覧に出ない作品だけが変わったときは、一覧を作り直さない
-    /// （画像の一覧を見ているときに漫画を保存した、など。ホームは段の作品が変わったときだけ作り直し、上の数は数え直す）。
-    /// 起動のキャッシュ（書くのに約 0.7 秒・150 MB かかる）は、保存が続く間は書き直さず、落ち着いてからまとめて書く。
-    /// 起動のキャッシュをまだ DB で確かめていないときや、読んでいる間にほかの読み直しがあったときは、今までどおり全体を読み直す。
-    /// </summary>
-    private async Task MergeScannedAsync(IReadOnlyList<(RootStatus Root, IReadOnlyCollection<string> Folders)> scopes)
-    {
-        if (IsShowingCachedWorks || _allWorks.Count == 0)
-        {
-            await ReloadAsync();
-            return;
-        }
-        var before = _allWorks;
-        var version = Interlocked.Increment(ref _worksVersion); // 読んでいる途中の読み直しには、DB が変わったと知らせる（読み直してもらう）
-        var merged = await Task.Run(() => MergeScanned(before, scopes));
-        if (version != Volatile.Read(ref _worksVersion) || !ReferenceEquals(before, _allWorks))
-        {
-            await ReloadAsync();
-            return;
-        }
-        if (merged is null)
-            return; // 変わった作品はない
-        Interlocked.Increment(ref _worksVersion);
-        _allWorks = merged.Works;
-        Volatile.Write(ref _tagIndex, merged.Index);
-        foreach (var work in merged.Touched)
-            _rowCache.Remove(work.Id);
-        RaisePageTabs(); // タブの件数
-        RefreshRootRows(merged.RootCounts);
-        TagItems = MakeTagItems(merged.Tags);
-        RefreshTagFilters();
-        RefreshMediaFilters();
-        if (ShowsAnyOf(merged.Touched))
-            ApplyFilter();
-        else if (IsHomePage)
-            StartHomeStats(); // 段はそのまま。上の数（作品・新着の整理など）だけ数え直す
-        UpdateWorksCacheLater(merged.Works, SavedCacheDelay); // 次の起動のキャッシュにも入れる（保存が続く間はまとめる）
-    }
-
-    /// <summary>保存のあと、起動のキャッシュを書くまで待つ時間（その間に次の保存があれば、それとまとめて書く）。</summary>
-    private static readonly TimeSpan SavedCacheDelay = TimeSpan.FromSeconds(30);
-
-    /// <summary>
-    /// 入れ替えた作品（前の内容・今の内容）のどれかが、今の画面の一覧に出る（出ていた）か。出ないなら一覧は前と同じ。
-    /// ホームは段（お気に入り・続きから・最近使った）に出る作品か。作者別・タグ別・フォルダー画面は全体から作るので、いつも作り直す。
-    /// </summary>
-    private bool ShowsAnyOf(IReadOnlyList<WorkSummary> touched)
-    {
-        if (IsHomePage)
-            return _allWorks.Count == 0 || touched.Any(w => w.IsFavorite || _activity.Any(a => a.WorkId == w.Id));
-        if (IsAuthorsPage || IsTagsPage || IsFolderMode)
-            return true;
-        return SelectedNav?.Filter is not { } filter || touched.Any(filter);
-    }
-
-    /// <summary>走査したフォルダーの作品を入れ替えた一覧と、裏で数えたもの（タグの件数・ルートごとの作品の数）。</summary>
-    private sealed record ScannedMerge(List<WorkSummary> Works, List<WorkSummary> Touched, WorkTagIndex Index,
-        IReadOnlyList<TagInfo> Tags, Dictionary<string, int> RootCounts);
-
-    /// <summary>
-    /// 一覧（before）のうち、走査したフォルダーの作品を DB の今の作品に入れ替えた一覧を作る（裏のスレッドで呼ぶ）。
-    /// 中身が同じ作品は前の作品のまま。変わった作品・増えた作品は並びの位置に入れ、なくなった作品は除く。変わった作品がなければ null。
-    /// Touched は入れ替えた作品の前の内容と今の内容（行を作り直し、今の画面に出るかを見るのに使う）。
-    /// </summary>
-    private ScannedMerge? MergeScanned(IReadOnlyList<WorkSummary> before, IReadOnlyList<(RootStatus Root, IReadOnlyCollection<string> Folders)> scopes)
-    {
-        var fresh = new Dictionary<string, WorkSummary>(StringComparer.Ordinal);
-        foreach (var (root, folders) in scopes)
-        {
-            foreach (var work in _library.ListWorksIn(root.Root.Id, folders))
-                fresh[work.Id] = work;
-        }
-        bool InScope(WorkSummary work) =>
-            scopes.Any(s => s.Root.Root.Id == work.RootId && s.Folders.Any(f => CatalogStore.IsUnder(work.SourcePath, f)));
-
-        var next = new List<WorkSummary>(before.Count + fresh.Count);
-        var touched = new List<WorkSummary>();
-        var insert = new List<WorkSummary>();
-        foreach (var work in before)
-        {
-            if (fresh.Remove(work.Id, out var now))
-            {
-                if (WorksCache.Serialize([work]).AsSpan().SequenceEqual(WorksCache.Serialize([now])))
-                {
-                    next.Add(work); // 同じ（行・サムネイルもそのまま）
-                    continue;
-                }
-                touched.Add(work);
-                insert.Add(now); // 名前が変わっていれば並びの位置も変わるので、あとで入れ直す
-            }
-            else if (InScope(work))
-                touched.Add(work); // 走査したフォルダーから消えた（見つからない・範囲の外）
-            else
-                next.Add(work);
-        }
-        insert.AddRange(fresh.Values); // 増えた作品
-        if (touched.Count == 0 && insert.Count == 0)
-            return null;
-        touched.AddRange(insert);
-        foreach (var work in insert)
-        {
-            var at = next.BinarySearch(work, CatalogStore.WorkOrder);
-            next.Insert(at < 0 ? ~at : at, work);
-        }
-        var index = WorkTagIndex.Build(next);
-        // タグの件数は、出す作品から数える（全体を読み直したときと同じ。CountTags を画面のスレッドでしない）
-        var tags = LibraryService.WithCounts(_library.GetTagInfosWithoutCounts(),
-            index.Counts.ToDictionary(c => TagNames.Key(c.Name), c => c.Count, StringComparer.Ordinal));
-        return new ScannedMerge(next, touched, index, tags, CountByRoot(next));
     }
 
     /// <summary>

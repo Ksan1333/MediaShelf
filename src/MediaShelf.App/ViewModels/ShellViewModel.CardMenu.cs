@@ -141,8 +141,13 @@ public sealed partial class ShellViewModel
         var library = folder.Location.IsDisk ? folder.LibraryLocation : folder.Location;
         var roots = _roots;
         var current = folder.Title;
-        (string? Error, string? Target) Plan(string input) => library is { RootId: { } rootId, Path: var path }
-            ? _library.PlanFolderRename(rootId, path, input, roots)
+        // 名前によらない確かめ（中の作品を DB から読む）は、名前の画面を出す前に 1 回だけ（2026-11-17。前は 1 文字打つたびに、
+        // ライブラリ全体を読み直していて、そのたびに画面が止まっていた）
+        var check = library is { RootId: { } checkRoot, Path: var checkPath }
+            ? await Task.Run(() => _library.CheckFolderRename(checkRoot, checkPath, roots))
+            : default;
+        (string? Error, string? Target) Plan(string input) => library is { RootId: not null }
+            ? check.FullPath is { } full ? LibraryService.PlanLooseRename(full, input) : (check.Error, null)
             : LibraryService.PlanLooseRename(folder.Location.Path, input);
         var name = _dialogs.PromptRename($"フォルダー「{current}」の名前を変更", current, null, input =>
         {
@@ -157,8 +162,9 @@ public sealed partial class ShellViewModel
             ? _library.RenameFolder(rootId, path, name, roots)
             : Plan(name) is { Target: { } target } ? LibraryService.RenameLoose(folder.Location.Path, target) : Plan(name).Error);
         StatusText = error ?? $"フォルダーの名前を「{name}」に変更しました";
-        if (library is not null)
-            await ReloadAsync();
+        // 2026-11-17: 中の作品（ID はそのまま。パスが変わる）とフォルダーの設定だけを読み直す（前はライブラリ全体を読み直していた）
+        if (library is { RootId: { } renamedRoot, Path: var renamedPath })
+            await MergeAsync(new WorksChange { Select = w => w.RootId == renamedRoot && MediaShelf.Data.CatalogStore.IsUnder(w.SourcePath, renamedPath), Policies = true });
         ReloadFolder();
     }
 

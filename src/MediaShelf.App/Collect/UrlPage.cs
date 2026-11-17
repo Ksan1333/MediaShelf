@@ -75,6 +75,7 @@ public sealed class UrlPage : UserControl
         this.store = store;
         this.downloads = downloads;
         this.status = status;
+        WebViewSleep.Attach(this, view); // 2026-11-17: 見ていないあいだはページを眠らせる
 
         returnPoint = new ReturnPoint(() => view.CoreWebView2);
         back = ToolButton(SymbolRegular.ArrowLeft24, "戻る", async () =>

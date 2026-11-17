@@ -76,7 +76,13 @@ public sealed partial class ShellViewModel
             }
             return list;
         });
-        await ReloadAsync();
+        // 2026-11-17: まとめたフォルダー（元と先）の作品とフォルダーの設定だけを読み直す（前はライブラリ全体を読み直していた）
+        await MergeAsync(new WorksChange
+        {
+            Folders = [.. plan.GroupBy(s => s.RootId, StringComparer.Ordinal)
+                .Select(g => (g.Key, (IReadOnlyCollection<string>)[.. g.SelectMany(s => new[] { s.From, s.Into })]))],
+            Policies = true,
+        });
         return problems;
     }
 }

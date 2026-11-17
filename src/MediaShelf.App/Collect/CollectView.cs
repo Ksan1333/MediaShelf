@@ -216,6 +216,7 @@ public sealed class CollectView : UserControl
         {
             page.Visibility = HiddenState(page);
             pageHost.Children.Add(page);
+            page.IsVisibleChanged += (_, e) => { if (e.NewValue is true) StartBrowser(page); };
             if (name == "ダウンロード")
                 continue; // ダウンロードは左の一覧の「ダウンロード」から開く
             var tab = new ToggleButton { Content = name, Tag = name, Style = TabStyle() };
@@ -378,11 +379,32 @@ public sealed class CollectView : UserControl
         tabs.Visibility = name == "ダウンロード" ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    /// <summary>選んでいないサイトの画面は Hidden（裏でブラウザを起動・読み込みしておく。Collapsed だとタブを押すまで始まらない）。</summary>
     /// <summary>サイトと URL から保存の画面の余白（タブの段の左右と合わせる）。</summary>
     static readonly Thickness PageMargin = new(16, 0, 16, 8);
 
+    /// <summary>
+    /// 選んでいないサイトの画面は Hidden（前から。2026-11-17 からブラウザは画面が見えたときに起動するので、隠れた画面を裏で読み込むことはない）。
+    /// </summary>
     static Visibility HiddenState(FrameworkElement page) => page is SitePage or UrlPage ? Visibility.Hidden : Visibility.Collapsed;
+
+    /// <summary>ブラウザを起動したサイト・URL から保存の画面。</summary>
+    readonly HashSet<FrameworkElement> started = [];
+
+    /// <summary>
+    /// サイトか「URL から保存」の画面が見えていれば、その画面のブラウザを起動する（まだなら。画面が見えたときと、ブラウザの準備ができたときに呼ぶ）。
+    /// 2026-11-17 ユーザー指摘「MediaShelf が重い。集める機能を集約したのがまずかったのか？」: 前は集めるの画面を作ると（作者別を開いたときも）、
+    /// 7 つのサイトと「URL から保存」のブラウザを一度に起動し、見ていないサイトのページも裏で読み込んで動かし続けていた。
+    /// 今は見えた画面のものだけを起動する。保存は DownloadService が自分の見えないブラウザで行うので、サイトの画面を起動していなくても止まらない。
+    /// </summary>
+    void StartBrowser(FrameworkElement page)
+    {
+        if (page is not (SitePage or UrlPage) || environment is not { } env || !page.IsVisible || !started.Add(page))
+            return;
+        if (page is SitePage site)
+            _ = InitializeSiteAsync(site, env);
+        else if (page is UrlPage url)
+            _ = InitializeUrlAsync(url, env);
+    }
 
     async Task InitializeBrowsersAsync()
     {
@@ -390,25 +412,29 @@ public sealed class CollectView : UserControl
             return;
         try
         {
+            // 隠れたページ・見えないブラウザでも速さを落とさない（保存のための見えないブラウザが止まらないように）。
+            // そのぶん見ていないサイトのページは眠らせる（WebViewSleep）
             var options = new CoreWebView2EnvironmentOptions(
                 "--disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows");
             var browser = BrowserFolder(dataFolder);
             Directory.CreateDirectory(browser);
             environment = await CoreWebView2Environment.CreateAsync(null, browser, options);
-            downloads.Attach(environment, new WindowInteropHelper(Window.GetWindow(this)).Handle);
-            var all = sites.Select(async site =>
-            {
-                try { await site.InitializeAsync(environment); }
-                catch (Exception ex) { SetStatus($"{Sources.DisplayName(site.Source)} の画面を開けません：" + ex.Message); }
-            }).ToList();
-            if (urlPage is { } url)
-                all.Add(InitializeUrlAsync(url, environment));
-            await Task.WhenAll(all);
+            // 保存のための見えないブラウザの親の窓（この画面を置いた窓。アプリではメインの窓）
+            var owner = PresentationSource.FromVisual(this) is HwndSource source ? source.Handle : new WindowInteropHelper(Window.GetWindow(this)).Handle;
+            downloads.Attach(environment, owner);
+            foreach (var (_, page) in pages)
+                StartBrowser(page); // 見えている画面だけ。ほかの画面は、見えたときに起動する
         }
         catch (Exception ex)
         {
             SetStatus("ブラウザ（WebView2）を起動できません：" + ex.Message);
         }
+    }
+
+    async Task InitializeSiteAsync(SitePage site, CoreWebView2Environment env)
+    {
+        try { await site.InitializeAsync(env); }
+        catch (Exception ex) { SetStatus($"{Sources.DisplayName(site.Source)} の画面を開けません：" + ex.Message); }
     }
 
     async Task InitializeUrlAsync(UrlPage url, CoreWebView2Environment env)

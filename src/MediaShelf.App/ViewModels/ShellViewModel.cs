@@ -1492,9 +1492,11 @@ public sealed partial class ShellViewModel : ObservableObject
             var auto = _autoRefreshName; // 開いたフォルダーの自動の読み直し
             _autoRefreshName = null;
             var roots = (await Task.Run(_library.GetRoots, cancellationToken)).Where(r => only is null || only.Contains(r.Root.Id)).ToList();
-            // v0.79.0: 走査の前からあった作品（新しく登録した作品だけに AI のタグを付けるため。一覧を読む前の走査でも DB から数える）
-            var before = AiTagWhenRegistered ? await Task.Run(() => _library.ListWorks().Select(w => w.Id).ToHashSet(), cancellationToken) : null;
+            // v0.79.0: 走査の前からあった作品（新しく登録した作品だけに AI のタグを付けるため。一覧を読む前の走査でも DB から数える）。
+            // 2026-11-17: ID だけを読む（前は見つからない作品を含めて、すべての作品をタグごと読んでいた）
+            var before = AiTagWhenRegistered ? await Task.Run(_library.ListWorkIds, cancellationToken) : null;
             int works = 0, added = 0, missing = 0, issues = 0, skipped = 0;
+            var scanned = new List<(RootStatus Root, IReadOnlyCollection<string> Folders)>();
             foreach (var root in roots)
             {
                 // v0.54.0: 進み具合は走査の欄に出す（AI のタグなどの進み具合と入れ替わらない）。遅れて届いた進み具合は、欄を消したあとは書かない
@@ -1517,6 +1519,7 @@ public sealed partial class ShellViewModel : ObservableObject
                     skipped++;
                     continue;
                 }
+                scanned.Add((root, part ?? [""]));
                 if (part is null && _pendingRescans.Remove(root.Root.Id)) // フォルダーだけの走査では、形式の変更のあとの走査の印は残す
                     SaveSettings();
                 works += summary.Works;
@@ -1524,7 +1527,9 @@ public sealed partial class ShellViewModel : ObservableObject
                 missing += summary.Missing;
                 issues += summary.Issues;
             }
-            await ReloadAsync();
+            // 2026-11-17: 走査した範囲の作品だけを入れ替える（前はライブラリ全体を読み直し、作品の行もすべて作り直していた。
+            // 開いたフォルダーの自動の読み直しでも、そのたびに 2〜3 秒・約 650 MB を使っていた）。ルートの場所・つながりが変わっていたら全体を読み直す
+            await MergeScannedAsync(scanned, roots: true);
             if (auto is not null)
             {
                 // 開いたフォルダーの自動の読み直し（2026-11-13）: 増えた・消えたものがあったときだけ知らせる
@@ -1683,7 +1688,7 @@ public sealed partial class ShellViewModel : ObservableObject
             return plan.IsValid ? _library.Rename(work, plan) : plan.Error;
         });
         StatusText = error ?? $"名前を「{name}」に変更しました";
-        await ReloadAsync();
+        await MergeWorksAsync([work.Id]); // 2026-11-17: その作品だけを読み直す（前はライブラリ全体を読み直していた）
         SelectedWork = Works.FirstOrDefault(w => w.Work.Id == work.Id);
         if (afterReload is not null)
             await afterReload();
@@ -1839,7 +1844,8 @@ public sealed partial class ShellViewModel : ObservableObject
             _library.SetFolderSetting(change(own));
         });
         StatusText = $"「{folder.Title}」: {message}";
-        await ReloadAsync();
+        // 2026-11-17: そのフォルダーの作品とフォルダーの設定だけを読み直す（前はライブラリ全体を読み直していた）
+        await MergeAsync(new WorksChange { Folders = [(rootId, [path])], Policies = true });
         SelectedItem = Items.OfType<FolderItem>().FirstOrDefault(f => f.Location == folder.Location);
     }
 

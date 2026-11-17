@@ -113,7 +113,8 @@ public sealed partial class ShellViewModel
             StatusText = $"「{row.Title}」: {extractError}";
             return;
         }
-        await ReloadAsync();
+        // 展開のあとはルートを走査し直している。2026-11-17: そのルートの作品だけを入れ替える（前はライブラリ全体を読み直していた）
+        await MergeAsync(new WorksChange { Folders = [(work.RootId, [""])], Ids = [work.Id], Roots = true });
         if (result.Folder is { } folder && Works.FirstOrDefault(w => w.Work.Id == folder.Id) is { } folderRow)
         {
             SelectedItem = folderRow;

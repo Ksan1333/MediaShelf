@@ -729,8 +729,10 @@ public partial class ShellViewModel
             IsRecyclingDuplicates = false;
         }
         ApplyRecycleResult(result);
+        // 作品の一覧からも除く。2026-11-17: 除いた作品だけを入れ替える（前はライブラリ全体を読み直していた。
+        // ファイルが減っただけの作品は、DB の作品の内容（大きさなど）が変わらないので読み直さなくてよい）
         if (result.Recycled.Count > 0)
-            await ReloadAsync(); // 作品の一覧からも除く（ファイルが減った作品も読み直す）
+            await MergeWorksAsync(result.RemovedWorkIds);
     }
 
     private void ApplyRecycleResult(DuplicateRecycleResult result)

@@ -106,18 +106,47 @@ public sealed class CatalogStore(CatalogDatabase database)
     /// ルートの中の、ファイルがある作品の ID（scope があれば、そのフォルダー（ルートからの相対パス）のどれかの中だけ）。
     /// 走査のあとに自動のタグを付ける作品を選ぶ（2026-11-12 ユーザー希望「全体的に動作を軽量化」: 前はダウンロードを取り込むたびに全作品を読んでいた）。
     /// </summary>
-    public IReadOnlyList<string> ListPresentWorkIds(string rootId, IReadOnlyCollection<string>? scope)
+    public IReadOnlyList<string> ListPresentWorkIds(string rootId, IReadOnlyCollection<string>? scope) => ListWorkIdsIn(rootId, scope, includeMissing: false);
+
+    /// <summary>
+    /// ルートの中の作品の ID（scope があれば、そのフォルダーのどれかの中だけ。includeMissing が false なら見つからない作品を除く）。
+    /// 2026-11-17: フォルダーの名前の変更は、中の作品を選ぶのにライブラリ全体（見つからない作品とそのタグを含めて）を読んでいた。
+    /// 名前の欄に 1 文字打つたびに確かめるので、そのたびに画面が止まっていた。
+    /// </summary>
+    public IReadOnlyList<string> ListWorkIdsIn(string rootId, IReadOnlyCollection<string>? scope, bool includeMissing) =>
+        [.. ListWorkPathsIn(rootId, scope, includeMissing).Select(w => w.Id)];
+
+    /// <summary>ルートの中の作品の ID とパス（ListWorkIdsIn と同じ作品。タグなどは読まない）。</summary>
+    public IReadOnlyList<(string Id, string SourcePath)> ListWorkPathsIn(string rootId, IReadOnlyCollection<string>? scope, bool includeMissing)
     {
         using var connection = database.Open();
-        using var read = Command(connection, null, "SELECT id, source_path FROM works WHERE root_id = $root AND availability <> 'missing';");
+        using var read = Command(connection, null,
+            "SELECT id, source_path FROM works WHERE root_id = $root AND ($missing = 1 OR availability <> 'missing');");
         read.Parameters.AddWithValue("$root", rootId);
+        read.Parameters.AddWithValue("$missing", includeMissing ? 1 : 0);
         using var reader = read.ExecuteReader();
-        var ids = new List<string>();
+        var works = new List<(string, string)>();
         while (reader.Read())
         {
-            if (scope is null || scope.Any(prefix => IsUnder(reader.GetString(1), prefix)))
-                ids.Add(reader.GetString(0));
+            var path = reader.GetString(1);
+            if (scope is null || scope.Any(prefix => IsUnder(path, prefix)))
+                works.Add((reader.GetString(0), path));
         }
+        return works;
+    }
+
+    /// <summary>
+    /// 作品の ID だけ（見つからない作品も含む。ListWorks() で読む作品と同じ、使っているルートの作品）。
+    /// 2026-11-17: 走査の前に「前からあった作品」を覚えるのに、作品をタグごとすべて（見つからない作品の分も）読んでいた。
+    /// </summary>
+    public HashSet<string> ListWorkIds()
+    {
+        using var connection = database.Open();
+        using var read = Command(connection, null, "SELECT w.id FROM works w JOIN library_roots r ON r.id = w.root_id WHERE r.enabled = 1;");
+        using var reader = read.ExecuteReader();
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        while (reader.Read())
+            ids.Add(reader.GetString(0));
         return ids;
     }
 

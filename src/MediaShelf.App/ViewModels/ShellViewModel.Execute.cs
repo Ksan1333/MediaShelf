@@ -117,7 +117,7 @@ public sealed partial class ShellViewModel
     /// <summary>
     /// 移したあとの一覧の直し（v1.4.2。2026-11-07 ユーザー「移動時の動作がもっさりしてる」）: 移した作品だけを DB から読み直して差し替える。
     /// 前は全部を読み直して、すべての作品の行を作り直していた（カードを作り直してサムネイルも読み直すので、一覧がちらついて重かった）。
-    /// 別の登録（ルート）へ移した作品があるときは、ルートの件数も変わるので全部を読み直す。
+    /// 別の登録（ルート）へ移した作品があるときは、ルートの件数も変わるので、移した作品を入れ替えてから数え直す（2026-11-17 まで全部を読み直していた）。
     /// 移せなかった作品があるときは、今までどおり全部を読み直す。
     /// </summary>
     private async Task RefreshMovedWorksAsync(IReadOnlyList<WorkSummary> moved, bool anyFailed)
@@ -133,7 +133,11 @@ public sealed partial class ShellViewModel
         var updated = await Task.Run(() => _library.ListWorks(ids));
         if (updated.Count != ids.Count || updated.Any(u => moved.First(m => m.Id == u.Id).RootId != u.RootId))
         {
-            await ReloadAsync();
+            // 2026-11-17: 移した作品だけを入れ替え、ルートの件数は数え直す（前はライブラリ全体を読み直していた）
+            await MergeWorksAsync(ids);
+            foreach (var top in Destinations)
+                top.Forget();
+            _destinationIndex = null;
             return;
         }
         Interlocked.Increment(ref _worksVersion);

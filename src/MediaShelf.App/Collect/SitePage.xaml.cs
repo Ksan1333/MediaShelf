@@ -58,6 +58,7 @@ public partial class SitePage : UserControl
         review = new ReviewPanel(store, source, status, url => { ShowSite(); Navigate(url); }) { Visibility = Visibility.Collapsed };
         ContentHost.Children.Add(view);
         ContentHost.Children.Add(review);
+        WebViewSleep.Attach(this, view); // 2026-11-17: 見ていないあいだはページを眠らせる
         downloads.Changed += (src, id) => { if (id.Length > 0 && IdsShowing(src, id) is { Count: > 0 } ids) PushStates(ids); };
         downloads.ProgressChanged += (src, id) => { if (id.Length > 0 && IsVisible && IdsShowing(src, id) is { Count: > 0 } ids) PushStates(ids); };
         ShowSite();
@@ -155,15 +156,27 @@ public partial class SitePage : UserControl
             if (!e.IsSuccess) status("ページを読み込めませんでした：" + e.WebErrorStatus);
             returnPoint.OnNavigationCompleted();
         };
-        Navigate(home);
+        // 起動を待つあいだに開くよう頼まれたページ（作者の画面から開いたなど）があれば、トップページの代わりにそれを開く
+        started = true;
+        var first = pendingUrl ?? home;
+        pendingUrl = null;
+        Navigate(first);
     }
+
+    /// <summary>ブラウザを起動し終えたか（2026-11-17 からタブを開くまで起動しない）。</summary>
+    bool started;
+
+    /// <summary>起動し終える前に開くよう頼まれたページ。</summary>
+    string? pendingUrl;
 
     public void Navigate(string url)
     {
         if (Uri.TryCreate(url, UriKind.Absolute, out var u) && (u.Scheme == Uri.UriSchemeHttps || u.Scheme == Uri.UriSchemeHttp))
         {
-            if (view.CoreWebView2 != null) view.CoreWebView2.Navigate(u.ToString());
-            else view.Source = u;
+            if (started && view.CoreWebView2 != null) view.CoreWebView2.Navigate(u.ToString());
+            // 起動する前は覚えておき、起動したら開く（前は view.Source に入れていて、集めるのブラウザの設定（ログインなど）を使わない
+            // 別のブラウザを作ってしまうことがあった。今はタブを開いてから起動するので、作者の画面から開くと必ずこちらになる）
+            else pendingUrl = u.ToString();
         }
     }
 

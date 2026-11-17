@@ -1,0 +1,228 @@
+using System.IO;
+using System.Reflection;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using MediaShelf.App.Collect;
+using MediaShelf.App.Services;
+using MediaShelf.App.ViewModels;
+using MediaShelf.Collecting;
+using MediaShelf.Core.Platform;
+using MediaShelf.Data;
+using MediaShelf.Scanning;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.Wpf;
+
+namespace MediaShelf.Tests;
+
+/// <summary>
+/// 2026-11-17 ユーザー指摘「MediaShelf が重い。集める機能を集約したのがまずかったのか？」: 集めるの画面は、前は作ると（作者別を開いたときも）
+/// 7 つのサイトと「URL から保存」のブラウザを全部起動していた。今はその画面が見えたときに起動する。
+/// 本物の集めるの画面を見えない窓（画面には出ない）に置き、この PC の WebView2 で確かめる。ブラウザのページの移動はすべて止める（外のサイトにはつながない）。
+/// </summary>
+public sealed class CollectBrowserStartTests : IDisposable
+{
+    /// <summary>WS_POPUP だけ（WS_VISIBLE を付けないので、窓は画面に出ない）。</summary>
+    private const int Invisible = unchecked((int)0x80000000);
+
+    private readonly TempDirectory _temp = new();
+
+    public void Dispose()
+    {
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        _temp.Dispose();
+    }
+
+    /// <summary>作者別だけを開いたとき（集めるの画面は作るが見えない）は、どのブラウザも起動しない。見えたら、選んでいるタブのものだけを起動する。</summary>
+    [Fact]
+    public void Browsers_StartOnlyForThePagesShown() => UiThread.Run(async () =>
+    {
+        var collect = Open(shown: false);
+        try
+        {
+            await WaitAsync(() => collect.Environment is not null, "ブラウザの準備");
+            await Task.Delay(1000);
+            Assert.Empty(collect.Started);
+            Assert.Empty(collect.Navigations);
+
+            collect.Host.Visibility = Visibility.Visible; // 集めるの画面を開いた
+            await WaitAsync(() => collect.Opened(Sources.Rule34Video).Count > 0, "最初のタブのページ");
+            Assert.Equal([Sources.Rule34Video], collect.Started);
+
+            collect.View.SelectTab("hitomi.la");
+            await WaitAsync(() => collect.Opened(Sources.Hitomi).Count > 0, "選んだタブのページ");
+            Assert.Equal([Sources.Rule34Video, Sources.Hitomi], collect.Started);
+            Assert.Equal(["https://hitomi.la/popular/today-japanese.html"], collect.Opened(Sources.Hitomi));
+        }
+        finally
+        {
+            await CloseAsync(collect);
+        }
+    });
+
+    /// <summary>集めるの画面を開いた状態でブラウザの準備ができたら、選んでいるタブのものだけを起動する。</summary>
+    [Fact]
+    public void Browsers_StartTheSelectedPage_WhenShownFromTheStart() => UiThread.Run(async () =>
+    {
+        var collect = Open(shown: true);
+        try
+        {
+            await WaitAsync(() => collect.Opened(Sources.Rule34Video).Count > 0, "最初のタブのページ");
+            await Task.Delay(1000);
+            Assert.Equal([Sources.Rule34Video], collect.Started);
+        }
+        finally
+        {
+            await CloseAsync(collect);
+        }
+    });
+
+    /// <summary>
+    /// 作者別から開いたページは、そのサイトのブラウザをまだ起動していなくても、トップページではなくそのページを開く。
+    /// 前はブラウザを先に全部起動していたので、ほとんど起動済みだった。今は起動していないことが多い。
+    /// </summary>
+    [Fact]
+    public void PageOpenedFromArtists_OpensThatPage_EvenBeforeTheBrowserStarts() => UiThread.Run(async () =>
+    {
+        var collect = Open(shown: true);
+        try
+        {
+            await WaitAsync(() => collect.Opened(Sources.Rule34Video).Count > 0, "最初のタブのページ");
+            var openFromArtists = typeof(CollectView).GetMethod("OpenFromArtists", BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+            openFromArtists.Invoke(collect.View, ["https://www.pixiv.net/users/1"]); // 対応サイトはそのサイトの画面
+            await WaitAsync(() => collect.Opened(Sources.Pixiv).Count > 0, "pixiv のページ");
+            await Task.Delay(500);
+            Assert.Equal(["https://www.pixiv.net/users/1"], collect.Opened(Sources.Pixiv)); // トップページ（https://www.pixiv.net/）は開かない
+            // ログインなどを入れた集めるのブラウザで開く（前の作りでは、起動する前に開くと既定の設定の別のブラウザになった）
+            Assert.Equal(collect.Environment!.UserDataFolder, collect.Browsers.Single(b => b.Page == Sources.Pixiv).Browser.CoreWebView2.Environment.UserDataFolder);
+
+            openFromArtists.Invoke(collect.View, ["https://example.com/watch/1"]); // ほかは「URL から保存」
+            await WaitAsync(() => collect.Opened(Url).Count > 0, "URL から保存のページ");
+            await Task.Delay(500);
+            Assert.Equal(["https://example.com/watch/1"], collect.Opened(Url)); // 最初の画面（説明のページ）は出さない
+            Assert.Equal([Sources.Rule34Video, Sources.Pixiv, Url], collect.Started);
+        }
+        finally
+        {
+            await CloseAsync(collect);
+        }
+    });
+
+    /// <summary>「URL から保存」の画面の印（Started・Opened で使う）。</summary>
+    private const string Url = "url";
+
+    private sealed class Collect
+    {
+        public required CollectView View { get; init; }
+
+        /// <summary>集めるの画面を置いたところ（アプリでは CollectHost）。</summary>
+        public required Grid Host { get; init; }
+
+        public required HwndSource Window { get; init; }
+
+        /// <summary>サイト（タブの順）と「URL から保存」の画面のブラウザ。</summary>
+        public required List<(string Page, WebView2 Browser)> Browsers { get; init; }
+
+        /// <summary>ブラウザが開こうとしたページ（移動はすべて止めている）。</summary>
+        public List<(string Page, string Url)> Navigations { get; } = [];
+
+        public CoreWebView2Environment? Environment =>
+            (CoreWebView2Environment?)typeof(CollectView).GetField("environment", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(View);
+
+        /// <summary>ブラウザを起動した画面。</summary>
+        public List<string> Started => [.. Browsers.Where(b => b.Browser.CoreWebView2 is not null).Select(b => b.Page)];
+
+        public List<string> Opened(string page) => [.. Navigations.Where(n => n.Page == page).Select(n => n.Url)];
+    }
+
+    private Collect Open(bool shown)
+    {
+        var data = _temp.Combine("data");
+        Directory.CreateDirectory(data);
+        CollectImport.MarkOwned(new Store(Path.Combine(data, CollectImport.FileName))); // MediaPick から引き継ぎ済み
+        // YouTube のタブのアイコンを置いておく（ないとインターネットへ取りに行く）
+        var icons = Path.Combine(CollectView.CollectFolder(data), "icons");
+        Directory.CreateDirectory(icons);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(BitmapSource.Create(1, 1, 96, 96, PixelFormats.Bgra32, null, new byte[4], 4)));
+        using (var file = File.Create(Path.Combine(icons, Sources.YouTube + ".png")))
+            encoder.Save(file);
+
+        var database = new CatalogDatabase(_temp.Combine("library.db"));
+        database.Migrate();
+        var library = new LibraryService(new CatalogStore(database), new FakeVolumeCatalog(), new DirectoryWalker(new ZipInspector()));
+        var shell = new ShellViewModel(library, new NullOpener(), new Dialogs(), dataDirectory: data);
+        var view = new CollectView(shell, data);
+
+        WebView2 BrowserOf(object page) => (WebView2)page.GetType().GetField("view", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(page)!;
+        var sites = (List<SitePage>)typeof(CollectView).GetField("sites", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(view)!;
+        var urlPage = (UrlPage)typeof(CollectView).GetField("urlPage", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(view)!;
+        var browsers = sites.Select(s => (s.Source, BrowserOf(s))).Append((Url, BrowserOf(urlPage))).ToList();
+
+        var host = new Grid { Visibility = shown ? Visibility.Visible : Visibility.Collapsed };
+        host.Children.Add(view);
+        var root = new Grid { Width = 1000, Height = 700 };
+        root.Children.Add(host);
+        var window = new HwndSource(new HwndSourceParameters("MediaShelf.Tests") { Width = 1000, Height = 700, WindowStyle = Invisible }) { RootVisual = root };
+        var collect = new Collect { View = view, Host = host, Window = window, Browsers = browsers };
+        foreach (var (page, browser) in browsers)
+        {
+            // 起動したら、ページの移動を記録して止める（外のサイトにはつながない）
+            browser.CoreWebView2InitializationCompleted += (_, e) =>
+            {
+                if (!e.IsSuccess) return;
+                browser.CoreWebView2.NavigationStarting += (_, a) =>
+                {
+                    collect.Navigations.Add((page, a.Uri));
+                    a.Cancel = true;
+                };
+            };
+        }
+        return collect;
+    }
+
+    private static async Task WaitAsync(Func<bool> done, string what)
+    {
+        for (var i = 0; i < 300 && !done(); i++)
+            await Task.Delay(100);
+        Assert.True(done(), $"{what}が 30 秒で始まらない");
+    }
+
+    /// <summary>ブラウザを閉じ、ブラウザのフォルダーを消せるようになるまで待つ。</summary>
+    private static async Task CloseAsync(Collect collect)
+    {
+        var exited = new TaskCompletionSource();
+        var environment = collect.Environment;
+        var started = collect.Started.Count > 0; // 閉じる前に見る（閉じたブラウザは読めない）
+        if (environment is not null)
+            environment.BrowserProcessExited += (_, _) => exited.TrySetResult();
+        collect.Host.Visibility = Visibility.Collapsed; // 先に隠す（隠れたときの処理が、閉じたブラウザを読まないように）
+        foreach (var (_, browser) in collect.Browsers)
+            browser.Dispose();
+        collect.Window.Dispose();
+        if (environment is not null && started)
+            await Task.WhenAny(exited.Task, Task.Delay(TimeSpan.FromSeconds(10)));
+    }
+
+    private sealed class NullOpener : IFileOpener
+    {
+        public OpenResult Open(string fullPath) => OpenResult.Opened;
+
+        public OpenResult Reveal(string fullPath) => OpenResult.Opened;
+    }
+
+    private sealed class Dialogs : IDialogService
+    {
+        public string? PickFolder(string title) => null;
+
+        public string? PromptRename(string heading, string currentName, string? extension, Func<string, RenamePreview> preview) => null;
+
+        public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText) => false;
+
+        public string? PromptText(string heading, string message, string initial, string confirmText,
+            IReadOnlyList<string> suggestions, Func<string, string?> validate) => null;
+    }
+}

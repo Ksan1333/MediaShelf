@@ -505,7 +505,8 @@
     scan();
     addEventListener('scroll', queueLayout, { capture: true, passive: true });
     addEventListener('resize', queueLayout, { passive: true });
-    setInterval(() => { if (checkUrl()) scan(); else queueLayout(); }, 400);   // 画像の遅延読み込みなどでサムネイルの位置が変わったとき
+    // 画像の遅延読み込みなどでサムネイルの位置が変わったとき。2026-11-17: 隠れているあいだ（ほかのタブ・画面を見ている）は見ない
+    setInterval(() => { if (document.hidden) return; if (checkUrl()) scan(); else queueLayout(); }, 400);
     let timer = 0;
     new MutationObserver((records) => {
       // 自分のレイヤー・ツールバーの追加だけなら無視する（シャドウDOM内の変化はそもそも通知されない）

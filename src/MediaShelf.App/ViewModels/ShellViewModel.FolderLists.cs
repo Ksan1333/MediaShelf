@@ -126,7 +126,9 @@ public partial class ShellViewModel
             _library.SetFolderSetting(change(own));
         });
         StatusText = $"「{DescribeMediaFolder(folder)}」: {message}";
-        await ReloadAsync();
+        // 2026-11-17: そのフォルダーの作品とフォルダーの設定だけを読み直す（前はライブラリ全体を読み直していた）。
+        // フォルダーを登録したばかりなら（ルートが増えた）、全体を読み直す
+        await MergeAsync(new WorksChange { Folders = [(folder.RootId, [folder.RelativePath])], Policies = true, Roots = true });
         await OfferRemoveUnusedRootsAsync([folder.RootId]); // v0.62.0: 新着の整理・R18 をやめて、どこにも使われなくなった登録
     }
 }

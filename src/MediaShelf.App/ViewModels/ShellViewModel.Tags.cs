@@ -471,7 +471,7 @@ public sealed partial class ShellViewModel
             return;
         var result = await Task.Run(() => _library.RenameTag(info, name));
         StatusText = result is null ? $"タグ「{info.Name}」を「{TagNames.Clean(name)}」に変更しました" : $"タグの名前を変更できませんでした: {result}";
-        await ReloadAsync();
+        await MergeTaggedAsync(info);
     }
 
     [RelayCommand]
@@ -498,7 +498,7 @@ public sealed partial class ShellViewModel
             return;
         var result = await Task.Run(() => _library.MergeTag(info, target));
         StatusText = result is null ? $"タグ「{info.Name}」を「{TagNames.Clean(target)}」に統合しました" : $"タグを統合できませんでした: {result}";
-        await ReloadAsync();
+        await MergeTaggedAsync(info);
     }
 
     [RelayCommand]
@@ -512,7 +512,7 @@ public sealed partial class ShellViewModel
             return;
         await Task.Run(() => _library.DeleteTag(info));
         StatusText = $"タグ「{info.Name}」を削除しました";
-        await ReloadAsync();
+        await MergeTaggedAsync(info);
     }
 
     [RelayCommand]
@@ -525,7 +525,24 @@ public sealed partial class ShellViewModel
             return;
         await Task.Run(() => _library.RemoveTagAliases(info));
         StatusText = $"タグ「{info.Name}」の別名を外しました";
-        await ReloadAsync();
+        await MergeAsync(new WorksChange { Tags = true }); // 作品のタグは変わらない。タグの一覧だけを出し直す
+    }
+
+    /// <summary>
+    /// タグの名前の変更・統合・削除のあと: そのタグの付いていた作品とタグの一覧だけを読み直す
+    /// （2026-11-17 ユーザー指摘「MediaShelf が重い」。前はライブラリ全体を読み直していた）。
+    /// </summary>
+    private Task MergeTaggedAsync(TagInfo info)
+    {
+        var key = TagNames.Key(info.Name);
+        var matches = new Dictionary<string, bool>(StringComparer.Ordinal); // タグの書き方ごとに 1 度だけキーを作る（裏の 1 つのスレッドで選ぶ）
+        bool Matches(string tag)
+        {
+            if (!matches.TryGetValue(tag, out var match))
+                matches[tag] = match = TagNames.Key(tag) == key;
+            return match;
+        }
+        return MergeAsync(new WorksChange { Select = w => w.Tags.Any(Matches), Tags = true });
     }
 }
 
