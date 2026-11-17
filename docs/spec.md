@@ -7,7 +7,7 @@
 - Windows 10/11、NVIDIA GPU（VRAM 8GB 以上、推奨 12〜16GB）
 - 生成はローカルの ComfyUI（`127.0.0.1:8188`）に任せる。LLM は Ollama または LM Studio
 - ComfyUI と Ollama は、なければ設定から入れられる（0.5.0）。ComfyUI は Comfy-Org/ComfyUI の Releases の `ComfyUI_windows_portable_nvidia.7z` と ip7z/7zip の `7zr.exe` を取り、`<KSANHUB_HOME か %USERPROFILE%\.ksanhub>\Kiln\ComfyUI` に展開する（すでにあれば触らない。NVIDIA の GPU がなければ `--cpu`）。Ollama は公式の `OllamaSetup.exe` を `/VERYSILENT` で入れる。どれも GitHub が示す SHA-256 と合ったものだけを使う（`comfy_setup.rs`・`tool_install.rs`）
-- Kiln が自分から通信するのは Civitai と Hugging Face のみ（画面の字体も外から読み込まない）。サイトの画面で開いたサイトは、そのサイトの中身をそのまま読む。ComfyUI を LAN に公開しない
+- Kiln が自分から通信するのは Civitai と Hugging Face のみ（ろくろ〔F9〕の拡張ノードを入れるときだけ、GitHub と PyPI にも。決めた版を SHA-256 で照らして入れる）（画面の字体も外から読み込まない）。サイトの画面で開いたサイトは、そのサイトの中身をそのまま読む。ComfyUI を LAN に公開しない
 - Civitai の接続先は設定の `civitai_base`（既定 `https://civitai.red`）。2026 年から civitai.com は全年齢向けだけを表示し、成人向けを含むすべては civitai.red にある。API・アカウント・API キーはどちらも同じ
 - API トークンは OS の資格情報ストアに保存し、ログに出さない
 
