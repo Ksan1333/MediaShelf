@@ -33,6 +33,8 @@ export function SavedPanel({ hasComfyDir, hasArchive, saved, onSaveRefs, onOpenS
   const [checking, setChecking] = useState(false);
   const [chosen, setChosen] = useState<Set<number>>(new Set());
   const [toArchive, setToArchive] = useState(false);
+  // 画像の投稿もまるごと保存するか（数百枚が数千枚になることがあるので、既定は切）
+  const [wholePost, setWholePost] = useState(false);
   const [sending, setSending] = useState(false);
 
   useEffect(() => {
@@ -83,7 +85,7 @@ export function SavedPanel({ hasComfyDir, hasArchive, saved, onSaveRefs, onOpenS
   function saveRefs() {
     if (images.length + posts.length === 0) return;
     // もう Civitai に保存してあるものなので、Civitai のコレクション・👍 には反映しない
-    onSaveRefs({ imageIds: images, postIds: posts, label: label.trim() || "Civitai の保存したもの", skipCivitaiSync: true });
+    onSaveRefs({ imageIds: images, postIds: posts, wholePost, label: label.trim() || "Civitai の保存したもの", skipCivitaiSync: true });
   }
 
   async function checkModels() {
@@ -202,12 +204,16 @@ export function SavedPanel({ hasComfyDir, hasArchive, saved, onSaveRefs, onOpenS
               <label htmlFor="saved-label">進み具合での呼び名</label>
               <input id="saved-label" className="input" value={label} onChange={(e) => setLabel(e.target.value)} />
             </div>
+            <label className="check-line">
+              <input type="checkbox" checked={wholePost} onChange={(e) => setWholePost(e.target.checked)} />
+              画像は、その画像の投稿もまるごと保存する（枚数がかなり増えることがあります）
+            </label>
             <div className="side-actions">
               <button type="button" className="btn primary" onClick={saveRefs} disabled={images.length + posts.length === 0}>
                 作例にまとめて保存
               </button>
             </div>
-            <span className="muted">保存済みの画像は飛ばします。保存したものは、レシピ帳の「作例」で見られます。</span>
+            <span className="muted">保存済みの画像は飛ばします。動画も保存します。保存したものは、レシピ帳の「作例」と窯出しの「作例」で見られます。</span>
           </div>
 
           <div className="side-box">

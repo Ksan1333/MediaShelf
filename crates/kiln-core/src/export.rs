@@ -213,6 +213,15 @@ pub fn finish_upscale(
     encode_png(&up, &chunks)
 }
 
+/// 画像ファイルの大きさ（幅, 高さ）。頭の部分だけ読む。PNG・JPEG・WebP でなければ None。
+pub fn image_size(path: &Path) -> Option<(u32, u32)> {
+    let reader = image::ImageReader::open(path).ok()?.with_guessed_format().ok()?;
+    if !matches!(reader.format(), Some(ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::WebP)) {
+        return None;
+    }
+    reader.into_dimensions().ok()
+}
+
 /// 画像の形式を中身から判断する（拡張子は信用しない）。
 pub fn sniff(bytes: &[u8]) -> Option<ExportFormat> {
     match image::guess_format(bytes).ok()? {
@@ -376,6 +385,25 @@ mod tests {
         let b = unique_path(&dir, "0001-fired", "png");
         assert_eq!(b.file_name().unwrap(), "0001-fired-2.png");
         assert_eq!(unique_path(&dir, "../evil", "png").parent().unwrap(), dir);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn reads_the_size_of_an_image_file() {
+        let dir = std::env::temp_dir().join(format!("kiln-size-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let png = dir.join("a.png");
+        std::fs::write(&png, encode_png(&sample(24, 40, false), &[]).unwrap()).unwrap();
+        assert_eq!(image_size(&png), Some((24, 40)));
+        // 拡張子が違っても中身で読む
+        let named_jpg = dir.join("b.jpg");
+        std::fs::copy(&png, &named_jpg).unwrap();
+        assert_eq!(image_size(&named_jpg), Some((24, 40)));
+        // 画像でないもの・ないファイル
+        let text = dir.join("c.png");
+        std::fs::write(&text, b"not an image").unwrap();
+        assert_eq!(image_size(&text), None);
+        assert_eq!(image_size(&dir.join("none.png")), None);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -11,6 +11,8 @@ pub fn folder_for(kind: &str) -> Option<&'static str> {
         "lora" | "locon" | "dora" | "lycoris" => Some("loras"),
         "textualinversion" | "embedding" => Some("embeddings"),
         "vae" => Some("vae"),
+        // 拡散モデルだけのモデル（Anima など）と一緒に読み込むテキストエンコーダー
+        "textencoder" | "text_encoder" => Some("text_encoders"),
         "controlnet" => Some("controlnet"),
         "upscaler" => Some("upscale_models"),
         _ => None,
@@ -18,11 +20,12 @@ pub fn folder_for(kind: &str) -> Option<&'static str> {
 }
 
 /// 手持ちの一覧で見るフォルダ（表示名, フォルダ名）。
-pub const LOCAL_FOLDERS: [(&str, &str); 6] = [
+pub const LOCAL_FOLDERS: [(&str, &str); 7] = [
     ("Checkpoint", "checkpoints"),
     ("LORA", "loras"),
     ("TextualInversion", "embeddings"),
     ("VAE", "vae"),
+    ("TextEncoder", "text_encoders"),
     ("Controlnet", "controlnet"),
     ("Upscaler", "upscale_models"),
 ];
@@ -378,6 +381,7 @@ mod tests {
         assert_eq!(folder_for("LoCon"), Some("loras"));
         assert_eq!(folder_for("TextualInversion"), Some("embeddings"));
         assert_eq!(folder_for("Upscaler"), Some("upscale_models"));
+        assert_eq!(folder_for("TextEncoder"), Some("text_encoders"));
         assert_eq!(folder_for("Workflows"), None);
     }
 

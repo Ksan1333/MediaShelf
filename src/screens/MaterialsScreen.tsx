@@ -27,6 +27,7 @@ const KIND_LABEL: Record<string, string> = {
   Checkpoint: "モデル（Checkpoint）",
   LORA: "LoRA",
   VAE: "VAE",
+  TextEncoder: "テキストエンコーダー",
   TextualInversion: "Embedding",
   Upscaler: "アップスケーラー",
   Controlnet: "ControlNet",

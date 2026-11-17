@@ -69,6 +69,60 @@ export interface GenParams {
   clip_skip?: number | null;
   /** 高解像度化（1 回目のあと拡大して、もう一度焼く） */
   hires?: HiresSpec | null;
+  /** img2img のもとの画像（null なら txt2img） */
+  init_image?: InitImageSpec | null;
+  /** モデルのファイルに入っていないテキストエンコーダー・VAE を、別のファイルから読む（拡散モデルだけの Anima など） */
+  parts?: ModelParts | null;
+}
+
+/** 別に読み込むもの（ComfyUI の CLIPLoader・VAELoader で読むファイル。null は選んでいない） */
+export interface ModelParts {
+  text_encoder: string | null;
+  /** CLIPLoader の type（Anima は stable_diffusion） */
+  clip_type: string;
+  vae: string | null;
+}
+
+/** Hugging Face から入れられる、一緒に読み込むファイル */
+export interface PartFile {
+  kind: "TextEncoder" | "VAE";
+  file: string;
+  repo: string;
+  path: string;
+  size: number;
+  sha256: string;
+  license: string;
+}
+
+/** 選んだモデルに別に読み込むものが要るか（焼成の画面の「別に読み込むもの」） */
+export interface ModelPartsInfo {
+  /** モデルのファイルの中を見られたか（この PC にない・safetensors でなければ false） */
+  inspected: boolean;
+  needsTextEncoder: boolean;
+  needsVae: boolean;
+  /** 分かったモデルの種類（"Anima"） */
+  family: string | null;
+  clipType: string;
+  clipTypes: string[];
+  textEncoders: string[];
+  vaes: string[];
+  suggestTextEncoder: string | null;
+  suggestVae: string | null;
+  downloads: PartFile[];
+  comfyError: string | null;
+}
+
+/** img2img: もとの画像（この PC のパス。png・jpg・webp）と強さ（0.05〜1。小さいほどもとの画像に近い） */
+export interface InitImageSpec {
+  path: string;
+  denoise: number;
+}
+
+/** img2img のもとの画像の大きさ */
+export interface InitImageInfo {
+  path: string;
+  width: number;
+  height: number;
 }
 
 export interface LoraSpec {
@@ -509,6 +563,9 @@ export interface ImageRecord {
   scheduler: string | null;
   loras: string[];
   review: Review | null;
+  /** img2img で焼いたときの、もとの画像と強さ（txt2img なら null） */
+  initImage: string | null;
+  initDenoise: number | null;
 }
 
 export interface Review {
@@ -551,9 +608,22 @@ export const api = {
   queryImages: (query: ImageQuery, limit = 200, offset = 0) => call<ImageRecord[]>("query_images", { query, limit, offset }),
   imageFacets: (query: ImageQuery) => call<ImageFacets>("image_facets", { query }),
   imageCounts: () => call<Counts>("image_counts"),
+  /** 窯出しに並べるもの（焼いた画像と作例）。すべて＝焼き上がりと作例 */
+  outItems: (query: OutQuery, limit = 200) => call<OutItem[]>("out_items", { query, limit }),
+  /** 窯出しの絞り込みの候補（作例も入れて数える） */
+  outFacets: (query: OutQuery) => call<ImageFacets>("out_facets", { query }),
+  /** 保存した作例の数 */
+  refsCount: () => call<number>("refs_count"),
+  /** 焼いた画像と同じ設定の作例（近い順） */
+  refsLikeImage: (imageId: number) => call<SameRef[]>("refs_like_image", { imageId }),
+  /** img2img のもとの画像の大きさ（画面で見られるようにもする） */
+  initImageInfo: (path: string) => call<InitImageInfo>("init_image_info", { path }),
+  modelParts: (baseUrl: string, checkpoint: string) => call<ModelPartsInfo>("model_parts", { baseUrl, checkpoint }),
   setImageVerdict: (id: number, verdict: Verdict) => call<boolean>("set_image_verdict", { id, verdict }),
   setImageRating: (id: number, rating: number) => call<boolean>("set_image_rating", { id, rating }),
   gpuStatus: () => call<GpuReading | null>("gpu_status"),
+  /** 起動したときのお知らせ（設定を直したなど）。一度だけ返る */
+  takeNotices: () => call<string[]>("take_notices"),
   getSettings: () => call<Settings>("get_settings"),
   saveSettings: (settings: Settings) => call<void>("save_settings", { settings }),
   listRecipes: (query = "") => call<Recipe[]>("list_recipes", { query }),
@@ -611,9 +681,19 @@ export const api = {
   refsList: (query: RefQuery) => call<RefView[]>("refs_list", { query }),
   refsSavedIds: (ids: string[]) => call<string[]>("refs_saved_ids", { ids }),
   refsDelete: (id: number) => call<void>("refs_delete", { id }),
+  /** 作例をまとめて消す。戻り値は消した数 */
+  refsDeleteMany: (ids: number[]) => call<number>("refs_delete_many", { ids }),
+  /** 作例をお気に入りにする・外す（Kiln の中だけ）。戻り値は変えた数 */
+  refsSetFavorite: (ids: number[], favorite: boolean) => call<number>("refs_set_favorite", { ids, favorite }),
   refsResolve: (id: number) => call<ImportResult>("refs_resolve", { id }),
   /** 作例の画像を置いているフォルダ（画像フォルダの refs\civitai）を、エクスプローラーで開く */
   refsOpenFolder: () => call<void>("refs_open_folder"),
+  /** 作例の投稿（題名・説明・タグ）と投稿者（名前・アイコン）。覚えているものだけ */
+  refsDetails: (id: number) => call<RefDetails>("refs_details", { id }),
+  /** 作例の投稿者ごとの数（多い順） */
+  refsAuthors: () => call<RefAuthor[]>("refs_authors"),
+  /** 前に保存した作例の、投稿と投稿者の情報を Civitai から取り直す */
+  refsFetchInfo: (id: number) => call<RefDetails>("refs_fetch_info", { id }),
   refreshModelDirs: () => call<void>("refresh_model_dirs"),
   identifyModel: (path: string) => call<Sidecar | null>("identify_model", { path }),
   listLoras: (baseUrl: string) => call<string[]>("list_loras", { baseUrl }),
@@ -722,6 +802,7 @@ export const MODEL_KINDS: { value: string; label: string }[] = [
   { value: "LORA", label: "LoRA" },
   { value: "TextualInversion", label: "Embedding" },
   { value: "VAE", label: "VAE" },
+  { value: "TextEncoder", label: "テキストエンコーダー" },
   { value: "Upscaler", label: "Upscaler" },
   { value: "Controlnet", label: "ControlNet" },
 ];
@@ -810,6 +891,8 @@ export interface FirePreset {
   addLora?: { name: string; triggerWords: string[] };
   /** 読み込んだことを知らせるときの呼び名（例: 「レシピ「雨の駅」」） */
   label?: string;
+  /** img2img のもとの画像（強さがなければ今の値か 0.6）。null で外す（txt2img に戻す）。指定がなければ変えない */
+  initImage?: { path: string; denoise?: number | null } | null;
 }
 
 /** 画像に埋め込まれた生成設定（kiln-core の metadata::Summary）。 */
@@ -1040,7 +1123,7 @@ export interface ModelDeleted {
 
 /** 手持ちのモデルの models・退避先からの場所（MoveUpdate.key と同じ形） */
 export function modelKey(m: LocalModel): string {
-  const folder = { Checkpoint: "checkpoints", LORA: "loras", TextualInversion: "embeddings", VAE: "vae", Controlnet: "controlnet", Upscaler: "upscale_models" }[m.kind] ?? m.kind;
+  const folder = { Checkpoint: "checkpoints", LORA: "loras", TextualInversion: "embeddings", VAE: "vae", TextEncoder: "text_encoders", Controlnet: "controlnet", Upscaler: "upscale_models" }[m.kind] ?? m.kind;
   return `${folder}/${m.name}`;
 }
 
@@ -1063,6 +1146,8 @@ export interface RefImage {
   negative: string;
   generation: ImageGen | null;
   savedAt: number;
+  /** お気に入りにした日時（秒。お気に入りでなければ null） */
+  favoriteAt: number | null;
 }
 
 export interface RefView extends RefImage {
@@ -1070,10 +1155,85 @@ export interface RefView extends RefImage {
   thumbPath: string | null;
 }
 
+/** 窯出しのタブ: 焼き上がり・ひび割れ（素焼きも）・作例・すべて（焼き上がりと作例） */
+export type OutFilter = "fired" | "rejected" | "refs" | "all";
+
+export interface OutQuery {
+  filter: OutFilter;
+  tags: string[];
+  /** "YYYY-MM-DD"（焼いた日・保存した日） */
+  day: string | null;
+}
+
+/** 窯出しに並べる 1 件 */
+export type OutItem = ({ kind: "image" } & ImageRecord) | ({ kind: "ref" } & RefView);
+
+/** 焼いた画像と同じ設定の作例 */
+export interface SameRef extends RefView {
+  /** プロンプトのタグの重なり（0〜1） */
+  promptMatch: number;
+  /** 同じだった設定（「モデル」「LoRA」「シード」など） */
+  same: string[];
+}
+
 export interface RefQuery {
   text: string;
   postId?: string | null;
+  /** この投稿者（作例に書かれた名前）の作例だけ */
+  author?: string | null;
   sort?: "new" | "old";
+  /** お気に入りだけ */
+  favorite?: boolean;
+}
+
+/** 作例の投稿（Civitai の投稿の題名・説明・タグ・投稿者）。保存したときに取る */
+export interface RefPost {
+  source: string;
+  postId: string;
+  title: string;
+  /** 説明（HTML を文字にしたもの） */
+  detail: string;
+  tags: string[];
+  /** 公開した日時（ISO 8601） */
+  publishedAt: string | null;
+  /** 投稿先のモデルの版（モデルの作例として投稿されたとき） */
+  modelVersionId: string | null;
+  authorId: string | null;
+  author: string | null;
+  fetchedAt: number;
+}
+
+/** 作例の投稿者（Civitai のアカウント） */
+export interface RefAccount {
+  source: string;
+  userId: string;
+  username: string;
+  avatar: string | null;
+  avatarKey: string | null;
+  fetchedAt: number;
+  /** アイコンの画像のファイル（なければ null） */
+  avatarPath: string | null;
+  /** Civitai のプロフィールのページ */
+  profileUrl: string;
+}
+
+export interface RefDetails {
+  post: RefPost | null;
+  account: RefAccount | null;
+  /** 作例にある、同じ投稿の画像の数 */
+  postCount: number;
+  /** 作例にある、同じ投稿者の画像の数 */
+  authorCount: number;
+}
+
+/** 作例の投稿者ごとの数 */
+export interface RefAuthor {
+  author: string;
+  count: number;
+  lastSavedAt: number;
+  userId: string | null;
+  avatar: string | null;
+  avatarPath: string | null;
 }
 
 export interface RefSaveRequest {

@@ -5,6 +5,18 @@ export type ImageImport = Extract<ImportResult, { kind: "image" }>;
 
 export const baseLabel = (b: BaseModel | null) => BASE_MODELS.find((x) => x.value === b)?.label ?? "不明";
 
+/**
+ * Civitai でモデルを名前で探すページ（ComfyUI で焼いた画像など、名前しか書かれていないモデル用）。
+ * フォルダ・拡張子を外し、区切りの _ は空白にして探す。
+ */
+export function modelSearchUrl(base: string, name: string): string {
+  const q = (name.split(/[\\/]/).pop() ?? name)
+    .replace(/\.(safetensors|ckpt|pt|pth|bin|gguf)$/i, "")
+    .replace(/_+/g, " ")
+    .trim();
+  return `${base.replace(/\/+$/, "")}/search/models?query=${encodeURIComponent(q)}`;
+}
+
 /** 生成情報の表（大きさ・シード・ステップ・CFG・サンプラー・Clip skip・Hires など） */
 export function settingRows(image: ImageGen): [string, string][] {
   const gw = image.genWidth || image.width;

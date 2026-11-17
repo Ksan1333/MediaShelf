@@ -474,6 +474,199 @@ pub fn parse_liked(v: &Value) -> Vec<u64> {
     out
 }
 
+/// 投稿（post）の情報（公開の API の `/api/v1/posts/{id}`）。画像は [`CivitaiClient::post_images`] で生成情報ごと取る。
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct CivitaiPost {
+    pub id: u64,
+    /// 題名（なければ空）
+    pub title: String,
+    /// 説明（HTML を文字にしたもの。なければ空）
+    pub detail: String,
+    pub tags: Vec<String>,
+    /// 公開した日時（ISO 8601）
+    pub published_at: Option<String>,
+    /// 投稿先のモデルの版（モデルの作例として投稿されたとき）
+    pub model_version_id: Option<u64>,
+    /// 投稿者
+    pub user_id: Option<u64>,
+    pub username: Option<String>,
+}
+
+/// `/api/v1/posts/{id}` の応答を読む。
+pub fn parse_post(v: &Value) -> Option<CivitaiPost> {
+    let mut tags: Vec<String> = Vec::new();
+    for t in v.get("tags").and_then(Value::as_array).into_iter().flatten() {
+        let name = t.get("name").and_then(Value::as_str).or_else(|| t.as_str()).unwrap_or("").trim();
+        if !name.is_empty() && !tags.iter().any(|x| x == name) {
+            tags.push(name.to_string());
+        }
+    }
+    let text = |p: &str| {
+        v.pointer(p)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|x| !x.is_empty())
+            .map(str::to_string)
+    };
+    Some(CivitaiPost {
+        id: v.get("id")?.as_u64()?,
+        title: text("/title").unwrap_or_default(),
+        detail: html_to_text(v.get("detail").and_then(Value::as_str).unwrap_or("")),
+        tags,
+        published_at: text("/publishedAt"),
+        model_version_id: v.get("modelVersionId").and_then(Value::as_u64),
+        user_id: v.pointer("/user/id").and_then(Value::as_u64),
+        username: text("/user/username"),
+    })
+}
+
+/// Civitai のユーザー（公開の API の `/api/v1/users`）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CivitaiUser {
+    pub id: u64,
+    pub username: String,
+    /// アイコンの画像（Civitai の画像のキーか URL）。設定していない・見せない（年齢の制限）ときは None
+    pub avatar: Option<String>,
+}
+
+/// `/api/v1/users` の応答を読む。
+pub fn parse_users(v: &Value) -> Vec<CivitaiUser> {
+    v.get("items")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(|u| {
+                    Some(CivitaiUser {
+                        id: u.get("id")?.as_u64()?,
+                        username: s(u, "username"),
+                        avatar: u
+                            .get("avatarUrl")
+                            .and_then(Value::as_str)
+                            .map(str::trim)
+                            .filter(|x| !x.is_empty())
+                            .map(str::to_string),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Civitai の画像の配信元（サイトの画像の URL と同じ形。キーからアイコンの URL を作るのに使う）
+const IMAGE_CDN: &str = "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA";
+
+/// アイコンの画像の URL。Civitai の画像のキー（UUID）なら配信元の URL にし、URL ならそのまま。
+pub fn avatar_url(avatar: &str) -> Option<String> {
+    let a = avatar.trim();
+    if a.starts_with("https://") || a.starts_with("http://") {
+        return Some(a.to_string());
+    }
+    if a.is_empty() || !a.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+        return None;
+    }
+    Some(format!("{IMAGE_CDN}/{a}/width=256/{a}.jpeg"))
+}
+
+/// 文字参照（`&amp;`・`&#39;`・`&#x1F600;` など）を戻す。分からないものはそのまま。
+fn decode_entities(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(i) = rest.find('&') {
+        out.push_str(&rest[..i]);
+        let tail = &rest[i..];
+        let found = tail
+            .find(';')
+            .filter(|e| (2..=10).contains(e))
+            .and_then(|e| {
+                let name = &tail[1..e];
+                let c = match name {
+                    "amp" => Some('&'),
+                    "lt" => Some('<'),
+                    "gt" => Some('>'),
+                    "quot" => Some('"'),
+                    "apos" => Some('\''),
+                    "nbsp" => Some(' '),
+                    _ => name
+                        .strip_prefix('#')
+                        .and_then(|n| match n.strip_prefix(['x', 'X']) {
+                            Some(h) => u32::from_str_radix(h, 16).ok(),
+                            None => n.parse().ok(),
+                        })
+                        .and_then(char::from_u32),
+                };
+                c.map(|c| (c, e))
+            });
+        match found {
+            Some((c, e)) => {
+                out.push(c);
+                rest = &tail[e + 1..];
+            }
+            None => {
+                out.push('&');
+                rest = &tail[1..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// 投稿の説明（HTML か、ただの文）を、改行を残した文字にする。タグを除き、段落・改行・項目の区切りを改行にする。
+/// 画面には文字として出す（HTML としては描かない）。
+pub fn html_to_text(html: &str) -> String {
+    let mut out = String::with_capacity(html.len());
+    let mut rest = html;
+    while let Some(i) = rest.find('<') {
+        out.push_str(&rest[..i]);
+        let Some(len) = rest[i..].find('>') else {
+            out.push_str(&rest[i..]);
+            rest = "";
+            break;
+        };
+        let tag = rest[i + 1..i + len].trim().to_ascii_lowercase();
+        let closing = tag.starts_with('/');
+        let name: String = tag
+            .trim_start_matches('/')
+            .chars()
+            .take_while(char::is_ascii_alphanumeric)
+            .collect();
+        // 段落などの区切りでは行を改める（続けて改めない）。<br> は書かれた数だけ改める
+        let new_line = |out: &mut String| {
+            if !out.is_empty() && !out.ends_with('\n') {
+                out.push('\n');
+            }
+        };
+        match name.as_str() {
+            "br" => out.push('\n'),
+            "li" if !closing => {
+                new_line(&mut out);
+                out.push('・');
+            }
+            "p" | "div" | "li" | "ul" | "ol" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "blockquote" | "pre" | "tr" => {
+                new_line(&mut out)
+            }
+            _ => {}
+        }
+        rest = &rest[i + len + 1..];
+    }
+    out.push_str(rest);
+    // 行の前後の空白を除き、続く空行は 1 つにする
+    let mut lines: Vec<String> = Vec::new();
+    for line in decode_entities(&out).lines() {
+        let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
+        if line.is_empty() && lines.last().is_none_or(|l| l.is_empty()) {
+            continue;
+        }
+        lines.push(line);
+    }
+    while lines.last().is_some_and(|l| l.is_empty()) {
+        lines.pop();
+    }
+    lines.join("\n")
+}
+
 #[derive(Debug, Clone)]
 pub struct CivitaiClient {
     base: String,
@@ -661,6 +854,52 @@ impl CivitaiClient {
             }
         }
         out.sort_by_key(|g| g.image_id);
+        Ok(out)
+    }
+
+    /// 公開の API を、トークンを送らずに呼ぶ（送ると Civitai のキャッシュが効かず、中身も変わらない）。
+    /// 見つからなければ（404）None。
+    async fn get_public(&self, path: &str, query: &[(&str, String)]) -> Result<Option<Value>, CivitaiError> {
+        let res = self
+            .http
+            .get(format!("{}{}", self.base, path))
+            .query(query)
+            .timeout(Duration::from_secs(30))
+            .send()
+            .await
+            .map_err(|e| CivitaiError::Unreachable(e.to_string()))?;
+        match res.status().as_u16() {
+            404 => return Ok(None),
+            429 => return Err(CivitaiError::RateLimited),
+            _ if !res.status().is_success() => {
+                return Err(CivitaiError::BadResponse(format!("{} を返しました", res.status())));
+            }
+            _ => {}
+        }
+        res.json()
+            .await
+            .map(Some)
+            .map_err(|e| CivitaiError::BadResponse(e.to_string()))
+    }
+
+    /// 投稿の題名・説明・タグ・投稿者。見つからない（非公開・審査中・消された）ときは None。
+    pub async fn post(&self, id: u64) -> Result<Option<CivitaiPost>, CivitaiError> {
+        Ok(self
+            .get_public(&format!("/api/v1/posts/{id}"), &[])
+            .await?
+            .as_ref()
+            .and_then(parse_post))
+    }
+
+    /// ユーザー（名前・アイコン）を id でまとめて取る（50 件ずつ）。見つからない・消されたユーザーは入らない。
+    pub async fn users(&self, ids: &[u64]) -> Result<Vec<CivitaiUser>, CivitaiError> {
+        let mut out: Vec<CivitaiUser> = Vec::new();
+        for chunk in ids.chunks(50) {
+            let list = chunk.iter().map(u64::to_string).collect::<Vec<_>>().join(",");
+            if let Some(v) = self.get_public("/api/v1/users", &[("ids", list)]).await? {
+                out.extend(parse_users(&v));
+            }
+        }
         Ok(out)
     }
 
@@ -882,6 +1121,55 @@ impl CivitaiClient {
         Ok((body.to_vec(), kind))
     }
 
+    /// Civitai の画像の配信元から、大きいもの（動画）を `part` に書きながら取る（全部をいちどにメモリに持たない）。
+    /// 書き終えたら名前を変えるのは呼ぶ側。失敗したら `part` を消す。戻り値は Content-Type（小文字）。
+    pub async fn fetch_to_file(&self, url: &str, part: &Path) -> Result<String, CivitaiError> {
+        use std::io::Write;
+        if !crate::civitai_page::is_civitai_image_url(url) {
+            return Err(CivitaiError::BadResponse(format!(
+                "Civitai の画像の URL ではありません: {url}"
+            )));
+        }
+        let mut res = self
+            .http
+            .get(url)
+            // 動画は数十 MB になることもある。止まったままにはしない
+            .timeout(Duration::from_secs(30 * 60))
+            .send()
+            .await
+            .map_err(|e| CivitaiError::Unreachable(e.to_string()))?;
+        if !res.status().is_success() {
+            return Err(CivitaiError::BadResponse(format!(
+                "動画の取得で {} を返しました",
+                res.status()
+            )));
+        }
+        let kind = res
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let written = async {
+            let mut file = std::io::BufWriter::new(std::fs::File::create(part)?);
+            while let Some(chunk) = res
+                .chunk()
+                .await
+                .map_err(|e| CivitaiError::Unreachable(e.to_string()))?
+            {
+                file.write_all(&chunk)?;
+            }
+            file.flush()?;
+            Ok::<(), CivitaiError>(())
+        }
+        .await;
+        if let Err(e) = written {
+            let _ = std::fs::remove_file(part);
+            return Err(e);
+        }
+        Ok(kind)
+    }
+
     /// 版の作例のうち、生成情報（プロンプト）があるものを最大 `limit` 枚取る。
     pub async fn version_examples(
         &self,
@@ -1062,6 +1350,62 @@ mod tests {
         let session = parse_account(&json!({"id": 5, "username": "someone"})).unwrap();
         assert_eq!(session.key_allows(SCOPE_BITS_LIKE), None);
         assert!(parse_account(&json!({"username": "no id"})).is_none());
+    }
+
+    #[test]
+    fn reads_a_post_and_its_author() {
+        let p = parse_post(&json!({
+            "id": 900,
+            "title": "  夜の街  ",
+            "detail": "<p>雨の日の作例です。<span data-type=\"mention\">@someone</span> さんの LoRA を使いました。</p><p>設定は&nbsp;下に&amp;そのまま</p><ul><li>1 枚目</li><li>2 枚目</li></ul>",
+            "nsfwLevel": 1,
+            "publishedAt": "2026-11-10T13:37:11.671Z",
+            "modelVersionId": 3091481,
+            "user": {"id": 4021, "username": "night-maker"},
+            "tags": [{"id": 1, "name": "city"}, {"id": 2, "name": " rain "}, {"id": 3, "name": "city"}, {"id": 4}],
+            "images": []
+        }))
+        .unwrap();
+        assert_eq!((p.id, p.title.as_str(), p.user_id, p.username.as_deref()), (900, "夜の街", Some(4021), Some("night-maker")));
+        assert_eq!(p.detail, "雨の日の作例です。@someone さんの LoRA を使いました。\n設定は 下に&そのまま\n・1 枚目\n・2 枚目");
+        assert_eq!(p.tags, vec!["city", "rain"]);
+        assert_eq!((p.published_at.as_deref(), p.model_version_id), (Some("2026-11-10T13:37:11.671Z"), Some(3091481)));
+        // 題名・説明・投稿先がない投稿
+        let bare = parse_post(&json!({"id": 901, "title": null, "detail": null, "modelVersionId": null, "user": {"id": 5, "username": "x"}, "tags": []})).unwrap();
+        assert_eq!((bare.title.as_str(), bare.detail.as_str(), bare.model_version_id), ("", "", None));
+        assert!(parse_post(&json!({"error": "Post not found"})).is_none());
+    }
+
+    #[test]
+    fn turns_post_descriptions_into_text() {
+        // ただの文（改行あり）はそのまま
+        assert_eq!(html_to_text("一行目\n\n\n二行目  \n"), "一行目\n\n二行目");
+        assert_eq!(html_to_text("a<br>b<br/>c</p>"), "a\nb\nc");
+        assert_eq!(html_to_text("&lt;lora:x:1&gt; &#39;q&#39; &#x41; &unknown; & 1"), "<lora:x:1> 'q' A &unknown; & 1");
+        // 閉じていない < は残す
+        assert_eq!(html_to_text("a < b"), "a < b");
+        assert_eq!(html_to_text(""), "");
+    }
+
+    #[test]
+    fn reads_users_and_their_icons() {
+        let users = parse_users(&json!({"items": [
+            {"id": 434884, "username": "maker", "avatarUrl": "7ba5e847-8124-4648-89e9-d0f6f494eb05", "avatarNsfw": 1, "meta": null},
+            {"id": 191944, "username": "hidden", "avatarUrl": null, "avatarNsfw": 2},
+            {"username": "no id"}
+        ]}));
+        assert_eq!(users.len(), 2);
+        assert_eq!(users[0].avatar.as_deref(), Some("7ba5e847-8124-4648-89e9-d0f6f494eb05"));
+        assert_eq!(users[1].avatar, None);
+        assert_eq!(
+            avatar_url("7ba5e847-8124-4648-89e9-d0f6f494eb05").as_deref(),
+            Some("https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/7ba5e847-8124-4648-89e9-d0f6f494eb05/width=256/7ba5e847-8124-4648-89e9-d0f6f494eb05.jpeg")
+        );
+        assert!(crate::civitai_page::is_civitai_image_url(&avatar_url("7ba5e847-8124").unwrap()));
+        assert_eq!(avatar_url("https://example.com/a.png").as_deref(), Some("https://example.com/a.png"));
+        assert_eq!(avatar_url("../x"), None);
+        assert_eq!(avatar_url(" "), None);
+        assert!(parse_users(&json!({})).is_empty());
     }
 
     #[test]

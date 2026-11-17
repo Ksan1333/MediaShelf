@@ -1,16 +1,23 @@
 // レシピ帳の「作例」: サイトの画面で保存した画像（Civitai の画像とプロンプト・設定）を見て、焼成に使う。
-import { useCallback, useEffect, useState, type MouseEvent as ReactMouseEvent } from "react";
+// 一覧は Windows のエクスプローラーと同じく、クリックで 1 枚、Ctrl＋クリックで足す・外す、Shift＋クリックで範囲、Ctrl+A ですべてを選ぶ。
+// 選んだものは Delete・右クリック・ボタンでまとめて削除できる。右の欄は一覧をスクロールしても見えたまま。
+// お気に入り（Kiln の中だけ）は、カードの右上のハート・F・右クリック・右の欄で付け外しし、「お気に入りだけ」で絞れる。
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import { ask, openMenu, toast } from "./Overlay";
+import { Icon } from "./icons";
+import { ask, openMenu, toast, type MenuItem } from "./Overlay";
+import { RefModels, RefSource, type ModelCtx } from "./RefInfo";
+import { RefThumb } from "./RefMedia";
 import { openRefViewer } from "./RefViewer";
-import { api, BASE_MODELS, fileUrl, type BaseModel, type FirePreset, type RefView } from "../lib/api";
-import { missingOf, settingRows, type ImageImport } from "../lib/civitai";
-import { fmtSaved as fmtDate, guessBase, presetFromRef } from "../lib/refs";
+import { api, BASE_MODELS, fileUrl, type BaseModel, type FirePreset, type RefAuthor, type RefView } from "../lib/api";
+import { settingRows, type ImageImport } from "../lib/civitai";
+import { cachedResolve, fmtSaved as fmtDate, guessBase, isVideoRef, presetFromRef } from "../lib/refs";
 import type { SitePanel } from "../screens/SiteScreen";
 
 interface Props {
   onUse: (preset: FirePreset) => void;
   onOpenSite: (url?: string, panel?: SitePanel) => void;
+  models: ModelCtx;
 }
 
 const copy = (text: string, what: string) =>
@@ -19,73 +26,226 @@ const copy = (text: string, what: string) =>
     .then(() => toast(`${what}をコピーしました`, "good"))
     .catch((e) => toast(`コピーできませんでした: ${String(e)}`, "bad"));
 
-export function RefsPanel({ onUse, onOpenSite }: Props) {
+const sameSet = (a: Set<number>, b: Set<number>) => a.size === b.size && [...a].every((x) => b.has(x));
+
+export function RefsPanel({ onUse, onOpenSite, models }: Props) {
   const [items, setItems] = useState<RefView[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [text, setText] = useState("");
   const [sort, setSort] = useState<"new" | "old">("new");
   const [postId, setPostId] = useState<string | null>(null);
-  const [selected, setSelected] = useState<number | null>(null);
+  const [author, setAuthor] = useState<string | null>(null);
+  const [favOnly, setFavOnly] = useState(false);
+  const [authors, setAuthors] = useState<RefAuthor[]>([]);
+  // 選んでいる作例（1 枚なら右の欄に中身を出す）。Shift＋クリックの範囲の起点
+  const [picked, setPicked] = useState<Set<number>>(new Set());
+  const anchor = useRef<number | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const reload = useCallback(() => {
     api
-      .refsList({ text, postId, sort })
+      .refsList({ text, postId, author, sort, favorite: favOnly })
       .then((list) => {
         setItems(list);
         setLoaded(true);
         setError(null);
       })
       .catch((e) => setError(String(e)));
-  }, [text, postId, sort]);
+  }, [text, postId, author, sort, favOnly]);
+
+  const reloadAuthors = useCallback(() => {
+    api
+      .refsAuthors()
+      .then(setAuthors)
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     const t = setTimeout(reload, 200);
     return () => clearTimeout(t);
   }, [reload]);
+  useEffect(reloadAuthors, [reloadAuthors]);
 
-  const current = items.find((r) => r.id === selected) ?? null;
+  // 一覧から消えたもの（絞り込み・削除）は、選んだものからも外す
+  useEffect(() => {
+    setPicked((cur) => {
+      const next = new Set([...cur].filter((id) => items.some((r) => r.id === id)));
+      return sameSet(cur, next) ? cur : next;
+    });
+  }, [items]);
+
+  const pickedList = useMemo(() => items.filter((r) => picked.has(r.id)), [items, picked]);
+  const current = pickedList.length === 1 ? pickedList[0] : null;
+  const many = pickedList.length > 1;
 
   /** 作例のビュワーで見る（いまの一覧の並び・絞り込みのまま） */
-  const view = (r?: RefView | null) => openRefViewer({ items, startId: (r ?? current)?.id ?? null, onChanged: reload });
+  const view = (r?: RefView | null) => openRefViewer({ items, startId: (r ?? current)?.id ?? null, onChanged: () => (reload(), reloadAuthors()) });
+  const viewPicked = () => openRefViewer({ items: pickedList, startId: pickedList[0]?.id ?? null, onChanged: () => (reload(), reloadAuthors()) });
   const openFolder = () => api.refsOpenFolder().catch((e) => toast(String(e instanceof Error ? e.message : e), "bad"));
+
+  function pickOnly(id: number) {
+    setPicked(new Set([id]));
+    anchor.current = id;
+  }
+  const pickAll = () => setPicked(new Set(items.map((r) => r.id)));
+  const clearPicks = () => setPicked(new Set());
+
+  /** クリック: 1 枚を選ぶ。Ctrl で足す・外す、Shift で起点からの範囲（Ctrl も押していれば足す） */
+  function clickCard(e: ReactMouseEvent, r: RefView, index: number) {
+    const ctrl = e.ctrlKey || e.metaKey;
+    if (e.shiftKey && anchor.current != null) {
+      const a = items.findIndex((x) => x.id === anchor.current);
+      const [lo, hi] = a < 0 ? [index, index] : [Math.min(a, index), Math.max(a, index)];
+      const range = items.slice(lo, hi + 1).map((x) => x.id);
+      setPicked((cur) => new Set(ctrl ? [...cur, ...range] : range));
+    } else if (ctrl) {
+      setPicked((cur) => {
+        const next = new Set(cur);
+        if (next.has(r.id)) next.delete(r.id);
+        else next.add(r.id);
+        return next;
+      });
+      anchor.current = r.id;
+    } else pickOnly(r.id);
+  }
+
+  /** お気に入りにする（`on`）・外す。すでにそうなっているものは飛ばす */
+  async function setFavorite(list: RefView[], on: boolean) {
+    const ids = new Set(list.filter((r) => (r.favoriteAt != null) !== on).map((r) => r.id));
+    if (ids.size === 0) return;
+    try {
+      await api.refsSetFavorite([...ids], on);
+      const now = Math.floor(Date.now() / 1000);
+      setItems((cur) => cur.map((r) => (ids.has(r.id) ? { ...r, favoriteAt: on ? now : null } : r)));
+      // お気に入りだけを見ているときに外したら、一覧から消す
+      if (favOnly && !on) reload();
+      if (ids.size > 1) toast(on ? `${ids.size} 枚をお気に入りにしました` : `${ids.size} 枚をお気に入りから外しました`, on ? "good" : undefined);
+    } catch (e) {
+      toast(String(e), "bad");
+    }
+  }
+  /** 全部お気に入りなら外し、そうでなければ全部お気に入りにする */
+  const toggleFavorite = (list: RefView[]) => void setFavorite(list, !list.every((r) => r.favoriteAt != null));
 
   async function remove(r: RefView) {
     const ok = await ask({ title: "この作例を削除しますか？", message: "保存した画像のファイルも消します（Civitai の元のページには残っています）。", ok: "削除する", danger: true });
     if (!ok) return;
     try {
       await api.refsDelete(r.id);
-      if (selected === r.id) setSelected(null);
       reload();
+      reloadAuthors();
       toast("作例を削除しました");
     } catch (e) {
       toast(String(e), "bad");
     }
   }
 
+  async function removeMany(list: RefView[]) {
+    if (list.length === 0) return;
+    if (list.length === 1) return remove(list[0]);
+    const ok = await ask({
+      title: `選んだ ${list.length} 枚の作例を削除しますか？`,
+      message: "保存した画像のファイルも消します（Civitai の元のページには残っています）。",
+      ok: `${list.length} 枚を削除する`,
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      const n = await api.refsDeleteMany(list.map((r) => r.id));
+      toast(`作例を ${n} 枚削除しました`);
+    } catch (e) {
+      toast(String(e), "bad");
+    }
+    clearPicks();
+    reload();
+    reloadAuthors();
+  }
+
   function cardMenu(e: ReactMouseEvent, r: RefView) {
-    openMenu(e, [
+    // 選んだものの上なら、選んだものすべてへの操作
+    if (many && picked.has(r.id)) {
+      const n = pickedList.length;
+      const allFav = pickedList.every((x) => x.favoriteAt != null);
+      openMenu(e, [
+        { label: `選んだ ${n} 枚をビュワーで見る`, onSelect: viewPicked },
+        { label: allFav ? `選んだ ${n} 枚をお気に入りから外す（F）` : `選んだ ${n} 枚をお気に入りにする（F）`, onSelect: () => void setFavorite(pickedList, !allFav) },
+        "separator",
+        { label: "すべて選ぶ（Ctrl+A）", onSelect: pickAll, disabled: picked.size === items.length },
+        { label: "選ぶのをやめる（Esc）", onSelect: clearPicks },
+        "separator",
+        { label: `選んだ ${n} 枚を削除（Delete）`, onSelect: () => void removeMany(pickedList), danger: true },
+      ]);
+      return;
+    }
+    // 選んでいないものなら、それだけを選ぶ（エクスプローラーと同じ）
+    pickOnly(r.id);
+    const items_: MenuItem[] = [
       { label: "ビュワーで見る", onSelect: () => view(r) },
-      { label: "詳しく見る", onSelect: () => setSelected(r.id) },
+      { label: r.favoriteAt != null ? "お気に入りから外す（F）" : "お気に入りにする（F）", onSelect: () => toggleFavorite([r]) },
       { label: "プロンプトをコピー", onSelect: () => copy(r.prompt, "プロンプト"), disabled: !r.prompt },
       { label: "元のページを開く（サイトの画面）", onSelect: () => onOpenSite(r.pageUrl) },
       ...(r.postId ? [{ label: "同じ投稿の作例だけを見る", onSelect: () => setPostId(r.postId) }] : []),
+      ...(r.author ? [{ label: "同じ投稿者の作例だけを見る", onSelect: () => setAuthor(r.author) }] : []),
       "separator",
+      { label: "すべて選ぶ（Ctrl+A）", onSelect: pickAll },
       { label: "エクスプローラーで表示", onSelect: () => revealItemInDir(r.filePath).catch((err) => toast(String(err), "bad")) },
       { label: "作例のフォルダを開く", onSelect: openFolder },
       "separator",
-      { label: "削除", onSelect: () => remove(r), danger: true },
-    ]);
+      { label: "削除（Delete）", onSelect: () => void remove(r), danger: true },
+    ];
+    openMenu(e, items_);
   }
 
+  /** 一覧のキー: Ctrl+A ですべて、Esc で選ぶのをやめる、Delete で選んだものを削除、F でお気に入り、Ctrl+Space で足す・外す */
+  function gridKey(e: ReactKeyboardEvent) {
+    const ctrl = e.ctrlKey || e.metaKey;
+    if (!ctrl && !e.altKey && (e.key === "f" || e.key === "F") && pickedList.length > 0) {
+      e.preventDefault();
+      toggleFavorite(pickedList);
+    } else if (ctrl && (e.key === "a" || e.key === "A")) {
+      e.preventDefault();
+      pickAll();
+    } else if (e.key === "Escape" && picked.size > 0) {
+      e.preventDefault();
+      clearPicks();
+    } else if (e.key === "Delete" && pickedList.length > 0) {
+      e.preventDefault();
+      void removeMany(pickedList);
+    }
+  }
+
+  const authorMissing = author != null && !authors.some((a) => a.author === author);
+
   return (
-    <div className="columns">
+    <div className="columns refs-columns">
       <div className="col-main">
         <div className="lib-toolbar">
           <label htmlFor="refs-q" className="visually-hidden">
             作例を検索
           </label>
-          <input id="refs-q" className="input lib-search" type="search" placeholder="プロンプト・作者・モデルで検索" value={text} onChange={(e) => setText(e.target.value)} />
+          <input id="refs-q" className="input lib-search" type="search" placeholder="プロンプト・投稿者・投稿の題名・タグで検索" value={text} onChange={(e) => setText(e.target.value)} />
+          <label htmlFor="refs-author" className="visually-hidden">
+            投稿者で絞る
+          </label>
+          <select id="refs-author" className="select" value={author ?? ""} onChange={(e) => setAuthor(e.target.value || null)} title="投稿者で絞る">
+            <option value="">すべての投稿者</option>
+            {authorMissing && <option value={author}>{author}</option>}
+            {authors.map((a) => (
+              <option key={a.author} value={a.author}>
+                {a.author}（{a.count}）
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            className={`btn fav-toggle${favOnly ? " on" : ""}`}
+            aria-pressed={favOnly}
+            onClick={() => setFavOnly(!favOnly)}
+            title="お気に入りにした作例だけを表示します"
+          >
+            <Icon name={favOnly ? "heartOn" : "heart"} size={16} />
+            お気に入りだけ
+          </button>
           <label htmlFor="refs-sort" className="visually-hidden">
             並び順
           </label>
@@ -108,17 +268,27 @@ export function RefsPanel({ onUse, onOpenSite }: Props) {
             </button>
           </div>
         )}
+        {author && (
+          <div className="filter-note">
+            <span>投稿者「{author}」の作例だけを表示しています</span>
+            <button type="button" className="btn small" onClick={() => setAuthor(null)}>
+              すべての投稿者に戻す
+            </button>
+          </div>
+        )}
         {error && <p className="error">{error}</p>}
         {items.length === 0 ? (
           <section className="card">
             <p className="muted" style={{ margin: 0 }}>
               {!loaded
                 ? "読み込んでいます…"
-                : text || postId
-                  ? "条件に合う作例はありません。"
+                : favOnly && !text && !postId && !author
+                  ? "お気に入りの作例はまだありません。作例のカードの右上のハート（または右クリック・F）で、お気に入りにできます。"
+                  : text || postId || author || favOnly
+                    ? "条件に合う作例はありません。"
                   : "作例はまだありません。サイトの画面で Civitai の画像の右上の「保存」を押すか、アカウントの「保存したもの」を取り込むと、画像とプロンプト・設定がここに入ります。"}
             </p>
-            {loaded && !text && !postId && (
+            {loaded && !text && !postId && !author && !favOnly && (
               <div>
                 <button type="button" className="btn" onClick={() => onOpenSite()}>
                   サイトの画面を開く
@@ -128,49 +298,117 @@ export function RefsPanel({ onUse, onOpenSite }: Props) {
           </section>
         ) : (
           <>
-            <div className="refs-toolbar">
-              <span className="muted">{items.length} 枚。ダブルクリック（Enter）で大きく見られます</span>
-              <button type="button" className="btn small" onClick={() => view()}>
-                ビュワーで見る
-              </button>
-            </div>
-            <div className="refs-grid">
-              {items.map((r) => (
+            {many ? (
+              <div className="refs-toolbar picking" role="status">
+                <span className="refs-picked">{pickedList.length} 枚を選んでいます</span>
+                <button type="button" className="btn small" onClick={viewPicked}>
+                  ビュワーで見る
+                </button>
+                <button type="button" className="btn small" onClick={pickAll} disabled={picked.size === items.length}>
+                  すべて選ぶ
+                </button>
+                <button type="button" className="btn small" onClick={clearPicks}>
+                  選ぶのをやめる
+                </button>
+                <button type="button" className="btn small danger-ghost" onClick={() => void removeMany(pickedList)}>
+                  選んだ {pickedList.length} 枚を削除
+                </button>
+              </div>
+            ) : (
+              <div className="refs-toolbar">
+                <span className="muted">{items.length} 枚。ダブルクリック（Enter）で大きく見られます。Ctrl・Shift を押しながらクリックすると、複数選んでまとめて削除できます</span>
+                <button type="button" className="btn small" onClick={() => view()}>
+                  ビュワーで見る
+                </button>
+              </div>
+            )}
+            <div className="refs-grid" onKeyDown={gridKey}>
+              {items.map((r, i) => (
+                <div key={r.id} className="ref-cell">
                 <button
-                  key={r.id}
                   type="button"
-                  className={`ref-card${selected === r.id ? " selected" : ""}`}
-                  onClick={() => setSelected(r.id)}
-                  onDoubleClick={() => view(r)}
+                  className={`ref-card${picked.has(r.id) ? " selected" : ""}${many && picked.has(r.id) ? " multi" : ""}`}
+                  onClick={(e) => clickCard(e, r, i)}
+                  onDoubleClick={(e) => {
+                    if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+                    view(r);
+                  }}
                   onKeyDown={(e) => {
+                    if (e.key === " " && (e.ctrlKey || e.metaKey)) {
+                      // Ctrl+Space: 足す・外す（エクスプローラーと同じ）
+                      e.preventDefault();
+                      clickCard(e as unknown as ReactMouseEvent, r, i);
+                      return;
+                    }
                     if (e.key !== "Enter" || e.repeat) return;
                     e.preventDefault();
-                    setSelected(r.id);
+                    pickOnly(r.id);
                     view(r);
                   }}
                   onContextMenu={(e) => cardMenu(e, r)}
-                  aria-pressed={selected === r.id}
+                  aria-pressed={picked.has(r.id)}
                   title={r.prompt || "プロンプトなし"}
                 >
-                  <img src={fileUrl(r.thumbPath ?? r.filePath)} alt="" loading="lazy" />
+                  <RefThumb r={r} />
+                  {many && picked.has(r.id) && (
+                    <span className="ref-check" aria-hidden="true">
+                      ✓
+                    </span>
+                  )}
                   <span className="ref-cap">
-                    <span className="ref-base">{r.baseModel || "—"}</span>
+                    <span className="ref-base">
+                      {r.baseModel || "—"}
+                      {r.author ? `・${r.author}` : ""}
+                    </span>
                     <span className="ref-prompt">{r.prompt || "（プロンプトなし）"}</span>
                   </span>
                 </button>
+                <button
+                  type="button"
+                  className={`ref-fav${r.favoriteAt != null ? " on" : ""}`}
+                  onClick={() => toggleFavorite([r])}
+                  aria-pressed={r.favoriteAt != null}
+                  aria-label={r.favoriteAt != null ? "お気に入りから外す" : "お気に入りにする"}
+                  title={r.favoriteAt != null ? "お気に入りから外す（F）" : "お気に入りにする（F）"}
+                >
+                  <Icon name={r.favoriteAt != null ? "heartOn" : "heart"} size={18} />
+                </button>
+                </div>
               ))}
             </div>
           </>
         )}
       </div>
-      <aside className="col-side">
-        {current ? (
-          <RefDetail key={current.id} r={current} onUse={onUse} onOpenSite={onOpenSite} onRemove={() => remove(current)} onPost={() => setPostId(current.postId)} onView={() => view(current)} />
+      <aside className="col-side refs-side" aria-label="選んだ作例">
+        {many ? (
+          <PickedSummary
+            list={pickedList}
+            onView={viewPicked}
+            onClear={clearPicks}
+            onRemove={() => void removeMany(pickedList)}
+            onFavorite={(on) => void setFavorite(pickedList, on)}
+          />
+        ) : current ? (
+          <RefDetail
+            key={current.id}
+            r={current}
+            models={models}
+            onUse={onUse}
+            onOpenSite={onOpenSite}
+            onRemove={() => void remove(current)}
+            onFavorite={() => toggleFavorite([current])}
+            onPost={(p) => setPostId(p)}
+            onAuthor={(a) => setAuthor(a)}
+            onView={() => view(current)}
+          />
         ) : (
           <section className="card">
             <h2>作例</h2>
             <p className="muted" style={{ margin: 0 }}>
-              画像を選ぶと、プロンプトと生成の設定がここに出ます。「焼成の画面に反映」で、同じ設定（手持ちのモデル・LoRA）で焼けます。右クリックでもいろいろな操作ができます。
+              画像を選ぶと、投稿者・投稿の情報と、プロンプト・生成の設定・使われたモデルがここに出ます。「焼成の画面に反映」で、同じ設定（手持ちのモデル・LoRA）で焼けます。手持ちにないモデルは、ここからダウンロードできます。
+            </p>
+            <p className="muted" style={{ margin: 0 }}>
+              Ctrl・Shift を押しながらクリック（Ctrl+A ですべて）で複数選び、Delete でまとめて削除できます。カードの右上のハート（F）でお気に入りにでき、「お気に入りだけ」で絞れます。右クリックでもいろいろな操作ができます。
             </p>
           </section>
         )}
@@ -179,70 +417,140 @@ export function RefsPanel({ onUse, onOpenSite }: Props) {
   );
 }
 
+/** 複数選んでいるとき: 選んだものの数と、まとめての操作 */
+function PickedSummary({
+  list,
+  onView,
+  onClear,
+  onRemove,
+  onFavorite,
+}: {
+  list: RefView[];
+  onView: () => void;
+  onClear: () => void;
+  onRemove: () => void;
+  onFavorite: (on: boolean) => void;
+}) {
+  const favs = list.filter((r) => r.favoriteAt != null).length;
+  const posts = new Set(list.map((r) => r.postId).filter(Boolean)).size;
+  const people = new Set(list.map((r) => r.author).filter(Boolean)).size;
+  return (
+    <section className="card picked-summary" aria-label="選んだ作例">
+      <h2>{list.length} 枚を選んでいます</h2>
+      <span className="muted">{[posts ? `投稿 ${posts} 件` : "", people ? `投稿者 ${people} 人` : "", favs ? `お気に入り ${favs} 枚` : ""].filter(Boolean).join("・")}</span>
+      <div className="picked-thumbs">
+        {list.slice(0, 12).map((r) => (
+          <RefThumb key={r.id} r={r} compact />
+        ))}
+      </div>
+      {list.length > 12 && <span className="muted">ほか {list.length - 12} 枚</span>}
+      <div className="row-actions">
+        <button type="button" className="btn" onClick={onView}>
+          ビュワーで見る
+        </button>
+        {favs < list.length && (
+          <button type="button" className="btn fav-toggle" onClick={() => onFavorite(true)}>
+            <Icon name="heart" size={16} />
+            お気に入りにする
+          </button>
+        )}
+        {favs > 0 && (
+          <button type="button" className="btn" onClick={() => onFavorite(false)}>
+            お気に入りから外す{favs < list.length ? `（${favs} 枚）` : ""}
+          </button>
+        )}
+        <button type="button" className="btn" onClick={onClear}>
+          選ぶのをやめる
+        </button>
+        <button type="button" className="btn danger-ghost" onClick={onRemove}>
+          選んだ {list.length} 枚を削除
+        </button>
+      </div>
+      <p className="muted" style={{ margin: 0 }}>
+        Ctrl＋クリックで足す・外す、Shift＋クリックで範囲、Ctrl+A ですべて、Esc で選ぶのをやめます。F でお気に入りの付け外し、Delete で削除します。削除すると、保存した画像のファイルも消します。
+      </p>
+    </section>
+  );
+}
+
 function RefDetail({
   r,
+  models,
   onUse,
   onOpenSite,
   onRemove,
+  onFavorite,
   onPost,
+  onAuthor,
   onView,
 }: {
   r: RefView;
+  models: ModelCtx;
   onUse: (p: FirePreset) => void;
   onOpenSite: (url?: string, panel?: SitePanel) => void;
   onRemove: () => void;
-  onPost: () => void;
+  onFavorite: () => void;
+  onPost: (postId: string) => void;
+  onAuthor: (author: string) => void;
   onView: () => void;
 }) {
-  const [resolved, setResolved] = useState<ImageImport | null>(null);
   const [resolving, setResolving] = useState(false);
-  const [base, setBase] = useState<BaseModel>(guessBase(r.baseModel));
+  const [base, setBase] = useState<BaseModel>(() => cachedResolve(r.id)?.baseModel ?? guessBase(r.baseModel));
   const [keepSeed, setKeepSeed] = useState(true);
   const [useNegative, setUseNegative] = useState(true);
   const g = r.generation;
+  const onResolved = useCallback((res: ImageImport) => {
+    if (res.baseModel) setBase(res.baseModel);
+  }, []);
 
-  async function resolve() {
-    setResolving(true);
-    try {
-      const res = await api.refsResolve(r.id);
-      if (res.kind !== "image") throw new Error("生成情報を読めませんでした");
-      setResolved(res);
-      if (res.baseModel) setBase(res.baseModel);
-    } catch (e) {
-      toast(String(e instanceof Error ? e.message : e), "bad");
-    } finally {
-      setResolving(false);
-    }
-  }
-
-  async function apply() {
+  async function apply(img2img = false) {
     // 使われたモデルをまだ調べていなければ、調べてから反映する（手持ちを当てはめ、LoRA をすべて入れる）。
-    // 調べられなければ（つながらないなど）、プロンプトと設定だけ
-    setResolving(!resolved && !!g);
+    // 調べられなければ（つながらないなど）、プロンプトと設定だけ。img2img なら、この作例の画像をもとの画像にする
+    setResolving(!cachedResolve(r.id) && !!g);
     try {
-      const out = await presetFromRef(r, { base, keepSeed, useNegative, resolved });
-      if (out.resolved) setResolved(out.resolved);
+      const out = await presetFromRef(r, { base, keepSeed, useNegative, img2img });
       onUse(out.preset);
     } finally {
       setResolving(false);
     }
   }
 
-  const missing = resolved ? missingOf(resolved) : null;
-
   return (
     <section className="card ref-detail" aria-label="作例の中身">
       <button type="button" className="ref-big-open" onClick={onView} title="ビュワーで大きく見る">
-        <img className="ref-big" src={fileUrl(r.filePath)} alt="作例の画像（押すとビュワーで大きく見られます）" />
+        {isVideoRef(r) ? (
+          <span className="ref-media">
+            {r.thumbPath ? (
+              <img className="ref-big" src={fileUrl(r.thumbPath)} alt="作例の動画（押すとビュワーで再生します）" />
+            ) : (
+              <video className="ref-big" src={fileUrl(r.filePath)} muted playsInline preload="metadata" aria-label="作例の動画（押すとビュワーで再生します）" />
+            )}
+            <span className="ref-video-mark big">▶ 動画（押すと再生）</span>
+          </span>
+        ) : (
+          <img className="ref-big" src={fileUrl(r.filePath)} alt="作例の画像（押すとビュワーで大きく見られます）" />
+        )}
       </button>
-      <div className="chips">
-        {r.baseModel && <span className="chip">{r.baseModel}</span>}
-        {r.author && <span className="chip">{r.author}</span>}
-        <span className="chip">
-          {r.width} × {r.height}
-        </span>
+      <div className="ref-detail-head">
+        <div className="chips">
+          {r.baseModel && <span className="chip">{r.baseModel}</span>}
+          <span className="chip">
+            {r.width} × {r.height}
+          </span>
+        </div>
+        <button
+          type="button"
+          className={`btn small fav-toggle${r.favoriteAt != null ? " on" : ""}`}
+          aria-pressed={r.favoriteAt != null}
+          onClick={onFavorite}
+          title={r.favoriteAt != null ? "お気に入りから外す（F）" : "お気に入りにする（F）"}
+        >
+          <Icon name={r.favoriteAt != null ? "heartOn" : "heart"} size={16} />
+          {r.favoriteAt != null ? "お気に入り" : "お気に入りにする"}
+        </button>
       </div>
       <span className="muted">保存: {fmtDate(r.savedAt)}</span>
+      <RefSource r={r} onOpenSite={(url) => onOpenSite(url)} onAuthor={onAuthor} onPost={onPost} />
       {g && (
         <dl className="civ-settings">
           {settingRows(g).map(([k, v]) => (
@@ -281,39 +589,20 @@ function RefDetail({
         ネガティブも使う
       </label>
 
-      {resolved ? (
-        <div className="side-box">
-          <h4>使われたモデル</h4>
-          {resolved.resources.length === 0 ? (
-            <span className="muted">使われたモデルの情報が書かれていません。</span>
-          ) : (
-            <ul className="res-mini">
-              {resolved.resources.map((x, i) => (
-                <li key={`${x.kind}-${x.name}-${i}`}>
-                  <span className="chip">{x.kind === "LORA" ? "LoRA" : x.kind === "Checkpoint" ? "モデル" : x.kind}</span>
-                  <span className="res-mini-name" title={x.model?.name ?? x.name}>
-                    {x.model?.name ?? x.name}
-                  </span>
-                  {x.local ? <span className="good-text">手持ち</span> : x.archived ? <span className="off-text">OFF</span> : <span className="warn-text">なし</span>}
-                </li>
-              ))}
-            </ul>
-          )}
-          {missing && missing.off.length + missing.absent.length > 0 && (
-            <span className="muted">
-              OFF の LoRA・手持ちにない LoRA も焼成の画面に入れます（ComfyUI にそろうまで焼けません）。元のページ（サイトの画面）で ON にする・ダウンロードすると、焼成の画面で自動で当てはまります。手持ちにないモデル（Checkpoint）は入れず、焼成の画面で選んでいるモデルのままです。
-            </span>
-          )}
-        </div>
-      ) : (
-        <button type="button" className="btn" onClick={resolve} disabled={resolving}>
-          {resolving ? "調べています…" : "使われたモデルを調べる（手持ちを当てはめる）"}
-        </button>
-      )}
+      <RefModels r={r} ctx={models} onOpenSite={(url) => onOpenSite(url)} onResolved={onResolved} />
 
       <div className="row-actions">
-        <button type="button" className="btn primary" onClick={apply} disabled={!r.prompt || resolving}>
+        <button type="button" className="btn primary" onClick={() => void apply()} disabled={!r.prompt || resolving}>
           {resolving ? "使われたモデルを調べています…" : "焼成の画面に反映"}
+        </button>
+        <button
+          type="button"
+          className="btn"
+          onClick={() => void apply(true)}
+          disabled={resolving || isVideoRef(r)}
+          title={isVideoRef(r) ? "動画は img2img のもとの画像にできません" : "この作例の画像をもとの画像にして、同じプロンプト・設定で焼成の画面に入れます"}
+        >
+          この画像で img2img
         </button>
         <button type="button" className="btn" onClick={() => copy(r.prompt, "プロンプト")} disabled={!r.prompt}>
           プロンプトをコピー
@@ -323,11 +612,6 @@ function RefDetail({
         <button type="button" className="btn" onClick={() => onOpenSite(r.pageUrl)}>
           元のページを開く
         </button>
-        {r.postId && (
-          <button type="button" className="btn" onClick={onPost}>
-            同じ投稿の作例
-          </button>
-        )}
         <button type="button" className="btn" onClick={onView}>
           ビュワーで見る
         </button>

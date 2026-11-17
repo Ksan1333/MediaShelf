@@ -22,6 +22,7 @@ function guessKind(repo: HfRepo, f: HfFile | undefined): string {
   const name = `${repo.model.id} ${f?.path ?? ""}`.toLowerCase();
   if (/lora/.test(name) || /lora/.test(tags)) return "LORA";
   if (/\bvae\b|[_-]vae/.test(name)) return "VAE";
+  if (/text[_-]?encoder|\bclip_[lg]\b|t5xxl|umt5/.test(name)) return "TextEncoder";
   if (/upscal|esrgan|\b\dx[_-]/.test(name)) return "Upscaler";
   if (/controlnet/.test(name)) return "Controlnet";
   if (f && f.size > 0 && f.size < 400 * 1024 * 1024) return "LORA";

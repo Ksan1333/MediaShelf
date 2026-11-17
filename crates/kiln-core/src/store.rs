@@ -17,7 +17,7 @@ pub type Result<T> = std::result::Result<T, StoreError>;
 use crate::{prompt::BaseModel, settings::Settings};
 
 /// 最新のスキーマの版（MIGRATIONS の最後の番号）
-const SCHEMA_VERSION: i64 = 10;
+const SCHEMA_VERSION: i64 = 12;
 
 /// 作例: サイトの画面で保存した画像（いまは Civitai だけ）と、その生成情報。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -46,6 +46,9 @@ pub struct RefImage {
     /// サイトから読んだ生成情報（シード・サンプラー・使ったモデルなど）
     pub generation: Option<crate::civitai_page::ImageGen>,
     pub saved_at: i64,
+    /// お気に入りにした日時（お気に入りでなければ None）
+    #[serde(default)]
+    pub favorite_at: Option<i64>,
 }
 
 /// 作例を足すときの中身。
@@ -64,12 +67,66 @@ pub struct NewRef<'a> {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct RefQuery {
-    /// プロンプト・ネガティブ・作者・生成情報に含まれる語。空白で区切ると、すべてを含むもの
+    /// プロンプト・ネガティブ・作者・生成情報・投稿の題名・説明・タグに含まれる語。空白で区切ると、すべてを含むもの
     pub text: String,
     /// この投稿の画像だけ
     pub post_id: Option<String>,
+    /// この投稿者（作例に書かれた名前）の画像だけ
+    pub author: Option<String>,
     /// "old" なら保存の古い順。ほかは新しい順
     pub sort: String,
+    /// お気に入りだけ
+    pub favorite: bool,
+}
+
+/// 作例の投稿（Civitai の投稿の題名・説明・タグ・投稿者）。作例を保存したときに取る。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RefPost {
+    pub source: String,
+    pub post_id: String,
+    pub title: String,
+    /// 説明（HTML を文字にしたもの）
+    pub detail: String,
+    pub tags: Vec<String>,
+    /// 公開した日時（ISO 8601）
+    pub published_at: Option<String>,
+    /// 投稿先のモデルの版（モデルの作例として投稿されたとき）
+    pub model_version_id: Option<String>,
+    /// 投稿者（サイトでのユーザーの id と名前）
+    pub author_id: Option<String>,
+    pub author: Option<String>,
+    /// 情報を取った日時（秒）
+    pub fetched_at: i64,
+}
+
+/// 作例の投稿者（サイトのアカウント）。作例を保存したときに取る。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RefAccount {
+    pub source: String,
+    pub user_id: String,
+    pub username: String,
+    /// アイコンの画像（画像フォルダからの場所）。取れなかった・設定していなければ None
+    pub avatar: Option<String>,
+    /// サイトでのアイコンの画像のキー（変わったら取り直す）
+    pub avatar_key: Option<String>,
+    /// 情報を取った日時（秒）
+    pub fetched_at: i64,
+}
+
+/// 作例の投稿者ごとの数（レシピ帳の作例で、投稿者で絞る）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RefAuthor {
+    /// 作例に書かれた名前
+    pub author: String,
+    pub count: u32,
+    /// 最後に保存した日時（秒）
+    pub last_saved_at: i64,
+    /// 覚えているアカウント（id・アイコン）。まだ取っていなければ None
+    pub user_id: Option<String>,
+    pub avatar: Option<String>,
 }
 
 /// レシピ帳の1件（保存したプロンプト）。
@@ -149,6 +206,11 @@ pub struct ImageRecord {
     pub loras: Vec<String>,
     /// 画像を読める LLM によるレビュー（していなければ None）
     pub review: Option<crate::llm::Review>,
+    /// img2img で焼いたときの、もとの画像のパスと強さ（txt2img と、スキーマ v12 より前に焼いた画像では None）
+    #[serde(default)]
+    pub init_image: Option<String>,
+    #[serde(default)]
+    pub init_denoise: Option<f32>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -171,6 +233,8 @@ pub struct NewImage<'a> {
     pub scheduler: Option<&'a str>,
     /// 使った LoRA の名前
     pub loras: &'a [String],
+    /// img2img のもとの画像のパスと強さ（txt2img なら None）
+    pub init_image: Option<(&'a str, f32)>,
 }
 
 /// キャラクターシート: 同じキャラクターを焼くときに毎回使う見た目のタグと LoRA。
@@ -260,6 +324,64 @@ impl ImageFilter {
     }
 }
 
+/// 窯出しのタブ: 焼いた画像（判定ごと）と作例（保存した Civitai の画像）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum OutFilter {
+    /// 焼き上がり
+    #[default]
+    Fired,
+    /// ひび割れ・素焼き
+    Rejected,
+    /// 作例
+    Refs,
+    /// 焼き上がりと作例（ひび割れ・素焼きは入れない）
+    All,
+}
+
+impl OutFilter {
+    /// 並べる焼いた画像（作例だけなら None）。
+    pub fn images(self) -> Option<ImageFilter> {
+        match self {
+            OutFilter::Fired | OutFilter::All => Some(ImageFilter::Fired),
+            OutFilter::Rejected => Some(ImageFilter::Rejected),
+            OutFilter::Refs => None,
+        }
+    }
+
+    /// 作例も並べるか。
+    pub fn refs(self) -> bool {
+        matches!(self, OutFilter::Refs | OutFilter::All)
+    }
+}
+
+/// 窯出しの絞り込み（作例も入れたもの）: タブ、タグ（すべて含むもの）、日（焼いた日・保存した日。この PC の時刻）。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct OutQuery {
+    pub filter: OutFilter,
+    pub tags: Vec<String>,
+    pub day: Option<String>,
+}
+
+/// 窯出しに並べる 1 件（焼いた画像か作例）。
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum OutItem {
+    Image(ImageRecord),
+    Ref(RefImage),
+}
+
+impl OutItem {
+    /// 並べる日時（焼いた画像は焼いた日時、作例は保存した日時）。
+    pub fn at(&self) -> i64 {
+        match self {
+            OutItem::Image(i) => i.created_at,
+            OutItem::Ref(r) => r.saved_at,
+        }
+    }
+}
+
 /// 窯出しの絞り込み: 判定、タグ（すべて含むもの）、焼いた日（この PC の時刻で "YYYY-MM-DD"）。
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -296,16 +418,81 @@ pub struct ImageFacets {
 
 /// 画像のタグ: 焼いたときのプロンプトのタグと、タガーが推定したタグ。品質タグ（masterpiece など）は除く。
 pub fn image_tag_set(positive: &str, tagger: &[String]) -> Vec<String> {
+    let positive = break_as_comma(positive);
     let mut out: Vec<String> = Vec::new();
-    for t in crate::prompt::split_tags(positive)
+    for t in crate::prompt::split_tags(&positive)
         .into_iter()
         .chain(tagger.iter().map(|t| crate::prompt::normalize_tag(t)))
     {
-        if !t.is_empty() && !crate::llm::is_quality_tag(&t) && !out.contains(&t) {
+        // BREAK は A1111 の区切り（タグではない）
+        if !t.is_empty() && t != "break" && !crate::llm::is_quality_tag(&t) && !out.contains(&t) {
             out.push(t);
         }
     }
     out
+}
+
+/// A1111 の BREAK（大文字の単語。プロンプトの区切り）をカンマにする（「rain BREAK umbrella」を 2 つのタグにする）。
+fn break_as_comma(s: &str) -> std::borrow::Cow<'_, str> {
+    if !s.contains("BREAK") {
+        return std::borrow::Cow::Borrowed(s);
+    }
+    let b = s.as_bytes();
+    let edge = |c: u8| matches!(c, b' ' | b'\t' | b'\n' | b'\r' | b',');
+    let mut out = String::with_capacity(s.len());
+    let (mut from, mut last) = (0, 0);
+    while let Some(pos) = s[from..].find("BREAK") {
+        let start = from + pos;
+        let end = start + "BREAK".len();
+        if (start == 0 || edge(b[start - 1])) && (end == b.len() || edge(b[end])) {
+            out.push_str(&s[last..start]);
+            out.push(',');
+            last = end;
+        }
+        from = end;
+    }
+    out.push_str(&s[last..]);
+    std::borrow::Cow::Owned(out)
+}
+
+/// 絞り込みに使うタグ（書き方をそろえ、空のものは除く）。
+fn wanted_tags(tags: &[String]) -> Vec<String> {
+    tags.iter()
+        .map(|t| crate::prompt::normalize_tag(t))
+        .filter(|t| !t.is_empty())
+        .collect()
+}
+
+/// 1 件ごとの（タグ, 日）から、絞り込みの候補を数える。選んだタグをすべて含むものだけを数え、
+/// 日の一覧は日で絞る前のもの、タグの一覧は日でも絞ったもの（選んだタグは除く）。
+fn facets_of(rows: &[(Vec<String>, String)], tags: &[String], day: Option<&str>, max_tags: usize) -> ImageFacets {
+    let want = wanted_tags(tags);
+    let day = day.filter(|d| valid_day(d));
+    let mut tag_counts: std::collections::HashMap<String, u32> = std::collections::HashMap::new();
+    let mut day_counts: std::collections::BTreeMap<String, u32> = std::collections::BTreeMap::new();
+    for (tags, d) in rows {
+        if !want.iter().all(|w| tags.contains(w)) {
+            continue;
+        }
+        *day_counts.entry(d.clone()).or_default() += 1;
+        if day.is_none_or(|x| x == d) {
+            for t in tags.iter().filter(|t| !want.contains(t)) {
+                *tag_counts.entry(t.clone()).or_default() += 1;
+            }
+        }
+    }
+    let mut tags: Vec<TagCount> = tag_counts
+        .into_iter()
+        .map(|(tag, count)| TagCount { tag, count })
+        .collect();
+    tags.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.tag.cmp(&b.tag)));
+    tags.truncate(max_tags);
+    let days = day_counts
+        .into_iter()
+        .rev()
+        .map(|(day, count)| DayCount { day, count })
+        .collect();
+    ImageFacets { tags, days }
 }
 
 /// "YYYY-MM-DD" の形か（SQL に渡す前に確かめる）。
@@ -480,6 +667,41 @@ const MIGRATIONS: &[(i64, &str)] = &[
     CREATE INDEX refs_post ON refs(source, post_id);
     CREATE INDEX refs_saved ON refs(saved_at);",
     ),
+    // v11: 作例の投稿（題名・説明・タグ・投稿者）と投稿者のアカウント（名前・アイコン）、作例のお気に入り。avatar は画像フォルダからの場所
+    (
+        11,
+        "CREATE TABLE ref_posts (
+    source TEXT NOT NULL,
+    post_id TEXT NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
+    detail TEXT NOT NULL DEFAULT '',
+    tags TEXT NOT NULL DEFAULT '[]',
+    published_at TEXT,
+    model_version_id TEXT,
+    author_id TEXT,
+    author TEXT,
+    fetched_at INTEGER NOT NULL,
+    PRIMARY KEY (source, post_id)
+    );
+    CREATE TABLE ref_accounts (
+    source TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    username TEXT NOT NULL,
+    avatar TEXT,
+    avatar_key TEXT,
+    fetched_at INTEGER NOT NULL,
+    PRIMARY KEY (source, user_id)
+    );
+    CREATE INDEX ref_accounts_name ON ref_accounts(source, username);
+    CREATE INDEX refs_author ON refs(source, author);
+    ALTER TABLE refs ADD COLUMN favorite_at INTEGER;",
+    ),
+    // v12: img2img で焼いた画像の、もとの画像と強さ（「同じ設定で再生成」で同じ画像から焼くため）
+    (
+        12,
+        "ALTER TABLE images ADD COLUMN init_image TEXT;
+    ALTER TABLE images ADD COLUMN init_denoise REAL;",
+    ),
 ];
 
 pub struct Store {
@@ -552,8 +774,8 @@ impl Store {
     pub fn add_image(&self, img: &NewImage) -> Result<i64> {
         self.conn.execute(
             "INSERT INTO images (run_id, path, verdict, reasons, seed, positive, negative, checkpoint, width, height, created_at, auto_verdict, tags,
-                                 steps, cfg, sampler, scheduler, loras)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?3, ?12, ?13, ?14, ?15, ?16, ?17)",
+                                 steps, cfg, sampler, scheduler, loras, init_image, init_denoise)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?3, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)",
             params![
                 img.run_id,
                 img.path,
@@ -571,7 +793,9 @@ impl Store {
                 img.cfg.map(f64::from),
                 img.sampler,
                 img.scheduler,
-                serde_json::to_string(img.loras).unwrap_or_else(|_| "[]".into())
+                serde_json::to_string(img.loras).unwrap_or_else(|_| "[]".into()),
+                img.init_image.map(|(p, _)| p),
+                img.init_image.map(|(_, d)| f64::from(d))
             ],
         )?;
         Ok(self.conn.last_insert_rowid())
@@ -603,7 +827,7 @@ impl Store {
     ) -> Result<Vec<ImageRecord>> {
         let sql = format!(
             "SELECT id, run_id, path, verdict, reasons, seed, positive, negative, checkpoint, width, height, rating, created_at, tags, upscaled,
-                    steps, cfg, sampler, scheduler, loras, review
+                    steps, cfg, sampler, scheduler, loras, review, init_image, init_denoise
              FROM images WHERE {cond} ORDER BY created_at DESC, id DESC LIMIT ?1 OFFSET ?2"
         );
         let mut stmt = self.conn.prepare(&sql)?;
@@ -640,6 +864,8 @@ impl Store {
                 review: r
                     .get::<_, Option<String>>(20)?
                     .and_then(|t| serde_json::from_str(&t).ok()),
+                init_image: r.get(21)?,
+                init_denoise: r.get::<_, Option<f64>>(22)?.map(|d| d as f32),
             })
         })?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
@@ -685,12 +911,18 @@ impl Store {
 
     /// 絞り込みの候補（多いタグと、画像のある日）。タグは上位 `max_tags` 件まで。
     pub fn image_facets(&self, q: &ImageQuery, max_tags: usize) -> Result<ImageFacets> {
+        let rows = self.image_facet_rows(q.filter)?;
+        Ok(facets_of(&rows, &q.tags, q.day.as_deref(), max_tags))
+    }
+
+    /// 焼いた画像ごとの（タグ, 焼いた日）。
+    fn image_facet_rows(&self, filter: ImageFilter) -> Result<Vec<(Vec<String>, String)>> {
         let sql = format!(
             "SELECT positive, tags, date(created_at, 'unixepoch', 'localtime') FROM images WHERE {}",
-            q.filter.sql()
+            filter.sql()
         );
         let mut stmt = self.conn.prepare(&sql)?;
-        let rows: Vec<(Vec<String>, String)> = stmt
+        let rows = stmt
             .query_map([], |r| {
                 let positive: String = r.get(0)?;
                 let tagger: Vec<String> = r
@@ -703,41 +935,86 @@ impl Store {
                 ))
             })?
             .collect::<std::result::Result<_, _>>()?;
-        let want: Vec<String> = q
-            .tags
-            .iter()
-            .map(|t| crate::prompt::normalize_tag(t))
-            .filter(|t| !t.is_empty())
-            .collect();
-        let day = q.day.as_deref().filter(|d| valid_day(d));
+        Ok(rows)
+    }
 
-        let mut tag_counts: std::collections::HashMap<String, u32> =
-            std::collections::HashMap::new();
-        let mut day_counts: std::collections::BTreeMap<String, u32> =
-            std::collections::BTreeMap::new();
-        for (tags, d) in &rows {
-            if !want.iter().all(|w| tags.contains(w)) {
-                continue;
-            }
-            *day_counts.entry(d.clone()).or_default() += 1;
-            if day.is_none_or(|x| x == d) {
-                for t in tags.iter().filter(|t| !want.contains(t)) {
-                    *tag_counts.entry(t.clone()).or_default() += 1;
-                }
-            }
+    /// 作例ごとの（タグ, 保存した日）。タグは作例のプロンプトから（焼いた画像と同じ数え方）。
+    fn ref_facet_rows(&self) -> Result<Vec<(Vec<String>, String)>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT prompt, date(saved_at, 'unixepoch', 'localtime') FROM refs")?;
+        let rows = stmt
+            .query_map([], |r| {
+                let prompt: String = r.get(0)?;
+                Ok((
+                    image_tag_set(&prompt, &[]),
+                    r.get::<_, Option<String>>(1)?.unwrap_or_default(),
+                ))
+            })?
+            .collect::<std::result::Result<_, _>>()?;
+        Ok(rows)
+    }
+
+    /// 窯出しの絞り込みの候補（作例も入れたもの）。タブに並ぶもの（焼いた画像・作例）をあわせて数える。
+    pub fn out_facets(&self, q: &OutQuery, max_tags: usize) -> Result<ImageFacets> {
+        let mut rows = Vec::new();
+        if let Some(f) = q.filter.images() {
+            rows.extend(self.image_facet_rows(f)?);
         }
-        let mut tags: Vec<TagCount> = tag_counts
+        if q.filter.refs() {
+            rows.extend(self.ref_facet_rows()?);
+        }
+        Ok(facets_of(&rows, &q.tags, q.day.as_deref(), max_tags))
+    }
+
+    /// 窯出しの「作例」に並べる作例（タグはすべて含むもの、日は保存した日）。新しく保存した順に `limit` 件まで。
+    pub fn out_refs(&self, tags: &[String], day: Option<&str>, limit: u32) -> Result<Vec<RefImage>> {
+        let want = wanted_tags(tags);
+        let mut sql = format!("SELECT {} FROM refs", Self::REF_COLUMNS);
+        let day = day.filter(|d| valid_day(d));
+        if day.is_some() {
+            sql.push_str(" WHERE date(saved_at, 'unixepoch', 'localtime') = ?1");
+        }
+        // レシピ帳の作例と同じ並び（保存した時刻が同じものは、投稿に並んだ順）
+        sql.push_str(" ORDER BY saved_at DESC, post_id, CAST(source_id AS INTEGER), id");
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = match day {
+            Some(d) => stmt.query_map([d], Self::ref_row)?.collect::<std::result::Result<Vec<_>, _>>()?,
+            None => stmt.query_map([], Self::ref_row)?.collect::<std::result::Result<Vec<_>, _>>()?,
+        };
+        Ok(rows
             .into_iter()
-            .map(|(tag, count)| TagCount { tag, count })
-            .collect();
-        tags.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.tag.cmp(&b.tag)));
-        tags.truncate(max_tags);
-        let days = day_counts
-            .into_iter()
-            .rev()
-            .map(|(day, count)| DayCount { day, count })
-            .collect();
-        Ok(ImageFacets { tags, days })
+            .filter(|r| want.is_empty() || {
+                let have = image_tag_set(&r.prompt, &[]);
+                want.iter().all(|w| have.contains(w))
+            })
+            .take(limit as usize)
+            .collect())
+    }
+
+    /// 窯出しに並べるもの（焼いた画像と作例を、新しい順に `limit` 件まで）。
+    pub fn out_items(&self, q: &OutQuery, limit: u32) -> Result<Vec<OutItem>> {
+        let mut items: Vec<OutItem> = Vec::new();
+        if let Some(filter) = q.filter.images() {
+            let iq = ImageQuery { filter, tags: q.tags.clone(), day: q.day.clone() };
+            items.extend(self.query_images(&iq, limit, 0)?.into_iter().map(OutItem::Image));
+        }
+        if q.filter.refs() {
+            items.extend(
+                self.out_refs(&q.tags, q.day.as_deref(), limit)?
+                    .into_iter()
+                    .map(OutItem::Ref),
+            );
+        }
+        // それぞれ新しい順なので、合わせて並べ直す（同じ時刻なら焼いた画像が先）
+        items.sort_by_key(|i| std::cmp::Reverse(i.at()));
+        items.truncate(limit as usize);
+        Ok(items)
+    }
+
+    /// 保存した作例の数。
+    pub fn ref_total(&self) -> Result<u32> {
+        Ok(self.conn.query_row("SELECT COUNT(*) FROM refs", [], |r| r.get(0))?)
     }
 
     /// 判定の記録を CSV で書き出す（破綻判定を学習させるためのデータ）。書き出した件数を返す。
@@ -1124,7 +1401,7 @@ impl Store {
         )?)
     }
 
-    const REF_COLUMNS: &'static str = "id, source, source_id, post_id, page_url, file, thumb, width, height, nsfw_level, author, base_model, prompt, negative, gen, saved_at";
+    const REF_COLUMNS: &'static str = "id, source, source_id, post_id, page_url, file, thumb, width, height, nsfw_level, author, base_model, prompt, negative, gen, saved_at, favorite_at";
 
     fn ref_row(r: &rusqlite::Row) -> rusqlite::Result<RefImage> {
         let json: String = r.get(14)?;
@@ -1143,8 +1420,12 @@ impl Store {
             base_model: r.get(11)?,
             prompt: r.get(12)?,
             negative: r.get(13)?,
-            generation: serde_json::from_str(&json).ok().flatten(),
+            generation: serde_json::from_str::<Option<crate::civitai_page::ImageGen>>(&json)
+                .ok()
+                .flatten()
+                .map(crate::civitai_page::ImageGen::remap_sampler),
             saved_at: r.get(15)?,
+            favorite_at: r.get(16)?,
         })
     }
 
@@ -1159,13 +1440,22 @@ impl Store {
             );
             let n = args.len() + 1;
             sql.push_str(&format!(
-                " AND (prompt LIKE ?{n} ESCAPE '\\' OR negative LIKE ?{n} ESCAPE '\\' OR author LIKE ?{n} ESCAPE '\\' OR gen LIKE ?{n} ESCAPE '\\')"
+                " AND (prompt LIKE ?{n} ESCAPE '\\' OR negative LIKE ?{n} ESCAPE '\\' OR author LIKE ?{n} ESCAPE '\\' OR gen LIKE ?{n} ESCAPE '\\'
+                   OR EXISTS (SELECT 1 FROM ref_posts p WHERE p.source = refs.source AND p.post_id = refs.post_id
+                              AND (p.title LIKE ?{n} ESCAPE '\\' OR p.detail LIKE ?{n} ESCAPE '\\' OR p.tags LIKE ?{n} ESCAPE '\\')))"
             ));
             args.push(like);
         }
         if let Some(p) = q.post_id.as_deref().filter(|p| !p.is_empty()) {
             args.push(p.to_string());
             sql.push_str(&format!(" AND post_id = ?{}", args.len()));
+        }
+        if let Some(a) = q.author.as_deref().filter(|a| !a.is_empty()) {
+            args.push(a.to_string());
+            sql.push_str(&format!(" AND author = ?{}", args.len()));
+        }
+        if q.favorite {
+            sql.push_str(" AND favorite_at IS NOT NULL");
         }
         let order = if q.sort == "old" { "ASC" } else { "DESC" };
         // 保存した時刻が同じ（投稿をまとめて保存した）ものは、投稿に並んだ順
@@ -1209,6 +1499,167 @@ impl Store {
             self.conn.execute("DELETE FROM refs WHERE id = ?1", [id])?;
         }
         Ok(found)
+    }
+
+    /// 作例をお気に入りにする（`on`）・外す。前からお気に入りのものは、お気に入りにした日時を変えない。戻り値は変えた数。
+    pub fn set_ref_favorite(&self, ids: &[i64], on: bool, now: i64) -> Result<usize> {
+        let mut stmt = self.conn.prepare(if on {
+            "UPDATE refs SET favorite_at = ?2 WHERE id = ?1 AND favorite_at IS NULL"
+        } else {
+            "UPDATE refs SET favorite_at = NULL WHERE id = ?1 AND favorite_at IS NOT NULL"
+        })?;
+        let mut n = 0;
+        for id in ids {
+            n += if on { stmt.execute(params![id, now])? } else { stmt.execute(params![id])? };
+        }
+        Ok(n)
+    }
+
+    /// 保存済みの画像が入っている投稿の id（保存していない・投稿のない画像なら None）。
+    pub fn ref_post_of(&self, source: &str, source_id: &str) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT post_id FROM refs WHERE source = ?1 AND source_id = ?2",
+                params![source, source_id],
+                |r| r.get::<_, Option<String>>(0),
+            )
+            .optional()?
+            .flatten())
+    }
+
+    /// 作例の投稿の情報を覚える（前に取ったものは置き換える）。
+    pub fn put_ref_post(&self, p: &RefPost) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO ref_posts (source, post_id, title, detail, tags, published_at, model_version_id, author_id, author, fetched_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            params![
+                p.source,
+                p.post_id,
+                p.title,
+                p.detail,
+                serde_json::to_string(&p.tags).unwrap_or_else(|_| "[]".into()),
+                p.published_at,
+                p.model_version_id,
+                p.author_id,
+                p.author,
+                p.fetched_at
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn ref_post(&self, source: &str, post_id: &str) -> Result<Option<RefPost>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT source, post_id, title, detail, tags, published_at, model_version_id, author_id, author, fetched_at
+                 FROM ref_posts WHERE source = ?1 AND post_id = ?2",
+                params![source, post_id],
+                |r| {
+                    let tags: String = r.get(4)?;
+                    Ok(RefPost {
+                        source: r.get(0)?,
+                        post_id: r.get(1)?,
+                        title: r.get(2)?,
+                        detail: r.get(3)?,
+                        tags: serde_json::from_str(&tags).unwrap_or_default(),
+                        published_at: r.get(5)?,
+                        model_version_id: r.get(6)?,
+                        author_id: r.get(7)?,
+                        author: r.get(8)?,
+                        fetched_at: r.get(9)?,
+                    })
+                },
+            )
+            .optional()?)
+    }
+
+    /// 作例の投稿者のアカウントを覚える（前に取ったものは置き換える）。
+    pub fn put_ref_account(&self, a: &RefAccount) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO ref_accounts (source, user_id, username, avatar, avatar_key, fetched_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![a.source, a.user_id, a.username, a.avatar, a.avatar_key, a.fetched_at],
+        )?;
+        Ok(())
+    }
+
+    const ACCOUNT_COLUMNS: &'static str = "source, user_id, username, avatar, avatar_key, fetched_at";
+
+    fn account_row(r: &rusqlite::Row) -> rusqlite::Result<RefAccount> {
+        Ok(RefAccount {
+            source: r.get(0)?,
+            user_id: r.get(1)?,
+            username: r.get(2)?,
+            avatar: r.get(3)?,
+            avatar_key: r.get(4)?,
+            fetched_at: r.get(5)?,
+        })
+    }
+
+    pub fn ref_account(&self, source: &str, user_id: &str) -> Result<Option<RefAccount>> {
+        Ok(self
+            .conn
+            .query_row(
+                &format!("SELECT {} FROM ref_accounts WHERE source = ?1 AND user_id = ?2", Self::ACCOUNT_COLUMNS),
+                params![source, user_id],
+                Self::account_row,
+            )
+            .optional()?)
+    }
+
+    /// 名前からアカウントを探す（同じ名前が複数あれば、新しく取ったもの）。
+    pub fn ref_account_by_name(&self, source: &str, username: &str) -> Result<Option<RefAccount>> {
+        Ok(self
+            .conn
+            .query_row(
+                &format!(
+                    "SELECT {} FROM ref_accounts WHERE source = ?1 AND username = ?2 ORDER BY fetched_at DESC LIMIT 1",
+                    Self::ACCOUNT_COLUMNS
+                ),
+                params![source, username],
+                Self::account_row,
+            )
+            .optional()?)
+    }
+
+    /// 作例の投稿者ごとの数（多い順。同じ数なら名前の順）。覚えているアカウントがあれば、id とアイコンも付ける。
+    pub fn ref_authors(&self, source: &str) -> Result<Vec<RefAuthor>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT r.author, COUNT(*), MAX(r.saved_at),
+                    (SELECT a.user_id FROM ref_accounts a WHERE a.source = ?1 AND a.username = r.author ORDER BY a.fetched_at DESC LIMIT 1),
+                    (SELECT a.avatar FROM ref_accounts a WHERE a.source = ?1 AND a.username = r.author ORDER BY a.fetched_at DESC LIMIT 1)
+             FROM refs r
+             WHERE r.source = ?1 AND r.author IS NOT NULL AND r.author != ''
+             GROUP BY r.author
+             ORDER BY COUNT(*) DESC, r.author COLLATE NOCASE",
+        )?;
+        let rows = stmt.query_map([source], |r| {
+            Ok(RefAuthor {
+                author: r.get(0)?,
+                count: r.get(1)?,
+                last_saved_at: r.get(2)?,
+                user_id: r.get(3)?,
+                avatar: r.get(4)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// 作例にある、同じ投稿・同じ投稿者の画像の数。
+    pub fn ref_counts(&self, source: &str, post_id: Option<&str>, author: Option<&str>) -> Result<(u32, u32)> {
+        let count = |col: &str, v: Option<&str>| -> Result<u32> {
+            match v.filter(|v| !v.is_empty()) {
+                Some(v) => Ok(self.conn.query_row(
+                    &format!("SELECT COUNT(*) FROM refs WHERE source = ?1 AND {col} = ?2"),
+                    params![source, v],
+                    |r| r.get(0),
+                )?),
+                None => Ok(0),
+            }
+        };
+        Ok((count("post_id", post_id)?, count("author", author)?))
     }
 
     // ---- ディスク管理 ----
@@ -1671,7 +2122,23 @@ mod tests {
             sampler: Some("euler"),
             scheduler: Some("normal"),
             loras: &[],
+            init_image: None,
         }
+    }
+
+    #[test]
+    fn remembers_the_img2img_source() {
+        let s = Store::open_in_memory().unwrap();
+        let none: Vec<String> = Vec::new();
+        let id = s
+            .add_image(&NewImage { init_image: Some((r"C:\pictures\rain.png", 0.55)), ..img("a.png", "fired", &none, 1) })
+            .unwrap();
+        let plain = s.add_image(&img("b.png", "fired", &none, 2)).unwrap();
+        let got = s.image(id).unwrap().unwrap();
+        assert_eq!(got.init_image.as_deref(), Some(r"C:\pictures\rain.png"));
+        assert!((got.init_denoise.unwrap() - 0.55).abs() < 1e-6);
+        let got = s.image(plain).unwrap().unwrap();
+        assert_eq!((got.init_image, got.init_denoise), (None, None));
     }
 
     #[test]
@@ -2180,6 +2647,70 @@ mod tests {
     }
 
     #[test]
+    fn kiln_out_lists_fired_images_and_refs_together() {
+        use crate::civitai_page::ImageGen;
+        let s = Store::open_in_memory().unwrap();
+        let none: Vec<String> = Vec::new();
+        let fired = s
+            .add_image(&NewImage { positive: "1girl, rain, station", ..img("a.png", "fired", &none, 100) })
+            .unwrap();
+        let cracked = s
+            .add_image(&NewImage { positive: "1girl, rain", ..img("b.png", "cracked", &none, 300) })
+            .unwrap();
+        let add_ref = |id: u64, prompt: &str, at: i64| {
+            let g = ImageGen { image_id: id, media: "image".into(), prompt: prompt.into(), ..Default::default() };
+            let sid = id.to_string();
+            s.add_ref(&NewRef {
+                source: "civitai",
+                source_id: &sid,
+                post_id: Some("5"),
+                page_url: "https://civitai.red/images/1",
+                file: &format!("refs/civitai/5/{id}.png"),
+                thumb: None,
+                generation: &g,
+                saved_at: at,
+            })
+            .unwrap()
+        };
+        let r1 = add_ref(1, "masterpiece, 1girl, rain, BREAK umbrella", 200);
+        let r2 = add_ref(2, "1boy, city", 50);
+        let ids = |q: &OutQuery, limit: u32| {
+            s.out_items(q, limit)
+                .unwrap()
+                .into_iter()
+                .map(|i| match i {
+                    OutItem::Image(x) => format!("i{}", x.id),
+                    OutItem::Ref(r) => format!("r{}", r.id),
+                })
+                .collect::<Vec<_>>()
+        };
+        let q = |filter: OutFilter, tags: &[&str]| OutQuery {
+            filter,
+            tags: tags.iter().map(|t| t.to_string()).collect(),
+            day: None,
+        };
+        let (i_fired, i_cracked, r_1, r_2) = (format!("i{fired}"), format!("i{cracked}"), format!("r{r1}"), format!("r{r2}"));
+        // すべて = 焼き上がりと作例（新しい順。ひび割れ・素焼きは入れない）
+        assert_eq!(ids(&q(OutFilter::All, &[]), 10), vec![r_1.clone(), i_fired.clone(), r_2.clone()]);
+        assert_eq!(ids(&q(OutFilter::Refs, &[]), 10), vec![r_1.clone(), r_2.clone()]);
+        assert_eq!(ids(&q(OutFilter::Fired, &[]), 10), vec![i_fired.clone()]);
+        assert_eq!(ids(&q(OutFilter::Rejected, &[]), 10), vec![i_cracked]);
+        // 同じタグで、焼いた画像と作例をまとめて絞る（品質タグと BREAK はタグにしない）
+        assert_eq!(ids(&q(OutFilter::All, &["rain"]), 10), vec![r_1.clone(), i_fired]);
+        assert_eq!(ids(&q(OutFilter::All, &["Rain", "umbrella"]), 10), vec![r_1]);
+        assert_eq!(ids(&q(OutFilter::All, &[]), 2).len(), 2, "合わせたあとで件数を切る");
+        let f = s.out_facets(&q(OutFilter::All, &[]), 10).unwrap();
+        let count = |t: &str| f.tags.iter().find(|c| c.tag == t).map(|c| c.count);
+        assert_eq!((count("1girl"), count("rain"), count("1boy")), (Some(2), Some(2), Some(1)));
+        assert_eq!((count("masterpiece"), count("break")), (None, None));
+        assert_eq!(f.days.iter().map(|d| d.count).sum::<u32>(), 3);
+        // 作例だけのタブの候補は、作例だけで数える
+        let f = s.out_facets(&q(OutFilter::Refs, &[]), 10).unwrap();
+        assert_eq!(f.tags.iter().find(|c| c.tag == "1girl").map(|c| c.count), Some(1));
+        assert_eq!(s.ref_total().unwrap(), 2);
+    }
+
+    #[test]
     fn refs_are_saved_once_and_searchable() {
         use crate::civitai_page::ImageGen;
         let s = Store::open_in_memory().unwrap();
@@ -2228,9 +2759,101 @@ mod tests {
 
         let ids = vec!["11".to_string(), "99".to_string()];
         assert_eq!(s.saved_ref_ids("civitai", &ids).unwrap(), vec!["11".to_string()]);
+        // お気に入り: 付ける・外す。前からお気に入りなら日時を変えない。お気に入りだけで絞れる
+        assert_eq!(all[0].favorite_at, None);
+        assert_eq!(s.set_ref_favorite(&[a, b], true, 300).unwrap(), 2);
+        assert_eq!(s.set_ref_favorite(&[a], true, 400).unwrap(), 0);
+        assert_eq!(s.ref_image(a).unwrap().unwrap().favorite_at, Some(300));
+        assert_eq!(s.set_ref_favorite(&[b, 999], false, 500).unwrap(), 1);
+        let favs = s.refs(&RefQuery { favorite: true, ..Default::default() }).unwrap();
+        assert_eq!(favs.iter().map(|r| r.id).collect::<Vec<_>>(), vec![a]);
+        assert_eq!(s.refs(&RefQuery { favorite: true, text: "night".into(), ..Default::default() }).unwrap().len(), 0);
+        assert_eq!(add(12, "again", 600), a);
+        assert_eq!(s.ref_image(a).unwrap().unwrap().favorite_at, Some(300), "保存し直してもお気に入りのまま");
+
         assert_eq!(s.delete_ref(b).unwrap().unwrap().file, "refs/civitai/77/11.png");
         assert!(s.delete_ref(b).unwrap().is_none());
         assert_eq!(s.refs(&RefQuery::default()).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn remembers_posts_and_authors_of_refs() {
+        use crate::civitai_page::ImageGen;
+        let s = Store::open_in_memory().unwrap();
+        let add = |id: u64, post: &str, author: Option<&str>, at: i64| {
+            let g = ImageGen { image_id: id, media: "image".into(), prompt: "1girl".into(), username: author.map(str::to_string), ..Default::default() };
+            let sid = id.to_string();
+            s.add_ref(&NewRef {
+                source: "civitai",
+                source_id: &sid,
+                post_id: Some(post),
+                page_url: "https://civitai.red/images/1",
+                file: &format!("refs/civitai/{post}/{id}.png"),
+                thumb: None,
+                generation: &g,
+                saved_at: at,
+            })
+            .unwrap()
+        };
+        add(1, "70", Some("rain-maker"), 10);
+        add(2, "70", Some("rain-maker"), 10);
+        add(3, "71", Some("rain-maker"), 20);
+        let other = add(4, "80", Some("Beta"), 30);
+        add(5, "81", None, 40);
+
+        assert_eq!(s.ref_post_of("civitai", "3").unwrap().as_deref(), Some("71"));
+        assert_eq!(s.ref_post_of("civitai", "99").unwrap(), None);
+
+        // 投稿の情報
+        assert_eq!(s.ref_post("civitai", "70").unwrap(), None);
+        let post = RefPost {
+            source: "civitai".into(),
+            post_id: "70".into(),
+            title: "雨の街".into(),
+            detail: "夜に焼いたもの".into(),
+            tags: vec!["city".into(), "rain".into()],
+            published_at: Some("2026-11-10T13:37:11.671Z".into()),
+            model_version_id: None,
+            author_id: Some("4021".into()),
+            author: Some("rain-maker".into()),
+            fetched_at: 100,
+        };
+        s.put_ref_post(&post).unwrap();
+        assert_eq!(s.ref_post("civitai", "70").unwrap().as_ref(), Some(&post));
+        s.put_ref_post(&RefPost { title: "雨の街（直した）".into(), fetched_at: 200, ..post.clone() }).unwrap();
+        assert_eq!(s.ref_post("civitai", "70").unwrap().unwrap().title, "雨の街（直した）", "取り直したら置き換える");
+
+        // 投稿の題名・タグでも探せる
+        let by_title = s.refs(&RefQuery { text: "直した".into(), ..Default::default() }).unwrap();
+        assert_eq!(by_title.iter().map(|r| r.source_id.as_str()).collect::<Vec<_>>(), vec!["1", "2"]);
+        assert_eq!(s.refs(&RefQuery { text: "rain 1girl".into(), ..Default::default() }).unwrap().len(), 3, "タグか作者に rain");
+
+        // 投稿者のアカウント
+        let acc = RefAccount {
+            source: "civitai".into(),
+            user_id: "4021".into(),
+            username: "rain-maker".into(),
+            avatar: Some("refs/civitai/users/4021.jpg".into()),
+            avatar_key: Some("k1".into()),
+            fetched_at: 100,
+        };
+        s.put_ref_account(&acc).unwrap();
+        assert_eq!(s.ref_account("civitai", "4021").unwrap().as_ref(), Some(&acc));
+        assert_eq!(s.ref_account_by_name("civitai", "rain-maker").unwrap().as_ref(), Some(&acc));
+        assert_eq!(s.ref_account_by_name("civitai", "nobody").unwrap(), None);
+
+        // 投稿者ごとの数（多い順）と、投稿者で絞る
+        let authors = s.ref_authors("civitai").unwrap();
+        assert_eq!(
+            authors.iter().map(|a| (a.author.as_str(), a.count, a.last_saved_at)).collect::<Vec<_>>(),
+            vec![("rain-maker", 3, 20), ("Beta", 1, 30)]
+        );
+        assert_eq!((authors[0].user_id.as_deref(), authors[0].avatar.as_deref()), (Some("4021"), Some("refs/civitai/users/4021.jpg")));
+        assert_eq!((authors[1].user_id.as_deref(), authors[1].avatar.as_deref()), (None, None));
+        let mine = s.refs(&RefQuery { author: Some("Beta".into()), ..Default::default() }).unwrap();
+        assert_eq!(mine.iter().map(|r| r.id).collect::<Vec<_>>(), vec![other]);
+        assert_eq!(s.ref_counts("civitai", Some("70"), Some("rain-maker")).unwrap(), (2, 3));
+        assert_eq!(s.ref_counts("civitai", None, Some("")).unwrap(), (0, 0));
     }
 
     #[test]

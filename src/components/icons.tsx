@@ -29,7 +29,9 @@ export type IconName =
   | "skipForward"
   | "copy"
   | "expand"
-  | "list";
+  | "list"
+  | "heart"
+  | "heartOn";
 
 const PATHS: Record<IconName, ReactElement> = {
   // 炎
@@ -151,6 +153,9 @@ const PATHS: Record<IconName, ReactElement> = {
   // 画像だけにする（全画面）
   expand: <path d="M4.5 9V4.5H9M15 4.5h4.5V9M19.5 15v4.5H15M9 19.5H4.5V15" />,
   list: <path d="M8.5 6.5h11M8.5 12h11M8.5 17.5h11M4.5 6.5h.1M4.5 12h.1M4.5 17.5h.1" />,
+  // お気に入り（外した形・付けた形）
+  heart: <path d="M12 19.5s-7.5-4.6-7.5-10.1A4.1 4.1 0 0 1 8.6 5.3c1.4 0 2.6.7 3.4 1.9.8-1.2 2-1.9 3.4-1.9a4.1 4.1 0 0 1 4.1 4.1c0 5.5-7.5 10.1-7.5 10.1z" />,
+  heartOn: <path d="M12 19.5s-7.5-4.6-7.5-10.1A4.1 4.1 0 0 1 8.6 5.3c1.4 0 2.6.7 3.4 1.9.8-1.2 2-1.9 3.4-1.9a4.1 4.1 0 0 1 4.1 4.1c0 5.5-7.5 10.1-7.5 10.1z" fill="currentColor" />,
 };
 
 export function Icon({ name, size = 20, className }: { name: IconName; size?: number; className?: string }) {

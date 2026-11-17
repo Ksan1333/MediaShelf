@@ -392,6 +392,7 @@ mod tests {
                 sampler: None,
                 scheduler: None,
                 loras: &[],
+                init_image: None,
             })
             .unwrap()
     }

@@ -33,6 +33,8 @@
   --star-off: #6f665c;
   /* OFF（退避中）のモデル */
   --off: #93c5fd;
+  /* お気に入り（ハート） */
+  --fav: #fb7185;
   color-scheme: dark;
 }
 
@@ -56,6 +58,7 @@
   --on-bad: #ffffff;
   --star-off: #9a8f82;
   --off: #1d4ed8;
+  --fav: #be123c;
   color-scheme: light;
 }
 
@@ -1635,6 +1638,8 @@ kbd {
 }
 
 .badge.fired { background: var(--pot-fired); color: #0f1f1d; }
+/* 窯出しの「すべて」に並べた作例 */
+.badge.ref { background: var(--accent); color: var(--on-accent); }
 .badge.cracked { background: var(--pot-cracked); color: #f3eee7; }
 .badge.bisque { background: var(--pot-bisque); color: #4a2512; }
 
@@ -2655,6 +2660,117 @@ kbd {
 .lora-strength {
   width: 84px;
   min-height: 36px;
+}
+
+/* 焼成の画面の img2img: もとの画像と強さ */
+.init-image {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 10px;
+  border-radius: 12px;
+  background: var(--bg);
+}
+
+.init-thumb {
+  flex: none;
+  width: 96px;
+  height: 128px;
+  object-fit: contain;
+  border-radius: 8px;
+  background: var(--panel-3);
+}
+
+.init-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.init-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.init-strength {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  font-size: 14px;
+}
+
+.init-range {
+  width: 100%;
+  accent-color: var(--accent);
+}
+
+/* 別に読み込むもの（拡散モデルだけのモデルに、テキストエンコーダー・VAE を合わせる） */
+.parts-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--bg);
+}
+
+.parts-note {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--sub);
+}
+
+.parts-warn {
+  margin: 0;
+  font-size: 13px;
+  color: var(--warn);
+}
+
+.parts-row {
+  display: grid;
+  grid-template-columns: minmax(9em, auto) minmax(0, 1fr);
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.parts-row label {
+  font-size: 13px;
+}
+
+.parts-dl {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 10px;
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.6;
+  background: color-mix(in srgb, var(--warn) 12%, transparent);
+}
+
+.parts-dl-state {
+  font-size: 13px;
+  color: var(--sub);
+}
+
+.parts-dl-state.bad {
+  color: var(--bad);
+}
+
+@media (max-width: 900px) {
+  .parts-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
 }
 
 /* ComfyUI にまだない LoRA（ダウンロード中・OFF など） */
@@ -3765,12 +3881,438 @@ kbd {
   overflow: hidden;
 }
 
-/* 一覧をスクロールしても、選んだ作例は見えたまま */
-.ref-detail {
-  position: sticky;
-  top: 0;
-  max-height: calc(100vh - 56px);
-  overflow-y: auto;
+/* 一覧をスクロールしても、右の欄（選んだ作例）は見えたまま。欄が窓より高ければ欄の中でスクロールする。
+ * 右の欄そのものを貼り付ける（中の .ref-detail を貼り付けても、欄が同じ高さなので動けない）。
+ * 横に並んでいる（一覧 520 + 右の欄 340 + すき間 20）ときだけ。窓が狭く、右の欄が一覧の下に回るときは流す */
+.refs-columns {
+  container-type: inline-size;
+}
+
+@container (min-width: 880px) {
+  .refs-side {
+    position: sticky;
+    top: 12px;
+    max-height: calc(100vh - 24px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border-radius: 16px;
+  }
+}
+
+.ref-detail-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* ---- 作例のカード: お気に入りのハート・複数選んだ印 ---- */
+.ref-cell {
+  position: relative;
+  min-width: 0;
+}
+
+.ref-cell > .ref-card {
+  width: 100%;
+  height: 100%;
+}
+
+.ref-fav {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: rgba(12, 10, 8, 0.62);
+  color: #ffffff;
+  cursor: pointer;
+  /* お気に入りでないものは、カードに乗せたとき・フォーカスしたときだけ出す */
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+.ref-cell:hover .ref-fav,
+.ref-fav:focus-visible,
+.ref-fav.on {
+  opacity: 1;
+}
+
+.ref-fav.on {
+  color: var(--fav-on-photo, #ff8fa3);
+}
+
+.ref-fav:hover {
+  background: rgba(12, 10, 8, 0.82);
+}
+
+.ref-card.multi {
+  outline: 3px solid var(--accent);
+  outline-offset: -3px;
+  background: var(--accent-soft);
+}
+
+.ref-check {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 15px;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.ref-card {
+  position: relative;
+}
+
+.refs-toolbar.picking {
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+}
+
+.refs-picked {
+  margin-right: auto;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--accent-text);
+}
+
+/* お気に入りの入り切り（ツールバー・右の欄） */
+.btn.fav-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.btn.fav-toggle.on {
+  background: color-mix(in srgb, var(--fav) 18%, var(--panel-2));
+  color: var(--fav);
+  font-weight: 700;
+}
+
+.btn.fav-toggle.on:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--fav) 26%, var(--panel-2));
+}
+
+/* 複数選んでいるときの右の欄 */
+.picked-thumbs {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(56px, 1fr));
+  gap: 6px;
+}
+
+.picked-thumbs img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  object-fit: cover;
+  border-radius: 8px;
+  background: var(--panel-2);
+}
+
+/* ---- 動画の作例（RefMedia.tsx）: 一覧では静止画（なければ動画の最初のコマ）に「▶ 動画」の印を重ねる ---- */
+.ref-media {
+  position: relative;
+  display: block;
+  min-width: 0;
+}
+
+.rv-item .ref-media {
+  flex: 0 0 auto;
+}
+
+.tile .ref-media {
+  width: 100%;
+  height: 100%;
+}
+
+.ref-card video,
+.picked-thumbs video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  object-fit: cover;
+  background: var(--panel-2);
+}
+
+.picked-thumbs video {
+  border-radius: 8px;
+}
+
+.rv-item video {
+  display: block;
+  width: 52px;
+  height: 52px;
+  border-radius: 6px;
+  object-fit: cover;
+  background: var(--panel-2);
+}
+
+.tile video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* 写真の上に出すので、地の色に関わらず暗い地に白い字 */
+.ref-video-mark {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgba(12, 10, 8, 0.74);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.5;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.ref-video-mark.compact {
+  left: 3px;
+  bottom: 3px;
+  padding: 0 5px;
+}
+
+.ref-video-mark.big {
+  left: 10px;
+  bottom: 10px;
+  padding: 3px 12px;
+  font-size: 14px;
+}
+
+.side-thumb .ref-media img,
+.side-hero-video {
+  display: block;
+}
+
+/* 窯出しのタイル: 動画の印は左上（左下は「作例」の印と、乗せたときの情報）、お気に入りは右上 */
+.tile .ref-video-mark {
+  top: 8px;
+  left: 8px;
+  bottom: auto;
+}
+
+/* 「すべて」では左上に「作例」の印があるので、その下に */
+.tile:has(.badge) .ref-video-mark {
+  top: 40px;
+}
+
+.tile-fav {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: rgba(12, 10, 8, 0.62);
+  color: #ff8fa3;
+  pointer-events: none;
+}
+
+/* 窯出しの画像の詳細: 同じ設定の作例 */
+.same-refs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 8px;
+}
+
+.same-ref {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  padding: 6px;
+  border: none;
+  border-radius: 10px;
+  background: var(--panel-2);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.same-ref:hover {
+  background: var(--panel-3);
+}
+
+.same-ref:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.same-ref img,
+.same-ref video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  object-fit: cover;
+  border-radius: 8px;
+  background: var(--panel-3);
+}
+
+.same-ref-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.same-ref-text span {
+  color: var(--sub);
+  overflow-wrap: anywhere;
+}
+
+/* ---- 作例の投稿者・投稿（RefInfo.tsx。レシピ帳の作例とビュワーの情報の欄） ---- */
+.ref-source {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--panel-2);
+}
+
+.ref-source .btn:not(.primary) {
+  background: var(--panel-3);
+}
+
+.ref-source .btn:not(.primary):hover:not(:disabled) {
+  background: color-mix(in srgb, var(--panel-3) 82%, var(--text));
+}
+
+.ref-author {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.ref-avatar {
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  object-fit: cover;
+  background: var(--panel-3);
+}
+
+.ref-avatar.empty {
+  display: grid;
+  place-items: center;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--sub);
+}
+
+.ref-author-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.ref-label {
+  font-size: 13px;
+  color: var(--sub);
+}
+
+.ref-author-name {
+  font-size: 15px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ref-sub {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--sub);
+}
+
+.ref-source-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ref-post {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.ref-post-title {
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.ref-post-detail {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ref-post-detail.clamp {
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.link-btn {
+  align-self: flex-start;
+  padding: 2px 0;
+  border: none;
+  background: none;
+  color: var(--accent-text);
+  font-size: 13px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* 使われたモデル（手持ちにないものはダウンロード、OFF のものは ON に） */
+.ref-models {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ref-models-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ref-models-head h4 {
+  margin: 0;
+  font-size: 14px;
 }
 
 .ref-big {
@@ -3976,6 +4518,16 @@ kbd {
   background: var(--accent-soft);
   color: var(--accent-text);
   font-weight: 700;
+}
+.btn.rv-pill.rv-fav.on {
+  background: color-mix(in srgb, var(--fav) 18%, var(--panel-2));
+  color: var(--fav);
+}
+.rv-item-fav {
+  flex: 0 0 auto;
+  margin-right: 4px;
+  vertical-align: -2px;
+  color: var(--fav);
 }
 .btn.rv-back {
   display: inline-flex;

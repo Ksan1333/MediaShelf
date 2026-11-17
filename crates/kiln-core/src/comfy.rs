@@ -1,8 +1,11 @@
 //! ComfyUI サーバーとの通信。
 //!
-//! 使うエンドポイント: `POST /prompt`、`GET /history/{id}`、`GET /view`、
+//! 使うエンドポイント: `POST /prompt`、`GET /history/{id}`、`GET /queue`、`POST /queue`（取り消し）、`GET /view`、
 //! `GET /system_stats`、`POST /interrupt`。
 //! 待ち受けは 127.0.0.1 を前提とし、認証は扱わない。
+//!
+//! 生成を待つ間、ComfyUI はモデルの読み込みなどの重い処理で、問い合わせにすぐ答えないことがある。
+//! 答えないだけ（時間切れ）なら待ち続け、つながらない（落ちた）ときだけ止める（[`WaitPolicy`]）。
 
 use std::time::{Duration, Instant};
 
@@ -14,6 +17,15 @@ use thiserror::Error;
 pub enum ComfyError {
     #[error("ComfyUI に接続できません（{0}）。起動しているか、接続先を確認してください")]
     Unreachable(String),
+    /// つながったが、時間内に返事がなかった（モデルの読み込みなど、重い処理の最中のことが多い）
+    #[error("ComfyUI の返事がありませんでした（{0}）。モデルの読み込みなど、重い処理の最中かもしれません")]
+    Slow(String),
+    /// 返事のない状態が長く続いた
+    #[error("ComfyUI が {0} 分以上返事をしません。重い処理で固まっているか、止まっている可能性があります")]
+    NotResponding(u64),
+    /// 順番待ちにも履歴にもなくなった
+    #[error("ComfyUI から生成が消えました（ComfyUI を起動し直した・ほかから取り消したなどの可能性があります）")]
+    Lost,
     #[error("ComfyUI が投入を受け付けませんでした: {0}")]
     Rejected(String),
     #[error("ComfyUI の応答を読めませんでした: {0}")]
@@ -142,6 +154,44 @@ pub fn parse_system_stats(body: &Value) -> Result<SystemStats, ComfyError> {
         comfyui_version,
         devices,
     })
+}
+
+/// ComfyUI の生成の失敗のうち、原因が分かるものの説明。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FailureHint {
+    pub text: &'static str,
+    /// 設定を変えないかぎり、何度焼いても同じになる（目標枚数まで繰り返さずに止める）
+    pub fatal: bool,
+}
+
+/// ComfyUI の失敗の文（`exception_message`）から、分かる原因を日本語で返す。分からなければ None。
+pub fn explain_failure(message: &str) -> Option<FailureHint> {
+    let m = message.to_ascii_lowercase();
+    if m.contains("clip input is invalid") {
+        return Some(FailureHint {
+            text: "モデルにテキストエンコーダー（CLIP）が入っていません。拡散モデルだけ（UNET 型）のモデル（Anima など）は、焼成の画面の「別に読み込むもの」でテキストエンコーダーと VAE を選んでください",
+            fatal: true,
+        });
+    }
+    if m.contains("vae is invalid") {
+        return Some(FailureHint {
+            text: "モデルに VAE が入っていません。焼成の画面の「別に読み込むもの」で VAE を選んでください",
+            fatal: true,
+        });
+    }
+    if m.contains("mat1 and mat2 shapes cannot be multiplied") || m.contains("size mismatch for") {
+        return Some(FailureHint {
+            text: "モデルと、テキストエンコーダー・VAE・LoRA などの組み合わせが合っていない可能性があります（ベースモデルの違うものを外すか、モデルに合うものを選んでください）",
+            fatal: true,
+        });
+    }
+    if m.contains("out of memory") || m.contains("allocation on device") {
+        return Some(FailureHint {
+            text: "GPU のメモリが足りませんでした。大きさや高解像度化の倍率を下げるか、GPU を使うほかのアプリを閉じてください",
+            fatal: false,
+        });
+    }
+    None
 }
 
 /// `/object_info/CheckpointLoaderSimple` の応答から、選べるモデル名の一覧を取り出す。
@@ -274,27 +324,101 @@ pub struct JobResult {
     pub tags: Option<Vec<String>>,
 }
 
+/// 生成を待つときの決まり。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WaitPolicy {
+    /// 問い合わせに返事がない（時間切れ）状態を、ここまで待つ
+    pub busy_grace: Duration,
+    /// つながらない（落ちた・起動し直している）状態を、ここまで待つ
+    pub down_grace: Duration,
+    /// 順番待ち・実行中か（`/queue`）を確かめる間隔
+    pub queue_check_every: Duration,
+}
+
+impl Default for WaitPolicy {
+    fn default() -> Self {
+        Self {
+            busy_grace: Duration::from_secs(5 * 60),
+            down_grace: Duration::from_secs(20),
+            queue_check_every: Duration::from_secs(10),
+        }
+    }
+}
+
+/// 投入した生成が、ComfyUI の順番待ちのどこにあるか。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QueuePlace {
+    Running,
+    Pending,
+}
+
+/// `/queue` の応答から、生成が実行中か順番待ちかを読む（どちらにもなければ None）。
+/// 項目は `[番号, prompt_id, prompt, extra_data, outputs_to_execute]` の配列。
+pub fn parse_queue_place(prompt_id: &str, body: &Value) -> Option<QueuePlace> {
+    let has = |key: &str| {
+        body.get(key)
+            .and_then(Value::as_array)
+            .is_some_and(|items| items.iter().any(|it| it.get(1).and_then(Value::as_str) == Some(prompt_id)))
+    };
+    if has("queue_running") {
+        Some(QueuePlace::Running)
+    } else if has("queue_pending") {
+        Some(QueuePlace::Pending)
+    } else {
+        None
+    }
+}
+
+/// 送れなかったときの誤り: 時間切れなら「返事がない」、ほかは「つながらない」。
+fn send_error(e: reqwest::Error) -> ComfyError {
+    if e.is_timeout() {
+        ComfyError::Slow(e.to_string())
+    } else {
+        ComfyError::Unreachable(e.to_string())
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct ComfyClient {
     base: String,
     client_id: String,
     http: reqwest::Client,
+    wait: WaitPolicy,
+}
+
+/// 1 回の問い合わせを待つ長さ
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+
+fn http_client(timeout: Duration) -> reqwest::Client {
+    reqwest::Client::builder()
+        .no_proxy() // ローカルの ComfyUI へはプロキシを通さない
+        .timeout(timeout)
+        .build()
+        .expect("HTTP クライアントの初期化")
 }
 
 impl ComfyClient {
     /// `base` は `http://127.0.0.1:8188` のような接続先。
     pub fn new(base: impl Into<String>, client_id: impl Into<String>) -> Self {
         let base = base.into().trim_end_matches('/').to_string();
-        let http = reqwest::Client::builder()
-            .no_proxy() // ローカルの ComfyUI へはプロキシを通さない
-            .timeout(Duration::from_secs(30))
-            .build()
-            .expect("HTTP クライアントの初期化");
         Self {
             base,
             client_id: client_id.into(),
-            http,
+            http: http_client(REQUEST_TIMEOUT),
+            wait: WaitPolicy::default(),
         }
+    }
+
+    /// 1 回の問い合わせを待つ長さを変える（試験用）。
+    pub fn with_request_timeout(mut self, timeout: Duration) -> Self {
+        self.http = http_client(timeout);
+        self
+    }
+
+    /// 生成を待つときの決まりを変える（試験用）。
+    pub fn with_wait_policy(mut self, wait: WaitPolicy) -> Self {
+        self.wait = wait;
+        self
     }
 
     fn url(&self, path: &str) -> String {
@@ -324,15 +448,14 @@ impl ComfyClient {
     }
 
     async fn get_json(&self, path: &str) -> Result<Value, ComfyError> {
-        let res = self
-            .http
-            .get(self.url(path))
-            .send()
-            .await
-            .map_err(|e| ComfyError::Unreachable(e.to_string()))?;
-        res.json()
-            .await
-            .map_err(|e| ComfyError::BadResponse(e.to_string()))
+        let res = self.http.get(self.url(path)).send().await.map_err(send_error)?;
+        res.json().await.map_err(|e| {
+            if e.is_timeout() {
+                ComfyError::Slow(e.to_string())
+            } else {
+                ComfyError::BadResponse(e.to_string())
+            }
+        })
     }
 
     pub async fn system_stats(&self) -> Result<SystemStats, ComfyError> {
@@ -379,6 +502,22 @@ impl ComfyClient {
             parse_combo_options(&body, "KSampler", "sampler_name"),
             parse_combo_options(&body, "KSampler", "scheduler"),
         ))
+    }
+
+    /// ComfyUI に置かれているテキストエンコーダー（CLIPLoader で読めるもの。models\text_encoders・clip）と、CLIPLoader の type の選択肢。
+    pub async fn text_encoder_options(&self) -> Result<(Vec<String>, Vec<String>), ComfyError> {
+        let body = self.get_json("/object_info/CLIPLoader").await?;
+        Ok((
+            parse_combo_options(&body, "CLIPLoader", "clip_name"),
+            parse_combo_options(&body, "CLIPLoader", "type"),
+        ))
+    }
+
+    /// ComfyUI に置かれている VAE（VAELoader で読めるファイル。taesd などの組み込みの名前は除く）。
+    pub async fn list_vaes(&self) -> Result<Vec<String>, ComfyError> {
+        let mut list = parse_combo_options(&self.get_json("/object_info/VAELoader").await?, "VAELoader", "vae_name");
+        list.retain(|n| n.contains('.'));
+        Ok(list)
     }
 
     /// ComfyUI に置かれているアップスケールモデルの一覧。
@@ -456,7 +595,7 @@ impl ComfyClient {
             .json(&json!({ "prompt": prompt, "client_id": self.client_id }))
             .send()
             .await
-            .map_err(|e| ComfyError::Unreachable(e.to_string()))?;
+            .map_err(send_error)?;
         let ok = res.status().is_success();
         let body: Value = res
             .json()
@@ -482,30 +621,122 @@ impl ComfyClient {
         Ok(parse_history(prompt_id, &body))
     }
 
+    /// 生成が実行中か・順番待ちか（どちらにもなければ None）。
+    pub async fn queue_place(&self, prompt_id: &str) -> Result<Option<QueuePlace>, ComfyError> {
+        Ok(parse_queue_place(prompt_id, &self.get_json("/queue").await?))
+    }
+
+    /// 投入した生成を取り消す（順番待ちなら外し、実行中なら中断する）。待つのをやめたときに、
+    /// 見放した生成が ComfyUI の中で走り続けて次の生成を待たせないようにする。うまくいかなくても気にしない。
+    pub async fn cancel_prompt(&self, prompt_id: &str) {
+        match self.queue_place(prompt_id).await {
+            Ok(Some(QueuePlace::Pending)) => {
+                let _ = self
+                    .http
+                    .post(self.url("/queue"))
+                    .json(&json!({ "delete": [prompt_id] }))
+                    .send()
+                    .await;
+            }
+            Ok(Some(QueuePlace::Running)) => {
+                let _ = self.interrupt().await;
+            }
+            _ => {}
+        }
+    }
+
     /// 生成が終わるまで待ち、出力画像の一覧を返す。
+    ///
+    /// - `timeout` は ComfyUI が実行していた時間で数える（順番待ちの間は数えない）。過ぎたら生成を取り消す
+    /// - 問い合わせに返事がない（重い処理の最中）ときは [`WaitPolicy::busy_grace`] まで、
+    ///   つながらない（落ちた）ときは [`WaitPolicy::down_grace`] まで待つ
+    /// - 順番待ちにも履歴にもなくなったら [`ComfyError::Lost`]
     pub async fn wait_for_images(
         &self,
         prompt_id: &str,
         poll: Duration,
         timeout: Duration,
     ) -> Result<Vec<ImageRef>, ComfyError> {
-        let started = Instant::now();
+        let policy = self.wait;
+        let mut last = Instant::now();
+        // 実行していた時間（`/queue` で分かるまでは、実行中として数える）
+        let mut running_for = Duration::ZERO;
+        let mut place = QueuePlace::Running;
+        let mut next_check = last + policy.queue_check_every;
+        // 返事がない・つながらない状態が始まった時刻
+        let mut silent_since: Option<Instant> = None;
+        let mut down_since: Option<Instant> = None;
+        // 順番待ちにも履歴にもなかった回数（終わった直後のすれ違いがあるので、2 回続いたら消えたとみなす）
+        let mut missing = 0u8;
         loop {
-            match self.job_state(prompt_id).await? {
-                JobState::Success(images) if images.is_empty() => return Err(ComfyError::NoImage),
-                JobState::Success(images) => return Ok(images),
-                JobState::Failed(msg) => return Err(ComfyError::ExecutionFailed(msg)),
-                JobState::Running => {}
+            match self.job_state(prompt_id).await {
+                Ok(JobState::Success(images)) if images.is_empty() => return Err(ComfyError::NoImage),
+                Ok(JobState::Success(images)) => return Ok(images),
+                Ok(JobState::Failed(msg)) => return Err(ComfyError::ExecutionFailed(msg)),
+                Ok(JobState::Running) => {
+                    silent_since = None;
+                    down_since = None;
+                }
+                Err(ComfyError::Slow(_)) => {
+                    down_since = None;
+                    if silent_since.get_or_insert_with(Instant::now).elapsed() >= policy.busy_grace {
+                        return Err(ComfyError::NotResponding(policy.busy_grace.as_secs().div_ceil(60).max(1)));
+                    }
+                }
+                Err(ComfyError::Unreachable(e)) => {
+                    silent_since = None;
+                    if down_since.get_or_insert_with(Instant::now).elapsed() >= policy.down_grace {
+                        return Err(ComfyError::Unreachable(e));
+                    }
+                }
+                Err(e) => return Err(e),
             }
-            if started.elapsed() >= timeout {
+            let now = Instant::now();
+            if place == QueuePlace::Running {
+                running_for += now - last;
+            }
+            last = now;
+            // 答えている間だけ、順番待ちのどこにあるかを確かめる
+            if now >= next_check && silent_since.is_none() && down_since.is_none() {
+                next_check = now + policy.queue_check_every;
+                match self.queue_place(prompt_id).await {
+                    Ok(Some(p)) => {
+                        place = p;
+                        missing = 0;
+                    }
+                    Ok(None) => {
+                        missing += 1;
+                        if missing >= 2 {
+                            return Err(ComfyError::Lost);
+                        }
+                    }
+                    // 古い ComfyUI など、確かめられなければ今までどおり
+                    Err(_) => {}
+                }
+            }
+            if running_for >= timeout {
+                self.cancel_prompt(prompt_id).await;
                 return Err(ComfyError::Timeout(timeout.as_secs()));
             }
             tokio::time::sleep(poll).await;
         }
     }
 
-    /// 画像のバイト列を取得する。
+    /// 画像のバイト列を取得する。返事がない・つながらないときは、少し待って 3 回まで試す。
     pub async fn fetch_image(&self, img: &ImageRef) -> Result<Vec<u8>, ComfyError> {
+        let mut tries = 0;
+        loop {
+            tries += 1;
+            match self.fetch_image_once(img).await {
+                Err(ComfyError::Slow(_) | ComfyError::Unreachable(_)) if tries < 3 => {
+                    tokio::time::sleep(Duration::from_secs(2)).await;
+                }
+                other => return other,
+            }
+        }
+    }
+
+    async fn fetch_image_once(&self, img: &ImageRef) -> Result<Vec<u8>, ComfyError> {
         let res = self
             .http
             .get(self.url("/view"))
@@ -516,7 +747,7 @@ impl ComfyClient {
             ])
             .send()
             .await
-            .map_err(|e| ComfyError::Unreachable(e.to_string()))?;
+            .map_err(send_error)?;
         if !res.status().is_success() {
             return Err(ComfyError::BadResponse(format!(
                 "/view が {} を返しました",
@@ -548,6 +779,18 @@ mod tests {
     #[test]
     fn history_not_yet_listed_is_running() {
         assert_eq!(parse_history("abc", &json!({})), JobState::Running);
+    }
+
+    #[test]
+    fn finds_the_prompt_in_the_queue() {
+        let body = json!({
+            "queue_running": [[3, "run-1", {}, {}, []]],
+            "queue_pending": [[4, "wait-1", {}, {}, []], [5, "wait-2", {}, {}, []]]
+        });
+        assert_eq!(parse_queue_place("run-1", &body), Some(QueuePlace::Running));
+        assert_eq!(parse_queue_place("wait-2", &body), Some(QueuePlace::Pending));
+        assert_eq!(parse_queue_place("gone", &body), None);
+        assert_eq!(parse_queue_place("run-1", &json!({})), None);
     }
 
     #[test]
@@ -583,10 +826,24 @@ mod tests {
                 "outputs": {}
             }
         });
+        assert!(explain_failure("CUDA out of memory").is_some_and(|h| !h.fatal));
         assert_eq!(
             parse_history("abc", &body),
             JobState::Failed("CUDA out of memory".into())
         );
+    }
+
+    #[test]
+    fn explains_failures_that_repeat_every_time() {
+        // 拡散モデルだけのモデルを CheckpointLoaderSimple で読んだとき（ComfyUI の CLIPTextEncode の文）
+        let clip = "ERROR: clip input is invalid: None\n\nIf the clip is from a checkpoint loader node your checkpoint does not contain a valid clip or text encoder model.";
+        let h = explain_failure(clip).expect("分かる失敗");
+        assert!(h.fatal && h.text.contains("テキストエンコーダー"));
+        assert!(explain_failure("ERROR: VAE is invalid: None\n\nIf the VAE is from a checkpoint loader node your checkpoint does not contain a valid VAE.").is_some_and(|h| h.fatal));
+        assert!(explain_failure("mat1 and mat2 shapes cannot be multiplied (77x2560 and 1024x2048)").is_some_and(|h| h.fatal));
+        // GPU のメモリ不足は、焼き直せば通ることがあるので止めない
+        assert!(explain_failure("Allocation on device").is_some_and(|h| !h.fatal));
+        assert_eq!(explain_failure("something new"), None);
     }
 
     #[test]

@@ -10,6 +10,8 @@
 - Kiln が自分から通信するのは Civitai と Hugging Face のみ（ろくろ〔F9〕の拡張ノードを入れるときだけ、GitHub と PyPI にも。決めた版を SHA-256 で照らして入れる）（画面の字体も外から読み込まない）。サイトの画面で開いたサイトは、そのサイトの中身をそのまま読む。ComfyUI を LAN に公開しない
 - Civitai の接続先は設定の `civitai_base`（既定 `https://civitai.red`）。2026 年から civitai.com は全年齢向けだけを表示し、成人向けを含むすべては civitai.red にある。API・アカウント・API キーはどちらも同じ
 - API トークンは OS の資格情報ストアに保存し、ログに出さない
+- KsanHub のデータの場所（`KSANHUB_HOME`）を移したあとも、ComfyUI の場所が前の場所の Kiln の ComfyUI（`<前の場所>\Kiln\ComfyUI`）を指したままなら、起動時に今のデータの場所の同じフォルダへ付け替える（今の場所に ComfyUI がそろっているときだけ。自分で別の場所に入れた ComfyUI は変えない。前の場所は控えとして残る）。付け替えたことは、画面が開いたあとにお知らせで出す（`rebase_comfy_dir`・`take_notices`）
+- ドライブ・ネットワークを使うコマンド（ファイルの読み書き・削除、モデルのファイルの見出しを読む焼成・試し焼きの始めなど）は、画面のスレッドの外（`off_main`＝spawn_blocking、または async）で動かす。画面が固まらないように
 
 ## 機能（優先度）
 
@@ -17,15 +19,15 @@
 | --- | --- | --- |
 | F1 | プロンプト管理（レシピ帳、テンプレート、補完、ネガティブのプリセット） | Must / Should |
 | F2 | ローカルLLMによる本文づくり。品質タグとネガティブはルールで補う | Must |
-| F3 | ワークフロー取り込み、キュー、X/Y比較、ComfyUI 管理、モデル・設定の自動選択 | Must / Should |
+| F3 | ワークフロー取り込み、キュー、X/Y比較、ComfyUI 管理、モデル・設定の自動選択、img2img、拡散モデルだけのモデル（テキストエンコーダー・VAE を別に読む） | Must / Should |
 | F3-6 | 目標枚数モード（焼き上がりが N 枚そろうまで焼く。試行上限は N×5） | Must |
-| F4 | 窯出し（画像管理、メタデータ、再現、比較） | Must / Should |
+| F4 | 窯出し（画像管理、メタデータ、再現、比較。作例のタブと、焼いた画像と同じ設定の作例） | Must / Should |
 | F5 | 後処理（アップスケール、書き出し） | Should |
 | F6 | 品質向上（設定チェック、Vision LLM レビュー、傾向分析、タグ一致率） | Should / Could |
 | F6-5 | 品質ゲート（ひび割れ・素焼きの除外） | Must |
 | F7 | Civitai 連携（検索、ダウンロード、ハッシュ検証、自動配置） | Should |
 | F7-5 | サイトの画面（Civitai・Hugging Face・AI 画像の投稿サイトを Kiln のウィンドウの中で開く。サムネイルの DL・保存、右の欄でモデル・画像・投稿のページから、要るモデル・プロンプト・設定を焼成の画面とレシピ帳に反映） | Should |
-| F7-6 | 作例（Civitai の画像をプロンプト・設定ごと保存し、レシピ帳で見る。投稿ごと、アカウントの保存したもの〔コレクション〕ごとまとめて） | Should |
+| F7-6 | 作例（Civitai の画像・動画をプロンプト・設定ごと保存し、レシピ帳と窯出しで見る。投稿をまるごと〔投稿と投稿者の情報も〕、アカウントの保存したもの〔コレクション〕ごとまとめて。お気に入り・まとめて削除・使われたモデルのダウンロード） | Should |
 | F7-7 | 素材の ON / OFF（OFF で退避先へ移して SSD を空ける。削除は両方からごみ箱へ） | Should |
 | F7-8 | Civitai への反映（作例に保存した画像に 👍・コレクションに入れる、ダウンロードしたモデルをコレクションに入れる） | Could |
 | F8 | 窯の温度（GPU 温度の監視と自動停止） | Must |
@@ -63,6 +65,42 @@
 - `/system_stats` から GPU の情報を取れないときは待たない
 - 目標枚数モードと試し焼き（X/Y）で確かめる。アップスケールは確かめない
 
+## 焼成（`src-tauri::runner`・`kiln-core::run`・`kiln-core::comfy`）
+
+- シード: 固定しなければ 1 枚ごとに新しく作る。固定（`fixed_seed`）なら、1 枚目はそのシード、2 枚目からは試した数だけ足す（A1111 の Batch count と同じ。`Run::seed_for`）。同じシードでは同じ画像になり、ComfyUI もキャッシュから同じ画像を返すため
+- 生成を待つ決まり（`WaitPolicy`・`ComfyClient::wait_for_images`）: 問い合わせに返事がない（ほかの生成・モデルの読み込みで忙しい）のは 5 分まで、つながらない（落ちた・起動し直している）のは 20 秒まで待ってから「止まりました」とする。順番待ち・実行中かは、答えている間だけ 10 秒ごとに `/queue` で確かめる。時間切れは ComfyUI が実行していた時間で数え（順番待ちの間は数えない）、過ぎたら生成を取り消す（順番待ちなら外し、実行中なら中断する。`cancel_prompt`）。順番待ちにも履歴にもないことが 2 回続いたら、消えたとみなす
+- 失敗したとき（`runner::describe_failure`・`comfy::explain_failure`）: ComfyUI の失敗の文（`exception_message`）から分かる原因を日本語で先に出す（ComfyUI の文は 1 行目だけ添える）
+  - 何度焼いても同じになる失敗（テキストエンコーダー〔`clip input is invalid`〕・VAE〔`VAE is invalid`〕がない、組み合わせが合わない〔`mat1 and mat2 shapes cannot be multiplied`・`size mismatch for`〕）は、ひび割れに数えずにすぐ止める
+  - それ以外も、同じ失敗が 2 回続いたら止める（試行の上限まで繰り返さない）。焼けた 1 枚があれば数え直す。GPU のメモリ不足は説明を付けるが、すぐには止めない
+  - 試し焼き（X/Y）は、マスごとに失敗の説明を残して次のマスへ進む
+- 温度による緊急中断で失敗した 1 枚は数えない（これまでどおり）
+
+## img2img（`workflow::InitImage`・`runner::check_init_image`・`runner::upload_init_image`）
+
+- もとの画像（この PC の PNG・JPEG・WebP）と強さ（denoise。0.05〜1）を `GenParams.init_image` で渡す。焼成の画面の「画像を選んで img2img にする」、窯出しの画像・作例の右クリックの「この画像で img2img」で入れる（動画は使えない）
+- 焼き始める前に、ファイルがあるか・形式・ワークフローに VAE があるかを確かめる。焼成の最初に 1 回だけ ComfyUI の input フォルダ（`kiln\`）に上げる（名前は中身のハッシュ。試し焼きは全マスで 1 回）
+- ワークフロー: `LoadImage` → `ImageScale`（焼く大きさへ。縦横比が違うときは真ん中で切る・lanczos）→ `VAEEncode` を 1 回目のサンプラーの潜在の入力にする。KSampler は denoise、KSamplerAdvanced は始めるステップで強さを表す。使わなくなった `EmptyLatentImage` は残す
+- 焼く大きさ（画面）: もとの画像の縦横比で、ベースモデルのおすすめの画素数の 0.6〜1.5 倍ならそのまま（8 の倍数）、外れていればおすすめと同じくらいの画素数にする
+- 焼いた画像に、もとの画像と強さを残す（DB v12）。「同じ設定で再生成」は同じ画像から焼く
+
+## 拡散モデルだけのモデル（`kiln-core::parts`・`workflow::ModelParts`・`src-tauri::model_parts`）
+
+Anima など、モデルのファイルに拡散モデルだけが入っていて（UNET 型）、テキストエンコーダー・VAE が別のファイルのもの。ComfyUI の `CheckpointLoaderSimple` は拡散モデルを読めるが、CLIP は None・VAE は空になり、`CLIPTextEncode` で「clip input is invalid: None」と失敗する。
+
+- 見分け方（`parts::inspect`）: safetensors の見出し（先頭 8 バイトの長さ＋JSON。64MB まで）のキーの前置き。テキストエンコーダーは `cond_stage_model.`・`conditioner.embedders.`・`text_encoders.`・`text_encoder.`、VAE は `first_stage_model.`・`vae.`・`pretransform.model.`。`llm_adapter.` があれば Anima。ファイルがこの PC にない・safetensors でなければ見ない
+- 種類（`parts::family_of`）: 見出しの Anima の印、付随情報のベースモデル「Anima」、`checkpoints\Anima\…` のフォルダのどれか。ファイル名に anima と入っているだけでは決めない
+  - Anima: テキストエンコーダー `qwen_3_06b_base.safetensors`（CLIPLoader の type は stable_diffusion）、VAE `qwen_image_vae.safetensors`。どちらも Hugging Face の `circlestone-labs/Anima` の `split_files\…`（大きさと SHA-256 を持つ。非商用のライセンス）。手持ちから選ぶときは、同じファイル名（フォルダ・大文字小文字は問わない）を先に、なければ「qwen と 0.6b」「qwen と vae」を含む名前
+- 焼成の画面（`model_parts` コマンド）: モデルを選ぶたびに調べ、足りなければモデルの下に「別に読み込むもの」を出す。ComfyUI の `/object_info/CLIPLoader`（clip_name・type）と `VAELoader` の一覧から選ぶ。Anima なら勧めるものを先に選び、手持ちになければ「Hugging Face から入れる」（`hf_download`。種類 TextEncoder → `models\text_encoders`、VAE → `models\vae`。ベースモデルのフォルダは作らない）。入れ終わったら一覧を読み直して当てはめる。種類が分からなければ type も選ぶ。選んだものはモデルごとにこの PC の WebView に覚える（`kiln.fire.parts`）。選ぶまで「火を入れる」を押せない
+- ワークフロー（`workflow::insert_parts`）: `CLIPLoader`（`kiln_text_encoder`）・`VAELoader`（`kiln_vae`）を足し、チェックポイントの CLIP（出力 1）・VAE（出力 2）を使っていた入力をつなぎ替える。LoRA の CLIP もテキストエンコーダーから取る。テキストエンコーダーを別に読むときは Clip skip を掛けない（SD の CLIP の層の話のため）。img2img・高解像度化の潜在への変換も別の VAE で行う
+- 焼き始める前（`runner::check_model_parts`）: モデルのファイルを見て、足りないものを選んでいなければ焼かずに知らせる（Anima なら入れるファイルの名前も）。試し焼きは、モデルを変えるマスでは、そのモデルに要るときだけ別に読み込むものを使う
+- 種類は Civitai の付随情報の「TextEncoder」としても扱う（素材の一覧・Hugging Face の配置する種類）
+
+## 窯出し（`src/screens/KilnOutScreen.tsx`・`out_items`・`kiln-core::similar`）
+
+- タブ: 焼き上がり・ひび割れ・素焼き・作例・すべて（焼き上がりと作例）・傾向。作例も焼いた画像と同じく日ごとに区切り、タグ（作例はプロンプトのタグ。品質タグは除く）で絞る（`out_items`・`out_facets`）
+- 作例はダブルクリックで作例のビュワー、右クリックで「この設定で焼く」「この画像で img2img」・プロンプトをコピー・エクスプローラーで表示
+- 焼いた画像の「同じ設定の作例」（`refs_like_image`）: プロンプトのタグの重なり（品質タグ・BREAK は除く）を主に、モデル・LoRA（Civitai の版の id、ハッシュ、ファイル名。手持ちのモデルは付随情報 `.civitai.json` も見る）とシード・ステップ・CFG・サンプラー・大きさが同じかを見て、近い順に並べる
+
 ## サイトの画面（`src-tauri::browser`・`browser_overlay.js`）
 
 - 開けるサイトは Civitai（設定の接続先）・Hugging Face・AIピクターズ・ちちぷい・PixAI・Tensor.Art・Moescape・pixiv（「AIイラスト」タグ）。一覧は `src/lib/site.ts` の `SITES`
@@ -77,7 +115,12 @@
 
 - Civitai の画像を、プロンプト・ネガティブ・生成情報（`gen`）・ベースモデル・作者・元のページと一緒に保存する。同じ画像は 1 回だけ（`UNIQUE(source, source_id)`）
 - 画像は作業フォルダの `images\refs\civitai\<投稿の id>\` に、元の大きさと一覧用の小さい版を置く。DB には画像フォルダからの場所を持つ。取るのは Civitai の画像の配信元（image.civitai.com）からだけ
-- 投稿ごと保存するときは、投稿の画像をすべて（生成情報のないものも）取る。動画は保存しない
+- 投稿ごと保存するときは、投稿の画像・動画をすべて（生成情報のないものも）取る。サイトの画面の画像の「保存」は、既定でその画像の投稿をまるごと保存する（`wholePost`。右の欄の「この 1 枚だけ保存」で 1 枚だけ）。アカウントの保存したものは、まるごとにするかを選ぶ（既定はしない。数百枚が数千枚になることがあるため）
+- 動画も保存する（元の動画と、一覧用に 1 コマを JPEG にした静止画。拡張子は Content-Type から、分からなければ URL の末尾、それでもなければ mp4。ファイルに書きながら取る）。一覧では「▶ 動画」の印を付け、ビュワーで再生する。img2img のもとの画像にはできない
+- 保存した画像の投稿の情報（題名・説明・タグ・投稿者。DB の `ref_posts`）と、投稿者のアカウント（名前・アイコン。`ref_accounts`）も取って覚える（DB v11）。アイコンは `images\refs\civitai\users\<ユーザーの id>.<拡張子>` に置き、30 日たったら取り直す。取れなくても画像の保存は失敗にしない
+- お気に入り（Kiln の中だけ。`refs.favorite_at`）: カードのハート・F・右クリック・右の欄で付け外しし、「お気に入りだけ」で絞る。保存し直してもお気に入りのまま
+- 一覧はエクスプローラーと同じく、クリックで 1 枚、Ctrl＋クリックで足す・外す、Shift＋クリックで範囲、Ctrl+A ですべてを選び、Delete・右クリック・ボタンでまとめて削除する（`refs_delete_many`。画像のファイルも消す）。右の欄は一覧をスクロールしても見えたまま
+- 右の欄の「使われたモデル」で手持ちにないモデル・LoRA はその場でダウンロードして配置でき、OFF のものは ON にできる（終わったら調べ直す）
 - 保存は裏の仕事（同時に 2 つまで）で、1 枚ずつ進み具合を知らせ（`refs-save`）、途中で止められる。保存済みの画像は飛ばす
 - レシピ帳の「作例」で一覧・検索・投稿ごとの絞り込み・削除（画像ファイルも消す）。焼成の画面に反映するときは、使われたモデルを手持ち（ON）・OFF・なしで調べてから（`refs_resolve`。まだ調べていなければ反映のときに調べる）、下の「Civitai の生成情報の写し方」のとおりに反映する（作例のタブとビュワーで同じ `src/lib/refs.ts` の `presetFromRef`）
 - `refs_open_folder`: 作例の置き場（画像フォルダの `refs\civitai`。保存と同じ `refs_rel`）をエクスプローラーで開く。まだなければ空のフォルダを作って開く
@@ -92,7 +135,8 @@
 
 画像の生成情報（`/api/v1/images` の `meta`）を、焼成の画面の設定にできるだけそのまま写す。
 
-- プロンプト・ネガティブ・シード（「同じシードで焼く」のとき）・ステップ・CFG・サンプラーとスケジューラー（A1111 の名前は ComfyUI の名前に読み替える。読み替えられなければ焼成の画面のまま）
+- プロンプト・ネガティブ・シード（「同じシードで焼く」のとき）・ステップ・CFG・サンプラーとスケジューラー（A1111 の名前は ComfyUI の名前に読み替える。表にない書き方は、区切り・大文字小文字を除いて ComfyUI のサンプラーの名前と照らす〔`ER SDE` → `er_sde`、`Res Multistep` → `res_multistep`〕。読み替えられなければ焼成の画面のまま）。保存してある作例も、DB から読むときに、前の版で読み替えられなかったサンプラーを読み替え直す（`ImageGen::remap_sampler`）
+- ComfyUI で焼いた画像（meta の `comfy` にワークフロー）は、読み込みのノード（`ckpt_name`・`unet_name`・`lora_name`・LoRA Manager の `loras`・`vae_name`・`clip_name`）からモデル・LoRA・VAE を拾う（名前だけ。手持ちとはファイル名で照らし合わせる）。UNET 型のモデルなら「反映しないもの」に、焼成の画面の「別に読み込むもの」で選ぶよう出す。名前しか分からないモデルは、右の欄の「サイトで探す」で Civitai の検索を開ける
 - 大きさは 1 回目に焼いた大きさ（生成情報の width・height、A1111 の Size）。Hires で拡大した画像でも、画像の大きさで焼かない
 - Clip skip: 2 以上なら、最後の LoRA（なければチェックポイント）の CLIP とテキスト入力の間に `CLIPSetLastLayer`（stop_at_clip_layer = −N）を挟む。SDXL 系の CLIP はもともと最後から 2 番目の層を使うので、2 は変わらない
 - Hires（A1111 の Hires. fix）: 倍率（Hires resize なら 1 回目の大きさとの比）・ステップ・Denoising strength（書かれていなければ 0.7）・Hires CFG Scale・アップスケーラー。ワークフローでは、1 回目のサンプラーの結果を使っていた入力（VAE デコードなど）の前に、拡大と 2 回目の KSampler（同じモデル・プロンプト・シード、denoise は強さ）を挟む（`workflow::HiresSpec`）

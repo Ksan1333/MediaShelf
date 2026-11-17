@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Icon, type IconName } from "./components/icons";
 import { KilnIcon } from "./components/kiln";
 import { OverlayHost, suppressDefaultContextMenu, toast } from "./components/Overlay";
+import type { ModelCtx } from "./components/RefInfo";
 import { RefViewerHost } from "./components/RefViewer";
 import { isLive } from "./components/site/Activity";
 import { FireScreen } from "./screens/FireScreen";
@@ -29,6 +30,7 @@ import {
   type Settings,
 } from "./lib/api";
 import { syncMessage } from "./lib/civitaiSync";
+import { forgetResolved } from "./lib/refs";
 import { useKilnActivity } from "./lib/kiln";
 
 type ScreenId = "fire" | "recipes" | "kilnout" | "site" | "materials" | "heat" | "settings";
@@ -97,9 +99,11 @@ export default function App() {
   // ダウンロードの進み具合は、素材画面を閉じていても受け取り続ける
   useEffect(
     () =>
-      onEvent<DownloadUpdate>("download-update", (u) =>
-        setDownloads((cur) => (cur.some((d) => d.key === u.key) ? cur.map((d) => (d.key === u.key ? u : d)) : [u, ...cur])),
-      ),
+      onEvent<DownloadUpdate>("download-update", (u) => {
+        // 手持ちのモデルが変わったら、作例に使われたモデルを調べた結果を忘れる（手持ちか・OFF かが変わる）
+        if (u.state === "done") forgetResolved();
+        setDownloads((cur) => (cur.some((d) => d.key === u.key) ? cur.map((d) => (d.key === u.key ? u : d)) : [u, ...cur]));
+      }),
     [],
   );
   const activeDownloads = downloads.filter((d) => d.state === "waiting" || d.state === "downloading").length;
@@ -142,6 +146,7 @@ export default function App() {
     () =>
       onEvent<MoveUpdate>("model-move", (u) => {
         setMoves((cur) => (cur.some((m) => m.key === u.key) ? cur.map((m) => (m.key === u.key ? u : m)) : [u, ...cur]));
+        if (u.state === "done") forgetResolved();
         if (u.state === "done") toast(`「${u.name}」を${u.toArchive ? "OFF（退避先）" : "ON（ComfyUI）"}にしました`, "good");
         else if (u.state === "error") toast(`「${u.name}」を移せませんでした: ${u.message ?? ""}`, "bad");
       }),
@@ -161,6 +166,8 @@ export default function App() {
     setMoves((cur) => cur.filter(isLive));
   }
   const activeSite = activeDownloads + refJobs.filter(isLive).length;
+  /** 作例の「使われたモデル」で、ダウンロード・ON にするのに要るもの */
+  const modelCtx: ModelCtx = { hasComfyDir: settings.comfy_dir.trim() !== "", downloads, moves, onToggle: (path, active) => void toggleModel(path, active) };
   const activeMoves = moves.filter(isLive).length;
 
   // 窯が使われているか（サイドバーの焼成に印を出す）
@@ -221,6 +228,15 @@ export default function App() {
       clearInterval(timer);
     };
   }, [baseUrl]);
+
+  // 起動したときのお知らせ（データの場所を移したあとに ComfyUI の場所を直した、など）
+  useEffect(() => {
+    if (!inTauri()) return;
+    api
+      .takeNotices()
+      .then((list) => list.forEach((text) => toast(text, "warn")))
+      .catch(() => {});
+  }, []);
 
   // サイドバーの火力ゲージ用に GPU 温度を見る
   useEffect(() => {
@@ -335,6 +351,7 @@ export default function App() {
             onUseCharacter={(character) => sendToFire({ character })}
             onUsePreset={sendToFire}
             onOpenSite={openSite}
+            models={modelCtx}
           />
         )}
         {screen === "kilnout" && (
@@ -374,7 +391,7 @@ export default function App() {
         {screen === "settings" && <SettingsScreen settings={settings} onSaved={setSettings} tab={settingsTab} onTab={setSettingsTab} />}
       </main>
       {/* 作例のビュワー（どの画面からでも開く。お知らせ・メニューより下に重ねる） */}
-      <RefViewerHost onUse={sendToFire} onOpenSite={(url) => openSite(url)} />
+      <RefViewerHost onUse={sendToFire} onOpenSite={(url) => openSite(url)} models={modelCtx} />
       <OverlayHost />
     </div>
   );

@@ -14,6 +14,7 @@ mod doctor;
 mod gpu;
 mod gpu_proc;
 mod materials;
+mod model_parts;
 mod postproc;
 mod queue;
 mod refs;
@@ -75,6 +76,14 @@ pub struct AppState {
     pub comfy: comfyproc::ComfyProcess,
     /// 焼成キューを止めているか
     pub queue_paused: AtomicBool,
+    /// 起動したときのお知らせ（設定を直したなど）。画面が開いたら一度だけ出す
+    pub notices: Mutex<Vec<String>>,
+}
+
+/// 起動したときのお知らせを返す（返したものは消す）。
+#[tauri::command]
+fn take_notices(state: State<'_, AppState>) -> Vec<String> {
+    std::mem::take(&mut *state.notices.lock().unwrap())
 }
 
 /// ComfyUI に接続できるか確認し、GPU の情報を返す。
@@ -113,10 +122,10 @@ fn recommended_size(base_model: BaseModel, orientation: Orientation) -> (u32, u3
     base_model.resolution(orientation)
 }
 
-/// 目標枚数モードで焼成を始める。
+/// 目標枚数モードで焼成を始める（モデルのファイルの見出しを読むので、画面のスレッドの外で）。
 #[tauri::command]
-fn start_run(app: AppHandle, req: RunRequest) -> Result<i64, String> {
-    runner::start(app, req)
+async fn start_run(app: AppHandle, req: RunRequest) -> Result<i64, String> {
+    off_main(move || runner::start(app, req)).await
 }
 
 /// 焼成を中止する。実行中の1枚も中断する。
@@ -369,11 +378,21 @@ fn save_wildcard(
         .map_err(|e| e.to_string())
 }
 
+/// ドライブを読み書きする処理を、画面のスレッドの外で動かす。
+///
+/// Tauri は async でないコマンドを画面のスレッド（メインスレッド）で動かす。ComfyUI の models フォルダが USB の HDD
+/// などにあると、回り始めるのを待つ・ComfyUI がモデルを読んでいて待たされる間、ウィンドウ全体が固まる。
+async fn off_main<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(f)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 // ---- 素材（Civitai・手持ち） ----
 
 #[tauri::command]
-fn civitai_download(app: AppHandle, req: materials::DownloadRequest) -> Result<String, String> {
-    materials::start_download(app, req)
+async fn civitai_download(app: AppHandle, req: materials::DownloadRequest) -> Result<String, String> {
+    off_main(move || materials::start_download(app, req)).await
 }
 
 /// Civitai のモデル・画像・投稿のページから、焼くのに要るものを読み込む。
@@ -502,6 +521,72 @@ fn refs_cancel(app: AppHandle, key: String) {
     refs::cancel(&app, &key);
 }
 
+/// img2img のもとの画像の大きさ（焼く大きさを縦横比に合わせるため）。
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct InitImageInfo {
+    path: String,
+    width: u32,
+    height: u32,
+}
+
+/// 焼成の画面の「別に読み込むもの」: 選んだモデルにテキストエンコーダー・VAE が入っていなければ（拡散モデルだけの Anima など）、
+/// ComfyUI に置かれているものの一覧と、勧めるもの、Hugging Face から入れられるもの。
+#[tauri::command]
+async fn model_parts(app: AppHandle, base_url: String, checkpoint: String) -> Result<model_parts::ModelPartsInfo, String> {
+    model_parts::info(&app, &base_url, &checkpoint).await
+}
+
+/// img2img のもとの画像を確かめて大きさを返し、画面で見られるように表示を許可する（選んだファイルだけ）。
+#[tauri::command]
+async fn init_image_info(app: AppHandle, path: String) -> Result<InitImageInfo, String> {
+    off_main(move || {
+        let p = std::path::PathBuf::from(path.trim());
+        if runner::init_image_ext(&p).is_none() {
+            return Err("img2img のもとの画像は PNG・JPEG・WebP のファイルにしてください".into());
+        }
+        if !p.is_file() {
+            return Err(format!("ファイルが見つかりません: {}", p.display()));
+        }
+        let (width, height) = kiln_core::export::image_size(&p).ok_or("画像として読めません（PNG・JPEG・WebP のファイルにしてください）")?;
+        let _ = app.asset_protocol_scope().allow_file(&p);
+        Ok(InitImageInfo { path: p.display().to_string(), width, height })
+    })
+    .await
+}
+
+/// 窯出しに並べるもの（焼いた画像と作例）。タブ・タグ・日で絞る。
+#[tauri::command]
+async fn out_items(app: AppHandle, query: kiln_core::store::OutQuery, limit: u32) -> Result<Vec<refs::OutView>, String> {
+    off_main(move || refs::out_items(&app, &query, limit)).await
+}
+
+/// 窯出しの絞り込みの候補（作例も入れて数える）。
+#[tauri::command]
+async fn out_facets(app: AppHandle, query: kiln_core::store::OutQuery) -> Result<kiln_core::store::ImageFacets, String> {
+    off_main(move || {
+        app.state::<AppState>()
+            .store
+            .lock()
+            .unwrap()
+            .out_facets(&query, 40)
+            .map_err(|e| e.to_string())
+    })
+    .await
+}
+
+/// 保存した作例の数（窯出しのタブに出す）。
+#[tauri::command]
+fn refs_count(state: State<'_, AppState>) -> Result<u32, String> {
+    state.store.lock().unwrap().ref_total().map_err(|e| e.to_string())
+}
+
+/// 焼いた画像と同じ設定の作例（近い順。手持ちのモデルの付随情報を読むので、画面のスレッドの外で）。
+#[tauri::command]
+async fn refs_like_image(app: AppHandle, image_id: i64) -> Result<Vec<refs::SameRef>, String> {
+    off_main(move || refs::like_image(&app, image_id, 24)).await
+}
+
 #[tauri::command]
 fn refs_list(app: AppHandle, query: kiln_core::store::RefQuery) -> Result<Vec<refs::RefView>, String> {
     refs::list(&app, &query)
@@ -512,9 +597,10 @@ fn refs_saved_ids(app: AppHandle, ids: Vec<String>) -> Result<Vec<String>, Strin
     refs::saved_ids(&app, &ids)
 }
 
+/// 作例を消す（画像のファイルも消すので、画面のスレッドの外で）。
 #[tauri::command]
-fn refs_delete(app: AppHandle, id: i64) -> Result<(), String> {
-    refs::delete(&app, id)
+async fn refs_delete(app: AppHandle, id: i64) -> Result<(), String> {
+    off_main(move || refs::delete(&app, id)).await
 }
 
 #[tauri::command]
@@ -527,6 +613,32 @@ fn refs_open_folder(app: AppHandle) -> Result<(), String> {
     refs::open_folder(&app)
 }
 
+/// 選んだ作例をまとめて消す（画像のファイルも消すので、画面のスレッドの外で）。
+#[tauri::command]
+async fn refs_delete_many(app: AppHandle, ids: Vec<i64>) -> Result<usize, String> {
+    off_main(move || refs::delete_many(&app, &ids)).await
+}
+
+#[tauri::command]
+fn refs_set_favorite(app: AppHandle, ids: Vec<i64>, favorite: bool) -> Result<usize, String> {
+    refs::set_favorite(&app, &ids, favorite)
+}
+
+#[tauri::command]
+fn refs_details(app: AppHandle, id: i64) -> Result<refs::RefDetails, String> {
+    refs::details(&app, id)
+}
+
+#[tauri::command]
+fn refs_authors(app: AppHandle) -> Result<Vec<refs::AuthorView>, String> {
+    refs::authors(&app)
+}
+
+#[tauri::command]
+async fn refs_fetch_info(app: AppHandle, id: i64) -> Result<refs::RefDetails, String> {
+    refs::fetch_info(&app, id).await
+}
+
 // ---- 素材（Hugging Face） ----
 
 #[tauri::command]
@@ -535,8 +647,8 @@ async fn hf_repo(id: String) -> Result<kiln_core::huggingface::HfRepo, String> {
 }
 
 #[tauri::command]
-fn hf_download(app: AppHandle, req: materials::HfDownloadRequest) -> Result<String, String> {
-    materials::hf_download(app, req)
+async fn hf_download(app: AppHandle, req: materials::HfDownloadRequest) -> Result<String, String> {
+    off_main(move || materials::hf_download(app, req)).await
 }
 
 #[tauri::command]
@@ -559,37 +671,41 @@ fn hf_has_token() -> bool {
 
 /// ComfyUI がモデルの一覧を読み直すようにする（一覧を読む前に呼ぶ）。
 #[tauri::command]
-fn refresh_model_dirs(app: AppHandle) {
-    materials::refresh_model_dirs(&app);
+async fn refresh_model_dirs(app: AppHandle) -> Result<(), String> {
+    off_main(move || {
+        materials::refresh_model_dirs(&app);
+        Ok(())
+    })
+    .await
 }
 
 #[tauri::command]
-fn local_models(app: AppHandle) -> Result<Vec<LocalModel>, String> {
-    materials::local_models(&app)
+async fn local_models(app: AppHandle) -> Result<Vec<LocalModel>, String> {
+    off_main(move || materials::local_models(&app)).await
 }
 
 /// 退避先（HDD など）にあるモデル（OFF のもの）。
 #[tauri::command]
-fn archived_models(app: AppHandle) -> Result<Vec<LocalModel>, String> {
-    archive::archived_models(&app)
+async fn archived_models(app: AppHandle) -> Result<Vec<LocalModel>, String> {
+    off_main(move || archive::archived_models(&app)).await
 }
 
 /// モデルの ON（ComfyUI の models へ）・OFF（退避先へ）を切り替える。裏で動かし、model-move で知らせる。
 #[tauri::command]
-fn model_set_active(app: AppHandle, path: String, active: bool) -> Result<(), String> {
-    archive::set_active(app, path, active)
+async fn model_set_active(app: AppHandle, path: String, active: bool) -> Result<(), String> {
+    off_main(move || archive::set_active(app, path, active)).await
 }
 
 /// 退避先にしてよい場所かを確かめる（なければ作る）。素材の画面で退避先を決めるとき。
 #[tauri::command]
-fn model_archive_check(app: AppHandle, path: String) -> Result<String, String> {
-    archive::check_dir(&app, &path).map(|p| p.display().to_string())
+async fn model_archive_check(app: AppHandle, path: String) -> Result<String, String> {
+    off_main(move || archive::check_dir(&app, &path).map(|p| p.display().to_string())).await
 }
 
 /// モデルを ComfyUI の models と退避先の両方から消す（ごみ箱へ）。
 #[tauri::command]
-fn model_delete(app: AppHandle, path: String) -> Result<archive::Deleted, String> {
-    archive::delete(&app, &path)
+async fn model_delete(app: AppHandle, path: String) -> Result<archive::Deleted, String> {
+    off_main(move || archive::delete(&app, &path)).await
 }
 
 #[tauri::command]
@@ -608,29 +724,37 @@ async fn list_loras(base_url: String) -> Result<Vec<String>, String> {
 
 /// 判定の記録を CSV で書き出す（破綻判定を学習させるためのデータ）。書き出したファイルのパスを返す。
 #[tauri::command]
-fn export_training_data(state: State<'_, AppState>) -> Result<String, String> {
-    let dir = state.work_dir().join("exports");
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let path = dir.join(format!("kiln-training-{}.csv", runner::now_secs()));
-    let n = state
-        .store
-        .lock()
-        .unwrap()
-        .export_training_csv(&path)
-        .map_err(|e| e.to_string())?;
-    Ok(format!("{}（{n}件）", path.display()))
+async fn export_training_data(app: AppHandle) -> Result<String, String> {
+    off_main(move || {
+        let state = app.state::<AppState>();
+        let dir = state.work_dir().join("exports");
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let path = dir.join(format!("kiln-training-{}.csv", runner::now_secs()));
+        let n = state
+            .store
+            .lock()
+            .unwrap()
+            .export_training_csv(&path)
+            .map_err(|e| e.to_string())?;
+        Ok(format!("{}（{n}件）", path.display()))
+    })
+    .await
 }
 
 // ---- 品質: 破綻スコアの学習と焼成前チェック ----
 
 /// 窯出しでの最終判定から破綻スコアを学習し、保存する。
 #[tauri::command]
-fn train_crack_model(state: State<'_, AppState>) -> Result<TrainSummary, String> {
-    let store = state.store.lock().unwrap();
-    let samples = store.training_samples().map_err(|e| e.to_string())?;
-    let (model, summary) = CrackModel::train(&samples).map_err(|e| e.to_string())?;
-    store.save_crack_model(&model).map_err(|e| e.to_string())?;
-    Ok(summary)
+async fn train_crack_model(app: AppHandle) -> Result<TrainSummary, String> {
+    off_main(move || {
+        let state = app.state::<AppState>();
+        let samples = state.store.lock().unwrap().training_samples().map_err(|e| e.to_string())?;
+        // 学習している間は DB を持たない（ほかの画面の読み書きを待たせない）
+        let (model, summary) = CrackModel::train(&samples).map_err(|e| e.to_string())?;
+        state.store.lock().unwrap().save_crack_model(&model).map_err(|e| e.to_string())?;
+        Ok(summary)
+    })
+    .await
 }
 
 #[derive(serde::Serialize)]
@@ -835,10 +959,10 @@ fn trends(state: State<'_, AppState>, threshold: u8) -> Result<Trends, String> {
     Ok(trend::analyze(&rows, threshold))
 }
 
-/// 試し焼き（X/Y 比較）を始める。
+/// 試し焼き（X/Y 比較）を始める（モデルのファイルの見出しを読むので、画面のスレッドの外で）。
 #[tauri::command]
-fn start_xy(app: AppHandle, req: xyrun::XyRequest) -> Result<i64, String> {
-    xyrun::start(app, req)
+async fn start_xy(app: AppHandle, req: xyrun::XyRequest) -> Result<i64, String> {
+    off_main(move || xyrun::start(app, req)).await
 }
 
 /// 軸の値の入力欄を値の一覧にする（範囲の書き方も展開する）。
@@ -964,27 +1088,35 @@ fn delete_xy(state: State<'_, AppState>, id: i64) -> Result<bool, String> {
 
 /// 設定どおりに ComfyUI を起動する。
 #[tauri::command]
-fn comfy_start(app: AppHandle, state: State<'_, AppState>) -> Result<String, String> {
-    let settings = state
-        .store
-        .lock()
-        .unwrap()
-        .settings()
-        .map_err(|e| e.to_string())?;
-    let plan = kiln_core::launch::plan(&settings.launch, &settings.comfy_dir)?;
-    state
-        .comfy
-        .start(&app, &plan, &state.data_dir.join("comfyui.log"))?;
-    Ok(plan.program)
+async fn comfy_start(app: AppHandle) -> Result<String, String> {
+    off_main(move || {
+        let state = app.state::<AppState>();
+        let settings = state
+            .store
+            .lock()
+            .unwrap()
+            .settings()
+            .map_err(|e| e.to_string())?;
+        let plan = kiln_core::launch::plan(&settings.launch, &settings.comfy_dir)?;
+        state
+            .comfy
+            .start(&app, &plan, &state.data_dir.join("comfyui.log"))?;
+        Ok(plan.program)
+    })
+    .await
 }
 
 /// Kiln から起動した ComfyUI を止める。焼成中は止めない。
 #[tauri::command]
-fn comfy_stop(state: State<'_, AppState>) -> Result<(), String> {
-    if state.running.load(Ordering::SeqCst) {
-        return Err("焼成中は ComfyUI を止められません。先に焼成を中止してください".into());
-    }
-    state.comfy.stop()
+async fn comfy_stop(app: AppHandle) -> Result<(), String> {
+    off_main(move || {
+        let state = app.state::<AppState>();
+        if state.running.load(Ordering::SeqCst) {
+            return Err("焼成中は ComfyUI を止められません。先に焼成を中止してください".into());
+        }
+        state.comfy.stop()
+    })
+    .await
 }
 
 /// Kiln から起動した ComfyUI の状態と出力の末尾。
@@ -995,21 +1127,25 @@ fn comfy_process(state: State<'_, AppState>) -> comfyproc::ProcStatus {
 
 /// 起動するコマンドの見込み（設定画面の確認用）。
 #[tauri::command]
-fn comfy_launch_plan(state: State<'_, AppState>) -> Result<String, String> {
-    let settings = state
-        .store
-        .lock()
-        .unwrap()
-        .settings()
-        .map_err(|e| e.to_string())?;
-    let p = kiln_core::launch::plan(&settings.launch, &settings.comfy_dir)?;
-    Ok(format!(
-        "{} {}（作業フォルダ: {}）",
-        p.program,
-        p.args.join(" "),
-        p.workdir.display()
-    )
-    .replace(" （", "（"))
+async fn comfy_launch_plan(app: AppHandle) -> Result<String, String> {
+    off_main(move || {
+        let settings = app
+            .state::<AppState>()
+            .store
+            .lock()
+            .unwrap()
+            .settings()
+            .map_err(|e| e.to_string())?;
+        let p = kiln_core::launch::plan(&settings.launch, &settings.comfy_dir)?;
+        Ok(format!(
+            "{} {}（作業フォルダ: {}）",
+            p.program,
+            p.args.join(" "),
+            p.workdir.display()
+        )
+        .replace(" （", "（"))
+    })
+    .await
 }
 
 // ---- バックアップ ----
@@ -1051,13 +1187,13 @@ fn check_stamp(stamp: &str) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn backup_location(state: State<'_, AppState>) -> Result<String, String> {
-    Ok(backup_root(&state)?.display().to_string())
+async fn backup_location(app: AppHandle) -> Result<String, String> {
+    off_main(move || Ok(backup_root(&app.state::<AppState>())?.display().to_string())).await
 }
 
 #[tauri::command]
-fn backup_list(state: State<'_, AppState>) -> Result<Vec<kiln_core::backup::BackupEntry>, String> {
-    Ok(kiln_core::backup::list(&backup_root(&state)?))
+async fn backup_list(app: AppHandle) -> Result<Vec<kiln_core::backup::BackupEntry>, String> {
+    off_main(move || Ok(kiln_core::backup::list(&backup_root(&app.state::<AppState>())?))).await
 }
 
 /// バックアップを作る。画像を含めると時間がかかるので、裏で行う。
@@ -1295,6 +1431,36 @@ async fn set_work_dir(
         .map_err(|e| e.to_string())?
 }
 
+/// KsanHub のデータの場所（KSANHUB_HOME）を移したあとも、ComfyUI の場所が前の場所の Kiln の ComfyUI
+/// （`<前の場所>\.ksanhub\Kiln\ComfyUI`。Kiln が入れた ComfyUI の置き場）を指したままなら、今のデータの場所の同じフォルダ
+/// （`<データの場所>\ComfyUI`）を返す。今の場所に ComfyUI がそろっている（移したときにいっしょに写した）ときだけ。
+/// 前の場所は控えとして残るので、付け替えないと、遅いドライブに残った控えの ComfyUI を使い続ける。
+/// 自分で別の場所に入れた ComfyUI（`…\Kiln\ComfyUI` でないもの）は変えない。
+fn rebase_comfy_dir(comfy_dir: &str, data_dir: &std::path::Path) -> Option<String> {
+    use std::path::Path;
+    let old = Path::new(comfy_dir.trim());
+    let name = |p: Option<&Path>| p.and_then(Path::file_name).map(|n| n.to_string_lossy().to_lowercase());
+    let kiln_managed = name(Some(old)).as_deref() == Some("comfyui")
+        && name(old.parent()).as_deref() == Some("kiln")
+        && name(old.parent().and_then(Path::parent)).as_deref() == Some(".ksanhub");
+    if !kiln_managed {
+        return None;
+    }
+    let new = data_dir.join("ComfyUI");
+    let trim = |p: &Path| p.to_string_lossy().trim_end_matches(['\\', '/']).to_lowercase();
+    if trim(old) == trim(&new) {
+        return None;
+    }
+    // `%USERPROFILE%\.ksanhub`（今の場所へのジャンクション）を通した書き方なら、同じ場所
+    if let (Ok(a), Ok(b)) = (old.canonicalize(), new.canonicalize()) {
+        if a == b {
+            return None;
+        }
+    }
+    let installed = new.join("ComfyUI").join("main.py").is_file() || new.join("main.py").is_file();
+    installed.then(|| new.display().to_string())
+}
+
 /// 自作アプリのデータをまとめる場所。KsanHub の「場所を変更」で移していれば環境変数 KSANHUB_HOME、なければ `<ホーム>\.ksanhub`。
 /// （移した場合も `<ホーム>\.ksanhub` は新しい場所へのジャンクションになっている。テストでは環境変数を見ない）
 pub(crate) fn ksan_home(home: &std::path::Path) -> PathBuf {
@@ -1326,6 +1492,38 @@ fn resolve_data_dir(home: Option<PathBuf>, legacy: PathBuf) -> (PathBuf, bool) {
         (dir, true)
     } else {
         (legacy, false)
+    }
+}
+
+#[cfg(test)]
+mod comfy_dir_tests {
+    use super::rebase_comfy_dir;
+
+    #[test]
+    fn follows_the_data_folder_when_it_moved() {
+        let root = std::env::temp_dir().join(format!("kiln-comfydir-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let old = root.join("E").join("@KSAN").join(".ksanhub").join("Kiln").join("ComfyUI");
+        let data = root.join("C").join(".ksanhub-local").join(".ksanhub").join("Kiln");
+        std::fs::create_dir_all(old.join("ComfyUI")).unwrap();
+        let old_s = old.display().to_string();
+        // 今の場所に ComfyUI がなければ、変えない
+        assert_eq!(rebase_comfy_dir(&old_s, &data), None);
+        std::fs::create_dir_all(data.join("ComfyUI").join("ComfyUI")).unwrap();
+        std::fs::write(data.join("ComfyUI").join("ComfyUI").join("main.py"), b"").unwrap();
+        let new_s = data.join("ComfyUI").display().to_string();
+        assert_eq!(rebase_comfy_dir(&old_s, &data).as_deref(), Some(new_s.as_str()));
+        // 大文字・小文字や末尾の区切りが違っても、前の場所の Kiln の ComfyUI なら同じ
+        assert_eq!(rebase_comfy_dir(&format!("{}\\", old_s.to_uppercase()), &data).as_deref(), Some(new_s.as_str()));
+        // もう今の場所なら、変えない
+        assert_eq!(rebase_comfy_dir(&new_s, &data), None);
+        // 自分で入れた ComfyUI・空の設定は、変えない
+        let own = root.join("D").join("Tools").join("ComfyUI").display().to_string();
+        assert_eq!(rebase_comfy_dir(&own, &data), None);
+        let other_home = root.join("D").join("apps").join("Kiln").join("ComfyUI").display().to_string();
+        assert_eq!(rebase_comfy_dir(&other_home, &data), None);
+        assert_eq!(rebase_comfy_dir("", &data), None);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
 
@@ -1406,7 +1604,18 @@ pub fn run() {
             }
             let _ = store.close_stale_xy();
             let _ = store.close_stale_queue();
-            let settings = store.settings().unwrap_or_default();
+            let mut settings = store.settings().unwrap_or_default();
+            let mut notices = Vec::new();
+            // データの場所を移したあとも、ComfyUI の場所が前の場所（控え）を指したままなら、今の場所に付け替える
+            if let Some(dir) = rebase_comfy_dir(&settings.comfy_dir, &data_dir) {
+                if store.save_settings(&kiln_core::settings::Settings { comfy_dir: dir.clone(), ..settings.clone() }).is_ok() {
+                    notices.push(format!(
+                        "ComfyUI の場所を、今のデータの場所（{dir}）に直しました。前は {} を使っていました（前の場所のファイルはそのまま残っています）",
+                        settings.comfy_dir
+                    ));
+                    settings.comfy_dir = dir;
+                }
+            }
             // 作業フォルダ（設定が空か、使えなければアプリのデータフォルダ）
             let work_dir = workdir::resolve(&settings.work_dir, &data_dir);
             std::fs::create_dir_all(work_dir.join("images"))?;
@@ -1422,6 +1631,7 @@ pub fn run() {
                 downloads: materials::Downloads::new(),
                 comfy: comfyproc::ComfyProcess::new(),
                 queue_paused: AtomicBool::new(false),
+                notices: Mutex::new(notices),
             });
             queue::spawn(app.handle().clone());
             // 設定されていれば ComfyUI も起動する（すでに動いていれば何もしない）
@@ -1465,6 +1675,12 @@ pub fn run() {
             query_images,
             image_facets,
             image_counts,
+            out_items,
+            out_facets,
+            refs_count,
+            refs_like_image,
+            init_image_info,
+            model_parts,
             set_image_verdict,
             set_image_rating,
             gpu_status,
@@ -1508,6 +1724,12 @@ pub fn run() {
             refs_delete,
             refs_resolve,
             refs_open_folder,
+            refs_delete_many,
+            refs_set_favorite,
+            take_notices,
+            refs_details,
+            refs_authors,
+            refs_fetch_info,
             civitai_examples,
             civitai_download,
             civitai_cancel,

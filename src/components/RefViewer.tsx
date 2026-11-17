@@ -1,24 +1,31 @@
 // 作例のビュワー（MediaShelf のビューアにならう）: 左に作例の一覧、真ん中に黒い舞台、下に位置のつまみ・前後・スライドショー・
-// 拡大縮小と、操作の帯（情報・焼成の画面に反映・プロンプトをコピー・元のページ・場所を開く・削除・その他）、右に情報の欄。
+// 拡大縮小と、操作の帯（情報・お気に入り・焼成の画面に反映・プロンプトをコピー・元のページ・場所を開く・削除・その他）、
+// 右に情報の欄（投稿者・投稿・生成の設定・使われたモデル〔手持ちにないものはダウンロード〕・プロンプト）。
 // どの画面からでも openRefViewer() で開き、App に置いた <RefViewerHost /> が描く。
 //
 // キー: ← → ↑ ↓・Space・Backspace・PageUp/PageDown で前後、Home/End で最初と最後、Ctrl+← → で前後の投稿、
 // Ctrl+ホイール・Ctrl+＋/－ で拡大縮小（100〜400%。100% が画面に合わせた大きさ）、Ctrl+0 で画面に合わせる、
-// R で回す、S でスライドショー（右クリックで間隔）、I で情報の欄、F11 で画像だけ、Delete で削除、
+// R で回す、S でスライドショー（右クリックで間隔）、I で情報の欄、F でお気に入り、F11 で画像だけ、Delete で削除、
 // Esc で画像だけをやめる／閉じる。ホイールで前後、拡大しているときはドラッグで動かす。画像を押してもめくらない。
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent } from "react";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { Icon } from "./icons";
 import { ask, openMenu, toast, type MenuItem } from "./Overlay";
+import { RefModels, RefSource, type ModelCtx } from "./RefInfo";
+import { RefThumb } from "./RefMedia";
 import { api, fileUrl, type FirePreset, type RefView } from "../lib/api";
 import { settingRows } from "../lib/civitai";
-import { fmtSaved, presetFromRef } from "../lib/refs";
+import { fmtSaved, isVideoRef, presetFromRef } from "../lib/refs";
 
-/** 一覧を絞る（同じ投稿の作例・今回保存した作例） */
+/** 一覧を絞る（同じ投稿・同じ投稿者の作例・お気に入り・今回保存した作例） */
 export interface RefScope {
   /** 一覧の上に出す説明（例: 「投稿 #123 だけ」） */
   label: string;
   postId?: string | null;
+  /** 投稿者（作例に書かれた名前） */
+  author?: string | null;
+  /** お気に入りだけ */
+  favorite?: boolean;
   /** Civitai の画像の id */
   sourceIds?: string[];
 }
@@ -34,6 +41,8 @@ export interface RefViewerRequest {
   scope?: RefScope | null;
   /** 作例を消したとき（開いた側の一覧を読み直す） */
   onChanged?: () => void;
+  /** 「戻る」・Esc で閉じたとき（開いた側の画面に戻す。焼成・サイトの画面へ移るときは呼ばない） */
+  onClosed?: () => void;
 }
 
 // ---- どの画面からでも開けるよう、開いているかをこのファイルに持つ ----
@@ -61,15 +70,20 @@ export function useRefViewerOpen(): boolean {
   return useSyncExternalStore(subscribe, () => opened !== null);
 }
 
-export function RefViewerHost({ onUse, onOpenSite }: { onUse: (p: FirePreset) => void; onOpenSite: (url?: string) => void }) {
+export function RefViewerHost({ onUse, onOpenSite, models }: { onUse: (p: FirePreset) => void; onOpenSite: (url?: string) => void; models: ModelCtx }) {
   const req = useSyncExternalStore(subscribe, () => opened);
   if (!req) return null;
   const close = () => setOpened(null);
+  const back = () => {
+    close();
+    req.onClosed?.();
+  };
   return (
     <RefViewer
       key={req.nonce}
       req={req}
-      onClose={close}
+      models={models}
+      onClose={back}
       onUse={(p) => {
         close();
         onUse(p);
@@ -126,6 +140,8 @@ function kindOf(p: string): string {
 function inScope(r: RefView, s: RefScope | null, ids: Set<string> | null): boolean {
   if (!s) return true;
   if (s.postId != null && r.postId !== s.postId) return false;
+  if (s.author != null && r.author !== s.author) return false;
+  if (s.favorite && r.favoriteAt == null) return false;
   if (ids && !ids.has(r.sourceId)) return false;
   return true;
 }
@@ -141,7 +157,19 @@ const copy = (text: string, what: string) =>
     .then(() => toast(`${what}をコピーしました`, "good"))
     .catch((e) => toast(`コピーできませんでした: ${String(e)}`, "bad"));
 
-function RefViewer({ req, onClose, onUse, onOpenSite }: { req: Open; onClose: () => void; onUse: (p: FirePreset) => void; onOpenSite: (url?: string) => void }) {
+function RefViewer({
+  req,
+  models,
+  onClose,
+  onUse,
+  onOpenSite,
+}: {
+  req: Open;
+  models: ModelCtx;
+  onClose: () => void;
+  onUse: (p: FirePreset) => void;
+  onOpenSite: (url?: string) => void;
+}) {
   const [all, setAll] = useState<RefView[] | null>(req.items ?? null);
   const [error, setError] = useState<string | null>(null);
   const [scope, setScope] = useState<RefScope | null>(req.scope ?? null);
@@ -227,7 +255,8 @@ function RefViewer({ req, onClose, onUse, onOpenSite }: { req: Open; onClose: ()
   // 前後の画像を先に読んでおく
   useEffect(() => {
     for (const r of [list[index + 1], list[index - 1]]) {
-      if (r) new Image().src = fileUrl(r.filePath);
+      // 動画は先に読まない（大きい）
+      if (r && !isVideoRef(r)) new Image().src = fileUrl(r.filePath);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cur?.id, count]);
@@ -347,11 +376,12 @@ function RefViewer({ req, onClose, onUse, onOpenSite }: { req: Open; onClose: ()
       alive.current = false;
     };
   }, []);
-  async function apply() {
+  /** 焼成の画面に入れる。img2img なら、この作例の画像をもとの画像にする */
+  async function apply(img2img = false) {
     if (!cur) return;
     setApplying(true);
     try {
-      const { preset } = await presetFromRef(cur);
+      const { preset } = await presetFromRef(cur, { img2img });
       if (alive.current) onUse(preset);
     } finally {
       if (alive.current) setApplying(false);
@@ -382,14 +412,57 @@ function RefViewer({ req, onClose, onUse, onOpenSite }: { req: Open; onClose: ()
     }
   }
 
+  /** 今の作例をお気に入りにする・外す（F） */
+  async function toggleFavorite() {
+    if (!cur) return;
+    const target = cur;
+    const on = target.favoriteAt == null;
+    try {
+      await api.refsSetFavorite([target.id], on);
+      const now = Math.floor(Date.now() / 1000);
+      const next = (all ?? []).map((r) => (r.id === target.id ? { ...r, favoriteAt: on ? now : null } : r));
+      // お気に入りだけを見ているときに外したら、次の作例へ（削除と同じ）
+      if (!on && scope?.favorite) {
+        let restList = next.filter((r) => inScope(r, scope, scopeIds));
+        if (restList.length === 0) {
+          setScope(null);
+          restList = next;
+        }
+        setCurId(restList[Math.min(index, restList.length - 1)]?.id ?? null);
+      }
+      setAll(next);
+      req.onChanged?.();
+      toast(on ? "お気に入りにしました" : "お気に入りから外しました", on ? "good" : undefined);
+    } catch (e) {
+      toast(String(e), "bad");
+    }
+  }
+  const favLabel = cur?.favoriteAt != null ? "お気に入りから外す（F）" : "お気に入りにする（F）";
+
   const reveal = () => cur && revealItemInDir(cur.filePath).catch((e) => toast(`エクスプローラーで開けませんでした: ${String(e)}`, "bad"));
   const openFolder = () => api.refsOpenFolder().catch((e) => toast(String(e instanceof Error ? e.message : e), "bad"));
-  const samePost = () => cur?.postId && setScope({ label: `投稿 #${cur.postId} だけ`, postId: cur.postId });
+  const samePost = (postId = cur?.postId) => postId && setScope({ label: `投稿 #${postId} だけ`, postId });
+  const sameAuthor = (author = cur?.author) => author && setScope({ label: `${author} の作例だけ`, author });
+  const infoRef = useRef<HTMLElement>(null);
+  /** 情報の欄の「使われたモデル」を見せる */
+  const showModels = () => {
+    setInfo(true);
+    setTimeout(() => infoRef.current?.querySelector(".ref-models")?.scrollIntoView({ block: "start", behavior: "smooth" }), 60);
+  };
 
   const moreItems = (): MenuItem[] => [
     { label: "作例のフォルダを開く", onSelect: openFolder },
-    scope ? { label: "すべての作例に戻す", onSelect: () => setScope(null) } : { label: "同じ投稿の作例だけにする", onSelect: samePost, disabled: !cur?.postId },
+    { label: "使われたモデル・ダウンロード（情報の欄）", onSelect: showModels, disabled: !cur?.generation },
     "separator",
+    ...(scope
+      ? [{ label: "すべての作例に戻す", onSelect: () => setScope(null) }]
+      : [
+          { label: "同じ投稿の作例だけにする", onSelect: () => samePost(), disabled: !cur?.postId },
+          { label: "同じ投稿者の作例だけにする", onSelect: () => sameAuthor(), disabled: !cur?.author },
+          { label: "お気に入りだけにする", onSelect: () => setScope({ label: "お気に入りだけ", favorite: true }), disabled: !(all ?? []).some((r) => r.favoriteAt != null) },
+        ]),
+    "separator",
+    { label: "この画像で img2img（焼成の画面へ）", onSelect: () => void apply(true), disabled: !cur || applying || isVideoRef(cur) },
     { label: "ネガティブをコピー", onSelect: () => cur && copy(cur.negative, "ネガティブ"), disabled: !cur?.negative },
     { label: "画像の場所（パス）をコピー", onSelect: () => cur && copy(cur.filePath, "画像の場所"), disabled: !cur },
     "separator",
@@ -399,7 +472,9 @@ function RefViewer({ req, onClose, onUse, onOpenSite }: { req: Open; onClose: ()
   const stageMenu = (e: ReactMouseEvent) => {
     if (!cur) return;
     openMenu(e, [
+      { label: favLabel, onSelect: () => void toggleFavorite() },
       { label: "焼成の画面に反映", onSelect: () => void apply(), disabled: !cur.prompt || applying },
+      { label: "この画像で img2img", onSelect: () => void apply(true), disabled: applying || isVideoRef(cur) },
       { label: "プロンプトをコピー", onSelect: () => copy(cur.prompt, "プロンプト"), disabled: !cur.prompt },
       { label: "元のページを開く（サイトの画面）", onSelect: () => onOpenSite(cur.pageUrl) },
       { label: "場所を開く（エクスプローラー）", onSelect: reveal },
@@ -473,6 +548,9 @@ function RefViewer({ req, onClose, onUse, onOpenSite }: { req: Open; onClose: ()
         case "i":
         case "I":
           return setInfo(!info), true;
+        case "f":
+        case "F":
+          return void toggleFavorite(), true;
         case "Delete":
           return void remove(), true;
         default:
@@ -522,9 +600,12 @@ function RefViewer({ req, onClose, onUse, onOpenSite }: { req: Open; onClose: ()
                 onClick={() => go(i)}
                 title={r.prompt || "プロンプトなし"}
               >
-                <img src={fileUrl(r.thumbPath ?? r.filePath)} alt="" loading="lazy" />
+                <RefThumb r={r} compact />
                 <span className="rv-item-text">
-                  <span className="rv-item-title">{titleOf(r)}</span>
+                  <span className="rv-item-title">
+                    {r.favoriteAt != null && <Icon name="heartOn" size={13} className="rv-item-fav" />}
+                    {titleOf(r)}
+                  </span>
                   <span className="rv-item-sub">
                     {r.baseModel || "—"}・{r.prompt || "（プロンプトなし）"}
                   </span>
@@ -575,7 +656,23 @@ function RefViewer({ req, onClose, onUse, onOpenSite }: { req: Open; onClose: ()
           onPointerUp={() => (drag.current = null)}
           onPointerCancel={() => (drag.current = null)}
         >
-          {cur && fit > 0 && (
+          {cur && fit > 0 && isVideoRef(cur) ? (
+            // 動画はそのまま再生する（音は消して始める。下の操作で音を出せる）
+            <video
+              key={cur.id}
+              className="rv-img rv-video"
+              src={fileUrl(cur.filePath)}
+              poster={cur.thumbPath ? fileUrl(cur.thumbPath) : undefined}
+              aria-label={cur.prompt ? `作例の動画: ${cur.prompt.slice(0, 80)}` : "作例の動画"}
+              controls
+              autoPlay
+              loop
+              muted
+              playsInline
+              onLoadedMetadata={(e) => setNat({ w: e.currentTarget.videoWidth, h: e.currentTarget.videoHeight })}
+              style={{ width: nw * scale, height: nh * scale, transform: `translate(-50%, -50%) translate(${pan.x}px, ${pan.y}px) rotate(${rot}deg)` }}
+            />
+          ) : cur && fit > 0 ? (
             <img
               key={cur.id}
               className="rv-img"
@@ -585,7 +682,7 @@ function RefViewer({ req, onClose, onUse, onOpenSite }: { req: Open; onClose: ()
               onLoad={(e) => setNat({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
               style={{ width: nw * scale, height: nh * scale, transform: `translate(-50%, -50%) translate(${pan.x}px, ${pan.y}px) rotate(${rot}deg)` }}
             />
-          )}
+          ) : null}
           {loading && <p className="rv-empty">読み込んでいます…</p>}
           {error && <p className="rv-empty bad-text">{error}</p>}
           {all && count === 0 && (
@@ -668,6 +765,17 @@ function RefViewer({ req, onClose, onUse, onOpenSite }: { req: Open; onClose: ()
               <Icon name="info" size={16} />
               情報
             </button>
+            <button
+              type="button"
+              className={`btn rv-pill rv-fav${cur?.favoriteAt != null ? " on" : ""}`}
+              aria-pressed={cur?.favoriteAt != null}
+              onClick={() => void toggleFavorite()}
+              disabled={!cur}
+              title={favLabel}
+            >
+              <Icon name={cur?.favoriteAt != null ? "heartOn" : "heart"} size={16} />
+              お気に入り
+            </button>
             <button type="button" className="btn primary rv-pill" onClick={() => void apply()} disabled={!cur?.prompt || applying} title="同じプロンプト・設定（手持ちのモデル・LoRA）で、焼成の画面に入れます">
               {applying ? "使われたモデルを調べています…" : "焼成の画面に反映"}
             </button>
@@ -696,19 +804,15 @@ function RefViewer({ req, onClose, onUse, onOpenSite }: { req: Open; onClose: ()
       </div>
 
       {info && !full && cur && (
-        <aside className="rv-info" aria-label="作例の情報">
+        <aside ref={infoRef} className="rv-info" aria-label="作例の情報">
           <div className="rv-info-head">
             <h2>情報</h2>
             <button type="button" className="rv-round" onClick={() => setInfo(false)} aria-label="情報の欄をしまう（I）" title="情報の欄をしまう（I）">
               <Icon name="close" size={16} />
             </button>
           </div>
-          <h3 className="rv-info-title">{titleOf(cur)}</h3>
+          <RefSource r={cur} onOpenSite={(url) => onOpenSite(url)} onAuthor={(a) => sameAuthor(a)} onPost={(p) => samePost(p)} />
           <dl className="rv-dl">
-            <div>
-              <dt>作者</dt>
-              <dd>{cur.author ?? "—"}</dd>
-            </div>
             <div>
               <dt>ベースモデル</dt>
               <dd>{cur.baseModel || "—"}</dd>
@@ -756,6 +860,7 @@ function RefViewer({ req, onClose, onUse, onOpenSite }: { req: Open; onClose: ()
               </dl>
             </>
           )}
+          <RefModels r={cur} ctx={models} onOpenSite={(url) => onOpenSite(url)} />
           <div className="field">
             <span className="label-text">プロンプト</span>
             <div className="civ-text">{cur.prompt || "（なし）"}</div>

@@ -17,7 +17,8 @@ import {
   type ResolvedResource,
   type SaveUpdate,
 } from "../../lib/api";
-import { baseLabel, missingOf, presetFromImage, settingRows, type ImageImport } from "../../lib/civitai";
+import { baseLabel, missingOf, modelSearchUrl, presetFromImage, settingRows, type ImageImport } from "../../lib/civitai";
+import { civitaiStill } from "../../lib/refs";
 
 export interface PanelCtx {
   /** Civitai の接続先（https://civitai.red） */
@@ -66,7 +67,22 @@ export function CivitaiView({ result, ctx }: { result: ImportResult; ctx: PanelC
   return <PostView result={result} ctx={ctx} />;
 }
 
-function SaveButton({ id, ctx, label = "作例に保存" }: { id: number; ctx: PanelCtx; label?: string }) {
+/** Civitai の画像・動画の小さい版（動画は 1 コマの静止画に「▶ 動画」の印） */
+function CivThumb({ g, width }: { g: ImageGen; width: number }) {
+  if (g.media !== "video") return <img src={civitaiThumb(g.url, width)} alt="" loading="lazy" />;
+  return (
+    <span className="ref-media">
+      <img src={civitaiStill(g.url, width)} alt="" loading="lazy" />
+      <span className="ref-video-mark">▶ 動画</span>
+    </span>
+  );
+}
+
+/**
+ * 作例に保存するボタン。whole（既定）なら、その画像の投稿をまるごと（同じ投稿の画像・動画・プロンプトと、投稿・投稿者の情報も）保存する。
+ * 保存済みなら、作例のビュワーでその画像を見る。
+ */
+function SaveButton({ id, ctx, label = "作例に保存", whole = true, primary = false }: { id: number; ctx: PanelCtx; label?: string; whole?: boolean; primary?: boolean }) {
   const saved = ctx.saved.has(id);
   const saving = savingIds(ctx.refJobs).has(id);
   if (saved) {
@@ -78,7 +94,13 @@ function SaveButton({ id, ctx, label = "作例に保存" }: { id: number; ctx: P
     );
   }
   return (
-    <button type="button" className="btn small" disabled={saving} onClick={() => ctx.onSaveRefs({ imageIds: [id] })}>
+    <button
+      type="button"
+      className={`btn small${primary ? " primary" : ""}`}
+      disabled={saving}
+      onClick={() => ctx.onSaveRefs({ imageIds: [id], wholePost: whole })}
+      title={whole ? "この画像の投稿をまるごと（同じ投稿の画像・動画・プロンプトと、投稿・投稿者の情報も）作例に保存します" : "この 1 枚だけを作例に保存します"}
+    >
       {saving ? "保存中…" : label}
     </button>
   );
@@ -218,7 +240,7 @@ function ModelView({ result, ctx }: { result: Extract<ImportResult, { kind: "mod
           {examples.map((ex) => (
             <figure key={ex.imageId} className="side-thumb">
               <button type="button" className="thumb-open" title="この画像のページを開く" onClick={() => ctx.onOpenUrl(`${ctx.base}/images/${ex.imageId}`)}>
-                <img src={civitaiThumb(ex.url, 320)} alt="" loading="lazy" />
+                <CivThumb g={ex} width={320} />
               </button>
               <figcaption title={ex.prompt}>{ex.prompt}</figcaption>
               <SaveButton id={ex.imageId} ctx={ctx} label="保存" />
@@ -277,6 +299,11 @@ function ResourceRow({ r, ctx, busy }: { r: ResolvedResource; ctx: PanelCtx; bus
         {r.model && (
           <button type="button" className="btn small" onClick={() => ctx.onOpenUrl(modelPage(ctx.base, r.model!.id, r.versionId))}>
             ページを開く
+          </button>
+        )}
+        {!r.model && !r.local && !r.archived && name && (
+          <button type="button" className="btn small" onClick={() => ctx.onOpenUrl(modelSearchUrl(ctx.base, name))} title="名前しか書かれていないので、Civitai のモデルの検索で探します（同じ名前とは限りません）">
+            サイトで探す
           </button>
         )}
       </div>
@@ -342,7 +369,12 @@ export function ImageView({ result, ctx, saveable = true }: { result: ImageImpor
 
   return (
     <section className="side-sec" aria-label="画像">
-      {image.url && <img className="side-hero contain" src={civitaiThumb(image.url, 640)} alt="" />}
+      {image.url &&
+        (image.media === "video" ? (
+          <video className="side-hero contain side-hero-video" src={image.url} poster={civitaiStill(image.url, 640)} controls muted loop playsInline aria-label="動画" />
+        ) : (
+          <img className="side-hero contain" src={civitaiThumb(image.url, 640)} alt="" />
+        ))}
       <h3 className="side-title">画像 #{image.imageId}</h3>
       <div className="chips">
         {image.baseModel && <span className="chip">{image.baseModel}</span>}
@@ -355,13 +387,34 @@ export function ImageView({ result, ctx, saveable = true }: { result: ImageImpor
       </div>
       {saveable && (
         <div className="side-actions">
-          <SaveButton id={image.imageId} ctx={ctx} />
-          {image.postId && (
-            <button type="button" className="btn small" onClick={() => ctx.onSaveRefs({ postIds: [image.postId as number] })}>
-              投稿の画像をすべて保存
-            </button>
+          {ctx.saved.has(image.imageId) ? (
+            <>
+              <SaveButton id={image.imageId} ctx={ctx} />
+              {image.postId && (
+                <button
+                  type="button"
+                  className="btn small"
+                  onClick={() => ctx.onSaveRefs({ postIds: [image.postId as number] })}
+                  title="この投稿の、まだ保存していない画像・動画も作例に保存します"
+                >
+                  投稿の残りも保存
+                </button>
+              )}
+            </>
+          ) : image.postId ? (
+            <>
+              <SaveButton id={image.imageId} ctx={ctx} label="投稿ごと作例に保存" primary />
+              <SaveButton id={image.imageId} ctx={ctx} label="この 1 枚だけ保存" whole={false} />
+            </>
+          ) : (
+            <SaveButton id={image.imageId} ctx={ctx} primary />
           )}
         </div>
+      )}
+      {saveable && image.postId && !ctx.saved.has(image.imageId) && (
+        <p className="muted" style={{ margin: 0 }}>
+          投稿ごと保存すると、同じ投稿の画像・動画とプロンプト・設定、投稿の題名・説明・タグ、投稿者の名前・アイコンもまとめて保存します。
+        </p>
       )}
       <dl className="civ-settings">
         {settingRows(image).map(([k, val]) => (
@@ -452,19 +505,19 @@ export function ImageView({ result, ctx, saveable = true }: { result: ImageImpor
 }
 
 function PostView({ result, ctx }: { result: Extract<ImportResult, { kind: "post" }>; ctx: PanelCtx }) {
-  const images = result.images.filter((g) => g.media !== "video");
-  const videos = result.images.length - images.length;
+  const images = result.images;
+  const videos = images.filter((g) => g.media === "video").length;
   const savedCount = images.filter((g) => ctx.saved.has(g.imageId)).length;
   const withPrompt = images.filter((g) => g.prompt.trim()).length;
   return (
     <section className="side-sec" aria-label="投稿">
       <h3 className="side-title">投稿 #{result.postId}</h3>
       <span className="muted">
-        画像 {images.length} 枚（プロンプトあり {withPrompt} 枚）{videos ? `・動画 ${videos} 本（保存しません）` : ""}・作例に保存済み {savedCount} 枚
+        画像 {images.length - videos} 枚{videos ? `・動画 ${videos} 本` : ""}（プロンプトあり {withPrompt} 件）・作例に保存済み {savedCount} 件
       </span>
       <div className="side-actions">
         <button type="button" className="btn primary" disabled={images.length === 0 || savedCount === images.length} onClick={() => ctx.onSaveRefs({ postIds: [result.postId] })}>
-          {savedCount === images.length && images.length > 0 ? "すべて保存済み" : `投稿の画像をすべて作例に保存（${images.length - savedCount} 枚）`}
+          {savedCount === images.length && images.length > 0 ? "すべて保存済み" : `投稿の${videos ? "画像・動画" : "画像"}をすべて作例に保存（${images.length - savedCount} 件）`}
         </button>
         {savedCount > 0 && (
           <button
@@ -478,16 +531,16 @@ function PostView({ result, ctx }: { result: Extract<ImportResult, { kind: "post
         )}
       </div>
       <p className="muted" style={{ margin: 0 }}>
-        画像とプロンプト・設定をまとめて保存し、レシピ帳の「作例」であとから見られます。画像を押すと、その画像のページを開きます。
+        画像・動画とプロンプト・設定、投稿の題名・説明・タグ、投稿者の名前・アイコンをまとめて保存し、レシピ帳の「作例」と窯出しの「作例」であとから見られます。画像を押すと、その画像のページを開きます。
       </p>
       <div className="side-grid">
         {images.map((g) => (
           <figure key={g.imageId} className="side-thumb">
             <button type="button" className="thumb-open" title="この画像のページを開く" onClick={() => ctx.onOpenUrl(`${ctx.base}/images/${g.imageId}`)}>
-              <img src={civitaiThumb(g.url, 320)} alt="" loading="lazy" />
+              <CivThumb g={g} width={320} />
             </button>
             <figcaption title={g.prompt || "プロンプトなし"}>{g.prompt || "（プロンプトなし）"}</figcaption>
-            <SaveButton id={g.imageId} ctx={ctx} label="保存" />
+            <SaveButton id={g.imageId} ctx={ctx} label="1 枚だけ保存" whole={false} />
           </figure>
         ))}
       </div>

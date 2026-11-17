@@ -83,6 +83,17 @@ impl TargetRun {
         (z ^ (z >> 31)) & ((1 << 53) - 1)
     }
 
+    /// 次の生成に使うシード。シード固定（`fixed`）なら、1 枚目はそのシード、2 枚目からは 1 ずつ足したもの
+    /// （A1111 の Batch count と同じ）。同じシードでは同じ画像になり、ComfyUI もキャッシュから同じ画像を返すため、
+    /// 固定のまま枚数を増やしても同じ画像が並ばないようにする。判定が出るまで（失敗してやり直すとき）は同じシード。
+    /// 固定でなければ `next_seed`。
+    pub fn seed_for(&mut self, fixed: Option<u64>) -> u64 {
+        match fixed {
+            Some(s) => s.wrapping_add(u64::from(self.attempts())),
+            None => self.next_seed(),
+        }
+    }
+
     pub fn record(&mut self, v: &Verdict) {
         let reasons: &[Reason] = match v {
             Verdict::Fired { .. } => {
@@ -183,6 +194,28 @@ mod tests {
     fn max_attempts_is_at_least_target() {
         assert_eq!(TargetRun::new(10, Some(3), 1).max_attempts, 10);
         assert_eq!(TargetRun::new(0, None, 1).target, 1);
+    }
+
+    #[test]
+    fn fixed_seed_steps_by_one_after_the_first_image() {
+        let mut run = TargetRun::new(3, None, 42);
+        let fixed = Some(3_715_658_302);
+        assert_eq!(run.seed_for(fixed), 3_715_658_302);
+        // 判定が出る前に失敗してやり直すときは、同じシードのまま
+        assert_eq!(run.seed_for(fixed), 3_715_658_302);
+        run.record(&Verdict::Fired { match_rate: None });
+        assert_eq!(run.seed_for(fixed), 3_715_658_303);
+        run.record(&Verdict::Cracked { reasons: Vec::new() });
+        assert_eq!(run.seed_for(fixed), 3_715_658_304);
+        // 上限で折り返す
+        let mut edge = TargetRun::new(2, None, 1);
+        edge.record(&Verdict::Fired { match_rate: None });
+        assert_eq!(edge.seed_for(Some(u64::MAX)), 0);
+        // 固定でなければ、開始値から決まる別々のシード
+        let mut a = TargetRun::new(2, None, 42);
+        let mut b = TargetRun::new(2, None, 42);
+        assert_eq!(a.seed_for(None), b.next_seed());
+        assert_ne!(a.seed_for(None), a.seed_for(None));
     }
 
     #[test]

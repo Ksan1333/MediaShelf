@@ -2,6 +2,7 @@
 import { PageHeader } from "../components/PageHeader";
 import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { CharactersPanel } from "../components/CharactersPanel";
+import type { ModelCtx } from "../components/RefInfo";
 import { RefsPanel } from "../components/RefsPanel";
 import { ask, openMenu, toast } from "../components/Overlay";
 import { api, BASE_MODELS, type Character, type FirePreset, type Recipe, type RecipeInput, type Wildcard } from "../lib/api";
@@ -16,6 +17,8 @@ interface Props {
   onUsePreset: (preset: FirePreset) => void;
   /** サイトの画面を開く（作例の元のページ・保存したもの） */
   onOpenSite: (url?: string, panel?: SitePanel) => void;
+  /** 作例の「使われたモデル」のダウンロード・ON にするのに要るもの */
+  models: ModelCtx;
 }
 
 type Sort = "recent" | "uses" | "rating" | "name";
@@ -33,7 +36,7 @@ type Editing = { id: number | null; input: RecipeInput };
 const VIEW_KEY = "kiln.library.view";
 type View = "recipes" | "characters" | "refs";
 
-export function LibraryScreen({ onUse, onUseCharacter, onUsePreset, onOpenSite }: Props) {
+export function LibraryScreen({ onUse, onUseCharacter, onUsePreset, onOpenSite, models }: Props) {
   // 前に開いていた表示（この端末に覚えておく）
   const [view, setViewState] = useState<View>(() => {
     try {
@@ -165,7 +168,7 @@ export function LibraryScreen({ onUse, onUseCharacter, onUsePreset, onOpenSite }
       <>
         <PageHeader title="レシピ帳" note="作例（サイトで保存した画像とプロンプト）" />
         {tabs}
-        <RefsPanel onUse={onUsePreset} onOpenSite={onOpenSite} />
+        <RefsPanel onUse={onUsePreset} onOpenSite={onOpenSite} models={models} />
       </>
     );
   }

@@ -7,7 +7,7 @@ use std::sync::{
 use std::time::Duration;
 
 use kiln_core::{
-    comfy::{ComfyClient, ComfyError},
+    comfy::{ComfyClient, ComfyError, WaitPolicy},
     metadata,
     workflow::{GenParams, Workflow},
 };
@@ -23,6 +23,14 @@ struct FakeState {
     history_calls: AtomicUsize,
     last_prompt: Mutex<Option<Value>>,
     fail: bool,
+    /// 最初の何回の履歴の問い合わせを、返事を遅らせるか（重い処理の最中のまね）
+    slow_history: usize,
+    slow_ms: u64,
+    /// `/queue` の答え: "running"・"pending"・"none"（空）。None なら 404（古い ComfyUI のまね）
+    queue: Option<&'static str>,
+    /// 取り消し（`POST /queue` の delete）・中断（`POST /interrupt`）された回数
+    deletes: AtomicUsize,
+    interrupts: AtomicUsize,
 }
 
 fn png_with_prompt(prompt: &Value) -> Vec<u8> {
@@ -61,8 +69,9 @@ async fn respond(stream: &mut tokio::net::TcpStream, status: &str, ctype: &str, 
         "HTTP/1.1 {status}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
         body.len()
     );
-    stream.write_all(head.as_bytes()).await.unwrap();
-    stream.write_all(body).await.unwrap();
+    // 待ちきれずに切られた問い合わせ（返事を遅らせたとき）には書けないので、失敗は気にしない
+    let _ = stream.write_all(head.as_bytes()).await;
+    let _ = stream.write_all(body).await;
 }
 
 async fn spawn_fake(state: Arc<FakeState>) -> String {
@@ -121,8 +130,27 @@ async fn spawn_fake(state: Arc<FakeState>) -> String {
                         ok.to_string().as_bytes(),
                     )
                     .await;
+                } else if line.starts_with("GET /queue") && state.queue.is_some() {
+                    let item = json!([0, "p-1", {}, {}, []]);
+                    let body = match state.queue {
+                        Some("running") => json!({"queue_running": [item], "queue_pending": []}),
+                        Some("pending") => json!({"queue_running": [[0, "other", {}, {}, []]], "queue_pending": [item]}),
+                        _ => json!({"queue_running": [], "queue_pending": []}),
+                    };
+                    respond(&mut stream, "200 OK", "application/json", body.to_string().as_bytes()).await;
+                } else if line.starts_with("POST /queue") {
+                    if body.contains("\"delete\"") && body.contains("p-1") {
+                        state.deletes.fetch_add(1, Ordering::SeqCst);
+                    }
+                    respond(&mut stream, "200 OK", "application/json", b"{}").await;
+                } else if line.starts_with("POST /interrupt") {
+                    state.interrupts.fetch_add(1, Ordering::SeqCst);
+                    respond(&mut stream, "200 OK", "application/json", b"{}").await;
                 } else if line.starts_with("GET /history/p-1") {
                     let n = state.history_calls.fetch_add(1, Ordering::SeqCst) + 1;
+                    if n <= state.slow_history {
+                        tokio::time::sleep(Duration::from_millis(state.slow_ms)).await;
+                    }
                     let body = if n < state.ready_after {
                         json!({})
                     } else if state.fail {
@@ -359,6 +387,109 @@ async fn times_out_and_reports_unreachable() {
         nowhere.system_stats().await,
         Err(ComfyError::Unreachable(_))
     ));
+}
+
+/// 返事を遅らせる偽の ComfyUI と、それを待つ決まりを短くしたクライアント
+async fn busy_client(state: Arc<FakeState>, wait: WaitPolicy) -> (ComfyClient, String) {
+    let client = ComfyClient::new(spawn_fake(state).await, "kiln-test")
+        .with_request_timeout(Duration::from_millis(100))
+        .with_wait_policy(wait);
+    let id = client
+        .queue_prompt(&Workflow::default_txt2img().apply(&params()))
+        .await
+        .unwrap();
+    (client, id)
+}
+
+#[tokio::test]
+async fn keeps_waiting_while_comfyui_is_too_busy_to_answer() {
+    // モデルの読み込み中など、問い合わせが時間切れになっても止めずに待つ（前は「接続できません」で焼成が止まった）
+    let state = Arc::new(FakeState {
+        ready_after: 3,
+        slow_history: 2,
+        slow_ms: 400,
+        ..Default::default()
+    });
+    let wait = WaitPolicy { busy_grace: Duration::from_secs(5), ..Default::default() };
+    let (client, id) = busy_client(state.clone(), wait).await;
+    let images = client
+        .wait_for_images(&id, Duration::from_millis(10), Duration::from_secs(5))
+        .await
+        .unwrap();
+    assert_eq!(images[0].filename, "kiln_00001_.png");
+    assert!(state.history_calls.load(Ordering::SeqCst) >= 3);
+}
+
+#[tokio::test]
+async fn gives_up_when_comfyui_stays_silent_too_long() {
+    let state = Arc::new(FakeState {
+        ready_after: usize::MAX,
+        slow_history: usize::MAX,
+        slow_ms: 400,
+        ..Default::default()
+    });
+    let wait = WaitPolicy { busy_grace: Duration::from_millis(300), ..Default::default() };
+    let (client, id) = busy_client(state, wait).await;
+    assert!(matches!(
+        client.wait_for_images(&id, Duration::from_millis(10), Duration::from_secs(5)).await,
+        Err(ComfyError::NotResponding(1))
+    ));
+}
+
+#[tokio::test]
+async fn does_not_count_the_time_waiting_in_the_queue() {
+    // ほかの生成の後ろで順番を待っている間は、生成の時間の上限に数えない
+    let state = Arc::new(FakeState {
+        ready_after: 30,
+        queue: Some("pending"),
+        ..Default::default()
+    });
+    let wait = WaitPolicy { queue_check_every: Duration::from_millis(5), ..Default::default() };
+    let (client, id) = busy_client(state, wait).await;
+    let images = client
+        .wait_for_images(&id, Duration::from_millis(10), Duration::from_millis(60))
+        .await
+        .unwrap();
+    assert_eq!(images.len(), 1);
+}
+
+#[tokio::test]
+async fn reports_a_prompt_that_vanished_from_comfyui() {
+    let state = Arc::new(FakeState {
+        ready_after: usize::MAX,
+        queue: Some("none"),
+        ..Default::default()
+    });
+    let wait = WaitPolicy { queue_check_every: Duration::from_millis(5), ..Default::default() };
+    let (client, id) = busy_client(state, wait).await;
+    assert!(matches!(
+        client.wait_for_images(&id, Duration::from_millis(10), Duration::from_secs(5)).await,
+        Err(ComfyError::Lost)
+    ));
+}
+
+#[tokio::test]
+async fn cancels_the_prompt_it_stopped_waiting_for() {
+    // 待つのをやめた生成は、実行中なら中断する（見放した生成が次の生成を待たせないように）
+    let state = Arc::new(FakeState {
+        ready_after: usize::MAX,
+        queue: Some("running"),
+        ..Default::default()
+    });
+    let wait = WaitPolicy { queue_check_every: Duration::from_millis(5), ..Default::default() };
+    let (client, id) = busy_client(state.clone(), wait).await;
+    assert!(matches!(
+        client.wait_for_images(&id, Duration::from_millis(10), Duration::from_millis(80)).await,
+        Err(ComfyError::Timeout(_))
+    ));
+    assert_eq!(state.interrupts.load(Ordering::SeqCst), 1);
+
+    // 順番待ちなら、順番待ちから外す
+    let pending = Arc::new(FakeState { queue: Some("pending"), ..Default::default() });
+    let (client, id) = busy_client(pending.clone(), WaitPolicy::default()).await;
+    client.cancel_prompt(&id).await;
+    assert_eq!(pending.deletes.load(Ordering::SeqCst), 1);
+    assert_eq!(pending.interrupts.load(Ordering::SeqCst), 0);
 }
 
 #[tokio::test]

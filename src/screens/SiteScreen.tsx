@@ -323,7 +323,8 @@ export function SiteScreen({ active, settings, downloads, refJobs, moves, reques
       } else if (a.t === "version") {
         startModel(null, () => api.civitaiImportVersion(a.id));
       } else if (a.t === "image") {
-        onSaveRefs({ imageIds: [a.id] });
+        // サイトの「保存」は、その画像の投稿をまるごと保存する（同じ投稿の画像・動画・プロンプトと、投稿・投稿者の情報）
+        onSaveRefs({ imageIds: [a.id], wholePost: true });
       } else if (a.t === "hf") {
         setFocus({ kind: "hf", repo: a.repo, file: a.path });
         setPanel("page");
@@ -691,7 +692,7 @@ function SiteGuide({ siteId, onOpenUrl, onSaved, base }: { siteId: string; onOpe
               サムネイルの右上の <strong className="text">DL</strong> で、モデルを ComfyUI に配置します（手持ちなら「手持ち」、退避中なら「OFF」と出ます）。
             </li>
             <li>
-              画像の <strong className="text">保存</strong> で、画像とプロンプト・設定を作例（レシピ帳）に保存します。
+              画像・動画の <strong className="text">保存</strong> で、その投稿をまるごと（同じ投稿の画像・動画とプロンプト・設定、投稿者の名前・アイコンも）作例に保存します。1 枚だけ保存するときは、右の欄の「この 1 枚だけ保存」を使います。
             </li>
             <li>モデル・画像・投稿のページを開くと、ここに中身（版・作例・使われたモデル）が出ます。</li>
           </ul>

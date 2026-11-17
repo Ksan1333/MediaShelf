@@ -5,7 +5,7 @@
 
 use std::{
     collections::HashMap,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -23,6 +23,7 @@ use kiln_core::{
     thermal::{ThermalAction, ThermalConfig, ThermalGuard, ThermalState},
     workflow::{GenParams, TaggerOptions, Workflow},
 };
+use kiln_core::{models, parts};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -158,6 +159,8 @@ fn update(
 pub fn start(app: AppHandle, req: RunRequest) -> Result<i64, String> {
     let state = app.state::<AppState>();
     let wf = load_workflow(&app, req.workflow_id)?;
+    check_init_image(&wf, &req.params)?;
+    check_model_parts(&app, &wf, &req.params)?;
     if state.running.swap(true, Ordering::SeqCst) {
         return Err("すでに焼成中です".into());
     }
@@ -190,6 +193,115 @@ pub fn start(app: AppHandle, req: RunRequest) -> Result<i64, String> {
             .store(false, Ordering::SeqCst);
     });
     Ok(run_id)
+}
+
+/// 選んだモデルのファイルに、テキストエンコーダー（CLIP）・VAE が入っているかを確かめる。入っていなくて、別に読み込むもの
+/// （焼成の画面の「別に読み込むもの」）も選んでいなければ焼かない（ComfyUI に送ると、1 枚ごとに同じ失敗を繰り返すため）。
+/// ファイルがこの PC にない（別の PC の ComfyUI・OFF にした）・safetensors でない・モデルを読むノードのないワークフローでは確かめない。
+pub(crate) fn check_model_parts(app: &AppHandle, wf: &Workflow, params: &GenParams) -> Result<(), String> {
+    let (Some(_), Some(ckpt)) = (wf.checkpoint_node(), params.checkpoint.as_deref().filter(|c| !c.trim().is_empty())) else {
+        return Ok(());
+    };
+    let settings = app.state::<AppState>().store.lock().unwrap().settings().unwrap_or_default();
+    let Some(root) = settings.models_root() else {
+        return Ok(());
+    };
+    let file = root.join("checkpoints").join(ckpt);
+    let Some(contents) = parts::inspect(&file) else {
+        return Ok(());
+    };
+    let missing = parts::missing(&contents, params.parts.as_ref());
+    if missing.is_empty() {
+        return Ok(());
+    }
+    let base = models::read_sidecar(&file).map(|s| s.base_model);
+    Err(parts::missing_message(ckpt, parts::family_of(&contents, base.as_deref(), ckpt), &missing))
+}
+
+/// モデル（checkpoints からの名前）のファイルに入っているもの。この PC にない・safetensors でなければ None。
+pub(crate) fn model_contents(app: &AppHandle, ckpt: &str) -> Option<parts::Contents> {
+    let settings = app.state::<AppState>().store.lock().unwrap().settings().unwrap_or_default();
+    parts::inspect(&settings.models_root()?.join("checkpoints").join(ckpt))
+}
+
+/// ComfyUI の失敗を、焼成の画面に出す文にする（原因が分かれば日本語の説明を先に。ComfyUI の文は 1 行目だけ）。
+/// 2 つ目は、何度焼いても同じになる失敗か。
+pub(crate) fn describe_failure(e: &ComfyError) -> (String, bool) {
+    let text = e.to_string();
+    let first = text.lines().next().unwrap_or_default().trim().to_string();
+    match e {
+        ComfyError::ExecutionFailed(m) => match kiln_core::comfy::explain_failure(m) {
+            Some(h) => (format!("{}（ComfyUI: {first}）", h.text), h.fatal),
+            None => (first, false),
+        },
+        _ => (first, false),
+    }
+}
+
+/// img2img のもとの画像として使える形式なら、上げるときの拡張子。
+pub(crate) fn init_image_ext(path: &Path) -> Option<&'static str> {
+    match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+        "png" => Some("png"),
+        "jpg" | "jpeg" => Some("jpg"),
+        "webp" => Some("webp"),
+        _ => None,
+    }
+}
+
+/// img2img のもとの画像を、焼き始める前に確かめる（ファイルがない・使えない形式・このワークフローではできない）。
+pub(crate) fn check_init_image(wf: &Workflow, params: &GenParams) -> Result<(), String> {
+    let Some(init) = &params.init_image else {
+        return Ok(());
+    };
+    let path = Path::new(&init.path);
+    if init_image_ext(path).is_none() {
+        return Err("img2img のもとの画像は PNG・JPEG・WebP のファイルにしてください".into());
+    }
+    if !path.is_file() {
+        return Err(format!(
+            "img2img のもとの画像が見つかりません（消すか移した可能性があります）: {}",
+            init.path
+        ));
+    }
+    if wf.img2img_vae().is_none() {
+        return Err("このワークフローでは img2img ができません（もとの画像を潜在に変える VAE が見つかりません）。同梱の標準ワークフローに戻すか、VAEDecode のあるワークフローを使ってください".into());
+    }
+    Ok(())
+}
+
+/// img2img のもとの画像を ComfyUI の input フォルダ（kiln）に上げ、上げた名前を覚える（焼成の最初に 1 回だけ）。
+/// ファイルの名前は中身のハッシュなので、同じ画像を何度上げても 1 つのファイルになる。`cache` はもとの画像のパス → 上げた名前。
+pub(crate) async fn upload_init_image(
+    client: &ComfyClient,
+    params: &mut GenParams,
+    cache: &mut HashMap<String, String>,
+) -> Result<(), String> {
+    let Some(init) = params.init_image.as_mut() else {
+        return Ok(());
+    };
+    if init.uploaded.is_some() {
+        return Ok(());
+    }
+    if let Some(name) = cache.get(&init.path) {
+        init.uploaded = Some(name.clone());
+        return Ok(());
+    }
+    let path = PathBuf::from(&init.path);
+    let ext = init_image_ext(&path).ok_or("img2img のもとの画像は PNG・JPEG・WebP のファイルにしてください")?;
+    let read = path.clone();
+    let bytes = tauri::async_runtime::spawn_blocking(move || std::fs::read(read))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| format!("img2img のもとの画像を読めません（{}）: {e}", init.path))?;
+    use sha2::{Digest, Sha256};
+    let hash: String = Sha256::digest(&bytes)[..8].iter().map(|b| format!("{b:02x}")).collect();
+    let name = client
+        .upload_image(bytes, &format!("init-{hash}.{ext}"), "kiln")
+        .await
+        .map_err(|e| format!("img2img のもとの画像を ComfyUI に渡せませんでした: {e}"))?;
+    cache.insert(init.path.clone(), name.clone());
+    init.uploaded = Some(name);
+    Ok(())
 }
 
 /// 1枚焼いて、画像のバイト列とタガーの出力（タガーを使った場合）を返す。
@@ -467,8 +579,13 @@ pub(crate) fn load_workflow(app: &AppHandle, id: Option<i64>) -> Result<Workflow
 
 async fn drive(app: AppHandle, mut req: RunRequest, wf: Workflow, mut run: TargetRun, run_id: i64) {
     let client = ComfyClient::new(&req.base_url, "kiln");
-    // 名前の書き方を ComfyUI に合わせる（見つからなければ、何度も拒否される前にここで止める）
-    if let Err(message) = ModelNames::fetch(&client).await.resolve(&mut req.params) {
+    // 名前の書き方を ComfyUI に合わせる（見つからなければ、何度も拒否される前にここで止める）。
+    // img2img のもとの画像は、ここで 1 回だけ ComfyUI に上げる
+    let prepared = match ModelNames::fetch(&client).await.resolve(&mut req.params) {
+        Ok(()) => upload_init_image(&client, &mut req.params, &mut HashMap::new()).await,
+        Err(e) => Err(e),
+    };
+    if let Err(message) = prepared {
         let _ = app.state::<AppState>().store.lock().unwrap().finish_run(
             run_id,
             "error",
@@ -563,6 +680,8 @@ async fn drive(app: AppHandle, mut req: RunRequest, wf: Workflow, mut run: Targe
     let mut error_message = None;
     // GPU のメモリが足りないときに、Kiln が持っているものを空けたか（足りたら戻す）
     let mut vram_tried = false;
+    // 直前の 1 枚の失敗（同じ失敗が続いたら止める。モデルの組み合わせの誤りなどを、試行の上限まで繰り返さない）
+    let mut last_failure: Option<String> = None;
     let final_phase: &'static str = loop {
         if app.state::<AppState>().cancel.load(Ordering::SeqCst) {
             break "cancelled";
@@ -587,8 +706,8 @@ async fn drive(app: AppHandle, mut req: RunRequest, wf: Workflow, mut run: Targe
 
         emit(update(run_id, &run, "firing", None, None));
         let mut params = req.params.clone();
-        let seed = run.next_seed();
-        params.seed = req.fixed_seed.unwrap_or(seed);
+        // シード固定でも 2 枚目からは 1 ずつ変える（同じシードでは同じ画像が並ぶ）
+        params.seed = run.seed_for(req.fixed_seed);
         params.filename_prefix = format!("kiln/run-{run_id}");
         // ワイルドカードは1枚ごとに選び直す（判定にも展開後の本文を使う）
         params.positive =
@@ -596,6 +715,7 @@ async fn drive(app: AppHandle, mut req: RunRequest, wf: Workflow, mut run: Targe
 
         match fire(&client, &wf, &params, tagger.as_ref()).await {
             Ok((bytes, tags)) => {
+                last_failure = None;
                 // 破綻を示すタグが出ていれば、それだけでひび割れにする
                 let defects = tags
                     .as_deref()
@@ -656,6 +776,7 @@ async fn drive(app: AppHandle, mut req: RunRequest, wf: Workflow, mut run: Targe
                         sampler: Some(&params.sampler_name),
                         scheduler: Some(&params.scheduler),
                         loras: &lora_names,
+                        init_image: params.init_image.as_ref().map(|i| (i.path.as_str(), i.strength())),
                     });
                 match id {
                     Ok(id) => emit(update(
@@ -676,8 +797,9 @@ async fn drive(app: AppHandle, mut req: RunRequest, wf: Workflow, mut run: Targe
                     }
                 }
             }
-            // 接続できない・投入を拒否された場合は、続けても同じなので止める
-            Err(e @ (ComfyError::Unreachable(_) | ComfyError::Rejected(_))) => {
+            // 接続できない・長く返事がない・投入を拒否された場合は、続けても同じなので止める。
+            // 重い処理で返事が遅いだけなら、ComfyClient::wait_for_images が待つ（ここには来ない）
+            Err(e @ (ComfyError::Unreachable(_) | ComfyError::NotResponding(_) | ComfyError::Rejected(_))) => {
                 error_message = Some(e.to_string());
                 break "error";
             }
@@ -686,13 +808,21 @@ async fn drive(app: AppHandle, mut req: RunRequest, wf: Workflow, mut run: Targe
                 if guard.lock().unwrap().is_blocked() {
                     continue;
                 }
+                let (shown, fatal) = describe_failure(&e);
+                // 何度焼いても同じになる失敗と、2 回続いた同じ失敗は、ひび割れに数えずに止める
+                let repeated = last_failure.as_deref() == Some(shown.as_str());
+                if fatal || repeated {
+                    error_message = Some(if fatal { shown } else { format!("同じ失敗が 2 回続いたので止めました: {shown}") });
+                    break "error";
+                }
                 let v = Verdict::Cracked {
                     reasons: vec![Reason::Failed {
-                        detail: e.to_string(),
+                        detail: shown.clone(),
                     }],
                 };
                 run.record(&v);
-                emit(update(run_id, &run, "firing", None, Some(e.to_string())));
+                emit(update(run_id, &run, "firing", None, Some(shown.clone())));
+                last_failure = Some(shown);
             }
         }
     };
@@ -710,4 +840,35 @@ async fn drive(app: AppHandle, mut req: RunRequest, wf: Workflow, mut run: Targe
         now_secs(),
     );
     emit(update(run_id, &run, final_phase, None, error_message));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn explains_the_failure_with_the_first_line_of_comfyui() {
+        // 拡散モデルだけのモデルを CheckpointLoaderSimple で読んだときの、ComfyUI の文（2 行目以降は ComfyUI の補足）
+        let e = ComfyError::ExecutionFailed(
+            "ERROR: clip input is invalid: None
+
+If the clip is from a checkpoint loader node your checkpoint does not contain a valid clip or text encoder model.".into(),
+        );
+        let (shown, fatal) = describe_failure(&e);
+        assert!(fatal);
+        assert!(shown.starts_with("モデルにテキストエンコーダー（CLIP）が入っていません"));
+        assert!(shown.ends_with("（ComfyUI: 生成が失敗しました: ERROR: clip input is invalid: None）"));
+
+        // 分からない失敗は 1 行目だけ。止めはしない（同じ失敗が 2 回続いたら止める）
+        let (shown, fatal) = describe_failure(&ComfyError::ExecutionFailed("boom
+at line 2".into()));
+        assert_eq!((shown.as_str(), fatal), ("生成が失敗しました: boom", false));
+
+        // GPU のメモリ不足は、ほかのアプリが空ければ焼けるので、すぐには止めない
+        let (shown, fatal) = describe_failure(&ComfyError::ExecutionFailed("CUDA out of memory. Tried to allocate 2.00 GiB".into()));
+        assert!(!fatal && shown.starts_with("GPU のメモリが足りませんでした"));
+
+        let (shown, fatal) = describe_failure(&ComfyError::NoImage);
+        assert_eq!((shown.as_str(), fatal), ("生成結果に画像がありません", false));
+    }
 }

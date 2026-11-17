@@ -3,12 +3,15 @@
 // 「火を入れる」と進み具合は、画面の下の帯にいつも出しておく（どこまでスクロールしても届く。Ctrl+Enter でも焼ける）。
 import { PageHeader } from "../components/PageHeader";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import {
   api,
+  inTauri,
   BASE_MODELS,
   FALLBACK_SAMPLERS,
   FALLBACK_SCHEDULERS,
   fileUrl,
+  formatBytes,
   HIRES_LANCZOS,
   HIRES_LATENT,
   onEvent,
@@ -31,6 +34,9 @@ import {
   type Placeholders,
   type RunRequest,
   type RunUpdate,
+  type DownloadUpdate,
+  type ModelPartsInfo,
+  type PartFile,
 } from "../lib/api";
 import { useKilnActivity } from "../lib/kiln";
 import { hiresSpecFrom, pickUpscaler } from "../lib/civitai";
@@ -56,6 +62,52 @@ function hiresSize(w: number, h: number, scale: number): [number, number] {
 }
 
 const clamp = (v: number, lo: number, hi: number) => (Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : lo);
+
+/** img2img の強さの既定値と下限（kiln-core の workflow::INIT_DENOISE_MIN） */
+const INIT_DENOISE = 0.6;
+const INIT_DENOISE_MIN = 0.05;
+
+/** 別に読み込むもので選んだもの（空は選んでいない） */
+interface PartsPick {
+  te: string;
+  type: string;
+  vae: string;
+}
+
+const PARTS_STORE = "kiln.fire.parts";
+
+/** モデルごとに、前に選んだ別に読み込むもの（この PC の WebView に覚える） */
+function loadPartsPick(model: string): Partial<PartsPick> | null {
+  try {
+    const all = JSON.parse(localStorage.getItem(PARTS_STORE) ?? "{}") as Record<string, Partial<PartsPick>>;
+    return all[nameKey(model)] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function savePartsPick(model: string, pick: PartsPick) {
+  try {
+    const all = JSON.parse(localStorage.getItem(PARTS_STORE) ?? "{}") as Record<string, PartsPick>;
+    all[nameKey(model)] = pick;
+    localStorage.setItem(PARTS_STORE, JSON.stringify(all));
+  } catch {
+    /* 覚えられなくても焼ける */
+  }
+}
+
+/**
+ * img2img: もとの画像の縦横比で、焼く大きさを決める（8 の倍数）。もとの画像がモデルに合う大きさ（推奨の画素数の
+ * 0.6〜1.5 倍）ならそのまま、外れていれば推奨（ベースモデルと構図から決めた大きさ）と同じくらいの画素数にする。
+ */
+function fitToImage(iw: number, ih: number, [aw, ah]: [number, number]): [number, number] {
+  if (!(iw > 0 && ih > 0)) return [aw, ah];
+  const target = aw * ah;
+  const pixels = iw * ih;
+  const scale = pixels >= target * 0.6 && pixels <= target * 1.5 ? 1 : Math.sqrt(target / pixels);
+  const r8 = (v: number) => Math.max(64, Math.round((v * scale) / 8) * 8);
+  return [r8(iw), r8(ih)];
+}
 
 const ORIENTATIONS: { value: Orientation; label: string }[] = [
   { value: "portrait", label: "縦長" },
@@ -120,6 +172,9 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
   const [keyTags, setKeyTags] = useState("");
   const [fixedSeed, setFixedSeed] = useState<number | null>(null);
   const [sizeOverride, setSizeOverride] = useState<[number, number] | null>(null);
+  // img2img のもとの画像（null なら txt2img）。大きさは、焼く大きさを縦横比に合わせるため
+  const [initImage, setInitImage] = useState<{ path: string; width: number; height: number; denoise: number } | null>(null);
+  const [initError, setInitError] = useState<string | null>(null);
   // 焼成中の知らせ（タグ判定なしで焼く、など）
   const [runNotice, setRunNotice] = useState<string | null>(null);
   const [loras, setLoras] = useState<LoraSpec[]>([]);
@@ -193,6 +248,15 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
   const [orientation, setOrientation] = useState<Orientation>("portrait");
   const [checkpoints, setCheckpoints] = useState<string[]>([]);
   const [checkpoint, setCheckpoint] = useState("");
+  // 別に読み込むもの（拡散モデルだけのモデル: Anima など）。選んだモデルに要るか・ComfyUI の一覧・勧めるもの・選んだもの
+  const [partsInfo, setPartsInfo] = useState<ModelPartsInfo | null>(null);
+  const [partsPick, setPartsPick] = useState<PartsPick>({ te: "", type: "", vae: "" });
+  const [partsTick, setPartsTick] = useState(0);
+  // 「Hugging Face から入れる」で始めたダウンロードの進み具合（キーは hf:<リポジトリ>/<場所>）
+  const [partDl, setPartDl] = useState<Record<string, DownloadUpdate>>({});
+  const partsNeeded = !!partsInfo?.inspected && (partsInfo.needsTextEncoder || partsInfo.needsVae);
+  const partsMissing = partsNeeded && ((partsInfo!.needsTextEncoder && !partsPick.te) || (partsInfo!.needsVae && !partsPick.vae));
+  const partsDownloading = Object.values(partDl).some((d) => d.state === "waiting" || d.state === "downloading");
   const [steps, setSteps] = useState(28);
   const [cfg, setCfg] = useState(5.5);
   const [sampler, setSampler] = useState("euler_ancestral");
@@ -204,6 +268,8 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
   const [gate, setGate] = useState<GatePreset>("standard");
   const [composed, setComposed] = useState<Composed | null>(null);
   const [size, setSize] = useState<[number, number]>([832, 1216]);
+  // 焼く大きさ: 読み込んだ画像の設定 → img2img のもとの画像の縦横比 → ベースモデルと構図から自動
+  const [fireW, fireH] = sizeOverride ?? (initImage ? fitToImage(initImage.width, initImage.height, size) : size);
   const [running, setRunning] = useState(false);
   const [update, setUpdate] = useState<RunUpdate | null>(null);
   const [pots, setPots] = useState<{ state: PotState; image: string | null }[]>([]);
@@ -278,6 +344,13 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
       setHires(p.hires ? hiresSpecFrom(p.hires, upscaleModels).spec : null);
       setHiresSource(p.hires ? p.hires.upscaler : null);
     }
+    if (p.initImage !== undefined) {
+      if (p.initImage) void loadInitImage(p.initImage.path, p.initImage.denoise);
+      else {
+        setInitImage(null);
+        setInitError(null);
+      }
+    }
     if (p.baseModel) setBaseModel(p.baseModel);
     if (p.checkpoint) {
       // 一覧にまだなければ（置いたばかりなど）そのまま入れ、焼成の画面を開いたときの読み直しで一覧の書き方に合わせる
@@ -307,9 +380,41 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
         p.seed != null ? "同じシードで1枚焼きます" : "",
         p.negative?.trim() ? "取り込んだネガティブは「本文の道具」で外せます" : "",
         p.hires ? "高解像度化（Hires）も設定しました" : "",
+        p.initImage ? "img2img のもとの画像も入れました（強さは「焼き方」で選べます）" : "",
         pendingLoras > 0 ? `ComfyUI にまだない LoRA ${pendingLoras} 件も入れました（そろうまで焼けません）` : "",
       ].filter(Boolean);
       toast(`${what}を読み込みました${extra.length ? `。${extra.join("。")}` : ""}`, pendingLoras > 0 ? "warn" : "good");
+    }
+  }
+
+  /** img2img のもとの画像にする（大きさを調べ、画面で見られるようにする）。強さがなければ今の値のまま */
+  async function loadInitImage(path: string, denoise?: number | null) {
+    setInitError(null);
+    try {
+      const info = await api.initImageInfo(path);
+      setInitImage((cur) => ({
+        path: info.path,
+        width: info.width,
+        height: info.height,
+        denoise: clamp(denoise ?? cur?.denoise ?? INIT_DENOISE, INIT_DENOISE_MIN, 1),
+      }));
+    } catch (e) {
+      setInitError(`img2img のもとの画像を使えません: ${String(e)}`);
+    }
+  }
+
+  /** img2img のもとの画像を選ぶ（エクスプローラー） */
+  async function pickInitImage() {
+    try {
+      const picked = await openDialog({
+        multiple: false,
+        directory: false,
+        defaultPath: initImage?.path,
+        filters: [{ name: "画像（PNG・JPEG・WebP）", extensions: ["png", "jpg", "jpeg", "webp"] }],
+      });
+      if (typeof picked === "string") await loadInitImage(picked);
+    } catch (e) {
+      setInitError(`画像を選べませんでした: ${String(e)}`);
     }
   }
 
@@ -413,12 +518,76 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
         .catch(() => {}),
     ]);
     setReloadingModels(false);
+    setPartsTick((t) => t + 1);
   }, [connected, baseUrl]);
 
   // つないだとき、この画面を開いたときに読み直す（ほかの画面でモデルを入れたあとでも出るように）
   useEffect(() => {
     if (active) refreshModels();
   }, [active, refreshModels]);
+
+  // 選んだモデルが、テキストエンコーダー・VAE を別に読み込む必要があるか（拡散モデルだけの Anima など）を調べる
+  useEffect(() => {
+    const ck = checkpoint.trim();
+    if (!connected || !ck) {
+      setPartsInfo(null);
+      return;
+    }
+    let alive = true;
+    api
+      .modelParts(baseUrl, ck)
+      .then((info) => {
+        if (!alive) return;
+        setPartsInfo(info);
+        // 前にこのモデルで選んだもの（一覧にあれば）を先に、なければ勧めるもの
+        const saved = loadPartsPick(ck);
+        const keep = (list: string[], v: string | undefined) => (v && list.includes(v) ? v : null);
+        setPartsPick({
+          te: info.needsTextEncoder ? (keep(info.textEncoders, saved?.te) ?? info.suggestTextEncoder ?? "") : "",
+          type: info.family ? info.clipType : (keep(info.clipTypes, saved?.type) ?? info.clipType),
+          vae: info.needsVae ? (keep(info.vaes, saved?.vae) ?? info.suggestVae ?? "") : "",
+        });
+      })
+      .catch(() => {
+        if (alive) setPartsInfo(null);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [connected, baseUrl, checkpoint, partsTick]);
+
+  // 「Hugging Face から入れる」のダウンロードの進み具合。終わったら一覧を読み直して当てはめる
+  useEffect(
+    () =>
+      onEvent<DownloadUpdate>("download-update", (u) => {
+        setPartDl((cur) => (u.key in cur ? { ...cur, [u.key]: u } : cur));
+        if (u.state === "done" && u.key.startsWith("hf:")) setPartsTick((t) => t + 1);
+      }),
+    [],
+  );
+
+  /** 別に読み込むものを選ぶ（モデルごとに覚える） */
+  function pickPart(next: Partial<PartsPick>) {
+    const merged = { ...partsPick, ...next };
+    setPartsPick(merged);
+    if (checkpoint.trim()) savePartsPick(checkpoint.trim(), merged);
+  }
+
+  /** 勧めるテキストエンコーダー・VAE を Hugging Face から入れる（models\text_encoders・models\vae に置く） */
+  async function downloadParts(files: PartFile[]) {
+    for (const f of files) {
+      const key = `hf:${f.repo}/${f.path}`;
+      setPartDl((cur) => ({ ...cur, [key]: { key, name: f.file, state: "waiting", received: 0, total: f.size, dest: "", message: null } }));
+      try {
+        await api.hfDownload({ repo: f.repo, path: f.path, kind: f.kind, baseModel: "", sha256: f.sha256, license: f.license });
+      } catch (e) {
+        const message = String(e);
+        setPartDl((cur) => ({ ...cur, [key]: { ...cur[key], state: "error", message } }));
+        // もう置いてあるなら、ComfyUI に読み直してもらって当てはめる
+        if (message.includes("すでに")) setPartsTick((t) => t + 1);
+      }
+    }
+  }
 
   // ComfyUI の一覧が変わったら（ダウンロードが終わった・ON にしたなど）、まだ一覧になかった LoRA を当てはめ直す
   useEffect(() => {
@@ -444,7 +613,7 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
 
   // 設定が変わるたびに、焼成前のチェックをやり直す
   useEffect(() => {
-    const [width, height] = sizeOverride ?? size;
+    const [width, height] = [fireW, fireH];
     const timer = setTimeout(() => {
       api
         .preflight({
@@ -461,7 +630,7 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
         .catch(() => setWarnings([]));
     }, 300);
     return () => clearTimeout(timer);
-  }, [baseModel, checkpoint, ckptBase, composed, body, size, sizeOverride, steps, cfg, loras, loraBase, triggerWords]);
+  }, [baseModel, checkpoint, ckptBase, composed, body, fireW, fireH, steps, cfg, loras, loraBase, triggerWords]);
 
   // ComfyUI で選べるサンプラーとスケジューラー
   useEffect(() => {
@@ -514,7 +683,7 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
   /** 今の画面の設定を、焼成に渡す形にする（シードは呼び出し側で決める）。 */
   function currentParams(seed: number): GenParams | null {
     if (!composed) return null;
-    const [width, height] = sizeOverride ?? size;
+    const [width, height] = [fireW, fireH];
     return {
       positive: composed.positive,
       negative: composed.negative,
@@ -530,6 +699,15 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
       loras,
       clip_skip: clipSkip > 1 ? clipSkip : null,
       hires,
+      init_image: initImage ? { path: initImage.path, denoise: initImage.denoise } : null,
+      parts:
+        partsNeeded && partsInfo
+          ? {
+              text_encoder: partsInfo.needsTextEncoder ? partsPick.te || null : null,
+              clip_type: partsPick.type || partsInfo.clipType,
+              vae: partsInfo.needsVae ? partsPick.vae || null : null,
+            }
+          : null,
     };
   }
 
@@ -590,8 +768,16 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
     }
   }
 
-  const fireHint = !connected ? "ComfyUI に接続すると焼けます" : !body.trim() ? "本文を入れると焼けます" : xyBusy ? "試し焼きが終わると焼けます" : null;
-  const canFire = !!composed && connected && !!body.trim() && !running && !xyBusy;
+  const fireHint = !connected
+    ? "ComfyUI に接続すると焼けます"
+    : !body.trim()
+      ? "本文を入れると焼けます"
+      : partsMissing
+        ? "別に読み込むもの（テキストエンコーダー・VAE）を選ぶと焼けます"
+        : xyBusy
+          ? "試し焼きが終わると焼けます"
+          : null;
+  const canFire = !!composed && connected && !!body.trim() && !running && !xyBusy && !partsMissing;
 
   async function start() {
     const req = buildRequest();
@@ -656,7 +842,7 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
   const rejected = (update?.cracked ?? 0) + (update?.bisque ?? 0);
   const finished = update !== null && !["firing", "paused", "notice"].includes(update.phase);
 
-  const [w, h] = sizeOverride ?? size;
+  const [w, h] = [fireW, fireH];
   const detailSummary = [
     `${steps} ステップ`,
     `CFG ${cfg}`,
@@ -905,6 +1091,96 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
                 <input id="ckpt" className="input" value={checkpoint} placeholder="例: anime-xl-v3.safetensors" onChange={(e) => setCheckpoint(e.target.value)} disabled={running} />
               )}
             </div>
+            {/* 拡散モデルだけのモデル（Anima など）: テキストエンコーダー・VAE を別のファイルから読む */}
+            {partsNeeded && partsInfo && (
+              <div className="field">
+                <span className="field-label" id="parts-label">
+                  別に読み込むもの{partsInfo.family ? `（${partsInfo.family}）` : ""}
+                </span>
+                <div className="parts-box" role="group" aria-labelledby="parts-label">
+                  <p className="parts-note">
+                    このモデルは拡散モデルだけのファイル（UNET 型）で、
+                    {[partsInfo.needsTextEncoder && "テキストエンコーダー（CLIP）", partsInfo.needsVae && "VAE"].filter(Boolean).join("と")}
+                    が入っていません。下のファイルを一緒に読み込んで焼きます。
+                  </p>
+                  {partsInfo.comfyError && <p className="parts-warn">ComfyUI に一覧を聞けませんでした: {partsInfo.comfyError}</p>}
+                  {partsInfo.needsTextEncoder && (
+                    <div className="parts-row">
+                      <label htmlFor="parts-te">テキストエンコーダー</label>
+                      <select id="parts-te" className="select" value={partsPick.te} onChange={(e) => pickPart({ te: e.target.value })} disabled={running}>
+                        <option value="">{partsInfo.textEncoders.length > 0 ? "選んでください" : "手持ちにありません"}</option>
+                        {partsInfo.textEncoders.map((n) => (
+                          <option key={n} value={n}>
+                            {n}
+                            {n === partsInfo.suggestTextEncoder ? "（おすすめ）" : ""}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                  {partsInfo.needsTextEncoder && !partsInfo.family && partsInfo.clipTypes.length > 0 && (
+                    <div className="parts-row">
+                      <label htmlFor="parts-type">テキストエンコーダーの種類</label>
+                      <select id="parts-type" className="select" value={partsPick.type || partsInfo.clipType} onChange={(e) => pickPart({ type: e.target.value })} disabled={running}>
+                        {partsInfo.clipTypes.map((t) => (
+                          <option key={t} value={t}>
+                            {t}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                  {partsInfo.needsVae && (
+                    <div className="parts-row">
+                      <label htmlFor="parts-vae">VAE</label>
+                      <select id="parts-vae" className="select" value={partsPick.vae} onChange={(e) => pickPart({ vae: e.target.value })} disabled={running}>
+                        <option value="">{partsInfo.vaes.length > 0 ? "選んでください" : "手持ちにありません"}</option>
+                        {partsInfo.vaes.map((n) => (
+                          <option key={n} value={n}>
+                            {n}
+                            {n === partsInfo.suggestVae ? "（おすすめ）" : ""}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                  {partsInfo.downloads.length > 0 && (
+                    <div className="parts-dl">
+                      <span>
+                        {partsInfo.family} の公式のファイルが手持ちにありません:{" "}
+                        {partsInfo.downloads.map((d) => `${d.file}（${formatBytes(d.size)}）`).join("・")}
+                      </span>
+                      <button type="button" className="btn small primary" onClick={() => void downloadParts(partsInfo.downloads)} disabled={partsDownloading}>
+                        {partsDownloading ? "入れています…" : `Hugging Face から入れる（${formatBytes(partsInfo.downloads.reduce((n, d) => n + d.size, 0))}）`}
+                      </button>
+                      {partsInfo.downloads.map((d) => {
+                        const u = partDl[`hf:${d.repo}/${d.path}`];
+                        if (!u) return null;
+                        const pct = u.total ? Math.floor((100 * u.received) / u.total) : 0;
+                        const text =
+                          u.state === "waiting"
+                            ? "待っています"
+                            : u.state === "downloading"
+                              ? `ダウンロード中 ${pct}%`
+                              : u.state === "done"
+                                ? "入れました"
+                                : u.state === "cancelled"
+                                  ? "中止しました"
+                                  : `入れられませんでした: ${u.message ?? ""}`;
+                        return (
+                          <span key={d.path} className={`parts-dl-state${u.state === "error" ? " bad" : ""}`} role="status">
+                            {d.file}: {text}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  )}
+                  {!partsInfo.family && (
+                    <p className="parts-note">Kiln が組み合わせを知っているのは Anima だけです。ほかのモデルは、そのモデルの説明にあるテキストエンコーダー・種類・VAE を選んでください。</p>
+                  )}
+                </div>
+              </div>
+            )}
             <div className="grid-2">
               <div className="field">
                 <label htmlFor="base">ベースモデル</label>
@@ -1033,6 +1309,74 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
               )}
             </div>
 
+            {/* img2img: もとの画像から焼く */}
+            <div className="field">
+              <span className="field-label" id="init-label">
+                もとの画像（img2img）
+              </span>
+              {initImage ? (
+                <div className="init-image" role="group" aria-labelledby="init-label">
+                  <img className="init-thumb" src={fileUrl(initImage.path)} alt="img2img のもとの画像" />
+                  <div className="init-body">
+                    <span className="init-name" title={initImage.path}>
+                      {initImage.path.split(/[\\/]/).pop()}
+                    </span>
+                    <span className="muted">
+                      {initImage.width} × {initImage.height}。
+                      {initImage.width === w && initImage.height === h
+                        ? "この大きさのまま、この画像から焼きます"
+                        : Math.abs((initImage.width * h) / (initImage.height * w) - 1) < 0.01
+                          ? `${w} × ${h} に拡大・縮小して、この画像から焼きます`
+                          : `${w} × ${h} にそろえて（縦横比が違うので真ん中で切って）、この画像から焼きます`}
+                    </span>
+                    <label htmlFor="init-denoise" className="init-strength">
+                      強さ <strong>{initImage.denoise.toFixed(2)}</strong>
+                      <span className="muted">小さいほどもとの画像に近く、大きいほど作り直します</span>
+                    </label>
+                    <input
+                      id="init-denoise"
+                      className="init-range"
+                      type="range"
+                      min={INIT_DENOISE_MIN}
+                      max={1}
+                      step={0.05}
+                      value={initImage.denoise}
+                      onChange={(e) => setInitImage({ ...initImage, denoise: clamp(Number(e.target.value), INIT_DENOISE_MIN, 1) })}
+                      disabled={running}
+                    />
+                    <div className="row-actions">
+                      <button type="button" className="btn small" onClick={() => void pickInitImage()} disabled={running || !inTauri()}>
+                        画像を変える
+                      </button>
+                      <button
+                        type="button"
+                        className="btn small"
+                        onClick={() => {
+                          setInitImage(null);
+                          setInitError(null);
+                        }}
+                        disabled={running}
+                      >
+                        外す（txt2img に戻す）
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="row-actions">
+                  <button type="button" className="btn" onClick={() => void pickInitImage()} disabled={running || !inTauri()} title={inTauri() ? "PNG・JPEG・WebP の画像を選びます" : "アプリの中でだけ使えます"}>
+                    画像を選んで img2img にする…
+                  </button>
+                  <span className="muted">窯出しの画像・作例の右クリックの「この画像で img2img」からも入れられます。</span>
+                </div>
+              )}
+              {initError && (
+                <p className="error" role="alert">
+                  {initError}
+                </p>
+              )}
+            </div>
+
             <Fold id="fire.detail" variant="sub" title="詳しい設定" summary={detailSummary}>
               <div>
                 <button type="button" className="btn" onClick={autoSet} disabled={running}>
@@ -1096,7 +1440,11 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
                 </div>
               </div>
               <p className="muted" style={{ margin: 0 }}>
-                {sizeOverride ? `解像度 ${w} × ${h}（元の画像と同じ）` : `解像度 ${w} × ${h}（ベースモデルと構図から自動）`}
+                {sizeOverride
+                  ? `解像度 ${w} × ${h}（元の画像と同じ）`
+                  : initImage
+                    ? `解像度 ${w} × ${h}（img2img のもとの画像の縦横比）`
+                    : `解像度 ${w} × ${h}（ベースモデルと構図から自動）`}
                 {hires && `。高解像度化で ${hiresSize(w, h, hires.scale).join(" × ")} に仕上げます`}
               </p>
               <label className="check-line">
@@ -1176,6 +1524,11 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
                   <button type="button" className="btn small" onClick={() => setFixedSeed(null)} disabled={running}>
                     固定をやめる
                   </button>
+                  {target > 1 && (
+                    <span className="muted">
+                      2 枚目からは 1 ずつ足したシード（{fixedSeed + 1}、{fixedSeed + 2}…）で焼きます
+                    </span>
+                  )}
                 </div>
               )}
               <div className="field">

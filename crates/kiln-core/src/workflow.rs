@@ -64,6 +64,105 @@ pub struct GenParams {
     /// 高解像度化（1 回目のあと拡大して、もう一度焼く）。None なら 1 回だけ
     #[serde(default)]
     pub hires: Option<HiresSpec>,
+    /// img2img のもとの画像。None なら txt2img（何もないところから焼く）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub init_image: Option<InitImage>,
+    /// モデルのファイルに入っていないテキストエンコーダー・VAE を、別のファイルから読み込む（拡散モデルだけの UNET 型のモデル: Anima など）。
+    /// None ならモデルのファイルに入っているものを使う
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parts: Option<ModelParts>,
+}
+
+/// モデルのファイルに入っていないものを、別のファイルから読み込む（拡散モデルだけの UNET 型のモデル: Anima など）。
+/// ふつうのチェックポイントには拡散モデル・テキストエンコーダー（CLIP）・VAE がそろっているが、拡散モデルだけを配るモデルは
+/// テキストエンコーダーと VAE を別のファイル（ComfyUI の models\text_encoders・models\vae）に置く。
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct ModelParts {
+    /// テキストエンコーダー（ComfyUI の CLIPLoader で読む。models\text_encoders のファイル）。None ならモデルのファイルのもの
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_encoder: Option<String>,
+    /// テキストエンコーダーの種類（CLIPLoader の type。空なら stable_diffusion。Anima は stable_diffusion）
+    #[serde(default)]
+    pub clip_type: String,
+    /// VAE（ComfyUI の VAELoader で読む。models\vae のファイル）。None ならモデルのファイルのもの
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vae: Option<String>,
+}
+
+impl ModelParts {
+    /// 別に読み込むテキストエンコーダー（空の名前は選んでいないとみなす）。
+    pub fn text_encoder_name(&self) -> Option<&str> {
+        self.text_encoder.as_deref().map(str::trim).filter(|s| !s.is_empty())
+    }
+
+    /// 別に読み込む VAE（空の名前は選んでいないとみなす）。
+    pub fn vae_name(&self) -> Option<&str> {
+        self.vae.as_deref().map(str::trim).filter(|s| !s.is_empty())
+    }
+
+    /// CLIPLoader の type。
+    pub fn clip_type(&self) -> &str {
+        match self.clip_type.trim() {
+            "" => "stable_diffusion",
+            t => t,
+        }
+    }
+}
+
+/// Kiln が差し込む、別に読み込むテキストエンコーダー（CLIPLoader）のノード ID。
+pub const PART_TEXT_ENCODER_ID: &str = "kiln_text_encoder";
+/// Kiln が差し込む、別に読み込む VAE（VAELoader）のノード ID。
+pub const PART_VAE_ID: &str = "kiln_vae";
+
+/// チェックポイント（`ckpt`）の CLIP・VAE を使っている入力を、別に読み込んだテキストエンコーダー・VAE につなぎ替える。
+/// モデル（拡散モデル）はチェックポイントのまま（CheckpointLoaderSimple は拡散モデルだけのファイルも読める）。
+/// 戻り値は、LoRA に渡す CLIP の出どころ（ノード ID とスロット）。
+fn insert_parts(g: &mut Map<String, Value>, ckpt: &str, parts: &ModelParts) -> (String, u64) {
+    let mut clip_from = (ckpt.to_string(), 1);
+    if let Some(te) = parts.text_encoder_name() {
+        let targets = consumers(g, ckpt, 1, &[]);
+        g.insert(
+            PART_TEXT_ENCODER_ID.into(),
+            serde_json::json!({ "class_type": "CLIPLoader", "inputs": { "clip_name": te, "type": parts.clip_type() } }),
+        );
+        relink(g, targets, PART_TEXT_ENCODER_ID, 0);
+        clip_from = (PART_TEXT_ENCODER_ID.to_string(), 0);
+    }
+    if let Some(vae) = parts.vae_name() {
+        let targets = consumers(g, ckpt, 2, &[]);
+        g.insert(
+            PART_VAE_ID.into(),
+            serde_json::json!({ "class_type": "VAELoader", "inputs": { "vae_name": vae } }),
+        );
+        relink(g, targets, PART_VAE_ID, 0);
+    }
+    clip_from
+}
+
+/// img2img: もとの画像から焼く（A1111 の img2img）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct InitImage {
+    /// もとの画像のファイル（この PC のパス。png・jpg・webp）
+    pub path: String,
+    /// 強さ（denoise。0〜1。小さいほどもとの画像に近く、1 だともとの画像をほとんど使わない）
+    pub denoise: f32,
+    /// ComfyUI の input フォルダに上げたときの名前（焼成の最初に Kiln が入れる。画面からは渡さない）
+    #[serde(skip)]
+    pub uploaded: Option<String>,
+}
+
+/// img2img の強さの下限（0 だとサンプラーが何もしない）。
+pub const INIT_DENOISE_MIN: f32 = 0.05;
+
+impl InitImage {
+    /// サンプラーに渡す強さ（範囲の外は丸める）。
+    pub fn strength(&self) -> f32 {
+        if self.denoise.is_finite() {
+            self.denoise.clamp(INIT_DENOISE_MIN, 1.0)
+        } else {
+            1.0
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -127,6 +226,8 @@ impl Default for GenParams {
             loras: Vec::new(),
             clip_skip: None,
             hires: None,
+            init_image: None,
+            parts: None,
         }
     }
 }
@@ -272,6 +373,50 @@ fn insert_hires(g: &mut Map<String, Value>, sampler: &str, p: &GenParams, h: &Hi
     relink(g, targets, "kiln_hires_sampler", 0);
 }
 
+/// Kiln が差し込む img2img のノード ID（もとの画像の読み込み・大きさをそろえる・潜在に変える）。
+const INIT_LOAD_ID: &str = "kiln_init_load";
+const INIT_SCALE_ID: &str = "kiln_init_scale";
+const INIT_ENCODE_ID: &str = "kiln_init_encode";
+
+/// img2img: もとの画像を読み込み、焼く大きさにそろえて（縦横比が違うときは真ん中で切る）潜在に変え、
+/// 1 回目のサンプラーの潜在の入力にする。強さは、KSampler なら denoise、KSamplerAdvanced なら
+/// 始めるステップで表す（KSampler の denoise と同じく、実際に焼くステップ数は steps のまま）。
+/// 使わなくなった EmptyLatentImage は残す（ComfyUI はつながっていないノードを動かさない。メタデータの要約が大きさを読む）。
+fn insert_img2img(g: &mut Map<String, Value>, sampler: &str, vae: Value, p: &GenParams, init: &InitImage) {
+    let image = init.uploaded.clone().unwrap_or_else(|| init.path.clone());
+    g.insert(INIT_LOAD_ID.into(), serde_json::json!({ "class_type": "LoadImage", "inputs": { "image": image } }));
+    g.insert(
+        INIT_SCALE_ID.into(),
+        serde_json::json!({
+            "class_type": "ImageScale",
+            "inputs": { "image": [INIT_LOAD_ID, 0], "upscale_method": "lanczos", "width": p.width, "height": p.height, "crop": "center" }
+        }),
+    );
+    g.insert(
+        INIT_ENCODE_ID.into(),
+        serde_json::json!({ "class_type": "VAEEncode", "inputs": { "pixels": [INIT_SCALE_ID, 0], "vae": vae } }),
+    );
+    let denoise = init.strength();
+    let Some(node) = g.get_mut(sampler) else {
+        return;
+    };
+    let advanced = class_of(node) == Some("KSamplerAdvanced");
+    let Some(inputs) = node.get_mut("inputs").and_then(Value::as_object_mut) else {
+        return;
+    };
+    inputs.insert("latent_image".into(), serde_json::json!([INIT_ENCODE_ID, 0]));
+    if advanced {
+        // KSampler の denoise と同じ: 全体を steps / denoise ステップとして、最後の steps ステップだけ焼く
+        let steps = p.steps.max(1);
+        let total = ((steps as f32 / denoise).floor() as u32).max(steps);
+        inputs.insert("steps".into(), total.into());
+        inputs.insert("start_at_step".into(), (total - steps).into());
+        inputs.insert("add_noise".into(), "enable".into());
+    } else {
+        inputs.insert("denoise".into(), serde_json::json!(denoise));
+    }
+}
+
 /// `[node, slot]` 形式の接続か。
 fn is_link_to(v: &Value, node: &str, slot: u64) -> bool {
     v.as_array().is_some_and(|a| {
@@ -285,20 +430,21 @@ fn is_link_to(v: &Value, node: &str, slot: u64) -> bool {
     })
 }
 
-/// チェックポイントの出力（model と clip）を使っている入力を、LoRA を通した出力につなぎ替える。
-fn insert_loras(g: &mut Map<String, Value>, ckpt: &str, loras: &[LoraSpec]) {
+/// チェックポイントの出力（model）と CLIP（`clip_from`。ふつうはチェックポイントの clip、テキストエンコーダーを別に読むときはその出力）を
+/// 使っている入力を、LoRA を通した出力につなぎ替える。
+fn insert_loras(g: &mut Map<String, Value>, ckpt: &str, clip_from: (&str, u64), loras: &[LoraSpec]) {
     if loras.is_empty() {
         return;
     }
-    // 先に、つなぎ替える入力（ノードID, 入力名, スロット）を集める
+    // 先に、つなぎ替える入力（ノードID, 入力名, LoRA の出力のスロット）を集める
     let mut targets: Vec<(String, String, u64)> = Vec::new();
     for (id, node) in g.iter() {
         if let Some(inputs) = node.get("inputs").and_then(Value::as_object) {
             for (key, v) in inputs {
-                for slot in [0u64, 1] {
-                    if is_link_to(v, ckpt, slot) {
-                        targets.push((id.clone(), key.clone(), slot));
-                    }
+                if is_link_to(v, ckpt, 0) {
+                    targets.push((id.clone(), key.clone(), 0));
+                } else if is_link_to(v, clip_from.0, clip_from.1) {
+                    targets.push((id.clone(), key.clone(), 1));
                 }
             }
         }
@@ -306,13 +452,14 @@ fn insert_loras(g: &mut Map<String, Value>, ckpt: &str, loras: &[LoraSpec]) {
     let mut prev = ckpt.to_string();
     for (i, lora) in loras.iter().enumerate() {
         let id = format!("kiln_lora_{i}");
+        let clip = if i == 0 { serde_json::json!([clip_from.0, clip_from.1]) } else { serde_json::json!([prev, 1]) };
         g.insert(
             id.clone(),
             serde_json::json!({
                 "class_type": "LoraLoader",
                 "inputs": {
                     "model": [prev, 0],
-                    "clip": [prev, 1],
+                    "clip": clip,
                     "lora_name": lora.name,
                     "strength_model": lora.strength,
                     "strength_clip": lora.strength
@@ -503,19 +650,53 @@ impl Workflow {
             set(&s.checkpoint, "ckpt_name", ckpt.clone().into());
         }
         set(&s.save, "filename_prefix", p.filename_prefix.clone().into());
+        let separate_te = p.parts.as_ref().and_then(ModelParts::text_encoder_name).is_some();
         if let Some(ckpt) = &s.checkpoint {
-            insert_loras(&mut g, ckpt, &p.loras);
-            // Clip skip は LoRA を通したあとの CLIP に掛ける
-            let clip_from = match p.loras.len() {
-                0 => ckpt.clone(),
-                n => format!("kiln_lora_{}", n - 1),
+            // モデルのファイルにないテキストエンコーダー・VAE を別のファイルから読む（LoRA より先に。LoRA の CLIP もそこから取る）
+            let clip_from = match &p.parts {
+                Some(parts) => insert_parts(&mut g, ckpt, parts),
+                None => (ckpt.clone(), 1),
             };
-            insert_clip_skip(&mut g, &clip_from, p.clip_skip);
+            insert_loras(&mut g, ckpt, (&clip_from.0, clip_from.1), &p.loras);
+            // Clip skip は LoRA を通したあとの CLIP に掛ける。テキストエンコーダーを別に読むモデル（SD 系の CLIP でない）には掛けない
+            if !separate_te {
+                let clip_from = match p.loras.len() {
+                    0 => ckpt.clone(),
+                    n => format!("kiln_lora_{}", n - 1),
+                };
+                insert_clip_skip(&mut g, &clip_from, p.clip_skip);
+            }
+        }
+        // img2img は高解像度化より先に（高解像度化は 1 回目の結果を拡大する）。VAE を別に読むなら、もとの画像もその VAE で潜在に変える
+        let init_vae = self.img2img_vae().map(|v| match (&s.checkpoint, p.parts.as_ref().and_then(ModelParts::vae_name)) {
+            (Some(ckpt), Some(_)) if is_link_to(&v, ckpt, 2) => serde_json::json!([PART_VAE_ID, 0]),
+            _ => v,
+        });
+        if let (Some(sampler), Some(init), Some(vae)) = (&s.sampler, &p.init_image, init_vae) {
+            insert_img2img(&mut g, sampler, vae, p, init);
         }
         if let (Some(sampler), Some(h)) = (&s.sampler, &p.hires) {
             insert_hires(&mut g, sampler, p, h);
         }
         Value::Object(g)
+    }
+
+    /// モデルを読み込むノード（CheckpointLoaderSimple）の ID。ないワークフロー（自作の UNETLoader など）では None。
+    pub fn checkpoint_node(&self) -> Option<&str> {
+        self.slots.checkpoint.as_deref()
+    }
+
+    /// img2img でもとの画像を潜在に変えるときの VAE への接続。サンプラーの結果を VAE デコードしているノードの VAE、
+    /// なければチェックポイントの VAE。どちらもなければ None（このワークフローでは img2img ができない）。
+    pub fn img2img_vae(&self) -> Option<Value> {
+        let sampler = self.slots.sampler.as_deref()?;
+        let decoded = consumers(&self.graph, sampler, 0, &[]).into_iter().find_map(|(id, key)| {
+            let node = self.graph.get(&id)?;
+            (key == "samples" && class_of(node) == Some("VAEDecode"))
+                .then(|| node.get("inputs")?.get("vae").cloned())
+                .flatten()
+        });
+        decoded.or_else(|| self.slots.checkpoint.as_ref().map(|c| serde_json::json!([c, 2])))
     }
 
     /// 保存ノードに入る画像（VAE デコード結果）への接続。タガーにも同じ画像を渡すために使う。
@@ -882,6 +1063,168 @@ mod tests {
         assert_eq!(g["kiln_hires_upscale"]["inputs"]["samples"], json!(["1", 0]));
         assert_eq!(g["6"]["inputs"]["latent"], json!(["kiln_hires_sampler", 0]));
         assert!(g.get("kiln_hires_decode").is_none());
+    }
+
+    #[test]
+    fn loads_the_text_encoder_and_vae_from_separate_files() {
+        use serde_json::json;
+        let wf = Workflow::default_txt2img();
+        let parts = ModelParts {
+            text_encoder: Some("rain-te.safetensors".into()),
+            clip_type: String::new(),
+            vae: Some("rain-vae.safetensors".into()),
+        };
+        let p = GenParams {
+            checkpoint: Some(r"Rain\rain-unet-v1.safetensors".into()),
+            parts: Some(parts.clone()),
+            clip_skip: Some(2),
+            ..Default::default()
+        };
+        let g = wf.apply(&p);
+        assert_eq!(g[PART_TEXT_ENCODER_ID], json!({"class_type": "CLIPLoader", "inputs": {"clip_name": "rain-te.safetensors", "type": "stable_diffusion"}}));
+        assert_eq!(g[PART_VAE_ID], json!({"class_type": "VAELoader", "inputs": {"vae_name": "rain-vae.safetensors"}}));
+        // 本文・ネガティブはテキストエンコーダーから、VAE デコードは別の VAE から。拡散モデルはチェックポイントのまま
+        assert_eq!(g["6"]["inputs"]["clip"], json!([PART_TEXT_ENCODER_ID, 0]));
+        assert_eq!(g["7"]["inputs"]["clip"], json!([PART_TEXT_ENCODER_ID, 0]));
+        assert_eq!(g["8"]["inputs"]["vae"], json!([PART_VAE_ID, 0]));
+        assert_eq!(g["3"]["inputs"]["model"], json!(["4", 0]));
+        assert_eq!(g["4"]["inputs"]["ckpt_name"], r"Rain\rain-unet-v1.safetensors");
+        // Clip skip（SD の CLIP の層の話）は掛けない
+        assert!(g.get(CLIP_SKIP_NODE_ID).is_none());
+
+        // LoRA の CLIP もテキストエンコーダーから取る
+        let p = GenParams {
+            loras: vec![
+                LoraSpec { name: "rain-style_v01.safetensors".into(), strength: 0.8 },
+                LoraSpec { name: "paper_cut.safetensors".into(), strength: 0.5 },
+            ],
+            ..p
+        };
+        let g = wf.apply(&p);
+        assert_eq!(g["kiln_lora_0"]["inputs"]["model"], json!(["4", 0]));
+        assert_eq!(g["kiln_lora_0"]["inputs"]["clip"], json!([PART_TEXT_ENCODER_ID, 0]));
+        assert_eq!(g["kiln_lora_1"]["inputs"]["clip"], json!(["kiln_lora_0", 1]));
+        assert_eq!(g["6"]["inputs"]["clip"], json!(["kiln_lora_1", 1]));
+        assert_eq!(g["3"]["inputs"]["model"], json!(["kiln_lora_1", 0]));
+        assert_eq!(g["8"]["inputs"]["vae"], json!([PART_VAE_ID, 0]));
+
+        // img2img・高解像度化も別の VAE で潜在に変える・戻す
+        let p = GenParams {
+            init_image: Some(InitImage { path: r"C:\pictures\rain.png".into(), denoise: 0.6, uploaded: Some("kiln/init-0123abcd.png".into()) }),
+            hires: Some(HiresSpec { scale: 1.5, steps: 0, denoise: 0.4, cfg: None, upscaler: HIRES_LANCZOS.into() }),
+            ..p
+        };
+        let g = wf.apply(&p);
+        assert_eq!(g[INIT_ENCODE_ID]["inputs"]["vae"], json!([PART_VAE_ID, 0]));
+        assert_eq!(g["kiln_hires_decode"]["inputs"]["vae"], json!([PART_VAE_ID, 0]));
+        assert_eq!(g["kiln_hires_encode"]["inputs"]["vae"], json!([PART_VAE_ID, 0]));
+
+        // VAE だけを別に読むときは、CLIP はチェックポイントのまま（Clip skip も掛ける）
+        let only_vae = GenParams {
+            checkpoint: Some("rain-maker.safetensors".into()),
+            parts: Some(ModelParts { vae: Some("rain-vae.safetensors".into()), ..Default::default() }),
+            clip_skip: Some(2),
+            ..Default::default()
+        };
+        let g = wf.apply(&only_vae);
+        assert!(g.get(PART_TEXT_ENCODER_ID).is_none());
+        assert_eq!(g["8"]["inputs"]["vae"], json!([PART_VAE_ID, 0]));
+        assert_eq!(g[CLIP_SKIP_NODE_ID]["inputs"]["clip"], json!(["4", 1]));
+        // 名前が空なら選んでいないとみなす（何も足さない）
+        let empty = GenParams { parts: Some(ModelParts { text_encoder: Some("  ".into()), vae: Some(String::new()), ..Default::default() }), ..Default::default() };
+        let g = wf.apply(&empty);
+        assert!(g.get(PART_TEXT_ENCODER_ID).is_none() && g.get(PART_VAE_ID).is_none());
+        assert_eq!(g["6"]["inputs"]["clip"], json!(["4", 1]));
+    }
+
+    #[test]
+    fn img2img_encodes_the_init_image_into_the_first_sampler() {
+        use serde_json::json;
+        let wf = Workflow::default_txt2img();
+        let p = GenParams {
+            width: 832,
+            height: 1216,
+            steps: 30,
+            init_image: Some(InitImage { path: r"C:\pictures\rain.png".into(), denoise: 0.6, uploaded: Some("kiln/init-0123abcd.png".into()) }),
+            hires: Some(HiresSpec { scale: 1.5, steps: 0, denoise: 0.4, cfg: None, upscaler: HIRES_LATENT.into() }),
+            ..Default::default()
+        };
+        let g = wf.apply(&p);
+        // ComfyUI に上げた名前で読み込み、焼く大きさにそろえ（はみ出しは真ん中で切る）、チェックポイントの VAE で潜在に変える
+        assert_eq!(g[INIT_LOAD_ID]["inputs"]["image"], "kiln/init-0123abcd.png");
+        let scale = &g[INIT_SCALE_ID]["inputs"];
+        assert_eq!((scale["image"].clone(), scale["width"].clone(), scale["height"].clone(), scale["crop"].clone()), (json!([INIT_LOAD_ID, 0]), json!(832), json!(1216), json!("center")));
+        assert_eq!(g[INIT_ENCODE_ID]["inputs"], json!({"pixels": [INIT_SCALE_ID, 0], "vae": ["4", 2]}));
+        // 1 回目のサンプラーは、もとの画像から、強さ 0.6 で焼く
+        let first = &g["3"]["inputs"];
+        assert_eq!(first["latent_image"], json!([INIT_ENCODE_ID, 0]));
+        assert!((first["denoise"].as_f64().unwrap() - 0.6).abs() < 1e-6);
+        assert_eq!(first["steps"], 30);
+        // 高解像度化は 1 回目の結果を拡大する（img2img の影響を受けない）
+        assert_eq!(g["kiln_hires_upscale"]["inputs"]["samples"], json!(["3", 0]));
+        // 使わなくなった空の潜在は残り、大きさはメタデータの要約で読める
+        assert_eq!((g["5"]["inputs"]["width"].clone(), g["5"]["inputs"]["height"].clone()), (json!(832), json!(1216)));
+        let s = crate::metadata::summarize_comfy(&g).unwrap();
+        assert_eq!((s.width, s.height), (Some(832), Some(1216)));
+
+        // 指定がなければ txt2img のまま（ノードを足さない）
+        let g = wf.apply(&GenParams::default());
+        assert!(g.get(INIT_LOAD_ID).is_none());
+        assert_eq!(g["3"]["inputs"]["latent_image"], json!(["5", 0]));
+    }
+
+    #[test]
+    fn img2img_on_an_advanced_sampler_starts_partway() {
+        use serde_json::json;
+        let text = r#"{
+            "1": {"class_type": "KSamplerAdvanced", "inputs": {"noise_seed": 0, "steps": 20, "start_at_step": 0, "end_at_step": 10000, "add_noise": "disable", "model": ["4", 0], "positive": ["2", 0], "negative": ["3", 0], "latent_image": ["5", 0]}},
+            "2": {"class_type": "CLIPTextEncode", "inputs": {"text": ""}},
+            "3": {"class_type": "CLIPTextEncode", "inputs": {"text": ""}},
+            "4": {"class_type": "SomeModelLoader", "inputs": {}},
+            "6": {"class_type": "VAEDecode", "inputs": {"samples": ["1", 0], "vae": ["7", 0]}},
+            "7": {"class_type": "VAELoader", "inputs": {"vae_name": "x.safetensors"}},
+            "9": {"class_type": "SaveImage", "inputs": {"images": ["6", 0]}}
+        }"#;
+        let wf = Workflow::from_api_json(text).unwrap();
+        // VAE はサンプラーの結果をデコードしているノードのもの
+        assert_eq!(wf.img2img_vae(), Some(json!(["7", 0])));
+        let p = GenParams {
+            steps: 28,
+            init_image: Some(InitImage { path: "a.png".into(), denoise: 0.6, uploaded: None }),
+            ..Default::default()
+        };
+        let g = wf.apply(&p);
+        let s = &g["1"]["inputs"];
+        // KSampler の denoise 0.6 と同じ: 全体 46 ステップのうち、18 ステップ目から 28 ステップ焼く
+        assert_eq!((s["steps"].clone(), s["start_at_step"].clone(), s["add_noise"].clone()), (json!(46), json!(18), json!("enable")));
+        assert_eq!(s["latent_image"], json!([INIT_ENCODE_ID, 0]));
+        assert!(s.get("denoise").is_none());
+        assert_eq!(g[INIT_ENCODE_ID]["inputs"]["vae"], json!(["7", 0]));
+        // 上げる前の名前は、そのままファイルの名前として渡る（焼成ではいつも上げてから焼く）
+        assert_eq!(g[INIT_LOAD_ID]["inputs"]["image"], "a.png");
+    }
+
+    #[test]
+    fn img2img_needs_a_vae() {
+        let text = r#"{
+            "1": {"class_type": "KSampler", "inputs": {"seed": 0, "positive": ["2", 0], "negative": ["3", 0], "latent_image": ["5", 0]}},
+            "2": {"class_type": "CLIPTextEncode", "inputs": {"text": ""}},
+            "3": {"class_type": "CLIPTextEncode", "inputs": {"text": ""}},
+            "6": {"class_type": "SomeTiledDecode", "inputs": {"latent": ["1", 0]}},
+            "9": {"class_type": "SaveImage", "inputs": {"images": ["6", 0]}}
+        }"#;
+        let wf = Workflow::from_api_json(text).unwrap();
+        assert_eq!(wf.img2img_vae(), None);
+        let g = wf.apply(&GenParams {
+            init_image: Some(InitImage { path: "a.png".into(), denoise: 0.5, uploaded: None }),
+            ..Default::default()
+        });
+        assert!(g.get(INIT_LOAD_ID).is_none());
+        // 強さは 0.05〜1 に丸める
+        let i = InitImage { path: String::new(), denoise: 0.0, uploaded: None };
+        assert!((i.strength() - INIT_DENOISE_MIN).abs() < 1e-6);
+        assert_eq!(InitImage { denoise: 3.0, ..i.clone() }.strength(), 1.0);
+        assert_eq!(InitImage { denoise: f32::NAN, ..i }.strength(), 1.0);
     }
 
     #[test]

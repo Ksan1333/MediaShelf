@@ -64,9 +64,27 @@ pub fn start(app: AppHandle, req: XyRequest) -> Result<i64, String> {
     let mut plan = req.plan.clone();
     plan.base.positive = template::fill_variables(&plan.base.positive, &req.variables);
     // 先に全マスを作ってみて、誤りがあれば焼き始めない
-    let cells = plan.cells().map_err(|e| e.to_string())?;
+    let mut cells = plan.cells().map_err(|e| e.to_string())?;
 
     let wf = runner::load_workflow(&app, req.workflow_id)?;
+    runner::check_init_image(&wf, &plan.base)?;
+    // 別に読み込むテキストエンコーダー・VAE は、焼成の画面で選んでいるモデルのためのもの。モデルを変えるマスでは、
+    // そのモデルに入っていない（要る）ときだけ使う。そのうえで、どのモデルも足りているかを焼く前に確かめる
+    let mut contents: HashMap<String, Option<kiln_core::parts::Contents>> = HashMap::new();
+    for c in cells.iter_mut() {
+        if let (Some(ckpt), Some(_)) = (c.params.checkpoint.clone(), c.params.parts.as_ref()) {
+            let found = *contents.entry(ckpt.clone()).or_insert_with(|| runner::model_contents(&app, &ckpt));
+            if found.is_some_and(|x| !x.needs_parts()) {
+                c.params.parts = None;
+            }
+        }
+    }
+    let mut checked = std::collections::HashSet::new();
+    for c in &cells {
+        if checked.insert(c.params.checkpoint.clone()) {
+            runner::check_model_parts(&app, &wf, &c.params)?;
+        }
+    }
     let state = app.state::<AppState>();
     if state.running.swap(true, Ordering::SeqCst) {
         return Err("すでに焼成中です".into());
@@ -102,9 +120,17 @@ async fn drive(
     let total = cells.len();
     let names = runner::ModelNames::fetch(&client).await;
     let mut cells = cells;
-    let resolved: Result<(), String> = cells
+    let mut resolved: Result<(), String> = cells
         .iter_mut()
         .try_for_each(|c| names.resolve(&mut c.params));
+    // img2img のもとの画像は、最初に 1 回だけ ComfyUI に上げる（全マスで同じ画像）
+    let mut uploaded = HashMap::new();
+    for c in cells.iter_mut() {
+        if resolved.is_err() {
+            break;
+        }
+        resolved = runner::upload_init_image(&client, &mut c.params, &mut uploaded).await;
+    }
     let emit =
         |phase: &'static str, done: usize, cell: Option<XyCellUpdate>, message: Option<String>| {
             let _ = app.emit(
@@ -217,13 +243,13 @@ async fn drive(
                     }
                 }
             }
-            Err(e @ (ComfyError::Unreachable(_) | ComfyError::Rejected(_))) => {
+            Err(e @ (ComfyError::Unreachable(_) | ComfyError::NotResponding(_) | ComfyError::Rejected(_))) => {
                 message = Some(e.to_string());
                 break "error";
             }
             // 温度による緊急中断なら、冷めてからこのマスを焼き直す
             Err(_) if guard.lock().unwrap().is_blocked() => continue,
-            Err(e) => (None, Some(e.to_string())),
+            Err(e) => (None, Some(runner::describe_failure(&e).0)),
         };
         let _ = app.state::<AppState>().store.lock().unwrap().add_xy_cell(
             xy_id,

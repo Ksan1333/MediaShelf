@@ -44,6 +44,24 @@ pub fn is_civitai_image_url(raw: &str) -> bool {
     })
 }
 
+/// Civitai の動画の 1 コマを JPEG にした静止画の URL（一覧に出す小さい版）。
+/// 配信元は、URL の途中の指定を `anim=false,transcode=true,width=…` にして拡張子を `.jpeg` にすると、動画の 1 コマを返す
+/// （`…/<uuid>/original=true/<名前>.mp4` → `…/<uuid>/anim=false,transcode=true,width=450/<名前>.jpeg`）。
+pub fn civitai_still_url(url: &str, width: u32) -> Option<String> {
+    if !is_civitai_image_url(url) {
+        return None;
+    }
+    let url = url.split(['?', '#']).next()?;
+    let (head, name) = url.rsplit_once('/')?;
+    // 途中の指定（original=true・width=450 など）があれば置き換え、なければ足す
+    let base = match head.rsplit_once('/') {
+        Some((b, opt)) if opt.contains('=') => b,
+        _ => head,
+    };
+    let stem = name.rsplit_once('.').map_or(name, |(s, _)| s);
+    (!stem.is_empty()).then(|| format!("{base}/anim=false,transcode=true,width={width}/{stem}.jpeg"))
+}
+
 /// ページの URL から、モデル・画像・投稿のどのページかを見分ける。どれでもなければ None。
 pub fn parse_page_url(raw: &str) -> Option<CivitaiPage> {
     let url = Url::parse(raw.trim()).ok()?;
@@ -145,6 +163,20 @@ impl ImageGen {
     pub fn has_prompt(&self) -> bool {
         !self.prompt.trim().is_empty()
     }
+
+    /// 前の版で読み替えられなかったサンプラー（`ER SDE` など）を、今の読み替えでもう一度試す（保存した作例を読むとき）。
+    pub fn remap_sampler(mut self) -> Self {
+        if self.sampler.is_none() {
+            if let Some(raw) = self.sampler_raw.as_deref() {
+                let (sampler, scheduler) = map_sampler(raw, self.scheduler.as_deref());
+                self.sampler = sampler;
+                if self.scheduler.is_none() {
+                    self.scheduler = scheduler;
+                }
+            }
+        }
+        self
+    }
 }
 
 fn str_of(v: &Value, k: &str) -> Option<String> {
@@ -218,16 +250,83 @@ fn tidy_commas(s: &str) -> String {
         .join("\n")
 }
 
+/// ComfyUI のサンプラーの名前（comfy/samplers.py の SAMPLER_NAMES）。A1111・Civitai の書き方（`ER SDE`・
+/// `Euler A CFG++` など）を、区切りと大文字小文字を除いて照らし合わせるのに使う。
+const COMFY_SAMPLERS: &[&str] = &[
+    "euler",
+    "euler_cfg_pp",
+    "euler_ancestral",
+    "euler_ancestral_cfg_pp",
+    "heun",
+    "heunpp2",
+    "dpm_2",
+    "dpm_2_ancestral",
+    "lms",
+    "dpm_fast",
+    "dpm_adaptive",
+    "dpmpp_2s_ancestral",
+    "dpmpp_2s_ancestral_cfg_pp",
+    "dpmpp_sde",
+    "dpmpp_sde_gpu",
+    "dpmpp_2m",
+    "dpmpp_2m_cfg_pp",
+    "dpmpp_2m_sde",
+    "dpmpp_2m_sde_gpu",
+    "dpmpp_2m_sde_heun",
+    "dpmpp_2m_sde_heun_gpu",
+    "dpmpp_3m_sde",
+    "dpmpp_3m_sde_gpu",
+    "ddpm",
+    "lcm",
+    "ipndm",
+    "ipndm_v",
+    "deis",
+    "res_multistep",
+    "res_multistep_cfg_pp",
+    "res_multistep_ancestral",
+    "res_multistep_ancestral_cfg_pp",
+    "gradient_estimation",
+    "gradient_estimation_cfg_pp",
+    "er_sde",
+    "seeds_2",
+    "seeds_3",
+    "sa_solver",
+    "sa_solver_pece",
+    "ddim",
+    "uni_pc",
+    "uni_pc_bh2",
+];
+
+/// ComfyUI のスケジューラーの名前（comfy/samplers.py の SCHEDULER_NAMES）。
+const COMFY_SCHEDULERS: &[&str] = &["simple", "sgm_uniform", "karras", "exponential", "ddim_uniform", "beta", "normal", "linear_quadratic", "kl_optimal"];
+
+/// 照らし合わせ用の形: 英小文字と数字だけ。`++` は `pp`、単語の `a` は `ancestral`（`Euler a`・`DPM2 a`）。
+fn sampler_key(s: &str) -> String {
+    let lower = s.trim().to_ascii_lowercase().replace("++", "pp");
+    lower
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(|w| if w == "a" { "ancestral" } else { w })
+        .collect()
+}
+
 /// A1111 などのサンプラーの名前を、ComfyUI のサンプラーとスケジューラーに読み替える。
-/// ComfyUI の名前（`euler_ancestral` など）はそのまま通す。
+/// ComfyUI の名前（`euler_ancestral` など）はそのまま通す。表にない書き方は、ComfyUI のサンプラーの名前と
+/// 区切り・大文字小文字を除いて照らし合わせる（`ER SDE` → `er_sde`、`Res Multistep` → `res_multistep`）。
 pub fn map_sampler(raw: &str, schedule: Option<&str>) -> (Option<String>, Option<String>) {
     let mut name = raw.trim().to_ascii_lowercase();
     let mut scheduler = None;
+    // もとから ComfyUI の書き方か（A1111 の書き方の「Restart」などを、そのまま通さないため）
+    let comfy_style = !raw.trim().is_empty()
+        && raw.trim().chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
     for (suffix, sch) in [
         (" karras", "karras"),
         (" exponential", "exponential"),
         (" sgm uniform", "sgm_uniform"),
         (" beta", "beta"),
+        (" kl optimal", "kl_optimal"),
+        (" linear quadratic", "linear_quadratic"),
+        (" ddim uniform", "ddim_uniform"),
     ] {
         if let Some(n) = name.strip_suffix(suffix) {
             name = n.trim().to_string();
@@ -242,7 +341,10 @@ pub fn map_sampler(raw: &str, schedule: Option<&str>) -> (Option<String>, Option
             "simple" => Some("simple".to_string()),
             "normal" | "uniform" => Some("normal".to_string()),
             "beta" => Some("beta".to_string()),
-            _ => None,
+            other => {
+                let k = sampler_key(other);
+                COMFY_SCHEDULERS.iter().find(|n| sampler_key(n) == k).map(|n| n.to_string())
+            }
         });
     }
     let sampler = match name.as_str() {
@@ -263,14 +365,15 @@ pub fn map_sampler(raw: &str, schedule: Option<&str>) -> (Option<String>, Option
         "ddim" => "ddim",
         "uni_pc" | "unipc" => "uni_pc",
         "lcm" => "lcm",
-        // ComfyUI の名前（英小文字と _ だけ）はそのまま
-        n if !n.is_empty()
-            && n.chars()
-                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_') =>
-        {
-            return (Some(n.to_string()), scheduler);
+        // ComfyUI の書き方（英小文字・数字・_ だけ）で書かれていれば、そのまま（追加のノードのサンプラーもある）
+        n if comfy_style => return (Some(n.to_string()), scheduler),
+        n => {
+            let k = sampler_key(n);
+            match COMFY_SAMPLERS.iter().find(|c| !k.is_empty() && sampler_key(c) == k) {
+                Some(c) => c,
+                None => return (None, scheduler),
+            }
         }
-        _ => return (None, scheduler),
     };
     (Some(sampler.to_string()), scheduler)
 }
@@ -326,6 +429,116 @@ fn unsupported_extras(meta: &Value) -> Vec<String> {
         out.push("ControlNet".into());
     }
     out
+}
+
+/// ファイル名から、フォルダと拡張子を除いた名前（`Anima\a_v1.safetensors` → `a_v1`）。
+fn file_stem(name: &str) -> String {
+    let file = name.rsplit(['/', '\\']).next().unwrap_or(name).trim();
+    let lower = file.to_ascii_lowercase();
+    let known = [".safetensors", ".ckpt", ".pt", ".pth", ".bin", ".gguf", ".sft"];
+    match known.iter().find(|x| lower.ends_with(*x)) {
+        Some(x) => file[..file.len() - x.len()].to_string(),
+        None => file.to_string(),
+    }
+}
+
+/// 記号と大文字・小文字を無視して、同じ名前か。
+fn same_name(a: &str, b: &str) -> bool {
+    let loose = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>();
+    let a = loose(a);
+    !a.is_empty() && a == loose(b)
+}
+
+/// 名前だけで書かれたもの（版の id もハッシュもない）を足す。同じ種類で同じ名前のものがあれば足さない。
+fn push_named(resources: &mut Vec<GenResource>, kind: String, name: String, weight: f32) {
+    if name.is_empty() || resources.iter().any(|r| r.kind == kind && same_name(&r.name, &name)) {
+        return;
+    }
+    resources.push(GenResource { kind, name, weight, version_id: None, hash: None });
+}
+
+/// ComfyUI で焼いた画像のワークフロー（meta の comfy）で読み込んでいたもの。
+#[derive(Debug, Default, PartialEq)]
+struct ComfyLoaders {
+    /// モデル（拡張子を除いた名前）と、UNET 型（UNETLoader で読み、CLIP・VAE は別のファイル）か
+    model: Option<(String, bool)>,
+    loras: Vec<(String, f32)>,
+    vae: Option<String>,
+    clips: Vec<String>,
+}
+
+/// meta の comfy（ComfyUI のワークフロー。文字列のこともある）から、モデル・LoRA・VAE・CLIP の読み込みを拾う。
+fn comfy_loaders(meta: &Value) -> Option<ComfyLoaders> {
+    let raw = meta.get("comfy")?;
+    let parsed;
+    let v = match raw {
+        Value::String(s) => {
+            parsed = serde_json::from_str::<Value>(s).ok()?;
+            &parsed
+        }
+        other => other,
+    };
+    let graph = v.get("prompt").filter(|p| p.is_object()).unwrap_or(v).as_object()?;
+    // ノードの id の順に見る（結果を安定させる）
+    let mut ids: Vec<&String> = graph.keys().collect();
+    ids.sort_by_key(|id| (id.parse::<u64>().unwrap_or(u64::MAX), (*id).clone()));
+    let mut out = ComfyLoaders::default();
+    let add_lora = |loras: &mut Vec<(String, f32)>, name: &str, weight: f32| {
+        let stem = file_stem(name);
+        if !stem.is_empty() && !loras.iter().any(|(n, _)| same_name(n, &stem)) {
+            loras.push((stem, weight));
+        }
+    };
+    for id in ids {
+        let node = &graph[id];
+        let Some(inputs) = node.get("inputs").and_then(Value::as_object) else {
+            continue;
+        };
+        let text = |k: &str| inputs.get(k).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
+        if out.model.is_none() {
+            if let Some(n) = text("ckpt_name") {
+                out.model = Some((file_stem(n), false));
+            } else if let Some(n) = text("unet_name") {
+                out.model = Some((file_stem(n), true));
+            }
+        }
+        if out.vae.is_none() {
+            out.vae = text("vae_name").map(str::to_string);
+        }
+        for k in ["clip_name", "clip_name1", "clip_name2", "clip_name3"] {
+            if let Some(n) = text(k) {
+                if !out.clips.iter().any(|c| c == n) {
+                    out.clips.push(n.to_string());
+                }
+            }
+        }
+        // LoraLoader など: lora_name と強さ
+        if let Some(n) = text("lora_name") {
+            let w = inputs
+                .get("strength_model")
+                .or_else(|| inputs.get("strength"))
+                .and_then(Value::as_f64)
+                .unwrap_or(1.0) as f32;
+            add_lora(&mut out.loras, n, w);
+        }
+        for v in inputs.values() {
+            // LoRA Manager のノード: loras.__value__ = [{ name, strength, active }]
+            let list = v.get("__value__").and_then(Value::as_array);
+            for l in list.into_iter().flatten() {
+                if l.get("active").and_then(Value::as_bool) == Some(false) {
+                    continue;
+                }
+                if let Some(n) = str_of(l, "name") {
+                    add_lora(&mut out.loras, &n, num_of(l, "strength").unwrap_or(1.0) as f32);
+                }
+            }
+            // rgthree の Power Lora Loader: lora_1 = { on, lora, strength }
+            if let Some(n) = v.get("lora").and_then(Value::as_str).filter(|_| v.get("on").and_then(Value::as_bool) != Some(false)) {
+                add_lora(&mut out.loras, n, num_of(v, "strength").unwrap_or(1.0) as f32);
+            }
+        }
+    }
+    Some(out)
 }
 
 /// `/api/v1/images` の 1 件から生成情報を読む。
@@ -384,19 +597,19 @@ pub fn parse_image_gen(item: &Value) -> Option<ImageGen> {
             );
         }
     }
-    // 前の Civitai の書き方: AIR（urn:air:…@版の id）で書かれている
+    // 前の Civitai の書き方: AIR（urn:air:…@版の id）で書かれている。
+    // 名前だけのもの（ComfyUI などで焼いた画像）は、ハッシュのあるものを先に入れてから足す
+    let mut named: Vec<(String, String, f32)> = Vec::new();
     if let Some(list) = meta.get("additionalResources").and_then(Value::as_array) {
         for r in list {
-            let Some(vid) = str_of(r, "name").as_deref().and_then(air_version_id) else {
-                continue;
-            };
-            push_version(
-                &mut resources,
-                normalize_kind(&str_of(r, "type").unwrap_or_default()),
-                String::new(),
-                num_of(r, "strength").or_else(|| num_of(r, "weight")).unwrap_or(1.0) as f32,
-                vid,
-            );
+            let name = str_of(r, "name").unwrap_or_default();
+            let kind = normalize_kind(&str_of(r, "type").unwrap_or_default());
+            let weight = num_of(r, "strength").or_else(|| num_of(r, "weight")).unwrap_or(1.0) as f32;
+            match air_version_id(&name) {
+                Some(vid) => push_version(&mut resources, kind, String::new(), weight, vid),
+                None if !name.is_empty() => named.push((kind, file_stem(&name), weight)),
+                None => {}
+            }
         }
     }
     // 手元で焼いた画像: 名前とハッシュで書かれている
@@ -436,6 +649,33 @@ pub fn parse_image_gen(item: &Value) -> Option<ImageGen> {
                     hash: Some(hash.to_ascii_lowercase()),
                 },
             );
+        }
+    }
+    for (kind, name, weight) in named {
+        push_named(&mut resources, kind, name, weight);
+    }
+    // ComfyUI で焼いた画像: ワークフローで読み込んでいたモデル・LoRA（名前だけ。手持ちとはファイル名で照らし合わせる）
+    let comfy = comfy_loaders(meta);
+    if !resources.iter().any(|r| r.kind == "Checkpoint") {
+        let model = comfy
+            .as_ref()
+            .and_then(|c| c.model.as_ref().map(|(n, _)| n.clone()))
+            .or_else(|| str_of(meta, "Model").map(|m| file_stem(&m)))
+            .or_else(|| {
+                meta.get("models")
+                    .and_then(Value::as_array)
+                    .and_then(|a| a.first())
+                    .and_then(Value::as_str)
+                    .map(file_stem)
+            })
+            .filter(|m| !m.is_empty());
+        if let Some(name) = model {
+            resources.insert(0, GenResource { kind: "Checkpoint".into(), name, weight: 1.0, version_id: None, hash: None });
+        }
+    }
+    if let Some(c) = &comfy {
+        for (name, weight) in &c.loras {
+            push_named(&mut resources, "LORA".into(), name.clone(), *weight);
         }
     }
     // プロンプトの <lora:名前:強さ>: 同じ LoRA（名前か、A1111 の hashes の "lora:名前" のハッシュが同じ）があれば強さを当て、
@@ -497,8 +737,27 @@ pub fn parse_image_gen(item: &Value) -> Option<ImageGen> {
         gen_width,
         gen_height,
         hires,
-        vae: str_of(meta, "VAE"),
-        extras: unsupported_extras(meta),
+        vae: str_of(meta, "VAE")
+            .or_else(|| comfy.as_ref().and_then(|c| c.vae.clone()))
+            .or_else(|| {
+                meta.get("vaes")
+                    .and_then(Value::as_array)
+                    .and_then(|a| a.first())
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+            }),
+        extras: {
+            let mut extras = unsupported_extras(meta);
+            if let Some(c) = &comfy {
+                // UNET 型のモデル（Anima・Flux の分かれたファイルなど）は、テキストエンコーダー・VAE を別のファイルから読む。
+                // どれを読んでいたかは写さず、焼成の画面の「別に読み込むもの」で選んでもらう（モデルのファイルを見て、要るときだけ出る）
+                if let Some((name, true)) = &c.model {
+                    let clips = if c.clips.is_empty() { String::new() } else { format!("（CLIP {}）", c.clips.join("・")) };
+                    extras.push(format!("UNET 型のモデル（{name}）のテキストエンコーダー・VAE{clips}。焼成の画面の「別に読み込むもの」で選ぶ"));
+                }
+            }
+            extras
+        },
         nsfw_level: str_of(item, "nsfwLevel").unwrap_or_default(),
         username: str_of(item, "username"),
         base_model: str_of(item, "baseModel")
@@ -599,6 +858,54 @@ mod tests {
     }
 
     #[test]
+    fn reads_models_from_a_comfyui_workflow() {
+        // ComfyUI で焼いた画像: モデルは名前だけ（ハッシュなし）、LoRA は additionalResources に名前だけ、
+        // ワークフロー（comfy）に UNETLoader・CLIPLoader・VAELoader・LoRA のノード
+        let comfy = json!({"prompt": {
+            "15": {"class_type": "VAELoader", "inputs": {"vae_name": "qwen_image_vae.safetensors"}},
+            "19": {"class_type": "KSampler", "inputs": {"seed": 5, "model": ["67", 0]}},
+            "44": {"class_type": "UNETLoader", "inputs": {"unet_name": "rain-unet-v1.safetensors", "weight_dtype": "default"}},
+            "45": {"class_type": "CLIPLoader", "inputs": {"clip_name": "qwen_3_06b_base.safetensors", "type": "stable_diffusion"}},
+            "57": {"class_type": "Lora Loader (LoraManager)", "inputs": {"text": "<lora:rain-style_v01:1.00>", "loras": {"__value__": [
+                {"name": "rain-style_v01", "strength": 0.8, "active": true},
+                {"name": "off-style", "strength": 1, "active": false}
+            ]}}},
+            "60": {"class_type": "LoraLoader", "inputs": {"lora_name": "Anima\\paper_cut.safetensors", "strength_model": 0.6, "model": ["57", 0]}}
+        }});
+        let g = parse_image_gen(&json!({
+            "id": 9, "type": "image", "url": "https://image.civitai.com/a/b/original=true/b.jpeg", "width": 1152, "height": 1536,
+            "meta": {"meta": {
+                "prompt": "1girl", "Model": "rain-unet-v1", "models": ["rain-unet-v1.safetensors"], "vaes": ["qwen_image_vae.safetensors"],
+                "engine": "ComfyUI", "comfy": comfy.to_string(),
+                "additionalResources": [{"name": "rain-style_v01", "type": "lora", "strength": 1}]
+            }}
+        }))
+        .unwrap();
+        let names: Vec<(&str, &str)> = g.resources.iter().map(|r| (r.kind.as_str(), r.name.as_str())).collect();
+        assert_eq!(names, vec![("Checkpoint", "rain-unet-v1"), ("LORA", "rain-style_v01"), ("LORA", "paper_cut")]);
+        assert!(g.resources.iter().all(|r| r.version_id.is_none() && r.hash.is_none()));
+        assert_eq!(g.resources[1].weight, 1.0, "additionalResources に書かれた強さ");
+        assert!((g.resources[2].weight - 0.6).abs() < 1e-6);
+        assert_eq!(g.vae.as_deref(), Some("qwen_image_vae.safetensors"));
+        assert!(
+            g.extras.iter().any(|e| e
+                == "UNET 型のモデル（rain-unet-v1）のテキストエンコーダー・VAE（CLIP qwen_3_06b_base.safetensors）。焼成の画面の「別に読み込むもの」で選ぶ"),
+            "{:?}",
+            g.extras
+        );
+
+        // ワークフローがなくても、Model の名前と additionalResources の名前は読む
+        let g = parse_image_gen(&json!({
+            "id": 10,
+            "meta": {"Model": "rain-mix_v2", "additionalResources": [{"name": "Illustrious/paper_cut.safetensors", "type": "lora"}]}
+        }))
+        .unwrap();
+        let names: Vec<(&str, &str)> = g.resources.iter().map(|r| (r.kind.as_str(), r.name.as_str())).collect();
+        assert_eq!(names, vec![("Checkpoint", "rain-mix_v2"), ("LORA", "paper_cut")]);
+        assert!(g.extras.is_empty());
+    }
+
+    #[test]
     fn reads_the_post_and_media_type() {
         let g = parse_image_gen(&json!({
             "id": 5, "postId": 77, "type": "video", "url": "https://image.civitai.com/a/b/original=true/b.mp4",
@@ -606,6 +913,11 @@ mod tests {
         }))
         .unwrap();
         assert_eq!((g.post_id, g.media.as_str()), (Some(77), "video"));
+        // 一覧に出す静止画（動画の 1 コマ）
+        assert_eq!(
+            civitai_still_url(&g.url, 450).as_deref(),
+            Some("https://image.civitai.com/a/b/anim=false,transcode=true,width=450/b.jpeg")
+        );
         assert!(!g.has_prompt());
         // 前に保存した JSON（post_id・media がない）も読める
         let old: ImageGen = serde_json::from_value(json!({"imageId": 1, "url": "u", "prompt": "p"})).unwrap();
@@ -651,6 +963,24 @@ mod tests {
             (Some("euler".into()), None)
         );
         assert_eq!(map_sampler("Some New Sampler", None), (None, None));
+        // 表にない書き方は、ComfyUI のサンプラーの名前と照らし合わせる
+        assert_eq!(map_sampler("ER SDE", Some("simple")), (Some("er_sde".into()), Some("simple".into())));
+        assert_eq!(map_sampler("Euler A CFG++", None), (Some("euler_ancestral_cfg_pp".into()), None));
+        assert_eq!(map_sampler("DPM++ 2M CFG++ Karras", None), (Some("dpmpp_2m_cfg_pp".into()), Some("karras".into())));
+        assert_eq!(map_sampler("Res Multistep", Some("Beta")), (Some("res_multistep".into()), Some("beta".into())));
+        assert_eq!(map_sampler("DPM++ 3M SDE GPU", None), (Some("dpmpp_3m_sde_gpu".into()), None));
+        assert_eq!(map_sampler("SA Solver", Some("KL Optimal")), (Some("sa_solver".into()), Some("kl_optimal".into())));
+        assert_eq!(map_sampler("Euler", Some("Linear Quadratic")), (Some("euler".into()), Some("linear_quadratic".into())));
+        assert_eq!(map_sampler("UniPC BH2", None), (Some("uni_pc_bh2".into()), None));
+        // ComfyUI にないもの（Restart など）は読み替えない
+        assert_eq!(map_sampler("Restart", None), (None, None));
+        // 前の版で読み替えられずに保存した作例も、読むときに読み替える
+        let old = ImageGen { sampler_raw: Some("ER SDE".into()), sampler: None, scheduler: Some("simple".into()), ..Default::default() };
+        let g = old.remap_sampler();
+        assert_eq!((g.sampler.as_deref(), g.scheduler.as_deref()), (Some("er_sde"), Some("simple")));
+        // 読み替えてあるものは変えない
+        let done = ImageGen { sampler_raw: Some("Euler a".into()), sampler: Some("euler".into()), ..Default::default() };
+        assert_eq!(done.remap_sampler().sampler.as_deref(), Some("euler"));
     }
 
     #[test]
@@ -785,11 +1115,13 @@ mod tests {
                 (None, "StyleX", 0.6),
                 // ハッシュが同じなら、resources にある名前のものと同じとみなす（強さはプロンプトのもの）
                 (None, "hashed_file_v2", 0.8),
+                // AIR でない名前だけのもの（ComfyUI などで焼いた画像）も、名前で足す
+                (None, "not-an-air", 1.0),
                 // プロンプトにだけ書かれていた LoRA
                 (None, "OnlyInPrompt", 0.3),
             ]
         );
-        assert_eq!(g.resources.len(), 6);
+        assert_eq!(g.resources.len(), 7);
         assert_eq!(g.prompt, "1girl");
     }
 
