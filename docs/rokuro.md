@@ -40,7 +40,7 @@
 | 続きの生成 | 続きを挽く | 最後のコマから続ける |
 | 動画のモデル・拡張ノードの用意 | ろくろを準備する | — |
 
-「挽き上がり」「へたり」は案。実装の前に変えてもよい。
+「挽き上がり」「へたり」は 2026-11-17 にユーザーが了承した（いったんこの呼び方で進める）。
 
 ## 4. 機能
 
@@ -70,7 +70,8 @@
   - 高画質（I2V-A14B。R10）: 高ノイズ・低ノイズの GGUF（Q4_K_M を既定。Hugging Face の GGUF 版のリポジトリから）と、Wan 2.1 の VAE。拡張ノード ComfyUI-GGUF
 - ダウンロードは今の Hugging Face のダウンロード（`huggingface.rs`・`download.rs`。再開・SHA-256 の照合・中止）を使う。大きさは Hugging Face のファイルの一覧から読んで、始める前に出す。置き場所の空きが足りなければ始めない
 - 拡張ノード: GitHub の決めた版（コミット）のアーカイブを取り、`custom_nodes\` に展開し、ComfyUI のポータブル版の `python_embeded` で requirements を入れる。入れたら ComfyUI の再起動を促す（Kiln が起動した ComfyUI なら再起動のボタンを出す）
-  - **通信先が増える**: Kiln が自分から通信するのは Civitai と Hugging Face だけ（ComfyUI・Ollama を入れるときの GitHub は別）という決まりに、「拡張ノードを入れるときの GitHub」を足す。`docs/spec.md` の前提も直す
+  - **通信先が増える**: Kiln が自分から通信するのは Civitai と Hugging Face だけ（ComfyUI・Ollama を入れるときの GitHub は別）という決まりに、「拡張ノードを入れるときの GitHub」と、requirements を入れるときの PyPI（pip が取りに行く）が加わる。`docs/spec.md` の前提も直す
+  - 拡張ノードは ComfyUI の中で、ComfyUI と同じ権限で動くプログラム。入れるのは決めた版（コミット）だけにし、取ったアーカイブの SHA-256 を Kiln に書いた値と照らしてから展開する。標準の段（TI2V-5B）は ComfyUI の標準のノードだけで動くので、拡張ノードは要らない
 - 動作の確認（`doctor.rs`）に足すもの: ComfyUI に要るノードがあるか（`/object_info` で `Wan22ImageToVideoLatent`・`CreateVideo`・`SaveVideo`・`ImageFromBatch`、R10 では `WanImageToVideo`・`UnetLoaderGGUF`）、モデルのファイルがあるか、ComfyUI の版が古くないか
 - 動画のモデルも素材の ON / OFF（退避）の対象にする。ふだんは OFF にして SSD を空けられる。OFF のまま挽こうとしたら「ON にして挽く」を出す
 
@@ -222,8 +223,7 @@ ComfyUI のワークフローで、`VAEDecode` のコマの束から `ImageFromB
 | 技術チェックのしきい値 | R0〜R1（実際の動画で決める） |
 | 大きさが 32 の倍数でよいか（5B の VAE） | R1 |
 | メモリ 32GB で I2V-A14B の GGUF が動くか | R2 の前 |
-| 拡張ノードを入れるときの GitHub の通信を認めてよいか（通信先の決まりの変更） | 実装の前にユーザーに確かめる |
-| 「挽き上がり」「へたり」の呼び方 | 実装の前 |
+| 拡張ノードを入れるときの GitHub・PyPI の通信を認めてよいか（通信先の決まりの変更。高画質の段だけに関わる） | R2 の前にユーザーに確かめる |
 | Vision LLM に使うモデル（画像が読めて、12GB で ComfyUI と入れ替えられるもの） | R1 |
 
 ## 10. 段階
