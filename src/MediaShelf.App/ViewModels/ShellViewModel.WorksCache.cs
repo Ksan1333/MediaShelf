@@ -56,14 +56,21 @@ public sealed partial class ShellViewModel
 
     private int _worksCacheRequest;
 
-    /// <summary>出した一覧で、キャッシュのファイルを裏で書き換える（中身が同じなら書かない）。</summary>
-    private void UpdateWorksCacheLater(IReadOnlyList<WorkSummary> works)
+    /// <summary>
+    /// 出した一覧で、キャッシュのファイルを裏で書き換える（中身が同じなら書かない）。
+    /// delay のあいだに次の書き換えを頼まれたら、新しいほうだけを書く（集めるの保存が続くときにまとめる。2026-11-17）。
+    /// </summary>
+    private void UpdateWorksCacheLater(IReadOnlyList<WorkSummary> works, TimeSpan delay = default)
     {
         if (_dataDirectory is not { Length: > 0 } directory)
             return;
         var request = Interlocked.Increment(ref _worksCacheRequest);
         _ = Task.Run(async () =>
         {
+            if (delay > TimeSpan.Zero)
+                await Task.Delay(delay);
+            if (request != Volatile.Read(ref _worksCacheRequest))
+                return; // 待っている間に新しい一覧で頼まれた
             await _worksCacheGate.WaitAsync();
             try
             {

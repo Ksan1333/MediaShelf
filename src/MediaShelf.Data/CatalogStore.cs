@@ -2139,10 +2139,16 @@ public sealed class CatalogStore(CatalogDatabase database)
                 Tags = tags.TryGetValue(id, out var tagList) ? tagList : [],
             });
         }
-        // 同じタイトルは ID の順（いつも同じ並びにする。起動のキャッシュと DB の一覧をバイト列で比べるため。2026-11-12）
-        works.Sort((a, b) => NaturalStringComparer.Instance.Compare(a.Title, b.Title) is var c && c != 0 ? c : string.CompareOrdinal(a.Id, b.Id));
+        works.Sort(WorkOrder);
         return works;
     }
+
+    /// <summary>
+    /// 作品の一覧の並び: タイトルの自然順、同じタイトルは ID の順（いつも同じ並びにする。起動のキャッシュと DB の一覧をバイト列で比べるため。2026-11-12）。
+    /// 一覧の一部だけを入れ替えるときも、この並びの位置に入れる（2026-11-17）。
+    /// </summary>
+    public static readonly IComparer<WorkSummary> WorkOrder =
+        Comparer<WorkSummary>.Create((a, b) => NaturalStringComparer.Instance.Compare(a.Title, b.Title) is var c && c != 0 ? c : string.CompareOrdinal(a.Id, b.Id));
 
     /// <summary>作品の表の行（rowid が from 以上 to 未満）を読む。名前の事実とタグは呼ぶ側で付ける。</summary>
     private List<(string Id, WorkSummary Work)> ReadWorkRows(string? idsJson, long from, long to, bool includeMissing)
@@ -2604,7 +2610,8 @@ public sealed class CatalogStore(CatalogDatabase database)
     /// <summary>Windows のパスは大文字小文字を区別しないので、照合用のキーを大文字で持つ。</summary>
     public static string PathKey(string relativePath) => relativePath.Replace('/', '\\').Trim('\\').ToUpperInvariant();
 
-    private static bool IsUnder(string path, string prefix)
+    /// <summary>ルートからの相対パスが、フォルダー（prefix。"" はルート全体）の中か（大文字・小文字と区切りの向きは問わない）。</summary>
+    public static bool IsUnder(string path, string prefix)
     {
         if (prefix.Length == 0) return true;
         var key = PathKey(path);

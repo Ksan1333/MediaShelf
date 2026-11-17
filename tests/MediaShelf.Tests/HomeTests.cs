@@ -144,6 +144,46 @@ public sealed class HomeTests : IDisposable
         Assert.All(resume, w => Assert.Equal("", w.ResumeText));
     });
 
+    /// <summary>
+    /// 2026-11-17 ユーザー指摘「MediaShelf が重い。特にホーム」: 中身が変わっていなければ、ホームの段（カード）を作り直さない。
+    /// ほかの画面から戻ったとき・使った記録を読み直したときも同じ段のまま。続きからの位置は戻ったときにまた出す。中身が変われば作り直す。
+    /// </summary>
+    [Fact]
+    public void Home_KeepsItsCards_WhenNothingChanged() => UiThread.Run(async () =>
+    {
+        Library();
+        _library.SaveProgress(Work("架空の動画"), 0, 754_000);
+        _library.SetFavorite([Work("架空のまんが")], true);
+        var shell = Shell();
+        shell.ShowHome();
+        await shell.WhenHomeLoaded();
+        var sections = shell.HomeSections;
+        var video = sections.Single(s => s.Title == "続きから").Works.Single();
+
+        shell.SelectedNav = shell.NavItems.First(n => n.Label == "メディア別");
+        Assert.Equal("", video.ResumeText);
+        shell.ShowHome();
+        await shell.WhenHomeLoaded();
+
+        Assert.Same(sections, shell.HomeSections);
+        Assert.Equal("12:34 から", video.ResumeText);
+        Assert.Contains(video, shell.Works); // 一覧（選ぶ・右クリック）もホームの作品
+        Assert.Contains(video, shell.Items);
+
+        // 全体を読み直すと作品の行は新しくなる（段も新しく）。続く使った記録の読み直しでは、もう作り直さない
+        await shell.ReloadAsync();
+        var reloaded = shell.HomeSections;
+        Assert.NotSame(sections, reloaded);
+        await shell.WhenHomeLoaded();
+        Assert.Same(reloaded, shell.HomeSections);
+
+        // 中身が変われば作り直す
+        _library.SetFavorite([Work("架空の動画")], true);
+        await shell.ReloadAsync();
+        await shell.WhenHomeLoaded();
+        Assert.Equal(["架空のまんが", "架空の動画"], Titles(shell, "お気に入り"));
+    });
+
     /// <summary>v0.60.0: 見出し「仕分け」（「整理」の下の「整理」をやめた）。準備中の「棚」は出さない。</summary>
     [Fact]
     public void Sidebar_HasNoDuplicateSectionName_AndNoUnfinishedShelf() => UiThread.Run(() =>

@@ -478,6 +478,12 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
     public IReadOnlyList<WorkSummary> ListWorks(IReadOnlyCollection<string>? ids = null, bool includeMissing = true) =>
         WithPolicies(store.ListWorks(ids, includeMissing));
 
+    /// <summary>
+    /// ルートの中のフォルダー（"" はルート全体）にある、見つからないではない作品（2026-11-17。走査したフォルダーだけを一覧に入れ替えるのに使う）。
+    /// </summary>
+    public IReadOnlyList<WorkSummary> ListWorksIn(string rootId, IReadOnlyCollection<string> folders) =>
+        store.ListPresentWorkIds(rootId, folders) is { Count: > 0 } ids ? ListWorks(ids, includeMissing: false) : [];
+
     /// <summary>作品に今のフォルダーの設定を付ける（DB から読んだ一覧・起動のキャッシュから戻した一覧）。</summary>
     public IReadOnlyList<WorkSummary> WithPolicies(IEnumerable<WorkSummary> works)
     {

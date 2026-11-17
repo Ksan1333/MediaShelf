@@ -100,14 +100,30 @@ public sealed partial class ShellViewModel
 
     private bool IsInShownMedia(WorkSummary work) => _matchers.Count == 0 || _matchers.Any(m => !m.Media.Hidden && m.Contains(work));
 
-    /// <summary>ホームの段を作る。段に出した作品を一覧（Works・Items）にも入れ、選ぶ・右クリック・開くを一覧と同じにする。</summary>
+    /// <summary>
+    /// ホームの段を作る。段に出した作品を一覧（Works・Items）にも入れ、選ぶ・右クリック・開くを一覧と同じにする。
+    /// 2026-11-17 ユーザー指摘「MediaShelf が重い。特にホーム」: 段の中身（作品の行）が前と同じなら、段を差し替えない。
+    /// 前は作るたびに段を新しくしていて、カード（36 枚）を全部作り直すのに 0.2 秒ほど画面が止まっていた。ライブラリを読み直すと 2 回作っていた
+    /// （一覧の作り直しと、使った記録の読み直し）うえ、ほかの画面からホームへ戻るたびにも作り直していた。
+    /// 全作品（28 万件）の索引も作るたびに作っていたので、一覧を 1 回だけ見て、使った記録の作品とお気に入りを拾う。
+    /// </summary>
     private void BuildHome()
     {
-        var byId = new Dictionary<string, WorkSummary>(_allWorks.Count);
+        var activityIndex = new Dictionary<string, int>(_activity.Count, StringComparer.Ordinal);
+        for (var i = 0; i < _activity.Count; i++)
+            activityIndex.TryAdd(_activity[i].WorkId, i);
+        var usedWorks = new WorkSummary?[_activity.Count];
+        // v1.14.1: お気に入りを先に見る（全作品をメディアに当てはめると 24 万件で時間がかかる）
+        var favorites = new List<WorkSummary>();
         foreach (var work in _allWorks)
-            byId[work.Id] = work;
+        {
+            if (activityIndex.TryGetValue(work.Id, out var at))
+                usedWorks[at] = work;
+            if (work.IsFavorite && work.Availability != Availability.Missing && IsInShownMedia(work))
+                favorites.Add(work);
+        }
         var used = _activity
-            .Select(a => (Activity: a, Work: byId.GetValueOrDefault(a.WorkId)))
+            .Select((a, i) => (Activity: a, Work: usedWorks[i]))
             .Where(p => p.Work is not null && IsInShownMedia(p.Work))
             .ToList();
         // 続きから: 途中まで見た動画・音声・本（1 枚の画像・ゲームは「最近使った」だけ）
@@ -116,34 +132,35 @@ public sealed partial class ShellViewModel
             .Take(HomeLimit)
             .ToList();
         // v0.60.0: 続きからのカードに、どこまで進んだかを出す（前に出した作品の分は消す）
-        ClearResumeTexts();
-        var resume = resumePairs.Select(p =>
+        var resume = resumePairs.Select(p => RowFor(p.Work!)).ToList();
+        foreach (var row in _resumeRows)
         {
-            var row = RowFor(p.Work!);
-            row.ResumeText = WorkRow.FormatResume(p.Work!.Kind, p.Activity.Page, p.Activity.PositionMs);
-            return row;
-        }).ToList();
+            if (!resume.Contains(row))
+                row.ResumeText = "";
+        }
+        for (var i = 0; i < resume.Count; i++)
+            resume[i].ResumeText = WorkRow.FormatResume(resumePairs[i].Work!.Kind, resumePairs[i].Activity.Page, resumePairs[i].Activity.PositionMs);
         _resumeRows = resume;
         var recentUsed = used
             .Where(p => !resume.Any(r => r.Work.Id == p.Work!.Id))
             .Take(HomeLimit)
             .Select(p => RowFor(p.Work!))
             .ToList();
-        // v1.14.1: お気に入りを先に見る（全作品をメディアに当てはめると 24 万件で時間がかかる）
-        var favorites = _allWorks.Where(w => w.IsFavorite && w.Availability != Availability.Missing && IsInShownMedia(w)).ToList();
         var favoriteRows = favorites
             .OrderBy(w => w.Title, NaturalStringComparer.Instance)
             .Take(HomeLimit)
             .Select(RowFor)
             .ToList();
 
-        HomeSections =
+        HomeSection[] sections =
         [
             new("お気に入り", "", "作品を右クリック →「お気に入りに追加」で、ここに出ます。", favoriteRows,
                 favorites.Count > HomeLimit ? $"すべて見る（{favorites.Count:N0} 件）" : "すべて見る", "favorites"),
             new("続きから", "", "途中まで観た・聴いた・読んだ作品がここに出ます。", resume),
             new("最近使った", "", "開いた作品・起動したゲームがここに出ます。", recentUsed),
         ];
+        if (!SameSections(HomeSections, sections))
+            HomeSections = sections;
         StartHomeStats();
         OnPropertyChanged(nameof(IsHomeWelcome));
 
@@ -151,10 +168,20 @@ public sealed partial class ShellViewModel
         foreach (var row in rows)
             row.GroupLabel = "";
         _folders = [];
+        if (Works.SequenceEqual(rows) && Items.SequenceEqual(rows))
+        {
+            _filtered = rows;
+            return; // 一覧も同じ（並べ直さない）
+        }
         _filtered = rows;
         Works = rows;
         Items = [.. rows];
     }
+
+    /// <summary>段の見出し・文と、並べる作品の行（同じ行のもの）が同じか。</summary>
+    private static bool SameSections(IReadOnlyList<HomeSection> current, IReadOnlyList<HomeSection> next) =>
+        current.Count == next.Count
+        && current.Zip(next).All(p => p.First with { Works = p.Second.Works } == p.Second && p.First.Works.SequenceEqual(p.Second.Works));
 
     /// <summary>
     /// ホームの上の数を裏で数える（2026-11-13 ユーザー報告「ホームを開いたとき重い」: 全作品（24 万件）をメディアに当てはめて数えるのを、

@@ -94,6 +94,156 @@ public sealed class RealLibraryTimingTests(ITestOutputHelper output)
         await MeasureAsync("ApplyAutoTagsAsync", shell.ApplyAutoTagsAsync);
     });
 
+    /// <summary>
+    /// 操作のあいだに画面のスレッドが止まった時間を測る（1 ms ごとの合図が、いちばん長く届かなかった間と、遅れの合計）。
+    /// 合図の間隔は Windows のタイマーの細かさ（約 16 ms）より短くならないので、16 ms までは止まっていないとみなす。
+    /// settle: 終わったあとも続けて見る時間（裏で続く処理（起動のキャッシュの書き直しなど）の確保とガベージコレクションも数える）。Ms は操作そのものの時間。
+    /// </summary>
+    private async Task<(long Ms, double MaxStallMs, double StallSumMs, long AllocatedMb, int Gen2)> WatchUi(Func<Task> action, TimeSpan settle = default)
+    {
+        var watch = Stopwatch.StartNew();
+        double last = 0, max = 0, sum = 0;
+        var timer = new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(1) };
+        timer.Tick += (_, _) =>
+        {
+            var now = watch.Elapsed.TotalMilliseconds;
+            var gap = now - last;
+            last = now;
+            max = Math.Max(max, gap);
+            if (gap > 16)
+                sum += gap - 16;
+        };
+        var allocated = GC.GetTotalAllocatedBytes();
+        var gen2 = GC.CollectionCount(2);
+        timer.Start();
+        await action();
+        // 終わったあとに画面のスレッドへ回された処理（一覧の作り直しなど）も数える
+        await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+        var ms = watch.ElapsedMilliseconds;
+        if (settle > TimeSpan.Zero)
+            await Task.Delay(settle);
+        timer.Stop();
+        var tail = watch.Elapsed.TotalMilliseconds - last;
+        max = Math.Max(max, tail);
+        return (ms, max, sum, (GC.GetTotalAllocatedBytes() - allocated) / 1048576, GC.CollectionCount(2) - gen2);
+    }
+
+    private async Task ReportUi(string label, Func<Task> action, TimeSpan settle = default)
+    {
+        var (ms, max, sum, mb, gen2) = await WatchUi(action, settle);
+        var after = settle > TimeSpan.Zero ? $"（終わってから {settle.TotalSeconds:0} 秒の裏の処理も含む）" : "";
+        output.WriteLine($"{label}: 全体 {ms:N0} ms・画面が止まった最長 {max:N0} ms・止まった合計 {sum:N0} ms・確保 {mb:N0} MB・gen2 GC {gen2} 回{after}");
+    }
+
+    /// <summary>
+    /// 2026-11-17 ユーザー指摘「MediaShelf が重い。特にホーム。集める機能を集約したのがまずかったのか？」:
+    /// ホームを開いたまま、集めるの保存のあとと同じ読み直し（ReloadAsync）をしたときに、画面のスレッドがどれだけ止まるかを測る。
+    /// </summary>
+    [RealDataFact]
+    public void HomeReload_UiStall() => UiThread.Run(async () =>
+    {
+        var dir = DataDirectory!;
+        var library = AppComposition.CreateLibrary(dir);
+        var shell = new ShellViewModel(library, new NullOpener(), new NullDialogs(),
+            settings: new ViewSettingsStore(Path.Combine(dir, "settings.json")), dataDirectory: dir);
+        shell.ShowHome();
+        var view = new MediaShelf.App.Views.ShellView { DataContext = shell };
+        async Task Layout()
+        {
+            view.Measure(new System.Windows.Size(1280, 800));
+            view.Arrange(new System.Windows.Rect(0, 0, 1280, 800));
+            view.UpdateLayout();
+            await shell.WhenHomeLoaded();
+        }
+        await ReportUi("起動: キャッシュから出す（ホーム）", async () => { await shell.ShowCachedLibraryAsync(); await Layout(); });
+        await ReportUi("起動: DB から読み直す（ホーム）", async () => { await shell.ReloadAsync(); await Layout(); });
+        for (var i = 1; i <= 3; i++)
+            await ReportUi($"保存のあとの読み直し {i} 回目（ホーム）", async () => { await shell.ReloadAsync(); await Layout(); });
+        Measure("ホームの記録（ListActivity）", () => library.ListActivity());
+        shell.SelectedNav = shell.NavItems.First(n => n.Label == "画像");
+        await Layout();
+        await ReportUi("保存のあとの読み直し（画像の一覧）", async () => { await shell.ReloadAsync(); await Layout(); });
+        await ReportUi("ホームへ戻る（読み直したあと）", async () => { shell.SelectedNav = shell.NavItems.First(n => n.IsHome); await Layout(); });
+        shell.SelectedNav = shell.NavItems.First(n => n.Label == "画像");
+        await Layout();
+        await ReportUi("ホームへ戻る（読み直しなし）", async () => { shell.SelectedNav = shell.NavItems.First(n => n.IsHome); await Layout(); });
+    });
+
+    /// <summary>
+    /// 2026-11-17: 集めるの保存のあと、保存したフォルダーの作品だけを一覧に入れ替える（全体を読み直さない）ときの、画面のスレッドの止まり方を測る。
+    /// ディスクは読まない。走査の代わりに、写しの DB でいちばん新しい作品を「見つからない」にして読み込み、戻してから入れ替える（保存で 1 件増えたのと同じ）。
+    /// </summary>
+    [RealDataFact]
+    public void SavedIntakeMerge_UiStall() => UiThread.Run(async () =>
+    {
+        var dir = DataDirectory!;
+        var library = AppComposition.CreateLibrary(dir);
+        var work = library.ListWorks(includeMissing: false).MaxBy(w => w.UpdatedAt)!;
+        var database = new MediaShelf.Data.CatalogDatabase(Path.Combine(dir, "library.db"));
+        void SetPresent(bool present)
+        {
+            using var connection = database.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "UPDATE works SET availability = $availability WHERE id = $id;";
+            command.Parameters.AddWithValue("$availability", present ? "online" : "missing");
+            command.Parameters.AddWithValue("$id", work.Id);
+            command.ExecuteNonQuery();
+        }
+        SetPresent(false); // まだ保存していない
+        try
+        {
+            var shell = new ShellViewModel(library, new NullOpener(), new NullDialogs(),
+                settings: new ViewSettingsStore(Path.Combine(dir, "settings.json")), dataDirectory: dir);
+            shell.ShowHome();
+            var view = new MediaShelf.App.Views.ShellView { DataContext = shell };
+            async Task Layout()
+            {
+                view.Measure(new System.Windows.Size(1280, 800));
+                view.Arrange(new System.Windows.Rect(0, 0, 1280, 800));
+                view.UpdateLayout();
+                await shell.WhenHomeLoaded();
+            }
+            await shell.ReloadAsync();
+            await Layout();
+
+            var root = library.GetRoots().Single(r => r.Root.Id == work.RootId);
+            List<(RootStatus Root, IReadOnlyCollection<string> Folders)> scopes = [(root, [Path.GetDirectoryName(work.SourcePath) ?? ""])];
+            var images = shell.NavItems.First(n => n.Label == "画像");
+            output.WriteLine($"増やす作品: {work.Kind}・画像の一覧に{(images.Filter?.Invoke(work) == true ? "出る" : "出ない")}・入れ替えるフォルダーの作品 {library.ListWorksIn(root.Root.Id, scopes[0].Folders).Count:N0} 件");
+            var merge = typeof(ShellViewModel).GetMethod("MergeScannedAsync", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            Task Merge() => (Task)merge.Invoke(shell, [scopes])!;
+            async Task Added()
+            {
+                SetPresent(true);
+                await Merge();
+                await Layout();
+            }
+            async Task Removed() // 次に測るために、増やした作品を消しておく（測らない）
+            {
+                SetPresent(false);
+                await Merge();
+                await Layout();
+            }
+            var settle = TimeSpan.FromSeconds(8);
+            await ReportUi("前のやり方: 全体を読み直す（ホーム）", async () => { await shell.ReloadAsync(); await Layout(); }, settle);
+            await ReportUi("保存のあとの入れ替え: 変わった作品なし（ホーム）", async () => { await Merge(); await Layout(); }, settle);
+            for (var i = 1; i <= 3; i++)
+            {
+                await ReportUi($"保存のあとの入れ替え: 1 件増えた {i} 回目（ホーム）", Added, settle);
+                await Removed();
+            }
+            shell.SelectedNav = images;
+            await Layout();
+            await ReportUi("前のやり方: 全体を読み直す（画像の一覧）", async () => { await shell.ReloadAsync(); await Layout(); }, settle);
+            await ReportUi("保存のあとの入れ替え: 1 件増えた（画像の一覧）", Added, settle);
+            Assert.Contains(shell.Works, r => r.Work.Id == work.Id || images.Filter?.Invoke(work) != true);
+        }
+        finally
+        {
+            SetPresent(true); // 写しを元に戻す
+        }
+    });
+
     /// <summary>作品一覧の読み込み（ListWorks）の問い合わせごとの時間。</summary>
     [RealDataFact]
     public void ListWorks_QueryTimings()

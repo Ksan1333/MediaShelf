@@ -1116,8 +1116,24 @@ public sealed partial class ShellViewModel : ObservableObject
         TagItems = MakeTagItems(data.Tags); // v0.69.0: 代表の作品（カードの絵）を選ぶので、作品と一覧の行を作り直してから
         if (_location.RootId is { } rootId && rootId != FolderLocation.Disk && _roots.All(r => r.Root.Id != rootId))
             _location = FolderLocation.Top;
+        RefreshRootRows();
+        OnPropertyChanged(nameof(HasNoRoots));
+        RefreshTagFilters();
+        RefreshMediaFilters();
+        BuildDestinations(); // v0.79.0: 新着の整理の入れる先（ルートの名前・フォルダーの扱いを使う）
+        ApplyFilter();
+        if (IsHomePage)
+            _ = RefreshHomeAsync();
+    }
+
+    /// <summary>
+    /// 設定の「ルート」の行（作品の数・つながっているか）を、今のルートと作品の一覧で作り直す。
+    /// counts は裏で数えたルートごとの作品の数（なければここで数える。27 万件で約 0.03 秒）。
+    /// </summary>
+    private void RefreshRootRows(IReadOnlyDictionary<string, int>? counts = null)
+    {
         Roots.Clear();
-        var counts = data.Works.GroupBy(w => w.RootId).ToDictionary(g => g.Key, g => g.Count());
+        counts ??= CountByRoot(_allWorks);
         foreach (var root in _roots)
         {
             Roots.Add(new RootRow(root.Root.DisplayName, root.CurrentPath ?? "", counts.GetValueOrDefault(root.Root.Id), root.State switch
@@ -1127,13 +1143,15 @@ public sealed partial class ShellViewModel : ObservableObject
                 _ => "",
             }, root.Root.Id));
         }
-        OnPropertyChanged(nameof(HasNoRoots));
-        RefreshTagFilters();
-        RefreshMediaFilters();
-        BuildDestinations(); // v0.79.0: 新着の整理の入れる先（ルートの名前・フォルダーの扱いを使う）
-        ApplyFilter();
-        if (IsHomePage)
-            _ = RefreshHomeAsync();
+    }
+
+    /// <summary>ルートごとの作品の数。</summary>
+    private static Dictionary<string, int> CountByRoot(IEnumerable<WorkSummary> works)
+    {
+        var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var work in works)
+            counts[work.RootId] = counts.GetValueOrDefault(work.RootId) + 1;
+        return counts;
     }
 
     private void ApplyFilter()
