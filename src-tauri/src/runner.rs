@@ -104,6 +104,62 @@ pub struct RunRequest {
     /// 焼き上がった画像を、そのつど設定の「後処理」のアップスケールモデル・倍率で大きくする（窯出しの「アップスケール」と同じ）
     #[serde(default)]
     pub upscale: bool,
+    /// 焼き終えたら、焼き上がりをろくろの予約に入れる（焼成の途中には挟まない）
+    #[serde(default)]
+    pub rokuro: Option<AfterFire>,
+}
+
+/// 焼成の後に自動でろくろに掛ける設定。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AfterFire {
+    #[serde(default)]
+    pub tier: kiln_core::rokuro::Tier,
+    #[serde(default = "one_clip")]
+    pub count: u32,
+    /// すべての画像に同じ動き（テンプレート）。空なら画像ごとに Vision LLM の案の 1 つ目
+    #[serde(default)]
+    pub motion: String,
+    #[serde(default)]
+    pub fast: bool,
+}
+
+fn one_clip() -> u32 {
+    1
+}
+
+/// 焼き終えたあと、焼き上がりをろくろの予約に入れる。入れたらキューの id。
+fn enqueue_after_fire(app: &AppHandle, after: &AfterFire, run_id: i64) -> Option<i64> {
+    let state = app.state::<AppState>();
+    let store = state.store.lock().unwrap();
+    let images = store.fired_images_of_run(run_id).ok()?;
+    if images.is_empty() {
+        return None;
+    }
+    let req = crate::rokuro::RokuroRequest {
+        items: images
+            .into_iter()
+            .map(|(id, path, positive)| crate::rokuro::RokuroItem {
+                source_kind: "image".into(),
+                source_id: Some(id),
+                source_path: path,
+                source_prompt: Some(positive),
+                parent_clip_id: None,
+                motion: after.motion.trim().to_string(),
+            })
+            .collect(),
+        tier: after.tier,
+        frames: None,
+        count: after.count.clamp(1, 10),
+        seed: None,
+        steps: None,
+        cfg: None,
+        fast: after.fast && kiln_core::rokuro::supports_fast(after.tier),
+        negative: None,
+    };
+    let label = format!("焼成 {run_id} の焼き上がりを{}", crate::rokuro::default_label(&req));
+    let raw = serde_json::to_string(&req).ok()?;
+    store.enqueue_kind("rokuro", &label, req.items.len() as u32, &raw, None, now_secs()).ok()
 }
 
 /// 焼き上がった 1 枚のアップスケールの知らせ（run-upscale）
@@ -926,6 +982,18 @@ async fn drive(app: AppHandle, mut req: RunRequest, wf: Workflow, mut run: Targe
         now_secs(),
     );
     emit(update(run_id, &run, final_phase, None, error_message));
+    if let Some(after) = req.rokuro.as_ref().filter(|_| matches!(final_phase, "done" | "gave_up")) {
+        if enqueue_after_fire(&app, after, run_id).is_some() {
+            let _ = app.emit("queue-update", ());
+            emit(update(
+                run_id,
+                &run,
+                "notice",
+                None,
+                Some("焼き上がりをろくろの予約に入れました（窯が空いたら挽きます）".into()),
+            ));
+        }
+    }
 }
 
 #[cfg(test)]

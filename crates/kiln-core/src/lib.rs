@@ -19,6 +19,8 @@
 pub mod autoset;
 pub mod backup;
 pub mod check;
+pub mod clip_gate;
+pub mod clips;
 pub mod civitai;
 pub mod civitai_page;
 pub mod civitai_sync;

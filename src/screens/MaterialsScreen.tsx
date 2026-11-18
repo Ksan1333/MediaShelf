@@ -32,6 +32,7 @@ const KIND_LABEL: Record<string, string> = {
   TextualInversion: "Embedding",
   Upscaler: "アップスケーラー",
   Controlnet: "ControlNet",
+  DiffusionModel: "拡散モデル（動画のモデルなど）",
 };
 
 /** 種類ごとにまとめる（Checkpoint・LoRA を先に） */

@@ -63,7 +63,7 @@ pub struct HfFile {
 impl HfFile {
     /// 任意のコードを実行されない形式か（.safetensors）。
     pub fn is_safe(&self) -> bool {
-        self.path.to_ascii_lowercase().ends_with(".safetensors")
+        crate::models::is_safe_format(&self.path)
     }
 
     /// サブフォルダの中のファイルか（diffusers 形式の部品であることが多く、ComfyUI でそのまま使えないことがある）。

@@ -15,12 +15,20 @@ pub fn folder_for(kind: &str) -> Option<&'static str> {
         "textencoder" | "text_encoder" => Some("text_encoders"),
         "controlnet" => Some("controlnet"),
         "upscaler" => Some("upscale_models"),
+        // 拡散モデルだけのファイル（ろくろの動画のモデルなど。GGUF も）
+        "diffusionmodel" | "diffusion_model" | "diffusion_models" | "unet" => Some("diffusion_models"),
         _ => None,
     }
 }
 
+/// 読み込んでも任意のコードを実行されない形式か（safetensors と GGUF。どちらも重みのデータだけ）。
+pub fn is_safe_format(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower.ends_with(".safetensors") || lower.ends_with(".gguf")
+}
+
 /// 手持ちの一覧で見るフォルダ（表示名, フォルダ名）。
-pub const LOCAL_FOLDERS: [(&str, &str); 7] = [
+pub const LOCAL_FOLDERS: [(&str, &str); 8] = [
     ("Checkpoint", "checkpoints"),
     ("LORA", "loras"),
     ("TextualInversion", "embeddings"),
@@ -28,6 +36,7 @@ pub const LOCAL_FOLDERS: [(&str, &str); 7] = [
     ("TextEncoder", "text_encoders"),
     ("Controlnet", "controlnet"),
     ("Upscaler", "upscale_models"),
+    ("DiffusionModel", "diffusion_models"),
 ];
 
 /// ファイル名やフォルダ名に使えない文字を置き換え、親フォルダへの移動（..）を防ぐ。
@@ -150,7 +159,7 @@ pub struct LocalModel {
     pub archived: bool,
 }
 
-const MODEL_EXTS: [&str; 5] = ["safetensors", "ckpt", "pt", "pth", "bin"];
+const MODEL_EXTS: [&str; 6] = ["safetensors", "gguf", "ckpt", "pt", "pth", "bin"];
 
 /// モデルのファイル（拡張子で見る）か。
 pub fn is_model_file(p: &Path) -> bool {

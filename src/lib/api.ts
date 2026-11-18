@@ -907,6 +907,7 @@ export const MODEL_KINDS: { value: string; label: string }[] = [
   { value: "TextEncoder", label: "テキストエンコーダー" },
   { value: "Upscaler", label: "Upscaler" },
   { value: "Controlnet", label: "ControlNet" },
+  { value: "DiffusionModel", label: "拡散モデル（動画など）" },
 ];
 
 /** 素材を探すときのベースモデル（Civitai の呼び方。空はすべて）。 */

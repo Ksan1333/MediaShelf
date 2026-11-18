@@ -10,6 +10,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::{
     AppState,
+    rokuro::{self, RokuroRequest},
     runner::{self, RunRequest, now_secs},
 };
 
@@ -38,14 +39,17 @@ async fn tick(app: &AppHandle) -> bool {
         .unwrap()
         .queue_running()
         .unwrap_or_default();
-    for (id, run_id) in running {
-        let status = state
-            .store
-            .lock()
-            .unwrap()
-            .run_status(run_id)
+    for (id, run_id, kind) in running {
+        let status = {
+            let store = state.store.lock().unwrap();
+            if kind == "rokuro" {
+                store.rokuro_job_status(run_id)
+            } else {
+                store.run_status(run_id)
+            }
             .ok()
-            .flatten();
+            .flatten()
+        };
         match status.as_deref() {
             Some("running") => {}
             Some(s) => {
@@ -70,7 +74,7 @@ async fn tick(app: &AppHandle) -> bool {
     if state.queue_paused.load(Ordering::SeqCst) || state.running.load(Ordering::SeqCst) {
         return changed;
     }
-    let Some((id, raw)) = state
+    let Some((id, raw, kind)) = state
         .store
         .lock()
         .unwrap()
@@ -93,6 +97,27 @@ async fn tick(app: &AppHandle) -> bool {
         .is_err()
     {
         return changed;
+    }
+    if kind == "rokuro" {
+        let label = state.store.lock().unwrap().queue(0).ok().and_then(|q| q.into_iter().find(|i| i.id == id)).map(|i| i.label);
+        match serde_json::from_str::<RokuroRequest>(&raw) {
+            Ok(req) => {
+                let label = label.unwrap_or_else(|| rokuro::default_label(&req));
+                match rokuro::start(app.clone(), req, &label) {
+                    Ok(job_id) => {
+                        let _ = state.store.lock().unwrap().mark_queue_running(id, job_id);
+                    }
+                    Err(e) if e.contains("すでに焼成中") => return changed,
+                    Err(e) => {
+                        let _ = state.store.lock().unwrap().finish_queue(id, "error", Some(&e));
+                    }
+                }
+            }
+            Err(e) => {
+                let _ = state.store.lock().unwrap().finish_queue(id, "error", Some(&format!("依頼を読めません: {e}")));
+            }
+        }
+        return true;
     }
     let req: RunRequest = match serde_json::from_str::<RunRequest>(&raw) {
         Ok(mut r) => {

@@ -20,6 +20,9 @@ mod progress;
 mod queue;
 mod refs;
 mod rerun;
+mod rokuro;
+mod rokuro_cmd;
+mod rokuro_setup;
 mod runner;
 mod tool_install;
 mod upqueue;
@@ -1630,6 +1633,7 @@ pub fn run() {
             }
             let _ = store.close_stale_xy();
             let _ = store.close_stale_queue();
+            let _ = store.close_stale_rokuro_jobs(runner::now_secs());
             let mut settings = store.settings().unwrap_or_default();
             let mut notices = Vec::new();
             // データの場所を移したあとも、ComfyUI の場所が前の場所（控え）を指したままなら、今の場所に付け替える
@@ -1685,6 +1689,27 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            rokuro_cmd::rokuro_start,
+            rokuro_cmd::rokuro_enqueue,
+            rokuro_cmd::rokuro_current,
+            rokuro_cmd::rokuro_suggest,
+            rokuro_cmd::rokuro_translate,
+            rokuro_cmd::rokuro_plan,
+            rokuro_cmd::rokuro_setup_status,
+            rokuro_cmd::rokuro_setup_install,
+            rokuro_cmd::rokuro_install_gguf,
+            rokuro_cmd::list_clips,
+            rokuro_cmd::clip_counts,
+            rokuro_cmd::clip_counts_by_image,
+            rokuro_cmd::get_clip,
+            rokuro_cmd::set_clip_verdict,
+            rokuro_cmd::set_clip_adopted,
+            rokuro_cmd::set_clip_rating,
+            rokuro_cmd::delete_clips,
+            rokuro_cmd::clean_slumped_clips,
+            rokuro_cmd::rokuro_continue,
+            rokuro_cmd::rokuro_rethrow,
+            rokuro_cmd::clip_file_exists,
             tool_install::ollama_setup_status,
             tool_install::ollama_setup_latest,
             tool_install::ollama_setup_install,

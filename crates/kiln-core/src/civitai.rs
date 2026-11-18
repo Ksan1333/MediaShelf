@@ -114,7 +114,8 @@ impl CivitaiFile {
     /// 任意のコードを実行されない形式か（.safetensors）。
     pub fn is_safe(&self) -> bool {
         self.format.eq_ignore_ascii_case("SafeTensor")
-            || self.name.to_ascii_lowercase().ends_with(".safetensors")
+            || self.format.eq_ignore_ascii_case("GGUF")
+            || crate::models::is_safe_format(&self.name)
     }
 }
 

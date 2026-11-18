@@ -332,7 +332,7 @@ pub fn hf_download(app: AppHandle, req: HfDownloadRequest) -> Result<String, Str
     let root = s
         .models_root()
         .ok_or("設定画面で ComfyUI のインストール先を指定してください")?;
-    if !req.path.to_ascii_lowercase().ends_with(".safetensors") && !s.allow_pickle {
+    if !models::is_safe_format(&req.path) && !s.allow_pickle {
         return Err(format!(
             "「{}」は .safetensors 以外の形式です。任意のコードを実行される恐れがあるため、既定ではダウンロードしません（設定で許可できます）",
             req.path
@@ -353,9 +353,18 @@ pub fn hf_download(app: AppHandle, req: HfDownloadRequest) -> Result<String, Str
             ));
         }
     }
+    hf_download_to(app, req, dest)
+}
+
+/// Hugging Face のファイルを、決めた場所（`dest`。ComfyUI の models の中）にダウンロードする。戻り値は中止に使うキー。
+/// ろくろの準備のように、グラフで使う名前のまま置きたいときに使う（ベースモデルのフォルダを作らない）。
+pub fn hf_download_to(app: AppHandle, req: HfDownloadRequest, dest: PathBuf) -> Result<String, String> {
     let client = hf_client();
     // 名前の誤りは、ダウンロードを始める前に知らせる
     client.file_url(&req.repo, &req.path).map_err(|e| e.to_string())?;
+    if let Some(parent) = dest.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("置き場を作れません: {e}"))?;
+    }
 
     let base = DownloadUpdate {
         key: format!("hf:{}/{}", req.repo, req.path),

@@ -272,7 +272,7 @@ pub const COMFYUI_GGUF: CustomNode = CustomNode {
     folder: "ComfyUI-GGUF",
 };
 const GGUF_COMMIT: &str = "6ea2651e7df66d7585f6ffee804b20e92fb38b8a";
-const GGUF_ARCHIVE_SHA256: &str = "";
+const GGUF_ARCHIVE_SHA256: &str = "aad273a0b774684285b4496f6edff7e2293bd29d71ef89926d6861bfdf4947ac";
 
 impl CustomNode {
     pub fn archive_url(&self) -> String {
@@ -363,6 +363,23 @@ pub fn center_crop(src_w: u32, src_h: u32, size: Size) -> Crop {
         let w = w_for_h.min(src_w);
         Crop { x: (src_w - w) / 2, y: 0, width: w, height: src_h }
     }
+}
+
+/// 元の画像（PNG・JPEG・WebP）を真ん中で切り抜いて `size` にし、PNG で返す（生成情報は付けない）。
+/// 返すのは（PNG、元の大きさ、切り抜いた範囲）。読めなければ None。
+pub fn prepare_image(bytes: &[u8], size: Size) -> Option<(Vec<u8>, (u32, u32), Crop)> {
+    let img = image::load_from_memory(bytes).ok()?;
+    let (w, h) = (img.width(), img.height());
+    let c = center_crop(w, h, size);
+    let out = img
+        .crop_imm(c.x, c.y, c.width, c.height)
+        .resize_exact(size.width, size.height, image::imageops::FilterType::Lanczos3)
+        .to_rgb8();
+    let mut png = Vec::new();
+    image::DynamicImage::ImageRgb8(out)
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .ok()?;
+    Some((png, (w, h), c))
 }
 
 /// コマ数を 4 の倍数＋1 にそろえる（近いほう。5〜段の最大）。
@@ -784,11 +801,35 @@ mod tests {
     }
 
     #[test]
+    fn prepares_the_image_at_the_clip_size() {
+        let img = image::DynamicImage::ImageRgb8(image::RgbImage::new(1216, 832));
+        let mut bytes = Vec::new();
+        img.write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png).unwrap();
+        let (png, src, crop) = prepare_image(&bytes, Size { width: 640, height: 352 }).unwrap();
+        assert_eq!(src, (1216, 832));
+        assert_eq!(crop.width, 1216);
+        let out = image::load_from_memory(&png).unwrap();
+        assert_eq!((out.width(), out.height()), (640, 352));
+        assert!(prepare_image(b"nope", Size { width: 640, height: 352 }).is_none());
+    }
+
+    #[test]
     fn tier_keys_round_trip() {
         for t in [Tier::Trial, Tier::Standard, Tier::High] {
             assert_eq!(Tier::from_key(t.key()), Some(t));
         }
         assert!(supports_fast(Tier::High) && !supports_fast(Tier::Standard));
         assert_eq!(max_attempts(2), 6);
+    }
+    /// 実機の試し用: `KILN_ROKURO_TIER`（trial・standard・high）のグラフを書き出す
+    /// （`cargo test -p kiln-core --lib rokuro::tests::print_graph -- --ignored --nocapture`）
+    #[test]
+    #[ignore]
+    fn print_graph() {
+        let tier = std::env::var("KILN_ROKURO_TIER").ok().and_then(|t| Tier::from_key(&t)).unwrap_or(Tier::Trial);
+        let mut p = ClipParams::for_tier(tier, "example.png".into(), std::env::var("KILN_ROKURO_MOTION").unwrap_or_else(|_| "the camera slowly pushes in, gentle wind".into()), pick_size(tier, 768, 768), 42);
+        p.fast = std::env::var("KILN_ROKURO_FAST").is_ok();
+        p.filename_prefix = "kiln-r0/clip".into();
+        println!("GRAPH{}", build_clip_graph(&p));
     }
 }

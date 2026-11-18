@@ -115,6 +115,50 @@ pub struct Settings {
     pub min_vram_gb: f32,
     /// Kiln で保存・ダウンロードしたとき、Civitai のアカウントでもすること
     pub civitai_sync: CivitaiSync,
+    /// ろくろ（画像から動画）の設定
+    pub rokuro: RokuroSettings,
+}
+
+/// ろくろ（画像から動画）の設定。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RokuroSettings {
+    /// 画面を開いたときの段
+    pub tier: crate::rokuro::Tier,
+    /// 1 枚につき、挽き上がりが何本そろうまで挽くか
+    pub count: u32,
+    /// 挽き始めるのに要る GPU のメモリ（GB）。焼成の [`Settings::min_vram_gb`] とは別に持つ。0 なら確かめない
+    pub min_vram_gb: f32,
+    /// ネガティブ（空なら Wan の標準のネガティブ）
+    pub negative: String,
+    /// 画像を欄に入れたら、Vision LLM に動きの案を頼む
+    pub auto_suggest: bool,
+    /// へたりの判定のしきい値
+    pub gate: crate::clip_gate::ClipGateConfig,
+}
+
+impl Default for RokuroSettings {
+    fn default() -> Self {
+        Self {
+            tier: crate::rokuro::Tier::Standard,
+            count: 1,
+            min_vram_gb: 9.0,
+            negative: String::new(),
+            auto_suggest: true,
+            gate: crate::clip_gate::ClipGateConfig::default(),
+        }
+    }
+}
+
+impl RokuroSettings {
+    /// 使うネガティブ（空なら Wan の標準）。
+    pub fn negative_or_default(&self) -> String {
+        if self.negative.trim().is_empty() {
+            crate::rokuro::DEFAULT_NEGATIVE.to_string()
+        } else {
+            self.negative.trim().to_string()
+        }
+    }
 }
 
 /// Civitai のコレクション（入れる先として覚えておく分）。
@@ -260,6 +304,7 @@ impl Default for Settings {
             blind_rest_minutes: 3,
             min_vram_gb: 6.0,
             civitai_sync: CivitaiSync::default(),
+            rokuro: RokuroSettings::default(),
         }
     }
 }
@@ -270,6 +315,12 @@ impl Settings {
         self.export.validate().map_err(|e| e.to_string())?;
         if !(0.0..=96.0).contains(&self.min_vram_gb) {
             return Err("焼き始めるのに要る GPU のメモリは 0〜96GB にしてください".into());
+        }
+        if !(0.0..=96.0).contains(&self.rokuro.min_vram_gb) {
+            return Err("ろくろを挽き始めるのに要る GPU のメモリは 0〜96GB にしてください".into());
+        }
+        if !(1..=10).contains(&self.rokuro.count) {
+            return Err("ろくろの本数は 1〜10 にしてください".into());
         }
         let mut names: Vec<&str> = Vec::new();
         for p in &self.negative_presets {

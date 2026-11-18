@@ -17,7 +17,7 @@ pub type Result<T> = std::result::Result<T, StoreError>;
 use crate::{prompt::BaseModel, settings::Settings};
 
 /// 最新のスキーマの版（MIGRATIONS の最後の番号）
-const SCHEMA_VERSION: i64 = 12;
+const SCHEMA_VERSION: i64 = 13;
 
 /// 作例: サイトの画面で保存した画像（いまは Civitai だけ）と、その生成情報。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -281,6 +281,13 @@ pub struct QueueItem {
     pub run_id: Option<i64>,
     pub message: Option<String>,
     pub created_at: i64,
+    /// fire（焼成）/ rokuro（ろくろ。run_id はろくろの仕事の id）
+    #[serde(default = "fire_kind")]
+    pub kind: String,
+}
+
+fn fire_kind() -> String {
+    "fire".into()
 }
 
 /// 試し焼き（X/Y 比較）の1回分。
@@ -702,10 +709,62 @@ const MIGRATIONS: &[(i64, &str)] = &[
         "ALTER TABLE images ADD COLUMN init_image TEXT;
     ALTER TABLE images ADD COLUMN init_denoise REAL;",
     ),
+    // v13: ろくろ（画像から動画）。キューの種類（fire・rokuro）、ろくろの仕事、挽いた動画
+    (
+        13,
+        "ALTER TABLE queue ADD COLUMN kind TEXT NOT NULL DEFAULT 'fire';
+    CREATE TABLE rokuro_jobs (
+    id INTEGER PRIMARY KEY,
+    label TEXT NOT NULL,
+    request TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'running',
+    shaped INTEGER NOT NULL DEFAULT 0,
+    slumped INTEGER NOT NULL DEFAULT 0,
+    failed INTEGER NOT NULL DEFAULT 0,
+    message TEXT,
+    created_at INTEGER NOT NULL,
+    finished_at INTEGER
+    );
+    CREATE TABLE clips (
+    id INTEGER PRIMARY KEY,
+    job_id INTEGER,
+    source_kind TEXT NOT NULL,
+    source_id INTEGER,
+    source_path TEXT,
+    parent_clip_id INTEGER,
+    path TEXT NOT NULL,
+    thumb_path TEXT,
+    last_frame_path TEXT,
+    width INTEGER NOT NULL,
+    height INTEGER NOT NULL,
+    frames INTEGER NOT NULL,
+    fps INTEGER NOT NULL,
+    tier TEXT NOT NULL,
+    model TEXT,
+    motion TEXT NOT NULL,
+    negative TEXT,
+    seed INTEGER,
+    steps INTEGER,
+    cfg REAL,
+    fast INTEGER NOT NULL DEFAULT 0,
+    segments INTEGER NOT NULL DEFAULT 1,
+    verdict TEXT NOT NULL,
+    reasons TEXT NOT NULL DEFAULT '[]',
+    metrics TEXT,
+    gate_verdict TEXT NOT NULL,
+    adopted INTEGER NOT NULL DEFAULT 0,
+    rating INTEGER NOT NULL DEFAULT 0,
+    elapsed_ms INTEGER,
+    file_deleted INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+    );
+    CREATE INDEX clips_source ON clips(source_kind, source_id);
+    CREATE INDEX clips_job ON clips(job_id);",
+    ),
 ];
 
 pub struct Store {
-    conn: Connection,
+    pub(crate) conn: Connection,
 }
 
 impl Store {
@@ -1727,14 +1786,27 @@ impl Store {
         scheduled_at: Option<i64>,
         now: i64,
     ) -> Result<i64> {
+        self.enqueue_kind("fire", label, target, request, scheduled_at, now)
+    }
+
+    /// 種類（fire・rokuro）を決めて、キューの最後に足す。
+    pub fn enqueue_kind(
+        &self,
+        kind: &str,
+        label: &str,
+        target: u32,
+        request: &str,
+        scheduled_at: Option<i64>,
+        now: i64,
+    ) -> Result<i64> {
         let pos: i64 = self.conn.query_row(
             "SELECT COALESCE(MAX(position), 0) + 1 FROM queue",
             [],
             |r| r.get(0),
         )?;
         self.conn.execute(
-            "INSERT INTO queue (position, label, target, request, scheduled_at, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![pos, label, target, request, scheduled_at, now],
+            "INSERT INTO queue (position, label, target, request, scheduled_at, created_at, kind) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![pos, label, target, request, scheduled_at, now, kind],
         )?;
         Ok(self.conn.last_insert_rowid())
     }
@@ -1751,9 +1823,10 @@ impl Store {
                 run_id: r.get(5)?,
                 message: r.get(6)?,
                 created_at: r.get(7)?,
+                kind: r.get(8)?,
             })
         };
-        let cols = "id, label, target, status, scheduled_at, run_id, message, created_at";
+        let cols = "id, label, target, status, scheduled_at, run_id, message, created_at, kind";
         let mut out: Vec<QueueItem> = self
             .conn
             .prepare(&format!("SELECT {cols} FROM queue WHERE status IN ('running', 'pending') ORDER BY status = 'pending', position"))?
@@ -1768,15 +1841,15 @@ impl Store {
         Ok(out)
     }
 
-    /// 今始めてよい、先頭の待ち（id と依頼）。
-    pub fn next_due(&self, now: i64) -> Result<Option<(i64, String)>> {
+    /// 今始めてよい、先頭の待ち（id・依頼・種類）。
+    pub fn next_due(&self, now: i64) -> Result<Option<(i64, String, String)>> {
         Ok(self
             .conn
             .query_row(
-                "SELECT id, request FROM queue WHERE status = 'pending' AND (scheduled_at IS NULL OR scheduled_at <= ?1)
+                "SELECT id, request, kind FROM queue WHERE status = 'pending' AND (scheduled_at IS NULL OR scheduled_at <= ?1)
                  ORDER BY position LIMIT 1",
                 [now],
-                |r| Ok((r.get(0)?, r.get(1)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
             .optional()?)
     }
@@ -1797,12 +1870,12 @@ impl Store {
         Ok(())
     }
 
-    /// 焼成中のもの: (キューの id, 焼成の id)
-    pub fn queue_running(&self) -> Result<Vec<(i64, i64)>> {
+    /// 焼成中のもの: (キューの id, 焼成・ろくろの仕事の id, 種類)
+    pub fn queue_running(&self) -> Result<Vec<(i64, i64, String)>> {
         let mut stmt = self.conn.prepare(
-            "SELECT id, run_id FROM queue WHERE status = 'running' AND run_id IS NOT NULL",
+            "SELECT id, run_id, kind FROM queue WHERE status = 'running' AND run_id IS NOT NULL",
         )?;
-        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
@@ -2316,7 +2389,7 @@ mod tests {
         let c = s.enqueue("C", 1, "{}", None, 3).unwrap();
         assert_eq!(
             s.next_due(100).unwrap().unwrap(),
-            (a, "{\"a\":1}".to_string())
+            (a, "{\"a\":1}".to_string(), "fire".to_string())
         );
 
         // C を前へ: A, C, B
@@ -2326,7 +2399,7 @@ mod tests {
             "先頭はそれ以上前に行けない"
         );
         s.mark_queue_running(a, 77).unwrap();
-        assert_eq!(s.queue_running().unwrap(), vec![(a, 77)]);
+        assert_eq!(s.queue_running().unwrap(), vec![(a, 77, "fire".to_string())]);
         assert_eq!(s.next_due(100).unwrap().unwrap().0, c);
         assert!(!s.cancel_queued(a).unwrap(), "焼成中は取り消せない");
 

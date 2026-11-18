@@ -126,6 +126,34 @@ pub fn parse_history(prompt_id: &str, body: &Value) -> JobState {
     JobState::Success(images)
 }
 
+/// 出力 1 つ（どのノードが出したか）。
+#[derive(Debug, Clone, PartialEq)]
+pub struct NodeOutput {
+    pub node: String,
+    pub file: ImageRef,
+}
+
+/// 履歴の出力を、ノードごとに全部読む（一時の置き場の PreviewImage・動画の SaveVideo も）。
+/// 動画は `images` の中に入って返る（`animated: [true]`）。終わっていなければ空。
+pub fn parse_outputs(prompt_id: &str, body: &Value) -> Vec<NodeOutput> {
+    let Some(outputs) = body.get(prompt_id).and_then(|e| e.get("outputs")).and_then(Value::as_object) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for (node, v) in outputs {
+        for key in ["images", "videos", "gifs"] {
+            if let Some(list) = v.get(key).and_then(Value::as_array) {
+                out.extend(
+                    list.iter()
+                        .filter_map(|x| serde_json::from_value::<ImageRef>(x.clone()).ok())
+                        .map(|file| NodeOutput { node: node.clone(), file }),
+                );
+            }
+        }
+    }
+    out
+}
+
 /// `/system_stats` の応答を読み取る。
 pub fn parse_system_stats(body: &Value) -> Result<SystemStats, ComfyError> {
     let devices = body
@@ -447,6 +475,18 @@ impl ComfyClient {
         }
     }
 
+    /// ComfyUI にないノード（`/object_info/<名前>` が空のもの）。拡張ノードが入っているかを確かめる。
+    pub async fn missing_nodes(&self, classes: &[&str]) -> Result<Vec<String>, ComfyError> {
+        let mut out = Vec::new();
+        for class in classes {
+            let body = self.get_json(&format!("/object_info/{class}")).await?;
+            if body.get(*class).is_none() {
+                out.push(class.to_string());
+            }
+        }
+        Ok(out)
+    }
+
     async fn get_json(&self, path: &str) -> Result<Value, ComfyError> {
         let res = self.http.get(self.url(path)).send().await.map_err(send_error)?;
         res.json().await.map_err(|e| {
@@ -536,9 +576,20 @@ impl ComfyClient {
         filename: &str,
         subfolder: &str,
     ) -> Result<String, ComfyError> {
+        self.upload_file(bytes, filename, subfolder, "image/png").await
+    }
+
+    /// ファイル（動画も）を ComfyUI の input フォルダに上げ、LoadImage・LoadVideo に渡す名前を返す。
+    pub async fn upload_file(
+        &self,
+        bytes: Vec<u8>,
+        filename: &str,
+        subfolder: &str,
+        mime: &str,
+    ) -> Result<String, ComfyError> {
         let part = reqwest::multipart::Part::bytes(bytes)
             .file_name(filename.to_string())
-            .mime_str("image/png")
+            .mime_str(mime)
             .map_err(|e| ComfyError::BadResponse(e.to_string()))?;
         let form = reqwest::multipart::Form::new()
             .part("image", part)
@@ -599,6 +650,21 @@ impl ComfyClient {
             images,
             tags,
         })
+    }
+
+    /// 投入して完了まで待ち、ノードごとの出力（一時の置き場のものも）を返す。保存ノードの出力が 1 つもなければ失敗。
+    pub async fn run_collect(
+        &self,
+        prompt: &Value,
+        poll: Duration,
+        timeout: Duration,
+        on_queued: impl FnOnce(&str),
+    ) -> Result<(String, Vec<NodeOutput>), ComfyError> {
+        let prompt_id = self.queue_prompt(prompt).await?;
+        on_queued(&prompt_id);
+        self.wait_for_images(&prompt_id, poll, timeout).await?;
+        let body = self.get_json(&format!("/history/{prompt_id}")).await?;
+        Ok((prompt_id.clone(), parse_outputs(&prompt_id, &body)))
     }
 
     /// ワークフローを投入し、prompt_id を返す。
@@ -789,6 +855,21 @@ impl ComfyClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_video_and_temp_outputs_per_node() {
+        let body = json!({"p": {"outputs": {
+            "kiln_preview_0": {"images": [{"filename": "t.png", "subfolder": "", "type": "temp"}]},
+            "kiln_save": {"images": [{"filename": "clip_00001_.mp4", "subfolder": "kiln-rokuro", "type": "output"}], "animated": [true]}
+        }}});
+        let mut out = parse_outputs("p", &body);
+        out.sort_by(|a, b| a.node.cmp(&b.node));
+        assert_eq!(out.len(), 2);
+        assert_eq!(out[0].node, "kiln_preview_0");
+        assert_eq!(out[0].file.kind, "temp");
+        assert_eq!(out[1].file.filename, "clip_00001_.mp4");
+        assert!(parse_outputs("other", &body).is_empty());
+    }
 
     #[test]
     fn history_not_yet_listed_is_running() {

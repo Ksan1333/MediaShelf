@@ -471,28 +471,33 @@ pub fn review_system_prompt() -> String {
 /// 画像（PNG を base64 にしたもの）と本文から、レビューのリクエストを作る。
 pub fn build_review_request(cfg: &LlmConfig, model: &str, prompt: &str, image_b64: &str) -> Value {
     let text = format!("Prompt used for this image:\n{}", prompt.trim());
+    build_vision_request(cfg, model, &review_system_prompt(), &text, image_b64, 0.2)
+}
+
+/// 画像を読める LLM への頼み（指示・本文・画像 1 枚）。
+pub fn build_vision_request(cfg: &LlmConfig, model: &str, system: &str, text: &str, image_b64: &str, temperature: f32) -> Value {
     match cfg.provider {
         LlmProvider::Ollama => json!({
             "model": model,
             "messages": [
-                {"role": "system", "content": review_system_prompt()},
+                {"role": "system", "content": system},
                 {"role": "user", "content": text, "images": [image_b64]},
             ],
             "stream": false,
             "format": "json",
             "keep_alive": if cfg.unload_after { "0" } else { "5m" },
-            "options": {"temperature": 0.2},
+            "options": {"temperature": temperature},
         }),
         LlmProvider::OpenAiCompatible => json!({
             "model": model,
             "messages": [
-                {"role": "system", "content": review_system_prompt()},
+                {"role": "system", "content": system},
                 {"role": "user", "content": [
                     {"type": "text", "text": text},
                     {"type": "image_url", "image_url": {"url": format!("data:image/png;base64,{image_b64}")}},
                 ]},
             ],
-            "temperature": 0.2,
+            "temperature": temperature,
             "stream": false,
         }),
     }
@@ -690,6 +695,126 @@ pub async fn unload_loaded(cfg: &LlmConfig, models: &[String]) -> Result<Vec<Str
         }
     }
     Ok(done)
+}
+
+// ---- ろくろの動きの指示 ----
+
+/// 動きの案 1 つ。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MotionIdea {
+    /// 英語の動きのプロンプト
+    pub motion: String,
+    /// 画面に出す日本語の要約
+    pub summary_ja: String,
+}
+
+pub fn motion_system_prompt() -> String {
+    "You write motion prompts for an image-to-video model (Wan 2.2). The video starts from the given image and lasts about 5 seconds.\n\
+     Look at the image and propose 3 different, restrained motions that fit it. Each motion is one or two English sentences that describe: \
+     what the main subject does (small natural movement), how the camera moves (slow push in, pull back, pan, orbit, or static), \
+     and what moves in the scene (wind, light, water, hair, clothes). Keep the subject and the style of the image; do not add new people or objects. \
+     Do not describe the image itself at length.\n\
+     Reply with JSON only: {\"ideas\": [{\"motion\": \"<English motion prompt>\", \"summary_ja\": \"<short Japanese summary, under 40 characters>\"}, ...]}"
+        .to_string()
+}
+
+/// 動きの案を頼むリクエスト（画像と、あれば元のプロンプト）。
+pub fn build_motion_request(cfg: &LlmConfig, model: &str, source_prompt: &str, image_b64: &str) -> Value {
+    let text = if source_prompt.trim().is_empty() {
+        "Propose 3 motions for this image.".to_string()
+    } else {
+        format!(
+            "The image was made with this prompt:\n{}\n\nPropose 3 motions for this image.",
+            source_prompt.trim()
+        )
+    };
+    build_vision_request(cfg, model, &motion_system_prompt(), &text, image_b64, 0.7)
+}
+
+fn json_object(content: &str) -> Result<Value, LlmError> {
+    let start = content
+        .find('{')
+        .ok_or_else(|| LlmError::BadResponse("JSON がありません".into()))?;
+    let end = content
+        .rfind('}')
+        .filter(|&e| e > start)
+        .ok_or_else(|| LlmError::BadResponse("JSON が閉じていません".into()))?;
+    serde_json::from_str(&content[start..=end]).map_err(|e| LlmError::BadResponse(e.to_string()))
+}
+
+/// 動きの案を読む（ideas の配列。1 つだけの形・motion だけの形も受ける）。空の案は捨て、3 つまで。
+pub fn parse_motions(content: &str) -> Result<Vec<MotionIdea>, LlmError> {
+    let v = json_object(content)?;
+    let list: Vec<Value> = match v.get("ideas").or_else(|| v.get("motions")) {
+        Some(Value::Array(a)) => a.clone(),
+        _ if v.get("motion").is_some() => vec![v.clone()],
+        _ => Vec::new(),
+    };
+    let ideas: Vec<MotionIdea> = list
+        .iter()
+        .filter_map(|x| {
+            let motion = match x {
+                Value::String(s) => s.trim().to_string(),
+                _ => x.get("motion").and_then(Value::as_str)?.trim().to_string(),
+            };
+            if motion.is_empty() {
+                return None;
+            }
+            let summary_ja = x
+                .get("summary_ja")
+                .or_else(|| x.get("summary"))
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            Some(MotionIdea { motion, summary_ja })
+        })
+        .take(3)
+        .collect();
+    if ideas.is_empty() {
+        return Err(LlmError::BadResponse("動きの案がありません".into()));
+    }
+    Ok(ideas)
+}
+
+/// 画像を見て、動きの案を 3 つ出す。`png` は送る前に長辺 768 画素に縮める。
+pub async fn suggest_motions(
+    cfg: &LlmConfig,
+    model: &str,
+    source_prompt: &str,
+    png: &[u8],
+) -> Result<Vec<MotionIdea>, LlmError> {
+    if model.trim().is_empty() {
+        return Err(LlmError::NoModel);
+    }
+    let small = shrink_for_review(png).map_err(|e| LlmError::BadResponse(e.to_string()))?;
+    use base64::Engine as _;
+    let b64 = base64::engine::general_purpose::STANDARD.encode(small);
+    let mut cfg = cfg.clone();
+    cfg.model = model.to_string();
+    let content = chat(&cfg, build_motion_request(&cfg, model, source_prompt, &b64)).await?;
+    parse_motions(&content)
+}
+
+pub fn motion_translate_system_prompt() -> String {
+    "You turn a Japanese description of how a picture should move into an English motion prompt for an image-to-video model (Wan 2.2, about 5 seconds). \
+     Write one or two English sentences covering the subject's movement, the camera movement and the movement in the scene, as the user asked. Keep it restrained.\n\
+     Reply with JSON only: {\"motion\": \"<English motion prompt>\", \"summary_ja\": \"<short Japanese summary>\"}"
+        .to_string()
+}
+
+/// 日本語の動きの指示を、英語の動きのプロンプトにする（本文づくりの LLM を使う）。
+pub async fn translate_motion(cfg: &LlmConfig, japanese: &str) -> Result<MotionIdea, LlmError> {
+    if japanese.trim().is_empty() {
+        return Err(LlmError::BadResponse("動きの指示が空です".into()));
+    }
+    let content = chat(
+        cfg,
+        build_chat(cfg, &motion_translate_system_prompt(), japanese.trim(), 0.3),
+    )
+    .await?;
+    parse_motions(&content).map(|mut v| v.remove(0))
 }
 
 #[cfg(test)]
@@ -979,5 +1104,27 @@ mod tests {
             draft(&cfg, BaseModel::Sdxl, "x").await,
             Err(LlmError::NoModel)
         ));
+    }
+
+    #[test]
+    fn reads_motion_ideas() {
+        let v = parse_motions(r#"ok {"ideas": [{"motion": "She blinks, the camera slowly pushes in.", "summary_ja": "瞬きして、ゆっくり寄る"}, {"motion": " "}, {"motion": "Hair sways in the wind.", "summary": "髪がなびく"}, {"motion": "a"}, {"motion": "b"}]}"#).unwrap();
+        assert_eq!(v.len(), 3);
+        assert_eq!(v[0].summary_ja, "瞬きして、ゆっくり寄る");
+        assert_eq!(v[1].summary_ja, "髪がなびく");
+        let one = parse_motions(r#"{"motion": "Static camera, leaves fall.", "summary_ja": "葉が落ちる"}"#).unwrap();
+        assert_eq!(one[0].motion, "Static camera, leaves fall.");
+        assert!(parse_motions(r#"{"ideas": []}"#).is_err());
+        assert!(parse_motions("no json").is_err());
+    }
+
+    #[test]
+    fn the_motion_request_carries_the_image_and_prompt() {
+        let cfg = LlmConfig::default();
+        let r = build_motion_request(&cfg, "vision", "1girl, smile", "QUJD");
+        let text = r.to_string();
+        assert!(text.contains("1girl, smile"));
+        assert!(text.contains("QUJD"));
+        assert!(text.contains("image-to-video"));
     }
 }
