@@ -110,6 +110,12 @@
   .btn.fail { background: #dc2626; border-color: #dc2626; color: #fff; }
   .btn.off { border-color: #93c5fd; color: #bfdbfe; }
   .btn.off:hover { background: rgba(28,25,22,.95); color: #dbeafe; }
+  .btn.split { padding: 0; gap: 0; overflow: hidden; }
+  .btn.split:hover { background: rgba(28,25,22,.88); color: #fff; border-color: rgba(255,255,255,.3); transform: none; }
+  .btn.split .seg { display: inline-flex; align-items: center; gap: 5px; height: 100%; padding: 0 10px; }
+  .btn.split .seg:first-child { padding-left: 9px; }
+  .btn.split .seg + .seg { border-left: 1px solid rgba(255,255,255,.3); }
+  .btn.split .seg:hover { background: #F08A4B; color: #1c1917; }
   .inline { position: absolute; left: 0; top: 0; }
   .inline .btn { position: static; height: 26px; padding: 0 10px 0 8px; font-size: 13px; }
   .prog { position: absolute; left: 0; right: 0; bottom: 0; height: 5px; background: rgba(0,0,0,.55); display: none; border-radius: 0 0 10px 10px; overflow: hidden; }
@@ -150,7 +156,8 @@
       if (s === "saved") return ["保存済み", "done", ICON.done];
       if (s === "busy" || s === "queued") return ["保存中", "busy", ICON.save];
       if (s === "fail") return ["失敗・もう一度", "fail", ICON.save];
-      return ["保存", "", ICON.save];
+      // まだ保存していない画像は、「1 枚」と「投稿ごと」の 2 つに分けたボタン
+      return ["保存", "split", ICON.save];
     }
     if (s === "local") return ["手持ち", "done", ICON.done];
     if (s === "off") return ["OFF（退避中）", "off", ICON.done];
@@ -170,7 +177,10 @@
       e.pos = null; // 幅が変わるので、すぐ置き場所を決め直す
       queueLayout();
       btn.className = "btn" + (cls ? ` ${cls}` : "");
-      btn.innerHTML = `${icon}<span>${text}</span>`;
+      btn.innerHTML =
+        cls === "split"
+          ? `<span class="seg" data-whole="0" title="この 1 枚だけを（プロンプト・設定ごと）Kiln の作例に保存します">${icon}<span>1 枚保存</span></span><span class="seg" data-whole="1" title="この画像の投稿をまるごと（同じ投稿の画像・動画・プロンプトと投稿者も）Kiln の作例に保存します">投稿ごと</span>`
+          : `${icon}<span>${text}</span>`;
       btn.title =
         e.kind === "model"
           ? cls === "done"
@@ -179,7 +189,7 @@
               ? "退避先（HDD など）にあります。押すと右の欄で ON にできます"
               : "Kiln でダウンロードして、ComfyUI の models に配置します"
           : e.kind === "image"
-            ? cls === "done" ? "作例に保存済みです（レシピ帳の「作例」）" : "この 1 枚を（プロンプト・設定ごと）Kiln の作例に保存します"
+            ? cls === "done" ? "作例に保存済みです（レシピ帳の「作例」）" : cls === "split" ? "" : "この 1 枚を（プロンプト・設定ごと）Kiln の作例に保存します"
             : "Kiln でダウンロードして、ComfyUI の models に配置します（種類は右の欄で選びます）";
     }
     const busy = !!st && (st.s === "busy" || st.s === "queued");
@@ -205,7 +215,10 @@
       (ev) => {
         ev.preventDefault();
         ev.stopPropagation();
-        queue.push(e.act);
+        // 分けたボタン（画像の保存）は、押したほうで 1 枚だけか投稿ごとかを決める
+        const seg = ev.target instanceof Element ? ev.target.closest(".seg") : null;
+        if (btn.classList.contains("split") && !seg) return;
+        queue.push(seg ? { ...e.act, whole: seg.dataset.whole === "1" } : e.act);
         // Kiln が答えるまでのあいだも、押したことが分かるようにする
         const st = state[e.key];
         if (!st || st.s === "fail") {

@@ -1713,7 +1713,8 @@ export interface SiteBounds {
 /** ページに重ねたボタンが押されたこと */
 export type SiteAction =
   | { t: "model"; id: number; v: number | null }
-  | { t: "image"; id: number }
+  /** whole: 投稿ごと保存する（なければ 1 枚だけ） */
+  | { t: "image"; id: number; whole?: boolean }
   | { t: "version"; id: number }
   | { t: "hf"; repo: string; path: string };
 

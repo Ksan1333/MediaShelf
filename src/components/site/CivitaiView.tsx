@@ -406,6 +406,11 @@ export function ImageView({ result, ctx, saveable = true }: { result: ImageImpor
                 </button>
               )}
             </>
+          ) : image.postId ? (
+            <>
+              <SaveButton id={image.imageId} ctx={ctx} label="この 1 枚を保存" primary />
+              <SaveButton id={image.imageId} ctx={ctx} label="投稿ごと保存" whole />
+            </>
           ) : (
             <SaveButton id={image.imageId} ctx={ctx} primary />
           )}

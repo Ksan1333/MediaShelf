@@ -325,8 +325,8 @@ export function SiteScreen({ active, settings, downloads, refJobs, moves, reques
       } else if (a.t === "version") {
         startModel(null, () => api.civitaiImportVersion(a.id));
       } else if (a.t === "image") {
-        // サイトの「保存」は、その画像 1 枚だけを保存する（投稿の残りは、右の欄の「投稿の残りも保存」で）
-        onSaveRefs({ imageIds: [a.id], wholePost: false });
+        // サイトの画像のボタンは「1 枚保存」と「投稿ごと」の 2 つ。押したほうで保存する
+        onSaveRefs({ imageIds: [a.id], wholePost: a.whole === true });
       } else if (a.t === "hf") {
         setFocus({ kind: "hf", repo: a.repo, file: a.path });
         setPanel("page");
@@ -706,7 +706,7 @@ function SiteGuide({ siteId, onOpenUrl, onSaved, base }: { siteId: string; onOpe
               サムネイルの右上の <strong className="text">DL</strong> で、モデルを ComfyUI に配置します（手持ちなら「手持ち」、退避中なら「OFF」と出ます）。
             </li>
             <li>
-              画像・動画の <strong className="text">保存</strong> で、その 1 枚をプロンプト・設定ごと作例に保存します。同じ投稿のほかの画像・動画も欲しいときは、保存したあと右の欄の「投稿の残りも保存」を使います。
+              画像・動画の <strong className="text">保存</strong> の「1 枚保存」でその 1 枚を、「投稿ごと」でその投稿の画像・動画をまるごと（投稿者の名前・アイコンも）、プロンプト・設定ごと作例に保存します。右の欄にも同じ 2 つのボタンがあります。
             </li>
             <li>モデル・画像・投稿のページを開くと、ここに中身（版・作例・使われたモデル）が出ます。</li>
           </ul>
