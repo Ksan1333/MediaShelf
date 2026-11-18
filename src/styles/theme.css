@@ -2289,8 +2289,8 @@ kbd {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
   gap: 20px;
-  /* 焼き方（夜なべの設定を開いたときなど）が長くなっても、1 の本文の欄を引き伸ばさない */
-  align-items: start;
+  /* 左の列（1 とそのほかの設定）を 2 と同じ高さにそろえ、余りは 1 の本文の欄に回す */
+  align-items: stretch;
 }
 
 /* 左の列: 1 何を焼きますか？ と、その下にくっつけた「そのほかの設定」 */
@@ -2301,6 +2301,10 @@ kbd {
   min-width: 0;
 }
 
+
+.fire-col > .card:first-child {
+  flex: 1;
+}
 
 /* 下の帯のタブ（本番で焼く・夜なべ）が上にはみ出す分、ページの下をあける */
 .fire-page {
@@ -6999,17 +7003,29 @@ button.pot {
   margin: 0 0 -1px;
 }
 
+/* 選んでいないタブは帯の上の線の上に乗せ（線を隠さない）、選んだタブだけ 1px 下げて線をふさぎ、帯とつなげる */
 .bar-tabs button {
   flex: 0 0 auto;
   min-width: 140px;
-  min-height: 40px;
-  background: var(--bg);
+  min-height: 38px;
+  margin-bottom: 2px;
+  border: 1px solid var(--line);
+  border-bottom: none;
+  background: var(--panel-2);
 }
 
 .bar-tabs button[aria-selected="true"] {
-  border: 1px solid var(--line);
-  border-bottom: none;
+  min-height: 41px;
+  margin-bottom: 0;
   background: var(--panel);
+}
+
+/* 帯のタブでは、裾の丸み・区切り線を出さない（線が途切れて見えるため） */
+.bar-tabs button::before,
+.bar-tabs button::after,
+.bar-tabs button[aria-selected="true"]::before,
+.bar-tabs button[aria-selected="true"]::after {
+  display: none;
 }
 
 .fire-bar.running > .bar-tabs button[aria-selected="true"] {
