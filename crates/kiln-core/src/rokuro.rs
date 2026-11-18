@@ -834,6 +834,7 @@ mod tests {
     }
     /// 実機の試し: 本物の ComfyUI（127.0.0.1:8188）で、試しの段を 1 本挽き、最後のコマから続きを挽いてつなぐ。
     /// `KILN_ROKURO_IMAGE` に元の画像（なければ ComfyUI の input の example.png）、`KILN_ROKURO_OUT` に書き出す場所。
+    /// 段は `KILN_ROKURO_TIER`、コマ数は `KILN_ROKURO_FRAMES`、速く挽くは `KILN_ROKURO_FAST`（あれば）。
     /// `cargo test -p kiln-core --lib rokuro::tests::real_comfyui_clip_and_join -- --ignored --nocapture`
     #[tokio::test(flavor = "multi_thread")]
     #[ignore]
@@ -858,7 +859,12 @@ mod tests {
         let throw = async |img: &str, name: &str| {
             let up = client.upload_image(std::fs::read(img).unwrap_or_else(|_| png.clone()), name, "kiln-rokuro").await.unwrap();
             let mut p = ClipParams::for_tier(tier, up, "The camera slowly pushes in, gentle wind moves the hair.".into(), size, 7);
-            p.frames = if tier == Tier::Trial { 33 } else { p.frames };
+            p.frames = match std::env::var("KILN_ROKURO_FRAMES") {
+                Ok(n) => n.parse().unwrap(),
+                Err(_) if tier == Tier::Trial => 33,
+                Err(_) => p.frames,
+            };
+            p.fast = std::env::var("KILN_ROKURO_FAST").is_ok();
             p.filename_prefix = "kiln-rokuro/test".into();
             let t = Instant::now();
             let (_, outputs) = client
