@@ -52,6 +52,7 @@ import { hiresSpecFrom, pickUpscaler } from "../lib/civitai";
 import { Fuse, Pot, type PotState } from "../components/kiln";
 import { Fold } from "../components/Fold";
 import { ModelPicker } from "../components/ModelPicker";
+import { loraFit } from "../lib/family";
 import { addTags, bodyHasTag, mainTrigger, removeTags, triggerSets } from "../lib/triggers";
 import { ModelThumbs } from "../components/ModelThumbs";
 import { toast } from "../components/Overlay";
@@ -1748,7 +1749,13 @@ export function FireScreen({
                   onPick={(n) => n && addLora(n)}
                   options={availableLoras
                     .filter((n) => !loras.some((l) => l.name === n))
-                    .map((n) => ({ value: n, previews: previewsFor(n), note: loraBase[nameKey(n)] ?? null }))}
+                    // モデルの系統（付随情報か、ファイルの中身から分かったもの。ベースモデルの欄からは決めない）に合うものを上に、合わないものは隠す
+                    .map((n) => ({
+                      value: n,
+                      previews: previewsFor(n),
+                      note: loraBase[nameKey(n)] ?? null,
+                      fit: loraFit(ckptBase[nameKey(checkpoint)] ?? partsInfo?.family ?? null, loraBase[nameKey(n)]),
+                    }))}
                 />
               ) : (
                 <form

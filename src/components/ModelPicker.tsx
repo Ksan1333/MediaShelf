@@ -4,6 +4,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { civitaiThumb } from "../lib/api";
+import type { LoraFit } from "../lib/family";
 
 export interface PickerOption {
   value: string;
@@ -13,7 +14,21 @@ export interface PickerOption {
   previews: string[];
   /** ベースモデルなど、名前の横の小さな印 */
   note?: string | null;
+  /**
+   * モデルに合うか（LoRA の一覧）。good → unknown → weak の順に並べ、bad は「合わないものも表示」を押すまで隠す。
+   * どれにもなければ分けない
+   */
+  fit?: LoraFit | null;
 }
+
+const FIT_ORDER: Record<LoraFit, number> = { good: 0, unknown: 1, weak: 2, bad: 3 };
+const FIT_HEAD: Record<LoraFit, string> = {
+  good: "このモデルに合うもの",
+  unknown: "ベースモデルが分からないもの",
+  weak: "同じ SDXL 系の別の種類（効きが弱いことがあります）",
+  bad: "このモデルには合わないもの（読み込まれず効きません）",
+};
+const FIT_MARK: Partial<Record<LoraFit, string>> = { unknown: "ベースモデル不明", weak: "効きが弱いことがあります", bad: "効きません" };
 
 function placeList(el: HTMLElement): CSSProperties {
   const r = el.getBoundingClientRect();
@@ -66,22 +81,34 @@ export function ModelPicker({
   const [q, setQ] = useState("");
   const [hi, setHi] = useState(0);
   const [spot, setSpot] = useState<CSSProperties | null>(null);
+  // 合わないもの（fit が bad）も出すか
+  const [showBad, setShowBad] = useState(false);
   const btn = useRef<HTMLButtonElement>(null);
   const pop = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
 
   const current = options.find((o) => o.value === value) ?? null;
-  const shown = useMemo(() => {
+  const grouped = options.some((o) => o.fit);
+  const { shown, hiddenBad } = useMemo(() => {
     const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    return options.filter((o) => {
+    const hit = options.filter((o) => {
       const t = `${o.label ?? o.value} ${o.value} ${o.note ?? ""}`.toLowerCase();
       return words.every((w) => t.includes(w));
     });
-  }, [options, q]);
+    if (!grouped) return { shown: hit, hiddenBad: 0 };
+    // 合うものから順に（同じ組の中は今までの順）
+    const sorted = hit
+      .map((o, i) => ({ o, i }))
+      .sort((a, b) => FIT_ORDER[a.o.fit ?? "unknown"] - FIT_ORDER[b.o.fit ?? "unknown"] || a.i - b.i)
+      .map((x) => x.o);
+    const bad = sorted.filter((o) => o.fit === "bad").length;
+    return { shown: showBad ? sorted : sorted.filter((o) => o.fit !== "bad"), hiddenBad: showBad ? 0 : bad };
+  }, [options, q, grouped, showBad]);
 
   const close = (focus = true) => {
     setOpen(false);
     setQ("");
+    setShowBad(false);
     if (focus) btn.current?.focus();
   };
   const choose = (v: string) => {
@@ -181,28 +208,51 @@ export function ModelPicker({
             />
             <ul ref={listRef} className="mp-list" role="listbox" aria-label={ariaLabel ?? placeholder}>
               {shown.length === 0 && <li className="mp-empty muted">見つかりません</li>}
-              {shown.map((o, i) => (
+              {shown.map((o, i) => [
+                <FitHead key={`h-${o.value}`} grouped={grouped} fit={o.fit} prev={i > 0 ? shown[i - 1].fit : undefined} />,
                 <li
                   key={o.value}
                   data-i={i}
                   role="option"
                   aria-selected={o.value === value}
-                  className={`mp-row${i === hi ? " hi" : ""}${o.value === value ? " on" : ""}`}
+                  className={`mp-row${i === hi ? " hi" : ""}${o.value === value ? " on" : ""}${o.fit === "bad" ? " bad" : ""}`}
                   onPointerMove={() => setHi(i)}
                   onClick={() => choose(o.value)}
                   title={o.value}
                 >
                   <span className="mp-row-text">
                     <span className="mp-name">{o.label ?? o.value}</span>
-                    {o.note && <span className="mp-note">{o.note}</span>}
+                    {(o.note || (o.fit && FIT_MARK[o.fit])) && (
+                      <span className="mp-note">
+                        {o.note}
+                        {o.fit && FIT_MARK[o.fit] && <span className={`mp-fit ${o.fit}`}>{FIT_MARK[o.fit]}</span>}
+                      </span>
+                    )}
                   </span>
                   <Thumbs urls={o.previews} size="row" />
-                </li>
-              ))}
+                </li>,
+              ])}
             </ul>
+            {grouped && (hiddenBad > 0 || showBad) && (
+              <button type="button" className="btn small mp-showbad" onClick={() => setShowBad((v) => !v)}>
+                {showBad ? "合わないものを隠す" : `合わないものも表示（${hiddenBad} 件）`}
+              </button>
+            )}
           </div>,
           document.body,
         )}
     </>
+  );
+}
+
+/** 組（合う・分からない・弱い・合わない）の見出し。組が変わる所にだけ出す */
+function FitHead({ grouped, fit, prev }: { grouped: boolean; fit: LoraFit | null | undefined; prev: LoraFit | null | undefined | "none" }) {
+  if (!grouped) return null;
+  const f = fit ?? "unknown";
+  if (prev !== undefined && (prev ?? "unknown") === f) return null;
+  return (
+    <li className={`mp-head ${f}`} role="presentation">
+      {FIT_HEAD[f]}
+    </li>
   );
 }

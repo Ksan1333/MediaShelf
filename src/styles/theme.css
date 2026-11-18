@@ -6411,3 +6411,41 @@ button.pot {
 .model-meta.usage-line.none {
   color: var(--muted);
 }
+
+/* LoRA の一覧の組（モデルに合う・分からない・弱い・合わない） */
+.mp-head {
+  padding: 8px 8px 4px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--sub);
+}
+
+.mp-head.bad {
+  color: var(--bad);
+}
+
+.mp-fit {
+  margin-left: 8px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 13px;
+  background: var(--panel-2);
+  color: var(--sub);
+}
+
+.mp-fit.weak {
+  color: var(--warn);
+}
+
+.mp-fit.bad {
+  color: var(--bad);
+}
+
+.mp-row.bad .mp-name {
+  color: var(--sub);
+}
+
+.mp-showbad {
+  flex: none;
+  align-self: flex-start;
+}
