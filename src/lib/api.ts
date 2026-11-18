@@ -163,7 +163,31 @@ export interface RunRequest {
   upscale: boolean;
   /** 焼き終えたら、焼き上がりをろくろの予約に入れる */
   rokuro?: AfterFire | null;
+  /** 焼いている途中で、決めた枚数ごとに LoRA を入れ替える */
+  loraRotation?: LoraRotation | null;
 }
+
+/** 入れ替える LoRA の候補（trigger は使っている間だけ本文に足すトリガー語） */
+export interface RotLora {
+  name: string;
+  strength: number;
+  trigger?: string | null;
+}
+
+/** LoRA の入れ替え（kiln-core の lora_rotate.rs） */
+export interface LoraRotation {
+  pool: RotLora[];
+  /** 焼いた枚数がこの数に達するごとに入れ替える */
+  every: number;
+  /** 一度に使う数 */
+  count: number;
+  order: "sequential" | "random";
+  /** ランダムのとき、使い切る前に同じ LoRA をまた選んでもよい */
+  repeat: boolean;
+}
+
+/** 画面で持つ形（トリガー語は焼くときに付随情報から足す） */
+export type LoraRotationUi = Omit<LoraRotation, "pool"> & { pool: { name: string; strength: number }[] };
 
 // ---- ろくろ（画像から動画） ----
 

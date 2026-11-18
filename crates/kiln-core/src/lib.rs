@@ -33,6 +33,7 @@ pub mod export;
 pub mod gate;
 pub mod huggingface;
 pub mod launch;
+pub mod lora_rotate;
 pub mod llm;
 pub mod metadata;
 pub mod models;

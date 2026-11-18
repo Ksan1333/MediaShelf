@@ -32,6 +32,7 @@ import {
   type Character,
   type HiresSpec,
   type LoraSpec,
+  type LoraRotationUi,
   type NegativePreset,
   type WorkflowInfo,
   type XyBase,
@@ -53,6 +54,7 @@ import { Fuse, Pot, type PotState } from "../components/kiln";
 import { Fold } from "../components/Fold";
 import { ModelPicker } from "../components/ModelPicker";
 import { loraFit } from "../lib/family";
+import { DEFAULT_ROTATION, LoraRotationPanel } from "../components/LoraRotation";
 import { addTags, bodyHasTag, mainTrigger, removeTags, triggerSets } from "../lib/triggers";
 import { ModelThumbs } from "../components/ModelThumbs";
 import { toast } from "../components/Overlay";
@@ -260,6 +262,9 @@ export function FireScreen({
   // 焼成中の知らせ（タグ判定なしで焼く、など）
   const [runNotice, setRunNotice] = useState<string | null>(null);
   const [loras, setLoras] = useState<LoraSpec[]>([]);
+  // 焼いている途中の LoRA の入れ替え（使うか・候補・何枚ごと など）
+  const [rotOn, setRotOn] = useState(false);
+  const [rotation, setRotation] = useState<LoraRotationUi>(DEFAULT_ROTATION);
   const [availableLoras, setAvailableLoras] = useState<string[]>([]);
   const [loraToAdd, setLoraToAdd] = useState("");
   // Clip skip（1 はモデルのまま）と高解像度化
@@ -1023,6 +1028,14 @@ export function FireScreen({
       workflowId,
       upscale: upscaleAfter,
       rokuro: afterRokuro ? { tier: afterTier, count: 1, motion: afterMotion.trim(), fast: false } : null,
+      // 候補が 2 つ以上のときだけ入れ替える。トリガー語は付随情報の 1 つ目（本文に入れるのと同じ）
+      loraRotation:
+        rotOn && rotation.pool.length >= 2
+          ? {
+              ...rotation,
+              pool: rotation.pool.map((p) => ({ ...p, trigger: mainTrigger(triggerWords[nameKey(p.name)] ?? []) })),
+            }
+          : null,
     };
   }
 
@@ -1771,6 +1784,26 @@ export function FireScreen({
                     足す
                   </button>
                 </form>
+              )}
+              {availableLoras.length > 1 && (
+                <label className="check-line">
+                  <input type="checkbox" checked={rotOn} onChange={(e) => setRotOn(e.target.checked)} />
+                  焼いている途中で LoRA を入れ替える
+                </label>
+              )}
+              {rotOn && availableLoras.length > 1 && (
+                <LoraRotationPanel
+                  value={rotation}
+                  onChange={setRotation}
+                  target={target}
+                  fixedNames={loras.map((l) => l.name)}
+                  options={availableLoras.map((n) => ({
+                    value: n,
+                    previews: previewsFor(n),
+                    note: loraBase[nameKey(n)] ?? null,
+                    fit: loraFit(ckptBase[nameKey(checkpoint)] ?? partsInfo?.family ?? null, loraBase[nameKey(n)]),
+                  }))}
+                />
               )}
             </div>
 
