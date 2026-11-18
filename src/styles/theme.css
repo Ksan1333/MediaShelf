@@ -1229,6 +1229,108 @@ kbd {
   }
 }
 
+/* ---- ガイド（設定と同じ 1 ページ・目次の形。節の中は読み物: 説明・箇条書き・コピーできる例・2 列の表） ---- */
+.guide-lead {
+  margin: 0 0 0 2px;
+  font-size: 15px;
+  line-height: 1.7;
+}
+
+.guide-card {
+  gap: 12px;
+}
+
+.guide-p,
+.guide-list {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.8;
+}
+
+.guide-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-left: 1.5em;
+}
+
+.guide-list li::marker {
+  color: var(--sub);
+  font-weight: 700;
+}
+
+/* 文中のタグ・語（等幅） */
+.guide-tag {
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--panel-2);
+  font-family: ui-monospace, "SF Mono", Consolas, monospace;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+/* プロンプトの例（見出しとコピーのボタン、その下に例） */
+.guide-prompt {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.guide-prompt-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--sub);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+/* 2 列の表（左に言葉・困りごと、右に意味・直し方）。狭い窓では縦に並べる */
+.guide-rows {
+  display: grid;
+  grid-template-columns: minmax(140px, 220px) minmax(0, 1fr);
+  margin: 0;
+}
+
+.guide-rows > div {
+  display: contents;
+}
+
+.guide-rows dt,
+.guide-rows dd {
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+  line-height: 1.75;
+}
+
+.guide-rows dt {
+  padding-right: 16px;
+  font-weight: 700;
+}
+
+.guide-rows dd {
+  margin: 0;
+}
+
+.guide-rows > div:first-child > dt,
+.guide-rows > div:first-child > dd {
+  padding-top: 0;
+  border-top: none;
+}
+
+@media (max-width: 760px) {
+  .guide-rows {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .guide-rows dd {
+    padding-top: 0;
+    border-top: none;
+  }
+}
+
 /* 場所の欄: 入力と、エクスプローラーで選ぶアイコンのボタン */
 .path-row {
   display: flex;
@@ -1626,30 +1728,6 @@ kbd {
   width: 30px;
   height: 34px;
   font-size: 19px;
-}
-
-/* 焼いた画像のビュワーの一覧: ★と判定 */
-.rv-item-stars {
-  margin-right: 6px;
-  color: var(--warn);
-}
-
-.rv-item-verdict {
-  margin-left: 6px;
-  padding: 0 7px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.rv-item-verdict.cracked {
-  background: var(--pot-cracked);
-  color: #f3eee7;
-}
-
-.rv-item-verdict.bisque {
-  background: var(--pot-bisque);
-  color: #4a2512;
 }
 
 /* ビュワーの上の帯の「元の画像・アップスケール後」 */
@@ -4421,10 +4499,6 @@ button.pot {
   min-width: 0;
 }
 
-.rv-item .ref-media {
-  flex: 0 0 auto;
-}
-
 .ref-card video,
 .picked-thumbs video {
   display: block;
@@ -4436,15 +4510,6 @@ button.pot {
 
 .picked-thumbs video {
   border-radius: 8px;
-}
-
-.rv-item video {
-  display: block;
-  width: 52px;
-  height: 52px;
-  border-radius: 8px;
-  object-fit: cover;
-  background: var(--panel-2);
 }
 
 /* 写真の上に出すので、地の色に関わらず暗い地に白い字 */
@@ -4712,8 +4777,9 @@ button.pot {
   white-space: nowrap;
 }
 
-/* ---- 作例のビュワー（RefViewer.tsx。MediaShelf のビューアにならう） ----
- * 窓いっぱいに重ね、左にサイドバーの代わりの作例の一覧、真ん中に黒い舞台と操作、右に情報の欄。
+/* ---- 大きく見るビュワー（作例 RefViewer.tsx・焼いた画像 OutViewer.tsx。共通の部品は viewerKit.tsx） ----
+ * 窓いっぱいに重ね、黒い舞台に画像を大きく出す。舞台の左右に前後のボタン、上に戻る、下に位置のつまみ・前後・
+ * 拡大縮小と操作の帯。2026-11-18 に、左の一覧・右の情報の欄・画像だけ（F11）をやめた（中身は一覧の右の欄で見る）。
  * お知らせ（.toasts）・右クリックのメニュー（.ctx-menu）・確認のダイアログより下に置く。 */
 .rv {
   --rv-stage: #0b0a09;
@@ -4722,105 +4788,10 @@ button.pot {
   inset: 0;
   z-index: 900;
   display: grid;
-  grid-template-columns: 220px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   background: var(--bg);
   color: var(--text);
   outline: none;
-}
-.rv.with-info {
-  grid-template-columns: 220px minmax(0, 1fr) 320px;
-}
-.rv.full {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-/* 左: 作例の一覧 */
-.rv-list {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  background: var(--panel);
-  border-right: 1px solid var(--line);
-}
-.rv-list-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-height: 52px;
-  padding: 8px 12px 8px 16px;
-  font-size: 14px;
-  font-weight: 700;
-  border-bottom: 1px solid var(--line);
-}
-.rv-list-head > span {
-  min-width: 0;
-}
-.rv-list-head .btn {
-  flex: 0 0 auto;
-  white-space: nowrap;
-}
-.rv-list-note {
-  display: block;
-  font-size: 13px;
-  font-weight: 400;
-  color: var(--sub);
-}
-.rv-list-body {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 6px;
-}
-/* 左の一覧の行: MediaShelf のビューアの一覧と同じく、角丸 12px。選んだ行は淡い橙の地 */
-.rv-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  padding: 6px;
-  border: none;
-  border-radius: 12px;
-  background: transparent;
-  color: var(--text);
-  text-align: left;
-  cursor: pointer;
-}
-.rv-item:hover {
-  background: var(--panel-2);
-}
-.rv-item[aria-current="true"] {
-  background: var(--accent-soft);
-}
-.rv-item img {
-  flex: 0 0 auto;
-  width: 52px;
-  height: 52px;
-  border-radius: 8px;
-  object-fit: cover;
-  background: var(--panel-2);
-}
-.rv-item-text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-.rv-item-title {
-  font-size: 14px;
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.rv-item-sub {
-  font-size: 13px;
-  color: var(--sub);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  overflow-wrap: anywhere;
 }
 
 /* 真ん中 */
@@ -4873,12 +4844,6 @@ button.pot {
 }
 .btn.rv-pill.rv-fav.on {
   background: color-mix(in srgb, var(--fav) 18%, var(--panel-2));
-  color: var(--fav);
-}
-.rv-item-fav {
-  flex: 0 0 auto;
-  margin-right: 4px;
-  vertical-align: -2px;
   color: var(--fav);
 }
 .btn.rv-back {
@@ -4982,26 +4947,44 @@ button.pot {
 .rv-empty.bad-text {
   color: #fca5a5;
 }
-.rv-full-hint {
-  position: absolute;
-  top: 12px;
-  right: 16px;
-  padding: 6px 12px;
-  border-radius: 999px;
-  background: rgb(0 0 0 / 0.6);
-  color: var(--rv-stage-text);
-  font-size: 13px;
-  pointer-events: none;
-  animation: rv-fade 3s ease forwards;
+
+/* 舞台と、その左右の前後のボタン（指でも押しやすい大きさ。黒い舞台の上なので、明るい表示のときも暗い地に白）。
+ * ボタンは舞台の外に重ねる（拡大してドラッグしているときも押せるように） */
+.rv-stage-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
-@keyframes rv-fade {
-  0%,
-  70% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-  }
+.rv-side {
+  position: absolute;
+  top: 50%;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  margin-top: -28px;
+  padding: 0;
+  border: 1px solid rgb(255 255 255 / 0.22);
+  border-radius: 999px;
+  background: rgb(12 10 8 / 0.66);
+  color: #fff;
+  cursor: pointer;
+}
+.rv-side.prev {
+  left: 16px;
+}
+.rv-side.next {
+  right: 16px;
+}
+.rv-side:hover {
+  background: rgb(12 10 8 / 0.88);
+}
+.rv-side:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 /* 下: 位置のつまみ・前後・スライドショー・拡大縮小 */
@@ -5067,83 +5050,6 @@ button.pot {
     grid-row: 1;
     justify-content: center;
   }
-}
-
-/* 窓が狭いとき: 一覧と情報の欄を細くし、もっと狭ければ一覧をしまう（前後のボタン・つまみで動かせる） */
-@media (max-width: 1180px) {
-  .rv {
-    grid-template-columns: 200px minmax(0, 1fr);
-  }
-  .rv.with-info {
-    grid-template-columns: 200px minmax(0, 1fr) 290px;
-  }
-}
-@media (max-width: 900px) {
-  .rv .rv-list {
-    display: none;
-  }
-  .rv,
-  .rv.with-info {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .rv.with-info {
-    grid-template-columns: minmax(0, 1fr) 280px;
-  }
-}
-
-/* 右: 情報の欄 */
-.rv-info {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 10px 16px 18px;
-  background: var(--panel);
-  border-left: 1px solid var(--line);
-}
-.rv-info-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 36px;
-}
-.rv-info-head h2 {
-  margin: 0;
-  font-size: 15px;
-}
-.rv-info-title {
-  margin: 0;
-  font-size: 16px;
-  overflow-wrap: anywhere;
-}
-.rv-info-sub {
-  margin: 4px 0 0;
-  font-size: 14px;
-}
-.rv-dl {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin: 0;
-}
-.rv-dl > div {
-  display: grid;
-  grid-template-columns: 84px minmax(0, 1fr);
-  gap: 8px;
-}
-.rv-dl dt {
-  font-size: 13px;
-  color: var(--sub);
-}
-.rv-dl dd {
-  margin: 0;
-  font-size: 13px;
-  overflow-wrap: anywhere;
-}
-.rv-path {
-  font-family: var(--mono, ui-monospace, Consolas, monospace);
-  font-size: 13px;
 }
 
 /* レシピ帳の作例: ビュワーを開く・フォルダを開く */

@@ -34,6 +34,7 @@ import {
   type Placeholders,
   type RunRequest,
   type RunUpdate,
+  type RunUpscale,
   type StepProgress,
   type DownloadUpdate,
   type ModelPartsInfo,
@@ -101,6 +102,16 @@ function savePartsPick(model: string, pick: PartsPick) {
  * img2img: もとの画像の縦横比で、焼く大きさを決める（8 の倍数）。もとの画像がモデルに合う大きさ（推奨の画素数の
  * 0.6〜1.5 倍）ならそのまま、外れていれば推奨（ベースモデルと構図から決めた大きさ）と同じくらいの画素数にする。
  */
+/** アップスケールした画像を img2img で仕上げ直すときに焼ける大きさの上限（画素数。SDXL で 2048 × 2048 ほど） */
+const FULL_SIZE_MAX_PIXELS = 2048 * 2048;
+
+/** アップスケールした画像を仕上げ直す大きさ: その画像の大きさ（上限を超えるときは縦横比のまま縮める）。8 の倍数。3 つめは縮めたか */
+function fullSizeOf(iw: number, ih: number): [number, number, boolean] {
+  const s = Math.min(1, Math.sqrt(FULL_SIZE_MAX_PIXELS / Math.max(1, iw * ih)));
+  const r8 = (v: number) => Math.max(64, Math.round((v * s) / 8) * 8);
+  return [r8(iw), r8(ih), s < 1];
+}
+
 function fitToImage(iw: number, ih: number, [aw, ah]: [number, number]): [number, number] {
   if (!(iw > 0 && ih > 0)) return [aw, ah];
   const target = aw * ah;
@@ -149,9 +160,12 @@ interface Props {
   comfyStarting: boolean;
   /** 窯出しの画面を開く */
   onOpenKilnOut: () => void;
+  /** 設定の「後処理」のアップスケールの倍率とモデル（空なら ComfyUI の一覧の先頭） */
+  upscaleFactor: number;
+  upscaleModel: string;
 }
 
-export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, incoming, negativePresets, active, onStartComfy, comfyStarting, onOpenKilnOut }: Props) {
+export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, incoming, negativePresets, active, onStartComfy, comfyStarting, onOpenKilnOut, upscaleFactor, upscaleModel }: Props) {
   const [presetNames, setPresetNames] = useState<string[]>([]);
   const [characters, setCharacters] = useState<Character[]>([]);
   // Civitai から取り込んだネガティブ（押して外せる）
@@ -187,6 +201,11 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
   // Civitai の画像から読み込んだ高解像度化に書かれていたアップスケーラー（アップスケールモデルの一覧が届いたら当てはめ直す）
   const [hiresSource, setHiresSource] = useState<string | null>(null);
   const [upscaleModels, setUpscaleModels] = useState<string[]>([]);
+  // 焼き上がったら、そのつどアップスケールする（窯出しの「アップスケール」と同じ）。いまアップスケールしているところか
+  const [upscaleAfter, setUpscaleAfter] = useState(false);
+  const [upscalingNow, setUpscalingNow] = useState(false);
+  // 焼く大きさを img2img のもとの画像の大きさにしたか（窯出しでアップスケールした画像を仕上げ直すとき。"shrunk" は大きすぎて縮めた）
+  const [initFull, setInitFull] = useState<null | "same" | "shrunk">(null);
   /**
    * LoRA の名前を ComfyUI の一覧の書き方に合わせる。同じ名前がなければ、ファイル名が同じもの（1 つだけのとき）。
    * 一覧にない（ダウンロード中・OFF など）なら null。
@@ -275,7 +294,8 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
   const [update, setUpdate] = useState<RunUpdate | null>(null);
   // 今の 1 枚の進み具合（ComfyUI のステップから。ComfyUI につながらなければ来ない）
   const [stepInfo, setStepInfo] = useState<StepProgress | null>(null);
-  const [pots, setPots] = useState<{ state: PotState; image: string | null }[]>([]);
+  // 導火線の器（id は焼いた画像。焼き上がったあとアップスケールしたら、その画像に差し替える）
+  const [pots, setPots] = useState<{ id: number | null; state: PotState; image: string | null }[]>([]);
   const [error, setError] = useState<string | null>(null);
   // 試し焼きが窯を使っている間は、本番を始められない（同じ ComfyUI を使うため）
   const activity = useKilnActivity();
@@ -348,12 +368,21 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
       setHiresSource(p.hires ? p.hires.upscaler : null);
     }
     if (p.initImage !== undefined) {
-      if (p.initImage) void loadInitImage(p.initImage.path, p.initImage.denoise);
-      else {
+      const init = p.initImage;
+      if (init) {
+        void loadInitImage(init.path, init.denoise).then((info) => {
+          // アップスケールした画像は、その大きさのまま仕上げ直す（大きすぎるときは縦横比のまま縮める）
+          if (!info || !init.fullSize) return;
+          const [fw, fh, shrunk] = fullSizeOf(info.width, info.height);
+          setSizeOverride([fw, fh]);
+          setInitFull(shrunk ? "shrunk" : "same");
+        });
+      } else {
         setInitImage(null);
         setInitError(null);
       }
     }
+    if (p.upscale !== undefined) setUpscaleAfter(p.upscale);
     if (p.baseModel) setBaseModel(p.baseModel);
     if (p.checkpoint) {
       // 一覧にまだなければ（置いたばかりなど）そのまま入れ、焼成の画面を開いたときの読み直しで一覧の書き方に合わせる
@@ -364,6 +393,7 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
     if (p.sampler) setSampler(p.sampler);
     if (p.scheduler) setScheduler(p.scheduler);
     setSizeOverride(p.size ?? null);
+    setInitFull(null);
     setFixedSeed(p.seed ?? null);
     if (p.seed != null) {
       // 同じ設定で再生成するときは1枚だけ焼く
@@ -383,15 +413,20 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
         p.seed != null ? "同じシードで1枚焼きます" : "",
         p.negative?.trim() ? "取り込んだネガティブは「本文の道具」で外せます" : "",
         p.hires ? "高解像度化（Hires）も設定しました" : "",
-        p.initImage ? "img2img のもとの画像も入れました（強さは「焼き方」で選べます）" : "",
+        p.initImage
+          ? p.initImage.fullSize
+            ? "アップスケールした画像を、その大きさのまま img2img で仕上げ直します（強さは「焼き方」で選べます）"
+            : "img2img のもとの画像も入れました（強さは「焼き方」で選べます）"
+          : "",
+        p.upscale ? `焼き上がったらアップスケール（×${upscaleFactor}）もします` : "",
         pendingLoras > 0 ? `ComfyUI にまだない LoRA ${pendingLoras} 件も入れました（そろうまで焼けません）` : "",
       ].filter(Boolean);
       toast(`${what}を読み込みました${extra.length ? `。${extra.join("。")}` : ""}`, pendingLoras > 0 ? "warn" : "good");
     }
   }
 
-  /** img2img のもとの画像にする（大きさを調べ、画面で見られるようにする）。強さがなければ今の値のまま */
-  async function loadInitImage(path: string, denoise?: number | null) {
+  /** img2img のもとの画像にする（大きさを調べ、画面で見られるようにする）。強さがなければ今の値のまま。読めた大きさを返す */
+  async function loadInitImage(path: string, denoise?: number | null): Promise<{ width: number; height: number } | null> {
     setInitError(null);
     try {
       const info = await api.initImageInfo(path);
@@ -401,9 +436,18 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
         height: info.height,
         denoise: clamp(denoise ?? cur?.denoise ?? INIT_DENOISE, INIT_DENOISE_MIN, 1),
       }));
+      return info;
     } catch (e) {
       setInitError(`img2img のもとの画像を使えません: ${String(e)}`);
+      return null;
     }
+  }
+
+  /** もとの画像の大きさで焼いていたら（アップスケールした画像の仕上げ直し）、その大きさをやめる（もとの画像を変える・外すとき） */
+  function dropInitFull() {
+    if (initFull === null) return;
+    setSizeOverride(null);
+    setInitFull(null);
   }
 
   /** img2img のもとの画像を選ぶ（エクスプローラー） */
@@ -415,7 +459,10 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
         defaultPath: initImage?.path,
         filters: [{ name: "画像（PNG・JPEG・WebP）", extensions: ["png", "jpg", "jpeg", "webp"] }],
       });
-      if (typeof picked === "string") await loadInitImage(picked);
+      if (typeof picked === "string") {
+        dropInitFull();
+        await loadInitImage(picked);
+      }
     } catch (e) {
       setInitError(`画像を選べませんでした: ${String(e)}`);
     }
@@ -649,6 +696,21 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
 
   useEffect(() => onEvent<StepProgress>("run-progress", setStepInfo), []);
 
+  // 焼き上がったらアップスケールする: 済んだら器の画像をアップスケールしたものに替える
+  useEffect(
+    () =>
+      onEvent<RunUpscale>("run-upscale", (u) => {
+        setUpscalingNow(u.state === "start");
+        if (u.state === "done" && u.path) {
+          const image = fileUrl(u.path);
+          setPots((p) => p.map((x) => (x.id === u.id ? { ...x, image } : x)));
+        } else if (u.state === "error") {
+          toast(`焼き上がった画像をアップスケールできませんでした: ${u.message ?? "原因不明"}`, "warn");
+        }
+      }),
+    [],
+  );
+
   // 実行ループからの通知を受け取る
   useEffect(() => {
     api.isRunning().then(setRunning).catch(() => {});
@@ -667,16 +729,17 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
         return u;
       });
       if (u.last) {
-        setPots((p) => [...p, { state: u.last!.verdict, image: u.last!.path ? fileUrl(u.last!.path) : null }]);
+        setPots((p) => [...p, { id: u.last!.id, state: u.last!.verdict, image: u.last!.path ? fileUrl(u.last!.path) : null }]);
         if (u.last.verdict !== "fired") {
           const reasons = u.last.reasons;
           setIssues((cur) => [...cur, ...reasons.filter((r) => !cur.includes(r))].slice(-8));
         }
       } else if (u.phase === "firing" && u.message) {
-        setPots((p) => [...p, { state: "cracked", image: null }]); // 生成自体の失敗
+        setPots((p) => [...p, { id: null, state: "cracked", image: null }]); // 生成自体の失敗
       }
       const finished = !["firing", "paused"].includes(u.phase);
       setRunning(!finished);
+      if (finished) setUpscalingNow(false);
       if (u.phase === "error") setError(u.message);
       // 終わったことは、ほかの画面を開いていても分かるように知らせる
       if (u.phase === "done") toast(`焼き上がりがそろいました（${u.fired} 枚）`, "good");
@@ -746,6 +809,7 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
       variables,
       fixedSeed,
       workflowId,
+      upscale: upscaleAfter,
     };
   }
 
@@ -798,6 +862,7 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
     setPots([]);
     setIssues([]);
     setUpdate(null);
+    setUpscalingNow(false);
     try {
       await api.startRun(req);
       setRunning(true);
@@ -859,6 +924,8 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
   const firedImages = pots.filter((x) => x.state === "fired").map((x) => x.image);
 
   const [w, h] = [fireW, fireH];
+  // 焼き上がったらアップスケールするときの大きさ（高解像度化のあとの大きさに倍率を掛ける。export::finish_upscale と同じ丸め）
+  const upscaledSize = (hires ? hiresSize(w, h, hires.scale) : [w, h]).map((v) => Math.max(1, Math.round(v * upscaleFactor)));
   const detailSummary = [
     `${steps} ステップ`,
     `CFG ${cfg}`,
@@ -866,6 +933,7 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
     `${w}×${h}`,
     clipSkip > 1 ? `Clip skip ${clipSkip}` : "",
     hires ? `Hires ${hires.scale} 倍` : "",
+    upscaleAfter ? `アップスケール ×${upscaleFactor}` : "",
     fixedSeed !== null ? "シード固定" : "",
     workflow ? workflow.name : "",
   ]
@@ -1370,6 +1438,7 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
                         onClick={() => {
                           setInitImage(null);
                           setInitError(null);
+                          dropInitFull();
                         }}
                         disabled={running}
                       >
@@ -1457,11 +1526,12 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
               </div>
               <p className="muted" style={{ margin: 0 }}>
                 {sizeOverride
-                  ? `解像度 ${w} × ${h}（元の画像と同じ）`
+                  ? `解像度 ${w} × ${h}（${initFull === "shrunk" ? "アップスケールした画像の縦横比。大きすぎるので縮めました" : "元の画像と同じ"}）`
                   : initImage
                     ? `解像度 ${w} × ${h}（img2img のもとの画像の縦横比）`
                     : `解像度 ${w} × ${h}（ベースモデルと構図から自動）`}
                 {hires && `。高解像度化で ${hiresSize(w, h, hires.scale).join(" × ")} に仕上げます`}
+                {upscaleAfter && `。焼き上がったら ${upscaledSize.join(" × ")} にアップスケールします`}
               </p>
               <label className="check-line">
                 <input
@@ -1533,6 +1603,18 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
                   )}
                   {hires.upscaler === HIRES_LATENT && hires.denoise < 0.5 && <p className="warn-text">潜在空間の拡大は、強さが 0.5 より小さいとぼやけやすくなります。</p>}
                 </>
+              )}
+              <label className="check-line">
+                <input type="checkbox" checked={upscaleAfter} onChange={(e) => setUpscaleAfter(e.target.checked)} disabled={running} />
+                焼き上がったらアップスケールする（×{upscaleFactor}。窯出しの「アップスケール」と同じで、焼き直さずに大きくする。ひび割れ・素焼きはしない）
+              </label>
+              {upscaleAfter && (
+                <p className="muted" style={{ margin: 0 }}>
+                  アップスケールモデルは {upscaleModel ? `「${shortModelName(upscaleModel)}」` : "ComfyUI の一覧の先頭"}。倍率とモデルは、設定の「ワークフローと後処理」で変えられます。
+                </p>
+              )}
+              {upscaleAfter && connected && upscaleModels.length === 0 && (
+                <p className="warn-text">ComfyUI の models\upscale_models にアップスケールモデルがないため、アップスケールできません。設定の「ワークフローと後処理」の案内から入れられます。</p>
               )}
               {fixedSeed !== null && (
                 <div className="row-actions">
@@ -1617,6 +1699,7 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
                       images={firedImages}
                     />
                     {curText && <p className="kiln-step">{curText}</p>}
+                    {upscalingNow && <p className="kiln-step">焼き上がった 1 枚をアップスケールしています（×{upscaleFactor}）…</p>}
                     <div className="pots">
                       {pots.map((x, i) => (
                         <Pot key={i} state={x.state} image={x.image} size={40} />

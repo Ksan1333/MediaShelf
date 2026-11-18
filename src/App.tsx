@@ -7,6 +7,7 @@ import { RefViewerHost } from "./components/RefViewer";
 import { isLive } from "./components/site/Activity";
 import { FireScreen } from "./screens/FireScreen";
 import { HeatScreen } from "./screens/HeatScreen";
+import { GuideScreen } from "./screens/GuideScreen";
 import { KilnOutScreen } from "./screens/KilnOutScreen";
 import { LibraryScreen } from "./screens/LibraryScreen";
 import { MaterialsScreen } from "./screens/MaterialsScreen";
@@ -33,11 +34,11 @@ import { syncMessage } from "./lib/civitaiSync";
 import { forgetResolved } from "./lib/refs";
 import { useKilnActivity } from "./lib/kiln";
 
-type ScreenId = "fire" | "recipes" | "kilnout" | "site" | "materials" | "heat" | "settings";
+type ScreenId = "fire" | "recipes" | "kilnout" | "site" | "materials" | "heat" | "guide" | "settings";
 
 /**
  * サイドバーの項目。MediaShelf と同じく、見出しごとにまとめ（group）、項目の左に色付きのタイル（tile）を置く。
- * 「foot」は一覧の下の段（設定）。タイルの色は Kiln の色（炎・釉薬・土）から選び、白いアイコンとの差を 3:1 以上にしてある。
+ * 「foot」は一覧の下の段（ガイド・設定）。タイルの色は Kiln の色（炎・釉薬・土）から選び、白いアイコンとの差を 3:1 以上にしてある。
  * 窯の温度の画面は一覧に並べない（下の窯の温度のカードから開く）
  */
 const SCREENS: { id: ScreenId; label: string; icon: IconName; note: string; group: "make" | "gather" | "foot"; tile: string }[] = [
@@ -46,6 +47,7 @@ const SCREENS: { id: ScreenId; label: string; icon: IconName; note: string; grou
   { id: "kilnout", label: "窯出し", icon: "images", note: "焼き上がった画像", group: "make", tile: "#3E8F82" },
   { id: "site", label: "サイト", icon: "globe", note: "Civitai・Hugging Face・投稿サイトを見て、モデルの DL・作例の保存", group: "gather", tile: "#4A7DBF" },
   { id: "materials", label: "素材", icon: "box", note: "手持ちのモデル・LoRA の ON / OFF・削除", group: "gather", tile: "#9A6440" },
+  { id: "guide", label: "ガイド", icon: "bulb", note: "上手に焼くコツ（イラスト・実写）と、Kiln での進め方", group: "foot", tile: "#7A5BA6" },
   { id: "settings", label: "設定", icon: "sliders", note: "接続・判定・保存先など", group: "foot", tile: "#6F665C" },
 ];
 
@@ -373,6 +375,8 @@ export default function App() {
             onStartComfy={startComfy}
             comfyStarting={starting || procState === "starting"}
             onOpenKilnOut={() => setScreen("kilnout")}
+            upscaleFactor={settings.upscale_factor}
+            upscaleModel={settings.upscale_model}
           />
         </div>
         {screen === "recipes" && (
@@ -425,11 +429,12 @@ export default function App() {
             onClearDone={clearDone}
           />
         )}
+        {screen === "guide" && <GuideScreen />}
         {screen === "heat" && <HeatScreen thermal={settings.thermal} onOpenSettings={() => openSettings("heat")} />}
         {screen === "settings" && <SettingsScreen settings={settings} onSaved={setSettings} tab={settingsTab} jump={settingsJump} onTab={setSettingsTab} />}
       </main>
       {/* 作例のビュワー（どの画面からでも開く。お知らせ・メニューより下に重ねる） */}
-      <RefViewerHost onUse={sendToFire} onOpenSite={(url) => openSite(url)} models={modelCtx} />
+      <RefViewerHost onUse={sendToFire} onOpenSite={(url) => openSite(url)} />
       <OverlayHost />
     </div>
   );

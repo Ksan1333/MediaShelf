@@ -101,6 +101,22 @@ pub struct RunRequest {
     /// 読み込んだ自作ワークフローの id（None なら同梱の標準 txt2img）
     #[serde(default)]
     pub workflow_id: Option<i64>,
+    /// 焼き上がった画像を、そのつど設定の「後処理」のアップスケールモデル・倍率で大きくする（窯出しの「アップスケール」と同じ）
+    #[serde(default)]
+    pub upscale: bool,
+}
+
+/// 焼き上がった 1 枚のアップスケールの知らせ（run-upscale）
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpscaleUpdate {
+    pub run_id: i64,
+    pub id: i64,
+    /// "start"・"done"・"error"
+    pub state: &'static str,
+    /// アップスケールした画像（done のとき）
+    pub path: Option<String>,
+    pub message: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -133,6 +149,53 @@ pub struct HeatUpdate {
     pub reading: GpuReading,
     pub state: ThermalState,
     pub config: ThermalConfig,
+}
+
+/// 焼き上がった 1 枚をアップスケールし、画面に知らせる（run-upscale）。
+/// 続けてよければ true。アップスケールモデルがないなど、失敗したら false（この焼成ではもうしない）。
+async fn upscale_fired(
+    app: &AppHandle,
+    client: &ComfyClient,
+    settings: &Settings,
+    guard: &Arc<Mutex<ThermalGuard>>,
+    run_id: i64,
+    id: i64,
+    path: &str,
+) -> bool {
+    let send = |state: &'static str, path: Option<String>, message: Option<String>| {
+        let _ = app.emit(
+            "run-upscale",
+            UpscaleUpdate {
+                run_id,
+                id,
+                state,
+                path,
+                message,
+            },
+        );
+    };
+    if app.state::<AppState>().cancel.load(Ordering::SeqCst) {
+        return true;
+    }
+    if guard.lock().unwrap().is_blocked() {
+        send(
+            "error",
+            None,
+            Some("窯が熱いため、この 1 枚はアップスケールしませんでした（窯出しで、あとからできます）".into()),
+        );
+        return true;
+    }
+    send("start", None, None);
+    match crate::postproc::upscale_saved(app, client, settings, id, path).await {
+        Ok(out) => {
+            send("done", Some(out), None);
+            true
+        }
+        Err(e) => {
+            send("error", None, Some(e));
+            false
+        }
+    }
 }
 
 fn update(
@@ -695,6 +758,9 @@ async fn drive(app: AppHandle, mut req: RunRequest, wf: Workflow, mut run: Targe
     let mut last_failure: Option<String> = None;
     // 今の 1 枚の進み具合（ステップ）を画面に知らせる。焼成が終わると止まる
     let watch = progress::Watch::start(app.clone(), &req.base_url, &client_id, "run-progress", run_id);
+    // 焼き上がったらアップスケールする（焼成とは別の client_id で送り、1 枚の進み具合に混ぜない）。失敗したら、この焼成ではもうしない
+    let upscale_client = ComfyClient::new(&req.base_url, "kiln");
+    let mut upscale_on = req.upscale;
     let final_phase: &'static str = loop {
         if app.state::<AppState>().cancel.load(Ordering::SeqCst) {
             break "cancelled";
@@ -792,18 +858,24 @@ async fn drive(app: AppHandle, mut req: RunRequest, wf: Workflow, mut run: Targe
                         init_image: params.init_image.as_ref().map(|i| (i.path.as_str(), i.strength())),
                     });
                 match id {
-                    Ok(id) => emit(update(
-                        run_id,
-                        &run,
-                        "firing",
-                        Some(LastImage {
-                            id,
-                            path: path_str,
-                            verdict: kind.into(),
-                            reasons,
-                        }),
-                        None,
-                    )),
+                    Ok(id) => {
+                        emit(update(
+                            run_id,
+                            &run,
+                            "firing",
+                            Some(LastImage {
+                                id,
+                                path: path_str.clone(),
+                                verdict: kind.into(),
+                                reasons,
+                            }),
+                            None,
+                        ));
+                        // 焼き上がったものだけ、そのつどアップスケールする（棄却したものはしない）
+                        if upscale_on && kind == "fired" {
+                            upscale_on = upscale_fired(&app, &upscale_client, &settings, &guard, run_id, id, &path_str).await;
+                        }
+                    }
                     Err(e) => {
                         error_message = Some(e.to_string());
                         break "error";

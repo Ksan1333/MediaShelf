@@ -9,6 +9,7 @@ use std::{
 use kiln_core::{
     comfy::ComfyClient,
     export::{self, ExportOptions},
+    settings::Settings,
     store::ImageRecord,
     thermal::ThermalConfig,
     workflow,
@@ -65,6 +66,24 @@ pub async fn upscale(app: &AppHandle, base_url: &str, id: i64) -> Result<ImageRe
     let _busy = Busy(&state.running);
 
     let client = ComfyClient::new(base_url, "kiln");
+    upscale_saved(app, &client, &settings, id, &img.path).await?;
+    let store = state.store.lock().unwrap();
+    store
+        .image(id)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "画像が見つかりません".into())
+}
+
+/// 画像1枚を ComfyUI のアップスケールモデルで大きくし、元の画像の隣に保存して記録する。保存したファイルのパスを返す。
+/// 窯出しの「アップスケール」と、焼成の「焼き上がったらアップスケールする」で使う（焼成中の旗と窯の温度は呼ぶ側で見る）。
+/// 焼成の中から呼ぶときは、焼成とは別の client_id の `client` を渡す（焼成の 1 枚の進み具合に混ざらないように）。
+pub async fn upscale_saved(
+    app: &AppHandle,
+    client: &ComfyClient,
+    settings: &Settings,
+    id: i64,
+    path: &str,
+) -> Result<String, String> {
     let models = client
         .list_upscale_models()
         .await
@@ -83,7 +102,7 @@ pub async fn upscale(app: &AppHandle, base_url: &str, id: i64) -> Result<ImageRe
         ));
     };
 
-    let original_path = PathBuf::from(&img.path);
+    let original_path = PathBuf::from(path);
     let original =
         std::fs::read(&original_path).map_err(|e| format!("元の画像を読めません: {e}"))?;
     let name = client
@@ -95,10 +114,11 @@ pub async fn upscale(app: &AppHandle, base_url: &str, id: i64) -> Result<ImageRe
         .run_to_completion(&graph, Duration::from_millis(800), Duration::from_secs(900))
         .await
         .map_err(|e| e.to_string())?;
-    let upscaled = client
-        .fetch_image(&result.images[0])
-        .await
-        .map_err(|e| e.to_string())?;
+    let first = result
+        .images
+        .first()
+        .ok_or("アップスケールの結果に画像がありません")?;
+    let upscaled = client.fetch_image(first).await.map_err(|e| e.to_string())?;
 
     let factor = settings.upscale_factor;
     let png = tauri::async_runtime::spawn_blocking(move || {
@@ -114,15 +134,14 @@ pub async fn upscale(app: &AppHandle, base_url: &str, id: i64) -> Result<ImageRe
         "png",
     );
     std::fs::write(&out, png).map_err(|e| format!("画像を保存できません: {e}"))?;
-
-    let store = state.store.lock().unwrap();
-    store
-        .set_upscaled(id, &out.display().to_string())
+    let out = out.display().to_string();
+    app.state::<AppState>()
+        .store
+        .lock()
+        .unwrap()
+        .set_upscaled(id, &out)
         .map_err(|e| e.to_string())?;
-    store
-        .image(id)
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| "画像が見つかりません".into())
+    Ok(out)
 }
 
 #[derive(Debug, Clone, Serialize)]

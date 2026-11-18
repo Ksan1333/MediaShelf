@@ -1,10 +1,10 @@
 // 設定画面: 接続先（ComfyUI・LLM）、表示、焼成の既定値、品質ゲート、窯の温度のしきい値。
 // MediaShelf の設定と同じく、すべての節を 1 ページに上から並べ、左に節の目次を置く（2026-11-18。前はタブ）。
 import { PageHeader } from "../components/PageHeader";
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { BackupPanel } from "../components/BackupPanel";
 import { DoctorPanel } from "../components/DoctorPanel";
-import { Icon, type IconName } from "../components/icons";
+import { TocNav, TocSectionBox, useTocScroll, type TocSection } from "../components/TocPage";
 import { PathField } from "../components/PathField";
 import { WorkDirPanel } from "../components/WorkDirPanel";
 import { DiskPanel } from "../components/DiskPanel";
@@ -22,7 +22,7 @@ import { api, applyTheme, thermalDefaults, type CrackStatus, type WorkflowInfo, 
  */
 export type SettingsTab = "doctor" | "connect" | "judge" | "workflow" | "storage" | "heat" | "display";
 
-const SECTIONS: { id: SettingsTab; label: string; icon: IconName; color: string }[] = [
+const SECTIONS: TocSection<SettingsTab>[] = [
   { id: "doctor", label: "動作の確認", icon: "check", color: "#3E8F82" },
   { id: "connect", label: "接続", icon: "plug", color: "#4A7DBF" },
   { id: "judge", label: "焼成と判定", icon: "fire", color: "#D9622B" },
@@ -32,19 +32,12 @@ const SECTIONS: { id: SettingsTab; label: string; icon: IconName; color: string 
   { id: "display", label: "表示", icon: "display", color: "#6F665C" },
 ];
 
-/** 節の囲み（地と枠に節の色。見出しは節の色の文字と、色付きのタイル） */
+/** 節の囲み（地と枠に節の色。見出しは節の色の文字と、色付きのタイル。ガイドと共通の部品） */
 function Section({ id, children }: { id: SettingsTab; children: ReactNode }) {
-  const sec = SECTIONS.find((x) => x.id === id) ?? SECTIONS[0];
   return (
-    <section id={`settings-${id}`} className="settings-section" style={{ "--sec": sec.color } as CSSProperties} aria-labelledby={`settings-h-${id}`}>
-      <h2 className="settings-section-label" id={`settings-h-${id}`}>
-        <span className="settings-glyph" aria-hidden="true">
-          <Icon name={sec.icon} size={17} />
-        </span>
-        {sec.label}
-      </h2>
+    <TocSectionBox sec={SECTIONS.find((x) => x.id === id) ?? SECTIONS[0]} prefix="settings-">
       {children}
-    </section>
+    </TocSectionBox>
   );
 }
 
@@ -311,79 +304,9 @@ export function SettingsScreen({ settings, onSaved, tab, jump, onTab }: Props) {
     [],
   );
 
-  // ---- 目次（MediaShelf の設定と同じ）: 選ぶとその節へ送り、スクロールすると目次の印がいま見ている節に動く ----
-  const pageRef = useRef<HTMLDivElement>(null);
-  const [current, setCurrent] = useState<SettingsTab>(tab);
-  // 目次で選んだ節へ送っている間は、その節を選んだままにする（ホイール・キー・つまみ・指で動かしたらやめる）
-  const settle = useRef<SettingsTab | null>(null);
-  /** スクロールする枠（.main）と、目次が横にあるか（広い窓）・上に貼り付く札か（狭い窓）、節の頭を合わせる高さ */
-  function frame() {
-    const page = pageRef.current;
-    const main = page?.closest<HTMLElement>(".main") ?? null;
-    const toc = page?.querySelector<HTMLElement>(".settings-toc") ?? null;
-    const body = page?.querySelector<HTMLElement>(".settings-body") ?? null;
-    if (!main || !toc || !body) return null;
-    const side = toc.getBoundingClientRect().right <= body.getBoundingClientRect().left;
-    // 狭い窓の目次は、窓の上から 8px に貼り付く（.settings-toc の top: -20px と .main の上の余白 28px）
-    const offset = side ? 16 : 8 + toc.offsetHeight + 12;
-    return { main, offset, top: main.getBoundingClientRect().top };
-  }
-  function go(id: SettingsTab, smooth: boolean) {
-    const f = frame();
-    const el = document.getElementById(`settings-${id}`);
-    if (!f || !el) return;
-    settle.current = id;
-    setCurrent(id);
-    const behavior: ScrollBehavior = smooth && !matchMedia("(prefers-reduced-motion: reduce)").matches ? "smooth" : "auto";
-    const y = id === SECTIONS[0].id ? 0 : f.main.scrollTop + el.getBoundingClientRect().top - f.top - f.offset;
-    f.main.scrollTo({ top: Math.max(0, y), behavior });
-  }
+  // ---- 目次（MediaShelf の設定と同じ。ガイドと共通の部品）: 選ぶとその節へ送り、スクロールすると目次の印がいま見ている節に動く。
   // 開いたとき・ほかの画面から節を指定して開いたとき（窯の温度の画面の「しきい値を変える」など）は、その節へ
-  useLayoutEffect(() => {
-    go(tab, false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [jump]);
-  useEffect(() => {
-    const f = frame();
-    if (!f) return;
-    const main = f.main;
-    const spy = () => {
-      if (settle.current) return;
-      const g = frame();
-      if (!g) return;
-      let cur: SettingsTab = SECTIONS[0].id;
-      if (main.scrollTop > 0 && main.scrollTop + main.clientHeight >= main.scrollHeight - 2) cur = SECTIONS[SECTIONS.length - 1].id;
-      else
-        for (const sec of SECTIONS) {
-          const el = document.getElementById(`settings-${sec.id}`);
-          if (el && el.getBoundingClientRect().top - g.top <= g.offset + 48) cur = sec.id;
-        }
-      setCurrent(cur);
-    };
-    const stop = () => {
-      settle.current = null;
-    };
-    // 節へ送ったあとで、上の節の中身が読み込まれて高さが変わったら（ディスクの使用量・バックアップの一覧など）、
-    // 窓の幅が変わって目次の置き方が変わったら、選んだ節へ合わせ直す（自分で動かしたあとは合わせない）
-    const ro = new ResizeObserver(() => {
-      if (settle.current) go(settle.current, false);
-    });
-    const body = pageRef.current?.querySelector(".settings-body");
-    if (body) ro.observe(body);
-    main.addEventListener("scroll", spy, { passive: true });
-    main.addEventListener("wheel", stop, { passive: true });
-    main.addEventListener("touchstart", stop, { passive: true });
-    main.addEventListener("pointerdown", stop);
-    document.addEventListener("keydown", stop);
-    return () => {
-      ro.disconnect();
-      main.removeEventListener("scroll", spy);
-      main.removeEventListener("wheel", stop);
-      main.removeEventListener("touchstart", stop);
-      main.removeEventListener("pointerdown", stop);
-      document.removeEventListener("keydown", stop);
-    };
-  }, []);
+  const { pageRef, current, go } = useTocScroll(SECTIONS, "settings-", tab, jump);
   // いま見ている節を覚えておく（ほかの画面へ行って戻ったときも、同じ節を開く）
   useEffect(() => {
     if (current !== tab) onTab(current);
@@ -403,23 +326,7 @@ export function SettingsScreen({ settings, onSaved, tab, jump, onTab }: Props) {
       />
 
       <div className="settings-page" ref={pageRef}>
-        <nav className="settings-toc" aria-label="設定の節">
-          {SECTIONS.map((sec) => (
-            <button
-              key={sec.id}
-              type="button"
-              className="toc-item"
-              aria-current={current === sec.id ? "true" : undefined}
-              style={{ "--sec": sec.color } as CSSProperties}
-              onClick={() => go(sec.id, true)}
-            >
-              <span className="toc-glyph" aria-hidden="true">
-                <Icon name={sec.icon} size={15} />
-              </span>
-              <span className="toc-label">{sec.label}</span>
-            </button>
-          ))}
-        </nav>
+        <TocNav label="設定の節" sections={SECTIONS} current={current} go={go} />
 
         <div className="settings-body">
           <Section id="doctor">

@@ -1,11 +1,11 @@
 // 大きく見るビュワー（作例のビュワー RefViewer・窯出しの画像のビュワー OutViewer）で共通の部品。
-// 黒い舞台の拡大縮小・回転・ドラッグ・ホイールでの前後、スライドショー、キーの受け方、Tab を外に出さないこと、
-// 下の操作の帯（位置のつまみ・前後・スライドショー・拡大縮小・回す）。見た目は theme.css の .rv-*（MediaShelf のビューアにならう）。
+// 黒い舞台の拡大縮小・回転・ドラッグ・ホイールでの前後、舞台の左右の前後のボタン、スライドショー、キーの受け方、
+// Tab を外に出さないこと、下の操作の帯（位置のつまみ・前後・スライドショー・拡大縮小・回す）。見た目は theme.css の .rv-*。
+// ビュワーは画像を大きく出すだけ（2026-11-18 に、MediaShelf にならった左の一覧・右の情報の欄・画像だけ〔F11〕をやめた）。
 //
 // 共通のキー: ← → ↑ ↓・Space・Backspace・PageUp/PageDown で前後、Home/End で最初と最後、
 // Ctrl+ホイール・Ctrl+＋/－ で拡大縮小（100〜400%。100% が画面に合わせた大きさ）、Ctrl+0 で画面に合わせる、
-// R で回す、S でスライドショー（右クリックで間隔）、I で情報の欄、F11 で画像だけ、Esc で画像だけをやめる／閉じる。
-// ホイールで前後、拡大しているときはドラッグで動かす。
+// R で回す、S でスライドショー（右クリックで間隔）、Esc で閉じる。ホイールで前後、拡大しているときはドラッグで動かす。
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { Icon } from "./icons";
 import { openMenu, toast } from "./Overlay";
@@ -25,21 +25,14 @@ export const typing = (el: EventTarget | null) =>
     el.tagName === "SELECT" ||
     (el instanceof HTMLInputElement && !["range", "checkbox", "radio", "button"].includes(el.type)));
 export const pressable = (el: EventTarget | null) => el instanceof HTMLElement && ["BUTTON", "A", "SUMMARY"].includes(el.tagName);
-export const fileName = (p: string) => p.split(/[\\/]/).pop() ?? p;
-export const folderOf = (p: string) => p.slice(0, Math.max(0, p.length - fileName(p).length - 1));
-export function kindOf(p: string): string {
-  const ext = (fileName(p).split(".").pop() ?? "").toLowerCase();
-  return { png: "PNG 画像", jpg: "JPEG 画像", jpeg: "JPEG 画像", webp: "WebP 画像", gif: "GIF 画像", avif: "AVIF 画像" }[ext] ?? (ext ? `${ext.toUpperCase()} ファイル` : "—");
-}
-
 export const copyText = (text: string, what: string) =>
   navigator.clipboard
     .writeText(text)
     .then(() => toast(`${what}をコピーしました`, "good"))
     .catch((e) => toast(`コピーできませんでした: ${String(e)}`, "bad"));
 
-// ---- 覚えておくもの（この PC のこの画面だけ） ----
-export function readLocal<T>(key: string, fallback: T): T {
+// ---- 覚えておくもの（この PC のこの画面だけ。スライドショーの間隔） ----
+function readLocal<T>(key: string, fallback: T): T {
   try {
     const v = localStorage.getItem(key);
     return v == null ? fallback : (JSON.parse(v) as T);
@@ -47,24 +40,12 @@ export function readLocal<T>(key: string, fallback: T): T {
     return fallback;
   }
 }
-export function writeLocal(key: string, value: unknown) {
+function writeLocal(key: string, value: unknown) {
   try {
     localStorage.setItem(key, JSON.stringify(value));
   } catch {
     // 覚えられなくても動く
   }
-}
-
-/** 覚えておく入り切り（情報の欄を出すかなど） */
-export function useLocalFlag(key: string, fallback: boolean): [boolean, (v: boolean) => void] {
-  const [v, setV] = useState<boolean>(() => readLocal(key, fallback));
-  return [
-    v,
-    (next: boolean) => {
-      setV(next);
-      writeLocal(key, next);
-    },
-  ];
 }
 
 /**
@@ -253,8 +234,6 @@ function trapTab(root: HTMLElement | null, e: KeyboardEvent) {
 
 export interface ViewerKeys {
   root: HTMLElement | null;
-  full: boolean;
-  setFull: (f: (full: boolean) => boolean) => void;
   close: () => void;
   go: (i: number) => void;
   step: (d: number) => void;
@@ -263,7 +242,6 @@ export interface ViewerKeys {
   stage: Stage;
   hasItem: boolean;
   slideshow: Slideshow;
-  toggleInfo: () => void;
   /** そのビュワーだけのキー（処理したら true）。共通のキーより先に見る */
   extra?: (e: KeyboardEvent, ctrl: boolean) => boolean;
 }
@@ -293,13 +271,7 @@ function handleKey(e: KeyboardEvent, c: ViewerKeys) {
   if (e.isComposing) return;
   if (e.key === "Escape") {
     e.preventDefault();
-    if (c.full) c.setFull(() => false);
-    else c.close();
-    return;
-  }
-  if (e.key === "F11") {
-    e.preventDefault();
-    c.setFull((f) => !f);
+    c.close();
     return;
   }
   if (e.key === "Tab") return trapTab(c.root, e);
@@ -333,14 +305,46 @@ function handleKey(e: KeyboardEvent, c: ViewerKeys) {
       case "s":
       case "S":
         return c.slideshow.toggle(), true;
-      case "i":
-      case "I":
-        return c.toggleInfo(), true;
       default:
         return false;
     }
   })();
   if (handled) e.preventDefault();
+}
+
+/**
+ * 舞台と、その左右の前後のボタン（指でも押しやすい大きさ。最初・最後では出さない）。
+ * ボタンは舞台の外に重ねる（拡大してドラッグしているときも、舞台がポインターをつかまえずに押せるように）
+ */
+export function StageWithArrows({
+  index,
+  count,
+  step,
+  noun,
+  children,
+}: {
+  index: number;
+  count: number;
+  step: (d: number) => void;
+  noun: string;
+  /** 舞台（.rv-stage） */
+  children: ReactNode;
+}) {
+  return (
+    <div className="rv-stage-wrap">
+      {children}
+      {index > 0 && (
+        <button type="button" className="rv-side prev" onClick={() => step(-1)} aria-label={`前の${noun}（←）`} title={`前の${noun}（←）`}>
+          <Icon name="back" size={30} />
+        </button>
+      )}
+      {index < count - 1 && (
+        <button type="button" className="rv-side next" onClick={() => step(1)} aria-label={`次の${noun}（→）`} title={`次の${noun}（→）`}>
+          <Icon name="forward" size={30} />
+        </button>
+      )}
+    </div>
+  );
 }
 
 /**

@@ -1,23 +1,22 @@
-// 作例のビュワー（MediaShelf のビューアにならう）: 左に作例の一覧、真ん中に黒い舞台、下に位置のつまみ・前後・スライドショー・
-// 拡大縮小と、操作の帯（情報・お気に入り・焼成の画面に反映・プロンプトをコピー・元のページ・場所を開く・削除・その他）、
-// 右に情報の欄（投稿者・投稿・生成の設定・使われたモデル〔手持ちにないものはダウンロード〕・プロンプト）。
+// 作例のビュワー: 作例を大きく出すだけ（窯出しの焼いた画像のビュワーと同じ形）。黒い舞台の左右に前後のボタン、
+// 上に戻る・何枚目か・絞り込み（同じ投稿・同じ投稿者・お気に入りだけ）、下に位置のつまみ・前後の投稿・前後・
+// スライドショー・拡大縮小と、操作の帯（お気に入り・焼成の画面に反映・プロンプトをコピー・元のページ・場所を開く・削除・その他）。
+// 作例の中身（投稿者・生成の設定・使われたモデル・プロンプト）は、一覧の右の欄で見る（2026-11-18 に、MediaShelf に
+// ならった左の一覧・右の情報の欄・画像だけ〔F11〕をやめた）。
 // どの画面からでも openRefViewer() で開き、App に置いた <RefViewerHost /> が描く。
 // 舞台・下の帯・キーの受け方は、窯出しの画像のビュワーと共通（viewerKit.tsx）。
 //
 // キー: ← → ↑ ↓・Space・Backspace・PageUp/PageDown で前後、Home/End で最初と最後、Ctrl+← → で前後の投稿、
 // Ctrl+ホイール・Ctrl+＋/－ で拡大縮小（100〜400%。100% が画面に合わせた大きさ）、Ctrl+0 で画面に合わせる、
-// R で回す、S でスライドショー（右クリックで間隔）、I で情報の欄、F でお気に入り、F11 で画像だけ、Delete で削除、
-// Esc で画像だけをやめる／閉じる。ホイールで前後、拡大しているときはドラッグで動かす。画像を押してもめくらない。
+// R で回す、S でスライドショー（右クリックで間隔）、F でお気に入り、Delete で削除、Esc で閉じる。
+// ホイールで前後、拡大しているときはドラッグで動かす。画像を押してもめくらない。
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent } from "react";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { Icon } from "./icons";
 import { ask, openMenu, toast, type MenuItem } from "./Overlay";
-import { RefModels, RefSource, type ModelCtx } from "./RefInfo";
-import { RefThumb } from "./RefMedia";
-import { copyText, fileName, folderOf, groupTarget, kindOf, useFocusOnOpen, useLocalFlag, useSlideshow, useStage, useViewerKeys, ViewerControls } from "./viewerKit";
+import { copyText, groupTarget, StageWithArrows, useFocusOnOpen, useSlideshow, useStage, useViewerKeys, ViewerControls } from "./viewerKit";
 import { api, fileUrl, type FirePreset, type RefView } from "../lib/api";
-import { settingRows } from "../lib/civitai";
-import { fmtSaved, isVideoRef, presetFromRef } from "../lib/refs";
+import { isVideoRef, presetFromRef } from "../lib/refs";
 
 /** 一覧を絞る（同じ投稿・同じ投稿者の作例・お気に入り・今回保存した作例） */
 export interface RefScope {
@@ -72,7 +71,7 @@ export function useRefViewerOpen(): boolean {
   return useSyncExternalStore(subscribe, () => opened !== null);
 }
 
-export function RefViewerHost({ onUse, onOpenSite, models }: { onUse: (p: FirePreset) => void; onOpenSite: (url?: string) => void; models: ModelCtx }) {
+export function RefViewerHost({ onUse, onOpenSite }: { onUse: (p: FirePreset) => void; onOpenSite: (url?: string) => void }) {
   const req = useSyncExternalStore(subscribe, () => opened);
   if (!req) return null;
   const close = () => setOpened(null);
@@ -84,7 +83,6 @@ export function RefViewerHost({ onUse, onOpenSite, models }: { onUse: (p: FirePr
     <RefViewer
       key={req.nonce}
       req={req}
-      models={models}
       onClose={back}
       onUse={(p) => {
         close();
@@ -99,7 +97,6 @@ export function RefViewerHost({ onUse, onOpenSite, models }: { onUse: (p: FirePr
 }
 
 // ---- 覚えておくもの（この PC のこの画面だけ） ----
-const INFO_KEY = "kiln.refViewer.info";
 const INTERVAL_KEY = "kiln.refViewer.interval";
 
 const titleOf = (r: RefView) => r.author ?? `画像 #${r.sourceId}`;
@@ -120,13 +117,11 @@ function pickStart(list: RefView[], req: RefViewerRequest): number | null {
 
 function RefViewer({
   req,
-  models,
   onClose,
   onUse,
   onOpenSite,
 }: {
   req: Open;
-  models: ModelCtx;
   onClose: () => void;
   onUse: (p: FirePreset) => void;
   onOpenSite: (url?: string) => void;
@@ -142,11 +137,8 @@ function RefViewer({
       req,
     );
   });
-  const [info, setInfo] = useLocalFlag(INFO_KEY, true);
-  const [full, setFull] = useState(false);
   const [applying, setApplying] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
-  const curItemRef = useRef<HTMLButtonElement>(null);
 
   // 並べるものを渡されなければ、保存した作例をすべて読む
   useEffect(() => {
@@ -177,11 +169,6 @@ function RefViewer({
   const index = Math.max(0, found);
   const cur = list[index] ?? null;
   const count = list.length;
-
-  // 一覧の中の今の作例が見えるようにする
-  useEffect(() => {
-    curItemRef.current?.scrollIntoView({ block: "nearest" });
-  }, [cur?.id, full, scope]);
 
   // 前後の画像を先に読んでおく
   useEffect(() => {
@@ -282,16 +269,9 @@ function RefViewer({
   const openFolder = () => api.refsOpenFolder().catch((e) => toast(String(e instanceof Error ? e.message : e), "bad"));
   const samePost = (postId = cur?.postId) => postId && setScope({ label: `投稿 #${postId} だけ`, postId });
   const sameAuthor = (author = cur?.author) => author && setScope({ label: `${author} の作例だけ`, author });
-  const infoRef = useRef<HTMLElement>(null);
-  /** 情報の欄の「使われたモデル」を見せる */
-  const showModels = () => {
-    setInfo(true);
-    setTimeout(() => infoRef.current?.querySelector(".ref-models")?.scrollIntoView({ block: "start", behavior: "smooth" }), 60);
-  };
 
   const moreItems = (): MenuItem[] => [
     { label: "作例のフォルダを開く", onSelect: openFolder },
-    { label: "使われたモデル・ダウンロード（情報の欄）", onSelect: showModels, disabled: !cur?.generation },
     "separator",
     ...(scope
       ? [{ label: "すべての作例に戻す", onSelect: () => setScope(null) }]
@@ -306,7 +286,6 @@ function RefViewer({
     { label: "画像の場所（パス）をコピー", onSelect: () => cur && copyText(cur.filePath, "画像の場所"), disabled: !cur },
     "separator",
     { label: "回す（R）", onSelect: stage.rotate, disabled: !cur },
-    { label: "画像だけにする（F11）", onSelect: () => setFull(true) },
   ];
   const stageMenu = (e: ReactMouseEvent) => {
     if (!cur) return;
@@ -327,8 +306,6 @@ function RefViewer({
   // キー（共通のキーと、Ctrl+← → で前後の投稿・F でお気に入り・Delete で削除）
   useViewerKeys(() => ({
     root: rootRef.current,
-    full,
-    setFull,
     close: onClose,
     go,
     step,
@@ -337,7 +314,6 @@ function RefViewer({
     stage,
     hasItem: !!cur,
     slideshow,
-    toggleInfo: () => setInfo(!info),
     extra: (e, ctrl) => {
       if (ctrl && e.key === "ArrowLeft") return postStep(-1), true;
       if (ctrl && e.key === "ArrowRight") return postStep(1), true;
@@ -348,252 +324,133 @@ function RefViewer({
     },
   }));
 
-  const g = cur?.generation ?? null;
   const loading = !all && !error;
 
   return (
-    <div ref={rootRef} className={`rv${full ? " full" : ""}${info && !full ? " with-info" : ""}`} role="dialog" aria-modal="true" aria-label="作例のビュワー" tabIndex={-1}>
-      {!full && (
-        <nav className="rv-list" aria-label="作例の一覧">
-          <div className="rv-list-head">
-            <span>
-              作例（{count}）{scope && <span className="rv-list-note">{scope.label}</span>}
-            </span>
-            {scope && (
-              <button type="button" className="btn small" onClick={() => setScope(null)} title="絞り込みをやめて、保存したすべての作例を並べます">
-                すべて
-              </button>
-            )}
-          </div>
-          <div className="rv-list-body">
-            {list.map((r, i) => (
-              <button
-                key={r.id}
-                ref={i === index ? curItemRef : undefined}
-                type="button"
-                className="rv-item"
-                aria-current={i === index ? "true" : undefined}
-                onClick={() => go(i)}
-                title={r.prompt || "プロンプトなし"}
-              >
-                <RefThumb r={r} compact />
-                <span className="rv-item-text">
-                  <span className="rv-item-title">
-                    {r.favoriteAt != null && <Icon name="heartOn" size={13} className="rv-item-fav" />}
-                    {titleOf(r)}
-                  </span>
-                  <span className="rv-item-sub">
-                    {r.baseModel || "—"}・{r.prompt || "（プロンプトなし）"}
-                  </span>
-                </span>
-              </button>
-            ))}
-          </div>
-        </nav>
-      )}
-
+    <div ref={rootRef} className="rv" role="dialog" aria-modal="true" aria-label="作例のビュワー" tabIndex={-1}>
       <div className="rv-main">
-        {!full && (
-          <header className="rv-top">
-            <button type="button" className="btn rv-back" onClick={onClose} title="閉じて、前の画面に戻ります（Esc）">
-              <Icon name="back" size={18} />
-              戻る
+        <header className="rv-top">
+          <button type="button" className="btn rv-back" onClick={onClose} title="閉じて、前の画面に戻ります（Esc）">
+            <Icon name="back" size={18} />
+            戻る
+          </button>
+          <span className="rv-title">{cur ? titleOf(cur) : "作例"}</span>
+          {count > 0 && (
+            <span className="rv-count">
+              {index + 1} / {count}
+            </span>
+          )}
+          {scope && <span className="chip accent">{scope.label}</span>}
+          <span className="rv-spacer" />
+          {scope && (
+            <button type="button" className="btn rv-pill" onClick={() => setScope(null)} title="絞り込みをやめて、保存したすべての作例を並べます">
+              すべての作例
             </button>
-            <span className="rv-title">{cur ? titleOf(cur) : "作例"}</span>
-            {count > 0 && (
-              <span className="rv-count">
-                {index + 1} / {count}
-              </span>
+          )}
+        </header>
+
+        <StageWithArrows index={index} count={count} step={step} noun="作例">
+          <div ref={stage.stageRef} className={`rv-stage${stage.zoom > 1 ? " zoomed" : ""}`} onContextMenu={stageMenu} {...stage.handlers}>
+            {cur && stage.fit > 0 && isVideoRef(cur) ? (
+              // 動画はそのまま再生する（音は消して始める。下の操作で音を出せる）
+              <video
+                key={cur.id}
+                className="rv-img rv-video"
+                src={fileUrl(cur.filePath)}
+                poster={cur.thumbPath ? fileUrl(cur.thumbPath) : undefined}
+                aria-label={cur.prompt ? `作例の動画: ${cur.prompt.slice(0, 80)}` : "作例の動画"}
+                controls
+                autoPlay
+                loop
+                muted
+                playsInline
+                onLoadedMetadata={(e) => stage.setNat({ w: e.currentTarget.videoWidth, h: e.currentTarget.videoHeight })}
+                style={stage.mediaStyle}
+              />
+            ) : cur && stage.fit > 0 ? (
+              <img
+                key={cur.id}
+                className="rv-img"
+                src={fileUrl(cur.filePath)}
+                alt={cur.prompt ? `作例: ${cur.prompt.slice(0, 80)}` : "作例の画像"}
+                draggable={false}
+                onLoad={(e) => stage.setNat({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
+                style={stage.mediaStyle}
+              />
+            ) : null}
+            {loading && <p className="rv-empty">読み込んでいます…</p>}
+            {error && <p className="rv-empty bad-text">{error}</p>}
+            {all && count === 0 && (
+              <div className="rv-empty">
+                <p>作例はまだありません。サイトの画面で Civitai の画像の右上の「保存」を押すと、ここで見られます。</p>
+                <button type="button" className="btn" onClick={() => onOpenSite()}>
+                  サイトの画面を開く
+                </button>
+              </div>
             )}
-            <span className="rv-spacer" />
-            <button type="button" className="btn rv-pill" onClick={openFolder} title="作例の画像を置いているフォルダを、エクスプローラーで開きます">
-              <Icon name="folder" size={16} />
-              作例のフォルダを開く
-            </button>
-            <button type="button" className="rv-round" onClick={() => setFull(true)} disabled={!cur} aria-label="画像だけにする（F11）" title="画像だけにする（F11）">
-              <Icon name="expand" size={18} />
-            </button>
-          </header>
-        )}
-
-        <div ref={stage.stageRef} className={`rv-stage${stage.zoom > 1 ? " zoomed" : ""}`} onContextMenu={stageMenu} {...stage.handlers}>
-          {cur && stage.fit > 0 && isVideoRef(cur) ? (
-            // 動画はそのまま再生する（音は消して始める。下の操作で音を出せる）
-            <video
-              key={cur.id}
-              className="rv-img rv-video"
-              src={fileUrl(cur.filePath)}
-              poster={cur.thumbPath ? fileUrl(cur.thumbPath) : undefined}
-              aria-label={cur.prompt ? `作例の動画: ${cur.prompt.slice(0, 80)}` : "作例の動画"}
-              controls
-              autoPlay
-              loop
-              muted
-              playsInline
-              onLoadedMetadata={(e) => stage.setNat({ w: e.currentTarget.videoWidth, h: e.currentTarget.videoHeight })}
-              style={stage.mediaStyle}
-            />
-          ) : cur && stage.fit > 0 ? (
-            <img
-              key={cur.id}
-              className="rv-img"
-              src={fileUrl(cur.filePath)}
-              alt={cur.prompt ? `作例: ${cur.prompt.slice(0, 80)}` : "作例の画像"}
-              draggable={false}
-              onLoad={(e) => stage.setNat({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
-              style={stage.mediaStyle}
-            />
-          ) : null}
-          {loading && <p className="rv-empty">読み込んでいます…</p>}
-          {error && <p className="rv-empty bad-text">{error}</p>}
-          {all && count === 0 && (
-            <div className="rv-empty">
-              <p>作例はまだありません。サイトの画面で Civitai の画像の右上の「保存」を押すと、ここで見られます。</p>
-              <button type="button" className="btn" onClick={() => onOpenSite()}>
-                サイトの画面を開く
-              </button>
-            </div>
-          )}
-          {full && <span className="rv-full-hint">Esc・F11 で戻る</span>}
-        </div>
-
-        {!full && (
-          <ViewerControls
-            index={index}
-            count={count}
-            go={go}
-            step={step}
-            noun="作例"
-            stage={stage}
-            slideshow={slideshow}
-            hasItem={!!cur}
-            left={
-              <>
-                <button type="button" className="btn rv-pill" onClick={() => postStep(-1)} disabled={postTarget(-1) < 0} title="前の投稿の作例へ（Ctrl+←）">
-                  <Icon name="skipBack" size={16} />
-                  投稿
-                </button>
-                <button type="button" className="btn rv-pill" onClick={() => postStep(1)} disabled={postTarget(1) < 0} title="次の投稿の作例へ（Ctrl+→）">
-                  投稿
-                  <Icon name="skipForward" size={16} />
-                </button>
-              </>
-            }
-          />
-        )}
-
-        {!full && (
-          <div className="rv-actions" role="toolbar" aria-label="作例の操作">
-            <button type="button" className={`btn rv-pill${info ? " on" : ""}`} aria-pressed={info} onClick={() => setInfo(!info)} title="情報の欄（I）">
-              <Icon name="info" size={16} />
-              情報
-            </button>
-            <button
-              type="button"
-              className={`btn rv-pill rv-fav${cur?.favoriteAt != null ? " on" : ""}`}
-              aria-pressed={cur?.favoriteAt != null}
-              onClick={() => void toggleFavorite()}
-              disabled={!cur}
-              title={favLabel}
-            >
-              <Icon name={cur?.favoriteAt != null ? "heartOn" : "heart"} size={16} />
-              お気に入り
-            </button>
-            <button type="button" className="btn primary rv-pill" onClick={() => void apply()} disabled={!cur?.prompt || applying} title="同じプロンプト・設定（手持ちのモデル・LoRA）で、焼成の画面に入れます">
-              {applying ? "使われたモデルを調べています…" : "焼成の画面に反映"}
-            </button>
-            <button type="button" className="btn rv-pill" onClick={() => cur && copyText(cur.prompt, "プロンプト")} disabled={!cur?.prompt}>
-              <Icon name="copy" size={16} />
-              プロンプトをコピー
-            </button>
-            <button type="button" className="btn rv-pill" onClick={() => cur && onOpenSite(cur.pageUrl)} disabled={!cur} title="Civitai の元のページを、サイトの画面で開きます">
-              <Icon name="globe" size={16} />
-              元のページ
-            </button>
-            <button type="button" className="btn rv-pill" onClick={reveal} disabled={!cur} title="画像のあるフォルダを、画像を選んだ状態でエクスプローラーで開きます">
-              <Icon name="folder" size={16} />
-              場所を開く
-            </button>
-            <button type="button" className="btn danger-ghost rv-pill" onClick={() => void remove()} disabled={!cur} title="この作例を削除します（Delete）">
-              <Icon name="trash" size={16} />
-              削除
-            </button>
-            <button type="button" className="btn rv-pill" onClick={(e) => openMenu(e, moreItems())} aria-haspopup="menu">
-              <Icon name="more" size={16} />
-              その他 ▾
-            </button>
           </div>
-        )}
-      </div>
+        </StageWithArrows>
 
-      {info && !full && cur && (
-        <aside ref={infoRef} className="rv-info" aria-label="作例の情報">
-          <div className="rv-info-head">
-            <h2>情報</h2>
-            <button type="button" className="rv-round" onClick={() => setInfo(false)} aria-label="情報の欄をしまう（I）" title="情報の欄をしまう（I）">
-              <Icon name="close" size={16} />
-            </button>
-          </div>
-          <RefSource r={cur} onOpenSite={(url) => onOpenSite(url)} onAuthor={(a) => sameAuthor(a)} onPost={(p) => samePost(p)} />
-          <dl className="rv-dl">
-            <div>
-              <dt>ベースモデル</dt>
-              <dd>{cur.baseModel || "—"}</dd>
-            </div>
-            <div>
-              <dt>大きさ</dt>
-              <dd>
-                {cur.width} × {cur.height}
-              </dd>
-            </div>
-            <div>
-              <dt>保存</dt>
-              <dd>{fmtSaved(cur.savedAt)}</dd>
-            </div>
-            <div>
-              <dt>Civitai</dt>
-              <dd>
-                画像 #{cur.sourceId}
-                {cur.postId ? `・投稿 #${cur.postId}` : ""}
-              </dd>
-            </div>
-            <div>
-              <dt>種類</dt>
-              <dd>{kindOf(cur.filePath)}</dd>
-            </div>
-            <div>
-              <dt>ファイル名</dt>
-              <dd className="rv-path">{fileName(cur.filePath)}</dd>
-            </div>
-            <div>
-              <dt>場所</dt>
-              <dd className="rv-path">{folderOf(cur.filePath)}</dd>
-            </div>
-          </dl>
-          {g && (
+        <ViewerControls
+          index={index}
+          count={count}
+          go={go}
+          step={step}
+          noun="作例"
+          stage={stage}
+          slideshow={slideshow}
+          hasItem={!!cur}
+          left={
             <>
-              <h4 className="rv-info-sub">生成の設定</h4>
-              <dl className="rv-dl">
-                {settingRows(g).map(([k, v]) => (
-                  <div key={k}>
-                    <dt>{k}</dt>
-                    <dd>{v}</dd>
-                  </div>
-                ))}
-              </dl>
+              <button type="button" className="btn rv-pill" onClick={() => postStep(-1)} disabled={postTarget(-1) < 0} title="前の投稿の作例へ（Ctrl+←）">
+                <Icon name="skipBack" size={16} />
+                投稿
+              </button>
+              <button type="button" className="btn rv-pill" onClick={() => postStep(1)} disabled={postTarget(1) < 0} title="次の投稿の作例へ（Ctrl+→）">
+                投稿
+                <Icon name="skipForward" size={16} />
+              </button>
             </>
-          )}
-          <RefModels r={cur} ctx={models} onOpenSite={(url) => onOpenSite(url)} />
-          <div className="field">
-            <span className="label-text">プロンプト</span>
-            <div className="civ-text">{cur.prompt || "（なし）"}</div>
-          </div>
-          <div className="field">
-            <span className="label-text">ネガティブ</span>
-            <div className="civ-text">{cur.negative || "（なし）"}</div>
-          </div>
-        </aside>
-      )}
+          }
+        />
+
+        <div className="rv-actions" role="toolbar" aria-label="作例の操作">
+          <button
+            type="button"
+            className={`btn rv-pill rv-fav${cur?.favoriteAt != null ? " on" : ""}`}
+            aria-pressed={cur?.favoriteAt != null}
+            onClick={() => void toggleFavorite()}
+            disabled={!cur}
+            title={favLabel}
+          >
+            <Icon name={cur?.favoriteAt != null ? "heartOn" : "heart"} size={16} />
+            お気に入り
+          </button>
+          <button type="button" className="btn primary rv-pill" onClick={() => void apply()} disabled={!cur?.prompt || applying} title="同じプロンプト・設定（手持ちのモデル・LoRA）で、焼成の画面に入れます">
+            {applying ? "使われたモデルを調べています…" : "焼成の画面に反映"}
+          </button>
+          <button type="button" className="btn rv-pill" onClick={() => cur && copyText(cur.prompt, "プロンプト")} disabled={!cur?.prompt}>
+            <Icon name="copy" size={16} />
+            プロンプトをコピー
+          </button>
+          <button type="button" className="btn rv-pill" onClick={() => cur && onOpenSite(cur.pageUrl)} disabled={!cur} title="Civitai の元のページを、サイトの画面で開きます">
+            <Icon name="globe" size={16} />
+            元のページ
+          </button>
+          <button type="button" className="btn rv-pill" onClick={reveal} disabled={!cur} title="画像のあるフォルダを、画像を選んだ状態でエクスプローラーで開きます">
+            <Icon name="folder" size={16} />
+            場所を開く
+          </button>
+          <button type="button" className="btn danger-ghost rv-pill" onClick={() => void remove()} disabled={!cur} title="この作例を削除します（Delete）">
+            <Icon name="trash" size={16} />
+            削除
+          </button>
+          <button type="button" className="btn rv-pill" onClick={(e) => openMenu(e, moreItems())} aria-haspopup="menu">
+            <Icon name="more" size={16} />
+            その他 ▾
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

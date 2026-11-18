@@ -35,7 +35,11 @@ export type IconName =
   | "check"
   | "plug"
   | "flow"
-  | "display";
+  | "display"
+  | "bulb"
+  | "pen"
+  | "camera"
+  | "help";
 
 const PATHS: Record<IconName, ReactElement> = {
   // 炎
@@ -186,6 +190,34 @@ const PATHS: Record<IconName, ReactElement> = {
     <>
       <rect x="3.5" y="4.5" width="17" height="11.5" rx="2" />
       <path d="M9 20h6M12 16v4" />
+    </>
+  ),
+  // 電球（ガイド: 上手に焼くコツ）
+  bulb: (
+    <>
+      <path d="M12 3a6 6 0 0 0-3.7 10.7c.8.6 1.2 1.4 1.2 2.3v.5h5v-.5c0-.9.4-1.7 1.2-2.3A6 6 0 0 0 12 3z" />
+      <path d="M9.8 19.5h4.4M10.6 22h2.8" />
+    </>
+  ),
+  // ペン（イラスト）
+  pen: (
+    <>
+      <path d="M4.5 19.5l.9-4.1L15.7 5.1a2.1 2.1 0 0 1 3 0l.2.2a2.1 2.1 0 0 1 0 3L8.6 18.6z" />
+      <path d="M13.8 7l3.2 3.2" />
+    </>
+  ),
+  // カメラ（実写）
+  camera: (
+    <>
+      <path d="M3.5 8.6a2 2 0 0 1 2-2h2.3l1.5-2.2h5.4l1.5 2.2h2.3a2 2 0 0 1 2 2v8.9a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z" />
+      <circle cx="12" cy="12.8" r="3.5" />
+    </>
+  ),
+  // 丸の中の ?（うまくいかないとき）
+  help: (
+    <>
+      <circle cx="12" cy="12" r="8.6" />
+      <path d="M9.6 9.6a2.5 2.5 0 0 1 4.9.7c0 1.7-2.5 2.1-2.5 3.7M12 16.9v.1" />
     </>
   ),
 };

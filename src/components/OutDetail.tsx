@@ -12,7 +12,8 @@ export interface ImageOps {
   /** ★を付ける。toggle なら、同じ★をもう一度押すと外す（キーの 1〜5 はそのまま付け、0 で外す） */
   rate: (img: ImageRecord, rating: number, toggle?: boolean) => void;
   /** 焼成の画面へ。keepSeed が false ならシードは毎回新しく、img2img ならこの画像をもとの画像にする */
-  regenerate: (img: ImageRecord, keepSeed: boolean, img2img?: boolean) => void;
+  /** img2imgPath があれば、その画像（元の画像かアップスケールした画像）で img2img */
+  regenerate: (img: ImageRecord, keepSeed: boolean, img2imgPath?: string) => void;
   changeVerdict: (img: ImageRecord, verdict: Verdict) => void;
   upscale: (img: ImageRecord) => void;
   /** アップスケールしている画像の id */
@@ -111,19 +112,28 @@ export function reviewLabel(img: ImageRecord, ops: ImageOps): { text: string; ti
 export function OutImageDetail({ img, ops, onView }: { img: ImageRecord; ops: ImageOps; onView: () => void }) {
   // アップスケールした画像があれば、そちらを出す（元の画像に切り替えられる）
   const [original, setOriginal] = useState(false);
-  const src = img.upscaled && !original ? img.upscaled : img.path;
+  const shownUpscaled = !!img.upscaled && !original;
+  const src = shownUpscaled ? img.upscaled! : img.path;
+  // 出している画像の大きさ（アップスケールした画像は、読み込んでから分かる）
+  const [natural, setNatural] = useState<{ src: string; w: number; h: number } | null>(null);
+  const shownSize = !shownUpscaled ? `${img.width} × ${img.height}` : natural?.src === src ? `${natural.w} × ${natural.h}` : "アップスケール後";
   const up = upscaleLabel(img, ops);
   const rv = reviewLabel(img, ops);
   return (
     <section className="card ref-detail out-detail" aria-label="選んだ画像の中身">
       <button type="button" className="ref-big-open" onClick={onView} title="ビュワーで大きく見る（一覧でダブルクリック・Enter でも）">
-        <img className="ref-big" src={fileUrl(src)} alt="選んだ画像（押すとビュワーで大きく見られます）" />
+        <img
+          className="ref-big"
+          src={fileUrl(src)}
+          alt="選んだ画像（押すとビュワーで大きく見られます）"
+          onLoad={(e) => setNatural({ src, w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
+        />
       </button>
       <div className="ref-detail-head">
         <div className="chips">
           <span className={`chip verdict-chip ${img.verdict}`}>{VERDICT_LABEL[img.verdict]}</span>
-          <span className="chip">
-            {img.width} × {img.height}
+          <span className="chip" title={shownUpscaled ? "アップスケールした画像の大きさ" : "焼いた大きさ"}>
+            {shownSize}
           </span>
           {img.checkpoint && (
             <span className="chip" title={img.checkpoint}>
@@ -180,14 +190,28 @@ export function OutImageDetail({ img, ops, onView }: { img: ImageRecord; ops: Im
       )}
 
       <div className="row-actions">
-        <button type="button" className="btn primary flame-btn" onClick={() => ops.regenerate(img, true)}>
+        <button
+          type="button"
+          className="btn primary flame-btn"
+          onClick={() => ops.regenerate(img, true)}
+          title={img.upscaled ? "同じプロンプト・設定・シードで、焼成の画面に入れます（アップスケールした画像なので、焼き上がったら同じようにアップスケールします）" : "同じプロンプト・設定・シードで、焼成の画面に入れます"}
+        >
           同じ設定で再生成
         </button>
         <button type="button" className="btn" onClick={() => ops.regenerate(img, false)}>
           シードだけ変える
         </button>
-        <button type="button" className="btn" onClick={() => ops.regenerate(img, false, true)} title="この画像をもとの画像にして、同じプロンプト・設定で焼き直します（焼成の画面で強さを選べます）">
-          この画像で img2img
+        <button
+          type="button"
+          className="btn"
+          onClick={() => ops.regenerate(img, false, src)}
+          title={
+            shownUpscaled
+              ? "アップスケールした画像をもとの画像にして、その大きさのまま弱めの強さで仕上げ直します（焼成の画面で強さを選べます）"
+              : "この画像をもとの画像にして、同じプロンプト・設定で焼き直します（焼成の画面で強さを選べます）"
+          }
+        >
+          {shownUpscaled ? "アップスケール後で img2img" : "この画像で img2img"}
         </button>
       </div>
       <div className="row-actions">

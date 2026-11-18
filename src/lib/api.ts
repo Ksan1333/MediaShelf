@@ -159,6 +159,18 @@ export interface RunRequest {
   fixedSeed: number | null;
   /** 自作ワークフローの id（null なら標準） */
   workflowId: number | null;
+  /** 焼き上がった画像を、そのつどアップスケールする（設定の「後処理」のモデル・倍率。窯出しの「アップスケール」と同じ） */
+  upscale: boolean;
+}
+
+/** 焼き上がった 1 枚のアップスケールの知らせ（run-upscale） */
+export interface RunUpscale {
+  runId: number;
+  id: number;
+  state: "start" | "done" | "error";
+  /** アップスケールした画像（done のとき） */
+  path: string | null;
+  message: string | null;
 }
 
 export interface DoctorCheck {
@@ -836,6 +848,7 @@ export function applyTheme(theme: Theme) {
 /** Rust 側からの通知を受け取る。ブラウザ表示では何もしない。 */
 export type EventName =
   | "run-update"
+  | "run-upscale"
   | "run-progress"
   | "xy-progress"
   | "heat-update"
@@ -907,8 +920,13 @@ export interface FirePreset {
   addLora?: { name: string; triggerWords: string[] };
   /** 読み込んだことを知らせるときの呼び名（例: 「レシピ「雨の駅」」） */
   label?: string;
-  /** img2img のもとの画像（強さがなければ今の値か 0.6）。null で外す（txt2img に戻す）。指定がなければ変えない */
-  initImage?: { path: string; denoise?: number | null } | null;
+  /**
+   * img2img のもとの画像（強さがなければ今の値か 0.6）。null で外す（txt2img に戻す）。指定がなければ変えない。
+   * fullSize なら、もとの画像の大きさのまま焼く（アップスケールした画像を仕上げ直す。大きすぎるときは縮める）
+   */
+  initImage?: { path: string; denoise?: number | null; fullSize?: boolean } | null;
+  /** 焼き上がったらアップスケールする（窯出しでアップスケールした画像の「同じ設定で再生成」）。指定がなければ変えない */
+  upscale?: boolean;
 }
 
 /** 画像に埋め込まれた生成設定（kiln-core の metadata::Summary）。 */

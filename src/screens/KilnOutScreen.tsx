@@ -65,6 +65,8 @@ type Tab = OutFilter | "trends";
 
 /** 一度に読み込む枚数 */
 const PAGE = 120;
+/** アップスケールした画像を img2img で仕上げ直すときの強さ（大きい画像を強く焼き直すと、人や物が増えやすい） */
+const UPSCALED_DENOISE = 0.35;
 
 /** タブ（「すべて」は焼き上がりと作例。ひび割れ・素焼きは入れない） */
 const TABS: { value: Tab; label: string; count?: (c: Counts, refs: number) => number }[] = [
@@ -401,24 +403,33 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
 
   /**
    * 画像に埋め込まれた設定を読み、焼成画面へ渡す。keepSeed が false ならシードは毎回新しくする。
-   * img2img なら、この画像をもとの画像にする。そうでなければ、焼いたときと同じ（img2img で焼いた画像なら同じもとの画像、
-   * txt2img なら外す）。
+   * img2imgPath があれば、その画像（元の画像か、アップスケールした画像）をもとの画像にする。アップスケールした画像なら、
+   * その大きさのまま弱めの強さで仕上げ直す。なければ、焼いたときと同じ（img2img で焼いた画像なら同じもとの画像、txt2img なら外す）。
+   * アップスケールした画像の設定で焼くときは、焼き上がったら同じようにアップスケールする。
    */
-  async function regenerate(img: ImageRecord, keepSeed: boolean, img2img = false) {
+  async function regenerate(img: ImageRecord, keepSeed: boolean, img2imgPath?: string) {
     try {
       const s = await api.imageSummary(img.id);
       setViewing(null);
+      const fromUpscaled = !!img2imgPath && img2imgPath === img.upscaled;
       onRegenerate({
-        label: img2img ? "窯出しの画像（img2img）" : "窯出しの画像の設定",
-        initImage: img2img ? { path: img.path } : img.initImage ? { path: img.initImage, denoise: img.initDenoise } : null,
+        label: img2imgPath ? (fromUpscaled ? "窯出しのアップスケールした画像（img2img）" : "窯出しの画像（img2img）") : "窯出しの画像の設定",
+        initImage: img2imgPath
+          ? { path: img2imgPath, denoise: fromUpscaled ? UPSCALED_DENOISE : undefined, fullSize: fromUpscaled }
+          : img.initImage
+            ? { path: img.initImage, denoise: img.initDenoise }
+            : null,
         body: s.positive ?? img.positive,
         checkpoint: s.checkpoint,
         seed: keepSeed ? (s.seed ?? img.seed) : null,
-        size: s.width && s.height ? [s.width, s.height] : [img.width, img.height],
+        // アップスケールした画像の仕上げ直しは、焼成の画面がその画像の大きさにする
+        size: fromUpscaled ? undefined : s.width && s.height ? [s.width, s.height] : [img.width, img.height],
         steps: s.steps,
         cfg: s.cfg,
         sampler: s.sampler,
         loras: s.loras ?? [],
+        // もうアップスケールした画像を仕上げ直すときは、もう一度はしない
+        upscale: fromUpscaled ? false : !!img.upscaled,
       });
     } catch (e) {
       toast(String(e), "bad");
@@ -488,7 +499,7 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
 
   const ops: ImageOps = {
     rate: (img, n, toggle = true) => void rate(img, n, toggle),
-    regenerate: (img, keepSeed, img2img = false) => void regenerate(img, keepSeed, img2img),
+    regenerate: (img, keepSeed, img2imgPath) => void regenerate(img, keepSeed, img2imgPath),
     changeVerdict: (img, v) => void changeVerdict(img, v),
     upscale: (img) => void upscale(img),
     upscaling,
@@ -559,7 +570,7 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
       { label: "ビュワーで見る", onSelect: () => setViewing({ startId: img.id, ids: null }) },
       { label: "同じ設定で再生成", onSelect: () => void regenerate(img, true) },
       { label: "シードだけ変える", onSelect: () => void regenerate(img, false) },
-      { label: "この画像で img2img", onSelect: () => void regenerate(img, false, true) },
+      { label: img.upscaled ? "アップスケールした画像で img2img" : "この画像で img2img", onSelect: () => void regenerate(img, false, img.upscaled ?? img.path) },
       "separator",
       { label: "書き出す", onSelect: () => void exportIds([img.id]), disabled: exporting },
       { label: "プロンプトをコピー", onSelect: () => copyText(img.positive, "プロンプト"), disabled: !img.positive },
