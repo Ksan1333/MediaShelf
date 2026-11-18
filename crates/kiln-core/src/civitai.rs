@@ -524,6 +524,27 @@ pub struct CivitaiPost {
     pub username: Option<String>,
 }
 
+/// 版（`/api/v1/model-versions/{id}`）の応答から、使ったモデルとして足す 1 件と、その版のベースモデルを作る。
+/// 種類はモデルの種類（Checkpoint・LORA など）、名前はモデルの名前、強さは 1（画像には書かれていないため）。
+pub fn post_model_resource(v: &Value) -> Option<(crate::civitai_page::GenResource, String)> {
+    let id = v.get("id")?.as_u64()?;
+    let model = v.get("model")?;
+    let kind = model.get("type").and_then(Value::as_str).unwrap_or("").trim();
+    if kind.is_empty() {
+        return None;
+    }
+    Some((
+        crate::civitai_page::GenResource {
+            kind: kind.to_string(),
+            name: model.get("name").and_then(Value::as_str).unwrap_or("").trim().to_string(),
+            weight: 1.0,
+            version_id: Some(id),
+            hash: None,
+        },
+        s(v, "baseModel"),
+    ))
+}
+
 /// `/api/v1/posts/{id}` の応答を読む。
 pub fn parse_post(v: &Value) -> Option<CivitaiPost> {
     let mut tags: Vec<String> = Vec::new();
@@ -866,10 +887,46 @@ impl CivitaiClient {
                 ],
             )
             .await?;
-        Ok(v.get("items")
+        let mut found_gen = v
+            .get("items")
             .and_then(Value::as_array)
             .and_then(|a| a.iter().find(|i| i.get("id").and_then(Value::as_u64) == Some(id)))
-            .and_then(crate::civitai_page::parse_image_gen))
+            .and_then(crate::civitai_page::parse_image_gen);
+        if let Some(g) = found_gen.as_mut() {
+            self.fill_post_model(std::slice::from_mut(g)).await;
+        }
+        Ok(found_gen)
+    }
+
+    /// 画像に使ったモデルが 1 つも書かれていないとき、その画像の投稿の「投稿先のモデルの版」
+    /// （モデルの作例として投稿された画像。サイトの画像のページはこれを使ったモデルとして出す）を足す。
+    /// 取れなければ何もしない（生成情報はそのまま使える）。同じ投稿は 1 回だけ調べる。
+    pub async fn fill_post_model(&self, gens: &mut [crate::civitai_page::ImageGen]) {
+        let mut found: std::collections::HashMap<u64, Option<(crate::civitai_page::GenResource, String)>> =
+            std::collections::HashMap::new();
+        for g in gens.iter_mut() {
+            if !g.resources.is_empty() {
+                continue;
+            }
+            let Some(post_id) = g.post_id else { continue };
+            if !found.contains_key(&post_id) {
+                let mut res = None;
+                if let Ok(Some(post)) = self.post(post_id).await {
+                    if let Some(vid) = post.model_version_id {
+                        if let Ok(Some(v)) = self.get_public(&format!("/api/v1/model-versions/{vid}"), &[]).await {
+                            res = post_model_resource(&v);
+                        }
+                    }
+                }
+                found.insert(post_id, res);
+            }
+            if let Some(Some((r, base))) = found.get(&post_id) {
+                g.resources.push(r.clone());
+                if g.base_model.trim().is_empty() {
+                    g.base_model = base.clone();
+                }
+            }
+        }
     }
 
     /// 投稿（post）の画像をすべて取る。生成情報がない画像も含め、投稿に並んだ順（id の順）にする。
@@ -878,6 +935,15 @@ impl CivitaiClient {
     /// そのアカウントの設定で抜ける画像がある）。トークンがあれば送っても取り、どちらかにある画像を合わせる
     /// （自分の投稿の、まだ公開していない画像なども入る）。片方だけ失敗したら、取れたほうを使う。
     pub async fn post_images(
+        &self,
+        post_id: u64,
+    ) -> Result<Vec<crate::civitai_page::ImageGen>, CivitaiError> {
+        let mut all = self.post_images_merged(post_id).await?;
+        self.fill_post_model(&mut all).await;
+        Ok(all)
+    }
+
+    async fn post_images_merged(
         &self,
         post_id: u64,
     ) -> Result<Vec<crate::civitai_page::ImageGen>, CivitaiError> {
@@ -1313,6 +1379,35 @@ impl CivitaiClient {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn reads_the_post_model_as_a_used_resource() {
+        // 画像に生成情報のモデルがなく、投稿がモデル（LoRA）の作例として投稿されているとき
+        let v = json!({
+            "id": 3133108, "name": "anima", "baseModel": "Anima", "modelId": 18324,
+            "model": { "name": "Sample style LoRA", "type": "LORA" }
+        });
+        let (r, base) = post_model_resource(&v).unwrap();
+        assert_eq!(r.kind, "LORA");
+        assert_eq!(r.name, "Sample style LoRA");
+        assert_eq!(r.version_id, Some(3133108));
+        assert_eq!(r.weight, 1.0);
+        assert_eq!(base, "Anima");
+        assert!(post_model_resource(&json!({ "id": 1, "model": {} })).is_none());
+    }
+
+    /// 本物の Civitai で、画像の生成情報にモデルがない画像の、投稿先のモデルを読む（キーは使わない）。
+    /// `KILN_CIVITAI_IMAGE` に画像の id、`KILN_CIVITAI_BASE` に接続先（既定は civitai.red）。
+    #[tokio::test]
+    #[ignore]
+    async fn real_image_reads_post_model() {
+        let id: u64 = std::env::var("KILN_CIVITAI_IMAGE").expect("KILN_CIVITAI_IMAGE").parse().unwrap();
+        let base = std::env::var("KILN_CIVITAI_BASE").unwrap_or_else(|_| "https://civitai.red".into());
+        let c = CivitaiClient::new(base, None);
+        let g = c.image(id).await.unwrap().expect("画像がない");
+        println!("base={} resources={:?}", g.base_model, g.resources);
+        assert!(!g.resources.is_empty());
+    }
 
     fn sample() -> Value {
         json!({

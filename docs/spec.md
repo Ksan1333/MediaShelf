@@ -185,7 +185,7 @@ Anima など、モデルのファイルに拡散モデルだけが入ってい�
 - Hires（A1111 の Hires. fix）: 倍率（Hires resize なら 1 回目の大きさとの比）・ステップ・Denoising strength（書かれていなければ 0.7）・Hires CFG Scale・アップスケーラー。ワークフローでは、1 回目のサンプラーの結果を使っていた入力（VAE デコードなど）の前に、拡大と 2 回目の KSampler（同じモデル・プロンプト・シード、denoise は強さ）を挟む（`workflow::HiresSpec`）
   - 拡大のしかた: Latent 系は潜在空間で（`LatentUpscale`・bilinear）。モデルのもの（R-ESRGAN 4x+・4x-UltraSharp など）は、ComfyUI のアップスケールモデルに同じものがあればそれで拡大してから Lanczos で目的の大きさにそろえ、なければ Lanczos だけで拡大する（`pickUpscaler`）。画像で拡大するには VAE が要るので、1 回目の結果を VAE デコードしているノードが見つからない自作ワークフローでは潜在空間で拡大する
   - 2 回目の大きさは、1 回目の大きさ × 倍率を 8 の倍数に切り下げたもの（倍率は 1〜4）
-- LoRA は、Civitai の `civitaiResources`・`additionalResources`（AIR の版の id）・`resources`（A1111 のハッシュ）と、プロンプトの `<lora:名前:強さ>` をすべて集める（同じ版・同じハッシュ・同じ名前は 1 つにまとめ、強さはプロンプトのもの）
+- LoRA は、Civitai の `civitaiResources`・`additionalResources`（AIR の版の id）・`resources`（A1111 のハッシュ）と、プロンプトの `<lora:名前:強さ>` をすべて集める（同じ版・同じハッシュ・同じ名前は 1 つにまとめ、強さはプロンプトのもの）。どれもない画像は、その画像の投稿の「投稿先のモデルの版」（`/api/v1/posts/{id}` の `modelVersionId`。モデルの作例として投稿された画像。サイトの画像のページはこれを使ったモデルとして出す）を、強さ 1 の使ったモデルとして足し、ベースモデルが空ならその版のものにする
   - 手持ち（ON）はその名前で、OFF のものは退避先のファイル名、手持ちにないものは Civitai の版のファイル名（分からなければ `<名前>.safetensors`）で焼成の画面に入れる
   - 焼成の画面は ComfyUI の LoRA の一覧にないものに「ComfyUI にありません」と出し、焼き始めない。一覧を読み直したとき（画面を開いたとき・「読み直す」）に、名前が同じか、フォルダを除いたファイル名が同じものが 1 つだけあれば当てはめ直す（`models::resolve_name` も同じ）
 - モデル（Checkpoint）は手持ちのときだけ入れる（なければ焼成の画面で選んでいるモデルのまま）
