@@ -1,4 +1,4 @@
-// 作例（保存した Civitai の画像）を焼成の画面に渡す形にする（レシピ帳の作例と、作例のビュワーで使う）。
+// 作例（保存した Civitai の画像）を焼成の画面に渡す形にする（窯出しの作例と、作例のビュワーで使う）。
 import { api, type BaseModel, type FirePreset, type RefView } from "./api";
 import { presetFromImage, type ImageImport } from "./civitai";
 

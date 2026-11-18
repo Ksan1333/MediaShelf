@@ -1,11 +1,12 @@
-// 窯出しの右の欄（レシピ帳の作例の右の欄と同じ形）: 選んだ焼いた画像の中身と操作、複数選んだときのまとめての操作。
+// 窯出しの右の欄（作例の右の欄と同じ形）: 選んだ焼いた画像の中身と操作、複数選んだときのまとめての操作
+// （1 枚のときの操作をすべて、まとめてできる。焼き直しは焼成の予約に、アップスケールは順番待ちに入れる）。
 // 焼いた画像のビュワー（OutViewer）とも、生成の設定・LLM のレビュー・★の出し方を合わせる。
 import { useState } from "react";
 import { Icon } from "./icons";
 import { RefThumb } from "./RefMedia";
 import { SameRefs } from "./SameRefs";
 import { copyText } from "./viewerKit";
-import { fileUrl, shortModelName, VERDICT_LABEL, type ImageRecord, type OutItem, type Review, type SameRef, type Verdict } from "../lib/api";
+import { fileUrl, shortModelName, VERDICT_LABEL, type ImageRecord, type OutItem, type RerunMode, type Review, type SameRef, type Verdict } from "../lib/api";
 
 /** 焼いた画像への操作（窯出しの画面が持ち、右の欄とビュワーで同じものを使う） */
 export interface ImageOps {
@@ -16,8 +17,8 @@ export interface ImageOps {
   regenerate: (img: ImageRecord, keepSeed: boolean, img2imgPath?: string) => void;
   changeVerdict: (img: ImageRecord, verdict: Verdict) => void;
   upscale: (img: ImageRecord) => void;
-  /** アップスケールしている画像の id */
-  upscaling: number | null;
+  /** アップスケールの順番待ちでの位置（いましていれば "running"、待っていれば何番目か、入っていなければ null） */
+  upscaleWait: (id: number) => "running" | number | null;
   /** ComfyUI につながっていて、アップスケールできる */
   canUpscale: boolean;
   upscaleFactor: number;
@@ -96,7 +97,9 @@ export function StarPicker({ value, onRate, disabled = false, small = false }: {
 
 /** アップスケールのボタンの文と説明 */
 export function upscaleLabel(img: ImageRecord, ops: ImageOps): { text: string; title: string } {
-  if (ops.upscaling === img.id) return { text: "アップスケール中…", title: "アップスケールしています" };
+  const wait = ops.upscaleWait(img.id);
+  if (wait === "running") return { text: "アップスケール中…", title: "アップスケールしています（進み具合は焼成の画面にも出ます）" };
+  if (wait != null) return { text: `アップスケールを待っています（${wait} 番目）`, title: "焼成の合間に、押した順にアップスケールします（進み具合は焼成の画面に出ます）" };
   const text = `アップスケール（×${ops.upscaleFactor}）${img.upscaled ? "をやり直す" : ""}`;
   return { text, title: ops.canUpscale ? "ComfyUI のアップスケールモデルで大きくします" : "ComfyUI につながると使えます" };
 }
@@ -218,7 +221,7 @@ export function OutImageDetail({ img, ops, onView }: { img: ImageRecord; ops: Im
         <button type="button" className="btn" onClick={() => copyText(img.positive, "プロンプト")} disabled={!img.positive}>
           プロンプトをコピー
         </button>
-        <button type="button" className="btn" onClick={() => ops.upscale(img)} disabled={ops.upscaling != null || !ops.canUpscale} title={up.title}>
+        <button type="button" className="btn" onClick={() => ops.upscale(img)} disabled={ops.upscaleWait(img.id) != null || !ops.canUpscale} title={up.title}>
           {up.text}
         </button>
         <button type="button" className="btn" onClick={() => ops.exportIds([img.id])} disabled={ops.exporting}>
@@ -250,30 +253,50 @@ export function OutImageDetail({ img, ops, onView }: { img: ImageRecord; ops: Im
   );
 }
 
-/** 複数選んでいるとき: 選んだものの数と、まとめての操作（焼いた画像 2 枚なら並べて比べる） */
-export function OutPickedSummary({
-  list,
-  exporting,
-  onCompare,
-  onViewImages,
-  onViewRefs,
-  onExport,
-  onFavorite,
-  onClear,
-}: {
-  list: OutItem[];
+/** 複数選んだときのまとめての操作（窯出しの画面が持つ） */
+export interface BulkOps {
+  /** ★を付ける（全部がもうその★なら外す） */
+  rate: (n: number) => void;
+  /** 焼成の予約に入れる（1 枚ごとに 1 件） */
+  rerun: (mode: RerunMode) => void;
+  rerunning: boolean;
+  /** まだの画像をアップスケールの順番待ちに入れる（全部済んでいれば、やり直す） */
+  upscale: () => void;
+  canUpscale: boolean;
+  upscaleFactor: number;
+  /** アップスケールの順番待ちでの位置（ImageOps と同じ） */
+  upscaleWait: (id: number) => "running" | number | null;
+  /** 順に LLM に見てもらう */
+  review: () => void;
+  canReview: boolean;
+  reviewing: { done: number; total: number } | null;
+  /** 判定を直す（違うものだけ） */
+  verdict: (v: Verdict) => void;
+  copyPrompts: (kind: "image" | "ref") => void;
+  reveal: () => void;
+  exportImages: () => void;
   exporting: boolean;
-  onCompare: () => void;
-  onViewImages: () => void;
-  onViewRefs: () => void;
-  onExport: () => void;
-  onFavorite: (on: boolean) => void;
-  onClear: () => void;
-}) {
+  compare: () => void;
+  viewImages: () => void;
+  viewRefs: () => void;
+  favorite: (on: boolean) => void;
+  removeRefs: () => void;
+  clear: () => void;
+}
+
+/** 複数選んでいるとき: 選んだものの数と、1 枚のときの操作をまとめてするボタン（焼いた画像 2 枚なら並べて比べる） */
+export function OutPickedSummary({ list, bulk }: { list: OutItem[]; bulk: BulkOps }) {
   const images = list.flatMap((i) => (i.kind === "image" ? [i] : []));
   const refs = list.flatMap((i) => (i.kind === "ref" ? [i] : []));
   const rated = images.filter((i) => i.rating > 0).length;
   const favs = refs.filter((r) => r.favoriteAt != null).length;
+  // もうアップスケールの順番待ちにある画像は、数えない
+  const upFree = images.filter((i) => bulk.upscaleWait(i.id) == null);
+  const notUpscaled = upFree.filter((i) => !i.upscaled).length;
+  const fired = images.filter((i) => i.verdict === "fired").length;
+  const anyUpscaled = images.some((i) => i.upscaled);
+  // みんな同じ★なら、その★を光らせる
+  const common = images.length > 0 && images.every((i) => i.rating === images[0].rating) ? images[0].rating : 0;
   return (
     <section className="card picked-summary" aria-label="選んだもの">
       <h2>{list.length} 枚を選んでいます</h2>
@@ -281,47 +304,146 @@ export function OutPickedSummary({
         {[images.length ? `焼いた画像 ${images.length} 枚` : "", refs.length ? `作例 ${refs.length} 枚` : "", rated ? `★ ${rated} 枚` : "", favs ? `お気に入り ${favs} 枚` : ""].filter(Boolean).join("・")}
       </span>
       <div className="picked-thumbs">
-        {list.slice(0, 12).map((it) => (it.kind === "image" ? <img key={`i-${it.id}`} src={fileUrl(it.path)} alt="" loading="lazy" /> : <RefThumb key={`r-${it.id}`} r={it} compact />))}
+        {list.slice(0, 12).map((it) => (it.kind === "image" ? <img key={`i-${it.id}`} src={fileUrl(it.upscaled ?? it.path)} alt="" loading="lazy" /> : <RefThumb key={`r-${it.id}`} r={it} compact />))}
       </div>
       {list.length > 12 && <span className="muted">ほか {list.length - 12} 枚</span>}
+
+      {images.length > 0 && (
+        <>
+          <div className="picked-group" role="group" aria-label={`焼いた画像 ${images.length} 枚`}>
+            <h3>{refs.length > 0 ? `焼いた画像 ${images.length} 枚` : "見る・★"}</h3>
+            <div className="picked-stars">
+              <StarPicker value={common} onRate={bulk.rate} />
+              <span className="muted">まとめて★（1〜5 のキー。0 で外す）</span>
+            </div>
+            <div className="row-actions">
+              {images.length === 2 && (
+                <button type="button" className="btn primary" onClick={bulk.compare}>
+                  2 枚を並べて比べる
+                </button>
+              )}
+              <button type="button" className="btn" onClick={bulk.viewImages}>
+                ビュワーで見る
+              </button>
+            </div>
+          </div>
+          <div className="picked-group" role="group" aria-label="焼き直す">
+            <h3>焼き直す（焼成の予約に入れる）</h3>
+            <p className="muted">1 枚ごとに 1 件ずつ予約に入れ、窯が空きしだい順に焼きます（焼成の画面に出ます）。設定は、画像に入っている焼いたときのものを使います。</p>
+            <div className="row-actions">
+              <button
+                type="button"
+                className="btn primary flame-btn"
+                onClick={() => bulk.rerun("same")}
+                disabled={bulk.rerunning}
+                title={anyUpscaled ? "同じプロンプト・設定・シードで 1 枚ずつ焼きます（アップスケールした画像は、焼き上がったら同じようにアップスケールします）" : "同じプロンプト・設定・シードで 1 枚ずつ焼きます"}
+              >
+                同じ設定で再生成（{images.length} 件）
+              </button>
+              <button type="button" className="btn" onClick={() => bulk.rerun("seed")} disabled={bulk.rerunning} title="シードだけを変えて 1 枚ずつ焼きます（品質ゲートで落ちたら焼き直します）">
+                シードだけ変える（{images.length} 件）
+              </button>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => bulk.rerun("img2img")}
+                disabled={bulk.rerunning}
+                title={anyUpscaled ? "画像をもとの画像にして 1 枚ずつ焼きます（アップスケールした画像は、その大きさのまま強さ 0.35。ほかは焼いたときの大きさで強さ 0.6）" : "画像をもとの画像にして、焼いたときの大きさ・強さ 0.6 で 1 枚ずつ焼きます"}
+              >
+                img2img（{images.length} 件）
+              </button>
+            </div>
+          </div>
+          <div className="picked-group" role="group" aria-label="仕上げ・そのほか">
+            <h3>仕上げ・そのほか</h3>
+            <div className="row-actions">
+              <button
+                type="button"
+                className="btn"
+                onClick={bulk.upscale}
+                disabled={!bulk.canUpscale || upFree.length === 0}
+                title={
+                  upFree.length === 0
+                    ? "焼成の合間に、押した順にアップスケールします（進み具合は焼成の画面とサイドバーに出ます）"
+                    : bulk.canUpscale
+                      ? "1 枚ずつ、焼成の合間にアップスケールします（進み具合は焼成の画面とサイドバーに出ます）"
+                      : "ComfyUI につながると使えます"
+                }
+              >
+                {upFree.length === 0
+                  ? `アップスケールを待っています（${images.length} 枚）`
+                  : notUpscaled > 0
+                    ? `アップスケール（まだの ${notUpscaled} 枚・×${bulk.upscaleFactor}）`
+                    : `アップスケールをやり直す（${upFree.length} 枚）`}
+              </button>
+              <button
+                type="button"
+                className="btn"
+                onClick={bulk.review}
+                disabled={!bulk.canReview || bulk.reviewing != null}
+                title={bulk.canReview ? "画像を見る LLM に、1 枚ずつ順に見てもらいます" : "設定の「接続」の「ローカル LLM」で、画像を見るモデルを選ぶと使えます"}
+              >
+                {bulk.reviewing ? `LLM が見ています（${bulk.reviewing.done} / ${bulk.reviewing.total}）…` : `LLM に見てもらう（${images.length} 枚）`}
+              </button>
+              <button type="button" className="btn" onClick={bulk.exportImages} disabled={bulk.exporting}>
+                {bulk.exporting ? "書き出し中…" : `${images.length} 枚を書き出す`}
+              </button>
+              <button type="button" className="btn" onClick={() => bulk.copyPrompts("image")}>
+                プロンプトをコピー
+              </button>
+              <button type="button" className="btn" onClick={bulk.reveal} title="最初に選んだ画像のあるフォルダを、エクスプローラーで開きます">
+                場所を開く
+              </button>
+              {fired > 0 && (
+                <button type="button" className="btn" onClick={() => bulk.verdict("cracked")} title="破綻している画像として、ひび割れに移します（破綻判定の学習データになります）">
+                  ひび割れとして棄却する（{fired} 枚）
+                </button>
+              )}
+              {fired < images.length && (
+                <button type="button" className="btn" onClick={() => bulk.verdict("fired")} title="誤判定として、焼き上がりに戻します（破綻判定の学習データになります）">
+                  焼き上がりに戻す（{images.length - fired} 枚）
+                </button>
+              )}
+            </div>
+          </div>
+        </>
+      )}
+
+      {refs.length > 0 && (
+        <div className="picked-group" role="group" aria-label={`作例 ${refs.length} 枚`}>
+          <h3>作例 {refs.length} 枚</h3>
+          <div className="row-actions">
+            <button type="button" className="btn" onClick={bulk.viewRefs}>
+              ビュワーで見る
+            </button>
+            {favs < refs.length && (
+              <button type="button" className="btn fav-toggle" onClick={() => bulk.favorite(true)}>
+                <Icon name="heart" size={16} />
+                お気に入りにする
+              </button>
+            )}
+            {favs > 0 && (
+              <button type="button" className="btn" onClick={() => bulk.favorite(false)}>
+                お気に入りから外す{favs < refs.length ? `（${favs} 枚）` : ""}
+              </button>
+            )}
+            <button type="button" className="btn" onClick={() => bulk.copyPrompts("ref")}>
+              プロンプトをコピー
+            </button>
+            <button type="button" className="btn danger-text" onClick={bulk.removeRefs}>
+              作例を削除（{refs.length} 枚）
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className="row-actions">
-        {images.length === 2 && (
-          <button type="button" className="btn primary" onClick={onCompare}>
-            2 枚を並べて比べる
-          </button>
-        )}
-        {images.length > 0 && (
-          <button type="button" className="btn" onClick={onViewImages}>
-            {refs.length > 0 ? `焼いた画像 ${images.length} 枚をビュワーで見る` : "ビュワーで見る"}
-          </button>
-        )}
-        {refs.length > 0 && (
-          <button type="button" className="btn" onClick={onViewRefs}>
-            {images.length > 0 ? `作例 ${refs.length} 枚をビュワーで見る` : "ビュワーで見る"}
-          </button>
-        )}
-        {images.length > 0 && (
-          <button type="button" className="btn" onClick={onExport} disabled={exporting}>
-            {exporting ? "書き出し中…" : `${images.length} 枚を書き出す`}
-          </button>
-        )}
-        {refs.length > 0 && favs < refs.length && (
-          <button type="button" className="btn fav-toggle" onClick={() => onFavorite(true)}>
-            <Icon name="heart" size={16} />
-            お気に入りにする
-          </button>
-        )}
-        {favs > 0 && (
-          <button type="button" className="btn" onClick={() => onFavorite(false)}>
-            お気に入りから外す{favs < refs.length ? `（${favs} 枚）` : ""}
-          </button>
-        )}
-        <button type="button" className="btn" onClick={onClear}>
+        <button type="button" className="btn" onClick={bulk.clear}>
           選ぶのをやめる
         </button>
       </div>
       <p className="muted" style={{ margin: 0 }}>
-        Ctrl＋クリックで足す・外す、Shift＋クリックで範囲、Ctrl+A ですべて、Esc で選ぶのをやめます。焼いた画像を 2 枚選ぶと、並べて比べられます。
+        Ctrl＋クリックで足す・外す、Shift＋クリックで範囲、Ctrl+A ですべて、Esc で選ぶのをやめます。選んだものの上の右クリックでも、同じ操作ができます。
       </p>
     </section>
   );

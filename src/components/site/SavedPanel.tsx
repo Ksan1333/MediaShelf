@@ -213,7 +213,7 @@ export function SavedPanel({ hasComfyDir, hasArchive, saved, onSaveRefs, onOpenS
                 作例にまとめて保存
               </button>
             </div>
-            <span className="muted">保存済みの画像は飛ばします。動画も保存します。保存したものは、レシピ帳の「作例」と窯出しの「作例」で見られます。</span>
+            <span className="muted">保存済みの画像は飛ばします。動画も保存します。保存したものは、窯出しの「作例」で見られます。</span>
           </div>
 
           <div className="side-box">

@@ -40,13 +40,14 @@ import {
   type ModelPartsInfo,
   type PartFile,
 } from "../lib/api";
-import { useKilnActivity } from "../lib/kiln";
+import { upscaleActive, upscaleText, useKilnActivity, useUpscaleQueue } from "../lib/kiln";
 import { hiresSpecFrom, pickUpscaler } from "../lib/civitai";
 import { Fuse, Pot, type PotState } from "../components/kiln";
 import { Fold } from "../components/Fold";
 import { toast } from "../components/Overlay";
 import { openRefViewer } from "../components/RefViewer";
-import { QueuePanel } from "../components/QueuePanel";
+import { QueueNote, QueuePanel } from "../components/QueuePanel";
+import { UpscaleQueueView } from "../components/UpscaleQueue";
 import { RecipePicker } from "../components/RecipePicker";
 import { TryOutPanel } from "../components/TryOutPanel";
 import { RevisePanel } from "../components/RevisePanel";
@@ -148,7 +149,7 @@ interface Props {
   connected: boolean;
   defaultTarget: number;
   attemptsFactor: number;
-  /** レシピ帳や窯出しから渡された内容（nonce が変わるたびに読み込む） */
+  /** 窯出し（焼いた画像・作例・レシピ・キャラクター）などから渡された内容（nonce が変わるたびに読み込む） */
   incoming: { preset: FirePreset; nonce: number } | null;
   /** 設定画面のネガティブのプリセット */
   negativePresets: NegativePreset[];
@@ -299,6 +300,9 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
   const [error, setError] = useState<string | null>(null);
   // 試し焼きが窯を使っている間は、本番を始められない（同じ ComfyUI を使うため）
   const activity = useKilnActivity();
+  // 窯出しで押したアップスケール（焼成の合間に 1 枚ずつ。窯の中のこととして出す）
+  const upq = useUpscaleQueue();
+  const upActive = upscaleActive(upq);
   const xyBusy = activity?.kind === "xy";
 
   // 本文やモデルが変わったら、補完結果と推奨解像度を更新する
@@ -322,7 +326,7 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [defaultTarget, attemptsFactor]);
 
-  // レシピ帳・窯出しから渡された内容を読み込む
+  // 窯出し（焼いた画像・作例・レシピ・キャラクター）などから渡された内容を読み込む
   useEffect(() => {
     if (!incoming) return;
     setMode("fire");
@@ -522,7 +526,7 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
     setBodyError(null);
     try {
       await api.saveRecipe(null, { name: saveName.trim(), body, baseModel, tags: [], note: request.trim(), rating: 0 });
-      toast(`レシピ帳に「${saveName.trim()}」を保存しました`, "good");
+      toast(`窯出しの「レシピ」に「${saveName.trim()}」を保存しました`, "good");
       setSaveName(null);
     } catch (e) {
       setBodyError(String(e));
@@ -1021,7 +1025,7 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
             {placeholders.wildcards.length > 0 && (
               <p className="muted" style={{ margin: 0 }}>
                 1枚ごとに選び直す: {placeholders.wildcards.map((x) => `__${x}__`).join("、")}
-                {placeholders.missing.length > 0 && <span className="warn-text">（候補が未登録: {placeholders.missing.join("、")}。レシピ帳で登録してください）</span>}
+                {placeholders.missing.length > 0 && <span className="warn-text">（候補が未登録: {placeholders.missing.join("、")}。窯出しの「レシピ」の右の欄で登録してください）</span>}
               </p>
             )}
 
@@ -1050,7 +1054,7 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
                   }}
                   disabled={running}
                 >
-                  <option value="">{characters.length ? "選んで本文に足す…" : "レシピ帳で作れます"}</option>
+                  <option value="">{characters.length ? "選んで本文に足す…" : "窯出しの「キャラクター」で作れます"}</option>
                   {characters.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.name}
@@ -1108,7 +1112,7 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
               <div className="row-actions">
                 {saveName === null ? (
                   <button type="button" className="btn" onClick={() => setSaveName("")} disabled={!body.trim()}>
-                    レシピ帳に保存
+                    レシピに保存
                   </button>
                 ) : (
                   <form
@@ -1679,7 +1683,7 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
             {mode === "fire" && (
               <section className="card kiln-card" aria-label="窯の中">
                 <div className="kiln-head">
-                  <h2>{update ? PHASE_TEXT[update.phase] : running ? "火を入れています…" : "窯の中"}</h2>
+                  <h2>{update ? PHASE_TEXT[update.phase] : running ? "火を入れています…" : upActive ? (upq.current != null ? "アップスケールしています" : "アップスケールを待っています") : "窯の中"}</h2>
                   {update && (
                     <span className="kiln-count">
                       {fired} <span className="muted">/ {update.target} 枚</span>
@@ -1700,6 +1704,7 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
                     />
                     {curText && <p className="kiln-step">{curText}</p>}
                     {upscalingNow && <p className="kiln-step">焼き上がった 1 枚をアップスケールしています（×{upscaleFactor}）…</p>}
+                    {upActive && <p className="kiln-step">{upscaleText(upq)}</p>}
                     <div className="pots">
                       {pots.map((x, i) => (
                         <Pot key={i} state={x.state} image={x.image} size={40} />
@@ -1722,11 +1727,14 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
                       </div>
                     )}
                   </>
+                ) : upActive ? (
+                  <UpscaleQueueView status={upq} factor={upscaleFactor} onOpenKilnOut={onOpenKilnOut} />
                 ) : (
                   <p className="muted" style={{ margin: 0 }}>
                     まだ火を入れていません。下の「火を入れる」（Ctrl+Enter）で焼き始めます。焼き始めると導火線が燃え進み、1 枚ごとの区切りの器まで火花が来ると、その 1 枚が焼き上がります。器を押すか、カーソルを合わせると焼き上がりが見えます。焼き上がった画像は窯出しにたまります。
                   </p>
                 )}
+                <QueueNote refreshKey={queueKey} />
                 {error && (
                   <p className="error" role="alert">
                     {error}
@@ -1883,6 +1891,12 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
                 </div>
               </div>
               <div className="bar-main">
+                {upActive && (
+                  <span className="bar-upscale" role="status" title="火を入れると、残りのアップスケールは焼成のあとにします">
+                    <span className="live-dot" aria-hidden="true" />
+                    {upscaleText(upq)}
+                  </span>
+                )}
                 {fireHint && <span className="bar-hint">{fireHint}</span>}
                 <button type="button" className="btn primary big flame-btn" onClick={start} disabled={!canFire}>
                   火を入れる（{target} 枚焼く）

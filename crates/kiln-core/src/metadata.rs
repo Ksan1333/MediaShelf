@@ -162,6 +162,69 @@ pub fn summarize_comfy(prompt: &Value) -> Option<Summary> {
     })
 }
 
+/// 焼き直し（窯出しでまとめて再生成するとき）に要る設定のうち、要約（[`Summary`]）にないもの。
+/// Kiln が焼くときに差し込んだノード（`kiln_clip_skip`・`kiln_hires_*`・`kiln_text_encoder`・`kiln_vae`）から読む。
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct RerunExtras {
+    /// スケジューラー（1 回目のサンプラーの scheduler）
+    pub scheduler: Option<String>,
+    /// Clip skip（A1111 の書き方。2 以上のときだけ）
+    pub clip_skip: Option<u32>,
+    /// 高解像度化
+    pub hires: Option<crate::workflow::HiresSpec>,
+    /// 別に読み込んだテキストエンコーダー・VAE
+    pub parts: Option<crate::workflow::ModelParts>,
+}
+
+/// ComfyUI の `prompt`（API 形式）から [`RerunExtras`] を読む。`width` は 1 回目の幅（高解像度化の倍率を出すのに使う）。
+pub fn rerun_extras(prompt: &Value, width: Option<u64>) -> RerunExtras {
+    use crate::workflow::{HIRES_LANCZOS, HIRES_LATENT, HiresSpec, ModelParts, PART_TEXT_ENCODER_ID, PART_VAE_ID};
+    let input = |id: &str, key: &str| -> Option<&Value> { prompt.get(id)?.get("inputs")?.get(key) };
+    let text = |id: &str, key: &str| input(id, key).and_then(Value::as_str).map(str::to_string);
+    let num = |id: &str, key: &str| input(id, key).and_then(Value::as_f64);
+
+    let scheduler = Workflow::from_api_json(&prompt.to_string())
+        .ok()
+        .and_then(|wf| wf.slots().sampler.clone())
+        .and_then(|id| text(&id, "scheduler"));
+    let clip_skip = input("kiln_clip_skip", "stop_at_clip_layer")
+        .and_then(Value::as_i64)
+        .map(|n| n.unsigned_abs() as u32)
+        .filter(|n| *n >= 2);
+    let hires = prompt.get("kiln_hires_sampler").and_then(|_| {
+        // 潜在で広げたか（LatentUpscale）、画像で広げたか（アップスケールモデルか Lanczos のあと ImageScale）
+        let (to_width, upscaler) = if prompt.get("kiln_hires_upscale").is_some() {
+            (num("kiln_hires_upscale", "width"), HIRES_LATENT.to_string())
+        } else {
+            (
+                num("kiln_hires_resize", "width"),
+                text("kiln_hires_model", "model_name").unwrap_or_else(|| HIRES_LANCZOS.to_string()),
+            )
+        };
+        let from = width.filter(|w| *w > 0)? as f64;
+        Some(HiresSpec {
+            scale: (to_width? / from) as f32,
+            steps: num("kiln_hires_sampler", "steps").unwrap_or(0.0) as u32,
+            denoise: num("kiln_hires_sampler", "denoise").unwrap_or(0.4) as f32,
+            cfg: num("kiln_hires_sampler", "cfg").map(|v| v as f32),
+            upscaler,
+        })
+    });
+    let text_encoder = text(PART_TEXT_ENCODER_ID, "clip_name");
+    let vae = text(PART_VAE_ID, "vae_name");
+    let parts = (text_encoder.is_some() || vae.is_some()).then(|| ModelParts {
+        text_encoder,
+        clip_type: text(PART_TEXT_ENCODER_ID, "type").unwrap_or_default(),
+        vae,
+    });
+    RerunExtras {
+        scheduler,
+        clip_skip,
+        hires,
+        parts,
+    }
+}
+
 /// テスト用: CRC-32（PNG のチャンク検証と同じ多項式）。
 #[cfg(test)]
 pub(crate) fn crc32(data: &[u8]) -> u32 {
@@ -283,5 +346,83 @@ mod tests {
     #[test]
     fn plain_png_has_empty_metadata() {
         assert!(extract(&test_png(&[])).unwrap().is_empty());
+    }
+
+    #[test]
+    fn rerun_extras_reads_what_kiln_inserted() {
+        use crate::workflow::{HiresSpec, ModelParts};
+        let p = GenParams {
+            scheduler: "karras".into(),
+            clip_skip: Some(2),
+            hires: Some(HiresSpec {
+                scale: 1.5,
+                steps: 12,
+                denoise: 0.45,
+                cfg: Some(4.0),
+                upscaler: "4x-UltraSharp.pth".into(),
+            }),
+            // テキストエンコーダーを別に読むと Clip skip は掛けないので、ここでは VAE だけ
+            parts: Some(ModelParts {
+                text_encoder: None,
+                clip_type: String::new(),
+                vae: Some("vae-sample.safetensors".into()),
+            }),
+            ..Default::default()
+        };
+        let graph = Workflow::default_txt2img().apply(&p);
+        let x = rerun_extras(&graph, Some(p.width as u64));
+        assert_eq!(x.scheduler.as_deref(), Some("karras"));
+        assert_eq!(x.clip_skip, Some(2));
+        let h = x.hires.unwrap();
+        let want = p.hires.as_ref().unwrap();
+        assert_eq!(h.target_size(p.width, p.height), want.target_size(p.width, p.height));
+        assert_eq!((h.steps, h.denoise, h.cfg, h.upscaler.as_str()), (12, 0.45, Some(4.0), "4x-UltraSharp.pth"));
+        assert_eq!(x.parts, p.parts);
+    }
+
+    #[test]
+    fn rerun_extras_reads_a_separate_text_encoder() {
+        use crate::workflow::ModelParts;
+        let parts = ModelParts {
+            text_encoder: Some("te-sample.safetensors".into()),
+            clip_type: "stable_diffusion".into(),
+            vae: Some("vae-sample.safetensors".into()),
+        };
+        let graph = Workflow::default_txt2img().apply(&GenParams {
+            parts: Some(parts.clone()),
+            ..Default::default()
+        });
+        assert_eq!(rerun_extras(&graph, Some(832)).parts, Some(parts));
+    }
+
+    #[test]
+    fn rerun_extras_reads_latent_hires() {
+        use crate::workflow::{HIRES_LATENT, HiresSpec};
+        let p = GenParams {
+            hires: Some(HiresSpec {
+                scale: 2.0,
+                steps: 0,
+                denoise: 0.5,
+                cfg: None,
+                upscaler: HIRES_LATENT.into(),
+            }),
+            ..Default::default()
+        };
+        let graph = Workflow::default_txt2img().apply(&p);
+        let h = rerun_extras(&graph, Some(p.width as u64)).hires.unwrap();
+        assert_eq!(h.upscaler, HIRES_LATENT);
+        assert_eq!(h.target_size(p.width, p.height), (p.width * 2, p.height * 2));
+        // 2 回目のステップ数・CFG は 1 回目と同じ値が入っている
+        assert_eq!((h.steps, h.cfg), (p.steps, Some(p.cfg)));
+    }
+
+    #[test]
+    fn rerun_extras_is_empty_for_a_plain_graph() {
+        let graph = Workflow::default_txt2img().apply(&GenParams::default());
+        let x = rerun_extras(&graph, Some(832));
+        assert_eq!(x.scheduler.as_deref(), Some("normal"));
+        assert_eq!(x.clip_skip, None);
+        assert!(x.hires.is_none());
+        assert!(x.parts.is_none());
     }
 }

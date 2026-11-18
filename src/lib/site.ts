@@ -19,7 +19,7 @@ export const SITES: SiteDef[] = [
     home: (base) => `${base.replace(/\/+$/, "")}/models`,
     hosts: ["civitai.red", "civitai.com", "civitai.green"],
     search: (base, q) => `${base.replace(/\/+$/, "")}/search/models?query=${encodeURIComponent(q)}`,
-    note: "モデル・LoRA の配布と作例。サムネイルの右上の「DL」でダウンロードして配置し、画像の「保存」で作例（レシピ帳）に保存します。",
+    note: "モデル・LoRA の配布と作例。サムネイルの右上の「DL」でダウンロードして配置し、画像の「保存」で作例（窯出しの「作例」）に保存します。",
   },
   {
     id: "hf",

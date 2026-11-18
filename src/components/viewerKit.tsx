@@ -1,14 +1,16 @@
 // 大きく見るビュワー（作例のビュワー RefViewer・窯出しの画像のビュワー OutViewer）で共通の部品。
 // 黒い舞台の拡大縮小・回転・ドラッグ・ホイールでの前後、舞台の左右の前後のボタン、スライドショー、キーの受け方、
-// Tab を外に出さないこと、下の操作の帯（位置のつまみ・前後・スライドショー・拡大縮小・回す）。見た目は theme.css の .rv-*。
-// ビュワーは画像を大きく出すだけ（2026-11-18 に、MediaShelf にならった左の一覧・右の情報の欄・画像だけ〔F11〕をやめた）。
+// Tab を外に出さないこと、まわり（後ろの画面が透けて見えるところ）を押すと閉じること、上の帯の札（拡大の倍率・スライドショー中）、
+// 「その他」の見え方の項目（スライドショー・間隔・拡大・回す）。見た目は theme.css の .rv-*。
+// ビュワーは画像を大きく出すだけ（2026-11-18 に、MediaShelf にならった左の一覧・右の情報の欄・画像だけ〔F11〕をやめ、
+// 続けて窓いっぱいに出すのと、下の位置のつまみ・前後・スライドショー・拡大縮小の帯もやめた。下は操作の帯だけ）。
 //
 // 共通のキー: ← → ↑ ↓・Space・Backspace・PageUp/PageDown で前後、Home/End で最初と最後、
 // Ctrl+ホイール・Ctrl+＋/－ で拡大縮小（100〜400%。100% が画面に合わせた大きさ）、Ctrl+0 で画面に合わせる、
-// R で回す、S でスライドショー（右クリックで間隔）、Esc で閉じる。ホイールで前後、拡大しているときはドラッグで動かす。
+// R で回す、S でスライドショー、Esc で閉じる。ホイールで前後、拡大しているときはドラッグで動かす。
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { Icon } from "./icons";
-import { openMenu, toast } from "./Overlay";
+import { toast, type MenuItem } from "./Overlay";
 
 export const ZOOM_MIN = 1;
 export const ZOOM_MAX = 4;
@@ -195,20 +197,33 @@ export function useSlideshow(index: number, count: number, go: (i: number) => vo
     if (index >= count - 1) go(0);
     setPlaying(true);
   };
-  const menu = (e: ReactMouseEvent) =>
-    openMenu(
-      e,
-      [3, 5, 10].map((s) => ({
-        label: `${s} 秒ごと${s === interval ? "（いま）" : ""}`,
-        onSelect: () => {
-          setIntervalState(s);
-          writeLocal(intervalKey, s);
-        },
-      })),
-    );
-  return { playing, interval, toggle, menu };
+  // 間隔は 3・5・10 秒を順に（「その他」の 1 つの項目で回す）
+  const next = INTERVALS[(INTERVALS.indexOf(interval) + 1) % INTERVALS.length] ?? INTERVALS[0];
+  const cycle = () => {
+    setIntervalState(next);
+    writeLocal(intervalKey, next);
+  };
+  return { playing, interval, next, toggle, cycle };
 }
 export type Slideshow = ReturnType<typeof useSlideshow>;
+const INTERVALS = [3, 5, 10];
+
+/**
+ * ビュワーのまわり（後ろの画面が透けて見えるところ）を押したら閉じる。`.rv` に付ける。
+ * 押し始めも離したのもまわりのときだけ（舞台をドラッグしてまわりで離したときや、メニューを閉じようとして押したときは閉じない）
+ */
+export function useBackdropClose(close: () => void) {
+  const downOnBackdrop = useRef(false);
+  return {
+    onPointerDown: (e: ReactPointerEvent<HTMLElement>) => {
+      downOnBackdrop.current = e.target === e.currentTarget && !document.querySelector(".ctx-menu, dialog[open]");
+    },
+    onClick: (e: ReactMouseEvent<HTMLElement>) => {
+      if (downOnBackdrop.current && e.target === e.currentTarget) close();
+      downOnBackdrop.current = false;
+    },
+  };
+}
 
 /** 開いたらビュワーにフォーカスし、閉じたら元の場所に戻す */
 export function useFocusOnOpen(rootRef: { current: HTMLElement | null }) {
@@ -348,76 +363,38 @@ export function StageWithArrows({
 }
 
 /**
- * 舞台の下の帯: 位置のつまみと、前後・スライドショー（真ん中）・拡大縮小と回す（右）。
- * 左には、そのビュワーのまとまりの前後（作例は投稿、焼いた画像は日）を置く。`noun` はボタンの説明の「前の○○」
+ * 上の帯の右に出す札: スライドショー中（押すと止める）と、拡大しているときの倍率（押すと画面に合わせる）。
+ * 下の帯（つまみ・前後・スライドショー・拡大縮小のボタン）をやめた代わり（キーとホイールはそのまま）
  */
-export function ViewerControls({
-  index,
-  count,
-  go,
-  step,
-  noun,
-  stage,
-  slideshow,
-  hasItem,
-  left,
-}: {
-  index: number;
-  count: number;
-  go: (i: number) => void;
-  step: (d: number) => void;
-  noun: string;
-  stage: Stage;
-  slideshow: Slideshow;
-  hasItem: boolean;
-  left?: ReactNode;
-}) {
-  const { zoom } = stage;
-  const { playing, interval } = slideshow;
-  const playLabel = playing ? "スライドショーを止める（S）" : `スライドショー（S）。${interval} 秒ごと・右クリックで間隔を変える`;
+export function ViewerStatus({ stage, slideshow }: { stage: Stage; slideshow: Slideshow }) {
   return (
-    <div className="rv-controls">
-      <div className="rv-slider-row">
-        <input
-          type="range"
-          className="rv-slider"
-          min={1}
-          max={Math.max(1, count)}
-          value={count ? index + 1 : 1}
-          disabled={count < 2}
-          onChange={(e) => go(Number(e.target.value) - 1)}
-          aria-label="何枚目を見るか"
-        />
-        <span className="rv-count">{count ? `${index + 1} / ${count}` : "0 / 0"}</span>
-      </div>
-      <div className="rv-buttons">
-        <div className="rv-group">{left}</div>
-        <div className="rv-group center">
-          <button type="button" className="rv-round big" onClick={() => step(-1)} disabled={index === 0 || count === 0} aria-label={`前の${noun}（←）`} title={`前の${noun}（←）`}>
-            <Icon name="back" />
-          </button>
-          <button type="button" className={`rv-play${playing ? " on" : ""}`} onClick={slideshow.toggle} onContextMenu={slideshow.menu} disabled={count < 2} aria-label={playLabel} title={playLabel}>
-            <Icon name={playing ? "pause" : "play"} />
-          </button>
-          <button type="button" className="rv-round big" onClick={() => step(1)} disabled={index >= count - 1} aria-label={`次の${noun}（→）`} title={`次の${noun}（→）`}>
-            <Icon name="forward" />
-          </button>
-        </div>
-        <div className="rv-group end">
-          <button type="button" className="rv-round" onClick={() => stage.zoomBy(1 / ZOOM_STEP)} disabled={!hasItem || zoom <= ZOOM_MIN} aria-label="縮小（Ctrl+－）" title="縮小（Ctrl+－）">
-            <Icon name="zoomOut" size={18} />
-          </button>
-          <button type="button" className="btn rv-pill rv-zoom" onClick={() => stage.zoomTo(1)} disabled={!hasItem} title="画面に合わせる（Ctrl+0）">
-            {Math.round(zoom * 100)}%
-          </button>
-          <button type="button" className="rv-round" onClick={() => stage.zoomBy(ZOOM_STEP)} disabled={!hasItem || zoom >= ZOOM_MAX} aria-label="拡大（Ctrl+＋）" title="拡大（Ctrl+＋）">
-            <Icon name="zoomIn" size={18} />
-          </button>
-          <button type="button" className="rv-round" onClick={stage.rotate} disabled={!hasItem} aria-label="回す（R）" title="回す（R）">
-            <Icon name="rotate" size={18} />
-          </button>
-        </div>
-      </div>
-    </div>
+    <>
+      {slideshow.playing && (
+        <button type="button" className="btn rv-pill on" onClick={slideshow.toggle} title="スライドショーを止めます（S）">
+          <Icon name="pause" size={16} />
+          スライドショー中（{slideshow.interval} 秒ごと）
+        </button>
+      )}
+      {stage.zoom !== 1 && (
+        <button type="button" className="btn rv-pill rv-zoom" onClick={() => stage.zoomTo(1)} title="画面に合わせます（Ctrl+0）">
+          {Math.round(stage.zoom * 100)}%
+        </button>
+      )}
+    </>
   );
+}
+
+/** 「その他」の終わりに付ける、見え方の項目（スライドショー・その間隔・拡大・画面に合わせる・回す） */
+export function viewMenuItems(stage: Stage, slideshow: Slideshow, count: number, hasItem: boolean): MenuItem[] {
+  return [
+    {
+      label: slideshow.playing ? "スライドショーを止める（S）" : `スライドショー（S）・${slideshow.interval} 秒ごと`,
+      onSelect: slideshow.toggle,
+      disabled: count < 2,
+    },
+    { label: `スライドショーの間隔を ${slideshow.next} 秒にする`, onSelect: slideshow.cycle },
+    { label: "拡大する（Ctrl+＋・Ctrl+ホイール）", onSelect: () => stage.zoomBy(ZOOM_STEP), disabled: !hasItem || stage.zoom >= ZOOM_MAX },
+    { label: "画面に合わせる（Ctrl+0）", onSelect: () => stage.zoomTo(1), disabled: stage.zoom === 1 },
+    { label: "回す（R）", onSelect: stage.rotate, disabled: !hasItem },
+  ];
 }

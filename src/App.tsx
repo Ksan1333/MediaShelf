@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Icon, type IconName } from "./components/icons";
 import { KilnGlyph } from "./components/kiln";
 import { OverlayHost, suppressDefaultContextMenu, toast } from "./components/Overlay";
@@ -9,7 +9,6 @@ import { FireScreen } from "./screens/FireScreen";
 import { HeatScreen } from "./screens/HeatScreen";
 import { GuideScreen } from "./screens/GuideScreen";
 import { KilnOutScreen } from "./screens/KilnOutScreen";
-import { LibraryScreen } from "./screens/LibraryScreen";
 import { MaterialsScreen } from "./screens/MaterialsScreen";
 import { SettingsScreen, type SettingsTab } from "./screens/SettingsScreen";
 import { SiteScreen, type SitePanel, type SiteRequest } from "./screens/SiteScreen";
@@ -32,9 +31,9 @@ import {
 } from "./lib/api";
 import { syncMessage } from "./lib/civitaiSync";
 import { forgetResolved } from "./lib/refs";
-import { useKilnActivity } from "./lib/kiln";
+import { upscaleActive, upscaleOrdinal, upscaleSummary, upscaleText, useKilnActivity, useUpscaleQueue } from "./lib/kiln";
 
-type ScreenId = "fire" | "recipes" | "kilnout" | "site" | "materials" | "heat" | "guide" | "settings";
+type ScreenId = "fire" | "kilnout" | "site" | "materials" | "heat" | "guide" | "settings";
 
 /**
  * サイドバーの項目。MediaShelf と同じく、見出しごとにまとめ（group）、項目の左に色付きのタイル（tile）を置く。
@@ -43,8 +42,7 @@ type ScreenId = "fire" | "recipes" | "kilnout" | "site" | "materials" | "heat" |
  */
 const SCREENS: { id: ScreenId; label: string; icon: IconName; note: string; group: "make" | "gather" | "foot"; tile: string }[] = [
   { id: "fire", label: "焼成", icon: "fire", note: "依頼文から本文を作って焼く", group: "make", tile: "#D9622B" },
-  { id: "recipes", label: "レシピ帳", icon: "book", note: "保存したプロンプトとキャラクター", group: "make", tile: "#B87D17" },
-  { id: "kilnout", label: "窯出し", icon: "images", note: "焼き上がった画像", group: "make", tile: "#3E8F82" },
+  { id: "kilnout", label: "窯出し", icon: "images", note: "焼き上がった画像・作例・レシピ・キャラクター", group: "make", tile: "#3E8F82" },
   { id: "site", label: "サイト", icon: "globe", note: "Civitai・Hugging Face・投稿サイトを見て、モデルの DL・作例の保存", group: "gather", tile: "#4A7DBF" },
   { id: "materials", label: "素材", icon: "box", note: "手持ちのモデル・LoRA の ON / OFF・削除", group: "gather", tile: "#9A6440" },
   { id: "guide", label: "ガイド", icon: "bulb", note: "上手に焼くコツ（イラスト・実写）と、Kiln での進め方", group: "foot", tile: "#7A5BA6" },
@@ -187,6 +185,19 @@ export default function App() {
 
   // 窯が使われているか（サイドバーの焼成に印を出す）
   const kiln = useKilnActivity();
+  // 窯出しで押したアップスケールの順番待ち（焼いていない間は、サイドバーの焼成に印を出す）
+  const upq = useUpscaleQueue();
+  // 順番待ちが空になったら、どの画面を開いていても知らせる（窯出しの画面を閉じていても届くよう、ここで出す）
+  const upWasActive = useRef(false);
+  useEffect(() => {
+    if (!upq) return;
+    const active = upscaleActive(upq);
+    if (upWasActive.current && !active) {
+      const sum = upscaleSummary(upq);
+      if (sum) toast(sum.message, sum.kind);
+    }
+    upWasActive.current = active;
+  }, [upq]);
   // 窯出しを開いていない間に焼き上がった枚数（窯出しに印を出す）
   const [newFired, setNewFired] = useState(0);
   useEffect(
@@ -273,6 +284,14 @@ export default function App() {
         <span className={`nav-badge live${kiln.paused ? " paused" : ""}`} title={kiln.paused ? "冷めるのを待っています" : "窯に火が入っています"}>
           <span className="live-dot" aria-hidden="true" />
           {text}
+        </span>
+      );
+    }
+    if (id === "fire" && upscaleActive(upq)) {
+      return (
+        <span className={`nav-badge live${upq.current == null ? " paused" : ""}`} title={upscaleText(upq)}>
+          <span className="live-dot" aria-hidden="true" />
+          {upq.current != null ? `HD ${upscaleOrdinal(upq)}/${upq.total}` : `HD 待ち ${upq.pending.length}`}
         </span>
       );
     }
@@ -379,24 +398,16 @@ export default function App() {
             upscaleModel={settings.upscale_model}
           />
         </div>
-        {screen === "recipes" && (
-          <LibraryScreen
-            onUse={(recipe) => sendToFire({ body: recipe.body, baseModel: recipe.baseModel, recipeId: recipe.id, label: `レシピ「${recipe.name}」` })}
-            onUseCharacter={(character) => sendToFire({ character })}
-            onUsePreset={sendToFire}
-            onOpenSite={openSite}
-            models={modelCtx}
-          />
-        )}
         {screen === "kilnout" && (
           <KilnOutScreen
-            baseUrl={baseUrl}
             connected={connection === "ok"}
             settings={settings}
             onSettingsSaved={setSettings}
             onRegenerate={sendToFire}
             onOpenSite={openSite}
             models={modelCtx}
+            onUseRecipe={(recipe) => sendToFire({ body: recipe.body, baseModel: recipe.baseModel, recipeId: recipe.id, label: `レシピ「${recipe.name}」` })}
+            onUseCharacter={(character) => sendToFire({ character })}
           />
         )}
         {/* サイトの画面は、開いたサイト・右の欄の中身を残すため、ほかの画面を開いている間も残しておく */}

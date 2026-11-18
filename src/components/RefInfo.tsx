@@ -1,5 +1,5 @@
 // 作例の「投稿者」「投稿」の欄と、「使われたモデル」（手持ちにないものはダウンロード、OFF のものは ON にできる）。
-// レシピ帳の作例の右の欄と、作例のビュワーの情報の欄で使う。
+// 窯出しの作例の右の欄で使う。
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ModelThumbs } from "./ModelThumbs";
 import { toast } from "./Overlay";

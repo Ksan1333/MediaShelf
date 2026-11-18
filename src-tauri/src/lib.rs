@@ -19,8 +19,10 @@ mod postproc;
 mod progress;
 mod queue;
 mod refs;
+mod rerun;
 mod runner;
 mod tool_install;
+mod upqueue;
 mod workdir;
 mod xyrun;
 
@@ -891,10 +893,15 @@ async fn llm_models(config: LlmConfig) -> Result<Vec<String>, String> {
     llm::list_models(&config).await.map_err(|e| e.to_string())
 }
 
-/// 画像をアップスケールする（ComfyUI のアップスケールモデルを使う）。
+/// 窯出しで選んだ焼いた画像を、まとめて焼成の予約（キュー）に入れる（同じ設定で再生成・シードだけ変える・img2img）。
+/// アップスケールは `upqueue` の順番待ちに入れる。
 #[tauri::command]
-async fn upscale_image(app: AppHandle, base_url: String, id: i64) -> Result<ImageRecord, String> {
-    postproc::upscale(&app, &base_url, id).await
+async fn enqueue_from_images(
+    app: AppHandle,
+    items: Vec<rerun::RerunItem>,
+    mode: rerun::RerunMode,
+) -> Result<rerun::RerunResult, String> {
+    off_main(move || rerun::enqueue(&app, items, mode)).await
 }
 
 /// KSampler で選べるサンプラーとスケジューラー。
@@ -1642,6 +1649,8 @@ pub fn run() {
                 notices: Mutex::new(notices),
             });
             queue::spawn(app.handle().clone());
+            app.manage(upqueue::UpscaleQueue::new());
+            upqueue::spawn(app.handle().clone());
             // 設定されていれば ComfyUI も起動する（すでに動いていれば何もしない）
             if settings.launch.auto_start {
                 let handle = app.handle().clone();
@@ -1758,7 +1767,10 @@ pub fn run() {
             train_crack_model,
             crack_model_status,
             preflight,
-            upscale_image,
+            upqueue::enqueue_upscale,
+            upqueue::upscale_status,
+            upqueue::cancel_upscale,
+            enqueue_from_images,
             upscale_models,
             export_images,
             export_dir,

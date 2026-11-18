@@ -39,7 +39,8 @@ export type IconName =
   | "bulb"
   | "pen"
   | "camera"
-  | "help";
+  | "help"
+  | "compare";
 
 const PATHS: Record<IconName, ReactElement> = {
   // 炎
@@ -218,6 +219,13 @@ const PATHS: Record<IconName, ReactElement> = {
     <>
       <circle cx="12" cy="12" r="8.6" />
       <path d="M9.6 9.6a2.5 2.5 0 0 1 4.9.7c0 1.7-2.5 2.1-2.5 3.7M12 16.9v.1" />
+    </>
+  ),
+  // 真ん中で分けた枠（アップスケール前と比べる）
+  compare: (
+    <>
+      <rect x="3.5" y="5.5" width="17" height="13" rx="2" />
+      <path d="M12 3v18M6.5 9.5l2 2.5-2 2.5M17.5 9.5l-2 2.5 2 2.5" />
     </>
   ),
 };

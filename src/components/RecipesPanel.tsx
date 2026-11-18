@@ -1,25 +1,8 @@
-// レシピ帳: 保存したプロンプトの検索・作成・編集・削除と、ワイルドカードの候補の管理、キャラクター、作例（サイトで保存した画像）。
-import { PageHeader } from "../components/PageHeader";
+// 窯出しの「レシピ」: 保存したプロンプトの検索・作成・編集・削除と、ワイルドカードの候補の管理（右の欄）。
+// 2026-11-18 に、レシピ帳（レシピ・キャラクター・作例）を窯出しにまとめた（作例は窯出しの「作例」、キャラクターは「キャラクター」のタブ）。
 import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
-import { CharactersPanel } from "../components/CharactersPanel";
-import type { ModelCtx } from "../components/RefInfo";
-import { RefsPanel } from "../components/RefsPanel";
-import { ask, openMenu, toast } from "../components/Overlay";
-import { api, BASE_MODELS, type Character, type FirePreset, type Recipe, type RecipeInput, type Wildcard } from "../lib/api";
-import type { SitePanel } from "./SiteScreen";
-
-interface Props {
-  /** 「このレシピで焼く」が押されたとき */
-  onUse: (recipe: Recipe) => void;
-  /** キャラクターシートの「焼成で使う」が押されたとき */
-  onUseCharacter: (c: Character) => void;
-  /** 作例の「焼成の画面に反映」 */
-  onUsePreset: (preset: FirePreset) => void;
-  /** サイトの画面を開く（作例の元のページ・保存したもの） */
-  onOpenSite: (url?: string, panel?: SitePanel) => void;
-  /** 作例の「使われたモデル」のダウンロード・ON にするのに要るもの */
-  models: ModelCtx;
-}
+import { ask, openMenu, toast } from "./Overlay";
+import { api, BASE_MODELS, type Recipe, type RecipeInput, type Wildcard } from "../lib/api";
 
 type Sort = "recent" | "uses" | "rating" | "name";
 const SORTS: { value: Sort; label: string }[] = [
@@ -33,28 +16,8 @@ const EMPTY: RecipeInput = { name: "", body: "", baseModel: "illustrious", tags:
 
 type Editing = { id: number | null; input: RecipeInput };
 
-const VIEW_KEY = "kiln.library.view";
-type View = "recipes" | "characters" | "refs";
-
-export function LibraryScreen({ onUse, onUseCharacter, onUsePreset, onOpenSite, models }: Props) {
-  // 前に開いていた表示（この端末に覚えておく）
-  const [view, setViewState] = useState<View>(() => {
-    try {
-      const v = localStorage.getItem(VIEW_KEY);
-      return v === "characters" || v === "refs" ? v : "recipes";
-    } catch {
-      return "recipes";
-    }
-  });
-  const setView = (v: View) => {
-    setViewState(v);
-    try {
-      localStorage.setItem(VIEW_KEY, v);
-    } catch {
-      // 覚えられなくても切り替えはできる
-    }
-  };
-  const [newCharacter, setNewCharacter] = useState(0);
+/** `createNonce` が変わると（窯出しの見出しの「レシピを作る」）、新しいレシピの編集を開く */
+export function RecipesPanel({ onUse, createNonce }: { onUse: (recipe: Recipe) => void; createNonce: number }) {
   const [query, setQuery] = useState("");
   const [recipes, setRecipes] = useState<Recipe[]>([]);
   const [editing, setEditing] = useState<Editing | null>(null);
@@ -70,6 +33,9 @@ export function LibraryScreen({ onUse, onUseCharacter, onUsePreset, onOpenSite, 
   }, [query]);
 
   useEffect(reload, [reload]);
+  useEffect(() => {
+    if (createNonce > 0) setEditing({ id: null, input: EMPTY });
+  }, [createNonce]);
 
   async function saveRecipe() {
     if (!editing) return;
@@ -149,48 +115,6 @@ export function LibraryScreen({ onUse, onUseCharacter, onUsePreset, onOpenSite, 
 
   const patch = (p: Partial<RecipeInput>) => setEditing((cur) => (cur ? { ...cur, input: { ...cur.input, ...p } } : cur));
 
-  const tabs = (
-    <div className="tabs" role="tablist" aria-label="レシピ帳の中身">
-      <button type="button" role="tab" aria-selected={view === "recipes"} onClick={() => setView("recipes")}>
-        レシピ
-      </button>
-      <button type="button" role="tab" aria-selected={view === "characters"} onClick={() => setView("characters")}>
-        キャラクター
-      </button>
-      <button type="button" role="tab" aria-selected={view === "refs"} onClick={() => setView("refs")}>
-        作例
-      </button>
-    </div>
-  );
-
-  if (view === "refs") {
-    return (
-      <>
-        <PageHeader title="レシピ帳" note="作例（サイトで保存した画像とプロンプト）" />
-        {tabs}
-        <RefsPanel onUse={onUsePreset} onOpenSite={onOpenSite} models={models} />
-      </>
-    );
-  }
-
-  if (view === "characters") {
-    return (
-      <>
-        <PageHeader
-          title="レシピ帳"
-          note="キャラクターシート"
-          actions={
-            <button type="button" className="btn primary flame-btn" onClick={() => setNewCharacter((n) => n + 1)}>
-              キャラクターを作る
-            </button>
-          }
-        />
-        {tabs}
-        <CharactersPanel onUse={onUseCharacter} createNonce={newCharacter} />
-      </>
-    );
-  }
-
   // 分類タグで絞り、並べ替える（言葉の検索はサーバー側で、名前・本文・タグから）
   const allTags = [...new Set(recipes.flatMap((r) => r.tags))].sort((a, b) => a.localeCompare(b, "ja"));
   const shown = recipes
@@ -205,16 +129,6 @@ export function LibraryScreen({ onUse, onUseCharacter, onUsePreset, onOpenSite, 
 
   return (
     <>
-      <PageHeader
-        title="レシピ帳"
-        note="保存したプロンプト"
-        actions={
-          <button type="button" className="btn primary flame-btn" onClick={() => setEditing({ id: null, input: EMPTY })}>
-            レシピを作る
-          </button>
-        }
-      />
-      {tabs}
       {error && <p className="error">{error}</p>}
 
       <div className="columns">
@@ -260,7 +174,7 @@ export function LibraryScreen({ onUse, onUseCharacter, onUsePreset, onOpenSite, 
             <section className="card lib-empty">
               <h2>{filtering ? "見つかりません" : "レシピはまだありません"}</h2>
               <p className="muted" style={{ margin: 0 }}>
-                {filtering ? "言葉を変えるか、タグの絞り込みを外してください。" : "焼成画面の「レシピ帳に保存」か、右上の「レシピを作る」で追加できます。"}
+                {filtering ? "言葉を変えるか、タグの絞り込みを外してください。" : "焼成の画面の「本文の道具」の「レシピに保存」か、右上の「レシピを作る」で追加できます。"}
               </p>
             </section>
           ) : (

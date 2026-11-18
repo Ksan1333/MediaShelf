@@ -2,7 +2,6 @@
 
 use std::{
     path::{Path, PathBuf},
-    sync::atomic::Ordering,
     time::Duration,
 };
 
@@ -10,8 +9,6 @@ use kiln_core::{
     comfy::ComfyClient,
     export::{self, ExportOptions},
     settings::Settings,
-    store::ImageRecord,
-    thermal::ThermalConfig,
     workflow,
 };
 use serde::Serialize;
@@ -19,63 +16,15 @@ use tauri::{AppHandle, Manager};
 
 use crate::AppState;
 
-/// 焼成用の「実行中」フラグを、関数を抜けるときに必ず下ろす。
-struct Busy<'a>(&'a std::sync::atomic::AtomicBool);
-impl Drop for Busy<'_> {
-    fn drop(&mut self) {
-        self.0.store(false, Ordering::SeqCst);
-    }
-}
-
 fn stem_of(path: &Path) -> String {
     path.file_stem()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_else(|| "kiln".into())
 }
 
-/// 画像1枚をアップスケールし、元の画像の隣に保存して記録する。
-pub async fn upscale(app: &AppHandle, base_url: &str, id: i64) -> Result<ImageRecord, String> {
-    let state = app.state::<AppState>();
-    let (img, settings) = {
-        let store = state.store.lock().unwrap();
-        (
-            store
-                .image(id)
-                .map_err(|e| e.to_string())?
-                .ok_or("画像が見つかりません")?,
-            store.settings().map_err(|e| e.to_string())?,
-        )
-    };
-    // 窯がすでに熱いときは始めない（アップスケールは短いので、途中での見張りはしない）
-    let pause_c = settings
-        .thermal
-        .clone()
-        .unwrap_or_else(ThermalConfig::default)
-        .pause_c;
-    if let Some(r) = state.gpu.lock().unwrap().read() {
-        if r.temp_c >= pause_c {
-            return Err(format!(
-                "窯が熱いため（{:.0}°C）、冷めてからアップスケールしてください",
-                r.temp_c
-            ));
-        }
-    }
-    if state.running.swap(true, Ordering::SeqCst) {
-        return Err("焼成中はアップスケールできません".into());
-    }
-    let _busy = Busy(&state.running);
-
-    let client = ComfyClient::new(base_url, "kiln");
-    upscale_saved(app, &client, &settings, id, &img.path).await?;
-    let store = state.store.lock().unwrap();
-    store
-        .image(id)
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| "画像が見つかりません".into())
-}
-
 /// 画像1枚を ComfyUI のアップスケールモデルで大きくし、元の画像の隣に保存して記録する。保存したファイルのパスを返す。
-/// 窯出しの「アップスケール」と、焼成の「焼き上がったらアップスケールする」で使う（焼成中の旗と窯の温度は呼ぶ側で見る）。
+/// 窯出しの「アップスケール」（`upqueue` の順番待ち）と、焼成の「焼き上がったらアップスケールする」で使う
+/// （焼成中かどうかと窯の温度は呼ぶ側で見る）。
 /// 焼成の中から呼ぶときは、焼成とは別の client_id の `client` を渡す（焼成の 1 枚の進み具合に混ざらないように）。
 pub async fn upscale_saved(
     app: &AppHandle,

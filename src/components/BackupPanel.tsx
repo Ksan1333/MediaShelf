@@ -54,7 +54,7 @@ export function BackupPanel({ onRestored }: { onRestored: () => void }) {
   return (
     <>
       <p className="muted" style={{ margin: 0 }}>
-        設定・レシピ帳・ワイルドカード・判定の記録・学習した破綻スコア・ワークフローをまとめて保存します。Civitai の API トークンは OS
+        設定・レシピ・キャラクター・ワイルドカード・判定の記録・学習した破綻スコア・ワークフローをまとめて保存します。Civitai の API トークンは OS
         の資格情報ストアにあるため含まれません。置き場: <span style={{ wordBreak: "break-all" }}>{location || "—"}</span>
       </p>
       <label style={{ display: "flex", gap: 10, alignItems: "center", fontSize: 14 }}>

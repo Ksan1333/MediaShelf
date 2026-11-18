@@ -353,7 +353,7 @@ export function ImageView({ result, ctx, saveable = true }: { result: ImageImpor
     ].filter(Boolean);
     try {
       await api.saveRecipe(null, { name: recipeName.trim(), body: prompt, baseModel: base, tags: ["civitai"], note: lines.join("\n"), rating: 0 });
-      toast(`レシピ帳に「${recipeName.trim()}」を保存しました`, "good");
+      toast(`窯出しの「レシピ」に「${recipeName.trim()}」を保存しました`, "good");
       setRecipeName(null);
     } catch (e) {
       toast(String(e), "bad");
@@ -486,7 +486,7 @@ export function ImageView({ result, ctx, saveable = true }: { result: ImageImpor
         </button>
         {recipeName === null && (
           <button type="button" className="btn" onClick={() => setRecipeName(checkpoint?.name ? `${checkpoint.name} の作例` : `Civitai の画像 #${image.imageId}`)} disabled={!prompt}>
-            レシピ帳に保存
+            レシピに保存
           </button>
         )}
       </div>
@@ -546,7 +546,7 @@ function PostView({ result, ctx }: { result: Extract<ImportResult, { kind: "post
         </div>
       ) : (
         <p className="muted" style={{ margin: 0 }}>
-          画像・動画とプロンプト・設定、投稿の題名・説明・タグ、投稿者の名前・アイコンをまとめて保存し、レシピ帳の「作例」と窯出しの「作例」であとから見られます。画像を押すと、その画像のページを開きます。
+          画像・動画とプロンプト・設定、投稿の題名・説明・タグ、投稿者の名前・アイコンをまとめて保存し、窯出しの「作例」と窯出しの「作例」であとから見られます。画像を押すと、その画像のページを開きます。
         </p>
       )}
       <div className="side-grid">

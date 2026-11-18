@@ -1,4 +1,4 @@
-// レシピ帳からレシピを選ぶモーダル。名前・本文・タグで探して、押すと焼成画面に読み込む。
+// 窯出しの「レシピ」に保存したレシピを選ぶモーダル。名前・本文・タグで探して、押すと焼成画面に読み込む。
 import { useEffect, useRef, useState } from "react";
 import { api, BASE_MODELS, type Recipe } from "../lib/api";
 
@@ -73,7 +73,7 @@ export function RecipePicker({ open, onClose, onPick }: Props) {
         {error && <p className="error">{error}</p>}
         {recipes === null && !error && <p className="muted">読み込んでいます…</p>}
         {recipes?.length === 0 && (
-          <p className="muted">{query.trim() ? "見つかりません。" : "レシピはまだありません。焼成画面の「そのほかの設定」やレシピ帳で保存できます。"}</p>
+          <p className="muted">{query.trim() ? "見つかりません。" : "レシピはまだありません。焼成の画面の「本文の道具」の「レシピに保存」か、窯出しの「レシピ」で作れます。"}</p>
         )}
         {recipes?.map((r) => (
           <button

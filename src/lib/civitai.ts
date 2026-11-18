@@ -1,4 +1,4 @@
-// Civitai の生成情報を Kiln で使う形にする（サイトの画面の右の欄と、レシピ帳の作例で使う）。
+// Civitai の生成情報を Kiln で使う形にする（サイトの画面の右の欄と、窯出しの作例で使う）。
 import { BASE_MODELS, HIRES_LANCZOS, HIRES_LATENT, type BaseModel, type FirePreset, type HiresGen, type HiresSpec, type ImageGen, type ImportResult, type ResolvedResource } from "./api";
 
 export type ImageImport = Extract<ImportResult, { kind: "image" }>;

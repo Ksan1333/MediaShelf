@@ -173,6 +173,41 @@ export interface RunUpscale {
   message: string | null;
 }
 
+/** 窯出しのアップスケールの順番待ち（upscale-queue）。焼成・試し焼きの間・窯が熱い・ComfyUI に接続できないときは待つ */
+export interface UpscaleStatus {
+  /** いまアップスケールしている画像と、そのファイル */
+  current: number | null;
+  currentPath: string | null;
+  /** 待っている画像（順番どおり） */
+  pending: number[];
+  /** このまとまりの枚数: 済んだ・失敗した（飛ばした）・やめた・全部 */
+  done: number;
+  failed: number;
+  dropped: number;
+  total: number;
+  /** 次の 1 枚を待っている理由 */
+  waiting: "run" | "heat" | "comfy" | null;
+  /** 最後に失敗した理由 */
+  error: string | null;
+}
+
+/** 窯出しのアップスケールが 1 枚済んだ知らせ（upscale-done） */
+export interface UpscaleDone {
+  id: number;
+  image: ImageRecord;
+}
+
+/** 窯出しでまとめて焼成の予約に入れるときの焼き方（同じ設定で再生成・シードだけ変える・img2img） */
+export type RerunMode = "same" | "seed" | "img2img";
+
+export interface RerunResult {
+  queued: number;
+  /** 入れられなかったもの（「見出し: 理由」） */
+  failed: string[];
+  /** 焼成の予約を一時停止している（焼成の画面で再開するまで焼かない） */
+  paused: boolean;
+}
+
 export interface DoctorCheck {
   label: string;
   level: "ok" | "warn" | "ng" | "skip";
@@ -729,7 +764,13 @@ export const api = {
   preflight: (input: PreflightInput) => call<CheckWarning[]>("preflight", { input }),
   samplerOptions: (baseUrl: string) => call<[string[], string[]]>("sampler_options", { baseUrl }),
   upscaleModels: (baseUrl: string) => call<string[]>("upscale_models", { baseUrl }),
-  upscaleImage: (baseUrl: string, id: number) => call<ImageRecord>("upscale_image", { baseUrl, id }),
+  /** 窯出しのアップスケールの順番待ちに足す（1 枚ずつ、焼成の合間にする） */
+  enqueueUpscale: (ids: number[]) => call<UpscaleStatus>("enqueue_upscale", { ids }),
+  upscaleStatus: () => call<UpscaleStatus>("upscale_status"),
+  /** 待っている分をやめる（いまの 1 枚は最後まで） */
+  cancelUpscale: () => call<UpscaleStatus>("cancel_upscale"),
+  /** 選んだ焼いた画像を、まとめて焼成の予約に入れる（1 枚ごとに 1 件。見出しは予約の一覧に出す） */
+  enqueueFromImages: (items: { id: number; label: string }[], mode: RerunMode) => call<RerunResult>("enqueue_from_images", { items, mode }),
   exportImages: (ids: number[], options: ExportOptions | null = null) => call<ExportResult>("export_images", { ids, options }),
   exportDir: () => call<string>("export_dir"),
   autoSettings: (input: { baseModel: BaseModel; orientation: Orientation; checkpoint: string; checkpointBase: string | null }) =>
@@ -849,6 +890,8 @@ export function applyTheme(theme: Theme) {
 export type EventName =
   | "run-update"
   | "run-upscale"
+  | "upscale-queue"
+  | "upscale-done"
   | "run-progress"
   | "xy-progress"
   | "heat-update"
@@ -892,7 +935,7 @@ export const VERDICT_LABEL: Record<Verdict, string> = {
   bisque: "素焼き",
 };
 
-/** 焼成画面に読み込む内容（レシピ帳や窯出しから渡す）。指定のない項目は今の値のまま。 */
+/** 焼成画面に読み込む内容（窯出しの焼いた画像・作例・レシピ・キャラクターなどから渡す）。指定のない項目は今の値のまま。 */
 export interface FirePreset {
   /** 指定がなければ本文は変えない */
   body?: string;

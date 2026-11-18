@@ -1,26 +1,31 @@
-// 窯出し画面: 焼いた画像を「焼き上がり」と「ひび割れ・素焼き」に分けて一覧する。保存した作例（Civitai の画像）も
-// 「作例」のタブに並べ、「すべて」は焼き上がりと作例をいっしょに並べる。タグの絞り込みは焼いた画像と作例で同じもの。
-// 表示はレシピ帳の「作例」と同じ（2026-11-18）: 日ごとに区切ったカード（画像と、モデル・プロンプトの見出し）を並べ、
+// 窯出し画面: 焼いた画像を「焼き上がり」と「ひび割れ・素焼き」に分けて一覧する。保存した作例（Civitai の画像）は「作例」、
+// 保存したプロンプトは「レシピ」（ワイルドカードは右の欄）、キャラクターシートは「キャラクター」のタブ（2026-11-18 に、
+// レシピ帳をここにまとめた）。「すべて」は焼き上がりと作例をいっしょに並べる。タグの絞り込みは焼いた画像と作例で同じもの。
+// 表示は作例のタブ（RefsPanel）と同じ: 日ごとに区切ったカード（画像と、モデル・プロンプトの見出し）を並べ、
 // クリックで選ぶと右の欄に中身と操作が出る（一覧をスクロールしても見えたまま）。Windows のエクスプローラーと同じく、
-// Ctrl＋クリックで足す・外す、Shift＋クリックで範囲、Ctrl+A ですべて。焼いた画像を 2 枚選ぶと並べて比べられ、まとめて書き出せる。
+// Ctrl＋クリックで足す・外す、Shift＋クリックで範囲、Ctrl+A ですべて。複数選ぶと、1 枚のときの操作をまとめてできる
+// （★・焼き直しは焼成の予約へ・アップスケールは順番待ちへ・LLM・書き出し・判定・コピー。2 枚なら並べて比べる）。
 // ダブルクリック（Enter）で大きく見るビュワー（焼いた画像は OutViewer、作例は作例のビュワー）。1〜5 のキーで★。
 // 誤判定は手で直せる（直した結果は破綻判定の学習データになる）。
 // 後処理（アップスケール・書き出し）と、★の高い画像の傾向、焼いた画像と同じ設定の作例もここから。
 import { PageHeader } from "../components/PageHeader";
 import { useCallback, useEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
+import { CharactersPanel } from "../components/CharactersPanel";
 import { ComparePanel } from "../components/ComparePanel";
 import { ImageFilterBar } from "../components/ImageFilterBar";
 import { Icon } from "../components/icons";
-import { OutImageDetail, OutPickedSummary, type ImageOps } from "../components/OutDetail";
+import { fmtShot, OutImageDetail, OutPickedSummary, type BulkOps, type ImageOps } from "../components/OutDetail";
 import { OutViewer } from "../components/OutViewer";
 import { ask, openMenu, toast, type MenuItem } from "../components/Overlay";
 import { type ModelCtx } from "../components/RefInfo";
 import { RefThumb } from "../components/RefMedia";
-import { RefDetail } from "../components/RefsPanel";
+import { RecipesPanel } from "../components/RecipesPanel";
+import { RefDetail, RefsPanel } from "../components/RefsPanel";
 import { openRefViewer } from "../components/RefViewer";
 import { TrendsPanel } from "../components/TrendsPanel";
 import { copyText } from "../components/viewerKit";
+import { useUpscaleQueue } from "../lib/kiln";
 import { isVideoRef, presetFromRef } from "../lib/refs";
 import {
   api,
@@ -30,6 +35,7 @@ import {
   onEvent,
   shortModelName,
   VERDICT_LABEL,
+  type Character,
   type Counts,
   type ExportFormat,
   type ExportOptions,
@@ -40,16 +46,18 @@ import {
   type OutFilter,
   type OutItem,
   type OutQuery,
+  type Recipe,
   type RefView,
+  type RerunMode,
   type SaveUpdate,
   type SameRef,
   type Settings,
+  type UpscaleDone,
   type Verdict,
 } from "../lib/api";
 import type { SitePanel } from "./SiteScreen";
 
 interface Props {
-  baseUrl: string;
   connected: boolean;
   settings: Settings;
   onSettingsSaved: (s: Settings) => void;
@@ -59,9 +67,15 @@ interface Props {
   onOpenSite: (url?: string, panel?: SitePanel) => void;
   /** 作例に使われたモデルの手持ち・ダウンロード */
   models: ModelCtx;
+  /** レシピの「このレシピで焼く」 */
+  onUseRecipe: (recipe: Recipe) => void;
+  /** キャラクターの「焼成で使う」 */
+  onUseCharacter: (c: Character) => void;
 }
 
-type Tab = OutFilter | "trends";
+type Tab = OutFilter | "trends" | "recipes" | "characters";
+/** 焼いた画像（と作例）をこの画面で並べるタブ。作例・レシピ・キャラクター・傾向は、それぞれの部品が描く */
+const isListTab = (t: Tab): t is "fired" | "rejected" | "all" => t === "fired" || t === "rejected" || t === "all";
 
 /** 一度に読み込む枚数 */
 const PAGE = 120;
@@ -74,8 +88,27 @@ const TABS: { value: Tab; label: string; count?: (c: Counts, refs: number) => nu
   { value: "rejected", label: "ひび割れ・素焼き", count: (c) => c.cracked + c.bisque },
   { value: "refs", label: "作例", count: (_c, refs) => refs },
   { value: "all", label: "すべて", count: (c, refs) => c.fired + refs },
+  { value: "recipes", label: "レシピ" },
+  { value: "characters", label: "キャラクター" },
   { value: "trends", label: "傾向" },
 ];
+/** 見出しの下の一言 */
+const TAB_NOTE: Record<Tab, string> = {
+  fired: "焼き上がった画像",
+  rejected: "ひび割れ・素焼きにした画像",
+  refs: "作例（サイトで保存した画像とプロンプト）",
+  all: "焼き上がった画像と作例",
+  recipes: "保存したプロンプトとワイルドカード",
+  characters: "キャラクターシート（見た目のタグと LoRA）",
+  trends: "★の高い画像に共通する設定とタグ",
+};
+/** まとめて焼成の予約に入れるときの、予約の名前（焼成の画面の予約の一覧に出る） */
+function rerunLabel(img: ImageRecord, mode: RerunMode): string {
+  const t = fmtShot(img.createdAt);
+  if (mode === "same") return `${t} の画像を同じ設定で再生成`;
+  if (mode === "seed") return `${t} の画像のシードを変えて焼く`;
+  return img.upscaled ? `${t} の画像（アップスケール後）で img2img` : `${t} の画像で img2img`;
+}
 
 /** 並べる日時（焼いた画像は焼いた日時、作例は保存した日時） */
 const atOf = (i: OutItem) => (i.kind === "image" ? i.createdAt : i.savedAt);
@@ -205,7 +238,7 @@ function ExportPanel({
   );
 }
 
-export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, onRegenerate, onOpenSite, models }: Props) {
+export function KilnOutScreen({ connected, settings, onSettingsSaved, onRegenerate, onOpenSite, models, onUseRecipe, onUseCharacter }: Props) {
   const [tab, setTab] = useState<Tab>("fired");
   const [items, setItems] = useState<OutItem[]>([]);
   // 焼いた画像（書き出し・比べる・ビュワーで前後に移るのは、焼いた画像だけ）と作例
@@ -220,8 +253,21 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
   const [minRating, setMinRating] = useState(0);
   const [exporting, setExporting] = useState(false);
   const [exported, setExported] = useState<ExportResult | null>(null);
-  const [upscaling, setUpscaling] = useState<number | null>(null);
   const [reviewing, setReviewing] = useState<number | null>(null);
+  // まとめて LLM に見てもらっている（何枚目か）・まとめて焼成の予約に入れている
+  const [bulkReviewing, setBulkReviewing] = useState<{ done: number; total: number } | null>(null);
+  const [rerunning, setRerunning] = useState(false);
+  // アップスケールの順番待ち（焼成の合間に 1 枚ずつ。焼成の画面・サイドバーにも出る）
+  const upq = useUpscaleQueue();
+  const upscaleWait = (id: number): "running" | number | null => {
+    if (!upq) return null;
+    if (upq.current === id) return "running";
+    const i = upq.pending.indexOf(id);
+    return i >= 0 ? i + 1 : null;
+  };
+  // 見出しの「レシピを作る」「キャラクターを作る」
+  const [newRecipe, setNewRecipe] = useState(0);
+  const [newCharacter, setNewCharacter] = useState(0);
   const [density, setDensityState] = useState<Density>(loadDensity);
   function setDensity(d: Density) {
     setDensityState(d);
@@ -254,7 +300,7 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
   useEffect(() => setShown(PAGE), [tab, tagKey, day]);
 
   const reload = useCallback(() => {
-    if (tab !== "trends") {
+    if (isListTab(tab)) {
       const query: OutQuery = { filter: tab, tags: tagKey ? tagKey.split("\n") : [], day };
       api
         .outItems(query, shown + 1)
@@ -275,6 +321,8 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
   useEffect(() => onEvent<{ last: unknown }>("run-update", (u) => u.last && reload()), [reload]);
   // 作例を保存し終えたら一覧を更新する
   useEffect(() => onEvent<SaveUpdate>("refs-save", (u) => u.state === "done" && reload()), [reload]);
+  // アップスケールが 1 枚済んだら、一覧の画像を大きいほうに替える（済んだ知らせは App がまとめて出す）
+  useEffect(() => onEvent<UpscaleDone>("upscale-done", (u) => patchImage(u.id, u.image)), []);
 
   // 一覧を日ごとに区切る（新しい順のまま）
   const groups: { day: string; items: OutItem[] }[] = [];
@@ -452,17 +500,25 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
     revealItemInDir(img.upscaled ?? img.path).catch((e) => toast(`エクスプローラーで開けませんでした: ${String(e)}`, "bad"));
   }
 
-  async function upscale(img: ImageRecord) {
-    setUpscaling(img.id);
+  /** アップスケールの順番待ちに入れる（焼成の合間に 1 枚ずつ。済むと一覧の画像が替わる） */
+  async function enqueueUpscale(list: ImageRecord[]) {
+    if (list.length === 0) return;
     try {
-      const updated = await api.upscaleImage(baseUrl, img.id);
-      patchImage(img.id, updated);
-      toast("アップスケールしました", "good");
-      reload();
+      const s = await api.enqueueUpscale(list.map((i) => i.id));
+      const n = list.length;
+      // 焼成中なら焼成のあと。ほかに何もしていなければすぐ始まる。していれば、そのあとに続く
+      const alone = s.current == null && s.pending.length === n;
+      const head =
+        s.waiting === "run"
+          ? `焼成が終わったら、${n === 1 ? "" : `${n} 枚を`}アップスケールします`
+          : alone
+            ? n === 1
+              ? "アップスケールを始めます"
+              : `${n} 枚のアップスケールを、1 枚ずつ始めます`
+            : `${n === 1 ? "" : `${n} 枚を`}アップスケールの順番待ちに入れました`;
+      toast(`${head}。進み具合は焼成の画面とサイドバーの「焼成」にも出ます`, "good");
     } catch (e) {
       toast(String(e), "bad");
-    } finally {
-      setUpscaling(null);
     }
   }
 
@@ -501,8 +557,8 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
     rate: (img, n, toggle = true) => void rate(img, n, toggle),
     regenerate: (img, keepSeed, img2imgPath) => void regenerate(img, keepSeed, img2imgPath),
     changeVerdict: (img, v) => void changeVerdict(img, v),
-    upscale: (img) => void upscale(img),
-    upscaling,
+    upscale: (img) => void enqueueUpscale([img]),
+    upscaleWait,
     canUpscale: connected,
     upscaleFactor: settings.upscale_factor,
     exportIds: (ids) => void exportIds(ids),
@@ -514,7 +570,120 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
     openSame,
   };
 
-  // ---- 作例の操作（レシピ帳の作例と同じ） ----
+  const bulk: BulkOps = {
+    rate: (n) => void rateMany(pickedImages, n),
+    rerun: (mode) => void rerunMany(pickedImages, mode),
+    rerunning,
+    upscale: () => upscaleMany(pickedImages),
+    canUpscale: connected,
+    upscaleFactor: settings.upscale_factor,
+    upscaleWait,
+    review: () => void reviewMany(pickedImages),
+    canReview: !!settings.vision_model,
+    reviewing: bulkReviewing,
+    verdict: (v) => void verdictMany(pickedImages, v),
+    copyPrompts: (kind) => copyPrompts(kind === "image" ? pickedImages.map((i) => i.positive) : pickedRefs.map((r) => r.prompt)),
+    reveal: () => pickedImages[0] && reveal(pickedImages[0]),
+    exportImages: () => void exportIds(pickedImages.map((i) => i.id)),
+    exporting,
+    compare: () => setComparing(true),
+    viewImages: viewPickedImages,
+    viewRefs: viewPickedRefs,
+    favorite: (on) => void setFavorite(pickedRefs, on),
+    removeRefs: () => void removeRefs(pickedRefs),
+    clear: clearPicks,
+  };
+
+  // ---- 選んだ焼いた画像をまとめて（右の欄の「N 枚を選んでいます」・右クリック・キー） ----
+
+  /** ★をまとめて付ける（toggle なら、全部がもうその★のとき外す。キーの 1〜5 はそのまま付け、0 で外す） */
+  async function rateMany(list: ImageRecord[], n: number, toggle = true) {
+    if (list.length === 0) return;
+    const next = toggle && list.every((i) => i.rating === n) ? 0 : n;
+    for (const i of list) patchImage(i.id, { rating: next });
+    try {
+      await Promise.all(list.map((i) => api.setImageRating(i.id, next)));
+      toast(next === 0 ? `${list.length} 枚の★を外しました` : `${list.length} 枚に★${next} を付けました`, "good");
+    } catch (e) {
+      toast(`★を付けられませんでした: ${String(e)}`, "bad");
+      reload();
+    }
+  }
+
+  /** 焼成の予約に入れる（1 枚ごとに 1 件。設定は画像に入っている、焼いたときのもの） */
+  async function rerunMany(list: ImageRecord[], mode: RerunMode) {
+    if (list.length === 0 || rerunning) return;
+    setRerunning(true);
+    try {
+      const res = await api.enqueueFromImages(
+        list.map((i) => ({ id: i.id, label: rerunLabel(i, mode) })),
+        mode,
+      );
+      const msgs = [
+        res.queued === 0
+          ? "焼成の予約に入れられませんでした"
+          : res.paused
+            ? `焼成の予約に ${res.queued} 件入れました。予約は一時停止中なので、焼成の画面の「予約を見る」から再開すると焼きます`
+            : `焼成の予約に ${res.queued} 件入れました。窯が空きしだい 1 件ずつ焼きます（焼成の画面に出ます）`,
+      ];
+      if (res.failed.length > 0) msgs.push(`入れられなかったもの: ${res.failed.join("、")}`);
+      toast(msgs.join("。"), res.failed.length > 0 || res.queued === 0 ? "bad" : res.paused ? "warn" : "good");
+    } catch (e) {
+      toast(String(e), "bad");
+    } finally {
+      setRerunning(false);
+    }
+  }
+
+  /** まだの画像をアップスケールの順番待ちに入れる（全部済んでいれば、やり直す。もう順番待ちにあるものは入れない） */
+  function upscaleMany(list: ImageRecord[]) {
+    const free = list.filter((i) => upscaleWait(i.id) == null);
+    const todo = free.filter((i) => !i.upscaled);
+    void enqueueUpscale(todo.length > 0 ? todo : free);
+  }
+
+  /** 順に LLM に見てもらう（失敗したら、そこでやめる） */
+  async function reviewMany(list: ImageRecord[]) {
+    if (list.length === 0 || bulkReviewing) return;
+    let done = 0;
+    setBulkReviewing({ done, total: list.length });
+    try {
+      for (const img of list) {
+        setReviewing(img.id);
+        patchImage(img.id, await api.visionReview(img.id));
+        done++;
+        setBulkReviewing({ done, total: list.length });
+      }
+      toast(`${done} 枚を LLM に見てもらいました（1 枚ずつ選ぶと、右の欄にレビューが出ます）`, "good");
+    } catch (e) {
+      toast(`${done} 枚まで見てもらって止まりました: ${String(e)}`, "bad");
+    } finally {
+      setReviewing(null);
+      setBulkReviewing(null);
+    }
+  }
+
+  /** 判定をまとめて直す（違うものだけ） */
+  async function verdictMany(list: ImageRecord[], verdict: Verdict) {
+    const todo = list.filter((i) => i.verdict !== verdict);
+    if (todo.length === 0) return;
+    try {
+      for (const i of todo) await api.setImageVerdict(i.id, verdict);
+      toast(verdict === "fired" ? `${todo.length} 枚を焼き上がりに戻しました` : `${todo.length} 枚をひび割れとして棄却しました`, "good");
+    } catch (e) {
+      toast(String(e), "bad");
+    }
+    reload();
+  }
+
+  /** プロンプトをまとめてコピー（同じものは 1 つにし、空行で区切る） */
+  function copyPrompts(texts: (string | null | undefined)[]) {
+    const uniq = [...new Set(texts.map((t) => (t ?? "").trim()).filter(Boolean))];
+    if (uniq.length === 0) return toast("プロンプトがありません", "warn");
+    copyText(uniq.join("\n\n"), uniq.length > 1 ? `プロンプト ${uniq.length} 件` : "プロンプト");
+  }
+
+  // ---- 作例の操作（作例のタブと同じ） ----
 
   /** 作例の設定を焼成の画面に入れる。img2img なら、作例の画像をもとの画像にする */
   async function fireFromRef(r: RefView, img2img = false) {
@@ -607,17 +776,53 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
       const ni = pickedImages.length;
       const nr = pickedRefs.length;
       const allFav = nr > 0 && pickedRefs.every((r) => r.favoriteAt != null);
-      openMenu(e, [
-        ...(ni === 2 ? [{ label: "2 枚を並べて比べる", onSelect: () => setComparing(true) }] : []),
-        ...(ni > 0 ? [{ label: nr > 0 ? `選んだ焼いた画像 ${ni} 枚をビュワーで見る` : `選んだ ${ni} 枚をビュワーで見る`, onSelect: viewPickedImages }] : []),
-        ...(nr > 0 ? [{ label: ni > 0 ? `選んだ作例 ${nr} 枚をビュワーで見る` : `選んだ ${nr} 枚をビュワーで見る`, onSelect: viewPickedRefs }] : []),
-        ...(ni > 0 ? [{ label: `選んだ焼いた画像 ${ni} 枚を書き出す`, onSelect: () => void exportIds(pickedImages.map((i) => i.id)), disabled: exporting }] : []),
-        ...(nr > 0 ? [{ label: allFav ? `選んだ作例 ${nr} 枚をお気に入りから外す（F）` : `選んだ作例 ${nr} 枚をお気に入りにする（F）`, onSelect: () => void setFavorite(pickedRefs, !allFav) }] : []),
+      const fired = pickedImages.filter((i) => i.verdict === "fired").length;
+      const upFree = pickedImages.filter((i) => upscaleWait(i.id) == null);
+      const notUpscaled = upFree.filter((i) => !i.upscaled).length;
+      const menu: MenuItem[] = [];
+      if (ni === 2) menu.push({ label: "2 枚を並べて比べる", onSelect: () => setComparing(true) });
+      if (ni > 0) menu.push({ label: nr > 0 ? `選んだ焼いた画像 ${ni} 枚をビュワーで見る` : `選んだ ${ni} 枚をビュワーで見る`, onSelect: viewPickedImages });
+      if (nr > 0) menu.push({ label: ni > 0 ? `選んだ作例 ${nr} 枚をビュワーで見る` : `選んだ ${nr} 枚をビュワーで見る`, onSelect: viewPickedRefs });
+      if (ni > 0) {
+        menu.push(
+          "separator",
+          { label: `同じ設定で再生成（${ni} 件を焼成の予約に）`, onSelect: () => void rerunMany(pickedImages, "same"), disabled: rerunning },
+          { label: `シードだけ変える（${ni} 件を焼成の予約に）`, onSelect: () => void rerunMany(pickedImages, "seed"), disabled: rerunning },
+          { label: `img2img（${ni} 件を焼成の予約に）`, onSelect: () => void rerunMany(pickedImages, "img2img"), disabled: rerunning },
+          {
+            label:
+              upFree.length === 0
+                ? `アップスケールを待っています（${ni} 枚）`
+                : notUpscaled > 0
+                  ? `アップスケール（まだの ${notUpscaled} 枚・×${settings.upscale_factor}）`
+                  : `アップスケールをやり直す（${upFree.length} 枚）`,
+            onSelect: () => upscaleMany(pickedImages),
+            disabled: !connected || upFree.length === 0,
+          },
+          { label: `LLM に見てもらう（${ni} 枚）`, onSelect: () => void reviewMany(pickedImages), disabled: !settings.vision_model || bulkReviewing != null },
+          "separator",
+          { label: `選んだ焼いた画像 ${ni} 枚を書き出す`, onSelect: () => void exportIds(pickedImages.map((i) => i.id)), disabled: exporting },
+          { label: "プロンプトをまとめてコピー", onSelect: () => copyPrompts(pickedImages.map((i) => i.positive)) },
+          { label: "エクスプローラーで表示（最初の 1 枚）", onSelect: () => reveal(pickedImages[0]) },
+          "separator",
+        );
+        if (fired > 0) menu.push({ label: `ひび割れとして棄却する（${fired} 枚）`, onSelect: () => void verdictMany(pickedImages, "cracked"), danger: true });
+        if (fired < ni) menu.push({ label: `焼き上がりに戻す（${ni - fired} 枚・誤判定）`, onSelect: () => void verdictMany(pickedImages, "fired") });
+      }
+      if (nr > 0) {
+        menu.push(
+          "separator",
+          { label: allFav ? `選んだ作例 ${nr} 枚をお気に入りから外す（F）` : `選んだ作例 ${nr} 枚をお気に入りにする（F）`, onSelect: () => void setFavorite(pickedRefs, !allFav) },
+          { label: "作例のプロンプトをまとめてコピー", onSelect: () => copyPrompts(pickedRefs.map((r) => r.prompt)) },
+        );
+      }
+      menu.push(
         "separator",
         { label: "すべて選ぶ（Ctrl+A）", onSelect: pickAll, disabled: picked.size === items.length },
         { label: "選ぶのをやめる（Esc）", onSelect: clearPicks },
-        ...(nr > 0 && ni === 0 ? ["separator" as const, { label: `選んだ ${nr} 枚の作例を削除（Delete）`, onSelect: () => void removeRefs(pickedRefs), danger: true }] : []),
-      ]);
+      );
+      if (nr > 0) menu.push("separator", { label: `選んだ ${nr} 枚の作例を削除${ni === 0 ? "（Delete）" : ""}`, onSelect: () => void removeRefs(pickedRefs), danger: true });
+      openMenu(e, menu);
       return;
     }
     // 選んでいないものなら、それだけを選ぶ（エクスプローラーと同じ）
@@ -634,9 +839,10 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
     } else if (e.key === "Escape" && picked.size > 0) {
       e.preventDefault();
       clearPicks();
-    } else if (!ctrl && !e.altKey && /^[0-5]$/.test(e.key) && current?.kind === "image") {
+    } else if (!ctrl && !e.altKey && /^[0-5]$/.test(e.key) && pickedImages.length > 0) {
       e.preventDefault();
-      void rate(current, Number(e.key), false);
+      if (pickedImages.length === 1) void rate(pickedImages[0], Number(e.key), false);
+      else void rateMany(pickedImages, Number(e.key), false);
     } else if (!ctrl && !e.altKey && (e.key === "f" || e.key === "F") && pickedRefs.length > 0) {
       e.preventDefault();
       toggleFavorite(pickedRefs);
@@ -717,6 +923,7 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
       );
     }
     const img = it;
+    const wait = upscaleWait(img.id);
     return (
       <div key={k} className="ref-cell" data-key={k}>
         <button {...cardProps(img)} title={img.positive || "プロンプトなし"}>
@@ -727,7 +934,7 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
               <span className="visually-hidden">
                 {VERDICT_LABEL[img.verdict]}
                 {img.rating > 0 ? `・★${img.rating}` : ""}
-                {img.upscaled ? "・アップスケール済み" : ""}・
+                {wait === "running" ? "・アップスケール中" : wait != null ? "・アップスケール待ち" : img.upscaled ? "・アップスケール済み" : ""}・
               </span>
               {img.checkpoint ? shortModelName(img.checkpoint) : "—"}・{img.width}×{img.height}
             </span>
@@ -739,12 +946,12 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
             {VERDICT_LABEL[img.verdict]}
           </span>
         )}
-        {(img.upscaled || img.rating > 0) && (
+        {(img.upscaled || img.rating > 0 || wait != null) && (
           <span className="out-marks" aria-hidden="true">
-            {img.upscaled && (
-              <span className="out-mark" title="アップスケール済み">
-                HD
-              </span>
+            {wait != null ? (
+              <span className={`out-mark${wait === "running" ? " busy" : ""}`}>{wait === "running" ? "HD…" : "HD 待ち"}</span>
+            ) : (
+              img.upscaled && <span className="out-mark">HD</span>
             )}
             {img.rating > 0 && <span className="out-mark stars">★{img.rating}</span>}
           </span>
@@ -760,13 +967,22 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
     <>
       <PageHeader
         title="窯出し"
-        note="焼き上がった画像"
+        note={TAB_NOTE[tab]}
         actions={
-          tab !== "trends" &&
-          tab !== "refs" && (
-            <button type="button" className="btn" aria-expanded={exportOpen} onClick={() => setExportOpen((v) => !v)} disabled={images.length === 0}>
-              まとめて書き出す
+          tab === "recipes" ? (
+            <button type="button" className="btn primary flame-btn" onClick={() => setNewRecipe((n) => n + 1)}>
+              レシピを作る
             </button>
+          ) : tab === "characters" ? (
+            <button type="button" className="btn primary flame-btn" onClick={() => setNewCharacter((n) => n + 1)}>
+              キャラクターを作る
+            </button>
+          ) : (
+            isListTab(tab) && (
+              <button type="button" className="btn" aria-expanded={exportOpen} onClick={() => setExportOpen((v) => !v)} disabled={images.length === 0}>
+                まとめて書き出す
+              </button>
+            )
           )
         }
       />
@@ -779,9 +995,9 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
             </button>
           ))}
         </div>
-        {tab !== "trends" && (
+        {isListTab(tab) && (
           <div className="out-tools">
-            {tab !== "refs" && counts.fired + counts.cracked + counts.bisque > 0 && (
+            {counts.fired + counts.cracked + counts.bisque > 0 && (
               <span className="muted out-rate">合格率 {Math.round((counts.fired / (counts.fired + counts.cracked + counts.bisque)) * 100)}%</span>
             )}
             <div className="density" role="group" aria-label="画像の大きさ">
@@ -826,12 +1042,18 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
 
       {tab === "trends" ? (
         <TrendsPanel onUse={onRegenerate} />
+      ) : tab === "refs" ? (
+        <RefsPanel onUse={onRegenerate} onOpenSite={onOpenSite} models={models} />
+      ) : tab === "recipes" ? (
+        <RecipesPanel onUse={onUseRecipe} createNonce={newRecipe} />
+      ) : tab === "characters" ? (
+        <CharactersPanel onUse={onUseCharacter} createNonce={newCharacter} />
       ) : comparing && pickedImages.length === 2 ? (
         <ComparePanel a={pickedImages[0]} b={pickedImages[1]} onClose={() => setComparing(false)} />
       ) : (
         <div className="columns refs-columns">
           <div className="col-main">
-            {exportOpen && tab !== "refs" && (
+            {exportOpen && (
               <ExportPanel
                 options={exportOptions}
                 onChange={setExportOptions}
@@ -853,16 +1075,9 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
                 </section>
               ) : filtered ? (
                 <section className="card">
-                  <h2>当てはまる{tab === "refs" ? "作例" : "画像"}がありません</h2>
+                  <h2>当てはまる画像がありません</h2>
                   <p className="muted" style={{ margin: 0 }}>
                     タグを減らすか、日を「すべての日」にしてください。
-                  </p>
-                </section>
-              ) : tab === "refs" ? (
-                <section className="card">
-                  <h2>作例はまだありません</h2>
-                  <p className="muted" style={{ margin: 0 }}>
-                    サイトの画面で Civitai の画像・動画の「保存」を押すと、ここに並びます（投稿ごと、プロンプト・設定も保存します）。
                   </p>
                 </section>
               ) : (
@@ -896,7 +1111,7 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
                 ) : (
                   <div className="refs-toolbar">
                     <span className="muted">
-                      {items.length} 枚。ダブルクリック（Enter）で大きく見られます。Ctrl・Shift を押しながらクリックすると、複数選んで{tab === "refs" ? "まとめて削除" : "比べたり書き出したり"}できます
+                      {items.length} 枚。ダブルクリック（Enter）で大きく見られます。Ctrl・Shift を押しながらクリックすると、複数選んでまとめて★・焼き直し・アップスケール・書き出しなどができます
                     </span>
                     <button type="button" className="btn small" onClick={() => view()}>
                       ビュワーで見る
@@ -933,16 +1148,7 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
 
           <aside className="col-side refs-side" aria-label="選んだもの">
             {many ? (
-              <OutPickedSummary
-                list={pickedList}
-                exporting={exporting}
-                onCompare={() => setComparing(true)}
-                onViewImages={viewPickedImages}
-                onViewRefs={viewPickedRefs}
-                onExport={() => void exportIds(pickedImages.map((i) => i.id))}
-                onFavorite={(on) => void setFavorite(pickedRefs, on)}
-                onClear={clearPicks}
-              />
+              <OutPickedSummary list={pickedList} bulk={bulk} />
             ) : current?.kind === "image" ? (
               <OutImageDetail key={current.id} img={current} ops={ops} onView={() => view(current)} />
             ) : current?.kind === "ref" ? (
@@ -958,16 +1164,6 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
                 onAuthor={(a) => openRefViewer({ scope: { label: `${a} の作例だけ`, author: a }, startId: current.id, onChanged: reload, onClosed: reload })}
                 onView={() => openRef(current)}
               />
-            ) : tab === "refs" ? (
-              <section className="card">
-                <h2>作例</h2>
-                <p className="muted" style={{ margin: 0 }}>
-                  作例を選ぶと、投稿者・投稿の情報と、プロンプト・生成の設定・使われたモデルがここに出ます。「焼成の画面に反映」で、同じ設定（手持ちのモデル・LoRA）で焼けます。
-                </p>
-                <p className="muted" style={{ margin: 0 }}>
-                  ダブルクリック（Enter）で大きく見られます。Ctrl・Shift を押しながらクリック（Ctrl+A ですべて）で複数選び、Delete でまとめて削除できます。カードの右上のハート（F）でお気に入りにできます。
-                </p>
-              </section>
             ) : (
               <section className="card">
                 <h2>焼いた画像</h2>
@@ -975,7 +1171,7 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
                   画像を選ぶと、★・判定・プロンプト・生成の設定と、「同じ設定で再生成」などの操作がここに出ます。ダブルクリック（Enter）で大きく見られます。
                 </p>
                 <p className="muted" style={{ margin: 0 }}>
-                  Ctrl・Shift を押しながらクリック（Ctrl+A ですべて）で複数選ぶと、2 枚を並べて比べたり、まとめて書き出したりできます。1〜5 のキーで★を付けられます（0 で外す）。右クリックでもいろいろな操作ができます。
+                  Ctrl・Shift を押しながらクリック（Ctrl+A ですべて）で複数選ぶと、まとめて★・焼き直し（焼成の予約に入れる）・アップスケール・LLM・書き出し・判定の直しができます（2 枚なら並べて比べられます）。1〜5 のキーで★を付けられます（0 で外す）。右クリックでもいろいろな操作ができます。
                 </p>
               </section>
             )}

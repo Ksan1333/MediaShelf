@@ -162,7 +162,7 @@ export function SiteScreen({ active, settings, downloads, refJobs, moves, reques
         }
     if (added) setSavedTick((n) => n + 1);
   }, [refJobs]);
-  // レシピ帳で消したかもしれないので、画面を開き直したら聞き直す
+  // 窯出しの作例で消したかもしれないので、画面を開き直したら聞き直す
   useEffect(() => {
     if (!active) return;
     saved.current = new Set();

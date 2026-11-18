@@ -1,6 +1,6 @@
-// 作例のビュワー: 作例を大きく出すだけ（窯出しの焼いた画像のビュワーと同じ形）。黒い舞台の左右に前後のボタン、
-// 上に戻る・何枚目か・絞り込み（同じ投稿・同じ投稿者・お気に入りだけ）、下に位置のつまみ・前後の投稿・前後・
-// スライドショー・拡大縮小と、操作の帯（お気に入り・焼成の画面に反映・プロンプトをコピー・元のページ・場所を開く・削除・その他）。
+// 作例のビュワー: 作例を大きく出すだけ（窯出しの焼いた画像のビュワーと同じ形）。窓より一回り小さく重ね、まわりに後ろの画面が
+// 透けて見える（まわりを押すと閉じる）。黒い舞台の左右に前後のボタン、上に戻る・何枚目か・絞り込み（同じ投稿・同じ投稿者・
+// お気に入りだけ）、下に操作の帯（お気に入り・焼成の画面に反映・プロンプトをコピー・元のページ・場所を開く・削除・その他）だけを真ん中に置く。
 // 作例の中身（投稿者・生成の設定・使われたモデル・プロンプト）は、一覧の右の欄で見る（2026-11-18 に、MediaShelf に
 // ならった左の一覧・右の情報の欄・画像だけ〔F11〕をやめた）。
 // どの画面からでも openRefViewer() で開き、App に置いた <RefViewerHost /> が描く。
@@ -8,13 +8,13 @@
 //
 // キー: ← → ↑ ↓・Space・Backspace・PageUp/PageDown で前後、Home/End で最初と最後、Ctrl+← → で前後の投稿、
 // Ctrl+ホイール・Ctrl+＋/－ で拡大縮小（100〜400%。100% が画面に合わせた大きさ）、Ctrl+0 で画面に合わせる、
-// R で回す、S でスライドショー（右クリックで間隔）、F でお気に入り、Delete で削除、Esc で閉じる。
+// R で回す、S でスライドショー（間隔は「その他」で変える）、F でお気に入り、Delete で削除、Esc で閉じる。
 // ホイールで前後、拡大しているときはドラッグで動かす。画像を押してもめくらない。
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent } from "react";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { Icon } from "./icons";
 import { ask, openMenu, toast, type MenuItem } from "./Overlay";
-import { copyText, groupTarget, StageWithArrows, useFocusOnOpen, useSlideshow, useStage, useViewerKeys, ViewerControls } from "./viewerKit";
+import { copyText, groupTarget, StageWithArrows, useBackdropClose, useFocusOnOpen, useSlideshow, useStage, useViewerKeys, viewMenuItems, ViewerStatus } from "./viewerKit";
 import { api, fileUrl, type FirePreset, type RefView } from "../lib/api";
 import { isVideoRef, presetFromRef } from "../lib/refs";
 
@@ -285,7 +285,9 @@ function RefViewer({
     { label: "ネガティブをコピー", onSelect: () => cur && copyText(cur.negative, "ネガティブ"), disabled: !cur?.negative },
     { label: "画像の場所（パス）をコピー", onSelect: () => cur && copyText(cur.filePath, "画像の場所"), disabled: !cur },
     "separator",
-    { label: "回す（R）", onSelect: stage.rotate, disabled: !cur },
+    { label: "前の投稿の作例へ（Ctrl+←）", onSelect: () => postStep(-1), disabled: postTarget(-1) < 0 },
+    { label: "次の投稿の作例へ（Ctrl+→）", onSelect: () => postStep(1), disabled: postTarget(1) < 0 },
+    ...viewMenuItems(stage, slideshow, count, !!cur),
   ];
   const stageMenu = (e: ReactMouseEvent) => {
     if (!cur) return;
@@ -325,12 +327,13 @@ function RefViewer({
   }));
 
   const loading = !all && !error;
+  const backdrop = useBackdropClose(onClose);
 
   return (
-    <div ref={rootRef} className="rv" role="dialog" aria-modal="true" aria-label="作例のビュワー" tabIndex={-1}>
+    <div ref={rootRef} className="rv" role="dialog" aria-modal="true" aria-label="作例のビュワー" tabIndex={-1} {...backdrop}>
       <div className="rv-main">
         <header className="rv-top">
-          <button type="button" className="btn rv-back" onClick={onClose} title="閉じて、前の画面に戻ります（Esc）">
+          <button type="button" className="btn rv-back" onClick={onClose} title="閉じて、前の画面に戻ります（Esc。まわりを押しても閉じます）">
             <Icon name="back" size={18} />
             戻る
           </button>
@@ -342,6 +345,7 @@ function RefViewer({
           )}
           {scope && <span className="chip accent">{scope.label}</span>}
           <span className="rv-spacer" />
+          <ViewerStatus stage={stage} slideshow={slideshow} />
           {scope && (
             <button type="button" className="btn rv-pill" onClick={() => setScope(null)} title="絞り込みをやめて、保存したすべての作例を並べます">
               すべての作例
@@ -390,29 +394,6 @@ function RefViewer({
             )}
           </div>
         </StageWithArrows>
-
-        <ViewerControls
-          index={index}
-          count={count}
-          go={go}
-          step={step}
-          noun="作例"
-          stage={stage}
-          slideshow={slideshow}
-          hasItem={!!cur}
-          left={
-            <>
-              <button type="button" className="btn rv-pill" onClick={() => postStep(-1)} disabled={postTarget(-1) < 0} title="前の投稿の作例へ（Ctrl+←）">
-                <Icon name="skipBack" size={16} />
-                投稿
-              </button>
-              <button type="button" className="btn rv-pill" onClick={() => postStep(1)} disabled={postTarget(1) < 0} title="次の投稿の作例へ（Ctrl+→）">
-                投稿
-                <Icon name="skipForward" size={16} />
-              </button>
-            </>
-          }
-        />
 
         <div className="rv-actions" role="toolbar" aria-label="作例の操作">
           <button

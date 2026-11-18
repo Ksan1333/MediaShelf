@@ -14,6 +14,41 @@ const STATUS: Record<string, string> = {
 const timeText = (secs: number) =>
   new Date(secs * 1000).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
 
+/**
+ * 窯のカードに出す、待っている予約の数（窯出しでまとめて焼き直したものも入る）。
+ * 予約の一覧は「そのほかの設定」の中にあるので、「予約を見る」でそこを開いて送る
+ */
+export function QueueNote({ refreshKey }: { refreshKey: number }) {
+  const [note, setNote] = useState<{ paused: boolean; pending: number } | null>(null);
+  const reload = useCallback(() => {
+    api
+      .listQueue()
+      .then((v) => setNote({ paused: v.paused, pending: v.items.filter((i) => i.status === "pending").length }))
+      .catch(() => {});
+  }, []);
+  useEffect(reload, [reload, refreshKey]);
+  useEffect(() => onEvent("queue-update", reload), [reload]);
+  if (!note || note.pending === 0) return null;
+  return (
+    <p className="kiln-queue" role="status">
+      <span>
+        焼成の予約が {note.pending} 件あります{note.paused ? "（一時停止中。再開するまで焼きません）" : "（窯が空きしだい、1 件ずつ焼きます）"}
+      </span>
+      <button type="button" className="btn small" onClick={openQueue}>
+        予約を見る
+      </button>
+    </p>
+  );
+}
+
+/** 「そのほかの設定」を開いて、予約の一覧へ送る */
+function openQueue() {
+  const head = document.getElementById("more-queue");
+  const fold = head?.closest("details");
+  if (fold && !fold.open) fold.open = true;
+  requestAnimationFrame(() => head?.scrollIntoView({ behavior: "smooth", block: "start" }));
+}
+
 export function QueuePanel({ refreshKey }: { refreshKey: number }) {
   const [items, setItems] = useState<QueueItem[]>([]);
   const [paused, setPaused] = useState(false);
