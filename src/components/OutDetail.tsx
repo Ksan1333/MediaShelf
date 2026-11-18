@@ -1,11 +1,13 @@
 // 窯出しの右の欄（作例の右の欄と同じ形）: 選んだ焼いた画像の中身と操作、複数選んだときのまとめての操作
 // （1 枚のときの操作をすべて、まとめてできる。焼き直しは焼成の予約に、アップスケールは順番待ちに入れる）。
 // 焼いた画像のビュワー（OutViewer）とも、生成の設定・LLM のレビュー・★の出し方を合わせる。
+// 「言葉で直して焼き直す」: どう直すかを日本語で書くと、LLM がプロンプトを直して焼成の予約に入れる（1 枚でも、まとめてでも）。
 import { useState } from "react";
 import { Icon } from "./icons";
 import { RefThumb } from "./RefMedia";
 import { SameRefs } from "./SameRefs";
 import { copyText } from "./viewerKit";
+import { WordsFix } from "./WordsFix";
 import { fileUrl, shortModelName, VERDICT_LABEL, type ImageRecord, type OutItem, type RerunMode, type Review, type SameRef, type Verdict } from "../lib/api";
 
 /** 焼いた画像への操作（窯出しの画面が持ち、右の欄とビュワーで同じものを使う） */
@@ -33,6 +35,12 @@ export interface ImageOps {
   reveal: (img: ImageRecord) => void;
   /** 同じ設定の作例を、作例のビュワーで開く */
   openSame: (img: ImageRecord, list: SameRef[], index: number) => void;
+  /** 言葉で直して焼成の予約に入れる（LLM がプロンプトを直す。keepSeed なら同じシード）。入れられたら true */
+  wordsFix: (imgs: ImageRecord[], instruction: string, keepSeed: boolean) => Promise<boolean>;
+  /** 言葉で直している進み具合（していなければ null） */
+  wordsFixing: { done: number; total: number } | null;
+  /** 言葉で直せない理由（LLM がない・窯を使っている。直せるなら null） */
+  wordsBlocked: string | null;
 }
 
 /** 焼いた日時（一覧・ビュワーの見出し。月日と時刻） */
@@ -122,6 +130,8 @@ export function OutImageDetail({ img, ops, onView }: { img: ImageRecord; ops: Im
   const shownSize = !shownUpscaled ? `${img.width} × ${img.height}` : natural?.src === src ? `${natural.w} × ${natural.h}` : "アップスケール後";
   const up = upscaleLabel(img, ops);
   const rv = reviewLabel(img, ops);
+  // 言葉で直すとき、構図を残す（同じシード）か
+  const [keepSeed, setKeepSeed] = useState(true);
   return (
     <section className="card ref-detail out-detail" aria-label="選んだ画像の中身">
       <button type="button" className="ref-big-open" onClick={onView} title="ビュワーで大きく見る（一覧でダブルクリック・Enter でも）">
@@ -217,6 +227,15 @@ export function OutImageDetail({ img, ops, onView }: { img: ImageRecord; ops: Im
           {shownUpscaled ? "アップスケール後で img2img" : "この画像で img2img"}
         </button>
       </div>
+      <WordsFix
+        id={`words-${img.id}`}
+        title="言葉で直して焼き直す（LLM がプロンプトを直して、焼成の予約に入れます）"
+        action="直して焼き直す"
+        busy={ops.wordsFixing ? "LLM が直しています…" : null}
+        blocked={ops.wordsBlocked}
+        keepSeed={{ value: keepSeed, onChange: setKeepSeed }}
+        onSubmit={(t) => ops.wordsFix([img], t, keepSeed)}
+      />
       <div className="row-actions">
         <button type="button" className="btn" onClick={() => copyText(img.positive, "プロンプト")} disabled={!img.positive}>
           プロンプトをコピー
@@ -270,6 +289,10 @@ export interface BulkOps {
   review: () => void;
   canReview: boolean;
   reviewing: { done: number; total: number } | null;
+  /** 言葉で直して焼成の予約に入れる（1 枚ずつ LLM がプロンプトを直す）。入れられたら true */
+  wordsFix: (instruction: string, keepSeed: boolean) => Promise<boolean>;
+  wordsFixing: { done: number; total: number } | null;
+  wordsBlocked: string | null;
   /** 判定を直す（違うものだけ） */
   verdict: (v: Verdict) => void;
   copyPrompts: (kind: "image" | "ref") => void;
@@ -297,6 +320,8 @@ export function OutPickedSummary({ list, bulk }: { list: OutItem[]; bulk: BulkOp
   const anyUpscaled = images.some((i) => i.upscaled);
   // みんな同じ★なら、その★を光らせる
   const common = images.length > 0 && images.every((i) => i.rating === images[0].rating) ? images[0].rating : 0;
+  // 言葉で直すとき、構図を残す（同じシード）か
+  const [keepSeed, setKeepSeed] = useState(true);
   return (
     <section className="card picked-summary" aria-label="選んだもの">
       <h2>{list.length} 枚を選んでいます</h2>
@@ -353,6 +378,15 @@ export function OutPickedSummary({ list, bulk }: { list: OutItem[]; bulk: BulkOp
                 img2img（{images.length} 件）
               </button>
             </div>
+            <WordsFix
+              id="words-picked"
+              title={`言葉で直して焼き直す（${images.length} 枚とも、LLM がプロンプトを直して予約に入れます）`}
+              action={`直して焼き直す（${images.length} 件）`}
+              busy={bulk.wordsFixing ? `LLM が直しています（${bulk.wordsFixing.done} / ${bulk.wordsFixing.total}）…` : null}
+              blocked={bulk.wordsBlocked}
+              keepSeed={{ value: keepSeed, onChange: setKeepSeed }}
+              onSubmit={(t) => bulk.wordsFix(t, keepSeed)}
+            />
           </div>
           <div className="picked-group" role="group" aria-label="仕上げ・そのほか">
             <h3>仕上げ・そのほか</h3>

@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use thiserror::Error;
 
-use crate::prompt::{BaseModel, normalize_tag};
+use crate::prompt::{BaseModel, Orientation, normalize_tag};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
@@ -56,6 +56,22 @@ pub struct Draft {
     pub body: String,
     /// LLM による短い説明（日本語）
     pub note: Option<String>,
+    /// 場面に合う構図（依頼から本文を作るときに聞く。分からなければ None）
+    #[serde(default)]
+    pub orientation: Option<Orientation>,
+    /// 依頼がはっきり求めている絵の種類（イラストか写真か。どちらでもよければ None）
+    #[serde(default)]
+    pub style: Option<Style>,
+}
+
+/// 絵の種類。モデルが依頼に向いているかを見るのに使う。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Style {
+    /// アニメ・漫画・イラスト・絵画
+    Illustration,
+    /// 写真・実写
+    Photo,
 }
 
 /// ベースモデルに合わせた指示文。
@@ -72,8 +88,34 @@ pub fn system_prompt(base: BaseModel) -> String {
          {format}\n\
          Do NOT include quality tags (masterpiece, best quality, score_9 and similar) and do NOT write a negative prompt; \
          they are added automatically.\n\
-         Reply with JSON only: {{\"body\": \"<the prompt>\", \"note\": \"<one short sentence in Japanese explaining your choices>\"}}"
+         Also choose the frame: \"portrait\" (tall, for one person or a standing figure), \"landscape\" (wide, for scenery \
+         or several people side by side) or \"square\" (when neither fits clearly).\n\
+         And say what kind of picture the user asked for: \"photo\" only if they clearly want a real photo or a photorealistic look, \
+         \"illustration\" only if they clearly want anime, manga, illustration or painting, otherwise \"any\".\n\
+         Reply with JSON only: {{\"body\": \"<the prompt>\", \"orientation\": \"portrait|landscape|square\", \
+         \"style\": \"photo|illustration|any\", \"note\": \"<one short sentence in Japanese explaining your choices>\"}}"
     )
+}
+
+/// LLM が答えた構図を読む（言い方の揺れを許す。知らない値は None）。
+fn parse_orientation(v: Option<&Value>) -> Option<Orientation> {
+    let t = v?.as_str()?.trim().to_ascii_lowercase();
+    match t.as_str() {
+        "portrait" | "vertical" | "tall" => Some(Orientation::Portrait),
+        "landscape" | "horizontal" | "wide" => Some(Orientation::Landscape),
+        "square" => Some(Orientation::Square),
+        _ => None,
+    }
+}
+
+/// LLM が答えた絵の種類を読む（"any" や知らない値は None）。
+fn parse_style(v: Option<&Value>) -> Option<Style> {
+    let t = v?.as_str()?.trim().to_ascii_lowercase();
+    match t.as_str() {
+        "photo" | "photograph" | "photorealistic" | "realistic" | "real" => Some(Style::Photo),
+        "illustration" | "anime" | "manga" | "drawing" | "painting" | "art" => Some(Style::Illustration),
+        _ => None,
+    }
 }
 
 pub fn build_request(cfg: &LlmConfig, base: BaseModel, request: &str) -> Value {
@@ -126,7 +168,7 @@ pub(crate) fn is_quality_tag(tag: &str) -> bool {
 pub fn parse_draft(content: &str, base: BaseModel) -> Result<Draft, LlmError> {
     let start = content.find('{');
     let end = content.rfind('}');
-    let (body, note) = match (start, end) {
+    let (body, note, orientation, style) = match (start, end) {
         (Some(s), Some(e)) if e > s => {
             let v: Value = serde_json::from_str(&content[s..=e])
                 .map_err(|e| LlmError::BadResponse(e.to_string()))?;
@@ -141,10 +183,15 @@ pub fn parse_draft(content: &str, base: BaseModel) -> Result<Draft, LlmError> {
                 .and_then(Value::as_str)
                 .map(str::to_string)
                 .filter(|n| !n.trim().is_empty());
-            (body, note)
+            (
+                body,
+                note,
+                parse_orientation(v.get("orientation")),
+                parse_style(v.get("style")),
+            )
         }
         // JSON で返さなかった場合は、全体を本文として扱う
-        _ => (content.trim().to_string(), None),
+        _ => (content.trim().to_string(), None, None, None),
     };
 
     let body = if base.uses_tags() {
@@ -152,10 +199,13 @@ pub fn parse_draft(content: &str, base: BaseModel) -> Result<Draft, LlmError> {
         let tags: Vec<String> = body
             .split([',', '\n'])
             .map(|t| {
-                t.trim()
-                    .trim_matches(['"', '.', '-', '*'])
-                    .trim()
-                    .replace('_', " ")
+                let t = t.trim().trim_matches(['"', '.', '-', '*']).trim();
+                // ワイルドカード（__name__）と LoRA の指定（<lora:name:1>）は、名前を変えずに残す
+                if (t.len() > 4 && t.starts_with("__") && t.ends_with("__")) || t.starts_with('<') {
+                    t.to_string()
+                } else {
+                    t.replace('_', " ")
+                }
             })
             .filter(|t| !t.is_empty() && !is_quality_tag(t))
             .filter(|t| {
@@ -172,7 +222,12 @@ pub fn parse_draft(content: &str, base: BaseModel) -> Result<Draft, LlmError> {
     if body.is_empty() {
         return Err(LlmError::BadResponse("本文が空でした".into()));
     }
-    Ok(Draft { body, note })
+    Ok(Draft {
+        body,
+        note,
+        orientation,
+        style,
+    })
 }
 
 /// 応答の本体から LLM の文章を取り出す。
@@ -531,6 +586,24 @@ pub async fn revise(
     parse_revisions(&content, base, &req.body)
 }
 
+/// 焼いたときのプロンプトを、品質タグ（Kiln が足したものなど）と本文に分ける。
+/// 本文だけを LLM に直してもらい、品質タグはあとで前に戻す。品質タグがなければ、全体を本文として返す。
+pub fn split_quality(positive: &str) -> (Vec<String>, String) {
+    let parts: Vec<&str> = positive
+        .split(',')
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .collect();
+    let (quality, body): (Vec<&str>, Vec<&str>) = parts.into_iter().partition(|t| is_quality_tag(t));
+    if quality.is_empty() {
+        return (Vec::new(), positive.trim().to_string());
+    }
+    (
+        quality.iter().map(|t| t.to_string()).collect(),
+        body.join(", "),
+    )
+}
+
 /// 使えるモデルの一覧。
 pub async fn list_models(cfg: &LlmConfig) -> Result<Vec<String>, LlmError> {
     let path = match cfg.provider {
@@ -797,6 +870,69 @@ mod tests {
         let d = parse_draft(content, BaseModel::Illustrious).unwrap();
         assert_eq!(d.body, "1girl, holding umbrella, train station, night");
         assert_eq!(d.note.as_deref(), Some("雨の夜の駅を描写"));
+        assert_eq!((d.orientation, d.style), (None, None));
+    }
+
+    #[test]
+    fn reads_the_frame_and_the_kind_of_picture() {
+        let d = parse_draft(
+            r#"{"body": "1girl, beach", "orientation": "Landscape", "style": "photo", "note": "海辺"}"#,
+            BaseModel::Sdxl,
+        )
+        .unwrap();
+        assert_eq!(
+            (d.orientation, d.style),
+            (Some(Orientation::Landscape), Some(Style::Photo))
+        );
+        let d = parse_draft(
+            r#"{"body": "1girl", "orientation": "tall", "style": "anime"}"#,
+            BaseModel::Illustrious,
+        )
+        .unwrap();
+        assert_eq!(
+            (d.orientation, d.style),
+            (Some(Orientation::Portrait), Some(Style::Illustration))
+        );
+        // どちらでもよい・知らない値・文字列でない値は、分からないとして本文だけ使う
+        let d = parse_draft(
+            r#"{"body": "1girl", "orientation": "diagonal", "style": "any"}"#,
+            BaseModel::Illustrious,
+        )
+        .unwrap();
+        assert_eq!((d.body.as_str(), d.orientation, d.style), ("1girl", None, None));
+        let d = parse_draft(r#"{"body": "1girl", "orientation": 3, "style": null}"#, BaseModel::Illustrious).unwrap();
+        assert_eq!((d.orientation, d.style), (None, None));
+        assert!(system_prompt(BaseModel::Illustrious).contains("\"orientation\""));
+    }
+
+    #[test]
+    fn keeps_wildcards_and_lora_names_as_written() {
+        let d = parse_draft(
+            r#"{"body": "1girl, __hair_color__, <lora:my_style:0.8>, long_hair"}"#,
+            BaseModel::Illustrious,
+        )
+        .unwrap();
+        assert_eq!(d.body, "1girl, __hair_color__, <lora:my_style:0.8>, long hair");
+    }
+
+    #[test]
+    fn splits_quality_tags_from_the_body() {
+        assert_eq!(
+            split_quality("masterpiece, best quality, very aesthetic, 1girl, rain"),
+            (
+                vec!["masterpiece".to_string(), "best quality".into(), "very aesthetic".into()],
+                "1girl, rain".to_string()
+            )
+        );
+        assert_eq!(
+            split_quality("score_9, score_8_up, 1girl, smile"),
+            (vec!["score_9".to_string(), "score_8_up".into()], "1girl, smile".to_string())
+        );
+        // 品質タグのない文章は、そのまま本文
+        assert_eq!(
+            split_quality(" A cabin in fog, at dawn. "),
+            (Vec::<String>::new(), "A cabin in fog, at dawn.".to_string())
+        );
     }
 
     #[test]

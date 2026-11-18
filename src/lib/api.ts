@@ -208,6 +208,31 @@ export interface RerunResult {
   paused: boolean;
 }
 
+/** 言葉で直した 1 枚の本文 */
+export interface WordsChange {
+  /** 直す前の本文（品質タグを除いたもの） */
+  before: string;
+  /** LLM が直した本文 */
+  after: string;
+  note: string | null;
+}
+
+/** 言葉で直して焼成の予約に入れた結果 */
+export interface WordsResult {
+  queued: number;
+  /** 入れられなかったもの（「見出し: 理由」） */
+  failed: string[];
+  paused: boolean;
+  /** 予約に入れたものの、直す前と後の本文（入れた順） */
+  changes: WordsChange[];
+}
+
+/** LLM で直している進み具合（words-progress） */
+export interface WordsProgress {
+  done: number;
+  total: number;
+}
+
 export interface DoctorCheck {
   label: string;
   level: "ok" | "warn" | "ng" | "skip";
@@ -520,9 +545,16 @@ export interface Wildcard {
   items: string[];
 }
 
+/** 絵の種類（依頼がはっきり求めているもの）。モデルが向いているかを見るのに使う */
+export type DraftStyle = "illustration" | "photo";
+
 export interface Draft {
   body: string;
   note: string | null;
+  /** 場面に合う構図（依頼から本文を作るときだけ。分からなければ null） */
+  orientation?: Orientation | null;
+  /** 依頼がはっきり求めている絵の種類（どちらでもよければ null） */
+  style?: DraftStyle | null;
 }
 
 export interface Recommendation {
@@ -771,6 +803,9 @@ export const api = {
   cancelUpscale: () => call<UpscaleStatus>("cancel_upscale"),
   /** 選んだ焼いた画像を、まとめて焼成の予約に入れる（1 枚ごとに 1 件。見出しは予約の一覧に出す） */
   enqueueFromImages: (items: { id: number; label: string }[], mode: RerunMode) => call<RerunResult>("enqueue_from_images", { items, mode }),
+  /** 選んだ焼いた画像のプロンプトを言葉の注文に合わせて LLM に直してもらい、全部直してから焼成の予約に入れる（keepSeed なら同じシード） */
+  rerunWithWords: (items: { id: number; label: string }[], instruction: string, keepSeed: boolean) =>
+    call<WordsResult>("rerun_with_words", { items, instruction, keepSeed }),
   exportImages: (ids: number[], options: ExportOptions | null = null) => call<ExportResult>("export_images", { ids, options }),
   exportDir: () => call<string>("export_dir"),
   autoSettings: (input: { baseModel: BaseModel; orientation: Orientation; checkpoint: string; checkpointBase: string | null }) =>
@@ -892,6 +927,7 @@ export type EventName =
   | "run-upscale"
   | "upscale-queue"
   | "upscale-done"
+  | "words-progress"
   | "run-progress"
   | "xy-progress"
   | "heat-update"

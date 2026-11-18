@@ -22,10 +22,11 @@ import { type ModelCtx } from "../components/RefInfo";
 import { RefThumb } from "../components/RefMedia";
 import { RecipesPanel } from "../components/RecipesPanel";
 import { RefDetail, RefsPanel } from "../components/RefsPanel";
+import { tagDiff } from "../components/RevisePanel";
 import { openRefViewer } from "../components/RefViewer";
 import { TrendsPanel } from "../components/TrendsPanel";
 import { copyText } from "../components/viewerKit";
-import { useUpscaleQueue } from "../lib/kiln";
+import { useKilnActivity, useUpscaleQueue } from "../lib/kiln";
 import { isVideoRef, presetFromRef } from "../lib/refs";
 import {
   api,
@@ -54,6 +55,7 @@ import {
   type Settings,
   type UpscaleDone,
   type Verdict,
+  type WordsProgress,
 } from "../lib/api";
 import type { SitePanel } from "./SiteScreen";
 
@@ -257,6 +259,15 @@ export function KilnOutScreen({ connected, settings, onSettingsSaved, onRegenera
   // まとめて LLM に見てもらっている（何枚目か）・まとめて焼成の予約に入れている
   const [bulkReviewing, setBulkReviewing] = useState<{ done: number; total: number } | null>(null);
   const [rerunning, setRerunning] = useState(false);
+  // 言葉で直して焼き直す: LLM が直している進み具合。焼成・試し焼きの間は LLM を使えない（VRAM を取り合うため）
+  const [wordsFixing, setWordsFixing] = useState<WordsProgress | null>(null);
+  const activity = useKilnActivity();
+  const wordsBlocked = !settings.llm.model.trim()
+    ? "設定の「接続」の「ローカル LLM」でモデルを選ぶと使えます。"
+    : activity
+      ? "窯が空くと使えます（焼いている間は、LLM と画像の生成が VRAM を取り合うため）。"
+      : null;
+  useEffect(() => onEvent<WordsProgress>("words-progress", (p) => setWordsFixing((cur) => (cur ? p : cur))), []);
   // アップスケールの順番待ち（焼成の合間に 1 枚ずつ。焼成の画面・サイドバーにも出る）
   const upq = useUpscaleQueue();
   const upscaleWait = (id: number): "running" | number | null => {
@@ -568,6 +579,9 @@ export function KilnOutScreen({ connected, settings, onSettingsSaved, onRegenera
     canReview: !!settings.vision_model,
     reveal,
     openSame,
+    wordsFix: (imgs, instruction, keepSeed) => wordsFixMany(imgs, instruction, keepSeed),
+    wordsFixing,
+    wordsBlocked,
   };
 
   const bulk: BulkOps = {
@@ -581,6 +595,9 @@ export function KilnOutScreen({ connected, settings, onSettingsSaved, onRegenera
     review: () => void reviewMany(pickedImages),
     canReview: !!settings.vision_model,
     reviewing: bulkReviewing,
+    wordsFix: (instruction, keepSeed) => wordsFixMany(pickedImages, instruction, keepSeed),
+    wordsFixing,
+    wordsBlocked,
     verdict: (v) => void verdictMany(pickedImages, v),
     copyPrompts: (kind) => copyPrompts(kind === "image" ? pickedImages.map((i) => i.positive) : pickedRefs.map((r) => r.prompt)),
     reveal: () => pickedImages[0] && reveal(pickedImages[0]),
@@ -633,6 +650,46 @@ export function KilnOutScreen({ connected, settings, onSettingsSaved, onRegenera
     } finally {
       setRerunning(false);
     }
+  }
+
+  /**
+   * 言葉で直して焼き直す: どう直すかの注文に合わせて、LLM が 1 枚ずつプロンプトを直し、全部直してから焼成の予約に入れる。
+   * keepSeed なら同じシード（構図が残る）、そうでなければシードを変える。入れられたら true（欄を空にする）
+   */
+  async function wordsFixMany(list: ImageRecord[], instruction: string, keepSeed: boolean): Promise<boolean> {
+    if (list.length === 0 || wordsFixing) return false;
+    const short = instruction.length > 24 ? `${instruction.slice(0, 24)}…` : instruction;
+    setWordsFixing({ done: 0, total: list.length });
+    try {
+      const res = await api.rerunWithWords(
+        list.map((i) => ({ id: i.id, label: `${fmtShot(i.createdAt)} の画像を「${short}」で${keepSeed ? "焼き直し" : "シードを変えて焼き直し"}` })),
+        instruction,
+        keepSeed,
+      );
+      const msgs: string[] = [];
+      if (res.queued > 0) {
+        // 1 枚なら、足した語・消した語も出す
+        const one = res.changes.length === 1 ? tagDiff(res.changes[0].before, res.changes[0].after) : null;
+        const what = one ? [one.added.length ? `足した語: ${one.added.join(", ")}` : "", one.removed.length ? `消した語: ${one.removed.join(", ")}` : ""].filter(Boolean).join("・") : "";
+        msgs.push(
+          `${list.length === 1 ? "「" + short + "」に合わせてプロンプトを直し" : `${res.queued} 枚のプロンプトを「${short}」に合わせて直し`}、焼成の予約に入れました${what ? `（${what}）` : ""}`,
+          res.paused ? "予約は一時停止中なので、焼成の画面の「予約を見る」から再開すると焼きます" : "窯が空きしだい焼きます（焼成の画面に出ます）",
+        );
+      }
+      if (res.failed.length > 0) msgs.push(`直せなかったもの: ${res.failed.join("、")}`);
+      toast(msgs.join("。") || "直せませんでした", res.queued === 0 ? "bad" : res.failed.length > 0 || res.paused ? "warn" : "good");
+      return res.queued > 0;
+    } catch (e) {
+      toast(`直せませんでした: ${String(e)}`, "bad");
+      return false;
+    } finally {
+      setWordsFixing(null);
+    }
+  }
+
+  /** 右の欄の「言葉で直して焼き直す」の欄へ（右クリックのメニューから） */
+  function focusWords(id: string) {
+    window.setTimeout(() => document.getElementById(id)?.focus(), 60);
   }
 
   /** まだの画像をアップスケールの順番待ちに入れる（全部済んでいれば、やり直す。もう順番待ちにあるものは入れない） */
@@ -740,6 +797,7 @@ export function KilnOutScreen({ connected, settings, onSettingsSaved, onRegenera
       { label: "同じ設定で再生成", onSelect: () => void regenerate(img, true) },
       { label: "シードだけ変える", onSelect: () => void regenerate(img, false) },
       { label: img.upscaled ? "アップスケールした画像で img2img" : "この画像で img2img", onSelect: () => void regenerate(img, false, img.upscaled ?? img.path) },
+      { label: "言葉で直して焼き直す…（右の欄に書く）", onSelect: () => focusWords(`words-${img.id}`) },
       "separator",
       { label: "書き出す", onSelect: () => void exportIds([img.id]), disabled: exporting },
       { label: "プロンプトをコピー", onSelect: () => copyText(img.positive, "プロンプト"), disabled: !img.positive },
@@ -789,6 +847,7 @@ export function KilnOutScreen({ connected, settings, onSettingsSaved, onRegenera
           { label: `同じ設定で再生成（${ni} 件を焼成の予約に）`, onSelect: () => void rerunMany(pickedImages, "same"), disabled: rerunning },
           { label: `シードだけ変える（${ni} 件を焼成の予約に）`, onSelect: () => void rerunMany(pickedImages, "seed"), disabled: rerunning },
           { label: `img2img（${ni} 件を焼成の予約に）`, onSelect: () => void rerunMany(pickedImages, "img2img"), disabled: rerunning },
+          { label: `言葉で直して焼き直す…（${ni} 件。右の欄に書く）`, onSelect: () => focusWords("words-picked") },
           {
             label:
               upFree.length === 0

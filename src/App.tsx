@@ -63,11 +63,17 @@ export default function App() {
   // ほかの画面から節を指定して開いたときは settingsJump を変えて、その節へ送る
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("doctor");
   const [settingsJump, setSettingsJump] = useState(0);
-  const openSettings = (tab: SettingsTab) => {
+  // 節の中の欄まで送るとき（焼成の画面の「設定を開く」→ ローカル LLM のモデルの欄）。設定の画面を離れたら忘れる
+  const [settingsFocus, setSettingsFocus] = useState<string | null>(null);
+  const openSettings = (tab: SettingsTab, focus: string | null = null) => {
     setSettingsTab(tab);
+    setSettingsFocus(focus);
     setSettingsJump((n) => n + 1);
     setScreen("settings");
   };
+  useEffect(() => {
+    if (screen !== "settings") setSettingsFocus(null);
+  }, [screen]);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [connection, setConnection] = useState<"checking" | "ok" | "ng" | "browser">("checking");
   const [gpu, setGpu] = useState<GpuReading | null>(null);
@@ -396,6 +402,8 @@ export default function App() {
             onOpenKilnOut={() => setScreen("kilnout")}
             upscaleFactor={settings.upscale_factor}
             upscaleModel={settings.upscale_model}
+            llmReady={settings.llm.model.trim() !== ""}
+            onOpenLlmSettings={() => openSettings("connect", "llm-model")}
           />
         </div>
         {screen === "kilnout" && (
@@ -442,7 +450,7 @@ export default function App() {
         )}
         {screen === "guide" && <GuideScreen />}
         {screen === "heat" && <HeatScreen thermal={settings.thermal} onOpenSettings={() => openSettings("heat")} />}
-        {screen === "settings" && <SettingsScreen settings={settings} onSaved={setSettings} tab={settingsTab} jump={settingsJump} onTab={setSettingsTab} />}
+        {screen === "settings" && <SettingsScreen settings={settings} onSaved={setSettings} tab={settingsTab} jump={settingsJump} focus={settingsFocus} onTab={setSettingsTab} />}
       </main>
       {/* 作例のビュワー（どの画面からでも開く。お知らせ・メニューより下に重ねる） */}
       <RefViewerHost onUse={sendToFire} onOpenSite={(url) => openSite(url)} />

@@ -15,12 +15,15 @@ export interface TocSection<T extends string> {
 /**
  * 目次で節へ送る動き。節の要素の id は `${prefix}${節の id}`（TocSectionBox が付ける）。
  * 開いたとき・`jump` が変わったときは、`initial` の節へ送る（ほかの画面から節を指定して開くとき）。
+ * `focus`（欄の id）もあれば、節へ送ったあと、その欄を窓の真ん中に出して選んでおく（焼成の画面の「設定を開く」→ ローカル LLM のモデル）。
  */
-export function useTocScroll<T extends string>(sections: readonly TocSection<T>[], prefix: string, initial: T, jump = 0) {
+export function useTocScroll<T extends string>(sections: readonly TocSection<T>[], prefix: string, initial: T, jump = 0, focus: string | null = null) {
   const pageRef = useRef<HTMLDivElement>(null);
   const [current, setCurrent] = useState<T>(initial);
   // 目次で選んだ節へ送っている間は、その節を選んだままにする（ホイール・キー・つまみ・指で動かしたらやめる）
   const settle = useRef<T | null>(null);
+  /** 節の中の欄まで送ったとき、その欄の id（中身の読み込みで高さが変わったら、節ではなくこの欄へ合わせ直す） */
+  const settleField = useRef<string | null>(null);
   /** スクロールする枠（.main）と、目次が横にあるか（広い窓）・上に貼り付く札か（狭い窓）、節の頭を合わせる高さ */
   function frame() {
     const page = pageRef.current;
@@ -37,14 +40,30 @@ export function useTocScroll<T extends string>(sections: readonly TocSection<T>[
     const f = frame();
     const el = document.getElementById(`${prefix}${id}`);
     if (!f || !el) return;
+    settleField.current = null;
     settle.current = id;
     setCurrent(id);
     const behavior: ScrollBehavior = smooth && !matchMedia("(prefers-reduced-motion: reduce)").matches ? "smooth" : "auto";
     const y = id === sections[0].id ? 0 : f.main.scrollTop + el.getBoundingClientRect().top - f.top - f.offset;
     f.main.scrollTo({ top: Math.max(0, y), behavior });
   }
+  /** 欄を窓の真ん中あたりに出す（狭い窓で上に貼り付く目次には重ねない） */
+  function goField(id: string) {
+    const f = frame();
+    const el = document.getElementById(id);
+    if (!f || !el) return;
+    const r = el.getBoundingClientRect();
+    const y = f.main.scrollTop + r.top - f.top - Math.max(f.offset, (f.main.clientHeight - r.height) / 2);
+    f.main.scrollTo({ top: Math.max(0, y), behavior: "auto" });
+  }
   useLayoutEffect(() => {
     go(initial, false);
+    const field = focus ? document.getElementById(focus) : null;
+    if (focus && field) {
+      settleField.current = focus;
+      goField(focus);
+      field.focus({ preventScroll: true });
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [jump]);
   useEffect(() => {
@@ -66,11 +85,13 @@ export function useTocScroll<T extends string>(sections: readonly TocSection<T>[
     };
     const stop = () => {
       settle.current = null;
+      settleField.current = null;
     };
     // 節へ送ったあとで、上の節の中身が読み込まれて高さが変わったら（ディスクの使用量・バックアップの一覧など）、
     // 窓の幅が変わって目次の置き方が変わったら、選んだ節へ合わせ直す（自分で動かしたあとは合わせない）
     const ro = new ResizeObserver(() => {
-      if (settle.current) go(settle.current, false);
+      if (settleField.current) goField(settleField.current);
+      else if (settle.current) go(settle.current, false);
     });
     const body = pageRef.current?.querySelector(".settings-body");
     if (body) ro.observe(body);

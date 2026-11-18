@@ -1,5 +1,7 @@
 // 焼成画面: 本文を書く → 品質タグとネガティブを補う → 目標枚数そろうまで焼く。
 // 本文はローカル LLM に考えてもらったり、改善案・バリエーションを出してもらったりできる。
+// 依頼文だけ書いて「火を入れる」を押すと、本文（と構図）を LLM が考えてから焼く。モデルを選ぶと、そのモデルに合う設定にそろえる。
+// 焼き上がったら、どう直すかを日本語で書いて「直してもう一度焼く」（LLM が本文を直す）。
 // 「火を入れる」と進み具合は、画面の下の帯にいつも出しておく（どこまでスクロールしても届く。Ctrl+Enter でも焼ける）。
 import { PageHeader } from "../components/PageHeader";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -19,6 +21,7 @@ import {
   VERDICT_LABEL,
   type BaseModel,
   type Composed,
+  type DraftStyle,
   type GatePreset,
   type Orientation,
   type CheckWarning,
@@ -50,7 +53,9 @@ import { QueueNote, QueuePanel } from "../components/QueuePanel";
 import { UpscaleQueueView } from "../components/UpscaleQueue";
 import { RecipePicker } from "../components/RecipePicker";
 import { TryOutPanel } from "../components/TryOutPanel";
-import { RevisePanel } from "../components/RevisePanel";
+import { RevisePanel, tagDiff } from "../components/RevisePanel";
+import { WordsFix } from "../components/WordsFix";
+import { STYLE_LABEL, styleOf } from "../lib/modelStyle";
 
 /** モデル名を比べるための形（区切りを / に、小文字に）。kiln-core の models::name_key と同じ。 */
 const nameKey = (s: string) => s.trim().replace(/\\/g, "/").toLowerCase();
@@ -128,6 +133,12 @@ const ORIENTATIONS: { value: Orientation; label: string }[] = [
   { value: "square", label: "正方形" },
 ];
 
+/** 焼く設定のうち、画面の値の代わりに使うもの（本文を考えた・直したすぐあとに焼くとき） */
+interface ParamsOver {
+  composed?: Composed | null;
+  size?: [number, number] | null;
+}
+
 const GATES: { value: GatePreset; label: string }[] = [
   { value: "strict", label: "厳しめ" },
   { value: "standard", label: "標準" },
@@ -164,9 +175,28 @@ interface Props {
   /** 設定の「後処理」のアップスケールの倍率とモデル（空なら ComfyUI の一覧の先頭） */
   upscaleFactor: number;
   upscaleModel: string;
+  /** ローカル LLM のモデルを設定してある（なければ、依頼文から本文を作れない） */
+  llmReady: boolean;
+  /** 設定の「接続」（ローカル LLM を選ぶところ）を開く */
+  onOpenLlmSettings: () => void;
 }
 
-export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, incoming, negativePresets, active, onStartComfy, comfyStarting, onOpenKilnOut, upscaleFactor, upscaleModel }: Props) {
+export function FireScreen({
+  baseUrl,
+  connected,
+  defaultTarget,
+  attemptsFactor,
+  incoming,
+  negativePresets,
+  active,
+  onStartComfy,
+  comfyStarting,
+  onOpenKilnOut,
+  upscaleFactor,
+  upscaleModel,
+  llmReady,
+  onOpenLlmSettings,
+}: Props) {
   const [presetNames, setPresetNames] = useState<string[]>([]);
   const [characters, setCharacters] = useState<Character[]>([]);
   // Civitai から取り込んだネガティブ（押して外せる）
@@ -180,6 +210,20 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
   const [request, setRequest] = useState("");
   const [drafting, setDrafting] = useState(false);
   const [draftNote, setDraftNote] = useState<string | null>(null);
+  // 最後に LLM が考えた本文（手で直していなければ、依頼文を変えたあとの「火を入れる」で考え直す）
+  const [draftedBody, setDraftedBody] = useState("");
+  // 依頼文がはっきり求めている絵の種類（LLM の答え。選んでいるモデルが向いているかの知らせに使う）
+  const [draftStyle, setDraftStyle] = useState<DraftStyle | null>(null);
+  // LLM のすすめで構図を変えたら、その構図（メモに出す）
+  const [draftOrient, setDraftOrient] = useState<Orientation | null>(null);
+  // 構図を手で選んだら、LLM のすすめで変えない
+  const [orientationPicked, setOrientationPicked] = useState(false);
+  // 言葉で直したときの本文の増減（本文がそのままの間だけ出す）
+  const [lastFix, setLastFix] = useState<{ instruction: string; after: string; added: string[]; removed: string[] } | null>(null);
+  const [fixing, setFixing] = useState(false);
+  const [fixError, setFixError] = useState<string | null>(null);
+  // この画面で始めた焼成の番号（焼き上がったあとの「直してもう一度焼く」は、この焼成のときだけ出す）
+  const [myRunId, setMyRunId] = useState<number | null>(null);
   // 本文まわり（LLM・レシピの保存）の失敗は、押したボタンのそばに出す
   const [bodyError, setBodyError] = useState<string | null>(null);
   const [placeholders, setPlaceholders] = useState<Placeholders>({ variables: [], wildcards: [], missing: [] });
@@ -256,9 +300,65 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
       setScheduler(r.scheduler);
       setSizeOverride(null);
       setAutoReasons(r.reasons);
+      setAligned(null);
     } catch (e) {
       setAutoError(String(e));
     }
+  }
+  // モデルを選んで設定をそろえたときの知らせと、そろえる前の値（「元に戻す」で戻す）
+  const [aligned, setAligned] = useState<{
+    model: string;
+    text: string;
+    prev: { baseModel: BaseModel; steps: number; cfg: number; sampler: string; scheduler: string; sizeOverride: [number, number] | null };
+  } | null>(null);
+  const alignSeq = useRef(0);
+  /**
+   * モデルに合わせて、ベースモデル・ステップ数・CFG・サンプラー・スケジューラーをそろえる（「自動で設定」と同じ決め方）。
+   * quiet なら知らせない（画面を開いて最初のモデルが決まったとき。そろえる前の値は既定値で、戻す意味がないため）
+   */
+  async function alignTo(ck: string, quiet = false) {
+    const seq = ++alignSeq.current;
+    const prev = { baseModel, steps, cfg, sampler, scheduler, sizeOverride };
+    try {
+      const r = await api.autoSettings({ baseModel, orientation, checkpoint: ck.trim(), checkpointBase: ckptBase[nameKey(ck)] ?? null });
+      if (seq !== alignSeq.current) return; // 続けて別のモデルを選んだ
+      const changes = [
+        r.baseModel !== prev.baseModel ? `ベースモデルを ${BASE_MODELS.find((b) => b.value === r.baseModel)?.label ?? r.baseModel} に` : "",
+        r.steps !== prev.steps ? `ステップ数を ${r.steps} に` : "",
+        r.cfg !== prev.cfg ? `CFG を ${r.cfg} に` : "",
+        r.sampler !== prev.sampler ? `サンプラーを ${r.sampler} に` : "",
+        r.scheduler !== prev.scheduler ? `スケジューラーを ${r.scheduler} に` : "",
+      ].filter(Boolean);
+      setBaseModel(r.baseModel);
+      setSteps(r.steps);
+      setCfg(r.cfg);
+      setSampler(r.sampler);
+      setScheduler(r.scheduler);
+      // ベースモデルが変われば、合う大きさも変わる（アップスケールした画像の大きさで焼くときは、そのまま）
+      if (r.baseModel !== prev.baseModel && initFull === null) setSizeOverride(null);
+      setAutoReasons(r.reasons);
+      setAligned(!quiet && changes.length > 0 ? { model: ck, text: `「${shortModelName(ck)}」に合わせて、${changes.join("、")}しました。`, prev } : null);
+    } catch {
+      // そろえられなくてもモデルは選べる（「詳しい設定」の「自動で設定」で、もう一度試せる）
+    }
+  }
+  /** モデルを選ぶ（設定もそのモデルに合わせる） */
+  function pickCheckpoint(ck: string) {
+    setCheckpoint(ck);
+    if (ck) void alignTo(ck);
+    else setAligned(null);
+  }
+  function undoAlign() {
+    if (!aligned) return;
+    const p = aligned.prev;
+    setBaseModel(p.baseModel);
+    setSteps(p.steps);
+    setCfg(p.cfg);
+    setSampler(p.sampler);
+    setScheduler(p.scheduler);
+    setSizeOverride(p.sizeOverride);
+    setAligned(null);
+    toast("ベースモデル・ステップ数・CFG・サンプラーを、モデルを選ぶ前に戻しました（モデルはそのままです）", "good");
   }
   const workflow = workflows.find((w) => w.id === workflowId) ?? null;
   // 本文は空から始める（見本が入っていると、依頼文を書いても見本のまま焼いてしまう）
@@ -335,6 +435,9 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
   }, [incoming]);
 
   function applyPreset(p: FirePreset) {
+    // 読み込んだ設定を使う（はじめにモデルへ合わせる設定のそろえは、もうしない）
+    firstAlign.current = true;
+    setAligned(null);
     if (p.character) {
       applyCharacter(p.character);
       return;
@@ -345,7 +448,10 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
       toast(`LoRA「${shortModelName(p.addLora.name)}」を足しました`, "good");
       return;
     }
-    if (p.body !== undefined) setBody(p.body);
+    if (p.body !== undefined) {
+      setBody(p.body);
+      forgetDraft();
+    }
     if (p.negative !== undefined) {
       setImportedNegative(p.negative.trim() || null);
       setUseImportedNegative(true);
@@ -505,20 +611,46 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
     api.findPlaceholders(body).then(setPlaceholders).catch(() => {});
   }, [body]);
 
-  async function draft() {
-    if (!request.trim()) return;
+  /**
+   * 依頼文から本文を考えてもらう。構図も、手で選んでいなければ（読み込んだ大きさ・img2img で決まっていなければ）LLM のすすめにする。
+   * 考えた本文・絵の種類と、構図を変えたならその大きさを返す（すぐに焼くとき、画面の値がまだ古いため）。失敗したら null
+   */
+  async function draft(): Promise<{ body: string; style: DraftStyle | null; size: [number, number] | null } | null> {
+    const req = request.trim();
+    if (!req) return null;
     setDrafting(true);
     setBodyError(null);
     try {
-      const d = await api.llmDraft(request, baseModel);
+      const d = await api.llmDraft(req, baseModel);
       setBody(d.body);
-      setDraftedFrom(request.trim());
+      setDraftedFrom(req);
+      setDraftedBody(d.body);
       setDraftNote(d.note);
+      setDraftStyle(d.style ?? null);
+      setLastFix(null);
+      let size: [number, number] | null = null;
+      if (d.orientation && d.orientation !== orientation && !orientationPicked && !sizeOverride && !initImage) {
+        setOrientation(d.orientation);
+        setDraftOrient(d.orientation);
+        size = await api.recommendedSize(baseModel, d.orientation).catch(() => null);
+      } else {
+        setDraftOrient(null);
+      }
+      return { body: d.body, style: d.style ?? null, size };
     } catch (e) {
       setBodyError(String(e));
+      return null;
     } finally {
       setDrafting(false);
     }
+  }
+
+  /** 本文をほかのもの（レシピ・読み込んだ設定）にしたら、LLM が考えたときの覚えを消す */
+  function forgetDraft() {
+    setDraftedBody("");
+    setDraftStyle(null);
+    setDraftOrient(null);
+    setLastFix(null);
   }
 
   async function saveRecipe() {
@@ -573,12 +705,24 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
     ]);
     setReloadingModels(false);
     setPartsTick((t) => t + 1);
+    setModelsLoaded((n) => n + 1);
   }, [connected, baseUrl]);
 
   // つないだとき、この画面を開いたときに読み直す（ほかの画面でモデルを入れたあとでも出るように）
   useEffect(() => {
     if (active) refreshModels();
   }, [active, refreshModels]);
+
+  // はじめてモデルの一覧が届いたら、決まったモデル（一覧の先頭など）に合わせて設定をそろえる（知らせない）。
+  // その前に窯出しなどから設定を読み込んでいたら、そちらを使う
+  const [modelsLoaded, setModelsLoaded] = useState(0);
+  const firstAlign = useRef(false);
+  useEffect(() => {
+    if (modelsLoaded === 0 || firstAlign.current) return;
+    firstAlign.current = true;
+    if (!running && checkpoint) void alignTo(checkpoint, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [modelsLoaded]);
 
   // 選んだモデルが、テキストエンコーダー・VAE を別に読み込む必要があるか（拡散モデルだけの Anima など）を調べる
   useEffect(() => {
@@ -752,13 +896,17 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
     });
   }, []);
 
-  /** 今の画面の設定を、焼成に渡す形にする（シードは呼び出し側で決める）。 */
-  function currentParams(seed: number): GenParams | null {
-    if (!composed) return null;
-    const [width, height] = [fireW, fireH];
+  /**
+   * 今の画面の設定を、焼成に渡す形にする（シードは呼び出し側で決める）。
+   * over: 本文を考えた・直したすぐあとに焼くときの、組み立てたプロンプトと大きさ（画面の値はまだ古い）
+   */
+  function currentParams(seed: number, over: ParamsOver = {}): GenParams | null {
+    const c = over.composed ?? composed;
+    if (!c) return null;
+    const [width, height] = over.size ?? [fireW, fireH];
     return {
-      positive: composed.positive,
-      negative: composed.negative,
+      positive: c.positive,
+      negative: c.negative,
       seed,
       steps,
       cfg,
@@ -799,8 +947,8 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
   const tryBase: XyBase | null = tryParams ? { params: tryParams, variables, workflowId } : null;
 
   /** 今の画面の設定から焼成の依頼を作る。 */
-  function buildRequest(): RunRequest | null {
-    const params = currentParams(0);
+  function buildRequest(over: ParamsOver = {}): RunRequest | null {
+    const params = currentParams(0, over);
     if (!params) return null;
     return {
       baseUrl,
@@ -841,25 +989,81 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
     }
   }
 
+  // 依頼文が本文に反映されていない（本文を考えたあとで依頼文を変えた、または本文をまだ考えていない）
+  const notDrafted = request.trim() !== "" && request.trim() !== draftedFrom;
+  // 「火を入れる」で、先に依頼文から本文を考える: 本文が空のとき、または本文が前の依頼文から LLM が考えたまま（手で直していない）のとき
+  const autoDraft = llmReady && request.trim() !== "" && (!body.trim() || (notDrafted && body === draftedBody));
+  // 依頼文はあるが、LLM がないので本文を作れない
+  const needLlm = !llmReady && !body.trim() && request.trim() !== "";
   const fireHint = !connected
     ? "ComfyUI に接続すると焼けます"
-    : !body.trim()
-      ? "本文を入れると焼けます"
-      : partsMissing
-        ? "別に読み込むもの（テキストエンコーダー・VAE）を選ぶと焼けます"
-        : xyBusy
-          ? "試し焼きが終わると焼けます"
-          : null;
-  const canFire = !!composed && connected && !!body.trim() && !running && !xyBusy && !partsMissing;
+    : drafting
+      ? "依頼文から本文を考えています…"
+      : fixing
+        ? "注文に合わせて本文を直しています…"
+        : !body.trim() && !autoDraft
+          ? needLlm
+            ? null
+            : "「何を焼きますか？」に書くと焼けます"
+          : partsMissing
+            ? "別に読み込むもの（テキストエンコーダー・VAE）を選ぶと焼けます"
+            : xyBusy
+              ? "試し焼きが終わると焼けます"
+              : autoDraft
+                ? body.trim()
+                  ? "依頼文が変わったので、本文を考え直してから焼きます"
+                  : "本文は、依頼文からローカル LLM が考えます"
+                : null;
+  const canFire = connected && !running && !drafting && !fixing && !xyBusy && !partsMissing && (autoDraft || (!!body.trim() && !!composed));
 
+  // 選んでいるモデルの向き（イラスト・実写。名前と付随情報から分かるときだけ）と、依頼が求める絵の種類が食い違うか
+  const styleOfModel = (c: string) => styleOf(c, ckptBase[nameKey(c)]);
+  const ckStyle = checkpoint ? styleOfModel(checkpoint) : null;
+  const wantStyle = notDrafted ? null : draftStyle;
+  const mismatch = wantStyle && ckStyle && wantStyle !== ckStyle ? wantStyle : null;
+  /** 依頼の絵の種類に向いた手持ちのモデル（今のモデルのほか。名前から分かるものだけ） */
+  const modelsFor = (want: DraftStyle) => checkpoints.filter((c) => nameKey(c) !== nameKey(checkpoint) && styleOfModel(c) === want);
+  const altModel = mismatch ? (modelsFor(mismatch)[0] ?? null) : null;
+
+  /** 「火を入れる」: 本文がなければ（前の依頼文から考えた本文のままなら）、先に依頼文から本文を考えてから焼く */
   async function start() {
-    const req = buildRequest();
-    if (!req || !canFire) return;
+    if (!canFire) return;
+    if (!autoDraft) {
+      const req = buildRequest();
+      if (req) await fire(req);
+      return;
+    }
+    const d = await draft();
+    if (!d) {
+      toast("本文を考えられなかったので、焼くのをやめました（理由は本文の欄の上に出ています）", "bad");
+      return;
+    }
+    // 依頼が求める絵の種類に、選んでいるモデルが向いていなければ、焼く前に止める（向いたモデルが手元にあるときだけ。
+    // もう一度「火を入れる」を押せば、本文はもうあるので、そのまま焼く）
+    if (d.style && ckStyle && d.style !== ckStyle && modelsFor(d.style).length > 0) {
+      toast(
+        `${STYLE_LABEL[d.style]}の依頼ですが、選んでいるモデルは${STYLE_LABEL[ckStyle]}向けです。「焼き方」の知らせからモデルを替えるか、このまま焼くなら、もう一度「火を入れる」を押してください`,
+        "warn",
+      );
+      document.getElementById("style-warn")?.scrollIntoView({ block: "center", behavior: "smooth" });
+      return;
+    }
+    const c = await api.composePrompt(d.body, baseModel, extraNegative).catch(() => null);
+    const req = c ? buildRequest({ composed: c, size: d.size }) : null;
+    if (!req) {
+      toast("本文はできましたが、プロンプトを組み立てられませんでした。もう一度「火を入れる」を押してください", "bad");
+      return;
+    }
+    await fire(req);
+  }
+
+  /** 焼成を始める（窯の中の表示をやり直す） */
+  async function fire(req: RunRequest): Promise<boolean> {
     if (missingLoras.length > 0) {
       // 焼き始めても ComfyUI に断られるので、ここで止める（ダウンロードが終われば一覧に当てはまる）
       const names = missingLoras.map((l) => shortModelName(l.name)).join("」「");
       toast(`LoRA「${names}」が ComfyUI にありません。ダウンロード中なら終わるのを待ち、要らなければ LoRA の欄で外してください`, "bad");
-      return;
+      return false;
     }
     setError(null);
     setRunNotice(null);
@@ -867,22 +1071,60 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
     setIssues([]);
     setUpdate(null);
     setUpscalingNow(false);
+    setFixError(null);
     try {
-      await api.startRun(req);
+      setMyRunId(await api.startRun(req));
       setRunning(true);
+      return true;
     } catch (e) {
       setError(String(e));
       toast(`焼き始められませんでした: ${String(e)}`, "bad");
+      return false;
     }
   }
 
-  // Ctrl+Enter: 依頼文の欄では「本文を考える」、それ以外では今のタブの「焼く」
+  /** 焼き上がりを見て、言葉で直してもう一度焼く: 本文を LLM に直してもらい（直近で除いた理由も渡す）、同じ設定で焼く */
+  async function fixAndRefire(instruction: string): Promise<boolean> {
+    if (running || fixing || drafting || !body.trim()) return false;
+    setFixing(true);
+    setFixError(null);
+    try {
+      const out = await api.llmRevise({ mode: "improve", body, instruction, issues, count: 1 }, baseModel);
+      const next = out[0];
+      if (!next) throw new Error("LLM が直した案を返しませんでした");
+      const diff = tagDiff(body, next.body);
+      setBody(next.body);
+      setDraftedBody(next.body);
+      setDraftNote(next.note);
+      setLastFix({ instruction, after: next.body, ...diff });
+      const c = await api.composePrompt(next.body, baseModel, extraNegative);
+      const req = buildRequest({ composed: c });
+      if (!req) throw new Error("焼成の依頼を作れませんでした");
+      const started = await fire(req);
+      if (started) {
+        const what = [diff.added.length ? `足した語: ${diff.added.join(", ")}` : "", diff.removed.length ? `消した語: ${diff.removed.join(", ")}` : ""].filter(Boolean).join("・");
+        toast(`「${instruction}」に合わせて本文を直し、焼き始めました${what ? `（${what}）` : ""}`, "good");
+      }
+      return started;
+    } catch (e) {
+      setFixError(`直せませんでした: ${String(e)}`);
+      return false;
+    } finally {
+      setFixing(false);
+    }
+  }
+
+  // Ctrl+Enter: 依頼文の欄では「本文を考える」、言葉で直す欄ではその欄の操作、それ以外では今のタブの「焼く」
   const onCtrlEnter = useRef<() => void>(() => {});
   onCtrlEnter.current = () => {
-    if (document.activeElement?.id === "request") {
-      if (!running && !drafting) draft();
+    const el = document.activeElement as HTMLElement | null;
+    const fixForm = el?.closest("form.words-fix") as HTMLFormElement | null;
+    if (fixForm) {
+      fixForm.requestSubmit();
+    } else if (el?.id === "request") {
+      if (!running && !drafting) void draft();
     } else if (mode === "fire") {
-      start();
+      void start();
     } else {
       tryoutStart.current?.();
     }
@@ -907,14 +1149,16 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
     setSizeOverride(null);
     setDraftNote(null);
     setDraftedFrom(request.trim());
+    forgetDraft();
     toast(`レシピ「${r.name}」を読み込みました`, "good");
     api.useRecipe(r.id).catch(() => {});
   }
 
-  const notDrafted = request.trim() !== "" && request.trim() !== draftedFrom;
   const fired = update?.fired ?? 0;
   const rejected = (update?.cracked ?? 0) + (update?.bisque ?? 0);
   const finished = update !== null && !["firing", "paused", "notice"].includes(update.phase);
+  // この画面で始めた焼成が終わったら（止まったときを除く）、言葉で直してもう一度焼ける
+  const canFixAfter = !running && update !== null && update.runId === myRunId && ["done", "gave_up", "cancelled"].includes(update.phase) && !!body.trim();
   // 今の 1 枚の進み具合（前の 1 枚・別の焼成の知らせは使わない）
   const current =
     running && update?.phase === "firing" && stepInfo && stepInfo.id === update.runId && stepInfo.attempt === fired + rejected ? stepInfo : null;
@@ -968,7 +1212,7 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
               disabled={running || drafting}
             />
             <div className="row-actions">
-              <button type="button" className="btn soft" onClick={draft} disabled={running || drafting || !request.trim()} title="依頼文の欄で Ctrl+Enter でも考えます">
+              <button type="button" className="btn soft" onClick={() => void draft()} disabled={running || drafting || fixing || !request.trim()} title="依頼文の欄で Ctrl+Enter でも考えます">
                 {drafting ? "本文を考えています…" : "本文を考える（ローカルLLM）"}
               </button>
               <button type="button" className="btn" onClick={() => setPickerOpen(true)} disabled={running}>
@@ -978,7 +1222,20 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
                 作例から選ぶ
               </button>
               {draftNote && <span className="muted">LLM のメモ: {draftNote}</span>}
+              {draftOrient && (
+                <span className="muted">
+                  構図は{ORIENTATIONS.find((o) => o.value === draftOrient)?.label}にしました（LLM のおすすめ。「焼き方」の「構図」で変えられます）
+                </span>
+              )}
             </div>
+            {!llmReady && (
+              <p className="llm-need">
+                依頼文から本文を作るには、ローカル LLM（Ollama・LM Studio）が要ります。本文に英語のタグを直接書けば、LLM がなくても焼けます。
+                <button type="button" className="btn small" onClick={onOpenLlmSettings}>
+                  設定の「接続」を開く
+                </button>
+              </p>
+            )}
             {bodyError && (
               <p className="error" role="alert">
                 {bodyError}
@@ -993,19 +1250,48 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
                 id="body"
                 className="textarea"
                 rows={3}
-                placeholder="上の「本文を考える」で依頼文から作るか、ここに直接書きます（例: 1girl, holding umbrella, train station, night, rain）"
+                placeholder="空のままでも、「火を入れる」で依頼文から LLM が考えます。英語のタグを直接書いてもかまいません（例: 1girl, holding umbrella, train station, night, rain）"
                 value={body}
                 onChange={(e) => setBody(e.target.value)}
-                disabled={running}
+                disabled={running || drafting}
               />
             </div>
-            {notDrafted && (
-              <p role="status" className="warn-text">
-                {body.trim()
-                  ? "依頼文はまだ本文に反映されていません。焼くのはこの本文です。依頼文どおりにするなら「本文を考える」を押してください。"
-                  : "依頼文はまだ本文になっていません。「本文を考える」を押してください。"}
+            {lastFix && lastFix.after === body && (lastFix.added.length > 0 || lastFix.removed.length > 0) && (
+              <p className="fix-diff" role="status">
+                <span>「{lastFix.instruction}」で直しました:</span>
+                {lastFix.added.map((t) => (
+                  <span key={`+${t}`} className="chip fix-add">
+                    ＋{t}
+                  </span>
+                ))}
+                {lastFix.removed.map((t) => (
+                  <span key={`-${t}`} className="chip fix-del">
+                    －{t}
+                  </span>
+                ))}
               </p>
             )}
+            {notDrafted &&
+              (!body.trim() ? (
+                llmReady && (
+                  <p role="status" className="muted" style={{ margin: 0 }}>
+                    「火を入れる」を押すと、依頼文から LLM が本文を考えて、そのまま焼きます。先に本文を見たいときは「本文を考える」を押してください。
+                  </p>
+                )
+              ) : autoDraft ? (
+                <p role="status" className="muted" style={{ margin: 0 }}>
+                  依頼文が変わりました。「火を入れる」を押すと、本文を考え直してから焼きます。
+                </p>
+              ) : (
+                <p role="status" className="warn-text">
+                  依頼文はまだ本文に反映されていません。焼くのはこの本文です。
+                  {llmReady && (
+                    <button type="button" className="btn small" onClick={() => void draft()} disabled={running || drafting}>
+                      依頼文から本文を考え直す
+                    </button>
+                  )}
+                </p>
+              ))}
             {placeholders.variables.length > 0 && (
               <div className="grid-2">
                 {placeholders.variables.map((v) => (
@@ -1166,7 +1452,7 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
                   </button>
                 </div>
               ) : checkpoints.length > 0 ? (
-                <select id="ckpt" className="select" value={checkpoint} onChange={(e) => setCheckpoint(e.target.value)} disabled={running}>
+                <select id="ckpt" className="select" value={checkpoint} onChange={(e) => pickCheckpoint(e.target.value)} disabled={running}>
                   {!checkpoint && <option value="">選んでください</option>}
                   {checkpoint && !checkpoints.includes(checkpoint) && <option value={checkpoint}>{checkpoint}（ComfyUI に見つかりません）</option>}
                   {checkpoints.map((c) => (
@@ -1177,6 +1463,27 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
                 </select>
               ) : (
                 <input id="ckpt" className="input" value={checkpoint} placeholder="例: anime-xl-v3.safetensors" onChange={(e) => setCheckpoint(e.target.value)} disabled={running} />
+              )}
+              {aligned && aligned.model === checkpoint && (
+                <p className="aligned-note" role="status">
+                  {aligned.text}
+                  <button type="button" className="btn small" onClick={undoAlign} disabled={running}>
+                    元に戻す
+                  </button>
+                </p>
+              )}
+              {mismatch && ckStyle && (
+                <div id="style-warn" className="style-warn" role="status">
+                  <span>
+                    依頼は{STYLE_LABEL[mismatch]}ですが、このモデルは{STYLE_LABEL[ckStyle]}向けのようです（名前と付随情報から見ています）。
+                    {!altModel && `${STYLE_LABEL[mismatch]}向けのモデルは、サイトの画面（Civitai など）から入れられます。`}
+                  </span>
+                  {altModel && (
+                    <button type="button" className="btn small" onClick={() => pickCheckpoint(altModel)} disabled={running}>
+                      {STYLE_LABEL[mismatch]}向けの「{shortModelName(altModel)}」にする
+                    </button>
+                  )}
+                </div>
               )}
             </div>
             {/* 拡散モデルだけのモデル（Anima など）: テキストエンコーダー・VAE を別のファイルから読む */}
@@ -1279,6 +1586,7 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
                   onChange={(e) => {
                     setBaseModel(e.target.value as BaseModel);
                     setSizeOverride(null);
+                    setAligned(null);
                   }}
                   disabled={running}
                 >
@@ -1298,6 +1606,8 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
                   onChange={(e) => {
                     setOrientation(e.target.value as Orientation);
                     setSizeOverride(null);
+                    setOrientationPicked(true);
+                    setDraftOrient(null);
                   }}
                   disabled={running}
                 >
@@ -1487,15 +1797,24 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
               <div className="grid-2">
                 <div className="field">
                   <label htmlFor="steps">ステップ数</label>
-                  <input id="steps" className="input" type="number" min={1} max={150} value={steps} onChange={(e) => setSteps(Number(e.target.value))} disabled={running} />
+                  <input id="steps" className="input" type="number" min={1} max={150} value={steps} onChange={(e) => {
+                      setSteps(Number(e.target.value));
+                      setAligned(null);
+                    }} disabled={running} />
                 </div>
                 <div className="field">
                   <label htmlFor="cfg">CFG</label>
-                  <input id="cfg" className="input" type="number" min={1} max={20} step={0.5} value={cfg} onChange={(e) => setCfg(Number(e.target.value))} disabled={running} />
+                  <input id="cfg" className="input" type="number" min={1} max={20} step={0.5} value={cfg} onChange={(e) => {
+                      setCfg(Number(e.target.value));
+                      setAligned(null);
+                    }} disabled={running} />
                 </div>
                 <div className="field">
                   <label htmlFor="sampler">サンプラー</label>
-                  <select id="sampler" className="select" value={sampler} onChange={(e) => setSampler(e.target.value)} disabled={running}>
+                  <select id="sampler" className="select" value={sampler} onChange={(e) => {
+                      setSampler(e.target.value);
+                      setAligned(null);
+                    }} disabled={running}>
                     {(samplers.includes(sampler) ? samplers : [sampler, ...samplers]).map((s) => (
                       <option key={s} value={s}>
                         {s}
@@ -1505,7 +1824,10 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
                 </div>
                 <div className="field">
                   <label htmlFor="scheduler">スケジューラー</label>
-                  <select id="scheduler" className="select" value={scheduler} onChange={(e) => setScheduler(e.target.value)} disabled={running}>
+                  <select id="scheduler" className="select" value={scheduler} onChange={(e) => {
+                      setScheduler(e.target.value);
+                      setAligned(null);
+                    }} disabled={running}>
                     {(schedulers.includes(scheduler) ? schedulers : [scheduler, ...schedulers]).map((s) => (
                       <option key={s} value={s}>
                         {s}
@@ -1726,6 +2048,22 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
                         </button>
                       </div>
                     )}
+                    {canFixAfter && (
+                      <WordsFix
+                        id="fire-fix"
+                        title="思っていたのと違ったら、どう直すかを書いてください（LLM が本文を直して、同じ設定でもう一度焼きます）"
+                        action="直してもう一度焼く"
+                        busy={fixing ? "本文を直しています…" : null}
+                        blocked={!llmReady ? "設定の「接続」でローカル LLM を選ぶと使えます。" : !connected ? "ComfyUI につながると使えます。" : null}
+                        blockedAction={!llmReady ? { label: "設定を開く", onClick: onOpenLlmSettings } : undefined}
+                        onSubmit={fixAndRefire}
+                      />
+                    )}
+                    {fixError && (
+                      <p className="error" role="alert">
+                        {fixError}
+                      </p>
+                    )}
                   </>
                 ) : upActive ? (
                   <UpscaleQueueView status={upq} factor={upscaleFactor} onOpenKilnOut={onOpenKilnOut} />
@@ -1898,8 +2236,16 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
                   </span>
                 )}
                 {fireHint && <span className="bar-hint">{fireHint}</span>}
-                <button type="button" className="btn primary big flame-btn" onClick={start} disabled={!canFire}>
-                  火を入れる（{target} 枚焼く）
+                {needLlm && connected && (
+                  <span className="bar-hint wrap">
+                    依頼文から焼くには、ローカル LLM の設定が要ります
+                    <button type="button" className="btn small" onClick={onOpenLlmSettings}>
+                      設定を開く
+                    </button>
+                  </span>
+                )}
+                <button type="button" className="btn primary big flame-btn" onClick={() => void start()} disabled={!canFire}>
+                  {drafting ? "本文を考えています…" : fixing ? "本文を直しています…" : `火を入れる（${target} 枚焼く）`}
                   <span className="kbd" aria-hidden="true">
                     Ctrl+Enter
                   </span>

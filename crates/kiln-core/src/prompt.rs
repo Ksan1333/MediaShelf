@@ -133,6 +133,21 @@ pub fn split_tags(prompt: &str) -> Vec<String> {
         .collect()
 }
 
+/// プロンプトがタグの並び（カンマで区切った短い語）か、文章かを見分ける。
+/// 3 つ以上に区切れていて、1 つの区切りが平均 4 語以下ならタグとみなす。
+pub fn looks_like_tags(prompt: &str) -> bool {
+    let parts: Vec<&str> = prompt
+        .split([',', '\n'])
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .collect();
+    if parts.len() < 3 {
+        return false;
+    }
+    let words: usize = parts.iter().map(|p| p.split_whitespace().count()).sum();
+    words as f32 / parts.len() as f32 <= 4.0
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Composed {
     pub positive: String,
@@ -184,6 +199,20 @@ pub fn compose(body: &str, base: BaseModel, extra_negative: &[&str]) -> Composed
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn tells_tags_from_sentences() {
+        use super::looks_like_tags;
+        assert!(looks_like_tags("1girl, long hair, rain, night"));
+        assert!(looks_like_tags(
+            "photo of a young woman by a cafe window, reading a book, soft window light, warm tones, 50mm"
+        ));
+        assert!(!looks_like_tags("A cabin in fog at dawn, warm light."));
+        assert!(!looks_like_tags(
+            "A young woman reading by the window, soft light, in the style of an old film photo."
+        ));
+        assert!(!looks_like_tags(""));
+    }
+
     #[test]
     fn prepends_only_missing_character_tags() {
         use super::prepend_tags;

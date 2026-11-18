@@ -904,6 +904,17 @@ async fn enqueue_from_images(
     off_main(move || rerun::enqueue(&app, items, mode)).await
 }
 
+/// 選んだ焼いた画像のプロンプトを、言葉の注文に合わせてローカル LLM に直してもらい、焼成の予約に入れる。焼成中は断る。
+#[tauri::command]
+async fn rerun_with_words(
+    app: AppHandle,
+    items: Vec<rerun::RerunItem>,
+    instruction: String,
+    keep_seed: bool,
+) -> Result<rerun::WordsResult, String> {
+    rerun::enqueue_with_words(&app, items, &instruction, keep_seed).await
+}
+
 /// KSampler で選べるサンプラーとスケジューラー。
 #[tauri::command]
 async fn sampler_options(base_url: String) -> Result<(Vec<String>, Vec<String>), String> {
@@ -1771,6 +1782,7 @@ pub fn run() {
             upqueue::upscale_status,
             upqueue::cancel_upscale,
             enqueue_from_images,
+            rerun_with_words,
             upscale_models,
             export_images,
             export_dir,

@@ -8,11 +8,15 @@
 //! - アップスケールした画像の再生成は、焼き上がったらアップスケールもする（窯出しの 1 枚ずつのときと同じ）
 //! - プロンプトは画像に入っている、焼いたときの文をそのまま使う（品質タグを足し、ワイルドカードを選んだあとの文）
 //! - 自作のワークフローで焼いた画像も、同梱の標準のワークフローで焼く（どのワークフローかは画像から分からないため）
+//! - 言葉で直す: プロンプトの本文を、日本語の注文（例: 「もっと笑顔に」）に合わせてローカル LLM に直してもらってから入れる。
+//!   品質タグは LLM に渡さず、直したあとで前に戻す。構図を残すなら同じシード、残さないならシードだけ変える
 
 use std::{path::Path, sync::atomic::Ordering};
 
 use kiln_core::{
+    llm::{self, ReviseMode, ReviseRequest},
     metadata,
+    prompt::{self, BaseModel},
     workflow::{GenParams, InitImage, LoraSpec},
 };
 use serde::{Deserialize, Serialize};
@@ -184,9 +188,171 @@ pub fn enqueue(app: &AppHandle, items: Vec<RerunItem>, mode: RerunMode) -> Resul
     })
 }
 
+/// 言葉で直した 1 枚の本文（直す前と後）
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WordsChange {
+    /// 直す前の本文（品質タグを除いたもの）
+    pub before: String,
+    /// LLM が直した本文
+    pub after: String,
+    /// LLM のひとこと（日本語）
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WordsResult {
+    pub queued: u32,
+    /// 入れられなかったもの（「見出し: 理由」）
+    pub failed: Vec<String>,
+    /// 焼成の予約を一時停止している（再開するまで焼かない）
+    pub paused: bool,
+    /// 予約に入れたものの、直す前と後の本文（入れた順）
+    pub changes: Vec<WordsChange>,
+}
+
+/// LLM で直している進み具合（窯出しの「LLM が直しています（2 / 3）」）
+#[derive(Debug, Clone, Serialize)]
+struct WordsProgress {
+    done: usize,
+    total: usize,
+}
+
+const LLM_BUSY: &str = "焼成中は VRAM を空けるため、LLM を使えません。焼成が終わってから試してください";
+
+/// プロンプトを品質タグと本文に分け、本文を LLM の直した本文に替える。
+fn replace_body(positive: &str, revised: &str) -> String {
+    let (quality, _) = llm::split_quality(positive);
+    if quality.is_empty() {
+        revised.to_string()
+    } else {
+        format!("{}, {}", quality.join(", "), revised)
+    }
+}
+
+/// 1 枚の焼成の依頼を作り、本文を LLM に直してもらう。失敗したら（理由, 残りもやめるか）
+async fn revise_one(
+    app: &AppHandle,
+    cfg: &llm::LlmConfig,
+    id: i64,
+    instruction: &str,
+    mode: RerunMode,
+) -> Result<(serde_json::Value, WordsChange), (String, bool)> {
+    // 途中で焼成が始まったら（別の予約・焼成の画面）、LLM は使えないので残りもやめる
+    if app.state::<AppState>().running.load(Ordering::SeqCst) {
+        return Err((LLM_BUSY.into(), true));
+    }
+    let mut req = request_from_image(app, id, mode).map_err(|e| (e, false))?;
+    let positive = req["params"]["positive"].as_str().unwrap_or_default().to_string();
+    let (_, body) = llm::split_quality(&positive);
+    if body.trim().is_empty() {
+        return Err(("プロンプトが読めないため、直せません".into(), false));
+    }
+    // LLM に効くのは書き方（タグか文章か）だけなので、本文の書き方に合うベースモデルを渡す
+    let base = if prompt::looks_like_tags(&body) { BaseModel::Sdxl } else { BaseModel::Flux };
+    let ask = ReviseRequest {
+        mode: ReviseMode::Improve,
+        body: body.clone(),
+        instruction: instruction.to_string(),
+        issues: Vec::new(),
+        count: 1,
+    };
+    let revised = llm::revise(cfg, base, &ask)
+        .await
+        .map_err(|e| {
+            // LLM に届かない・モデルがないなら、残りも同じなのでやめる
+            let stop = matches!(e, llm::LlmError::Unreachable(_) | llm::LlmError::NoModel);
+            (e.to_string(), stop)
+        })?
+        .into_iter()
+        .next()
+        .ok_or(("LLM が直した案を返しませんでした".to_string(), false))?;
+    req["params"]["positive"] = serde_json::Value::String(replace_body(&positive, &revised.body));
+    serde_json::from_value::<RunRequest>(req.clone()).map_err(|e| (format!("焼成の依頼を作れません: {e}"), false))?;
+    Ok((
+        req,
+        WordsChange {
+            before: body,
+            after: revised.body,
+            note: revised.note,
+        },
+    ))
+}
+
+/// 選んだ焼いた画像のプロンプトを、言葉の注文（例: 「もっと笑顔に」）に合わせて 1 枚ずつローカル LLM に直してもらい、
+/// 全部を直してから焼成の予約に入れる（先に入れると焼成が始まり、残りで LLM を使えなくなるため）。
+pub async fn enqueue_with_words(
+    app: &AppHandle,
+    items: Vec<RerunItem>,
+    instruction: &str,
+    keep_seed: bool,
+) -> Result<WordsResult, String> {
+    let state = app.state::<AppState>();
+    let instruction = instruction.trim();
+    if instruction.is_empty() {
+        return Err("どう直すかを書いてください".into());
+    }
+    if state.running.load(Ordering::SeqCst) {
+        return Err(LLM_BUSY.into());
+    }
+    let cfg = state.store.lock().unwrap().settings().map_err(|e| e.to_string())?.llm;
+    if cfg.model.trim().is_empty() {
+        return Err(llm::LlmError::NoModel.to_string());
+    }
+    let mode = if keep_seed { RerunMode::Same } else { RerunMode::Seed };
+    let total = items.len();
+    let mut ready = Vec::new();
+    let mut failed = Vec::new();
+    for (i, item) in items.into_iter().enumerate() {
+        let label: String = item.label.trim().chars().take(80).collect();
+        match revise_one(app, &cfg, item.id, instruction, mode).await {
+            Ok((req, change)) => ready.push((label, req, change)),
+            Err((e, stop)) => {
+                failed.push(format!("{label}: {e}"));
+                if stop {
+                    break;
+                }
+            }
+        }
+        let _ = app.emit("words-progress", WordsProgress { done: i + 1, total });
+    }
+    let mut changes = Vec::new();
+    for (label, req, change) in ready {
+        let result = state
+            .store
+            .lock()
+            .unwrap()
+            .enqueue(&label, 1, &req.to_string(), None, runner::now_secs())
+            .map_err(|e| e.to_string());
+        match result {
+            Ok(_) => changes.push(change),
+            Err(e) => failed.push(format!("{label}: {e}")),
+        }
+    }
+    if !changes.is_empty() {
+        let _ = app.emit("queue-update", ());
+    }
+    Ok(WordsResult {
+        queued: changes.len() as u32,
+        failed,
+        paused: state.queue_paused.load(Ordering::SeqCst),
+        changes,
+    })
+}
+
 #[cfg(test)]
 mod tests {
-    use super::full_size;
+    use super::{full_size, replace_body};
+
+    #[test]
+    fn replaces_only_the_body_and_keeps_quality_tags_in_front() {
+        assert_eq!(
+            replace_body("masterpiece, best quality, 1girl, rain", "1girl, smile, rain, night"),
+            "masterpiece, best quality, 1girl, smile, rain, night"
+        );
+        assert_eq!(replace_body("A cabin in fog.", "A cabin in fog at night."), "A cabin in fog at night.");
+    }
 
     #[test]
     fn full_size_keeps_small_images_and_shrinks_big_ones() {

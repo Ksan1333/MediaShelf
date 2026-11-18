@@ -48,6 +48,8 @@ interface Props {
   tab: SettingsTab;
   /** ほかの画面から節を指定して開いた回（変わったら、その節へ送る） */
   jump: number;
+  /** 節へ送ったあと、窓の真ん中に出して選んでおく欄の id（焼成の画面の「設定を開く」なら llm-model） */
+  focus?: string | null;
   /** いま見ている節が変わった（覚えておく） */
   onTab: (t: SettingsTab) => void;
 }
@@ -76,7 +78,7 @@ function NumberField(props: { id: string; label: string; value: number; step?: n
   );
 }
 
-export function SettingsScreen({ settings, onSaved, tab, jump, onTab }: Props) {
+export function SettingsScreen({ settings, onSaved, tab, jump, focus = null, onTab }: Props) {
   const [draft, setDraft] = useState<Settings>(settings);
   // 手で変えたか。変えていなければ、外で更新された設定（読み込みの完了、窯出しでの書き出し設定の保存など）に追従する
   const [dirty, setDirty] = useState(false);
@@ -306,7 +308,8 @@ export function SettingsScreen({ settings, onSaved, tab, jump, onTab }: Props) {
 
   // ---- 目次（MediaShelf の設定と同じ。ガイドと共通の部品）: 選ぶとその節へ送り、スクロールすると目次の印がいま見ている節に動く。
   // 開いたとき・ほかの画面から節を指定して開いたとき（窯の温度の画面の「しきい値を変える」など）は、その節へ
-  const { pageRef, current, go } = useTocScroll(SECTIONS, "settings-", tab, jump);
+  // 欄まで指定されたとき（焼成の画面の「設定を開く」）は、節へ送ったあと、その欄を窓の真ん中に出して選んでおく
+  const { pageRef, current, go } = useTocScroll(SECTIONS, "settings-", tab, jump, focus);
   // いま見ている節を覚えておく（ほかの画面へ行って戻ったときも、同じ節を開く）
   useEffect(() => {
     if (current !== tab) onTab(current);
