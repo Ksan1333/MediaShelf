@@ -2572,10 +2572,10 @@ button.pot {
   box-shadow: 0 0 0 2px var(--accent);
 }
 
+/* 器の画像（body の直下に、画面の中に収まる場所を測って出す） */
 .pot-peek {
-  position: absolute;
-  bottom: calc(100% + 8px);
-  z-index: 30;
+  position: fixed;
+  z-index: 1000;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -2587,33 +2587,23 @@ button.pot {
   box-shadow: 0 12px 32px rgb(0 0 0 / 0.35);
   font-size: 13px;
   color: var(--sub);
-  opacity: 0;
-  visibility: hidden;
-  transform: translateY(4px);
-  transition: opacity 0.12s ease-out, transform 0.12s ease-out, visibility 0.12s;
   pointer-events: none;
-}
-
-.pot-peek.left {
-  left: 0;
-}
-
-.pot-peek.right {
-  right: 0;
+  animation: pot-peek-in 0.12s ease-out;
 }
 
 .pot-peek img {
   display: block;
   width: 100%;
+  max-height: var(--peek-img-max, 60vh);
+  object-fit: contain;
   border-radius: 8px;
 }
 
-.pot.has-image:not(.touch):hover .pot-peek,
-.pot.has-image:focus-visible .pot-peek,
-.pot.has-image.pinned .pot-peek {
-  opacity: 1;
-  visibility: visible;
-  transform: none;
+@keyframes pot-peek-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
 }
 
 /* 導火線の上の器（1 枚ごとの区切り）。縄に通し、火花がそこまで来たら焼き上がりの器に変わる */
@@ -2718,7 +2708,7 @@ button.pot {
 
 @media (prefers-reduced-motion: reduce) {
   .pot-peek {
-    transition: none;
+    animation: none;
   }
 }
 

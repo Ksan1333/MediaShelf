@@ -1,5 +1,24 @@
 // Kiln らしさを出す小さな部品: ロゴ、導火線、器。
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { createPortal } from "react-dom";
+
+/** 器の画像を浮かべる場所（画面の中に収まるように、上下の広いほうに出し、高さも空いている分までにする） */
+function peekPlace(el: HTMLElement): CSSProperties {
+  const r = el.getBoundingClientRect();
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const gap = 8;
+  const margin = 8;
+  const width = Math.min(260, vw - margin * 2);
+  const left = Math.max(margin, Math.min(r.left + r.width / 2 - width / 2, vw - width - margin));
+  const above = r.top - gap - margin;
+  const below = vh - r.bottom - gap - margin;
+  // 画像の下の文と余白の分を引いた高さまで画像を縮める
+  const room = Math.max(above, below);
+  const imgMax = Math.max(80, room - 44);
+  const base: CSSProperties = { left, width, ["--peek-img-max" as string]: `${imgMax}px` };
+  return above >= below ? { ...base, bottom: vh - r.top + gap } : { ...base, top: r.bottom + gap };
+}
 
 /**
  * サイドバーの見出しカードに置くロゴ（アプリのアイコンと同じ窯と炎）。
@@ -168,17 +187,29 @@ export function Pot({
 }) {
   const p = POT[state];
   const name = label ?? p.label;
-  // 画面の右半分にある器は、画像を左へ広げる（はみ出さないように）
-  const [side, setSide] = useState<"left" | "right">("left");
+  // 画像を浮かべる場所（画面の中に収める。器の並びがはみ出しを切るので、画面のいちばん上に出す）
+  const [spot, setSpot] = useState<CSSProperties | null>(null);
+  // カーソルが乗っている・キーで選んでいる
+  const [hover, setHover] = useState(false);
+  const [keyFocus, setKeyFocus] = useState(false);
   // 押して出したまま（もう一度押す・ほかの所を押す・Esc で消える）
   const [pinned, setPinned] = useState(false);
   // 指（ペン）で押したか。押したあとはカーソルが乗ったままの扱いになるので、乗せたときの表示を使わない
   const [touch, setTouch] = useState(false);
   const ref = useRef<HTMLButtonElement>(null);
-  const place = (el: HTMLElement) => {
-    const r = el.getBoundingClientRect();
-    setSide(r.left + r.width / 2 > window.innerWidth / 2 ? "right" : "left");
-  };
+  const place = (el: HTMLElement) => setSpot(peekPlace(el));
+  const open = !!image && (pinned || keyFocus || (hover && !touch));
+  // 出している間にスクロール・窓の大きさが変わったら置き直す
+  useEffect(() => {
+    if (!open) return;
+    const again = () => ref.current && setSpot(peekPlace(ref.current));
+    window.addEventListener("scroll", again, true);
+    window.addEventListener("resize", again);
+    return () => {
+      window.removeEventListener("scroll", again, true);
+      window.removeEventListener("resize", again);
+    };
+  }, [open]);
   useEffect(() => {
     if (!pinned) return;
     const away = (e: PointerEvent) => {
@@ -212,19 +243,30 @@ export function Pot({
       onPointerEnter={(e) => {
         if (e.pointerType === "mouse") setTouch(false);
         place(e.currentTarget);
+        setHover(true);
       }}
+      onPointerLeave={() => setHover(false)}
       onPointerDown={(e) => setTouch(e.pointerType !== "mouse")}
-      onFocus={(e) => place(e.currentTarget)}
+      onFocus={(e) => {
+        place(e.currentTarget);
+        setKeyFocus(e.currentTarget.matches(":focus-visible"));
+      }}
+      onBlur={() => setKeyFocus(false)}
       onClick={(e) => {
         place(e.currentTarget);
         setPinned((v) => !v);
       }}
     >
       <PotSvg state={state} size={size} />
-      <span className={`pot-peek ${side}`} aria-hidden="true">
-        <img src={image} alt="" loading="lazy" />
-        <span>{name}</span>
-      </span>
+      {open &&
+        spot &&
+        createPortal(
+          <span className="pot-peek" style={spot} aria-hidden="true">
+            <img src={image} alt="" />
+            <span>{name}</span>
+          </span>,
+          document.body,
+        )}
     </button>
   );
 }
