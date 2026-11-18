@@ -262,6 +262,9 @@ pub async fn run(app: &AppHandle) -> Vec<Check> {
         });
     }
 
+    // ろくろ（任意。動画のモデルと拡張ノード）
+    out.extend(rokuro_checks(&crate::rokuro_setup::status(app).await));
+
     // Civitai（任意）
     out.push(if crate::materials::token().is_some() {
         check("Civitai の API トークン", Level::Ok, "保存されています", "")
@@ -274,5 +277,49 @@ pub async fn run(app: &AppHandle) -> Vec<Check> {
         )
     });
 
+    out
+}
+
+/// ろくろの段ごとの確かめ（標準は入れていなくても注意だけ。高画質は、入れかけのときだけ出す）。
+fn rokuro_checks(st: &crate::rokuro_setup::SetupStatus) -> Vec<Check> {
+    let mut out = Vec::new();
+    for set in &st.sets {
+        let any = set.files.iter().any(|f| f.state != "missing");
+        let label = match set.key {
+            "standard" => "ろくろ（動画）の標準の段",
+            "high" => "ろくろの高画質の段",
+            _ => "ろくろの速く挽く",
+        };
+        if set.key != "standard" && !any && !(set.key == "high" && st.gguf_installed) {
+            continue;
+        }
+        if set.ready {
+            out.push(check(label, Level::Ok, "モデルとノードがそろっています", ""));
+            continue;
+        }
+        let mut what = Vec::new();
+        let missing: Vec<&str> = set.files.iter().filter(|f| f.state == "missing").map(|f| f.file.name).collect();
+        let off: Vec<&str> = set.files.iter().filter(|f| f.state == "off").map(|f| f.file.name).collect();
+        if !missing.is_empty() {
+            what.push(format!("ないモデル: {}", missing.join("・")));
+        }
+        if !off.is_empty() {
+            what.push(format!("OFF（退避中）: {}", off.join("・")));
+        }
+        if !set.missing_nodes.is_empty() {
+            what.push(format!("ComfyUI にないノード: {}", set.missing_nodes.join("・")));
+        }
+        if !st.comfy_reachable {
+            what.push("ComfyUI に接続できないため、ノードは確かめていません".into());
+        }
+        let fix = if set.missing_nodes.iter().any(|n| n == "UnetLoaderGGUF") && st.gguf_installed {
+            "拡張ノード ComfyUI-GGUF は入っています。ComfyUI を再起動してください".to_string()
+        } else if set.key == "standard" && !any {
+            "動画を作るときは、ろくろの画面の「ろくろを準備する」で入れてください（約 18GB）".to_string()
+        } else {
+            "ろくろの画面の「ろくろを準備する」で入れる（OFF のものは ON に戻す）か、ComfyUI を新しくしてください".to_string()
+        };
+        out.push(check(label, Level::Warn, what.join("。"), fix));
+    }
     out
 }

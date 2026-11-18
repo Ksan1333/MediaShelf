@@ -2,13 +2,15 @@
 import { useEffect, useState } from "react";
 import { api, formatBytes, type DiskUsage } from "../lib/api";
 
-const ROWS: { key: keyof Omit<DiskUsage, "imagesDir">; label: string }[] = [
+const ROWS: { key: keyof Omit<DiskUsage, "imagesDir" | "videosDir">; label: string }[] = [
   { key: "fired", label: "焼き上がり" },
   { key: "rejected", label: "ひび割れ・素焼き" },
   { key: "upscaled", label: "アップスケール後" },
   { key: "tryout", label: "試し焼き" },
   { key: "exports", label: "書き出し" },
   { key: "backups", label: "バックアップ" },
+  { key: "videos", label: "ろくろの動画" },
+  { key: "slumpedVideos", label: "へたりの動画" },
 ];
 
 export function DiskPanel() {
@@ -17,8 +19,12 @@ export function DiskPanel() {
   const [preview, setPreview] = useState<{ images: number; bytes: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const [slumped, setSlumped] = useState<[number, number] | null>(null);
 
-  const reload = () => api.diskUsage().then(setUsage).catch(() => setUsage(null));
+  const reload = () => {
+    api.diskUsage().then(setUsage).catch(() => setUsage(null));
+    api.cleanSlumpedClips(false).then(setSlumped).catch(() => setSlumped(null));
+  };
   useEffect(() => {
     reload();
   }, []);
@@ -38,6 +44,21 @@ export function DiskPanel() {
         text: `${r.images} 枚（${formatBytes(r.bytes)}）をごみ箱へ移しました。${r.failed.length ? ` 移せなかったもの: ${r.failed.slice(0, 3).join(" / ")}` : ""}`,
       });
       setPreview(await api.cleanRejected(days, false));
+      reload();
+    } catch (e) {
+      setMessage({ ok: false, text: String(e) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** へたりの動画（★も採用もないもの）をごみ箱へ */
+  async function cleanSlumped() {
+    setBusy(true);
+    setMessage(null);
+    try {
+      const [n, bytes] = await api.cleanSlumpedClips(true);
+      setMessage({ ok: true, text: `へたりの動画 ${n} 本（${formatBytes(bytes)}）をごみ箱へ移しました` });
       reload();
     } catch (e) {
       setMessage({ ok: false, text: String(e) });
@@ -82,6 +103,11 @@ export function DiskPanel() {
         <button type="button" className="btn" onClick={clean} disabled={busy || !preview || preview.images === 0}>
           {busy ? "移しています…" : preview ? `${preview.images} 枚（${formatBytes(preview.bytes)}）をごみ箱へ移す` : "数えています…"}
         </button>
+        {slumped && slumped[0] > 0 && (
+          <button type="button" className="btn" onClick={cleanSlumped} disabled={busy}>
+            へたりの動画 {slumped[0]} 本（{formatBytes(slumped[1])}）をごみ箱へ移す
+          </button>
+        )}
       </div>
       <span className="muted">
         ファイルは OS のごみ箱へ移すので、間違えても戻せます。判定の記録とタグは、破綻スコアの学習と傾向分析のために残します。

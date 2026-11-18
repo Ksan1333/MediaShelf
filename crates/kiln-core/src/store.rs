@@ -1970,6 +1970,8 @@ impl Store {
             ("images", "path"),
             ("images", "upscaled"),
             ("xy_cells", "path"),
+            // ろくろの元の画像（窯出しの画像なら画像のフォルダの中）
+            ("clips", "source_path"),
         ] {
             n += self.conn.execute(
                 &format!(

@@ -20,6 +20,10 @@ pub struct Usage {
     /// 画像フォルダ全体（記録にないファイルも含む）
     pub images_total: Bucket,
     pub images_dir: String,
+    /// ろくろの動画（挽き上がり・採用と、へたり）
+    pub videos: Bucket,
+    pub slumped_videos: Bucket,
+    pub videos_dir: String,
 }
 
 pub fn usage(app: &AppHandle) -> Result<Usage, String> {
@@ -60,7 +64,23 @@ pub fn usage(app: &AppHandle) -> Result<Usage, String> {
     } else {
         settings.backup_dir.trim().into()
     });
+    let slumped: Vec<String> = state
+        .store
+        .lock()
+        .unwrap()
+        .slumped_clip_files()
+        .map(|rows| rows.into_iter().flat_map(|(_, p, t, l)| [Some(p), t, l]).flatten().collect())
+        .unwrap_or_default();
+    let slumped_videos = disk::files_size(slumped.iter().map(String::as_str));
+    let all_videos = disk::dir_size(&crate::rokuro::videos_dir(app));
+    let videos = Bucket {
+        files: all_videos.files.saturating_sub(slumped_videos.files),
+        bytes: all_videos.bytes.saturating_sub(slumped_videos.bytes),
+    };
     Ok(Usage {
+        videos,
+        slumped_videos,
+        videos_dir: crate::rokuro::videos_dir(app).display().to_string(),
         fired,
         rejected,
         upscaled,

@@ -832,4 +832,74 @@ mod tests {
         p.filename_prefix = "kiln-r0/clip".into();
         println!("GRAPH{}", build_clip_graph(&p));
     }
+    /// 実機の試し: 本物の ComfyUI（127.0.0.1:8188）で、試しの段を 1 本挽き、最後のコマから続きを挽いてつなぐ。
+    /// `KILN_ROKURO_IMAGE` に元の画像（なければ ComfyUI の input の example.png）、`KILN_ROKURO_OUT` に書き出す場所。
+    /// `cargo test -p kiln-core --lib rokuro::tests::real_comfyui_clip_and_join -- --ignored --nocapture`
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore]
+    async fn real_comfyui_clip_and_join() {
+        use crate::clip_gate::{self, ClipGateConfig, Thumb};
+        use crate::comfy::ComfyClient;
+        use std::time::{Duration, Instant};
+        let image = std::env::var("KILN_ROKURO_IMAGE").unwrap_or_else(|_| {
+            format!("{}/.ksanhub/Kiln/ComfyUI/ComfyUI/input/example.png", std::env::var("USERPROFILE").unwrap())
+        });
+        let out = std::path::PathBuf::from(std::env::var("KILN_ROKURO_OUT").expect("KILN_ROKURO_OUT"));
+        std::fs::create_dir_all(&out).unwrap();
+        let tier = std::env::var("KILN_ROKURO_TIER").ok().and_then(|t| Tier::from_key(&t)).unwrap_or(Tier::Trial);
+        let client = ComfyClient::new("http://127.0.0.1:8188", "kiln-test-rokuro");
+        let bytes = std::fs::read(&image).unwrap();
+        let src = image::load_from_memory(&bytes).unwrap();
+        let size = pick_size(tier, src.width(), src.height());
+        let (png, _, _) = prepare_image(&bytes, size).unwrap();
+        let source = Thumb::from_bytes(&png).unwrap();
+
+        // 1 本挽いて、受け取って判定する
+        let throw = async |img: &str, name: &str| {
+            let up = client.upload_image(std::fs::read(img).unwrap_or_else(|_| png.clone()), name, "kiln-rokuro").await.unwrap();
+            let mut p = ClipParams::for_tier(tier, up, "The camera slowly pushes in, gentle wind moves the hair.".into(), size, 7);
+            p.frames = if tier == Tier::Trial { 33 } else { p.frames };
+            p.filename_prefix = "kiln-rokuro/test".into();
+            let t = Instant::now();
+            let (_, outputs) = client
+                .run_collect(&build_clip_graph(&p), Duration::from_millis(1500), Duration::from_secs(3 * 3600), |_| {})
+                .await
+                .unwrap();
+            let secs = t.elapsed().as_secs();
+            let video = outputs.iter().find(|o| o.node == SAVE_NODE).expect("動画");
+            let mp4 = client.fetch_image(&video.file).await.unwrap();
+            let mut samples: Vec<(usize, Vec<u8>)> = Vec::new();
+            for o in &outputs {
+                if let Some(i) = o.node.strip_prefix(PREVIEW_PREFIX).and_then(|n| n.parse().ok()) {
+                    samples.push((i, client.fetch_image(&o.file).await.unwrap()));
+                }
+            }
+            samples.sort_by_key(|x| x.0);
+            (mp4, samples, secs, p.frames)
+        };
+        let (mp4a, samples, secs, frames) = throw("", "test-a.png").await;
+        assert_eq!(&mp4a[4..8], b"ftyp", "MP4 のはず");
+        assert_eq!(samples.len(), SAMPLE_COUNT as usize);
+        let thumbs: Vec<Thumb> = samples.iter().filter_map(|(_, b)| Thumb::from_bytes(b)).collect();
+        let m = clip_gate::measure(&thumbs, Some(&source));
+        let v = clip_gate::evaluate(&m, &ClipGateConfig::default());
+        println!("A: {secs}s frames={frames} metrics={} verdict={v:?}", serde_json::to_string(&m).unwrap());
+        std::fs::write(out.join("a.mp4"), &mp4a).unwrap();
+        let last = out.join("a-last.png");
+        std::fs::write(&last, &samples.last().unwrap().1).unwrap();
+
+        // 最後のコマから続きを挽いて、つなぐ
+        let (mp4b, _, secs_b, frames_b) = throw(last.to_str().unwrap(), "test-b.png").await;
+        std::fs::write(out.join("b.mp4"), &mp4b).unwrap();
+        let a = client.upload_file(mp4a, "test-join-a.mp4", "kiln-rokuro", "video/mp4").await.unwrap();
+        let b = client.upload_file(mp4b, "test-join-b.mp4", "kiln-rokuro", "video/mp4").await.unwrap();
+        let (_, outputs) = client
+            .run_collect(&build_join_graph(&a, &b, frames_b, "kiln-rokuro/test-join"), Duration::from_millis(1000), Duration::from_secs(1800), |_| {})
+            .await
+            .unwrap();
+        let joined = client.fetch_image(&outputs.iter().find(|o| o.node == SAVE_NODE).unwrap().file).await.unwrap();
+        std::fs::write(out.join("joined.mp4"), &joined).unwrap();
+        println!("B: {secs_b}s, joined {} bytes", joined.len());
+        assert!(joined.len() > 1000);
+    }
 }

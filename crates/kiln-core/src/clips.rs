@@ -225,6 +225,24 @@ impl Store {
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
+    /// 動画のパスの頭を付け替える（作業フォルダを移した・復元したとき）。
+    pub fn rebase_clip_paths(&self, old_prefix: &str, new_prefix: &str) -> Result<usize> {
+        if old_prefix.is_empty() || old_prefix == new_prefix {
+            return Ok(0);
+        }
+        let mut n = 0;
+        for column in ["path", "thumb_path", "last_frame_path", "source_path"] {
+            n += self.conn.execute(
+                &format!(
+                    "UPDATE clips SET {column} = ?2 || substr({column}, length(?1) + 1)
+                     WHERE {column} IS NOT NULL AND substr({column}, 1, length(?1)) = ?1"
+                ),
+                params![old_prefix, new_prefix],
+            )?;
+        }
+        Ok(n)
+    }
+
     // ---- 動画 ----
 
     pub fn add_clip(&self, c: &NewClip) -> Result<i64> {

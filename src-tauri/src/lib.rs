@@ -1230,6 +1230,7 @@ async fn backup_list(app: AppHandle) -> Result<Vec<kiln_core::backup::BackupEntr
 async fn backup_create(
     app: AppHandle,
     include_images: bool,
+    include_videos: Option<bool>,
     stamp: String,
 ) -> Result<kiln_core::backup::BackupEntry, String> {
     check_stamp(&stamp)?;
@@ -1245,6 +1246,14 @@ async fn backup_create(
             runner::now_secs(),
             &stamp,
         )
+        .and_then(|mut entry| {
+            entry.manifest = kiln_core::backup::add_videos(
+                std::path::Path::new(&entry.dir),
+                &rokuro::videos_dir(&app),
+                include_videos.unwrap_or(false),
+            )?;
+            Ok(entry)
+        })
         .map_err(|e| e.to_string())
     })
     .await
@@ -1275,6 +1284,10 @@ async fn backup_restore(
                 runner::now_secs(),
                 &stamp,
             )
+            .and_then(|r| {
+                kiln_core::backup::restore_videos(&store, std::path::Path::new(&dir), &rokuro::videos_dir(&app), &stamp)?;
+                Ok(r)
+            })
             .map_err(|e| e.to_string())
         })();
         state.running.store(false, Ordering::SeqCst);

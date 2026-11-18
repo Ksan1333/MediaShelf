@@ -27,6 +27,8 @@ pub fn allow_assets(app: &AppHandle, work_dir: &Path) {
     let _ = app
         .asset_protocol_scope()
         .allow_directory(work_dir.join("images"), true);
+    // ろくろの動画（窯出し・ろくろの画面で再生する）
+    let _ = app.asset_protocol_scope().allow_directory(work_dir.join("videos"), true);
 }
 
 /// 記録にある画像の置き場もすべて表示を許可する（作業フォルダを変えて、画像を移さなかった場合のため）。
@@ -103,6 +105,25 @@ pub fn change(app: &AppHandle, path: &str, move_images: bool) -> Result<Changed,
                         &new_images.join(rel).display().to_string(),
                         &old.display().to_string(),
                     );
+                }
+            }
+        }
+
+        // ろくろの動画も一緒に移す（画像と同じ決まり）
+        let old_videos = state.work_dir().join("videos");
+        let new_videos = new_dir.join("videos");
+        if move_images && old_videos.is_dir() && canon(&old_videos) != canon(&new_videos) {
+            let (m, skipped) = kiln_core::backup::move_tree(&old_videos, &new_videos)
+                .map_err(|e| format!("動画を移せません: {e}"))?;
+            moved += m;
+            left += skipped.len();
+            let store = state.store.lock().unwrap();
+            paths_rebased += store
+                .rebase_clip_paths(&old_videos.display().to_string(), &new_videos.display().to_string())
+                .map_err(|e| e.to_string())?;
+            for old in &skipped {
+                if let Ok(rel) = old.strip_prefix(&old_videos) {
+                    let _ = store.rebase_clip_paths(&new_videos.join(rel).display().to_string(), &old.display().to_string());
                 }
             }
         }

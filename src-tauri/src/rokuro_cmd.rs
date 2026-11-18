@@ -97,17 +97,22 @@ pub struct Plan {
     pub estimate_ms: Option<i64>,
 }
 
+/// 画像を挽く大きさと切り抜く範囲を決め、画面で見られるようにする（ファイルを表示の許可に入れる）。
 #[tauri::command]
 pub fn rokuro_plan(
+    app: AppHandle,
     state: State<'_, AppState>,
     path: String,
     tier: Tier,
     frames: Option<u32>,
     fast: bool,
 ) -> Result<Plan, String> {
-    let bytes = std::fs::read(&path).map_err(|e| format!("画像を読めません: {e}"))?;
-    let img = kiln_core::export::decode(&bytes).map_err(|e| e.to_string())?;
-    let (w, h) = (img.width(), img.height());
+    let p = Path::new(path.trim());
+    if !p.is_file() {
+        return Err(format!("ファイルが見つかりません: {}", p.display()));
+    }
+    let (w, h) = kiln_core::export::image_size(p).ok_or("画像として読めません（PNG・JPEG・WebP のファイルにしてください）")?;
+    let _ = app.asset_protocol_scope().allow_file(p);
     let size = rokuro::pick_size(tier, w, h);
     let spec = tier.spec();
     let frames = rokuro::normalize_frames(tier, frames.unwrap_or(spec.frames));

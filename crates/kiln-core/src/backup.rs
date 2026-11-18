@@ -3,6 +3,7 @@
 //! バックアップは1つのフォルダ（`kiln-backup-日時`）にまとめる。
 //! - `kiln.db`: 設定・レシピ帳・判定の記録など（API トークンは OS の資格情報ストアにあり、含まれない）
 //! - `images/`: 焼いた画像（任意。量が多いと大きくなる）
+//! - `videos/`: ろくろの動画（任意。「動画も含める」。動画は大きい）
 //! - `manifest.json`: 作った日時、形式、元の画像フォルダの場所
 //!
 //! 復元では、先に今のデータを自動でバックアップしてから置き換える。
@@ -17,6 +18,7 @@ use crate::store::{Store, StoreError};
 pub const MANIFEST: &str = "manifest.json";
 pub const DB_FILE: &str = "kiln.db";
 pub const IMAGES_DIR: &str = "images";
+pub const VIDEOS_DIR: &str = "videos";
 
 #[derive(Debug, Error)]
 pub enum BackupError {
@@ -46,6 +48,13 @@ pub struct Manifest {
     pub image_count: u32,
     pub image_files: u32,
     pub bytes: u64,
+    /// バックアップを取った PC での動画のフォルダ（ろくろ。前の版のバックアップにはない）
+    #[serde(default)]
+    pub videos_dir: String,
+    #[serde(default)]
+    pub includes_videos: bool,
+    #[serde(default)]
+    pub video_files: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -148,6 +157,9 @@ pub fn create(
             image_count: store.image_count()?,
             image_files,
             bytes,
+            videos_dir: String::new(),
+            includes_videos: false,
+            video_files: 0,
         };
         std::fs::write(
             dir.join(MANIFEST),
@@ -163,6 +175,40 @@ pub fn create(
         let _ = std::fs::remove_dir_all(&dir);
     }
     result
+}
+
+/// 作ったバックアップに、ろくろの動画のフォルダの場所を書き、`include` なら動画も写す。目録を書き直して返す。
+pub fn add_videos(backup_dir: &Path, videos_dir: &Path, include: bool) -> Result<Manifest, BackupError> {
+    let mut m = inspect(backup_dir)?;
+    m.videos_dir = videos_dir.display().to_string();
+    if include && videos_dir.is_dir() {
+        let (f, b) = copy_tree(videos_dir, &backup_dir.join(VIDEOS_DIR), true)?;
+        m.includes_videos = true;
+        m.video_files = f;
+        m.bytes += b;
+    }
+    std::fs::write(backup_dir.join(MANIFEST), serde_json::to_string_pretty(&m).unwrap_or_default())?;
+    Ok(m)
+}
+
+/// 復元した DB の動画のパスを、今の動画のフォルダに付け替える。バックアップに動画があれば
+/// `videos/restored-日時` に写す（今の動画と混ざらないように）。返すのは写した数。
+pub fn restore_videos(store: &Store, from: &Path, videos_dir: &Path, stamp: &str) -> Result<u32, BackupError> {
+    let m = inspect(from)?;
+    if m.videos_dir.is_empty() {
+        return Ok(0);
+    }
+    let target = if m.includes_videos {
+        videos_dir.join(format!("restored-{stamp}"))
+    } else {
+        videos_dir.to_path_buf()
+    };
+    store.rebase_clip_paths(&m.videos_dir, &target.display().to_string())?;
+    if m.includes_videos {
+        Ok(copy_tree(&from.join(VIDEOS_DIR), &target, false)?.0)
+    } else {
+        Ok(0)
+    }
 }
 
 /// フォルダが Kiln のバックアップか確かめ、目録を返す。
@@ -395,6 +441,41 @@ mod tests {
                 init_image: None,
             })
             .unwrap()
+    }
+
+    #[test]
+    fn backs_up_and_restores_videos() {
+        let a = temp("va");
+        let videos_a = a.join("videos");
+        std::fs::create_dir_all(videos_a.join("job-1")).unwrap();
+        let clip_path = videos_a.join("job-1").join("1.mp4");
+        std::fs::write(&clip_path, b"mp4!").unwrap();
+        let store_a = Store::open(&a.join("kiln.db")).unwrap();
+        store_a
+            .add_clip(&crate::clips::NewClip {
+                source_kind: "file".into(),
+                path: clip_path.display().to_string(),
+                tier: "trial".into(),
+                verdict: crate::clips::SHAPED.into(),
+                segments: 1,
+                ..Default::default()
+            })
+            .unwrap();
+        let backup = create(&store_a, &a.join("images"), &a.join("backups"), false, 1, "20261118-100000").unwrap();
+        let m = add_videos(Path::new(&backup.dir), &videos_a, true).unwrap();
+        assert!(m.includes_videos);
+        assert_eq!(m.video_files, 1);
+        assert_eq!(inspect(Path::new(&backup.dir)).unwrap().video_files, 1, "目録も書き直す");
+
+        let b = temp("vb");
+        let videos_b = b.join("videos");
+        let mut store_b = Store::open(&b.join("kiln.db")).unwrap();
+        restore(&mut store_b, &b.join("images"), &b.join("backups"), Path::new(&backup.dir), 2, "20261118-110000").unwrap();
+        assert_eq!(restore_videos(&store_b, Path::new(&backup.dir), &videos_b, "20261118-110000").unwrap(), 1);
+        let clips = store_b.clips(&crate::clips::ClipFilter::default()).unwrap();
+        let expect = videos_b.join("restored-20261118-110000").join("job-1").join("1.mp4");
+        assert_eq!(clips[0].path, expect.display().to_string());
+        assert!(expect.is_file());
     }
 
     #[test]

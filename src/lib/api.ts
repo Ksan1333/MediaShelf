@@ -161,6 +161,196 @@ export interface RunRequest {
   workflowId: number | null;
   /** 焼き上がった画像を、そのつどアップスケールする（設定の「後処理」のモデル・倍率。窯出しの「アップスケール」と同じ） */
   upscale: boolean;
+  /** 焼き終えたら、焼き上がりをろくろの予約に入れる */
+  rokuro?: AfterFire | null;
+}
+
+// ---- ろくろ（画像から動画） ----
+
+export type Tier = "trial" | "standard" | "high";
+
+/** 焼成の後に自動でろくろに掛ける */
+export interface AfterFire {
+  tier: Tier;
+  count: number;
+  /** すべての画像に同じ動き。空なら画像ごとに Vision LLM の案の 1 つ目 */
+  motion: string;
+  fast: boolean;
+}
+
+export interface RokuroItem {
+  /** image（窯出し）・ref（作例）・file（手持ち）・clip（続き） */
+  sourceKind: "image" | "ref" | "file" | "clip";
+  sourceId: number | null;
+  sourcePath: string;
+  sourcePrompt: string | null;
+  parentClipId: number | null;
+  motion: string;
+}
+
+export interface RokuroRequest {
+  items: RokuroItem[];
+  tier: Tier;
+  frames: number | null;
+  count: number;
+  seed: number | null;
+  steps: number | null;
+  cfg: number | null;
+  fast: boolean;
+  negative: string | null;
+}
+
+export type RokuroPhase =
+  | "preparing"
+  | "suggesting"
+  | "throwing"
+  | "joining"
+  | "paused"
+  | "notice"
+  | "clip"
+  | "done"
+  | "gave_up"
+  | "cancelled"
+  | "error";
+
+export interface RokuroUpdate {
+  jobId: number;
+  phase: RokuroPhase;
+  item: number;
+  items: number;
+  shaped: number;
+  attempts: number;
+  count: number;
+  maxAttempts: number;
+  estimateMs: number | null;
+  clip: Clip | null;
+  message: string | null;
+}
+
+export interface Clip {
+  id: number;
+  jobId: number | null;
+  sourceKind: string;
+  sourceId: number | null;
+  sourcePath: string | null;
+  parentClipId: number | null;
+  path: string;
+  thumbPath: string | null;
+  lastFramePath: string | null;
+  width: number;
+  height: number;
+  frames: number;
+  fps: number;
+  tier: Tier;
+  model: string | null;
+  motion: string;
+  negative: string | null;
+  seed: number | null;
+  steps: number | null;
+  cfg: number | null;
+  fast: boolean;
+  segments: number;
+  /** shaped（挽き上がり）・slumped（へたり）・failed（失敗） */
+  verdict: "shaped" | "slumped" | "failed";
+  reasons: string[];
+  /** 判定の数値（JSON） */
+  metrics: string | null;
+  gateVerdict: string;
+  adopted: boolean;
+  rating: number;
+  elapsedMs: number | null;
+  createdAt: number;
+}
+
+export interface ClipFilter {
+  /** shaped・slumped・failed・adopted。null ならへたり・失敗以外 */
+  verdict?: "shaped" | "slumped" | "failed" | "adopted" | null;
+  imageId?: number | null;
+  jobId?: number | null;
+  limit?: number | null;
+}
+
+export interface ClipCounts {
+  shaped: number;
+  slumped: number;
+  adopted: number;
+  failed: number;
+}
+
+export interface MotionIdea {
+  motion: string;
+  summaryJa: string;
+}
+
+export interface RokuroPlan {
+  sourceWidth: number;
+  sourceHeight: number;
+  size: { width: number; height: number };
+  crop: { x: number; y: number; width: number; height: number };
+  frames: number;
+  fps: number;
+  estimateMs: number | null;
+}
+
+export interface RokuroModelFile {
+  repo: string;
+  path: string;
+  folder: string;
+  name: string;
+  sha256: string;
+  bytes: number;
+  role: string;
+  state: "on" | "off" | "missing";
+}
+
+export interface RokuroSetState {
+  key: "standard" | "high" | "fast";
+  label: string;
+  files: RokuroModelFile[];
+  needBytes: number;
+  missingNodes: string[];
+  ready: boolean;
+}
+
+export interface RokuroSetupStatus {
+  comfyReachable: boolean;
+  comfyVersion: string | null;
+  hasModelsRoot: boolean;
+  modelsRoot: string | null;
+  freeBytes: number | null;
+  sets: RokuroSetState[];
+  ggufInstalled: boolean;
+  gguf: { name: string; repo: string; commit: string; archiveSha256: string; folder: string };
+}
+
+/** 段の既定（kiln-core の Tier::spec と同じ） */
+export const TIERS: {
+  value: Tier;
+  label: string;
+  note: string;
+  frames: number[];
+  defaultFrames: number;
+  fps: number;
+}[] = [
+  { value: "trial", label: "試し", note: "小さく短く、動きの指示を試す", frames: [33, 49], defaultFrames: 49, fps: 24 },
+  { value: "standard", label: "標準", note: "ふだん使う（TI2V-5B）", frames: [49, 73, 97, 121], defaultFrames: 121, fps: 24 },
+  { value: "high", label: "高画質", note: "動きと絵が崩れにくい（I2V-A14B。拡張ノードが要る）", frames: [33, 49, 65, 81], defaultFrames: 81, fps: 16 },
+];
+
+export interface RokuroSettings {
+  tier: Tier;
+  count: number;
+  min_vram_gb: number;
+  negative: string;
+  auto_suggest: boolean;
+  gate: {
+    min_luminance_std: number;
+    still_max_diff: number;
+    flicker_brightness_jump: number;
+    flicker_ratio: number;
+    flicker_min_diff: number;
+    drift_max_diff: number;
+  };
 }
 
 /** 焼き上がった 1 枚のアップスケールの知らせ（run-upscale） */
@@ -253,6 +443,10 @@ export interface DiskUsage {
   exports: DiskBucket;
   backups: DiskBucket;
   imagesTotal: DiskBucket;
+  /** ろくろの動画（挽き上がり・採用）と、へたり（★も採用もないもの） */
+  videos: DiskBucket;
+  slumpedVideos: DiskBucket;
+  videosDir: string;
   imagesDir: string;
 }
 
@@ -265,6 +459,8 @@ export interface QueueItem {
   runId: number | null;
   message: string | null;
   createdAt: number;
+  /** fire（焼成）・rokuro（ろくろ。runId はろくろの仕事の id） */
+  kind: "fire" | "rokuro";
 }
 
 export interface WorkflowInfo {
@@ -334,6 +530,8 @@ export interface Settings {
   negative_presets: NegativePreset[];
   /** Kiln で保存・ダウンロードしたとき、Civitai のアカウントでもすること */
   civitai_sync: CivitaiSync;
+  /** ろくろ（画像から動画） */
+  rokuro: RokuroSettings;
 }
 
 /** Civitai のコレクション（入れる先として覚えておく分） */
@@ -683,6 +881,32 @@ function call<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
 }
 
 export const api = {
+  // ろくろ
+  rokuroStart: (req: RokuroRequest, label: string | null = null) => call<number>("rokuro_start", { req, label }),
+  rokuroEnqueue: (req: RokuroRequest, label: string | null = null, scheduledAt: number | null = null) =>
+    call<number>("rokuro_enqueue", { req, label, scheduledAt }),
+  rokuroCurrent: () => call<number | null>("rokuro_current"),
+  rokuroSuggest: (path: string, prompt: string | null) => call<MotionIdea[]>("rokuro_suggest", { path, prompt }),
+  rokuroTranslate: (text: string) => call<MotionIdea>("rokuro_translate", { text }),
+  rokuroPlan: (path: string, tier: Tier, frames: number | null, fast: boolean) =>
+    call<RokuroPlan>("rokuro_plan", { path, tier, frames, fast }),
+  rokuroSetupStatus: () => call<RokuroSetupStatus>("rokuro_setup_status"),
+  rokuroSetupInstall: (set: "standard" | "high" | "fast") => call<string[]>("rokuro_setup_install", { set }),
+  rokuroInstallGguf: () => call<string>("rokuro_install_gguf"),
+  listClips: (filter: ClipFilter) => call<Clip[]>("list_clips", { filter }),
+  clipCounts: () => call<ClipCounts>("clip_counts"),
+  clipCountsByImage: (ids: number[]) => call<[number, number][]>("clip_counts_by_image", { ids }),
+  getClip: (id: number) => call<Clip | null>("get_clip", { id }),
+  setClipVerdict: (id: number, verdict: "shaped" | "slumped") => call<void>("set_clip_verdict", { id, verdict }),
+  setClipAdopted: (id: number, adopted: boolean) => call<void>("set_clip_adopted", { id, adopted }),
+  setClipRating: (id: number, rating: number) => call<void>("set_clip_rating", { id, rating }),
+  deleteClips: (ids: number[]) => call<number>("delete_clips", { ids }),
+  /** 返すのは [本数, バイト] */
+  cleanSlumpedClips: (apply: boolean) => call<[number, number]>("clean_slumped_clips", { apply }),
+  /** 返すのは [すぐ挽いたか, 仕事またはキューの id] */
+  rokuroContinue: (id: number, motion: string | null, now: boolean) =>
+    call<[boolean, number]>("rokuro_continue", { id, motion, now }),
+  rokuroRethrow: (id: number, now: boolean) => call<[boolean, number]>("rokuro_rethrow", { id, now }),
   comfyStatus: (baseUrl: string) => call<SystemStats>("comfy_status", { baseUrl }),
   listCheckpoints: (baseUrl: string) => call<string[]>("list_checkpoints", { baseUrl }),
   composePrompt: (body: string, baseModel: BaseModel, extraNegative: string[] = []) =>
@@ -871,6 +1095,21 @@ export const DEFAULT_SETTINGS: Settings = {
   blind_rest_minutes: 3,
   min_vram_gb: 6,
   civitai_sync: { image_collection: null, like_images: false, model_collection: null },
+  rokuro: {
+    tier: "standard",
+    count: 1,
+    min_vram_gb: 9,
+    negative: "",
+    auto_suggest: true,
+    gate: {
+      min_luminance_std: 4,
+      still_max_diff: 0.006,
+      flicker_brightness_jump: 0.18,
+      flicker_ratio: 5,
+      flicker_min_diff: 0.12,
+      drift_max_diff: 0.2,
+    },
+  },
   // kiln-core の default_negative_presets と同じ
   negative_presets: [
     { name: "文字・透かしを避ける", tags: "text, watermark, signature, logo, username, artist name" },
@@ -940,7 +1179,9 @@ export type EventName =
   | "model-move"
   | "site-download"
   | "civitai-saved-scan"
-  | "civitai-sync";
+  | "civitai-sync"
+  | "rokuro-update"
+  | "rokuro-progress";
 
 export function onEvent<T>(name: EventName, handler: (payload: T) => void): () => void {
   if (!inTauri()) return () => {};
