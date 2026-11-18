@@ -68,10 +68,6 @@ impl GatePreset {
 
 /// ワイルドカード用の乱数（splitmix64）。シードから決まるので再現できる。
 /// LoRA の名前を、フォルダーと拡張子を除いた短い名前にする（お知らせ用）
-fn lora_short(name: &str) -> String {
-    let file = name.rsplit(['/', '\\']).next().unwrap_or(name);
-    file.strip_suffix(".safetensors").unwrap_or(file).to_string()
-}
 
 pub(crate) fn rng(seed: u64) -> impl FnMut() -> u64 {
     let mut s = seed;
@@ -113,10 +109,7 @@ pub struct RunRequest {
     /// 焼き終えたら、焼き上がりをろくろの予約に入れる（焼成の途中には挟まない）
     #[serde(default)]
     pub rokuro: Option<AfterFire>,
-    /// 焼いている途中で、決めた枚数ごとに LoRA を入れ替える（params.loras は入れ替えずにずっと使う）
-    #[serde(default)]
-    pub lora_rotation: Option<kiln_core::lora_rotate::LoraRotation>,
-    /// 夜なべ: 1 枚ごとに LoRA・強さ・言葉の組み合わせを変えて焼き、組み合わせを画像に残す（LoRA の入れ替えより優先）
+    /// 夜なべ: 1 枚ごとに LoRA・強さ・言葉の組み合わせを変えて焼き、組み合わせを画像に残す
     #[serde(default)]
     pub explore: Option<kiln_core::explore::Explore>,
 }
@@ -856,12 +849,6 @@ async fn drive(app: AppHandle, mut req: RunRequest, wf: Workflow, mut run: Targe
     });
     let explore_until = req.explore.as_ref().and_then(|e| e.until);
     let explore_cap = req.explore.as_ref().map(|e| e.cap.max(1));
-    // LoRA の入れ替え（焼成ごとに選び方を変える。夜なべのときは使わない）
-    let mut rotator = req
-        .lora_rotation
-        .clone()
-        .filter(|_| req.explore.is_none())
-        .and_then(|c| kiln_core::lora_rotate::Rotator::new(c, run_id as u64));
     let final_phase: &'static str = loop {
         if app.state::<AppState>().cancel.load(Ordering::SeqCst) {
             break "cancelled";
@@ -908,44 +895,6 @@ async fn drive(app: AppHandle, mut req: RunRequest, wf: Workflow, mut run: Targe
                 }
             }
         }
-        if let Some(rot) = rotator.as_mut() {
-            let attempts = run.attempts();
-            let (set, changed) = rot.at(attempts);
-            let mut triggers: Vec<String> = Vec::new();
-            let mut used: Vec<String> = Vec::new();
-            for l in set {
-                used.push(lora_short(&l.name));
-                if !params.loras.iter().any(|x| x.name.eq_ignore_ascii_case(&l.name)) {
-                    params.loras.push(kiln_core::workflow::LoraSpec {
-                        name: l.name.clone(),
-                        strength: l.strength,
-                    });
-                }
-                // 使っている間だけ、トリガー語を本文の先頭に足す
-                if let Some(t) = l.trigger.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
-                    let has = params
-                        .positive
-                        .split(',')
-                        .any(|x| x.trim().eq_ignore_ascii_case(t));
-                    if !has {
-                        triggers.push(t.to_string());
-                    }
-                }
-            }
-            if !triggers.is_empty() {
-                params.positive = format!("{}, {}", triggers.join(", "), params.positive);
-            }
-            if changed {
-                emit(update(
-                    run_id,
-                    &run,
-                    "notice",
-                    None,
-                    Some(format!("{} 枚目から LoRA を入れ替えました: {}", attempts + 1, used.join("、"))),
-                ));
-            }
-        }
-
         match fire(&client, &wf, &params, tagger.as_ref(), Some((&watch, run.attempts()))).await {
             Ok((bytes, tags)) => {
                 last_failure = None;

@@ -6743,9 +6743,16 @@ button.pot {
   font-size: 13px;
 }
 
-/* 夜なべの設定（焼成の画面） */
-.explore-toggle {
-  align-items: flex-start;
+/* 夜なべの設定（焼成の画面の「夜なべ」のタブ） */
+.night-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.night-lead {
+  margin: 0;
+  color: var(--sub);
+  font-size: 13px;
 }
 .explore-box {
   gap: 14px;

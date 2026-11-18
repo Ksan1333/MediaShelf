@@ -522,6 +522,16 @@ fn site_push(app: AppHandle, site: String, state: serde_json::Value) -> Result<(
     browser::push(&app, &site, &state)
 }
 
+/// サイトのページの入力欄に、クリップボードの文字を貼り付ける（ページの右クリックの「貼り付け」）
+#[tauri::command]
+fn site_paste(app: AppHandle, site: String) -> Result<(), String> {
+    let text = clipboard::read_text()?;
+    if text.is_empty() {
+        return Err("クリップボードに文字がありません".into());
+    }
+    browser::paste(&app, &site, &text)
+}
+
 // ---- 作例（サイトの画面で保存した画像） ----
 
 #[tauri::command]
@@ -1853,6 +1863,7 @@ pub fn run() {
             site_navigate,
             site_poll,
             site_push,
+            site_paste,
             refs_save,
             refs_list,
             refs_saved_ids,

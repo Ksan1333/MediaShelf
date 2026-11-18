@@ -339,6 +339,8 @@ export function SiteScreen({ active, settings, downloads, refJobs, moves, reques
         if (/^https?:\/\//i.test(a.url)) openExternal(a.url).catch((e) => toast(String(e), "bad"));
       } else if (a.t === "prompt") {
         onUse({ body: a.text, label: "サイトで選んだ文字" });
+      } else if (a.t === "paste") {
+        api.sitePaste(site).catch((e) => toast(String(e), "info"));
       } else if (a.t === "search") {
         const civitai = SITES.find((s) => s.id === "civitai");
         if (civitai?.search) openUrl(civitai.search(base, a.text));

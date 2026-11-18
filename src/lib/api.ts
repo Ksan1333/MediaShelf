@@ -163,8 +163,6 @@ export interface RunRequest {
   upscale: boolean;
   /** 焼き終えたら、焼き上がりをろくろの予約に入れる */
   rokuro?: AfterFire | null;
-  /** 焼いている途中で、決めた枚数ごとに LoRA を入れ替える */
-  loraRotation?: LoraRotation | null;
   /** 夜なべ: 1 枚ごとに LoRA・強さ・言葉の組み合わせを変えて焼く */
   explore?: Explore | null;
 }
@@ -252,28 +250,6 @@ export interface ExploreStats {
   factors: FactorStat[];
   combos: { stat: FactorStat; combo: Combo }[];
 }
-
-/** 入れ替える LoRA の候補（trigger は使っている間だけ本文に足すトリガー語） */
-export interface RotLora {
-  name: string;
-  strength: number;
-  trigger?: string | null;
-}
-
-/** LoRA の入れ替え（kiln-core の lora_rotate.rs） */
-export interface LoraRotation {
-  pool: RotLora[];
-  /** 焼いた枚数がこの数に達するごとに入れ替える */
-  every: number;
-  /** 一度に使う数 */
-  count: number;
-  order: "sequential" | "random";
-  /** ランダムのとき、使い切る前に同じ LoRA をまた選んでもよい */
-  repeat: boolean;
-}
-
-/** 画面で持つ形（トリガー語は焼くときに付随情報から足す） */
-export type LoraRotationUi = Omit<LoraRotation, "pool"> & { pool: { name: string; strength: number }[] };
 
 // ---- ろくろ（画像から動画） ----
 
@@ -1114,6 +1090,8 @@ export const api = {
   siteNavigate: (site: string, url: string) => call<void>("site_navigate", { site, url }),
   sitePoll: (site: string) => call<SitePage | null>("site_poll", { site }),
   sitePush: (site: string, state: Record<string, SiteButtonState>) => call<void>("site_push", { site, state }),
+  /** サイトのページの入力欄に、クリップボードの文字を貼り付ける */
+  sitePaste: (site: string) => call<void>("site_paste", { site }),
   refsSave: (req: RefSaveRequest) => call<string>("refs_save", { req }),
   refsCancel: (key: string) => call<void>("refs_cancel", { key }),
   /** クリップボードの文字（右クリックの「貼り付け」） */
@@ -1861,7 +1839,9 @@ export type SiteAction =
   | { t: "go"; action: "back" | "forward" | "reload" }
   | { t: "external"; url: string }
   | { t: "prompt"; text: string }
-  | { t: "search"; text: string };
+  | { t: "search"; text: string }
+  /** ページの入力欄の右クリックの「貼り付け」 */
+  | { t: "paste" };
 
 export interface SitePage {
   url: string;

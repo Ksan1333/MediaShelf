@@ -33,9 +33,118 @@
   Object.defineProperty(window, "__kilnSite", { value: api });
 
   // ───── 右クリックのメニュー（どのサイトでも。Kiln 専用のメニューに替える） ─────
-  // 入力欄の中と、Shift を押しながらの右クリックは、いつものメニューのまま（切り取り・貼り付け・検証など）。
-  // Kiln でする操作は、ボタンと同じく列に積み、Kiln が取りに来る
+  // 入力欄の中は、元に戻す・切り取り・コピー・貼り付けなどのメニュー。Shift を押しながらの右クリックは、いつものメニュー（検証など）。
+  // Kiln でする操作は、ボタンと同じく列に積み、Kiln が取りに来る。
+  // 貼り付けは、ページからはクリップボードを読めないので、列に積んで Kiln に読んでもらい、__kilnSite.paste で受け取る
   (() => {
+    // 右クリックした入力欄と、そのときの選択（メニューを開くとフォーカスが移るので、操作の前に戻す）
+    let field = null;
+    const isText = (el) =>
+      el instanceof HTMLTextAreaElement ||
+      (el instanceof HTMLInputElement && /^(text|search|url|tel|email|password|number|)$/i.test(el.type));
+    function remember(el) {
+      if (isText(el)) {
+        let start = null;
+        let end = null;
+        try {
+          start = el.selectionStart;
+          end = el.selectionEnd;
+        } catch {}
+        field = { el, start, end, range: null };
+      } else {
+        const s = getSelection();
+        field = { el, start: null, end: null, range: s && s.rangeCount && el.contains(s.anchorNode) ? s.getRangeAt(0).cloneRange() : null };
+      }
+    }
+    function restore() {
+      if (!field || !field.el.isConnected) return false;
+      const { el } = field;
+      el.focus({ preventScroll: true });
+      if (isText(el)) {
+        try {
+          if (field.start != null) el.setSelectionRange(field.start, field.end);
+        } catch {}
+      } else if (field.range) {
+        const s = getSelection();
+        s.removeAllRanges();
+        s.addRange(field.range);
+      }
+      return true;
+    }
+    const exec = (cmd, value) => {
+      if (!restore()) return;
+      try {
+        document.execCommand(cmd, false, value);
+      } catch {}
+    };
+    function selectedIn(el) {
+      if (isText(el)) {
+        try {
+          return el.value.slice(el.selectionStart ?? 0, el.selectionEnd ?? 0);
+        } catch {
+          return "";
+        }
+      }
+      return String(getSelection() || "");
+    }
+    Object.defineProperty(api, "paste", {
+      value(text) {
+        if (typeof text !== "string" || !text) return false;
+        if (!restore()) return false;
+        // insertText なら、サイトの入力の扱い（input イベント）にも、元に戻す（Ctrl+Z）にも乗る
+        let ok = false;
+        try {
+          ok = document.execCommand("insertText", false, text);
+        } catch {}
+        if (!ok && isText(field.el)) {
+          const el = field.el;
+          const a = el.selectionStart ?? el.value.length;
+          const b = el.selectionEnd ?? a;
+          el.setRangeText(text, a, b, "end");
+          el.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertFromPaste", data: text }));
+        }
+        return true;
+      },
+    });
+    function fieldItems(el) {
+      const ro = el.readOnly || el.disabled || (el.isContentEditable === false && !isText(el));
+      const sel = selectedIn(el);
+      const hasText = isText(el) ? el.value.length > 0 : (el.textContent || "").length > 0;
+      const out = [];
+      const add = (ic, tx, fn, extra = {}) => out.push({ ic, tx, fn, ...extra });
+      out.push({ label: "入力欄" });
+      if (!ro) {
+        add("↶", "元に戻す", () => exec("undo"), { kb: "Ctrl+Z" });
+        add("↷", "やり直し", () => exec("redo"), { kb: "Ctrl+Y" });
+        out.push("sep");
+        if (sel) add("✂", "切り取り", () => exec("cut"), { kb: "Ctrl+X" });
+      }
+      if (sel && !(el instanceof HTMLInputElement && el.type === "password")) add("⧉", "コピー", () => exec("copy"), { kb: "Ctrl+C" });
+      if (!ro) {
+        add("⎘", "貼り付け", () => send({ t: "paste" }), { kb: "Ctrl+V" });
+        if (sel) add("⌫", "削除", () => exec("delete"), { kb: "Del" });
+      }
+      if (hasText) {
+        out.push("sep");
+        add("▣", "すべて選択", () => {
+          if (!restore()) return;
+          if (isText(el)) el.select();
+          else document.execCommand("selectAll");
+        }, { kb: "Ctrl+A" });
+        if (!ro)
+          add("✕", "すべて消す", () => {
+            if (!restore()) return;
+            if (isText(el)) el.select();
+            else document.execCommand("selectAll");
+            document.execCommand("delete");
+          });
+      }
+      if (sel.trim() && !(el instanceof HTMLInputElement && el.type === "password")) {
+        out.push("sep");
+        add("✎", "焼成の本文に使う", () => send({ t: "prompt", text: sel.trim().slice(0, 4000) }));
+      }
+      return out;
+    }
     let box = null;
     let root = null;
     let menu = null;
@@ -163,10 +272,10 @@
       return out;
     }
 
-    function open(ev) {
+    function open(ev, fieldEl) {
       ensure();
       close();
-      const list = items(ev);
+      const list = fieldEl ? fieldItems(fieldEl) : items(ev);
       menu = document.createElement("div");
       menu.className = "menu";
       menu.setAttribute("role", "menu");
@@ -256,11 +365,17 @@
       (ev) => {
         if (ev.shiftKey) return;
         const t = ev.target instanceof Element ? ev.target : null;
-        // 入力欄・書ける所は、いつものメニュー（切り取り・貼り付け）
-        if (t && t.closest("input, textarea, select, [contenteditable=''], [contenteditable='true']")) return;
+        // 選ぶ欄（select）は、いつものまま
+        if (t && t.closest("select")) return;
+        // 入力欄・書ける所は、入力欄のメニュー（元に戻す・切り取り・コピー・貼り付けなど）
+        const input = t && t.closest("input, textarea");
+        const editable = t && !input ? t.closest("[contenteditable]") : null;
+        const fieldEl = input && isText(input) ? input : editable && editable.isContentEditable ? editable : null;
+        if (input && !fieldEl) return; // チェックボックスなどは、いつものまま
         ev.preventDefault();
         ev.stopPropagation();
-        open(ev);
+        if (fieldEl) remember(fieldEl);
+        open(ev, fieldEl);
       },
       true,
     );

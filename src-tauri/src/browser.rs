@@ -352,6 +352,17 @@ pub async fn poll(app: &AppHandle, site: &str) -> Result<Value, String> {
     }))
 }
 
+/// ページの入力欄に、クリップボードの文字を貼り付ける（ページの右クリックの「貼り付け」）。
+/// ページからはクリップボードを読めないので、Kiln が読んで渡す。右クリックした欄に入る
+pub fn paste(app: &AppHandle, site: &str, text: &str) -> Result<(), String> {
+    let Some(w) = site_webview(app, site)? else {
+        return Ok(());
+    };
+    let json = serde_json::to_string(text).map_err(|e| e.to_string())?;
+    w.eval(format!("window.__kilnSite&&window.__kilnSite.paste&&window.__kilnSite.paste({json})"))
+        .map_err(|e| e.to_string())
+}
+
 /// ページのボタンの状態（手持ち・DL 中・保存済み）を渡す。
 pub fn push(app: &AppHandle, site: &str, state: &Value) -> Result<(), String> {
     let Some(w) = site_webview(app, site)? else {

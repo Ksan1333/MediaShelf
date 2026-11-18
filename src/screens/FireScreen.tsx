@@ -31,7 +31,6 @@ import {
   type Character,
   type HiresSpec,
   type LoraSpec,
-  type LoraRotationUi,
   type NegativePreset,
   type WorkflowInfo,
   type XyBase,
@@ -53,7 +52,6 @@ import { Fuse, Pot, type PotState } from "../components/kiln";
 import { Fold } from "../components/Fold";
 import { ModelPicker } from "../components/ModelPicker";
 import { loraFit } from "../lib/family";
-import { DEFAULT_ROTATION, LoraRotationPanel } from "../components/LoraRotation";
 import { DEFAULT_EXPLORE, ExplorePanel, toExplore, type ExploreUi } from "../components/ExplorePanel";
 import { addTags, bodyHasTag, mainTrigger, removeTags, triggerSets } from "../lib/triggers";
 import { ModelThumbs } from "../components/ModelThumbs";
@@ -270,10 +268,7 @@ export function FireScreen({
   const [runNotice, setRunNotice] = useState<string | null>(null);
   const [loras, setLoras] = useState<LoraSpec[]>([]);
   // 焼いている途中の LoRA の入れ替え（使うか・候補・何枚ごと など）
-  const [rotOn, setRotOn] = useState(false);
-  const [rotation, setRotation] = useState<LoraRotationUi>(DEFAULT_ROTATION);
   // 夜なべ（1 枚ごとに LoRA・強さ・言葉の組み合わせを変える）。設定はこの PC の WebView に覚える
-  const [exploreOn, setExploreOn] = useState(false);
   const [exploreUi, setExploreUiState] = useState<ExploreUi>(() => {
     try {
       const raw = localStorage.getItem("kiln.explore");
@@ -291,14 +286,6 @@ export function FireScreen({
       /* 覚えられなくても使える */
     }
   };
-  const [exploreRated, setExploreRated] = useState(0);
-  useEffect(() => {
-    if (!exploreOn) return;
-    api
-      .exploreRuns()
-      .then((runs) => setExploreRated(runs.reduce((a, r) => a + r.rated, 0)))
-      .catch(() => setExploreRated(0));
-  }, [exploreOn]);
   const [availableLoras, setAvailableLoras] = useState<string[]>([]);
   const [loraToAdd, setLoraToAdd] = useState("");
   // Clip skip（1 はモデルのまま）と高解像度化
@@ -1031,7 +1018,19 @@ export function FireScreen({
   }
 
   // 焼き方: 本番（品質ゲートを通して枚数をそろえる）か、試し焼き（設定を変えて並べる）か
-  const [mode, setMode] = useState<"fire" | "tryout">("fire");
+  // 夜なべは、組み合わせを変えながら決めた時刻か枚数まで焼く
+  const [mode, setMode] = useState<"fire" | "tryout" | "night">("fire");
+  const exploreOn = mode === "night";
+  /** 本番か夜なべか（どちらも窯の中と下の帯の「火を入れる」を使う） */
+  const firingMode = mode !== "tryout";
+  const [exploreRated, setExploreRated] = useState(0);
+  useEffect(() => {
+    if (!exploreOn) return;
+    api
+      .exploreRuns()
+      .then((runs) => setExploreRated(runs.reduce((a, r) => a + r.rated, 0)))
+      .catch(() => setExploreRated(0));
+  }, [exploreOn]);
   // 試し焼きは一度開いたら残しておく（焼いている途中でタブを切り替えても、表と進み具合が消えないように）
   const [tryoutOpened, setTryoutOpened] = useState(false);
   useEffect(() => {
@@ -1065,14 +1064,6 @@ export function FireScreen({
       workflowId,
       upscale: upscaleAfter,
       rokuro: afterRokuro ? { tier: afterTier, count: 1, motion: afterMotion.trim(), fast: false } : null,
-      // 候補が 2 つ以上のときだけ入れ替える。トリガー語は付随情報の 1 つ目（本文に入れるのと同じ）
-      loraRotation:
-        !exploreOn && rotOn && rotation.pool.length >= 2
-          ? {
-              ...rotation,
-              pool: rotation.pool.map((p) => ({ ...p, trigger: mainTrigger(triggerWords[nameKey(p.name)] ?? []) })),
-            }
-          : null,
     };
   }
 
@@ -1237,7 +1228,7 @@ export function FireScreen({
       fixForm.requestSubmit();
     } else if (el?.id === "request") {
       if (!running && !drafting) void draft();
-    } else if (mode === "fire") {
+    } else if (firingMode) {
       void start();
     } else {
       tryoutStart.current?.();
@@ -1939,47 +1930,6 @@ export function FireScreen({
                   </button>
                 </form>
               )}
-              {availableLoras.length > 1 && !exploreOn && (
-                <label className="check-line">
-                  <input type="checkbox" checked={rotOn} onChange={(e) => setRotOn(e.target.checked)} />
-                  焼いている途中で LoRA を入れ替える
-                </label>
-              )}
-              <label className="check-line explore-toggle">
-                <input type="checkbox" checked={exploreOn} onChange={(e) => setExploreOn(e.target.checked)} />
-                <span>
-                  <strong>夜なべ</strong>: 寝ている間に、LoRA・強さ・言葉の組み合わせを 1 枚ごとに変えて焼く
-                </span>
-              </label>
-              {exploreOn && (
-                <ExplorePanel
-                  value={exploreUi}
-                  onChange={setExploreUi}
-                  learnedFrom={exploreRated}
-                  options={availableLoras
-                    .filter((n) => !loras.some((l) => l.name === n))
-                    .map((n) => ({
-                      value: n,
-                      previews: previewsFor(n),
-                      note: loraBase[nameKey(n)] ?? null,
-                      fit: loraFit(ckptBase[nameKey(checkpoint)] ?? partsInfo?.family ?? null, loraBase[nameKey(n)]),
-                    }))}
-                />
-              )}
-              {rotOn && !exploreOn && availableLoras.length > 1 && (
-                <LoraRotationPanel
-                  value={rotation}
-                  onChange={setRotation}
-                  target={target}
-                  fixedNames={loras.map((l) => l.name)}
-                  options={availableLoras.map((n) => ({
-                    value: n,
-                    previews: previewsFor(n),
-                    note: loraBase[nameKey(n)] ?? null,
-                    fit: loraFit(ckptBase[nameKey(checkpoint)] ?? partsInfo?.family ?? null, loraBase[nameKey(n)]),
-                  }))}
-                />
-              )}
             </div>
 
 
@@ -2227,9 +2177,34 @@ export function FireScreen({
               <button type="button" role="tab" aria-selected={mode === "tryout"} onClick={() => setMode("tryout")}>
                 試し焼きで見比べる
               </button>
+              <button type="button" role="tab" aria-selected={mode === "night"} onClick={() => setMode("night")}>
+                夜なべ
+              </button>
             </div>
 
-            {mode === "fire" && (
+            {mode === "night" && (
+              <section className="card night-card" aria-label="夜なべの設定">
+                <p className="night-lead">
+                  寝ている間に、LoRA・強さ・言葉の組み合わせを 1 枚ごとに変えて焼きます。上の本文・モデル・LoRA・大きさはそのまま使い、ここで決めたものを足します。朝は窯出しの「夜なべ」で★を付けてください。
+                </p>
+                <ExplorePanel
+                  value={exploreUi}
+                  onChange={setExploreUi}
+                  learnedFrom={exploreRated}
+                  disabled={running}
+                  options={availableLoras
+                    .filter((n) => !loras.some((l) => l.name === n))
+                    .map((n) => ({
+                      value: n,
+                      previews: previewsFor(n),
+                      note: loraBase[nameKey(n)] ?? null,
+                      fit: loraFit(ckptBase[nameKey(checkpoint)] ?? partsInfo?.family ?? null, loraBase[nameKey(n)]),
+                    }))}
+                />
+              </section>
+            )}
+
+            {firingMode && (
               <section className="card kiln-card" aria-label="窯の中">
                 <div className="kiln-head">
                   <h2>{update ? PHASE_TEXT[update.phase] : running ? "火を入れています…" : upActive ? (upq.current != null ? "アップスケールしています" : "アップスケールを待っています") : "窯の中"}</h2>
@@ -2405,7 +2380,7 @@ export function FireScreen({
       </div>
 
       {/* 下の帯: 枚数・品質ゲート・火を入れる（焼いている間は進み具合と「火を止める」）。画面の下に貼り付く */}
-      <div className={`fire-bar${running && mode === "fire" ? " running" : ""}`} role="region" aria-label={mode === "fire" ? "火を入れる" : "試し焼きを始める"}>
+      <div className={`fire-bar${running && firingMode ? " running" : ""}`} role="region" aria-label={mode === "fire" ? "火を入れる" : mode === "night" ? "夜なべを始める" : "試し焼きを始める"}>
         <div className="fire-bar-inner">
           {mode === "tryout" ? (
             <div className="fire-bar-slot" ref={setBarSlot} />
@@ -2481,7 +2456,8 @@ export function FireScreen({
             </>
           ) : (
             <>
-              <div className="bar-field">
+              {/* 夜なべは、枚数ではなく夜なべの設定の時刻と上限まで焼く */}
+              <div className="bar-field" style={exploreOn ? { display: "none" } : undefined}>
                 <label htmlFor="target">枚数</label>
                 <input
                   id="target"
