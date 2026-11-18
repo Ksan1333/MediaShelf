@@ -40,7 +40,8 @@ export type IconName =
   | "pen"
   | "camera"
   | "help"
-  | "compare";
+  | "compare"
+  | "wheel";
 
 const PATHS: Record<IconName, ReactElement> = {
   // 炎
@@ -222,6 +223,13 @@ const PATHS: Record<IconName, ReactElement> = {
     </>
   ),
   // 真ん中で分けた枠（アップスケール前と比べる）
+  // ろくろ（回る台と、上の器）
+  wheel: (
+    <>
+      <ellipse cx="12" cy="17" rx="8.5" ry="3" />
+      <path d="M8.5 14.6c-.6-2.2-.4-4.6 1-6.4h5c1.4 1.8 1.6 4.2 1 6.4M9.8 8.2c-.4-1 .1-2.2 1-2.7M14.2 8.2c.4-1-.1-2.2-1-2.7" />
+    </>
+  ),
   compare: (
     <>
       <rect x="3.5" y="5.5" width="17" height="13" rx="2" />

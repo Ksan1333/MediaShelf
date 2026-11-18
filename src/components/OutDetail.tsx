@@ -2,13 +2,13 @@
 // （1 枚のときの操作をすべて、まとめてできる。焼き直しは焼成の予約に、アップスケールは順番待ちに入れる）。
 // 焼いた画像のビュワー（OutViewer）とも、生成の設定・LLM のレビュー・★の出し方を合わせる。
 // 「言葉で直して焼き直す」: どう直すかを日本語で書くと、LLM がプロンプトを直して焼成の予約に入れる（1 枚でも、まとめてでも）。
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Icon } from "./icons";
 import { RefThumb } from "./RefMedia";
 import { SameRefs } from "./SameRefs";
 import { copyText } from "./viewerKit";
 import { WordsFix } from "./WordsFix";
-import { fileUrl, shortModelName, VERDICT_LABEL, type ImageRecord, type OutItem, type RerunMode, type Review, type SameRef, type Verdict } from "../lib/api";
+import { api, fileUrl, shortModelName, VERDICT_LABEL, type ImageRecord, type OutItem, type RerunMode, type Review, type SameRef, type Verdict } from "../lib/api";
 
 /** 焼いた画像への操作（窯出しの画面が持ち、右の欄とビュワーで同じものを使う） */
 export interface ImageOps {
@@ -41,6 +41,10 @@ export interface ImageOps {
   wordsFixing: { done: number; total: number } | null;
   /** 言葉で直せない理由（LLM がない・窯を使っている。直せるなら null） */
   wordsBlocked: string | null;
+  /** ろくろに掛ける（動画にする） */
+  rokuro?: (img: ImageRecord) => void;
+  /** この画像の動画を、窯出しの「動画」で見る */
+  showClips?: (img: ImageRecord) => void;
 }
 
 /** 焼いた日時（一覧・ビュワーの見出し。月日と時刻） */
@@ -77,6 +81,33 @@ export function ImageReview({ review }: { review: Review }) {
         </ul>
       )}
       <span className="muted">LLM の見立てです。見落としや思い込みがあるので、判定は画像を見てご自分で決めてください。</span>
+    </div>
+  );
+}
+
+/** 「ろくろに掛ける」と「この画像の動画（n 本）」 */
+function RokuroRow({ img, ops }: { img: ImageRecord; ops: ImageOps }) {
+  const [n, setN] = useState<number | null>(null);
+  useEffect(() => {
+    let alive = true;
+    api
+      .clipCountsByImage([img.id])
+      .then((list) => alive && setN(list.find(([id]) => id === img.id)?.[1] ?? 0))
+      .catch(() => alive && setN(null));
+    return () => {
+      alive = false;
+    };
+  }, [img.id]);
+  return (
+    <div className="row-actions">
+      <button type="button" className="btn soft" onClick={() => ops.rokuro?.(img)} title="この画像をろくろの画面に渡して、短い動画にします">
+        ろくろに掛ける
+      </button>
+      {n != null && n > 0 && ops.showClips && (
+        <button type="button" className="btn" onClick={() => ops.showClips?.(img)}>
+          この画像の動画（{n} 本）
+        </button>
+      )}
     </div>
   );
 }
@@ -236,6 +267,7 @@ export function OutImageDetail({ img, ops, onView }: { img: ImageRecord; ops: Im
         keepSeed={{ value: keepSeed, onChange: setKeepSeed }}
         onSubmit={(t) => ops.wordsFix([img], t, keepSeed)}
       />
+      {ops.rokuro && <RokuroRow img={img} ops={ops} />}
       <div className="row-actions">
         <button type="button" className="btn" onClick={() => copyText(img.positive, "プロンプト")} disabled={!img.positive}>
           プロンプトをコピー

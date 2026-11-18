@@ -575,6 +575,9 @@ export interface BackupManifest {
   createdAt: number;
   imagesDir: string;
   includesImages: boolean;
+  /** ろくろの動画も含めたか（前の版のバックアップにはない） */
+  includesVideos?: boolean;
+  videoFiles?: number;
   imageCount: number;
   imageFiles: number;
   bytes: number;
@@ -1043,7 +1046,7 @@ export const api = {
   comfyLaunchPlan: () => call<string>("comfy_launch_plan"),
   backupLocation: () => call<string>("backup_location"),
   backupList: () => call<BackupEntry[]>("backup_list"),
-  backupCreate: (includeImages: boolean) => call<BackupEntry>("backup_create", { includeImages, stamp: stampNow() }),
+  backupCreate: (includeImages: boolean, includeVideos = false) => call<BackupEntry>("backup_create", { includeImages, includeVideos, stamp: stampNow() }),
   backupRestore: (dir: string) => call<RestoreResult>("backup_restore", { dir, stamp: stampNow() }),
   enqueueRun: (req: RunRequest, label: string, scheduledAt: number | null) => call<number>("enqueue_run", { req, label, scheduledAt }),
   listQueue: () => call<{ paused: boolean; items: QueueItem[] }>("list_queue"),

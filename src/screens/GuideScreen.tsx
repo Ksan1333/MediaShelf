@@ -16,6 +16,7 @@ const SECTIONS: TocSection<GuideId>[] = GUIDE.map((g) => ({
     flow: { icon: "fire", color: "#D9622B" },
     illust: { icon: "pen", color: "#B87D17" },
     photo: { icon: "camera", color: "#4A7DBF" },
+    video: { icon: "wheel", color: "#B07A3A" },
     terms: { icon: "sliders", color: "#3E8F82" },
     trouble: { icon: "help", color: "#9A6440" },
   }[g.id] as Pick<TocSection<GuideId>, "icon" | "color">,

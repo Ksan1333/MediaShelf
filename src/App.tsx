@@ -11,6 +11,7 @@ import { GuideScreen } from "./screens/GuideScreen";
 import { KilnOutScreen } from "./screens/KilnOutScreen";
 import { MaterialsScreen } from "./screens/MaterialsScreen";
 import { SettingsScreen, type SettingsTab } from "./screens/SettingsScreen";
+import { RokuroScreen, type RokuroSource } from "./screens/RokuroScreen";
 import { SiteScreen, type SitePanel, type SiteRequest } from "./screens/SiteScreen";
 import {
   api,
@@ -25,6 +26,7 @@ import {
   type MoveUpdate,
   type ProcStatus,
   type RefSaveRequest,
+  type RokuroUpdate,
   type RunUpdate,
   type SaveUpdate,
   type Settings,
@@ -33,7 +35,7 @@ import { syncMessage } from "./lib/civitaiSync";
 import { forgetResolved } from "./lib/refs";
 import { upscaleActive, upscaleOrdinal, upscaleSummary, upscaleText, useKilnActivity, useUpscaleQueue } from "./lib/kiln";
 
-type ScreenId = "fire" | "kilnout" | "site" | "materials" | "heat" | "guide" | "settings";
+type ScreenId = "fire" | "rokuro" | "kilnout" | "site" | "materials" | "heat" | "guide" | "settings";
 
 /**
  * サイドバーの項目。MediaShelf と同じく、見出しごとにまとめ（group）、項目の左に色付きのタイル（tile）を置く。
@@ -42,6 +44,7 @@ type ScreenId = "fire" | "kilnout" | "site" | "materials" | "heat" | "guide" | "
  */
 const SCREENS: { id: ScreenId; label: string; icon: IconName; note: string; group: "make" | "gather" | "foot"; tile: string }[] = [
   { id: "fire", label: "焼成", icon: "fire", note: "依頼文から本文を作って焼く", group: "make", tile: "#D9622B" },
+  { id: "rokuro", label: "ろくろ", icon: "wheel", note: "焼いた画像を短い動画にする", group: "make", tile: "#B07A3A" },
   { id: "kilnout", label: "窯出し", icon: "images", note: "焼き上がった画像・作例・レシピ・キャラクター", group: "make", tile: "#3E8F82" },
   { id: "site", label: "サイト", icon: "globe", note: "Civitai・Hugging Face・投稿サイトを見て、モデルの DL・作例の保存", group: "gather", tile: "#4A7DBF" },
   { id: "materials", label: "素材", icon: "box", note: "手持ちのモデル・LoRA の ON / OFF・削除", group: "gather", tile: "#9A6440" },
@@ -82,6 +85,22 @@ export default function App() {
     setIncoming({ preset, nonce: Date.now() });
     setScreen("fire");
   };
+  // ろくろに掛ける画像（ほかの画面から）
+  const [rokuroIncoming, setRokuroIncoming] = useState<{ items: RokuroSource[]; nonce: number } | null>(null);
+  const sendToRokuro = (items: RokuroSource[]) => {
+    setRokuroIncoming({ items, nonce: Date.now() });
+    setScreen("rokuro");
+  };
+  // ろくろを回している間はサイドバーに印を出す
+  const [rokuroLive, setRokuroLive] = useState<{ shaped: number; count: number; items: number; item: number } | null>(null);
+  useEffect(() => {
+    api.rokuroCurrent().then((id) => id != null && setRokuroLive({ shaped: 0, count: 0, items: 0, item: 0 })).catch(() => {});
+    return onEvent<RokuroUpdate>("rokuro-update", (u) => {
+      const end = u.phase === "done" || u.phase === "gave_up" || u.phase === "cancelled" || u.phase === "error";
+      setRokuroLive(end ? null : { shaped: u.shaped, count: u.count, items: u.items, item: u.item });
+      if (u.phase === "done") toast(u.message ?? "ろくろを挽き終えました", "good");
+    });
+  }, []);
   // サイトの画面で開くページ・右の欄（ほかの画面から）
   const [siteRequest, setSiteRequest] = useState<SiteRequest | null>(null);
   const openSite = (url?: string, panel?: SitePanel) => {
@@ -301,6 +320,14 @@ export default function App() {
         </span>
       );
     }
+    if (id === "rokuro" && rokuroLive) {
+      return (
+        <span className="nav-badge live" title="ろくろを回しています">
+          <span className="live-dot" aria-hidden="true" />
+          {rokuroLive.count > 0 ? `${rokuroLive.shaped}/${rokuroLive.count}` : "回転中"}
+        </span>
+      );
+    }
     if (id === "kilnout" && newFired > 0) return <span className="nav-badge" title="新しく焼き上がった枚数">+{newFired}</span>;
     if (id === "site" && activeSite > 0) return <span className="nav-badge" title="進行中のダウンロード・作例の保存">↓{activeSite}</span>;
     if (id === "materials" && activeMoves > 0) return <span className="nav-badge" title="移動中のモデル（ON / OFF）">⇄{activeMoves}</span>;
@@ -404,10 +431,25 @@ export default function App() {
             upscaleModel={settings.upscale_model}
             llmReady={settings.llm.model.trim() !== ""}
             onOpenLlmSettings={() => openSettings("connect", "llm-model")}
+            rokuroTier={settings.rokuro.tier}
+          />
+        </div>
+        {/* ろくろの画面も、進み具合を受け取り続けるため残しておく */}
+        <div style={{ display: screen === "rokuro" ? "contents" : "none" }}>
+          <RokuroScreen
+            settings={settings}
+            connected={connection === "ok"}
+            downloads={downloads}
+            incoming={rokuroIncoming}
+            active={screen === "rokuro"}
+            onOpenKilnOut={() => setScreen("kilnout")}
+            onOpenSettings={() => openSettings("connect")}
           />
         </div>
         {screen === "kilnout" && (
           <KilnOutScreen
+            onRokuro={sendToRokuro}
+            onOpenRokuro={() => setScreen("rokuro")}
             connected={connection === "ok"}
             settings={settings}
             onSettingsSaved={setSettings}

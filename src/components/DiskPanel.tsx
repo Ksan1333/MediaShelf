@@ -2,15 +2,18 @@
 import { useEffect, useState } from "react";
 import { api, formatBytes, type DiskUsage } from "../lib/api";
 
-const ROWS: { key: keyof Omit<DiskUsage, "imagesDir" | "videosDir">; label: string }[] = [
+const ROWS: { key: keyof Omit<DiskUsage, "imagesDir" | "videosDir" | "videos" | "slumpedVideos">; label: string }[] = [
   { key: "fired", label: "焼き上がり" },
   { key: "rejected", label: "ひび割れ・素焼き" },
   { key: "upscaled", label: "アップスケール後" },
   { key: "tryout", label: "試し焼き" },
   { key: "exports", label: "書き出し" },
   { key: "backups", label: "バックアップ" },
-  { key: "videos", label: "ろくろの動画" },
-  { key: "slumpedVideos", label: "へたりの動画" },
+];
+/** ろくろの動画（作業フォルダの videos。画像フォルダの外） */
+const VIDEO_ROWS: { key: "videos" | "slumpedVideos"; label: string }[] = [
+  { key: "videos", label: "ろくろの動画（へたり以外）" },
+  { key: "slumpedVideos", label: "へたりの動画（★も採用もないもの）" },
 ];
 
 export function DiskPanel() {
@@ -84,6 +87,13 @@ export function DiskPanel() {
               <td>{usage.imagesTotal.files.toLocaleString()} ファイル</td>
               <td style={{ textAlign: "right" }}>{formatBytes(usage.imagesTotal.bytes)}</td>
             </tr>
+            {VIDEO_ROWS.map((r) => (
+              <tr key={r.key}>
+                <th scope="row">{r.label}</th>
+                <td>{usage[r.key].files.toLocaleString()} ファイル</td>
+                <td style={{ textAlign: "right" }}>{formatBytes(usage[r.key].bytes)}</td>
+              </tr>
+            ))}
           </tbody>
         </table>
       ) : (

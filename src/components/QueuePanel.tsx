@@ -110,7 +110,7 @@ export function QueuePanel({ refreshKey }: { refreshKey: number }) {
                   {q.label || "（本文なし）"}
                 </span>
                 <span className="muted" style={{ fontSize: 13 }}>
-                  {STATUS[q.status] ?? q.status}・{q.target} 枚
+                  {STATUS[q.status] ?? q.status}・{q.kind === "rokuro" ? "ろくろ" : `${q.target} 枚`}
                   {q.scheduledAt && q.status === "pending" && `・${timeText(q.scheduledAt)} から`}
                   {q.message && `・${q.message}`}
                 </span>

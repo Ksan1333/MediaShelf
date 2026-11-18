@@ -13,20 +13,21 @@ import { ComfyProcessPanel } from "../components/ComfyProcessPanel";
 import { ComfySetup, type ComfyInstalled } from "../components/ComfySetup";
 import { ask } from "../components/Overlay";
 import { OllamaSetup, ollamaInstalled } from "../components/OllamaSetup";
-import { api, applyTheme, thermalDefaults, type CrackStatus, type WorkflowInfo, type LlmProvider, type Settings, type Theme, type ThermalConfig } from "../lib/api";
+import { api, applyTheme, thermalDefaults, type CrackStatus, type WorkflowInfo, type LlmProvider, type RokuroSettings, type Settings, type Theme, type ThermalConfig, TIERS } from "../lib/api";
 
 /**
  * 設定の節。1 ページに上から並べ、左の目次（窓が狭いと上の札の並び）で選ぶとその節へスクロールする。
  * スクロールすると、目次の印がいま見ている節に動く。節ごとに地と枠に色を付けて見分ける
  * （色はサイドバーのタイルと同じく、炎・釉薬・土から選び、白いアイコンとの差を 3:1 以上にしてある）
  */
-export type SettingsTab = "doctor" | "connect" | "judge" | "workflow" | "storage" | "heat" | "display";
+export type SettingsTab = "doctor" | "connect" | "judge" | "workflow" | "rokuro" | "storage" | "heat" | "display";
 
 const SECTIONS: TocSection<SettingsTab>[] = [
   { id: "doctor", label: "動作の確認", icon: "check", color: "#3E8F82" },
   { id: "connect", label: "接続", icon: "plug", color: "#4A7DBF" },
   { id: "judge", label: "焼成と判定", icon: "fire", color: "#D9622B" },
   { id: "workflow", label: "ワークフローと後処理", icon: "flow", color: "#B87D17" },
+  { id: "rokuro", label: "ろくろ", icon: "wheel", color: "#B07A3A" },
   { id: "storage", label: "保存先とデータ", icon: "folder", color: "#9A6440" },
   { id: "heat", label: "窯の温度", icon: "thermo", color: "#C8402F" },
   { id: "display", label: "表示", icon: "display", color: "#6F665C" },
@@ -226,6 +227,8 @@ export function SettingsScreen({ settings, onSaved, tab, jump, focus = null, onT
   }
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
+  const setRokuro = (p: Partial<RokuroSettings>) => set("rokuro", { ...draft.rokuro, ...p });
+  const setClipGate = (p: Partial<RokuroSettings["gate"]>) => set("rokuro", { ...draft.rokuro, gate: { ...draft.rokuro.gate, ...p } });
   const set = <K extends keyof Settings>(key: K, value: Settings[K]) => {
     setDraft((d) => ({ ...d, [key]: value }));
     setDirty(true);
@@ -798,6 +801,48 @@ export function SettingsScreen({ settings, onSaved, tab, jump, focus = null, onT
                 onChange={(v) => set("export_dir", v)}
               />
               <span className="muted">形式や大きさは、窯出しの「まとめて書き出す」で選びます。</span>
+            </section>
+          </Section>
+
+          <Section id="rokuro">
+            <section className="card">
+              <p className="muted" style={{ margin: 0 }}>
+                ろくろ（焼いた画像を短い動画にする）の既定です。モデルの準備はろくろの画面の「ろくろを準備する」から行います。
+              </p>
+              <div className="field">
+                <span className="field-label" id="rokuro-default-tier">
+                  既定の段
+                </span>
+                <div role="group" aria-labelledby="rokuro-default-tier" className="segmented">
+                  {TIERS.map((t) => (
+                    <button key={t.value} type="button" aria-pressed={draft.rokuro.tier === t.value} onClick={() => setRokuro({ tier: t.value })} title={t.note}>
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="grid-2">
+                <NumberField id="rokuro-count" label="1 枚ごとの本数" value={draft.rokuro.count} min={1} max={8} onChange={(v) => setRokuro({ count: Math.min(8, Math.max(1, Math.round(v))) })} />
+                <NumberField id="rokuro-vram" label="挽き始めるのに要る GPU のメモリ（GB）" value={draft.rokuro.min_vram_gb} step={0.5} min={0} max={96} onChange={(v) => setRokuro({ min_vram_gb: Math.min(96, Math.max(0, v)) })} />
+              </div>
+              <label className="check-line">
+                <input type="checkbox" checked={draft.rokuro.auto_suggest} onChange={(e) => setRokuro({ auto_suggest: e.target.checked })} />
+                画像を足したら、動きの案を Vision LLM に自動で頼む
+              </label>
+              <div className="field">
+                <label htmlFor="rokuro-negative">ネガティブ（空なら Wan の既定）</label>
+                <textarea id="rokuro-negative" className="textarea" rows={2} value={draft.rokuro.negative} onChange={(e) => setRokuro({ negative: e.target.value })} placeholder="例: blurry, static, distorted face" />
+              </div>
+              <h4 style={{ margin: "8px 0 0", fontSize: 14 }}>へたりの判定</h4>
+              <p className="muted" style={{ margin: 0 }}>
+                挽いた動画から 9 コマを取り出して、動いていない・ちらつく・元の絵から離れた・一色の動画を「へたり」にします。厳しすぎるときは数を緩めてください。
+              </p>
+              <div className="grid-2">
+                <NumberField id="clip-still" label="動いていないとみなすコマの差（以下）" value={draft.rokuro.gate.still_max_diff} step={0.001} min={0} max={1} onChange={(v) => setClipGate({ still_max_diff: Math.max(0, v) })} />
+                <NumberField id="clip-flicker" label="ちらつきとみなす明るさの跳び（以上）" value={draft.rokuro.gate.flicker_brightness_jump} step={0.01} min={0} max={1} onChange={(v) => setClipGate({ flicker_brightness_jump: Math.max(0, v) })} />
+                <NumberField id="clip-drift" label="元の絵から離れたとみなす差（以上）" value={draft.rokuro.gate.drift_max_diff} step={0.01} min={0} max={1} onChange={(v) => setClipGate({ drift_max_diff: Math.max(0, v) })} />
+                <NumberField id="clip-lum" label="一色とみなす明るさのばらつき（以下）" value={draft.rokuro.gate.min_luminance_std} step={0.5} min={0} max={128} onChange={(v) => setClipGate({ min_luminance_std: Math.max(0, v) })} />
+              </div>
             </section>
           </Section>
 

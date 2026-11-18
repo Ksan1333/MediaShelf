@@ -58,6 +58,8 @@ import {
   type WordsProgress,
 } from "../lib/api";
 import type { SitePanel } from "./SiteScreen";
+import type { RokuroSource } from "./RokuroScreen";
+import { ClipsPanel } from "../components/ClipsPanel";
 
 interface Props {
   connected: boolean;
@@ -73,9 +75,13 @@ interface Props {
   onUseRecipe: (recipe: Recipe) => void;
   /** キャラクターの「焼成で使う」 */
   onUseCharacter: (c: Character) => void;
+  /** 「ろくろに掛ける」（ろくろの画面へ画像を渡す） */
+  onRokuro?: (items: RokuroSource[]) => void;
+  /** ろくろの画面を開く */
+  onOpenRokuro?: () => void;
 }
 
-type Tab = OutFilter | "trends" | "recipes" | "characters";
+type Tab = OutFilter | "clips" | "trends" | "recipes" | "characters";
 /** 焼いた画像（と作例）をこの画面で並べるタブ。作例・レシピ・キャラクター・傾向は、それぞれの部品が描く */
 const isListTab = (t: Tab): t is "fired" | "rejected" | "all" => t === "fired" || t === "rejected" || t === "all";
 
@@ -90,6 +96,7 @@ const TABS: { value: Tab; label: string; count?: (c: Counts, refs: number) => nu
   { value: "rejected", label: "ひび割れ・素焼き", count: (c) => c.cracked + c.bisque },
   { value: "refs", label: "作例", count: (_c, refs) => refs },
   { value: "all", label: "すべて", count: (c, refs) => c.fired + refs },
+  { value: "clips", label: "動画" },
   { value: "recipes", label: "レシピ" },
   { value: "characters", label: "キャラクター" },
   { value: "trends", label: "傾向" },
@@ -100,6 +107,7 @@ const TAB_NOTE: Record<Tab, string> = {
   rejected: "ひび割れ・素焼きにした画像",
   refs: "作例（サイトで保存した画像とプロンプト）",
   all: "焼き上がった画像と作例",
+  clips: "ろくろで挽いた動画",
   recipes: "保存したプロンプトとワイルドカード",
   characters: "キャラクターシート（見た目のタグと LoRA）",
   trends: "★の高い画像に共通する設定とタグ",
@@ -240,8 +248,16 @@ function ExportPanel({
   );
 }
 
-export function KilnOutScreen({ connected, settings, onSettingsSaved, onRegenerate, onOpenSite, models, onUseRecipe, onUseCharacter }: Props) {
+export function KilnOutScreen({ connected, settings, onSettingsSaved, onRegenerate, onOpenSite, models, onUseRecipe, onUseCharacter, onRokuro, onOpenRokuro }: Props) {
   const [tab, setTab] = useState<Tab>("fired");
+  // 「この画像の動画」で絞り込むときの画像
+  const [clipImage, setClipImage] = useState<number | null>(null);
+  const imgSource = (img: ImageRecord): RokuroSource => ({ kind: "image", id: img.id, path: img.path, prompt: img.positive || null });
+  const refSource = (r: RefView): RokuroSource => ({ kind: "ref", id: r.id, path: r.filePath, prompt: r.prompt || null });
+  const showClips = (img: ImageRecord) => {
+    setClipImage(img.id);
+    setTab("clips");
+  };
   const [items, setItems] = useState<OutItem[]>([]);
   // 焼いた画像（書き出し・比べる・ビュワーで前後に移るのは、焼いた画像だけ）と作例
   const images: ImageRecord[] = useMemo(() => items.flatMap((i) => (i.kind === "image" ? [i] : [])), [items]);
@@ -582,6 +598,8 @@ export function KilnOutScreen({ connected, settings, onSettingsSaved, onRegenera
     wordsFix: (imgs, instruction, keepSeed) => wordsFixMany(imgs, instruction, keepSeed),
     wordsFixing,
     wordsBlocked,
+    rokuro: onRokuro ? (img) => onRokuro([imgSource(img)]) : undefined,
+    showClips,
   };
 
   const bulk: BulkOps = {
@@ -798,6 +816,8 @@ export function KilnOutScreen({ connected, settings, onSettingsSaved, onRegenera
       { label: "シードだけ変える", onSelect: () => void regenerate(img, false) },
       { label: img.upscaled ? "アップスケールした画像で img2img" : "この画像で img2img", onSelect: () => void regenerate(img, false, img.upscaled ?? img.path) },
       { label: "言葉で直して焼き直す…（右の欄に書く）", onSelect: () => focusWords(`words-${img.id}`) },
+      { label: "ろくろに掛ける（動画にする）", onSelect: () => onRokuro?.([imgSource(img)]), disabled: !onRokuro },
+      { label: "この画像の動画を見る", onSelect: () => showClips(img) },
       "separator",
       { label: "書き出す", onSelect: () => void exportIds([img.id]), disabled: exporting },
       { label: "プロンプトをコピー", onSelect: () => copyText(img.positive, "プロンプト"), disabled: !img.positive },
@@ -816,6 +836,7 @@ export function KilnOutScreen({ connected, settings, onSettingsSaved, onRegenera
       { label: "ビュワーで見る", onSelect: () => openRef(r) },
       { label: "この設定で焼く", onSelect: () => void fireFromRef(r) },
       { label: "この画像で img2img", onSelect: () => void fireFromRef(r, true), disabled: isVideoRef(r) },
+      { label: "ろくろに掛ける（動画にする）", onSelect: () => onRokuro?.([refSource(r)]), disabled: !onRokuro || isVideoRef(r) },
       "separator",
       { label: r.favoriteAt != null ? "お気に入りから外す（F）" : "お気に入りにする（F）", onSelect: () => toggleFavorite([r]) },
       { label: "プロンプトをコピー", onSelect: () => copyText(r.prompt, "プロンプト"), disabled: !r.prompt },
@@ -848,6 +869,7 @@ export function KilnOutScreen({ connected, settings, onSettingsSaved, onRegenera
           { label: `シードだけ変える（${ni} 件を焼成の予約に）`, onSelect: () => void rerunMany(pickedImages, "seed"), disabled: rerunning },
           { label: `img2img（${ni} 件を焼成の予約に）`, onSelect: () => void rerunMany(pickedImages, "img2img"), disabled: rerunning },
           { label: `言葉で直して焼き直す…（${ni} 件。右の欄に書く）`, onSelect: () => focusWords("words-picked") },
+          { label: `ろくろに掛ける（${ni} 枚）`, onSelect: () => onRokuro?.(pickedImages.map(imgSource)), disabled: !onRokuro },
           {
             label:
               upFree.length === 0
@@ -1099,7 +1121,9 @@ export function KilnOutScreen({ connected, settings, onSettingsSaved, onRegenera
         </section>
       )}
 
-      {tab === "trends" ? (
+      {tab === "clips" ? (
+        <ClipsPanel imageId={clipImage} onClearImage={() => setClipImage(null)} onOpenRokuro={onOpenRokuro} />
+      ) : tab === "trends" ? (
         <TrendsPanel onUse={onRegenerate} />
       ) : tab === "refs" ? (
         <RefsPanel onUse={onRegenerate} onOpenSite={onOpenSite} models={models} />

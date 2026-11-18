@@ -36,6 +36,8 @@ import {
   type Recipe,
   type Placeholders,
   type RunRequest,
+  type Tier,
+  TIERS,
   type RunUpdate,
   type RunUpscale,
   type StepProgress,
@@ -179,6 +181,8 @@ interface Props {
   llmReady: boolean;
   /** 設定の「接続」（ローカル LLM を選ぶところ）を開く */
   onOpenLlmSettings: () => void;
+  /** ろくろの既定の段（焼き上がりをろくろに掛けるとき） */
+  rokuroTier?: Tier;
 }
 
 export function FireScreen({
@@ -196,7 +200,12 @@ export function FireScreen({
   upscaleModel,
   llmReady,
   onOpenLlmSettings,
+  rokuroTier = "standard",
 }: Props) {
+  // 焼き終えたら、焼き上がりをろくろの予約に入れる（R8）
+  const [afterRokuro, setAfterRokuro] = useState(false);
+  const [afterTier, setAfterTier] = useState<Tier>(rokuroTier);
+  const [afterMotion, setAfterMotion] = useState("");
   const [presetNames, setPresetNames] = useState<string[]>([]);
   const [characters, setCharacters] = useState<Character[]>([]);
   // Civitai から取り込んだネガティブ（押して外せる）
@@ -970,6 +979,7 @@ export function FireScreen({
       fixedSeed,
       workflowId,
       upscale: upscaleAfter,
+      rokuro: afterRokuro ? { tier: afterTier, count: 1, motion: afterMotion.trim(), fast: false } : null,
     };
   }
 
@@ -1190,6 +1200,7 @@ export function FireScreen({
     clipSkip > 1 ? `Clip skip ${clipSkip}` : "",
     hires ? `Hires ${hires.scale} 倍` : "",
     upscaleAfter ? `アップスケール ×${upscaleFactor}` : "",
+    afterRokuro ? "ろくろに掛ける" : "",
     fixedSeed !== null ? "シード固定" : "",
     workflow ? workflow.name : "",
   ]
@@ -1949,6 +1960,28 @@ export function FireScreen({
               )}
               {upscaleAfter && connected && upscaleModels.length === 0 && (
                 <p className="warn-text">ComfyUI の models\upscale_models にアップスケールモデルがないため、アップスケールできません。設定の「ワークフローと後処理」の案内から入れられます。</p>
+              )}
+              <label className="check-line">
+                <input type="checkbox" checked={afterRokuro} onChange={(e) => setAfterRokuro(e.target.checked)} disabled={running} />
+                焼き終えたら、焼き上がりをろくろに掛ける（動画にする。ろくろの予約に入り、焼成のあとで順に挽きます）
+              </label>
+              {afterRokuro && (
+                <div className="grid-2">
+                  <div className="field">
+                    <label htmlFor="after-tier">ろくろの段</label>
+                    <select id="after-tier" className="select" value={afterTier} onChange={(e) => setAfterTier(e.target.value as Tier)} disabled={running}>
+                      {TIERS.map((t) => (
+                        <option key={t.value} value={t.value}>
+                          {t.label}（{t.note}）
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="field">
+                    <label htmlFor="after-motion">動き（英語。空なら画像ごとに Vision LLM の案）</label>
+                    <input id="after-motion" className="input" value={afterMotion} onChange={(e) => setAfterMotion(e.target.value)} disabled={running} placeholder="例: The camera slowly pushes in." />
+                  </div>
+                </div>
               )}
               {fixedSeed !== null && (
                 <div className="row-actions">

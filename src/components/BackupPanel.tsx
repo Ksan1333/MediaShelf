@@ -8,6 +8,7 @@ export function BackupPanel({ onRestored }: { onRestored: () => void }) {
   const [list, setList] = useState<BackupEntry[]>([]);
   const [location, setLocation] = useState("");
   const [includeImages, setIncludeImages] = useState(false);
+  const [includeVideos, setIncludeVideos] = useState(false);
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState<BackupEntry | null>(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
@@ -22,7 +23,7 @@ export function BackupPanel({ onRestored }: { onRestored: () => void }) {
     setBusy(true);
     setMessage(null);
     try {
-      const b = await api.backupCreate(includeImages);
+      const b = await api.backupCreate(includeImages, includeVideos);
       setMessage({ ok: true, text: `バックアップを作りました（${formatBytes(b.manifest.bytes)}）: ${b.dir}` });
       reload();
     } catch (e) {
@@ -61,6 +62,10 @@ export function BackupPanel({ onRestored }: { onRestored: () => void }) {
         <input type="checkbox" checked={includeImages} onChange={(e) => setIncludeImages(e.target.checked)} style={{ width: 20, height: 20 }} />
         焼いた画像も含める（枚数が多いと大きく、時間がかかります）
       </label>
+      <label style={{ display: "flex", gap: 10, alignItems: "center", fontSize: 14 }}>
+        <input type="checkbox" checked={includeVideos} onChange={(e) => setIncludeVideos(e.target.checked)} style={{ width: 20, height: 20 }} />
+        ろくろの動画も含める（動画は 1 本で数 MB〜数十 MB あります。動画の記録は含めなくても保存されます）
+      </label>
       <div>
         <button type="button" className="btn primary" onClick={create} disabled={busy}>
           {busy && !confirming ? "作っています…" : "今すぐバックアップ"}
@@ -77,7 +82,7 @@ export function BackupPanel({ onRestored }: { onRestored: () => void }) {
             <li key={b.dir} style={{ display: "grid", gap: 6 }}>
               <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
                 <span style={{ fontSize: 14 }}>
-                  {dateText(b.manifest.createdAt)}・画像の記録 {b.manifest.imageCount} 件{b.manifest.includesImages ? `・画像 ${b.manifest.imageFiles} 枚` : "（画像なし）"}・
+                  {dateText(b.manifest.createdAt)}・画像の記録 {b.manifest.imageCount} 件{b.manifest.includesImages ? `・画像 ${b.manifest.imageFiles} 枚` : "（画像なし）"}{b.manifest.includesVideos ? `・動画 ${b.manifest.videoFiles ?? 0} 本` : ""}・
                   {formatBytes(b.manifest.bytes)}
                   {b.dir.endsWith("before-restore") && "・復元前の自動保存"}
                 </span>
