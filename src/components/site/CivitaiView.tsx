@@ -83,10 +83,10 @@ function CivThumb({ g, width }: { g: ImageGen; width: number }) {
 }
 
 /**
- * 作例に保存するボタン。whole（既定）なら、その画像の投稿をまるごと（同じ投稿の画像・動画・プロンプトと、投稿・投稿者の情報も）保存する。
+ * 作例に保存するボタン。既定はその 1 枚だけ。whole なら、その画像の投稿をまるごと（同じ投稿の画像・動画・プロンプトと、投稿・投稿者の情報も）保存する。
  * 保存済みなら、作例のビュワーでその画像を見る。
  */
-function SaveButton({ id, ctx, label = "作例に保存", whole = true, primary = false }: { id: number; ctx: PanelCtx; label?: string; whole?: boolean; primary?: boolean }) {
+function SaveButton({ id, ctx, label = "作例に保存", whole = false, primary = false }: { id: number; ctx: PanelCtx; label?: string; whole?: boolean; primary?: boolean }) {
   const saved = ctx.saved.has(id);
   const saving = savingIds(ctx.refJobs).has(id);
   if (saved) {
@@ -406,20 +406,10 @@ export function ImageView({ result, ctx, saveable = true }: { result: ImageImpor
                 </button>
               )}
             </>
-          ) : image.postId ? (
-            <>
-              <SaveButton id={image.imageId} ctx={ctx} label="投稿ごと作例に保存" primary />
-              <SaveButton id={image.imageId} ctx={ctx} label="この 1 枚だけ保存" whole={false} />
-            </>
           ) : (
             <SaveButton id={image.imageId} ctx={ctx} primary />
           )}
         </div>
-      )}
-      {saveable && image.postId && !ctx.saved.has(image.imageId) && (
-        <p className="muted" style={{ margin: 0 }}>
-          投稿ごと保存すると、同じ投稿の画像・動画とプロンプト・設定、投稿の題名・説明・タグ、投稿者の名前・アイコンもまとめて保存します。
-        </p>
       )}
       <dl className="civ-settings">
         {settingRows(image).map(([k, val]) => (
