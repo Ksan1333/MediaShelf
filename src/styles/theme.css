@@ -6084,3 +6084,33 @@ button.pot {
   color: var(--text);
   box-shadow: inset 0 0 0 1px var(--accent);
 }
+
+/* 焼成の画面の解像度の欄 */
+.size-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.size-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.size-row .field {
+  flex: 1 1 110px;
+  min-width: 0;
+}
+
+.size-swap {
+  flex: none;
+  margin-bottom: 4px;
+  font-size: 16px;
+}
+
+.size-auto {
+  flex: none;
+  margin-bottom: 6px;
+}

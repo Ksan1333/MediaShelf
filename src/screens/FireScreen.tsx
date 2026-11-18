@@ -246,6 +246,13 @@ export function FireScreen({
   const [keyTags, setKeyTags] = useState("");
   const [fixedSeed, setFixedSeed] = useState<number | null>(null);
   const [sizeOverride, setSizeOverride] = useState<[number, number] | null>(null);
+  // 解像度の欄で手で決めた大きさ（sizeOverride と同じものなら、手で決めた大きさを使っている）
+  const [manualSize, setManualSize] = useState<[number, number] | null>(null);
+  const handSize = sizeOverride !== null && sizeOverride === manualSize;
+  const setHandSize = (v: [number, number]) => {
+    setManualSize(v);
+    setSizeOverride(v);
+  };
   // img2img のもとの画像（null なら txt2img）。大きさは、焼く大きさを縦横比に合わせるため
   const [initImage, setInitImage] = useState<{ path: string; width: number; height: number; denoise: number } | null>(null);
   const [initError, setInitError] = useState<string | null>(null);
@@ -1900,8 +1907,11 @@ export function FireScreen({
                   />
                 </div>
               </div>
+              <SizeFields w={w} h={h} hand={handSize} onSet={setHandSize} onAuto={() => setSizeOverride(null)} />
               <p className="muted" style={{ margin: 0 }}>
-                {sizeOverride
+                {handSize
+                  ? `解像度 ${w} × ${h}（手で決めた大きさ。「自動に戻す」でベースモデルと構図から決めます）`
+                  : sizeOverride
                   ? `解像度 ${w} × ${h}（${initFull === "shrunk" ? "アップスケールした画像の縦横比。大きすぎるので縮めました" : "元の画像と同じ"}）`
                   : initImage
                     ? `解像度 ${w} × ${h}（img2img のもとの画像の縦横比）`
@@ -2399,6 +2409,90 @@ function LoraTags({ words, body, onBody }: { words: string[]; body: string; onBo
         const head = tags.slice(0, 3).join(", ");
         return chip(String(i), tags, `${head}${tags.length > 3 ? ` ほか ${tags.length - 3}` : ""}`, tags.join(", "));
       })}
+    </div>
+  );
+}
+
+/** よく使う大きさ（SDXL 系は 1 メガピクセル前後、SD1.5 は 512 前後） */
+const SIZE_PRESETS: { w: number; h: number; note: string }[] = [
+  { w: 1024, h: 1024, note: "正方形（SDXL 系）" },
+  { w: 832, h: 1216, note: "縦長（SDXL 系）" },
+  { w: 896, h: 1152, note: "やや縦長（SDXL 系）" },
+  { w: 768, h: 1344, note: "細い縦長（SDXL 系）" },
+  { w: 1216, h: 832, note: "横長（SDXL 系）" },
+  { w: 1152, h: 896, note: "やや横長（SDXL 系）" },
+  { w: 1344, h: 768, note: "細い横長（SDXL 系）" },
+  { w: 512, h: 512, note: "正方形（SD1.5）" },
+  { w: 512, h: 768, note: "縦長（SD1.5）" },
+  { w: 768, h: 512, note: "横長（SD1.5）" },
+];
+
+/** 大きさは 8 の倍数（潜在空間の大きさに合わせる）で、256〜4096 */
+const fitSide = (n: number) => Math.min(4096, Math.max(256, Math.round(n / 8) * 8));
+
+/**
+ * 解像度（幅・高さ）を手で決める欄。よく使う大きさから選ぶか、数を書く（欄を離れるか Enter で決める）。
+ * 「⇄」で縦横を入れ替え、「自動に戻す」でベースモデルと構図（img2img ならもとの画像）から決める大きさに戻す。
+ */
+function SizeFields({ w, h, hand, onSet, onAuto }: { w: number; h: number; hand: boolean; onSet: (v: [number, number]) => void; onAuto: () => void }) {
+  const [dw, setDw] = useState(String(w));
+  const [dh, setDh] = useState(String(h));
+  useEffect(() => setDw(String(w)), [w]);
+  useEffect(() => setDh(String(h)), [h]);
+  const commit = () => {
+    const nw = fitSide(Number(dw) || w);
+    const nh = fitSide(Number(dh) || h);
+    setDw(String(nw));
+    setDh(String(nh));
+    if (nw !== w || nh !== h) onSet([nw, nh]);
+  };
+  const key = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      commit();
+    }
+  };
+  const preset = SIZE_PRESETS.find((p) => p.w === w && p.h === h);
+  return (
+    <div className="size-fields">
+      <div className="field">
+        <label htmlFor="size-preset">解像度</label>
+        <select
+          id="size-preset"
+          className="select"
+          value={preset ? `${preset.w}x${preset.h}` : ""}
+          onChange={(e) => {
+            const p = SIZE_PRESETS.find((x) => `${x.w}x${x.h}` === e.target.value);
+            if (p) onSet([p.w, p.h]);
+          }}
+        >
+          {!preset && <option value="">{w} × {h}（よく使う大きさから選ぶ…）</option>}
+          {SIZE_PRESETS.map((p) => (
+            <option key={`${p.w}x${p.h}`} value={`${p.w}x${p.h}`}>
+              {p.w} × {p.h}　{p.note}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="size-row">
+        <div className="field">
+          <label htmlFor="size-w">幅</label>
+          <input id="size-w" className="input" type="number" min={256} max={4096} step={8} value={dw} onChange={(e) => setDw(e.target.value)} onBlur={commit} onKeyDown={key} />
+        </div>
+        <button type="button" className="icon-btn size-swap" aria-label="縦と横を入れ替える" title="縦と横を入れ替える" onClick={() => onSet([h, w])}>
+          ⇄
+        </button>
+        <div className="field">
+          <label htmlFor="size-h">高さ</label>
+          <input id="size-h" className="input" type="number" min={256} max={4096} step={8} value={dh} onChange={(e) => setDh(e.target.value)} onBlur={commit} onKeyDown={key} />
+        </div>
+        {hand && (
+          <button type="button" className="btn small size-auto" onClick={onAuto} title="ベースモデルと構図（img2img ならもとの画像）から決める大きさに戻します">
+            自動に戻す
+          </button>
+        )}
+      </div>
+      <span className="muted">8 の倍数にそろえます。大きくするほど時間と GPU のメモリが要り、モデルが覚えた大きさ（SDXL 系は 1024 前後）から離れると崩れやすくなります。</span>
     </div>
   );
 }
