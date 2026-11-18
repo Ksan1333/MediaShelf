@@ -36,6 +36,7 @@ pub mod metadata;
 pub mod models;
 pub mod parts;
 pub mod prompt;
+pub mod rokuro;
 pub mod run;
 pub mod settings;
 pub mod similar;
