@@ -50,7 +50,7 @@ import { Fuse, Pot, type PotState } from "../components/kiln";
 import { Fold } from "../components/Fold";
 import { ModelPicker } from "../components/ModelPicker";
 import { loraFit } from "../lib/family";
-import { DEFAULT_EXPLORE, ExplorePanel, toExplore, type ExploreUi } from "../components/ExplorePanel";
+import { ExplorePanel, exploreLoraNames, loadExploreUi, toExplore, type ExploreUi } from "../components/ExplorePanel";
 import { addTags, bodyHasTag, mainTrigger, removeTags, triggerSets } from "../lib/triggers";
 import { ModelThumbs } from "../components/ModelThumbs";
 import { openMenu, toast } from "../components/Overlay";
@@ -266,12 +266,11 @@ export function FireScreen({
   // 夜なべ（1 枚ごとに LoRA・強さ・言葉の組み合わせを変える）。設定はこの PC の WebView に覚える
   const [exploreUi, setExploreUiState] = useState<ExploreUi>(() => {
     try {
-      const raw = localStorage.getItem("kiln.explore");
-      if (raw) return { ...DEFAULT_EXPLORE, ...(JSON.parse(raw) as Partial<ExploreUi>) };
+      return loadExploreUi(localStorage.getItem("kiln.explore"));
     } catch {
       /* 読めなければ既定 */
+      return loadExploreUi(null);
     }
-    return DEFAULT_EXPLORE;
   });
   const setExploreUi = (v: ExploreUi) => {
     setExploreUiState(v);
@@ -1027,8 +1026,9 @@ export function FireScreen({
     if (!params) return null;
     const explore = exploreOn ? toExplore(exploreUi, (n) => mainTrigger(triggerWords[nameKey(n)] ?? [])) : null;
     if (explore) {
-      const cand = new Set(explore.loras.map((l) => nameKey(l.name)));
-      const triggers = explore.loras.map((l) => l.trigger).filter((t): t is string => !!t);
+      const all = [...explore.loraGroups.flatMap((g) => g.loras), ...explore.loras];
+      const cand = new Set(exploreLoraNames(explore).map(nameKey));
+      const triggers = all.map((l) => l.trigger).filter((t): t is string => !!t);
       params.loras = (params.loras ?? []).filter((l) => !cand.has(nameKey(l.name)));
       if (triggers.length) params.positive = removeTags(params.positive, triggers);
     }
@@ -1940,26 +1940,6 @@ export function FireScreen({
             </div>
 
 
-          {mode === "night" && (
-            <section className="night-box" aria-labelledby="night-title">
-              <h3 id="night-title" className="night-title">夜なべの設定</h3>
-              <p className="night-lead">
-                寝ている間に、LoRA・強さ・言葉の組み合わせを 1 枚ごとに変えて焼きます。本文・モデル・上の LoRA・大きさはそのまま使い、ここで決めたものを 1 枚ごとに足します。朝は窯出しの「夜なべ」で★を付けてください。
-              </p>
-              <ExplorePanel
-                value={exploreUi}
-                onChange={setExploreUi}
-                learnedFrom={exploreRated}
-                options={availableLoras.map((n) => ({
-                    value: n,
-                    previews: previewsFor(n),
-                    note: loraBase[nameKey(n)] ?? null,
-                    fit: loraFit(ckptBase[nameKey(checkpoint)] ?? partsInfo?.family ?? null, loraBase[nameKey(n)]),
-                  }))}
-              />
-            </section>
-          )}
-
             <div className="field-group size-group" role="group" aria-label="大きさと、焼いたあとにすること">
                 <SizeFields w={w} h={h} hand={handSize} onSet={setHandSize} onAuto={() => setSizeOverride(null)} />
                 {(handSize || sizeOverride || initImage || hires || upscaleAfter) && (
@@ -2192,6 +2172,29 @@ export function FireScreen({
             </Fold>
           </section>
         </div>
+
+        {/* 夜なべ: 1・2 のどちらにも入れず、2 列の下に幅いっぱいのカードで出す（下の帯のタブで「夜なべ」のとき） */}
+        {mode === "night" && (
+          <section className="card night-card" aria-labelledby="night-title">
+            <h2 id="night-title" className="step-title">
+            <span className="step night-step" aria-hidden="true">☾</span>夜なべ
+          </h2>
+            <p className="night-lead">
+              寝ている間に、LoRA・強さ・言葉の組み合わせを 1 枚ごとに変えて焼きます。本文・モデル・焼き方の LoRA・大きさはそのまま使い、ここで決めたものを 1 枚ごとに足します。朝は窯出しの「夜なべ」で★を付けてください。
+            </p>
+            <ExplorePanel
+              value={exploreUi}
+              onChange={setExploreUi}
+              learnedFrom={exploreRated}
+              options={availableLoras.map((n) => ({
+                  value: n,
+                  previews: previewsFor(n),
+                  note: loraBase[nameKey(n)] ?? null,
+                  fit: loraFit(ckptBase[nameKey(checkpoint)] ?? partsInfo?.family ?? null, loraBase[nameKey(n)]),
+                }))}
+            />
+          </section>
+        )}
 
       </div>
 

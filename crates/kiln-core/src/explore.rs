@@ -20,6 +20,16 @@ pub struct ExploreLora {
     pub trigger: Option<String>,
 }
 
+/// LoRA の組。1 枚ごとに、組ごとに 1 つ選ぶ（A 組 5 個・B 組 10 個なら 5 × 10 通り）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct LoraGroup {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub loras: Vec<ExploreLora>,
+}
+
 /// 言葉の組（例: 表情 = smile / crying / angry）。1 枚ごとに 1 つ選ぶ。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -32,6 +42,10 @@ pub struct WordGroup {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Explore {
+    /// LoRA の組（2026-11-19 から）。空でない組が 1 つでもあれば、こちらを使い、loras・lora_min・lora_max は見ない
+    #[serde(default)]
+    pub lora_groups: Vec<LoraGroup>,
+    /// 前の形: 候補から lora_min〜lora_max 個を選ぶ
     #[serde(default)]
     pub loras: Vec<ExploreLora>,
     /// 1 枚に使う LoRA の数（最小・最大。候補の数を超えない）
@@ -374,7 +388,42 @@ impl Picker {
         self.rng.beta(1.0 + g, 1.0 + b)
     }
 
+    /// 強さの候補から 1 つ（学ぶときは引いた値の大きいもの）
+    fn pick_strength(&mut self, l: &ExploreLora) -> f32 {
+        let strengths = if self.cfg.strengths.is_empty() { vec![0.8] } else { self.cfg.strengths.clone() };
+        strengths
+            .iter()
+            .map(|s| (self.draw(FactorKind::Strength, &format!("{}@{}", short(&l.name), fmt_strength(*s))), *s))
+            .max_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, s)| s)
+            .unwrap_or(0.8)
+    }
+
+    /// 組ごとに 1 つ
+    fn pick_groups(&mut self) -> Vec<ComboLora> {
+        let groups = self.cfg.lora_groups.clone();
+        let mut out: Vec<ComboLora> = Vec::new();
+        for g in &groups {
+            let best = g
+                .loras
+                .iter()
+                .filter(|l| !l.name.trim().is_empty() && !out.iter().any(|o| o.name == l.name))
+                .map(|l| (self.draw(FactorKind::Lora, &short(&l.name)), l))
+                .max_by(|a, b| a.0.total_cmp(&b.0))
+                .map(|(_, l)| l.clone());
+            if let Some(l) = best {
+                let strength = self.pick_strength(&l);
+                out.push(ComboLora { name: l.name, strength, trigger: l.trigger });
+            }
+        }
+        out
+    }
+
     pub fn pick(&mut self) -> Combo {
+        let words = self.pick_words();
+        if self.cfg.lora_groups.iter().any(|g| !g.loras.is_empty()) {
+            return Combo { loras: self.pick_groups(), words };
+        }
         let n = self.cfg.loras.len() as u32;
         let lo = self.cfg.lora_min.min(n);
         let hi = self.cfg.lora_max.max(lo).min(n);
@@ -383,18 +432,17 @@ impl Picker {
         let pool = self.cfg.loras.clone();
         let mut drawn: Vec<(f64, &ExploreLora)> = pool.iter().map(|l| (self.draw(FactorKind::Lora, &short(&l.name)), l)).collect();
         drawn.sort_by(|a, b| b.0.total_cmp(&a.0));
-        let strengths = if self.cfg.strengths.is_empty() { vec![0.8] } else { self.cfg.strengths.clone() };
+        let chosen: Vec<ExploreLora> = drawn.into_iter().take(k).map(|(_, l)| l.clone()).collect();
         let mut loras = Vec::new();
-        for (_, l) in drawn.into_iter().take(k) {
-            let best = strengths
-                .iter()
-                .map(|s| (self.draw(FactorKind::Strength, &format!("{}@{}", short(&l.name), fmt_strength(*s))), *s))
-                .max_by(|a, b| a.0.total_cmp(&b.0))
-                .map(|(_, s)| s)
-                .unwrap_or(0.8);
-            loras.push(ComboLora { name: l.name.clone(), strength: best, trigger: l.trigger.clone() });
+        for l in chosen {
+            let strength = self.pick_strength(&l);
+            loras.push(ComboLora { name: l.name, strength, trigger: l.trigger });
         }
-        // 言葉: 組ごとに 1 つ
+        Combo { loras, words }
+    }
+
+    /// 言葉: 組ごとに 1 つ
+    fn pick_words(&mut self) -> Vec<(String, String)> {
         let groups = self.cfg.words.clone();
         let mut words = Vec::new();
         for g in &groups {
@@ -410,7 +458,7 @@ impl Picker {
                 .unwrap_or_default();
             words.push((g.name.clone(), best));
         }
-        Combo { loras, words }
+        words
     }
 }
 
@@ -420,6 +468,7 @@ mod tests {
 
     fn cfg(learn: bool) -> Explore {
         Explore {
+            lora_groups: vec![],
             loras: vec![
                 ExploreLora { name: "styles/good-style.safetensors".into(), trigger: Some("goodstyle".into()) },
                 ExploreLora { name: "bad-style.safetensors".into(), trigger: None },
@@ -478,6 +527,32 @@ mod tests {
             assert!(combo.words[0].1 == "smile" || combo.words[0].1 == "crying");
         }
         assert!(counts.iter().all(|&n| n > 50), "{counts:?}");
+    }
+
+    #[test]
+    fn picks_one_from_each_lora_group() {
+        let lora = |n: &str| ExploreLora { name: n.into(), trigger: None };
+        let mut c = cfg(false);
+        c.lora_groups = vec![
+            LoraGroup { name: "A".into(), loras: vec![lora("a1"), lora("a2")] },
+            LoraGroup { name: "B".into(), loras: vec![lora("b1"), lora("b2"), lora("b3")] },
+            LoraGroup::default(),
+        ];
+        let mut p = Picker::new(c, &[], 11);
+        let mut seen = std::collections::HashSet::new();
+        for _ in 0..400 {
+            let combo = p.pick();
+            assert_eq!(combo.loras.len(), 2, "{combo:?}");
+            assert!(combo.loras[0].name.starts_with('a'));
+            assert!(combo.loras[1].name.starts_with('b'));
+            seen.insert((combo.loras[0].name.clone(), combo.loras[1].name.clone()));
+        }
+        // 2 × 3 通りがすべて出る
+        assert_eq!(seen.len(), 6);
+        // 前の形の設定（組なし）も読める
+        let old: Explore = serde_json::from_str(r#"{"loras":[{"name":"x"}],"loraMin":1,"loraMax":1}"#).unwrap();
+        assert!(old.lora_groups.is_empty());
+        assert_eq!(Picker::new(old, &[], 1).pick().loras.len(), 1);
     }
 
     #[test]

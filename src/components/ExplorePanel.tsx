@@ -1,4 +1,4 @@
-// 夜なべの設定（焼成の画面の「焼き方」の LoRA の下）。寝ている間に、LoRA・強さ・言葉の組み合わせを 1 枚ごとに変えて焼く。
+// 夜なべの設定（焼成の画面で、下の帯の「夜なべ」を選んだときに出るカード）。寝ている間に、LoRA・強さ・言葉の組み合わせを 1 枚ごとに変えて焼く。
 // 朝に窯出しの「夜なべ」で★を付けると、良い組み合わせが分かり、次の夜なべで良いものを多めに試せる。
 // 実際に選ぶのは kiln-core の explore.rs（焼成のループ runner.rs から 1 枚ごとに呼ぶ）。
 import { useEffect, useState, type MouseEvent } from "react";
@@ -7,10 +7,12 @@ import { openMenu, openMenuAt, type MenuItem } from "./Overlay";
 import { onTextField } from "./appMenu";
 import { api, type Explore, type Wildcard } from "../lib/api";
 
+/** 組の呼び名（A 組・B 組…） */
+export const groupLabel = (i: number) => `${String.fromCharCode(65 + (i % 26))}${i >= 26 ? Math.floor(i / 26) + 1 : ""} 組`;
+
 export interface ExploreUi {
-  loras: string[];
-  loraMin: number;
-  loraMax: number;
+  /** LoRA の組（名前のリスト）。1 枚ごとに、組ごとに 1 つ選ぶ */
+  loraGroups: string[][];
   /** 強さの候補（カンマ区切り） */
   strengths: string;
   /** 言葉の組（候補はカンマか改行で区切る） */
@@ -23,9 +25,7 @@ export interface ExploreUi {
 }
 
 export const DEFAULT_EXPLORE: ExploreUi = {
-  loras: [],
-  loraMin: 1,
-  loraMax: 1,
+  loraGroups: [[]],
   strengths: "0.6, 0.8, 1.0",
   words: [{ name: "表情", text: "smile, serious, surprised" }],
   learn: true,
@@ -33,6 +33,18 @@ export const DEFAULT_EXPLORE: ExploreUi = {
   untilTime: "07:00",
   cap: 300,
 };
+
+/** 覚えていた設定を読む（2026-11-19 より前の「候補の一覧」は A 組にする） */
+export function loadExploreUi(raw: string | null): ExploreUi {
+  if (!raw) return DEFAULT_EXPLORE;
+  const v = JSON.parse(raw) as Partial<ExploreUi> & { loras?: string[]; loraMin?: number; loraMax?: number };
+  const { loras, loraMin: _min, loraMax: _max, ...rest } = v;
+  const groups = Array.isArray(v.loraGroups) && v.loraGroups.length > 0 ? v.loraGroups : Array.isArray(loras) ? [loras] : [[]];
+  return { ...DEFAULT_EXPLORE, ...rest, loraGroups: groups };
+}
+
+/** 候補になっている LoRA の名前（すべての組） */
+export const exploreLoraNames = (e: Explore): string[] => [...e.loraGroups.flatMap((g) => g.loras), ...e.loras].map((l) => l.name);
 
 /** よく使う言葉の組（Danbooru のタグの書き方）。足したあとに直せる */
 export const WORD_PRESETS: { name: string; text: string }[] = [
@@ -65,12 +77,13 @@ export function nextTime(hhmm: string, now = new Date()): number | null {
 
 /** 画面の値から依頼の形に（トリガー語は名前から引く） */
 export function toExplore(v: ExploreUi, trigger: (name: string) => string | null): Explore {
-  const n = v.loras.length;
-  const lo = Math.max(0, Math.min(v.loraMin, n));
   return {
-    loras: v.loras.map((name) => ({ name, trigger: trigger(name) })),
-    loraMin: lo,
-    loraMax: Math.max(lo, Math.min(v.loraMax, n)),
+    loraGroups: v.loraGroups
+      .map((g, i) => ({ name: groupLabel(i), loras: g.map((name) => ({ name, trigger: trigger(name) })) }))
+      .filter((g) => g.loras.length > 0),
+    loras: [],
+    loraMin: 0,
+    loraMax: 0,
     strengths: parseStrengths(v.strengths),
     words: v.words.map((w) => ({ name: w.name.trim(), options: parseOptions(w.text) })).filter((w) => w.name && w.options.length > 0),
     learn: v.learn,
@@ -79,19 +92,15 @@ export function toExplore(v: ExploreUi, trigger: (name: string) => string | null
   };
 }
 
-const choose = (n: number, k: number) => {
-  let r = 1;
-  for (let i = 0; i < k; i++) r = (r * (n - i)) / (i + 1);
-  return Math.round(r);
-};
-
-/** 組み合わせの数（LoRA の選び方 × 強さ × 言葉） */
+/** 組み合わせの数（LoRA の組ごとの数 × 強さ × 言葉の組ごとの数） */
 export function comboCount(e: Explore): number {
   const s = Math.max(1, e.strengths.length);
-  let lora = 0;
-  for (let k = e.loraMin; k <= e.loraMax; k++) lora += choose(e.loras.length, k) * s ** k;
-  return Math.max(1, lora) * e.words.reduce((a, w) => a * w.options.length, 1);
+  const lora = e.loraGroups.reduce((a, g) => a * g.loras.length * s, 1);
+  return lora * e.words.reduce((a, w) => a * w.options.length, 1);
 }
+
+/** この数を超えたら、とても多いと知らせる */
+export const COMBO_WARN = 10000;
 
 export function ExplorePanel({
   value,
@@ -146,61 +155,91 @@ export function ExplorePanel({
         : wildcards.map((w) => ({ label: `${w.name}（${w.items.length} 語）`, onSelect: () => addGroups([{ name: w.name, text: w.items.join("\n") }]) }));
     openMenuAt(r.left, r.bottom + 4, items, e.currentTarget);
   };
-  const n = value.loras.length;
+  const setGroups = (loraGroups: string[][]) => set({ loraGroups: loraGroups.length ? loraGroups : [[]] });
+  const removeAt = (gi: number, i: number) => setGroups(value.loraGroups.map((g, j) => (j === gi ? g.filter((_, k) => k !== i) : g)));
+  const moveTo = (gi: number, i: number, to: number) => {
+    const name = value.loraGroups[gi][i];
+    const next = value.loraGroups.map((g, j) => (j === gi ? g.filter((_, k) => k !== i) : g));
+    if (to >= next.length) next.push([name]);
+    else next[to] = [...next[to], name];
+    setGroups(next);
+  };
+  const used = new Set(value.loraGroups.flat());
+  const n = used.size;
   const e = toExplore(value, () => null);
   const total = comboCount(e);
+  const lorasPart = e.loraGroups.map((g) => g.loras.length * Math.max(1, e.strengths.length));
+  const wordsPart = e.words.map((w) => w.options.length);
+  const formula = [...lorasPart, ...wordsPart].join(" × ");
+  const over = total > e.cap;
+  const huge = total > COMBO_WARN;
   const until = e.until ? new Date(e.until * 1000) : null;
   return (
     <div className="rot-box explore-box" role="group" aria-label="夜なべの設定">
       <div className="explore-sec">
-        <span className="field-label">LoRA の候補（1 枚ごとに選ぶ）</span>
-        {n > 0 && (
-          <ul className="rot-list">
-            {value.loras.map((name, i) => (
-              <li
-                key={name}
-                className="rot-row"
-                onContextMenu={(ev) => {
-                  if (onTextField(ev) || disabled) return;
-                  openMenu(ev, [{ label: "候補から外す", onSelect: () => set({ loras: value.loras.filter((_, j) => j !== i) }), danger: true }]);
-                }}
-              >
-                <span className="rot-no" aria-hidden="true">
-                  {i + 1}
-                </span>
-                <span className="rot-name" title={name}>
-                  {name.split(/[\\/]/).pop()?.replace(/\.safetensors$/i, "")}
-                </span>
-                <button type="button" className="icon-btn small" aria-label={`${name} を外す`} title="外す" disabled={disabled} onClick={() => set({ loras: value.loras.filter((_, j) => j !== i) })}>
+        <span className="field-label">LoRA の組（1 枚ごとに、組ごとに 1 つ選ぶ。A 組 5 個・B 組 10 個なら 5 × 10 通り）</span>
+        {value.loraGroups.map((g, gi) => (
+          <div key={gi} className="explore-group" role="group" aria-label={groupLabel(gi)}>
+            <div className="explore-group-head">
+              <strong>{groupLabel(gi)}</strong>
+              <span className="muted">{g.length} 個</span>
+              {value.loraGroups.length > 1 && (
+                <button type="button" className="icon-btn small" aria-label={`${groupLabel(gi)}を消す`} title="この組を消す" disabled={disabled} onClick={() => setGroups(value.loraGroups.filter((_, j) => j !== gi))}>
                   ×
                 </button>
-              </li>
-            ))}
-          </ul>
-        )}
-        <ModelPicker
-          id="explore-add"
-          value=""
-          ariaLabel="夜なべで試す LoRA を足す"
-          placeholder={n > 0 ? "試す LoRA をさらに足す…" : "試す LoRA を足す…（足さなければ言葉だけを変えます）"}
-          disabled={disabled}
-          onPick={(name) => name && !value.loras.includes(name) && set({ loras: [...value.loras, name] })}
-          options={options.filter((o) => !value.loras.includes(o.value))}
-        />
-        <div className="rot-grid">
-          <div className="field">
-            <label htmlFor="explore-min">1 枚に使う数（少なくとも）</label>
-            <input id="explore-min" className="input" type="number" min={0} max={Math.max(0, n)} value={value.loraMin} disabled={disabled} onChange={(ev) => set({ loraMin: Math.max(0, Math.round(Number(ev.target.value) || 0)) })} />
+              )}
+            </div>
+            {g.length > 0 && (
+              <ul className="rot-list">
+                {g.map((name, i) => (
+                  <li
+                    key={name}
+                    className="rot-row"
+                    onContextMenu={(ev) => {
+                      if (onTextField(ev) || disabled) return;
+                      openMenu(ev, [
+                        ...value.loraGroups
+                          .map((_, k) => k)
+                          .filter((k) => k !== gi)
+                          .map((k) => ({ label: `${groupLabel(k)}へ移す`, onSelect: () => moveTo(gi, i, k) })),
+                        { label: "新しい組へ移す", onSelect: () => moveTo(gi, i, value.loraGroups.length) },
+                        "separator" as const,
+                        { label: "候補から外す", onSelect: () => removeAt(gi, i), danger: true },
+                      ]);
+                    }}
+                  >
+                    <span className="rot-no" aria-hidden="true">
+                      {i + 1}
+                    </span>
+                    <span className="rot-name" title={name}>
+                      {name.split(/[\\/]/).pop()?.replace(/\.safetensors$/i, "")}
+                    </span>
+                    <button type="button" className="icon-btn small" aria-label={`${name} を外す`} title="外す" disabled={disabled} onClick={() => removeAt(gi, i)}>
+                      ×
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <ModelPicker
+              id={`explore-add-${gi}`}
+              value=""
+              ariaLabel={`${groupLabel(gi)}に LoRA を足す`}
+              placeholder={g.length > 0 ? `${groupLabel(gi)}にさらに足す…` : `${groupLabel(gi)}に LoRA を足す…`}
+              disabled={disabled}
+              onPick={(name) => name && !used.has(name) && setGroups(value.loraGroups.map((x, j) => (j === gi ? [...x, name] : x)))}
+              options={options.filter((o) => !used.has(o.value))}
+            />
           </div>
-          <div className="field">
-            <label htmlFor="explore-max">（多くても）</label>
-            <input id="explore-max" className="input" type="number" min={0} max={Math.max(0, n)} value={value.loraMax} disabled={disabled} onChange={(ev) => set({ loraMax: Math.max(0, Math.round(Number(ev.target.value) || 0)) })} />
-          </div>
-          <div className="field">
-            <label htmlFor="explore-str">強さの候補</label>
-            <input id="explore-str" className="input" value={value.strengths} disabled={disabled} onChange={(ev) => set({ strengths: ev.target.value })} placeholder="0.6, 0.8, 1.0" />
-          </div>
+        ))}
+        <div className="row-actions explore-lora-foot">
+          <button type="button" className="btn small" disabled={disabled} onClick={() => setGroups([...value.loraGroups, []])}>
+            LoRA の組を足す
+          </button>
+          <label htmlFor="explore-str">強さの候補</label>
+          <input id="explore-str" className="input explore-str" value={value.strengths} disabled={disabled} onChange={(ev) => set({ strengths: ev.target.value })} placeholder="0.6, 0.8, 1.0" />
         </div>
+        {n === 0 && <span className="muted rot-note">LoRA を足さなければ、言葉だけを変えて焼きます。</span>}
       </div>
 
       <div className="explore-sec">
@@ -264,10 +303,17 @@ export function ExplorePanel({
         </label>
       </div>
 
+      {(over || huge) && (n > 0 || e.words.length > 0) && (
+        <p className={`explore-warn${huge ? " strong" : ""}`} role="status">
+          ⚠ 組み合わせが {total.toLocaleString()} 通りあります（{formula}）。
+          {over ? `多くても ${e.cap.toLocaleString()} 枚なので、すべては試せません（${Math.max(0.1, Math.round((e.cap / total) * 1000) / 10)}% ほど）。` : ""}
+          {huge ? "多すぎると、1 つの組み合わせを試す回数が少なく、良し悪しが分かりにくくなります。組や候補を減らすのがおすすめです。" : "「良かったものを多めに試す」なら、★の付いたものに寄せていきます。"}
+        </p>
+      )}
       <span className="muted rot-note">
-        組み合わせは {total.toLocaleString()} 通り。1 枚ごとに選び、使った組み合わせを画像に残します（ひび割れも数えて、多くても {e.cap} 枚
+        組み合わせは {total.toLocaleString()} 通り{lorasPart.length + wordsPart.length > 1 ? `（${formula}）` : ""}。1 枚ごとに選び、使った組み合わせを画像に残します（ひび割れも数えて、多くても {e.cap} 枚
         {until ? `・${until.getMonth() + 1}/${until.getDate()} ${value.untilTime} まで` : ""}）。朝は窯出しの「夜なべ」で★を付けると、良かった LoRA・強さ・言葉が分かります。
-        {e.loraMin > n || (n === 0 && e.words.length === 0) ? " 試すものがありません。LoRA か言葉の組を足してください。" : ""}
+        {n === 0 && e.words.length === 0 ? " 試すものがありません。LoRA か言葉の組を足してください。" : ""}
       </span>
     </div>
   );

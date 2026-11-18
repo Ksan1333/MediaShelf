@@ -176,7 +176,15 @@ export interface WordGroup {
   name: string;
   options: string[];
 }
+/** LoRA の組。1 枚ごとに、組ごとに 1 つ選ぶ */
+export interface LoraGroup {
+  name: string;
+  loras: ExploreLora[];
+}
 export interface Explore {
+  /** LoRA の組（空でない組があれば、loras・loraMin・loraMax は見ない） */
+  loraGroups: LoraGroup[];
+  /** 前の形（候補から loraMin〜loraMax 個） */
   loras: ExploreLora[];
   loraMin: number;
   loraMax: number;
