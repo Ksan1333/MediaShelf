@@ -213,6 +213,32 @@ pub struct ImageRecord {
     pub init_denoise: Option<f32>,
 }
 
+/// 素材（モデル・LoRA）を使った回数
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MaterialUse {
+    /// `usage_key` で作ったキー
+    pub key: String,
+    /// 焼いた枚数（焼き上がり・ひび割れ・素焼きのすべて）
+    pub images: u32,
+    /// そのうち焼き上がり
+    pub fired: u32,
+    /// ろくろの動画の本数
+    pub clips: u32,
+    /// 最後に使った時刻（UNIX 秒）
+    pub last_used: i64,
+}
+
+/// 素材の名前から、使った回数のキーを作る（フォルダーと拡張子を除いたファイル名の小文字。区切りは / と \ のどちらでも）
+pub fn usage_key(name: &str) -> String {
+    let file = name.rsplit(['/', '\\']).next().unwrap_or(name).trim();
+    let stem = match file.rfind('.') {
+        Some(i) if i > 0 => &file[..i],
+        _ => file,
+    };
+    stem.to_lowercase()
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct NewImage<'a> {
     pub run_id: Option<i64>,
@@ -1175,6 +1201,69 @@ impl Store {
                 out.push(img);
             }
         }
+        Ok(out)
+    }
+
+    // ---- 素材を使った回数 ----
+
+    /// モデル・LoRA ごとの使った回数（素材の画面に出す）。焼いた画像（「生成に失敗」は除く）と、ろくろの動画から数える。
+    /// キーは `usage_key`（フォルダーと拡張子を除いたファイル名の小文字）
+    pub fn material_usage(&self) -> Result<Vec<MaterialUse>> {
+        let mut map: std::collections::HashMap<String, MaterialUse> = std::collections::HashMap::new();
+        let mut bump = |name: &str, fired: bool, clip: bool, at: i64| {
+            let key = usage_key(name);
+            if key.is_empty() {
+                return;
+            }
+            let e = map.entry(key.clone()).or_insert_with(|| MaterialUse { key, ..Default::default() });
+            if clip {
+                e.clips += 1;
+            } else {
+                e.images += 1;
+                if fired {
+                    e.fired += 1;
+                }
+            }
+            e.last_used = e.last_used.max(at);
+        };
+        {
+            let mut stmt = self.conn.prepare("SELECT checkpoint, loras, verdict, reasons, created_at FROM images")?;
+            let mut rows = stmt.query([])?;
+            while let Some(r) = rows.next()? {
+                let reasons: String = r.get(3)?;
+                if reasons.contains("生成に失敗") {
+                    continue;
+                }
+                let verdict: String = r.get(2)?;
+                let at: i64 = r.get(4)?;
+                let fired = verdict == "fired";
+                // 同じ 1 枚で同じ名前を 2 回数えない
+                let mut names: Vec<String> = Vec::new();
+                if let Some(c) = r.get::<_, Option<String>>(0)? {
+                    names.push(c);
+                }
+                if let Some(t) = r.get::<_, Option<String>>(1)? {
+                    names.extend(serde_json::from_str::<Vec<String>>(&t).unwrap_or_default());
+                }
+                let mut seen = std::collections::HashSet::new();
+                for n in names {
+                    if seen.insert(usage_key(&n)) {
+                        bump(&n, fired, false, at);
+                    }
+                }
+            }
+        }
+        {
+            let mut stmt = self.conn.prepare("SELECT model, created_at FROM clips WHERE model IS NOT NULL")?;
+            let mut rows = stmt.query([])?;
+            while let Some(r) = rows.next()? {
+                let m: String = r.get(0)?;
+                let at: i64 = r.get(1)?;
+                bump(&m, false, true, at);
+            }
+        }
+        let mut out: Vec<MaterialUse> = map.into_values().collect();
+        out.sort_by(|a, b| a.key.cmp(&b.key));
         Ok(out)
     }
 
@@ -2199,6 +2288,25 @@ mod tests {
             loras: &[],
             init_image: None,
         }
+    }
+
+    #[test]
+    fn counts_material_usage() {
+        let s = Store::open_in_memory().unwrap();
+        let none: Vec<String> = vec![];
+        let failed = vec!["生成に失敗: timeout".to_string()];
+        let loras = vec![r"Illustrious\Style.safetensors".to_string()];
+        s.add_image(&NewImage { checkpoint: Some(r"SDXL\a.safetensors"), loras: &loras, ..img("1.png", "fired", &none, 10) }).unwrap();
+        s.add_image(&NewImage { loras: &loras, ..img("2.png", "cracked", &none, 30) }).unwrap();
+        // 生成に失敗したものは数えない
+        s.add_image(&NewImage { loras: &loras, ..img("3.png", "cracked", &failed, 40) }).unwrap();
+        let got = s.material_usage().unwrap();
+        let a = got.iter().find(|u| u.key == "a").unwrap();
+        assert_eq!((a.images, a.fired, a.clips, a.last_used), (2, 1, 0, 30));
+        let style = got.iter().find(|u| u.key == "style").unwrap();
+        assert_eq!((style.images, style.fired), (2, 1));
+        assert_eq!(usage_key("loras/Foo.Bar.safetensors"), "foo.bar");
+        assert_eq!(usage_key(r"x\y.gguf"), "y");
     }
 
     #[test]

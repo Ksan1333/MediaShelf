@@ -6392,3 +6392,22 @@ button.pot {
     opacity: 0.6;
   }
 }
+
+/* 素材の画面: 使った回数の行と並べ方 */
+.mat-order {
+  flex: 0 0 auto;
+  width: auto;
+}
+
+.usage-line {
+  font-size: 13px;
+}
+
+.usage-line .usage-count strong {
+  color: var(--accent);
+  font-size: 14px;
+}
+
+.model-meta.usage-line.none {
+  color: var(--muted);
+}

@@ -976,6 +976,17 @@ fn auto_settings(
     Ok(kiln_core::autoset::recommend(&input, &rows))
 }
 
+/// 素材（モデル・LoRA）を使った回数（焼いた画像とろくろの動画から）
+#[tauri::command]
+fn material_usage(state: State<'_, AppState>) -> Result<Vec<kiln_core::store::MaterialUse>, String> {
+    state
+        .store
+        .lock()
+        .unwrap()
+        .material_usage()
+        .map_err(|e| e.to_string())
+}
+
 /// ★が `threshold` 以上の画像に共通する設定とタグ。
 #[tauri::command]
 fn trends(state: State<'_, AppState>, threshold: u8) -> Result<Trends, String> {
@@ -1825,6 +1836,7 @@ pub fn run() {
             export_images,
             export_dir,
             trends,
+            material_usage,
             auto_settings,
             start_xy,
             list_xy,

@@ -983,6 +983,8 @@ export const api = {
   /** 作例の画像がまだないモデルの付随情報に、Civitai から取って書き足す（書き足したもの: ファイル → 作例の画像） */
   materialsFillPreviews: (paths: string[]) => call<Record<string, string[]>>("materials_fill_previews", { paths }),
   archivedModels: () => call<LocalModel[]>("archived_models"),
+  /** 素材を使った回数（焼いた画像とろくろの動画から。キーは usageKey） */
+  materialUsage: () => call<MaterialUse[]>("material_usage"),
   /** ON（ComfyUI の models へ）・OFF（退避先へ）。裏で動かし、model-move で知らせる */
   modelSetActive: (path: string, active: boolean) => call<void>("model_set_active", { path, active }),
   /** 退避先にしてよい場所かを確かめる（なければ作る）。戻り値は使う場所 */
@@ -1708,6 +1710,26 @@ export interface SiteBounds {
   y: number;
   width: number;
   height: number;
+}
+
+/** 素材を使った回数 */
+export interface MaterialUse {
+  key: string;
+  /** 焼いた枚数（焼き上がり・ひび割れ・素焼き） */
+  images: number;
+  /** そのうち焼き上がり */
+  fired: number;
+  /** ろくろの動画の本数 */
+  clips: number;
+  /** 最後に使った時刻（UNIX 秒） */
+  lastUsed: number;
+}
+
+/** 素材の名前から、使った回数のキーを作る（kiln-core の usage_key と同じ） */
+export function usageKey(name: string): string {
+  const file = (name.split(/[\\/]/).pop() ?? name).trim();
+  const i = file.lastIndexOf(".");
+  return (i > 0 ? file.slice(0, i) : file).toLowerCase();
 }
 
 /** ページに重ねたボタンが押されたこと */

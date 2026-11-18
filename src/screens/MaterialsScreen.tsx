@@ -7,7 +7,7 @@ import { ask, openMenu, toast } from "../components/Overlay";
 import { PageHeader } from "../components/PageHeader";
 import { PathField } from "../components/PathField";
 import { ActivityList, isLive } from "../components/site/Activity";
-import { api, formatBytes, inTauri, modelKey, previewsOf, type DownloadUpdate, type FirePreset, type LocalModel, type MoveUpdate, type SaveUpdate, type Settings } from "../lib/api";
+import { api, formatBytes, inTauri, modelKey, previewsOf, usageKey, type DownloadUpdate, type MaterialUse, type FirePreset, type LocalModel, type MoveUpdate, type SaveUpdate, type Settings } from "../lib/api";
 import type { SitePanel } from "./SiteScreen";
 
 interface Props {
@@ -56,6 +56,9 @@ export function MaterialsScreen({ downloads, moves, refJobs, settings, onSetting
   const [identifying, setIdentifying] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
   const [text, setText] = useState("");
+  // 使った回数（焼いた画像とろくろの動画から）と並べ方
+  const [usage, setUsage] = useState<Map<string, MaterialUse>>(new Map());
+  const [order, setOrder] = useState<"name" | "used" | "recent">("name");
   const [archiveDraft, setArchiveDraft] = useState(settings.model_archive_dir);
   const [savingArchive, setSavingArchive] = useState(false);
   useEffect(() => setArchiveDraft(settings.model_archive_dir), [settings.model_archive_dir]);
@@ -75,6 +78,15 @@ export function MaterialsScreen({ downloads, moves, refJobs, settings, onSetting
   // はじめと、ダウンロード・移動が終わったとき・退避先を変えたときに読み直す
   const finished = downloads.filter((d) => d.state === "done").length + moves.filter((m) => m.state === "done" || m.state === "error").length;
   useEffect(() => load(), [load, finished, settings.model_archive_dir]);
+  // 使った回数は画面を開くたびに数え直す（焼いた分がすぐ増えるように）
+  useEffect(() => {
+    if (!inTauri()) return;
+    api
+      .materialUsage()
+      .then((list) => setUsage(new Map(list.map((u) => [u.key, u]))))
+      .catch(() => {});
+  }, [finished]);
+  const useOf = (m: LocalModel) => usage.get(usageKey(m.name));
 
   // 前の版でダウンロード・照合したモデルは、作例の画像を 1 枚しか覚えていない。4 枚まで Civitai から取って書き足す
   // （画面を開いて最初に読んだときに 1 回。少しずつ取り、取れた分から一覧に出す）
@@ -121,6 +133,14 @@ export function MaterialsScreen({ downloads, moves, refJobs, settings, onSetting
     if (!q) return true;
     return [m.name, m.sidecar?.modelName ?? "", m.sidecar?.baseModel ?? "", ...(m.sidecar?.trainedWords ?? [])].some((x) => x.toLowerCase().includes(q));
   });
+  if (order !== "name") {
+    const score = (m: LocalModel) => {
+      const u = useOf(m);
+      if (!u) return -1;
+      return order === "used" ? u.images + u.clips : u.lastUsed;
+    };
+    shown.sort((a, b) => score(b) - score(a));
+  }
 
   async function saveArchive() {
     const path = archiveDraft.trim();
@@ -293,6 +313,14 @@ export function MaterialsScreen({ downloads, moves, refJobs, settings, onSetting
                 名前・トリガー語で絞り込む
               </label>
               <input id="mat-q" className="input" type="search" placeholder="名前・トリガー語で絞り込む" value={text} onChange={(e) => setText(e.target.value)} style={{ flex: "1 1 200px" }} />
+              <label htmlFor="mat-order" className="visually-hidden">
+                並べ方
+              </label>
+              <select id="mat-order" className="select mat-order" value={order} onChange={(e) => setOrder(e.target.value as typeof order)} title="並べ方（種類ごとの中で）">
+                <option value="name">名前順</option>
+                <option value="used">よく使う順</option>
+                <option value="recent">最近使った順</option>
+              </select>
             </div>
             {shown.length === 0 ? (
               <p className="muted" style={{ margin: 0 }}>
@@ -348,6 +376,7 @@ export function MaterialsScreen({ downloads, moves, refJobs, settings, onSetting
                                 {m.sidecar && m.sidecar.baseModel && <span className="chip">{m.sidecar.baseModel}</span>}
                                 {m.sidecar && <span>出どころ: {m.sidecar.modelName}</span>}
                               </div>
+                              <UsageLine u={useOf(m)} />
                               {m.sidecar && m.sidecar.trainedWords.length > 0 && <div className="model-meta">トリガー語: {m.sidecar.trainedWords.join(", ")}</div>}
                               {busy && mv && (
                                 <div className="move-line">
@@ -405,5 +434,30 @@ export function MaterialsScreen({ downloads, moves, refJobs, settings, onSetting
         )}
       </div>
     </>
+  );
+}
+
+/** 素材を使った回数の 1 行（焼いた枚数・そのうち焼き上がり・ろくろの動画・最後に使った日） */
+function UsageLine({ u }: { u: MaterialUse | undefined }) {
+  if (!u || u.images + u.clips === 0) {
+    return <div className="model-meta usage-line none">まだ使っていません</div>;
+  }
+  const d = new Date(u.lastUsed * 1000);
+  const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  return (
+    <div className="model-meta usage-line" title="焼いた画像（生成に失敗したものは除く）とろくろの動画から数えています">
+      {u.images > 0 && (
+        <span className="usage-count">
+          焼いた <strong>{u.images.toLocaleString()}</strong> 枚
+          {u.fired > 0 && <span className="muted">（焼き上がり {u.fired.toLocaleString()}）</span>}
+        </span>
+      )}
+      {u.clips > 0 && (
+        <span className="usage-count">
+          動画 <strong>{u.clips.toLocaleString()}</strong> 本
+        </span>
+      )}
+      <span className="muted">最後に使った日 {day}</span>
+    </div>
   );
 }
