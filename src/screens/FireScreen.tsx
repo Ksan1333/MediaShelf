@@ -2319,7 +2319,21 @@ export function FireScreen({
               >
                 今の設定を予約に入れる
               </button>
-              <button type="button" className="btn big stop-btn" onClick={() => api.cancelRun(baseUrl)}>
+              <button
+                type="button"
+                className="btn big stop-btn"
+                onClick={() => {
+                  void api.cancelRun(baseUrl);
+                  // 止めるのは今の焼成だけ。待っている予約は続けて焼くので、そう知らせる
+                  api
+                    .listQueue()
+                    .then((q) => {
+                      const n = q.items.filter((i) => i.status === "pending").length;
+                      if (n > 0 && !q.paused) toast(`火を止めました。待っている予約 ${n} 件は続けて焼きます（止めるときは「予約を見る」で一時停止）`, "info");
+                    })
+                    .catch(() => {});
+                }}
+              >
                 火を止める
               </button>
             </>
