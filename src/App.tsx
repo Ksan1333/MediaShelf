@@ -37,7 +37,8 @@ type ScreenId = "fire" | "recipes" | "kilnout" | "site" | "materials" | "heat" |
 
 /**
  * サイドバーの項目。MediaShelf と同じく、見出しごとにまとめ（group）、項目の左に色付きのタイル（tile）を置く。
- * 「foot」は一覧の下の段（窯の温度・設定）。タイルの色は Kiln の色（炎・釉薬・土）から選び、白いアイコンとの差を 3:1 以上にしてある
+ * 「foot」は一覧の下の段（設定）。タイルの色は Kiln の色（炎・釉薬・土）から選び、白いアイコンとの差を 3:1 以上にしてある。
+ * 窯の温度の画面は一覧に並べない（下の窯の温度のカードから開く）
  */
 const SCREENS: { id: ScreenId; label: string; icon: IconName; note: string; group: "make" | "gather" | "foot"; tile: string }[] = [
   { id: "fire", label: "焼成", icon: "fire", note: "依頼文から本文を作って焼く", group: "make", tile: "#D9622B" },
@@ -45,7 +46,6 @@ const SCREENS: { id: ScreenId; label: string; icon: IconName; note: string; grou
   { id: "kilnout", label: "窯出し", icon: "images", note: "焼き上がった画像", group: "make", tile: "#3E8F82" },
   { id: "site", label: "サイト", icon: "globe", note: "Civitai・Hugging Face・投稿サイトを見て、モデルの DL・作例の保存", group: "gather", tile: "#4A7DBF" },
   { id: "materials", label: "素材", icon: "box", note: "手持ちのモデル・LoRA の ON / OFF・削除", group: "gather", tile: "#9A6440" },
-  { id: "heat", label: "窯の温度", icon: "thermo", note: "GPU の温度と負荷", group: "foot", tile: "#C8402F" },
   { id: "settings", label: "設定", icon: "sliders", note: "接続・判定・保存先など", group: "foot", tile: "#6F665C" },
 ];
 
@@ -59,10 +59,13 @@ const HEAT_COLORS = ["#7C2D12", "#B4501C", "#F08A4B", "#FBBF24", "#FDE68A"];
 
 export default function App() {
   const [screen, setScreen] = useState<ScreenId>("fire");
-  // 設定画面のタブ。ほかの画面へ行って戻っても、同じタブを開く
+  // 設定画面でいま見ている節。ほかの画面へ行って戻っても、同じ節を開く。
+  // ほかの画面から節を指定して開いたときは settingsJump を変えて、その節へ送る
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("doctor");
+  const [settingsJump, setSettingsJump] = useState(0);
   const openSettings = (tab: SettingsTab) => {
     setSettingsTab(tab);
+    setSettingsJump((n) => n + 1);
     setScreen("settings");
   };
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
@@ -320,7 +323,7 @@ export default function App() {
             </button>
           </div>
         )}
-        <button type="button" className="heat" onClick={() => setScreen("heat")} title="窯の温度を開く">
+        <button type="button" className="heat" aria-current={screen === "heat" ? "page" : undefined} onClick={() => setScreen("heat")} title="窯の温度（GPU の温度と負荷）を開く">
           <span className="heat-label">窯の温度（GPU）</span>
           <span className="heat-temp">{gpu ? `${gpu.tempC.toFixed(0)}°C` : "—"}</span>
           <span className={`heat-conn ${connection}`}>
@@ -415,7 +418,7 @@ export default function App() {
           />
         )}
         {screen === "heat" && <HeatScreen thermal={settings.thermal} onOpenSettings={() => openSettings("heat")} />}
-        {screen === "settings" && <SettingsScreen settings={settings} onSaved={setSettings} tab={settingsTab} onTab={setSettingsTab} />}
+        {screen === "settings" && <SettingsScreen settings={settings} onSaved={setSettings} tab={settingsTab} jump={settingsJump} onTab={setSettingsTab} />}
       </main>
       {/* 作例のビュワー（どの画面からでも開く。お知らせ・メニューより下に重ねる） */}
       <RefViewerHost onUse={sendToFire} onOpenSite={(url) => openSite(url)} models={modelCtx} />

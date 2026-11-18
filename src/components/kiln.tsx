@@ -1,5 +1,5 @@
 // Kiln らしさを出す小さな部品: ロゴ、導火線、器。
-import { useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 /**
  * サイドバーの見出しカードに置くロゴ（アプリのアイコンと同じ窯と炎）。
@@ -17,45 +17,114 @@ export function KilnGlyph({ size = 22 }: { size?: number }) {
 /**
  * 導火線の進捗表示。燃えた部分は灰の点線、先端に火花、残りは縄。
  * `value` が null のときは、進み具合が分からない待ち状態として先端だけを揺らす。
- * `compact` は画面の下の帯に入れる細いもの。
+ * `compact` は画面の下の帯に入れる細いもの。`value` は小数でもよい（今の 1 枚の進み具合を足したもの）。`text` は読み上げの文。
+ * `marks` を付けると、1 枚ごとの区切りに器を置く（火花がそこまで来たら、その 1 枚が焼き上がった印）。
+ * 焼き上がった器は、押すかカーソルを合わせると画像が見える（`images` は焼き上がった順の画像）。
+ * 器が重ならないよう、幅に入りきらない枚数のときは何枚かごとに 1 つ置く
  */
-/** 導火線の進み具合。`value` は小数でもよい（今の 1 枚の進み具合を足したもの）。`text` は読み上げの文 */
-export function Fuse({ value, max, label, compact = false, text }: { value: number | null; max: number; label: string; compact?: boolean; text?: string }) {
+export function Fuse({
+  value,
+  max,
+  label,
+  compact = false,
+  text,
+  marks = false,
+  firing = false,
+  images = [],
+}: {
+  value: number | null;
+  max: number;
+  label: string;
+  compact?: boolean;
+  text?: string;
+  /** 1 枚ごとの区切りに器を置く */
+  marks?: boolean;
+  /** 窯に火が入っている（次に焼き上がる器の下で炎を揺らす） */
+  firing?: boolean;
+  /** 焼き上がった画像（焼き上がった順） */
+  images?: (string | null)[];
+}) {
+  // 縄の太さ・火花の大きさは窓の幅で変えない（幅を測って、画素のままの座標で描く）
+  const wrap = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(600);
+  useLayoutEffect(() => {
+    const el = wrap.current;
+    if (!el) return;
+    const w0 = el.getBoundingClientRect().width;
+    if (w0 > 0) setWidth(w0);
+    const ro = new ResizeObserver(([e]) => {
+      if (e.contentRect.width > 0) setWidth(e.contentRect.width);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   const ratio = value === null ? 0 : Math.min(1, Math.max(0, value / max));
-  const x = 12 + ratio * 576;
-  const h = compact ? 24 : 56;
-  const y = h / 2 + (compact ? 0 : 2);
+  const h = compact ? 26 : 44;
+  const y = h / 2;
+  const x0 = 12;
+  const x1 = Math.max(x0 + 1, width - 12);
+  const xAt = (r: number) => x0 + r * (x1 - x0);
+  const x = xAt(ratio);
+
+  // 器が重ならないよう、器の幅と間の 10px ぶんずつで入る数まで
+  const size = compact ? 20 : 28;
+  const room = Math.max(1, Math.floor((x1 - x0) / (size + 10)));
+  const per = Math.max(1, Math.ceil(max / room));
+  const done = value === null ? 0 : Math.floor(value + 1e-6);
+  const stops = marks && max > 0 ? Array.from({ length: Math.ceil(max / per) }, (_, i) => Math.min(max, (i + 1) * per)) : [];
+  const next = stops.find((k) => k > done);
+
   return (
-    <div
-      role="progressbar"
-      aria-label={label}
-      aria-valuemin={0}
-      aria-valuemax={max}
-      aria-valuenow={value ?? undefined}
-      aria-valuetext={value === null ? "準備中" : (text ?? `${value} / ${max}`)}
-    >
-      <svg viewBox={`0 0 600 ${h}`} style={{ width: "100%", height: "auto", display: "block" }} aria-hidden="true">
-        <line x1="12" y1={y} x2={x} y2={y} stroke="var(--ash)" strokeWidth="3" strokeDasharray="2 6" strokeLinecap="round" />
-        <line x1={x} y1={y} x2="588" y2={y} stroke="#C9A06B" strokeWidth={compact ? 5 : 6} strokeLinecap="round" />
-        <line x1={x} y1={y} x2="588" y2={y} stroke="#7E5B33" strokeWidth={compact ? 5 : 6} strokeDasharray="2 5" />
-        {ratio < 1 && (
-          <g className="spark">
-            <circle cx={x} cy={y} r={compact ? 7 : 8} fill="#FF9A3C" />
-            <circle cx={x} cy={y} r={compact ? 3.5 : 4} fill="#FFF1B8" />
-          </g>
-        )}
-      </svg>
+    <div ref={wrap} className={`fuse${compact ? " compact" : ""}`}>
+      <div
+        role="progressbar"
+        aria-label={label}
+        aria-valuemin={0}
+        aria-valuemax={max}
+        aria-valuenow={value ?? undefined}
+        aria-valuetext={value === null ? "準備中" : (text ?? `${value} / ${max}`)}
+      >
+        <svg viewBox={`0 0 ${width} ${h}`} width="100%" height={h} style={{ display: "block" }} aria-hidden="true">
+          <line x1={x0} y1={y} x2={x} y2={y} stroke="var(--ash)" strokeWidth="3" strokeDasharray="2 6" strokeLinecap="round" />
+          <line x1={x} y1={y} x2={x1} y2={y} stroke="#C9A06B" strokeWidth={compact ? 5 : 6} strokeLinecap="round" />
+          <line x1={x} y1={y} x2={x1} y2={y} stroke="#7E5B33" strokeWidth={compact ? 5 : 6} strokeDasharray="2 5" />
+          {ratio < 1 && (
+            <g className="spark">
+              <circle cx={x} cy={y} r={compact ? 7 : 8} fill="#FF9A3C" />
+              <circle cx={x} cy={y} r={compact ? 3.5 : 4} fill="#FFF1B8" />
+            </g>
+          )}
+        </svg>
+      </div>
+      {stops.length > 0 && (
+        <div className="fuse-marks" style={{ top: y }}>
+          {stops.map((k) => {
+            const left = xAt(k / max);
+            return k <= done ? (
+              <span key={k} className="fuse-mark" style={{ left }}>
+                <Pot state="fired" image={images[k - 1] ?? null} size={size} label={`${k} 枚目の焼き上がり`} tabbable={false} />
+              </span>
+            ) : (
+              <span key={k} className="fuse-mark" style={{ left }} title={`${k} 枚目（火花がここまで来たら焼き上がり）`} aria-hidden="true">
+                <PotSvg state={firing && k === next ? "firing" : "raw"} size={size} />
+              </span>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
 
-export type PotState = "fired" | "cracked" | "bisque" | "firing";
+export type PotState = "fired" | "cracked" | "bisque" | "firing" | "raw";
 
 const POT: Record<PotState, { label: string; body: string; glaze: string; crack: string }> = {
   fired: { label: "焼き上がり（採用）", body: "#9C5A2E", glaze: "#6FA39A", crack: "none" },
   cracked: { label: "ひび割れ（破綻で棄却）", body: "#6B5A4E", glaze: "#4E4741", crack: "#14110E" },
   bisque: { label: "素焼き（指示不足で棄却）", body: "#D9A07A", glaze: "#D9A07A", crack: "none" },
   firing: { label: "焼成中", body: "#B86A49", glaze: "#E8925F", crack: "none" },
+  // これから焼く器（導火線の上の、まだ火花が来ていない区切り）。ダーク・ライトのどちらの地とも 3:1 以上の差
+  raw: { label: "これから焼く器", body: "#8B7F73", glaze: "#9D9184", crack: "none" },
 };
 
 /** 器の SVG。焼成中は下で炎が揺れる。 */
@@ -79,34 +148,83 @@ function PotSvg({ state, size }: { state: PotState; size: number }) {
 }
 
 /**
- * 1回の試行を器で表す。`image` があれば、カーソルを合わせるか Tab で選ぶと、焼き上がった画像が浮かぶ。
+ * 1回の試行を器で表す。`image` があれば、押す（タップ）・カーソルを合わせる・Tab で選ぶと、焼き上がった画像が浮かぶ。
+ * 押して出した画像は、もう一度押すか、ほかの所を押すか、Esc で消える。
+ * `label` は読み上げと画像の下の文（なければ状態の名前）。`tabbable` が false なら Tab では選ばない
+ * （導火線の上の器。同じ画像は、窯の中の器の並びでも見られる）
  */
-export function Pot({ state, image, size = 30 }: { state: PotState; image?: string | null; size?: number }) {
+export function Pot({
+  state,
+  image,
+  size = 30,
+  label,
+  tabbable = true,
+}: {
+  state: PotState;
+  image?: string | null;
+  size?: number;
+  label?: string;
+  tabbable?: boolean;
+}) {
   const p = POT[state];
+  const name = label ?? p.label;
   // 画面の右半分にある器は、画像を左へ広げる（はみ出さないように）
   const [side, setSide] = useState<"left" | "right">("left");
-  const place = (el: HTMLElement) => setSide(el.getBoundingClientRect().left > window.innerWidth / 2 ? "right" : "left");
+  // 押して出したまま（もう一度押す・ほかの所を押す・Esc で消える）
+  const [pinned, setPinned] = useState(false);
+  // 指（ペン）で押したか。押したあとはカーソルが乗ったままの扱いになるので、乗せたときの表示を使わない
+  const [touch, setTouch] = useState(false);
+  const ref = useRef<HTMLButtonElement>(null);
+  const place = (el: HTMLElement) => {
+    const r = el.getBoundingClientRect();
+    setSide(r.left + r.width / 2 > window.innerWidth / 2 ? "right" : "left");
+  };
+  useEffect(() => {
+    if (!pinned) return;
+    const away = (e: PointerEvent) => {
+      if (!(e.target instanceof Node && ref.current?.contains(e.target))) setPinned(false);
+    };
+    const esc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setPinned(false);
+    };
+    document.addEventListener("pointerdown", away, true);
+    window.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("pointerdown", away, true);
+      window.removeEventListener("keydown", esc);
+    };
+  }, [pinned]);
   if (!image) {
     return (
-      <span role="img" aria-label={p.label} title={p.label} className="pot">
+      <span role="img" aria-label={name} title={name} className="pot">
         <PotSvg state={state} size={size} />
       </span>
     );
   }
   return (
-    <span
-      className="pot has-image"
-      tabIndex={0}
-      role="img"
-      aria-label={`${p.label}（カーソルを合わせると画像が見えます）`}
-      onPointerEnter={(e) => place(e.currentTarget)}
+    <button
+      ref={ref}
+      type="button"
+      className={`pot has-image${pinned ? " pinned" : ""}${touch ? " touch" : ""}`}
+      tabIndex={tabbable ? undefined : -1}
+      aria-label={`${name}（押すと画像が見えます）`}
+      aria-expanded={pinned}
+      onPointerEnter={(e) => {
+        if (e.pointerType === "mouse") setTouch(false);
+        place(e.currentTarget);
+      }}
+      onPointerDown={(e) => setTouch(e.pointerType !== "mouse")}
       onFocus={(e) => place(e.currentTarget)}
+      onClick={(e) => {
+        place(e.currentTarget);
+        setPinned((v) => !v);
+      }}
     >
       <PotSvg state={state} size={size} />
       <span className={`pot-peek ${side}`} aria-hidden="true">
         <img src={image} alt="" loading="lazy" />
-        <span>{p.label}</span>
+        <span>{name}</span>
       </span>
-    </span>
+    </button>
   );
 }

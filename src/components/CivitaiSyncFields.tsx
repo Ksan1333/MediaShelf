@@ -53,7 +53,7 @@ export function CivitaiSyncFields({ value, onChange, hasToken }: Props) {
 
   return (
     <div className="field" style={{ gap: 12 }}>
-      <h3 style={{ margin: "8px 0 0", fontSize: 14 }}>Kiln で保存・ダウンロードしたとき、Civitai でも</h3>
+      <h4 style={{ margin: "8px 0 0", fontSize: 14 }}>Kiln で保存・ダウンロードしたとき、Civitai でも</h4>
       <label style={{ display: "flex", gap: 10, alignItems: "center", fontSize: 14 }}>
         <input
           type="checkbox"

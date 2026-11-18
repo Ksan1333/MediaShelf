@@ -1,8 +1,10 @@
 // 設定画面: 接続先（ComfyUI・LLM）、表示、焼成の既定値、品質ゲート、窯の温度のしきい値。
+// MediaShelf の設定と同じく、すべての節を 1 ページに上から並べ、左に節の目次を置く（2026-11-18。前はタブ）。
 import { PageHeader } from "../components/PageHeader";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { BackupPanel } from "../components/BackupPanel";
 import { DoctorPanel } from "../components/DoctorPanel";
+import { Icon, type IconName } from "../components/icons";
 import { PathField } from "../components/PathField";
 import { WorkDirPanel } from "../components/WorkDirPanel";
 import { DiskPanel } from "../components/DiskPanel";
@@ -13,23 +15,47 @@ import { ask } from "../components/Overlay";
 import { OllamaSetup, ollamaInstalled } from "../components/OllamaSetup";
 import { api, applyTheme, thermalDefaults, type CrackStatus, type WorkflowInfo, type LlmProvider, type Settings, type Theme, type ThermalConfig } from "../lib/api";
 
-/** 設定の分類。上のタブで切り替え、中身は1列に並べる */
+/**
+ * 設定の節。1 ページに上から並べ、左の目次（窓が狭いと上の札の並び）で選ぶとその節へスクロールする。
+ * スクロールすると、目次の印がいま見ている節に動く。節ごとに地と枠に色を付けて見分ける
+ * （色はサイドバーのタイルと同じく、炎・釉薬・土から選び、白いアイコンとの差を 3:1 以上にしてある）
+ */
 export type SettingsTab = "doctor" | "connect" | "judge" | "workflow" | "storage" | "heat" | "display";
 
-const TABS: { id: SettingsTab; label: string }[] = [
-  { id: "doctor", label: "動作の確認" },
-  { id: "connect", label: "接続" },
-  { id: "judge", label: "焼成と判定" },
-  { id: "workflow", label: "ワークフローと後処理" },
-  { id: "storage", label: "保存先とデータ" },
-  { id: "heat", label: "窯の温度" },
-  { id: "display", label: "表示" },
+const SECTIONS: { id: SettingsTab; label: string; icon: IconName; color: string }[] = [
+  { id: "doctor", label: "動作の確認", icon: "check", color: "#3E8F82" },
+  { id: "connect", label: "接続", icon: "plug", color: "#4A7DBF" },
+  { id: "judge", label: "焼成と判定", icon: "fire", color: "#D9622B" },
+  { id: "workflow", label: "ワークフローと後処理", icon: "flow", color: "#B87D17" },
+  { id: "storage", label: "保存先とデータ", icon: "folder", color: "#9A6440" },
+  { id: "heat", label: "窯の温度", icon: "thermo", color: "#C8402F" },
+  { id: "display", label: "表示", icon: "display", color: "#6F665C" },
 ];
+
+/** 節の囲み（地と枠に節の色。見出しは節の色の文字と、色付きのタイル） */
+function Section({ id, children }: { id: SettingsTab; children: ReactNode }) {
+  const sec = SECTIONS.find((x) => x.id === id) ?? SECTIONS[0];
+  return (
+    <section id={`settings-${id}`} className="settings-section" style={{ "--sec": sec.color } as CSSProperties} aria-labelledby={`settings-h-${id}`}>
+      <h2 className="settings-section-label" id={`settings-h-${id}`}>
+        <span className="settings-glyph" aria-hidden="true">
+          <Icon name={sec.icon} size={17} />
+        </span>
+        {sec.label}
+      </h2>
+      {children}
+    </section>
+  );
+}
 
 interface Props {
   settings: Settings;
   onSaved: (s: Settings) => void;
+  /** 開いたときに見せる節（前に見ていた節か、ほかの画面から指定した節） */
   tab: SettingsTab;
+  /** ほかの画面から節を指定して開いた回（変わったら、その節へ送る） */
+  jump: number;
+  /** いま見ている節が変わった（覚えておく） */
   onTab: (t: SettingsTab) => void;
 }
 
@@ -57,7 +83,7 @@ function NumberField(props: { id: string; label: string; value: number; step?: n
   );
 }
 
-export function SettingsScreen({ settings, onSaved, tab, onTab }: Props) {
+export function SettingsScreen({ settings, onSaved, tab, jump, onTab }: Props) {
   const [draft, setDraft] = useState<Settings>(settings);
   // 手で変えたか。変えていなければ、外で更新された設定（読み込みの完了、窯出しでの書き出し設定の保存など）に追従する
   const [dirty, setDirty] = useState(false);
@@ -285,6 +311,85 @@ export function SettingsScreen({ settings, onSaved, tab, onTab }: Props) {
     [],
   );
 
+  // ---- 目次（MediaShelf の設定と同じ）: 選ぶとその節へ送り、スクロールすると目次の印がいま見ている節に動く ----
+  const pageRef = useRef<HTMLDivElement>(null);
+  const [current, setCurrent] = useState<SettingsTab>(tab);
+  // 目次で選んだ節へ送っている間は、その節を選んだままにする（ホイール・キー・つまみ・指で動かしたらやめる）
+  const settle = useRef<SettingsTab | null>(null);
+  /** スクロールする枠（.main）と、目次が横にあるか（広い窓）・上に貼り付く札か（狭い窓）、節の頭を合わせる高さ */
+  function frame() {
+    const page = pageRef.current;
+    const main = page?.closest<HTMLElement>(".main") ?? null;
+    const toc = page?.querySelector<HTMLElement>(".settings-toc") ?? null;
+    const body = page?.querySelector<HTMLElement>(".settings-body") ?? null;
+    if (!main || !toc || !body) return null;
+    const side = toc.getBoundingClientRect().right <= body.getBoundingClientRect().left;
+    // 狭い窓の目次は、窓の上から 8px に貼り付く（.settings-toc の top: -20px と .main の上の余白 28px）
+    const offset = side ? 16 : 8 + toc.offsetHeight + 12;
+    return { main, offset, top: main.getBoundingClientRect().top };
+  }
+  function go(id: SettingsTab, smooth: boolean) {
+    const f = frame();
+    const el = document.getElementById(`settings-${id}`);
+    if (!f || !el) return;
+    settle.current = id;
+    setCurrent(id);
+    const behavior: ScrollBehavior = smooth && !matchMedia("(prefers-reduced-motion: reduce)").matches ? "smooth" : "auto";
+    const y = id === SECTIONS[0].id ? 0 : f.main.scrollTop + el.getBoundingClientRect().top - f.top - f.offset;
+    f.main.scrollTo({ top: Math.max(0, y), behavior });
+  }
+  // 開いたとき・ほかの画面から節を指定して開いたとき（窯の温度の画面の「しきい値を変える」など）は、その節へ
+  useLayoutEffect(() => {
+    go(tab, false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jump]);
+  useEffect(() => {
+    const f = frame();
+    if (!f) return;
+    const main = f.main;
+    const spy = () => {
+      if (settle.current) return;
+      const g = frame();
+      if (!g) return;
+      let cur: SettingsTab = SECTIONS[0].id;
+      if (main.scrollTop > 0 && main.scrollTop + main.clientHeight >= main.scrollHeight - 2) cur = SECTIONS[SECTIONS.length - 1].id;
+      else
+        for (const sec of SECTIONS) {
+          const el = document.getElementById(`settings-${sec.id}`);
+          if (el && el.getBoundingClientRect().top - g.top <= g.offset + 48) cur = sec.id;
+        }
+      setCurrent(cur);
+    };
+    const stop = () => {
+      settle.current = null;
+    };
+    // 節へ送ったあとで、上の節の中身が読み込まれて高さが変わったら（ディスクの使用量・バックアップの一覧など）、
+    // 窓の幅が変わって目次の置き方が変わったら、選んだ節へ合わせ直す（自分で動かしたあとは合わせない）
+    const ro = new ResizeObserver(() => {
+      if (settle.current) go(settle.current, false);
+    });
+    const body = pageRef.current?.querySelector(".settings-body");
+    if (body) ro.observe(body);
+    main.addEventListener("scroll", spy, { passive: true });
+    main.addEventListener("wheel", stop, { passive: true });
+    main.addEventListener("touchstart", stop, { passive: true });
+    main.addEventListener("pointerdown", stop);
+    document.addEventListener("keydown", stop);
+    return () => {
+      ro.disconnect();
+      main.removeEventListener("scroll", spy);
+      main.removeEventListener("wheel", stop);
+      main.removeEventListener("touchstart", stop);
+      main.removeEventListener("pointerdown", stop);
+      document.removeEventListener("keydown", stop);
+    };
+  }, []);
+  // いま見ている節を覚えておく（ほかの画面へ行って戻ったときも、同じ節を開く）
+  useEffect(() => {
+    if (current !== tab) onTab(current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [current]);
+
   return (
     <>
       <PageHeader
@@ -297,34 +402,35 @@ export function SettingsScreen({ settings, onSaved, tab, onTab }: Props) {
         }
       />
 
-      <div role="tablist" aria-label="設定の分類" className="settings-tabs">
-        {TABS.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            role="tab"
-            id={`settings-tab-${t.id}`}
-            aria-selected={tab === t.id}
-            aria-controls="settings-panel"
-            onClick={() => onTab(t.id)}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
+      <div className="settings-page" ref={pageRef}>
+        <nav className="settings-toc" aria-label="設定の節">
+          {SECTIONS.map((sec) => (
+            <button
+              key={sec.id}
+              type="button"
+              className="toc-item"
+              aria-current={current === sec.id ? "true" : undefined}
+              style={{ "--sec": sec.color } as CSSProperties}
+              onClick={() => go(sec.id, true)}
+            >
+              <span className="toc-glyph" aria-hidden="true">
+                <Icon name={sec.icon} size={15} />
+              </span>
+              <span className="toc-label">{sec.label}</span>
+            </button>
+          ))}
+        </nav>
 
-      <div className="settings-body" role="tabpanel" id="settings-panel" aria-labelledby={`settings-tab-${tab}`}>
-        {tab === "doctor" && (
-          <section className="card">
-            <h2>動作の確認</h2>
-            <DoctorPanel />
-          </section>
-        )}
-
-        {tab === "connect" && (
-          <>
+        <div className="settings-body">
+          <Section id="doctor">
             <section className="card">
-              <h2>ComfyUI</h2>
+              <DoctorPanel />
+            </section>
+          </Section>
+
+          <Section id="connect">
+            <section className="card">
+              <h3>ComfyUI</h3>
               <div className="field">
                 <label htmlFor="comfy">接続先</label>
                 <input id="comfy" className="input" value={draft.comfy_url} onChange={(e) => set("comfy_url", e.target.value)} />
@@ -357,7 +463,7 @@ export function SettingsScreen({ settings, onSaved, tab, onTab }: Props) {
             </section>
 
             <section className="card">
-              <h2>ComfyUI の起動</h2>
+              <h3>ComfyUI の起動</h3>
               <p className="muted" style={{ margin: 0 }}>
                 空のままなら、インストール先から ComfyUI を探して起動します（ポータブル版は同梱の Python で main.py を直接起動し、ブラウザは開きません）。ComfyUI Desktop（アプリ版）は、起動するものにアプリの場所を入れてください。変えた内容はすぐ保存されるので、そのまま起動できます。
               </p>
@@ -392,7 +498,7 @@ export function SettingsScreen({ settings, onSaved, tab, onTab }: Props) {
             </section>
 
             <section className="card">
-              <h2>Civitai</h2>
+              <h3>Civitai</h3>
               <div className="field">
                 <label htmlFor="civitai-base">接続先</label>
                 <select id="civitai-base" className="select" value={draft.civitai_base} onChange={(e) => set("civitai_base", e.target.value)}>
@@ -439,7 +545,7 @@ export function SettingsScreen({ settings, onSaved, tab, onTab }: Props) {
             </section>
 
             <section className="card">
-              <h2>Hugging Face</h2>
+              <h3>Hugging Face</h3>
               <div className="field">
                 <label htmlFor="hf-token">トークン（利用条件への同意が要るモデルと、非公開のモデルに必要）</label>
                 <div style={{ display: "flex", gap: 8 }}>
@@ -471,7 +577,7 @@ export function SettingsScreen({ settings, onSaved, tab, onTab }: Props) {
             </section>
 
             <section className="card">
-              <h2>ローカル LLM</h2>
+              <h3>ローカル LLM</h3>
               <div className="grid-2">
                 <div className="field">
                   <label htmlFor="provider">種類</label>
@@ -538,13 +644,11 @@ export function SettingsScreen({ settings, onSaved, tab, onTab }: Props) {
               </div>
               <span className="muted">窯出しの「LLM に見てもらう」で使います。接続先は上と同じです。</span>
             </section>
-          </>
-        )}
+          </Section>
 
-        {tab === "judge" && (
-          <>
+          <Section id="judge">
             <section className="card">
-              <h2>焼成の既定値と品質ゲート</h2>
+              <h3>焼成の既定値と品質ゲート</h3>
               <div className="grid-2">
                 <NumberField id="target" label="焼き上がりの枚数" value={draft.default_target} min={1} onChange={(v) => set("default_target", v)} />
                 <NumberField id="factor" label="試行の上限（目標の何倍か）" value={draft.attempts_factor} min={1} onChange={(v) => set("attempts_factor", v)} />
@@ -571,7 +675,7 @@ export function SettingsScreen({ settings, onSaved, tab, onTab }: Props) {
             </section>
 
             <section className="card">
-              <h2>タグ判定（素焼きの判定）</h2>
+              <h3>タグ判定（素焼きの判定）</h3>
               <label style={{ display: "flex", gap: 10, alignItems: "center", fontSize: 14 }}>
                 <input type="checkbox" checked={draft.tagger.enabled} onChange={(e) => setTagger({ enabled: e.target.checked })} style={{ width: 20, height: 20 }} />
                 焼くたびにタグを推定し、指示との一致率を判定する
@@ -620,7 +724,7 @@ export function SettingsScreen({ settings, onSaved, tab, onTab }: Props) {
             </section>
 
             <section className="card">
-              <h2>ひび割れ（破綻）の判定</h2>
+              <h3>ひび割れ（破綻）の判定</h3>
               <div className="field">
                 <label htmlFor="defects">これらのタグが推定されたら、ひび割れにする（カンマ区切り）</label>
                 <textarea
@@ -653,7 +757,7 @@ export function SettingsScreen({ settings, onSaved, tab, onTab }: Props) {
             </section>
 
             <section className="card">
-              <h2>ネガティブのプリセット</h2>
+              <h3>ネガティブのプリセット</h3>
               <p className="muted" style={{ margin: 0 }}>
                 焼成画面で選ぶと、ベースモデルの既定のネガティブに足します。本文に入っているタグは、矛盾しないよう自動で外します。
               </p>
@@ -691,13 +795,11 @@ export function SettingsScreen({ settings, onSaved, tab, onTab }: Props) {
                 </button>
               </div>
             </section>
-          </>
-        )}
+          </Section>
 
-        {tab === "workflow" && (
-          <>
+          <Section id="workflow">
             <section className="card">
-              <h2>ワークフロー</h2>
+              <h3>ワークフロー</h3>
               <p className="muted" style={{ margin: 0 }}>
                 ComfyUI で組んだワークフローを、メニューの「Export (API)」で JSON に保存して読み込みます。本文・シード・ステップ数などは、Kiln
                 が見つけたノード（KSampler・CLIPTextEncode・EmptyLatentImage・CheckpointLoaderSimple・SaveImage）に差し込みます。
@@ -755,7 +857,7 @@ export function SettingsScreen({ settings, onSaved, tab, onTab }: Props) {
             </section>
 
             <section className="card">
-              <h2>後処理（アップスケール・書き出し）</h2>
+              <h3>後処理（アップスケール・書き出し）</h3>
               <div className="field">
                 <label htmlFor="up-model">アップスケールモデル</label>
                 {upscaleModels && upscaleModels.length > 0 ? (
@@ -787,18 +889,16 @@ export function SettingsScreen({ settings, onSaved, tab, onTab }: Props) {
               />
               <span className="muted">形式や大きさは、窯出しの「まとめて書き出す」で選びます。</span>
             </section>
-          </>
-        )}
+          </Section>
 
-        {tab === "storage" && (
-          <>
+          <Section id="storage">
             <section className="card">
-              <h2>作業フォルダ</h2>
+              <h3>作業フォルダ</h3>
               <WorkDirPanel />
             </section>
 
             <section className="card">
-              <h2>バックアップと復元</h2>
+              <h3>バックアップと復元</h3>
               <PathField
                 id="backup-dir"
                 label="置き場のフォルダ（空なら KsanHub のバックアップの保存先の kiln\app-backups）"
@@ -821,62 +921,61 @@ export function SettingsScreen({ settings, onSaved, tab, onTab }: Props) {
             </section>
 
             <section className="card">
-              <h2>ディスク</h2>
+              <h3>ディスク</h3>
               <DiskPanel />
             </section>
-          </>
-        )}
+          </Section>
 
-        {tab === "heat" && (
-          <section className="card">
-            <h2>窯の温度（°C）</h2>
-            <label style={{ display: "flex", gap: 10, alignItems: "center", fontSize: 14 }}>
-              <input type="checkbox" checked={draft.thermal === null} onChange={(e) => set("thermal", e.target.checked ? null : thermalDefaults(null))} style={{ width: 20, height: 20 }} />
-              GPU の減速温度から自動で決める（おすすめ）
-            </label>
-            {draft.thermal && (
+          <Section id="heat">
+            <section className="card">
+              <h3>止める温度（°C）</h3>
+              <label style={{ display: "flex", gap: 10, alignItems: "center", fontSize: 14 }}>
+                <input type="checkbox" checked={draft.thermal === null} onChange={(e) => set("thermal", e.target.checked ? null : thermalDefaults(null))} style={{ width: 20, height: 20 }} />
+                GPU の減速温度から自動で決める（おすすめ）
+              </label>
+              {draft.thermal && (
+                <div className="grid-2">
+                  <NumberField id="warn" label="警告（通知のみ）" value={thermal.warn_c} onChange={(v) => setThermal({ warn_c: v })} />
+                  <NumberField id="pause" label="一時停止" value={thermal.pause_c} onChange={(v) => setThermal({ pause_c: v })} />
+                  <NumberField id="resume" label="再開（この温度以下）" value={thermal.resume_c} onChange={(v) => setThermal({ resume_c: v })} />
+                  <NumberField id="cool" label="再開までの冷却時間（秒）" value={thermal.cooldown_secs} min={0} onChange={(v) => setThermal({ cooldown_secs: v })} />
+                  <NumberField id="kill" label="緊急停止（実行中も中断）" value={thermal.emergency_c} onChange={(v) => setThermal({ emergency_c: v })} />
+                </div>
+              )}
+              <p className="muted" style={{ margin: 0 }}>
+                再開 ＜ 警告 ≦ 一時停止 ＜ 緊急停止 の順にしてください。停止と再開に差があるほど、止まったり動いたりを繰り返しにくくなります。
+              </p>
+              <h4 style={{ margin: "8px 0 0", fontSize: 14 }}>温度を読めないときの休憩</h4>
+              <p className="muted" style={{ margin: 0 }}>
+                NVIDIA 以外の GPU などで温度を読めないときは、温度の代わりに時間で区切って休みます。休む時間を 0 にすると休みません。
+              </p>
               <div className="grid-2">
-                <NumberField id="warn" label="警告（通知のみ）" value={thermal.warn_c} onChange={(v) => setThermal({ warn_c: v })} />
-                <NumberField id="pause" label="一時停止" value={thermal.pause_c} onChange={(v) => setThermal({ pause_c: v })} />
-                <NumberField id="resume" label="再開（この温度以下）" value={thermal.resume_c} onChange={(v) => setThermal({ resume_c: v })} />
-                <NumberField id="cool" label="再開までの冷却時間（秒）" value={thermal.cooldown_secs} min={0} onChange={(v) => setThermal({ cooldown_secs: v })} />
-                <NumberField id="kill" label="緊急停止（実行中も中断）" value={thermal.emergency_c} onChange={(v) => setThermal({ emergency_c: v })} />
+                <NumberField id="blind-work" label="焼き続ける時間（分）" value={draft.blind_work_minutes} min={1} onChange={(v) => set("blind_work_minutes", Math.max(1, Math.round(v)))} />
+                <NumberField id="blind-rest" label="休む時間（分）" value={draft.blind_rest_minutes} min={0} onChange={(v) => set("blind_rest_minutes", Math.max(0, Math.round(v)))} />
               </div>
-            )}
-            <p className="muted" style={{ margin: 0 }}>
-              再開 ＜ 警告 ≦ 一時停止 ＜ 緊急停止 の順にしてください。停止と再開に差があるほど、止まったり動いたりを繰り返しにくくなります。
-            </p>
-            <h3 style={{ margin: "8px 0 0", fontSize: 14 }}>温度を読めないときの休憩</h3>
-            <p className="muted" style={{ margin: 0 }}>
-              NVIDIA 以外の GPU などで温度を読めないときは、温度の代わりに時間で区切って休みます。休む時間を 0 にすると休みません。
-            </p>
-            <div className="grid-2">
-              <NumberField id="blind-work" label="焼き続ける時間（分）" value={draft.blind_work_minutes} min={1} onChange={(v) => set("blind_work_minutes", Math.max(1, Math.round(v)))} />
-              <NumberField id="blind-rest" label="休む時間（分）" value={draft.blind_rest_minutes} min={0} onChange={(v) => set("blind_rest_minutes", Math.max(0, Math.round(v)))} />
-            </div>
-            <h3 style={{ margin: "8px 0 0", fontSize: 14 }}>GPU のメモリ</h3>
-            <p className="muted" style={{ margin: 0 }}>
-              ComfyUI が使えるメモリ（GPU の空き＋ComfyUI が持っている分）がこの量に届かない間は、1 枚ずつ焼く前に待ちます。待つときは、GPU を多く使っているアプリの名前を出します。ほかのアプリ（Basho のローカル AI など）と GPU を分け合うための設定です。0 なら確かめません。SDXL なら 6〜8GB が目安です。
-            </p>
-            <div className="grid-2">
-              <NumberField id="min-vram" label="焼き始めるのに要る量（GB）" value={draft.min_vram_gb} step={0.5} min={0} max={96} onChange={(v) => set("min_vram_gb", Math.min(96, Math.max(0, v)))} />
-            </div>
-          </section>
-        )}
+              <h4 style={{ margin: "8px 0 0", fontSize: 14 }}>GPU のメモリ</h4>
+              <p className="muted" style={{ margin: 0 }}>
+                ComfyUI が使えるメモリ（GPU の空き＋ComfyUI が持っている分）がこの量に届かない間は、1 枚ずつ焼く前に待ちます。待つときは、GPU を多く使っているアプリの名前を出します。ほかのアプリ（Basho のローカル AI など）と GPU を分け合うための設定です。0 なら確かめません。SDXL なら 6〜8GB が目安です。
+              </p>
+              <div className="grid-2">
+                <NumberField id="min-vram" label="焼き始めるのに要る量（GB）" value={draft.min_vram_gb} step={0.5} min={0} max={96} onChange={(v) => set("min_vram_gb", Math.min(96, Math.max(0, v)))} />
+              </div>
+            </section>
+          </Section>
 
-        {tab === "display" && (
-          <section className="card">
-            <h2>表示</h2>
-            <span className="muted">テーマ</span>
-            <div role="group" aria-label="テーマ" className="segmented">
-              {THEMES.map((t) => (
-                <button key={t.value} type="button" aria-pressed={draft.theme === t.value} onClick={() => changeTheme(t.value)}>
-                  {t.label}
-                </button>
-              ))}
-            </div>
-          </section>
-        )}
+          <Section id="display">
+            <section className="card">
+              <span className="muted">テーマ</span>
+              <div role="group" aria-label="テーマ" className="segmented">
+                {THEMES.map((t) => (
+                  <button key={t.value} type="button" aria-pressed={draft.theme === t.value} onClick={() => changeTheme(t.value)}>
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+            </section>
+          </Section>
+        </div>
       </div>
     </>
   );

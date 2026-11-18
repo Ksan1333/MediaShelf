@@ -31,7 +31,11 @@ export type IconName =
   | "expand"
   | "list"
   | "heart"
-  | "heartOn";
+  | "heartOn"
+  | "check"
+  | "plug"
+  | "flow"
+  | "display";
 
 const PATHS: Record<IconName, ReactElement> = {
   // 炎
@@ -156,6 +160,34 @@ const PATHS: Record<IconName, ReactElement> = {
   // お気に入り（外した形・付けた形）
   heart: <path d="M12 19.5s-7.5-4.6-7.5-10.1A4.1 4.1 0 0 1 8.6 5.3c1.4 0 2.6.7 3.4 1.9.8-1.2 2-1.9 3.4-1.9a4.1 4.1 0 0 1 4.1 4.1c0 5.5-7.5 10.1-7.5 10.1z" />,
   heartOn: <path d="M12 19.5s-7.5-4.6-7.5-10.1A4.1 4.1 0 0 1 8.6 5.3c1.4 0 2.6.7 3.4 1.9.8-1.2 2-1.9 3.4-1.9a4.1 4.1 0 0 1 4.1 4.1c0 5.5-7.5 10.1-7.5 10.1z" fill="currentColor" />,
+  // 設定の節: 動作の確認（丸に印）・接続（差し込み）・ワークフロー（つないだ箱）・表示（画面）
+  check: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="m8.3 12.2 2.6 2.6 4.9-5.3" />
+    </>
+  ),
+  plug: (
+    <>
+      <path d="M9 3.5v4M15 3.5v4" />
+      <path d="M6.5 7.5h11v3a5.5 5.5 0 0 1-11 0z" />
+      <path d="M12 16v4.5" />
+    </>
+  ),
+  flow: (
+    <>
+      <rect x="3.5" y="4" width="7" height="5.5" rx="1.6" />
+      <rect x="13.5" y="14.5" width="7" height="5.5" rx="1.6" />
+      <path d="M10.5 6.75h3.2a2.3 2.3 0 0 1 2.3 2.3v5.45" />
+      <path d="M7 9.5v5.2a2.3 2.3 0 0 0 2.3 2.3h4.2" />
+    </>
+  ),
+  display: (
+    <>
+      <rect x="3.5" y="4.5" width="17" height="11.5" rx="2" />
+      <path d="M9 20h6M12 16v4" />
+    </>
+  ),
 };
 
 export function Icon({ name, size = 20, className }: { name: IconName; size?: number; className?: string }) {

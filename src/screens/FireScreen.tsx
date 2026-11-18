@@ -855,6 +855,8 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
     : null;
   // 全体の進み具合: 焼き上がった枚数に、今の 1 枚の進み具合を足す（棄却されたら、その分は戻る）
   const overallPct = update ? Math.floor(Math.min(1, (fired + curFrac) / Math.max(1, update.target)) * 100) : 0;
+  // 焼き上がった画像（導火線の上の器を押すと見える。焼き上がった順）
+  const firedImages = pots.filter((x) => x.state === "fired").map((x) => x.image);
 
   const [w, h] = [fireW, fireH];
   const detailSummary = [
@@ -1573,95 +1575,100 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
           </section>
         </div>
 
-        {/* 3. 焼く（本番か、試し焼きか） */}
-        <div className="step-head">
-          <h2 className="step-title">
-            <span className="step">3</span>焼く
-          </h2>
-        </div>
-
-        <div className="tabbed">
-          {/* ブラウザのタブのように、下のカードとつなげて見せる */}
-          <div role="tablist" aria-label="焼き方" className="chrome-tabs">
-            <button type="button" role="tab" aria-selected={mode === "fire"} onClick={() => setMode("fire")}>
-              本番で焼く
-            </button>
-            <button type="button" role="tab" aria-selected={mode === "tryout"} onClick={() => setMode("tryout")}>
-              試し焼きで見比べる
-            </button>
+        {/* 3. 焼く（本番か、試し焼きか）。広い窓では 1・2 の右の列に置く */}
+        <div className="fire-step3">
+          <div className="step-head">
+            <h2 className="step-title">
+              <span className="step">3</span>焼く
+            </h2>
           </div>
 
-          {mode === "fire" && (
-            <section className="card kiln-card" aria-label="窯の中">
-              <div className="kiln-head">
-                <h2>{update ? PHASE_TEXT[update.phase] : running ? "火を入れています…" : "窯の中"}</h2>
-                {update && (
-                  <span className="kiln-count">
-                    {fired} <span className="muted">/ {update.target} 枚</span>
-                    <span className="kiln-pct">{overallPct}%</span>
-                  </span>
-                )}
-              </div>
-              {update || running ? (
-                <>
-                  <Fuse
-                    value={update ? fired + curFrac : null}
-                    max={update?.target ?? target}
-                    label="焼成の進み具合（導火線）"
-                    text={update ? `${fired} / ${update.target} 枚（${overallPct}%）` : undefined}
-                  />
-                  {curText && <p className="kiln-step">{curText}</p>}
-                  <div className="pots">
-                    {pots.map((x, i) => (
-                      <Pot key={i} state={x.state} image={x.image} size={40} />
-                    ))}
-                    {running && update?.phase !== "paused" && <Pot state="firing" size={40} />}
-                  </div>
-                  <p className="muted" style={{ margin: 0 }}>
-                    {update
-                      ? `試行 ${fired + rejected} / 上限 ${update.maxAttempts}・棄却 ${rejected}（${VERDICT_LABEL.cracked} ${update.cracked}、${VERDICT_LABEL.bisque} ${update.bisque}）`
-                      : "ComfyUI にモデルを読み込んでいます。"}
-                    {pots.some((x) => x.image) && "　器にカーソルを合わせると、焼き上がった画像が見えます。"}
-                  </p>
-                  {update?.phase === "paused" && update.message && <p className="warn-text">{update.message}</p>}
-                  {runNotice && <p className="warn-text">{runNotice}</p>}
-                  {(fired > 0 || finished) && (
-                    <div className="row-actions">
-                      <button type="button" className="btn soft" onClick={onOpenKilnOut}>
-                        窯出しで見る
-                      </button>
-                    </div>
-                  )}
-                </>
-              ) : (
-                <p className="muted" style={{ margin: 0 }}>
-                  まだ火を入れていません。下の「火を入れる」（Ctrl+Enter）で焼き始めます。1枚ごとに器が並び、カーソルを合わせると焼き上がりが見えます。焼き上がった画像は窯出しにたまります。
-                </p>
-              )}
-              {error && (
-                <p className="error" role="alert">
-                  {error}
-                </p>
-              )}
-            </section>
-          )}
-          {tryoutOpened && (
-            <div className="tryout-wrap" hidden={mode !== "tryout"}>
-              <TryOutPanel
-                baseUrl={baseUrl}
-                connected={connected}
-                base={tryBase}
-                active={mode === "tryout"}
-                kilnBusy={running}
-                actionSlot={mode === "tryout" ? barSlot : null}
-                startRef={tryoutStart}
-                onSend={(p) => {
-                  setMode("fire");
-                  applyPreset(p);
-                }}
-              />
+          <div className="tabbed">
+            {/* ブラウザのタブのように、下のカードとつなげて見せる */}
+            <div role="tablist" aria-label="焼き方" className="chrome-tabs">
+              <button type="button" role="tab" aria-selected={mode === "fire"} onClick={() => setMode("fire")}>
+                本番で焼く
+              </button>
+              <button type="button" role="tab" aria-selected={mode === "tryout"} onClick={() => setMode("tryout")}>
+                試し焼きで見比べる
+              </button>
             </div>
-          )}
+
+            {mode === "fire" && (
+              <section className="card kiln-card" aria-label="窯の中">
+                <div className="kiln-head">
+                  <h2>{update ? PHASE_TEXT[update.phase] : running ? "火を入れています…" : "窯の中"}</h2>
+                  {update && (
+                    <span className="kiln-count">
+                      {fired} <span className="muted">/ {update.target} 枚</span>
+                      <span className="kiln-pct">{overallPct}%</span>
+                    </span>
+                  )}
+                </div>
+                {update || running ? (
+                  <>
+                    <Fuse
+                      value={update ? fired + curFrac : null}
+                      max={update?.target ?? target}
+                      label="焼成の進み具合（導火線）"
+                      text={update ? `${fired} / ${update.target} 枚（${overallPct}%）` : undefined}
+                      marks
+                      firing={running && update?.phase === "firing"}
+                      images={firedImages}
+                    />
+                    {curText && <p className="kiln-step">{curText}</p>}
+                    <div className="pots">
+                      {pots.map((x, i) => (
+                        <Pot key={i} state={x.state} image={x.image} size={40} />
+                      ))}
+                      {running && update?.phase !== "paused" && <Pot state="firing" size={40} />}
+                    </div>
+                    <p className="muted" style={{ margin: 0 }}>
+                      {update
+                        ? `試行 ${fired + rejected} / 上限 ${update.maxAttempts}・棄却 ${rejected}（${VERDICT_LABEL.cracked} ${update.cracked}、${VERDICT_LABEL.bisque} ${update.bisque}）`
+                        : "ComfyUI にモデルを読み込んでいます。"}
+                      {pots.some((x) => x.image) && "　器を押すか、カーソルを合わせると、焼き上がった画像が見えます。"}
+                    </p>
+                    {update?.phase === "paused" && update.message && <p className="warn-text">{update.message}</p>}
+                    {runNotice && <p className="warn-text">{runNotice}</p>}
+                    {(fired > 0 || finished) && (
+                      <div className="row-actions">
+                        <button type="button" className="btn soft" onClick={onOpenKilnOut}>
+                          窯出しで見る
+                        </button>
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <p className="muted" style={{ margin: 0 }}>
+                    まだ火を入れていません。下の「火を入れる」（Ctrl+Enter）で焼き始めます。焼き始めると導火線が燃え進み、1 枚ごとの区切りの器まで火花が来ると、その 1 枚が焼き上がります。器を押すか、カーソルを合わせると焼き上がりが見えます。焼き上がった画像は窯出しにたまります。
+                  </p>
+                )}
+                {error && (
+                  <p className="error" role="alert">
+                    {error}
+                  </p>
+                )}
+              </section>
+            )}
+            {tryoutOpened && (
+              <div className="tryout-wrap" hidden={mode !== "tryout"}>
+                <TryOutPanel
+                  baseUrl={baseUrl}
+                  connected={connected}
+                  base={tryBase}
+                  active={mode === "tryout"}
+                  kilnBusy={running}
+                  actionSlot={mode === "tryout" ? barSlot : null}
+                  startRef={tryoutStart}
+                  onSend={(p) => {
+                    setMode("fire");
+                    applyPreset(p);
+                  }}
+                />
+              </div>
+            )}
+          </div>
         </div>
 
         {/* 4. そのほか（ふだんは閉じておく） */}
@@ -1753,6 +1760,9 @@ export function FireScreen({ baseUrl, connected, defaultTarget, attemptsFactor, 
                   max={update?.target ?? target}
                   label="焼成の進み具合（下の帯）"
                   text={update ? `${fired} / ${update.target} 枚（${overallPct}%）` : undefined}
+                  marks
+                  firing={update?.phase === "firing"}
+                  images={firedImages}
                 />
               </div>
               <button type="button" className="btn big stop-btn" onClick={() => api.cancelRun(baseUrl)}>
