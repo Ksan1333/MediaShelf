@@ -6056,3 +6056,31 @@ button.pot {
     display: none;
   }
 }
+
+/* LoRA の行の下のトリガー語とタグの組（押して本文に足す・除く） */
+.lora-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lora-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-left: 4px;
+}
+
+.lora-tag {
+  font-size: 13px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lora-tag.on {
+  background: var(--accent-soft, var(--panel-2));
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}

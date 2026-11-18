@@ -52,6 +52,7 @@ import { hiresSpecFrom, pickUpscaler } from "../lib/civitai";
 import { Fuse, Pot, type PotState } from "../components/kiln";
 import { Fold } from "../components/Fold";
 import { ModelPicker } from "../components/ModelPicker";
+import { addTags, bodyHasTag, mainTrigger, removeTags, triggerSets } from "../lib/triggers";
 import { ModelThumbs } from "../components/ModelThumbs";
 import { toast } from "../components/Overlay";
 import { openRefViewer } from "../components/RefViewer";
@@ -622,13 +623,9 @@ export function FireScreen({
     // ComfyUI の一覧の書き方（Windows では \ 区切り）に合わせる
     const name = availableLoras.find((a) => nameKey(a) === nameKey(raw)) ?? raw;
     setLoras((cur) => (cur.some((l) => nameKey(l.name) === nameKey(name)) ? cur : [...cur, { name, strength: 0.8 }]));
-    const triggers = (words ?? triggerWords[nameKey(name)] ?? []).filter(Boolean);
-    if (triggers.length > 0) {
-      setBody((b) => {
-        const missing = triggers.filter((t) => !b.toLowerCase().includes(t.toLowerCase()));
-        return missing.length === 0 ? b : `${missing.join(", ")}, ${b}`;
-      });
-    }
+    // 本文に入れるのはトリガー語（1 つ目の最初のタグ）だけ。見た目・服装などの残りは、LoRA の行の下で選んで足す
+    const main = mainTrigger((words ?? triggerWords[nameKey(name)] ?? []).filter(Boolean));
+    if (main) setBody((b) => addTags(b, [main]));
   }
 
   // 本文に含まれる {変数} と __ワイルドカード__ を調べる
@@ -873,7 +870,11 @@ export function FireScreen({
           height,
           steps,
           cfg,
-          loras: loras.map((l) => ({ name: l.name, baseModel: loraBase[nameKey(l.name)] ?? null, triggerWords: triggerWords[nameKey(l.name)] ?? [] })),
+          // 足りないと知らせるのはトリガー語だけ（見た目・服装などのタグの組は選んで足すもの）
+          loras: loras.map((l) => {
+            const main = mainTrigger(triggerWords[nameKey(l.name)] ?? []);
+            return { name: l.name, baseModel: loraBase[nameKey(l.name)] ?? null, triggerWords: main ? [main] : [] };
+          }),
         })
         .then(setWarnings)
         .catch(() => setWarnings([]));
@@ -1696,7 +1697,8 @@ export function FireScreen({
               {loras.length > 0 && (
                 <ul className="lora-list" aria-labelledby="lora-label">
                   {loras.map((l, i) => (
-                    <li key={l.name} className="lora-row">
+                    <li key={l.name} className="lora-item">
+                    <div className="lora-row">
                       {previewsFor(l.name)[0] && <img className="lora-thumb" src={civitaiThumb(previewsFor(l.name)[0], 160)} alt="" loading="lazy" onError={(e) => (e.currentTarget.style.display = "none")} />}
                       <span className="lora-name" title={l.name}>
                         {shortModelName(l.name)}
@@ -1724,6 +1726,8 @@ export function FireScreen({
                           <path d="M6 6l12 12M18 6 6 18" />
                         </svg>
                       </button>
+                    </div>
+                    <LoraTags words={triggerWords[nameKey(l.name)] ?? []} body={body} onBody={setBody} />
                     </li>
                   ))}
                 </ul>
@@ -2361,5 +2365,40 @@ export function FireScreen({
       </div>
       <RecipePicker open={pickerOpen} onClose={() => setPickerOpen(false)} onPick={pickRecipe} />
     </>
+  );
+}
+
+/**
+ * LoRA の行の下に、トリガー語と、選んで足すタグの組（見た目・服装など）を並べる。
+ * 押すと本文に足し、もう一度押すと本文から除く。トリガー語も同じ（外したいとき）。
+ */
+function LoraTags({ words, body, onBody }: { words: string[]; body: string; onBody: (fn: (b: string) => string) => void }) {
+  const main = mainTrigger(words);
+  const sets = triggerSets(words);
+  if (!main && sets.length === 0) return null;
+  const chip = (key: string, tags: string[], text: string, title: string) => {
+    const on = tags.every((t) => bodyHasTag(body, t));
+    return (
+      <button
+        key={key}
+        type="button"
+        className={`chip chip-btn lora-tag${on ? " on" : ""}`}
+        aria-pressed={on}
+        title={`${on ? "本文から除く" : "本文に足す"}: ${title}`}
+        onClick={() => onBody((b) => (on ? removeTags(b, tags) : addTags(b, tags)))}
+      >
+        {on ? "✓ " : "+ "}
+        {text}
+      </button>
+    );
+  };
+  return (
+    <div className="lora-tags" role="group" aria-label="トリガー語とタグ">
+      {main && chip("main", [main], main, `トリガー語「${main}」`)}
+      {sets.map((tags, i) => {
+        const head = tags.slice(0, 3).join(", ");
+        return chip(String(i), tags, `${head}${tags.length > 3 ? ` ほか ${tags.length - 3}` : ""}`, tags.join(", "));
+      })}
+    </div>
   );
 }
