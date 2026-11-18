@@ -9,6 +9,7 @@
 // 誤判定は手で直せる（直した結果は破綻判定の学習データになる）。
 // 後処理（アップスケール・書き出し）と、★の高い画像の傾向、焼いた画像と同じ設定の作例もここから。
 import { PageHeader } from "../components/PageHeader";
+import { LoadMore } from "../components/LoadMore";
 import { useCallback, useEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { CharactersPanel } from "../components/CharactersPanel";
@@ -1220,13 +1221,7 @@ export function KilnOutScreen({ connected, settings, onSettingsSaved, onRegenera
                 </div>
               </>
             )}
-            {hasMore && (
-              <div style={{ display: "flex", justifyContent: "center" }}>
-                <button type="button" className="btn" onClick={() => setShown((n) => n + PAGE)}>
-                  さらに {PAGE} 枚読み込む（{items.length} 枚表示中）
-                </button>
-              </div>
-            )}
+            {hasMore && <LoadMore busy={items.length < shown} onMore={() => setShown((n) => (items.length < n ? n : n + PAGE))} label={`さらに ${PAGE} 枚読み込む（${items.length} 枚表示中）`} />}
           </div>
 
           <aside className="col-side refs-side" aria-label="選んだもの">

@@ -21,6 +21,7 @@ import {
   type Tier,
 } from "../lib/api";
 import { PageHeader } from "../components/PageHeader";
+import { LoadMore } from "../components/LoadMore";
 import { ClipCard, ClipDetail, useClipOps } from "../components/ClipsPanel";
 import { toast } from "../components/Overlay";
 
@@ -54,6 +55,35 @@ const MOTION_CHIPS: { label: string; text: string }[] = [
   { label: "光がゆらぐ", text: "Soft light flickers and shifts across the scene." },
   { label: "ほぼ止める", text: "Very subtle motion, the scene stays almost still." },
 ];
+
+/** 焼き上がり・作例を選ぶ欄で、1 回に読む件数 */
+const PICK_PAGE = 60;
+
+/**
+ * 回している間のろくろ。台が回り、その上で回している画像（土）がゆっくり形を変える。
+ * 冷めるのを待つ間は台をゆっくりにする。動きを減らす設定なら回さない。
+ */
+function RokuroWheel({ image, phase, label, pct }: { image: string | null; phase: RokuroUpdate["phase"]; label: string; pct: number | null }) {
+  const slow = phase === "paused";
+  return (
+    <div className={`rokuro-wheel${slow ? " slow" : ""}`} role="img" aria-label={`${label}${pct != null ? `（${pct}%）` : ""}`}>
+      <div className="rokuro-wheel-stage">
+        <div className="rokuro-clay">{image ? <img src={fileUrl(image)} alt="" /> : <span className="rokuro-clay-plain" />}</div>
+        <div className="rokuro-disc" aria-hidden="true">
+          <div className="rokuro-disc-top" />
+        </div>
+        <div className="rokuro-base" aria-hidden="true" />
+        <span className="rokuro-chip c1" aria-hidden="true" />
+        <span className="rokuro-chip c2" aria-hidden="true" />
+        <span className="rokuro-chip c3" aria-hidden="true" />
+      </div>
+      <div className="rokuro-wheel-text">
+        <strong>{label}</strong>
+        {pct != null && <span className="muted">{pct}%</span>}
+      </div>
+    </div>
+  );
+}
 
 const PHASE_TEXT: Record<RokuroUpdate["phase"], string> = {
   preparing: "ろくろを準備しています…",
@@ -114,6 +144,11 @@ export function RokuroScreen({
   const [openClip, setOpenClip] = useState<number | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [recent, setRecent] = useState<OutItem[]>([]);
+  const [recentMore, setRecentMore] = useState(false);
+  const [recentBusy, setRecentBusy] = useState(false);
+  const [pickerEl, setPickerEl] = useState<HTMLDivElement | null>(null);
+  // 回している画像（回し始めたときの並び。回している間に並びを変えても、絵がずれないように）
+  const runPaths = useRef<string[]>([]);
 
   const tierInfo = TIERS.find((t) => t.value === tier) ?? TIERS[0];
   const cur = items[sel] ?? null;
@@ -218,14 +253,24 @@ export function RokuroScreen({
       toast(`画像を選べませんでした: ${String(e)}`, "bad");
     }
   }
+  // 焼き上がり・作例を、下までスクロールしたら次の分を読む（新しい順。読むたびに先頭から n 件を取り直す）
+  const loadRecent = useCallback((n: number) => {
+    setRecentBusy(true);
+    api
+      .outItems({ filter: "all", tags: [], day: null }, n + 1)
+      .then((list) => {
+        setRecentMore(list.length > n);
+        setRecent(list.slice(0, n));
+      })
+      .catch(() => {
+        setRecent([]);
+        setRecentMore(false);
+      })
+      .finally(() => setRecentBusy(false));
+  }, []);
   async function openPicker() {
     setPickerOpen((v) => !v);
-    if (recent.length === 0) {
-      api
-        .outItems({ filter: "all", tags: [], day: null }, 60)
-        .then(setRecent)
-        .catch(() => setRecent([]));
-    }
+    if (recent.length === 0) loadRecent(PICK_PAGE);
   }
   const fromOut = (it: OutItem): RokuroSource =>
     it.kind === "image" ? { kind: "image", id: it.id, path: it.path, prompt: it.positive } : { kind: "ref", id: it.id, path: it.filePath, prompt: it.prompt ?? null };
@@ -295,6 +340,7 @@ export function RokuroScreen({
     if (blocked || running) return;
     try {
       const id = await api.rokuroStart(request());
+      runPaths.current = items.map((i) => i.path);
       setJobId(id);
       setRunning(true);
       setResults([]);
@@ -413,7 +459,7 @@ export function RokuroScreen({
               </button>
             </div>
             {pickerOpen && (
-              <div className="rokuro-picker" role="list" aria-label="最近の焼き上がりと作例">
+              <div className="rokuro-picker" role="list" aria-label="最近の焼き上がりと作例" ref={setPickerEl}>
                 {recent.length === 0 && <p className="muted">焼き上がり・作例がありません</p>}
                 {recent.map((it) => {
                   const src = fromOut(it);
@@ -425,6 +471,7 @@ export function RokuroScreen({
                     </button>
                   );
                 })}
+                {recentMore && <LoadMore root={pickerEl} busy={recentBusy} onMore={() => loadRecent(recent.length + PICK_PAGE)} label={`さらに読み込む（${recent.length} 件表示中）`} />}
               </div>
             )}
             {items.length === 0 ? (
@@ -586,6 +633,7 @@ export function RokuroScreen({
             <h2 className="step-title">
               <span className="step">3</span>挽き上がり
             </h2>
+            {running && <RokuroWheel image={update ? (runPaths.current[update.item] ?? items[update.item]?.path ?? null) : (runPaths.current[0] ?? null)} phase={update?.phase ?? "preparing"} label={update ? PHASE_TEXT[update.phase] : "ろくろを回しています…"} pct={pct} />}
             {results.length === 0 ? (
               <p className="muted">1 本できるたびに、ここに並びます。</p>
             ) : (
