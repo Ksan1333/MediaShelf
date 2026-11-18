@@ -360,6 +360,14 @@ export function FireScreen({
     setAligned(null);
     toast("ベースモデル・ステップ数・CFG・サンプラーを、モデルを選ぶ前に戻しました（モデルはそのままです）", "good");
   }
+  /**
+   * ベースモデル・ステップ数・CFG・サンプラー・スケジューラーを手で変えた: そろえた知らせを消し、
+   * はじめの自動のそろえ（モデルの一覧が届いたとき）もしない（ComfyUI につながる前に手で変えた値を上書きしないため）
+   */
+  function handTuned() {
+    setAligned(null);
+    firstAlign.current = true;
+  }
   const workflow = workflows.find((w) => w.id === workflowId) ?? null;
   // 本文は空から始める（見本が入っていると、依頼文を書いても見本のまま焼いてしまう）
   const [body, setBody] = useState("");
@@ -1586,7 +1594,7 @@ export function FireScreen({
                   onChange={(e) => {
                     setBaseModel(e.target.value as BaseModel);
                     setSizeOverride(null);
-                    setAligned(null);
+                    handTuned();
                   }}
                   disabled={running}
                 >
@@ -1799,21 +1807,21 @@ export function FireScreen({
                   <label htmlFor="steps">ステップ数</label>
                   <input id="steps" className="input" type="number" min={1} max={150} value={steps} onChange={(e) => {
                       setSteps(Number(e.target.value));
-                      setAligned(null);
+                      handTuned();
                     }} disabled={running} />
                 </div>
                 <div className="field">
                   <label htmlFor="cfg">CFG</label>
                   <input id="cfg" className="input" type="number" min={1} max={20} step={0.5} value={cfg} onChange={(e) => {
                       setCfg(Number(e.target.value));
-                      setAligned(null);
+                      handTuned();
                     }} disabled={running} />
                 </div>
                 <div className="field">
                   <label htmlFor="sampler">サンプラー</label>
                   <select id="sampler" className="select" value={sampler} onChange={(e) => {
                       setSampler(e.target.value);
-                      setAligned(null);
+                      handTuned();
                     }} disabled={running}>
                     {(samplers.includes(sampler) ? samplers : [sampler, ...samplers]).map((s) => (
                       <option key={s} value={s}>
@@ -1826,7 +1834,7 @@ export function FireScreen({
                   <label htmlFor="scheduler">スケジューラー</label>
                   <select id="scheduler" className="select" value={scheduler} onChange={(e) => {
                       setScheduler(e.target.value);
-                      setAligned(null);
+                      handTuned();
                     }} disabled={running}>
                     {(schedulers.includes(scheduler) ? schedulers : [scheduler, ...schedulers]).map((s) => (
                       <option key={s} value={s}>
