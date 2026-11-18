@@ -1000,10 +1000,13 @@ export function FireScreen({
     }
     try {
       await api.enqueueRun(req, body.trim().slice(0, 60), at);
-      setQueued(at ? `${new Date(at * 1000).toLocaleString("ja-JP")} から焼くよう予約しました` : "キューに入れました。窯が空きしだい焼きます");
+      const msg = at ? `${new Date(at * 1000).toLocaleString("ja-JP")} から焼くよう予約しました` : "キューに入れました。窯が空きしだい焼きます";
+      setQueued(msg);
+      toast(msg, "good");
       setQueueKey((k) => k + 1);
     } catch (e) {
       setQueueError(String(e));
+      toast(`予約に入れられませんでした: ${String(e)}`, "bad");
     }
   }
 
@@ -1228,16 +1231,16 @@ export function FireScreen({
               placeholder="例: 雨の夜の駅で、傘を差して電車を待つ女性。映画のワンシーンのような雰囲気で。"
               value={request}
               onChange={(e) => setRequest(e.target.value)}
-              disabled={running || drafting}
+              disabled={drafting}
             />
             <div className="row-actions">
-              <button type="button" className="btn soft" onClick={() => void draft()} disabled={running || drafting || fixing || !request.trim()} title="依頼文の欄で Ctrl+Enter でも考えます">
+              <button type="button" className="btn soft" onClick={() => void draft()} disabled={running || drafting || fixing || !request.trim()} title={running ? "焼いている間は LLM を使えません（VRAM を空けるため）" : "依頼文の欄で Ctrl+Enter でも考えます"}>
                 {drafting ? "本文を考えています…" : "本文を考える（ローカルLLM）"}
               </button>
-              <button type="button" className="btn" onClick={() => setPickerOpen(true)} disabled={running}>
+              <button type="button" className="btn" onClick={() => setPickerOpen(true)}>
                 レシピから選ぶ
               </button>
-              <button type="button" className="btn" onClick={() => openRefViewer()} disabled={running} title="保存した作例（Civitai の画像）をビュワーで見て、「焼成の画面に反映」で同じ設定を入れます">
+              <button type="button" className="btn" onClick={() => openRefViewer()} title="保存した作例（Civitai の画像）をビュワーで見て、「焼成の画面に反映」で同じ設定を入れます">
                 作例から選ぶ
               </button>
               {draftNote && <span className="muted">LLM のメモ: {draftNote}</span>}
@@ -1272,7 +1275,7 @@ export function FireScreen({
                 placeholder="空のままでも、「火を入れる」で依頼文から LLM が考えます。英語のタグを直接書いてもかまいません（例: 1girl, holding umbrella, train station, night, rain）"
                 value={body}
                 onChange={(e) => setBody(e.target.value)}
-                disabled={running || drafting}
+                disabled={drafting}
               />
             </div>
             {lastFix && lastFix.after === body && (lastFix.added.length > 0 || lastFix.removed.length > 0) && (
@@ -1321,7 +1324,7 @@ export function FireScreen({
                       className="input"
                       value={variables[v] ?? ""}
                       onChange={(e) => setVariables((cur) => ({ ...cur, [v]: e.target.value }))}
-                      disabled={running}
+                     
                     />
                   </div>
                 ))}
@@ -1357,7 +1360,7 @@ export function FireScreen({
                     const c = characters.find((x) => x.id === Number(e.target.value));
                     if (c) applyCharacter(c);
                   }}
-                  disabled={running}
+                 
                 >
                   <option value="">{characters.length ? "選んで本文に足す…" : "窯出しの「キャラクター」で作れます"}</option>
                   {characters.map((c) => (
@@ -1380,7 +1383,7 @@ export function FireScreen({
                         aria-pressed={on}
                         title={p.tags}
                         onClick={() => setPresetNames((cur) => (on ? cur.filter((n) => n !== p.name) : [...cur, p.name]))}
-                        disabled={running}
+                       
                       >
                         {on ? "✓ " : ""}
                         {p.name}
@@ -1395,7 +1398,7 @@ export function FireScreen({
                         aria-pressed={useImportedNegative}
                         title={importedNegative}
                         onClick={() => setUseImportedNegative((on) => !on)}
-                        disabled={running}
+                       
                       >
                         {useImportedNegative ? "✓ " : ""}
                         取り込んだネガティブ
@@ -1406,7 +1409,7 @@ export function FireScreen({
                         aria-label="取り込んだネガティブを消す"
                         title="取り込んだネガティブを消す"
                         onClick={() => setImportedNegative(null)}
-                        disabled={running}
+                       
                       >
                         ×
                       </button>
@@ -1471,7 +1474,7 @@ export function FireScreen({
                   </button>
                 </div>
               ) : checkpoints.length > 0 ? (
-                <select id="ckpt" className="select" value={checkpoint} onChange={(e) => pickCheckpoint(e.target.value)} disabled={running}>
+                <select id="ckpt" className="select" value={checkpoint} onChange={(e) => pickCheckpoint(e.target.value)}>
                   {!checkpoint && <option value="">選んでください</option>}
                   {checkpoint && !checkpoints.includes(checkpoint) && <option value={checkpoint}>{checkpoint}（ComfyUI に見つかりません）</option>}
                   {checkpoints.map((c) => (
@@ -1481,12 +1484,12 @@ export function FireScreen({
                   ))}
                 </select>
               ) : (
-                <input id="ckpt" className="input" value={checkpoint} placeholder="例: anime-xl-v3.safetensors" onChange={(e) => setCheckpoint(e.target.value)} disabled={running} />
+                <input id="ckpt" className="input" value={checkpoint} placeholder="例: anime-xl-v3.safetensors" onChange={(e) => setCheckpoint(e.target.value)} />
               )}
               {aligned && aligned.model === checkpoint && (
                 <p className="aligned-note" role="status">
                   {aligned.text}
-                  <button type="button" className="btn small" onClick={undoAlign} disabled={running}>
+                  <button type="button" className="btn small" onClick={undoAlign}>
                     元に戻す
                   </button>
                 </p>
@@ -1498,7 +1501,7 @@ export function FireScreen({
                     {!altModel && `${STYLE_LABEL[mismatch]}向けのモデルは、サイトの画面（Civitai など）から入れられます。`}
                   </span>
                   {altModel && (
-                    <button type="button" className="btn small" onClick={() => pickCheckpoint(altModel)} disabled={running}>
+                    <button type="button" className="btn small" onClick={() => pickCheckpoint(altModel)}>
                       {STYLE_LABEL[mismatch]}向けの「{shortModelName(altModel)}」にする
                     </button>
                   )}
@@ -1521,7 +1524,7 @@ export function FireScreen({
                   {partsInfo.needsTextEncoder && (
                     <div className="parts-row">
                       <label htmlFor="parts-te">テキストエンコーダー</label>
-                      <select id="parts-te" className="select" value={partsPick.te} onChange={(e) => pickPart({ te: e.target.value })} disabled={running}>
+                      <select id="parts-te" className="select" value={partsPick.te} onChange={(e) => pickPart({ te: e.target.value })}>
                         <option value="">{partsInfo.textEncoders.length > 0 ? "選んでください" : "手持ちにありません"}</option>
                         {partsInfo.textEncoders.map((n) => (
                           <option key={n} value={n}>
@@ -1535,7 +1538,7 @@ export function FireScreen({
                   {partsInfo.needsTextEncoder && !partsInfo.family && partsInfo.clipTypes.length > 0 && (
                     <div className="parts-row">
                       <label htmlFor="parts-type">テキストエンコーダーの種類</label>
-                      <select id="parts-type" className="select" value={partsPick.type || partsInfo.clipType} onChange={(e) => pickPart({ type: e.target.value })} disabled={running}>
+                      <select id="parts-type" className="select" value={partsPick.type || partsInfo.clipType} onChange={(e) => pickPart({ type: e.target.value })}>
                         {partsInfo.clipTypes.map((t) => (
                           <option key={t} value={t}>
                             {t}
@@ -1547,7 +1550,7 @@ export function FireScreen({
                   {partsInfo.needsVae && (
                     <div className="parts-row">
                       <label htmlFor="parts-vae">VAE</label>
-                      <select id="parts-vae" className="select" value={partsPick.vae} onChange={(e) => pickPart({ vae: e.target.value })} disabled={running}>
+                      <select id="parts-vae" className="select" value={partsPick.vae} onChange={(e) => pickPart({ vae: e.target.value })}>
                         <option value="">{partsInfo.vaes.length > 0 ? "選んでください" : "手持ちにありません"}</option>
                         {partsInfo.vaes.map((n) => (
                           <option key={n} value={n}>
@@ -1607,7 +1610,7 @@ export function FireScreen({
                     setSizeOverride(null);
                     handTuned();
                   }}
-                  disabled={running}
+                 
                 >
                   {BASE_MODELS.map((b) => (
                     <option key={b.value} value={b.value}>
@@ -1628,7 +1631,7 @@ export function FireScreen({
                     setOrientationPicked(true);
                     setDraftOrient(null);
                   }}
-                  disabled={running}
+                 
                 >
                   {ORIENTATIONS.map((o) => (
                     <option key={o.value} value={o.value}>
@@ -1678,9 +1681,9 @@ export function FireScreen({
                         max={2}
                         value={l.strength}
                         onChange={(e) => setLoras((cur) => cur.map((x, j) => (j === i ? { ...x, strength: Number(e.target.value) } : x)))}
-                        disabled={running}
+                       
                       />
-                      <button type="button" className="icon-btn small" aria-label={`${l.name} を外す`} title="外す" onClick={() => setLoras((cur) => cur.filter((_, j) => j !== i))} disabled={running}>
+                      <button type="button" className="icon-btn small" aria-label={`${l.name} を外す`} title="外す" onClick={() => setLoras((cur) => cur.filter((_, j) => j !== i))}>
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
                           <path d="M6 6l12 12M18 6 6 18" />
                         </svg>
@@ -1698,7 +1701,7 @@ export function FireScreen({
                   onChange={(e) => {
                     if (e.target.value) addLora(e.target.value);
                   }}
-                  disabled={running}
+                 
                 >
                   <option value="">{loras.length > 0 ? "LoRA をさらに足す…" : "LoRA を足す…（付随情報のトリガー語は本文に足します）"}</option>
                   {availableLoras
@@ -1718,8 +1721,8 @@ export function FireScreen({
                     setLoraToAdd("");
                   }}
                 >
-                  <input id="lora-add" className="input" style={{ flex: 1, minWidth: 0 }} aria-label="足す LoRA" placeholder="LoRA のファイル名" value={loraToAdd} onChange={(e) => setLoraToAdd(e.target.value)} disabled={running} />
-                  <button type="submit" className="btn" disabled={running || !loraToAdd.trim()}>
+                  <input id="lora-add" className="input" style={{ flex: 1, minWidth: 0 }} aria-label="足す LoRA" placeholder="LoRA のファイル名" value={loraToAdd} onChange={(e) => setLoraToAdd(e.target.value)} />
+                  <button type="submit" className="btn" disabled={!loraToAdd.trim()}>
                     足す
                   </button>
                 </form>
@@ -1759,10 +1762,10 @@ export function FireScreen({
                       step={0.05}
                       value={initImage.denoise}
                       onChange={(e) => setInitImage({ ...initImage, denoise: clamp(Number(e.target.value), INIT_DENOISE_MIN, 1) })}
-                      disabled={running}
+                     
                     />
                     <div className="row-actions">
-                      <button type="button" className="btn small" onClick={() => void pickInitImage()} disabled={running || !inTauri()}>
+                      <button type="button" className="btn small" onClick={() => void pickInitImage()} disabled={!inTauri()}>
                         画像を変える
                       </button>
                       <button
@@ -1773,7 +1776,7 @@ export function FireScreen({
                           setInitError(null);
                           dropInitFull();
                         }}
-                        disabled={running}
+                       
                       >
                         外す（txt2img に戻す）
                       </button>
@@ -1782,7 +1785,7 @@ export function FireScreen({
                 </div>
               ) : (
                 <div className="row-actions">
-                  <button type="button" className="btn" onClick={() => void pickInitImage()} disabled={running || !inTauri()} title={inTauri() ? "PNG・JPEG・WebP の画像を選びます" : "アプリの中でだけ使えます"}>
+                  <button type="button" className="btn" onClick={() => void pickInitImage()} disabled={!inTauri()} title={inTauri() ? "PNG・JPEG・WebP の画像を選びます" : "アプリの中でだけ使えます"}>
                     画像を選んで img2img にする…
                   </button>
                   <span className="muted">窯出しの画像・作例の右クリックの「この画像で img2img」からも入れられます。</span>
@@ -1797,7 +1800,7 @@ export function FireScreen({
 
             <Fold id="fire.detail" variant="sub" title="詳しい設定" summary={detailSummary}>
               <div>
-                <button type="button" className="btn" onClick={autoSet} disabled={running}>
+                <button type="button" className="btn" onClick={autoSet}>
                   {checkpoint ? `${shortModelName(checkpoint)} に合わせて自動で設定` : "自動で設定"}
                 </button>
               </div>
@@ -1819,21 +1822,21 @@ export function FireScreen({
                   <input id="steps" className="input" type="number" min={1} max={150} value={steps} onChange={(e) => {
                       setSteps(Number(e.target.value));
                       handTuned();
-                    }} disabled={running} />
+                    }} />
                 </div>
                 <div className="field">
                   <label htmlFor="cfg">CFG</label>
                   <input id="cfg" className="input" type="number" min={1} max={20} step={0.5} value={cfg} onChange={(e) => {
                       setCfg(Number(e.target.value));
                       handTuned();
-                    }} disabled={running} />
+                    }} />
                 </div>
                 <div className="field">
                   <label htmlFor="sampler">サンプラー</label>
                   <select id="sampler" className="select" value={sampler} onChange={(e) => {
                       setSampler(e.target.value);
                       handTuned();
-                    }} disabled={running}>
+                    }}>
                     {(samplers.includes(sampler) ? samplers : [sampler, ...samplers]).map((s) => (
                       <option key={s} value={s}>
                         {s}
@@ -1846,7 +1849,7 @@ export function FireScreen({
                   <select id="scheduler" className="select" value={scheduler} onChange={(e) => {
                       setScheduler(e.target.value);
                       handTuned();
-                    }} disabled={running}>
+                    }}>
                     {(schedulers.includes(scheduler) ? schedulers : [scheduler, ...schedulers]).map((s) => (
                       <option key={s} value={s}>
                         {s}
@@ -1865,7 +1868,7 @@ export function FireScreen({
                     value={clipSkip}
                     title="SDXL 系（Illustrious・Pony など）は、2 でもモデルのままと同じです"
                     onChange={(e) => setClipSkip(Math.round(clamp(Number(e.target.value), 1, 12)))}
-                    disabled={running}
+                   
                   />
                 </div>
               </div>
@@ -1886,7 +1889,7 @@ export function FireScreen({
                     setHiresSource(null);
                     setHires(e.target.checked ? { scale: 1.5, steps: 0, denoise: 0.4, cfg: null, upscaler: upscaleModels[0] ?? HIRES_LANCZOS } : null);
                   }}
-                  disabled={running}
+                 
                 />
                 高解像度化（Hires）: 1 回目のあと拡大して、もう一度焼く
               </label>
@@ -1895,15 +1898,15 @@ export function FireScreen({
                   <div className="grid-2">
                     <div className="field">
                       <label htmlFor="hires-scale">倍率</label>
-                      <input id="hires-scale" className="input" type="number" min={1} max={4} step={0.05} value={hires.scale} onChange={(e) => setHires({ ...hires, scale: clamp(Number(e.target.value), 1, 4) })} disabled={running} />
+                      <input id="hires-scale" className="input" type="number" min={1} max={4} step={0.05} value={hires.scale} onChange={(e) => setHires({ ...hires, scale: clamp(Number(e.target.value), 1, 4) })} />
                     </div>
                     <div className="field">
                       <label htmlFor="hires-denoise">2 回目の強さ（denoise）</label>
-                      <input id="hires-denoise" className="input" type="number" min={0} max={1} step={0.05} value={hires.denoise} onChange={(e) => setHires({ ...hires, denoise: clamp(Number(e.target.value), 0, 1) })} disabled={running} />
+                      <input id="hires-denoise" className="input" type="number" min={0} max={1} step={0.05} value={hires.denoise} onChange={(e) => setHires({ ...hires, denoise: clamp(Number(e.target.value), 0, 1) })} />
                     </div>
                     <div className="field">
                       <label htmlFor="hires-steps">2 回目のステップ数（0 は 1 回目と同じ）</label>
-                      <input id="hires-steps" className="input" type="number" min={0} max={150} value={hires.steps} onChange={(e) => setHires({ ...hires, steps: Math.round(clamp(Number(e.target.value), 0, 150)) })} disabled={running} />
+                      <input id="hires-steps" className="input" type="number" min={0} max={150} value={hires.steps} onChange={(e) => setHires({ ...hires, steps: Math.round(clamp(Number(e.target.value), 0, 150)) })} />
                     </div>
                     <div className="field">
                       <label htmlFor="hires-cfg">2 回目の CFG（空欄は 1 回目と同じ）</label>
@@ -1916,7 +1919,7 @@ export function FireScreen({
                         step={0.5}
                         value={hires.cfg ?? ""}
                         onChange={(e) => setHires({ ...hires, cfg: e.target.value === "" ? null : clamp(Number(e.target.value), 1, 20) })}
-                        disabled={running}
+                       
                       />
                     </div>
                     <div className="field" style={{ gridColumn: "1 / -1" }}>
@@ -1929,7 +1932,7 @@ export function FireScreen({
                           setHiresSource(null);
                           setHires({ ...hires, upscaler: e.target.value });
                         }}
-                        disabled={running}
+                       
                       >
                         <option value={HIRES_LATENT}>潜在空間（Latent）</option>
                         <option value={HIRES_LANCZOS}>Lanczos（モデルを使わない）</option>
@@ -1950,7 +1953,7 @@ export function FireScreen({
                 </>
               )}
               <label className="check-line">
-                <input type="checkbox" checked={upscaleAfter} onChange={(e) => setUpscaleAfter(e.target.checked)} disabled={running} />
+                <input type="checkbox" checked={upscaleAfter} onChange={(e) => setUpscaleAfter(e.target.checked)} />
                 焼き上がったらアップスケールする（×{upscaleFactor}。窯出しの「アップスケール」と同じで、焼き直さずに大きくする。ひび割れ・素焼きはしない）
               </label>
               {upscaleAfter && (
@@ -1962,14 +1965,14 @@ export function FireScreen({
                 <p className="warn-text">ComfyUI の models\upscale_models にアップスケールモデルがないため、アップスケールできません。設定の「ワークフローと後処理」の案内から入れられます。</p>
               )}
               <label className="check-line">
-                <input type="checkbox" checked={afterRokuro} onChange={(e) => setAfterRokuro(e.target.checked)} disabled={running} />
+                <input type="checkbox" checked={afterRokuro} onChange={(e) => setAfterRokuro(e.target.checked)} />
                 焼き終えたら、焼き上がりをろくろに掛ける（動画にする。ろくろの予約に入り、焼成のあとで順に挽きます）
               </label>
               {afterRokuro && (
                 <div className="grid-2">
                   <div className="field">
                     <label htmlFor="after-tier">ろくろの段</label>
-                    <select id="after-tier" className="select" value={afterTier} onChange={(e) => setAfterTier(e.target.value as Tier)} disabled={running}>
+                    <select id="after-tier" className="select" value={afterTier} onChange={(e) => setAfterTier(e.target.value as Tier)}>
                       {TIERS.map((t) => (
                         <option key={t.value} value={t.value}>
                           {t.label}（{t.note}）
@@ -1979,14 +1982,14 @@ export function FireScreen({
                   </div>
                   <div className="field">
                     <label htmlFor="after-motion">動き（英語。空なら画像ごとに Vision LLM の案）</label>
-                    <input id="after-motion" className="input" value={afterMotion} onChange={(e) => setAfterMotion(e.target.value)} disabled={running} placeholder="例: The camera slowly pushes in." />
+                    <input id="after-motion" className="input" value={afterMotion} onChange={(e) => setAfterMotion(e.target.value)} placeholder="例: The camera slowly pushes in." />
                   </div>
                 </div>
               )}
               {fixedSeed !== null && (
                 <div className="row-actions">
                   <span className="chip accent">シード固定 {fixedSeed}</span>
-                  <button type="button" className="btn small" onClick={() => setFixedSeed(null)} disabled={running}>
+                  <button type="button" className="btn small" onClick={() => setFixedSeed(null)}>
                     固定をやめる
                   </button>
                   {target > 1 && (
@@ -2004,7 +2007,7 @@ export function FireScreen({
                   value={workflowId ?? ""}
                   onFocus={reloadWorkflows}
                   onChange={(e) => setWorkflowId(e.target.value ? Number(e.target.value) : null)}
-                  disabled={running}
+                 
                 >
                   <option value="">標準（txt2img）</option>
                   {workflows.map((x) => (
@@ -2173,16 +2176,31 @@ export function FireScreen({
             <h3 id="more-judge">判定</h3>
             <div className="field">
               <label htmlFor="max">試行の上限（ここまで焼いてもそろわなければ止める）</label>
-              <input id="max" className="input" type="number" min={target} value={maxAttempts} onChange={(e) => setMaxAttempts(Number(e.target.value))} disabled={running} />
+              <input id="max" className="input" type="number" min={target} value={maxAttempts} onChange={(e) => setMaxAttempts(Number(e.target.value))} />
             </div>
             <div className="field">
               <label htmlFor="keytags">外れたら素焼きにするタグ（カンマ区切り）</label>
-              <input id="keytags" className="input" placeholder="例: umbrella, silver hair" value={keyTags} onChange={(e) => setKeyTags(e.target.value)} disabled={running} />
+              <input id="keytags" className="input" placeholder="例: umbrella, silver hair" value={keyTags} onChange={(e) => setKeyTags(e.target.value)} />
             </div>
             <span className="muted">真っ黒・単色はひび割れ、指示したタグが出ていなければ素焼きにします（タグ判定には ComfyUI の WD14 Tagger ノードが必要）。</span>
           </section>
           <section className="sub" aria-labelledby="more-queue">
             <h3 id="more-queue">予約（キュー）</h3>
+            {running && (
+              <div className="bar-field bar-gate">
+                <span id="gate-label-next" title="破綻や指示どおりでない画像を除く厳しさ">
+                  予約の品質ゲート
+                </span>
+                <div role="group" aria-labelledby="gate-label-next" className="segmented">
+                  {GATES.map((g) => (
+                    <button key={g.value} type="button" aria-pressed={gate === g.value} onClick={() => setGate(g.value)}>
+                      {g.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            {running && <span className="muted">焼いている間も、上の項目を変えて予約に入れられます（今の焼成は焼き始めたときの設定のまま続きます）。下の帯の「今の設定を予約に入れる」でも入れられます。</span>}
             <div className="row-actions" style={{ alignItems: "flex-end" }}>
               <div className="field" style={{ flex: 1, minWidth: 180 }}>
                 <label htmlFor="queue-at">開始時刻（空なら順番が来しだい）</label>
@@ -2235,6 +2253,31 @@ export function FireScreen({
                   images={firedImages}
                 />
               </div>
+              <div className="bar-field">
+                <label htmlFor="target-next">予約の枚数</label>
+                <input
+                  id="target-next"
+                  className="input bar-number"
+                  type="number"
+                  min={1}
+                  max={500}
+                  value={target}
+                  onChange={(e) => {
+                    const n = Math.max(1, Math.min(500, Math.floor(Number(e.target.value)) || 1));
+                    setTarget(n);
+                    setMaxAttempts(n * attemptsFactor);
+                  }}
+                />
+              </div>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => void enqueue()}
+                disabled={!composed || !body.trim()}
+                title={!body.trim() ? "本文を書くと予約に入れられます（焼いている間は LLM で本文を考えられません）" : "画面の今の設定と、左の枚数で予約に入れます。今の焼成のあとに焼きます"}
+              >
+                今の設定を予約に入れる
+              </button>
               <button type="button" className="btn big stop-btn" onClick={() => api.cancelRun(baseUrl)}>
                 火を止める
               </button>
