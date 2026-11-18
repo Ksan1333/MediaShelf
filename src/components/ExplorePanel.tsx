@@ -1,10 +1,11 @@
 // 夜なべの設定（焼成の画面の「焼き方」の LoRA の下）。寝ている間に、LoRA・強さ・言葉の組み合わせを 1 枚ごとに変えて焼く。
 // 朝に窯出しの「夜なべ」で★を付けると、良い組み合わせが分かり、次の夜なべで良いものを多めに試せる。
 // 実際に選ぶのは kiln-core の explore.rs（焼成のループ runner.rs から 1 枚ごとに呼ぶ）。
+import { useEffect, useState, type MouseEvent } from "react";
 import { ModelPicker, type PickerOption } from "./ModelPicker";
-import { openMenu } from "./Overlay";
+import { openMenu, openMenuAt, type MenuItem } from "./Overlay";
 import { onTextField } from "./appMenu";
-import type { Explore } from "../lib/api";
+import { api, type Explore, type Wildcard } from "../lib/api";
 
 export interface ExploreUi {
   loras: string[];
@@ -32,6 +33,20 @@ export const DEFAULT_EXPLORE: ExploreUi = {
   untilTime: "07:00",
   cap: 300,
 };
+
+/** よく使う言葉の組（Danbooru のタグの書き方）。足したあとに直せる */
+export const WORD_PRESETS: { name: string; text: string }[] = [
+  { name: "表情", text: "smile, serious, surprised, blush, closed eyes, open mouth, smug, crying" },
+  { name: "ポーズ", text: "standing, sitting, lying, kneeling, arms up, hand on hip, looking back, leaning forward" },
+  { name: "構図", text: "upper body, cowboy shot, full body, close-up, from above, from below, from side, dutch angle" },
+  { name: "視線", text: "looking at viewer, looking away, looking up, looking down, eyes closed" },
+  { name: "場所", text: "classroom, bedroom, street, cafe, beach, forest, rooftop, train station" },
+  { name: "時間と光", text: "daytime, sunset, night, golden hour, backlighting, rim light, soft lighting, neon lights" },
+  { name: "天気", text: "sunny, cloudy, rain, snow, fog, cherry blossoms" },
+  { name: "服装", text: "school uniform, casual clothes, dress, hoodie, swimsuit, kimono, suit, sportswear" },
+  { name: "髪型", text: "long hair, short hair, ponytail, twintails, braid, bob cut, messy hair" },
+  { name: "画風", text: "anime coloring, watercolor, flat color, thick outlines, painterly, cel shading" },
+];
 
 export const parseStrengths = (s: string): number[] =>
   [...new Set(s.split(/[,、\s]+/).map((x) => Number(x)).filter((x) => Number.isFinite(x) && x >= -2 && x <= 2).map((x) => Math.round(x * 100) / 100))];
@@ -93,6 +108,44 @@ export function ExplorePanel({
   disabled?: boolean;
 }) {
   const set = (p: Partial<ExploreUi>) => onChange({ ...value, ...p });
+  // ワイルドカード（設定の「ワイルドカード」に置いたもの）。言葉の組として読み込める
+  const [wildcards, setWildcards] = useState<Wildcard[]>([]);
+  useEffect(() => {
+    api
+      .listWildcards()
+      .then(setWildcards)
+      .catch(() => setWildcards([]));
+  }, []);
+  /** 組を足す。同じ名前の組があれば、候補を足し合わせる */
+  const addGroups = (groups: { name: string; text: string }[]) => {
+    let words = value.words.filter((w) => w.name.trim() || w.text.trim());
+    for (const g of groups) {
+      const i = words.findIndex((w) => w.name.trim() === g.name);
+      if (i >= 0) {
+        const merged = [...new Set([...parseOptions(words[i].text), ...parseOptions(g.text)])].join(", ");
+        words = words.map((w, j) => (j === i ? { ...w, text: merged } : w));
+      } else words = [...words, g];
+    }
+    set({ words });
+  };
+  const presetMenu = (e: MouseEvent<HTMLButtonElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const has = new Set(value.words.map((w) => w.name.trim()));
+    const items: MenuItem[] = [
+      ...WORD_PRESETS.map((p) => ({ label: `${p.name}（${parseOptions(p.text).length} 語）${has.has(p.name) ? "・足し合わせる" : ""}`, onSelect: () => addGroups([p]) })),
+      "separator",
+      { label: "よく使う組をまとめて足す", onSelect: () => addGroups(WORD_PRESETS.filter((p) => !has.has(p.name))) },
+    ];
+    openMenuAt(r.left, r.bottom + 4, items, e.currentTarget);
+  };
+  const wildcardMenu = (e: MouseEvent<HTMLButtonElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const items: MenuItem[] =
+      wildcards.length === 0
+        ? [{ label: "ワイルドカードがありません（設定の「ワイルドカード」で作れます）", onSelect: () => {}, disabled: true }]
+        : wildcards.map((w) => ({ label: `${w.name}（${w.items.length} 語）`, onSelect: () => addGroups([{ name: w.name, text: w.items.join("\n") }]) }));
+    openMenuAt(r.left, r.bottom + 4, items, e.currentTarget);
+  };
   const n = value.loras.length;
   const e = toExplore(value, () => null);
   const total = comboCount(e);
@@ -178,7 +231,13 @@ export function ExplorePanel({
         ))}
         <div className="row-actions">
           <button type="button" className="btn small" disabled={disabled} onClick={() => set({ words: [...value.words, { name: "", text: "" }] })}>
-            言葉の組を足す
+            空の組を足す
+          </button>
+          <button type="button" className="btn small" disabled={disabled} onClick={presetMenu} aria-haspopup="menu">
+            よく使う組から ▾
+          </button>
+          <button type="button" className="btn small" disabled={disabled} onClick={wildcardMenu} aria-haspopup="menu">
+            ワイルドカードから ▾
           </button>
           <span className="muted rot-note">本文に {"{組の名前}"} と書くとそこに、なければ本文の最後に入れます。</span>
         </div>

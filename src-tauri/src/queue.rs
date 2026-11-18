@@ -31,6 +31,10 @@ pub fn spawn(app: AppHandle) {
 async fn tick(app: &AppHandle) -> bool {
     let state = app.state::<AppState>();
     let mut changed = false;
+    // 焼き終えた・止めた予約は一覧に残さない（前の版で残っていたものも消す）
+    if state.store.lock().unwrap().clear_done_queue().unwrap_or(0) > 0 {
+        changed = true;
+    }
 
     // 焼成中の項目が終わっていれば、結果を書き込む
     let running = state
@@ -52,6 +56,11 @@ async fn tick(app: &AppHandle) -> bool {
         };
         match status.as_deref() {
             Some("running") => {}
+            // 焼き終えた・止めた予約は、一覧から消す（焼いたものは窯出しに残る）。失敗したものは理由を見られるように残す
+            Some("done" | "cancelled") => {
+                let _ = state.store.lock().unwrap().delete_queue_item(id);
+                changed = true;
+            }
             Some(s) => {
                 let _ = state.store.lock().unwrap().finish_queue(id, s, None);
                 if s == "error" {

@@ -7015,3 +7015,10 @@ button.pot {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+
+/* 焼き方の「大きさと、焼いたあとにすること」（詳しい設定から出したもの） */
+.size-group {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}

@@ -5,7 +5,8 @@ import { Icon } from "./icons";
 
 const KEY = "kiln.fold.";
 
-function readOpen(id: string, fallback: boolean): boolean {
+function readOpen(id: string, fallback: boolean, remember: boolean): boolean {
+  if (!remember) return fallback;
   try {
     const v = localStorage.getItem(KEY + id);
     return v === null ? fallback : v === "1";
@@ -22,11 +23,13 @@ interface Props {
   summary?: ReactNode;
   defaultOpen?: boolean;
   variant?: "card" | "sub";
+  /** false なら開閉を覚えず、画面を開くたびに defaultOpen に戻す（ふだんは触らない設定） */
+  remember?: boolean;
   children: ReactNode;
 }
 
-export function Fold({ id, title, summary, defaultOpen = false, variant = "card", children }: Props) {
-  const [open, setOpen] = useState(() => readOpen(id, defaultOpen));
+export function Fold({ id, title, summary, defaultOpen = false, variant = "card", remember = true, children }: Props) {
+  const [open, setOpen] = useState(() => readOpen(id, defaultOpen, remember));
   return (
     <details
       className={variant === "card" ? "card fold" : "subfold"}
@@ -34,6 +37,7 @@ export function Fold({ id, title, summary, defaultOpen = false, variant = "card"
       onToggle={(e) => {
         const next = (e.currentTarget as HTMLDetailsElement).open;
         setOpen(next);
+        if (!remember) return;
         try {
           localStorage.setItem(KEY + id, next ? "1" : "0");
         } catch {

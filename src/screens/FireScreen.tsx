@@ -662,6 +662,17 @@ export function FireScreen({
     if (main) setBody((b) => addTags(b, [main]));
   }
 
+  /** LoRA を外す。足したときに本文に入れたトリガー語も除く（残る LoRA と同じ語なら残す） */
+  function removeLora(i: number) {
+    const gone = loras[i];
+    if (!gone) return;
+    const rest = loras.filter((_, j) => j !== i);
+    setLoras(rest);
+    const main = mainTrigger(triggerWords[nameKey(gone.name)] ?? []);
+    const shared = rest.some((l) => mainTrigger(triggerWords[nameKey(l.name)] ?? [])?.toLowerCase() === main?.toLowerCase());
+    if (main && !shared) setBody((b) => removeTags(b, [main]));
+  }
+
   // 本文に含まれる {変数} と __ワイルドカード__ を調べる
   useEffect(() => {
     api.findPlaceholders(body).then(setPlaceholders).catch(() => {});
@@ -1049,6 +1060,12 @@ export function FireScreen({
     const params = currentParams(0, over);
     if (!params) return null;
     const explore = exploreOn ? toExplore(exploreUi, (n) => mainTrigger(triggerWords[nameKey(n)] ?? [])) : null;
+    if (explore) {
+      const cand = new Set(explore.loras.map((l) => nameKey(l.name)));
+      const triggers = explore.loras.map((l) => l.trigger).filter((t): t is string => !!t);
+      params.loras = (params.loras ?? []).filter((l) => !cand.has(nameKey(l.name)));
+      if (triggers.length) params.positive = removeTags(params.positive, triggers);
+    }
     return {
       baseUrl,
       params,
@@ -1067,7 +1084,6 @@ export function FireScreen({
     };
   }
 
-  const [queueAt, setQueueAt] = useState("");
   const [queueKey, setQueueKey] = useState(0);
   const [queued, setQueued] = useState<string | null>(null);
   const [queueError, setQueueError] = useState<string | null>(null);
@@ -1077,14 +1093,9 @@ export function FireScreen({
     if (!req) return;
     setQueueError(null);
     setQueued(null);
-    const at = queueAt ? Math.floor(new Date(queueAt).getTime() / 1000) : null;
-    if (at !== null && Number.isNaN(at)) {
-      setQueueError("開始時刻を読めません");
-      return;
-    }
     try {
-      await api.enqueueRun(req, body.trim().slice(0, 60), at);
-      const msg = at ? `${new Date(at * 1000).toLocaleString("ja-JP")} から焼くよう予約しました` : "キューに入れました。窯が空きしだい焼きます";
+      await api.enqueueRun(req, body.trim().slice(0, 60), null);
+      const msg = "予約に入れました。窯が空きしだい焼きます";
       setQueued(msg);
       toast(msg, "good");
       setQueueKey((k) => k + 1);
@@ -1284,11 +1295,7 @@ export function FireScreen({
     `${steps} ステップ`,
     `CFG ${cfg}`,
     sampler,
-    `${w}×${h}`,
     clipSkip > 1 ? `Clip skip ${clipSkip}` : "",
-    hires ? `Hires ${hires.scale} 倍` : "",
-    upscaleAfter ? `アップスケール ×${upscaleFactor}` : "",
-    afterRokuro ? "ろくろに掛ける" : "",
     fixedSeed !== null ? "シード固定" : "",
     workflow ? workflow.name : "",
   ]
@@ -1860,7 +1867,7 @@ export function FireScreen({
                           { label: "下へ", onSelect: () => move(1), disabled: i === loras.length - 1 },
                           { label: "ファイル名をコピー", onSelect: () => void navigator.clipboard.writeText(l.name).then(() => toast("ファイル名をコピーしました", "good")) },
                           "separator",
-                          { label: "外す", onSelect: () => setLoras((cur) => cur.filter((_, j) => j !== i)), danger: true },
+                          { label: "外す（トリガー語も除く）", onSelect: () => removeLora(i), danger: true },
                         ]);
                       }}
                     >
@@ -1887,7 +1894,7 @@ export function FireScreen({
                         value={l.strength}
                         onChange={(e) => setLoras((cur) => cur.map((x, j) => (j === i ? { ...x, strength: Number(e.target.value) } : x)))}
                       />
-                      <button type="button" className="icon-btn small" aria-label={`${l.name} を外す`} title="外す" onClick={() => setLoras((cur) => cur.filter((_, j) => j !== i))}>
+                      <button type="button" className="icon-btn small" aria-label={`${l.name} を外す`} title="外す（トリガー語も除く）" onClick={() => removeLora(i)}>
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
                           <path d="M6 6l12 12M18 6 6 18" />
                         </svg>
@@ -1933,7 +1940,127 @@ export function FireScreen({
             </div>
 
 
-            <Fold id="fire.detail" variant="sub" title="詳しい設定" summary={detailSummary}>
+            <div className="field-group size-group" role="group" aria-label="大きさと、焼いたあとにすること">
+                <SizeFields w={w} h={h} hand={handSize} onSet={setHandSize} onAuto={() => setSizeOverride(null)} />
+                {(handSize || sizeOverride || initImage || hires || upscaleAfter) && (
+                <p className="muted" style={{ margin: 0 }}>
+                  {handSize
+                    ? `解像度 ${w} × ${h}（手で決めた大きさ。「自動に戻す」でベースモデルと構図から決めます）`
+                    : sizeOverride
+                    ? `解像度 ${w} × ${h}（${initFull === "shrunk" ? "アップスケールした画像の縦横比。大きすぎるので縮めました" : "元の画像と同じ"}）`
+                    : initImage
+                      ? `解像度 ${w} × ${h}（img2img のもとの画像の縦横比）`
+                      : `解像度 ${w} × ${h}（ベースモデルと構図から自動）`}
+                  {hires && `。高解像度化で ${hiresSize(w, h, hires.scale).join(" × ")} に仕上げます`}
+                  {upscaleAfter && `。焼き上がったら ${upscaledSize.join(" × ")} にアップスケールします`}
+                </p>
+                )}
+                <label className="check-line" title="1 回目のあと拡大して、もう一度焼く（細部がきれいになるが、時間は 2 倍ほど）">
+                  <input
+                    type="checkbox"
+                    checked={hires !== null}
+                    onChange={(e) => {
+                      setHiresSource(null);
+                      setHires(e.target.checked ? { scale: 1.5, steps: 0, denoise: 0.4, cfg: null, upscaler: upscaleModels[0] ?? HIRES_LANCZOS } : null);
+                    }}
+                  />
+                  高解像度化（Hires）
+                </label>
+                {hires && (
+                  <>
+                    <div className="grid-2">
+                      <div className="field">
+                        <label htmlFor="hires-scale">倍率</label>
+                        <input id="hires-scale" className="input" type="number" min={1} max={4} step={0.05} value={hires.scale} onChange={(e) => setHires({ ...hires, scale: clamp(Number(e.target.value), 1, 4) })} />
+                      </div>
+                      <div className="field">
+                        <label htmlFor="hires-denoise">2 回目の強さ（denoise）</label>
+                        <input id="hires-denoise" className="input" type="number" min={0} max={1} step={0.05} value={hires.denoise} onChange={(e) => setHires({ ...hires, denoise: clamp(Number(e.target.value), 0, 1) })} />
+                      </div>
+                      <div className="field">
+                        <label htmlFor="hires-steps">2 回目のステップ数（0 は 1 回目と同じ）</label>
+                        <input id="hires-steps" className="input" type="number" min={0} max={150} value={hires.steps} onChange={(e) => setHires({ ...hires, steps: Math.round(clamp(Number(e.target.value), 0, 150)) })} />
+                      </div>
+                      <div className="field">
+                        <label htmlFor="hires-cfg">2 回目の CFG（空欄は 1 回目と同じ）</label>
+                        <input
+                          id="hires-cfg"
+                          className="input"
+                          type="number"
+                          min={1}
+                          max={20}
+                          step={0.5}
+                          value={hires.cfg ?? ""}
+                          onChange={(e) => setHires({ ...hires, cfg: e.target.value === "" ? null : clamp(Number(e.target.value), 1, 20) })}
+                        />
+                      </div>
+                      <div className="field" style={{ gridColumn: "1 / -1" }}>
+                        <label htmlFor="hires-upscaler">拡大のしかた</label>
+                        <select
+                          id="hires-upscaler"
+                          className="select"
+                          value={hires.upscaler}
+                          onChange={(e) => {
+                            setHiresSource(null);
+                            setHires({ ...hires, upscaler: e.target.value });
+                          }}
+                        >
+                          <option value={HIRES_LATENT}>潜在空間（Latent）</option>
+                          <option value={HIRES_LANCZOS}>Lanczos（モデルを使わない）</option>
+                          {([HIRES_LATENT, HIRES_LANCZOS].includes(hires.upscaler) || upscaleModels.includes(hires.upscaler) ? upscaleModels : [hires.upscaler, ...upscaleModels]).map((m) => (
+                            <option key={m} value={m}>
+                              {m}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                    {hiresSource && !pickUpscaler(hiresSource, upscaleModels).matched && (
+                      <p className="muted" style={{ margin: 0 }}>
+                        元の画像の「{hiresSource}」は ComfyUI のアップスケールモデルにないため、Lanczos で拡大します（同じモデルを models\upscale_models に置くと、それを使います）。
+                      </p>
+                    )}
+                    {hires.upscaler === HIRES_LATENT && hires.denoise < 0.5 && <p className="warn-text">潜在空間の拡大は、強さが 0.5 より小さいとぼやけやすくなります。</p>}
+                  </>
+                )}
+                <label className="check-line" title="窯出しの「アップスケール」と同じで、焼き直さずに大きくする。ひび割れ・素焼きはしない">
+                  <input type="checkbox" checked={upscaleAfter} onChange={(e) => setUpscaleAfter(e.target.checked)} />
+                  焼き上がったらアップスケール（×{upscaleFactor}）
+                </label>
+                {upscaleAfter && (
+                  <p className="muted" style={{ margin: 0 }}>
+                    焼き直さずに大きくします（ひび割れ・素焼きはしない）。アップスケールモデルは {upscaleModel ? `「${shortModelName(upscaleModel)}」` : "ComfyUI の一覧の先頭"}。倍率とモデルは、設定の「ワークフローと後処理」で変えられます。
+                  </p>
+                )}
+                {upscaleAfter && connected && upscaleModels.length === 0 && (
+                  <p className="warn-text">ComfyUI の models\upscale_models にアップスケールモデルがないため、アップスケールできません。設定の「ワークフローと後処理」の案内から入れられます。</p>
+                )}
+                <label className="check-line" title="ろくろの予約に入り、焼成のあとで順に挽きます">
+                  <input type="checkbox" checked={afterRokuro} onChange={(e) => setAfterRokuro(e.target.checked)} />
+                  焼き上がりをろくろに掛ける（動画にする）
+                </label>
+                {afterRokuro && (
+                  <div className="grid-2">
+                    <div className="field">
+                      <label htmlFor="after-tier">ろくろの段</label>
+                      <select id="after-tier" className="select" value={afterTier} onChange={(e) => setAfterTier(e.target.value as Tier)}>
+                        {TIERS.map((t) => (
+                          <option key={t.value} value={t.value}>
+                            {t.label}（{t.note}）
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="field">
+                      <label htmlFor="after-motion">動き（英語。空なら画像ごとに Vision LLM の案）</label>
+                      <input id="after-motion" className="input" value={afterMotion} onChange={(e) => setAfterMotion(e.target.value)} placeholder="例: The camera slowly pushes in." />
+                    </div>
+                  </div>
+                )}
+            </div>
+
+            {/* ふだんは触らないので、開いたことを覚えずに毎回閉じておく */}
+            <Fold id="fire.detail" variant="sub" title="詳しい設定" summary={detailSummary} remember={false}>
               <div>
                 <button type="button" className="btn" onClick={autoSet}>
                   {checkpoint ? `${shortModelName(checkpoint)} に合わせて自動で設定` : "自動で設定"}
@@ -2006,120 +2133,6 @@ export function FireScreen({
                   />
                 </div>
               </div>
-              <SizeFields w={w} h={h} hand={handSize} onSet={setHandSize} onAuto={() => setSizeOverride(null)} />
-              <p className="muted" style={{ margin: 0 }}>
-                {handSize
-                  ? `解像度 ${w} × ${h}（手で決めた大きさ。「自動に戻す」でベースモデルと構図から決めます）`
-                  : sizeOverride
-                  ? `解像度 ${w} × ${h}（${initFull === "shrunk" ? "アップスケールした画像の縦横比。大きすぎるので縮めました" : "元の画像と同じ"}）`
-                  : initImage
-                    ? `解像度 ${w} × ${h}（img2img のもとの画像の縦横比）`
-                    : `解像度 ${w} × ${h}（ベースモデルと構図から自動）`}
-                {hires && `。高解像度化で ${hiresSize(w, h, hires.scale).join(" × ")} に仕上げます`}
-                {upscaleAfter && `。焼き上がったら ${upscaledSize.join(" × ")} にアップスケールします`}
-              </p>
-              <label className="check-line">
-                <input
-                  type="checkbox"
-                  checked={hires !== null}
-                  onChange={(e) => {
-                    setHiresSource(null);
-                    setHires(e.target.checked ? { scale: 1.5, steps: 0, denoise: 0.4, cfg: null, upscaler: upscaleModels[0] ?? HIRES_LANCZOS } : null);
-                  }}
-                />
-                高解像度化（Hires）: 1 回目のあと拡大して、もう一度焼く
-              </label>
-              {hires && (
-                <>
-                  <div className="grid-2">
-                    <div className="field">
-                      <label htmlFor="hires-scale">倍率</label>
-                      <input id="hires-scale" className="input" type="number" min={1} max={4} step={0.05} value={hires.scale} onChange={(e) => setHires({ ...hires, scale: clamp(Number(e.target.value), 1, 4) })} />
-                    </div>
-                    <div className="field">
-                      <label htmlFor="hires-denoise">2 回目の強さ（denoise）</label>
-                      <input id="hires-denoise" className="input" type="number" min={0} max={1} step={0.05} value={hires.denoise} onChange={(e) => setHires({ ...hires, denoise: clamp(Number(e.target.value), 0, 1) })} />
-                    </div>
-                    <div className="field">
-                      <label htmlFor="hires-steps">2 回目のステップ数（0 は 1 回目と同じ）</label>
-                      <input id="hires-steps" className="input" type="number" min={0} max={150} value={hires.steps} onChange={(e) => setHires({ ...hires, steps: Math.round(clamp(Number(e.target.value), 0, 150)) })} />
-                    </div>
-                    <div className="field">
-                      <label htmlFor="hires-cfg">2 回目の CFG（空欄は 1 回目と同じ）</label>
-                      <input
-                        id="hires-cfg"
-                        className="input"
-                        type="number"
-                        min={1}
-                        max={20}
-                        step={0.5}
-                        value={hires.cfg ?? ""}
-                        onChange={(e) => setHires({ ...hires, cfg: e.target.value === "" ? null : clamp(Number(e.target.value), 1, 20) })}
-                      />
-                    </div>
-                    <div className="field" style={{ gridColumn: "1 / -1" }}>
-                      <label htmlFor="hires-upscaler">拡大のしかた</label>
-                      <select
-                        id="hires-upscaler"
-                        className="select"
-                        value={hires.upscaler}
-                        onChange={(e) => {
-                          setHiresSource(null);
-                          setHires({ ...hires, upscaler: e.target.value });
-                        }}
-                      >
-                        <option value={HIRES_LATENT}>潜在空間（Latent）</option>
-                        <option value={HIRES_LANCZOS}>Lanczos（モデルを使わない）</option>
-                        {([HIRES_LATENT, HIRES_LANCZOS].includes(hires.upscaler) || upscaleModels.includes(hires.upscaler) ? upscaleModels : [hires.upscaler, ...upscaleModels]).map((m) => (
-                          <option key={m} value={m}>
-                            {m}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-                  {hiresSource && !pickUpscaler(hiresSource, upscaleModels).matched && (
-                    <p className="muted" style={{ margin: 0 }}>
-                      元の画像の「{hiresSource}」は ComfyUI のアップスケールモデルにないため、Lanczos で拡大します（同じモデルを models\upscale_models に置くと、それを使います）。
-                    </p>
-                  )}
-                  {hires.upscaler === HIRES_LATENT && hires.denoise < 0.5 && <p className="warn-text">潜在空間の拡大は、強さが 0.5 より小さいとぼやけやすくなります。</p>}
-                </>
-              )}
-              <label className="check-line">
-                <input type="checkbox" checked={upscaleAfter} onChange={(e) => setUpscaleAfter(e.target.checked)} />
-                焼き上がったらアップスケールする（×{upscaleFactor}。窯出しの「アップスケール」と同じで、焼き直さずに大きくする。ひび割れ・素焼きはしない）
-              </label>
-              {upscaleAfter && (
-                <p className="muted" style={{ margin: 0 }}>
-                  アップスケールモデルは {upscaleModel ? `「${shortModelName(upscaleModel)}」` : "ComfyUI の一覧の先頭"}。倍率とモデルは、設定の「ワークフローと後処理」で変えられます。
-                </p>
-              )}
-              {upscaleAfter && connected && upscaleModels.length === 0 && (
-                <p className="warn-text">ComfyUI の models\upscale_models にアップスケールモデルがないため、アップスケールできません。設定の「ワークフローと後処理」の案内から入れられます。</p>
-              )}
-              <label className="check-line">
-                <input type="checkbox" checked={afterRokuro} onChange={(e) => setAfterRokuro(e.target.checked)} />
-                焼き終えたら、焼き上がりをろくろに掛ける（動画にする。ろくろの予約に入り、焼成のあとで順に挽きます）
-              </label>
-              {afterRokuro && (
-                <div className="grid-2">
-                  <div className="field">
-                    <label htmlFor="after-tier">ろくろの段</label>
-                    <select id="after-tier" className="select" value={afterTier} onChange={(e) => setAfterTier(e.target.value as Tier)}>
-                      {TIERS.map((t) => (
-                        <option key={t.value} value={t.value}>
-                          {t.label}（{t.note}）
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="field">
-                    <label htmlFor="after-motion">動き（英語。空なら画像ごとに Vision LLM の案）</label>
-                    <input id="after-motion" className="input" value={afterMotion} onChange={(e) => setAfterMotion(e.target.value)} placeholder="例: The camera slowly pushes in." />
-                  </div>
-                </div>
-              )}
               {fixedSeed !== null && (
                 <div className="row-actions">
                   <span className="chip accent">シード固定 {fixedSeed}</span>
@@ -2191,10 +2204,7 @@ export function FireScreen({
                   value={exploreUi}
                   onChange={setExploreUi}
                   learnedFrom={exploreRated}
-                  disabled={running}
-                  options={availableLoras
-                    .filter((n) => !loras.some((l) => l.name === n))
-                    .map((n) => ({
+                  options={availableLoras.map((n) => ({
                       value: n,
                       previews: previewsFor(n),
                       note: loraBase[nameKey(n)] ?? null,
@@ -2271,7 +2281,7 @@ export function FireScreen({
                   <UpscaleQueueView status={upq} factor={upscaleFactor} onOpenKilnOut={onOpenKilnOut} />
                 ) : (
                   <p className="muted" style={{ margin: 0 }}>
-                    まだ火を入れていません。下の「火を入れる」（Ctrl+Enter）で焼き始めます。焼き始めると導火線が燃え進み、1 枚ごとの区切りの器まで火花が来ると、その 1 枚が焼き上がります。器を押すか、カーソルを合わせると焼き上がりが見えます。焼き上がった画像は窯出しにたまります。
+                    まだ火を入れていません。下の「火を入れる」（Ctrl+Enter）で焼き始めます。焼き上がった画像は窯出しにたまります。
                   </p>
                 )}
                 <QueueNote refreshKey={queueKey} />
@@ -2303,7 +2313,7 @@ export function FireScreen({
         </div>
 
         {/* 4. そのほか（ふだんは閉じておく） */}
-        <Fold id="fire.more" title="そのほかの設定" summary={moreSummary}>
+        <Fold id="fire.more" title="そのほかの設定" summary={moreSummary} remember={false}>
           <section className="sub" aria-labelledby="more-composed">
             <h3 id="more-composed">できあがったプロンプト</h3>
             <p className="muted" style={{ margin: 0 }}>
@@ -2359,14 +2369,11 @@ export function FireScreen({
               </div>
             )}
             {running && <span className="muted">焼いている間も、上の項目を変えて予約に入れられます（今の焼成は焼き始めたときの設定のまま続きます）。下の帯の「今の設定を予約に入れる」でも入れられます。</span>}
-            <div className="row-actions" style={{ alignItems: "flex-end" }}>
-              <div className="field" style={{ flex: 1, minWidth: 180 }}>
-                <label htmlFor="queue-at">開始時刻（空なら順番が来しだい）</label>
-                <input id="queue-at" className="input" type="datetime-local" value={queueAt} onChange={(e) => setQueueAt(e.target.value)} />
-              </div>
+            <div className="row-actions">
               <button type="button" className="btn" onClick={enqueue} disabled={!composed || !body.trim()}>
-                キューに入れる
+                予約に入れる
               </button>
+              <span className="muted">窯が空きしだい順に焼きます。焼き終えた予約は一覧から消えます（焼いた画像は窯出しに残ります）。</span>
             </div>
             {queued && <span className="muted">{queued}</span>}
             {queueError && (

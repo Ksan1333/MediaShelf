@@ -2080,6 +2080,17 @@ impl Store {
         Ok(())
     }
 
+    /// 焼き終えた・止めた予約をまとめて消す（前の版で残っていたもの）。消した数
+    pub fn clear_done_queue(&self) -> Result<usize> {
+        Ok(self.conn.execute("DELETE FROM queue WHERE status IN ('done', 'cancelled')", [])?)
+    }
+
+    /// 予約を 1 件消す（焼き終えたもの。焼いた画像・記録は runs・images に残る）
+    pub fn delete_queue_item(&self, id: i64) -> Result<()> {
+        self.conn.execute("DELETE FROM queue WHERE id = ?1", params![id])?;
+        Ok(())
+    }
+
     /// 焼成中のもの: (キューの id, 焼成・ろくろの仕事の id, 種類)
     pub fn queue_running(&self) -> Result<Vec<(i64, i64, String)>> {
         let mut stmt = self.conn.prepare(
@@ -2673,9 +2684,12 @@ mod tests {
             list.iter().map(|q| q.label.as_str()).collect::<Vec<_>>(),
             ["B", "A"]
         );
+        // 焼き終えた A は消え、待っている B は残る（取り消した C はもうない）
+        assert_eq!(s.clear_done_queue().unwrap(), 1);
+        assert_eq!(s.queue(10).unwrap().iter().map(|q| q.label.as_str()).collect::<Vec<_>>(), ["B"]);
         s.mark_queue_running(b, 78).unwrap();
         assert_eq!(s.close_stale_queue().unwrap(), 1);
-        assert_eq!(s.clear_finished_queue().unwrap(), 2);
+        assert_eq!(s.clear_finished_queue().unwrap(), 1);
         assert!(s.queue(10).unwrap().is_empty());
     }
 
