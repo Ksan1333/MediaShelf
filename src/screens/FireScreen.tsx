@@ -54,6 +54,7 @@ import { Fold } from "../components/Fold";
 import { ModelPicker } from "../components/ModelPicker";
 import { loraFit } from "../lib/family";
 import { DEFAULT_ROTATION, LoraRotationPanel } from "../components/LoraRotation";
+import { DEFAULT_EXPLORE, ExplorePanel, toExplore, type ExploreUi } from "../components/ExplorePanel";
 import { addTags, bodyHasTag, mainTrigger, removeTags, triggerSets } from "../lib/triggers";
 import { ModelThumbs } from "../components/ModelThumbs";
 import { openMenu, toast } from "../components/Overlay";
@@ -271,6 +272,33 @@ export function FireScreen({
   // 焼いている途中の LoRA の入れ替え（使うか・候補・何枚ごと など）
   const [rotOn, setRotOn] = useState(false);
   const [rotation, setRotation] = useState<LoraRotationUi>(DEFAULT_ROTATION);
+  // 夜なべ（1 枚ごとに LoRA・強さ・言葉の組み合わせを変える）。設定はこの PC の WebView に覚える
+  const [exploreOn, setExploreOn] = useState(false);
+  const [exploreUi, setExploreUiState] = useState<ExploreUi>(() => {
+    try {
+      const raw = localStorage.getItem("kiln.explore");
+      if (raw) return { ...DEFAULT_EXPLORE, ...(JSON.parse(raw) as Partial<ExploreUi>) };
+    } catch {
+      /* 読めなければ既定 */
+    }
+    return DEFAULT_EXPLORE;
+  });
+  const setExploreUi = (v: ExploreUi) => {
+    setExploreUiState(v);
+    try {
+      localStorage.setItem("kiln.explore", JSON.stringify(v));
+    } catch {
+      /* 覚えられなくても使える */
+    }
+  };
+  const [exploreRated, setExploreRated] = useState(0);
+  useEffect(() => {
+    if (!exploreOn) return;
+    api
+      .exploreRuns()
+      .then((runs) => setExploreRated(runs.reduce((a, r) => a + r.rated, 0)))
+      .catch(() => setExploreRated(0));
+  }, [exploreOn]);
   const [availableLoras, setAvailableLoras] = useState<string[]>([]);
   const [loraToAdd, setLoraToAdd] = useState("");
   // Clip skip（1 はモデルのまま）と高解像度化
@@ -1021,11 +1049,14 @@ export function FireScreen({
   function buildRequest(over: ParamsOver = {}): RunRequest | null {
     const params = currentParams(0, over);
     if (!params) return null;
+    const explore = exploreOn ? toExplore(exploreUi, (n) => mainTrigger(triggerWords[nameKey(n)] ?? [])) : null;
     return {
       baseUrl,
       params,
-      target,
-      maxAttempts,
+      // 夜なべは、決めた枚数か時刻まで焼く（焼き上がりの数ではそろえない）
+      target: explore ? explore.cap : target,
+      maxAttempts: explore ? explore.cap : maxAttempts,
+      explore,
       gate,
       keyTags: keyTags.split(",").map((t) => t.trim()).filter(Boolean),
       thermal: null,
@@ -1036,7 +1067,7 @@ export function FireScreen({
       rokuro: afterRokuro ? { tier: afterTier, count: 1, motion: afterMotion.trim(), fast: false } : null,
       // 候補が 2 つ以上のときだけ入れ替える。トリガー語は付随情報の 1 つ目（本文に入れるのと同じ）
       loraRotation:
-        rotOn && rotation.pool.length >= 2
+        !exploreOn && rotOn && rotation.pool.length >= 2
           ? {
               ...rotation,
               pool: rotation.pool.map((p) => ({ ...p, trigger: mainTrigger(triggerWords[nameKey(p.name)] ?? []) })),
@@ -1908,13 +1939,34 @@ export function FireScreen({
                   </button>
                 </form>
               )}
-              {availableLoras.length > 1 && (
+              {availableLoras.length > 1 && !exploreOn && (
                 <label className="check-line">
                   <input type="checkbox" checked={rotOn} onChange={(e) => setRotOn(e.target.checked)} />
                   焼いている途中で LoRA を入れ替える
                 </label>
               )}
-              {rotOn && availableLoras.length > 1 && (
+              <label className="check-line explore-toggle">
+                <input type="checkbox" checked={exploreOn} onChange={(e) => setExploreOn(e.target.checked)} />
+                <span>
+                  <strong>夜なべ</strong>: 寝ている間に、LoRA・強さ・言葉の組み合わせを 1 枚ごとに変えて焼く
+                </span>
+              </label>
+              {exploreOn && (
+                <ExplorePanel
+                  value={exploreUi}
+                  onChange={setExploreUi}
+                  learnedFrom={exploreRated}
+                  options={availableLoras
+                    .filter((n) => !loras.some((l) => l.name === n))
+                    .map((n) => ({
+                      value: n,
+                      previews: previewsFor(n),
+                      note: loraBase[nameKey(n)] ?? null,
+                      fit: loraFit(ckptBase[nameKey(checkpoint)] ?? partsInfo?.family ?? null, loraBase[nameKey(n)]),
+                    }))}
+                />
+              )}
+              {rotOn && !exploreOn && availableLoras.length > 1 && (
                 <LoraRotationPanel
                   value={rotation}
                   onChange={setRotation}
@@ -2475,7 +2527,13 @@ export function FireScreen({
                 )}
                 {needInit && <span className="bar-hint">img2img は、もとの画像を選ぶと焼けます</span>}
                 <button type="button" className="btn primary big flame-btn" onClick={() => void start()} disabled={!canFire || needInit}>
-                  {drafting ? "本文を考えています…" : fixing ? "本文を直しています…" : `火を入れる（${target} 枚焼く）`}
+                  {drafting
+                    ? "本文を考えています…"
+                    : fixing
+                      ? "本文を直しています…"
+                      : exploreOn
+                        ? `夜なべを始める（${exploreUi.useUntil ? `${exploreUi.untilTime} まで・` : ""}多くても ${exploreUi.cap} 枚）`
+                        : `火を入れる（${target} 枚焼く）`}
                   <span className="kbd" aria-hidden="true">
                     Ctrl+Enter
                   </span>

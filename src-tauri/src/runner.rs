@@ -116,6 +116,9 @@ pub struct RunRequest {
     /// 焼いている途中で、決めた枚数ごとに LoRA を入れ替える（params.loras は入れ替えずにずっと使う）
     #[serde(default)]
     pub lora_rotation: Option<kiln_core::lora_rotate::LoraRotation>,
+    /// 夜なべ: 1 枚ごとに LoRA・強さ・言葉の組み合わせを変えて焼き、組み合わせを画像に残す（LoRA の入れ替えより優先）
+    #[serde(default)]
+    pub explore: Option<kiln_core::explore::Explore>,
 }
 
 /// 焼成の後に自動でろくろに掛ける設定。
@@ -827,14 +830,47 @@ async fn drive(app: AppHandle, mut req: RunRequest, wf: Workflow, mut run: Targe
     // 焼き上がったらアップスケールする（焼成とは別の client_id で送り、1 枚の進み具合に混ぜない）。失敗したら、この焼成ではもうしない
     let upscale_client = ComfyClient::new(&req.base_url, "kiln");
     let mut upscale_on = req.upscale;
-    // LoRA の入れ替え（焼成ごとに選び方を変える）
+    // 夜なべ（組み合わせを 1 枚ごとに選ぶ）。前の夜なべの結果から学ぶなら、ここで読んでおく
+    let mut picker = req.explore.clone().map(|cfg| {
+        let state = app.state::<AppState>();
+        let store = state.store.lock().unwrap();
+        let history = if cfg.learn { store.explore_outcomes(None).unwrap_or_default() } else { Vec::new() };
+        // 朝に「この組み合わせで焼く」ための、もとの焼き方も残す
+        let saved = serde_json::json!({
+            "explore": cfg,
+            "base": {
+                "positive": positive_template,
+                "negative": req.params.negative,
+                "checkpoint": req.params.checkpoint,
+                "loras": req.params.loras,
+                "width": req.params.width,
+                "height": req.params.height,
+                "steps": req.params.steps,
+                "cfg": req.params.cfg,
+                "sampler": req.params.sampler_name,
+                "scheduler": req.params.scheduler,
+            },
+        });
+        let _ = store.set_run_explore(run_id, &saved.to_string());
+        kiln_core::explore::Picker::new(cfg, &history, run_id as u64 ^ 0x9e37_79b9_7f4a_7c15)
+    });
+    let explore_until = req.explore.as_ref().and_then(|e| e.until);
+    let explore_cap = req.explore.as_ref().map(|e| e.cap.max(1));
+    // LoRA の入れ替え（焼成ごとに選び方を変える。夜なべのときは使わない）
     let mut rotator = req
         .lora_rotation
         .clone()
+        .filter(|_| req.explore.is_none())
         .and_then(|c| kiln_core::lora_rotate::Rotator::new(c, run_id as u64));
     let final_phase: &'static str = loop {
         if app.state::<AppState>().cancel.load(Ordering::SeqCst) {
             break "cancelled";
+        }
+        // 夜なべは、決めた枚数か時刻で終える（焼き上がりの数では終えない）
+        if let Some(cap) = explore_cap {
+            if run.attempts() >= cap || explore_until.is_some_and(|t| now_secs() >= t) {
+                break "done";
+            }
         }
         match run.status() {
             RunStatus::Done => break "done",
@@ -862,6 +898,16 @@ async fn drive(app: AppHandle, mut req: RunRequest, wf: Workflow, mut run: Targe
         // ワイルドカードは1枚ごとに選び直す（判定にも展開後の本文を使う）
         params.positive =
             template::expand_wildcards(&positive_template, &wildcard_lists, &mut rng(params.seed));
+        // 夜なべ: この 1 枚の組み合わせを選び、LoRA と言葉（トリガー語）を入れる
+        let combo = picker.as_mut().map(|p| p.pick());
+        if let Some(c) = &combo {
+            params.positive = kiln_core::explore::apply(&params.positive, c);
+            for l in &c.loras {
+                if !params.loras.iter().any(|x| x.name.eq_ignore_ascii_case(&l.name)) {
+                    params.loras.push(kiln_core::workflow::LoraSpec { name: l.name.clone(), strength: l.strength });
+                }
+            }
+        }
         if let Some(rot) = rotator.as_mut() {
             let attempts = run.attempts();
             let (set, changed) = rot.at(attempts);
@@ -965,6 +1011,12 @@ async fn drive(app: AppHandle, mut req: RunRequest, wf: Workflow, mut run: Targe
                         loras: &lora_names,
                         init_image: params.init_image.as_ref().map(|i| (i.path.as_str(), i.strength())),
                     });
+                if let (Ok(id), Some(c)) = (&id, &combo) {
+                    let _ = app.state::<AppState>().store.lock().unwrap().set_image_combo(*id, c);
+                    if let Some(p) = picker.as_mut() {
+                        p.observe(&kiln_core::explore::Outcome { combo: c.clone(), rating: 0, verdict: kind.to_string() });
+                    }
+                }
                 match id {
                     Ok(id) => {
                         emit(update(

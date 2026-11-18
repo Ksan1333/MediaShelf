@@ -165,6 +165,92 @@ export interface RunRequest {
   rokuro?: AfterFire | null;
   /** 焼いている途中で、決めた枚数ごとに LoRA を入れ替える */
   loraRotation?: LoraRotation | null;
+  /** 夜なべ: 1 枚ごとに LoRA・強さ・言葉の組み合わせを変えて焼く */
+  explore?: Explore | null;
+}
+
+// ---- 夜なべ（kiln-core の explore.rs） ----
+export interface ExploreLora {
+  name: string;
+  trigger?: string | null;
+}
+export interface WordGroup {
+  name: string;
+  options: string[];
+}
+export interface Explore {
+  loras: ExploreLora[];
+  loraMin: number;
+  loraMax: number;
+  strengths: number[];
+  words: WordGroup[];
+  /** 前の夜なべの結果から、良いものを多めに試す */
+  learn: boolean;
+  /** この時刻（UNIX 秒）になったら止める */
+  until: number | null;
+  /** 何枚焼いたら止めるか */
+  cap: number;
+}
+export interface ComboLora {
+  name: string;
+  strength: number;
+  trigger?: string | null;
+}
+export interface Combo {
+  loras: ComboLora[];
+  /** 言葉の組の名前と、選んだ言葉 */
+  words: [string, string][];
+}
+export interface ExploreRun {
+  runId: number;
+  prompt: string;
+  status: string;
+  createdAt: number;
+  finishedAt: number | null;
+  images: number;
+  fired: number;
+  cracked: number;
+  rated: number;
+  /** { explore: Explore, base: ExploreBase }（JSON） */
+  explore: string;
+}
+export interface ExploreBase {
+  positive: string;
+  negative: string;
+  checkpoint: string | null;
+  loras: LoraSpec[];
+  width: number;
+  height: number;
+  steps: number;
+  cfg: number;
+  sampler: string;
+  scheduler: string;
+}
+export interface ExploreImage {
+  id: number;
+  runId: number;
+  path: string;
+  verdict: string;
+  rating: number;
+  positive: string;
+  combo: Combo;
+  createdAt: number;
+}
+export interface FactorStat {
+  kind: "lora" | "strength" | "word" | null;
+  key: string;
+  images: number;
+  rated: number;
+  good: number;
+  bad: number;
+  avgRating: number | null;
+  cracked: number;
+  /** 良い割合の見込み（0〜1。少ないうちは 0.5 に寄る） */
+  score: number;
+}
+export interface ExploreStats {
+  factors: FactorStat[];
+  combos: { stat: FactorStat; combo: Combo }[];
 }
 
 /** 入れ替える LoRA の候補（trigger は使っている間だけ本文に足すトリガー語） */
@@ -1011,6 +1097,10 @@ export const api = {
   archivedModels: () => call<LocalModel[]>("archived_models"),
   /** 素材を使った回数（焼いた画像とろくろの動画から。キーは usageKey） */
   materialUsage: () => call<MaterialUse[]>("material_usage"),
+  exploreRuns: () => call<ExploreRun[]>("explore_runs"),
+  exploreImages: (runId: number | null) => call<ExploreImage[]>("explore_images", { runId }),
+  exploreStats: (runId: number | null) => call<ExploreStats>("explore_stats", { runId }),
+  exploreApply: (body: string, combo: Combo) => call<string>("explore_apply", { body, combo }),
   /** ON（ComfyUI の models へ）・OFF（退避先へ）。裏で動かし、model-move で知らせる */
   modelSetActive: (path: string, active: boolean) => call<void>("model_set_active", { path, active }),
   /** 退避先にしてよい場所かを確かめる（なければ作る）。戻り値は使う場所 */

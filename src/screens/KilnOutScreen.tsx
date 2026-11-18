@@ -27,6 +27,7 @@ import { RefDetail, RefsPanel } from "../components/RefsPanel";
 import { tagDiff } from "../components/RevisePanel";
 import { openRefViewer } from "../components/RefViewer";
 import { TrendsPanel } from "../components/TrendsPanel";
+import { ExploreReview } from "../components/ExploreReview";
 import { copyText } from "../components/viewerKit";
 import { useKilnActivity, useUpscaleQueue } from "../lib/kiln";
 import { isVideoRef, presetFromRef } from "../lib/refs";
@@ -83,7 +84,7 @@ interface Props {
   onOpenRokuro?: () => void;
 }
 
-type Tab = OutFilter | "clips" | "trends" | "recipes" | "characters";
+type Tab = OutFilter | "clips" | "trends" | "recipes" | "characters" | "explore";
 /** 焼いた画像（と作例）をこの画面で並べるタブ。作例・レシピ・キャラクター・傾向は、それぞれの部品が描く */
 const isListTab = (t: Tab): t is "fired" | "rejected" | "all" => t === "fired" || t === "rejected" || t === "all";
 
@@ -101,6 +102,7 @@ const TABS: { value: Tab; label: string; count?: (c: Counts, refs: number) => nu
   { value: "clips", label: "動画" },
   { value: "recipes", label: "レシピ" },
   { value: "characters", label: "キャラクター" },
+  { value: "explore", label: "夜なべ" },
   { value: "trends", label: "傾向" },
 ];
 /** 見出しの下の一言 */
@@ -113,6 +115,7 @@ const TAB_NOTE: Record<Tab, string> = {
   recipes: "保存したプロンプトとワイルドカード",
   characters: "キャラクターシート（見た目のタグと LoRA）",
   trends: "★の高い画像に共通する設定とタグ",
+  explore: "寝ている間に焼いた組み合わせに★を付け、良かったものを見つける",
 };
 /** まとめて焼成の予約に入れるときの、予約の名前（焼成の画面の予約の一覧に出る） */
 function rerunLabel(img: ImageRecord, mode: RerunMode): string {
@@ -1127,6 +1130,8 @@ export function KilnOutScreen({ connected, settings, onSettingsSaved, onRegenera
 
       {tab === "clips" ? (
         <ClipsPanel imageId={clipImage} onClearImage={() => setClipImage(null)} onOpenRokuro={onOpenRokuro} />
+      ) : tab === "explore" ? (
+        <ExploreReview onUse={onRegenerate} active={tab === "explore"} />
       ) : tab === "trends" ? (
         <TrendsPanel onUse={onRegenerate} />
       ) : tab === "refs" ? (

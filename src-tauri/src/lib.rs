@@ -983,6 +983,52 @@ fn auto_settings(
     Ok(kiln_core::autoset::recommend(&input, &rows))
 }
 
+/// 夜なべの一覧（新しい順）
+#[tauri::command]
+fn explore_runs(state: State<'_, AppState>) -> Result<Vec<kiln_core::store::ExploreRun>, String> {
+    state.store.lock().unwrap().explore_runs().map_err(|e| e.to_string())
+}
+
+/// 夜なべで焼いた画像（run_id を決めればその回だけ）
+#[tauri::command]
+fn explore_images(state: State<'_, AppState>, run_id: Option<i64>) -> Result<Vec<kiln_core::store::ExploreImage>, String> {
+    state.store.lock().unwrap().explore_images(run_id).map_err(|e| e.to_string())
+}
+
+/// 夜なべの結果の数え（要素ごとと、良かった組み合わせ）
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ExploreStats {
+    factors: Vec<kiln_core::explore::FactorStat>,
+    combos: Vec<ExploreComboStat>,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ExploreComboStat {
+    stat: kiln_core::explore::FactorStat,
+    combo: kiln_core::explore::Combo,
+}
+
+#[tauri::command]
+fn explore_stats(state: State<'_, AppState>, run_id: Option<i64>) -> Result<ExploreStats, String> {
+    let rows = state.store.lock().unwrap().explore_outcomes(run_id).map_err(|e| e.to_string())?;
+    let factors = kiln_core::explore::summarize(&rows);
+    let combos = kiln_core::explore::summarize_combos(&rows)
+        .into_iter()
+        .filter(|(s, _)| s.rated > 0)
+        .take(12)
+        .map(|(stat, combo)| ExploreComboStat { stat, combo })
+        .collect();
+    Ok(ExploreStats { factors, combos })
+}
+
+/// 夜なべの組み合わせを本文に入れる（「この組み合わせで焼く」）
+#[tauri::command]
+fn explore_apply(body: String, combo: kiln_core::explore::Combo) -> String {
+    kiln_core::explore::apply(&body, &combo)
+}
+
 /// 素材（モデル・LoRA）を使った回数（焼いた画像とろくろの動画から）
 #[tauri::command]
 fn material_usage(state: State<'_, AppState>) -> Result<Vec<kiln_core::store::MaterialUse>, String> {
@@ -1721,6 +1767,10 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             clipboard_text,
+            explore_runs,
+            explore_images,
+            explore_stats,
+            explore_apply,
             rokuro_cmd::rokuro_start,
             rokuro_cmd::rokuro_enqueue,
             rokuro_cmd::rokuro_current,

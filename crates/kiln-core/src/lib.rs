@@ -29,6 +29,7 @@ pub mod comfy_ws;
 pub mod crack;
 pub mod disk;
 pub mod download;
+pub mod explore;
 pub mod export;
 pub mod gate;
 pub mod huggingface;

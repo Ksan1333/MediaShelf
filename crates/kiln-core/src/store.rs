@@ -17,7 +17,7 @@ pub type Result<T> = std::result::Result<T, StoreError>;
 use crate::{prompt::BaseModel, settings::Settings};
 
 /// 最新のスキーマの版（MIGRATIONS の最後の番号）
-const SCHEMA_VERSION: i64 = 13;
+const SCHEMA_VERSION: i64 = 14;
 
 /// 作例: サイトの画面で保存した画像（いまは Civitai だけ）と、その生成情報。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -787,7 +787,46 @@ const MIGRATIONS: &[(i64, &str)] = &[
     CREATE INDEX clips_source ON clips(source_kind, source_id);
     CREATE INDEX clips_job ON clips(job_id);",
     ),
+    // v14: 夜なべ。焼成の夜なべの設定と、もとの焼き方（runs.explore）、1 枚ごとの組み合わせ（images.combo）
+    (
+        14,
+        "ALTER TABLE runs ADD COLUMN explore TEXT;
+    ALTER TABLE images ADD COLUMN combo TEXT;",
+    ),
 ];
+
+/// 夜なべの 1 回（一覧に出す）。
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExploreRun {
+    pub run_id: i64,
+    /// 本文（夜なべの言葉を入れる前）
+    pub prompt: String,
+    pub status: String,
+    pub created_at: i64,
+    pub finished_at: Option<i64>,
+    pub images: u32,
+    pub fired: u32,
+    pub cracked: u32,
+    /// ★を付けた枚数
+    pub rated: u32,
+    /// 夜なべの設定ともとの焼き方（JSON。画面がそのまま読む）
+    pub explore: String,
+}
+
+/// 夜なべで焼いた 1 枚（朝に見るとき）。
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExploreImage {
+    pub id: i64,
+    pub run_id: i64,
+    pub path: String,
+    pub verdict: String,
+    pub rating: i64,
+    pub positive: String,
+    pub combo: crate::explore::Combo,
+    pub created_at: i64,
+}
 
 pub struct Store {
     pub(crate) conn: Connection,
@@ -846,6 +885,88 @@ impl Store {
             params![prompt, target, max_attempts, now],
         )?;
         Ok(self.conn.last_insert_rowid())
+    }
+
+    /// 夜なべの設定ともとの焼き方を残す（JSON）
+    pub fn set_run_explore(&self, id: i64, json: &str) -> Result<()> {
+        self.conn.execute("UPDATE runs SET explore = ?2 WHERE id = ?1", params![id, json])?;
+        Ok(())
+    }
+
+    /// 1 枚に使った夜なべの組み合わせを残す
+    pub fn set_image_combo(&self, id: i64, combo: &crate::explore::Combo) -> Result<()> {
+        let json = serde_json::to_string(combo).unwrap_or_default();
+        self.conn.execute("UPDATE images SET combo = ?2 WHERE id = ?1", params![id, json])?;
+        Ok(())
+    }
+
+    /// 夜なべの一覧（新しい順）
+    pub fn explore_runs(&self) -> Result<Vec<ExploreRun>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT r.id, r.prompt, r.status, r.created_at, r.finished_at, r.explore,
+                    COUNT(i.id),
+                    COALESCE(SUM(i.verdict = 'fired'), 0),
+                    COALESCE(SUM(i.verdict = 'cracked'), 0),
+                    COALESCE(SUM(i.rating > 0), 0)
+             FROM runs r LEFT JOIN images i ON i.run_id = r.id AND i.combo IS NOT NULL AND i.reasons NOT LIKE '%生成に失敗%'
+             WHERE r.explore IS NOT NULL
+             GROUP BY r.id ORDER BY r.created_at DESC, r.id DESC",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(ExploreRun {
+                run_id: r.get(0)?,
+                prompt: r.get(1)?,
+                status: r.get(2)?,
+                created_at: r.get(3)?,
+                finished_at: r.get(4)?,
+                explore: r.get(5)?,
+                images: r.get(6)?,
+                fired: r.get(7)?,
+                cracked: r.get(8)?,
+                rated: r.get(9)?,
+            })
+        })?;
+        rows.collect::<std::result::Result<Vec<_>, _>>().map_err(Into::into)
+    }
+
+    /// 夜なべで焼いた画像（run_id を決めればその回だけ。生成に失敗したもの・ファイルを消したものは除く）。古い順
+    pub fn explore_images(&self, run_id: Option<i64>) -> Result<Vec<ExploreImage>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, run_id, path, verdict, rating, positive, combo, created_at FROM images
+             WHERE combo IS NOT NULL AND reasons NOT LIKE '%生成に失敗%' AND file_deleted = 0 AND (?1 IS NULL OR run_id = ?1)
+             ORDER BY created_at, id",
+        )?;
+        let rows = stmt.query_map(params![run_id], |r| {
+            let combo: String = r.get(6)?;
+            Ok(ExploreImage {
+                id: r.get(0)?,
+                run_id: r.get(1)?,
+                path: r.get(2)?,
+                verdict: r.get(3)?,
+                rating: r.get(4)?,
+                positive: r.get(5)?,
+                combo: serde_json::from_str(&combo).unwrap_or_default(),
+                created_at: r.get(7)?,
+            })
+        })?;
+        rows.collect::<std::result::Result<Vec<_>, _>>().map_err(Into::into)
+    }
+
+    /// 夜なべの結果（学ぶ・数える）。ファイルを消したものも、★と判定は残っているので使う
+    pub fn explore_outcomes(&self, run_id: Option<i64>) -> Result<Vec<crate::explore::Outcome>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT combo, rating, verdict FROM images
+             WHERE combo IS NOT NULL AND reasons NOT LIKE '%生成に失敗%' AND (?1 IS NULL OR run_id = ?1)",
+        )?;
+        let rows = stmt.query_map(params![run_id], |r| {
+            let combo: String = r.get(0)?;
+            Ok(crate::explore::Outcome {
+                combo: serde_json::from_str(&combo).unwrap_or_default(),
+                rating: r.get(1)?,
+                verdict: r.get(2)?,
+            })
+        })?;
+        rows.collect::<std::result::Result<Vec<_>, _>>().map_err(Into::into)
     }
 
     pub fn finish_run(&self, id: i64, status: &str, c: Counts, now: i64) -> Result<()> {
@@ -2288,6 +2409,35 @@ mod tests {
             loras: &[],
             init_image: None,
         }
+    }
+
+    #[test]
+    fn keeps_explore_runs_and_combos() {
+        use crate::explore::{Combo, ComboLora};
+        let s = Store::open_in_memory().unwrap();
+        let none: Vec<String> = vec![];
+        let failed = vec!["生成に失敗: timeout".to_string()];
+        let run = s.create_run("1girl", 300, 300, 5).unwrap();
+        s.set_run_explore(run, "{\"explore\":{}}").unwrap();
+        let plain = s.create_run("x", 4, 20, 6).unwrap();
+        let combo = Combo { loras: vec![ComboLora { name: "a.safetensors".into(), strength: 0.8, trigger: None }], words: vec![("face".into(), "smile".into())] };
+        let a = s.add_image(&NewImage { run_id: Some(run), ..img("1.png", "fired", &none, 10) }).unwrap();
+        let b = s.add_image(&NewImage { run_id: Some(run), ..img("2.png", "cracked", &none, 11) }).unwrap();
+        let c = s.add_image(&NewImage { run_id: Some(run), ..img("3.png", "cracked", &failed, 12) }).unwrap();
+        s.add_image(&NewImage { run_id: Some(plain), ..img("4.png", "fired", &none, 13) }).unwrap();
+        for id in [a, b, c] {
+            s.set_image_combo(id, &combo).unwrap();
+        }
+        s.set_rating(a, 5).unwrap();
+        let runs = s.explore_runs().unwrap();
+        assert_eq!(runs.len(), 1);
+        assert_eq!((runs[0].run_id, runs[0].images, runs[0].fired, runs[0].cracked, runs[0].rated), (run, 2, 1, 1, 1));
+        let imgs = s.explore_images(Some(run)).unwrap();
+        assert_eq!(imgs.iter().map(|i| i.id).collect::<Vec<_>>(), vec![a, b]);
+        assert_eq!(imgs[0].combo, combo);
+        let out = s.explore_outcomes(None).unwrap();
+        assert_eq!(out.len(), 2);
+        assert_eq!(out.iter().map(|o| o.rating).sum::<i64>(), 5);
     }
 
     #[test]
