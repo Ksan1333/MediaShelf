@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Icon, type IconName } from "./components/icons";
-import { KilnGlyph } from "./components/kiln";
 import { OverlayHost, suppressDefaultContextMenu, toast } from "./components/Overlay";
 import type { ModelCtx } from "./components/RefInfo";
 import { RefViewerHost } from "./components/RefViewer";
+import { TitleBar, type TitleChip } from "./components/TitleBar";
 import { isLive } from "./components/site/Activity";
 import { FireScreen } from "./screens/FireScreen";
 import { HeatScreen } from "./screens/HeatScreen";
@@ -347,15 +347,54 @@ export default function App() {
     );
   }
 
+  // 窓の上の帯に出す、動いているもの（押すとその画面へ）
+  const chips: TitleChip[] = [];
+  if (kiln) {
+    const label = kiln.kind === "xy" ? "試し焼き" : "焼成";
+    chips.push({
+      key: "fire",
+      icon: "fire",
+      text: kiln.total > 0 ? `${label} ${kiln.done}/${kiln.total}${kiln.paused ? "（冷めるのを待っています）" : ""}` : `${label}中`,
+      title: kiln.paused ? "窯が熱いので、冷めるのを待っています。押すと焼成の画面へ" : "窯に火が入っています。押すと焼成の画面へ",
+      progress: kiln.total > 0 ? kiln.done / kiln.total : null,
+      paused: kiln.paused,
+      onClick: () => setScreen("fire"),
+    });
+  }
+  if (rokuroLive) {
+    chips.push({
+      key: "rokuro",
+      icon: "wheel",
+      text: rokuroLive.count > 0 ? `ろくろ ${rokuroLive.shaped}/${rokuroLive.count}` : "ろくろ 回転中",
+      title: "ろくろを回しています。押すとろくろの画面へ",
+      progress: rokuroLive.count > 0 ? rokuroLive.shaped / rokuroLive.count : null,
+      onClick: () => setScreen("rokuro"),
+    });
+  }
+  if (upq && upscaleActive(upq)) {
+    chips.push({
+      key: "upscale",
+      icon: "images",
+      text: upq.current != null ? `HD ${upscaleOrdinal(upq)}/${upq.total}` : `HD 待ち ${upq.pending.length}`,
+      title: `${upscaleText(upq)}。押すと窯出しの画面へ`,
+      progress: upq.current != null && upq.total > 0 ? (upscaleOrdinal(upq) - 1) / upq.total : null,
+      paused: upq.current == null,
+      onClick: () => setScreen("kilnout"),
+    });
+  }
+  if (activeSite > 0) {
+    chips.push({ key: "site", icon: "globe", text: `DL・保存 ${activeSite}`, title: "進行中のダウンロード・作例の保存。押すとサイトの画面へ", onClick: () => setScreen("site") });
+  }
+  if (activeMoves > 0) {
+    chips.push({ key: "moves", icon: "box", text: `移動 ${activeMoves}`, title: "移動中のモデル（ON / OFF）。押すと素材の画面へ", onClick: () => setScreen("materials") });
+  }
+  const here = SCREENS.find((s) => s.id === screen) ?? { label: "窯の温度", icon: "fire" as IconName, tile: "#7C2D12", note: "GPU の温度と負荷" };
+
   return (
+    <div className="shell">
+    <TitleBar screen={here} chips={chips} connection={connection} gpu={gpu} onHeat={() => setScreen("heat")} />
     <div className={`app${screen === "site" ? " site-mode" : ""}`}>
       <nav className="sidebar" aria-label="メインメニュー">
-        <div className="brand">
-          <span className="brand-tile" aria-hidden="true">
-            <KilnGlyph size={22} />
-          </span>
-          Kiln
-        </div>
         {NAV_GROUPS.map((g) => (
           <div key={g.id} className="nav-group" role="group" aria-labelledby={`nav-group-${g.id}`}>
             <div className="nav-heading" id={`nav-group-${g.id}`}>
@@ -497,6 +536,7 @@ export default function App() {
       {/* 作例のビュワー（どの画面からでも開く。お知らせ・メニューより下に重ねる） */}
       <RefViewerHost onUse={sendToFire} onOpenSite={(url) => openSite(url)} />
       <OverlayHost />
+    </div>
     </div>
   );
 }

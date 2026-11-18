@@ -196,7 +196,7 @@ input[type="range"] {
 /* ---- レイアウト ---- */
 .app {
   display: flex;
-  height: 100vh;
+  height: calc(100vh - var(--titlebar-h));
   overflow: clip;
 }
 
@@ -205,7 +205,7 @@ input[type="range"] {
 .sidebar {
   position: relative;
   flex: 0 0 224px;
-  height: calc(100vh - 16px);
+  height: calc(100vh - var(--titlebar-h) - 8px);
   margin: 8px 0 8px 8px;
   /* サイドバーは動かさない。窓がとても低いときだけホイールで届くよう、スクロールバーは出さずに残す */
   overflow-y: auto;
@@ -480,7 +480,7 @@ input[type="range"] {
   position: relative;
   flex: 1;
   min-width: 0;
-  height: 100vh;
+  height: calc(100vh - var(--titlebar-h));
   overflow-y: auto;
   padding: 28px 32px;
   display: flex;
@@ -6113,4 +6113,282 @@ button.pot {
 .size-auto {
   flex: none;
   margin-bottom: 6px;
+}
+
+/* ───── 窓の上の帯（Windows のタイトルバーの代わり。MediaShelf と同じく、アプリが描く） ───── */
+:root {
+  --titlebar-h: 40px;
+}
+
+.shell {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  overflow: clip;
+}
+
+/* サイドバーは帯のすぐ下から（上の余白は帯が受け持つ） */
+.sidebar {
+  margin-top: 0;
+}
+
+.titlebar {
+  position: relative;
+  /* 確認の画面の暗い幕より上に置き、いつでも窓を動かす・閉じるができるようにする */
+  z-index: 3000;
+  flex: none;
+  height: var(--titlebar-h);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-left: 14px;
+  background:
+    radial-gradient(120% 220% at 0% 0%, color-mix(in srgb, var(--accent) 16%, transparent) 0, transparent 45%),
+    var(--bg);
+  user-select: none;
+  -webkit-user-select: none;
+  font-size: 13px;
+}
+
+/* 焼いている間は、帯の下に熾火の線がゆっくり流れる */
+.titlebar::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  opacity: 0;
+  background: linear-gradient(90deg, transparent, #b4501c, #f08a4b, #fbbf24, #f08a4b, #b4501c, transparent);
+  background-size: 50% 100%;
+  background-repeat: no-repeat;
+  transition: opacity 0.4s;
+}
+
+.titlebar.busy::after {
+  opacity: 0.9;
+  animation: tb-ember 3.2s linear infinite;
+}
+
+@keyframes tb-ember {
+  from {
+    background-position: -50% 0;
+  }
+  to {
+    background-position: 150% 0;
+  }
+}
+
+.tb-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  min-width: 0;
+}
+
+.tb-logo {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  color: #fff;
+  background: linear-gradient(145deg, #f08a4b, #b4501c);
+  box-shadow: 0 1px 6px color-mix(in srgb, #f08a4b 45%, transparent);
+}
+
+.tb-name {
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.tb-sep {
+  color: var(--muted);
+}
+
+.tb-screen {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text);
+}
+
+.tb-screen-tile {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  color: #fff;
+  background: var(--tile);
+}
+
+.tb-middle {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+}
+
+.tb-idle {
+  color: var(--muted);
+}
+
+.tb-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  cursor: pointer;
+  flex: none;
+}
+
+.tb-chip:hover {
+  background: color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+.tb-chip .live-dot {
+  color: var(--accent);
+}
+
+.tb-chip.paused {
+  border-color: var(--line);
+  background: var(--panel);
+  color: var(--muted);
+}
+
+.tb-chip.paused .live-dot {
+  color: var(--muted);
+}
+
+.tb-chip-prog {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 2px;
+  height: 2px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--text) 12%, transparent);
+  overflow: hidden;
+}
+
+.tb-chip-prog i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.4s ease-out;
+}
+
+.tb-heat {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.tb-heat:hover {
+  background: var(--panel);
+}
+
+.tb-conn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+}
+
+.tb-conn.ok .conn-dot {
+  background: var(--good);
+}
+
+.tb-conn.ng .conn-dot {
+  background: var(--bad);
+}
+
+.tb-temp {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.tb-heat-bar {
+  display: flex;
+  gap: 2px;
+}
+
+.tb-heat-bar span {
+  width: 6px;
+  height: 12px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+}
+
+.tb-controls {
+  display: flex;
+  align-self: stretch;
+  flex: none;
+}
+
+.tb-ctl {
+  width: 46px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  display: grid;
+  place-items: center;
+  cursor: default;
+}
+
+.tb-ctl:hover {
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+}
+
+.tb-ctl.close:hover {
+  background: #c42b1c;
+  color: #fff;
+}
+
+.tb-ctl:focus-visible,
+.tb-chip:focus-visible,
+.tb-heat:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* 窓が狭いときは、帯の言葉を減らす */
+@media (max-width: 1100px) {
+  .tb-conn {
+    font-size: 0;
+    gap: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .titlebar.busy::after {
+    animation: none;
+    background-size: 100% 100%;
+    opacity: 0.6;
+  }
 }
