@@ -1,6 +1,7 @@
 // 画面の上に重ねて出す部品: お知らせ（トースト）・確認のダイアログ・右クリックのメニュー。
 // どの画面からでも toast() / ask() / openMenu() で呼べるよう、状態はこのファイルに持ち、App に置いた <OverlayHost /> が描く。
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent } from "react";
+import { createPortal } from "react-dom";
 
 function store<T>(initial: T) {
   let value = initial;
@@ -72,7 +73,7 @@ export function ask(options: AskOptions): Promise<boolean> {
 
 // ---- 右クリックのメニュー ----
 
-export type MenuItem = { label: string; onSelect: () => void; disabled?: boolean; danger?: boolean } | "separator";
+export type MenuItem = { label: string; onSelect: () => void; disabled?: boolean; danger?: boolean; /** 右に出すキー（例: Ctrl+C） */ kb?: string } | "separator";
 interface MenuState {
   x: number;
   y: number;
@@ -96,17 +97,9 @@ export function openMenu(e: ReactMouseEvent | MouseEvent, items: MenuItem[]) {
   menu.set({ x, y, items, opener: el });
 }
 
-/** 入力欄の中と、文字を選んでいるとき以外は、WebView 既定のメニュー（戻る・再読み込みなど）を出さない。 */
-export function suppressDefaultContextMenu(): () => void {
-  const onMenu = (e: MouseEvent) => {
-    if (e.defaultPrevented) return;
-    const t = e.target instanceof Element ? e.target : null;
-    if (t?.closest("input, textarea, [contenteditable='true']")) return;
-    if (window.getSelection()?.toString()) return;
-    e.preventDefault();
-  };
-  window.addEventListener("contextmenu", onMenu);
-  return () => window.removeEventListener("contextmenu", onMenu);
+/** 位置を決めて出す（アプリ全体の右クリック。appMenu.ts）。opener は閉じたあとにフォーカスを戻す要素 */
+export function openMenuAt(x: number, y: number, items: MenuItem[], opener: HTMLElement | null) {
+  menu.set({ x, y, items, opener });
 }
 
 /** 確認のダイアログか右クリックのメニューが出ているか（サイトの画面は、その間サイトを隠す。サイトは Kiln の画面より手前に描かれるため） */
@@ -234,11 +227,14 @@ function ContextMenu() {
   }, [m]);
 
   if (!m) return null;
+  // モーダル（dialog）が開いていれば、その中に出す（dialog はいちばん手前に描かれ、外に出すと隠れるため）
+  const dialogs = document.querySelectorAll("dialog[open]");
+  const host = dialogs.length > 0 ? dialogs[dialogs.length - 1] : null;
   const closeAndRestore = () => {
     menu.set(null);
     m.opener?.focus();
   };
-  return (
+  const el = (
     <div
       ref={ref}
       className="ctx-menu"
@@ -281,10 +277,12 @@ function ContextMenu() {
               it.onSelect();
             }}
           >
-            {it.label}
+            <span className="ctx-label">{it.label}</span>
+            {it.kb && <span className="ctx-kb">{it.kb}</span>}
           </button>
         ),
       )}
     </div>
   );
+  return host ? createPortal(el, host) : el;
 }

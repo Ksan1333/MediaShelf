@@ -1,6 +1,7 @@
 // 焼成キュー: 予約した焼成を順番に（時刻指定があればその時刻から）焼く。
 import { useCallback, useEffect, useState } from "react";
 import { api, onEvent, type QueueItem } from "../lib/api";
+import { openMenu, toast } from "./Overlay";
 
 const STATUS: Record<string, string> = {
   pending: "待ち",
@@ -104,7 +105,22 @@ export function QueuePanel({ refreshKey }: { refreshKey: number }) {
         {items.map((q) => {
           const idx = pending.findIndex((p) => p.id === q.id);
           return (
-            <li key={q.id} style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+            <li
+              key={q.id}
+              style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center", flexWrap: "wrap" }}
+              onContextMenu={(e) =>
+                openMenu(e, [
+                  { label: "前へ", onSelect: () => void act(() => api.moveQueued(q.id, true)), disabled: q.status !== "pending" || idx <= 0 },
+                  { label: "後ろへ", onSelect: () => void act(() => api.moveQueued(q.id, false)), disabled: q.status !== "pending" || idx === pending.length - 1 },
+                  "separator",
+                  { label: paused ? "予約を再開する" : "予約を一時停止", onSelect: () => void act(() => api.setQueuePaused(!paused)) },
+                  { label: "名前をコピー", onSelect: () => void navigator.clipboard.writeText(q.label).then(() => toast("名前をコピーしました", "good")), disabled: !q.label },
+                  { label: "終わったものを消す", onSelect: () => void act(api.clearFinishedQueue), disabled: !items.some((i) => !["pending", "running"].includes(i.status)) },
+                  "separator",
+                  { label: "この予約を取り消す", onSelect: () => void act(() => api.cancelQueued(q.id)), disabled: q.status !== "pending", danger: true },
+                ])
+              }
+            >
               <div style={{ display: "grid", gap: 2, minWidth: 0, flex: 1 }}>
                 <span style={{ fontSize: 14, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={q.label}>
                   {q.label || "（本文なし）"}

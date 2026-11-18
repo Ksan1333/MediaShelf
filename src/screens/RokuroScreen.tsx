@@ -24,7 +24,7 @@ import {
 import { PageHeader } from "../components/PageHeader";
 import { LoadMore } from "../components/LoadMore";
 import { ClipCard, ClipDetail, useClipOps } from "../components/ClipsPanel";
-import { toast } from "../components/Overlay";
+import { openMenu, toast } from "../components/Overlay";
 
 /** ほかの画面から渡す、動かす画像 */
 export interface RokuroSource {
@@ -565,7 +565,32 @@ export function RokuroScreen({
             ) : (
               <div className="rokuro-items" role="listbox" aria-label="動かす画像">
                 {items.map((it, i) => (
-                  <div key={it.key} role="option" aria-selected={i === sel} className={`rokuro-item${i === sel ? " on" : ""}`} onClick={() => setSel(i)}>
+                  <div
+                    key={it.key}
+                    role="option"
+                    aria-selected={i === sel}
+                    className={`rokuro-item${i === sel ? " on" : ""}`}
+                    onClick={() => setSel(i)}
+                    onContextMenu={(e) =>
+                      openMenu(e, [
+                        { label: "この画像の動きを決める", onSelect: () => setSel(i) },
+                        { label: "動きの案を出す（Vision LLM）", onSelect: () => void suggest(it), disabled: it.suggesting || running || !settings.vision_model },
+                        { label: "この動きをほかの画像にも", onSelect: () => setItems((list) => list.map((x) => ({ ...x, motion: it.motion }))), disabled: !it.motion.trim() || items.length < 2 },
+                        "separator",
+                        { label: "先頭へ", onSelect: () => setItems((list) => [list[i], ...list.filter((_, j) => j !== i)]), disabled: i === 0 || running },
+                        "separator",
+                        {
+                          label: "外す",
+                          onSelect: () => {
+                            setItems((list) => list.filter((x) => x.key !== it.key));
+                            setSel((s) => Math.max(0, Math.min(s, items.length - 2)));
+                          },
+                          disabled: running,
+                          danger: true,
+                        },
+                      ])
+                    }
+                  >
                     <div className="rokuro-frame">
                       <img src={fileUrl(it.path)} alt="" />
                       {it.plan && (

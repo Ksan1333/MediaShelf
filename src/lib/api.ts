@@ -1026,6 +1026,8 @@ export const api = {
   sitePush: (site: string, state: Record<string, SiteButtonState>) => call<void>("site_push", { site, state }),
   refsSave: (req: RefSaveRequest) => call<string>("refs_save", { req }),
   refsCancel: (key: string) => call<void>("refs_cancel", { key }),
+  /** クリップボードの文字（右クリックの「貼り付け」） */
+  clipboardText: () => call<string>("clipboard_text"),
   refsList: (query: RefQuery) => call<RefView[]>("refs_list", { query }),
   refsSavedIds: (ids: string[]) => call<string[]>("refs_saved_ids", { ids }),
   refsDelete: (id: number) => call<void>("refs_delete", { id }),

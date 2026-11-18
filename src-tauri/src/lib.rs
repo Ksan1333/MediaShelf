@@ -5,6 +5,7 @@ mod webview_data;
 mod archive;
 mod browser;
 mod civitai_import;
+mod clipboard;
 mod civitai_saved;
 mod civitai_sync;
 mod comfy_setup;
@@ -90,6 +91,12 @@ pub struct AppState {
 #[tauri::command]
 fn take_notices(state: State<'_, AppState>) -> Vec<String> {
     std::mem::take(&mut *state.notices.lock().unwrap())
+}
+
+/// クリップボードの文字（右クリックの「貼り付け」）。
+#[tauri::command]
+fn clipboard_text() -> Result<String, String> {
+    clipboard::read_text()
 }
 
 /// ComfyUI に接続できるか確認し、GPU の情報を返す。
@@ -1713,6 +1720,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            clipboard_text,
             rokuro_cmd::rokuro_start,
             rokuro_cmd::rokuro_enqueue,
             rokuro_cmd::rokuro_current,

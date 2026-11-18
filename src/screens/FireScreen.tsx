@@ -56,11 +56,12 @@ import { loraFit } from "../lib/family";
 import { DEFAULT_ROTATION, LoraRotationPanel } from "../components/LoraRotation";
 import { addTags, bodyHasTag, mainTrigger, removeTags, triggerSets } from "../lib/triggers";
 import { ModelThumbs } from "../components/ModelThumbs";
-import { toast } from "../components/Overlay";
-import { openRefViewer } from "../components/RefViewer";
+import { openMenu, toast } from "../components/Overlay";
+import { onTextField } from "../components/appMenu";
 import { QueueNote, QueuePanel } from "../components/QueuePanel";
 import { UpscaleQueueView } from "../components/UpscaleQueue";
 import { RecipePicker } from "../components/RecipePicker";
+import { RefPicker } from "../components/RefPicker";
 import { TryOutPanel } from "../components/TryOutPanel";
 import { RevisePanel, tagDiff } from "../components/RevisePanel";
 import { WordsFix } from "../components/WordsFix";
@@ -1224,6 +1225,7 @@ export function FireScreen({
   }, [active]);
 
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [refPickOpen, setRefPickOpen] = useState(false);
   /** レシピの本文とベースモデルを読み込む。依頼文は残すが、本文はレシピのものを焼く */
   function pickRecipe(r: Recipe) {
     setBody(r.body);
@@ -1390,7 +1392,7 @@ export function FireScreen({
               <button type="button" className="btn" onClick={() => setPickerOpen(true)}>
                 レシピから選ぶ
               </button>
-              <button type="button" className="btn" onClick={() => openRefViewer()} title="保存した作例（Civitai の画像）をビュワーで見て、「焼成の画面に反映」で同じ設定を入れます">
+              <button type="button" className="btn" onClick={() => setRefPickOpen(true)} title="保存した作例（Civitai の画像）を一覧で見て、押すと同じ設定を入れます">
                 作例から選ぶ
               </button>
               {draftNote && <span className="muted">LLM のメモ: {draftNote}</span>}
@@ -1813,7 +1815,33 @@ export function FireScreen({
               {loras.length > 0 && (
                 <ul className="lora-list" aria-labelledby="lora-label">
                   {loras.map((l, i) => (
-                    <li key={l.name} className="lora-item">
+                    <li
+                      key={l.name}
+                      className="lora-item"
+                      onContextMenu={(e) => {
+                        if (onTextField(e)) return;
+                        const main = mainTrigger(triggerWords[nameKey(l.name)] ?? []);
+                        const setStrength = (v: number) => setLoras((cur) => cur.map((x, j) => (j === i ? { ...x, strength: v } : x)));
+                        const move = (d: number) =>
+                          setLoras((cur) => {
+                            const next = [...cur];
+                            [next[i], next[i + d]] = [next[i + d], next[i]];
+                            return next;
+                          });
+                        openMenu(e, [
+                          ...[1, 0.8, 0.6, 0.4].map((v) => ({ label: `強さを ${v.toFixed(1)} にする`, onSelect: () => setStrength(v), disabled: l.strength === v })),
+                          "separator",
+                          { label: main ? `トリガー語（${main}）を本文に足す` : "トリガー語がありません", onSelect: () => main && setBody(addTags(body, [main])), disabled: !main || bodyHasTag(body, main) },
+                          { label: "トリガー語を本文から除く", onSelect: () => main && setBody(removeTags(body, [main])), disabled: !main || !bodyHasTag(body, main) },
+                          "separator",
+                          { label: "上へ", onSelect: () => move(-1), disabled: i === 0 },
+                          { label: "下へ", onSelect: () => move(1), disabled: i === loras.length - 1 },
+                          { label: "ファイル名をコピー", onSelect: () => void navigator.clipboard.writeText(l.name).then(() => toast("ファイル名をコピーしました", "good")) },
+                          "separator",
+                          { label: "外す", onSelect: () => setLoras((cur) => cur.filter((_, j) => j !== i)), danger: true },
+                        ]);
+                      }}
+                    >
                     <div className="lora-row">
                       {previewsFor(l.name)[0] && <img className="lora-thumb" src={civitaiThumb(previewsFor(l.name)[0], 160)} alt="" loading="lazy" onError={(e) => (e.currentTarget.style.display = "none")} />}
                       <span className="lora-name" title={l.name}>
@@ -2458,6 +2486,7 @@ export function FireScreen({
         </div>
       </div>
       <RecipePicker open={pickerOpen} onClose={() => setPickerOpen(false)} onPick={pickRecipe} />
+      <RefPicker open={refPickOpen} onClose={() => setRefPickOpen(false)} onUse={applyPreset} onReopen={() => setRefPickOpen(true)} />
     </>
   );
 }

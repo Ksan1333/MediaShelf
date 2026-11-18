@@ -40,7 +40,7 @@ zip = { version = "9.5.0", default-features = false, features = ["deflate"] }
 
 [target.'cfg(windows)'.dependencies]
 # GPU のメモリをプロセスごとに見る（パフォーマンス カウンター）・ComfyUI のポートを開いているプロセス・プロセスの名前（gpu_proc.rs）
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Performance", "Win32_System_Threading", "Win32_NetworkManagement_IpHelper"] }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Performance", "Win32_System_Threading", "Win32_NetworkManagement_IpHelper", "Win32_System_DataExchange", "Win32_System_Memory"] }
 
 # サイトの画面の戻る・進むを、ページの中ではなく WebView2 に頼む（読み込み中でも効くように。browser.rs）。tauri と同じ版
 webview2-com = "0.39"

@@ -8,8 +8,8 @@ export type MakeTab = "txt2img" | "img2img" | "img2vid" | "txt2vid";
 export const MAKE_TABS: { id: MakeTab; label: string; note: string; icon: IconName; video: boolean }[] = [
   { id: "txt2img", label: "txt2img", note: "文から画像", icon: "fire", video: false },
   { id: "img2img", label: "img2img", note: "画像から画像", icon: "images", video: false },
-  { id: "img2vid", label: "img2vid", note: "画像から動画", icon: "wheel", video: true },
   { id: "txt2vid", label: "txt2vid", note: "文から動画", icon: "play", video: true },
+  { id: "img2vid", label: "img2vid", note: "画像から動画", icon: "wheel", video: true },
 ];
 
 export function MakeTabs({

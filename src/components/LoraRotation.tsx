@@ -3,6 +3,8 @@
 // 実際の入れ替えは焼成のループ（src-tauri の runner.rs と kiln-core の lora_rotate.rs）が行う。
 import { ModelPicker, type PickerOption } from "./ModelPicker";
 import type { LoraRotationUi } from "../lib/api";
+import { openMenu } from "./Overlay";
+import { onTextField } from "./appMenu";
 
 export const DEFAULT_ROTATION: LoraRotationUi = { pool: [], every: 10, count: 1, order: "sequential", repeat: false };
 
@@ -34,7 +36,26 @@ export function LoraRotationPanel({
       {n > 0 && (
         <ul className="rot-list">
           {value.pool.map((p, i) => (
-            <li key={p.name} className="rot-row">
+            <li
+              key={p.name}
+              className="rot-row"
+              onContextMenu={(e) => {
+                if (onTextField(e) || disabled) return;
+                const move = (d: number) => {
+                  const pool = [...value.pool];
+                  [pool[i], pool[i + d]] = [pool[i + d], pool[i]];
+                  set({ pool });
+                };
+                openMenu(e, [
+                  ...[1, 0.8, 0.6, 0.4].map((v) => ({ label: `強さを ${v.toFixed(1)} にする`, onSelect: () => set({ pool: value.pool.map((x, j) => (j === i ? { ...x, strength: v } : x)) }), disabled: p.strength === v })),
+                  "separator",
+                  { label: "上へ", onSelect: () => move(-1), disabled: i === 0 },
+                  { label: "下へ", onSelect: () => move(1), disabled: i === n - 1 },
+                  "separator",
+                  { label: "候補から外す", onSelect: () => set({ pool: value.pool.filter((_, j) => j !== i) }), danger: true },
+                ]);
+              }}
+            >
               <span className="rot-no" aria-hidden="true">
                 {i + 1}
               </span>

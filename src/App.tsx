@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Icon, type IconName } from "./components/icons";
 import { MAKE_TABS, MakeTabs, type MakeTab } from "./components/MakeTabs";
-import { OverlayHost, suppressDefaultContextMenu, toast } from "./components/Overlay";
+import { OverlayHost, toast } from "./components/Overlay";
+import { installAppContextMenu } from "./components/appMenu";
 import type { ModelCtx } from "./components/RefInfo";
 import { RefViewerHost } from "./components/RefViewer";
 import { TitleBar, type TitleChip } from "./components/TitleBar";
@@ -260,7 +261,7 @@ export default function App() {
   }, [screen, newFired]);
 
   // 入力欄の外では WebView 既定の右クリックメニュー（戻る・再読み込みなど）を出さない。開発中は残す
-  useEffect(() => (import.meta.env.DEV ? undefined : suppressDefaultContextMenu()), []);
+  useEffect(() => installAppContextMenu(), []);
 
   // 保存済みの設定を読み込み、テーマを反映する
   useEffect(() => {
