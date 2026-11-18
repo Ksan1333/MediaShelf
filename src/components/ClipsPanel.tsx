@@ -36,7 +36,7 @@ export function useClipOps(onChanged: () => void) {
   const cont = async (c: Clip, motion: string | null = null) => {
     try {
       const [started] = await api.rokuroContinue(c.id, motion, true);
-      toast(started ? "続きを挽き始めました（ろくろの画面で進み具合を見られます）" : "窯を使っているので、続きを予約に入れました", "good");
+      toast(started ? "続きを挽き始めました（焼成の画面の img2vid のタブで進み具合を見られます）" : "窯を使っているので、続きを予約に入れました", "good");
     } catch (e) {
       toast(String(e), "bad");
     }

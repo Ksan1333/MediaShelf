@@ -100,7 +100,7 @@ function RokuroRow({ img, ops }: { img: ImageRecord; ops: ImageOps }) {
   }, [img.id]);
   return (
     <div className="row-actions">
-      <button type="button" className="btn soft" onClick={() => ops.rokuro?.(img)} title="この画像をろくろの画面に渡して、短い動画にします">
+      <button type="button" className="btn soft" onClick={() => ops.rokuro?.(img)} title="この画像を焼成の画面の img2vid のタブ（ろくろ）に渡して、短い動画にします">
         ろくろに掛ける
       </button>
       {n != null && n > 0 && ops.showClips && (

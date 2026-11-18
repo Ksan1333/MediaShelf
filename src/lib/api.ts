@@ -203,8 +203,8 @@ export interface AfterFire {
 }
 
 export interface RokuroItem {
-  /** image（窯出し）・ref（作例）・file（手持ち）・clip（続き） */
-  sourceKind: "image" | "ref" | "file" | "clip";
+  /** image（窯出し）・ref（作例）・file（手持ち）・clip（続き）・text（文だけから。txt2vid） */
+  sourceKind: "image" | "ref" | "file" | "clip" | "text";
   sourceId: number | null;
   sourcePath: string;
   sourcePrompt: string | null;
@@ -222,6 +222,8 @@ export interface RokuroRequest {
   cfg: number | null;
   fast: boolean;
   negative: string | null;
+  /** 文だけから挽く（txt2vid）ときの構図（None なら横長） */
+  orientation?: Orientation | null;
 }
 
 export type RokuroPhase =

@@ -3,7 +3,6 @@
 // 依頼文だけ書いて「火を入れる」を押すと、本文（と構図）を LLM が考えてから焼く。モデルを選ぶと、そのモデルに合う設定にそろえる。
 // 焼き上がったら、どう直すかを日本語で書いて「直してもう一度焼く」（LLM が本文を直す）。
 // 「火を入れる」と進み具合は、画面の下の帯にいつも出しておく（どこまでスクロールしても届く。Ctrl+Enter でも焼ける）。
-import { PageHeader } from "../components/PageHeader";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import {
@@ -191,6 +190,10 @@ interface Props {
   onOpenLlmSettings: () => void;
   /** ろくろの既定の段（焼き上がりをろくろに掛けるとき） */
   rokuroTier?: Tier;
+  /** 上のタブ（txt2img・img2img）。img2img では、もとの画像の欄を「焼き方」の先頭に出し、画像がないと焼かない */
+  genMode?: "txt2img" | "img2img";
+  /** もとの画像が入ったら img2img のタブにする */
+  onMode?: (m: "txt2img" | "img2img") => void;
 }
 
 export function FireScreen({
@@ -209,6 +212,8 @@ export function FireScreen({
   llmReady,
   onOpenLlmSettings,
   rokuroTier = "standard",
+  genMode = "txt2img",
+  onMode,
 }: Props) {
   // 焼き終えたら、焼き上がりをろくろの予約に入れる（R8）
   const [afterRokuro, setAfterRokuro] = useState(false);
@@ -1104,7 +1109,7 @@ export function FireScreen({
 
   /** 「火を入れる」: 本文がなければ（前の依頼文から考えた本文のままなら）、先に依頼文から本文を考えてから焼く */
   async function start() {
-    if (!canFire) return;
+    if (!canFire || (genMode === "img2img" && !initImage)) return;
     if (!autoDraft) {
       const req = buildRequest();
       if (req) await fire(req);
@@ -1267,9 +1272,98 @@ export function FireScreen({
     .join("・");
   const moreSummary = [`上限 ${maxAttempts} 回`, keyTags.trim() ? "タグ判定あり" : "", queued ? "予約あり" : ""].filter(Boolean).join("・");
 
+  // タブとのそろえ: txt2img にしたら画像をしまい、img2img に戻したら出す。画像が入ったら img2img のタブにする
+  const stashedInit = useRef<typeof initImage>(null);
+  const prevMode = useRef(genMode);
+  useEffect(() => {
+    if (prevMode.current === genMode) return;
+    prevMode.current = genMode;
+    if (genMode === "txt2img" && initImage) {
+      stashedInit.current = initImage;
+      setInitImage(null);
+    } else if (genMode === "img2img" && !initImage && stashedInit.current) {
+      setInitImage(stashedInit.current);
+      stashedInit.current = null;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [genMode]);
+  useEffect(() => {
+    if (initImage && genMode === "txt2img") onMode?.("img2img");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initImage]);
+  const needInit = genMode === "img2img" && !initImage;
+
+  // img2img のもとの画像の欄（img2img のタブでだけ、「焼き方」の先頭に出す）
+  const initField = (
+      <div className="field">
+        <span className="field-label" id="init-label">
+          もとの画像（img2img）
+        </span>
+        {initImage ? (
+          <div className="init-image" role="group" aria-labelledby="init-label">
+            <img className="init-thumb" src={fileUrl(initImage.path)} alt="img2img のもとの画像" />
+            <div className="init-body">
+              <span className="init-name" title={initImage.path}>
+                {initImage.path.split(/[\\/]/).pop()}
+              </span>
+              <span className="muted">
+                {initImage.width} × {initImage.height}。
+                {initImage.width === w && initImage.height === h
+                  ? "この大きさのまま、この画像から焼きます"
+                  : Math.abs((initImage.width * h) / (initImage.height * w) - 1) < 0.01
+                    ? `${w} × ${h} に拡大・縮小して、この画像から焼きます`
+                    : `${w} × ${h} にそろえて（縦横比が違うので真ん中で切って）、この画像から焼きます`}
+              </span>
+              <label htmlFor="init-denoise" className="init-strength">
+                強さ <strong>{initImage.denoise.toFixed(2)}</strong>
+                <span className="muted">小さいほどもとの画像に近く、大きいほど作り直します</span>
+              </label>
+              <input
+                id="init-denoise"
+                className="init-range"
+                type="range"
+                min={INIT_DENOISE_MIN}
+                max={1}
+                step={0.05}
+                value={initImage.denoise}
+                onChange={(e) => setInitImage({ ...initImage, denoise: clamp(Number(e.target.value), INIT_DENOISE_MIN, 1) })}
+              />
+              <div className="row-actions">
+                <button type="button" className="btn small" onClick={() => void pickInitImage()} disabled={!inTauri()}>
+                  画像を変える
+                </button>
+                <button
+                  type="button"
+                  className="btn small"
+                  onClick={() => {
+                    setInitImage(null);
+                    setInitError(null);
+                    dropInitFull();
+                  }}
+                >
+                  外す
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="row-actions">
+            <button type="button" className="btn" onClick={() => void pickInitImage()} disabled={!inTauri()} title={inTauri() ? "PNG・JPEG・WebP の画像を選びます" : "アプリの中でだけ使えます"}>
+              画像を選んで img2img にする…
+            </button>
+            <span className="muted">窯出しの画像・作例の右クリックの「この画像で img2img」からも入れられます。</span>
+          </div>
+        )}
+        {initError && (
+          <p className="error" role="alert">
+            {initError}
+          </p>
+        )}
+      </div>
+  );
+
   return (
     <>
-      <PageHeader title="焼成" note="依頼文から本文を作って焼く" />
       <div className="stack wide fire-page">
         <div className="fire-top">
           {/* 1. 何を焼くか（依頼文 → 本文） */}
@@ -1504,6 +1598,7 @@ export function FireScreen({
             <h2 className="step-title">
               <span className="step">2</span>焼き方
             </h2>
+            {genMode === "img2img" && initField}
             <div className="field">
               <div className="label-row">
                 <label htmlFor="ckpt">モデル</label>
@@ -1807,72 +1902,6 @@ export function FireScreen({
               )}
             </div>
 
-            {/* img2img: もとの画像から焼く */}
-            <div className="field">
-              <span className="field-label" id="init-label">
-                もとの画像（img2img）
-              </span>
-              {initImage ? (
-                <div className="init-image" role="group" aria-labelledby="init-label">
-                  <img className="init-thumb" src={fileUrl(initImage.path)} alt="img2img のもとの画像" />
-                  <div className="init-body">
-                    <span className="init-name" title={initImage.path}>
-                      {initImage.path.split(/[\\/]/).pop()}
-                    </span>
-                    <span className="muted">
-                      {initImage.width} × {initImage.height}。
-                      {initImage.width === w && initImage.height === h
-                        ? "この大きさのまま、この画像から焼きます"
-                        : Math.abs((initImage.width * h) / (initImage.height * w) - 1) < 0.01
-                          ? `${w} × ${h} に拡大・縮小して、この画像から焼きます`
-                          : `${w} × ${h} にそろえて（縦横比が違うので真ん中で切って）、この画像から焼きます`}
-                    </span>
-                    <label htmlFor="init-denoise" className="init-strength">
-                      強さ <strong>{initImage.denoise.toFixed(2)}</strong>
-                      <span className="muted">小さいほどもとの画像に近く、大きいほど作り直します</span>
-                    </label>
-                    <input
-                      id="init-denoise"
-                      className="init-range"
-                      type="range"
-                      min={INIT_DENOISE_MIN}
-                      max={1}
-                      step={0.05}
-                      value={initImage.denoise}
-                      onChange={(e) => setInitImage({ ...initImage, denoise: clamp(Number(e.target.value), INIT_DENOISE_MIN, 1) })}
-                    />
-                    <div className="row-actions">
-                      <button type="button" className="btn small" onClick={() => void pickInitImage()} disabled={!inTauri()}>
-                        画像を変える
-                      </button>
-                      <button
-                        type="button"
-                        className="btn small"
-                        onClick={() => {
-                          setInitImage(null);
-                          setInitError(null);
-                          dropInitFull();
-                        }}
-                      >
-                        外す（txt2img に戻す）
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                <div className="row-actions">
-                  <button type="button" className="btn" onClick={() => void pickInitImage()} disabled={!inTauri()} title={inTauri() ? "PNG・JPEG・WebP の画像を選びます" : "アプリの中でだけ使えます"}>
-                    画像を選んで img2img にする…
-                  </button>
-                  <span className="muted">窯出しの画像・作例の右クリックの「この画像で img2img」からも入れられます。</span>
-                </div>
-              )}
-              {initError && (
-                <p className="error" role="alert">
-                  {initError}
-                </p>
-              )}
-            </div>
 
             <Fold id="fire.detail" variant="sub" title="詳しい設定" summary={detailSummary}>
               <div>
@@ -2416,7 +2445,8 @@ export function FireScreen({
                     </button>
                   </span>
                 )}
-                <button type="button" className="btn primary big flame-btn" onClick={() => void start()} disabled={!canFire}>
+                {needInit && <span className="bar-hint">img2img は、もとの画像を選ぶと焼けます</span>}
+                <button type="button" className="btn primary big flame-btn" onClick={() => void start()} disabled={!canFire || needInit}>
                   {drafting ? "本文を考えています…" : fixing ? "本文を直しています…" : `火を入れる（${target} 枚焼く）`}
                   <span className="kbd" aria-hidden="true">
                     Ctrl+Enter

@@ -315,9 +315,9 @@ fn rokuro_checks(st: &crate::rokuro_setup::SetupStatus) -> Vec<Check> {
         let fix = if set.missing_nodes.iter().any(|n| n == "UnetLoaderGGUF") && st.gguf_installed {
             "拡張ノード ComfyUI-GGUF は入っています。ComfyUI を再起動してください".to_string()
         } else if set.key == "standard" && !any {
-            "動画を作るときは、ろくろの画面の「ろくろを準備する」で入れてください（約 18GB）".to_string()
+            "動画を作るときは、焼成の画面の img2vid のタブの「ろくろを準備する」で入れてください（約 18GB）".to_string()
         } else {
-            "ろくろの画面の「ろくろを準備する」で入れる（OFF のものは ON に戻す）か、ComfyUI を新しくしてください".to_string()
+            "焼成の画面の img2vid のタブの「ろくろを準備する」で入れる（OFF のものは ON に戻す）か、ComfyUI を新しくしてください".to_string()
         };
         out.push(check(label, Level::Warn, what.join("。"), fix));
     }

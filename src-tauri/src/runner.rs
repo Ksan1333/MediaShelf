@@ -165,6 +165,7 @@ fn enqueue_after_fire(app: &AppHandle, after: &AfterFire, run_id: i64) -> Option
         cfg: None,
         fast: after.fast && kiln_core::rokuro::supports_fast(after.tier),
         negative: None,
+        orientation: None,
     };
     let label = format!("焼成 {run_id} の焼き上がりを{}", crate::rokuro::default_label(&req));
     let raw = serde_json::to_string(&req).ok()?;

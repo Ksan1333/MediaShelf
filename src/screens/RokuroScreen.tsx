@@ -19,6 +19,7 @@ import {
   type Settings,
   type StepProgress,
   type Tier,
+  type Orientation,
 } from "../lib/api";
 import { PageHeader } from "../components/PageHeader";
 import { LoadMore } from "../components/LoadMore";
@@ -99,6 +100,14 @@ const PHASE_TEXT: Record<RokuroUpdate["phase"], string> = {
   error: "止まりました",
 };
 
+// 段ごとの大きさ（長辺・短辺・正方形。kiln-core の rokuro.rs の段の既定と同じ）
+const TIER_SIZES: Record<Tier, [number, number, number]> = { trial: [640, 352, 480], standard: [1280, 704, 960], high: [832, 480, 640] };
+const ORIENTS: { value: Orientation; label: string }[] = [
+  { value: "landscape", label: "横長" },
+  { value: "portrait", label: "縦長" },
+  { value: "square", label: "正方形" },
+];
+
 const fmtMin = (ms: number) => {
   const m = Math.round(ms / 60000);
   return m < 1 ? "1 分未満" : m < 60 ? `約 ${m} 分` : `約 ${Math.floor(m / 60)} 時間 ${m % 60} 分`;
@@ -115,6 +124,8 @@ export function RokuroScreen({
   active,
   onOpenKilnOut,
   onOpenSettings,
+  videoMode = "img2vid",
+  embedded = false,
 }: {
   settings: Settings;
   connected: boolean;
@@ -123,6 +134,10 @@ export function RokuroScreen({
   active: boolean;
   onOpenKilnOut: () => void;
   onOpenSettings: () => void;
+  /** 焼成の画面のタブ: img2vid（画像を動かす）・txt2vid（文だけから。試しと標準の段） */
+  videoMode?: "img2vid" | "txt2vid";
+  /** 焼成の画面のタブの中に出すとき、見出しを出さない */
+  embedded?: boolean;
 }) {
   const rs = settings.rokuro;
   const [setup, setSetup] = useState<RokuroSetupStatus | null>(null);
@@ -152,6 +167,17 @@ export function RokuroScreen({
 
   const tierInfo = TIERS.find((t) => t.value === tier) ?? TIERS[0];
   const cur = items[sel] ?? null;
+  // txt2vid: 文と構図だけで挽く（画像を使わない。高画質の段は画像が要るので使えない）
+  const textMode = videoMode === "txt2vid";
+  const [textPrompt, setTextPrompt] = useState("");
+  const [orient, setOrient] = useState<Orientation>("landscape");
+  useEffect(() => {
+    if (textMode && tier === "high") {
+      setTier("standard");
+      setFrames(TIERS.find((t) => t.value === "standard")?.defaultFrames ?? 121);
+      setFast(false);
+    }
+  }, [textMode, tier]);
 
   // ---- 準備 ----
   const reloadSetup = useCallback(() => {
@@ -276,11 +302,12 @@ export function RokuroScreen({
     it.kind === "image" ? { kind: "image", id: it.id, path: it.path, prompt: it.positive } : { kind: "ref", id: it.id, path: it.filePath, prompt: it.prompt ?? null };
 
   async function translate() {
-    if (!cur || !jp.trim()) return;
+    if ((!cur && !textMode) || !jp.trim()) return;
     setTranslating(true);
     try {
       const idea = await api.rokuroTranslate(jp.trim());
-      patch(cur.key, { motion: idea.motion });
+      if (textMode) setTextPrompt(idea.motion);
+      else if (cur) patch(cur.key, { motion: idea.motion });
       setJp("");
     } catch (e) {
       toast(String(e), "bad");
@@ -324,7 +351,10 @@ export function RokuroScreen({
   useEffect(() => onEvent<StepProgress>("rokuro-progress", setProgress), []);
 
   const request = () => ({
-    items: items.map<RokuroItem>((i) => ({ sourceKind: i.kind, sourceId: i.id, sourcePath: i.path, sourcePrompt: i.prompt, parentClipId: null, motion: i.motion.trim() })),
+    items: textMode
+      ? [{ sourceKind: "text" as const, sourceId: null, sourcePath: "", sourcePrompt: null, parentClipId: null, motion: textPrompt.trim() }]
+      : items.map<RokuroItem>((i) => ({ sourceKind: i.kind, sourceId: i.id, sourcePath: i.path, sourcePrompt: i.prompt, parentClipId: null, motion: i.motion.trim() })),
+    orientation: textMode ? orient : null,
     tier,
     frames,
     count,
@@ -334,13 +364,18 @@ export function RokuroScreen({
     fast: fast && tier === "high",
     negative: null,
   });
-  const blocked = items.length === 0 ? "動かす画像を足してください" : !ready ? "先に「ろくろを準備する」でモデルを入れてください" : !connected ? "ComfyUI に接続できません" : null;
+  const sizeText = (() => {
+    const t = TIER_SIZES[tier];
+    return orient === "portrait" ? `${t[1]}×${t[0]}` : orient === "square" ? `${t[2]}×${t[2]}` : `${t[0]}×${t[1]}`;
+  })();
+  const nothing = textMode ? !textPrompt.trim() : items.length === 0;
+  const blocked = nothing ? (textMode ? "どんな動画にするかを書いてください" : "動かす画像を足してください") : !ready ? "先に「ろくろを準備する」でモデルを入れてください" : !connected ? "ComfyUI に接続できません" : null;
 
   async function start() {
     if (blocked || running) return;
     try {
       const id = await api.rokuroStart(request());
-      runPaths.current = items.map((i) => i.path);
+      runPaths.current = textMode ? [] : items.map((i) => i.path);
       setJobId(id);
       setRunning(true);
       setResults([]);
@@ -350,7 +385,7 @@ export function RokuroScreen({
     }
   }
   async function enqueue() {
-    if (items.length === 0) return;
+    if (nothing) return;
     try {
       await api.rokuroEnqueue(request());
       toast("ろくろを予約に入れました（焼成の画面の予約の一覧に出ます）", "good");
@@ -380,7 +415,7 @@ export function RokuroScreen({
 
   return (
     <>
-      <PageHeader title="ろくろ" note="焼いた画像を、短い動画にする" />
+      {!embedded && <PageHeader title="ろくろ" note="焼いた画像を、短い動画にする" />}
       <div className="stack wide rokuro-page">
         {setup && !ready && (
           <section className="card rokuro-setup" aria-label="ろくろの準備">
@@ -442,7 +477,58 @@ export function RokuroScreen({
         )}
 
         <div className="rokuro-top">
+          {/* txt2vid: 1. どんな動画にするか（文と構図） */}
+          {textMode && (
+            <section className="card">
+              <h2 className="step-title">
+                <span className="step">1</span>どんな動画にしますか？
+              </h2>
+              <div className="field">
+                <label htmlFor="t2v-prompt">場面と動き（英語）</label>
+                <textarea id="t2v-prompt" className="textarea" rows={5} value={textPrompt} onChange={(e) => setTextPrompt(e.target.value)} placeholder="例: A small paper boat drifts down a rainy street at dusk, the camera slowly follows it." />
+              </div>
+              <div className="field">
+                <label htmlFor="t2v-jp">日本語で書いて英語にする</label>
+                <div className="input-row">
+                  <input
+                    id="t2v-jp"
+                    className="input"
+                    value={jp}
+                    onChange={(e) => setJp(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && !e.nativeEvent.isComposing && !e.ctrlKey) void translate();
+                    }}
+                    placeholder="例: 夕方の雨の路地を、紙の舟がゆっくり流れていく"
+                  />
+                  <button type="button" className="btn" onClick={() => void translate()} disabled={translating || !jp.trim() || !settings.llm.model}>
+                    {translating ? "訳しています…" : "英語にする"}
+                  </button>
+                </div>
+              </div>
+              <div className="chips-row" role="group" aria-label="動きのひな形">
+                {MOTION_CHIPS.map((c) => (
+                  <button key={c.label} type="button" className="chip chip-btn" onClick={() => setTextPrompt((t) => (t.trim() ? `${t.trim()} ${c.text}` : c.text))} title={c.text}>
+                    {c.label}
+                  </button>
+                ))}
+              </div>
+              <div className="field">
+                <span className="field-label" id="t2v-orient">
+                  構図
+                </span>
+                <div role="group" aria-labelledby="t2v-orient" className="segmented">
+                  {ORIENTS.map((o) => (
+                    <button key={o.value} type="button" aria-pressed={orient === o.value} onClick={() => setOrient(o.value)}>
+                      {o.label}
+                    </button>
+                  ))}
+                </div>
+                <span className="muted">{sizeText}。画像を使わず、文だけから挽きます（試しと標準の段）。</span>
+              </div>
+            </section>
+          )}
           {/* 1. 動かす画像 */}
+          {!textMode && (
           <section className="card">
             <h2 className="step-title">
               <span className="step">1</span>どの画像を動かしますか？
@@ -518,13 +604,14 @@ export function RokuroScreen({
               </div>
             )}
           </section>
+          )}
 
           {/* 2. 動かし方 */}
           <section className="card">
             <h2 className="step-title">
               <span className="step">2</span>動かし方
             </h2>
-            {cur ? (
+            {textMode ? null : cur ? (
               <>
                 <div className="field">
                   <label htmlFor="rokuro-motion">動き（英語。選んでいる画像に使います）</label>
@@ -588,13 +675,14 @@ export function RokuroScreen({
                   <button
                     key={t.value}
                     type="button"
+                    disabled={textMode && t.value === "high"}
                     aria-pressed={tier === t.value}
                     onClick={() => {
                       setTier(t.value);
                       setFrames(t.defaultFrames);
                       if (t.value !== "high") setFast(false);
                     }}
-                    title={t.note}
+                    title={textMode && t.value === "high" ? "高画質の段（I2V-A14B）は画像が要るので、文から動画では使えません" : t.note}
                   >
                     {t.label}
                   </button>
@@ -643,7 +731,7 @@ export function RokuroScreen({
                 ))}
               </div>
             )}
-            <p className="muted">へたり（止まっている・ちらつく・元の絵から離れた）は、窯出しの「動画」の「へたり」に入ります。</p>
+            <p className="muted">{textMode ? "へたり（止まっている・ちらつく）は、" : "へたり（止まっている・ちらつく・元の絵から離れた）は、"}窯出しの「動画」の「へたり」に入ります。</p>
           </section>
         )}
       </div>
@@ -678,7 +766,7 @@ export function RokuroScreen({
           ) : (
             <>
               <div className="bar-field">
-                <label htmlFor="rokuro-count">本数（1 枚ごと）</label>
+                <label htmlFor="rokuro-count">{textMode ? "本数" : "本数（1 枚ごと）"}</label>
                 <input
                   id="rokuro-count"
                   className="input bar-number"
@@ -691,9 +779,9 @@ export function RokuroScreen({
               </div>
               <div className="bar-main">
                 <span className="bar-info muted">
-                  {blocked ?? `${items.length} 枚 × ${count} 本・${tierInfo.label}・${(frames / tierInfo.fps).toFixed(1)} 秒${estimate != null ? `・${fmtMin(estimate)}` : ""}`}
+                  {blocked ?? `${textMode ? `文から ${sizeText}` : `${items.length} 枚`} × ${count} 本・${tierInfo.label}・${(frames / tierInfo.fps).toFixed(1)} 秒${estimate != null ? `・${fmtMin(estimate)}` : ""}`}
                 </span>
-                <button type="button" className="btn" onClick={() => void enqueue()} disabled={items.length === 0} title="今すぐではなく、予約に入れます（窯が空いたら順に挽きます）">
+                <button type="button" className="btn" onClick={() => void enqueue()} disabled={nothing} title="今すぐではなく、予約に入れます（窯が空いたら順に挽きます）">
                   予約に入れる
                 </button>
                 <button type="button" className="btn primary big" onClick={() => void start()} disabled={blocked !== null} title="Ctrl+Enter でも回せます">

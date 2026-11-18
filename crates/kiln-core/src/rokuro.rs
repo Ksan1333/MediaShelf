@@ -246,6 +246,24 @@ pub fn fast_files() -> Vec<ModelFile> {
     vec![FAST_LORA_HIGH, FAST_LORA_LOW]
 }
 
+/// 文だけから挽く（txt2vid）ときの source_kind。画像を使わない
+pub const TEXT_SOURCE: &str = "text";
+
+/// 段で文だけから挽けるか（TI2V-5B は画像なしでも挽ける。I2V-A14B は画像が要る）。
+pub fn supports_text(tier: Tier) -> bool {
+    tier.family() == Family::Ti2v5b
+}
+
+/// 文だけから挽くときの大きさ（構図: landscape・portrait・square。分からなければ横長）。
+pub fn size_for(tier: Tier, orientation: &str) -> Size {
+    let s = tier.spec();
+    match orientation {
+        "portrait" => Size { width: s.short, height: s.long },
+        "square" => Size { width: s.square, height: s.square },
+        _ => Size { width: s.long, height: s.short },
+    }
+}
+
 /// 段で速く挽けるか（Lightning の LoRA があるのは I2V-A14B だけ）。
 pub fn supports_fast(tier: Tier) -> bool {
     tier.family() == Family::I2vA14bGguf
@@ -471,7 +489,11 @@ pub fn build_clip_graph(p: &ClipParams) -> Value {
         "clip".into(),
         node("CLIPLoader", json!({ "clip_name": UMT5.name, "type": "wan", "device": "default" })),
     );
-    g.insert("image".into(), node("LoadImage", json!({ "image": p.image })));
+    // 画像がなければ文だけから挽く（TI2V-5B だけ。start_image をつながない）
+    let has_image = !p.image.is_empty();
+    if has_image {
+        g.insert("image".into(), node("LoadImage", json!({ "image": p.image })));
+    }
     g.insert(
         "pos".into(),
         node("CLIPTextEncode", json!({ "text": p.motion, "clip": ["clip", 0] })),
@@ -487,20 +509,17 @@ pub fn build_clip_graph(p: &ClipParams) -> Value {
                 node("UNETLoader", json!({ "unet_name": TI2V_5B.name, "weight_dtype": "default" })),
             );
             g.insert("vae".into(), node("VAELoader", json!({ "vae_name": WAN22_VAE.name })));
-            g.insert(
-                "latent".into(),
-                node(
-                    "Wan22ImageToVideoLatent",
-                    json!({
-                        "vae": ["vae", 0],
-                        "width": p.size.width,
-                        "height": p.size.height,
-                        "length": frames,
-                        "batch_size": 1,
-                        "start_image": ["image", 0],
-                    }),
-                ),
-            );
+            let mut latent = json!({
+                "vae": ["vae", 0],
+                "width": p.size.width,
+                "height": p.size.height,
+                "length": frames,
+                "batch_size": 1,
+            });
+            if has_image {
+                latent["start_image"] = json!(["image", 0]);
+            }
+            g.insert("latent".into(), node("Wan22ImageToVideoLatent", latent));
             g.insert(
                 "shift".into(),
                 node("ModelSamplingSD3", json!({ "model": ["unet", 0], "shift": s.shift })),
@@ -742,6 +761,18 @@ mod tests {
 
     fn params(tier: Tier) -> ClipParams {
         ClipParams::for_tier(tier, "kiln-rokuro/a.png".into(), "she smiles".into(), pick_size(tier, 1216, 832), 7)
+    }
+
+    #[test]
+    fn builds_the_text_only_graph() {
+        let p = ClipParams::for_tier(Tier::Standard, String::new(), "a cat walks".into(), size_for(Tier::Standard, "portrait"), 3);
+        let g = build_clip_graph(&p);
+        assert!(g.get("image").is_none());
+        assert!(g["latent"]["inputs"].get("start_image").is_none());
+        assert_eq!(g["latent"]["inputs"]["width"], 704);
+        assert_eq!(g["latent"]["inputs"]["height"], 1280);
+        assert!(supports_text(Tier::Trial) && supports_text(Tier::Standard) && !supports_text(Tier::High));
+        assert_eq!(size_for(Tier::Standard, "square").width, size_for(Tier::Standard, "square").height);
     }
 
     #[test]

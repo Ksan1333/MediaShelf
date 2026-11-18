@@ -6508,3 +6508,130 @@ button.pot {
 .rot-note {
   font-size: 13px;
 }
+
+/* 焼成の画面の上のタブ（Chrome のタブの形）。選んでいるタブは下の画面と同じ地の色で、つながって見える */
+.make-tabs {
+  display: flex;
+  align-items: flex-end;
+  gap: 0;
+  margin: -14px -8px -8px;
+  padding: 8px 14px 0;
+  border-radius: 14px 14px 0 0;
+  background: var(--panel-2);
+  box-shadow: inset 0 -1px 0 var(--line);
+  overflow-x: auto;
+  scrollbar-width: none;
+  flex: none;
+}
+.make-tab {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 0 1 200px;
+  min-width: 108px;
+  height: 46px;
+  padding: 0 16px 0 14px;
+  border: 0;
+  border-radius: 12px 12px 0 0;
+  background: transparent;
+  color: var(--sub);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+}
+/* タブの間の細い仕切り（選んでいるタブとその隣には出さない） */
+.make-tab:not([aria-selected="true"]) + .make-tab:not([aria-selected="true"])::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 13px;
+  bottom: 13px;
+  width: 1px;
+  background: var(--line);
+}
+.make-tab:hover:not([aria-selected="true"]) {
+  background: color-mix(in srgb, var(--bg) 45%, transparent);
+  color: var(--text);
+}
+.make-tab[aria-selected="true"] {
+  z-index: 1;
+  background: var(--bg);
+  color: var(--text);
+}
+/* 選んでいるタブの裾の丸み（Chrome のタブのように、下の地へなめらかにつなぐ） */
+.make-tab[aria-selected="true"]::before,
+.make-tab[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  width: 12px;
+  height: 12px;
+  pointer-events: none;
+}
+.make-tab[aria-selected="true"]::before {
+  left: -12px;
+  background: radial-gradient(circle at 0 0, transparent 11.5px, var(--bg) 12px);
+}
+.make-tab[aria-selected="true"]::after {
+  right: -12px;
+  background: radial-gradient(circle at 100% 0, transparent 11.5px, var(--bg) 12px);
+}
+.make-tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -3px;
+}
+.make-tab-ic {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  flex: none;
+  border-radius: 7px;
+  background: var(--panel-3, var(--panel));
+  color: var(--sub);
+}
+.make-tab[aria-selected="true"] .make-tab-ic {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.make-tab.video[aria-selected="true"] .make-tab-ic {
+  background: #b07a3a;
+  color: #fff;
+}
+.make-tab-text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.2;
+}
+.make-tab-label {
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+.make-tab-note {
+  font-size: 13px;
+  color: var(--sub);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.make-tab-live {
+  display: inline-flex;
+  margin-left: auto;
+  color: var(--accent);
+}
+.make-tabs-fill {
+  flex: 1;
+}
+:root[data-theme="light"] .make-tab:not([aria-selected="true"]) .make-tab-ic {
+  background: var(--panel);
+}
+/* 使えない段（txt2vid の高画質など） */
+.segmented button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}

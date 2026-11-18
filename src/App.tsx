@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Icon, type IconName } from "./components/icons";
+import { MAKE_TABS, MakeTabs, type MakeTab } from "./components/MakeTabs";
 import { OverlayHost, suppressDefaultContextMenu, toast } from "./components/Overlay";
 import type { ModelCtx } from "./components/RefInfo";
 import { RefViewerHost } from "./components/RefViewer";
@@ -35,7 +36,7 @@ import { syncMessage } from "./lib/civitaiSync";
 import { forgetResolved } from "./lib/refs";
 import { upscaleActive, upscaleOrdinal, upscaleSummary, upscaleText, useKilnActivity, useUpscaleQueue } from "./lib/kiln";
 
-type ScreenId = "fire" | "rokuro" | "kilnout" | "site" | "materials" | "heat" | "guide" | "settings";
+type ScreenId = "fire" | "kilnout" | "site" | "materials" | "heat" | "guide" | "settings";
 
 /**
  * サイドバーの項目。MediaShelf と同じく、見出しごとにまとめ（group）、項目の左に色付きのタイル（tile）を置く。
@@ -43,8 +44,7 @@ type ScreenId = "fire" | "rokuro" | "kilnout" | "site" | "materials" | "heat" | 
  * 窯の温度の画面は一覧に並べない（下の窯の温度のカードから開く）
  */
 const SCREENS: { id: ScreenId; label: string; icon: IconName; note: string; group: "make" | "gather" | "foot"; tile: string }[] = [
-  { id: "fire", label: "焼成", icon: "fire", note: "依頼文から本文を作って焼く", group: "make", tile: "#D9622B" },
-  { id: "rokuro", label: "ろくろ", icon: "wheel", note: "焼いた画像を短い動画にする", group: "make", tile: "#B07A3A" },
+  { id: "fire", label: "焼成", icon: "fire", note: "txt2img・img2img・img2vid（ろくろ）・txt2vid を上のタブで切り替える", group: "make", tile: "#D9622B" },
   { id: "kilnout", label: "窯出し", icon: "images", note: "焼き上がった画像・作例・レシピ・キャラクター", group: "make", tile: "#3E8F82" },
   { id: "site", label: "サイト", icon: "globe", note: "Civitai・Hugging Face・投稿サイトを見て、モデルの DL・作例の保存", group: "gather", tile: "#4A7DBF" },
   { id: "materials", label: "素材", icon: "box", note: "手持ちのモデル・LoRA の ON / OFF・削除", group: "gather", tile: "#9A6440" },
@@ -62,6 +62,29 @@ const HEAT_COLORS = ["#7C2D12", "#B4501C", "#F08A4B", "#FBBF24", "#FDE68A"];
 
 export default function App() {
   const [screen, setScreen] = useState<ScreenId>("fire");
+  // 焼成の画面のタブ（前に開いていたタブを覚えておく）
+  const [makeTab, setMakeTabState] = useState<MakeTab>(() => {
+    try {
+      const v = localStorage.getItem("kiln.makeTab");
+      if (MAKE_TABS.some((t) => t.id === v)) return v as MakeTab;
+    } catch {
+      /* 読めなければ txt2img */
+    }
+    return "txt2img";
+  });
+  const setMakeTab = (t: MakeTab) => {
+    setMakeTabState(t);
+    try {
+      localStorage.setItem("kiln.makeTab", t);
+    } catch {
+      /* 覚えられなくても切り替えはする */
+    }
+  };
+  const openMake = (t: MakeTab) => {
+    setMakeTab(t);
+    setScreen("fire");
+  };
+  const videoTab = makeTab === "img2vid" || makeTab === "txt2vid";
   // 設定画面でいま見ている節。ほかの画面へ行って戻っても、同じ節を開く。
   // ほかの画面から節を指定して開いたときは settingsJump を変えて、その節へ送る
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("doctor");
@@ -89,7 +112,7 @@ export default function App() {
   const [rokuroIncoming, setRokuroIncoming] = useState<{ items: RokuroSource[]; nonce: number } | null>(null);
   const sendToRokuro = (items: RokuroSource[]) => {
     setRokuroIncoming({ items, nonce: Date.now() });
-    setScreen("rokuro");
+    openMake("img2vid");
   };
   // ろくろを回している間はサイドバーに印を出す
   const [rokuroLive, setRokuroLive] = useState<{ shaped: number; count: number; items: number; item: number } | null>(null);
@@ -320,7 +343,7 @@ export default function App() {
         </span>
       );
     }
-    if (id === "rokuro" && rokuroLive) {
+    if (id === "fire" && rokuroLive) {
       return (
         <span className="nav-badge live" title="ろくろを回しています">
           <span className="live-dot" aria-hidden="true" />
@@ -358,7 +381,7 @@ export default function App() {
       title: kiln.paused ? "窯が熱いので、冷めるのを待っています。押すと焼成の画面へ" : "窯に火が入っています。押すと焼成の画面へ",
       progress: kiln.total > 0 ? kiln.done / kiln.total : null,
       paused: kiln.paused,
-      onClick: () => setScreen("fire"),
+      onClick: () => openMake(makeTab === "img2img" ? "img2img" : "txt2img"),
     });
   }
   if (rokuroLive) {
@@ -366,9 +389,9 @@ export default function App() {
       key: "rokuro",
       icon: "wheel",
       text: rokuroLive.count > 0 ? `ろくろ ${rokuroLive.shaped}/${rokuroLive.count}` : "ろくろ 回転中",
-      title: "ろくろを回しています。押すとろくろの画面へ",
+      title: "ろくろを回しています。押すと焼成の画面の img2vid のタブへ",
       progress: rokuroLive.count > 0 ? rokuroLive.shaped / rokuroLive.count : null,
-      onClick: () => setScreen("rokuro"),
+      onClick: () => openMake("img2vid"),
     });
   }
   if (upq && upscaleActive(upq)) {
@@ -388,7 +411,8 @@ export default function App() {
   if (activeMoves > 0) {
     chips.push({ key: "moves", icon: "box", text: `移動 ${activeMoves}`, title: "移動中のモデル（ON / OFF）。押すと素材の画面へ", onClick: () => setScreen("materials") });
   }
-  const here = SCREENS.find((s) => s.id === screen) ?? { label: "窯の温度", icon: "fire" as IconName, tile: "#7C2D12", note: "GPU の温度と負荷" };
+  const found = SCREENS.find((s) => s.id === screen);
+  const here = found && screen === "fire" ? { ...found, label: `焼成・${makeTab}` } : found ?? { label: "窯の温度", icon: "fire" as IconName, tile: "#7C2D12", note: "GPU の温度と負荷" };
 
   return (
     <div className="shell">
@@ -453,8 +477,16 @@ export default function App() {
           </div>
         )}
 
-        {/* 焼成画面は裏で進行を受け取り続けるため、ほかの画面を開いている間も残しておく */}
-        <div style={{ display: screen === "fire" ? "contents" : "none" }}>
+        {screen === "fire" && (
+          <MakeTabs
+            tab={makeTab}
+            onTab={setMakeTab}
+            firing={kiln ? (kiln.total > 0 ? `焼成 ${kiln.done}/${kiln.total}` : "焼成中") : null}
+            turning={rokuroLive ? (rokuroLive.count > 0 ? `ろくろ ${rokuroLive.shaped}/${rokuroLive.count}` : "ろくろ 回転中") : null}
+          />
+        )}
+        {/* 焼成画面は裏で進行を受け取り続けるため、ほかの画面・動画のタブを開いている間も残しておく */}
+        <div style={{ display: screen === "fire" && !videoTab ? "contents" : "none" }} role="tabpanel" aria-labelledby={`make-tab-${makeTab}`}>
           <FireScreen
             baseUrl={baseUrl}
             connected={connection === "ok"}
@@ -462,7 +494,9 @@ export default function App() {
             attemptsFactor={settings.attempts_factor}
             incoming={incoming}
             negativePresets={settings.negative_presets}
-            active={screen === "fire"}
+            active={screen === "fire" && !videoTab}
+            genMode={makeTab === "img2img" ? "img2img" : "txt2img"}
+            onMode={(m) => setMakeTab(m)}
             onStartComfy={startComfy}
             comfyStarting={starting || procState === "starting"}
             onOpenKilnOut={() => setScreen("kilnout")}
@@ -473,14 +507,16 @@ export default function App() {
             rokuroTier={settings.rokuro.tier}
           />
         </div>
-        {/* ろくろの画面も、進み具合を受け取り続けるため残しておく */}
-        <div style={{ display: screen === "rokuro" ? "contents" : "none" }}>
+        {/* ろくろ（img2vid・txt2vid）も、進み具合を受け取り続けるため残しておく */}
+        <div style={{ display: screen === "fire" && videoTab ? "contents" : "none" }} role="tabpanel" aria-labelledby={`make-tab-${makeTab}`}>
           <RokuroScreen
             settings={settings}
             connected={connection === "ok"}
             downloads={downloads}
             incoming={rokuroIncoming}
-            active={screen === "rokuro"}
+            active={screen === "fire" && videoTab}
+            videoMode={makeTab === "txt2vid" ? "txt2vid" : "img2vid"}
+            embedded
             onOpenKilnOut={() => setScreen("kilnout")}
             onOpenSettings={() => openSettings("connect")}
           />
@@ -488,7 +524,7 @@ export default function App() {
         {screen === "kilnout" && (
           <KilnOutScreen
             onRokuro={sendToRokuro}
-            onOpenRokuro={() => setScreen("rokuro")}
+            onOpenRokuro={() => openMake("img2vid")}
             connected={connection === "ok"}
             settings={settings}
             onSettingsSaved={setSettings}

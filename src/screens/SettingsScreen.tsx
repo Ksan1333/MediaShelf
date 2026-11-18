@@ -807,7 +807,7 @@ export function SettingsScreen({ settings, onSaved, tab, jump, focus = null, onT
           <Section id="rokuro">
             <section className="card">
               <p className="muted" style={{ margin: 0 }}>
-                ろくろ（焼いた画像を短い動画にする）の既定です。モデルの準備はろくろの画面の「ろくろを準備する」から行います。
+                ろくろ（焼いた画像を短い動画にする）の既定です。モデルの準備は焼成の画面の img2vid のタブの「ろくろを準備する」から行います。
               </p>
               <div className="field">
                 <span className="field-label" id="rokuro-default-tier">

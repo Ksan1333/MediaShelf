@@ -80,6 +80,9 @@ pub struct RokuroRequest {
     /// ネガティブ（None なら設定の値）
     #[serde(default)]
     pub negative: Option<String>,
+    /// 文だけから挽く（source_kind が text）ときの構図: landscape・portrait・square（None なら横長）
+    #[serde(default)]
+    pub orientation: Option<String>,
 }
 
 fn one() -> u32 {
@@ -133,6 +136,15 @@ pub fn start(app: AppHandle, req: RokuroRequest, label: &str) -> Result<i64, Str
         return Err("速く挽くは、高画質の段だけで使えます".into());
     }
     for item in &req.items {
+        if item.source_kind == rokuro::TEXT_SOURCE {
+            if !rokuro::supports_text(req.tier) {
+                return Err("文から動画（txt2vid）は、試しと標準の段だけで挽けます（高画質の段は画像が要ります）".into());
+            }
+            if item.motion.trim().is_empty() {
+                return Err("どんな動画にするかを書いてください".into());
+            }
+            continue;
+        }
         if !Path::new(&item.source_path).is_file() {
             return Err(format!("画像が見つかりません: {}", item.source_path));
         }
@@ -186,6 +198,8 @@ pub fn start(app: AppHandle, req: RokuroRequest, label: &str) -> Result<i64, Str
 pub fn default_label(req: &RokuroRequest) -> String {
     let what = if req.items.iter().any(|i| i.parent_clip_id.is_some()) {
         "続きを挽く".to_string()
+    } else if req.items.iter().all(|i| i.source_kind == rokuro::TEXT_SOURCE) {
+        format!("文から動画 {} 本", req.items.len() as u32 * req.count.max(1))
     } else {
         format!("ろくろ {} 枚", req.items.len())
     };
@@ -261,7 +275,7 @@ async fn drive(app: &AppHandle, req: &RokuroRequest, job_id: i64) -> (&'static s
             return (
                 "error",
                 Some(format!(
-                    "ComfyUI に {} のノードがありません。ろくろの画面の「ろくろを準備する」で入れてから（拡張ノードは ComfyUI の再起動も）挽いてください",
+                    "ComfyUI に {} のノードがありません。焼成の画面の img2vid のタブの「ろくろを準備する」で入れてから（拡張ノードは ComfyUI の再起動も）挽いてください",
                     missing.join("・")
                 )),
             );
@@ -284,7 +298,7 @@ async fn drive(app: &AppHandle, req: &RokuroRequest, job_id: i64) -> (&'static s
             return (
                 "error",
                 Some(format!(
-                    "動画のモデル（{}）が ComfyUI の models にありません。ろくろの画面の「ろくろを準備する」で入れるか、素材で ON にしてください",
+                    "動画のモデル（{}）が ComfyUI の models にありません。焼成の画面の img2vid のタブの「ろくろを準備する」で入れるか、素材で ON にしてください",
                     missing.join("・")
                 )),
             );
@@ -295,7 +309,7 @@ async fn drive(app: &AppHandle, req: &RokuroRequest, job_id: i64) -> (&'static s
     let mut items = req.items.clone();
     if items.iter().any(|i| i.motion.trim().is_empty()) {
         ev.send("suggesting", 0, 0, 0, None, None, Some("動きの指示を Vision LLM に頼んでいます".into()));
-        for item in items.iter_mut().filter(|i| i.motion.trim().is_empty()) {
+        for item in items.iter_mut().filter(|i| i.motion.trim().is_empty() && i.source_kind != rokuro::TEXT_SOURCE) {
             item.motion = match std::fs::read(&item.source_path) {
                 Ok(bytes) if !settings.vision_model.trim().is_empty() => {
                     let png = kiln_core::export::decode(&bytes)
@@ -433,7 +447,10 @@ impl Ctx<'_> {
     async fn throw_item(&mut self, index: usize, item: &RokuroItem) -> ItemEnd {
         let count = if item.parent_clip_id.is_some() { 1 } else { self.req.count.max(1) };
         let max_attempts = rokuro::max_attempts(count);
-        let bytes = match std::fs::read(&item.source_path) {
+        // 文だけから挽く（txt2vid）: 画像を上げず、構図から大きさを決める
+        let text_only = item.source_kind == rokuro::TEXT_SOURCE;
+        let bytes = if text_only { Ok(Vec::new()) } else { std::fs::read(&item.source_path) };
+        let bytes = match bytes {
             Ok(b) => b,
             Err(e) => {
                 self.ev.send("notice", index, 0, 0, None, None, Some(format!("画像を読めません（{e}）。この画像は飛ばします")));
@@ -449,17 +466,22 @@ impl Ctx<'_> {
             .and_then(|id| self.app.state::<AppState>().store.lock().unwrap().clip(id).ok().flatten());
         let size = match &parent {
             Some(p) => Size { width: p.width, height: p.height },
+            None if text_only => rokuro::size_for(self.req.tier, self.req.orientation.as_deref().unwrap_or("landscape")),
             None => rokuro::pick_size(self.req.tier, dims.0, dims.1),
         };
-        let Some((png, _, _)) = rokuro::prepare_image(&bytes, size) else {
-            self.ev.send("notice", index, 0, 0, None, None, Some("画像を読めません。この画像は飛ばします".into()));
-            return ItemEnd::GaveUp;
-        };
-        let source_thumb = Thumb::from_bytes(&png);
-        let upload_name = format!("job-{}-{}.png", self.job_id, index);
-        let image_name = match self.client.upload_image(png, &upload_name, "kiln-rokuro").await {
-            Ok(n) => n,
-            Err(e) => return ItemEnd::Stop(format!("画像を ComfyUI に渡せません: {e}")),
+        let (image_name, source_thumb) = if text_only {
+            (String::new(), None)
+        } else {
+            let Some((png, _, _)) = rokuro::prepare_image(&bytes, size) else {
+                self.ev.send("notice", index, 0, 0, None, None, Some("画像を読めません。この画像は飛ばします".into()));
+                return ItemEnd::GaveUp;
+            };
+            let source_thumb = Thumb::from_bytes(&png);
+            let upload_name = format!("job-{}-{}.png", self.job_id, index);
+            match self.client.upload_image(png, &upload_name, "kiln-rokuro").await {
+                Ok(n) => (n, source_thumb),
+                Err(e) => return ItemEnd::Stop(format!("画像を ComfyUI に渡せません: {e}")),
+            }
         };
         let spec = self.req.tier.spec();
         let frames = rokuro::normalize_frames(self.req.tier, self.req.frames.unwrap_or(spec.frames));
@@ -591,7 +613,7 @@ impl Ctx<'_> {
             job_id: Some(self.job_id),
             source_kind: item.source_kind.clone(),
             source_id: item.source_id,
-            source_path: Some(item.source_path.clone()),
+            source_path: Some(item.source_path.clone()).filter(|p| !p.is_empty()),
             parent_clip_id: item.parent_clip_id,
             path: String::new(),
             width: size.width,
@@ -668,7 +690,7 @@ impl Ctx<'_> {
             job_id: Some(self.job_id),
             source_kind: item.source_kind.clone(),
             source_id: item.source_id,
-            source_path: Some(item.source_path.clone()),
+            source_path: Some(item.source_path.clone()).filter(|p| !p.is_empty()),
             parent_clip_id: parent.map(|p| p.id),
             path: path.display().to_string(),
             thumb_path: thumb_path.map(|p| p.display().to_string()),
@@ -812,11 +834,42 @@ pub fn continue_request(clip: &Clip, motion: Option<String>) -> Result<RokuroReq
         cfg: None,
         fast: clip.fast,
         negative: clip.negative.clone(),
+        orientation: None,
     })
 }
 
 /// 同じ設定で挽き直す依頼（元の画像から。シードは変える）。
 pub fn rethrow_request(clip: &Clip) -> Result<RokuroRequest, String> {
+    let tier = Tier::from_key(&clip.tier).unwrap_or_default();
+    // 文だけから挽いたものは、同じ文・同じ構図で
+    if clip.source_kind == rokuro::TEXT_SOURCE {
+        let orientation = if clip.width > clip.height {
+            "landscape"
+        } else if clip.width < clip.height {
+            "portrait"
+        } else {
+            "square"
+        };
+        return Ok(RokuroRequest {
+            items: vec![RokuroItem {
+                source_kind: rokuro::TEXT_SOURCE.into(),
+                source_id: None,
+                source_path: String::new(),
+                source_prompt: None,
+                parent_clip_id: None,
+                motion: clip.motion.clone(),
+            }],
+            tier,
+            frames: Some(clip.frames),
+            count: 1,
+            seed: None,
+            steps: clip.steps,
+            cfg: clip.cfg.map(|c| c as f32),
+            fast: false,
+            negative: clip.negative.clone(),
+            orientation: Some(orientation.into()),
+        });
+    }
     let path = clip.source_path.clone().ok_or("元の画像が分かりません")?;
     if !Path::new(&path).is_file() {
         return Err(format!("元の画像が見つかりません: {path}"));
@@ -844,5 +897,6 @@ pub fn rethrow_request(clip: &Clip) -> Result<RokuroRequest, String> {
         cfg: clip.cfg.map(|c| c as f32).filter(|_| !clip.fast),
         fast: clip.fast,
         negative: clip.negative.clone(),
+        orientation: None,
     })
 }
