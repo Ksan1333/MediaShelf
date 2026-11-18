@@ -332,9 +332,19 @@ export function SiteScreen({ active, settings, downloads, refJobs, moves, reques
         setPanel("page");
         setPanelOpen(true);
         toast("右の欄で種類を選んで「ダウンロードして配置」を押してください", "info");
+      } else if (a.t === "go") {
+        run(() => api.siteGo(site, a.action)).catch(() => {});
+      } else if (a.t === "external") {
+        // 外のブラウザで開くのは http・https だけ
+        if (/^https?:\/\//i.test(a.url)) openExternal(a.url).catch((e) => toast(String(e), "bad"));
+      } else if (a.t === "prompt") {
+        onUse({ body: a.text, label: "サイトで選んだ文字" });
+      } else if (a.t === "search") {
+        const civitai = SITES.find((s) => s.id === "civitai");
+        if (civitai?.search) openUrl(civitai.search(base, a.text));
       }
     },
-    [index, base, startModel, onSaveRefs],
+    [index, base, startModel, onSaveRefs, run, site, onUse, openUrl],
   );
 
   // サイトのダウンロード（サイトのボタン）を Kiln が引き取ったもの

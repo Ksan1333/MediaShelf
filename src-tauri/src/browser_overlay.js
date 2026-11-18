@@ -31,6 +31,251 @@
     },
   };
   Object.defineProperty(window, "__kilnSite", { value: api });
+
+  // ───── 右クリックのメニュー（どのサイトでも。Kiln 専用のメニューに替える） ─────
+  // 入力欄の中と、Shift を押しながらの右クリックは、いつものメニューのまま（切り取り・貼り付け・検証など）。
+  // Kiln でする操作は、ボタンと同じく列に積み、Kiln が取りに来る
+  (() => {
+    let box = null;
+    let root = null;
+    let menu = null;
+    const MENU_STYLE = `
+    .menu { position: fixed; min-width: 230px; max-width: 340px; padding: 6px; border-radius: 12px;
+      background: #1e1b18; border: 1px solid rgba(255,255,255,.14); color: #f5efe8;
+      box-shadow: 0 14px 40px rgba(0,0,0,.5); font: 13px/1.4 "Yu Gothic UI", "Segoe UI", "Meiryo", sans-serif;
+      pointer-events: auto; user-select: none; animation: pop .12s ease-out;
+      max-height: calc(100vh - 8px); overflow-y: auto; scrollbar-width: thin; }
+    .nav { display: flex; gap: 4px; padding: 2px 4px 4px; }
+    .nav .item { justify-content: center; width: auto; flex: 1; padding: 7px 0; font-size: 15px; }
+    @keyframes pop { from { opacity: 0; transform: scale(.97); } }
+    .head { display: flex; align-items: center; gap: 6px; padding: 4px 10px 6px; color: #F08A4B; font-weight: 700; font-size: 13px; }
+    .head i { width: 14px; height: 14px; border-radius: 4px; background: linear-gradient(145deg,#f08a4b,#b4501c); }
+    .item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 10px; border: 0; border-radius: 8px;
+      background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+    .item .ic { width: 18px; flex: none; text-align: center; opacity: .85; }
+    .item .tx { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .item .kb { color: #a8a097; font-size: 13px; }
+    .item:hover, .item.hi { background: #F08A4B; color: #1c1917; }
+    .item:hover .kb, .item.hi .kb { color: #1c1917; }
+    .item.accent .tx { font-weight: 700; }
+    .sep { height: 1px; margin: 5px 6px; background: rgba(255,255,255,.12); }
+    .label { padding: 6px 10px 2px; color: #a8a097; font-size: 13px; }
+    .foot { padding: 6px 10px 2px; color: #8f877e; font-size: 13px; }
+    @media (prefers-reduced-motion: reduce) { .menu { animation: none; } }`;
+
+    function ensure() {
+      if (box && box.isConnected) return;
+      box = document.createElement("div");
+      box.style.cssText = "position:fixed;inset:0;pointer-events:none;z-index:2147483646;";
+      root = box.attachShadow({ mode: "closed" });
+      root.innerHTML = `<style>${MENU_STYLE}</style>`;
+      document.documentElement.appendChild(box);
+    }
+
+    function close() {
+      if (menu) menu.remove();
+      menu = null;
+    }
+
+    async function copy(text) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return;
+      } catch {}
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.cssText = "position:fixed;left:-9999px;top:0;";
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand("copy");
+      } catch {}
+      ta.remove();
+    }
+
+    const send = (act) => queue.push(act);
+    const abs = (u) => {
+      try {
+        return new URL(u, location.href).href;
+      } catch {
+        return "";
+      }
+    };
+    const short = (s, n = 24) => (s.length > n ? s.slice(0, n) + "…" : s);
+    // Civitai のモデル・画像（リンクか、いま見ているページ）
+    function civitaiOf(href) {
+      if (!/^civitai\.(com|red|green)$/.test(host)) return null;
+      try {
+        const u = new URL(href, location.href);
+        if (!/^civitai\.(com|red|green)$/.test(norm(u.hostname))) return null;
+        let m = u.pathname.match(/^\/models\/(\d+)/);
+        if (m) return { kind: "model", act: { t: "model", id: Number(m[1]), v: Number(u.searchParams.get("modelVersionId")) || null } };
+        m = u.pathname.match(/^\/images\/(\d+)/);
+        if (m) return { kind: "image", act: { t: "image", id: Number(m[1]) } };
+      } catch {}
+      return null;
+    }
+
+    function items(ev) {
+      const t = ev.target instanceof Element ? ev.target : null;
+      const link = t && t.closest("a[href]");
+      const href = link ? abs(link.getAttribute("href")) : "";
+      const media = t && t.closest("img, video");
+      const src = media ? abs(media.currentSrc || media.src || media.getAttribute("poster") || "") : "";
+      const sel = String(getSelection() || "").trim();
+      const out = [];
+      const add = (ic, tx, fn, extra = {}) => out.push({ ic, tx, fn, ...extra });
+      const sep = () => out.length && out[out.length - 1] !== "sep" && out.push("sep");
+
+      // Civitai: リンクの先か、このページのモデル・画像
+      const item = (href && civitaiOf(href)) || civitaiOf(location.href);
+      if (item && item.kind === "image") {
+        out.push({ label: href && civitaiOf(href) ? "この画像（Civitai）" : "このページの画像（Civitai）" });
+        add("★", "この 1 枚を作例に保存", () => send({ ...item.act, whole: false }), { accent: true });
+        add("▤", "投稿ごと作例に保存", () => send({ ...item.act, whole: true }));
+      } else if (item && item.kind === "model") {
+        out.push({ label: href && civitaiOf(href) ? "このモデル（Civitai）" : "このページのモデル（Civitai）" });
+        add("↓", "Kiln でダウンロードして配置", () => send(item.act), { accent: true });
+      }
+      if (sel) {
+        sep();
+        out.push({ label: `選んだ文字「${short(sel)}」` });
+        add("⧉", "コピー", () => copy(sel), { kb: "Ctrl+C" });
+        add("✎", "焼成の本文に使う", () => send({ t: "prompt", text: sel.slice(0, 4000) }));
+        add("⌕", "Civitai で探す", () => send({ t: "search", text: sel.slice(0, 200) }));
+      }
+      if (href && /^https?:/.test(href)) {
+        sep();
+        out.push({ label: "リンク" });
+        add("⧉", "リンクのアドレスをコピー", () => copy(href));
+        add("↗", "リンクを外のブラウザで開く", () => send({ t: "external", url: href }));
+      }
+      if (src && /^https?:/.test(src)) {
+        sep();
+        out.push({ label: media.tagName === "VIDEO" ? "動画" : "画像" });
+        add("⧉", `${media.tagName === "VIDEO" ? "動画" : "画像"}のアドレスをコピー`, () => copy(src));
+        add("↗", `${media.tagName === "VIDEO" ? "動画" : "画像"}を外のブラウザで開く`, () => send({ t: "external", url: src }));
+      }
+      sep();
+      out.push({ label: "このページ" });
+      add("⧉", "このページのアドレスをコピー", () => copy(location.href));
+      add("↗", "このページを外のブラウザで開く", () => send({ t: "external", url: location.href }));
+      return out;
+    }
+
+    function open(ev) {
+      ensure();
+      close();
+      const list = items(ev);
+      menu = document.createElement("div");
+      menu.className = "menu";
+      menu.setAttribute("role", "menu");
+      menu.innerHTML = `<div class="head"><i></i>Kiln</div><div class="nav"></div>`;
+      const buttons = [];
+      // 戻る・進む・読み直すは、いちばん上にアイコンで並べる
+      const nav = menu.querySelector(".nav");
+      for (const [ic, title, action] of [["←", "戻る", "back"], ["→", "進む", "forward"], ["↻", "読み直す", "reload"]]) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "item";
+        b.title = title;
+        b.setAttribute("role", "menuitem");
+        b.setAttribute("aria-label", title);
+        b.textContent = ic;
+        b.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          close();
+          send({ t: "go", action });
+        });
+        buttons.push(b);
+        nav.appendChild(b);
+      }
+      for (const it of list) {
+        if (it === "sep") {
+          menu.insertAdjacentHTML("beforeend", `<div class="sep"></div>`);
+          continue;
+        }
+        if (it.label) {
+          const d = document.createElement("div");
+          d.className = "label";
+          d.textContent = it.label;
+          menu.appendChild(d);
+          continue;
+        }
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "item" + (it.accent ? " accent" : "");
+        b.setAttribute("role", "menuitem");
+        b.innerHTML = `<span class="ic"></span><span class="tx"></span>${it.kb ? '<span class="kb"></span>' : ""}`;
+        b.querySelector(".ic").textContent = it.ic;
+        b.querySelector(".tx").textContent = it.tx;
+        if (it.kb) b.querySelector(".kb").textContent = it.kb;
+        b.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          close();
+          it.fn();
+        });
+        b.addEventListener("pointerenter", () => {
+          for (const x of buttons) x.classList.toggle("hi", x === b);
+        });
+        buttons.push(b);
+        menu.appendChild(b);
+      }
+      menu.insertAdjacentHTML("beforeend", `<div class="foot">Shift+右クリックで、いつものメニュー</div>`);
+      for (const type of ["pointerdown", "mousedown", "mouseup"]) menu.addEventListener(type, (e) => e.stopPropagation());
+      root.appendChild(menu);
+      // 画面の中に収める
+      const r = menu.getBoundingClientRect();
+      const x = Math.max(4, Math.min(ev.clientX, innerWidth - r.width - 4));
+      const y = ev.clientY + r.height > innerHeight - 4 ? Math.max(4, ev.clientY - r.height) : ev.clientY;
+      menu.style.left = `${x}px`;
+      menu.style.top = `${y}px`;
+      // キーで選ぶ
+      let hi = -1;
+      menu.tabIndex = -1;
+      menu.focus({ preventScroll: true });
+      menu.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          close();
+        } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+          e.preventDefault();
+          hi = (hi + (e.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length;
+          buttons.forEach((x, i) => x.classList.toggle("hi", i === hi));
+        } else if (e.key === "Enter" && hi >= 0) {
+          e.preventDefault();
+          buttons[hi].click();
+        }
+      });
+    }
+
+    addEventListener(
+      "contextmenu",
+      (ev) => {
+        if (ev.shiftKey) return;
+        const t = ev.target instanceof Element ? ev.target : null;
+        // 入力欄・書ける所は、いつものメニュー（切り取り・貼り付け）
+        if (t && t.closest("input, textarea, select, [contenteditable=''], [contenteditable='true']")) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        open(ev);
+      },
+      true,
+    );
+    const away = (e) => {
+      if (menu && !(box && e.composedPath && e.composedPath().includes(box))) close();
+    };
+    addEventListener("pointerdown", away, true);
+    addEventListener("scroll", () => close(), true);
+    addEventListener("resize", () => close());
+    addEventListener("blur", () => close());
+    addEventListener("keydown", (e) => {
+      if (e.key === "Escape") close();
+    });
+  })();
+
   if (!mode) return;
 
   const parse = (href) => {

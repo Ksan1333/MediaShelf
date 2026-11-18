@@ -1762,7 +1762,12 @@ export type SiteAction =
   /** whole: 投稿ごと保存する（なければ 1 枚だけ） */
   | { t: "image"; id: number; whole?: boolean }
   | { t: "version"; id: number }
-  | { t: "hf"; repo: string; path: string };
+  | { t: "hf"; repo: string; path: string }
+  // ページの右クリックのメニューから
+  | { t: "go"; action: "back" | "forward" | "reload" }
+  | { t: "external"; url: string }
+  | { t: "prompt"; text: string }
+  | { t: "search"; text: string };
 
 export interface SitePage {
   url: string;
