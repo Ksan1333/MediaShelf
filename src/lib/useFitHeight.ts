@@ -1,0 +1,41 @@
+import { useEffect, useState } from "react";
+
+/**
+ * 貼り付けた（position: sticky）右の欄の高さを、窓の中で見えている分にそろえる。
+ * 一覧が短くて欄が上に貼り付けないときは、欄の上が下がった分だけ欄を低くし、欄の中のスクロールで下まで見えるようにする
+ * （高さを「窓の高さ − 余白」に決めておくと、貼り付けないときに下が窓の外にはみ出して見切れる）。
+ * 貼り付けていない（窓が狭く、欄が一覧の下に回る）ときは何もしない。
+ * 戻り値を欄の ref に渡す（あとから出る欄でも測れるように、コールバックの ref にしている）。
+ */
+export function useFitHeight(margin = 12): (el: HTMLElement | null) => void {
+  const [el, setEl] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!el) return;
+    let frame = 0;
+    const fit = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        if (getComputedStyle(el).position !== "sticky") {
+          if (el.style.maxHeight) el.style.maxHeight = "";
+          return;
+        }
+        const top = Math.max(el.getBoundingClientRect().top, margin);
+        const h = Math.max(160, Math.floor(window.innerHeight - top - margin));
+        const next = `${h}px`;
+        if (el.style.maxHeight !== next) el.style.maxHeight = next;
+      });
+    };
+    fit();
+    window.addEventListener("scroll", fit, true);
+    window.addEventListener("resize", fit);
+    const ro = new ResizeObserver(fit);
+    if (el.parentElement) ro.observe(el.parentElement);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("scroll", fit, true);
+      window.removeEventListener("resize", fit);
+      ro.disconnect();
+    };
+  }, [el, margin]);
+  return setEl;
+}

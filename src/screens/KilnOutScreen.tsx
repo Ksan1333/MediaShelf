@@ -11,6 +11,7 @@
 import { PageHeader } from "../components/PageHeader";
 import { LoadMore } from "../components/LoadMore";
 import { useCallback, useEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
+import { useFitHeight } from "../lib/useFitHeight";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { CharactersPanel } from "../components/CharactersPanel";
 import { ComparePanel } from "../components/ComparePanel";
@@ -250,6 +251,8 @@ function ExportPanel({
 }
 
 export function KilnOutScreen({ connected, settings, onSettingsSaved, onRegenerate, onOpenSite, models, onUseRecipe, onUseCharacter, onRokuro, onOpenRokuro }: Props) {
+  // 右の欄の高さを、窓の中で見えている分にそろえる（下まで見えるように）
+  const fitSide = useFitHeight();
   const [tab, setTab] = useState<Tab>("fired");
   // 「この画像の動画」で絞り込むときの画像
   const [clipImage, setClipImage] = useState<number | null>(null);
@@ -1224,7 +1227,7 @@ export function KilnOutScreen({ connected, settings, onSettingsSaved, onRegenera
             {hasMore && <LoadMore busy={items.length < shown} onMore={() => setShown((n) => (items.length < n ? n : n + PAGE))} label={`さらに ${PAGE} 枚読み込む（${items.length} 枚表示中）`} />}
           </div>
 
-          <aside className="col-side refs-side" aria-label="選んだもの">
+          <aside className="col-side refs-side" aria-label="選んだもの" ref={fitSide}>
             {many ? (
               <OutPickedSummary list={pickedList} bulk={bulk} />
             ) : current?.kind === "image" ? (

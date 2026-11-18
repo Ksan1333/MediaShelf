@@ -3,6 +3,7 @@
 // 選んだものは Delete・右クリック・ボタンでまとめて削除できる。右の欄は一覧をスクロールしても見えたまま。
 // お気に入り（Kiln の中だけ）は、カードの右上のハート・F・右クリック・右の欄で付け外しし、「お気に入りだけ」で絞れる。
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
+import { useFitHeight } from "../lib/useFitHeight";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { Icon } from "./icons";
 import { ask, openMenu, toast, type MenuItem } from "./Overlay";
@@ -29,6 +30,8 @@ const copy = (text: string, what: string) =>
 const sameSet = (a: Set<number>, b: Set<number>) => a.size === b.size && [...a].every((x) => b.has(x));
 
 export function RefsPanel({ onUse, onOpenSite, models }: Props) {
+  // 右の欄の高さを、窓の中で見えている分にそろえる（下まで見えるように）
+  const fitSide = useFitHeight();
   const [items, setItems] = useState<RefView[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [text, setText] = useState("");
@@ -379,7 +382,7 @@ export function RefsPanel({ onUse, onOpenSite, models }: Props) {
           </>
         )}
       </div>
-      <aside className="col-side refs-side" aria-label="選んだ作例">
+      <aside className="col-side refs-side" aria-label="選んだ作例" ref={fitSide}>
         {many ? (
           <PickedSummary
             list={pickedList}
