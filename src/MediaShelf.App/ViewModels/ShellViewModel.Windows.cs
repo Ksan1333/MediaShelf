@@ -1,0 +1,294 @@
+using System.Windows;
+using System.Windows.Threading;
+using MediaShelf.Core.Catalog;
+
+namespace MediaShelf.App.ViewModels;
+
+/// <summary>
+/// タブを別の窓へ移すときに持ち運ぶもの（2026-11-18 ユーザー希望「Google みたいに完全にタブで分離できるようにしてほしい」）。
+/// Video は、移したタブで再生していた動画（元の窓で止めて位置を保存し、移した先で続きから開く）。Saved はその保存が済むまで。
+/// </summary>
+public sealed record TabTransfer(ScreenTab Tab, WorkRow? Video, Task Saved);
+
+/// <summary>
+/// 窓のまとまり（メインの窓と、タブを分けた窓。2026-11-18）。窓ごとに ShellViewModel を持ち、作品の一覧は読み直さずにメインの窓のものを共有する。
+/// どれかの窓で作品が変わったら（お気に入り・タグ・名前の変更・再走査など）、ほかの窓もその一覧を受け取り直す。
+/// 集める・設定・作者別（集めると同じ画面を使う）はメインの窓だけで開く（ダウンロードとサイトのブラウザを 2 つ動かさない）。
+/// </summary>
+public sealed class ShellWindowGroup
+{
+    private readonly List<ShellViewModel> _shells = [];
+
+    public ShellWindowGroup(ShellViewModel main)
+    {
+        Main = main;
+        main.Group = this;
+        _shells.Add(main);
+    }
+
+    public ShellViewModel Main { get; }
+
+    public IReadOnlyList<ShellViewModel> Shells => _shells;
+
+    /// <summary>窓を前に出してほしい（分けた窓から、集める・設定をメインの窓で開いたとき）。</summary>
+    public event Action<ShellViewModel>? ActivateRequested;
+
+    /// <summary>タブを分けた窓の ShellViewModel を作る（作品の一覧はメインの窓のものを使う）。</summary>
+    public ShellViewModel CreateDetached()
+    {
+        var shell = Main.CreateDetachedShell();
+        shell.Group = this;
+        _shells.Add(shell);
+        return shell;
+    }
+
+    /// <summary>分けた窓を閉じた。</summary>
+    public void Remove(ShellViewModel shell)
+    {
+        if (!ReferenceEquals(shell, Main))
+            _shells.Remove(shell);
+    }
+
+    /// <summary>sender の作品の一覧が変わった。ids は変わった作品（null なら全体が変わった）。</summary>
+    internal void Publish(ShellViewModel sender, IReadOnlyCollection<string>? ids)
+    {
+        foreach (var shell in _shells.ToList())
+        {
+            if (!ReferenceEquals(shell, sender))
+                shell.ScheduleAdopt(sender, ids);
+        }
+    }
+
+    internal void RequestActivate(ShellViewModel shell) => ActivateRequested?.Invoke(shell);
+}
+
+public sealed partial class ShellViewModel
+{
+    /// <summary>窓のまとまり（窓が 1 つだけのテスト・見本の画面では null）。</summary>
+    public ShellWindowGroup? Group { get; internal set; }
+
+    /// <summary>タブを分けた窓（サイドバーを出さない。設定は保存しない）。</summary>
+    public bool IsDetachedWindow { get; private init; }
+
+    /// <summary>窓を閉じた（あとから届いた一覧の知らせを受け取らない）。</summary>
+    private bool _windowClosed;
+
+    /// <summary>ほかの窓の一覧を受け取っている間（受け取ったことを、また知らせ返さない）。</summary>
+    private bool _adopting;
+
+    internal ShellViewModel CreateDetachedShell()
+    {
+        var shell = new ShellViewModel(_library, _opener, _dialogs, _thumbnails, _settings, _clipboard, _dataDirectory, _players, _games, _flashPlayer)
+        {
+            IsDetachedWindow = true,
+            RefreshFoldersOnOpen = RefreshFoldersOnOpen,
+        };
+        shell.AdoptLibrary(this, null);
+        shell.StatusText = ""; // 作ったときの「フォルダーを追加すると…」は、一覧を受け取った分けた窓には当てはまらない
+        return shell;
+    }
+
+    /// <summary>メインの窓だけで開く項目（集める・設定・作者別。作者別はアーティストの画面に集めるの画面を使う）。</summary>
+    private bool IsMainOnly(NavItem? nav) =>
+        nav is { IsCollect: true } or { IsSettings: true } || (nav is { IsAuthors: true } && ArtistsAvailable);
+
+    /// <summary>タブを帯の外へ出して、別の窓に分けられるか（タブが 2 つ以上・メインの窓だけの画面でない）。</summary>
+    public bool CanDetachTab(ScreenTab tab) =>
+        Group is not null && !IsViewerOnly && ScreenTabs.Count > 1 && ScreenTabs.Contains(tab)
+        && !IsMainOnly(ReferenceEquals(tab, _activeTab) ? SelectedNav : FindNav(tab.NavLabel));
+
+    /// <summary>
+    /// タブをこの窓から外して、別の窓へ持ち運べるようにする。今のタブなら、場所を覚えてビューアをしまい、となりのタブを開く。
+    /// 再生中の動画は止めて位置を保存する（移した先で続きから開く）。allowLast は最後のタブも外す（窓ごと別の窓へ入れるとき。このあと窓を閉じる）。
+    /// </summary>
+    public TabTransfer? TakeTab(ScreenTab tab, bool allowLast = false)
+    {
+        if (!ScreenTabs.Contains(tab) || (ScreenTabs.Count <= 1 && !allowLast))
+            return null;
+        WorkRow? video = null;
+        if (ReferenceEquals(tab, _activeTab))
+        {
+            if (IsVideoOpen && _playerWork is { } playing)
+            {
+                video = playing;
+                StopPlayer();
+            }
+            if (ScreenTabs.Count > 1)
+            {
+                var index = ScreenTabs.IndexOf(tab);
+                ActivateTab(ScreenTabs[index + 1 < ScreenTabs.Count ? index + 1 : index - 1]); // 場所を覚え、ビューアをしまってから移る
+            }
+            else
+            {
+                CaptureActiveTab();
+                ParkViewer(tab);
+                _activeTab = new ScreenTab(); // この窓はこのあと閉じる。外したタブに、この窓の場所を書き込まないように
+            }
+        }
+        ScreenTabs.Remove(tab);
+        tab.IsActive = false;
+        RefreshTabClose();
+        return new TabTransfer(tab, video, _progressSave);
+    }
+
+    /// <summary>
+    /// ほかの窓から移したタブを入れて開く。index は入れる位置（負なら右端）。replaceStart は、窓を作ったときのホームのタブを除く（分けた窓）。
+    /// </summary>
+    public void AttachTab(TabTransfer transfer, int index = -1, bool replaceStart = false)
+    {
+        var tab = transfer.Tab;
+        var start = replaceStart ? ScreenTabs.ToList() : [];
+        if (tab.Viewer is { } parked)
+            tab.Viewer = parked with { Work = parked.Work is null ? null : OwnRow(parked.Work), Images = [.. parked.Images.Select(OwnRow)], List = parked.List?.Select(OwnRow).ToList() };
+        CaptureActiveTab();
+        ScreenTabs.Insert(index < 0 ? ScreenTabs.Count : Math.Min(index, ScreenTabs.Count), tab);
+        RefreshTabClose();
+        ActivateTab(tab);
+        foreach (var old in start)
+        {
+            DisposeParkedViewer(old);
+            ScreenTabs.Remove(old);
+        }
+        RefreshTabClose();
+        if (transfer.Video is { } video)
+            _ = ResumeVideoAsync(video, transfer.Saved);
+    }
+
+    /// <summary>移した先で、動画を続きから開く（元の窓の位置の保存が済んでから）。</summary>
+    private async Task ResumeVideoAsync(WorkRow video, Task saved)
+    {
+        await saved;
+        if (IsLoose(video.Work))
+            await OpenLooseRowAsync(video); // ライブラリの外の動画（続きからの位置は残さない）
+        else
+            await OpenPlayerAsync(OwnRow(video));
+    }
+
+    /// <summary>
+    /// この窓の一覧の項目（ほかの窓の項目を、この窓のものに置き換える。お気に入りなどの変化がこの窓に届くように）。
+    /// ライブラリの外のファイルはそのまま使う。
+    /// </summary>
+    private WorkRow OwnRow(WorkRow row) => IsLoose(row.Work) ? row : RowFor(row.Work);
+
+    /// <summary>窓を閉じた: 再生を止めて位置を保存し、ビューアを閉じ、まとまりから外れる。</summary>
+    public void ReleaseWindow()
+    {
+        if (_windowClosed)
+            return;
+        _windowClosed = true;
+        HideHoverPreview();
+        StopPlayer();
+        DisposeViewer();
+        foreach (var tab in ScreenTabs)
+            DisposeParkedViewer(tab);
+        Group?.Remove(this);
+        if (!_progressSave.Wait(TimeSpan.FromSeconds(5)))
+            MediaShelf.App.Collect.CrashLog.Write("分けた窓を閉じる 続きからの位置の保存が 5 秒で終わらなかった");
+    }
+
+    /// <summary>作品の一覧が変わったことを、ほかの窓に知らせる。</summary>
+    private void PublishLibrary(IReadOnlyCollection<string>? ids = null)
+    {
+        if (!_adopting)
+            Group?.Publish(this, ids);
+    }
+
+    private ShellViewModel? _adoptFrom;
+    private HashSet<string>? _adoptIds = [];
+
+    /// <summary>ほかの窓の一覧を受け取る（続けて届いた知らせはまとめ、画面の処理が空いたときに一度だけ受け取る）。</summary>
+    internal void ScheduleAdopt(ShellViewModel source, IReadOnlyCollection<string>? ids)
+    {
+        if (_windowClosed)
+            return;
+        var pending = _adoptFrom is not null;
+        _adoptFrom = source;
+        if (ids is null)
+            _adoptIds = null;
+        else
+            _adoptIds?.UnionWith(ids);
+        if (!pending)
+            Post(AdoptPending, DispatcherPriority.Background);
+    }
+
+    /// <summary>アプリの画面のスレッドなら、今の処理が済んでから行う。それ以外（テスト）ではその場で行う。</summary>
+    private static void Post(Action action, DispatcherPriority priority)
+    {
+        if (Application.Current?.Dispatcher is { } dispatcher && dispatcher.CheckAccess())
+            dispatcher.BeginInvoke(priority, action);
+        else
+            action();
+    }
+
+    private void AdoptPending()
+    {
+        var (source, ids) = (_adoptFrom, _adoptIds);
+        (_adoptFrom, _adoptIds) = (null, []);
+        if (source is not null && !_windowClosed)
+            AdoptLibrary(source, ids);
+    }
+
+    /// <summary>
+    /// source の作品の一覧を受け取る。ルートとフォルダーの扱いが同じで、変わった作品が分かっているときは、その作品の項目だけを作り直す
+    /// （全体を作り直すと、28 万件規模では一瞬止まる）。
+    /// </summary>
+    private void AdoptLibrary(ShellViewModel source, IReadOnlyCollection<string>? ids)
+    {
+        _adopting = true;
+        try
+        {
+            Interlocked.Increment(ref _worksVersion);
+            var index = Volatile.Read(ref source._tagIndex);
+            var tags = source.TagItems.Select(t => t.Info).ToList();
+            if (ids is not null && ReferenceEquals(_roots, source._roots) && ReferenceEquals(_policies, source._policies)
+                && ReferenceEquals(FolderFormatList, source.FolderFormatList))
+            {
+                _allWorks = source._allWorks;
+                Volatile.Write(ref _tagIndex, index);
+                foreach (var id in ids)
+                    _rowCache.Remove(id);
+                RaisePageTabs();
+                TagItems = MakeTagItems(tags);
+                RefreshTagFilters();
+                RefreshMediaFilters();
+                ApplyFilter();
+                if (IsHomePage)
+                    _ = RefreshHomeAsync();
+                return;
+            }
+            Volatile.Write(ref _tagIndex, index);
+            Apply((source._roots, source._allWorks, source._policies, tags, source.FolderFormatList));
+            Volatile.Write(ref _tagIndex, index); // Apply の中で数え直していなければ、元の窓の索引を使う
+        }
+        finally
+        {
+            _adopting = false;
+        }
+    }
+
+    /// <summary>分けた窓で変えたビューアの読み方・音量を、メインの窓に渡して保存する（分けた窓は設定ファイルに書かない）。</summary>
+    private void AdoptSharedOptions(ReaderOptions reader, double volume)
+    {
+        if (_readerOptions == reader && _playerVolume.Equals(volume))
+            return;
+        (_readerOptions, _playerVolume) = (reader, volume);
+        SaveSettings();
+    }
+
+    /// <summary>分けた窓で、メインの窓だけの項目（集める・設定・作者別）を選んだ: メインの窓の新しいタブで開き、この窓は前の画面に戻す。</summary>
+    partial void OnSelectedNavChanged(NavItem oldValue, NavItem newValue)
+    {
+        if (!IsDetachedWindow || Group is not { } group || !IsMainOnly(newValue))
+            return;
+        var back = oldValue is not null && !IsMainOnly(oldValue) ? oldValue : _nav.First(n => n.IsHome);
+        var label = newValue.Label;
+        void Redirect()
+        {
+            SelectedNav = back;
+            if (group.Main.NavItems.FirstOrDefault(n => n.Label == label) is { } nav)
+                group.Main.OpenNavInNewTabCommand.Execute(nav);
+            group.RequestActivate(group.Main);
+        }
+        Post(Redirect, DispatcherPriority.Normal);
+    }
+}

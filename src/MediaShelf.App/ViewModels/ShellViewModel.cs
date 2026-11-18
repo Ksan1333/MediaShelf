@@ -424,6 +424,12 @@ public sealed partial class ShellViewModel : ObservableObject
     {
         if (_settings is null)
             return;
+        if (IsDetachedWindow)
+        {
+            // 2026-11-18: タブを分けた窓は設定ファイルに書かない（メインの窓の設定を古い値で上書きしない）。ビューアの読み方・音量だけメインの窓に渡す
+            Group?.Main.AdoptSharedOptions(_readerOptions, _playerVolume);
+            return;
+        }
         _settings.Save(new ViewSettings(
             _commonView.CardSize, _commonView.GroupBy, _commonView.IsGridView, BlurEnabled, BlurFrom, BlurStrength, RevealOnHover,
             _commonView.SortBy, _commonView.SortDescending,
@@ -1061,6 +1067,7 @@ public sealed partial class ShellViewModel : ObservableObject
         RefreshMediaFilters();
         ApplyFilter();
         RestoreSelection(ids);
+        PublishLibrary(ids); // 2026-11-18: タブを分けた窓にも知らせる
     }
 
     /// <summary>ごみ箱へ移した作品を一覧から除く（全体を読み直さない）。</summary>
@@ -1079,6 +1086,7 @@ public sealed partial class ShellViewModel : ObservableObject
         ApplyFilter();
         OnSelectionChanged();
         SelectNextInInbox(next);
+        PublishLibrary(ids); // 2026-11-18: タブを分けた窓にも知らせる
     }
 
     private (IReadOnlyList<RootStatus>, IReadOnlyList<WorkSummary>, FolderPolicyResolver, IReadOnlyList<TagInfo>,
@@ -1124,6 +1132,7 @@ public sealed partial class ShellViewModel : ObservableObject
         ApplyFilter();
         if (IsHomePage)
             _ = RefreshHomeAsync();
+        PublishLibrary(); // 2026-11-18: タブを分けた窓にも知らせる（全体）
     }
 
     /// <summary>

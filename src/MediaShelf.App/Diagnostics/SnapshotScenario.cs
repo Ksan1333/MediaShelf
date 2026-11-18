@@ -470,6 +470,22 @@ public static class SnapshotScenario
                 SnapshotRenderer.RenderToPng(frame, options.Width, options.Height, options.Scale, options.OutputPath);
                 return;
             }
+            if (options.Detached)
+            {
+                // 2026-11-18: 今のタブを別の窓に分けた状態（分けた窓の ShellViewModel を描く。サイドバーは出ない）
+                var group = new ShellWindowGroup(shell);
+                var pageTab = shell.ActiveTab;
+                if (shell.ScreenTabs.Count == 1)
+                {
+                    shell.NewTabCommand.Execute(null);
+                    shell.ActiveTab = pageTab;
+                    Wait(shell.FolderLoading);
+                }
+                var detached = group.CreateDetached();
+                detached.AttachTab(shell.TakeTab(pageTab) ?? throw new InvalidOperationException("タブを分けられません"), replaceStart: true);
+                Wait(detached.FolderLoading);
+                shell = detached;
+            }
             var shellView = new ShellView { DataContext = shell };
             if (artists && shellView.ArtistsHost.Content is MediaShelf.App.Collect.ArtistsPage artistsPage)
             {

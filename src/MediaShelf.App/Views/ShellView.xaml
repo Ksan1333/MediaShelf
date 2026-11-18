@@ -1308,6 +1308,10 @@
                             <Setter Property="Margin" Value="0,16,0,0" />
                             <Setter Property="Content" Value="&#xE76C;" />
                         </DataTrigger>
+                        <!-- 2026-11-18 ユーザー指定「分離したタブにはサイドバーは表示しない」: タブを分けた窓ではつまみも出さない -->
+                        <DataTrigger Binding="{Binding IsDetachedWindow}" Value="True">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                        </DataTrigger>
                     </Style.Triggers>
                 </Style>
             </Button.Style>
@@ -1321,6 +1325,10 @@
                 <Style TargetType="Border">
                     <Style.Triggers>
                         <DataTrigger Binding="{Binding IsSidebarCollapsed}" Value="True">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                        </DataTrigger>
+                        <!-- 2026-11-18 ユーザー指定「分離したタブにはサイドバーは表示しない」 -->
+                        <DataTrigger Binding="{Binding IsDetachedWindow}" Value="True">
                             <Setter Property="Visibility" Value="Collapsed" />
                         </DataTrigger>
                     </Style.Triggers>

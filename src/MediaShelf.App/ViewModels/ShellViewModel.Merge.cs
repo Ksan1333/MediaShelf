@@ -104,6 +104,7 @@ public sealed partial class ShellViewModel
             StartHomeStats(); // 段はそのまま。上の数（作品・新着の整理など）だけ数え直す
         if (merged.Works is { } written)
             UpdateWorksCacheLater(written, MergedCacheDelay); // 次の起動のキャッシュにも入れる（続けて変えている間はまとめる）
+        PublishLibrary(merged.Works is null ? [] : [.. merged.Touched.Select(w => w.Id)]); // 2026-11-18: タブを分けた窓にも知らせる
     }
 
     /// <summary>

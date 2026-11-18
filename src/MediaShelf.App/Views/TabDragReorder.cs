@@ -64,13 +64,23 @@ public static class TabDragReorder
             || list.DataContext is not ShellViewModel shell)
             return;
         var point = e.GetPosition(list);
+        var tornOut = IsTornOut(list, e);
         if (!_dragging)
         {
-            if (Math.Abs(point.X - _start.X) < SystemParameters.MinimumHorizontalDragDistance)
+            if (Math.Abs(point.X - _start.X) < SystemParameters.MinimumHorizontalDragDistance && !tornOut)
                 return;
             _dragging = true;
             TabStripPanel.DraggedItem = tab;
             item.CaptureMouse();
+        }
+        // 2026-11-18: 帯の外（上下に離れた・窓の外）へ出したら、別の窓に分ける（Chrome と同じ）
+        if (tornOut && TabWindows.CanTearOff(shell, tab))
+        {
+            var grab = new Point(_grab, e.GetPosition(item).Y);
+            End();
+            e.Handled = true;
+            TabWindows.TearOff(list, shell, tab, grab);
+            return;
         }
         if (VisualTreeHelper.GetParent(item) is not Panel panel || item.ActualWidth <= 0)
             return;
@@ -120,6 +130,21 @@ public static class TabDragReorder
             item.ReleaseMouseCapture();
         if (dragged && item is not null)
             TabStripPanel.SettleDragged(item);
+    }
+
+    /// <summary>帯から上下にこれだけ離れたら、タブを窓から引き出したとみなす。</summary>
+    private const double TearDistance = 32;
+
+    /// <summary>マウスがタブの帯から上下に離れた、または窓の外に出た。</summary>
+    private static bool IsTornOut(ListBox list, MouseEventArgs e)
+    {
+        var point = e.GetPosition(list);
+        if (point.Y < -TearDistance || point.Y > list.ActualHeight + TearDistance)
+            return true;
+        if (Window.GetWindow(list) is not { } window)
+            return false;
+        var inWindow = e.GetPosition(window);
+        return inWindow.X < 0 || inWindow.X > window.ActualWidth;
     }
 
     private static bool IsInButton(DependencyObject source, DependencyObject stop)

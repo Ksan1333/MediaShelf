@@ -64,6 +64,8 @@ public partial class App : Application
         else if (moved)
             shell.StatusText = "データの場所を %USERPROFILE%\\.ksanhub\\MediaShelf に移しました";
         MainWindow = new MainWindow { DataContext = shell };
+        // 2026-11-18: タブを別の窓に分ける（Views/TabWindows）。分けた窓は作品の一覧をこの窓と共有する
+        Views.TabWindows.Attach(new ViewModels.ShellWindowGroup(shell));
         // 再生中に閉じても、続きからの位置を保存する
         // 閉じる処理の段階を crash.log に残し（どこで止まったか分かるように）、10 秒たっても終わらなければ終わらせる（ExitWatchdog）
         MainWindow.Closing += (_, _) =>
@@ -74,6 +76,7 @@ public partial class App : Application
                 System.Diagnostics.Process.GetCurrentProcess().Kill();
             });
             MediaShelf.App.Collect.CrashLog.Write("終了処理 窓を閉じる");
+            Views.TabWindows.CloseDetached(MainWindow); // 分けた窓も閉じる（それぞれ再生を止めて位置を保存する）
             shell.StopPlaybackForExit();
             MediaShelf.App.Collect.CrashLog.Write("終了処理 再生を止めて保存した");
         };

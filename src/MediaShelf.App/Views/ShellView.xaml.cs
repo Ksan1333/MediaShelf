@@ -204,6 +204,8 @@ public partial class ShellView : UserControl
         {
             if (shell.DataDirectory.Length == 0)
                 return null; // 見本の画面（データ領域なし）では作らない
+            if (shell.IsDetachedWindow)
+                return null; // 2026-11-18: タブを分けた窓では作らない（ダウンロード・サイトのブラウザはメインの窓の 1 つだけ。開こうとしたらメインの窓で開く）
             _collect = new MediaShelf.App.Collect.CollectView(shell, shell.DataDirectory);
             CollectHost.Content = _collect;
         }
@@ -220,7 +222,7 @@ public partial class ShellView : UserControl
     /// <summary>設定の「集める」の節。引き継いだあと、初めて設定を開いたときに作る（引き継ぐ前は案内だけ）。</summary>
     private void ShowCollectSettings(ShellViewModel shell)
     {
-        if (CollectSettingsHost.Content is not null || shell.DataDirectory.Length == 0)
+        if (CollectSettingsHost.Content is not null || shell.DataDirectory.Length == 0 || shell.IsDetachedWindow)
             return;
         var panel = MediaShelf.App.Collect.CollectView.CreateSettings(shell, shell.DataDirectory, () => _collect?.RefreshFolders());
         CollectSettingsHost.Content = panel;
@@ -692,6 +694,31 @@ public partial class ShellView : UserControl
             {
                 EasingFunction = new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut },
             });
+    }
+
+    /// <summary>画面上の点（物理ピクセル）が、タブの帯の上か（2026-11-18: 分けたタブを、別の窓の帯の上で離して戻す）。</summary>
+    internal bool IsOverTabStrip(Point screen)
+    {
+        if (!ScreenTabStrip.IsVisible || PresentationSource.FromVisual(ScreenTabStrip) is null)
+            return false;
+        var point = ScreenTabStrip.PointFromScreen(screen);
+        return point.X >= 0 && point.Y >= 0 && point.X < ScreenTabStrip.ActualWidth && point.Y < ScreenTabStrip.ActualHeight;
+    }
+
+    /// <summary>画面上の点（物理ピクセル）で離したタブを入れる位置（真ん中がその点より左にあるタブの数）。</summary>
+    internal int TabInsertIndexAt(Point screen)
+    {
+        var x = ScreenTabBox.PointFromScreen(screen).X;
+        var index = 0;
+        foreach (var item in ScreenTabBox.Items)
+        {
+            if (ScreenTabBox.ItemContainerGenerator.ContainerFromItem(item) is not FrameworkElement container || !container.IsVisible)
+                continue;
+            var left = container.TranslatePoint(new Point(0, 0), ScreenTabBox).X;
+            if (left + container.ActualWidth / 2 < x)
+                index++;
+        }
+        return index;
     }
 
     /// <summary>全画面にしている（ビューアはタブの帯も覆う）。</summary>

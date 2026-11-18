@@ -182,6 +182,106 @@ public sealed class ScreenTabTests : IDisposable
         Assert.True(next.SelectedNav.IsHome);
     }
 
+    // ---- 2026-11-18: タブを別の窓に分ける（ユーザー希望「Google みたいに完全にタブで分離」「分離したタブにはサイドバーは表示しない」） ----
+
+    [Fact]
+    public async Task DetachedTab_KeepsItsPlace_AndCanComeBack()
+    {
+        var main = Shell();
+        var group = new ShellWindowGroup(main);
+        Assert.False(main.CanDetachTab(main.ActiveTab)); // タブが 1 つだけなら分けない
+
+        await OpenShelf(main);
+        var folderTab = main.ActiveTab;
+        main.NewTabCommand.Execute(null);
+        var homeTab = main.ActiveTab;
+        main.ActiveTab = folderTab;
+        await main.FolderLoading;
+        Assert.True(main.CanDetachTab(folderTab));
+
+        // 今のタブを分ける: 元の窓はとなりのタブを開き、分けた窓はその場所のまま開く
+        var transfer = main.TakeTab(folderTab)!;
+        Assert.Same(homeTab, main.ActiveTab);
+        Assert.Single(main.ScreenTabs);
+        var detached = group.CreateDetached();
+        detached.AttachTab(transfer, replaceStart: true);
+        await detached.FolderLoading;
+        Assert.True(detached.IsDetachedWindow);
+        Assert.False(main.IsDetachedWindow);
+        Assert.Same(folderTab, Assert.Single(detached.ScreenTabs));
+        Assert.Same(folderTab, detached.ActiveTab);
+        Assert.True(detached.IsFolderMode);
+        Assert.Equal("架空の棚1", detached.Breadcrumbs[^1].Label);
+        Assert.Equal(3, detached.Items.Count);
+        Assert.True(detached.CanGoBack); // 戻るの履歴も持っていく
+        Assert.False(detached.CanDetachTab(folderTab)); // 1 つだけのタブは、窓ごと動かす
+
+        // 分けた窓の最後のタブを元の窓の左端へ戻す
+        var back = detached.TakeTab(folderTab, allowLast: true)!;
+        detached.ReleaseWindow();
+        main.AttachTab(back, 0);
+        await main.FolderLoading;
+        Assert.Equal([folderTab, homeTab], main.ScreenTabs);
+        Assert.Same(folderTab, main.ActiveTab);
+        Assert.Equal("架空の棚1", main.Breadcrumbs[^1].Label);
+        Assert.Single(group.Shells);
+    }
+
+    [Fact]
+    public async Task DetachedWindow_SharesTheLibrary_BothWays()
+    {
+        var main = Shell();
+        var group = new ShellWindowGroup(main);
+        main.NewTabCommand.Execute(null);
+        var videos = main.NavItems.First(n => n.IsMedia && (main.SelectedNav = n) is not null && main.Works.Count == 6).Label; // 架空の動画が入るメディア
+        var detached = group.CreateDetached();
+        detached.AttachTab(main.TakeTab(main.ActiveTab)!, replaceStart: true);
+        Assert.Equal(6, detached.Works.Count); // 一覧は読み直さずに元の窓のものを使う
+
+        // 分けた窓でお気に入りにすると、元の窓の一覧にも出る
+        var row = detached.Works.First();
+        await detached.ToggleFavoriteCommand.ExecuteAsync(row);
+        main.SelectedNav = Nav(main, videos);
+        Assert.True(main.Works.Single(w => w.Work.Id == row.Work.Id).Work.IsFavorite);
+
+        // 元の窓で読み直す（再走査など）と、分けた窓も受け取り直す
+        File.WriteAllBytes(Path.Combine(_temp.Combine("E", "Library"), "架空の棚0", "架空の動画9.mp4"), [1, 2, 3]);
+        _library.ScanRoot(_library.GetRoots().Single());
+        await main.ReloadAsync();
+        Assert.Equal(7, detached.Works.Count);
+
+        detached.ReleaseWindow();
+        await main.ReloadAsync(); // 閉じた窓には知らせない
+        Assert.Single(group.Shells);
+    }
+
+    [Fact]
+    public void DetachedWindow_OpensMainOnlyPagesInTheMainWindow_AndDoesNotWriteSettings()
+    {
+        var path = _temp.Combine("data", "settings.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var main = Shell(new ViewSettingsStore(path));
+        var group = new ShellWindowGroup(main);
+        main.NewTabCommand.Execute(null);
+        main.SelectedNav = Nav(main, "設定");
+        Assert.False(main.CanDetachTab(main.ActiveTab)); // 設定のタブは分けない（メインの窓だけ）
+        main.SelectedNav = Nav(main, "メディア別");
+        var detached = group.CreateDetached();
+        detached.AttachTab(main.TakeTab(main.ActiveTab)!, replaceStart: true);
+        var mainTabs = main.ScreenTabs.Count;
+
+        // 分けた窓で設定を開こうとすると、メインの窓の新しいタブで開き、分けた窓は前の画面のまま
+        detached.SelectedNav = Nav(detached, "設定");
+        Assert.Equal("メディア別", detached.SelectedNav.Label);
+        Assert.Equal(mainTabs + 1, main.ScreenTabs.Count);
+        Assert.True(main.SelectedNav.IsSettings);
+
+        // 分けた窓は設定ファイルに書かない（メインの窓の設定を古い値で上書きしない）
+        var before = File.Exists(path) ? File.ReadAllText(path) : "";
+        detached.CardSize = detached.CardSize == CardSize.Large ? CardSize.Small : CardSize.Large;
+        Assert.Equal(before, File.Exists(path) ? File.ReadAllText(path) : "");
+    }
+
     [Theory]
     [InlineData(1000, 3, 220)] // 入るうちは 220px
     [InlineData(600, 5, 120)] // 入らなければ同じ幅に縮める

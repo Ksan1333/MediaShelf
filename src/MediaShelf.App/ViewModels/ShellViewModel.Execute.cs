@@ -153,6 +153,7 @@ public sealed partial class ShellViewModel
         ApplyFilter();
         if (IsHomePage)
             _ = RefreshHomeAsync();
+        PublishLibrary(ids); // 2026-11-18: タブを分けた窓にも知らせる
     }
 
     private async Task LoadInterruptedAsync() => FillInterrupted(await Task.Run(_library.FindInterrupted));
