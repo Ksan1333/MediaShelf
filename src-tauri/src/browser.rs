@@ -288,12 +288,34 @@ pub fn go(app: &AppHandle, site: &str, action: &str) -> Result<(), String> {
         return Ok(());
     };
     match action {
-        "back" => w.eval("history.back()"),
-        "forward" => w.eval("history.forward()"),
+        // ページの中の history.back() は、読み込み中やページのスクリプトが忙しいと届かないことがあるので、
+        // WebView2 の GoBack・GoForward を使う（読み込みの途中でも、その読み込みをやめて戻る）
+        "back" => return native_nav(&w, true),
+        "forward" => return native_nav(&w, false),
         "reload" => w.reload(),
         _ => return Err(format!("知らない操作です: {action}")),
     }
     .map_err(|e| e.to_string())
+}
+
+#[cfg(windows)]
+fn native_nav<R: Runtime>(w: &Webview<R>, back: bool) -> Result<(), String> {
+    w.with_webview(move |pw| {
+        // 戻れないときの GoBack は何もしない
+        // SAFETY: WebView2 の呼び出しは、with_webview が渡す画面のスレッドで行う
+        unsafe {
+            if let Ok(core) = pw.controller().CoreWebView2() {
+                let _ = if back { core.GoBack() } else { core.GoForward() };
+            }
+        }
+    })
+    .map_err(|e| e.to_string())
+}
+
+#[cfg(not(windows))]
+fn native_nav<R: Runtime>(w: &Webview<R>, back: bool) -> Result<(), String> {
+    w.eval(if back { "history.back()" } else { "history.forward()" })
+        .map_err(|e| e.to_string())
 }
 
 pub fn navigate(app: &AppHandle, site: &str, url: &str) -> Result<(), String> {
