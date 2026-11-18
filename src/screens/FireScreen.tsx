@@ -8,6 +8,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import {
   api,
+  civitaiThumb,
+  previewsOf,
   inTauri,
   BASE_MODELS,
   FALLBACK_SAMPLERS,
@@ -49,6 +51,8 @@ import { upscaleActive, upscaleText, useKilnActivity, useUpscaleQueue } from "..
 import { hiresSpecFrom, pickUpscaler } from "../lib/civitai";
 import { Fuse, Pot, type PotState } from "../components/kiln";
 import { Fold } from "../components/Fold";
+import { ModelPicker } from "../components/ModelPicker";
+import { ModelThumbs } from "../components/ModelThumbs";
 import { toast } from "../components/Overlay";
 import { openRefViewer } from "../components/RefViewer";
 import { QueueNote, QueuePanel } from "../components/QueuePanel";
@@ -279,6 +283,10 @@ export function FireScreen({
   // 付随情報から分かるベースモデル（LoRA 名・チェックポイント名 → ベースモデル）
   const [loraBase, setLoraBase] = useState<Record<string, string>>({});
   const [ckptBase, setCkptBase] = useState<Record<string, string>>({});
+  // モデル・LoRA の Civitai の作例（ファイル名 → 画像の URL）。選ぶ一覧に並べる
+  const [modelPreviews, setModelPreviews] = useState<Record<string, string[]>>({});
+  const fillingPreviews = useRef(false);
+  const previewsFor = (name: string) => modelPreviews[fileKey(name)] ?? [];
   const [warnings, setWarnings] = useState<CheckWarning[]>([]);
   // 直近の焼成で棄却された理由（改善案の手がかり）
   const [issues, setIssues] = useState<string[]>([]);
@@ -705,8 +713,14 @@ export function FireScreen({
           const map: Record<string, string[]> = {};
           const lb: Record<string, string> = {};
           const cb: Record<string, string> = {};
+          const pv: Record<string, string[]> = {};
+          // 作例がまだ付随情報にないもの（前の版で書いた付随情報）は、あとで Civitai から取って書き足す
+          const needPreviews: string[] = [];
           for (const m of list) {
             if (!m.sidecar) continue;
+            const urls = previewsOf(m.sidecar);
+            if (urls.length > 0) pv[fileKey(m.name)] = urls;
+            else if (m.sidecar.versionId > 0 && (m.kind === "LORA" || m.kind === "Checkpoint")) needPreviews.push(m.path);
             if (m.kind === "LORA") {
               map[nameKey(m.name)] = m.sidecar.trainedWords;
               if (m.sidecar.baseModel) lb[nameKey(m.name)] = m.sidecar.baseModel;
@@ -717,6 +731,26 @@ export function FireScreen({
           setTriggerWords(map);
           setLoraBase(lb);
           setCkptBase(cb);
+          setModelPreviews(pv);
+          if (needPreviews.length > 0 && !fillingPreviews.current) {
+            fillingPreviews.current = true;
+            const byPath = new Map(list.map((m) => [m.path, fileKey(m.name)]));
+            void (async () => {
+              for (let i = 0; i < needPreviews.length; i += 6) {
+                try {
+                  const got = await api.materialsFillPreviews(needPreviews.slice(i, i + 6));
+                  const add: Record<string, string[]> = {};
+                  for (const [p, urls] of Object.entries(got)) {
+                    const k = byPath.get(p);
+                    if (k && urls.length > 0) add[k] = urls;
+                  }
+                  if (Object.keys(add).length > 0) setModelPreviews((cur) => ({ ...cur, ...add }));
+                } catch {
+                  return;
+                }
+              }
+            })();
+          }
         })
         .catch(() => {}),
     ]);
@@ -1324,7 +1358,6 @@ export function FireScreen({
                       className="input"
                       value={variables[v] ?? ""}
                       onChange={(e) => setVariables((cur) => ({ ...cur, [v]: e.target.value }))}
-                     
                     />
                   </div>
                 ))}
@@ -1360,7 +1393,6 @@ export function FireScreen({
                     const c = characters.find((x) => x.id === Number(e.target.value));
                     if (c) applyCharacter(c);
                   }}
-                 
                 >
                   <option value="">{characters.length ? "選んで本文に足す…" : "窯出しの「キャラクター」で作れます"}</option>
                   {characters.map((c) => (
@@ -1383,7 +1415,6 @@ export function FireScreen({
                         aria-pressed={on}
                         title={p.tags}
                         onClick={() => setPresetNames((cur) => (on ? cur.filter((n) => n !== p.name) : [...cur, p.name]))}
-                       
                       >
                         {on ? "✓ " : ""}
                         {p.name}
@@ -1398,7 +1429,6 @@ export function FireScreen({
                         aria-pressed={useImportedNegative}
                         title={importedNegative}
                         onClick={() => setUseImportedNegative((on) => !on)}
-                       
                       >
                         {useImportedNegative ? "✓ " : ""}
                         取り込んだネガティブ
@@ -1409,7 +1439,6 @@ export function FireScreen({
                         aria-label="取り込んだネガティブを消す"
                         title="取り込んだネガティブを消す"
                         onClick={() => setImportedNegative(null)}
-                       
                       >
                         ×
                       </button>
@@ -1474,15 +1503,24 @@ export function FireScreen({
                   </button>
                 </div>
               ) : checkpoints.length > 0 ? (
-                <select id="ckpt" className="select" value={checkpoint} onChange={(e) => pickCheckpoint(e.target.value)}>
-                  {!checkpoint && <option value="">選んでください</option>}
-                  {checkpoint && !checkpoints.includes(checkpoint) && <option value={checkpoint}>{checkpoint}（ComfyUI に見つかりません）</option>}
-                  {checkpoints.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
+                <>
+                  <ModelPicker
+                    id="ckpt"
+                    value={checkpoint}
+                    placeholder="選んでください"
+                    ariaLabel="モデル"
+                    onPick={pickCheckpoint}
+                    options={[
+                      ...(checkpoint && !checkpoints.includes(checkpoint) ? [{ value: checkpoint, label: `${checkpoint}（ComfyUI に見つかりません）`, previews: previewsFor(checkpoint) }] : []),
+                      ...checkpoints.map((c) => ({ value: c, previews: previewsFor(c), note: ckptBase[nameKey(c)] ?? null })),
+                    ]}
+                  />
+                  {checkpoint && previewsFor(checkpoint).length > 0 && (
+                    <div className="ckpt-thumbs">
+                      <ModelThumbs urls={previewsFor(checkpoint)} name={shortModelName(checkpoint)} />
+                    </div>
+                  )}
+                </>
               ) : (
                 <input id="ckpt" className="input" value={checkpoint} placeholder="例: anime-xl-v3.safetensors" onChange={(e) => setCheckpoint(e.target.value)} />
               )}
@@ -1610,7 +1648,6 @@ export function FireScreen({
                     setSizeOverride(null);
                     handTuned();
                   }}
-                 
                 >
                   {BASE_MODELS.map((b) => (
                     <option key={b.value} value={b.value}>
@@ -1631,7 +1668,6 @@ export function FireScreen({
                     setOrientationPicked(true);
                     setDraftOrient(null);
                   }}
-                 
                 >
                   {ORIENTATIONS.map((o) => (
                     <option key={o.value} value={o.value}>
@@ -1661,6 +1697,7 @@ export function FireScreen({
                 <ul className="lora-list" aria-labelledby="lora-label">
                   {loras.map((l, i) => (
                     <li key={l.name} className="lora-row">
+                      {previewsFor(l.name)[0] && <img className="lora-thumb" src={civitaiThumb(previewsFor(l.name)[0], 160)} alt="" loading="lazy" onError={(e) => (e.currentTarget.style.display = "none")} />}
                       <span className="lora-name" title={l.name}>
                         {shortModelName(l.name)}
                       </span>
@@ -1681,7 +1718,6 @@ export function FireScreen({
                         max={2}
                         value={l.strength}
                         onChange={(e) => setLoras((cur) => cur.map((x, j) => (j === i ? { ...x, strength: Number(e.target.value) } : x)))}
-                       
                       />
                       <button type="button" className="icon-btn small" aria-label={`${l.name} を外す`} title="外す" onClick={() => setLoras((cur) => cur.filter((_, j) => j !== i))}>
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
@@ -1693,25 +1729,16 @@ export function FireScreen({
                 </ul>
               )}
               {availableLoras.length > 0 ? (
-                <select
+                <ModelPicker
                   id="lora-add"
-                  className="select"
-                  aria-label="足す LoRA"
                   value=""
-                  onChange={(e) => {
-                    if (e.target.value) addLora(e.target.value);
-                  }}
-                 
-                >
-                  <option value="">{loras.length > 0 ? "LoRA をさらに足す…" : "LoRA を足す…（付随情報のトリガー語は本文に足します）"}</option>
-                  {availableLoras
+                  ariaLabel="足す LoRA"
+                  placeholder={loras.length > 0 ? "LoRA をさらに足す…" : "LoRA を足す…（付随情報のトリガー語は本文に足します）"}
+                  onPick={(n) => n && addLora(n)}
+                  options={availableLoras
                     .filter((n) => !loras.some((l) => l.name === n))
-                    .map((n) => (
-                      <option key={n} value={n}>
-                        {n}
-                      </option>
-                    ))}
-                </select>
+                    .map((n) => ({ value: n, previews: previewsFor(n), note: loraBase[nameKey(n)] ?? null }))}
+                />
               ) : (
                 <form
                   className="row-actions"
@@ -1762,7 +1789,6 @@ export function FireScreen({
                       step={0.05}
                       value={initImage.denoise}
                       onChange={(e) => setInitImage({ ...initImage, denoise: clamp(Number(e.target.value), INIT_DENOISE_MIN, 1) })}
-                     
                     />
                     <div className="row-actions">
                       <button type="button" className="btn small" onClick={() => void pickInitImage()} disabled={!inTauri()}>
@@ -1776,7 +1802,6 @@ export function FireScreen({
                           setInitError(null);
                           dropInitFull();
                         }}
-                       
                       >
                         外す（txt2img に戻す）
                       </button>
@@ -1868,7 +1893,6 @@ export function FireScreen({
                     value={clipSkip}
                     title="SDXL 系（Illustrious・Pony など）は、2 でもモデルのままと同じです"
                     onChange={(e) => setClipSkip(Math.round(clamp(Number(e.target.value), 1, 12)))}
-                   
                   />
                 </div>
               </div>
@@ -1889,7 +1913,6 @@ export function FireScreen({
                     setHiresSource(null);
                     setHires(e.target.checked ? { scale: 1.5, steps: 0, denoise: 0.4, cfg: null, upscaler: upscaleModels[0] ?? HIRES_LANCZOS } : null);
                   }}
-                 
                 />
                 高解像度化（Hires）: 1 回目のあと拡大して、もう一度焼く
               </label>
@@ -1919,7 +1942,6 @@ export function FireScreen({
                         step={0.5}
                         value={hires.cfg ?? ""}
                         onChange={(e) => setHires({ ...hires, cfg: e.target.value === "" ? null : clamp(Number(e.target.value), 1, 20) })}
-                       
                       />
                     </div>
                     <div className="field" style={{ gridColumn: "1 / -1" }}>
@@ -1932,7 +1954,6 @@ export function FireScreen({
                           setHiresSource(null);
                           setHires({ ...hires, upscaler: e.target.value });
                         }}
-                       
                       >
                         <option value={HIRES_LATENT}>潜在空間（Latent）</option>
                         <option value={HIRES_LANCZOS}>Lanczos（モデルを使わない）</option>
@@ -2007,7 +2028,6 @@ export function FireScreen({
                   value={workflowId ?? ""}
                   onFocus={reloadWorkflows}
                   onChange={(e) => setWorkflowId(e.target.value ? Number(e.target.value) : null)}
-                 
                 >
                   <option value="">標準（txt2img）</option>
                   {workflows.map((x) => (

@@ -5906,3 +5906,153 @@ button.pot {
     animation: none;
   }
 }
+
+/* モデル・LoRA を作例を見ながら選ぶ一覧（ModelPicker） */
+.mp-trigger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  text-align: left;
+  cursor: pointer;
+}
+
+.mp-trigger-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mp-trigger-text.placeholder {
+  color: var(--sub);
+}
+
+.mp-pop {
+  position: fixed;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel);
+  box-shadow: 0 16px 40px rgb(0 0 0 / 0.35);
+}
+
+.mp-search {
+  flex: none;
+}
+
+.mp-list {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-y: auto;
+}
+
+.mp-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.mp-row.hi {
+  background: var(--panel-2);
+}
+
+.mp-row.on {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.mp-row-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mp-name {
+  font-size: 14px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.mp-note {
+  font-size: 13px;
+  color: var(--sub);
+}
+
+.mp-thumbs {
+  display: flex;
+  gap: 4px;
+  flex: none;
+}
+
+.mp-thumbs img {
+  display: block;
+  object-fit: cover;
+  border-radius: 6px;
+  background: var(--panel-2);
+}
+
+.mp-thumbs.row img {
+  width: 56px;
+  height: 72px;
+}
+
+.mp-thumbs.chip img {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+}
+
+.mp-nothumb {
+  flex: none;
+  width: 56px;
+  font-size: 13px;
+  color: var(--sub);
+  text-align: center;
+}
+
+.mp-empty {
+  padding: 10px;
+}
+
+/* 選んでいるモデルの作例（欄の下に並べる） */
+.ckpt-thumbs .model-thumbs {
+  height: 96px;
+  margin-top: 6px;
+}
+
+.ckpt-thumbs .model-thumbs-in {
+  justify-content: flex-start;
+}
+
+.ckpt-thumbs .model-thumbs-in img {
+  width: 72px;
+  height: 96px;
+}
+
+.lora-thumb {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  object-fit: cover;
+  border-radius: 6px;
+}
+
+@media (max-width: 640px) {
+  .mp-thumbs.row img:nth-child(n + 3) {
+    display: none;
+  }
+}
