@@ -385,7 +385,15 @@ export default function App() {
           />
         )}
         {screen === "kilnout" && (
-          <KilnOutScreen baseUrl={baseUrl} connected={connection === "ok"} settings={settings} onSettingsSaved={setSettings} onRegenerate={sendToFire} />
+          <KilnOutScreen
+            baseUrl={baseUrl}
+            connected={connection === "ok"}
+            settings={settings}
+            onSettingsSaved={setSettings}
+            onRegenerate={sendToFire}
+            onOpenSite={openSite}
+            models={modelCtx}
+          />
         )}
         {/* サイトの画面は、開いたサイト・右の欄の中身を残すため、ほかの画面を開いている間も残しておく */}
         <div style={{ display: screen === "site" ? "contents" : "none" }}>

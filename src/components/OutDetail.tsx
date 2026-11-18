@@ -1,0 +1,304 @@
+// 窯出しの右の欄（レシピ帳の作例の右の欄と同じ形）: 選んだ焼いた画像の中身と操作、複数選んだときのまとめての操作。
+// 焼いた画像のビュワー（OutViewer）とも、生成の設定・LLM のレビュー・★の出し方を合わせる。
+import { useState } from "react";
+import { Icon } from "./icons";
+import { RefThumb } from "./RefMedia";
+import { SameRefs } from "./SameRefs";
+import { copyText } from "./viewerKit";
+import { fileUrl, shortModelName, VERDICT_LABEL, type ImageRecord, type OutItem, type Review, type SameRef, type Verdict } from "../lib/api";
+
+/** 焼いた画像への操作（窯出しの画面が持ち、右の欄とビュワーで同じものを使う） */
+export interface ImageOps {
+  /** ★を付ける。toggle なら、同じ★をもう一度押すと外す（キーの 1〜5 はそのまま付け、0 で外す） */
+  rate: (img: ImageRecord, rating: number, toggle?: boolean) => void;
+  /** 焼成の画面へ。keepSeed が false ならシードは毎回新しく、img2img ならこの画像をもとの画像にする */
+  regenerate: (img: ImageRecord, keepSeed: boolean, img2img?: boolean) => void;
+  changeVerdict: (img: ImageRecord, verdict: Verdict) => void;
+  upscale: (img: ImageRecord) => void;
+  /** アップスケールしている画像の id */
+  upscaling: number | null;
+  /** ComfyUI につながっていて、アップスケールできる */
+  canUpscale: boolean;
+  upscaleFactor: number;
+  exportIds: (ids: number[]) => void;
+  exporting: boolean;
+  /** LLM に見てもらう */
+  review: (img: ImageRecord) => void;
+  /** LLM に見てもらっている画像の id */
+  reviewing: number | null;
+  /** 画像を見る LLM を設定してある */
+  canReview: boolean;
+  reveal: (img: ImageRecord) => void;
+  /** 同じ設定の作例を、作例のビュワーで開く */
+  openSame: (img: ImageRecord, list: SameRef[], index: number) => void;
+}
+
+/** 焼いた日時（一覧・ビュワーの見出し。月日と時刻） */
+export const fmtShot = (secs: number) => new Date(secs * 1000).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+/** 焼いた日時（年から秒まで） */
+export const fmtFull = (secs: number) => new Date(secs * 1000).toLocaleString("ja-JP");
+
+/** 生成の設定の行（右の欄・ビュワーの情報の欄） */
+export function imageSettingRows(img: ImageRecord): [string, string][] {
+  const rows: [string, string][] = [["モデル", img.checkpoint ?? "不明"]];
+  if (img.loras.length > 0) rows.push(["LoRA", img.loras.join(", ")]);
+  rows.push(["大きさ", `${img.width} × ${img.height}`]);
+  rows.push(["シード", img.seed != null ? String(img.seed) : "不明"]);
+  rows.push(["ステップ・CFG", `${img.steps ?? "—"}・${img.cfg ?? "—"}`]);
+  rows.push(["サンプラー", [img.sampler, img.scheduler].filter(Boolean).join("・") || "不明"]);
+  if (img.initImage) rows.push(["img2img", `強さ ${img.initDenoise?.toFixed(2) ?? "—"}・もとの画像 ${img.initImage.split(/[\\/]/).pop()}`]);
+  return rows;
+}
+
+/** LLM のレビュー */
+export function ImageReview({ review }: { review: Review }) {
+  return (
+    <div className="out-review">
+      <strong>
+        LLM のレビュー: {"★".repeat(review.score)}
+        {"☆".repeat(5 - review.score)}・{review.follows ? "指示どおり" : "指示と違う"}
+      </strong>
+      {review.note && <span className="muted">{review.note}</span>}
+      {review.issues.length > 0 && (
+        <ul>
+          {review.issues.map((i) => (
+            <li key={i}>{i}</li>
+          ))}
+        </ul>
+      )}
+      <span className="muted">LLM の見立てです。見落としや思い込みがあるので、判定は画像を見てご自分で決めてください。</span>
+    </div>
+  );
+}
+
+/** ★（押すと付ける。同じ★をもう一度押すと外す） */
+export function StarPicker({ value, onRate, disabled = false, small = false }: { value: number; onRate: (n: number) => void; disabled?: boolean; small?: boolean }) {
+  return (
+    <div className={`stars${small ? " small" : ""}`} role="group" aria-label="評価（1〜5 のキーでも付けられます）">
+      {[1, 2, 3, 4, 5].map((n) => (
+        <button
+          key={n}
+          type="button"
+          className={n <= value ? "on" : ""}
+          aria-label={`星${n}`}
+          aria-pressed={n === value}
+          disabled={disabled}
+          title={n === value ? `★${n}（もう一度押すと外す）` : `★${n} を付ける`}
+          onClick={() => onRate(n)}
+        >
+          ★
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** アップスケールのボタンの文と説明 */
+export function upscaleLabel(img: ImageRecord, ops: ImageOps): { text: string; title: string } {
+  if (ops.upscaling === img.id) return { text: "アップスケール中…", title: "アップスケールしています" };
+  const text = `アップスケール（×${ops.upscaleFactor}）${img.upscaled ? "をやり直す" : ""}`;
+  return { text, title: ops.canUpscale ? "ComfyUI のアップスケールモデルで大きくします" : "ComfyUI につながると使えます" };
+}
+
+/** LLM に見てもらうボタンの文と説明 */
+export function reviewLabel(img: ImageRecord, ops: ImageOps): { text: string; title: string } {
+  if (ops.reviewing === img.id) return { text: "見てもらっています…", title: "LLM が画像を見ています" };
+  const text = img.review ? "LLM にもう一度見てもらう" : "LLM に見てもらう";
+  return { text, title: ops.canReview ? "画像を見る LLM に、指示どおりか・崩れがないかを見てもらいます" : "設定の「接続」の「ローカル LLM」で、画像を見るモデルを選ぶと使えます" };
+}
+
+/** 1 枚選んだとき: 画像（押すとビュワー）・★・判定・生成の設定・プロンプト・操作・同じ設定の作例 */
+export function OutImageDetail({ img, ops, onView }: { img: ImageRecord; ops: ImageOps; onView: () => void }) {
+  // アップスケールした画像があれば、そちらを出す（元の画像に切り替えられる）
+  const [original, setOriginal] = useState(false);
+  const src = img.upscaled && !original ? img.upscaled : img.path;
+  const up = upscaleLabel(img, ops);
+  const rv = reviewLabel(img, ops);
+  return (
+    <section className="card ref-detail out-detail" aria-label="選んだ画像の中身">
+      <button type="button" className="ref-big-open" onClick={onView} title="ビュワーで大きく見る（一覧でダブルクリック・Enter でも）">
+        <img className="ref-big" src={fileUrl(src)} alt="選んだ画像（押すとビュワーで大きく見られます）" />
+      </button>
+      <div className="ref-detail-head">
+        <div className="chips">
+          <span className={`chip verdict-chip ${img.verdict}`}>{VERDICT_LABEL[img.verdict]}</span>
+          <span className="chip">
+            {img.width} × {img.height}
+          </span>
+          {img.checkpoint && (
+            <span className="chip" title={img.checkpoint}>
+              {shortModelName(img.checkpoint)}
+            </span>
+          )}
+        </div>
+        <StarPicker value={img.rating} onRate={(n) => ops.rate(img, n)} />
+      </div>
+      {img.upscaled && (
+        <div className="segmented" role="group" aria-label="表示する画像" style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))" }}>
+          <button type="button" aria-pressed={original} onClick={() => setOriginal(true)}>
+            元の画像
+          </button>
+          <button type="button" aria-pressed={!original} onClick={() => setOriginal(false)}>
+            アップスケール後
+          </button>
+        </div>
+      )}
+      <span className="muted">焼いた日時: {fmtFull(img.createdAt)}</span>
+      {img.reasons.length > 0 && (
+        <ul className="out-reasons">
+          {img.reasons.map((r) => (
+            <li key={r}>{r}</li>
+          ))}
+        </ul>
+      )}
+      {img.review && <ImageReview review={img.review} />}
+      <dl className="civ-settings">
+        {imageSettingRows(img).map(([k, v]) => (
+          <div key={k}>
+            <dt>{k}</dt>
+            <dd>{v}</dd>
+          </div>
+        ))}
+      </dl>
+      <div className="field">
+        <span className="label-text">プロンプト</span>
+        <div className="civ-text">{img.positive || "（なし）"}</div>
+      </div>
+      <div className="field">
+        <span className="label-text">ネガティブ</span>
+        <div className="civ-text">{img.negative || "（なし）"}</div>
+      </div>
+      {img.tags.length > 0 && (
+        <details>
+          <summary className="muted" style={{ cursor: "pointer" }}>
+            タガーが推定したタグ（{img.tags.length}）
+          </summary>
+          <p className="code" style={{ marginTop: 8 }}>
+            {img.tags.join(", ")}
+          </p>
+        </details>
+      )}
+
+      <div className="row-actions">
+        <button type="button" className="btn primary flame-btn" onClick={() => ops.regenerate(img, true)}>
+          同じ設定で再生成
+        </button>
+        <button type="button" className="btn" onClick={() => ops.regenerate(img, false)}>
+          シードだけ変える
+        </button>
+        <button type="button" className="btn" onClick={() => ops.regenerate(img, false, true)} title="この画像をもとの画像にして、同じプロンプト・設定で焼き直します（焼成の画面で強さを選べます）">
+          この画像で img2img
+        </button>
+      </div>
+      <div className="row-actions">
+        <button type="button" className="btn" onClick={() => copyText(img.positive, "プロンプト")} disabled={!img.positive}>
+          プロンプトをコピー
+        </button>
+        <button type="button" className="btn" onClick={() => ops.upscale(img)} disabled={ops.upscaling != null || !ops.canUpscale} title={up.title}>
+          {up.text}
+        </button>
+        <button type="button" className="btn" onClick={() => ops.exportIds([img.id])} disabled={ops.exporting}>
+          書き出す
+        </button>
+        <button type="button" className="btn" onClick={() => ops.review(img)} disabled={ops.reviewing != null || !ops.canReview} title={rv.title}>
+          {rv.text}
+        </button>
+      </div>
+      <div className="row-actions">
+        <button type="button" className="btn" onClick={onView}>
+          ビュワーで見る
+        </button>
+        <button type="button" className="btn" onClick={() => ops.reveal(img)}>
+          エクスプローラーで表示
+        </button>
+        {img.verdict === "fired" ? (
+          <button type="button" className="btn" onClick={() => ops.changeVerdict(img, "cracked")} title="破綻している画像として、ひび割れに移します（破綻判定の学習データになります）">
+            ひび割れとして棄却する
+          </button>
+        ) : (
+          <button type="button" className="btn primary" onClick={() => ops.changeVerdict(img, "fired")} title="誤判定として、焼き上がりに戻します（破綻判定の学習データになります）">
+            焼き上がりに戻す（誤判定）
+          </button>
+        )}
+      </div>
+      <SameRefs img={img} onOpen={(list, i) => ops.openSame(img, list, i)} />
+    </section>
+  );
+}
+
+/** 複数選んでいるとき: 選んだものの数と、まとめての操作（焼いた画像 2 枚なら並べて比べる） */
+export function OutPickedSummary({
+  list,
+  exporting,
+  onCompare,
+  onViewImages,
+  onViewRefs,
+  onExport,
+  onFavorite,
+  onClear,
+}: {
+  list: OutItem[];
+  exporting: boolean;
+  onCompare: () => void;
+  onViewImages: () => void;
+  onViewRefs: () => void;
+  onExport: () => void;
+  onFavorite: (on: boolean) => void;
+  onClear: () => void;
+}) {
+  const images = list.flatMap((i) => (i.kind === "image" ? [i] : []));
+  const refs = list.flatMap((i) => (i.kind === "ref" ? [i] : []));
+  const rated = images.filter((i) => i.rating > 0).length;
+  const favs = refs.filter((r) => r.favoriteAt != null).length;
+  return (
+    <section className="card picked-summary" aria-label="選んだもの">
+      <h2>{list.length} 枚を選んでいます</h2>
+      <span className="muted">
+        {[images.length ? `焼いた画像 ${images.length} 枚` : "", refs.length ? `作例 ${refs.length} 枚` : "", rated ? `★ ${rated} 枚` : "", favs ? `お気に入り ${favs} 枚` : ""].filter(Boolean).join("・")}
+      </span>
+      <div className="picked-thumbs">
+        {list.slice(0, 12).map((it) => (it.kind === "image" ? <img key={`i-${it.id}`} src={fileUrl(it.path)} alt="" loading="lazy" /> : <RefThumb key={`r-${it.id}`} r={it} compact />))}
+      </div>
+      {list.length > 12 && <span className="muted">ほか {list.length - 12} 枚</span>}
+      <div className="row-actions">
+        {images.length === 2 && (
+          <button type="button" className="btn primary" onClick={onCompare}>
+            2 枚を並べて比べる
+          </button>
+        )}
+        {images.length > 0 && (
+          <button type="button" className="btn" onClick={onViewImages}>
+            {refs.length > 0 ? `焼いた画像 ${images.length} 枚をビュワーで見る` : "ビュワーで見る"}
+          </button>
+        )}
+        {refs.length > 0 && (
+          <button type="button" className="btn" onClick={onViewRefs}>
+            {images.length > 0 ? `作例 ${refs.length} 枚をビュワーで見る` : "ビュワーで見る"}
+          </button>
+        )}
+        {images.length > 0 && (
+          <button type="button" className="btn" onClick={onExport} disabled={exporting}>
+            {exporting ? "書き出し中…" : `${images.length} 枚を書き出す`}
+          </button>
+        )}
+        {refs.length > 0 && favs < refs.length && (
+          <button type="button" className="btn fav-toggle" onClick={() => onFavorite(true)}>
+            <Icon name="heart" size={16} />
+            お気に入りにする
+          </button>
+        )}
+        {favs > 0 && (
+          <button type="button" className="btn" onClick={() => onFavorite(false)}>
+            お気に入りから外す{favs < refs.length ? `（${favs} 枚）` : ""}
+          </button>
+        )}
+        <button type="button" className="btn" onClick={onClear}>
+          選ぶのをやめる
+        </button>
+      </div>
+      <p className="muted" style={{ margin: 0 }}>
+        Ctrl＋クリックで足す・外す、Shift＋クリックで範囲、Ctrl+A ですべて、Esc で選ぶのをやめます。焼いた画像を 2 枚選ぶと、並べて比べられます。
+      </p>
+    </section>
+  );
+}

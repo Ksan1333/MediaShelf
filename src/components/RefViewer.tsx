@@ -2,17 +2,19 @@
 // 拡大縮小と、操作の帯（情報・お気に入り・焼成の画面に反映・プロンプトをコピー・元のページ・場所を開く・削除・その他）、
 // 右に情報の欄（投稿者・投稿・生成の設定・使われたモデル〔手持ちにないものはダウンロード〕・プロンプト）。
 // どの画面からでも openRefViewer() で開き、App に置いた <RefViewerHost /> が描く。
+// 舞台・下の帯・キーの受け方は、窯出しの画像のビュワーと共通（viewerKit.tsx）。
 //
 // キー: ← → ↑ ↓・Space・Backspace・PageUp/PageDown で前後、Home/End で最初と最後、Ctrl+← → で前後の投稿、
 // Ctrl+ホイール・Ctrl+＋/－ で拡大縮小（100〜400%。100% が画面に合わせた大きさ）、Ctrl+0 で画面に合わせる、
 // R で回す、S でスライドショー（右クリックで間隔）、I で情報の欄、F でお気に入り、F11 で画像だけ、Delete で削除、
 // Esc で画像だけをやめる／閉じる。ホイールで前後、拡大しているときはドラッグで動かす。画像を押してもめくらない。
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent } from "react";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { Icon } from "./icons";
 import { ask, openMenu, toast, type MenuItem } from "./Overlay";
 import { RefModels, RefSource, type ModelCtx } from "./RefInfo";
 import { RefThumb } from "./RefMedia";
+import { copyText, fileName, folderOf, groupTarget, kindOf, useFocusOnOpen, useLocalFlag, useSlideshow, useStage, useViewerKeys, ViewerControls } from "./viewerKit";
 import { api, fileUrl, type FirePreset, type RefView } from "../lib/api";
 import { settingRows } from "../lib/civitai";
 import { fmtSaved, isVideoRef, presetFromRef } from "../lib/refs";
@@ -99,43 +101,8 @@ export function RefViewerHost({ onUse, onOpenSite, models }: { onUse: (p: FirePr
 // ---- 覚えておくもの（この PC のこの画面だけ） ----
 const INFO_KEY = "kiln.refViewer.info";
 const INTERVAL_KEY = "kiln.refViewer.interval";
-function readLocal<T>(key: string, fallback: T): T {
-  try {
-    const v = localStorage.getItem(key);
-    return v == null ? fallback : (JSON.parse(v) as T);
-  } catch {
-    return fallback;
-  }
-}
-function writeLocal(key: string, value: unknown) {
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    // 覚えられなくても動く
-  }
-}
 
-const ZOOM_MIN = 1;
-const ZOOM_MAX = 4;
-const ZOOM_STEP = 1.25;
-/** 画像のまわりのすき間 */
-const MARGIN = 12;
-const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
-/** 文字を打つ欄（つまみ・チェックは除く） */
-const typing = (el: EventTarget | null) =>
-  el instanceof HTMLElement &&
-  (el.isContentEditable ||
-    el.tagName === "TEXTAREA" ||
-    el.tagName === "SELECT" ||
-    (el instanceof HTMLInputElement && !["range", "checkbox", "radio", "button"].includes(el.type)));
-const pressable = (el: EventTarget | null) => el instanceof HTMLElement && ["BUTTON", "A", "SUMMARY"].includes(el.tagName);
-const fileName = (p: string) => p.split(/[\\/]/).pop() ?? p;
-const folderOf = (p: string) => p.slice(0, Math.max(0, p.length - fileName(p).length - 1));
 const titleOf = (r: RefView) => r.author ?? `画像 #${r.sourceId}`;
-function kindOf(p: string): string {
-  const ext = (fileName(p).split(".").pop() ?? "").toLowerCase();
-  return { png: "PNG 画像", jpg: "JPEG 画像", jpeg: "JPEG 画像", webp: "WebP 画像", gif: "GIF 画像", avif: "AVIF 画像" }[ext] ?? (ext ? `${ext.toUpperCase()} ファイル` : "—");
-}
 
 function inScope(r: RefView, s: RefScope | null, ids: Set<string> | null): boolean {
   if (!s) return true;
@@ -150,12 +117,6 @@ function pickStart(list: RefView[], req: RefViewerRequest): number | null {
   const hit = list.find((r) => (req.startId != null && r.id === req.startId) || (req.startSourceId != null && r.sourceId === req.startSourceId));
   return (hit ?? list[0])?.id ?? null;
 }
-
-const copy = (text: string, what: string) =>
-  navigator.clipboard
-    .writeText(text)
-    .then(() => toast(`${what}をコピーしました`, "good"))
-    .catch((e) => toast(`コピーできませんでした: ${String(e)}`, "bad"));
 
 function RefViewer({
   req,
@@ -181,29 +142,11 @@ function RefViewer({
       req,
     );
   });
-  const [info, setInfoState] = useState<boolean>(() => readLocal(INFO_KEY, true));
+  const [info, setInfo] = useLocalFlag(INFO_KEY, true);
   const [full, setFull] = useState(false);
-  const [playing, setPlaying] = useState(false);
-  const [interval, setIntervalState] = useState<number>(() => readLocal(INTERVAL_KEY, 5));
   const [applying, setApplying] = useState(false);
-  const [zoom, setZoom] = useState(1);
-  const [rot, setRot] = useState(0);
-  const [pan, setPan] = useState({ x: 0, y: 0 });
-  const [nat, setNat] = useState<{ w: number; h: number } | null>(null);
-  const [stage, setStage] = useState({ w: 0, h: 0 });
   const rootRef = useRef<HTMLDivElement>(null);
-  const stageRef = useRef<HTMLDivElement>(null);
   const curItemRef = useRef<HTMLButtonElement>(null);
-  const drag = useRef<{ x: number; y: number; px: number; py: number } | null>(null);
-
-  const setInfo = (v: boolean) => {
-    setInfoState(v);
-    writeLocal(INFO_KEY, v);
-  };
-  const setInterval_ = (s: number) => {
-    setIntervalState(s);
-    writeLocal(INTERVAL_KEY, s);
-  };
 
   // 並べるものを渡されなければ、保存した作例をすべて読む
   useEffect(() => {
@@ -226,11 +169,7 @@ function RefViewer({
   }, []);
 
   // 開いたらビュワーにフォーカスし、閉じたら元の場所に戻す
-  useEffect(() => {
-    const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    rootRef.current?.focus();
-    return () => before?.focus();
-  }, []);
+  useFocusOnOpen(rootRef);
 
   const scopeIds = useMemo(() => (scope?.sourceIds ? new Set(scope.sourceIds) : null), [scope]);
   const list = useMemo(() => (all ? all.filter((r) => inScope(r, scope, scopeIds)) : []), [all, scope, scopeIds]);
@@ -238,14 +177,6 @@ function RefViewer({
   const index = Math.max(0, found);
   const cur = list[index] ?? null;
   const count = list.length;
-
-  // 画像が変わったら、拡大・回転・位置を戻す
-  useEffect(() => {
-    setZoom(1);
-    setRot(0);
-    setPan({ x: 0, y: 0 });
-    setNat(null);
-  }, [cur?.id]);
 
   // 一覧の中の今の作例が見えるようにする
   useEffect(() => {
@@ -261,112 +192,20 @@ function RefViewer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cur?.id, count]);
 
-  // 画像を出す場所の大きさ
-  useLayoutEffect(() => {
-    const el = stageRef.current;
-    if (!el) return;
-    const ro = new ResizeObserver(([e]) => setStage({ w: e.contentRect.width, h: e.contentRect.height }));
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-
-  // 大きさの計算（100% は画面に合わせた大きさ）
-  const nw = nat?.w || cur?.width || 1;
-  const nh = nat?.h || cur?.height || 1;
-  const turned = rot % 180 !== 0;
-  const bw = turned ? nh : nw;
-  const bh = turned ? nw : nh;
-  const fit = stage.w > MARGIN * 2 && stage.h > MARGIN * 2 ? Math.min((stage.w - MARGIN * 2) / bw, (stage.h - MARGIN * 2) / bh) : 0;
-  const scale = fit * zoom;
-  const maxX = Math.max(0, (bw * scale - stage.w) / 2 + MARGIN);
-  const maxY = Math.max(0, (bh * scale - stage.h) / 2 + MARGIN);
-  const clampPan = (x: number, y: number) => ({ x: clamp(x, -maxX, maxX), y: clamp(y, -maxY, maxY) });
-
   const go = (i: number) => {
-    const r = list[clamp(i, 0, count - 1)];
+    const r = list[Math.min(count - 1, Math.max(0, i))];
     if (r) setCurId(r.id);
   };
   const step = (d: number) => go(index + d);
   /** 前後の投稿の最初の作例の位置（なければ -1） */
-  const postTarget = (d: 1 | -1): number => {
-    if (!cur) return -1;
-    let i = index;
-    while (i + d >= 0 && i + d < count && list[i + d].postId === cur.postId) i += d;
-    i += d;
-    if (i < 0 || i >= count) return -1;
-    if (d < 0) {
-      const p = list[i].postId;
-      while (i - 1 >= 0 && list[i - 1].postId === p) i -= 1;
-    }
-    return i;
-  };
+  const postTarget = (d: 1 | -1): number => (cur ? groupTarget(list, index, d, (r) => r.postId) : -1);
   const postStep = (d: 1 | -1) => {
     const i = postTarget(d);
     if (i >= 0) go(i);
   };
-  const zoomTo = (z: number) => {
-    const nz = clamp(Math.round(z * 100) / 100, ZOOM_MIN, ZOOM_MAX);
-    setZoom(nz);
-    if (nz <= 1) setPan({ x: 0, y: 0 });
-    else setPan((p) => ({ x: (p.x * nz) / zoom, y: (p.y * nz) / zoom }));
-  };
-  const zoomBy = (f: number) => zoomTo(zoom * f);
-  const rotate = () => {
-    setRot((r) => (r + 90) % 360);
-    setPan({ x: 0, y: 0 });
-  };
-
-  // ホイール: 前後（Ctrl なら拡大縮小）。WebView の拡大・スクロールにさせないよう、受け身でない受け方にする
-  const wheelRef = useRef({ step, zoomBy });
-  wheelRef.current = { step, zoomBy };
-  useEffect(() => {
-    const el = stageRef.current;
-    if (!el) return;
-    let acc = 0;
-    let last = 0;
-    let lastStep = 0;
-    const onWheel = (e: WheelEvent) => {
-      e.preventDefault();
-      if (e.ctrlKey) {
-        wheelRef.current.zoomBy(e.deltaY < 0 ? 1.15 : 1 / 1.15);
-        return;
-      }
-      const now = performance.now();
-      if (now - last > 400) acc = 0;
-      last = now;
-      acc += e.deltaY;
-      // タッチパッドの惰性で何枚も進まないよう、めくった直後は少し待つ
-      if (Math.abs(acc) >= 60 && now - lastStep > 160) {
-        wheelRef.current.step(acc > 0 ? 1 : -1);
-        acc = 0;
-        lastStep = now;
-      }
-    };
-    el.addEventListener("wheel", onWheel, { passive: false });
-    return () => el.removeEventListener("wheel", onWheel);
-  }, []);
-
-  // スライドショー: 間隔ごとに次へ。最後の作例を出したら止まる
-  useEffect(() => {
-    if (!playing) return;
-    const t = setTimeout(() => {
-      if (index + 1 >= count - 1) setPlaying(false);
-      if (index + 1 < count) go(index + 1);
-    }, interval * 1000);
-    return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [playing, cur?.id, interval, count]);
-  const togglePlay = () => {
-    if (playing) return setPlaying(false);
-    if (count < 2) return;
-    if (index >= count - 1) go(0);
-    setPlaying(true);
-  };
-  const intervalMenu = (e: ReactMouseEvent) =>
-    openMenu(
-      e,
-      [3, 5, 10].map((s) => ({ label: `${s} 秒ごと${s === interval ? "（いま）" : ""}`, onSelect: () => setInterval_(s) })),
-    );
+  // 黒い舞台（拡大縮小・回す・ドラッグ・ホイールで前後）と、スライドショー（最後の作例を出したら止まる）
+  const stage = useStage(cur?.id ?? null, cur ? { w: cur.width, h: cur.height } : null, step);
+  const slideshow = useSlideshow(index, count, go, cur?.id, INTERVAL_KEY);
 
   // 使われたモデルを調べている間に閉じたら、調べ終わっても焼成の画面に移らない
   const alive = useRef(true);
@@ -463,10 +302,10 @@ function RefViewer({
         ]),
     "separator",
     { label: "この画像で img2img（焼成の画面へ）", onSelect: () => void apply(true), disabled: !cur || applying || isVideoRef(cur) },
-    { label: "ネガティブをコピー", onSelect: () => cur && copy(cur.negative, "ネガティブ"), disabled: !cur?.negative },
-    { label: "画像の場所（パス）をコピー", onSelect: () => cur && copy(cur.filePath, "画像の場所"), disabled: !cur },
+    { label: "ネガティブをコピー", onSelect: () => cur && copyText(cur.negative, "ネガティブ"), disabled: !cur?.negative },
+    { label: "画像の場所（パス）をコピー", onSelect: () => cur && copyText(cur.filePath, "画像の場所"), disabled: !cur },
     "separator",
-    { label: "回す（R）", onSelect: rotate, disabled: !cur },
+    { label: "回す（R）", onSelect: stage.rotate, disabled: !cur },
     { label: "画像だけにする（F11）", onSelect: () => setFull(true) },
   ];
   const stageMenu = (e: ReactMouseEvent) => {
@@ -475,7 +314,7 @@ function RefViewer({
       { label: favLabel, onSelect: () => void toggleFavorite() },
       { label: "焼成の画面に反映", onSelect: () => void apply(), disabled: !cur.prompt || applying },
       { label: "この画像で img2img", onSelect: () => void apply(true), disabled: applying || isVideoRef(cur) },
-      { label: "プロンプトをコピー", onSelect: () => copy(cur.prompt, "プロンプト"), disabled: !cur.prompt },
+      { label: "プロンプトをコピー", onSelect: () => copyText(cur.prompt, "プロンプト"), disabled: !cur.prompt },
       { label: "元のページを開く（サイトの画面）", onSelect: () => onOpenSite(cur.pageUrl) },
       { label: "場所を開く（エクスプローラー）", onSelect: reveal },
       "separator",
@@ -485,92 +324,29 @@ function RefViewer({
     ]);
   };
 
-  /** Tab でビュワーの外（後ろの画面）に出ないようにする */
-  function trapTab(e: KeyboardEvent) {
-    const root = rootRef.current;
-    if (!root) return;
-    const els = [...root.querySelectorAll<HTMLElement>("button:not(:disabled), input:not(:disabled)")].filter((el) => el.getClientRects().length > 0);
-    if (els.length === 0) return;
-    const i = els.indexOf(document.activeElement as HTMLElement);
-    if (e.shiftKey ? i <= 0 : i === -1 || i === els.length - 1) {
-      e.preventDefault();
-      (e.shiftKey ? els[els.length - 1] : els[0]).focus();
-    }
-  }
-
-  // キーは窓で受ける（メニュー・ダイアログを閉じてフォーカスが外れても効くように）。後ろの画面のキー操作には渡さない
-  const keyRef = useRef<(e: KeyboardEvent) => void>(() => {});
-  keyRef.current = (e: KeyboardEvent) => {
-    if (e.isComposing) return;
-    if (e.key === "Escape") {
-      e.preventDefault();
-      if (full) setFull(false);
-      else onClose();
-      return;
-    }
-    if (e.key === "F11") {
-      e.preventDefault();
-      setFull((f) => !f);
-      return;
-    }
-    if (e.key === "Tab") return trapTab(e);
-    if (typing(e.target)) return;
-    if (pressable(e.target) && (e.key === " " || e.key === "Enter")) return;
-    const ctrl = e.ctrlKey || e.metaKey;
-    const handled = (() => {
+  // キー（共通のキーと、Ctrl+← → で前後の投稿・F でお気に入り・Delete で削除）
+  useViewerKeys(() => ({
+    root: rootRef.current,
+    full,
+    setFull,
+    close: onClose,
+    go,
+    step,
+    index,
+    count,
+    stage,
+    hasItem: !!cur,
+    slideshow,
+    toggleInfo: () => setInfo(!info),
+    extra: (e, ctrl) => {
       if (ctrl && e.key === "ArrowLeft") return postStep(-1), true;
       if (ctrl && e.key === "ArrowRight") return postStep(1), true;
-      if (ctrl && (e.key === "+" || e.key === "=" || e.key === ";")) return zoomBy(ZOOM_STEP), true;
-      if (ctrl && e.key === "-") return zoomBy(1 / ZOOM_STEP), true;
-      if (ctrl && e.key === "0") return zoomTo(1), true;
       if (ctrl || e.altKey) return false;
-      switch (e.key) {
-        case "ArrowLeft":
-        case "ArrowUp":
-        case "PageUp":
-        case "Backspace":
-          return step(-1), true;
-        case "ArrowRight":
-        case "ArrowDown":
-        case "PageDown":
-        case " ":
-          return step(1), true;
-        case "Home":
-          return go(0), true;
-        case "End":
-          return go(count - 1), true;
-        case "r":
-        case "R":
-          return cur && rotate(), true;
-        case "s":
-        case "S":
-          return togglePlay(), true;
-        case "i":
-        case "I":
-          return setInfo(!info), true;
-        case "f":
-        case "F":
-          return void toggleFavorite(), true;
-        case "Delete":
-          return void remove(), true;
-        default:
-          return false;
-      }
-    })();
-    if (handled) e.preventDefault();
-  };
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      // 右クリックのメニュー・確認のダイアログの中のキーは、そちらに任せる
-      if (e.target instanceof Element && e.target.closest(".ctx-menu, dialog")) return;
-      e.stopPropagation();
-      // メニュー・ダイアログが開いている間は、ビュワーのキーにしない（Esc でビュワーだけ閉じてメニューを残さない）
-      if (document.querySelector(".ctx-menu, dialog[open]")) return;
-      keyRef.current(e);
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, []);
+      if (e.key === "f" || e.key === "F") return void toggleFavorite(), true;
+      if (e.key === "Delete") return void remove(), true;
+      return false;
+    },
+  }));
 
   const g = cur?.generation ?? null;
   const loading = !all && !error;
@@ -640,23 +416,8 @@ function RefViewer({
           </header>
         )}
 
-        <div
-          ref={stageRef}
-          className={`rv-stage${zoom > 1 ? " zoomed" : ""}`}
-          onContextMenu={stageMenu}
-          onPointerDown={(e) => {
-            if (zoom <= 1 || e.button !== 0) return;
-            drag.current = { x: e.clientX, y: e.clientY, px: pan.x, py: pan.y };
-            e.currentTarget.setPointerCapture(e.pointerId);
-          }}
-          onPointerMove={(e) => {
-            const d = drag.current;
-            if (d) setPan(clampPan(d.px + e.clientX - d.x, d.py + e.clientY - d.y));
-          }}
-          onPointerUp={() => (drag.current = null)}
-          onPointerCancel={() => (drag.current = null)}
-        >
-          {cur && fit > 0 && isVideoRef(cur) ? (
+        <div ref={stage.stageRef} className={`rv-stage${stage.zoom > 1 ? " zoomed" : ""}`} onContextMenu={stageMenu} {...stage.handlers}>
+          {cur && stage.fit > 0 && isVideoRef(cur) ? (
             // 動画はそのまま再生する（音は消して始める。下の操作で音を出せる）
             <video
               key={cur.id}
@@ -669,18 +430,18 @@ function RefViewer({
               loop
               muted
               playsInline
-              onLoadedMetadata={(e) => setNat({ w: e.currentTarget.videoWidth, h: e.currentTarget.videoHeight })}
-              style={{ width: nw * scale, height: nh * scale, transform: `translate(-50%, -50%) translate(${pan.x}px, ${pan.y}px) rotate(${rot}deg)` }}
+              onLoadedMetadata={(e) => stage.setNat({ w: e.currentTarget.videoWidth, h: e.currentTarget.videoHeight })}
+              style={stage.mediaStyle}
             />
-          ) : cur && fit > 0 ? (
+          ) : cur && stage.fit > 0 ? (
             <img
               key={cur.id}
               className="rv-img"
               src={fileUrl(cur.filePath)}
               alt={cur.prompt ? `作例: ${cur.prompt.slice(0, 80)}` : "作例の画像"}
               draggable={false}
-              onLoad={(e) => setNat({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
-              style={{ width: nw * scale, height: nh * scale, transform: `translate(-50%, -50%) translate(${pan.x}px, ${pan.y}px) rotate(${rot}deg)` }}
+              onLoad={(e) => stage.setNat({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
+              style={stage.mediaStyle}
             />
           ) : null}
           {loading && <p className="rv-empty">読み込んでいます…</p>}
@@ -697,22 +458,17 @@ function RefViewer({
         </div>
 
         {!full && (
-          <div className="rv-controls">
-            <div className="rv-slider-row">
-              <input
-                type="range"
-                className="rv-slider"
-                min={1}
-                max={Math.max(1, count)}
-                value={count ? index + 1 : 1}
-                disabled={count < 2}
-                onChange={(e) => go(Number(e.target.value) - 1)}
-                aria-label="何枚目を見るか"
-              />
-              <span className="rv-count">{count ? `${index + 1} / ${count}` : "0 / 0"}</span>
-            </div>
-            <div className="rv-buttons">
-              <div className="rv-group">
+          <ViewerControls
+            index={index}
+            count={count}
+            go={go}
+            step={step}
+            noun="作例"
+            stage={stage}
+            slideshow={slideshow}
+            hasItem={!!cur}
+            left={
+              <>
                 <button type="button" className="btn rv-pill" onClick={() => postStep(-1)} disabled={postTarget(-1) < 0} title="前の投稿の作例へ（Ctrl+←）">
                   <Icon name="skipBack" size={16} />
                   投稿
@@ -721,42 +477,9 @@ function RefViewer({
                   投稿
                   <Icon name="skipForward" size={16} />
                 </button>
-              </div>
-              <div className="rv-group center">
-                <button type="button" className="rv-round big" onClick={() => step(-1)} disabled={index === 0 || count === 0} aria-label="前の作例（←）" title="前の作例（←）">
-                  <Icon name="back" />
-                </button>
-                <button
-                  type="button"
-                  className={`rv-play${playing ? " on" : ""}`}
-                  onClick={togglePlay}
-                  onContextMenu={intervalMenu}
-                  disabled={count < 2}
-                  aria-label={playing ? "スライドショーを止める（S）" : `スライドショー（S）。${interval} 秒ごと・右クリックで間隔を変える`}
-                  title={playing ? "スライドショーを止める（S）" : `スライドショー（S）。${interval} 秒ごと・右クリックで間隔を変える`}
-                >
-                  <Icon name={playing ? "pause" : "play"} />
-                </button>
-                <button type="button" className="rv-round big" onClick={() => step(1)} disabled={index >= count - 1} aria-label="次の作例（→）" title="次の作例（→）">
-                  <Icon name="forward" />
-                </button>
-              </div>
-              <div className="rv-group end">
-                <button type="button" className="rv-round" onClick={() => zoomBy(1 / ZOOM_STEP)} disabled={!cur || zoom <= ZOOM_MIN} aria-label="縮小（Ctrl+－）" title="縮小（Ctrl+－）">
-                  <Icon name="zoomOut" size={18} />
-                </button>
-                <button type="button" className="btn rv-pill rv-zoom" onClick={() => zoomTo(1)} disabled={!cur} title="画面に合わせる（Ctrl+0）">
-                  {Math.round(zoom * 100)}%
-                </button>
-                <button type="button" className="rv-round" onClick={() => zoomBy(ZOOM_STEP)} disabled={!cur || zoom >= ZOOM_MAX} aria-label="拡大（Ctrl+＋）" title="拡大（Ctrl+＋）">
-                  <Icon name="zoomIn" size={18} />
-                </button>
-                <button type="button" className="rv-round" onClick={rotate} disabled={!cur} aria-label="回す（R）" title="回す（R）">
-                  <Icon name="rotate" size={18} />
-                </button>
-              </div>
-            </div>
-          </div>
+              </>
+            }
+          />
         )}
 
         {!full && (
@@ -779,7 +502,7 @@ function RefViewer({
             <button type="button" className="btn primary rv-pill" onClick={() => void apply()} disabled={!cur?.prompt || applying} title="同じプロンプト・設定（手持ちのモデル・LoRA）で、焼成の画面に入れます">
               {applying ? "使われたモデルを調べています…" : "焼成の画面に反映"}
             </button>
-            <button type="button" className="btn rv-pill" onClick={() => cur && copy(cur.prompt, "プロンプト")} disabled={!cur?.prompt}>
+            <button type="button" className="btn rv-pill" onClick={() => cur && copyText(cur.prompt, "プロンプト")} disabled={!cur?.prompt}>
               <Icon name="copy" size={16} />
               プロンプトをコピー
             </button>

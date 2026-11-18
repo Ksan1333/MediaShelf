@@ -1,19 +1,26 @@
 // 窯出し画面: 焼いた画像を「焼き上がり」と「ひび割れ・素焼き」に分けて一覧する。保存した作例（Civitai の画像）も
 // 「作例」のタブに並べ、「すべて」は焼き上がりと作例をいっしょに並べる。タグの絞り込みは焼いた画像と作例で同じもの。
+// 表示はレシピ帳の「作例」と同じ（2026-11-18）: 日ごとに区切ったカード（画像と、モデル・プロンプトの見出し）を並べ、
+// クリックで選ぶと右の欄に中身と操作が出る（一覧をスクロールしても見えたまま）。Windows のエクスプローラーと同じく、
+// Ctrl＋クリックで足す・外す、Shift＋クリックで範囲、Ctrl+A ですべて。焼いた画像を 2 枚選ぶと並べて比べられ、まとめて書き出せる。
+// ダブルクリック（Enter）で大きく見るビュワー（焼いた画像は OutViewer、作例は作例のビュワー）。1〜5 のキーで★。
 // 誤判定は手で直せる（直した結果は破綻判定の学習データになる）。
 // 後処理（アップスケール・書き出し）と、★の高い画像の傾向、焼いた画像と同じ設定の作例もここから。
 import { PageHeader } from "../components/PageHeader";
-import { useCallback, useEffect, useState, type MouseEvent as ReactMouseEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { ComparePanel } from "../components/ComparePanel";
 import { ImageFilterBar } from "../components/ImageFilterBar";
-import { ImageViewer } from "../components/ImageViewer";
 import { Icon } from "../components/icons";
-import { openMenu, toast } from "../components/Overlay";
+import { OutImageDetail, OutPickedSummary, type ImageOps } from "../components/OutDetail";
+import { OutViewer } from "../components/OutViewer";
+import { ask, openMenu, toast, type MenuItem } from "../components/Overlay";
+import { type ModelCtx } from "../components/RefInfo";
 import { RefThumb } from "../components/RefMedia";
+import { RefDetail } from "../components/RefsPanel";
 import { openRefViewer } from "../components/RefViewer";
-import { SameRefs } from "../components/SameRefs";
 import { TrendsPanel } from "../components/TrendsPanel";
+import { copyText } from "../components/viewerKit";
 import { isVideoRef, presetFromRef } from "../lib/refs";
 import {
   api,
@@ -39,14 +46,19 @@ import {
   type Settings,
   type Verdict,
 } from "../lib/api";
+import type { SitePanel } from "./SiteScreen";
 
 interface Props {
   baseUrl: string;
   connected: boolean;
   settings: Settings;
   onSettingsSaved: (s: Settings) => void;
-  /** 「同じ設定で再生成」「シードだけ変える」「傾向の設定を使う」が押されたとき */
+  /** 「同じ設定で再生成」「シードだけ変える」「傾向の設定を使う」「この設定で焼く」が押されたとき */
   onRegenerate: (preset: FirePreset) => void;
+  /** サイトの画面を開く（作例の元のページ・使われたモデル） */
+  onOpenSite: (url?: string, panel?: SitePanel) => void;
+  /** 作例に使われたモデルの手持ち・ダウンロード */
+  models: ModelCtx;
 }
 
 type Tab = OutFilter | "trends";
@@ -65,6 +77,8 @@ const TABS: { value: Tab; label: string; count?: (c: Counts, refs: number) => nu
 
 /** 並べる日時（焼いた画像は焼いた日時、作例は保存した日時） */
 const atOf = (i: OutItem) => (i.kind === "image" ? i.createdAt : i.savedAt);
+/** 選ぶときの名前（焼いた画像と作例の id は別々に振られている） */
+const keyOf = (i: OutItem) => (i.kind === "image" ? `i:${i.id}` : `r:${i.id}`);
 
 /** 一覧の画像の大きさ（覚えておく） */
 type Density = "s" | "m" | "l";
@@ -189,36 +203,23 @@ function ExportPanel({
   );
 }
 
-export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, onRegenerate }: Props) {
+export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, onRegenerate, onOpenSite, models }: Props) {
   const [tab, setTab] = useState<Tab>("fired");
   const [items, setItems] = useState<OutItem[]>([]);
-  // 焼いた画像（書き出し・比べる・画像の詳細で前後に移るのは、焼いた画像だけ）と作例
-  const images: ImageRecord[] = items.flatMap((i) => (i.kind === "image" ? [i] : []));
-  const refItems: RefView[] = items.flatMap((i) => (i.kind === "ref" ? [i] : []));
+  // 焼いた画像（書き出し・比べる・ビュワーで前後に移るのは、焼いた画像だけ）と作例
+  const images: ImageRecord[] = useMemo(() => items.flatMap((i) => (i.kind === "image" ? [i] : [])), [items]);
+  const refItems: RefView[] = useMemo(() => items.flatMap((i) => (i.kind === "ref" ? [i] : [])), [items]);
+  const [loaded, setLoaded] = useState(false);
   const [counts, setCounts] = useState<Counts>({ fired: 0, cracked: 0, bisque: 0 });
   const [refCount, setRefCount] = useState(0);
-  const [selected, setSelected] = useState<ImageRecord | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [exportOptions, setExportOptions] = useState<ExportOptions>(settings.export);
   const [minRating, setMinRating] = useState(0);
   const [exporting, setExporting] = useState(false);
   const [exported, setExported] = useState<ExportResult | null>(null);
-  const [upscaling, setUpscaling] = useState(false);
-  const [reviewing, setReviewing] = useState(false);
-
-  async function review(img: ImageRecord) {
-    setReviewing(true);
-    setError(null);
-    try {
-      setSelected(await api.visionReview(img.id));
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setReviewing(false);
-    }
-  }
-  const [showUpscaled, setShowUpscaled] = useState(true);
+  const [upscaling, setUpscaling] = useState<number | null>(null);
+  const [reviewing, setReviewing] = useState<number | null>(null);
   const [density, setDensityState] = useState<Density>(loadDensity);
   function setDensity(d: Density) {
     setDensityState(d);
@@ -228,13 +229,13 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
       // 覚えられなくても表示は変わる
     }
   }
-  // 比べる候補（最大2枚）と、比較を表示しているか
-  const [picked, setPicked] = useState<ImageRecord[]>([]);
+  // 選んでいるもの（1 つなら右の欄に中身を出す）。Shift＋クリックの範囲の起点
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const anchor = useRef<string | null>(null);
+  // 選んだ焼いた画像 2 枚を並べて比べているか
   const [comparing, setComparing] = useState(false);
-
-  function togglePick(img: ImageRecord) {
-    setPicked((cur) => (cur.some((p) => p.id === img.id) ? cur.filter((p) => p.id !== img.id) : [...cur, img].slice(-2)));
-  }
+  // 焼いた画像のビュワーで見ている（ids があれば、選んだ画像だけを並べる）
+  const [viewing, setViewing] = useState<{ startId: number; ids: number[] | null } | null>(null);
 
   useEffect(() => setExportOptions(settings.export), [settings.export]);
 
@@ -258,6 +259,7 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
         .then((list) => {
           setHasMore(list.length > shown);
           setItems(list.slice(0, shown));
+          setLoaded(true);
         })
         .catch((e) => setError(String(e)));
       api.outFacets(query).then(setFacets).catch(() => setFacets(null));
@@ -265,6 +267,12 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
     api.imageCounts().then(setCounts).catch(() => {});
     api.refsCount().then(setRefCount).catch(() => {});
   }, [tab, shown, tagKey, day]);
+
+  useEffect(reload, [reload]);
+  // 焼成中に新しい画像が出たら一覧を更新する
+  useEffect(() => onEvent<{ last: unknown }>("run-update", (u) => u.last && reload()), [reload]);
+  // 作例を保存し終えたら一覧を更新する
+  useEffect(() => onEvent<SaveUpdate>("refs-save", (u) => u.state === "done" && reload()), [reload]);
 
   // 一覧を日ごとに区切る（新しい順のまま）
   const groups: { day: string; items: OutItem[] }[] = [];
@@ -275,78 +283,119 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
     else groups.push({ day: d, items: [it] });
   }
 
-  useEffect(reload, [reload]);
-  // 焼成中に新しい画像が出たら一覧を更新する
-  useEffect(() => onEvent<{ last: unknown }>("run-update", (u) => u.last && reload()), [reload]);
-  // 作例を保存し終えたら一覧を更新する
-  useEffect(() => onEvent<SaveUpdate>("refs-save", (u) => u.state === "done" && reload()), [reload]);
+  // ---- 選ぶ（エクスプローラーと同じ） ----
 
-  // ---- 作例 ----
+  // 一覧から消えたもの（絞り込み・判定の変更・削除）は、選んだものからも外す
+  useEffect(() => {
+    setPicked((cur) => {
+      const keys = new Set(items.map(keyOf));
+      const next = new Set([...cur].filter((k) => keys.has(k)));
+      return next.size === cur.size ? cur : next;
+    });
+  }, [items]);
+
+  const pickedList = useMemo(() => items.filter((it) => picked.has(keyOf(it))), [items, picked]);
+  const pickedImages = pickedList.flatMap((i) => (i.kind === "image" ? [i] : []));
+  const pickedRefs = pickedList.flatMap((i) => (i.kind === "ref" ? [i] : []));
+  const current = pickedList.length === 1 ? pickedList[0] : null;
+  const many = pickedList.length > 1;
+
+  function pickOnly(it: OutItem) {
+    const k = keyOf(it);
+    setPicked(new Set([k]));
+    anchor.current = k;
+  }
+  const pickAll = () => setPicked(new Set(items.map(keyOf)));
+  const clearPicks = () => setPicked(new Set());
+
+  /** クリック: 1 つを選ぶ。Ctrl で足す・外す、Shift で起点からの範囲（Ctrl も押していれば足す） */
+  function clickCard(e: ReactMouseEvent | ReactKeyboardEvent, it: OutItem) {
+    const k = keyOf(it);
+    const ctrl = e.ctrlKey || e.metaKey;
+    if (e.shiftKey && anchor.current != null) {
+      const index = items.findIndex((x) => keyOf(x) === k);
+      const a = items.findIndex((x) => keyOf(x) === anchor.current);
+      const [lo, hi] = a < 0 ? [index, index] : [Math.min(a, index), Math.max(a, index)];
+      const range = items.slice(lo, hi + 1).map(keyOf);
+      setPicked((cur) => new Set(ctrl ? [...cur, ...range] : range));
+    } else if (ctrl) {
+      setPicked((cur) => {
+        const next = new Set(cur);
+        if (next.has(k)) next.delete(k);
+        else next.add(k);
+        return next;
+      });
+      anchor.current = k;
+    } else pickOnly(it);
+  }
+
+  function selectTab(t: Tab) {
+    setTab(t);
+    clearPicks();
+    setComparing(false);
+  }
+
+  // ---- 大きく見る ----
 
   /** 作例をビュワーで開く（今の一覧の作例を、同じ順に並べる） */
   function openRef(r: RefView) {
     openRefViewer({ items: refItems, startId: r.id, onChanged: reload, onClosed: reload });
   }
 
-  /** 焼いた画像と同じ設定の作例をビュワーで開く。閉じたら、その画像の詳細に戻る */
+  /** ビュワーで見る（焼いた画像は焼いた画像のビュワー、作例は作例のビュワー）。なければ、選んでいるもの・最初のもの */
+  function view(it?: OutItem | null) {
+    const t = it ?? current;
+    if (t?.kind === "ref") return openRef(t);
+    const start = t?.kind === "image" ? t : images[0];
+    if (start) setViewing({ startId: start.id, ids: null });
+    else if (refItems[0]) openRef(refItems[0]);
+  }
+  const viewPickedImages = () => pickedImages[0] && setViewing({ startId: pickedImages[0].id, ids: pickedImages.map((i) => i.id) });
+  const viewPickedRefs = () => openRefViewer({ items: pickedRefs, startId: pickedRefs[0]?.id ?? null, onChanged: reload, onClosed: reload });
+  const viewerImages = useMemo(() => {
+    if (!viewing?.ids) return images;
+    const ids = new Set(viewing.ids);
+    return images.filter((i) => ids.has(i.id));
+  }, [images, viewing]);
+
+  /** ビュワーを閉じた: 一覧で、最後に見ていた画像を選ぶ（選んだ画像だけを見ていたときは、選んだものをそのまま） */
+  function closeViewer(lastId: number | null) {
+    const all = viewing?.ids == null;
+    setViewing(null);
+    if (!all || lastId == null) return;
+    const k = `i:${lastId}`;
+    setPicked(new Set([k]));
+    anchor.current = k;
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-key="${k}"] .ref-card`)?.focus());
+  }
+
+  /** 焼いた画像と同じ設定の作例をビュワーで開く。閉じたら、見ていた画像のビュワーに戻る */
   function openSame(img: ImageRecord, list: SameRef[], index: number) {
-    setSelected(null);
+    const back = viewing;
+    setViewing(null);
     openRefViewer({
       items: list,
       startId: list[index]?.id ?? null,
       onChanged: reload,
-      onClosed: () => open(img),
+      onClosed: () => back && setViewing({ startId: img.id, ids: back.ids }),
     });
   }
 
-  /** 作例の設定を焼成の画面に入れる。img2img なら、作例の画像をもとの画像にする */
-  async function fireFromRef(r: RefView, img2img = false) {
-    try {
-      const out = await presetFromRef(r, { img2img });
-      onRegenerate(out.preset);
-    } catch (e) {
-      setError(String(e));
-    }
-  }
+  // ---- 焼いた画像の操作（右の欄・ビュワーで同じもの） ----
 
-  async function favoriteRef(r: RefView) {
-    try {
-      await api.refsSetFavorite([r.id], r.favoriteAt == null);
-      reload();
-    } catch (e) {
-      setError(String(e));
-    }
-  }
-
-  /** 作例の右クリックメニュー */
-  function refMenu(e: ReactMouseEvent, r: RefView) {
-    openMenu(e, [
-      { label: "開く", onSelect: () => openRef(r) },
-      { label: "この設定で焼く", onSelect: () => void fireFromRef(r) },
-      { label: "この画像で img2img", onSelect: () => void fireFromRef(r, true), disabled: isVideoRef(r) },
-      "separator",
-      { label: r.favoriteAt != null ? "お気に入りから外す" : "お気に入りにする", onSelect: () => void favoriteRef(r) },
-      {
-        label: "プロンプトをコピー",
-        disabled: !r.prompt,
-        onSelect: () =>
-          navigator.clipboard
-            .writeText(r.prompt)
-            .then(() => toast("プロンプトをコピーしました", "good"))
-            .catch((err) => setError(`コピーできませんでした: ${String(err)}`)),
-      },
-      { label: "エクスプローラーで表示", onSelect: () => revealItemInDir(r.filePath).catch((err) => setError(`エクスプローラーで開けませんでした: ${String(err)}`)) },
-    ]);
+  /** 一覧の画像の中身を書き換える（★・判定・アップスケール・レビュー） */
+  function patchImage(id: number, fields: Partial<ImageRecord>) {
+    setItems((cur) => cur.map((it) => (it.kind === "image" && it.id === id ? { ...it, ...fields } : it)));
   }
 
   async function changeVerdict(img: ImageRecord, verdict: Verdict) {
     try {
       await api.setImageVerdict(img.id, verdict);
-      setSelected((cur) => (cur && cur.id === img.id ? { ...cur, verdict } : cur));
+      patchImage(img.id, { verdict });
       reload();
       toast(verdict === "fired" ? "焼き上がりに戻しました" : "ひび割れとして棄却しました", "good");
     } catch (e) {
-      setError(String(e));
+      toast(String(e), "bad");
     }
   }
 
@@ -358,6 +407,7 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
   async function regenerate(img: ImageRecord, keepSeed: boolean, img2img = false) {
     try {
       const s = await api.imageSummary(img.id);
+      setViewing(null);
       onRegenerate({
         label: img2img ? "窯出しの画像（img2img）" : "窯出しの画像の設定",
         initImage: img2img ? { path: img.path } : img.initImage ? { path: img.initImage, denoise: img.initDenoise } : null,
@@ -371,72 +421,53 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
         loras: s.loras ?? [],
       });
     } catch (e) {
-      setError(String(e));
+      toast(String(e), "bad");
     }
   }
 
   /** ★を付ける。toggle なら、同じ★をもう一度押すと外す（キーの 1〜5 はそのまま付け、0 で外す） */
   async function rate(img: ImageRecord, rating: number, toggle = true) {
     const next = toggle && img.rating === rating ? 0 : rating;
+    patchImage(img.id, { rating: next });
     try {
       await api.setImageRating(img.id, next);
-      setSelected((cur) => (cur && cur.id === img.id ? { ...cur, rating: next } : cur));
-      reload();
     } catch (e) {
-      setError(String(e));
+      toast(`★を付けられませんでした: ${String(e)}`, "bad");
+      reload();
     }
   }
 
   function reveal(img: ImageRecord) {
-    revealItemInDir(img.upscaled ?? img.path).catch((e) => setError(`エクスプローラーで開けませんでした: ${String(e)}`));
-  }
-
-  /** 一覧の画像の右クリックメニュー */
-  function tileMenu(e: ReactMouseEvent, img: ImageRecord) {
-    const isPicked = picked.some((p) => p.id === img.id);
-    openMenu(e, [
-      { label: "開く", onSelect: () => open(img) },
-      { label: isPicked ? "比べる候補から外す" : "比べる候補にする", onSelect: () => togglePick(img) },
-      "separator",
-      { label: "同じ設定で再生成", onSelect: () => regenerate(img, true) },
-      { label: "シードだけ変える", onSelect: () => regenerate(img, false) },
-      { label: "この画像で img2img", onSelect: () => regenerate(img, false, true) },
-      "separator",
-      { label: "書き出す", onSelect: () => exportIds([img.id]), disabled: exporting },
-      {
-        label: "プロンプトをコピー",
-        onSelect: () =>
-          navigator.clipboard
-            .writeText(img.positive)
-            .then(() => toast("プロンプトをコピーしました", "good"))
-            .catch((err) => setError(`コピーできませんでした: ${String(err)}`)),
-      },
-      { label: "エクスプローラーで表示", onSelect: () => reveal(img) },
-      "separator",
-      img.verdict === "fired"
-        ? { label: "ひび割れとして棄却する", onSelect: () => changeVerdict(img, "cracked"), danger: true }
-        : { label: "焼き上がりに戻す（誤判定）", onSelect: () => changeVerdict(img, "fired") },
-    ]);
+    revealItemInDir(img.upscaled ?? img.path).catch((e) => toast(`エクスプローラーで開けませんでした: ${String(e)}`, "bad"));
   }
 
   async function upscale(img: ImageRecord) {
-    setUpscaling(true);
-    setError(null);
+    setUpscaling(img.id);
     try {
       const updated = await api.upscaleImage(baseUrl, img.id);
-      setSelected(updated);
-      setShowUpscaled(true);
+      patchImage(img.id, updated);
+      toast("アップスケールしました", "good");
       reload();
     } catch (e) {
-      setError(String(e));
+      toast(String(e), "bad");
     } finally {
-      setUpscaling(false);
+      setUpscaling(null);
+    }
+  }
+
+  async function review(img: ImageRecord) {
+    setReviewing(img.id);
+    try {
+      patchImage(img.id, await api.visionReview(img.id));
+    } catch (e) {
+      toast(String(e), "bad");
+    } finally {
+      setReviewing(null);
     }
   }
 
   async function exportIds(ids: number[]) {
     setExporting(true);
-    setError(null);
     setExported(null);
     try {
       // 選んだ書き出し設定は次回のために残す
@@ -445,32 +476,274 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
         await api.saveSettings(next);
         onSettingsSaved(next);
       }
-      setExported(await api.exportImages(ids, exportOptions));
+      const res = await api.exportImages(ids, exportOptions);
+      setExported(res);
+      toast(res.failed.length > 0 ? `${res.written.length} 枚を書き出しました（${res.failed.length} 枚は書き出せませんでした）` : `${res.written.length} 枚を書き出しました`, res.failed.length > 0 ? "bad" : "good");
     } catch (e) {
-      setError(String(e));
+      toast(String(e), "bad");
     } finally {
       setExporting(false);
     }
   }
 
-  /** 画像を大きく開く（モーダル）。前後へ移るときもこれを使う */
-  function open(img: ImageRecord) {
-    setSelected(img);
-    setShowUpscaled(true);
-    setCopied(false);
-  }
-  const [copied, setCopied] = useState(false);
-  async function copyPrompt(text: string) {
+  const ops: ImageOps = {
+    rate: (img, n, toggle = true) => void rate(img, n, toggle),
+    regenerate: (img, keepSeed, img2img = false) => void regenerate(img, keepSeed, img2img),
+    changeVerdict: (img, v) => void changeVerdict(img, v),
+    upscale: (img) => void upscale(img),
+    upscaling,
+    canUpscale: connected,
+    upscaleFactor: settings.upscale_factor,
+    exportIds: (ids) => void exportIds(ids),
+    exporting,
+    review: (img) => void review(img),
+    reviewing,
+    canReview: !!settings.vision_model,
+    reveal,
+    openSame,
+  };
+
+  // ---- 作例の操作（レシピ帳の作例と同じ） ----
+
+  /** 作例の設定を焼成の画面に入れる。img2img なら、作例の画像をもとの画像にする */
+  async function fireFromRef(r: RefView, img2img = false) {
     try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
+      const out = await presetFromRef(r, { img2img });
+      onRegenerate(out.preset);
     } catch (e) {
-      setError(`コピーできませんでした: ${String(e)}`);
+      toast(String(e), "bad");
     }
   }
 
+  /** お気に入りにする（`on`）・外す。すでにそうなっているものは飛ばす */
+  async function setFavorite(list: RefView[], on: boolean) {
+    const ids = new Set(list.filter((r) => (r.favoriteAt != null) !== on).map((r) => r.id));
+    if (ids.size === 0) return;
+    try {
+      await api.refsSetFavorite([...ids], on);
+      const now = Math.floor(Date.now() / 1000);
+      setItems((cur) => cur.map((it) => (it.kind === "ref" && ids.has(it.id) ? { ...it, favoriteAt: on ? now : null } : it)));
+      if (ids.size > 1) toast(on ? `${ids.size} 枚をお気に入りにしました` : `${ids.size} 枚をお気に入りから外しました`, on ? "good" : undefined);
+    } catch (e) {
+      toast(String(e), "bad");
+    }
+  }
+  /** 全部お気に入りなら外し、そうでなければ全部お気に入りにする */
+  const toggleFavorite = (list: RefView[]) => void setFavorite(list, !list.every((r) => r.favoriteAt != null));
+
+  async function removeRefs(list: RefView[]) {
+    if (list.length === 0) return;
+    const one = list.length === 1;
+    const ok = await ask({
+      title: one ? "この作例を削除しますか？" : `選んだ ${list.length} 枚の作例を削除しますか？`,
+      message: "保存した画像のファイルも消します（Civitai の元のページには残っています）。",
+      ok: one ? "削除する" : `${list.length} 枚を削除する`,
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      if (one) await api.refsDelete(list[0].id);
+      else await api.refsDeleteMany(list.map((r) => r.id));
+      toast(one ? "作例を削除しました" : `作例を ${list.length} 枚削除しました`);
+    } catch (e) {
+      toast(String(e), "bad");
+    }
+    clearPicks();
+    reload();
+  }
+
+  // ---- 右クリックのメニュー ----
+
+  function imageMenu(img: ImageRecord): MenuItem[] {
+    return [
+      { label: "ビュワーで見る", onSelect: () => setViewing({ startId: img.id, ids: null }) },
+      { label: "同じ設定で再生成", onSelect: () => void regenerate(img, true) },
+      { label: "シードだけ変える", onSelect: () => void regenerate(img, false) },
+      { label: "この画像で img2img", onSelect: () => void regenerate(img, false, true) },
+      "separator",
+      { label: "書き出す", onSelect: () => void exportIds([img.id]), disabled: exporting },
+      { label: "プロンプトをコピー", onSelect: () => copyText(img.positive, "プロンプト"), disabled: !img.positive },
+      { label: "エクスプローラーで表示", onSelect: () => reveal(img) },
+      "separator",
+      { label: "すべて選ぶ（Ctrl+A）", onSelect: pickAll },
+      "separator",
+      img.verdict === "fired"
+        ? { label: "ひび割れとして棄却する", onSelect: () => void changeVerdict(img, "cracked"), danger: true }
+        : { label: "焼き上がりに戻す（誤判定）", onSelect: () => void changeVerdict(img, "fired") },
+    ];
+  }
+
+  function refMenu(r: RefView): MenuItem[] {
+    return [
+      { label: "ビュワーで見る", onSelect: () => openRef(r) },
+      { label: "この設定で焼く", onSelect: () => void fireFromRef(r) },
+      { label: "この画像で img2img", onSelect: () => void fireFromRef(r, true), disabled: isVideoRef(r) },
+      "separator",
+      { label: r.favoriteAt != null ? "お気に入りから外す（F）" : "お気に入りにする（F）", onSelect: () => toggleFavorite([r]) },
+      { label: "プロンプトをコピー", onSelect: () => copyText(r.prompt, "プロンプト"), disabled: !r.prompt },
+      { label: "元のページを開く（サイトの画面）", onSelect: () => onOpenSite(r.pageUrl) },
+      { label: "エクスプローラーで表示", onSelect: () => revealItemInDir(r.filePath).catch((err) => toast(`エクスプローラーで開けませんでした: ${String(err)}`, "bad")) },
+      "separator",
+      { label: "すべて選ぶ（Ctrl+A）", onSelect: pickAll },
+      "separator",
+      { label: "削除（Delete）", onSelect: () => void removeRefs([r]), danger: true },
+    ];
+  }
+
+  function cardMenu(e: ReactMouseEvent, it: OutItem) {
+    // 選んだものの上なら、選んだものすべてへの操作
+    if (many && picked.has(keyOf(it))) {
+      const ni = pickedImages.length;
+      const nr = pickedRefs.length;
+      const allFav = nr > 0 && pickedRefs.every((r) => r.favoriteAt != null);
+      openMenu(e, [
+        ...(ni === 2 ? [{ label: "2 枚を並べて比べる", onSelect: () => setComparing(true) }] : []),
+        ...(ni > 0 ? [{ label: nr > 0 ? `選んだ焼いた画像 ${ni} 枚をビュワーで見る` : `選んだ ${ni} 枚をビュワーで見る`, onSelect: viewPickedImages }] : []),
+        ...(nr > 0 ? [{ label: ni > 0 ? `選んだ作例 ${nr} 枚をビュワーで見る` : `選んだ ${nr} 枚をビュワーで見る`, onSelect: viewPickedRefs }] : []),
+        ...(ni > 0 ? [{ label: `選んだ焼いた画像 ${ni} 枚を書き出す`, onSelect: () => void exportIds(pickedImages.map((i) => i.id)), disabled: exporting }] : []),
+        ...(nr > 0 ? [{ label: allFav ? `選んだ作例 ${nr} 枚をお気に入りから外す（F）` : `選んだ作例 ${nr} 枚をお気に入りにする（F）`, onSelect: () => void setFavorite(pickedRefs, !allFav) }] : []),
+        "separator",
+        { label: "すべて選ぶ（Ctrl+A）", onSelect: pickAll, disabled: picked.size === items.length },
+        { label: "選ぶのをやめる（Esc）", onSelect: clearPicks },
+        ...(nr > 0 && ni === 0 ? ["separator" as const, { label: `選んだ ${nr} 枚の作例を削除（Delete）`, onSelect: () => void removeRefs(pickedRefs), danger: true }] : []),
+      ]);
+      return;
+    }
+    // 選んでいないものなら、それだけを選ぶ（エクスプローラーと同じ）
+    pickOnly(it);
+    openMenu(e, it.kind === "image" ? imageMenu(it) : refMenu(it));
+  }
+
+  /** 一覧のキー: Ctrl+A ですべて、Esc で選ぶのをやめる、1〜5 で★（0 で外す）、F で作例のお気に入り、Delete で作例を削除 */
+  function gridKey(e: ReactKeyboardEvent) {
+    const ctrl = e.ctrlKey || e.metaKey;
+    if (ctrl && (e.key === "a" || e.key === "A")) {
+      e.preventDefault();
+      pickAll();
+    } else if (e.key === "Escape" && picked.size > 0) {
+      e.preventDefault();
+      clearPicks();
+    } else if (!ctrl && !e.altKey && /^[0-5]$/.test(e.key) && current?.kind === "image") {
+      e.preventDefault();
+      void rate(current, Number(e.key), false);
+    } else if (!ctrl && !e.altKey && (e.key === "f" || e.key === "F") && pickedRefs.length > 0) {
+      e.preventDefault();
+      toggleFavorite(pickedRefs);
+    } else if (e.key === "Delete" && pickedRefs.length > 0 && pickedImages.length === 0) {
+      e.preventDefault();
+      void removeRefs(pickedRefs);
+    }
+  }
+
+  /** カードのボタンに付けるもの: クリックで選ぶ、ダブルクリック・Enter で大きく見る、Ctrl+Space で足す・外す、右クリックのメニュー */
+  function cardProps(it: OutItem): ButtonHTMLAttributes<HTMLButtonElement> {
+    const sel = picked.has(keyOf(it));
+    return {
+      type: "button",
+      className: `ref-card${sel ? " selected" : ""}${many && sel ? " multi" : ""}`,
+      "aria-pressed": sel,
+      onClick: (e) => clickCard(e, it),
+      onDoubleClick: (e) => {
+        if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+        view(it);
+      },
+      onKeyDown: (e) => {
+        if (e.key === " " && (e.ctrlKey || e.metaKey)) {
+          // Ctrl+Space: 足す・外す（エクスプローラーと同じ）
+          e.preventDefault();
+          clickCard(e, it);
+          return;
+        }
+        if (e.key !== "Enter" || e.repeat) return;
+        e.preventDefault();
+        pickOnly(it);
+        view(it);
+      },
+      onContextMenu: (e) => cardMenu(e, it),
+    };
+  }
+
+  function card(it: OutItem) {
+    const k = keyOf(it);
+    const check = many && picked.has(k) && (
+      <span className="ref-check" aria-hidden="true">
+        ✓
+      </span>
+    );
+    if (it.kind === "ref") {
+      const r = it;
+      const fav = r.favoriteAt != null;
+      return (
+        <div key={k} className="ref-cell" data-key={k}>
+          <button {...cardProps(r)} title={r.prompt || "プロンプトなし"}>
+            <RefThumb r={r} />
+            {check}
+            <span className="ref-cap">
+              <span className="ref-base">
+                {tab === "all" && <span className="visually-hidden">作例・</span>}
+                {r.baseModel || "—"}
+                {r.author ? `・${r.author}` : ""}
+              </span>
+              <span className="ref-prompt">{r.prompt || "（プロンプトなし）"}</span>
+            </span>
+          </button>
+          {tab === "all" && (
+            <span className="badge ref" aria-hidden="true">
+              作例
+            </span>
+          )}
+          <button
+            type="button"
+            className={`ref-fav${fav ? " on" : ""}`}
+            onClick={() => toggleFavorite([r])}
+            aria-pressed={fav}
+            aria-label={fav ? "お気に入りから外す" : "お気に入りにする"}
+            title={fav ? "お気に入りから外す（F）" : "お気に入りにする（F）"}
+          >
+            <Icon name={fav ? "heartOn" : "heart"} size={18} />
+          </button>
+        </div>
+      );
+    }
+    const img = it;
+    return (
+      <div key={k} className="ref-cell" data-key={k}>
+        <button {...cardProps(img)} title={img.positive || "プロンプトなし"}>
+          <img src={fileUrl(img.path)} alt="" loading="lazy" />
+          {check}
+          <span className="ref-cap">
+            <span className="ref-base">
+              <span className="visually-hidden">
+                {VERDICT_LABEL[img.verdict]}
+                {img.rating > 0 ? `・★${img.rating}` : ""}
+                {img.upscaled ? "・アップスケール済み" : ""}・
+              </span>
+              {img.checkpoint ? shortModelName(img.checkpoint) : "—"}・{img.width}×{img.height}
+            </span>
+            <span className="ref-prompt">{img.positive || "（プロンプトなし）"}</span>
+          </span>
+        </button>
+        {img.verdict !== "fired" && (
+          <span className={`badge ${img.verdict}`} aria-hidden="true">
+            {VERDICT_LABEL[img.verdict]}
+          </span>
+        )}
+        {(img.upscaled || img.rating > 0) && (
+          <span className="out-marks" aria-hidden="true">
+            {img.upscaled && (
+              <span className="out-mark" title="アップスケール済み">
+                HD
+              </span>
+            )}
+            {img.rating > 0 && <span className="out-mark stars">★{img.rating}</span>}
+          </span>
+        )}
+      </div>
+    );
+  }
+
   const targets = images.filter((i) => i.rating >= minRating);
-  const detailPath = selected ? (showUpscaled && selected.upscaled ? selected.upscaled : selected.path) : "";
+  const filtered = tagFilter.length > 0 || day !== null;
 
   return (
     <>
@@ -489,16 +762,7 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
       <div className="out-toolbar">
         <div className="pill-tabs" role="tablist" aria-label="表示する画像">
           {TABS.map((t) => (
-            <button
-              key={t.value}
-              type="button"
-              role="tab"
-              aria-selected={tab === t.value}
-              onClick={() => {
-                setTab(t.value);
-                setSelected(null);
-              }}
-            >
+            <button key={t.value} type="button" role="tab" aria-selected={tab === t.value} onClick={() => selectTab(t.value)}>
               {t.label}
               {t.count && <span className="pill-count">{t.count(counts, refCount).toLocaleString()}</span>}
             </button>
@@ -507,9 +771,7 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
         {tab !== "trends" && (
           <div className="out-tools">
             {tab !== "refs" && counts.fired + counts.cracked + counts.bisque > 0 && (
-              <span className="muted out-rate">
-                合格率 {Math.round((counts.fired / (counts.fired + counts.cracked + counts.bisque)) * 100)}%
-              </span>
+              <span className="muted out-rate">合格率 {Math.round((counts.fired / (counts.fired + counts.cracked + counts.bisque)) * 100)}%</span>
             )}
             <div className="density" role="group" aria-label="画像の大きさ">
               {DENSITIES.map((d) => (
@@ -540,7 +802,7 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
           )}
           <div style={{ display: "flex", gap: 8 }}>
             {exported.written[0] && (
-              <button type="button" className="btn" onClick={() => revealItemInDir(exported.written[0]).catch((e) => setError(String(e)))}>
+              <button type="button" className="btn" onClick={() => revealItemInDir(exported.written[0]).catch((e) => toast(String(e), "bad"))}>
                 フォルダを開く
               </button>
             )}
@@ -551,26 +813,12 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
         </section>
       )}
 
-      {tab !== "trends" && picked.length > 0 && !comparing && (
-        <section className="card" style={{ flexDirection: "row", alignItems: "center", gap: 12, flexWrap: "wrap" }} role="status">
-          <span>
-            比べる画像: {picked.length} / 2 枚{picked.length < 2 && "（もう1枚選んで「比べる」を押してください）"}
-          </span>
-          <button type="button" className="btn primary" disabled={picked.length < 2} onClick={() => setComparing(true)}>
-            並べて比べる
-          </button>
-          <button type="button" className="btn" onClick={() => setPicked([])}>
-            選び直す
-          </button>
-        </section>
-      )}
-
       {tab === "trends" ? (
         <TrendsPanel onUse={onRegenerate} />
-      ) : comparing && picked.length === 2 ? (
-        <ComparePanel a={picked[0]} b={picked[1]} onClose={() => setComparing(false)} />
+      ) : comparing && pickedImages.length === 2 ? (
+        <ComparePanel a={pickedImages[0]} b={pickedImages[1]} onClose={() => setComparing(false)} />
       ) : (
-        <div className="columns">
+        <div className="columns refs-columns">
           <div className="col-main">
             {exportOpen && tab !== "refs" && (
               <ExportPanel
@@ -580,15 +828,19 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
                 minRating={minRating}
                 onMinRating={setMinRating}
                 busy={exporting}
-                onExport={() => exportIds(targets.map((i) => i.id))}
+                onExport={() => void exportIds(targets.map((i) => i.id))}
                 onClose={() => setExportOpen(false)}
               />
             )}
-            {(items.length > 0 || tagFilter.length > 0 || day !== null) && (
-              <ImageFilterBar facets={facets} tags={tagFilter} day={day} onTags={setTagFilter} onDay={setDay} />
-            )}
+            {(items.length > 0 || filtered) && <ImageFilterBar facets={facets} tags={tagFilter} day={day} onTags={setTagFilter} onDay={setDay} />}
             {items.length === 0 ? (
-              tagFilter.length > 0 || day !== null ? (
+              !loaded ? (
+                <section className="card">
+                  <p className="muted" style={{ margin: 0 }}>
+                    読み込んでいます…
+                  </p>
+                </section>
+              ) : filtered ? (
                 <section className="card">
                   <h2>当てはまる{tab === "refs" ? "作例" : "画像"}がありません</h2>
                   <p className="muted" style={{ margin: 0 }}>
@@ -611,90 +863,53 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
                 </section>
               )
             ) : (
-              groups.map((g) => {
-                const rated = g.items.filter((i) => i.kind === "image" && i.rating > 0).length;
-                const refs = g.items.filter((i) => i.kind === "ref").length;
-                return (
-                  <section key={g.day} className="day-group" aria-label={dayLabel(g.day)}>
-                    <h2 className="day-head">
-                      {dayLabel(g.day)}
-                      <span className="day-count">{g.items.length}枚</span>
-                      {tab === "all" && refs > 0 && <span className="day-count">作例 {refs}</span>}
-                      {rated > 0 && <span className="day-count">★ {rated}</span>}
-                    </h2>
-                    <div className={`tile-grid density-${density}`}>
-                      {g.items.map((it) => {
-                        if (it.kind === "ref") {
-                          const r = it;
-                          return (
-                            <div key={`r-${r.id}`} className="tile ref-tile" onContextMenu={(e) => refMenu(e, r)}>
-                              <button
-                                type="button"
-                                className="tile-open"
-                                aria-label={`作例を開く${r.author ? `（${r.author}）` : ""}`}
-                                title={r.prompt || "プロンプトなし"}
-                                onClick={() => openRef(r)}
-                              >
-                                <RefThumb r={r} />
-                              </button>
-                              {tab === "all" && <span className="badge ref">作例</span>}
-                              {r.favoriteAt != null && (
-                                <span className="tile-fav" title="お気に入り">
-                                  <Icon name="heartOn" size={15} />
-                                </span>
-                              )}
-                              <div className="tile-meta" aria-hidden="true">
-                                <span className="tile-info">
-                                  {r.width}×{r.height}
-                                  {r.author ? `・${r.author}` : ""}
-                                </span>
-                              </div>
-                            </div>
-                          );
-                        }
-                        const img = it;
-                        const isPicked = picked.some((p) => p.id === img.id);
-                        return (
-                          <div key={img.id} className={`tile${isPicked ? " picked" : ""}`} onContextMenu={(e) => tileMenu(e, img)}>
-                            <button
-                              type="button"
-                              className="tile-open"
-                              aria-label={`${VERDICT_LABEL[img.verdict]}の画像を開く`}
-                              aria-haspopup="dialog"
-                              onClick={() => open(img)}
-                            >
-                              <img src={fileUrl(img.path)} alt="" loading="lazy" />
-                            </button>
-                            {img.verdict !== "fired" && <span className={`badge ${img.verdict}`}>{VERDICT_LABEL[img.verdict]}</span>}
-                            {img.upscaled && (
-                              <span className="tile-hd" title="アップスケール済み">
-                                HD
-                              </span>
-                            )}
-                            <button
-                              type="button"
-                              className="tile-pick"
-                              aria-pressed={isPicked}
-                              aria-label={isPicked ? "比べる候補から外す" : "比べる候補にする"}
-                              title={isPicked ? "比べる候補から外す" : "比べる候補にする"}
-                              onClick={() => togglePick(img)}
-                            >
-                              ✓
-                            </button>
-                            <div className="tile-meta" aria-hidden="true">
-                              {img.rating > 0 && <span className="tile-stars">{"★".repeat(img.rating)}</span>}
-                              <span className="tile-info">
-                                {img.width}×{img.height}
-                                {img.checkpoint ? `・${shortModelName(img.checkpoint)}` : ""}
-                              </span>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </section>
-                );
-              })
+              <>
+                {many ? (
+                  <div className="refs-toolbar picking" role="status">
+                    <span className="refs-picked">{pickedList.length} 枚を選んでいます</span>
+                    {pickedImages.length === 2 && (
+                      <button type="button" className="btn small primary" onClick={() => setComparing(true)}>
+                        2 枚を並べて比べる
+                      </button>
+                    )}
+                    <button type="button" className="btn small" onClick={() => (pickedImages.length > 0 ? viewPickedImages() : viewPickedRefs())}>
+                      ビュワーで見る
+                    </button>
+                    <button type="button" className="btn small" onClick={pickAll} disabled={picked.size === items.length}>
+                      すべて選ぶ
+                    </button>
+                    <button type="button" className="btn small" onClick={clearPicks}>
+                      選ぶのをやめる
+                    </button>
+                  </div>
+                ) : (
+                  <div className="refs-toolbar">
+                    <span className="muted">
+                      {items.length} 枚。ダブルクリック（Enter）で大きく見られます。Ctrl・Shift を押しながらクリックすると、複数選んで{tab === "refs" ? "まとめて削除" : "比べたり書き出したり"}できます
+                    </span>
+                    <button type="button" className="btn small" onClick={() => view()}>
+                      ビュワーで見る
+                    </button>
+                  </div>
+                )}
+                <div className="out-groups" onKeyDown={gridKey}>
+                  {groups.map((g) => {
+                    const rated = g.items.filter((i) => i.kind === "image" && i.rating > 0).length;
+                    const refs = g.items.filter((i) => i.kind === "ref").length;
+                    return (
+                      <section key={g.day} className="day-group" aria-label={dayLabel(g.day)}>
+                        <h2 className="day-head">
+                          {dayLabel(g.day)}
+                          <span className="day-count">{g.items.length}枚</span>
+                          {tab === "all" && refs > 0 && <span className="day-count">作例 {refs}</span>}
+                          {rated > 0 && <span className="day-count">★ {rated}</span>}
+                        </h2>
+                        <div className={`refs-grid out-grid density-${density}`}>{g.items.map(card)}</div>
+                      </section>
+                    );
+                  })}
+                </div>
+              </>
             )}
             {hasMore && (
               <div style={{ display: "flex", justifyContent: "center" }}>
@@ -705,174 +920,59 @@ export function KilnOutScreen({ baseUrl, connected, settings, onSettingsSaved, o
             )}
           </div>
 
-          {selected && (
-            <ImageViewer images={images} current={selected} src={detailPath} onSelect={open} onClose={() => setSelected(null)} onRate={(n) => rate(selected, n, false)}>
-              <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", paddingRight: 48 }}>
-                <span className={`badge ${selected.verdict}`} style={{ position: "static" }}>
-                  {VERDICT_LABEL[selected.verdict]}
-                </span>
-                <div className="stars" role="group" aria-label="評価">
-                  {[1, 2, 3, 4, 5].map((n) => (
-                    <button key={n} type="button" className={n <= selected.rating ? "on" : ""} aria-label={`星${n}`} onClick={() => rate(selected, n)}>
-                      ★
-                    </button>
-                  ))}
-                </div>
-              </div>
-              {selected.upscaled && (
-                <div className="segmented" role="group" aria-label="表示する画像" style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))" }}>
-                  <button type="button" aria-pressed={!showUpscaled} onClick={() => setShowUpscaled(false)}>
-                    元の画像
-                  </button>
-                  <button type="button" aria-pressed={showUpscaled} onClick={() => setShowUpscaled(true)}>
-                    アップスケール後
-                  </button>
-                </div>
-              )}
-              {selected.reasons.length > 0 && (
-                <ul style={{ margin: 0, paddingLeft: 20 }} className="muted">
-                  {selected.reasons.map((r) => (
-                    <li key={r}>{r}</li>
-                  ))}
-                </ul>
-              )}
-              {selected.review && (
-                <div className="card" style={{ background: "var(--panel-2)", padding: 14, gap: 6 }}>
-                  <strong style={{ fontSize: 14 }}>
-                    LLM のレビュー: {"★".repeat(selected.review.score)}
-                    {"☆".repeat(5 - selected.review.score)}・{selected.review.follows ? "指示どおり" : "指示と違う"}
-                  </strong>
-                  {selected.review.note && <span className="muted">{selected.review.note}</span>}
-                  {selected.review.issues.length > 0 && (
-                    <ul style={{ margin: 0, paddingLeft: 20, fontSize: 14 }}>
-                      {selected.review.issues.map((i) => (
-                        <li key={i}>{i}</li>
-                      ))}
-                    </ul>
-                  )}
-                  <span className="muted">
-                    LLM の見立てです。見落としや思い込みがあるので、判定は画像を見てご自分で決めてください。
-                  </span>
-                </div>
-              )}
-
-              <div className="viewer-section">
-                <div className="viewer-section-head">
-                  <h3>プロンプト</h3>
-                  <button type="button" className="btn" style={{ minHeight: 34, padding: "0 12px", fontSize: 13 }} onClick={() => copyPrompt(selected.positive)}>
-                    {copied ? "コピーしました" : "コピー"}
-                  </button>
-                </div>
-                <p className="code">{selected.positive}</p>
-                {selected.negative && (
-                  <details>
-                    <summary className="muted" style={{ cursor: "pointer" }}>
-                      ネガティブ
-                    </summary>
-                    <p className="code" style={{ marginTop: 8, color: "var(--sub)" }}>
-                      {selected.negative}
-                    </p>
-                  </details>
-                )}
-                {selected.tags.length > 0 && (
-                  <details>
-                    <summary className="muted" style={{ cursor: "pointer" }}>
-                      タガーが推定したタグ（{selected.tags.length}）
-                    </summary>
-                    <p className="code" style={{ marginTop: 8 }}>
-                      {selected.tags.join(", ")}
-                    </p>
-                  </details>
-                )}
-              </div>
-
-              <div className="viewer-section">
-                <h3>生成情報</h3>
-                <dl className="viewer-info">
-                  <dt>モデル</dt>
-                  <dd>{selected.checkpoint ?? "不明"}</dd>
-                  {selected.loras.length > 0 && (
-                    <>
-                      <dt>LoRA</dt>
-                      <dd>{selected.loras.join(", ")}</dd>
-                    </>
-                  )}
-                  <dt>大きさ</dt>
-                  <dd>
-                    {selected.width} × {selected.height}
-                  </dd>
-                  <dt>シード</dt>
-                  <dd>{selected.seed ?? "不明"}</dd>
-                  <dt>ステップ・CFG</dt>
-                  <dd>
-                    {selected.steps ?? "—"}・{selected.cfg ?? "—"}
-                  </dd>
-                  <dt>サンプラー</dt>
-                  <dd>{[selected.sampler, selected.scheduler].filter(Boolean).join("・") || "不明"}</dd>
-                  {selected.initImage && (
-                    <>
-                      <dt>img2img</dt>
-                      <dd title={selected.initImage}>
-                        強さ {selected.initDenoise?.toFixed(2) ?? "—"}・もとの画像 {selected.initImage.split(/[\\/]/).pop()}
-                      </dd>
-                    </>
-                  )}
-                  <dt>焼いた日時</dt>
-                  <dd>{new Date(selected.createdAt * 1000).toLocaleString("ja-JP")}</dd>
-                </dl>
-              </div>
-
-              <SameRefs img={selected} onOpen={(list, i) => openSame(selected, list, i)} />
-
-              <div className="viewer-section">
-                <h3>操作</h3>
-                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  <button type="button" className="btn primary flame-btn" onClick={() => regenerate(selected, true)}>
-                    同じ設定で再生成
-                  </button>
-                  <button type="button" className="btn" onClick={() => regenerate(selected, false)}>
-                    シードだけ変える
-                  </button>
-                  <button type="button" className="btn" onClick={() => regenerate(selected, false, true)} title="この画像をもとの画像にして、同じプロンプト・設定で焼き直します（焼成の画面で強さを選べます）">
-                    この画像で img2img
-                  </button>
-                </div>
-                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  <button type="button" className="btn" onClick={() => upscale(selected)} disabled={upscaling || !connected}>
-                    {upscaling ? "アップスケール中…" : `アップスケール（×${settings.upscale_factor}）${selected.upscaled ? "をやり直す" : ""}`}
-                  </button>
-                  <button type="button" className="btn" onClick={() => exportIds([selected.id])} disabled={exporting}>
-                    書き出す
-                  </button>
-                  <button type="button" className="btn" onClick={() => review(selected)} disabled={reviewing || !settings.vision_model}>
-                    {reviewing ? "見てもらっています…" : selected.review ? "LLM にもう一度見てもらう" : "LLM に見てもらう"}
-                  </button>
-                  <button type="button" className="btn" aria-pressed={picked.some((p) => p.id === selected.id)} onClick={() => togglePick(selected)}>
-                    {picked.some((p) => p.id === selected.id) ? "比べる候補から外す" : "比べる候補にする"}
-                  </button>
-                  <button type="button" className="btn" onClick={() => reveal(selected)}>
-                    エクスプローラーで表示
-                  </button>
-                </div>
-                {selected.verdict === "fired" ? (
-                  <button type="button" className="btn" onClick={() => changeVerdict(selected, "cracked")}>
-                    ひび割れとして棄却する
-                  </button>
-                ) : (
-                  <button type="button" className="btn primary" onClick={() => changeVerdict(selected, "fired")}>
-                    焼き上がりに戻す（誤判定）
-                  </button>
-                )}
-                {error && (
-                  <p className="error" role="alert">
-                    {error}
-                  </p>
-                )}
-              </div>
-            </ImageViewer>
-          )}
+          <aside className="col-side refs-side" aria-label="選んだもの">
+            {many ? (
+              <OutPickedSummary
+                list={pickedList}
+                exporting={exporting}
+                onCompare={() => setComparing(true)}
+                onViewImages={viewPickedImages}
+                onViewRefs={viewPickedRefs}
+                onExport={() => void exportIds(pickedImages.map((i) => i.id))}
+                onFavorite={(on) => void setFavorite(pickedRefs, on)}
+                onClear={clearPicks}
+              />
+            ) : current?.kind === "image" ? (
+              <OutImageDetail key={current.id} img={current} ops={ops} onView={() => view(current)} />
+            ) : current?.kind === "ref" ? (
+              <RefDetail
+                key={current.id}
+                r={current}
+                models={models}
+                onUse={onRegenerate}
+                onOpenSite={onOpenSite}
+                onRemove={() => void removeRefs([current])}
+                onFavorite={() => toggleFavorite([current])}
+                onPost={(p) => openRefViewer({ scope: { label: `投稿 #${p} だけ`, postId: p }, startId: current.id, onChanged: reload, onClosed: reload })}
+                onAuthor={(a) => openRefViewer({ scope: { label: `${a} の作例だけ`, author: a }, startId: current.id, onChanged: reload, onClosed: reload })}
+                onView={() => openRef(current)}
+              />
+            ) : tab === "refs" ? (
+              <section className="card">
+                <h2>作例</h2>
+                <p className="muted" style={{ margin: 0 }}>
+                  作例を選ぶと、投稿者・投稿の情報と、プロンプト・生成の設定・使われたモデルがここに出ます。「焼成の画面に反映」で、同じ設定（手持ちのモデル・LoRA）で焼けます。
+                </p>
+                <p className="muted" style={{ margin: 0 }}>
+                  ダブルクリック（Enter）で大きく見られます。Ctrl・Shift を押しながらクリック（Ctrl+A ですべて）で複数選び、Delete でまとめて削除できます。カードの右上のハート（F）でお気に入りにできます。
+                </p>
+              </section>
+            ) : (
+              <section className="card">
+                <h2>焼いた画像</h2>
+                <p className="muted" style={{ margin: 0 }}>
+                  画像を選ぶと、★・判定・プロンプト・生成の設定と、「同じ設定で再生成」などの操作がここに出ます。ダブルクリック（Enter）で大きく見られます。
+                </p>
+                <p className="muted" style={{ margin: 0 }}>
+                  Ctrl・Shift を押しながらクリック（Ctrl+A ですべて）で複数選ぶと、2 枚を並べて比べたり、まとめて書き出したりできます。1〜5 のキーで★を付けられます（0 で外す）。右クリックでもいろいろな操作ができます。
+                </p>
+              </section>
+            )}
+          </aside>
         </div>
       )}
+
+      {viewing && <OutViewer images={viewerImages} startId={viewing.startId} ops={ops} onClose={closeViewer} />}
     </>
   );
 }

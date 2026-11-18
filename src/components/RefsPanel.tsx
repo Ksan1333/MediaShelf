@@ -473,7 +473,8 @@ function PickedSummary({
   );
 }
 
-function RefDetail({
+/** 1 枚選んだ作例の中身と操作（窯出しの右の欄でも使う） */
+export function RefDetail({
   r,
   models,
   onUse,
