@@ -108,7 +108,7 @@ export function ExplorePanel({
   disabled?: boolean;
 }) {
   const set = (p: Partial<ExploreUi>) => onChange({ ...value, ...p });
-  // ワイルドカード（設定の「ワイルドカード」に置いたもの）。言葉の組として読み込める
+  // ワイルドカード（窯出しの「ワイルドカード」で作ったもの）。言葉の組として読み込める
   const [wildcards, setWildcards] = useState<Wildcard[]>([]);
   useEffect(() => {
     api
@@ -142,7 +142,7 @@ export function ExplorePanel({
     const r = e.currentTarget.getBoundingClientRect();
     const items: MenuItem[] =
       wildcards.length === 0
-        ? [{ label: "ワイルドカードがありません（設定の「ワイルドカード」で作れます）", onSelect: () => {}, disabled: true }]
+        ? [{ label: "ワイルドカードがありません（窯出しの「ワイルドカード」で作れます）", onSelect: () => {}, disabled: true }]
         : wildcards.map((w) => ({ label: `${w.name}（${w.items.length} 語）`, onSelect: () => addGroups([{ name: w.name, text: w.items.join("\n") }]) }));
     openMenuAt(r.left, r.bottom + 4, items, e.currentTarget);
   };

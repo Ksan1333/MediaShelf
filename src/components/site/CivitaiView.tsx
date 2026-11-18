@@ -321,43 +321,14 @@ export function ImageView({ result, ctx, saveable = true }: { result: ImageImpor
   const [keepSeed, setKeepSeed] = useState(true);
   const [useNegative, setUseNegative] = useState(true);
   const [base, setBase] = useState<BaseModel>(result.baseModel ?? "sdxl");
-  const [recipeName, setRecipeName] = useState<string | null>(null);
   useEffect(() => setBase(result.baseModel ?? "sdxl"), [result]);
 
   const busy = busyNames(ctx.downloads);
   const missing = resources.filter((r) => !r.local && !r.archived && r.model && r.versionId != null);
   const { off, absent } = missingOf(result);
-  const checkpoint = resources.find((r) => r.kind === "Checkpoint");
-  const loras = resources.filter((r) => r.kind === "LORA");
 
   function apply() {
     ctx.onUse(presetFromImage(result, { base, keepSeed, useNegative }));
-  }
-
-  async function saveRecipe() {
-    if (!recipeName?.trim()) return;
-    const lines = [
-      `Civitai: ${result.url}`,
-      checkpoint ? `モデル: ${checkpoint.name}` : null,
-      loras.length ? `LoRA: ${loras.map((r) => `${r.name}（${r.weight}）`).join("、")}` : null,
-      [
-        image.width && image.height ? `${image.width}×${image.height}` : null,
-        image.seed != null ? `シード ${image.seed}` : null,
-        image.steps ? `ステップ ${image.steps}` : null,
-        image.cfg ? `CFG ${image.cfg}` : null,
-        image.samplerRaw ? `サンプラー ${image.samplerRaw}` : null,
-      ]
-        .filter(Boolean)
-        .join("・"),
-      negative ? `ネガティブ: ${negative}` : null,
-    ].filter(Boolean);
-    try {
-      await api.saveRecipe(null, { name: recipeName.trim(), body: prompt, baseModel: base, tags: ["civitai"], note: lines.join("\n"), rating: 0 });
-      toast(`窯出しの「レシピ」に「${recipeName.trim()}」を保存しました`, "good");
-      setRecipeName(null);
-    } catch (e) {
-      toast(String(e), "bad");
-    }
   }
 
   async function downloadMissing() {
@@ -371,6 +342,7 @@ export function ImageView({ result, ctx, saveable = true }: { result: ImageImpor
       }
     }
   }
+
 
   return (
     <section className="side-sec" aria-label="画像">
@@ -479,26 +451,7 @@ export function ImageView({ result, ctx, saveable = true }: { result: ImageImpor
         <button type="button" className="btn primary" onClick={apply} disabled={!prompt}>
           焼成の画面に反映
         </button>
-        {recipeName === null && (
-          <button type="button" className="btn" onClick={() => setRecipeName(checkpoint?.name ? `${checkpoint.name} の作例` : `Civitai の画像 #${image.imageId}`)} disabled={!prompt}>
-            レシピに保存
-          </button>
-        )}
       </div>
-      {recipeName !== null && (
-        <div className="side-actions">
-          <label htmlFor="side-recipe" className="visually-hidden">
-            レシピの名前
-          </label>
-          <input id="side-recipe" className="input" style={{ flex: "1 1 160px" }} value={recipeName} onChange={(e) => setRecipeName(e.target.value)} autoFocus />
-          <button type="button" className="btn" onClick={saveRecipe} disabled={!recipeName.trim()}>
-            保存
-          </button>
-          <button type="button" className="btn" onClick={() => setRecipeName(null)}>
-            やめる
-          </button>
-        </div>
-      )}
       <span className="muted">ベース: {baseLabel(base)}</span>
     </section>
   );

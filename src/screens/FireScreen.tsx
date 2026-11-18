@@ -33,8 +33,6 @@ import {
   type LoraSpec,
   type NegativePreset,
   type WorkflowInfo,
-  type XyBase,
-  type Recipe,
   type Placeholders,
   type RunRequest,
   type Tier,
@@ -59,9 +57,7 @@ import { openMenu, toast } from "../components/Overlay";
 import { onTextField } from "../components/appMenu";
 import { QueueNote, QueuePanel } from "../components/QueuePanel";
 import { UpscaleQueueView } from "../components/UpscaleQueue";
-import { RecipePicker } from "../components/RecipePicker";
 import { RefPicker } from "../components/RefPicker";
-import { TryOutPanel } from "../components/TryOutPanel";
 import { RevisePanel, tagDiff } from "../components/RevisePanel";
 import { WordsFix } from "../components/WordsFix";
 import { STYLE_LABEL, styleOf } from "../lib/modelStyle";
@@ -250,7 +246,6 @@ export function FireScreen({
   const [bodyError, setBodyError] = useState<string | null>(null);
   const [placeholders, setPlaceholders] = useState<Placeholders>({ variables: [], wildcards: [], missing: [] });
   const [variables, setVariables] = useState<Record<string, string>>({});
-  const [saveName, setSaveName] = useState<string | null>(null);
   const [keyTags, setKeyTags] = useState("");
   const [fixedSeed, setFixedSeed] = useState<number | null>(null);
   const [sizeOverride, setSizeOverride] = useState<[number, number] | null>(null);
@@ -571,7 +566,6 @@ export function FireScreen({
       setMaxAttempts(1);
     }
     setDraftNote(null);
-    if (p.recipeId != null) api.useRecipe(p.recipeId).catch(() => {});
 
     // 何を読み込んだかを知らせる
     const onlyCheckpoint = p.checkpoint && p.body === undefined && !p.loras && p.steps == null;
@@ -718,18 +712,6 @@ export function FireScreen({
     setDraftStyle(null);
     setDraftOrient(null);
     setLastFix(null);
-  }
-
-  async function saveRecipe() {
-    if (!saveName?.trim()) return;
-    setBodyError(null);
-    try {
-      await api.saveRecipe(null, { name: saveName.trim(), body, baseModel, tags: [], note: request.trim(), rating: 0 });
-      toast(`窯出しの「レシピ」に「${saveName.trim()}」を保存しました`, "good");
-      setSaveName(null);
-    } catch (e) {
-      setBodyError(String(e));
-    }
   }
 
   // 置かれているモデル・LoRA と、その付随情報（トリガー語・ベースモデル）を読み直す。
@@ -1028,12 +1010,9 @@ export function FireScreen({
     };
   }
 
-  // 焼き方: 本番（品質ゲートを通して枚数をそろえる）か、試し焼き（設定を変えて並べる）か
-  // 夜なべは、組み合わせを変えながら決めた時刻か枚数まで焼く
-  const [mode, setMode] = useState<"fire" | "tryout" | "night">("fire");
+  // 焼き方（下の帯のタブ）: 本番（品質ゲートを通して枚数をそろえる）か、夜なべ（組み合わせを変えながら決めた時刻か枚数まで焼く）か
+  const [mode, setMode] = useState<"fire" | "night">("fire");
   const exploreOn = mode === "night";
-  /** 本番か夜なべか（どちらも窯の中と下の帯の「火を入れる」を使う） */
-  const firingMode = mode !== "tryout";
   const [exploreRated, setExploreRated] = useState(0);
   useEffect(() => {
     if (!exploreOn) return;
@@ -1042,19 +1021,6 @@ export function FireScreen({
       .then((runs) => setExploreRated(runs.reduce((a, r) => a + r.rated, 0)))
       .catch(() => setExploreRated(0));
   }, [exploreOn]);
-  // 試し焼きは一度開いたら残しておく（焼いている途中でタブを切り替えても、表と進み具合が消えないように）
-  const [tryoutOpened, setTryoutOpened] = useState(false);
-  useEffect(() => {
-    if (mode === "tryout") setTryoutOpened(true);
-  }, [mode]);
-  // 試し焼きの「始める」ボタンは、下の帯（ここ）に出してもらう
-  const [barSlot, setBarSlot] = useState<HTMLDivElement | null>(null);
-  const tryoutStart = useRef<(() => void) | null>(null);
-  // 試し焼きは全マスを同じシードで焼く。固定シードがなければ、画面を開いたときに1つ決めておく
-  const [tryoutSeed] = useState(() => Math.floor(Math.random() * 2 ** 32));
-  const tryParams = body.trim() ? currentParams(fixedSeed ?? tryoutSeed) : null;
-  const tryBase: XyBase | null = tryParams ? { params: tryParams, variables, workflowId } : null;
-
   /** 今の画面の設定から焼成の依頼を作る。 */
   function buildRequest(over: ParamsOver = {}): RunRequest | null {
     const params = currentParams(0, over);
@@ -1239,10 +1205,8 @@ export function FireScreen({
       fixForm.requestSubmit();
     } else if (el?.id === "request") {
       if (!running && !drafting) void draft();
-    } else if (firingMode) {
-      void start();
     } else {
-      tryoutStart.current?.();
+      void start();
     }
   };
   useEffect(() => {
@@ -1257,20 +1221,9 @@ export function FireScreen({
     return () => window.removeEventListener("keydown", onKey);
   }, [active]);
 
-  const [pickerOpen, setPickerOpen] = useState(false);
   const [refPickOpen, setRefPickOpen] = useState(false);
-  /** レシピの本文とベースモデルを読み込む。依頼文は残すが、本文はレシピのものを焼く */
-  function pickRecipe(r: Recipe) {
-    setBody(r.body);
-    setBaseModel(r.baseModel);
-    setSizeOverride(null);
-    setDraftNote(null);
-    setDraftedFrom(request.trim());
-    forgetDraft();
-    toast(`レシピ「${r.name}」を読み込みました`, "good");
-    api.useRecipe(r.id).catch(() => {});
-  }
-
+  const [kilnOpen, setKilnOpen] = useState(true);
+  const showKiln = !!update || running || upActive || !!error || !!fixError;
   const fired = update?.fired ?? 0;
   const rejected = (update?.cracked ?? 0) + (update?.bisque ?? 0);
   const finished = update !== null && !["firing", "paused", "notice"].includes(update.phase);
@@ -1397,7 +1350,8 @@ export function FireScreen({
     <>
       <div className="stack wide fire-page">
         <div className="fire-top">
-          {/* 1. 何を焼くか（依頼文 → 本文） */}
+          {/* 1. 何を焼くか（依頼文 → 本文）。そのほかの設定はこの下にくっつける */}
+          <div className="fire-col">
           <section className="card">
             <h2 className="step-title">
               <span className="step">1</span>何を焼きますか？
@@ -1417,9 +1371,6 @@ export function FireScreen({
             <div className="row-actions">
               <button type="button" className="btn soft" onClick={() => void draft()} disabled={running || drafting || fixing || !request.trim()} title={running ? "焼いている間は LLM を使えません（VRAM を空けるため）" : "依頼文の欄で Ctrl+Enter でも考えます"}>
                 {drafting ? "本文を考えています…" : "本文を考える（ローカルLLM）"}
-              </button>
-              <button type="button" className="btn" onClick={() => setPickerOpen(true)}>
-                レシピから選ぶ
               </button>
               <button type="button" className="btn" onClick={() => setRefPickOpen(true)} title="保存した作例（Civitai の画像）を一覧で見て、押すと同じ設定を入れます">
                 作例から選ぶ
@@ -1517,12 +1468,14 @@ export function FireScreen({
               </p>
             )}
 
-            {/* 本文を手直しする道具（ふだんは閉じておく） */}
+            {/* 本文を手直しする道具（よく使うので、開いた状態で出す。閉じても次に開くときは開いている） */}
             <Fold
               id="fire.tools"
               variant="sub"
               title="本文の道具"
-              summary={[presetNames.length + (importedNegative && useImportedNegative ? 1 : 0) > 0 ? `ネガティブ +${presetNames.length + (importedNegative && useImportedNegative ? 1 : 0)}` : "", "キャラクター・改善案・レシピに保存"]
+              defaultOpen
+              remember={false}
+              summary={[presetNames.length + (importedNegative && useImportedNegative ? 1 : 0) > 0 ? `ネガティブ +${presetNames.length + (importedNegative && useImportedNegative ? 1 : 0)}` : "", "キャラクター・改善案"]
                 .filter(Boolean)
                 .join("・")}
             >
@@ -1593,36 +1546,83 @@ export function FireScreen({
                   )}
                 </div>
               )}
-              <div className="row-actions">
-                {saveName === null ? (
-                  <button type="button" className="btn" onClick={() => setSaveName("")} disabled={!body.trim()}>
-                    レシピに保存
-                  </button>
-                ) : (
-                  <form
-                    className="row-actions"
-                    style={{ flex: 1 }}
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      saveRecipe();
-                    }}
-                  >
-                    <label htmlFor="save-name" className="visually-hidden">
-                      レシピの名前
-                    </label>
-                    <input id="save-name" className="input" style={{ flex: "1 1 180px" }} placeholder="レシピの名前" value={saveName} onChange={(e) => setSaveName(e.target.value)} autoFocus />
-                    <button type="submit" className="btn primary" disabled={!saveName.trim()}>
-                      保存
-                    </button>
-                    <button type="button" className="btn" onClick={() => setSaveName(null)}>
-                      やめる
-                    </button>
-                  </form>
-                )}
-              </div>
               <RevisePanel body={body} baseModel={baseModel} issues={issues} disabled={running} onUse={setBody} />
             </Fold>
           </section>
+
+            {/* そのほかの設定（ふだんは閉じておく） */}
+          <Fold id="fire.more" title="そのほかの設定" summary={moreSummary} remember={false}>
+            <section className="sub" aria-labelledby="more-composed">
+              <h3 id="more-composed">できあがったプロンプト</h3>
+              <p className="muted" style={{ margin: 0 }}>
+                品質タグとネガティブは、LLM ではなくベースモデルごとのルールで付けます。
+              </p>
+              {composed ? (
+                <>
+                  <span className="muted">ポジティブ</span>
+                  <p className="code">
+                    {composed.added_quality.length > 0 && <span className="added">{composed.added_quality.join(", ")}, </span>}
+                    {composed.positive.slice(composed.added_quality.length ? composed.added_quality.join(", ").length + 2 : 0)}
+                  </p>
+                  <div className="row-actions">
+                    <span className="muted">ネガティブ</span>
+                    {composed.removed_from_negative.length > 0 && <span className="chip">本文と矛盾するため除外: {composed.removed_from_negative.join(", ")}</span>}
+                  </div>
+                  <p className="code" style={{ color: "var(--sub)" }}>
+                    {composed.negative || "（このモデルではネガティブを使いません）"}
+                  </p>
+                </>
+              ) : (
+                <p className="muted" style={{ margin: 0 }}>
+                  Kilnアプリの中で開くと、ここに補完結果が表示されます。
+                </p>
+              )}
+            </section>
+            <section className="sub" aria-labelledby="more-judge">
+              <h3 id="more-judge">判定</h3>
+              <div className="field">
+                <label htmlFor="max">試行の上限（ここまで焼いてもそろわなければ止める）</label>
+                <input id="max" className="input" type="number" min={target} value={maxAttempts} onChange={(e) => setMaxAttempts(Number(e.target.value))} />
+              </div>
+              <div className="field">
+                <label htmlFor="keytags">外れたら素焼きにするタグ（カンマ区切り）</label>
+                <input id="keytags" className="input" placeholder="例: umbrella, silver hair" value={keyTags} onChange={(e) => setKeyTags(e.target.value)} />
+              </div>
+              <span className="muted">真っ黒・単色はひび割れ、指示したタグが出ていなければ素焼きにします（タグ判定には ComfyUI の WD14 Tagger ノードが必要）。</span>
+            </section>
+            <section className="sub" aria-labelledby="more-queue">
+              <h3 id="more-queue">予約（キュー）</h3>
+              {running && (
+                <div className="bar-field bar-gate">
+                  <span id="gate-label-next" title="破綻や指示どおりでない画像を除く厳しさ">
+                    予約の品質ゲート
+                  </span>
+                  <div role="group" aria-labelledby="gate-label-next" className="segmented">
+                    {GATES.map((g) => (
+                      <button key={g.value} type="button" aria-pressed={gate === g.value} onClick={() => setGate(g.value)}>
+                        {g.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {running && <span className="muted">焼いている間も、上の項目を変えて予約に入れられます（今の焼成は焼き始めたときの設定のまま続きます）。下の帯の「今の設定を予約に入れる」でも入れられます。</span>}
+              <div className="row-actions">
+                <button type="button" className="btn" onClick={enqueue} disabled={!composed || !body.trim()}>
+                  予約に入れる
+                </button>
+                <span className="muted">窯が空きしだい順に焼きます。焼き終えた予約は一覧から消えます（焼いた画像は窯出しに残ります）。</span>
+              </div>
+              {queued && <span className="muted">{queued}</span>}
+              {queueError && (
+                <p className="error" role="alert">
+                  {queueError}
+                </p>
+              )}
+              <QueuePanel refreshKey={queueKey} />
+            </section>
+          </Fold>
+          </div>
 
           {/* 2. 焼き方（モデル・LoRA・細かい設定） */}
           <section className="card">
@@ -1940,6 +1940,26 @@ export function FireScreen({
             </div>
 
 
+          {mode === "night" && (
+            <section className="night-box" aria-labelledby="night-title">
+              <h3 id="night-title" className="night-title">夜なべの設定</h3>
+              <p className="night-lead">
+                寝ている間に、LoRA・強さ・言葉の組み合わせを 1 枚ごとに変えて焼きます。本文・モデル・上の LoRA・大きさはそのまま使い、ここで決めたものを 1 枚ごとに足します。朝は窯出しの「夜なべ」で★を付けてください。
+              </p>
+              <ExplorePanel
+                value={exploreUi}
+                onChange={setExploreUi}
+                learnedFrom={exploreRated}
+                options={availableLoras.map((n) => ({
+                    value: n,
+                    previews: previewsFor(n),
+                    note: loraBase[nameKey(n)] ?? null,
+                    fit: loraFit(ckptBase[nameKey(checkpoint)] ?? partsInfo?.family ?? null, loraBase[nameKey(n)]),
+                  }))}
+              />
+            </section>
+          )}
+
             <div className="field-group size-group" role="group" aria-label="大きさと、焼いたあとにすること">
                 <SizeFields w={w} h={h} hand={handSize} onSet={setHandSize} onAuto={() => setSizeOverride(null)} />
                 {(handSize || sizeOverride || initImage || hires || upscaleAfter) && (
@@ -2173,225 +2193,103 @@ export function FireScreen({
           </section>
         </div>
 
-        {/* 3. 焼く（本番か、試し焼きか）。広い窓では 1・2 の右の列に置く */}
-        <div className="fire-step3">
-          <div className="step-head">
-            <h2 className="step-title">
-              <span className="step">3</span>焼く
-            </h2>
-          </div>
-
-          <div className="tabbed">
-            {/* ブラウザのタブのように、下のカードとつなげて見せる */}
-            <div role="tablist" aria-label="焼き方" className="chrome-tabs">
-              <button type="button" role="tab" aria-selected={mode === "fire"} onClick={() => setMode("fire")}>
-                本番で焼く
-              </button>
-              <button type="button" role="tab" aria-selected={mode === "tryout"} onClick={() => setMode("tryout")}>
-                試し焼きで見比べる
-              </button>
-              <button type="button" role="tab" aria-selected={mode === "night"} onClick={() => setMode("night")}>
-                夜なべ
-              </button>
-            </div>
-
-            {mode === "night" && (
-              <section className="card night-card" aria-label="夜なべの設定">
-                <p className="night-lead">
-                  寝ている間に、LoRA・強さ・言葉の組み合わせを 1 枚ごとに変えて焼きます。上の本文・モデル・LoRA・大きさはそのまま使い、ここで決めたものを足します。朝は窯出しの「夜なべ」で★を付けてください。
-                </p>
-                <ExplorePanel
-                  value={exploreUi}
-                  onChange={setExploreUi}
-                  learnedFrom={exploreRated}
-                  options={availableLoras.map((n) => ({
-                      value: n,
-                      previews: previewsFor(n),
-                      note: loraBase[nameKey(n)] ?? null,
-                      fit: loraFit(ckptBase[nameKey(checkpoint)] ?? partsInfo?.family ?? null, loraBase[nameKey(n)]),
-                    }))}
-                />
-              </section>
-            )}
-
-            {firingMode && (
-              <section className="card kiln-card" aria-label="窯の中">
-                <div className="kiln-head">
-                  <h2>{update ? PHASE_TEXT[update.phase] : running ? "火を入れています…" : upActive ? (upq.current != null ? "アップスケールしています" : "アップスケールを待っています") : "窯の中"}</h2>
-                  {update && (
-                    <span className="kiln-count">
-                      {fired} <span className="muted">/ {update.target} 枚</span>
-                      <span className="kiln-pct">{overallPct}%</span>
-                    </span>
-                  )}
-                </div>
-                {update || running ? (
-                  <>
-                    <Fuse
-                      value={update ? fired + curFrac : null}
-                      max={update?.target ?? target}
-                      label="焼成の進み具合（導火線）"
-                      text={update ? `${fired} / ${update.target} 枚（${overallPct}%）` : undefined}
-                      marks
-                      firing={running && update?.phase === "firing"}
-                      images={firedImages}
-                    />
-                    {curText && <p className="kiln-step">{curText}</p>}
-                    {upscalingNow && <p className="kiln-step">焼き上がった 1 枚をアップスケールしています（×{upscaleFactor}）…</p>}
-                    {upActive && <p className="kiln-step">{upscaleText(upq)}</p>}
-                    <div className="pots">
-                      {pots.map((x, i) => (
-                        <Pot key={i} state={x.state} image={x.image} size={40} />
-                      ))}
-                      {running && update?.phase !== "paused" && <Pot state="firing" size={40} />}
-                    </div>
-                    <p className="muted" style={{ margin: 0 }}>
-                      {update
-                        ? `試行 ${fired + rejected} / 上限 ${update.maxAttempts}・棄却 ${rejected}（${VERDICT_LABEL.cracked} ${update.cracked}、${VERDICT_LABEL.bisque} ${update.bisque}）`
-                        : "ComfyUI にモデルを読み込んでいます。"}
-                      {pots.some((x) => x.image) && "　器を押すか、カーソルを合わせると、焼き上がった画像が見えます。"}
-                    </p>
-                    {update?.phase === "paused" && update.message && <p className="warn-text">{update.message}</p>}
-                    {runNotice && <p className="warn-text">{runNotice}</p>}
-                    {(fired > 0 || finished) && (
-                      <div className="row-actions">
-                        <button type="button" className="btn soft" onClick={onOpenKilnOut}>
-                          窯出しで見る
-                        </button>
-                      </div>
-                    )}
-                    {canFixAfter && (
-                      <WordsFix
-                        id="fire-fix"
-                        title="思っていたのと違ったら、どう直すかを書いてください（LLM が本文を直して、同じ設定でもう一度焼きます）"
-                        action="直してもう一度焼く"
-                        busy={fixing ? "本文を直しています…" : null}
-                        blocked={!llmReady ? "設定の「接続」でローカル LLM を選ぶと使えます。" : !connected ? "ComfyUI につながると使えます。" : null}
-                        blockedAction={!llmReady ? { label: "設定を開く", onClick: onOpenLlmSettings } : undefined}
-                        onSubmit={fixAndRefire}
-                      />
-                    )}
-                    {fixError && (
-                      <p className="error" role="alert">
-                        {fixError}
-                      </p>
-                    )}
-                  </>
-                ) : upActive ? (
-                  <UpscaleQueueView status={upq} factor={upscaleFactor} onOpenKilnOut={onOpenKilnOut} />
-                ) : (
-                  <p className="muted" style={{ margin: 0 }}>
-                    まだ火を入れていません。下の「火を入れる」（Ctrl+Enter）で焼き始めます。焼き上がった画像は窯出しにたまります。
-                  </p>
-                )}
-                <QueueNote refreshKey={queueKey} />
-                {error && (
-                  <p className="error" role="alert">
-                    {error}
-                  </p>
-                )}
-              </section>
-            )}
-            {tryoutOpened && (
-              <div className="tryout-wrap" hidden={mode !== "tryout"}>
-                <TryOutPanel
-                  baseUrl={baseUrl}
-                  connected={connected}
-                  base={tryBase}
-                  active={mode === "tryout"}
-                  kilnBusy={running}
-                  actionSlot={mode === "tryout" ? barSlot : null}
-                  startRef={tryoutStart}
-                  onSend={(p) => {
-                    setMode("fire");
-                    applyPreset(p);
-                  }}
-                />
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* 4. そのほか（ふだんは閉じておく） */}
-        <Fold id="fire.more" title="そのほかの設定" summary={moreSummary} remember={false}>
-          <section className="sub" aria-labelledby="more-composed">
-            <h3 id="more-composed">できあがったプロンプト</h3>
-            <p className="muted" style={{ margin: 0 }}>
-              品質タグとネガティブは、LLM ではなくベースモデルごとのルールで付けます。
-            </p>
-            {composed ? (
-              <>
-                <span className="muted">ポジティブ</span>
-                <p className="code">
-                  {composed.added_quality.length > 0 && <span className="added">{composed.added_quality.join(", ")}, </span>}
-                  {composed.positive.slice(composed.added_quality.length ? composed.added_quality.join(", ").length + 2 : 0)}
-                </p>
-                <div className="row-actions">
-                  <span className="muted">ネガティブ</span>
-                  {composed.removed_from_negative.length > 0 && <span className="chip">本文と矛盾するため除外: {composed.removed_from_negative.join(", ")}</span>}
-                </div>
-                <p className="code" style={{ color: "var(--sub)" }}>
-                  {composed.negative || "（このモデルではネガティブを使いません）"}
-                </p>
-              </>
-            ) : (
-              <p className="muted" style={{ margin: 0 }}>
-                Kilnアプリの中で開くと、ここに補完結果が表示されます。
-              </p>
-            )}
-          </section>
-          <section className="sub" aria-labelledby="more-judge">
-            <h3 id="more-judge">判定</h3>
-            <div className="field">
-              <label htmlFor="max">試行の上限（ここまで焼いてもそろわなければ止める）</label>
-              <input id="max" className="input" type="number" min={target} value={maxAttempts} onChange={(e) => setMaxAttempts(Number(e.target.value))} />
-            </div>
-            <div className="field">
-              <label htmlFor="keytags">外れたら素焼きにするタグ（カンマ区切り）</label>
-              <input id="keytags" className="input" placeholder="例: umbrella, silver hair" value={keyTags} onChange={(e) => setKeyTags(e.target.value)} />
-            </div>
-            <span className="muted">真っ黒・単色はひび割れ、指示したタグが出ていなければ素焼きにします（タグ判定には ComfyUI の WD14 Tagger ノードが必要）。</span>
-          </section>
-          <section className="sub" aria-labelledby="more-queue">
-            <h3 id="more-queue">予約（キュー）</h3>
-            {running && (
-              <div className="bar-field bar-gate">
-                <span id="gate-label-next" title="破綻や指示どおりでない画像を除く厳しさ">
-                  予約の品質ゲート
-                </span>
-                <div role="group" aria-labelledby="gate-label-next" className="segmented">
-                  {GATES.map((g) => (
-                    <button key={g.value} type="button" aria-pressed={gate === g.value} onClick={() => setGate(g.value)}>
-                      {g.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-            {running && <span className="muted">焼いている間も、上の項目を変えて予約に入れられます（今の焼成は焼き始めたときの設定のまま続きます）。下の帯の「今の設定を予約に入れる」でも入れられます。</span>}
-            <div className="row-actions">
-              <button type="button" className="btn" onClick={enqueue} disabled={!composed || !body.trim()}>
-                予約に入れる
-              </button>
-              <span className="muted">窯が空きしだい順に焼きます。焼き終えた予約は一覧から消えます（焼いた画像は窯出しに残ります）。</span>
-            </div>
-            {queued && <span className="muted">{queued}</span>}
-            {queueError && (
-              <p className="error" role="alert">
-                {queueError}
-              </p>
-            )}
-            <QueuePanel refreshKey={queueKey} />
-          </section>
-        </Fold>
       </div>
 
       {/* 下の帯: 枚数・品質ゲート・火を入れる（焼いている間は進み具合と「火を止める」）。画面の下に貼り付く */}
-      <div className={`fire-bar${running && firingMode ? " running" : ""}`} role="region" aria-label={mode === "fire" ? "火を入れる" : mode === "night" ? "夜なべを始める" : "試し焼きを始める"}>
+      <div className={`fire-bar${running ? " running" : ""}`} role="region" aria-label={mode === "night" ? "夜なべを始める" : "火を入れる"}>
+        {/* ブラウザのタブのように、帯の上につなげる */}
+        <div role="tablist" aria-label="焼き方" className="chrome-tabs bar-tabs">
+          <button type="button" role="tab" aria-selected={mode === "fire"} onClick={() => setMode("fire")}>
+            本番で焼く
+          </button>
+          <button type="button" role="tab" aria-selected={mode === "night"} onClick={() => setMode("night")} title="寝ている間に、LoRA・強さ・言葉の組み合わせを変えながら焼く">
+            夜なべ
+          </button>
+        </div>
+        {showKiln && (
+          <section className="kiln-sheet" aria-label="窯の中">
+            <div className="kiln-head">
+              <button type="button" className="icon-btn small kiln-fold" aria-expanded={kilnOpen} aria-label={kilnOpen ? "窯の中をたたむ" : "窯の中を開く"} title={kilnOpen ? "たたむ" : "開く"} onClick={() => setKilnOpen((v) => !v)}>
+                {kilnOpen ? "▾" : "▸"}
+              </button>
+              <h2>{update ? PHASE_TEXT[update.phase] : running ? "火を入れています…" : upActive ? (upq.current != null ? "アップスケールしています" : "アップスケールを待っています") : "窯の中"}</h2>
+              {/* 焼いている間の進み具合は、下の帯の行に出す（ここは焼き終えたあと） */}
+              {update && !running && (
+                <span className="kiln-count">
+                  {fired} <span className="muted">/ {update.target} 枚</span>
+                  <span className="kiln-pct">{overallPct}%</span>
+                </span>
+              )}
+            </div>
+            {kilnOpen && (
+            <>
+            {update || running ? (
+              <>
+                {!running && <Fuse
+                  value={update ? fired + curFrac : null}
+                  max={update?.target ?? target}
+                  label="焼成の進み具合（導火線）"
+                  text={update ? `${fired} / ${update.target} 枚（${overallPct}%）` : undefined}
+                  marks
+                  firing={running && update?.phase === "firing"}
+                  images={firedImages}
+                />}
+                {curText && <p className="kiln-step">{curText}</p>}
+                {upscalingNow && <p className="kiln-step">焼き上がった 1 枚をアップスケールしています（×{upscaleFactor}）…</p>}
+                {upActive && <p className="kiln-step">{upscaleText(upq)}</p>}
+                <div className="pots">
+                  {pots.map((x, i) => (
+                    <Pot key={i} state={x.state} image={x.image} size={40} />
+                  ))}
+                  {running && update?.phase !== "paused" && <Pot state="firing" size={40} />}
+                </div>
+                <p className="muted" style={{ margin: 0 }}>
+                  {update
+                    ? `試行 ${fired + rejected} / 上限 ${update.maxAttempts}・棄却 ${rejected}（${VERDICT_LABEL.cracked} ${update.cracked}、${VERDICT_LABEL.bisque} ${update.bisque}）`
+                    : "ComfyUI にモデルを読み込んでいます。"}
+                  {pots.some((x) => x.image) && "　器を押すか、カーソルを合わせると、焼き上がった画像が見えます。"}
+                </p>
+                {update?.phase === "paused" && update.message && <p className="warn-text">{update.message}</p>}
+                {runNotice && <p className="warn-text">{runNotice}</p>}
+                {(fired > 0 || finished) && (
+                  <div className="row-actions">
+                    <button type="button" className="btn soft" onClick={onOpenKilnOut}>
+                      窯出しで見る
+                    </button>
+                  </div>
+                )}
+                {canFixAfter && (
+                  <WordsFix
+                    id="fire-fix"
+                    title="思っていたのと違ったら、どう直すかを書いてください（LLM が本文を直して、同じ設定でもう一度焼きます）"
+                    action="直してもう一度焼く"
+                    busy={fixing ? "本文を直しています…" : null}
+                    blocked={!llmReady ? "設定の「接続」でローカル LLM を選ぶと使えます。" : !connected ? "ComfyUI につながると使えます。" : null}
+                    blockedAction={!llmReady ? { label: "設定を開く", onClick: onOpenLlmSettings } : undefined}
+                    onSubmit={fixAndRefire}
+                  />
+                )}
+                {fixError && (
+                  <p className="error" role="alert">
+                    {fixError}
+                  </p>
+                )}
+              </>
+            ) : upActive ? (
+              <UpscaleQueueView status={upq} factor={upscaleFactor} onOpenKilnOut={onOpenKilnOut} />
+            ) : null}
+            {error && (
+              <p className="error" role="alert">
+                {error}
+              </p>
+            )}
+            </>
+            )}
+          </section>
+        )}
         <div className="fire-bar-inner">
-          {mode === "tryout" ? (
-            <div className="fire-bar-slot" ref={setBarSlot} />
-          ) : running ? (
+          <QueueNote refreshKey={queueKey} />
+          {running ? (
             <>
               <div className="bar-progress">
                 <div className="bar-progress-text">
@@ -2526,7 +2424,6 @@ export function FireScreen({
           )}
         </div>
       </div>
-      <RecipePicker open={pickerOpen} onClose={() => setPickerOpen(false)} onPick={pickRecipe} />
       <RefPicker open={refPickOpen} onClose={() => setRefPickOpen(false)} onUse={applyPreset} onReopen={() => setRefPickOpen(true)} />
     </>
   );
