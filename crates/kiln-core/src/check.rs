@@ -48,12 +48,20 @@ enum Family {
     Sd15,
     Sdxl,
     Flux,
+    /// Anima（SDXL 系とは中の作りが別。LoRA は Anima 用のものしか効かない）
+    Anima,
 }
 
 /// Civitai のベースモデル名や Kiln のベースモデルを (系統, 細かい種類) にする。
 fn classify(name: &str) -> Option<(Family, &'static str)> {
     let n = name.to_ascii_lowercase();
-    if n.contains("illustrious") || n.contains("noobai") {
+    // 「Anima」は 1 語で見る（「Animagine」などは SDXL 系なので含めない）
+    let anima = n
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|w| w == "anima");
+    if anima {
+        Some((Family::Anima, "anima"))
+    } else if n.contains("illustrious") || n.contains("noobai") {
         Some((Family::Sdxl, "illustrious"))
     } else if n.contains("pony") {
         Some((Family::Sdxl, "pony"))
@@ -165,7 +173,23 @@ pub fn preflight(i: &PreflightInput) -> Vec<Warning> {
     for l in &i.loras {
         if let (Some((cf, ck)), Some((lf, lk))) = (ckpt, l.base_model.as_deref().and_then(classify))
         {
-            if cf != lf {
+            if cf != lf && (cf == Family::Anima || lf == Family::Anima) {
+                // Anima と SDXL 系などは中の作りが別で、LoRA の重みが読み込まれない（エラーにならず、効かないだけ）
+                warn(
+                    Level::Warn,
+                    format!(
+                        "LoRA「{}」は {} 向けで、モデル（{}）と系統が違います。Anima と SDXL 系などは中の作りが別なので、この LoRA は読み込まれず効きません（エラーにはならず、LoRA なしと同じ絵になります）。{}",
+                        l.name,
+                        l.base_model.as_deref().unwrap_or(""),
+                        if cf == Family::Anima { "Anima" } else { ck },
+                        if cf == Family::Anima {
+                            "ベースモデルが「Anima」の LoRA を使ってください"
+                        } else {
+                            "Anima のモデルで使ってください"
+                        }
+                    ),
+                );
+            } else if cf != lf {
                 warn(
                     Level::Warn,
                     format!(
@@ -305,6 +329,30 @@ mod tests {
         });
         assert_eq!(w.len(), 1);
         assert!(w[0].message.contains("rain light") && !w[0].message.contains("rain light, rain"));
+        // Anima のモデルに Illustrious の LoRA（とその逆）は、効かないと知らせる
+        let w = preflight(&PreflightInput {
+            checkpoint_base: Some("Anima".into()),
+            loras: vec![lora("Illustrious", &[])],
+            ..input()
+        });
+        assert_eq!(w[0].level, Level::Warn);
+        assert!(w[0].message.contains("読み込まれず効きません") && w[0].message.contains("「Anima」の LoRA"));
+        let w = preflight(&PreflightInput {
+            loras: vec![lora("Anima", &[])],
+            ..input()
+        });
+        assert_eq!(w[0].level, Level::Warn);
+        assert!(w[0].message.contains("Anima のモデルで使ってください"));
+        // Anima 同士は何も言わない
+        let w = preflight(&PreflightInput {
+            checkpoint_base: Some("Anima".into()),
+            loras: vec![lora("Anima", &[])],
+            ..input()
+        });
+        assert!(w.is_empty());
+        // Animagine（SDXL 系）は Anima ではない
+        assert_eq!(classify("Animagine XL").map(|c| c.1), None);
+        assert_eq!(classify("Anima Preview").map(|c| c.1), Some("anima"));
     }
 
     #[test]

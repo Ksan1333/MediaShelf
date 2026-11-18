@@ -728,7 +728,7 @@ export function FireScreen({
             if (m.kind === "LORA") {
               map[nameKey(m.name)] = m.sidecar.trainedWords;
               if (m.sidecar.baseModel) lb[nameKey(m.name)] = m.sidecar.baseModel;
-            } else if (m.kind === "Checkpoint" && m.sidecar.baseModel) {
+            } else if (m.sidecar.baseModel) {
               cb[nameKey(m.name)] = m.sidecar.baseModel;
             }
           }
@@ -871,7 +871,7 @@ export function FireScreen({
       api
         .preflight({
           baseModel,
-          checkpointBase: ckptBase[nameKey(checkpoint)] ?? null,
+          checkpointBase: ckptBase[nameKey(checkpoint)] ?? partsInfo?.family ?? null,
           positive: composed?.positive ?? body,
           width,
           height,
@@ -887,7 +887,7 @@ export function FireScreen({
         .catch(() => setWarnings([]));
     }, 300);
     return () => clearTimeout(timer);
-  }, [baseModel, checkpoint, ckptBase, composed, body, fireW, fireH, steps, cfg, loras, loraBase, triggerWords]);
+  }, [baseModel, checkpoint, ckptBase, composed, body, fireW, fireH, steps, cfg, loras, loraBase, triggerWords, partsInfo]);
 
   // ComfyUI で選べるサンプラーとスケジューラー
   useEffect(() => {
