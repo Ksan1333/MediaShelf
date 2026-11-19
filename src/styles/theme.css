@@ -1556,6 +1556,54 @@ kbd {
   gap: 14px;
 }
 
+/* 見本の「組」（LoRA の組・言葉の組）。一覧の行と編集の欄はワイルドカードと同じ形 */
+.groups-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.groups-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+
+.groups-head-text {
+  flex: 1 1 260px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.groups-title {
+  margin: 0;
+  font-size: 16px;
+}
+
+.groups-name {
+  font-family: inherit;
+  font-size: 14px;
+}
+
+.groups-note {
+  flex: none;
+  color: var(--sub);
+  font-size: 13px;
+}
+
+.groups-missing {
+  flex: none;
+  color: var(--bad);
+  font-size: 13px;
+}
+
+.groups-edit {
+  border-top: none;
+}
+
 /* ワイルドカード */
 .wc-list {
   display: flex;

@@ -46,7 +46,8 @@ export type IconName =
   | "crack"
   | "user"
   | "dice"
-  | "chart";
+  | "chart"
+  | "layers";
 
 const PATHS: Record<IconName, ReactElement> = {
   // 炎
@@ -262,6 +263,14 @@ const PATHS: Record<IconName, ReactElement> = {
     </>
   ),
   chart: <path d="M4.5 19.5h15M7.5 16v-4.5M12 16V7.5M16.5 16v-6.5" />,
+  // 重ねた板（LoRA・言葉の組）
+  layers: (
+    <>
+      <path d="M12 3.5l8.5 4.5L12 12.5 3.5 8z" />
+      <path d="M3.5 12l8.5 4.5 8.5-4.5" />
+      <path d="M3.5 16l8.5 4.5 8.5-4.5" />
+    </>
+  ),
 };
 
 export function Icon({ name, size = 20, className }: { name: IconName; size?: number; className?: string }) {
