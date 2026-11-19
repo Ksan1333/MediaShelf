@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { Icon } from "../components/icons";
 import { useFitHeight } from "../lib/useFitHeight";
+import { compareGenres, NO_GENRE } from "../lib/genre";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { ModelThumbs } from "../components/ModelThumbs";
 import { ask, openMenu, toast } from "../components/Overlay";
@@ -46,6 +47,46 @@ function groupByKind(list: LocalModel[]): [string, LocalModel[]][] {
   return [...map.entries()].sort((x, y) => rank(x[0]) - rank(y[0]));
 }
 
+/** LoRA の分け方（2026-11-20）。なし・ベースモデル（Illustrious・Anima など）・ジャンル（絵柄・キャラなど）・フォルダ */
+type LoraSplit = "none" | "base" | "genre" | "folder";
+const LORA_SPLIT_KEY = "kiln.materials.loraSplit";
+const loraKey = (s: string) => s.trim().replace(/\\/g, "/").toLowerCase();
+
+/**
+ * 種類ごとに分け、LoRA はさらに split で分ける。見出しの鍵は「LORA」か「LORA::<分けた名前>」
+ * （分けた名前の順: ベースモデルは名前の順・分からないものは最後、ジャンルは決まった順、フォルダは名前の順・フォルダなしは最初）
+ */
+function groupModels(list: LocalModel[], split: LoraSplit, genreOf: (m: LocalModel) => string | null): [string, string, LocalModel[]][] {
+  const out: [string, string, LocalModel[]][] = [];
+  for (const [kind, items] of groupByKind(list)) {
+    const label = KIND_LABEL[kind] ?? kind;
+    if (kind !== "LORA" || split === "none") {
+      out.push([kind, label, items]);
+      continue;
+    }
+    const sub = new Map<string, LocalModel[]>();
+    for (const m of items) {
+      const k =
+        split === "base"
+          ? m.sidecar?.baseModel || ""
+          : split === "genre"
+            ? genreOf(m) || ""
+            : m.name.replace(/\\/g, "/").split("/").slice(0, -1).join(" / ");
+      sub.set(k, [...(sub.get(k) ?? []), m]);
+    }
+    const keys = [...sub.keys()].sort((a, b) => {
+      if (split === "genre") return compareGenres(a || null, b || null);
+      if (!a || !b) return split === "folder" ? (a ? 1 : 0) - (b ? 1 : 0) : (a ? 0 : 1) - (b ? 0 : 1);
+      return a.localeCompare(b, "ja");
+    });
+    for (const k of keys) {
+      const name = k || (split === "base" ? "ベースモデル不明" : split === "genre" ? NO_GENRE : "フォルダなし");
+      out.push([`LORA::${k}`, `${label}・${name}`, sub.get(k)!]);
+    }
+  }
+  return out;
+}
+
 type Filter = "all" | "on" | "off";
 
 const sum = (list: LocalModel[]) => list.reduce((n, m) => n + m.size, 0);
@@ -68,6 +109,32 @@ export function MaterialsScreen({ downloads, moves, refJobs, settings, onSetting
       else next.add(k);
       return next;
     });
+  // LoRA の分け方（この PC のブラウザーの保存に覚える）と、手で決めたジャンル
+  const [loraSplit, setLoraSplitState] = useState<LoraSplit>(() => {
+    try {
+      const v = localStorage.getItem(LORA_SPLIT_KEY);
+      if (v === "base" || v === "genre" || v === "folder") return v;
+    } catch {
+      /* 読めなければ分けない */
+    }
+    return "none";
+  });
+  const setLoraSplit = (v: LoraSplit) => {
+    setLoraSplitState(v);
+    try {
+      localStorage.setItem(LORA_SPLIT_KEY, v);
+    } catch {
+      /* 覚えられなくても切り替えはする */
+    }
+  };
+  const [loraGenreManual, setLoraGenreManual] = useState<Record<string, string>>({});
+  useEffect(() => {
+    api
+      .getLoraGenres()
+      .then(setLoraGenreManual)
+      .catch(() => {});
+  }, []);
+  const genreOf = (m: LocalModel) => loraGenreManual[loraKey(m.name)] ?? m.genre ?? null;
   const [text, setText] = useState("");
   // 使った回数（焼いた画像とろくろの動画から）と並べ方
   const [usage, setUsage] = useState<Map<string, MaterialUse>>(new Map());
@@ -334,6 +401,15 @@ export function MaterialsScreen({ downloads, moves, refJobs, settings, onSetting
                 <option value="used">よく使う順</option>
                 <option value="recent">最近使った順</option>
               </select>
+              <label htmlFor="mat-split" className="visually-hidden">
+                LoRA の分け方
+              </label>
+              <select id="mat-split" className="select mat-order" value={loraSplit} onChange={(e) => setLoraSplit(e.target.value as LoraSplit)} title="LoRA を分けて見出しを付ける（見出しを押すと開閉）">
+                <option value="none">LoRA を分けない</option>
+                <option value="base">LoRA をベースモデルで分ける</option>
+                <option value="genre">LoRA をジャンルで分ける</option>
+                <option value="folder">LoRA をフォルダで分ける</option>
+              </select>
             </div>
             {shown.length === 0 ? (
               <p className="muted" style={{ margin: 0 }}>
@@ -347,12 +423,12 @@ export function MaterialsScreen({ downloads, moves, refJobs, settings, onSetting
               </p>
             ) : (
               <div className="model-groups">
-                {groupByKind(shown).map(([kind, items]) => (
+                {groupModels(shown, loraSplit, genreOf).map(([kind, kindLabel, items]) => (
                   <section key={kind} aria-label={kind} className={closedKinds.has(kind) ? "model-group closed" : "model-group"}>
                     <h3 className="model-group-head">
                       <button type="button" className="model-group-toggle" aria-expanded={!closedKinds.has(kind)} onClick={() => toggleKind(kind)} title={closedKinds.has(kind) ? "開く" : "たたむ"}>
                         <Icon name="chevron" size={16} className="model-group-chevron" />
-                        {KIND_LABEL[kind] ?? kind}
+                        {kindLabel}
                         <span className="muted">{items.length}</span>
                       </button>
                     </h3>

@@ -5,9 +5,10 @@ import { useEffect, useState } from "react";
  * 一覧が短くて欄が上に貼り付けないときは、欄の上が下がった分だけ欄を低くし、欄の中のスクロールで下まで見えるようにする
  * （高さを「窓の高さ − 余白」に決めておくと、貼り付けないときに下が窓の外にはみ出して見切れる）。
  * 貼り付けていない（窓が狭く、欄が一覧の下に回る）ときは何もしない。
+ * fill にすると、上限ではなく高さそのものを決める（中を 1:1 に分けるときなど、中身より高くしたいとき）。
  * 戻り値を欄の ref に渡す（あとから出る欄でも測れるように、コールバックの ref にしている）。
  */
-export function useFitHeight(margin = 12): (el: HTMLElement | null) => void {
+export function useFitHeight(margin = 12, fill = false): (el: HTMLElement | null) => void {
   const [el, setEl] = useState<HTMLElement | null>(null);
   useEffect(() => {
     if (!el) return;
@@ -15,8 +16,9 @@ export function useFitHeight(margin = 12): (el: HTMLElement | null) => void {
     const fit = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
+        const prop = fill ? "height" : "maxHeight";
         if (getComputedStyle(el).position !== "sticky") {
-          if (el.style.maxHeight) el.style.maxHeight = "";
+          if (el.style[prop]) el.style[prop] = "";
           return;
         }
         const top = Math.max(el.getBoundingClientRect().top, margin);
@@ -32,7 +34,7 @@ export function useFitHeight(margin = 12): (el: HTMLElement | null) => void {
         }
         const h = Math.max(160, Math.floor(bottom - top));
         const next = `${h}px`;
-        if (el.style.maxHeight !== next) el.style.maxHeight = next;
+        if (el.style[prop] !== next) el.style[prop] = next;
       });
     };
     fit();
@@ -46,6 +48,6 @@ export function useFitHeight(margin = 12): (el: HTMLElement | null) => void {
       window.removeEventListener("resize", fit);
       ro.disconnect();
     };
-  }, [el, margin]);
+  }, [el, margin, fill]);
   return setEl;
 }

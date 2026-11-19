@@ -4,7 +4,7 @@
 // 言葉の組はワイルドカード（夜なべの「言葉の組から ▾」で読み込む。本文に __名前__ と書いても使える）に入れる。
 // 夜なべのカードで名前を付けた組も、同じ所に入るので、ここに並ぶ。
 // 2026-11-19 に足した。
-import { useEffect, useMemo, useState, type MouseEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { useFitHeight } from "../lib/useFitHeight";
 import { ModelPicker, type PickerOption } from "./ModelPicker";
 import { ask, openMenu, openMenuAt, toast, type MenuItem } from "./Overlay";
@@ -67,7 +67,10 @@ export function GroupsPanel() {
   }, []);
 
   // 画面を窓の高さに収め、カードの中だけをスクロールする（2026-11-19）
-  const fitPage = useFitHeight();
+  const fitPage = useFitHeight(12, true);
+  // 行の左のつまみをつまんで上下に動かして並べ替える（2026-11-20）
+  const loraDrag = useRowDrag((i, to) => moveLoraGroup(i, to));
+  const wordDrag = useRowDrag((i, to) => moveWord(i, to));
 
   /** LoRA の組を並べ替える（並びのまま保存する） */
   const moveLoraGroup = (i: number, to: number) => {
@@ -243,7 +246,8 @@ export function GroupsPanel() {
               {loraGroups.map((g, gi) => {
                 const missing = lorasRead ? g.loras.filter((l) => !byKey.has(loraKey(l))).length : 0;
                 return (
-                  <li key={g.name} className="groups-row">
+                  <li key={g.name} className={`groups-row${loraDrag.dragging === gi ? " dragging" : ""}`} style={loraDrag.rowStyle(gi)}>
+                    <Grip name={g.name} {...loraDrag.handle(gi, loraGroups.length)} />
                     <button
                       type="button"
                       className="wc-item"
@@ -268,7 +272,6 @@ export function GroupsPanel() {
                         {g.loras.slice(0, 6).map(shortModelName).join("・")}
                       </span>
                     </button>
-                    <MoveButtons name={g.name} i={gi} n={loraGroups.length} onMove={moveLoraGroup} />
                   </li>
                 );
               })}
@@ -300,7 +303,8 @@ export function GroupsPanel() {
           ) : (
             <ul className="wc-list">
               {wildcards.map((w, wi) => (
-                <li key={w.name} className="groups-row">
+                <li key={w.name} className={`groups-row${wordDrag.dragging === wi ? " dragging" : ""}`} style={wordDrag.rowStyle(wi)}>
+                  <Grip name={w.name} {...wordDrag.handle(wi, wildcards.length)} />
                   <button
                     type="button"
                     className="wc-item"
@@ -322,7 +326,6 @@ export function GroupsPanel() {
                     <span className="wc-count">{w.items.length}</span>
                     <span className="wc-preview">{w.items.slice(0, 6).join("・")}</span>
                   </button>
-                  <MoveButtons name={w.name} i={wi} n={wildcards.length} onMove={moveWord} />
                 </li>
               ))}
             </ul>
@@ -439,17 +442,91 @@ export function GroupsPanel() {
   );
 }
 
-/** 一覧の行の右の、上へ・下へ */
-function MoveButtons({ name, i, n, onMove }: { name: string; i: number; n: number; onMove: (i: number, to: number) => void }) {
-  if (n < 2) return null;
+interface DragState {
+  i: number;
+  to: number;
+  dy: number;
+  /** 1 行ぶんの高さ（行の間を含む） */
+  h: number;
+}
+
+/**
+ * 一覧の行を、左のつまみをつまんで上下に動かして並べ替える（2026-11-20）。
+ * つまんだ行はポインターについて動き、ほかの行は入る場所を空けるようにずれる。離すと onMove(元の位置, 新しい位置)。
+ * つまみにフォーカスして ↑ ↓ キーでも 1 つずつ動かせる
+ */
+function useRowDrag(onMove: (i: number, to: number) => void) {
+  const [drag, setDrag] = useState<DragState | null>(null);
+  const live = useRef<{ startY: number; mids: number[]; state: DragState } | null>(null);
+  const end = (commit: boolean) => {
+    const cur = live.current;
+    live.current = null;
+    setDrag(null);
+    if (commit && cur && cur.state.to !== cur.state.i) onMove(cur.state.i, cur.state.to);
+  };
+  const handle = (i: number, n: number) => ({
+    disabled: n < 2,
+    onPointerDown: (e: ReactPointerEvent<HTMLElement>) => {
+      if (e.button !== 0 || n < 2) return;
+      const li = e.currentTarget.closest("li");
+      const rows = li?.parentElement ? ([...li.parentElement.children] as HTMLElement[]) : [];
+      if (!li || rows.length < 2) return;
+      const boxes = rows.map((r) => r.getBoundingClientRect());
+      const h = boxes[1].top - boxes[0].top;
+      const state = { i, to: i, dy: 0, h };
+      live.current = { startY: e.clientY, mids: boxes.map((r) => r.top + r.height / 2), state };
+      e.currentTarget.setPointerCapture(e.pointerId);
+      e.preventDefault();
+      setDrag(state);
+    },
+    onPointerMove: (e: ReactPointerEvent<HTMLElement>) => {
+      const cur = live.current;
+      if (!cur) return;
+      const dy = e.clientY - cur.startY;
+      const mid = cur.mids[cur.state.i] + dy;
+      // つまんだ行の真ん中が、ほかの行の真ん中を越えたら、そこへ入れる
+      let to = cur.state.i;
+      while (to < cur.mids.length - 1 && mid > cur.mids[to + 1]) to++;
+      while (to > 0 && mid < cur.mids[to - 1]) to--;
+      cur.state = { ...cur.state, dy, to };
+      setDrag(cur.state);
+    },
+    onPointerUp: () => end(true),
+    onPointerCancel: () => end(false),
+    onKeyDown: (e: ReactKeyboardEvent<HTMLElement>) => {
+      if (e.key === "ArrowUp" && i > 0) onMove(i, i - 1);
+      else if (e.key === "ArrowDown" && i < n - 1) onMove(i, i + 1);
+      else if (e.key === "Escape" && live.current) end(false);
+      else return;
+      e.preventDefault();
+    },
+  });
+  /** 行のずらし方（つまんだ行はポインターについて動き、間の行は 1 行ぶんずれる） */
+  const rowStyle = (i: number): CSSProperties | undefined => {
+    if (!drag) return undefined;
+    if (i === drag.i) return { transform: `translateY(${drag.dy}px)` };
+    if (drag.i < i && i <= drag.to) return { transform: `translateY(${-drag.h}px)` };
+    if (drag.to <= i && i < drag.i) return { transform: `translateY(${drag.h}px)` };
+    return undefined;
+  };
+  return { handle, rowStyle, dragging: drag?.i ?? null };
+}
+
+/** 行の左のつまみ（6 つの点） */
+function Grip({ name, disabled, ...events }: { name: string; disabled: boolean } & Omit<ReturnType<ReturnType<typeof useRowDrag>["handle"]>, "disabled">) {
   return (
-    <span className="groups-move">
-      <button type="button" className="icon-btn small" aria-label={`「${name}」を上へ`} title="上へ" disabled={i === 0} onClick={() => onMove(i, i - 1)}>
-        ↑
-      </button>
-      <button type="button" className="icon-btn small" aria-label={`「${name}」を下へ`} title="下へ" disabled={i === n - 1} onClick={() => onMove(i, i + 1)}>
-        ↓
-      </button>
+    <span
+      role="button"
+      tabIndex={disabled ? -1 : 0}
+      aria-disabled={disabled}
+      className="groups-grip"
+      aria-label={`「${name}」を並べ替える（つまんで上下に動かす。↑ ↓ キーでも）`}
+      title="つまんで上下に動かすと並べ替えます（↑ ↓ キーでも）"
+      {...events}
+    >
+      <svg width="10" height="16" viewBox="0 0 10 16" aria-hidden="true">
+        {[2, 8, 14].flatMap((y) => [<circle key={`a${y}`} cx="2.5" cy={y} r="1.6" />, <circle key={`b${y}`} cx="7.5" cy={y} r="1.6" />])}
+      </svg>
     </span>
   );
 }
