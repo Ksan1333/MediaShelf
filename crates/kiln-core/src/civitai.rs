@@ -175,6 +175,9 @@ pub struct CivitaiModel {
     /// 商用利用（画像の販売）が許可されているか。情報がなければ None
     pub commercial_ok: Option<bool>,
     pub versions: Vec<CivitaiVersion>,
+    /// タグ（カテゴリーを 1 つ含む。「character」「style」「concept」など）。LoRA のジャンルを決めるのに使う
+    #[serde(default)]
+    pub tags: Vec<String>,
 }
 
 impl CivitaiModel {
@@ -291,6 +294,17 @@ pub fn parse_model(m: &Value) -> Option<CivitaiModel> {
             .get("modelVersions")
             .and_then(Value::as_array)
             .map(|a| a.iter().filter_map(parse_version).collect())
+            .unwrap_or_default(),
+        // 文字列の並び（古い形では { name } の並び）
+        tags: m
+            .get("tags")
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(|t| t.as_str().map(str::to_string).or_else(|| t.get("name").and_then(Value::as_str).map(str::to_string)))
+                    .filter(|t| !t.trim().is_empty())
+                    .collect()
+            })
             .unwrap_or_default(),
     })
 }
@@ -1419,6 +1433,7 @@ mod tests {
                 "allowCommercialUse": ["Image", "RentCivit"],
                 "creator": {"username": "maker"},
                 "stats": {"downloadCount": 12400},
+                "tags": ["concept", "lighting", " ", {"name": "rain"}],
                 "modelVersions": [{
                     "id": 202,
                     "name": "v1.0",
@@ -1602,6 +1617,8 @@ mod tests {
             (101, "LORA", 12400, Some("maker"))
         );
         assert_eq!(m.license_label(), "商用利用可");
+        // タグ（カテゴリーを含む）。空のものは除き、古い形（{ name }）も読む
+        assert_eq!(m.tags, vec!["concept", "lighting", "rain"]);
         let v = &m.versions[0];
         assert_eq!(v.trained_words, vec!["rain light"]);
         assert_eq!(

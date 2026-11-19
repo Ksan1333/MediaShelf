@@ -19,6 +19,16 @@ use crate::{prompt::BaseModel, settings::Settings};
 /// 最新のスキーマの版（MIGRATIONS の最後の番号）
 const SCHEMA_VERSION: i64 = 14;
 
+/// まだ見ていない夜なべの回（★を付けた画像も、判定を直した（棄却した・戻した）画像も 1 枚もない回）の id を返す SQL。
+/// その回の★のない焼き上がりは、良いとも悪いとも分からないので、夜なべの見込みと分析に数えない。
+/// 回の status は見ない（焼いている途中で Kiln を終えると running のまま残るため）
+pub const UNSEEN_RUNS: &str = "SELECT r.id FROM runs r WHERE r.explore IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM images j WHERE j.run_id = r.id AND (j.rating > 0 OR (j.auto_verdict IS NOT NULL AND j.verdict <> j.auto_verdict)))";
+
+/// 分析で数えない画像（まだ見ていない夜なべの、★のない焼き上がり）の条件。images は i と呼ぶ
+const UNSEEN_IMAGE: &str = "(i.combo IS NOT NULL AND i.rating = 0 AND i.verdict = 'fired' AND COALESCE(i.run_id IN (SELECT r.id FROM runs r WHERE r.explore IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM images j WHERE j.run_id = r.id AND (j.rating > 0 OR (j.auto_verdict IS NOT NULL AND j.verdict <> j.auto_verdict)))), 0))";
+
 /// 作例: サイトの画面で保存した画像（いまは Civitai だけ）と、その生成情報。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -952,18 +962,21 @@ impl Store {
         rows.collect::<std::result::Result<Vec<_>, _>>().map_err(Into::into)
     }
 
-    /// 夜なべの結果（学ぶ・数える）。ファイルを消したものも、★と判定は残っているので使う
+    /// 夜なべの結果（学ぶ・数える）。ファイルを消したものも、★と判定は残っているので使う。
+    /// reviewed は、その回を見たか（[`UNSEEN_RUNS`] に入らない）
     pub fn explore_outcomes(&self, run_id: Option<i64>) -> Result<Vec<crate::explore::Outcome>> {
-        let mut stmt = self.conn.prepare(
-            "SELECT combo, rating, verdict FROM images
-             WHERE combo IS NOT NULL AND reasons NOT LIKE '%生成に失敗%' AND (?1 IS NULL OR run_id = ?1)",
-        )?;
+        let sql = format!(
+            "SELECT i.combo, i.rating, i.verdict, COALESCE(i.run_id NOT IN ({UNSEEN_RUNS}), 1) FROM images i
+             WHERE i.combo IS NOT NULL AND i.reasons NOT LIKE '%生成に失敗%' AND (?1 IS NULL OR i.run_id = ?1)"
+        );
+        let mut stmt = self.conn.prepare(&sql)?;
         let rows = stmt.query_map(params![run_id], |r| {
             let combo: String = r.get(0)?;
             Ok(crate::explore::Outcome {
                 combo: serde_json::from_str(&combo).unwrap_or_default(),
                 rating: r.get(1)?,
                 verdict: r.get(2)?,
+                reviewed: r.get(3)?,
             })
         })?;
         rows.collect::<std::result::Result<Vec<_>, _>>().map_err(Into::into)
@@ -1391,10 +1404,14 @@ impl Store {
     // ---- 傾向分析 ----
 
     /// 傾向分析に使う全画像の情報。「生成に失敗」したもの（画像がない）は除く。
+    /// 分析に使う行。生成に失敗したもの（画像ができていない）と、まだ見ていない夜なべの★のない焼き上がりは除く
     pub fn trend_rows(&self) -> Result<Vec<crate::trend::TrendRow>> {
-        let mut stmt = self.conn.prepare(
-            "SELECT verdict, rating, checkpoint, sampler, scheduler, steps, cfg, width, height, positive, loras, reasons FROM images ORDER BY id",
-        )?;
+        let sql = format!(
+            "SELECT i.verdict, i.rating, i.checkpoint, i.sampler, i.scheduler, i.steps, i.cfg, i.width, i.height, i.positive, i.loras, i.reasons,
+                    i.created_at, i.run_id, i.combo
+             FROM images i WHERE NOT {UNSEEN_IMAGE} ORDER BY i.id"
+        );
+        let mut stmt = self.conn.prepare(&sql)?;
         let rows = stmt.query_map([], |r| {
             let reasons: String = r.get(11)?;
             Ok((
@@ -1413,6 +1430,9 @@ impl Store {
                         .get::<_, Option<String>>(10)?
                         .and_then(|t| serde_json::from_str(&t).ok())
                         .unwrap_or_default(),
+                    created_at: r.get(12)?,
+                    run_id: r.get(13)?,
+                    combo: r.get::<_, Option<String>>(14)?.and_then(|t| serde_json::from_str(&t).ok()),
                 },
                 reasons,
             ))
@@ -1427,12 +1447,17 @@ impl Store {
         Ok(out)
     }
 
+    /// まだ見ていない夜なべの★のない焼き上がりの数（分析で数えなかった枚数）
+    pub fn unseen_count(&self) -> Result<u32> {
+        let sql = format!("SELECT COUNT(*) FROM images i WHERE instr(i.reasons, '生成に失敗') = 0 AND {UNSEEN_IMAGE}");
+        Ok(self.conn.query_row(&sql, [], |r| r.get(0))?)
+    }
+
     /// 相性のチェック（`compat`）に使う行。`trend_rows` から、判定・モデル・LoRA だけを読む（焼成の画面で設定を変えるたびに読むため）。
     /// 生成に失敗したもの（画像ができていない）は除く
     pub fn compat_rows(&self) -> Result<Vec<crate::trend::TrendRow>> {
-        let mut stmt = self.conn.prepare(
-            "SELECT verdict, checkpoint, loras FROM images WHERE instr(reasons, '生成に失敗') = 0",
-        )?;
+        let sql = format!("SELECT i.verdict, i.checkpoint, i.loras FROM images i WHERE instr(i.reasons, '生成に失敗') = 0 AND NOT {UNSEEN_IMAGE}");
+        let mut stmt = self.conn.prepare(&sql)?;
         let rows = stmt.query_map([], |r| {
             Ok(crate::trend::TrendRow {
                 verdict: r.get(0)?,
@@ -2496,6 +2521,37 @@ mod tests {
         let out = s.explore_outcomes(None).unwrap();
         assert_eq!(out.len(), 2);
         assert_eq!(out.iter().map(|o| o.rating).sum::<i64>(), 5);
+    }
+
+    #[test]
+    fn unseen_nights_are_left_out_until_something_is_judged() {
+        use crate::explore::{Combo, ComboLora};
+        let s = Store::open_in_memory().unwrap();
+        let none: Vec<String> = vec![];
+        let run = s.create_run("1girl", 300, 300, 5).unwrap();
+        s.set_run_explore(run, "{}").unwrap();
+        let plain = s.create_run("x", 4, 20, 6).unwrap();
+        let combo = Combo { loras: vec![ComboLora { name: "a.safetensors".into(), strength: 0.8, trigger: None }], words: vec![] };
+        let ids: Vec<i64> = (0..3).map(|k| s.add_image(&NewImage { run_id: Some(run), ..img(&format!("{k}.png"), "fired", &none, 10 + k) }).unwrap()).collect();
+        for id in &ids {
+            s.set_image_combo(*id, &combo).unwrap();
+        }
+        // ふだんの焼成の★のない焼き上がりは数える
+        s.add_image(&NewImage { run_id: Some(plain), ..img("p.png", "fired", &none, 20) }).unwrap();
+        // まだ何もしていない夜なべは、分析にも夜なべの見込みにも数えない
+        assert_eq!(s.trend_rows().unwrap().len(), 1);
+        assert_eq!(s.compat_rows().unwrap().len(), 1);
+        assert_eq!(s.unseen_count().unwrap(), 3);
+        assert!(s.explore_outcomes(None).unwrap().iter().all(|o| !o.reviewed));
+        // 1 枚を棄却したら、その回は見たとみなし、残したものも数える
+        s.set_verdict(ids[0], "cracked").unwrap();
+        assert_eq!(s.trend_rows().unwrap().len(), 4);
+        assert_eq!(s.compat_rows().unwrap().len(), 4);
+        assert_eq!(s.unseen_count().unwrap(), 0);
+        let out = s.explore_outcomes(Some(run)).unwrap();
+        assert!(out.iter().all(|o| o.reviewed));
+        assert_eq!(out.iter().filter_map(|o| o.score()).map(|(g, b)| g + b).sum::<f64>(), 3.0);
+        assert_eq!(s.trend_rows().unwrap().iter().filter(|r| r.combo.is_some()).count(), 3);
     }
 
     #[test]

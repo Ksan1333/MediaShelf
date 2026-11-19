@@ -971,7 +971,8 @@ async fn drive(app: AppHandle, mut req: RunRequest, wf: Workflow, mut run: Targe
                 if let (Ok(id), Some(c)) = (&id, &combo) {
                     let _ = app.state::<AppState>().store.lock().unwrap().set_image_combo(*id, c);
                     if let Some(p) = picker.as_mut() {
-                        p.observe(&kiln_core::explore::Outcome { combo: c.clone(), rating: 0, verdict: kind.to_string() });
+                        // 焼いている途中の夜なべは、まだ見ていない（★のない焼き上がりは数えず、ひび割れだけが効く）
+                        p.observe(&kiln_core::explore::Outcome { combo: c.clone(), rating: 0, verdict: kind.to_string(), reviewed: false });
                     }
                 }
                 match id {

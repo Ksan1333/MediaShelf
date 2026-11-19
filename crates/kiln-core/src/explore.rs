@@ -3,8 +3,10 @@
 //!
 //! - 1 枚ごとに、候補の LoRA から決めた数を選び、それぞれの強さを候補から選び、言葉の組ごとに 1 つ選ぶ（[`Picker::pick`]）
 //! - 選んだものは画像の記録に残す（[`Combo`]。DB の `images.combo`）
-//! - 結果は「要素」（LoRA・LoRA と強さ・言葉）ごとに数える（[`summarize`]）。良い: ★4 以上。悪い: ★2 以下・ひび割れ。
-//!   ★3 は半分ずつ。★を付けていない焼き上がりは数えない（まだ見ていないため）
+//! - 結果は「要素」（LoRA・LoRA と強さ・言葉）ごとに数える（[`summarize`]）。良い: ★4 以上。悪い: ★2 以下・ひび割れ（棄却は★1 と同じ）。
+//!   ★3 は半分ずつ。★を付けていない焼き上がりは、その夜なべを見た（★を付けたか棄却した画像が 1 枚でもあり、焼き終えた）なら
+//!   棄却せずに残したものとして★3 と同じに数え、まだ見ていなければ数えない（2026-11-19。ユーザーは★より棄却で選り分けるため）
+//! - ★を付けると分かることが多い順に並べる（[`rating_order`]）
 //! - 「前の結果から良いものを多めに」なら、要素ごとに Beta(1+良い, 1+悪い) から引いた値で選ぶ（トンプソン抽出）。
 //!   良いものほど選ばれやすく、試した数が少ないものもときどき選ばれる
 use serde::{Deserialize, Serialize};
@@ -125,12 +127,12 @@ impl Combo {
 /// LoRA を使わなかった 1 枚の要素の名前
 pub const NO_LORA: &str = "（LoRA なし）";
 
-fn short(name: &str) -> String {
+pub(crate) fn short(name: &str) -> String {
     let base = name.rsplit(['/', '\\']).next().unwrap_or(name);
     base.strip_suffix(".safetensors").unwrap_or(base).to_string()
 }
 
-fn fmt_strength(s: f32) -> String {
+pub(crate) fn fmt_strength(s: f32) -> String {
     let r = (s * 100.0).round() / 100.0;
     let t = format!("{r:.2}");
     t.trim_end_matches('0').trim_end_matches('.').to_string()
@@ -190,6 +192,8 @@ pub struct Outcome {
     pub rating: i64,
     /// fired・cracked・bisque
     pub verdict: String,
+    /// その夜なべを見たか（★を付けたか棄却した画像が 1 枚でもあり、焼き終えた回）。見た回の★のない焼き上がりは「残した」とみなす
+    pub reviewed: bool,
 }
 
 impl Outcome {
@@ -201,6 +205,8 @@ impl Outcome {
             (_, r) if (1..=2).contains(&r) => Some((0.0, 1.0)),
             ("cracked", _) => Some((0.0, 1.0)),
             ("bisque", _) => Some((0.0, 0.5)),
+            // 見た夜なべで、棄却せずに残したもの（★なし）は★3 と同じ
+            ("fired", _) if self.reviewed => Some((0.5, 0.5)),
             _ => None,
         }
     }
@@ -224,6 +230,23 @@ pub struct FactorStat {
     pub cracked: u32,
     /// 良い割合の見込み（(1+良い) / (2+良い+悪い)。少ないうちは 0.5 に寄る）
     pub score: f64,
+    /// 見込みの幅（90%。Beta(1+良い, 1+悪い) を正規分布で近づけたもの）。数が少ないうちは広い
+    pub lo: f64,
+    pub hi: f64,
+}
+
+/// Beta(1+良い, 1+悪い) の分散
+fn beta_var(good: f64, bad: f64) -> f64 {
+    let (a, b) = (1.0 + good, 1.0 + bad);
+    let s = a + b;
+    a * b / (s * s * (s + 1.0))
+}
+
+/// 見込みの 90% の幅（0〜1 に収める）
+pub fn score_range(good: f64, bad: f64) -> (f64, f64) {
+    let m = (1.0 + good) / (2.0 + good + bad);
+    let d = 1.645 * beta_var(good, bad).sqrt();
+    ((m - d).max(0.0), (m + d).min(1.0))
 }
 
 #[derive(Default)]
@@ -252,6 +275,7 @@ impl Acc {
         }
     }
     fn stat(&self, kind: Option<FactorKind>, key: String) -> FactorStat {
+        let (lo, hi) = score_range(self.good, self.bad);
         FactorStat {
             kind,
             key,
@@ -262,6 +286,8 @@ impl Acc {
             avg_rating: (self.rated > 0).then(|| self.rating_sum as f64 / self.rated as f64),
             cracked: self.cracked,
             score: (1.0 + self.good) / (2.0 + self.good + self.bad),
+            lo,
+            hi,
         }
     }
 }
@@ -287,6 +313,53 @@ pub fn summarize_combos(rows: &[Outcome]) -> Vec<(FactorStat, Combo)> {
     }
     let mut out: Vec<(FactorStat, Combo)> = acc.into_iter().map(|(k, (a, c))| (a.stat(None, k), c)).collect();
     out.sort_by(|(a, _), (b, _)| b.score.total_cmp(&a.score).then(b.rated.cmp(&a.rated)).then(a.key.cmp(&b.key)));
+    out
+}
+
+/// ★を付けると分かることが多い順に、候補の画像（id と組み合わせ）を並べる。
+/// 要素ごとに見込みの分散（Beta(1+良い, 1+悪い)）を足し合わせ、大きいもの（まだ幅の広い要素を多く含むもの）から選ぶ。
+/// 1 枚選ぶたびに、その要素には★3 を付けたつもりで 1 枚ぶん足す（同じ組み合わせばかり続かないように）。同じなら前のものを先に
+pub fn rating_order(history: &[Outcome], candidates: &[(i64, Combo)]) -> Vec<i64> {
+    let mut acc: HashMap<(FactorKind, String), (f64, f64)> = HashMap::new();
+    for o in history {
+        if let Some((g, b)) = o.score() {
+            for f in o.combo.factors() {
+                let e = acc.entry(f).or_default();
+                e.0 += g;
+                e.1 += b;
+            }
+        }
+    }
+    let factors: Vec<Vec<(FactorKind, String)>> = candidates.iter().map(|(_, c)| c.factors()).collect();
+    let mut left: Vec<usize> = (0..candidates.len()).collect();
+    let mut out = Vec::with_capacity(candidates.len());
+    while !left.is_empty() {
+        let gain = |i: usize| -> f64 {
+            factors[i]
+                .iter()
+                .map(|f| {
+                    let (g, b) = acc.get(f).copied().unwrap_or((0.0, 0.0));
+                    beta_var(g, b)
+                })
+                .sum()
+        };
+        let mut best = 0;
+        let mut best_gain = gain(left[0]);
+        for (p, &i) in left.iter().enumerate().skip(1) {
+            let g = gain(i);
+            if g > best_gain + 1e-12 {
+                best = p;
+                best_gain = g;
+            }
+        }
+        let i = left.remove(best);
+        for f in &factors[i] {
+            let e = acc.entry(f.clone()).or_default();
+            e.0 += 0.5;
+            e.1 += 0.5;
+        }
+        out.push(candidates[i].0);
+    }
     out
 }
 
@@ -513,6 +586,7 @@ mod tests {
             },
             rating,
             verdict: verdict.into(),
+            reviewed: false,
         }
     }
 
@@ -659,5 +733,70 @@ mod tests {
         let combos = summarize_combos(&rows);
         assert_eq!(combos[0].0.key, "a@0.8 | face=smile");
         assert_eq!(combos[0].0.rated, 2);
+    }
+
+    #[test]
+    fn kept_images_count_once_the_night_was_reviewed() {
+        let mut o = outcome("a.safetensors", 0.8, "smile", 0, "fired");
+        // まだ見ていない夜なべの★のない焼き上がりは数えない
+        assert_eq!(o.score(), None);
+        // 見た（★か棄却がある）夜なべで残したものは★3 と同じ
+        o.reviewed = true;
+        assert_eq!(o.score(), Some((0.5, 0.5)));
+        // 棄却は見たかに関係なく★1 と同じ。★はそのまま
+        assert_eq!(outcome("a.safetensors", 0.8, "smile", 0, "cracked").score(), Some((0.0, 1.0)));
+        o.rating = 5;
+        assert_eq!(o.score(), Some((1.0, 0.0)));
+        // 棄却が多い LoRA は、残したものの多い LoRA より見込みが低い（前は★のない焼き上がりを数えず、試した数の少ないほうが高く出ていた）
+        let mut rows = Vec::new();
+        for i in 0..20 {
+            let mut x = outcome("often.safetensors", 0.8, "smile", 0, if i < 10 { "cracked" } else { "fired" });
+            x.reviewed = true;
+            rows.push(x);
+        }
+        for _ in 0..3 {
+            let mut x = outcome("rare.safetensors", 0.8, "smile", 0, "cracked");
+            x.reviewed = true;
+            rows.push(x);
+        }
+        let s = summarize(&rows);
+        let often = s.iter().find(|x| x.key == "often").unwrap();
+        let rare = s.iter().find(|x| x.key == "rare").unwrap();
+        assert!(often.score > rare.score, "{} {}", often.score, rare.score);
+    }
+
+    #[test]
+    fn ranges_narrow_as_results_grow() {
+        let (lo0, hi0) = score_range(0.0, 0.0);
+        let (lo1, hi1) = score_range(10.0, 10.0);
+        assert!(lo0 < lo1 && hi1 < hi0, "{lo0} {hi0} {lo1} {hi1}");
+        assert!(lo1 < 0.5 && 0.5 < hi1);
+        let (lo, hi) = score_range(40.0, 0.0);
+        assert!(lo > 0.85 && hi <= 1.0, "{lo} {hi}");
+        let rows = vec![outcome("a.safetensors", 0.8, "smile", 5, "fired")];
+        let a = summarize(&rows).into_iter().find(|x| x.key == "a").unwrap();
+        assert!(a.lo < a.score && a.score < a.hi);
+    }
+
+    #[test]
+    fn rating_order_starts_with_what_is_least_known() {
+        // a はたくさん★が付いている。b・c はまだ
+        let mut history: Vec<Outcome> = (0..12).map(|_| outcome("a.safetensors", 0.8, "smile", 5, "fired")).collect();
+        history.push(outcome("b.safetensors", 0.8, "smile", 0, "fired"));
+        let combo = |l: &str, w: &str| Combo { loras: vec![ComboLora { name: l.into(), strength: 0.8, trigger: None }], words: vec![("face".into(), w.into())] };
+        let candidates = vec![
+            (1, combo("a.safetensors", "smile")),
+            (2, combo("b.safetensors", "crying")),
+            (3, combo("b.safetensors", "crying")),
+            (4, combo("c.safetensors", "angry")),
+        ];
+        let order = rating_order(&history, &candidates);
+        assert_eq!(order.len(), 4);
+        // よく分かっている a は最後。同じ組み合わせ（2 と 3）は続けない
+        assert_eq!(*order.last().unwrap(), 1);
+        let p2 = order.iter().position(|&x| x == 2).unwrap();
+        let p3 = order.iter().position(|&x| x == 3).unwrap();
+        assert!(p2.abs_diff(p3) > 1, "{order:?}");
+        assert!(rating_order(&history, &[]).is_empty());
     }
 }

@@ -817,9 +817,61 @@ pub async fn translate_motion(cfg: &LlmConfig, japanese: &str) -> Result<MotionI
     parse_motions(&content).map(|mut v| v.remove(0))
 }
 
+// ---- 分析の要点（2026-11-19） ----
+
+/// 分析の集計から LLM が書いた要点と、次に試すこと。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct InsightSummary {
+    pub points: Vec<String>,
+    pub next: Vec<String>,
+}
+
+pub fn insight_system_prompt() -> String {
+    "あなたは画像生成（Stable Diffusion 系のモデルを ComfyUI で使う）の設定の分析を手伝うアシスタントです。\
+     ユーザーが焼いた画像の集計を読み、日本語で要点と次に試すことを書きます。\n\
+     守ること:\n\
+     - 集計にある数字と名前だけを使う。集計にない数字・モデル名・LoRA 名・タグを作らない\n\
+     - 「はっきり効いているもの」を中心に書く。「まだはっきりしない」ものは、試す候補としてだけ触れる\n\
+     - 因果は言い切らない（「〜を使うと残りやすい傾向」のように）。「残る」は棄却されずに残ること\n\
+     - 要点は 3〜5 個、次に試すことは 2〜3 個。どれも 1〜2 文で、根拠の数字（何ポイント・何枚）を添える\n\
+     JSON だけを返す: {\"points\": [\"要点\", ...], \"next\": [\"次に試すこと\", ...]}"
+        .to_string()
+}
+
+/// 要点の応答を読む（空の項目は捨てる。要点が 1 つもなければ読めなかったとする）
+pub fn parse_insight_summary(content: &str) -> Result<InsightSummary, LlmError> {
+    let v = json_object(content)?;
+    let list = |k: &str| -> Vec<String> {
+        v.get(k)
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(Value::as_str).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).take(6).collect())
+            .unwrap_or_default()
+    };
+    let out = InsightSummary { points: list("points"), next: list("next") };
+    if out.points.is_empty() {
+        return Err(LlmError::BadResponse("要点がありません".into()));
+    }
+    Ok(out)
+}
+
+/// 分析の集計（insight::facts）から、要点と次に試すことを書いてもらう（本文づくりの LLM を使う）
+pub async fn summarize_insight(cfg: &LlmConfig, facts: &str) -> Result<InsightSummary, LlmError> {
+    let content = chat(cfg, build_chat(cfg, &insight_system_prompt(), facts, 0.3)).await?;
+    parse_insight_summary(&content)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_insight_summary_and_drops_empty_items() {
+        let s = parse_insight_summary("<think>…</think>{\"points\": [\" LoRA「a」は残りやすい \", \"\"], \"next\": [\"強さ 0.6 を試す\", 3]}").unwrap();
+        assert_eq!(s.points, vec!["LoRA「a」は残りやすい"]);
+        assert_eq!(s.next, vec!["強さ 0.6 を試す"]);
+        assert!(parse_insight_summary("{\"points\": [], \"next\": [\"x\"]}").is_err());
+        assert!(parse_insight_summary("わかりません").is_err());
+    }
 
     #[test]
     fn reads_loaded_ollama_models_and_matches_names() {

@@ -2165,6 +2165,289 @@ kbd {
   background: var(--bad);
 }
 
+/* ---- 分析（傾向）: 要素ごとの効き目・LoRA の強さ・移り変わり・LLM の要点（2026-11-19） ---- */
+.trends {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+
+.trends-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
+}
+
+.trends-controls h2 {
+  margin-right: auto;
+}
+
+.trends-pick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.trends-pick .select {
+  width: auto;
+  max-width: 340px;
+}
+
+.trends-sum {
+  margin: 0;
+  font-size: 15px;
+}
+
+.trends-note {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.trends-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.trends h3 {
+  margin: 0 0 6px;
+  font-size: 14px;
+}
+
+.trends-llm-body {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 8px 24px;
+}
+
+.trends-llm-body ul {
+  margin: 0;
+  padding-left: 1.2em;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.trends-facts {
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  max-height: 320px;
+  overflow: auto;
+}
+
+/* 効き目: 種類・名前・棒（真ん中が 0、左右の端が ±50 ポイント、細い線は 90% の幅）・数 */
+.eff-cols {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+  gap: 12px 24px;
+}
+
+/* 行ごとの列（種類・名前・棒・数）を、上下の行とそろえる */
+.eff-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 80px auto;
+  gap: 6px 8px;
+}
+
+.eff-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  font-size: 13px;
+}
+
+.eff-kind {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--panel-2);
+  color: var(--sub);
+  white-space: nowrap;
+}
+
+.eff-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+
+/* LoRA の強さ: 名前が長くても強さは切らない */
+.eff-name-split {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+}
+
+.eff-name-split > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.eff-name-split > strong {
+  flex: none;
+}
+
+.eff-bar {
+  position: relative;
+  height: 12px;
+  border-radius: 999px;
+  background: var(--panel-2);
+}
+
+.eff-bar::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: -2px;
+  bottom: -2px;
+  width: 1px;
+  background: var(--sub);
+}
+
+.eff-fill {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  border-radius: 999px;
+}
+
+.eff-fill.up {
+  background: var(--good);
+}
+
+.eff-fill.down {
+  background: var(--bad);
+}
+
+.eff-range {
+  position: absolute;
+  top: 5px;
+  height: 2px;
+  background: var(--sub);
+}
+
+.eff-num {
+  white-space: nowrap;
+}
+
+.eff-up {
+  color: var(--good);
+}
+
+.eff-down {
+  color: var(--bad);
+}
+
+.eff-empty {
+  margin: 0;
+  font-size: 13px;
+}
+
+.eff-more summary {
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--sub);
+}
+
+.eff-more[open] summary {
+  margin-bottom: 8px;
+}
+
+/* LoRA の強さごとの残る率 */
+.str-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.str-row {
+  display: grid;
+  grid-template-columns: minmax(120px, 220px) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+}
+
+.str-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.str-cells {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.str-cell {
+  display: inline-grid;
+  grid-template-columns: 2.4em 56px minmax(86px, auto);
+  align-items: center;
+  gap: 6px;
+  padding: 2px 6px;
+  border-radius: 8px;
+}
+
+.str-cell.best {
+  background: color-mix(in srgb, var(--good) 16%, transparent);
+}
+
+.str-s {
+  font-weight: 600;
+}
+
+.str-verdict {
+  white-space: nowrap;
+}
+
+.trends-periods th,
+.trends-periods td {
+  padding: 6px 10px;
+}
+
+.period-rate {
+  display: inline-grid;
+  grid-template-columns: 90px auto;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (max-width: 720px) {
+  .eff-list {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+
+  .eff-row .eff-bar {
+    display: none;
+  }
+
+  .str-row {
+    grid-template-columns: 1fr;
+  }
+}
+
 .compat-flag {
   margin-right: 8px;
   color: var(--bad);
@@ -3465,6 +3748,16 @@ button.pot {
 
 .ask h2 + .ask-actions {
   margin-top: 18px;
+}
+
+/* askText の入力欄 */
+.ask-input {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 0 18px;
+  font-size: 14px;
+  color: var(--sub);
 }
 
 .ask-actions {
@@ -6366,6 +6659,19 @@ button.pot {
   color: var(--sub);
 }
 
+/* Civitai のモデル名など（絞り込みにも使う語） */
+.mp-sub {
+  font-size: 13px;
+  color: var(--sub);
+  overflow-wrap: anywhere;
+}
+
+/* 絞り込んだものをまとめて足す */
+.mp-many {
+  flex: none;
+  align-self: flex-start;
+}
+
 .mp-thumbs {
   display: flex;
   gap: 4px;
@@ -6436,6 +6742,24 @@ button.pot {
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+/* 焼き方の LoRA の欄: ジャンル（絵柄・キャラなど）の見出し */
+.lora-genre-head {
+  margin-top: 6px;
+  padding-left: 2px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--sub);
+}
+
+.lora-genre-head:first-child {
+  margin-top: 0;
+}
+
+.lora-genre-note {
+  margin: 0;
+  font-size: 13px;
 }
 
 .lora-tags {
@@ -6796,6 +7120,52 @@ button.pot {
 
 .mp-head.bad {
   color: var(--bad);
+}
+
+/* LoRA のジャンル（絵柄・キャラなど）: 絞り込む札と、一覧の中の見出し */
+.mp-genres {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mp-genre {
+  min-height: 30px;
+  padding: 2px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--sub);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.mp-genre:hover:not([aria-pressed="true"]) {
+  color: var(--text);
+  border-color: var(--sub);
+}
+
+.mp-genre[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text);
+  font-weight: 700;
+}
+
+.mp-genre-n {
+  margin-left: 2px;
+  color: var(--sub);
+  font-weight: 400;
+}
+
+.mp-genre-head {
+  margin: 6px 8px 2px 14px;
+  padding: 2px 0 2px 8px;
+  border-left: 3px solid var(--accent);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
 }
 
 .mp-fit {
@@ -7384,10 +7754,29 @@ button.pot {
   border-radius: 999px;
   background: var(--accent);
 }
+/* 見込みの 90% の幅（棒の上の細い線） */
+.exr-bar {
+  position: relative;
+}
+.exr-bar > .exr-range {
+  position: absolute;
+  top: 3px;
+  height: 2px;
+  border-radius: 0;
+  background: var(--text);
+  opacity: 0.6;
+}
+/* おすすめ順の説明と、最初の何枚に★を付けたか */
+.exr-hint {
+  margin: 0;
+  font-size: 13px;
+}
 .exr-stat-num {
-  overflow: hidden;
+  /* 見込みの幅（かっこ）を足して長くなったので、切らずに区切りの所で折り返す */
+  line-height: 1.5;
+}
+.exr-nb {
   white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 /* 焼き方の「大きさと、焼いたあとにすること」（詳しい設定から出したもの） */
@@ -7512,8 +7901,17 @@ button.pot {
   gap: 10px;
 }
 
-.explore-group-head .icon-btn {
-  margin-left: auto;
+/* 組の名前（絵柄・東方・ポーズなど）。「⋯」「×」は右に寄せる */
+.explore-group-name {
+  flex: 0 1 260px;
+  min-width: 0;
+  min-height: 32px;
+  padding: 4px 10px;
+  font-weight: 600;
+}
+
+.explore-group-head > .muted {
+  margin-right: auto;
 }
 
 .explore-lora-foot {

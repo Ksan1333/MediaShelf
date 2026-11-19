@@ -23,6 +23,12 @@ pub struct TrendRow {
     pub height: u32,
     pub positive: String,
     pub loras: Vec<String>,
+    /// 焼いた日時（UNIX 秒。日ごとの移り変わりに）
+    pub created_at: i64,
+    /// 焼成の回（夜なべの回ごとの移り変わりに）
+    pub run_id: Option<i64>,
+    /// 夜なべの組み合わせ（LoRA の強さと選んだ言葉が分かる。ふだんの焼成では強さを記録していない）
+    pub combo: Option<crate::explore::Combo>,
 }
 
 /// ある設定値（モデル名など）ごとの集計。
@@ -77,13 +83,24 @@ pub struct Suggestion {
 #[serde(rename_all = "camelCase")]
 pub struct Trends {
     pub threshold: u8,
+    /// 選んだモデル（None ならすべてのモデル）。下の数はすべて、そのモデルの画像だけで数える
+    pub model: Option<String>,
+    /// モデルを選ぶ欄に出す、すべてのモデルの数（選んだモデルに関係なく）
+    pub models: Vec<Group>,
     pub total: u32,
+    /// 残した（焼き上がり）枚数
+    pub kept: u32,
     pub rated: u32,
     pub high: u32,
+    /// 数えなかった、まだ見ていない夜なべの★のない焼き上がり（コマンドで入れる）
+    pub unseen: u32,
     pub checkpoints: Vec<Group>,
     pub samplers: Vec<Group>,
     pub sizes: Vec<Group>,
     pub loras: Vec<Group>,
+    /// ステップ数・CFG の区切りごと（少ない順）
+    pub step_groups: Vec<Group>,
+    pub cfg_groups: Vec<Group>,
     pub steps: NumStat,
     pub cfg: NumStat,
     pub liked_tags: Vec<TagLift>,
@@ -91,6 +108,45 @@ pub struct Trends {
     pub suggestion: Option<Suggestion>,
     /// LoRA ごとの棄却率と、相性の悪い組み合わせ（★に関係なく、焼き上がりかどうかで数える）
     pub compat: crate::compat::Compat,
+    /// 要素ごとの効き目（残りやすさ・★の高さ）・LoRA の強さ・日ごとの移り変わり（insight.rs）。画面へ送るだけで読み込みはしない
+    #[serde(skip_deserializing)]
+    pub insight: crate::insight::Insight,
+}
+
+/// ステップ数の区切り（鍵と、画面に出す名前）
+pub(crate) fn steps_bin(s: u32) -> (String, String) {
+    let (k, l) = match s {
+        0..=20 => ("a", "〜20"),
+        21..=25 => ("b", "21〜25"),
+        26..=30 => ("c", "26〜30"),
+        31..=40 => ("d", "31〜40"),
+        _ => ("e", "41〜"),
+    };
+    (format!("steps:{k}"), l.to_string())
+}
+
+/// CFG の区切り（鍵と、画面に出す名前）
+pub(crate) fn cfg_bin(c: f32) -> (String, String) {
+    let (k, l) = if c <= 2.5 {
+        ("a", "〜2.5")
+    } else if c <= 4.0 {
+        ("b", "3〜4")
+    } else if c <= 5.5 {
+        ("c", "4.5〜5.5")
+    } else if c <= 7.0 {
+        ("d", "6〜7")
+    } else {
+        ("e", "7.5〜")
+    };
+    (format!("cfg:{k}"), l.to_string())
+}
+
+/// 区切りごとに数える（区切りの順に並べる。Group の key は画面に出す名前）
+fn group_bins(rows: &[&TrendRow], threshold: u8, bin: impl Fn(&TrendRow) -> Option<(String, String)>) -> Vec<Group> {
+    let order: HashMap<String, String> = rows.iter().filter_map(|r| bin(r)).map(|(k, l)| (l, k)).collect();
+    let mut groups = group_by(rows, threshold, |r| bin(r).map(|(_, l)| vec![l]).unwrap_or_default());
+    groups.sort_by(|a, b| order.get(&a.key).cmp(&order.get(&b.key)));
+    groups
 }
 
 /// 提案やタグの傾向を出すのに必要な、★の高い画像の最低枚数。
@@ -171,7 +227,7 @@ fn group_by(
     out
 }
 
-fn tags_of(r: &TrendRow) -> HashSet<String> {
+pub(crate) fn tags_of(r: &TrendRow) -> HashSet<String> {
     prompt::split_tags(&r.positive)
         .into_iter()
         .map(|t| prompt::normalize_tag(&t))
@@ -179,9 +235,24 @@ fn tags_of(r: &TrendRow) -> HashSet<String> {
         .collect()
 }
 
-/// `threshold` 以上の★を「★の高い画像」として集計する。
+/// `threshold` 以上の★を「★の高い画像」として集計する（すべてのモデル。日ごとは UTC で区切る）。
 pub fn analyze(rows: &[TrendRow], threshold: u8) -> Trends {
+    analyze_with(rows, threshold, None, 0)
+}
+
+/// モデルを選んで集計する（`model` が None ならすべてのモデル）。`tz_offset_min` は日ごとの区切りに使う、UTC から何分進んでいるか
+pub fn analyze_with(all_rows: &[TrendRow], threshold: u8, model: Option<&str>, tz_offset_min: i32) -> Trends {
     let threshold = threshold.clamp(1, 5);
+    let model = model.map(str::trim).filter(|m| !m.is_empty());
+    let same = |a: &str, b: &str| a.trim().replace('\\', "/").eq_ignore_ascii_case(&b.trim().replace('\\', "/"));
+    let models = group_by(&all_rows.iter().collect::<Vec<_>>(), threshold, |r| {
+        vec![r.checkpoint.clone().unwrap_or_else(|| "（不明）".into())]
+    });
+    let scoped: Vec<TrendRow> = match model {
+        Some(m) => all_rows.iter().filter(|r| r.checkpoint.as_deref().is_some_and(|c| same(c, m))).cloned().collect(),
+        None => all_rows.to_vec(),
+    };
+    let rows = &scoped[..];
     let all: Vec<&TrendRow> = rows.iter().collect();
     let high: Vec<&TrendRow> = rows.iter().filter(|r| r.rating >= threshold).collect();
 
@@ -275,11 +346,21 @@ pub fn analyze(rows: &[TrendRow], threshold: u8) -> Trends {
         }
     });
 
+    let step_groups = group_bins(&all, threshold, |r| r.steps.map(steps_bin));
+    let cfg_groups = group_bins(&all, threshold, |r| r.cfg.map(cfg_bin));
+
     Trends {
         threshold,
+        model: model.map(String::from),
+        models,
         total: rows.len() as u32,
+        kept: rows.iter().filter(|r| r.verdict == "fired").count() as u32,
         rated: rows.iter().filter(|r| r.rating > 0).count() as u32,
         high: high.len() as u32,
+        unseen: 0,
+        step_groups,
+        cfg_groups,
+        insight: crate::insight::analyze(rows, threshold, tz_offset_min, model.is_none()),
         steps: num_stat(&all, &high, |r| r.steps.map(|s| s as f32)),
         cfg: num_stat(&all, &high, |r| r.cfg),
         checkpoints,
@@ -309,6 +390,7 @@ mod tests {
             height: 1216,
             positive: prompt.into(),
             loras: Vec::new(),
+            ..Default::default()
         }
     }
 

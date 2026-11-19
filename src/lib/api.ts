@@ -176,6 +176,12 @@ export interface WordGroup {
   name: string;
   options: string[];
 }
+/** 名前を付けて保存した LoRA のグループ（夜なべの LoRA の組に読み込んで使い回す） */
+export interface SavedLoraGroup {
+  name: string;
+  /** LoRA の名前（ComfyUI の models/loras からの場所） */
+  loras: string[];
+}
 /** LoRA の組。1 枚ごとに、組ごとに 1 つ選ぶ */
 export interface LoraGroup {
   name: string;
@@ -253,6 +259,9 @@ export interface FactorStat {
   cracked: number;
   /** 良い割合の見込み（0〜1。少ないうちは 0.5 に寄る） */
   score: number;
+  /** 見込みの 90% の幅（数が少ないうちは広い） */
+  lo: number;
+  hi: number;
 }
 export interface ExploreStats {
   factors: FactorStat[];
@@ -617,6 +626,10 @@ export interface Settings {
   upscale_factor: number;
   /** LoRA ごとの「セットで入れる語」（焼成の画面の set_lora_words で変える） */
   lora_words?: Record<string, string>;
+  /** 保存した LoRA のグループ（夜なべの欄の set_lora_groups で変える） */
+  lora_groups?: SavedLoraGroup[];
+  /** LoRA のジャンルを手で決めたもの（焼成の画面の set_lora_genre で変える） */
+  lora_genres?: Record<string, string>;
   launch: LaunchConfig;
   vision_model: string;
   backup_dir: string;
@@ -805,13 +818,24 @@ export interface NumStat {
 
 export interface Trends {
   threshold: number;
+  /** 選んだモデル（null ならすべてのモデル）。下の数はすべてそのモデルの画像だけ */
+  model: string | null;
+  /** モデルを選ぶ欄に出す、すべてのモデルの数 */
+  models: TrendGroup[];
   total: number;
+  /** 残した（焼き上がり）枚数 */
+  kept: number;
   rated: number;
   high: number;
+  /** 数えなかった、まだ見ていない夜なべの★のない焼き上がり */
+  unseen: number;
   checkpoints: TrendGroup[];
   samplers: TrendGroup[];
   sizes: TrendGroup[];
   loras: TrendGroup[];
+  /** ステップ数・CFG の区切りごと（少ない順） */
+  stepGroups: TrendGroup[];
+  cfgGroups: TrendGroup[];
   steps: NumStat;
   cfg: NumStat;
   likedTags: { tag: string; high: number; all: number; lift: number }[];
@@ -825,6 +849,80 @@ export interface Trends {
   } | null;
   /** LoRA ごとの棄却率と、相性の悪い組み合わせ（compat.rs） */
   compat: LoraCompat;
+  /** 要素ごとの効き目・LoRA の強さ・移り変わり（insight.rs） */
+  insight: Insight;
+}
+
+export type FeatureKind = "model" | "lora" | "strength" | "sampler" | "steps" | "cfg" | "size" | "tag";
+
+/** 1 つの要素の効き目（いっしょに使ったほかの要素から切り分けた見積もり） */
+export interface Effect {
+  kind: FeatureKind;
+  key: string;
+  label: string;
+  count: number;
+  /** この要素を含む画像の実際の割合 */
+  rawRate: number;
+  /** 全体の割合から何ポイント動かすか（-1〜1）と 90% の幅 */
+  delta: number;
+  lo: number;
+  hi: number;
+  /** 幅が 0 をまたがない */
+  sure: boolean;
+}
+
+export interface EffectModel {
+  rows: number;
+  baseRate: number;
+  features: number;
+  effects: Effect[];
+}
+
+export interface StrengthCell {
+  strength: number;
+  count: number;
+  kept: number;
+  keepRate: number;
+  rated: number;
+  high: number;
+}
+
+/** LoRA ごとの、強さごとの残る率（夜なべの記録から） */
+export interface StrengthRow {
+  key: string;
+  name: string;
+  cells: StrengthCell[];
+  best: number;
+  /** いちばん良い強さと悪い強さの差がはっきりしている */
+  clear: boolean;
+}
+
+/** 日ごと（key は日の番号、start はその日の 0 時）・夜なべの回ごと（key は回の id、start は最初の 1 枚） */
+export interface Period {
+  key: number;
+  start: number;
+  count: number;
+  kept: number;
+  rated: number;
+  high: number;
+  nights: number;
+}
+
+export interface Insight {
+  /** 残りやすさ（すべての画像） */
+  keep: EffectModel;
+  /** ★の高さ（★を付けた画像が少ないうちは null） */
+  like: EffectModel | null;
+  strengths: StrengthRow[];
+  days: Period[];
+  nights: Period[];
+}
+
+/** LLM が書いた分析の要点（facts は渡した集計の文） */
+export interface TrendSummary {
+  points: string[];
+  next: string[];
+  facts: string;
 }
 
 /** LoRA ごとの棄却率（ひび割れ・素焼きになった割合） */
@@ -1087,6 +1185,14 @@ export const api = {
   /** LoRA ごとの「セットで入れる語」（キーは LoRA の名前を小文字・/ 区切りにしたもの） */
   getLoraWords: () => call<Record<string, string>>("get_lora_words"),
   setLoraWords: (name: string, words: string) => call<Record<string, string>>("set_lora_words", { name, words }),
+  /** 保存した LoRA のグループ（「絵柄」「キャラ」「ポーズ」など） */
+  getLoraGroups: () => call<SavedLoraGroup[]>("get_lora_groups"),
+  /** 保存した LoRA のグループを置き換える（名前の空いたもの・重なりは除かれる）。置き換えたあとの一覧を返す */
+  setLoraGroups: (groups: SavedLoraGroup[]) => call<SavedLoraGroup[]>("set_lora_groups", { groups }),
+  /** LoRA のジャンルを手で決めたもの（キーは LoRA の名前を小文字・/ 区切りにしたもの → ジャンル） */
+  getLoraGenres: () => call<Record<string, string>>("get_lora_genres"),
+  /** LoRA のジャンルを手で決める（空なら自動に戻す）。決めたあとの一覧を返す */
+  setLoraGenre: (name: string, genre: string) => call<Record<string, string>>("set_lora_genre", { name, genre }),
   saveSettings: (settings: Settings) => call<void>("save_settings", { settings }),
   listRecipes: (query = "") => call<Recipe[]>("list_recipes", { query }),
   saveRecipe: (id: number | null, recipe: RecipeInput) => call<number>("save_recipe", { id, recipe }),
@@ -1126,12 +1232,16 @@ export const api = {
   localModels: () => call<LocalModel[]>("local_models"),
   /** 作例の画像がまだないモデルの付随情報に、Civitai から取って書き足す（書き足したもの: ファイル → 作例の画像） */
   materialsFillPreviews: (paths: string[]) => call<Record<string, string[]>>("materials_fill_previews", { paths }),
+  /** LoRA の付随情報に Civitai のタグ（カテゴリー）を書き足す。書き足したもの（ファイル → 決まったジャンル。分からなければ空）を返す */
+  materialsFillTags: (paths: string[]) => call<Record<string, string>>("materials_fill_tags", { paths }),
   archivedModels: () => call<LocalModel[]>("archived_models"),
   /** 素材を使った回数（焼いた画像とろくろの動画から。キーは usageKey） */
   materialUsage: () => call<MaterialUse[]>("material_usage"),
   exploreRuns: () => call<ExploreRun[]>("explore_runs"),
   exploreImages: (runId: number | null) => call<ExploreImage[]>("explore_images", { runId }),
   exploreStats: (runId: number | null) => call<ExploreStats>("explore_stats", { runId }),
+  /** ★を付けると分かることが多い順の画像の id（★のない焼き上がりだけ） */
+  exploreRatingOrder: (runId: number | null) => call<number[]>("explore_rating_order", { runId }),
   exploreApply: (body: string, combo: Combo) => call<string>("explore_apply", { body, combo }),
   /** ON（ComfyUI の models へ）・OFF（退避先へ）。裏で動かし、model-move で知らせる */
   modelSetActive: (path: string, active: boolean) => call<void>("model_set_active", { path, active }),
@@ -1191,7 +1301,10 @@ export const api = {
   exportDir: () => call<string>("export_dir"),
   autoSettings: (input: { baseModel: BaseModel; orientation: Orientation; checkpoint: string; checkpointBase: string | null }) =>
     call<Recommendation>("auto_settings", { input }),
-  trends: (threshold: number) => call<Trends>("trends", { threshold }),
+  /** model を決めればそのモデルの画像だけで数える。日ごとはこの PC の時間帯で区切る */
+  trends: (threshold: number, model: string | null = null) => call<Trends>("trends", { threshold, model, tzOffset: -new Date().getTimezoneOffset() }),
+  /** 分析の要点と次に試すことを LLM に書いてもらう（焼成中は断られる） */
+  trendSummary: (threshold: number, model: string | null = null) => call<TrendSummary>("trend_summary", { threshold, model, tzOffset: -new Date().getTimezoneOffset() }),
   /** 選んだモデル・LoRA（と夜なべの候補）に、棄却されやすい LoRA・相性の悪い組み合わせがあれば知らせる */
   loraCompat: (checkpoint: string | null, loras: string[], candidates: string[]) => call<CheckWarning[]>("lora_compat", { checkpoint, loras, candidates }),
   startXy: (baseUrl: string, plan: XyPlan, variables: Record<string, string>, workflowId: number | null) =>
@@ -1460,6 +1573,8 @@ export interface CivitaiModel {
   downloads: number;
   commercialOk: boolean | null;
   versions: CivitaiVersion[];
+  /** タグ（カテゴリーを含む。LoRA のジャンルを決めるのに使う） */
+  tags?: string[];
 }
 
 /** Civitai の画像の生成に使ったもの。 */
@@ -1575,6 +1690,8 @@ export interface Sidecar {
   previewUrl: string | null;
   /** 作例の画像を 4 枚まで（前の版で書いた付随情報にはない。素材の画面を開くと書き足す） */
   previews?: string[];
+  /** Civitai のタグ（カテゴリーを含む）。まだ取っていなければない（焼成の画面を開くと書き足す） */
+  tags?: string[] | null;
 }
 
 // ---- 素材（Hugging Face） ----
@@ -1631,6 +1748,8 @@ export interface LocalModel {
   sidecar: Sidecar | null;
   /** 退避先（OFF）にあるもの。ComfyUI からは見えない */
   archived: boolean;
+  /** LoRA のジャンル（付随情報と名前から自動で決めたもの。手で決めたものは getLoraGenres） */
+  genre?: string | null;
 }
 
 /** モデルの移動（ON・OFF）の進み具合 */

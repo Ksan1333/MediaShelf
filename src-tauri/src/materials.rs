@@ -225,6 +225,8 @@ pub fn start_download(app: AppHandle, req: DownloadRequest) -> Result<String, St
                     ),
                     preview_url: version.preview_url.clone(),
                     previews: version.previews.clone(),
+                    // 検索で取ったタグ（カテゴリーを含む）。LoRA のジャンルを決めるのに使う
+                    tags: Some(req.model.tags.clone()),
                 };
                 let msg = models::write_sidecar(&dest, &sidecar)
                     .err()
@@ -498,9 +500,77 @@ pub async fn identify(app: &AppHandle, path: String) -> Result<Option<Sidecar>, 
         url: format!("{site}/models/{model_id}?modelVersionId={}", version.id),
         preview_url: version.preview_url.clone(),
         previews: version.previews.clone(),
+        // ハッシュの照合ではタグが分からない（焼成の画面を開いたときに fill_tags で足す）
+        tags: None,
     };
     models::write_sidecar(&p, &sidecar).map_err(|e| e.to_string())?;
     Ok(Some(sidecar))
+}
+
+/// この起動で取った Civitai のタグ（モデルの id → タグ。同じモデルの別の版のファイルにも使う）と、取れなかったモデル
+static TAGS_GOT: Mutex<Option<HashMap<u64, Vec<String>>>> = Mutex::new(None);
+static TAGS_FAILED: Mutex<Option<HashSet<u64>>> = Mutex::new(None);
+
+/// LoRA の付随情報に、Civitai のタグ（カテゴリーを含む）を書き足す（LoRA のジャンルを決めるため。genre.rs）。
+/// まだタグを取っていない（tags がない）ものだけ。`paths` は手持ちのモデルのファイル（ComfyUI の models と退避先の中だけを扱う）。
+/// 書き足したもの（ファイル → 決まったジャンル。分からなければ空）を返す（画面は一覧を読み直さずに差し替える）
+pub async fn fill_tags(app: &AppHandle, paths: Vec<String>) -> Result<HashMap<String, String>, String> {
+    let s0 = settings(app);
+    let roots: Vec<PathBuf> = [s0.models_root(), s0.archive_root()]
+        .into_iter()
+        .flatten()
+        .filter_map(|r| r.canonicalize().ok())
+        .collect();
+    // 公開の情報なので、トークンは送らない
+    let client = CivitaiClient::new(s0.civitai_base.clone(), None);
+    let mut filled = HashMap::new();
+    for path in paths {
+        let p = PathBuf::from(&path);
+        let inside = p
+            .canonicalize()
+            .is_ok_and(|c| roots.iter().any(|r| c.starts_with(r)));
+        if !inside {
+            continue;
+        }
+        let Some(mut side) = models::read_sidecar(&p) else {
+            continue;
+        };
+        if side.model_id == 0 || side.tags.is_some() {
+            continue;
+        }
+        let id = side.model_id;
+        let known = TAGS_GOT.lock().unwrap().get_or_insert_with(HashMap::new).get(&id).cloned();
+        let tags = match known {
+            Some(t) => t,
+            None => {
+                if TAGS_FAILED.lock().unwrap().get_or_insert_with(HashSet::new).contains(&id) {
+                    continue;
+                }
+                let got = client.model(id).await;
+                // Civitai に続けて頼みすぎない
+                tokio::time::sleep(Duration::from_millis(250)).await;
+                match got {
+                    Ok(m) => {
+                        TAGS_GOT.lock().unwrap().get_or_insert_with(HashMap::new).insert(id, m.tags.clone());
+                        m.tags
+                    }
+                    // 回数の制限・混み合いなら、今回はここまで（次に開いたときに続きを取る）
+                    Err(CivitaiError::RateLimited | CivitaiError::Busy(_)) => break,
+                    // 消されたモデルなど。この起動ではもう取りに行かない
+                    Err(_) => {
+                        TAGS_FAILED.lock().unwrap().get_or_insert_with(HashSet::new).insert(id);
+                        continue;
+                    }
+                }
+            }
+        };
+        side.tags = Some(tags);
+        if models::write_sidecar(&p, &side).is_ok() {
+            let genre = kiln_core::genre::auto_genre(&path, Some(&side)).unwrap_or_default();
+            filled.insert(path.clone(), genre.to_string());
+        }
+    }
+    Ok(filled)
 }
 
 /// この起動で、作例の画像を取りに行った版（取れなかったものも、もう一度は取りに行かない）

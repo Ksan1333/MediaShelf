@@ -3,17 +3,32 @@
 // 実際に選ぶのは kiln-core の explore.rs（焼成のループ runner.rs から 1 枚ごとに呼ぶ）。
 import { useEffect, useState, type MouseEvent } from "react";
 import { ModelPicker, type PickerOption } from "./ModelPicker";
-import { openMenu, openMenuAt, toast, type MenuItem } from "./Overlay";
+import { compareGenres } from "../lib/genre";
+import { ask, openMenu, openMenuAt, toast, type MenuItem } from "./Overlay";
 import { onTextField } from "./appMenu";
 import { LoraWordsInput } from "./LoraWords";
-import { api, type Explore, type Wildcard } from "../lib/api";
+import { api, type Explore, type SavedLoraGroup, type Wildcard } from "../lib/api";
 
 /** 組の呼び名（A 組・B 組…） */
 export const groupLabel = (i: number) => `${String.fromCharCode(65 + (i % 26))}${i >= 26 ? Math.floor(i / 26) + 1 : ""} 組`;
 
+/** 夜なべの LoRA の組。名前は「絵柄」「キャラ」「ポーズ」など（空なら A 組・B 組…と呼ぶ） */
+export interface ExploreLoraGroupUi {
+  name: string;
+  /** LoRA の名前（ComfyUI の models/loras からの場所） */
+  loras: string[];
+}
+
+/** 組の名前（付けていなければ A 組・B 組…） */
+export const groupName = (g: ExploreLoraGroupUi, i: number) => g.name.trim() || groupLabel(i);
+
+/** LoRA の名前を比べる形（区切りの \ と /・大文字と小文字の違いは同じとみなす） */
+const loraKey = (s: string) => s.trim().replace(/\\/g, "/").toLowerCase();
+const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
 export interface ExploreUi {
-  /** LoRA の組（名前のリスト）。1 枚ごとに、組ごとに 1 つ選ぶ */
-  loraGroups: string[][];
+  /** LoRA の組。1 枚ごとに、組ごとに 1 つ選ぶ */
+  loraGroups: ExploreLoraGroupUi[];
   /** 強さの候補（カンマ区切り） */
   strengths: string;
   /** 言葉の組（候補はカンマか改行で区切る） */
@@ -26,7 +41,7 @@ export interface ExploreUi {
 }
 
 export const DEFAULT_EXPLORE: ExploreUi = {
-  loraGroups: [[]],
+  loraGroups: [{ name: "", loras: [] }],
   strengths: "0.6, 0.8, 1.0",
   words: [{ name: "表情", text: "smile, serious, surprised" }],
   learn: true,
@@ -35,13 +50,48 @@ export const DEFAULT_EXPLORE: ExploreUi = {
   cap: 300,
 };
 
-/** 覚えていた設定を読む（2026-11-19 より前の「候補の一覧」は A 組にする） */
+const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+
+/**
+ * 覚えていた設定を読む。2026-11-19 より前の「候補の一覧」は A 組に、名前のない組の並び（名前の配列の配列）は
+ * 名前のない組にする
+ */
 export function loadExploreUi(raw: string | null): ExploreUi {
   if (!raw) return DEFAULT_EXPLORE;
-  const v = JSON.parse(raw) as Partial<ExploreUi> & { loras?: string[]; loraMin?: number; loraMax?: number };
-  const { loras, loraMin: _min, loraMax: _max, ...rest } = v;
-  const groups = Array.isArray(v.loraGroups) && v.loraGroups.length > 0 ? v.loraGroups : Array.isArray(loras) ? [loras] : [[]];
+  const v = JSON.parse(raw) as Partial<Omit<ExploreUi, "loraGroups">> & { loraGroups?: unknown[]; loras?: string[]; loraMin?: number; loraMax?: number };
+  const { loras, loraMin: _min, loraMax: _max, loraGroups, ...rest } = v;
+  const raws: unknown[] = Array.isArray(loraGroups) && loraGroups.length > 0 ? loraGroups : Array.isArray(loras) ? [loras] : [[]];
+  const groups = raws.map((g): ExploreLoraGroupUi => {
+    if (Array.isArray(g)) return { name: "", loras: strings(g) };
+    const o = (g ?? {}) as Partial<ExploreLoraGroupUi>;
+    return { name: typeof o.name === "string" ? o.name : "", loras: strings(o.loras) };
+  });
   return { ...DEFAULT_EXPLORE, ...rest, loraGroups: groups };
+}
+
+/**
+ * 名前を付けた組を、保存した LoRA のグループに足す（同じ名前があれば、ない LoRA だけを足す。消すことはしない）。
+ * 変えたグループの数と、足したあとの一覧を返す
+ */
+export function mergeLoraGroups(saved: SavedLoraGroup[], groups: ExploreLoraGroupUi[]): { changed: number; list: SavedLoraGroup[] } {
+  let list = saved.map((g) => ({ name: g.name, loras: [...g.loras] }));
+  let changed = 0;
+  for (const g of groups) {
+    const name = g.name.trim();
+    if (!name || g.loras.length === 0) continue;
+    const i = list.findIndex((x) => sameName(x.name, name));
+    if (i < 0) {
+      list = [...list, { name, loras: [...g.loras] }];
+      changed++;
+      continue;
+    }
+    const add = g.loras.filter((l) => !list[i].loras.some((x) => loraKey(x) === loraKey(l)));
+    if (add.length > 0) {
+      list = list.map((x, j) => (j === i ? { ...x, loras: [...x.loras, ...add] } : x));
+      changed++;
+    }
+  }
+  return { changed, list };
 }
 
 /** 候補になっている LoRA の名前（すべての組） */
@@ -112,7 +162,7 @@ export async function addGroupsToWildcards(groups: { name: string; text: string 
 export function toExplore(v: ExploreUi, trigger: (name: string) => string | null): Explore {
   return {
     loraGroups: v.loraGroups
-      .map((g, i) => ({ name: groupLabel(i), loras: g.map((name) => ({ name, trigger: trigger(name) })) }))
+      .map((g, i) => ({ name: groupName(g, i), loras: g.loras.map((name) => ({ name, trigger: trigger(name) })) }))
       .filter((g) => g.loras.length > 0),
     loras: [],
     loraMin: 0,
@@ -142,11 +192,14 @@ export function ExplorePanel({
   learnedFrom,
   loraWords,
   onLoraWords,
+  onLoraMenu,
   disabled = false,
 }: {
   /** LoRA の「セットで入れる語」（カンマ区切り） */
   loraWords?: (name: string) => string;
   onLoraWords?: (name: string, words: string) => void;
+  /** LoRA を探す一覧の右クリック（ジャンルを変えるメニュー） */
+  onLoraMenu?: (name: string, e: MouseEvent) => void;
   value: ExploreUi;
   onChange: (v: ExploreUi) => void;
   options: PickerOption[];
@@ -220,16 +273,145 @@ export function ExplorePanel({
         : wildcards.map((w) => ({ label: `${w.name}（${w.items.length} 語）`, onSelect: () => addGroups([{ name: w.name, text: w.items.join("\n") }]) }));
     openMenuAt(r.left, r.bottom + 4, items, e.currentTarget);
   };
-  const setGroups = (loraGroups: string[][]) => set({ loraGroups: loraGroups.length ? loraGroups : [[]] });
-  const removeAt = (gi: number, i: number) => setGroups(value.loraGroups.map((g, j) => (j === gi ? g.filter((_, k) => k !== i) : g)));
+  const setGroups = (loraGroups: ExploreLoraGroupUi[]) => set({ loraGroups: loraGroups.length ? loraGroups : [{ name: "", loras: [] }] });
+  const removeAt = (gi: number, i: number) => setGroups(value.loraGroups.map((g, j) => (j === gi ? { ...g, loras: g.loras.filter((_, k) => k !== i) } : g)));
   const moveTo = (gi: number, i: number, to: number) => {
-    const name = value.loraGroups[gi][i];
-    const next = value.loraGroups.map((g, j) => (j === gi ? g.filter((_, k) => k !== i) : g));
-    if (to >= next.length) next.push([name]);
-    else next[to] = [...next[to], name];
+    const name = value.loraGroups[gi].loras[i];
+    const next = value.loraGroups.map((g, j) => (j === gi ? { ...g, loras: g.loras.filter((_, k) => k !== i) } : g));
+    if (to >= next.length) next.push({ name: "", loras: [name] });
+    else next[to] = { ...next[to], loras: [...next[to].loras, name] };
     setGroups(next);
   };
-  const used = new Set(value.loraGroups.flat());
+  const used = new Set(value.loraGroups.flatMap((g) => g.loras));
+
+  // ---- 保存した LoRA のグループ（「絵柄」「キャラ」「ポーズ」など。設定に入れ、ほかの夜なべでも読み込める） ----
+  const [saved, setSaved] = useState<SavedLoraGroup[]>([]);
+  useEffect(() => {
+    api
+      .getLoraGroups()
+      .then(setSaved)
+      .catch(() => setSaved([]));
+  }, []);
+  /** 名前を付けた組を、保存したグループに足す（ない LoRA だけを足す。消すことはしない）。新しく作ったグループは知らせる */
+  const saveNamed = async (groups: ExploreLoraGroupUi[]) => {
+    const named = groups.filter((g) => g.name.trim() && g.loras.length > 0);
+    if (named.length === 0) return;
+    try {
+      const fresh = await api.getLoraGroups();
+      const { changed, list } = mergeLoraGroups(fresh, named);
+      if (changed === 0) {
+        setSaved(fresh);
+        return;
+      }
+      const created = named.filter((g) => !fresh.some((x) => sameName(x.name, g.name))).map((g) => g.name.trim());
+      setSaved(await api.setLoraGroups(list));
+      if (created.length > 0) toast(`LoRA のグループ「${created.join("」「")}」を保存しました。ほかの夜なべでも「LoRA のグループから」で読み込めます`, "good");
+    } catch (err) {
+      toast(`LoRA のグループを保存できませんでした: ${String(err)}`, "bad");
+    }
+  };
+  /** 組に LoRA を足す（ほかの組にあるものは足さない）。名前を付けた組なら、保存したグループにも足す */
+  const addTo = (gi: number, names: string[]) => {
+    const fresh = [...new Set(names)].filter((x) => x && !used.has(x));
+    if (fresh.length === 0) return;
+    const next = value.loraGroups.map((g, j) => (j === gi ? { ...g, loras: [...g.loras, ...fresh] } : g));
+    setGroups(next);
+    void saveNamed([next[gi]]);
+    if (fresh.length > 1) toast(`${groupName(next[gi], gi)}に ${fresh.length} 個を足しました`, "good");
+  };
+  /** 保存したグループを組に読み込む。同じ名前の組があれば足し合わせ、なければ空の組か新しい組に入れる */
+  const loadSaved = (sg: SavedLoraGroup) => {
+    // ComfyUI にあるものだけを足す（素材の画面で OFF にしたものを入れると、夜なべがその LoRA を飛ばすため）。
+    // ComfyUI の一覧を読めていないときは確かめない
+    const avail = new Map(options.map((o) => [loraKey(o.value), o.value]));
+    const present = options.length > 0 ? sg.loras.map((l) => avail.get(loraKey(l))).filter((x): x is string => !!x) : sg.loras;
+    const missing = sg.loras.length - present.length;
+    let groups = value.loraGroups;
+    let i = groups.findIndex((g) => sameName(g.name, sg.name));
+    if (i < 0) {
+      const empty = groups.findIndex((g) => !g.name.trim() && g.loras.length === 0);
+      if (empty >= 0) {
+        groups = groups.map((g, j) => (j === empty ? { name: sg.name, loras: [] } : g));
+        i = empty;
+      } else {
+        groups = [...groups, { name: sg.name, loras: [] }];
+        i = groups.length - 1;
+      }
+    }
+    const taken = new Set(groups.flatMap((g, j) => (j === i ? [] : g.loras)).map(loraKey));
+    const own = new Set(groups[i].loras.map(loraKey));
+    const add = present.filter((l) => !own.has(loraKey(l)) && !taken.has(loraKey(l)));
+    const elsewhere = present.filter((l) => taken.has(loraKey(l))).length;
+    setGroups(groups.map((g, j) => (j === i ? { ...g, loras: [...g.loras, ...add] } : g)));
+    const notes = [missing > 0 && `${missing} 個は ComfyUI にないので（素材の画面で OFF にしたなど）足しませんでした`, elsewhere > 0 && `${elsewhere} 個はほかの組にあるので足しませんでした`].filter(Boolean);
+    toast(`「${sg.name}」から ${add.length} 個を足しました${notes.length > 0 ? `。${notes.join("。")}` : ""}`, notes.length > 0 ? "warn" : "good");
+  };
+  /** 保存したグループを、組の今の中身で置き換える（外した LoRA も保存したほうから消える） */
+  const overwriteSaved = async (g: ExploreLoraGroupUi) => {
+    const name = g.name.trim();
+    if (!name) return;
+    try {
+      const fresh = await api.getLoraGroups();
+      const list = fresh.some((x) => sameName(x.name, name)) ? fresh.map((x) => (sameName(x.name, name) ? { name, loras: [...g.loras] } : x)) : [...fresh, { name, loras: [...g.loras] }];
+      setSaved(await api.setLoraGroups(list));
+      toast(`LoRA のグループ「${name}」を今の ${g.loras.length} 個で保存しました`, "good");
+    } catch (err) {
+      toast(`LoRA のグループを保存できませんでした: ${String(err)}`, "bad");
+    }
+  };
+  const removeSaved = async (name: string) => {
+    const ok = await ask({ title: `LoRA のグループ「${name}」を消しますか？`, message: "保存したグループだけを消します。今の夜なべの組と、LoRA のファイルはそのままです。", ok: "消す", danger: true });
+    if (!ok) return;
+    try {
+      const fresh = await api.getLoraGroups();
+      setSaved(await api.setLoraGroups(fresh.filter((x) => !sameName(x.name, name))));
+      toast(`LoRA のグループ「${name}」を消しました`, "good");
+    } catch (err) {
+      toast(`LoRA のグループを消せませんでした: ${String(err)}`, "bad");
+    }
+  };
+  const savedMenu = (ev: MouseEvent<HTMLButtonElement>) => {
+    const r = ev.currentTarget.getBoundingClientRect();
+    // LoRA のジャンル（絵柄・キャラなど。焼き方と同じ）ごとの LoRA。このモデルに合わないものは入れない
+    const byGenre = new Map<string, string[]>();
+    for (const o of options) if (o.genre && o.fit !== "bad") byGenre.set(o.genre, [...(byGenre.get(o.genre) ?? []), o.value]);
+    const genres = [...byGenre.entries()].sort((a, b) => compareGenres(a[0], b[0]));
+    const items: MenuItem[] = [
+      ...(saved.length === 0
+        ? [{ label: "保存したグループはまだありません（組に名前を付けると保存します）", onSelect: () => {}, disabled: true }]
+        : saved.map((g) => ({
+            label: `${g.name}（${g.loras.length} 個）${value.loraGroups.some((x) => sameName(x.name, g.name)) ? "・足し合わせる" : ""}`,
+            onSelect: () => loadSaved(g),
+          }))),
+      ...(genres.length > 0
+        ? [
+            "separator" as const,
+            ...genres.map(([g, list]) => ({
+              label: `ジャンル「${g}」の ${list.length} 個${value.loraGroups.some((x) => sameName(x.name, g)) ? "・足し合わせる" : ""}`,
+              onSelect: () => loadSaved({ name: g, loras: list }),
+            })),
+          ]
+        : []),
+      ...(saved.length > 0 ? ["separator" as const, ...saved.map((g) => ({ label: `「${g.name}」を消す…`, onSelect: () => void removeSaved(g.name), danger: true }))] : []),
+    ];
+    openMenuAt(r.left, r.bottom + 4, items, ev.currentTarget);
+  };
+  /** 組の操作（右クリック・「⋯」） */
+  const groupMenu = (gi: number): MenuItem[] => {
+    const g = value.loraGroups[gi];
+    const name = g.name.trim();
+    const isSaved = !!name && saved.some((x) => sameName(x.name, name));
+    return [
+      {
+        label: name ? `LoRA のグループ「${name}」に今の中身を保存（上書き）` : "名前を付けると、LoRA のグループに保存できます",
+        onSelect: () => void overwriteSaved(g),
+        disabled: !name || g.loras.length === 0,
+      },
+      ...(isSaved ? [{ label: `保存した「${name}」を消す…`, onSelect: () => void removeSaved(name), danger: true }] : []),
+      "separator" as const,
+      { label: "この組を消す", onSelect: () => setGroups(value.loraGroups.filter((_, j) => j !== gi)), danger: true, disabled: value.loraGroups.length <= 1 },
+    ];
+  };
   const n = used.size;
   const e = toExplore(value, () => null);
   const total = comboCount(e);
@@ -242,21 +424,50 @@ export function ExplorePanel({
   return (
     <div className="rot-box explore-box" role="group" aria-label="夜なべの設定">
       <div className="explore-sec">
-        <span className="field-label">LoRA の組（1 枚ごとに、組ごとに 1 つ選ぶ。A 組 5 個・B 組 10 個なら 5 × 10 通り）</span>
+        <span className="field-label">LoRA の組（1 枚ごとに、組ごとに 1 つ選ぶ。絵柄 5 個・キャラ 10 個なら 5 × 10 通り）</span>
         {value.loraGroups.map((g, gi) => (
-          <div key={gi} className="explore-group" role="group" aria-label={groupLabel(gi)}>
-            <div className="explore-group-head">
-              <strong>{groupLabel(gi)}</strong>
-              <span className="muted">{g.length} 個</span>
+          <div key={gi} className="explore-group" role="group" aria-label={groupName(g, gi)}>
+            <div
+              className="explore-group-head"
+              onContextMenu={(ev) => {
+                if (onTextField(ev) || disabled) return;
+                openMenu(ev, groupMenu(gi));
+              }}
+            >
+              <input
+                className="input explore-group-name"
+                value={g.name}
+                placeholder={`${groupLabel(gi)}（名前: 絵柄など）`}
+                aria-label={`${groupName(g, gi)}の名前`}
+                title="組の名前（絵柄・キャラ・ポーズなど）。名前を付けると、LoRA のグループとして保存します"
+                disabled={disabled}
+                onChange={(ev) => setGroups(value.loraGroups.map((x, j) => (j === gi ? { ...x, name: ev.target.value } : x)))}
+                onBlur={() => void saveNamed([g])}
+              />
+              <span className="muted">{g.loras.length} 個</span>
+              <button
+                type="button"
+                className="icon-btn small"
+                aria-label={`${groupName(g, gi)}の操作`}
+                aria-haspopup="menu"
+                title="グループに保存・消す"
+                disabled={disabled}
+                onClick={(ev) => {
+                  const r = ev.currentTarget.getBoundingClientRect();
+                  openMenuAt(r.left, r.bottom + 4, groupMenu(gi), ev.currentTarget);
+                }}
+              >
+                ⋯
+              </button>
               {value.loraGroups.length > 1 && (
-                <button type="button" className="icon-btn small" aria-label={`${groupLabel(gi)}を消す`} title="この組を消す" disabled={disabled} onClick={() => setGroups(value.loraGroups.filter((_, j) => j !== gi))}>
+                <button type="button" className="icon-btn small" aria-label={`${groupName(g, gi)}を消す`} title="この組を消す" disabled={disabled} onClick={() => setGroups(value.loraGroups.filter((_, j) => j !== gi))}>
                   ×
                 </button>
               )}
             </div>
-            {g.length > 0 && (
+            {g.loras.length > 0 && (
               <ul className="rot-list">
-                {g.map((name, i) => (
+                {g.loras.map((name, i) => (
                   <li
                     key={name}
                     className="rot-row"
@@ -266,7 +477,7 @@ export function ExplorePanel({
                         ...value.loraGroups
                           .map((_, k) => k)
                           .filter((k) => k !== gi)
-                          .map((k) => ({ label: `${groupLabel(k)}へ移す`, onSelect: () => moveTo(gi, i, k) })),
+                          .map((k) => ({ label: `${groupName(value.loraGroups[k], k)}へ移す`, onSelect: () => moveTo(gi, i, k) })),
                         { label: "新しい組へ移す", onSelect: () => moveTo(gi, i, value.loraGroups.length) },
                         "separator" as const,
                         { label: "候補から外す", onSelect: () => removeAt(gi, i), danger: true },
@@ -290,22 +501,30 @@ export function ExplorePanel({
             <ModelPicker
               id={`explore-add-${gi}`}
               value=""
-              ariaLabel={`${groupLabel(gi)}に LoRA を足す`}
-              placeholder={g.length > 0 ? `${groupLabel(gi)}にさらに足す…` : `${groupLabel(gi)}に LoRA を足す…`}
+              ariaLabel={`${groupName(g, gi)}に LoRA を足す`}
+              placeholder={g.loras.length > 0 ? `${groupName(g, gi)}にさらに足す…` : `${groupName(g, gi)}に LoRA を足す…（Civitai の名前でも探せます）`}
               disabled={disabled}
-              onPick={(name) => name && !used.has(name) && setGroups(value.loraGroups.map((x, j) => (j === gi ? [...x, name] : x)))}
+              onPick={(name) => addTo(gi, [name])}
+              onPickMany={(names) => addTo(gi, names)}
               options={options.filter((o) => !used.has(o.value))}
+              onRowMenu={onLoraMenu}
             />
           </div>
         ))}
         <div className="row-actions explore-lora-foot">
-          <button type="button" className="btn small" disabled={disabled} onClick={() => setGroups([...value.loraGroups, []])}>
+          <button type="button" className="btn small" disabled={disabled} onClick={() => setGroups([...value.loraGroups, { name: "", loras: [] }])}>
             LoRA の組を足す
+          </button>
+          <button type="button" className="btn small" disabled={disabled} onClick={savedMenu} aria-haspopup="menu">
+            LoRA のグループから ▾
           </button>
           <label htmlFor="explore-str">強さの候補</label>
           <input id="explore-str" className="input explore-str" value={value.strengths} disabled={disabled} onChange={(ev) => set({ strengths: ev.target.value })} placeholder="0.6, 0.8, 1.0" />
         </div>
-        {n === 0 && <span className="muted rot-note">LoRA を足さなければ、言葉だけを変えて焼きます。</span>}
+        <span className="muted rot-note">
+          組に名前（絵柄・キャラ・ポーズなど）を付けると、LoRA のグループとして保存し、ほかの夜なべでも「LoRA のグループから」で読み込めます。LoRA のジャンル（絵柄・キャラなど）ごとにも読み込めます。LoRA を探す欄は Civitai の名前（作品名など）やジャンルでも絞り込め、見つかったものをまとめて足せます。
+          {n === 0 ? " LoRA を足さなければ、言葉だけを変えて焼きます。" : ""}
+        </span>
       </div>
 
       <div className="explore-sec">

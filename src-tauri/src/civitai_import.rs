@@ -396,6 +396,7 @@ mod tests {
             size: 1,
             sidecar: None,
             archived: false,
+            genre: None,
         }
     }
 

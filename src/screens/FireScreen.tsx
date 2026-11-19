@@ -3,7 +3,7 @@
 // 依頼文だけ書いて「火を入れる」を押すと、本文（と構図）を LLM が考えてから焼く。モデルを選ぶと、そのモデルに合う設定にそろえる。
 // 焼き上がったら、どう直すかを日本語で書いて「直してもう一度焼く」（LLM が本文を直す）。
 // 「火を入れる」と進み具合は、画面の下の帯にいつも出しておく（どこまでスクロールしても届く。Ctrl+Enter でも焼ける）。
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import {
   api,
@@ -56,7 +56,8 @@ import { addTags, bodyHasTag, mainTrigger, removeTags, splitTags, triggerSets } 
 import { LoraWordsInput } from "../components/LoraWords";
 import { RecipePicker } from "../components/RecipePicker";
 import { ModelThumbs } from "../components/ModelThumbs";
-import { ask, openMenu, toast } from "../components/Overlay";
+import { ask, askText, openMenu, openMenuAt, toast, type MenuItem } from "../components/Overlay";
+import { compareGenres, genreLabel, LORA_GENRES } from "../lib/genre";
 import { onTextField } from "../components/appMenu";
 import { QueueNote, QueuePanel } from "../components/QueuePanel";
 import { UpscaleQueueView } from "../components/UpscaleQueue";
@@ -473,6 +474,53 @@ export function FireScreen({
   // 付随情報から分かるベースモデル（LoRA 名・チェックポイント名 → ベースモデル）
   const [loraBase, setLoraBase] = useState<Record<string, string>>({});
   const [ckptBase, setCkptBase] = useState<Record<string, string>>({});
+  // LoRA の Civitai のモデル名（LoRA 名 → 名前）。選ぶ一覧で名前の下に出し、絞り込みにも使う（作品名で、その作品の LoRA が見つかる）
+  const [loraTitle, setLoraTitle] = useState<Record<string, string>>({});
+  // LoRA のジャンル（絵柄・キャラなど）。自動で決めたもの（付随情報の Civitai のカテゴリーと名前から。LoRA 名 → ジャンル）と、手で決めたもの（設定）
+  const [loraGenreAuto, setLoraGenreAuto] = useState<Record<string, string>>({});
+  const [loraGenreManual, setLoraGenreManual] = useState<Record<string, string>>({});
+  useEffect(() => {
+    api
+      .getLoraGenres()
+      .then(setLoraGenreManual)
+      .catch(() => {});
+  }, []);
+  const fillingTags = useRef(false);
+  /** LoRA のジャンル（手で決めたもの → 自動で決めたもの。分からなければ null） */
+  const genreOf = (name: string): string | null => loraGenreManual[nameKey(name)] ?? loraGenreAuto[nameKey(name)] ?? null;
+  // 焼き方の LoRA の欄は、ジャンルごとに分けて並べる（同じジャンルの中は足した順。焼くときの順はそのまま）
+  const loraView = loras.map((l, i) => ({ l, i, g: genreOf(l.name) })).sort((a, b) => compareGenres(a.g, b.g) || a.i - b.i);
+  function setLoraGenre(name: string, genre: string) {
+    api
+      .setLoraGenre(name, genre)
+      .then(setLoraGenreManual)
+      .catch((e) => toast(String(e), "bad"));
+  }
+  /** ジャンルを変えるメニュー（焼き方の LoRA の右クリック・LoRA を選ぶ一覧の右クリック） */
+  const genreMenu = (name: string): MenuItem[] => {
+    const manual = loraGenreManual[nameKey(name)] ?? null;
+    const auto = loraGenreAuto[nameKey(name)] ?? null;
+    const now = manual ?? auto;
+    const custom = [...new Set(Object.values(loraGenreManual))].filter((g) => !(LORA_GENRES as readonly string[]).includes(g)).sort(compareGenres);
+    return [
+      { label: `「${shortModelName(name)}」のジャンル（いま: ${genreLabel(now)}${!manual && now ? "・自動で決めたもの" : ""}）`, onSelect: () => {}, disabled: true },
+      "separator",
+      // 自分で作ったジャンルも、決まったジャンルの間の並ぶ所に（「絵柄（水彩）」は絵柄のすぐ後）
+      ...[...LORA_GENRES, ...custom].sort(compareGenres).map((g) => ({ label: g === now ? `✓ ${g}` : g, onSelect: () => setLoraGenre(name, g), disabled: g === manual })),
+      "separator",
+      { label: "新しいジャンルを作る…", onSelect: () => void newGenre(name) },
+      { label: auto ? `自動に戻す（${auto}）` : "自動に戻す（ジャンルなし）", onSelect: () => setLoraGenre(name, ""), disabled: !manual },
+    ];
+  };
+  async function newGenre(name: string) {
+    const g = await askText({
+      title: "新しいジャンル",
+      message: `「${shortModelName(name)}」に付けるジャンルの名前です。決まったジャンル（絵柄・キャラなど）の名前で始めると、そのすぐ後に並びます。`,
+      ok: "決める",
+      input: { label: "ジャンルの名前（40 文字まで）", placeholder: "例: キャラ（作品名）" },
+    });
+    if (g) setLoraGenre(name, g);
+  }
   // モデル・LoRA の Civitai の作例（ファイル名 → 画像の URL）。選ぶ一覧に並べる
   const [modelPreviews, setModelPreviews] = useState<Record<string, string[]>>({});
   const fillingPreviews = useRef(false);
@@ -913,29 +961,39 @@ export function FireScreen({
           const map: Record<string, string[]> = {};
           const lb: Record<string, string> = {};
           const cb: Record<string, string> = {};
+          const lt: Record<string, string> = {};
           const pv: Record<string, string[]> = {};
           // 作例がまだ付随情報にないもの（前の版で書いた付随情報）は、あとで Civitai から取って書き足す
           const needPreviews: string[] = [];
+          // LoRA のジャンル（付随情報と名前から自動で決めたもの）と、Civitai のカテゴリー（タグ）をまだ取っていない LoRA
+          const lg: Record<string, string> = {};
+          const needTags: string[] = [];
           for (const m of list) {
+            if (m.kind === "LORA" && m.genre) lg[nameKey(m.name)] = m.genre;
             if (!m.sidecar) continue;
+            if (m.kind === "LORA" && !m.archived && m.sidecar.modelId > 0 && m.sidecar.tags == null) needTags.push(m.path);
             const urls = previewsOf(m.sidecar);
             if (urls.length > 0) pv[fileKey(m.name)] = urls;
             else if (m.sidecar.versionId > 0 && (m.kind === "LORA" || m.kind === "Checkpoint")) needPreviews.push(m.path);
             if (m.kind === "LORA") {
               map[nameKey(m.name)] = m.sidecar.trainedWords;
               if (m.sidecar.baseModel) lb[nameKey(m.name)] = m.sidecar.baseModel;
+              if (m.sidecar.modelName) lt[nameKey(m.name)] = m.sidecar.modelName;
             } else if (m.sidecar.baseModel) {
               cb[nameKey(m.name)] = m.sidecar.baseModel;
             }
           }
           setTriggerWords(map);
           setLoraBase(lb);
+          setLoraTitle(lt);
           setCkptBase(cb);
           setModelPreviews(pv);
+          setLoraGenreAuto(lg);
+          let previewsDone: Promise<void> = Promise.resolve();
           if (needPreviews.length > 0 && !fillingPreviews.current) {
             fillingPreviews.current = true;
             const byPath = new Map(list.map((m) => [m.path, fileKey(m.name)]));
-            void (async () => {
+            previewsDone = (async () => {
               for (let i = 0; i < needPreviews.length; i += 6) {
                 try {
                   const got = await api.materialsFillPreviews(needPreviews.slice(i, i + 6));
@@ -950,6 +1008,26 @@ export function FireScreen({
                 }
               }
             })();
+          }
+          // LoRA のジャンルを決めるため、Civitai のカテゴリー（タグ）がまだ付随情報にない LoRA は、作例のあとに少しずつ取って書き足す
+          if (needTags.length > 0 && !fillingTags.current) {
+            fillingTags.current = true;
+            const keyOf = new Map(list.map((m) => [m.path, nameKey(m.name)]));
+            void previewsDone.then(async () => {
+              for (let i = 0; i < needTags.length; i += 6) {
+                try {
+                  const got = await api.materialsFillTags(needTags.slice(i, i + 6));
+                  const add: Record<string, string> = {};
+                  for (const [p, g] of Object.entries(got)) {
+                    const k = keyOf.get(p);
+                    if (k && g) add[k] = g;
+                  }
+                  if (Object.keys(add).length > 0) setLoraGenreAuto((cur) => ({ ...cur, ...add }));
+                } catch {
+                  return;
+                }
+              }
+            });
           }
         })
         .catch(() => {}),
@@ -1090,7 +1168,7 @@ export function FireScreen({
   const [mode, setMode] = useState<"fire" | "night">("fire");
   // モデル・LoRA・夜なべの候補が変わったら（焼き終えて棄却の数が変わったときも）、相性を見直す
   const exploreOn = mode === "night";
-  const exploreCandidates = exploreOn ? exploreUi.loraGroups.flat() : [];
+  const exploreCandidates = exploreOn ? exploreUi.loraGroups.flatMap((g) => g.loras) : [];
   const compatKey = [checkpoint, ...loras.map((l) => l.name), "|", ...exploreCandidates].join("\n");
   useEffect(() => {
     if (running) return;
@@ -2174,28 +2252,40 @@ export function FireScreen({
               </span>
               {loras.length > 0 && (
                 <ul className="lora-list" aria-labelledby="lora-label">
-                  {loras.map((l, i) => (
+                  {loraView.map(({ l, i, g }, k) => (
+                    <Fragment key={l.name}>
+                    {(k === 0 || loraView[k - 1].g !== g) && (
+                      <li className="lora-genre-head" role="presentation" title="ジャンルは、LoRA の右クリックの「ジャンル」で変えられます">
+                        {genreLabel(g)}
+                      </li>
+                    )}
                     <li
-                      key={l.name}
                       className="lora-item"
                       onContextMenu={(e) => {
                         if (onTextField(e)) return;
                         const main = mainTrigger(triggerWords[nameKey(l.name)] ?? []);
                         const setStrength = (v: number) => setLoras((cur) => cur.map((x, j) => (j === i ? { ...x, strength: v } : x)));
-                        const move = (d: number) =>
+                        // 上へ・下へは、同じジャンルの中で入れ替える（ジャンルごとに分けて並べているため）
+                        const prev = k > 0 && loraView[k - 1].g === g ? loraView[k - 1].i : -1;
+                        const after = k < loraView.length - 1 && loraView[k + 1].g === g ? loraView[k + 1].i : -1;
+                        const swap = (j: number) =>
                           setLoras((cur) => {
                             const next = [...cur];
-                            [next[i], next[i + d]] = [next[i + d], next[i]];
+                            [next[i], next[j]] = [next[j], next[i]];
                             return next;
                           });
+                        // ジャンルのメニューは同じ所に出す（キーボードで開いたときは行の左上あたり）
+                        const r = e.currentTarget.getBoundingClientRect();
+                        const at = { x: e.clientX || r.left + 12, y: e.clientY || r.top + 20 };
                         openMenu(e, [
                           ...[1, 0.8, 0.6, 0.4].map((v) => ({ label: `強さを ${v.toFixed(1)} にする`, onSelect: () => setStrength(v), disabled: l.strength === v })),
                           "separator",
                           { label: main ? `トリガー語（${main}）を本文に足す` : "トリガー語がありません", onSelect: () => main && setBody(addTags(body, [main])), disabled: !main || bodyHasTag(body, main) },
                           { label: "トリガー語を本文から除く", onSelect: () => main && setBody(removeTags(body, [main])), disabled: !main || !bodyHasTag(body, main) },
                           "separator",
-                          { label: "上へ", onSelect: () => move(-1), disabled: i === 0 },
-                          { label: "下へ", onSelect: () => move(1), disabled: i === loras.length - 1 },
+                          { label: `ジャンル: ${genreLabel(g)}（変える…）`, onSelect: () => openMenuAt(at.x, at.y, genreMenu(l.name), null) },
+                          { label: "上へ", onSelect: () => swap(prev), disabled: prev < 0 },
+                          { label: "下へ", onSelect: () => swap(after), disabled: after < 0 },
                           { label: "ファイル名をコピー", onSelect: () => void navigator.clipboard.writeText(l.name).then(() => toast("ファイル名をコピーしました", "good")) },
                           "separator",
                           { label: "外す（トリガー語も除く）", onSelect: () => removeLora(i), danger: true },
@@ -2234,8 +2324,12 @@ export function FireScreen({
                     <LoraTags words={triggerWords[nameKey(l.name)] ?? []} body={body} onBody={setBody} />
                     <LoraWordsInput name={l.name} value={loraWords[nameKey(l.name)] ?? ""} onSave={(t) => saveLoraWords(l.name, t)} />
                     </li>
+                    </Fragment>
                   ))}
                 </ul>
+              )}
+              {loraView.some((v) => !v.g) && (
+                <p className="muted lora-genre-note">ジャンル（絵柄・キャラなど）が分からないものは、右クリックの「ジャンル」で決められます（LoRA を選ぶ一覧の右クリックでも）。</p>
               )}
               {availableLoras.length > 0 ? (
                 <ModelPicker
@@ -2244,6 +2338,7 @@ export function FireScreen({
                   ariaLabel="足す LoRA"
                   placeholder={loras.length > 0 ? "LoRA をさらに足す…" : "LoRA を足す…（付随情報のトリガー語は本文に足します）"}
                   onPick={(n) => n && addLora(n)}
+                  onRowMenu={(n, e) => openMenu(e, genreMenu(n))}
                   options={availableLoras
                     .filter((n) => !loras.some((l) => l.name === n))
                     // モデルの系統（付随情報か、ファイルの中身から分かったもの。ベースモデルの欄からは決めない）に合うものを上に、合わないものは隠す
@@ -2251,7 +2346,9 @@ export function FireScreen({
                       value: n,
                       previews: previewsFor(n),
                       note: loraBase[nameKey(n)] ?? null,
+                      keywords: loraTitle[nameKey(n)] ?? null,
                       fit: loraFit(ckptBase[nameKey(checkpoint)] ?? partsInfo?.family ?? null, loraBase[nameKey(n)]),
+                      genre: genreOf(n),
                     }))}
                 />
               ) : (
@@ -2522,11 +2619,14 @@ export function FireScreen({
               learnedFrom={exploreRated}
               loraWords={(n) => loraWords[nameKey(n)] ?? ""}
               onLoraWords={saveLoraWords}
+              onLoraMenu={(n, e) => openMenu(e, genreMenu(n))}
               options={availableLoras.map((n) => ({
                   value: n,
                   previews: previewsFor(n),
                   note: loraBase[nameKey(n)] ?? null,
+                  keywords: loraTitle[nameKey(n)] ?? null,
                   fit: loraFit(ckptBase[nameKey(checkpoint)] ?? partsInfo?.family ?? null, loraBase[nameKey(n)]),
+                  genre: genreOf(n),
                 }))}
             />
           </section>

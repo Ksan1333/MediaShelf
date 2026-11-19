@@ -120,6 +120,47 @@ pub struct Settings {
     /// LoRA ごとの「セットで入れる語」（キーは LoRA の名前を小文字・/ 区切りにしたもの、値はカンマ区切りのタグ）。
     /// その LoRA を使うと（本番でも夜なべでも）、トリガー語と一緒に本文に入れる
     pub lora_words: std::collections::BTreeMap<String, String>,
+    /// 保存した LoRA のグループ（「絵柄」「キャラ」「ポーズ」など）。夜なべの LoRA の組に読み込んで使い回す（2026-11-19）
+    pub lora_groups: Vec<SavedLoraGroup>,
+    /// LoRA のジャンルを手で決めたもの（キーは lora_words と同じ、値はジャンルの名前）。
+    /// ないものは、Civitai のカテゴリーと名前から自動で決める（genre.rs）。焼成の画面の set_lora_genre でだけ変える（2026-11-19）
+    pub lora_genres: std::collections::BTreeMap<String, String>,
+}
+
+/// 名前を付けて保存した LoRA のグループ。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct SavedLoraGroup {
+    pub name: String,
+    /// LoRA の名前（ComfyUI の models/loras からの場所）
+    pub loras: Vec<String>,
+}
+
+/// 保存する前に LoRA のグループを整える: 名前と LoRA の前後の空白を除き、名前か LoRA のないグループを除く。
+/// 同じ名前（大文字・小文字の違いは同じとみなす）のグループは 1 つにまとめ、同じ LoRA（区切りの \ と / の違いも同じとみなす）は 1 つにする
+pub fn clean_lora_groups(groups: Vec<SavedLoraGroup>) -> Vec<SavedLoraGroup> {
+    let key = |s: &str| s.trim().replace('\\', "/").to_lowercase();
+    let mut out: Vec<SavedLoraGroup> = Vec::new();
+    for g in groups {
+        let name = g.name.trim().to_string();
+        if name.is_empty() {
+            continue;
+        }
+        let i = match out.iter().position(|o| o.name.to_lowercase() == name.to_lowercase()) {
+            Some(i) => i,
+            None => {
+                out.push(SavedLoraGroup { name, loras: Vec::new() });
+                out.len() - 1
+            }
+        };
+        for l in g.loras.iter().map(|l| l.trim()).filter(|l| !l.is_empty()) {
+            if !out[i].loras.iter().any(|x| key(x) == key(l)) {
+                out[i].loras.push(l.to_string());
+            }
+        }
+    }
+    out.retain(|g| !g.loras.is_empty());
+    out
 }
 
 /// ろくろ（画像から動画）の設定。
@@ -309,6 +350,8 @@ impl Default for Settings {
             civitai_sync: CivitaiSync::default(),
             rokuro: RokuroSettings::default(),
             lora_words: Default::default(),
+            lora_groups: Vec::new(),
+            lora_genres: Default::default(),
         }
     }
 }
@@ -476,6 +519,26 @@ mod tests {
             ..Default::default()
         };
         assert!(bad_gate.validate().is_err());
+    }
+    #[test]
+    fn lora_groups_are_cleaned_before_saving() {
+        let g = |name: &str, loras: &[&str]| super::SavedLoraGroup { name: name.into(), loras: loras.iter().map(|s| s.to_string()).collect() };
+        let out = super::clean_lora_groups(vec![
+            g(" キャラ ", &["Anima\\heroine-a.safetensors", " anima/Heroine-A.safetensors ", "Anima\\heroine-b.safetensors"]),
+            g("", &["x.safetensors"]),
+            g("ポーズ", &[" "]),
+            g("キャラ", &["Anima\\heroine-c.safetensors"]),
+            g("Style", &["a.safetensors"]),
+            g("style", &["b.safetensors"]),
+        ]);
+        // 名前の空白を除き、同じ名前はまとめ、同じ LoRA（区切り・大文字の違いだけ）は 1 つに。名前か LoRA のないものは除く
+        assert_eq!(
+            out,
+            vec![
+                g("キャラ", &["Anima\\heroine-a.safetensors", "Anima\\heroine-b.safetensors", "Anima\\heroine-c.safetensors"]),
+                g("Style", &["a.safetensors", "b.safetensors"]),
+            ]
+        );
     }
     #[test]
     fn finds_models_inside_the_portable_folder() {

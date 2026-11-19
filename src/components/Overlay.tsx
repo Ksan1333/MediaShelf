@@ -57,9 +57,11 @@ export interface AskOptions {
   ok: string;
   /** 取り消せない操作。ボタンを赤くし、はじめは「やめる」を選んでおく */
   danger?: boolean;
+  /** あれば 1 行の入力欄を出す（askText で使う。空のままでは実行できない） */
+  input?: { label: string; placeholder?: string; value?: string };
 }
 interface Asking extends AskOptions {
-  resolve: (ok: boolean) => void;
+  resolve: (ok: boolean, text?: string) => void;
 }
 const asking = store<Asking | null>(null);
 
@@ -68,6 +70,14 @@ export function ask(options: AskOptions): Promise<boolean> {
   return new Promise((resolve) => {
     asking.get()?.resolve(false);
     asking.set({ ...options, resolve });
+  });
+}
+
+/** アプリの中のダイアログで 1 行入れてもらう（window.prompt の代わり）。前後の空白を除いた文、「やめる」・Esc なら null */
+export function askText(options: AskOptions & { input: NonNullable<AskOptions["input"]> }): Promise<string | null> {
+  return new Promise((resolve) => {
+    asking.get()?.resolve(false);
+    asking.set({ ...options, resolve: (ok, text) => resolve(ok ? (text ?? "").trim() || null : null) });
   });
 }
 
@@ -145,15 +155,24 @@ function AskDialog() {
   const ref = useRef<HTMLDialogElement>(null);
   const okRef = useRef<HTMLButtonElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  // 入力欄の文（askText）
+  const [text, setText] = useState("");
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
     if (a && !d.open) d.showModal();
     if (!a && d.open) d.close();
-    if (a) (a.danger ? cancelRef : okRef).current?.focus();
+    setText(a?.input?.value ?? "");
+    if (a?.input) {
+      inputRef.current?.focus();
+      inputRef.current?.select();
+    } else if (a) (a.danger ? cancelRef : okRef).current?.focus();
   }, [a]);
+  const blank = !!a?.input && !text.trim();
   const finish = (ok: boolean) => {
-    a?.resolve(ok);
+    if (ok && blank) return;
+    a?.resolve(ok, text);
     asking.set(null);
   };
   return (
@@ -170,9 +189,28 @@ function AskDialog() {
         <>
           <h2 id="ask-title">{a.title}</h2>
           {a.message && <p>{a.message}</p>}
+          {a.input && (
+            <label className="ask-input">
+              <span>{a.input.label}</span>
+              <input
+                ref={inputRef}
+                className="input"
+                value={text}
+                placeholder={a.input.placeholder}
+                maxLength={40}
+                onChange={(e) => setText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    finish(true);
+                  }
+                }}
+              />
+            </label>
+          )}
           {/* Windows の慣習どおり、実行するボタンを先（左）に置く */}
           <div className="ask-actions">
-            <button ref={okRef} type="button" className={`btn ${a.danger ? "danger" : "primary"}`} onClick={() => finish(true)}>
+            <button ref={okRef} type="button" className={`btn ${a.danger ? "danger" : "primary"}`} onClick={() => finish(true)} disabled={blank}>
               {a.ok}
             </button>
             <button ref={cancelRef} type="button" className="btn" onClick={() => finish(false)}>

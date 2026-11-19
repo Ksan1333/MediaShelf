@@ -125,6 +125,10 @@ pub struct Sidecar {
     pub preview_url: Option<String>,
     /// 作例の画像を 4 枚まで（素材の画面で参考に並べる）。前の版で書いた付随情報にはない（あとから足す）
     pub previews: Vec<String>,
+    /// Civitai のタグ（カテゴリーを 1 つ含む。LoRA のジャンルを決めるのに使う）。
+    /// まだ取っていなければ None（焼成の画面を開いたときに Civitai から取って足す。タグがなければ空）
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tags: Option<Vec<String>>,
 }
 
 pub fn sidecar_path(model_file: &Path) -> PathBuf {
@@ -157,6 +161,9 @@ pub struct LocalModel {
     /// 退避先（OFF）にあるもの。ComfyUI からは見えない
     #[serde(default)]
     pub archived: bool,
+    /// LoRA のジャンル（付随情報と名前から自動で決めたもの。genre.rs）。手で決めたものは設定の lora_genres にある
+    #[serde(default)]
+    pub genre: Option<String>,
 }
 
 const MODEL_EXTS: [&str; 6] = ["safetensors", "gguf", "ckpt", "pt", "pth", "bin"];
@@ -262,13 +269,19 @@ fn scan_tree(models_root: &Path, archived: bool) -> Vec<LocalModel> {
                     .unwrap_or(&p)
                     .to_string_lossy()
                     .replace('\\', "/");
+                let sidecar = read_sidecar(&p);
+                let genre = (kind == "LORA")
+                    .then(|| crate::genre::auto_genre(&rel, sidecar.as_ref()))
+                    .flatten()
+                    .map(str::to_string);
                 out.push(LocalModel {
                     kind: kind.to_string(),
                     name: rel,
                     path: p.display().to_string(),
                     size: e.metadata().map(|m| m.len()).unwrap_or(0),
-                    sidecar: read_sidecar(&p),
+                    sidecar,
                     archived,
+                    genre,
                 });
             }
         }
@@ -448,6 +461,8 @@ mod tests {
             list[1].sidecar.as_ref().unwrap().trained_words,
             vec!["rain"]
         );
+        // LoRA にはジャンルを付ける（分からなければ None）。チェックポイントには付けない
+        assert_eq!((list[0].genre.as_deref(), list[1].genre.as_deref()), (None, None));
         std::fs::remove_dir_all(&root).ok();
     }
 }

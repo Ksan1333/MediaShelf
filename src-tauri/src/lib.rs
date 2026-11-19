@@ -284,10 +284,13 @@ fn save_settings(state: State<'_, AppState>, mut settings: Settings) -> Result<(
     settings.validate()?;
     let store = state.store.lock().unwrap();
     // 作業フォルダは画像を移す処理（set_work_dir）でだけ変える。画面の古い値で上書きしない
-    // LoRA のセットで入れる語も、焼成の画面（set_lora_words）でだけ変える
+    // LoRA のセットで入れる語も、焼成の画面（set_lora_words）でだけ変える。LoRA のグループも夜なべの欄（set_lora_groups）でだけ。
+    // LoRA のジャンルも焼成の画面（set_lora_genre）でだけ
     let saved = store.settings().map_err(|e| e.to_string())?;
     settings.work_dir = saved.work_dir;
     settings.lora_words = saved.lora_words;
+    settings.lora_groups = saved.lora_groups;
+    settings.lora_genres = saved.lora_genres;
     store.save_settings(&settings).map_err(|e| e.to_string())
 }
 
@@ -319,6 +322,50 @@ fn set_lora_words(state: State<'_, AppState>, name: String, words: String) -> Re
     }
     store.save_settings(&s).map_err(|e| e.to_string())?;
     Ok(s.lora_words)
+}
+
+/// LoRA のジャンルを手で決めたもの（LoRA の名前を小文字・/ 区切りにしたもの → ジャンル）。自動で決めたものは local_models の genre
+#[tauri::command]
+fn get_lora_genres(state: State<'_, AppState>) -> Result<std::collections::BTreeMap<String, String>, String> {
+    Ok(state.store.lock().unwrap().settings().map_err(|e| e.to_string())?.lora_genres)
+}
+
+/// LoRA のジャンルを手で決める（空なら手で決めたものを消し、自動に戻す）。決めたあとの一覧を返す
+#[tauri::command]
+fn set_lora_genre(state: State<'_, AppState>, name: String, genre: String) -> Result<std::collections::BTreeMap<String, String>, String> {
+    let key = lora_key(&name);
+    if key.is_empty() {
+        return Err("LoRA の名前がありません".into());
+    }
+    let genre: String = genre.split_whitespace().collect::<Vec<_>>().join(" ");
+    if genre.chars().count() > 40 {
+        return Err("ジャンルの名前は 40 文字までにしてください".into());
+    }
+    let store = state.store.lock().unwrap();
+    let mut s = store.settings().map_err(|e| e.to_string())?;
+    if genre.is_empty() {
+        s.lora_genres.remove(&key);
+    } else {
+        s.lora_genres.insert(key, genre);
+    }
+    store.save_settings(&s).map_err(|e| e.to_string())?;
+    Ok(s.lora_genres)
+}
+
+/// 保存した LoRA のグループ（「絵柄」「キャラ」「ポーズ」など。夜なべの LoRA の組に読み込む）
+#[tauri::command]
+fn get_lora_groups(state: State<'_, AppState>) -> Result<Vec<kiln_core::settings::SavedLoraGroup>, String> {
+    Ok(state.store.lock().unwrap().settings().map_err(|e| e.to_string())?.lora_groups)
+}
+
+/// 保存した LoRA のグループを置き換える（整えてから保存する。clean_lora_groups）。置き換えたあとの一覧を返す
+#[tauri::command]
+fn set_lora_groups(state: State<'_, AppState>, groups: Vec<kiln_core::settings::SavedLoraGroup>) -> Result<Vec<kiln_core::settings::SavedLoraGroup>, String> {
+    let store = state.store.lock().unwrap();
+    let mut s = store.settings().map_err(|e| e.to_string())?;
+    s.lora_groups = kiln_core::settings::clean_lora_groups(groups);
+    store.save_settings(&s).map_err(|e| e.to_string())?;
+    Ok(s.lora_groups)
 }
 
 // ---- レシピ（保存したプロンプト。2026-11-19 に一度消し、同じ日に戻した） ----
@@ -755,6 +802,12 @@ async fn materials_fill_previews(app: AppHandle, paths: Vec<String>) -> Result<s
     materials::fill_previews(&app, paths).await
 }
 
+/// LoRA の付随情報に Civitai のタグ（カテゴリー）を書き足し、決まったジャンルを返す（ファイル → ジャンル。分からなければ空）
+#[tauri::command]
+async fn materials_fill_tags(app: AppHandle, paths: Vec<String>) -> Result<std::collections::HashMap<String, String>, String> {
+    materials::fill_tags(&app, paths).await
+}
+
 /// 退避先（HDD など）にあるモデル（OFF のもの）。
 #[tauri::command]
 async fn archived_models(app: AppHandle) -> Result<Vec<LocalModel>, String> {
@@ -1101,6 +1154,22 @@ fn explore_stats(state: State<'_, AppState>, run_id: Option<i64>) -> Result<Expl
     Ok(ExploreStats { factors, combos })
 }
 
+/// 夜なべの画像を、★を付けると分かることが多い順に（★のない焼き上がりだけ。ひび割れ・★のあるものは入れない）。
+/// 見込みは、すべての夜なべの結果から数える（次の夜なべで学ぶのと同じ）
+#[tauri::command]
+fn explore_rating_order(state: State<'_, AppState>, run_id: Option<i64>) -> Result<Vec<i64>, String> {
+    let store = state.store.lock().unwrap();
+    let history = store.explore_outcomes(None).map_err(|e| e.to_string())?;
+    let candidates: Vec<(i64, kiln_core::explore::Combo)> = store
+        .explore_images(run_id)
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .filter(|i| i.rating == 0 && i.verdict == "fired")
+        .map(|i| (i.id, i.combo))
+        .collect();
+    Ok(kiln_core::explore::rating_order(&history, &candidates))
+}
+
 /// 夜なべの組み合わせを本文に入れる（「この組み合わせで焼く」）
 #[tauri::command]
 fn explore_apply(body: String, combo: kiln_core::explore::Combo) -> String {
@@ -1118,16 +1187,45 @@ fn material_usage(state: State<'_, AppState>) -> Result<Vec<kiln_core::store::Ma
         .map_err(|e| e.to_string())
 }
 
-/// ★が `threshold` 以上の画像に共通する設定とタグ。
+/// ★が `threshold` 以上の画像に共通する設定とタグと、要素ごとの効き目など（insight）。
+/// `model` を決めればそのモデルの画像だけで数える。`tz_offset` は日ごとの区切りに使う、UTC から何分進んでいるか（日本は 540）。
+/// 見積もりに少し時間がかかるので、画面のスレッドの外で
 #[tauri::command]
-fn trends(state: State<'_, AppState>, threshold: u8) -> Result<Trends, String> {
-    let rows = state
-        .store
-        .lock()
-        .unwrap()
-        .trend_rows()
-        .map_err(|e| e.to_string())?;
-    Ok(trend::analyze(&rows, threshold))
+async fn trends(state: State<'_, AppState>, threshold: u8, model: Option<String>, tz_offset: Option<i32>) -> Result<Trends, String> {
+    let (rows, unseen) = {
+        let store = state.store.lock().unwrap();
+        (store.trend_rows().map_err(|e| e.to_string())?, store.unseen_count().unwrap_or(0))
+    };
+    off_main(move || {
+        let mut t = trend::analyze_with(&rows, threshold, model.as_deref(), tz_offset.unwrap_or(0));
+        t.unseen = unseen;
+        Ok(t)
+    })
+    .await
+}
+
+/// 分析の要点と次に試すことを、LLM に書いてもらう（渡した集計の文も返す）。焼成中は VRAM を取り合うので断る
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TrendSummary {
+    points: Vec<String>,
+    next: Vec<String>,
+    facts: String,
+}
+
+#[tauri::command]
+async fn trend_summary(state: State<'_, AppState>, threshold: u8, model: Option<String>, tz_offset: Option<i32>) -> Result<TrendSummary, String> {
+    if state.running.load(Ordering::SeqCst) {
+        return Err("焼成中（夜なべも）は VRAM を空けるため、LLM を使えません。焼き終えてから試してください".into());
+    }
+    let (rows, cfg) = {
+        let store = state.store.lock().unwrap();
+        (store.trend_rows().map_err(|e| e.to_string())?, store.settings().map_err(|e| e.to_string())?.llm)
+    };
+    let tz = tz_offset.unwrap_or(0);
+    let facts = off_main(move || Ok(kiln_core::insight::facts(&trend::analyze_with(&rows, threshold, model.as_deref(), tz), tz))).await?;
+    let s = llm::summarize_insight(&cfg, &facts).await.map_err(|e| e.to_string())?;
+    Ok(TrendSummary { points: s.points, next: s.next, facts })
 }
 
 /// 試し焼き（X/Y 比較）を始める（モデルのファイルの見出しを読むので、画面のスレッドの外で）。
@@ -1850,6 +1948,7 @@ pub fn run() {
             explore_runs,
             explore_images,
             explore_stats,
+            explore_rating_order,
             explore_apply,
             rokuro_cmd::rokuro_start,
             rokuro_cmd::rokuro_enqueue,
@@ -1903,6 +2002,10 @@ pub fn run() {
             save_settings,
             get_lora_words,
             set_lora_words,
+            get_lora_genres,
+            set_lora_genre,
+            get_lora_groups,
+            set_lora_groups,
             list_recipes,
             save_recipe,
             delete_recipe,
@@ -1961,6 +2064,7 @@ pub fn run() {
             hf_has_token,
             local_models,
             materials_fill_previews,
+            materials_fill_tags,
             refresh_model_dirs,
             identify_model,
             list_loras,
@@ -1977,6 +2081,7 @@ pub fn run() {
             export_images,
             export_dir,
             trends,
+            trend_summary,
             lora_compat,
             material_usage,
             auto_settings,
