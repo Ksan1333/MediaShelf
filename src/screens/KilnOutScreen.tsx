@@ -22,6 +22,7 @@ import { OutViewer } from "../components/OutViewer";
 import { ask, openMenu, toast, type MenuItem } from "../components/Overlay";
 import { type ModelCtx } from "../components/RefInfo";
 import { RefThumb } from "../components/RefMedia";
+import { RecipesPanel } from "../components/RecipesPanel";
 import { WildcardsPanel } from "../components/WildcardsPanel";
 import { RefDetail, RefsPanel } from "../components/RefsPanel";
 import { tagDiff } from "../components/RevisePanel";
@@ -50,6 +51,7 @@ import {
   type OutFilter,
   type OutItem,
   type OutQuery,
+  type Recipe,
   type RefView,
   type RerunMode,
   type SaveUpdate,
@@ -74,6 +76,7 @@ interface Props {
   /** 作例に使われたモデルの手持ち・ダウンロード */
   models: ModelCtx;
   /** レシピの「このレシピで焼く」 */
+  onUseRecipe: (recipe: Recipe) => void;
   /** キャラクターの「焼成で使う」 */
   onUseCharacter: (c: Character) => void;
   /** 「ろくろに掛ける」（ろくろの画面へ画像を渡す） */
@@ -82,7 +85,7 @@ interface Props {
   onOpenRokuro?: () => void;
 }
 
-type Tab = OutFilter | "clips" | "trends" | "wildcards" | "characters" | "explore";
+type Tab = OutFilter | "clips" | "trends" | "recipes" | "wildcards" | "characters" | "explore";
 /** 焼いた画像（と作例）をこの画面で並べるタブ。作例・レシピ・キャラクター・傾向は、それぞれの部品が描く */
 const isListTab = (t: Tab): t is "fired" | "rejected" | "all" => t === "fired" || t === "rejected" || t === "all";
 
@@ -98,6 +101,7 @@ const TABS: { value: Tab; label: string; count?: (c: Counts, refs: number) => nu
   { value: "refs", label: "作例", count: (_c, refs) => refs },
   { value: "all", label: "すべて", count: (c, refs) => c.fired + refs },
   { value: "clips", label: "動画" },
+  { value: "recipes", label: "レシピ" },
   { value: "wildcards", label: "ワイルドカード" },
   { value: "characters", label: "キャラクター" },
   { value: "explore", label: "夜なべ" },
@@ -110,6 +114,7 @@ const TAB_NOTE: Record<Tab, string> = {
   refs: "作例（サイトで保存した画像とプロンプト）",
   all: "焼き上がった画像と作例",
   clips: "ろくろで挽いた動画",
+  recipes: "保存したプロンプト（本文とベースモデル）",
   wildcards: "本文に __名前__ と書くと、1 枚ごとに候補から選ばれる言葉",
   characters: "キャラクターシート（見た目のタグと LoRA）",
   trends: "★の高い画像に共通する設定とタグ",
@@ -251,7 +256,7 @@ function ExportPanel({
   );
 }
 
-export function KilnOutScreen({ connected, settings, onSettingsSaved, onRegenerate, onOpenSite, models, onUseCharacter, onRokuro, onOpenRokuro }: Props) {
+export function KilnOutScreen({ connected, settings, onSettingsSaved, onRegenerate, onOpenSite, models, onUseRecipe, onUseCharacter, onRokuro, onOpenRokuro }: Props) {
   // 右の欄の高さを、窓の中で見えている分にそろえる（下まで見えるように）
   const fitSide = useFitHeight();
   const [tab, setTab] = useState<Tab>("fired");
@@ -298,6 +303,7 @@ export function KilnOutScreen({ connected, settings, onSettingsSaved, onRegenera
     return i >= 0 ? i + 1 : null;
   };
   // 見出しの「レシピを作る」「キャラクターを作る」
+  const [newRecipe, setNewRecipe] = useState(0);
   const [newCharacter, setNewCharacter] = useState(0);
   const [density, setDensityState] = useState<Density>(loadDensity);
   function setDensity(d: Density) {
@@ -1063,7 +1069,11 @@ export function KilnOutScreen({ connected, settings, onSettingsSaved, onRegenera
         title="窯出し"
         note={TAB_NOTE[tab]}
         actions={
-          tab === "characters" ? (
+          tab === "recipes" ? (
+            <button type="button" className="btn primary flame-btn" onClick={() => setNewRecipe((n) => n + 1)}>
+              レシピを作る
+            </button>
+          ) : tab === "characters" ? (
             <button type="button" className="btn primary flame-btn" onClick={() => setNewCharacter((n) => n + 1)}>
               キャラクターを作る
             </button>
@@ -1138,6 +1148,8 @@ export function KilnOutScreen({ connected, settings, onSettingsSaved, onRegenera
         <TrendsPanel onUse={onRegenerate} />
       ) : tab === "refs" ? (
         <RefsPanel onUse={onRegenerate} onOpenSite={onOpenSite} models={models} />
+      ) : tab === "recipes" ? (
+        <RecipesPanel onUse={onUseRecipe} createNonce={newRecipe} />
       ) : tab === "wildcards" ? (
         <WildcardsPanel />
       ) : tab === "characters" ? (

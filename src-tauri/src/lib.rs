@@ -49,7 +49,7 @@ use kiln_core::{
     prompt::{self, BaseModel, Composed, Orientation},
     settings::Settings,
     store::XyRecord,
-    store::{Counts, ImageRecord, Store, Wildcard},
+    store::{Counts, ImageRecord, Recipe, RecipeInput, Store, Wildcard},
     template,
     trend::{self, Trends},
     workflow::GenParams,
@@ -311,6 +311,55 @@ fn set_lora_words(state: State<'_, AppState>, name: String, words: String) -> Re
     }
     store.save_settings(&s).map_err(|e| e.to_string())?;
     Ok(s.lora_words)
+}
+
+// ---- レシピ（保存したプロンプト。2026-11-19 に一度消し、同じ日に戻した） ----
+
+#[tauri::command]
+fn list_recipes(state: State<'_, AppState>, query: String) -> Result<Vec<Recipe>, String> {
+    state
+        .store
+        .lock()
+        .unwrap()
+        .list_recipes(&query)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn save_recipe(
+    state: State<'_, AppState>,
+    id: Option<i64>,
+    recipe: RecipeInput,
+) -> Result<i64, String> {
+    if recipe.name.trim().is_empty() || recipe.body.trim().is_empty() {
+        return Err("名前と本文を入れてください".into());
+    }
+    state
+        .store
+        .lock()
+        .unwrap()
+        .save_recipe(id, &recipe, runner::now_secs())
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn delete_recipe(state: State<'_, AppState>, id: i64) -> Result<bool, String> {
+    state
+        .store
+        .lock()
+        .unwrap()
+        .delete_recipe(id)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn use_recipe(state: State<'_, AppState>, id: i64) -> Result<(), String> {
+    state
+        .store
+        .lock()
+        .unwrap()
+        .mark_recipe_used(id, runner::now_secs())
+        .map_err(|e| e.to_string())
 }
 
 // ---- テンプレート変数・ワイルドカード ----
@@ -1817,6 +1866,10 @@ pub fn run() {
             save_settings,
             get_lora_words,
             set_lora_words,
+            list_recipes,
+            save_recipe,
+            delete_recipe,
+            use_recipe,
             find_placeholders,
             list_wildcards,
             save_wildcard,

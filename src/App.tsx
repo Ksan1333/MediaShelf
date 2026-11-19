@@ -532,6 +532,7 @@ export default function App() {
             onRegenerate={sendToFire}
             onOpenSite={openSite}
             models={modelCtx}
+            onUseRecipe={(recipe) => sendToFire({ body: recipe.body, baseModel: recipe.baseModel, recipeId: recipe.id, label: `レシピ「${recipe.name}」` })}
             onUseCharacter={(character) => sendToFire({ character })}
           />
         )}

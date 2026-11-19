@@ -818,6 +818,27 @@ export interface Trends {
   } | null;
 }
 
+export interface Recipe {
+  id: number;
+  name: string;
+  body: string;
+  baseModel: BaseModel;
+  tags: string[];
+  note: string;
+  rating: number;
+  uses: number;
+  updatedAt: number;
+}
+
+export interface RecipeInput {
+  name: string;
+  body: string;
+  baseModel: BaseModel;
+  tags: string[];
+  note: string;
+  rating: number;
+}
+
 export interface Wildcard {
   name: string;
   items: string[];
@@ -1024,6 +1045,10 @@ export const api = {
   getLoraWords: () => call<Record<string, string>>("get_lora_words"),
   setLoraWords: (name: string, words: string) => call<Record<string, string>>("set_lora_words", { name, words }),
   saveSettings: (settings: Settings) => call<void>("save_settings", { settings }),
+  listRecipes: (query = "") => call<Recipe[]>("list_recipes", { query }),
+  saveRecipe: (id: number | null, recipe: RecipeInput) => call<number>("save_recipe", { id, recipe }),
+  deleteRecipe: (id: number) => call<boolean>("delete_recipe", { id }),
+  useRecipe: (id: number) => call<void>("use_recipe", { id }),
   findPlaceholders: (text: string) => call<Placeholders>("find_placeholders", { text }),
   listWildcards: () => call<Wildcard[]>("list_wildcards"),
   saveWildcard: (name: string, items: string[]) => call<void>("save_wildcard", { name, items }),
@@ -1315,6 +1340,7 @@ export interface FirePreset {
   cfg?: number | null;
   sampler?: string | null;
   scheduler?: string | null;
+  recipeId?: number;
   /** 指定すると LoRA をこの内容に置き換える（再生成用）。ComfyUI にまだないもの（ダウンロード中など）も入れてよい */
   loras?: LoraSpec[];
   /** Clip skip（null ならモデルのまま）。指定がなければ変えない */

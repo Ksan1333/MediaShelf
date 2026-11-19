@@ -24,6 +24,7 @@ import {
   type Composed,
   type DraftStyle,
   type GatePreset,
+  type Recipe,
   type Orientation,
   type CheckWarning,
   type FirePreset,
@@ -53,6 +54,7 @@ import { loraFit } from "../lib/family";
 import { ExplorePanel, addGroupsToWildcards, exploreLoraNames, loadExploreUi, toExplore, type ExploreUi } from "../components/ExplorePanel";
 import { addTags, bodyHasTag, mainTrigger, removeTags, splitTags, triggerSets } from "../lib/triggers";
 import { LoraWordsInput } from "../components/LoraWords";
+import { RecipePicker } from "../components/RecipePicker";
 import { ModelThumbs } from "../components/ModelThumbs";
 import { openMenu, toast } from "../components/Overlay";
 import { onTextField } from "../components/appMenu";
@@ -247,6 +249,8 @@ export function FireScreen({
   const [bodyError, setBodyError] = useState<string | null>(null);
   const [placeholders, setPlaceholders] = useState<Placeholders>({ variables: [], wildcards: [], missing: [] });
   const [variables, setVariables] = useState<Record<string, string>>({});
+  // 「レシピに保存」の名前（null なら閉じている）
+  const [saveName, setSaveName] = useState<string | null>(null);
   const [keyTags, setKeyTags] = useState("");
   const [fixedSeed, setFixedSeed] = useState<number | null>(null);
   const [sizeOverride, setSizeOverride] = useState<[number, number] | null>(null);
@@ -607,6 +611,7 @@ export function FireScreen({
       setMaxAttempts(1);
     }
     setDraftNote(null);
+    if (p.recipeId != null) api.useRecipe(p.recipeId).catch(() => {});
 
     // 何を読み込んだかを知らせる
     const onlyCheckpoint = p.checkpoint && p.body === undefined && !p.loras && p.steps == null;
@@ -754,6 +759,18 @@ export function FireScreen({
     setDraftStyle(null);
     setDraftOrient(null);
     setLastFix(null);
+  }
+
+  async function saveRecipe() {
+    if (!saveName?.trim()) return;
+    setBodyError(null);
+    try {
+      await api.saveRecipe(null, { name: saveName.trim(), body, baseModel, tags: [], note: request.trim(), rating: 0 });
+      toast(`窯出しの「レシピ」に「${saveName.trim()}」を保存しました`, "good");
+      setSaveName(null);
+    } catch (e) {
+      setBodyError(String(e));
+    }
   }
 
   // 置かれているモデル・LoRA と、その付随情報（トリガー語・ベースモデル）を読み直す。
@@ -1266,6 +1283,18 @@ export function FireScreen({
   }, [active]);
 
   const [refPickOpen, setRefPickOpen] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  /** レシピの本文とベースモデルを読み込む。依頼文は残すが、本文はレシピのものを焼く */
+  function pickRecipe(r: Recipe) {
+    setBody(r.body);
+    setBaseModel(r.baseModel);
+    setSizeOverride(null);
+    setDraftNote(null);
+    setDraftedFrom(request.trim());
+    forgetDraft();
+    toast(`レシピ「${r.name}」を読み込みました`, "good");
+    api.useRecipe(r.id).catch(() => {});
+  }
   const [kilnOpen, setKilnOpen] = useState(true);
   const showKiln = !!update || running || upActive || !!error || !!fixError;
   const fired = update?.fired ?? 0;
@@ -1423,6 +1452,9 @@ export function FireScreen({
               <button type="button" className="btn soft" onClick={() => void draft()} disabled={running || drafting || fixing || !request.trim()} title={running ? "焼いている間は LLM を使えません（VRAM を空けるため）" : "依頼文の欄で Ctrl+Enter でも考えます"}>
                 {drafting ? "本文を考えています…" : "本文を考える（ローカルLLM）"}
               </button>
+              <button type="button" className="btn" onClick={() => setPickerOpen(true)} title="窯出しの「レシピ」に保存したプロンプトを選んで、本文に入れます">
+                レシピから選ぶ
+              </button>
               <button type="button" className="btn" onClick={() => setRefPickOpen(true)} title="保存した作例（Civitai の画像）を一覧で見て、押すと同じ設定を入れます">
                 作例から選ぶ
               </button>
@@ -1526,7 +1558,7 @@ export function FireScreen({
               title="本文の道具"
               defaultOpen
               remember={false}
-              summary={[presetNames.length + (importedNegative && useImportedNegative ? 1 : 0) > 0 ? `ネガティブ +${presetNames.length + (importedNegative && useImportedNegative ? 1 : 0)}` : "", "キャラクター・改善案"]
+              summary={[presetNames.length + (importedNegative && useImportedNegative ? 1 : 0) > 0 ? `ネガティブ +${presetNames.length + (importedNegative && useImportedNegative ? 1 : 0)}` : "", "キャラクター・改善案・レシピに保存"]
                 .filter(Boolean)
                 .join("・")}
             >
@@ -1597,6 +1629,33 @@ export function FireScreen({
                   )}
                 </div>
               )}
+              <div className="row-actions">
+                {saveName === null ? (
+                  <button type="button" className="btn" onClick={() => setSaveName("")} disabled={!body.trim()} title="今の本文とベースモデルを、窯出しの「レシピ」に保存します">
+                    レシピに保存
+                  </button>
+                ) : (
+                  <form
+                    className="row-actions"
+                    style={{ flex: 1 }}
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void saveRecipe();
+                    }}
+                  >
+                    <label htmlFor="save-name" className="visually-hidden">
+                      レシピの名前
+                    </label>
+                    <input id="save-name" className="input" style={{ flex: "1 1 180px" }} placeholder="レシピの名前" value={saveName} onChange={(e) => setSaveName(e.target.value)} autoFocus />
+                    <button type="submit" className="btn primary" disabled={!saveName.trim()}>
+                      保存
+                    </button>
+                    <button type="button" className="btn" onClick={() => setSaveName(null)}>
+                      やめる
+                    </button>
+                  </form>
+                )}
+              </div>
               <RevisePanel body={body} baseModel={baseModel} issues={issues} disabled={running} onUse={setBody} />
             </Fold>
           </section>
@@ -2491,6 +2550,7 @@ export function FireScreen({
           )}
         </div>
       </div>
+      <RecipePicker open={pickerOpen} onClose={() => setPickerOpen(false)} onPick={pickRecipe} />
       <RefPicker open={refPickOpen} onClose={() => setRefPickOpen(false)} onUse={applyPreset} onReopen={() => setRefPickOpen(true)} />
     </>
   );
