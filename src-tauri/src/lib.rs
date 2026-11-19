@@ -459,12 +459,28 @@ fn find_placeholders(state: State<'_, AppState>, text: String) -> Result<Placeho
 
 #[tauri::command]
 fn list_wildcards(state: State<'_, AppState>) -> Result<Vec<Wildcard>, String> {
-    state
-        .store
-        .lock()
-        .unwrap()
-        .wildcards()
-        .map_err(|e| e.to_string())
+    let store = state.store.lock().unwrap();
+    let list = store.wildcards().map_err(|e| e.to_string())?;
+    // 見本の「組」で並べ替えた順に（2026-11-19）
+    let order = store.settings().map(|s| s.wildcard_order).unwrap_or_default();
+    Ok(kiln_core::settings::order_wildcards(list, &order, |w| w.name.as_str()))
+}
+
+/// 言葉の組の並びを保存する（見本の「組」で並べ替えたとき）。並べたあとの一覧を返す
+#[tauri::command]
+fn set_wildcard_order(state: State<'_, AppState>, names: Vec<String>) -> Result<Vec<Wildcard>, String> {
+    let store = state.store.lock().unwrap();
+    let mut s = store.settings().map_err(|e| e.to_string())?;
+    let mut clean: Vec<String> = Vec::new();
+    for n in names.iter().map(|n| n.trim()).filter(|n| !n.is_empty()) {
+        if !clean.iter().any(|c| c.eq_ignore_ascii_case(n)) {
+            clean.push(n.to_string());
+        }
+    }
+    s.wildcard_order = clean;
+    store.save_settings(&s).map_err(|e| e.to_string())?;
+    let list = store.wildcards().map_err(|e| e.to_string())?;
+    Ok(kiln_core::settings::order_wildcards(list, &s.wildcard_order, |w| w.name.as_str()))
 }
 
 #[tauri::command]
@@ -2013,6 +2029,7 @@ pub fn run() {
             set_lora_genre,
             get_lora_groups,
             set_lora_groups,
+            set_wildcard_order,
             list_recipes,
             save_recipe,
             delete_recipe,

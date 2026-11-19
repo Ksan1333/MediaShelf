@@ -329,9 +329,12 @@ export function ExplorePanel({
   const loadSaved = (sg: SavedLoraGroup) => {
     // ComfyUI にあるものだけを足す（素材の画面で OFF にしたものを入れると、夜なべがその LoRA を飛ばすため）。
     // ComfyUI の一覧を読めていないときは確かめない
-    const avail = new Map(options.map((o) => [loraKey(o.value), o.value]));
-    const present = options.length > 0 ? sg.loras.map((l) => avail.get(loraKey(l))).filter((x): x is string => !!x) : sg.loras;
-    const missing = sg.loras.length - present.length;
+    const avail = new Map(options.map((o) => [loraKey(o.value), o]));
+    const found = options.length > 0 ? sg.loras.map((l) => avail.get(loraKey(l))).filter((x): x is PickerOption => !!x) : [];
+    // 今のモデルと系統が違う LoRA（Anima のモデルに Illustrious の LoRA など）は足さない。系統が分からないものは足す（2026-11-19）
+    const present = options.length > 0 ? found.filter((o) => o.fit !== "bad").map((o) => o.value) : sg.loras;
+    const otherFamily = found.filter((o) => o.fit === "bad").length;
+    const missing = sg.loras.length - found.length;
     let groups = value.loraGroups;
     let i = groups.findIndex((g) => sameName(g.name, sg.name));
     if (i < 0) {
@@ -349,7 +352,7 @@ export function ExplorePanel({
     const add = present.filter((l) => !own.has(loraKey(l)) && !taken.has(loraKey(l)));
     const elsewhere = present.filter((l) => taken.has(loraKey(l))).length;
     setGroups(groups.map((g, j) => (j === i ? { ...g, loras: [...g.loras, ...add] } : g)));
-    const notes = [missing > 0 && `${missing} 個は ComfyUI にないので（素材の画面で OFF にしたなど）足しませんでした`, elsewhere > 0 && `${elsewhere} 個はほかの組にあるので足しませんでした`].filter(Boolean);
+    const notes = [otherFamily > 0 && `${otherFamily} 個は今のモデルと系統が違うので足しませんでした`, missing > 0 && `${missing} 個は ComfyUI にないので（素材の画面で OFF にしたなど）足しませんでした`, elsewhere > 0 && `${elsewhere} 個はほかの組にあるので足しませんでした`].filter(Boolean);
     toast(`「${sg.name}」から ${add.length} 個を足しました${notes.length > 0 ? `。${notes.join("。")}` : ""}`, notes.length > 0 ? "warn" : "good");
   };
   /** 保存したグループを、組の今の中身で置き換える（外した LoRA も保存したほうから消える） */

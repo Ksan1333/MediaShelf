@@ -125,6 +125,16 @@ pub struct Settings {
     /// LoRA のジャンルを手で決めたもの（キーは lora_words と同じ、値はジャンルの名前）。
     /// ないものは、Civitai のカテゴリーと名前から自動で決める（genre.rs）。焼成の画面の set_lora_genre でだけ変える（2026-11-19）
     pub lora_genres: std::collections::BTreeMap<String, String>,
+    /// 言葉の組（ワイルドカード）の並び（見本の「組」で並べ替えたもの。名前の並び。ないものは名前順で後ろに。2026-11-19）
+    pub wildcard_order: Vec<String>,
+}
+
+/// 言葉の組を、並べ替えた順（`order`）に並べる。`order` にないものは名前順のまま後ろに置く。
+pub fn order_wildcards<T>(mut list: Vec<T>, order: &[String], name: impl Fn(&T) -> &str) -> Vec<T> {
+    let rank = |n: &str| order.iter().position(|o| o.eq_ignore_ascii_case(n)).unwrap_or(usize::MAX);
+    // sort_by_key は安定なので、order にないものは元の名前順のまま
+    list.sort_by_key(|x| rank(name(x)));
+    list
 }
 
 /// 名前を付けて保存した LoRA のグループ。
@@ -352,6 +362,7 @@ impl Default for Settings {
             lora_words: Default::default(),
             lora_groups: Vec::new(),
             lora_genres: Default::default(),
+            wildcard_order: Vec::new(),
         }
     }
 }
@@ -420,6 +431,13 @@ impl Settings {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn wildcards_follow_the_saved_order() {
+        let list = vec!["a".to_string(), "b".into(), "c".into(), "d".into()];
+        let order = vec!["c".to_string(), "A".into(), "gone".into()];
+        assert_eq!(super::order_wildcards(list, &order, |s| s.as_str()), vec!["c", "a", "b", "d"]);
+    }
+
     #[test]
     fn checks_negative_presets() {
         let mut s = super::Settings::default();

@@ -640,6 +640,8 @@ export interface Settings {
   lora_groups?: SavedLoraGroup[];
   /** LoRA のジャンルを手で決めたもの（焼成の画面の set_lora_genre で変える） */
   lora_genres?: Record<string, string>;
+  /** 言葉の組（ワイルドカード）の並び（見本の「組」で並べ替える） */
+  wildcard_order?: string[];
   launch: LaunchConfig;
   vision_model: string;
   backup_dir: string;
@@ -1219,6 +1221,8 @@ export const api = {
   findPlaceholders: (text: string) => call<Placeholders>("find_placeholders", { text }),
   listWildcards: () => call<Wildcard[]>("list_wildcards"),
   saveWildcard: (name: string, items: string[]) => call<void>("save_wildcard", { name, items }),
+  /** 言葉の組の並びを保存する（見本の「組」で並べ替えたとき）。並べたあとの一覧を返す */
+  setWildcardOrder: (names: string[]) => call<Wildcard[]>("set_wildcard_order", { names }),
   llmDraft: (request: string, baseModel: BaseModel) => call<Draft>("llm_draft", { request, baseModel }),
   llmRevise: (req: ReviseRequest, baseModel: BaseModel) => call<Draft[]>("llm_revise", { req, baseModel }),
   visionReview: (id: number) => call<ImageRecord>("vision_review", { id }),

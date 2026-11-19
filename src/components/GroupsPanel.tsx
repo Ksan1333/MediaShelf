@@ -5,6 +5,7 @@
 // 夜なべのカードで名前を付けた組も、同じ所に入るので、ここに並ぶ。
 // 2026-11-19 に足した。
 import { useEffect, useMemo, useState, type MouseEvent } from "react";
+import { useFitHeight } from "../lib/useFitHeight";
 import { ModelPicker, type PickerOption } from "./ModelPicker";
 import { ask, openMenu, openMenuAt, toast, type MenuItem } from "./Overlay";
 import { WORD_PRESETS, parseOptions, wildcardName } from "./ExplorePanel";
@@ -64,6 +65,30 @@ export function GroupsPanel() {
       })
       .catch(() => setLorasRead(false));
   }, []);
+
+  // 画面を窓の高さに収め、カードの中だけをスクロールする（2026-11-19）
+  const fitPage = useFitHeight();
+
+  /** LoRA の組を並べ替える（並びのまま保存する） */
+  const moveLoraGroup = (i: number, to: number) => {
+    const next = move(loraGroups, i, to);
+    if (next === loraGroups) return;
+    setLoraGroups(next);
+    api
+      .setLoraGroups(next)
+      .then(setLoraGroups)
+      .catch((e) => toast(`並べ替えを保存できませんでした: ${String(e)}`, "bad"));
+  };
+  /** 言葉の組を並べ替える（並びを設定に保存する） */
+  const moveWord = (i: number, to: number) => {
+    const next = move(wildcards, i, to);
+    if (next === wildcards) return;
+    setWildcards(next);
+    api
+      .setWildcardOrder(next.map((w) => w.name))
+      .then(setWildcards)
+      .catch((e) => toast(`並べ替えを保存できませんでした: ${String(e)}`, "bad"));
+  };
 
   const byKey = useMemo(() => new Map(options.map((o) => [loraKey(o.value), o])), [options]);
 
@@ -189,7 +214,7 @@ export function GroupsPanel() {
   const isOpen = (kind: Edit["kind"], name: string) => edit?.kind === kind && edit.orig === name;
 
   return (
-    <div className="columns">
+    <div className="columns groups-page" ref={fitPage}>
       <div className="col-main">
         {error && !edit && <p className="error">{error}</p>}
         <section className="card groups-card" aria-label="LoRA の組">
@@ -215,10 +240,10 @@ export function GroupsPanel() {
             </p>
           ) : (
             <ul className="wc-list">
-              {loraGroups.map((g) => {
+              {loraGroups.map((g, gi) => {
                 const missing = lorasRead ? g.loras.filter((l) => !byKey.has(loraKey(l))).length : 0;
                 return (
-                  <li key={g.name}>
+                  <li key={g.name} className="groups-row">
                     <button
                       type="button"
                       className="wc-item"
@@ -228,6 +253,9 @@ export function GroupsPanel() {
                         openMenu(e, [
                           { label: "編集", onSelect: () => openLora(g) },
                           { label: "複製して作る", onSelect: () => newLora(`${g.name} のコピー`, [...g.loras]) },
+                          "separator",
+                          { label: "上へ", onSelect: () => moveLoraGroup(gi, gi - 1), disabled: gi === 0 },
+                          { label: "下へ", onSelect: () => moveLoraGroup(gi, gi + 1), disabled: gi === loraGroups.length - 1 },
                           "separator",
                           { label: "消す…", onSelect: () => void removeLora(g.name), danger: true },
                         ])
@@ -240,6 +268,7 @@ export function GroupsPanel() {
                         {g.loras.slice(0, 6).map(shortModelName).join("・")}
                       </span>
                     </button>
+                    <MoveButtons name={g.name} i={gi} n={loraGroups.length} onMove={moveLoraGroup} />
                   </li>
                 );
               })}
@@ -270,8 +299,8 @@ export function GroupsPanel() {
             </p>
           ) : (
             <ul className="wc-list">
-              {wildcards.map((w) => (
-                <li key={w.name}>
+              {wildcards.map((w, wi) => (
+                <li key={w.name} className="groups-row">
                   <button
                     type="button"
                     className="wc-item"
@@ -282,6 +311,9 @@ export function GroupsPanel() {
                         { label: "編集", onSelect: () => openWord(w) },
                         { label: `__${w.name}__ をコピー`, onSelect: () => void navigator.clipboard.writeText(`__${w.name}__`).then(() => toast("コピーしました", "good")) },
                         "separator",
+                        { label: "上へ", onSelect: () => moveWord(wi, wi - 1), disabled: wi === 0 },
+                        { label: "下へ", onSelect: () => moveWord(wi, wi + 1), disabled: wi === wildcards.length - 1 },
+                        "separator",
                         { label: "消す…", onSelect: () => void removeWord(w.name), danger: true },
                       ])
                     }
@@ -290,6 +322,7 @@ export function GroupsPanel() {
                     <span className="wc-count">{w.items.length}</span>
                     <span className="wc-preview">{w.items.slice(0, 6).join("・")}</span>
                   </button>
+                  <MoveButtons name={w.name} i={wi} n={wildcards.length} onMove={moveWord} />
                 </li>
               ))}
             </ul>
@@ -301,13 +334,29 @@ export function GroupsPanel() {
         {edit ? (
           edit.kind === "lora" ? (
             <section className="card wc-edit groups-edit" aria-label={edit.orig ? `LoRA の組「${edit.orig}」を直す` : "LoRA の組を作る"}>
-              <h2 style={{ margin: 0 }}>{edit.orig ? `LoRA の組「${edit.orig}」` : "LoRA の組を作る"}</h2>
+              <div className="groups-edit-top">
+                <h2 style={{ margin: 0 }}>{edit.orig ? `LoRA の組「${edit.orig}」` : "LoRA の組を作る"}</h2>
+                <EditActions dirty={dirty} canSave={dirty || !edit.orig} onSave={() => void saveLora(edit)} onClose={() => void begin(null)} onRemove={edit.orig ? () => void removeLora(edit.orig!) : undefined} />
+              </div>
+              {error && <p className="error">{error}</p>}
               <div className="field">
                 <label htmlFor="grp-lora-name">名前</label>
                 <input id="grp-lora-name" className="input" value={edit.name} placeholder="例: 絵柄" onChange={(e) => setEdit({ ...edit, name: e.target.value })} />
               </div>
-              <div className="field">
+              <div className="field groups-lora-field">
                 <span className="field-label">LoRA（{edit.loras.length} 個。夜なべでは 1 枚ごとにこの中から 1 つ選ぶ）</span>
+                {/* 足す欄は一覧の上に置く（足しても欄とボタンが動かないように。2026-11-19） */}
+                <ModelPicker
+                  id="grp-lora-add"
+                  value=""
+                  ariaLabel="組に LoRA を足す"
+                  placeholder={edit.loras.length > 0 ? "さらに足す…" : "LoRA を足す…（Civitai の名前やジャンルでも探せます）"}
+                  options={options.filter((o) => !edit.loras.some((l) => loraKey(l) === loraKey(o.value)))}
+                  keepOpen
+                  onPick={(v) => setEdit({ ...edit, loras: [...edit.loras, v] })}
+                  onPickMany={(vs) => setEdit({ ...edit, loras: [...edit.loras, ...vs.filter((v) => !edit.loras.some((l) => loraKey(l) === loraKey(v)))] })}
+                />
+                {!lorasRead && <span className="muted rot-note">手持ちの LoRA を読めませんでした。ComfyUI の場所は設定で決めます。</span>}
                 {edit.loras.length > 0 && (
                   <ul className="rot-list">
                     {edit.loras.map((name, i) => {
@@ -347,42 +396,21 @@ export function GroupsPanel() {
                     })}
                   </ul>
                 )}
-                <ModelPicker
-                  id="grp-lora-add"
-                  value=""
-                  ariaLabel="組に LoRA を足す"
-                  placeholder={edit.loras.length > 0 ? "さらに足す…" : "LoRA を足す…（Civitai の名前やジャンルでも探せます）"}
-                  options={options.filter((o) => !edit.loras.some((l) => loraKey(l) === loraKey(o.value)))}
-                  keepOpen
-                  onPick={(v) => setEdit({ ...edit, loras: [...edit.loras, v] })}
-                  onPickMany={(vs) => setEdit({ ...edit, loras: [...edit.loras, ...vs.filter((v) => !edit.loras.some((l) => loraKey(l) === loraKey(v)))] })}
-                />
-                {!lorasRead && <span className="muted rot-note">手持ちの LoRA を読めませんでした。ComfyUI の場所は設定で決めます。</span>}
-              </div>
-              {error && <p className="error">{error}</p>}
-              <div className="row-actions">
-                <button type="button" className="btn primary" onClick={() => void saveLora(edit)} disabled={!dirty && !!edit.orig}>
-                  保存
-                </button>
-                <button type="button" className="btn" onClick={() => void begin(null)}>
-                  {dirty ? "やめる" : "閉じる"}
-                </button>
-                {edit.orig && (
-                  <button type="button" className="btn danger-text" style={{ marginLeft: "auto" }} onClick={() => void removeLora(edit.orig!)}>
-                    消す
-                  </button>
-                )}
               </div>
             </section>
           ) : (
             <section className="card wc-edit groups-edit" aria-label={edit.orig ? `言葉の組「${edit.orig}」を直す` : "言葉の組を作る"}>
-              <h2 style={{ margin: 0 }}>{edit.orig ? `言葉の組「${edit.orig}」` : "言葉の組を作る"}</h2>
+              <div className="groups-edit-top">
+                <h2 style={{ margin: 0 }}>{edit.orig ? `言葉の組「${edit.orig}」` : "言葉の組を作る"}</h2>
+                <EditActions dirty={dirty} canSave={dirty || !edit.orig} onSave={() => void saveWord(edit)} onClose={() => void begin(null)} onRemove={edit.orig ? () => void removeWord(edit.orig!) : undefined} />
+              </div>
+              {error && <p className="error">{error}</p>}
               <div className="field">
                 <label htmlFor="grp-word-name">名前</label>
                 <input id="grp-word-name" className="input" value={edit.name} placeholder="例: 表情" onChange={(e) => setEdit({ ...edit, name: e.target.value })} />
                 {edit.name.trim() && wildcardName(edit.name) !== edit.name.trim() && <span className="muted rot-note">空白とカンマは _ にして __{wildcardName(edit.name)}__ で保存します</span>}
               </div>
-              <div className="field">
+              <div className="field groups-word-field">
                 <label htmlFor="grp-word-items">候補（1 行に 1 つ。{lines(edit.text).length} 語）</label>
                 <textarea id="grp-word-items" className="textarea" rows={12} value={edit.text} placeholder={"smile\nserious\nsurprised"} onChange={(e) => setEdit({ ...edit, text: e.target.value })} />
                 <div className="row-actions">
@@ -397,20 +425,6 @@ export function GroupsPanel() {
                   </button>
                 </div>
               </div>
-              {error && <p className="error">{error}</p>}
-              <div className="row-actions">
-                <button type="button" className="btn primary" onClick={() => void saveWord(edit)} disabled={!dirty && !!edit.orig}>
-                  保存
-                </button>
-                <button type="button" className="btn" onClick={() => void begin(null)}>
-                  {dirty ? "やめる" : "閉じる"}
-                </button>
-                {edit.orig && (
-                  <button type="button" className="btn danger-text" style={{ marginLeft: "auto" }} onClick={() => void removeWord(edit.orig!)}>
-                    消す
-                  </button>
-                )}
-              </div>
             </section>
           )
         ) : (
@@ -421,6 +435,40 @@ export function GroupsPanel() {
           </section>
         )}
       </div>
+    </div>
+  );
+}
+
+/** 一覧の行の右の、上へ・下へ */
+function MoveButtons({ name, i, n, onMove }: { name: string; i: number; n: number; onMove: (i: number, to: number) => void }) {
+  if (n < 2) return null;
+  return (
+    <span className="groups-move">
+      <button type="button" className="icon-btn small" aria-label={`「${name}」を上へ`} title="上へ" disabled={i === 0} onClick={() => onMove(i, i - 1)}>
+        ↑
+      </button>
+      <button type="button" className="icon-btn small" aria-label={`「${name}」を下へ`} title="下へ" disabled={i === n - 1} onClick={() => onMove(i, i + 1)}>
+        ↓
+      </button>
+    </span>
+  );
+}
+
+/** 編集カードの上の操作（保存・閉じる・消す） */
+function EditActions({ dirty, canSave, onSave, onClose, onRemove }: { dirty: boolean; canSave: boolean; onSave: () => void; onClose: () => void; onRemove?: () => void }) {
+  return (
+    <div className="row-actions groups-edit-actions">
+      <button type="button" className="btn primary" onClick={onSave} disabled={!canSave}>
+        保存
+      </button>
+      <button type="button" className="btn" onClick={onClose}>
+        {dirty ? "やめる" : "閉じる"}
+      </button>
+      {onRemove && (
+        <button type="button" className="btn danger-text" onClick={onRemove}>
+          消す
+        </button>
+      )}
     </div>
   );
 }

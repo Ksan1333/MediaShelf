@@ -885,19 +885,23 @@ export function FireScreen({
     const resolve = (n: string) => (availableLoras.length > 0 ? (availableLoras.find((a) => nameKey(a) === nameKey(n)) ?? null) : n);
     const has = (n: string) => loras.some((l) => nameKey(l.name) === nameKey(n));
     const open = (items: MenuItem[]) => openMenuAt(r.left, r.bottom + 4, items, el);
+    // 今のモデルと系統が違う LoRA（Anima のモデルに Illustrious の LoRA など）は足さない。系統が分からないものは足せる（2026-11-19）
+    const modelBase = ckptBase[nameKey(checkpoint)] ?? partsInfo?.family ?? null;
+    const otherFamily = (n: string) => loraFit(modelBase, loraBase[nameKey(n)]) === "bad";
     const inside = (g: { name: string; loras: string[] }): MenuItem[] => {
       const rows = g.loras.map((n) => ({ raw: n, name: resolve(n) }));
-      const addable = rows.filter((x) => x.name && !has(x.name)).map((x) => x.name!);
+      const addable = rows.filter((x) => x.name && !has(x.name) && !otherFamily(x.name)).map((x) => x.name!);
+      const skipped = rows.filter((x) => x.name && !has(x.name) && otherFamily(x.name)).length;
       return [
         { label: `「${g.name}」の LoRA（押すと 1 つ足す）`, onSelect: () => {}, disabled: true },
         ...rows.map((x) => ({
-          label: `${x.name && has(x.name) ? "✓ " : ""}${shortModelName(x.raw)}${x.name ? "" : "（ComfyUI にない）"}`,
+          label: `${x.name && has(x.name) ? "✓ " : ""}${shortModelName(x.raw)}${!x.name ? "（ComfyUI にない）" : otherFamily(x.name) ? `（${loraBase[nameKey(x.name)]} 用。今のモデルと系統が違う）` : ""}`,
           onSelect: () => x.name && addLora(x.name),
-          disabled: !x.name || has(x.name),
+          disabled: !x.name || has(x.name) || otherFamily(x.name),
         })),
         "separator" as const,
         {
-          label: addable.length > 0 ? `残りの ${addable.length} 個をまとめて足す` : "足せるものはありません",
+          label: addable.length > 0 ? `今のモデルに合う残りの ${addable.length} 個をまとめて足す${skipped > 0 ? `（系統が違う ${skipped} 個は足さない）` : ""}` : skipped > 0 ? "今のモデルに合うものはありません" : "足せるものはありません",
           disabled: addable.length === 0,
           onSelect: () => {
             for (const n of addable) addLora(n);

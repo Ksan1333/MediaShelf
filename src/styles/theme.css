@@ -1632,6 +1632,96 @@ kbd {
   border-top: none;
 }
 
+/* 一覧の行: 組のボタンと、右の上へ・下へ（2026-11-19） */
+.groups-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.groups-row > .wc-item {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.groups-move {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.groups-move .icon-btn {
+  width: 26px;
+  height: 22px;
+  font-size: 13px;
+}
+
+/* 編集カードの上: 見出しと、保存・閉じる・消す */
+.groups-edit-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+/* 画面を窓の高さに収め、カードの中だけをスクロールする（高さは useFitHeight。幅が狭く縦に並ぶときは止める） */
+@media (min-width: 881px) {
+  .columns.groups-page {
+    position: sticky;
+    top: 0;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    min-height: 0;
+  }
+
+  .groups-page > .col-main,
+  .groups-page > .col-side {
+    min-height: 0;
+  }
+
+  .groups-page .groups-card {
+    flex: 0 1 auto;
+    min-height: 0;
+  }
+
+  .groups-page .groups-card > .wc-list {
+    flex: 0 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-right: 4px;
+  }
+
+  .groups-page .groups-edit {
+    min-height: 0;
+    max-height: 100%;
+  }
+
+  .groups-page .groups-lora-field {
+    flex: 0 1 auto;
+    min-height: 0;
+  }
+
+  .groups-page .groups-lora-field > .rot-list {
+    flex: 0 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .groups-page .groups-word-field {
+    flex: 0 1 auto;
+    min-height: 0;
+  }
+
+  .groups-page .groups-word-field > textarea {
+    flex: 0 1 auto;
+    min-height: 120px;
+  }
+}
+
 /* ワイルドカード */
 .wc-list {
   display: flex;
