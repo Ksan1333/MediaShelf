@@ -18,7 +18,7 @@ import { CharactersPanel } from "../components/CharactersPanel";
 import { ComparePanel } from "../components/ComparePanel";
 import { ImageFilterBar } from "../components/ImageFilterBar";
 import { Icon } from "../components/icons";
-import { fmtShot, OutImageDetail, OutPickedSummary, type BulkOps, type ImageOps } from "../components/OutDetail";
+import { fmtShot, GOD, starText, OutImageDetail, OutPickedSummary, type BulkOps, type ImageOps } from "../components/OutDetail";
 import { OutViewer } from "../components/OutViewer";
 import { ask, openMenu, toast, type MenuItem } from "../components/Overlay";
 import { type ModelCtx } from "../components/RefInfo";
@@ -248,6 +248,7 @@ function ExportPanel({
                 ★{n}以上
               </option>
             ))}
+            <option value={GOD}>神だけ</option>
           </select>
         </div>
       </div>
@@ -967,7 +968,7 @@ export function KilnOutScreen({ connected, settings, onSettingsSaved, onRegenera
     } else if (e.key === "Escape" && picked.size > 0) {
       e.preventDefault();
       clearPicks();
-    } else if (!ctrl && !e.altKey && /^[0-5]$/.test(e.key) && pickedImages.length > 0) {
+    } else if (!ctrl && !e.altKey && /^[0-6]$/.test(e.key) && pickedImages.length > 0) {
       e.preventDefault();
       if (pickedImages.length === 1) void rate(pickedImages[0], Number(e.key), false);
       else void rateMany(pickedImages, Number(e.key), false);
@@ -1072,7 +1073,7 @@ export function KilnOutScreen({ connected, settings, onSettingsSaved, onRegenera
             <span className="ref-base">
               <span className="visually-hidden">
                 {VERDICT_LABEL[img.verdict]}
-                {img.rating > 0 ? `・★${img.rating}` : ""}
+                {img.rating > 0 ? `・${starText(img.rating)}` : ""}
                 {wait === "running" ? "・アップスケール中" : wait != null ? "・アップスケール待ち" : img.upscaled ? "・アップスケール済み" : ""}・
               </span>
               {img.checkpoint ? shortModelName(img.checkpoint) : "—"}・{img.width}×{img.height}
@@ -1092,7 +1093,7 @@ export function KilnOutScreen({ connected, settings, onSettingsSaved, onRegenera
             ) : (
               img.upscaled && <span className="out-mark">HD</span>
             )}
-            {img.rating > 0 && <span className="out-mark stars">★{img.rating}</span>}
+            {img.rating > 0 && <span className={`out-mark stars${img.rating >= GOD ? " god" : ""}`}>{starText(img.rating)}</span>}
           </span>
         )}
       </div>

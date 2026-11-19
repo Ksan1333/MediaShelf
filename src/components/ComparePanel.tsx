@@ -2,13 +2,14 @@
 import { useState } from "react";
 import { fileUrl, VERDICT_LABEL, type ImageRecord } from "../lib/api";
 import { tagDiff } from "./RevisePanel";
+import { GOD } from "./OutDetail";
 
 type Mode = "side" | "overlay";
 
 function rowsOf(img: ImageRecord): [string, string][] {
   return [
     ["判定", VERDICT_LABEL[img.verdict]],
-    ["★", img.rating ? "★".repeat(img.rating) : "なし"],
+    ["★", img.rating >= GOD ? "神" : img.rating ? "★".repeat(img.rating) : "なし"],
     ["シード", img.seed?.toString() ?? "不明"],
     ["解像度", `${img.width}×${img.height}`],
     ["モデル", img.checkpoint ?? "不明"],

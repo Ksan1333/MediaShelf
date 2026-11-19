@@ -247,6 +247,8 @@ export interface ExploreImage {
   positive: string;
   combo: Combo;
   createdAt: number;
+  /** 自分で付けた印（「飽きた」と、★の理由。EXPLORE_MARKS） */
+  marks: string[];
 }
 export interface FactorStat {
   kind: "lora" | "strength" | "word" | null;
@@ -262,6 +264,10 @@ export interface FactorStat {
   /** 見込みの 90% の幅（数が少ないうちは広い） */
   lo: number;
   hi: number;
+  /** 「飽きた」を付けた枚数（良い・悪いには数えない） */
+  bored: number;
+  /** 印（★の理由）ごとの枚数。多い順 */
+  marks: [string, number][];
 }
 export interface ExploreStats {
   factors: FactorStat[];
@@ -1182,6 +1188,8 @@ export const api = {
   modelParts: (baseUrl: string, checkpoint: string) => call<ModelPartsInfo>("model_parts", { baseUrl, checkpoint }),
   setImageVerdict: (id: number, verdict: Verdict) => call<boolean>("set_image_verdict", { id, verdict }),
   setImageRating: (id: number, rating: number) => call<boolean>("set_image_rating", { id, rating }),
+  /** 画像に自分で付ける印（「飽きた」と★の理由）。空にすると消す */
+  setImageMarks: (id: number, marks: string[]) => call<boolean>("set_image_marks", { id, marks }),
   gpuStatus: () => call<GpuReading | null>("gpu_status"),
   /** 起動したときのお知らせ（設定を直したなど）。一度だけ返る */
   takeNotices: () => call<string[]>("take_notices"),

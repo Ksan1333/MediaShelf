@@ -183,7 +183,7 @@ export function OutViewer({
       if (ctrl && e.key === "ArrowLeft") return dayStep(-1), true;
       if (ctrl && e.key === "ArrowRight") return dayStep(1), true;
       if (ctrl || e.altKey) return false;
-      if (cur && /^[0-5]$/.test(e.key)) return ops.rate(cur, Number(e.key), false), true;
+      if (cur && /^[0-6]$/.test(e.key)) return ops.rate(cur, Number(e.key), false), true;
       if ((e.key === "b" || e.key === "B") && other) {
         if (!e.repeat) setPeek(true);
         return true;

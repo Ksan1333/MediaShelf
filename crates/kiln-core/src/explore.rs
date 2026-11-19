@@ -194,12 +194,32 @@ pub struct Outcome {
     pub verdict: String,
     /// その夜なべを見たか（★を付けたか棄却した画像が 1 枚でもあり、焼き終えた回）。見た回の★のない焼き上がりは「残した」とみなす
     pub reviewed: bool,
+    /// 自分で付けた印（[`BORED`] と★の理由）
+    pub marks: Vec<String>,
 }
 
+/// 「飽きた」の印（似た画像が続いて見飽きた）。良い・悪いには数えず、次の夜なべでその要素を少し選びにくくする
+pub const BORED: &str = "飽きた";
+/// ★5 の上の「神」（★6 として保存する）。良いを★5 の 2 倍に数える
+pub const GOD: i64 = 6;
+/// 「飽きた」1 枚ごとに、その要素の引いた値に掛ける数（多いほど選ばれにくい）
+const BORED_FACTOR: f64 = 0.85;
+/// 「飽きた」を数える上限（これより多くても、それ以上は下げない）
+const BORED_CAP: f64 = 8.0;
+
 impl Outcome {
-    /// 良い・悪いの重み（見ていないものは None）
+    /// 「飽きた」を付けたか
+    pub fn bored(&self) -> bool {
+        self.marks.iter().any(|m| m == BORED)
+    }
+
+    /// 良い・悪いの重み（見ていないもの・★を付けずに「飽きた」を付けたものは None）
     pub fn score(&self) -> Option<(f64, f64)> {
+        if self.rating == 0 && self.verdict == "fired" && self.bored() {
+            return None;
+        }
         match (self.verdict.as_str(), self.rating) {
+            (_, r) if r >= GOD => Some((2.0, 0.0)),
             (_, r) if r >= 4 => Some((1.0, 0.0)),
             (_, 3) => Some((0.5, 0.5)),
             (_, r) if (1..=2).contains(&r) => Some((0.0, 1.0)),
@@ -233,6 +253,10 @@ pub struct FactorStat {
     /// 見込みの幅（90%。Beta(1+良い, 1+悪い) を正規分布で近づけたもの）。数が少ないうちは広い
     pub lo: f64,
     pub hi: f64,
+    /// 「飽きた」を付けた枚数
+    pub bored: u32,
+    /// 印（★の理由と「飽きた」）ごとの枚数。多い順（同じなら名前の順）
+    pub marks: Vec<(String, u32)>,
 }
 
 /// Beta(1+良い, 1+悪い) の分散
@@ -257,6 +281,8 @@ struct Acc {
     bad: f64,
     rating_sum: i64,
     cracked: u32,
+    bored: u32,
+    marks: HashMap<String, u32>,
 }
 
 impl Acc {
@@ -268,6 +294,12 @@ impl Acc {
         }
         if o.verdict == "cracked" {
             self.cracked += 1;
+        }
+        if o.bored() {
+            self.bored += 1;
+        }
+        for m in &o.marks {
+            *self.marks.entry(m.clone()).or_default() += 1;
         }
         if let Some((g, b)) = o.score() {
             self.good += g;
@@ -288,6 +320,12 @@ impl Acc {
             score: (1.0 + self.good) / (2.0 + self.good + self.bad),
             lo,
             hi,
+            bored: self.bored,
+            marks: {
+                let mut m: Vec<(String, u32)> = self.marks.iter().map(|(k, v)| (k.clone(), *v)).collect();
+                m.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+                m
+            },
         }
     }
 }
@@ -424,6 +462,8 @@ pub struct Picker {
     cfg: Explore,
     /// 学ぶとき: 要素ごとの（良い, 悪い）
     prior: HashMap<(FactorKind, String), (f64, f64)>,
+    /// 学ぶとき: 要素ごとの「飽きた」の枚数
+    bored: HashMap<(FactorKind, String), f64>,
     rng: Rng,
 }
 
@@ -431,6 +471,7 @@ impl Picker {
     /// `history` は前の夜なべの結果（学ばないなら空でよい）
     pub fn new(cfg: Explore, history: &[Outcome], seed: u64) -> Self {
         let mut prior: HashMap<(FactorKind, String), (f64, f64)> = HashMap::new();
+        let mut bored: HashMap<(FactorKind, String), f64> = HashMap::new();
         if cfg.learn {
             for o in history {
                 if let Some((g, b)) = o.score() {
@@ -440,9 +481,14 @@ impl Picker {
                         e.1 += b;
                     }
                 }
+                if o.bored() {
+                    for f in o.combo.factors() {
+                        *bored.entry(f).or_default() += 1.0;
+                    }
+                }
             }
         }
-        Self { cfg, prior, rng: Rng::new(seed) }
+        Self { cfg, prior, bored, rng: Rng::new(seed) }
     }
 
     /// 焼いた 1 枚の結果を足す（同じ夜のうちにも学ぶ。★はまだないので、ひび割れだけが効く）
@@ -464,8 +510,11 @@ impl Picker {
         if !self.cfg.learn {
             return self.rng.unit();
         }
-        let (g, b) = self.prior.get(&(kind, key.to_string())).copied().unwrap_or((0.0, 0.0));
-        self.rng.beta(1.0 + g, 1.0 + b)
+        let f = (kind, key.to_string());
+        let (g, b) = self.prior.get(&f).copied().unwrap_or((0.0, 0.0));
+        // 「飽きた」が多い要素ほど、引いた値を小さくして選びにくくする（ほかの組み合わせを多めに試す）
+        let n = self.bored.get(&f).copied().unwrap_or(0.0).min(BORED_CAP);
+        self.rng.beta(1.0 + g, 1.0 + b) * BORED_FACTOR.powf(n)
     }
 
     /// 候補から LoRA を外す（素材の画面で OFF にした・消したなどで ComfyUI にない LoRA を、夜なべの途中で除く）。
@@ -587,7 +636,58 @@ mod tests {
             rating,
             verdict: verdict.into(),
             reviewed: false,
+            marks: vec![],
         }
+    }
+
+    #[test]
+    fn bored_is_not_good_or_bad_and_god_counts_double() {
+        let mut o = outcome("a.safetensors", 0.8, "smile", 0, "fired");
+        o.reviewed = true;
+        assert_eq!(o.score(), Some((0.5, 0.5)));
+        o.marks = vec![BORED.into()];
+        // ★を付けずに「飽きた」なら数えない
+        assert_eq!(o.score(), None);
+        // ★を付けていれば★で数える。ひび割れはひび割れで数える
+        o.rating = 2;
+        assert_eq!(o.score(), Some((0.0, 1.0)));
+        o.rating = 0;
+        o.verdict = "cracked".into();
+        assert_eq!(o.score(), Some((0.0, 1.0)));
+        // 神は★5 の 2 倍
+        assert_eq!(outcome("a.safetensors", 0.8, "smile", GOD, "fired").score(), Some((2.0, 0.0)));
+        assert_eq!(outcome("a.safetensors", 0.8, "smile", 5, "fired").score(), Some((1.0, 0.0)));
+        // 数えた結果に「飽きた」と理由の数が出る
+        let mut rows = vec![outcome("a.safetensors", 0.8, "smile", 0, "fired"), outcome("a.safetensors", 0.8, "smile", 4, "fired")];
+        rows[0].marks = vec![BORED.into()];
+        rows[1].marks = vec!["キャラが似ていない".into()];
+        let s = summarize(&rows);
+        let a = s.iter().find(|f| f.key == "a").unwrap();
+        assert_eq!((a.images, a.bored, a.good, a.bad), (2, 1, 1.0, 0.0));
+        assert_eq!(a.marks, vec![("キャラが似ていない".to_string(), 1), (BORED.to_string(), 1)]);
+    }
+
+    #[test]
+    fn bored_factors_are_picked_less() {
+        // bad-style にだけ「飽きた」が続いた（★はなし）。良い・悪いは同じでも、選ばれにくくなる
+        let mut history = Vec::new();
+        for _ in 0..10 {
+            let mut o = outcome("bad-style.safetensors", 0.6, "crying", 0, "fired");
+            o.reviewed = true;
+            o.marks = vec![BORED.into()];
+            history.push(o);
+        }
+        let mut p = Picker::new(cfg(true), &history, 5);
+        let n = (0..300).filter(|_| short(&p.pick().loras[0].name) == "bad-style").count();
+        assert!(n < 50, "bad-style {n}");
+        // 言葉も同じ
+        let mut p = Picker::new(cfg(true), &history, 9);
+        let crying = (0..300).filter(|_| p.pick().words[0].1 == "crying").count();
+        assert!(crying < 100, "crying {crying}");
+        // 学ばないなら関係ない
+        let mut p = Picker::new(cfg(false), &history, 5);
+        let n = (0..300).filter(|_| short(&p.pick().loras[0].name) == "bad-style").count();
+        assert!((60..140).contains(&n), "{n}");
     }
 
     #[test]

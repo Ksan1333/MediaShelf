@@ -87,7 +87,13 @@ export function ImageReview({ review }: { review: Review }) {
 
 /** ★の付け方（右の欄に出し、★のボタンの説明にも使う）。
  * ★4 以上は「気に入った画像」として、傾向（分析）・焼成の「自動で設定」・夜なべの結果に使い、★1・2 は「よくない」と数える */
+/** ★の上の「神」（★6 として保存する。分析では★5 と同じく「気に入った」に、夜なべでは★5 の 2 倍「良い」に数える） */
+export const GOD = 6;
+/** ★の短い書き方（★3・神） */
+export const starText = (r: number) => (r >= GOD ? "神" : `★${r}`);
+
 export const RATING_GUIDE: { n: number; name: string; rule: string }[] = [
+  { n: GOD, name: "神", rule: "何度も見返したい、とっておきの 1 枚（キーの 6）" },
   { n: 5, name: "最高", rule: "直さずにそのまま使える会心作" },
   { n: 4, name: "よい", rule: "小さな粗だけで、使える" },
   { n: 3, name: "ふつう", rule: "崩れはないが、残すほどでない" },
@@ -105,13 +111,13 @@ export function RatingGuide({ value, hover }: { value: number; hover: number | n
       <ol>
         {RATING_GUIDE.map((g) => (
           <li key={g.n} className={g.n === at ? "on" : undefined}>
-            <span className="rate-guide-n">★{g.n}</span>
+            <span className="rate-guide-n">{starText(g.n)}</span>
             <strong>{g.name}</strong>
             <span>{g.rule}</span>
           </li>
         ))}
       </ol>
-      <p title="★4 以上は傾向（分析）・焼成の「自動で設定」・夜なべの結果で「気に入った」、★1・2 は「よくない」として数えます。★を付けた棄却画像（ひび割れ・素焼き）は、片付けで消えません">★4 以上を「気に入った」画像として分析に使います</p>
+      <p title="★4 以上は傾向（分析）・焼成の「自動で設定」・夜なべの結果で「気に入った」、★1・2 は「よくない」として数えます。★を付けた棄却画像（ひび割れ・素焼き）は、片付けで消えません">★4 以上（神も）を「気に入った」画像として分析に使います</p>
     </div>
   );
 }
@@ -158,7 +164,7 @@ export function StarPicker({
   small?: boolean;
 }) {
   return (
-    <div className={`stars${small ? " small" : ""}`} role="group" aria-label="評価（1〜5 のキーでも付けられます）" onMouseLeave={() => onHover?.(null)}>
+    <div className={`stars${small ? " small" : ""}`} role="group" aria-label="評価（1〜5 のキーと、神は 6 のキーでも付けられます）" onMouseLeave={() => onHover?.(null)}>
       {[1, 2, 3, 4, 5].map((n) => (
         <button
           key={n}
@@ -176,6 +182,20 @@ export function StarPicker({
           ★
         </button>
       ))}
+      <button
+        type="button"
+        className={`god${value >= GOD ? " on" : ""}`}
+        aria-label="神（★5 を超えるとっておき）"
+        aria-pressed={value >= GOD}
+        disabled={disabled}
+        title={value >= GOD ? "神（もう一度押すと外す）" : `神: ${RATING_GUIDE[0].rule}`}
+        onClick={() => onRate(GOD)}
+        onMouseEnter={() => onHover?.(GOD)}
+        onFocus={() => onHover?.(GOD)}
+        onBlur={() => onHover?.(null)}
+      >
+        神
+      </button>
     </div>
   );
 }
