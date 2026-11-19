@@ -1977,6 +1977,93 @@ kbd {
   box-shadow: none;
 }
 
+/* ★1 の右の ▾（飽きた・★の理由）と、開いたときの札 */
+.stars {
+  position: relative;
+}
+
+.stars button.stars-more {
+  width: 28px;
+  margin: 0 2px;
+  font-size: 14px;
+  color: var(--sub);
+  position: relative;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.stars.small button.stars-more {
+  width: 24px;
+}
+
+.stars button.stars-more[aria-expanded="true"] {
+  background: var(--panel-3);
+  color: var(--text);
+}
+
+.stars button.stars-more.on {
+  color: var(--warn);
+}
+
+.stars-more-count {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 7px;
+  background: var(--warn);
+  color: #1a0e06;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 14px;
+}
+
+.stars-pop {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 6px);
+  left: 0;
+  width: max-content;
+  max-width: min(300px, 90vw);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 10px;
+  border-radius: 12px;
+  background: var(--panel);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35), inset 0 0 0 1px var(--line);
+}
+
+.stars-pop .chip {
+  width: auto;
+  height: auto;
+  font-size: 13px;
+  color: var(--text);
+  background: var(--panel-2);
+}
+
+.stars-pop .chip:hover {
+  background: var(--panel-3);
+}
+
+.stars-pop .chip.exr-mark[aria-pressed="true"] {
+  background: transparent;
+  color: var(--accent-text);
+}
+
+.stars-pop .chip.exr-bored[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--on-accent, #1b1410);
+}
+
+.stars-pop-label {
+  color: var(--sub);
+  font-size: 13px;
+  margin-left: 4px;
+}
+
 /* ---- 窯の温度 ---- */
 .stat-grid {
   display: grid;
@@ -5711,14 +5798,32 @@ button.pot {
     min-width: 0;
   }
 
+  /* 画像の高さは幅と縦横比で決める（右の欄の高さに合わせて伸び縮みさせない。2026-11-19） */
   .out-detail-figure {
     --fig-w: calc((100cqi - 16px) * 0.46);
-    align-self: stretch;
+    align-self: start;
+    height: calc(var(--fig-w) * var(--ar, 1.5));
     min-height: 240px;
   }
 }
 
 /* ★の付け方（付けた★・ポインターのある★の行を目立たせる） */
+/* 詳細では、★にポインターを乗せている間だけ★の下に浮かせる（右の欄を画像より背高にしない。2026-11-19） */
+.out-detail .ref-detail-head {
+  position: relative;
+}
+
+.rate-guide.float {
+  position: absolute;
+  z-index: 25;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  background: var(--panel);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35), inset 0 0 0 1px var(--line);
+  pointer-events: none;
+}
+
 .rate-guide {
   display: flex;
   flex-direction: column;
@@ -8136,4 +8241,24 @@ button.pot {
     position: static;
     max-height: 100%;
   }
+}
+
+/* 詳細の★の下の、付けている印 */
+.detail-marks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.out-mark-chip {
+  font-size: 13px;
+  color: var(--accent-text);
+  box-shadow: inset 0 0 0 1px var(--accent);
+  background: transparent;
+}
+
+.out-mark-chip.bored {
+  background: var(--accent);
+  color: var(--on-accent, #1b1410);
+  box-shadow: none;
 }

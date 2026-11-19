@@ -353,15 +353,17 @@ export function KilnOutScreen({ connected, settings, onSettingsSaved, onRegenera
   // 絞り込み（タグはすべて含むもの、日はこの PC の時刻で）
   const [tagFilter, setTagFilter] = useState<string[]>([]);
   const [day, setDay] = useState<string | null>(null);
+  /** ★で絞る（null: すべて、0: ★なし、1〜5: ★n 以上、6: 神だけ） */
+  const [starFilter, setStarFilter] = useState<number | null>(null);
   const [facets, setFacets] = useState<ImageFacets | null>(null);
   const tagKey = tagFilter.join("\n");
 
   // タブや絞り込みを変えたら最初のページから
-  useEffect(() => setShown(PAGE), [tab, tagKey, day]);
+  useEffect(() => setShown(PAGE), [tab, tagKey, day, starFilter]);
 
   const reload = useCallback(() => {
     if (isListTab(tab)) {
-      const query: OutQuery = { filter: tab, tags: tagKey ? tagKey.split("\n") : [], day };
+      const query: OutQuery = { filter: tab, tags: tagKey ? tagKey.split("\n") : [], day, stars: starFilter };
       api
         .outItems(query, shown + 1)
         .then((list) => {
@@ -374,7 +376,7 @@ export function KilnOutScreen({ connected, settings, onSettingsSaved, onRegenera
     }
     api.imageCounts().then(setCounts).catch(() => {});
     api.refsCount().then(setRefCount).catch(() => {});
-  }, [tab, shown, tagKey, day]);
+  }, [tab, shown, tagKey, day, starFilter]);
 
   useEffect(reload, [reload]);
   // 焼成中に新しい画像が出たら一覧を更新する
@@ -568,6 +570,19 @@ export function KilnOutScreen({ connected, settings, onSettingsSaved, onRegenera
     }
   }
 
+  /** 「飽きた」や★の理由の印を付ける・外す */
+  async function toggleMark(img: ImageRecord, mark: string) {
+    const have = img.marks ?? [];
+    const next = have.includes(mark) ? have.filter((m) => m !== mark) : [...have, mark];
+    patchImage(img.id, { marks: next });
+    try {
+      await api.setImageMarks(img.id, next);
+    } catch (e) {
+      toast(`印を付けられませんでした: ${String(e)}`, "bad");
+      reload();
+    }
+  }
+
   function reveal(img: ImageRecord) {
     revealItemInDir(img.upscaled ?? img.path).catch((e) => toast(`エクスプローラーで開けませんでした: ${String(e)}`, "bad"));
   }
@@ -626,6 +641,7 @@ export function KilnOutScreen({ connected, settings, onSettingsSaved, onRegenera
   }
 
   const ops: ImageOps = {
+    toggleMark: (img, m) => void toggleMark(img, m),
     rate: (img, n, toggle = true) => void rate(img, n, toggle),
     regenerate: (img, keepSeed, img2imgPath) => void regenerate(img, keepSeed, img2imgPath),
     changeVerdict: (img, v) => void changeVerdict(img, v),
@@ -1098,7 +1114,7 @@ export function KilnOutScreen({ connected, settings, onSettingsSaved, onRegenera
   }
 
   const targets = images.filter((i) => i.rating >= minRating);
-  const filtered = tagFilter.length > 0 || day !== null;
+  const filtered = tagFilter.length > 0 || day !== null || starFilter != null;
 
   return (
     <>
@@ -1210,7 +1226,7 @@ export function KilnOutScreen({ connected, settings, onSettingsSaved, onRegenera
                 onClose={() => setExportOpen(false)}
               />
             )}
-            {(items.length > 0 || filtered) && <ImageFilterBar facets={facets} tags={tagFilter} day={day} onTags={setTagFilter} onDay={setDay} />}
+            {(items.length > 0 || filtered) && <ImageFilterBar facets={facets} tags={tagFilter} day={day} onTags={setTagFilter} onDay={setDay} stars={starFilter} onStars={setStarFilter} />}
             {items.length === 0 ? (
               !loaded ? (
                 <section className="card">

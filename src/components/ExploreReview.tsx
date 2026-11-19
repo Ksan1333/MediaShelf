@@ -7,7 +7,9 @@
 // 数え方は kiln-core の explore.rs（良い: ★4 以上、悪い: ★2 以下とひび割れ、★3 は半分ずつ。見た夜なべの★のない焼き上がりは★3 と同じ）。
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { openMenu, toast } from "./Overlay";
-import { GOD, starText } from "./OutDetail";
+import { BORED, EXPLORE_MARKS, GOD, starText } from "./OutDetail";
+
+export { BORED, EXPLORE_MARKS };
 import { api, fileUrl, type Combo, type ExploreBase, type ExploreImage, type ExploreRun, type ExploreStats, type FactorStat, type FirePreset } from "../lib/api";
 
 const shortName = (n: string) => n.split(/[\\/]/).pop()?.replace(/\.safetensors$/i, "") ?? n;
@@ -50,9 +52,6 @@ function Stars({ value, onRate }: { value: number; onRate: (r: number) => void }
 }
 
 /** 「飽きた」の印（kiln-core の explore::BORED と同じ） */
-export const BORED = "飽きた";
-/** ★の理由の札（付けた文字のまま保存する） */
-export const EXPLORE_MARKS = ["キャラが似ていない", "破綻（手・顔・体）", "絵柄が合わない", "構図・ポーズがいまいち", "画質が粗い"];
 
 function StatRow({ s, label }: { s: FactorStat; label: string }) {
   const lo = Math.round(s.lo * 100);

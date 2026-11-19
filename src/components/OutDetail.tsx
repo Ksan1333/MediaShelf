@@ -2,7 +2,7 @@
 // （1 枚のときの操作をすべて、まとめてできる。焼き直しは焼成の予約に、アップスケールは順番待ちに入れる）。
 // 焼いた画像のビュワー（OutViewer）とも、生成の設定・LLM のレビュー・★の出し方を合わせる。
 // 「言葉で直して焼き直す」: どう直すかを日本語で書くと、LLM がプロンプトを直して焼成の予約に入れる（1 枚でも、まとめてでも）。
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Icon } from "./icons";
 import { RefThumb } from "./RefMedia";
 import { SameRefs } from "./SameRefs";
@@ -11,7 +11,14 @@ import { WordsFix } from "./WordsFix";
 import { api, fileUrl, shortModelName, VERDICT_LABEL, type ImageRecord, type OutItem, type RerunMode, type Review, type SameRef, type Verdict } from "../lib/api";
 
 /** 焼いた画像への操作（窯出しの画面が持ち、右の欄とビュワーで同じものを使う） */
+/** 「飽きた」印（★とは別。夜なべで、同じ組み合わせを選びにくくする） */
+export const BORED = "飽きた";
+/** ★の理由の札（付けた文字のまま保存する） */
+export const EXPLORE_MARKS = ["キャラが似ていない", "破綻（手・顔・体）", "絵柄が合わない", "構図・ポーズがいまいち", "画質が粗い"];
+
 export interface ImageOps {
+  /** 「飽きた」や★の理由の印を付ける・外す */
+  toggleMark: (img: ImageRecord, mark: string) => void;
   /** ★を付ける。toggle なら、同じ★をもう一度押すと外す（キーの 1〜5 はそのまま付け、0 で外す） */
   rate: (img: ImageRecord, rating: number, toggle?: boolean) => void;
   /** 焼成の画面へ。keepSeed が false ならシードは毎回新しく、img2img ならこの画像をもとの画像にする */
@@ -104,10 +111,10 @@ export const RATING_GUIDE: { n: number; name: string; rule: string }[] = [
 const ratingName = (n: number) => RATING_GUIDE.find((g) => g.n === n)?.name ?? "";
 
 /** ★の付け方の表。付けた★（★の上にポインターがあればその★）の行を目立たせる */
-export function RatingGuide({ value, hover }: { value: number; hover: number | null }) {
+export function RatingGuide({ value, hover, float = false }: { value: number; hover: number | null; float?: boolean }) {
   const at = hover ?? value;
   return (
-    <div className="rate-guide" role="note" aria-label="★の付け方">
+    <div className={`rate-guide${float ? " float" : ""}`} role="note" aria-label="★の付け方">
       <ol>
         {RATING_GUIDE.map((g) => (
           <li key={g.n} className={g.n === at ? "on" : undefined}>
@@ -156,16 +163,60 @@ export function StarPicker({
   onHover,
   disabled = false,
   small = false,
+  marks,
+  onMark,
 }: {
   value: number;
   onRate: (n: number) => void;
   onHover?: (n: number | null) => void;
   disabled?: boolean;
   small?: boolean;
+  /** 付けている印。onMark があれば、★1 の右に ▾ を出して印を選べる */
+  marks?: string[];
+  onMark?: (mark: string) => void;
 }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  // 外を押すか Esc で閉じる
+  useEffect(() => {
+    if (!open) return;
+    const down = (e: MouseEvent) => {
+      if (box.current && !box.current.contains(e.target as Node)) setOpen(false);
+    };
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        setOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", down);
+    document.addEventListener("keydown", key, true);
+    return () => {
+      document.removeEventListener("mousedown", down);
+      document.removeEventListener("keydown", key, true);
+    };
+  }, [open]);
+  useEffect(() => {
+    if (disabled) setOpen(false);
+  }, [disabled]);
+  const have = marks ?? [];
+  const markButton = onMark && (
+    <button
+      type="button"
+      className={`stars-more${have.length > 0 ? " on" : ""}`}
+      aria-label="飽きた・理由を選ぶ"
+      aria-haspopup="true"
+      aria-expanded={open}
+      disabled={disabled}
+      title={have.length > 0 ? `付けている印: ${have.join("・")}` : "飽きた・★の理由を選ぶ"}
+      onClick={() => setOpen((v) => !v)}
+    >
+      ▾{have.length > 0 && <span className="stars-more-count">{have.length}</span>}
+    </button>
+  );
   return (
-    <div className={`stars${small ? " small" : ""}`} role="group" aria-label="評価（1〜5 のキーと、神は 6 のキーでも付けられます）" onMouseLeave={() => onHover?.(null)}>
-      {[1, 2, 3, 4, 5].map((n) => (
+    <div ref={box} className={`stars${small ? " small" : ""}`} role="group" aria-label="評価（1〜5 のキーと、神は 6 のキーでも付けられます）" onMouseLeave={() => onHover?.(null)}>
+      {[1, 2, 3, 4, 5].map((n) => [
         <button
           key={n}
           type="button"
@@ -180,8 +231,9 @@ export function StarPicker({
           onBlur={() => onHover?.(null)}
         >
           ★
-        </button>
-      ))}
+        </button>,
+        n === 1 ? <span key="more">{markButton}</span> : null,
+      ])}
       <button
         type="button"
         className={`god${value >= GOD ? " on" : ""}`}
@@ -196,6 +248,19 @@ export function StarPicker({
       >
         神
       </button>
+      {open && onMark && (
+        <div className="stars-pop" role="group" aria-label="飽きた・★の理由">
+          <button type="button" className="chip exr-mark exr-bored" aria-pressed={have.includes(BORED)} onClick={() => onMark(BORED)} title="同じような画像に飽きた（★とは別。夜なべで、同じ組み合わせを選びにくくします）">
+            {BORED}
+          </button>
+          <span className="stars-pop-label">理由</span>
+          {EXPLORE_MARKS.map((m) => (
+            <button key={m} type="button" className="chip exr-mark" aria-pressed={have.includes(m)} onClick={() => onMark(m)}>
+              {m}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -253,9 +318,19 @@ export function OutImageDetail({ img, ops, onView }: { img: ImageRecord; ops: Im
                 {shownSize}
               </span>
             </div>
-            <StarPicker value={img.rating} onRate={(n) => ops.rate(img, n)} onHover={setHoverStar} />
+            <StarPicker value={img.rating} onRate={(n) => ops.rate(img, n)} onHover={setHoverStar} marks={img.marks} onMark={(m) => ops.toggleMark(img, m)} />
+            {/* ★の付け方は、★にポインターを乗せている間だけ浮かせて出す（画像とプロンプトの間を空けない） */}
+            {hoverStar != null && <RatingGuide value={img.rating} hover={hoverStar} float />}
           </div>
-          <RatingGuide value={img.rating} hover={hoverStar} />
+          {img.marks.length > 0 && (
+            <div className="detail-marks" aria-label="付けている印">
+              {img.marks.map((m) => (
+                <span key={m} className={`chip out-mark-chip${m === BORED ? " bored" : ""}`}>
+                  {m}
+                </span>
+              ))}
+            </div>
+          )}
           {img.upscaled && (
             <div className="segmented" role="group" aria-label="表示する画像" style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))" }}>
               <button type="button" aria-pressed={original} onClick={() => setOriginal(true)}>

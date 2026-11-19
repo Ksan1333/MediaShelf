@@ -190,6 +190,7 @@ mod tests {
             review: None,
             init_image: None,
             init_denoise: None,
+            marks: vec![],
         }
     }
 

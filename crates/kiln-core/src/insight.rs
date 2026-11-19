@@ -138,6 +138,8 @@ pub struct Insight {
 
 /// 要素を使うのに要る枚数
 pub const MIN_COUNT: u32 = 3;
+/// この割合以上の画像に入っている要素は比べない（いつも付ける 1girl などは、入っていない少しの画像との差だけで「崩れやすい」と出てしまうため。2026-11-19）
+pub const COMMON_SHARE: f64 = 0.9;
 /// 見積もりに要る枚数
 pub const MIN_ROWS: usize = 20;
 /// ★の高さを見積もるのに要る★の数
@@ -244,8 +246,11 @@ fn design(rows: &[(&TrendRow, f64)], multi_model: bool) -> Design {
             members.entry((*k, key.clone())).or_insert_with(|| (label.clone(), Vec::new())).1.push(i);
         }
     }
-    // 少ないもの・ほぼすべての画像に入っているもの（切片と見分けられない）を除く
-    members.retain(|_, (_, m)| m.len() as u32 >= MIN_COUNT && m.len() as u32 + MIN_COUNT <= n);
+    // 少ないもの・ほとんどの画像に入っているもの（いつも付ける言葉。切片と見分けられない）を除く
+    members.retain(|_, (_, m)| {
+        let c = m.len() as u32;
+        c >= MIN_COUNT && c + MIN_COUNT <= n && (c as f64) < n as f64 * COMMON_SHARE
+    });
     // LoRA といつも一緒に出るタグ（トリガー語・セットで入れる語）は LoRA にまとめる
     let loras: Vec<Vec<usize>> = members.iter().filter(|((k, _), _)| *k == FeatureKind::Lora).map(|(_, (_, m))| m.clone()).collect();
     members.retain(|(k, _), (_, m)| *k != FeatureKind::Tag || !loras.iter().any(|l| jaccard(m, l) >= SAME_AS_LORA));
@@ -739,6 +744,28 @@ mod tests {
         assert!(!labels.contains(&"pastelwash style"), "{labels:?}");
         assert!(!labels.contains(&"masterpiece"), "{labels:?}");
         assert!(!labels.contains(&"smile"), "{labels:?}");
+    }
+
+    #[test]
+    fn words_in_almost_every_image_are_not_compared() {
+        // 1girl は 100 枚のうち 95 枚に入れる。入れていない 5 枚はすべて残ったので、比べると「崩れやすい」に見えてしまう
+        let mut rows = Vec::new();
+        for k in 0..100 {
+            let girl = k >= 5;
+            let p = match (girl, k % 2 == 0) {
+                (false, _) => "scenery, rain",
+                (true, true) => "1girl, smile, rain",
+                (true, false) => "1girl, rain",
+            };
+            rows.push(row(&[], p, !girl || k % 3 == 0, 0));
+        }
+        let d = design(&rows.iter().map(|r| (r, 1.0)).collect::<Vec<_>>(), false);
+        let labels: Vec<&str> = d.names.iter().map(|(_, _, l)| l.as_str()).collect();
+        assert!(!labels.contains(&"1girl"), "{labels:?}");
+        // 9 割より少ない言葉は比べる
+        assert!(labels.contains(&"smile") && labels.contains(&"scenery"), "{labels:?}");
+        let i = analyze(&rows, 4, 0, false);
+        assert!(i.keep.effects.iter().all(|e| e.label != "1girl"));
     }
 
     #[test]

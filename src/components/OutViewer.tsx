@@ -262,7 +262,7 @@ export function OutViewer({
         </StageWithArrows>
 
         <div className="rv-actions" role="toolbar" aria-label="画像の操作">
-          <StarPicker value={cur?.rating ?? 0} onRate={(n) => cur && ops.rate(cur, n)} disabled={!cur} small />
+          <StarPicker value={cur?.rating ?? 0} onRate={(n) => cur && ops.rate(cur, n)} disabled={!cur} small marks={cur?.marks} onMark={(m) => cur && ops.toggleMark(cur, m)} />
           <button
             type="button"
             className="btn primary rv-pill"

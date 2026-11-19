@@ -13,6 +13,8 @@ export interface ImageQuery {
   filter: ImageFilter;
   tags: string[];
   day: string | null;
+  /** ★で絞る（null: すべて、0: ★なし、1〜5: ★n 以上、6: 神だけ） */
+  stars?: number | null;
 }
 
 export interface ImageFacets {
@@ -1107,6 +1109,8 @@ export interface ImageRecord {
   /** img2img で焼いたときの、もとの画像と強さ（txt2img なら null） */
   initImage: string | null;
   initDenoise: number | null;
+  /** 自分で付けた印（「飽きた」と★の理由） */
+  marks: string[];
 }
 
 export interface Review {
@@ -1825,6 +1829,8 @@ export interface OutQuery {
   tags: string[];
   /** "YYYY-MM-DD"（焼いた日・保存した日） */
   day: string | null;
+  /** ★で絞る（null: すべて、0: ★なし、1〜5: ★n 以上、6: 神だけ）。絞るときは作例を並べない */
+  stars?: number | null;
 }
 
 /** 窯出しに並べる 1 件 */

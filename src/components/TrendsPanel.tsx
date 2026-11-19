@@ -532,7 +532,7 @@ export function TrendsPanel({ onUse }: { onUse: (preset: FirePreset) => void }) 
 
       <section className="card" aria-labelledby="eff-tag-title">
         <h2 id="eff-tag-title">崩れやすい言葉・残りやすい言葉</h2>
-        <p className="muted trends-note">本文の言葉（タグ）ごとの、残る率の上がり下がりです（上と同じ見積もり。品質タグは使わず、LoRA のトリガー語は LoRA にまとめています）。</p>
+        <p className="muted trends-note">本文の言葉（タグ）ごとの、残る率の上がり下がりです（上と同じ見積もり。品質タグは使わず、LoRA のトリガー語は LoRA にまとめています。1girl のように 9 割以上の画像に入れている言葉は、入れていない画像と比べられないので出しません）。</p>
         {ins.keep.effects.length === 0 ? (
           <p className="muted">画像が 20 枚以上たまると見積もります。</p>
         ) : (

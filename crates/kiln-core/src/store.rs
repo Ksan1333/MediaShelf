@@ -226,6 +226,9 @@ pub struct ImageRecord {
     pub init_image: Option<String>,
     #[serde(default)]
     pub init_denoise: Option<f32>,
+    /// 自分で付けた印（「飽きた」と★の理由。スキーマ v15 より前・付けていなければ空）
+    #[serde(default)]
+    pub marks: Vec<String>,
 }
 
 /// 素材（モデル・LoRA）を使った回数
@@ -410,6 +413,8 @@ pub struct OutQuery {
     pub filter: OutFilter,
     pub tags: Vec<String>,
     pub day: Option<String>,
+    /// ★で絞る（[`stars_sql`]）。絞るときは作例（★がない）を並べない
+    pub stars: Option<i64>,
 }
 
 /// 窯出しに並べる 1 件（焼いた画像か作例）。
@@ -437,6 +442,18 @@ pub struct ImageQuery {
     pub filter: ImageFilter,
     pub tags: Vec<String>,
     pub day: Option<String>,
+    /// ★で絞る（[`stars_sql`]）
+    pub stars: Option<i64>,
+}
+
+/// ★で絞る SQL 片（数だけを入れる。利用者の文字は入れない）。
+/// None: すべて、0: ★なし、1〜5: ★n 以上（神も入る）、6 以上: 神だけ
+fn stars_sql(stars: Option<i64>) -> String {
+    match stars {
+        None => String::new(),
+        Some(0) => " AND rating = 0".into(),
+        Some(n) => format!(" AND rating >= {}", n.clamp(1, crate::explore::GOD)),
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1062,7 +1079,7 @@ impl Store {
     ) -> Result<Vec<ImageRecord>> {
         let sql = format!(
             "SELECT id, run_id, path, verdict, reasons, seed, positive, negative, checkpoint, width, height, rating, created_at, tags, upscaled,
-                    steps, cfg, sampler, scheduler, loras, review, init_image, init_denoise
+                    steps, cfg, sampler, scheduler, loras, review, init_image, init_denoise, marks
              FROM images WHERE {cond} ORDER BY created_at DESC, id DESC LIMIT ?1 OFFSET ?2"
         );
         let mut stmt = self.conn.prepare(&sql)?;
@@ -1101,6 +1118,7 @@ impl Store {
                     .and_then(|t| serde_json::from_str(&t).ok()),
                 init_image: r.get(21)?,
                 init_denoise: r.get::<_, Option<f64>>(22)?.map(|d| d as f32),
+                marks: marks_of(r.get(23)?),
             })
         })?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
@@ -1114,13 +1132,14 @@ impl Store {
         offset: u32,
     ) -> Result<Vec<ImageRecord>> {
         let day = q.day.as_deref().filter(|d| valid_day(d));
+        let stars = stars_sql(q.stars);
         let cond = if day.is_some() {
             format!(
-                "{} AND date(created_at, 'unixepoch', 'localtime') = ?3",
+                "{}{stars} AND date(created_at, 'unixepoch', 'localtime') = ?3",
                 q.filter.sql()
             )
         } else {
-            format!("{} AND ?3 = ?3", q.filter.sql())
+            format!("{}{stars} AND ?3 = ?3", q.filter.sql())
         };
         let want: Vec<String> = q
             .tags
@@ -1146,15 +1165,16 @@ impl Store {
 
     /// 絞り込みの候補（多いタグと、画像のある日）。タグは上位 `max_tags` 件まで。
     pub fn image_facets(&self, q: &ImageQuery, max_tags: usize) -> Result<ImageFacets> {
-        let rows = self.image_facet_rows(q.filter)?;
+        let rows = self.image_facet_rows(q.filter, q.stars)?;
         Ok(facets_of(&rows, &q.tags, q.day.as_deref(), max_tags))
     }
 
     /// 焼いた画像ごとの（タグ, 焼いた日）。
-    fn image_facet_rows(&self, filter: ImageFilter) -> Result<Vec<(Vec<String>, String)>> {
+    fn image_facet_rows(&self, filter: ImageFilter, stars: Option<i64>) -> Result<Vec<(Vec<String>, String)>> {
         let sql = format!(
-            "SELECT positive, tags, date(created_at, 'unixepoch', 'localtime') FROM images WHERE {}",
-            filter.sql()
+            "SELECT positive, tags, date(created_at, 'unixepoch', 'localtime') FROM images WHERE {}{}",
+            filter.sql(),
+            stars_sql(stars)
         );
         let mut stmt = self.conn.prepare(&sql)?;
         let rows = stmt
@@ -1194,9 +1214,10 @@ impl Store {
     pub fn out_facets(&self, q: &OutQuery, max_tags: usize) -> Result<ImageFacets> {
         let mut rows = Vec::new();
         if let Some(f) = q.filter.images() {
-            rows.extend(self.image_facet_rows(f)?);
+            rows.extend(self.image_facet_rows(f, q.stars)?);
         }
-        if q.filter.refs() {
+        // ★で絞るときは、★のない作例は数えない
+        if q.filter.refs() && q.stars.is_none() {
             rows.extend(self.ref_facet_rows()?);
         }
         Ok(facets_of(&rows, &q.tags, q.day.as_deref(), max_tags))
@@ -1231,10 +1252,11 @@ impl Store {
     pub fn out_items(&self, q: &OutQuery, limit: u32) -> Result<Vec<OutItem>> {
         let mut items: Vec<OutItem> = Vec::new();
         if let Some(filter) = q.filter.images() {
-            let iq = ImageQuery { filter, tags: q.tags.clone(), day: q.day.clone() };
+            let iq = ImageQuery { filter, tags: q.tags.clone(), day: q.day.clone(), stars: q.stars };
             items.extend(self.query_images(&iq, limit, 0)?.into_iter().map(OutItem::Image));
         }
-        if q.filter.refs() {
+        // ★で絞るときは、★のない作例は並べない
+        if q.filter.refs() && q.stars.is_none() {
             items.extend(
                 self.out_refs(&q.tags, q.day.as_deref(), limit)?
                     .into_iter()
@@ -2730,6 +2752,7 @@ mod tests {
             filter,
             tags: tags.iter().map(|t| t.to_string()).collect(),
             day: day.map(String::from),
+            stars: None,
         };
         let paths = |v: Vec<ImageRecord>| v.into_iter().map(|i| i.path).collect::<Vec<_>>();
         // 重みや _ の書き方の違いはそろえて比べる。品質タグは数えない
@@ -3231,6 +3254,7 @@ mod tests {
             filter,
             tags: tags.iter().map(|t| t.to_string()).collect(),
             day: None,
+            stars: None,
         };
         let (i_fired, i_cracked, r_1, r_2) = (format!("i{fired}"), format!("i{cracked}"), format!("r{r1}"), format!("r{r2}"));
         // すべて = 焼き上がりと作例（新しい順。ひび割れ・素焼きは入れない）
@@ -3251,6 +3275,22 @@ mod tests {
         let f = s.out_facets(&q(OutFilter::Refs, &[]), 10).unwrap();
         assert_eq!(f.tags.iter().find(|c| c.tag == "1girl").map(|c| c.count), Some(1));
         assert_eq!(s.ref_total().unwrap(), 2);
+        // ★で絞る: 作例（★がない）は並べず、数えない
+        let more = s.add_image(&NewImage { positive: "1girl, snow", ..img("c.png", "fired", &none, 150) }).unwrap();
+        let god = s.add_image(&NewImage { positive: "1girl, sun", ..img("d.png", "fired", &none, 160) }).unwrap();
+        s.set_rating(fired, 3).unwrap();
+        s.set_rating(god, crate::explore::GOD as u8).unwrap();
+        let starred = |n: Option<i64>| OutQuery { stars: n, ..q(OutFilter::All, &[]) };
+        let (i_more, i_god) = (format!("i{more}"), format!("i{god}"));
+        assert_eq!(ids(&starred(Some(3)), 10), vec![i_god.clone(), format!("i{fired}")]);
+        assert_eq!(ids(&starred(Some(6)), 10), vec![i_god.clone()]);
+        assert_eq!(ids(&starred(Some(9)), 10), vec![i_god]);
+        assert_eq!(ids(&starred(Some(0)), 10), vec![i_more]);
+        assert_eq!(s.out_facets(&starred(Some(6)), 10).unwrap().days.iter().map(|d| d.count).sum::<u32>(), 1);
+        // 一覧の画像に印が載る
+        s.set_marks(god, &[crate::explore::BORED.into()]).unwrap();
+        let img = s.image(god).unwrap().unwrap();
+        assert_eq!(img.marks, vec![crate::explore::BORED.to_string()]);
     }
 
     #[test]
