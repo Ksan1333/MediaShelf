@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2026-11-19 v2.8.0 タブを別の窓に分ける・保存のあとの読み直しを軽くする - MediaShelf 開発ログ</title>
+<link rel="stylesheet" href="devlog.css">
+</head>
+<body>
+<main>
+  <nav class="crumbs"><a href="index.html">開発ログ一覧</a></nav>
+  <h1>v2.8.0 タブを別の窓に分ける・保存のあとの読み直しを軽くする</h1>
+  <p class="meta">2026-11-19 ・ コミット <code>6f95b4d</code> まで</p>
+
+  <section>
+    <h2>目的</h2>
+    <p>2026-11-17〜18 のユーザーの指摘と要望に応える（詳しくは CHANGELOG の 2.8.0）。1 つは「MediaShelfが重いので見直してほしい。特にホーム。てか集める機能を集約したのがまずかったのか？」、もう 1 つは「MediaShelf を Google みたいに完全にタブで分離できるようにしてほしい。その時、分離したタブにはサイドバーは表示しないようにしてください」。</p>
+  </section>
+
+  <section>
+    <h2>画面画像</h2>
+    <div class="compare">
+      <figure><img src="img/2026-11-19-v280-main-window.png" alt="メインの窓。左に一覧（サイドバー）、上にタブが 3 つ"><figcaption>メインの窓。左の一覧（サイドバー）とタブの帯。左下に版（v2.8.0）。架空のライブラリ（--demo）</figcaption></figure>
+      <figure><img src="img/2026-11-19-v280-detached-window.png" alt="分けた窓。タブの帯と画面だけで、左の一覧は出さない"><figcaption>タブを帯の外へドラッグして分けた窓（--detached）。タブの帯と画面だけで、サイドバーは出さない</figcaption></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>問題の判断</h2>
+    <p>重さのいちばんの元は、集めるの保存が終わるたびにライブラリ全体を読み直していたことだった。ユーザーのライブラリの写し（作品 27 万件・DB 1.7 GB）で、1 回に約 4 秒・約 650 MB を使い、そのあとのガベージコレクションで画面が最長 1.5 秒止まっていた。保存が続く日（10 分に 100 件を超える日もある）は、これがほとんど休みなく繰り返されていた。名前の変更・フォルダーの設定・タグの変更なども、同じく全体を読み直していた。</p>
+    <p>ホームは、段を作るたびにカード 36 枚を全部作り直していた（画面が 0.2 秒ほど止まる。ほかの画面から戻るたびにも作る）。集めるは、画面を作ると 7 つのサイトと「URL から保存」のブラウザを全部起動し、裏の保存を止めないよう速さを落とさない設定のまま、見ていないページも動かし続けていた。</p>
+  </section>
+
+  <section>
+    <h2>直し方</h2>
+    <ul>
+      <li>保存のあとは、保存したフォルダーの作品だけを DB から読み、変わった作品だけを一覧に入れ替える（並びは全体を読み直したときと同じ。変わっていない作品のカード・選択・サムネイルはそのまま）。名前の変更・移動・フォルダーの設定・作者の統合・タグの変更・重複の削除・ZIP のゲームの展開・再走査のあとも同じ。</li>
+      <li>起動のキャッシュは、保存が続く間はまとめて、落ち着いてから書く。</li>
+      <li>ホームの段は、中身が前と同じなら作り直さない。</li>
+      <li>集めるのサイトのブラウザは、タブを開いたときに起動し、ほかのタブや画面に移って 30 秒たったらページを眠らせる。保存のボタンを付ける処理も、隠れている間は動かさない。</li>
+      <li>フォルダーの名前の変更の画面は、画面を出す前にそのフォルダーの作品の場所だけを 1 回読む。AI のタグの走査は、前からある作品の ID だけを読む。</li>
+      <li>タブを帯の外へドラッグすると、そのタブだけの新しい窓にする（Chrome と同じ）。分けた窓はサイドバーを出さない。窓ごとに一覧・ビューア・プレイヤーを持ち、作品の一覧はメインの窓のものを共有する。集める・設定・作者別はメインの窓だけで開く。</li>
+    </ul>
+    <p>測った時間は仕様書の 11.4 にまとめた（保存 1 回のあとが約 0.5 秒・約 100 MB、画面が止まるのは最長 0.04 秒など）。</p>
+  </section>
+
+  <section>
+    <h2>確認方法</h2>
+    <pre>dotnet test MediaShelf.slnx -c Release
+MediaShelf.exe --render-snapshot out.png --demo --tabs --size 1280x800
+MediaShelf.exe --render-snapshot out.png --demo --page メディア別 --detached --size 1100x720</pre>
+    <p>テストは MediaShelf.Tests 976 件・MediaShelf.Collecting.Tests 421 件が通った（ほかの 8 件はいつもどおり飛ばす）。上の 2 枚は、Release 用に作った 2.8.0 の exe で描いた。時間は、ユーザーのライブラリの写しで測った（CHANGELOG の 2.8.0）。</p>
+  </section>
+
+  <section>
+    <h2>状況</h2>
+    <div class="status">
+      <span class="badge done">実装済み</span><ul><li>テストが通る。メインの窓と分けた窓を描いて確かめた。</li></ul>
+      <span class="badge unverified">未確認</span><ul><li>実機でタブをドラッグして窓を分ける・戻す操作と、分けた窓での動画の続きからの再生は未確認。</li></ul>
+    </div>
+  </section>
+</main>
+</body>
+</html>
