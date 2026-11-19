@@ -6,6 +6,8 @@ import { api, onEvent, type RunUpdate, type UpscaleStatus, type XyUpdate } from 
 export interface KilnActivity {
   /** unknown: 画面を開く前から動いていて、どちらか分からない */
   kind: "fire" | "xy" | "unknown";
+  /** もとの画像から焼いている（img2img）。unknown のときは分からないので null */
+  img2img: boolean | null;
   /** 冷めるのを待っている */
   paused: boolean;
   done: number;
@@ -19,17 +21,17 @@ export function useKilnActivity(): KilnActivity | null {
     api
       .isRunning()
       .then((running) => {
-        if (running && !heard) setActivity({ kind: "unknown", paused: false, done: 0, total: 0 });
+        if (running && !heard) setActivity({ kind: "unknown", img2img: null, paused: false, done: 0, total: 0 });
       })
       .catch(() => {});
     const offRun = onEvent<RunUpdate>("run-update", (u) => {
       heard = true;
       if (u.phase === "notice") return;
-      setActivity(u.phase === "firing" || u.phase === "paused" ? { kind: "fire", paused: u.phase === "paused", done: u.fired, total: u.target } : null);
+      setActivity(u.phase === "firing" || u.phase === "paused" ? { kind: "fire", img2img: u.img2img, paused: u.phase === "paused", done: u.fired, total: u.target } : null);
     });
     const offXy = onEvent<XyUpdate>("xy-update", (u) => {
       heard = true;
-      setActivity(u.phase === "firing" || u.phase === "paused" ? { kind: "xy", paused: u.phase === "paused", done: u.done, total: u.total } : null);
+      setActivity(u.phase === "firing" || u.phase === "paused" ? { kind: "xy", img2img: u.img2img, paused: u.phase === "paused", done: u.done, total: u.total } : null);
     });
     return () => {
       offRun();

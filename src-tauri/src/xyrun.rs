@@ -57,6 +57,8 @@ pub struct XyUpdate {
     pub total: usize,
     pub cell: Option<XyCellUpdate>,
     pub message: Option<String>,
+    /// もとの画像から焼いている（img2img）。焼成の画面のタブの印をどちらに出すかに使う
+    pub img2img: bool,
 }
 
 /// 試し焼きを始める。計画に誤りがあれば焼く前に返す。戻り値は xy_id。
@@ -121,6 +123,7 @@ async fn drive(
     let client_id = crate::progress::client_id("xy", xy_id);
     let client = ComfyClient::new(&base_url, client_id.clone());
     let total = cells.len();
+    let img2img = cells.iter().any(|c| c.params.init_image.is_some());
     let names = runner::ModelNames::fetch(&client).await;
     let mut cells = cells;
     let mut resolved: Result<(), String> = cells
@@ -145,6 +148,7 @@ async fn drive(
                     total,
                     cell,
                     message,
+                    img2img,
                 },
             );
         };

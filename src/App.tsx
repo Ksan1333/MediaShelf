@@ -613,6 +613,7 @@ export default function App() {
             tab={makeTab}
             onTab={setMakeTab}
             firing={kiln ? (kiln.total > 0 ? `焼成 ${kiln.done}/${kiln.total}` : "焼成中") : null}
+            firingImg2img={kiln ? kiln.img2img : null}
             turning={rokuroLive ? (rokuroLive.count > 0 ? `ろくろ ${rokuroLive.shaped}/${rokuroLive.count}` : "ろくろ 回転中") : null}
           />
         )}

@@ -203,6 +203,8 @@ pub struct RunUpdate {
     pub max_attempts: u32,
     pub last: Option<LastImage>,
     pub message: Option<String>,
+    /// もとの画像から焼いている（img2img）。焼成の画面のタブの印をどちらに出すかに使う
+    pub img2img: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -277,6 +279,7 @@ fn update(
         max_attempts: run.max_attempts,
         last,
         message,
+        img2img: false,
     }
 }
 
@@ -725,6 +728,7 @@ async fn drive(app: AppHandle, mut req: RunRequest, wf: Workflow, mut run: Targe
     let client = ComfyClient::new(&req.base_url, client_id.clone());
     // 名前の書き方を ComfyUI に合わせる（見つからなければ、何度も拒否される前にここで止める）。
     // img2img のもとの画像は、ここで 1 回だけ ComfyUI に上げる
+    let img2img = req.params.init_image.is_some();
     let prepared = match ModelNames::fetch(&client).await.resolve(&mut req.params) {
         Ok(()) => upload_init_image(&client, &mut req.params, &mut HashMap::new()).await,
         Err(e) => Err(e),
@@ -742,7 +746,7 @@ async fn drive(app: AppHandle, mut req: RunRequest, wf: Workflow, mut run: Targe
         );
         let _ = app.emit(
             "run-update",
-            update(run_id, &run, "error", None, Some(message)),
+            RunUpdate { img2img, ..update(run_id, &run, "error", None, Some(message)) },
         );
         return;
     }
@@ -770,7 +774,7 @@ async fn drive(app: AppHandle, mut req: RunRequest, wf: Workflow, mut run: Targe
         .images_dir()
         .join(format!("run-{run_id}"));
     let emit = |u: RunUpdate| {
-        let _ = app.emit("run-update", u);
+        let _ = app.emit("run-update", RunUpdate { img2img, ..u });
     };
     if let Err(e) = std::fs::create_dir_all(&dir) {
         emit(update(

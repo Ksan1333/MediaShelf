@@ -16,12 +16,15 @@ export function MakeTabs({
   tab,
   onTab,
   firing,
+  firingImg2img,
   turning,
 }: {
   tab: MakeTab;
   onTab: (t: MakeTab) => void;
   /** 窯に火が入っている（画像のタブに印） */
   firing: string | null;
+  /** 火が入っているのが img2img か（txt2img・img2img のどちらのタブに印を出すか）。分からなければ null で両方に出す */
+  firingImg2img: boolean | null;
   /** ろくろを回している（動画のタブに印） */
   turning: string | null;
 }) {
@@ -47,7 +50,11 @@ export function MakeTabs({
     >
       {MAKE_TABS.map((t, i) => {
         const on = t.id === tab;
-        const live = t.video ? turning : firing;
+        const live = t.video
+          ? turning
+          : firingImg2img == null || firingImg2img === (t.id === "img2img")
+            ? firing
+            : null;
         return (
           <button
             key={t.id}

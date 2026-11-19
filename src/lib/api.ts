@@ -792,6 +792,8 @@ export interface XyUpdate {
   total: number;
   cell: XyCellRecord | null;
   message: string | null;
+  /** もとの画像から焼いている（img2img） */
+  img2img: boolean;
 }
 
 /** 試し焼き画面に渡す、焼成画面の今の設定。 */
@@ -1034,6 +1036,8 @@ export interface RunUpdate {
   maxAttempts: number;
   last: { id: number; path: string; verdict: Verdict; reasons: string[] } | null;
   message: string | null;
+  /** もとの画像から焼いている（img2img） */
+  img2img: boolean;
 }
 
 /** 今の 1 枚の進み具合（ComfyUI のステップから。焼成は run-progress、試し焼きは xy-progress） */
