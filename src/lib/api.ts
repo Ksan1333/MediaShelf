@@ -615,6 +615,8 @@ export interface Settings {
   export_dir: string;
   upscale_model: string;
   upscale_factor: number;
+  /** LoRA ごとの「セットで入れる語」（焼成の画面の set_lora_words で変える） */
+  lora_words?: Record<string, string>;
   launch: LaunchConfig;
   vision_model: string;
   backup_dir: string;
@@ -1018,6 +1020,9 @@ export const api = {
   /** 起動したときのお知らせ（設定を直したなど）。一度だけ返る */
   takeNotices: () => call<string[]>("take_notices"),
   getSettings: () => call<Settings>("get_settings"),
+  /** LoRA ごとの「セットで入れる語」（キーは LoRA の名前を小文字・/ 区切りにしたもの） */
+  getLoraWords: () => call<Record<string, string>>("get_lora_words"),
+  setLoraWords: (name: string, words: string) => call<Record<string, string>>("set_lora_words", { name, words }),
   saveSettings: (settings: Settings) => call<void>("save_settings", { settings }),
   findPlaceholders: (text: string) => call<Placeholders>("find_placeholders", { text }),
   listWildcards: () => call<Wildcard[]>("list_wildcards"),

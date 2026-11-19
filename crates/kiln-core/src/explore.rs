@@ -136,16 +136,23 @@ fn fmt_strength(s: f32) -> String {
     t.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
-/// 本文に言葉を入れる。本文に `{組の名前}` があればそこへ、なければ末尾に足す。トリガー語は先頭に足す（もう入っていれば足さない）。
+/// 言葉の候補の「+」でつないだ語を、本文のタグの並びにする（例: "twintails + ahoge" → "twintails, ahoge"）
+fn expand_word(c: &str) -> String {
+    c.split('+').map(str::trim).filter(|t| !t.is_empty()).collect::<Vec<_>>().join(", ")
+}
+
+/// 本文に言葉を入れる。本文に `{組の名前}` があればそこへ、なければ末尾に足す。
+/// 言葉の候補は「+」でつなぐと一緒に入れる。トリガー語（とセットで入れる語。カンマ区切り）は先頭に足す（もう入っていれば足さない）。
 pub fn apply(body: &str, combo: &Combo) -> String {
     let mut out = body.to_string();
     let mut tail: Vec<String> = Vec::new();
     for (g, c) in &combo.words {
         let slot = format!("{{{g}}}");
+        let c = expand_word(c);
         if out.contains(&slot) {
-            out = out.replace(&slot, c);
-        } else if !c.trim().is_empty() {
-            tail.push(c.trim().to_string());
+            out = out.replace(&slot, &c);
+        } else if !c.is_empty() {
+            tail.push(c);
         }
     }
     if !tail.is_empty() {
@@ -155,7 +162,7 @@ pub fn apply(body: &str, combo: &Combo) -> String {
     let has = |text: &str, tag: &str| text.split(',').any(|x| x.trim().eq_ignore_ascii_case(tag));
     let mut heads: Vec<String> = Vec::new();
     for l in &combo.loras {
-        if let Some(t) = l.trigger.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
+        for t in l.trigger.as_deref().unwrap_or("").split(',').map(str::trim).filter(|t| !t.is_empty()) {
             if !has(&out, t) && !heads.iter().any(|h| h.eq_ignore_ascii_case(t)) {
                 heads.push(t.to_string());
             }
@@ -504,7 +511,15 @@ mod tests {
         assert_eq!(apply("1girl, {face}, solo", &c), "aaa, 1girl, smile, solo, beach");
         // トリガー語がもう入っていれば足さない
         assert_eq!(apply("aaa, 1girl,", &Combo { words: vec![], ..c.clone() }), "aaa, 1girl,");
-        assert_eq!(apply("", &Combo { loras: vec![], ..c }), "smile, beach");
+        assert_eq!(apply("", &Combo { loras: vec![], ..c.clone() }), "smile, beach");
+        // 「+」でつないだ言葉は一緒に入れる。トリガー語のセット（カンマ区切り）も、ないものだけ先頭に足す
+        let c2 = Combo {
+            loras: vec![ComboLora { name: "a.safetensors".into(), strength: 0.8, trigger: Some("aaa, ahoge".into()) }],
+            words: vec![("hair".into(), "twintails + ahoge".into()), ("face".into(), "smile+ blush".into())],
+        };
+        // （ahoge は言葉で入るので、トリガー語のセットからは重ねて足さない）
+        assert_eq!(apply("aaa, 1girl, {hair}", &c2), "aaa, 1girl, twintails, ahoge, smile, blush");
+        assert_eq!(apply("1girl", &Combo { words: vec![], ..c2 }), "aaa, ahoge, 1girl");
     }
 
     #[test]

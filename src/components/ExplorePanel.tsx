@@ -5,6 +5,7 @@ import { useEffect, useState, type MouseEvent } from "react";
 import { ModelPicker, type PickerOption } from "./ModelPicker";
 import { openMenu, openMenuAt, type MenuItem } from "./Overlay";
 import { onTextField } from "./appMenu";
+import { LoraWordsInput } from "./LoraWords";
 import { api, type Explore, type Wildcard } from "../lib/api";
 
 /** 組の呼び名（A 組・B 組…） */
@@ -107,8 +108,13 @@ export function ExplorePanel({
   onChange,
   options,
   learnedFrom,
+  loraWords,
+  onLoraWords,
   disabled = false,
 }: {
+  /** LoRA の「セットで入れる語」（カンマ区切り） */
+  loraWords?: (name: string) => string;
+  onLoraWords?: (name: string, words: string) => void;
   value: ExploreUi;
   onChange: (v: ExploreUi) => void;
   options: PickerOption[];
@@ -214,6 +220,7 @@ export function ExplorePanel({
                     <span className="rot-name" title={name}>
                       {name.split(/[\\/]/).pop()?.replace(/\.safetensors$/i, "")}
                     </span>
+                    {loraWords && onLoraWords && <LoraWordsInput name={name} value={loraWords(name)} onSave={(t) => onLoraWords(name, t)} disabled={disabled} compact />}
                     <button type="button" className="icon-btn small" aria-label={`${name} を外す`} title="外す" disabled={disabled} onClick={() => removeAt(gi, i)}>
                       ×
                     </button>
@@ -261,7 +268,7 @@ export function ExplorePanel({
               value={w.text}
               disabled={disabled}
               onChange={(ev) => set({ words: value.words.map((x, j) => (j === i ? { ...x, text: ev.target.value } : x)) })}
-              placeholder="候補をカンマか改行で（例: smile, serious, surprised）"
+              placeholder="候補をカンマか改行で（例: smile, serious, twintails + ahoge）"
             />
             <button type="button" className="icon-btn small" aria-label={`${w.name || "この組"}を消す`} title="この組を消す" disabled={disabled} onClick={() => set({ words: value.words.filter((_, j) => j !== i) })}>
               ×
@@ -278,7 +285,7 @@ export function ExplorePanel({
           <button type="button" className="btn small" disabled={disabled} onClick={wildcardMenu} aria-haspopup="menu">
             ワイルドカードから ▾
           </button>
-          <span className="muted rot-note">本文に {"{組の名前}"} と書くとそこに、なければ本文の最後に入れます。</span>
+          <span className="muted rot-note">本文に {"{組の名前}"} と書くとそこに、なければ本文の最後に入れます。twintails + ahoge のように + でつなぐと、その候補を選んだとき一緒に入れます。</span>
         </div>
       </div>
 

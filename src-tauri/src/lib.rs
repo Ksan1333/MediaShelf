@@ -276,8 +276,41 @@ fn save_settings(state: State<'_, AppState>, mut settings: Settings) -> Result<(
     settings.validate()?;
     let store = state.store.lock().unwrap();
     // 作業フォルダは画像を移す処理（set_work_dir）でだけ変える。画面の古い値で上書きしない
-    settings.work_dir = store.settings().map_err(|e| e.to_string())?.work_dir;
+    // LoRA のセットで入れる語も、焼成の画面（set_lora_words）でだけ変える
+    let saved = store.settings().map_err(|e| e.to_string())?;
+    settings.work_dir = saved.work_dir;
+    settings.lora_words = saved.lora_words;
     store.save_settings(&settings).map_err(|e| e.to_string())
+}
+
+/// LoRA の名前をキーにする形（小文字・/ 区切り）
+fn lora_key(name: &str) -> String {
+    name.trim().replace('\\', "/").to_lowercase()
+}
+
+/// LoRA ごとの「セットで入れる語」
+#[tauri::command]
+fn get_lora_words(state: State<'_, AppState>) -> Result<std::collections::BTreeMap<String, String>, String> {
+    Ok(state.store.lock().unwrap().settings().map_err(|e| e.to_string())?.lora_words)
+}
+
+/// LoRA の「セットで入れる語」を決める（空なら消す）。決めたあとの一覧を返す
+#[tauri::command]
+fn set_lora_words(state: State<'_, AppState>, name: String, words: String) -> Result<std::collections::BTreeMap<String, String>, String> {
+    let key = lora_key(&name);
+    if key.is_empty() {
+        return Err("LoRA の名前がありません".into());
+    }
+    let tags: Vec<String> = words.split(',').map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).collect();
+    let store = state.store.lock().unwrap();
+    let mut s = store.settings().map_err(|e| e.to_string())?;
+    if tags.is_empty() {
+        s.lora_words.remove(&key);
+    } else {
+        s.lora_words.insert(key, tags.join(", "));
+    }
+    store.save_settings(&s).map_err(|e| e.to_string())?;
+    Ok(s.lora_words)
 }
 
 // ---- テンプレート変数・ワイルドカード ----
@@ -1782,6 +1815,8 @@ pub fn run() {
             gpu_status,
             get_settings,
             save_settings,
+            get_lora_words,
+            set_lora_words,
             find_placeholders,
             list_wildcards,
             save_wildcard,

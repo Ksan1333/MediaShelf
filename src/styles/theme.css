@@ -7148,3 +7148,61 @@ button.pot {
     grid-column: 1 / -1;
   }
 }
+
+/* LoRA の「セットで入れる語」（焼成の画面の LoRA の行の下・夜なべの LoRA の組の行の中） */
+.lora-words {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: 12px;
+  font-size: 13px;
+  color: var(--sub);
+}
+
+.lora-words-label {
+  flex: 0 0 auto;
+}
+
+.lora-words .lora-words-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 32px;
+  padding: 4px 10px;
+  font-size: 13px;
+}
+
+.lora-words.compact {
+  flex: 0 1 220px;
+  min-width: 120px;
+  padding-left: 0;
+}
+
+/* 窯出し（焼いた画像・作例の一覧と右の欄）: 窓の右端のスクロールバーは右の欄の外にあって分かりにくいので、
+ * 一覧だけをその中でスクロールさせ、バーを一覧の右の縁（右の欄とのあいだ）に出す。上の見出し・タブは動かない。
+ * 一覧と右の欄が横に並ぶ広さ（ページの中身 880px 以上 ≒ 窓 1180px 以上）のときだけ。狭いときは今までどおりページごと */
+@media (min-width: 1180px) {
+  .main:has(> .refs-columns) {
+    overflow: hidden;
+  }
+
+  .main > .refs-columns {
+    flex: 1 1 0;
+    min-height: 0;
+    flex-wrap: nowrap;
+    align-items: stretch;
+  }
+
+  .main > .refs-columns > .col-main {
+    max-height: 100%;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-right: 10px;
+    margin-right: -10px;
+    scrollbar-gutter: stable;
+  }
+
+  .main > .refs-columns > .refs-side {
+    position: static;
+    max-height: 100%;
+  }
+}

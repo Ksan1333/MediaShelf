@@ -51,7 +51,8 @@ import { Fold } from "../components/Fold";
 import { ModelPicker } from "../components/ModelPicker";
 import { loraFit } from "../lib/family";
 import { ExplorePanel, exploreLoraNames, loadExploreUi, toExplore, type ExploreUi } from "../components/ExplorePanel";
-import { addTags, bodyHasTag, mainTrigger, removeTags, triggerSets } from "../lib/triggers";
+import { addTags, bodyHasTag, mainTrigger, removeTags, splitTags, triggerSets } from "../lib/triggers";
+import { LoraWordsInput } from "../components/LoraWords";
 import { ModelThumbs } from "../components/ModelThumbs";
 import { openMenu, toast } from "../components/Overlay";
 import { onTextField } from "../components/appMenu";
@@ -309,6 +310,37 @@ export function FireScreen({
   // ComfyUI にまだない LoRA（一覧を読めていなければ分からないので空）
   const missingLoras = availableLoras.length > 0 ? loras.filter((l) => !resolveLora(l.name)) : [];
   const [triggerWords, setTriggerWords] = useState<Record<string, string[]>>({});
+  // LoRA ごとの「セットで入れる語」（設定に覚える。トリガー語と一緒に本文に入れる）
+  const [loraWords, setLoraWordsMap] = useState<Record<string, string>>({});
+  useEffect(() => {
+    api
+      .getLoraWords()
+      .then(setLoraWordsMap)
+      .catch(() => {});
+  }, []);
+  /** LoRA を使うと本文に入れる語（トリガー語と、セットで入れる語） */
+  const loraHeads = (name: string, words?: string[]): string[] => {
+    const main = mainTrigger((words ?? triggerWords[nameKey(name)] ?? []).filter(Boolean));
+    const out = main ? [main] : [];
+    for (const t of splitTags(loraWords[nameKey(name)] ?? "")) if (!out.some((x) => x.toLowerCase() === t.toLowerCase())) out.push(t);
+    return out;
+  };
+  /** セットで入れる語を決める。その LoRA を使っていれば、本文の語も入れ替える（ほかの LoRA が使う語は残す） */
+  function saveLoraWords(name: string, text: string) {
+    const before = splitTags(loraWords[nameKey(name)] ?? "");
+    api
+      .setLoraWords(name, text)
+      .then((map) => {
+        setLoraWordsMap(map);
+        if (!loras.some((l) => nameKey(l.name) === nameKey(name))) return;
+        const after = splitTags(map[nameKey(name)] ?? "");
+        const keep = new Set(after.map((t) => t.toLowerCase()));
+        for (const l of loras) if (nameKey(l.name) !== nameKey(name)) for (const t of splitTags(map[nameKey(l.name)] ?? "")) keep.add(t.toLowerCase());
+        const drop = before.filter((t) => !keep.has(t.toLowerCase()));
+        setBody((b) => addTags(removeTags(b, drop), after));
+      })
+      .catch((e) => toast(String(e), "bad"));
+  }
   // 付随情報から分かるベースモデル（LoRA 名・チェックポイント名 → ベースモデル）
   const [loraBase, setLoraBase] = useState<Record<string, string>>({});
   const [ckptBase, setCkptBase] = useState<Record<string, string>>({});
@@ -650,9 +682,9 @@ export function FireScreen({
     // ComfyUI の一覧の書き方（Windows では \ 区切り）に合わせる
     const name = availableLoras.find((a) => nameKey(a) === nameKey(raw)) ?? raw;
     setLoras((cur) => (cur.some((l) => nameKey(l.name) === nameKey(name)) ? cur : [...cur, { name, strength: 0.8 }]));
-    // 本文に入れるのはトリガー語（1 つ目の最初のタグ）だけ。見た目・服装などの残りは、LoRA の行の下で選んで足す
-    const main = mainTrigger((words ?? triggerWords[nameKey(name)] ?? []).filter(Boolean));
-    if (main) setBody((b) => addTags(b, [main]));
+    // 本文に入れるのはトリガー語（1 つ目の最初のタグ）と、セットで入れる語。見た目・服装などの残りは、LoRA の行の下で選んで足す
+    const heads = loraHeads(name, words);
+    if (heads.length) setBody((b) => addTags(b, heads));
   }
 
   /** LoRA を外す。足したときに本文に入れたトリガー語も除く（残る LoRA と同じ語なら残す） */
@@ -661,9 +693,10 @@ export function FireScreen({
     if (!gone) return;
     const rest = loras.filter((_, j) => j !== i);
     setLoras(rest);
-    const main = mainTrigger(triggerWords[nameKey(gone.name)] ?? []);
-    const shared = rest.some((l) => mainTrigger(triggerWords[nameKey(l.name)] ?? [])?.toLowerCase() === main?.toLowerCase());
-    if (main && !shared) setBody((b) => removeTags(b, [main]));
+    // 残る LoRA が同じ語を使うなら残す
+    const keep = new Set(rest.flatMap((l) => loraHeads(l.name)).map((t) => t.toLowerCase()));
+    const drop = loraHeads(gone.name).filter((t) => !keep.has(t.toLowerCase()));
+    if (drop.length) setBody((b) => removeTags(b, drop));
   }
 
   // 本文に含まれる {変数} と __ワイルドカード__ を調べる
@@ -1024,11 +1057,12 @@ export function FireScreen({
   function buildRequest(over: ParamsOver = {}): RunRequest | null {
     const params = currentParams(0, over);
     if (!params) return null;
-    const explore = exploreOn ? toExplore(exploreUi, (n) => mainTrigger(triggerWords[nameKey(n)] ?? [])) : null;
+    // 夜なべの LoRA の「トリガー語」には、セットで入れる語もカンマ区切りで入れる（explore.rs の apply が先頭に足す）
+    const explore = exploreOn ? toExplore(exploreUi, (n) => loraHeads(n).join(", ") || null) : null;
     if (explore) {
       const all = [...explore.loraGroups.flatMap((g) => g.loras), ...explore.loras];
       const cand = new Set(exploreLoraNames(explore).map(nameKey));
-      const triggers = all.map((l) => l.trigger).filter((t): t is string => !!t);
+      const triggers = all.flatMap((l) => splitTags(l.trigger ?? ""));
       params.loras = (params.loras ?? []).filter((l) => !cand.has(nameKey(l.name)));
       if (triggers.length) params.positive = removeTags(params.positive, triggers);
     }
@@ -1908,6 +1942,7 @@ export function FireScreen({
                       </button>
                     </div>
                     <LoraTags words={triggerWords[nameKey(l.name)] ?? []} body={body} onBody={setBody} />
+                    <LoraWordsInput name={l.name} value={loraWords[nameKey(l.name)] ?? ""} onSave={(t) => saveLoraWords(l.name, t)} />
                     </li>
                   ))}
                 </ul>
@@ -2193,6 +2228,8 @@ export function FireScreen({
               value={exploreUi}
               onChange={setExploreUi}
               learnedFrom={exploreRated}
+              loraWords={(n) => loraWords[nameKey(n)] ?? ""}
+              onLoraWords={saveLoraWords}
               options={availableLoras.map((n) => ({
                   value: n,
                   previews: previewsFor(n),

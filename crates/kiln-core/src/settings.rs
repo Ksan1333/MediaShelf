@@ -117,6 +117,9 @@ pub struct Settings {
     pub civitai_sync: CivitaiSync,
     /// ろくろ（画像から動画）の設定
     pub rokuro: RokuroSettings,
+    /// LoRA ごとの「セットで入れる語」（キーは LoRA の名前を小文字・/ 区切りにしたもの、値はカンマ区切りのタグ）。
+    /// その LoRA を使うと（本番でも夜なべでも）、トリガー語と一緒に本文に入れる
+    pub lora_words: std::collections::BTreeMap<String, String>,
 }
 
 /// ろくろ（画像から動画）の設定。
@@ -305,6 +308,7 @@ impl Default for Settings {
             min_vram_gb: 6.0,
             civitai_sync: CivitaiSync::default(),
             rokuro: RokuroSettings::default(),
+            lora_words: Default::default(),
         }
     }
 }
