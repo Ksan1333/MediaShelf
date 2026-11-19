@@ -6,8 +6,13 @@
  *     項目は見出し（作る・集める）ごとにまとめて、左に色付きのタイルを付ける。窯の温度と設定は下の段
  *   - ボタン・タブ・チップは丸い（ピルの）形。選んだタブは橙で塗る。押せないボタンは、薄くせず、灰色の地にはっきりした文字
  *   - 入力欄は角丸 12px で、フォーカスすると枠が橙になる。右クリックのメニューは角丸 14px、項目は 9px
- *   - 面の色で区切り、枠線は控えめにする。グラデーションはサイドバー（にじみ・見出しカード・タイル）だけ。
- *     影は浮かぶもの（右クリックのメニュー・お知らせ・焼成の下の帯・器の画像）だけ
+ *   - 面の色で区切り、枠線は控えめにする。
+ *   - 立体感（2026-11-20 から。「スマートにリッチに」）:
+ *     カード・サイドバーは細い縁（--edge）とやわらかい影（--card-shadow）で地から少し浮かせる。
+ *     ボタン・タブは上の縁にうっすら光（--btn-hi）を入れ、押すと 1px 沈む。主要ボタン・選んだタブは橙のグラデーション（--accent-fill）と橙の光。
+ *     入力欄と切り替えの溝は少しくぼませる（--recess）。
+ *     浮かぶもの（右クリックのメニュー・お知らせ・★の理由のプルダウン・選ぶ欄の一覧）はすりガラス（--glass と backdrop-filter）と影（--shadow-float）。
+ *     動きは短く（0.12〜0.18 秒、--ease）、prefers-reduced-motion では動かさない
  * 字体は Windows の UI と同じもの（外から読み込まない）。
  */
 
@@ -49,6 +54,25 @@
   --seg-on: var(--panel-3);
   /* 浮かぶもの（メニュー・お知らせ・下の帯）の影 */
   --shadow-float: 0 12px 32px rgb(0 0 0 / 0.36);
+  /* ★の部品（StarPicker）: 付いた★の色・縁・光と、札の染め（2026-11-20） */
+  --star-on: #fbbf24;
+  --star-edge: #f59e0b;
+  --star-glow: rgb(251 191 36 / 0.45);
+  --star-tint: rgb(251 191 36 / 0.08);
+  --star-tint-hi: rgb(251 191 36 / 0.15);
+  --star-line: rgb(251 191 36 / 0.38);
+  /* すりガラスの浮かぶ面（★の理由のプルダウン・右クリックのメニュー・お知らせ） */
+  --glass: color-mix(in srgb, var(--float) 86%, transparent);
+  /* 立体感（頭の説明を見る） */
+  --edge: rgb(255 255 255 / 0.055);
+  --edge-strong: rgb(255 255 255 / 0.12);
+  --card-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 12px 28px -16px rgb(0 0 0 / 0.6);
+  --btn-hi: rgb(255 255 255 / 0.06);
+  --recess: inset 0 1px 2px rgb(0 0 0 / 0.3);
+  --accent-fill: linear-gradient(180deg, color-mix(in srgb, var(--accent) 84%, #fff) 0%, var(--accent) 55%, color-mix(in srgb, var(--accent) 92%, #000) 100%);
+  --accent-fill-hover: linear-gradient(180deg, color-mix(in srgb, var(--accent) 76%, #fff) 0%, color-mix(in srgb, var(--accent) 94%, #fff) 55%, var(--accent) 100%);
+  --accent-glow: 0 6px 18px -8px color-mix(in srgb, var(--accent) 85%, transparent);
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   /* チェックボックスの印（--on-accent の色）と、選ぶ欄の矢印（--sub の色） */
   --check-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%231a0e06' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E");
   --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23b5aca0' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
@@ -83,6 +107,19 @@
   --seg-bg: var(--panel-2);
   --seg-on: var(--panel);
   --shadow-float: 0 12px 32px rgb(60 40 20 / 0.16);
+  --star-on: #f4b400;
+  --star-edge: #b7791f;
+  --star-glow: rgb(234 160 8 / 0.35);
+  --star-tint: rgb(245 180 0 / 0.1);
+  --star-tint-hi: rgb(245 180 0 / 0.18);
+  --star-line: rgb(183 121 31 / 0.45);
+  --glass: color-mix(in srgb, var(--float) 84%, transparent);
+  --edge: rgb(60 40 20 / 0.08);
+  --edge-strong: rgb(60 40 20 / 0.16);
+  --card-shadow: 0 1px 2px rgb(60 40 20 / 0.06), 0 12px 28px -16px rgb(60 40 20 / 0.22);
+  --btn-hi: rgb(255 255 255 / 0.7);
+  --recess: inset 0 1px 2px rgb(60 40 20 / 0.08);
+  --accent-glow: 0 6px 16px -8px color-mix(in srgb, var(--accent) 70%, transparent);
   --check-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23ffffff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E");
   --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235e564c' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   --magnifier: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235e564c' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E");
@@ -162,6 +199,9 @@ input[type="radio"] {
   background: var(--panel-2);
   vertical-align: middle;
   cursor: pointer;
+  transition:
+    background-color 0.12s var(--ease),
+    border-color 0.12s var(--ease);
 }
 
 input[type="radio"] {
@@ -215,6 +255,9 @@ input[type="range"] {
   background:
     linear-gradient(180deg, color-mix(in srgb, var(--accent) 10%, transparent) 0, transparent 35%),
     var(--panel);
+  box-shadow:
+    0 0 0 1px var(--edge),
+    var(--card-shadow);
   padding: 12px 10px 10px;
   display: flex;
   flex-direction: column;
@@ -231,6 +274,9 @@ input[type="range"] {
   padding: 7px 8px;
   border-radius: 14px;
   background: linear-gradient(135deg, #c85a22, #8f3a14);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.22),
+    0 6px 16px -10px rgb(200 90 34 / 0.9);
   color: #fff;
   font-size: 15px;
   font-weight: 700;
@@ -274,15 +320,19 @@ input[type="range"] {
   font-weight: 500;
   text-align: left;
   cursor: pointer;
+  transition:
+    background-color 0.15s var(--ease),
+    color 0.15s var(--ease);
 }
 
 .nav-item:hover {
   background: var(--panel-2);
 }
 
-/* 開いている画面: 淡い橙の地と橙の文字 */
+/* 開いている画面: 淡い橙の地と橙の文字（橙の細い縁で、地から少し浮かせる） */
 .nav-item[aria-current="page"] {
   background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 24%, transparent);
   color: var(--accent-text);
   font-weight: 700;
 }
@@ -296,6 +346,9 @@ input[type="range"] {
   height: 26px;
   border-radius: 8px;
   background: linear-gradient(180deg, color-mix(in srgb, var(--tile) 82%, #fff), var(--tile));
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.28),
+    0 1px 2px rgb(0 0 0 / 0.22);
   color: #fff;
 }
 
@@ -386,6 +439,8 @@ input[type="range"] {
 .heat {
   flex: 0 0 auto;
   margin-top: auto;
+  box-shadow: inset 0 1px 0 var(--btn-hi);
+  transition: background-color 0.15s var(--ease);
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -582,6 +637,9 @@ input[type="range"] {
 .card {
   background: var(--panel);
   border-radius: 16px;
+  box-shadow:
+    0 0 0 1px var(--edge),
+    var(--card-shadow);
   padding: 20px;
   display: flex;
   flex-direction: column;
@@ -635,7 +693,11 @@ input[type="range"] {
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--bg);
-  transition: border-color 0.12s ease, box-shadow 0.12s ease;
+  box-shadow: var(--recess);
+  transition:
+    border-color 0.15s var(--ease),
+    box-shadow 0.15s var(--ease),
+    background-color 0.15s var(--ease);
 }
 
 .input:hover:not(:disabled):not(:focus),
@@ -650,7 +712,9 @@ input[type="range"] {
 .select:focus-visible {
   outline: none;
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  box-shadow:
+    var(--recess),
+    0 0 0 3px var(--accent-soft);
 }
 
 /* 選ぶ欄: 矢印を自前で描く（右の余白に） */
@@ -713,13 +777,24 @@ input[type="range"] {
   border: none;
   border-radius: 999px;
   background: var(--panel-2);
+  box-shadow:
+    inset 0 1px 0 var(--btn-hi),
+    0 0 0 1px var(--edge);
   font-weight: 600;
   cursor: pointer;
-  transition: background-color 0.12s ease;
+  transition:
+    background-color 0.15s var(--ease),
+    box-shadow 0.15s var(--ease),
+    transform 0.1s var(--ease);
 }
 
 .btn:hover:not(:disabled) {
   background: var(--panel-3);
+}
+
+/* 押したときに 1px 沈む */
+.btn:active:not(:disabled) {
+  transform: translateY(1px);
 }
 
 .btn:disabled,
@@ -727,23 +802,29 @@ input[type="range"] {
 .btn.soft:disabled,
 .btn.danger:disabled {
   background: var(--panel-3);
+  box-shadow: none;
   color: var(--sub);
   cursor: not-allowed;
 }
 
+/* 主要ボタン: 橙のグラデーションと橙の光（ポインターを乗せると少し明るく。光は変えない。炎のボタン（.flame-btn）の光を消さないため） */
 .btn.primary {
-  background: var(--accent);
+  background: var(--accent-fill);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.26),
+    var(--accent-glow);
   color: var(--on-accent);
   font-weight: 700;
 }
 
 .btn.primary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--accent) 88%, var(--text));
+  background: var(--accent-fill-hover);
 }
 
 /* 2番目に大事な操作（本文を考える・窯出しで見る など）。主要ボタンと競わない、淡い橙 */
 .btn.soft {
   background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent);
   color: var(--accent-text);
   font-weight: 700;
 }
@@ -754,7 +835,10 @@ input[type="range"] {
 
 /* 取り消せない操作の確認 */
 .btn.danger {
-  background: var(--bad);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--bad) 86%, #fff), var(--bad) 55%, color-mix(in srgb, var(--bad) 92%, #000));
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.24),
+    0 6px 16px -8px color-mix(in srgb, var(--bad) 80%, transparent);
   color: var(--on-bad);
   font-weight: 700;
 }
@@ -792,6 +876,7 @@ input[type="range"] {
   padding: 4px;
   border-radius: 999px;
   background: var(--seg-bg);
+  box-shadow: var(--recess);
 }
 
 .segmented button {
@@ -801,6 +886,10 @@ input[type="range"] {
   background: transparent;
   color: var(--sub);
   cursor: pointer;
+  transition:
+    background-color 0.15s var(--ease),
+    color 0.15s var(--ease),
+    box-shadow 0.15s var(--ease);
 }
 
 .segmented button:hover:not(:disabled):not([aria-pressed="true"]) {
@@ -808,10 +897,14 @@ input[type="range"] {
 }
 
 .segmented button[aria-pressed="true"] {
-  background: var(--seg-on);
+  background:
+    linear-gradient(180deg, var(--btn-hi), transparent),
+    var(--seg-on);
   color: var(--text);
   font-weight: 700;
-  box-shadow: 0 1px 3px rgb(0 0 0 / 0.18);
+  box-shadow:
+    0 1px 3px rgb(0 0 0 / 0.22),
+    0 0 0 1px var(--edge);
 }
 
 /* ボタンを並べる行 */
@@ -1400,8 +1493,14 @@ kbd {
   border: none;
   border-radius: 999px;
   background: var(--panel-2);
+  box-shadow:
+    inset 0 1px 0 var(--btn-hi),
+    0 0 0 1px var(--edge);
   color: var(--text);
   cursor: pointer;
+  transition:
+    background-color 0.15s var(--ease),
+    color 0.15s var(--ease);
 }
 
 .icon-btn:hover:not(:disabled) {
@@ -1411,6 +1510,7 @@ kbd {
 
 .icon-btn:disabled {
   background: var(--panel-3);
+  box-shadow: none;
   color: var(--sub);
   cursor: not-allowed;
 }
@@ -1957,13 +2057,6 @@ kbd {
   padding-left: 20px;
 }
 
-/* ビュワーの操作の帯の★（小さめ） */
-.stars.small button {
-  width: 30px;
-  height: 34px;
-  font-size: 19px;
-}
-
 /* 窯出しの上の帯: ピル型のタブと、画像の大きさ */
 .out-toolbar {
   display: flex;
@@ -1994,11 +2087,18 @@ kbd {
   border: none;
   border-radius: 999px;
   background: var(--panel-2);
+  box-shadow:
+    inset 0 1px 0 var(--btn-hi),
+    0 0 0 1px var(--edge);
   color: var(--text);
   font: inherit;
   font-size: 14px;
   font-weight: 500;
   cursor: pointer;
+  transition:
+    background-color 0.15s var(--ease),
+    color 0.15s var(--ease),
+    box-shadow 0.15s var(--ease);
 }
 
 .pill-tabs button:hover:not([aria-selected="true"]) {
@@ -2006,7 +2106,10 @@ kbd {
 }
 
 .pill-tabs button[aria-selected="true"] {
-  background: var(--accent);
+  background: var(--accent-fill);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.26),
+    var(--accent-glow);
   color: var(--on-accent);
   font-weight: 700;
 }
@@ -2091,128 +2194,285 @@ kbd {
   display: block;
 }
 
-.stars button {
-  width: 36px;
-  height: 36px;
-  border: none;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--star-off);
-  font-size: 22px;
-  cursor: pointer;
-}
-
-.stars button:hover {
-  background: var(--panel-2);
-}
-
-.stars button.on {
-  color: var(--warn);
-}
-
-/* 神（★5 の上）。字で出し、付けたら金色の地に */
-.stars button.god {
-  width: auto;
-  margin-left: 4px;
-  padding: 0 10px;
-  font-size: 15px;
-  font-weight: 700;
-  box-shadow: inset 0 0 0 1px var(--line);
-}
-
-.stars button.god.on {
-  background: linear-gradient(135deg, #b45309, #f59e0b);
-  color: #1a0e06;
-  box-shadow: none;
-}
-
-/* ★は 1 つずつ枠に入れ、★1 と ▾（★の理由）は同じ枠に入れる（2026-11-20） */
-.stars {
+/* ---- ★の部品（StarPicker: 窯出しの右の欄・ビュワー・まとめて★・夜なべのチェック・動画・レシピ）。2026-11-20 に作り直した ----
+ * ★は 1 つずつ角丸の札に入れ、★1 と ▾（★の理由のプルダウン）は同じ札に、神も札に入れる。
+ * 札の枠は ::after で子のボタンの上に描く（ポインターを乗せたボタンの地で、枠が消えたり欠けたりしないように）。
+ * ポインター・フォーカスのある★までを金色に光らせ（.pv）、そのとき外れる★は灰色に戻して、押すとどうなるかを先に見せる。
+ * 付いている★の札は金色にうっすら染める。神は付けると金のグラデーションの札になる */
+.star-picker {
   position: relative;
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
 }
 
 .star-box {
+  position: relative;
   display: inline-flex;
   align-items: stretch;
-  border-radius: 9px;
-  box-shadow: inset 0 0 0 1px var(--line);
-  overflow: hidden;
+  border-radius: 10px;
+  transition:
+    background-color 0.15s ease,
+    box-shadow 0.15s ease;
 }
 
-.star-box:hover,
-.star-box.open {
-  box-shadow: inset 0 0 0 1px var(--sub);
+.star-box::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--line);
+  border-radius: inherit;
+  pointer-events: none;
+  transition: border-color 0.15s ease;
 }
 
-.stars .star-box button {
-  border-radius: 0;
-}
-
-.stars button.god {
-  margin-left: 2px;
-}
-
-.stars button.stars-more {
-  width: 22px;
+.star-box > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
   margin: 0;
-  font-size: 12px;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: var(--star-off);
+  cursor: pointer;
+  transition:
+    color 0.15s ease,
+    background-color 0.15s ease;
+}
+
+/* 札の角は、端のボタンだけ丸める（★1 と ▾ の札では、★1 が左、▾ が右） */
+.star-box > button:first-child {
+  border-top-left-radius: inherit;
+  border-bottom-left-radius: inherit;
+}
+
+.star-box > button:last-child {
+  border-top-right-radius: inherit;
+  border-bottom-right-radius: inherit;
+}
+
+.star-box > button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -3px;
+}
+
+.star-box > button:disabled {
+  cursor: default;
+}
+
+.star-glyph {
+  width: 22px;
+  height: 22px;
+  fill: currentColor;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linejoin: round;
+  transition:
+    transform 0.15s ease,
+    filter 0.15s ease;
+}
+
+/* ビュワーの操作の帯の★（小さめ） */
+.star-picker.small .star-box > button {
+  width: 30px;
+  height: 34px;
+}
+
+.star-picker.small .star-glyph {
+  width: 19px;
+  height: 19px;
+}
+
+/* 付いている★ */
+.star-box.on {
+  background: var(--star-tint);
+}
+
+.star-box.on::after {
+  border-color: var(--star-line);
+}
+
+.star-box > button.star.on {
+  color: var(--star-on);
+}
+
+.star-box > button.star.on .star-glyph {
+  stroke: var(--star-edge);
+  filter: drop-shadow(0 0 3px var(--star-glow));
+}
+
+/* ポインター・フォーカスのある★まで（押すと付く★） */
+.star-box.pv {
+  background: var(--star-tint-hi);
+}
+
+.star-box.pv::after {
+  border-color: var(--star-on);
+}
+
+.star-box > button.star.pv {
+  color: var(--star-on);
+}
+
+.star-box > button.star.pv .star-glyph {
+  stroke: var(--star-edge);
+  filter: drop-shadow(0 0 6px var(--star-glow));
+}
+
+.star-box > button.star:not(:disabled):hover .star-glyph,
+.star-box > button.star:focus-visible .star-glyph {
+  transform: scale(1.14);
+}
+
+/* 押すと外れる★（付いているが、ポインターの★より上。神を付けていれば神も） */
+.star-picker.previewing .star-box.on:not(.pv) {
+  background: transparent;
+  box-shadow: none;
+}
+
+.star-picker.previewing .star-box.on:not(.pv)::after {
+  border-color: var(--line);
+}
+
+.star-picker.previewing .star-box > button.star.on:not(.pv) {
+  color: var(--star-off);
+}
+
+.star-picker.previewing .star-box > button.star.on:not(.pv) .star-glyph {
+  stroke: currentColor;
+  filter: none;
+}
+
+/* 神（★5 の上）。★の札と少し離す */
+.god-box {
+  margin-left: 3px;
+}
+
+.star-box > button.god,
+.star-picker.small .star-box > button.god {
+  width: auto;
+  min-width: 40px;
+  padding: 0 11px;
   color: var(--sub);
-  position: relative;
-  border-left: 1px solid var(--line);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
 }
 
-.stars.small button.stars-more {
-  width: 20px;
+.star-picker.small .star-box > button.god {
+  min-width: 34px;
+  padding: 0 9px;
+  font-size: 14px;
 }
 
-.stars button.stars-more[aria-expanded="true"] {
-  background: var(--panel-3);
-  color: var(--text);
-}
-
-.stars button.stars-more.on {
+.star-box > button.god.pv {
   color: var(--warn);
 }
 
-.stars button.stars-more.on {
-  display: flex;
+.god-box.on {
+  background: linear-gradient(135deg, #b45309, #f59e0b 55%, #fcd34d);
+  box-shadow:
+    0 6px 16px -6px rgb(245 158 11 / 0.7),
+    inset 0 1px 0 rgb(255 255 255 / 0.35);
+}
+
+.god-box.on::after {
+  border-color: rgb(255 255 255 / 0.18);
+}
+
+.star-box > button.god.on {
+  color: #1a0e06;
+}
+
+.star-picker.previewing .star-box > button.god.on:not(.pv) {
+  color: var(--sub);
+}
+
+/* ▾（★の理由を選ぶ）。★1 と同じ札の右に、細い線で区切って置く。理由を付けていれば数を出す */
+.star-box > button.stars-more {
   flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 1px;
+  gap: 2px;
+  width: 22px;
+  border-left: 1px solid var(--line);
+  color: var(--sub);
+}
+
+.star-picker.small .star-box > button.stars-more {
+  width: 20px;
+}
+
+.star-box > button.stars-more:not(:disabled):hover {
+  background: var(--panel-2);
+  color: var(--text);
+}
+
+.star-box > button.stars-more.on {
+  color: var(--accent-text);
+}
+
+.star-box > button.stars-more[aria-expanded="true"] {
   background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.star-box.with-more.open::after {
+  border-color: var(--accent);
+}
+
+.stars-more-chevron {
+  flex: none;
+  transition: transform 0.18s ease;
+}
+
+.stars-more[aria-expanded="true"] .stars-more-chevron {
+  transform: rotate(180deg);
 }
 
 .stars-more-count {
-  order: -1;
-  min-width: 13px;
-  height: 13px;
+  min-width: 14px;
+  height: 14px;
   padding: 0 3px;
   border-radius: 7px;
-  background: var(--warn);
-  color: #1a0e06;
+  background: var(--accent);
+  color: var(--on-accent);
   font-size: 10px;
   font-weight: 700;
-  line-height: 13px;
+  line-height: 14px;
+  text-align: center;
 }
 
-/* ▾ で開くプルダウン（★の理由を縦に並べ、選んだものに ✓） */
+/* ▾ で開くプルダウン（すりガラス。★の理由を縦に並べ、選んだものはチェックボックスに ✓）。
+ * 下に入りきらなければ上に開く（.up。ビュワーの下の帯・夜なべのチェックなど） */
 .stars-pop {
   position: absolute;
   z-index: 30;
-  top: calc(100% + 4px);
+  top: calc(100% + 6px);
   left: 0;
-  min-width: 220px;
+  min-width: 236px;
   display: flex;
   flex-direction: column;
+  gap: 1px;
   padding: 6px;
-  border-radius: 10px;
-  background: var(--panel);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35), inset 0 0 0 1px var(--line);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(18px) saturate(1.4);
+  backdrop-filter: blur(18px) saturate(1.4);
+  box-shadow: var(--shadow-float);
+  transform-origin: 16px 0;
+  animation: float-in 0.14s ease-out;
+}
+
+.stars-pop.up {
+  top: auto;
+  bottom: calc(100% + 6px);
+  transform-origin: 16px 100%;
+  animation-name: float-in-up;
 }
 
 .stars-pop-label {
@@ -2221,34 +2481,72 @@ kbd {
   font-size: 13px;
 }
 
-.stars .stars-pop button.stars-pop-item {
-  width: auto;
-  height: auto;
+.stars-pop-item {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 7px 10px 7px 6px;
-  border-radius: 6px;
+  gap: 10px;
+  padding: 8px 12px 8px 8px;
+  border: none;
+  border-radius: 9px;
   background: transparent;
   color: var(--text);
   font-size: 14px;
   text-align: left;
   white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.12s ease;
 }
 
-.stars .stars-pop button.stars-pop-item:hover {
+.stars-pop-item:hover {
   background: var(--panel-2);
 }
 
-.stars .stars-pop button.stars-pop-item[aria-selected="true"] {
-  color: var(--accent-text);
+.stars-pop-item:focus-visible {
+  outline-offset: -2px;
 }
 
 .stars-pop-check {
-  width: 16px;
-  text-align: center;
-  color: var(--accent-text);
-  font-weight: 700;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid var(--sub);
+  border-radius: 6px;
+  color: var(--on-accent);
+  transition:
+    background-color 0.12s ease,
+    border-color 0.12s ease;
+}
+
+.stars-pop-item[aria-selected="true"] .stars-pop-check {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+/* 浮かぶもの（プルダウン・メニュー）が開くときの動き */
+@keyframes float-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+}
+
+@keyframes float-in-up {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.98);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stars-pop {
+    animation: none;
+  }
+  .star-glyph,
+  .stars-more-chevron {
+    transition: none;
+  }
 }
 
 /* ---- 窯の温度 ---- */
@@ -3982,7 +4280,8 @@ button.pot {
  * 右側（.main）の真ん中に出す。サイドバーは左の余白 8px ＋ 幅 224px なので、その半分（116px）右へずらす */
 .toasts {
   position: fixed;
-  top: 16px;
+  /* タイトルバー（z-index 3000）の下から。16px だと上半分が帯に隠れていた（2026-11-20） */
+  top: calc(var(--titlebar-h) + 12px);
   left: calc(50% + 116px);
   transform: translateX(-50%);
   z-index: 1000;
@@ -4002,7 +4301,9 @@ button.pot {
   padding: 8px 8px 8px 16px;
   border: 1px solid var(--line);
   border-radius: 16px;
-  background: var(--float);
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(18px) saturate(1.4);
+  backdrop-filter: blur(18px) saturate(1.4);
   color: var(--text);
   box-shadow: var(--shadow-float);
   font-size: 14px;
@@ -4126,8 +4427,18 @@ button.pot {
   padding: 4px;
   border: 1px solid var(--line);
   border-radius: 14px;
-  background: var(--float);
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(18px) saturate(1.4);
+  backdrop-filter: blur(18px) saturate(1.4);
   box-shadow: var(--shadow-float);
+  animation: menu-in 0.12s var(--ease);
+}
+
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
 }
 
 .ctx-menu button {
@@ -4142,6 +4453,7 @@ button.pot {
   font-size: 14px;
   text-align: left;
   cursor: pointer;
+  transition: background-color 0.1s var(--ease);
 }
 
 .ctx-menu button:hover:not(:disabled),
@@ -4184,8 +4496,12 @@ button.pot {
 
 @media (prefers-reduced-motion: reduce) {
   .live-dot,
-  .toast {
+  .toast,
+  .ctx-menu {
     animation: none;
+  }
+  .btn:active:not(:disabled) {
+    transform: none;
   }
 
   .mini-meter > span {
@@ -5138,19 +5454,35 @@ button.pot {
   border: none;
   border-radius: 12px;
   background: var(--panel);
+  box-shadow: 0 0 0 1px var(--edge);
   color: var(--text);
   text-align: left;
   overflow: hidden;
   cursor: pointer;
+  transition:
+    background-color 0.15s var(--ease),
+    box-shadow 0.18s var(--ease);
 }
 
 .ref-card:hover {
   background: var(--panel-2);
 }
 
-.ref-card.selected {
+/* 乗せたとき（ハートなどの札に乗っていても）は縁と影。持ち上げはしない（動かすと下の端でポインターが出入りしてちらつくため） */
+.ref-card:hover,
+.ref-cell:hover > .ref-card {
+  box-shadow:
+    0 0 0 1px var(--edge-strong),
+    0 14px 28px -16px rgb(0 0 0 / 0.7);
+}
+
+.ref-card.selected,
+.ref-cell:hover > .ref-card.selected {
   outline: 3px solid var(--accent);
   outline-offset: -3px;
+  box-shadow:
+    0 0 0 3px var(--accent-soft),
+    0 12px 26px -14px color-mix(in srgb, var(--accent) 75%, transparent);
 }
 
 .ref-card img {
@@ -6968,8 +7300,11 @@ button.pot {
   padding: 8px;
   border: 1px solid var(--line);
   border-radius: 14px;
-  background: var(--panel);
-  box-shadow: 0 16px 40px rgb(0 0 0 / 0.35);
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(18px) saturate(1.4);
+  backdrop-filter: blur(18px) saturate(1.4);
+  box-shadow: var(--shadow-float);
+  animation: menu-in 0.12s var(--ease);
 }
 
 .mp-search {
@@ -8090,77 +8425,27 @@ button.pot {
 }
 .exr-bar-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
 }
 .exr-now {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  justify-content: center;
+  gap: 8px 12px;
 }
-.exr-stars {
-  display: inline-flex;
-}
-.exr-star {
-  padding: 0 3px;
-  border: 0;
-  background: transparent;
-  color: var(--star-off);
-  font-size: 28px;
-  line-height: 1;
-  cursor: pointer;
-}
-.exr-star.on {
-  color: var(--warn);
-}
-.exr-god {
-  margin-left: 6px;
-  padding: 2px 10px;
-  border-radius: 8px;
-  font-size: 16px;
-  font-weight: 700;
-  box-shadow: inset 0 0 0 1px var(--line);
-}
-.exr-god.on {
-  background: linear-gradient(135deg, #b45309, #f59e0b);
-  color: #1a0e06;
-  box-shadow: none;
-}
-.exr-star:focus-visible {
-  outline: 2px solid var(--accent);
-  border-radius: 6px;
+.exr-count {
+  font-variant-numeric: tabular-nums;
 }
 .exr-chips {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
 }
-/* 「飽きた」と★の理由の札 */
-.exr-marks {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-.exr-marks-label {
-  margin-left: 6px;
-  font-size: 13px;
-}
-.exr-mark {
-  border: 1px solid transparent;
-  font: inherit;
-  font-size: 13px;
-  cursor: pointer;
-}
-.exr-mark:hover {
-  border-color: var(--line);
-}
-.exr-mark[aria-pressed="true"] {
-  background: transparent;
-  color: var(--accent-text);
-  border-color: var(--accent);
-}
+/* 「飽きた」（★の横。★の理由は★1 の ▾ のプルダウンで選ぶ。2026-11-20） */
 .exr-bored[aria-pressed="true"] {
   background: var(--accent);
   color: var(--on-accent, #1b1410);

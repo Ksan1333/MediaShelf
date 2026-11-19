@@ -9,7 +9,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { openMenu, toast } from "./Overlay";
 import { Icon } from "./icons";
 import { useFitHeight } from "../lib/useFitHeight";
-import { BORED, EXPLORE_MARKS, GOD, starText } from "./OutDetail";
+import { BORED, EXPLORE_MARKS, GOD, StarPicker, starText } from "./OutDetail";
 
 export { BORED, EXPLORE_MARKS };
 import { api, fileUrl, type Combo, type ExploreBase, type ExploreImage, type ExploreRun, type ExploreStats, type FactorStat, type FirePreset } from "../lib/api";
@@ -34,21 +34,6 @@ function ComboChips({ combo }: { combo: Combo }) {
           {g}: {w}
         </span>
       ))}
-    </span>
-  );
-}
-
-function Stars({ value, onRate }: { value: number; onRate: (r: number) => void }) {
-  return (
-    <span className="exr-stars" role="group" aria-label="★">
-      {[1, 2, 3, 4, 5].map((n) => (
-        <button key={n} type="button" className={`exr-star${n <= value ? " on" : ""}`} aria-label={`★${n}`} aria-pressed={n === value} onClick={() => onRate(n === value ? 0 : n)} title={`★${n}（キーの ${n}）`}>
-          ★
-        </button>
-      ))}
-      <button type="button" className={`exr-star exr-god${value >= GOD ? " on" : ""}`} aria-label="神" aria-pressed={value >= GOD} onClick={() => onRate(value >= GOD ? 0 : GOD)} title="神: ★5 を超えるとっておき（キーの 6）。夜なべでは★5 の 2 倍「良い」に数えます">
-        神
-      </button>
     </span>
   );
 }
@@ -457,31 +442,34 @@ export function ExploreReview({ onUse, active }: { onUse: (preset: FirePreset) =
                     ← 前へ
                   </button>
                   <div className="exr-now">
-                    <span className="muted">
+                    <span className="muted exr-count">
                       {index + 1} / {queue.length}
                     </span>
-                    <Stars value={ratingOf(cur)} onRate={(r) => void rate(cur, r, r > 0)} />
+                    {/* 窯出しと同じ★の部品。★1 の ▾ で★の理由を選ぶ（2026-11-20）。画像ごとに作り直して、開いたプルダウンを閉じる */}
+                    <StarPicker
+                      key={cur.id}
+                      value={ratingOf(cur)}
+                      onRate={(n) => {
+                        const now = ratingOf(cur);
+                        const off = n === now || (n >= GOD && now >= GOD);
+                        void rate(cur, off ? 0 : n, !off);
+                      }}
+                      marks={marksOf(cur)}
+                      onMark={(m) => toggleMark(cur, m)}
+                    />
+                    <button
+                      type="button"
+                      className="btn small exr-bored"
+                      aria-pressed={marksOf(cur).includes(BORED)}
+                      onClick={() => toggleBored(cur)}
+                      title="似た画像が続いて見飽きたとき（キーの A）。★を付けずに次へ進みます。良い・悪いには数えず、次の夜なべでこの LoRA・強さ・言葉を少し選びにくくして、ほかの組み合わせを多めに試します"
+                    >
+                      飽きた（A）
+                    </button>
                   </div>
                   <button type="button" className="btn" onClick={() => setIndex((i) => Math.min(i + 1, queue.length))}>
                     次へ →
                   </button>
-                </div>
-                <div className="exr-marks" role="group" aria-label="印">
-                  <button
-                    type="button"
-                    className="btn small exr-bored"
-                    aria-pressed={marksOf(cur).includes(BORED)}
-                    onClick={() => toggleBored(cur)}
-                    title="似た画像が続いて見飽きたとき（キーの A）。★を付けずに次へ進みます。良い・悪いには数えず、次の夜なべでこの LoRA・強さ・言葉を少し選びにくくして、ほかの組み合わせを多めに試します"
-                  >
-                    飽きた（A）
-                  </button>
-                  <span className="muted exr-marks-label">★の理由:</span>
-                  {EXPLORE_MARKS.map((m) => (
-                    <button key={m} type="button" className="chip exr-mark" aria-pressed={marksOf(cur).includes(m)} onClick={() => toggleMark(cur, m)} title="★といっしょに付けておくと、結果の画面で LoRA・言葉ごとに数えます">
-                      {m}
-                    </button>
-                  ))}
                 </div>
                 <ComboChips combo={cur.combo} />
               </div>

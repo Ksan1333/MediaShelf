@@ -2,7 +2,7 @@
 // （1 枚のときの操作をすべて、まとめてできる。焼き直しは焼成の予約に、アップスケールは順番待ちに入れる）。
 // 焼いた画像のビュワー（OutViewer）とも、生成の設定・LLM のレビュー・★の出し方を合わせる。
 // 「言葉で直して焼き直す」: どう直すかを日本語で書くと、LLM がプロンプトを直して焼成の予約に入れる（1 枚でも、まとめてでも）。
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { Icon } from "./icons";
 import { RefThumb } from "./RefMedia";
 import { SameRefs } from "./SameRefs";
@@ -156,13 +156,42 @@ function RokuroButtons({ img, ops }: { img: ImageRecord; ops: ImageOps }) {
   );
 }
 
-/** ★（押すと付ける。同じ★をもう一度押すと外す）。onHover で、ポインター・フォーカスのある★を知らせる */
+/** el のまわりで、はみ出すと切れる（またはスクロールになる）枠と窓の重なり。プルダウンを上下どちらに開くか決めるのに使う */
+function visibleArea(el: HTMLElement): { top: number; bottom: number } {
+  let top = 0;
+  let bottom = window.innerHeight;
+  for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+    const st = getComputedStyle(p);
+    if (st.overflowY === "visible" && st.overflowX === "visible") continue;
+    const r = p.getBoundingClientRect();
+    top = Math.max(top, r.top);
+    bottom = Math.min(bottom, r.bottom);
+  }
+  return { top, bottom };
+}
+
+/** ★の形（字の★はフォントで形と太さが変わるので、角を丸めた絵で描く） */
+function StarGlyph() {
+  return (
+    <svg className="star-glyph" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M12 3.4 14.51 9.44 21.04 9.96 16.07 14.22 17.58 20.59 12 17.18 6.42 20.59 7.93 14.22 2.97 9.96 9.49 9.44Z" />
+    </svg>
+  );
+}
+
+/**
+ * ★（押すと付ける。同じ★をもう一度押すと外す）。onHover で、ポインター・フォーカスのある★を知らせる。
+ * ★は 1 つずつ札（.star-box）に入れ、★1 と ▾（★の理由のプルダウン）は同じ札に入れる。
+ * ポインター・フォーカスのある★までを光らせ、押すと外れる★は灰色に戻して、押すとどうなるかを先に見せる（2026-11-20）
+ */
 export function StarPicker({
   value,
   onRate,
   onHover,
   disabled = false,
   small = false,
+  god = true,
+  guide = true,
   marks,
   onMark,
 }: {
@@ -171,12 +200,34 @@ export function StarPicker({
   onHover?: (n: number | null) => void;
   disabled?: boolean;
   small?: boolean;
+  /** 神（★5 の上）を出すか。レシピは★5 まで */
+  god?: boolean;
+  /** ★の説明（ポインターを乗せたときの★の付け方の目安）を出すか。画像・動画の★だけ */
+  guide?: boolean;
   /** 付けている印。onMark があれば、★1 の右に ▾ を出して印を選べる */
   marks?: string[];
   onMark?: (mark: string) => void;
 }) {
   const [open, setOpen] = useState(false);
+  // ポインター・フォーカスのある★（そこまでを光らせる。神なら★5 まで光らせて神も光らせる）
+  const [hov, setHov] = useState<number | null>(null);
+  const hover = (n: number | null) => {
+    setHov(n);
+    onHover?.(n);
+  };
   const box = useRef<HTMLDivElement>(null);
+  const pop = useRef<HTMLDivElement>(null);
+  // 下に入りきらず、上のほうが広ければ上に開く（ビュワーの下の帯・夜なべのチェックなど、下が切れる所で）
+  const [up, setUp] = useState(false);
+  useLayoutEffect(() => {
+    if (!open || !box.current || !pop.current) return;
+    const r = box.current.getBoundingClientRect();
+    const area = visibleArea(box.current);
+    const need = pop.current.offsetHeight + 8;
+    const below = area.bottom - r.bottom;
+    const above = r.top - area.top;
+    setUp(below < need && above > below);
+  }, [open]);
   // 外を押すか Esc で閉じる
   useEffect(() => {
     if (!open) return;
@@ -211,62 +262,99 @@ export function StarPicker({
       disabled={disabled}
       title={have.length > 0 ? `付けている理由: ${have.join("・")}` : "★の理由を選ぶ"}
       onClick={() => setOpen((v) => !v)}
+      onMouseEnter={() => hover(null)}
     >
-      ▾{have.length > 0 && <span className="stars-more-count">{have.length}</span>}
+      {have.length > 0 && <span className="stars-more-count">{have.length}</span>}
+      <svg className="stars-more-chevron" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+        <path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
     </button>
   );
+  // ★の札の見た目: on は付いている★、pv はポインターのある★まで（付く★）
+  const previewing = hov != null && !disabled;
+  const lit = (n: number) => previewing && n <= Math.min(hov ?? 0, 5);
+  // ★か神を押したら、開いている★の理由のプルダウンは閉じる（理由を選んでから★を付ける流れ）
+  const rate = (n: number) => {
+    setOpen(false);
+    onRate(n);
+  };
+  const boxClass = (n: number) => `star-box${n <= value ? " on" : ""}${lit(n) ? " pv" : ""}`;
+  const starTitle = (n: number) =>
+    !guide
+      ? n === value
+        ? `★${n}（もう一度押すと外す）`
+        : `★${n}`
+      : n === value
+        ? `★${n} ${ratingName(n)}（もう一度押すと外す）`
+        : `★${n} ${ratingName(n)}: ${RATING_GUIDE.find((g) => g.n === n)?.rule ?? ""}`;
   return (
-    <div ref={box} className={`stars${small ? " small" : ""}`} role="group" aria-label="評価（1〜5 のキーと、神は 6 のキーでも付けられます）" onMouseLeave={() => onHover?.(null)}>
+    <div
+      ref={box}
+      className={`star-picker${small ? " small" : ""}${previewing ? " previewing" : ""}`}
+      role="group"
+      aria-label={god ? "評価（1〜5 のキーと、神は 6 のキーでも付けられます）" : "評価"}
+      onMouseLeave={() => hover(null)}
+    >
       {[1, 2, 3, 4, 5].map((n) => {
         const star = (
-        <button
-          key={n}
-          type="button"
-          className={`star${n <= value ? " on" : ""}`}
-          aria-label={`星${n}（${ratingName(n)}）`}
-          aria-pressed={n === value}
-          disabled={disabled}
-          title={n === value ? `★${n} ${ratingName(n)}（もう一度押すと外す）` : `★${n} ${ratingName(n)}: ${RATING_GUIDE.find((g) => g.n === n)?.rule ?? ""}`}
-          onClick={() => onRate(n)}
-          onMouseEnter={() => onHover?.(n)}
-          onFocus={() => onHover?.(n)}
-          onBlur={() => onHover?.(null)}
-        >
-          ★
-        </button>
+          <button
+            key={n}
+            type="button"
+            className={`star${n <= value ? " on" : ""}${lit(n) ? " pv" : ""}`}
+            aria-label={guide ? `星${n}（${ratingName(n)}）` : `星${n}`}
+            aria-pressed={n === value}
+            disabled={disabled}
+            title={starTitle(n)}
+            onClick={() => rate(n)}
+            onMouseEnter={() => hover(n)}
+            onFocus={() => hover(n)}
+            onBlur={() => hover(null)}
+          >
+            <StarGlyph />
+          </button>
         );
-        // ★1 と ▾ は 1 つの枠に入れる
+        // ★1 と ▾ は 1 つの札に入れる
         return n === 1 && markButton ? (
-          <span key={n} className={`star-box with-more${open ? " open" : ""}`}>
+          <span key={n} className={`${boxClass(n)} with-more${open ? " open" : ""}`}>
             {star}
             {markButton}
           </span>
         ) : (
-          <span key={n} className="star-box">
+          <span key={n} className={boxClass(n)}>
             {star}
           </span>
         );
       })}
-      <button
-        type="button"
-        className={`god${value >= GOD ? " on" : ""}`}
-        aria-label="神（★5 を超えるとっておき）"
-        aria-pressed={value >= GOD}
-        disabled={disabled}
-        title={value >= GOD ? "神（もう一度押すと外す）" : `神: ${RATING_GUIDE[0].rule}`}
-        onClick={() => onRate(GOD)}
-        onMouseEnter={() => onHover?.(GOD)}
-        onFocus={() => onHover?.(GOD)}
-        onBlur={() => onHover?.(null)}
-      >
-        神
-      </button>
+      {god && (
+        <span className={`star-box god-box${value >= GOD ? " on" : ""}${previewing && hov === GOD ? " pv" : ""}`}>
+          <button
+            type="button"
+            className={`god${value >= GOD ? " on" : ""}${previewing && hov === GOD ? " pv" : ""}`}
+            aria-label="神（★5 を超えるとっておき）"
+            aria-pressed={value >= GOD}
+            disabled={disabled}
+            title={value >= GOD ? "神（もう一度押すと外す）" : `神: ${RATING_GUIDE[0].rule}`}
+            onClick={() => rate(GOD)}
+            onMouseEnter={() => hover(GOD)}
+            onFocus={() => hover(GOD)}
+            onBlur={() => hover(null)}
+          >
+            神
+          </button>
+        </span>
+      )}
       {open && onMark && (
-        <div className="stars-pop" role="listbox" aria-multiselectable="true" aria-label="★の理由">
+        <div ref={pop} className={`stars-pop${up ? " up" : ""}`} role="listbox" aria-multiselectable="true" aria-label="★の理由">
           <div className="stars-pop-label">★の理由（いくつでも）</div>
           {EXPLORE_MARKS.map((m) => (
             <button key={m} type="button" role="option" className="stars-pop-item" aria-selected={have.includes(m)} onClick={() => onMark(m)}>
-              <span className="stars-pop-check" aria-hidden="true">{have.includes(m) ? "✓" : ""}</span>
+              <span className="stars-pop-check" aria-hidden="true">
+                {have.includes(m) && (
+                  <svg width="12" height="12" viewBox="0 0 12 12">
+                    <path d="M2.5 6.2 5 8.6 9.6 3.6" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                )}
+              </span>
               {m}
             </button>
           ))}

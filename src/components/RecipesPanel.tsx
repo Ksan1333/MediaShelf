@@ -3,6 +3,7 @@
 // 2026-11-18 に、レシピ帳（レシピ・キャラクター・作例）を窯出しにまとめた（作例は窯出しの「作例」、キャラクターは「キャラクター」のタブ）。
 import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { ask, openMenu, toast } from "./Overlay";
+import { StarPicker } from "./OutDetail";
 import { api, BASE_MODELS, type Recipe, type RecipeInput } from "../lib/api";
 
 type Sort = "recent" | "uses" | "rating" | "name";
@@ -268,20 +269,7 @@ function RecipeDialog({
             </div>
             <div className="field">
               <span style={{ fontSize: 14 }}>評価</span>
-              <div className="stars" role="group" aria-label="評価">
-                {[1, 2, 3, 4, 5].map((n) => (
-                  <button
-                    key={n}
-                    type="button"
-                    className={n <= input.rating ? "on" : ""}
-                    aria-label={`星${n}`}
-                    aria-pressed={n <= input.rating}
-                    onClick={() => onPatch({ rating: input.rating === n ? 0 : n })}
-                  >
-                    ★
-                  </button>
-                ))}
-              </div>
+              <StarPicker value={input.rating} god={false} guide={false} onRate={(n) => onPatch({ rating: input.rating === n ? 0 : n })} />
             </div>
           </div>
           <div className="field">
