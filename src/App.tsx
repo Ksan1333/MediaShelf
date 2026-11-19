@@ -66,7 +66,7 @@ const OUT_ITEMS: Record<OutTab, { label: string; icon: IconName; note: string; t
   recipes: { label: "レシピ", icon: "book", note: "保存したプロンプト（本文とベースモデル）", tile: "#B05A28" },
   groups: { label: "組", icon: "layers", note: "LoRA の組と言葉の組（ワイルドカード）。夜なべで読み込み、言葉の組は本文に __名前__ と書いても使える", tile: "#6A7F3A" },
   characters: { label: "キャラクター", icon: "user", note: "キャラクターシート（見た目のタグと LoRA）", tile: "#B84A66" },
-  trends: { label: "傾向", icon: "chart", note: "★の高い画像の傾向・LoRA ごとの棄却率と相性の悪い組み合わせ", tile: "#2B7898" },
+  trends: { label: "傾向", icon: "chart", note: "残りやすさと★に効くもの・LoRA のジャンルごとの成績と相性", tile: "#2B7898" },
 };
 
 /** サイドバーの見出し（窯出し・見本・分析は OUT_SECTIONS から） */

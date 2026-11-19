@@ -25,14 +25,10 @@ const SCHEMA_VERSION: i64 = 15;
 pub const UNSEEN_RUNS: &str = "SELECT r.id FROM runs r WHERE r.explore IS NOT NULL AND NOT EXISTS (
     SELECT 1 FROM images j WHERE j.run_id = r.id AND (j.rating > 0 OR j.marks IS NOT NULL OR (j.auto_verdict IS NOT NULL AND j.verdict <> j.auto_verdict)))";
 
-/// 分析で数えない画像（まだ見ていない夜なべの、★のない焼き上がり）の条件。images は i と呼ぶ
+/// 分析で数えない画像（まだ見ていない夜なべの、★のない焼き上がり）の条件。images は i と呼ぶ。
+/// 2026-11-20 に「飽きた」をなくし、★を付けずに「飽きた」を付けた画像も数えるようにした（前に付けた印は [`marks_of`] で読まない）
 const UNSEEN_IMAGE: &str = "(i.combo IS NOT NULL AND i.rating = 0 AND i.verdict = 'fired' AND COALESCE(i.run_id IN (SELECT r.id FROM runs r WHERE r.explore IS NOT NULL AND NOT EXISTS (
     SELECT 1 FROM images j WHERE j.run_id = r.id AND (j.rating > 0 OR j.marks IS NOT NULL OR (j.auto_verdict IS NOT NULL AND j.verdict <> j.auto_verdict)))), 0))";
-
-/// 分析で数えない画像: まだ見ていない夜なべの★のない焼き上がりと、★を付けずに「飽きた」を付けた画像（良し悪しでなく、見飽きただけのため）
-const SKIP_IMAGE: &str = "((i.combo IS NOT NULL AND i.rating = 0 AND i.verdict = 'fired' AND COALESCE(i.run_id IN (SELECT r.id FROM runs r WHERE r.explore IS NOT NULL AND NOT EXISTS (
-    SELECT 1 FROM images j WHERE j.run_id = r.id AND (j.rating > 0 OR j.marks IS NOT NULL OR (j.auto_verdict IS NOT NULL AND j.verdict <> j.auto_verdict)))), 0))
-    OR (i.rating = 0 AND i.verdict = 'fired' AND instr(COALESCE(i.marks, ''), '\"飽きた\"') > 0))";
 
 /// 作例: サイトの画面で保存した画像（いまは Civitai だけ）と、その生成情報。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -226,7 +222,7 @@ pub struct ImageRecord {
     pub init_image: Option<String>,
     #[serde(default)]
     pub init_denoise: Option<f32>,
-    /// 自分で付けた印（「飽きた」と★の理由。スキーマ v15 より前・付けていなければ空）
+    /// 自分で付けた印（★の理由。スキーマ v15 より前・付けていなければ空）
     #[serde(default)]
     pub marks: Vec<String>,
 }
@@ -825,7 +821,7 @@ const MIGRATIONS: &[(i64, &str)] = &[
         "ALTER TABLE runs ADD COLUMN explore TEXT;
     ALTER TABLE images ADD COLUMN combo TEXT;",
     ),
-    // v15: 自分で付ける印（「飽きた」と★の理由。JSON の文字列の並び。なければ NULL）
+    // v15: 自分で付ける印（★の理由。2026-11-20 までは「飽きた」も。JSON の文字列の並び。なければ NULL）
     (15, "ALTER TABLE images ADD COLUMN marks TEXT;"),
 ];
 
@@ -844,7 +840,8 @@ pub struct ExploreRun {
     pub cracked: u32,
     /// ★を付けた枚数
     pub rated: u32,
-    /// まだ見ていない焼き上がり（★も印もない）の枚数。0 なら評価済み
+    /// ★のない焼き上がりの枚数（夜なべのチェックの「まだ★のないものだけ」と同じ）。0 なら評価済み。
+    /// 2026-11-20 に「飽きた」をなくし、印（★の理由・前の「飽きた」）は見ないようにした
     #[serde(default)]
     pub left: u32,
     /// 夜なべの設定ともとの焼き方（JSON。画面がそのまま読む）
@@ -863,13 +860,19 @@ pub struct ExploreImage {
     pub positive: String,
     pub combo: crate::explore::Combo,
     pub created_at: i64,
-    /// 自分で付けた印（「飽きた」と★の理由）
+    /// 自分で付けた印（★の理由）
     pub marks: Vec<String>,
 }
 
-/// 印（JSON）を読む。なければ空
+/// 2026-11-20 になくした「飽きた」の印。前の版で付けたものは DB に残してあるが、読むときに捨てる
+/// （画面・夜なべの学び・数え方のどこにも出さない。その画像の印を付け直すと消える）
+const OLD_BORED: &str = "飽きた";
+
+/// 印（JSON）を読む。なければ空。前の版の「飽きた」は捨てる
 fn marks_of(v: Option<String>) -> Vec<String> {
-    v.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    let mut m: Vec<String> = v.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    m.retain(|x| x != OLD_BORED);
+    m
 }
 
 pub struct Store {
@@ -952,7 +955,7 @@ impl Store {
                     COALESCE(SUM(i.verdict = 'fired'), 0),
                     COALESCE(SUM(i.verdict = 'cracked'), 0),
                     COALESCE(SUM(i.rating > 0), 0),
-                    COALESCE(SUM(i.verdict = 'fired' AND i.rating = 0 AND i.marks IS NULL), 0)
+                    COALESCE(SUM(i.verdict = 'fired' AND i.rating = 0), 0)
              FROM runs r LEFT JOIN images i ON i.run_id = r.id AND i.combo IS NOT NULL AND i.reasons NOT LIKE '%生成に失敗%'
              WHERE r.explore IS NOT NULL
              GROUP BY r.id ORDER BY r.created_at DESC, r.id DESC",
@@ -1345,10 +1348,10 @@ impl Store {
         )? == 1)
     }
 
-    /// 自分で付ける印（「飽きた」と★の理由）。同じものは 1 つにし、空なら消す。存在しない画像なら false
+    /// 自分で付ける印（★の理由）。同じものは 1 つにし、空なら消す。前の版の「飽きた」は付けない。存在しない画像なら false
     pub fn set_marks(&self, id: i64, marks: &[String]) -> Result<bool> {
         let mut list: Vec<String> = Vec::new();
-        for m in marks.iter().map(|m| m.trim()).filter(|m| !m.is_empty()) {
+        for m in marks.iter().map(|m| m.trim()).filter(|m| !m.is_empty() && *m != OLD_BORED) {
             if !list.iter().any(|x| x == m) {
                 list.push(m.chars().take(40).collect());
             }
@@ -1464,7 +1467,7 @@ impl Store {
         let sql = format!(
             "SELECT i.verdict, i.rating, i.checkpoint, i.sampler, i.scheduler, i.steps, i.cfg, i.width, i.height, i.positive, i.loras, i.reasons,
                     i.created_at, i.run_id, i.combo
-             FROM images i WHERE NOT {SKIP_IMAGE} ORDER BY i.id"
+             FROM images i WHERE NOT {UNSEEN_IMAGE} ORDER BY i.id"
         );
         let mut stmt = self.conn.prepare(&sql)?;
         let rows = stmt.query_map([], |r| {
@@ -1511,7 +1514,7 @@ impl Store {
     /// 相性のチェック（`compat`）に使う行。`trend_rows` から、判定・モデル・LoRA だけを読む（焼成の画面で設定を変えるたびに読むため）。
     /// 生成に失敗したもの（画像ができていない）は除く
     pub fn compat_rows(&self) -> Result<Vec<crate::trend::TrendRow>> {
-        let sql = format!("SELECT i.verdict, i.checkpoint, i.loras FROM images i WHERE instr(i.reasons, '生成に失敗') = 0 AND NOT {SKIP_IMAGE}");
+        let sql = format!("SELECT i.verdict, i.checkpoint, i.loras FROM images i WHERE instr(i.reasons, '生成に失敗') = 0 AND NOT {UNSEEN_IMAGE}");
         let mut stmt = self.conn.prepare(&sql)?;
         let rows = stmt.query_map([], |r| {
             Ok(crate::trend::TrendRow {
@@ -2610,8 +2613,9 @@ mod tests {
     }
 
     #[test]
-    fn marks_bored_and_god() {
-        use crate::explore::{Combo, ComboLora, BORED, GOD};
+    fn marks_and_god() {
+        use crate::explore::{Combo, ComboLora, GOD};
+        const BROKEN: &str = "破綻（手・顔・体）";
         let s = Store::open_in_memory().unwrap();
         let none: Vec<String> = vec![];
         let run = s.create_run("1girl", 300, 300, 5).unwrap();
@@ -2623,21 +2627,30 @@ mod tests {
         }
         assert_eq!(s.unseen_count().unwrap(), 3);
         assert_eq!(s.explore_runs().unwrap()[0].left, 3);
-        // 「飽きた」を付けたら、その回は見たとみなす。★のない「飽きた」は分析にも夜なべの見込みにも数えない
-        assert!(s.set_marks(ids[0], &[BORED.into(), " ".into(), BORED.into()]).unwrap());
+        // 印（★の理由）を付けたら、その回は見たとみなす。★のない焼き上がりは残したもの（★3 と同じ）として数える
+        assert!(s.set_marks(ids[0], &[BROKEN.into(), " ".into(), BROKEN.into()]).unwrap());
         assert_eq!(s.unseen_count().unwrap(), 0);
-        // 夜なべの一覧の「未評価」: ★も印もない焼き上がりの数
-        assert_eq!(s.explore_runs().unwrap()[0].left, 2);
-        assert_eq!(s.trend_rows().unwrap().len(), 2);
-        assert_eq!(s.compat_rows().unwrap().len(), 2);
+        // 夜なべの一覧の「未評価」: ★のない焼き上がりの数（★の理由だけでは減らない。チェックの「まだ★のないものだけ」と同じ）
+        assert_eq!(s.explore_runs().unwrap()[0].left, 3);
+        assert_eq!(s.trend_rows().unwrap().len(), 3);
+        assert_eq!(s.compat_rows().unwrap().len(), 3);
         let imgs = s.explore_images(Some(run)).unwrap();
-        assert_eq!(imgs[0].marks, vec![BORED.to_string()]);
+        assert_eq!(imgs[0].marks, vec![BROKEN.to_string()]);
         assert!(imgs[1].marks.is_empty());
         let out = s.explore_outcomes(Some(run)).unwrap();
         assert!(out.iter().all(|o| o.reviewed));
-        assert_eq!(out.iter().filter(|o| o.bored()).count(), 1);
-        assert_eq!(out.iter().filter_map(|o| o.score()).count(), 2);
-        // ★を付ければ分析にも数える。印を空にすると消える
+        assert_eq!(out.iter().filter_map(|o| o.score()).count(), 3);
+        // 前の版の「飽きた」は読むときに捨て、数え方にも効かない（DB の値は残す）。新しくは付けない
+        s.conn.execute("UPDATE images SET marks = '[\"飽きた\"]' WHERE id = ?1", params![ids[1]]).unwrap();
+        assert!(s.explore_images(Some(run)).unwrap()[1].marks.is_empty());
+        assert!(s.image(ids[1]).unwrap().unwrap().marks.is_empty());
+        assert_eq!(s.explore_outcomes(Some(run)).unwrap().iter().filter_map(|o| o.score()).count(), 3);
+        assert_eq!(s.trend_rows().unwrap().len(), 3);
+        assert!(s.set_marks(ids[1], &["飽きた".into(), BROKEN.into()]).unwrap());
+        let raw: Option<String> = s.conn.query_row("SELECT marks FROM images WHERE id = ?1", params![ids[1]], |r| r.get(0)).unwrap();
+        assert_eq!(raw.as_deref(), Some("[\"破綻（手・顔・体）\"]"));
+        assert!(s.set_marks(ids[1], &[]).unwrap());
+        // ★を付けても分析の枚数は同じ。印を空にすると消える
         s.set_rating(ids[0], 2).unwrap();
         assert_eq!(s.trend_rows().unwrap().len(), 3);
         assert!(s.set_marks(ids[0], &[]).unwrap());
@@ -2646,7 +2659,7 @@ mod tests {
         s.set_rating(ids[1], 9).unwrap();
         assert_eq!(s.explore_images(Some(run)).unwrap()[1].rating, GOD);
         assert_eq!(s.explore_runs().unwrap()[0].left, 1);
-        assert!(!s.set_marks(9999, &[BORED.into()]).unwrap());
+        assert!(!s.set_marks(9999, &[BROKEN.into()]).unwrap());
     }
 
     #[test]
@@ -3297,9 +3310,9 @@ mod tests {
         assert_eq!(ids(&starred(Some(0)), 10), vec![i_more]);
         assert_eq!(s.out_facets(&starred(Some(6)), 10).unwrap().days.iter().map(|d| d.count).sum::<u32>(), 1);
         // 一覧の画像に印が載る
-        s.set_marks(god, &[crate::explore::BORED.into()]).unwrap();
+        s.set_marks(god, &["キャラが似ていない".into()]).unwrap();
         let img = s.image(god).unwrap().unwrap();
-        assert_eq!(img.marks, vec![crate::explore::BORED.to_string()]);
+        assert_eq!(img.marks, vec!["キャラが似ていない".to_string()]);
     }
 
     #[test]

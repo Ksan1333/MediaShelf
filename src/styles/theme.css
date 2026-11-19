@@ -2194,11 +2194,10 @@ kbd {
   display: block;
 }
 
-/* ---- ★の部品（StarPicker: 窯出しの右の欄・ビュワー・まとめて★・夜なべのチェック・動画・レシピ）。2026-11-20 に作り直した ----
- * ★は 1 つずつ角丸の札に入れ、★1 と ▾（★の理由のプルダウン）は同じ札に、神も札に入れる。
- * 札の枠は ::after で子のボタンの上に描く（ポインターを乗せたボタンの地で、枠が消えたり欠けたりしないように）。
+/* ---- ★の札の並び（StarPicker: レシピの★。窯出しと夜なべは下の★のプルダウン）。2026-11-20 に作り直した ----
+ * ★は 1 つずつ角丸の札に入れる。札の枠は ::after で子のボタンの上に描く（ポインターを乗せたボタンの地で、枠が消えたり欠けたりしないように）。
  * ポインター・フォーカスのある★までを金色に光らせ（.pv）、そのとき外れる★は灰色に戻して、押すとどうなるかを先に見せる。
- * 付いている★の札は金色にうっすら染める。神は付けると金のグラデーションの札になる */
+ * 付いている★の札は金色にうっすら染める */
 .star-picker {
   position: relative;
   display: inline-flex;
@@ -2348,165 +2347,251 @@ kbd {
   filter: none;
 }
 
-/* 神（★5 の上）。★の札と少し離す */
-.god-box {
-  margin-left: 3px;
+/* ---- ★のプルダウン（StarSelect: 窯出しの右の欄・ビュワー・まとめて★・動画・夜なべのチェック）。2026-11-20 ----
+ * 欄（選ぶ欄と同じ形）に今の★を出し、押すと「神・★5〜★1・★を外す」と★の理由を並べた一覧を開く。
+ * 一覧は body に出し（position: fixed）、切れる枠の外に出す。すりガラスの面に、行ごとに★の付け方とキーを添える */
+.star-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  width: auto;
+  max-width: 100%;
+  min-height: 40px;
+  padding-left: 12px;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
 }
 
-.star-box > button.god,
-.star-picker.small .star-box > button.god {
-  width: auto;
-  min-width: 40px;
-  padding: 0 11px;
-  color: var(--sub);
-  font-size: 15px;
-  font-weight: 700;
+/* ビュワーの操作の帯（ほかのボタンと同じ高さ） */
+.star-select.small {
+  min-height: 36px;
+  font-size: 13px;
+}
+
+.star-select.rated,
+.star-select.god {
+  border-color: var(--star-line);
+  background-color: color-mix(in srgb, var(--star-on) 8%, var(--bg));
+}
+
+.star-select.open {
+  border-color: var(--accent);
+  box-shadow:
+    var(--recess),
+    0 0 0 3px var(--accent-soft);
+}
+
+.star-select:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.ss-stars {
+  display: inline-flex;
+  flex: none;
+  gap: 1px;
+}
+
+.ss-star {
+  width: 17px;
+  height: 17px;
+  color: var(--star-off);
+  fill: currentColor;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linejoin: round;
+}
+
+.ss-star.on {
+  color: var(--star-on);
+  stroke: var(--star-edge);
+}
+
+.star-select .ss-star.on {
+  filter: drop-shadow(0 0 3px var(--star-glow));
+}
+
+.star-select.small .ss-star {
+  width: 15px;
+  height: 15px;
+}
+
+/* 神（★5 の上）: 金のグラデーションの札 */
+.ss-god {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  min-width: 32px;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #b45309, #f59e0b 55%, #fcd34d);
+  box-shadow:
+    0 3px 10px -4px rgb(245 158 11 / 0.7),
+    inset 0 1px 0 rgb(255 255 255 / 0.35);
+  color: #1a0e06;
+  font-size: 13px;
+  font-weight: 800;
   letter-spacing: 0.04em;
 }
 
-.star-picker.small .star-box > button.god {
-  min-width: 34px;
-  padding: 0 9px;
-  font-size: 14px;
+.star-select-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.star-box > button.god.pv {
-  color: var(--warn);
-}
-
-.god-box.on {
-  background: linear-gradient(135deg, #b45309, #f59e0b 55%, #fcd34d);
-  box-shadow:
-    0 6px 16px -6px rgb(245 158 11 / 0.7),
-    inset 0 1px 0 rgb(255 255 255 / 0.35);
-}
-
-.god-box.on::after {
-  border-color: rgb(255 255 255 / 0.18);
-}
-
-.star-box > button.god.on {
-  color: #1a0e06;
-}
-
-.star-picker.previewing .star-box > button.god.on:not(.pv) {
+.star-select:not(.rated):not(.god) .star-select-text {
   color: var(--sub);
+  font-weight: 500;
 }
 
-/* ▾（★の理由を選ぶ）。★1 と同じ札の右に、細い線で区切って置く。理由を付けていれば数を出す */
-.star-box > button.stars-more {
-  flex-direction: column;
-  gap: 2px;
-  width: 22px;
-  border-left: 1px solid var(--line);
-  color: var(--sub);
-}
-
-.star-picker.small .star-box > button.stars-more {
-  width: 20px;
-}
-
-.star-box > button.stars-more:not(:disabled):hover {
-  background: var(--panel-2);
-  color: var(--text);
-}
-
-.star-box > button.stars-more.on {
-  color: var(--accent-text);
-}
-
-.star-box > button.stars-more[aria-expanded="true"] {
-  background: var(--accent-soft);
-  color: var(--accent-text);
-}
-
-.star-box.with-more.open::after {
-  border-color: var(--accent);
-}
-
-.stars-more-chevron {
+/* 付けている★の理由の数 */
+.star-select-reasons {
   flex: none;
-  transition: transform 0.18s ease;
+  padding: 1px 8px;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px var(--accent);
+  color: var(--accent-text);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.45;
 }
 
-.stars-more[aria-expanded="true"] .stars-more-chevron {
-  transform: rotate(180deg);
-}
-
-.stars-more-count {
-  min-width: 14px;
-  height: 14px;
-  padding: 0 3px;
-  border-radius: 7px;
-  background: var(--accent);
-  color: var(--on-accent);
-  font-size: 10px;
-  font-weight: 700;
-  line-height: 14px;
-  text-align: center;
-}
-
-/* ▾ で開くプルダウン（すりガラス。★の理由を縦に並べ、選んだものはチェックボックスに ✓）。
- * 下に入りきらなければ上に開く（.up。ビュワーの下の帯・夜なべのチェックなど） */
-.stars-pop {
-  position: absolute;
-  z-index: 30;
-  top: calc(100% + 6px);
-  left: 0;
-  min-width: 236px;
+.ss-pop {
+  position: fixed;
+  z-index: 1000;
   display: flex;
   flex-direction: column;
   gap: 1px;
+  min-width: 300px;
+  max-width: calc(100vw - 16px);
   padding: 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   border: 1px solid var(--line);
   border-radius: 14px;
-  background: var(--glass);
+  /* 文字が多いので、すりガラスを濃くする（下の画像の色で読みにくくならないように） */
+  background: color-mix(in srgb, var(--float) 94%, transparent);
   -webkit-backdrop-filter: blur(18px) saturate(1.4);
   backdrop-filter: blur(18px) saturate(1.4);
   box-shadow: var(--shadow-float);
-  transform-origin: 16px 0;
-  animation: float-in 0.14s ease-out;
+  animation: menu-in 0.12s var(--ease);
 }
 
-.stars-pop.up {
-  top: auto;
-  bottom: calc(100% + 6px);
-  transform-origin: 16px 100%;
-  animation-name: float-in-up;
+.ss-pop:focus {
+  outline: none;
 }
 
-.stars-pop-label {
-  padding: 4px 8px 6px;
+.ss-head {
+  display: flex;
+  flex: none;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 5px 10px 4px;
   color: var(--sub);
   font-size: 13px;
 }
 
-.stars-pop-item {
-  display: flex;
+.ss-item {
+  display: grid;
+  flex: none;
+  grid-template-columns: 16px 89px 4.2em minmax(0, 1fr) auto;
   align-items: center;
   gap: 10px;
-  padding: 8px 12px 8px 8px;
+  min-height: 36px;
+  padding: 0 8px;
   border: none;
   border-radius: 9px;
   background: transparent;
   color: var(--text);
+  font: inherit;
   font-size: 14px;
   text-align: left;
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color 0.12s ease;
+  transition: background-color 0.12s var(--ease);
 }
 
-.stars-pop-item:hover {
+.ss-item:hover:not(:disabled) {
   background: var(--panel-2);
 }
 
-.stars-pop-item:focus-visible {
-  outline-offset: -2px;
+.ss-item:focus-visible {
+  outline: none;
+  background: var(--panel-2);
+  box-shadow: inset 0 0 0 2px var(--accent);
 }
 
-.stars-pop-check {
+.ss-item:disabled {
+  color: var(--sub);
+  cursor: default;
+}
+
+/* 選んでいる★の行 */
+.ss-level.on,
+.ss-level.on:hover:not(:disabled) {
+  background: var(--star-tint-hi);
+}
+
+.ss-tick {
+  display: grid;
+  place-items: center;
+  color: var(--accent-text);
+}
+
+.ss-level .ss-god {
+  justify-self: start;
+}
+
+.ss-name {
+  font-weight: 700;
+}
+
+.ss-rule {
+  overflow: hidden;
+  color: var(--sub);
+  font-size: 13px;
+  text-overflow: ellipsis;
+}
+
+.ss-key {
+  display: inline-grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 5px;
+  border-radius: 6px;
+  box-shadow:
+    inset 0 0 0 1px var(--line),
+    inset 0 -2px 0 var(--line);
+  color: var(--sub);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.ss-clear {
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+}
+
+.ss-sep {
   flex: none;
+  height: 1px;
+  margin: 5px 8px;
+  background: var(--line);
+}
+
+/* ★の理由（チェックボックス） */
+.ss-reason {
+  grid-template-columns: 18px minmax(0, 1fr);
+}
+
+.ss-box {
   display: grid;
   place-items: center;
   width: 18px;
@@ -2519,32 +2604,16 @@ kbd {
     border-color 0.12s ease;
 }
 
-.stars-pop-item[aria-selected="true"] .stars-pop-check {
+.ss-reason[aria-checked="true"] .ss-box {
   border-color: var(--accent);
   background: var(--accent);
 }
 
-/* 浮かぶもの（プルダウン・メニュー）が開くときの動き */
-@keyframes float-in {
-  from {
-    opacity: 0;
-    transform: translateY(-4px) scale(0.98);
-  }
-}
-
-@keyframes float-in-up {
-  from {
-    opacity: 0;
-    transform: translateY(4px) scale(0.98);
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .stars-pop {
+  .ss-pop {
     animation: none;
   }
-  .star-glyph,
-  .stars-more-chevron {
+  .star-glyph {
     transition: none;
   }
 }
@@ -2764,55 +2833,16 @@ kbd {
   cursor: default;
 }
 
-/* ---- 傾向 ---- */
-.bar-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 120px auto;
-  align-items: center;
-  gap: 10px;
-  font-size: 13px;
-}
-
-.bar-row .name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.bar {
-  height: 8px;
-  border-radius: 999px;
-  background: var(--panel-2);
-  overflow: hidden;
-}
-
-.bar > span {
-  display: block;
-  height: 100%;
-  background: var(--accent);
-}
-
-/* LoRA ごとの棄却率: 棒は棄却率。棄却されやすいものは赤 */
-.compat-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.compat-row .bar > span {
-  background: var(--ash);
-}
-
-.compat-row.bad .bar > span {
-  background: var(--bad);
-}
-
-/* ---- 分析（傾向）: 要素ごとの効き目・LoRA の強さ・移り変わり・LLM の要点（2026-11-19） ---- */
+/* ---- 分析（傾向）: 頭の数の札・タブ・カード。2026-11-20 に、縦に並んだ 15 枚のカードを 6 つのタブに分けた ---- */
 .trends {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 16px;
   min-width: 0;
+}
+
+.trends-head {
+  gap: 16px;
 }
 
 .trends-controls {
@@ -2824,12 +2854,14 @@ kbd {
 
 .trends-controls h2 {
   margin-right: auto;
+  font-size: 18px;
 }
 
 .trends-pick {
   display: flex;
   align-items: center;
   gap: 8px;
+  font-size: 13px;
 }
 
 .trends-pick .select {
@@ -2837,15 +2869,94 @@ kbd {
   max-width: 340px;
 }
 
-.trends-sum {
-  margin: 0;
-  font-size: 15px;
+/* 頭の数の札（ラベル・値・補足） */
+.trends-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
+  gap: 10px;
 }
 
-.trends-note {
-  margin: 0;
+.trends-kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--panel-2);
+}
+
+.trends-kpi-label {
+  overflow: hidden;
   font-size: 13px;
-  line-height: 1.6;
+  color: var(--sub);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.trends-kpi-value {
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.trends-kpi-sub {
+  font-size: 13px;
+  color: var(--sub);
+}
+
+/* たたんだ説明（数え方） */
+.trends-how summary {
+  width: fit-content;
+  font-size: 13px;
+  color: var(--sub);
+  cursor: pointer;
+}
+
+.trends-how summary:hover {
+  color: var(--text);
+}
+
+.trends-how p {
+  max-width: 72em;
+  margin: 6px 0 0;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--sub);
+}
+
+/* タブ（丸い溝の切り替えを 6 つに） */
+.segmented.trends-tabs {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  max-width: 780px;
+}
+
+.trends-tabs button {
+  font-size: 14px;
+}
+
+.trends-tabs button:hover:not([aria-selected="true"]) {
+  color: var(--text);
+}
+
+.trends-tabs button[aria-selected="true"] {
+  background:
+    linear-gradient(180deg, var(--btn-hi), transparent),
+    var(--seg-on);
+  color: var(--text);
+  font-weight: 700;
+  box-shadow:
+    0 1px 3px rgb(0 0 0 / 0.22),
+    0 0 0 1px var(--edge);
+}
+
+.trends-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
 }
 
 .trends-card-head {
@@ -2856,14 +2967,300 @@ kbd {
   flex-wrap: wrap;
 }
 
+.trends-card-tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.trends-lead {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--sub);
+}
+
+.trends-tab-lead {
+  padding: 0 4px;
+}
+
 .trends h3 {
   margin: 0 0 6px;
   font-size: 14px;
 }
 
+.trends-num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 表: 行の頭（名前）は本文の色、数は右にそろえる */
+.trends-table th,
+.trends-table td {
+  padding: 8px 10px;
+}
+
+.trends-table tbody th {
+  border-bottom: 1px solid var(--line);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 500;
+  vertical-align: middle;
+}
+
+.trends-table .trends-r {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.trends-table tbody tr:last-child > * {
+  border-bottom: none;
+}
+
+.trends-table tr.on > * {
+  background: var(--accent-soft);
+}
+
+.trends-table tr.bad > th {
+  box-shadow: inset 3px 0 0 var(--bad);
+}
+
+.trends-group-name {
+  max-width: 18em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 割合の棒と数（棒は 0〜100%） */
+.trends-meter {
+  display: inline-grid;
+  grid-template-columns: 96px auto;
+  align-items: center;
+  gap: 10px;
+  white-space: nowrap;
+}
+
+.trends-meter-bar {
+  display: block;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--panel-2);
+  overflow: hidden;
+}
+
+.trends-meter-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+}
+
+.trends-meter-bar.star > span {
+  background: var(--star-on);
+  box-shadow: inset 0 0 0 1px var(--star-edge);
+}
+
+.trends-meter-bar.bad > span {
+  background: var(--bad);
+}
+
+.trends-meter-bar.ash > span {
+  background: color-mix(in srgb, var(--sub) 70%, var(--panel-2));
+}
+
+.trends-meter .muted {
+  margin-left: 4px;
+}
+
+/* LoRA のジャンルの札。分からないものは点線 */
+.trends-genre {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 8px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+.trends-genre.none {
+  border-style: dashed;
+  border-color: var(--sub);
+  background: transparent;
+  color: var(--sub);
+}
+
+/* ジャンルごとの表の頭: 押すと、そのジャンルだけにする */
+.trends-genre-pick {
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: none;
+  cursor: pointer;
+}
+
+.trends-genre-pick:hover .trends-genre {
+  border-color: var(--accent);
+}
+
+.trends-genre-pick[aria-pressed="true"] .trends-genre {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 700;
+}
+
+.trends-genre-pick:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.trends-filter {
+  min-height: 30px;
+  border: 1px solid var(--accent);
+  background: var(--accent-soft);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.trends-filter:hover {
+  background: color-mix(in srgb, var(--accent) 26%, transparent);
+}
+
+.segmented.trends-sort {
+  grid-template-columns: repeat(3, auto);
+}
+
+.trends-sort button {
+  min-height: 30px;
+  padding: 0 12px;
+  font-size: 13px;
+}
+
+/* まとめ: 目立つもの */
+.trends-hl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 12px;
+}
+
+.trends-hl-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--panel-2);
+}
+
+.trends-hl-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.trends-hl-head h3 {
+  margin: 0;
+}
+
+.trends-link {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent-text);
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.trends-link:hover {
+  color: var(--text);
+}
+
+.trends-hl-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.trends-hl-list li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.trends-hl-list li.trends-hl-note {
+  display: block;
+  color: var(--sub);
+}
+
+.trends-hl-box .eff-kind {
+  background: var(--panel);
+}
+
+/* ★の高い画像に多い設定 */
+.trends-sug {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  gap: 10px;
+  margin: 0;
+}
+
+.trends-sug > div {
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--panel-2);
+}
+
+.trends-sug dt {
+  font-size: 13px;
+  color: var(--sub);
+}
+
+.trends-sug dd {
+  margin: 2px 0 0;
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.trends-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.trends-tags .chip {
+  gap: 6px;
+  color: var(--text);
+}
+
+.trends-tags .chip strong {
+  color: var(--sub);
+  font-weight: 600;
+}
+
 .trends-llm-body {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
   gap: 8px 24px;
 }
 
@@ -2890,10 +3287,22 @@ kbd {
   overflow: auto;
 }
 
+/* 2 列（設定・移り変わり） */
+.trends-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+.trends-grid.wide {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 520px), 1fr));
+}
+
 /* 効き目: 種類・名前・棒（真ん中が 0、左右の端が ±50 ポイント、細い線は 90% の幅）・数 */
 .eff-cols {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr));
   gap: 12px 24px;
 }
 
@@ -2905,6 +3314,10 @@ kbd {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) 80px auto;
   gap: 6px 8px;
+}
+
+.eff-list.no-kind {
+  grid-template-columns: minmax(0, 1fr) 80px auto;
 }
 
 .eff-row {
@@ -2923,27 +3336,23 @@ kbd {
   white-space: nowrap;
 }
 
+/* 名前（長ければ省く）・LoRA の強さ（切らない）・ジャンルの札 */
 .eff-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
   color: var(--text);
 }
 
-/* LoRA の強さ: 名前が長くても強さは切らない */
-.eff-name-split {
-  display: flex;
-  gap: 6px;
-  min-width: 0;
-}
-
-.eff-name-split > span {
+.eff-name-text {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.eff-name-split > strong {
+.eff-name-strength {
   flex: none;
 }
 
@@ -3004,9 +3413,14 @@ kbd {
 }
 
 .eff-more summary {
+  width: fit-content;
   cursor: pointer;
   font-size: 13px;
   color: var(--sub);
+}
+
+.eff-more summary:hover {
+  color: var(--text);
 }
 
 .eff-more[open] summary {
@@ -3025,16 +3439,10 @@ kbd {
 
 .str-row {
   display: grid;
-  grid-template-columns: minmax(120px, 220px) minmax(0, 1fr) auto;
+  grid-template-columns: minmax(160px, 260px) minmax(0, 1fr) auto;
   align-items: center;
   gap: 12px;
   font-size: 13px;
-}
-
-.str-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .str-cells {
@@ -3069,29 +3477,8 @@ kbd {
   padding: 6px 10px;
 }
 
-.period-rate {
-  display: inline-grid;
-  grid-template-columns: 90px auto;
-  align-items: center;
-  gap: 8px;
-}
-
-@media (max-width: 720px) {
-  .eff-list {
-    grid-template-columns: auto minmax(0, 1fr) auto;
-  }
-
-  .eff-row .eff-bar {
-    display: none;
-  }
-
-  .str-row {
-    grid-template-columns: 1fr;
-  }
-}
-
 .compat-flag {
-  margin-right: 8px;
+  margin-left: 8px;
   color: var(--bad);
 }
 
@@ -3108,7 +3495,7 @@ kbd {
 .compat-pairs li {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
   padding: 8px 12px;
   border-left: 3px solid var(--bad);
   border-radius: 8px;
@@ -3117,14 +3504,55 @@ kbd {
 }
 
 .compat-pair-name {
-  overflow: hidden;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
   font-weight: 700;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+}
+
+.compat-pair-kind {
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--sub);
+  font-weight: 500;
+}
+
+.compat-pair-item {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.compat-pair-x {
+  color: var(--sub);
+  font-weight: 400;
 }
 
 .compat-pair-rate strong {
   color: var(--bad);
+}
+
+@media (max-width: 720px) {
+  .segmented.trends-tabs {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .eff-list {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+
+  .eff-list.no-kind {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .eff-row .eff-bar {
+    display: none;
+  }
+
+  .str-row {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* ---- 2枚の比較 ---- */
@@ -6326,72 +6754,6 @@ button.pot {
   }
 }
 
-/* ★の付け方（付けた★・ポインターのある★の行を目立たせる） */
-/* 詳細では、★にポインターを乗せている間だけ★の下に浮かせる（右の欄を画像より背高にしない。2026-11-19） */
-.out-detail .ref-detail-head {
-  position: relative;
-}
-
-.rate-guide.float {
-  position: absolute;
-  z-index: 25;
-  top: calc(100% + 6px);
-  left: 0;
-  right: 0;
-  background: var(--panel);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35), inset 0 0 0 1px var(--line);
-  pointer-events: none;
-}
-
-.rate-guide {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 8px 10px;
-  border-radius: 12px;
-  background: var(--panel-2);
-  font-size: 13px;
-  line-height: 1.45;
-}
-
-.rate-guide ol {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-
-.rate-guide li {
-  display: grid;
-  grid-template-columns: 2.2em 4.4em minmax(0, 1fr);
-  align-items: baseline;
-  gap: 6px;
-  padding: 0 6px;
-  border-radius: 6px;
-  color: var(--sub);
-}
-
-.rate-guide li.on {
-  background: var(--panel-3);
-  color: var(--text);
-}
-
-.rate-guide-n {
-  color: var(--warn);
-  font-weight: 700;
-}
-
-.rate-guide li strong {
-  color: var(--text);
-}
-
-.rate-guide p {
-  margin: 2px 0 0;
-  color: var(--sub);
-}
-
 /* 生成の設定（項目と値を横に。長い値は 1 行を使い、短い値は幅があれば 2 つずつ並べる） */
 .out-settings {
   display: grid;
@@ -8445,11 +8807,6 @@ button.pot {
   flex-wrap: wrap;
   gap: 6px;
 }
-/* 「飽きた」（★の横。★の理由は★1 の ▾ のプルダウンで選ぶ。2026-11-20） */
-.exr-bored[aria-pressed="true"] {
-  background: var(--accent);
-  color: var(--on-accent, #1b1410);
-}
 .exr-mark-count {
   color: var(--sub);
 }
@@ -8812,12 +9169,6 @@ button.pot {
   color: var(--accent-text);
   box-shadow: inset 0 0 0 1px var(--accent);
   background: transparent;
-}
-
-.out-mark-chip.bored {
-  background: var(--accent);
-  color: var(--on-accent, #1b1410);
-  box-shadow: none;
 }
 
 /* 素材の一覧カード: 窓の高さに収め、中の一覧だけをスクロールする（高さは useFitHeight。2026-11-19） */

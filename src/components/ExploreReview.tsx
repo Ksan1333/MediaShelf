@@ -1,7 +1,7 @@
 // 窯出しの「夜なべ」: 寝ている間に焼いた組み合わせを朝に見る。
-// - チェックする: 1 枚ずつ大きく出し、1〜5 のキー（またはボタン）で★を付けると次へ進む。0 で★を外す、← → で前後。
-//   A（または「飽きた」）は、似た画像が続いて見飽きたときの印。★を付けずに次へ進み、良い・悪いには数えず、次の夜なべでその要素を少し選びにくくする。
-//   ★の理由（キャラが似ていない・破綻など）の札も付けられ、結果に要素ごとの数を出す（images.marks。2026-11-19）
+// - チェックする: 1 枚ずつ大きく出し、★のプルダウン（窯出しと同じ StarSelect）か 1〜6 のキーで★を付けると次へ進む。0 で★を外す、← → で前後。
+//   ★の理由（キャラが似ていない・破綻など）もプルダウンで付けられ、結果に要素ごとの数を出す（images.marks。2026-11-19）。
+//   「飽きた」（★を付けずに次へ・次の夜なべで選びにくくする）は 2026-11-20 になくした
 //   「おすすめ順」なら、★を付けると分かることが多い順（まだ見込みの幅が広い LoRA・強さ・言葉を含む画像から。explore::rating_order）
 // - 結果: ★から、良かった組み合わせ・LoRA・強さ・言葉を見込みの高い順に並べる。「この組み合わせで焼く」で焼成の画面へ
 // 数え方は kiln-core の explore.rs（良い: ★4 以上、悪い: ★2 以下とひび割れ、★3 は半分ずつ。見た夜なべの★のない焼き上がりは★3 と同じ）。
@@ -9,9 +9,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { openMenu, toast } from "./Overlay";
 import { Icon } from "./icons";
 import { useFitHeight } from "../lib/useFitHeight";
-import { BORED, EXPLORE_MARKS, GOD, StarPicker, starText } from "./OutDetail";
-
-export { BORED, EXPLORE_MARKS };
+import { GOD, StarSelect, starText } from "./OutDetail";
 import { api, fileUrl, type Combo, type ExploreBase, type ExploreImage, type ExploreRun, type ExploreStats, type FactorStat, type FirePreset } from "../lib/api";
 
 const shortName = (n: string) => n.split(/[\\/]/).pop()?.replace(/\.safetensors$/i, "") ?? n;
@@ -38,8 +36,6 @@ function ComboChips({ combo }: { combo: Combo }) {
   );
 }
 
-/** 「飽きた」の印（kiln-core の explore::BORED と同じ） */
-
 function StatRow({ s, label }: { s: FactorStat; label: string }) {
   const lo = Math.round(s.lo * 100);
   const hi = Math.round(s.hi * 100);
@@ -59,15 +55,11 @@ function StatRow({ s, label }: { s: FactorStat; label: string }) {
             ★{s.rated} / {s.images} 枚
           </span>
           {s.cracked > 0 && <span className="exr-nb">・ひび割れ {s.cracked}</span>}
-          {s.bored > 0 && <span className="exr-nb">・飽きた {s.bored}</span>}
-          {s.marks
-            .filter(([m]) => m !== BORED)
-            .slice(0, 3)
-            .map(([m, n]) => (
-              <span key={m} className="exr-nb exr-mark-count">
-                ・{m} {n}
-              </span>
-            ))}
+          {s.marks.slice(0, 3).map(([m, n]) => (
+            <span key={m} className="exr-nb exr-mark-count">
+              ・{m} {n}
+            </span>
+          ))}
         </span>
       </span>
     </div>
@@ -146,7 +138,7 @@ export function ExploreReview({ onUse, active }: { onUse: (preset: FirePreset) =
   }, [runId, order, images]);
   // 見る列は、読み込んだときと絞り方・並びを変えたときだけ作り直す（★を付けても列から消さない。位置がずれないように）
   useEffect(() => {
-    let list = images.filter((i) => (showCracked || i.verdict !== "cracked") && (!onlyUnrated || (i.rating === 0 && !i.marks.includes(BORED))));
+    let list = images.filter((i) => (showCracked || i.verdict !== "cracked") && (!onlyUnrated || i.rating === 0));
     if (order === "smart" && smartIds) {
       // おすすめの順に並べ、おすすめに入らないもの（★のあるもの・ひび割れ）は焼いた順であとに
       const rank = new Map(smartIds.map((id, k) => [id, k]));
@@ -187,35 +179,20 @@ export function ExploreReview({ onUse, active }: { onUse: (preset: FirePreset) =
   );
   const ratingOf = (img: ExploreImage) => ratings[img.id] ?? img.rating;
   const marksOf = useCallback((img: ExploreImage) => marks[img.id] ?? img.marks, [marks]);
-  /** 印を付け直す（advance なら次へ） */
-  const setMarks = useCallback(
-    async (img: ExploreImage, next: string[], advance: boolean) => {
-      try {
-        await api.setImageMarks(img.id, next);
-      } catch (e) {
-        toast(`印を付けられません: ${String(e)}`, "bad");
-        return;
-      }
-      setMarksState((m) => ({ ...m, [img.id]: next }));
-      if (advance) setIndex((i) => Math.min(i + 1, queue.length));
-    },
-    [queue.length],
-  );
-  /** 「飽きた」を付けて次へ（付いていれば外す） */
-  const toggleBored = useCallback(
-    (img: ExploreImage) => {
-      const now = marksOf(img);
-      const on = now.includes(BORED);
-      void setMarks(img, on ? now.filter((m) => m !== BORED) : [...now, BORED], !on);
-    },
-    [marksOf, setMarks],
-  );
-  const toggleMark = (img: ExploreImage, m: string) => {
+  /** ★の理由を付け外しする（次へは進まない） */
+  const toggleMark = async (img: ExploreImage, m: string) => {
     const now = marksOf(img);
-    void setMarks(img, now.includes(m) ? now.filter((x) => x !== m) : [...now, m], false);
+    const next = now.includes(m) ? now.filter((x) => x !== m) : [...now, m];
+    try {
+      await api.setImageMarks(img.id, next);
+    } catch (e) {
+      toast(`★の理由を付けられません: ${String(e)}`, "bad");
+      return;
+    }
+    setMarksState((s) => ({ ...s, [img.id]: next }));
   };
 
-  // キー: 1〜5 で★を付けて次へ、0 で外す、← → で前後
+  // キー: 1〜5 で★を付けて次へ（6 で神）、0 で外す、← → で前後
   useEffect(() => {
     if (!active || view !== "check") return;
     const onKey = (e: KeyboardEvent) => {
@@ -225,9 +202,6 @@ export function ExploreReview({ onUse, active }: { onUse: (preset: FirePreset) =
       if (/^[0-6]$/.test(e.key) && cur) {
         e.preventDefault();
         void rate(cur, Number(e.key), e.key !== "0");
-      } else if ((e.key === "a" || e.key === "A") && cur) {
-        e.preventDefault();
-        toggleBored(cur);
       } else if (e.key === "ArrowRight") {
         e.preventDefault();
         setIndex((i) => Math.min(i + 1, queue.length));
@@ -238,7 +212,7 @@ export function ExploreReview({ onUse, active }: { onUse: (preset: FirePreset) =
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [active, view, cur, queue.length, rate, toggleBored]);
+  }, [active, view, cur, queue.length, rate]);
 
   const run = runs?.find((r) => r.runId === runId) ?? null;
   const base: ExploreBase | null = useMemo(() => {
@@ -314,7 +288,6 @@ export function ExploreReview({ onUse, active }: { onUse: (preset: FirePreset) =
     { key: "done", label: "評価済み", empty: "見終わった夜なべはまだありません。", runs: runs.filter((r) => !(r.left > 0 || r.status === "running")) },
   ];
   const ratedHere = images.filter((i) => ratingOf(i) > 0).length;
-  const boredHere = images.filter((i) => marksOf(i).includes(BORED)).length;
   // おすすめの最初の FIRST 枚のうち、★を付けた枚数
   const firstIds = order === "smart" && smartIds ? smartIds.slice(0, FIRST) : [];
   const firstDone = firstIds.filter((id) => {
@@ -380,7 +353,7 @@ export function ExploreReview({ onUse, active }: { onUse: (preset: FirePreset) =
             </button>
           </div>
           <span className="muted">
-            ★を付けた {ratedHere} / {images.length} 枚{boredHere > 0 ? `・飽きた ${boredHere} 枚` : ""}
+            ★を付けた {ratedHere} / {images.length} 枚
           </span>
         </div>
 
@@ -390,7 +363,7 @@ export function ExploreReview({ onUse, active }: { onUse: (preset: FirePreset) =
             <div className="exr-filters">
               <label className="check-line">
                 <input type="checkbox" checked={onlyUnrated} onChange={(e) => setOnlyUnrated(e.target.checked)} />
-                まだ★も「飽きた」もないものだけ
+                まだ★のないものだけ
               </label>
               <label className="check-line">
                 <input type="checkbox" checked={showCracked} onChange={(e) => setShowCracked(e.target.checked)} />
@@ -412,7 +385,7 @@ export function ExploreReview({ onUse, active }: { onUse: (preset: FirePreset) =
                 />
                 おすすめ順（★を付けると分かることが多い順）
               </label>
-              <span className="muted">キー: 1〜5 で★を付けて次へ・6 で神・0 で外す・A で「飽きた」・← → で前後</span>
+              <span className="muted">キー: 1〜5 で★を付けて次へ・6 で神・0 で外す・← → で前後</span>
             </div>
             {order === "smart" && firstIds.length > 0 && (
               <p className="muted exr-hint" role="status">
@@ -427,7 +400,6 @@ export function ExploreReview({ onUse, active }: { onUse: (preset: FirePreset) =
                     openMenu(e, [
                       ...[GOD, 5, 4, 3, 2, 1].map((n) => ({ label: `${starText(n)} にして次へ`, onSelect: () => void rate(cur, n, true) })),
                       { label: "★を外す", onSelect: () => void rate(cur, 0, false), disabled: ratingOf(cur) === 0 },
-                      { label: marksOf(cur).includes(BORED) ? "「飽きた」を外す" : "飽きた（似た画像が続く）にして次へ", onSelect: () => toggleBored(cur) },
                       "separator",
                       { label: "この組み合わせで焼く", onSelect: () => void useCombo(cur.combo) },
                       { label: "本文をコピー", onSelect: () => void navigator.clipboard.writeText(cur.positive).then(() => toast("本文をコピーしました", "good")) },
@@ -445,27 +417,8 @@ export function ExploreReview({ onUse, active }: { onUse: (preset: FirePreset) =
                     <span className="muted exr-count">
                       {index + 1} / {queue.length}
                     </span>
-                    {/* 窯出しと同じ★の部品。★1 の ▾ で★の理由を選ぶ（2026-11-20）。画像ごとに作り直して、開いたプルダウンを閉じる */}
-                    <StarPicker
-                      key={cur.id}
-                      value={ratingOf(cur)}
-                      onRate={(n) => {
-                        const now = ratingOf(cur);
-                        const off = n === now || (n >= GOD && now >= GOD);
-                        void rate(cur, off ? 0 : n, !off);
-                      }}
-                      marks={marksOf(cur)}
-                      onMark={(m) => toggleMark(cur, m)}
-                    />
-                    <button
-                      type="button"
-                      className="btn small exr-bored"
-                      aria-pressed={marksOf(cur).includes(BORED)}
-                      onClick={() => toggleBored(cur)}
-                      title="似た画像が続いて見飽きたとき（キーの A）。★を付けずに次へ進みます。良い・悪いには数えず、次の夜なべでこの LoRA・強さ・言葉を少し選びにくくして、ほかの組み合わせを多めに試します"
-                    >
-                      飽きた（A）
-                    </button>
+                    {/* 窯出しと同じ★のプルダウン（★の理由も選べる。2026-11-20）。★を選ぶと次へ進む。画像ごとに作り直して、開いた一覧を閉じる */}
+                    <StarSelect key={cur.id} value={ratingOf(cur)} onRate={(n) => void rate(cur, n, n > 0)} marks={marksOf(cur)} onMark={(m) => void toggleMark(cur, m)} />
                   </div>
                   <button type="button" className="btn" onClick={() => setIndex((i) => Math.min(i + 1, queue.length))}>
                     次へ →
@@ -494,7 +447,7 @@ export function ExploreReview({ onUse, active }: { onUse: (preset: FirePreset) =
         ) : (
           <div className="exr-result">
             <p className="muted exr-how">
-              見込み = ★4 以上を「良い」（神は 2 倍）、★2 以下と棄却（ひび割れ）を「悪い」、★3 を半分ずつとして、良い割合を少ないうちは 50% に寄せて見積もったもの。かっこと細い線は 90% の幅です。★のない焼き上がりは、その夜なべを見た（★を付けたか棄却した画像が 1 枚でもある）なら棄却せずに残したものとして★3 と同じに数え、まだ見ていない夜なべでは数えません。「飽きた」を付けた画像は良い・悪いに数えず、次の夜なべでその LoRA・強さ・言葉を少し選びにくくします（付けた数が多いほど）。★の理由は、LoRA・言葉ごとに多いものを 3 つまで出します。次の夜なべで「良かったものを多めに試す」にすると、見込みの高いものほど選ばれやすくなります。
+              見込み = ★4 以上を「良い」（神は 2 倍）、★2 以下と棄却（ひび割れ）を「悪い」、★3 を半分ずつとして、良い割合を少ないうちは 50% に寄せて見積もったもの。かっこと細い線は 90% の幅です。★のない焼き上がりは、その夜なべを見た（★を付けたか棄却した画像が 1 枚でもある）なら棄却せずに残したものとして★3 と同じに数え、まだ見ていない夜なべでは数えません。★の理由は、LoRA・言葉ごとに多いものを 3 つまで出します。次の夜なべで「良かったものを多めに試す」にすると、見込みの高いものほど選ばれやすくなります。
             </p>
             <h3>良かった組み合わせ</h3>
             {stats.combos.length === 0 ? (

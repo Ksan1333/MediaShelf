@@ -137,7 +137,7 @@ const TAB_NOTE: Record<Tab, string> = {
   recipes: "保存したプロンプト（本文とベースモデル）",
   groups: "LoRA の組と言葉の組（ワイルドカード）を作る。夜なべで読み込み、言葉の組は本文に __名前__ と書いても使える",
   characters: "キャラクターシート（見た目のタグと LoRA）",
-  trends: "★の高い画像に共通する設定とタグ・LoRA ごとの棄却率と相性の悪い組み合わせ",
+  trends: "残りやすさと★に効いているもの・LoRA のジャンルごとの成績と相性・設定と日ごとの移り変わり",
   explore: "寝ている間に焼いた組み合わせに★を付け、良かったものを見つける",
 };
 /** まとめて焼成の予約に入れるときの、予約の名前（焼成の画面の予約の一覧に出る） */
@@ -588,7 +588,7 @@ export function KilnOutScreen({ connected, settings, onSettingsSaved, onRegenera
     }
   }
 
-  /** 「飽きた」や★の理由の印を付ける・外す */
+  /** ★の理由の印を付ける・外す */
   async function toggleMark(img: ImageRecord, mark: string) {
     const have = img.marks ?? [];
     const next = have.includes(mark) ? have.filter((m) => m !== mark) : [...have, mark];
@@ -682,7 +682,7 @@ export function KilnOutScreen({ connected, settings, onSettingsSaved, onRegenera
   };
 
   const bulk: BulkOps = {
-    rate: (n) => void rateMany(pickedImages, n),
+    rate: (n) => void rateMany(pickedImages, n, false),
     rerun: (mode) => void rerunMany(pickedImages, mode),
     rerunning,
     upscale: () => upscaleMany(pickedImages),

@@ -257,7 +257,7 @@ fn set_image_rating(state: State<'_, AppState>, id: i64, rating: u8) -> Result<b
         .map_err(|e| e.to_string())
 }
 
-/// 画像に自分で付ける印（夜なべの「飽きた」と★の理由）。空にすると消す
+/// 画像に自分で付ける印（★の理由）。空にすると消す
 #[tauri::command]
 fn set_image_marks(state: State<'_, AppState>, id: i64, marks: Vec<String>) -> Result<bool, String> {
     state.store.lock().unwrap().set_marks(id, &marks).map_err(|e| e.to_string())
@@ -1176,7 +1176,7 @@ fn explore_stats(state: State<'_, AppState>, run_id: Option<i64>) -> Result<Expl
     Ok(ExploreStats { factors, combos })
 }
 
-/// 夜なべの画像を、★を付けると分かることが多い順に（★のない焼き上がりだけ。ひび割れ・★のあるもの・「飽きた」を付けたものは入れない）。
+/// 夜なべの画像を、★を付けると分かることが多い順に（★のない焼き上がりだけ。ひび割れ・★のあるものは入れない）。
 /// 見込みは、すべての夜なべの結果から数える（次の夜なべで学ぶのと同じ）
 #[tauri::command]
 fn explore_rating_order(state: State<'_, AppState>, run_id: Option<i64>) -> Result<Vec<i64>, String> {
@@ -1186,7 +1186,7 @@ fn explore_rating_order(state: State<'_, AppState>, run_id: Option<i64>) -> Resu
         .explore_images(run_id)
         .map_err(|e| e.to_string())?
         .into_iter()
-        .filter(|i| i.rating == 0 && i.verdict == "fired" && !i.marks.iter().any(|m| m == kiln_core::explore::BORED))
+        .filter(|i| i.rating == 0 && i.verdict == "fired")
         .map(|i| (i.id, i.combo))
         .collect();
     Ok(kiln_core::explore::rating_order(&history, &candidates))

@@ -269,7 +269,7 @@ function RecipeDialog({
             </div>
             <div className="field">
               <span style={{ fontSize: 14 }}>評価</span>
-              <StarPicker value={input.rating} god={false} guide={false} onRate={(n) => onPatch({ rating: input.rating === n ? 0 : n })} />
+              <StarPicker value={input.rating} onRate={(n) => onPatch({ rating: input.rating === n ? 0 : n })} />
             </div>
           </div>
           <div className="field">

@@ -2,7 +2,8 @@
 // （1 枚のときの操作をすべて、まとめてできる。焼き直しは焼成の予約に、アップスケールは順番待ちに入れる）。
 // 焼いた画像のビュワー（OutViewer）とも、生成の設定・LLM のレビュー・★の出し方を合わせる。
 // 「言葉で直して焼き直す」: どう直すかを日本語で書くと、LLM がプロンプトを直して焼成の予約に入れる（1 枚でも、まとめてでも）。
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { createPortal } from "react-dom";
 import { Icon } from "./icons";
 import { RefThumb } from "./RefMedia";
 import { SameRefs } from "./SameRefs";
@@ -10,16 +11,14 @@ import { copyText } from "./viewerKit";
 import { WordsFix } from "./WordsFix";
 import { api, fileUrl, shortModelName, VERDICT_LABEL, type ImageRecord, type OutItem, type RerunMode, type Review, type SameRef, type Verdict } from "../lib/api";
 
-/** 焼いた画像への操作（窯出しの画面が持ち、右の欄とビュワーで同じものを使う） */
-/** 「飽きた」印（★とは別。夜なべで、同じ組み合わせを選びにくくする） */
-export const BORED = "飽きた";
 /** ★の理由の札（付けた文字のまま保存する） */
 export const EXPLORE_MARKS = ["キャラが似ていない", "破綻（手・顔・体）", "絵柄が合わない", "構図・ポーズがいまいち", "画質が粗い"];
 
+/** 焼いた画像への操作（窯出しの画面が持ち、右の欄とビュワーで同じものを使う） */
 export interface ImageOps {
-  /** 「飽きた」や★の理由の印を付ける・外す */
+  /** ★の理由の印を付ける・外す */
   toggleMark: (img: ImageRecord, mark: string) => void;
-  /** ★を付ける。toggle なら、同じ★をもう一度押すと外す（キーの 1〜5 はそのまま付け、0 で外す） */
+  /** ★を付ける。toggle なら、同じ★をもう一度押すと外す（★のプルダウンとキーの 0〜6 はそのまま付け、0 で外す） */
   rate: (img: ImageRecord, rating: number, toggle?: boolean) => void;
   /** 焼成の画面へ。keepSeed が false ならシードは毎回新しく、img2img ならこの画像をもとの画像にする */
   /** img2imgPath があれば、その画像（元の画像かアップスケールした画像）で img2img */
@@ -92,15 +91,15 @@ export function ImageReview({ review }: { review: Review }) {
   );
 }
 
-/** ★の付け方（右の欄に出し、★のボタンの説明にも使う）。
- * ★4 以上は「気に入った画像」として、傾向（分析）・焼成の「自動で設定」・夜なべの結果に使い、★1・2 は「よくない」と数える */
 /** ★の上の「神」（★6 として保存する。分析では★5 と同じく「気に入った」に、夜なべでは★5 の 2 倍「良い」に数える） */
 export const GOD = 6;
 /** ★の短い書き方（★3・神） */
 export const starText = (r: number) => (r >= GOD ? "神" : `★${r}`);
 
+/** ★の付け方（★のプルダウンに並べる）。
+ * ★4 以上は「気に入った画像」として、傾向（分析）・焼成の「自動で設定」・夜なべの結果に使い、★1・2 は「よくない」と数える */
 export const RATING_GUIDE: { n: number; name: string; rule: string }[] = [
-  { n: GOD, name: "神", rule: "何度も見返したい、とっておきの 1 枚（キーの 6）" },
+  { n: GOD, name: "神", rule: "何度も見返したい、とっておきの 1 枚" },
   { n: 5, name: "最高", rule: "直さずにそのまま使える会心作" },
   { n: 4, name: "よい", rule: "小さな粗だけで、使える" },
   { n: 3, name: "ふつう", rule: "崩れはないが、残すほどでない" },
@@ -109,25 +108,7 @@ export const RATING_GUIDE: { n: number; name: string; rule: string }[] = [
 ];
 
 const ratingName = (n: number) => RATING_GUIDE.find((g) => g.n === n)?.name ?? "";
-
-/** ★の付け方の表。付けた★（★の上にポインターがあればその★）の行を目立たせる */
-export function RatingGuide({ value, hover, float = false }: { value: number; hover: number | null; float?: boolean }) {
-  const at = hover ?? value;
-  return (
-    <div className={`rate-guide${float ? " float" : ""}`} role="note" aria-label="★の付け方">
-      <ol>
-        {RATING_GUIDE.map((g) => (
-          <li key={g.n} className={g.n === at ? "on" : undefined}>
-            <span className="rate-guide-n">{starText(g.n)}</span>
-            <strong>{g.name}</strong>
-            <span>{g.rule}</span>
-          </li>
-        ))}
-      </ol>
-      <p title="★4 以上は傾向（分析）・焼成の「自動で設定」・夜なべの結果で「気に入った」、★1・2 は「よくない」として数えます。★を付けた棄却画像（ひび割れ・素焼き）は、片付けで消えません">★4 以上（神も）を「気に入った」画像として分析に使います</p>
-    </div>
-  );
-}
+const ratingRule = (n: number) => RATING_GUIDE.find((g) => g.n === n)?.rule ?? "";
 
 /** 「ろくろに掛ける」と「この画像の動画（n 本）」（操作の行の中に並べる） */
 function RokuroButtons({ img, ops }: { img: ImageRecord; ops: ImageOps }) {
@@ -156,211 +137,269 @@ function RokuroButtons({ img, ops }: { img: ImageRecord; ops: ImageOps }) {
   );
 }
 
-/** el のまわりで、はみ出すと切れる（またはスクロールになる）枠と窓の重なり。プルダウンを上下どちらに開くか決めるのに使う */
-function visibleArea(el: HTMLElement): { top: number; bottom: number } {
-  let top = 0;
-  let bottom = window.innerHeight;
-  for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
-    const st = getComputedStyle(p);
-    if (st.overflowY === "visible" && st.overflowX === "visible") continue;
-    const r = p.getBoundingClientRect();
-    top = Math.max(top, r.top);
-    bottom = Math.min(bottom, r.bottom);
-  }
-  return { top, bottom };
-}
-
 /** ★の形（字の★はフォントで形と太さが変わるので、角を丸めた絵で描く） */
+const STAR_PATH = "M12 3.4 14.51 9.44 21.04 9.96 16.07 14.22 17.58 20.59 12 17.18 6.42 20.59 7.93 14.22 2.97 9.96 9.49 9.44Z";
+
 function StarGlyph() {
   return (
     <svg className="star-glyph" viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M12 3.4 14.51 9.44 21.04 9.96 16.07 14.22 17.58 20.59 12 17.18 6.42 20.59 7.93 14.22 2.97 9.96 9.49 9.44Z" />
+      <path d={STAR_PATH} />
     </svg>
   );
 }
 
 /**
- * ★（押すと付ける。同じ★をもう一度押すと外す）。onHover で、ポインター・フォーカスのある★を知らせる。
- * ★は 1 つずつ札（.star-box）に入れ、★1 と ▾（★の理由のプルダウン）は同じ札に入れる。
- * ポインター・フォーカスのある★までを光らせ、押すと外れる★は灰色に戻して、押すとどうなるかを先に見せる（2026-11-20）
+ * ★の札の並び（押すと付ける。同じ★をもう一度押すと外す）。いまはレシピの★だけ（窯出しと夜なべは、2026-11-20 から StarSelect のプルダウン）。
+ * ★は 1 つずつ札（.star-box）に入れ、ポインター・フォーカスのある★までを光らせ、押すと外れる★は灰色に戻して、押すとどうなるかを先に見せる
  */
-export function StarPicker({
+export function StarPicker({ value, onRate, disabled = false, small = false }: { value: number; onRate: (n: number) => void; disabled?: boolean; small?: boolean }) {
+  // ポインター・フォーカスのある★（そこまでを光らせる）
+  const [hov, setHov] = useState<number | null>(null);
+  const previewing = hov != null && !disabled;
+  const lit = (n: number) => previewing && n <= (hov ?? 0);
+  return (
+    <div className={`star-picker${small ? " small" : ""}${previewing ? " previewing" : ""}`} role="group" aria-label="評価" onMouseLeave={() => setHov(null)}>
+      {[1, 2, 3, 4, 5].map((n) => (
+        <span key={n} className={`star-box${n <= value ? " on" : ""}${lit(n) ? " pv" : ""}`}>
+          <button
+            type="button"
+            className={`star${n <= value ? " on" : ""}${lit(n) ? " pv" : ""}`}
+            aria-label={`星${n}`}
+            aria-pressed={n === value}
+            disabled={disabled}
+            title={n === value ? `★${n}（もう一度押すと外す）` : `★${n}`}
+            onClick={() => onRate(n)}
+            onMouseEnter={() => setHov(n)}
+            onFocus={() => setHov(n)}
+            onBlur={() => setHov(null)}
+          >
+            <StarGlyph />
+          </button>
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/** ✓（プルダウンの選んでいる★・付けている理由） */
+function Tick({ size = 12 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 12 12" aria-hidden="true">
+      <path d="M2.5 6.2 5 8.6 9.6 3.6" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/** ★を 5 つ並べ、n 個までを金色にする（プルダウンの欄と一覧の行） */
+function Stars({ n }: { n: number }) {
+  return (
+    <span className="ss-stars" aria-hidden="true">
+      {[1, 2, 3, 4, 5].map((k) => (
+        <svg key={k} className={`ss-star${k <= n ? " on" : ""}`} viewBox="0 0 24 24">
+          <path d={STAR_PATH} />
+        </svg>
+      ))}
+    </span>
+  );
+}
+
+/** 開くまでの一覧の置き場所（大きさを測ってから置く） */
+const HIDDEN_SPOT: CSSProperties = { left: 0, top: 0, visibility: "hidden" };
+/** 一覧の中で、↑↓ で移れる行 */
+const SS_ITEMS = "[role^='menuitem']:not(:disabled)";
+
+/**
+ * ★のプルダウン（窯出しの右の欄・ビュワー・まとめて★・動画・夜なべのチェック。2026-11-20）。
+ * 欄には今の★を出し、押すと「神・★5〜★1・★を外す」（★の付け方とキーを添える）と★の理由（チェックボックス）を並べた一覧を開く。
+ * ★を選ぶと閉じる（今と同じ★でも onRate を呼ぶ。夜なべでは次へ進むため）。理由はいくつでも付け外しでき、閉じない。
+ * 一覧の中では 0〜6 のキーでも★を選べ、↑↓ で移り、Esc・Tab で閉じる。一覧は body に出して（position: fixed）、切れる枠の外に出し、
+ * 下に入りきらず上のほうが広ければ上に開く。ビュワーは data-own-keys の中のキーを一覧に任せる（viewerKit）
+ */
+export function StarSelect({
   value,
   onRate,
-  onHover,
   disabled = false,
   small = false,
   god = true,
-  guide = true,
+  mixed = false,
   marks,
   onMark,
 }: {
   value: number;
+  /** 選んだ★（0 は外す） */
   onRate: (n: number) => void;
-  onHover?: (n: number | null) => void;
   disabled?: boolean;
+  /** ビュワーの操作の帯（少し低く） */
   small?: boolean;
-  /** 神（★5 の上）を出すか。レシピは★5 まで */
+  /** 神（★5 の上）を出すか。動画は★5 まで（分析・片付けの説明も出さない） */
   god?: boolean;
-  /** ★の説明（ポインターを乗せたときの★の付け方の目安）を出すか。画像・動画の★だけ */
-  guide?: boolean;
-  /** 付けている印。onMark があれば、★1 の右に ▾ を出して印を選べる */
+  /** まとめて★で、選んだ画像の★がそろっていない */
+  mixed?: boolean;
+  /** 付けている印。onMark があれば、一覧に★の理由も並べる */
   marks?: string[];
   onMark?: (mark: string) => void;
 }) {
   const [open, setOpen] = useState(false);
-  // ポインター・フォーカスのある★（そこまでを光らせる。神なら★5 まで光らせて神も光らせる）
-  const [hov, setHov] = useState<number | null>(null);
-  const hover = (n: number | null) => {
-    setHov(n);
-    onHover?.(n);
-  };
-  const box = useRef<HTMLDivElement>(null);
+  const [spot, setSpot] = useState<CSSProperties | null>(null);
+  const btn = useRef<HTMLButtonElement>(null);
   const pop = useRef<HTMLDivElement>(null);
-  // 下に入りきらず、上のほうが広ければ上に開く（ビュワーの下の帯・夜なべのチェックなど、下が切れる所で）
-  const [up, setUp] = useState(false);
-  useLayoutEffect(() => {
-    if (!open || !box.current || !pop.current) return;
-    const r = box.current.getBoundingClientRect();
-    const area = visibleArea(box.current);
-    const need = pop.current.offsetHeight + 8;
-    const below = area.bottom - r.bottom;
-    const above = r.top - area.top;
-    setUp(below < need && above > below);
-  }, [open]);
-  // 外を押すか Esc で閉じる
-  useEffect(() => {
-    if (!open) return;
-    const down = (e: MouseEvent) => {
-      if (box.current && !box.current.contains(e.target as Node)) setOpen(false);
-    };
-    const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.stopPropagation();
-        setOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", down);
-    document.addEventListener("keydown", key, true);
-    return () => {
-      document.removeEventListener("mousedown", down);
-      document.removeEventListener("keydown", key, true);
-    };
-  }, [open]);
-  useEffect(() => {
-    if (disabled) setOpen(false);
-  }, [disabled]);
-  // ▾ で選ぶのは★の理由だけ（「飽きた」は夜なべの見直しで付ける。2026-11-20）
+  const top = god ? GOD : 5;
+  const shown = mixed ? 0 : Math.min(value, top);
+  const levels = god ? [GOD, 5, 4, 3, 2, 1] : [5, 4, 3, 2, 1];
   const have = (marks ?? []).filter((m) => EXPLORE_MARKS.includes(m));
-  const markButton = onMark && (
-    <button
-      type="button"
-      className={`stars-more${have.length > 0 ? " on" : ""}`}
-      aria-label="★の理由を選ぶ"
-      aria-haspopup="listbox"
-      aria-expanded={open}
-      disabled={disabled}
-      title={have.length > 0 ? `付けている理由: ${have.join("・")}` : "★の理由を選ぶ"}
-      onClick={() => setOpen((v) => !v)}
-      onMouseEnter={() => hover(null)}
-    >
-      {have.length > 0 && <span className="stars-more-count">{have.length}</span>}
-      <svg className="stars-more-chevron" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
-        <path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
-    </button>
-  );
-  // ★の札の見た目: on は付いている★、pv はポインターのある★まで（付く★）
-  const previewing = hov != null && !disabled;
-  const lit = (n: number) => previewing && n <= Math.min(hov ?? 0, 5);
-  // ★か神を押したら、開いている★の理由のプルダウンは閉じる（理由を選んでから★を付ける流れ）
-  const rate = (n: number) => {
+
+  const close = (refocus: boolean) => {
     setOpen(false);
+    if (refocus) btn.current?.focus({ preventScroll: true });
+  };
+  const choose = (n: number) => {
+    close(true);
     onRate(n);
   };
-  const boxClass = (n: number) => `star-box${n <= value ? " on" : ""}${lit(n) ? " pv" : ""}`;
-  const starTitle = (n: number) =>
-    !guide
-      ? n === value
-        ? `★${n}（もう一度押すと外す）`
-        : `★${n}`
-      : n === value
-        ? `★${n} ${ratingName(n)}（もう一度押すと外す）`
-        : `★${n} ${ratingName(n)}: ${RATING_GUIDE.find((g) => g.n === n)?.rule ?? ""}`;
+  // 欄の下（入りきらず上のほうが広ければ上）に、窓からはみ出さないように置く
+  const place = useCallback(() => {
+    const b = btn.current;
+    const p = pop.current;
+    if (!b || !p) return;
+    const r = b.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const m = 8;
+    const below = vh - r.bottom - m - 4;
+    const above = r.top - m - 4;
+    const down = below >= p.scrollHeight || below >= above;
+    const left = Math.max(m, Math.min(r.left, vw - p.offsetWidth - m));
+    const maxHeight = Math.max(120, down ? below : above);
+    setSpot(down ? { left, top: r.bottom + 4, maxHeight } : { left, bottom: vh - r.top + 4, maxHeight });
+  }, []);
+  useLayoutEffect(() => {
+    if (open) place();
+    else setSpot(null);
+  }, [open, place, have.length]);
+  // 置いたら、選んでいる★（なければ最初の行）にフォーカスを移す（キーで続けて選べるように。置くまでは隠していてフォーカスできない）
+  const placed = spot != null;
+  useEffect(() => {
+    if (!open || !placed) return;
+    const p = pop.current;
+    (p?.querySelector<HTMLElement>("[role='menuitemradio'][aria-checked='true']") ?? p?.querySelector<HTMLElement>(SS_ITEMS))?.focus({ preventScroll: true });
+  }, [open, placed]);
+  // 外を押すと閉じる。窓の大きさが変わったり、まわりがスクロールしたりしたら置き直す
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: PointerEvent) => {
+      const t = e.target as Node;
+      if (!pop.current?.contains(t) && !btn.current?.contains(t)) setOpen(false);
+    };
+    const onScroll = (e: Event) => {
+      if (!pop.current?.contains(e.target as Node)) place();
+    };
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", onScroll, true);
+    document.addEventListener("pointerdown", away, true);
+    return () => {
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", onScroll, true);
+      document.removeEventListener("pointerdown", away, true);
+    };
+  }, [open, place]);
+  // ★がほか（キー・次の画像）で変わったか、押せなくなったら閉じる
+  useEffect(() => setOpen(false), [value, disabled]);
+
+  const onKey = (e: ReactKeyboardEvent) => {
+    if (e.nativeEvent.isComposing) return;
+    const items = [...(pop.current?.querySelectorAll<HTMLElement>(SS_ITEMS) ?? [])];
+    const i = items.indexOf(document.activeElement as HTMLElement);
+    const move = (k: number) => items[(k + items.length) % items.length]?.focus();
+    if (e.key === "ArrowDown") move(i + 1);
+    else if (e.key === "ArrowUp") move(i < 0 ? items.length - 1 : i - 1);
+    else if (e.key === "Home") move(0);
+    else if (e.key === "End") move(items.length - 1);
+    else if (e.key === "Escape" || e.key === "Tab") close(true);
+    else if (!e.ctrlKey && !e.altKey && !e.metaKey && /^[0-9]$/.test(e.key) && Number(e.key) <= top) choose(Number(e.key));
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+
+  const text = mixed ? "まちまち" : shown >= GOD ? "" : shown > 0 ? ratingName(shown) : "★なし";
+  const state = mixed ? "選んだ画像の★がそろっていません" : shown >= GOD ? "神" : shown > 0 ? `★${shown} ${ratingName(shown)}` : "★なし";
   return (
-    <div
-      ref={box}
-      className={`star-picker${small ? " small" : ""}${previewing ? " previewing" : ""}`}
-      role="group"
-      aria-label={god ? "評価（1〜5 のキーと、神は 6 のキーでも付けられます）" : "評価"}
-      onMouseLeave={() => hover(null)}
-    >
-      {[1, 2, 3, 4, 5].map((n) => {
-        const star = (
-          <button
-            key={n}
-            type="button"
-            className={`star${n <= value ? " on" : ""}${lit(n) ? " pv" : ""}`}
-            aria-label={guide ? `星${n}（${ratingName(n)}）` : `星${n}`}
-            aria-pressed={n === value}
-            disabled={disabled}
-            title={starTitle(n)}
-            onClick={() => rate(n)}
-            onMouseEnter={() => hover(n)}
-            onFocus={() => hover(n)}
-            onBlur={() => hover(null)}
-          >
-            <StarGlyph />
-          </button>
-        );
-        // ★1 と ▾ は 1 つの札に入れる
-        return n === 1 && markButton ? (
-          <span key={n} className={`${boxClass(n)} with-more${open ? " open" : ""}`}>
-            {star}
-            {markButton}
-          </span>
-        ) : (
-          <span key={n} className={boxClass(n)}>
-            {star}
-          </span>
-        );
-      })}
-      {god && (
-        <span className={`star-box god-box${value >= GOD ? " on" : ""}${previewing && hov === GOD ? " pv" : ""}`}>
-          <button
-            type="button"
-            className={`god${value >= GOD ? " on" : ""}${previewing && hov === GOD ? " pv" : ""}`}
-            aria-label="神（★5 を超えるとっておき）"
-            aria-pressed={value >= GOD}
-            disabled={disabled}
-            title={value >= GOD ? "神（もう一度押すと外す）" : `神: ${RATING_GUIDE[0].rule}`}
-            onClick={() => rate(GOD)}
-            onMouseEnter={() => hover(GOD)}
-            onFocus={() => hover(GOD)}
-            onBlur={() => hover(null)}
-          >
-            神
-          </button>
-        </span>
-      )}
-      {open && onMark && (
-        <div ref={pop} className={`stars-pop${up ? " up" : ""}`} role="listbox" aria-multiselectable="true" aria-label="★の理由">
-          <div className="stars-pop-label">★の理由（いくつでも）</div>
-          {EXPLORE_MARKS.map((m) => (
-            <button key={m} type="button" role="option" className="stars-pop-item" aria-selected={have.includes(m)} onClick={() => onMark(m)}>
-              <span className="stars-pop-check" aria-hidden="true">
-                {have.includes(m) && (
-                  <svg width="12" height="12" viewBox="0 0 12 12">
-                    <path d="M2.5 6.2 5 8.6 9.6 3.6" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
-                  </svg>
-                )}
-              </span>
-              {m}
+    <>
+      <button
+        ref={btn}
+        type="button"
+        className={`select star-select${small ? " small" : ""}${open ? " open" : ""}${shown >= GOD ? " god" : shown > 0 ? " rated" : ""}`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={`評価: ${state}${have.length > 0 ? `、★の理由 ${have.length} 個` : ""}（押すと選べます）`}
+        disabled={disabled}
+        title={`${state}${have.length > 0 ? `（理由: ${have.join("・")}）` : ""}。押すと★${onMark ? "と★の理由" : ""}を選べます${god ? "。★4 以上（神も）は「気に入った」画像として分析に使います。★を付けた棄却画像（ひび割れ・素焼き）は、片付けで消えません" : ""}`}
+        onClick={() => (open ? close(false) : setOpen(true))}
+        onKeyDown={(e) => {
+          // 開いている間は、欄にフォーカスがあっても一覧と同じキー（↑↓・0〜6・Esc）にする
+          if (open) onKey(e);
+          else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+            e.preventDefault();
+            e.stopPropagation();
+            setOpen(true);
+          }
+        }}
+      >
+        <Stars n={shown >= GOD ? 5 : shown} />
+        {shown >= GOD && <span className="ss-god">神</span>}
+        {text && <span className="star-select-text">{text}</span>}
+        {have.length > 0 && <span className="star-select-reasons">理由 {have.length}</span>}
+      </button>
+      {open &&
+        createPortal(
+          <div ref={pop} className="ss-pop" role="menu" aria-label="★と★の理由" tabIndex={-1} data-own-keys="" style={spot ?? HIDDEN_SPOT} onKeyDown={onKey}>
+            <div className="ss-head" role="presentation">
+              <span>★を付ける</span>
+              <span>キーの {top === GOD ? "1〜6" : "1〜5"}・0 でも</span>
+            </div>
+            {levels.map((n) => {
+              const on = !mixed && shown === n;
+              return (
+                <button
+                  key={n}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={on}
+                  className={`ss-item ss-level${on ? " on" : ""}`}
+                  title={`${starText(n)}${n === GOD ? "" : ` ${ratingName(n)}`}: ${ratingRule(n)}`}
+                  onClick={() => choose(n)}
+                >
+                  <span className="ss-tick">{on && <Tick />}</span>
+                  {n === GOD ? <span className="ss-god">神</span> : <Stars n={n} />}
+                  <span className="ss-name">{n === GOD ? "" : ratingName(n)}</span>
+                  <span className="ss-rule">{ratingRule(n)}</span>
+                  <kbd className="ss-key">{n}</kbd>
+                </button>
+              );
+            })}
+            <button type="button" role="menuitem" className="ss-item ss-clear" disabled={shown === 0 && !mixed} onClick={() => choose(0)}>
+              <span className="ss-tick" />
+              <span>★を外す</span>
+              <kbd className="ss-key">0</kbd>
             </button>
-          ))}
-        </div>
-      )}
-    </div>
+            {onMark && (
+              <>
+                <div className="ss-sep" role="separator" />
+                <div className="ss-head" role="presentation">
+                  <span>★の理由（いくつでも）</span>
+                </div>
+                {EXPLORE_MARKS.map((m) => (
+                  <button key={m} type="button" role="menuitemcheckbox" aria-checked={have.includes(m)} className="ss-item ss-reason" onClick={() => onMark(m)}>
+                    <span className="ss-box">{have.includes(m) && <Tick />}</span>
+                    <span>{m}</span>
+                  </button>
+                ))}
+              </>
+            )}
+          </div>,
+          document.body,
+        )}
+    </>
   );
 }
 
@@ -396,8 +435,6 @@ export function OutImageDetail({ img, ops, onView }: { img: ImageRecord; ops: Im
   const rv = reviewLabel(img, ops);
   // 言葉で直すとき、構図を残す（同じシード）か
   const [keepSeed, setKeepSeed] = useState(true);
-  // ★の上にポインターがあれば、その★（★の付け方の行を目立たせる）
-  const [hoverStar, setHoverStar] = useState<number | null>(null);
   return (
     <section className="card ref-detail out-detail" aria-label="選んだ画像の中身" style={{ "--ar": ratio } as CSSProperties}>
       <div className="out-detail-top">
@@ -417,14 +454,13 @@ export function OutImageDetail({ img, ops, onView }: { img: ImageRecord; ops: Im
                 {shownSize}
               </span>
             </div>
-            <StarPicker value={img.rating} onRate={(n) => ops.rate(img, n)} onHover={setHoverStar} marks={img.marks} onMark={(m) => ops.toggleMark(img, m)} />
-            {/* ★の付け方は、★にポインターを乗せている間だけ浮かせて出す（画像とプロンプトの間を空けない） */}
-            {hoverStar != null && <RatingGuide value={img.rating} hover={hoverStar} float />}
+            {/* ★はプルダウンで選ぶ（★の付け方と★の理由も一覧に並べる。2026-11-20） */}
+            <StarSelect value={img.rating} onRate={(n) => ops.rate(img, n, false)} marks={img.marks} onMark={(m) => ops.toggleMark(img, m)} />
           </div>
           {img.marks.length > 0 && (
             <div className="detail-marks" aria-label="付けている印">
               {img.marks.map((m) => (
-                <span key={m} className={`chip out-mark-chip${m === BORED ? " bored" : ""}`}>
+                <span key={m} className="chip out-mark-chip">
                   {m}
                 </span>
               ))}
@@ -548,7 +584,7 @@ export function OutImageDetail({ img, ops, onView }: { img: ImageRecord; ops: Im
 
 /** 複数選んだときのまとめての操作（窯出しの画面が持つ） */
 export interface BulkOps {
-  /** ★を付ける（全部がもうその★なら外す） */
+  /** ★を付ける（0 で外す） */
   rate: (n: number) => void;
   /** 焼成の予約に入れる（1 枚ごとに 1 件） */
   rerun: (mode: RerunMode) => void;
@@ -592,8 +628,10 @@ export function OutPickedSummary({ list, bulk }: { list: OutItem[]; bulk: BulkOp
   const notUpscaled = upFree.filter((i) => !i.upscaled).length;
   const fired = images.filter((i) => i.verdict === "fired").length;
   const anyUpscaled = images.some((i) => i.upscaled);
-  // みんな同じ★なら、その★を光らせる
-  const common = images.length > 0 && images.every((i) => i.rating === images[0].rating) ? images[0].rating : 0;
+  // みんな同じ★なら、その★を出す（そろっていなければ「まちまち」）
+  const same = images.length > 0 && images.every((i) => i.rating === images[0].rating);
+  const common = same ? images[0].rating : 0;
+  const mixed = images.length > 1 && !same;
   // 言葉で直すとき、構図を残す（同じシード）か
   const [keepSeed, setKeepSeed] = useState(true);
   return (
@@ -612,8 +650,8 @@ export function OutPickedSummary({ list, bulk }: { list: OutItem[]; bulk: BulkOp
           <div className="picked-group" role="group" aria-label={`焼いた画像 ${images.length} 枚`}>
             <h3>{refs.length > 0 ? `焼いた画像 ${images.length} 枚` : "見る・★"}</h3>
             <div className="picked-stars">
-              <StarPicker value={common} onRate={bulk.rate} />
-              <span className="muted">まとめて★（1〜5 のキー。0 で外す）</span>
+              <StarSelect value={common} mixed={mixed} onRate={bulk.rate} />
+              <span className="muted">選んだ画像にまとめて付けます（キーの 1〜6・0 でも）</span>
             </div>
             <div className="row-actions">
               {images.length === 2 && (
