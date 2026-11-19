@@ -8482,3 +8482,52 @@ button.pot {
 .model-group.closed .model-group-chevron {
   transform: rotate(-90deg);
 }
+
+/* 作例の束（同じ投稿・同じプロンプト）。後ろのカードで束の行の残りを埋め、開いた一覧は次の段に横いっぱいに出す（2026-11-19） */
+.refs-grid-grouped {
+  grid-auto-flow: row dense;
+}
+
+.ref-stack {
+  box-shadow: 3px 3px 0 0 var(--panel-3), 6px 6px 0 0 var(--line);
+}
+
+.ref-stack.open {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.ref-stack-count {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.7);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.ref-group-panel {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--panel-2);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.ref-group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ref-group-head strong {
+  margin-right: auto;
+  font-size: 14px;
+}

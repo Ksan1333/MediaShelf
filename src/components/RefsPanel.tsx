@@ -2,7 +2,8 @@
 // 一覧は Windows のエクスプローラーと同じく、クリックで 1 枚、Ctrl＋クリックで足す・外す、Shift＋クリックで範囲、Ctrl+A ですべてを選ぶ。
 // 選んだものは Delete・右クリック・ボタンでまとめて削除できる。右の欄は一覧をスクロールしても見えたまま。
 // お気に入り（Kiln の中だけ）は、カードの右上のハート・F・右クリック・右の欄で付け外しし、「お気に入りだけ」で絞れる。
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
+// 同じ投稿・同じプロンプトの作例は 1 枚の重ねたカードにまとめ、押すと下の段に中身の一覧カードを開く（2026-11-19）。
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
 import { useFitHeight } from "../lib/useFitHeight";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { Icon } from "./icons";
@@ -29,6 +30,49 @@ const copy = (text: string, what: string) =>
 
 const sameSet = (a: Set<number>, b: Set<number>) => a.size === b.size && [...a].every((x) => b.has(x));
 
+/** まとめるときのプロンプトの見方（大文字・小文字、空白の違いは同じとみなす） */
+const promptKey = (p: string) => p.trim().toLowerCase().replace(/\s+/g, " ");
+
+export interface RefGroup {
+  key: string;
+  items: RefView[];
+  /** すべて同じ投稿なら、その投稿 */
+  postId: string | null;
+}
+
+/** 同じ投稿か同じプロンプトでつながる作例をまとめる（並びは、それぞれの最初の作例の位置） */
+export function groupRefs(items: RefView[]): RefGroup[] {
+  const parent = items.map((_, i) => i);
+  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  const union = (a: number, b: number) => {
+    const [x, y] = [find(a), find(b)];
+    if (x !== y) parent[Math.max(x, y)] = Math.min(x, y);
+  };
+  const seen = new Map<string, number>();
+  items.forEach((r, i) => {
+    const keys = [r.postId ? `post:${r.postId}` : null, r.prompt && r.prompt.trim() ? `prompt:${promptKey(r.prompt)}` : null];
+    for (const k of keys) {
+      if (!k) continue;
+      const j = seen.get(k);
+      if (j == null) seen.set(k, i);
+      else union(i, j);
+    }
+  });
+  const byRoot = new Map<number, RefView[]>();
+  items.forEach((r, i) => {
+    const root = find(i);
+    byRoot.set(root, [...(byRoot.get(root) ?? []), r]);
+  });
+  return [...byRoot.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([, list]) => {
+      const posts = new Set(list.map((r) => r.postId ?? ""));
+      return { key: `g${list[0].id}`, items: list, postId: posts.size === 1 && list[0].postId ? list[0].postId : null };
+    });
+}
+
+const GROUP_KEY = "kiln.refs.group";
+
 export function RefsPanel({ onUse, onOpenSite, models }: Props) {
   // 右の欄の高さを、窓の中で見えている分にそろえる（下まで見えるように）
   const fitSide = useFitHeight();
@@ -44,6 +88,23 @@ export function RefsPanel({ onUse, onOpenSite, models }: Props) {
   const [picked, setPicked] = useState<Set<number>>(new Set());
   const anchor = useRef<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // 同じ投稿・同じプロンプトをまとめるか（この PC の見え方だけなので、ブラウザーの保存に覚える）と、開いている束
+  const [grouping, setGroupingState] = useState(() => {
+    try {
+      return localStorage.getItem(GROUP_KEY) !== "off";
+    } catch {
+      return true;
+    }
+  });
+  const setGrouping = (on: boolean) => {
+    setGroupingState(on);
+    try {
+      localStorage.setItem(GROUP_KEY, on ? "on" : "off");
+    } catch {
+      /* 覚えられなくても困らない */
+    }
+  };
+  const [openGroup, setOpenGroup] = useState<string | null>(null);
 
   const reload = useCallback(() => {
     api
@@ -78,6 +139,9 @@ export function RefsPanel({ onUse, onOpenSite, models }: Props) {
   }, [items]);
 
   const pickedList = useMemo(() => items.filter((r) => picked.has(r.id)), [items, picked]);
+  // 同じ投稿だけに絞っているときは、全部が 1 つの束になるのでまとめない
+  const groups = useMemo(() => (grouping && !postId ? groupRefs(items) : items.map((r) => ({ key: `g${r.id}`, items: [r], postId: r.postId ?? null }))), [items, grouping, postId]);
+  const stacks = groups.filter((g) => g.items.length > 1).length;
   const current = pickedList.length === 1 ? pickedList[0] : null;
   const many = pickedList.length > 1;
 
@@ -217,6 +281,63 @@ export function RefsPanel({ onUse, onOpenSite, models }: Props) {
     }
   }
 
+  /** 作例 1 枚のカード（束の中・まとめないものも同じ） */
+  const cell = (r: RefView) => {
+    const i = items.indexOf(r);
+    return (
+      <div key={r.id} className="ref-cell">
+        <button
+          type="button"
+          className={`ref-card${picked.has(r.id) ? " selected" : ""}${many && picked.has(r.id) ? " multi" : ""}`}
+          onClick={(e) => clickCard(e, r, i)}
+          onDoubleClick={(e) => {
+            if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+            view(r);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === " " && (e.ctrlKey || e.metaKey)) {
+              // Ctrl+Space: 足す・外す（エクスプローラーと同じ）
+              e.preventDefault();
+              clickCard(e as unknown as ReactMouseEvent, r, i);
+              return;
+            }
+            if (e.key !== "Enter" || e.repeat) return;
+            e.preventDefault();
+            pickOnly(r.id);
+            view(r);
+          }}
+          onContextMenu={(e) => cardMenu(e, r)}
+          aria-pressed={picked.has(r.id)}
+          title={r.prompt || "プロンプトなし"}
+        >
+          <RefThumb r={r} />
+          {many && picked.has(r.id) && (
+            <span className="ref-check" aria-hidden="true">
+              ✓
+            </span>
+          )}
+          <span className="ref-cap">
+            <span className="ref-base">
+              {r.baseModel || "—"}
+              {r.author ? `・${r.author}` : ""}
+            </span>
+            <span className="ref-prompt">{r.prompt || "（プロンプトなし）"}</span>
+          </span>
+        </button>
+        <button
+          type="button"
+          className={`ref-fav${r.favoriteAt != null ? " on" : ""}`}
+          onClick={() => toggleFavorite([r])}
+          aria-pressed={r.favoriteAt != null}
+          aria-label={r.favoriteAt != null ? "お気に入りから外す" : "お気に入りにする"}
+          title={r.favoriteAt != null ? "お気に入りから外す（F）" : "お気に入りにする（F）"}
+        >
+          <Icon name={r.favoriteAt != null ? "heartOn" : "heart"} size={18} />
+        </button>
+      </div>
+    );
+  };
+
   const authorMissing = author != null && !authors.some((a) => a.author === author);
 
   return (
@@ -319,65 +440,71 @@ export function RefsPanel({ onUse, onOpenSite, models }: Props) {
               </div>
             ) : (
               <div className="refs-toolbar">
-                <span className="muted">{items.length} 枚。ダブルクリック（Enter）で大きく見られます。Ctrl・Shift を押しながらクリックすると、複数選んでまとめて削除できます</span>
+                <span className="muted">
+                  {items.length} 枚{stacks > 0 ? `（同じ投稿・プロンプトの ${stacks} 束にまとめています。押すと下に開きます）` : ""}。ダブルクリック（Enter）で大きく見られます。Ctrl・Shift を押しながらクリックすると、複数選んでまとめて削除できます
+                </span>
                 <button type="button" className="btn small" onClick={() => view()}>
                   ビュワーで見る
                 </button>
+                {!postId && (
+                  <label className="check-line" title="同じ投稿か同じプロンプトの作例を、1 枚の重ねたカードにまとめます">
+                    <input type="checkbox" checked={grouping} onChange={(e) => setGrouping(e.target.checked)} />
+                    同じ投稿・プロンプトをまとめる
+                  </label>
+                )}
               </div>
             )}
-            <div className="refs-grid" onKeyDown={gridKey}>
-              {items.map((r, i) => (
-                <div key={r.id} className="ref-cell">
-                <button
-                  type="button"
-                  className={`ref-card${picked.has(r.id) ? " selected" : ""}${many && picked.has(r.id) ? " multi" : ""}`}
-                  onClick={(e) => clickCard(e, r, i)}
-                  onDoubleClick={(e) => {
-                    if (e.ctrlKey || e.metaKey || e.shiftKey) return;
-                    view(r);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === " " && (e.ctrlKey || e.metaKey)) {
-                      // Ctrl+Space: 足す・外す（エクスプローラーと同じ）
-                      e.preventDefault();
-                      clickCard(e as unknown as ReactMouseEvent, r, i);
-                      return;
-                    }
-                    if (e.key !== "Enter" || e.repeat) return;
-                    e.preventDefault();
-                    pickOnly(r.id);
-                    view(r);
-                  }}
-                  onContextMenu={(e) => cardMenu(e, r)}
-                  aria-pressed={picked.has(r.id)}
-                  title={r.prompt || "プロンプトなし"}
-                >
-                  <RefThumb r={r} />
-                  {many && picked.has(r.id) && (
-                    <span className="ref-check" aria-hidden="true">
-                      ✓
-                    </span>
-                  )}
-                  <span className="ref-cap">
-                    <span className="ref-base">
-                      {r.baseModel || "—"}
-                      {r.author ? `・${r.author}` : ""}
-                    </span>
-                    <span className="ref-prompt">{r.prompt || "（プロンプトなし）"}</span>
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  className={`ref-fav${r.favoriteAt != null ? " on" : ""}`}
-                  onClick={() => toggleFavorite([r])}
-                  aria-pressed={r.favoriteAt != null}
-                  aria-label={r.favoriteAt != null ? "お気に入りから外す" : "お気に入りにする"}
-                  title={r.favoriteAt != null ? "お気に入りから外す（F）" : "お気に入りにする（F）"}
-                >
-                  <Icon name={r.favoriteAt != null ? "heartOn" : "heart"} size={18} />
-                </button>
-                </div>
-              ))}
+            <div className="refs-grid refs-grid-grouped" onKeyDown={gridKey}>
+              {groups.map((g) => {
+                if (g.items.length === 1) return cell(g.items[0]);
+                const open = openGroup === g.key;
+                const head = g.items[0];
+                const label = g.postId ? `投稿 #${g.postId}` : "同じプロンプト";
+                return (
+                  <Fragment key={g.key}>
+                    <div className="ref-cell ref-stack-cell">
+                      <button
+                        type="button"
+                        className={`ref-card ref-stack${open ? " open" : ""}${g.items.some((x) => picked.has(x.id)) ? " selected" : ""}`}
+                        aria-expanded={open}
+                        onClick={() => {
+                          setOpenGroup(open ? null : g.key);
+                          if (!open) pickOnly(head.id);
+                        }}
+                        onDoubleClick={() => openRefViewer({ items: g.items, startId: head.id, onChanged: () => (reload(), reloadAuthors()) })}
+                        onContextMenu={(e) => cardMenu(e, head)}
+                        title={`${label}の ${g.items.length} 枚（押すと下に並べます）`}
+                      >
+                        <RefThumb r={head} />
+                        <span className="ref-stack-count">{g.items.length} 枚</span>
+                        <span className="ref-cap">
+                          <span className="ref-base">
+                            {label}
+                            {head.author ? `・${head.author}` : ""}
+                          </span>
+                          <span className="ref-prompt">{head.prompt || "（プロンプトなし）"}</span>
+                        </span>
+                      </button>
+                    </div>
+                    {open && (
+                      <section className="ref-group-panel" aria-label={`${label}の作例`}>
+                        <div className="ref-group-head">
+                          <strong>
+                            {label}の {g.items.length} 枚
+                          </strong>
+                          <button type="button" className="btn small" onClick={() => openRefViewer({ items: g.items, startId: picked.size === 1 && g.items.some((x) => picked.has(x.id)) ? [...picked][0] : head.id, onChanged: () => (reload(), reloadAuthors()) })}>
+                            ビュワーで見る
+                          </button>
+                          <button type="button" className="btn small" onClick={() => setOpenGroup(null)}>
+                            閉じる
+                          </button>
+                        </div>
+                        <div className="refs-grid">{g.items.map(cell)}</div>
+                      </section>
+                    )}
+                  </Fragment>
+                );
+              })}
             </div>
           </>
         )}
