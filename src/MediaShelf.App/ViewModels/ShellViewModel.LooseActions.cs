@@ -49,7 +49,9 @@ public sealed partial class ShellViewModel
                 Copy(string.Join(Environment.NewLine, targets.Select(t => t.Work.SourcePath)), "パス");
                 break;
             case "delete":
-                await DeleteLooseAsync(targets, permanent: false);
+                // 2026-11-20: 確認なしでごみ箱へ移し（Ctrl+Z で戻せる）、見ているファイルなら先に次を開く（ShellViewModel.ViewedOrganize）
+                await PrepareAndRunViewedChangeAsync(targets, PrepareDeleteAsync);
+                await LeaveViewerOnlyIfNothingOpenAsync();
                 break;
             case "permanent" when AllowPermanentDelete:
                 await DeleteLooseAsync(targets, permanent: true);
@@ -91,8 +93,9 @@ public sealed partial class ShellViewModel
         IsLooseImageList && Viewer!.CurrentPage < _viewerImages.Count ? _viewerImages[Viewer.CurrentPage] : null;
 
     /// <summary>
-    /// ごみ箱へ移す・完全に削除する。確認してから、見ている画像が消えるなら先に次の画像へ移り（なければ閉じて）、それからファイルを消す。
-    /// 動画・ZIP・PDF などは閉じてから消す。何も開いていなくなったら、ふつうの MediaShelf として動き始める。
+    /// 完全に削除する（ごみ箱へ移すのは PrepareDeleteAsync。2026-11-20 から確認なし・取り消せる）。確認してから、見ている画像が消えるなら
+    /// 先に次の画像へ移り（なければ閉じて）、それからファイルを消す。動画・ZIP・PDF などは閉じてから消す。
+    /// 何も開いていなくなったら、ふつうの MediaShelf として動き始める。
     /// </summary>
     private async Task DeleteLooseAsync(IReadOnlyList<WorkRow> targets, bool permanent)
     {
@@ -143,6 +146,10 @@ public sealed partial class ShellViewModel
                 OpenImages(survivors.Find(r => r.Work.Id == keep.Work.Id) ?? survivors[0], survivors, listLabel);
             StatusText = status;
         }
+        // フォルダー画面: 消したファイルをすぐ一覧から外す（2026-11-20）
+        ForgetDiskPaths([.. paths.Where(p => failed.All(f => f.Path != p))]);
+        if (IsFolderMode)
+            ApplyFilter();
         SyncPickMarks();
         if (Viewer is null && !IsVideoOpen)
             await LeaveViewerOnlyAsync();

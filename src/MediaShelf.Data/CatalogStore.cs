@@ -1840,6 +1840,12 @@ public sealed class CatalogStore(CatalogDatabase database)
     {
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction();
+        RemoveWorkCore(connection, transaction, workId);
+        transaction.Commit();
+    }
+
+    private static void RemoveWorkCore(SqliteConnection connection, SqliteTransaction transaction, string workId)
+    {
         using (var command = Command(connection, transaction, """
             CREATE TEMP TABLE IF NOT EXISTS removed_assets (id TEXT PRIMARY KEY);
             DELETE FROM removed_assets;
@@ -1853,7 +1859,56 @@ public sealed class CatalogStore(CatalogDatabase database)
             command.Parameters.AddWithValue("$id", workId);
             command.ExecuteNonQuery();
         }
+    }
+
+    /// <summary>
+    /// 作品を「見つからない」にする・見えるように戻す（2026-11-20: ごみ箱へ移した作品を取り消せるよう、タグ・お気に入りなどの記録は残す）。
+    /// 見つからない作品は一覧（ListWorks）に出ない。走査でファイルが見つかったときと同じく、戻せば同じ作品として戻る。
+    /// </summary>
+    public void SetWorksMissing(IReadOnlyCollection<string> workIds, bool missing)
+    {
+        if (workIds.Count == 0)
+            return;
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction();
+        using (var command = Command(connection, transaction, "UPDATE works SET availability = $value WHERE id = $id AND availability <> $value;"))
+        {
+            command.Parameters.AddWithValue("$value", missing ? "missing" : "online");
+            var pId = command.Parameters.Add("$id", SqliteType.Text);
+            foreach (var id in workIds)
+            {
+                pId.Value = id;
+                command.ExecuteNonQuery();
+            }
+        }
         transaction.Commit();
+    }
+
+    /// <summary>
+    /// まだ「見つからない」の作品だけを DB から消す（ごみ箱へ移したまま取り消せなくなった作品。RemoveWork と同じ）。消した数を返す。
+    /// アプリを閉じるときにも呼ぶので、1 つのトランザクションでまとめて消す。
+    /// </summary>
+    public int RemoveMissingWorks(IReadOnlyCollection<string> workIds)
+    {
+        if (workIds.Count == 0)
+            return 0;
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction();
+        var missing = new List<string>();
+        using (var select = Command(connection, transaction, "SELECT availability FROM works WHERE id = $id;"))
+        {
+            var pId = select.Parameters.Add("$id", SqliteType.Text);
+            foreach (var id in workIds)
+            {
+                pId.Value = id;
+                if (select.ExecuteScalar() as string == "missing")
+                    missing.Add(id);
+            }
+        }
+        foreach (var id in missing)
+            RemoveWorkCore(connection, transaction, id);
+        transaction.Commit();
+        return missing.Count;
     }
 
     /// <summary>

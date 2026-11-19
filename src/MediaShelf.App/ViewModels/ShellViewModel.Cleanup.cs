@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MediaShelf.App.Services;
@@ -117,7 +118,7 @@ public sealed partial class ShellViewModel
 
         return new PreparedChange([.. ready.Select(p => p.Row)], async () =>
         {
-            var results = await Task.Run(() => ready.Select(p => (p.Row, Error: _library.PermanentDelete(p.Row.Work, p.Plan))).ToList());
+            var results = await Task.Run(() => ready.Select(p => (p.Row, p.Plan, Error: _library.PermanentDelete(p.Row.Work, p.Plan))).ToList());
             var failed = results.Where(r => r.Error is not null).ToList();
             var removed = results.Where(r => r.Error is null).Select(r => r.Row).ToList();
             StatusText = failed.Count == 0
@@ -125,6 +126,7 @@ public sealed partial class ShellViewModel
                 : $"{removed.Count:N0} 件を完全に削除しました。{failed.Count:N0} 件は削除できませんでした（「{failed[0].Row.Title}」: {failed[0].Error}）";
             if (SelectedWork is { } selected && removed.Contains(selected))
                 SelectedWork = null;
+            ForgetDiskPaths([.. results.Where(r => r.Error is null).SelectMany(r => r.Plan.Paths.Select(p => Path.Combine(r.Plan.RootPath, p)))]);
             if (failed.Count > 0)
                 await ReloadAsync();
             else
@@ -160,7 +162,7 @@ public sealed partial class ShellViewModel
             if (SelectedWork is { } selected && targets.Contains(selected))
                 SelectedWork = null;
             await RemoveWorksAsync(works.Select(w => w.Id).ToHashSet());
-            SelectNextInInbox(next);
+            SelectNextAfterRemoval(next);
             await LoadExcludedAsync();
         });
     }

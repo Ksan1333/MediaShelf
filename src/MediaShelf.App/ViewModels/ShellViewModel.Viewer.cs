@@ -64,7 +64,11 @@ public sealed partial class ShellViewModel
     /// 2026-11-13: 「『メディア別』の作品（11…」と数が切れていたので、「の作品」とかぎかっこを外して短くした。
     public string ViewerItemsText => $"{(_viewerList is not null ? _viewerListLabel : SelectedNav?.Label ?? "一覧")}（{ViewerItems.Count:N0}）";
 
-    /// <summary>v0.60.0: サイドバーの一覧を種類（画像・動画・ドキュメント…）の見出しで分けて出す。並びは一覧と同じ（種類の中で）。</summary>
+    /// <summary>
+    /// v0.60.0: サイドバーの一覧を種類（画像・動画・ドキュメント…）の見出しで分けて出す。
+    /// 2026-11-20 ユーザー指摘「ギャラリーの並びとビュワーの一覧の並びが一致しない」: 見出しで分けると、種類が混ざって並ぶ一覧（名前順・日付順）では
+    /// 種類ごとに並べ替わっていた。見出しは同じ種類がまとまって並ぶとき（並びが変わらないとき）だけ付け、並びはいつも一覧と同じにする。
+    /// </summary>
     [ObservableProperty]
     public partial System.Windows.Data.ListCollectionView? ViewerItemsView { get; private set; }
 
@@ -78,12 +82,39 @@ public sealed partial class ShellViewModel
         if (ViewerItemsView is { } view && view.CheckAccess())
         {
             SyncViewerItemRows(value);
+            SetKindHeadings(view, KindsAreContiguous(value));
             return;
         }
         _viewerItemRows = new(value);
         var created = new System.Windows.Data.ListCollectionView(_viewerItemRows);
-        created.GroupDescriptions.Add(new System.Windows.Data.PropertyGroupDescription(nameof(WorkRow.KindLabel)));
+        SetKindHeadings(created, KindsAreContiguous(value));
         ViewerItemsView = created;
+    }
+
+    /// <summary>左の一覧に種類の見出しを付ける・外す（変わるときだけ。付け外しは一覧を作り直すので）。</summary>
+    private static void SetKindHeadings(System.Windows.Data.ListCollectionView view, bool on)
+    {
+        if (on == view.GroupDescriptions.Count > 0)
+            return;
+        if (on)
+            view.GroupDescriptions.Add(new System.Windows.Data.PropertyGroupDescription(nameof(WorkRow.KindLabel)));
+        else
+            view.GroupDescriptions.Clear();
+    }
+
+    /// <summary>同じ種類の行がまとまって並んでいるか（見出しで分けても並びが変わらないか）。</summary>
+    public static bool KindsAreContiguous(IReadOnlyList<WorkRow> rows)
+    {
+        var done = new HashSet<string>(StringComparer.Ordinal);
+        for (var i = 0; i < rows.Count; i++)
+        {
+            var kind = rows[i].KindLabel;
+            if (i > 0 && rows[i - 1].KindLabel == kind)
+                continue;
+            if (!done.Add(kind))
+                return false; // 前にまとまって出た種類が、別の種類のあとにまた出た
+        }
+        return true;
     }
 
     /// <summary>今の行を value の並びに揃える（なくなった行を除いてから、足りない行を入れ、順を直す）。</summary>
@@ -317,7 +348,7 @@ public sealed partial class ShellViewModel
         if (IsVideoOpen)
             StopPlayer();
         DisposeViewer();
-        var rows = (images ?? kept.List ?? ShownWorks).Where(r => IsImageFile(r.Work) && ImagePathOf(r) is not null && !_leaving.Contains(r.Work.Id)).ToList();
+        var rows = (images ?? kept.List ?? ViewedSource).Where(r => IsImageFile(r.Work) && ImagePathOf(r) is not null && !_leaving.Contains(r.Work.Id)).ToList();
         var index = rows.IndexOf(row);
         if (index < 0)
         {
@@ -450,8 +481,8 @@ public sealed partial class ShellViewModel
         DisposeViewer();
         if (IsHomePage)
             _ = RefreshHomeAsync(); // v0.57.0: 続きからを今のページにする
-        if (last is not null && Works.Contains(last))
-            SelectedItem = last;
+        if (last is not null && GalleryRowOf(last) is var shown && Works.Contains(shown))
+            SelectedItem = shown; // フォルダー画面ではそのファイルの行
         // ビュワーだけのモードで開いていたら、ここからふつうの MediaShelf として動く（v1.13.0）
         _ = LeaveViewerOnlyAsync();
     }

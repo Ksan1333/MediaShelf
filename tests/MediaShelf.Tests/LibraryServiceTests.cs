@@ -17,11 +17,12 @@ public sealed class LibraryServiceTests : IDisposable
 {
     private readonly TempDirectory _temp = new();
     private readonly FakeVolumeCatalog _volumes = new();
-    private readonly FakeRecycleBin _recycleBin = new();
+    private readonly FakeRecycleBin _recycleBin;
     private readonly LibraryService _library;
 
     public LibraryServiceTests()
     {
+        _recycleBin = new FakeRecycleBin { Holding = _temp.Combine("recycle-bin") }; // 戻せるごみ箱（2026-11-20「削除の取り消し」）
         var database = new CatalogDatabase(_temp.Combine("data", "library.db"));
         database.Migrate();
         _library = new LibraryService(new CatalogStore(database), _volumes, new DirectoryWalker(new ZipInspector()),
@@ -319,21 +320,113 @@ public sealed class LibraryServiceTests : IDisposable
         Assert.Equal(shell.Works[0], shell.SelectedWork);
 
         await shell.DeleteCommand.ExecuteAsync(null); // 引数なしは選択中の作品
-        Assert.Contains(@"v\新しい題.mp4", dialogs.ConfirmDetails!);
+        Assert.Null(dialogs.ConfirmDetails); // 2026-11-20: 確認なしで移す（Ctrl+Z で戻せる）
+        Assert.Contains(_recycleBin.Recycled, r => r.EndsWith(@"v\新しい題.mp4", StringComparison.Ordinal));
         Assert.Empty(shell.Works);
     }
 
+    /// <summary>
+    /// 2026-11-20 ユーザー指摘「削除にダイアログが挟まる」「削除の取り消しができない」: 確認なしでごみ箱へ移してすぐ一覧から外し、
+    /// Ctrl+Z（元に戻す）でごみ箱から戻す。戻した作品は同じ作品（タグ・お気に入りを保つ）。
+    /// </summary>
     [Fact]
-    public async Task WorkMenu_DeleteCancelled_KeepsFiles()
+    public async Task WorkMenu_Delete_WithoutConfirm_AndUndoPutsItBack()
     {
-        ScanSingleVideo();
-        var shell = TestShell.Flat(new ShellViewModel(_library, new RecordingOpener([]), new ScriptedDialogs { ConfirmResult = false }));
+        var work = ScanSingleVideo();
+        _library.SetFavorite([work], true);
+        Assert.Null(_library.SetWorkTags(work, ["架空のタグ"]));
+        var dialogs = new ScriptedDialogs { ConfirmResult = false };
+        var shell = TestShell.Flat(new ShellViewModel(_library, new RecordingOpener([]), dialogs));
         shell.Reload();
+        Assert.False(shell.CanUndo);
 
         await shell.DeleteCommand.ExecuteAsync(shell.Works[0]);
 
-        Assert.Empty(_recycleBin.Recycled);
-        Assert.Single(shell.Works);
+        Assert.Null(dialogs.ConfirmDetails);
+        Assert.Equal(2, _recycleBin.Recycled.Count); // 動画と字幕
+        Assert.False(File.Exists(_temp.Combine("E", "lib", "v", "作者A; 古い題.mp4")));
+        Assert.Empty(shell.Works);
+        Assert.Empty(_library.ListWorks(includeMissing: false));
+        Assert.Equal(Availability.Missing, Assert.Single(_library.ListWorks()).Availability); // 取り消せるよう記録は残す
+        Assert.Equal("「古い題」をごみ箱へ移しました（Ctrl+Z で元に戻せます）", shell.StatusText);
+        Assert.True(shell.CanUndo);
+        Assert.Equal("元に戻す: 「古い題」をごみ箱へ移した", shell.UndoText);
+
+        await shell.UndoCommand.ExecuteAsync(null);
+
+        Assert.True(File.Exists(_temp.Combine("E", "lib", "v", "作者A; 古い題.mp4")));
+        Assert.True(File.Exists(_temp.Combine("E", "lib", "v", "作者A; 古い題.srt")));
+        var back = Assert.Single(shell.Works);
+        Assert.Equal(work.Id, back.Work.Id);
+        Assert.True(back.Work.IsFavorite);
+        Assert.Equal(["架空のタグ"], back.Work.Tags);
+        Assert.Equal("「古い題」をごみ箱から戻しました", shell.StatusText);
+        Assert.False(shell.CanUndo);
+    }
+
+    /// <summary>2026-11-20: 取り消せなくなった（窓を閉じた・履歴からあふれた）作品は、前の版の削除と同じく DB から消す。</summary>
+    [Fact]
+    public async Task WorkMenu_Delete_IsForgottenWhenItCanNoLongerBeUndone()
+    {
+        ScanSingleVideo();
+        var shell = TestShell.Flat(new ShellViewModel(_library, new RecordingOpener([]), new ScriptedDialogs()));
+        shell.Reload();
+        await shell.DeleteCommand.ExecuteAsync(shell.Works[0]);
+        Assert.Single(_library.ListWorks());
+
+        shell.ForgetUndo();
+
+        Assert.Empty(_library.ListWorks());
+        Assert.False(shell.CanUndo);
+        Assert.Equal(0, _library.ScanRoot(_library.GetRoots().Single())!.Works);
+    }
+
+    /// <summary>ごみ箱へ移した作品を戻す（LibraryService）。取り消せなくなったら、まだ見つからない作品だけを消す。</summary>
+    [Fact]
+    public void Recycle_KeepsTheRecord_Unrecycle_BringsItBack_AndForgetOnlyRemovesMissingWorks()
+    {
+        var work = ScanSingleVideo();
+        var plan = _library.PlanDelete(work, _library.GetRoots());
+        var since = DateTime.UtcNow;
+
+        Assert.Null(_library.Recycle(work, plan));
+        Assert.Empty(_library.ListWorks(includeMissing: false));
+        Assert.Null(_library.Unrecycle(work, plan, since));
+        Assert.Equal(work.Id, Assert.Single(_library.ListWorks(includeMissing: false)).Id);
+
+        _library.ForgetRecycled([work.Id]); // 戻したあとは消さない
+        Assert.Single(_library.ListWorks());
+
+        Assert.Null(_library.Recycle(work, plan));
+        _library.ForgetRecycled([work.Id]);
+        Assert.Empty(_library.ListWorks());
+    }
+
+    /// <summary>2026-11-20: フォルダー画面でファイルを別のフォルダーへ移す（上書きしない）・登録したフォルダーの外へ出した作品を戻す。</summary>
+    [Fact]
+    public void MoveLoose_NeverOverwrites_AndMoveOutOfLibraryCanBeUndone()
+    {
+        var work = ScanSingleVideo();
+        var outside = _temp.Combine("外");
+        Directory.CreateDirectory(outside);
+        var video = _temp.Combine("E", "lib", "v", "作者A; 古い題.mp4");
+        _temp.WriteFile(@"外\同じ名前.txt", "外");
+        _temp.WriteFile(@"中\同じ名前.txt", "中");
+
+        Assert.Equal("移す先に同じ名前のものがあります（上書きしません）", LibraryService.MoveLoose(_temp.Combine("中", "同じ名前.txt"), outside).Error);
+        Assert.Equal("外", File.ReadAllText(_temp.Combine("外", "同じ名前.txt")));
+        Assert.Equal("移す先が同じフォルダーです", LibraryService.MoveLoose(video, Path.GetDirectoryName(video)!).Error);
+        Assert.Equal("見つかりません", LibraryService.MoveLoose(_temp.Combine("ない.txt"), outside).Error);
+
+        var (error, target) = _library.MoveOutOfLibrary(work, video, outside);
+        Assert.Null(error);
+        Assert.Equal(Path.Combine(outside, "作者A; 古い題.mp4"), target);
+        Assert.False(File.Exists(video));
+        Assert.Empty(_library.ListWorks(includeMissing: false)); // 登録したフォルダーの外へ出したので一覧から外す
+
+        Assert.Null(_library.MoveBackIntoLibrary(work, target!, video));
+        Assert.True(File.Exists(video));
+        Assert.Equal(work.Id, Assert.Single(_library.ListWorks(includeMissing: false)).Id);
     }
 
     private sealed class ScriptedDialogs : IDialogService

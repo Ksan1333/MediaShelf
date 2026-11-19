@@ -74,6 +74,13 @@ public sealed partial class SideTreeNode : ObservableObject
     [ObservableProperty]
     public partial bool IsSelected { get; set; }
 
+    /// <summary>ファイルをドラッグして、この行（フォルダー）の上にあるとき（落とす先を目立たせる。選ぶと開いてしまうので選ばない。2026-11-20）。</summary>
+    [ObservableProperty]
+    public partial bool IsDropTarget { get; set; }
+
+    /// <summary>フォルダー・ドライブの行ならそのパス（ファイルを落とせる先）。</summary>
+    public string? FolderPath => Kind is SideNodeKind.Folder or SideNodeKind.Drive ? Key : null;
+
     partial void OnIsExpandedChanged(bool value)
     {
         if (value && !_loaded && _loadChildren is not null)

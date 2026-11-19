@@ -272,14 +272,12 @@ public sealed class FolderPolicyTests : IDisposable
 
         await shell.DeleteCommand.ExecuteAsync(kept);
 
-        Assert.Contains("2 件の作品をごみ箱へ移動します", dialogs.ConfirmMessage);
-        Assert.Contains("保管フォルダーの 1 件は移動しません", dialogs.ConfirmMessage);
-        Assert.DoesNotContain(dialogs.ConfirmDetails!, d => d.Contains("夜明けの記録", StringComparison.Ordinal));
+        Assert.Null(dialogs.ConfirmMessage); // 2026-11-20 ユーザー指摘「削除にダイアログが挟まる」: 確認なし（Ctrl+Z で戻せる）
         Assert.Equal(count - 2, shell.Works.Count);
-        Assert.Equal(count - 2, _library.ListWorks().Count);
+        Assert.Equal(count - 2, _library.ListWorks(includeMissing: false).Count);
         Assert.Contains(shell.Works, w => w.Work.Id == kept.Work.Id);
         Assert.DoesNotContain(shell.Works, w => others.Any(o => o.Work.Id == w.Work.Id));
-        Assert.Equal("2 件をごみ箱へ移動しました", shell.StatusText);
+        Assert.Equal("2 件をごみ箱へ移しました（Ctrl+Z で元に戻せます）。保管フォルダーの 1 件は移しません", shell.StatusText);
         Assert.True(Assert.Single(shell.Works, w => w.IsSelected).Work.IsKept); // 移さなかった保管の作品は選んだまま
     }
 

@@ -108,7 +108,7 @@ public sealed partial class ShellViewModel
     private async Task AfterMovesAsync(int nextIndex, Func<Task>? afterReload, IReadOnlyList<WorkSummary> moved, bool anyFailed)
     {
         await RefreshMovedWorksAsync(moved, anyFailed);
-        SelectNextInInbox(nextIndex);
+        SelectNextAfterRemoval(nextIndex);
         if (afterReload is not null)
             await afterReload();
         await LoadInterruptedAsync();

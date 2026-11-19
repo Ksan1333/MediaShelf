@@ -248,7 +248,7 @@ public sealed partial class ShellViewModel
             return;
         var kind = current.Work.Kind;
         // 左の一覧を絞っている（エクスプローラーから開いた動画の、同じフォルダーの動画）ときはその中で前後へ（v1.14.1）
-        var works = (_viewerList ?? ShownWorks).Where(r => r.Work.Kind == kind && CanPlay(r.Work)).ToList();
+        var works = (_viewerList ?? ViewedSource).Where(r => r.Work.Kind == kind && CanPlay(r.Work)).ToList();
         var index = works.FindIndex(r => r.Work.Id == current.Work.Id) + delta;
         if (index < 0 || index >= works.Count)
         {
@@ -271,8 +271,8 @@ public sealed partial class ShellViewModel
         StopPlayer();
         if (IsHomePage)
             _ = RefreshHomeAsync(); // v0.57.0: 続きからを今の位置にする
-        if (last is not null && Works.Contains(last))
-            SelectedItem = last;
+        if (last is not null && GalleryRowOf(last) is var shown && Works.Contains(shown))
+            SelectedItem = shown; // フォルダー画面ではそのファイルの行
         // ビュワーだけのモードで再生していたら、ここからふつうの MediaShelf として動く（v1.13.0）
         _ = LeaveViewerOnlyAsync();
     }
@@ -283,6 +283,7 @@ public sealed partial class ShellViewModel
         HideHoverPreview();
         StopPlayer();
         MediaShelf.App.Collect.CrashLog.Write("終了処理 再生を止めた");
+        ForgetUndo(); // もう取り消せないので、ごみ箱へ移した作品の記録を DB から消す（2026-11-20）
         RecordRunningGamesForExit();
         if (!_progressSave.Wait(TimeSpan.FromSeconds(5)))
             MediaShelf.App.Collect.CrashLog.Write("終了処理 続きからの位置の保存が 5 秒で終わらなかった");

@@ -179,6 +179,7 @@ public sealed partial class ShellViewModel
         HideHoverPreview();
         StopPlayer();
         DisposeViewer();
+        ForgetUndo(); // この窓の取り消しの履歴（2026-11-20）
         foreach (var tab in ScreenTabs)
             DisposeParkedViewer(tab);
         Group?.Remove(this);

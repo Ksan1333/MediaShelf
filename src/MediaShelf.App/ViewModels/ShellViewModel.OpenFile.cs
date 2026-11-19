@@ -151,8 +151,20 @@ public partial class ShellViewModel
         return (files.Select(p => LooseRow(p, isFolder: false, kind)).ToList(), label);
     }
 
-    /// <summary>左の一覧で選んだ・前後へ移ったライブラリの外のファイルを開く（左の一覧は絞ったまま）。</summary>
-    private Task OpenLooseRowAsync(WorkRow row) => OpenLooseAsync(row.Work.SourcePath, Path.GetFileName(row.Work.SourcePath));
+    /// <summary>
+    /// 左の一覧で選んだ・前後へ移ったライブラリの外のファイルを開く（左の一覧は絞ったまま）。
+    /// フォルダー画面の一覧の画像は、一覧の画像を一覧の並びのまま前後へ送る（2026-11-20 ユーザー指摘「ギャラリーの並びとビュワーの一覧の並びが一致しない」。
+    /// 前は同じ投稿・同じフォルダーの画像を名前順に並べ直していた）。
+    /// </summary>
+    private Task OpenLooseRowAsync(WorkRow row)
+    {
+        if (IsFolderMode && _viewerList is null && IsImageFile(row.Work) && ViewedSource.FirstOrDefault(r => r.Work.Id == row.Work.Id) is { } listed)
+        {
+            OpenImages(listed);
+            return Task.CompletedTask;
+        }
+        return OpenLooseAsync(row.Work.SourcePath, Path.GetFileName(row.Work.SourcePath));
+    }
 
     /// <summary>withSiblings: ほかのアプリから開いたとき、同じフォルダーの同じ種類のファイルを左の一覧に並べる。</summary>
     private async Task OpenLooseAsync(string path, string name, bool withSiblings = false)

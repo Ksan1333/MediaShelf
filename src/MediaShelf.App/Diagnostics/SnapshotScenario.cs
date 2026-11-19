@@ -370,6 +370,15 @@ public static class SnapshotScenario
                 shell.StatusText = "デモ: 架空のライブラリを表示しています";
             if (options.Dialog == "backup-progress")
                 shell.ShowBackupProgressSample(); // v1.3.0: 完全バックアップの途中の見本（ファイルは写さない）
+            if (options.Dialog is "undo" or "undo-menu")
+            {
+                // 2026-11-20: ごみ箱へ移したあと Ctrl+Z で戻せる状態の見本（状態欄の「元に戻す」、一覧の余白の右クリックの「元に戻す」。ファイルは変えない）
+                var sample = shell.Works.FirstOrDefault()?.Title ?? "架空の作品";
+                shell.SeedUndo($"「{sample}」をごみ箱へ移した");
+                shell.StatusText = $"「{sample}」をごみ箱へ移しました（Ctrl+Z で元に戻せます）";
+            }
+            if (options.Dialog == "drop-target")
+                ShowDropTargetSample(shell); // 2026-11-20: フォルダー画面でファイルをドラッグして、フォルダーの上にあるとき
             if (options.Dialog == "tile-colors")
             {
                 // v1.12.0: アイコンの色を選んだ見本（動画を緑、すべてを紫。設定の色のメニューと同じ命令）
@@ -525,7 +534,7 @@ public static class SnapshotScenario
             }
             if (options.Page == "サイト" && shellView.CollectHost.Content is MediaShelf.App.Collect.CollectView siteView)
                 siteView.ShowDemoPageBar(); // 2026-11-12: URL の上の操作の段
-            if (options.Dialog is "card-menu" or "card-menu-tree" or "background-menu" or "artist-work-menu")
+            if (options.Dialog is "card-menu" or "card-menu-tree" or "background-menu" or "undo-menu" or "artist-work-menu")
             {
                 // 2026-11-13: 画面の最初のカード（フォルダー・メディア・作者・タグ）の右クリックのメニューを描く（開いたときと同じ枠で）
                 SnapshotRenderer.Render(shellView, options.Width, options.Height, options.Scale);
@@ -544,6 +553,18 @@ public static class SnapshotScenario
             if (Directory.Exists(temp))
                 Directory.Delete(temp, recursive: true);
         }
+    }
+
+    /// <summary>
+    /// フォルダー画面でファイルをドラッグして、フォルダーの上にあるとき（落とすとそこへ移す）の見本（2026-11-20）:
+    /// 一覧の最初のフォルダー（カード・リストの行）と、左のツリーの登録したフォルダーの行を目立たせる。
+    /// </summary>
+    private static void ShowDropTargetSample(ShellViewModel shell)
+    {
+        if (shell.Items.OfType<FolderItem>().FirstOrDefault() is { } folder)
+            folder.IsDropTarget = true;
+        if (shell.DiskTree.SelectMany(group => group.Children).FirstOrDefault(n => n.FolderPath is not null) is { } node)
+            node.IsDropTarget = true;
     }
 
     /// <summary>小さいビューア（v0.29.0）だけを描く。動画は mpv が書き出したコマを *.frame.png に保存する。</summary>
@@ -579,7 +600,16 @@ public static class SnapshotScenario
         object? card;
         // 2026-11-13: 左のツリーの行（card-menu-tree）・アーティストの画面のメディアのカードも、右クリックと同じく CardMenu を描く
         var artists = view.ArtistsHost.Content as MediaShelf.App.Collect.ArtistsPage;
-        if (options.Dialog == "background-menu")
+        if (options.Dialog == "undo-menu" && Descendants(view).OfType<WorkActionBar>().FirstOrDefault() is { } bar
+            && bar.FindName("MoreButton") is System.Windows.Controls.Button { ContextMenu: { } moreMenu } more)
+        {
+            // 2026-11-20: ビューア・プレイヤーの下の帯の「その他」（--open と組み合わせる。先頭が「元に戻す」）
+            target = more;
+            menu = moreMenu;
+            more.ContextMenu = null; // 枠に入れるので、ボタンからは外す
+            card = shell;
+        }
+        else if (options.Dialog is "background-menu" or "undo-menu")
         {
             // 2026-11-13: 画面の背景の右クリック（どの画面でも GalleryMenu）
             target = view;

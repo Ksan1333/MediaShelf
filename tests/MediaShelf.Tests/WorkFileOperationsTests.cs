@@ -171,14 +171,107 @@ public sealed class WorkFileOperationsTests : IDisposable
         Assert.NotNull(bin.CheckAvailable(@"\\server\share\a.mp4"));
         Assert.Null(bin.CheckAvailable(_root)); // テストの一時フォルダーは固定ドライブ（実際には移動しない）
     }
+
+    /// <summary>2026-11-20「削除の取り消し」: ごみ箱の情報（$I）の 2 つの形式を読む。中身（$R）や形式の違うものは読まない。</summary>
+    [Fact]
+    public void RecycleBinFolder_ReadsBothInfoFormats()
+    {
+        var bin = _temp.Combine("bin");
+        Directory.CreateDirectory(bin);
+        var when = new DateTime(2026, 11, 20, 1, 2, 3, DateTimeKind.Utc);
+
+        var v2 = Path.Combine(bin, "$IABC123.mp4");
+        RecycleBinFolder.WriteInfo(v2, @"E:\架空\動画.mp4", when, 1234);
+        var item = RecycleBinFolder.Read(v2)!;
+        Assert.Equal(@"E:\架空\動画.mp4", item.OriginalPath);
+        Assert.Equal(when, item.DeletedUtc);
+        Assert.Equal(1234, item.Size);
+        Assert.Equal(Path.Combine(bin, "$RABC123.mp4"), item.DataPath);
+
+        // Vista・7 の形式（260 文字ぶんの場所に NUL で終わるパス）
+        var v1 = Path.Combine(bin, "$IDEF456.txt");
+        using (var writer = new BinaryWriter(File.Create(v1)))
+        {
+            writer.Write(1L);
+            writer.Write(5L);
+            writer.Write(when.ToFileTimeUtc());
+            var path = new byte[520];
+            System.Text.Encoding.Unicode.GetBytes(@"C:\架空\メモ.txt").CopyTo(path, 0);
+            writer.Write(path);
+        }
+        Assert.Equal(@"C:\架空\メモ.txt", RecycleBinFolder.Read(v1)!.OriginalPath);
+
+        File.WriteAllBytes(Path.Combine(bin, "$IBAD.bin"), [1, 2, 3]);
+        Assert.Null(RecycleBinFolder.Read(Path.Combine(bin, "$IBAD.bin")));
+        Assert.Null(RecycleBinFolder.Read(Path.Combine(bin, "$RABC123.mp4")));
+    }
+
+    /// <summary>2026-11-20「削除の取り消し」: ごみ箱のフォルダーから元の場所へ戻す（取り消す操作より後に入ったうちの新しいほう・上書きしない・フォルダーも戻す）。</summary>
+    [Fact]
+    public void RecycleBinFolder_Restore_PutsTheNewestBack_WithoutOverwriting()
+    {
+        var bin = _temp.Combine("bin");
+        Directory.CreateDirectory(bin);
+        var since = DateTime.UtcNow;
+        void Recycled(string id, string original, DateTime at, string content, bool folder = false)
+        {
+            var ext = folder ? "" : Path.GetExtension(original);
+            RecycleBinFolder.WriteInfo(Path.Combine(bin, $"$I{id}{ext}"), original, at, 1);
+            var data = Path.Combine(bin, $"$R{id}{ext}");
+            if (folder)
+            {
+                Directory.CreateDirectory(data);
+                File.WriteAllText(Path.Combine(data, "中.txt"), content);
+            }
+            else
+            {
+                File.WriteAllText(data, content);
+            }
+        }
+        var movie = Path.Combine(_root, @"v\movie.mp4");
+        Recycled("OLD001", movie, since.AddMinutes(-10), "前に消したもの"); // 取り消す操作より前に入ったものは戻さない
+        Recycled("NEW001", movie, since.AddSeconds(1), "古いほう");
+        Recycled("NEW002", movie, since.AddSeconds(2), "新しいほう");
+        var album = Path.Combine(_root, @"消えたフォルダー\アルバム");
+        Recycled("DIR001", album, since.AddSeconds(1), "フォルダーの中", folder: true);
+        var taken = Path.Combine(_root, "ある.txt");
+        Recycled("TXT001", taken, since.AddSeconds(1), "ごみ箱の中");
+        File.WriteAllText(taken, "あとから作った");
+
+        var (restored, error) = RecycleBinFolder.Restore(bin, [movie, album, taken], since);
+
+        Assert.Equal([movie, album], restored);
+        Assert.Equal("新しいほう", File.ReadAllText(movie));
+        Assert.Equal("フォルダーの中", File.ReadAllText(Path.Combine(album, "中.txt"))); // 入っていたフォルダーも作り直す
+        Assert.Equal("あとから作った", File.ReadAllText(taken)); // 上書きしない
+        Assert.Contains("同じ名前", error);
+        Assert.True(File.Exists(Path.Combine(bin, "$RTXT001.txt")));
+        Assert.False(File.Exists(Path.Combine(bin, "$INEW002.mp4"))); // 戻したものの情報は消す
+        Assert.True(File.Exists(Path.Combine(bin, "$INEW001.mp4"))); // ほかはごみ箱に残す
+        Assert.True(File.Exists(Path.Combine(bin, "$ROLD001.mp4")));
+
+        var (none, missing) = RecycleBinFolder.Restore(bin, [Path.Combine(_root, "ない.txt")], since);
+        Assert.Empty(none);
+        Assert.Contains("見つかりません", missing);
+    }
 }
 
-/// <summary>ごみ箱の代わりに、渡されたファイルを記録して消す（テスト専用の一時フォルダーでだけ使う）。</summary>
+/// <summary>
+/// ごみ箱の代わりに、渡されたファイルを記録して消す（テスト専用の一時フォルダーでだけ使う）。
+/// Holding を渡すと、消さずにそのフォルダーへ預け、Restore で元の場所へ戻せる（2026-11-20「削除の取り消し」）。
+/// </summary>
 internal sealed class FakeRecycleBin : IRecycleBin
 {
+    private readonly List<(string Original, string Held, DateTime At)> _held = [];
+
     public string? Unavailable { get; init; }
 
+    /// <summary>ごみ箱の代わりに預けるフォルダー（null なら消す。そのときは戻せない）。</summary>
+    public string? Holding { get; init; }
+
     public List<string> Recycled { get; } = [];
+
+    public List<string> Restored { get; } = [];
 
     public string? CheckAvailable(string fullPath) => Unavailable;
 
@@ -187,11 +280,51 @@ internal sealed class FakeRecycleBin : IRecycleBin
         foreach (var path in fullPaths)
         {
             Recycled.Add(path);
-            if (Directory.Exists(path))
+            if (Holding is { } holding)
+            {
+                var held = Path.Combine(holding, _held.Count.ToString(System.Globalization.CultureInfo.InvariantCulture), Path.GetFileName(path));
+                Directory.CreateDirectory(Path.GetDirectoryName(held)!);
+                if (Directory.Exists(path))
+                    Directory.Move(path, held);
+                else
+                    File.Move(path, held);
+                _held.Add((path, held, DateTime.UtcNow));
+            }
+            else if (Directory.Exists(path))
                 Directory.Delete(path, recursive: true);
             else
                 File.Delete(path);
         }
         return null;
+    }
+
+    public string? Restore(IReadOnlyList<string> fullPaths, DateTime deletedAfterUtc)
+    {
+        if (Holding is null)
+            return "ごみ箱から戻せません";
+        string? error = null;
+        foreach (var path in fullPaths)
+        {
+            var index = _held.FindLastIndex(h => string.Equals(h.Original, path, StringComparison.OrdinalIgnoreCase) && h.At >= deletedAfterUtc);
+            if (index < 0)
+            {
+                error ??= $"「{Path.GetFileName(path)}」がごみ箱に見つかりません";
+                continue;
+            }
+            if (File.Exists(path) || Directory.Exists(path))
+            {
+                error ??= $"「{Path.GetFileName(path)}」と同じ名前のものが元の場所にあるため、戻しません（上書きしません）";
+                continue;
+            }
+            var held = _held[index].Held;
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            if (Directory.Exists(held))
+                Directory.Move(held, path);
+            else
+                File.Move(held, path);
+            _held.RemoveAt(index);
+            Restored.Add(path);
+        }
+        return error;
     }
 }

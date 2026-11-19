@@ -1846,6 +1846,139 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
         return null;
     }
 
+    /// <summary>
+    /// ごみ箱へ移し、作品を「見つからない」にして一覧から外す（2026-11-20 ユーザー指摘「削除の取り消しができない」）。
+    /// 取り消せるよう、作品の記録（タグ・お気に入り・続きの位置など）は DB に残す。取り消さないと決まったら <see cref="ForgetRecycled"/> で消す。
+    /// 失敗したら理由を返す。
+    /// </summary>
+    public string? Recycle(WorkSummary work, DeletePlan plan) => ChangingFiles(() =>
+    {
+        if (recycleBin is null || journal is null)
+            return "ごみ箱が使えません";
+        if (KeptReason(work) is { } kept)
+            return kept;
+        if (WorkFileOperations.ExecuteDelete(plan, recycleBin, journal) is { } error)
+            return error;
+        try
+        {
+            RetryWhileBusy(() => store.SetWorksMissing([work.Id], missing: true));
+        }
+        catch (SqliteException ex)
+        {
+            return $"ごみ箱へ移しましたが、DB の更新に失敗しました（再走査で「見つからない」になります）: {ex.Message}";
+        }
+        return null;
+    });
+
+    /// <summary>
+    /// <see cref="Recycle"/> を取り消す: ごみ箱から元の場所へ戻し、作品を見えるようにする（タグ・お気に入りなどは消す前のまま）。
+    /// deletedAfterUtc はごみ箱へ移す前の時刻。戻せなかったものがあれば理由を返す（少しでも戻せたら作品は見えるようにする）。
+    /// </summary>
+    public string? Unrecycle(WorkSummary work, DeletePlan plan, DateTime deletedAfterUtc) => ChangingFiles(() =>
+    {
+        if (recycleBin is null)
+            return "ごみ箱が使えません";
+        var paths = plan.Paths.Select(p => Path.Combine(plan.RootPath, p)).ToList();
+        var error = recycleBin.Restore(paths, deletedAfterUtc);
+        if (paths.Any(p => File.Exists(p) || Directory.Exists(p)))
+        {
+            try
+            {
+                RetryWhileBusy(() => store.SetWorksMissing([work.Id], missing: false));
+            }
+            catch (SqliteException ex)
+            {
+                return $"ごみ箱から戻しましたが、DB の更新に失敗しました（再走査すると一覧に戻ります）: {ex.Message}";
+            }
+        }
+        return error;
+    });
+
+    /// <summary>ごみ箱へ移したまま取り消せなくなった作品（履歴からあふれた・アプリを閉じた）を DB から消す（まだ見つからないものだけ。前の版の削除と同じ結果）。</summary>
+    public void ForgetRecycled(IReadOnlyCollection<string> workIds)
+    {
+        try
+        {
+            RetryWhileBusy(() => store.RemoveMissingWorks(workIds));
+        }
+        catch (SqliteException)
+        {
+            // 消せなくても「見つからない」のまま一覧には出ない（次に消すときにまた消す）
+        }
+    }
+
+    /// <summary>ライブラリの外のファイル・フォルダー（フォルダー画面のファイルなど）をごみ箱から元の場所へ戻す（2026-11-20）。失敗したら理由を返す。</summary>
+    public string? RestoreLoose(IReadOnlyList<string> fullPaths, DateTime deletedAfterUtc) =>
+        recycleBin is null ? "ごみ箱が使えません" : recycleBin.Restore(fullPaths, deletedAfterUtc);
+
+    /// <summary>
+    /// ファイル（フォルダー画面のファイル）を folder の中へ移す（2026-11-20 ユーザー指摘「フォルダなのにファイルを一覧のフォルダに移動できない」）。
+    /// 名前は変えない。移す先に同じ名前のものがあれば移さない（上書きしない）。移した先のパスか、移せなかった理由を返す。
+    /// </summary>
+    public static (string? Error, string? Target) MoveLoose(string full, string folder)
+    {
+        var target = Path.Combine(folder, Path.GetFileName(full));
+        if (string.Equals(Path.GetFullPath(target), Path.GetFullPath(full), StringComparison.OrdinalIgnoreCase))
+            return ("移す先が同じフォルダーです", null);
+        if (!File.Exists(full) && !Directory.Exists(full))
+            return ("見つかりません", null);
+        if (!Directory.Exists(folder))
+            return ("移す先のフォルダーが見つかりません", null);
+        if (File.Exists(target) || Directory.Exists(target))
+            return ("移す先に同じ名前のものがあります（上書きしません）", null);
+        try
+        {
+            if (Directory.Exists(full))
+                Directory.Move(full, target);
+            else
+                File.Move(full, target);
+            return (null, target);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return (ex.Message, null);
+        }
+    }
+
+    /// <summary>
+    /// 作品のファイルを登録したフォルダーの外へ移す（フォルダー画面でライブラリの外のフォルダーへドラッグした）。作品は「見つからない」にして一覧から外す
+    /// （記録は残すので、戻せば同じ作品として戻る）。保管フォルダーの作品・ゲームは移さない。移した先のパスか理由を返す。
+    /// </summary>
+    public (string? Error, string? Target) MoveOutOfLibrary(WorkSummary work, string full, string folder) => ChangingFiles<(string? Error, string? Target)>(() =>
+    {
+        if (MoveBlockReason(work) is { } blocked)
+            return (blocked, null);
+        var moved = MoveLoose(full, folder);
+        if (moved.Target is null)
+            return moved;
+        try
+        {
+            RetryWhileBusy(() => store.SetWorksMissing([work.Id], missing: true));
+        }
+        catch (SqliteException ex)
+        {
+            return ($"移しましたが、DB の更新に失敗しました（再走査で「見つからない」になります）: {ex.Message}", moved.Target);
+        }
+        return moved;
+    });
+
+    /// <summary><see cref="MoveOutOfLibrary"/> を取り消す: 元の場所へ戻し、作品を見えるようにする。失敗したら理由を返す。</summary>
+    public string? MoveBackIntoLibrary(WorkSummary work, string movedTo, string original) => ChangingFiles(() =>
+    {
+        var (error, _) = MoveLoose(movedTo, Path.GetDirectoryName(original)!);
+        if (error is not null)
+            return error;
+        try
+        {
+            RetryWhileBusy(() => store.SetWorksMissing([work.Id], missing: false));
+        }
+        catch (SqliteException ex)
+        {
+            return $"戻しましたが、DB の更新に失敗しました（再走査すると一覧に戻ります）: {ex.Message}";
+        }
+        return null;
+    });
+
     /// <summary>完全削除の計画（設定で許可したときだけ。§5.13）。保管フォルダーの作品は作らない。</summary>
     public DeletePlan PlanPermanentDelete(WorkSummary work, IReadOnlyList<RootStatus> roots)
     {

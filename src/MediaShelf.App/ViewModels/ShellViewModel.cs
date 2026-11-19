@@ -1094,7 +1094,7 @@ public sealed partial class ShellViewModel : ObservableObject
         RefreshMediaFilters();
         ApplyFilter();
         OnSelectionChanged();
-        SelectNextInInbox(next);
+        SelectNextAfterRemoval(next);
         PublishLibrary(ids); // 2026-11-18: タブを分けた窓にも知らせる
     }
 
@@ -1718,8 +1718,8 @@ public sealed partial class ShellViewModel : ObservableObject
     }
 
     /// <summary>
-    /// 右クリックの「削除」（Delete）。ごみ箱へ移す（完全削除はしない。§5.13）。対象を一覧にして確認してから実行する。
-    /// 複数選択中は選んだ作品をまとめて移す。保管フォルダーの作品と、計画を作れない作品（見つからない等）は除き、確認画面に理由を出す。
+    /// 右クリックの「削除」（Delete）。ごみ箱へ移す（完全削除はしない。§5.13）。確認なしですぐ移し、Ctrl+Z で戻せる（2026-11-20）。
+    /// 複数選択中は選んだ作品をまとめて移す。保管フォルダーの作品と、計画を作れない作品（見つからない等）は除き、状態欄に理由を出す。
     /// </summary>
     [RelayCommand(CanExecute = nameof(CanDelete))]
     private async Task DeleteAsync(WorkRow? row)
@@ -1728,14 +1728,16 @@ public sealed partial class ShellViewModel : ObservableObject
             await change.Run();
     }
 
-    /// <summary>削除の計画を作って確認する（取り消した・消せる作品がないときは null）。ファイルを変えるのは Run。</summary>
+    /// <summary>削除の計画を作る（消せる作品がないときは null）。ファイルを変えるのは Run。</summary>
     private async Task<PreparedChange?> PrepareDeleteAsync(IReadOnlyList<WorkRow> targets)
     {
         if (targets.Count == 0)
             return null;
         var single = targets.Count == 1 ? targets[0] : null;
-        var candidates = targets.Where(t => !t.Work.IsKept).ToList();
-        if (candidates.Count == 0)
+        // ライブラリの外のファイル（フォルダー画面のファイル・エクスプローラーから開いたファイル）は、ファイルとしてごみ箱へ移す（保管の決まりは作品だけ）
+        var files = targets.Where(t => IsLoose(t.Work)).ToList();
+        var candidates = targets.Where(t => !IsLoose(t.Work) && !t.Work.IsKept).ToList();
+        if (candidates.Count == 0 && files.Count == 0)
         {
             StatusText = single is not null
                 ? $"「{single.Title}」は保管フォルダーの作品なので、削除しません"
@@ -1743,57 +1745,63 @@ public sealed partial class ShellViewModel : ObservableObject
             return null;
         }
         var roots = _roots;
-        var plans = await Task.Run(() => candidates.Select(r => (Row: r, Plan: _library.PlanDelete(r.Work, roots))).ToList());
+        var (plans, lostFiles) = await Task.Run(() => (
+            candidates.Select(r => (Row: r, Plan: _library.PlanDelete(r.Work, roots))).ToList(),
+            files.Where(f => !File.Exists(f.Work.SourcePath) && !Directory.Exists(f.Work.SourcePath)).ToHashSet()));
         var ready = plans.Where(p => p.Plan.IsValid).ToList();
-        var skipped = plans.Where(p => !p.Plan.IsValid).ToList();
-        if (ready.Count == 0)
+        var readyFiles = files.Where(f => !lostFiles.Contains(f)).ToList();
+        var skipped = plans.Where(p => !p.Plan.IsValid).Select(p => (p.Row, p.Plan.Error))
+            .Concat(lostFiles.Select(f => (Row: f, Error: (string?)"見つかりません")))
+            .ToList();
+        if (ready.Count == 0 && readyFiles.Count == 0)
         {
             StatusText = single is not null
-                ? $"「{single.Title}」は削除できません: {skipped[0].Plan.Error}"
-                : $"削除できる作品がありません（「{skipped[0].Row.Title}」: {skipped[0].Plan.Error}）";
+                ? $"「{single.Title}」は削除できません: {skipped[0].Error}"
+                : $"削除できる作品がありません（「{skipped[0].Row.Title}」: {skipped[0].Error}）";
             return null;
         }
 
-        var items = ready.Sum(p => p.Plan.Paths.Count);
-        var size = WorkRow.FormatSize(ready.Sum(p => p.Plan.TotalBytes));
-        string message;
-        List<string> details;
-        if (single is not null)
-        {
-            message = $"「{single.Title}」をごみ箱へ移動します（{items} 項目・{size}）。";
-            details = [.. ready[0].Plan.Paths];
-        }
-        else
-        {
-            message = $"{ready.Count:N0} 件の作品をごみ箱へ移動します（{items:N0} 項目・{size}）。";
-            var keptCount = targets.Count - candidates.Count;
-            if (keptCount > 0)
-                message += $"保管フォルダーの {keptCount:N0} 件は移動しません。";
-            if (skipped.Count > 0)
-                message += $"移動できない {skipped.Count:N0} 件は除きます（一覧の最後）。";
-            details = [.. ready.SelectMany(p => p.Plan.Paths), .. skipped.Select(p => $"（移動しない）{p.Row.Title}: {p.Plan.Error}")];
-        }
-        message += "元に戻すときは、ごみ箱から復元してください。";
-        // v0.79.0（2026-11-06 ユーザー決定「即時反映」）: 受信箱ではごみ箱へ確認なしで移す（ごみ箱から戻せる）
-        if (!IsInboxPage && !_dialogs.Confirm("ごみ箱へ移動", message, details, "ごみ箱へ移動"))
-            return null;
+        // v0.79.0（2026-11-06 ユーザー決定「即時反映」）: 受信箱ではごみ箱へ確認なしで移していた。
+        // 2026-11-20 ユーザー指摘「ビュワーでの削除にダイアログが挟まる」「整理画面と同じような操作感にしてほしい」: どの画面でも確認なしで移し、
+        // Ctrl+Z（状態欄の「元に戻す」）でごみ箱から戻せるようにした。移さなかった作品（保管・見つからない など）は状態欄に出す
+        var notes = "";
+        var keptCount = targets.Count - files.Count - candidates.Count;
+        if (single is null && keptCount > 0)
+            notes += $"。保管フォルダーの {keptCount:N0} 件は移しません";
+        if (single is null && skipped.Count > 0)
+            notes += $"。{skipped.Count:N0} 件は移せません（「{skipped[0].Row.Title}」: {skipped[0].Error}）";
+        // ビューアの左の一覧を絞っていれば、消す前の並びを覚える（Ctrl+Z で戻したら元の位置に出す。次の作品を開くと絞った一覧から外れるので、ここで覚える）
+        var viewerBefore = (_viewerList, _viewerListLabel);
 
-        return new PreparedChange([.. ready.Select(p => p.Row)], async () =>
+        return new PreparedChange([.. ready.Select(p => p.Row), .. readyFiles], async () =>
         {
-            var results = await Task.Run(() => ready.Select(p => (p.Row, Error: _library.Delete(p.Row.Work, p.Plan))).ToList());
-            var failed = results.Where(r => r.Error is not null).ToList();
-            var removed = results.Where(r => r.Error is null).Select(r => r.Row).ToList();
+            var since = DateTime.UtcNow;
+            var (results, fileResults) = await Task.Run(() => (
+                ready.Select(p => (p.Row, p.Plan, Error: _library.Recycle(p.Row.Work, p.Plan))).ToList(),
+                readyFiles.Select(f => (Row: f, Error: _library.RecycleLoose(f.Work.SourcePath))).ToList()));
+            var recycled = results.Where(r => r.Error is null).ToList();
+            var recycledFiles = fileResults.Where(r => r.Error is null).Select(r => r.Row).ToList();
+            var failed = results.Where(r => r.Error is not null).Select(r => (r.Row, r.Error)).Concat(fileResults.Where(r => r.Error is not null)).ToList();
+            var removed = recycled.Select(r => r.Row).Concat(recycledFiles).ToList();
+            var unit = recycled.Count == 0 ? "個の項目" : "件";
+            var label = single is not null ? $"「{single.Title}」をごみ箱へ移した" : $"{removed.Count:N0} {unit}をごみ箱へ移した";
+            RememberRecycled([.. recycled.Select(r => (r.Row.Work, r.Plan))], [.. recycledFiles.Select(f => f.Work.SourcePath)], since, label, viewerBefore);
+            var undo = removed.Count > 0 ? "（Ctrl+Z で元に戻せます）" : "";
             StatusText = single is not null
-                ? failed.FirstOrDefault().Error ?? $"「{single.Title}」をごみ箱へ移動しました"
+                ? failed.FirstOrDefault().Error ?? $"「{single.Title}」をごみ箱へ移しました{undo}"
                 : failed.Count == 0
-                    ? $"{removed.Count:N0} 件をごみ箱へ移動しました"
-                    : $"{removed.Count:N0} 件をごみ箱へ移動しました。{failed.Count:N0} 件は移動できませんでした（「{failed[0].Row.Title}」: {failed[0].Error}）";
+                    ? $"{removed.Count:N0} {unit}をごみ箱へ移しました{undo}{notes}"
+                    : $"{removed.Count:N0} {unit}をごみ箱へ移しました{undo}。{failed.Count:N0} 件は移せませんでした（「{failed[0].Row.Title}」: {failed[0].Error}）{notes}";
             if (SelectedWork is { } selected && removed.Contains(selected))
                 SelectedWork = null;
-            if (failed.Count > 0)
+            // フォルダー画面: 消したファイルをすぐ一覧から外す（ディスクを読み直すまで残っていた。2026-11-20 ユーザー指摘「削除したのにギャラリーで残留したまま」）
+            ForgetDiskPaths([.. recycled.SelectMany(r => r.Plan.Paths.Select(p => Path.Combine(r.Plan.RootPath, p))), .. recycledFiles.Select(f => f.Work.SourcePath)]);
+            if (results.Any(r => r.Error is not null))
                 await ReloadAsync();
+            else if (recycled.Count > 0)
+                await RemoveWorksAsync(recycled.Select(r => r.Row.Work.Id).ToHashSet());
             else
-                await RemoveWorksAsync(removed.Select(r => r.Work.Id).ToHashSet());
+                ApplyFilter();
         });
     }
 

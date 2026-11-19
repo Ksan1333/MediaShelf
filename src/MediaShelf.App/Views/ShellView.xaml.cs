@@ -363,6 +363,8 @@ public partial class ShellView : UserControl
             (ModifierKeys.None, Key.Delete) when !folder && !typing && shell.SelectedWork is not null => shell.DeleteCommand,
             (ModifierKeys.Shift, Key.Delete) when !folder && !typing && shell.SelectedWork is not null => shell.PermanentDeleteCommand,
             (ModifierKeys.Control, Key.A) when !typing && shell.IsGalleryPage => shell.SelectAllCommand,
+            // 2026-11-20 ユーザー指摘「削除の取り消しができない」: エクスプローラーと同じ Ctrl+Z で、ごみ箱へ移した・移した操作を戻す（入力中は文字の取り消し）
+            (ModifierKeys.Control, Key.Z) when !typing && !e.IsRepeat => shell.UndoCommand,
             _ => null,
         };
         if (command is null || !command.CanExecute(null))
@@ -418,8 +420,8 @@ public partial class ShellView : UserControl
     }
 
     /// <summary>
-    /// ビューア・動画の画面のまま整理するキー（2026-11-08）: Delete ごみ箱へ・Shift+Delete 完全に削除・F2 名前の変更・T タグ・Ctrl+A 左の一覧をすべて選ぶ・Esc 選択を解除。
-    /// 相手は下の帯と同じ（左の一覧で選んだ作品、なければ見ている作品）。押しっぱなしで続けて消さない。
+    /// ビューア・動画の画面のまま整理するキー（2026-11-08）: Delete ごみ箱へ・Shift+Delete 完全に削除・F2 名前の変更・T タグ・Ctrl+A 左の一覧をすべて選ぶ・Esc 選択を解除・
+    /// Ctrl+Z 元に戻す（2026-11-20）。相手は下の帯と同じ（左の一覧で選んだ作品、なければ見ている作品）。押しっぱなしで続けて消さない・戻さない。
     /// </summary>
     private static bool OnViewedOrganizeKey(ShellViewModel shell, Key key, bool isRepeat)
     {
@@ -427,6 +429,7 @@ public partial class ShellView : UserControl
         {
             (ModifierKeys.None, Key.Escape) when shell.HasPicks => (shell.ClearPicksCommand, null),
             (ModifierKeys.Control, Key.A) => (shell.PickAllCommand, null),
+            (ModifierKeys.Control, Key.Z) when !isRepeat => (shell.UndoCommand, null),
             (ModifierKeys.None, Key.Delete) when !isRepeat => (shell.WorkActionCommand, "delete"),
             (ModifierKeys.Shift, Key.Delete) when !isRepeat && shell.AllowPermanentDelete => (shell.WorkActionCommand, "permanent"),
             (ModifierKeys.None, Key.F2) when !isRepeat && (shell.IsActionSingle || shell.IsLooseSingle) => (shell.WorkActionCommand, "rename"),

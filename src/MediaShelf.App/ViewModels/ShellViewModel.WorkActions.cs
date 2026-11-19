@@ -1,6 +1,7 @@
 using CommunityToolkit.Mvvm.Input;
 using MediaShelf.App.Services;
 using MediaShelf.Core.Catalog;
+using MediaShelf.Core.Model;
 
 namespace MediaShelf.App.ViewModels;
 
@@ -46,6 +47,15 @@ public sealed partial class ShellViewModel
     private async Task WorkActionAsync(string? action)
     {
         var targets = ActionTargets;
+        if (action == "delete" && (targets.Count > 0 || LooseTargets.Count > 0))
+        {
+            // 2026-11-20: ライブラリの作品とライブラリの外のファイル（フォルダー画面のファイル）が混ざっていても、確認なしでまとめてごみ箱へ移す。
+            // 見ている作品を消すときは先に次の作品を開く（ビューアを閉じない）。Ctrl+Z で戻せる
+            await PrepareAndRunViewedChangeAsync([.. targets, .. LooseTargets], PrepareDeleteAsync);
+            RebindViewedRows();
+            await LeaveViewerOnlyIfNothingOpenAsync();
+            return;
+        }
         if (action is not null && targets.Count == 0 && LooseTargets is { Count: > 0 } loose)
         {
             await LooseActionAsync(action, loose); // ライブラリの外のファイル（v1.14.0）
@@ -64,9 +74,6 @@ public sealed partial class ShellViewModel
                 break;
             case "return":
                 await WithTargets(targets, () => ReturnToInboxAsync(null));
-                break;
-            case "delete":
-                await PrepareAndRunViewedChangeAsync(targets, PrepareDeleteAsync);
                 break;
             case "permanent":
                 await PrepareAndRunViewedChangeAsync(targets, PreparePermanentDeleteAsync);
@@ -121,16 +128,29 @@ public sealed partial class ShellViewModel
         }
     }
 
-    /// <summary>rows のうち、ビューア・プレイヤーで開ける作品。</summary>
+    /// <summary>
+    /// rows のうち、ビューア・プレイヤーで開ける作品。フォルダー画面のライブラリの外のファイルは、アプリの中で見る・再生する画像・動画・ZIP・PDF
+    /// （2026-11-20: 前はフォルダー画面のファイルを左の一覧に出さず、エクスプローラーから開いたときと同じく同じフォルダーの同じ種類のファイルを並べていた）。
+    /// </summary>
     private List<WorkRow> OpenableRows(IEnumerable<WorkRow> rows) =>
-        rows.Where(r => (CanOpenInApp(r.Work) && RootPathOf(r) is not null) || IsInAppVideo(r)).ToList();
+        rows.Where(r => IsLoose(r.Work) ? IsViewableFile(r) : (CanOpenInApp(r.Work) && RootPathOf(r) is not null) || IsInAppVideo(r)).ToList();
+
+    /// <summary>ライブラリの外のファイルの行で、アプリの中で見る・再生するもの（画像・動画・ZIP・PDF）。</summary>
+    private bool IsViewableFile(WorkRow row) =>
+        row.Work.Unit == WorkUnit.File && FileClassifier.Classify(row.Work.SourcePath) switch
+        {
+            FileCategory.Image or FileCategory.Archive or FileCategory.Pdf => true,
+            FileCategory.Video => _players is not null,
+            _ => false,
+        };
 
     /// <summary>ビューア・プレイヤーで前後に移れる作品（サイドバーの一覧と同じ。入っているグループの中だけ。裏で移している作品は除く）。</summary>
-    private List<WorkRow> ViewableRows() => OpenableRows(ShownWorks.Where(r => !_leaving.Contains(r.Work.Id)));
+    private List<WorkRow> ViewableRows() => OpenableRows(ViewedSource.Where(r => !_leaving.Contains(r.Work.Id)));
 
     /// <summary>見ている作品だけを一覧で選ぶ（ビューアを閉じたときに、その作品が一覧で選ばれているように。複数選択に広げない）。</summary>
     private void FocusViewedWork(WorkRow row)
     {
+        row = GalleryRowOf(row); // フォルダー画面: ライブラリの作品はそのファイルの行
         if (!Items.Contains(row) || (ReferenceEquals(SelectedItem, row) && !IsMultiSelected))
             return;
         _syncingSelection = true;
@@ -165,7 +185,7 @@ public sealed partial class ShellViewModel
             if (r is not null)
                 ids.Add(r.Work.Id);
         var listed = new Dictionary<string, WorkRow>(StringComparer.Ordinal);
-        foreach (var w in Works)
+        foreach (var w in IsFolderMode ? ViewedSource : Works) // フォルダー画面: ライブラリの作品のファイルはその作品の行
             if (ids.Contains(w.Work.Id))
                 listed.TryAdd(w.Work.Id, w);
         var fresh = new Dictionary<string, WorkSummary>(StringComparer.Ordinal);

@@ -455,14 +455,14 @@ public sealed class OpenFileTests : IDisposable
     public async Task LooseFile_Delete_RecyclesIt_AndShowsTheNextImage()
     {
         var recycle = new FakeRecycleBin();
-        var dialogs = new ScriptedDialogs { ConfirmAnswer = true };
+        var dialogs = new ScriptedDialogs { ConfirmAnswer = false };
         var (shell, folder, ext, started) = await OpenLooseImages(dialogs, recycle);
 
         await shell.WorkActionCommand.ExecuteAsync("delete");
 
         Assert.Equal([Path.Combine(folder, "い" + ext)], recycle.Recycled);
         Assert.False(File.Exists(Path.Combine(folder, "い" + ext)));
-        Assert.Equal("ごみ箱へ移す", dialogs.LastConfirm);
+        Assert.Null(dialogs.LastConfirm); // 2026-11-20 ユーザー指摘「ビュワーでの削除にダイアログが挟まる」: 確認なし（Ctrl+Z で戻せる）
         var viewer = Assert.IsType<ViewerViewModel>(shell.Viewer);
         Assert.Equal(2, viewer.PageCount);
         Assert.Equal("う" + ext, shell.ViewerCurrent?.Title); // 次の画像へ
@@ -479,17 +479,32 @@ public sealed class OpenFileTests : IDisposable
         Assert.Equal(1, started());
     }
 
+    /// <summary>
+    /// 2026-11-20 ユーザー指摘「削除の取り消しができない」: ビューアで消したファイルも Ctrl+Z でごみ箱から戻す。
+    /// 左の一覧（同じフォルダーの画像）にも元の位置に戻り、前後へ送れる。見ている画像はそのまま。
+    /// </summary>
     [Fact]
-    public async Task LooseFile_Delete_Cancelled_KeepsIt()
+    public async Task LooseFile_Delete_CanBeUndone_AndComesBackToTheList()
     {
-        var recycle = new FakeRecycleBin();
-        var (shell, folder, ext, _) = await OpenLooseImages(new ScriptedDialogs { ConfirmAnswer = false }, recycle);
+        var recycle = new FakeRecycleBin { Holding = _temp.Combine("recycle-bin") };
+        var (shell, folder, ext, _) = await OpenLooseImages(new ScriptedDialogs(), recycle);
 
         await shell.WorkActionCommand.ExecuteAsync("delete");
+        Assert.Equal("う" + ext, shell.ViewerCurrent?.Title);
+        Assert.Equal(["あ" + ext, "う" + ext], shell.ViewerItems.Select(r => r.Title));
+        Assert.Equal($"「い{ext}」をごみ箱へ移しました（Ctrl+Z で元に戻せます）", shell.StatusText);
+        Assert.True(shell.CanUndo);
 
-        Assert.Empty(recycle.Recycled);
+        await shell.UndoCommand.ExecuteAsync(null);
+
         Assert.True(File.Exists(Path.Combine(folder, "い" + ext)));
-        Assert.Equal("い" + ext, shell.ViewerCurrent?.Title);
+        Assert.Equal($"「い{ext}」をごみ箱から戻しました", shell.StatusText);
+        Assert.Equal("う" + ext, shell.ViewerCurrent?.Title); // 見ているものはそのまま
+        Assert.Equal(["あ" + ext, "い" + ext, "う" + ext], shell.ViewerItems.Select(r => r.Title)); // 元の位置に戻る
+        var viewer = Assert.IsType<ViewerViewModel>(shell.Viewer);
+        Assert.Equal(3, viewer.PageCount); // 戻した画像も前後へ送れる
+        Assert.Equal(2, viewer.CurrentPage);
+        Assert.False(shell.CanUndo);
     }
 
     [Fact]

@@ -30,6 +30,10 @@ public abstract partial class GalleryItem : ObservableObject
 
     [ObservableProperty]
     public partial bool IsSelected { get; set; }
+
+    /// <summary>ファイルをドラッグして、この項目（フォルダー）の上にあるとき（落とす先を目立たせる。2026-11-20）。</summary>
+    [ObservableProperty]
+    public partial bool IsDropTarget { get; set; }
 }
 
 /// <summary>

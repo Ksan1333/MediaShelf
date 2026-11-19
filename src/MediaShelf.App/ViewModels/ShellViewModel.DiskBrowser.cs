@@ -100,6 +100,95 @@ public sealed partial class ShellViewModel
         ApplyFilter();
     }
 
+    /// <summary>
+    /// 開いているフォルダーを、今の一覧を出したまま読み直す（2026-11-20: 移した・戻したあと）。ReloadFolder と違って一覧を空にしないので、
+    /// ビューアの左の一覧・スクロールの位置が飛ばない。
+    /// </summary>
+    private async Task RereadFolderAsync()
+    {
+        var path = _location.Path;
+        if (!IsFolderMode || _location.RootId is null || !string.Equals(_diskPath, path, StringComparison.OrdinalIgnoreCase))
+        {
+            ReloadFolder();
+            return;
+        }
+        var version = ++_diskVersion;
+        var (entries, _) = await Task.Run(() => ReadFolder(path));
+        if (version != _diskVersion || !IsFolderMode || !string.Equals(_location.Path, path, StringComparison.OrdinalIgnoreCase))
+            return;
+        _diskEntries = entries;
+        ApplyFilter();
+    }
+
+    /// <summary>消した・移したファイルを、ディスクを読み直さずに今の一覧から外す（2026-11-20 ユーザー指摘「削除したのにギャラリーで残留したまま」）。</summary>
+    private void ForgetDiskPaths(IReadOnlyCollection<string> paths)
+    {
+        if (paths.Count == 0 || _diskPath is null)
+            return;
+        var gone = new HashSet<string>(paths.Select(p => Path.TrimEndingDirectorySeparator(p)), StringComparer.OrdinalIgnoreCase);
+        var kept = _diskEntries.Where(e => !gone.Contains(e.Path)).ToList();
+        if (kept.Count == _diskEntries.Count)
+            return;
+        _diskEntries = kept;
+        foreach (var path in gone)
+            _diskRows.Remove(path);
+        ++_diskVersion; // 読み込み途中の古い一覧で戻さない
+        _diskLoading = null;
+    }
+
+    // ---- フォルダー画面のファイルとライブラリの作品（2026-11-20）----
+    // フォルダー画面の一覧はディスクのファイルのまま（ファイル名・ファイルの右クリック）。ライブラリの 1 つのファイルの作品は、
+    // 開く・ビューアの左の一覧・消す・移す・名前の変更でその作品として扱う（タグ・お気に入り・続きの位置を保ち、ほかの画面の一覧からもすぐ外す）。
+
+    private Dictionary<string, WorkSummary>? _diskWorks;
+    private IReadOnlyList<WorkSummary>? _diskWorksOf;
+    private string? _diskWorksPath;
+
+    /// <summary>開いているフォルダーの直下にある、ライブラリの 1 つのファイルの作品（フルパス → 作品）。作品の一覧か場所が変わったら作り直す。</summary>
+    private IReadOnlyDictionary<string, WorkSummary> DiskWorks()
+    {
+        var path = _location.Path;
+        if (_diskWorks is { } cached && ReferenceEquals(_diskWorksOf, _allWorks) && string.Equals(_diskWorksPath, path, StringComparison.OrdinalIgnoreCase))
+            return cached;
+        var map = new Dictionary<string, WorkSummary>(StringComparer.OrdinalIgnoreCase);
+        if (_location.IsDisk && LibraryLocationOf(path) is { RootId: { } rootId, Path: var folder }
+            && _roots.FirstOrDefault(r => r.Root.Id == rootId) is { State: RootState.Online, CurrentPath: { } rootPath })
+        {
+            var prefix = folder.Length == 0 ? "" : folder + "\\";
+            foreach (var work in _allWorks)
+            {
+                if (work.RootId != rootId || work.Unit != WorkUnit.File || !work.SourcePath.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+                    || work.SourcePath.IndexOf('\\', prefix.Length) >= 0)
+                    continue;
+                map[Path.Combine(rootPath, work.SourcePath)] = work;
+            }
+        }
+        (_diskWorks, _diskWorksOf, _diskWorksPath) = (map, _allWorks, path);
+        return map;
+    }
+
+    /// <summary>フォルダー画面のファイルの行が、ライブラリの 1 つのファイルの作品なら、その作品の行（なければ null）。</summary>
+    private WorkRow? LibraryRowOf(WorkRow row) =>
+        IsFolderMode && IsLoose(row.Work) && row.Work.Unit == WorkUnit.File && DiskWorks().TryGetValue(row.Work.SourcePath, out var work) ? RowFor(work) : null;
+
+    /// <summary>
+    /// 行が一覧に出ている形（フォルダー画面では、ライブラリの作品の行・開くときに作ったファイルの行を、一覧のそのファイルの行にする）。
+    /// ビューアを閉じたときに一覧で選ぶ行。
+    /// </summary>
+    private WorkRow GalleryRowOf(WorkRow row)
+    {
+        if (!IsFolderMode)
+            return row;
+        var path = IsLoose(row.Work) ? row.Work.SourcePath : RootPathOf(row) is { } rootPath ? Path.Combine(rootPath, row.Work.SourcePath) : null;
+        return path is not null && _diskRows.TryGetValue(path, out var disk) ? disk : row;
+    }
+
+    /// <summary>
+    /// ビューアの左の一覧・画像の前後・次の作品の元にする今の一覧（ギャラリーと同じ並び）。フォルダー画面では、ライブラリの作品のファイルをその作品の行にする
+    /// （2026-11-20 ユーザー指摘「ギャラリーの並びとビュワーの一覧の並びが一致しない」: 前は同じ投稿・同じフォルダーの画像を名前順に並べていた）。
+    /// </summary>
+    private IReadOnlyList<WorkRow> ViewedSource => IsFolderMode ? [.. ShownWorks.Select(r => LibraryRowOf(r) ?? r)] : ShownWorks;
+
     /// <summary>使えるドライブ（名前と空きを添える）。</summary>
     private static List<DiskEntry> ReadDrives()
     {
@@ -226,20 +315,24 @@ public sealed partial class ShellViewModel
 
     /// <summary>
     /// フォルダー画面のファイルを開く。ライブラリでそのファイルが 1 つの作品なら作品として開き（続きから・最後に開いた日を残す）、
-    /// そうでなければファイルとして開く（画像は同じフォルダーの画像を並べて前後へ送れる）。
+    /// そうでなければファイルとして開く。左の一覧・前後の送りは、どちらも一覧の並び（ViewedSource）。
     /// </summary>
     private async Task OpenDiskFileAsync(WorkRow row)
     {
-        var path = row.Work.SourcePath;
-        if (LibraryService.FindWorkByPath(path, _allWorks, _roots) is { } work
-            && RootPathOf(work) is { } rootPath
-            && string.Equals(Path.Combine(rootPath, work.SourcePath).TrimEnd('\\'), path, StringComparison.OrdinalIgnoreCase))
+        // 2026-11-20 ユーザー指摘「ギャラリーの並びとビュワーの一覧の並びが一致しない」: 左の一覧・前後の送りはこの一覧の並び（ViewedSource）のまま。
+        // 前はエクスプローラーから開いたときと同じく、同じ投稿・同じフォルダーの画像や動画を名前順に並べ直していた
+        if (LibraryRowOf(row) is { } work)
         {
-            await OpenFileAsync(path);
+            await OpenAsync(work);
+            return;
+        }
+        if (IsImageFile(row.Work))
+        {
+            OpenImages(row); // 一覧の画像（ライブラリの作品の画像も）を一覧の並びで前後へ送る
             return;
         }
         using var loading = BeginLoading($"「{row.Title}」を開いています…");
-        await OpenLooseAsync(path, row.Title, withSiblings: true);
+        await OpenLooseRowAsync(row);
     }
 
     /// <summary>フォルダー画面で選んでいるファイル（右クリック・F2・Delete の相手）。</summary>
@@ -260,9 +353,37 @@ public sealed partial class ShellViewModel
     {
         if (action is null || DiskTargets(SelectedItem as WorkRow) is not { Count: > 0 } targets)
             return;
+        switch (action)
+        {
+            case "delete":
+                // 2026-11-20 ユーザー指摘「整理画面と同じような操作感にしてほしい」: 確認なしでごみ箱へ移し（Ctrl+Z で戻せる）、すぐ一覧から外して同じ位置の項目を選ぶ。
+                // ライブラリの作品のファイルは作品として消す（ほかの画面の一覧からも外し、戻すとタグなども戻る）
+                var next = FirstIndexOf(targets.Select(t => t.Work.Id).ToHashSet());
+                if (await PrepareDeleteAsync([.. targets.Select(t => LibraryRowOf(t) ?? t)]) is { } change)
+                {
+                    await change.Run();
+                    SelectNextAfterRemoval(next);
+                }
+                return;
+            case "permanent" when targets.Select(LibraryRowOf).OfType<WorkRow>().ToList() is { Count: > 0 } works:
+                // ライブラリの作品は作品として消す（DB からも外す）。ほかのファイルはファイルとして消す
+                if (await PreparePermanentDeleteAsync(works) is { } permanent)
+                    await permanent.Run();
+                if (targets.Where(t => LibraryRowOf(t) is null).ToList() is { Count: > 0 } rest)
+                    await LooseActionAsync(action, rest);
+                return;
+            case "rename" when targets is [var single] && LibraryRowOf(single) is { } work:
+                // ライブラリの作品は作品として名前を変える（タグ・お気に入り・続きの位置を保つ）
+                if (CanEditFiles(work) && AskRename(work) is { } name)
+                {
+                    await ApplyRenameAsync(work, name);
+                    await RereadFolderAsync();
+                }
+                return;
+        }
         await LooseActionAsync(action, targets);
-        if (action is "rename" or "delete" or "permanent")
-            ReloadFolder();
+        if (action is "rename" or "permanent")
+            await RereadFolderAsync();
     }
 
     /// <summary>右クリックの先頭に出す、フォルダー画面の操作の相手。</summary>

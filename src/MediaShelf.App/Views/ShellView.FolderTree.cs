@@ -27,7 +27,8 @@ public partial class ShellView
     {
         _workDragRow = null;
         _workDragDeferredClick = false;
-        if (DataContext is not ShellViewModel { ShowFolderTree: true } shell || sender is not IInputElement area
+        // 新着の整理（左の入れる先のツリーへ）と、フォルダー画面（一覧のフォルダー・左のツリーへ。2026-11-20）でドラッグできる
+        if (DataContext is not ShellViewModel shell || !(shell.ShowFolderTree || shell.CanDragDiskFiles) || sender is not IInputElement area
             || WorkRowAt(e.OriginalSource as DependencyObject, sender as DependencyObject) is not { } row)
             return;
         _workDragRow = row;
@@ -49,7 +50,7 @@ public partial class ShellView
         if (Math.Abs(point.X - _workDragStart.X) < SystemParameters.MinimumHorizontalDragDistance
             && Math.Abs(point.Y - _workDragStart.Y) < SystemParameters.MinimumVerticalDragDistance)
             return;
-        var rows = shell.DragTargetsOf(row);
+        var rows = shell.CanDragDiskFiles ? shell.DiskDragTargets(row) : shell.DragTargetsOf(row);
         _workDragRow = null;
         _workDragDeferredClick = false;
         if (rows.Count == 0)
@@ -58,6 +59,8 @@ public partial class ShellView
         data.SetData(WorkRowsFormat, rows);
         DragDrop.DoDragDrop(area, data, DragDropEffects.Move);
         ClearDropTarget();
+        SetGalleryDropTarget(null);
+        SetDiskTreeDropTarget(null);
     }
 
     private void OnWorkDragRelease(object sender, MouseButtonEventArgs e)
@@ -163,17 +166,144 @@ public partial class ShellView
         _dropTarget = null;
     }
 
-    /// <summary>ツリーの上端・下端の近くでは、ドラッグしたままスクロールする。</summary>
-    private void AutoScroll(DragEventArgs e)
+    /// <summary>ツリー・一覧の上端・下端の近くでは、ドラッグしたままスクロールする。</summary>
+    private void AutoScroll(DragEventArgs e) => AutoScroll(e, FolderTree);
+
+    private static void AutoScroll(DragEventArgs e, FrameworkElement area)
     {
-        if (FindChild<ScrollViewer>(FolderTree) is not { } scroller)
+        if (FindChild<ScrollViewer>(area) is not { } scroller)
             return;
-        var y = e.GetPosition(FolderTree).Y;
+        var y = e.GetPosition(area).Y;
         const double edge = 28;
         if (y < edge)
             scroller.LineUp();
-        else if (y > FolderTree.ActualHeight - edge)
+        else if (y > area.ActualHeight - edge)
             scroller.LineDown();
+    }
+
+    // ---- フォルダー画面: ファイルを一覧のフォルダー（カード・リストの行）・左のツリーへ落とす（2026-11-20 ユーザー指摘「フォルダなのにファイルを一覧のフォルダに移動できない」）----
+
+    private GalleryItem? _galleryDropTarget;
+    private SideTreeNode? _diskTreeDropTarget;
+    private DateTime _diskTreeDropSince;
+
+    /// <summary>ドラッグしているフォルダー画面のファイル（ほかのものなら null）。</summary>
+    private static IReadOnlyList<WorkRow>? DraggedRows(DragEventArgs e) =>
+        e.Data.GetDataPresent(WorkRowsFormat) ? e.Data.GetData(WorkRowsFormat) as IReadOnlyList<WorkRow> : null;
+
+    /// <summary>source から上へたどって、一覧のフォルダー（カード・リストの行）を探す。stop まで来たらやめる。</summary>
+    private static FolderItem? FolderItemAt(DependencyObject? source, DependencyObject? stop)
+    {
+        for (var node = source; node is not null && !ReferenceEquals(node, stop); node = ParentOf(node))
+        {
+            if (node is FrameworkElement { DataContext: FolderItem folder } element && (element is ListViewItem || element.Name == "Card"))
+                return folder;
+        }
+        return null;
+    }
+
+    /// <summary>落とす先のフォルダーのパス（PC のフォルダーのカード・行だけ）。</summary>
+    private static string? DiskFolderPath(FolderItem? folder) => folder is { Location: { IsDisk: true, Path: { Length: > 0 } path } } ? path : null;
+
+    private void OnGalleryDragOver(object sender, DragEventArgs e)
+    {
+        e.Handled = true;
+        var folder = FolderItemAt(e.OriginalSource as DependencyObject, sender as DependencyObject);
+        var ok = DataContext is ShellViewModel shell && DraggedRows(e) is { } rows && shell.CanDropDiskFiles(rows, DiskFolderPath(folder));
+        e.Effects = ok ? DragDropEffects.Move : DragDropEffects.None;
+        SetGalleryDropTarget(ok ? folder : null);
+        if (sender is FrameworkElement area)
+            AutoScroll(e, area);
+    }
+
+    private void OnGalleryDragLeave(object sender, DragEventArgs e)
+    {
+        // 中の部品の間を動いたときにも届くので、一覧の外へ出たときだけ消す（消してすぐ付け直すとちらつく）
+        if (sender is FrameworkElement area && !IsInside(area, e))
+            SetGalleryDropTarget(null);
+    }
+
+    private async void OnGalleryDrop(object sender, DragEventArgs e)
+    {
+        e.Handled = true;
+        var path = DiskFolderPath(FolderItemAt(e.OriginalSource as DependencyObject, sender as DependencyObject));
+        SetGalleryDropTarget(null);
+        if (DataContext is not ShellViewModel shell || DraggedRows(e) is not { } rows || path is null)
+            return;
+        try
+        {
+            await shell.DropDiskFilesAsync(rows, path);
+        }
+        catch (Exception ex)
+        {
+            shell.StatusText = "移せませんでした: " + ex.Message;
+        }
+    }
+
+    private void SetGalleryDropTarget(GalleryItem? item)
+    {
+        if (ReferenceEquals(item, _galleryDropTarget))
+            return;
+        if (_galleryDropTarget is { } old)
+            old.IsDropTarget = false;
+        _galleryDropTarget = item;
+        if (item is not null)
+            item.IsDropTarget = true;
+    }
+
+    private void OnDiskTreeDragOver(object sender, DragEventArgs e)
+    {
+        e.Handled = true;
+        var node = DropItemAt(e.OriginalSource as DependencyObject)?.DataContext as SideTreeNode;
+        var ok = DataContext is ShellViewModel shell && DraggedRows(e) is { } rows && shell.CanDropDiskFiles(rows, node?.FolderPath);
+        e.Effects = ok ? DragDropEffects.Move : DragDropEffects.None;
+        if (!ReferenceEquals(node, _diskTreeDropTarget))
+            _diskTreeDropSince = DateTime.UtcNow;
+        SetDiskTreeDropTarget(node, ok);
+        // しばらく止めたら中を開く（深いフォルダーへドラッグしたまま進める。選ぶとそのフォルダーを開いてしまうので、選ばずに目立たせる）
+        if (node is { IsExpanded: false, FolderPath: not null } && DateTime.UtcNow - _diskTreeDropSince > HoverExpandDelay)
+            node.IsExpanded = true;
+        AutoScroll(e, DiskTreeView);
+    }
+
+    private void OnDiskTreeDragLeave(object sender, DragEventArgs e)
+    {
+        if (!IsInside(DiskTreeView, e))
+            SetDiskTreeDropTarget(null);
+    }
+
+    private async void OnDiskTreeDrop(object sender, DragEventArgs e)
+    {
+        e.Handled = true;
+        var path = (DropItemAt(e.OriginalSource as DependencyObject)?.DataContext as SideTreeNode)?.FolderPath;
+        SetDiskTreeDropTarget(null);
+        if (DataContext is not ShellViewModel shell || DraggedRows(e) is not { } rows || path is null)
+            return;
+        try
+        {
+            await shell.DropDiskFilesAsync(rows, path);
+        }
+        catch (Exception ex)
+        {
+            shell.StatusText = "移せませんでした: " + ex.Message;
+        }
+    }
+
+    /// <summary>左のツリーで落とす先の行を目立たせる（落とせない行は覚えるだけで目立たせない）。</summary>
+    private void SetDiskTreeDropTarget(SideTreeNode? node, bool highlight = true)
+    {
+        if (!ReferenceEquals(node, _diskTreeDropTarget) && _diskTreeDropTarget is { } old)
+            old.IsDropTarget = false;
+        _diskTreeDropTarget = node;
+        if (node is not null)
+            node.IsDropTarget = highlight;
+    }
+
+    /// <summary>ドラッグしている位置が area の中か。</summary>
+    private static bool IsInside(FrameworkElement area, DragEventArgs e)
+    {
+        var point = e.GetPosition(area);
+        return point.X >= 0 && point.Y >= 0 && point.X < area.ActualWidth && point.Y < area.ActualHeight;
     }
 
     private static T? FindChild<T>(DependencyObject parent) where T : DependencyObject

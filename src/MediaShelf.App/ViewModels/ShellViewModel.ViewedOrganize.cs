@@ -1,3 +1,4 @@
+using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MediaShelf.App.Services;
@@ -63,8 +64,10 @@ public sealed partial class ShellViewModel
     /// <summary>左の一覧の見出しの「3 件を選択中」。</summary>
     public string PickText => $"{_picked.Count:N0} 件を選択中";
 
-    /// <summary>左の一覧は種類の見出しで分けて出す（ListCollectionView のグループと同じ、初めに出た種類の順）。</summary>
-    private IEnumerable<WorkRow> ViewerDisplayOrder() => ViewerItems.GroupBy(r => r.KindLabel).SelectMany(g => g);
+    /// <summary>
+    /// 左の一覧の並び（2026-11-20 から種類の見出しは並びが変わらないときだけ付けるので、いつも ViewerItems の並び = ギャラリーの並び）。
+    /// </summary>
+    private IEnumerable<WorkRow> ViewerDisplayOrder() => ViewerItems;
 
     private void NotifyActionTargets()
     {
@@ -264,11 +267,19 @@ public sealed partial class ShellViewModel
         CloseViewed();
     }
 
-    /// <summary>見ている作品の次（なければ前）の作品を、グループの中 → 一覧全体の順に挙げる。</summary>
+    /// <summary>
+    /// 見ている作品の次（なければ前）の作品を、グループの中 → 一覧全体の順に挙げる。左の一覧を絞っている（エクスプローラーから開いた
+    /// 同じフォルダーの画像など）ときは、左の一覧の中だけ（尽きたら閉じる）。
+    /// 2026-11-20 ユーザー指摘「ビュワーで削除するといちいちギャラリーに戻される」: フォルダー画面では一覧の行（ファイル）とビューアの作品が
+    /// 別の行だったので次が見つからず、閉じて一覧に戻っていた（ViewedSource で同じ行にした）。
+    /// </summary>
     private IEnumerable<WorkRow> NextViewedCandidates(string id)
     {
         var seen = new HashSet<string>();
-        foreach (var order in new[] { OpenableRows(ShownWorks), OpenableRows(Works) })
+        List<WorkRow>[] orders = _viewerList is { } narrowed && narrowed.Any(r => r.Work.Id == id) ? [OpenableRows(narrowed)]
+            : IsFolderMode ? [OpenableRows(ViewedSource)]
+            : [OpenableRows(ShownWorks), OpenableRows(Works)];
+        foreach (var order in orders)
         {
             var at = order.FindIndex(r => r.Work.Id == id);
             var forward = order.Skip(at + 1);
@@ -311,32 +322,96 @@ public sealed partial class ShellViewModel
         _leaving.ExceptWith(ids);
         if (!IsMediaListVisible)
             return;
-        if (ActionWork?.Work.Id is { } viewedId && Works.FirstOrDefault(w => w.Work.Id == viewedId) is { } fresh)
+        if (ActionWork?.Work.Id is { } viewedId && ListedRow(viewedId) is { } fresh)
         {
             EnterGroupOf(fresh, wasInGroup);
             FocusViewedWork(fresh);
         }
+        PruneViewerList(ids);
         RefreshImageList(ids);
         RebindViewedRows();
+    }
+
+    /// <summary>
+    /// 左の一覧を絞っている（同じ投稿・同じフォルダー）とき、消した・移したファイルの行を外す（元の場所にファイルがないもの。消せなかったものは残す）。
+    /// 2026-11-20: 前は絞った一覧に消したファイルが残っていた。
+    /// </summary>
+    private void PruneViewerList(IReadOnlySet<string> ids)
+    {
+        if (_viewerList is not { } list || !list.Any(r => ids.Contains(r.Work.Id)))
+            return;
+        _viewerList = list.Where(r => !ids.Contains(r.Work.Id) || IsOnDisk(r)).ToList();
+    }
+
+    /// <summary>行のファイル・フォルダーが元の場所にある。</summary>
+    private bool IsOnDisk(WorkRow row) => ImagePathOf(row) is { } path && (File.Exists(path) || Directory.Exists(path));
+
+    /// <summary>
+    /// Ctrl+Z で戻したあと、左の一覧を絞っていれば（同じ投稿・同じフォルダー）、消す・移す前の並びに戻す（戻したファイルも元の位置に出す）。
+    /// before・label は消す・移す前の左の一覧。別のものを開いていれば何もしない。
+    /// </summary>
+    private void RestoreViewerList(IReadOnlyList<WorkRow>? before, string label)
+    {
+        if (before is null || _viewerList is not { } now || _viewerListLabel != label)
+            return;
+        var shown = now.ToDictionary(r => r.Work.Id, StringComparer.Ordinal);
+        var returned = before.Where(r => !shown.ContainsKey(r.Work.Id) && IsOnDisk(r)).ToList();
+        if (returned.Count == 0)
+            return;
+        var back = returned.Select(r => r.Work.Id).ToHashSet(StringComparer.Ordinal);
+        var known = before.Select(r => r.Work.Id).ToHashSet(StringComparer.Ordinal);
+        _viewerList = [.. before.Where(r => shown.ContainsKey(r.Work.Id) || back.Contains(r.Work.Id)).Select(r => shown.GetValueOrDefault(r.Work.Id, r)),
+            .. now.Where(r => !known.Contains(r.Work.Id))];
     }
 
     /// <summary>画像のビューアの並びに ids の画像があれば、見ている画像のまま作り直す。</summary>
     private void RefreshImageList(IReadOnlySet<string> ids)
     {
-        if (Viewer is not { } viewer || _viewerWork is not null || !_viewerImages.Any(r => ids.Contains(r.Work.Id)))
+        if (Viewer is null || _viewerWork is not null || !_viewerImages.Any(r => ids.Contains(r.Work.Id)))
+            return;
+        ReopenImageList(ids);
+    }
+
+    /// <summary>
+    /// 画像のビューアを、見ている画像のまま今の一覧の並びで作り直す（skip の画像を見ているときは作り直さない）。
+    /// 2026-11-20: Ctrl+Z でごみ箱から戻した画像も、前後へ送れるようにする。
+    /// </summary>
+    private void ReopenImageList(IReadOnlySet<string>? skip = null)
+    {
+        if (Viewer is not { } viewer || _viewerWork is not null || _viewerImages.Count == 0)
             return;
         var page = viewer.CurrentPage;
         if (page >= _viewerImages.Count)
             return;
         var current = _viewerImages[page].Work.Id;
-        if (ids.Contains(current) || Works.FirstOrDefault(w => w.Work.Id == current) is not { } row)
+        if (skip?.Contains(current) == true)
             return;
         var pages = viewer.DisplayedPages;
         var status = StatusText;
-        OpenImages(row);
+        if (_viewerList is { } narrowed)
+        {
+            // 左の一覧を絞っている（同じ投稿・同じフォルダーの画像）: 外した画像を除いた並び（PruneViewerList）のまま
+            if (narrowed.FirstOrDefault(r => r.Work.Id == current) is not { } kept)
+                return;
+            OpenImages(kept, narrowed, _viewerListLabel);
+        }
+        else if (ListedRow(current) is { } row)
+        {
+            OpenImages(row);
+        }
+        else
+        {
+            return;
+        }
         Viewer?.KeepShowing(pages);
         StatusText = status;
     }
+
+    /// <summary>
+    /// 一覧に出ている作品の行（読み直したあとの新しい行）。フォルダー画面では、ライブラリの作品のファイルはその作品の行（ViewedSource）。
+    /// </summary>
+    private WorkRow? ListedRow(string id) =>
+        IsFolderMode ? ViewedSource.FirstOrDefault(r => r.Work.Id == id) : Works.FirstOrDefault(w => w.Work.Id == id);
 
     /// <summary>名前の変更（1 件）: 入力はビューアの上で聞く。見ている作品なら、ファイルを放す間だけ幕で隠し、同じ作品を同じ位置で開き直す。</summary>
     private async Task RenameViewedAsync(WorkRow row)
@@ -374,7 +449,9 @@ public sealed partial class ShellViewModel
 
     private async Task ReopenRenamedAsync(string id, bool wasInGroup)
     {
-        if (Works.FirstOrDefault(w => w.Work.Id == id) is not { } row)
+        if (IsFolderMode)
+            await RereadFolderAsync(); // フォルダー画面: 新しい名前のファイルを一覧に出す
+        if (ListedRow(id) is not { } row)
             return;
         var status = StatusText;
         EnterGroupOf(row, wasInGroup);

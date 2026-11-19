@@ -171,7 +171,7 @@
                     <TextBlock Text="名前の変更" />
                 </StackPanel>
             </Button>
-            <Button Style="{StaticResource BarDangerButton}" CommandParameter="delete" ToolTip="ごみ箱へ移す（Delete。見ている作品なら次の作品を出す。新着の整理の外では確認の画面を出す）">
+            <Button Style="{StaticResource BarDangerButton}" CommandParameter="delete" ToolTip="ごみ箱へ移す（Delete。確認なし。見ている作品なら次の作品を出す。Ctrl+Z で元に戻せる）">
                 <StackPanel Orientation="Horizontal">
                     <TextBlock Style="{StaticResource BarIcon}" Text="&#xE74D;" />
                     <TextBlock Text="削除" />
@@ -195,6 +195,14 @@
             <Button x:Name="MoreButton" Style="{StaticResource BarButton}" Command="{x:Null}" Click="OnDropDownClick" ToolTip="情報・タグ・年齢区分・入れる先・場所を開くなど">
                 <Button.ContextMenu>
                     <ContextMenu Style="{StaticResource DarkContextMenu}" MenuItem.SubmenuOpened="OnDestinationSubmenuOpened">
+                        <!-- 2026-11-20 ユーザー指摘「削除の取り消しができない」: ごみ箱へ移した・移した操作を戻す（Ctrl+Z と同じ。戻せるものがないときは淡色）。
+                             帯のボタンは増やさない（2026-11-08 ユーザー希望「お気に入り、名前変更、削除（赤色）、他はその他に入れる」） -->
+                        <MenuItem Header="{Binding UndoText}" InputGestureText="Ctrl+Z" Command="{Binding UndoCommand}">
+                            <MenuItem.Icon>
+                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7A7;" />
+                            </MenuItem.Icon>
+                        </MenuItem>
+                        <Separator />
                         <!-- v0.67.0: 右に情報の欄（ファイル名・容量・日時・タグ…）を出す・しまう -->
                         <MenuItem Header="情報" InputGestureText="I" IsChecked="{Binding ShowWorkInfo, Mode=OneWay}" Command="{Binding ToggleWorkInfoCommand}">
                             <MenuItem.Icon>

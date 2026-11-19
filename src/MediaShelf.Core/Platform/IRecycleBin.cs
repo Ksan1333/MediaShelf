@@ -11,4 +11,11 @@ public interface IRecycleBin
 
     /// <summary>ごみ箱へ移動する。失敗したら理由を返す（null は成功）。</summary>
     string? MoveToRecycleBin(IReadOnlyList<string> fullPaths);
+
+    /// <summary>
+    /// ごみ箱へ移したもの（元のフルパス）を元の場所へ戻す（2026-11-20 ユーザー指摘「削除の取り消しができない」）。
+    /// deletedAfterUtc より後にごみ箱へ入ったものだけを探し、同じパスが何度も入っていれば一番新しいものを戻す。
+    /// 元の場所に同じ名前のものがあれば上書きしない。戻せなかったものがあれば理由を返す（null はすべて戻せた）。
+    /// </summary>
+    string? Restore(IReadOnlyList<string> fullPaths, DateTime deletedAfterUtc) => "ごみ箱から戻せません";
 }

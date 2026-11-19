@@ -319,7 +319,7 @@
                 <MenuItem Header="タイトルをコピー" Command="{Binding WorkActionCommand}" CommandParameter="copy-title"
                           Visibility="{Binding IsActionSingle, Converter={StaticResource BoolToVisibility}}" />
                 <Separator />
-                <MenuItem Header="ごみ箱へ…" InputGestureText="Delete" Command="{Binding WorkActionCommand}" CommandParameter="delete">
+                <MenuItem Header="ごみ箱へ" InputGestureText="Delete" Command="{Binding WorkActionCommand}" CommandParameter="delete">
                     <MenuItem.Icon>
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Foreground="{StaticResource DangerBrush}" />
                     </MenuItem.Icon>
@@ -327,6 +327,13 @@
                 <MenuItem Header="完全に削除…" Command="{Binding WorkActionCommand}" CommandParameter="permanent"
                           Visibility="{Binding AllowPermanentDelete, Converter={StaticResource BoolToVisibility}}" />
                 <MenuItem Header="ライブラリから解除（ファイルは残す）" Command="{Binding WorkActionCommand}" CommandParameter="exclude" />
+                <!-- 2026-11-20 ユーザー指摘「削除の取り消しができない」: ごみ箱へ移した・移した操作を戻す（Ctrl+Z と同じ。戻せるものがあるときだけ出す） -->
+                <MenuItem Header="{Binding UndoText}" InputGestureText="Ctrl+Z" Command="{Binding UndoCommand}"
+                          Visibility="{Binding CanUndo, Converter={StaticResource BoolToVisibility}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7A7;" />
+                    </MenuItem.Icon>
+                </MenuItem>
             </ContextMenu>
 
             <!-- ライブラリの外のファイル（エクスプローラーから開いたもの）の右クリック（v1.14.0。2026-11-11 ユーザー希望
@@ -362,13 +369,20 @@
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8AC;" />
                     </MenuItem.Icon>
                 </MenuItem>
-                <MenuItem Header="ごみ箱へ…" InputGestureText="Delete" Command="{Binding WorkActionCommand}" CommandParameter="delete">
+                <MenuItem Header="ごみ箱へ" InputGestureText="Delete" Command="{Binding WorkActionCommand}" CommandParameter="delete">
                     <MenuItem.Icon>
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Foreground="{StaticResource DangerBrush}" />
                     </MenuItem.Icon>
                 </MenuItem>
                 <MenuItem Header="完全に削除…" InputGestureText="Shift+Delete" Command="{Binding WorkActionCommand}" CommandParameter="permanent"
                           Visibility="{Binding AllowPermanentDelete, Converter={StaticResource BoolToVisibility}}" />
+                <!-- 2026-11-20 ユーザー指摘「削除の取り消しができない」: ごみ箱へ移した・移した操作を戻す（Ctrl+Z と同じ。戻せるものがあるときだけ出す） -->
+                <MenuItem Header="{Binding UndoText}" InputGestureText="Ctrl+Z" Command="{Binding UndoCommand}"
+                          Visibility="{Binding CanUndo, Converter={StaticResource BoolToVisibility}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7A7;" />
+                    </MenuItem.Icon>
+                </MenuItem>
                 <Separator />
                 <MenuItem Header="プロパティ" InputGestureText="Alt+Enter" Command="{Binding WorkActionCommand}" CommandParameter="properties"
                           Visibility="{Binding IsLooseSingle, Converter={StaticResource BoolToVisibility}}">
@@ -463,7 +477,7 @@
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8AC;" />
                     </MenuItem.Icon>
                 </MenuItem>
-                <MenuItem Header="ごみ箱へ…" InputGestureText="Delete" CommandParameter="delete" Command="{Binding PlacementTarget.Tag.DiskFileActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                <MenuItem Header="ごみ箱へ" InputGestureText="Delete" CommandParameter="delete" Command="{Binding PlacementTarget.Tag.DiskFileActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
                     <MenuItem.Icon>
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Foreground="{StaticResource DangerBrush}" />
                     </MenuItem.Icon>
@@ -675,6 +689,29 @@
             <!-- リストの行: 作品とフォルダーで右クリックメニューを分ける（スタイルの値は 1 つを使い回すので、カードと違って行ごとには作らない） -->
             <Style x:Key="WorkListItem" TargetType="ListViewItem" BasedOn="{StaticResource DarkListItem}">
                 <Setter Property="Tag" Value="{Binding DataContext, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                <!-- 2026-11-20: フォルダー画面でファイルをドラッグしてフォルダーの行の上にあるとき（落とすとそこへ移す）は青く囲む -->
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="ListViewItem">
+                            <Border x:Name="Bd" Background="Transparent" Padding="4,6" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1">
+                                <GridViewRowPresenter />
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Bd" Property="Background" Value="{StaticResource Surface2Brush}" />
+                                </Trigger>
+                                <Trigger Property="IsSelected" Value="True">
+                                    <Setter TargetName="Bd" Property="Background" Value="{StaticResource Surface3Brush}" />
+                                </Trigger>
+                                <DataTrigger Binding="{Binding IsDropTarget}" Value="True">
+                                    <Setter TargetName="Bd" Property="Background" Value="{StaticResource AccentSoftBrush}" />
+                                    <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource Accent2Brush}" />
+                                    <Setter TargetName="Bd" Property="BorderThickness" Value="2" />
+                                </DataTrigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
                 <Setter Property="ContextMenu" Value="{StaticResource WorkMenu}" />
                 <!-- 複数選択（Ctrl / Shift はリストが処理する）。選択の印を項目と合わせる -->
                 <Setter Property="IsSelected" Value="{Binding IsSelected, Mode=TwoWay}" />
@@ -896,6 +933,13 @@
                         <Setter TargetName="Frame" Property="BorderThickness" Value="2.5" />
                         <Setter TargetName="Card" Property="Background" Value="{StaticResource SurfaceBrush}" />
                     </DataTrigger>
+                    <!-- 2026-11-20: ファイルをドラッグしてこのフォルダーの上にあるとき（落とすとここへ移す） -->
+                    <DataTrigger Binding="{Binding IsDropTarget}" Value="True">
+                        <Setter TargetName="Frame" Property="BorderBrush" Value="{StaticResource Accent2Brush}" />
+                        <Setter TargetName="Frame" Property="BorderThickness" Value="3" />
+                        <Setter TargetName="Frame" Property="Background" Value="{StaticResource AccentSoftBrush}" />
+                        <Setter TargetName="Card" Property="Background" Value="{StaticResource SurfaceBrush}" />
+                    </DataTrigger>
                 </DataTemplate.Triggers>
             </DataTemplate>
 
@@ -1053,6 +1097,14 @@
                  （2026-11-13 ユーザー希望「背景への右クリックメニューも同じにしてほしい」。前は作者別・タグ別は別のメニュー CardsMenu だった）。
                  表示はカードの並ぶ画面だけ、詳細（リスト）・並べ替え・グループは作品の一覧だけ（ShellViewModel.BackgroundMenu） -->
             <ContextMenu x:Key="GalleryMenu" Style="{StaticResource DarkContextMenu}">
+                <!-- 2026-11-20 ユーザー指摘「削除の取り消しができない」: ごみ箱へ移した・移した操作を戻す（Ctrl+Z と同じ。戻せるものがあるときだけ出す） -->
+                <MenuItem Header="{Binding UndoText}" InputGestureText="Ctrl+Z" Command="{Binding UndoCommand}"
+                          Visibility="{Binding CanUndo, Converter={StaticResource BoolToVisibility}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7A7;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <Separator Visibility="{Binding CanUndo, Converter={StaticResource BoolToVisibility}}" />
                 <!-- v0.64.0 このメディアだけの表示。v0.65.0: メディアを開いているときは、変えるとそのメディアに覚える -->
                 <MenuItem Header="{Binding MediaViewNote}" IsEnabled="False"
                           Visibility="{Binding UsesMediaView, Converter={StaticResource BoolToVisibility}}" />
@@ -1175,7 +1227,7 @@
                 </Setter>
             </Style>
             <HierarchicalDataTemplate DataType="{x:Type vm:SideTreeNode}" ItemsSource="{Binding Children}">
-                <Grid Margin="0,3" Background="Transparent" ToolTip="{Binding ToolTip}">
+                <Grid x:Name="Row" Margin="0,3" Background="Transparent" ToolTip="{Binding ToolTip}">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
@@ -1206,6 +1258,11 @@
                     <DataTrigger Binding="{Binding HasGlyph}" Value="True">
                         <Setter TargetName="Glyph" Property="Text" Value="{Binding Glyph}" />
                         <Setter TargetName="Glyph" Property="Foreground" Value="{StaticResource Accent2Brush}" />
+                    </DataTrigger>
+                    <!-- 2026-11-20: フォルダー画面でファイルをドラッグしてこの行の上にあるとき（落とすとここへ移す） -->
+                    <DataTrigger Binding="{Binding IsDropTarget}" Value="True">
+                        <Setter TargetName="Row" Property="Background" Value="{StaticResource AccentSoftBrush}" />
+                        <Setter TargetName="Name" Property="Foreground" Value="{StaticResource TextBrush}" />
                     </DataTrigger>
                 </HierarchicalDataTemplate.Triggers>
             </HierarchicalDataTemplate>
@@ -1595,11 +1652,20 @@
         <DockPanel Grid.Column="1">
             <!-- 状態表示 -->
             <Border DockPanel.Dock="Bottom" Height="36" Background="{StaticResource TopBarBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0">
-                <StackPanel Orientation="Horizontal" Margin="24,0" VerticalAlignment="Center">
-                    <Ellipse Width="7" Height="7" Fill="{StaticResource AccentBrush}" VerticalAlignment="Center" />
+                <DockPanel Margin="24,0" VerticalAlignment="Center">
+                    <!-- 2026-11-20 ユーザー指摘「削除の取り消しができない」: ごみ箱へ移した操作を戻す（Ctrl+Z と同じ。戻せるものがあるときだけ出す） -->
+                    <Button x:Name="UndoButton" DockPanel.Dock="Right" Margin="12,0,0,0" Padding="12,3" Style="{StaticResource FilterButton}"
+                            Command="{Binding UndoCommand}" ToolTip="{Binding UndoText}" AutomationProperties.Name="元に戻す"
+                            Visibility="{Binding CanUndo, Converter={StaticResource BoolToVisibility}}">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7A7;" VerticalAlignment="Center" Margin="0,0,6,0" />
+                            <TextBlock Text="元に戻す（Ctrl+Z）" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                    <Ellipse DockPanel.Dock="Left" Width="7" Height="7" Fill="{StaticResource AccentBrush}" VerticalAlignment="Center" />
                     <!-- v1.12.0: 進んでいる作業と「中止」は右下のパネル（ActivityPanel）に移した。ここは知らせだけ -->
                     <TextBlock Margin="10,0,0,0" FontSize="12" Foreground="{StaticResource MutedBrush}" Text="{Binding StatusText}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                </StackPanel>
+                </DockPanel>
             </Border>
 
 
@@ -2069,7 +2135,8 @@
                  開くと中のフォルダーを読み、行を選ぶとそのフォルダーを開く -->
             <Border x:Name="DiskTreePane" Style="{StaticResource SideTreePane}" Margin="32,0,0,16"
                     Visibility="{Binding ShowDiskTree, Converter={StaticResource BoolToVisibility}}">
-                <TreeView x:Name="DiskTreeView" Style="{StaticResource SideTree}" ItemsSource="{Binding DiskTree}" views:ScrollMemory.Key="disk" AutomationProperties.Name="フォルダーのツリー" />
+                <TreeView x:Name="DiskTreeView" Style="{StaticResource SideTree}" ItemsSource="{Binding DiskTree}" views:ScrollMemory.Key="disk" AutomationProperties.Name="フォルダーのツリー"
+                          AllowDrop="True" DragOver="OnDiskTreeDragOver" DragLeave="OnDiskTreeDragLeave" Drop="OnDiskTreeDrop" />
             </Border>
             <!-- 2026-11-13 ユーザー希望「メディア別もサイドバー出すようにしよう」: メディア別の左に、隠していないメディアのツリー。選ぶとそのメディアのカードに入る -->
             <Border x:Name="MediaTreePane" Style="{StaticResource SideTreePane}" Margin="32,0,0,16"
@@ -2241,7 +2308,8 @@
                               VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
                               VirtualizingPanel.ScrollUnit="Pixel" ScrollViewer.CanContentScroll="True"
                               SizeChanged="OnCardListSizeChanged" ScrollViewer.ScrollChanged="OnGalleryScrollChanged"
-                              PreviewMouseLeftButtonDown="OnWorkDragPress" PreviewMouseMove="OnWorkDragMove" PreviewMouseLeftButtonUp="OnWorkDragRelease">
+                              PreviewMouseLeftButtonDown="OnWorkDragPress" PreviewMouseMove="OnWorkDragMove" PreviewMouseLeftButtonUp="OnWorkDragRelease"
+                              AllowDrop="True" DragOver="OnGalleryDragOver" DragLeave="OnGalleryDragLeave" Drop="OnGalleryDrop">
                     <ItemsControl.Template>
                         <ControlTemplate TargetType="ItemsControl">
                             <ScrollViewer Focusable="False" CanContentScroll="True" Padding="32,0,16,16" HorizontalScrollBarVisibility="Disabled">
@@ -2260,7 +2328,7 @@
                 <!-- リスト表示 -->
                 <Border Margin="32,0,32,16" CornerRadius="16" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
                         Visibility="{Binding ShowDetailList, Converter={StaticResource BoolToVisibility}}">
-                    <ListView x:Name="WorkListView" SizeChanged="OnWorkListSizeChanged" GridViewColumnHeader.Click="OnGridHeaderClick" PreviewMouseLeftButtonDown="OnWorkDragPress" PreviewMouseMove="OnWorkDragMove" PreviewMouseLeftButtonUp="OnWorkDragRelease" ItemsSource="{Binding ListItems}" SelectedItem="{Binding SelectedItem}" SelectionMode="Extended" SelectionChanged="OnListSelectionChanged" ScrollViewer.ScrollChanged="OnGalleryScrollChanged" MouseLeftButtonUp="OnListClick" BorderThickness="0" Background="Transparent"
+                    <ListView x:Name="WorkListView" SizeChanged="OnWorkListSizeChanged" GridViewColumnHeader.Click="OnGridHeaderClick" PreviewMouseLeftButtonDown="OnWorkDragPress" PreviewMouseMove="OnWorkDragMove" PreviewMouseLeftButtonUp="OnWorkDragRelease" AllowDrop="True" DragOver="OnGalleryDragOver" DragLeave="OnGalleryDragLeave" Drop="OnGalleryDrop" ItemsSource="{Binding ListItems}" SelectedItem="{Binding SelectedItem}" SelectionMode="Extended" SelectionChanged="OnListSelectionChanged" ScrollViewer.ScrollChanged="OnGalleryScrollChanged" MouseLeftButtonUp="OnListClick" BorderThickness="0" Background="Transparent"
                               Foreground="{StaticResource TextBrush}" ItemContainerStyle="{StaticResource WorkListItem}"
                               VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
                               VirtualizingPanel.IsVirtualizingWhenGrouping="True">

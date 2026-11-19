@@ -1,0 +1,147 @@
+using System.IO;
+using CommunityToolkit.Mvvm.Input;
+using MediaShelf.Core.Catalog;
+using MediaShelf.Organizing;
+
+namespace MediaShelf.App.ViewModels;
+
+// 取り消し（2026-11-20 ユーザー指摘「削除の取り消しができない」）。
+// ごみ箱へ移した操作と、フォルダー画面でファイルをドラッグして移した操作を新しい順に UndoLimit まで覚え、Ctrl+Z か状態欄の「元に戻す」で 1 つずつ戻す（エクスプローラーと同じ）。
+// ごみ箱へ移した作品は、DB では「見つからない」にして記録（タグ・お気に入り・続きの位置など）を残し、戻したら見えるようにする。
+// 覚えていられなくなった（UndoLimit を超えた・窓を閉じた）ときに DB から消す（前の版で削除したときと同じ結果になる）。
+public sealed partial class ShellViewModel
+{
+    /// <summary>覚えておく操作の数。</summary>
+    public const int UndoLimit = 20;
+
+    /// <summary>
+    /// 取り消せる 1 つの操作。Label は「「名前」をごみ箱へ移した」の形、Undone は戻したときの知らせ。
+    /// Undo は戻して、戻せなかったものの理由を返す（null はすべて戻せた）。Forget は取り消せなくなったときの片付け。
+    /// </summary>
+    private sealed record UndoStep(string Label, string Undone, Func<Task<string?>> Undo, Action? Forget = null);
+
+    /// <summary>覚えている操作（古い順。最後が次に戻すもの）。</summary>
+    private readonly List<UndoStep> _undoSteps = [];
+
+    private bool _undoing;
+
+    /// <summary>戻せる操作がある（戻している途中は押せない）。</summary>
+    public bool CanUndo => _undoSteps.Count > 0 && !_undoing;
+
+    /// <summary>状態欄の「元に戻す」に添える、次に戻す操作。</summary>
+    public string UndoText => _undoSteps.Count > 0 ? $"元に戻す: {_undoSteps[^1].Label}" : "元に戻す";
+
+    /// <summary>覚えている操作の数（テスト用）。</summary>
+    public int UndoCount => _undoSteps.Count;
+
+    private void PushUndo(UndoStep step)
+    {
+        _undoSteps.Add(step);
+        while (_undoSteps.Count > UndoLimit)
+        {
+            var oldest = _undoSteps[0];
+            _undoSteps.RemoveAt(0);
+            if (oldest.Forget is { } forget)
+                _ = Task.Run(forget);
+        }
+        NotifyUndo();
+    }
+
+    private void NotifyUndo()
+    {
+        OnPropertyChanged(nameof(CanUndo));
+        OnPropertyChanged(nameof(UndoText));
+        OnPropertyChanged(nameof(UndoCount));
+        UndoCommand.NotifyCanExecuteChanged();
+    }
+
+    /// <summary>画面の書き出し用: 戻せる操作がある状態にする（ファイルは変えない）。</summary>
+    public void SeedUndo(string label) => PushUndo(new UndoStep(label, "", () => Task.FromResult<string?>(null)));
+
+    /// <summary>Ctrl+Z・状態欄の「元に戻す」: いちばん新しい操作を戻す。</summary>
+    [RelayCommand(CanExecute = nameof(CanUndo))]
+    private async Task UndoAsync()
+    {
+        if (_undoing || _undoSteps.Count == 0)
+            return;
+        var step = _undoSteps[^1];
+        _undoSteps.RemoveAt(_undoSteps.Count - 1);
+        _undoing = true;
+        NotifyUndo();
+        try
+        {
+            using var loading = BeginLoading("元に戻しています…");
+            var error = await step.Undo();
+            StatusText = error is null ? step.Undone : $"{step.Undone}。戻せなかったものがあります: {error}";
+        }
+        finally
+        {
+            _undoing = false;
+            NotifyUndo();
+        }
+    }
+
+    /// <summary>窓を閉じる: もう取り消せないので、ごみ箱へ移した作品の記録を DB から消す。</summary>
+    public void ForgetUndo()
+    {
+        var steps = _undoSteps.ToList();
+        _undoSteps.Clear();
+        foreach (var step in steps)
+        {
+            try
+            {
+                step.Forget?.Invoke();
+            }
+            catch (Exception ex) when (ex is IOException or InvalidOperationException or Microsoft.Data.Sqlite.SqliteException)
+            {
+                // 消せなくても「見つからない」のまま一覧には出ない
+            }
+        }
+        NotifyUndo();
+    }
+
+    /// <summary>
+    /// ごみ箱へ移した作品とライブラリの外のファイル（フォルダー画面のファイルなど）を、1 つの操作として覚える。
+    /// 戻すとごみ箱から元の場所へ戻し、作品は一覧に入れ直す。since はごみ箱へ移す前の時刻。
+    /// viewerBefore は消す前のビューアの左の一覧（絞っていたとき。戻したら元の並びに戻す）。
+    /// </summary>
+    private void RememberRecycled(IReadOnlyList<(WorkSummary Work, DeletePlan Plan)> works, IReadOnlyList<string> files, DateTime since, string label,
+        (IReadOnlyList<WorkRow>? List, string Label) viewerBefore = default)
+    {
+        var count = works.Count + files.Count;
+        if (count == 0)
+            return;
+        var ids = works.Select(r => r.Work.Id).ToList();
+        var undone = count > 1 ? $"{count:N0} {(works.Count == 0 ? "個の項目" : "件")}をごみ箱から戻しました"
+            : works.Count == 1 ? $"「{works[0].Work.Title}」をごみ箱から戻しました"
+            : $"「{Path.GetFileName(files[0])}」をごみ箱から戻しました";
+        PushUndo(new UndoStep(label, undone, async () =>
+        {
+            var errors = await Task.Run(() =>
+            {
+                var list = works.Select(r => _library.Unrecycle(r.Work, r.Plan, since)).ToList();
+                if (files.Count > 0)
+                    list.Add(_library.RestoreLoose(files, since));
+                return list;
+            });
+            if (ids.Count > 0)
+                await MergeWorksAsync(ids);
+            await AfterFilesReturnedAsync(viewerBefore);
+            return errors.FirstOrDefault(e => e is not null);
+        }, ids.Count == 0 ? null : () => _library.ForgetRecycled(ids)));
+    }
+
+    /// <summary>
+    /// 戻したあと: フォルダー画面なら開いているフォルダーを読み直し、ビューアの左の一覧（絞っていれば消す前の並び）も入れ直す。
+    /// 画像のビューアは、見ている画像のまま並びを作り直す（戻した画像も前後へ送れるように）。
+    /// </summary>
+    private async Task AfterFilesReturnedAsync((IReadOnlyList<WorkRow>? List, string Label) viewerBefore = default)
+    {
+        if (IsFolderMode)
+            await RereadFolderAsync();
+        RestoreViewerList(viewerBefore.List, viewerBefore.Label ?? "");
+        if (IsMediaListVisible)
+            RebindViewedRows();
+        ReopenImageList();
+    }
+}

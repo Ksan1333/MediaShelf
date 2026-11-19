@@ -49,6 +49,52 @@ public sealed partial class WindowsRecycleBin : IRecycleBin
         return result;
     }
 
+    /// <summary>
+    /// ごみ箱へ移したものを元の場所へ戻す（2026-11-20）。ドライブごとに、そのドライブのごみ箱のこのユーザーのフォルダー
+    /// （<c>X:\$Recycle.Bin\&lt;SID&gt;</c>）から探す（<see cref="RecycleBinFolder"/>）。戻したらエクスプローラーにも知らせる。
+    /// </summary>
+    public string? Restore(IReadOnlyList<string> fullPaths, DateTime deletedAfterUtc)
+    {
+        if (fullPaths.Count == 0)
+            return null;
+        var sid = System.Security.Principal.WindowsIdentity.GetCurrent().User?.Value;
+        if (sid is null)
+            return "ごみ箱の場所が分からないため、戻せません";
+        string? error = null;
+        foreach (var drive in fullPaths.GroupBy(p => Path.GetPathRoot(Path.GetFullPath(p)) ?? "", StringComparer.OrdinalIgnoreCase))
+        {
+            if (drive.Key.Length == 0 || drive.Key.StartsWith(@"\\", StringComparison.Ordinal))
+            {
+                error ??= "ネットワーク上のフォルダーにはごみ箱がないため、戻せません";
+                continue;
+            }
+            var bin = Path.Combine(drive.Key, "$Recycle.Bin", sid);
+            var (restored, failed) = RecycleBinFolder.Restore(bin, [.. drive], deletedAfterUtc);
+            error ??= failed;
+            foreach (var path in restored)
+                Notify(path);
+        }
+        if (fullPaths.Count > 0)
+            SHUpdateRecycleBinIcon();
+        return error;
+    }
+
+    /// <summary>戻したものをエクスプローラーに知らせる（開いているウィンドウの表示を新しくする）。</summary>
+    private static void Notify(string path)
+    {
+        const int SHCNE_CREATE = 0x00000002;
+        const int SHCNE_MKDIR = 0x00000008;
+        const uint SHCNF_PATHW = 0x0005;
+        const uint SHCNF_FLUSHNOWAIT = 0x3000;
+        try
+        {
+            SHChangeNotify(Directory.Exists(path) ? SHCNE_MKDIR : SHCNE_CREATE, SHCNF_PATHW | SHCNF_FLUSHNOWAIT, path, IntPtr.Zero);
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
+        {
+        }
+    }
+
     private static string? MoveCore(IReadOnlyList<string> fullPaths)
     {
         if (fullPaths.Count == 0)
@@ -93,4 +139,10 @@ public sealed partial class WindowsRecycleBin : IRecycleBin
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
     private static extern int SHQueryRecycleBinW(string pszRootPath, ref SHQUERYRBINFO pSHQueryRBInfo);
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern void SHChangeNotify(int wEventId, uint uFlags, string dwItem1, IntPtr dwItem2);
+
+    [DllImport("shell32.dll")]
+    private static extern int SHUpdateRecycleBinIcon();
 }
