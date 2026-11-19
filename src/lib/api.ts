@@ -696,9 +696,16 @@ export interface LaunchConfig {
   command: string;
   args: string;
   workdir: string;
+  /** 必要なときに ComfyUI を自動で起動する（前の版の「Kiln の起動時に起動する」と同じ値） */
   auto_start: boolean;
   stop_on_exit: boolean;
 }
+
+/**
+ * ComfyUI のようす（comfy_demand）。ready: 接続できる・starting: Kiln が起動して待っている・
+ * on_demand: 動いていないが、必要になったら起動する・off: 自動では起動しない
+ */
+export type ComfyDemand = "ready" | "starting" | "on_demand" | "off";
 
 /** Kiln から起動した ComfyUI の状態。 */
 export type ProcStatus = (
@@ -1152,6 +1159,8 @@ export const api = {
   startXy: (baseUrl: string, plan: XyPlan, variables: Record<string, string>, workflowId: number | null) =>
     call<number>("start_xy", { req: { baseUrl, plan, variables, workflowId } }),
   comfyStart: () => call<string>("comfy_start"),
+  /** ComfyUI のようす。start なら、必要なときに起動する設定で動いていなければ起動を始める（待たない） */
+  comfyDemand: (start: boolean) => call<ComfyDemand>("comfy_demand", { start }),
   comfyStop: () => call<void>("comfy_stop"),
   comfyProcess: () => call<ProcStatus>("comfy_process"),
   comfyLaunchPlan: () => call<string>("comfy_launch_plan"),
@@ -1313,6 +1322,9 @@ export function onEvent<T>(name: EventName, handler: (payload: T) => void): () =
 
 /** 保存した画像のファイルパスを、画面で表示できる URL にする。 */
 export const fileUrl = (path: string): string => (inTauri() ? convertFileSrc(path) : "");
+
+/** 一覧に出す縮小版（長い辺 512 px の JPEG。Kiln が作って置いておく）。読めなければ元の画像（fileUrl）を出すこと */
+export const thumbUrl = (path: string): string => (inTauri() ? convertFileSrc(path, "kthumb") : "");
 
 /** 温度しきい値の既定値（kiln-core の ThermalConfig::from_slowdown と同じ計算）。 */
 export function thermalDefaults(slowdownC: number | null): ThermalConfig {

@@ -9,7 +9,15 @@
 //! - サイトのダウンロード（Civitai のモデル・Hugging Face のモデルのファイル）は止めて、Kiln の配置に回す（[`site_download`]）
 //! - はじめは about:blank で作ってから移る。画像の表示（asset）の CORS が about: の元を指すので、サイトのページから Kiln の画像は読めない
 
-use std::{path::PathBuf, sync::Mutex, time::Duration};
+use std::{
+    collections::HashMap,
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Mutex,
+    },
+    time::Duration,
+};
 
 use kiln_core::{civitai_page, huggingface};
 use serde::{Deserialize, Serialize};
@@ -21,9 +29,83 @@ use tauri::{
 };
 
 /// サイトの WebView の管理。
+///
+/// 隠したサイトは [`CLOSE_AFTER`] たっても見せなければ閉じる（開いたままだと、見ていないサイトのページが
+/// メモリを持ち続け、動画や広告のスクリプトも動き続ける）。閉じる前のページを覚えておき、次に見せるときにそこを開き直す
 pub struct Browser {
     /// 表示用データ（WebView2）の場所。本体と同じ
     pub data_dir: PathBuf,
+    /// 隠したサイト（ラベル → 隠した回の番号）。見せたら消す。閉じる時刻に同じ番号のままなら閉じる
+    hidden: Mutex<HashMap<String, u64>>,
+    /// 閉じたサイトの最後のページ（ラベル → URL）
+    last_url: Mutex<HashMap<String, Url>>,
+    seq: AtomicU64,
+}
+
+/// 隠したサイトを閉じるまでの時間
+pub const CLOSE_AFTER: Duration = Duration::from_secs(5 * 60);
+
+impl Browser {
+    pub fn new(data_dir: PathBuf) -> Self {
+        Self {
+            data_dir,
+            hidden: Mutex::new(HashMap::new()),
+            last_url: Mutex::new(HashMap::new()),
+            seq: AtomicU64::new(0),
+        }
+    }
+
+    /// 隠したことを覚え、番号を返す（すでに隠していれば前の番号のまま。隠し直すたびに時間を延ばさない）。
+    fn mark_hidden(&self, label: &str) -> Option<u64> {
+        let mut hidden = self.hidden.lock().unwrap();
+        if hidden.contains_key(label) {
+            return None;
+        }
+        let token = self.seq.fetch_add(1, Ordering::SeqCst);
+        hidden.insert(label.to_string(), token);
+        Some(token)
+    }
+
+    /// 見せたので、閉じる予定をやめる。
+    fn mark_shown(&self, label: &str) {
+        self.hidden.lock().unwrap().remove(label);
+    }
+
+    /// 閉じる時刻になったとき、隠したままか（見せていない）。そうなら隠した印も消す。
+    fn take_if_still_hidden(&self, label: &str, token: u64) -> bool {
+        let mut hidden = self.hidden.lock().unwrap();
+        if hidden.get(label) == Some(&token) {
+            hidden.remove(label);
+            true
+        } else {
+            false
+        }
+    }
+}
+
+/// サイトを隠し、[`CLOSE_AFTER`] たっても見せていなければ閉じる。
+fn hide_and_schedule_close(app: &AppHandle, w: &Webview) {
+    let _ = w.hide();
+    let label = w.label().to_string();
+    let Some(token) = app.state::<Browser>().mark_hidden(&label) else {
+        return;
+    };
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(CLOSE_AFTER).await;
+        let browser = app.state::<Browser>();
+        if !browser.take_if_still_hidden(&label, token) {
+            return;
+        }
+        if let Some(w) = app.get_webview(&label) {
+            if let Ok(url) = w.url() {
+                if matches!(url.scheme(), "http" | "https") {
+                    browser.last_url.lock().unwrap().insert(label.clone(), url);
+                }
+            }
+            let _ = w.close();
+        }
+    });
 }
 
 /// ページに重ねるボタン（DL・保存）
@@ -234,9 +316,11 @@ pub async fn show(app: &AppHandle, site: &str, url: Option<String>, b: Bounds) -
     let window = main_window(app)?;
     for w in window.webviews() {
         if w.label() != label && w.label().starts_with("site-") {
-            let _ = w.hide();
+            hide_and_schedule_close(app, &w);
         }
     }
+    let browser = app.state::<Browser>();
+    browser.mark_shown(&label);
     let w = match app.get_webview(&label) {
         Some(w) => {
             if let Some(t) = target {
@@ -245,8 +329,10 @@ pub async fn show(app: &AppHandle, site: &str, url: Option<String>, b: Bounds) -
             w
         }
         None => {
-            let start = target.ok_or("開くページがありません")?;
-            let dir = app.state::<Browser>().data_dir.clone();
+            // 長く見ていなくて閉じたサイトは、閉じる前のページを開き直す
+            let reopen = browser.last_url.lock().unwrap().remove(&label);
+            let start = target.or(reopen).ok_or("開くページがありません")?;
+            let dir = browser.data_dir.clone();
             let w = window
                 .add_child(
                     builder(app, &label, dir),
@@ -274,10 +360,11 @@ pub fn bounds(app: &AppHandle, site: &str, b: Bounds) -> Result<(), String> {
 }
 
 /// サイトをすべて隠す（ほかの画面へ移ったとき・ダイアログを出すとき）。
+/// 隠したまま [`CLOSE_AFTER`] たったサイトは閉じる（ダイアログを出している間の隠し方は [`bounds`] の大きさ 0 で、こちらは使わない）。
 pub fn hide_all(app: &AppHandle) {
     for (label, w) in app.webviews() {
         if label.starts_with("site-") {
-            let _ = w.hide();
+            hide_and_schedule_close(app, &w);
         }
     }
 }
@@ -381,6 +468,21 @@ mod tests {
 
     fn u(s: &str) -> Url {
         Url::parse(s).unwrap()
+    }
+
+    #[test]
+    fn closes_only_sites_left_hidden() {
+        let b = Browser::new(PathBuf::new());
+        let first = b.mark_hidden("site-civitai").unwrap();
+        assert_eq!(b.mark_hidden("site-civitai"), None, "隠し直しても閉じる時刻は延ばさない");
+        // 見せたら、前に隠したときの予定では閉じない
+        b.mark_shown("site-civitai");
+        assert!(!b.take_if_still_hidden("site-civitai", first));
+        // また隠して、そのまま時刻になったら閉じる（1 度だけ）
+        let second = b.mark_hidden("site-civitai").unwrap();
+        assert!(!b.take_if_still_hidden("site-civitai", first), "古い予定は無視する");
+        assert!(b.take_if_still_hidden("site-civitai", second));
+        assert!(!b.take_if_still_hidden("site-civitai", second));
     }
 
     #[test]

@@ -174,6 +174,7 @@ pub fn start(app: AppHandle, req: RokuroRequest, label: &str) -> Result<i64, Str
             .finish_rokuro_job(job_id, status, message.as_deref(), now_secs());
         *CURRENT.lock().unwrap() = None;
         state.running.store(false, Ordering::SeqCst);
+        crate::queue::wake(&handle);
         let _ = handle.emit(
             "rokuro-update",
             RokuroUpdate {
@@ -266,6 +267,10 @@ async fn drive(app: &AppHandle, req: &RokuroRequest, job_id: i64) -> (&'static s
 
     // 要るノードがあるか（拡張ノードを入れていない・ComfyUI が古い）
     ev.send("preparing", 0, 0, 0, None, None, None);
+    // ComfyUI が動いていなければ、ここで起動して受け付けを始めるのを待つ（必要なときに起動する設定のとき）
+    if let Err(e) = crate::comfy_demand::ensure_ready(app, std::time::Duration::from_secs(300)).await {
+        return ("error", Some(e));
+    }
     let mut need: Vec<&str> = rokuro::required_nodes(req.tier).to_vec();
     if req.items.iter().any(|i| i.parent_clip_id.is_some()) {
         need.extend(rokuro::JOIN_NODES);

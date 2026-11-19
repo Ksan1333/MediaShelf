@@ -2265,6 +2265,20 @@ kbd {
   color: var(--bad);
 }
 
+/* 必要になったら起動する待機中（つながらないのは不具合ではない）は、赤くしない */
+.side-conn.idle {
+  border-color: var(--line);
+}
+
+.side-conn.idle strong {
+  color: var(--text);
+}
+
+.heat-conn.idle .conn-dot,
+.tb-conn.idle .conn-dot {
+  background: var(--ash);
+}
+
 .side-conn .btn {
   min-height: 36px;
   width: 100%;

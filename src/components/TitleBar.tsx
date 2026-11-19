@@ -43,7 +43,8 @@ export function TitleBar({
 }: {
   screen: { label: string; icon: IconName; tile: string; note: string };
   chips: TitleChip[];
-  connection: "checking" | "ok" | "ng" | "browser";
+  /** idle: 動いていないが、必要になったら Kiln が起動する（待機中） */
+  connection: "checking" | "ok" | "ng" | "idle" | "browser";
   gpu: GpuReading | null;
   onHeat: () => void;
 }) {
@@ -109,7 +110,7 @@ export function TitleBar({
       </div>
 
       <button type="button" className="tb-heat" onClick={onHeat} title="窯の温度（GPU の温度と負荷）を開く">
-        <span className={`tb-conn ${connection}`} title={`ComfyUI: ${{ checking: "確認中", ok: "接続中", ng: "未接続", browser: "ブラウザ表示" }[connection]}`}>
+        <span className={`tb-conn ${connection}`} title={`ComfyUI: ${{ checking: "確認中", ok: "接続中", ng: "未接続", idle: "待機中（必要になったら起動します）", browser: "ブラウザ表示" }[connection]}`}>
           <span className="conn-dot" aria-hidden="true" />
           ComfyUI
         </span>

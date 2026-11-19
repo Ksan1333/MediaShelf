@@ -425,6 +425,21 @@ fn http_client(timeout: Duration) -> reqwest::Client {
         .expect("HTTP クライアントの初期化")
 }
 
+/// 既定の待ち時間の HTTP クライアント。`ComfyClient::new` のたびに作ると、接続の使い回しが効かず、
+/// 作るたびに TLS の設定などを用意し直すので、プロセスで 1 つを使い回す（clone は中身を分け合うだけ）
+///
+/// 試験では、試験ごとに別の tokio の実行環境で動かすので（使い回した接続が前の環境に結び付いて失敗する）、毎回作る
+#[cfg(test)]
+fn shared_client() -> reqwest::Client {
+    http_client(REQUEST_TIMEOUT)
+}
+
+#[cfg(not(test))]
+fn shared_client() -> reqwest::Client {
+    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    CLIENT.get_or_init(|| http_client(REQUEST_TIMEOUT)).clone()
+}
+
 impl ComfyClient {
     /// `base` は `http://127.0.0.1:8188` のような接続先。
     pub fn new(base: impl Into<String>, client_id: impl Into<String>) -> Self {
@@ -432,7 +447,7 @@ impl ComfyClient {
         Self {
             base,
             client_id: client_id.into(),
-            http: http_client(REQUEST_TIMEOUT),
+            http: shared_client(),
             wait: WaitPolicy::default(),
         }
     }

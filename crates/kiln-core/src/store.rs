@@ -1944,19 +1944,28 @@ impl Store {
 
     /// 記録にある画像が置かれているフォルダ（images フォルダ）の一覧。
     /// 作業フォルダを変えて画像を移さなかったとき、前の場所の画像も表示できるようにするために使う。
+    ///
+    /// 画像は images/run-1/0001.png や images/xy-2/x0-y0.png に置くので、2 つ上が images フォルダ。
+    /// 全件のパスを Kiln に読み込まず、SQL の中で 2 つ上のフォルダにしてから重ねないものだけを返す
+    /// （`rtrim(p, <p から区切りを除いた文字>)` で、最後の区切りより後ろを落とす）。
     pub fn image_roots(&self) -> Result<Vec<std::path::PathBuf>> {
         let mut stmt = self.conn.prepare(
-            "SELECT path FROM images WHERE file_deleted = 0
-             UNION SELECT upscaled FROM images WHERE upscaled IS NOT NULL AND file_deleted = 0
-             UNION SELECT path FROM xy_cells WHERE path IS NOT NULL",
+            "WITH p(p) AS (
+               SELECT path FROM images WHERE file_deleted = 0
+               UNION ALL SELECT upscaled FROM images WHERE upscaled IS NOT NULL AND file_deleted = 0
+               UNION ALL SELECT path FROM xy_cells WHERE path IS NOT NULL
+             ),
+             d1(d) AS (SELECT rtrim(rtrim(p, replace(replace(p, '\\', ''), '/', '')), '\\/') FROM p),
+             d2(d) AS (SELECT DISTINCT d FROM d1),
+             d3(d) AS (SELECT rtrim(rtrim(d, replace(replace(d, '\\', ''), '/', '')), '\\/') FROM d2)
+             SELECT DISTINCT d FROM d3 WHERE d <> ''",
         )?;
+        let mut seen = std::collections::HashSet::new();
         let mut roots: Vec<std::path::PathBuf> = Vec::new();
-        for p in stmt.query_map([], |r| r.get::<_, String>(0))? {
-            // 画像は images/run-1/0001.png や images/xy-2/x0-y0.png に置くので、2つ上が images フォルダ
-            if let Some(root) = std::path::Path::new(&p?).parent().and_then(|d| d.parent()) {
-                if !roots.iter().any(|r| r == root) {
-                    roots.push(root.to_path_buf());
-                }
+        for d in stmt.query_map([], |r| r.get::<_, String>(0))? {
+            let root = std::path::PathBuf::from(d?);
+            if seen.insert(root.clone()) {
+                roots.push(root);
             }
         }
         Ok(roots)
@@ -2092,6 +2101,24 @@ impl Store {
     }
 
     /// 焼成中のもの: (キューの id, 焼成・ろくろの仕事の id, 種類)
+    /// 焼成キューの見張り役が次に見るまでの秒数の目安。
+    /// 焼成中のもの（`paused` でなければ順番が来ている待ちも）があれば 0、時刻を決めた待ちだけならその時刻までの秒数、何もなければ None。
+    pub fn queue_wait_hint(&self, now: i64, paused: bool) -> Result<Option<i64>> {
+        let (running, due, next): (i64, i64, Option<i64>) = self.conn.query_row(
+            "SELECT
+               COUNT(*) FILTER (WHERE status = 'running'),
+               COUNT(*) FILTER (WHERE status = 'pending' AND (scheduled_at IS NULL OR scheduled_at <= ?1)),
+               MIN(scheduled_at) FILTER (WHERE status = 'pending' AND scheduled_at > ?1)
+             FROM queue",
+            [now],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?;
+        if running > 0 || (!paused && due > 0) {
+            return Ok(Some(0));
+        }
+        Ok(if paused { None } else { next.map(|t| (t - now).max(0)) })
+    }
+
     pub fn queue_running(&self) -> Result<Vec<(i64, i64, String)>> {
         let mut stmt = self.conn.prepare(
             "SELECT id, run_id, kind FROM queue WHERE status = 'running' AND run_id IS NOT NULL",
@@ -2694,6 +2721,23 @@ mod tests {
     }
 
     #[test]
+    fn tells_the_queue_watcher_when_to_look_next() {
+        let s = Store::open_in_memory().unwrap();
+        assert_eq!(s.queue_wait_hint(100, false).unwrap(), None, "空なら起こされるまで眠る");
+        let b = s.enqueue("B", 1, "{}", Some(500), 1).unwrap();
+        assert_eq!(s.queue_wait_hint(100, false).unwrap(), Some(400), "時刻を決めた待ちだけなら、その時刻まで");
+        assert_eq!(s.queue_wait_hint(100, true).unwrap(), None, "止めている間は待ちを見ない");
+        assert_eq!(s.queue_wait_hint(600, false).unwrap(), Some(0));
+        let a = s.enqueue("A", 1, "{}", None, 2).unwrap();
+        assert_eq!(s.queue_wait_hint(100, false).unwrap(), Some(0), "順番が来ている待ちがある");
+        s.mark_queue_running(a, 7).unwrap();
+        assert_eq!(s.queue_wait_hint(100, true).unwrap(), Some(0), "焼成中のものは止めていても見る");
+        s.finish_queue(a, "done", None).unwrap();
+        assert!(s.cancel_queued(b).unwrap());
+        assert_eq!(s.queue_wait_hint(100, false).unwrap(), None);
+    }
+
+    #[test]
     fn lists_folders_that_hold_images() {
         let s = Store::open_in_memory().unwrap();
         let none: Vec<String> = vec![];
@@ -2703,9 +2747,16 @@ mod tests {
             .unwrap();
         s.add_image(&img("/b/images/run-3/1.png", "fired", &none, 1))
             .unwrap();
+        // Windows の区切り（\）でも同じ。消したファイルの場所は数えない
+        s.add_image(&img(r"C:\Kiln\images\run-4\0001.png", "fired", &none, 1))
+            .unwrap();
+        s.add_image(&img(r"C:\Kiln\images\run-5\0001.png", "fired", &none, 1))
+            .unwrap();
         let roots = s.image_roots().unwrap();
-        assert_eq!(roots.len(), 2);
+        assert_eq!(roots.len(), 3, "{roots:?}");
         assert!(roots.contains(&std::path::PathBuf::from("/a/images")));
+        assert!(roots.contains(&std::path::PathBuf::from("/b/images")));
+        assert!(roots.contains(&std::path::PathBuf::from(r"C:\Kiln\images")));
     }
 
     #[test]

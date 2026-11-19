@@ -119,6 +119,7 @@ const toItem = (s: RokuroSource): Item => ({ ...s, key: `i${++keySeq}`, motion: 
 export function RokuroScreen({
   settings,
   connected,
+  onNeedComfy,
   downloads,
   incoming,
   active,
@@ -128,7 +129,10 @@ export function RokuroScreen({
   embedded = false,
 }: {
   settings: Settings;
+  /** ComfyUI を使える（つながっている・必要になったら Kiln が起動する） */
   connected: boolean;
+  /** この画面を使い始めたときに呼ぶ（必要なときに起動する設定なら、ComfyUI を起動する） */
+  onNeedComfy?: () => void;
   downloads: DownloadUpdate[];
   incoming: { items: RokuroSource[]; nonce: number } | null;
   active: boolean;
@@ -416,7 +420,8 @@ export function RokuroScreen({
   return (
     <>
       {!embedded && <PageHeader title="ろくろ" note="焼いた画像を、短い動画にする" />}
-      <div className="stack wide rokuro-page">
+      {/* 使い始めたら（押す・入力欄に入る）、ComfyUI を起動する（必要なときに起動する設定のとき） */}
+      <div className="stack wide rokuro-page" onPointerDownCapture={onNeedComfy} onFocusCapture={onNeedComfy}>
         {setup && !ready && (
           <section className="card rokuro-setup" aria-label="ろくろの準備">
             <h2 className="step-title">ろくろを準備する</h2>

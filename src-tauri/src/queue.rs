@@ -1,25 +1,53 @@
 //! 焼成キューの見張り役。順番が来た（予約の時刻になった）焼成を、窯が空いていれば始める。
 //!
-//! - ComfyUI に接続できないあいだは始めない（失敗として流してしまわない）
+//! - ComfyUI に接続できないあいだは始めない（失敗として流してしまわない）。必要なら ComfyUI を起動する（[`crate::comfy_demand`]）
 //! - 利用者が焼成を中止したら、続けて次を始めないようキューを一時停止する
+//! - 待ちも焼成中のものもないあいだは眠り、予約を足した（`queue-update` の知らせ）・焼成が終わった・止めるのをやめたときに起こされる
+//!   （前は何もなくても 3 秒ごとに DB を見ていた）。時刻を決めた待ちだけなら、その時刻まで眠る
 
 use std::{sync::atomic::Ordering, time::Duration};
 
-use kiln_core::comfy::ComfyClient;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter, Listener, Manager};
 
 use crate::{
     AppState,
+    comfy_demand::{self, Demand},
     rokuro::{self, RokuroRequest},
     runner::{self, RunRequest, now_secs},
 };
 
+/// 焼成中のもの・順番が来た待ちがあるときに見直す間
 const TICK: Duration = Duration::from_secs(3);
+/// 何もないときも、念のためこの間ごとに見る
+const IDLE: Duration = Duration::from_secs(600);
+
+/// 見張り役を起こす（焼成・試し焼き・ろくろが終わったときなど）。
+pub fn wake(app: &AppHandle) {
+    if let Some(state) = app.try_state::<AppState>() {
+        state.queue_wake.notify_one();
+    }
+}
 
 pub fn spawn(app: AppHandle) {
+    // 予約を足したところは `queue-update` を知らせるので、それで起きる（見張り役が自分で出した知らせでも 1 回見直すだけ）
+    let on_update = app.clone();
+    app.listen_any("queue-update", move |_| wake(&on_update));
     tauri::async_runtime::spawn(async move {
         loop {
-            tokio::time::sleep(TICK).await;
+            let wait = {
+                let state = app.state::<AppState>();
+                let paused = state.queue_paused.load(Ordering::SeqCst);
+                let hint = state.store.lock().unwrap().queue_wait_hint(now_secs(), paused).ok().flatten();
+                match hint {
+                    Some(0) => TICK,
+                    Some(secs) => Duration::from_secs(secs as u64).clamp(TICK, IDLE),
+                    None => IDLE,
+                }
+            };
+            {
+                let state = app.state::<AppState>();
+                let _ = tokio::time::timeout(wait, state.queue_wake.notified()).await;
+            }
             if tick(&app).await {
                 let _ = app.emit("queue-update", ());
             }
@@ -101,11 +129,8 @@ async fn tick(app: &AppHandle) -> bool {
         .settings()
         .unwrap_or_default()
         .comfy_url;
-    if ComfyClient::new(&comfy_url, "kiln")
-        .system_stats()
-        .await
-        .is_err()
-    {
+    // 順番が来たので、ComfyUI が動いていなければ起動する（受け付けを始めるまでは、次の見回りで見直す）
+    if comfy_demand::demand(app, true).await != Demand::Ready {
         return changed;
     }
     if kind == "rokuro" {

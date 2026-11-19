@@ -22,6 +22,7 @@ import {
   inTauri,
   onEvent,
   type CivitaiSyncUpdate,
+  type ComfyDemand,
   type DownloadUpdate,
   type FirePreset,
   type GpuReading,
@@ -284,25 +285,70 @@ export default function App() {
     return () => mq.removeEventListener("change", onChange);
   }, [settings.theme]);
 
+  // 接続を 10 秒ごとに見る。Kiln が隠れている（最小化など）あいだは見ない。
+  // つながらないときは、必要になったら起動するか（on_demand）も聞く（ComfyUI は Kiln を開いただけでは起動しない）
+  const [demand, setDemand] = useState<ComfyDemand | null>(null);
+  const recheck = useRef<() => void>(() => {});
   useEffect(() => {
     if (!inTauri()) {
       setConnection("browser");
       return;
     }
     let alive = true;
-    const check = () =>
+    const check = () => {
+      if (document.hidden) return;
       api
         .comfyStatus(baseUrl)
-        .then(() => alive && setConnection("ok"))
-        .catch(() => alive && setConnection("ng"));
+        .then(() => {
+          if (!alive) return;
+          setConnection("ok");
+          setDemand("ready");
+        })
+        .catch(() => {
+          if (!alive) return;
+          setConnection("ng");
+          api
+            .comfyDemand(false)
+            .then((d) => alive && setDemand(d))
+            .catch(() => alive && setDemand(null));
+        });
+    };
+    recheck.current = check;
     setConnection("checking");
     check();
     const timer = setInterval(check, 10000);
+    // 隠れていたあいだの分は、見えたときにすぐ見直す
+    const onVisible = () => {
+      if (!document.hidden) check();
+    };
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       alive = false;
       clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, [baseUrl]);
+  // Kiln が起動した ComfyUI が受け付けを始めた・止まったら、10 秒を待たずに見直す
+  useEffect(() => {
+    if (procState === "running" || procState === "stopped" || procState === "crashed") recheck.current();
+  }, [procState]);
+  // 必要になったときに ComfyUI を起動する（焼成の画面を使い始めたときなど）。必要なときに起動する設定でなければ何もしない
+  const demandAsked = useRef(false);
+  const needComfy = () => {
+    if (connection === "ok" || demand !== "on_demand" || demandAsked.current) return;
+    demandAsked.current = true;
+    api
+      .comfyDemand(true)
+      .then(setDemand)
+      .catch(() => {})
+      .finally(() => {
+        demandAsked.current = false;
+      });
+  };
+  // つながっていなくても、必要になったら Kiln が起動するので使える
+  const comfyUsable = connection === "ok" || demand === "on_demand" || demand === "starting";
+  // 帯・サイドバーの印: 必要になったら起動する待機中は、赤（未接続）でなく灰色
+  const connView = connection === "ng" && demand === "on_demand" && procState !== "starting" && !starting ? "idle" : connection;
 
   // 起動したときのお知らせ（データの場所を移したあとに ComfyUI の場所を直した、など）
   useEffect(() => {
@@ -316,10 +362,18 @@ export default function App() {
   // サイドバーの火力ゲージ用に GPU 温度を見る
   useEffect(() => {
     if (!inTauri()) return;
-    const poll = () => api.gpuStatus().then(setGpu).catch(() => setGpu(null));
+    // Kiln が隠れているあいだは読まない（見えたらすぐ読む）
+    const poll = () => {
+      if (document.hidden) return;
+      api.gpuStatus().then(setGpu).catch(() => setGpu(null));
+    };
     poll();
     const timer = setInterval(poll, 3000);
-    return () => clearInterval(timer);
+    document.addEventListener("visibilitychange", poll);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", poll);
+    };
   }, []);
 
   // 40°C で0段、95°C で5段
@@ -417,7 +471,7 @@ export default function App() {
 
   return (
     <div className="shell">
-    <TitleBar screen={here} chips={chips} connection={connection} gpu={gpu} onHeat={() => setScreen("heat")} />
+    <TitleBar screen={here} chips={chips} connection={connView} gpu={gpu} onHeat={() => setScreen("heat")} />
     <div className={`app${screen === "site" ? " site-mode" : ""}`}>
       <nav className="sidebar" aria-label="メインメニュー">
         {NAV_GROUPS.map((g) => (
@@ -429,11 +483,22 @@ export default function App() {
           </div>
         ))}
         {connection === "ng" && !crash && (
-          <div className="side-conn" role="status">
-            <strong>ComfyUI に接続できません</strong>
-            <span className="muted">{baseUrl} が動いていません。</span>
+          <div className={`side-conn${connView === "idle" || procState === "starting" || starting ? " idle" : ""}`} role="status">
+            {procState === "starting" || starting ? (
+              <strong>ComfyUI を起動しています</strong>
+            ) : demand === "on_demand" ? (
+              <>
+                <strong>ComfyUI は待機中</strong>
+                <span className="muted">メモリを使わないよう、焼成の画面を使い始めたときなど、必要になったら起動します。</span>
+              </>
+            ) : (
+              <>
+                <strong>ComfyUI に接続できません</strong>
+                <span className="muted">{baseUrl} が動いていません。</span>
+              </>
+            )}
             <button type="button" className="btn primary flame-btn" onClick={startComfy} disabled={starting || procState === "starting"}>
-              {starting || procState === "starting" ? "起動しています…" : "ComfyUI を起動する"}
+              {starting || procState === "starting" ? "起動しています…" : demand === "on_demand" ? "今すぐ起動する" : "ComfyUI を起動する"}
             </button>
             {(starting || procState === "starting") && <span className="muted">モデルの読み込みに数十秒かかります。</span>}
             <button type="button" className="btn" onClick={() => openSettings("doctor")}>
@@ -444,9 +509,9 @@ export default function App() {
         <button type="button" className="heat" aria-current={screen === "heat" ? "page" : undefined} onClick={() => setScreen("heat")} title="窯の温度（GPU の温度と負荷）を開く">
           <span className="heat-label">窯の温度（GPU）</span>
           <span className="heat-temp">{gpu ? `${gpu.tempC.toFixed(0)}°C` : "—"}</span>
-          <span className={`heat-conn ${connection}`}>
+          <span className={`heat-conn ${connView}`}>
             <span className="conn-dot" aria-hidden="true" />
-            ComfyUI: {{ checking: "確認中…", ok: "接続中", ng: "未接続", browser: "ブラウザ表示" }[connection]}
+            ComfyUI: {connection === "ng" && procState === "starting" ? "起動中…" : connection === "ng" && demand === "on_demand" ? "待機中" : { checking: "確認中…", ok: "接続中", ng: "未接続", browser: "ブラウザ表示" }[connection]}
           </span>
           <span className="heat-bar" aria-hidden="true">
             {HEAT_COLORS.map((c, i) => (
@@ -500,6 +565,8 @@ export default function App() {
             onMode={(m) => setMakeTab(m)}
             onStartComfy={startComfy}
             comfyStarting={starting || procState === "starting"}
+            comfyOnDemand={demand === "on_demand"}
+            onNeedComfy={needComfy}
             onOpenKilnOut={() => setScreen("kilnout")}
             upscaleFactor={settings.upscale_factor}
             upscaleModel={settings.upscale_model}
@@ -512,7 +579,8 @@ export default function App() {
         <div style={{ display: screen === "fire" && videoTab ? "contents" : "none" }} role="tabpanel" aria-labelledby={`make-tab-${makeTab}`}>
           <RokuroScreen
             settings={settings}
-            connected={connection === "ok"}
+            connected={comfyUsable}
+            onNeedComfy={needComfy}
             downloads={downloads}
             incoming={rokuroIncoming}
             active={screen === "fire" && videoTab}
@@ -526,7 +594,7 @@ export default function App() {
           <KilnOutScreen
             onRokuro={sendToRokuro}
             onOpenRokuro={() => openMake("img2vid")}
-            connected={connection === "ok"}
+            connected={comfyUsable}
             settings={settings}
             onSettingsSaved={setSettings}
             onRegenerate={sendToFire}

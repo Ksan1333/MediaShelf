@@ -178,6 +178,10 @@ interface Props {
   onStartComfy: () => void;
   /** ComfyUI を起動しているところか */
   comfyStarting: boolean;
+  /** ComfyUI は動いていないが、必要になったら Kiln が起動する（設定の「必要なときに自動で起動する」） */
+  comfyOnDemand?: boolean;
+  /** この画面を使い始めたときに呼ぶ（必要なときに起動する設定なら、ComfyUI を起動する） */
+  onNeedComfy?: () => void;
   /** 窯出しの画面を開く */
   onOpenKilnOut: () => void;
   /** 設定の「後処理」のアップスケールの倍率とモデル（空なら ComfyUI の一覧の先頭） */
@@ -205,6 +209,8 @@ export function FireScreen({
   active,
   onStartComfy,
   comfyStarting,
+  comfyOnDemand = false,
+  onNeedComfy,
   onOpenKilnOut,
   upscaleFactor,
   upscaleModel,
@@ -1139,7 +1145,9 @@ export function FireScreen({
   // 依頼文はあるが、LLM がないので本文を作れない
   const needLlm = !llmReady && !body.trim() && request.trim() !== "";
   const fireHint = !connected
-    ? "ComfyUI に接続すると焼けます"
+    ? comfyStarting
+      ? "ComfyUI の起動を待っています…（数十秒）"
+      : "ComfyUI に接続すると焼けます"
     : drafting
       ? "依頼文から本文を考えています…"
       : fixing
@@ -1428,7 +1436,8 @@ export function FireScreen({
 
   return (
     <>
-      <div className="stack wide fire-page">
+      {/* 使い始めたら（押す・入力欄に入る）、ComfyUI を起動する（必要なときに起動する設定のとき）。本文を書いている間に起動が進む */}
+      <div className="stack wide fire-page" onPointerDownCapture={onNeedComfy} onFocusCapture={onNeedComfy}>
         <div className="fire-top">
           {/* 1. 何を焼くか（依頼文 → 本文）。そのほかの設定はこの下にくっつける */}
           <div className="fire-col">
@@ -1755,9 +1764,15 @@ export function FireScreen({
               </div>
               {!connected ? (
                 <div className="conn-hint" role="status">
-                  <span>ComfyUI につながっていないので、モデルを選べません。起動すると一覧が出ます。</span>
+                  <span>
+                    {comfyStarting
+                      ? "ComfyUI を起動しています。受け付けを始めると、モデルの一覧が出ます。"
+                      : comfyOnDemand
+                        ? "ComfyUI は待機中です（Kiln を開いただけでは起動しません）。この画面を使い始めると起動し、モデルの一覧が出ます。"
+                        : "ComfyUI につながっていないので、モデルを選べません。起動すると一覧が出ます。"}
+                  </span>
                   <button type="button" className="btn primary" onClick={onStartComfy} disabled={comfyStarting}>
-                    {comfyStarting ? "起動しています…（数十秒）" : "ComfyUI を起動する"}
+                    {comfyStarting ? "起動しています…（数十秒）" : comfyOnDemand ? "今すぐ起動する" : "ComfyUI を起動する"}
                   </button>
                 </div>
               ) : checkpoints.length > 0 ? (

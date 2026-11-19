@@ -316,6 +316,8 @@ pub fn start(app: AppHandle, req: RunRequest) -> Result<i64, String> {
             .state::<AppState>()
             .running
             .store(false, Ordering::SeqCst);
+        // 予約の次を始められるよう、キューの見張り役を起こす
+        crate::queue::wake(&handle);
     });
     Ok(run_id)
 }

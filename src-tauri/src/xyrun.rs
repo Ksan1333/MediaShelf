@@ -105,6 +105,7 @@ pub fn start(app: AppHandle, req: XyRequest) -> Result<i64, String> {
             .state::<AppState>()
             .running
             .store(false, Ordering::SeqCst);
+        crate::queue::wake(&handle);
     });
     Ok(xy_id)
 }

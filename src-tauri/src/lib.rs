@@ -8,6 +8,7 @@ mod civitai_import;
 mod clipboard;
 mod civitai_saved;
 mod civitai_sync;
+mod comfy_demand;
 mod comfy_setup;
 mod comfyproc;
 mod disk;
@@ -25,6 +26,7 @@ mod rokuro;
 mod rokuro_cmd;
 mod rokuro_setup;
 mod runner;
+mod thumbs;
 mod tool_install;
 mod upqueue;
 mod workdir;
@@ -83,6 +85,8 @@ pub struct AppState {
     pub comfy: comfyproc::ComfyProcess,
     /// 焼成キューを止めているか
     pub queue_paused: AtomicBool,
+    /// 焼成キューの見張り役を起こす（予約を足した・焼成が終わった・ComfyUI が受け付けを始めたとき）
+    pub queue_wake: tokio::sync::Notify,
     /// 起動したときのお知らせ（設定を直したなど）。画面が開いたら一度だけ出す
     pub notices: Mutex<Vec<String>>,
 }
@@ -254,9 +258,13 @@ fn set_image_rating(state: State<'_, AppState>, id: i64, rating: u8) -> Result<b
 }
 
 /// GPU の現在値。NVIDIA 以外や取得できない環境では null。
+/// 同期のコマンドは画面のスレッドで動くので、塞がないよう裏のスレッドで読む
 #[tauri::command]
-fn gpu_status(state: State<'_, AppState>) -> Option<GpuReading> {
-    state.gpu.lock().unwrap().read()
+async fn gpu_status(app: AppHandle) -> Option<GpuReading> {
+    tauri::async_runtime::spawn_blocking(move || app.state::<AppState>().gpu.lock().unwrap().read())
+        .await
+        .ok()
+        .flatten()
 }
 
 // ---- 設定 ----
@@ -1233,6 +1241,8 @@ async fn comfy_start(app: AppHandle) -> Result<String, String> {
             .unwrap()
             .settings()
             .map_err(|e| e.to_string())?;
+        // 利用者が起動したので、落ちた・止めたあとに止めていた自動の起動も、また許す
+        state.comfy.allow_auto();
         let plan = kiln_core::launch::plan(&settings.launch, &settings.comfy_dir)?;
         state
             .comfy
@@ -1398,6 +1408,7 @@ async fn backup_restore(
             .map_err(|e| e.to_string())
         })();
         state.running.store(false, Ordering::SeqCst);
+        state.queue_wake.notify_one();
         result
     })
     .await
@@ -1421,7 +1432,7 @@ fn enqueue_run(
         return Err("焼き上がりの枚数は1以上にしてください".into());
     }
     let label: String = label.trim().chars().take(80).collect();
-    state
+    let id = state
         .store
         .lock()
         .unwrap()
@@ -1432,7 +1443,9 @@ fn enqueue_run(
             scheduled_at,
             runner::now_secs(),
         )
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    state.queue_wake.notify_one();
+    Ok(id)
 }
 
 #[derive(serde::Serialize)]
@@ -1489,6 +1502,7 @@ fn clear_finished_queue(state: State<'_, AppState>) -> Result<usize, String> {
 #[tauri::command]
 fn set_queue_paused(state: State<'_, AppState>, paused: bool) {
     state.queue_paused.store(paused, Ordering::SeqCst);
+    state.queue_wake.notify_one();
 }
 
 // ---- ディスク管理 ----
@@ -1739,6 +1753,8 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        // 窯出しの一覧の縮小版
+        .register_asynchronous_uri_scheme_protocol(thumbs::SCHEME, thumbs::handle)
         .setup(|app| {
             let legacy_dir = app.path().app_data_dir()?;
             let (data_dir, moved) = resolve_data_dir(app.path().home_dir().ok(), legacy_dir.clone());
@@ -1770,7 +1786,6 @@ pub fn run() {
             let work_dir = workdir::resolve(&settings.work_dir, &data_dir);
             std::fs::create_dir_all(work_dir.join("images"))?;
             workdir::allow_assets(app.handle(), &work_dir);
-            workdir::allow_recorded(app.handle(), &store.image_roots().unwrap_or_default());
             app.manage(AppState {
                 store: Mutex::new(store),
                 gpu: Mutex::new(GpuMonitor::new()),
@@ -1781,29 +1796,24 @@ pub fn run() {
                 downloads: materials::Downloads::new(),
                 comfy: comfyproc::ComfyProcess::new(),
                 queue_paused: AtomicBool::new(false),
+                queue_wake: tokio::sync::Notify::new(),
                 notices: Mutex::new(notices),
+            });
+            // 記録にある画像の置き場（作業フォルダを変えて画像を移さなかったときの前の場所）の表示の許可は、
+            // 画面を作るのを待たせないよう裏で行う。開いてすぐの画面（焼成）は前の場所の画像を出さないので間に合う
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                let roots = handle.state::<AppState>().store.lock().unwrap().image_roots().unwrap_or_default();
+                workdir::allow_recorded(&handle, &roots);
             });
             queue::spawn(app.handle().clone());
             app.manage(upqueue::UpscaleQueue::new());
             upqueue::spawn(app.handle().clone());
-            // 設定されていれば ComfyUI も起動する（すでに動いていれば何もしない）
-            if settings.launch.auto_start {
-                let handle = app.handle().clone();
-                tauri::async_runtime::spawn(async move {
-                    if ComfyClient::new(&settings.comfy_url, "kiln").system_stats().await.is_ok() {
-                        return;
-                    }
-                    let state = handle.state::<AppState>();
-                    let result = kiln_core::launch::plan(&settings.launch, &settings.comfy_dir)
-                        .and_then(|plan| state.comfy.start(&handle, &plan, &state.data_dir.join("comfyui.log")));
-                    if let Err(message) = result {
-                        let _ = tauri::Emitter::emit(&handle, "comfy-process", serde_json::json!({ "state": "crashed", "code": null, "reason": message, "pid": null, "command": null, "log": [] }));
-                    }
-                });
-            }
+            // ComfyUI は Kiln を開いただけでは起動しない（動かしておくだけで 1〜3 GB 使うため）。
+            // 設定の「必要なときに自動で起動する」が ON なら、接続が要るときに起動する（comfy_demand）
             // 画面は表示用データ（WebView2）の場所を %USERPROFILE%\.ksanhub\Kiln\webview にして作る
             let webview_dir = webview_data::create_windows(app, "Kiln")?;
-            app.manage(browser::Browser { data_dir: webview_dir });
+            app.manage(browser::Browser::new(webview_dir));
             app.manage(refs::RefJobs::new());
             app.manage(archive::Moves::new());
             Ok(())
@@ -1952,6 +1962,7 @@ pub fn run() {
             list_workflows,
             delete_workflow,
             comfy_start,
+            comfy_demand::comfy_demand,
             comfy_stop,
             comfy_process,
             comfy_launch_plan,

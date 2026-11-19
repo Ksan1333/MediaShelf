@@ -36,6 +36,7 @@ import {
   api,
   dayLabel,
   fileUrl,
+  thumbUrl,
   localDay,
   onEvent,
   shortModelName,
@@ -1027,7 +1028,18 @@ export function KilnOutScreen({ connected, settings, onSettingsSaved, onRegenera
     return (
       <div key={k} className="ref-cell" data-key={k}>
         <button {...cardProps(img)} title={img.positive || "プロンプトなし"}>
-          <img src={fileUrl(img.path)} alt="" loading="lazy" />
+          {/* 一覧には縮小版を出す（元の PNG を並べると、画面が全部を元の大きさで持って重い）。作れなければ元の画像 */}
+          <img
+            src={thumbUrl(img.path)}
+            alt=""
+            loading="lazy"
+            decoding="async"
+            onError={(e) => {
+              const el = e.currentTarget;
+              const full = fileUrl(img.path);
+              if (el.src !== full) el.src = full;
+            }}
+          />
           {check}
           <span className="ref-cap">
             <span className="ref-base">

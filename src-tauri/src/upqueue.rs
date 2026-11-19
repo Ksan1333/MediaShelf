@@ -169,7 +169,8 @@ async fn work(app: &AppHandle) {
             Some("run")
         } else if hot(&state, &settings) {
             Some("heat")
-        } else if client.system_stats().await.is_err() {
+        } else if crate::comfy_demand::demand(app, true).await != crate::comfy_demand::Demand::Ready {
+            // 動いていなければ起動を始める（必要なときに起動する設定のとき）。受け付けを始めるまで待つ
             Some("comfy")
         } else {
             None

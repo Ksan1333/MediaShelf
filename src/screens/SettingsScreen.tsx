@@ -401,8 +401,11 @@ export function SettingsScreen({ settings, onSaved, tab, jump, focus = null, onT
               </div>
               <label style={{ display: "flex", gap: 10, alignItems: "center", fontSize: 14 }}>
                 <input type="checkbox" checked={draft.launch.auto_start} onChange={(e) => set("launch", { ...draft.launch, auto_start: e.target.checked })} style={{ width: 20, height: 20 }} />
-                Kiln の起動時に ComfyUI も起動する（すでに動いていれば何もしない）
+                必要なときに ComfyUI を自動で起動する（焼成の画面を使い始めたとき・予約やアップスケール・ろくろを始めたとき。すでに動いていれば何もしない）
               </label>
+              <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+                ComfyUI は動かしておくだけで 1〜3 GB のメモリを使うので、Kiln を開いただけでは起動しません。ComfyUI が落ちた・止めたあとは、「ComfyUI を起動する」を押すまで自動では起動しません。
+              </p>
               <label style={{ display: "flex", gap: 10, alignItems: "center", fontSize: 14 }}>
                 <input type="checkbox" checked={draft.launch.stop_on_exit} onChange={(e) => set("launch", { ...draft.launch, stop_on_exit: e.target.checked })} style={{ width: 20, height: 20 }} />
                 Kiln を閉じるとき、Kiln から起動した ComfyUI を止める

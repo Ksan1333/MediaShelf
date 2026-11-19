@@ -3,10 +3,13 @@
 //! Kiln の外で起動された ComfyUI には手を出さない（止めることもしない）。
 
 use std::{
-    io::Read,
+    io::{Read, Seek, SeekFrom},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
     thread,
     time::Duration,
 };
@@ -52,10 +55,17 @@ struct Inner {
 pub struct ComfyProcess {
     inner: Arc<Mutex<Inner>>,
     log: Arc<Mutex<LogBuffer>>,
+    /// 必要になったときの自動の起動（[`crate::comfy_demand`]）を止めている。
+    /// Kiln から起動した ComfyUI が落ちた・利用者が止めたときに立て、「ComfyUI を起動する」を押したときに下ろす
+    auto_blocked: Arc<AtomicBool>,
 }
 
 /// ComfyUI が受け付けを始めたときに出す行。
 const READY_MARKERS: [&str; 2] = ["To see the GUI go to", "Starting server"];
+
+/// 出力のファイル（comfyui.log）の大きさの上限。超えたら空にして書き続けさせる（直近の行は画面用に覚えている）。
+/// ComfyUI を何日も動かしたままにすると、進み具合の行などで数百 MB になることがあるため
+pub const LOG_CAP: u64 = 8 * 1024 * 1024;
 
 impl ComfyProcess {
     pub fn new() -> Self {
@@ -66,7 +76,18 @@ impl ComfyProcess {
                 command: None,
             })),
             log: Arc::new(Mutex::new(LogBuffer::new(400))),
+            auto_blocked: Arc::new(AtomicBool::new(false)),
         }
+    }
+
+    /// 必要になったときに自動で起動してよいか（落ちた・止めたあとは false）。
+    pub fn auto_blocked(&self) -> bool {
+        self.auto_blocked.load(Ordering::SeqCst)
+    }
+
+    /// 自動の起動をまた許す（利用者が「ComfyUI を起動する」を押したとき）。
+    pub fn allow_auto(&self) {
+        self.auto_blocked.store(false, Ordering::SeqCst);
     }
 
     pub fn status(&self) -> ProcStatus {
@@ -93,7 +114,13 @@ impl ComfyProcess {
         if inner.child.is_some() {
             return Err("ComfyUI はすでに Kiln から起動しています".into());
         }
-        let log = std::fs::File::create(log_path).map_err(|e| {
+        // 前の出力を消してから、書き足すだけの開き方で渡す。書き足すだけなら、大きくなったときに Kiln が空にしても、
+        // ComfyUI は空にしたあとの末尾から書き続ける（ファイルの途中の位置に書いて穴が空かない）
+        let open = || {
+            std::fs::File::create(log_path)?;
+            std::fs::OpenOptions::new().append(true).open(log_path)
+        };
+        let log = open().map_err(|e| {
             format!(
                 "ComfyUI の出力の保存先を作れません（{}）: {e}",
                 log_path.display()
@@ -165,6 +192,10 @@ impl ComfyProcess {
                     let text = String::from_utf8_lossy(&line);
                     this.on_line(&app, text.trim_end_matches(['\n', '\r']));
                 }
+                // 読み終えたところで大きさを見る。上限を超えていたら空にして、頭から読み直す
+                if cap_log(&mut file, &path, LOG_CAP) {
+                    pending.clear();
+                }
             }
         });
     }
@@ -177,6 +208,8 @@ impl ComfyProcess {
                 inner.state = ProcState::Running;
                 drop(inner);
                 let _ = app.emit("comfy-process", self.status_brief());
+                // ComfyUI を待っていた予約を始められるよう、キューの見張り役を起こす
+                crate::queue::wake(app);
             }
         }
     }
@@ -197,6 +230,8 @@ impl ComfyProcess {
                         inner.child = None;
                         let stopping = inner.state == ProcState::Stopping;
                         drop(inner);
+                        // 落ちた・止めたあとは、必要になっても勝手に起動し直さない（同じ理由で何度も落ちないよう）
+                        this.auto_blocked.store(true, Ordering::SeqCst);
                         let next = if stopping {
                             ProcState::Stopped
                         } else {
@@ -212,6 +247,7 @@ impl ComfyProcess {
                         inner.state = next;
                     }
                     Err(e) => {
+                        this.auto_blocked.store(true, Ordering::SeqCst);
                         inner.child = None;
                         inner.state = ProcState::Crashed {
                             code: None,
@@ -262,5 +298,54 @@ impl ComfyProcess {
         let mut s = self.status();
         s.log.clear();
         s
+    }
+}
+
+/// 出力のファイルが `cap` を超えていたら空にし、読む位置を頭に戻す。空にしたら true。
+/// ComfyUI には書き足すだけの開き方で渡しているので、空にしたあとは頭から書き続ける
+fn cap_log(reader: &mut std::fs::File, path: &Path, cap: u64) -> bool {
+    let Ok(len) = reader.metadata().map(|m| m.len()) else {
+        return false;
+    };
+    if len <= cap {
+        return false;
+    }
+    let cut = std::fs::OpenOptions::new()
+        .write(true)
+        .open(path)
+        .and_then(|f| f.set_len(0));
+    cut.is_ok() && reader.seek(SeekFrom::Start(0)).is_ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    #[test]
+    fn empties_the_log_when_it_grows_too_big() {
+        let dir = std::env::temp_dir().join(format!("kiln-caplog-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("comfyui.log");
+        std::fs::File::create(&path).unwrap();
+        // ComfyUI と同じく、書き足すだけの開き方で書く
+        let mut writer = std::fs::OpenOptions::new().append(true).open(&path).unwrap();
+        let mut reader = std::fs::File::open(&path).unwrap();
+        writer.write_all(&[b'a'; 100]).unwrap();
+        let mut buf = Vec::new();
+        reader.read_to_end(&mut buf).unwrap();
+        assert!(!cap_log(&mut reader, &path, 1000), "上限より小さいうちは残す");
+        writer.write_all(&[b'b'; 1000]).unwrap();
+        reader.read_to_end(&mut buf).unwrap();
+        assert!(cap_log(&mut reader, &path, 1000));
+        assert_eq!(std::fs::metadata(&path).unwrap().len(), 0);
+        // 空にしたあとも、書き手は頭から書き続け、読み手は頭から読める
+        writer.write_all(b"next line\n").unwrap();
+        let mut rest = String::new();
+        reader.read_to_string(&mut rest).unwrap();
+        assert_eq!(rest, "next line\n");
+        assert_eq!(std::fs::metadata(&path).unwrap().len(), 10);
+        drop((writer, reader));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

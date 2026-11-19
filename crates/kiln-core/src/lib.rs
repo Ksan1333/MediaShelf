@@ -46,6 +46,7 @@ pub mod similar;
 pub mod store;
 pub mod template;
 pub mod thermal;
+pub mod thumbnail;
 pub mod trend;
 pub mod vram;
 pub mod workflow;
