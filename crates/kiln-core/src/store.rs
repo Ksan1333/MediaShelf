@@ -844,6 +844,9 @@ pub struct ExploreRun {
     pub cracked: u32,
     /// ★を付けた枚数
     pub rated: u32,
+    /// まだ見ていない焼き上がり（★も印もない）の枚数。0 なら評価済み
+    #[serde(default)]
+    pub left: u32,
     /// 夜なべの設定ともとの焼き方（JSON。画面がそのまま読む）
     pub explore: String,
 }
@@ -948,7 +951,8 @@ impl Store {
                     COUNT(i.id),
                     COALESCE(SUM(i.verdict = 'fired'), 0),
                     COALESCE(SUM(i.verdict = 'cracked'), 0),
-                    COALESCE(SUM(i.rating > 0), 0)
+                    COALESCE(SUM(i.rating > 0), 0),
+                    COALESCE(SUM(i.verdict = 'fired' AND i.rating = 0 AND i.marks IS NULL), 0)
              FROM runs r LEFT JOIN images i ON i.run_id = r.id AND i.combo IS NOT NULL AND i.reasons NOT LIKE '%生成に失敗%'
              WHERE r.explore IS NOT NULL
              GROUP BY r.id ORDER BY r.created_at DESC, r.id DESC",
@@ -965,6 +969,7 @@ impl Store {
                 fired: r.get(7)?,
                 cracked: r.get(8)?,
                 rated: r.get(9)?,
+                left: r.get(10)?,
             })
         })?;
         rows.collect::<std::result::Result<Vec<_>, _>>().map_err(Into::into)
@@ -2617,9 +2622,12 @@ mod tests {
             s.set_image_combo(*id, &combo).unwrap();
         }
         assert_eq!(s.unseen_count().unwrap(), 3);
+        assert_eq!(s.explore_runs().unwrap()[0].left, 3);
         // 「飽きた」を付けたら、その回は見たとみなす。★のない「飽きた」は分析にも夜なべの見込みにも数えない
         assert!(s.set_marks(ids[0], &[BORED.into(), " ".into(), BORED.into()]).unwrap());
         assert_eq!(s.unseen_count().unwrap(), 0);
+        // 夜なべの一覧の「未評価」: ★も印もない焼き上がりの数
+        assert_eq!(s.explore_runs().unwrap()[0].left, 2);
         assert_eq!(s.trend_rows().unwrap().len(), 2);
         assert_eq!(s.compat_rows().unwrap().len(), 2);
         let imgs = s.explore_images(Some(run)).unwrap();
@@ -2637,6 +2645,7 @@ mod tests {
         // 神（★6）まで付けられ、それより上は神にする
         s.set_rating(ids[1], 9).unwrap();
         assert_eq!(s.explore_images(Some(run)).unwrap()[1].rating, GOD);
+        assert_eq!(s.explore_runs().unwrap()[0].left, 1);
         assert!(!s.set_marks(9999, &[BORED.into()]).unwrap());
     }
 

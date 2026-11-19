@@ -7,6 +7,8 @@
 // 数え方は kiln-core の explore.rs（良い: ★4 以上、悪い: ★2 以下とひび割れ、★3 は半分ずつ。見た夜なべの★のない焼き上がりは★3 と同じ）。
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { openMenu, toast } from "./Overlay";
+import { Icon } from "./icons";
+import { useFitHeight } from "../lib/useFitHeight";
 import { BORED, EXPLORE_MARKS, GOD, starText } from "./OutDetail";
 
 export { BORED, EXPLORE_MARKS };
@@ -295,6 +297,18 @@ export function ExploreReview({ onUse, active }: { onUse: (preset: FirePreset) =
     });
   }
 
+  // 一覧カードは窓の高さに収め、中だけをスクロールする
+  const fitRuns = useFitHeight();
+  // 閉じているまとまり（未評価・評価済み）
+  const [closedRunGroups, setClosedRunGroups] = useState<Set<string>>(() => new Set());
+  const toggleRunGroup = (k: string) =>
+    setClosedRunGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(k)) next.delete(k);
+      else next.add(k);
+      return next;
+    });
+
   if (error) return <p className="error">{error}</p>;
   if (runs === null) return <p className="muted">読み込んでいます…</p>;
   if (runs.length === 0)
@@ -307,6 +321,11 @@ export function ExploreReview({ onUse, active }: { onUse: (preset: FirePreset) =
       </section>
     );
 
+  // 夜なべの一覧を、まだ見ていない焼き上がりがある回（焼いている回も）と、見終わった回に分ける
+  const runGroups = [
+    { key: "todo", label: "未評価", empty: "まだ見ていない夜なべはありません。", runs: runs.filter((r) => r.left > 0 || r.status === "running") },
+    { key: "done", label: "評価済み", empty: "見終わった夜なべはまだありません。", runs: runs.filter((r) => !(r.left > 0 || r.status === "running")) },
+  ];
   const ratedHere = images.filter((i) => ratingOf(i) > 0).length;
   const boredHere = images.filter((i) => marksOf(i).includes(BORED)).length;
   // おすすめの最初の FIRST 枚のうち、★を付けた枚数
@@ -317,21 +336,42 @@ export function ExploreReview({ onUse, active }: { onUse: (preset: FirePreset) =
   }).length;
   return (
     <div className="exr">
-      <aside className="card exr-runs" aria-label="夜なべの一覧">
+      <aside className="card exr-runs" aria-label="夜なべの一覧" ref={fitRuns}>
         <h2 className="exr-runs-title">夜なべ</h2>
-        <ul>
-          {runs.map((r) => (
-            <li key={r.runId}>
-              <button type="button" className={`exr-run${runId === r.runId ? " on" : ""}`} onClick={() => setRunId(r.runId)} title={r.prompt}>
-                <strong>{fmtDate(r.createdAt)}</strong>
-                <span className="muted">
-                  {r.images} 枚・★{r.rated}
-                  {r.status === "running" ? "・焼いています" : ""}
-                </span>
-                <span className="exr-run-prompt">{r.prompt}</span>
+        <div className="exr-runs-scroll">
+        {runGroups.map((g) => {
+          const closed = closedRunGroups.has(g.key);
+          return (
+            <section key={g.key} className={`exr-run-group${closed ? " closed" : ""}`} aria-label={g.label}>
+              <button type="button" className="exr-run-group-head" aria-expanded={!closed} onClick={() => toggleRunGroup(g.key)}>
+                <Icon name="chevron" size={16} className="exr-run-group-chevron" />
+                {g.label}
+                <span className="day-count">{g.runs.length}</span>
               </button>
-            </li>
-          ))}
+              {!closed &&
+                (g.runs.length === 0 ? (
+                  <p className="muted exr-run-group-empty">{g.empty}</p>
+                ) : (
+                  <ul>
+                    {g.runs.map((r) => (
+                      <li key={r.runId}>
+                        <button type="button" className={`exr-run${runId === r.runId ? " on" : ""}`} onClick={() => setRunId(r.runId)} title={r.prompt}>
+                          <strong>{fmtDate(r.createdAt)}</strong>
+                          <span className="muted">
+                            {r.images} 枚・★{r.rated}
+                            {r.left > 0 ? `・まだ ${r.left} 枚` : ""}
+                            {r.status === "running" ? "・焼いています" : ""}
+                          </span>
+                          <span className="exr-run-prompt">{r.prompt}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                ))}
+            </section>
+          );
+        })}
+        <ul>
           <li>
             <button type="button" className={`exr-run${runId === null ? " on" : ""}`} onClick={() => setRunId(null)}>
               <strong>すべての夜なべ</strong>
@@ -339,6 +379,7 @@ export function ExploreReview({ onUse, active }: { onUse: (preset: FirePreset) =
             </button>
           </li>
         </ul>
+        </div>
       </aside>
 
       <section className="card exr-main">

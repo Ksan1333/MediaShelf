@@ -225,6 +225,8 @@ export interface ExploreRun {
   fired: number;
   cracked: number;
   rated: number;
+  /** まだ見ていない焼き上がり（★も印もない）の枚数。0 なら評価済み */
+  left: number;
   /** { explore: Explore, base: ExploreBase }（JSON） */
   explore: string;
 }

@@ -1,6 +1,8 @@
 // 素材画面: 手持ちのモデル・LoRA の一覧（ON = ComfyUI の models、OFF = 退避先）、ON/OFF の切り替え・削除・照合、退避先の場所。
 // モデルを探して入れるのは、サイトの画面（Civitai・Hugging Face）で行う。
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
+import { Icon } from "../components/icons";
+import { useFitHeight } from "../lib/useFitHeight";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { ModelThumbs } from "../components/ModelThumbs";
 import { ask, openMenu, toast } from "../components/Overlay";
@@ -55,6 +57,17 @@ export function MaterialsScreen({ downloads, moves, refJobs, settings, onSetting
   const [error, setError] = useState<string | null>(null);
   const [identifying, setIdentifying] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
+  // 一覧カードは窓の高さに収め、中の一覧だけをスクロールする
+  const fitList = useFitHeight();
+  /** 閉じている種類（見出しを押して開閉する） */
+  const [closedKinds, setClosedKinds] = useState<Set<string>>(() => new Set());
+  const toggleKind = (k: string) =>
+    setClosedKinds((prev) => {
+      const next = new Set(prev);
+      if (next.has(k)) next.delete(k);
+      else next.add(k);
+      return next;
+    });
   const [text, setText] = useState("");
   // 使った回数（焼いた画像とろくろの動画から）と並べ方
   const [usage, setUsage] = useState<Map<string, MaterialUse>>(new Map());
@@ -294,7 +307,7 @@ export function MaterialsScreen({ downloads, moves, refJobs, settings, onSetting
             </p>
           </section>
 
-          <section className="card">
+          <section className="card mat-list-card" ref={fitList}>
             <div className="mat-filter">
               <div className="segmented" role="radiogroup" aria-label="表示するもの">
                 {(
@@ -335,11 +348,15 @@ export function MaterialsScreen({ downloads, moves, refJobs, settings, onSetting
             ) : (
               <div className="model-groups">
                 {groupByKind(shown).map(([kind, items]) => (
-                  <section key={kind} aria-label={kind}>
+                  <section key={kind} aria-label={kind} className={closedKinds.has(kind) ? "model-group closed" : "model-group"}>
                     <h3 className="model-group-head">
-                      {KIND_LABEL[kind] ?? kind}
-                      <span className="muted">{items.length}</span>
+                      <button type="button" className="model-group-toggle" aria-expanded={!closedKinds.has(kind)} onClick={() => toggleKind(kind)} title={closedKinds.has(kind) ? "開く" : "たたむ"}>
+                        <Icon name="chevron" size={16} className="model-group-chevron" />
+                        {KIND_LABEL[kind] ?? kind}
+                        <span className="muted">{items.length}</span>
+                      </button>
                     </h3>
+                    {!closedKinds.has(kind) && (
                     <ul className="model-list">
                       {items.map((m) => {
                         const parts = m.name.split(/[\\/]/);
@@ -411,6 +428,7 @@ export function MaterialsScreen({ downloads, moves, refJobs, settings, onSetting
                         );
                       })}
                     </ul>
+                    )}
                   </section>
                 ))}
               </div>

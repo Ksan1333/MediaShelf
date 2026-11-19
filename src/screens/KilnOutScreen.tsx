@@ -329,6 +329,15 @@ export function KilnOutScreen({ connected, settings, onSettingsSaved, onRegenera
   const [newRecipe, setNewRecipe] = useState(0);
   const [newCharacter, setNewCharacter] = useState(0);
   const [density, setDensityState] = useState<Density>(loadDensity);
+  /** 閉じている日（"YYYY-MM-DD"。見出しを押して開閉する） */
+  const [closedDays, setClosedDays] = useState<Set<string>>(() => new Set());
+  const toggleDay = (d: string) =>
+    setClosedDays((prev) => {
+      const next = new Set(prev);
+      if (next.has(d)) next.delete(d);
+      else next.add(d);
+      return next;
+    });
   function setDensity(d: Density) {
     setDensityState(d);
     try {
@@ -1277,21 +1286,35 @@ export function KilnOutScreen({ connected, settings, onSettingsSaved, onRegenera
                     <button type="button" className="btn small" onClick={() => view()}>
                       ビュワーで見る
                     </button>
+                    {groups.length > 1 && (
+                      <button
+                        type="button"
+                        className="btn small"
+                        onClick={() => setClosedDays(groups.every((g) => closedDays.has(g.day)) ? new Set() : new Set(groups.map((g) => g.day)))}
+                        title="日ごとの区切りをまとめて開く・閉じる（見出しを押すと 1 日ずつ）"
+                      >
+                        {groups.every((g) => closedDays.has(g.day)) ? "日をすべて開く" : "日をすべて閉じる"}
+                      </button>
+                    )}
                   </div>
                 )}
                 <div className="out-groups" onKeyDown={gridKey}>
                   {groups.map((g) => {
                     const rated = g.items.filter((i) => i.kind === "image" && i.rating > 0).length;
                     const refs = g.items.filter((i) => i.kind === "ref").length;
+                    const closed = closedDays.has(g.day);
                     return (
-                      <section key={g.day} className="day-group" aria-label={dayLabel(g.day)}>
+                      <section key={g.day} className={`day-group${closed ? " closed" : ""}`} aria-label={dayLabel(g.day)}>
                         <h2 className="day-head">
-                          {dayLabel(g.day)}
+                          <button type="button" className="day-toggle" aria-expanded={!closed} onClick={() => toggleDay(g.day)} title={closed ? "この日の画像を出す" : "この日の画像をたたむ"}>
+                            <Icon name="chevron" size={16} className="day-chevron" />
+                            {dayLabel(g.day)}
+                          </button>
                           <span className="day-count">{g.items.length}枚</span>
                           {tab === "all" && refs > 0 && <span className="day-count">作例 {refs}</span>}
                           {rated > 0 && <span className="day-count">★ {rated}</span>}
                         </h2>
-                        <div className={`refs-grid out-grid density-${density}`}>{g.items.map(card)}</div>
+                        {!closed && <div className={`refs-grid out-grid density-${density}`}>{g.items.map(card)}</div>}
                       </section>
                     );
                   })}

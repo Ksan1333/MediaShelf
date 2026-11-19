@@ -958,6 +958,34 @@ kbd {
   font-weight: 700;
 }
 
+/* 見出しを押して、その日の画像を開閉する（2026-11-19） */
+.day-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px 2px 4px;
+  margin-left: -4px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.day-toggle:hover {
+  background: var(--panel-2);
+}
+
+.day-chevron {
+  color: var(--sub);
+  transition: transform 0.15s;
+}
+
+.day-group.closed .day-chevron {
+  transform: rotate(-90deg);
+}
+
 .day-head::after {
   content: "";
   flex: 1;
@@ -7723,11 +7751,63 @@ button.pot {
   .exr {
     grid-template-columns: 1fr;
   }
+  .exr-runs {
+    position: static;
+  }
 }
 .exr-runs {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  /* 窓の高さに収め、一覧の中だけをスクロールする（高さは useFitHeight。2026-11-19） */
+  position: sticky;
+  top: 0;
+  min-height: 0;
+}
+.exr-runs-scroll {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin: 0 -6px;
+  padding: 0 6px;
+}
+.exr-run-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.exr-run-group-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px 4px 2px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  text-align: left;
+}
+.exr-run-group-head:hover {
+  background: var(--panel-2);
+}
+.exr-run-group-chevron {
+  color: var(--sub);
+  transition: transform 0.15s;
+}
+.exr-run-group.closed .exr-run-group-chevron {
+  transform: rotate(-90deg);
+}
+.exr-run-group-empty {
+  margin: 0 0 0 24px;
+  font-size: 13px;
 }
 .exr-runs-title {
   margin: 0;
@@ -8261,4 +8341,54 @@ button.pot {
   background: var(--accent);
   color: var(--on-accent, #1b1410);
   box-shadow: none;
+}
+
+/* 素材の一覧カード: 窓の高さに収め、中の一覧だけをスクロールする（高さは useFitHeight。2026-11-19） */
+.mat-list-card {
+  position: sticky;
+  top: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.mat-list-card > .model-groups {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+@media (max-width: 880px) {
+  .mat-list-card {
+    position: static;
+    overflow: visible;
+  }
+}
+
+/* 種類の見出しを押して開閉する */
+.model-group-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px 2px 2px;
+  margin-left: -2px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.model-group-toggle:hover {
+  background: var(--panel-2);
+}
+
+.model-group-chevron {
+  color: var(--sub);
+  transition: transform 0.15s;
+}
+
+.model-group.closed .model-group-chevron {
+  transform: rotate(-90deg);
 }
