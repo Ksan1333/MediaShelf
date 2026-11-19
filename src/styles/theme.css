@@ -7264,6 +7264,18 @@ button.pot {
   align-self: flex-start;
 }
 
+/* 足すだけの一覧の下の段（続けて選べることと「閉じる」） */
+.mp-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+
 /* 焼いている途中の LoRA の入れ替え */
 .rot-box {
   display: flex;

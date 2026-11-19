@@ -516,6 +516,7 @@ export function ExplorePanel({
               disabled={disabled}
               onPick={(name) => addTo(gi, [name])}
               onPickMany={(names) => addTo(gi, names)}
+              keepOpen
               options={options.filter((o) => !used.has(o.value))}
               onRowMenu={onLoraMenu}
             />

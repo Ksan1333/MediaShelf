@@ -2384,6 +2384,11 @@ export function FireScreen({
                   ariaLabel="足す LoRA"
                   placeholder={loras.length > 0 ? "LoRA をさらに足す…" : "LoRA を足す…（付随情報のトリガー語は本文に足します）"}
                   onPick={(n) => n && addLora(n)}
+                  onPickMany={(ns) => {
+                    for (const n of ns) addLora(n);
+                    toast(`LoRA を ${ns.length} 個足しました`, "good");
+                  }}
+                  keepOpen
                   onRowMenu={(n, e) => openMenu(e, genreMenu(n))}
                   options={availableLoras
                     .filter((n) => !loras.some((l) => l.name === n))

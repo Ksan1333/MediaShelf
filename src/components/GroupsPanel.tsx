@@ -352,6 +352,7 @@ export function GroupsPanel() {
                   ariaLabel="組に LoRA を足す"
                   placeholder={edit.loras.length > 0 ? "さらに足す…" : "LoRA を足す…（Civitai の名前やジャンルでも探せます）"}
                   options={options.filter((o) => !edit.loras.some((l) => loraKey(l) === loraKey(o.value)))}
+                  keepOpen
                   onPick={(v) => setEdit({ ...edit, loras: [...edit.loras, v] })}
                   onPickMany={(vs) => setEdit({ ...edit, loras: [...edit.loras, ...vs.filter((v) => !edit.loras.some((l) => loraKey(l) === loraKey(v)))] })}
                 />

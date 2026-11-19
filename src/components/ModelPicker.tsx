@@ -74,6 +74,7 @@ export function ModelPicker({
   ariaLabel,
   disabled = false,
   onRowMenu,
+  keepOpen = false,
 }: {
   id?: string;
   /** 選んでいるもの（足すだけの欄なら空） */
@@ -88,6 +89,11 @@ export function ModelPicker({
   disabled?: boolean;
   /** 行の右クリック（ジャンルを変えるメニューなど）。メニューやダイアログを使う間も一覧は閉じない */
   onRowMenu?: (value: string, e: React.MouseEvent) => void;
+  /**
+   * 選んでも一覧を閉じない（足すだけの欄。続けて何個でも選べる。選んだものは呼ぶ側が options から外すので、一覧から消える）。
+   * 閉じるのは Esc・「閉じる」・一覧の外を押したとき
+   */
+  keepOpen?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
@@ -137,10 +143,15 @@ export function ModelPicker({
     setShowBad(false);
     if (focus) btn.current?.focus();
   };
+  const search = useRef<HTMLInputElement>(null);
   const choose = (v: string) => {
     onPick(v);
-    close();
+    if (!keepOpen) return close();
+    // 続けて選べるよう、絞り込みはそのままにして、絞り込みの欄に戻る
+    search.current?.focus();
   };
+  // 選んだものが一覧から消えたら、選んでいる行を一覧の中に収める
+  useEffect(() => setHi((h) => Math.max(0, Math.min(h, shown.length - 1))), [shown.length]);
 
   useLayoutEffect(() => {
     if (!open || !btn.current) return;
@@ -150,6 +161,10 @@ export function ModelPicker({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
   useEffect(() => setHi(0), [q, genre]);
+  // 開いたまま選ぶと、呼ぶ側の欄が伸びて（足した行のぶん）ボタンが動くので、一覧の位置を置き直す
+  useLayoutEffect(() => {
+    if (open && btn.current) setSpot(placeList(btn.current));
+  }, [open, options.length]);
   useEffect(() => {
     if (!open) return;
     const again = () => btn.current && setSpot(placeList(btn.current));
@@ -228,6 +243,7 @@ export function ModelPicker({
         createPortal(
           <div ref={pop} className="mp-pop" style={spot} onKeyDown={onKey}>
             <input
+              ref={search}
               className="input mp-search"
               autoFocus
               placeholder={`名前で絞り込む（${options.length} 件）`}
@@ -307,6 +323,14 @@ export function ModelPicker({
               <button type="button" className="btn small mp-showbad" onClick={() => setShowBad((v) => !v)}>
                 {showBad ? "合わないものを隠す" : `合わないものも表示（${hiddenBad} 件）`}
               </button>
+            )}
+            {keepOpen && (
+              <div className="mp-foot">
+                <span className="muted">続けて選べます（足したものは一覧から消えます）</span>
+                <button type="button" className="btn small" onClick={() => close()}>
+                  閉じる
+                </button>
+              </div>
             )}
           </div>,
           document.body,
