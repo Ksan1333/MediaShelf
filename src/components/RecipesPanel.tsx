@@ -1,5 +1,5 @@
 // 窯出しの「レシピ」: 保存したプロンプトの検索・作成・編集・削除。
-// 2026-11-19 に一度消し、同じ日に戻した。ワイルドカードは窯出しの「ワイルドカード」のタブ（WildcardsPanel）に分けたまま。
+// 2026-11-19 に一度消し、同じ日に戻した。ワイルドカードは見本の「組」の言葉の組（GroupsPanel）にまとめた。
 // 2026-11-18 に、レシピ帳（レシピ・キャラクター・作例）を窯出しにまとめた（作例は窯出しの「作例」、キャラクターは「キャラクター」のタブ）。
 import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { ask, openMenu, toast } from "./Overlay";

@@ -64,8 +64,7 @@ const OUT_ITEMS: Record<OutTab, { label: string; icon: IconName; note: string; t
   clips: { label: "動画", icon: "play", note: "ろくろで挽いた動画", tile: "#B0473A" },
   rejected: { label: "ひび割れ", icon: "crack", note: "ひび割れ・素焼きにした画像", tile: "#82634B" },
   recipes: { label: "レシピ", icon: "book", note: "保存したプロンプト（本文とベースモデル）", tile: "#B05A28" },
-  groups: { label: "組", icon: "layers", note: "LoRA の組と言葉の組（夜なべで読み込んで、組ごとに 1 つずつ選んで焼く）", tile: "#6A7F3A" },
-  wildcards: { label: "ワイルドカード", icon: "dice", note: "本文に __名前__ と書くと、1 枚ごとに候補から選ばれる言葉", tile: "#8D5A97" },
+  groups: { label: "組", icon: "layers", note: "LoRA の組と言葉の組（ワイルドカード）。夜なべで読み込み、言葉の組は本文に __名前__ と書いても使える", tile: "#6A7F3A" },
   characters: { label: "キャラクター", icon: "user", note: "キャラクターシート（見た目のタグと LoRA）", tile: "#B84A66" },
   trends: { label: "傾向", icon: "chart", note: "★の高い画像の傾向・LoRA ごとの棄却率と相性の悪い組み合わせ", tile: "#2B7898" },
 };
@@ -104,6 +103,8 @@ export default function App() {
   const [outTab, setOutTabState] = useState<OutTab>(() => {
     try {
       const v = localStorage.getItem("kiln.outTab");
+      // 2026-11-19 にワイルドカードのタブを「組」にまとめた
+      if (v === "wildcards") return "groups";
       if (isOutTab(v)) return v;
     } catch {
       /* 読めなければ焼き上がり */

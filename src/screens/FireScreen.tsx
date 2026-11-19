@@ -398,7 +398,7 @@ export function FireScreen({
   useEffect(() => {
     if (mode === "night") return;
     void addGroupsToWildcards(exploreUi.words)
-      .then(({ changed }) => changed > 0 && toast(`夜なべの言葉の組 ${changed} 組をワイルドカードに登録しました`, "good"))
+      .then(({ changed }) => changed > 0 && toast(`夜なべの言葉の組 ${changed} 組を見本の「組」に保存しました`, "good"))
       .catch(() => {});
     // 開いたときに 1 回だけ
     // eslint-disable-next-line react-hooks/exhaustive-deps

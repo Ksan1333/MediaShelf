@@ -1,6 +1,7 @@
 // 窯出しの「組」（サイドバーの見本）: LoRA の組と言葉の組を、夜なべを開かずに作る・直す・消す画面。
-// LoRA の組は設定の「LoRA のグループ」（夜なべの「LoRA のグループから ▾」で読み込む）、
-// 言葉の組はワイルドカード（夜なべの「ワイルドカードから ▾」で読み込む。本文に __名前__ と書いても使える）に入れる。
+// 言葉の組はワイルドカードそのもの（2026-11-19 にワイルドカードのタブをここにまとめた。WildcardsPanel は消した）。
+// LoRA の組は設定の「LoRA の組」（夜なべの「LoRA の組から ▾」で読み込む）、
+// 言葉の組はワイルドカード（夜なべの「言葉の組から ▾」で読み込む。本文に __名前__ と書いても使える）に入れる。
 // 夜なべのカードで名前を付けた組も、同じ所に入るので、ここに並ぶ。
 // 2026-11-19 に足した。
 import { useEffect, useMemo, useState, type MouseEvent } from "react";
@@ -196,7 +197,7 @@ export function GroupsPanel() {
             <div className="groups-head-text">
               <h2 className="groups-title">LoRA の組</h2>
               <p className="muted" style={{ margin: 0 }}>
-                絵柄・キャラ・ポーズなど、まとめて使う LoRA。夜なべの「LoRA のグループから ▾」で読み込みます。
+                絵柄・キャラ・ポーズなど、まとめて使う LoRA。夜なべの「LoRA の組から ▾」で読み込みます。
               </p>
             </div>
             <div className="row-actions">
@@ -249,9 +250,9 @@ export function GroupsPanel() {
         <section className="card groups-card" aria-label="言葉の組">
           <div className="groups-head">
             <div className="groups-head-text">
-              <h2 className="groups-title">言葉の組</h2>
+              <h2 className="groups-title">言葉の組（ワイルドカード）</h2>
               <p className="muted" style={{ margin: 0 }}>
-                表情・ポーズ・場所など、1 枚ごとに 1 つ選ぶ言葉。ワイルドカードとして入れるので、本文に __名前__ と書いても、夜なべの「ワイルドカードから ▾」でも使えます。
+                表情・ポーズ・場所など、1 枚ごとに候補から 1 つ選ぶ言葉。本文に __名前__ と書くとそこに入り、夜なべでは「言葉の組から ▾」で読み込めます。
               </p>
             </div>
             <div className="row-actions">

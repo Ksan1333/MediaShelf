@@ -24,7 +24,6 @@ import { ask, openMenu, toast, type MenuItem } from "../components/Overlay";
 import { type ModelCtx } from "../components/RefInfo";
 import { RefThumb } from "../components/RefMedia";
 import { RecipesPanel } from "../components/RecipesPanel";
-import { WildcardsPanel } from "../components/WildcardsPanel";
 import { GroupsPanel } from "../components/GroupsPanel";
 import { RefDetail, RefsPanel } from "../components/RefsPanel";
 import { tagDiff } from "../components/RevisePanel";
@@ -91,7 +90,7 @@ interface Props {
   onTab: (t: OutTab) => void;
 }
 
-type Tab = OutFilter | "clips" | "trends" | "recipes" | "groups" | "wildcards" | "characters" | "explore";
+type Tab = OutFilter | "clips" | "trends" | "recipes" | "groups" | "characters" | "explore";
 /** この画面で開くもの（サイドバーの「窯出し」「見本」「分析」の項目） */
 export type OutTab = Tab;
 
@@ -101,7 +100,7 @@ export type OutTab = Tab;
  */
 export const OUT_SECTIONS: { id: "kilnout" | "samples" | "analysis"; label: string; tabs: Tab[] }[] = [
   { id: "kilnout", label: "窯出し", tabs: ["all", "fired", "refs", "explore", "clips", "rejected"] },
-  { id: "samples", label: "見本", tabs: ["recipes", "groups", "wildcards", "characters"] },
+  { id: "samples", label: "見本", tabs: ["recipes", "groups", "characters"] },
   { id: "analysis", label: "分析", tabs: ["trends"] },
 ];
 export const outSectionOf = (t: Tab) => OUT_SECTIONS.find((s) => s.tabs.includes(t)) ?? OUT_SECTIONS[0];
@@ -125,7 +124,6 @@ const TABS: { value: Tab; label: string; count?: (c: Counts, refs: number) => nu
   { value: "rejected", label: "ひび割れ・素焼き", count: (c) => c.cracked + c.bisque },
   { value: "recipes", label: "レシピ" },
   { value: "groups", label: "組" },
-  { value: "wildcards", label: "ワイルドカード" },
   { value: "characters", label: "キャラクター" },
   { value: "trends", label: "傾向" },
 ];
@@ -137,8 +135,7 @@ const TAB_NOTE: Record<Tab, string> = {
   all: "焼き上がった画像と作例",
   clips: "ろくろで挽いた動画",
   recipes: "保存したプロンプト（本文とベースモデル）",
-  groups: "LoRA の組と言葉の組を作る（夜なべで読み込み、1 枚ごとに組の中から 1 つずつ選んで焼く）",
-  wildcards: "本文に __名前__ と書くと、1 枚ごとに候補から選ばれる言葉",
+  groups: "LoRA の組と言葉の組（ワイルドカード）を作る。夜なべで読み込み、言葉の組は本文に __名前__ と書いても使える",
   characters: "キャラクターシート（見た目のタグと LoRA）",
   trends: "★の高い画像に共通する設定とタグ・LoRA ごとの棄却率と相性の悪い組み合わせ",
   explore: "寝ている間に焼いた組み合わせに★を付け、良かったものを見つける",
@@ -1194,8 +1191,6 @@ export function KilnOutScreen({ connected, settings, onSettingsSaved, onRegenera
         <RecipesPanel onUse={onUseRecipe} createNonce={newRecipe} />
       ) : tab === "groups" ? (
         <GroupsPanel />
-      ) : tab === "wildcards" ? (
-        <WildcardsPanel />
       ) : tab === "characters" ? (
         <CharactersPanel onUse={onUseCharacter} createNonce={newCharacter} />
       ) : comparing && pickedImages.length === 2 ? (

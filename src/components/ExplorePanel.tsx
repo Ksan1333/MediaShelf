@@ -70,7 +70,7 @@ export function loadExploreUi(raw: string | null): ExploreUi {
 }
 
 /**
- * 名前を付けた組を、保存した LoRA のグループに足す（同じ名前があれば、ない LoRA だけを足す。消すことはしない）。
+ * 名前を付けた組を、保存した LoRA の組に足す（同じ名前があれば、ない LoRA だけを足す。消すことはしない）。
  * 変えたグループの数と、足したあとの一覧を返す
  */
 export function mergeLoraGroups(saved: SavedLoraGroup[], groups: ExploreLoraGroupUi[]): { changed: number; list: SavedLoraGroup[] } {
@@ -151,7 +151,7 @@ export async function addGroupsToWildcards(groups: { name: string; text: string 
       await api.saveWildcard(name, [...have, ...add]);
       changed++;
     } catch (e) {
-      toast(`言葉の組「${g.name}」をワイルドカードに足せませんでした: ${String(e)}`, "bad");
+      toast(`言葉の組「${g.name}」を見本の「組」に保存できませんでした: ${String(e)}`, "bad");
     }
   }
   if (changed > 0) list = await api.listWildcards().catch(() => list);
@@ -208,7 +208,7 @@ export function ExplorePanel({
   disabled?: boolean;
 }) {
   const set = (p: Partial<ExploreUi>) => onChange({ ...value, ...p });
-  // ワイルドカード（窯出しの「ワイルドカード」で作ったもの）。言葉の組として読み込める
+  // ワイルドカード（見本の「組」の言葉の組と同じもの）。言葉の組として読み込める
   const [wildcardList, setWildcards] = useState<Wildcard[]>([]);
   const wildcards = wildcardList;
   /**
@@ -229,7 +229,7 @@ export function ExplorePanel({
         setWildcards(list);
         // 前に夜なべで足した組も、ワイルドカードにまとめて登録する
         const n = await syncWildcards(value.words, list);
-        if (alive && n > 0) toast(`言葉の組 ${n} 組をワイルドカードに登録しました`, "good");
+        if (alive && n > 0) toast(`言葉の組 ${n} 組を見本の「組」に保存しました`, "good");
       })
       .catch(() => setWildcards([]));
     return () => {
@@ -241,7 +241,7 @@ export function ExplorePanel({
   /** 組の欄から離れたら、その組をワイルドカードに足す */
   const syncOne = (i: number) => {
     const g = value.words[i];
-    if (g) void syncWildcards([g]).then((n) => n > 0 && toast(`「${wildcardName(g.name)}」をワイルドカードに足しました`, "good"));
+    if (g) void syncWildcards([g]).then((n) => n > 0 && toast(`「${wildcardName(g.name)}」を見本の「組」に保存しました（本文に __名前__ と書いても使えます）`, "good"));
   };
   /** 組を足す。同じ名前の組があれば、候補を足し合わせる */
   const addGroups = (groups: { name: string; text: string }[]) => {
@@ -274,7 +274,7 @@ export function ExplorePanel({
     setWildcards(wildcards);
     const items: MenuItem[] =
       wildcards.length === 0
-        ? [{ label: "ワイルドカードがありません（窯出しの「ワイルドカード」で作れます）", onSelect: () => {}, disabled: true }]
+        ? [{ label: "言葉の組がありません（窯出しの見本の「組」で作れます）", onSelect: () => {}, disabled: true }]
         : wildcards.map((w) => ({ label: `${w.name}（${w.items.length} 語）`, onSelect: () => addGroups([{ name: w.name, text: w.items.join("\n") }]) }));
     openMenuAt(r.left, r.bottom + 4, items, el);
   };
@@ -289,7 +289,7 @@ export function ExplorePanel({
   };
   const used = new Set(value.loraGroups.flatMap((g) => g.loras));
 
-  // ---- 保存した LoRA のグループ（「絵柄」「キャラ」「ポーズ」など。設定に入れ、ほかの夜なべでも読み込める） ----
+  // ---- 保存した LoRA の組（「絵柄」「キャラ」「ポーズ」など。設定に入れ、ほかの夜なべでも読み込める） ----
   const [savedList, setSaved] = useState<SavedLoraGroup[]>([]);
   const saved = savedList;
   useEffect(() => {
@@ -311,9 +311,9 @@ export function ExplorePanel({
       }
       const created = named.filter((g) => !fresh.some((x) => sameName(x.name, g.name))).map((g) => g.name.trim());
       setSaved(await api.setLoraGroups(list));
-      if (created.length > 0) toast(`LoRA のグループ「${created.join("」「")}」を保存しました。ほかの夜なべでも「LoRA のグループから」で読み込めます`, "good");
+      if (created.length > 0) toast(`LoRA の組「${created.join("」「")}」を保存しました。ほかの夜なべでも「LoRA の組から」で読み込めます`, "good");
     } catch (err) {
-      toast(`LoRA のグループを保存できませんでした: ${String(err)}`, "bad");
+      toast(`LoRA の組を保存できませんでした: ${String(err)}`, "bad");
     }
   };
   /** 組に LoRA を足す（ほかの組にあるものは足さない）。名前を付けた組なら、保存したグループにも足す */
@@ -360,20 +360,20 @@ export function ExplorePanel({
       const fresh = await api.getLoraGroups();
       const list = fresh.some((x) => sameName(x.name, name)) ? fresh.map((x) => (sameName(x.name, name) ? { name, loras: [...g.loras] } : x)) : [...fresh, { name, loras: [...g.loras] }];
       setSaved(await api.setLoraGroups(list));
-      toast(`LoRA のグループ「${name}」を今の ${g.loras.length} 個で保存しました`, "good");
+      toast(`LoRA の組「${name}」を今の ${g.loras.length} 個で保存しました`, "good");
     } catch (err) {
-      toast(`LoRA のグループを保存できませんでした: ${String(err)}`, "bad");
+      toast(`LoRA の組を保存できませんでした: ${String(err)}`, "bad");
     }
   };
   const removeSaved = async (name: string) => {
-    const ok = await ask({ title: `LoRA のグループ「${name}」を消しますか？`, message: "保存したグループだけを消します。今の夜なべの組と、LoRA のファイルはそのままです。", ok: "消す", danger: true });
+    const ok = await ask({ title: `LoRA の組「${name}」を消しますか？`, message: "保存したグループだけを消します。今の夜なべの組と、LoRA のファイルはそのままです。", ok: "消す", danger: true });
     if (!ok) return;
     try {
       const fresh = await api.getLoraGroups();
       setSaved(await api.setLoraGroups(fresh.filter((x) => !sameName(x.name, name))));
-      toast(`LoRA のグループ「${name}」を消しました`, "good");
+      toast(`LoRA の組「${name}」を消しました`, "good");
     } catch (err) {
-      toast(`LoRA のグループを消せませんでした: ${String(err)}`, "bad");
+      toast(`LoRA の組を消せませんでした: ${String(err)}`, "bad");
     }
   };
   const savedMenu = async (ev: MouseEvent<HTMLButtonElement>) => {
@@ -402,7 +402,8 @@ export function ExplorePanel({
             })),
           ]
         : []),
-      ...(saved.length > 0 ? ["separator" as const, ...saved.map((g) => ({ label: `「${g.name}」を消す…`, onSelect: () => void removeSaved(g.name), danger: true }))] : []),
+      // 読み込むためのメニューなので、消すものは並べない（押し間違えないように。消すのは見本の「組」で。2026-11-19）
+      ...(saved.length > 0 ? ["separator" as const, { label: "組を直す・消すのは、窯出しの見本の「組」で", onSelect: () => {}, disabled: true }] : []),
     ];
     openMenuAt(r.left, r.bottom + 4, items, el);
   };
@@ -413,7 +414,7 @@ export function ExplorePanel({
     const isSaved = !!name && saved.some((x) => sameName(x.name, name));
     return [
       {
-        label: name ? `LoRA のグループ「${name}」に今の中身を保存（上書き）` : "名前を付けると、LoRA のグループに保存できます",
+        label: name ? `LoRA の組「${name}」に今の中身を保存（上書き）` : "名前を付けると、LoRA の組に保存できます",
         onSelect: () => void overwriteSaved(g),
         disabled: !name || g.loras.length === 0,
       },
@@ -449,7 +450,7 @@ export function ExplorePanel({
                 value={g.name}
                 placeholder={`${groupLabel(gi)}（名前: 絵柄など）`}
                 aria-label={`${groupName(g, gi)}の名前`}
-                title="組の名前（絵柄・キャラ・ポーズなど）。名前を付けると、LoRA のグループとして保存します"
+                title="組の名前（絵柄・キャラ・ポーズなど）。名前を付けると、LoRA の組として保存します"
                 disabled={disabled}
                 onChange={(ev) => setGroups(value.loraGroups.map((x, j) => (j === gi ? { ...x, name: ev.target.value } : x)))}
                 onBlur={() => void saveNamed([g])}
@@ -527,13 +528,13 @@ export function ExplorePanel({
             LoRA の組を足す
           </button>
           <button type="button" className="btn small" disabled={disabled} onClick={(e) => void savedMenu(e)} aria-haspopup="menu">
-            LoRA のグループから ▾
+            LoRA の組から ▾
           </button>
           <label htmlFor="explore-str">強さの候補</label>
           <input id="explore-str" className="input explore-str" value={value.strengths} disabled={disabled} onChange={(ev) => set({ strengths: ev.target.value })} placeholder="0.6, 0.8, 1.0" />
         </div>
         <span className="muted rot-note">
-          組に名前（絵柄・キャラ・ポーズなど）を付けると、LoRA のグループとして保存し、ほかの夜なべでも「LoRA のグループから」で読み込めます。LoRA のジャンル（絵柄・キャラなど）ごとにも読み込めます。LoRA を探す欄は Civitai の名前（作品名など）やジャンルでも絞り込め、見つかったものをまとめて足せます。
+          組に名前（絵柄・キャラ・ポーズなど）を付けると、LoRA の組として保存し、ほかの夜なべでも「LoRA の組から」で読み込めます。LoRA のジャンル（絵柄・キャラなど）ごとにも読み込めます。LoRA を探す欄は Civitai の名前（作品名など）やジャンルでも絞り込め、見つかったものをまとめて足せます。
           {n === 0 ? " LoRA を足さなければ、言葉だけを変えて焼きます。" : ""}
         </span>
       </div>
@@ -574,9 +575,9 @@ export function ExplorePanel({
             よく使う組から ▾
           </button>
           <button type="button" className="btn small" disabled={disabled} onClick={(e) => void wildcardMenu(e)} aria-haspopup="menu">
-            ワイルドカードから ▾
+            言葉の組から ▾
           </button>
-          <span className="muted rot-note">本文に {"{組の名前}"} と書くとそこに、なければ本文の最後に入れます。twintails + ahoge のように + でつなぐと、その候補を選んだとき一緒に入れます。組は窯出しの「ワイルドカード」にも自動で足します（本文に __組の名前__ と書いても使えます）。</span>
+          <span className="muted rot-note">本文に {"{組の名前}"} と書くとそこに、なければ本文の最後に入れます。twintails + ahoge のように + でつなぐと、その候補を選んだとき一緒に入れます。組は窯出しの見本の「組」の言葉の組（ワイルドカード）にも自動で足します（本文に __組の名前__ と書いても使えます）。</span>
         </div>
       </div>
 
