@@ -209,7 +209,8 @@ export function ExplorePanel({
 }) {
   const set = (p: Partial<ExploreUi>) => onChange({ ...value, ...p });
   // ワイルドカード（窯出しの「ワイルドカード」で作ったもの）。言葉の組として読み込める
-  const [wildcards, setWildcards] = useState<Wildcard[]>([]);
+  const [wildcardList, setWildcards] = useState<Wildcard[]>([]);
+  const wildcards = wildcardList;
   /**
    * 言葉の組をワイルドカードに足す（同じ名前があれば、ない候補だけを足す。消すことはしない）。足した組の数を返す。
    * 組を足したとき・組の欄から離れたとき・この画面を開いたときに呼ぶ（前に足した組も、開いたときにまとめて登録される）
@@ -265,13 +266,17 @@ export function ExplorePanel({
     ];
     openMenuAt(r.left, r.bottom + 4, items, e.currentTarget);
   };
-  const wildcardMenu = (e: MouseEvent<HTMLButtonElement>) => {
-    const r = e.currentTarget.getBoundingClientRect();
+  const wildcardMenu = async (e: MouseEvent<HTMLButtonElement>) => {
+    const el = e.currentTarget;
+    const r = el.getBoundingClientRect();
+    // 開くたびに読み直す（見本の「組」・ワイルドカードで作ったものを、すぐ使えるように）
+    const wildcards = await api.listWildcards().catch(() => wildcardList);
+    setWildcards(wildcards);
     const items: MenuItem[] =
       wildcards.length === 0
         ? [{ label: "ワイルドカードがありません（窯出しの「ワイルドカード」で作れます）", onSelect: () => {}, disabled: true }]
         : wildcards.map((w) => ({ label: `${w.name}（${w.items.length} 語）`, onSelect: () => addGroups([{ name: w.name, text: w.items.join("\n") }]) }));
-    openMenuAt(r.left, r.bottom + 4, items, e.currentTarget);
+    openMenuAt(r.left, r.bottom + 4, items, el);
   };
   const setGroups = (loraGroups: ExploreLoraGroupUi[]) => set({ loraGroups: loraGroups.length ? loraGroups : [{ name: "", loras: [] }] });
   const removeAt = (gi: number, i: number) => setGroups(value.loraGroups.map((g, j) => (j === gi ? { ...g, loras: g.loras.filter((_, k) => k !== i) } : g)));
@@ -285,7 +290,8 @@ export function ExplorePanel({
   const used = new Set(value.loraGroups.flatMap((g) => g.loras));
 
   // ---- 保存した LoRA のグループ（「絵柄」「キャラ」「ポーズ」など。設定に入れ、ほかの夜なべでも読み込める） ----
-  const [saved, setSaved] = useState<SavedLoraGroup[]>([]);
+  const [savedList, setSaved] = useState<SavedLoraGroup[]>([]);
+  const saved = savedList;
   useEffect(() => {
     api
       .getLoraGroups()
@@ -370,8 +376,12 @@ export function ExplorePanel({
       toast(`LoRA のグループを消せませんでした: ${String(err)}`, "bad");
     }
   };
-  const savedMenu = (ev: MouseEvent<HTMLButtonElement>) => {
-    const r = ev.currentTarget.getBoundingClientRect();
+  const savedMenu = async (ev: MouseEvent<HTMLButtonElement>) => {
+    const el = ev.currentTarget;
+    const r = el.getBoundingClientRect();
+    // 開くたびに読み直す（見本の「組」で作ったものを、焼成の画面を開いたままでもすぐ使えるように）
+    const saved = await api.getLoraGroups().catch(() => savedList);
+    setSaved(saved);
     // LoRA のジャンル（絵柄・キャラなど。焼き方と同じ）ごとの LoRA。このモデルに合わないものは入れない
     const byGenre = new Map<string, string[]>();
     for (const o of options) if (o.genre && o.fit !== "bad") byGenre.set(o.genre, [...(byGenre.get(o.genre) ?? []), o.value]);
@@ -394,7 +404,7 @@ export function ExplorePanel({
         : []),
       ...(saved.length > 0 ? ["separator" as const, ...saved.map((g) => ({ label: `「${g.name}」を消す…`, onSelect: () => void removeSaved(g.name), danger: true }))] : []),
     ];
-    openMenuAt(r.left, r.bottom + 4, items, ev.currentTarget);
+    openMenuAt(r.left, r.bottom + 4, items, el);
   };
   /** 組の操作（右クリック・「⋯」） */
   const groupMenu = (gi: number): MenuItem[] => {
@@ -515,7 +525,7 @@ export function ExplorePanel({
           <button type="button" className="btn small" disabled={disabled} onClick={() => setGroups([...value.loraGroups, { name: "", loras: [] }])}>
             LoRA の組を足す
           </button>
-          <button type="button" className="btn small" disabled={disabled} onClick={savedMenu} aria-haspopup="menu">
+          <button type="button" className="btn small" disabled={disabled} onClick={(e) => void savedMenu(e)} aria-haspopup="menu">
             LoRA のグループから ▾
           </button>
           <label htmlFor="explore-str">強さの候補</label>
@@ -562,7 +572,7 @@ export function ExplorePanel({
           <button type="button" className="btn small" disabled={disabled} onClick={presetMenu} aria-haspopup="menu">
             よく使う組から ▾
           </button>
-          <button type="button" className="btn small" disabled={disabled} onClick={wildcardMenu} aria-haspopup="menu">
+          <button type="button" className="btn small" disabled={disabled} onClick={(e) => void wildcardMenu(e)} aria-haspopup="menu">
             ワイルドカードから ▾
           </button>
           <span className="muted rot-note">本文に {"{組の名前}"} と書くとそこに、なければ本文の最後に入れます。twintails + ahoge のように + でつなぐと、その候補を選んだとき一緒に入れます。組は窯出しの「ワイルドカード」にも自動で足します（本文に __組の名前__ と書いても使えます）。</span>

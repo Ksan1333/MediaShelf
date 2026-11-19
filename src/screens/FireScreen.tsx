@@ -867,6 +867,52 @@ export function FireScreen({
     if (heads.length) setBody((b) => addTags(b, heads));
   }
 
+  /**
+   * 「LoRA の組から ▾」: 見本の「組」や夜なべで保存した LoRA の組を選び、その中の LoRA を 1 つずつか、まとめて焼き方に足す。
+   * 組は開くたびに読み直す（見本の「組」で作ったものを、この画面を開いたままでもすぐ使えるように）
+   */
+  async function loraGroupMenu(ev: React.MouseEvent<HTMLButtonElement>) {
+    const el = ev.currentTarget;
+    const r = el.getBoundingClientRect();
+    let groups: { name: string; loras: string[] }[] = [];
+    try {
+      groups = await api.getLoraGroups();
+    } catch (e) {
+      toast(`LoRA の組を読めませんでした: ${String(e)}`, "bad");
+      return;
+    }
+    // ComfyUI にあるものの書き方に合わせる（一覧を読めていなければ、そのまま）
+    const resolve = (n: string) => (availableLoras.length > 0 ? (availableLoras.find((a) => nameKey(a) === nameKey(n)) ?? null) : n);
+    const has = (n: string) => loras.some((l) => nameKey(l.name) === nameKey(n));
+    const open = (items: MenuItem[]) => openMenuAt(r.left, r.bottom + 4, items, el);
+    const inside = (g: { name: string; loras: string[] }): MenuItem[] => {
+      const rows = g.loras.map((n) => ({ raw: n, name: resolve(n) }));
+      const addable = rows.filter((x) => x.name && !has(x.name)).map((x) => x.name!);
+      return [
+        { label: `「${g.name}」の LoRA（押すと 1 つ足す）`, onSelect: () => {}, disabled: true },
+        ...rows.map((x) => ({
+          label: `${x.name && has(x.name) ? "✓ " : ""}${shortModelName(x.raw)}${x.name ? "" : "（ComfyUI にない）"}`,
+          onSelect: () => x.name && addLora(x.name),
+          disabled: !x.name || has(x.name),
+        })),
+        "separator" as const,
+        {
+          label: addable.length > 0 ? `残りの ${addable.length} 個をまとめて足す` : "足せるものはありません",
+          disabled: addable.length === 0,
+          onSelect: () => {
+            for (const n of addable) addLora(n);
+            toast(`「${g.name}」から ${addable.length} 個を足しました`, "good");
+          },
+        },
+      ];
+    };
+    open(
+      groups.length === 0
+        ? [{ label: "LoRA の組はまだありません（窯出しの見本の「組」で作れます）", onSelect: () => {}, disabled: true }]
+        : groups.map((g) => ({ label: `${g.name}（${g.loras.length} 個）▸`, onSelect: () => open(inside(g)) })),
+    );
+  }
+
   /** LoRA を外す。足したときに本文に入れたトリガー語も除く（残る LoRA と同じ語なら残す） */
   function removeLora(i: number) {
     const gone = loras[i];
@@ -2366,6 +2412,11 @@ export function FireScreen({
                   </button>
                 </form>
               )}
+              <div className="row-actions">
+                <button type="button" className="btn small" aria-haspopup="menu" onClick={(e) => void loraGroupMenu(e)} title="見本の「組」や夜なべで保存した LoRA の組から、LoRA を選んで足します">
+                  LoRA の組から ▾
+                </button>
+              </div>
               <CompatWarnings list={compatWarnings.filter((x) => !isNightCompat(x))} />
             </div>
 
