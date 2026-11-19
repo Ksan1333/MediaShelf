@@ -41,7 +41,7 @@ public sealed partial class TagFilterRow(string name, int count) : ObservableObj
 public sealed partial class ShellViewModel
 {
     /// <summary>ライブラリで使われているタグ（作品数の多い順）。絞り込みバーとタグの編集の候補に使う。</summary>
-    public ObservableCollection<TagFilterRow> TagFilters { get; } = [];
+    public BulkObservableCollection<TagFilterRow> TagFilters { get; } = [];
 
     /// <summary>含む・除くを指定したタグ（絞り込みバーに札で並べる）。</summary>
     public IReadOnlyList<TagFilterRow> ActiveTagFilters => TagFilters.Where(t => t.State != TagFilterState.None).ToList();
@@ -161,14 +161,16 @@ public sealed partial class ShellViewModel
     private void RefreshTagFilters()
     {
         var states = TagFilters.Where(t => t.State != TagFilterState.None).ToDictionary(t => t.Key, t => t.State);
-        TagFilters.Clear();
-        foreach (var (name, count) in CurrentTagIndex.Counts)
+        var counts = CurrentTagIndex.Counts;
+        var rows = new List<TagFilterRow>(counts.Count);
+        foreach (var (name, count) in counts)
         {
             var row = new TagFilterRow(name, count);
-            if (states.TryGetValue(row.Key, out var state))
+            if (states.Count > 0 && states.TryGetValue(row.Key, out var state))
                 row.State = state;
-            TagFilters.Add(row);
+            rows.Add(row);
         }
+        TagFilters.ReplaceAll(rows); // 2026-11-19: 1 万個を 1 つずつ足さず、まとめて入れ替える（知らせは 1 回）
         OnPropertyChanged(nameof(HasTags));
         OnPropertyChanged(nameof(ActiveTagFilters));
         OnPropertyChanged(nameof(HasActiveFilter));
@@ -438,7 +440,10 @@ public sealed partial class ShellViewModel
     private List<TagItem> MakeTagItems(IEnumerable<TagInfo> tags)
     {
         var covers = CurrentTagIndex.Covers;
-        return tags.Select(t => new TagItem(t) { Cover = covers.TryGetValue(TagNames.Key(t.Name), out var work) ? RowFor(work) : null }).ToList();
+        // 2026-11-19: 表紙の行は、カードが描かれて初めて読まれたときに作る（前は 1 万個のタグすべての表紙の行を、一覧を読むたびに作っていた）
+        return tags.Select(t => covers.TryGetValue(TagNames.Key(t.Name), out var work)
+            ? new TagItem(t) { CoverSource = () => RowFor(work) }
+            : new TagItem(t)).ToList();
     }
 
     /// <summary>タグの「作品を見る」: そのタグの画面（タグ別の中。ShellViewModel.TagView.cs）を開く。</summary>
@@ -549,8 +554,41 @@ public sealed partial class ShellViewModel
 /// <summary>タグの管理画面の 1 行。</summary>
 public sealed record TagItem(TagInfo Info)
 {
+    private readonly WorkRow? _cover;
+    private readonly LazyCover? _lazyCover;
+
     /// <summary>カードの絵にする作品（v0.69.0。そのタグの作品がなければ null）。</summary>
-    public WorkRow? Cover { get; init; }
+    public WorkRow? Cover
+    {
+        get => _lazyCover is { } lazy ? lazy.Value : _cover;
+        init => _cover = value;
+    }
+
+    /// <summary>カードの絵にする作品を、初めて読まれたときに作る（2026-11-19。画面のスレッドで読む）。</summary>
+    public Func<WorkRow?>? CoverSource
+    {
+        init => _lazyCover = value is null ? null : new LazyCover(value);
+    }
+
+    /// <summary>1 度だけ作る表紙（record の比べ方を変えないよう、参照で比べる入れ物にする）。</summary>
+    private sealed class LazyCover(Func<WorkRow?> make)
+    {
+        private Func<WorkRow?>? _make = make;
+        private WorkRow? _value;
+
+        public WorkRow? Value
+        {
+            get
+            {
+                if (_make is { } m)
+                {
+                    _value = m();
+                    _make = null;
+                }
+                return _value;
+            }
+        }
+    }
 
     public string Name => Info.Name;
     public string CountText => $"{Info.Count:N0} 件";

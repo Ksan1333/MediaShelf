@@ -90,6 +90,12 @@ public sealed record ExtractResult(string? Error, WorkSummary? Folder, bool ZipR
 public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog volumes, DirectoryWalker walker,
     IRecycleBin? recycleBin = null, OperationJournal? journal = null)
 {
+    /// <summary>作品の一覧の印（前に印を付けたあと DB に書き込みがあれば null。2026-11-19 起動のキャッシュ）。</summary>
+    public string? GetWorksToken() => store.GetWorksToken();
+
+    /// <summary>作品の一覧を DB から読む前に呼ぶ: 印を受け取る（このあと書き込みがあれば消える）。</summary>
+    public string? BeginWorksSnapshot() => store.BeginWorksSnapshot();
+
     /// <summary>ルートの登録を外す（v0.59.0。ファイルには触れない。CatalogStore.RemoveRoot）。</summary>
     public void RemoveRoot(string rootId) => store.RemoveRoot(rootId);
 

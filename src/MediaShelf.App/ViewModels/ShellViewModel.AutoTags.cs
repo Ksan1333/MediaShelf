@@ -1,4 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using MediaShelf.App.Services;
+using MediaShelf.Core.Catalog;
 
 namespace MediaShelf.App.ViewModels;
 
@@ -32,10 +34,34 @@ public sealed partial class ShellViewModel
             return;
         // v1.14.1: 読み込み済みの一覧を使う（24 万件を DB から読み直すと 7 秒かかっていた）。まだ読んでいなければ DB から
         var works = _allWorks;
-        var added = await Task.Run(() => works.Count > 0 ? _library.ApplyAutoTags(works) : _library.ApplyAutoTags());
+        var directory = _dataDirectory;
+        var added = await Task.Run(() => works.Count == 0 ? _library.ApplyAutoTags()
+            : directory is { Length: > 0 } ? ApplyAutoTagsToChanged(works, directory) : _library.ApplyAutoTags(works));
         if (added == 0)
             return;
         await ReloadAsync();
         StatusText = $"自動のタグを {added:N0} 件付けました（設定の「タグ」で切れます）";
+    }
+
+    /// <summary>
+    /// 前に当てたあと規則が読む値が変わった作品・新しい作品にだけ、自動のタグを当てる（2026-11-19。AutoTagState）。
+    /// 当て終えたら今の作品の指紋を残す（失敗したら残さず、次の起動でまた当てる）。
+    /// </summary>
+    private int ApplyAutoTagsToChanged(IReadOnlyList<WorkSummary> works, string directory)
+    {
+        var done = AutoTagState.Read(directory);
+        var prints = new HashSet<ulong>(works.Count);
+        var changed = new List<WorkSummary>();
+        foreach (var work in works)
+        {
+            var print = AutoTagState.Fingerprint(work);
+            prints.Add(print);
+            if (done is null || !done.Contains(print))
+                changed.Add(work);
+        }
+        var added = changed.Count == 0 ? 0 : _library.ApplyAutoTags(changed);
+        if (done is null || changed.Count > 0 || done.Count != prints.Count)
+            AutoTagState.Write(directory, prints);
+        return added;
     }
 }

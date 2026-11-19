@@ -38,9 +38,14 @@ public sealed class CatalogDatabase
         connection.Open();
         // 2026-11-12 ユーザー希望「全体的に動作を軽量化」: ファイルをメモリに写して読む（1.7 GB の DB で、索引で引く読み出しが 5〜7 倍速くなった。
         // 読むたびの OS の呼び出しがなくなるため）。DB はいつも C: の作業用の場所にあるので、ドライブが外れて読めなくなることはない
-        Execute(connection, "PRAGMA busy_timeout = 5000; PRAGMA mmap_size = 2147418112;");
+        // 2026-11-19: 256MB に抑えることを試したが、自分のライブラリの写しで作品の一覧の読み出しが 1.8 秒 → 6.1 秒と遅くなったのでやめた。
+        // 写したページは OS がいつでも捨てられるファイルのキャッシュで、プライベートのメモリは増えない（ワーキングセットに数えられるだけ）
+        Execute(connection, $"PRAGMA busy_timeout = 5000; PRAGMA mmap_size = {MmapSize};");
         return connection;
     }
+
+    /// <summary>DB をメモリに写す大きさの上限（約 2GB）。</summary>
+    internal static long MmapSize { get; set; } = 2147418112; // 変えるのは速さを比べるテストだけ
 
     /// <summary>
     /// 別の場所の DB を、WAL の中身も含めた一貫した状態で destination に複製する（元は読み取り専用で開き、変えない）。
@@ -91,10 +96,108 @@ public sealed class CatalogDatabase
         try
         {
             MigrateCore();
+            EnsureWorksChangeTracking();
         }
         finally
         {
             mutex.ReleaseMutex();
+        }
+    }
+
+    // ---- 作品の一覧が変わったかの印（2026-11-19）----
+    // 起動のたびに 28 万件を DB から読み直してキャッシュと比べていた（9 秒・数百 MB）。
+    // 作品の一覧（CatalogStore.ListWorks）が読む表に書き込みがあったら、ms_meta の works_token を消す（NULL にする）トリガーを置く。
+    // 一覧を DB から読むときに印（ランダムな文字列）を付け、キャッシュにも同じ印を書く。次の起動で印が同じなら、そのあと書き込みはないので読み直さない。
+    // トリガーは DB の中にあるので、このアプリのどの書き込みでも、前の版のアプリやほかのツールの書き込みでも消える。
+    // 移行（スキーマの版）にしないのは、版を上げると 1.7GB の複製を作るため。開くたびに確かめ、足りなければ作り直して印を消す。
+
+    /// <summary>作品の一覧（ListWorks）が読む表。ListWorks で読む表を増やしたら、ここにも足す（足すと次の起動で印が消え、一度だけ読み直す）。</summary>
+    internal static readonly string[] WorksTrackedTables =
+        ["works", "work_facts", "tags", "work_tags", "field_locks", "name_history", "play_time", "ai_tags", "library_roots"];
+
+    internal const string WorksChangeTriggerPrefix = "ms_works_changed_v1_";
+
+    private static readonly string[] TriggerEvents = ["insert", "update", "delete"];
+
+    /// <summary>作品の一覧の変更の印を消すトリガーを、なければ作る（作ったときは印を消す）。</summary>
+    private void EnsureWorksChangeTracking()
+    {
+        using var connection = Open();
+        var tables = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var triggers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        using (var command = connection.CreateCommand())
+        {
+            command.CommandText = "SELECT type, name FROM sqlite_master WHERE type IN ('table', 'trigger');";
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
+                (reader.GetString(0) == "table" ? tables : triggers).Add(reader.GetString(1));
+        }
+        var expected = WorksTrackedTables.Where(tables.Contains)
+            .SelectMany(table => TriggerEvents.Select(e => (Table: table, Event: e, Name: $"{WorksChangeTriggerPrefix}{table}_{e}")))
+            .ToList();
+        var existing = triggers.Where(t => t.StartsWith("ms_works_changed_", StringComparison.OrdinalIgnoreCase)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (tables.Contains("ms_meta") && existing.SetEquals(expected.Select(t => t.Name)))
+            return;
+        using var transaction = connection.BeginTransaction();
+        Execute(connection, "CREATE TABLE IF NOT EXISTS ms_meta (key TEXT PRIMARY KEY, value TEXT);", transaction);
+        foreach (var name in existing)
+            Execute(connection, $"DROP TRIGGER IF EXISTS \"{name}\";", transaction);
+        foreach (var (table, e, name) in expected)
+        {
+            // 最初の 1 行で消したあとは、印を見るだけで書かない（取り込みなどで多くの行を書いても重くならない）
+            Execute(connection, $"""
+                CREATE TRIGGER "{name}" AFTER {e.ToUpperInvariant()} ON "{table}"
+                BEGIN
+                    UPDATE ms_meta SET value = NULL WHERE key = 'works_token' AND value IS NOT NULL;
+                END;
+                """, transaction);
+        }
+        Execute(connection, "INSERT INTO ms_meta (key, value) VALUES ('works_token', NULL) ON CONFLICT (key) DO UPDATE SET value = NULL;", transaction);
+        transaction.Commit();
+    }
+
+    /// <summary>今の作品の一覧の印（前に印を付けたあと書き込みがあった・印がなければ null）。</summary>
+    public string? GetWorksToken()
+    {
+        try
+        {
+            using var connection = Open();
+            return Scalar(connection, "SELECT value FROM ms_meta WHERE key = 'works_token';") as string;
+        }
+        catch (SqliteException)
+        {
+            return null; // 印の表がない（移行していない DB）
+        }
+    }
+
+    /// <summary>
+    /// 作品の一覧を DB から読む前に呼ぶ: 印を返す（なければ新しく付ける）。このあとの書き込みで印は消えるので、
+    /// これを呼んでから読んだ一覧は、同じ印が DB に残っている限り DB と同じ。付けられなければ null（キャッシュを信じない）。
+    /// 印がすでにあれば書かない（読むだけの起動で DB を書き換えない）。
+    /// </summary>
+    public string? BeginWorksSnapshot()
+    {
+        try
+        {
+            using var connection = Open();
+            if (Scalar(connection, "SELECT value FROM ms_meta WHERE key = 'works_token';") is string token)
+                return token;
+            using var transaction = connection.BeginTransaction();
+            using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = """
+                INSERT INTO ms_meta (key, value) VALUES ('works_token', $token)
+                ON CONFLICT (key) DO UPDATE SET value = IFNULL(value, excluded.value)
+                RETURNING value;
+                """;
+            command.Parameters.AddWithValue("$token", Guid.NewGuid().ToString("N"));
+            var result = command.ExecuteScalar() as string;
+            transaction.Commit();
+            return result;
+        }
+        catch (SqliteException)
+        {
+            return null;
         }
     }
 

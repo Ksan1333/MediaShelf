@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using MediaShelf.Core.Catalog;
 
 namespace MediaShelf.App.ViewModels;
 
@@ -98,8 +99,25 @@ public partial class ShellViewModel
     {
         var text = item.TabLabel ?? item.Label;
         if (item.Filter is { } filter && _allWorks.Count > 0)
-            text += $"  {_allWorks.Count(filter):N0}";
+            text += $"  {TabCount(item, filter):N0}";
         return text;
+    }
+
+    // 2026-11-19: タブの件数は、PageTabs を読むたび（HasPageTabs・SelectedPageTab でも）に 28 万件を数え直していた。
+    // 作品の一覧が同じあいだは覚えておき、一覧が変わった・RaisePageTabs で出し直すときに数え直す
+    private readonly Dictionary<NavItem, int> _tabCounts = new(ReferenceEqualityComparer.Instance);
+    private IReadOnlyList<WorkSummary>? _tabCountsWorks;
+
+    private int TabCount(NavItem item, Func<WorkSummary, bool> filter)
+    {
+        if (!ReferenceEquals(_tabCountsWorks, _allWorks))
+        {
+            _tabCounts.Clear();
+            _tabCountsWorks = _allWorks;
+        }
+        if (!_tabCounts.TryGetValue(item, out var count))
+            _tabCounts[item] = count = _allWorks.Count(filter);
+        return count;
     }
 
     /// <summary>左の一覧の項目でも、タブでも、選んで開ける項目か（隠したメディアは開けない）。</summary>
@@ -107,6 +125,7 @@ public partial class ShellViewModel
 
     private void RaisePageTabs()
     {
+        _tabCounts.Clear(); // メディアを隠したなど、一覧が同じでも件数が変わることがある
         OnPropertyChanged(nameof(SidebarNav));
         OnPropertyChanged(nameof(FooterNav));
         OnPropertyChanged(nameof(PageTitleNav));

@@ -135,6 +135,12 @@ public sealed class CatalogStore(CatalogDatabase database)
         return works;
     }
 
+    /// <summary>作品の一覧の印（CatalogDatabase.GetWorksToken。2026-11-19 起動のキャッシュ）。</summary>
+    public string? GetWorksToken() => database.GetWorksToken();
+
+    /// <summary>作品の一覧を読む前に印を受け取る（CatalogDatabase.BeginWorksSnapshot）。</summary>
+    public string? BeginWorksSnapshot() => database.BeginWorksSnapshot();
+
     /// <summary>
     /// 作品の ID だけ（見つからない作品も含む。ListWorks() で読む作品と同じ、使っているルートの作品）。
     /// 2026-11-17: 走査の前に「前からあった作品」を覚えるのに、作品をタグごとすべて（見つからない作品の分も）読んでいた。

@@ -130,7 +130,74 @@ public sealed class WorksCacheTests : IDisposable
         await third.ReloadAsync();
         Assert.True(third.Items.OfType<WorkRow>().Single(r => r.Work.Id == video.Id).Work.IsFavorite); // 読み直したら差し替える
         await WaitForCacheAsync(changed);
-        Assert.True(WorksCache.Deserialize(File.ReadAllBytes(CacheFile))!.Single(w => w.Id == video.Id).IsFavorite);
+        Assert.True(WorksCache.Deserialize(WorksCache.ReadFile(Data)!.Payload)!.Single(w => w.Id == video.Id).IsFavorite);
+    });
+
+    /// <summary>
+    /// 2026-11-19: キャッシュを書いたあと DB に書き込みがなければ（DB の印が同じ）、起動しても DB から全部を読み直さない。
+    /// 書き込みがあれば（このアプリでも、ほかのツールでも）読み直す。
+    /// </summary>
+    [Fact]
+    public void SecondStart_SkipsTheFullRead_OnlyWhileTheDatabaseIsUnchanged() => UiThread.Run(async () =>
+    {
+        var first = Shell();
+        var started = DateTime.UtcNow.AddSeconds(-2);
+        await first.ReloadAsync();
+        await WaitForCacheAsync(started);
+        Assert.Equal(1, first.FullLoadCount);
+        Assert.NotNull(WorksCache.ReadFile(Data)!.Token); // DB から読んだ一覧なので印が付く
+
+        // 何も書いていない: 読み直さない（何度起動しても）
+        for (var i = 0; i < 2; i++)
+        {
+            var again = Shell();
+            Assert.True(await again.ShowCachedLibraryAsync());
+            var shown = again.Items;
+            await again.ReloadAsync();
+            Assert.Equal(0, again.FullLoadCount);
+            Assert.False(again.IsShowingCachedWorks);
+            Assert.Same(shown, again.Items);
+        }
+
+        // ほかのツールが DB の題を書き換えた（このアプリを通さない書き込み）: 読み直して差し替える
+        var target = _library.ListWorks().First(w => w.Kind == MediaKind.Video);
+        using (var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Path.Combine(Data, "library.db")};Pooling=False"))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "UPDATE works SET title = '架空の書き換え' WHERE id = $id;";
+            command.Parameters.AddWithValue("$id", target.Id);
+            Assert.Equal(1, command.ExecuteNonQuery());
+        }
+        var changed = Shell();
+        Assert.True(await changed.ShowCachedLibraryAsync());
+        var written = DateTime.UtcNow.AddSeconds(-2);
+        await changed.ReloadAsync();
+        Assert.Equal(1, changed.FullLoadCount);
+        changed.SelectedNav = changed.NavItems.Single(n => n.Label == "動画");
+        Assert.Equal("架空の書き換え", changed.Items.OfType<WorkRow>().Single(r => r.Work.Id == target.Id).Work.Title);
+        await WaitForCacheAsync(written);
+
+        // 書き直したキャッシュは新しい印付きなので、次は読み直さない
+        var next = Shell();
+        Assert.True(await next.ShowCachedLibraryAsync());
+        await next.ReloadAsync();
+        Assert.Equal(0, next.FullLoadCount);
+        next.SelectedNav = next.NavItems.Single(n => n.Label == "動画");
+        Assert.Equal("架空の書き換え", next.Items.OfType<WorkRow>().Single(r => r.Work.Id == target.Id).Work.Title);
+    });
+
+    /// <summary>前の版のキャッシュ（印のない形）も読めて、DB と比べてから使う。</summary>
+    [Fact]
+    public void OldCacheWithoutToken_IsShown_ThenCheckedAgainstTheDatabase() => UiThread.Run(async () =>
+    {
+        Directory.CreateDirectory(Data);
+        File.WriteAllBytes(CacheFile, WorksCache.Serialize(_library.ListWorks(includeMissing: false)));
+        var shell = Shell();
+        Assert.True(await shell.ShowCachedLibraryAsync());
+        Assert.Null(WorksCache.ReadFile(Data)!.Token);
+        await shell.ReloadAsync();
+        Assert.Equal(1, shell.FullLoadCount);
     });
 
     /// <summary>壊れたキャッシュは使わず、ふつうに DB から読む。</summary>

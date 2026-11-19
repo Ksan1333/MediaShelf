@@ -190,7 +190,7 @@ public sealed partial class ShellViewModel
             Policy = policy,
         };
         Action<WorkRow>? request = _thumbnails is null ? null : r => _ = LoadThumbnailAsync(r);
-        var row = new WorkRow(work, Path.GetPathRoot(entry.Path)?.TrimEnd('\\') ?? "", RootState.Online, request);
+        var row = new WorkRow(work, Path.GetPathRoot(entry.Path)?.TrimEnd('\\') ?? "", RootState.Online, request, _thumbnailBudget);
         (row.IsBlurred, row.BlurRadius) = (ShouldBlur(work), BlurRadius);
         _diskRows[entry.Path] = row;
         return row;

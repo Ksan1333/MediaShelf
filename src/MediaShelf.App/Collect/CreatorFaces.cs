@@ -207,13 +207,33 @@ public sealed class CreatorAutoFill(string dataFolder, Store store, DownloadServ
         if (!running) _ = PumpAsync();
     }
 
+    /// <summary>ブラウザの準備を待つ上限と、確かめる間隔。</summary>
+    internal static readonly TimeSpan BrowserWaitLimit = TimeSpan.FromMinutes(3), BrowserWaitStep = TimeSpan.FromSeconds(2);
+
     async Task PumpAsync()
     {
         running = true;
         try
         {
-            // 起動直後はブラウザの準備ができていないので待つ
-            while (!downloads.BrowserReady) await Task.Delay(2000);
+            // 起動直後はブラウザの準備ができていないので待つ。
+            // 2026-11-19: 待つのは BrowserWaitLimit まで（前は上限がなく、ブラウザが用意できないと 2 秒ごとに起き続けた）。
+            // 間に合わなければ今回はやめ、頼まれていたものを忘れる（次に頼まれたときにまた待つ）
+            var waited = TimeSpan.Zero;
+            while (!downloads.BrowserReady)
+            {
+                if (waited >= BrowserWaitLimit)
+                {
+                    downloads.Log("作者の自動調べ: ブラウザの準備ができないので、今回はやめた");
+                    queue.Clear();
+                    queued.Clear();
+                    foreach (var pending in reloads.Values)
+                        pending.Done.TrySetResult(new([], false));
+                    reloads.Clear();
+                    return;
+                }
+                await Task.Delay(BrowserWaitStep);
+                waited += BrowserWaitStep;
+            }
             while (queue.TryDequeue(out var id))
             {
                 try { await ProcessAsync(id); }

@@ -95,6 +95,9 @@ public sealed partial class ShellViewModel : ObservableObject
 
     /// <summary>作品 ID → 一覧の項目。画面を切り替えても作り直さず、読み込んだサムネイルも使い回す（再読み込みで作り直す）。</summary>
     private readonly Dictionary<string, WorkRow> _rowCache = [];
+
+    /// <summary>読み込んだサムネイルを持っておく数の上限（2026-11-19。画面の外に出た古いものは手放し、また出たらディスクのキャッシュから読む）。</summary>
+    private readonly ThumbnailBudget _thumbnailBudget = new(ThumbnailBudget.DefaultCapacity);
     private FolderPolicyResolver _policies = FolderPolicyResolver.Empty;
 
     // フォルダー画面の場所と、戻る・進むの履歴
@@ -1002,7 +1005,7 @@ public sealed partial class ShellViewModel : ObservableObject
     public void Reload()
     {
         Interlocked.Increment(ref _worksVersion);
-        Apply(LoadSnapshot());
+        Apply(LoadSnapshot().Data);
     }
 
     /// <summary>
@@ -1017,18 +1020,24 @@ public sealed partial class ShellViewModel : ObservableObject
         var compare = IsShowingCachedWorks;
         // 一覧にまだ何も出ていないとき（キャッシュのない最初の起動など）だけ、読み込み中の印を出す
         using var loading = _allWorks.Count == 0 && !compare ? BeginLoading("ライブラリを読み込んでいます…") : null;
-        var (data, bytes) = await Task.Run(() => LoadSnapshot() is var d ? (d, compare ? CacheBytesOf(d.Item2) : null) : default);
+        // 2026-11-19: キャッシュを書いたあと DB に書き込みがなければ（DB の印が同じ）、全部を読み直さない
+        if (compare && await CacheStillMatchesDatabaseAsync() && version == Volatile.Read(ref _worksVersion))
+        {
+            IsShowingCachedWorks = false;
+            return;
+        }
+        var (data, token, bytes) = await Task.Run(() => LoadSnapshot() is var d ? (d.Data, d.Token, compare ? CacheBytesOf(d.Data.Item2) : null) : default);
         while (version != Volatile.Read(ref _worksVersion))
         {
             version = Volatile.Read(ref _worksVersion);
-            (data, bytes) = await Task.Run(() => LoadSnapshot() is var d ? (d, compare ? CacheBytesOf(d.Item2) : null) : default);
+            (data, token, bytes) = await Task.Run(() => LoadSnapshot() is var d ? (d.Data, d.Token, compare ? CacheBytesOf(d.Data.Item2) : null) : default);
         }
-        if (compare && SameAsCache(bytes, shownIndex))
+        if (compare && SameAsCache(bytes, token, shownIndex))
             return;
         IsShowingCachedWorks = false;
         Apply(data);
         if (!compare)
-            UpdateWorksCacheLater(data.Item2); // ふつうの読み直し（走査のあとなど）は、出してから裏でキャッシュを書き換える
+            UpdateWorksCacheLater(data.Item2, token: token); // ふつうの読み直し（走査のあとなど）は、出してから裏でキャッシュを書き換える
     }
 
     /// <summary>一覧の作品を読み直す・差し替えるたびに増やす（読んでいる途中の読み直しに、内容が古くなったと知らせる）。</summary>
@@ -1089,9 +1098,13 @@ public sealed partial class ShellViewModel : ObservableObject
         PublishLibrary(ids); // 2026-11-18: タブを分けた窓にも知らせる
     }
 
-    private (IReadOnlyList<RootStatus>, IReadOnlyList<WorkSummary>, FolderPolicyResolver, IReadOnlyList<TagInfo>,
-        IReadOnlyList<FolderFormat>) LoadSnapshot()
+    /// <summary>DB から全部を読む。Token は読む前に受け取った DB の印（キャッシュに書く。2026-11-19）。</summary>
+    private ((IReadOnlyList<RootStatus>, IReadOnlyList<WorkSummary>, FolderPolicyResolver, IReadOnlyList<TagInfo>,
+        IReadOnlyList<FolderFormat>) Data, string? Token) LoadSnapshot()
     {
+        // 印は読む前に受け取る（読んでいる途中の書き込みでも印が消えるので、古い一覧に新しい印が付くことはない）
+        var token = _library.BeginWorksSnapshot();
+        Interlocked.Increment(ref _fullLoadCount);
         // 2026-11-12 ユーザー指摘「音声のメディア別が崩れすぎてる」: ファイルが消えた作品（見つからない）は一覧に出さない。
         // フォルダーの名前を変えたあとの古いパスの作品が、自動のタグが付いているので消されずに残り、新しい作品の横に並んでいた（全体で約 9 万件）。
         // DB には残す（ファイルが戻れば同じ作品としてタグ・お気に入りごと戻る）。
@@ -1101,7 +1114,7 @@ public sealed partial class ShellViewModel : ObservableObject
         Volatile.Write(ref _tagIndex, index);
         // タグの件数は DB で数えず、出す作品から数える（起動のキャッシュから出すときと同じ。見つからない作品の分を数えない）
         var counts = index.Counts.ToDictionary(c => TagNames.Key(c.Name), c => c.Count, StringComparer.Ordinal);
-        return (_library.GetRoots(), works, _library.GetFolderPolicies(), _library.GetTagInfos(counts), _library.GetFolderFormats());
+        return ((_library.GetRoots(), works, _library.GetFolderPolicies(), _library.GetTagInfos(counts), _library.GetFolderFormats()), token);
     }
 
     private void Apply((IReadOnlyList<RootStatus> Roots, IReadOnlyList<WorkSummary> Works, FolderPolicyResolver Policies, IReadOnlyList<TagInfo> Tags,
@@ -1121,6 +1134,7 @@ public sealed partial class ShellViewModel : ObservableObject
             .Where(r => r.LoadedThumbnail is not null)
             .ToDictionary(r => r.Work.Id, r => (r.Work, r.LoadedThumbnail!));
         _rowCache.Clear();
+        _thumbnailBudget.Clear(); // 引き継いだ絵は、新しい行に渡したときに数え直す（持っている数は上限のまま）
         TagItems = MakeTagItems(data.Tags); // v0.69.0: 代表の作品（カードの絵）を選ぶので、作品と一覧の行を作り直してから
         if (_location.RootId is { } rootId && rootId != FolderLocation.Disk && _roots.All(r => r.Root.Id != rootId))
             _location = FolderLocation.Top;
@@ -1214,7 +1228,7 @@ public sealed partial class ShellViewModel : ObservableObject
             return row;
         Action<WorkRow>? request = _thumbnails is null ? null : r => _ = LoadThumbnailAsync(r);
         var root = _roots.FirstOrDefault(r => r.Root.Id == work.RootId);
-        row = root is null ? new WorkRow(work, "?", RootState.Offline) : new WorkRow(work, root.Root.DisplayName, root.State, request);
+        row = root is null ? new WorkRow(work, "?", RootState.Offline) : new WorkRow(work, root.Root.DisplayName, root.State, request, _thumbnailBudget);
         (row.IsBlurred, row.BlurRadius) = (ShouldBlur(work), BlurRadius);
         if (_thumbnailCarry.Remove(work.Id, out var carried) && carried.Work.RootId == work.RootId
             && carried.Work.SourcePath == work.SourcePath && carried.Work.SizeBytes == work.SizeBytes)

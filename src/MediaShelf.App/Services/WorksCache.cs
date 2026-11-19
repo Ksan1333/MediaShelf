@@ -171,28 +171,53 @@ public static class WorksCache
         }
     }
 
+    // ファイルの形（2026-11-19）: 「MSWT」＋ DB の印（文字列。なければ空）＋ Serialize の中身。
+    // 印は DB から読んだ一覧のときだけ書く（CatalogDatabase.BeginWorksSnapshot）。起動したとき DB の印が同じなら、DB を読み直さない。
+    // 前の形（Serialize の中身だけ。「MSWC」で始まる）も読む（印はなし）。
+    private static ReadOnlySpan<byte> FileMagic => "MSWT"u8;
+
+    /// <summary>キャッシュのファイルの中身。Payload は Serialize の結果、Token は書いたときの DB の印（なければ null）。</summary>
+    public sealed record CacheFile(byte[] Payload, string? Token);
+
+    /// <summary>比べるための中身の指紋（中身のバイト列を持ち続けない）。</summary>
+    public static byte[] Hash(byte[] payload) => System.Security.Cryptography.SHA256.HashData(payload);
+
     /// <summary>キャッシュのファイルを読む（ない・読めなければ null）。</summary>
-    public static byte[]? ReadFile(string dataDirectory)
+    public static CacheFile? ReadFile(string dataDirectory)
     {
         try
         {
             var path = Path.Combine(dataDirectory, FileName);
-            return File.Exists(path) ? File.ReadAllBytes(path) : null;
+            if (!File.Exists(path))
+                return null;
+            var data = File.ReadAllBytes(path);
+            if (data.Length < 5 || !data.AsSpan(0, 4).SequenceEqual(FileMagic))
+                return new CacheFile(data, null); // 前の形
+            using var reader = new BinaryReader(new MemoryStream(data, 4, data.Length - 4), System.Text.Encoding.UTF8);
+            var token = reader.ReadString();
+            var start = 4 + (int)reader.BaseStream.Position;
+            return new CacheFile(data[start..], token.Length == 0 ? null : token);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or EndOfStreamException or FormatException)
         {
             return null;
         }
     }
 
     /// <summary>キャッシュのファイルを書き換える（一時ファイルに書いてから置き換える。書けなくても動作には困らないので黙って諦める）。</summary>
-    public static void WriteFile(string dataDirectory, byte[] data)
+    public static void WriteFile(string dataDirectory, byte[] payload, string? token)
     {
         var path = Path.Combine(dataDirectory, FileName);
         var temp = path + ".tmp";
         try
         {
-            File.WriteAllBytes(temp, data);
+            using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
+            using (var writer = new BinaryWriter(stream, System.Text.Encoding.UTF8))
+            {
+                writer.Write(FileMagic);
+                writer.Write(token ?? "");
+                writer.Write(payload);
+            }
             File.Move(temp, path, overwrite: true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

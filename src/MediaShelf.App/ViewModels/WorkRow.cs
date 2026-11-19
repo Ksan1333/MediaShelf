@@ -176,7 +176,8 @@ public sealed record GroupCrumb(string Label, GroupCrumbTarget Target, string? K
 }
 
 /// <summary>一覧の 1 作品。サムネイルは初めて表示されたとき（Thumbnail を読まれたとき）に読み込みを依頼する。</summary>
-public sealed partial class WorkRow(WorkSummary work, string rootName, RootState rootState, Action<WorkRow>? requestThumbnail = null)
+public sealed partial class WorkRow(WorkSummary work, string rootName, RootState rootState, Action<WorkRow>? requestThumbnail = null,
+    ThumbnailBudget? thumbnailBudget = null)
     : GalleryItem
 {
     private ImageSource? _thumbnail;
@@ -418,6 +419,8 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
                 _thumbnailRequested = true;
                 requestThumbnail(this);
             }
+            else if (_thumbnail is not null)
+                thumbnailBudget?.Touch(this); // 見えている（描くたびに読まれる）ものは手放さない
             return _thumbnail;
         }
     }
@@ -432,8 +435,24 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
     {
         _thumbnailRequested = true;
         _thumbnail = image;
+        if (image is not null)
+            thumbnailBudget?.Touch(this);
+        else
+            thumbnailBudget?.Forget(this);
         OnPropertyChanged(nameof(Thumbnail));
         OnPropertyChanged(nameof(HasThumbnail));
+    }
+
+    /// <summary>
+    /// 持っているサムネイルを手放す（ThumbnailBudget が上限を超えたとき。2026-11-19）。画面には知らせない:
+    /// 今描いている絵はそのまま残り、カードが作り直されて Thumbnail を読み直したときに、ディスクのキャッシュから読み直す。
+    /// </summary>
+    internal void ReleaseThumbnail()
+    {
+        if (_thumbnail is null || requestThumbnail is null)
+            return; // 読み直せない行（ライブラリの外など）は手放さない
+        _thumbnail = null;
+        _thumbnailRequested = false;
     }
 
     public static string FormatSize(long bytes)
@@ -447,6 +466,81 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
             unit++;
         }
         return unit == 0 ? $"{bytes} B" : value.ToString("0.0", CultureInfo.InvariantCulture) + " " + units[unit];
+    }
+}
+
+/// <summary>
+/// 読み込んだサムネイルを持っておく数の上限（2026-11-19）。前は一度出した作品のサムネイル（横 400px）を、画面の外に出ても
+/// 一覧を読み直すまで持ち続けていて、スクロールするほどメモリが増えていた。最近出したものから Capacity 個だけを持ち、古いものは手放す
+/// （ディスクのキャッシュがあるので、また出たときにすぐ読み直せる）。どのスレッドから呼んでもよい。
+/// </summary>
+public sealed class ThumbnailBudget(int capacity)
+{
+    /// <summary>アプリで使う上限（画面いっぱいの小さいカードより多く、横 400px の絵で数百 MB を超えない数）。</summary>
+    public const int DefaultCapacity = 300;
+
+    private readonly LinkedList<WorkRow> _order = new();
+    private readonly Dictionary<WorkRow, LinkedListNode<WorkRow>> _nodes = new(ReferenceEqualityComparer.Instance);
+    private readonly object _gate = new();
+
+    public int Capacity { get; } = capacity;
+
+    /// <summary>今持っているサムネイルの数。</summary>
+    public int Count
+    {
+        get
+        {
+            lock (_gate)
+                return _nodes.Count;
+        }
+    }
+
+    /// <summary>row のサムネイルを使った（いちばん新しくする）。上限を超えたら古いものを手放す。</summary>
+    internal void Touch(WorkRow row)
+    {
+        List<WorkRow>? released = null;
+        lock (_gate)
+        {
+            if (_nodes.TryGetValue(row, out var node))
+            {
+                if (node != _order.Last)
+                {
+                    _order.Remove(node);
+                    _order.AddLast(node);
+                }
+                return;
+            }
+            _nodes[row] = _order.AddLast(row);
+            while (_nodes.Count > Capacity && _order.First is { } oldest)
+            {
+                _order.RemoveFirst();
+                _nodes.Remove(oldest.Value);
+                (released ??= []).Add(oldest.Value);
+            }
+        }
+        if (released is not null)
+            foreach (var old in released)
+                old.ReleaseThumbnail();
+    }
+
+    /// <summary>row を数えない（サムネイルがなくなった）。</summary>
+    internal void Forget(WorkRow row)
+    {
+        lock (_gate)
+        {
+            if (_nodes.Remove(row, out var node))
+                _order.Remove(node);
+        }
+    }
+
+    /// <summary>全部を数えなくする（一覧を作り直したとき。古い行の絵は呼ぶ側が引き継ぐ）。</summary>
+    public void Clear()
+    {
+        lock (_gate)
+        {
+            _nodes.Clear();
+            _order.Clear();
+        }
     }
 }
 

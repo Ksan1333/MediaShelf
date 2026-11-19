@@ -84,6 +84,14 @@ public sealed class LoadingIndicator : Control
         };
         Unloaded += (_, _) => { delay.Stop(); spin.BeginAnimation(RotateTransform.AngleProperty, null); };
         Loaded += (_, _) => Update();
+        // 2026-11-19: 親が隠れた（ほかのタブ・閉じた欄）ら回すのを止め、また見えたら回す（隠れても回し続けて CPU を使っていた）
+        IsVisibleChanged += (_, e) =>
+        {
+            if (e.NewValue is true && IsActive && Visibility == Visibility.Visible)
+                StartSpin();
+            else if (e.NewValue is false)
+                spin.BeginAnimation(RotateTransform.AngleProperty, null);
+        };
     }
 
     protected override int VisualChildrenCount => 1;
@@ -126,9 +134,12 @@ public sealed class LoadingIndicator : Control
     void Show()
     {
         Visibility = Visibility.Visible;
+        StartSpin();
+    }
+
+    void StartSpin() =>
         spin.BeginAnimation(RotateTransform.AngleProperty,
             new DoubleAnimation(0, 360, new Duration(TimeSpan.FromSeconds(0.9))) { RepeatBehavior = RepeatBehavior.Forever });
-    }
 
     void OnTextChanged(string? text)
     {

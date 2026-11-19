@@ -78,10 +78,9 @@ public sealed partial class ShellViewModel
                     .Select(t => (Item: t, Count: counts.GetValueOrDefault(TagNames.Key(t.Name))))
                     .Where(t => t.Count > 0)
                     .OrderByDescending(t => t.Count)
-                    .Select(t => new TagItem(t.Item.Info with { Count = t.Count })
-                    {
-                        Cover = index.Covers.TryGetValue(TagNames.Key(t.Item.Name), out var cover) ? RowFor(cover) : null,
-                    })
+                    .Select(t => index.Covers.TryGetValue(TagNames.Key(t.Item.Name), out var cover)
+                        ? new TagItem(t.Item.Info with { Count = t.Count }) { CoverSource = () => RowFor(cover) }
+                        : new TagItem(t.Item.Info with { Count = t.Count }))
                     .ToList();
                 NotifyTagItemsShown();
             }
