@@ -28,6 +28,10 @@ pub enum ComfyError {
     Lost,
     #[error("ComfyUI が投入を受け付けませんでした: {0}")]
     Rejected(String),
+    /// 投入したワークフローのモデル・LoRA などが ComfyUI の一覧にない（素材の画面で OFF にした・消した・名前を変えた）。
+    /// `input` は ComfyUI の入力の名前（lora_name・ckpt_name など）、`name` は指定したファイル（models からの場所）
+    #[error("ComfyUI に{}「{}」がありません。素材の画面で OFF にしたか、ファイルが消えています。ON に戻すか、使うのをやめてください", model_kind_label(input), short_file(name))]
+    MissingModel { input: String, name: String },
     #[error("ComfyUI の応答を読めませんでした: {0}")]
     BadResponse(String),
     #[error("生成が失敗しました: {0}")]
@@ -36,6 +40,68 @@ pub enum ComfyError {
     Timeout(u64),
     #[error("生成結果に画像がありません")]
     NoImage,
+}
+
+/// ComfyUI の入力の名前から、ファイルの種類（画面に出す名前）。モデルのファイルを選ぶ入力でなければ None
+pub fn model_input_kind(input: &str) -> Option<&'static str> {
+    Some(match input {
+        "lora_name" => "LoRA",
+        "ckpt_name" | "unet_name" => "モデル",
+        "vae_name" => "VAE",
+        "clip_name" | "clip_name1" | "clip_name2" | "clip_name3" => "テキストエンコーダー",
+        "control_net_name" => "ControlNet",
+        "model_name" => "アップスケールのモデル",
+        _ => return None,
+    })
+}
+
+fn model_kind_label(input: &str) -> &'static str {
+    model_input_kind(input).unwrap_or("ファイル")
+}
+
+/// models からの場所のうち、ファイル名だけ
+fn short_file(name: &str) -> &str {
+    name.rsplit(['\\', '/']).next().unwrap_or(name)
+}
+
+/// `/prompt` が拒んだときの返事（`error` と、ノードごとの `node_errors`）から、分かりやすいエラーにする。
+/// モデル・LoRA が一覧にないときは MissingModel（夜なべは、その LoRA を外して続けられる）、
+/// ほかは ComfyUI の文に、どのノードの何がだめだったか（最初の 2 つまで）を添える
+pub fn rejection(body: &Value) -> ComfyError {
+    let mut notes: Vec<String> = Vec::new();
+    if let Some(nodes) = body.get("node_errors").and_then(Value::as_object) {
+        for node in nodes.values() {
+            let class = node.get("class_type").and_then(Value::as_str).unwrap_or_default();
+            for err in node.get("errors").and_then(Value::as_array).into_iter().flatten() {
+                let extra = err.get("extra_info");
+                let input = extra.and_then(|x| x.get("input_name")).and_then(Value::as_str).unwrap_or_default();
+                let received = extra.and_then(|x| x.get("received_value")).and_then(Value::as_str);
+                if err.get("type").and_then(Value::as_str) == Some("value_not_in_list") && model_input_kind(input).is_some() {
+                    if let Some(name) = received {
+                        return ComfyError::MissingModel { input: input.to_string(), name: name.to_string() };
+                    }
+                }
+                let message = err.get("message").and_then(Value::as_str).unwrap_or_default();
+                let details = err.get("details").and_then(Value::as_str).unwrap_or_default();
+                let text = [message, details].iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join(": ");
+                if !text.is_empty() {
+                    notes.push(if class.is_empty() { text } else { format!("{class}: {text}") });
+                }
+            }
+        }
+    }
+    let message = body
+        .get("error")
+        .and_then(|e| e.get("message"))
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .unwrap_or_else(|| body.to_string());
+    if notes.is_empty() {
+        ComfyError::Rejected(message)
+    } else {
+        notes.truncate(2);
+        ComfyError::Rejected(format!("{message}（{}）", notes.join("／")))
+    }
 }
 
 /// `/view` で取得するための画像の場所。
@@ -697,13 +763,7 @@ impl ComfyClient {
             .await
             .map_err(|e| ComfyError::BadResponse(e.to_string()))?;
         if !ok {
-            let msg = body
-                .get("error")
-                .and_then(|e| e.get("message"))
-                .and_then(Value::as_str)
-                .map(str::to_string)
-                .unwrap_or_else(|| body.to_string());
-            return Err(ComfyError::Rejected(msg));
+            return Err(rejection(&body));
         }
         body.get("prompt_id")
             .and_then(Value::as_str)
@@ -870,6 +930,59 @@ impl ComfyClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// OFF にした LoRA を使った投入を ComfyUI が拒んだときの返事（2026-11-19 に夜なべで起きた形）
+    fn missing_lora_body() -> Value {
+        json!({
+            "error": {"type": "prompt_outputs_failed_validation", "message": "Prompt outputs failed validation", "details": "", "extra_info": {}},
+            "node_errors": {"kiln_lora_1": {
+                "errors": [{
+                    "type": "value_not_in_list",
+                    "message": "Value not in list",
+                    "details": "lora_name: 'Anima\\LidaZA_AnimaBaseV10_byKonan.safetensors' not in (list of length 79)",
+                    "extra_info": {"input_name": "lora_name", "input_config": null, "received_value": "Anima\\LidaZA_AnimaBaseV10_byKonan.safetensors"}
+                }],
+                "dependent_outputs": ["9"],
+                "class_type": "LoraLoader"
+            }}
+        })
+    }
+
+    #[test]
+    fn missing_lora_is_reported_by_name() {
+        match rejection(&missing_lora_body()) {
+            ComfyError::MissingModel { input, name } => {
+                assert_eq!(input, "lora_name");
+                assert_eq!(name, "Anima\\LidaZA_AnimaBaseV10_byKonan.safetensors");
+            }
+            other => panic!("MissingModel のはず: {other:?}"),
+        }
+        let text = rejection(&missing_lora_body()).to_string();
+        assert!(text.contains("LoRA「LidaZA_AnimaBaseV10_byKonan.safetensors」がありません"), "{text}");
+        assert!(text.contains("OFF"), "{text}");
+    }
+
+    #[test]
+    fn other_rejections_keep_the_node_details() {
+        // サンプラーの名前の間違いは、モデルのファイルではないので MissingModel にしない
+        let body = json!({
+            "error": {"message": "Prompt outputs failed validation"},
+            "node_errors": {"3": {"class_type": "KSampler", "errors": [{
+                "type": "value_not_in_list", "message": "Value not in list",
+                "details": "sampler_name: 'nope' not in [...]",
+                "extra_info": {"input_name": "sampler_name", "received_value": "nope"}
+            }]}}
+        });
+        match rejection(&body) {
+            ComfyError::Rejected(m) => assert_eq!(m, "Prompt outputs failed validation（KSampler: Value not in list: sampler_name: 'nope' not in [...]）"),
+            other => panic!("Rejected のはず: {other:?}"),
+        }
+        // node_errors がなければ、ComfyUI の文のまま
+        match rejection(&json!({"error": {"message": "Value not in list: ckpt_name"}})) {
+            ComfyError::Rejected(m) => assert_eq!(m, "Value not in list: ckpt_name"),
+            other => panic!("Rejected のはず: {other:?}"),
+        }
+    }
 
     #[test]
     fn reads_video_and_temp_outputs_per_node() {

@@ -248,7 +248,7 @@ async fn drive(
                     }
                 }
             }
-            Err(e @ (ComfyError::Unreachable(_) | ComfyError::NotResponding(_) | ComfyError::Rejected(_))) => {
+            Err(e @ (ComfyError::Unreachable(_) | ComfyError::NotResponding(_) | ComfyError::Rejected(_) | ComfyError::MissingModel { .. })) => {
                 message = Some(e.to_string());
                 break "error";
             }

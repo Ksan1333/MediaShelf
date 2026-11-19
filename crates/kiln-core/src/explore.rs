@@ -395,6 +395,20 @@ impl Picker {
         self.rng.beta(1.0 + g, 1.0 + b)
     }
 
+    /// 候補から LoRA を外す（素材の画面で OFF にした・消したなどで ComfyUI にない LoRA を、夜なべの途中で除く）。
+    /// 区切り（\ と /）と大文字・小文字の違いは同じとみなす。外したら true
+    pub fn drop_lora(&mut self, name: &str) -> bool {
+        let key = |s: &str| s.trim().replace('/', "\\").to_lowercase();
+        let target = key(name);
+        let count = |c: &Explore| c.loras.len() + c.lora_groups.iter().map(|g| g.loras.len()).sum::<usize>();
+        let before = count(&self.cfg);
+        self.cfg.loras.retain(|l| key(&l.name) != target);
+        for g in &mut self.cfg.lora_groups {
+            g.loras.retain(|l| key(&l.name) != target);
+        }
+        count(&self.cfg) < before
+    }
+
     /// 強さの候補から 1 つ（学ぶときは引いた値の大きいもの）
     fn pick_strength(&mut self, l: &ExploreLora) -> f32 {
         let strengths = if self.cfg.strengths.is_empty() { vec![0.8] } else { self.cfg.strengths.clone() };
@@ -568,6 +582,32 @@ mod tests {
         let old: Explore = serde_json::from_str(r#"{"loras":[{"name":"x"}],"loraMin":1,"loraMax":1}"#).unwrap();
         assert!(old.lora_groups.is_empty());
         assert_eq!(Picker::new(old, &[], 1).pick().loras.len(), 1);
+    }
+
+    #[test]
+    fn dropped_lora_is_never_picked_again() {
+        let lora = |n: &str| ExploreLora { name: n.into(), trigger: None };
+        let mut c = cfg(false);
+        c.lora_groups = vec![
+            LoraGroup { name: "A".into(), loras: vec![lora("Anima\\a1.safetensors"), lora("Anima\\LidaZA.safetensors")] },
+            LoraGroup { name: "B".into(), loras: vec![lora("Anima/LidaZA.safetensors")] },
+        ];
+        let mut p = Picker::new(c, &[], 5);
+        // 区切りと大文字・小文字が違っても同じ LoRA として外す。2 回目は外すものがない
+        assert!(p.drop_lora("anima/lidaza.safetensors"));
+        assert!(!p.drop_lora("Anima\\LidaZA.safetensors"));
+        for _ in 0..200 {
+            let combo = p.pick();
+            // B 組は空になったので、A 組の残りの 1 つだけ
+            assert_eq!(combo.loras.len(), 1, "{combo:?}");
+            assert_eq!(combo.loras[0].name, "Anima\\a1.safetensors");
+        }
+        // 前の形（組なし）の候補からも外せる。全部なくなれば LoRA なしで焼く
+        let mut old = cfg(false);
+        old.loras = vec![lora("x.safetensors")];
+        let mut p = Picker::new(old, &[], 2);
+        assert!(p.drop_lora("x.safetensors"));
+        assert!(p.pick().loras.is_empty());
     }
 
     #[test]

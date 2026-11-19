@@ -4549,9 +4549,19 @@ button.pot {
 
 /* 一覧をスクロールしても、右の欄（選んだ作例）は見えたまま。欄が窓より高ければ欄の中でスクロールする。
  * 右の欄そのものを貼り付ける（中の .ref-detail を貼り付けても、欄が同じ高さなので動けない）。
- * 横に並んでいる（一覧 520 + 右の欄 340 + すき間 20）ときだけ。窓が狭く、右の欄が一覧の下に回るときは流す */
+ * 横に並んでいる（一覧 300 + 右の欄 560 + すき間 20）ときだけ。窓が狭く、右の欄が一覧の下に回るときは流す */
 .refs-columns {
   container-type: inline-size;
+}
+
+/* 右の欄（選んだ画像の中身）をスクロールせずに全部見せたいので、右の欄を広めに取り、余った幅は主に一覧に回す（2026-11-19）。
+ * 窓 1280px で右の欄 約 580px（画像の横に情報が並ぶ）、窓 2560px で 約 840px */
+.refs-columns > .col-main {
+  flex: 4 1 300px;
+}
+
+.refs-columns > .refs-side {
+  flex: 1 1 560px;
 }
 
 @container (min-width: 880px) {
@@ -4771,37 +4781,55 @@ button.pot {
   display: block;
 }
 
-/* 窯出しの画像の詳細: 同じ設定の作例 */
+/* 窯出しの画像の詳細: 同じ設定の作例。小さな縮小版を 1 列だけ並べる（入りきらないぶんは隠し、「ビュワーで見る」で見る）。
+ * 重なり（%）は縮小版の上に、同じ設定とプロンプトはポインターを当てると出る */
 .same-refs {
   list-style: none;
   margin: 0;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(auto-fill, minmax(58px, 1fr));
+  grid-template-rows: auto;
+  grid-auto-rows: 0;
+  column-gap: 6px;
+  row-gap: 0;
+  overflow: clip;
+}
+
+.same-refs-section {
+  padding-top: 8px;
+  gap: 6px;
+}
+
+.same-refs-section h3 {
+  font-size: 13px;
+}
+
+.same-refs-section .btn.small {
+  min-height: 26px;
 }
 
 .same-ref {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+  position: relative;
+  display: block;
   width: 100%;
-  padding: 6px;
+  max-width: 84px;
+  padding: 0;
   border: none;
-  border-radius: 10px;
+  border-radius: 8px;
+  overflow: hidden;
   background: var(--panel-2);
-  color: var(--text);
-  text-align: left;
   cursor: pointer;
 }
 
-.same-ref:hover {
-  background: var(--panel-3);
+.same-ref:hover img,
+.same-ref:hover video {
+  filter: brightness(1.12);
 }
 
 .same-ref:focus-visible {
   outline: 2px solid var(--accent);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
 .same-ref img,
@@ -4810,21 +4838,20 @@ button.pot {
   width: 100%;
   aspect-ratio: 3 / 4;
   object-fit: cover;
-  border-radius: 8px;
   background: var(--panel-3);
 }
 
-.same-ref-text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+.same-ref-pct {
+  position: absolute;
+  left: 3px;
+  bottom: 3px;
+  padding: 0 5px;
+  border-radius: 6px;
+  background: rgba(12, 10, 8, 0.72);
+  color: #ffffff;
   font-size: 13px;
-  line-height: 1.45;
-}
-
-.same-ref-text span {
-  color: var(--sub);
-  overflow-wrap: anywhere;
+  font-weight: 600;
+  line-height: 1.5;
 }
 
 /* ---- 作例の投稿者・投稿（RefInfo.tsx。窯出しの作例とビュワーの情報の欄） ---- */
@@ -5257,6 +5284,245 @@ button.pot {
 }
 .ref-big-open .ref-big {
   display: block;
+}
+
+/* ---- 窯出しの右の欄（焼いた画像を 1 枚選んだとき）: スクロールせずに全部見えるようにする（2026-11-19） ----
+ * 欄（.refs-side）の高さいっぱいにカードを広げ、画像の枠だけが残りの高さに合わせて伸び縮みする
+ * （画像より縦長にはしない。それでも入らない低い窓では、カードの中でスクロールする）。
+ * カードの中の幅が 520px 以上なら、画像の横に判定・★・★の付け方・生成の設定を並べる。操作は小さなボタンにする */
+.refs-side > .out-detail {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.out-detail {
+  container-type: inline-size;
+  gap: 8px;
+  padding: 16px;
+}
+
+/* 元の画像・アップスケール後の切り替え（小さめ） */
+.out-detail .segmented button {
+  min-height: 30px;
+  font-size: 13px;
+}
+
+/* 幅が狭いときは、中の部品をそのままカードに縦に並べる */
+.out-detail-top,
+.out-detail-info {
+  display: contents;
+}
+
+.out-detail-figure {
+  --fig-w: 100cqi;
+  position: relative;
+  flex: 1 1 340px;
+  min-height: 160px;
+  max-height: calc(var(--fig-w) * var(--ar, 1.5));
+  overflow: hidden;
+}
+
+.out-detail-figure .ref-big {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+}
+
+@container (min-width: 520px) {
+  .out-detail-top {
+    display: grid;
+    grid-template-columns: minmax(0, 46fr) minmax(0, 54fr);
+    gap: 16px;
+    flex: 1 1 auto;
+    align-items: start;
+  }
+
+  .out-detail-info {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .out-detail-figure {
+    --fig-w: calc((100cqi - 16px) * 0.46);
+    align-self: stretch;
+    min-height: 240px;
+  }
+}
+
+/* ★の付け方（付けた★・ポインターのある★の行を目立たせる） */
+.rate-guide {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--panel-2);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.rate-guide ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.rate-guide li {
+  display: grid;
+  grid-template-columns: 2.2em 4.4em minmax(0, 1fr);
+  align-items: baseline;
+  gap: 6px;
+  padding: 0 6px;
+  border-radius: 6px;
+  color: var(--sub);
+}
+
+.rate-guide li.on {
+  background: var(--panel-3);
+  color: var(--text);
+}
+
+.rate-guide-n {
+  color: var(--warn);
+  font-weight: 700;
+}
+
+.rate-guide li strong {
+  color: var(--text);
+}
+
+.rate-guide p {
+  margin: 2px 0 0;
+  color: var(--sub);
+}
+
+/* 生成の設定（項目と値を横に。長い値は 1 行を使い、短い値は幅があれば 2 つずつ並べる） */
+.out-settings {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 3px 14px;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.out-settings > div {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+
+.out-settings > div.wide {
+  grid-column: 1 / -1;
+}
+
+.out-settings dt {
+  flex: 0 0 auto;
+  color: var(--sub);
+}
+
+.out-settings dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* プロンプト・ネガティブ（長ければ枠の中でスクロール） */
+.out-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.out-text-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.out-text .label-text {
+  font-size: 13px;
+  color: var(--sub);
+}
+
+.out-detail .civ-text {
+  padding: 8px 10px;
+  font-size: 13px;
+  line-height: 1.55;
+  max-height: calc(13px * 1.55 * 4 + 16px);
+}
+
+.out-detail .civ-text.neg {
+  max-height: calc(13px * 1.55 * 2 + 16px);
+}
+
+.out-tags summary {
+  cursor: pointer;
+}
+
+.out-tags p {
+  margin: 6px 0 0;
+}
+
+.out-detail .out-review {
+  padding: 10px 12px;
+  gap: 4px;
+}
+
+.out-review-hint {
+  margin-left: 6px;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--sub);
+}
+
+.out-actions {
+  gap: 6px;
+}
+
+/* 言葉で直す欄の小さい形（窯出しの右の欄） */
+.words-fix.compact {
+  gap: 6px;
+  padding: 10px 12px;
+}
+
+.words-fix.compact .words-fix-title {
+  font-size: 13px;
+}
+
+.words-fix.compact .words-fix-row {
+  flex-wrap: nowrap;
+}
+
+.words-fix.compact .words-fix-row .input {
+  flex: 1 1 auto;
+  min-height: 32px;
+  height: 32px;
+  padding: 4px 10px;
+  font-size: 13px;
+}
+
+.words-fix.compact .words-fix-examples {
+  align-items: center;
+}
+
+.words-fix.compact .check-line {
+  margin-right: 4px;
+  font-size: 13px;
+}
+
+.words-fix.compact .check-line input {
+  width: 16px;
+  height: 16px;
 }
 
 /* ---- 画像生成を楽に: 依頼文だけで焼く・モデルに合わせる・言葉で直す（2026-11-18） ---- */

@@ -21,9 +21,11 @@ interface Props {
   keepSeed?: { value: boolean; onChange: (v: boolean) => void };
   /** 直す。true を返したら欄を空にする */
   onSubmit: (instruction: string) => Promise<boolean>;
+  /** 小さく出す（窯出しの右の欄。例は 3 つにし、「構図を残す」の説明はポインターを当てたときに出す） */
+  compact?: boolean;
 }
 
-export function WordsFix({ id, title, action, busy, blocked, blockedAction, keepSeed, onSubmit }: Props) {
+export function WordsFix({ id, title, action, busy, blocked, blockedAction, keepSeed, onSubmit, compact = false }: Props) {
   const [text, setText] = useState("");
   const can = !busy && !blocked && !!text.trim();
   async function submit() {
@@ -32,29 +34,35 @@ export function WordsFix({ id, title, action, busy, blocked, blockedAction, keep
   }
   return (
     <form
-      className="words-fix"
+      className={`words-fix${compact ? " compact" : ""}`}
       onSubmit={(e) => {
         e.preventDefault();
         void submit();
       }}
     >
-      <label htmlFor={id} className="words-fix-title">
+      <label htmlFor={id} className={compact ? "visually-hidden" : "words-fix-title"}>
         {title}
       </label>
       <div className="words-fix-row">
-        <input id={id} className="input" value={text} placeholder="例: もっと笑顔に・背景を夜の街に" onChange={(e) => setText(e.target.value)} disabled={!!busy} />
-        <button type="submit" className="btn primary" disabled={!can}>
+        <input id={id} className="input" value={text} placeholder={compact ? `${title}（例: もっと笑顔に・背景を夜の街に）` : "例: もっと笑顔に・背景を夜の街に"} onChange={(e) => setText(e.target.value)} disabled={!!busy} />
+        <button type="submit" className={`btn primary${compact ? " small" : ""}`} disabled={!can}>
           {busy ?? action}
         </button>
       </div>
       <div className="words-fix-examples" role="group" aria-label="書き方の例（押すと欄に足します）">
-        {EXAMPLES.map((x) => (
+        {compact && keepSeed && (
+          <label className="check-line" title="同じシードで焼きます。外すと、シードを変えて別の構図で焼きます">
+            <input type="checkbox" checked={keepSeed.value} onChange={(e) => keepSeed.onChange(e.target.checked)} disabled={!!busy} />
+            構図を残す
+          </label>
+        )}
+        {(compact ? EXAMPLES.slice(0, 3) : EXAMPLES).map((x) => (
           <button key={x} type="button" className="chip toggle-chip" onClick={() => setText((t) => (t.trim() ? `${t.trim()}、${x}` : x))} disabled={!!busy}>
             {x}
           </button>
         ))}
       </div>
-      {keepSeed && (
+      {!compact && keepSeed && (
         <label className="check-line">
           <input type="checkbox" checked={keepSeed.value} onChange={(e) => keepSeed.onChange(e.target.checked)} disabled={!!busy} />
           構図を残す（同じシードで焼く。外すと、シードを変えて別の構図で焼きます）

@@ -353,6 +353,12 @@ pub(crate) fn model_contents(app: &AppHandle, ckpt: &str) -> Option<parts::Conte
 
 /// ComfyUI の失敗を、焼成の画面に出す文にする（原因が分かれば日本語の説明を先に。ComfyUI の文は 1 行目だけ）。
 /// 2 つ目は、何度焼いても同じになる失敗か。
+/// models からの場所が同じファイルか（区切りの \ と /、大文字・小文字の違いは同じとみなす。Windows のファイル名と同じ）
+pub(crate) fn same_model_file(a: &str, b: &str) -> bool {
+    let key = |s: &str| s.trim().replace('/', "\\").to_lowercase();
+    key(a) == key(b)
+}
+
 pub(crate) fn describe_failure(e: &ComfyError) -> (String, bool) {
     let text = e.to_string();
     let first = text.lines().next().unwrap_or_default().trim().to_string();
@@ -993,9 +999,29 @@ async fn drive(app: AppHandle, mut req: RunRequest, wf: Workflow, mut run: Targe
                     }
                 }
             }
-            // 接続できない・長く返事がない・投入を拒否された場合は、続けても同じなので止める。
+            // 夜なべがこの 1 枚に選んだ LoRA が ComfyUI にない（途中で素材の画面で OFF にした・消したなど）:
+            // その LoRA をこの夜なべの候補から外して続ける（焼いていないので、焼き上がり・ひび割れには数えない）。
+            // 元の設定に入れた LoRA や、モデルそのものがないときは、続けても同じなので下で止める
+            Err(ComfyError::MissingModel { ref input, ref name })
+                if input == "lora_name"
+                    && combo.as_ref().is_some_and(|c| c.loras.iter().any(|l| same_model_file(&l.name, name)))
+                    && !req.params.loras.iter().any(|l| same_model_file(&l.name, name))
+                    && picker.as_mut().is_some_and(|p| p.drop_lora(name)) =>
+            {
+                let file = name.rsplit(['\\', '/']).next().unwrap_or(name);
+                // 「notice」で送る（「firing」に文を付けると、焼成の画面が生成の失敗として 1 枚数えてしまう）
+                emit(update(
+                    run_id,
+                    &run,
+                    "notice",
+                    None,
+                    Some(format!("LoRA「{file}」が ComfyUI にありません（素材の画面で OFF にしたなど）。この夜なべの候補から外して続けます")),
+                ));
+                continue;
+            }
+            // 接続できない・長く返事がない・投入を拒否された・モデルがない場合は、続けても同じなので止める。
             // 重い処理で返事が遅いだけなら、ComfyClient::wait_for_images が待つ（ここには来ない）
-            Err(e @ (ComfyError::Unreachable(_) | ComfyError::NotResponding(_) | ComfyError::Rejected(_))) => {
+            Err(e @ (ComfyError::Unreachable(_) | ComfyError::NotResponding(_) | ComfyError::Rejected(_) | ComfyError::MissingModel { .. })) => {
                 error_message = Some(e.to_string());
                 break "error";
             }
