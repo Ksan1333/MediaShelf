@@ -91,6 +91,92 @@ interface PartsPick {
 }
 
 const PARTS_STORE = "kiln.fire.parts";
+const LAST_STORE = "kiln.fire.last";
+
+/** 焼成の画面の設定（再起動しても前回のまま始めるため、この PC の WebView に覚える）。シード・枚数・上限は覚えない */
+interface LastFire {
+  request: string;
+  body: string;
+  draftedFrom: string;
+  draftedBody: string;
+  baseModel: BaseModel;
+  orientation: Orientation;
+  orientationPicked: boolean;
+  checkpoint: string;
+  steps: number;
+  cfg: number;
+  sampler: string;
+  scheduler: string;
+  loras: LoraSpec[];
+  clipSkip: number;
+  hires: HiresSpec | null;
+  hiresSource: string | null;
+  gate: GatePreset;
+  keyTags: string;
+  variables: Record<string, string>;
+  presetNames: string[];
+  importedNegative: string | null;
+  useImportedNegative: boolean;
+  sizeOverride: [number, number] | null;
+  handSize: boolean;
+  initFull: null | "same" | "shrunk";
+  initImage: { path: string; width: number; height: number; denoise: number } | null;
+  upscaleAfter: boolean;
+  workflowId: number | null;
+  afterRokuro: boolean;
+  afterTier: Tier;
+  afterMotion: string;
+}
+
+/** 前回の設定を読む。項目ごとに、型が合わなければ捨てる（その項目は既定のまま） */
+function parseLastFire(text: string | null): Partial<LastFire> {
+  try {
+    const raw = JSON.parse(text ?? "null") as Record<string, unknown> | null;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+    const out: Record<string, unknown> = {};
+    const str = ["request", "body", "draftedFrom", "draftedBody", "baseModel", "orientation", "checkpoint", "sampler", "scheduler", "gate", "keyTags", "afterTier", "afterMotion"];
+    const num = ["steps", "cfg", "clipSkip"];
+    const bool = ["orientationPicked", "useImportedNegative", "handSize", "upscaleAfter", "afterRokuro"];
+    for (const k of str) if (typeof raw[k] === "string") out[k] = raw[k];
+    for (const k of num) if (typeof raw[k] === "number" && Number.isFinite(raw[k])) out[k] = raw[k];
+    for (const k of bool) if (typeof raw[k] === "boolean") out[k] = raw[k];
+    const pair = (v: unknown) => Array.isArray(v) && v.length === 2 && v.every((n) => typeof n === "number" && n > 0);
+    if (Array.isArray(raw.loras)) out.loras = raw.loras.filter((l) => l && typeof l === "object" && typeof (l as LoraSpec).name === "string");
+    if (Array.isArray(raw.presetNames)) out.presetNames = raw.presetNames.filter((n) => typeof n === "string");
+    if (raw.variables && typeof raw.variables === "object" && !Array.isArray(raw.variables)) out.variables = raw.variables;
+    if (raw.hires === null || (raw.hires && typeof raw.hires === "object" && !Array.isArray(raw.hires))) out.hires = raw.hires;
+    if (raw.hiresSource === null || typeof raw.hiresSource === "string") out.hiresSource = raw.hiresSource;
+    if (raw.importedNegative === null || typeof raw.importedNegative === "string") out.importedNegative = raw.importedNegative;
+    if (raw.sizeOverride === null || pair(raw.sizeOverride)) out.sizeOverride = raw.sizeOverride;
+    if (raw.initFull === null || raw.initFull === "same" || raw.initFull === "shrunk") out.initFull = raw.initFull;
+    if (raw.workflowId === null || typeof raw.workflowId === "number") out.workflowId = raw.workflowId;
+    const init = raw.initImage as LastFire["initImage"] | undefined;
+    if (
+      init === null ||
+      (init && typeof init.path === "string" && typeof init.width === "number" && typeof init.height === "number" && typeof init.denoise === "number")
+    )
+      out.initImage = init;
+    return out as Partial<LastFire>;
+  } catch {
+    return {};
+  }
+}
+
+function loadLastFire(): Partial<LastFire> {
+  try {
+    return parseLastFire(localStorage.getItem(LAST_STORE));
+  } catch {
+    return {};
+  }
+}
+
+function saveLastFire(v: LastFire) {
+  try {
+    localStorage.setItem(LAST_STORE, JSON.stringify(v));
+  } catch {
+    /* 覚えられなくても焼ける */
+  }
+}
 
 /** モデルごとに、前に選んだ別に読み込むもの（この PC の WebView に覚える） */
 function loadPartsPick(model: string): Partial<PartsPick> | null {
@@ -239,30 +325,32 @@ export function FireScreen({
   onMode,
 }: Props) {
   // 焼き終えたら、焼き上がりをろくろの予約に入れる（R8）
-  const [afterRokuro, setAfterRokuro] = useState(false);
-  const [afterTier, setAfterTier] = useState<Tier>(rokuroTier);
-  const [afterMotion, setAfterMotion] = useState("");
-  const [presetNames, setPresetNames] = useState<string[]>([]);
+  // 前回の設定（再起動しても前回のまま始める。窯出しなどから読み込んだときは、そちらで上書きする）
+  const [last] = useState(loadLastFire);
+  const [afterRokuro, setAfterRokuro] = useState(last.afterRokuro ?? false);
+  const [afterTier, setAfterTier] = useState<Tier>(last.afterTier ?? rokuroTier);
+  const [afterMotion, setAfterMotion] = useState(last.afterMotion ?? "");
+  const [presetNames, setPresetNames] = useState<string[]>(last.presetNames ?? []);
   const [characters, setCharacters] = useState<Character[]>([]);
   // Civitai から取り込んだネガティブ（押して外せる）
-  const [importedNegative, setImportedNegative] = useState<string | null>(null);
-  const [useImportedNegative, setUseImportedNegative] = useState(true);
+  const [importedNegative, setImportedNegative] = useState<string | null>(last.importedNegative ?? null);
+  const [useImportedNegative, setUseImportedNegative] = useState(last.useImportedNegative ?? true);
   const extraNegative = [
     ...negativePresets.filter((p) => presetNames.includes(p.name)).map((p) => p.tags),
     ...(importedNegative && useImportedNegative ? [importedNegative] : []),
   ].flatMap((tags) => tags.split(/[,\n]/).map((t) => t.trim()).filter(Boolean));
   const extraKey = extraNegative.join(",");
-  const [request, setRequest] = useState("");
+  const [request, setRequest] = useState(last.request ?? "");
   const [drafting, setDrafting] = useState(false);
   const [draftNote, setDraftNote] = useState<string | null>(null);
   // 最後に LLM が考えた本文（手で直していなければ、依頼文を変えたあとの「火を入れる」で考え直す）
-  const [draftedBody, setDraftedBody] = useState("");
+  const [draftedBody, setDraftedBody] = useState(last.draftedBody ?? "");
   // 依頼文がはっきり求めている絵の種類（LLM の答え。選んでいるモデルが向いているかの知らせに使う）
   const [draftStyle, setDraftStyle] = useState<DraftStyle | null>(null);
   // LLM のすすめで構図を変えたら、その構図（メモに出す）
   const [draftOrient, setDraftOrient] = useState<Orientation | null>(null);
   // 構図を手で選んだら、LLM のすすめで変えない
-  const [orientationPicked, setOrientationPicked] = useState(false);
+  const [orientationPicked, setOrientationPicked] = useState(last.orientationPicked ?? false);
   // 言葉で直したときの本文の増減（本文がそのままの間だけ出す）
   const [lastFix, setLastFix] = useState<{ instruction: string; after: string; added: string[]; removed: string[] } | null>(null);
   const [fixing, setFixing] = useState(false);
@@ -272,25 +360,28 @@ export function FireScreen({
   // 本文まわり（LLM・レシピの保存）の失敗は、押したボタンのそばに出す
   const [bodyError, setBodyError] = useState<string | null>(null);
   const [placeholders, setPlaceholders] = useState<Placeholders>({ variables: [], wildcards: [], missing: [] });
-  const [variables, setVariables] = useState<Record<string, string>>({});
+  const [variables, setVariables] = useState<Record<string, string>>(last.variables ?? {});
   // 「レシピに保存」の名前（null なら閉じている）
   const [saveName, setSaveName] = useState<string | null>(null);
-  const [keyTags, setKeyTags] = useState("");
+  const [keyTags, setKeyTags] = useState(last.keyTags ?? "");
   const [fixedSeed, setFixedSeed] = useState<number | null>(null);
-  const [sizeOverride, setSizeOverride] = useState<[number, number] | null>(null);
+  const [sizeOverride, setSizeOverride] = useState<[number, number] | null>(last.sizeOverride ?? null);
   // 解像度の欄で手で決めた大きさ（sizeOverride と同じものなら、手で決めた大きさを使っている）
-  const [manualSize, setManualSize] = useState<[number, number] | null>(null);
+  const [manualSize, setManualSize] = useState<[number, number] | null>(last.handSize && last.sizeOverride ? last.sizeOverride : null);
   const handSize = sizeOverride !== null && sizeOverride === manualSize;
   const setHandSize = (v: [number, number]) => {
     setManualSize(v);
     setSizeOverride(v);
   };
   // img2img のもとの画像（null なら txt2img）。大きさは、焼く大きさを縦横比に合わせるため
-  const [initImage, setInitImage] = useState<{ path: string; width: number; height: number; denoise: number } | null>(null);
+  // 前回の画像は img2img のタブのときだけ出す（txt2img のタブなら、しまっておき、img2img にしたら出す）
+  const [initImage, setInitImage] = useState<{ path: string; width: number; height: number; denoise: number } | null>(
+    genMode === "img2img" ? (last.initImage ?? null) : null,
+  );
   const [initError, setInitError] = useState<string | null>(null);
   // 焼成中の知らせ（タグ判定なしで焼く、など）
   const [runNotice, setRunNotice] = useState<string | null>(null);
-  const [loras, setLoras] = useState<LoraSpec[]>([]);
+  const [loras, setLoras] = useState<LoraSpec[]>(last.loras ?? []);
   // 焼いている途中の LoRA の入れ替え（使うか・候補・何枚ごと など）
   // 夜なべ（1 枚ごとに LoRA・強さ・言葉の組み合わせを変える）。設定はこの PC の WebView に覚える
   const [exploreUi, setExploreUiState] = useState<ExploreUi>(() => {
@@ -322,16 +413,16 @@ export function FireScreen({
   const [availableLoras, setAvailableLoras] = useState<string[]>([]);
   const [loraToAdd, setLoraToAdd] = useState("");
   // Clip skip（1 はモデルのまま）と高解像度化
-  const [clipSkip, setClipSkip] = useState(1);
-  const [hires, setHires] = useState<HiresSpec | null>(null);
+  const [clipSkip, setClipSkip] = useState(last.clipSkip ?? 1);
+  const [hires, setHires] = useState<HiresSpec | null>(last.hires ?? null);
   // Civitai の画像から読み込んだ高解像度化に書かれていたアップスケーラー（アップスケールモデルの一覧が届いたら当てはめ直す）
-  const [hiresSource, setHiresSource] = useState<string | null>(null);
+  const [hiresSource, setHiresSource] = useState<string | null>(last.hiresSource ?? null);
   const [upscaleModels, setUpscaleModels] = useState<string[]>([]);
   // 焼き上がったら、そのつどアップスケールする（窯出しの「アップスケール」と同じ）。いまアップスケールしているところか
-  const [upscaleAfter, setUpscaleAfter] = useState(false);
+  const [upscaleAfter, setUpscaleAfter] = useState(last.upscaleAfter ?? false);
   const [upscalingNow, setUpscalingNow] = useState(false);
   // 焼く大きさを img2img のもとの画像の大きさにしたか（窯出しでアップスケールした画像を仕上げ直すとき。"shrunk" は大きすぎて縮めた）
-  const [initFull, setInitFull] = useState<null | "same" | "shrunk">(null);
+  const [initFull, setInitFull] = useState<null | "same" | "shrunk">(last.initFull ?? null);
   /**
    * LoRA の名前を ComfyUI の一覧の書き方に合わせる。同じ名前がなければ、ファイル名が同じもの（1 つだけのとき）。
    * 一覧にない（ダウンロード中・OFF など）なら null。
@@ -392,7 +483,7 @@ export function FireScreen({
   // 直近の焼成で棄却された理由（改善案の手がかり）
   const [issues, setIssues] = useState<string[]>([]);
   const [workflows, setWorkflows] = useState<WorkflowInfo[]>([]);
-  const [workflowId, setWorkflowId] = useState<number | null>(null);
+  const [workflowId, setWorkflowId] = useState<number | null>(last.workflowId ?? null);
   const reloadWorkflows = () =>
     api
       .listWorkflows()
@@ -488,13 +579,13 @@ export function FireScreen({
   }
   const workflow = workflows.find((w) => w.id === workflowId) ?? null;
   // 本文は空から始める（見本が入っていると、依頼文を書いても見本のまま焼いてしまう）
-  const [body, setBody] = useState("");
+  const [body, setBody] = useState(last.body ?? "");
   // 最後に本文を考えてもらったときの依頼文。今の依頼文と違えば、依頼文はまだ本文に反映されていない
-  const [draftedFrom, setDraftedFrom] = useState("");
-  const [baseModel, setBaseModel] = useState<BaseModel>("illustrious");
-  const [orientation, setOrientation] = useState<Orientation>("portrait");
+  const [draftedFrom, setDraftedFrom] = useState(last.draftedFrom ?? "");
+  const [baseModel, setBaseModel] = useState<BaseModel>(last.baseModel ?? "illustrious");
+  const [orientation, setOrientation] = useState<Orientation>(last.orientation ?? "portrait");
   const [checkpoints, setCheckpoints] = useState<string[]>([]);
-  const [checkpoint, setCheckpoint] = useState("");
+  const [checkpoint, setCheckpoint] = useState(last.checkpoint ?? "");
   // 別に読み込むもの（拡散モデルだけのモデル: Anima など）。選んだモデルに要るか・ComfyUI の一覧・勧めるもの・選んだもの
   const [partsInfo, setPartsInfo] = useState<ModelPartsInfo | null>(null);
   const [partsPick, setPartsPick] = useState<PartsPick>({ te: "", type: "", vae: "" });
@@ -504,15 +595,15 @@ export function FireScreen({
   const partsNeeded = !!partsInfo?.inspected && (partsInfo.needsTextEncoder || partsInfo.needsVae);
   const partsMissing = partsNeeded && ((partsInfo!.needsTextEncoder && !partsPick.te) || (partsInfo!.needsVae && !partsPick.vae));
   const partsDownloading = Object.values(partDl).some((d) => d.state === "waiting" || d.state === "downloading");
-  const [steps, setSteps] = useState(28);
-  const [cfg, setCfg] = useState(5.5);
-  const [sampler, setSampler] = useState("euler_ancestral");
-  const [scheduler, setScheduler] = useState("normal");
+  const [steps, setSteps] = useState(last.steps ?? 28);
+  const [cfg, setCfg] = useState(last.cfg ?? 5.5);
+  const [sampler, setSampler] = useState(last.sampler ?? "euler_ancestral");
+  const [scheduler, setScheduler] = useState(last.scheduler ?? "normal");
   const [samplers, setSamplers] = useState<string[]>(FALLBACK_SAMPLERS);
   const [schedulers, setSchedulers] = useState<string[]>(FALLBACK_SCHEDULERS);
   const [target, setTarget] = useState(4);
   const [maxAttempts, setMaxAttempts] = useState(20);
-  const [gate, setGate] = useState<GatePreset>("standard");
+  const [gate, setGate] = useState<GatePreset>(last.gate ?? "standard");
   const [composed, setComposed] = useState<Composed | null>(null);
   const [size, setSize] = useState<[number, number]>([832, 1216]);
   // 焼く大きさ: 読み込んだ画像の設定 → img2img のもとの画像の縦横比 → ベースモデルと構図から自動
@@ -876,7 +967,8 @@ export function FireScreen({
   // はじめてモデルの一覧が届いたら、決まったモデル（一覧の先頭など）に合わせて設定をそろえる（知らせない）。
   // その前に窯出しなどから設定を読み込んでいたら、そちらを使う
   const [modelsLoaded, setModelsLoaded] = useState(0);
-  const firstAlign = useRef(false);
+  // 前回のモデルと設定を戻したら、はじめの自動のそろえはしない（前回の手で変えた値を上書きしないため）
+  const firstAlign = useRef(!!last.checkpoint);
   useEffect(() => {
     if (modelsLoaded === 0 || firstAlign.current) return;
     firstAlign.current = true;
@@ -1391,7 +1483,75 @@ export function FireScreen({
   const moreSummary = [`上限 ${maxAttempts} 回`, keyTags.trim() ? "タグ判定あり" : "", queued ? "予約あり" : ""].filter(Boolean).join("・");
 
   // タブとのそろえ: txt2img にしたら画像をしまい、img2img に戻したら出す。画像が入ったら img2img のタブにする
-  const stashedInit = useRef<typeof initImage>(null);
+  const stashedInit = useRef<typeof initImage>(genMode === "img2img" ? null : (last.initImage ?? null));
+
+  // 前回の img2img の画像が、もう読めなければ（消した・ドライブを外した）外す
+  useEffect(() => {
+    const path = last.initImage?.path;
+    if (!path) return;
+    api.initImageInfo(path).catch(() => {
+      if (stashedInit.current?.path === path) stashedInit.current = null;
+      setInitImage((cur) => (cur?.path === path ? null : cur));
+      // もとの画像の大きさで焼くつもりだったなら、その大きさもやめる
+      if (last.initFull) {
+        setInitFull(null);
+        setSizeOverride(null);
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // 設定が変わったら覚える（再起動しても前回のまま始める）。打っている間は書かず、止まってから書く
+  const lastFire: LastFire = {
+    request,
+    body,
+    draftedFrom,
+    draftedBody,
+    baseModel,
+    orientation,
+    orientationPicked,
+    checkpoint,
+    steps,
+    cfg,
+    sampler,
+    scheduler,
+    loras,
+    clipSkip,
+    hires,
+    hiresSource,
+    gate,
+    keyTags,
+    variables,
+    presetNames,
+    importedNegative,
+    useImportedNegative,
+    sizeOverride,
+    handSize,
+    initFull,
+    initImage: initImage ?? stashedInit.current,
+    upscaleAfter,
+    workflowId,
+    afterRokuro,
+    afterTier,
+    afterMotion,
+  };
+  const lastFireJson = JSON.stringify(lastFire);
+  const lastFireRef = useRef(lastFire);
+  lastFireRef.current = lastFire;
+  useEffect(() => {
+    const t = window.setTimeout(() => saveLastFire(lastFireRef.current), 400);
+    return () => window.clearTimeout(t);
+  }, [lastFireJson]);
+  // 400 ミリ秒のうちに閉じても、最後の値を覚える
+  useEffect(() => {
+    const flush = () => saveLastFire(lastFireRef.current);
+    window.addEventListener("pagehide", flush);
+    window.addEventListener("beforeunload", flush);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      window.removeEventListener("beforeunload", flush);
+    };
+  }, []);
   const prevMode = useRef(genMode);
   useEffect(() => {
     if (prevMode.current === genMode) return;
