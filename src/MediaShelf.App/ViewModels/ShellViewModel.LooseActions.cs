@@ -54,7 +54,7 @@ public sealed partial class ShellViewModel
                 await LeaveViewerOnlyIfNothingOpenAsync();
                 break;
             case "permanent" when AllowPermanentDelete:
-                await DeleteLooseAsync(targets, permanent: true);
+                await DeleteLoosePermanentlyAsync(targets);
                 break;
             case "copy-name" when single is not null:
                 Copy(Path.GetFileName(single.Work.SourcePath), "名前");
@@ -97,14 +97,11 @@ public sealed partial class ShellViewModel
     /// 先に次の画像へ移り（なければ閉じて）、それからファイルを消す。動画・ZIP・PDF などは閉じてから消す。
     /// 何も開いていなくなったら、ふつうの MediaShelf として動き始める。
     /// </summary>
-    private async Task DeleteLooseAsync(IReadOnlyList<WorkRow> targets, bool permanent)
+    private async Task DeleteLoosePermanentlyAsync(IReadOnlyList<WorkRow> targets)
     {
         var paths = targets.Select(t => t.Work.SourcePath).ToList();
         var label = targets.Count == 1 ? $"「{Path.GetFileName(paths[0])}」" : $"{targets.Count:N0} 個の項目";
-        var confirmed = permanent
-            ? _dialogs.Confirm("完全に削除", $"{label}を完全に削除します。ごみ箱には入らず、元に戻せません。", paths, "完全に削除")
-            : _dialogs.Confirm("ごみ箱へ移す", $"{label}をごみ箱へ移します。", paths, "ごみ箱へ");
-        if (!confirmed)
+        if (!_dialogs.Confirm("完全に削除", $"{label}を完全に削除します。ごみ箱には入らず、元に戻せません。", paths, "完全に削除"))
             return;
 
         var ids = targets.Select(t => t.Work.Id).ToHashSet();
@@ -128,11 +125,11 @@ public sealed partial class ShellViewModel
         _picked.ExceptWith(ids);
 
         var failed = await Task.Run(() => paths
-            .Select(p => (Path: p, Error: permanent ? LibraryService.DeleteLoosePermanently(p) : _library.RecycleLoose(p)))
+            .Select(p => (Path: p, Error: LibraryService.DeleteLoosePermanently(p)))
             .Where(r => r.Error is not null)
             .ToList());
         var done = paths.Count - failed.Count;
-        var verb = permanent ? "完全に削除しました" : "ごみ箱へ移しました";
+        const string verb = "完全に削除しました";
         StatusText = failed.Count == 0
             ? (targets.Count == 1 ? $"{label}を{verb}" : $"{done:N0} 個の項目を{verb}")
             : $"{done:N0} 個の項目を{verb}。{failed.Count:N0} 個は消せませんでした（「{Path.GetFileName(failed[0].Path)}」: {failed[0].Error}）";
