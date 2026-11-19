@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2026-11-19 v2.8.1 起動時・待機中の重さを減らす - MediaShelf 開発ログ</title>
+<link rel="stylesheet" href="devlog.css">
+</head>
+<body>
+<main>
+  <nav class="crumbs"><a href="index.html">開発ログ一覧</a></nav>
+  <h1>v2.8.1 起動時・待機中の重さを減らす</h1>
+  <p class="meta">2026-11-19 ・ コミット <code>97fd93f</code> まで</p>
+
+  <section>
+    <h2>目的</h2>
+    <p>v2.8.0 の「保存のあとの読み直しを軽くする」の続きで、起動したあとと何もしていない間の重さを減らす（詳しくは CHANGELOG の 2.8.1）。</p>
+  </section>
+
+  <section>
+    <h2>画面画像</h2>
+    <figure><img src="img/2026-11-19-v281-main-window.png" alt="メインの窓。左に一覧（サイドバー）、上にタブ"><figcaption>Release 用に作った 2.8.1 の exe で描いたメインの窓。見た目は v2.8.0 と同じ（今回の変更は画面に出ない）。架空のライブラリ（--demo）</figcaption></figure>
+  </section>
+
+  <section>
+    <h2>問題の判断</h2>
+    <p>ユーザーのライブラリの写し（作品 27 万件・DB 1.7 GB）で、起動のたびに裏で 27 万件を DB から読んでキャッシュと比べていた（約 8 秒・一時的に約 300 MB）。比べるためにキャッシュの中身（約 14 MB）をずっと持っていた。さらに、起動のたびに一覧に出る 18 万件すべてに自動のタグの規則を当て直していた（約 3 秒）。</p>
+    <p>待機中は、一度出したカードのサムネイルを読み直すまで持ち続けてスクロールするほどメモリが増え、隠れた画面の回る印・進み具合のバーが CPU を使い続けていた。タブの件数は 1 回の更新で 3 回全作品を数え、タグが 1 万個を超えると絞り込みの一覧を 1 つずつ足すので画面のスレッドが重かった。作者の自動調べは、ブラウザが用意できないと 2 秒ごとにずっと待ち続けていた。</p>
+  </section>
+
+  <section>
+    <h2>直し方</h2>
+    <ul>
+      <li>DB に「作品の一覧が変わったか」の印の表を持たせ、一覧が読む表に書き込みがあると SQLite のトリガーが印を消す（ほかの版やツールの書き込みでも消える）。キャッシュにも同じ印を書き、起動したとき印が同じなら読み直さない（0.003 秒）。スキーマの版は上げない（印の表とトリガーは開くたびに確かめて作る）。</li>
+      <li>キャッシュの中身ではなく指紋（SHA-256）だけを持つ。</li>
+      <li>自動のタグは、規則が読む値の指紋を作品ごとに <code>autotags.state</code> に残し、変わった作品・新しい作品にだけ当てる（約 3 秒 → 0.2 秒）。規則が変わったら一度だけ全部に当て直す。</li>
+      <li>サムネイルは最近出した 300 枚だけ持つ。タグの一覧はまとめて入れ替え、タグのカードの表紙は描かれたときに用意する。タブの件数は作品の一覧が変わったときだけ数える。</li>
+      <li>回る印・進み具合のバー・集めるの回る輪は見えている間だけ動かす。作者の自動調べの待ちは 3 分で諦める。</li>
+    </ul>
+    <p>測った時間は仕様書の 11.5 にまとめた。</p>
+  </section>
+
+  <section>
+    <h2>確認方法</h2>
+    <pre>dotnet test MediaShelf.slnx -c Release
+MediaShelf.exe --render-snapshot out.png --demo --tabs --size 1280x800</pre>
+    <p>テストの結果は Release ノート（docs/RELEASE_NOTES.md）に書いた。起動の読み直しを省く・自動のタグを変わった作品だけに当てる・キャッシュの指紋は StartupLoadTests・WorksCacheTests で確かめる。</p>
+  </section>
+
+  <section>
+    <h2>状況</h2>
+    <div class="status">
+      <span class="badge done">実装済み</span><ul><li>テストが通る。2.8.1 の exe でメインの窓を描いて確かめた。</li></ul>
+      <span class="badge unverified">未確認</span><ul><li>実機で、隠れた画面のアニメーションが止まって CPU が下がること、長く使ったときのメモリの増え方は未確認。</li></ul>
+    </div>
+  </section>
+</main>
+</body>
+</html>
