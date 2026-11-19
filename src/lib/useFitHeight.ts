@@ -20,7 +20,17 @@ export function useFitHeight(margin = 12): (el: HTMLElement | null) => void {
           return;
         }
         const top = Math.max(el.getBoundingClientRect().top, margin);
-        const h = Math.max(160, Math.floor(window.innerHeight - top - margin));
+        // 画面をスクロールする親（.main）があれば、その下端から下の余白を引いた所までに収める
+        // （窓の下端で測ると、親の下の余白の分だけ画面全体がスクロールしてしまうため。2026-11-20）
+        let bottom = window.innerHeight - margin;
+        for (let p = el.parentElement; p; p = p.parentElement) {
+          const cs = getComputedStyle(p);
+          if (/(auto|scroll)/.test(cs.overflowY)) {
+            bottom = Math.min(bottom, p.getBoundingClientRect().bottom - (parseFloat(cs.paddingBottom) || 0));
+            break;
+          }
+        }
+        const h = Math.max(160, Math.floor(bottom - top));
         const next = `${h}px`;
         if (el.style.maxHeight !== next) el.style.maxHeight = next;
       });

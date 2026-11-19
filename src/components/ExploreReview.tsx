@@ -299,8 +299,10 @@ export function ExploreReview({ onUse, active }: { onUse: (preset: FirePreset) =
 
   // 一覧カードは窓の高さに収め、中だけをスクロールする
   const fitRuns = useFitHeight();
-  // 閉じているまとまり（未評価・評価済み）
-  const [closedRunGroups, setClosedRunGroups] = useState<Set<string>>(() => new Set());
+  // 右の欄（チェックする・結果）も窓の高さに収め、見出しの下だけをスクロールする（2026-11-20）
+  const fitMain = useFitHeight();
+  // 閉じているまとまり（未評価・評価済み）。評価済みは最初は閉じておく（2026-11-20）
+  const [closedRunGroups, setClosedRunGroups] = useState<Set<string>>(() => new Set(["done"]));
   const toggleRunGroup = (k: string) =>
     setClosedRunGroups((prev) => {
       const next = new Set(prev);
@@ -382,7 +384,7 @@ export function ExploreReview({ onUse, active }: { onUse: (preset: FirePreset) =
         </div>
       </aside>
 
-      <section className="card exr-main">
+      <section className="card exr-main" ref={fitMain}>
         <div className="exr-head">
           <div role="tablist" aria-label="夜なべの見方" className="segmented">
             <button type="button" role="tab" aria-selected={view === "check"} aria-pressed={view === "check"} onClick={() => setView("check")}>
@@ -397,6 +399,7 @@ export function ExploreReview({ onUse, active }: { onUse: (preset: FirePreset) =
           </span>
         </div>
 
+        <div className={`exr-body${view === "check" ? " checking" : ""}`}>
         {view === "check" ? (
           <>
             <div className="exr-filters">
@@ -537,6 +540,7 @@ export function ExploreReview({ onUse, active }: { onUse: (preset: FirePreset) =
             </div>
           </div>
         )}
+        </div>
       </section>
     </div>
   );

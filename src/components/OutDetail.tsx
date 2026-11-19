@@ -199,16 +199,17 @@ export function StarPicker({
   useEffect(() => {
     if (disabled) setOpen(false);
   }, [disabled]);
-  const have = marks ?? [];
+  // ▾ で選ぶのは★の理由だけ（「飽きた」は夜なべの見直しで付ける。2026-11-20）
+  const have = (marks ?? []).filter((m) => EXPLORE_MARKS.includes(m));
   const markButton = onMark && (
     <button
       type="button"
       className={`stars-more${have.length > 0 ? " on" : ""}`}
-      aria-label="飽きた・理由を選ぶ"
-      aria-haspopup="true"
+      aria-label="★の理由を選ぶ"
+      aria-haspopup="listbox"
       aria-expanded={open}
       disabled={disabled}
-      title={have.length > 0 ? `付けている印: ${have.join("・")}` : "飽きた・★の理由を選ぶ"}
+      title={have.length > 0 ? `付けている理由: ${have.join("・")}` : "★の理由を選ぶ"}
       onClick={() => setOpen((v) => !v)}
     >
       ▾{have.length > 0 && <span className="stars-more-count">{have.length}</span>}
@@ -216,11 +217,12 @@ export function StarPicker({
   );
   return (
     <div ref={box} className={`stars${small ? " small" : ""}`} role="group" aria-label="評価（1〜5 のキーと、神は 6 のキーでも付けられます）" onMouseLeave={() => onHover?.(null)}>
-      {[1, 2, 3, 4, 5].map((n) => [
+      {[1, 2, 3, 4, 5].map((n) => {
+        const star = (
         <button
           key={n}
           type="button"
-          className={n <= value ? "on" : ""}
+          className={`star${n <= value ? " on" : ""}`}
           aria-label={`星${n}（${ratingName(n)}）`}
           aria-pressed={n === value}
           disabled={disabled}
@@ -231,9 +233,20 @@ export function StarPicker({
           onBlur={() => onHover?.(null)}
         >
           ★
-        </button>,
-        n === 1 ? <span key="more">{markButton}</span> : null,
-      ])}
+        </button>
+        );
+        // ★1 と ▾ は 1 つの枠に入れる
+        return n === 1 && markButton ? (
+          <span key={n} className={`star-box with-more${open ? " open" : ""}`}>
+            {star}
+            {markButton}
+          </span>
+        ) : (
+          <span key={n} className="star-box">
+            {star}
+          </span>
+        );
+      })}
       <button
         type="button"
         className={`god${value >= GOD ? " on" : ""}`}
@@ -249,13 +262,11 @@ export function StarPicker({
         神
       </button>
       {open && onMark && (
-        <div className="stars-pop" role="group" aria-label="飽きた・★の理由">
-          <button type="button" className="chip exr-mark exr-bored" aria-pressed={have.includes(BORED)} onClick={() => onMark(BORED)} title="同じような画像に飽きた（★とは別。夜なべで、同じ組み合わせを選びにくくします）">
-            {BORED}
-          </button>
-          <span className="stars-pop-label">理由</span>
+        <div className="stars-pop" role="listbox" aria-multiselectable="true" aria-label="★の理由">
+          <div className="stars-pop-label">★の理由（いくつでも）</div>
           {EXPLORE_MARKS.map((m) => (
-            <button key={m} type="button" className="chip exr-mark" aria-pressed={have.includes(m)} onClick={() => onMark(m)}>
+            <button key={m} type="button" role="option" className="stars-pop-item" aria-selected={have.includes(m)} onClick={() => onMark(m)}>
+              <span className="stars-pop-check" aria-hidden="true">{have.includes(m) ? "✓" : ""}</span>
               {m}
             </button>
           ))}
@@ -361,28 +372,29 @@ export function OutImageDetail({ img, ops, onView }: { img: ImageRecord; ops: Im
               );
             })}
           </dl>
+          {/* プロンプトも画像の右の欄に続けて出す（右の欄が画像より背高でも、画像とプロンプトの間を空けない。2026-11-20） */}
+          <div className="out-text">
+            <div className="out-text-head">
+              <span className="label-text">プロンプト</span>
+              <button type="button" className="btn small" onClick={() => copyText(img.positive, "プロンプト")} disabled={!img.positive}>
+                コピー
+              </button>
+            </div>
+            <div className="civ-text">{img.positive || "（なし）"}</div>
+          </div>
+          <div className="out-text">
+            <span className="label-text">ネガティブ</span>
+            <div className="civ-text neg">{img.negative || "（なし）"}</div>
+          </div>
+          {img.tags.length > 0 && (
+            <details className="out-tags">
+              <summary className="muted">タガーが推定したタグ（{img.tags.length}）</summary>
+              <p className="code">{img.tags.join(", ")}</p>
+            </details>
+          )}
         </div>
       </div>
       {img.review && <ImageReview review={img.review} />}
-      <div className="out-text">
-        <div className="out-text-head">
-          <span className="label-text">プロンプト</span>
-          <button type="button" className="btn small" onClick={() => copyText(img.positive, "プロンプト")} disabled={!img.positive}>
-            コピー
-          </button>
-        </div>
-        <div className="civ-text">{img.positive || "（なし）"}</div>
-      </div>
-      <div className="out-text">
-        <span className="label-text">ネガティブ</span>
-        <div className="civ-text neg">{img.negative || "（なし）"}</div>
-      </div>
-      {img.tags.length > 0 && (
-        <details className="out-tags">
-          <summary className="muted">タガーが推定したタグ（{img.tags.length}）</summary>
-          <p className="code">{img.tags.join(", ")}</p>
-        </details>
-      )}
 
       <div className="row-actions out-actions" role="group" aria-label="焼き直す・仕上げ・そのほか">
         <button

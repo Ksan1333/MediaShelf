@@ -403,6 +403,15 @@ export function KilnOutScreen({ connected, settings, onSettingsSaved, onRegenera
     if (last && last.day === d) last.items.push(it);
     else groups.push({ day: d, items: [it] });
   }
+  // 「日をすべて閉じる」のあとに読み込んだ日も、閉じたまま足す（2026-11-20）
+  const closeNewDays = useRef(false);
+  const seenDays = useRef(new Set<string>());
+  const dayKey = groups.map((g) => g.day).join(",");
+  useEffect(() => {
+    const fresh = dayKey ? dayKey.split(",").filter((d) => !seenDays.current.has(d)) : [];
+    for (const d of fresh) seenDays.current.add(d);
+    if (closeNewDays.current && fresh.length > 0) setClosedDays((prev) => new Set([...prev, ...fresh]));
+  }, [dayKey]);
 
   // ---- 選ぶ（エクスプローラーと同じ） ----
 
@@ -1290,7 +1299,11 @@ export function KilnOutScreen({ connected, settings, onSettingsSaved, onRegenera
                       <button
                         type="button"
                         className="btn small"
-                        onClick={() => setClosedDays(groups.every((g) => closedDays.has(g.day)) ? new Set() : new Set(groups.map((g) => g.day)))}
+                        onClick={() => {
+                          const close = !groups.every((g) => closedDays.has(g.day));
+                          closeNewDays.current = close;
+                          setClosedDays(close ? new Set(groups.map((g) => g.day)) : new Set());
+                        }}
                         title="日ごとの区切りをまとめて開く・閉じる（見出しを押すと 1 日ずつ）"
                       >
                         {groups.every((g) => closedDays.has(g.day)) ? "日をすべて開く" : "日をすべて閉じる"}
