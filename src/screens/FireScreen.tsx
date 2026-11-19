@@ -56,7 +56,7 @@ import { addTags, bodyHasTag, mainTrigger, removeTags, splitTags, triggerSets } 
 import { LoraWordsInput } from "../components/LoraWords";
 import { RecipePicker } from "../components/RecipePicker";
 import { ModelThumbs } from "../components/ModelThumbs";
-import { openMenu, toast } from "../components/Overlay";
+import { ask, openMenu, toast } from "../components/Overlay";
 import { onTextField } from "../components/appMenu";
 import { QueueNote, QueuePanel } from "../components/QueuePanel";
 import { UpscaleQueueView } from "../components/UpscaleQueue";
@@ -197,6 +197,24 @@ interface Props {
   genMode?: "txt2img" | "img2img";
   /** もとの画像が入ったら img2img のタブにする */
   onMode?: (m: "txt2img" | "img2img") => void;
+}
+
+/** 夜なべの候補に関わる相性の注意か（夜なべのカードに出す。ほかは LoRA の欄に出す） */
+const isNightCompat = (x: CheckWarning) => x.message.includes("夜なべの候補");
+
+/** 棄却されやすい LoRA・相性の悪い組み合わせの注意（これまでに焼いた画像から。くわしくは分析の「傾向」） */
+function CompatWarnings({ list }: { list: CheckWarning[] }) {
+  if (list.length === 0) return null;
+  return (
+    <div role="status" aria-label="LoRA の相性" className="checks compat-warn">
+      {list.map((x) => (
+        <p key={x.message} className="warn-text">
+          相性の注意: {x.message}
+        </p>
+      ))}
+      <p className="muted">これまでに焼いた画像の判定から数えています。くわしくはサイドバーの「分析」の「傾向」で見られます。</p>
+    </div>
+  );
 }
 
 export function FireScreen({
@@ -369,6 +387,8 @@ export function FireScreen({
   const fillingPreviews = useRef(false);
   const previewsFor = (name: string) => modelPreviews[fileKey(name)] ?? [];
   const [warnings, setWarnings] = useState<CheckWarning[]>([]);
+  // これまでに焼いた画像から見た、棄却されやすい LoRA・相性の悪い組み合わせ（夜なべの候補も含む。compat.rs）
+  const [compatWarnings, setCompatWarnings] = useState<CheckWarning[]>([]);
   // 直近の焼成で棄却された理由（改善案の手がかり）
   const [issues, setIssues] = useState<string[]>([]);
   const [workflows, setWorkflows] = useState<WorkflowInfo[]>([]);
@@ -974,6 +994,26 @@ export function FireScreen({
     return () => clearTimeout(timer);
   }, [baseModel, checkpoint, ckptBase, composed, body, fireW, fireH, steps, cfg, loras, loraBase, triggerWords, partsInfo]);
 
+  // 焼き方（下の帯のタブ）: 本番（品質ゲートを通して枚数をそろえる）か、夜なべ（組み合わせを変えながら決めた時刻か枚数まで焼く）か
+  const [mode, setMode] = useState<"fire" | "night">("fire");
+  // モデル・LoRA・夜なべの候補が変わったら（焼き終えて棄却の数が変わったときも）、相性を見直す
+  const exploreOn = mode === "night";
+  const exploreCandidates = exploreOn ? exploreUi.loraGroups.flat() : [];
+  const compatKey = [checkpoint, ...loras.map((l) => l.name), "|", ...exploreCandidates].join("\n");
+  useEffect(() => {
+    if (running) return;
+    const [ckpt, rest] = [checkpoint, compatKey.split("\n").slice(1)];
+    const bar = rest.indexOf("|");
+    const timer = setTimeout(() => {
+      api
+        .loraCompat(ckpt || null, rest.slice(0, bar), rest.slice(bar + 1))
+        .then(setCompatWarnings)
+        .catch(() => setCompatWarnings([]));
+    }, 300);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [compatKey, running]);
+
   // ComfyUI で選べるサンプラーとスケジューラー
   useEffect(() => {
     if (!connected) return;
@@ -1075,9 +1115,6 @@ export function FireScreen({
     };
   }
 
-  // 焼き方（下の帯のタブ）: 本番（品質ゲートを通して枚数をそろえる）か、夜なべ（組み合わせを変えながら決めた時刻か枚数まで焼く）か
-  const [mode, setMode] = useState<"fire" | "night">("fire");
-  const exploreOn = mode === "night";
   const [exploreRated, setExploreRated] = useState(0);
   useEffect(() => {
     if (!exploreOn) return;
@@ -1179,6 +1216,15 @@ export function FireScreen({
   /** 「火を入れる」: 本文がなければ（前の依頼文から考えた本文のままなら）、先に依頼文から本文を考えてから焼く */
   async function start() {
     if (!canFire || (genMode === "img2img" && !initImage)) return;
+    // 棄却されやすい LoRA・相性の悪い組み合わせがあれば、焼く前に確かめる（夜なべは寝ている間に焼くので、とくに）
+    if (compatWarnings.length > 0) {
+      const ok = await ask({
+        title: exploreOn ? "相性の悪い LoRA が入っています。このまま夜なべしますか？" : "相性の悪い LoRA が入っています。このまま焼きますか？",
+        message: compatWarnings.map((x) => `・${x.message}`).join("\n"),
+        ok: exploreOn ? "このまま夜なべする" : "このまま焼く",
+      });
+      if (!ok) return;
+    }
     if (!autoDraft) {
       const req = buildRequest();
       if (req) await fire(req);
@@ -2063,6 +2109,7 @@ export function FireScreen({
                   </button>
                 </form>
               )}
+              <CompatWarnings list={compatWarnings.filter((x) => !isNightCompat(x))} />
             </div>
 
 
@@ -2308,6 +2355,7 @@ export function FireScreen({
             <p className="night-lead">
               寝ている間に、LoRA・強さ・言葉の組み合わせを 1 枚ごとに変えて焼きます。本文・モデル・焼き方の LoRA・大きさはそのまま使い、ここで決めたものを 1 枚ごとに足します。朝は窯出しの「夜なべ」で★を付けてください。
             </p>
+            <CompatWarnings list={compatWarnings.filter(isNightCompat)} />
             <ExplorePanel
               value={exploreUi}
               onChange={setExploreUi}

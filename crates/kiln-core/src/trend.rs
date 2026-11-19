@@ -89,6 +89,8 @@ pub struct Trends {
     pub liked_tags: Vec<TagLift>,
     /// ★の高い画像が少なすぎるときは None
     pub suggestion: Option<Suggestion>,
+    /// LoRA ごとの棄却率と、相性の悪い組み合わせ（★に関係なく、焼き上がりかどうかで数える）
+    pub compat: crate::compat::Compat,
 }
 
 /// 提案やタグの傾向を出すのに必要な、★の高い画像の最低枚数。
@@ -286,6 +288,7 @@ pub fn analyze(rows: &[TrendRow], threshold: u8) -> Trends {
         loras,
         liked_tags,
         suggestion,
+        compat: crate::compat::analyze(rows),
     }
 }
 

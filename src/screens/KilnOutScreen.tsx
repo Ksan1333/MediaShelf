@@ -8,6 +8,7 @@
 // ダブルクリック（Enter）で大きく見るビュワー（焼いた画像は OutViewer、作例は作例のビュワー）。1〜5 のキーで★。
 // 誤判定は手で直せる（直した結果は破綻判定の学習データになる）。
 // 後処理（アップスケール・書き出し）と、★の高い画像の傾向、焼いた画像と同じ設定の作例もここから。
+// 2026-11-19 に、タブをサイドバーの「窯出し」「見本」「分析」の項目に移した（何を開くかは App が持つ。OUT_SECTIONS）。
 import { PageHeader } from "../components/PageHeader";
 import { LoadMore } from "../components/LoadMore";
 import { useCallback, useEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
@@ -84,9 +85,27 @@ interface Props {
   onRokuro?: (items: RokuroSource[]) => void;
   /** ろくろの画面を開く */
   onOpenRokuro?: () => void;
+  /** 開くもの（サイドバーで選ぶ） */
+  tab: OutTab;
+  onTab: (t: OutTab) => void;
 }
 
 type Tab = OutFilter | "clips" | "trends" | "recipes" | "wildcards" | "characters" | "explore";
+/** この画面で開くもの（サイドバーの「窯出し」「見本」「分析」の項目） */
+export type OutTab = Tab;
+
+/**
+ * サイドバーの見出しと、その下に並べる項目（2026-11-19 に、画面の上のタブからサイドバーに移した）。
+ * 画面の上のタブには、開いている見出しの項目だけを並べる（項目が 1 つなら出さない）
+ */
+export const OUT_SECTIONS: { id: "kilnout" | "samples" | "analysis"; label: string; tabs: Tab[] }[] = [
+  { id: "kilnout", label: "窯出し", tabs: ["all", "fired", "refs", "explore", "clips", "rejected"] },
+  { id: "samples", label: "見本", tabs: ["recipes", "wildcards", "characters"] },
+  { id: "analysis", label: "分析", tabs: ["trends"] },
+];
+export const outSectionOf = (t: Tab) => OUT_SECTIONS.find((s) => s.tabs.includes(t)) ?? OUT_SECTIONS[0];
+export const isOutTab = (v: unknown): v is Tab => OUT_SECTIONS.some((s) => s.tabs.includes(v as Tab));
+
 /** 焼いた画像（と作例）をこの画面で並べるタブ。作例・レシピ・キャラクター・傾向は、それぞれの部品が描く */
 const isListTab = (t: Tab): t is "fired" | "rejected" | "all" => t === "fired" || t === "rejected" || t === "all";
 
@@ -95,17 +114,17 @@ const PAGE = 120;
 /** アップスケールした画像を img2img で仕上げ直すときの強さ（大きい画像を強く焼き直すと、人や物が増えやすい） */
 const UPSCALED_DENOISE = 0.35;
 
-/** タブ（「すべて」は焼き上がりと作例。ひび割れ・素焼きは入れない） */
+/** タブ（「すべて」は焼き上がりと作例。ひび割れ・素焼きは入れない）。並びはサイドバーと同じ */
 const TABS: { value: Tab; label: string; count?: (c: Counts, refs: number) => number }[] = [
-  { value: "fired", label: "焼き上がり", count: (c) => c.fired },
-  { value: "rejected", label: "ひび割れ・素焼き", count: (c) => c.cracked + c.bisque },
-  { value: "refs", label: "作例", count: (_c, refs) => refs },
   { value: "all", label: "すべて", count: (c, refs) => c.fired + refs },
+  { value: "fired", label: "焼き上がり", count: (c) => c.fired },
+  { value: "refs", label: "作例", count: (_c, refs) => refs },
+  { value: "explore", label: "夜なべ" },
   { value: "clips", label: "動画" },
+  { value: "rejected", label: "ひび割れ・素焼き", count: (c) => c.cracked + c.bisque },
   { value: "recipes", label: "レシピ" },
   { value: "wildcards", label: "ワイルドカード" },
   { value: "characters", label: "キャラクター" },
-  { value: "explore", label: "夜なべ" },
   { value: "trends", label: "傾向" },
 ];
 /** 見出しの下の一言 */
@@ -118,7 +137,7 @@ const TAB_NOTE: Record<Tab, string> = {
   recipes: "保存したプロンプト（本文とベースモデル）",
   wildcards: "本文に __名前__ と書くと、1 枚ごとに候補から選ばれる言葉",
   characters: "キャラクターシート（見た目のタグと LoRA）",
-  trends: "★の高い画像に共通する設定とタグ",
+  trends: "★の高い画像に共通する設定とタグ・LoRA ごとの棄却率と相性の悪い組み合わせ",
   explore: "寝ている間に焼いた組み合わせに★を付け、良かったものを見つける",
 };
 /** まとめて焼成の予約に入れるときの、予約の名前（焼成の画面の予約の一覧に出る） */
@@ -257,10 +276,12 @@ function ExportPanel({
   );
 }
 
-export function KilnOutScreen({ connected, settings, onSettingsSaved, onRegenerate, onOpenSite, models, onUseRecipe, onUseCharacter, onRokuro, onOpenRokuro }: Props) {
+export function KilnOutScreen({ connected, settings, onSettingsSaved, onRegenerate, onOpenSite, models, onUseRecipe, onUseCharacter, onRokuro, onOpenRokuro, tab, onTab }: Props) {
   // 右の欄の高さを、窓の中で見えている分にそろえる（下まで見えるように）
   const fitSide = useFitHeight();
-  const [tab, setTab] = useState<Tab>("fired");
+  const setTab = onTab;
+  const section = outSectionOf(tab);
+  const sectionTabs = TABS.filter((t) => section.tabs.includes(t.value));
   // 「この画像の動画」で絞り込むときの画像
   const [clipImage, setClipImage] = useState<number | null>(null);
   const imgSource = (img: ImageRecord): RokuroSource => ({ kind: "image", id: img.id, path: img.path, prompt: img.positive || null });
@@ -419,9 +440,12 @@ export function KilnOutScreen({ connected, settings, onSettingsSaved, onRegenera
 
   function selectTab(t: Tab) {
     setTab(t);
+  }
+  // 開くものが変わったら（サイドバーから選んだときも）、選んでいたもの・比べる表示をやめる
+  useEffect(() => {
     clearPicks();
     setComparing(false);
-  }
+  }, [tab]);
 
   // ---- 大きく見る ----
 
@@ -1078,7 +1102,7 @@ export function KilnOutScreen({ connected, settings, onSettingsSaved, onRegenera
   return (
     <>
       <PageHeader
-        title="窯出し"
+        title={section.label}
         note={TAB_NOTE[tab]}
         actions={
           tab === "recipes" ? (
@@ -1099,14 +1123,16 @@ export function KilnOutScreen({ connected, settings, onSettingsSaved, onRegenera
         }
       />
       <div className="out-toolbar">
-        <div className="pill-tabs" role="tablist" aria-label="表示する画像">
-          {TABS.map((t) => (
-            <button key={t.value} type="button" role="tab" aria-selected={tab === t.value} onClick={() => selectTab(t.value)}>
-              {t.label}
-              {t.count && <span className="pill-count">{t.count(counts, refCount).toLocaleString()}</span>}
-            </button>
-          ))}
-        </div>
+        {sectionTabs.length > 1 && (
+          <div className="pill-tabs" role="tablist" aria-label={`${section.label}で開くもの`}>
+            {sectionTabs.map((t) => (
+              <button key={t.value} type="button" role="tab" aria-selected={tab === t.value} onClick={() => selectTab(t.value)}>
+                {t.label}
+                {t.count && <span className="pill-count">{t.count(counts, refCount).toLocaleString()}</span>}
+              </button>
+            ))}
+          </div>
+        )}
         {isListTab(tab) && (
           <div className="out-tools">
             {counts.fired + counts.cracked + counts.bisque > 0 && (

@@ -1427,6 +1427,26 @@ impl Store {
         Ok(out)
     }
 
+    /// 相性のチェック（`compat`）に使う行。`trend_rows` から、判定・モデル・LoRA だけを読む（焼成の画面で設定を変えるたびに読むため）。
+    /// 生成に失敗したもの（画像ができていない）は除く
+    pub fn compat_rows(&self) -> Result<Vec<crate::trend::TrendRow>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT verdict, checkpoint, loras FROM images WHERE instr(reasons, '生成に失敗') = 0",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(crate::trend::TrendRow {
+                verdict: r.get(0)?,
+                checkpoint: r.get(1)?,
+                loras: r
+                    .get::<_, Option<String>>(2)?
+                    .and_then(|t| serde_json::from_str(&t).ok())
+                    .unwrap_or_default(),
+                ..Default::default()
+            })
+        })?;
+        rows.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
+    }
+
     // ---- 試し焼き（X/Y 比較） ----
 
     pub fn create_xy(&self, plan: &crate::xy::XyPlan, now: i64) -> Result<i64> {
@@ -2554,6 +2574,10 @@ mod tests {
             (Some(28), Some(5.5), 5)
         );
         assert_eq!(rows[0].loras, loras);
+        let compat = s.compat_rows().unwrap();
+        assert_eq!(compat.len(), 1, "相性のチェックでも、生成に失敗したものは除く");
+        assert_eq!((compat[0].verdict.as_str(), &compat[0].loras), (rows[0].verdict.as_str(), &loras));
+        assert_eq!(compat[0].checkpoint, rows[0].checkpoint);
         assert_eq!(s.images_by_ids(&[999, id]).unwrap().len(), 1);
     }
 

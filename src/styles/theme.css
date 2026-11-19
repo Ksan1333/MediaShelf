@@ -303,6 +303,23 @@ input[type="range"] {
   stroke-width: 2.1;
 }
 
+/* 窯出し・見本・分析の項目: 数が多いので、少し低く・タイルを小さくして詰める（文字の大きさはほかと同じ） */
+.nav-item.nav-sub {
+  min-height: 29px;
+  padding: 2px 10px 2px 8px;
+}
+
+/* 窯出し・見本・分析・集める の見出しは、項目が多いので間を少し詰める */
+.sidebar .nav-heading {
+  margin: 7px 0 2px 12px;
+}
+
+.nav-sub .nav-tile {
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+}
+
 .nav-label {
   flex: 1;
   min-width: 0;
@@ -468,6 +485,14 @@ input[type="range"] {
 
   .nav-item {
     min-height: 34px;
+  }
+
+  .nav-item.nav-sub {
+    min-height: 27px;
+  }
+
+  .sidebar .nav-heading {
+    margin-top: 4px;
   }
 
   .heat {
@@ -1745,6 +1770,11 @@ kbd {
   gap: 10px 16px;
 }
 
+/* 分析（傾向）のように、上のタブも道具もないときは、帯ごと詰める */
+.out-toolbar:empty {
+  display: none;
+}
+
 /* 窯出しの表示の切り替え: 設定のタブと同じ丸い札（数を添える） */
 .pill-tabs {
   display: flex;
@@ -2120,6 +2150,58 @@ kbd {
   background: var(--accent);
 }
 
+/* LoRA ごとの棄却率: 棒は棄却率。棄却されやすいものは赤 */
+.compat-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.compat-row .bar > span {
+  background: var(--ash);
+}
+
+.compat-row.bad .bar > span {
+  background: var(--bad);
+}
+
+.compat-flag {
+  margin-right: 8px;
+  color: var(--bad);
+}
+
+/* 相性の悪い組み合わせ */
+.compat-pairs {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.compat-pairs li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 12px;
+  border-left: 3px solid var(--bad);
+  border-radius: 8px;
+  background: var(--panel-2);
+  font-size: 13px;
+}
+
+.compat-pair-name {
+  overflow: hidden;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.compat-pair-rate strong {
+  color: var(--bad);
+}
+
 /* ---- 2枚の比較 ---- */
 .compare-overlay {
   position: relative;
@@ -2296,6 +2378,39 @@ kbd {
 
 .side-conn + .heat {
   margin-top: 0;
+}
+
+/* 窯出し・見本・分析の項目が並ぶので、窓が低いときはサイドバーを詰める（ComfyUI のカードが出ても、窯の温度が隠れないよう）。
+   カードの説明文は窓の上の帯・窯の温度の「ComfyUI: …」と同じことなので、隠す */
+@media (max-height: 1000px) {
+  .nav-item {
+    min-height: 33px;
+  }
+
+  .nav-item.nav-sub {
+    min-height: 27px;
+  }
+
+  .sidebar .nav-heading {
+    margin-top: 4px;
+  }
+
+  .side-conn {
+    gap: 6px;
+    padding: 10px 12px;
+  }
+
+  .side-conn .muted {
+    display: none;
+  }
+
+  .side-conn .btn {
+    min-height: 32px;
+  }
+
+  .heat {
+    padding: 9px 12px;
+  }
 }
 
 /* ---- 焼成画面 ---- */
@@ -3059,6 +3174,15 @@ button.pot {
   line-height: 1.6;
 }
 
+/* LoRA の相性の注意: 左に赤い線を引いて、ほかの参考と見分ける */
+.compat-warn {
+  margin-top: 8px;
+  padding: 8px 12px;
+  border-left: 3px solid var(--bad);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--bad) 8%, var(--panel));
+}
+
 .lora-list {
   display: flex;
   flex-direction: column;
@@ -3335,6 +3459,8 @@ button.pot {
   color: var(--sub);
   font-size: 14px;
   line-height: 1.7;
+  /* 箇条書き（相性の注意など）は改行で区切る */
+  white-space: pre-line;
 }
 
 .ask h2 + .ask-actions {

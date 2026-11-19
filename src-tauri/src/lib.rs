@@ -862,6 +862,33 @@ fn preflight(input: PreflightInput) -> Vec<CheckWarning> {
     check::preflight(&input)
 }
 
+/// 焼成前の相性のチェック: これまでに焼いた画像から、棄却されやすい LoRA と、相性の悪い組み合わせ
+/// （LoRA どうし・モデルと LoRA）を数え、選んだものに当てはまれば知らせる。
+/// `candidates` は夜なべで 1 枚ごとに足す候補の LoRA。画像の一覧を読むので、画面のスレッドの外で行う。
+#[tauri::command]
+async fn lora_compat(
+    app: AppHandle,
+    checkpoint: Option<String>,
+    loras: Vec<String>,
+    candidates: Vec<String>,
+) -> Result<Vec<CheckWarning>, String> {
+    if loras.is_empty() && candidates.is_empty() {
+        return Ok(Vec::new());
+    }
+    off_main(move || {
+        let rows = app
+            .state::<AppState>()
+            .store
+            .lock()
+            .unwrap()
+            .compat_rows()
+            .map_err(|e| e.to_string())?;
+        let c = kiln_core::compat::analyze(&rows);
+        Ok(kiln_core::compat::warnings(&c, checkpoint.as_deref(), &loras, &candidates))
+    })
+    .await
+}
+
 // ---- ローカル LLM ----
 
 /// 依頼文から本文の下書きを作る。焼成中は VRAM を取り合うので断る。
@@ -1950,6 +1977,7 @@ pub fn run() {
             export_images,
             export_dir,
             trends,
+            lora_compat,
             material_usage,
             auto_settings,
             start_xy,

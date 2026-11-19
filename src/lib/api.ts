@@ -823,6 +823,42 @@ export interface Trends {
     cfg: number | null;
     size: [number, number] | null;
   } | null;
+  /** LoRA ごとの棄却率と、相性の悪い組み合わせ（compat.rs） */
+  compat: LoraCompat;
+}
+
+/** LoRA ごとの棄却率（ひび割れ・素焼きになった割合） */
+export interface LoraReject {
+  key: string;
+  name: string;
+  count: number;
+  rejected: number;
+  rate: number;
+  /** 棄却されやすい（枚数が足り、全体より明らかに高い） */
+  bad: boolean;
+}
+
+/** いっしょに使うと棄却されやすい組み合わせ。kind が model のときは a がモデル */
+export interface BadPair {
+  kind: "lora" | "model";
+  aKey: string;
+  a: string;
+  bKey: string;
+  b: string;
+  count: number;
+  rejected: number;
+  rate: number;
+  aAlone: number | null;
+  bAlone: number | null;
+  expected: number;
+}
+
+export interface LoraCompat {
+  total: number;
+  rejected: number;
+  baseRate: number;
+  loras: LoraReject[];
+  badPairs: BadPair[];
 }
 
 export interface Recipe {
@@ -1156,6 +1192,8 @@ export const api = {
   autoSettings: (input: { baseModel: BaseModel; orientation: Orientation; checkpoint: string; checkpointBase: string | null }) =>
     call<Recommendation>("auto_settings", { input }),
   trends: (threshold: number) => call<Trends>("trends", { threshold }),
+  /** 選んだモデル・LoRA（と夜なべの候補）に、棄却されやすい LoRA・相性の悪い組み合わせがあれば知らせる */
+  loraCompat: (checkpoint: string | null, loras: string[], candidates: string[]) => call<CheckWarning[]>("lora_compat", { checkpoint, loras, candidates }),
   startXy: (baseUrl: string, plan: XyPlan, variables: Record<string, string>, workflowId: number | null) =>
     call<number>("start_xy", { req: { baseUrl, plan, variables, workflowId } }),
   comfyStart: () => call<string>("comfy_start"),

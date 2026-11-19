@@ -1,6 +1,7 @@
-// 傾向: ★の高い画像に共通する設定とタグ。件数が少ないうちは偶然の偏りが大きいので、件数を必ず添える。
+// 傾向: ★の高い画像に共通する設定とタグと、LoRA ごとの棄却率・相性の悪い組み合わせ。
+// 件数が少ないうちは偶然の偏りが大きいので、件数を必ず添える。
 import { useEffect, useState } from "react";
-import { api, type FirePreset, type TrendGroup, type Trends } from "../lib/api";
+import { api, type BadPair, type FirePreset, type LoraCompat, type TrendGroup, type Trends } from "../lib/api";
 
 const fmt = (n: number | null, digits = 1) => (n === null ? "—" : Number.isInteger(n) ? String(n) : n.toFixed(digits));
 
@@ -24,6 +25,91 @@ function Groups({ title, groups, threshold }: { title: string; groups: TrendGrou
           </span>
         </div>
       ))}
+    </section>
+  );
+}
+
+const pct = (r: number | null) => (r === null ? "—" : `${Math.round(r * 100)}%`);
+
+/** 最初に見せる LoRA の数（残りは「すべて見る」で） */
+const LORA_ROWS = 10;
+
+/** LoRA ごとの棄却率（ひび割れ・素焼きになった割合）。棄却されやすいものは赤い棒で、先に並べる */
+function LoraRejects({ compat }: { compat: LoraCompat }) {
+  const [all, setAll] = useState(false);
+  if (compat.loras.length === 0) return null;
+  const rows = all ? compat.loras : compat.loras.slice(0, LORA_ROWS);
+  return (
+    <section className="card" aria-labelledby="lora-reject-title">
+      <h2 id="lora-reject-title">LoRA ごとの棄却率</h2>
+      <p className="muted" style={{ margin: 0 }}>
+        その LoRA を入れて焼いた画像のうち、ひび割れ・素焼きになった割合です。全体の棄却率は {pct(compat.baseRate)}（{compat.total.toLocaleString()} 枚中{" "}
+        {compat.rejected.toLocaleString()} 枚）。5 枚以上焼いて、棄却率が半分以上かつ全体より 20 ポイント以上高いものを「棄却されやすい」としています。
+      </p>
+      <div className="compat-list">
+        {rows.map((l) => (
+          <div key={l.key} className={`bar-row compat-row${l.bad ? " bad" : ""}`}>
+            <span className="name" title={l.name}>
+              {l.name}
+            </span>
+            <span className="bar" aria-hidden="true">
+              <span style={{ width: `${l.rate * 100}%` }} />
+            </span>
+            <span className="muted" style={{ whiteSpace: "nowrap" }}>
+              {l.bad && <strong className="compat-flag">棄却されやすい</strong>}
+              棄却 {pct(l.rate)}・{l.rejected} / {l.count} 枚
+            </span>
+          </div>
+        ))}
+      </div>
+      {compat.loras.length > LORA_ROWS && (
+        <div>
+          <button type="button" className="btn" onClick={() => setAll((v) => !v)} aria-expanded={all}>
+            {all ? "上位だけにする" : `すべて見る（${compat.loras.length} 件）`}
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function pairTitle(p: BadPair) {
+  return p.kind === "model" ? `モデル「${p.a}」× LoRA「${p.b}」` : `LoRA「${p.a}」×「${p.b}」`;
+}
+
+function pairAlone(p: BadPair) {
+  return p.kind === "model"
+    ? `LoRA をほかのモデルで使うと ${pct(p.bAlone)}・モデルをこの LoRA なしで使うと ${pct(p.aAlone)}`
+    : `別々に使うと「${p.a}」${pct(p.aAlone)}・「${p.b}」${pct(p.bAlone)}`;
+}
+
+/** いっしょに使うと棄却されやすい組み合わせ（LoRA どうし・モデルと LoRA） */
+function BadPairs({ compat }: { compat: LoraCompat }) {
+  return (
+    <section className="card" aria-labelledby="bad-pair-title">
+      <h2 id="bad-pair-title">相性の悪い組み合わせ</h2>
+      <p className="muted" style={{ margin: 0 }}>
+        いっしょに 4 枚以上焼いて、棄却率が半分以上、しかも別々に使ったときより 25 ポイント以上高い組み合わせです。焼成の画面（夜なべも）でこの組み合わせを選ぶと、注意を出します。
+      </p>
+      {compat.badPairs.length === 0 ? (
+        <p className="muted" style={{ margin: 0 }}>
+          いまのところ見つかっていません。{compat.total < 30 ? "焼いた枚数が増えると見つけやすくなります。" : ""}
+        </p>
+      ) : (
+        <ul className="compat-pairs">
+          {compat.badPairs.map((p) => (
+            <li key={`${p.kind}:${p.aKey}:${p.bKey}`}>
+              <span className="compat-pair-name" title={pairTitle(p)}>
+                {pairTitle(p)}
+              </span>
+              <span className="compat-pair-rate">
+                いっしょだと棄却 <strong>{pct(p.rate)}</strong>（{p.rejected} / {p.count} 枚）
+              </span>
+              <span className="muted">{pairAlone(p)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
   );
 }
@@ -68,6 +154,9 @@ export function TrendsPanel({ onUse }: { onUse: (preset: FirePreset) => void }) 
           </p>
         )}
       </section>
+
+      <LoraRejects compat={trends.compat} />
+      <BadPairs compat={trends.compat} />
 
       {s && (
         <section className="card">

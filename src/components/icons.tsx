@@ -41,7 +41,12 @@ export type IconName =
   | "camera"
   | "help"
   | "compare"
-  | "wheel";
+  | "wheel"
+  | "moon"
+  | "crack"
+  | "user"
+  | "dice"
+  | "chart";
 
 const PATHS: Record<IconName, ReactElement> = {
   // 炎
@@ -236,6 +241,27 @@ const PATHS: Record<IconName, ReactElement> = {
       <path d="M12 3v18M6.5 9.5l2 2.5-2 2.5M17.5 9.5l-2 2.5 2 2.5" />
     </>
   ),
+  // サイドバーの窯出し・見本・分析: 夜なべ（三日月）・ひび割れ（割れた器）・キャラクター（人）・ワイルドカード（さいころ）・傾向（棒グラフ）
+  moon: <path d="M19 14.5A7.5 7.5 0 0 1 9.5 5a7.5 7.5 0 1 0 9.5 9.5z" />,
+  crack: (
+    <>
+      <path d="M5 8.5h14l-1.6 9.2a2 2 0 0 1-2 1.8H8.6a2 2 0 0 1-2-1.8z" />
+      <path d="m12.5 8.5-1.6 3.2 2.2 2-1.4 3.3" />
+    </>
+  ),
+  user: (
+    <>
+      <circle cx="12" cy="8.5" r="3.6" />
+      <path d="M4.8 19.5c.8-3.6 3.7-5.6 7.2-5.6s6.4 2 7.2 5.6" />
+    </>
+  ),
+  dice: (
+    <>
+      <rect x="4.5" y="4.5" width="15" height="15" rx="3" />
+      <path d="M9 9h.1M15 9h.1M12 12h.1M9 15h.1M15 15h.1" strokeWidth="2.6" />
+    </>
+  ),
+  chart: <path d="M4.5 19.5h15M7.5 16v-4.5M12 16V7.5M16.5 16v-6.5" />,
 };
 
 export function Icon({ name, size = 20, className }: { name: IconName; size?: number; className?: string }) {
