@@ -160,9 +160,14 @@ public sealed partial class ShellViewModel
                 details.Add($"■ {place}");
                 var differentBytes = plan.Different.Sum(d => SizeOf(System.IO.Path.Combine(preview.SourceFolder!, d.TrimEnd('\\'))));
                 details.Add($"　写す {plan.CopyFiles:N0} 件（{MoveExecutor.FormatBytes(plan.CopyBytes)}）・置き換える {plan.Different.Count:N0} 件・"
-                    + $"ごみ箱へ {plan.ExtraFiles:N0} 件・同じ {plan.SameFiles:N0} 件");
+                    + $"ごみ箱へ {plan.ExtraFiles:N0} 件・同じ {plan.SameFiles:N0} 件"
+                    + (plan.Renames.Count > 0 ? $"・名前を変える {plan.Renames.Count:N0} 件（中のファイル {plan.RenameFiles:N0} 件はコピーしない）" : ""));
                 if (preview.FreeBytes is { } free && free < plan.CopyBytes + differentBytes)
                     details.Add($"　× バックアップ先の空きが足りないかもしれません（空き {MoveExecutor.FormatBytes(free)}）");
+                AddLines(details, plan.Renames.Select(r => $"　→ {r.From}{(r.IsDirectory ? "\\" : "")} → {r.To}{(r.IsDirectory ? "\\" : "")}　… "
+                    + (r.CaseOnly ? "大文字小文字が違う → バックアップ先の名前をそろえる"
+                        : r.IsDirectory ? $"名前が変わった（中身 {r.Files:N0} 件が同じ）→ バックアップ先でも名前を変える"
+                        : "名前が変わったらしい → 中身を読み比べて、同じならバックアップ先でも名前を変える")));
                 AddLines(details, plan.Copies.Select(c => $"　＋ {c.Path}{(c.IsDirectory ? $"\\（フォルダーごと {c.Files:N0} 件）" : "")}"));
                 AddLines(details, plan.Different.Select(d => $"　⇄ {d}　… 中身が違う → バックアップ先の古い方をごみ箱へ移してバックアップ元のもので置き換える"));
                 AddLines(details, plan.Extras.Select(e => $"　－ {e.Path}{(e.IsDirectory ? $"\\（{e.Files:N0} 件）" : "")}　… バックアップ元にない → バックアップ先のごみ箱へ"));
@@ -190,7 +195,7 @@ public sealed partial class ShellViewModel
             }
             if (BackupProgress is { } waitingView) waitingView.Current = "確認の画面で一覧を確かめてください";
             if (!_dialogs.Confirm("完全バックアップ",
-                    "バックアップ先をバックアップ元と同じにします。足りないものはコピーして照合してから置きます。"
+                    "バックアップ先をバックアップ元と同じにします。名前が変わっただけのものは、バックアップ先でも名前を変えます（コピーし直しません）。足りないものはコピーして照合してから置きます。"
                     + "中身が違うものはバックアップ先の古い方をごみ箱へ移してからバックアップ元のもので置き換え、バックアップ元にないものはバックアップ先のごみ箱へ移します（ごみ箱から戻せます）。",
                     details, "行う"))
             {
@@ -198,12 +203,12 @@ public sealed partial class ShellViewModel
                 return;
             }
 
-            int copied = 0, replaced = 0, recycled = 0, failed = 0;
+            int copied = 0, replaced = 0, recycled = 0, failed = 0, renamed = 0;
             var errors = new List<string>();
             var cancelled = false;
             // 置き換えるものの大きさはバックアップ元のファイルの大きさ（RunMirror と同じ数え方）
             long DifferentBytes(MirrorPreview p) => p.Plan!.Different.Sum(d => SizeOf(System.IO.Path.Combine(p.SourceFolder!, d.TrimEnd('\\'))));
-            int Files(MirrorPreview p) => p.Plan!.ExtraFiles + p.Plan.Different.Count + p.Plan.CopyFiles;
+            int Files(MirrorPreview p) => p.Plan!.Renames.Count + p.Plan.ExtraFiles + p.Plan.Different.Count + p.Plan.CopyFiles;
             long Bytes(MirrorPreview p) => p.Plan!.CopyBytes + DifferentBytes(p);
             var sizes = ready.ToDictionary(p => p, p => (Files: Files(p), Bytes: Bytes(p)));
             var totalFiles = sizes.Values.Sum(s => s.Files);
@@ -225,11 +230,13 @@ public sealed partial class ShellViewModel
                 copied += result.Copied;
                 replaced += result.Replaced;
                 recycled += result.Recycled;
+                renamed += result.Renamed;
                 failed += result.Failed;
                 errors.AddRange(result.Errors);
                 cancelled |= result.Cancelled;
             }
             StatusText = $"完全バックアップ{(cancelled ? "を中止しました" : "")}: 写した {copied:N0} 件・置き換えた {replaced:N0} 件・ごみ箱へ {recycled:N0} 件"
+                + (renamed > 0 ? $"・名前を変えた {renamed:N0} 件" : "")
                 + (failed > 0 ? $"・できなかった {failed:N0} 件（{errors.FirstOrDefault()}）" : "")
                 + (ready.Sum(p => p.Plan!.Unreadable.Count) is > 0 and var unreadable ? $"・読めないので比べていない {unreadable:N0} 件" : "");
         }

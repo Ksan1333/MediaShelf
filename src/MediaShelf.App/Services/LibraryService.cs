@@ -44,7 +44,7 @@ public sealed record RegisterFolderResult(RootRecord? Root, string RelativePath,
 public sealed record MirrorPreview(MirrorPair Pair, string? SourceFolder, string? TargetFolder, string? Error, BackupSyncPlan? Plan, long? FreeBytes);
 
 /// <summary>完全バックアップの結果。Copied は写したファイルの数、Replaced は置き換えた数、Recycled はごみ箱へ移した数。</summary>
-public sealed record MirrorResult(int Copied, int Replaced, int Recycled, int Failed, IReadOnlyList<string> Errors, bool Cancelled = false);
+public sealed record MirrorResult(int Copied, int Replaced, int Recycled, int Failed, IReadOnlyList<string> Errors, bool Cancelled = false, int Renamed = 0);
 
 /// <summary>
 /// 中身の照合の計画。Files は読み比べるファイル（続きからなら残りだけ）。NotCompared は揃っていないので比べないものの数、Unreadable は一覧を読めなかったフォルダー。
@@ -1169,7 +1169,7 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
         same.Sort((a, b) => string.CompareOrdinal(a.Path, b.Path));
         var cursor = restart ? null : store.GetMirrorVerifications().GetValueOrDefault(pair.Id)?.Cursor;
         var files = cursor is null ? same : same.Where(f => string.CompareOrdinal(f.Path, cursor) > 0).ToList();
-        return new MirrorVerifyPreview(pair, source, target, null, files, cursor is not null, plan.CopyFiles + plan.ExtraFiles + plan.Different.Count, plan.Unreadable);
+        return new MirrorVerifyPreview(pair, source, target, null, files, cursor is not null, plan.CopyFiles + plan.ExtraFiles + plan.Different.Count + plan.Renames.Count, plan.Unreadable);
     }
 
     /// <summary>
@@ -1319,7 +1319,8 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
     }
 
     /// <summary>
-    /// 計画どおりにバックアップ先をバックアップ元と同じにする。順に: バックアップ先にだけあるものをごみ箱へ（空きを作る）→ 中身が違うものはバックアップ先の古い方を
+    /// 計画どおりにバックアップ先をバックアップ元と同じにする。順に: 名前が変わったものはバックアップ先でも名前を変える（2026-11-19。ファイルは中身を読み比べて
+    /// 同じときだけ。違えば古い方をごみ箱へ移してコピー）→ バックアップ先にだけあるものをごみ箱へ（空きを作る）→ 中身が違うものはバックアップ先の古い方を
     /// ごみ箱へ移してからコピー＋照合 → 足りないものをコピー＋照合。ごみ箱が使えないドライブでは消さずに失敗にする（完全削除はしない）。
     /// </summary>
     public MirrorResult RunMirror(MirrorPreview preview, IProgress<BackupCopyProgress>? progress = null, CancellationToken cancellationToken = default)
@@ -1327,7 +1328,7 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
         if (journal is null || preview.Plan is not { } plan || preview.SourceFolder is not { } source || preview.TargetFolder is not { } target)
             return new MirrorResult(0, 0, 0, 0, [preview.Error ?? "行えません"]);
         var executor = new MoveExecutor(journal, MoveEnvironment) { AfterFileCopied = AfterFileCopied };
-        int copied = 0, replaced = 0, recycled = 0, failed = 0;
+        int copied = 0, replaced = 0, recycled = 0, failed = 0, renamed = 0;
         var errors = new List<string>();
         void Fail(string path, string? error)
         {
@@ -1338,12 +1339,44 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
         {
             var detail = RunDetail(failed, plan.Unreadable.Count);
             store.RecordMirrorRun(preview.Pair.Id, cancelled ? BackupRun.Cancelled : detail is not null ? BackupRun.Partial : BackupRun.Done, UtcNow(), detail);
-            return new(copied, replaced, recycled, failed, errors, cancelled);
+            return new(copied, replaced, recycled, failed, errors, cancelled, renamed);
         }
 
         // v1.3.0: 進み具合はファイルの数と大きさ（ごみ箱へ移すものは大きさ 0）。中止したら、いまのものを片付けて止める
         var differentBytes = plan.Different.Select(d => (Path: d.TrimEnd('\\'), Bytes: SizeOfFile(Path.Combine(source, d.TrimEnd('\\'))))).ToList();
-        var meter = new CopyMeter(progress, plan.ExtraFiles + plan.Different.Count + plan.CopyFiles, plan.CopyBytes + differentBytes.Sum(d => d.Bytes));
+        var meter = new CopyMeter(progress, plan.Renames.Count + plan.ExtraFiles + plan.Different.Count + plan.CopyFiles, plan.CopyBytes + differentBytes.Sum(d => d.Bytes));
+        foreach (var rename in plan.Renames)
+        {
+            if (cancellationToken.IsCancellationRequested)
+                return Result(cancelled: true);
+            meter.Start(rename.To);
+            var from = Path.Combine(target, rename.From);
+            var to = Path.Combine(target, rename.To);
+            if (!IsSafeRelative(rename.From) || !IsSafeRelative(rename.To))
+                Fail(rename.To, "パスが正しくありません");
+            else if (!rename.IsDirectory && !rename.CaseOnly && !SameContent(Path.Combine(source, rename.To), from, cancellationToken))
+            {
+                if (cancellationToken.IsCancellationRequested)
+                    return Result(cancelled: true);
+                // 大きさ・更新日時は同じでも中身が違った: 名前を変えずに、古い方をごみ箱へ移してコピーする（変える前と同じ扱い）
+                if (RecycleInBackup(from) is { } error)
+                    Fail(rename.From, error);
+                else
+                {
+                    recycled++;
+                    var result = executor.Copy([new PlannedMove(Path.Combine(source, rename.To), to)], null, cancellationToken);
+                    if (result.Succeeded)
+                        copied++;
+                    else if (!cancellationToken.IsCancellationRequested)
+                        Fail(rename.To, result.Error);
+                }
+            }
+            else if (RenameInBackup(from, to, rename.IsDirectory) is { } error)
+                Fail(rename.To, error);
+            else
+                renamed++;
+            meter.Finish(1, 0);
+        }
         foreach (var extra in plan.Extras)
         {
             if (cancellationToken.IsCancellationRequested)
@@ -1389,6 +1422,42 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
             meter.Finish(copy.Files, copy.Bytes);
         }
         return Result(cancellationToken.IsCancellationRequested);
+    }
+
+    /// <summary>2 つのファイルの中身が同じか（読めない・中止したときは同じとしない）。</summary>
+    private static bool SameContent(string source, string target, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return ContentVerifier.CompareBytes(source, target, null, cancellationToken).Outcome == VerifyOutcome.Same;
+        }
+        catch (OperationCanceledException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>バックアップ先の中で名前を変える（同じドライブの中なので、コピーし直さない）。失敗したら理由を返す。</summary>
+    private static string? RenameInBackup(string from, string to, bool isDirectory)
+    {
+        try
+        {
+            if (isDirectory ? !Directory.Exists(from) : !File.Exists(from))
+                return "バックアップ先に古い名前のものが見つかりません";
+            if (!string.Equals(from, to, StringComparison.OrdinalIgnoreCase) && (File.Exists(to) || Directory.Exists(to)))
+                return "バックアップ先に新しい名前のものがもうあります";
+            if (Path.GetDirectoryName(to) is { } parent)
+                Directory.CreateDirectory(parent);
+            if (isDirectory)
+                Directory.Move(from, to);
+            else
+                File.Move(from, to);
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return ex.Message;
+        }
     }
 
     private static long SizeOfFile(string path)

@@ -98,6 +98,12 @@ public static class SnapshotScenario
                     File.WriteAllText(Path.Combine(mirrorSource, "slot2.sav"), "架空のセーブ 2（新しい）");
                     File.WriteAllText(Path.Combine(mirrorTarget, "slot2.sav"), "古い");
                     File.WriteAllText(Path.Combine(mirrorTarget, "消したセーブ.sav"), "バックアップ元にはもうない");
+                    // 名前を変えたフォルダーの見本（2026-11-19）: バックアップ先でも名前を変える
+                    var renamedSource = Path.Combine(Directory.CreateDirectory(Path.Combine(mirrorSource, "二周目のセーブ")).FullName, "slot.sav");
+                    var renamedTarget = Path.Combine(Directory.CreateDirectory(Path.Combine(mirrorTarget, "周回のセーブ")).FullName, "slot.sav");
+                    File.WriteAllText(renamedSource, "架空の二周目");
+                    File.WriteAllText(renamedTarget, "架空の二周目");
+                    File.SetLastWriteTimeUtc(renamedTarget, File.GetLastWriteTimeUtc(renamedSource));
                     // 中身の照合の見本: 大きさも更新日時も同じなのに中身が違う（壊れた）ファイル
                     var intact = Path.Combine(mirrorSource, "slot3.sav");
                     var damaged = Path.Combine(mirrorTarget, "slot3.sav");

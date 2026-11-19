@@ -117,6 +117,104 @@ public sealed class MirrorTests : IDisposable
         Assert.Empty(again.Different);
     }
 
+    /// <summary>バックアップ元のファイルを、更新日時をそろえてバックアップ先の別の名前に置く（前に写した状態をまねる）。</summary>
+    private void Backed(string sourceRelative, string targetRelative, byte[]? targetBytes = null)
+    {
+        var source = Path.Combine(_source, sourceRelative);
+        var target = Path.Combine(_target, targetRelative);
+        Write(target, targetBytes ?? File.ReadAllBytes(source));
+        File.SetLastWriteTimeUtc(target, File.GetLastWriteTimeUtc(source));
+    }
+
+    private static byte[] Big(byte fill) => Enumerable.Repeat(fill, (int)BackupSync.MinRenameFileBytes).ToArray();
+
+    [Fact]
+    public void Run_RenamesAFolderInTheBackupInsteadOfCopyingItAgain()
+    {
+        // 2026-11-19 ユーザー希望「フォルダの名前が変わった可能性を考慮できないものだろうか」
+        Write(Path.Combine(_source, @"新しい名前\1.sav"), [1]);
+        Write(Path.Combine(_source, @"新しい名前\中\2.sav"), [2, 2]);
+        Backed(@"新しい名前\1.sav", @"古い名前\1.sav");
+        Backed(@"新しい名前\中\2.sav", @"古い名前\中\2.sav");
+        Write(Path.Combine(_source, @"移した先\作品\3.sav"), [3]); // 別のフォルダーへ移したものも
+        Directory.CreateDirectory(Path.Combine(_target, "移した先"));
+        Backed(@"移した先\作品\3.sav", @"作品\3.sav");
+        Assert.Null(_library.AddMirrorPair(_source, _target));
+
+        var plan = Plan().Plan!;
+        Assert.Empty(plan.Copies);
+        Assert.Empty(plan.Extras);
+        Assert.Equal(2, plan.Renames.Count);
+        Assert.Contains(("古い名前", "新しい名前", true, 2), plan.Renames.Select(r => (r.From, r.To, r.IsDirectory, r.Files)));
+        Assert.Contains(("作品", @"移した先\作品", true, 1), plan.Renames.Select(r => (r.From, r.To, r.IsDirectory, r.Files)));
+
+        var result = _library.RunMirror(Plan());
+
+        Assert.Equal((0, 0, 0, 2, 0), (result.Copied, result.Replaced, result.Recycled, result.Renamed, result.Failed));
+        Assert.Equal(Tree(_source), Tree(_target));
+        Assert.Empty(_recycleBin.Recycled);
+        Assert.True(Plan().Plan!.IsInSync);
+    }
+
+    [Fact]
+    public void Plan_DoesNotTreatAFolderAsRenamedWhenItsContentsDifferOrAreAmbiguous()
+    {
+        Write(Path.Combine(_source, @"新しい\1.sav"), [1]);
+        Write(Path.Combine(_source, @"新しい\増えた.sav"), [9]);
+        Backed(@"新しい\1.sav", @"古い\1.sav");
+        // 同じ中身のフォルダーが 2 つあると、どちらの名前を変えたか分からない
+        Write(Path.Combine(_source, @"写しA\x.sav"), [5]);
+        Backed(@"写しA\x.sav", @"元1\x.sav");
+        Backed(@"写しA\x.sav", @"元2\x.sav");
+        Assert.Null(_library.AddMirrorPair(_source, _target));
+
+        var plan = Plan().Plan!;
+        Assert.Empty(plan.Renames);
+        Assert.Equal(["写しA", "新しい"], plan.Copies.Select(c => c.Path).Order(StringComparer.Ordinal));
+        Assert.Equal(["元1", "元2", "古い"], plan.Extras.Select(e => e.Path).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void Run_RenamesALargeFileOnlyWhenItsContentIsTheSame()
+    {
+        Write(Path.Combine(_source, "新しい名前.mp4"), Big(1));
+        Backed("新しい名前.mp4", "古い名前.mp4");
+        Write(Path.Combine(_source, "別物.mp4"), Big(2));
+        File.SetLastWriteTimeUtc(Path.Combine(_source, "別物.mp4"), DateTime.UtcNow.AddHours(-1)); // 同じ時刻だと、どれがどれか分からないので見送る
+        Backed("別物.mp4", "似ている.mp4", Big(3)); // 大きさ・更新日時は同じでも中身が違う
+        Assert.Null(_library.AddMirrorPair(_source, _target));
+
+        var plan = Plan().Plan!;
+        Assert.Equal(2, plan.Renames.Count);
+        Assert.Contains(("似ている.mp4", "別物.mp4"), plan.Renames.Select(r => (r.From, r.To)));
+        Assert.Contains(("古い名前.mp4", "新しい名前.mp4"), plan.Renames.Select(r => (r.From, r.To)));
+
+        var result = _library.RunMirror(Plan());
+
+        Assert.Equal((1, 1, 1, 0), (result.Copied, result.Recycled, result.Renamed, result.Failed));
+        Assert.Equal(Tree(_source), Tree(_target));
+        Assert.Equal([Path.Combine(_target, "似ている.mp4")], _recycleBin.Recycled); // 違った方は前と同じくごみ箱へ移して写す
+    }
+
+    [Fact]
+    public void Run_MatchesTheCaseOfRenamedNames()
+    {
+        Write(Path.Combine(_source, @"Folder\File.sav"), [1]);
+        Backed(@"Folder\File.sav", @"folder\file.sav");
+        Assert.Null(_library.AddMirrorPair(_source, _target));
+
+        var plan = Plan().Plan!;
+        Assert.Equal(1, plan.SameFiles); // 中身は同じと見る
+        Assert.Equal([("folder", "Folder"), (@"Folder\file.sav", @"Folder\File.sav")], plan.Renames.Select(r => (r.From, r.To)));
+        Assert.All(plan.Renames, r => Assert.True(r.CaseOnly));
+
+        var result = _library.RunMirror(Plan());
+
+        Assert.Equal((2, 0), (result.Renamed, result.Failed));
+        Assert.Equal(Tree(_source), Tree(_target));
+        Assert.True(Plan().Plan!.IsInSync);
+    }
+
     [Fact]
     public void Plan_RefusesWhenTheSourceIsEmptyOrDisconnected()
     {
