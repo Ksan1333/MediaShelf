@@ -397,6 +397,7 @@ mod tests {
             sidecar: None,
             archived: false,
             genre: None,
+            file_triggers: vec![],
         }
     }
 

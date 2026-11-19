@@ -164,6 +164,9 @@ pub struct LocalModel {
     /// LoRA のジャンル（付随情報と名前から自動で決めたもの。genre.rs）。手で決めたものは設定の lora_genres にある
     #[serde(default)]
     pub genre: Option<String>,
+    /// 付随情報にトリガー語がない LoRA の、ファイルの学習の情報から推定したトリガー語（lora_meta.rs）
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub file_triggers: Vec<String>,
 }
 
 const MODEL_EXTS: [&str; 6] = ["safetensors", "gguf", "ckpt", "pt", "pth", "bin"];
@@ -274,6 +277,14 @@ fn scan_tree(models_root: &Path, archived: bool) -> Vec<LocalModel> {
                     .then(|| crate::genre::auto_genre(&rel, sidecar.as_ref()))
                     .flatten()
                     .map(str::to_string);
+                // Civitai にトリガー語がない LoRA は、ファイルの見出しから推定する（2026-11-20）
+                let file_triggers = if kind == "LORA"
+                    && sidecar.as_ref().is_none_or(|s| s.trained_words.iter().all(|w| w.trim().is_empty()))
+                {
+                    crate::lora_meta::file_triggers(&p, &rel)
+                } else {
+                    Vec::new()
+                };
                 out.push(LocalModel {
                     kind: kind.to_string(),
                     name: rel,
@@ -282,6 +293,7 @@ fn scan_tree(models_root: &Path, archived: bool) -> Vec<LocalModel> {
                     sidecar,
                     archived,
                     genre,
+                    file_triggers,
                 });
             }
         }

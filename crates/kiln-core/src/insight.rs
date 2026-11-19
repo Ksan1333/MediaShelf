@@ -163,6 +163,16 @@ fn logit(p: f64) -> f64 {
     (p / (1.0 - p)).ln()
 }
 
+/// 何を・何人描くかの言葉（1girl・2girls・1boy・solo・no humans など）。言い換えて避けられる言葉ではなく、
+/// 人物の絵のほうが崩れやすいことがそのまま出るだけなので、言葉の見積もりには入れない（2026-11-20）
+fn is_subject_tag(tag: &str) -> bool {
+    let t = tag.trim().to_lowercase().replace('_', " ");
+    let digits = t.chars().take_while(|c| c.is_ascii_digit()).count();
+    let rest = &t[digits..];
+    (digits > 0 && ["girl", "girls", "boy", "boys", "other", "others"].contains(&rest.trim_end_matches('+').trim()))
+        || ["solo", "solo focus", "duo", "trio", "group", "no humans", "multiple girls", "multiple boys", "6+girls", "6+boys"].contains(&t.as_str())
+}
+
 /// 1 枚の画像の要素（種類・鍵・画面に出す名前）
 fn features_of(r: &TrendRow, multi_model: bool) -> Vec<(FeatureKind, String, String)> {
     let mut v: Vec<(FeatureKind, String, String)> = Vec::new();
@@ -199,7 +209,7 @@ fn features_of(r: &TrendRow, multi_model: bool) -> Vec<(FeatureKind, String, Str
         v.push((FeatureKind::Size, s.clone(), s));
     }
     for t in tags_of(r) {
-        if !crate::llm::is_quality_tag(&t) {
+        if !crate::llm::is_quality_tag(&t) && !is_subject_tag(&t) {
             v.push((FeatureKind::Tag, t.clone(), t));
         }
     }
@@ -766,6 +776,25 @@ mod tests {
         assert!(labels.contains(&"smile") && labels.contains(&"scenery"), "{labels:?}");
         let i = analyze(&rows, 4, 0, false);
         assert!(i.keep.effects.iter().all(|e| e.label != "1girl"));
+    }
+
+    #[test]
+    fn subject_words_are_not_estimated() {
+        for t in ["1girl", "2girls", "1boy", "6+girls", "solo", "no_humans", "multiple girls"] {
+            assert!(is_subject_tag(t), "{t}");
+        }
+        for t in ["smile", "girl", "1990s (style)", "boy"] {
+            assert!(!is_subject_tag(t), "{t}");
+        }
+        // 人物の絵だけ崩れやすくても、1girl は崩れやすい言葉に出さない
+        let mut rows = Vec::new();
+        for k in 0..100 {
+            let girl = k % 4 == 0;
+            rows.push(row(&[], if girl { "1girl, solo, smile" } else { "1cat, smile" }, if girl { k % 3 == 0 } else { k % 3 != 0 }, 0));
+        }
+        let d = design(&rows.iter().map(|r| (r, 1.0)).collect::<Vec<_>>(), false);
+        let labels: Vec<&str> = d.names.iter().map(|(_, _, l)| l.as_str()).collect();
+        assert!(!labels.contains(&"1girl") && !labels.contains(&"solo"), "{labels:?}");
     }
 
     #[test]

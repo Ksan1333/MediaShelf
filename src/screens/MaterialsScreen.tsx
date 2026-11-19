@@ -9,7 +9,7 @@ import { ask, openMenu, toast } from "../components/Overlay";
 import { PageHeader } from "../components/PageHeader";
 import { PathField } from "../components/PathField";
 import { ActivityList, isLive } from "../components/site/Activity";
-import { api, formatBytes, inTauri, modelKey, previewsOf, usageKey, type DownloadUpdate, type MaterialUse, type FirePreset, type LocalModel, type MoveUpdate, type SaveUpdate, type Settings } from "../lib/api";
+import { api, formatBytes, inTauri, loraTriggerWords, modelKey, previewsOf, usageKey, type DownloadUpdate, type MaterialUse, type FirePreset, type LocalModel, type MoveUpdate, type SaveUpdate, type Settings } from "../lib/api";
 import type { SitePanel } from "./SiteScreen";
 
 interface Props {
@@ -187,7 +187,7 @@ export function MaterialsScreen({ downloads, moves, refJobs, settings, onSetting
 
   function use(m: LocalModel) {
     if (m.kind === "Checkpoint") onUse({ checkpoint: m.name });
-    else if (m.kind === "LORA") onUse({ addLora: { name: m.name, triggerWords: m.sidecar?.trainedWords ?? [] } });
+    else if (m.kind === "LORA") onUse({ addLora: { name: m.name, triggerWords: loraTriggerWords(m) } });
   }
 
   async function remove(m: LocalModel) {
@@ -395,6 +395,7 @@ export function MaterialsScreen({ downloads, moves, refJobs, settings, onSetting
                               </div>
                               <UsageLine u={useOf(m)} />
                               {m.sidecar && m.sidecar.trainedWords.length > 0 && <div className="model-meta">トリガー語: {m.sidecar.trainedWords.join(", ")}</div>}
+                              {!(m.sidecar?.trainedWords ?? []).some((w) => w.trim()) && (m.fileTriggers?.length ?? 0) > 0 && <div className="model-meta" title="Civitai にトリガー語がないので、ファイルの学習の情報から推定しました">トリガー語（推定）: {m.fileTriggers!.join(", ")}</div>}
                               {busy && mv && (
                                 <div className="move-line">
                                   <span>

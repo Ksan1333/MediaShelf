@@ -1772,6 +1772,14 @@ export interface LocalModel {
   archived: boolean;
   /** LoRA のジャンル（付随情報と名前から自動で決めたもの。手で決めたものは getLoraGenres） */
   genre?: string | null;
+  /** 付随情報にトリガー語がない LoRA の、ファイルの学習の情報から推定したトリガー語 */
+  fileTriggers?: string[];
+}
+
+/** LoRA のトリガー語（Civitai の登録がなければ、ファイルから推定したもの） */
+export function loraTriggerWords(m: LocalModel): string[] {
+  const w = (m.sidecar?.trainedWords ?? []).filter((x) => x.trim());
+  return w.length > 0 ? w : (m.fileTriggers ?? []);
 }
 
 /** モデルの移動（ON・OFF）の進み具合 */

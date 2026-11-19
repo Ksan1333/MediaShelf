@@ -44,6 +44,7 @@ import {
   type DownloadUpdate,
   type ModelPartsInfo,
   type PartFile,
+  loraTriggerWords,
 } from "../lib/api";
 import { upscaleActive, upscaleText, useKilnActivity, useUpscaleQueue } from "../lib/kiln";
 import { hiresSpecFrom, pickUpscaler } from "../lib/civitai";
@@ -1020,13 +1021,13 @@ export function FireScreen({
           const needTags: string[] = [];
           for (const m of list) {
             if (m.kind === "LORA" && m.genre) lg[nameKey(m.name)] = m.genre;
+            if (m.kind === "LORA") map[nameKey(m.name)] = loraTriggerWords(m);
             if (!m.sidecar) continue;
             if (m.kind === "LORA" && !m.archived && m.sidecar.modelId > 0 && m.sidecar.tags == null) needTags.push(m.path);
             const urls = previewsOf(m.sidecar);
             if (urls.length > 0) pv[fileKey(m.name)] = urls;
             else if (m.sidecar.versionId > 0 && (m.kind === "LORA" || m.kind === "Checkpoint")) needPreviews.push(m.path);
             if (m.kind === "LORA") {
-              map[nameKey(m.name)] = m.sidecar.trainedWords;
               if (m.sidecar.baseModel) lb[nameKey(m.name)] = m.sidecar.baseModel;
               if (m.sidecar.modelName) lt[nameKey(m.name)] = m.sidecar.modelName;
             } else if (m.sidecar.baseModel) {

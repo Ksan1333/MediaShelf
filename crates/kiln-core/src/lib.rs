@@ -38,6 +38,7 @@ pub mod huggingface;
 pub mod insight;
 pub mod launch;
 pub mod llm;
+pub mod lora_meta;
 pub mod metadata;
 pub mod models;
 pub mod parts;
