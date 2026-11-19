@@ -3,7 +3,7 @@
 // 実際に選ぶのは kiln-core の explore.rs（焼成のループ runner.rs から 1 枚ごとに呼ぶ）。
 import { useEffect, useState, type MouseEvent } from "react";
 import { ModelPicker, type PickerOption } from "./ModelPicker";
-import { openMenu, openMenuAt, type MenuItem } from "./Overlay";
+import { openMenu, openMenuAt, toast, type MenuItem } from "./Overlay";
 import { onTextField } from "./appMenu";
 import { LoraWordsInput } from "./LoraWords";
 import { api, type Explore, type Wildcard } from "../lib/api";
@@ -76,6 +76,38 @@ export function nextTime(hhmm: string, now = new Date()): number | null {
   return Math.floor(t.getTime() / 1000);
 }
 
+/** 言葉の組の名前を、ワイルドカードの名前にする（空白・カンマは使えないので _ に） */
+export const wildcardName = (s: string): string =>
+  s
+    .trim()
+    .replace(/[\s,、]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+
+/**
+ * 言葉の組をワイルドカードに足す（同じ名前があれば、ない候補だけを足す。消すことはしない）。
+ * 足した組の数と、足したあとのワイルドカードの一覧を返す。
+ */
+export async function addGroupsToWildcards(groups: { name: string; text: string }[], known?: Wildcard[]): Promise<{ changed: number; list: Wildcard[] }> {
+  let list = known ?? (await api.listWildcards());
+  let changed = 0;
+  for (const g of groups) {
+    const name = wildcardName(g.name);
+    const opts = parseOptions(g.text);
+    if (!name || opts.length === 0) continue;
+    const have = list.find((w) => w.name === name)?.items ?? [];
+    const add = opts.filter((o) => !have.some((h) => h.trim().toLowerCase() === o.toLowerCase()));
+    if (add.length === 0) continue;
+    try {
+      await api.saveWildcard(name, [...have, ...add]);
+      changed++;
+    } catch (e) {
+      toast(`言葉の組「${g.name}」をワイルドカードに足せませんでした: ${String(e)}`, "bad");
+    }
+  }
+  if (changed > 0) list = await api.listWildcards().catch(() => list);
+  return { changed, list };
+}
+
 /** 画面の値から依頼の形に（トリガー語は名前から引く） */
 export function toExplore(v: ExploreUi, trigger: (name: string) => string | null): Explore {
   return {
@@ -125,12 +157,38 @@ export function ExplorePanel({
   const set = (p: Partial<ExploreUi>) => onChange({ ...value, ...p });
   // ワイルドカード（窯出しの「ワイルドカード」で作ったもの）。言葉の組として読み込める
   const [wildcards, setWildcards] = useState<Wildcard[]>([]);
+  /**
+   * 言葉の組をワイルドカードに足す（同じ名前があれば、ない候補だけを足す。消すことはしない）。足した組の数を返す。
+   * 組を足したとき・組の欄から離れたとき・この画面を開いたときに呼ぶ（前に足した組も、開いたときにまとめて登録される）
+   */
+  const syncWildcards = async (groups: { name: string; text: string }[], known?: Wildcard[]): Promise<number> => {
+    const { changed, list } = await addGroupsToWildcards(groups, known ?? wildcards);
+    if (changed > 0) setWildcards(list);
+    return changed;
+  };
   useEffect(() => {
+    let alive = true;
     api
       .listWildcards()
-      .then(setWildcards)
+      .then(async (list) => {
+        if (!alive) return;
+        setWildcards(list);
+        // 前に夜なべで足した組も、ワイルドカードにまとめて登録する
+        const n = await syncWildcards(value.words, list);
+        if (alive && n > 0) toast(`言葉の組 ${n} 組をワイルドカードに登録しました`, "good");
+      })
       .catch(() => setWildcards([]));
+    return () => {
+      alive = false;
+    };
+    // 開いたときに 1 回だけ
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  /** 組の欄から離れたら、その組をワイルドカードに足す */
+  const syncOne = (i: number) => {
+    const g = value.words[i];
+    if (g) void syncWildcards([g]).then((n) => n > 0 && toast(`「${wildcardName(g.name)}」をワイルドカードに足しました`, "good"));
+  };
   /** 組を足す。同じ名前の組があれば、候補を足し合わせる */
   const addGroups = (groups: { name: string; text: string }[]) => {
     let words = value.words.filter((w) => w.name.trim() || w.text.trim());
@@ -142,6 +200,7 @@ export function ExplorePanel({
       } else words = [...words, g];
     }
     set({ words });
+    void syncWildcards(groups);
   };
   const presetMenu = (e: MouseEvent<HTMLButtonElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -259,6 +318,7 @@ export function ExplorePanel({
               value={w.name}
               disabled={disabled}
               onChange={(ev) => set({ words: value.words.map((x, j) => (j === i ? { ...x, name: ev.target.value } : x)) })}
+              onBlur={() => syncOne(i)}
               placeholder="組の名前（例: 表情）"
             />
             <textarea
@@ -268,6 +328,7 @@ export function ExplorePanel({
               value={w.text}
               disabled={disabled}
               onChange={(ev) => set({ words: value.words.map((x, j) => (j === i ? { ...x, text: ev.target.value } : x)) })}
+              onBlur={() => syncOne(i)}
               placeholder="候補をカンマか改行で（例: smile, serious, twintails + ahoge）"
             />
             <button type="button" className="icon-btn small" aria-label={`${w.name || "この組"}を消す`} title="この組を消す" disabled={disabled} onClick={() => set({ words: value.words.filter((_, j) => j !== i) })}>
@@ -285,7 +346,7 @@ export function ExplorePanel({
           <button type="button" className="btn small" disabled={disabled} onClick={wildcardMenu} aria-haspopup="menu">
             ワイルドカードから ▾
           </button>
-          <span className="muted rot-note">本文に {"{組の名前}"} と書くとそこに、なければ本文の最後に入れます。twintails + ahoge のように + でつなぐと、その候補を選んだとき一緒に入れます。</span>
+          <span className="muted rot-note">本文に {"{組の名前}"} と書くとそこに、なければ本文の最後に入れます。twintails + ahoge のように + でつなぐと、その候補を選んだとき一緒に入れます。組は窯出しの「ワイルドカード」にも自動で足します（本文に __組の名前__ と書いても使えます）。</span>
         </div>
       </div>
 

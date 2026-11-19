@@ -102,7 +102,13 @@ pub fn expand_wildcards(
     for (s, e, name) in scan_wildcards(text) {
         if let Some(items) = lists.get(&name).filter(|l| !l.is_empty()) {
             out.push_str(&text[last..s]);
-            out.push_str(&items[(next() % items.len() as u64) as usize]);
+            // 「twintails + ahoge」のように + でつないだ候補は、一緒に入れる（夜なべの言葉の組と同じ）
+            let item = &items[(next() % items.len() as u64) as usize];
+            if item.contains('+') {
+                out.push_str(&item.split('+').map(str::trim).filter(|t| !t.is_empty()).collect::<Vec<_>>().join(", "));
+            } else {
+                out.push_str(item);
+            }
             last = e;
         }
     }
@@ -133,6 +139,13 @@ mod tests {
             fill_variables("{ x }", &HashMap::from([("x".into(), " y ".into())])),
             "y"
         );
+    }
+
+    #[test]
+    fn expands_plus_joined_items_together() {
+        let lists = HashMap::from([("hair".to_string(), vec!["twintails + ahoge".to_string()])]);
+        let mut n = || 0u64;
+        assert_eq!(expand_wildcards("1girl, __hair__", &lists, &mut n), "1girl, twintails, ahoge");
     }
 
     #[test]

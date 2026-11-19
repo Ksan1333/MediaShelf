@@ -50,7 +50,7 @@ import { Fuse, Pot, type PotState } from "../components/kiln";
 import { Fold } from "../components/Fold";
 import { ModelPicker } from "../components/ModelPicker";
 import { loraFit } from "../lib/family";
-import { ExplorePanel, exploreLoraNames, loadExploreUi, toExplore, type ExploreUi } from "../components/ExplorePanel";
+import { ExplorePanel, addGroupsToWildcards, exploreLoraNames, loadExploreUi, toExplore, type ExploreUi } from "../components/ExplorePanel";
 import { addTags, bodyHasTag, mainTrigger, removeTags, splitTags, triggerSets } from "../lib/triggers";
 import { LoraWordsInput } from "../components/LoraWords";
 import { ModelThumbs } from "../components/ModelThumbs";
@@ -273,6 +273,16 @@ export function FireScreen({
       return loadExploreUi(null);
     }
   });
+  // 夜なべの言葉の組は、ワイルドカードにも足す。前に足した組も、焼成の画面を開いたときにまとめて登録する
+  // （夜なべのタブを開いていれば、夜なべのカードのほうで登録する）
+  useEffect(() => {
+    if (mode === "night") return;
+    void addGroupsToWildcards(exploreUi.words)
+      .then(({ changed }) => changed > 0 && toast(`夜なべの言葉の組 ${changed} 組をワイルドカードに登録しました`, "good"))
+      .catch(() => {});
+    // 開いたときに 1 回だけ
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const setExploreUi = (v: ExploreUi) => {
     setExploreUiState(v);
     try {
