@@ -139,7 +139,16 @@ export function OutViewer({
       { label: "画像の場所（パス）をコピー", onSelect: () => copyText(src, "画像の場所") },
       "separator",
       cur.verdict === "fired"
-        ? { label: "ひび割れとして棄却する", onSelect: () => ops.changeVerdict(cur, "cracked"), danger: true }
+        ? {
+            label: "ひび割れとして棄却する",
+            // 棄却したら次の画像へ（最後なら前の画像）
+            onSelect: () => {
+              const next = list[index + 1] ?? list[index - 1];
+              ops.changeVerdict(cur, "cracked");
+              if (next) setCurId(next.id);
+            },
+            danger: true,
+          }
         : { label: "焼き上がりに戻す（誤判定）", onSelect: () => ops.changeVerdict(cur, "fired") },
       "separator",
       { label: "前の日の画像へ（Ctrl+←）", onSelect: () => dayStep(-1), disabled: dayTarget(-1) < 0 },

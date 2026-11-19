@@ -1240,6 +1240,13 @@ export function FireScreen({
   const overallPct = update ? Math.floor(Math.min(1, (fired + curFrac) / Math.max(1, update.target)) * 100) : 0;
   // 焼き上がった画像（導火線の上の器を押すと見える。焼き上がった順）
   const firedImages = pots.filter((x) => x.state === "fired").map((x) => x.image);
+  // 窯の中の器の欄（2 段より多いと欄の中でスクロール）。器が増えたら、下端を見ていれば新しい器まで送る
+  const potsRef = useRef<HTMLDivElement>(null);
+  const potsAtEnd = useRef(true);
+  useEffect(() => {
+    const el = potsRef.current;
+    if (el && potsAtEnd.current) el.scrollTop = el.scrollHeight;
+  }, [pots.length]);
 
   const [w, h] = [fireW, fireH];
   // 焼き上がったらアップスケールするときの大きさ（高解像度化のあとの大きさに倍率を掛ける。export::finish_upscale と同じ丸め）
@@ -2240,7 +2247,17 @@ export function FireScreen({
                 {curText && <p className="kiln-step">{curText}</p>}
                 {upscalingNow && <p className="kiln-step">焼き上がった 1 枚をアップスケールしています（×{upscaleFactor}）…</p>}
                 {upActive && <p className="kiln-step">{upscaleText(upq)}</p>}
-                <div className="pots">
+                <div
+                  ref={potsRef}
+                  className="pots"
+                  role="group"
+                  aria-label={`焼いた器（${pots.length} 個）`}
+                  tabIndex={pots.length > 0 ? 0 : undefined}
+                  onScroll={(ev) => {
+                    const el = ev.currentTarget;
+                    potsAtEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 8;
+                  }}
+                >
                   {pots.map((x, i) => (
                     <Pot key={i} state={x.state} image={x.image} size={40} />
                   ))}

@@ -470,8 +470,17 @@ export function KilnOutScreen({ connected, settings, onSettingsSaved, onRegenera
   }
 
   async function changeVerdict(img: ImageRecord, verdict: Verdict) {
+    // ひび割れとして棄却したら、選んでいたのがその 1 枚なら次の画像（最後なら前）を選ぶ
+    const at = items.findIndex((it) => it.kind === "image" && it.id === img.id);
+    const next = verdict === "cracked" && at >= 0 && picked.size === 1 && picked.has(keyOf(items[at])) ? (items[at + 1] ?? items[at - 1] ?? null) : null;
     try {
       await api.setImageVerdict(img.id, verdict);
+      if (next) {
+        const k = keyOf(next);
+        setPicked(new Set([k]));
+        anchor.current = k;
+        requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-key="${k}"] .ref-card`)?.scrollIntoView({ block: "nearest" }));
+      }
       patchImage(img.id, { verdict });
       reload();
       toast(verdict === "fired" ? "焼き上がりに戻しました" : "ひび割れとして棄却しました", "good");
