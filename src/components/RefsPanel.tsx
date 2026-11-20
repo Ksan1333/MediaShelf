@@ -3,6 +3,7 @@
 // 選んだものは Delete・右クリック・ボタンでまとめて削除できる。右の欄は一覧をスクロールしても見えたまま。
 // お気に入り（Kiln の中だけ）は、カードの右上のハート・F・右クリック・右の欄で付け外しし、「お気に入りだけ」で絞れる。
 // 同じ投稿・同じプロンプトの作例は 1 枚の重ねたカードにまとめ、押すと下の段に中身の一覧カードを開く（2026-11-19）。
+// 束のカードを押すと束ごと選び（中の全部を選ぶ）、削除・お気に入りは束の全部に効く。開いた束の中の 1 枚を選べば、その 1 枚だけ（2026-11-20）。
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
 import { useFitHeight } from "../lib/useFitHeight";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
@@ -105,6 +106,8 @@ export function RefsPanel({ onUse, onOpenSite, models }: Props) {
     }
   };
   const [openGroup, setOpenGroup] = useState<string | null>(null);
+  // 束のカードを押して束ごと選んでいる（その束の key。選んだものは束の全部）。ほかを選ぶと外す（2026-11-20）
+  const [stackSel, setStackSel] = useState<string | null>(null);
 
   const reload = useCallback(() => {
     api
@@ -144,6 +147,12 @@ export function RefsPanel({ onUse, onOpenSite, models }: Props) {
   const stacks = groups.filter((g) => g.items.length > 1).length;
   const current = pickedList.length === 1 ? pickedList[0] : null;
   const many = pickedList.length > 1;
+  // 束ごと選んでいる束（選んだものが、ちょうどその束の全部のときだけ）
+  const selStack = useMemo(() => {
+    if (!stackSel) return null;
+    const g = groups.find((x) => x.key === stackSel);
+    return g && g.items.length > 1 && picked.size === g.items.length && g.items.every((x) => picked.has(x.id)) ? g : null;
+  }, [stackSel, groups, picked]);
 
   /** 作例のビュワーで見る（いまの一覧の並び・絞り込みのまま） */
   const view = (r?: RefView | null) => openRefViewer({ items, startId: (r ?? current)?.id ?? null, onChanged: () => (reload(), reloadAuthors()) });
@@ -153,13 +162,28 @@ export function RefsPanel({ onUse, onOpenSite, models }: Props) {
   function pickOnly(id: number) {
     setPicked(new Set([id]));
     anchor.current = id;
+    setStackSel(null);
   }
-  const pickAll = () => setPicked(new Set(items.map((r) => r.id)));
-  const clearPicks = () => setPicked(new Set());
+  /** 束ごと選ぶ（中の全部を選ぶ）。削除・お気に入り・ビュワーは束の全部に効く */
+  function pickStack(g: RefGroup) {
+    setPicked(new Set(g.items.map((x) => x.id)));
+    anchor.current = g.items[0].id;
+    setStackSel(g.key);
+  }
+  const pickAll = () => {
+    setPicked(new Set(items.map((r) => r.id)));
+    setStackSel(null);
+  };
+  const clearPicks = () => {
+    setPicked(new Set());
+    setStackSel(null);
+  };
 
   /** クリック: 1 枚を選ぶ。Ctrl で足す・外す、Shift で起点からの範囲（Ctrl も押していれば足す） */
   function clickCard(e: ReactMouseEvent, r: RefView, index: number) {
     const ctrl = e.ctrlKey || e.metaKey;
+    // 束ごと選んでいても、Ctrl・Shift なら束の全部に足す（選んだものは束の全部のまま。束ごとの扱いはやめる）
+    setStackSel(null);
     if (e.shiftKey && anchor.current != null) {
       const a = items.findIndex((x) => x.id === anchor.current);
       const [lo, hi] = a < 0 ? [index, index] : [Math.min(a, index), Math.max(a, index)];
@@ -174,6 +198,26 @@ export function RefsPanel({ onUse, onOpenSite, models }: Props) {
       });
       anchor.current = r.id;
     } else pickOnly(r.id);
+  }
+
+  /** 束のカードのクリック: 束を開閉して束ごと選ぶ。Ctrl・Shift なら、束の全部を選んだものに足す・外す（開閉しない） */
+  function clickStack(e: ReactMouseEvent, g: RefGroup, open: boolean) {
+    if (e.ctrlKey || e.metaKey || e.shiftKey) {
+      const all = g.items.every((x) => picked.has(x.id));
+      setPicked((cur) => {
+        const next = new Set(cur);
+        for (const x of g.items) {
+          if (all) next.delete(x.id);
+          else next.add(x.id);
+        }
+        return next;
+      });
+      setStackSel(null);
+      anchor.current = g.items[0].id;
+      return;
+    }
+    setOpenGroup(open ? null : g.key);
+    pickStack(g);
   }
 
   /** お気に入りにする（`on`）・外す。すでにそうなっているものは飛ばす */
@@ -207,12 +251,15 @@ export function RefsPanel({ onUse, onOpenSite, models }: Props) {
     }
   }
 
-  async function removeMany(list: RefView[]) {
+  /** まとめて削除する。stack: 束ごと選んで消す（確かめる文を束の言い方にする） */
+  async function removeMany(list: RefView[], stack = false) {
     if (list.length === 0) return;
     if (list.length === 1) return remove(list[0]);
     const ok = await ask({
-      title: `選んだ ${list.length} 枚の作例を削除しますか？`,
-      message: "保存した画像のファイルも消します（Civitai の元のページには残っています）。",
+      title: stack ? `この束の ${list.length} 枚の作例をすべて削除しますか？` : `選んだ ${list.length} 枚の作例を削除しますか？`,
+      message: stack
+        ? "束の中の作例をすべて消し、保存した画像のファイルも消します（Civitai の元のページには残っています）。1 枚だけを消すときは、束を開いて、その 1 枚を選んでから削除します。"
+        : "保存した画像のファイルも消します（Civitai の元のページには残っています）。",
       ok: `${list.length} 枚を削除する`,
       danger: true,
     });
@@ -229,8 +276,8 @@ export function RefsPanel({ onUse, onOpenSite, models }: Props) {
   }
 
   function cardMenu(e: ReactMouseEvent, r: RefView) {
-    // 選んだものの上なら、選んだものすべてへの操作
-    if (many && picked.has(r.id)) {
+    // 選んだものの上なら、選んだものすべてへの操作（束ごと選んでいるときに、開いた束の中の 1 枚を右クリックしたら、その 1 枚だけ）
+    if (many && picked.has(r.id) && !selStack) {
       const n = pickedList.length;
       const allFav = pickedList.every((x) => x.favoriteAt != null);
       openMenu(e, [
@@ -263,6 +310,31 @@ export function RefsPanel({ onUse, onOpenSite, models }: Props) {
     openMenu(e, items_);
   }
 
+  /** 束のカードの右クリック: 束ごと選んで、束の全部への操作（ほかも選んでいて、束の全部がその中なら、選んだものすべてへの操作） */
+  function stackMenu(e: ReactMouseEvent, g: RefGroup) {
+    const head = g.items[0];
+    if (many && !selStack && g.items.every((x) => picked.has(x.id))) return cardMenu(e, head);
+    pickStack(g);
+    const n = g.items.length;
+    const open = openGroup === g.key;
+    const allFav = g.items.every((x) => x.favoriteAt != null);
+    const menu: MenuItem[] = [
+      { label: `束の ${n} 枚をビュワーで見る`, onSelect: () => openRefViewer({ items: g.items, startId: head.id, onChanged: () => (reload(), reloadAuthors()) }) },
+      { label: open ? "束を閉じる" : "束を開く（下に並べる）", onSelect: () => setOpenGroup(open ? null : g.key) },
+      { label: allFav ? `束の ${n} 枚をお気に入りから外す（F）` : `束の ${n} 枚をお気に入りにする（F）`, onSelect: () => void setFavorite(g.items, !allFav) },
+      { label: "プロンプトをコピー", onSelect: () => copy(head.prompt, "プロンプト"), disabled: !head.prompt },
+      { label: "元のページを開く（サイトの画面）", onSelect: () => onOpenSite(head.pageUrl) },
+      ...(g.postId ? [{ label: "同じ投稿の作例だけを見る", onSelect: () => setPostId(g.postId) }] : []),
+      ...(head.author ? [{ label: "同じ投稿者の作例だけを見る", onSelect: () => setAuthor(head.author) }] : []),
+      "separator",
+      { label: "すべて選ぶ（Ctrl+A）", onSelect: pickAll },
+      { label: "作例のフォルダを開く", onSelect: openFolder },
+      "separator",
+      { label: `束の ${n} 枚をすべて削除（Delete）`, onSelect: () => void removeMany(g.items, true), danger: true },
+    ];
+    openMenu(e, menu);
+  }
+
   /** 一覧のキー: Ctrl+A ですべて、Esc で選ぶのをやめる、Delete で選んだものを削除、F でお気に入り、Ctrl+Space で足す・外す */
   function gridKey(e: ReactKeyboardEvent) {
     const ctrl = e.ctrlKey || e.metaKey;
@@ -277,7 +349,7 @@ export function RefsPanel({ onUse, onOpenSite, models }: Props) {
       clearPicks();
     } else if (e.key === "Delete" && pickedList.length > 0) {
       e.preventDefault();
-      void removeMany(pickedList);
+      void removeMany(pickedList, !!selStack);
     }
   }
 
@@ -424,7 +496,7 @@ export function RefsPanel({ onUse, onOpenSite, models }: Props) {
           <>
             {many ? (
               <div className="refs-toolbar picking" role="status">
-                <span className="refs-picked">{pickedList.length} 枚を選んでいます</span>
+                <span className="refs-picked">{selStack ? `束の ${pickedList.length} 枚を選んでいます` : `${pickedList.length} 枚を選んでいます`}</span>
                 <button type="button" className="btn small" onClick={viewPicked}>
                   ビュワーで見る
                 </button>
@@ -434,14 +506,14 @@ export function RefsPanel({ onUse, onOpenSite, models }: Props) {
                 <button type="button" className="btn small" onClick={clearPicks}>
                   選ぶのをやめる
                 </button>
-                <button type="button" className="btn small danger-ghost" onClick={() => void removeMany(pickedList)}>
-                  選んだ {pickedList.length} 枚を削除
+                <button type="button" className="btn small danger-ghost" onClick={() => void removeMany(pickedList, !!selStack)}>
+                  {selStack ? `束の ${pickedList.length} 枚を削除` : `選んだ ${pickedList.length} 枚を削除`}
                 </button>
               </div>
             ) : (
               <div className="refs-toolbar">
                 <span className="muted">
-                  {items.length} 枚{stacks > 0 ? `（同じ投稿・プロンプトの ${stacks} 束にまとめています。押すと下に開きます）` : ""}。ダブルクリック（Enter）で大きく見られます。Ctrl・Shift を押しながらクリックすると、複数選んでまとめて削除できます
+                  {items.length} 枚{stacks > 0 ? `（同じ投稿・プロンプトの ${stacks} 束にまとめています。束を押すと束ごと選んで下に開き、削除すると束の中をすべて消します。1 枚だけ消すときは、開いた中からその 1 枚を選びます）` : ""}。ダブルクリック（Enter）で大きく見られます。Ctrl・Shift を押しながらクリックすると、複数選んでまとめて削除できます
                 </span>
                 <button type="button" className="btn small" onClick={() => view()}>
                   ビュワーで見る
@@ -460,20 +532,23 @@ export function RefsPanel({ onUse, onOpenSite, models }: Props) {
                 const open = openGroup === g.key;
                 const head = g.items[0];
                 const label = g.postId ? `投稿 #${g.postId}` : "同じプロンプト";
+                // 束の全部を選んでいれば、束のカードを選んだ形にする（中の 1 枚だけのときは、開いた形だけ）
+                const allPicked = g.items.every((x) => picked.has(x.id));
                 return (
                   <Fragment key={g.key}>
                     <div className="ref-cell ref-stack-cell">
                       <button
                         type="button"
-                        className={`ref-card ref-stack${open ? " open" : ""}${g.items.some((x) => picked.has(x.id)) ? " selected" : ""}`}
+                        className={`ref-card ref-stack${open ? " open" : ""}${allPicked ? " selected" : ""}`}
                         aria-expanded={open}
-                        onClick={() => {
-                          setOpenGroup(open ? null : g.key);
-                          if (!open) pickOnly(head.id);
+                        aria-pressed={allPicked}
+                        onClick={(e) => clickStack(e, g, open)}
+                        onDoubleClick={(e) => {
+                          if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+                          openRefViewer({ items: g.items, startId: head.id, onChanged: () => (reload(), reloadAuthors()) });
                         }}
-                        onDoubleClick={() => openRefViewer({ items: g.items, startId: head.id, onChanged: () => (reload(), reloadAuthors()) })}
-                        onContextMenu={(e) => cardMenu(e, head)}
-                        title={`${label}の ${g.items.length} 枚（押すと下に並べます）`}
+                        onContextMenu={(e) => stackMenu(e, g)}
+                        title={`${label}の ${g.items.length} 枚（押すと束ごと選んで下に並べます。削除すると ${g.items.length} 枚とも消します）`}
                       >
                         <RefThumb r={head} />
                         <span className="ref-stack-count">{g.items.length} 枚</span>
@@ -511,13 +586,29 @@ export function RefsPanel({ onUse, onOpenSite, models }: Props) {
       </div>
       <aside className="col-side refs-side" aria-label="選んだ作例" ref={fitSide}>
         {many ? (
-          <PickedSummary
-            list={pickedList}
-            onView={viewPicked}
-            onClear={clearPicks}
-            onRemove={() => void removeMany(pickedList)}
-            onFavorite={(on) => void setFavorite(pickedList, on)}
-          />
+          <>
+            <PickedSummary
+              list={pickedList}
+              stack={selStack ? (selStack.postId ? `投稿 #${selStack.postId}` : "同じプロンプト") : null}
+              onView={viewPicked}
+              onClear={clearPicks}
+              onRemove={() => void removeMany(pickedList, !!selStack)}
+              onFavorite={(on) => void setFavorite(pickedList, on)}
+            />
+            {/* 束ごと選んでいるときは、先頭の 1 枚の中身も出す（焼成の画面に反映など。削除・お気に入りは上の束の欄で） */}
+            {selStack && (
+              <RefDetail
+                key={selStack.items[0].id}
+                r={selStack.items[0]}
+                models={models}
+                onUse={onUse}
+                onOpenSite={onOpenSite}
+                onPost={(p) => setPostId(p)}
+                onAuthor={(a) => setAuthor(a)}
+                onView={viewPicked}
+              />
+            )}
+          </>
         ) : current ? (
           <RefDetail
             key={current.id}
@@ -538,7 +629,7 @@ export function RefsPanel({ onUse, onOpenSite, models }: Props) {
               画像を選ぶと、投稿者・投稿の情報と、プロンプト・生成の設定・使われたモデルがここに出ます。「焼成の画面に反映」で、同じ設定（手持ちのモデル・LoRA）で焼けます。手持ちにないモデルは、ここからダウンロードできます。
             </p>
             <p className="muted" style={{ margin: 0 }}>
-              Ctrl・Shift を押しながらクリック（Ctrl+A ですべて）で複数選び、Delete でまとめて削除できます。カードの右上のハート（F）でお気に入りにでき、「お気に入りだけ」で絞れます。右クリックでもいろいろな操作ができます。
+              Ctrl・Shift を押しながらクリック（Ctrl+A ですべて）で複数選び、Delete でまとめて削除できます。束（重ねたカード）を選んで削除すると、束の中をすべて消します。カードの右上のハート（F）でお気に入りにでき、「お気に入りだけ」で絞れます。右クリックでもいろいろな操作ができます。
             </p>
           </section>
         )}
@@ -550,12 +641,15 @@ export function RefsPanel({ onUse, onOpenSite, models }: Props) {
 /** 複数選んでいるとき: 選んだものの数と、まとめての操作 */
 function PickedSummary({
   list,
+  stack,
   onView,
   onClear,
   onRemove,
   onFavorite,
 }: {
   list: RefView[];
+  /** 束ごと選んでいるとき、その束の名前（投稿 #… か「同じプロンプト」） */
+  stack?: string | null;
   onView: () => void;
   onClear: () => void;
   onRemove: () => void;
@@ -565,9 +659,13 @@ function PickedSummary({
   const posts = new Set(list.map((r) => r.postId).filter(Boolean)).size;
   const people = new Set(list.map((r) => r.author).filter(Boolean)).size;
   return (
-    <section className="card picked-summary" aria-label="選んだ作例">
-      <h2>{list.length} 枚を選んでいます</h2>
-      <span className="muted">{[posts ? `投稿 ${posts} 件` : "", people ? `投稿者 ${people} 人` : "", favs ? `お気に入り ${favs} 枚` : ""].filter(Boolean).join("・")}</span>
+    <section className="card picked-summary" aria-label={stack ? "選んだ束" : "選んだ作例"}>
+      <h2>{stack ? `束の ${list.length} 枚を選んでいます` : `${list.length} 枚を選んでいます`}</h2>
+      <span className="muted">
+        {(stack ? [stack, people ? `投稿者 ${people} 人` : "", favs ? `お気に入り ${favs} 枚` : ""] : [posts ? `投稿 ${posts} 件` : "", people ? `投稿者 ${people} 人` : "", favs ? `お気に入り ${favs} 枚` : ""])
+          .filter(Boolean)
+          .join("・")}
+      </span>
       <div className="picked-thumbs">
         {list.slice(0, 12).map((r) => (
           <RefThumb key={r.id} r={r} compact />
@@ -593,11 +691,13 @@ function PickedSummary({
           選ぶのをやめる
         </button>
         <button type="button" className="btn danger-ghost" onClick={onRemove}>
-          選んだ {list.length} 枚を削除
+          {stack ? `束の ${list.length} 枚を削除` : `選んだ ${list.length} 枚を削除`}
         </button>
       </div>
       <p className="muted" style={{ margin: 0 }}>
-        Ctrl＋クリックで足す・外す、Shift＋クリックで範囲、Ctrl+A ですべて、Esc で選ぶのをやめます。F でお気に入りの付け外し、Delete で削除します。削除すると、保存した画像のファイルも消します。
+        {stack
+          ? "削除（Delete）・お気に入り（F）は、束の中の作例すべてに効きます。1 枚だけにするときは、開いた束の中からその 1 枚を選びます。下に先頭の 1 枚の中身を出しています。削除すると、保存した画像のファイルも消します。"
+          : "Ctrl＋クリックで足す・外す、Shift＋クリックで範囲、Ctrl+A ですべて、Esc で選ぶのをやめます。F でお気に入りの付け外し、Delete で削除します。削除すると、保存した画像のファイルも消します。"}
       </p>
     </section>
   );
@@ -619,8 +719,10 @@ export function RefDetail({
   models: ModelCtx;
   onUse: (p: FirePreset) => void;
   onOpenSite: (url?: string, panel?: SitePanel) => void;
-  onRemove: () => void;
-  onFavorite: () => void;
+  /** なければ削除のボタンを出さない（束ごと選んでいるときは、束の欄で消す） */
+  onRemove?: () => void;
+  /** なければお気に入りのボタンを出さない（同じく束の欄で） */
+  onFavorite?: () => void;
   onPost: (postId: string) => void;
   onAuthor: (author: string) => void;
   onView: () => void;
@@ -669,16 +771,18 @@ export function RefDetail({
             {r.width} × {r.height}
           </span>
         </div>
-        <button
-          type="button"
-          className={`btn small fav-toggle${r.favoriteAt != null ? " on" : ""}`}
-          aria-pressed={r.favoriteAt != null}
-          onClick={onFavorite}
-          title={r.favoriteAt != null ? "お気に入りから外す（F）" : "お気に入りにする（F）"}
-        >
-          <Icon name={r.favoriteAt != null ? "heartOn" : "heart"} size={16} />
-          {r.favoriteAt != null ? "お気に入り" : "お気に入りにする"}
-        </button>
+        {onFavorite && (
+          <button
+            type="button"
+            className={`btn small fav-toggle${r.favoriteAt != null ? " on" : ""}`}
+            aria-pressed={r.favoriteAt != null}
+            onClick={onFavorite}
+            title={r.favoriteAt != null ? "お気に入りから外す（F）" : "お気に入りにする（F）"}
+          >
+            <Icon name={r.favoriteAt != null ? "heartOn" : "heart"} size={16} />
+            {r.favoriteAt != null ? "お気に入り" : "お気に入りにする"}
+          </button>
+        )}
       </div>
       <span className="muted">保存: {fmtDate(r.savedAt)}</span>
       <RefSource r={r} onOpenSite={(url) => onOpenSite(url)} onAuthor={onAuthor} onPost={onPost} />
@@ -749,9 +853,11 @@ export function RefDetail({
         <button type="button" className="btn" onClick={() => revealItemInDir(r.filePath).catch((e) => toast(String(e), "bad"))}>
           エクスプローラーで表示
         </button>
-        <button type="button" className="btn danger-ghost" onClick={onRemove}>
-          削除
-        </button>
+        {onRemove && (
+          <button type="button" className="btn danger-ghost" onClick={onRemove}>
+            削除
+          </button>
+        )}
       </div>
     </section>
   );

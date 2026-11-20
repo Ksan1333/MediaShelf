@@ -5932,11 +5932,21 @@ button.pot {
 
 .ref-card.selected,
 .ref-cell:hover > .ref-card.selected {
-  outline: 3px solid var(--accent);
-  outline-offset: -3px;
   box-shadow:
     0 0 0 3px var(--accent-soft),
     0 12px 26px -14px color-mix(in srgb, var(--accent) 75%, transparent);
+}
+
+/* 選んだ印の線（内側に 3px）は、カードの中身の上に重ねた層に描く。outline で描いていたときは、作例の縮小画像
+ * （位置を持つ .ref-media）がその上に描かれて、画像の部分の線が消え、見出しのまわりにしか出ていなかった（2026-11-20） */
+.ref-card.selected::after,
+.ref-card.multi::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 3px var(--accent);
+  pointer-events: none;
 }
 
 .ref-card img {
@@ -6051,8 +6061,6 @@ button.pot {
 }
 
 .ref-card.multi {
-  outline: 3px solid var(--accent);
-  outline-offset: -3px;
   background: var(--accent-soft);
 }
 
@@ -9264,13 +9272,24 @@ button.pot {
     align-items: stretch;
   }
 
+  /* 左・上・下にも 6px の余白を取り、外へ同じだけ広げる（並びは変わらない）。選んだ印の外側の縁・開いた束の線・カードの縁と影が、
+   * この箱の端で切れないように（2026-11-20。前は 1 列目のカードの左の縁が切れていた） */
   .main > .refs-columns > .col-main {
-    max-height: 100%;
+    max-height: calc(100% + 12px);
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding-right: 10px;
-    margin-right: -10px;
+    padding: 6px 10px 6px 6px;
+    margin: -6px -10px -6px -6px;
+    scroll-padding-block: 6px;
     scrollbar-gutter: stable;
+  }
+
+  /* 日付の見出しは、箱の上の余白（6px）の分だけ上で止め、地の色を左右の余白（6px・10px）まで広げる（余白に、下を流れる画像や選んだ印の縁がのぞかないように） */
+  .main > .refs-columns > .col-main .day-head {
+    top: -6px;
+    box-shadow:
+      -6px 0 0 var(--bg),
+      10px 0 0 var(--bg);
   }
 
   .main > .refs-columns > .refs-side {
@@ -9363,9 +9382,33 @@ button.pot {
   box-shadow: 3px 3px 0 0 var(--panel-3), 6px 6px 0 0 var(--line);
 }
 
-.ref-stack.open {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+/* 乗せたとき・選んだときも、後ろの段を消さない（前はカードの影で上書きして、段の縁が消えていた。2026-11-20） */
+.ref-stack:hover,
+.ref-cell:hover > .ref-stack {
+  box-shadow:
+    0 0 0 1px var(--edge-strong),
+    3px 3px 0 0 var(--panel-3),
+    6px 6px 0 0 var(--line),
+    0 14px 28px -16px rgb(0 0 0 / 0.7);
+}
+
+/* 束ごと選んでいる: 選んだ印の線（内側。.ref-card.selected::after）に、後ろの段を橙に染めて残す */
+.ref-stack.selected,
+.ref-cell:hover > .ref-stack.selected {
+  box-shadow:
+    3px 3px 0 0 color-mix(in srgb, var(--accent) 55%, var(--panel-3)),
+    6px 6px 0 0 color-mix(in srgb, var(--accent) 35%, var(--line)),
+    0 12px 26px -14px color-mix(in srgb, var(--accent) 75%, transparent);
+}
+
+/* 開いている束（中の 1 枚を選んでいるときなど）: 内側に細い線を、縮小画像の上に描く。外に描くと、一覧の箱の端で切れていた（2026-11-20） */
+.ref-stack.open:not(.selected)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 65%, transparent);
+  pointer-events: none;
 }
 
 .ref-stack-count {
