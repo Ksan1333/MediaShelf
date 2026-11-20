@@ -45,7 +45,9 @@ public sealed class WindowsShellThumbnailProvider : IShellThumbnailProvider, IDi
             {
                 request.Result.SetResult(Extract(request.Path, request.Size, request.IconOnly));
             }
-            catch (Exception ex) when (ex is COMException or ArgumentException or FileNotFoundException or UnauthorizedAccessException or InvalidCastException)
+            // 2026-11-20: フォルダーごと消えた・移したファイル（DirectoryNotFoundException）でこのスレッドが落ち、アプリごと終わっていた。
+            // ファイルの読み取りの失敗（IOException の仲間）はすべて「サムネイルなし」にする
+            catch (Exception ex) when (ex is COMException or ArgumentException or IOException or UnauthorizedAccessException or InvalidCastException)
             {
                 request.Result.SetResult(null);
             }
