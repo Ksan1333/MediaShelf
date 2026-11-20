@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2026-11-20 v2.10.0 新着の整理と同じ操作感（削除の取り消し・ドラッグで移す） - MediaShelf 開発ログ</title>
+<link rel="stylesheet" href="devlog.css">
+</head>
+<body>
+<main>
+  <nav class="crumbs"><a href="index.html">開発ログ一覧</a></nav>
+  <h1>v2.10.0 新着の整理と同じ操作感（削除の取り消し・ドラッグで移す）</h1>
+  <p class="meta">2026-11-20 ・ コミット <code>d613b91</code> まで</p>
+
+  <section>
+    <h2>目的</h2>
+    <p>ユーザー指摘「MediaShelfでフォルダーで編集するのが不便。整理画面と同じような操作感にしてほしい。これはメディア別作者別タグ別でも同様です」。挙げられた点は、ビュワーでの削除にダイアログが挟まる・削除の取り消しができない・削除したのにギャラリーで残留したまま・ビュワーで削除するといちいちギャラリーに戻される・ギャラリーの並びとビュワーの一覧の並びが一致しない・フォルダなのにファイルを一覧のフォルダに移動できない。直したあと、「元に戻す」のメニューに「これが長すぎる」（長い題名でメニューが窓の幅いっぱいに広がった）。詳しくは CHANGELOG の 2.10.0・仕様書 6.3・6.8・7.2。</p>
+  </section>
+
+  <section>
+    <h2>画面画像</h2>
+    <figure><img src="img/2026-11-20-v2100-undo-status.png" alt="フォルダー画面。状態欄に「…をごみ箱へ移しました（Ctrl+Z で元に戻せます）」、右に「元に戻す（Ctrl+Z）」"><figcaption>ごみ箱へ移したあとのフォルダー画面。状態欄の知らせと、右の「元に戻す（Ctrl+Z）」。長い題名は先頭の 16 文字まで。架空のライブラリ（--demo --page フォルダー --folder 60_picture\架空のCG集 --dialog undo）</figcaption></figure>
+    <figure><img src="img/2026-11-20-v2100-undo-menu.png" alt="ビューアの下の帯の「その他」のメニュー。先頭に「元に戻す: 「…」をごみ箱へ移した」と Ctrl+Z"><figcaption>ビューアの下の帯の「その他 ▾」。先頭が「元に戻す」。直す前は長い題名をそのまま出していたので、メニューが窓の幅いっぱいに広がった（--demo --page 新着の整理 --open 20240101 --dialog undo-menu）</figcaption></figure>
+    <figure><img src="img/2026-11-20-v2100-drop-target.png" alt="フォルダー画面でファイルをドラッグし、フォルダーのカードと左のツリーの行が青く目立っている"><figcaption>フォルダー画面でファイルをドラッグして、フォルダーの上にあるとき。落とす先のカードと左のツリーの行を青く目立たせる（--demo --page フォルダー --folder 60_picture --dialog drop-target）</figcaption></figure>
+  </section>
+
+  <section>
+    <h2>問題の判断</h2>
+    <ul>
+      <li>確認なしでごみ箱へ移すのは新着の整理だけで、ほかの画面は対象と容量の一覧で確認していた。取り消しの仕組みはなく、消した作品はすぐ DB から消していた。</li>
+      <li>フォルダー画面の一覧はディスクを読んだ行で、消したファイルはフォルダーを読み直すまで残っていた。</li>
+      <li>フォルダー画面から開いたビューアでは、一覧の行（ファイル）とビューアの作品が別の行だったため、消したあとに次の作品が見つからず、一覧に戻っていた。</li>
+      <li>ビューアの左の一覧は、種類の見出しを付けると種類ごとに並べ替わり、フォルダー画面の画像は名前順に並べ直していた。</li>
+      <li>フォルダー画面には、ドラッグで移す操作がなかった（新着の整理の入れる先のツリーへのドラッグだけ）。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>直し方</h2>
+    <ul>
+      <li>取り消し（<code>ShellViewModel.Undo</code>）: ごみ箱へ移した操作とドラッグで移した操作を 20 個まで覚え、Ctrl+Z・状態欄・右クリック・帯の「その他 ▾」の「元に戻す」で新しい順に戻す。ごみ箱から戻すのは <code>RecycleBinFolder</code>（そのドライブの <code>$Recycle.Bin\&lt;SID&gt;</code> の <code>$I</code>・<code>$R</code> を読み、消した時刻より後に入った同じパスのものを元の名前に付け替える。上書きしない）。</li>
+      <li>ごみ箱へ移した作品は、DB で「見つからない」にして記録を残し（<code>LibraryService.Recycle</code>・<code>Unrecycle</code>）、取り消せなくなったとき（21 個目を覚えた・窓を閉じた・アプリを終えた）に消す（<code>ForgetRecycled</code>）。</li>
+      <li>どの画面でも確認を出さない。消した・移したファイルはすぐ一覧から外し（<code>ForgetDiskPaths</code>）、同じ位置の項目を選ぶ。</li>
+      <li>ビューアで消したら、絞った左の一覧・フォルダー画面の一覧・ギャラリーの並びの順に次の作品を探して開く。戻したら、消す前の左の一覧の並びに戻し、画像を前後へ送れるように並びを作り直す。</li>
+      <li>左の一覧はギャラリーと同じ並びにし、種類の見出しは同じ種類がまとまって並ぶときだけ付ける（<code>KindsAreContiguous</code>）。</li>
+      <li>ドラッグで移す（<code>ShellViewModel.DropDiskFilesAsync</code>）: 一覧のフォルダーのカード・リストの行・左のツリーのフォルダーに落とすと移す。ライブラリの作品は、付属のファイルといっしょに作品として移す。移す先に同じ名前のものがあれば移さない。</li>
+      <li>「元に戻す」のメニューと知らせに出す名前は、先頭の 16 文字まで（<code>ShellViewModel.UndoName</code>）。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>確認方法</h2>
+    <pre>dotnet test MediaShelf.slnx -c Release
+MediaShelf.exe --render-snapshot out.png --demo --page フォルダー --folder 60_picture\架空のCG集 --dialog undo
+MediaShelf.exe --render-snapshot out.png --demo --page 新着の整理 --open 20240101 --dialog undo-menu
+MediaShelf.exe --render-snapshot out.png --demo --page フォルダー --folder 60_picture --dialog drop-target</pre>
+    <p>FolderOrganizeTests（フォルダー画面で消す・戻す・ドラッグで移す・ビューアで次を開くなど 7 件）と、確認なしの削除と取り消し・取り消せなくなったときの片付け・長い題名の短くし方などのテストを足した。本物の Windows のごみ箱へ移したファイルとフォルダーを中身ごと戻せることは、コミットしない一時テストで確かめた。全体のテストの結果は Release ノート（docs/RELEASE_NOTES.md）に書いた。</p>
+  </section>
+
+  <section>
+    <h2>状況</h2>
+    <div class="status">
+      <span class="badge done">実装済み</span><ul><li>テストが通る。状態欄・メニュー・落とす先の目立たせ方を描いて確かめた。</li></ul>
+      <span class="badge unverified">未確認</span><ul><li>実際の窓でのマウスのドラッグ＆ドロップ、Ctrl+Z、ビューアで消して次を開く流れは実機では未確認。</li><li>ビューアは状態欄の上に重なるので、ビューアの中では「Ctrl+Z で元に戻せます」の知らせは見えない（Ctrl+Z・「その他 ▾」・左の一覧の右クリックで戻せる）。</li></ul>
+    </div>
+  </section>
+
+  <section>
+    <h2>確認してほしいこと</h2>
+    <ul>
+      <li>フォルダー画面で、ファイルを一覧のフォルダーや左のツリーへドラッグして移せるか。Ctrl+Z で元の場所へ戻るか。</li>
+      <li>フォルダー・メディア別・作者別・タグ別のビューアで Delete を押したとき、確認なしで次の作品が開くか。Ctrl+Z で戻るか。</li>
+    </ul>
+  </section>
+</main>
+</body>
+</html>
