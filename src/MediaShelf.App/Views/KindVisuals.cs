@@ -51,15 +51,11 @@ public static class KindVisuals
 
     private sealed class KindConverter(Func<MediaKind, object> convert) : IValueConverter
     {
-        private readonly Dictionary<MediaKind, object> _cache = [];
+        // NavTiles と同じく、別々のスレッドで描く画面（並列に動く描画のテスト）から同時に足しても壊れないものにする（2026-11-20。値は Freeze 済みのブラシか文字）
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<MediaKind, object> _cache = new();
 
-        public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
-        {
-            var kind = value is MediaKind k ? k : MediaKind.Mixed;
-            if (!_cache.TryGetValue(kind, out var result))
-                _cache[kind] = result = convert(kind);
-            return result;
-        }
+        public object Convert(object value, Type targetType, object parameter, CultureInfo culture) =>
+            _cache.GetOrAdd(value is MediaKind k ? k : MediaKind.Mixed, convert);
 
         public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) =>
             throw new NotSupportedException();

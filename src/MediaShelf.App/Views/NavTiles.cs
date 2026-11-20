@@ -119,15 +119,12 @@ public static class NavTiles
 
     private sealed class TileConverter : IValueConverter
     {
-        private readonly Dictionary<Color, LinearGradientBrush> _cache = [];
+        // 1 つの変換器を、別々のスレッドで描く画面（並列に動く描画のテスト）からも使うので、同時に足しても壊れないものにする
+        // （2026-11-20: Dictionary だと同時に足したときに壊れ、そのあとの描画がすべて失敗していた。ブラシは Freeze 済みなのでどのスレッドでも使える）
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<Color, LinearGradientBrush> _cache = new();
 
-        public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
-        {
-            var color = ColorOf(value ?? parameter);
-            if (!_cache.TryGetValue(color, out var brush))
-                _cache[color] = brush = Tile(color);
-            return brush;
-        }
+        public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture) =>
+            _cache.GetOrAdd(ColorOf(value ?? parameter), Tile);
 
         public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => throw new NotSupportedException();
     }
