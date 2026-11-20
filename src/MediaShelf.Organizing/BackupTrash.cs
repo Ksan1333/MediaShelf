@@ -62,6 +62,31 @@ public sealed class BackupTrash(string backupFolder, DateTime localNow, Operatio
         return (null, to);
     }
 
+    /// <summary>
+    /// この回のフォルダーの中にファイルが 1 つも残っていなければ消す（2026-11-20 段階③: 移す先を空けるためにずらしたものを、すべて別の場所へ移し終えたとき）。
+    /// ごみ箱フォルダーもそれで空になれば消す。消したら RunFolder は null。消せなければそのまま残す。
+    /// </summary>
+    public void RemoveRunFolderIfEmpty()
+    {
+        if (RunFolder is null)
+            return;
+        try
+        {
+            if (Directory.Exists(RunFolder) && Directory.EnumerateFiles(RunFolder, "*", SearchOption.AllDirectories).Any())
+                return;
+            if (Directory.Exists(RunFolder))
+                Directory.Delete(RunFolder, recursive: true);
+            RunFolder = null;
+            var folder = FolderOf(backupFolder);
+            if (Directory.Exists(folder) && !Directory.EnumerateFileSystemEntries(folder).Any())
+                Directory.Delete(folder);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // 残しておいても害はない
+        }
+    }
+
     /// <summary>MoveIn で移したものを元の場所へ戻す（置き換えを確定できなかったとき）。戻せなければ理由。</summary>
     public static string? MoveBack(string trashPath, string original)
     {

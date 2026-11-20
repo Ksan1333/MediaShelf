@@ -97,6 +97,40 @@ public static class ContentVerifier
         }
     }
 
+    /// <summary>
+    /// 先頭・中ほど・末尾を sampleBytes ずつ読み比べる（2026-11-20 完全バックアップの改善の段階③の規則 5: 大きさ・日時・拡張子だけが同じ置き場のファイルを、
+    /// 移してよいか確かめる）。大きさが違えば false。sampleBytes の 3 倍以下なら全部を読み比べる。どちらかを読めなければ false。
+    /// </summary>
+    public static bool SamplesEqual(string source, string target, int sampleBytes)
+    {
+        try
+        {
+            using var a = Open(source);
+            using var b = Open(target);
+            var length = a.Length;
+            if (length != b.Length)
+                return false;
+            if (length <= 3L * sampleBytes)
+                return SameRange(a, b, 0, (int)length);
+            return SameRange(a, b, 0, sampleBytes)
+                && SameRange(a, b, length / 2 - sampleBytes / 2, sampleBytes)
+                && SameRange(a, b, length - sampleBytes, sampleBytes);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    private static bool SameRange(FileStream a, FileStream b, long offset, int count)
+    {
+        var x = new byte[count];
+        var y = new byte[count];
+        a.Position = offset;
+        b.Position = offset;
+        return a.ReadAtLeast(x, count, throwOnEndOfStream: false) == count && b.ReadAtLeast(y, count, throwOnEndOfStream: false) == count && x.AsSpan().SequenceEqual(y);
+    }
+
     private static FileStream Open(string path) =>
         new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1, FileOptions.SequentialScan);
 

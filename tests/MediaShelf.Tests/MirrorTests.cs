@@ -164,8 +164,10 @@ public sealed class MirrorTests : IDisposable
         File.SetLastWriteTimeUtc(target, File.GetLastWriteTimeUtc(source));
     }
 
-    private static byte[] Big(byte fill) => Enumerable.Repeat(fill, (int)BackupSync.MinRenameFileBytes).ToArray();
+    /// <summary>先頭・中ほど・末尾を読み比べる大きさの 4 倍（読み比べない所がある大きさ）。</summary>
+    private static byte[] Big(byte fill) => Enumerable.Repeat(fill, 4 * BackupSync.SampleBytes).ToArray();
 
+    /// <summary>2026-11-20 段階③: 規則 3（中のファイルが全部同じフォルダー）。フォルダーごと移す（中は読まない）。</summary>
     [Fact]
     public void Run_RenamesAFolderInTheBackupInsteadOfCopyingItAgain()
     {
@@ -182,9 +184,12 @@ public sealed class MirrorTests : IDisposable
         var plan = Plan().Plan!;
         Assert.Empty(plan.Copies);
         Assert.Empty(plan.Extras);
+        Assert.Empty(plan.Folders);
         Assert.Equal(2, plan.Renames.Count);
         Assert.Contains(("古い名前", "新しい名前", true, 2), plan.Renames.Select(r => (r.From, r.To, r.IsDirectory, r.Files)));
         Assert.Contains(("作品", @"移した先\作品", true, 1), plan.Renames.Select(r => (r.From, r.To, r.IsDirectory, r.Files)));
+        Assert.All(plan.Renames, r => Assert.Equal(3, r.Rule));
+        Assert.Equal((2, 3, 4L), (plan.MoveCount, plan.RenameFiles, plan.SavedBytes)); // コピーせずに済む大きさ
 
         var result = _library.RunMirror(Plan());
 
@@ -196,46 +201,269 @@ public sealed class MirrorTests : IDisposable
         Assert.True(Plan().Plan!.IsInSync);
     }
 
+    /// <summary>
+    /// 2026-11-20 段階③: 規則 3（名前を変えて 1 ファイル足した・変えた・消した）。中のファイルの半分以上が同じなら、フォルダーごと移してから違うものだけを行う
+    /// （前は全部が同じでないとフォルダーごとコピーし直していた）。
+    /// </summary>
     [Fact]
-    public void Plan_DoesNotTreatAFolderAsRenamedWhenItsContentsDifferOrAreAmbiguous()
+    public void Run_MovesAFolderWhenHalfItsFilesMatch_AndThenDoesOnlyTheDifference()
     {
         Write(Path.Combine(_source, @"新しい\1.sav"), [1]);
-        Write(Path.Combine(_source, @"新しい\増えた.sav"), [9]);
+        Write(Path.Combine(_source, @"新しい\中\2.sav"), [2, 2]);
+        Write(Path.Combine(_source, @"新しい\増えた.sav"), [3, 3, 3]);
+        Write(Path.Combine(_source, @"新しい\変えた.sav"), [4, 4, 4, 4]);
         Backed(@"新しい\1.sav", @"古い\1.sav");
-        // 同じ中身のフォルダーが 2 つあると、どちらの名前を変えたか分からない
-        Write(Path.Combine(_source, @"写しA\x.sav"), [5]);
+        Backed(@"新しい\中\2.sav", @"古い\中\2.sav");
+        Backed(@"新しい\変えた.sav", @"古い\変えた.sav", [0, 0, 0, 0, 0]);
+        Write(Path.Combine(_target, @"古い\消した.sav"), [5, 5, 5, 5, 5, 5]);
+        Assert.Null(_library.AddMirrorPair(_source, _target));
+
+        var plan = Plan().Plan!;
+        var move = Assert.Single(plan.Renames);
+        Assert.Equal(("古い", "新しい", true, 2, 3L, 3), (move.From, move.To, move.IsDirectory, move.Files, move.Bytes, move.Rule));
+        Assert.Equal([@"新しい\増えた.sav"], plan.Copies.Select(c => c.Path));
+        Assert.Equal([@"新しい\変えた.sav"], plan.Different); // 移したあとの場所で置き換える
+        Assert.Equal([(@"新しい\消した.sav", false)], plan.Extras.Select(e => (e.Path, e.IsDirectory)));
+        Assert.Empty(plan.Folders);
+
+        var result = _library.RunMirror(Plan());
+
+        Assert.Equal((1, 1, 1, 1, 0), (result.Renamed, result.Copied, result.Replaced, result.Recycled, result.Failed));
+        Assert.Equal(Tree(_source), Backup());
+        Assert.Equal([5, 5, 5, 5, 5, 5], File.ReadAllBytes(Path.Combine(TrashRun(), @"新しい\消した.sav")));
+        Assert.Equal([0, 0, 0, 0, 0], File.ReadAllBytes(Path.Combine(TrashRun(), @"新しい\変えた.sav")));
+        Assert.True(Plan().Plan!.IsInSync);
+    }
+
+    /// <summary>
+    /// 2026-11-20 段階③: 規則 3 に当たらないとき（同じものが半分未満・置き場のフォルダーの中の半分未満・同じ中身のフォルダーが 2 つ）は、フォルダーごとは移さない。
+    /// 中のファイルは 1 つずつ規則 4〜6 で突き合わせる（名前・大きさ・日時が 1 対 1 なら移す。どれか分からなければ写す）。
+    /// </summary>
+    [Fact]
+    public void Plan_DoesNotMoveAFolderUnlessHalfMatchesOnBothSidesAndOnlyOneFolderMatches()
+    {
+        // 半分未満: 1 件だけ同じ（そのファイルだけを移す）
+        Write(Path.Combine(_source, @"別\a.sav"), [1]);
+        Write(Path.Combine(_source, @"別\b.sav"), [2, 2]);
+        Write(Path.Combine(_source, @"別\c.sav"), [3, 3, 3]);
+        Backed(@"別\a.sav", @"前\a.sav");
+        Write(Path.Combine(_target, @"前\要らない.sav"), [9, 9, 9, 9]);
+        // 置き場のフォルダーの中の半分未満: 大きなフォルダーから 1 件だけ持ってきた（そのファイルだけを移す）
+        Write(Path.Combine(_source, @"小さい\n.sav"), [4, 4, 4, 4, 4]);
+        Backed(@"小さい\n.sav", @"大きい\n.sav");
+        foreach (var i in Enumerable.Range(1, 3))
+            Write(Path.Combine(_target, $@"大きい\残り{i}.sav"), new byte[10 + i]);
+        // 同じ中身のフォルダーが 2 つ: どちらを移したか分からないので写す
+        Write(Path.Combine(_source, @"写しA\x.sav"), [5, 5, 5, 5, 5, 5]);
         Backed(@"写しA\x.sav", @"元1\x.sav");
         Backed(@"写しA\x.sav", @"元2\x.sav");
         Assert.Null(_library.AddMirrorPair(_source, _target));
 
         var plan = Plan().Plan!;
-        Assert.Empty(plan.Renames);
-        Assert.Equal(["写しA", "新しい"], plan.Copies.Select(c => c.Path).Order(StringComparer.Ordinal));
-        Assert.Equal(["元1", "元2", "古い"], plan.Extras.Select(e => e.Path).Order(StringComparer.Ordinal));
+        Assert.DoesNotContain(plan.Renames, r => r.IsDirectory);
+        Assert.Equal([(@"前\a.sav", @"別\a.sav", 4), (@"大きい\n.sav", @"小さい\n.sav", 4)],
+            plan.Renames.Select(r => (r.From, r.To, r.Rule)).OrderBy(r => r.To, StringComparer.Ordinal));
+        Assert.Equal([@"写しA\x.sav", @"別\b.sav", @"別\c.sav"], plan.Copies.Select(c => c.Path).Order(StringComparer.Ordinal));
+        Assert.Equal(["写しA", "別", "小さい"], plan.Folders.Order(StringComparer.Ordinal));
+        Assert.Equal([("元1", 1), ("元2", 1), ("前", 1), ("大きい", 3)], plan.Extras.Select(e => (e.Path, e.Files)).OrderBy(e => e.Path, StringComparer.Ordinal));
+
+        var result = _library.RunMirror(Plan());
+
+        Assert.Equal((2, 3, 6, 0), (result.Renamed, result.Copied, result.Recycled, result.Failed)); // ごみ箱フォルダーへ移したフォルダーの中のファイルの数
+        Assert.Equal(Tree(_source), Backup());
     }
 
+    /// <summary>
+    /// 2026-11-20 段階③: 規則 5（大きさ・日時・拡張子だけが 1 対 1）。先頭・中ほど・末尾を 64KB ずつ読み比べて、同じなら移す。
+    /// 違えば写し、置き場の方は最後にごみ箱フォルダーへ（前は 1 MiB 以上のファイルだけを、行うときに全部読み比べていた）。
+    /// </summary>
     [Fact]
-    public void Run_RenamesALargeFileOnlyWhenItsContentIsTheSame()
+    public void Run_MovesARenamedFileOnlyWhenItsSamplesMatch()
     {
         Write(Path.Combine(_source, "新しい名前.mp4"), Big(1));
         Backed("新しい名前.mp4", "古い名前.mp4");
         Write(Path.Combine(_source, "別物.mp4"), Big(2));
-        File.SetLastWriteTimeUtc(Path.Combine(_source, "別物.mp4"), DateTime.UtcNow.AddHours(-1)); // 同じ時刻だと、どれがどれか分からないので見送る
-        Backed("別物.mp4", "似ている.mp4", Big(3)); // 大きさ・更新日時は同じでも中身が違う
+        File.SetLastWriteTimeUtc(Path.Combine(_source, "別物.mp4"), DateTime.UtcNow.AddHours(-1));
+        var middle = Big(2);
+        middle[middle.Length / 2] = 9; // 中ほどだけ違う
+        Backed("別物.mp4", "似ている.mp4", middle);
         Assert.Null(_library.AddMirrorPair(_source, _target));
 
         var plan = Plan().Plan!;
-        Assert.Equal(2, plan.Renames.Count);
-        Assert.Contains(("似ている.mp4", "別物.mp4"), plan.Renames.Select(r => (r.From, r.To)));
-        Assert.Contains(("古い名前.mp4", "新しい名前.mp4"), plan.Renames.Select(r => (r.From, r.To)));
+        var move = Assert.Single(plan.Renames);
+        Assert.Equal(("古い名前.mp4", "新しい名前.mp4", 5, (long)Big(1).Length), (move.From, move.To, move.Rule, move.Bytes));
+        Assert.Equal(["別物.mp4"], plan.Copies.Select(c => c.Path));
+        Assert.Equal(["似ている.mp4"], plan.Extras.Select(e => e.Path));
 
         var result = _library.RunMirror(Plan());
 
         Assert.Equal((1, 1, 1, 0), (result.Copied, result.Recycled, result.Renamed, result.Failed));
         Assert.Equal(Tree(_source), Backup());
-        // 違った方は写し、古い方は最後にごみ箱フォルダーへ（2026-11-20 から。前は Windows のごみ箱へ移してから写していた）
         Assert.Empty(_recycleBin.Recycled);
-        Assert.Equal(Big(3), File.ReadAllBytes(Path.Combine(TrashRun(), "似ている.mp4")));
+        Assert.Equal(middle, File.ReadAllBytes(Path.Combine(TrashRun(), "似ている.mp4")));
+    }
+
+    /// <summary>
+    /// 2026-11-20 段階③: 1 MiB 未満の画像も移す（前は 1 MiB 以上だけ）。新しい親フォルダーへ移したもの（規則 4: 名前も同じ）も、
+    /// 名前を変えたもの（規則 5: 中身を全部読み比べる）も、先に作ったフォルダーへ移す。何も写さず、ごみ箱フォルダーも作らない。
+    /// </summary>
+    [Fact]
+    public void Run_MovesSmallImagesIntoANewParentFolder()
+    {
+        Write(Path.Combine(_source, @"未整理\メモ.txt"), [1]);
+        Backed(@"未整理\メモ.txt", @"未整理\メモ.txt");
+        Write(Path.Combine(_source, @"2026\旅行\写真.jpg"), [0xFF, 0xD8, 1, 2, 3]);
+        Backed(@"2026\旅行\写真.jpg", @"未整理\写真.jpg");
+        Write(Path.Combine(_source, @"2026\旅行\海.png"), [0x89, 0x50, 4, 5, 6, 7]);
+        Backed(@"2026\旅行\海.png", @"未整理\IMG_0001.png");
+        Assert.Null(_library.AddMirrorPair(_source, _target));
+
+        var plan = Plan().Plan!;
+        Assert.Equal([(@"未整理\IMG_0001.png", @"2026\旅行\海.png", 5), (@"未整理\写真.jpg", @"2026\旅行\写真.jpg", 4)],
+            plan.Renames.Select(r => (r.From, r.To, r.Rule)).OrderBy(r => r.From, StringComparer.Ordinal));
+        Assert.Empty(plan.Copies);
+        Assert.Empty(plan.Extras);
+        Assert.Equal(["2026", @"2026\旅行"], plan.Folders);
+
+        var result = _library.RunMirror(Plan());
+
+        Assert.Equal((2, 0, 0, 0), (result.Renamed, result.Copied, result.Recycled, result.Failed));
+        Assert.Equal(Tree(_source), Tree(_target));
+        Assert.False(Directory.Exists(TrashRoot));
+    }
+
+    /// <summary>
+    /// 2026-11-20 段階③: 規則 6（同じ中身が 2 つ）。バックアップ元に同じ中身のファイルが 2 つ増え、置き場には 1 つだけ: 場所と名前がいちばん近い方へ移し、もう 1 つは写す。
+    /// 置き場に 2 つあり、どちらも同じくらい近ければ、どれがどれか分からないので写す。
+    /// </summary>
+    [Fact]
+    public void Run_MovesTheClosestOfTwoSameFiles_AndCopiesTheOther()
+    {
+        Write(Path.Combine(_source, @"旧\メモ.txt"), [1]);
+        Backed(@"旧\メモ.txt", @"旧\メモ.txt");
+        Write(Path.Combine(_source, @"作品A\表紙.jpg"), [7, 7, 7]);
+        Write(Path.Combine(_source, @"作品B\表紙.jpg"), [7, 7, 7]);
+        File.SetLastWriteTimeUtc(Path.Combine(_source, @"作品B\表紙.jpg"), File.GetLastWriteTimeUtc(Path.Combine(_source, @"作品A\表紙.jpg")));
+        Backed(@"作品A\表紙.jpg", @"旧\表紙.jpg");
+        Assert.Null(_library.AddMirrorPair(_source, _target));
+
+        var plan = Plan().Plan!;
+        var move = Assert.Single(plan.Renames);
+        Assert.Equal((@"旧\表紙.jpg", @"作品A\表紙.jpg", 6), (move.From, move.To, move.Rule));
+        Assert.Equal([@"作品B\表紙.jpg"], plan.Copies.Select(c => c.Path));
+
+        var result = _library.RunMirror(Plan());
+
+        Assert.Equal((1, 1, 0, 0), (result.Renamed, result.Copied, result.Recycled, result.Failed));
+        Assert.Equal(Tree(_source), Tree(_target));
+    }
+
+    /// <summary>
+    /// 2026-11-20 段階③: A と B の入れ替え。移す先に置き場のものがあれば、先にごみ箱フォルダーへずらしてから移し、ずらしたものをもう一方へ移す。
+    /// 何もコピーせず、ずらしたものを移し終えたらごみ箱フォルダーも残さない。
+    /// </summary>
+    [Fact]
+    public void Run_SwapsTwoFilesWithoutCopying()
+    {
+        Write(Path.Combine(_source, "A.sav"), [1]);
+        Write(Path.Combine(_source, "B.sav"), [2, 2]);
+        File.SetLastWriteTimeUtc(Path.Combine(_source, "B.sav"), DateTime.UtcNow.AddMinutes(-5));
+        Backed("A.sav", "B.sav");
+        Backed("B.sav", "A.sav");
+        Assert.Null(_library.AddMirrorPair(_source, _target));
+
+        var plan = Plan().Plan!;
+        Assert.Equal([("A.sav", "B.sav"), ("B.sav", "A.sav")], plan.Renames.Select(r => (r.From, r.To)).Order());
+        Assert.Equal(["A.sav", "B.sav"], plan.Occupants);
+        Assert.Empty(plan.Copies);
+        Assert.Empty(plan.Different);
+        Assert.Empty(plan.Extras);
+
+        var result = _library.RunMirror(Plan());
+
+        Assert.Equal((2, 0, 0, 0, 0), (result.Renamed, result.Copied, result.Replaced, result.Recycled, result.Failed));
+        Assert.Equal(Tree(_source), Tree(_target));
+        Assert.False(Directory.Exists(TrashRoot));
+        Assert.Null(result.TrashFolder);
+    }
+
+    /// <summary>
+    /// 2026-11-20 段階③: 比べてから行うまでの間に置き場のファイルが変わっていたら（大きさ・更新日時を移す直前にもう一度確かめる）、移さずにバックアップ元から写す。
+    /// 変わった置き場のファイルは、バックアップ元にないものなのでごみ箱フォルダーへ。
+    /// </summary>
+    [Fact]
+    public void Run_CopiesInsteadOfMovingWhenTheBackupFileChangedAfterComparing()
+    {
+        Write(Path.Combine(_source, "新しい名前.sav"), [1, 2, 3]);
+        Backed("新しい名前.sav", "古い名前.sav");
+        Assert.Null(_library.AddMirrorPair(_source, _target));
+        var preview = Plan();
+        Assert.Equal(("古い名前.sav", "新しい名前.sav"), (Assert.Single(preview.Plan!.Renames).From, preview.Plan.Renames[0].To));
+        File.WriteAllBytes(Path.Combine(_target, "古い名前.sav"), [9, 9, 9, 9]);
+
+        var result = _library.RunMirror(preview);
+
+        Assert.Equal((0, 1, 1, 0), (result.Renamed, result.Copied, result.Recycled, result.Failed));
+        Assert.Equal(Tree(_source), Backup());
+        Assert.Equal([9, 9, 9, 9], File.ReadAllBytes(Path.Combine(TrashRun(), "古い名前.sav")));
+    }
+
+    /// <summary>
+    /// 2026-11-20 段階③: フォルダーごと移せなかった（中のファイルが使用中など）ときは、できなかったものとして 1 件だけ数え、この回はその中を行わない
+    /// （古いフォルダーは消さずに残す。中へ写すものも写さない）。次に行うと、移して終わる。
+    /// </summary>
+    [Fact]
+    public void Run_LeavesAFolderItCannotMove_AndMovesItNextTime()
+    {
+        Write(Path.Combine(_source, @"新\1.sav"), [1]);
+        Write(Path.Combine(_source, @"新\2.sav"), [2, 2]);
+        Write(Path.Combine(_source, @"新\増えた.sav"), [3, 3, 3]);
+        Backed(@"新\1.sav", @"旧\1.sav");
+        Backed(@"新\2.sav", @"旧\2.sav");
+        Assert.Null(_library.AddMirrorPair(_source, _target));
+        Assert.Equal(("旧", "新"), (Assert.Single(Plan().Plan!.Renames).From, Plan().Plan!.Renames[0].To));
+
+        MirrorResult result;
+        using (new FileStream(Path.Combine(_target, @"旧\1.sav"), FileMode.Open, FileAccess.Read, FileShare.Read))
+            result = _library.RunMirror(Plan());
+
+        Assert.Equal((0, 0, 1), (result.Renamed, result.Copied, result.Failed));
+        Assert.StartsWith(@"新\: フォルダーごと移せませんでした", Assert.Single(result.Errors));
+        Assert.True(File.Exists(Path.Combine(_target, @"旧\1.sav")));
+        Assert.False(Directory.Exists(Path.Combine(_target, "新")));
+
+        var again = _library.RunMirror(Plan());
+        Assert.Equal((1, 1, 0), (again.Renamed, again.Copied, again.Failed));
+        Assert.Equal(Tree(_source), Tree(_target));
+    }
+
+    /// <summary>2026-11-20 段階③: 規則 5 の読み比べ（先頭・中ほど・末尾）。小さいファイルは全部を読み比べる。</summary>
+    [Fact]
+    public void SamplesEqual_ComparesTheHeadMiddleAndTail()
+    {
+        var a = _temp.Combine("a.bin");
+        var b = _temp.Combine("b.bin");
+        void Check(bool expected, byte[] left, byte[] right)
+        {
+            File.WriteAllBytes(a, left);
+            File.WriteAllBytes(b, right);
+            Assert.Equal(expected, ContentVerifier.SamplesEqual(a, b, BackupSync.SampleBytes));
+        }
+        byte[] Changed(int index)
+        {
+            var bytes = Big(1);
+            bytes[index] = 2;
+            return bytes;
+        }
+
+        Check(true, Big(1), Big(1));
+        Check(false, Big(1), Changed(0));
+        Check(false, Big(1), Changed(Big(1).Length / 2));
+        Check(false, Big(1), Changed(Big(1).Length - 1));
+        Check(false, Big(1), [.. Big(1), 1]);
+        Check(true, [1, 2, 3], [1, 2, 3]);
+        Check(false, [1, 2, 3], [1, 9, 3]); // 小さいものは全部を読み比べる
+        Assert.False(ContentVerifier.SamplesEqual(a, _temp.Combine("ない.bin"), BackupSync.SampleBytes)); // 読めなければ同じとしない
     }
 
     [Fact]
@@ -328,6 +556,37 @@ public sealed class MirrorTests : IDisposable
         await shell.BackupEverythingCommand.ExecuteAsync(null);
         Assert.Equal(confirmed, dialogs.Confirmed); // 同じなら確認を出さない
         Assert.Equal("完全バックアップ: バックアップ先はバックアップ元と同じです", shell.StatusText);
+    }
+
+    /// <summary>
+    /// 2026-11-20 段階③: 確認の画面に、移す件数と、移すのでコピーせずに済む大きさを出す（新しい方式で初めて本物を回す前に確かめる）。
+    /// 移すものは 1 件ずつ、どの規則で決めたかを添える。作るフォルダーの中の写すものはフォルダーごとにまとめる。
+    /// </summary>
+    [Fact]
+    public async Task Shell_ShowsWhatItMovesAndHowMuchItAvoidsCopying()
+    {
+        Write(Path.Combine(_source, @"新しい名前\1.sav"), [1]);
+        Write(Path.Combine(_source, @"新しい名前\2.sav"), [2, 2]);
+        Backed(@"新しい名前\1.sav", @"古い名前\1.sav");
+        Backed(@"新しい名前\2.sav", @"古い名前\2.sav");
+        Write(Path.Combine(_source, "改名.sav"), [3, 3, 3]);
+        Backed("改名.sav", "前の名前.sav");
+        Write(Path.Combine(_source, @"増えた\a.sav"), new byte[2_048]);
+        Write(Path.Combine(_source, @"増えた\中\b.sav"), new byte[1_024]);
+        var dialogs = new Dialogs { ConfirmResults = new Queue<bool>([false]) };
+        var shell = TestShell.Flat(new ShellViewModel(_library, new Opener(), dialogs));
+        Assert.Null(_library.AddMirrorPair(_source, _target));
+        shell.Reload();
+
+        await shell.BackupEverythingCommand.ExecuteAsync(null);
+
+        Assert.Equal("完全バックアップをやめました", shell.StatusText);
+        Assert.Contains(dialogs.LastDetails, d => d.StartsWith("　移す 2 件（中のファイル 3 件・6 B はコピーしない）・写す 2 件（3.0 KB）・", StringComparison.Ordinal));
+        Assert.Contains(dialogs.LastDetails, d => d.StartsWith(@"　→ 古い名前\ → 新しい名前\　… フォルダーの名前が変わった・移した（中のファイル 2 件・3 B が同じ）", StringComparison.Ordinal));
+        Assert.Contains(dialogs.LastDetails, d => d.StartsWith("　→ 前の名前.sav → 改名.sav　… 大きさ・更新日時・拡張子が同じで、先頭・中ほど・末尾も同じ", StringComparison.Ordinal));
+        Assert.Contains(dialogs.LastDetails, d => d.StartsWith(@"　＋ 増えた\（フォルダーごと 2 件・3.0 KB）", StringComparison.Ordinal));
+        Assert.DoesNotContain(dialogs.LastDetails, d => d.Contains(@"＋ 増えた\a.sav", StringComparison.Ordinal));
+        Assert.True(Directory.Exists(Path.Combine(_target, "古い名前"))); // やめると何も変えない
     }
 
     /// <summary>v1.2.1: 足せなかった理由は、状態欄だけでなく画面に出す。</summary>
@@ -606,7 +865,9 @@ public sealed class MirrorTests : IDisposable
         Directory.CreateDirectory(Path.Combine(_source, @"作品\空"));
         Assert.Null(_library.AddMirrorPair(_source, _target));
         var plan = Plan().Plan!;
-        Assert.Equal([("作品", true, 3)], plan.Copies.Select(c => (c.Path, c.IsDirectory, c.Files)));
+        Assert.Equal([("作品", true, 3)], plan.CopyGroups().Select(c => (c.Path, c.IsDirectory, c.Files))); // 確認の画面ではフォルダーごとにまとめる
+        Assert.Equal([@"作品\1.sav", @"作品\2.sav", @"作品\中\3.sav"], plan.Copies.Select(c => c.Path)); // 2026-11-20 段階③から 1 件ずつ
+        Assert.Equal(["作品", @"作品\中", @"作品\空"], plan.Folders);
         using var cancel = new CancellationTokenSource();
         var copiedFirst = new List<string>();
         var stopping = NewLibrary(afterFileCopied: partial =>
@@ -651,8 +912,9 @@ public sealed class MirrorTests : IDisposable
         Write(Path.Combine(system.FullName, "x.sav"), [7]);
         system.Attributes |= FileAttributes.System;
         Assert.Null(_library.AddMirrorPair(_source, _target));
-        var copy = Assert.Single(Plan().Plan!.Copies);
+        var copy = Assert.Single(Plan().Plan!.CopyGroups());
         Assert.Equal(("作品", 1, 1L), (copy.Path, copy.Files, copy.Bytes));
+        Assert.Equal([@"作品\1.sav"], Plan().Plan!.Copies.Select(c => c.Path));
 
         var result = _library.RunMirror(Plan());
 
