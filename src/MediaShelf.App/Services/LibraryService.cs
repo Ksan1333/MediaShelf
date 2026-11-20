@@ -1068,6 +1068,11 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
     public Action<string>? AfterFileCopied { get; init; }
 
     /// <summary>
+    /// 完全バックアップでバックアップ元のファイル ID を読む部品（2026-11-20 段階④。null なら読まない。アプリでは NTFS のファイル ID、テストでは差し替える）。
+    /// </summary>
+    public IFileIdReader? FileIds { get; init; }
+
+    /// <summary>
     /// 作品を入れる先のフォルダー（ルートと相対パス。newFolder があればその中に作るフォルダー）へすぐ移す（§5.11 ③〜⑥）。
     /// 直前に検査し（保管・ゲーム・衝突・ドライブ）、ジャーナルに残して移し、成功したら DB を移動先のルート・パスに付け替える
     /// （作品 ID・タグ・手動の値は保つ）。上書きはしない。busy は再生中・表示中の作品（延期する）。結果の Error が null なら成功。
@@ -1134,13 +1139,48 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
 
     public IReadOnlyDictionary<string, BackupRun> GetMirrorRuns() => store.GetMirrorRuns();
 
-    /// <summary>比べた結果、変えるものがなかった（比べたので、実行した記録を残す）。</summary>
+    /// <summary>比べた結果、変えるものがなかった（比べたので、実行した記録を残す。2026-11-20 段階④から、同じだったファイルのファイル ID も残す）。</summary>
     public void RecordMirrorChecked(IEnumerable<MirrorPreview> previews)
     {
         foreach (var preview in previews)
         {
             var unreadable = preview.Plan?.Unreadable.Count ?? 0;
             store.RecordMirrorRun(preview.Pair.Id, unreadable > 0 ? BackupRun.Partial : BackupRun.Done, UtcNow(), RunDetail(0, unreadable));
+            if (preview.Plan is { } plan)
+                RememberMirrorFiles(preview.Pair.Id, plan, _ => false);
+        }
+    }
+
+    /// <summary>
+    /// 行ったあとで、バックアップ先と同じになったバックアップ元のファイル（相対パス・大きさ・更新日時・ファイル ID）を記録する（2026-11-20 段階④。
+    /// 次に比べるとき、同じ ID が別の場所にあれば移す）。notDone はできなかった・行わなかったもの。ファイル ID を使えなかったときは前の記録を消す。
+    /// 記録は手がかりなので、書けなくてもバックアップの結果は変えない。
+    /// </summary>
+    private void RememberMirrorFiles(string pairId, BackupSyncPlan plan, Func<string, bool> notDone)
+    {
+        if (FileIds is null)
+            return;
+        var history = plan.SourceSerial is { } serial ? new MirrorFileHistory(serial, [.. plan.SourceFiles.Where(f => !notDone(f.Path))]) : null;
+        try
+        {
+            RetryWhileBusy(() => store.ReplaceMirrorFiles(pairId, history));
+        }
+        catch (Exception ex) when (ex is SqliteException or InvalidOperationException)
+        {
+            // 次は規則 3〜6 だけで突き合わせる
+        }
+    }
+
+    /// <summary>前回の記録（読めなければ null。規則 2 を使わずに比べる）。</summary>
+    private MirrorFileHistory? ReadMirrorFiles(string pairId)
+    {
+        try
+        {
+            return store.GetMirrorFiles(pairId);
+        }
+        catch (SqliteException)
+        {
+            return null;
         }
     }
 
@@ -1326,8 +1366,9 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
         if (target is null)
             return new MirrorPreview(pair, source, null, targetReason, null, null);
         CleanUpInterruptedCopies(target);
-        // 2026-11-20 段階③: バックアップ元とバックアップ先が別のドライブなら、両側を同時に読む
-        var plan = BackupSync.Plan(source, target, cancellationToken, null, progress, readBothAtOnce: pair.SourceVolumeId != pair.TargetVolumeId);
+        // 2026-11-20 段階③: バックアップ元とバックアップ先が別のドライブなら、両側を同時に読む。段階④: 前回の記録とファイル ID で、移したものを見つける
+        var fileIds = FileIds is null ? null : new BackupFileIds(FileIds, ReadMirrorFiles(pair.Id));
+        var plan = BackupSync.Plan(source, target, cancellationToken, null, progress, readBothAtOnce: pair.SourceVolumeId != pair.TargetVolumeId, fileIds);
         // バックアップ元が空（つなぎ忘れ・中身を移した直後など）のままバックアップ先を全部消さないように、止めて知らせる
         if (plan.Copies.Count == 0 && plan.Different.Count == 0 && plan.SameFiles == 0 && plan.MoveCount == 0 && plan.Extras.Count > 0)
             return new MirrorPreview(pair, source, target, "バックアップ元のフォルダーが空です（バックアップ先を消しすぎないよう行いません）", null, null);
@@ -1383,14 +1424,27 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
         int copied = 0, replaced = 0, recycled = 0, failed = 0, renamed = 0;
         long copiedBytes = 0;
         var errors = new List<string>();
+        var failedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase); // できなかったもの（フォルダーなら中も）。記録に入れない
         void Fail(string path, string? error)
         {
             failed++;
             errors.Add($"{path}: {error}");
+            failedPaths.Add(path.TrimEnd('\\'));
+        }
+        bool NotDone(string path)
+        {
+            for (var up = path; up.Length > 0; up = Path.GetDirectoryName(up) ?? "")
+            {
+                if (failedPaths.Contains(up))
+                    return true;
+            }
+            return false;
         }
         MirrorResult Result(bool cancelled = false)
         {
             trash.RemoveRunFolderIfEmpty(); // 場所を空けるためにずらしたものを、すべて移し終えたとき
+            if (!cancelled)
+                RememberMirrorFiles(preview.Pair.Id, plan, NotDone); // 中止したときは前の記録のまま（次も手がかりに使える）
             var detail = RunDetail(failed, plan.Unreadable.Count);
             store.RecordMirrorRun(preview.Pair.Id, cancelled ? BackupRun.Cancelled : detail is not null ? BackupRun.Partial : BackupRun.Done, UtcNow(), detail);
             return new(copied, replaced, recycled, failed, errors, cancelled, renamed)

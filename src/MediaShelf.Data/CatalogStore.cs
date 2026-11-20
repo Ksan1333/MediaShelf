@@ -2079,6 +2079,58 @@ public sealed class CatalogStore(CatalogDatabase database)
         return runs;
     }
 
+    // ---- 完全バックアップの前回の記録（2026-11-20 完全バックアップの改善の段階④） ----
+
+    /// <summary>前回の完全バックアップで同じだったバックアップ元のファイル。記録がなければ null。</summary>
+    public MirrorFileHistory? GetMirrorFiles(string pairId)
+    {
+        using var connection = database.Open();
+        using var serialCommand = Command(connection, null, "SELECT files_serial FROM mirror_pairs WHERE id = $id;");
+        serialCommand.Parameters.AddWithValue("$id", pairId);
+        if (serialCommand.ExecuteScalar() is not long serial)
+            return null;
+        using var command = Command(connection, null, "SELECT rel_path, size, mtime_ticks, file_id FROM mirror_files WHERE pair_id = $id;");
+        command.Parameters.AddWithValue("$id", pairId);
+        using var reader = command.ExecuteReader();
+        var files = new List<MirrorFileRecord>();
+        while (reader.Read())
+            files.Add(new MirrorFileRecord(reader.GetString(0), reader.GetInt64(1), new DateTime(reader.GetInt64(2), DateTimeKind.Utc), reader.GetInt64(3)));
+        return new MirrorFileHistory((uint)serial, files);
+    }
+
+    /// <summary>前回の記録を今回のものに入れ替える（null なら消す。ファイル ID を使えないドライブなど）。</summary>
+    public void ReplaceMirrorFiles(string pairId, MirrorFileHistory? history)
+    {
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction();
+        using (var clear = Command(connection, transaction, "DELETE FROM mirror_files WHERE pair_id = $id; UPDATE mirror_pairs SET files_serial = $serial WHERE id = $id;"))
+        {
+            clear.Parameters.AddWithValue("$id", pairId);
+            clear.Parameters.AddWithValue("$serial", history is null ? DBNull.Value : (long)history.VolumeSerial);
+            clear.ExecuteNonQuery();
+        }
+        if (history is not null)
+        {
+            using var insert = Command(connection, transaction,
+                "INSERT OR REPLACE INTO mirror_files (pair_id, rel_path, size, mtime_ticks, file_id) VALUES ($id, $path, $size, $mtime, $fileId);");
+            insert.Parameters.AddWithValue("$id", pairId);
+            var path = insert.Parameters.Add("$path", SqliteType.Text);
+            var size = insert.Parameters.Add("$size", SqliteType.Integer);
+            var mtime = insert.Parameters.Add("$mtime", SqliteType.Integer);
+            var fileId = insert.Parameters.Add("$fileId", SqliteType.Integer);
+            insert.Prepare();
+            foreach (var file in history.Files)
+            {
+                path.Value = file.Path;
+                size.Value = file.Length;
+                mtime.Value = file.WrittenUtc.ToUniversalTime().Ticks;
+                fileId.Value = file.FileId;
+                insert.ExecuteNonQuery();
+            }
+        }
+        transaction.Commit();
+    }
+
     // ---- 完全バックアップの組（v1.2.0） ----
 
     /// <summary>完全バックアップの組を足す。ID を返す。</summary>
@@ -2110,6 +2162,7 @@ public sealed class CatalogStore(CatalogDatabase database)
         using var connection = database.Open();
         using var command = Command(connection, null, """
             DELETE FROM mirror_verify_problems WHERE pair_id = $id;
+            DELETE FROM mirror_files WHERE pair_id = $id;
             DELETE FROM mirror_pairs WHERE id = $id;
             """);
         command.Parameters.AddWithValue("$id", id);

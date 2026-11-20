@@ -1,4 +1,5 @@
 using System.IO;
+using MediaShelf.Core.Catalog;
 
 namespace MediaShelf.Organizing;
 
@@ -8,7 +9,8 @@ namespace MediaShelf.Organizing;
 /// 規則 3: 中のファイル（相対パス・大きさ・日時）の半分以上が一致する置き場のフォルダーが 1 つだけ → フォルダーごと移し、中は差分だけ。
 /// 規則 4: 大きさ・日時・名前が 1 対 1 → 移す（読まない）。規則 5: 大きさ・日時・拡張子だけが 1 対 1 → 先頭・中ほど・末尾を 64KB ずつ読み比べ、同じなら移す。
 /// 規則 6: 候補が 2 つ以上 → 相対パスがいちばん近いものを選ぶ（決まらなければ写す）。規則 7: どれにも当たらなければ 1 ファイルずつ写す。
-/// 規則 2（前回のファイル ID）は段階④で足す。
+/// 規則 2（段階④）: 前回同じだったファイルのファイル ID が、今は別の場所にある → 置き場の前回の場所のものを移す（読まない）。
+/// 規則 2 は、フォルダーごと移すもの（規則 3）を決めたあとに残ったファイルに使う（名前を変えたフォルダーは、中のファイルを 1 つずつ移すより、フォルダーごと移す方が速い）。
 /// </summary>
 internal sealed class BackupPlanner(string sourceFolder, string backupFolder, ScannedSide source, ScannedSide backup,
     ICollection<(string Path, long Bytes)>? sameFiles, CancellationToken cancellationToken)
@@ -38,6 +40,12 @@ internal sealed class BackupPlanner(string sourceFolder, string backupFolder, Sc
     private sealed record FileMove(ScannedFile Needed, PoolFile From, int Rule, int Candidates);
 
     private readonly HashSet<string> _blocked = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>前回の記録（バックアップ元のボリュームのシリアル番号が同じときだけ。段階④）。</summary>
+    public MirrorFileHistory? History { get; init; }
+
+    /// <summary>ファイル ID を使えたときの、バックアップ元のボリュームのシリアル番号（null なら記録しない）。</summary>
+    public uint? SourceSerial { get; init; }
 
     public BackupSyncPlan Run()
     {
@@ -193,6 +201,9 @@ internal sealed class BackupPlanner(string sourceFolder, string backupFolder, Sc
             Folders = folders,
             Occupants = [.. occupants.Order(StringComparer.OrdinalIgnoreCase)],
             DifferentBytes = differentBytes,
+            SourceSerial = SourceSerial,
+            SourceFiles = SourceSerial is null ? []
+                : [.. source.Files.Values.Where(f => f.FileId != 0 && !IsBlocked(f.Path)).Select(f => new MirrorFileRecord(f.Path, f.Length, f.WrittenUtc, f.FileId))],
         };
     }
 
@@ -305,12 +316,57 @@ internal sealed class BackupPlanner(string sourceFolder, string backupFolder, Sc
     }
 
     /// <summary>
-    /// 規則 4〜6: 要るファイルを、大きさ・更新日時（2 秒まで）・拡張子が同じ置き場のファイルと突き合わせる。
+    /// 規則 2: 前回同じだったファイル（記録）のファイル ID が、今は別の場所にある要るファイルなら、置き場の前回の場所のものを移す（読まない）。
+    /// 要るファイルが記録から変わっていない（大きさ・更新日時）、置き場のものも記録のときのまま、のときだけ。同じ ID が 2 つ以上（ハードリンク）なら使わない。
+    /// </summary>
+    private void MatchById(List<ScannedFile> needed, List<PoolFile> pool, Action<ScannedFile, PoolFile, int, int> take)
+    {
+        if (History is not { } history || needed.Count == 0)
+            return;
+        var records = new Dictionary<long, MirrorFileRecord>();
+        var ambiguous = new HashSet<long>();
+        foreach (var record in history.Files)
+        {
+            if (record.FileId != 0 && !records.TryAdd(record.FileId, record))
+                ambiguous.Add(record.FileId);
+        }
+        var seen = new HashSet<long>();
+        foreach (var file in needed)
+        {
+            if (file.FileId != 0 && !seen.Add(file.FileId))
+                ambiguous.Add(file.FileId);
+        }
+        var poolAt = new Dictionary<string, PoolFile>(StringComparer.OrdinalIgnoreCase);
+        foreach (var file in pool)
+            poolAt.TryAdd(file.Original.Path, file);
+        foreach (var file in needed)
+        {
+            if (file.FileId == 0 || ambiguous.Contains(file.FileId) || !records.TryGetValue(file.FileId, out var record)
+                || string.Equals(record.Path, file.Path, StringComparison.OrdinalIgnoreCase)
+                || !poolAt.TryGetValue(record.Path, out var from) || from.Consumed
+                || !BackupSync.LooksSame((record.Length, record.WrittenUtc), (file.Length, file.WrittenUtc))
+                || !BackupSync.LooksSame((record.Length, record.WrittenUtc), (from.Length, from.WrittenUtc)))
+                continue;
+            take(file, from, 2, 1);
+        }
+    }
+
+    /// <summary>
+    /// 規則 2・4〜6: 要るファイルを、まず前回のファイル ID で（規則 2）、次に大きさ・更新日時（2 秒まで）・拡張子が同じ置き場のファイルと突き合わせる。
     /// 規則 4（名前も同じで 1 対 1）は読まない。規則 5（1 対 1）と規則 6（候補が 2 つ以上・名前が違う）は先頭・中ほど・末尾を読み比べて同じときだけ。
     /// </summary>
     private List<FileMove> MatchFiles(List<ScannedFile> needed, List<PoolFile> pool)
     {
         var moves = new List<FileMove>();
+        var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        void Take(ScannedFile file, PoolFile from, int rule, int count)
+        {
+            moves.Add(new FileMove(file, from, rule, count));
+            from.Consumed = true;
+            taken.Add(file.Path);
+        }
+        MatchById(needed, pool, Take);
+
         var index = new Dictionary<(long Length, string Extension, long Slot), List<PoolFile>>();
         foreach (var file in pool)
         {
@@ -323,7 +379,7 @@ internal sealed class BackupPlanner(string sourceFolder, string backupFolder, Sc
         foreach (var file in needed)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (file.Length == 0)
+            if (file.Length == 0 || taken.Contains(file.Path))
                 continue;
             var list = new List<PoolFile>();
             var slot = Slot(file.WrittenUtc);
@@ -342,13 +398,6 @@ internal sealed class BackupPlanner(string sourceFolder, string backupFolder, Sc
                 list = list.Where(c => SameName(file, c)).Take(MaxCandidates + 1).ToList();
             if (list.Count is > 0 and <= MaxCandidates)
                 candidates[file.Path] = (file, list);
-        }
-        var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        void Take(ScannedFile file, PoolFile from, int rule, int count)
-        {
-            moves.Add(new FileMove(file, from, rule, count));
-            from.Consumed = true;
-            taken.Add(file.Path);
         }
 
         // 規則 4: 大きさ・日時・名前が 1 対 1（読まない。規則 1 と同じ前提）

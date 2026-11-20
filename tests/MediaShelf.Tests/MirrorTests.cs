@@ -6,6 +6,7 @@ using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Platform;
 using MediaShelf.Data;
 using MediaShelf.Organizing;
+using MediaShelf.Platform;
 using MediaShelf.Scanning;
 
 namespace MediaShelf.Tests;
@@ -42,12 +43,13 @@ public sealed class MirrorTests : IDisposable
         _target = Directory.CreateDirectory(_temp.Combine("D", "写し", "架空のセーブ")).FullName;
     }
 
-    /// <summary>同じ DB・ジャーナルを使う別の LibraryService（1 ファイル写すたびに呼ぶ処理・空き容量を差し替える）。</summary>
-    private LibraryService NewLibrary(Action<string>? afterFileCopied = null, IMoveEnvironment? environment = null) =>
+    /// <summary>同じ DB・ジャーナルを使う別の LibraryService（1 ファイル写すたびに呼ぶ処理・空き容量・ファイル ID を差し替える）。</summary>
+    private LibraryService NewLibrary(Action<string>? afterFileCopied = null, IMoveEnvironment? environment = null, IFileIdReader? fileIds = null) =>
         new(new CatalogStore(_database), _volumes, new DirectoryWalker(new ZipInspector()), _recycleBin, _journal)
         {
             AfterFileCopied = afterFileCopied,
             MoveEnvironment = environment ?? FileSystemMoveEnvironment.Instance,
+            FileIds = fileIds,
         };
 
     public void Dispose() => _temp.Dispose();
@@ -464,6 +466,265 @@ public sealed class MirrorTests : IDisposable
         Check(true, [1, 2, 3], [1, 2, 3]);
         Check(false, [1, 2, 3], [1, 9, 3]); // 小さいものは全部を読み比べる
         Assert.False(ContentVerifier.SamplesEqual(a, _temp.Combine("ない.bin"), BackupSync.SampleBytes)); // 読めなければ同じとしない
+    }
+
+    /// <summary>
+    /// 差し替えるファイル ID（2026-11-20 段階④）。初めて読んだファイルに番号を振り、Move で移したファイルは同じ番号のまま（NTFS と同じ）。
+    /// Serial を変えると別のボリュームになったことにする（null なら、ファイル ID を使えないドライブ）。
+    /// </summary>
+    private sealed class FakeFileIds : IFileIdReader
+    {
+        public const uint FirstSerial = 0x2026_1120;
+
+        private readonly Dictionary<string, long> _ids = new(StringComparer.OrdinalIgnoreCase);
+        private long _next = 100;
+
+        public uint? Serial { get; set; } = FirstSerial;
+
+        /// <summary>ファイルを移す（ファイル ID は付いていく）。</summary>
+        public void Move(string from, string to)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+            File.Move(from, to);
+            if (_ids.Remove(Path.GetFullPath(from), out var id))
+                _ids[Path.GetFullPath(to)] = id;
+        }
+
+        public uint? VolumeSerial(string folder) => Serial;
+
+        public IReadOnlyDictionary<string, long>? ReadFolder(string folder)
+        {
+            var ids = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+            foreach (var file in Directory.EnumerateFiles(folder))
+            {
+                var full = Path.GetFullPath(file);
+                if (!_ids.TryGetValue(full, out var id))
+                    _ids[full] = id = ++_next;
+                ids[Path.GetFileName(file)] = id;
+            }
+            return ids;
+        }
+    }
+
+    /// <summary>
+    /// 2026-11-20 段階④: 規則 2（前回のファイル ID）。前回の完全バックアップで記録したファイル ID が、今は別の場所にある → 名前を変えた・移したものとして、
+    /// バックアップ先の中で移す（中身は読まない）。拡張子まで変えたもの（規則 4〜6 では見つからず、前は写し直していた）も移す。効くのは 2 回目から。
+    /// </summary>
+    [Fact]
+    public void Run_MovesAFileRenamedToAnotherExtension_ByItsFileIdFromTheLastRun()
+    {
+        var ids = new FakeFileIds();
+        var library = NewLibrary(fileIds: ids);
+        Write(Path.Combine(_source, "録画.ts"), Big(1));
+        Write(Path.Combine(_source, @"中\メモ.txt"), [1]);
+        Assert.Null(library.AddMirrorPair(_source, _target));
+        MirrorPreview Plan() => library.PlanMirror(library.GetMirrorPairs().Single());
+        Assert.Equal(2, library.RunMirror(Plan()).Copied);
+
+        ids.Move(Path.Combine(_source, "録画.ts"), Path.Combine(_source, @"まとめ\番組.mp4"));
+        var preview = Plan();
+        var move = Assert.Single(preview.Plan!.Renames);
+        Assert.Equal(("録画.ts", @"まとめ\番組.mp4", 2, false, (long)Big(1).Length), (move.From, move.To, move.Rule, move.IsDirectory, move.Bytes));
+        Assert.Empty(preview.Plan.Copies);
+        Assert.Empty(preview.Plan.Extras);
+        Assert.StartsWith("前回のバックアップと同じファイル", ShellViewModel.MoveReason(move));
+
+        var result = library.RunMirror(preview);
+
+        Assert.Equal((1, 0, 0, 0), (result.Renamed, result.Copied, result.Recycled, result.Failed));
+        Assert.Equal(Tree(_source), Tree(_target));
+        Assert.True(Plan().Plan!.IsInSync);
+
+        // ファイル ID を使わない LibraryService（前の方式）なら、拡張子が違うので写し直す
+        ids.Move(Path.Combine(_source, @"まとめ\番組.mp4"), Path.Combine(_source, "番組.mkv"));
+        var old = _library.PlanMirror(_library.GetMirrorPairs().Single()).Plan!;
+        Assert.Empty(old.Renames);
+        Assert.Equal(["番組.mkv"], old.Copies.Select(c => c.Path));
+    }
+
+    /// <summary>
+    /// 2026-11-20 段階④: 大きさ・日時・拡張子が同じで、先頭・中ほど・末尾も同じ 2 つのファイル（読み比べない所だけ違う）を、どちらも名前を変えた。
+    /// 規則 5・6 ではどちらがどちらか決まらず写すところを、ファイル ID で正しい組を移す（中身まで正しい組になる）。
+    /// ボリュームのシリアル番号が変わったら（ドライブを取り替えた・フォーマットした）、前回の記録は使わない。
+    /// </summary>
+    [Fact]
+    public void Run_TellsApartTwoLookalikeFilesByTheirFileIds_ButNotAfterTheVolumeChanged()
+    {
+        var ids = new FakeFileIds();
+        var library = NewLibrary(fileIds: ids);
+        static byte[] Lookalike(byte mark)
+        {
+            var bytes = Big(1);
+            bytes[BackupSync.SampleBytes + BackupSync.SampleBytes / 4] = mark; // 先頭と中ほどの間（読み比べない所）
+            return bytes;
+        }
+        Write(Path.Combine(_source, @"撮影\1日目.mp4"), Lookalike(2));
+        Write(Path.Combine(_source, @"撮影\2日目.mp4"), Lookalike(3));
+        File.SetLastWriteTimeUtc(Path.Combine(_source, @"撮影\2日目.mp4"), File.GetLastWriteTimeUtc(Path.Combine(_source, @"撮影\1日目.mp4")));
+        Assert.Null(library.AddMirrorPair(_source, _target));
+        MirrorPreview Plan() => library.PlanMirror(library.GetMirrorPairs().Single());
+        Assert.Equal(2, library.RunMirror(Plan()).Copied);
+
+        ids.Move(Path.Combine(_source, @"撮影\1日目.mp4"), Path.Combine(_source, @"完成\B.mp4"));
+        ids.Move(Path.Combine(_source, @"撮影\2日目.mp4"), Path.Combine(_source, @"完成\A.mp4"));
+
+        ids.Serial = FakeFileIds.FirstSerial + 1; // 前回の記録とボリュームが違う → 使わない（規則 6 でも決まらないので写す）
+        var guessed = Plan().Plan!;
+        Assert.Empty(guessed.Renames);
+        Assert.Equal([@"完成\A.mp4", @"完成\B.mp4"], guessed.Copies.Select(c => c.Path).Order(StringComparer.Ordinal));
+
+        ids.Serial = FakeFileIds.FirstSerial;
+        var preview = Plan();
+        Assert.Equal([(@"撮影\1日目.mp4", @"完成\B.mp4", 2), (@"撮影\2日目.mp4", @"完成\A.mp4", 2)],
+            preview.Plan!.Renames.Select(r => (r.From, r.To, r.Rule)).OrderBy(r => r.From, StringComparer.Ordinal));
+        Assert.Empty(preview.Plan.Copies);
+        Assert.Empty(preview.Plan.Extras);
+
+        var result = library.RunMirror(preview);
+
+        Assert.Equal((2, 0, 0, 0), (result.Renamed, result.Copied, result.Recycled, result.Failed));
+        Assert.Equal(Tree(_source), Tree(_target)); // 中身まで正しい組
+    }
+
+    /// <summary>
+    /// 2026-11-20 段階④: 名前を変えたあとに、前の名前で別のファイルを作った（表紙を差し替えて古い方を別の名前で残したなど）。古い方はファイル ID で新しい名前へ移し、
+    /// 前の名前には新しいものを写す（置き換えにならないので、ごみ箱フォルダーへ移すものもない）。
+    /// </summary>
+    [Fact]
+    public void Run_MovesARenamedFileByItsId_AndCopiesTheNewFileThatTookItsName()
+    {
+        var ids = new FakeFileIds();
+        var library = NewLibrary(fileIds: ids);
+        Write(Path.Combine(_source, "表紙.jpg"), Big(1));
+        Assert.Null(library.AddMirrorPair(_source, _target));
+        var pair = library.GetMirrorPairs().Single();
+        Assert.Equal(1, library.RunMirror(library.PlanMirror(pair)).Copied);
+
+        ids.Move(Path.Combine(_source, "表紙.jpg"), Path.Combine(_source, "表紙_前の版.png"));
+        Write(Path.Combine(_source, "表紙.jpg"), [7, 7, 7]);
+
+        var plan = library.PlanMirror(pair).Plan!;
+        Assert.Equal([("表紙.jpg", "表紙_前の版.png", 2)], plan.Renames.Select(r => (r.From, r.To, r.Rule)));
+        Assert.Equal(["表紙.jpg"], plan.Copies.Select(c => c.Path));
+        Assert.Empty(plan.Different);
+        Assert.Empty(plan.Extras);
+
+        var result = library.RunMirror(library.PlanMirror(pair));
+
+        Assert.Equal((1, 1, 0, 0, 0), (result.Renamed, result.Copied, result.Replaced, result.Recycled, result.Failed));
+        Assert.Equal(Tree(_source), Tree(_target));
+        Assert.False(Directory.Exists(TrashRoot));
+    }
+
+    /// <summary>
+    /// 2026-11-20 段階④: ファイル ID が同じでも、前回から中身が変わったもの（大きさ・日時が記録と違う）は移さない。バックアップ元で変えたもの・
+    /// バックアップ先で変わったもののどちらも。ファイル ID を使えないドライブ（NTFS でない）では記録を残さず、規則 3〜6 だけで突き合わせる。
+    /// </summary>
+    [Fact]
+    public void Plan_MovesByFileIdOnlyWhenNeitherSideChangedSinceTheLastRun()
+    {
+        var ids = new FakeFileIds();
+        var library = NewLibrary(fileIds: ids);
+        Write(Path.Combine(_source, "a.bin"), Big(1));
+        Write(Path.Combine(_source, "b.bin"), Big(2));
+        File.SetLastWriteTimeUtc(Path.Combine(_source, "b.bin"), DateTime.UtcNow.AddHours(-1));
+        Write(Path.Combine(_source, "c.bin"), Big(3));
+        File.SetLastWriteTimeUtc(Path.Combine(_source, "c.bin"), DateTime.UtcNow.AddHours(-2));
+        Assert.Null(library.AddMirrorPair(_source, _target));
+        var pair = library.GetMirrorPairs().Single();
+        Assert.Equal(3, library.RunMirror(library.PlanMirror(pair)).Copied);
+        var store = new CatalogStore(_database);
+        var history = store.GetMirrorFiles(pair.Id)!;
+        Assert.Equal(FakeFileIds.FirstSerial, history.VolumeSerial);
+        Assert.Equal(["a.bin", "b.bin", "c.bin"], history.Files.Select(f => f.Path).Order(StringComparer.Ordinal));
+
+        ids.Move(Path.Combine(_source, "a.bin"), Path.Combine(_source, "a.dat"));
+        File.WriteAllBytes(Path.Combine(_source, "a.dat"), Big(4)); // バックアップ元で中身を変えた（大きさは同じ）
+        File.SetLastWriteTimeUtc(Path.Combine(_source, "a.dat"), DateTime.UtcNow.AddMinutes(-30));
+        ids.Move(Path.Combine(_source, "b.bin"), Path.Combine(_source, "b.dat"));
+        File.WriteAllBytes(Path.Combine(_target, "b.bin"), Big(5)); // バックアップ先のものが変わった
+        ids.Move(Path.Combine(_source, "c.bin"), Path.Combine(_source, "c.dat"));
+
+        var plan = library.PlanMirror(pair).Plan!;
+        Assert.Equal([("c.bin", "c.dat", 2)], plan.Renames.Select(r => (r.From, r.To, r.Rule)));
+        Assert.Equal(["a.dat", "b.dat"], plan.Copies.Select(c => c.Path).Order(StringComparer.Ordinal));
+
+        ids.Serial = null; // NTFS でない: ファイル ID を読まず、記録も消す
+        var withoutIds = library.PlanMirror(pair);
+        Assert.Empty(withoutIds.Plan!.Renames);
+        library.RunMirror(withoutIds);
+        Assert.Null(store.GetMirrorFiles(pair.Id));
+        Assert.Equal(Tree(_source), Backup());
+    }
+
+    /// <summary>
+    /// 2026-11-20 段階④: 記録するのは、行ったあとでバックアップ先と同じになったものだけ（できなかったものは入れない）。中止したときは前の記録のまま。
+    /// 組を外すと記録も消える。
+    /// </summary>
+    [Fact]
+    public void Run_RemembersOnlyTheFilesItCompleted_AndKeepsTheLastRecordWhenCancelled()
+    {
+        var ids = new FakeFileIds();
+        var library = NewLibrary(fileIds: ids);
+        Write(Path.Combine(_source, "a.sav"), [1]);
+        Write(Path.Combine(_source, "b.sav"), [2, 2]);
+        Write(Path.Combine(_target, "b.sav"), [9]); // 中身が違う（置き換える）
+        Assert.Null(library.AddMirrorPair(_source, _target));
+        var pair = library.GetMirrorPairs().Single();
+        var store = new CatalogStore(_database);
+
+        MirrorResult result;
+        using (new FileStream(Path.Combine(_target, "b.sav"), FileMode.Open, FileAccess.Read, FileShare.Read)) // 古い方を動かせない
+            result = library.RunMirror(library.PlanMirror(pair));
+
+        Assert.Equal((1, 0, 1), (result.Copied, result.Replaced, result.Failed));
+        Assert.Equal(["a.sav"], store.GetMirrorFiles(pair.Id)!.Files.Select(f => f.Path));
+
+        using (var cancel = new CancellationTokenSource())
+        {
+            cancel.Cancel();
+            Assert.True(library.RunMirror(library.PlanMirror(pair), null, cancel.Token).Cancelled);
+        }
+        Assert.Equal(["a.sav"], store.GetMirrorFiles(pair.Id)!.Files.Select(f => f.Path));
+
+        var again = library.RunMirror(library.PlanMirror(pair));
+        Assert.Equal((0, 1, 0), (again.Copied, again.Replaced, again.Failed));
+        Assert.Equal(["a.sav", "b.sav"], store.GetMirrorFiles(pair.Id)!.Files.Select(f => f.Path).Order(StringComparer.Ordinal));
+
+        library.RemoveMirrorPair(pair.Id);
+        Assert.Null(store.GetMirrorFiles(pair.Id));
+    }
+
+    /// <summary>
+    /// 2026-11-20 段階④: 本物のファイル ID（NTFS。この PC の一時フォルダー）。名前を変えても・同じドライブの別のフォルダーへ移しても同じ ID のまま。
+    /// フォルダーは入れない。1 回で読みきれない数のファイルも全部読む。
+    /// </summary>
+    [Fact]
+    public void WindowsFileIdReader_KeepsTheIdOfAFileRenamedOrMovedOnTheSameDrive()
+    {
+        var reader = new WindowsFileIdReader();
+        var folder = Directory.CreateDirectory(_temp.Combine("ファイル ID")).FullName;
+        Write(Path.Combine(folder, "a.txt"), [1]);
+        Write(Path.Combine(folder, "b.txt"), [2]);
+        Directory.CreateDirectory(Path.Combine(folder, "下"));
+        Assert.NotNull(reader.VolumeSerial(folder)); // 一時フォルダーのドライブが NTFS であること
+
+        var before = reader.ReadFolder(folder)!;
+        Assert.Equal(["a.txt", "b.txt"], before.Keys.Order(StringComparer.Ordinal));
+        Assert.NotEqual(before["a.txt"], before["B.TXT"]); // 名前の大文字小文字は区別しない
+        Assert.DoesNotContain(0L, before.Values);
+
+        File.Move(Path.Combine(folder, "a.txt"), Path.Combine(folder, @"下\名前を変えた.dat"));
+        Assert.Equal(before["a.txt"], reader.ReadFolder(Path.Combine(folder, "下"))!["名前を変えた.dat"]);
+        Assert.Equal(["b.txt"], reader.ReadFolder(folder)!.Keys);
+        Assert.Null(reader.ReadFolder(Path.Combine(folder, "ない")));
+
+        var many = Directory.CreateDirectory(Path.Combine(folder, "多い")).FullName;
+        for (var i = 0; i < 1200; i++)
+            File.WriteAllBytes(Path.Combine(many, $"ファイル_{i:D4}_読みきれない数を作るための長めの名前.txt"), []);
+        var all = reader.ReadFolder(many)!;
+        Assert.Equal(1200, all.Count);
+        Assert.Equal(1200, all.Values.Distinct().Count());
     }
 
     [Fact]

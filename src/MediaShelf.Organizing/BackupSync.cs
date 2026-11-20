@@ -1,4 +1,6 @@
 using System.IO;
+using MediaShelf.Core.Catalog;
+using MediaShelf.Core.Platform;
 
 namespace MediaShelf.Organizing;
 
@@ -66,6 +68,17 @@ public sealed record BackupSyncPlan(
     /// <summary>置き換えるもの（Different）のバックアップ元の大きさの合計。</summary>
     public long DifferentBytes { get; init; }
 
+    /// <summary>
+    /// ファイル ID を使えたときの、バックアップ元のボリュームのシリアル番号（2026-11-20 段階④）。null ならファイル ID を使っていない（NTFS でないなど）。
+    /// </summary>
+    public uint? SourceSerial { get; init; }
+
+    /// <summary>
+    /// 行ったあとで記録するバックアップ元のファイル（相対パス・大きさ・更新日時・ファイル ID。段階④）。SourceSerial があるときだけ入る。
+    /// できなかったもの・行わなかったものを除いて、次に比べるときの規則 2 に使う。
+    /// </summary>
+    public IReadOnlyList<MirrorFileRecord> SourceFiles { get; init; } = [];
+
     /// <summary>移すもの（大文字小文字だけの違いを除く）の数。</summary>
     public int MoveCount => Renames.Count(r => !r.CaseOnly);
 
@@ -114,8 +127,14 @@ public sealed record BackupSyncPlan(
 /// <summary>比べている間の進み具合: 読んだフォルダーの数とファイルの数（バックアップ元とバックアップ先の合計）。</summary>
 public readonly record struct BackupScanProgress(int Folders, int Files);
 
-/// <summary>比べるときに読んだ 1 つのファイル（組のフォルダーからの相対パス・大きさ・更新日時）。</summary>
-internal readonly record struct ScannedFile(string Path, long Length, DateTime WrittenUtc)
+/// <summary>
+/// 比べるときにファイル ID を使う（2026-11-20 完全バックアップの改善の段階④）。Reader でバックアップ元のファイル ID を読み、History（前回の記録）と
+/// 突き合わせる。History は、記録したときとバックアップ元のボリュームのシリアル番号が同じときだけ使う。
+/// </summary>
+public sealed record BackupFileIds(IFileIdReader Reader, MirrorFileHistory? History);
+
+/// <summary>比べるときに読んだ 1 つのファイル（組のフォルダーからの相対パス・大きさ・更新日時。FileId は分かればファイル ID、分からなければ 0）。</summary>
+internal readonly record struct ScannedFile(string Path, long Length, DateTime WrittenUtc, long FileId = 0)
 {
     public string Name => System.IO.Path.GetFileName(Path);
 }
@@ -165,16 +184,21 @@ public static class BackupSync
     /// progress には、読んだフォルダーの数とファイルの数を渡す。readBothAtOnce なら両側を同時に読む（別のドライブのとき速い）。
     /// </summary>
     public static BackupSyncPlan Plan(string sourceFolder, string backupFolder, CancellationToken cancellationToken = default,
-        ICollection<(string Path, long Bytes)>? sameFiles = null, IProgress<BackupScanProgress>? progress = null, bool readBothAtOnce = false)
+        ICollection<(string Path, long Bytes)>? sameFiles = null, IProgress<BackupScanProgress>? progress = null, bool readBothAtOnce = false,
+        BackupFileIds? fileIds = null)
     {
         var counter = new ScanCounter(progress);
+        // 2026-11-20 段階④: ファイル ID はバックアップ元だけ読む（バックアップ元で名前を変えた・移したものを見つけるため）。使えないドライブでは読まない
+        var serial = fileIds?.Reader.VolumeSerial(sourceFolder);
+        var reader = serial is null ? null : fileIds!.Reader;
+        var history = serial is not null && fileIds!.History is { } previous && previous.VolumeSerial == serial ? previous : null;
         ScannedSide source, backup;
         if (readBothAtOnce)
         {
             var reading = Task.Run(() => Scan(backupFolder, true, counter, cancellationToken));
             try
             {
-                source = Scan(sourceFolder, false, counter, cancellationToken);
+                source = Scan(sourceFolder, false, counter, cancellationToken, reader);
             }
             catch
             {
@@ -192,10 +216,10 @@ public static class BackupSync
         }
         else
         {
-            source = Scan(sourceFolder, false, counter, cancellationToken);
+            source = Scan(sourceFolder, false, counter, cancellationToken, reader);
             backup = Scan(backupFolder, true, counter, cancellationToken);
         }
-        return new BackupPlanner(sourceFolder, backupFolder, source, backup, sameFiles, cancellationToken).Run();
+        return new BackupPlanner(sourceFolder, backupFolder, source, backup, sameFiles, cancellationToken) { History = history, SourceSerial = serial }.Run();
     }
 
     /// <summary>読んだフォルダーとファイルを数えて、進み具合に渡す（両側を同時に読むときも、数が減って見えないように 1 つずつ）。</summary>
@@ -219,8 +243,9 @@ public static class BackupSync
     /// <summary>
     /// 片側の全ファイル・フォルダーを読む。扱わないもの（システムのもの・リンク・途中のコピー、いちばん上のごみ箱フォルダー）は入れない。
     /// collectPartials なら途中のコピーを Partials に集める（その中は読まない）。読めないフォルダーは Unreadable に入れて、その中は読まない。
+    /// fileIds を渡すと、フォルダーごとにファイル ID もまとめて読む（読めなければそのフォルダーのファイルは 0）。
     /// </summary>
-    internal static ScannedSide Scan(string root, bool collectPartials, ScanCounter counter, CancellationToken cancellationToken)
+    internal static ScannedSide Scan(string root, bool collectPartials, ScanCounter counter, CancellationToken cancellationToken, IFileIdReader? fileIds = null)
     {
         var side = new ScannedSide();
         var stack = new Stack<string>([""]);
@@ -238,6 +263,7 @@ public static class BackupSync
                 continue;
             }
             var files = 0;
+            var ids = fileIds is null || !entries.Any(e => e is FileInfo) ? null : fileIds.ReadFolder(Combine(root, relative));
             foreach (var entry in entries)
             {
                 if (entry is FileInfo)
@@ -257,7 +283,7 @@ public static class BackupSync
                     stack.Push(path);
                 }
                 else if (entry is FileInfo file)
-                    side.Files[path] = new ScannedFile(path, file.Length, file.LastWriteTimeUtc);
+                    side.Files[path] = new ScannedFile(path, file.Length, file.LastWriteTimeUtc, ids is not null && ids.TryGetValue(entry.Name, out var id) ? id : 0);
             }
             counter.Read(files);
         }

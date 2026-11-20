@@ -363,11 +363,11 @@ public sealed partial class ShellViewModel
     }
 
     /// <summary>確認の画面の「→」の行の理由（2026-11-20 段階③: どの規則で移すと決めたか）。</summary>
-    internal static string MoveReason(BackupSyncRename rename) => rename switch
+    public static string MoveReason(BackupSyncRename rename) => rename switch
     {
         { CaseOnly: true } => "大文字小文字が違う → バックアップ先の名前をそろえる",
         { IsDirectory: true } => $"フォルダーの名前が変わった・移した（中のファイル {rename.Files:N0} 件・{MoveExecutor.FormatBytes(rename.Bytes)} が同じ）→ フォルダーごと移し、違うものだけを写す",
-        { Rule: 2 } => "前回写したファイルと同じもの（ファイル ID）→ バックアップ先の中で移す",
+        { Rule: 2 } => "前回のバックアップと同じファイル（ファイル ID が同じ）で、名前を変えた・移したもの → バックアップ先の中で移す",
         { Rule: 4 } => "名前・大きさ・更新日時が同じ → バックアップ先の中で移す",
         { Rule: 5 } => "大きさ・更新日時・拡張子が同じで、先頭・中ほど・末尾も同じ → バックアップ先の中で移す",
         { Rule: 6 } => "大きさ・更新日時が同じものが 2 つ以上あり、場所と名前がいちばん近い組 → バックアップ先の中で移す",

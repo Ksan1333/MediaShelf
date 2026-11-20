@@ -574,6 +574,21 @@ internal static class Schema
         """
         ALTER TABLE media_folders ADD COLUMN excluded INTEGER NOT NULL DEFAULT 0;
         """,
+
+        // v34（2026-11-20 完全バックアップの改善の段階④）: 前回の完全バックアップで、バックアップ先と同じだったバックアップ元のファイル
+        // （相対パス・大きさ・更新日時・NTFS のファイル ID）。次に比べるとき、同じファイル ID が別の場所にあれば、名前を変えた・移したものとして
+        // バックアップ先の中で移す（規則 2）。files_serial は記録したときのバックアップ元のボリュームのシリアル番号（変わっていたら記録を使わない）
+        """
+        ALTER TABLE mirror_pairs ADD COLUMN files_serial INTEGER;
+        CREATE TABLE mirror_files (
+            pair_id     TEXT NOT NULL REFERENCES mirror_pairs(id) ON DELETE CASCADE,
+            rel_path    TEXT NOT NULL,
+            size        INTEGER NOT NULL,
+            mtime_ticks INTEGER NOT NULL,
+            file_id     INTEGER NOT NULL,
+            PRIMARY KEY (pair_id, rel_path)
+        ) WITHOUT ROWID;
+        """,
     ];
 
 }

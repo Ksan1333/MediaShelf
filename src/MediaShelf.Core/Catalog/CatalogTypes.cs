@@ -161,6 +161,15 @@ public sealed record BackupRun(DateTime AtUtc, string State, string? Detail = nu
     public const string Cancelled = "cancelled";
 }
 
+/// <summary>
+/// 前回の完全バックアップで、バックアップ先と同じだったバックアップ元のファイル（2026-11-20 完全バックアップの改善の段階④。DB の mirror_files の 1 行）。
+/// Path はバックアップ元のフォルダーからの相対パス。FileId は NTFS のファイル ID（名前を変えても・同じドライブの中で移しても変わらない）。
+/// </summary>
+public sealed record MirrorFileRecord(string Path, long Length, DateTime WrittenUtc, long FileId);
+
+/// <summary>前回の完全バックアップの記録。VolumeSerial は記録したときのバックアップ元のボリュームのシリアル番号（変わっていたら使わない）。</summary>
+public sealed record MirrorFileHistory(uint VolumeSerial, IReadOnlyList<MirrorFileRecord> Files);
+
 /// <summary>重複を探すときに読んだ結果（v1.12.0。content_hashes の 1 行。Key はパスを大文字にしたもの）。</summary>
 public sealed record StoredContentHash(string Key, long Size, string ModifiedAt, string? Quick, string? Full);
 

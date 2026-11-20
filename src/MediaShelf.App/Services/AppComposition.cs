@@ -79,7 +79,10 @@ public static class AppComposition
         var database = new CatalogDatabase(Path.Combine(dataDirectory, "library.db")) { BackupDirectory = migrationBackupDirectory };
         database.Migrate();
         return new LibraryService(new CatalogStore(database), new WindowsVolumeCatalog(), new DirectoryWalker(new ZipInspector()),
-            new WindowsRecycleBin(), new OperationJournal(Path.Combine(dataDirectory, "journal", "operations.jsonl")));
+            new WindowsRecycleBin(), new OperationJournal(Path.Combine(dataDirectory, "journal", "operations.jsonl")))
+        {
+            FileIds = new WindowsFileIdReader(), // 2026-11-20 完全バックアップの改善の段階④（規則 2）
+        };
     }
 
     /// <summary>
