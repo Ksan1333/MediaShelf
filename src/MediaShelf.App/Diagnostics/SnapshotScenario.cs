@@ -372,8 +372,9 @@ public static class SnapshotScenario
                 shell.ShowBackupProgressSample(); // v1.3.0: 完全バックアップの途中の見本（ファイルは写さない）
             if (options.Dialog is "undo" or "undo-menu")
             {
-                // 2026-11-20: ごみ箱へ移したあと Ctrl+Z で戻せる状態の見本（状態欄の「元に戻す」、一覧の余白の右クリックの「元に戻す」。ファイルは変えない）
-                var sample = shell.Works.FirstOrDefault()?.Title ?? "架空の作品";
+                // 2026-11-20: ごみ箱へ移したあと Ctrl+Z で戻せる状態の見本（状態欄の「元に戻す」、一覧の余白の右クリック・帯の「その他」の「元に戻す」。ファイルは変えない）。
+                // 長い題名は先頭だけを出す（ユーザー指摘「これが長すぎる」）ので、長い架空の題名で描く
+                var sample = ShellViewModel.UndoName("架空の作品のとても長い題名と長い副題がつづく特別な完全版の記録");
                 shell.SeedUndo($"「{sample}」をごみ箱へ移した");
                 shell.StatusText = $"「{sample}」をごみ箱へ移しました（Ctrl+Z で元に戻せます）";
             }

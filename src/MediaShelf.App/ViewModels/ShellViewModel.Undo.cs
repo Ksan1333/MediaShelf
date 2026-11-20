@@ -34,6 +34,21 @@ public sealed partial class ShellViewModel
     /// <summary>覚えている操作の数（テスト用）。</summary>
     public int UndoCount => _undoSteps.Count;
 
+    /// <summary>「元に戻す」のメニュー・知らせに出す名前の長さ（これより長い名前は先頭だけにする）。</summary>
+    public const int UndoNameLength = 16;
+
+    /// <summary>
+    /// 「元に戻す」のメニュー・知らせに出す名前。長い名前は先頭の UndoNameLength 文字に「…」を付ける
+    /// （2026-11-20 ユーザー指摘「これが長すぎる」: 長い題名で「その他 ▾」のメニューが窓の幅いっぱいに広がり、状態欄の「Ctrl+Z で元に戻せます」も切れた）。
+    /// </summary>
+    public static string UndoName(string name)
+    {
+        if (name.Length <= UndoNameLength)
+            return name;
+        var cut = char.IsHighSurrogate(name[UndoNameLength - 1]) ? UndoNameLength - 1 : UndoNameLength; // 絵文字などを途中で切らない
+        return name[..cut].TrimEnd() + "…";
+    }
+
     private void PushUndo(UndoStep step)
     {
         _undoSteps.Add(step);
@@ -113,8 +128,8 @@ public sealed partial class ShellViewModel
             return;
         var ids = works.Select(r => r.Work.Id).ToList();
         var undone = count > 1 ? $"{count:N0} {(works.Count == 0 ? "個の項目" : "件")}をごみ箱から戻しました"
-            : works.Count == 1 ? $"「{works[0].Work.Title}」をごみ箱から戻しました"
-            : $"「{Path.GetFileName(files[0])}」をごみ箱から戻しました";
+            : works.Count == 1 ? $"「{UndoName(works[0].Work.Title)}」をごみ箱から戻しました"
+            : $"「{UndoName(Path.GetFileName(files[0]))}」をごみ箱から戻しました";
         PushUndo(new UndoStep(label, undone, async () =>
         {
             var errors = await Task.Run(() =>

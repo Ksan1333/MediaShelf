@@ -364,6 +364,46 @@ public sealed class LibraryServiceTests : IDisposable
         Assert.False(shell.CanUndo);
     }
 
+    /// <summary>
+    /// 2026-11-20 ユーザー指摘「これが長すぎる」: 長い題名をごみ箱へ移しても、「元に戻す」のメニューと知らせには題名の先頭だけを出す
+    /// （「その他 ▾」のメニューが窓の幅いっぱいに広がらない・状態欄の「Ctrl+Z で元に戻せます」が切れない）。
+    /// </summary>
+    [Fact]
+    public async Task WorkMenu_Delete_LongTitle_UndoShowsOnlyTheStartOfTheTitle()
+    {
+        _volumes.Set("vol-e", _temp.Combine("E"));
+        _temp.WriteFile(@"E\lib\v\作者A; 架空の作品のとても長い題名と長い副題がつづく特別な完全版の記録.mp4", "video");
+        _library.AddRoot(_temp.Combine("E", "lib"));
+        _library.ScanRoot(_library.GetRoots().Single());
+        var shell = TestShell.Flat(new ShellViewModel(_library, new RecordingOpener([]), new ScriptedDialogs()));
+        shell.Reload();
+        var title = Assert.Single(shell.Works).Title;
+        Assert.True(title.Length > ShellViewModel.UndoNameLength, title);
+        var start = title[..ShellViewModel.UndoNameLength] + "…";
+
+        await shell.DeleteCommand.ExecuteAsync(shell.Works[0]);
+
+        Assert.Equal($"元に戻す: 「{start}」をごみ箱へ移した", shell.UndoText);
+        Assert.Equal($"「{start}」をごみ箱へ移しました（Ctrl+Z で元に戻せます）", shell.StatusText);
+
+        await shell.UndoCommand.ExecuteAsync(null);
+
+        Assert.Equal($"「{start}」をごみ箱から戻しました", shell.StatusText);
+        Assert.Equal(title, Assert.Single(shell.Works).Title); // 作品の題名はそのまま
+    }
+
+    [Theory]
+    [InlineData("夜明けの記録", "夜明けの記録")]
+    [InlineData("あいうえおかきくけこさしすせそた", "あいうえおかきくけこさしすせそた")] // ちょうど 16 文字は短くしない
+    [InlineData("あいうえおかきくけこさしすせそたち", "あいうえおかきくけこさしすせそた…")]
+    [InlineData("あいうえおかきくけこさしすせそ たちつてと", "あいうえおかきくけこさしすせそ…")] // 切ったところの空白は除く
+    public void UndoName_KeepsOnlyTheStartOfLongNames(string name, string expected) =>
+        Assert.Equal(expected, ShellViewModel.UndoName(name));
+
+    [Fact]
+    public void UndoName_DoesNotSplitAnEmoji() =>
+        Assert.Equal(new string('あ', 15) + "…", ShellViewModel.UndoName(new string('あ', 15) + "😀いう"));
+
     /// <summary>2026-11-20: 取り消せなくなった（窓を閉じた・履歴からあふれた）作品は、前の版の削除と同じく DB から消す。</summary>
     [Fact]
     public async Task WorkMenu_Delete_IsForgottenWhenItCanNoLongerBeUndone()

@@ -1784,11 +1784,11 @@ public sealed partial class ShellViewModel : ObservableObject
             var failed = results.Where(r => r.Error is not null).Select(r => (r.Row, r.Error)).Concat(fileResults.Where(r => r.Error is not null)).ToList();
             var removed = recycled.Select(r => r.Row).Concat(recycledFiles).ToList();
             var unit = recycled.Count == 0 ? "個の項目" : "件";
-            var label = single is not null ? $"「{single.Title}」をごみ箱へ移した" : $"{removed.Count:N0} {unit}をごみ箱へ移した";
+            var label = single is not null ? $"「{UndoName(single.Title)}」をごみ箱へ移した" : $"{removed.Count:N0} {unit}をごみ箱へ移した";
             RememberRecycled([.. recycled.Select(r => (r.Row.Work, r.Plan))], [.. recycledFiles.Select(f => f.Work.SourcePath)], since, label, viewerBefore);
             var undo = removed.Count > 0 ? "（Ctrl+Z で元に戻せます）" : "";
             StatusText = single is not null
-                ? failed.FirstOrDefault().Error ?? $"「{single.Title}」をごみ箱へ移しました{undo}"
+                ? failed.FirstOrDefault().Error ?? $"「{UndoName(single.Title)}」をごみ箱へ移しました{undo}"
                 : failed.Count == 0
                     ? $"{removed.Count:N0} {unit}をごみ箱へ移しました{undo}{notes}"
                     : $"{removed.Count:N0} {unit}をごみ箱へ移しました{undo}。{failed.Count:N0} 件は移せませんでした（「{failed[0].Row.Title}」: {failed[0].Error}）{notes}";

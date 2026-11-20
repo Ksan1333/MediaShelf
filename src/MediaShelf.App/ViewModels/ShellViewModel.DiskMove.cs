@@ -74,8 +74,8 @@ public sealed partial class ShellViewModel
         var text = moved.Count switch
         {
             0 => "",
-            1 => $"「{moved[0].Row.Title}」を「{name}」へ移しました{undo}",
-            _ => $"{moved.Count:N0} 個の項目を「{name}」へ移しました{undo}",
+            1 => $"「{UndoName(moved[0].Row.Title)}」を「{UndoName(name)}」へ移しました{undo}",
+            _ => $"{moved.Count:N0} 個の項目を「{UndoName(name)}」へ移しました{undo}",
         };
         if (failed.Count > 0)
         {
@@ -110,7 +110,8 @@ public sealed partial class ShellViewModel
     /// <summary>ドラッグで移したファイルを覚える（Ctrl+Z で元の場所へ戻す。作品は作品として戻す）。</summary>
     private void RememberDiskMoves(IReadOnlyList<DiskMove> moved, string folderName)
     {
-        var first = Path.GetFileName(moved[0].From);
+        var first = UndoName(Path.GetFileName(moved[0].From));
+        folderName = UndoName(folderName);
         var label = moved.Count == 1 ? $"「{first}」を「{folderName}」へ移した" : $"{moved.Count:N0} 個の項目を「{folderName}」へ移した";
         var undone = moved.Count == 1 ? $"「{first}」を元の場所へ戻しました" : $"{moved.Count:N0} 個の項目を元の場所へ戻しました";
         PushUndo(new UndoStep(label, undone, async () =>
