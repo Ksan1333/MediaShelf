@@ -57,6 +57,7 @@ public sealed partial class ShellViewModel
 
     private async Task MergeAsync(WorksChange change)
     {
+        UiActivity.Mark("MergeAsync"); // 2026-11-20 フリーズ対策の見張り（保存・名前の変更などのあとの入れ替え。#2）
         if (IsShowingCachedWorks || _allWorks.Count == 0)
         {
             await ReloadAsync();
@@ -66,6 +67,7 @@ public sealed partial class ShellViewModel
         var shownRoots = _roots;
         var version = Interlocked.Increment(ref _worksVersion); // 読んでいる途中の読み直しには、DB が変わったと知らせる（読み直してもらう）
         var merged = await Task.Run(() => Merge(before, shownRoots, change));
+        UiActivity.Mark("MergeAsync.Apply"); // 裏で作った結果を画面に出す（ここからは画面のスレッド）
         if (merged.Reload || version != Volatile.Read(ref _worksVersion) || !ReferenceEquals(before, _allWorks) || !ReferenceEquals(shownRoots, _roots))
         {
             await ReloadAsync();

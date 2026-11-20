@@ -156,6 +156,7 @@ public sealed partial class ShellViewModel
             IMediaPlayer media;
             try
             {
+                UiActivity.Mark("Player.Create"); // 2026-11-20 フリーズ対策の見張り（再生部品を画面のスレッドで作る。#7）
                 media = _players!.Create(new PlayerOptions(isVideo ? VideoWindow : 0, VideoEnabled: isVideo, Volume: _playerVolume));
             }
             catch (PlaybackException ex)

@@ -124,6 +124,7 @@ public sealed partial class ShellViewModel
 
     private ObservableCollection<SideTreeNode> BuildDiskTree()
     {
+        Services.UiActivity.Mark("BuildDiskTree"); // 2026-11-20 フリーズ対策の見張り（フォルダーの有無を問い合わせる。#3）
         var tree = new ObservableCollection<SideTreeNode>();
         var roots = _roots.Where(r => r.CurrentPath is { } path && Directory.Exists(path))
             .Select(r => FolderNode(r.CurrentPath!, DiskName(r.CurrentPath!)))

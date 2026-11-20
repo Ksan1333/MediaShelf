@@ -96,6 +96,7 @@ public sealed partial class HoverPreviewViewModel : ObservableObject, IDisposabl
             return;
         try
         {
+            UiActivity.Mark("HoverPreview.StartVideo"); // 2026-11-20 フリーズ対策の見張り（#7）
             var media = _players!.Create(new PlayerOptions(window, AudioOutput: false));
             Player = new PlayerViewModel(media, Title, _items, isVideo: true);
         }

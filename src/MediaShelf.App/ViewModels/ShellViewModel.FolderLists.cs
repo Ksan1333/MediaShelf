@@ -38,6 +38,7 @@ public partial class ShellViewModel
     /// <summary>読み込んだフォルダー設定から 2 つの一覧を作る（外したルートのものは出さない）。</summary>
     private void RefreshFolderListRows()
     {
+        UiActivity.Mark("RefreshFolderListRows"); // 2026-11-20 フリーズ対策の見張り（@tmp の有無を問い合わせる。#3）
         var known = _roots.Select(r => r.Root.Id).ToHashSet();
         List<FolderListRow> Rows(Func<FolderSetting, bool> match) => _policies.All
             .Where(s => known.Contains(s.RootId) && match(s))

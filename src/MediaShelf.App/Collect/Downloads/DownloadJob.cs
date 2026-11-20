@@ -121,7 +121,19 @@ public sealed class DownloadJob(string source, string id, string url, string? ti
     /// <summary>提供元ラベル。音声だけ・再ダウンロードなら、そう分かるように付け足す。</summary>
     public string SourceName => Sources.DisplayName(Source) + (AudioOnly ? "・音声" : "") + (Redownload ? "・再DL" : "");
     public string Title { get => title ?? $"ID {Id}"; set => Set(ref title, value, nameof(Title)); }
-    public DownloadState State { get => state; set { if (Set(ref state, value)) Notify(nameof(StateText), nameof(IsActive), nameof(CanRetry), nameof(IsIndeterminate), nameof(ShowProgress), nameof(IsUnavailable), nameof(StateColor)); } }
+    public DownloadState State
+    {
+        get => state;
+        set
+        {
+            if (!Set(ref state, value)) return;
+            // 2026-11-20 フリーズ対策の見張り: ダウンロードの段階が変わったら印を付ける（完了のあとはファイルの移動・collect.db への書き込みが続く）
+            MediaShelf.App.Services.UiActivity.Mark(StageMarks[(int)value]);
+            Notify(nameof(StateText), nameof(IsActive), nameof(CanRetry), nameof(IsIndeterminate), nameof(ShowProgress), nameof(IsUnavailable), nameof(StateColor));
+        }
+    }
+
+    static readonly string[] StageMarks = [.. Enum.GetValues<DownloadState>().Select(s => "Download." + s)];
     /// <summary>0〜100。不明なら -1。</summary>
     public double Progress { get => progress; set { if (Set(ref progress, value)) Notify(nameof(IsIndeterminate), nameof(StateText)); } }
     public string? Detail { get => detail; set { if (Set(ref detail, value)) Notify(nameof(StateText)); } }

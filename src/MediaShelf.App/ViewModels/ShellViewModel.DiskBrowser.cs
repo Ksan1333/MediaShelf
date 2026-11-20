@@ -39,6 +39,7 @@ public sealed partial class ShellViewModel
     /// <summary>今の場所の項目を並べる（読んでいなければ裏で読み、読み終わったら並べ直す）。</summary>
     private void ApplyDisk(string searchKey)
     {
+        UiActivity.Mark("ApplyDisk"); // 2026-11-20 フリーズ対策の見張り（フォルダー画面の並べ替え・絞り込み。#3）
         IReadOnlyList<DiskEntry> entries;
         if (_location.RootId is null)
         {
@@ -192,6 +193,7 @@ public sealed partial class ShellViewModel
     /// <summary>使えるドライブ（名前と空きを添える）。</summary>
     private static List<DiskEntry> ReadDrives()
     {
+        UiActivity.Mark("ReadDrives"); // 2026-11-20 フリーズ対策の見張り（止まっている HDD は回り出すまで返らない。#3）
         var drives = new List<DiskEntry>();
         foreach (var drive in DriveInfo.GetDrives().OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase))
         {

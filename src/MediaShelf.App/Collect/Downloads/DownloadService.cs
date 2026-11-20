@@ -35,6 +35,10 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
     IntPtr hostWindow;
     readonly Dictionary<string, int> runningBySource = new();
 
+    /// <summary>いま動いているダウンロードの数（画面が止まったときの見張りの記録に出す。2026-11-20。UiStallMonitor）。</summary>
+    public static int Running => Volatile.Read(ref running);
+    static int running;
+
     /// <summary>新しい順。以前の起動で完了したものは履歴から読み込む。</summary>
     /// <summary>一時停止中の提供元。再起動しても保つ。</summary>
     readonly HashSet<string> paused = new((store.GetSetting(SettingKeys.PausedSources) ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries));
@@ -331,6 +335,9 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
 
     async Task RunSlotAsync(DownloadJob job)
     {
+        // 2026-11-20 フリーズ対策の見張り: ダウンロードは画面のスレッドで動く（フリーズの原因の一覧の #1）。各段階の入口に印を付ける
+        Services.UiActivity.Mark("Download.RunSlotAsync");
+        Interlocked.Increment(ref running);
         try
         {
             await RunAsync(job);
@@ -360,6 +367,7 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
         }
         finally
         {
+            Interlocked.Decrement(ref running);
             runningBySource[job.Source]--;
             Pump();
         }
@@ -1182,6 +1190,7 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
     /// </summary>
     string TidyAsmrOneFolder(DownloadJob job, string creatorFolder, string name, string folder, IReadOnlyList<AsmrOneFile> files)
     {
+        Services.UiActivity.Mark("Download.TidyAsmrOneFolder"); // 前のフォルダーをごみ箱へ移す（秒単位になることがある）
         try
         {
             var duplicates = AsmrOneFolders.Duplicates(creatorFolder, name, folder, files.Select(f => f.Path));
@@ -1678,6 +1687,7 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
             if (files.Count == 0) detail = "保存の記録があるため、ダウンロードしませんでした";
             else if (staged)
             {
+                Services.UiActivity.Mark("Download.YtDlpPlaceFiles"); // 保存先へ移す（再ダウンロードは前のファイルをごみ箱へ）
                 for (var i = 0; i < files.Count; i++)
                 {
                     var same = Path.Combine(folder, Path.GetFileName(files[i]));
@@ -2825,6 +2835,7 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
     void Raise(string source, string id)
     {
         if (id.Length == 0) return;
+        Services.UiActivity.Mark("Download.Raise"); // collect.db に書く
         // 待機中・処理中の作品はデータベースにも残し、アプリを再起動しても続きから処理する
         if (Find(source, id) is { } job)
         {

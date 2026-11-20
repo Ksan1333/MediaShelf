@@ -174,6 +174,7 @@ public partial class ArtistsPage : UserControl
     /// <summary>一覧を読み直す（選んでいた作者はそのまま）。</summary>
     public void Reload(string? select = null)
     {
+        UiActivity.Mark("ArtistsPage.Reload"); // 2026-11-20 フリーズ対策の見張り（collect.db を読んで作者の一覧を作り直す。#2）
         dirty = false;
         loading = true;
         List<CreatorSummary> creators;
@@ -213,6 +214,7 @@ public partial class ArtistsPage : UserControl
 
     void ApplyFilter(string? select = null)
     {
+        UiActivity.Mark("ArtistsPage.ApplyFilter"); // 2026-11-20 フリーズ対策の見張り（#2）
         select ??= Selected?.Key;
         var text = SearchBox.Text.Trim();
         var tag = TagBox.SelectedItem as string is { } t && t != AllTags ? t : null;

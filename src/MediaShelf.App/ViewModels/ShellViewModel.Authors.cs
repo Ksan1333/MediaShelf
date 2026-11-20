@@ -69,6 +69,7 @@ public sealed partial class ShellViewModel
         // （2026-11-12 ユーザー指摘「作者別ページを開くと重い」: 開くたびに全作品から作り直していた）
         if (ReferenceEquals(_authorItemsWorks, _allWorks) && ReferenceEquals(_authorItemsMedia, _media))
             return false;
+        UiActivity.Mark("BuildAuthors"); // 2026-11-20 フリーズ対策の見張り（全作品から作者のカードを作り直す。#2）
         // メディアの設定が変わっていれば見出しも変わるので、作者の索引ごと作り直す
         _authorMediaLabels.Clear();
         _authorIndex = null;

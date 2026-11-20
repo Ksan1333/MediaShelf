@@ -121,6 +121,7 @@ public partial class DownloadsPage : UserControl
 
     void Refresh()
     {
+        Services.UiActivity.Mark("DownloadsPage.Refresh"); // 2026-11-20 フリーズ対策の見張り（1 秒ごとに全件を数え直す。#7）
         foreach (var s in sites) s.Update(downloads.Jobs, downloads);
         // 状態が変わったときだけ並べ直す（毎秒並べ直すとスクロール位置がずれるため）
         var key = string.Join(",", downloads.Jobs.Select(j => (int)j.State));

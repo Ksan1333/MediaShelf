@@ -196,6 +196,7 @@ public sealed partial class ShellViewModel
                 scanning = false;
             }
             var ready = previews.Where(p => p.Plan is not null).ToList();
+            UiActivity.Mark("Mirror.Confirm"); // 2026-11-20 フリーズ対策の見張り（置き換えるものの大きさを画面のスレッドで読む。#3）
             var details = new List<string>();
             foreach (var preview in previews)
             {

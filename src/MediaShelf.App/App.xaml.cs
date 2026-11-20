@@ -10,6 +10,9 @@ public partial class App : Application
 {
     private readonly CancellationTokenSource _listening = new();
 
+    /// <summary>画面のスレッドが止まったら crash.log に残す見張り（2026-11-20 フリーズ対策の見張り）。</summary>
+    private UiStallMonitor? _stallMonitor;
+
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
@@ -46,6 +49,10 @@ public partial class App : Application
         MediaShelf.App.Collect.CrashLog.Start(MediaShelf.App.Collect.CollectView.CollectFolder(dataDirectory));
         var library = AppComposition.CreateLibrary(dataDirectory, AppComposition.MigrationBackupDirectory);
         var shell = AppComposition.CreateShell(dataDirectory, library, AppComposition.CreateThumbnails(dataDirectory));
+        // 2026-11-20 フリーズ対策の見張り: 画面のスレッドが 0.5 秒以上止まったら、直前の操作などを crash.log に 1 行残す（仕様書の 11.6）
+        _stallMonitor = new UiStallMonitor(Dispatcher, () => new UiStallContext(Collect.Downloads.DownloadService.Running, shell.IsBackupInProgress));
+        _stallMonitor.Start();
+        UiActivity.Mark("起動");
         // 2026-11-13: 画面の処理で思わぬ例外が出ても、作業の途中でアプリごと終わらないようにする（前は受け止めるところがなく、そのまま終了していた。
         // リスト表示で「フォルダーにまとめる」のグループを出すと落ちていた）。crash.log に残し、下の状態欄で知らせて続ける
         var lastError = "";
@@ -70,6 +77,7 @@ public partial class App : Application
         // 閉じる処理の段階を crash.log に残し（どこで止まったか分かるように）、10 秒たっても終わらなければ終わらせる（ExitWatchdog）
         MainWindow.Closing += (_, _) =>
         {
+            UiActivity.Mark("終了処理"); // 閉じる処理（再生を止めて保存する）で止まったら、見張りの記録で分かるように
             ExitWatchdog.Start(kill: () =>
             {
                 DataMirror.LaunchMirror(placement);

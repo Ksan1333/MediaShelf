@@ -166,6 +166,7 @@ public sealed partial class ShellViewModel
     /// </summary>
     public IReadOnlyList<TmpAuthor> TmpAuthors(IEnumerable<string> registeredNames)
     {
+        UiActivity.Mark("TmpAuthors"); // 2026-11-20 フリーズ対策の見張り（全作品を見る。#2）
         var registered = registeredNames.Select(AuthorFolders.Key).ToHashSet(StringComparer.Ordinal);
         var authors = new Dictionary<string, (string Name, int Count, HashSet<string> Places)>(StringComparer.Ordinal);
         foreach (var work in _allWorks)

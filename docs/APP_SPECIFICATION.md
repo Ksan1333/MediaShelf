@@ -441,7 +441,7 @@ v0.4.0 までは `%LOCALAPPDATA%\MediaShelf\` に置いていたため、イン�
 | `thumbs\` | サムネイルのキャッシュ |
 | `works.cache` | 起動のキャッシュ（前回 DB から読んだ作品の一覧。6.27。v2.0.0。作り直せるのでバックアップしない） |
 | `collect.db` | 集めるの記録（作者・アカウント・サイトの作品・ダウンロード・保存先・日本語版の保存に回した翻訳版［`edition`。v2.3.0］。6.25。v2.0.0） |
-| `collect\` | 集めるの作者のアイコン・サイトのアイコン・YouTube の保存記録・道具（yt-dlp・ffmpeg） |
+| `collect\` | 集めるの作者のアイコン・サイトのアイコン・YouTube の保存記録・道具（yt-dlp・ffmpeg）・`crash.log`（起動・終了・予期しない例外・完全バックアップの結果・画面の停止の記録。1 MB を超えたら `.old` に回す。11.6） |
 | `webview\` | 集めるのサイトの画面（WebView2）のデータ・ログイン状態 |
 | `models\wd-vit-tagger-v3\` | AI のタグのモデル（v0.51.0。`model.onnx`・`selected_tags.csv`。設定の「モデルを入れる」を押したときだけ作る） |
 | `journal\operations.jsonl` | ファイル操作の予定と結果 |
@@ -1434,3 +1434,32 @@ v0.4.0 までは `%LOCALAPPDATA%\MediaShelf\` に置いていたため、イン�
 | --- | --- | --- |
 | 起動の裏での DB の読み直し（一覧が変わっていないとき） | 毎回 27 万件を読んで比べる（約 8 秒・一時的に約 300 MB） | 印を比べるだけ（0.003 秒） |
 | 起動のたびの自動のタグ | 全作品（18 万件）に当てる（約 3 秒） | 変わった作品だけ（0.2 秒） |
+
+### 11.6 フリーズの見張り（2026-11-20 フリーズ対策の見張り。未リリース）
+
+どの原因で画面が止まっているかを実機の数字で確かめてから直すため、止まったときの様子を crash.log に残す（直すのはそのあと。完全バックアップの改善とフリーズ対策の仕様書の順に #1 → #3 → #2）。
+
+- **測り方（`UiStallMonitor`）:** 裏のスレッドが 100ms ごとに、画面のスレッドへいちばん高い優先度（`DispatcherPriority.Send`）で合図を送り、返るまでの時間を測る。0.5 秒以上かかったら、データの場所の `collect\crash.log`（作業用の写しで動いているときはその写し。閉じたあと `.ksanhub` 側へ書き戻す）に 1 行書く。返らないまま 10 秒たつごとに「続いている」の行も書く（止まったまま強制終了されても残る）。時間はスリープ・休止状態の間は進まない時計（`QueryUnbiasedInterruptTime`）で測る（スリープをはさんだ合図を止まったと数えない）。ライブラリを開く前（crash.log を始めた直後）から、アプリが終わり始める（Dispatcher の終了）まで動く。閉じる処理（再生を止めて保存する）で止まったときは、直前の操作が「終了処理」になる。画面の書き出し（`--render-snapshot`）では動かさない。
+- **1 行の中身:** 例「画面の停止 1.23 秒・直前の操作 MergeAsync.Apply（止まる 0.02 秒前）、Download.Completed（止まる 0.35 秒前）、ApplyFilter（止まる 4.10 秒前）・GC の停止 12 ms・gen2 1 回・ダウンロード中 2 件・バックアップなし」。
+  - 止まった長さ: 合図を送ってから返るまで（合図の間隔のぶん、実際より最大 0.1 秒ほど短い）。
+  - 直前の操作: 重くなりうる処理の入口で付けた印（`UiActivity.Mark`）の新しい 3 つと、止まり始めた時刻より前か後か（「止まって 0.10 秒後」は止まっている最中に付いた印で、その処理が止めている見込みが高い）。続けて同じ印は 1 つにまとめる。画面のスレッドで付けた印だけを覚える（裏のスレッドの処理は画面を止めない）。
+  - GC の停止: その間の `GC.GetTotalPauseDuration` の差と gen2 の回数の差。
+  - ダウンロード中: 動いているダウンロードの数（`DownloadService.Running`）。バックアップ中: 完全バックアップ・中身の照合の進み具合の欄が出ているか。どちらも画面のスレッドで読むので、「続いている」の行には書かない。
+- **印と原因の番号（完全バックアップの改善とフリーズ対策の仕様書の「フリーズの原因の一覧」）:**
+
+| 直前の操作の印・記録 | 番号 |
+| --- | --- |
+| `Download.RunSlotAsync`・`Download.Raise`（collect.db に書く）・`Download.<段階>`（Waiting・Preparing・Downloading・Completed・Failed・Canceled・Unavailable。Completed のあとはファイルの移動と collect.db への書き込み）・`Download.TidyAsmrOneFolder`・`Download.YtDlpPlaceFiles` | #1 ダウンロード処理が画面のスレッドで動く |
+| `ApplyFilter`・`MergeAsync`・`MergeAsync.Apply`・`BuildAuthors`・`TmpAuthors`・`ArtistsPage.Reload`・`ArtistsPage.ApplyFilter` | #2 保存のたびに今の画面の一覧を作り直す |
+| `ApplyDisk`・`ReadDrives`・`UpdateBreadcrumbs`・`BuildDiskTree`・`RefreshFolderListRows`・`Apply`（全体の読み直し）・`Mirror.Confirm` | #3 外付け HDD への問い合わせ |
+| 当てはまる印がなく、DB に書く操作のすぐあと | #4 SQLite のロック待ち（見込み。2 秒を超えたら下のやり方で確かめる） |
+| GC の停止が止まった長さの大半 | #5 GC |
+| バックアップ中 | #6 完全バックアップ中に止まって見える |
+| `Player.Create`・`HoverPreview.StartVideo`・`DownloadsPage.Refresh`・`AdoptLibrary` | #7 小さな引っかかり |
+| `起動`・`終了処理` | 起動・閉じる処理（番号なし） |
+
+- **2 秒を超えたときの調べ方（止まっている最中に）:**
+  1. crash.log の「起動 版 … pid N」の行か `Get-Process MediaShelf` で pid を調べる。
+  2. Claude Code で `dotnet-stack report -p <pid>` を数秒あけて 2 回取る（11/04・11/12 に原因を突き止めたやり方。この PC には dotnet-stack 10.0 が入っている。ない PC では `dotnet tool install -g dotnet-stack`）。外から読むだけで、アプリは止めず画面にも触らない。
+  3. 2 回とも、画面のスレッド（下の方に `Dispatcher.PushFrame`・`Application.Run` があるスタック）の上の方に出ている MediaShelf のメソッドが、止めている場所。見張りの行の直前の操作と合わせて番号を付ける。
+- **完了の条件（未確認）:** 1 日使ったあと、crash.log の「画面の停止」の行に上の番号を付けられる。直す前の 1 日分を残しておき、直したあとの 1 日分と件数・最長の長さで比べる。

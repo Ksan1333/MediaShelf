@@ -1120,6 +1120,7 @@ public sealed partial class ShellViewModel : ObservableObject
     private void Apply((IReadOnlyList<RootStatus> Roots, IReadOnlyList<WorkSummary> Works, FolderPolicyResolver Policies, IReadOnlyList<TagInfo> Tags,
         IReadOnlyList<FolderFormat> Formats) data)
     {
+        UiActivity.Mark("Apply"); // 2026-11-20 フリーズ対策の見張り（全体の読み直しを画面に出す。フォルダーの有無も見る）
         FolderFormatList = data.Formats;
         if (!_roots.Select(r => r.CurrentPath).SequenceEqual(data.Roots.Select(r => r.CurrentPath)))
             ResetDiskTree(); // 2026-11-13: フォルダー画面の左のツリーの「登録したフォルダー」
@@ -1179,6 +1180,7 @@ public sealed partial class ShellViewModel : ObservableObject
 
     private void ApplyFilter()
     {
+        UiActivity.Mark("ApplyFilter"); // 2026-11-20 フリーズ対策の見張り（今の画面の一覧を作り直す。#2）
         if (SelectedNav?.IsHome == true)
         {
             BuildHome(); // v0.57.0: 作品が変わったら（お気に入り・走査など）ホームも作り直す
@@ -1245,6 +1247,7 @@ public sealed partial class ShellViewModel : ObservableObject
 
     private void UpdateBreadcrumbs()
     {
+        UiActivity.Mark("UpdateBreadcrumbs"); // 2026-11-20 フリーズ対策の見張り（ドライブの名前を問い合わせる。#3）
         // 2026-11-13: PC › ドライブ › フォルダー…
         var crumbs = new List<Breadcrumb> { new("PC", FolderLocation.Top) };
         if (_location.IsDisk && Path.GetPathRoot(_location.Path) is { Length: > 0 } drive)

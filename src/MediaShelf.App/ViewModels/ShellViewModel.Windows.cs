@@ -235,6 +235,7 @@ public sealed partial class ShellViewModel
     /// </summary>
     private void AdoptLibrary(ShellViewModel source, IReadOnlyCollection<string>? ids)
     {
+        Services.UiActivity.Mark("AdoptLibrary"); // 2026-11-20 フリーズ対策の見張り（分けた窓の一覧を作り直す。#7）
         _adopting = true;
         try
         {

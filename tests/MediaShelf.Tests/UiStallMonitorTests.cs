@@ -1,0 +1,140 @@
+using System.Collections.Concurrent;
+using System.Globalization;
+using System.Text.RegularExpressions;
+using System.Windows.Threading;
+using MediaShelf.App.Services;
+
+namespace MediaShelf.Tests;
+
+/// <summary>
+/// フリーズ対策の見張り（2026-11-20）: 画面のスレッドが止まったら 1 行残す・短い処理では残さない・止まり続けていれば途中でも残す・
+/// 直前の操作は画面のスレッドの印だけ。時間で測るので、閾値と止める長さの差を大きく取る（並べて動く別のテストで少し揺れても落ちないように）。
+/// 印（UiActivity）はプロセスで 1 つなので、このクラスのテストは順に動く（xUnit は同じクラスのテストを並べない）。
+/// </summary>
+public sealed class UiStallMonitorTests
+{
+    private static readonly TimeSpan Ping = TimeSpan.FromMilliseconds(20);
+
+    [Fact]
+    public void WritesALineWithTheLastOperationWhenTheUiThreadIsBlocked()
+    {
+        var lines = new ConcurrentQueue<string>();
+        UiThread.Run(async () =>
+        {
+            using var monitor = new UiStallMonitor(Dispatcher.CurrentDispatcher, () => new UiStallContext(2, true), lines.Enqueue,
+                interval: Ping, threshold: TimeSpan.FromMilliseconds(400));
+            monitor.Start();
+            await Task.Delay(150);
+            var background = new Thread(() => UiActivity.Mark("裏のスレッドの処理"));
+            background.Start();
+            background.Join();
+            UiActivity.Mark("テストの重い処理");
+            Thread.Sleep(900); // 画面のスレッドを止める
+            await WaitFor(() => lines.Any(l => l.Contains("テストの重い処理", StringComparison.Ordinal)));
+        });
+        var line = lines.First(l => l.Contains("テストの重い処理", StringComparison.Ordinal));
+        Assert.StartsWith("画面の停止 ", line);
+        Assert.True(StalledSeconds(line) >= 0.4, line);
+        Assert.Matches(@"・GC の停止 \d+ ms・gen2 \d+ 回・ダウンロード中 2 件・バックアップ中$", line);
+        Assert.DoesNotContain("裏のスレッドの処理", line); // 裏のスレッドの処理は画面を止めないので覚えない
+    }
+
+    [Fact]
+    public void WritesNothingWhileTheUiThreadKeepsUp()
+    {
+        var lines = new ConcurrentQueue<string>();
+        UiThread.Run(async () =>
+        {
+            using var monitor = new UiStallMonitor(Dispatcher.CurrentDispatcher, () => new UiStallContext(0, false), lines.Enqueue,
+                interval: Ping, threshold: TimeSpan.FromSeconds(1));
+            monitor.Start();
+            for (var i = 0; i < 10; i++)
+            {
+                UiActivity.Mark("短い処理");
+                Thread.Sleep(30);
+                await Task.Delay(20);
+            }
+        });
+        Assert.Empty(lines);
+    }
+
+    [Fact]
+    public void WritesWhileTheUiThreadStaysStopped_AndTheLengthWhenItComesBack()
+    {
+        var lines = new ConcurrentQueue<string>();
+        var whileStopped = 0;
+        UiThread.Run(async () =>
+        {
+            using var monitor = new UiStallMonitor(Dispatcher.CurrentDispatcher, () => new UiStallContext(0, false), lines.Enqueue,
+                interval: Ping, threshold: TimeSpan.FromMilliseconds(300), stillEvery: TimeSpan.FromMilliseconds(500));
+            monitor.Start();
+            await Task.Delay(150);
+            UiActivity.Mark("止まったままの処理");
+            Thread.Sleep(1400);
+            whileStopped = lines.Count; // 止まっている間に裏のスレッドが書いた分
+            await WaitFor(() => lines.Any(l => !l.StartsWith("画面の停止 続いている ", StringComparison.Ordinal)));
+        });
+        Assert.True(whileStopped >= 1, string.Join("\n", lines));
+        var ongoing = lines.First();
+        Assert.StartsWith("画面の停止 続いている ", ongoing);
+        Assert.Contains("止まったままの処理", ongoing);
+        Assert.DoesNotContain("ダウンロード中", ongoing); // 画面のスレッドでしか読めない様子は、止まっている間は書かない
+        var back = lines.First(l => !l.StartsWith("画面の停止 続いている ", StringComparison.Ordinal));
+        Assert.True(StalledSeconds(back) >= 1.0, back);
+        Assert.Contains("止まったままの処理", back);
+        Assert.EndsWith("・ダウンロード中 0 件・バックアップなし", back);
+    }
+
+    [Fact]
+    public void WritesNothingAfterItIsStopped()
+    {
+        var lines = new ConcurrentQueue<string>();
+        UiThread.Run(async () =>
+        {
+            var monitor = new UiStallMonitor(Dispatcher.CurrentDispatcher, null, lines.Enqueue, interval: Ping, threshold: TimeSpan.FromMilliseconds(300));
+            monitor.Start();
+            await Task.Delay(100);
+            monitor.Dispose();
+            await Task.Delay(150);
+            Thread.Sleep(800);
+            await Task.Delay(200);
+        });
+        Assert.Empty(lines);
+    }
+
+    [Fact]
+    public void DescribesTheStallInOneLine()
+    {
+        var start = TimeSpan.FromSeconds(100);
+        var line = UiStallMonitor.Describe(TimeSpan.FromMilliseconds(1234),
+            [new("ApplyFilter", start + TimeSpan.FromMilliseconds(10)), new("MergeAsync", start - TimeSpan.FromMilliseconds(350))],
+            start, TimeSpan.FromMilliseconds(12.4), 1, new UiStallContext(2, true));
+        Assert.Equal("画面の停止 1.23 秒・直前の操作 ApplyFilter（止まって 0.01 秒後）、MergeAsync（止まる 0.35 秒前）・GC の停止 12 ms・gen2 1 回・ダウンロード中 2 件・バックアップ中", line);
+        Assert.Equal("画面の停止 続いている 10.00 秒・直前の操作 なし・GC の停止 0 ms・gen2 0 回",
+            UiStallMonitor.Describe(TimeSpan.FromSeconds(10), [], start, TimeSpan.Zero, 0, null, ongoing: true));
+    }
+
+    [Fact]
+    public void KeepsTheNewestMarksOfTheUiThread_JoiningRepeats()
+    {
+        UiActivity.BindTo(Environment.CurrentManagedThreadId);
+        foreach (var name in new[] { "A", "B", "C", "C", "D" })
+            UiActivity.Mark(name);
+        var other = new Thread(() => UiActivity.Mark("裏"));
+        other.Start();
+        other.Join();
+        var latest = UiActivity.Latest();
+        Assert.Equal(["D", "C", "B"], latest.Select(e => e.Name));
+        Assert.True(latest[0].At >= latest[1].At && latest[1].At >= latest[2].At);
+    }
+
+    private static double StalledSeconds(string line) =>
+        double.Parse(Regex.Match(line, @"^画面の停止 (?:続いている )?(\d+\.\d\d) 秒").Groups[1].Value, CultureInfo.InvariantCulture);
+
+    private static async Task WaitFor(Func<bool> condition)
+    {
+        var until = DateTime.UtcNow.AddSeconds(5);
+        while (!condition() && DateTime.UtcNow < until)
+            await Task.Delay(20);
+    }
+}
