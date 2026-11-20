@@ -5,7 +5,8 @@
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
         Background="{DynamicResource SurfaceBrush}" FontSize="14"
         FontFamily="{DynamicResource UiFont}" Foreground="{DynamicResource TextBrush}">
-    <!-- 1 行の入力（タグの名前の変更・統合先）。候補をクリックすると入力欄に入る。入力ごとに検証して理由を出す -->
+    <!-- 1 行の入力（タグの名前の変更・統合先）。候補をクリックすると入力欄に入る。入力ごとに検証して理由を出す。
+         2026-11-20: 複数行の入力（完全バックアップの除外の型）にも使う。そのときは例をクリックすると行を足す -->
     <Window.Resources>
         <ResourceDictionary Source="../Themes/Theme.xaml" />
     </Window.Resources>
@@ -20,7 +21,7 @@
         <TextBlock x:Name="ErrorText" Margin="0,6,0,0" Foreground="{StaticResource DangerBrush}" TextWrapping="Wrap" Visibility="Collapsed" />
 
         <StackPanel x:Name="SuggestionPanel">
-            <TextBlock Text="候補（クリックで入力）" Margin="0,14,0,6" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource MutedBrush}" />
+            <TextBlock x:Name="SuggestionHeading" Text="候補（クリックで入力）" Margin="0,14,0,6" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource MutedBrush}" />
             <ScrollViewer MaxHeight="150" VerticalScrollBarVisibility="Auto">
                 <ItemsControl x:Name="SuggestionList">
                     <ItemsControl.ItemsPanel>

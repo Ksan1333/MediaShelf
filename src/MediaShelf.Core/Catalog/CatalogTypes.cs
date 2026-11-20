@@ -148,7 +148,14 @@ public sealed record ExcludedWork(string RootId, string PathKey, string SourcePa
 /// どちらもボリューム GUID ＋マウント先からの相対パスで覚える（ドライブ文字を持たない）。LastMount は最後に見えたマウント先。
 /// </summary>
 public sealed record MirrorPair(string Id, string SourceVolumeId, string SourcePath, string? SourceLastMount,
-    string TargetVolumeId, string TargetPath, string? TargetLastMount);
+    string TargetVolumeId, string TargetPath, string? TargetLastMount)
+{
+    /// <summary>
+    /// 除外の型（2026-11-20 完全バックアップの改善の段階⑤。組のフォルダーからの相対パスの型。1 つに 1 行）。当たるものは両側とも比べない・写さない・
+    /// バックアップ先から消さない（型の書き方は MediaShelf.Organizing.BackupExclusions）。
+    /// </summary>
+    public IReadOnlyList<string> Excludes { get; init; } = [];
+}
 
 /// <summary>
 /// バックアップを最後に実行した記録。State は done・partial（一部できなかった）・cancelled（中止）。

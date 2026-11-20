@@ -34,6 +34,12 @@ public sealed record BackupSyncRename(string From, string To, bool IsDirectory, 
 
     /// <summary>ファイルのとき、移す直前に確かめる置き場のファイルの更新日時（大きさは Bytes）。</summary>
     public DateTime WrittenUtc { get; init; }
+
+    /// <summary>
+    /// 別の組のバックアップ先から移すときの、そのバックアップ先のフォルダー（2026-11-20 段階⑤。「すべてバックアップ」でバックアップ先のドライブが同じ組を
+    /// まとめて比べたとき。From はそのフォルダーからの相対パス）。null ならこの組の中で移す。
+    /// </summary>
+    public string? FromFolder { get; init; }
 }
 
 /// <summary>バックアップ先をバックアップ元と同じにする計画。Different は同じ場所にあるものの中身が違う（置き換える）ファイル。</summary>
@@ -152,6 +158,34 @@ internal sealed class ScannedSide
 
     /// <summary>途中のコピー（バックアップ先だけ集める）。</summary>
     public List<string> Partials { get; } = [];
+
+    /// <summary>除外の型に当たるものを中に持つフォルダー（2026-11-20 段階⑤。組のフォルダー自身は入れない）。バックアップ先では、フォルダーごとごみ箱フォルダーへ移さない。</summary>
+    public HashSet<string> HasExcluded { get; } = new(StringComparer.OrdinalIgnoreCase);
+}
+
+/// <summary>まとめて比べる 1 つの組（2026-11-20 完全バックアップの改善の段階⑤）。</summary>
+public sealed record BackupGroupMember(string SourceFolder, string BackupFolder)
+{
+    /// <summary>両側を同時に読む（バックアップ元とバックアップ先が別のドライブのとき速い）。</summary>
+    public bool ReadBothAtOnce { get; init; }
+
+    /// <summary>ファイル ID と前回の記録（段階④。null なら使わない）。</summary>
+    public BackupFileIds? FileIds { get; init; }
+
+    /// <summary>除外の型（段階⑤）。</summary>
+    public BackupExclusions Exclusions { get; init; } = BackupExclusions.None;
+}
+
+/// <summary>
+/// まとめて比べた結果（2026-11-20 段階⑤）。Plans[i] と Refusals[i] は Members[i] の計画か、行わない理由（どちらか一方）。Plans[i] は組の中の相対パスで、
+/// 別の組のバックアップ先から移すものは <see cref="BackupSyncRename.FromFolder"/> を持つ（確認の画面と記録に使う）。行うときは Combined を使う
+/// （組が 2 つ以上なら、組の番号のフォルダー（<see cref="PrefixOf"/>）を頭に付けた相対パス。組をまたいで移すものも 1 つの計画になる）。
+/// </summary>
+public sealed record BackupGroupPlan(IReadOnlyList<BackupGroupMember> Members, IReadOnlyList<BackupSyncPlan?> Plans, IReadOnlyList<string?> Refusals,
+    BackupSyncPlan? Combined)
+{
+    /// <summary>Combined の相対パスの頭に付けた、組の番号のフォルダー（組が 1 つなら ""）。</summary>
+    public string PrefixOf(int index) => BackupSync.PrefixOf(Members.Count, index);
 }
 
 /// <summary>バックアップ元のフォルダーとバックアップ先を比べる（ファイルは変えない。走査と同じく UI スレッドの外で呼ぶ）。</summary>
@@ -185,20 +219,129 @@ public static class BackupSync
     /// </summary>
     public static BackupSyncPlan Plan(string sourceFolder, string backupFolder, CancellationToken cancellationToken = default,
         ICollection<(string Path, long Bytes)>? sameFiles = null, IProgress<BackupScanProgress>? progress = null, bool readBothAtOnce = false,
-        BackupFileIds? fileIds = null)
+        BackupFileIds? fileIds = null, BackupExclusions? exclusions = null)
+    {
+        var member = new BackupGroupMember(sourceFolder, backupFolder)
+        {
+            ReadBothAtOnce = readBothAtOnce,
+            FileIds = fileIds,
+            Exclusions = exclusions ?? BackupExclusions.None,
+        };
+        var scan = ScanMember(member, new ScanCounter(progress), cancellationToken);
+        var plan = new BackupPlanner(p => Combine(sourceFolder, p), p => Combine(backupFolder, p), scan.Source, scan.Backup, sameFiles, cancellationToken)
+        {
+            Records = scan.Records,
+            SerialOf = _ => scan.Serial,
+        }.Run();
+        return plan with { SourceSerial = scan.Serial, SourceFiles = scan.Serial is null ? [] : plan.SourceFiles };
+    }
+
+    /// <summary>組が count 個のとき、まとめた計画で組 index の相対パスの頭に付けるフォルダー（組が 1 つなら付けない）。</summary>
+    public static string PrefixOf(int count, int index) => count > 1 ? index.ToString(System.Globalization.CultureInfo.InvariantCulture) : "";
+
+    /// <summary>行わない理由: バックアップ元のフォルダーが読めない。</summary>
+    public const string SourceUnreadableReason = "バックアップ元のフォルダーが読めません";
+
+    /// <summary>行わない理由: バックアップ元が空なのに、バックアップ先のものをごみ箱フォルダーへ移すことになる（つなぎ忘れ・中身を移した直後など）。</summary>
+    public const string SourceEmptyReason = "バックアップ元のフォルダーが空です（バックアップ先を消しすぎないよう行いません）";
+
+    /// <summary>
+    /// まとめて比べる（2026-11-20 完全バックアップの改善の段階⑤。「すべてバックアップ」で、バックアップ先のドライブが同じ組）。組ごとに両側を読み、
+    /// 組の番号のフォルダーを頭に付けて 1 つの一覧にしてから突き合わせるので、置き場（バックアップ先にだけあるもの）を組の間で共有する
+    /// （ある組のバックアップ元から別の組のバックアップ元へ移したものも、コピーせずにバックアップ先の中で移す。フォルダーごとでも）。
+    /// バックアップ元のフォルダーが読めない組と、バックアップ元が空なのにバックアップ先のものをごみ箱フォルダーへ移すことになる組は行わない
+    /// （その組を外して突き合わせ直す。外した組のバックアップ先のものは、ほかの組へ移さない）。組が 1 つなら、相対パスに何も付けない。
+    /// </summary>
+    public static BackupGroupPlan PlanGroup(IReadOnlyList<BackupGroupMember> members, CancellationToken cancellationToken = default,
+        IProgress<BackupScanProgress>? progress = null)
     {
         var counter = new ScanCounter(progress);
-        // 2026-11-20 段階④: ファイル ID はバックアップ元だけ読む（バックアップ元で名前を変えた・移したものを見つけるため）。使えないドライブでは読まない
-        var serial = fileIds?.Reader.VolumeSerial(sourceFolder);
-        var reader = serial is null ? null : fileIds!.Reader;
-        var history = serial is not null && fileIds!.History is { } previous && previous.VolumeSerial == serial ? previous : null;
-        ScannedSide source, backup;
-        if (readBothAtOnce)
+        var scans = members.Select(m => ScanMember(m, counter, cancellationToken)).ToList();
+        var refusals = new string?[members.Count];
+        for (var i = 0; i < members.Count; i++)
         {
-            var reading = Task.Run(() => Scan(backupFolder, true, counter, cancellationToken));
+            if (scans[i].Source.Unreadable.Contains(""))
+                refusals[i] = SourceUnreadableReason;
+        }
+        while (true)
+        {
+            var included = Enumerable.Range(0, members.Count).Where(i => refusals[i] is null).ToList();
+            if (included.Count == 0)
+                return new BackupGroupPlan(members, new BackupSyncPlan?[members.Count], refusals, null);
+            string Prefix(int i) => PrefixOf(members.Count, i);
+            int MemberOf(string path) => members.Count == 1 ? 0
+                : int.Parse(path.IndexOf('\\') is var cut and >= 0 ? path[..cut] : path, System.Globalization.CultureInfo.InvariantCulture);
+            string Local(string path) => members.Count == 1 ? path : path.IndexOf('\\') is var cut and >= 0 ? path[(cut + 1)..] : "";
+            var source = Merge(included.Select(i => (Prefix(i), scans[i].Source)));
+            var backup = Merge(included.Select(i => (Prefix(i), scans[i].Backup)));
+            var same = new List<(string Path, long Bytes)>();
+            var combined = new BackupPlanner(p => Combine(members[MemberOf(p)].SourceFolder, Local(p)), p => Combine(members[MemberOf(p)].BackupFolder, Local(p)),
+                source, backup, same, cancellationToken)
+            {
+                Records = [.. included.SelectMany(i => scans[i].Records.Select(r => (r.Serial, r.Record with { Path = Prefixed(Prefix(i), r.Record.Path) })))],
+                SerialOf = p => scans[MemberOf(p)].Serial,
+            }.Run();
+
+            var plans = new BackupSyncPlan?[members.Count];
+            foreach (var i in included)
+            {
+                var serial = scans[i].Serial;
+                if (members.Count == 1)
+                {
+                    plans[i] = combined with { SourceSerial = serial, SourceFiles = serial is null ? [] : combined.SourceFiles };
+                    continue;
+                }
+                bool Mine(string path) => MemberOf(path) == i;
+                var renames = combined.Renames.Where(r => Mine(r.To)).Select(r => new BackupSyncRename(Local(r.From), Local(r.To), r.IsDirectory, r.Files, r.Bytes, r.CaseOnly)
+                {
+                    Rule = r.Rule,
+                    Candidates = r.Candidates,
+                    WrittenUtc = r.WrittenUtc,
+                    FromFolder = Mine(r.From) ? null : members[MemberOf(r.From)].BackupFolder,
+                }).ToList();
+                var different = combined.Different.Where(Mine).Select(Local).ToList();
+                plans[i] = new BackupSyncPlan(
+                    [.. combined.Copies.Where(c => Mine(c.Path)).Select(c => c with { Path = Local(c.Path) })],
+                    [.. combined.Extras.Where(e => Mine(e.Path)).Select(e => e with { Path = Local(e.Path) })],
+                    different,
+                    same.Count(s => Mine(s.Path)),
+                    [.. scans[i].Source.Unreadable.Select(p => p.Length == 0 ? "（バックアップ元のフォルダー）" : p), .. scans[i].Backup.Unreadable.Select(p => "バックアップ先\\" + p)],
+                    renames)
+                {
+                    Partials = [.. combined.Partials.Where(Mine).Select(Local)],
+                    Folders = [.. combined.Folders.Where(Mine).Select(Local)],
+                    Occupants = [.. combined.Occupants.Where(Mine).Select(Local)],
+                    DifferentBytes = different.Sum(d => scans[i].Source.Files.TryGetValue(d, out var file) ? file.Length : 0),
+                    SourceSerial = serial,
+                    SourceFiles = serial is null ? [] : [.. combined.SourceFiles.Where(f => Mine(f.Path)).Select(f => f with { Path = Local(f.Path) })],
+                };
+            }
+            // バックアップ元が空なのに、バックアップ先のものをごみ箱フォルダーへ移すことになる組は行わない（ほかの組へ移すだけなら消えないので行う）
+            var empty = included.Where(i => plans[i] is { Copies.Count: 0, Different.Count: 0, SameFiles: 0, MoveCount: 0, Extras.Count: > 0 }).ToList();
+            if (empty.Count == 0)
+                return new BackupGroupPlan(members, plans, refusals, combined);
+            foreach (var i in empty)
+                refusals[i] = SourceEmptyReason;
+        }
+    }
+
+    /// <summary>1 つの組の両側を読んだ結果と、ファイル ID を使えたときのボリュームのシリアル番号・使える前回の記録。</summary>
+    private sealed record MemberScan(ScannedSide Source, ScannedSide Backup, uint? Serial, IReadOnlyList<(uint Serial, MirrorFileRecord Record)> Records);
+
+    private static MemberScan ScanMember(BackupGroupMember member, ScanCounter counter, CancellationToken cancellationToken)
+    {
+        // 2026-11-20 段階④: ファイル ID はバックアップ元だけ読む（バックアップ元で名前を変えた・移したものを見つけるため）。使えないドライブでは読まない
+        var serial = member.FileIds?.Reader.VolumeSerial(member.SourceFolder);
+        var reader = serial is null ? null : member.FileIds!.Reader;
+        var history = serial is not null && member.FileIds!.History is { } previous && previous.VolumeSerial == serial ? previous : null;
+        var exclusions = member.Exclusions.IsEmpty ? null : member.Exclusions;
+        ScannedSide source, backup;
+        if (member.ReadBothAtOnce)
+        {
+            var reading = Task.Run(() => Scan(member.BackupFolder, true, counter, cancellationToken, null, exclusions));
             try
             {
-                source = Scan(sourceFolder, false, counter, cancellationToken, reader);
+                source = Scan(member.SourceFolder, false, counter, cancellationToken, reader, exclusions);
             }
             catch
             {
@@ -216,10 +359,35 @@ public static class BackupSync
         }
         else
         {
-            source = Scan(sourceFolder, false, counter, cancellationToken, reader);
-            backup = Scan(backupFolder, true, counter, cancellationToken);
+            source = Scan(member.SourceFolder, false, counter, cancellationToken, reader, exclusions);
+            backup = Scan(member.BackupFolder, true, counter, cancellationToken, null, exclusions);
         }
-        return new BackupPlanner(sourceFolder, backupFolder, source, backup, sameFiles, cancellationToken) { History = history, SourceSerial = serial }.Run();
+        IReadOnlyList<(uint, MirrorFileRecord)> records = history is null ? []
+            : [.. history.Files.Where(r => exclusions is null || !exclusions.Excludes(r.Path)).Select(r => (history.VolumeSerial, r))];
+        return new MemberScan(source, backup, serial, records);
+    }
+
+    /// <summary>組ごとに読んだ片側を、組の番号のフォルダーを頭に付けて 1 つにする（番号のフォルダーは両側にあることにする）。頭が "" なら付けない。</summary>
+    private static ScannedSide Merge(IEnumerable<(string Prefix, ScannedSide Side)> parts)
+    {
+        var merged = new ScannedSide();
+        foreach (var (prefix, side) in parts)
+        {
+            if (prefix.Length > 0)
+                merged.Folders[prefix] = prefix;
+            foreach (var file in side.Files.Values)
+            {
+                var path = Prefixed(prefix, file.Path);
+                merged.Files[path] = file with { Path = path };
+            }
+            foreach (var (key, actual) in side.Folders)
+                merged.Folders[Prefixed(prefix, key)] = Prefixed(prefix, actual);
+            merged.Unreadable.AddRange(side.Unreadable.Select(p => Prefixed(prefix, p)));
+            merged.Partials.AddRange(side.Partials.Select(p => Prefixed(prefix, p)));
+            foreach (var folder in side.HasExcluded)
+                merged.HasExcluded.Add(Prefixed(prefix, folder));
+        }
+        return merged;
     }
 
     /// <summary>読んだフォルダーとファイルを数えて、進み具合に渡す（両側を同時に読むときも、数が減って見えないように 1 つずつ）。</summary>
@@ -244,8 +412,10 @@ public static class BackupSync
     /// 片側の全ファイル・フォルダーを読む。扱わないもの（システムのもの・リンク・途中のコピー、いちばん上のごみ箱フォルダー）は入れない。
     /// collectPartials なら途中のコピーを Partials に集める（その中は読まない）。読めないフォルダーは Unreadable に入れて、その中は読まない。
     /// fileIds を渡すと、フォルダーごとにファイル ID もまとめて読む（読めなければそのフォルダーのファイルは 0）。
+    /// exclusions に当たるもの（2026-11-20 段階⑤）は入れず、フォルダーなら中も読まない。それを中に持つフォルダーは HasExcluded に入れる。
     /// </summary>
-    internal static ScannedSide Scan(string root, bool collectPartials, ScanCounter counter, CancellationToken cancellationToken, IFileIdReader? fileIds = null)
+    internal static ScannedSide Scan(string root, bool collectPartials, ScanCounter counter, CancellationToken cancellationToken, IFileIdReader? fileIds = null,
+        BackupExclusions? exclusions = null)
     {
         var side = new ScannedSide();
         var stack = new Stack<string>([""]);
@@ -277,6 +447,13 @@ public static class BackupSync
                         side.Partials.Add(path);
                     continue;
                 }
+                if (exclusions is not null && exclusions.Excludes(path))
+                {
+                    for (var up = relative; up.Length > 0 && side.HasExcluded.Add(up); up = ParentOf(up))
+                    {
+                    }
+                    continue;
+                }
                 if (entry is DirectoryInfo)
                 {
                     side.Folders[path] = path;
@@ -299,6 +476,9 @@ public static class BackupSync
         || IsPartial(entry);
 
     internal static string Join(string relative, string name) => relative.Length == 0 ? name : relative + "\\" + name;
+
+    /// <summary>まとめた計画の相対パス: 組の番号のフォルダー（"" なら付けない）＋組の中の相対パス（"" なら組のフォルダー自身）。</summary>
+    public static string Prefixed(string prefix, string relative) => prefix.Length == 0 ? relative : relative.Length == 0 ? prefix : prefix + "\\" + relative;
 
     /// <summary>相対パスの親（いちばん上なら ""）。</summary>
     internal static string ParentOf(string relative) => relative.LastIndexOf('\\') is var cut and >= 0 ? relative[..cut] : "";

@@ -129,5 +129,6 @@ public sealed class BackupPageTests : IDisposable
 
     private const int MirrorVerifyLine = 517;
 
-    private const int ProblemTop = 661;
+    // 2026-11-20 段階⑤: 完全バックアップの見本に 2 つ目の組（組をまたいで移す見本）と、1 つ目の組の除外の行を足したので、合わないファイルの一覧が下へずれた
+    private const int ProblemTop = 770;
 }

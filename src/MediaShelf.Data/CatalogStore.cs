@@ -2173,7 +2173,7 @@ public sealed class CatalogStore(CatalogDatabase database)
     {
         using var connection = database.Open();
         using var command = Command(connection, null, """
-            SELECT m.id, s.volume_guid, m.source_path, s.last_mount, t.volume_guid, m.target_path, t.last_mount
+            SELECT m.id, s.volume_guid, m.source_path, s.last_mount, t.volume_guid, m.target_path, t.last_mount, m.excludes
             FROM mirror_pairs m JOIN volumes s ON s.id = m.source_volume_id JOIN volumes t ON t.id = m.target_volume_id
             ORDER BY m.created_at, m.rowid;
             """);
@@ -2181,8 +2181,21 @@ public sealed class CatalogStore(CatalogDatabase database)
         var pairs = new List<MirrorPair>();
         while (reader.Read())
             pairs.Add(new MirrorPair(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.IsDBNull(3) ? null : reader.GetString(3),
-                reader.GetString(4), reader.GetString(5), reader.IsDBNull(6) ? null : reader.GetString(6)));
+                reader.GetString(4), reader.GetString(5), reader.IsDBNull(6) ? null : reader.GetString(6))
+            {
+                Excludes = reader.GetString(7).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
+            });
         return pairs;
+    }
+
+    /// <summary>完全バックアップの組の除外の型を入れ替える（2026-11-20 段階⑤。1 つに 1 行）。</summary>
+    public void SetMirrorExcludes(string pairId, IReadOnlyList<string> patterns)
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, "UPDATE mirror_pairs SET excludes = $excludes WHERE id = $id;");
+        command.Parameters.AddWithValue("$id", pairId);
+        command.Parameters.AddWithValue("$excludes", string.Join('\n', patterns));
+        command.ExecuteNonQuery();
     }
 
     // ---- パターン辞書の設定 ----

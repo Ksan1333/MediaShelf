@@ -113,6 +113,21 @@ public static class SnapshotScenario
                     if (library.AddMirrorPair(mirrorSource, mirrorTarget) is { } mirrorError)
                         throw new InvalidOperationException(mirrorError);
                     library.RunMirrorVerify(library.PlanMirrorVerify(library.GetMirrorPairs().Single()));
+                    // 2026-11-20 段階⑤: 除外の型（書きかけの一時ファイルは写さず、バックアップ先のキャッシュは残す）
+                    File.WriteAllText(Path.Combine(mirrorSource, "書きかけ.tmp"), "架空の書きかけ");
+                    File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(mirrorTarget, "Cache")).FullName, "縮小画像.bin"), "架空のキャッシュ");
+                    library.SetMirrorExcludes(library.GetMirrorPairs().Single().Id, [@"**\Cache\**", "*.tmp"]);
+                    // 組をまたいで移す見本: バックアップ先が同じドライブの 2 つ目の組。1 つ目のバックアップ元から 2 つ目のバックアップ元へ移したセーブは、
+                    // 1 つ目のバックアップ先から 2 つ目のバックアップ先へ移す（コピーしない）
+                    var otherSource = Directory.CreateDirectory(Path.Combine(temp, "mirror", "架空の別のゲームのセーブ")).FullName;
+                    var otherTarget = Directory.CreateDirectory(Path.Combine(temp, "mirror-backup", "別のセーブの写し")).FullName;
+                    var movedSource = Path.Combine(otherSource, "引き継ぎ.sav");
+                    var movedTarget = Path.Combine(mirrorTarget, "引き継ぎ.sav");
+                    File.WriteAllText(movedSource, "架空の引き継ぎのセーブ");
+                    File.WriteAllText(movedTarget, "架空の引き継ぎのセーブ");
+                    File.SetLastWriteTimeUtc(movedTarget, File.GetLastWriteTimeUtc(movedSource));
+                    if (library.AddMirrorPair(otherSource, otherTarget) is { } otherError)
+                        throw new InvalidOperationException(otherError);
                 }
                 // 重複ファイルの見本（v1.12.0）: 写真を別のフォルダーへ写し、CG を 3 か所に置く（1 つは保管のゲームのフォルダー）
                 if (options.Page == "重複")
@@ -219,7 +234,8 @@ public static class SnapshotScenario
                 "rename" => new SnapshotDialogs("星見サークル; 夜明けの記録 完全版"),
                 "rename-error" => new SnapshotDialogs("ABC-123 架空の品番作品 (1)"), // 同じフォルダーにある名前（上書きしない）
                 "delete" or "tags" or "game-exe" or "zip-extract" or "media" or "media-builtin" or "media-folders" or "media-grouping" or "media-list" or "media-files" or "media-video" or "ai-prompt" or "creator" => new SnapshotDialogs(null),
-                "backup-sync" or "mirror" => new SnapshotDialogs(null),
+                "backup-sync" or "mirror" or "mirror-end" or "mirror-excludes" => new SnapshotDialogs(null),
+                "mirror-excludes-error" => new SnapshotDialogs(@"D:\写し\*.tmp"), // ドライブ名から書いた型（相対パスで書くよう案内する）
                 "tag-merge" => new SnapshotDialogs("ジャンル:"),
                 "tag-rename-error" => new SnapshotDialogs("原作:東方"), // ほかのタグと同じ名前（統合を案内する）
                 _ => null,
@@ -864,7 +880,9 @@ public static class SnapshotScenario
             "media-video" => ShowMediaEditor(shell, dialogs, shell.MediaRows.First(r => r.Name == "動画")), // v0.61.0（v0.69.0 で名前の形はなくした）
             // v0.56.0: AI 生成画像の生成の情報（架空のプロンプト。本物の画像は読まない）
             "ai-prompt" => ShowSampleAiPrompt(dialogs),
-            "mirror" => shell.BackupEverythingCommand.ExecuteAsync(null), // v1.2.0: 完全バックアップの確認（--page バックアップ で組を作る）
+            "mirror" or "mirror-end" => shell.BackupEverythingCommand.ExecuteAsync(null), // v1.2.0: 完全バックアップの確認（--page バックアップ で組を作る）
+            // 2026-11-20 段階⑤: 1 つ目の組の除外の設定（--page バックアップ で組を作る）
+            "mirror-excludes" or "mirror-excludes-error" => shell.EditMirrorExcludesCommand.ExecuteAsync(shell.Mirrors.FirstOrDefault()),
             _ => shell.RenameCommand.ExecuteAsync(row),
         };
         // 削除は計画を裏で作ってから確認画面を出すので、終わるまでこのスレッドのメッセージを回す
@@ -878,6 +896,26 @@ public static class SnapshotScenario
         if (dialog is Views.MediaDialog media && options.Dialog == "media-grouping")
             media.Editor.ShowAdvanced(true);
         var element = SnapshotDialogs.Render(dialog, out var width, out var height);
+        // 2026-11-20 段階⑤: 確認の画面の一覧を下まで送った見本（2 つ目の組の「別の組のバックアップ先から移す」行）
+        if (options.Dialog == "mirror-end")
+        {
+            element.Measure(new System.Windows.Size(width, height));
+            element.Arrange(new System.Windows.Rect(0, 0, width, height));
+            element.UpdateLayout();
+            FindScroll(element)?.ScrollToEnd();
+        }
         SnapshotRenderer.RenderToPng(element, width, height, options.Scale, options.OutputPath);
+    }
+
+    private static System.Windows.Controls.ScrollViewer? FindScroll(System.Windows.DependencyObject node)
+    {
+        if (node is System.Windows.Controls.ScrollViewer scroll)
+            return scroll;
+        for (var i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(node); i++)
+        {
+            if (FindScroll(System.Windows.Media.VisualTreeHelper.GetChild(node, i)) is { } found)
+                return found;
+        }
+        return null;
     }
 }

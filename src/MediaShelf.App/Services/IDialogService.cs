@@ -39,6 +39,12 @@ public interface IDialogService
     string? PromptText(string heading, string message, string initial, string confirmText,
         IReadOnlyList<string> suggestions, Func<string, string?> validate) => null;
 
+    /// <summary>
+    /// 複数行の入力（2026-11-20 完全バックアップの除外の型）。examples をクリックすると、その行を足す。validate が理由を返す間は確定できない。キャンセルは null。
+    /// </summary>
+    string? PromptLines(string heading, string message, string initial, string confirmText,
+        IReadOnlyList<string> examples, Func<string, string?> validate) => null;
+
     /// <summary>一覧から 1 つ選ぶ（ゲームの主 EXE など）。selected を最初に選んでおく。キャンセルは null。</summary>
     string? Choose(string heading, string message, IReadOnlyList<string> options, string? selected, string confirmText) => null;
 
@@ -112,6 +118,13 @@ public sealed class WpfDialogService : IDialogService
         IReadOnlyList<string> suggestions, Func<string, string?> validate)
     {
         var dialog = new PromptDialog(heading, message, initial, confirmText, suggestions, validate) { Owner = Application.Current?.MainWindow };
+        return dialog.ShowDialog() == true ? dialog.Value : null;
+    }
+
+    public string? PromptLines(string heading, string message, string initial, string confirmText,
+        IReadOnlyList<string> examples, Func<string, string?> validate)
+    {
+        var dialog = new PromptDialog(heading, message, initial, confirmText, examples, validate, multiline: true) { Owner = Application.Current?.MainWindow };
         return dialog.ShowDialog() == true ? dialog.Value : null;
     }
 

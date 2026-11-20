@@ -589,6 +589,11 @@ internal static class Schema
             PRIMARY KEY (pair_id, rel_path)
         ) WITHOUT ROWID;
         """,
+
+        // v35（2026-11-20 完全バックアップの改善の段階⑤）: 完全バックアップの組ごとの除外の型（1 行に 1 つ。当たるものは両側とも比べない・写さない・消さない）
+        """
+        ALTER TABLE mirror_pairs ADD COLUMN excludes TEXT NOT NULL DEFAULT '';
+        """,
     ];
 
 }

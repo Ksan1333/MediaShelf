@@ -57,7 +57,26 @@ public sealed record MirrorResult(int Copied, int Replaced, int Recycled, int Fa
 
     /// <summary>この回にものを移したごみ箱フォルダーの中の日時のフォルダー（移さなければ null）。</summary>
     public string? TrashFolder { get; init; }
+
+    /// <summary>まとめて行ったとき（2026-11-20 段階⑤）の、組ごとのその回のごみ箱フォルダー（移した組の分だけ）。</summary>
+    public IReadOnlyList<string> TrashFolders { get; init; } = [];
 }
+
+/// <summary>
+/// まとめて行う単位（2026-11-20 完全バックアップの改善の段階⑤）。バックアップ先のボリュームが同じ組の計画を 1 つにしたもの。Members は組ごとの比べた結果
+/// （計画は組の中の相対パス）、Prefixes は Plan の相対パスの頭に付けた組の番号のフォルダー（Members と同じ順。組が 1 つなら ""）。
+/// </summary>
+public sealed record MirrorGroup(IReadOnlyList<MirrorPreview> Members, IReadOnlyList<string> Prefixes, BackupSyncPlan Plan)
+{
+    /// <summary>行うものの数（進み具合の分母。RunMirrorGroup と同じ数え方）。</summary>
+    public int Files => Plan.Renames.Count + Plan.ExtraFiles + Plan.Different.Count + Plan.CopyFiles;
+
+    /// <summary>写す大きさ（足りないもの＋置き換えるもの）。</summary>
+    public long Bytes => Plan.CopyBytes + Plan.DifferentBytes;
+}
+
+/// <summary>まとめて比べた結果（2026-11-20 段階⑤）。Previews は渡した組ごと（同じ順。確認の画面に出す）、Groups は行う単位（行えない組は入らない）。</summary>
+public sealed record MirrorBatch(IReadOnlyList<MirrorPreview> Previews, IReadOnlyList<MirrorGroup> Groups);
 
 /// <summary>
 /// 中身の照合の計画。Files は読み比べるファイル（続きからなら残りだけ）。NotCompared は揃っていないので比べないものの数、Unreadable は一覧を読めなかったフォルダー。
@@ -1215,7 +1234,7 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
         if (target is null)
             return Fail(source, null, targetReason);
         var same = new List<(string Path, long Bytes)>();
-        var plan = BackupSync.Plan(source, target, cancellationToken, same);
+        var plan = BackupSync.Plan(source, target, cancellationToken, same, exclusions: new BackupExclusions(pair.Excludes)); // 2026-11-20 段階⑤: 除外したものは照合もしない
         if (plan.Unreadable.Contains("（バックアップ元のフォルダー）"))
             return Fail(source, target, "バックアップ元のフォルダーが読めません");
         // 続きから行えるよう、毎回同じ順に並べる
@@ -1357,25 +1376,88 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
     /// 完全バックアップの計画（UI スレッドの外で呼ぶ）。バックアップの中身は変えない。比べる前に、バックアップ先の中で前に止まった（中止・強制終了）
     /// コピーの途中のもの（*.mediashelf-partial）だけを、ジャーナルと照らして片付ける（2026-11-20 段階①）。progress には読んだフォルダー・ファイルの数を渡す。
     /// </summary>
-    public MirrorPreview PlanMirror(MirrorPair pair, CancellationToken cancellationToken = default, IProgress<BackupScanProgress>? progress = null)
+    public MirrorPreview PlanMirror(MirrorPair pair, CancellationToken cancellationToken = default, IProgress<BackupScanProgress>? progress = null) =>
+        PlanMirrors([pair], cancellationToken, progress).Previews[0];
+
+    /// <summary>
+    /// 完全バックアップをまとめて比べる（2026-11-20 完全バックアップの改善の段階⑤。「すべてバックアップ」。UI スレッドの外で呼ぶ。バックアップの中身は変えない）。
+    /// バックアップ先のボリュームが同じ組は、置き場（バックアップ先にだけあるもの）を共有して 1 つの計画にする（ある組のバックアップ元から別の組のバックアップ元へ
+    /// 移したものも、コピーせずにバックアップ先の中で移す）。比べる前に、それぞれのバックアップ先の中で前に止まったコピーの途中のものを、ジャーナルと照らして片付ける。
+    /// バックアップ元とバックアップ先が別のドライブなら両側を同時に読み（段階③）、前回の記録とファイル ID で移したものを見つける（段階④）。組ごとの除外の型も使う（段階⑤）。
+    /// バックアップ元のフォルダーが読めない組・バックアップ元が空なのにバックアップ先のものをごみ箱フォルダーへ移すことになる組は、理由を付けて行わない。
+    /// progress には読んだフォルダー・ファイルの数（全部の組の合計）を渡す。
+    /// </summary>
+    public MirrorBatch PlanMirrors(IReadOnlyList<MirrorPair> pairs, CancellationToken cancellationToken = default, IProgress<BackupScanProgress>? progress = null)
     {
-        var (source, sourceReason) = MirrorFolderOf(pair.SourceVolumeId, pair.SourcePath, "バックアップ元");
-        if (source is null)
-            return new MirrorPreview(pair, null, null, sourceReason, null, null);
-        var (target, targetReason) = MirrorFolderOf(pair.TargetVolumeId, pair.TargetPath, "バックアップ先");
-        if (target is null)
-            return new MirrorPreview(pair, source, null, targetReason, null, null);
-        CleanUpInterruptedCopies(target);
-        // 2026-11-20 段階③: バックアップ元とバックアップ先が別のドライブなら、両側を同時に読む。段階④: 前回の記録とファイル ID で、移したものを見つける
-        var fileIds = FileIds is null ? null : new BackupFileIds(FileIds, ReadMirrorFiles(pair.Id));
-        var plan = BackupSync.Plan(source, target, cancellationToken, null, progress, readBothAtOnce: pair.SourceVolumeId != pair.TargetVolumeId, fileIds);
-        // バックアップ元が空（つなぎ忘れ・中身を移した直後など）のままバックアップ先を全部消さないように、止めて知らせる
-        if (plan.Copies.Count == 0 && plan.Different.Count == 0 && plan.SameFiles == 0 && plan.MoveCount == 0 && plan.Extras.Count > 0)
-            return new MirrorPreview(pair, source, target, "バックアップ元のフォルダーが空です（バックアップ先を消しすぎないよう行いません）", null, null);
-        if (plan.Unreadable.Contains("（バックアップ元のフォルダー）"))
-            return new MirrorPreview(pair, source, target, "バックアップ元のフォルダーが読めません", null, null);
-        return new MirrorPreview(pair, source, target, null, plan, MoveEnvironment.FreeSpace(target));
+        var previews = new MirrorPreview[pairs.Count];
+        var ready = new List<(int Index, MirrorPair Pair, string Source, string Target)>();
+        for (var i = 0; i < pairs.Count; i++)
+        {
+            var pair = pairs[i];
+            var (source, sourceReason) = MirrorFolderOf(pair.SourceVolumeId, pair.SourcePath, "バックアップ元");
+            if (source is null)
+            {
+                previews[i] = new MirrorPreview(pair, null, null, sourceReason, null, null);
+                continue;
+            }
+            var (target, targetReason) = MirrorFolderOf(pair.TargetVolumeId, pair.TargetPath, "バックアップ先");
+            if (target is null)
+            {
+                previews[i] = new MirrorPreview(pair, source, null, targetReason, null, null);
+                continue;
+            }
+            CleanUpInterruptedCopies(target);
+            ready.Add((i, pair, source, target));
+        }
+        var groups = new List<MirrorGroup>();
+        int folders = 0, files = 0;
+        foreach (var same in ready.GroupBy(r => r.Pair.TargetVolumeId, StringComparer.OrdinalIgnoreCase))
+        {
+            var list = same.ToList();
+            var members = list.Select(r => new BackupGroupMember(r.Source, r.Target)
+            {
+                ReadBothAtOnce = r.Pair.SourceVolumeId != r.Pair.TargetVolumeId,
+                FileIds = FileIds is null ? null : new BackupFileIds(FileIds, ReadMirrorFiles(r.Pair.Id)),
+                Exclusions = new BackupExclusions(r.Pair.Excludes),
+            }).ToList();
+            var last = default(BackupScanProgress);
+            var relay = progress is null ? null : new ProgressRelay<BackupScanProgress>(p =>
+            {
+                last = p;
+                progress.Report(new BackupScanProgress(folders + p.Folders, files + p.Files));
+            });
+            var result = BackupSync.PlanGroup(members, cancellationToken, relay);
+            folders += last.Folders;
+            files += last.Files;
+            var groupPreviews = new List<MirrorPreview>();
+            var prefixes = new List<string>();
+            for (var k = 0; k < list.Count; k++)
+            {
+                var (index, pair, source, target) = list[k];
+                previews[index] = result.Plans[k] is { } plan
+                    ? new MirrorPreview(pair, source, target, null, plan, MoveEnvironment.FreeSpace(target))
+                    : new MirrorPreview(pair, source, target, result.Refusals[k], null, null);
+                if (result.Plans[k] is not null)
+                {
+                    groupPreviews.Add(previews[index]);
+                    prefixes.Add(result.PrefixOf(k));
+                }
+            }
+            if (result.Combined is { } combined && groupPreviews.Count > 0)
+                groups.Add(new MirrorGroup(groupPreviews, prefixes, combined));
+        }
+        return new MirrorBatch(previews, groups);
     }
+
+    /// <summary>受け取った値をそのまま渡す（同じスレッドで。Progress&lt;T&gt; のように UI スレッドへ送らない）。</summary>
+    private sealed class ProgressRelay<T>(Action<T> report) : IProgress<T>
+    {
+        public void Report(T value) => report(value);
+    }
+
+    /// <summary>完全バックアップの組の除外の型を入れ替える（2026-11-20 段階⑤。前後の空白・空の行・同じ型を除いて残す）。</summary>
+    public void SetMirrorExcludes(string pairId, IReadOnlyList<string> patterns) =>
+        store.SetMirrorExcludes(pairId, new BackupExclusions(patterns).Patterns);
 
     /// <summary>
     /// バックアップ先の中へのコピーで途中で止まった（中止・強制終了）操作の、途中のコピー（*.mediashelf-partial）をジャーナルと照らして消す
@@ -1416,20 +1498,68 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
     /// </summary>
     public MirrorResult RunMirror(MirrorPreview preview, IProgress<BackupCopyProgress>? progress = null, CancellationToken cancellationToken = default)
     {
-        if (journal is null || preview.Plan is not { } plan || preview.SourceFolder is not { } source || preview.TargetFolder is not { } target)
+        if (preview.Plan is not { } plan || preview.SourceFolder is null || preview.TargetFolder is null)
             return new MirrorResult(0, 0, 0, 0, [preview.Error ?? "行えません"]);
+        if (plan.Renames.Any(r => r.FromFolder is not null))
+            return new MirrorResult(0, 0, 0, 0, ["ほかの組とまとめて比べた計画です（まとめて行ってください）"]);
+        return RunMirrorGroup(new MirrorGroup([preview], [""], plan), progress, cancellationToken);
+    }
+
+    /// <summary>
+    /// まとめて比べた組を、1 つの計画として行う（2026-11-20 段階⑤。「すべてバックアップ」でバックアップ先のドライブが同じ組）。順番は <see cref="RunMirror"/> と同じで、
+    /// 組をまたいで移すもの（ある組のバックアップ先から別の組のバックアップ先へ。同じドライブの中の名前の付け替え）も ③ までに移す。
+    /// ごみ箱フォルダーは組ごと（それぞれのバックアップ先の中）。実行の記録・前回の記録（段階④）も組ごとに残す。結果は全部の組の合計。
+    /// </summary>
+    public MirrorResult RunMirrorGroup(MirrorGroup group, IProgress<BackupCopyProgress>? progress = null, CancellationToken cancellationToken = default)
+    {
+        var members = group.Members;
+        if (journal is null || members.Count == 0 || members.Count != group.Prefixes.Count
+            || members.Any(m => m.Plan is null || m.SourceFolder is null || m.TargetFolder is null))
+            return new MirrorResult(0, 0, 0, 0, [members.FirstOrDefault(m => m.Error is not null)?.Error ?? "行えません"]);
+        var plan = group.Plan;
+        // まとめた計画の相対パス → 組の番号と組の中の相対パス（組が 1 つなら頭に何も付かない）
+        var memberAt = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < group.Prefixes.Count; i++)
+            memberAt[group.Prefixes[i]] = i;
+        var single = members.Count == 1 && group.Prefixes[0].Length == 0;
+        (int Member, string Local) Locate(string relative)
+        {
+            if (single)
+                return (0, relative);
+            var cut = relative.IndexOf('\\');
+            return memberAt.TryGetValue(cut >= 0 ? relative[..cut] : relative, out var index) ? (index, cut >= 0 ? relative[(cut + 1)..] : "") : (-1, relative);
+        }
+        bool Safe(string relative) => IsSafeRelative(relative) && Locate(relative) is { Member: >= 0, Local.Length: > 0 };
+        // 進み具合に出す場所: 組が 2 つ以上なら、組のバックアップ先のフォルダーの名前から（頭の組の番号は出さない）
+        string Shown(string relative)
+        {
+            if (single)
+                return relative;
+            var (m, local) = Locate(relative);
+            return m < 0 ? relative : Path.Combine(Path.GetFileName(Path.TrimEndingDirectorySeparator(members[m].TargetFolder!)), local);
+        }
+        // Source・Target・TrashIn は Safe な相対パスにだけ使う
+        string Source(string relative) => Locate(relative) is var (m, local) && m >= 0 ? Path.Combine(members[m].SourceFolder!, local) : relative;
+        string Target(string relative) => Locate(relative) is var (m, local) && m >= 0 ? Path.Combine(members[m].TargetFolder!, local) : relative;
         var executor = new MoveExecutor(journal, MoveEnvironment) { AfterFileCopied = AfterFileCopied };
-        var trash = new BackupTrash(target, UtcNow().ToLocalTime(), journal);
+        var startedAt = UtcNow().ToLocalTime();
+        var trashes = members.Select(m => new BackupTrash(m.TargetFolder!, startedAt, journal)).ToList();
+        (string? Error, string? TrashPath) TrashIn(string relative) => Locate(relative) is var (m, local) && m >= 0 ? trashes[m].MoveIn(local) : ("パスが正しくありません", null);
         var watch = System.Diagnostics.Stopwatch.StartNew();
         int copied = 0, replaced = 0, recycled = 0, failed = 0, renamed = 0;
         long copiedBytes = 0;
         var errors = new List<string>();
+        var failedBy = new int[members.Count];
         var failedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase); // できなかったもの（フォルダーなら中も）。記録に入れない
         void Fail(string path, string? error)
         {
             failed++;
-            errors.Add($"{path}: {error}");
-            failedPaths.Add(path.TrimEnd('\\'));
+            var trimmed = path.TrimEnd('\\');
+            var (member, _) = Locate(trimmed);
+            failedBy[Math.Max(member, 0)]++;
+            // 組が 2 つ以上なら、どの組か分かるようにバックアップ先の場所で出す
+            errors.Add($"{(single || member < 0 ? path : Target(trimmed) + path[trimmed.Length..])}: {error}");
+            failedPaths.Add(trimmed);
         }
         bool NotDone(string path)
         {
@@ -1442,16 +1572,23 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
         }
         MirrorResult Result(bool cancelled = false)
         {
-            trash.RemoveRunFolderIfEmpty(); // 場所を空けるためにずらしたものを、すべて移し終えたとき
-            if (!cancelled)
-                RememberMirrorFiles(preview.Pair.Id, plan, NotDone); // 中止したときは前の記録のまま（次も手がかりに使える）
-            var detail = RunDetail(failed, plan.Unreadable.Count);
-            store.RecordMirrorRun(preview.Pair.Id, cancelled ? BackupRun.Cancelled : detail is not null ? BackupRun.Partial : BackupRun.Done, UtcNow(), detail);
+            for (var m = 0; m < members.Count; m++)
+            {
+                trashes[m].RemoveRunFolderIfEmpty(); // 場所を空けるためにずらしたものを、すべて移し終えたとき
+                var member = members[m];
+                var prefix = group.Prefixes[m];
+                if (!cancelled)
+                    RememberMirrorFiles(member.Pair.Id, member.Plan!, p => NotDone(BackupSync.Prefixed(prefix, p))); // 中止したときは前の記録のまま（次も手がかりに使える）
+                var detail = RunDetail(failedBy[m], member.Plan!.Unreadable.Count);
+                store.RecordMirrorRun(member.Pair.Id, cancelled ? BackupRun.Cancelled : detail is not null ? BackupRun.Partial : BackupRun.Done, UtcNow(), detail);
+            }
+            var trashFolders = trashes.Select(t => t.RunFolder).OfType<string>().ToList();
             return new(copied, replaced, recycled, failed, errors, cancelled, renamed)
             {
                 CopiedBytes = copiedBytes,
                 Elapsed = watch.Elapsed,
-                TrashFolder = trash.RunFolder,
+                TrashFolder = trashFolders.FirstOrDefault(),
+                TrashFolders = trashFolders,
             };
         }
 
@@ -1461,14 +1598,14 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
         {
             if (cancellationToken.IsCancellationRequested)
                 return Result(cancelled: true);
-            if (IsSafeRelative(partial) && partial.EndsWith(MoveExecutor.PartialSuffix, StringComparison.OrdinalIgnoreCase)
-                && DeletePartial(Path.Combine(target, partial)) is { } error)
+            if (Safe(partial) && partial.EndsWith(MoveExecutor.PartialSuffix, StringComparison.OrdinalIgnoreCase)
+                && DeletePartial(Target(partial)) is { } error)
                 Fail(partial, $"前に止まったときの途中のコピーを消せませんでした: {error}");
         }
 
         // v1.3.0: 進み具合はファイルの数と大きさ（移すもの・ごみ箱フォルダーへ移すものは大きさ 0）。2026-11-20 から、写したあとの確定と照合の読み直しも数える。
         // 中止したら、いまのものを片付けて止める
-        var differentBytes = plan.Different.Select(d => (Path: d, Bytes: SizeOfFile(Path.Combine(source, d)))).ToList();
+        var differentBytes = plan.Different.Select(d => (Path: d, Bytes: Safe(d) ? SizeOfFile(Source(d)) : 0)).ToList();
         var meter = new CopyMeter(progress, plan.Renames.Count + plan.ExtraFiles + plan.Different.Count + plan.CopyFiles,
             plan.CopyBytes + differentBytes.Sum(d => d.Bytes), checksCopies: true);
 
@@ -1482,16 +1619,16 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
                 if (shifted.TryGetValue(up, out var moved))
                     return moved + relative[up.Length..];
             }
-            return Path.Combine(target, relative);
+            return Target(relative);
         }
         string? MakeRoom(string relative)
         {
-            var full = Path.Combine(target, relative);
+            var full = Target(relative);
             if (!File.Exists(full) && !Directory.Exists(full))
                 return null;
             if (!occupants.Contains(relative))
                 return "移す先にもう同じ名前のものがあります（上書きしません）";
-            var (error, trashPath) = trash.MoveIn(relative);
+            var (error, trashPath) = TrashIn(relative);
             if (trashPath is not null)
                 shifted[relative] = trashPath;
             return error;
@@ -1506,10 +1643,10 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
         {
             if (cancellationToken.IsCancellationRequested)
                 return Result(cancelled: true);
-            meter.Start(rename.To);
-            var error = !IsSafeRelative(rename.From) || !IsSafeRelative(rename.To) ? "パスが正しくありません"
-                : rename.CaseOnly ? RenameInBackup(Path.Combine(target, rename.From), Path.Combine(target, rename.To), rename.IsDirectory)
-                : MakeRoom(rename.To) ?? RenameInBackup(Current(rename.From), Path.Combine(target, rename.To), isDirectory: true);
+            meter.Start(Shown(rename.To));
+            var error = !Safe(rename.From) || !Safe(rename.To) ? "パスが正しくありません"
+                : rename.CaseOnly ? RenameInBackup(Target(rename.From), Target(rename.To), rename.IsDirectory)
+                : MakeRoom(rename.To) ?? RenameInBackup(Current(rename.From), Target(rename.To), isDirectory: true);
             if (error is null)
                 renamed++;
             else if (rename.CaseOnly)
@@ -1529,9 +1666,9 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
                 return Result(cancelled: true);
             if (Skipped(folder))
                 continue;
-            var full = Path.Combine(target, folder);
+            var full = Target(folder);
             string? error = null;
-            if (!IsSafeRelative(folder))
+            if (!Safe(folder))
                 error = "パスが正しくありません";
             else if (!Directory.Exists(full) && (error = File.Exists(full) ? MakeRoom(folder) : null) is null)
             {
@@ -1555,8 +1692,8 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
         {
             if (cancellationToken.IsCancellationRequested)
                 return Result(cancelled: true);
-            meter.Start(rename.To);
-            if (!IsSafeRelative(rename.From) || !IsSafeRelative(rename.To))
+            meter.Start(Shown(rename.To));
+            if (!Safe(rename.From) || !Safe(rename.To))
                 Fail(rename.To, "パスが正しくありません");
             else if (!Skipped(rename.To))
             {
@@ -1564,15 +1701,15 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
                 var info = new FileInfo(from);
                 var error = !info.Exists || !BackupSync.LooksSame((info.Length, info.LastWriteTimeUtc), (rename.Bytes, rename.WrittenUtc))
                     ? "置き場のファイルが変わっていました"
-                    : MakeRoom(rename.To) ?? RenameInBackup(from, Path.Combine(target, rename.To), isDirectory: false);
+                    : MakeRoom(rename.To) ?? RenameInBackup(from, Target(rename.To), isDirectory: false);
                 if (error is null)
                     renamed++;
                 else
                 {
                     fallbacks.Add(rename.To);
-                    if (info.Exists && string.Equals(from, Path.Combine(target, rename.From), StringComparison.OrdinalIgnoreCase))
+                    if (info.Exists && string.Equals(from, Target(rename.From), StringComparison.OrdinalIgnoreCase))
                     {
-                        var (trashError, trashPath) = trash.MoveIn(rename.From);
+                        var (trashError, trashPath) = TrashIn(rename.From);
                         if (trashError is not null)
                             Fail(rename.From, trashError);
                         else if (trashPath is not null)
@@ -1588,24 +1725,24 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
         {
             if (cancellationToken.IsCancellationRequested)
                 return Result(cancelled: true);
-            if (!IsSafeRelative(path) || Skipped(path))
+            if (!Safe(path) || Skipped(path))
             {
-                if (!IsSafeRelative(path))
+                if (!Safe(path))
                     Fail(path, "パスが正しくありません");
                 if (planned)
                     meter.Finish(1, bytes);
                 continue;
             }
-            var to = Path.Combine(target, path);
+            var to = Target(path);
             string? trashed = null;
-            var result = executor.Replace(new PlannedMove(Path.Combine(source, path), to), () =>
+            var result = executor.Replace(new PlannedMove(Source(path), to), () =>
             {
                 if (!planned && (File.Exists(to) || Directory.Exists(to)) && !occupants.Contains(path))
                     return "移す先にもう同じ名前のものがあります（上書きしません）";
-                var (error, trashPath) = trash.MoveIn(path);
+                var (error, trashPath) = TrashIn(path);
                 trashed = trashPath;
                 return error;
-            }, meter.Steps(path, bytes), cancellationToken);
+            }, meter.Steps(Shown(path), bytes), cancellationToken);
             if (result.Succeeded)
             {
                 if (planned)
@@ -1631,13 +1768,13 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
         var fileCopies = new List<string>();
         foreach (var copy in plan.Copies)
         {
-            if (!IsSafeRelative(copy.Path))
+            if (!Safe(copy.Path))
                 Fail(copy.Path, "パスが正しくありません");
             else if (!Skipped(copy.Path))
                 fileCopies.Add(copy.Path);
         }
-        var copies = executor.CopyFiles([.. fileCopies.Select(p => new PlannedMove(Path.Combine(source, p), Path.Combine(target, p)))],
-            meter.Files(fileCopies, plan.CopyFiles, plan.CopyBytes), cancellationToken);
+        var copies = executor.CopyFiles([.. fileCopies.Select(p => new PlannedMove(Source(p), Target(p)))],
+            meter.Files([.. fileCopies.Select(Shown)], plan.CopyFiles, plan.CopyBytes), cancellationToken);
         for (var i = 0; i < fileCopies.Count; i++)
         {
             var outcome = copies.Outcomes[i];
@@ -1658,14 +1795,14 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
         {
             if (cancellationToken.IsCancellationRequested)
                 return Result(cancelled: true);
-            meter.Start(extra.Path);
-            if (!IsSafeRelative(extra.Path))
+            meter.Start(Shown(extra.Path));
+            if (!Safe(extra.Path))
                 Fail(extra.Path, "パスが正しくありません");
             else if (shifted.ContainsKey(extra.Path))
                 recycled += Math.Max(1, extra.Files);
             else if (!Skipped(extra.Path))
             {
-                var (error, trashPath) = trash.MoveIn(extra.Path);
+                var (error, trashPath) = TrashIn(extra.Path);
                 if (error is not null)
                     Fail(extra.Path, error);
                 else if (trashPath is not null)

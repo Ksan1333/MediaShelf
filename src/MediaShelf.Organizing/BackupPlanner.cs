@@ -12,7 +12,7 @@ namespace MediaShelf.Organizing;
 /// 規則 2（段階④）: 前回同じだったファイルのファイル ID が、今は別の場所にある → 置き場の前回の場所のものを移す（読まない）。
 /// 規則 2 は、フォルダーごと移すもの（規則 3）を決めたあとに残ったファイルに使う（名前を変えたフォルダーは、中のファイルを 1 つずつ移すより、フォルダーごと移す方が速い）。
 /// </summary>
-internal sealed class BackupPlanner(string sourceFolder, string backupFolder, ScannedSide source, ScannedSide backup,
+internal sealed class BackupPlanner(Func<string, string> sourcePath, Func<string, string> backupPath, ScannedSide source, ScannedSide backup,
     ICollection<(string Path, long Bytes)>? sameFiles, CancellationToken cancellationToken)
 {
     /// <summary>規則 5・6 で比べる候補の上限（これより多ければ、名前が同じものだけを候補にする。それでも多ければ、どれがどれか分からないので写す）。</summary>
@@ -41,11 +41,14 @@ internal sealed class BackupPlanner(string sourceFolder, string backupFolder, Sc
 
     private readonly HashSet<string> _blocked = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>前回の記録（バックアップ元のボリュームのシリアル番号が同じときだけ。段階④）。</summary>
-    public MirrorFileHistory? History { get; init; }
+    /// <summary>
+    /// 前回の記録（段階④。記録したときのバックアップ元のボリュームのシリアル番号と、1 件。今とシリアル番号が同じ組の分だけ）。
+    /// まとめて比べるとき（段階⑤）は、相対パスに組の番号のフォルダーが付く。
+    /// </summary>
+    public IReadOnlyList<(uint Serial, MirrorFileRecord Record)> Records { get; init; } = [];
 
-    /// <summary>ファイル ID を使えたときの、バックアップ元のボリュームのシリアル番号（null なら記録しない）。</summary>
-    public uint? SourceSerial { get; init; }
+    /// <summary>バックアップ元の相対パスが属する組の、今のボリュームのシリアル番号（ファイル ID を使えなければ null）。</summary>
+    public Func<string, uint?> SerialOf { get; init; } = _ => null;
 
     public BackupSyncPlan Run()
     {
@@ -158,7 +161,10 @@ internal sealed class BackupPlanner(string sourceFolder, string backupFolder, Sc
         var neededPaths = stillNeeded.Select(f => f.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var differentPaths = different.ToHashSet(StringComparer.OrdinalIgnoreCase);
         var poolFoldersNow = backupFolders.Where(f => !source.Folders.ContainsKey(f)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var extraFolders = poolFoldersNow.Where(f => !poolFoldersNow.Contains(BackupSync.ParentOf(f)) && !neededPaths.Contains(f))
+        // 2026-11-20 段階⑤: 除外の型に当たるものを中に持つフォルダーは、フォルダーごとはごみ箱フォルダーへ移さない（中の除外していないものだけを移す）
+        var keep = backup.HasExcluded.Select(Moved).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        bool Trashable(string folder) => poolFoldersNow.Contains(folder) && !keep.Contains(folder);
+        var extraFolders = poolFoldersNow.Where(f => Trashable(f) && !Trashable(BackupSync.ParentOf(f)) && !neededPaths.Contains(f))
             .ToDictionary(f => f, _ => (Files: 0, Bytes: 0L), StringComparer.OrdinalIgnoreCase);
         var extras = new List<BackupSyncExtra>();
         foreach (var file in pool)
@@ -166,7 +172,7 @@ internal sealed class BackupPlanner(string sourceFolder, string backupFolder, Sc
             if (file.Consumed || differentPaths.Contains(file.Path))
                 continue;
             string? top = null;
-            for (var up = BackupSync.ParentOf(file.Path); up.Length > 0 && poolFoldersNow.Contains(up); up = BackupSync.ParentOf(up))
+            for (var up = BackupSync.ParentOf(file.Path); up.Length > 0 && Trashable(up); up = BackupSync.ParentOf(up))
                 top = up;
             if (top is null)
                 extras.Add(new BackupSyncExtra(file.Path, false, 1, file.Length));
@@ -201,9 +207,8 @@ internal sealed class BackupPlanner(string sourceFolder, string backupFolder, Sc
             Folders = folders,
             Occupants = [.. occupants.Order(StringComparer.OrdinalIgnoreCase)],
             DifferentBytes = differentBytes,
-            SourceSerial = SourceSerial,
-            SourceFiles = SourceSerial is null ? []
-                : [.. source.Files.Values.Where(f => f.FileId != 0 && !IsBlocked(f.Path)).Select(f => new MirrorFileRecord(f.Path, f.Length, f.WrittenUtc, f.FileId))],
+            // ファイル ID を読めたもの（読めた組だけ）。どの組のシリアル番号かは呼ぶ側が付ける
+            SourceFiles = [.. source.Files.Values.Where(f => f.FileId != 0 && !IsBlocked(f.Path)).Select(f => new MirrorFileRecord(f.Path, f.Length, f.WrittenUtc, f.FileId))],
         };
     }
 
@@ -321,27 +326,29 @@ internal sealed class BackupPlanner(string sourceFolder, string backupFolder, Sc
     /// </summary>
     private void MatchById(List<ScannedFile> needed, List<PoolFile> pool, Action<ScannedFile, PoolFile, int, int> take)
     {
-        if (History is not { } history || needed.Count == 0)
+        if (Records.Count == 0 || needed.Count == 0)
             return;
-        var records = new Dictionary<long, MirrorFileRecord>();
-        var ambiguous = new HashSet<long>();
-        foreach (var record in history.Files)
+        // ファイル ID はボリュームごとなので、シリアル番号と組にして引く（まとめて比べる組のバックアップ元が別のドライブでも取り違えない）
+        var records = new Dictionary<(uint, long), MirrorFileRecord>();
+        var ambiguous = new HashSet<(uint, long)>();
+        foreach (var (serial, record) in Records)
         {
-            if (record.FileId != 0 && !records.TryAdd(record.FileId, record))
-                ambiguous.Add(record.FileId);
+            if (record.FileId != 0 && !records.TryAdd((serial, record.FileId), record))
+                ambiguous.Add((serial, record.FileId));
         }
-        var seen = new HashSet<long>();
+        var seen = new HashSet<(uint, long)>();
         foreach (var file in needed)
         {
-            if (file.FileId != 0 && !seen.Add(file.FileId))
-                ambiguous.Add(file.FileId);
+            if (file.FileId != 0 && SerialOf(file.Path) is { } serial && !seen.Add((serial, file.FileId)))
+                ambiguous.Add((serial, file.FileId));
         }
         var poolAt = new Dictionary<string, PoolFile>(StringComparer.OrdinalIgnoreCase);
         foreach (var file in pool)
             poolAt.TryAdd(file.Original.Path, file);
         foreach (var file in needed)
         {
-            if (file.FileId == 0 || ambiguous.Contains(file.FileId) || !records.TryGetValue(file.FileId, out var record)
+            if (file.FileId == 0 || SerialOf(file.Path) is not { } serial || ambiguous.Contains((serial, file.FileId))
+                || !records.TryGetValue((serial, file.FileId), out var record)
                 || string.Equals(record.Path, file.Path, StringComparison.OrdinalIgnoreCase)
                 || !poolAt.TryGetValue(record.Path, out var from) || from.Consumed
                 || !BackupSync.LooksSame((record.Length, record.WrittenUtc), (file.Length, file.WrittenUtc))
@@ -499,7 +506,7 @@ internal sealed class BackupPlanner(string sourceFolder, string backupFolder, Sc
     }
 
     private bool SamplesEqual(ScannedFile file, PoolFile candidate) =>
-        ContentVerifier.SamplesEqual(Path.Combine(sourceFolder, file.Path), Path.Combine(backupFolder, candidate.Original.Path), BackupSync.SampleBytes);
+        ContentVerifier.SamplesEqual(sourcePath(file.Path), backupPath(candidate.Original.Path), BackupSync.SampleBytes);
 
     private static bool SameName(ScannedFile file, PoolFile candidate) => string.Equals(file.Name, candidate.Name, StringComparison.OrdinalIgnoreCase);
 

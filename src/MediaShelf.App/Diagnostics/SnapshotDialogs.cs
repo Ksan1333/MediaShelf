@@ -50,6 +50,16 @@ internal sealed class SnapshotDialogs(string? renameTo) : IDialogService
         return null;
     }
 
+    public string? PromptLines(string heading, string message, string initial, string confirmText,
+        IReadOnlyList<string> examples, Func<string, string?> validate)
+    {
+        var dialog = new PromptDialog(heading, MaskBackupPath(message), initial, confirmText, examples, validate, multiline: true);
+        if (renameTo is not null)
+            dialog.InputBox.Text = initial.Length == 0 ? renameTo : initial + Environment.NewLine + renameTo; // 行を書き足したあとの状態（検証の結果）を描く
+        Captured = dialog;
+        return null;
+    }
+
     public string? Choose(string heading, string message, IReadOnlyList<string> options, string? selected, string confirmText)
     {
         Captured = new ChoiceDialog(heading, message, options, selected, confirmText);

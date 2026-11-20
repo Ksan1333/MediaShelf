@@ -38,6 +38,11 @@ public sealed class MirrorRow(MirrorPair pair, string sourceText, string targetT
     /// <summary>1 行目: フォルダーの名前だけ（「架空のセーブ → セーブの写し」）。</summary>
     public string Title => $"{NameOf(SourceText)}  →  {NameOf(TargetText)}";
 
+    /// <summary>除外の型がある（2026-11-20 段階⑤。あるときだけ行に出す）。</summary>
+    public bool HasExcludes => Pair.Excludes.Count > 0;
+
+    public string ExcludesText => HasExcludes ? $"除外 {Pair.Excludes.Count:N0} 件: {string.Join("　", Pair.Excludes)}" : "";
+
     private static string NameOf(string path) => System.IO.Path.GetFileName(System.IO.Path.TrimEndingDirectorySeparator(path)) is { Length: > 0 } name ? name : path;
 }
 
@@ -125,6 +130,32 @@ public sealed partial class ShellViewModel
     [RelayCommand]
     private Task RunMirrorAsync(MirrorRow? row) => row is null ? Task.CompletedTask : RunMirrorsAsync([row.Pair]);
 
+    /// <summary>除外の設定の説明（2026-11-20 段階⑤）。</summary>
+    public const string MirrorExcludesHelp =
+        "比べないものの型を、1 行に 1 つ、バックアップ元のフォルダーからの相対パスで書きます。\n"
+        + "* は名前の中の何文字でも、** はフォルダーをいくつでも、? は 1 文字に当たります。"
+        + "「\\」を含まない型はどのフォルダーの中の名前にも（例 Thumbs.db）、「\\」を含む型は組のフォルダーからの場所に当たります。"
+        + "「\\」で始めると組のフォルダーのすぐ下だけ、末尾を「\\」にするとそのフォルダーとその中です（例 Cache\\）。\n"
+        + "当たるものは、バックアップ元・バックアップ先のどちらでも比べず、写さず、ごみ箱フォルダーへも移しません（バックアップ先にもうあるものは、そのまま残ります）。";
+
+    /// <summary>行の「除外…」: 組の除外の型を決める（2026-11-20 段階⑤）。次に行う・照合するときから使う。</summary>
+    [RelayCommand]
+    private async Task EditMirrorExcludesAsync(MirrorRow? row)
+    {
+        if (row is null)
+            return;
+        var text = _dialogs.PromptLines("除外の設定", $"{MirrorExcludesHelp}\n組: {row.SourceText}  →  {row.TargetText}",
+            string.Join(Environment.NewLine, row.Pair.Excludes), "保存", BackupExclusions.Examples, BackupExclusions.Validate);
+        if (text is null)
+            return;
+        var patterns = BackupExclusions.Parse(text);
+        await Task.Run(() => _library.SetMirrorExcludes(row.Pair.Id, patterns));
+        StatusText = patterns.Count == 0
+            ? "完全バックアップの除外をなくしました（次に行うときから、全部を比べます）"
+            : $"完全バックアップの除外を {patterns.Count:N0} 件にしました（次に行う・照合するときから使います）";
+        await LoadBackupsAsync();
+    }
+
     /// <summary>ホームとバックアップの画面の「すべてバックアップ」: 完全バックアップをすべて行う（一覧を確かめてから）。</summary>
     [RelayCommand]
     private Task BackupEverythingAsync() => RunMirrorsAsync(_library.GetMirrorPairs());
@@ -164,27 +195,11 @@ public sealed partial class ShellViewModel
                     activity.Text = $"完全バックアップ: {view.Current}";
                 }
             });
-            List<MirrorPreview> previews;
+            // 2026-11-20 段階⑤: バックアップ先のドライブが同じ組はまとめて比べる（置き場を共有し、組の間で移したものもコピーせずに移す）
+            MirrorBatch batch;
             try
             {
-                previews = await Task.Run(() =>
-                {
-                    var list = new List<MirrorPreview>();
-                    int folders = 0, files = 0;
-                    foreach (var pair in pairs)
-                    {
-                        var last = default(BackupScanProgress);
-                        var offset = new ScanRelay(p =>
-                        {
-                            last = p;
-                            scan.Report(new BackupScanProgress(folders + p.Folders, files + p.Files));
-                        });
-                        list.Add(_library.PlanMirror(pair, cancel, offset));
-                        folders += last.Folders;
-                        files += last.Files;
-                    }
-                    return list;
-                });
+                batch = await Task.Run(() => _library.PlanMirrors(pairs, cancel, scan));
             }
             catch (OperationCanceledException)
             {
@@ -195,6 +210,7 @@ public sealed partial class ShellViewModel
             {
                 scanning = false;
             }
+            var previews = batch.Previews;
             var ready = previews.Where(p => p.Plan is not null).ToList();
             UiActivity.Mark("Mirror.Confirm"); // 2026-11-20 フリーズ対策の見張り（置き換えるものの大きさを画面のスレッドで読む。#3）
             var details = new List<string>();
@@ -218,7 +234,9 @@ public sealed partial class ShellViewModel
                     + (plan.Partials.Count > 0 ? $"・前に止まったときの途中のコピーを消す {plan.Partials.Count:N0} 件" : ""));
                 if (preview.FreeBytes is { } free && free < plan.CopyBytes + plan.DifferentBytes + MirrorSpaceMargin)
                     details.Add($"　× バックアップ先の空きが足りないかもしれません（空き {MoveExecutor.FormatBytes(free)}。行う前に、ごみ箱フォルダーの古いものを消すかを聞きます）");
-                AddLines(details, plan.Renames.Select(r => $"　→ {r.From}{(r.IsDirectory ? "\\" : "")} → {r.To}{(r.IsDirectory ? "\\" : "")}　… " + MoveReason(r)));
+                // 段階⑤: 別の組のバックアップ先から移すもの（まとめて比べたとき）は、移す元をバックアップ先の場所で出す
+                AddLines(details, plan.Renames.Select(r => $"　→ {(r.FromFolder is { } other ? System.IO.Path.Combine(other, r.From) : r.From)}{(r.IsDirectory ? "\\" : "")} → {r.To}{(r.IsDirectory ? "\\" : "")}　… "
+                    + MoveReason(r) + (r.FromFolder is null ? "" : "（別の組のバックアップ先から移す）")));
                 AddLines(details, plan.CopyGroups().Select(c => $"　＋ {c.Path}"
                     + (!c.IsDirectory ? "" : c.Files == 0 ? "\\（空のフォルダーを作る）" : $"\\（フォルダーごと {c.Files:N0} 件・{MoveExecutor.FormatBytes(c.Bytes)}）")));
                 AddLines(details, plan.Different.Select(d => $"　⇄ {d}　… 中身が違う → バックアップ元のものを写して照合してから、バックアップ先の古い方をごみ箱フォルダーへ移して置き換える"));
@@ -262,26 +280,24 @@ public sealed partial class ShellViewModel
             var errors = new List<string>();
             var trashFolders = new List<string>();
             var cancelled = false;
-            // 置き換えるものの大きさはバックアップ元のファイルの大きさ（RunMirror と同じ数え方。比べたときに数えてある）
-            int Files(MirrorPreview p) => p.Plan!.Renames.Count + p.Plan.ExtraFiles + p.Plan.Different.Count + p.Plan.CopyFiles;
-            long Bytes(MirrorPreview p) => p.Plan!.CopyBytes + p.Plan.DifferentBytes;
-            var sizes = ready.ToDictionary(p => p, p => (Files: Files(p), Bytes: Bytes(p)));
+            // 段階⑤: 行う単位は、バックアップ先のドライブが同じ組をまとめたもの（大きさ・件数は RunMirrorGroup と同じ数え方。比べたときに数えてある）
+            var groups = batch.Groups;
             // 2026-11-20 段階①: 空きが足りなければ、写す前にごみ箱フォルダーの古いものを消すかを聞く（同じドライブの中へ移すだけなので、ごみ箱フォルダーへ移しても空きは増えない）
-            foreach (var preview in ready)
+            foreach (var group in groups)
             {
-                if (await MakeRoomInMirrorTrashAsync(preview, sizes[preview].Bytes) is { } stop)
+                if (await MakeRoomInMirrorTrashAsync(group) is { } stop)
                 {
                     StatusText = stop;
                     return;
                 }
             }
             var watch = System.Diagnostics.Stopwatch.StartNew();
-            var totalFiles = sizes.Values.Sum(s => s.Files);
-            var totalBytes = sizes.Values.Sum(s => s.Bytes);
+            var totalFiles = groups.Sum(g => g.Files);
+            var totalBytes = groups.Sum(g => g.Bytes);
             int doneFiles = 0;
             long doneBytes = 0;
             var reporter = BackupProgressReporter("完全バックアップ");
-            foreach (var preview in ready)
+            foreach (var group in groups)
             {
                 if (cancel.IsCancellationRequested)
                 {
@@ -289,9 +305,9 @@ public sealed partial class ShellViewModel
                     break;
                 }
                 var progress = Offset(reporter, doneFiles, doneBytes, totalFiles, totalBytes);
-                var result = await Task.Run(() => _library.RunMirror(preview, progress, cancel));
-                doneFiles += sizes[preview].Files;
-                doneBytes += sizes[preview].Bytes;
+                var result = await Task.Run(() => _library.RunMirrorGroup(group, progress, cancel));
+                doneFiles += group.Files;
+                doneBytes += group.Bytes;
                 copied += result.Copied;
                 replaced += result.Replaced;
                 recycled += result.Recycled;
@@ -299,8 +315,7 @@ public sealed partial class ShellViewModel
                 failed += result.Failed;
                 copiedBytes += result.CopiedBytes;
                 errors.AddRange(result.Errors);
-                if (result.TrashFolder is { } trashFolder)
-                    trashFolders.Add(trashFolder);
+                trashFolders.AddRange(result.TrashFolders);
                 cancelled |= result.Cancelled;
             }
             StatusText = $"完全バックアップ{(cancelled ? "を中止しました" : "")}: 写した {copied:N0} 件・置き換えた {replaced:N0} 件・ごみ箱フォルダーへ {recycled:N0} 件"
@@ -322,26 +337,31 @@ public sealed partial class ShellViewModel
     }
 
     /// <summary>
-    /// バックアップ先の空きが写すもの（need バイト）に足りなければ、ごみ箱フォルダーの前の回の分を古い順に消すかを聞く（2026-11-20 段階①）。
+    /// バックアップ先の空きが写すもの（まとめた単位の全部の組の分）に足りなければ、ごみ箱フォルダーの前の回の分を古い順に消すかを聞く（2026-11-20 段階①）。
+    /// 段階⑤: 組が 2 つ以上なら（バックアップ先は同じドライブ）、それぞれのバックアップ先のごみ箱フォルダーの回を、日時の古い順に選ぶ。
     /// 消す・消さずに行うなら null、やめるならそのときの状態欄の文。ごみ箱フォルダーが空なら聞かない（写せないものは今までどおり失敗として数える）。
     /// </summary>
-    private async Task<string?> MakeRoomInMirrorTrashAsync(MirrorPreview preview, long need)
+    private async Task<string?> MakeRoomInMirrorTrashAsync(MirrorGroup group)
     {
-        if (preview.FreeBytes is not { } free || preview.TargetFolder is not { } target || free >= need + MirrorSpaceMargin)
+        var need = group.Bytes;
+        var targets = group.Members.Select(m => m.TargetFolder).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (group.Members[0].FreeBytes is not { } free || targets.Count == 0 || free >= need + MirrorSpaceMargin)
             return null;
         var shortage = need + MirrorSpaceMargin - free;
-        var runs = await Task.Run(() => _library.GetMirrorTrash(target));
+        var runs = await Task.Run(() => targets.SelectMany(t => _library.GetMirrorTrash(t).Select(r => (Target: t, Run: r)))
+            .OrderBy(r => r.Run.Name, StringComparer.Ordinal).ToList());
         if (runs.Count == 0)
             return null;
-        var picked = BackupTrash.OldestFor(runs, shortage);
-        var bytes = picked.Sum(r => r.Bytes);
-        var span = picked.Count == 1 ? picked[0].Name : $"{picked[0].Name} 〜 {picked[^1].Name}";
+        var picked = runs.Take(BackupTrash.OldestFor([.. runs.Select(r => r.Run)], shortage).Count).ToList();
+        var bytes = picked.Sum(r => r.Run.Bytes);
+        var span = picked.Count == 1 ? picked[0].Run.Name : $"{picked[0].Run.Name} 〜 {picked[^1].Run.Name}";
+        var place = targets.Count == 1 ? targets[0] : $"バックアップ先のドライブ（{targets[0]} など {targets.Count:N0} 組）";
         // 選ぶ項目は短く（選ぶ画面は折り返さない）、何を消すかは説明に書く
         var delete = $"古い {picked.Count:N0} 回分（{MoveExecutor.FormatBytes(bytes)}）を消してから行う";
         const string keep = "消さずに行う";
         var choice = _dialogs.Choose("バックアップ先の空きが足りません",
-            $"{target} の空きは {MoveExecutor.FormatBytes(free)} で、写すもの（{MoveExecutor.FormatBytes(need)}）に {MoveExecutor.FormatBytes(shortage)} 足りません。"
-            + $"バックアップ先のごみ箱フォルダー（{BackupSync.TrashFolderName}）にある前の回の分のうち、古い {picked.Count:N0} 回分（{span}・{picked.Sum(r => r.Files):N0} 件・"
+            $"{place} の空きは {MoveExecutor.FormatBytes(free)} で、写すもの（{MoveExecutor.FormatBytes(need)}）に {MoveExecutor.FormatBytes(shortage)} 足りません。"
+            + $"バックアップ先のごみ箱フォルダー（{BackupSync.TrashFolderName}）にある前の回の分のうち、古い {picked.Count:N0} 回分（{span}・{picked.Sum(r => r.Run.Files):N0} 件・"
             + $"{MoveExecutor.FormatBytes(bytes)}）を完全に削除して空きを作れます（消したものは戻せません）。"
             + (bytes < shortage ? "全部消しても足りません。" : "")
             + "消さずに行うと、入りきらないものは写せません。",
@@ -350,16 +370,11 @@ public sealed partial class ShellViewModel
             return "完全バックアップをやめました";
         if (choice != delete)
             return null;
-        var errors = await Task.Run(() => picked.Select(r => (r.Name, Error: _library.DeleteMirrorTrash(target, r))).Where(r => r.Error is not null).ToList());
+        var errors = await Task.Run(() => picked.Select(r => (r.Run.Name, Error: _library.DeleteMirrorTrash(r.Target, r.Run))).Where(r => r.Error is not null).ToList());
         if (errors.Count > 0 && !_dialogs.Confirm("ごみ箱フォルダーの一部を消せませんでした", "消せなかったものは残しました。このまま続けますか（入りきらないものは写せません）。",
                 [.. errors.Select(e => $"{e.Name}: {e.Error}")], "続ける"))
             return "完全バックアップをやめました（ごみ箱フォルダーの一部を消せませんでした）";
         return null;
-    }
-
-    private sealed class ScanRelay(Action<BackupScanProgress> report) : IProgress<BackupScanProgress>
-    {
-        public void Report(BackupScanProgress value) => report(value);
     }
 
     /// <summary>確認の画面の「→」の行の理由（2026-11-20 段階③: どの規則で移すと決めたか）。</summary>

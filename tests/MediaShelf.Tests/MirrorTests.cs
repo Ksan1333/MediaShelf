@@ -866,6 +866,227 @@ public sealed class MirrorTests : IDisposable
         Assert.StartsWith("完全バックアップを足せませんでした: バックアップ先にドライブのいちばん上", shell.StatusText);
     }
 
+    /// <summary>2026-11-20 段階⑤: 除外の型（組のフォルダーからの相対パス。名前だけの型はどの階層にも、末尾の \** はフォルダー自身にも当たる）。</summary>
+    [Fact]
+    public void Exclusions_MatchRelativePathsByThePatternRules()
+    {
+        var exclusions = new BackupExclusions([@"**\Cache\**", " *.tmp ", "Thumbs.db", ".ksanhub/**/webview/**", @"\メモ.txt", @"記録\", "", "*.TMP"]);
+
+        Assert.Equal([@"**\Cache\**", "*.tmp", "Thumbs.db", @".ksanhub\**\webview\**", @"\メモ.txt", @"記録\"], exclusions.Patterns);
+        string[] excluded = ["Cache", @"a\b\cache\x.bin", "書きかけ.TMP", @"a\書きかけ.tmp", @"a\Thumbs.db", @".ksanhub\Kiln\webview",
+            @".ksanhub\Kiln\webview\EBWebView\x.dat", "メモ.txt", "記録", @"a\記録\b.sav"];
+        string[] kept = [@"a\Cached\x.bin", "x.tmp2", @".ksanhub\Kiln\settings.json", @"a\.ksanhub\Kiln\webview\x", @"a\メモ.txt", "記録.sav"];
+        Assert.All(excluded, p => Assert.True(exclusions.Excludes(p), p));
+        Assert.All(kept, p => Assert.False(exclusions.Excludes(p), p));
+        Assert.True(BackupExclusions.None.IsEmpty);
+        Assert.Equal(["*.tmp", "Thumbs.db"], BackupExclusions.Parse("*.tmp\r\n\r\n Thumbs.db \r\n*.tmp"));
+        Assert.Null(BackupExclusions.Validate("*.tmp\r\n\r\n" + @"**\Cache\**"));
+        Assert.Equal("2 行目: ドライブ名（:）は書けません。組のフォルダーからの相対パスで書きます", BackupExclusions.Validate("*.tmp\n" + @"D:\写し\*.tmp"));
+        Assert.StartsWith("1 行目: 「.」「..」", BackupExclusions.Validate(@"..\外"));
+        Assert.StartsWith(@"1 行目: \\ で始まる場所", BackupExclusions.Validate(@"\\サーバー\共有"));
+    }
+
+    /// <summary>
+    /// 2026-11-20 段階⑤: 除外の型に当たるものは、両側とも比べない・写さない・ごみ箱フォルダーへ移さない（バックアップ先にあるものは残す）。
+    /// 中に除外したものがあるバックアップ先だけのフォルダーは、フォルダーごとは移さず、除外していないものだけを移す。照合もしない。
+    /// </summary>
+    [Fact]
+    public void Run_LeavesExcludedItemsAloneOnBothSides()
+    {
+        Write(Path.Combine(_source, "a.sav"), [1]);
+        Write(Path.Combine(_source, "書きかけ.tmp"), [2]);
+        Write(Path.Combine(_source, @"作品\Cache\縮小.bin"), [3]);
+        Write(Path.Combine(_source, @"作品\本体.sav"), [4]);
+        Backed(@"作品\本体.sav", @"作品\本体.sav");
+        Write(Path.Combine(_target, @"作品\Cache\古い縮小.bin"), [5]);
+        Write(Path.Combine(_target, "前の書きかけ.tmp"), [6]);
+        Write(Path.Combine(_target, @"消した作品\Cache\縮小.bin"), [7]);
+        Write(Path.Combine(_target, @"消した作品\本体.sav"), [8]);
+        Assert.Null(_library.AddMirrorPair(_source, _target));
+        _library.SetMirrorExcludes(_library.GetMirrorPairs().Single().Id, [@"**\Cache\**", "*.tmp", "*.TMP", " "]);
+        var pair = _library.GetMirrorPairs().Single();
+        Assert.Equal([@"**\Cache\**", "*.tmp"], pair.Excludes);
+
+        var preview = Plan();
+        var plan = preview.Plan!;
+        Assert.Equal(["a.sav"], plan.Copies.Select(c => c.Path));
+        Assert.Equal([@"消した作品\本体.sav"], plan.Extras.Select(e => e.Path)); // フォルダーごとではなく、除外していないものだけ
+        Assert.Equal(1, plan.SameFiles);
+        Assert.Empty(plan.Folders); // 作品\Cache は作らない
+
+        var result = _library.RunMirror(preview);
+
+        Assert.Equal((1, 0, 1, 0), (result.Copied, result.Replaced, result.Recycled, result.Failed));
+        Assert.False(File.Exists(Path.Combine(_target, "書きかけ.tmp"))); // 写さない
+        Assert.False(File.Exists(Path.Combine(_target, @"作品\Cache\縮小.bin")));
+        Assert.True(File.Exists(Path.Combine(_target, @"作品\Cache\古い縮小.bin"))); // バックアップ先にあるものは残す
+        Assert.True(File.Exists(Path.Combine(_target, "前の書きかけ.tmp")));
+        Assert.True(File.Exists(Path.Combine(_target, @"消した作品\Cache\縮小.bin")));
+        Assert.False(File.Exists(Path.Combine(_target, @"消した作品\本体.sav")));
+        Assert.Equal([8], File.ReadAllBytes(Path.Combine(TrashRun(), @"消した作品\本体.sav")));
+        Assert.True(Plan().Plan!.IsInSync); // 次も、除外したものは比べない
+
+        // 照合も、除外したものは読まない
+        Assert.Equal(["a.sav", @"作品\本体.sav"], _library.PlanMirrorVerify(pair).Files.Select(f => f.Path));
+    }
+
+    /// <summary>
+    /// 2026-11-20 段階⑤: 「すべてバックアップ」では、バックアップ先のドライブが同じ組をまとめて比べる。ある組のバックアップ元から別の組のバックアップ元へ移した
+    /// フォルダー・ファイルは、コピーせずにバックアップ先の中で移す（置き場を共有する）。確認の画面には、移す元を別の組のバックアップ先の場所で出す。
+    /// 実行の記録は組ごと、ごみ箱フォルダーも組ごと（それぞれのバックアップ先の中）。
+    /// </summary>
+    [Fact]
+    public async Task BackupEverything_MovesWhatWasMovedBetweenPairsInsteadOfCopyingIt()
+    {
+        var otherSource = Directory.CreateDirectory(_temp.Combine("E", "架空の別のセーブ")).FullName;
+        var otherTarget = Directory.CreateDirectory(_temp.Combine("D", "写し", "架空の別のセーブ")).FullName;
+        // 1 つ目の組から 2 つ目の組へ移したフォルダー（中のファイルが全部同じ: 規則 3）とファイル（名前・大きさ・更新日時が同じ: 規則 4）
+        Write(Path.Combine(otherSource, @"移した作品\1.sav"), Big(1));
+        Write(Path.Combine(otherSource, @"移した作品\2.sav"), Big(2));
+        Write(Path.Combine(otherSource, "移したセーブ.sav"), Big(3));
+        foreach (var name in new[] { @"移した作品\1.sav", @"移した作品\2.sav", "移したセーブ.sav" })
+        {
+            Write(Path.Combine(_target, name), File.ReadAllBytes(Path.Combine(otherSource, name)));
+            File.SetLastWriteTimeUtc(Path.Combine(_target, name), File.GetLastWriteTimeUtc(Path.Combine(otherSource, name)));
+        }
+        Write(Path.Combine(_source, "残る.sav"), [9]);
+        Backed("残る.sav", "残る.sav");
+        Write(Path.Combine(_target, "要らない.sav"), [8]);
+        Assert.Null(_library.AddMirrorPair(_source, _target));
+        Assert.Null(_library.AddMirrorPair(otherSource, otherTarget));
+        var copied = new List<string>();
+        var library = NewLibrary(afterFileCopied: copied.Add);
+        var dialogs = new Dialogs { ConfirmResults = new Queue<bool>([true]) };
+        var shell = TestShell.Flat(new ShellViewModel(library, new Opener(), dialogs));
+        shell.Reload();
+
+        await shell.BackupEverythingCommand.ExecuteAsync(null);
+
+        Assert.Contains(dialogs.LastDetails, d => d.StartsWith($@"　→ {Path.Combine(_target, "移した作品")}\ → 移した作品\　… フォルダーの名前が変わった・移した", StringComparison.Ordinal)
+            && d.EndsWith("（別の組のバックアップ先から移す）", StringComparison.Ordinal));
+        Assert.Contains(dialogs.LastDetails, d => d == $"　→ {Path.Combine(_target, "移したセーブ.sav")} → 移したセーブ.sav　… 名前・大きさ・更新日時が同じ → バックアップ先の中で移す（別の組のバックアップ先から移す）");
+        Assert.DoesNotContain(dialogs.LastDetails, d => d.Contains("－ 移した", StringComparison.Ordinal) || d.Contains("＋ 移した", StringComparison.Ordinal));
+        Assert.Equal("完全バックアップ: 写した 0 件・置き換えた 0 件・ごみ箱フォルダーへ 1 件・バックアップ先の中で移した 2 件", shell.StatusText);
+        Assert.Empty(copied); // コピーしない
+        Assert.Equal(Tree(_source), Backup());
+        Assert.Equal(Tree(otherSource), Tree(otherTarget));
+        Assert.Equal([8], File.ReadAllBytes(Path.Combine(TrashRun(), "要らない.sav")));
+        Assert.False(Directory.Exists(Path.Combine(otherTarget, BackupSync.TrashFolderName))); // 移すものがなかった組には作らない
+        var runs = _library.GetMirrorRuns();
+        Assert.All(_library.GetMirrorPairs(), p => Assert.Equal(BackupRun.Done, runs[p.Id].State));
+    }
+
+    /// <summary>
+    /// 2026-11-20 段階⑤: 組をまたいで名前も変えたもの（同じドライブのバックアップ元の間で移した）は、前回のファイル ID で見つけて移す
+    /// （規則 2。ID はボリュームのシリアル番号と組にして引く）。まとめて比べた計画は、組ごとの RunMirror では行わない。
+    /// </summary>
+    [Fact]
+    public void PlanMirrors_FindsAFileMovedToAnotherPairAndRenamed_ByItsFileId()
+    {
+        var ids = new FakeFileIds();
+        var library = NewLibrary(fileIds: ids);
+        var otherSource = Directory.CreateDirectory(_temp.Combine("E", "架空の別のセーブ")).FullName;
+        var otherTarget = Directory.CreateDirectory(_temp.Combine("D", "写し", "架空の別のセーブ")).FullName;
+        Write(Path.Combine(_source, "録画.ts"), Big(1));
+        Write(Path.Combine(_source, "残る.sav"), [1]);
+        Write(Path.Combine(otherSource, "前からある.sav"), [2]);
+        Assert.Null(library.AddMirrorPair(_source, _target));
+        Assert.Null(library.AddMirrorPair(otherSource, otherTarget));
+        Assert.Equal(3, library.RunMirrorGroup(Assert.Single(library.PlanMirrors(library.GetMirrorPairs()).Groups)).Copied);
+
+        ids.Move(Path.Combine(_source, "録画.ts"), Path.Combine(otherSource, @"まとめ\番組.mp4"));
+        var batch = library.PlanMirrors(library.GetMirrorPairs());
+
+        var other = batch.Previews.Single(p => p.SourceFolder == otherSource);
+        var move = Assert.Single(other.Plan!.Renames);
+        Assert.Equal(("録画.ts", @"まとめ\番組.mp4", 2, (string?)_target), (move.From, move.To, move.Rule, move.FromFolder));
+        Assert.Empty(other.Plan.Copies);
+        Assert.Empty(batch.Previews.Single(p => p.SourceFolder == _source).Plan!.Extras);
+        Assert.Equal("ほかの組とまとめて比べた計画です（まとめて行ってください）", Assert.Single(library.RunMirror(other).Errors));
+
+        var progress = new Collect();
+        var result = library.RunMirrorGroup(Assert.Single(batch.Groups), progress);
+
+        Assert.Equal((1, 0, 0, 0), (result.Renamed, result.Copied, result.Recycled, result.Failed));
+        Assert.Equal(Tree(_source), Backup());
+        Assert.Equal(Tree(otherSource), Tree(otherTarget));
+        Assert.All(library.PlanMirrors(library.GetMirrorPairs()).Previews, p => Assert.True(p.Plan!.IsInSync));
+        // 進み具合には、組の番号ではなくバックアップ先のフォルダーの名前から出す
+        Assert.Contains(progress.Reports, r => r.Current == @"架空の別のセーブ\まとめ\番組.mp4");
+        Assert.DoesNotContain(progress.Reports, r => r.Current?.StartsWith(@"1\", StringComparison.Ordinal) == true);
+    }
+
+    /// <summary>
+    /// 2026-11-20 段階⑤: まとめて比べても、バックアップ元が空なのにバックアップ先のものをごみ箱フォルダーへ移すことになる組は行わない（ほかの組は行う）。
+    /// 行わない組のバックアップ先のものは、ほかの組へ移さない（そのまま残し、ほかの組には写す）。
+    /// </summary>
+    [Fact]
+    public void PlanMirrors_RefusesOnlyThePairWhoseSourceIsEmpty_AndDoesNotTakeItsBackup()
+    {
+        var otherSource = Directory.CreateDirectory(_temp.Combine("E", "架空の別のセーブ")).FullName;
+        var otherTarget = Directory.CreateDirectory(_temp.Combine("D", "写し", "架空の別のセーブ")).FullName;
+        Write(Path.Combine(otherSource, "移したセーブ.sav"), [1, 2, 3]);
+        Write(Path.Combine(_target, "移したセーブ.sav"), [1, 2, 3]);
+        File.SetLastWriteTimeUtc(Path.Combine(_target, "移したセーブ.sav"), File.GetLastWriteTimeUtc(Path.Combine(otherSource, "移したセーブ.sav")));
+        Write(Path.Combine(_target, "残す.sav"), [4]);
+        Assert.Null(_library.AddMirrorPair(_source, _target));
+        Assert.Null(_library.AddMirrorPair(otherSource, otherTarget));
+
+        var batch = _library.PlanMirrors(_library.GetMirrorPairs());
+
+        var first = batch.Previews.Single(p => p.SourceFolder == _source);
+        Assert.StartsWith("バックアップ元のフォルダーが空です", first.Error);
+        Assert.Null(first.Plan);
+        var other = batch.Previews.Single(p => p.SourceFolder == otherSource);
+        Assert.Equal(["移したセーブ.sav"], other.Plan!.Copies.Select(c => c.Path)); // 行わない組のバックアップ先からは移さない
+        Assert.Empty(other.Plan.Renames);
+        var group = Assert.Single(batch.Groups);
+        Assert.Equal([other], group.Members);
+
+        var result = _library.RunMirrorGroup(group);
+
+        Assert.Equal((1, 0, 0, 0), (result.Copied, result.Renamed, result.Recycled, result.Failed));
+        Assert.Equal(Tree(otherSource), Tree(otherTarget));
+        Assert.True(File.Exists(Path.Combine(_target, "移したセーブ.sav")));
+        Assert.True(File.Exists(Path.Combine(_target, "残す.sav")));
+        Assert.False(_library.GetMirrorRuns().ContainsKey(first.Pair.Id)); // 行わなかった組の記録は残さない
+    }
+
+    /// <summary>2026-11-20 段階⑤: 行の「除外…」で、組の除外の型を 1 行に 1 つ書く（例をクリックで足せる。書けない型は保存できない）。行に今の型を出す。</summary>
+    [Fact]
+    public async Task Shell_EditsTheExclusionsOfAPair()
+    {
+        Assert.Null(_library.AddMirrorPair(_source, _target));
+        var dialogs = new Dialogs { LinesResults = new Queue<string?>([" *.tmp \r\n\r\n" + @"**\Cache\**" + "\r\n*.tmp", null, ""]) };
+        var shell = TestShell.Flat(new ShellViewModel(_library, new Opener(), dialogs));
+        shell.Reload();
+        shell.LoadBackups();
+        Assert.False(Assert.Single(shell.Mirrors).HasExcludes);
+
+        await shell.EditMirrorExcludesCommand.ExecuteAsync(shell.Mirrors[0]);
+
+        Assert.Equal("除外の設定", dialogs.LinesHeading);
+        Assert.Equal("", dialogs.LinesInitial);
+        Assert.Equal(BackupExclusions.Examples, dialogs.LinesExamples);
+        Assert.NotNull(dialogs.LinesValidate!(@"D:\写し\*.tmp"));
+        Assert.Equal(["*.tmp", @"**\Cache\**"], _library.GetMirrorPairs().Single().Excludes);
+        Assert.Equal("完全バックアップの除外を 2 件にしました（次に行う・照合するときから使います）", shell.StatusText);
+        var row = Assert.Single(shell.Mirrors);
+        Assert.True(row.HasExcludes);
+        Assert.Equal(@"除外 2 件: *.tmp　**\Cache\**", row.ExcludesText);
+
+        // キャンセルすると変えない。開くと今の型が入っている
+        await shell.EditMirrorExcludesCommand.ExecuteAsync(row);
+        Assert.Equal("*.tmp" + Environment.NewLine + @"**\Cache\**", dialogs.LinesInitial);
+        Assert.Equal(2, _library.GetMirrorPairs().Single().Excludes.Count);
+
+        // 空にすると除外をなくす
+        await shell.EditMirrorExcludesCommand.ExecuteAsync(shell.Mirrors[0]);
+        Assert.Empty(_library.GetMirrorPairs().Single().Excludes);
+        Assert.False(Assert.Single(shell.Mirrors).HasExcludes);
+        Assert.StartsWith("完全バックアップの除外をなくしました", shell.StatusText);
+    }
+
     /// <summary>同じスレッドで受け取る進み具合（Progress は別のスレッドに送るので、テストでは順番が崩れる）。</summary>
     private sealed class Collect : IProgress<BackupCopyProgress>
     {
@@ -1658,6 +1879,27 @@ public sealed class MirrorTests : IDisposable
         public IReadOnlyList<string> LastDetails { get; private set; } = [];
 
         public string? PickFolder(string title) => _folders.TryDequeue(out var folder) ? folder : null;
+
+        /// <summary>PromptLines の答え（null はキャンセル）。</summary>
+        public Queue<string?> LinesResults { get; init; } = new();
+
+        public string? LinesHeading { get; private set; }
+
+        public string? LinesInitial { get; private set; }
+
+        public IReadOnlyList<string> LinesExamples { get; private set; } = [];
+
+        public Func<string, string?>? LinesValidate { get; private set; }
+
+        public string? PromptLines(string heading, string message, string initial, string confirmText,
+            IReadOnlyList<string> examples, Func<string, string?> validate)
+        {
+            LinesHeading = heading;
+            LinesInitial = initial;
+            LinesExamples = examples;
+            LinesValidate = validate;
+            return LinesResults.TryDequeue(out var text) ? text : null;
+        }
 
         public string? PromptRename(string heading, string currentName, string? extension, Func<string, RenamePreview> preview) => null;
 
