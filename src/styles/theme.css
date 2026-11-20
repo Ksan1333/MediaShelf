@@ -685,6 +685,50 @@ input[type="range"] {
   color: var(--sub);
 }
 
+/* 焼成の画面の「本文の道具」のネガティブ（自分で書き換えられる。2026-11-20） */
+.own-negative-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.own-negative-head > label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.own-negative-state {
+  font-size: 13px;
+  color: var(--sub);
+}
+
+.own-negative-state.own {
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.own-negative-head > .btn {
+  margin-left: auto;
+}
+
+.own-negative-text {
+  min-height: 72px;
+  font-size: 13px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.own-negative-text.own {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.own-negative-note {
+  margin: 0;
+  font-size: 13px;
+}
+
 /* 窯出しの★の絞り込み: チェックボックスの札を並べ、いくつでも選ぶ（2026-11-20。前はプルダウン） */
 .star-filter {
   flex: 0 1 auto;

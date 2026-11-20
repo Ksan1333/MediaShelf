@@ -94,6 +94,8 @@ interface PartsPick {
 
 const PARTS_STORE = "kiln.fire.parts";
 const LAST_STORE = "kiln.fire.last";
+/** 自分で書いたネガティブを使っている間の、プリセット・取り込んだネガティブの札の説明 */
+const OWN_NEGATIVE_LOCK = "自分で書いたネガティブを使っている間は足せません（下の「ルールに戻す」で使えます）";
 
 /** 焼成の画面の設定（再起動しても前回のまま始めるため、この PC の WebView に覚える）。シード・枚数・上限は覚えない */
 interface LastFire {
@@ -119,6 +121,8 @@ interface LastFire {
   presetNames: string[];
   importedNegative: string | null;
   useImportedNegative: boolean;
+  /** 自分で書いたネガティブ（null ならルールで作ったものを使う） */
+  ownNegative: string | null;
   sizeOverride: [number, number] | null;
   handSize: boolean;
   initFull: null | "same" | "shrunk";
@@ -149,6 +153,7 @@ function parseLastFire(text: string | null): Partial<LastFire> {
     if (raw.hires === null || (raw.hires && typeof raw.hires === "object" && !Array.isArray(raw.hires))) out.hires = raw.hires;
     if (raw.hiresSource === null || typeof raw.hiresSource === "string") out.hiresSource = raw.hiresSource;
     if (raw.importedNegative === null || typeof raw.importedNegative === "string") out.importedNegative = raw.importedNegative;
+    if (raw.ownNegative === null || typeof raw.ownNegative === "string") out.ownNegative = raw.ownNegative;
     if (raw.sizeOverride === null || pair(raw.sizeOverride)) out.sizeOverride = raw.sizeOverride;
     if (raw.initFull === null || raw.initFull === "same" || raw.initFull === "shrunk") out.initFull = raw.initFull;
     if (raw.workflowId === null || typeof raw.workflowId === "number") out.workflowId = raw.workflowId;
@@ -337,6 +342,9 @@ export function FireScreen({
   // Civitai から取り込んだネガティブ（押して外せる）
   const [importedNegative, setImportedNegative] = useState<string | null>(last.importedNegative ?? null);
   const [useImportedNegative, setUseImportedNegative] = useState(last.useImportedNegative ?? true);
+  // 自分で書いたネガティブ（2026-11-20）。null ならルール（ベースモデルの既定・プリセット・取り込んだもの）で作ったものを使い、
+  // 文字にしたらそのまま使う（本文・ベースモデル・プリセットを変えても変えない。「ルールに戻す」で null に）
+  const [ownNegative, setOwnNegative] = useState<string | null>(last.ownNegative ?? null);
   const extraNegative = [
     ...negativePresets.filter((p) => presetNames.includes(p.name)).map((p) => p.tags),
     ...(importedNegative && useImportedNegative ? [importedNegative] : []),
@@ -721,6 +729,8 @@ export function FireScreen({
     if (p.negative !== undefined) {
       setImportedNegative(p.negative.trim() || null);
       setUseImportedNegative(true);
+      // 取り込んだネガティブを効かせるため、自分で書いたネガティブはやめてルールに戻す
+      setOwnNegative(null);
     }
     // 素材画面・Civitai から来る名前は / 区切り。ComfyUI の一覧の書き方（Windows では \ 区切り）に合わせる。
     // 一覧にないもの（ダウンロード中など）もそのまま入れ、一覧が変わったら当てはめ直す
@@ -1311,7 +1321,8 @@ export function FireScreen({
     const [width, height] = over.size ?? [fireW, fireH];
     return {
       positive: c.positive,
-      negative: c.negative,
+      // 自分で書いたネガティブがあれば、それをそのまま使う
+      negative: ownNegative ?? c.negative,
       seed,
       steps,
       cfg,
@@ -1654,6 +1665,7 @@ export function FireScreen({
     presetNames,
     importedNegative,
     useImportedNegative,
+    ownNegative,
     sizeOverride,
     handSize,
     initFull,
@@ -1902,7 +1914,14 @@ export function FireScreen({
               title="本文の道具"
               defaultOpen
               remember={false}
-              summary={[presetNames.length + (importedNegative && useImportedNegative ? 1 : 0) > 0 ? `ネガティブ +${presetNames.length + (importedNegative && useImportedNegative ? 1 : 0)}` : "", "キャラクター・改善案・レシピに保存"]
+              summary={[
+                ownNegative != null
+                  ? "ネガティブは自分で書いたもの"
+                  : presetNames.length + (importedNegative && useImportedNegative ? 1 : 0) > 0
+                    ? `ネガティブ +${presetNames.length + (importedNegative && useImportedNegative ? 1 : 0)}`
+                    : "",
+                "キャラクター・改善案・レシピに保存",
+              ]
                 .filter(Boolean)
                 .join("・")}
             >
@@ -1940,7 +1959,8 @@ export function FireScreen({
                         type="button"
                         className={`chip toggle-chip${on ? " on" : ""}`}
                         aria-pressed={on}
-                        title={p.tags}
+                        title={ownNegative != null ? OWN_NEGATIVE_LOCK : p.tags}
+                        disabled={ownNegative != null}
                         onClick={() => setPresetNames((cur) => (on ? cur.filter((n) => n !== p.name) : [...cur, p.name]))}
                       >
                         {on ? "✓ " : ""}
@@ -1954,7 +1974,8 @@ export function FireScreen({
                         type="button"
                         className={`chip toggle-chip${useImportedNegative ? " on" : ""}`}
                         aria-pressed={useImportedNegative}
-                        title={importedNegative}
+                        title={ownNegative != null ? OWN_NEGATIVE_LOCK : importedNegative}
+                        disabled={ownNegative != null}
                         onClick={() => setUseImportedNegative((on) => !on)}
                       >
                         {useImportedNegative ? "✓ " : ""}
@@ -1973,6 +1994,38 @@ export function FireScreen({
                   )}
                 </div>
               )}
+              {/* ネガティブを自分で書き換える（2026-11-20）。ふだんはルールで作ったものを出し、書き換えたらそのまま使う */}
+              <div className="field own-negative">
+                <div className="own-negative-head">
+                  <label htmlFor="own-negative">ネガティブ</label>
+                  <span className={`own-negative-state${ownNegative != null ? " own" : ""}`}>
+                    {ownNegative != null
+                      ? ownNegative.trim()
+                        ? "自分で書いたものを、そのまま使います"
+                        : "空なので、ネガティブなしで焼きます"
+                      : "ルールで作ったもの（書き換えると、そのまま使います）"}
+                  </span>
+                  {ownNegative != null && (
+                    <button type="button" className="btn small" onClick={() => setOwnNegative(null)} title="書いたものを捨てて、ベースモデルのルール・プリセット・取り込んだもので作ったネガティブに戻します">
+                      ルールに戻す
+                    </button>
+                  )}
+                </div>
+                <textarea
+                  id="own-negative"
+                  className={`textarea own-negative-text${ownNegative != null ? " own" : ""}`}
+                  rows={3}
+                  spellCheck={false}
+                  value={ownNegative ?? composed?.negative ?? ""}
+                  placeholder={composed && !composed.negative ? "このモデルではネガティブを使いません（書けば、そのまま使います）" : "例: lowres, bad hands, worst quality"}
+                  onChange={(e) => setOwnNegative(e.target.value)}
+                />
+                <p className="muted own-negative-note">
+                  {ownNegative != null
+                    ? "本文・ベースモデル・上のプリセットを変えても、書いたものは変わりません。Civitai などから設定を読み込むと、ルールに戻ります。"
+                    : "ベースモデルの既定に、上で選んだプリセット・取り込んだネガティブを足し、本文と矛盾するものを外したものです。"}
+                </p>
+              </div>
               <div className="row-actions">
                 {saveName === null ? (
                   <button type="button" className="btn" onClick={() => setSaveName("")} disabled={!body.trim()} title="今の本文とベースモデルを、窯出しの「レシピ」に保存します">
@@ -2020,10 +2073,14 @@ export function FireScreen({
                   </p>
                   <div className="row-actions">
                     <span className="muted">ネガティブ</span>
-                    {composed.removed_from_negative.length > 0 && <span className="chip">本文と矛盾するため除外: {composed.removed_from_negative.join(", ")}</span>}
+                    {ownNegative != null ? (
+                      <span className="chip">自分で書いたもの（「本文の道具」で書き換え・ルールに戻す）</span>
+                    ) : (
+                      composed.removed_from_negative.length > 0 && <span className="chip">本文と矛盾するため除外: {composed.removed_from_negative.join(", ")}</span>
+                    )}
                   </div>
                   <p className="code" style={{ color: "var(--sub)" }}>
-                    {composed.negative || "（このモデルではネガティブを使いません）"}
+                    {ownNegative != null ? ownNegative.trim() || "（空なので、ネガティブなしで焼きます）" : composed.negative || "（このモデルではネガティブを使いません）"}
                   </p>
                 </>
               ) : (
