@@ -16,6 +16,12 @@ namespace MediaShelf.App.Services;
 /// </summary>
 public sealed record DuplicateFile(string FullPath, string BaseName, string RelativePath, long Size, string Stamp, bool IsKept, DateTime CreatedUtc)
 {
+    /// <summary>
+    /// 場所の種類（2026-11-20 重複画面の段階②。自動で選ぶ規則「ライブラリの中」で、整理対象 → 新着の整理 → ライブラリの外の順に残す）。
+    /// 探したときのフォルダーの設定で決める（保管は IsKept）。
+    /// </summary>
+    public DuplicatePlace Place { get; init; } = DuplicatePlace.Outside;
+
     /// <summary>更新日時（UTC。Stamp が読めなければ DateTime.MinValue）。</summary>
     public DateTime ModifiedUtc => long.TryParse(Stamp, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var ticks)
         && ticks >= DateTime.MinValue.Ticks && ticks <= DateTime.MaxValue.Ticks
@@ -206,10 +212,12 @@ public sealed partial class LibraryService
         var sets = result.Groups.Select(g => new DuplicateSet(g.Hash, g.Size, g.Files.Select(f =>
         {
             var (root, file) = byKey[f.Key];
-            var kept = LibraryPlace(libraryRoots, file.FullName) is { } place
-                && policies.Resolve(place.RootId, place.RelativePath).Handling == FolderHandling.Keep;
+            var handling = LibraryPlace(libraryRoots, file.FullName) is { } place ? policies.Resolve(place.RootId, place.RelativePath).Handling : (FolderHandling?)null;
             return new DuplicateFile(file.FullName, Path.GetFileName(root) is { Length: > 0 } name ? name : root, Path.GetRelativePath(root, file.FullName),
-                file.Length, f.Stamp, kept, file.CreationTimeUtc);
+                file.Length, f.Stamp, handling == FolderHandling.Keep, file.CreationTimeUtc)
+            {
+                Place = handling switch { null => DuplicatePlace.Outside, FolderHandling.Inbox => DuplicatePlace.Inbox, _ => DuplicatePlace.Organize },
+            };
         }).ToList())).ToList();
         unreadable.AddRange(result.Unreadable);
         return new DuplicateScan(sets, found.Count, unreadable, result.Cancelled, missing, skipped);

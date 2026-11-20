@@ -138,10 +138,17 @@ public static class SnapshotScenario
                         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
                         File.Copy(Path.Combine(root, from), target);
                     }
+                    // 2026-11-20 重複画面の段階②: 写真は撮った日に作られたことにする（写しは今日作られるので、自動で選ぶと「日時（作成）」で元を残す）
+                    var shot = new DateTime(2024, 1, 1, 3, 0, 0, DateTimeKind.Utc);
+                    File.SetCreationTimeUtc(Path.Combine(root, @"60_picture\@camera\20240101_120000_1.jpg"), shot);
+                    File.SetCreationTimeUtc(Path.Combine(root, @"60_picture\@camera\20240101_120005_2.jpg"), shot);
                     CopyDemo(@"60_picture\@camera\20240101_120000_1.jpg", @"60_picture\スマホの写し\20240101_120000_1.jpg");
                     CopyDemo(@"60_picture\@camera\20240101_120005_2.jpg", @"60_picture\スマホの写し\20240101_120005_2.jpg");
                     CopyDemo(@"60_picture\架空のCG集\001.png", @"60_picture\スマホの写し\CG_001.png");
                     CopyDemo(@"60_picture\架空のCG集\001.png", @"50_game\おまけ\001.png");
+                    // 作成日時まで元と同じ写し（自動で選んでも「同じ日時」で決まらない組の見本）
+                    CopyDemo(@"60_picture\@camera\20240101_120005_2.jpg", @"60_picture\旅行\20240101_120005_2.jpg");
+                    File.SetCreationTimeUtc(Path.Combine(root, @"60_picture\旅行\20240101_120005_2.jpg"), shot);
                     library.ScanRoot(library.GetRoots().Single());
                 }
                 // 音楽フォルダーの見本（v0.25.0）: 音楽のフォルダーを開いて描くときだけ、架空のアルバムを足して音楽フォルダーにする
@@ -366,8 +373,8 @@ public static class SnapshotScenario
                     foreach (var root in library.GetRoots().Where(r => r.CurrentPath is not null))
                         shell.AddDuplicateFolderPath(root.CurrentPath!);
                     shell.FindDuplicates();
-                    if (shell.DuplicateGroups.SelectMany(g => g.Files).FirstOrDefault(f => f.FolderText.EndsWith("スマホの写し", StringComparison.Ordinal)) is { } copy)
-                        shell.SelectDuplicateFolderCommand.Execute(copy);
+                    // 2026-11-20 重複画面の段階②: 「自動で選ぶ」を押した状態（「残す」の札・決め方の理由・決まっていない組の数）。前はスマホの写しのフォルダーを選んだ状態
+                    Wait(shell.AutoSelectDuplicatesAsync());
                     shell.LoadDuplicateThumbnails();
                     if (options.Preview)
                         shell.ShowFindingForSnapshot(); // v1.12.0: -Preview は探している途中（手順・割合・残り時間）
@@ -892,7 +899,7 @@ public static class SnapshotScenario
             "mirror" or "mirror-end" => shell.BackupEverythingCommand.ExecuteAsync(null), // v1.2.0: 完全バックアップの確認（--page バックアップ で組を作る）
             // 2026-11-20 段階⑤: 1 つ目の組の除外の設定（--page バックアップ で組を作る）
             "mirror-excludes" or "mirror-excludes-error" => shell.EditMirrorExcludesCommand.ExecuteAsync(shell.Mirrors.FirstOrDefault()),
-            "duplicates-recycle" => shell.RecycleDuplicatesCommand.ExecuteAsync(null), // --page 重複 で選んだスマホの写しのファイル
+            "duplicates-recycle" => shell.RecycleDuplicatesCommand.ExecuteAsync(null), // --page 重複 で自動で選んだファイル（2026-11-20 段階②から）
             _ => shell.RenameCommand.ExecuteAsync(row),
         };
         // 削除は計画を裏で作ってから確認画面を出すので、終わるまでこのスレッドのメッセージを回す

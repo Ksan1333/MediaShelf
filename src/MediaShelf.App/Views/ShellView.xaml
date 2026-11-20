@@ -3492,8 +3492,43 @@
                         </Grid.ColumnDefinitions>
                         <!-- 2026-11-14: 種類の絞り込みは左のツリーと上の帯に移した（ここのボタンはやめた） -->
                         <!-- 2026-11-14: 種類のボタンをツリーへ移して左が空いたので、選んだ数は左に置く -->
-                        <TextBlock Margin="4,0,12,0" VerticalAlignment="Center" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding DuplicateSelectionText}" />
+                        <!-- 2026-11-20 重複画面の段階②: 左に「すべて」「決まっていない」「決まった」の切り替え（左のツリーの種類の絞り込みと両方かける） -->
+                        <WrapPanel VerticalAlignment="Center">
+                            <ItemsControl x:Name="DuplicateDecisionFilterList" Margin="0,0,8,0" VerticalAlignment="Center" ItemsSource="{Binding DuplicateDecisionOptions}" Focusable="False">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <StackPanel Orientation="Horizontal" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type vm:DuplicateKindOption}">
+                                        <Button Margin="0,0,6,0" Style="{StaticResource FilterButton}" Content="{Binding Text}" Tag="{Binding IsSelected}"
+                                                CommandParameter="{Binding Label}" Command="{Binding Data.SetDuplicateDecisionFilterCommand, Source={StaticResource Shell}}" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <TextBlock Margin="4,0,12,0" VerticalAlignment="Center" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding DuplicateSelectionText}" />
+                        </WrapPanel>
                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top">
+                            <!-- 2026-11-20 重複画面の段階②: 規則の順に残すファイルを決め、ほかを選ぶ（今の絞り込みの全部のページの組。ごみ箱へ移すのは確認のあと） -->
+                            <Button x:Name="DuplicateAutoButton" Style="{StaticResource FilterButton}" Click="OnDropDownClick" IsEnabled="{Binding CanChangeDuplicateFolders}"
+                                    ToolTip="規則の順に残すファイルを決め、組のほかのファイルを選ぶ（今の絞り込みの全部のページ。手で選んだ組は変えない）">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="自動で選ぶ…" />
+                                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE70D;" FontSize="9" Margin="8,0,0,0" VerticalAlignment="Center" />
+                                </StackPanel>
+                                <Button.ContextMenu>
+                                    <ContextMenu Style="{StaticResource DarkContextMenu}">
+                                        <MenuItem Header="上から順に当てて、残すファイルを決めます" IsEnabled="False" />
+                                        <MenuItem Header="保管フォルダーのファイル（いつも）" IsCheckable="True" IsChecked="True" IsEnabled="False" />
+                                        <MenuItem Header="ライブラリの中（整理対象 → 新着の整理 → ライブラリの外）" IsCheckable="True" StaysOpenOnClick="True" IsChecked="{Binding DuplicateRuleLibrary}" />
+                                        <MenuItem Header="名前にコピーの印がないもの（「 (1)」「 - コピー」など）" IsCheckable="True" StaysOpenOnClick="True" IsChecked="{Binding DuplicateRuleCopyName}" />
+                                        <MenuItem Header="日時が一番古いもの（更新日時 → 作成日時）" IsCheckable="True" StaysOpenOnClick="True" IsChecked="{Binding DuplicateRuleDate}" />
+                                        <Separator />
+                                        <MenuItem Header="この順で選ぶ" FontWeight="Bold" Command="{Binding AutoSelectDuplicatesCommand}" />
+                                    </ContextMenu>
+                                </Button.ContextMenu>
+                            </Button>
                             <Button Margin="8,0,0,0" Style="{StaticResource FilterButton}" Content="選択を外す"
                                     Command="{Binding ClearDuplicateSelectionCommand}" Visibility="{Binding HasDuplicateSelection, Converter={StaticResource BoolToVisibility}}" />
                             <Button Margin="8,0,0,0" Style="{StaticResource DangerButton}" Padding="16,7" Content="{Binding DuplicateRecycleButtonText}"
@@ -3521,7 +3556,7 @@
                                 <DataTemplate DataType="{x:Type vm:DuplicateGroupRow}">
                                     <!-- 2026-11-10 ユーザー指摘「重複ファイルは一つの要素で幅を取りすぎ」: ファイルごとのカード（幅 208・高さ 140 の絵）をやめ、
                                          組の左に見本の絵を 1 つ（中身が同じなので）、右にファイルを 1 行ずつ並べる -->
-                                    <Border Margin="0,0,0,8" CornerRadius="12" Padding="10" Background="{StaticResource SurfaceBrush}">
+                                    <Border x:Name="GroupCard" Margin="0,0,0,8" CornerRadius="12" Padding="10" Background="{StaticResource SurfaceBrush}">
                                         <Grid>
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="Auto" />
@@ -3544,7 +3579,7 @@
                                                     <ItemsControl.ItemTemplate>
                                                         <DataTemplate DataType="{x:Type vm:DuplicateFileRow}">
                                                             <Border x:Name="Card" Margin="0,1" Padding="6,3,8,3" CornerRadius="8" BorderThickness="1"
-                                                                    Background="Transparent" BorderBrush="Transparent" ToolTip="{Binding File.FullPath}" Cursor="Hand"
+                                                                    Background="Transparent" BorderBrush="Transparent" ToolTip="{Binding ToolTipText}" Cursor="Hand"
                                                                     MouseLeftButtonDown="OnDuplicateRowMouseDown"><!-- 行のどこを押しても選ぶ・外す（続けて押しても切り替えるだけ。開くのは左のサムネイル。2026-11-10 ユーザー希望） -->
                                                                 <Border.ContextMenu>
                                                                     <ContextMenu Style="{StaticResource DarkContextMenu}">
@@ -3552,6 +3587,7 @@
                                                                         <MenuItem Header="ファイルの場所を開く" CommandParameter="{Binding}" Command="{Binding Data.RevealDuplicateFileCommand, Source={StaticResource Shell}}" />
                                                                         <Separator />
                                                                         <MenuItem Header="これだけ残す（組のほかを選ぶ）" CommandParameter="{Binding}" Command="{Binding Data.KeepOnlyDuplicateCommand, Source={StaticResource Shell}}" />
+                                                                        <MenuItem Header="この組は全部残す" CommandParameter="{Binding}" Command="{Binding Data.KeepAllDuplicatesCommand, Source={StaticResource Shell}}" />
                                                                         <MenuItem Header="このフォルダーの重複をすべて選ぶ" CommandParameter="{Binding}" Command="{Binding Data.SelectDuplicateFolderCommand, Source={StaticResource Shell}}" />
                                                                         <MenuItem Header="このフォルダーの選択を外す" CommandParameter="{Binding}" Command="{Binding Data.UnselectDuplicateFolderCommand, Source={StaticResource Shell}}" />
                                                                         <Separator />
@@ -3584,6 +3620,11 @@
                                                                         <Border x:Name="RecycleBadge" Padding="8,1" CornerRadius="8" Background="{StaticResource DangerBrush}" Visibility="Collapsed">
                                                                             <TextBlock FontSize="12" Foreground="White" Text="ごみ箱へ" />
                                                                         </Border>
+                                                                        <!-- 2026-11-20 重複画面の段階②: 組のほかのファイルを選んでいて、自分は選んでいない（残る）。ごみ箱へ・保管の札とは重ならない -->
+                                                                        <Border x:Name="KeepBadge" Padding="8,1" CornerRadius="8" Background="{StaticResource SuccessBrush}"
+                                                                                Visibility="{Binding ShowKeepBadge, Converter={StaticResource BoolToVisibility}}" ToolTip="組のほかのファイルをごみ箱へ移し、これを残します">
+                                                                            <TextBlock FontSize="12" Foreground="Black" Text="残す" />
+                                                                        </Border>
                                                                     </Grid>
                                                                 </Grid>
                                                             </Border>
@@ -3612,6 +3653,10 @@
                                     <DataTemplate.Triggers>
                                         <DataTrigger Binding="{Binding Cover.HasThumbnail}" Value="True">
                                             <Setter TargetName="KindFallback" Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                        <!-- 2026-11-20 重複画面の段階②: 今の絞り込みに合わなくなった組は、ページを送るか絞り込みを選び直すまで薄く出す -->
+                                        <DataTrigger Binding="{Binding IsDimmed}" Value="True">
+                                            <Setter TargetName="GroupCard" Property="Opacity" Value="0.45" />
                                         </DataTrigger>
                                     </DataTemplate.Triggers>
                                 </DataTemplate>

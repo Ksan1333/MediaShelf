@@ -17,11 +17,11 @@ namespace MediaShelf.App.ViewModels;
 public sealed partial class DuplicateFileRow : ObservableObject
 {
     private readonly Func<DuplicateFileRow, bool, bool> _canCheck;
-    private readonly Action _checkedChanged;
+    private readonly Action<DuplicateFileRow> _checkedChanged;
     private readonly Action<DuplicateFileRow> _requestThumbnail;
     private bool _thumbnailRequested;
 
-    public DuplicateFileRow(DuplicateFile file, DuplicateGroupRow group, Func<DuplicateFileRow, bool, bool> canCheck, Action checkedChanged,
+    public DuplicateFileRow(DuplicateFile file, DuplicateGroupRow group, Func<DuplicateFileRow, bool, bool> canCheck, Action<DuplicateFileRow> checkedChanged,
         Action<DuplicateFileRow> requestThumbnail)
     {
         File = file;
@@ -62,6 +62,24 @@ public sealed partial class DuplicateFileRow : ObservableObject
 
     public bool IsKept => File.IsKept;
 
+    /// <summary>
+    /// 「残す」の札（2026-11-20 重複画面の段階②。組の中にほかに選んだファイルがあり、自分は選ばれていない。保管のファイルは「保管」の札）。
+    /// 選ばなかったファイルが残ることを、ほかのページの組でも見て分かるようにする。
+    /// </summary>
+    public bool ShowKeepBadge => !IsChecked && !IsKept && Group.Files.Any(f => f != this && f.IsChecked);
+
+    internal void RaiseBadges() => OnPropertyChanged(nameof(ShowKeepBadge));
+
+    /// <summary>
+    /// 行のツールチップ: 場所と、更新日時・作成日時（秒まで。2026-11-20 重複画面の段階②: 自動で選ぶ「日時（作成）」で決めた理由を確かめられるように。
+    /// 日時の列は今どおり更新日時）。
+    /// </summary>
+    public string ToolTipText =>
+        $"{File.FullPath}\n更新 {Local(File.ModifiedUtc)}　作成 {Local(File.CreatedUtc)}";
+
+    private static string Local(DateTime utc) =>
+        utc == DateTime.MinValue ? "不明" : DateTime.SpecifyKind(utc, DateTimeKind.Utc).ToLocalTime().ToString("yyyy/MM/dd HH:mm:ss", CultureInfo.InvariantCulture);
+
     /// <summary>サムネイルが作れないときの文字（種類）。</summary>
     public string KindText => Category switch
     {
@@ -90,7 +108,7 @@ public sealed partial class DuplicateFileRow : ObservableObject
             }
             _isChecked = value;
             OnPropertyChanged();
-            _checkedChanged();
+            _checkedChanged(this);
         }
     }
 
@@ -101,6 +119,7 @@ public sealed partial class DuplicateFileRow : ObservableObject
             return;
         _isChecked = value;
         OnPropertyChanged(nameof(IsChecked));
+        OnPropertyChanged(nameof(ShowKeepBadge));
     }
 
     private BitmapSource? _thumbnail;
@@ -145,8 +164,19 @@ public sealed record DuplicateKindOption(string Label, bool IsSelected, int Coun
     public string Text => $"{Label} {Count:N0}";
 }
 
+/// <summary>
+/// 組の決め方（2026-11-20 重複画面の段階②）。Open は未定、Auto は「自動で選ぶ」で決めた、Manual は手で選んだ（行を押す・右クリックの操作）。
+/// 自動で選ぶは手で選んだ組を上書きしない。「選択を外す」で全部を未定に戻す。
+/// </summary>
+public enum DuplicateDecision
+{
+    Open,
+    Auto,
+    Manual,
+}
+
 /// <summary>中身がまったく同じファイルの組（1 段）。</summary>
-public sealed class DuplicateGroupRow
+public sealed class DuplicateGroupRow : ObservableObject
 {
     public DuplicateGroupRow(DuplicateSet set) => Set = set;
 
@@ -160,8 +190,76 @@ public sealed class DuplicateGroupRow
     /// </summary>
     public DuplicateFileRow? Cover => Files.Count == 0 ? null : Files[0];
 
-    public string HeaderText =>
+    public string HeaderText => DecisionText is { Length: > 0 } decision
+        ? $"{SizeText} ・ {decision}"
+        : SizeText;
+
+    private string SizeText =>
         $"{Files.Count:N0} 件 ・ 1 件 {MoveExecutor.FormatBytes(Set.Size)} ・ 1 件だけ残すと {MoveExecutor.FormatBytes(Set.Size * (Files.Count - 1))} 空く";
+
+    /// <summary>決め方（2026-11-20 重複画面の段階②）。</summary>
+    public DuplicateDecision Decision { get; private set; }
+
+    /// <summary>自動で選んだときの理由（決まったならその規則、決まっていなければその訳）。</summary>
+    public string? Reason { get; private set; }
+
+    /// <summary>「この組は全部残す」にした（わざと 2 件以上持ちたい組を、決まっていない組から外す）。</summary>
+    public bool KeepAll { get; private set; }
+
+    /// <summary>
+    /// 決まった組: 選ばれていないファイル（保管を除く）が 1 件以下の組、または「この組は全部残す」にした組。
+    /// 選びの状態から求めるので、別に持つのは「全部残す」の印だけ（2026-11-20 重複画面の段階②）。
+    /// </summary>
+    public bool IsDecided => KeepAll || Files.Count(f => !f.IsChecked && !f.IsKept) <= 1;
+
+    /// <summary>見出しのうしろの決め方（「理由: ライブラリ（整理対象）」「決まっていない: 同じ日時」「手で決めた」など）。</summary>
+    public string DecisionText => Decision switch
+    {
+        DuplicateDecision.Auto => IsDecided ? $"理由: {Reason}" : $"決まっていない: {Reason}",
+        DuplicateDecision.Manual => KeepAll ? "全部残す" : IsDecided ? "手で決めた" : "手で選んだ（まだ決まっていない）",
+        _ => "",
+    };
+
+    private bool _isDimmed;
+
+    /// <summary>今の絞り込み（決まっていない・決まった）に合わなくなった組。ページを送るか絞り込みを選び直すまで、消さずに薄く出す（押し間違えないように）。</summary>
+    public bool IsDimmed
+    {
+        get => _isDimmed;
+        set => SetProperty(ref _isDimmed, value);
+    }
+
+    internal void SetDecision(DuplicateDecision decision, string? reason = null, bool keepAll = false)
+    {
+        (Decision, Reason, KeepAll) = (decision, reason, keepAll);
+        Refresh();
+    }
+
+    /// <summary>見出しと「残す」の札を出し直す（選びが変わったとき）。</summary>
+    internal void Refresh()
+    {
+        OnPropertyChanged(nameof(HeaderText));
+        OnPropertyChanged(nameof(DecisionText));
+        OnPropertyChanged(nameof(IsDecided));
+        foreach (var file in Files)
+            file.RaiseBadges();
+    }
+
+    /// <summary>残すファイルを上にする（自動で選んだときだけ。手で選びを変えたときは並べ替えない。行が動くと押し間違えるため）。</summary>
+    internal void MoveKeptFirst()
+    {
+        var oldCover = Cover;
+        var order = Files.OrderBy(f => f.IsChecked ? 1 : 0).ToList(); // 同じ札の中は今の順のまま
+        for (var i = 0; i < order.Count; i++)
+        {
+            var at = Files.IndexOf(order[i]);
+            if (at != i)
+                Files.Move(at, i);
+        }
+        if (Cover is { HasThumbnail: false } cover && oldCover is { HasThumbnail: true } && cover != oldCover)
+            cover.SetThumbnail(oldCover.Thumbnail); // 中身が同じなので見本の絵も同じ（読み直さない）
+        OnPropertyChanged(nameof(Cover));
+    }
 
     /// <summary>絞り込みの種類（組のファイルは中身が同じなので、最初のファイルで決める）。</summary>
     public string KindLabel => Files.Count == 0 ? "そのほか" : ShellViewModel.DuplicateKindOf(Files[0].Category);
@@ -232,12 +330,12 @@ public partial class ShellViewModel
     public bool CanFindDuplicates => _duplicateFolders.Count > 0 && CanChangeDuplicateFolders;
 
     /// <summary>探している・移している間はフォルダーを変えられない。</summary>
-    public bool CanChangeDuplicateFolders => !IsFindingDuplicates && !IsRecyclingDuplicates;
+    public bool CanChangeDuplicateFolders => !IsFindingDuplicates && !IsRecyclingDuplicates && !IsAutoSelectingDuplicates;
 
     [RelayCommand]
     private async Task AddDuplicateFolder()
     {
-        if (IsFindingDuplicates || IsRecyclingDuplicates || _dialogs.PickFolder("重複を探すフォルダー") is not { } path)
+        if (!CanChangeDuplicateFolders || _dialogs.PickFolder("重複を探すフォルダー") is not { } path)
             return;
         AddDuplicateFolderPath(path, await LoadDuplicateBackupTargetsAsync()); // 完全バックアップの先かを、今の場所で確かめる
     }
@@ -263,7 +361,7 @@ public partial class ShellViewModel
     [RelayCommand]
     private void RemoveDuplicateFolder(string? path)
     {
-        if (path is null || IsFindingDuplicates || IsRecyclingDuplicates)
+        if (path is null || !CanChangeDuplicateFolders)
             return;
         if (_duplicateFolders.RemoveAll(f => string.Equals(f, path, StringComparison.OrdinalIgnoreCase)) > 0)
             OnDuplicateFoldersChanged();
@@ -434,7 +532,7 @@ public partial class ShellViewModel
     [RelayCommand]
     private async Task FindDuplicatesAsync()
     {
-        if (IsFindingDuplicates || IsRecyclingDuplicates)
+        if (!CanChangeDuplicateFolders)
             return;
         if (_duplicateFolders.Count == 0)
         {
@@ -565,17 +663,28 @@ public partial class ShellViewModel
         {
             var group = new DuplicateGroupRow(set);
             foreach (var file in set.Files)
-                group.Files.Add(new DuplicateFileRow(file, group, CanCheckDuplicate, RaiseDuplicateSelection, RequestDuplicateThumbnail));
+                group.Files.Add(new DuplicateFileRow(file, group, CanCheckDuplicate, OnDuplicateRowToggled, RequestDuplicateThumbnail));
             _duplicateRows.Add(group);
         }
         _duplicatePage = 0;
         ShowDuplicates();
     }
 
-    /// <summary>絞り込みとページを今の組に当てはめる。</summary>
-    private void ShowDuplicates()
+    /// <summary>
+    /// 絞り込み（種類・決まっていない／決まった）とページを今の組に当てはめる。anchorFrom を渡すと、その中で今の絞り込みに残る最初の組があるページを出す
+    /// （2026-11-20 重複画面の段階②: 「決まっていない」で絞っている間に決めた組はページを送るときに外すので、まだ見ていない組を飛ばさないように）。
+    /// </summary>
+    private void ShowDuplicates(IReadOnlyList<DuplicateGroupRow>? anchorFrom = null)
     {
-        _duplicateShown = DuplicateKind == "すべて" ? [.. _duplicateRows] : [.. _duplicateRows.Where(g => g.KindLabel == DuplicateKind)];
+        _duplicateShown = [.. DuplicateKindRows().Where(MatchesDuplicateDecisionFilter)];
+        if (anchorFrom is not null)
+        {
+            var position = new Dictionary<DuplicateGroupRow, int>(_duplicateShown.Count);
+            for (var i = 0; i < _duplicateShown.Count; i++)
+                position[_duplicateShown[i]] = i;
+            if (anchorFrom.Select(g => position.GetValueOrDefault(g, -1)).FirstOrDefault(i => i >= 0, -1) is var index and >= 0)
+                _duplicatePage = index / DuplicatePageSize;
+        }
         var pages = Math.Max(1, (int)Math.Ceiling(_duplicateShown.Count / (double)DuplicatePageSize));
         _duplicatePage = Math.Clamp(_duplicatePage, 0, pages - 1);
         DuplicateGroups.Clear();
@@ -583,6 +692,17 @@ public partial class ShellViewModel
             DuplicateGroups.Add(group);
         RaiseDuplicateState();
     }
+
+    /// <summary>種類の絞り込みに合う組（「すべて」なら全部）。</summary>
+    private IEnumerable<DuplicateGroupRow> DuplicateKindRows() =>
+        DuplicateKind == "すべて" ? _duplicateRows : _duplicateRows.Where(g => g.KindLabel == DuplicateKind);
+
+    private bool MatchesDuplicateDecisionFilter(DuplicateGroupRow group) => DuplicateDecisionFilter switch
+    {
+        "決まっていない" => !group.IsDecided,
+        "決まった" => group.IsDecided,
+        _ => true,
+    };
 
     private void RaiseDuplicateState()
     {
@@ -608,11 +728,27 @@ public partial class ShellViewModel
         OnPropertyChanged(nameof(HasDuplicateSelection));
         OnPropertyChanged(nameof(DuplicateSelectionText));
         OnPropertyChanged(nameof(DuplicateRecycleButtonText));
+        OnPropertyChanged(nameof(DuplicateDecisionOptions));
+        // 今の絞り込みに合わなくなった組は、消さずに薄く出す（ページを送るか絞り込みを選び直したときに外す）
+        foreach (var group in DuplicateGroups)
+            group.IsDimmed = !MatchesDuplicateDecisionFilter(group);
+    }
+
+    /// <summary>行を押して選びを変えた: その組は手で選んだ組にする（自動で選ぶで上書きしない。2026-11-20 重複画面の段階②）。</summary>
+    private void OnDuplicateRowToggled(DuplicateFileRow row)
+    {
+        row.Group.SetDecision(DuplicateDecision.Manual);
+        RaiseDuplicateSelection();
     }
 
     /// <summary>チェックを付けてよいか。保管フォルダーのファイルと、組の最後の 1 件は選べない。</summary>
     private bool CanCheckDuplicate(DuplicateFileRow row, bool value)
     {
+        if (IsAutoSelectingDuplicates)
+        {
+            StatusText = "自動で選んでいます。終わってから選んでください";
+            return false;
+        }
         if (value && row.IsKept)
         {
             StatusText = "保管フォルダーのファイルはごみ箱へ移しません";
@@ -632,7 +768,7 @@ public partial class ShellViewModel
         if (!CanPrevDuplicatePage)
             return;
         _duplicatePage--;
-        ShowDuplicates();
+        ShowDuplicates([.. _duplicateShown.Skip(_duplicatePage * DuplicatePageSize)]);
     }
 
     [RelayCommand]
@@ -641,17 +777,34 @@ public partial class ShellViewModel
         if (!CanNextDuplicatePage)
             return;
         _duplicatePage++;
-        ShowDuplicates();
+        ShowDuplicates([.. _duplicateShown.Skip(_duplicatePage * DuplicatePageSize)]);
     }
 
     /// <summary>右クリック「これだけ残す」: 組のほかのファイルを選ぶ（保管フォルダーのものは選ばない）。</summary>
     [RelayCommand]
     private void KeepOnlyDuplicate(DuplicateFileRow? row)
     {
-        if (row is null)
+        if (row is null || IsAutoSelectingDuplicates)
             return;
         foreach (var file in row.Group.Files)
             file.SetChecked(file != row && !file.IsKept);
+        row.Group.SetDecision(DuplicateDecision.Manual);
+        RaiseDuplicateSelection();
+    }
+
+    /// <summary>
+    /// 右クリック「この組は全部残す」（2026-11-20 重複画面の段階②）: 組の選びを全部外し、決まった組にする（わざと 2 件以上持ちたい組を、
+    /// 決まっていない組の一覧から外す）。手で決めた組なので、自動で選ぶで上書きしない。
+    /// </summary>
+    [RelayCommand]
+    private void KeepAllDuplicates(DuplicateFileRow? row)
+    {
+        if (row is null || IsAutoSelectingDuplicates)
+            return;
+        foreach (var file in row.Group.Files)
+            file.SetChecked(false);
+        row.Group.SetDecision(DuplicateDecision.Manual, keepAll: true);
+        StatusText = "この組は全部残します";
         RaiseDuplicateSelection();
     }
 
@@ -662,7 +815,7 @@ public partial class ShellViewModel
     [RelayCommand]
     private void SelectDuplicateFolder(DuplicateFileRow? row)
     {
-        if (row is null)
+        if (row is null || IsAutoSelectingDuplicates)
             return;
         int selected = 0, skipped = 0;
         foreach (var group in _duplicateRows)
@@ -675,11 +828,12 @@ public partial class ShellViewModel
                 skipped++;
                 continue;
             }
-            foreach (var file in inFolder.Where(f => !f.IsChecked))
-            {
+            var adding = inFolder.Where(f => !f.IsChecked).ToList();
+            foreach (var file in adding)
                 file.SetChecked(true);
-                selected++;
-            }
+            selected += adding.Count;
+            if (adding.Count > 0)
+                group.SetDecision(DuplicateDecision.Manual);
         }
         StatusText = $"「{row.FolderText}」の重複を {selected:N0} 件選びました"
             + (skipped > 0 ? $"（組のファイルが全部このフォルダーにある {skipped:N0} 組は選んでいません）" : "");
@@ -690,18 +844,29 @@ public partial class ShellViewModel
     [RelayCommand]
     private void UnselectDuplicateFolder(DuplicateFileRow? row)
     {
-        if (row is null)
+        if (row is null || IsAutoSelectingDuplicates)
             return;
-        foreach (var file in _duplicateRows.SelectMany(g => g.Files).Where(f => f.FolderKey == row.FolderKey))
-            file.SetChecked(false);
+        foreach (var group in _duplicateRows.Where(g => g.Files.Any(f => f.FolderKey == row.FolderKey && f.IsChecked)))
+        {
+            foreach (var file in group.Files.Where(f => f.FolderKey == row.FolderKey))
+                file.SetChecked(false);
+            group.SetDecision(DuplicateDecision.Manual);
+        }
         RaiseDuplicateSelection();
     }
 
+    /// <summary>「選択を外す」: 全部の組の選びを外し、決め方を未定に戻す（「全部残す」も外す。2026-11-20 重複画面の段階②）。</summary>
     [RelayCommand]
     private void ClearDuplicateSelection()
     {
-        foreach (var file in _duplicateRows.SelectMany(g => g.Files))
-            file.SetChecked(false);
+        if (IsAutoSelectingDuplicates)
+            return;
+        foreach (var group in _duplicateRows)
+        {
+            foreach (var file in group.Files)
+                file.SetChecked(false);
+            group.SetDecision(DuplicateDecision.Open);
+        }
         RaiseDuplicateSelection();
     }
 
@@ -743,7 +908,7 @@ public partial class ShellViewModel
     [RelayCommand]
     private async Task RecycleDuplicatesAsync()
     {
-        if (IsFindingDuplicates || IsRecyclingDuplicates)
+        if (!CanChangeDuplicateFolders)
             return;
         var removals = _duplicateRows
             .SelectMany(g => g.Files.Where(f => f.IsChecked && !f.IsKept)
@@ -866,6 +1031,8 @@ public partial class ShellViewModel
                     file.SetChecked(false);
                 _duplicateRows.Remove(group);
             }
+            else
+                group.Refresh(); // 件数の見出しと「残す」の札（決め方の理由はそのまま）
         }
         ShowDuplicates();
         var text = $"ごみ箱へ移しました: {result.Recycled.Count:N0} 件（{MoveExecutor.FormatBytes(result.Recycled.Sum(f => f.Size))}）";

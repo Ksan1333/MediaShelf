@@ -196,6 +196,7 @@ public sealed partial class ShellViewModel : ObservableObject
         AiTagWhenRegistered = view.AiTagWhenRegistered;
         _recentDestinations = [.. view.RecentDestinations ?? []];
         _duplicateFolders.AddRange(view.DuplicateFolders ?? []); // v1.12.0: 重複を探すフォルダー
+        LoadDuplicateRules(view.DuplicateRulesOff); // 2026-11-20 重複画面の段階②: 自動で選ぶの外した規則
         if (settings is not null)
             LoadTileColors(view); // v1.12.0: ライブラリのアイコンの色（設定ファイルのない画面＝テストでは、共通の色の表に触らない）
         var legacyLibraryItems = LoadMedia(view);
@@ -455,7 +456,8 @@ public sealed partial class ShellViewModel : ObservableObject
             TitleRulesVersion: _titleRulesVersion,
             ScanScopeVersion: _scanScopeVersion,
             CardSizes: _cardSizes.Count > 0 ? new Dictionary<string, CardSize>(_cardSizes) : null,
-            SidebarCollapsed: IsSidebarCollapsed));
+            SidebarCollapsed: IsSidebarCollapsed,
+            DuplicateRulesOff: DuplicateRulesOff()));
     }
 
     // ---- 並べ替え（§5.3） ----

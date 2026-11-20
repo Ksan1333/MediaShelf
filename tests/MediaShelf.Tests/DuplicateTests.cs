@@ -719,6 +719,256 @@ public sealed class DuplicateTests : IDisposable
         Assert.Equal(new DateTime(2019, 1, 1, 0, 0, 0, DateTimeKind.Utc), files.Single(f => f.FullPath == older).ModifiedUtc);
     }
 
+    // ---- 自動で選ぶ（2026-11-20 重複画面の操作改善の仕様書の段階②） ----
+
+    private static readonly DateTime Old = new(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
+    private static DuplicateFile Dup(string path, DuplicatePlace place = DuplicatePlace.Organize, DateTime? modified = null, DateTime? created = null, bool kept = false) =>
+        new(path, "架空", Path.GetFileName(path), 1000, (modified ?? Old).Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture), kept, created ?? Old) { Place = place };
+
+    /// <summary>
+    /// 名前にコピーの印（「 (1)」「 - コピー」）がないものを残す。印を外した名前が組のほかのファイルの名前と同じときだけ印つきにするので、
+    /// 「Track (1)」「Track (2)」だけの組では印にせず、日時の規則へ進む。印は重なっていても外す。「_数字」は印にしない。
+    /// </summary>
+    [Fact]
+    public void Rules_KeepTheFileWithoutACopyMark()
+    {
+        DuplicateFile[] files = [Dup(@"E:\架空\IMG - コピー.jpg"), Dup(@"E:\架空\IMG (1).jpg"), Dup(@"E:\架空\IMG.jpg")];
+        var choice = DuplicateRules.Decide(files, DuplicateRuleSet.All);
+        Assert.True(choice.IsDecided);
+        Assert.Equal(@"E:\架空\IMG.jpg", Assert.Single(choice.Keep).FullPath);
+        Assert.Equal("名前", choice.Reason);
+
+        DuplicateFile[] tracks = [Dup(@"E:\架空\Track (2).mp3", modified: Old), Dup(@"E:\架空\Track (1).mp3", modified: Old.AddDays(1))];
+        Assert.All(tracks, t => Assert.False(DuplicateRules.HasCopyMark(t, tracks)));
+        var trackChoice = DuplicateRules.Decide(tracks, DuplicateRuleSet.All);
+        Assert.Equal(@"E:\架空\Track (2).mp3", Assert.Single(trackChoice.Keep).FullPath);
+        Assert.Equal("日時（更新）", trackChoice.Reason);
+
+        DuplicateFile[] stacked = [Dup(@"E:\架空\A.jpg"), Dup(@"E:\架空\a (1) - コピー (2).png")];
+        Assert.True(DuplicateRules.HasCopyMark(stacked[1], stacked)); // 大文字・小文字と拡張子は問わない
+        DuplicateFile[] camera = [Dup(@"E:\架空\IMG_0001.jpg"), Dup(@"E:\架空\IMG_0001_1.jpg")];
+        Assert.False(DuplicateRules.HasCopyMark(camera[1], camera));
+    }
+
+    /// <summary>
+    /// 日時は更新日時で比べ、同じなら作成日時で比べる（2 秒以内は同じ）。場所の種類・名前・日時が全部同じなら決まらない。
+    /// 保管のファイルだけが候補に残ったら、ほかを選んで決まった組にする。日時の規則を外すと「規則で決まらない」。
+    /// </summary>
+    [Fact]
+    public void Rules_CompareTheModifiedTimeThenTheCreatedTime()
+    {
+        var copy = Dup(@"E:\架空\写し\a.jpg", created: Old.AddYears(3)); // エクスプローラーでコピーした: 更新日時は同じで、作成日時がコピーした時刻
+        var original = Dup(@"E:\架空\元\a.jpg", created: Old.AddYears(1));
+        var choice = DuplicateRules.Decide([copy, original], DuplicateRuleSet.All);
+        Assert.Equal(original, Assert.Single(choice.Keep));
+        Assert.Equal("日時（作成）", choice.Reason);
+
+        var oneSecond = DuplicateRules.Decide(
+            [Dup(@"E:\架空\写し\a.jpg", modified: Old, created: Old.AddYears(3)), Dup(@"E:\架空\元\a.jpg", modified: Old.AddSeconds(1), created: Old.AddYears(1))],
+            DuplicateRuleSet.All);
+        Assert.Equal(@"E:\架空\元\a.jpg", Assert.Single(oneSecond.Keep).FullPath);
+        Assert.Equal("日時（作成）", oneSecond.Reason);
+
+        var same = DuplicateRules.Decide([Dup(@"E:\架空\1\a.jpg"), Dup(@"E:\架空\2\a.jpg")], DuplicateRuleSet.All);
+        Assert.False(same.IsDecided);
+        Assert.Equal(2, same.Keep.Count);
+        Assert.Equal("同じ日時", same.Reason);
+
+        var kept = DuplicateRules.Decide(
+            [Dup(@"E:\架空\保管\a.jpg", kept: true, created: Old.AddYears(2)), Dup(@"E:\架空\保管2\a.jpg", kept: true), Dup(@"E:\架空\写し\a.jpg", DuplicatePlace.Outside)],
+            DuplicateRuleSet.All);
+        Assert.True(kept.IsDecided);
+        Assert.Equal(2, kept.Keep.Count);
+        Assert.Equal("保管", kept.Reason);
+
+        var noDate = DuplicateRules.Decide([Dup(@"E:\架空\1\a.jpg", modified: Old), Dup(@"E:\架空\2\a.jpg", modified: Old.AddDays(1))], new DuplicateRuleSet(Date: false));
+        Assert.False(noDate.IsDecided);
+        Assert.Equal("規則で決まらない", noDate.Reason);
+    }
+
+    /// <summary>
+    /// 画面の「自動で選ぶ」: ライブラリの外（ダウンロード）とライブラリにあればライブラリを、新着の整理（@tmp）と整理対象にあれば整理対象を残し、
+    /// ほかを選ぶ。見出しに理由、残すファイルに「残す」の札を出し、残すファイルを組の一番上にする。行のツールチップに作成日時を出す。
+    /// </summary>
+    [Fact]
+    public async Task Page_AutoSelectKeepsTheLibraryFile_AndTheOrganizedOne()
+    {
+        var photo = Bytes(4000, 21);
+        var note = Bytes(4100, 22);
+        var downloads = Write(_temp.Combine("E", "ダウンロード", "p.jpg"), photo);
+        var library = Write(Path.Combine(_root, "カメラ", "p.jpg"), photo);
+        var inbox = Write(Path.Combine(_root, "@tmp", "q.jpg"), note);
+        var organized = Write(Path.Combine(_root, "整理", "q.jpg"), note);
+        Assert.Null(_library.AddRoot(_root).Error);
+        var shell = new ShellViewModel(_library, new Opener(), new Dialogs());
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "重複");
+        shell.AddDuplicateFolderPath(_root);
+        shell.AddDuplicateFolderPath(_temp.Combine("E", "ダウンロード"));
+        shell.FindDuplicates();
+
+        await shell.AutoSelectDuplicatesAsync();
+
+        var rows = shell.DuplicateGroups.SelectMany(g => g.Files).ToDictionary(r => r.File.FullPath);
+        Assert.True(rows[downloads].IsChecked);
+        Assert.False(rows[library].IsChecked);
+        Assert.True(rows[inbox].IsChecked);
+        Assert.False(rows[organized].IsChecked);
+        Assert.All(shell.DuplicateGroups, g => Assert.EndsWith(" ・ 理由: ライブラリ（整理対象）", g.HeaderText));
+        Assert.True(rows[library].ShowKeepBadge);
+        Assert.False(rows[downloads].ShowKeepBadge);
+        Assert.Same(rows[library], rows[library].Group.Files[0]);
+        Assert.Same(rows[organized], rows[organized].Group.Files[0]);
+        Assert.Equal("2 組で決まりました。2 件を選びました", shell.StatusText);
+        Assert.StartsWith(library + "\n更新 ", rows[library].ToolTipText);
+        Assert.Contains("　作成 ", rows[library].ToolTipText);
+    }
+
+    /// <summary>
+    /// 手で選んだ組と「この組は全部残す」にした組は、自動で選ぶで上書きしない。「選択を外す」は全部の組を未定に戻す。
+    /// </summary>
+    [Fact]
+    public async Task Page_AutoSelectLeavesGroupsDecidedByHand()
+    {
+        foreach (var (name, seed) in new[] { ("a", 31), ("b", 32), ("c", 33) })
+        {
+            var bytes = Bytes(3000 + seed, seed);
+            Write(Path.Combine(_root, "写真", name + ".jpg"), bytes);
+            Write(Path.Combine(_root, "写真", name + " (1).jpg"), bytes);
+        }
+        var shell = new ShellViewModel(_library, new Opener(), new Dialogs());
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "重複");
+        shell.AddDuplicateFolderPath(_root);
+        shell.FindDuplicates();
+        DuplicateGroupRow Group(string name) => shell.DuplicateGroups.Single(g => g.Files.Any(f => f.Name == name + ".jpg"));
+        DuplicateFileRow Row(string name) => shell.DuplicateGroups.SelectMany(g => g.Files).Single(f => f.Name == name);
+        Row("a.jpg").IsChecked = true; // 名前の規則とは逆のほうを手で選んだ
+        shell.KeepAllDuplicatesCommand.Execute(Row("b.jpg"));
+        Assert.Equal(["すべて 3", "決まっていない 1", "決まった 2"], shell.DuplicateDecisionOptions.Select(o => o.Text));
+
+        await shell.AutoSelectDuplicatesAsync();
+
+        Assert.True(Row("a.jpg").IsChecked);
+        Assert.False(Row("a (1).jpg").IsChecked);
+        Assert.All(Group("b").Files, f => Assert.False(f.IsChecked));
+        Assert.True(Row("c (1).jpg").IsChecked);
+        Assert.EndsWith(" ・ 手で決めた", Group("a").HeaderText);
+        Assert.EndsWith(" ・ 全部残す", Group("b").HeaderText);
+        Assert.EndsWith(" ・ 理由: 名前", Group("c").HeaderText);
+        Assert.Equal("1 組で決まりました。1 件を選びました（手で決めた 2 組はそのまま）", shell.StatusText);
+
+        shell.ClearDuplicateSelectionCommand.Execute(null);
+        Assert.All(shell.DuplicateGroups, g => Assert.Equal(DuplicateDecision.Open, g.Decision));
+        Assert.Equal(["すべて 3", "決まっていない 3", "決まった 0"], shell.DuplicateDecisionOptions.Select(o => o.Text));
+    }
+
+    /// <summary>
+    /// 安全の確かめ: 消すと作品ごと消え、その作品に手で付けたタグがあるファイルは選ばない（理由「手で付けた情報」）。2 つの作品が同じ表紙を持つとき、
+    /// 表紙を選ぶと作品の一部だけが外れるので選ばない（理由「作品の一部」）。同じ作品の中の「a.jpg」と「a (1).jpg」は、中身が作品の中に残るので選ぶ。
+    /// </summary>
+    [Fact]
+    public async Task Page_AutoSelectDoesNotTakeManualInfoOrPartsOfWorks()
+    {
+        var photo = Bytes(2500, 51);
+        Write(Path.Combine(_root, "写真", "IMG.jpg"), photo);
+        var taggedCopy = Write(Path.Combine(_root, "写真", "IMG (1).jpg"), photo);
+        var cover = Bytes(2600, 52);
+        Write(Path.Combine(_root, "動画1", "x.mp4"), Bytes(5000, 53)); // 動画と同じ名前の絵は、動画の作品の表紙
+        var olderCover = Write(Path.Combine(_root, "動画1", "x.jpg"), cover);
+        Write(Path.Combine(_root, "動画2", "y.mp4"), Bytes(5100, 54));
+        var newerCover = Write(Path.Combine(_root, "動画2", "y.jpg"), cover);
+        File.SetLastWriteTimeUtc(olderCover, Old);
+        File.SetLastWriteTimeUtc(newerCover, Old.AddDays(1));
+        var art = Bytes(2700, 55);
+        Write(Path.Combine(_root, "作者^架空", "作品", "本編", "01.mp3"), Bytes(6000, 56)); // 作者のフォルダーの中の音声作品は、中のファイルが全部 1 つの作品
+        Write(Path.Combine(_root, "作者^架空", "作品", "a.jpg"), art);
+        var inWork = Write(Path.Combine(_root, "作者^架空", "作品", "a (1).jpg"), art);
+        _library.AddRoot(_root);
+        _library.ScanRoot(_library.GetRoots().Single());
+        var works = _library.ListWorks();
+        _store.SetWorkTags(works.Single(w => w.SourcePath == @"写真\IMG (1).jpg").Id, ["架空のタグ"]);
+        var links = _library.ReadDuplicateWorkLinks([newerCover, inWork]);
+        Assert.Equal(2, Assert.Single(links.WorksOf[newerCover]).FileCount); // 作りの確かめ: 表紙は動画の作品の中
+        Assert.Equal(3, Assert.Single(links.WorksOf[inWork]).FileCount);
+        var shell = new ShellViewModel(_library, new Opener(), new Dialogs());
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "重複");
+        shell.AddDuplicateFolderPath(_root);
+        shell.FindDuplicates();
+
+        await shell.AutoSelectDuplicatesAsync();
+
+        var rows = shell.DuplicateGroups.SelectMany(g => g.Files).ToDictionary(r => r.File.FullPath);
+        Assert.Equal(6, rows.Count);
+        Assert.Equal([inWork], rows.Values.Where(r => r.IsChecked).Select(r => r.File.FullPath));
+        Assert.EndsWith(" ・ 決まっていない: 手で付けた情報", rows[taggedCopy].Group.HeaderText);
+        Assert.EndsWith(" ・ 決まっていない: 作品の一部", rows[newerCover].Group.HeaderText);
+        Assert.EndsWith(" ・ 理由: 名前", rows[inWork].Group.HeaderText);
+        Assert.StartsWith("1 組で決まりました・2 組は決まっていません（", shell.StatusText);
+        Assert.Contains("手で付けた情報 1", shell.StatusText);
+        Assert.Contains("作品の一部 1", shell.StatusText);
+        Assert.EndsWith("）。1 件を選びました", shell.StatusText);
+    }
+
+    /// <summary>
+    /// 「決まっていない」の絞り込み: 決めた組はその場では消さずに薄く出し、絞り込みを選び直すと外す。「この組は全部残す」は決まった組にする。
+    /// ページを送るときは、まだ見ていない組を飛ばさない（1 ページ目を全部決めてから「次へ」を押すと、前の 2 ページ目の組が出る）。
+    /// </summary>
+    [Fact]
+    public void Page_UndecidedFilterDimsDecidedGroups_AndPagesDoNotSkipGroups()
+    {
+        foreach (var i in Enumerable.Range(0, 65))
+        {
+            var bytes = Bytes(1000 + i, 100 + i);
+            Write(Path.Combine(_root, "元", $"{i:00}.jpg"), bytes);
+            Write(Path.Combine(_root, "写し", $"{i:00}.jpg"), bytes);
+        }
+        var shell = new ShellViewModel(_library, new Opener(), new Dialogs());
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "重複");
+        shell.AddDuplicateFolderPath(_root);
+        shell.FindDuplicates();
+
+        shell.SetDuplicateDecisionFilterCommand.Execute("決まっていない");
+        var first = shell.DuplicateGroups[0];
+        first.Files[1].IsChecked = true;
+        Assert.True(first.IsDimmed);
+        Assert.Same(first, shell.DuplicateGroups[0]);
+        Assert.Equal(["すべて 65", "決まっていない 64", "決まった 1"], shell.DuplicateDecisionOptions.Select(o => o.Text));
+        shell.SetDuplicateDecisionFilterCommand.Execute("決まっていない"); // 選び直すと外す
+        Assert.DoesNotContain(first, shell.DuplicateGroups);
+        Assert.Equal("1 / 3 ページ（64 組）", shell.DuplicatePageText);
+
+        var pageOne = shell.DuplicateGroups.ToList();
+        foreach (var group in pageOne)
+            shell.KeepAllDuplicatesCommand.Execute(group.Files[0]);
+        Assert.All(pageOne, g => Assert.True(g.IsDimmed));
+        var stillShown = shell.DuplicateGroups.Count; // 薄くしただけで、まだ外さない
+        Assert.Equal(30, stillShown);
+        shell.NextDuplicatePageCommand.Execute(null);
+        Assert.Equal("1 / 2 ページ（34 組）", shell.DuplicatePageText);
+        Assert.All(shell.DuplicateGroups, g => Assert.DoesNotContain(g, pageOne));
+        Assert.Equal(30, shell.DuplicateGroups.Count);
+
+        shell.SetDuplicateDecisionFilterCommand.Execute("決まった");
+        Assert.Equal("1 / 2 ページ（31 組）", shell.DuplicatePageText);
+        Assert.All(shell.DuplicateGroups, g => Assert.False(g.IsDimmed));
+    }
+
+    /// <summary>自動で選ぶ規則の有効・無効は設定に覚え、次に開いたときも同じ。</summary>
+    [Fact]
+    public void Page_RemembersTheRulesThatWereTurnedOff()
+    {
+        var path = _temp.Combine("data", "settings.json");
+        var shell = new ShellViewModel(_library, new Opener(), new Dialogs(), settings: new ViewSettingsStore(path));
+        Assert.True(shell.DuplicateRuleLibrary && shell.DuplicateRuleCopyName && shell.DuplicateRuleDate);
+
+        shell.DuplicateRuleCopyName = false;
+
+        Assert.Equal(["copy-name"], new ViewSettingsStore(path).Load().DuplicateRulesOff);
+        var again = new ShellViewModel(_library, new Opener(), new Dialogs(), settings: new ViewSettingsStore(path));
+        Assert.False(again.DuplicateRuleCopyName);
+        Assert.True(again.DuplicateRuleLibrary && again.DuplicateRuleDate);
+    }
+
     private sealed class Opener : IFileOpener
     {
         public List<string> Opened { get; } = [];

@@ -78,7 +78,8 @@ public sealed record ViewSettings(
     int TitleRulesVersion = 0,
     int ScanScopeVersion = 0,
     Dictionary<string, CardSize>? CardSizes = null,
-    bool SidebarCollapsed = false)
+    bool SidebarCollapsed = false,
+    List<string>? DuplicateRulesOff = null)
 {
     /// <summary>共通の表示（メディアごとの表示を決めていない項目で使う）。設定ファイルには書かない。</summary>
     [System.Text.Json.Serialization.JsonIgnore]
