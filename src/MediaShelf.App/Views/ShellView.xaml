@@ -3304,7 +3304,7 @@
                                 Command="{Binding AddMirrorCommand}" ToolTip="バックアップ元とバックアップ先のフォルダーを選ぶ（ライブラリの外のフォルダーでもよい）" />
                         <TextBlock Style="{StaticResource BackupHeading}" Text="完全バックアップ" />
                     </DockPanel>
-                    <TextBlock Style="{StaticResource BackupNote}" Text="バックアップ先を元とまったく同じにそろえます（先に一覧を見せてから行います）。" ToolTip="バックアップ先をバックアップ元とまったく同じにします。元にないものは先のごみ箱へ移し、大きさや更新日時が違うものは元のもので置き換えます。行うのは押したときだけで、先に一覧を見せます。壊れていないか確かめるときは、行を右クリック →「中身を照合…」。" />
+                    <TextBlock Style="{StaticResource BackupNote}" Text="バックアップ先を元とまったく同じにそろえます（先に一覧を見せてから行います）。" ToolTip="バックアップ先をバックアップ元とまったく同じにします。大きさや更新日時が違うものは元のもので置き換え、元にないものと置き換えた古い方は、先の中のごみ箱フォルダー（.mediashelf-trash）へ移します（Windows のごみ箱は使いません。そこから戻せます）。行うのは押したときだけで、先に一覧を見せます。壊れていないか確かめるときは、行を右クリック →「中身を照合…」。" />
                     <Border Style="{StaticResource BackupCard}">
                         <StackPanel>
                             <TextBlock Margin="0,6" Foreground="{StaticResource SubtleTextBrush}" Text="まだありません。「＋ 足す…」でフォルダーの組を決められます。" TextWrapping="Wrap"

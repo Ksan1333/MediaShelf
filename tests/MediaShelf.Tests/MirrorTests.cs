@@ -19,6 +19,8 @@ public sealed class MirrorTests : IDisposable
     private readonly TempDirectory _temp = new();
     private readonly FakeVolumeCatalog _volumes = new();
     private readonly FakeRecycleBin _recycleBin;
+    private readonly CatalogDatabase _database;
+    private readonly OperationJournal _journal;
     private readonly LibraryService _library;
     private readonly string _source;
     private readonly string _target;
@@ -32,13 +34,21 @@ public sealed class MirrorTests : IDisposable
         _recycleBin = recycleBin;
         _volumes.Set("vol-e", _temp.Combine("E"));
         _volumes.Set("vol-d", _temp.Combine("D"));
-        var database = new CatalogDatabase(_temp.Combine("data", "library.db"));
-        database.Migrate();
-        var journal = new OperationJournal(_temp.Combine("data", "journal", "operations.jsonl"));
-        _library = new LibraryService(new CatalogStore(database), _volumes, new DirectoryWalker(new ZipInspector()), _recycleBin, journal);
+        _database = new CatalogDatabase(_temp.Combine("data", "library.db"));
+        _database.Migrate();
+        _journal = new OperationJournal(_temp.Combine("data", "journal", "operations.jsonl"));
+        _library = NewLibrary();
         _source = Directory.CreateDirectory(_temp.Combine("E", "架空のセーブ")).FullName;
         _target = Directory.CreateDirectory(_temp.Combine("D", "写し", "架空のセーブ")).FullName;
     }
+
+    /// <summary>同じ DB・ジャーナルを使う別の LibraryService（1 ファイル写すたびに呼ぶ処理・空き容量を差し替える）。</summary>
+    private LibraryService NewLibrary(Action<string>? afterFileCopied = null, IMoveEnvironment? environment = null) =>
+        new(new CatalogStore(_database), _volumes, new DirectoryWalker(new ZipInspector()), _recycleBin, _journal)
+        {
+            AfterFileCopied = afterFileCopied,
+            MoveEnvironment = environment ?? FileSystemMoveEnvironment.Instance,
+        };
 
     public void Dispose() => _temp.Dispose();
 
@@ -52,6 +62,19 @@ public sealed class MirrorTests : IDisposable
         [.. Directory.EnumerateFileSystemEntries(folder, "*", SearchOption.AllDirectories)
             .Select(p => Path.GetRelativePath(folder, p) + (Directory.Exists(p) ? "\\" : ":" + Convert.ToHexString(File.ReadAllBytes(p))))
             .Order(StringComparer.OrdinalIgnoreCase)];
+
+    /// <summary>バックアップ先の中身（ごみ箱フォルダーを除く）。</summary>
+    private string[] Backup() =>
+        [.. Tree(_target).Where(p => !p.StartsWith(BackupSync.TrashFolderName + "\\", StringComparison.OrdinalIgnoreCase))];
+
+    private string TrashRoot => Path.Combine(_target, BackupSync.TrashFolderName);
+
+    /// <summary>この回のごみ箱フォルダー（1 つだけのはず）。</summary>
+    private string TrashRun() => Assert.Single(Directory.GetDirectories(TrashRoot));
+
+    /// <summary>バックアップ先の中に残った途中のコピー。</summary>
+    private string[] Partials() =>
+        [.. Directory.EnumerateFileSystemEntries(_target, "*" + MoveExecutor.PartialSuffix, SearchOption.AllDirectories)];
 
     private MirrorPreview Plan() => _library.PlanMirror(_library.GetMirrorPairs().Single());
 
@@ -80,8 +103,12 @@ public sealed class MirrorTests : IDisposable
         Assert.True(Directory.Exists(_target)); // 外してもファイルには触れない
     }
 
+    /// <summary>
+    /// 2026-11-20 段階①: バックアップ元にないもの・置き換えた古い方は、Windows のごみ箱ではなく、バックアップ先の中の
+    /// .mediashelf-trash\&lt;日時&gt;\&lt;元の相対パス&gt; へ移す（確認の画面は出ない。そこから元の場所へ戻せる）。ごみ箱フォルダーは比べない。
+    /// </summary>
     [Fact]
-    public void Run_MakesTheTargetExactlyTheSource_RecyclingExtrasAndReplacingDifferentFiles()
+    public void Run_MakesTheTargetExactlyTheSource_MovingExtrasAndOldVersionsToTheTrashFolder()
     {
         Write(Path.Combine(_source, "a.sav"), [1, 2]);
         Write(Path.Combine(_source, @"中\b.sav"), [3]);
@@ -105,16 +132,27 @@ public sealed class MirrorTests : IDisposable
         var result = _library.RunMirror(preview);
 
         Assert.Equal((2, 1, 2, 0), (result.Copied, result.Replaced, result.Recycled, result.Failed));
-        Assert.Equal(Tree(_source), Tree(_target));
-        Assert.Contains(Path.Combine(_target, @"中\要らない.sav"), _recycleBin.Recycled); // すぐごみ箱へ（完全削除ではない）
-        Assert.Contains(Path.Combine(_target, "要らないフォルダー"), _recycleBin.Recycled);
-        Assert.Contains(Path.Combine(_target, "変わった.sav"), _recycleBin.Recycled); // 置き換える前の古い方もごみ箱へ
+        Assert.Equal(Tree(_source), Backup());
+        Assert.Empty(_recycleBin.Recycled); // Windows のごみ箱は使わない（上限を超えたときの確認の画面も出ない）
+        var run = TrashRun();
+        Assert.Equal(run, result.TrashFolder);
+        Assert.Matches(@"^\d{4}-\d{2}-\d{2}_\d{6}$", Path.GetFileName(run));
+        Assert.Equal([9], File.ReadAllBytes(Path.Combine(run, @"中\要らない.sav"))); // 元の相対パスのまま
+        Assert.Equal([9, 9], File.ReadAllBytes(Path.Combine(run, @"要らないフォルダー\x.sav")));
+        Assert.Equal([0], File.ReadAllBytes(Path.Combine(run, "変わった.sav"))); // 置き換える前の古い方もごみ箱フォルダーへ
+        Assert.Equal([5, 5, 5], File.ReadAllBytes(Path.Combine(_target, "変わった.sav")));
         Assert.Equal([5, 5, 5], File.ReadAllBytes(Path.Combine(_source, "変わった.sav"))); // バックアップ元はそのまま
+        Assert.Equal(3 + 2 + 1, result.CopiedBytes); // 写した大きさ（置き換えた分も）
 
-        // 2 度目は何もしない（写したファイルの更新日時がバックアップ元と同じ）
+        // 2 度目は何もしない（写したファイルの更新日時がバックアップ元と同じ。ごみ箱フォルダーは比べない）
         var again = Plan().Plan!;
         Assert.True(again.IsInSync);
         Assert.Empty(again.Different);
+        Assert.Empty(again.Extras);
+
+        // ごみ箱フォルダーから元の場所へ戻せる
+        File.Move(Path.Combine(run, @"中\要らない.sav"), Path.Combine(_target, @"中\要らない.sav"));
+        Assert.Equal([9], File.ReadAllBytes(Path.Combine(_target, @"中\要らない.sav")));
     }
 
     /// <summary>バックアップ元のファイルを、更新日時をそろえてバックアップ先の別の名前に置く（前に写した状態をまねる）。</summary>
@@ -153,6 +191,8 @@ public sealed class MirrorTests : IDisposable
         Assert.Equal((0, 0, 0, 2, 0), (result.Copied, result.Replaced, result.Recycled, result.Renamed, result.Failed));
         Assert.Equal(Tree(_source), Tree(_target));
         Assert.Empty(_recycleBin.Recycled);
+        Assert.False(Directory.Exists(TrashRoot)); // 何も移さなければ、ごみ箱フォルダーは作らない
+        Assert.Null(result.TrashFolder);
         Assert.True(Plan().Plan!.IsInSync);
     }
 
@@ -192,8 +232,10 @@ public sealed class MirrorTests : IDisposable
         var result = _library.RunMirror(Plan());
 
         Assert.Equal((1, 1, 1, 0), (result.Copied, result.Recycled, result.Renamed, result.Failed));
-        Assert.Equal(Tree(_source), Tree(_target));
-        Assert.Equal([Path.Combine(_target, "似ている.mp4")], _recycleBin.Recycled); // 違った方は前と同じくごみ箱へ移して写す
+        Assert.Equal(Tree(_source), Backup());
+        // 違った方は写し、古い方は最後にごみ箱フォルダーへ（2026-11-20 から。前は Windows のごみ箱へ移してから写していた）
+        Assert.Empty(_recycleBin.Recycled);
+        Assert.Equal(Big(3), File.ReadAllBytes(Path.Combine(TrashRun(), "似ている.mp4")));
     }
 
     [Fact]
@@ -229,19 +271,28 @@ public sealed class MirrorTests : IDisposable
         Assert.True(File.Exists(Path.Combine(_target, "残す.sav")));
     }
 
+    /// <summary>
+    /// 2026-11-20 段階①: ごみ箱フォルダーはバックアップ先の中なので、Windows のごみ箱がないドライブでも余りを移せる。
+    /// 使用中で移せないものは消さずに残し、できなかったものとして数える（完全削除はしない）。
+    /// </summary>
     [Fact]
-    public void Run_KeepsExtrasWhenTheRecycleBinIsUnavailable()
+    public void Run_MovesExtrasToTheTrashFolderWithoutTheRecycleBin_AndKeepsWhatIsInUse()
     {
         using var temp = new MirrorTests(new FakeRecycleBin { Unavailable = "このドライブにはごみ箱がありません" });
         Write(Path.Combine(temp._source, "a.sav"), [1]);
         Write(Path.Combine(temp._target, "要らない.sav"), [2]);
+        Write(Path.Combine(temp._target, "使用中.sav"), [3]);
         Assert.Null(temp._library.AddMirrorPair(temp._source, temp._target));
 
-        var result = temp._library.RunMirror(temp.Plan());
+        MirrorResult result;
+        using (new FileStream(Path.Combine(temp._target, "使用中.sav"), FileMode.Open, FileAccess.Read, FileShare.Read)) // 名前を変えられない
+            result = temp._library.RunMirror(temp.Plan());
 
-        Assert.Equal((1, 1), (result.Copied, result.Failed));
-        Assert.Contains("ごみ箱がありません", result.Errors.Single());
-        Assert.True(File.Exists(Path.Combine(temp._target, "要らない.sav"))); // 完全削除はしない
+        Assert.Equal((1, 1, 1), (result.Copied, result.Recycled, result.Failed));
+        Assert.Contains("ごみ箱フォルダーへ移せませんでした", result.Errors.Single());
+        Assert.Equal([2], File.ReadAllBytes(Path.Combine(temp.TrashRun(), "要らない.sav")));
+        Assert.True(File.Exists(Path.Combine(temp._target, "使用中.sav"))); // 移せなければ元の場所に残す
+        Assert.Empty(temp._recycleBin.Recycled);
     }
 
     [Fact]
@@ -269,8 +320,9 @@ public sealed class MirrorTests : IDisposable
 
         // ホームの「すべてバックアップ」（バックアップ先がなく完全バックアップだけ）
         await shell.BackupEverythingCommand.ExecuteAsync(null);
-        Assert.Equal("完全バックアップ: 写した 1 件・置き換えた 0 件・ごみ箱へ 1 件", shell.StatusText);
-        Assert.Equal(Tree(_source), Tree(_target));
+        Assert.Equal("完全バックアップ: 写した 1 件・置き換えた 0 件・ごみ箱フォルダーへ 1 件", shell.StatusText);
+        Assert.Equal(Tree(_source), Backup());
+        Assert.Contains(dialogs.LastDetails, d => d.Contains("ごみ箱フォルダーへ 1 件（1 B）", StringComparison.Ordinal)); // 件数と大きさ
 
         var confirmed = dialogs.Confirmed;
         await shell.BackupEverythingCommand.ExecuteAsync(null);
@@ -328,9 +380,40 @@ public sealed class MirrorTests : IDisposable
         Assert.False(result.Cancelled);
         var last = collect.Reports[^1];
         Assert.Equal((4, 4, 300_008L, 300_008L, (string?)null), (last.DoneFiles, last.TotalFiles, last.DoneBytes, last.TotalBytes, last.Current));
+        Assert.Equal((300_008L, true, 600_016L, 600_016L), (last.CheckedBytes, last.ChecksCopies, last.DoneWork, last.TotalWork)); // 照合の読み直しも数える
         Assert.Contains(collect.Reports, r => r.Current == "要らない.sav");
         Assert.Contains(collect.Reports, r => r.Current == "a.sav" && r.DoneBytes > 0 && r.DoneBytes < 300_008); // 1 つのファイルの途中も
+        Assert.Contains(collect.Reports, r => r.Current == "a.sav" && r.Phase == "照合しています" && r.CheckedBytes > 0);
+        Assert.Contains(collect.Reports, r => r.Current == "a.sav" && r.Phase?.StartsWith("書き込みを確定しています", StringComparison.Ordinal) == true);
         Assert.True(collect.Reports.Zip(collect.Reports.Skip(1)).All(p => p.First.DoneBytes <= p.Second.DoneBytes));
+        Assert.True(collect.Reports.Zip(collect.Reports.Skip(1)).All(p => p.First.DoneWork <= p.Second.DoneWork));
+        // 余りは最後に動く（写すものを先に済ませる）
+        var order = collect.Reports.Select(r => r.Current).OfType<string>().Distinct().ToList();
+        Assert.Equal("要らない.sav", order[^1]);
+    }
+
+    /// <summary>
+    /// 2026-11-20 段階①: 写し終えたあとの書き込みの確定と照合の読み直しの間も、進み具合が届く（前は写し終えると止まって見えた。
+    /// 500 GB のフォルダーなら照合だけで 1 時間以上）。大きなファイルは 1 MB ごとに照合した大きさが増える。
+    /// </summary>
+    [Fact]
+    public void Run_ReportsProgressWhileFlushingAndVerifyingTheCopy()
+    {
+        const int size = 2_500_000; // 1 MB ごとに読むので、照合の途中の報告が 2 回以上ある
+        Write(Path.Combine(_source, "大きい.sav"), Enumerable.Range(0, size).Select(i => (byte)i).ToArray());
+        Assert.Null(_library.AddMirrorPair(_source, _target));
+        var collect = new Collect();
+
+        var result = _library.RunMirror(Plan(), collect);
+
+        Assert.Equal((1, 0), (result.Copied, result.Failed));
+        var verifying = collect.Reports.Where(r => r.Phase == "照合しています").ToList();
+        Assert.True(verifying.Select(r => r.CheckedBytes).Distinct().Count(b => b > 0 && b < size) >= 2, "照合の途中の報告");
+        Assert.All(verifying, r => Assert.Equal(size, r.DoneBytes)); // 写し終えてから照合する
+        Assert.All(verifying, r => Assert.Equal("大きい.sav", r.Current));
+        Assert.Contains(collect.Reports, r => r.Phase == $"書き込みを確定しています（{MoveExecutor.FormatBytes(size)} / {MoveExecutor.FormatBytes(size)}）");
+        var last = collect.Reports[^1];
+        Assert.Equal((size * 2L, size * 2L), (last.DoneWork, last.TotalWork));
     }
 
     /// <summary>v1.3.0: 中止すると、いま写しているものを片付けて止める。写し終えたものは残し、途中のコピーは残さない。</summary>
@@ -351,8 +434,163 @@ public sealed class MirrorTests : IDisposable
         Assert.True(File.Exists(Path.Combine(_target, "1.sav")));
         Assert.False(File.Exists(Path.Combine(_target, "2.sav")));
         Assert.False(File.Exists(Path.Combine(_target, "3.sav")));
-        Assert.Empty(Directory.GetFiles(_target, "*" + MoveExecutor.PartialSuffix));
+        Assert.Empty(Partials());
         Assert.True(File.Exists(Path.Combine(_source, "2.sav")));
+
+        // もう一度行うと、残りだけを写して終わる
+        var again = Plan().Plan!;
+        Assert.Equal(["2.sav", "3.sav"], again.Copies.Select(c => c.Path));
+        Assert.Equal((2, 0), (_library.RunMirror(Plan()).Copied, Plan().Plan!.Copies.Count));
+        Assert.Equal(Tree(_source), Tree(_target));
+    }
+
+    /// <summary>
+    /// 2026-11-20 段階①: 照合の途中で中止しても止まる（前は 1 つのファイルを読み終えるまで止まらなかった）。途中のコピーは残さない。
+    /// 置き換えの途中で中止したときは、バックアップ先の古い方をそのまま残す（新しい方の照合が済むまで動かさない）。
+    /// </summary>
+    [Fact]
+    public void Run_StopsWhileVerifying_KeepingTheOldVersionOfAReplacement()
+    {
+        Write(Path.Combine(_source, "変わった.sav"), new byte[3_000_000]);
+        Write(Path.Combine(_target, "変わった.sav"), [7]);
+        Assert.Null(_library.AddMirrorPair(_source, _target));
+        using var cancel = new CancellationTokenSource();
+        var collect = new Collect { OnReport = p => { if (p.Phase == "照合しています" && p.CheckedBytes > 0) cancel.Cancel(); } };
+
+        var result = _library.RunMirror(Plan(), collect, cancel.Token);
+
+        Assert.True(result.Cancelled);
+        Assert.Equal((0, 0), (result.Replaced, result.Failed));
+        Assert.Equal([7], File.ReadAllBytes(Path.Combine(_target, "変わった.sav"))); // 古い方はそのまま
+        Assert.Empty(Partials());
+        Assert.False(Directory.Exists(TrashRoot));
+        Assert.True(collect.Reports.Last(r => r.Phase == "照合しています").CheckedBytes < 3_000_000); // 読み終える前に止まった
+
+        var again = _library.RunMirror(Plan());
+        Assert.Equal((1, 0), (again.Replaced, again.Failed));
+        Assert.Equal(Tree(_source), Backup());
+        Assert.Equal([7], File.ReadAllBytes(Path.Combine(TrashRun(), "変わった.sav")));
+    }
+
+    /// <summary>
+    /// 2026-11-20 段階①: 中身が違うものは「新しい方を一時の名前で写して照合 → 古い方をごみ箱フォルダーへ → 付け替える」。
+    /// 写している間・照合している間は、バックアップ先に古い方が残っている（どちらの版もない時間を作らない）。
+    /// </summary>
+    [Fact]
+    public void Run_ReplacesADifferentFileOnlyAfterTheNewCopyIsWritten()
+    {
+        Write(Path.Combine(_source, @"中\変わった.sav"), [5, 5, 5]);
+        Write(Path.Combine(_target, @"中\変わった.sav"), [0]);
+        Assert.Null(_library.AddMirrorPair(_source, _target));
+        var seen = new List<byte[]>();
+        var library = NewLibrary(afterFileCopied: _ => seen.Add(File.ReadAllBytes(Path.Combine(_target, @"中\変わった.sav"))));
+
+        var result = library.RunMirror(Plan());
+
+        Assert.Equal((1, 0), (result.Replaced, result.Failed));
+        Assert.Equal([0], Assert.Single(seen)); // 写し終えたときも、古い方がまだある
+        Assert.Equal([5, 5, 5], File.ReadAllBytes(Path.Combine(_target, @"中\変わった.sav")));
+        Assert.Equal([0], File.ReadAllBytes(Path.Combine(TrashRun(), @"中\変わった.sav")));
+        Assert.Empty(Partials());
+    }
+
+    /// <summary>
+    /// 2026-11-20 段階①: 余り（バックアップ元にないもの）は最後に動く。写している間は、まだバックアップ先の元の場所にある
+    /// （途中で止めても、バックアップ先から先に消えるものがない。あとの段階で、余りの中の同じファイルを移して使い回すため）。
+    /// </summary>
+    [Fact]
+    public void Run_MovesExtrasLast()
+    {
+        Write(Path.Combine(_source, "新しい.sav"), [1]);
+        Write(Path.Combine(_target, "要らない.sav"), [2]);
+        Assert.Null(_library.AddMirrorPair(_source, _target));
+        var stillThere = new List<bool>();
+        var library = NewLibrary(afterFileCopied: _ => stillThere.Add(File.Exists(Path.Combine(_target, "要らない.sav"))));
+
+        var result = library.RunMirror(Plan());
+
+        Assert.Equal((1, 1, 0), (result.Copied, result.Recycled, result.Failed));
+        Assert.True(Assert.Single(stillThere));
+        Assert.False(File.Exists(Path.Combine(_target, "要らない.sav")));
+        Assert.True(File.Exists(Path.Combine(TrashRun(), "要らない.sav")));
+    }
+
+    /// <summary>
+    /// 2026-11-20 段階①: コピーの途中でアプリが落ちた（強制終了）ときに残る途中のコピーは、次に比べる前にジャーナルと照らして消す
+    /// （前は残ったままで、次の実行で同じもののコピーが「前回の途中のコピーがあります」で毎回失敗した）。次の実行は最後まで通る。
+    /// </summary>
+    [Fact]
+    public void Plan_CleansUpACopyLeftByACrash_AndTheNextRunFinishes()
+    {
+        Write(Path.Combine(_source, @"フォルダー\1.sav"), [1]);
+        Write(Path.Combine(_source, @"フォルダー\2.sav"), [2]);
+        Write(Path.Combine(_source, "a.sav"), [3]);
+        Assert.Null(_library.AddMirrorPair(_source, _target));
+        var crashing = NewLibrary(afterFileCopied: _ => throw new InvalidOperationException("強制終了のまね"));
+
+        Assert.Throws<InvalidOperationException>(() => crashing.RunMirror(Plan()));
+        Assert.NotEmpty(Partials()); // 落ちると途中のコピーが残る
+        Assert.Contains(_library.FindInterrupted(), o => o.CanCleanUp);
+
+        var preview = Plan();
+        Assert.Empty(Partials()); // 比べる前に片付けた
+        Assert.Empty(preview.Plan!.Partials);
+        Assert.DoesNotContain(_library.FindInterrupted(), o => o.CanCleanUp); // 「途中で止まった操作」からも外れる
+
+        var result = _library.RunMirror(preview);
+        Assert.Equal((3, 0), (result.Copied, result.Failed));
+        Assert.Equal(Tree(_source), Tree(_target));
+    }
+
+    /// <summary>
+    /// 2026-11-20 段階①: ジャーナルに残っていない途中のコピー（「途中で止まった操作」で「確認した」を押した・ジャーナルを消したなど）も、
+    /// 比べたときに見つけ、確認の画面に出し、行う最初に消す（ファイルもフォルダーも）。
+    /// </summary>
+    [Fact]
+    public void Run_RemovesLeftoverPartialCopiesTheJournalDoesNotKnow()
+    {
+        Write(Path.Combine(_source, "a.sav"), [1]);
+        Write(Path.Combine(_source, @"フォルダー\b.sav"), [2]);
+        Directory.CreateDirectory(Path.Combine(_target, "フォルダー"));
+        Write(Path.Combine(_target, "a.sav" + MoveExecutor.PartialSuffix), [9]);
+        Write(Path.Combine(_target, @"フォルダー\b.sav" + MoveExecutor.PartialSuffix), [9]);
+        Write(Path.Combine(_target, @"消えた" + MoveExecutor.PartialSuffix + @"\x.sav"), [9]);
+        Assert.Null(_library.AddMirrorPair(_source, _target));
+
+        var plan = Plan().Plan!;
+        Assert.Equal(["a.sav" + MoveExecutor.PartialSuffix, @"フォルダー\b.sav" + MoveExecutor.PartialSuffix, "消えた" + MoveExecutor.PartialSuffix],
+            plan.Partials.Order(StringComparer.Ordinal));
+        Assert.Empty(plan.Extras); // 途中のコピーは余りとして扱わない
+
+        var result = _library.RunMirror(Plan());
+
+        Assert.Equal((2, 0), (result.Copied, result.Failed));
+        Assert.Empty(Partials());
+        Assert.Equal(Tree(_source), Tree(_target));
+    }
+
+    /// <summary>2026-11-20 段階①: 比べている間は、読んだフォルダーの数とファイルの数（両側の合計）を渡す。</summary>
+    [Fact]
+    public void Plan_ReportsFoldersAndFilesWhileComparing()
+    {
+        Write(Path.Combine(_source, @"同じ\1.sav"), [1]);
+        Backed(@"同じ\1.sav", @"同じ\1.sav");
+        Write(Path.Combine(_source, @"新しい\中\2.sav"), [2]);
+        Write(Path.Combine(_source, @"新しい\3.sav"), [3]);
+        Write(Path.Combine(_target, @"要らない\4.sav"), [4]);
+        Assert.Null(_library.AddMirrorPair(_source, _target));
+        var reports = new List<BackupScanProgress>();
+
+        _library.PlanMirror(_library.GetMirrorPairs().Single(), default, new ScanCollect(reports));
+
+        // 元: いちばん上・同じ・新しい・新しい\中、先: いちばん上・同じ・要らない
+        Assert.Equal(new BackupScanProgress(7, 5), reports[^1]);
+        Assert.True(reports.Zip(reports.Skip(1)).All(p => p.First.Folders < p.Second.Folders && p.First.Files <= p.Second.Files));
+    }
+
+    private sealed class ScanCollect(List<BackupScanProgress> reports) : IProgress<BackupScanProgress>
+    {
+        public void Report(BackupScanProgress value) => reports.Add(value);
     }
 
     /// <summary>v1.3.0: 画面: 行っている間は進み具合の欄を出し、終わったら消す。確認のあとで中止すると「中止しました」。</summary>
@@ -629,12 +867,13 @@ public sealed class MirrorTests : IDisposable
         Assert.Equal(BackupRun.Done, Run()?.State);
         Assert.Null(Run()?.Detail);
 
-        // 消せなかったものがあるときも内訳を残す
-        using var temp = new MirrorTests(new FakeRecycleBin { Unavailable = "ごみ箱がありません" });
+        // 消せなかった（使用中でごみ箱フォルダーへ移せなかった）ものがあるときも内訳を残す
+        using var temp = new MirrorTests();
         Write(Path.Combine(temp._target, "要らない.sav"), [1]);
         Write(Path.Combine(temp._source, "a.sav"), [1]);
         Assert.Null(temp._library.AddMirrorPair(temp._source, temp._target));
-        temp._library.RunMirror(temp.Plan());
+        using (new FileStream(Path.Combine(temp._target, "要らない.sav"), FileMode.Open, FileAccess.Read, FileShare.Read))
+            temp._library.RunMirror(temp.Plan());
         var run = temp._library.GetMirrorRuns().Values.Single();
         Assert.Equal((BackupRun.Partial, "できなかった 1 件"), (run.State, run.Detail));
     }
@@ -676,9 +915,83 @@ public sealed class MirrorTests : IDisposable
         Assert.Contains("中止しました", shell.Mirrors.Single().LastRunText);
     }
 
+    /// <summary>
+    /// 2026-11-20 段階①: バックアップ先の空きが写すものに足りなければ、行う前に、ごみ箱フォルダーの前の回の分を古い順に消すかを聞く。
+    /// 消すのは足りない分に届くまで。やめれば何も消さず写さない。消さずに行うと、入りきらないものはできなかったものになる。
+    /// </summary>
+    [Fact]
+    public async Task Shell_AsksToEmptyOldTrashWhenTheBackupDriveIsShortOfSpace()
+    {
+        Write(Path.Combine(_source, "新しい.sav"), new byte[1_000]);
+        var oldest = Path.Combine(TrashRoot, "2026-01-01_000000");
+        var newer = Path.Combine(TrashRoot, "2026-02-01_000000");
+        Write(Path.Combine(oldest, @"古い\a.sav"), new byte[300]);
+        Write(Path.Combine(newer, "b.sav"), new byte[300]);
+        var margin = 16L << 20;
+        var free = margin + 1_000 - 200; // 200 バイト足りない（いちばん古い回を消せば足りる）
+        var library = NewLibrary(environment: new FakeSpace(() => free + (Directory.Exists(oldest) ? 0 : 300)));
+        Assert.Null(library.AddMirrorPair(_source, _target));
+        var dialogs = new Dialogs { ConfirmResults = new Queue<bool>([true, true, true]), ChooseResults = new Queue<int>([-1, 0, 1]) };
+        var shell = TestShell.Flat(new ShellViewModel(library, new Opener(), dialogs));
+        shell.Reload();
+
+        // やめると何も消さず、写さない
+        await shell.BackupEverythingCommand.ExecuteAsync(null);
+        Assert.Equal("完全バックアップをやめました", shell.StatusText);
+        Assert.Equal("バックアップ先の空きが足りません", dialogs.ChoiceHeading);
+        Assert.Equal(["古い 1 回分（300 B）を消してから行う", "消さずに行う"], dialogs.ChoiceOptions);
+        Assert.Contains("古い 1 回分（2026-01-01_000000・1 件・300 B）を完全に削除", dialogs.ChoiceMessage);
+        Assert.Contains(dialogs.LastDetails, d => d.StartsWith("　× バックアップ先の空きが足りないかもしれません", StringComparison.Ordinal));
+        Assert.True(Directory.Exists(oldest));
+        Assert.False(File.Exists(Path.Combine(_target, "新しい.sav")));
+
+        // 古いものを消してから行う: 足りない分に届くまで（いちばん古い回だけ）
+        await shell.BackupEverythingCommand.ExecuteAsync(null);
+        Assert.False(Directory.Exists(oldest));
+        Assert.True(File.Exists(Path.Combine(newer, "b.sav")));
+        Assert.True(File.Exists(Path.Combine(_target, "新しい.sav")));
+        Assert.StartsWith("完全バックアップ: 写した 1 件", shell.StatusText);
+
+        // 消さずに行う: 何も消さず、入りきらないものはできなかったものになる
+        Write(Path.Combine(_source, "次.sav"), new byte[1_000]);
+        free = margin + 900 - 300;
+        await shell.BackupEverythingCommand.ExecuteAsync(null);
+        Assert.True(File.Exists(Path.Combine(newer, "b.sav")));
+        Assert.False(File.Exists(Path.Combine(_target, "次.sav")));
+        Assert.Contains("できなかった 1 件", shell.StatusText);
+        Assert.Equal(3, dialogs.Chosen);
+    }
+
+    private sealed class FakeSpace(Func<long> free) : IMoveEnvironment
+    {
+        public bool SameVolume(string a, string b) => false;
+
+        public long? FreeSpace(string path) => free();
+    }
+
     private sealed class Dialogs(params string[] folders) : IDialogService
     {
         private readonly Queue<string> _folders = new(folders);
+
+        /// <summary>Choose で選ぶ項目の番号（-1 はキャンセル）。</summary>
+        public Queue<int> ChooseResults { get; init; } = new();
+
+        public int Chosen { get; private set; }
+
+        public string? ChoiceHeading { get; private set; }
+
+        public IReadOnlyList<string> ChoiceOptions { get; private set; } = [];
+
+        public string ChoiceMessage { get; private set; } = "";
+
+        public string? Choose(string heading, string message, IReadOnlyList<string> options, string? selected, string confirmText)
+        {
+            Chosen++;
+            ChoiceHeading = heading;
+            ChoiceOptions = options;
+            ChoiceMessage = message;
+            return ChooseResults.TryDequeue(out var index) && index >= 0 ? options[index] : null;
+        }
 
         public Queue<bool> ConfirmResults { get; init; } = new();
 

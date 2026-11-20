@@ -78,9 +78,16 @@ public sealed partial class ShellViewModel
         return view;
     }
 
-    /// <summary>何件目のバックアップ先かを足して、全体の進み具合に直す（バックアップ先が 2 つ以上のとき）。</summary>
+    /// <summary>何件目のバックアップ先かを足して、全体の進み具合に直す（バックアップ先が 2 つ以上のとき。前の組の分は照合も済んでいる）。</summary>
     private static IProgress<BackupCopyProgress> Offset(IProgress<BackupCopyProgress> target, int files, long bytes, int totalFiles, long totalBytes) =>
-        new Relay(p => target.Report(new BackupCopyProgress(files + p.DoneFiles, totalFiles, bytes + p.DoneBytes, totalBytes, p.Current)));
+        new Relay(p => target.Report(p with
+        {
+            DoneFiles = files + p.DoneFiles,
+            TotalFiles = totalFiles,
+            DoneBytes = bytes + p.DoneBytes,
+            TotalBytes = totalBytes,
+            CheckedBytes = p.ChecksCopies ? bytes + p.CheckedBytes : p.CheckedBytes,
+        }));
 
     private sealed class Relay(Action<BackupCopyProgress> report) : IProgress<BackupCopyProgress>
     {
@@ -103,15 +110,19 @@ public sealed partial class ShellViewModel
         var view = BackupProgress ?? ShowBackupPanel(title, "");
         if (view.IsCancelling)
             return; // 「中止しています…」のまま
-        var bytesKnown = p.TotalBytes > 0;
-        var ratio = bytesKnown ? (double)p.DoneBytes / p.TotalBytes : p.TotalFiles > 0 ? (double)p.DoneFiles / p.TotalFiles : 0;
+        // 2026-11-20 段階①: 完全バックアップは、写すのと照合の読み直しの両方で進める（前は写し終えると 100% のまま、照合の間 止まって見えた）
+        var bytesKnown = p.TotalWork > 0;
+        var ratio = bytesKnown ? (double)p.DoneWork / p.TotalWork : p.TotalFiles > 0 ? (double)p.DoneFiles / p.TotalFiles : 0;
         ratio = Math.Clamp(ratio, 0, 1);
         view.IsIndeterminate = false;
         view.Percent = ratio * 100;
-        view.Detail = (bytesKnown ? $"{MoveExecutor.FormatBytes(p.DoneBytes)} / {MoveExecutor.FormatBytes(p.TotalBytes)} ・ " : "")
-            + $"{p.DoneFiles:N0} / {p.TotalFiles:N0} 件";
+        var bytesText = !bytesKnown ? ""
+            : p.ChecksCopies
+            ? $"写す {MoveExecutor.FormatBytes(p.DoneBytes)} / {MoveExecutor.FormatBytes(p.TotalBytes)} ・ 照合 {MoveExecutor.FormatBytes(p.CheckedBytes)} ・ "
+            : $"{MoveExecutor.FormatBytes(p.DoneBytes)} / {MoveExecutor.FormatBytes(p.TotalBytes)} ・ ";
+        view.Detail = bytesText + $"{p.DoneFiles:N0} / {p.TotalFiles:N0} 件";
         if (p.Current is { } current)
-            view.Current = current;
+            view.Current = p.Phase is { } phase ? $"{phase}: {current}" : current;
         view.Speed = SpeedText(p);
         if (_backupActivity is { } activity)
         {
@@ -125,10 +136,10 @@ public sealed partial class ShellViewModel
     private string SpeedText(BackupCopyProgress p)
     {
         var seconds = _backupWatch.Elapsed.TotalSeconds;
-        if (p.TotalBytes <= 0 || seconds < 2 || p.DoneBytes <= 0)
+        if (p.TotalWork <= 0 || seconds < 2 || p.DoneWork <= 0)
             return "";
-        var perSecond = p.DoneBytes / seconds;
-        var left = (p.TotalBytes - p.DoneBytes) / perSecond;
+        var perSecond = p.DoneWork / seconds;
+        var left = (p.TotalWork - p.DoneWork) / perSecond;
         return $"{MoveExecutor.FormatBytes((long)perSecond)}/秒 ・ 残り {RemainingText(left)}";
     }
 
@@ -155,7 +166,12 @@ public sealed partial class ShellViewModel
     internal Task ShowBackupProgressSample()
     {
         BeginBackupProgress("完全バックアップ", "バックアップ元とバックアップ先を比べています…");
-        ShowBackupProgress("完全バックアップ", new BackupCopyProgress(132, 480, 1_610_612_736, 4_831_838_208, @"架空のゲームのセーブ\slot12.sav"));
+        ShowBackupProgress("完全バックアップ", new BackupCopyProgress(132, 480, 1_610_612_736, 4_831_838_208, @"架空のゲームのセーブ\slot12.sav")
+        {
+            ChecksCopies = true,
+            CheckedBytes = 1_476_395_008,
+            Phase = "照合しています",
+        });
         if (BackupProgress is { } view)
             view.Speed = $"{MoveExecutor.FormatBytes(48_234_496)}/秒 ・ 残り {RemainingText(67)}";
         return Task.CompletedTask;

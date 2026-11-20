@@ -43,8 +43,21 @@ public sealed record RegisterFolderResult(RootRecord? Root, string RelativePath,
 /// <summary>完全バックアップの計画（v1.2.0）。行えないときは Error。</summary>
 public sealed record MirrorPreview(MirrorPair Pair, string? SourceFolder, string? TargetFolder, string? Error, BackupSyncPlan? Plan, long? FreeBytes);
 
-/// <summary>完全バックアップの結果。Copied は写したファイルの数、Replaced は置き換えた数、Recycled はごみ箱へ移した数。</summary>
-public sealed record MirrorResult(int Copied, int Replaced, int Recycled, int Failed, IReadOnlyList<string> Errors, bool Cancelled = false, int Renamed = 0);
+/// <summary>
+/// 完全バックアップの結果。Copied は写したファイルの数、Replaced は置き換えた数、Recycled はバックアップ先のごみ箱フォルダーへ移した数
+/// （2026-11-20 段階①から。前は Windows のごみ箱へ移した数）。
+/// </summary>
+public sealed record MirrorResult(int Copied, int Replaced, int Recycled, int Failed, IReadOnlyList<string> Errors, bool Cancelled = false, int Renamed = 0)
+{
+    /// <summary>写した大きさ（置き換えた分も。名前を変えただけのものは数えない）。</summary>
+    public long CopiedBytes { get; init; }
+
+    /// <summary>かかった時間。</summary>
+    public TimeSpan Elapsed { get; init; }
+
+    /// <summary>この回にものを移したごみ箱フォルダーの中の日時のフォルダー（移さなければ null）。</summary>
+    public string? TrashFolder { get; init; }
+}
 
 /// <summary>
 /// 中身の照合の計画。Files は読み比べるファイル（続きからなら残りだけ）。NotCompared は揃っていないので比べないものの数、Unreadable は一覧を読めなかったフォルダー。
@@ -1300,8 +1313,11 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
         return Directory.Exists(path) ? (Path.TrimEndingDirectorySeparator(path), null) : (null, $"{what}のフォルダーが見つかりません");
     }
 
-    /// <summary>完全バックアップの計画（ファイルは変えない。UI スレッドの外で呼ぶ）。</summary>
-    public MirrorPreview PlanMirror(MirrorPair pair, CancellationToken cancellationToken = default)
+    /// <summary>
+    /// 完全バックアップの計画（UI スレッドの外で呼ぶ）。バックアップの中身は変えない。比べる前に、バックアップ先の中で前に止まった（中止・強制終了）
+    /// コピーの途中のもの（*.mediashelf-partial）だけを、ジャーナルと照らして片付ける（2026-11-20 段階①）。progress には読んだフォルダー・ファイルの数を渡す。
+    /// </summary>
+    public MirrorPreview PlanMirror(MirrorPair pair, CancellationToken cancellationToken = default, IProgress<BackupScanProgress>? progress = null)
     {
         var (source, sourceReason) = MirrorFolderOf(pair.SourceVolumeId, pair.SourcePath, "バックアップ元");
         if (source is null)
@@ -1309,7 +1325,8 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
         var (target, targetReason) = MirrorFolderOf(pair.TargetVolumeId, pair.TargetPath, "バックアップ先");
         if (target is null)
             return new MirrorPreview(pair, source, null, targetReason, null, null);
-        var plan = BackupSync.Plan(source, target, cancellationToken);
+        CleanUpInterruptedCopies(target);
+        var plan = BackupSync.Plan(source, target, cancellationToken, null, progress);
         // バックアップ元が空（つなぎ忘れ・中身を移した直後など）のままバックアップ先を全部消さないように、止めて知らせる
         if (plan.Copies.Count == 0 && plan.Different.Count == 0 && plan.SameFiles == 0 && plan.Extras.Count > 0)
             return new MirrorPreview(pair, source, target, "バックアップ元のフォルダーが空です（バックアップ先を消しすぎないよう行いません）", null, null);
@@ -1319,16 +1336,49 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
     }
 
     /// <summary>
-    /// 計画どおりにバックアップ先をバックアップ元と同じにする。順に: 名前が変わったものはバックアップ先でも名前を変える（2026-11-19。ファイルは中身を読み比べて
-    /// 同じときだけ。違えば古い方をごみ箱へ移してコピー）→ バックアップ先にだけあるものをごみ箱へ（空きを作る）→ 中身が違うものはバックアップ先の古い方を
-    /// ごみ箱へ移してからコピー＋照合 → 足りないものをコピー＋照合。ごみ箱が使えないドライブでは消さずに失敗にする（完全削除はしない）。
+    /// バックアップ先の中へのコピーで途中で止まった（中止・強制終了）操作の、途中のコピー（*.mediashelf-partial）をジャーナルと照らして消す
+    /// （2026-11-20 段階①。前は残ったままになり、次の実行で同じもののコピーが「前回の途中のコピーがあります」で毎回失敗した）。
+    /// 元が残っているものだけ消し（JournalRecovery.CleanUp と同じ）、片付けた操作はジャーナルに resolved を書く（「途中で止まった操作」から外れる）。
+    /// ジャーナルに残っていない途中のコピーは、比べたときに Partials に入り、行う最初に消す。
+    /// </summary>
+    private void CleanUpInterruptedCopies(string target)
+    {
+        if (journal is null)
+            return;
+        var prefix = Path.TrimEndingDirectorySeparator(target) + Path.DirectorySeparatorChar;
+        IReadOnlyList<InterruptedOperation> open;
+        try
+        {
+            open = JournalRecovery.Find(journal);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            return; // ジャーナルが読めなければ、比べたときに見つけた分だけ片付ける
+        }
+        foreach (var operation in open)
+        {
+            if (operation.CanCleanUp && operation.Last.Moves.Any(m => m.To.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
+                JournalRecovery.CleanUp(operation, journal);
+        }
+    }
+
+    /// <summary>
+    /// 計画どおりにバックアップ先をバックアップ元と同じにする（2026-11-20 完全バックアップの改善の段階①で、順番と古いものの置き場を変えた）。順に:
+    /// 前に止まったときの途中のコピーを消す → 名前が変わったものはバックアップ先でも名前を変える（2026-11-19。ファイルは中身を読み比べて同じときだけ。違えばコピーする）→
+    /// 中身が違うものは、バックアップ元のものを一時の名前で写して照合してから、バックアップ先の古い方をごみ箱フォルダーへ移して付け替える →
+    /// 足りないものをコピー＋照合 → 最後に、バックアップ先にだけあるもの（と、名前を変えられなかった古い方）をごみ箱フォルダーへ移す。
+    /// ごみ箱フォルダーはバックアップ先の中の .mediashelf-trash\&lt;日時&gt;（同じドライブの中の名前の付け替え。Windows のごみ箱は使わないので、確認の画面も出ない）。
+    /// 余りを最後にしたので、途中で止めてもバックアップ先から先に消えるものはない。
     /// </summary>
     public MirrorResult RunMirror(MirrorPreview preview, IProgress<BackupCopyProgress>? progress = null, CancellationToken cancellationToken = default)
     {
         if (journal is null || preview.Plan is not { } plan || preview.SourceFolder is not { } source || preview.TargetFolder is not { } target)
             return new MirrorResult(0, 0, 0, 0, [preview.Error ?? "行えません"]);
         var executor = new MoveExecutor(journal, MoveEnvironment) { AfterFileCopied = AfterFileCopied };
+        var trash = new BackupTrash(target, UtcNow().ToLocalTime(), journal);
+        var watch = System.Diagnostics.Stopwatch.StartNew();
         int copied = 0, replaced = 0, recycled = 0, failed = 0, renamed = 0;
+        long copiedBytes = 0;
         var errors = new List<string>();
         void Fail(string path, string? error)
         {
@@ -1339,12 +1389,31 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
         {
             var detail = RunDetail(failed, plan.Unreadable.Count);
             store.RecordMirrorRun(preview.Pair.Id, cancelled ? BackupRun.Cancelled : detail is not null ? BackupRun.Partial : BackupRun.Done, UtcNow(), detail);
-            return new(copied, replaced, recycled, failed, errors, cancelled, renamed);
+            return new(copied, replaced, recycled, failed, errors, cancelled, renamed)
+            {
+                CopiedBytes = copiedBytes,
+                Elapsed = watch.Elapsed,
+                TrashFolder = trash.RunFolder,
+            };
         }
 
-        // v1.3.0: 進み具合はファイルの数と大きさ（ごみ箱へ移すものは大きさ 0）。中止したら、いまのものを片付けて止める
+        // 前に止まった（中止・強制終了）ときの途中のコピーのうち、ジャーナルで片付けられなかったものを先に消す
+        // （MediaShelf だけが作る名前で、バックアップ先はバックアップ元から写し直せるので、中身は確かめない）
+        foreach (var partial in plan.Partials)
+        {
+            if (cancellationToken.IsCancellationRequested)
+                return Result(cancelled: true);
+            if (IsSafeRelative(partial) && partial.EndsWith(MoveExecutor.PartialSuffix, StringComparison.OrdinalIgnoreCase)
+                && DeletePartial(Path.Combine(target, partial)) is { } error)
+                Fail(partial, $"前に止まったときの途中のコピーを消せませんでした: {error}");
+        }
+
+        // v1.3.0: 進み具合はファイルの数と大きさ（ごみ箱フォルダーへ移すものは大きさ 0）。2026-11-20 から、写したあとの確定と照合の読み直しも数える。
+        // 中止したら、いまのものを片付けて止める
         var differentBytes = plan.Different.Select(d => (Path: d.TrimEnd('\\'), Bytes: SizeOfFile(Path.Combine(source, d.TrimEnd('\\'))))).ToList();
-        var meter = new CopyMeter(progress, plan.Renames.Count + plan.ExtraFiles + plan.Different.Count + plan.CopyFiles, plan.CopyBytes + differentBytes.Sum(d => d.Bytes));
+        var meter = new CopyMeter(progress, plan.Renames.Count + plan.ExtraFiles + plan.Different.Count + plan.CopyFiles,
+            plan.CopyBytes + differentBytes.Sum(d => d.Bytes), checksCopies: true);
+        var lateTrash = new List<string>(); // 名前を変えられなかった古い方（余りと同じく最後にごみ箱フォルダーへ）
         foreach (var rename in plan.Renames)
         {
             if (cancellationToken.IsCancellationRequested)
@@ -1358,18 +1427,16 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
             {
                 if (cancellationToken.IsCancellationRequested)
                     return Result(cancelled: true);
-                // 大きさ・更新日時は同じでも中身が違った: 名前を変えずに、古い方をごみ箱へ移してコピーする（変える前と同じ扱い）
-                if (RecycleInBackup(from) is { } error)
-                    Fail(rename.From, error);
-                else
+                // 大きさ・更新日時は同じでも中身が違った: 名前を変えずにコピーし、古い方は最後にごみ箱フォルダーへ移す（バックアップ元にないものと同じ扱い）
+                var result = executor.Copy([new PlannedMove(Path.Combine(source, rename.To), to)], null, cancellationToken);
+                if (result.Succeeded)
                 {
-                    recycled++;
-                    var result = executor.Copy([new PlannedMove(Path.Combine(source, rename.To), to)], null, cancellationToken);
-                    if (result.Succeeded)
-                        copied++;
-                    else if (!cancellationToken.IsCancellationRequested)
-                        Fail(rename.To, result.Error);
+                    copied++;
+                    copiedBytes += rename.Bytes;
                 }
+                else if (!cancellationToken.IsCancellationRequested)
+                    Fail(rename.To, result.Error);
+                lateTrash.Add(rename.From);
             }
             else if (RenameInBackup(from, to, rename.IsDirectory) is { } error)
                 Fail(rename.To, error);
@@ -1377,35 +1444,38 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
                 renamed++;
             meter.Finish(1, 0);
         }
-        foreach (var extra in plan.Extras)
-        {
-            if (cancellationToken.IsCancellationRequested)
-                return Result(cancelled: true);
-            meter.Start(extra.Path);
-            if (!IsSafeRelative(extra.Path))
-                Fail(extra.Path, "パスが正しくありません");
-            else if (RecycleInBackup(Path.Combine(target, extra.Path)) is { } error)
-                Fail(extra.Path, error);
-            else
-                recycled += Math.Max(1, extra.Files);
-            meter.Finish(extra.Files, 0);
-        }
         foreach (var (path, bytes) in differentBytes)
         {
             if (cancellationToken.IsCancellationRequested)
                 return Result(cancelled: true);
-            meter.Start(path);
             if (!IsSafeRelative(path))
+            {
                 Fail(path, "パスが正しくありません");
-            else if (RecycleInBackup(Path.Combine(target, path)) is { } error)
-                Fail(path, error);
+                meter.Finish(1, bytes);
+                continue;
+            }
+            // 新しい方を一時の名前で写して照合 → 古い方をごみ箱フォルダーへ → 付け替える（古い方は照合が済むまで動かさない）
+            var to = Path.Combine(target, path);
+            string? trashed = null;
+            var result = executor.Replace(new PlannedMove(Path.Combine(source, path), to), () =>
+            {
+                var (error, trashPath) = trash.MoveIn(path);
+                trashed = trashPath;
+                return error;
+            }, meter.Steps(path, bytes), cancellationToken);
+            if (result.Succeeded)
+            {
+                replaced++;
+                copiedBytes += bytes;
+            }
             else
             {
-                var result = executor.Copy([new PlannedMove(Path.Combine(source, path), Path.Combine(target, path))], meter.Bytes(path), cancellationToken);
-                if (result.Succeeded)
-                    replaced++;
-                else
-                    Fail(path, (cancellationToken.IsCancellationRequested ? "中止しました" : result.Error) + "（バックアップ先の古い方はごみ箱にあります）");
+                // 古い方を退けたあとに確定できなかった: 古い方を元の場所へ戻す（どちらの版もない状態にしない）
+                var error = result.Error;
+                if (trashed is not null && !File.Exists(to) && !Directory.Exists(to))
+                    error += BackupTrash.MoveBack(trashed, to) is { } back ? $"（古い方はごみ箱フォルダーの「{trashed}」にあります: {back}）" : "（古い方は元の場所に戻しました）";
+                if (!cancellationToken.IsCancellationRequested)
+                    Fail(path, error);
             }
             meter.Finish(1, bytes);
         }
@@ -1414,14 +1484,73 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
             if (cancellationToken.IsCancellationRequested)
                 return Result(cancelled: true);
             var result = executor.Copy([new PlannedMove(Path.Combine(source, copy.Path), Path.Combine(target, copy.Path))],
-                meter.Bytes(copy.Path), cancellationToken);
+                meter.Steps(copy.Path, copy.Bytes), cancellationToken);
             if (result.Succeeded)
+            {
                 copied += copy.Files;
+                copiedBytes += copy.Bytes;
+            }
             else if (!cancellationToken.IsCancellationRequested)
                 Fail(copy.Path, result.Error);
             meter.Finish(copy.Files, copy.Bytes);
         }
+        // 最後に、バックアップ元にないものをごみ箱フォルダーへ（同じドライブの中の名前の付け替え）
+        foreach (var extra in plan.Extras)
+        {
+            if (cancellationToken.IsCancellationRequested)
+                return Result(cancelled: true);
+            meter.Start(extra.Path);
+            if (!IsSafeRelative(extra.Path))
+                Fail(extra.Path, "パスが正しくありません");
+            else if (trash.MoveIn(extra.Path).Error is { } error)
+                Fail(extra.Path, error);
+            else
+                recycled += Math.Max(1, extra.Files);
+            meter.Finish(extra.Files, 0);
+        }
+        foreach (var path in lateTrash)
+        {
+            if (cancellationToken.IsCancellationRequested)
+                return Result(cancelled: true);
+            if (trash.MoveIn(path).Error is { } error)
+                Fail(path, error);
+            else
+                recycled++;
+        }
         return Result(cancellationToken.IsCancellationRequested);
+    }
+
+    /// <summary>バックアップ先のごみ箱フォルダーの中の回（古い順）。</summary>
+    public IReadOnlyList<BackupTrashRun> GetMirrorTrash(string target) => BackupTrash.List(target);
+
+    /// <summary>
+    /// バックアップ先のごみ箱フォルダーの 1 回分を完全に削除する（空きが足りないとき、聞いてから。戻せない）。消せなければ理由。
+    /// そのバックアップ先のごみ箱フォルダーのすぐ下のフォルダーのほかは消さない。
+    /// </summary>
+    public string? DeleteMirrorTrash(string target, BackupTrashRun run)
+    {
+        var trashFolder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(BackupTrash.FolderOf(target)));
+        var parent = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(run.FullPath)));
+        if (!string.Equals(parent, trashFolder, StringComparison.OrdinalIgnoreCase))
+            return "ごみ箱フォルダーの中ではありません";
+        return BackupTrash.Delete(run, journal);
+    }
+
+    /// <summary>途中のコピー（ファイルかフォルダー）を消す。消せなければ理由。</summary>
+    private static string? DeletePartial(string full)
+    {
+        try
+        {
+            if (Directory.Exists(full))
+                Directory.Delete(full, recursive: true);
+            else if (File.Exists(full))
+                File.Delete(full);
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return ex.Message;
+        }
     }
 
     /// <summary>2 つのファイルの中身が同じか（読めない・中止したときは同じとしない）。</summary>
@@ -1543,25 +1672,6 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
         {
             return ex.Message;
         }
-    }
-
-    /// <summary>バックアップ先のファイル・フォルダーをごみ箱へ移す（ジャーナルの操作 backup-recycle）。失敗したら理由を返す。</summary>
-    private string? RecycleInBackup(string full)
-    {
-        if (!File.Exists(full) && !Directory.Exists(full))
-            return null;
-        if (recycleBin is null)
-            return "ごみ箱が使えません";
-        if (recycleBin.CheckAvailable(full) is { } unavailable)
-            return $"{unavailable}（消さずに残しました）";
-        var id = Guid.NewGuid().ToString("D");
-        var moves = new List<PlannedMove> { new(full, "") };
-        journal!.Append(new JournalEntry(id, UtcNow(), "backup-recycle", "planned", moves));
-        var error = recycleBin.MoveToRecycleBin([full]);
-        if (error is null && (File.Exists(full) || Directory.Exists(full)))
-            error = "ごみ箱へ移せませんでした";
-        journal.Append(new JournalEntry(id, UtcNow(), "backup-recycle", error is null ? "done" : "failed", moves, error));
-        return error;
     }
 
 
@@ -2122,26 +2232,68 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
 /// バックアップの進み具合（v1.3.0。2026-11-06 ユーザー希望「バックアップの進捗が分かるようにしたい」）。
 /// ファイルの数と大きさ。Current はいま扱っているもの（バックアップ元・バックアップ先からの相対パス。なければ null）。
 /// </summary>
-public sealed record BackupCopyProgress(int DoneFiles, int TotalFiles, long DoneBytes, long TotalBytes, string? Current);
+public sealed record BackupCopyProgress(int DoneFiles, int TotalFiles, long DoneBytes, long TotalBytes, string? Current)
+{
+    /// <summary>写したあと読み直して照合した大きさ（2026-11-20 段階①。完全バックアップのコピーだけ。DoneBytes は写した大きさ）。</summary>
+    public long CheckedBytes { get; init; }
 
-/// <summary>写すたびに、済んだ数と大きさを足して報告する（UI スレッドの外で使う）。</summary>
-internal sealed class CopyMeter(IProgress<BackupCopyProgress>? progress, int totalFiles, long totalBytes)
+    /// <summary>写したものを照合で読み直すか（完全バックアップ）。そのときは、進み具合をコピーと照合の 2 回分で数える。中身の照合（読み比べるだけ）は false。</summary>
+    public bool ChecksCopies { get; init; }
+
+    /// <summary>いまの段階（null は写している・名前を変えている・ごみ箱フォルダーへ移しているなど。「照合しています」「書き込みを確定しています（…）」）。</summary>
+    public string? Phase { get; init; }
+
+    /// <summary>済んだ仕事の量（バイト。写すのと照合の読み直しの両方）。進み具合の割合と残り時間に使う。</summary>
+    public long DoneWork => ChecksCopies ? DoneBytes + CheckedBytes : DoneBytes;
+
+    /// <summary>全体の仕事の量（バイト）。</summary>
+    public long TotalWork => ChecksCopies ? TotalBytes * 2 : TotalBytes;
+}
+
+/// <summary>写すたびに、済んだ数と大きさを足して報告する（UI スレッドの外で使う）。checksCopies は写したものを照合で読み直すか（完全バックアップ）。</summary>
+internal sealed class CopyMeter(IProgress<BackupCopyProgress>? progress, int totalFiles, long totalBytes, bool checksCopies = false)
 {
     private int _files;
     private long _bytes;
+    private long _checked;
 
-    /// <summary>1 つ始めた（大きさの報告のないもの: ごみ箱へ移すなど）。</summary>
-    public void Start(string path) => progress?.Report(new BackupCopyProgress(_files, totalFiles, _bytes, totalBytes, path));
+    private BackupCopyProgress Make(int files, long bytes, long checkedBytes, string? current, string? phase = null) =>
+        new(files, totalFiles, bytes, totalBytes, current) { CheckedBytes = checkedBytes, ChecksCopies = checksCopies, Phase = phase };
 
-    /// <summary>1 つのコピーの中の進み具合（MoveExecutor の大きさの報告を、全体の大きさに直す）。</summary>
+    /// <summary>1 つ始めた（大きさの報告のないもの: ごみ箱フォルダーへ移すなど）。</summary>
+    public void Start(string path) => progress?.Report(Make(_files, _bytes, _checked, path));
+
+    /// <summary>1 つの読み比べの中の進み具合（ContentVerifier の大きさの報告を、全体の大きさに直す）。</summary>
     public IProgress<long>? Bytes(string path)
     {
         if (progress is null)
             return null;
         Start(path);
         var before = _bytes;
+        var checkedBefore = _checked;
         var files = _files;
-        return new InlineProgress<long>(done => progress.Report(new BackupCopyProgress(files, totalFiles, before + done, totalBytes, path)));
+        return new InlineProgress<long>(done => progress.Report(Make(files, before + done, checkedBefore, path)));
+    }
+
+    /// <summary>
+    /// 1 つのコピーの中の進み具合（MoveExecutor の写す・確定させる・照合するの報告を、全体の大きさに直す）。bytes はこのコピーの大きさ
+    /// （計画で数えた大きさ。システムのファイルなど計画で数えないものの分は、全体の大きさを超えないように切る）。
+    /// </summary>
+    public IProgress<CopyProgress>? Steps(string path, long bytes)
+    {
+        if (progress is null)
+            return null;
+        Start(path);
+        var before = _bytes;
+        var checkedBefore = _checked;
+        var files = _files;
+        return new InlineProgress<CopyProgress>(p => progress.Report(p.Phase switch
+        {
+            CopyPhase.Copy => Make(files, before + Math.Min(p.Done, bytes), checkedBefore, path),
+            CopyPhase.Flush => Make(files, before + bytes, checkedBefore, path,
+                $"書き込みを確定しています（{MoveExecutor.FormatBytes(p.Done)} / {MoveExecutor.FormatBytes(p.Total)}）"),
+            _ => Make(files, before + bytes, checkedBefore + Math.Min(p.Done, bytes), path, "照合しています"),
+        }));
     }
 
     /// <summary>1 つ済んだ（失敗しても数える）。</summary>
@@ -2149,7 +2301,9 @@ internal sealed class CopyMeter(IProgress<BackupCopyProgress>? progress, int tot
     {
         _files += files;
         _bytes += bytes;
-        progress?.Report(new BackupCopyProgress(_files, totalFiles, _bytes, totalBytes, null));
+        if (checksCopies)
+            _checked += bytes;
+        progress?.Report(Make(_files, _bytes, _checked, null));
     }
 
     private sealed class InlineProgress<T>(Action<T> report) : IProgress<T>

@@ -5,8 +5,8 @@ namespace MediaShelf.Organizing;
 /// <summary>バックアップ先に足りないもの（ファイル、またはまるごと足りないフォルダー）。Path はバックアップ元のフォルダーからの相対パス。</summary>
 public sealed record BackupSyncCopy(string Path, bool IsDirectory, int Files, long Bytes);
 
-/// <summary>バックアップ先にだけあるもの（元では消した・移したもの）。</summary>
-public sealed record BackupSyncExtra(string Path, bool IsDirectory, int Files);
+/// <summary>バックアップ先にだけあるもの（元では消した・移したもの）。Bytes は中のファイルの大きさの合計（読めなければ 0）。</summary>
+public sealed record BackupSyncExtra(string Path, bool IsDirectory, int Files, long Bytes = 0);
 
 /// <summary>
 /// バックアップ元で名前が変わった（または別のフォルダーへ移った）と見たもの。From はバックアップ先にある古い相対パス、To はバックアップ元の新しい相対パス。
@@ -27,6 +27,12 @@ public sealed record BackupSyncPlan(
     /// <summary>バックアップ先で名前を変えるもの（コピーし直さない）。</summary>
     public IReadOnlyList<BackupSyncRename> Renames { get; init; } = Renames ?? [];
 
+    /// <summary>
+    /// バックアップ先で見つけた途中のコピー（*.mediashelf-partial。バックアップ先のフォルダーからの相対パス）。比べる対象にはしない。
+    /// 前の実行が止まった（中止・強制終了）ときに残るもので、残っていると同じ名前のコピーが毎回失敗するので、行う前に片付ける。
+    /// </summary>
+    public IReadOnlyList<string> Partials { get; init; } = [];
+
     /// <summary>名前を変えるものの中のファイルの数（大文字小文字だけの違いは数えない）。</summary>
     public int RenameFiles => Renames.Where(r => !r.CaseOnly).Sum(r => r.Files);
 
@@ -36,12 +42,23 @@ public sealed record BackupSyncPlan(
 
     public int ExtraFiles => Extras.Sum(e => e.Files);
 
+    public long ExtraBytes => Extras.Sum(e => e.Bytes);
+
     public bool IsInSync => Copies.Count == 0 && Extras.Count == 0 && Renames.Count == 0;
 }
+
+/// <summary>比べている間の進み具合: 読んだフォルダーの数とファイルの数（バックアップ元とバックアップ先の合計）。</summary>
+public readonly record struct BackupScanProgress(int Folders, int Files);
 
 /// <summary>バックアップ元のフォルダーとバックアップ先を比べる（ファイルは変えない。走査と同じく UI スレッドの外で呼ぶ）。</summary>
 public static class BackupSync
 {
+    /// <summary>
+    /// バックアップ先のフォルダーのいちばん上に置く、MediaShelf のごみ箱フォルダー（2026-11-20 完全バックアップの改善の段階①）。
+    /// バックアップ元にないもの・置き換えた古い方を、Windows のごみ箱の代わりにここへ移す（同じドライブの中の名前の付け替え）。どちら側でも比べない。
+    /// </summary>
+    public const string TrashFolderName = ".mediashelf-trash";
+
     /// <summary>更新日時の差をこの秒数までは同じとみなす（FAT・exFAT は 2 秒単位）。</summary>
     private static readonly TimeSpan TimeTolerance = TimeSpan.FromSeconds(2);
 
@@ -58,17 +75,21 @@ public static class BackupSync
     /// <summary>
     /// 比べる。sameFiles を渡すと、同じと見たファイル（相対パスと大きさ）をそこへ足す（中身の照合で読む分）。
     /// システムのファイル・フォルダー（ごみ箱・desktop.ini など）、リンク（ジャンクション）、途中のコピー（.mediashelf-partial）はどちら側も扱わない。
+    /// いちばん上のごみ箱フォルダー（.mediashelf-trash）も比べない。バックアップ先で見つけた途中のコピーは Partials に入れる（片付けるため）。
+    /// progress には、読んだフォルダーの数とファイルの数を渡す（2026-11-20。比べている間、止まって見えないように）。
     /// </summary>
     public static BackupSyncPlan Plan(string sourceFolder, string backupFolder, CancellationToken cancellationToken = default,
-        ICollection<(string Path, long Bytes)>? sameFiles = null)
+        ICollection<(string Path, long Bytes)>? sameFiles = null, IProgress<BackupScanProgress>? progress = null)
     {
         var copies = new List<BackupSyncCopy>();
         var extras = new List<BackupSyncExtra>();
         var different = new List<string>();
         var unreadable = new List<string>();
         var renames = new List<BackupSyncRename>();
+        var partials = new List<string>();
         var copyInfo = new Dictionary<string, FileSystemInfo>(StringComparer.OrdinalIgnoreCase);
         var extraInfo = new Dictionary<string, FileSystemInfo>(StringComparer.OrdinalIgnoreCase);
+        var scan = new ScanCounter(progress);
         var same = 0;
 
         void Compare(string relative)
@@ -79,7 +100,7 @@ public static class BackupSync
             Dictionary<string, FileSystemInfo> sourceEntries, backupEntries;
             try
             {
-                sourceEntries = Entries(source);
+                sourceEntries = Entries(source, scan);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -88,12 +109,18 @@ public static class BackupSync
             }
             try
             {
-                backupEntries = Entries(backup);
+                backupEntries = Entries(backup, scan, partials, relative);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 unreadable.Add("バックアップ先\\" + relative);
                 return;
+            }
+            if (relative.Length == 0)
+            {
+                // ごみ箱フォルダーはバックアップ先の中の MediaShelf の置き場なので、どちら側も比べない（余りとしてごみ箱フォルダーへ移したりしない）
+                sourceEntries.Remove(TrashFolderName);
+                backupEntries.Remove(TrashFolderName);
             }
 
             foreach (var (name, entry) in sourceEntries.OrderBy(e => e.Key, StringComparer.OrdinalIgnoreCase))
@@ -109,7 +136,7 @@ public static class BackupSync
                         different.Add(path + "\\");
                     else if (existing is DirectoryInfo)
                         Compare(path);
-                    else if (Measure(directory, cancellationToken) is { } size)
+                    else if (Measure(directory, scan, cancellationToken) is { } size)
                     {
                         copies.Add(new BackupSyncCopy(path, true, size.Files, size.Bytes));
                         copyInfo[path] = directory;
@@ -139,16 +166,34 @@ public static class BackupSync
                 var path = Join(relative, name);
                 if (sourceEntries.ContainsKey(name))
                     continue;
-                extras.Add(entry is DirectoryInfo directory
-                    ? new BackupSyncExtra(path, true, Measure(directory, cancellationToken)?.Files ?? 0)
-                    : new BackupSyncExtra(path, false, 1));
+                if (entry is DirectoryInfo directory)
+                {
+                    var size = Measure(directory, scan, cancellationToken);
+                    extras.Add(new BackupSyncExtra(path, true, size?.Files ?? 0, size?.Bytes ?? 0));
+                }
+                else
+                    extras.Add(new BackupSyncExtra(path, false, 1, ((FileInfo)entry).Length));
                 extraInfo[path] = entry;
             }
         }
 
         Compare("");
-        MatchRenames(copies, extras, copyInfo, extraInfo, renames, cancellationToken);
-        return new BackupSyncPlan(copies, extras, different, same, unreadable, renames);
+        MatchRenames(copies, extras, copyInfo, extraInfo, renames, scan, cancellationToken);
+        return new BackupSyncPlan(copies, extras, different, same, unreadable, renames) { Partials = partials };
+    }
+
+    /// <summary>読んだフォルダーとファイルを数えて、進み具合に渡す。</summary>
+    private sealed class ScanCounter(IProgress<BackupScanProgress>? progress)
+    {
+        private int _folders;
+        private int _files;
+
+        public void Read(int files)
+        {
+            _folders++;
+            _files += files;
+            progress?.Report(new BackupScanProgress(_folders, _files));
+        }
     }
 
     /// <summary>
@@ -158,7 +203,7 @@ public static class BackupSync
     /// </summary>
     private static void MatchRenames(List<BackupSyncCopy> copies, List<BackupSyncExtra> extras,
         Dictionary<string, FileSystemInfo> copyInfo, Dictionary<string, FileSystemInfo> extraInfo,
-        List<BackupSyncRename> renames, CancellationToken cancellationToken)
+        List<BackupSyncRename> renames, ScanCounter scan, CancellationToken cancellationToken)
     {
         if (copies.Count == 0 || extras.Count == 0)
             return;
@@ -166,7 +211,7 @@ public static class BackupSync
         List<(string Path, long Length, DateTime WrittenUtc)>? FingerprintOf(FileSystemInfo info)
         {
             if (!fingerprints.TryGetValue(info, out var fingerprint))
-                fingerprints[info] = fingerprint = info is DirectoryInfo directory ? Fingerprint(directory, cancellationToken) : null;
+                fingerprints[info] = fingerprint = info is DirectoryInfo directory ? Fingerprint(directory, scan, cancellationToken) : null;
             return fingerprint;
         }
         bool Matches(BackupSyncCopy copy, BackupSyncExtra extra)
@@ -198,7 +243,7 @@ public static class BackupSync
     }
 
     /// <summary>フォルダーの中のファイル（相対パス・大きさ・更新日時。相対パスの順）。読めなければ null。</summary>
-    private static List<(string Path, long Length, DateTime WrittenUtc)>? Fingerprint(DirectoryInfo directory, CancellationToken cancellationToken)
+    private static List<(string Path, long Length, DateTime WrittenUtc)>? Fingerprint(DirectoryInfo directory, ScanCounter scan, CancellationToken cancellationToken)
     {
         try
         {
@@ -207,6 +252,7 @@ public static class BackupSync
             while (stack.TryPop(out var current))
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                var before = files.Count;
                 foreach (var entry in current.Folder.EnumerateFileSystemInfos())
                 {
                     if (IsIgnored(entry))
@@ -217,6 +263,7 @@ public static class BackupSync
                     else if (entry is FileInfo file)
                         files.Add((path, file.Length, file.LastWriteTimeUtc));
                 }
+                scan.Read(files.Count - before);
             }
             files.Sort((x, y) => StringComparer.OrdinalIgnoreCase.Compare(x.Path, y.Path));
             return files;
@@ -227,26 +274,39 @@ public static class BackupSync
         }
     }
 
-    /// <summary>フォルダーの中身（名前 → 情報。大文字小文字は区別しない）。扱わないものは除く。</summary>
-    private static Dictionary<string, FileSystemInfo> Entries(string folder)
+    /// <summary>
+    /// フォルダーの中身（名前 → 情報。大文字小文字は区別しない）。扱わないものは除く。
+    /// partials を渡すと、途中のコピー（.mediashelf-partial）をそこへ足す（relative はこのフォルダーの相対パス）。
+    /// </summary>
+    private static Dictionary<string, FileSystemInfo> Entries(string folder, ScanCounter scan, List<string>? partials = null, string relative = "")
     {
         var entries = new Dictionary<string, FileSystemInfo>(StringComparer.OrdinalIgnoreCase);
+        var files = 0;
         foreach (var entry in new DirectoryInfo(folder).EnumerateFileSystemInfos())
         {
+            if (entry is FileInfo)
+                files++;
             if (IsIgnored(entry))
+            {
+                if (partials is not null && IsPartial(entry) && !entry.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                    partials.Add(Join(relative, entry.Name));
                 continue;
+            }
             entries[entry.Name] = entry;
         }
+        scan.Read(files);
         return entries;
     }
+
+    private static bool IsPartial(FileSystemInfo entry) => entry.Name.EndsWith(MoveExecutor.PartialSuffix, StringComparison.OrdinalIgnoreCase);
 
     private static bool IsIgnored(FileSystemInfo entry) =>
         entry.Attributes.HasFlag(FileAttributes.System)
         || entry.Attributes.HasFlag(FileAttributes.ReparsePoint)
-        || entry.Name.EndsWith(MoveExecutor.PartialSuffix, StringComparison.OrdinalIgnoreCase);
+        || IsPartial(entry);
 
     /// <summary>フォルダーの中のファイルの数と大きさ。読めなければ null。</summary>
-    private static (int Files, long Bytes)? Measure(DirectoryInfo directory, CancellationToken cancellationToken)
+    private static (int Files, long Bytes)? Measure(DirectoryInfo directory, ScanCounter scan, CancellationToken cancellationToken)
     {
         try
         {
@@ -256,6 +316,7 @@ public static class BackupSync
             while (stack.TryPop(out var current))
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                var before = files;
                 foreach (var entry in current.EnumerateFileSystemInfos())
                 {
                     if (IsIgnored(entry))
@@ -268,6 +329,7 @@ public static class BackupSync
                         bytes += file.Length;
                     }
                 }
+                scan.Read(files - before);
             }
             return (files, bytes);
         }
