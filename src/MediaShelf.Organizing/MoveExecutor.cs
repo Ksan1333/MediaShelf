@@ -49,6 +49,22 @@ public enum CopyPhase
 /// <summary>コピーの進み具合。Done はいまの段階で済んだ大きさ（バイト）、Total は 1 回のコピーで扱う全体の大きさ。</summary>
 public readonly record struct CopyProgress(CopyPhase Phase, long Done, long Total);
 
+/// <summary>
+/// 1 ファイルずつのコピー（<see cref="MoveExecutor.CopyFiles"/>。2026-11-20 完全バックアップの改善の段階②）の進み具合。
+/// Index はいま扱っているファイル（渡した一覧の中の位置）、Done は済んだ（確定した・できなかった）ファイルの数、Copied・Verified は写した・照合した大きさの合計。
+/// Flushed・Batch は書き込みを確定している間の、まとめた分の中の確定した大きさと、まとめた分の大きさ。
+/// </summary>
+public readonly record struct FilesCopyProgress(CopyPhase Phase, int Index, int Done, long Copied, long Verified, long Flushed = 0, long Batch = 0);
+
+/// <summary>
+/// 1 ファイルずつのコピーの 1 件の結果。Copied なら確定した（Bytes は写した大きさ、Sha256 は写しながら求めた元の SHA-256）。
+/// Error は写せなかった理由。どちらでもなければ、中止したので行っていない。
+/// </summary>
+public readonly record struct FileCopyOutcome(bool Copied, string? Error, long Bytes = 0, byte[]? Sha256 = null);
+
+/// <summary>1 ファイルずつのコピーの結果（渡した一覧と同じ順）。Cancelled は中止して止めたか。</summary>
+public sealed record FilesCopyResult(IReadOnlyList<FileCopyOutcome> Outcomes, bool Cancelled);
+
 /// <summary>移動 1 件の結果。Error が null なら成功。Leftover は移動はできたが元を消せなかったものなど、手で片付けるもの。</summary>
 public sealed record MoveResult(string? Error, string? Leftover = null)
 {
@@ -77,6 +93,12 @@ public sealed class MoveExecutor(OperationJournal journal, IMoveEnvironment? env
 
     /// <summary>テスト用: 1 ファイルをコピーし終えるたびに呼ぶ（一時のコピーのパス）。中断・照合の失敗を再現する。</summary>
     public Action<string>? AfterFileCopied { get; init; }
+
+    /// <summary>1 ファイルずつのコピーで、書き込みの確定と照合をまとめて行う大きさ（この大きさか <see cref="BatchFiles"/> 件まで写してから、まとめて確定・照合する）。</summary>
+    public long BatchBytes { get; init; } = 64L << 20;
+
+    /// <summary>1 ファイルずつのコピーで、書き込みの確定と照合をまとめて行うファイルの数。</summary>
+    public int BatchFiles { get; init; } = 256;
 
     /// <summary>別のボリュームへの移動か（コピーして照合してから元を消すやり方になる）。</summary>
     public bool IsCrossVolume(IReadOnlyList<PlannedMove> moves) => moves.Count > 0 && !_environment.SameVolume(moves[0].From, moves[0].To);
@@ -331,6 +353,25 @@ public sealed class MoveExecutor(OperationJournal journal, IMoveEnvironment? env
 
     private void CopyFile(string from, string to, ref long copied, long total, IProgress<CopyProgress>? progress, CancellationToken cancellationToken)
     {
+        var start = copied;
+        long done = 0;
+        _sourceHashes[to] = CopyWithHash(from, to, read =>
+        {
+            done += read;
+            progress?.Report(new CopyProgress(CopyPhase.Copy, start + done, total));
+        }, cancellationToken);
+        copied = start + done;
+        AfterFileCopied?.Invoke(to);
+        cancellationToken.ThrowIfCancellationRequested();
+    }
+
+    /// <summary>
+    /// 元を読みながら to へ写し（新しく作る。上書きしない）、元の SHA-256 を返す。写した大きさを 1 MB ごとに chunk に渡し、中止を確かめる。
+    /// 更新日時は元にそろえる（次に比べたとき「同じ」になるように）。書き込みの確定はしない。
+    /// </summary>
+    private static byte[] CopyWithHash(string from, string to, Action<int> chunk, CancellationToken cancellationToken)
+    {
+        byte[] sourceHash;
         using (var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256))
         {
             using (var input = new FileStream(from, FileMode.Open, FileAccess.Read, FileShare.Read, BufferSize, FileOptions.SequentialScan))
@@ -343,15 +384,228 @@ public sealed class MoveExecutor(OperationJournal journal, IMoveEnvironment? env
                     cancellationToken.ThrowIfCancellationRequested();
                     hash.AppendData(buffer, 0, read);
                     output.Write(buffer, 0, read);
-                    copied += read;
-                    progress?.Report(new CopyProgress(CopyPhase.Copy, copied, total));
+                    chunk(read);
                 }
             }
-            _sourceHashes[to] = hash.GetHashAndReset();
+            sourceHash = hash.GetHashAndReset();
         }
         File.SetLastWriteTimeUtc(to, File.GetLastWriteTimeUtc(from));
-        AfterFileCopied?.Invoke(to);
-        cancellationToken.ThrowIfCancellationRequested();
+        return sourceHash;
+    }
+
+    /// <summary>
+    /// 1 ファイルずつ写す（2026-11-20 完全バックアップの改善の段階②）。1 件ずつ先の隣に一時の名前（*.mediashelf-partial）で写し、照合してから先の名前にする。
+    /// 確定したものは途中で止まっても残るので、次に比べたときは「同じ」になり、続きから行える（前はフォルダーを 1 つの一時の名前へ丸ごと写していたので、
+    /// 止めると全部写し直しだった）。書き込みの確定と照合は <see cref="BatchBytes"/> か <see cref="BatchFiles"/> 件ごとにまとめて行い
+    /// （1 件ごとだと、小さいファイルが多いときに確定の待ちが積み重なる。v1.14.1）、まとめた分ごとにジャーナルに残す（強制終了のあとの片付けに使う）。
+    /// 写せなかったものは、その 1 件だけを失敗にして続ける。上書きはしない。先のフォルダーがなければ作る。
+    /// 中止すると、写している途中のものを消し、まとめた分の中で写し終えたものは照合して確定してから止まる
+    /// （1 つで BatchBytes を超えるファイルは、照合の途中でも止まって消す）。
+    /// </summary>
+    public FilesCopyResult CopyFiles(IReadOnlyList<PlannedMove> files, IProgress<FilesCopyProgress>? progress = null, CancellationToken cancellationToken = default)
+    {
+        var outcomes = new FileCopyOutcome[files.Count];
+        var meter = new FilesMeter(progress);
+        var next = 0;
+        while (next < files.Count)
+        {
+            if (cancellationToken.IsCancellationRequested)
+                return new FilesCopyResult(outcomes, Cancelled: true);
+            // まとめる分を決める（いまの元の大きさで）。もうない・読めない・先がふさがっているものは、ここで失敗にする
+            var batch = new List<(int Index, long Bytes)>();
+            long batchBytes = 0;
+            while (next < files.Count && batch.Count < BatchFiles)
+            {
+                var move = files[next];
+                string? error = null;
+                long bytes = 0;
+                try
+                {
+                    bytes = new FileInfo(move.From).Length;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    error = $"元のファイルを読めません: {ex.Message}";
+                }
+                if (error is null && batch.Count > 0 && batchBytes + bytes > BatchBytes)
+                    break;
+                if (error is null && Exists(move.To))
+                    error = $"コピー先に「{Path.GetFileName(move.To)}」があります（上書きしません）";
+                else if (error is null && Exists(move.To + PartialSuffix))
+                    error = $"コピー先に前回の途中のコピー「{Path.GetFileName(move.To + PartialSuffix)}」があります";
+                if (error is not null)
+                {
+                    outcomes[next] = new FileCopyOutcome(false, error);
+                    meter.Done(next++);
+                    continue;
+                }
+                batch.Add((next++, bytes));
+                batchBytes += bytes;
+            }
+            if (batch.Count == 0)
+                continue;
+            if (_environment.FreeSpace(files[batch[0].Index].To) is { } free && free < batchBytes + (16L << 20))
+            {
+                var message = $"コピー先のドライブの空き容量が足りません（必要 {FormatBytes(batchBytes)}、空き {FormatBytes(free)}）";
+                foreach (var (index, _) in batch)
+                {
+                    outcomes[index] = new FileCopyOutcome(false, message);
+                    meter.Done(index);
+                }
+                continue;
+            }
+            if (CopyBatch(files, batch, batchBytes, outcomes, meter, cancellationToken))
+                return new FilesCopyResult(outcomes, Cancelled: true);
+        }
+        return new FilesCopyResult(outcomes, Cancelled: false);
+    }
+
+    /// <summary>まとめた分を写す → 確定させる → 1 件ずつ照合して先の名前にする。中止して止めたら true。</summary>
+    private bool CopyBatch(IReadOnlyList<PlannedMove> files, List<(int Index, long Bytes)> batch, long batchBytes, FileCopyOutcome[] outcomes,
+        FilesMeter meter, CancellationToken cancellationToken)
+    {
+        var moves = batch.Select(b => files[b.Index]).ToList();
+        var id = Guid.NewGuid().ToString("D");
+        journal.Append(new JournalEntry(id, DateTime.UtcNow, "copy", "planned", moves));
+        var cancelled = false;
+        var copiedFiles = new List<(int Index, byte[] Hash)>();
+        void Failed(int index, string message)
+        {
+            outcomes[index] = new FileCopyOutcome(false, message + RemovePartials([files[index].To + PartialSuffix]));
+            meter.Done(index);
+        }
+
+        foreach (var (index, _) in batch)
+        {
+            if (cancellationToken.IsCancellationRequested)
+            {
+                cancelled = true;
+                break;
+            }
+            var move = files[index];
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(move.To)!);
+                var hash = CopyWithHash(move.From, move.To + PartialSuffix, read => meter.Copied(index, read), cancellationToken);
+                copiedFiles.Add((index, hash));
+                AfterFileCopied?.Invoke(move.To + PartialSuffix);
+            }
+            catch (OperationCanceledException)
+            {
+                RemovePartials([move.To + PartialSuffix]);
+                cancelled = true;
+                break;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Failed(index, $"コピーできませんでした: {ex.Message}");
+            }
+        }
+
+        // 写し終えたものを確定させてから照合し、照合できたものから先の名前にする。まとめた分は中止しても終えてから止まる（BatchBytes までなので長くない）
+        var finishing = batchBytes > BatchBytes ? cancellationToken : CancellationToken.None;
+        var pending = new List<(int Index, byte[] Hash)>();
+        try
+        {
+            long flushed = 0;
+            foreach (var (index, hash) in copiedFiles)
+            {
+                finishing.ThrowIfCancellationRequested();
+                try
+                {
+                    using var stream = new FileStream(files[index].To + PartialSuffix, FileMode.Open, FileAccess.Write, FileShare.Read);
+                    stream.Flush(flushToDisk: true);
+                    flushed += stream.Length;
+                    pending.Add((index, hash));
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    Failed(index, $"書き込みを確定できませんでした: {ex.Message}");
+                    continue;
+                }
+                meter.Flushing(index, flushed, batchBytes);
+            }
+            while (pending.Count > 0)
+            {
+                var (index, hash) = pending[0];
+                var move = files[index];
+                var partial = move.To + PartialSuffix;
+                string? error;
+                long length = 0;
+                try
+                {
+                    length = new FileInfo(partial).Length;
+                    error = length != new FileInfo(move.From).Length ? "大きさが違います"
+                        : hash.AsSpan().SequenceEqual(HashWithProgress(partial, read => meter.Verified(index, read), finishing)) ? null
+                        : "SHA-256 が違います";
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    error = ex.Message;
+                }
+                pending.RemoveAt(0);
+                if (error is not null)
+                {
+                    Failed(index, $"コピーの照合に失敗しました（{error}）");
+                    continue;
+                }
+                try
+                {
+                    if (Exists(move.To))
+                    {
+                        Failed(index, $"コピー先に「{Path.GetFileName(move.To)}」が作られていました（上書きしません）");
+                        continue;
+                    }
+                    File.Move(partial, move.To, overwrite: false);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    Failed(index, $"コピーは照合できましたが、確定できませんでした: {ex.Message}");
+                    continue;
+                }
+                outcomes[index] = new FileCopyOutcome(true, null, length, hash);
+                meter.Done(index);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // 1 つで BatchBytes を超えるファイルの確定・照合の途中で中止した: まだ先の名前にしていないものを消す
+            RemovePartials(pending.Select(p => files[p.Index].To + PartialSuffix));
+            cancelled = true;
+        }
+        var failures = batch.Where(b => outcomes[b.Index].Error is not null).Select(b => $"{Path.GetFileName(files[b.Index].To)}: {outcomes[b.Index].Error}").ToList();
+        journal.Append(new JournalEntry(id, DateTime.UtcNow, "copy", cancelled ? "cancelled" : "done", moves,
+            failures.Count == 0 ? (cancelled ? "取り消しました" : null) : string.Join(" / ", failures)));
+        return cancelled;
+    }
+
+    /// <summary>1 ファイルずつのコピーの進み具合を数える（写した・照合した大きさと、済んだ数は CopyFiles の 1 回の中の合計）。</summary>
+    private sealed class FilesMeter(IProgress<FilesCopyProgress>? progress)
+    {
+        private int _done;
+        private long _copied;
+        private long _verified;
+
+        public void Copied(int index, int bytes)
+        {
+            _copied += bytes;
+            progress?.Report(new FilesCopyProgress(CopyPhase.Copy, index, _done, _copied, _verified));
+        }
+
+        public void Flushing(int index, long flushed, long batch) =>
+            progress?.Report(new FilesCopyProgress(CopyPhase.Flush, index, _done, _copied, _verified, flushed, batch));
+
+        public void Verified(int index, int bytes)
+        {
+            _verified += bytes;
+            progress?.Report(new FilesCopyProgress(CopyPhase.Verify, index, _done, _copied, _verified));
+        }
+
+        public void Done(int index)
+        {
+            _done++;
+            progress?.Report(new FilesCopyProgress(CopyPhase.Copy, index, _done, _copied, _verified));
+        }
     }
 
     /// <summary>
@@ -410,6 +664,20 @@ public sealed class MoveExecutor(OperationJournal journal, IMoveEnvironment? env
     /// <summary>コピーを読み直して SHA-256 を求める。1 MB ごとに読んだ大きさを進み具合に渡し、中止を確かめる（大きなファイルの途中でも止まれる）。</summary>
     private static byte[] HashCopy(string path, ref long verified, long total, IProgress<CopyProgress>? progress, CancellationToken cancellationToken)
     {
+        var start = verified;
+        long done = 0;
+        var hash = HashWithProgress(path, read =>
+        {
+            done += read;
+            progress?.Report(new CopyProgress(CopyPhase.Verify, start + done, total));
+        }, cancellationToken);
+        verified = start + done;
+        return hash;
+    }
+
+    /// <summary>ファイルを読んで SHA-256 を求める。1 MB ごとに読んだ大きさを chunk に渡し、中止を確かめる。</summary>
+    private static byte[] HashWithProgress(string path, Action<int> chunk, CancellationToken cancellationToken)
+    {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, BufferSize, FileOptions.SequentialScan);
         var buffer = new byte[BufferSize];
@@ -418,8 +686,7 @@ public sealed class MoveExecutor(OperationJournal journal, IMoveEnvironment? env
         {
             cancellationToken.ThrowIfCancellationRequested();
             hash.AppendData(buffer, 0, read);
-            verified += read;
-            progress?.Report(new CopyProgress(CopyPhase.Verify, verified, total));
+            chunk(read);
         }
         return hash.GetHashAndReset();
     }

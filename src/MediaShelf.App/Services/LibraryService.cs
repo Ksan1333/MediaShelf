@@ -1479,21 +1479,53 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
             }
             meter.Finish(1, bytes);
         }
+        // 足りないもの（2026-11-20 段階②）: フォルダーは先にフォルダーを作り、中のファイルを 1 件ずつ「一時の名前で写す → 照合 → 確定」にする。
+        // 確定したファイルは次に比べたとき「同じ」になるので、止まっても続きから行える。中のものは比べたときと同じものだけ（システムのもの・リンク・途中のコピーは写さない）
+        var fileCopies = new List<string>();
         foreach (var copy in plan.Copies)
         {
             if (cancellationToken.IsCancellationRequested)
                 return Result(cancelled: true);
-            var result = executor.Copy([new PlannedMove(Path.Combine(source, copy.Path), Path.Combine(target, copy.Path))],
-                meter.Steps(copy.Path, copy.Bytes), cancellationToken);
-            if (result.Succeeded)
+            if (!IsSafeRelative(copy.Path))
+                Fail(copy.Path, "パスが正しくありません");
+            else if (!copy.IsDirectory)
+                fileCopies.Add(copy.Path);
+            else
             {
-                copied += copy.Files;
-                copiedBytes += copy.Bytes;
+                try
+                {
+                    var (folders, files) = BackupSync.ListFolder(source, copy.Path, cancellationToken);
+                    Directory.CreateDirectory(Path.Combine(target, copy.Path));
+                    foreach (var folder in folders)
+                        Directory.CreateDirectory(Path.Combine(target, folder));
+                    fileCopies.AddRange(files.Select(f => f.Path));
+                }
+                catch (OperationCanceledException)
+                {
+                    return Result(cancelled: true);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    Fail(copy.Path, $"フォルダーを読めない・作れません: {ex.Message}");
+                }
             }
-            else if (!cancellationToken.IsCancellationRequested)
-                Fail(copy.Path, result.Error);
-            meter.Finish(copy.Files, copy.Bytes);
         }
+        var copies = executor.CopyFiles([.. fileCopies.Select(p => new PlannedMove(Path.Combine(source, p), Path.Combine(target, p)))],
+            meter.Files(fileCopies, plan.CopyFiles, plan.CopyBytes), cancellationToken);
+        for (var i = 0; i < fileCopies.Count; i++)
+        {
+            var outcome = copies.Outcomes[i];
+            if (outcome.Copied)
+            {
+                copied++;
+                copiedBytes += outcome.Bytes;
+            }
+            else if (outcome.Error is { } error)
+                Fail(fileCopies[i], error);
+        }
+        meter.Finish(plan.CopyFiles, plan.CopyBytes);
+        if (copies.Cancelled)
+            return Result(cancelled: true);
         // 最後に、バックアップ元にないものをごみ箱フォルダーへ（同じドライブの中の名前の付け替え）
         foreach (var extra in plan.Extras)
         {
@@ -2294,6 +2326,30 @@ internal sealed class CopyMeter(IProgress<BackupCopyProgress>? progress, int tot
                 $"書き込みを確定しています（{MoveExecutor.FormatBytes(p.Done)} / {MoveExecutor.FormatBytes(p.Total)}）"),
             _ => Make(files, before + bytes, checkedBefore + Math.Min(p.Done, bytes), path, "照合しています"),
         }));
+    }
+
+    /// <summary>
+    /// 1 ファイルずつのコピー（MoveExecutor.CopyFiles。2026-11-20 段階②）の進み具合を、全体の数と大きさに直す。paths は渡した一覧の相対パス（いま扱っているものに出す）、
+    /// files・bytes はこのコピーの数と大きさ（計画で数えたもの。超えないように切る）。終わったら Finish(files, bytes) を呼ぶ。
+    /// </summary>
+    public IProgress<FilesCopyProgress>? Files(IReadOnlyList<string> paths, int files, long bytes)
+    {
+        if (progress is null)
+            return null;
+        var filesBefore = _files;
+        var before = _bytes;
+        var checkedBefore = _checked;
+        return new InlineProgress<FilesCopyProgress>(p => progress.Report(Make(
+            filesBefore + Math.Min(p.Done, files),
+            before + Math.Min(p.Copied, bytes),
+            checkedBefore + Math.Min(p.Verified, bytes),
+            p.Index >= 0 && p.Index < paths.Count ? paths[p.Index] : null,
+            p.Phase switch
+            {
+                CopyPhase.Flush => $"書き込みを確定しています（{MoveExecutor.FormatBytes(p.Flushed)} / {MoveExecutor.FormatBytes(p.Batch)}）",
+                CopyPhase.Verify => "照合しています",
+                _ => null,
+            })));
     }
 
     /// <summary>1 つ済んだ（失敗しても数える）。</summary>

@@ -298,6 +298,38 @@ public static class BackupSync
         return entries;
     }
 
+    /// <summary>
+    /// フォルダーの中で写すもの（2026-11-20 完全バックアップの改善の段階②: 足りないフォルダーを 1 ファイルずつ写すため）。比べるときと同じく、
+    /// システムのファイル・フォルダー、リンク（ジャンクション）、途中のコピー（.mediashelf-partial）は入れない（前はフォルダーを丸ごと写していたので、比べるときに数えないものまで写していた）。
+    /// Folders は中のフォルダー（親が先。relative 自身は入れない）、Files はファイルと大きさ。どちらも root からの相対パス。
+    /// 読めなければ例外（IOException・UnauthorizedAccessException）。
+    /// </summary>
+    public static (IReadOnlyList<string> Folders, IReadOnlyList<(string Path, long Bytes)> Files) ListFolder(string root, string relative,
+        CancellationToken cancellationToken = default)
+    {
+        var folders = new List<string>();
+        var files = new List<(string Path, long Bytes)>();
+        var queue = new Queue<string>([relative]);
+        while (queue.TryDequeue(out var current))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            foreach (var entry in new DirectoryInfo(Combine(root, current)).EnumerateFileSystemInfos().OrderBy(e => e.Name, StringComparer.OrdinalIgnoreCase))
+            {
+                if (IsIgnored(entry))
+                    continue;
+                var path = Join(current, entry.Name);
+                if (entry is DirectoryInfo)
+                {
+                    folders.Add(path);
+                    queue.Enqueue(path);
+                }
+                else if (entry is FileInfo file)
+                    files.Add((path, file.Length));
+            }
+        }
+        return (folders, files);
+    }
+
     private static bool IsPartial(FileSystemInfo entry) => entry.Name.EndsWith(MoveExecutor.PartialSuffix, StringComparison.OrdinalIgnoreCase);
 
     private static bool IsIgnored(FileSystemInfo entry) =>

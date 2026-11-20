@@ -593,6 +593,139 @@ public sealed class MirrorTests : IDisposable
         public void Report(BackupScanProgress value) => reports.Add(value);
     }
 
+    /// <summary>
+    /// 2026-11-20 段階②: 足りないフォルダーは、先にフォルダーを作ってから中のファイルを 1 件ずつ写して確定する。途中で中止しても、写し終えたものは照合して確定してから止まり、
+    /// 次に比べると確定したものは「同じ」で、残りだけを写す（前はフォルダーを 1 つの一時の名前へ丸ごと写していたので、止めると全部写し直しだった）。
+    /// </summary>
+    [Fact]
+    public void Run_CopiesAMissingFolderFileByFile_AndContinuesWhereItStopped()
+    {
+        Write(Path.Combine(_source, @"作品\1.sav"), [1]);
+        Write(Path.Combine(_source, @"作品\2.sav"), [2, 2]);
+        Write(Path.Combine(_source, @"作品\中\3.sav"), [3, 3, 3]);
+        Directory.CreateDirectory(Path.Combine(_source, @"作品\空"));
+        Assert.Null(_library.AddMirrorPair(_source, _target));
+        var plan = Plan().Plan!;
+        Assert.Equal([("作品", true, 3)], plan.Copies.Select(c => (c.Path, c.IsDirectory, c.Files)));
+        using var cancel = new CancellationTokenSource();
+        var copiedFirst = new List<string>();
+        var stopping = NewLibrary(afterFileCopied: partial =>
+        {
+            copiedFirst.Add(Path.GetRelativePath(_target, partial));
+            if (copiedFirst.Count == 2)
+                cancel.Cancel();
+        });
+
+        var result = stopping.RunMirror(Plan(), null, cancel.Token);
+
+        Assert.True(result.Cancelled);
+        Assert.Equal((2, 0, 3L), (result.Copied, result.Failed, result.CopiedBytes)); // 写し終えた 2 件は照合して確定してから止まる
+        Assert.Equal([@"作品\1.sav" + MoveExecutor.PartialSuffix, @"作品\2.sav" + MoveExecutor.PartialSuffix], copiedFirst); // 1 件ずつ一時の名前で写す
+        Assert.Empty(Partials());
+        Assert.Equal([@"作品\", @"作品\1.sav:01", @"作品\2.sav:0202", @"作品\中\", @"作品\空\"], Backup()); // フォルダーは先に作る
+
+        var again = Plan().Plan!;
+        Assert.Equal([(@"作品\中\3.sav", false)], again.Copies.Select(c => (c.Path, c.IsDirectory)));
+        Assert.Equal(2, again.SameFiles); // 確定したものは「同じ」
+        var copiedAgain = new List<string>();
+        var rest = NewLibrary(afterFileCopied: partial => copiedAgain.Add(Path.GetRelativePath(_target, partial))).RunMirror(Plan());
+
+        Assert.Equal((1, 0, false), (rest.Copied, rest.Failed, rest.Cancelled));
+        Assert.Equal([@"作品\中\3.sav" + MoveExecutor.PartialSuffix], copiedAgain); // 写し終えたものは写し直さない
+        Assert.Equal(Tree(_source), Tree(_target));
+    }
+
+    /// <summary>
+    /// 2026-11-20 段階②: 足りないフォルダーの中も、比べるときと同じものだけを写す（システムのファイル・フォルダーと、途中のコピーの名前のものは写さない）。
+    /// 前はフォルダーを丸ごと写していたので、属性の付かない写しが、次に比べたとき「バックアップ元にないもの」になっていた。
+    /// </summary>
+    [Fact]
+    public void Run_CopiesOnlyWhatThePlanCounts_InsideAMissingFolder()
+    {
+        Write(Path.Combine(_source, @"作品\1.sav"), [1]);
+        var ini = Path.Combine(_source, @"作品\desktop.ini");
+        Write(ini, [9]);
+        File.SetAttributes(ini, FileAttributes.Hidden | FileAttributes.System);
+        Write(Path.Combine(_source, @"作品\古い.sav" + MoveExecutor.PartialSuffix), [8]);
+        var system = Directory.CreateDirectory(Path.Combine(_source, @"作品\システム"));
+        Write(Path.Combine(system.FullName, "x.sav"), [7]);
+        system.Attributes |= FileAttributes.System;
+        Assert.Null(_library.AddMirrorPair(_source, _target));
+        var copy = Assert.Single(Plan().Plan!.Copies);
+        Assert.Equal(("作品", 1, 1L), (copy.Path, copy.Files, copy.Bytes));
+
+        var result = _library.RunMirror(Plan());
+
+        Assert.Equal((1, 0, 1L), (result.Copied, result.Failed, result.CopiedBytes));
+        Assert.Equal([@"作品\", @"作品\1.sav:01"], Backup());
+        Assert.True(Plan().Plan!.IsInSync);
+    }
+
+    /// <summary>
+    /// 2026-11-20 段階②: 1 ファイルずつのコピーは、まとめた分ごとに書き込みを確定して照合する。強制終了しても、前にまとめた分は確定したまま残り、
+    /// いまの分の途中のコピーはジャーナルと照らして片付けられる。
+    /// </summary>
+    [Fact]
+    public void CopyFiles_KeepsTheBatchesDoneBeforeACrash()
+    {
+        var from = Directory.CreateDirectory(_temp.Combine("元")).FullName;
+        var to = _temp.Combine("先");
+        var names = new[] { "1.sav", "2.sav", "3.sav", "4.sav", "5.sav" };
+        foreach (var (name, i) in names.Select((n, i) => (n, i)))
+            Write(Path.Combine(from, name), [(byte)i, (byte)i]);
+        var moves = names.Select(n => new PlannedMove(Path.Combine(from, n), Path.Combine(to, "中", n))).ToList();
+        var copied = 0;
+        var executor = new MoveExecutor(_journal)
+        {
+            BatchFiles = 2,
+            AfterFileCopied = _ =>
+            {
+                if (++copied == 5)
+                    throw new InvalidOperationException("強制終了のまね");
+            },
+        };
+
+        Assert.Throws<InvalidOperationException>(() => executor.CopyFiles(moves));
+
+        Assert.Equal(["1.sav", "2.sav", "3.sav", "4.sav", "5.sav" + MoveExecutor.PartialSuffix],
+            Directory.GetFiles(Path.Combine(to, "中")).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+        var interrupted = Assert.Single(_library.FindInterrupted(), o => o.CanCleanUp);
+        Assert.Equal([Path.Combine(to, "中", "5.sav" + MoveExecutor.PartialSuffix)], interrupted.Partials);
+        Assert.Null(JournalRecovery.CleanUp(interrupted, _journal));
+        Assert.Equal(4, Directory.GetFiles(Path.Combine(to, "中")).Length);
+    }
+
+    /// <summary>2026-11-20 段階②: 写せないファイル（使用中・先にもうある）は、その 1 件だけを失敗にして、ほかは写す。上書きはしない。</summary>
+    [Fact]
+    public void CopyFiles_FailsOnlyTheFilesItCannotCopy()
+    {
+        var from = Directory.CreateDirectory(_temp.Combine("元")).FullName;
+        var to = Directory.CreateDirectory(_temp.Combine("先")).FullName;
+        foreach (var name in new[] { "1.sav", "使用中.sav", "ある.sav", "4.sav" })
+            Write(Path.Combine(from, name), [1, 2, 3]);
+        Write(Path.Combine(to, "ある.sav"), [9]);
+        var moves = new[] { "1.sav", "使用中.sav", "ある.sav", "4.sav" }.Select(n => new PlannedMove(Path.Combine(from, n), Path.Combine(to, n))).ToList();
+        var reports = new List<FilesCopyProgress>();
+
+        FilesCopyResult result;
+        using (new FileStream(Path.Combine(from, "使用中.sav"), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            result = new MoveExecutor(_journal).CopyFiles(moves, new InlineProgress<FilesCopyProgress>(reports.Add));
+
+        Assert.False(result.Cancelled);
+        Assert.Equal([true, false, false, true], result.Outcomes.Select(o => o.Copied));
+        Assert.StartsWith("コピーできませんでした", result.Outcomes[1].Error);
+        Assert.Contains("上書きしません", result.Outcomes[2].Error);
+        Assert.Equal([9], File.ReadAllBytes(Path.Combine(to, "ある.sav")));
+        Assert.Equal(System.Security.Cryptography.SHA256.HashData(new byte[] { 1, 2, 3 }), result.Outcomes[3].Sha256);
+        Assert.Equal((4, 6L, 6L), (reports[^1].Done, reports[^1].Copied, reports[^1].Verified));
+        Assert.Empty(Directory.GetFiles(to, "*" + MoveExecutor.PartialSuffix));
+    }
+
+    private sealed class InlineProgress<T>(Action<T> report) : IProgress<T>
+    {
+        public void Report(T value) => report(value);
+    }
+
     /// <summary>v1.3.0: 画面: 行っている間は進み具合の欄を出し、終わったら消す。確認のあとで中止すると「中止しました」。</summary>
     [Fact]
     public async Task Shell_ShowsProgressWhileRunning_AndCanBeCancelled()
