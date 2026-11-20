@@ -2721,6 +2721,75 @@ public sealed class CatalogStore(CatalogDatabase database)
     }
 
     /// <summary>
+    /// 登録の中のファイル（ルート＋相対パス）が入っている作品と、その作品のファイルの数・手で付けた情報を、まとめて 1 回で読む
+    /// （2026-11-20 重複画面の段階①。ファイルごとに問い合わせない）。作品に入っていないファイルは Links に出ない。
+    /// 手で付けたタグは、自動タグ（auto_tags。名前のキーか、統合した別名のキーで覚えている）と、AI が足したタグ（ai_tags の added = 1）を除いたもの。
+    /// </summary>
+    public (IReadOnlyList<FileWorkLink> Links, IReadOnlyDictionary<string, LinkedWork> Works) ReadFileWorks(
+        IReadOnlyCollection<(string RootId, string RelativePath)> files)
+    {
+        var links = new List<FileWorkLink>();
+        var works = new Dictionary<string, LinkedWork>(StringComparer.Ordinal);
+        if (files.Count == 0)
+            return (links, works);
+        const string Files = """
+            WITH f(root_id, path_key, relative_path) AS (
+                SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]'), json_extract(value, '$[2]') FROM json_each($files)),
+            linked(work_id) AS (
+                SELECT DISTINCT wa.work_id FROM f
+                JOIN assets a ON a.root_id = f.root_id AND a.path_key = f.path_key
+                JOIN work_assets wa ON wa.asset_id = a.id)
+
+            """;
+        var json = System.Text.Json.JsonSerializer.Serialize(files.Select(f => new[] { f.RootId, PathKey(f.RelativePath), f.RelativePath }));
+        using var connection = database.Open();
+        using (var read = Command(connection, null, Files + """
+            SELECT f.root_id, f.relative_path, wa.work_id FROM f
+            JOIN assets a ON a.root_id = f.root_id AND a.path_key = f.path_key
+            JOIN work_assets wa ON wa.asset_id = a.id;
+            """))
+        {
+            read.Parameters.AddWithValue("$files", json);
+            using var reader = read.ExecuteReader();
+            while (reader.Read())
+                links.Add(new FileWorkLink(reader.GetString(0), reader.GetString(1), reader.GetString(2)));
+        }
+        using (var read = Command(connection, null, Files + """
+            SELECT w.id, w.title, (SELECT COUNT(*) FROM work_assets x WHERE x.work_id = w.id),
+                EXISTS (SELECT 1 FROM work_tags wt JOIN tags t ON t.id = wt.tag_id WHERE wt.work_id = w.id
+                    AND NOT EXISTS (SELECT 1 FROM auto_tags au WHERE au.work_id = w.id
+                        AND (au.tag_key = t.name_key OR au.tag_key IN (SELECT alias_key FROM tag_aliases WHERE tag_id = t.id)))
+                    AND NOT EXISTS (SELECT 1 FROM ai_tags ai WHERE ai.work_id = w.id AND ai.tag_key = t.name_key AND ai.added = 1)),
+                EXISTS (SELECT 1 FROM field_locks WHERE work_id = w.id),
+                EXISTS (SELECT 1 FROM work_progress WHERE work_id = w.id),
+                EXISTS (SELECT 1 FROM bookmarks WHERE work_id = w.id),
+                EXISTS (SELECT 1 FROM play_time WHERE work_id = w.id),
+                EXISTS (SELECT 1 FROM play_settings WHERE work_id = w.id),
+                EXISTS (SELECT 1 FROM game_settings WHERE work_id = w.id),
+                w.favorite
+            FROM linked JOIN works w ON w.id = linked.work_id;
+            """))
+        {
+            read.Parameters.AddWithValue("$files", json);
+            // 列の順（4 列目から）: 手で付けたタグ・手で直した項目・続きから・しおり・遊んだ時間・再生の別版・起動の設定・お気に入り
+            ManualWorkInfo[] kinds = [ManualWorkInfo.Tags, ManualWorkInfo.EditedFields, ManualWorkInfo.Progress, ManualWorkInfo.Bookmarks,
+                ManualWorkInfo.PlayTime, ManualWorkInfo.PlaySettings, ManualWorkInfo.GameSettings, ManualWorkInfo.Favorite];
+            using var reader = read.ExecuteReader();
+            while (reader.Read())
+            {
+                var manual = ManualWorkInfo.None;
+                for (var i = 0; i < kinds.Length; i++)
+                {
+                    if (reader.GetInt64(3 + i) != 0)
+                        manual |= kinds[i];
+                }
+                works[reader.GetString(0)] = new LinkedWork(reader.GetString(0), reader.GetString(1), reader.GetInt32(2), manual);
+            }
+        }
+        return (links, works);
+    }
+
+    /// <summary>
     /// ごみ箱へ移したファイルを DB から除く（v1.12.0。重複ファイル）。そのファイルだけでできていた作品は作品ごと除き、
     /// ほかのファイルが残る作品はファイルの行だけを外す（作品の ID・タグはそのまま）。除いた作品の ID を返す。
     /// </summary>

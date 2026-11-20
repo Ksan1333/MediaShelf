@@ -6,6 +6,7 @@ using System.Windows.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MediaShelf.App.Services;
+using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Model;
 using MediaShelf.Core.Platform;
 using MediaShelf.Organizing;
@@ -28,8 +29,7 @@ public sealed partial class DuplicateFileRow : ObservableObject
         Group = group;
         _canCheck = canCheck;
         _requestThumbnail = requestThumbnail;
-        var directory = Path.GetDirectoryName(file.RelativePath) ?? "";
-        FolderText = directory.Length == 0 ? file.BaseName : file.BaseName + "\\" + directory;
+        FolderText = FolderTextOf(file);
         FolderKey = (Path.GetDirectoryName(file.FullPath) ?? "").ToUpperInvariant();
         DateText = long.TryParse(file.Stamp, NumberStyles.Integer, CultureInfo.InvariantCulture, out var ticks)
             ? new DateTime(ticks, DateTimeKind.Utc).ToLocalTime().ToString("yyyy/MM/dd HH:mm", CultureInfo.InvariantCulture)
@@ -45,6 +45,13 @@ public sealed partial class DuplicateFileRow : ObservableObject
 
     /// <summary>探したフォルダーの名前から見たフォルダー（「03.5_X\100ANDRO」）。</summary>
     public string FolderText { get; }
+
+    /// <summary>ファイルのあるフォルダーを、探したフォルダーの名前から見た表記にする（行と、ごみ箱へ移す確認の一覧で同じ表記）。</summary>
+    public static string FolderTextOf(DuplicateFile file)
+    {
+        var directory = Path.GetDirectoryName(file.RelativePath) ?? "";
+        return directory.Length == 0 ? file.BaseName : file.BaseName + "\\" + directory;
+    }
 
     /// <summary>同じフォルダーかを見る鍵（「このフォルダーの重複をすべて選ぶ」）。</summary>
     public string FolderKey { get; }
@@ -122,10 +129,17 @@ public sealed partial class DuplicateFileRow : ObservableObject
     }
 }
 
-/// <summary>重複の画面の種類の絞り込みの 1 つ。</summary>
-/// <summary>探すフォルダーのチップ。Text は画面に出す表記（画面書き出しでは架空のドライブに差し替える）。</summary>
-public sealed record DuplicateFolderChip(string Path, string Text);
+/// <summary>
+/// 探すフォルダーのチップ。Text は画面に出す表記（画面書き出しでは架空のドライブに差し替える）。
+/// IsBackupTarget は完全バックアップの先（かその中）で、探さない（2026-11-20 重複画面の段階①。前の設定から読んだフォルダーが
+/// 先の側なら印を付けて探す対象から外す。チップは自動では消さず、利用者が × で外す）。
+/// </summary>
+public sealed record DuplicateFolderChip(string Path, string Text, bool IsBackupTarget = false)
+{
+    public string ToolTip => IsBackupTarget ? $"{Text}\n完全バックアップの先なので探しません。× で外し、元のフォルダーで探してください" : Text;
+}
 
+/// <summary>重複の画面の種類の絞り込みの 1 つ。</summary>
 public sealed record DuplicateKindOption(string Label, bool IsSelected, int Count)
 {
     public string Text => $"{Label} {Count:N0}";
@@ -178,9 +192,37 @@ public partial class ShellViewModel
     /// </summary>
     private readonly List<string> _duplicateFolders = [];
 
-    /// <summary>探すフォルダー（画面のチップ）。</summary>
+    /// <summary>探すフォルダー（画面のチップ）。完全バックアップの先の側には印を付ける。</summary>
     public IReadOnlyList<DuplicateFolderChip> DuplicateFolders =>
-        [.. _duplicateFolders.Select(f => new DuplicateFolderChip(f, DuplicateFolderDisplay?.Invoke(f) ?? f))];
+        [.. _duplicateFolders.Select(f => new DuplicateFolderChip(f, DuplicateFolderDisplay?.Invoke(f) ?? f, IsDuplicateBackupTarget(f)))];
+
+    /// <summary>
+    /// 完全バックアップの先の今の場所（2026-11-20 重複画面の段階①。重複の画面に入ったとき・フォルダーを足すときに裏で読み直す。まだ読んでいなければ null）。
+    /// 先の側は元と全部同じなのですべてが重複に出て、間違えて元の側を消すと、次のバックアップで先の側も消える。そのため探す範囲から外す。
+    /// </summary>
+    private IReadOnlyList<string>? _duplicateBackupTargets;
+
+    /// <summary>探すフォルダーが完全バックアップの先（かその中）か（読んだ先の場所か、前に探したときに外した場所）。</summary>
+    private bool IsDuplicateBackupTarget(string folder) =>
+        LibraryService.IsInsideAny(folder, _duplicateBackupTargets ?? [])
+        || _duplicateScan?.BackupTargets.Contains(folder, StringComparer.OrdinalIgnoreCase) == true;
+
+    /// <summary>
+    /// 完全バックアップの先の場所を裏で読み直し、チップの印を直す（ドライブへの問い合わせは画面のスレッドでしない。フリーズ対策 #3 と同じ）。読んだ場所を返す。
+    /// </summary>
+    public async Task<IReadOnlyList<string>> LoadDuplicateBackupTargetsAsync()
+    {
+        var load = ++_duplicateBackupTargetsLoad;
+        var targets = await Task.Run(_library.MirrorTargetFolders);
+        if (load == _duplicateBackupTargetsLoad) // あとから始めた読み直しがあれば、そちらを使う（ドライブの問い合わせが遅いと、前の結果があとに届くことがある）
+        {
+            _duplicateBackupTargets = targets;
+            OnPropertyChanged(nameof(DuplicateFolders));
+        }
+        return targets;
+    }
+
+    private int _duplicateBackupTargetsLoad;
 
     /// <summary>画面書き出し用: チップの表記を差し替える（利用者のフォルダー名を画像に写さない）。</summary>
     internal Func<string, string>? DuplicateFolderDisplay { get; set; }
@@ -193,19 +235,27 @@ public partial class ShellViewModel
     public bool CanChangeDuplicateFolders => !IsFindingDuplicates && !IsRecyclingDuplicates;
 
     [RelayCommand]
-    private void AddDuplicateFolder()
+    private async Task AddDuplicateFolder()
     {
         if (IsFindingDuplicates || IsRecyclingDuplicates || _dialogs.PickFolder("重複を探すフォルダー") is not { } path)
             return;
-        AddDuplicateFolderPath(path);
+        AddDuplicateFolderPath(path, await LoadDuplicateBackupTargetsAsync()); // 完全バックアップの先かを、今の場所で確かめる
     }
 
-    /// <summary>探すフォルダーを足す（テスト・画面書き出し用にも使う）。同じフォルダーは足さない。</summary>
-    public void AddDuplicateFolderPath(string path)
+    /// <summary>
+    /// 探すフォルダーを足す（テスト・画面書き出し用にも使う）。同じフォルダーは足さない。
+    /// 完全バックアップの先かその中は足さない（2026-11-20 重複画面の段階①。backupTargets は今読んだ先の場所。渡さず、まだ読んでいなければここで読む）。
+    /// </summary>
+    public void AddDuplicateFolderPath(string path, IReadOnlyList<string>? backupTargets = null)
     {
         var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
         if (_duplicateFolders.Any(f => string.Equals(f, full, StringComparison.OrdinalIgnoreCase)))
             return;
+        if (LibraryService.IsInsideAny(full, backupTargets ?? (_duplicateBackupTargets ??= _library.MirrorTargetFolders())))
+        {
+            StatusText = "完全バックアップの先なので探しません。元のフォルダーで探してください";
+            return;
+        }
         _duplicateFolders.Add(full);
         OnDuplicateFoldersChanged();
     }
@@ -327,6 +377,8 @@ public partial class ShellViewModel
                 parts.Add($"読めなかったファイル {scan.Unreadable.Count:N0} 件は比べていません");
             if (scan.MissingFolders.Count > 0)
                 parts.Add($"見つからないフォルダー {scan.MissingFolders.Count:N0} 件は探していません（{scan.MissingFolders[0]}）");
+            if (scan.BackupTargets.Count > 0)
+                parts.Add($"完全バックアップの先 {scan.BackupTargets.Count:N0} か所は探していません（元と同じ中身なので、元のフォルダーで探してください）");
             return string.Join("。", parts) + "。";
         }
     }
@@ -703,31 +755,56 @@ public partial class ShellViewModel
             StatusText = "ごみ箱へ移すファイルを選んでください";
             return;
         }
-        var details = removals.Take(40).Select(r => $"－ {r.File.FullPath}").ToList();
-        if (removals.Count > 40)
-            details.Add($"ほか {removals.Count - 40:N0} 件");
-        if (!_dialogs.Confirm("重複ファイルをごみ箱へ移す",
-                $"選んだ {removals.Count:N0} 件（{MoveExecutor.FormatBytes(removals.Sum(r => r.File.Size))}）を、それぞれのドライブのごみ箱へ移します。"
-                + "移す直前に残すファイルと中身を読み比べ、同じと確かめられたものだけを移します。ごみ箱から戻せます。",
-                details, "ごみ箱へ移す"))
-            return;
 
-        IsRecyclingDuplicates = true;
-        var activity = BeginActivity("重複ファイルをごみ箱へ移しています…");
+        IsRecyclingDuplicates = true; // 作品への影響を数えている間も、探し直し・フォルダーの変更をさせない
         DuplicateRecycleResult result;
         try
         {
-            var progress = new ThrottledProgress<(int Done, int Total, string Current)>(p =>
+            // 2026-11-20 重複画面の段階①: 確認画面には、先頭 40 件のパスではなく、フォルダーごとの件数と作品への影響を出す（まとめて選ぶと数千件になるため）。
+            // 作品とのつながりは、画面のスレッドの外で DB をまとめて 1 回読む
+            DuplicateWorkLinks links;
+            try
             {
-                activity.Text = $"重複ファイルをごみ箱へ移しています（{p.Done:N0} / {p.Total:N0} 件）";
-                activity.Detail = p.Current;
-                activity.Percent = p.Total == 0 ? 0 : 100.0 * p.Done / p.Total;
-            });
-            result = await Task.Run(() => _library.RecycleDuplicates(removals, progress));
+                links = await Task.Run(() => _library.ReadDuplicateWorkLinks(removals.Select(r => r.File.FullPath)));
+            }
+            catch (Microsoft.Data.Sqlite.SqliteException ex)
+            {
+                // 作品が作品ごと消えるかを確かめられないときは移さない（手で付けた情報が黙って消えないように）
+                StatusText = $"作品とのつながりを読めなかったので、ごみ箱へ移していません: {ex.Message}";
+                return;
+            }
+            var effect = DuplicateRemovalEffect.Of(removals.Select(r => r.File.FullPath), links);
+            if (!_dialogs.Confirm("重複ファイルをごみ箱へ移す",
+                    $"選んだ {removals.Count:N0} 件（{MoveExecutor.FormatBytes(removals.Sum(r => r.File.Size))}）を、それぞれのドライブのごみ箱へ移します。"
+                    + "移す直前に残すファイルと中身を読み比べ、同じと確かめられたものだけを移します。ごみ箱から戻せます。",
+                    DuplicateConfirmDetails(removals, effect),
+                    // 手で付けた情報のある作品が作品ごと消えるときは、ボタンでも分かるようにする（ごみ箱から戻しても作品の情報は戻らない）
+                    effect.RemovesManualInfo ? "作品ごとごみ箱へ移す" : "ごみ箱へ移す"))
+                return;
+
+            // 2026-11-20 重複画面の段階①: 右下のパネルの「中止」で途中でやめられる（移し終えたものはそのまま。ごみ箱から戻せる）
+            var cancel = new CancellationTokenSource();
+            _duplicateCancel = cancel;
+            var activity = BeginActivity("重複ファイルをごみ箱へ移しています…", CancelDuplicatesCommand);
+            try
+            {
+                var progress = new ThrottledProgress<(int Done, int Total, string Current)>(p =>
+                {
+                    activity.Text = $"重複ファイルをごみ箱へ移しています（{p.Done:N0} / {p.Total:N0} 件）";
+                    activity.Detail = p.Current;
+                    activity.Percent = p.Total == 0 ? 0 : 100.0 * p.Done / p.Total;
+                });
+                result = await Task.Run(() => _library.RecycleDuplicates(removals, progress, cancel.Token));
+            }
+            finally
+            {
+                EndActivity(activity);
+                _duplicateCancel = null;
+                cancel.Dispose();
+            }
         }
         finally
         {
-            EndActivity(activity);
             IsRecyclingDuplicates = false;
         }
         ApplyRecycleResult(result);
@@ -736,6 +813,45 @@ public partial class ShellViewModel
         if (result.Recycled.Count > 0)
             await MergeWorksAsync(result.RemovedWorkIds);
     }
+
+    /// <summary>
+    /// ごみ箱へ移す確認の一覧（2026-11-20 重複画面の段階①。前は先頭 40 件のパスだけだった）。フォルダーごとの件数と大きさ（多い順に 15 フォルダーまで）、
+    /// 残る作品から外れるファイル、作品ごと消える作品（手で付けた情報のある作品は名前を 10 件まで、消える情報を添えて）、作品に入っていないファイル。
+    /// 件数が 0 の行は出さない。
+    /// </summary>
+    public static List<string> DuplicateConfirmDetails(IReadOnlyList<DuplicateRemoval> removals, DuplicateRemovalEffect effect)
+    {
+        const int MaxFolders = 15, MaxWorks = 10;
+        var folders = removals
+            .GroupBy(r => DuplicateFileRow.FolderTextOf(r.File), StringComparer.OrdinalIgnoreCase)
+            .Select(g => (Folder: g.Key, Count: g.Count(), Size: g.Sum(r => r.File.Size)))
+            .OrderByDescending(f => f.Count).ThenByDescending(f => f.Size).ThenBy(f => f.Folder, ExplorerOrder.Instance)
+            .ToList();
+        List<string> details = ["フォルダーごと（多い順）", .. folders.Take(MaxFolders).Select(f => $"　－ {f.Folder}　{f.Count:N0} 件（{MoveExecutor.FormatBytes(f.Size)}）")];
+        if (folders.Count > MaxFolders)
+            details.Add($"　ほか {folders.Count - MaxFolders:N0} フォルダー {folders.Skip(MaxFolders).Sum(f => f.Count):N0} 件");
+        if (effect.FilesLeavingWorks > 0)
+            details.Add($"作品から外れるファイル: {effect.FilesLeavingWorks:N0} 件（{effect.WorksLosingFiles:N0} 作品。作品は残ります）");
+        if (effect.RemovedWorks.Count > 0)
+        {
+            details.Add($"作品ごと消える作品: {effect.RemovedWorks.Count:N0} 作品");
+            var manual = effect.RemovedWorks.Where(w => w.Manual != ManualWorkInfo.None).ToList();
+            details.AddRange(manual.Take(MaxWorks).Select(w => $"　－ {w.Title}（{ManualInfoText(w.Manual)}が消えます）"));
+            if (manual.Count > MaxWorks)
+                details.Add($"　ほか手で付けた情報のある作品 {manual.Count - MaxWorks:N0} 作品");
+        }
+        if (effect.FilesOutsideWorks > 0)
+            details.Add($"作品に入っていないファイル（ライブラリの外など）: {effect.FilesOutsideWorks:N0} 件");
+        return details;
+    }
+
+    /// <summary>手で付けた情報の名前（「タグ・続きから」）。</summary>
+    public static string ManualInfoText(ManualWorkInfo manual) => string.Join("・", new (ManualWorkInfo Flag, string Text)[]
+    {
+        (ManualWorkInfo.Tags, "タグ"), (ManualWorkInfo.EditedFields, "手で直した項目"), (ManualWorkInfo.Progress, "続きから"),
+        (ManualWorkInfo.Bookmarks, "しおり"), (ManualWorkInfo.PlayTime, "遊んだ時間"), (ManualWorkInfo.PlaySettings, "再生の別版"),
+        (ManualWorkInfo.GameSettings, "起動の設定"), (ManualWorkInfo.Favorite, "お気に入り"),
+    }.Where(k => manual.HasFlag(k.Flag)).Select(k => k.Text));
 
     private void ApplyRecycleResult(DuplicateRecycleResult result)
     {

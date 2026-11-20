@@ -235,6 +235,7 @@ public static class SnapshotScenario
                 "rename-error" => new SnapshotDialogs("ABC-123 架空の品番作品 (1)"), // 同じフォルダーにある名前（上書きしない）
                 "delete" or "tags" or "game-exe" or "zip-extract" or "media" or "media-builtin" or "media-folders" or "media-grouping" or "media-list" or "media-files" or "media-video" or "ai-prompt" or "creator" => new SnapshotDialogs(null),
                 "backup-sync" or "mirror" or "mirror-end" or "mirror-excludes" => new SnapshotDialogs(null),
+                "duplicates-recycle" => new SnapshotDialogs(null), // 2026-11-20 重複画面の段階①: ごみ箱へ移す確認（フォルダーごとの件数と作品への影響）
                 "mirror-excludes-error" => new SnapshotDialogs(@"D:\写し\*.tmp"), // ドライブ名から書いた型（相対パスで書くよう案内する）
                 "tag-merge" => new SnapshotDialogs("ジャンル:"),
                 "tag-rename-error" => new SnapshotDialogs("原作:東方"), // ほかのタグと同じ名前（統合を案内する）
@@ -354,6 +355,14 @@ public static class SnapshotScenario
                 {
                     // v1.12.0: 探した結果と、スマホの写しのフォルダーを選んだ状態（探すフォルダーは見本のライブラリ）
                     shell.DuplicateFolderDisplay = path => @"E:\" + Path.GetFileName(path);
+                    if (options.Dialog == "duplicates-backup-target" && library.GetRoots().FirstOrDefault(r => r.CurrentPath is not null) is { } mirrored)
+                    {
+                        // 2026-11-20 重複画面の段階①: 前に足した探すフォルダーが、あとで完全バックアップの先になった見本（チップに印を付けて探さない）
+                        var target = Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(mirrored.CurrentPath!)!, "控え")).FullName;
+                        shell.AddDuplicateFolderPath(target);
+                        library.AddMirrorPair(mirrored.CurrentPath!, target);
+                        Wait(shell.LoadDuplicateBackupTargetsAsync());
+                    }
                     foreach (var root in library.GetRoots().Where(r => r.CurrentPath is not null))
                         shell.AddDuplicateFolderPath(root.CurrentPath!);
                     shell.FindDuplicates();
@@ -883,6 +892,7 @@ public static class SnapshotScenario
             "mirror" or "mirror-end" => shell.BackupEverythingCommand.ExecuteAsync(null), // v1.2.0: 完全バックアップの確認（--page バックアップ で組を作る）
             // 2026-11-20 段階⑤: 1 つ目の組の除外の設定（--page バックアップ で組を作る）
             "mirror-excludes" or "mirror-excludes-error" => shell.EditMirrorExcludesCommand.ExecuteAsync(shell.Mirrors.FirstOrDefault()),
+            "duplicates-recycle" => shell.RecycleDuplicatesCommand.ExecuteAsync(null), // --page 重複 で選んだスマホの写しのファイル
             _ => shell.RenameCommand.ExecuteAsync(row),
         };
         // 削除は計画を裏で作ってから確認画面を出すので、終わるまでこのスレッドのメッセージを回す

@@ -273,12 +273,16 @@ internal sealed class FakeRecycleBin : IRecycleBin
 
     public List<string> Restored { get; } = [];
 
+    /// <summary>1 件ずつ移す直前に呼ぶ（移している途中で「中止」を押すテスト。2026-11-20 重複画面の段階①）。</summary>
+    public Action<string>? BeforeMove { get; set; }
+
     public string? CheckAvailable(string fullPath) => Unavailable;
 
     public string? MoveToRecycleBin(IReadOnlyList<string> fullPaths)
     {
         foreach (var path in fullPaths)
         {
+            BeforeMove?.Invoke(path);
             Recycled.Add(path);
             if (Holding is { } holding)
             {

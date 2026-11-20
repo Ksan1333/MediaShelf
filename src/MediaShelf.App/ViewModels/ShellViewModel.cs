@@ -750,6 +750,8 @@ public sealed partial class ShellViewModel : ObservableObject
             _ = LoadInterruptedAsync();
             _ = LoadBackupsAsync();
         }
+        if (value.IsDuplicates)
+            _ = LoadDuplicateBackupTargetsAsync(); // 2026-11-20 重複画面の段階①: 完全バックアップの先のチップに印を付ける（裏で読む）
         RefreshMediaFilters(keepChecks: false); // 2026-11-13: 項目を切り替えたら、メディアの絞り込みを外す（v0.56.0〜 は拡張子）
         ApplyViewFor(value); // v0.64.0: メディアだけの表示があれば、その表示にする
         LeaveGroups(); // v0.69.0: 「すべて」のメディアのカードからも出る

@@ -229,3 +229,44 @@ public sealed record TagOriginCounts(IReadOnlyDictionary<string, int> Auto, IRea
     public bool IsManual(string key, int count, bool hasAliases) =>
         count - Auto.GetValueOrDefault(key) - Ai.GetValueOrDefault(key) > 0 || (count == 0 && hasAliases);
 }
+
+/// <summary>
+/// 作品を消すと一緒に消えて戻らない、手で付けた情報（2026-11-20 重複画面の段階①。ごみ箱から戻しても、戻したファイルは次の走査で新しい作品になる）。
+/// 名前から読み取った情報・自動タグ・AI のタグの記録は、走査や AI でもう一度作れるので入れない。
+/// お気に入りは仕様書の表にはないが、作品と一緒に消えて戻らないので入れる。
+/// </summary>
+[Flags]
+public enum ManualWorkInfo
+{
+    None = 0,
+
+    /// <summary>手で付けたタグ（自動タグ・AI が足したタグは除く）。</summary>
+    Tags = 1,
+
+    /// <summary>手で直した項目（題名・年齢区分など。field_locks）。</summary>
+    EditedFields = 2,
+
+    /// <summary>続きから（ページ・再生位置・最後に開いた日時）。</summary>
+    Progress = 4,
+
+    /// <summary>マンガのしおり。</summary>
+    Bookmarks = 8,
+
+    /// <summary>ゲームを遊んだ時間。</summary>
+    PlayTime = 16,
+
+    /// <summary>再生の別版の選択。</summary>
+    PlaySettings = 32,
+
+    /// <summary>ゲームの起動の設定。</summary>
+    GameSettings = 64,
+
+    /// <summary>お気に入り。</summary>
+    Favorite = 128,
+}
+
+/// <summary>ファイルが入っている作品（作品のファイルの数・手で付けた情報。2026-11-20 重複画面の段階①）。</summary>
+public sealed record LinkedWork(string Id, string Title, int FileCount, ManualWorkInfo Manual);
+
+/// <summary>登録の中のファイル（ルート＋相対パス）と、それが入っている作品（2026-11-20 重複画面の段階①）。</summary>
+public sealed record FileWorkLink(string RootId, string RelativePath, string WorkId);

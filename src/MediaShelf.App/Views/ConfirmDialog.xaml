@@ -12,12 +12,12 @@
     <StackPanel Margin="24,20,24,20">
         <TextBlock x:Name="Heading" FontSize="18" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
         <TextBlock x:Name="Message" Margin="0,12,0,0" TextWrapping="Wrap" />
-        <Border CornerRadius="8" Background="{StaticResource BgBrush}" Padding="10,8" Margin="0,12,0,0" MaxHeight="180">
+        <Border CornerRadius="8" Background="{StaticResource BgBrush}" Padding="10,8" Margin="0,12,0,0" MaxHeight="300">
             <ScrollViewer VerticalScrollBarVisibility="Auto">
                 <ItemsControl x:Name="DetailList">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
-                            <TextBlock Text="{Binding}" FontSize="12" Margin="0,2" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" />
+                            <TextBlock Text="{Binding}" FontSize="13" Margin="0,2" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" />
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>

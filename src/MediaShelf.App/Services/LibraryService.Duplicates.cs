@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.IO;
 using MediaShelf.Core.Catalog;
+using MediaShelf.Core.Model;
+using MediaShelf.Data;
 using MediaShelf.Organizing;
 using Microsoft.Data.Sqlite;
 
@@ -9,15 +11,71 @@ namespace MediaShelf.App.Services;
 /// <summary>
 /// 重複の組の 1 ファイル。BaseName は探したフォルダーの名前、RelativePath はそこからの場所。Stamp は更新日時（UTC の Tick）。
 /// IsKept はライブラリの保管フォルダーの中（ごみ箱へ移さない）。
+/// CreatedUtc は作成日時（2026-11-20 重複画面の段階①。エクスプローラーでコピーすると更新日時はそのままで、作成日時がコピーした時刻になるので、
+/// 「一番古いもの」を見分けるのに使う。フォルダーをたどるときに読んだ情報から取り、ファイルは開き直さない）。
 /// </summary>
-public sealed record DuplicateFile(string FullPath, string BaseName, string RelativePath, long Size, string Stamp, bool IsKept);
+public sealed record DuplicateFile(string FullPath, string BaseName, string RelativePath, long Size, string Stamp, bool IsKept, DateTime CreatedUtc)
+{
+    /// <summary>更新日時（UTC。Stamp が読めなければ DateTime.MinValue）。</summary>
+    public DateTime ModifiedUtc => long.TryParse(Stamp, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var ticks)
+        && ticks >= DateTime.MinValue.Ticks && ticks <= DateTime.MaxValue.Ticks
+        ? new DateTime(ticks, DateTimeKind.Utc)
+        : DateTime.MinValue;
+}
 
 /// <summary>中身がまったく同じファイルの組。</summary>
 public sealed record DuplicateSet(string Hash, long Size, IReadOnlyList<DuplicateFile> Files);
 
-/// <summary>探した結果。Files は見つけたファイルの数、MissingFolders は見つからなかった（つながっていない）フォルダー。</summary>
+/// <summary>
+/// 探した結果。Files は見つけたファイルの数、MissingFolders は見つからなかった（つながっていない）フォルダー。
+/// BackupTargets は完全バックアップの先なので探さなかった場所（2026-11-20 重複画面の段階①。選んだフォルダーが先かその中ならそのフォルダー、
+/// 選んだフォルダーの中に先があればその先）。
+/// </summary>
 public sealed record DuplicateScan(IReadOnlyList<DuplicateSet> Sets, int Files, IReadOnlyList<string> Unreadable, bool Cancelled,
-    IReadOnlyList<string> MissingFolders);
+    IReadOnlyList<string> MissingFolders, IReadOnlyList<string> BackupTargets);
+
+/// <summary>
+/// 重複のファイルと作品のつながり（2026-11-20 重複画面の段階①）。WorksOf はファイル（フルパス。大文字小文字を区別しない）が入っている作品で、
+/// ライブラリのフォルダーの外のファイルと、作品に入っていないファイルは入れない。
+/// </summary>
+public sealed record DuplicateWorkLinks(IReadOnlyDictionary<string, IReadOnlyList<LinkedWork>> WorksOf)
+{
+    public static DuplicateWorkLinks None { get; } = new(new Dictionary<string, IReadOnlyList<LinkedWork>>(StringComparer.OrdinalIgnoreCase));
+}
+
+/// <summary>
+/// 選んだファイルをごみ箱へ移したときの作品への影響（確認画面の集計。2026-11-20 重複画面の段階①）。作品は、ファイルが 1 つも残らなくなったときだけ
+/// 作品ごと消える（CatalogStore.RemoveAssets。タグなども一緒に消え、ごみ箱から戻しても戻らない）。
+/// FilesLeavingWorks は残る作品から外れるファイルの数、WorksLosingFiles はその作品の数、RemovedWorks は作品ごと消える作品（題名の順）、
+/// FilesOutsideWorks は作品に入っていないファイル（ライブラリの外など。DB は変わらない）の数。
+/// </summary>
+public sealed record DuplicateRemovalEffect(int FilesLeavingWorks, int WorksLosingFiles, IReadOnlyList<LinkedWork> RemovedWorks, int FilesOutsideWorks)
+{
+    /// <summary>手で付けた情報のある作品が作品ごと消えるか（確認のボタンを「作品ごとごみ箱へ移す」にする）。</summary>
+    public bool RemovesManualInfo => RemovedWorks.Any(w => w.Manual != ManualWorkInfo.None);
+
+    public static DuplicateRemovalEffect Of(IEnumerable<string> removing, DuplicateWorkLinks links)
+    {
+        var paths = removing.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var works = new Dictionary<string, (LinkedWork Work, int Removed)>(StringComparer.Ordinal);
+        var outside = 0;
+        foreach (var path in paths)
+        {
+            if (!links.WorksOf.TryGetValue(path, out var linked) || linked.Count == 0)
+            {
+                outside++;
+                continue;
+            }
+            foreach (var work in linked)
+                works[work.Id] = (work, works.GetValueOrDefault(work.Id).Removed + 1);
+        }
+        var removed = works.Values.Where(w => w.Removed >= w.Work.FileCount).Select(w => w.Work.Id).ToHashSet(StringComparer.Ordinal);
+        var leaving = paths.Count(p => links.WorksOf.TryGetValue(p, out var linked) && linked.Any(w => !removed.Contains(w.Id)));
+        return new DuplicateRemovalEffect(leaving, works.Count - removed.Count,
+            [.. works.Values.Where(w => removed.Contains(w.Work.Id)).Select(w => w.Work).OrderBy(w => w.Title, ExplorerOrder.Instance).ThenBy(w => w.Id, StringComparer.Ordinal)],
+            outside);
+    }
+}
 
 /// <summary>ごみ箱へ移す 1 ファイルと、同じ中身で残すファイル（移す前にどれか 1 つと読み比べる）。</summary>
 public sealed record DuplicateRemoval(DuplicateFile File, IReadOnlyList<DuplicateFile> Keep);
@@ -40,19 +98,26 @@ public sealed partial class LibraryService
     /// 選んだフォルダーの中から、中身がまったく同じファイルを探す（ファイルは変えない。UI スレッドの外で呼ぶ）。
     /// 2 つ以上なら、フォルダーをまたいだ重複も探す。中に入っているフォルダーを重ねて選んだときは外側だけを使う（同じファイルを 2 度数えない）。
     /// 大きさが同じものだけを読み、読んだ結果は覚えて次から読み直さない。
+    /// 2026-11-20 重複画面の段階①: 完全バックアップの先は探さない（先は元と同じ中身なので全部が重複に出る。間違えて元の側を消すと、次のバックアップで
+    /// 先の側も消える）。選んだフォルダーが先かその中なら使わず、選んだフォルダーの中にある先はたどらない（どちらも BackupTargets に入れる）。
     /// </summary>
     public DuplicateScan FindDuplicates(IReadOnlyList<string> folders, IProgress<DuplicateProgress>? progress = null, CancellationToken cancellationToken = default)
     {
         var missing = new List<string>();
         var bases = new List<string>();
+        var targets = MirrorTargetFolders();
+        var skipped = new List<string>();
         foreach (var folder in folders.Select(f => Path.TrimEndingDirectorySeparator(Path.GetFullPath(f))).Distinct(StringComparer.OrdinalIgnoreCase))
         {
-            if (Directory.Exists(folder))
+            if (IsInsideAny(folder, targets))
+                skipped.Add(folder);
+            else if (Directory.Exists(folder))
                 bases.Add(folder);
             else
                 missing.Add(folder);
         }
         bases = bases.Where(b => !bases.Any(other => other != b && IsUnderFolder(b, other))).ToList();
+        var targetSet = targets.ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         // ① フォルダーをたどる
         var unreadable = new List<string>();
@@ -82,7 +147,12 @@ public sealed partial class LibraryService
                             || entry.Name.EndsWith(MoveExecutor.PartialSuffix, StringComparison.OrdinalIgnoreCase))
                             continue;
                         if (entry is DirectoryInfo sub)
-                            stack.Push(sub);
+                        {
+                            if (targetSet.Contains(sub.FullName))
+                                skipped.Add(sub.FullName); // 完全バックアップの先（その下はたどらない）
+                            else
+                                stack.Push(sub);
+                        }
                         else if (entry is FileInfo file && file.Length > 0)
                             found.Add((root, file));
                     }
@@ -96,7 +166,7 @@ public sealed partial class LibraryService
         }
         catch (OperationCanceledException)
         {
-            return new DuplicateScan([], found.Count, unreadable, true, missing);
+            return new DuplicateScan([], found.Count, unreadable, true, missing, skipped);
         }
 
         var byKey = found.ToDictionary(f => f.File.FullName.ToUpperInvariant(), f => f);
@@ -139,10 +209,55 @@ public sealed partial class LibraryService
             var kept = LibraryPlace(libraryRoots, file.FullName) is { } place
                 && policies.Resolve(place.RootId, place.RelativePath).Handling == FolderHandling.Keep;
             return new DuplicateFile(file.FullName, Path.GetFileName(root) is { Length: > 0 } name ? name : root, Path.GetRelativePath(root, file.FullName),
-                file.Length, f.Stamp, kept);
+                file.Length, f.Stamp, kept, file.CreationTimeUtc);
         }).ToList())).ToList();
         unreadable.AddRange(result.Unreadable);
-        return new DuplicateScan(sets, found.Count, unreadable, result.Cancelled, missing);
+        return new DuplicateScan(sets, found.Count, unreadable, result.Cancelled, missing, skipped);
+    }
+
+    /// <summary>
+    /// 完全バックアップの先の今の場所（つながっていて、フォルダーがあるものだけ。2026-11-20 重複画面の段階①: 重複を探す範囲から外す）。
+    /// ドライブに問い合わせるので UI スレッドの外で呼ぶ。
+    /// </summary>
+    public IReadOnlyList<string> MirrorTargetFolders() =>
+        [.. GetMirrorPairs()
+            .Select(p => MirrorFolderOf(p.TargetVolumeId, p.TargetPath, "バックアップ先").Path)
+            .OfType<string>()
+            .Distinct(StringComparer.OrdinalIgnoreCase)];
+
+    /// <summary>path が folders のどれかか、その中か（重複を探すフォルダーが完全バックアップの先の側か。2026-11-20 重複画面の段階①）。</summary>
+    public static bool IsInsideAny(string path, IEnumerable<string> folders)
+    {
+        var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        return folders.Any(f => string.Equals(full, Path.TrimEndingDirectorySeparator(f), StringComparison.OrdinalIgnoreCase) || IsUnderFolder(full, f));
+    }
+
+    /// <summary>
+    /// 重複のファイルが入っている作品を、まとめて 1 回で読む（2026-11-20 重複画面の段階①。確認画面の集計と、まとめて選ぶときの安全の確かめに使う。
+    /// UI スレッドの外で呼ぶ）。ライブラリのフォルダーの外のファイルと、作品に入っていないファイルはつながりなし。
+    /// </summary>
+    public DuplicateWorkLinks ReadDuplicateWorkLinks(IEnumerable<string> fullPaths)
+    {
+        var roots = LibraryRootsOnline();
+        var places = new Dictionary<(string RootId, string Key), (string Path, string Relative)>();
+        foreach (var path in fullPaths)
+        {
+            if (LibraryPlace(roots, path) is { } place)
+                places.TryAdd((place.RootId, CatalogStore.PathKey(place.RelativePath)), (path, place.RelativePath));
+        }
+        if (places.Count == 0)
+            return DuplicateWorkLinks.None;
+        var (links, works) = store.ReadFileWorks([.. places.Select(p => (p.Key.RootId, p.Value.Relative))]);
+        var worksOf = new Dictionary<string, List<LinkedWork>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var link in links)
+        {
+            if (!places.TryGetValue((link.RootId, CatalogStore.PathKey(link.RelativePath)), out var place) || !works.TryGetValue(link.WorkId, out var work))
+                continue;
+            if (!worksOf.TryGetValue(place.Path, out var list))
+                worksOf[place.Path] = list = [];
+            list.Add(work);
+        }
+        return new DuplicateWorkLinks(worksOf.ToDictionary(p => p.Key, p => (IReadOnlyList<LinkedWork>)p.Value, StringComparer.OrdinalIgnoreCase));
     }
 
     private static bool IsUnderFolder(string path, string folder) =>

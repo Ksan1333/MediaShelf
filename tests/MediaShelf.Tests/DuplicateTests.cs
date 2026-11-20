@@ -22,6 +22,7 @@ public sealed class DuplicateTests : IDisposable
     private readonly TempDirectory _temp = new();
     private readonly FakeVolumeCatalog _volumes = new();
     private readonly FakeRecycleBin _recycleBin = new();
+    private readonly CatalogStore _store;
     private readonly LibraryService _library;
     private readonly string _root;
 
@@ -31,7 +32,8 @@ public sealed class DuplicateTests : IDisposable
         var database = new CatalogDatabase(_temp.Combine("data", "library.db"));
         database.Migrate();
         var journal = new OperationJournal(_temp.Combine("data", "journal", "operations.jsonl"));
-        _library = new LibraryService(new CatalogStore(database), _volumes, new DirectoryWalker(new ZipInspector()), _recycleBin, journal);
+        _store = new CatalogStore(database);
+        _library = new LibraryService(_store, _volumes, new DirectoryWalker(new ZipInspector()), _recycleBin, journal);
         _root = Directory.CreateDirectory(_temp.Combine("E", "架空の写真")).FullName;
     }
 
@@ -332,7 +334,9 @@ public sealed class DuplicateTests : IDisposable
 
         await shell.RecycleDuplicatesCommand.ExecuteAsync(null);
         Assert.Equal("重複ファイルをごみ箱へ移す", dialogs.Heading);
-        Assert.Equal([$"－ {copy}"], dialogs.Details);
+        // 2026-11-20 重複画面の段階①: パスの一覧ではなく、フォルダーごとの件数と作品への影響（1 枚の写真の作品は作品ごと消える。手で付けた情報はない）
+        Assert.Equal(["フォルダーごと（多い順）", @"　－ 架空の写真\スマホの写し　1 件（195.3 KB）", "作品ごと消える作品: 1 作品"], dialogs.Details);
+        Assert.Equal("ごみ箱へ移す", dialogs.ConfirmText);
         Assert.Equal([copy], _recycleBin.Recycled);
         Assert.StartsWith("ごみ箱へ移しました: 1 件", shell.StatusText);
         Assert.Equal(2, shell.DuplicateGroups.Single(g => g.Set.Size == 200_000).Files.Count);
@@ -468,6 +472,253 @@ public sealed class DuplicateTests : IDisposable
         Assert.True(Count(500, 1250, 330, 2490, c => c == 0xFFD60A) > 300, "保管の札が描かれていない");
     }
 
+    // ---- 2026-11-20 重複画面の段階① ----
+
+    /// <summary>元の中に本当の重複（a.jpg と a のコピー.jpg）があり、完全バックアップの先はその写し。先の中のフォルダーにも重複がある。</summary>
+    private (string Source, string Target) MirrorPair()
+    {
+        var source = _temp.Combine("E", "元");
+        var target = _temp.Combine("E", "控え", "元");
+        var photo = Bytes(2000, 1);
+        foreach (var folder in new[] { source, target })
+        {
+            Write(Path.Combine(folder, "a.jpg"), photo);
+            Write(Path.Combine(folder, "a のコピー.jpg"), photo);
+        }
+        Write(Path.Combine(target, "中", "b.jpg"), Bytes(3000, 2));
+        Write(Path.Combine(target, "中", "b のコピー.jpg"), Bytes(3000, 2));
+        Assert.Null(_library.AddMirrorPair(source, target));
+        return (source, target);
+    }
+
+    /// <summary>
+    /// 完全バックアップの先は探さない。先は元と全部同じなのですべてが重複に出て、間違えて元を消すと、次のバックアップで先も消える。
+    /// 先そのもの・先の中を選んでも探さず、先を中に含むフォルダー（ドライブ全体など）を選んでも先の下はたどらない。どちらも BackupTargets で知らせる。
+    /// </summary>
+    [Fact]
+    public void Library_DoesNotSearchCompleteBackupTargets()
+    {
+        var (source, target) = MirrorPair();
+        Assert.Equal([target], _library.MirrorTargetFolders());
+
+        var direct = _library.FindDuplicates([target, Path.Combine(target, "中")]);
+        Assert.Empty(direct.Sets);
+        Assert.Equal(0, direct.Files);
+        Assert.Equal([target, Path.Combine(target, "中")], direct.BackupTargets);
+
+        var whole = _library.FindDuplicates([_temp.Combine("E")]);
+        var set = Assert.Single(whole.Sets); // 元の中の本当の重複だけ（先の写しとの組は作らない）
+        Assert.Equal(2, set.Files.Count);
+        Assert.All(set.Files, f => Assert.StartsWith(source + @"\", f.FullPath));
+        Assert.Equal([target], whole.BackupTargets);
+    }
+
+    /// <summary>
+    /// 画面: 完全バックアップの先の中は、探すフォルダーに足さずに知らせる。前に足してあったフォルダーが先になっていたら、チップに印を付けて探さない
+    /// （チップは消さない）。上のカードの説明に、探さなかった先の数を出す。
+    /// </summary>
+    [Fact]
+    public async Task Page_RefusesCompleteBackupTargets_AndMarksAnOldChip()
+    {
+        var target = Directory.CreateDirectory(_temp.Combine("E", "控え", "元")).FullName;
+        var shell = new ShellViewModel(_library, new Opener(), new Dialogs());
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "重複");
+        shell.AddDuplicateFolderPath(target); // まだ完全バックアップの先ではない（前の設定から読んだフォルダーの代わり）
+        var (source, _) = MirrorPair();
+        await shell.LoadDuplicateBackupTargetsAsync(); // 重複の画面に入ったときと、フォルダーを足すときに読み直す
+
+        var chip = Assert.Single(shell.DuplicateFolders);
+        Assert.True(chip.IsBackupTarget);
+        Assert.Contains("完全バックアップの先なので探しません", chip.ToolTip);
+
+        shell.AddDuplicateFolderPath(Path.Combine(target, "中"));
+        Assert.Equal("完全バックアップの先なので探しません。元のフォルダーで探してください", shell.StatusText);
+        shell.AddDuplicateFolderPath(source);
+        Assert.Equal([target, source], shell.DuplicateFolders.Select(f => f.Path));
+        Assert.Equal([true, false], shell.DuplicateFolders.Select(f => f.IsBackupTarget));
+
+        shell.FindDuplicates();
+        Assert.Equal("重複 1 組（2 件）", shell.DuplicateTitle);
+        Assert.Contains("完全バックアップの先 1 か所は探していません", shell.DuplicateDetail);
+    }
+
+    /// <summary>作品への影響の数え方: 作品のファイルが全部移るなら作品ごと消え、一部なら作品は残ってファイルが外れる。どの作品にもないファイルは別に数える。</summary>
+    [Fact]
+    public void RemovalEffect_CountsFilesLeavingWorks_AndWorksRemovedEntirely()
+    {
+        var partly = new LinkedWork("w1", "三つのうち二つ", 3, ManualWorkInfo.None);
+        var wholly = new LinkedWork("w2", "全部", 2, ManualWorkInfo.Tags | ManualWorkInfo.Progress);
+        var links = new DuplicateWorkLinks(new Dictionary<string, IReadOnlyList<LinkedWork>>(StringComparer.OrdinalIgnoreCase)
+        {
+            [@"E:\x\1.jpg"] = [partly],
+            [@"E:\x\2.jpg"] = [partly],
+            [@"E:\y\1.jpg"] = [wholly],
+            [@"E:\y\2.jpg"] = [wholly],
+        });
+
+        var effect = DuplicateRemovalEffect.Of([@"E:\x\1.jpg", @"e:\X\2.JPG", @"E:\y\1.jpg", @"E:\y\2.jpg", @"E:\外\3.jpg"], links);
+
+        Assert.Equal(2, effect.FilesLeavingWorks);
+        Assert.Equal(1, effect.WorksLosingFiles);
+        Assert.Equal([wholly], effect.RemovedWorks);
+        Assert.Equal(1, effect.FilesOutsideWorks);
+        Assert.True(effect.RemovesManualInfo);
+        Assert.False(DuplicateRemovalEffect.Of([@"E:\y\1.jpg"], links).RemovesManualInfo); // 1 つだけなら作品は残る
+    }
+
+    /// <summary>
+    /// 手で付けた情報の見分け。手で付けたタグ・続きから・しおり・お気に入り・手で直した題名は数え、自動タグ（統合で別名になったものも）と
+    /// AI が付けたタグは数えない（走査や AI の分析でもう一度付く）。ファイルとのつながりはまとめて 1 回で読み、ライブラリの外のファイルはつながりなし。
+    /// </summary>
+    [Fact]
+    public void WorkLinks_TellManualInfoFromAutomaticTags()
+    {
+        string[] names = ["手のタグ", "自動", "統合した自動", "AI", "続き", "しおり", "お気に入り", "題名", "なし"];
+        var paths = names.Select((name, i) => Write(Path.Combine(_root, name, name + ".jpg"), Bytes(1000 + i, i))).ToList();
+        var outside = Write(_temp.Combine("E", "外", "x.jpg"), Bytes(10, 1));
+        _library.AddRoot(_root);
+        _library.ScanRoot(_library.GetRoots().Single());
+        var works = _library.ListWorks().ToDictionary(w => Path.GetFileNameWithoutExtension(w.SourcePath));
+        string Id(string name) => works[name].Id;
+        _store.SetWorkTags(Id("手のタグ"), ["架空のタグ", "統合先"]);
+        _store.ApplyAutoTags(new Dictionary<string, IReadOnlyList<string>> { [Id("自動")] = ["自動のタグ"], [Id("統合した自動")] = ["前の名前"] });
+        var tags = _store.GetTagInfos(withCounts: false);
+        _store.MergeTag(tags.Single(t => t.Name == "前の名前").Id, tags.Single(t => t.Name == "統合先").Id); // 自動タグの名前が統合先の別名になる
+        _store.ApplyAiTags(new Dictionary<string, IReadOnlyList<(string Name, double Score)>> { [Id("AI")] = [("架空の AI のタグ", 0.9)] });
+        _store.SaveProgress(Id("続き"), 3, null);
+        _store.SetBookmark(Id("しおり"), 2, true);
+        _store.SetFavorite([Id("お気に入り")], true);
+        _store.SetTitleManually(Id("題名"), "直した題名");
+
+        var links = _library.ReadDuplicateWorkLinks([.. paths, outside]);
+
+        ManualWorkInfo Manual(string name) => Assert.Single(links.WorksOf[paths[Array.IndexOf(names, name)]]).Manual;
+        Assert.Equal(ManualWorkInfo.Tags, Manual("手のタグ"));
+        Assert.Equal(ManualWorkInfo.None, Manual("自動"));
+        Assert.Equal(ManualWorkInfo.None, Manual("統合した自動"));
+        Assert.Equal(ManualWorkInfo.None, Manual("AI"));
+        Assert.Equal(ManualWorkInfo.Progress, Manual("続き"));
+        Assert.Equal(ManualWorkInfo.Bookmarks, Manual("しおり"));
+        Assert.Equal(ManualWorkInfo.Favorite, Manual("お気に入り"));
+        Assert.Equal(ManualWorkInfo.EditedFields, Manual("題名"));
+        Assert.Equal(ManualWorkInfo.None, Manual("なし"));
+        Assert.All(links.WorksOf.Values, linked => Assert.Equal(1, Assert.Single(linked).FileCount));
+        Assert.False(links.WorksOf.ContainsKey(outside));
+    }
+
+    /// <summary>
+    /// ごみ箱へ移す確認には、フォルダーごとの件数と大きさ（多い順）・作品から外れるファイル・作品ごと消える作品（手で付けた情報のある作品は名前と
+    /// 消える情報）・作品に入っていないファイルを出す。手で付けた情報のある作品が作品ごと消えるときは、ボタンを「作品ごとごみ箱へ移す」にする。
+    /// </summary>
+    [Fact]
+    public async Task Page_ConfirmSummarizesFoldersAndWhatHappensToWorks()
+    {
+        var movie = Bytes(50_000, 3);
+        var photo = Bytes(20_000, 7);
+        var movieCopy = Write(Path.Combine(_root, "動画", "映画.mp4"), movie);
+        Write(Path.Combine(_root, "動画", "映画.srt"), Bytes(100, 4)); // 字幕は同じ作品に入る（動画を移しても作品は残る）
+        Write(Path.Combine(_root, "写し", "映画.mp4"), movie);
+        Write(Path.Combine(_root, "カメラ", "a.jpg"), photo);
+        var tagged = Write(Path.Combine(_root, "スマホの写し", "a.jpg"), photo);
+        var autoTagged = Write(Path.Combine(_root, "スマホの写し", "a2.jpg"), photo);
+        var outside = Write(_temp.Combine("E", "外", "a.jpg"), photo);
+        _library.AddRoot(_root);
+        _library.ScanRoot(_library.GetRoots().Single());
+        var works = _library.ListWorks();
+        string WorkOf(string relative) => works.Single(w => w.SourcePath == relative).Id;
+        _store.SetWorkTags(WorkOf(@"スマホの写し\a.jpg"), ["架空のタグ"]);
+        _store.SaveProgress(WorkOf(@"スマホの写し\a.jpg"), 3, null);
+        _store.ApplyAutoTags(new Dictionary<string, IReadOnlyList<string>> { [WorkOf(@"スマホの写し\a2.jpg")] = ["スマホの写し"] });
+        var dialogs = new Dialogs();
+        var shell = new ShellViewModel(_library, new Opener(), dialogs);
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "重複");
+        shell.AddDuplicateFolderPath(_root);
+        shell.AddDuplicateFolderPath(_temp.Combine("E", "外"));
+        shell.FindDuplicates();
+        string[] removing = [movieCopy, tagged, autoTagged, outside];
+        foreach (var row in shell.DuplicateGroups.SelectMany(g => g.Files).Where(r => removing.Contains(r.File.FullPath)))
+            row.IsChecked = true;
+
+        await shell.RecycleDuplicatesCommand.ExecuteAsync(null);
+
+        Assert.Equal(
+        [
+            "フォルダーごと（多い順）",
+            @"　－ 架空の写真\スマホの写し　2 件（39.1 KB）",
+            @"　－ 架空の写真\動画　1 件（48.8 KB）",
+            "　－ 外　1 件（19.5 KB）",
+            "作品から外れるファイル: 1 件（1 作品。作品は残ります）",
+            "作品ごと消える作品: 2 作品",
+            "　－ a（タグ・続きからが消えます）",
+            "作品に入っていないファイル（ライブラリの外など）: 1 件",
+        ], dialogs.Details);
+        Assert.Equal("作品ごとごみ箱へ移す", dialogs.ConfirmText);
+        Assert.Equal(removing.Order(), _recycleBin.Recycled.Order());
+    }
+
+    /// <summary>確認画面では、多いフォルダーから 15 か所までを出し、残りはまとめる。手で付けた情報のある作品の名前は 10 件まで。</summary>
+    [Fact]
+    public void ConfirmDetails_LimitTheFoldersAndTheWorkNames()
+    {
+        var removals = Enumerable.Range(1, 20).SelectMany(i => Enumerable.Range(0, i).Select(j =>
+            new DuplicateRemoval(new DuplicateFile($@"E:\架空\{i:00}\{j}.jpg", "架空", $@"{i:00}\{j}.jpg", 1000, "0", false, DateTime.UnixEpoch), []))).ToList();
+        var manual = Enumerable.Range(1, 12).Select(i => new LinkedWork($"w{i}", $"作品{i}", 1, ManualWorkInfo.Bookmarks | ManualWorkInfo.Favorite)).ToList();
+        var effect = new DuplicateRemovalEffect(0, 0, manual, 0);
+
+        var details = ShellViewModel.DuplicateConfirmDetails(removals, effect);
+
+        Assert.Equal(@"　－ 架空\20　20 件（19.5 KB）", details[1]);
+        Assert.Equal(@"　－ 架空\06　6 件（5.9 KB）", details[15]);
+        Assert.Equal("　ほか 5 フォルダー 15 件", details[16]);
+        Assert.Equal("作品ごと消える作品: 12 作品", details[17]);
+        Assert.Equal("　－ 作品1（しおり・お気に入りが消えます）", details[18]);
+        Assert.Equal("　ほか手で付けた情報のある作品 2 作品", details[^1]);
+        Assert.Equal(1 + 15 + 1 + 1 + 10 + 1, details.Count);
+    }
+
+    /// <summary>ごみ箱へ移している途中で、右下のパネルの「中止」を押すとやめる。移し終えたものは組から外す。</summary>
+    [Fact]
+    public async Task Page_RecyclingCanBeCancelledFromTheActivityPanel()
+    {
+        var photo = Bytes(3000, 9);
+        foreach (var i in Enumerable.Range(0, 4))
+            Write(Path.Combine(_root, $"写し{i}", "a.jpg"), photo);
+        var shell = new ShellViewModel(_library, new Opener(), new Dialogs());
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "重複");
+        shell.AddDuplicateFolderPath(_root);
+        shell.FindDuplicates();
+        foreach (var row in Assert.Single(shell.DuplicateGroups).Files.Skip(1))
+            row.IsChecked = true;
+        _recycleBin.BeforeMove = _ =>
+            shell.Activities.Single(a => a.Text.StartsWith("重複ファイルをごみ箱へ移しています", StringComparison.Ordinal)).Cancel!.Execute(null);
+
+        await shell.RecycleDuplicatesCommand.ExecuteAsync(null);
+
+        Assert.Single(_recycleBin.Recycled); // 1 件目を移しているときに中止した
+        Assert.Contains("途中でやめました", shell.StatusText);
+        Assert.Equal(3, Assert.Single(shell.DuplicateGroups).Files.Count);
+        Assert.Empty(shell.Activities);
+        Assert.False(shell.IsRecyclingDuplicates);
+    }
+
+    /// <summary>重複のファイルは作成日時も持つ（段階②の「日時（作成）」で、コピーより先にあったほうを残すのに使う）。</summary>
+    [Fact]
+    public void Library_ReadsTheCreationTime()
+    {
+        var photo = Bytes(1500, 5);
+        var older = Write(Path.Combine(_root, "a.jpg"), photo);
+        var newer = Write(Path.Combine(_root, "a のコピー.jpg"), photo);
+        File.SetCreationTimeUtc(older, new DateTime(2020, 1, 2, 3, 4, 5, DateTimeKind.Utc));
+        File.SetCreationTimeUtc(newer, new DateTime(2024, 6, 7, 8, 9, 10, DateTimeKind.Utc));
+        File.SetLastWriteTimeUtc(older, new DateTime(2019, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+
+        var files = Assert.Single(_library.FindDuplicates([_root]).Sets).Files;
+
+        Assert.Equal(new DateTime(2020, 1, 2, 3, 4, 5, DateTimeKind.Utc), files.Single(f => f.FullPath == older).CreatedUtc);
+        Assert.Equal(new DateTime(2024, 6, 7, 8, 9, 10, DateTimeKind.Utc), files.Single(f => f.FullPath == newer).CreatedUtc);
+        Assert.Equal(new DateTime(2019, 1, 1, 0, 0, 0, DateTimeKind.Utc), files.Single(f => f.FullPath == older).ModifiedUtc);
+    }
+
     private sealed class Opener : IFileOpener
     {
         public List<string> Opened { get; } = [];
@@ -485,6 +736,7 @@ public sealed class DuplicateTests : IDisposable
     {
         public string? Heading { get; private set; }
         public IReadOnlyList<string>? Details { get; private set; }
+        public string? ConfirmText { get; private set; }
 
         public string? PickFolder(string title) => null;
 
@@ -492,7 +744,7 @@ public sealed class DuplicateTests : IDisposable
 
         public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText)
         {
-            (Heading, Details) = (heading, details);
+            (Heading, Details, ConfirmText) = (heading, details, confirmText);
             return true;
         }
     }

@@ -3448,10 +3448,15 @@
                                         </ItemsControl.ItemsPanel>
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate DataType="{x:Type vm:DuplicateFolderChip}">
-                                                <Border Margin="0,0,6,6" Padding="10,3,4,3" CornerRadius="10" Background="{StaticResource Surface2Brush}" ToolTip="{Binding Text}">
+                                                <Border Margin="0,0,6,6" Padding="10,3,4,3" CornerRadius="10" Background="{StaticResource Surface2Brush}" ToolTip="{Binding ToolTip}">
                                                     <StackPanel Orientation="Horizontal">
                                                         <TextBlock FontFamily="{StaticResource IconFont}" FontSize="12" Margin="0,0,6,0" VerticalAlignment="Center" Foreground="{StaticResource SubtleTextBrush}" Text="&#xE8B7;" />
                                                         <TextBlock MaxWidth="420" FontSize="13" VerticalAlignment="Center" Text="{Binding Text}" TextTrimming="CharacterEllipsis" />
+                                                        <!-- 2026-11-20 重複画面の段階①: 完全バックアップの先（かその中）は探さない。チップは消さず、× で外してもらう -->
+                                                        <Border Margin="6,0,0,0" Padding="6,0" CornerRadius="6" VerticalAlignment="Center" Background="{StaticResource BgBrush}"
+                                                                Visibility="{Binding IsBackupTarget, Converter={StaticResource BoolToVisibility}}">
+                                                            <TextBlock FontSize="13" Foreground="{StaticResource WarningBrush}" Text="バックアップの先・探さない" />
+                                                        </Border>
                                                         <Button Margin="6,0,0,0" Padding="6,1" Style="{StaticResource FilterButton}" Content="×" ToolTip="このフォルダーを外す（ファイルは変えない）"
                                                                 CommandParameter="{Binding Path}" Command="{Binding Data.RemoveDuplicateFolderCommand, Source={StaticResource Shell}}" />
                                                     </StackPanel>
