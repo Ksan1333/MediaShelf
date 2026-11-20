@@ -803,15 +803,15 @@ public sealed class MirrorTests : IDisposable
         // やめると何も変えない
         await shell.RunMirrorCommand.ExecuteAsync(row);
         Assert.Equal("完全バックアップをやめました", shell.StatusText);
-        Assert.Contains(dialogs.LastDetails, d => d.Contains("－ 要らない.sav", StringComparison.Ordinal));
-        Assert.Contains(dialogs.LastDetails, d => d.Contains("＋ a.sav", StringComparison.Ordinal));
+        Assert.Contains(dialogs.LastDetails, d => d.Contains("ごみ箱フォルダーへ　要らない.sav", StringComparison.Ordinal));
+        Assert.Contains(dialogs.LastDetails, d => d.Contains("コピー　a.sav", StringComparison.Ordinal));
         Assert.True(File.Exists(Path.Combine(_target, "要らない.sav")));
 
         // ホームの「すべてバックアップ」（バックアップ先がなく完全バックアップだけ）
         await shell.BackupEverythingCommand.ExecuteAsync(null);
-        Assert.Equal("完全バックアップ: 写した 1 件・置き換えた 0 件・ごみ箱フォルダーへ 1 件", shell.StatusText);
+        Assert.Equal("完全バックアップ: コピーした 1 件・置き換えた 0 件・ごみ箱フォルダーへ 1 件", shell.StatusText);
         Assert.Equal(Tree(_source), Backup());
-        Assert.Contains(dialogs.LastDetails, d => d.Contains("ごみ箱フォルダーへ 1 件（1 B）", StringComparison.Ordinal)); // 件数と大きさ
+        Assert.Contains(dialogs.LastDetails, d => d.Contains("ごみ箱フォルダーへ移動する 1 件（1 B）", StringComparison.Ordinal)); // 件数と大きさ
 
         var confirmed = dialogs.Confirmed;
         await shell.BackupEverythingCommand.ExecuteAsync(null);
@@ -842,11 +842,20 @@ public sealed class MirrorTests : IDisposable
         await shell.BackupEverythingCommand.ExecuteAsync(null);
 
         Assert.Equal("完全バックアップをやめました", shell.StatusText);
-        Assert.Contains(dialogs.LastDetails, d => d.StartsWith("　移す 2 件（中のファイル 3 件・6 B はコピーしない）・写す 2 件（3.0 KB）・", StringComparison.Ordinal));
-        Assert.Contains(dialogs.LastDetails, d => d.StartsWith(@"　→ 古い名前\ → 新しい名前\　… フォルダーの名前が変わった・移した（中のファイル 2 件・3 B が同じ）", StringComparison.Ordinal));
-        Assert.Contains(dialogs.LastDetails, d => d.StartsWith("　→ 前の名前.sav → 改名.sav　… 大きさ・更新日時・拡張子が同じで、先頭・中ほど・末尾も同じ", StringComparison.Ordinal));
-        Assert.Contains(dialogs.LastDetails, d => d.StartsWith(@"　＋ 増えた\（フォルダーごと 2 件・3.0 KB）", StringComparison.Ordinal));
-        Assert.DoesNotContain(dialogs.LastDetails, d => d.Contains(@"＋ 増えた\a.sav", StringComparison.Ordinal));
+        // 2026-11-20 ユーザー指摘「移すとか写す（違い何？）」: 「コピーする」と「バックアップ先の中で移動する」を別の行にし、件数・大きさ・説明を添える
+        var pair = Assert.Single(dialogs.LastMirror!.Pairs);
+        Assert.Equal([MirrorAction.Copy, MirrorAction.Move, MirrorAction.Folder], pair.Rows.Select(r => r.Action));
+        var copy = pair.Rows[0];
+        Assert.Equal(("コピーする", "2 件", (string?)"3.0 KB"), (copy.Label, copy.Count, copy.Amount));
+        var move = pair.Rows[1];
+        Assert.Equal(("バックアップ先の中で移動する", "2 件", (string?)"6 B"), (move.Label, move.Count, move.Amount));
+        Assert.Contains("（中のファイル 3 件）", move.Explanation, StringComparison.Ordinal);
+        Assert.Contains("コピーはしません", move.Explanation, StringComparison.Ordinal);
+        Assert.Contains(dialogs.LastDetails, d => d.StartsWith("　コピーする 2 件（3.0 KB）・バックアップ先の中で移動する 2 件（6 B）・フォルダーを作る 2 件", StringComparison.Ordinal));
+        Assert.Contains(dialogs.LastDetails, d => d.StartsWith(@"　移動　古い名前\ → 新しい名前\　… フォルダーの名前が変わった・移した（中のファイル 2 件・3 B が同じ）", StringComparison.Ordinal));
+        Assert.Contains(dialogs.LastDetails, d => d.StartsWith("　移動　前の名前.sav → 改名.sav　… 大きさ・更新日時・拡張子が同じで、先頭・中ほど・末尾も同じ", StringComparison.Ordinal));
+        Assert.Contains(dialogs.LastDetails, d => d.StartsWith(@"　コピー　増えた\（フォルダーごと 2 件・3.0 KB）", StringComparison.Ordinal));
+        Assert.DoesNotContain(dialogs.LastDetails, d => d.Contains(@"コピー　増えた\a.sav", StringComparison.Ordinal));
         Assert.True(Directory.Exists(Path.Combine(_target, "古い名前"))); // やめると何も変えない
     }
 
@@ -962,11 +971,11 @@ public sealed class MirrorTests : IDisposable
 
         await shell.BackupEverythingCommand.ExecuteAsync(null);
 
-        Assert.Contains(dialogs.LastDetails, d => d.StartsWith($@"　→ {Path.Combine(_target, "移した作品")}\ → 移した作品\　… フォルダーの名前が変わった・移した", StringComparison.Ordinal)
-            && d.EndsWith("（別の組のバックアップ先から移す）", StringComparison.Ordinal));
-        Assert.Contains(dialogs.LastDetails, d => d == $"　→ {Path.Combine(_target, "移したセーブ.sav")} → 移したセーブ.sav　… 名前・大きさ・更新日時が同じ → バックアップ先の中で移す（別の組のバックアップ先から移す）");
-        Assert.DoesNotContain(dialogs.LastDetails, d => d.Contains("－ 移した", StringComparison.Ordinal) || d.Contains("＋ 移した", StringComparison.Ordinal));
-        Assert.Equal("完全バックアップ: 写した 0 件・置き換えた 0 件・ごみ箱フォルダーへ 1 件・バックアップ先の中で移した 2 件", shell.StatusText);
+        Assert.Contains(dialogs.LastDetails, d => d.StartsWith($@"　移動　{Path.Combine(_target, "移した作品")}\ → 移した作品\　… フォルダーの名前が変わった・移した", StringComparison.Ordinal)
+            && d.EndsWith("（別の組のバックアップ先から移動する）", StringComparison.Ordinal));
+        Assert.Contains(dialogs.LastDetails, d => d == $"　移動　{Path.Combine(_target, "移したセーブ.sav")} → 移したセーブ.sav　… 名前・大きさ・更新日時が同じ（別の組のバックアップ先から移動する）");
+        Assert.DoesNotContain(dialogs.LastDetails, d => d.Contains("ごみ箱フォルダーへ　移した", StringComparison.Ordinal) || d.Contains("コピー　移した", StringComparison.Ordinal));
+        Assert.Equal("完全バックアップ: コピーした 0 件・置き換えた 0 件・ごみ箱フォルダーへ 1 件・バックアップ先の中で移動した 2 件", shell.StatusText);
         Assert.Empty(copied); // コピーしない
         Assert.Equal(Tree(_source), Backup());
         Assert.Equal(Tree(otherSource), Tree(otherTarget));
@@ -1498,7 +1507,7 @@ public sealed class MirrorTests : IDisposable
         Assert.Null(shell.BackupProgress); // 終わったら消す
         Assert.False(shell.IsBackupInProgress);
         Assert.DoesNotContain(shell.Activities, a => a.Text.Contains("完全バックアップ", StringComparison.Ordinal));
-        Assert.StartsWith("完全バックアップを中止しました: 写した 0 件", shell.StatusText);
+        Assert.StartsWith("完全バックアップを中止しました: コピーした 0 件", shell.StatusText);
         Assert.False(File.Exists(Path.Combine(_target, "a.sav")));
     }
 
@@ -1827,7 +1836,7 @@ public sealed class MirrorTests : IDisposable
         Assert.False(Directory.Exists(oldest));
         Assert.True(File.Exists(Path.Combine(newer, "b.sav")));
         Assert.True(File.Exists(Path.Combine(_target, "新しい.sav")));
-        Assert.StartsWith("完全バックアップ: 写した 1 件", shell.StatusText);
+        Assert.StartsWith("完全バックアップ: コピーした 1 件", shell.StatusText);
 
         // 消さずに行う: 何も消さず、入りきらないものはできなかったものになる
         Write(Path.Combine(_source, "次.sav"), new byte[1_000]);
@@ -1902,6 +1911,15 @@ public sealed class MirrorTests : IDisposable
         }
 
         public string? PromptRename(string heading, string currentName, string? extension, Func<string, RenamePreview> preview) => null;
+
+        /// <summary>最後に出した完全バックアップの確認（2026-11-20。することごとの行）。</summary>
+        public MirrorConfirmation? LastMirror { get; private set; }
+
+        public bool ConfirmMirror(MirrorConfirmation confirmation)
+        {
+            LastMirror = confirmation;
+            return Confirm(confirmation.Heading, confirmation.Message, confirmation.Lines, confirmation.ConfirmText);
+        }
 
         public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText)
         {

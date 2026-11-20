@@ -31,6 +31,8 @@
     <SolidColorBrush x:Key="Accent2Brush" Color="{StaticResource Accent2Color}" />
     <SolidColorBrush x:Key="WarningBrush" Color="#FFFFD60A" />
     <SolidColorBrush x:Key="DangerBrush" Color="#FFFF453A" />
+    <!-- 緑（2026-11-20 完全バックアップの確認の「バックアップ先の中で移動する」。iOS のダークの緑） -->
+    <SolidColorBrush x:Key="SuccessBrush" Color="#FF30D158" />
     <SolidColorBrush x:Key="FavoriteBrush" Color="#FFFFD60A" />
     <!-- フォルダーのアイコン（Pocket のフォルダーの札と同じ色） -->
     <SolidColorBrush x:Key="FolderBrush" Color="#FFFF9F0A" />

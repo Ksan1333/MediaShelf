@@ -34,6 +34,21 @@ internal sealed class SnapshotDialogs(string? renameTo) : IDialogService
         return false;
     }
 
+    public bool ConfirmMirror(MirrorConfirmation confirmation)
+    {
+        // 完全バックアップの確認（2026-11-20）。一時フォルダー（ユーザー名を含む）は架空のドライブにする
+        Captured = new MirrorConfirmDialog(confirmation with
+        {
+            Pairs = [.. confirmation.Pairs.Select(p => p with
+            {
+                Source = MaskBackupPath(p.Source + "\\").TrimEnd('\\'),
+                Target = MaskBackupPath(p.Target + "\\").TrimEnd('\\'),
+                Details = [.. p.Details.Select(MaskBackupPath)],
+            })],
+        });
+        return false;
+    }
+
     public TagEditResult? EditTags(TagEditRequest request)
     {
         Captured = new TagDialog(request);

@@ -32,6 +32,13 @@ public interface IDialogService
     /// <summary>確認する（削除など）。決定なら true。</summary>
     bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText);
 
+    /// <summary>
+    /// 完全バックアップの確認（2026-11-20。することごとに色と記号の付いた行で出す）。決定なら true。
+    /// この画面を持たないもの（テストなど）は、1 行ずつの一覧にして Confirm に渡す。
+    /// </summary>
+    bool ConfirmMirror(MirrorConfirmation confirmation) =>
+        Confirm(confirmation.Heading, confirmation.Message, confirmation.Lines, confirmation.ConfirmText);
+
     /// <summary>タグを編集する。キャンセルは null。</summary>
     TagEditResult? EditTags(TagEditRequest request) => null;
 
@@ -105,6 +112,12 @@ public sealed class WpfDialogService : IDialogService
     public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText)
     {
         var dialog = new ConfirmDialog(heading, message, details, confirmText) { Owner = Application.Current?.MainWindow };
+        return dialog.ShowDialog() == true;
+    }
+
+    public bool ConfirmMirror(MirrorConfirmation confirmation)
+    {
+        var dialog = new MirrorConfirmDialog(confirmation) { Owner = Application.Current?.MainWindow };
         return dialog.ShowDialog() == true;
     }
 

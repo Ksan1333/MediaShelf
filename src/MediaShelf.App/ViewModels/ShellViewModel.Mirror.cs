@@ -105,7 +105,7 @@ public sealed partial class ShellViewModel
                 [$"バックアップ元: {source}", $"バックアップ先: {target}"], "足す"))
             return;
         var error = await Task.Run(() => _library.AddMirrorPair(source, target));
-        StatusText = error is null ? "完全バックアップを足しました。「実行…」か「すべてバックアップ」で写します" : $"完全バックアップを足せませんでした: {error}";
+        StatusText = error is null ? "完全バックアップを足しました。「実行…」か「すべてバックアップ」でコピーします" : $"完全バックアップを足せませんでした: {error}";
         // v1.2.1: 状態欄だけでは気づかないので、足せなかった理由は画面に出す
         if (error is not null)
             _dialogs.Confirm("完全バックアップを足せません", error, [$"バックアップ元: {source}", $"バックアップ先: {target}"], "閉じる");
@@ -136,7 +136,7 @@ public sealed partial class ShellViewModel
         + "* は名前の中の何文字でも、** はフォルダーをいくつでも、? は 1 文字に当たります。"
         + "「\\」を含まない型はどのフォルダーの中の名前にも（例 Thumbs.db）、「\\」を含む型は組のフォルダーからの場所に当たります。"
         + "「\\」で始めると組のフォルダーのすぐ下だけ、末尾を「\\」にするとそのフォルダーとその中です（例 Cache\\）。\n"
-        + "当たるものは、バックアップ元・バックアップ先のどちらでも比べず、写さず、ごみ箱フォルダーへも移しません（バックアップ先にもうあるものは、そのまま残ります）。";
+        + "当たるものは、バックアップ元・バックアップ先のどちらでも比べず、コピーせず、ごみ箱フォルダーへも移動しません（バックアップ先にもうあるものは、そのまま残ります）。";
 
     /// <summary>行の「除外…」: 組の除外の型を決める（2026-11-20 段階⑤）。次に行う・照合するときから使う。</summary>
     [RelayCommand]
@@ -213,37 +213,12 @@ public sealed partial class ShellViewModel
             var previews = batch.Previews;
             var ready = previews.Where(p => p.Plan is not null).ToList();
             UiActivity.Mark("Mirror.Confirm"); // 2026-11-20 フリーズ対策の見張り（置き換えるものの大きさを画面のスレッドで読む。#3）
-            var details = new List<string>();
-            foreach (var preview in previews)
-            {
-                var place = $"{preview.SourceFolder ?? preview.Pair.SourcePath} → {preview.TargetFolder ?? preview.Pair.TargetPath}";
-                if (preview.Plan is not { } plan)
-                {
-                    details.Add($"■ {place}: 行えません（{preview.Error}）");
-                    continue;
-                }
-                details.Add($"■ {place}");
-                // 2026-11-20 段階①: 移す・コピー・ごみ箱フォルダーの件数と大きさを出す（新しい方式で初めて本物を回す前に、ここで確かめる）。
-                // 段階③: 移すもの（フォルダーごと・ファイル）と、移すのでコピーせずに済む大きさも出す。置き換えるものの大きさは比べたときに数えた値（画面のスレッドでは読まない）
-                var caseOnly = plan.Renames.Count(r => r.CaseOnly);
-                details.Add((plan.MoveCount > 0 ? $"　移す {plan.MoveCount:N0} 件（中のファイル {plan.RenameFiles:N0} 件・{MoveExecutor.FormatBytes(plan.SavedBytes)} はコピーしない）・" : "　")
-                    + $"写す {plan.CopyFiles:N0} 件（{MoveExecutor.FormatBytes(plan.CopyBytes)}）・置き換える {plan.Different.Count:N0} 件（{MoveExecutor.FormatBytes(plan.DifferentBytes)}）・"
-                    + $"ごみ箱フォルダーへ {plan.ExtraFiles:N0} 件（{MoveExecutor.FormatBytes(plan.ExtraBytes)}）・同じ {plan.SameFiles:N0} 件"
-                    + (caseOnly > 0 ? $"・名前の大文字小文字をそろえる {caseOnly:N0} 件" : "")
-                    + (plan.Folders.Count > 0 ? $"・作るフォルダー {plan.Folders.Count:N0} 件" : "")
-                    + (plan.Partials.Count > 0 ? $"・前に止まったときの途中のコピーを消す {plan.Partials.Count:N0} 件" : ""));
-                if (preview.FreeBytes is { } free && free < plan.CopyBytes + plan.DifferentBytes + MirrorSpaceMargin)
-                    details.Add($"　× バックアップ先の空きが足りないかもしれません（空き {MoveExecutor.FormatBytes(free)}。行う前に、ごみ箱フォルダーの古いものを消すかを聞きます）");
-                // 段階⑤: 別の組のバックアップ先から移すもの（まとめて比べたとき）は、移す元をバックアップ先の場所で出す
-                AddLines(details, plan.Renames.Select(r => $"　→ {(r.FromFolder is { } other ? System.IO.Path.Combine(other, r.From) : r.From)}{(r.IsDirectory ? "\\" : "")} → {r.To}{(r.IsDirectory ? "\\" : "")}　… "
-                    + MoveReason(r) + (r.FromFolder is null ? "" : "（別の組のバックアップ先から移す）")));
-                AddLines(details, plan.CopyGroups().Select(c => $"　＋ {c.Path}"
-                    + (!c.IsDirectory ? "" : c.Files == 0 ? "\\（空のフォルダーを作る）" : $"\\（フォルダーごと {c.Files:N0} 件・{MoveExecutor.FormatBytes(c.Bytes)}）")));
-                AddLines(details, plan.Different.Select(d => $"　⇄ {d}　… 中身が違う → バックアップ元のものを写して照合してから、バックアップ先の古い方をごみ箱フォルダーへ移して置き換える"));
-                AddLines(details, plan.Extras.Select(e => $"　－ {e.Path}{(e.IsDirectory ? $"\\（{e.Files:N0} 件）" : "")}　… バックアップ元にない → 最後にバックアップ先のごみ箱フォルダーへ"));
-                AddLines(details, plan.Partials.Select(p => $"　～ {p}　… 前に止まったときの途中のコピー → 消す"));
-                AddLines(details, plan.Unreadable.Select(u => $"　？ {u}　… 読めないので比べていません（消しません）"));
-            }
+            // 2026-11-20 ユーザー指摘「確認画面がわかりにくい。移すとか写す（違い何？）とかを分かりやすく描いてほしい。上の文章もわかりにくい」:
+            // 組ごとに、すること（コピーする・バックアップ先の中で移動する・置き換える・ごみ箱フォルダーへ移動する・そのまま…）を 1 行ずつ、件数・大きさ・説明つきで出す
+            var confirmPairs = previews.Select(preview => preview.Plan is { } plan
+                ? MirrorConfirmPairOf(preview.SourceFolder ?? preview.Pair.SourcePath, preview.TargetFolder ?? preview.Pair.TargetPath, plan, preview.FreeBytes)
+                : new MirrorConfirmPair(preview.SourceFolder ?? preview.Pair.SourcePath, preview.TargetFolder ?? preview.Pair.TargetPath, preview.Error ?? "", [], [], []))
+                .ToList();
 
             if (ready.All(p => p.Plan!.IsInSync && p.Plan.Different.Count == 0 && p.Plan.Partials.Count == 0))
             {
@@ -261,15 +236,13 @@ public sealed partial class ShellViewModel
                     ? "完全バックアップ: 行えた分は同じでした（" + string.Join("・", previews.Where(p => p.Plan is null).Select(p => p.Error).Distinct()) + "）"
                     : "完全バックアップ: バックアップ先はバックアップ元と同じです";
                 if (ready.Count < previews.Count || unreadableCount > 0)
-                    _dialogs.Confirm("完全バックアップ", "写すもの・消すものはありません。", details, "閉じる");
+                    _dialogs.ConfirmMirror(new MirrorConfirmation("完全バックアップ", "コピーするもの・移動するものはありません。", confirmPairs, "閉じる", CanCancel: false));
                 return;
             }
             if (BackupProgress is { } waitingView) waitingView.Current = "確認の画面で一覧を確かめてください";
-            if (!_dialogs.Confirm("完全バックアップ",
-                    "バックアップ先をバックアップ元と同じにします。名前が変わった・別のフォルダーへ移したものは、バックアップ先の中で移します（コピーし直しません）。足りないものはコピーして照合してから置きます。"
-                    + "中身が違うものは、バックアップ元のものを写して照合してから置き換えます。置き換えた古い方とバックアップ元にないものは、最後にバックアップ先の中のごみ箱フォルダー"
-                    + $"（{BackupSync.TrashFolderName}\\日時）へ元の相対パスのまま移します（Windows のごみ箱は使いません。そこから戻せます）。",
-                    details, "行う"))
+            if (!_dialogs.ConfirmMirror(new MirrorConfirmation("完全バックアップ",
+                    "バックアップ先を、バックアップ元とまったく同じ中身にします。下の内容でよければ「行う」を押してください。",
+                    confirmPairs, "行う")))
             {
                 StatusText = "完全バックアップをやめました";
                 return;
@@ -318,13 +291,13 @@ public sealed partial class ShellViewModel
                 trashFolders.AddRange(result.TrashFolders);
                 cancelled |= result.Cancelled;
             }
-            StatusText = $"完全バックアップ{(cancelled ? "を中止しました" : "")}: 写した {copied:N0} 件・置き換えた {replaced:N0} 件・ごみ箱フォルダーへ {recycled:N0} 件"
-                + (renamed > 0 ? $"・バックアップ先の中で移した {renamed:N0} 件" : "")
+            StatusText = $"完全バックアップ{(cancelled ? "を中止しました" : "")}: コピーした {copied:N0} 件・置き換えた {replaced:N0} 件・ごみ箱フォルダーへ {recycled:N0} 件"
+                + (renamed > 0 ? $"・バックアップ先の中で移動した {renamed:N0} 件" : "")
                 + (failed > 0 ? $"・できなかった {failed:N0} 件（{errors.FirstOrDefault()}）" : "")
                 + (ready.Sum(p => p.Plan!.Unreadable.Count) is > 0 and var unreadable ? $"・読めないので比べていない {unreadable:N0} 件" : "");
-            // 実機で前の方式と比べられるよう、結果を 1 行残す（移した数・コピーせずに済んだ大きさ・写した大きさ・ごみ箱フォルダーへ移した数・かかった時間）
-            MediaShelf.App.Collect.CrashLog.Write($"完全バックアップ{(cancelled ? " 中止" : "")} 移した {renamed:N0} 件（コピーせずに済んだ {MoveExecutor.FormatBytes(ready.Sum(p => p.Plan!.SavedBytes))}）"
-                + $"・写した {copied:N0} 件・置き換えた {replaced:N0} 件（{MoveExecutor.FormatBytes(copiedBytes)}）・ごみ箱フォルダーへ {recycled:N0} 件・できなかった {failed:N0} 件・{watch.Elapsed:h\\:mm\\:ss}"
+            // 実機で前の方式と比べられるよう、結果を 1 行残す（移動した数・コピーせずに済んだ大きさ・コピーした大きさ・ごみ箱フォルダーへ移した数・かかった時間）
+            MediaShelf.App.Collect.CrashLog.Write($"完全バックアップ{(cancelled ? " 中止" : "")} 移動した {renamed:N0} 件（コピーせずに済んだ {MoveExecutor.FormatBytes(ready.Sum(p => p.Plan!.SavedBytes))}）"
+                + $"・コピーした {copied:N0} 件・置き換えた {replaced:N0} 件（{MoveExecutor.FormatBytes(copiedBytes)}）・ごみ箱フォルダーへ {recycled:N0} 件・できなかった {failed:N0} 件・{watch.Elapsed:h\\:mm\\:ss}"
                 + (trashFolders.Count > 0 ? $"・ごみ箱フォルダー {string.Join("、", trashFolders)}" : ""));
         }
         finally
@@ -360,32 +333,83 @@ public sealed partial class ShellViewModel
         var delete = $"古い {picked.Count:N0} 回分（{MoveExecutor.FormatBytes(bytes)}）を消してから行う";
         const string keep = "消さずに行う";
         var choice = _dialogs.Choose("バックアップ先の空きが足りません",
-            $"{place} の空きは {MoveExecutor.FormatBytes(free)} で、写すもの（{MoveExecutor.FormatBytes(need)}）に {MoveExecutor.FormatBytes(shortage)} 足りません。"
+            $"{place} の空きは {MoveExecutor.FormatBytes(free)} で、コピーするもの（{MoveExecutor.FormatBytes(need)}）に {MoveExecutor.FormatBytes(shortage)} 足りません。"
             + $"バックアップ先のごみ箱フォルダー（{BackupSync.TrashFolderName}）にある前の回の分のうち、古い {picked.Count:N0} 回分（{span}・{picked.Sum(r => r.Run.Files):N0} 件・"
             + $"{MoveExecutor.FormatBytes(bytes)}）を完全に削除して空きを作れます（消したものは戻せません）。"
             + (bytes < shortage ? "全部消しても足りません。" : "")
-            + "消さずに行うと、入りきらないものは写せません。",
+            + "消さずに行うと、入りきらないものはコピーできません。",
             [delete, keep], delete, "決める");
         if (choice is null)
             return "完全バックアップをやめました";
         if (choice != delete)
             return null;
         var errors = await Task.Run(() => picked.Select(r => (r.Run.Name, Error: _library.DeleteMirrorTrash(r.Target, r.Run))).Where(r => r.Error is not null).ToList());
-        if (errors.Count > 0 && !_dialogs.Confirm("ごみ箱フォルダーの一部を消せませんでした", "消せなかったものは残しました。このまま続けますか（入りきらないものは写せません）。",
+        if (errors.Count > 0 && !_dialogs.Confirm("ごみ箱フォルダーの一部を消せませんでした", "消せなかったものは残しました。このまま続けますか（入りきらないものはコピーできません）。",
                 [.. errors.Select(e => $"{e.Name}: {e.Error}")], "続ける"))
             return "完全バックアップをやめました（ごみ箱フォルダーの一部を消せませんでした）";
         return null;
     }
 
-    /// <summary>確認の画面の「→」の行の理由（2026-11-20 段階③: どの規則で移すと決めたか）。</summary>
+    /// <summary>
+    /// 確認の画面の 1 組（2026-11-20 ユーザー指摘「移すとか写す（違い何？）とかを分かりやすく描いてほしい」）。どちらも「うつす」と読むので、
+    /// 「コピーする」（バックアップ元から）と「バックアップ先の中で移動する」（コピーしない）に言い分け、することごとに件数・大きさ・説明の行にする。
+    /// 件数が 0 の行は出さない。置き換えるものの大きさは比べたときに数えた値（画面のスレッドでは読まない）。
+    /// </summary>
+    public static MirrorConfirmPair MirrorConfirmPairOf(string source, string target, BackupSyncPlan plan, long? freeBytes)
+    {
+        var rows = new List<MirrorConfirmRow>();
+        if (plan.CopyFiles > 0)
+            rows.Add(new(MirrorAction.Copy, "コピーする", $"{plan.CopyFiles:N0} 件", MoveExecutor.FormatBytes(plan.CopyBytes),
+                "バックアップ先にないファイルを、バックアップ元からコピーします。コピーしたあと、中身が同じか読み比べます。"));
+        if (plan.MoveCount > 0)
+            rows.Add(new(MirrorAction.Move, "バックアップ先の中で移動する", $"{plan.MoveCount:N0} 件", MoveExecutor.FormatBytes(plan.SavedBytes),
+                $"名前を変えた・別のフォルダーへ移したもの{(plan.RenameFiles != plan.MoveCount ? $"（中のファイル {plan.RenameFiles:N0} 件）" : "")}です。"
+                + "バックアップ先でも同じ場所へ動かすだけで、コピーはしません。"));
+        var caseOnly = plan.Renames.Count(r => r.CaseOnly);
+        if (caseOnly > 0)
+            rows.Add(new(MirrorAction.Move, "名前の大文字・小文字をそろえる", $"{caseOnly:N0} 件", null,
+                "大文字・小文字だけが違う名前を、バックアップ元に合わせます。コピーはしません。"));
+        if (plan.Different.Count > 0)
+            rows.Add(new(MirrorAction.Replace, "置き換える", $"{plan.Different.Count:N0} 件", MoveExecutor.FormatBytes(plan.DifferentBytes),
+                "中身が違うファイルです。バックアップ元のものをコピーして読み比べてから入れ替え、古い方はごみ箱フォルダーへ移動します。"));
+        if (plan.ExtraFiles > 0)
+            rows.Add(new(MirrorAction.Trash, "ごみ箱フォルダーへ移動する", $"{plan.ExtraFiles:N0} 件", MoveExecutor.FormatBytes(plan.ExtraBytes),
+                $"バックアップ元にないものです。消さずに、バックアップ先の中のごみ箱フォルダー（{BackupSync.TrashFolderName}）へ移動するので、あとから戻せます。"));
+        if (plan.Folders.Count > 0)
+            rows.Add(new(MirrorAction.Folder, "フォルダーを作る", $"{plan.Folders.Count:N0} 件", null, "バックアップ先にないフォルダーを作ります。"));
+        if (plan.Partials.Count > 0)
+            rows.Add(new(MirrorAction.Cleanup, "途中のコピーを消す", $"{plan.Partials.Count:N0} 件", null,
+                "前に止まったときに残った、途中までのコピーを消します。"));
+        if (plan.Unreadable.Count > 0)
+            rows.Add(new(MirrorAction.Unreadable, "読めないもの", $"{plan.Unreadable.Count:N0} 件", null,
+                "読めなかったので比べていません。バックアップ先のものはそのまま残します。"));
+        if (plan.SameFiles > 0)
+            rows.Add(new(MirrorAction.Same, "そのまま", $"{plan.SameFiles:N0} 件", null, "バックアップ元と同じなので、何もしません。"));
+        List<string> warnings = freeBytes is { } free && free < plan.CopyBytes + plan.DifferentBytes + MirrorSpaceMargin
+            ? [$"バックアップ先の空きが足りないかもしれません（空き {MoveExecutor.FormatBytes(free)}）。行う前に、ごみ箱フォルダーの古いものを消すかを聞きます。"]
+            : [];
+        // 1 件ずつの一覧（「1 件ずつ見る」で開く）。行と同じ言葉で始める。段階⑤: 別の組のバックアップ先から移動するものは、元をバックアップ先の場所で出す
+        var details = new List<string>();
+        AddLines(details, plan.CopyGroups().Select(c => $"コピー　{c.Path}"
+            + (!c.IsDirectory ? "" : c.Files == 0 ? "\\（空のフォルダーを作る）" : $"\\（フォルダーごと {c.Files:N0} 件・{MoveExecutor.FormatBytes(c.Bytes)}）")));
+        AddLines(details, plan.Renames.Select(r => $"移動　{(r.FromFolder is { } other ? System.IO.Path.Combine(other, r.From) : r.From)}{(r.IsDirectory ? "\\" : "")} → {r.To}{(r.IsDirectory ? "\\" : "")}　… "
+            + MoveReason(r) + (r.FromFolder is null ? "" : "（別の組のバックアップ先から移動する）")));
+        AddLines(details, plan.Different.Select(d => $"置き換え　{d}　… 中身が違う"));
+        AddLines(details, plan.Extras.Select(e => $"ごみ箱フォルダーへ　{e.Path}{(e.IsDirectory ? $"\\（{e.Files:N0} 件）" : "")}　… バックアップ元にない"));
+        AddLines(details, plan.Partials.Select(p => $"途中のコピーを消す　{p}"));
+        AddLines(details, plan.Unreadable.Select(u => $"読めない　{u}　… 比べていません（消しません）"));
+        return new MirrorConfirmPair(source, target, null, rows, warnings, details);
+    }
+
+    /// <summary>確認の画面の「移動」の行の理由（2026-11-20 段階③: どの規則で移動すると決めたか）。</summary>
     public static string MoveReason(BackupSyncRename rename) => rename switch
     {
-        { CaseOnly: true } => "大文字小文字が違う → バックアップ先の名前をそろえる",
-        { IsDirectory: true } => $"フォルダーの名前が変わった・移した（中のファイル {rename.Files:N0} 件・{MoveExecutor.FormatBytes(rename.Bytes)} が同じ）→ フォルダーごと移し、違うものだけを写す",
-        { Rule: 2 } => "前回のバックアップと同じファイル（ファイル ID が同じ）で、名前を変えた・移したもの → バックアップ先の中で移す",
-        { Rule: 4 } => "名前・大きさ・更新日時が同じ → バックアップ先の中で移す",
-        { Rule: 5 } => "大きさ・更新日時・拡張子が同じで、先頭・中ほど・末尾も同じ → バックアップ先の中で移す",
-        { Rule: 6 } => "大きさ・更新日時が同じものが 2 つ以上あり、場所と名前がいちばん近い組 → バックアップ先の中で移す",
-        _ => "バックアップ先の中で移す",
+        { CaseOnly: true } => "大文字・小文字が違う → バックアップ先の名前をそろえる",
+        { IsDirectory: true } => $"フォルダーの名前が変わった・移した（中のファイル {rename.Files:N0} 件・{MoveExecutor.FormatBytes(rename.Bytes)} が同じ）→ フォルダーごと移動し、違うものだけをコピー",
+        { Rule: 2 } => "前回のバックアップと同じファイル（ファイル ID が同じ）で、名前を変えた・移したもの",
+        { Rule: 4 } => "名前・大きさ・更新日時が同じ",
+        { Rule: 5 } => "大きさ・更新日時・拡張子が同じで、先頭・中ほど・末尾も同じ",
+        { Rule: 6 } => "大きさ・更新日時が同じものが 2 つ以上あり、場所と名前がいちばん近い組",
+        _ => "名前を変えた・移したもの",
     };
 }

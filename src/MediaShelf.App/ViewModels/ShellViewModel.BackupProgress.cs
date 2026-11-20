@@ -118,7 +118,7 @@ public sealed partial class ShellViewModel
         view.Percent = ratio * 100;
         var bytesText = !bytesKnown ? ""
             : p.ChecksCopies
-            ? $"写す {MoveExecutor.FormatBytes(p.DoneBytes)} / {MoveExecutor.FormatBytes(p.TotalBytes)} ・ 照合 {MoveExecutor.FormatBytes(p.CheckedBytes)} ・ "
+            ? $"コピー {MoveExecutor.FormatBytes(p.DoneBytes)} / {MoveExecutor.FormatBytes(p.TotalBytes)} ・ 照合 {MoveExecutor.FormatBytes(p.CheckedBytes)} ・ "
             : $"{MoveExecutor.FormatBytes(p.DoneBytes)} / {MoveExecutor.FormatBytes(p.TotalBytes)} ・ ";
         view.Detail = bytesText + $"{p.DoneFiles:N0} / {p.TotalFiles:N0} 件";
         if (p.Current is { } current)
