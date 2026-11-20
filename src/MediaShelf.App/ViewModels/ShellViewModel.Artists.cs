@@ -153,16 +153,15 @@ public sealed partial class ShellViewModel
                 index[key] = list = [];
             list.Add(new AuthorWork(work, label, folder.Path));
         }
-        // 作品は名前（パス）の順にしておく（メディアの作品・カードの絵がこの順）
-        foreach (var list in index.Values)
-            list.Sort((a, b) => NaturalStringComparer.Instance.Compare(a.Work.SourcePath, b.Work.SourcePath));
+        // 作品は作品の一覧の並び（CatalogStore.WorkOrder: フォルダーが先・名前はエクスプローラーと同じ順）のまま（メディアの作品・カードの絵がこの順）。
+        // 一覧を頭から読んで足したので並べ直さない（2026-11-20。前はパスの自然順に並べ直していて、ギャラリーの名前順と違った）
         List<AuthorItemSpec> items = [.. index
             .Where(a => !IsTmpAuthorKey(a.Key)) // 未登録の作者（@tmp\名前）は作者別の下の欄に別に出す
             .Select(a => new AuthorItemSpec(a.Key, AuthorFolders.Find(a.Value[0].Work.SourcePath)?.Name ?? a.Key, a.Value.Count,
-                [.. a.Value.Select(w => w.Label).Distinct(StringComparer.Ordinal).Order(NaturalStringComparer.Instance)], a.Value[0].Work))
-            .OrderBy(a => a.Name, NaturalStringComparer.Instance)];
+                [.. a.Value.Select(w => w.Label).Distinct(StringComparer.Ordinal).Order(ExplorerOrder.Instance)], a.Value[0].Work))
+            .OrderBy(a => a.Name, ExplorerOrder.Instance)]; // 2026-11-20: 作者の名前・メディアの名前はエクスプローラーと同じ名前の順
         List<TmpAuthorTotal> totals = [.. tmpAuthors.Select(a =>
-            new TmpAuthorTotal(a.Key, a.Value.Name, a.Value.Count, [.. a.Value.Places.Order(NaturalStringComparer.Instance)]))];
+            new TmpAuthorTotal(a.Key, a.Value.Name, a.Value.Count, [.. a.Value.Places.Order(Comparer<string>.Create(ExplorerOrder.ComparePaths))]))];
         return new AuthorsSnapshot(works, media, index, labels, items, totals);
     }
 
@@ -196,9 +195,9 @@ public sealed partial class ShellViewModel
         return groups
             .Select(g => new ArtistMediaFolder(g.Key, g.Value.Works.Count, g.Value.Works.Sum(w => w.SizeBytes),
                 [.. g.Value.Works.Take(3).Select(RowFor)],
-                [.. g.Value.Paths.Order(NaturalStringComparer.Instance)],
+                [.. g.Value.Paths.Order(Comparer<string>.Create(ExplorerOrder.ComparePaths))],
                 InGallery: !IsTmpAuthorKey(key))) // 未登録の作者（@tmp）はギャラリー（作者別 › 名前）に出ない
-            .OrderBy(g => g.Label, NaturalStringComparer.Instance)
+            .OrderBy(g => g.Label, ExplorerOrder.Instance)
             .ToList();
     }
 
@@ -240,7 +239,7 @@ public sealed partial class ShellViewModel
         return [.. TmpAuthorTotals()
             .Where(a => !registered.Contains(a.Key))
             .Select(a => new TmpAuthor(a.Name, a.Count, a.Places))
-            .OrderByDescending(a => a.Count).ThenBy(a => a.Name, NaturalStringComparer.Instance)];
+            .OrderByDescending(a => a.Count).ThenBy(a => a.Name, ExplorerOrder.Instance)];
     }
 
     /// <summary>

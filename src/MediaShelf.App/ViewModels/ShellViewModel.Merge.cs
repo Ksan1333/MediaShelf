@@ -1,3 +1,4 @@
+using System.Numerics;
 using MediaShelf.App.Services;
 using MediaShelf.Core.Catalog;
 using MediaShelf.Data;
@@ -240,7 +241,11 @@ public sealed partial class ShellViewModel
         shown.Count == now.Count && shown.Zip(now).All(p => p.First.Root.Id == p.Second.Root.Id && p.First.State == p.Second.State
             && p.First.CurrentPath == p.Second.CurrentPath && p.First.Root.DisplayName == p.Second.Root.DisplayName);
 
-    /// <summary>並び（CatalogStore.WorkOrder）を保ったまま入れる。少しならその位置に入れ、多ければ並べてから合わせる（入れるたびにずらさない）。</summary>
+    /// <summary>
+    /// 並び（CatalogStore.WorkOrder）を保ったまま入れる。少しならその位置に入れ、多ければ並べてから合わせる（入れるたびにずらさない）。
+    /// 合わせるときは、入れるものが少なければ入れる位置を二分探索で決め（前の位置から先だけを探す）、多ければ頭から順に比べる
+    /// （2026-11-20 から名前を Windows の比べ方で比べるので、1 回の比べが前より重い。15 万件を頭から比べると 0.1 秒かかる）。
+    /// </summary>
     public static List<WorkSummary> InsertInOrder(List<WorkSummary> sorted, List<WorkSummary> insert)
     {
         if (insert.Count <= 64)
@@ -252,9 +257,23 @@ public sealed partial class ShellViewModel
             }
             return sorted;
         }
-        insert.Sort(CatalogStore.WorkOrder);
+        WorkOrdering.Sort(insert);
         var merged = new List<WorkSummary>(sorted.Count + insert.Count);
         int i = 0, j = 0;
+        if ((long)insert.Count * (64 - BitOperations.LeadingZeroCount((ulong)sorted.Count + 1)) < sorted.Count)
+        {
+            foreach (var work in insert)
+            {
+                var at = sorted.BinarySearch(i, sorted.Count - i, work, CatalogStore.WorkOrder);
+                var end = at < 0 ? ~at : at;
+                while (i < end)
+                    merged.Add(sorted[i++]);
+                merged.Add(work);
+            }
+            while (i < sorted.Count)
+                merged.Add(sorted[i++]);
+            return merged;
+        }
         while (i < sorted.Count && j < insert.Count)
             merged.Add(CatalogStore.WorkOrder.Compare(sorted[i], insert[j]) <= 0 ? sorted[i++] : insert[j++]);
         while (i < sorted.Count)

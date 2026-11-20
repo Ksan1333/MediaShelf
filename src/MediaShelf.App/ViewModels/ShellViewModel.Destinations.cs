@@ -342,7 +342,7 @@ public sealed partial class MoveDestination : ObservableObject
             return new DirectoryInfo(path).EnumerateDirectories()
                 .Where(IsListed)
                 .Select(d => d.Name)
-                .Order(NaturalStringComparer.Instance)
+                .Order(ExplorerOrder.Instance) // 2026-11-20: エクスプローラーと同じ名前の順
                 .ToList();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)

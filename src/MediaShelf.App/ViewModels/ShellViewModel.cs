@@ -519,40 +519,78 @@ public sealed partial class ShellViewModel : ObservableObject
     private void SortDescendingOrder() => SortDescending = true;
 
     /// <summary>
-    /// 作品を並べ替える。同じ値ならタイトルの自然順。日付のない作品は、昇順・降順とも後ろに置く。
-    /// グループ化はこの後に安定な並べ替えで行うので、グループ内もこの順になる。
-    /// </summary>
-    /// <summary>
-    /// 並べ替え。作品の一覧（_allWorks）は DB から読んだ時点でタイトルの自然順なので、名前順では並べ直さず、
-    /// ほかの基準では順序を保つ並べ替え（同じ値ならタイトル順のまま）にする。20 万件規模で比較の回数を減らすため。
+    /// 作品を並べ替える（§5.3）。rows は作品の一覧の並び（CatalogStore.WorkOrder: フォルダーが先・名前（ファイル名・フォルダー名）の Windows の比べ方）で来るので、
+    /// 名前順では並べ直さず、ほかの基準では順序を保つ並べ替え（同じ値なら名前の順のまま）にする（20 万件規模で比較の回数を減らすため）。
+    /// 2026-11-20 ユーザー指摘「ギャラリーの名前での並び順などがエクスプローラーの並び方と一致しない」: エクスプローラーと同じく、どの基準でもフォルダーの作品が先で、
+    /// 降順は昇順をそっくり逆にする（フォルダーは後ろになり、同じ値の中も名前の逆順）。前は降順でも同じ値の中は名前の昇順で、フォルダーとファイルを混ぜていた。
+    /// 日付（投稿日・発行日）のない作品は、昇順・降順とも後ろ（その中は名前の順。降順なら逆）。グループ化はこの後に安定な並べ替えで行うので、グループ内もこの順になる。
+    /// 差分で入れる位置を決める比べ方（RowOrder）も同じ決まりにする。
     /// </summary>
     private List<WorkRow> Sort(IEnumerable<WorkRow> rows)
     {
-        var desc = SortDescending;
-        IEnumerable<WorkRow> By<TKey>(IEnumerable<WorkRow> source, Func<WorkRow, TKey> key) =>
-            desc ? source.OrderByDescending(key) : source.OrderBy(key);
-        return (SortBy switch
+        List<WorkRow> sorted;
+        if (SortBy == SortBy.Date)
         {
-            // 日付のない作品は昇順・降順とも後ろ
-            SortBy.Date => desc
-                ? rows.OrderBy(r => r.SortDateText.Length == 0).ThenByDescending(r => r.SortDateText, StringComparer.Ordinal)
-                : rows.OrderBy(r => r.SortDateText.Length == 0).ThenBy(r => r.SortDateText, StringComparer.Ordinal),
-            SortBy.Added => By(rows, r => r.Work.CreatedAt),
-            SortBy.Modified => By(rows, r => r.Work.ModifiedAt ?? r.Work.CreatedAt),
-            SortBy.Size => By(rows, r => r.Work.SizeBytes),
-            SortBy.Kind => By(rows, r => Array.IndexOf(KindOrder, r.Kind)),
-            _ => desc ? rows.Reverse() : rows,
-        }).ToList();
+            var dated = new List<WorkRow>();
+            var undated = new List<WorkRow>();
+            foreach (var row in rows)
+                (row.SortDateText.Length == 0 ? undated : dated).Add(row);
+            sorted = [.. dated.OrderBy(FolderRank).ThenBy(r => r.SortDateText, StringComparer.Ordinal)];
+            if (SortDescending)
+            {
+                sorted.Reverse();
+                undated.Reverse();
+            }
+            sorted.AddRange(undated);
+            return sorted;
+        }
+        sorted = SortBy switch
+        {
+            SortBy.Added => [.. rows.OrderBy(FolderRank).ThenBy(r => r.Work.CreatedAt)],
+            SortBy.Modified => [.. rows.OrderBy(FolderRank).ThenBy(r => r.Work.ModifiedAt ?? r.Work.CreatedAt)],
+            SortBy.Size => [.. rows.OrderBy(FolderRank).ThenBy(r => r.Work.SizeBytes)],
+            SortBy.Kind => [.. rows.OrderBy(FolderRank).ThenBy(r => Array.IndexOf(KindOrder, r.Kind))],
+            _ => [.. rows],
+        };
+        if (SortDescending)
+            sorted.Reverse();
+        return sorted;
     }
 
-    /// <summary>フォルダーは名前か容量で並べる（ほかの基準では名前の昇順。エクスプローラーと同じくフォルダーが先）。</summary>
-    private IEnumerable<FolderItem> SortFolders(IEnumerable<FolderItem> folders) => (SortBy, SortDescending) switch
+    /// <summary>エクスプローラーと同じくフォルダーが先: フォルダーの作品は 0、ファイル・ファイルの束は 1。</summary>
+    private static int FolderRank(WorkRow row) => WorkOrdering.FolderRank(row.Work);
+
+    /// <summary>
+    /// フォルダー画面のフォルダーの並び（2026-11-20 エクスプローラーと同じにした。昇順ならファイルより先、降順なら後ろ。Items）。
+    /// 名前は Windows の比べ方（前は文字コードの自然順）。容量はフォルダーの大きさ（読んでいなければ 0 なので名前の順）、追加日・更新日はフォルダーの更新日時
+    /// （ファイルの行と同じ）、日付（投稿日・発行日）は名前の日付（なければ後ろ）、種類は名前の順。同じ値なら名前の順で、降順は昇順をそっくり逆にする
+    /// （前は降順でも名前以外は昇順のままで、追加日・更新日・日付・種類は名前の昇順だった）。
+    /// </summary>
+    private IEnumerable<FolderItem> SortFolders(IEnumerable<FolderItem> folders)
     {
-        (SortBy.Size, false) => folders.OrderBy(f => f.SizeBytes).ThenBy(f => f.Title, NaturalStringComparer.Instance),
-        (SortBy.Size, true) => folders.OrderByDescending(f => f.SizeBytes).ThenBy(f => f.Title, NaturalStringComparer.Instance),
-        (SortBy.Name, true) => folders.OrderByDescending(f => f.Title, NaturalStringComparer.Instance),
-        _ => folders.OrderBy(f => f.Title, NaturalStringComparer.Instance),
-    };
+        var byName = ExplorerOrder.Sort(folders, f => f.Title);
+        List<FolderItem> sorted;
+        if (SortBy == SortBy.Date)
+        {
+            var dated = byName.Where(f => FolderFormats.DateOf(f.Title) is not null).OrderBy(f => FolderFormats.DateOf(f.Title), StringComparer.Ordinal).ToList();
+            var undated = byName.Where(f => FolderFormats.DateOf(f.Title) is null).ToList();
+            if (SortDescending)
+            {
+                dated.Reverse();
+                undated.Reverse();
+            }
+            return [.. dated, .. undated];
+        }
+        sorted = SortBy switch
+        {
+            SortBy.Size => [.. byName.OrderBy(f => f.SizeBytes)],
+            SortBy.Added or SortBy.Modified => [.. byName.OrderBy(f => f.ModifiedUtc)],
+            _ => byName,
+        };
+        if (SortDescending)
+            sorted.Reverse();
+        return sorted;
+    }
 
     // ---- ぼかし（§5.9） ----
 
@@ -975,7 +1013,8 @@ public sealed partial class ShellViewModel : ObservableObject
         else
         {
             _openGroup = null;
-            Items = IsFolderMode ? [.. _folders, .. Works] : [.. Works];
+            // 2026-11-20: エクスプローラーと同じく、昇順ならフォルダーが先、降順ならファイルの後ろ
+            Items = !IsFolderMode ? [.. Works] : SortDescending ? [.. Works, .. _folders] : [.. _folders, .. Works];
         }
         RaiseGroupState();
     }
@@ -994,8 +1033,9 @@ public sealed partial class ShellViewModel : ObservableObject
     }
 
     /// <summary>
-    /// 見出し（GroupLabel）ごとにまとめ、見出しを自然順に並べる。グループの中は今の並び（並べ替えの結果）のまま。
+    /// 見出し（GroupLabel）ごとにまとめ、見出しを並べる。グループの中は今の並び（並べ替えの結果）のまま。
     /// 全件を見出しで並べ替えるより速い（20 万件でも見出しの数だけ比べる）。
+    /// 見出しは 2026-11-20 からエクスプローラーと同じ Windows の比べ方で、場所の見出し（「ルート › フォルダー › …」）は「 › 」ごとに比べる（親が先。フォルダーの木の順）。
     /// </summary>
     private static List<WorkRow> GroupInOrder(IEnumerable<WorkRow> rows)
     {
@@ -1006,8 +1046,11 @@ public sealed partial class ShellViewModel : ObservableObject
                 groups[row.GroupLabel] = list = [];
             list.Add(row);
         }
-        return groups.OrderBy(g => g.Key, NaturalStringComparer.Instance).SelectMany(g => g.Value).ToList();
+        return groups.OrderBy(g => g.Key, GroupLabelOrder).SelectMany(g => g.Value).ToList();
     }
+
+    /// <summary>グループの見出しの並び（「 › 」ごとに Windows の比べ方。親が先）。</summary>
+    internal static readonly IComparer<string> GroupLabelOrder = Comparer<string>.Create((a, b) => ExplorerOrder.CompareSegments(a, b, " › "));
 
     /// <summary>同期で読み込む（画面書き出し用）。通常は ReloadAsync を使う。</summary>
     public void Reload()

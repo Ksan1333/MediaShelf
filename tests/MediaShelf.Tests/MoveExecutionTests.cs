@@ -381,8 +381,8 @@ public sealed class MoveExecutionTests : IDisposable
         await anime.EnsureLoadedAsync();
 
         Assert.Equal("ここに入れる", anime.Children[0].Header);
-        // 隠しフォルダーは出さない。名前は自然な順
-        Assert.Equal([.. existing.Concat(["作品A", "作品B", "作品C"]).Order(NaturalStringComparer.Instance)], anime.Children.Where(c => !c.IsHere).Select(c => c.Header));
+        // 隠しフォルダーは出さない。名前はエクスプローラーと同じ順（2026-11-20。ja-JP では「架空」が「作品」より先）
+        Assert.Equal([.. existing.Concat(["作品A", "作品B", "作品C"]).Order(ExplorerOrder.Instance)], anime.Children.Where(c => !c.IsHere).Select(c => c.Header));
         // 中にフォルダーがない（隠しフォルダーしかない）フォルダーは、いちばん下: 下の段を出さず、押すとすぐ移す
         var leaf = anime.Children.Single(c => c.Header == "作品A");
         Assert.True(leaf.IsLeaf);

@@ -114,7 +114,7 @@ public partial class ShellViewModel
         var folder = Path.GetDirectoryName(work.SourcePath) ?? "";
         var rows = _allWorks
             .Where(w => w.RootId == work.RootId && string.Equals(Path.GetDirectoryName(w.SourcePath) ?? "", folder, StringComparison.OrdinalIgnoreCase))
-            .OrderBy(w => w.SourcePath, NaturalStringComparer.Instance)
+            .Order(WorkOrdering.Comparer) // 2026-11-20: 一覧・フォルダー画面と同じエクスプローラーの順
             .Select(RowFor)
             .Where(same)
             .ToList();
@@ -133,10 +133,8 @@ public partial class ShellViewModel
         List<string> files;
         try
         {
-            files = Directory.EnumerateFiles(Path.GetDirectoryName(path)!)
-                .Where(p => categories.Contains(FileClassifier.Classify(p)))
-                .Order(NaturalStringComparer.Instance)
-                .ToList();
+            files = ExplorerOrder.Sort(Directory.EnumerateFiles(Path.GetDirectoryName(path)!)
+                .Where(p => categories.Contains(FileClassifier.Classify(p))), Path.GetFileName); // 2026-11-20: エクスプローラーと同じ名前の順
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -268,16 +266,14 @@ public partial class ShellViewModel
 
     /// <summary>
     /// 画像と一緒に並べる画像と、左の一覧の見出し。同じ投稿（ファイル名の末尾の「_番号」を除いた名前が同じ）の画像が 2 枚以上あればその投稿だけ、
-    /// なければ同じフォルダーの画像すべて（名前の自然順。2026-11-11 ユーザー指摘「pngを開いたらその一枚しか出ない。そのフォルダなら全て一覧に表示してほしい」）。
+    /// なければ同じフォルダーの画像すべて（エクスプローラーと同じ名前の順。2026-11-20 まで自然順。2026-11-11 ユーザー指摘「pngを開いたらその一枚しか出ない。そのフォルダなら全て一覧に表示してほしい」）。
     /// </summary>
     public static (List<string> Images, string Label) ImagesBeside(string image)
     {
         try
         {
-            var all = Directory.EnumerateFiles(Path.GetDirectoryName(image)!)
-                .Where(p => FileClassifier.Classify(p) == FileCategory.Image)
-                .Order(NaturalStringComparer.Instance)
-                .ToList();
+            var all = ExplorerOrder.Sort(Directory.EnumerateFiles(Path.GetDirectoryName(image)!)
+                .Where(p => FileClassifier.Classify(p) == FileCategory.Image), Path.GetFileName); // 2026-11-20: エクスプローラーと同じ名前の順
             var key = PostKey(image);
             var post = all.Where(p => string.Equals(PostKey(p), key, StringComparison.OrdinalIgnoreCase)).ToList();
             if (post.Count > 1)
@@ -297,21 +293,21 @@ public partial class ShellViewModel
         var all = _allWorks
             .Where(w => w.RootId == work.RootId && IsImageFile(w)
                 && string.Equals(Path.GetDirectoryName(w.SourcePath) ?? "", folder, StringComparison.OrdinalIgnoreCase))
-            .OrderBy(w => w.SourcePath, NaturalStringComparer.Instance)
+            .Order(WorkOrdering.Comparer)
             .ToList();
         var key = PostKey(work.SourcePath);
         var post = all.Where(w => string.Equals(PostKey(w.SourcePath), key, StringComparison.OrdinalIgnoreCase)).ToList();
         return post.Count > 1 ? (post.Select(RowFor).ToList(), "同じ投稿の画像") : (all.Select(RowFor).ToList(), "同じフォルダーの画像");
     }
 
-    /// <summary>束ねた投稿と同じフォルダーにある、アプリ内で開ける作品（名前の自然順）。</summary>
+    /// <summary>束ねた投稿と同じフォルダーにある、アプリ内で開ける作品（一覧と同じエクスプローラーの順）。</summary>
     private List<WorkRow> PostsBeside(WorkSummary work)
     {
         var folder = Path.GetDirectoryName(work.SourcePath) ?? "";
         return OpenableRows(_allWorks
             .Where(w => w.RootId == work.RootId
                 && string.Equals(Path.GetDirectoryName(w.SourcePath) ?? "", folder, StringComparison.OrdinalIgnoreCase))
-            .OrderBy(w => w.SourcePath, NaturalStringComparer.Instance)
+            .Order(WorkOrdering.Comparer)
             .Select(RowFor));
     }
 

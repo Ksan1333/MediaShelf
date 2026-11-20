@@ -45,6 +45,9 @@ public partial class ShellViewModel
     /// <summary>@tmp のフォルダーの有無を確かめ終わるまで（テスト・画面の書き出し用）。</summary>
     public Task FolderChecks => _tempFoldersTask;
 
+    /// <summary>フォルダーの一覧の並び（「ルート名\フォルダー」を \ ごとにエクスプローラーと同じ名前の順で比べる。親が先。2026-11-20）。</summary>
+    private static readonly IComparer<string> FolderTextOrder = Comparer<string>.Create(ExplorerOrder.ComparePaths);
+
     /// <summary>読み込んだフォルダー設定から 2 つの一覧を作る（外したルートのものは出さない）。</summary>
     private void RefreshFolderListRows()
     {
@@ -54,7 +57,7 @@ public partial class ShellViewModel
             .Where(s => known.Contains(s.RootId) && match(s))
             .Select(s => new MediaFolder(s.RootId, s.RelativePath))
             .Select(f => new FolderListRow(f, DescribeMediaFolder(f)))
-            .OrderBy(r => r.Text, StringComparer.CurrentCultureIgnoreCase)
+            .OrderBy(r => r.Text, FolderTextOrder)
             .ToList();
         InboxFolderRows = Rows(s => s.Handling == FolderHandling.Inbox);
         // 2026-11-14: 登録したフォルダーのすぐ下に加えて、メディアの対象フォルダーのすぐ下の @tmp も出す（どの深さの @tmp も新着の整理）。
@@ -81,7 +84,7 @@ public partial class ShellViewModel
         AutoInboxFolderRows = candidates
             .Where(f => _tempFolders.Contains(f) && !manual.Contains(f))
             .Select(f => new FolderListRow(f, DescribeMediaFolder(f)))
-            .OrderBy(r => r.Text, StringComparer.CurrentCultureIgnoreCase)
+            .OrderBy(r => r.Text, FolderTextOrder)
             .ToList();
     }
 

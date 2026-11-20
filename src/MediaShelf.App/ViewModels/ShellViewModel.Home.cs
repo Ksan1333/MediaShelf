@@ -147,7 +147,7 @@ public sealed partial class ShellViewModel
             .Select(p => RowFor(p.Work!))
             .ToList();
         var favoriteRows = favorites
-            .OrderBy(w => w.Title, NaturalStringComparer.Instance)
+            .Order(WorkOrdering.Comparer) // 2026-11-20: 一覧の名前順と同じ（エクスプローラーと同じ）
             .Take(HomeLimit)
             .Select(RowFor)
             .ToList();

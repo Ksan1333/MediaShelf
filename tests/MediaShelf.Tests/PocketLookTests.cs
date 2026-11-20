@@ -138,14 +138,15 @@ public sealed class PocketLookTests : IDisposable
         Assert.True(Any(182, 208, (r, g, b) => r > 240 && g is > 140 and < 190 && b < 80), "フォルダーの札が橙でない");
     }
 
-    /// <summary>選んだカードには右上に強調色の丸と太い枠が出る（前は 1px の枠だけ）。3 件選ぶと、選んだカード（3 枚目）だけ強調色が増える。</summary>
+    /// <summary>選んだカードには右上に強調色の丸と太い枠が出る（前は 1px の枠だけ）。3 件選ぶと、選んだカードだけ強調色が増える。</summary>
     [Fact]
     public void SelectedCard_ShowsAMarkAndAThickFrame()
     {
         var pixels = Render(new SnapshotOptions(Path.Combine(_tempDir, "multi.png"), 1280, 800, 1.0, Demo: true) { Page = "メディア別", Multi = true });
         int Accent(int left, int right) => Enumerable.Range(155, 95).Sum(y => Enumerable.Range(left, right - left).Count(x => (pixels[y * 1280 + x] & 0xFFFFFF) == 0x0A84FF));
-        Assert.True(Accent(693, 821) > 400, $"選んだカード: {Accent(693, 821)}"); // v1.14.1: 品番がタイトルに残り、「ABC-123 …」が先頭に並ぶ
-        Assert.Equal(0, Accent(264, 392));
+        // 2026-11-20: エクスプローラーと同じ並び（フォルダーの作品が先・ファイル名の順）で、選んだ「架空のまんが 第2巻」は 5 枚目、4 枚目（第1巻）は選んでいない
+        Assert.True(Accent(835, 963) > 400, $"選んだカード: {Accent(835, 963)}");
+        Assert.Equal(0, Accent(693, 821));
     }
 
     /// <summary>

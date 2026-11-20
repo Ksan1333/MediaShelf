@@ -315,15 +315,23 @@ public sealed partial class ShellViewModel
     };
 
     /// <summary>
-    /// Sort と同じ並びの比べ方（差分で入れる位置を二分探索で決める）。作品の一覧はタイトルの並び（CatalogStore.WorkOrder）なので、
-    /// 名前順はその並び（降順は逆）、ほかの基準は値の順で、同じ値ならタイトルの並び（Sort の安定な並べ替えと同じ）。
+    /// Sort と同じ並びの比べ方（差分で入れる位置を二分探索で決める）。作品の一覧は CatalogStore.WorkOrder の並び（フォルダーが先・名前の順）なので、
+    /// 名前順はその並び、ほかの基準はフォルダーが先 → 値の順 → 同じ値ならその並び（Sort の安定な並べ替えと同じ）。降順は昇順をそっくり逆にする
+    /// （2026-11-20 エクスプローラーと同じにした）。日付（投稿日・発行日）のない作品は昇順・降順とも後ろで、その中はその並び（降順なら逆）。
     /// </summary>
     private IComparer<WorkRow> RowOrder()
     {
         var desc = SortDescending;
-        static int Title(WorkRow a, WorkRow b) => CatalogStore.WorkOrder.Compare(a.Work, b.Work);
+        static int Name(WorkRow a, WorkRow b) => CatalogStore.WorkOrder.Compare(a.Work, b.Work);
         Comparer<WorkRow> By<TKey>(Func<WorkRow, TKey> key) => Comparer<WorkRow>.Create((a, b) =>
-            Comparer<TKey>.Default.Compare(key(a), key(b)) is var c && c != 0 ? (desc ? -c : c) : Title(a, b));
+        {
+            var c = FolderRank(a).CompareTo(FolderRank(b));
+            if (c == 0)
+                c = Comparer<TKey>.Default.Compare(key(a), key(b));
+            if (c == 0)
+                c = Name(a, b);
+            return desc ? -c : c;
+        });
         return SortBy switch
         {
             SortBy.Date => Comparer<WorkRow>.Create((a, b) =>
@@ -331,14 +339,18 @@ public sealed partial class ShellViewModel
                 var (da, db) = (a.SortDateText, b.SortDateText);
                 if ((da.Length == 0) != (db.Length == 0))
                     return da.Length == 0 ? 1 : -1; // 日付のない作品は昇順・降順とも後ろ
-                var c = string.CompareOrdinal(da, db);
-                return c != 0 ? (desc ? -c : c) : Title(a, b);
+                var c = da.Length == 0 ? 0 : FolderRank(a).CompareTo(FolderRank(b));
+                if (c == 0)
+                    c = string.CompareOrdinal(da, db);
+                if (c == 0)
+                    c = Name(a, b);
+                return desc ? -c : c;
             }),
             SortBy.Added => By(r => r.Work.CreatedAt),
             SortBy.Modified => By(r => r.Work.ModifiedAt ?? r.Work.CreatedAt),
             SortBy.Size => By(r => r.Work.SizeBytes),
             SortBy.Kind => By(r => Array.IndexOf(KindOrder, r.Kind)),
-            _ => desc ? Comparer<WorkRow>.Create((a, b) => Title(b, a)) : Comparer<WorkRow>.Create(Title),
+            _ => desc ? Comparer<WorkRow>.Create((a, b) => Name(b, a)) : Comparer<WorkRow>.Create(Name),
         };
     }
 

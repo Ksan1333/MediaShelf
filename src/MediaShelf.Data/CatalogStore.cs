@@ -2295,16 +2295,16 @@ public sealed class CatalogStore(CatalogDatabase database)
                 Tags = tags.TryGetValue(id, out var tagList) ? tagList : [],
             });
         }
-        works.Sort(WorkOrder);
+        WorkOrdering.Sort(works);
         return works;
     }
 
     /// <summary>
-    /// 作品の一覧の並び: タイトルの自然順、同じタイトルは ID の順（いつも同じ並びにする。起動のキャッシュと DB の一覧をバイト列で比べるため。2026-11-12）。
+    /// 作品の一覧の並び（<see cref="WorkOrdering"/>。2026-11-20 からエクスプローラーと同じ: フォルダーが先、名前（ファイル名・フォルダー名）の Windows の比べ方、
+    /// 同じなら場所・ID の順。前はタイトルの自然順）。いつも同じ並びにする（起動のキャッシュと DB の一覧をバイト列で比べるため。2026-11-12）。
     /// 一覧の一部だけを入れ替えるときも、この並びの位置に入れる（2026-11-17）。
     /// </summary>
-    public static readonly IComparer<WorkSummary> WorkOrder =
-        Comparer<WorkSummary>.Create((a, b) => NaturalStringComparer.Instance.Compare(a.Title, b.Title) is var c && c != 0 ? c : string.CompareOrdinal(a.Id, b.Id));
+    public static readonly IComparer<WorkSummary> WorkOrder = WorkOrdering.Comparer;
 
     /// <summary>作品の表の行（rowid が from 以上 to 未満）を読む。名前の事実とタグは呼ぶ側で付ける。</summary>
     private List<(string Id, WorkSummary Work)> ReadWorkRows(string? idsJson, long from, long to, bool includeMissing)

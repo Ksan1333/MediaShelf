@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
 using MediaShelf.Core.Catalog;
+using MediaShelf.Core.Model;
 
 namespace MediaShelf.App.ViewModels;
 
@@ -168,7 +169,7 @@ public sealed partial class ShellViewModel
                 var options = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.Hidden | FileAttributes.System };
                 return new DirectoryInfo(path).EnumerateDirectories("*", options)
                     .Select(d => (d.FullName, d.Name))
-                    .OrderBy(d => d.Name, StringComparer.CurrentCultureIgnoreCase)
+                    .OrderBy(d => d.Name, ExplorerOrder.Instance) // 2026-11-20: エクスプローラーと同じ名前の順
                     .ToList();
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or ArgumentException)

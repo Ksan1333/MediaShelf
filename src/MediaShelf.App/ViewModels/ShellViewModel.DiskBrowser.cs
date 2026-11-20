@@ -324,7 +324,9 @@ public sealed partial class ShellViewModel
             var options = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.Hidden | FileAttributes.System };
             foreach (var info in new DirectoryInfo(path).EnumerateFileSystemInfos("*", options))
                 entries.Add(new DiskEntry(info.FullName, info.Name, info is DirectoryInfo, info is FileInfo file ? file.Length : 0, info.LastWriteTimeUtc));
-            return (entries, null);
+            // 2026-11-20 ユーザー指摘「ギャラリーの名前での並び順などがエクスプローラーの並び方と一致しない」: 読んだ順（NTFS の順。「10」が「2」より先）のままにせず、
+            // エクスプローラーと同じ名前の順にしておく（ファイルの行の並べ替えは、名前順ならこの順のまま、ほかの基準でも同じ値ならこの順）
+            return (ExplorerOrder.Sort(entries, e => e.Name), null);
         }
         catch (UnauthorizedAccessException)
         {
@@ -341,10 +343,11 @@ public sealed partial class ShellViewModel
         var library = LibraryLocationOf(entry.Path);
         var detail = entry.Detail ?? entry.ModifiedUtc.ToLocalTime().ToString("yyyy/MM/dd", System.Globalization.CultureInfo.InvariantCulture);
         if (library is not { RootId: { } rootId, Path: var path })
-            return new FolderItem(FolderLocation.OnDisk(entry.Path), entry.Name, 0, entry.Size) { Detail = detail, Formats = FolderFormatList };
+            return new FolderItem(FolderLocation.OnDisk(entry.Path), entry.Name, 0, entry.Size) { Detail = detail, ModifiedUtc = entry.ModifiedUtc, Formats = FolderFormatList };
         return new FolderItem(FolderLocation.OnDisk(entry.Path), entry.Name, 0, entry.Size, _policies.Resolve(rootId, path), _policies.Own(rootId, path))
         {
             Detail = detail,
+            ModifiedUtc = entry.ModifiedUtc,
             LibraryLocation = library,
             InheritedPolicy = path.Length == 0 ? FolderPolicy.Default : _policies.Resolve(rootId, Path.GetDirectoryName(path) ?? ""),
             Formats = FolderFormatList,

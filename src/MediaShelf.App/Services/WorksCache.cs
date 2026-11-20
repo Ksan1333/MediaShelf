@@ -16,8 +16,9 @@ public static class WorksCache
 {
     public const string FileName = "works.cache";
 
-    // 形式を変えたら上げる（古いキャッシュは読まずに DB から読む）
-    private const int Version = 1;
+    // 形式か並び（CatalogStore.WorkOrder）を変えたら上げる（古いキャッシュは読まずに DB から読む）。
+    // 2: 2026-11-20 並びをエクスプローラーと同じにした（前の並びのキャッシュを出すと、差分で入れる位置の二分探索が合わない）
+    private const int Version = 2;
     private static ReadOnlySpan<byte> Magic => "MSWC"u8;
 
     /// <summary>作品の一覧をバイト列にする（同じ一覧なら同じバイト列。DB と同じかを比べるのにも使う）。</summary>

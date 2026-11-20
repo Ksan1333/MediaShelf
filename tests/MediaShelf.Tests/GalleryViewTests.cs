@@ -528,16 +528,51 @@ public sealed class GalleryViewTests : IDisposable
         }
     }
 
+    /// <summary>
+    /// 2026-11-20 ユーザー指摘「ギャラリーの名前での並び順などがエクスプローラーの並び方と一致しない」: フォルダー画面は、読んだ順（NTFS の順。「10」が「2」より先）
+    /// ではなく、エクスプローラーと同じ名前の順（記号 → 数字は数として → 英字は大文字小文字を区別しない → かな → 漢字）。フォルダーが先で、降順はそっくり逆。
+    /// </summary>
+    [Fact]
+    public async Task FolderMode_NamesAreInExplorerOrder()
+    {
+        var dir = _temp.Combine("架空の並び");
+        Directory.CreateDirectory(dir);
+        string[] folders = ["_共有", "2巻", "10巻", "架空"];
+        string[] files = ["[サークル] 作品.jpg", "_下書き.jpg", "2.jpg", "10.jpg", "abc.jpg", "ABD.jpg", "あ.jpg", "カ.jpg", "漢字.jpg"];
+        foreach (var name in folders.Reverse())
+            Directory.CreateDirectory(Path.Combine(dir, name));
+        foreach (var name in files.Reverse())
+            File.WriteAllText(Path.Combine(dir, name), "x");
+        var shell = Shell();
+        shell.SetSortByCommand.Execute(SortBy.Name);
+        shell.SortDescending = false;
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsFolderBrowser);
+        await OpenOnDisk(shell, dir);
+        List<string> Names() => [.. shell.Items.Select(i => i is FolderItem folder ? folder.Title : ((WorkRow)i).Title)];
+
+        Assert.Equal([.. folders, .. files], Names());
+        shell.SortDescending = true;
+        Assert.Equal([.. files.Reverse(), .. folders.Reverse()], Names());
+    }
+
     [Fact]
     public void SortBySize_Descending_AndBackToName()
     {
         var shell = Ungrouped();
         var byName = shell.Works.Select(w => w.Work.Id).ToList();
 
+        // 名前の昇順はフォルダーの作品が先（2026-11-20 エクスプローラーと同じ）
+        Assert.Equal(WorkUnit.Folder, shell.Works.First().Work.Unit);
+        Assert.All(shell.Works.SkipWhile(w => w.Work.Unit == WorkUnit.Folder), w => Assert.NotEqual(WorkUnit.Folder, w.Work.Unit));
+
         shell.SetSortByCommand.Execute(SortBy.Size);
         shell.SortDescendingOrderCommand.Execute(null);
 
-        Assert.Equal(shell.Works.Select(w => w.Work.SizeBytes).OrderDescending(), shell.Works.Select(w => w.Work.SizeBytes));
+        // 降順は昇順（フォルダーの作品が先）をそっくり逆にする: ファイルの大きい順 → フォルダーの作品の大きい順（エクスプローラーと同じ）
+        var works = shell.Works.Select(w => w.Work).ToList();
+        Assert.Contains(works, w => w.Unit == WorkUnit.Folder);
+        Assert.Contains(works, w => w.Unit != WorkUnit.Folder);
+        Assert.Equal(works.OrderBy(w => w.Unit == WorkUnit.Folder).ThenByDescending(w => w.SizeBytes).Select(w => w.SizeBytes), works.Select(w => w.SizeBytes));
         Assert.Equal("容量（降順）", shell.SortLabel);
 
         shell.SetSortByCommand.Execute(SortBy.Name);
@@ -569,14 +604,21 @@ public sealed class GalleryViewTests : IDisposable
         shell.SortBy = SortBy.Size;
         shell.SortDescending = true;
         shell.GroupBy = GroupBy.Kind;
+        // グループの中も、降順はファイルの大きい順 → フォルダーの作品の大きい順（2026-11-20 エクスプローラーと同じ）
         foreach (var group in shell.Works.GroupBy(w => w.GroupLabel))
-            Assert.Equal(group.Select(w => w.Work.SizeBytes).OrderDescending(), group.Select(w => w.Work.SizeBytes));
+            Assert.Equal(group.OrderBy(w => w.Work.Unit == WorkUnit.Folder).ThenByDescending(w => w.Work.SizeBytes).Select(w => w.Work.SizeBytes), group.Select(w => w.Work.SizeBytes));
 
-        // フォルダー画面のファイルも大きさの順（フォルダーが先）
+        // フォルダー画面のファイルも大きさの順（降順なのでフォルダーは後ろ。昇順ならフォルダーが先）
         shell.SelectedNav = shell.NavItems.Single(n => n.IsFolderBrowser);
         await OpenOnDisk(shell, Path.Combine(RootPath, "10_video"));
+        Assert.NotEmpty(shell.Works);
         Assert.Equal(shell.Works.Select(w => w.Work.SizeBytes).OrderDescending(), shell.Works.Select(w => w.Work.SizeBytes));
-        Assert.IsType<FolderItem>(shell.Items[0]);
+        Assert.IsNotType<FolderItem>(shell.Items.First());
+        Assert.IsType<FolderItem>(shell.Items.Last());
+        shell.SortDescending = false;
+        Assert.Equal(shell.Works.Select(w => w.Work.SizeBytes).Order(), shell.Works.Select(w => w.Work.SizeBytes));
+        Assert.IsType<FolderItem>(shell.Items.First());
+        Assert.IsNotType<FolderItem>(shell.Items.Last());
     }
 
     [Fact]

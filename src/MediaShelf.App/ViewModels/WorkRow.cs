@@ -59,6 +59,9 @@ public sealed class FolderItem(FolderLocation location, string name, int count, 
     /// </summary>
     public string? Detail { get; init; }
 
+    /// <summary>PC のフォルダーの更新日時（並べ替えの追加日・更新日に使う。ファイルの行と同じ。2026-11-20）。</summary>
+    public DateTime ModifiedUtc { get; init; }
+
     /// <summary>
     /// PC のフォルダーが登録したフォルダー（ルート）の中にあるときの、ライブラリでの場所。扱い・年齢区分などのフォルダーの設定はここに付ける。
     /// </summary>
