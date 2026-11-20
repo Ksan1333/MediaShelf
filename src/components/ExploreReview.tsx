@@ -1,7 +1,8 @@
 // 窯出しの「夜なべ」: 寝ている間に焼いた組み合わせを朝に見る。
 // - チェックする: 1 枚ずつ大きく出し、1〜5 のキー（6 で神。またはボタン）で★を付けると次へ進む。0 で★を外す、← → で前後。
-//   ★の理由（キャラが似ていない・破綻など）は、窯出しと同じ★1 の ▾ のプルダウンで付けられ、結果に要素ごとの数を出す（images.marks。2026-11-19）。
-//   理由を付けると★1 にする（次へは進まない。2026-11-20）
+//   評価の理由（悪い評価の理由: キャラが似ていない・破綻など。良い評価の理由: キャラが似ている・絵柄が好みなど）は、窯出しと同じ★の枠の右の ▾ の
+//   プルダウンで付けられ、結果に要素ごとの数を出す（images.marks。2026-11-19。良い評価の理由は 2026-11-20 に足した）。
+//   悪い評価の理由を付けると★1 にする（★1・★2 はそのまま。次へは進まない。2026-11-20）
 //   「飽きた」（★を付けずに次へ・次の夜なべで選びにくくする）は 2026-11-20 になくした
 //   「おすすめ順」なら、★を付けると分かることが多い順（まだ見込みの幅が広い LoRA・強さ・言葉を含む画像から。explore::rating_order）
 // - 結果: ★から、良かった組み合わせ・LoRA・強さ・言葉を見込みの高い順に並べる。「この組み合わせで焼く」で焼成の画面へ
@@ -10,7 +11,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { openMenu, toast } from "./Overlay";
 import { Icon } from "./icons";
 import { useFitHeight } from "../lib/useFitHeight";
-import { GOD, StarPicker, starText } from "./OutDetail";
+import { badMarkMakesStar1, GOD, markKind, StarPicker, starText } from "./OutDetail";
 import { api, fileUrl, type Combo, type ExploreBase, type ExploreImage, type ExploreRun, type ExploreStats, type FactorStat, type FirePreset } from "../lib/api";
 
 const shortName = (n: string) => n.split(/[\\/]/).pop()?.replace(/\.safetensors$/i, "") ?? n;
@@ -56,11 +57,17 @@ function StatRow({ s, label }: { s: FactorStat; label: string }) {
             ★{s.rated} / {s.images} 枚
           </span>
           {s.cracked > 0 && <span className="exr-nb">・ひび割れ {s.cracked}</span>}
-          {s.marks.slice(0, 3).map(([m, n]) => (
-            <span key={m} className="exr-nb exr-mark-count">
-              ・{m} {n}
-            </span>
-          ))}
+          {/* 評価の理由: 悪いもの（赤）と良いもの（緑）を、それぞれ多い順に 3 つまで（2026-11-20） */}
+          {(["bad", "good"] as const).flatMap((kind) =>
+            s.marks
+              .filter(([m]) => markKind(m) === kind)
+              .slice(0, 3)
+              .map(([m, n]) => (
+                <span key={m} className={`exr-nb exr-mark-count ${kind}`} title={kind === "bad" ? "悪い評価の理由（付けた枚数）" : "良い評価の理由（付けた枚数）"}>
+                  ・{m} {n}
+                </span>
+              )),
+          )}
         </span>
       </span>
     </div>
@@ -180,7 +187,10 @@ export function ExploreReview({ onUse, active }: { onUse: (preset: FirePreset) =
   );
   const ratingOf = (img: ExploreImage) => ratings[img.id] ?? img.rating;
   const marksOf = useCallback((img: ExploreImage) => marks[img.id] ?? img.marks, [marks]);
-  /** ★の理由を付け外しする（次へは進まない）。付けたら★1 にする（理由をいくつか付けられるよう、次へは進まない。外したときは★を変えない。2026-11-20） */
+  /**
+   * 評価の理由を付け外しする（理由をいくつか付けられるよう、次へは進まない）。悪い評価の理由を付けたら★1 にする（★がない・★3 以上・神のとき。
+   * ★1・★2 はそのまま）。良い評価の理由を付けたときと、外したときは★を変えない（2026-11-20）
+   */
   const toggleMark = async (img: ExploreImage, m: string) => {
     const now = marksOf(img);
     const adding = !now.includes(m);
@@ -188,11 +198,11 @@ export function ExploreReview({ onUse, active }: { onUse: (preset: FirePreset) =
     try {
       await api.setImageMarks(img.id, next);
     } catch (e) {
-      toast(`★の理由を付けられません: ${String(e)}`, "bad");
+      toast(`評価の理由を付けられません: ${String(e)}`, "bad");
       return;
     }
     setMarksState((s) => ({ ...s, [img.id]: next }));
-    if (adding && ratingOf(img) !== 1) void rate(img, 1, false);
+    if (adding && markKind(m) === "bad" && badMarkMakesStar1(ratingOf(img))) void rate(img, 1, false);
   };
 
   // キー: 1〜5 で★を付けて次へ（6 で神）、0 で外す、← → で前後
@@ -420,7 +430,7 @@ export function ExploreReview({ onUse, active }: { onUse: (preset: FirePreset) =
                     <span className="muted exr-count">
                       {index + 1} / {queue.length}
                     </span>
-                    {/* 窯出しと同じ★の部品。★1 の ▾ で★の理由を選ぶ（2026-11-20）。画像ごとに作り直して、開いたプルダウンを閉じる */}
+                    {/* 窯出しと同じ★の部品。★の枠の右の ▾ で評価の理由を選ぶ（2026-11-20）。画像ごとに作り直して、開いたプルダウンを閉じる */}
                     <StarPicker
                       key={cur.id}
                       value={ratingOf(cur)}
@@ -460,7 +470,7 @@ export function ExploreReview({ onUse, active }: { onUse: (preset: FirePreset) =
         ) : (
           <div className="exr-result">
             <p className="muted exr-how">
-              見込み = ★4 以上を「良い」（神は 2 倍）、★2 以下と棄却（ひび割れ）を「悪い」、★3 を半分ずつとして、良い割合を少ないうちは 50% に寄せて見積もったもの。かっこと細い線は 90% の幅です。★のない焼き上がりは、その夜なべを見た（★を付けたか棄却した画像が 1 枚でもある）なら棄却せずに残したものとして★3 と同じに数え、まだ見ていない夜なべでは数えません。★の理由は、LoRA・言葉ごとに多いものを 3 つまで出します。次の夜なべで「良かったものを多めに試す」にすると、見込みの高いものほど選ばれやすくなります。
+              見込み = ★4 以上を「良い」（神は 2 倍）、★2 以下と棄却（ひび割れ）を「悪い」、★3 を半分ずつとして、良い割合を少ないうちは 50% に寄せて見積もったもの。かっこと細い線は 90% の幅です。★のない焼き上がりは、その夜なべを見た（★を付けたか棄却した画像が 1 枚でもある）なら棄却せずに残したものとして★3 と同じに数え、まだ見ていない夜なべでは数えません。評価の理由は、LoRA・言葉ごとに悪いもの（赤）と良いもの（緑）を、多いものから 3 つまで出します。次の夜なべで「良かったものを多めに試す」にすると、見込みの高いものほど選ばれやすくなります。
             </p>
             <h3>良かった組み合わせ</h3>
             {stats.combos.length === 0 ? (

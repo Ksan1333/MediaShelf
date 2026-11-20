@@ -10,8 +10,21 @@ import { copyText } from "./viewerKit";
 import { WordsFix } from "./WordsFix";
 import { api, fileUrl, shortModelName, VERDICT_LABEL, type ImageRecord, type OutItem, type RerunMode, type Review, type SameRef, type Verdict } from "../lib/api";
 
-/** ★の理由の札（付けた文字のまま保存する） */
-export const EXPLORE_MARKS = ["キャラが似ていない", "破綻（手・顔・体）", "絵柄が合わない", "構図・ポーズがいまいち", "画質が粗い"];
+/**
+ * 評価の理由（付けた文字のまま images.marks に保存する。★の枠の右の ▾ で選ぶ）。2026-11-20 に良い評価の理由を足した。
+ * 悪いものと良いものは同じ順に並べ、行ごとに対にする（似ていない ↔ 似ている など）
+ */
+export const BAD_MARKS = ["キャラが似ていない", "破綻（手・顔・体）", "絵柄が合わない", "構図・ポーズがいまいち", "画質が粗い"];
+export const GOOD_MARKS = ["キャラが似ている", "手・顔・体がきれい", "絵柄が好み", "構図・ポーズが良い", "画質がきれい"];
+/** 評価の理由のすべて（悪い評価の理由・良い評価の理由の順） */
+export const EXPLORE_MARKS = [...BAD_MARKS, ...GOOD_MARKS];
+/** 理由の種類（悪い・良い。どちらでもない文字は null） */
+export const markKind = (m: string): "bad" | "good" | null => (BAD_MARKS.includes(m) ? "bad" : GOOD_MARKS.includes(m) ? "good" : null);
+/**
+ * 悪い評価の理由を付けたとき、★1 にするか（★がない・★3 以上・神なら★1 に。★1・★2 はもう悪い評価なのでそのまま）。
+ * 良い評価の理由を付けたときと、理由を外したときは★を変えない（2026-11-20）
+ */
+export const badMarkMakesStar1 = (rating: number) => rating === 0 || rating >= 3;
 
 /** 焼いた画像への操作（窯出しの画面が持ち、右の欄とビュワーで同じものを使う） */
 export interface ImageOps {
@@ -179,7 +192,7 @@ function StarGlyph() {
 
 /**
  * ★（押すと付ける。同じ★をもう一度押すと外す）。onHover で、ポインター・フォーカスのある★を知らせる。
- * ★は 1 つずつ札（.star-box）に入れ、★1 と ▾（★の理由のプルダウン）は同じ札に入れる。
+ * ★1〜神を 1 つの枠（.star-frame）にまとめ、中を★ごとの札（.star-box）に細い線で区切る。▾（評価の理由のプルダウン）は枠の右に置く（2026-11-20）。
  * ポインター・フォーカスのある★までを光らせ、押すと外れる★は灰色に戻して、押すとどうなるかを先に見せる（2026-11-20）
  */
 export function StarPicker({
@@ -202,7 +215,7 @@ export function StarPicker({
   god?: boolean;
   /** ★の説明（ポインターを乗せたときの★の付け方の目安）を出すか。画像・動画の★だけ */
   guide?: boolean;
-  /** 付けている印。onMark があれば、★1 の右に ▾ を出して印を選べる */
+  /** 付けている評価の理由。onMark があれば、★の枠の右に ▾ を出して理由を選べる */
   marks?: string[];
   onMark?: (mark: string) => void;
 }) {
@@ -217,14 +230,19 @@ export function StarPicker({
   const pop = useRef<HTMLDivElement>(null);
   // 下に入りきらず、上のほうが広ければ上に開く（ビュワーの下の帯・夜なべのチェックなど、下が切れる所で）
   const [up, setUp] = useState(false);
+  // 上にも下にも入りきらなければ、広いほうに収まる高さにして中をスクロールする（理由が 10 個あって背が高いので）
+  const [maxH, setMaxH] = useState<number | null>(null);
   useLayoutEffect(() => {
     if (!open || !box.current || !pop.current) return;
     const r = box.current.getBoundingClientRect();
     const area = visibleArea(box.current);
-    const need = pop.current.offsetHeight + 8;
+    const need = pop.current.scrollHeight + 8;
     const below = area.bottom - r.bottom;
     const above = r.top - area.top;
-    setUp(below < need && above > below);
+    const goUp = below < need && above > below;
+    setUp(goUp);
+    const room = (goUp ? above : below) - 8;
+    setMaxH(room < need ? Math.max(160, room) : null);
   }, [open]);
   // 外を押すか Esc で閉じる
   useEffect(() => {
@@ -248,21 +266,29 @@ export function StarPicker({
   useEffect(() => {
     if (disabled) setOpen(false);
   }, [disabled]);
-  // ▾ で選ぶのは★の理由（前の版の「飽きた」は 2026-11-20 になくした。DB に残っていても読まない）
+  // ▾ で選ぶのは評価の理由（前の版の「飽きた」は 2026-11-20 になくした。DB に残っていても読まない）
   const have = (marks ?? []).filter((m) => EXPLORE_MARKS.includes(m));
+  const badHave = have.filter((m) => markKind(m) === "bad");
+  const goodHave = have.filter((m) => markKind(m) === "good");
+  // ▾ の上の数の色: 悪い評価の理由だけなら赤、良い評価の理由だけなら緑、両方なら橙
+  const countKind = badHave.length > 0 && goodHave.length > 0 ? "" : badHave.length > 0 ? " bad" : " good";
+  const markTitle =
+    have.length === 0
+      ? "評価の理由を選ぶ（悪い評価の理由は、付けると★1 にします）"
+      : [badHave.length > 0 ? `悪い評価の理由: ${badHave.join("・")}` : "", goodHave.length > 0 ? `良い評価の理由: ${goodHave.join("・")}` : ""].filter(Boolean).join("\n");
   const markButton = onMark && (
     <button
       type="button"
       className={`stars-more${have.length > 0 ? " on" : ""}`}
-      aria-label="★1 の理由を選ぶ（付けると★1 にします）"
+      aria-label="評価の理由を選ぶ（悪い評価の理由は、付けると★1 にします）"
       aria-haspopup="listbox"
       aria-expanded={open}
       disabled={disabled}
-      title={have.length > 0 ? `付けている理由: ${have.join("・")}` : "★1 の理由を選ぶ（付けると★1 にします）"}
+      title={markTitle}
       onClick={() => setOpen((v) => !v)}
       onMouseEnter={() => hover(null)}
     >
-      {have.length > 0 && <span className="stars-more-count">{have.length}</span>}
+      {have.length > 0 && <span className={`stars-more-count${countKind}`}>{have.length}</span>}
       <svg className="stars-more-chevron" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
         <path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
@@ -293,68 +319,81 @@ export function StarPicker({
       aria-label={god ? "評価（1〜5 のキーと、神は 6 のキーでも付けられます）" : "評価"}
       onMouseLeave={() => hover(null)}
     >
-      {[1, 2, 3, 4, 5].map((n) => {
-        const star = (
-          <button
-            key={n}
-            type="button"
-            className={`star${n <= value ? " on" : ""}${lit(n) ? " pv" : ""}`}
-            aria-label={guide ? `星${n}（${ratingName(n)}）` : `星${n}`}
-            aria-pressed={n === value}
-            disabled={disabled}
-            title={starTitle(n)}
-            onClick={() => rate(n)}
-            onMouseEnter={() => hover(n)}
-            onFocus={() => hover(n)}
-            onBlur={() => hover(null)}
-          >
-            <StarGlyph />
-          </button>
-        );
-        // ★1 と ▾ は 1 つの札に入れる
-        return n === 1 && markButton ? (
-          <span key={n} className={`${boxClass(n)} with-more${open ? " open" : ""}`}>
-            {star}
-            {markButton}
-          </span>
-        ) : (
+      {/* ★1〜神を 1 つの枠にまとめる（中は★ごとの札に細い線で区切る） */}
+      <span className="star-frame">
+        {[1, 2, 3, 4, 5].map((n) => (
           <span key={n} className={boxClass(n)}>
-            {star}
-          </span>
-        );
-      })}
-      {god && (
-        <span className={`star-box god-box${value >= GOD ? " on" : ""}${previewing && hov === GOD ? " pv" : ""}`}>
-          <button
-            type="button"
-            className={`god${value >= GOD ? " on" : ""}${previewing && hov === GOD ? " pv" : ""}`}
-            aria-label="神（★5 を超えるとっておき）"
-            aria-pressed={value >= GOD}
-            disabled={disabled}
-            title={value >= GOD ? "神（もう一度押すと外す）" : `神: ${RATING_GUIDE[0].rule}`}
-            onClick={() => rate(GOD)}
-            onMouseEnter={() => hover(GOD)}
-            onFocus={() => hover(GOD)}
-            onBlur={() => hover(null)}
-          >
-            神
-          </button>
-        </span>
-      )}
-      {open && onMark && (
-        <div ref={pop} className={`stars-pop${up ? " up" : ""}`} role="listbox" aria-multiselectable="true" aria-label="★の理由">
-          <div className="stars-pop-label">★1 の理由（いくつでも。付けると★1 に）</div>
-          {EXPLORE_MARKS.map((m) => (
-            <button key={m} type="button" role="option" className="stars-pop-item" aria-selected={have.includes(m)} onClick={() => onMark(m)}>
-              <span className="stars-pop-check" aria-hidden="true">
-                {have.includes(m) && (
-                  <svg width="12" height="12" viewBox="0 0 12 12">
-                    <path d="M2.5 6.2 5 8.6 9.6 3.6" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
-                  </svg>
-                )}
-              </span>
-              {m}
+            <button
+              type="button"
+              className={`star${n <= value ? " on" : ""}${lit(n) ? " pv" : ""}`}
+              aria-label={guide ? `星${n}（${ratingName(n)}）` : `星${n}`}
+              aria-pressed={n === value}
+              disabled={disabled}
+              title={starTitle(n)}
+              onClick={() => rate(n)}
+              onMouseEnter={() => hover(n)}
+              onFocus={() => hover(n)}
+              onBlur={() => hover(null)}
+            >
+              <StarGlyph />
             </button>
+          </span>
+        ))}
+        {god && (
+          <span className={`star-box god-box${value >= GOD ? " on" : ""}${previewing && hov === GOD ? " pv" : ""}`}>
+            <button
+              type="button"
+              className={`god${value >= GOD ? " on" : ""}${previewing && hov === GOD ? " pv" : ""}`}
+              aria-label="神（★5 を超えるとっておき）"
+              aria-pressed={value >= GOD}
+              disabled={disabled}
+              title={value >= GOD ? "神（もう一度押すと外す）" : `神: ${RATING_GUIDE[0].rule}`}
+              onClick={() => rate(GOD)}
+              onMouseEnter={() => hover(GOD)}
+              onFocus={() => hover(GOD)}
+              onBlur={() => hover(null)}
+            >
+              神
+            </button>
+          </span>
+        )}
+      </span>
+      {/* 枠の右に ▾（評価の理由） */}
+      {markButton}
+      {open && onMark && (
+        <div
+          ref={pop}
+          className={`stars-pop${up ? " up" : ""}`}
+          style={maxH != null ? { maxHeight: maxH, overflowY: "auto" } : undefined}
+          role="listbox"
+          aria-multiselectable="true"
+          aria-label="評価の理由"
+        >
+          {(
+            [
+              ["bad", "悪い評価の理由", "付けると★1 に", "付けると、★がないか★3 以上・神なら★1 にします（★1・★2 はもう悪い評価なので、そのまま）", BAD_MARKS],
+              ["good", "良い評価の理由", "★はそのまま", "付けても★は変えません", GOOD_MARKS],
+            ] as const
+          ).map(([kind, label, note, tip, list]) => (
+            <div key={kind} className={`stars-pop-group ${kind}`} role="group" aria-label={`${label}（${note}）`}>
+              {/* 見出しと、付けると★がどうなるかの短い注記（くわしくはポインターを乗せたときの説明に） */}
+              <div className={`stars-pop-label ${kind}`} title={tip}>
+                {label}
+                <span className="stars-pop-note">{note}</span>
+              </div>
+              {list.map((m) => (
+                <button key={m} type="button" role="option" className={`stars-pop-item ${kind}`} aria-selected={have.includes(m)} onClick={() => onMark(m)}>
+                  <span className="stars-pop-check" aria-hidden="true">
+                    {have.includes(m) && (
+                      <svg width="12" height="12" viewBox="0 0 12 12">
+                        <path d="M2.5 6.2 5 8.6 9.6 3.6" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
+                      </svg>
+                    )}
+                  </span>
+                  {m}
+                </button>
+              ))}
+            </div>
           ))}
         </div>
       )}
@@ -420,9 +459,10 @@ export function OutImageDetail({ img, ops, onView }: { img: ImageRecord; ops: Im
             {hoverStar != null && <RatingGuide value={img.rating} hover={hoverStar} float />}
           </div>
           {img.marks.length > 0 && (
-            <div className="detail-marks" aria-label="付けている印">
+            <div className="detail-marks" aria-label="付けている評価の理由">
+              {/* 悪い評価の理由は赤、良い評価の理由は緑（2026-11-20） */}
               {img.marks.map((m) => (
-                <span key={m} className="chip out-mark-chip">
+                <span key={m} className={`chip out-mark-chip${markKind(m) ? ` ${markKind(m)}` : ""}`} title={markKind(m) === "bad" ? "悪い評価の理由" : markKind(m) === "good" ? "良い評価の理由" : undefined}>
                   {m}
                 </span>
               ))}

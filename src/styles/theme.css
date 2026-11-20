@@ -2202,36 +2202,73 @@ kbd {
 }
 
 /* ---- ★の部品（StarPicker: 窯出しの右の欄・ビュワー・まとめて★・夜なべのチェック・動画・レシピ）。2026-11-20 に作り直した ----
- * ★は 1 つずつ角丸の札に入れ、★1 と ▾（★の理由のプルダウン）は同じ札に、神も札に入れる。
- * 札の枠は ::after で子のボタンの上に描く（ポインターを乗せたボタンの地で、枠が消えたり欠けたりしないように）。
+ * ★1〜神を 1 つの角丸の枠（.star-frame）にまとめ、中を細い線で★ごとの札（.star-box）に区切る。
+ * ▾（評価の理由のプルダウン）は、枠の右に別の札で置く（2026-11-20。前は★1 と同じ札に入れていた）。
+ * 枠は ::after で子のボタンの上に描き、区切りの線も ::before で札の地の上に描く（ポインターを乗せたボタンの地で、線が消えたり欠けたりしないように）。
  * ポインター・フォーカスのある★までを金色に光らせ（.pv）、そのとき外れる★は灰色に戻して、押すとどうなるかを先に見せる。
  * 付いている★の札は金色にうっすら染める。神は付けると金のグラデーションの札になる */
 .star-picker {
   position: relative;
   display: inline-flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 5px;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.star-frame {
+  position: relative;
+  display: inline-flex;
+  align-items: stretch;
+  border-radius: 12px;
+}
+
+.star-frame::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border: 1px solid var(--line);
+  border-radius: inherit;
+  pointer-events: none;
 }
 
 .star-box {
   position: relative;
   display: inline-flex;
   align-items: stretch;
-  border-radius: 10px;
   transition:
     background-color 0.15s ease,
     box-shadow 0.15s ease;
 }
 
-.star-box::after {
+/* 札の区切り（2 つ目からの札の左に細い線）。付いている★どうし・光っている★どうしの間は金色に */
+.star-box + .star-box::before {
   content: "";
   position: absolute;
-  inset: 0;
-  border: 1px solid var(--line);
-  border-radius: inherit;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 1;
+  width: 1px;
+  background: var(--line);
   pointer-events: none;
-  transition: border-color 0.15s ease;
+  transition: background-color 0.15s ease;
+}
+
+.star-box.on + .star-box.on::before,
+.star-box.pv + .star-box.pv::before {
+  background: var(--star-line);
+}
+
+/* 枠の端の札だけ角を丸める（中のボタンも同じ角にする） */
+.star-box:first-child {
+  border-top-left-radius: 12px;
+  border-bottom-left-radius: 12px;
+}
+
+.star-box:last-child {
+  border-top-right-radius: 12px;
+  border-bottom-right-radius: 12px;
 }
 
 .star-box > button {
@@ -2243,24 +2280,13 @@ kbd {
   margin: 0;
   padding: 0;
   border: none;
-  border-radius: 0;
+  border-radius: inherit;
   background: transparent;
   color: var(--star-off);
   cursor: pointer;
   transition:
     color 0.15s ease,
     background-color 0.15s ease;
-}
-
-/* 札の角は、端のボタンだけ丸める（★1 と ▾ の札では、★1 が左、▾ が右） */
-.star-box > button:first-child {
-  border-top-left-radius: inherit;
-  border-bottom-left-radius: inherit;
-}
-
-.star-box > button:last-child {
-  border-top-right-radius: inherit;
-  border-bottom-right-radius: inherit;
 }
 
 .star-box > button:focus-visible {
@@ -2300,10 +2326,6 @@ kbd {
   background: var(--star-tint);
 }
 
-.star-box.on::after {
-  border-color: var(--star-line);
-}
-
 .star-box > button.star.on {
   color: var(--star-on);
 }
@@ -2316,10 +2338,6 @@ kbd {
 /* ポインター・フォーカスのある★まで（押すと付く★） */
 .star-box.pv {
   background: var(--star-tint-hi);
-}
-
-.star-box.pv::after {
-  border-color: var(--star-on);
 }
 
 .star-box > button.star.pv {
@@ -2342,8 +2360,8 @@ kbd {
   box-shadow: none;
 }
 
-.star-picker.previewing .star-box.on:not(.pv)::after {
-  border-color: var(--line);
+.star-picker.previewing .star-box.on:not(.pv)::before {
+  background: var(--line);
 }
 
 .star-picker.previewing .star-box > button.star.on:not(.pv) {
@@ -2355,11 +2373,7 @@ kbd {
   filter: none;
 }
 
-/* 神（★5 の上）。★の札と少し離す */
-.god-box {
-  margin-left: 3px;
-}
-
+/* 神（★5 の上。枠の右の端） */
 .star-box > button.god,
 .star-picker.small .star-box > button.god {
   width: auto;
@@ -2388,10 +2402,6 @@ kbd {
     inset 0 1px 0 rgb(255 255 255 / 0.35);
 }
 
-.god-box.on::after {
-  border-color: rgb(255 255 255 / 0.18);
-}
-
 .star-box > button.god.on {
   color: #1a0e06;
 }
@@ -2400,35 +2410,55 @@ kbd {
   color: var(--sub);
 }
 
-/* ▾（★の理由を選ぶ）。★1 と同じ札の右に、細い線で区切って置く。理由を付けていれば数を出す */
-.star-box > button.stars-more {
+/* ▾（評価の理由を選ぶ）。★の枠の右に、同じ高さの角丸の札で置く。理由を付けていれば数を出す（2026-11-20） */
+.star-picker > button.stars-more {
+  display: inline-flex;
   flex-direction: column;
+  align-items: center;
+  justify-content: center;
   gap: 2px;
-  width: 22px;
-  border-left: 1px solid var(--line);
+  width: 30px;
+  min-height: 36px;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: transparent;
   color: var(--sub);
+  cursor: pointer;
+  transition:
+    color 0.15s ease,
+    background-color 0.15s ease,
+    border-color 0.15s ease;
 }
 
-.star-picker.small .star-box > button.stars-more {
-  width: 20px;
+.star-picker.small > button.stars-more {
+  width: 26px;
+  min-height: 34px;
 }
 
-.star-box > button.stars-more:not(:disabled):hover {
+.star-picker > button.stars-more:not(:disabled):hover {
   background: var(--panel-2);
   color: var(--text);
 }
 
-.star-box > button.stars-more.on {
+.star-picker > button.stars-more:disabled {
+  cursor: default;
+}
+
+.star-picker > button.stars-more:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.star-picker > button.stars-more.on {
   color: var(--accent-text);
 }
 
-.star-box > button.stars-more[aria-expanded="true"] {
+.star-picker > button.stars-more[aria-expanded="true"] {
+  border-color: var(--accent);
   background: var(--accent-soft);
   color: var(--accent-text);
-}
-
-.star-box.with-more.open::after {
-  border-color: var(--accent);
 }
 
 .stars-more-chevron {
@@ -2453,8 +2483,19 @@ kbd {
   text-align: center;
 }
 
-/* ▾ で開くプルダウン（すりガラス。★の理由を縦に並べ、選んだものはチェックボックスに ✓）。
- * 下に入りきらなければ上に開く（.up。ビュワーの下の帯・夜なべのチェックなど） */
+/* 数の色: 悪い評価の理由だけなら赤、良い評価の理由だけなら緑（両方なら橙のまま） */
+.stars-more-count.bad {
+  background: var(--bad);
+  color: var(--bg);
+}
+
+.stars-more-count.good {
+  background: var(--good);
+  color: var(--bg);
+}
+
+/* ▾ で開くプルダウン（すりガラス。評価の理由を悪い・良いに分けて縦に並べ、選んだものはチェックボックスに ✓）。
+ * 下に入りきらなければ上に開く（.up。ビュワーの下の帯・夜なべのチェックなど）。どちらにも入りきらなければ中をスクロールする（max-height は部品が決める） */
 .stars-pop {
   position: absolute;
   z-index: 30;
@@ -2463,7 +2504,7 @@ kbd {
   min-width: 236px;
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 0;
   padding: 6px;
   border: 1px solid var(--line);
   border-radius: 14px;
@@ -2482,17 +2523,51 @@ kbd {
   animation-name: float-in-up;
 }
 
+.stars-pop-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+/* 見出し（悪い評価の理由は赤、良い評価の理由は緑）。良い評価の理由の上に区切りの線 */
 .stars-pop-label {
-  padding: 4px 8px 6px;
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 4px 8px 5px;
   color: var(--sub);
   font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* 見出しの右の短い注記（付けると★1 に・★はそのまま） */
+.stars-pop-note {
+  margin-left: auto;
+  color: var(--sub);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.stars-pop-label.bad {
+  color: var(--bad);
+}
+
+.stars-pop-label.good {
+  color: var(--good);
+}
+
+.stars-pop-group + .stars-pop-group {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--line);
 }
 
 .stars-pop-item {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 8px 12px 8px 8px;
+  padding: 5px 12px 5px 8px;
   border: none;
   border-radius: 9px;
   background: transparent;
@@ -2529,6 +2604,19 @@ kbd {
 .stars-pop-item[aria-selected="true"] .stars-pop-check {
   border-color: var(--accent);
   background: var(--accent);
+}
+
+/* 付けている理由のチェックは、悪い評価の理由なら赤、良い評価の理由なら緑 */
+.stars-pop-item.bad[aria-selected="true"] .stars-pop-check {
+  border-color: var(--bad);
+  background: var(--bad);
+  color: var(--bg);
+}
+
+.stars-pop-item.good[aria-selected="true"] .stars-pop-check {
+  border-color: var(--good);
+  background: var(--good);
+  color: var(--bg);
 }
 
 /* 浮かぶもの（プルダウン・メニュー）が開くときの動き */
@@ -8837,6 +8925,13 @@ button.pot {
 .exr-mark-count {
   color: var(--sub);
 }
+/* 評価の理由: 悪いものは赤、良いものは緑（2026-11-20） */
+.exr-mark-count.bad {
+  color: var(--bad);
+}
+.exr-mark-count.good {
+  color: var(--good);
+}
 .exr-chip-lora strong {
   color: var(--accent-text);
 }
@@ -9196,6 +9291,17 @@ button.pot {
   color: var(--accent-text);
   box-shadow: inset 0 0 0 1px var(--accent);
   background: transparent;
+}
+
+/* 悪い評価の理由は赤、良い評価の理由は緑（2026-11-20） */
+.out-mark-chip.bad {
+  color: var(--bad);
+  box-shadow: inset 0 0 0 1px var(--bad);
+}
+
+.out-mark-chip.good {
+  color: var(--good);
+  box-shadow: inset 0 0 0 1px var(--good);
 }
 
 /* 素材の一覧カード: 窓の高さに収め、中の一覧だけをスクロールする（高さは useFitHeight。2026-11-19） */

@@ -18,7 +18,7 @@ import { CharactersPanel } from "../components/CharactersPanel";
 import { ComparePanel } from "../components/ComparePanel";
 import { ImageFilterBar } from "../components/ImageFilterBar";
 import { Icon } from "../components/icons";
-import { fmtShot, GOD, starText, OutImageDetail, OutPickedSummary, type BulkOps, type ImageOps } from "../components/OutDetail";
+import { badMarkMakesStar1, fmtShot, GOD, markKind, starText, OutImageDetail, OutPickedSummary, type BulkOps, type ImageOps } from "../components/OutDetail";
 import { OutViewer } from "../components/OutViewer";
 import { ask, openMenu, toast, type MenuItem } from "../components/Overlay";
 import { type ModelCtx } from "../components/RefInfo";
@@ -588,13 +588,16 @@ export function KilnOutScreen({ connected, settings, onSettingsSaved, onRegenera
     }
   }
 
-  /** ★の理由の印を付ける・外す。付けたら★1 にする（★の理由は★1 の理由。外したときは★を変えない。2026-11-20） */
+  /**
+   * 評価の理由を付ける・外す。悪い評価の理由を付けたら★1 にする（★がない・★3 以上・神のとき。★1・★2 はそのまま。badMarkMakesStar1）。
+   * 良い評価の理由を付けたときと、外したときは★を変えない（2026-11-20）
+   */
   async function toggleMark(img: ImageRecord, mark: string) {
     const have = img.marks ?? [];
     const adding = !have.includes(mark);
     const next = adding ? [...have, mark] : have.filter((m) => m !== mark);
     patchImage(img.id, { marks: next });
-    if (adding && img.rating !== 1) void rate(img, 1, false);
+    if (adding && markKind(mark) === "bad" && badMarkMakesStar1(img.rating)) void rate(img, 1, false);
     try {
       await api.setImageMarks(img.id, next);
     } catch (e) {
