@@ -423,6 +423,26 @@ public sealed class MoveExecutionTests : IDisposable
         Assert.Contains("移せませんでした", shell.StatusText);
     }
 
+    /// <summary>
+    /// 2026-11-20: 操作の記録（operations.jsonl）をほかのプログラムが開いたままで書けないときは、例外で抜けずに「移せませんでした」を出し、
+    /// 作品は新着の整理に残す（前は例外がそのまま抜けて何も知らせなかった。crash.log の「画面の処理の例外」）。中断した操作の一覧も、読めなければ前のまま。
+    /// </summary>
+    [Fact]
+    public async Task InboxDestination_WhenTheJournalCannotBeWritten_ReportsItAndKeepsTheWork()
+    {
+        var shell = InboxShell(new Dialogs());
+        var video = shell.Works.Single(w => w.Work.SourcePath == VideoPath);
+        shell.SelectedItem = video;
+        Directory.CreateDirectory(Path.GetDirectoryName(_journal.FilePath)!);
+
+        using (new FileStream(_journal.FilePath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+            await shell.MoveToCommand.ExecuteAsync(Anime(shell));
+
+        Assert.True(File.Exists(Full(VideoPath)));
+        Assert.Contains(shell.Works, w => w.Work.Id == video.Work.Id);
+        Assert.Contains("移せませんでした", shell.StatusText);
+    }
+
     [Fact]
     public void Destinations_SkipInboxFolders_HiddenMedia_AndDuplicates()
     {

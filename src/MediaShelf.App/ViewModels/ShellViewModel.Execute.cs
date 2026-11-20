@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MediaShelf.App.Services;
@@ -64,7 +65,18 @@ public sealed partial class ShellViewModel
                     var label = $"移動中 {i + 1:N0} / {works.Count:N0}: {work.Title}";
                     ((IProgress<string>)status).Report(label);
                     var bytes = new Progress<long>(done => ((IProgress<string>)status).Report($"{label}（{MoveExecutor.FormatBytes(done)}）"));
-                    results.Add((work, _library.MoveWorkTo(work, destination.RootId, destination.RelativePath, roots, busy.Contains(work.Id), bytes)));
+                    MoveResult result;
+                    try
+                    {
+                        result = _library.MoveWorkTo(work, destination.RootId, destination.RelativePath, roots, busy.Contains(work.Id), bytes);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        // 2026-11-20: 1 件が例外（記録のファイルに書けないなど）で終わっても、ほかの作品の結果は一覧に反映して、移せなかったことを出す
+                        // （前は例外がそのまま抜けて、先に移せた作品も一覧では古い場所のままになり、何も知らせなかった）
+                        result = new MoveResult($"移動できませんでした: {ex.Message}");
+                    }
+                    results.Add((work, result));
                 }
             });
         }
@@ -151,7 +163,19 @@ public sealed partial class ShellViewModel
         PublishLibrary(ids); // 2026-11-18: タブを分けた窓にも知らせる
     }
 
-    private async Task LoadInterruptedAsync() => FillInterrupted(await Task.Run(_library.FindInterrupted));
+    private async Task LoadInterruptedAsync()
+    {
+        IReadOnlyList<InterruptedOperation> list;
+        try
+        {
+            list = await Task.Run(_library.FindInterrupted);
+        }
+        catch (IOException)
+        {
+            return; // 2026-11-20: 記録をほかのプログラムが開いたままで読めないときは、前の一覧のままにする（移した結果の反映を止めない）
+        }
+        FillInterrupted(list);
+    }
 
     /// <summary>同期で読む（画面書き出し・テスト用）。</summary>
     public void LoadInterrupted() => FillInterrupted(_library.FindInterrupted());

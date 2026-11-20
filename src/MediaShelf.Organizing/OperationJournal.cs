@@ -18,6 +18,11 @@ public sealed class OperationJournal(string path)
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
+    /// <summary>ほかのプログラムが開いていて書けないときに試す回数と、試す間隔（合わせて約 0.5 秒待つ）。</summary>
+    private const int AppendAttempts = 10;
+
+    private static readonly TimeSpan AppendRetryDelay = TimeSpan.FromMilliseconds(50);
+
     private readonly Lock _gate = new();
 
     public string FilePath { get; } = Path.GetFullPath(path);
@@ -28,21 +33,48 @@ public sealed class OperationJournal(string path)
         lock (_gate)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-            using var stream = new FileStream(FilePath, FileMode.Append, FileAccess.Write, FileShare.Read);
-            using var writer = new StreamWriter(stream);
-            writer.Write(line);
-            writer.Flush();
-            stream.Flush(flushToDisk: true);
+            // 2026-11-20: ウイルス対策・バックアップのコピーなど、ほかのプログラムが一瞬だけ開いていることがあるので、少し待って何回か試す
+            // （ずっと開かれたままなら、待ち続けずに例外を返す。移動の側は「移せませんでした」にする）
+            for (var attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    using var stream = new FileStream(FilePath, FileMode.Append, FileAccess.Write, FileShare.Read);
+                    using var writer = new StreamWriter(stream);
+                    writer.Write(line);
+                    writer.Flush();
+                    stream.Flush(flushToDisk: true);
+                    return;
+                }
+                catch (IOException ex) when (attempt < AppendAttempts && IsSharingViolation(ex))
+                {
+                    Thread.Sleep(AppendRetryDelay);
+                }
+            }
         }
     }
+
+    /// <summary>ほかのプログラムが開いているために開けなかったか（ERROR_SHARING_VIOLATION・ERROR_LOCK_VIOLATION）。</summary>
+    private static bool IsSharingViolation(IOException ex) => (ex.HResult & 0xFFFF) is 32 or 33;
 
     public IReadOnlyList<JournalEntry> ReadAll()
     {
         if (!File.Exists(FilePath))
             return [];
-        return File.ReadLines(FilePath)
-            .Where(l => l.Length > 0)
-            .Select(l => JsonSerializer.Deserialize<JournalEntry>(l, Options)!)
-            .ToList();
+        // 2026-11-20: 読んでいる間も書けるように開く。前は FileShare.Read で開いていたので、移し終わるたびに「中断した操作」を探して
+        // 記録を読んでいる間に次の移動が予定を書こうとすると、「別のプロセスが使用中」で失敗して移せなかった（crash.log の「画面の処理の例外」）。
+        // 書いている途中の行を読まないように、書くときと同じロックの中で行を読む（解析はロックの外で。記録は数 MB になるので、1 つの文字列にはしない）
+        var lines = new List<string>();
+        lock (_gate)
+        {
+            using var stream = new FileStream(FilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(stream);
+            while (reader.ReadLine() is { } line)
+            {
+                if (line.Length > 0)
+                    lines.Add(line);
+            }
+        }
+        return lines.Select(l => JsonSerializer.Deserialize<JournalEntry>(l, Options)!).ToList();
     }
 }
