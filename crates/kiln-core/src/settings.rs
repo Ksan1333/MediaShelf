@@ -173,6 +173,60 @@ pub fn clean_lora_groups(groups: Vec<SavedLoraGroup>) -> Vec<SavedLoraGroup> {
     out
 }
 
+/// 1 つの LoRA は 1 つの組にだけ入れる（2026-11-20）。保存する前の組（before）と保存する組（after。clean_lora_groups で整えたもの）を比べ、
+/// LoRA がほかの組にも入ることになる保存を断る（その LoRA の入っている組の数が 2 以上で、前より増えるとき）。
+/// 前から 2 つ以上の組に入っているもの（この決まりの前に入れたもの）は、数が増えなければそのまま保存できる（並べ替え・名前の変更・ほかの LoRA の出し入れ）。
+/// 組から外してほかの組に入れる（移す）のはよい
+pub fn check_lora_groups(before: &[SavedLoraGroup], after: &[SavedLoraGroup]) -> Result<(), String> {
+    use std::collections::{HashMap, HashSet};
+    let key = |s: &str| s.trim().replace('\\', "/").to_lowercase();
+    let lower = |s: &str| s.trim().to_lowercase();
+    // LoRA ごとの、入っている組の名前（同じ組の中の重なりは 1 つ）
+    let owners = |groups: &[SavedLoraGroup]| {
+        let mut m: HashMap<String, Vec<String>> = HashMap::new();
+        for g in groups {
+            let mut seen = HashSet::new();
+            for l in &g.loras {
+                if seen.insert(key(l)) {
+                    m.entry(key(l)).or_default().push(g.name.clone());
+                }
+            }
+        }
+        m
+    };
+    let was = owners(before);
+    let now = owners(after);
+    for g in after {
+        // この組に前から入っていたもの（同じ名前の組。名前を変えた組では、どれも新しく入れたものとみなす）
+        let had: HashSet<String> = before.iter().filter(|b| lower(&b.name) == lower(&g.name)).flat_map(|b| b.loras.iter().map(|l| key(l))).collect();
+        for l in &g.loras {
+            let k = key(l);
+            if had.contains(&k) {
+                continue;
+            }
+            let n = now.get(&k).map_or(0, Vec::len);
+            let b = was.get(&k).map_or(0, Vec::len);
+            if n > 1 && n > b {
+                // 前から入っていた組（なければ、ほかの組の最初）
+                let other = was
+                    .get(&k)
+                    .and_then(|v| v.first())
+                    .or_else(|| now.get(&k).and_then(|v| v.iter().find(|x| lower(x) != lower(&g.name))))
+                    .cloned()
+                    .unwrap_or_default();
+                return Err(format!("「{}」はもう「{}」に入っています。1 つの LoRA は 1 つの組にだけ入れられます", short_lora(l), other));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// LoRA の短い名前（フォルダーと .safetensors を除く）
+fn short_lora(l: &str) -> &str {
+    let base = l.trim().rsplit(|c| c == '/' || c == '\\').next().unwrap_or(l);
+    base.strip_suffix(".safetensors").unwrap_or(base)
+}
+
 /// ろくろ（画像から動画）の設定。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -557,6 +611,31 @@ mod tests {
                 g("Style", &["a.safetensors", "b.safetensors"]),
             ]
         );
+    }
+    #[test]
+    fn a_lora_goes_into_one_group_only() {
+        use super::{check_lora_groups, clean_lora_groups, SavedLoraGroup};
+        let g = |name: &str, loras: &[&str]| SavedLoraGroup { name: name.into(), loras: loras.iter().map(|s| s.to_string()).collect() };
+        let before = vec![g("絵柄", &["a/x.safetensors", "y.safetensors"]), g("キャラ", &["z.safetensors"])];
+        // 並べ替え・新しい LoRA を足す・ほかの組から外して移す はよい
+        assert!(check_lora_groups(&before, &[before[1].clone(), before[0].clone()]).is_ok());
+        assert!(check_lora_groups(&before, &[g("絵柄", &["a/x.safetensors", "y.safetensors", "w.safetensors"]), before[1].clone()]).is_ok());
+        assert!(check_lora_groups(&before, &[g("絵柄", &["a/x.safetensors"]), g("キャラ", &["z.safetensors", "y.safetensors"])]).is_ok());
+        // ほかの組に入っているものを足すのは断る（区切りと大文字・小文字の違いは同じとみなす）。どの LoRA がどの組に入っているかを知らせる
+        let err = check_lora_groups(&before, &clean_lora_groups(vec![before[0].clone(), g("キャラ", &["z.safetensors", "A\\X.safetensors"])])).unwrap_err();
+        assert!(err.contains("「X」はもう「絵柄」に入っています"), "{err}");
+        // 新しい組に入れるのも、名前を変えた組に入れるのも同じ
+        assert!(check_lora_groups(&before, &[before[0].clone(), before[1].clone(), g("ポーズ", &["y.safetensors"])]).is_err());
+        assert!(check_lora_groups(&before, &[before[0].clone(), g("キャラ2", &["z.safetensors", "y.safetensors"])]).is_err());
+        // 1 回の保存で、新しく 2 つの組に入れるのも断る
+        assert!(check_lora_groups(&[], &[g("A", &["q.safetensors"]), g("B", &["q.safetensors"])]).is_err());
+        // 前から 2 つの組に入っているもの（決まりの前のもの）は、並べ替えても名前を変えても残せる。3 つ目には入れられない
+        let old = vec![g("絵柄", &["x.safetensors"]), g("キャラ", &["x.safetensors"])];
+        assert!(check_lora_groups(&old, &[old[1].clone(), old[0].clone()]).is_ok());
+        assert!(check_lora_groups(&old, &[g("絵柄2", &["x.safetensors"]), g("キャラ", &["x.safetensors"])]).is_ok());
+        assert!(check_lora_groups(&old, &[old[0].clone(), old[1].clone(), g("ポーズ", &["x.safetensors"])]).is_err());
+        // 消すのはよい
+        assert!(check_lora_groups(&old, &[old[0].clone()]).is_ok());
     }
     #[test]
     fn finds_models_inside_the_portable_folder() {

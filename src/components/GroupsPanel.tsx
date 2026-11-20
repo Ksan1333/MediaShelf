@@ -4,6 +4,8 @@
 // 言葉の組はワイルドカード（夜なべの「言葉の組から ▾」で読み込む。本文に __名前__ と書いても使える）に入れる。
 // 夜なべのカードで名前を付けた組も、同じ所に入るので、ここに並ぶ。
 // 2026-11-19 に足した。
+// 1 つの LoRA は 1 つの組にだけ入れる（2026-11-20。lib/loraGroups）: ほかの組に入っている LoRA は、足す欄に灰色で出して選べず、
+// 「ジャンルから ▾」でも除く。前から 2 つの組に入っているもの（この決まりの前に入れたもの）は消さずに、印を付けて見せる。
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { useFitHeight } from "../lib/useFitHeight";
 import { ModelPicker, type PickerOption } from "./ModelPicker";
@@ -11,10 +13,7 @@ import { ask, openMenu, openMenuAt, toast, type MenuItem } from "./Overlay";
 import { WORD_PRESETS, parseOptions, wildcardName } from "./ExplorePanel";
 import { compareGenres } from "../lib/genre";
 import { api, previewsOf, shortModelName, type SavedLoraGroup, type Wildcard } from "../lib/api";
-
-/** LoRA の名前を比べる形（区切りの \ と /・大文字と小文字の違いは同じとみなす） */
-const loraKey = (s: string) => s.trim().replace(/\\/g, "/").toLowerCase();
-const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+import { loraGroupCounts, loraKey, loraOwners, sameGroupName as sameName, takenElsewhere, takenText } from "../lib/loraGroups";
 
 /** 編集中のもの。orig は元の名前（新しく作るときは null） */
 type Edit = { kind: "lora"; orig: string | null; name: string; loras: string[] } | { kind: "word"; orig: string | null; name: string; text: string };
@@ -94,6 +93,13 @@ export function GroupsPanel() {
   };
 
   const byKey = useMemo(() => new Map(options.map((o) => [loraKey(o.value), o])), [options]);
+  // LoRA ごとの、入っている組の数（2 以上なら、この決まりの前にほかの組にも入れたもの）
+  const groupCount = useMemo(() => loraGroupCounts(loraGroups), [loraGroups]);
+  // 直している組のほかの組に入っている LoRA と、その組の名前（足す欄では灰色にして選べなくする）
+  const editOrig = edit?.kind === "lora" ? edit.orig : null;
+  const owners = useMemo(() => loraOwners(loraGroups, editOrig), [loraGroups, editOrig]);
+  // 直している組に、保存したときから入っているもの（ほかの組との重なりは、これなら前からのもの＝黄色、ほかは新しく足したもの＝赤）
+  const origKeys = useMemo(() => new Set((editOrig ? (loraGroups.find((g) => sameName(g.name, editOrig))?.loras ?? []) : []).map(loraKey)), [loraGroups, editOrig]);
 
   /** 編集を始める（直している途中なら、捨ててよいか聞く） */
   const begin = async (next: Edit | null) => {
@@ -120,6 +126,14 @@ export function GroupsPanel() {
     try {
       const fresh = await api.getLoraGroups();
       if (fresh.some((x) => sameName(x.name, name) && !(e.orig && sameName(x.name, e.orig)))) return setError(`「${name}」という LoRA の組はもうあります。別の名前にしてください`);
+      // ほかの組に入っている LoRA は入れない（前からこの組にも入っていたものは残せる）
+      const before = e.orig ? (fresh.find((x) => sameName(x.name, e.orig!))?.loras ?? []) : [];
+      const taken = takenElsewhere(fresh, e.orig, e.loras, before);
+      if (taken.length > 0) {
+        // ほかの所（夜なべのカードなど）で組が変わっていることもあるので、読み直して、どの行がかぶったかを出す
+        setLoraGroups(fresh);
+        return setError(`${takenText(taken)}に入っています。1 つの LoRA は 1 つの組にだけ入れられるので、外してから保存してください`);
+      }
       const item = { name, loras: [...e.loras] };
       const at = e.orig ? fresh.findIndex((x) => sameName(x.name, e.orig!)) : -1;
       const list = at >= 0 ? fresh.map((x, j) => (j === at ? item : x)) : [...fresh, item];
@@ -148,16 +162,25 @@ export function GroupsPanel() {
       setError(`消せませんでした: ${String(err)}`);
     }
   }
-  /** ジャンル（絵柄・キャラなど）ごとの LoRA から、新しい組を作る */
+  /** ジャンル（絵柄・キャラなど）ごとの LoRA から、新しい組を作る（ほかの組に入っているものは除く） */
   const genreMenu = (ev: MouseEvent<HTMLButtonElement>) => {
     const r = ev.currentTarget.getBoundingClientRect();
     const byGenre = new Map<string, string[]>();
     for (const o of options) if (o.genre) byGenre.set(o.genre, [...(byGenre.get(o.genre) ?? []), o.value]);
     const genres = [...byGenre.entries()].sort((a, b) => compareGenres(a[0], b[0]));
+    const taken = loraOwners(loraGroups);
     const items: MenuItem[] =
       genres.length === 0
         ? [{ label: lorasRead ? "ジャンルの分かる LoRA がありません" : "手持ちの LoRA を読めませんでした", onSelect: () => {}, disabled: true }]
-        : genres.map(([g, list]) => ({ label: `ジャンル「${g}」の ${list.length} 個で作る`, onSelect: () => newLora(loraGroups.some((x) => sameName(x.name, g)) ? "" : g, list) }));
+        : genres.map(([g, list]): MenuItem => {
+            const free = list.filter((v) => !taken.has(loraKey(v)));
+            const skip = list.length - free.length;
+            if (free.length === 0) return { label: `ジャンル「${g}」の ${list.length} 個は、どれもほかの組に入っています`, onSelect: () => {}, disabled: true };
+            return {
+              label: `ジャンル「${g}」の ${free.length} 個で作る${skip > 0 ? `（ほかの組に入っている ${skip} 個は除く）` : ""}`,
+              onSelect: () => newLora(loraGroups.some((x) => sameName(x.name, g)) ? "" : g, free),
+            };
+          });
     openMenuAt(r.left, r.bottom + 4, items, ev.currentTarget);
   };
 
@@ -225,7 +248,7 @@ export function GroupsPanel() {
             <div className="groups-head-text">
               <h2 className="groups-title">LoRA の組</h2>
               <p className="muted" style={{ margin: 0 }}>
-                絵柄・キャラ・ポーズなど、まとめて使う LoRA。夜なべの「LoRA の組から ▾」で読み込みます。
+                絵柄・キャラ・ポーズなど、まとめて使う LoRA。夜なべの「LoRA の組から ▾」で読み込みます。1 つの LoRA は 1 つの組にだけ入れられます。
               </p>
             </div>
             <div className="row-actions">
@@ -245,6 +268,8 @@ export function GroupsPanel() {
             <ul className="wc-list">
               {loraGroups.map((g, gi) => {
                 const missing = lorasRead ? g.loras.filter((l) => !byKey.has(loraKey(l))).length : 0;
+                // この決まりの前に、ほかの組にも入れたもの
+                const dup = g.loras.filter((l) => (groupCount.get(loraKey(l)) ?? 0) > 1).length;
                 return (
                   <li key={g.name} className={`groups-row${loraDrag.dragging === gi ? " dragging" : ""}`} style={loraDrag.rowStyle(gi)}>
                     <Grip name={g.name} {...loraDrag.handle(gi, loraGroups.length)} />
@@ -256,7 +281,7 @@ export function GroupsPanel() {
                       onContextMenu={(e) =>
                         openMenu(e, [
                           { label: "編集", onSelect: () => openLora(g) },
-                          { label: "複製して作る", onSelect: () => newLora(`${g.name} のコピー`, [...g.loras]) },
+                          // 「複製して作る」はなくした（1 つの LoRA は 1 つの組にだけ入れるので、複製はどれも足せない。2026-11-20）
                           "separator",
                           { label: "上へ", onSelect: () => moveLoraGroup(gi, gi - 1), disabled: gi === 0 },
                           { label: "下へ", onSelect: () => moveLoraGroup(gi, gi + 1), disabled: gi === loraGroups.length - 1 },
@@ -269,6 +294,11 @@ export function GroupsPanel() {
                       <span className="wc-count">{g.loras.length}</span>
                       <span className="wc-preview">
                         {missing > 0 && <span className="groups-missing">{missing} 個は ComfyUI にない・</span>}
+                        {dup > 0 && (
+                          <span className="groups-dup" title="1 つの LoRA は 1 つの組にだけ入れる決まりの前に、ほかの組にも入れたもの。組を開くと、どれか分かります">
+                            {dup} 個はほかの組にも入っている・
+                          </span>
+                        )}
                         {g.loras.slice(0, 6).map(shortModelName).join("・")}
                       </span>
                     </button>
@@ -354,10 +384,20 @@ export function GroupsPanel() {
                   value=""
                   ariaLabel="組に LoRA を足す"
                   placeholder={edit.loras.length > 0 ? "さらに足す…" : "LoRA を足す…（Civitai の名前やジャンルでも探せます）"}
-                  options={options.filter((o) => !edit.loras.some((l) => loraKey(l) === loraKey(o.value)))}
+                  // ほかの組に入っている LoRA は、灰色で「『キャラ』に入っています」と出して選べなくする
+                  options={options
+                    .filter((o) => !edit.loras.some((l) => loraKey(l) === loraKey(o.value)))
+                    .map((o) => {
+                      const by = owners.get(loraKey(o.value));
+                      return by ? { ...o, blocked: `「${by}」に入っています` } : o;
+                    })}
                   keepOpen
-                  onPick={(v) => setEdit({ ...edit, loras: [...edit.loras, v] })}
-                  onPickMany={(vs) => setEdit({ ...edit, loras: [...edit.loras, ...vs.filter((v) => !edit.loras.some((l) => loraKey(l) === loraKey(v)))] })}
+                  onPick={(v) => {
+                    if (!owners.has(loraKey(v))) setEdit({ ...edit, loras: [...edit.loras, v] });
+                  }}
+                  onPickMany={(vs) =>
+                    setEdit({ ...edit, loras: [...edit.loras, ...vs.filter((v) => !owners.has(loraKey(v)) && !edit.loras.some((l) => loraKey(l) === loraKey(v)))] })
+                  }
                 />
                 {!lorasRead && <span className="muted rot-note">手持ちの LoRA を読めませんでした。ComfyUI の場所は設定で決めます。</span>}
                 {edit.loras.length > 0 && (
@@ -365,6 +405,10 @@ export function GroupsPanel() {
                     {edit.loras.map((name, i) => {
                       const o = byKey.get(loraKey(name));
                       const gone = lorasRead && !o;
+                      // ほかの組にも入っているもの。保存したときから入っていれば、この決まりの前に入れたもの（どちらかの組から外してもらう）。
+                      // そうでなければ、新しく足してかぶったもの（外さないと保存できない）
+                      const other = owners.get(loraKey(name));
+                      const clash = !!other && !origKeys.has(loraKey(name));
                       return (
                         <li
                           key={name}
@@ -384,6 +428,16 @@ export function GroupsPanel() {
                           <span className="rot-name" title={name}>
                             {shortModelName(name)}
                           </span>
+                          {other &&
+                            (clash ? (
+                              <span className="groups-missing" title="ほかの組に入っているので、この組には入れられません（1 つの LoRA は 1 つの組にだけ）。外してから保存してください">
+                                「{other}」に入っている
+                              </span>
+                            ) : (
+                              <span className="groups-dup" title="1 つの LoRA は 1 つの組にだけ入れる決まりの前に、ほかの組にも入れたもの。どちらかの組から外してください">
+                                「{other}」にも入っている
+                              </span>
+                            ))}
                           {gone ? (
                             <span className="groups-missing" title="ComfyUI の models/loras にありません（素材の画面で OFF にした・消したなど）。夜なべに読み込むときは飛ばします">
                               ComfyUI にない

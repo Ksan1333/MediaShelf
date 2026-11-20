@@ -1,6 +1,7 @@
 // 窯出しの「夜なべ」: 寝ている間に焼いた組み合わせを朝に見る。
 // - チェックする: 1 枚ずつ大きく出し、1〜5 のキー（6 で神。またはボタン）で★を付けると次へ進む。0 で★を外す、← → で前後。
 //   ★の理由（キャラが似ていない・破綻など）は、窯出しと同じ★1 の ▾ のプルダウンで付けられ、結果に要素ごとの数を出す（images.marks。2026-11-19）。
+//   理由を付けると★1 にする（次へは進まない。2026-11-20）
 //   「飽きた」（★を付けずに次へ・次の夜なべで選びにくくする）は 2026-11-20 になくした
 //   「おすすめ順」なら、★を付けると分かることが多い順（まだ見込みの幅が広い LoRA・強さ・言葉を含む画像から。explore::rating_order）
 // - 結果: ★から、良かった組み合わせ・LoRA・強さ・言葉を見込みの高い順に並べる。「この組み合わせで焼く」で焼成の画面へ
@@ -179,10 +180,11 @@ export function ExploreReview({ onUse, active }: { onUse: (preset: FirePreset) =
   );
   const ratingOf = (img: ExploreImage) => ratings[img.id] ?? img.rating;
   const marksOf = useCallback((img: ExploreImage) => marks[img.id] ?? img.marks, [marks]);
-  /** ★の理由を付け外しする（次へは進まない） */
+  /** ★の理由を付け外しする（次へは進まない）。付けたら★1 にする（理由をいくつか付けられるよう、次へは進まない。外したときは★を変えない。2026-11-20） */
   const toggleMark = async (img: ExploreImage, m: string) => {
     const now = marksOf(img);
-    const next = now.includes(m) ? now.filter((x) => x !== m) : [...now, m];
+    const adding = !now.includes(m);
+    const next = adding ? [...now, m] : now.filter((x) => x !== m);
     try {
       await api.setImageMarks(img.id, next);
     } catch (e) {
@@ -190,6 +192,7 @@ export function ExploreReview({ onUse, active }: { onUse: (preset: FirePreset) =
       return;
     }
     setMarksState((s) => ({ ...s, [img.id]: next }));
+    if (adding && ratingOf(img) !== 1) void rate(img, 1, false);
   };
 
   // キー: 1〜5 で★を付けて次へ（6 で神）、0 で外す、← → で前後

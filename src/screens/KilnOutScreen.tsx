@@ -588,11 +588,13 @@ export function KilnOutScreen({ connected, settings, onSettingsSaved, onRegenera
     }
   }
 
-  /** ★の理由の印を付ける・外す */
+  /** ★の理由の印を付ける・外す。付けたら★1 にする（★の理由は★1 の理由。外したときは★を変えない。2026-11-20） */
   async function toggleMark(img: ImageRecord, mark: string) {
     const have = img.marks ?? [];
-    const next = have.includes(mark) ? have.filter((m) => m !== mark) : [...have, mark];
+    const adding = !have.includes(mark);
+    const next = adding ? [...have, mark] : have.filter((m) => m !== mark);
     patchImage(img.id, { marks: next });
+    if (adding && img.rating !== 1) void rate(img, 1, false);
     try {
       await api.setImageMarks(img.id, next);
     } catch (e) {

@@ -254,11 +254,11 @@ export function StarPicker({
     <button
       type="button"
       className={`stars-more${have.length > 0 ? " on" : ""}`}
-      aria-label="★の理由を選ぶ"
+      aria-label="★1 の理由を選ぶ（付けると★1 にします）"
       aria-haspopup="listbox"
       aria-expanded={open}
       disabled={disabled}
-      title={have.length > 0 ? `付けている理由: ${have.join("・")}` : "★の理由を選ぶ"}
+      title={have.length > 0 ? `付けている理由: ${have.join("・")}` : "★1 の理由を選ぶ（付けると★1 にします）"}
       onClick={() => setOpen((v) => !v)}
       onMouseEnter={() => hover(null)}
     >
@@ -343,7 +343,7 @@ export function StarPicker({
       )}
       {open && onMark && (
         <div ref={pop} className={`stars-pop${up ? " up" : ""}`} role="listbox" aria-multiselectable="true" aria-label="★の理由">
-          <div className="stars-pop-label">★の理由（いくつでも）</div>
+          <div className="stars-pop-label">★1 の理由（いくつでも。付けると★1 に）</div>
           {EXPLORE_MARKS.map((m) => (
             <button key={m} type="button" role="option" className="stars-pop-item" aria-selected={have.includes(m)} onClick={() => onMark(m)}>
               <span className="stars-pop-check" aria-hidden="true">

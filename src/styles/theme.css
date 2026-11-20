@@ -1728,6 +1728,13 @@ kbd {
   font-size: 13px;
 }
 
+/* 1 つの LoRA は 1 つの組にだけ入れる決まり（2026-11-20）の前に、ほかの組にも入れた LoRA の印 */
+.groups-dup {
+  flex: none;
+  color: var(--warn);
+  font-size: 13px;
+}
+
 .groups-edit {
   border-top: none;
 }
@@ -8243,6 +8250,29 @@ button.pot {
 
 .mp-row.bad .mp-name {
   color: var(--sub);
+}
+
+/* 選べない候補（見本の「組」で、ほかの組に入っている LoRA など。2026-11-20）: 灰色にして、理由の札を添える */
+.mp-row.blocked {
+  cursor: not-allowed;
+}
+
+.mp-row.blocked .mp-name,
+.mp-row.blocked .mp-sub {
+  color: var(--sub);
+}
+
+.mp-row.blocked .mp-thumbs {
+  opacity: 0.45;
+}
+
+.mp-blocked {
+  margin-left: 8px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 13px;
+  background: var(--panel-2);
+  color: var(--warn);
 }
 
 .mp-showbad {

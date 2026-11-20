@@ -364,12 +364,15 @@ fn get_lora_groups(state: State<'_, AppState>) -> Result<Vec<kiln_core::settings
     Ok(state.store.lock().unwrap().settings().map_err(|e| e.to_string())?.lora_groups)
 }
 
-/// 保存した LoRA のグループを置き換える（整えてから保存する。clean_lora_groups）。置き換えたあとの一覧を返す
+/// 保存した LoRA のグループを置き換える（整えてから保存する。clean_lora_groups）。置き換えたあとの一覧を返す。
+/// 1 つの LoRA は 1 つの組にだけ（ほかの組に入っているものを足す保存は断る。check_lora_groups。2026-11-20）
 #[tauri::command]
 fn set_lora_groups(state: State<'_, AppState>, groups: Vec<kiln_core::settings::SavedLoraGroup>) -> Result<Vec<kiln_core::settings::SavedLoraGroup>, String> {
     let store = state.store.lock().unwrap();
     let mut s = store.settings().map_err(|e| e.to_string())?;
-    s.lora_groups = kiln_core::settings::clean_lora_groups(groups);
+    let next = kiln_core::settings::clean_lora_groups(groups);
+    kiln_core::settings::check_lora_groups(&s.lora_groups, &next)?;
+    s.lora_groups = next;
     store.save_settings(&s).map_err(|e| e.to_string())?;
     Ok(s.lora_groups)
 }

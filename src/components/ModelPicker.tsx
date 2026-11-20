@@ -2,6 +2,7 @@
 // 欄を押すと下（入らなければ上）に一覧が開き、行ごとに作例を 4 枚まで並べる。
 // 名前で絞り込め、↑↓・Enter・Esc で選べる。一覧は body の直下に出す（カードの端で切れないように）。
 // LoRA にジャンル（絵柄・キャラなど）があれば、ジャンルごとに見出しを付けて並べ、上の札でジャンルだけに絞り込める。
+// 選べない候補（blocked。見本の「組」で、ほかの組に入っている LoRA など）は、理由を添えて灰色で出し、押しても足さない。
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { civitaiThumb } from "../lib/api";
@@ -25,6 +26,8 @@ export interface PickerOption {
   fit?: LoraFit | null;
   /** LoRA のジャンル（絵柄・キャラなど。分からなければ null）。どれかにあれば、ジャンルごとに分けて並べる */
   genre?: string | null;
+  /** 選べない理由（「『キャラ』に入っています」など）。あれば灰色にして押せなくし、「まとめて足す」にも入れない。同じジャンルの中では後ろに並べる */
+  blocked?: string | null;
 }
 
 const FIT_ORDER: Record<LoraFit, number> = { good: 0, unknown: 1, weak: 2, bad: 3 };
@@ -116,13 +119,14 @@ export function ModelPicker({
       const t = `${o.label ?? o.value} ${o.value} ${o.note ?? ""} ${o.keywords ?? ""} ${o.genre ?? ""}`.toLowerCase();
       return words.every((w) => t.includes(w));
     });
-    // 合うものから順に、同じ組の中はジャンルの順に（同じジャンルの中は今までの順）
+    // 合うものから順に、同じ組の中はジャンルの順に（同じジャンルの中は選べるものを先に、あとは今までの順）
     const sorted = hit
       .map((o, i) => ({ o, i }))
       .sort(
         (a, b) =>
           (grouped ? FIT_ORDER[a.o.fit ?? "unknown"] - FIT_ORDER[b.o.fit ?? "unknown"] : 0) ||
           (genred ? compareGenres(a.o.genre, b.o.genre) : 0) ||
+          Number(!!a.o.blocked) - Number(!!b.o.blocked) ||
           a.i - b.i,
       )
       .map((x) => x.o);
@@ -135,6 +139,8 @@ export function ModelPicker({
     const inGenre = genre === undefined ? visible : visible.filter((o) => (o.genre ?? null) === genre);
     return { shown: inGenre, hiddenBad: showBad ? 0 : bad, genres };
   }, [options, q, grouped, genred, showBad, genre]);
+  // 一覧に出ているうちの、選べるもの（「まとめて足す」に使う）
+  const free = useMemo(() => shown.filter((o) => !o.blocked), [shown]);
 
   const close = (focus = true) => {
     setOpen(false);
@@ -145,6 +151,8 @@ export function ModelPicker({
   };
   const search = useRef<HTMLInputElement>(null);
   const choose = (v: string) => {
+    // 選べない候補は足さない（Enter・クリックとも）
+    if (options.find((o) => o.value === v)?.blocked) return;
     onPick(v);
     if (!keepOpen) return close();
     // 続けて選べるよう、絞り込みはそのままにして、絞り込みの欄に戻る
@@ -263,17 +271,17 @@ export function ModelPicker({
                 ))}
               </div>
             )}
-            {onPickMany && (q.trim() || genre !== undefined) && shown.length > 1 && (
+            {onPickMany && (q.trim() || genre !== undefined) && free.length > 1 && (
               <button
                 type="button"
                 className="btn small mp-many"
-                title="絞り込んで一覧に出ているものを、すべて足します（隠している合わないものは足しません）"
+                title={`絞り込んで一覧に出ているものを、すべて足します（隠している合わないもの${free.length < shown.length ? "と、灰色の選べないもの" : ""}は足しません）`}
                 onClick={() => {
-                  onPickMany(shown.map((o) => o.value));
+                  onPickMany(free.map((o) => o.value));
                   close();
                 }}
               >
-                {q.trim() ? `見つかった ${shown.length} 個をまとめて足す` : `「${genreLabel(genre)}」の ${shown.length} 個をまとめて足す`}
+                {q.trim() ? `見つかった ${free.length} 個をまとめて足す` : `「${genreLabel(genre)}」の ${free.length} 個をまとめて足す`}
               </button>
             )}
             <ul ref={listRef} className="mp-list" role="listbox" aria-label={ariaLabel ?? placeholder}>
@@ -291,7 +299,8 @@ export function ModelPicker({
                   data-i={i}
                   role="option"
                   aria-selected={o.value === value}
-                  className={`mp-row${i === hi ? " hi" : ""}${o.value === value ? " on" : ""}${o.fit === "bad" ? " bad" : ""}`}
+                  aria-disabled={o.blocked ? true : undefined}
+                  className={`mp-row${i === hi ? " hi" : ""}${o.value === value ? " on" : ""}${o.fit === "bad" ? " bad" : ""}${o.blocked ? " blocked" : ""}`}
                   onPointerMove={() => setHi(i)}
                   onClick={() => choose(o.value)}
                   onContextMenu={
@@ -303,15 +312,16 @@ export function ModelPicker({
                         }
                       : undefined
                   }
-                  title={o.genre ? `${o.value}（ジャンル: ${o.genre}）` : o.value}
+                  title={o.blocked ? `${o.value}（${o.blocked}。選べません）` : o.genre ? `${o.value}（ジャンル: ${o.genre}）` : o.value}
                 >
                   <span className="mp-row-text">
                     <span className="mp-name">{o.label ?? o.value}</span>
                     {o.keywords && <span className="mp-sub">{o.keywords}</span>}
-                    {(o.note || (o.fit && FIT_MARK[o.fit])) && (
+                    {(o.note || (o.fit && FIT_MARK[o.fit]) || o.blocked) && (
                       <span className="mp-note">
                         {o.note}
                         {o.fit && FIT_MARK[o.fit] && <span className={`mp-fit ${o.fit}`}>{FIT_MARK[o.fit]}</span>}
+                        {o.blocked && <span className="mp-blocked">{o.blocked}</span>}
                       </span>
                     )}
                   </span>

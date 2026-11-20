@@ -1,13 +1,14 @@
 // 夜なべの設定（焼成の画面で、下の帯の「夜なべ」を選んだときに出るカード）。寝ている間に、LoRA・強さ・言葉の組み合わせを 1 枚ごとに変えて焼く。
 // 朝に窯出しの「夜なべ」で★を付けると、良い組み合わせが分かり、次の夜なべで良いものを多めに試せる。
 // 実際に選ぶのは kiln-core の explore.rs（焼成のループ runner.rs から 1 枚ごとに呼ぶ）。
-import { useEffect, useState, type MouseEvent } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { ModelPicker, type PickerOption } from "./ModelPicker";
 import { compareGenres } from "../lib/genre";
 import { ask, openMenu, openMenuAt, toast, type MenuItem } from "./Overlay";
 import { onTextField } from "./appMenu";
 import { LoraWordsInput } from "./LoraWords";
 import { api, type Explore, type SavedLoraGroup, type Wildcard } from "../lib/api";
+import { loraKey, loraOwners, sameGroupName as sameName, takenText } from "../lib/loraGroups";
 
 /** 組の呼び名（A 組・B 組…） */
 export const groupLabel = (i: number) => `${String.fromCharCode(65 + (i % 26))}${i >= 26 ? Math.floor(i / 26) + 1 : ""} 組`;
@@ -21,10 +22,6 @@ export interface ExploreLoraGroupUi {
 
 /** 組の名前（付けていなければ A 組・B 組…） */
 export const groupName = (g: ExploreLoraGroupUi, i: number) => g.name.trim() || groupLabel(i);
-
-/** LoRA の名前を比べる形（区切りの \ と /・大文字と小文字の違いは同じとみなす） */
-const loraKey = (s: string) => s.trim().replace(/\\/g, "/").toLowerCase();
-const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 export interface ExploreUi {
   /** LoRA の組。1 枚ごとに、組ごとに 1 つ選ぶ */
@@ -71,28 +68,62 @@ export function loadExploreUi(raw: string | null): ExploreUi {
 
 /**
  * 名前を付けた組を、保存した LoRA の組に足す（同じ名前があれば、ない LoRA だけを足す。消すことはしない）。
+ * ほかの保存した組に入っている LoRA は足さない（1 つの LoRA は 1 つの組に。2026-11-20）。足さなかったものは skipped に [LoRA, 入っている組] で返す。
  * 変えたグループの数と、足したあとの一覧を返す
  */
-export function mergeLoraGroups(saved: SavedLoraGroup[], groups: ExploreLoraGroupUi[]): { changed: number; list: SavedLoraGroup[] } {
+export function mergeLoraGroups(saved: SavedLoraGroup[], groups: ExploreLoraGroupUi[]): { changed: number; list: SavedLoraGroup[]; skipped: [string, string][] } {
   let list = saved.map((g) => ({ name: g.name, loras: [...g.loras] }));
   let changed = 0;
+  const skipped: [string, string][] = [];
   for (const g of groups) {
     const name = g.name.trim();
     if (!name || g.loras.length === 0) continue;
     const i = list.findIndex((x) => sameName(x.name, name));
-    if (i < 0) {
-      list = [...list, { name, loras: [...g.loras] }];
-      changed++;
-      continue;
+    const owners = loraOwners(list, name);
+    const have = new Set(i >= 0 ? list[i].loras.map(loraKey) : []);
+    const add: string[] = [];
+    for (const l of g.loras) {
+      const k = loraKey(l);
+      if (have.has(k)) continue;
+      const by = owners.get(k);
+      if (by) {
+        skipped.push([l, by]);
+        continue;
+      }
+      add.push(l);
+      have.add(k);
     }
-    const add = g.loras.filter((l) => !list[i].loras.some((x) => loraKey(x) === loraKey(l)));
-    if (add.length > 0) {
-      list = list.map((x, j) => (j === i ? { ...x, loras: [...x.loras, ...add] } : x));
-      changed++;
-    }
+    if (add.length === 0) continue;
+    list = i < 0 ? [...list, { name, loras: add }] : list.map((x, j) => (j === i ? { ...x, loras: [...x.loras, ...add] } : x));
+    changed++;
   }
-  return { changed, list };
+  return { changed, list, skipped };
 }
+
+/**
+ * 保存した LoRA の組 name を、loras で置き換える（なければ足す）。ほかの保存した組に入っている LoRA は入れない
+ * （前からこの組にも入っていたものは残す。1 つの LoRA は 1 つの組に。2026-11-20）。
+ * 置き換えたあとの一覧と、入れたもの・入れなかったもの（[LoRA, 入っている組]）を返す。入れるものがなければ list は null
+ */
+export function overwriteLoraGroup(saved: SavedLoraGroup[], name: string, loras: string[]): { list: SavedLoraGroup[] | null; kept: string[]; skipped: [string, string][] } {
+  const owners = loraOwners(saved, name);
+  const before = new Set((saved.find((x) => sameName(x.name, name))?.loras ?? []).map(loraKey));
+  const kept: string[] = [];
+  const skipped: [string, string][] = [];
+  for (const l of loras) {
+    const by = owners.get(loraKey(l));
+    if (by && !before.has(loraKey(l))) skipped.push([l, by]);
+    else kept.push(l);
+  }
+  if (kept.length === 0) return { list: null, kept, skipped };
+  const item = { name, loras: kept };
+  const list = saved.some((x) => sameName(x.name, name)) ? saved.map((x) => (sameName(x.name, name) ? item : x)) : [...saved, item];
+  return { list, kept, skipped };
+}
+
+/** 保存した組に足さなかった LoRA の知らせ（ほかの組に入っているもの） */
+const skippedNote = (skipped: [string, string][]) =>
+  `ほかの組に入っている ${skipped.length} 個（${takenText(skipped, 2)}）は、保存した組には足しませんでした（1 つの LoRA は 1 つの組に。この夜なべではそのまま使います）`;
 
 /** 候補になっている LoRA の名前（すべての組） */
 export const exploreLoraNames = (e: Explore): string[] => [...e.loraGroups.flatMap((g) => g.loras), ...e.loras].map((l) => l.name);
@@ -298,20 +329,34 @@ export function ExplorePanel({
       .then(setSaved)
       .catch(() => setSaved([]));
   }, []);
-  /** 名前を付けた組を、保存したグループに足す（ない LoRA だけを足す。消すことはしない）。新しく作ったグループは知らせる */
+  // ほかの組に入っていて保存した組に足さなかった LoRA は、同じものを 1 度だけ知らせる（名前の欄から離れるたびに出さないように）
+  const toldSkipped = useRef("");
+  /**
+   * 名前を付けた組を、保存したグループに足す（ない LoRA だけを足す。消すことはしない）。新しく作ったグループは知らせる。
+   * ほかの保存した組に入っている LoRA は足さずに知らせる（この夜なべではそのまま使う。1 つの LoRA は 1 つの組に。2026-11-20）
+   */
   const saveNamed = async (groups: ExploreLoraGroupUi[]) => {
     const named = groups.filter((g) => g.name.trim() && g.loras.length > 0);
     if (named.length === 0) return;
     try {
       const fresh = await api.getLoraGroups();
-      const { changed, list } = mergeLoraGroups(fresh, named);
-      if (changed === 0) {
+      const { changed, list, skipped } = mergeLoraGroups(fresh, named);
+      const skipKey = skipped
+        .map(([l, by]) => `${loraKey(l)}>${by}`)
+        .sort()
+        .join("|");
+      const tellSkip = skipped.length > 0 && skipKey !== toldSkipped.current;
+      if (tellSkip) toldSkipped.current = skipKey;
+      const notes: string[] = [];
+      if (changed > 0) {
+        const created = named.filter((g) => !fresh.some((x) => sameName(x.name, g.name)) && list.some((x) => sameName(x.name, g.name))).map((g) => g.name.trim());
+        setSaved(await api.setLoraGroups(list));
+        if (created.length > 0) notes.push(`LoRA の組「${created.join("」「")}」を保存しました。ほかの夜なべでも「LoRA の組から」で読み込めます`);
+      } else {
         setSaved(fresh);
-        return;
       }
-      const created = named.filter((g) => !fresh.some((x) => sameName(x.name, g.name))).map((g) => g.name.trim());
-      setSaved(await api.setLoraGroups(list));
-      if (created.length > 0) toast(`LoRA の組「${created.join("」「")}」を保存しました。ほかの夜なべでも「LoRA の組から」で読み込めます`, "good");
+      if (tellSkip) notes.push(skippedNote(skipped));
+      if (notes.length > 0) toast(notes.join("。"), tellSkip ? "warn" : "good");
     } catch (err) {
       toast(`LoRA の組を保存できませんでした: ${String(err)}`, "bad");
     }
@@ -355,15 +400,19 @@ export function ExplorePanel({
     const notes = [otherFamily > 0 && `${otherFamily} 個は今のモデルと系統が違うので足しませんでした`, missing > 0 && `${missing} 個は ComfyUI にないので（素材の画面で OFF にしたなど）足しませんでした`, elsewhere > 0 && `${elsewhere} 個はほかの組にあるので足しませんでした`].filter(Boolean);
     toast(`「${sg.name}」から ${add.length} 個を足しました${notes.length > 0 ? `。${notes.join("。")}` : ""}`, notes.length > 0 ? "warn" : "good");
   };
-  /** 保存したグループを、組の今の中身で置き換える（外した LoRA も保存したほうから消える） */
+  /** 保存したグループを、組の今の中身で置き換える（外した LoRA も保存したほうから消える。ほかの組に入っている LoRA は入れない） */
   const overwriteSaved = async (g: ExploreLoraGroupUi) => {
     const name = g.name.trim();
     if (!name) return;
     try {
       const fresh = await api.getLoraGroups();
-      const list = fresh.some((x) => sameName(x.name, name)) ? fresh.map((x) => (sameName(x.name, name) ? { name, loras: [...g.loras] } : x)) : [...fresh, { name, loras: [...g.loras] }];
+      const { list, kept, skipped } = overwriteLoraGroup(fresh, name, g.loras);
+      if (!list) {
+        toast(`「${name}」の LoRA は、どれもほかの組に入っているので保存できません（${takenText(skipped, 2)}。1 つの LoRA は 1 つの組にだけ入れられます）`, "warn");
+        return;
+      }
       setSaved(await api.setLoraGroups(list));
-      toast(`LoRA の組「${name}」を今の ${g.loras.length} 個で保存しました`, "good");
+      toast(`LoRA の組「${name}」を今の ${kept.length} 個で保存しました${skipped.length > 0 ? `。${skippedNote(skipped)}` : ""}`, skipped.length > 0 ? "warn" : "good");
     } catch (err) {
       toast(`LoRA の組を保存できませんでした: ${String(err)}`, "bad");
     }
@@ -537,7 +586,7 @@ export function ExplorePanel({
           <input id="explore-str" className="input explore-str" value={value.strengths} disabled={disabled} onChange={(ev) => set({ strengths: ev.target.value })} placeholder="0.6, 0.8, 1.0" />
         </div>
         <span className="muted rot-note">
-          組に名前（絵柄・キャラ・ポーズなど）を付けると、LoRA の組として保存し、ほかの夜なべでも「LoRA の組から」で読み込めます。LoRA のジャンル（絵柄・キャラなど）ごとにも読み込めます。LoRA を探す欄は Civitai の名前（作品名など）やジャンルでも絞り込め、見つかったものをまとめて足せます。
+          組に名前（絵柄・キャラ・ポーズなど）を付けると、LoRA の組として保存し、ほかの夜なべでも「LoRA の組から」で読み込めます（1 つの LoRA は 1 つの組にだけ入れるので、ほかの組に入っている LoRA は保存した組には足しません。この夜なべではそのまま使います）。LoRA のジャンル（絵柄・キャラなど）ごとにも読み込めます。LoRA を探す欄は Civitai の名前（作品名など）やジャンルでも絞り込め、見つかったものをまとめて足せます。
           {n === 0 ? " LoRA を足さなければ、言葉だけを変えて焼きます。" : ""}
         </span>
       </div>
