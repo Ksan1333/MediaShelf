@@ -4,7 +4,7 @@ import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { api, fileUrl, onEvent, TIERS, type Clip, type ClipCounts, type ClipFilter, type RokuroUpdate } from "../lib/api";
 import { Icon } from "./icons";
 import { ask, openMenu, toast } from "./Overlay";
-import { fmtShot, StarSelect } from "./OutDetail";
+import { fmtShot, StarPicker } from "./OutDetail";
 
 /** 動画の判定の名前（画面に出す） */
 export const CLIP_VERDICT: Record<Clip["verdict"], string> = {
@@ -224,8 +224,8 @@ export function ClipDetail({ clips, index, ops, onIndex, onClose }: { clips: Cli
           {clip.segments > 1 && <span className="chip">{clip.segments} 本つなぎ</span>}
           {clip.fast && <span className="chip">速く挽く</span>}
         </div>
-        {/* 動画の★は★5 まで（神はない）。プルダウンで選んだ★をそのまま付ける */}
-        <StarSelect value={clip.rating} god={false} onRate={(n) => void ops.rate({ ...clip, rating: -1 }, n)} />
+        {/* 動画の★は★5 まで（神は出さない） */}
+        <StarPicker value={clip.rating} god={false} onRate={(n) => void ops.rate(clip, n)} />
         <dl className="clip-facts">
           <dt>動き</dt>
           <dd className="clip-motion">{clip.motion || "（なし）"}</dd>

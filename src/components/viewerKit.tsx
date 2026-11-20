@@ -272,8 +272,8 @@ export function useViewerKeys(get: () => ViewerKeys) {
     const onKey = (e: KeyboardEvent) => {
       // 右クリックのメニュー・確認のダイアログの中のキーは、そちらに任せる
       if (e.target instanceof Element && e.target.closest(".ctx-menu, dialog")) return;
-      // 自分でキーを受ける一覧（★のプルダウンなど。data-own-keys）が開いている間は、キーをその一覧と開いた欄に任せる
-      if (document.querySelector("[data-own-keys]")) return;
+      // ★の理由のプルダウン（★1 の ▾）が開いている間は、キーをそちらに任せる（Esc でプルダウンだけ閉じ、ビュワーは残す）
+      if (document.querySelector(".stars-pop")) return;
       e.stopPropagation();
       // メニュー・ダイアログが開いている間は、ビュワーのキーにしない（Esc でビュワーだけ閉じてメニューを残さない）
       if (document.querySelector(".ctx-menu, dialog[open]")) return;

@@ -1,6 +1,6 @@
 // 窯出しの「夜なべ」: 寝ている間に焼いた組み合わせを朝に見る。
-// - チェックする: 1 枚ずつ大きく出し、★のプルダウン（窯出しと同じ StarSelect）か 1〜6 のキーで★を付けると次へ進む。0 で★を外す、← → で前後。
-//   ★の理由（キャラが似ていない・破綻など）もプルダウンで付けられ、結果に要素ごとの数を出す（images.marks。2026-11-19）。
+// - チェックする: 1 枚ずつ大きく出し、1〜5 のキー（6 で神。またはボタン）で★を付けると次へ進む。0 で★を外す、← → で前後。
+//   ★の理由（キャラが似ていない・破綻など）は、窯出しと同じ★1 の ▾ のプルダウンで付けられ、結果に要素ごとの数を出す（images.marks。2026-11-19）。
 //   「飽きた」（★を付けずに次へ・次の夜なべで選びにくくする）は 2026-11-20 になくした
 //   「おすすめ順」なら、★を付けると分かることが多い順（まだ見込みの幅が広い LoRA・強さ・言葉を含む画像から。explore::rating_order）
 // - 結果: ★から、良かった組み合わせ・LoRA・強さ・言葉を見込みの高い順に並べる。「この組み合わせで焼く」で焼成の画面へ
@@ -9,7 +9,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { openMenu, toast } from "./Overlay";
 import { Icon } from "./icons";
 import { useFitHeight } from "../lib/useFitHeight";
-import { GOD, StarSelect, starText } from "./OutDetail";
+import { GOD, StarPicker, starText } from "./OutDetail";
 import { api, fileUrl, type Combo, type ExploreBase, type ExploreImage, type ExploreRun, type ExploreStats, type FactorStat, type FirePreset } from "../lib/api";
 
 const shortName = (n: string) => n.split(/[\\/]/).pop()?.replace(/\.safetensors$/i, "") ?? n;
@@ -417,8 +417,18 @@ export function ExploreReview({ onUse, active }: { onUse: (preset: FirePreset) =
                     <span className="muted exr-count">
                       {index + 1} / {queue.length}
                     </span>
-                    {/* 窯出しと同じ★のプルダウン（★の理由も選べる。2026-11-20）。★を選ぶと次へ進む。画像ごとに作り直して、開いた一覧を閉じる */}
-                    <StarSelect key={cur.id} value={ratingOf(cur)} onRate={(n) => void rate(cur, n, n > 0)} marks={marksOf(cur)} onMark={(m) => void toggleMark(cur, m)} />
+                    {/* 窯出しと同じ★の部品。★1 の ▾ で★の理由を選ぶ（2026-11-20）。画像ごとに作り直して、開いたプルダウンを閉じる */}
+                    <StarPicker
+                      key={cur.id}
+                      value={ratingOf(cur)}
+                      onRate={(n) => {
+                        const now = ratingOf(cur);
+                        const off = n === now || (n >= GOD && now >= GOD);
+                        void rate(cur, off ? 0 : n, !off);
+                      }}
+                      marks={marksOf(cur)}
+                      onMark={(m) => void toggleMark(cur, m)}
+                    />
                   </div>
                   <button type="button" className="btn" onClick={() => setIndex((i) => Math.min(i + 1, queue.length))}>
                     次へ →

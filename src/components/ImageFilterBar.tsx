@@ -8,20 +8,20 @@ interface Props {
   day: string | null;
   onTags: (tags: string[]) => void;
   onDay: (day: string | null) => void;
-  /** ★で絞る（null: すべて、0: ★なし、1〜5: ★n 以上、6: 神だけ）。onStars がなければ出さない */
+  /** ★で絞る（null: すべて、0: ★なし、1〜5: ★n のみ、6: 神のみ）。onStars がなければ出さない */
   stars?: number | null;
   onStars?: (stars: number | null) => void;
 }
 
-/** ★の絞り込みの選択肢 */
+/** ★の絞り込みの選択肢（その★のみ。「★n 以上」はやめた。2026-11-20） */
 const STAR_CHOICES: { value: string; label: string }[] = [
   { value: "", label: "すべて" },
-  { value: "6", label: "神だけ" },
-  { value: "5", label: "★5 以上（神も）" },
-  { value: "4", label: "★4 以上" },
-  { value: "3", label: "★3 以上" },
-  { value: "2", label: "★2 以上" },
-  { value: "1", label: "★1 以上（★を付けたもの）" },
+  { value: "6", label: "神のみ" },
+  { value: "5", label: "★5 のみ" },
+  { value: "4", label: "★4 のみ" },
+  { value: "3", label: "★3 のみ" },
+  { value: "2", label: "★2 のみ" },
+  { value: "1", label: "★1 のみ" },
   { value: "0", label: "★なし" },
 ];
 

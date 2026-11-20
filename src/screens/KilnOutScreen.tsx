@@ -362,7 +362,7 @@ export function KilnOutScreen({ connected, settings, onSettingsSaved, onRegenera
   // 絞り込み（タグはすべて含むもの、日はこの PC の時刻で）
   const [tagFilter, setTagFilter] = useState<string[]>([]);
   const [day, setDay] = useState<string | null>(null);
-  /** ★で絞る（null: すべて、0: ★なし、1〜5: ★n 以上、6: 神だけ） */
+  /** ★で絞る（null: すべて、0: ★なし、1〜5: ★n のみ、6: 神のみ） */
   const [starFilter, setStarFilter] = useState<number | null>(null);
   const [facets, setFacets] = useState<ImageFacets | null>(null);
   const tagKey = tagFilter.join("\n");
@@ -682,7 +682,7 @@ export function KilnOutScreen({ connected, settings, onSettingsSaved, onRegenera
   };
 
   const bulk: BulkOps = {
-    rate: (n) => void rateMany(pickedImages, n, false),
+    rate: (n) => void rateMany(pickedImages, n),
     rerun: (mode) => void rerunMany(pickedImages, mode),
     rerunning,
     upscale: () => upscaleMany(pickedImages),
@@ -1256,7 +1256,7 @@ export function KilnOutScreen({ connected, settings, onSettingsSaved, onRegenera
                 <section className="card">
                   <h2>当てはまる画像がありません</h2>
                   <p className="muted" style={{ margin: 0 }}>
-                    タグを減らすか、日を「すべての日」にしてください。
+                    {starFilter != null ? "タグを減らすか、日を「すべての日」・★を「すべて」にしてください（★は選んだ★のものだけを出します）。" : "タグを減らすか、日を「すべての日」にしてください。"}
                   </p>
                 </section>
               ) : (

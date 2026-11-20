@@ -2194,10 +2194,11 @@ kbd {
   display: block;
 }
 
-/* ---- ★の札の並び（StarPicker: レシピの★。窯出しと夜なべは下の★のプルダウン）。2026-11-20 に作り直した ----
- * ★は 1 つずつ角丸の札に入れる。札の枠は ::after で子のボタンの上に描く（ポインターを乗せたボタンの地で、枠が消えたり欠けたりしないように）。
+/* ---- ★の部品（StarPicker: 窯出しの右の欄・ビュワー・まとめて★・夜なべのチェック・動画・レシピ）。2026-11-20 に作り直した ----
+ * ★は 1 つずつ角丸の札に入れ、★1 と ▾（★の理由のプルダウン）は同じ札に、神も札に入れる。
+ * 札の枠は ::after で子のボタンの上に描く（ポインターを乗せたボタンの地で、枠が消えたり欠けたりしないように）。
  * ポインター・フォーカスのある★までを金色に光らせ（.pv）、そのとき外れる★は灰色に戻して、押すとどうなるかを先に見せる。
- * 付いている★の札は金色にうっすら染める */
+ * 付いている★の札は金色にうっすら染める。神は付けると金のグラデーションの札になる */
 .star-picker {
   position: relative;
   display: inline-flex;
@@ -2347,251 +2348,165 @@ kbd {
   filter: none;
 }
 
-/* ---- ★のプルダウン（StarSelect: 窯出しの右の欄・ビュワー・まとめて★・動画・夜なべのチェック）。2026-11-20 ----
- * 欄（選ぶ欄と同じ形）に今の★を出し、押すと「神・★5〜★1・★を外す」と★の理由を並べた一覧を開く。
- * 一覧は body に出し（position: fixed）、切れる枠の外に出す。すりガラスの面に、行ごとに★の付け方とキーを添える */
-.star-select {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
+/* 神（★5 の上）。★の札と少し離す */
+.god-box {
+  margin-left: 3px;
+}
+
+.star-box > button.god,
+.star-picker.small .star-box > button.god {
   width: auto;
-  max-width: 100%;
-  min-height: 40px;
-  padding-left: 12px;
-  color: var(--text);
-  font-size: 14px;
-  font-weight: 600;
-  text-align: left;
-  white-space: nowrap;
-}
-
-/* ビュワーの操作の帯（ほかのボタンと同じ高さ） */
-.star-select.small {
-  min-height: 36px;
-  font-size: 13px;
-}
-
-.star-select.rated,
-.star-select.god {
-  border-color: var(--star-line);
-  background-color: color-mix(in srgb, var(--star-on) 8%, var(--bg));
-}
-
-.star-select.open {
-  border-color: var(--accent);
-  box-shadow:
-    var(--recess),
-    0 0 0 3px var(--accent-soft);
-}
-
-.star-select:disabled {
-  cursor: default;
-  opacity: 0.6;
-}
-
-.ss-stars {
-  display: inline-flex;
-  flex: none;
-  gap: 1px;
-}
-
-.ss-star {
-  width: 17px;
-  height: 17px;
-  color: var(--star-off);
-  fill: currentColor;
-  stroke: currentColor;
-  stroke-width: 1.4;
-  stroke-linejoin: round;
-}
-
-.ss-star.on {
-  color: var(--star-on);
-  stroke: var(--star-edge);
-}
-
-.star-select .ss-star.on {
-  filter: drop-shadow(0 0 3px var(--star-glow));
-}
-
-.star-select.small .ss-star {
-  width: 15px;
-  height: 15px;
-}
-
-/* 神（★5 の上）: 金のグラデーションの札 */
-.ss-god {
-  display: inline-grid;
-  flex: none;
-  place-items: center;
-  min-width: 32px;
-  height: 22px;
-  padding: 0 9px;
-  border-radius: 999px;
-  background: linear-gradient(135deg, #b45309, #f59e0b 55%, #fcd34d);
-  box-shadow:
-    0 3px 10px -4px rgb(245 158 11 / 0.7),
-    inset 0 1px 0 rgb(255 255 255 / 0.35);
-  color: #1a0e06;
-  font-size: 13px;
-  font-weight: 800;
+  min-width: 40px;
+  padding: 0 11px;
+  color: var(--sub);
+  font-size: 15px;
+  font-weight: 700;
   letter-spacing: 0.04em;
 }
 
-.star-select-text {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.star-picker.small .star-box > button.god {
+  min-width: 34px;
+  padding: 0 9px;
+  font-size: 14px;
 }
 
-.star-select:not(.rated):not(.god) .star-select-text {
+.star-box > button.god.pv {
+  color: var(--warn);
+}
+
+.god-box.on {
+  background: linear-gradient(135deg, #b45309, #f59e0b 55%, #fcd34d);
+  box-shadow:
+    0 6px 16px -6px rgb(245 158 11 / 0.7),
+    inset 0 1px 0 rgb(255 255 255 / 0.35);
+}
+
+.god-box.on::after {
+  border-color: rgb(255 255 255 / 0.18);
+}
+
+.star-box > button.god.on {
+  color: #1a0e06;
+}
+
+.star-picker.previewing .star-box > button.god.on:not(.pv) {
   color: var(--sub);
-  font-weight: 500;
 }
 
-/* 付けている★の理由の数 */
-.star-select-reasons {
-  flex: none;
-  padding: 1px 8px;
-  border-radius: 999px;
-  box-shadow: inset 0 0 0 1px var(--accent);
+/* ▾（★の理由を選ぶ）。★1 と同じ札の右に、細い線で区切って置く。理由を付けていれば数を出す */
+.star-box > button.stars-more {
+  flex-direction: column;
+  gap: 2px;
+  width: 22px;
+  border-left: 1px solid var(--line);
+  color: var(--sub);
+}
+
+.star-picker.small .star-box > button.stars-more {
+  width: 20px;
+}
+
+.star-box > button.stars-more:not(:disabled):hover {
+  background: var(--panel-2);
+  color: var(--text);
+}
+
+.star-box > button.stars-more.on {
   color: var(--accent-text);
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.45;
 }
 
-.ss-pop {
-  position: fixed;
-  z-index: 1000;
+.star-box > button.stars-more[aria-expanded="true"] {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.star-box.with-more.open::after {
+  border-color: var(--accent);
+}
+
+.stars-more-chevron {
+  flex: none;
+  transition: transform 0.18s ease;
+}
+
+.stars-more[aria-expanded="true"] .stars-more-chevron {
+  transform: rotate(180deg);
+}
+
+.stars-more-count {
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 7px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 14px;
+  text-align: center;
+}
+
+/* ▾ で開くプルダウン（すりガラス。★の理由を縦に並べ、選んだものはチェックボックスに ✓）。
+ * 下に入りきらなければ上に開く（.up。ビュワーの下の帯・夜なべのチェックなど） */
+.stars-pop {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 6px);
+  left: 0;
+  min-width: 236px;
   display: flex;
   flex-direction: column;
   gap: 1px;
-  min-width: 300px;
-  max-width: calc(100vw - 16px);
   padding: 6px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
   border: 1px solid var(--line);
   border-radius: 14px;
-  /* 文字が多いので、すりガラスを濃くする（下の画像の色で読みにくくならないように） */
-  background: color-mix(in srgb, var(--float) 94%, transparent);
+  background: var(--glass);
   -webkit-backdrop-filter: blur(18px) saturate(1.4);
   backdrop-filter: blur(18px) saturate(1.4);
   box-shadow: var(--shadow-float);
-  animation: menu-in 0.12s var(--ease);
+  transform-origin: 16px 0;
+  animation: float-in 0.14s ease-out;
 }
 
-.ss-pop:focus {
-  outline: none;
+.stars-pop.up {
+  top: auto;
+  bottom: calc(100% + 6px);
+  transform-origin: 16px 100%;
+  animation-name: float-in-up;
 }
 
-.ss-head {
-  display: flex;
-  flex: none;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 5px 10px 4px;
+.stars-pop-label {
+  padding: 4px 8px 6px;
   color: var(--sub);
   font-size: 13px;
 }
 
-.ss-item {
-  display: grid;
-  flex: none;
-  grid-template-columns: 16px 89px 4.2em minmax(0, 1fr) auto;
+.stars-pop-item {
+  display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 36px;
-  padding: 0 8px;
+  padding: 8px 12px 8px 8px;
   border: none;
   border-radius: 9px;
   background: transparent;
   color: var(--text);
-  font: inherit;
   font-size: 14px;
   text-align: left;
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color 0.12s var(--ease);
+  transition: background-color 0.12s ease;
 }
 
-.ss-item:hover:not(:disabled) {
+.stars-pop-item:hover {
   background: var(--panel-2);
 }
 
-.ss-item:focus-visible {
-  outline: none;
-  background: var(--panel-2);
-  box-shadow: inset 0 0 0 2px var(--accent);
+.stars-pop-item:focus-visible {
+  outline-offset: -2px;
 }
 
-.ss-item:disabled {
-  color: var(--sub);
-  cursor: default;
-}
-
-/* 選んでいる★の行 */
-.ss-level.on,
-.ss-level.on:hover:not(:disabled) {
-  background: var(--star-tint-hi);
-}
-
-.ss-tick {
-  display: grid;
-  place-items: center;
-  color: var(--accent-text);
-}
-
-.ss-level .ss-god {
-  justify-self: start;
-}
-
-.ss-name {
-  font-weight: 700;
-}
-
-.ss-rule {
-  overflow: hidden;
-  color: var(--sub);
-  font-size: 13px;
-  text-overflow: ellipsis;
-}
-
-.ss-key {
-  display: inline-grid;
-  place-items: center;
-  min-width: 22px;
-  height: 22px;
-  padding: 0 5px;
-  border-radius: 6px;
-  box-shadow:
-    inset 0 0 0 1px var(--line),
-    inset 0 -2px 0 var(--line);
-  color: var(--sub);
-  font-family: inherit;
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.ss-clear {
-  grid-template-columns: 16px minmax(0, 1fr) auto;
-}
-
-.ss-sep {
+.stars-pop-check {
   flex: none;
-  height: 1px;
-  margin: 5px 8px;
-  background: var(--line);
-}
-
-/* ★の理由（チェックボックス） */
-.ss-reason {
-  grid-template-columns: 18px minmax(0, 1fr);
-}
-
-.ss-box {
   display: grid;
   place-items: center;
   width: 18px;
@@ -2604,16 +2519,32 @@ kbd {
     border-color 0.12s ease;
 }
 
-.ss-reason[aria-checked="true"] .ss-box {
+.stars-pop-item[aria-selected="true"] .stars-pop-check {
   border-color: var(--accent);
   background: var(--accent);
 }
 
+/* 浮かぶもの（プルダウン・メニュー）が開くときの動き */
+@keyframes float-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+}
+
+@keyframes float-in-up {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.98);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .ss-pop {
+  .stars-pop {
     animation: none;
   }
-  .star-glyph {
+  .star-glyph,
+  .stars-more-chevron {
     transition: none;
   }
 }
@@ -6752,6 +6683,72 @@ button.pot {
     height: calc(var(--fig-w) * var(--ar, 1.5));
     min-height: 240px;
   }
+}
+
+/* ★の付け方（付けた★・ポインターのある★の行を目立たせる） */
+/* 詳細では、★にポインターを乗せている間だけ★の下に浮かせる（右の欄を画像より背高にしない。2026-11-19） */
+.out-detail .ref-detail-head {
+  position: relative;
+}
+
+.rate-guide.float {
+  position: absolute;
+  z-index: 25;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  background: var(--panel);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35), inset 0 0 0 1px var(--line);
+  pointer-events: none;
+}
+
+.rate-guide {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--panel-2);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.rate-guide ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.rate-guide li {
+  display: grid;
+  grid-template-columns: 2.2em 4.4em minmax(0, 1fr);
+  align-items: baseline;
+  gap: 6px;
+  padding: 0 6px;
+  border-radius: 6px;
+  color: var(--sub);
+}
+
+.rate-guide li.on {
+  background: var(--panel-3);
+  color: var(--text);
+}
+
+.rate-guide-n {
+  color: var(--warn);
+  font-weight: 700;
+}
+
+.rate-guide li strong {
+  color: var(--text);
+}
+
+.rate-guide p {
+  margin: 2px 0 0;
+  color: var(--sub);
 }
 
 /* 生成の設定（項目と値を横に。長い値は 1 行を使い、短い値は幅があれば 2 つずつ並べる） */

@@ -12,7 +12,7 @@
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { Icon } from "./icons";
 import { openMenu, type MenuItem } from "./Overlay";
-import { fmtShot, reviewLabel, StarSelect, upscaleLabel, type ImageOps } from "./OutDetail";
+import { fmtShot, reviewLabel, StarPicker, upscaleLabel, type ImageOps } from "./OutDetail";
 import { copyText, groupTarget, StageWithArrows, useBackdropClose, useFocusOnOpen, useSlideshow, useStage, useViewerKeys, viewMenuItems, ViewerStatus } from "./viewerKit";
 import { fileUrl, localDay, VERDICT_LABEL, type ImageRecord } from "../lib/api";
 
@@ -262,7 +262,7 @@ export function OutViewer({
         </StageWithArrows>
 
         <div className="rv-actions" role="toolbar" aria-label="画像の操作">
-          <StarSelect value={cur?.rating ?? 0} onRate={(n) => cur && ops.rate(cur, n, false)} disabled={!cur} small marks={cur?.marks} onMark={(m) => cur && ops.toggleMark(cur, m)} />
+          <StarPicker value={cur?.rating ?? 0} onRate={(n) => cur && ops.rate(cur, n)} disabled={!cur} small marks={cur?.marks} onMark={(m) => cur && ops.toggleMark(cur, m)} />
           <button
             type="button"
             className="btn primary rv-pill"

@@ -13,7 +13,7 @@ export interface ImageQuery {
   filter: ImageFilter;
   tags: string[];
   day: string | null;
-  /** ★で絞る（null: すべて、0: ★なし、1〜5: ★n 以上、6: 神だけ） */
+  /** ★で絞る（null: すべて、0: ★なし、1〜5: ★n のみ、6: 神のみ） */
   stars?: number | null;
 }
 
@@ -1841,7 +1841,7 @@ export interface OutQuery {
   tags: string[];
   /** "YYYY-MM-DD"（焼いた日・保存した日） */
   day: string | null;
-  /** ★で絞る（null: すべて、0: ★なし、1〜5: ★n 以上、6: 神だけ）。絞るときは作例を並べない */
+  /** ★で絞る（null: すべて、0: ★なし、1〜5: ★n のみ、6: 神のみ）。絞るときは作例を並べない */
   stars?: number | null;
 }
 

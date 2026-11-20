@@ -443,12 +443,14 @@ pub struct ImageQuery {
 }
 
 /// ★で絞る SQL 片（数だけを入れる。利用者の文字は入れない）。
-/// None: すべて、0: ★なし、1〜5: ★n 以上（神も入る）、6 以上: 神だけ
+/// None: すべて、0: ★なし、1〜5: ★n のみ（ほかの★と神は入らない）、6 以上: 神のみ
 fn stars_sql(stars: Option<i64>) -> String {
+    use crate::explore::GOD;
     match stars {
         None => String::new(),
-        Some(0) => " AND rating = 0".into(),
-        Some(n) => format!(" AND rating >= {}", n.clamp(1, crate::explore::GOD)),
+        Some(n) if n <= 0 => " AND rating = 0".into(),
+        Some(n) if n >= GOD => format!(" AND rating >= {GOD}"),
+        Some(n) => format!(" AND rating = {n}"),
     }
 }
 
@@ -3297,14 +3299,16 @@ mod tests {
         let f = s.out_facets(&q(OutFilter::Refs, &[]), 10).unwrap();
         assert_eq!(f.tags.iter().find(|c| c.tag == "1girl").map(|c| c.count), Some(1));
         assert_eq!(s.ref_total().unwrap(), 2);
-        // ★で絞る: 作例（★がない）は並べず、数えない
+        // ★で絞る: その★のみ（★5 のみに神は入らない）。作例（★がない）は並べず、数えない
         let more = s.add_image(&NewImage { positive: "1girl, snow", ..img("c.png", "fired", &none, 150) }).unwrap();
         let god = s.add_image(&NewImage { positive: "1girl, sun", ..img("d.png", "fired", &none, 160) }).unwrap();
         s.set_rating(fired, 3).unwrap();
         s.set_rating(god, crate::explore::GOD as u8).unwrap();
         let starred = |n: Option<i64>| OutQuery { stars: n, ..q(OutFilter::All, &[]) };
         let (i_more, i_god) = (format!("i{more}"), format!("i{god}"));
-        assert_eq!(ids(&starred(Some(3)), 10), vec![i_god.clone(), format!("i{fired}")]);
+        assert_eq!(ids(&starred(Some(3)), 10), vec![format!("i{fired}")]);
+        assert!(ids(&starred(Some(5)), 10).is_empty(), "★5 のみに神は入らない");
+        assert!(ids(&starred(Some(4)), 10).is_empty(), "★4 のみに★3 も神も入らない");
         assert_eq!(ids(&starred(Some(6)), 10), vec![i_god.clone()]);
         assert_eq!(ids(&starred(Some(9)), 10), vec![i_god]);
         assert_eq!(ids(&starred(Some(0)), 10), vec![i_more]);
