@@ -409,8 +409,9 @@ pub struct OutQuery {
     pub filter: OutFilter,
     pub tags: Vec<String>,
     pub day: Option<String>,
-    /// ★で絞る（[`stars_sql`]）。絞るときは作例（★がない）を並べない
-    pub stars: Option<i64>,
+    /// ★で絞る（[`stars_sql`]。いくつでも選べ、空ならすべて）。絞るときは作例（★がない）を並べない
+    #[serde(deserialize_with = "de_stars")]
+    pub stars: Vec<i64>,
 }
 
 /// 窯出しに並べる 1 件（焼いた画像か作例）。
@@ -438,20 +439,44 @@ pub struct ImageQuery {
     pub filter: ImageFilter,
     pub tags: Vec<String>,
     pub day: Option<String>,
-    /// ★で絞る（[`stars_sql`]）
-    pub stars: Option<i64>,
+    /// ★で絞る（[`stars_sql`]。いくつでも選べ、空ならすべて）
+    #[serde(deserialize_with = "de_stars")]
+    pub stars: Vec<i64>,
 }
 
-/// ★で絞る SQL 片（数だけを入れる。利用者の文字は入れない）。
-/// None: すべて、0: ★なし、1〜5: ★n のみ（ほかの★と神は入らない）、6 以上: 神のみ
-fn stars_sql(stars: Option<i64>) -> String {
-    use crate::explore::GOD;
-    match stars {
-        None => String::new(),
-        Some(n) if n <= 0 => " AND rating = 0".into(),
-        Some(n) if n >= GOD => format!(" AND rating >= {GOD}"),
-        Some(n) => format!(" AND rating = {n}"),
+/// ★の絞り込みを読む: 並び（いくつでも。2026-11-20 から）・数 1 つ（前の形）・null（すべて）のどれでも受ける
+fn de_stars<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Vec<i64>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Stars {
+        Many(Vec<i64>),
+        One(i64),
     }
+    Ok(match Option::<Stars>::deserialize(d)? {
+        None => Vec::new(),
+        Some(Stars::One(n)) => vec![n],
+        Some(Stars::Many(v)) => v,
+    })
+}
+
+/// ★で絞る SQL 片（数だけを入れる。利用者の文字は入れない）。選んだ★のどれかに当たるもの（いくつでも）。
+/// 空: すべて、0: ★なし、1〜5: ★n のみ（ほかの★と神は入らない）、6 以上: 神のみ
+fn stars_sql(stars: &[i64]) -> String {
+    use crate::explore::GOD;
+    let mut conds: Vec<String> = Vec::new();
+    for &n in stars {
+        let c = if n <= 0 {
+            "rating = 0".to_string()
+        } else if n >= GOD {
+            format!("rating >= {GOD}")
+        } else {
+            format!("rating = {n}")
+        };
+        if !conds.contains(&c) {
+            conds.push(c);
+        }
+    }
+    if conds.is_empty() { String::new() } else { format!(" AND ({})", conds.join(" OR ")) }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1142,7 +1167,7 @@ impl Store {
         offset: u32,
     ) -> Result<Vec<ImageRecord>> {
         let day = q.day.as_deref().filter(|d| valid_day(d));
-        let stars = stars_sql(q.stars);
+        let stars = stars_sql(&q.stars);
         let cond = if day.is_some() {
             format!(
                 "{}{stars} AND date(created_at, 'unixepoch', 'localtime') = ?3",
@@ -1175,12 +1200,12 @@ impl Store {
 
     /// 絞り込みの候補（多いタグと、画像のある日）。タグは上位 `max_tags` 件まで。
     pub fn image_facets(&self, q: &ImageQuery, max_tags: usize) -> Result<ImageFacets> {
-        let rows = self.image_facet_rows(q.filter, q.stars)?;
+        let rows = self.image_facet_rows(q.filter, &q.stars)?;
         Ok(facets_of(&rows, &q.tags, q.day.as_deref(), max_tags))
     }
 
     /// 焼いた画像ごとの（タグ, 焼いた日）。
-    fn image_facet_rows(&self, filter: ImageFilter, stars: Option<i64>) -> Result<Vec<(Vec<String>, String)>> {
+    fn image_facet_rows(&self, filter: ImageFilter, stars: &[i64]) -> Result<Vec<(Vec<String>, String)>> {
         let sql = format!(
             "SELECT positive, tags, date(created_at, 'unixepoch', 'localtime') FROM images WHERE {}{}",
             filter.sql(),
@@ -1224,10 +1249,10 @@ impl Store {
     pub fn out_facets(&self, q: &OutQuery, max_tags: usize) -> Result<ImageFacets> {
         let mut rows = Vec::new();
         if let Some(f) = q.filter.images() {
-            rows.extend(self.image_facet_rows(f, q.stars)?);
+            rows.extend(self.image_facet_rows(f, &q.stars)?);
         }
         // ★で絞るときは、★のない作例は数えない
-        if q.filter.refs() && q.stars.is_none() {
+        if q.filter.refs() && q.stars.is_empty() {
             rows.extend(self.ref_facet_rows()?);
         }
         Ok(facets_of(&rows, &q.tags, q.day.as_deref(), max_tags))
@@ -1262,11 +1287,11 @@ impl Store {
     pub fn out_items(&self, q: &OutQuery, limit: u32) -> Result<Vec<OutItem>> {
         let mut items: Vec<OutItem> = Vec::new();
         if let Some(filter) = q.filter.images() {
-            let iq = ImageQuery { filter, tags: q.tags.clone(), day: q.day.clone(), stars: q.stars };
+            let iq = ImageQuery { filter, tags: q.tags.clone(), day: q.day.clone(), stars: q.stars.clone() };
             items.extend(self.query_images(&iq, limit, 0)?.into_iter().map(OutItem::Image));
         }
         // ★で絞るときは、★のない作例は並べない
-        if q.filter.refs() && q.stars.is_none() {
+        if q.filter.refs() && q.stars.is_empty() {
             items.extend(
                 self.out_refs(&q.tags, q.day.as_deref(), limit)?
                     .into_iter()
@@ -2776,7 +2801,7 @@ mod tests {
             filter,
             tags: tags.iter().map(|t| t.to_string()).collect(),
             day: day.map(String::from),
-            stars: None,
+            stars: vec![],
         };
         let paths = |v: Vec<ImageRecord>| v.into_iter().map(|i| i.path).collect::<Vec<_>>();
         // 重みや _ の書き方の違いはそろえて比べる。品質タグは数えない
@@ -3278,7 +3303,7 @@ mod tests {
             filter,
             tags: tags.iter().map(|t| t.to_string()).collect(),
             day: None,
-            stars: None,
+            stars: vec![],
         };
         let (i_fired, i_cracked, r_1, r_2) = (format!("i{fired}"), format!("i{cracked}"), format!("r{r1}"), format!("r{r2}"));
         // すべて = 焼き上がりと作例（新しい順。ひび割れ・素焼きは入れない）
@@ -3304,15 +3329,37 @@ mod tests {
         let god = s.add_image(&NewImage { positive: "1girl, sun", ..img("d.png", "fired", &none, 160) }).unwrap();
         s.set_rating(fired, 3).unwrap();
         s.set_rating(god, crate::explore::GOD as u8).unwrap();
-        let starred = |n: Option<i64>| OutQuery { stars: n, ..q(OutFilter::All, &[]) };
-        let (i_more, i_god) = (format!("i{more}"), format!("i{god}"));
-        assert_eq!(ids(&starred(Some(3)), 10), vec![format!("i{fired}")]);
-        assert!(ids(&starred(Some(5)), 10).is_empty(), "★5 のみに神は入らない");
-        assert!(ids(&starred(Some(4)), 10).is_empty(), "★4 のみに★3 も神も入らない");
-        assert_eq!(ids(&starred(Some(6)), 10), vec![i_god.clone()]);
-        assert_eq!(ids(&starred(Some(9)), 10), vec![i_god]);
-        assert_eq!(ids(&starred(Some(0)), 10), vec![i_more]);
-        assert_eq!(s.out_facets(&starred(Some(6)), 10).unwrap().days.iter().map(|d| d.count).sum::<u32>(), 1);
+        let starred = |n: &[i64]| OutQuery { stars: n.to_vec(), ..q(OutFilter::All, &[]) };
+        let (i_more, i_god, i_fired) = (format!("i{more}"), format!("i{god}"), format!("i{fired}"));
+        assert_eq!(ids(&starred(&[3]), 10), vec![i_fired.clone()]);
+        assert!(ids(&starred(&[5]), 10).is_empty(), "★5 のみに神は入らない");
+        assert!(ids(&starred(&[4]), 10).is_empty(), "★4 のみに★3 も神も入らない");
+        assert_eq!(ids(&starred(&[6]), 10), vec![i_god.clone()]);
+        assert_eq!(ids(&starred(&[9]), 10), vec![i_god.clone()]);
+        assert_eq!(ids(&starred(&[0]), 10), vec![i_more.clone()]);
+        assert_eq!(s.out_facets(&starred(&[6]), 10).unwrap().days.iter().map(|d| d.count).sum::<u32>(), 1);
+        // いくつでも選べる（どれかに当たるもの。2026-11-20）: 神と★3、★なしと神、選んだ★に当たるものがなければ空
+        let mut both = ids(&starred(&[6, 3]), 10);
+        both.sort();
+        let mut want = vec![i_god.clone(), i_fired.clone()];
+        want.sort();
+        assert_eq!(both, want);
+        let mut none_god = ids(&starred(&[0, 6, 6]), 10);
+        none_god.sort();
+        let mut want = vec![i_more.clone(), i_god.clone()];
+        want.sort();
+        assert_eq!(none_god, want);
+        assert!(ids(&starred(&[5, 4]), 10).is_empty());
+        assert_eq!(s.out_facets(&starred(&[6, 3]), 10).unwrap().days.iter().map(|d| d.count).sum::<u32>(), 2);
+        // 前の形（数 1 つ・null）でも読める
+        let old: OutQuery = serde_json::from_str(r#"{"filter":"all","tags":[],"day":null,"stars":6}"#).unwrap();
+        assert_eq!(old.stars, vec![6]);
+        let all: OutQuery = serde_json::from_str(r#"{"filter":"all","tags":[],"day":null,"stars":null}"#).unwrap();
+        assert!(all.stars.is_empty());
+        let many: OutQuery = serde_json::from_str(r#"{"filter":"all","tags":[],"day":null,"stars":[6,5,0]}"#).unwrap();
+        assert_eq!(many.stars, vec![6, 5, 0]);
+        let missing: OutQuery = serde_json::from_str(r#"{"filter":"all","tags":[]}"#).unwrap();
+        assert!(missing.stars.is_empty());
         // 一覧の画像に印が載る
         s.set_marks(god, &["キャラが似ていない".into()]).unwrap();
         let img = s.image(god).unwrap().unwrap();

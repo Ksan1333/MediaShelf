@@ -362,17 +362,18 @@ export function KilnOutScreen({ connected, settings, onSettingsSaved, onRegenera
   // 絞り込み（タグはすべて含むもの、日はこの PC の時刻で）
   const [tagFilter, setTagFilter] = useState<string[]>([]);
   const [day, setDay] = useState<string | null>(null);
-  /** ★で絞る（null: すべて、0: ★なし、1〜5: ★n のみ、6: 神のみ） */
-  const [starFilter, setStarFilter] = useState<number | null>(null);
+  /** ★で絞る（チェックボックスでいくつでも。0: ★なし、1〜5: ★n のみ、6: 神のみ。空ならすべて。2026-11-20 から複数） */
+  const [starFilter, setStarFilter] = useState<number[]>([]);
   const [facets, setFacets] = useState<ImageFacets | null>(null);
   const tagKey = tagFilter.join("\n");
+  const starKey = starFilter.join(",");
 
   // タブや絞り込みを変えたら最初のページから
-  useEffect(() => setShown(PAGE), [tab, tagKey, day, starFilter]);
+  useEffect(() => setShown(PAGE), [tab, tagKey, day, starKey]);
 
   const reload = useCallback(() => {
     if (isListTab(tab)) {
-      const query: OutQuery = { filter: tab, tags: tagKey ? tagKey.split("\n") : [], day, stars: starFilter };
+      const query: OutQuery = { filter: tab, tags: tagKey ? tagKey.split("\n") : [], day, stars: starKey ? starKey.split(",").map(Number) : [] };
       api
         .outItems(query, shown + 1)
         .then((list) => {
@@ -385,7 +386,7 @@ export function KilnOutScreen({ connected, settings, onSettingsSaved, onRegenera
     }
     api.imageCounts().then(setCounts).catch(() => {});
     api.refsCount().then(setRefCount).catch(() => {});
-  }, [tab, shown, tagKey, day, starFilter]);
+  }, [tab, shown, tagKey, day, starKey]);
 
   useEffect(reload, [reload]);
   // 焼成中に新しい画像が出たら一覧を更新する
@@ -1137,7 +1138,7 @@ export function KilnOutScreen({ connected, settings, onSettingsSaved, onRegenera
   }
 
   const targets = images.filter((i) => i.rating >= minRating);
-  const filtered = tagFilter.length > 0 || day !== null || starFilter != null;
+  const filtered = tagFilter.length > 0 || day !== null || starFilter.length > 0;
 
   return (
     <>
@@ -1261,7 +1262,7 @@ export function KilnOutScreen({ connected, settings, onSettingsSaved, onRegenera
                 <section className="card">
                   <h2>当てはまる画像がありません</h2>
                   <p className="muted" style={{ margin: 0 }}>
-                    {starFilter != null ? "タグを減らすか、日を「すべての日」・★を「すべて」にしてください（★は選んだ★のものだけを出します）。" : "タグを減らすか、日を「すべての日」にしてください。"}
+                    {starFilter.length > 0 ? "タグを減らすか、日を「すべての日」にするか、★のチェックを外してください（★は、チェックした★のものだけを出します）。" : "タグを減らすか、日を「すべての日」にしてください。"}
                   </p>
                 </section>
               ) : (

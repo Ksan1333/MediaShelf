@@ -1,4 +1,4 @@
-// 窯出しの絞り込み: タグ（多いものを押すか、入れて Enter）と、焼いた日と、★（神も）。
+// 窯出しの絞り込み: タグ（多いものを押すか、入れて Enter）と、焼いた日と、★（神も。チェックボックスでいくつでも選ぶ）。
 import { useState } from "react";
 import { dayLabel, type ImageFacets } from "../lib/api";
 
@@ -8,27 +8,27 @@ interface Props {
   day: string | null;
   onTags: (tags: string[]) => void;
   onDay: (day: string | null) => void;
-  /** ★で絞る（null: すべて、0: ★なし、1〜5: ★n のみ、6: 神のみ）。onStars がなければ出さない */
-  stars?: number | null;
-  onStars?: (stars: number | null) => void;
+  /** ★で絞る（選んだ★のどれかに当たるもの。0: ★なし、1〜5: ★n のみ、6: 神のみ。空ならすべて）。onStars がなければ出さない */
+  stars?: number[];
+  onStars?: (stars: number[]) => void;
 }
 
-/** ★の絞り込みの選択肢（その★のみ。「★n 以上」はやめた。2026-11-20） */
-const STAR_CHOICES: { value: string; label: string }[] = [
-  { value: "", label: "すべて" },
-  { value: "6", label: "神のみ" },
-  { value: "5", label: "★5 のみ" },
-  { value: "4", label: "★4 のみ" },
-  { value: "3", label: "★3 のみ" },
-  { value: "2", label: "★2 のみ" },
-  { value: "1", label: "★1 のみ" },
-  { value: "0", label: "★なし" },
+/** ★の絞り込みの選択肢。チェックボックスでいくつでも選び、何も選ばなければすべて（2026-11-20。前は 1 つだけ選ぶプルダウン） */
+const STAR_CHOICES: { value: number; label: string; title: string }[] = [
+  { value: 6, label: "神", title: "神を付けたもの" },
+  { value: 5, label: "★5", title: "★5 のもの（神は入りません）" },
+  { value: 4, label: "★4", title: "★4 のもの" },
+  { value: 3, label: "★3", title: "★3 のもの" },
+  { value: 2, label: "★2", title: "★2 のもの" },
+  { value: 1, label: "★1", title: "★1 のもの" },
+  { value: 0, label: "★なし", title: "★を付けていないもの" },
 ];
+const NO_STARS: number[] = [];
 
 /** はじめに見せるタグの候補の数（それ以上は「ほか n 個」で開く） */
 const SHOWN_TAGS = 16;
 
-export function ImageFilterBar({ facets, tags, day, onTags, onDay, stars = null, onStars }: Props) {
+export function ImageFilterBar({ facets, tags, day, onTags, onDay, stars = NO_STARS, onStars }: Props) {
   const [input, setInput] = useState("");
   const [more, setMore] = useState(false);
   const add = (t: string) => {
@@ -38,7 +38,13 @@ export function ImageFilterBar({ facets, tags, day, onTags, onDay, stars = null,
   };
   const candidates = facets?.tags ?? [];
   const visible = more ? candidates : candidates.slice(0, SHOWN_TAGS);
-  const active = tags.length > 0 || day !== null || stars != null;
+  const active = tags.length > 0 || day !== null || stars.length > 0;
+  /** ★のチェックを付け外しする（並びは神・★5…★なしの順にそろえる） */
+  const toggleStar = (n: number) => {
+    const on = stars.includes(n);
+    const next = on ? stars.filter((s) => s !== n) : [...stars, n];
+    onStars?.(STAR_CHOICES.map((c) => c.value).filter((v) => next.includes(v)));
+  };
 
   return (
     <section className="card filter-bar" aria-label="絞り込み">
@@ -79,22 +85,20 @@ export function ImageFilterBar({ facets, tags, day, onTags, onDay, stars = null,
           </select>
         </div>
         {onStars && (
-          <div className="field" style={{ flex: "0 1 200px", minWidth: 160 }}>
-            <label htmlFor="star-filter">★</label>
-            <select
-              id="star-filter"
-              className="select"
-              value={stars == null ? "" : String(stars)}
-              onChange={(e) => onStars(e.target.value === "" ? null : Number(e.target.value))}
-              title="★で絞るときは、作例（★がない）は並べません"
-            >
-              {STAR_CHOICES.map((c) => (
-                <option key={c.value} value={c.value}>
-                  {c.label}
-                </option>
-              ))}
-            </select>
-          </div>
+          <fieldset className="field star-filter" title="★で絞るときは、作例（★がない）は並べません">
+            <legend>★（いくつでも選べます。選ばなければすべて）</legend>
+            <div className="star-checks">
+              {STAR_CHOICES.map((c) => {
+                const on = stars.includes(c.value);
+                return (
+                  <label key={c.value} className={`star-check${on ? " on" : ""}${c.value === 6 ? " god" : ""}`} title={c.title}>
+                    <input type="checkbox" checked={on} onChange={() => toggleStar(c.value)} />
+                    {c.label}
+                  </label>
+                );
+              })}
+            </div>
+          </fieldset>
         )}
         {active && (
           <button
@@ -104,7 +108,7 @@ export function ImageFilterBar({ facets, tags, day, onTags, onDay, stars = null,
             onClick={() => {
               onTags([]);
               onDay(null);
-              onStars?.(null);
+              onStars?.([]);
             }}
           >
             絞り込みを解除

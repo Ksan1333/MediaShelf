@@ -685,6 +685,69 @@ input[type="range"] {
   color: var(--sub);
 }
 
+/* 窯出しの★の絞り込み: チェックボックスの札を並べ、いくつでも選ぶ（2026-11-20。前はプルダウン） */
+.star-filter {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.star-filter > legend {
+  margin-bottom: 6px;
+  padding: 0;
+  font-size: 13px;
+  color: var(--sub);
+}
+
+.star-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.field .star-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 0 14px 0 11px;
+  border-radius: 999px;
+  background: var(--panel-2);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+  transition:
+    background-color 0.15s var(--ease),
+    box-shadow 0.15s var(--ease);
+}
+
+.field .star-check:hover {
+  background: var(--panel-3);
+}
+
+.field .star-check.on {
+  background: var(--star-tint-hi);
+  box-shadow: inset 0 0 0 1px var(--star-line);
+}
+
+.star-check > input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.star-check:has(> input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .input,
 .textarea,
 .select {
